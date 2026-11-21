@@ -5,13 +5,14 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using SuperMetroid.Core.Frontend.Pause.Artwork;
 using SuperMetroid.ResourceAudit.Reports;
 using SuperMetroid.ResourceAudit.Resources;
+using SuperMetroid.AssetExtraction.Frontend.Pause.Artwork;
 
 namespace SuperMetroid.ResourceAudit.ClosedContracts.Frontend;
 
 /// <summary>Constructed-source confirmation of the identified pause provider contracts, not menu behavior or sound.</summary>
 internal static class PausePresentationContractChecks
 {
-    /// <summary>Compiles 26 pause consumer calls to confirm the closed adapters classify only supported resources, then changes label source identity to confirm those proofs are revoked.</summary>
+    /// <summary>Compiles 18 pause consumer calls to confirm the closed adapters classify only supported resources, then changes label source identity to confirm those proofs are revoked.</summary>
     internal static void Run()
     {
         var trees = PauseClosedContractDefinitions.All.SelectMany(contract => contract.Sources)
@@ -19,41 +20,30 @@ internal static class PausePresentationContractChecks
                 File.ReadAllText(source.Path), path: source.Path)).ToList<SyntaxTree>();
         trees.Add(CoreGlobalUsings.Tree());
         const string consumer = """
+            using SuperMetroid.AssetExtraction.Frontend.Pause.Artwork;
             using SuperMetroid.Core.Frontend.Pause;
             using SuperMetroid.Core.Frontend.Pause.Artwork;
-            using SuperMetroid.Core.Hardware;
+            using SuperMetroid.Core.Progression;
             using SuperMetroid.Core.Rooms;
             class PauseConsumer {
                 void Inspect(PauseEquipmentBasePresentation baseImage, PauseBackdropPresentation backdrop,
                     PauseWireframePresentation wireframe, PauseEquipmentLabelPresentation labels,
-                    PauseSelectorPresentation selector, PauseReserveTankPresentation tanks,
-                    Span<byte> page, Span<ushort> tilemap, SuperMetroid.Core.Assets.ScreenSprites oam) {
+                    PauseSelectorPresentation selector, PauseSelectorLook look, PauseReserveTankPresentation tanks,
+                    Span<SuperMetroid.AssetExtraction.Artwork.BackgroundTile> page, Span<SuperMetroid.AssetExtraction.Artwork.BackgroundTile> tilemap, SuperMetroid.Core.Assets.ScreenSprites oam,
+                    SuperMetroid.Core.Assets.SpriteSheet sheet) {
                     baseImage.CreateTilemap();
-                    baseImage.RebindBaseInto(page, labels);
-                    baseImage.RebindBeforeInventoryRefreshInto(page);
                     backdrop.LoadTo(tilemap, AreaId.Ceres);
                     backdrop.LoadTo(tilemap, (AreaId)99);
                     backdrop.CreateButtonTilemap();
-                    wireframe.ApplyTo(page, PauseWireframeKind.VariaSuitHiJump);
-                    wireframe.ApplyTo(page, (PauseWireframeKind)99);
+                    wireframe.ApplyTo(page, new PauseWireframe(PauseWireframeSuit.VariaSuit, PauseWireframeBoots.HiJumpBoots));
                     labels.ApplyInventory(page, 0, 0, 0, 0, false);
-                    labels.ApplyLabel(page, (PauseEquipmentCategory)1, 4, PauseEquipmentLabelDefinitions.EquipmentWords, false);
-                    labels.ApplyLabel(page, (PauseEquipmentCategory)1, 0, PauseEquipmentLabelDefinitions.EquipmentWords, false);
-                    labels.ApplyLabel(page, (PauseEquipmentCategory)3, 2, PauseEquipmentLabelDefinitions.EquipmentWords, false);
-                    labels.ApplyLabel(page, (PauseEquipmentCategory)3, 3, PauseEquipmentLabelDefinitions.EquipmentWords, false);
-                    labels.ApplyLabel(page, 0, 0, 0, false);
-                    labels.OwnsLiveCell(0);
-                    selector.Anchor((PauseEquipmentCategory)3, 2);
-                    selector.Anchor((PauseEquipmentCategory)3, 3);
-                    selector.NormalizePhase(int.MaxValue);
-                    selector.NormalizePhase(-1);
-                    selector.Duration(1000);
-                    selector.Draw(oam, 0, 1, int.MaxValue);
-                    selector.Draw(oam, 0, 2, 0);
-                    tanks.Draw(oam, (PauseReserveTankVisual)0x1b, PauseReserveTankDefinitions.AnchorCount - 1);
-                    tanks.Draw(oam, 0, 0);
-                    tanks.Anchor(PauseReserveTankDefinitions.AnchorCount);
-                    tanks.Anchor(0);
+                    selector.Draw(oam, sheet, PauseEquipmentControls.SpaceJump, look);
+                    selector.Draw(oam, sheet, PauseEquipmentControls.Boots[^1], look);
+                    selector.Draw(oam, sheet, PauseEquipmentControls.ReserveMode, look);
+                    tanks.Draw(oam, sheet, PauseReserveTankVisual.Full, PauseReserveTankDefinitions.AnchorCount - 1);
+                    tanks.Draw(oam, sheet, (PauseReserveTankVisual)99, 0);
+                    tanks.Draw(oam, sheet, PauseReserveTankVisual.Full, PauseReserveTankDefinitions.AnchorCount);
+                    tanks.Draw(oam, sheet, PauseReserveTankVisual.Full, 0);
                 }
             }
             """;
@@ -61,7 +51,7 @@ internal static class PausePresentationContractChecks
         trees.Add(calls);
         string[] platforms = RequiredReflection.TrustedPlatformAssemblies();
         CSharpCompilation Compile(IEnumerable<SyntaxTree> sources) => CSharpCompilation.Create("PauseProviderFixture", sources,
-            platforms.Append(typeof(PauseSelectorPresentation).Assembly.Location).Distinct()
+            platforms.Append(typeof(PauseSelectorPresentation).Assembly.Location).Append(typeof(PauseEquipmentBasePresentation).Assembly.Location).Distinct()
                 .Select(path => MetadataReference.CreateFromFile(path)),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         AuditReport Inspect(CSharpCompilation compilation, bool adapted)
@@ -74,13 +64,17 @@ internal static class PausePresentationContractChecks
             return report;
         }
         CSharpCompilation compilation = Compile(trees);
+        FixtureConsumerBinding.Require(compilation, calls, "PausePresentationContractChecks");
         AuditReport before = Inspect(compilation, false), after = Inspect(compilation, true);
-        Require(before.UnresolvedCount == 26, "twenty-six calls must first reproduce the absent adapters" + " (" + before.Describe() + ")");
-        Require(after.Classifications.Count == 16 && after.UnresolvedCount == 10 && after.MissingCount == 0 &&
-            after.Consumers.Count == 26, "complete resources qualify, while wrong area/kind/tuple/overrun/anchor/phase/identity constants still fail (expected 16/10/0/26; " + after.Describe() + ")");
-        Require(after.Findings.Count(item => item.Owner == "PauseEquipmentLabelPresentation.ApplyLabel") == 3 &&
-            after.Findings.Count(item => item.Owner is "PauseSelectorPresentation.Anchor" or "PauseSelectorPresentation.Draw") == 2,
-            "Boots and Reserve must not borrow larger categories; only Plasma may extend a beam label to nine words");
+        // A wireframe is its suit and boots (#2560), so no number names a wireframe outside the domain: the fixture's
+        // wrong constants are the area, the reserve tanks' visual and their index.
+        Require(before.UnresolvedCount == 13, "thirteen calls must first reproduce the absent adapters" + " (" + before.Describe() + ")");
+        Require(after.Classifications.Count == 10 && after.UnresolvedCount == 3 && after.MissingCount == 0 &&
+            after.Consumers.Count == 13, "complete resources qualify, while wrong area/kind/identity constants still fail (expected 10/3/0/13; " + after.Describe() + ")");
+        // A selector is placed for a named control (#1772), so no selector can borrow another column's anchor; its anchor is
+        // the presentation's own, read only by its draw (#2570).
+        Require(after.Findings.Count(item => item.Owner is "PauseSelectorPresentation.Draw") == 0,
+            "every named control's selector draw qualifies");
     }
 
     /// <summary>Fails the audit with the violated pause-provider contract predicate.</summary>

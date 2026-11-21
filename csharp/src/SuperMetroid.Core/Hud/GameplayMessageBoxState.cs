@@ -1,468 +1,328 @@
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Hud.Artwork;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Hud;
 
 /// <summary>
-/// Frame-steppable owner of bank-$85's gameplay message-box coroutine. Permanent item
-/// PLMs all enter this shared path; the message identity changes ROM data, not behavior.
+/// The gameplay message box, advanced one update at a time. Every permanent item pickup, station and save prompt shows
+/// its message through this one box; the message changes what is shown, not how the box behaves.
 /// </summary>
 /// <remarks>
 /// <para>
-/// <c>$85:8080-$85:8619</c> temporarily maps a ROM-authored tilemap onto BG3, opens a
-/// scanline window around Y=124, blocks gameplay for a fixed interval, waits for input,
-/// and closes the same window. Keeping the wait as explicit state lets the desktop host
-/// remain responsive and debuggable without pretending the synchronous 65816 routine
-/// returned while its lag-frame loops were running.
+/// The box pauses gameplay, opens a window around its centre line, holds the message for a fixed interval, waits for input, and
+/// closes the same window before gameplay resumes. What it shows is a <see cref="ShownMessage"/>: the message, the
+/// button its panel names and the highlighted save choice, whose installed image the backend draws.
 /// </para>
 /// <para>
-/// This type handles definitions 1-26 and the gunship's ID-28 confirmation. On YES the
-/// ship branch retains gameplay ownership through the saving sound and completion notice.
+/// This type handles the ordinary messages and the gunship's save confirmation. On YES the gunship's save keeps gameplay
+/// paused through the saving sound and the completion notice.
 /// </para>
 /// </remarks>
-public sealed class GameplayMessageBoxState
+/// <param name="saveChoiceInput">When an open save confirmation reads the controller; the session creates it.</param>
+/// <param name="pauses">The updates gameplay stays paused before the window opens and after it closes; the session creates it.</param>
+public sealed class GameplayMessageBoxState(SaveChoiceInputCadence saveChoiceInput, MessageBoxPauses pauses)
 {
-    /// <summary>BG3 words for the active message, including its current confirmation cursor.</summary>
-    internal ushort[] TilemapWords { get; set; } = [];
-    /// <summary>Editable item-title artwork rebound after asset reload or state restoration.</summary>
-    [NonSerialized] private GameplayMessageTitlePresentation? titlePresentation;
-    /// <summary>Editable item-panel artwork, including remappable button glyphs.</summary>
-    [NonSerialized] private GameplayMessagePanelPresentation? panelPresentation;
-    /// <summary>Editable completion and confirmation artwork used to draw the save cursor.</summary>
-    [NonSerialized] private GameplayMessageNoticePresentation? noticePresentation;
-    /// <summary>Preserves controller edges across the message routine's own input polls.</summary>
+    /// <summary>When an open save confirmation reads the controller.</summary>
+    private readonly SaveChoiceInputCadence _saveChoiceInput = Ensure.NotNull(saveChoiceInput);
+
+    /// <summary>The updates gameplay stays paused before the window opens and after it closes, and what each runs.</summary>
+    private readonly MessageBoxPauses _pauses = Ensure.NotNull(pauses);
+
+    /// <summary>Preserves controller edges across the box's own controller reads.</summary>
     private readonly ControllerInputState _controller = new();
-    /// <summary>Radius to publish on the next opening frame, after the current frame's window is drawn.</summary>
-    private int _nextOpeningRadiusPixels;
-    /// <summary>Radius to publish on the next closing frame.</summary>
-    private int _nextClosingRadiusPixels;
-    /// <summary>YES or NO selected before the confirmation window starts closing.</summary>
-    private bool? _closingConfirmationResult;
-    /// <summary>Keeps an accepted gunship save result through its saving sound and completion notice.</summary>
-    private bool _gunshipCompletion;
-    /// <summary>One-shot request for the sound queued by the accepted gunship save branch.</summary>
-    private bool _savingSoundRequested;
-    /// <summary>Remaining frames before the gunship's SAVE COMPLETED notice reopens the box.</summary>
-    private int _savingFramesRemaining;
-    /// <summary>Lag frames left in preparation, restoration, or before the save selector's next controller read.</summary>
-    private int _lagFramesRemaining;
-
     /// <summary>
-    /// Toggle_Save_Confirmation_Selection's own <c>Wait_for_Lag_Frame</c> ($85:8532) is due:
-    /// one frame, without the audio handlers, before the redrawn row uploads and $37 queues.
+    /// The window's half-height the next opening or closing update shows, after the current update's window is drawn: it
+    /// grows from zero while the window opens and shrinks from the full height while it closes.
     /// </summary>
-    private bool _selectionRedrawWaitPending;
+    private int _nextRadiusPixels;
+    /// <summary>
+    /// The answer the box hands to what waited on it as it closes: the save choice a confirmation closed with, which the
+    /// gunship's accepted save keeps through its saving sound and completion notice; null for a message that asks nothing.
+    /// </summary>
+    private SaveChoice? _answer;
+    /// <summary>The wait before the gunship's SAVE COMPLETED notice reopens the box.</summary>
+    private UpdateCountdown _savingWait = UpdateCountdown.Ended();
 
-    /// <summary>The bank-$85 audio and HDMA-object calls made by the frame <see cref="Step"/> just ran.</summary>
-    [field: NonSerialized]
+    /// <summary>The audio processing and liquid wave and statue advance of the update <see cref="Step"/> just ran.</summary>
     public MessageBoxFrameAudio LastFrameAudio { get; private set; }
-    /// <summary>Current Shoot binding used when panel artwork includes a button glyph.</summary>
-    private SnesButton _shootBinding = SnesButton.X;
-    /// <summary>Current Run binding used when panel artwork includes a button glyph.</summary>
-    private SnesButton _runBinding = SnesButton.B;
+    /// <summary>The controller bindings when the message began, whose Shoot or Dash button a panel's glyph shows.</summary>
+    private ControllerBindings _bindings;
 
-    /// <summary>Consumes $85:811B's one-shot saving sound, independently of gameplay publication.</summary>
-    public bool ConsumeSavingSoundRequest()
-    {
-        bool requested = _savingSoundRequested;
-        _savingSoundRequested = false;
-        return requested;
-    }
-
-    /// <summary>Whether the active message uses the two-choice save cursor and edge-based input polling.</summary>
-    private bool IsSaveConfirmation => MessageId is GameplayMessageId.SaveConfirmation or
-        GameplayMessageId.GunshipSaveConfirmation;
-
-    /// <summary>Whether bank-$85 currently owns the gameplay main loop and BG3 window.</summary>
+    /// <summary>Whether the box currently pauses gameplay and owns the message window.</summary>
     public bool IsActive => Phase != GameplayMessageBoxPhase.Inactive;
 
-    /// <summary>One-based index into <c>$85:869B</c>, matching WRAM <c>$1C1F</c>.</summary>
-    public GameplayMessageId MessageId { get; private set; }
+    /// <summary>The message the box shows; null while none has begun.</summary>
+    public GameplayMessageId? MessageId { get; private set; }
 
-    /// <summary>Current coroutine segment, exposed so frame-by-frame debugging is useful.</summary>
-    public GameplayMessageBoxPhase Phase { get; private set; }
-
-    /// <summary>
-    /// Half-height of the scanline window visible in the most recently completed frame.
-    /// The native 8.8 word advances by <c>$0200</c>, so host pixels advance by exactly two.
-    /// </summary>
-    public int RadiusPixels { get; private set; }
-
-    /// <summary>Unelapsed mandatory frames before controller input is inspected.</summary>
-    public int MinimumDisplayFramesRemaining { get; private set; }
-
-    /// <summary>Read-only final tilemap after border and configured-button substitution.</summary>
-    public ReadOnlySpan<ushort> Tilemap => TilemapWords;
-
-    /// <summary>Current yes/no choice for save confirmation message $17.</summary>
-    public bool ConfirmationSelectionYes { get; private set; } = true;
+    /// <summary>The message box's current step.</summary>
+    private GameplayMessageBoxPhase Phase { get; set; }
 
     /// <summary>
-    /// Result published after confirmation $17 has completely closed. Consumers clear it
-    /// through <see cref="ConsumeConfirmationResult"/> at the suspended PLM return seam.
+    /// Half-height of the row window visible in the most recently completed frame.
+    /// The radius grows and shrinks by exactly its radius step each update.
     /// </summary>
-    public bool? CompletedConfirmationResult { get; private set; }
+    private int RadiusPixels { get; set; }
+
+    /// <summary>The mandatory display before controller input is inspected.</summary>
+    private UpdateCountdown MinimumDisplay { get; set; } = UpdateCountdown.Ended();
 
     /// <summary>
-    /// True only on the accepted NMI where bank $85 toggled the save cursor. The runtime
-    /// consumes this to queue the cartridge's menu-move sound through the ordinary audio
-    /// owner instead of giving the message renderer an unrelated sound dependency.
+    /// What the box shows while a message has begun (#1466): the message, the button its panel names for the configured
+    /// shoot or run binding, and the save choice a confirmation highlights; null while no message has begun.
     /// </summary>
-    public bool ConfirmationSelectionChangedThisFrame { get; private set; }
+    private ShownMessage? Shown => MessageId is not { } message ? null
+        : new ShownMessage(message, PanelButton(message),
+            ConfirmationOf(message) != GameplayMessageConfirmation.None ? ConfirmationSelection : null);
 
     /// <summary>
-    /// Rebinds host-owned editable content after installation reload or debugger-state restore.
-    /// An active supported title is rebuilt without resetting its coroutine phase.
+    /// The message the box's window exposes in the most recently completed frame (#2505): what the box shows, with the
+    /// window's half-height; null while the window shows nothing: before a message begins, while its window is closed
+    /// and once it has finished.
     /// </summary>
-    public void BindPresentation(
-        GameplayMessageTitlePresentation? presentation,
-        GameplayMessagePanelPresentation? panels = null,
-        GameplayMessageNoticePresentation? notices = null)
-    {
-        titlePresentation = presentation;
-        panelPresentation = panels;
-        noticePresentation = notices;
-        if (notices?.Contains(MessageId) == true)
-        {
-            TilemapWords = notices.Build(MessageId);
-            if (IsSaveConfirmation)
-                notices.ApplySelection(MessageId, TilemapWords, ConfirmationSelectionYes);
-        }
-        else if (panels?.Contains(MessageId) == true)
-        {
-            TilemapWords = panels.Build(MessageId);
-            PatchInstalledPanelButton(MessageId);
-        }
-        else if (presentation?.Contains(MessageId) == true)
-            TilemapWords = presentation.Build(MessageId);
-    }
+    public ExposedMessage? Exposed => RadiusPixels > 0 && Shown is { } shown ? new ExposedMessage(shown, RadiusPixels) : null;
+
+    /// <summary>The answer a save confirmation highlights.</summary>
+    private SaveChoice ConfirmationSelection { get; set; } = SaveChoice.Yes;
 
     /// <summary>
-    /// Starts one ordinary gameplay message using its native config and tilemap records.
-    /// Bindings are parameters because the options menu may remap them; their defaults are
-    /// the words installed by <c>NewSaveFile</c>.
+    /// Starts one ordinary gameplay message with its authored layout.
     /// </summary>
-    /// <param name="messageId">One-based native message identity 1..26 or gunship save confirmation 28; requires installed title, panel, or notice artwork.</param>
+    /// <param name="messageId">The ordinary message or the gunship save confirmation to show.</param>
     /// <param name="controllerRead">
-    /// The controller held at the dispatch's last ReadControllerInput. During the box the
-    /// NMI handler runs in lag mode, so the save selector's presses are relative to this.
+    /// The physical buttons held at the update's last controller read. While the box is shown only
+    /// the box itself reads the controller, so the save choice's presses are relative to this.
     /// </param>
-    /// <param name="shootBinding">Current native controller-bit binding for Shoot, used to substitute the corresponding button glyph in applicable item panels.</param>
-    /// <param name="runBinding">Current native controller-bit binding for Run, used to substitute the corresponding button glyph in applicable item panels.</param>
-    /// <param name="sourceContext">Caller identity included in unsupported-message diagnostics; does not affect message timing or presentation.</param>
+    /// <param name="bindings">
+    /// The current controller bindings: the applicable item panels name the button bound to Shoot or to Dash, as the
+    /// options menu may have remapped them.
+    /// </param>
     public void Begin(
         GameplayMessageId messageId,
-        SnesButton controllerRead,
-        SnesButton shootBinding = SnesButton.X,
-        SnesButton runBinding = SnesButton.B,
-        string sourceContext = nameof(GameplayMessageBoxState))
+        ControllerButton controllerRead,
+        ControllerBindings bindings)
     {
-        byte rawMessageId = (byte)messageId;
-        if (messageId is (< GameplayMessageId.EnergyTank or > GameplayMessageId.GravitySuit) and
-            not GameplayMessageId.GunshipSaveConfirmation)
+        if (!Enum.IsDefined(messageId))
         {
             throw new ArgumentOutOfRangeException(
                 nameof(messageId),
                 messageId,
-                $"Gameplay message ${rawMessageId:X2} from {sourceContext} is not translated by the ordinary coroutine.");
+                $"The ordinary message box shows no gameplay message {messageId}.");
         }
         if (IsActive)
             throw new InvalidOperationException("A gameplay message box is already active.");
 
-        _shootBinding = shootBinding;
-        _runBinding = runBinding;
-        if (noticePresentation?.Contains(messageId) == true)
-            TilemapWords = noticePresentation.Build(messageId);
-        else if (panelPresentation?.Contains(messageId) == true)
-        {
-            TilemapWords = panelPresentation.Build(messageId);
-            PatchInstalledPanelButton(messageId);
-        }
-        else if (titlePresentation?.Contains(messageId) == true)
-            TilemapWords = titlePresentation.Build(messageId);
-        else
-            throw new InvalidOperationException(
-                $"Gameplay message {messageId} requires installed presentation assets.");
-
-        MessageId = messageId;
-        RadiusPixels = 0;
-        MinimumDisplayFramesRemaining = 0;
-        _nextOpeningRadiusPixels = 0;
-        _nextClosingRadiusPixels = GameplayMessageRomData.Timing.MaximumRadiusPixels;
-        _closingConfirmationResult = null;
-        _gunshipCompletion = false;
-        CompletedConfirmationResult = null;
-        ConfirmationSelectionYes = true;
-        _selectionRedrawWaitPending = false;
-        DrawSaveConfirmationSelection();
-        _controller.Latch(controllerRead);
-        // The routine's first lag wait belongs to the dispatch that opened the box.
-        BeginPreparing(GameplayMessageRomData.Timing.PreOpenLagFrames - 1);
-    }
-
-    /// <summary>Enters the PPU preparation stretch with the number of waits left at this dispatch boundary.</summary>
-    private void BeginPreparing(int lagFrames)
-    {
-        _lagFramesRemaining = lagFrames;
-        Phase = GameplayMessageBoxPhase.Preparing;
-    }
-
-    /// <summary>Consumes the completed result of save confirmation message $17.</summary>
-    public bool? ConsumeConfirmationResult()
-    {
-        bool? result = CompletedConfirmationResult;
-        CompletedConfirmationResult = null;
-        return result;
+        _bindings = bindings;
+        _answer = null;
+        Show(messageId, controllerRead);
+        // The pause's first update is the gameplay update that opened the box.
+        _pauses.BeginBeforeOpening();
     }
 
     /// <summary>
-    /// Runs one frame of the bank-$85 routine, which waits on lag frames: the NMI handler
-    /// reads no controller while it runs, so only the routine's own reads see input.
+    /// Sets the box up to show <paramref name="messageId"/> from a closed window, paused before it opens: a message that
+    /// begins, or the gunship's completion notice after its saving sound.
     /// </summary>
-    public void Step(SnesButton controllerInput)
+    /// <param name="messageId">The message to show.</param>
+    /// <param name="controllerRead">The physical buttons held at the last controller read, which the box's own reads follow.</param>
+    private void Show(GameplayMessageId messageId, ControllerButton controllerRead)
     {
-        ConfirmationSelectionChangedThisFrame = false;
-        // Each routine calls HandleMusicQueue and HandleSounds after its lag wait returns.
+        MessageId = messageId;
+        RadiusPixels = 0;
+        MinimumDisplay = UpdateCountdown.Ended();
+        _nextRadiusPixels = 0;
+        ConfirmationSelection = SaveChoice.Yes;
+        _controller.Latch(controllerRead);
+        Phase = GameplayMessageBoxPhase.PausedBeforeOpening;
+    }
+
+    /// <summary>
+    /// Runs one update of the box. Gameplay does not run and does not read the controller while the box is shown, so
+    /// only the box's own reads see input.
+    /// </summary>
+    /// <returns>
+    /// What the update did (#2514): stayed shown, showed a moved save choice, started the gunship's saving sound, or closed
+    /// with the answer the box hands to what waited on it.
+    /// </returns>
+    public MessageBoxStep Step(ControllerButton controllerInput)
+    {
+        // A box that shows no message is inactive, and its update does nothing; every other step runs on the message the
+        // box shows, which its showing set and its finish clears together with the box's phase.
+        if (MessageId is not { } message)
+        {
+            LastFrameAudio = default;
+            return MessageBoxStep.NothingAsked.Instance;
+        }
+
+        // Each update of the box processes music and sound once, unless noted below.
         LastFrameAudio = MessageBoxFrameAudio.MusicAndSounds;
 
         switch (Phase)
         {
             case GameplayMessageBoxPhase.Inactive:
                 LastFrameAudio = default;
-                return;
+                return MessageBoxStep.NothingAsked.Instance;
 
-            case GameplayMessageBoxPhase.Preparing:
-                // Initialise_PPU_for_MessageBoxes waits twice before its audio calls.
-                if (_lagFramesRemaining == GameplayMessageRomData.Timing.PreOpenLagFrames - 1)
-                    LastFrameAudio = default;
-                if (--_lagFramesRemaining == 0)
+            case GameplayMessageBoxPhase.PausedBeforeOpening:
+                LastFrameAudio = _pauses.Advance();
+                if (_pauses.IsOver)
                     Phase = GameplayMessageBoxPhase.Opening;
-                return;
+                return MessageBoxStep.NothingAsked.Instance;
 
-            case GameplayMessageBoxPhase.Restoring:
-                LastFrameAudio = _lagFramesRemaining switch
-                {
-                    // Restore_PPU's first wait; its second ends in $88:84B9 (HDMA objects
-                    // and music), then HandleSounds.
-                    3 => default,
-                    2 => MessageBoxFrameAudio.MusicAndSounds with { RunsHdmaObjects = true },
-                    // The routine returns into the dispatch, whose own HandleSounds follows.
-                    0 => MessageBoxFrameAudio.MusicAndSounds with { SoundHandlerCalls = 2 },
-                    _ => MessageBoxFrameAudio.MusicAndSounds,
-                };
-                if (_lagFramesRemaining-- == 0)
-                    Finish();
-                return;
+            case GameplayMessageBoxPhase.PausedAfterClosing:
+                LastFrameAudio = _pauses.Advance();
+                return _pauses.IsOver ? Finish() : MessageBoxStep.NothingAsked.Instance;
 
             case GameplayMessageBoxPhase.Opening:
-                // OpenMessageBox_Async waits for NMI first, then publishes the current
-                // radius before the for-loop increment. Radius zero is consequently a
-                // real accepted frame, even though it exposes no pixels.
-                RadiusPixels = _nextOpeningRadiusPixels;
-                if (RadiusPixels == GameplayMessageRomData.Timing.MaximumRadiusPixels)
+                // Each opening update shows the current radius before it grows. Radius
+                // zero is consequently a real update, even though it shows nothing.
+                RadiusPixels = _nextRadiusPixels;
+                if (RadiusPixels == GameplayMessageBoxDefinitions.Timing.MaximumRadiusPixels)
                 {
-                    if (IsSaveConfirmation)
+                    // A message that asks for a confirmation has no minimum display: it takes input as soon as its window opens.
+                    if (GameplayMessageBoxDefinitions.Message(message).MinimumDisplayFrames is { } minimumFrames)
                     {
-                        MinimumDisplayFramesRemaining = 0;
-                        _lagFramesRemaining = GameplayMessageRomData.Timing.SaveSelectionReadLagFrames;
-                        Phase = GameplayMessageBoxPhase.AwaitingInput;
+                        MinimumDisplay = UpdateCountdown.Lasting(minimumFrames);
+                        Phase = GameplayMessageBoxPhase.MinimumDisplay;
                     }
                     else
                     {
-                        // `$85:847A-$8490` gives the four completion notices only ten
-                        // lag frames. Equipment descriptions use $0168 (360). Treating
-                        // every ordinary message as equipment left Samus locked in a map
-                        // station while its access-loop sound continued for six seconds.
-                        MinimumDisplayFramesRemaining = MessageId is
-                            GameplayMessageIds.MapDataAccessCompleted or
-                            GameplayMessageIds.EnergyRechargeCompleted or
-                            GameplayMessageIds.MissileRechargeCompleted or
-                            GameplayMessageIds.SaveCompleted
-                            ? GameplayMessageRomData.Timing.StationMinimumDisplayFrames
-                            : GameplayMessageRomData.Timing.ItemMinimumDisplayFrames;
-                        Phase = GameplayMessageBoxPhase.MinimumDisplay;
+                        MinimumDisplay = UpdateCountdown.Ended();
+                        _saveChoiceInput.Begin();
+                        Phase = GameplayMessageBoxPhase.AwaitingInput;
                     }
                 }
                 else
-                    _nextOpeningRadiusPixels += GameplayMessageRomData.Timing.RadiusStepPixels;
-                return;
+                    _nextRadiusPixels += GameplayMessageBoxDefinitions.Timing.RadiusStepPixels;
+                return MessageBoxStep.NothingAsked.Instance;
 
             case GameplayMessageBoxPhase.MinimumDisplay:
-                if (--MinimumDisplayFramesRemaining == 0)
+                if (MinimumDisplay.StepEnds())
                     Phase = GameplayMessageBoxPhase.AwaitingInput;
-                return;
+                return MessageBoxStep.NothingAsked.Instance;
 
             case GameplayMessageBoxPhase.AwaitingInput:
-                if (IsSaveConfirmation)
+                if (ConfirmationOf(message) != GameplayMessageConfirmation.None)
                 {
-                    if (_selectionRedrawWaitPending)
+                    switch (_saveChoiceInput.Advance())
                     {
-                        // The toggle's wait precedes the loop's two waits, so a cursor move
-                        // delays the next ReadControllerInput by one frame. The selection
-                        // sound ($85:84EC) is queued after this wait.
-                        _selectionRedrawWaitPending = false;
-                        LastFrameAudio = default;
-                        ConfirmationSelectionChangedThisFrame = true;
-                        return;
-                    }
-                    // $85:84BA waits two lag frames, then calls ReadControllerInput. The
-                    // read's frame also holds the next iteration's first wait.
-                    if (_lagFramesRemaining > 0)
-                    {
-                        _lagFramesRemaining--;
-                        return;
+                        case SaveChoiceInputCadence.Update.ShowsMovedChoice:
+                            // The update showing a moved choice processes no audio; the move
+                            // sound is queued on it.
+                            LastFrameAudio = default;
+                            return MessageBoxStep.ChoiceMoved.Instance;
+                        case SaveChoiceInputCadence.Update.Waits:
+                            return MessageBoxStep.NothingAsked.Instance;
+                        case SaveChoiceInputCadence.Update.ReadsController:
+                            break;
+                        default:
+                            throw new InvalidOperationException("Undefined save-choice update.");
                     }
                     _controller.Latch(controllerInput);
-                    _lagFramesRemaining = GameplayMessageRomData.Timing.SaveSelectionReadLagFrames - 1;
-                    // $85:84D8: A confirms the highlighted choice, then B cancels; only a
-                    // press with neither moves the two-choice cursor.
-                    SnesButton newlyPressed = _controller.NewlyPressed;
-                    if ((newlyPressed & SnesButton.A) != 0)
+                    // A confirms the highlighted choice, then B cancels; only a press with
+                    // neither moves the two-choice cursor.
+                    ControllerButton newlyPressed = _controller.NewlyPressed;
+                    if ((newlyPressed & ControllerButton.A) != ControllerButton.None)
+                        return Answer(message, ConfirmationSelection);
+                    if ((newlyPressed & ControllerButton.B) != ControllerButton.None)
+                        return Answer(message, SaveChoice.No);
+                    ControllerButton horizontal = newlyPressed & (ControllerButton.Left | ControllerButton.Right | ControllerButton.Select);
+                    if (horizontal != ControllerButton.None)
                     {
-                        BeginClosing(ConfirmationSelectionYes);
-                        return;
+                        // The redrawn row shows the other choice from this update on.
+                        ConfirmationSelection = ConfirmationSelection == SaveChoice.Yes ? SaveChoice.No : SaveChoice.Yes;
+                        _saveChoiceInput.ChoiceMoved();
                     }
-                    if ((newlyPressed & SnesButton.B) != 0)
-                    {
-                        BeginClosing(false);
-                        return;
-                    }
-                    SnesButton horizontal = newlyPressed & (SnesButton.Left | SnesButton.Right | SnesButton.Select);
-                    if (horizontal != SnesButton.None)
-                    {
-                        ConfirmationSelectionYes = !ConfirmationSelectionYes;
-                        DrawSaveConfirmationSelection();
-                        _selectionRedrawWaitPending = true;
-                    }
-                    return;
+                    return MessageBoxStep.NothingAsked.Instance;
                 }
-                // $85:84A3 polls the joypad registers for any held key, not a new edge.
+                // An ordinary message closes on any held button, not a new press.
                 // This is observable when a player begins holding a button during the
-                // mandatory 360-frame item fanfare.
-                if (controllerInput != 0)
-                    BeginClosing(null);
-                return;
+                // mandatory item fanfare.
+                return controllerInput != ControllerButton.None ? BeginClosing(message) : MessageBoxStep.NothingAsked.Instance;
 
             case GameplayMessageBoxPhase.GunshipSavingSound:
-                if (--_savingFramesRemaining == 0)
+                if (_savingWait.StepEnds())
                 {
-                    // $85:80D9 opens the ordinary completion notice only after the
-                    // saving sound's synchronous wait. Preserve YES across that message.
-                    Phase = GameplayMessageBoxPhase.Inactive;
-                    Begin(GameplayMessageIds.SaveCompleted, _controller.Current);
-                    // The second box skips Initialise_PPU_for_MessageBoxes and the clear,
-                    // which preceded the saving sound.
-                    BeginPreparing(GameplayMessageRomData.Timing.ReopenLagFrames);
-                    _gunshipCompletion = true;
+                    // The completion notice opens only after the saving sound's wait, the accepted YES kept across it.
+                    // Its pause is shorter: the screen stayed set up for the first box.
+                    Show(GameplayMessageId.SaveCompleted, _controller.Current);
+                    _pauses.BeginBeforeCompletionNotice();
                 }
-                return;
+                return MessageBoxStep.NothingAsked.Instance;
 
             case GameplayMessageBoxPhase.Closing:
-                StepClosing();
-                return;
+                return StepClosing(message);
 
             default:
                 throw new InvalidDataException($"Unknown gameplay message phase {Phase}.");
         }
     }
 
-    /// <summary>Accepts the interaction; Close_MessageBox's first step runs in the same frame.</summary>
-    private void BeginClosing(bool? confirmationResult)
+    /// <summary>Accepts a confirmation's <paramref name="answer"/> and begins closing its window.</summary>
+    private MessageBoxStep Answer(GameplayMessageId message, SaveChoice answer)
     {
-        _closingConfirmationResult = confirmationResult;
-        _nextClosingRadiusPixels = GameplayMessageRomData.Timing.MaximumRadiusPixels;
+        _answer = answer;
+        return BeginClosing(message);
+    }
+
+    /// <summary>Accepts the interaction; the window's first closing step runs in the same update.</summary>
+    private MessageBoxStep BeginClosing(GameplayMessageId message)
+    {
+        _nextRadiusPixels = GameplayMessageBoxDefinitions.Timing.MaximumRadiusPixels;
         Phase = GameplayMessageBoxPhase.Closing;
-        StepClosing();
-    }
-
-    /// <summary>Publishes one shrinking window radius, then selects restoration or the gunship saving wait.</summary>
-    private void StepClosing()
-    {
-        RadiusPixels = _nextClosingRadiusPixels;
-        _nextClosingRadiusPixels -= GameplayMessageRomData.Timing.RadiusStepPixels;
-        if (_nextClosingRadiusPixels >= 0)
-            return;
-        if (MessageId == GameplayMessageIds.GunshipSaveConfirmation && _closingConfirmationResult == true)
-        {
-            // $85:80D3 clears the tilemap, then waits out the saving sound.
-            Phase = GameplayMessageBoxPhase.GunshipSavingSound;
-            _savingFramesRemaining = GameplayMessageRomData.Timing.ClearTilemapLagFrames +
-                GameplayMessageRomData.Timing.GunshipSavingSoundFrames;
-            _savingSoundRequested = true;
-            return;
-        }
-        // $85:80AA-$80B4: clear the tilemap, restore the PPU, two music/sound frames.
-        _lagFramesRemaining = GameplayMessageRomData.Timing.RestoreLagFrames;
-        Phase = GameplayMessageBoxPhase.Restoring;
-    }
-
-    /// <summary>The routine returns into the suspended gameplay dispatch.</summary>
-    private void Finish()
-    {
-        Phase = GameplayMessageBoxPhase.Inactive;
-        CompletedConfirmationResult = _gunshipCompletion ? true : _closingConfirmationResult;
-        _gunshipCompletion = false;
-        _closingConfirmationResult = null;
-        MessageId = GameplayMessageId.None;
-        MinimumDisplayFramesRemaining = 0;
-        RadiusPixels = 0;
-        TilemapWords = [];
+        return StepClosing(message);
     }
 
     /// <summary>
-    /// Copies the native selected YES/NO row into the already-built message tilemap.
-    /// `$85:8507` uses byte offsets $40/$80 into the three-row table at $85:9581 and
-    /// writes 32 words at native message-buffer word $180 (local word $80).
+    /// Publishes one shrinking window radius, then selects restoration or the gunship saving wait, whose saving sound
+    /// starts on the update that selects it.
     /// </summary>
-    private void DrawSaveConfirmationSelection()
+    private MessageBoxStep StepClosing(GameplayMessageId message)
     {
-        if (!IsSaveConfirmation && MessageId != GameplayMessageId.None)
-            return;
-        if (noticePresentation?.Contains(MessageId) == true)
+        RadiusPixels = _nextRadiusPixels;
+        _nextRadiusPixels -= GameplayMessageBoxDefinitions.Timing.RadiusStepPixels;
+        if (_nextRadiusPixels >= 0)
+            return MessageBoxStep.NothingAsked.Instance;
+        if (ConfirmationOf(message) == GameplayMessageConfirmation.SaveThenCompletionNotice && _answer == SaveChoice.Yes)
         {
-            noticePresentation.ApplySelection(
-                MessageId, TilemapWords, ConfirmationSelectionYes);
-            return;
+            // The accepted gunship save pauses one update after closing, then waits out the saving sound.
+            Phase = GameplayMessageBoxPhase.GunshipSavingSound;
+            _savingWait = UpdateCountdown.Lasting(MessageBoxPauses.UpdatesBeforeGunshipSavingWait +
+                GameplayMessageBoxDefinitions.Timing.GunshipSavingSoundFrames);
+            return MessageBoxStep.SavingSoundStarted.Instance;
         }
-        throw new InvalidOperationException("Save confirmation requires installed notice artwork.");
+        _pauses.BeginAfterClosing();
+        Phase = GameplayMessageBoxPhase.PausedAfterClosing;
+        return MessageBoxStep.NothingAsked.Instance;
     }
 
-    /// <summary>Replaces a panel's cartridge-defined glyph cell with the player's configured button.</summary>
-    internal void PatchConfiguredButton(GameplayMessageId messageId, SnesButton binding)
+    /// <summary>
+    /// The box returns to the paused gameplay update, a save confirmation handing over its answer: the gunship's accepted
+    /// save answers YES once its completion notice has closed.
+    /// </summary>
+    private MessageBoxStep.Closed Finish()
     {
-        int byteOffset = GameplayMessageRomData.Buttons.SpecialGlyphByteOffset(messageId);
-        if ((byteOffset & 1) != 0 || byteOffset + 1 >= TilemapWords.Length * 2)
-        {
-            throw new InvalidDataException(
-                $"Message {messageId} configurable-button offset ${byteOffset:X4} is outside its tilemap.");
-        }
-
-        TilemapWords[byteOffset / 2] = ResolveButtonTilemapWord(binding);
+        Phase = GameplayMessageBoxPhase.Inactive;
+        SaveChoice? answer = _answer;
+        _answer = null;
+        MessageId = null;
+        MinimumDisplay = UpdateCountdown.Ended();
+        RadiusPixels = 0;
+        return answer is { } choice ? new MessageBoxStep.Answered(choice) : MessageBoxStep.Closed.WithoutAnswer;
     }
 
-    /// <summary>Selects the Shoot or Run binding required by the installed panel before drawing it.</summary>
-    private void PatchInstalledPanelButton(GameplayMessageId messageId)
+    /// <summary>What <paramref name="messageId"/> asks the player to confirm.</summary>
+    private static GameplayMessageConfirmation ConfirmationOf(GameplayMessageId messageId) =>
+        GameplayMessageBoxDefinitions.Message(messageId).Confirmation;
+
+    /// <summary>
+    /// The button <paramref name="messageId"/>'s panel names: the configured Shoot or Run binding's, as the glyph shows it;
+    /// null for a message whose panel names no button.
+    /// </summary>
+    private ControllerButton? PanelButton(GameplayMessageId messageId) => GameplayMessageButtons.PanelBinding(messageId) switch
     {
-        switch (GameplayMessagePanelDefinitions.ButtonBinding(messageId))
-        {
-            case GameplayMessagePanelButtonBinding.Shoot:
-                PatchConfiguredButton(messageId, _shootBinding);
-                break;
-            case GameplayMessagePanelButtonBinding.Run:
-                PatchConfiguredButton(messageId, _runBinding);
-                break;
-            case GameplayMessagePanelButtonBinding.None:
-                throw new InvalidDataException(
-                    $"Installed gameplay-message panel {messageId} has no compiled button binding.");
-            default:
-                throw new InvalidDataException(
-                    $"Unknown gameplay-message panel binding for {messageId}.");
-        }
-    }
-
-    /// <summary>Maps a controller binding to the cartridge's message tilemap glyph word.</summary>
-    internal static ushort ResolveButtonTilemapWord(SnesButton binding) =>
-        GameplayMessageRomData.Buttons.ResolveGlyphWord(binding);
-
+        GameplayMessagePanelButtonBinding.Shoot => GameplayMessageButtons.Shown(_bindings[ControllerAction.Shoot]),
+        GameplayMessagePanelButtonBinding.Run => GameplayMessageButtons.Shown(_bindings[ControllerAction.Dash]),
+        null => null,
+        _ => throw new InvalidDataException($"Unknown gameplay-message panel binding for {messageId}."),
+    };
 }

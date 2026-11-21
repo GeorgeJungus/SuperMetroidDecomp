@@ -1,118 +1,113 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Projectiles;
 using K = SuperMetroid.Core.Areas.Tourian.TourianStatueProjectileCueKind;
-using P = SuperMetroid.Core.Areas.Tourian.TourianStatueProjectileProgram;
+using P = SuperMetroid.Core.Areas.Tourian.TourianStatueProjectileSegment;
+using static SuperMetroid.Core.DefinitionRun;
 
 namespace SuperMetroid.Core.Areas.Tourian;
 
-/// <summary>The Tourian statue projectile programs (#641), in place of their bank-$86 lists.</summary>
+/// <summary>The Tourian statue projectile animations (#641).</summary>
 internal static class TourianStatueProjectileAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<TourianStatueProjectileProgram, TourianStatueProjectileFrame, TourianStatueProjectileCue> Programs { get; } = new(
-        new Dictionary<TourianStatueProjectileProgram, AnimationProgramStep<TourianStatueProjectileProgram, TourianStatueProjectileFrame, TourianStatueProjectileCue>[]>
+    /// <summary>How many particles an eye glow releases as it ends, one spawn cue each.</summary>
+    private const int ParticlesReleased = 4;
+
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<TourianStatueProjectileSegment, EnemyProjectileFrameId, TourianStatueProjectileCue> Segments { get; } = new(
+        new Dictionary<TourianStatueProjectileSegment, AnimationBeat<EnemyProjectileFrameId, TourianStatueProjectileCue>[]>
     {
-        [P.Delete] =
-        [
-            Cue(new TourianStatueProjectileCue.Command(K.Delete)),
-            Hold,
-        ],
         [P.Splash] =
         [
-            Show(0, 8),
-            Show(1, 8),
-            Show(2, 8),
-            Show(3, 8),
-            Cue(new TourianStatueProjectileCue.Command(K.Delete)),
-            Hold,
+            Show(EnemyProjectileFrameId.TourianStatueSplashLow, 8),
+            Show(EnemyProjectileFrameId.TourianStatueSplashRising, 8),
+            Show(EnemyProjectileFrameId.TourianStatueSplashScattering, 8),
+            Show(EnemyProjectileFrameId.TourianStatueSplashFading, 8),
+            Cue(new TourianStatueProjectileCue.Signal(K.Delete)),
         ],
         [P.EyeGlow] =
         [
-            Show(4, 8),
-            Show(5, 8),
-            Show(6, 8),
-            Show(7, 7),
-            Show(8, 7),
-            Show(9, 7),
-            Show(10, 6),
-            Show(11, 6),
-            Show(12, 5),
-            Show(13, 48),
-            Cue(new TourianStatueProjectileCue.Command(K.PlayReleaseSound)),
-            Cue(new TourianStatueProjectileCue.Command(K.Earthquake)),
-            Cue(new TourianStatueProjectileCue.Command(K.SpawnParticle)),
-            Cue(new TourianStatueProjectileCue.Command(K.SpawnParticle)),
-            Cue(new TourianStatueProjectileCue.Command(K.SpawnParticle)),
-            Cue(new TourianStatueProjectileCue.Command(K.SpawnParticle)),
-            Cue(new TourianStatueProjectileCue.Command(K.Delete)),
-            Hold,
+            Show(EnemyProjectileFrameId.TourianStatueEyeGlowRingFaint, 8),
+            Show(EnemyProjectileFrameId.TourianStatueEyeGlowRing, 8),
+            Show(EnemyProjectileFrameId.TourianStatueEyeGlowRingCrossed, 8),
+            Show(EnemyProjectileFrameId.TourianStatueEyeGlowStreak, 7),
+            Show(EnemyProjectileFrameId.TourianStatueEyeGlowCrossRinged, 7),
+            Show(EnemyProjectileFrameId.TourianStatueEyeGlowSparkle, 7),
+            Show(EnemyProjectileFrameId.TourianStatueEyeGlowSparkleSmall, 6),
+            Show(EnemyProjectileFrameId.TourianStatueEyeGlowStreakSmall, 6),
+            Show(EnemyProjectileFrameId.TourianStatueEyeGlowDot, 5),
+            Hide(48),
+            Cue(new TourianStatueProjectileCue.Signal(K.PlayReleaseSound)),
+            Cue(new TourianStatueProjectileCue.Signal(K.Earthquake)),
+            .. Repeated(Cue(new TourianStatueProjectileCue.Signal(K.SpawnParticle)), ParticlesReleased),
+            Cue(new TourianStatueProjectileCue.Signal(K.Delete)),
         ],
         [P.Particle] =
         [
-            Show(14, 3),
-            Show(15, 3),
-            Cue(new TourianStatueProjectileCue.Command(K.SpawnTail)),
-            Show(16, 3),
-            Show(17, 3),
-            RepeatWhileCounting(P.Particle),
-            Hold,
+            Show(EnemyProjectileFrameId.TourianStatueParticleTurned0, 3),
+            Show(EnemyProjectileFrameId.TourianStatueParticleTurned90, 3),
+            Cue(new TourianStatueProjectileCue.Signal(K.SpawnTail)),
+            Show(EnemyProjectileFrameId.TourianStatueParticleTurned180, 3),
+            Show(EnemyProjectileFrameId.TourianStatueParticleTurned270, 3),
         ],
         [P.Tail] =
         [
-            Show(18, 4),
+            Show(EnemyProjectileFrameId.TourianStatueTailBright, 4),
             Cue(new TourianStatueProjectileCue.MoveDown(Pixels: 8)),
-            Show(19, 4),
+            Show(EnemyProjectileFrameId.TourianStatueTailSparkles, 4),
             Cue(new TourianStatueProjectileCue.MoveDown(Pixels: 4)),
-            Show(20, 4),
+            Show(EnemyProjectileFrameId.TourianStatueTailDim, 4),
             Cue(new TourianStatueProjectileCue.MoveDown(Pixels: 2)),
-            Show(21, 4),
-            Cue(new TourianStatueProjectileCue.Command(K.Delete)),
-            Hold,
+            Show(EnemyProjectileFrameId.TourianStatueTailFaint, 4),
+            Cue(new TourianStatueProjectileCue.Signal(K.Delete)),
         ],
         [P.Soul] =
         [
-            Show(22, 8),
-            Show(23, 8),
-            GoTo(P.Soul),
+            Show(EnemyProjectileFrameId.TourianStatueSoulMouthClosed, 8),
+            Show(EnemyProjectileFrameId.TourianStatueSoulMouthOpen, 8),
         ],
         [P.BaseDecoration] =
         [
-            Show(24, 128),
-            Cue(new TourianStatueProjectileCue.StartMoving(Movement: EnemyProjectilePreInstruction.TourianStatueBaseDecoration_AllowProcess)),
-            FallInto(P.BaseDecorationLoop),
-        ],
-        [P.BaseDecorationLoop] =
-        [
-            Show(25, 1911),
-            GoTo(P.BaseDecorationLoop),
+            Show(EnemyProjectileFrameId.TourianStatueBaseDecoration, 128),
+            Cue(new TourianStatueProjectileCue.Signal(K.FollowReveal)),
+            Hold(EnemyProjectileFrameId.TourianStatueBaseDecoration),
         ],
         [P.Ridley] =
         [
-            Show(26, 1911),
-            GoTo(P.Ridley),
+            Hold(EnemyProjectileFrameId.TourianStatueRidley),
         ],
         [P.Phantoon] =
         [
-            Show(27, 1911),
-            GoTo(P.Phantoon),
+            Hold(EnemyProjectileFrameId.TourianStatuePhantoon),
         ],
     });
 
-    /// <summary>Holds the current frame for good.</summary>
-    private static AnimationProgramStep<TourianStatueProjectileProgram, TourianStatueProjectileFrame, TourianStatueProjectileCue> Hold => AnimationProgramStep<TourianStatueProjectileProgram, TourianStatueProjectileFrame, TourianStatueProjectileCue>.Hold;
+    /// <summary>
+    /// The animation that starts at each segment an owner can start or restart at, each playing every beat of its segment
+    /// (#2424). A particle plays its run again and again until it sinks out of the statues' screen, and a soul until it
+    /// rises above the room's top, where its motion ends it.
+    /// </summary>
+    internal static IReadOnlyDictionary<TourianStatueProjectileSegment, Animation<TourianStatueProjectileSegment>> StartingAt { get; } = new Dictionary<TourianStatueProjectileSegment, Animation<TourianStatueProjectileSegment>>
+    {
+        [P.Splash] = new([Segments.Whole(P.Splash)], AnimationEnd.Holds),
+        [P.EyeGlow] = new([Segments.Whole(P.EyeGlow)], AnimationEnd.Holds),
+        [P.Particle] = Animation<TourianStatueProjectileSegment>.Looping([Segments.Whole(P.Particle)]),
+        [P.Tail] = new([Segments.Whole(P.Tail)], AnimationEnd.Holds),
+        [P.Soul] = Animation<TourianStatueProjectileSegment>.Looping([Segments.Whole(P.Soul)]),
+        [P.BaseDecoration] = new([Segments.Whole(P.BaseDecoration)], AnimationEnd.Holds),
+        [P.Ridley] = new([Segments.Whole(P.Ridley)], AnimationEnd.Holds),
+        [P.Phantoon] = new([Segments.Whole(P.Phantoon)], AnimationEnd.Holds),
+    };
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<TourianStatueProjectileProgram, TourianStatueProjectileFrame, TourianStatueProjectileCue> Show(int pose, int duration) => AnimationProgramStep<TourianStatueProjectileProgram, TourianStatueProjectileFrame, TourianStatueProjectileCue>.Show(new(pose), duration);
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, TourianStatueProjectileCue> Show(EnemyProjectileFrameId frame, int duration) => new AnimationBeat<EnemyProjectileFrameId, TourianStatueProjectileCue>.Frame(frame, duration);
+
+    /// <summary>Shows nothing for <paramref name="duration"/> updates (#2558): the projectile is hidden until its next frame.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, TourianStatueProjectileCue> Hide(int duration) =>
+        new AnimationBeat<EnemyProjectileFrameId, TourianStatueProjectileCue>.Hidden(duration);
+
+    /// <summary>Shows <paramref name="frame"/> for good (#2068): a statue and the base's decoration rest on their picture.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, TourianStatueProjectileCue> Hold(EnemyProjectileFrameId frame) => new AnimationBeat<EnemyProjectileFrameId, TourianStatueProjectileCue>.HeldFrame(frame);
 
     /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<TourianStatueProjectileProgram, TourianStatueProjectileFrame, TourianStatueProjectileCue> Cue(TourianStatueProjectileCue cue) => AnimationProgramStep<TourianStatueProjectileProgram, TourianStatueProjectileFrame, TourianStatueProjectileCue>.Publish(cue);
-
-    /// <summary>Repeats <paramref name="program"/> while the projectile's counter counts down.</summary>
-    private static AnimationProgramStep<TourianStatueProjectileProgram, TourianStatueProjectileFrame, TourianStatueProjectileCue> RepeatWhileCounting(TourianStatueProjectileProgram program) => AnimationProgramStep<TourianStatueProjectileProgram, TourianStatueProjectileFrame, TourianStatueProjectileCue>.RepeatWhileCounting(program);
-
-    /// <summary>Runs on into <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<TourianStatueProjectileProgram, TourianStatueProjectileFrame, TourianStatueProjectileCue> FallInto(TourianStatueProjectileProgram program) => AnimationProgramStep<TourianStatueProjectileProgram, TourianStatueProjectileFrame, TourianStatueProjectileCue>.FallInto(program);
-
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<TourianStatueProjectileProgram, TourianStatueProjectileFrame, TourianStatueProjectileCue> GoTo(TourianStatueProjectileProgram program) => AnimationProgramStep<TourianStatueProjectileProgram, TourianStatueProjectileFrame, TourianStatueProjectileCue>.GoTo(program);
+    private static AnimationBeat<EnemyProjectileFrameId, TourianStatueProjectileCue> Cue(TourianStatueProjectileCue cue) => new AnimationBeat<EnemyProjectileFrameId, TourianStatueProjectileCue>.Event(cue);
 }

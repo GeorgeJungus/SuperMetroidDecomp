@@ -1,119 +1,52 @@
-﻿using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Atomic.Artwork;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Samus;
+using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Enemies.Atomic;
 
-/// <summary>The Atomic species owner: its per-room state, AI routines and the interactions it registers.</summary>
-internal sealed class AtomicBehavior : IEnemySpecies, IEnemyEntityFactory
+/// <summary>The Atomic species owner: its per-room state, behaviour and the interactions it registers.</summary>
+[RoomLifetime]
+internal sealed class AtomicBehavior : IEnemySpecies, IEnemySpawnFactory<AtomicSpawnSettings>
 {
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Atomic];
 
     /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new AtomicEntity(slot, common);
+    public EnemyOccupant Create(RoomEnemyOccupant occupant, AtomicSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) => EnemyOccupant.Running(new AtomicEntity(occupant, place, common, settings));
 
 
-    /// <summary>Ports <c>InitAI_Atomic</c> at <c>$A8:E388</c>.</summary>
-    internal static void InitializeAtomic(RoomEnemySlot slot)
+    /// <summary>Initializes the Atomic.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static AtomicEnemyState InitializeAtomic(AtomicSpawnSettings settings, RoomEnemyPlace place)
     {
         var state = new AtomicEnemyState();
-        slot.SetSpeciesState(state, state.ClearWithRecord);
 
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-
-        state.Program = AnimationProgramCursor<AtomicProgram>.Start(AtomicMovementDefinitions.InitialProgram(checked((ushort)slot.Spawn.Population.Parameter1)));
-
-        // Parameter two is an index into the shared eight-byte linear-speed record:
-        // positive whole/fraction followed by its ROM-generated negative whole/fraction.
-        // Keeping all four words exactly avoids the one-subpixel errors caused by rebuilding
-        // the negative pair from a C# integer after the fact.
-        ushort speedTableOffset = unchecked((ushort)(slot.Spawn.Population.Parameter2 * 8));
-        SnesSignedSixteenSixteen positive =
-            EnemyMath.ReadLinearEnemySpeed(speedTableOffset);
-        SnesSignedSixteenSixteen negative =
-            EnemyMath.ReadLinearEnemySpeed(unchecked((ushort)(speedTableOffset + 4)));
-        state.Speed = positive;
-        state.NegativeSpeed = negative;
+        place.AnimationClock.Restart();
+        state.Playback = new(AtomicAnimations.StartingWith(settings.Spin), AnimationPlace.StartOfAnimation);
+        return state;
     }
 
     /// <summary>
-    /// Ports <c>MainAI_Atomic</c> at <c>$A8:E3C3</c>, including all four indirect targets.
-    /// Atomic deliberately ignores terrain and chooses both signs again every frame.
+    /// Moves the Atomic one step toward Samus on each axis at its spawn settings' speed. It ignores terrain and chooses both
+    /// directions again every update.
     /// </summary>
-    private static void RunAtomicMain(
-        RoomEnemySlot slot,
-        AtomicEnemyState state,
-        SamusState? samus)
+    internal static void MoveAtomicTowardSamus(
+        AtomicSpawnSettings atomicSpawnSettings, RoomEnemyPlace place,
+        SamusState samus)
     {
-        if (samus is null)
-            throw new InvalidOperationException("Atomic movement requires the active Samus actor.");
+        // The Atomic moves towards Samus on each axis; being level with her counts as her being below or to the right, so
+        // it moves down or right.
+        SignedSixteenSixteen speed = atomicSpawnSettings.Speed;
+        SignedSixteenSixteen vertical = speed.Toward(samus.Position.Y.Whole < place.Position.Y.Whole ? VerticalDirection.Up : VerticalDirection.Down);
+        place.Position = place.Position.WithY(place.Position.Y.MovedBy(vertical));
 
-        // The cartridge treats equality as the positive direction: down for Y and right for
-        // X. Compare the wrapped 16-bit subtraction as signed, matching BMI rather than a host
-        // integer comparison that would disagree across the $0000/$FFFF coordinate boundary.
-        state.VerticalMovement = unchecked((short)(samus.Position.Y.Whole - slot.Position.Y.Whole)) < 0
-            ? AtomicVerticalMovement.MoveUp
-            : AtomicVerticalMovement.MoveDown;
-        state.HorizontalMovement = unchecked((short)(samus.Position.X.Whole - slot.Position.X.Whole)) < 0
-            ? AtomicHorizontalMovement.MoveLeft
-            : AtomicHorizontalMovement.MoveRight;
-
-        switch (state.VerticalMovement)
-        {
-            case AtomicVerticalMovement.MoveUp:
-                slot.Position = slot.Position.WithY(AddAtomicVelocity(slot.Position.Y, state.NegativeSpeed));
-                break;
-
-            case AtomicVerticalMovement.MoveDown:
-                slot.Position = slot.Position.WithY(AddAtomicVelocity(slot.Position.Y, state.Speed));
-                break;
-
-            default:
-                throw new InvalidDataException(
-                    $"Atomic vertical movement {state.VerticalMovement.ToString() ?? "none"} is not translated.");
-        }
-
-        switch (state.HorizontalMovement)
-        {
-            case AtomicHorizontalMovement.MoveLeft:
-                slot.Position = slot.Position.WithX(AddAtomicVelocity(slot.Position.X, state.NegativeSpeed));
-                break;
-
-            case AtomicHorizontalMovement.MoveRight:
-                slot.Position = slot.Position.WithX(AddAtomicVelocity(slot.Position.X, state.Speed));
-                break;
-
-            default:
-                throw new InvalidDataException(
-                    $"Atomic horizontal movement {state.HorizontalMovement.ToString() ?? "none"} is not translated.");
-        }
-    }
-
-    /// <summary>
-    /// Reproduces each movement target's unusual ordering: add the signed whole word first,
-    /// then add the fractional word and increment the already-updated whole on carry.
-    /// </summary>
-    private static SnesFixedPosition AddAtomicVelocity(
-        SnesFixedPosition position,
-        SnesSignedSixteenSixteen velocity)
-    {
-        ushort whole = unchecked((ushort)(position.Whole + velocity.WholeWord));
-        uint fractionalSum = (uint)position.Fraction + velocity.Fraction;
-        if (fractionalSum > ushort.MaxValue)
-            whole = unchecked((ushort)(whole + 1));
-        return new(whole, unchecked((ushort)fractionalSum));
+        SignedSixteenSixteen horizontal = speed.Toward(samus.Position.X.Whole < place.Position.X.Whole ? HorizontalDirection.Left : HorizontalDirection.Right);
+        place.Position = place.Position.WithX(place.Position.X.MovedBy(horizontal));
     }
 
     /// <summary>Advances Atomic's typed animation.</summary>
-    internal static void AdvanceAtomicTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
-        EnemyProgramAnimation.Advance(slot, AtomicAnimations.Programs, AtomicFrameDefinitions.ShownFrames.Of,
-            static (AtomicEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor);
-
-    /// <summary>Ports Atomic's main AI.</summary>
-    internal static void RunAtomicMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
-    {
-        RunAtomicMain(slot, slot.RequireSpeciesState<AtomicEnemyState>(), frame.Samus);
-    }
+    internal static void AdvanceAtomicTypedAnimation(RoomEnemyPlace place, AtomicEnemyState atomicEnemyState) =>
+        EnemyAnimationPlayback.Advance(place, atomicEnemyState, AtomicAnimations.Segments,
+            static (AtomicEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback,
+            static (_, cue) => throw new InvalidOperationException($"A cue-free Atomic animation raised {cue}."));
 }

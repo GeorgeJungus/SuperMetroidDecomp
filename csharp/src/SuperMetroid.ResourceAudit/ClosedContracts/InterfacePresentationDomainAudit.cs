@@ -1,8 +1,11 @@
+using SuperMetroid.Core.Frontend.Intro;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.Operations;
-using SuperMetroid.Core.Frontend.Ending.Artwork;
 using SuperMetroid.Core.Frontend.Intro.Artwork;
 using SuperMetroid.Core.Frontend.CeresCinematics.Artwork;
+using SuperMetroid.AssetExtraction.Frontend.Intro.Artwork;
+using SuperMetroid.AssetExtraction.Frontend.CeresCinematics.Artwork;
+using SuperMetroid.AssetExtraction.Frontend.Ending.Artwork;
 
 namespace SuperMetroid.ResourceAudit.ClosedContracts;
 
@@ -37,25 +40,27 @@ internal static class InterfacePresentationDomainAudit
         }
     }
 
-    /// <summary>Flags a constant cinematic frame pointer that no reviewed sprite presenter owns.</summary>
+    /// <summary>Flags a constant cinematic pose that no reviewed sprite presenter owns.</summary>
     internal static string? InvalidConstants(IInvocationOperation operation)
     {
         if (operation.TargetMethod.ContainingType.ToDisplayString() != typeof(IIntroCinematicSpritePresentation).FullName ||
             operation.TargetMethod.Name != "Draw") return null;
-        if (operation.Arguments.Single(argument => argument.Parameter?.Name == "pointer").Value.ConstantValue
-            is not { HasValue: true, Value: not null } value) return null;
-        int pointer = Convert.ToInt32(value.Value);
-        bool owned = IntroDiscoveryActorSpriteDefinitions.Frames.Any(frame => frame.Pointer == pointer) ||
-            IntroEggEffectSpriteDefinitions.Frames.Any(frame => frame.Pointer == pointer) ||
-            IntroRinkaSpriteDefinitions.Frames.Any(frame => frame.Pointer == pointer) ||
-            IntroScientistSpriteDefinitions.Frames.Any(frame => frame.Pointer == pointer) ||
-            CeresFlightSpriteDefinitions.Frames.Any(frame => frame.Pointer == pointer) ||
-            CeresDestructionSpriteDefinitions.Frames.Any(frame => frame.Pointer == pointer) ||
-            EndingCloudSpriteDefinitions.Frames.Any(frame => frame.Pointer == pointer) ||
-            EndingCompletionTextSpriteDefinitions.Frames.Any(frame => frame.Pointer == pointer) ||
-            EndingExplosionSpriteDefinitions.Frames.Any(frame => frame.Pointer == pointer) ||
-            EndingLogoSpriteDefinitions.Frames.Any(frame => frame.Pointer == pointer) ||
-            EndingRewardSpriteDefinitions.Frames.Any(frame => frame.Pointer == pointer);
-        return owned ? null : $"Known cinematic frame ${pointer:X4} belongs to no reviewed interface implementation.";
+        // A pose named in the source is an enum constant: its member or an undefined value cast to the pose.
+        if (operation.Arguments.Single(argument => argument.Parameter?.Name == "pose").Value.ConstantValue is not { HasValue: true, Value: not null } value) return null;
+        var pose = (CinematicSpritePose)Convert.ToInt32(value.Value, System.Globalization.CultureInfo.InvariantCulture);
+        bool owned = IntroDiscoveryActorSpriteDefinitions.Frames.Any(frame => frame.Pose == pose) ||
+            IntroEggEffectSpriteDefinitions.Frames.Any(frame => frame.Pose == pose) ||
+            IntroRinkaSpriteDefinitions.Frames.Any(frame => frame.Pose == pose) ||
+            IntroScientistSpriteDefinitions.Frames.Any(frame => frame.Pose == pose) ||
+            IntroCaretSpriteDefinitions.Frames.Any(frame => frame.Pose == pose) ||
+            IntroNextPageArrowSpriteDefinitions.Frames.Any(frame => frame.Pose == pose) ||
+            CeresFlightSpriteDefinitions.Frames.Any(frame => frame.Pose == pose) ||
+            CeresDestructionSpriteDefinitions.Poses.Any(candidate => candidate == pose) ||
+            EndingCloudSpriteDefinitions.Frames.Any(frame => frame.Pose == pose) ||
+            EndingCompletionTextSpriteDefinitions.Frames.Any(frame => frame.Pose == pose) ||
+            EndingExplosionSpriteDefinitions.Frames.Any(frame => frame.Pose == pose) ||
+            EndingLogoSpriteDefinitions.Frames.Any(frame => frame.Pose == pose) ||
+            EndingRewardSpriteDefinitions.Frames.Any(frame => frame.Pose == pose);
+        return owned ? null : $"Known cinematic pose {pose} belongs to no reviewed interface implementation.";
     }
 }

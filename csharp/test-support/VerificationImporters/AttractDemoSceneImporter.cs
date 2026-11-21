@@ -1,17 +1,12 @@
 using SuperMetroid.Core;
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Programs;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core.Saves;
 using SuperMetroid.Core.Runtime.Attract;
 using SuperMetroid.AssetExtraction.Rooms;
-using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Progression;
+using SuperMetroid.AssetExtraction.Samus;
 
 namespace SuperMetroid.TestSupport.VerificationImporters;
 
 /// <summary>Reads native title-demo scene records for import and reference diagnostics.</summary>
-[CpuBusBoundary("codec: ROM attract-demo room, equipment and Samus-setup set tables → AttractDemoScene")]
 internal static class AttractDemoSceneImporter
 {
     /// <summary>Combines one demo scene's room, equipment, and Samus setup records, or returns null at the set terminator.</summary>
@@ -19,33 +14,35 @@ internal static class AttractDemoSceneImporter
     {
         Ensure.NotNull(bus);
         Ensure.AtLeastZero(scene);
-        if ((uint)set >= DemoSetUnlockRomData.SetCount)
+        if ((uint)set >= StockAttractDemoScenes.CompletedGamePlaylist.Count)
             throw new ArgumentOutOfRangeException(nameof(set));
-        IImportCartridgeSource cartridge = CartridgeImportSource.Require(bus);
-        int roomList = RomDataReader.ReadWordFixedBank(cartridge, AttractDemoRomData.RoomSetPointers + set * 2);
-        int roomAddress = RecordAddress(AttractDemoRomData.RoomBank, roomList, scene, AttractDemoRomData.RoomRecordBytes);
+        IImportCartridgeSource cartridge = bus;
+        int roomList = RomDataReader.ReadWordFixedBank(cartridge, AttractDemoSceneSources.RoomSetPointers + set * 2);
+        int roomAddress = RecordAddress(AttractDemoSceneSources.RoomBank, roomList, scene, AttractDemoSceneSources.RoomRecordBytes);
         ushort Room(int offset) => RomDataReader.ReadWordFixedBank(cartridge, roomAddress + offset);
-        if (Room(AttractDemoRomDataRoomFields.Room) == AttractDemoRomData.EndOfSet)
+        if (Room(AttractDemoSceneRoomFields.Room) == AttractDemoSceneSources.EndOfSet)
             return null;
-        int equipmentList = RomDataReader.ReadWordFixedBank(cartridge, AttractDemoRomData.EquipmentSetPointers + set * 2);
-        int equipmentAddress = RecordAddress(AttractDemoRomData.EquipmentBank, equipmentList, scene, AttractDemoRomData.EquipmentRecordBytes);
+        int equipmentList = RomDataReader.ReadWordFixedBank(cartridge, AttractDemoSceneSources.EquipmentSetPointers + set * 2);
+        int equipmentAddress = RecordAddress(AttractDemoSceneSources.EquipmentBank, equipmentList, scene, AttractDemoSceneSources.EquipmentRecordBytes);
         ushort Equipment(int offset) => RomDataReader.ReadWordFixedBank(cartridge, equipmentAddress + offset);
-        int setupList = RomDataReader.ReadWordFixedBank(cartridge, AttractDemoRomData.SamusSetupSetPointers + set * 2);
+        int setupList = RomDataReader.ReadWordFixedBank(cartridge, AttractDemoSceneSources.SamusSetupSetPointers + set * 2);
         ushort setup = RomDataReader.ReadWordFixedBank(cartridge,
-            RecordAddress(AttractDemoRomData.EquipmentBank, setupList, scene, sizeof(ushort)));
+            RecordAddress(AttractDemoSceneSources.EquipmentBank, setupList, scene, sizeof(ushort)));
         return new(
-            RoomHeaderSources.Room(Room(AttractDemoRomDataRoomFields.Room)), DoorHeaderSources.Door(Room(AttractDemoRomDataRoomFields.Door)),
-            new(Room(AttractDemoRomDataRoomFields.CameraX), Room(AttractDemoRomDataRoomFields.CameraY)),
-            new(unchecked((short)Room(AttractDemoRomDataRoomFields.SamusXFromCenter)),
-                unchecked((short)Room(AttractDemoRomDataRoomFields.SamusYFromTop))),
-            Room(AttractDemoRomDataRoomFields.Duration),
-            ClosedNativeWords.Decode<AttractDemoRoomSetup>(Room(AttractDemoRomDataRoomFields.Setup), "demo room setup"),
-            ClosedNativeWords.Decode<AttractDemoSamusSetup>(setup, "demo Samus setup"),
-            (SamusEquipmentFlags)(Equipment(AttractDemoRomDataEquipmentFields.Items)), Equipment(AttractDemoRomDataEquipmentFields.Missiles),
-            Equipment(AttractDemoRomDataEquipmentFields.SuperMissiles), Equipment(AttractDemoRomDataEquipmentFields.PowerBombs),
-            Equipment(AttractDemoRomDataEquipmentFields.Health), (SamusBeamFlags)(Equipment(AttractDemoRomDataEquipmentFields.CollectedBeams)),
-            (SamusBeamFlags)(Equipment(AttractDemoRomDataEquipmentFields.EquippedBeams)),
-            DemoInputObjectDefinitions.FromNativeHeader(Equipment(AttractDemoRomDataEquipmentFields.InputObject)));
+            RoomHeaderSources.Room(Room(AttractDemoSceneRoomFields.Room)), DoorHeaderSources.Door(Room(AttractDemoSceneRoomFields.Door)),
+            new(Room(AttractDemoSceneRoomFields.CameraX), Room(AttractDemoSceneRoomFields.CameraY)),
+            AttractDemoNativeWords.SamusSetups.Decode(setup, "demo Samus setup").At(
+                NativeSamusPlacement.RoomPosition(new(Room(AttractDemoSceneRoomFields.CameraX), Room(AttractDemoSceneRoomFields.CameraY)),
+                    new(unchecked((short)Room(AttractDemoSceneRoomFields.SamusXFromCenter)), unchecked((short)Room(AttractDemoSceneRoomFields.SamusYFromTop))))),
+            Room(AttractDemoSceneRoomFields.Duration),
+            Room(AttractDemoSceneRoomFields.Setup) is AttractDemoNativeWords.NoRoomSetup or AttractDemoNativeWords.SkyTilemapSetup
+                ? null
+                : AttractDemoNativeWords.RoomSetups.Decode(Room(AttractDemoSceneRoomFields.Setup), "demo room setup"),
+            SamusEquipmentWordCodec.FromEquipmentWord(Equipment(AttractDemoSceneEquipmentFields.Items)), Equipment(AttractDemoSceneEquipmentFields.Missiles),
+            Equipment(AttractDemoSceneEquipmentFields.SuperMissiles), Equipment(AttractDemoSceneEquipmentFields.PowerBombs),
+            Equipment(AttractDemoSceneEquipmentFields.Health), SamusEquipmentWordCodec.FromBeamWord(Equipment(AttractDemoSceneEquipmentFields.CollectedBeams)),
+            SamusEquipmentWordCodec.FromBeamWord(Equipment(AttractDemoSceneEquipmentFields.EquippedBeams)),
+            AttractDemoInputDefinition.FromNativeHeader(Equipment(AttractDemoSceneEquipmentFields.InputObject)));
     }
 
     /// <summary>Bounds a fixed-stride scene record within its native cartridge data bank.</summary>

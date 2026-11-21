@@ -1,32 +1,25 @@
+using SuperMetroid.Core.Rooms.LevelData;
+
 namespace SuperMetroid.Core.Frontend.Intro;
 
 /// <summary>
-/// Immutable physical level copied by the SR388 discovery setup. This 32-by-12
-/// source is distinct from the visible BG page; the final four 32-block rows of
-/// the declared room retain their native zero initialization.
+/// The terrain of the SR388 discovery room, distinct from the room's picture (#2204): open air down to a full-width row
+/// of slope blocks lying on a full-width solid floor, with open air below the floor to the room's bottom.
 /// </summary>
 internal static class IntroBabyDiscoveryCollisionDefinitions
 {
-    /// <summary>Thirty-two physical foreground words per source row.</summary>
+    /// <summary>The room's width in blocks.</summary>
     internal const int Columns = 32;
-    /// <summary>Twelve ROM-authored rows; the room itself is sixteen rows tall.</summary>
-    internal const int SourceRows = 12;
-    /// <summary>Ten zero rows precede the two authored nonzero rows.</summary>
-    internal const int ZeroRows = 10;
-    /// <summary>The eleventh source row contains word $1000 in every column.</summary>
-    internal const ushort PenultimateRowWord = 0x1000;
-    /// <summary>The final source row contains word $8000 in every column.</summary>
-    internal const ushort FinalRowWord = 0x8000;
-
-    /// <summary>Native room height, including four zero-initialized rows beyond the imported region.</summary>
+    /// <summary>The room's height in blocks.</summary>
     internal const int RoomRows = 16;
-
-    /// <summary>Construct mutable room state directly from its two horizontal collision strips.</summary>
-    internal static ushort[] CreateForeground()
-    {
-        var foreground = new ushort[Columns * RoomRows];
-        foreground.AsSpan(ZeroRows * Columns, Columns).Fill(PenultimateRowWord);
-        foreground.AsSpan((SourceRows - 1) * Columns, Columns).Fill(FinalRowWord);
-        return foreground;
-    }
+    /// <summary>The row of slope blocks, counted from the room's top, that lies on the floor across the whole room.</summary>
+    internal const int SlopeRow = 10;
+    /// <summary>The row of the room's solid floor, counted from its top: the row under <see cref="SlopeRow"/>.</summary>
+    internal const int FloorRow = SlopeRow + 1;
+    /// <summary>How every block of <see cref="SlopeRow"/> collides: as a slope.</summary>
+    internal const RoomCollisionType SlopeBlock = RoomCollisionType.Slope;
+    /// <summary>How every block of <see cref="FloorRow"/> collides: as a solid block.</summary>
+    internal const RoomCollisionType FloorBlock = RoomCollisionType.SolidBlock;
+    /// <summary>How every other block of the room collides: as air.</summary>
+    internal const RoomCollisionType EmptyBlock = RoomCollisionType.Air;
 }

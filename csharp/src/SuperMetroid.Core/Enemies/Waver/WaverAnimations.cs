@@ -1,56 +1,60 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using K = SuperMetroid.Core.Enemies.Waver.WaverCueKind;
-using P = SuperMetroid.Core.Enemies.Waver.WaverProgram;
+using P = SuperMetroid.Core.Enemies.Waver.WaverSegment;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Waver;
 
 /// <summary>
-/// Waver's steady and spinning animations as typed programs (#641), in place of their bank-$A3 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="WaverFrame"/> pose and each callback becomes a <see cref="WaverCue"/> with its typed operands.
+/// Waver's steady and spinning animations (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and each cue is a <see cref="WaverCue"/> naming what it does.
 /// </summary>
 internal static class WaverAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<WaverProgram, WaverFrame, WaverCue> Programs { get; } = new(
-        new Dictionary<WaverProgram, AnimationProgramStep<WaverProgram, WaverFrame, WaverCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<WaverSegment, EnemyFrameId, WaverCue> Segments { get; } = new(
+        new Dictionary<WaverSegment, AnimationBeat<EnemyFrameId, WaverCue>[]>
     {
         [P.SteadyFacingLeft] =
         [
-            Show(2, 1),
-            Hold,
+            Hold(EnemyFrameId.WaverLevelFacingLeft),
         ],
         [P.SteadyFacingRight] =
         [
-            Show(7, 1),
-            Hold,
+            Hold(EnemyFrameId.WaverLevelFacingRight),
         ],
-        [P.SpinningFacingLeft] =
-        [
-            Show(3, 8),
-            Show(4, 8),
-            Show(0, 8),
-            Show(1, 8),
-            Cue(new(K.FinishSpin)),
-            Hold,
-        ],
-        [P.SpinningFacingRight] =
-        [
-            Show(8, 8),
-            Show(9, 8),
-            Show(5, 8),
-            Show(6, 8),
-            Cue(new(K.FinishSpin)),
-            Hold,
-        ],
+        [P.SpinningFacingLeft] = Spinning(EnemyFrameId.WaverRollingFacingLeftEdgeOn, EnemyFrameId.WaverRollingFacingLeftTilted, EnemyFrameId.WaverRollingFacingLeftUnderside, EnemyFrameId.WaverRollingFacingLeftTurningBack),
+        [P.SpinningFacingRight] = Spinning(EnemyFrameId.WaverRollingFacingRightEdgeOn, EnemyFrameId.WaverRollingFacingRightTilted, EnemyFrameId.WaverRollingFacingRightUnderside, EnemyFrameId.WaverRollingFacingRightTurningBack),
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<WaverProgram, WaverFrame, WaverCue> Show(int pose, int duration) => AnimationProgramStep<WaverProgram, WaverFrame, WaverCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    private static Dictionary<WaverSegment, Animation<WaverSegment>> StartingAt { get; } = new Dictionary<WaverSegment, Animation<WaverSegment>>
+    {
+        [P.SteadyFacingLeft] = new([Segments.Whole(P.SteadyFacingLeft)], AnimationEnd.Holds),
+        [P.SteadyFacingRight] = new([Segments.Whole(P.SteadyFacingRight)], AnimationEnd.Holds),
+        [P.SpinningFacingLeft] = new([Segments.Whole(P.SpinningFacingLeft)], AnimationEnd.Holds),
+        [P.SpinningFacingRight] = new([Segments.Whole(P.SpinningFacingRight)], AnimationEnd.Holds),
+    };
+
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<WaverSegment> StartingWith(WaverSegment segment) => StartingAt[segment];
+
+    /// <summary>A Waver's spin over a facing's poses, <paramref name="edgeOn"/>, <paramref name="tilted"/>, <paramref name="underside"/>, <paramref name="turningBack"/>.</summary>
+    private static AnimationBeat<EnemyFrameId, WaverCue>[] Spinning(EnemyFrameId edgeOn, EnemyFrameId tilted, EnemyFrameId underside, EnemyFrameId turningBack) =>
+    [
+        Show(edgeOn, 8),
+        Show(tilted, 8),
+        Show(underside, 8),
+        Show(turningBack, 8),
+        Cue(new(K.FinishSpin)),
+    ];
+
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, WaverCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, WaverCue>.Frame(frame, duration);
+
+    /// <summary>Shows <paramref name="frame"/> for good (#2276): a still picture rests on it until its owner plays another.</summary>
+    private static AnimationBeat<EnemyFrameId, WaverCue> Hold(EnemyFrameId frame) => new AnimationBeat<EnemyFrameId, WaverCue>.HeldFrame(frame);
 
     /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<WaverProgram, WaverFrame, WaverCue> Cue(WaverCue cue) => AnimationProgramStep<WaverProgram, WaverFrame, WaverCue>.Publish(cue);
-
-    /// <summary>Holds the last frame, as the native sleep does.</summary>
-    private static AnimationProgramStep<WaverProgram, WaverFrame, WaverCue> Hold => AnimationProgramStep<WaverProgram, WaverFrame, WaverCue>.Hold;
-
+    private static AnimationBeat<EnemyFrameId, WaverCue> Cue(WaverCue cue) => new AnimationBeat<EnemyFrameId, WaverCue>.Event(cue);
 }

@@ -1,128 +1,99 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using K = SuperMetroid.Core.Enemies.Animals.EscapeEtecoonCueKind;
-using P = SuperMetroid.Core.Enemies.Animals.EscapeEtecoonProgram;
-using SuperMetroid.Core.Enemies.Animals.Artwork;
+using P = SuperMetroid.Core.Enemies.Animals.EscapeEtecoonSegment;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Animals;
 
 /// <summary>
-/// The escaping Etecoons' typed programs (#641), in place of their bank-$B3 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="EscapeEtecoonFrame"/> pose and each callback becomes a <see cref="EscapeEtecoonCue"/> with its typed operands.
+/// The escaping Etecoons' typed animations (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and each cue is a <see cref="EscapeEtecoonCue"/> with the values it acts on.
 /// </summary>
 internal static class EscapeEtecoonAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<EscapeEtecoonProgram, EscapeEtecoonFrame, EscapeEtecoonCue> Programs { get; } = new(
-        new Dictionary<EscapeEtecoonProgram, AnimationProgramStep<EscapeEtecoonProgram, EscapeEtecoonFrame, EscapeEtecoonCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<EscapeEtecoonSegment, EnemyFrameId, EscapeEtecoonCue> Segments { get; } = new(
+        new Dictionary<EscapeEtecoonSegment, AnimationBeat<EnemyFrameId, EscapeEtecoonCue>[]>
     {
         [P.RunningLeftLowTide] =
         [
-            Cue(new EscapeEtecoonCue.GoToIfAcidHigh(Target: P.RunningLeftHighTide)),
-            FallInto(P.RunningLeftLowTideLoop),
+            Cue(new EscapeEtecoonCue.LowTideRunStarts(Running: HorizontalDirection.Left)),
         ],
-        [P.RunningLeftLowTideLoop] =
-        [
-            Show(0, 5),
-            Show(1, 5),
-            Show(2, 5),
-            Show(1, 5),
-            GoTo(P.RunningLeftLowTideLoop),
-        ],
-        [P.RunningLeftHighTide] =
-        [
-            Show(0, 3),
-            Show(1, 3),
-            Show(2, 3),
-            Show(1, 3),
-            GoTo(P.RunningLeftHighTide),
-        ],
+        [P.RunningLeftLowTideStride] = Stride(EtecoonStride.Left, 5),
+        [P.RunningLeftHighTide] = Stride(EtecoonStride.Left, 3),
         [P.RunningRightLowTide] =
         [
-            Cue(new EscapeEtecoonCue.GoToIfAcidHigh(Target: P.RunningRightHighTide)),
-            FallInto(P.RunningRightLowTideLoop),
+            Cue(new EscapeEtecoonCue.LowTideRunStarts(Running: HorizontalDirection.Right)),
         ],
-        [P.RunningRightLowTideLoop] =
-        [
-            Show(3, 6),
-            Show(4, 6),
-            Show(5, 6),
-            Show(4, 6),
-            GoTo(P.RunningRightLowTideLoop),
-        ],
-        [P.RunningRightHighTide] =
-        [
-            Show(3, 3),
-            Show(4, 3),
-            Show(5, 3),
-            Show(4, 3),
-            GoTo(P.RunningRightHighTide),
-        ],
+        [P.RunningRightLowTideStride] = Stride(EtecoonStride.Right, 6),
+        [P.RunningRightHighTide] = Stride(EtecoonStride.Right, 3),
         [P.RunningForEscape] =
         [
-            Cue(new EscapeEtecoonCue.SetPreInstruction(PreInstruction: EscapeEtecoonPreInstruction.EscapeRight)),
-            FallInto(P.RunningForEscapeLoop),
+            Cue(new EscapeEtecoonCue.Signal(K.Escapes)),
         ],
-        [P.RunningForEscapeLoop] =
-        [
-            Show(3, 3),
-            Show(4, 3),
-            Show(5, 3),
-            Show(4, 3),
-            GoTo(P.RunningForEscapeLoop),
-        ],
+        [P.RunningForEscapeStride] = Stride(EtecoonStride.Right, 3),
         [P.Stationary] =
         [
-            Show(6, 64),
-            Show(7, 8),
-            Show(9, 64),
-            Show(8, 8),
-            GoTo(P.Stationary),
+            .. LookingRightThenTurningLeft,
+            Show(EnemyFrameId.EscapeEtecoonLookingLeft, 64),
+            Show(EnemyFrameId.EscapeEtecoonTurningRight, 8),
         ],
         [P.ExpressGratitudeThenEscape] =
         [
-            Cue(new EscapeEtecoonCue.Command(K.ClearPreInstruction)),
-            SetCounter(8),
-            FallInto(P.ExpressGratitudeThenEscapeLoop),
+            Cue(new EscapeEtecoonCue.Signal(K.ExpressesGratitude)),
         ],
-        [P.ExpressGratitudeThenEscapeLoop] =
-        [
-            Show(0, 8),
-            Cue(new EscapeEtecoonCue.Move(Offset: -3)),
-            Show(1, 8),
-            Cue(new EscapeEtecoonCue.Move(Offset: -3)),
-            Show(2, 8),
-            Cue(new EscapeEtecoonCue.Move(Offset: -3)),
-            Show(1, 8),
-            Cue(new EscapeEtecoonCue.Move(Offset: -3)),
-            RepeatWhileCounting(P.ExpressGratitudeThenEscapeLoop),
-            Show(6, 64),
-            Show(7, 8),
-            GoTo(P.RunningForEscape),
-        ],
+        [P.ThankingSteps] = SteppingStride(EtecoonStride.Left, 8, -ThankingStepPixels),
+        [P.ThankingLook] = LookingRightThenTurningLeft,
     });
 
-    /// <summary>The spritemaps <paramref name="programs"/> show, in authored order with repeats.</summary>
-    internal static IEnumerable<ushort> Spritemaps(params EscapeEtecoonProgram[] programs) =>
-        programs.SelectMany(program => Programs.Steps(program))
-            .OfType<AnimationProgramStep<P, EscapeEtecoonFrame, EscapeEtecoonCue>.ShowStep>()
-            .Select(step => EscapeEtecoonFrameDefinitions.Spritemap(step.Frame));
+    /// <summary>
+    /// An Etecoon looking right and then turning left, which a stationary Etecoon's look opens with and a thanking one
+    /// plays alone.
+    /// </summary>
+    private static AnimationBeat<EnemyFrameId, EscapeEtecoonCue>[] LookingRightThenTurningLeft =>
+        [Show(EnemyFrameId.EscapeEtecoonLookingRight, 64), Show(EnemyFrameId.EscapeEtecoonTurningLeft, 8)];
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<EscapeEtecoonProgram, EscapeEtecoonFrame, EscapeEtecoonCue> Show(int pose, int duration) => AnimationProgramStep<EscapeEtecoonProgram, EscapeEtecoonFrame, EscapeEtecoonCue>.Show(new(pose), duration);
+    /// <summary>How many times a thanking Etecoon takes its four steps to the left.</summary>
+    private const int ThankingStepRuns = 8;
+
+    /// <summary>The pixels a thanking Etecoon steps left with each pose of its stride.</summary>
+    private const int ThankingStepPixels = 3;
+
+    /// <summary>
+    /// The animation that starts at each segment an owner can start or restart at (#2275): a low-tide or escape run raises
+    /// its own entry cue and then strides for good; a thanking Etecoon thanks Samus, steps left (<see cref="ThankingStepRuns"/>), looks, and runs
+    /// for the escape.
+    /// </summary>
+    private static Dictionary<EscapeEtecoonSegment, Animation<EscapeEtecoonSegment>> StartingAt { get; } = new Dictionary<EscapeEtecoonSegment, Animation<EscapeEtecoonSegment>>
+    {
+        [P.RunningLeftLowTide] = Animation<EscapeEtecoonSegment>.LeadingInto([Segments.Whole(P.RunningLeftLowTide)], [Segments.Whole(P.RunningLeftLowTideStride)]),
+        [P.RunningLeftHighTide] = Animation<EscapeEtecoonSegment>.Looping([Segments.Whole(P.RunningLeftHighTide)]),
+        [P.RunningRightLowTide] = Animation<EscapeEtecoonSegment>.LeadingInto([Segments.Whole(P.RunningRightLowTide)], [Segments.Whole(P.RunningRightLowTideStride)]),
+        [P.RunningRightHighTide] = Animation<EscapeEtecoonSegment>.Looping([Segments.Whole(P.RunningRightHighTide)]),
+        [P.RunningForEscape] = Animation<EscapeEtecoonSegment>.LeadingInto([Segments.Whole(P.RunningForEscape)], [Segments.Whole(P.RunningForEscapeStride)]),
+        [P.Stationary] = Animation<EscapeEtecoonSegment>.Looping([Segments.Whole(P.Stationary)]),
+        [P.ExpressGratitudeThenEscape] = Animation<EscapeEtecoonSegment>.LeadingInto(
+            [Segments.Whole(P.ExpressGratitudeThenEscape), Segments.Repeated(P.ThankingSteps, ThankingStepRuns), Segments.Whole(P.ThankingLook),
+                Segments.Whole(P.RunningForEscape)], [Segments.Whole(P.RunningForEscapeStride)]),
+    };
+
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<EscapeEtecoonSegment> StartingWith(EscapeEtecoonSegment segment) => StartingAt[segment];
+
+    /// <summary>One <paramref name="stride"/> (#2477), each of its poses shown for <paramref name="updates"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, EscapeEtecoonCue>[] Stride(EtecoonStride stride, int updates) =>
+        [.. stride.Poses.Select(pose => Show(pose, updates))];
+
+    /// <summary>
+    /// One <paramref name="stride"/> taken a step at a time (#2477): each pose shown for <paramref name="updates"/> updates
+    /// and followed by a step of <paramref name="step"/> pixels.
+    /// </summary>
+    private static AnimationBeat<EnemyFrameId, EscapeEtecoonCue>[] SteppingStride(EtecoonStride stride, int updates, int step) =>
+        [.. stride.Poses.SelectMany(pose => new[] { Show(pose, updates), Cue(new EscapeEtecoonCue.Move(Offset: step)) })];
+
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, EscapeEtecoonCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, EscapeEtecoonCue>.Frame(frame, duration);
 
     /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<EscapeEtecoonProgram, EscapeEtecoonFrame, EscapeEtecoonCue> Cue(EscapeEtecoonCue cue) => AnimationProgramStep<EscapeEtecoonProgram, EscapeEtecoonFrame, EscapeEtecoonCue>.Publish(cue);
-
-    /// <summary>Loads the loop counter with <paramref name="count"/>.</summary>
-    private static AnimationProgramStep<EscapeEtecoonProgram, EscapeEtecoonFrame, EscapeEtecoonCue> SetCounter(int count) => AnimationProgramStep<EscapeEtecoonProgram, EscapeEtecoonFrame, EscapeEtecoonCue>.SetCounter(count);
-
-    /// <summary>Repeats from <paramref name="program"/> while the loop counter counts down.</summary>
-    private static AnimationProgramStep<EscapeEtecoonProgram, EscapeEtecoonFrame, EscapeEtecoonCue> RepeatWhileCounting(EscapeEtecoonProgram program) => AnimationProgramStep<EscapeEtecoonProgram, EscapeEtecoonFrame, EscapeEtecoonCue>.RepeatWhileCounting(program);
-
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<EscapeEtecoonProgram, EscapeEtecoonFrame, EscapeEtecoonCue> GoTo(EscapeEtecoonProgram program) => AnimationProgramStep<EscapeEtecoonProgram, EscapeEtecoonFrame, EscapeEtecoonCue>.GoTo(program);
-
-    /// <summary>Runs on into <paramref name="program"/>, authored next.</summary>
-    private static AnimationProgramStep<EscapeEtecoonProgram, EscapeEtecoonFrame, EscapeEtecoonCue> FallInto(EscapeEtecoonProgram program) => AnimationProgramStep<EscapeEtecoonProgram, EscapeEtecoonFrame, EscapeEtecoonCue>.FallInto(program);
-
+    private static AnimationBeat<EnemyFrameId, EscapeEtecoonCue> Cue(EscapeEtecoonCue cue) => new AnimationBeat<EnemyFrameId, EscapeEtecoonCue>.Event(cue);
 }

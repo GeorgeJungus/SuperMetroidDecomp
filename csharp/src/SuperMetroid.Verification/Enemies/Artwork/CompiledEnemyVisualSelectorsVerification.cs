@@ -9,13 +9,17 @@ using SuperMetroid.Verification.Harness;
 internal static class CompiledEnemyVisualSelectorsVerification
 {
     /// <summary>Checks every checked-in selector directly against the pinned cartridge.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for compiled enemy visual selectors")]
     internal static void VerifyCompiledEnemyVisualSelectors()
     {
         var rom = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(
             Path.GetFullPath("Super Metroid.smc"));
-        // Families that run typed programs (#641) no longer resolve frame operands, so their selectors are gone.
-        AssertEqual(4011, CompiledEnemyVisualSelectorsTooling.Count,
+        // Families that run typed programs (#641) no longer resolve frame operands, so their selectors are gone, and so
+        // are the 225 bank-$B4 selectors of the sprite-object lists no spawned object reaches, whose frames #1623 deleted,
+        // and the hit burst's four, whose frames are Samus's weapon effect on her projectile sheets (#1713),
+        // and the 14 of Stoke and its fireball, which #1686 deleted as no room places Stoke, and the six of the Tourian
+        // Chozo's spike-clearing dust, which #2024 deleted as nothing spawns it, and the eight of Shaktool's attack circles,
+        // which #2166 deleted as nothing spawns them.
+        AssertEqual(3754, CompiledEnemyVisualSelectorsTooling.Count,
             "generated fixed visual-selector count");
         foreach (int index in new[] { int.MinValue, -1, CompiledEnemyVisualSelectorsTooling.Count, int.MaxValue })
             AssertThrows<ArgumentOutOfRangeException>(() => CompiledEnemyVisualSelectorsTooling.At(index),
@@ -31,7 +35,7 @@ internal static class CompiledEnemyVisualSelectorsVerification
             AssertEqual(native, entry.Pointer,
                 $"compiled visual selector ${entry.Address:X6}");
             AssertTrue(CompiledEnemyVisualSelectors.TryGet(
-                    SnesLittleEndian.BankByte(entry.Address),
+                    SnesLittleEndianConstants.BankByte(entry.Address),
                     unchecked((ushort)entry.Address), out ushort selected),
                 $"compiled visual selector lookup ${entry.Address:X6}");
             AssertEqual(native, selected,

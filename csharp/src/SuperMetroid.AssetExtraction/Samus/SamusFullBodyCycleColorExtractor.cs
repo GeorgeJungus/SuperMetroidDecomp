@@ -1,14 +1,14 @@
-using SuperMetroid.Core;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Samus.Palettes;
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.Core;
 using SuperMetroid.Core.Samus.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.AssetExtraction.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>Exports the four cartridge-authored full-body palette cycles without their timing rules.</summary>
-[CpuBusBoundary("codec: ROM Samus full-body palette cycles → full-body cycle colors")]
 public static class SamusFullBodyCycleColorExtractor
 {
     /// <summary>Exports Speed Booster, Screw Attack, stored-shine, and active-Shinespark full-body color families without their state/timing rules.</summary>
@@ -20,7 +20,7 @@ public static class SamusFullBodyCycleColorExtractor
     public static byte[] Extract(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        return SamusFullBodyCycleColorCatalog.Write(new SamusFullBodyCycleColorDocument
+        return SamusFullBodyCycleColorFile.Write(new SamusFullBodyCycleColorDocument
         {
             Version = SamusFullBodyCycleColorFormat.Version,
             SpeedBooster = ReadFamily(SamusFullBodyCycleFamily.SpeedBooster),
@@ -29,33 +29,31 @@ public static class SamusFullBodyCycleColorExtractor
             ActiveShinespark = ReadFamily(SamusFullBodyCycleFamily.ActiveShinespark),
         });
 
-        PaletteRgb5[][][] ReadFamily(SamusFullBodyCycleFamily family)
-        {
-            var suits = new PaletteRgb5[SamusFullBodyCycleColorFormat.SuitCount][][];
-            for (int suit = 0; suit < suits.Length; suit++)
+        Dictionary<string, PaletteRgb5[][]> ReadFamily(SamusFullBodyCycleFamily family) => SamusSuitListLayout.BySuit(suit =>
             {
-                suits[suit] = new PaletteRgb5[SamusFullBodyCycleColorFormat.ShadesPerSuit][];
-                for (int shade = 0; shade < suits[suit].Length; shade++)
+                var shades = new PaletteRgb5[SamusFullBodyCycleColorFormat.ShadesPerSuit][];
+                for (int shade = 0; shade < shades.Length; shade++)
                 {
-                    ushort pointer = SamusFullBodyCycleColorFormat.Pointer(family, suit, shade);
-                    byte[] source = RomDataReader.ReadFixedBank(CartridgeImportSource.Require(bus),
-                        SamusPaletteRomData.Banks.Palette | pointer,
+                    int pointer = checked((ushort)(family switch
+                    {
+                        SamusFullBodyCycleFamily.SpeedBooster => SamusSourceDefinitions.SpeedBoosterCyclePalettes,
+                        SamusFullBodyCycleFamily.StoredShine => SamusSourceDefinitions.StoredShineCyclePalettes,
+                        SamusFullBodyCycleFamily.ActiveShinespark => SamusSourceDefinitions.ActiveShinesparkCyclePalettes,
+                        SamusFullBodyCycleFamily.ScrewAttack => SamusSourceDefinitions.ScrewAttackCyclePalettes,
+                        _ => throw new ArgumentOutOfRangeException(nameof(family)),
+                    } + suit * SamusSourceDefinitions.CyclePaletteSuitStride + shade * SamusSourceDefinitions.CyclePaletteShadeStride));
+                    byte[] source = RomDataReader.ReadFixedBank(bus,
+                        SamusSourceDefinitions.PaletteBank.Value | pointer,
                         SamusFullBodyCycleColorFormat.ColorsPerPalette * sizeof(ushort));
                     var colors = new PaletteRgb5[SamusFullBodyCycleColorFormat.ColorsPerPalette];
                     for (int index = 0; index < colors.Length; index++)
                     {
-                        ushort word = SnesLittleEndian.Word(source[index * 2], source[index * 2 + 1]);
-                        colors[index] = new PaletteRgb5
-                        {
-                            Red = word & 31,
-                            Green = word >> 5 & 31,
-                            Blue = word >> 10 & 31,
-                        };
+                        int word = LittleEndianBytes.Word(source[index * 2], source[index * 2 + 1]);
+                        colors[index] = PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(word));
                     }
-                    suits[suit][shade] = colors;
+                    shades[shade] = colors;
                 }
-            }
-            return suits;
-        }
+                return shades;
+            });
     }
 }

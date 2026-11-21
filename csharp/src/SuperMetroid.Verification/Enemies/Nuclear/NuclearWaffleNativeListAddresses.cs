@@ -1,4 +1,4 @@
-using SuperMetroid.Verification.Bosses.MotherBrain;
+using SuperMetroid.TestSupport.MovieReplay;
 using SuperMetroid.Core.Enemies.Nuclear;
 
 namespace SuperMetroid.Verification.Enemies.Nuclear;
@@ -13,9 +13,9 @@ internal static class NuclearWaffleNativeListAddresses
     internal const byte Bank = 0xa6;
 
     /// <summary>Each typed program's native entry point, in authored order.</summary>
-    internal static readonly NativeProgramEntry<NuclearWaffleProgram>[] Entries =
+    internal static readonly NativeProgramEntry<NuclearWaffleSegment>[] Entries =
     [
-        new NativeProgramEntry<NuclearWaffleProgram>(NuclearWaffleProgram.BodyLoop, 0x9490),
+        new NativeProgramEntry<NuclearWaffleSegment>(NuclearWaffleSegment.BodyLoop, 0x9490),
     ];
 
 }

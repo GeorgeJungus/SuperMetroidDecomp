@@ -5,6 +5,7 @@ using SuperMetroid.Verification.Harness;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
 using SuperMetroid.AssetExtraction.Audio.Synthesis;
+using SuperMetroid.AssetExtraction.Audio;
 
 namespace SuperMetroid.Verification.Audio;
 
@@ -13,8 +14,7 @@ namespace SuperMetroid.Verification.Audio;
 /// emulated driver's byte for byte, both for a Green Brinstar track over 600 updates and for one
 /// library-1 sound with no music. Confirmation 3: scripted events select the clips the driver's
 /// rules select: the same track is ignored, an ended track restarts, stop silences, priority,
-/// low-health mode and exempt requests decide acceptance, and an upload silences a sound until
-/// its next key-on.
+/// low-health mode and exempt requests decide acceptance, and a clip-set switch leaves a sound playing (#2057).
 /// </summary>
 internal static class AudioClipBackendVerification
 {
@@ -30,40 +30,43 @@ internal static class AudioClipBackendVerification
     /// <summary>The common item-fanfare track, which ends.</summary>
     private const byte EndingTrack = 2;
 
-    /// <summary>Updates within which the eight-bit tempo accumulator carries at any nonzero tempo: 256 driver ticks of 64 cycles.</summary>
-    private const int MusicTickUpdates = 256 * 64 / ManagedSnesDsp.NativeStereoFramesPerVideoFrame + 1;
-
     /// <summary>Updates within which a request written now starts: the port model latches it at one poll and the driver acts at the next.</summary>
     private const int SoundStartUpdates = 3;
 
     /// <summary>Runs both confirmations over the installation's clips and extracted catalog.</summary>
     internal static void VerifyAudioClipBackend(GameInstallation installation)
     {
-        ClipAudioCatalog clips = installation.LoadAudioClips();
+        InstalledClipAudioLibrary clips = installation.LoadAudioClips();
         ExtractedAudioAssetCatalog extracted = installation.LoadAudio();
-        VerifyEquivalence(clips, extracted, new CartridgeAudioCommand.WritePort(ApuPort.Music, RoomTrack), MusicUpdates, "Green Brinstar room track");
-        VerifyEquivalence(clips, extracted, new CartridgeAudioCommand.WritePort(ApuPort.SoundLibrary1, SoundEffectLibrary1Sounds.PowerBeam.Value), SoundUpdates, "Power Beam");
-        VerifyMusicCommands(clips);
+        VerifyEquivalence(clips.Clips, extracted, MusicDataSet.GreenBrinstar, AudioRequest.ForTrack(MusicTrackNumbers.Decode(MusicDataSet.GreenBrinstar, RoomTrack)), MusicUpdates, "Green Brinstar room track");
+        VerifyEquivalence(clips.Clips, extracted, null, new AudioRequest.RequestSound(SamusSound.UnchargedPowerBeam), SoundUpdates, "Power Beam");
+        VerifyMusicCommands(clips.Clips, BeatUpdates(clips.Manifest));
         VerifySoundCommands(clips);
         Console.WriteLine(
             "  Audio clip backend: PCM equals the emulated driver for a track and a sound; same-track, end restart, " +
-            "stop, priority, low-health mode, exempt requests and upload silencing select the driver's clips.");
+            "stop, priority, low-health mode and exempt requests select the driver's clips, and a clip-set switch leaves the sounds playing.");
     }
 
-    /// <summary>Feeds one event stream to both backends: uploads on update 0, <paramref name="request"/> on update 1.</summary>
-    private static void VerifyEquivalence(ClipAudioCatalog clips, ExtractedAudioAssetCatalog extracted, CartridgeAudioCommand request, int updates, string name)
+    /// <summary>
+    /// Feeds one event stream to both backends: the shared sounds and <paramref name="dataSet"/>'s upload, when it names
+    /// one, on update 0, <paramref name="request"/> on update 1. A sound is compared with only the shared sounds loaded, from
+    /// whose samples its clip is rendered.
+    /// </summary>
+    private static void VerifyEquivalence(ClipAudioLibrary clips, ExtractedAudioAssetCatalog extracted, MusicDataSet? dataSet, AudioRequest request, int updates, string name)
     {
-        var source = new CartridgeAudioEventSource();
+        var source = new AudioEventSource(new SoundAcceptanceClock<SoundEffectLibrary, SoundEffectId>(SoundEffectLibraries.InQueueOrder, SoundEffectLibrary.Samus));
         var clipBackend = new ClipAudioBackend(clips);
         var synthesis = new ManagedSpcAudioBackend(extracted);
-        short[] fromClips = new short[CartridgeAudioSession.PcmSamplesPerFrame];
-        short[] fromSynthesis = new short[CartridgeAudioSession.PcmSamplesPerFrame];
+        short[] fromClips = new short[AudioSession.PcmSamplesPerFrame];
+        short[] fromSynthesis = new short[AudioSession.PcmSamplesPerFrame];
         bool audible = false;
         for (int update = 0; update < updates; update++)
         {
-            IReadOnlyList<CartridgeAudioCommand> commands = update switch
+            IReadOnlyList<AudioRequest> commands = update switch
             {
-                0 => [new CartridgeAudioCommand.Upload(AudioBank.SpcEngine), new CartridgeAudioCommand.Upload(AudioBank.GreenBrinstar)],
+                0 => dataSet is MusicDataSet loaded
+                    ? [new AudioRequest.InstallSharedSounds(), new AudioRequest.ChangeMusicDataSet(loaded)]
+                    : [new AudioRequest.InstallSharedSounds()],
                 1 => [request],
                 _ => [],
             };
@@ -76,108 +79,122 @@ internal static class AudioClipBackendVerification
         AssertTrue(audible, $"{name} is audible");
     }
 
-    /// <summary>Same track ignored, an ended track restarting, and stop.</summary>
-    private static void VerifyMusicCommands(ClipAudioCatalog clips)
+    /// <summary>
+    /// Updates within which a requested song change takes effect: the longest beat the installed music plays, with the
+    /// clock step that completes it, in whole updates, plus the update the request arrives in.
+    /// </summary>
+    private static int BeatUpdates(AudioClipManifest manifest)
     {
-        var script = new Script(clips);
-        script.Advance([new CartridgeAudioCommand.Upload(AudioBank.SpcEngine), new CartridgeAudioCommand.Upload(AudioBank.GreenBrinstar)]);
-        script.Advance([new CartridgeAudioCommand.WritePort(ApuPort.Music, RoomTrack)]);
-        script.AdvanceUntil(() => script.State.Music is not null, MusicTickUpdates);
-        long start = script.State.MusicStart;
-        AssertEqual(clips.GetMusic(AudioBank.GreenBrinstar, RoomTrack), script.State.Music, "the room track's clip starts");
-
-        script.Advance([new CartridgeAudioCommand.WritePort(ApuPort.Music, RoomTrack)]);
-        script.Advance(60);
-        AssertEqual(start, script.State.MusicStart, "writing the playing track does not restart it");
-
-        script.Advance([new CartridgeAudioCommand.WritePort(ApuPort.Music, 0)]);
-        script.AdvanceUntil(() => script.State.Music is null, MusicTickUpdates);
-        AssertEqual(0, script.State.MusicPort, "stop returns the port to zero");
-
-        MusicClipEntry ending = clips.GetMusic(AudioBank.GreenBrinstar, EndingTrack);
-        AssertTrue(ending.LoopStart is null, "track 2 ends");
-        script.Advance([new CartridgeAudioCommand.WritePort(ApuPort.Music, EndingTrack)]);
-        script.AdvanceUntil(() => script.State.Music is not null, MusicTickUpdates);
-        long firstStart = script.State.MusicStart;
-        script.AdvanceUntil(() => script.State.Music is null, (int)(ending.Clip.Frames / ManagedSnesDsp.NativeStereoFramesPerVideoFrame) + 2);
-        AssertEqual(0, script.State.MusicPort, "an ended track returns the port to zero");
-        AssertTrue(script.State.Sample - firstStart >= ending.Clip.Frames, "the track ended after its whole clip");
-        script.Advance([new CartridgeAudioCommand.WritePort(ApuPort.Music, EndingTrack)]);
-        script.AdvanceUntil(() => script.State.Music is not null, MusicTickUpdates);
-        AssertTrue(script.State.MusicStart > firstStart, "the same track restarts after it ended");
+        long longestBeat = manifest.Music.SelectMany(song => song.TempoSegments).Select(segment => segment.Beat)
+            .Append(manifest.InitialBeat)
+            .Where(beat => beat.Beats > 0)
+            .Max(beat => (beat.Frames + beat.Beats - 1) / beat.Beats);
+        return (int)((longestBeat + SoundClockTiming.SamplesPerStep) / SoundClockTiming.SamplesPerUpdate) + 2;
     }
 
-    /// <summary>Priority, low-health mode, exempt requests and upload silencing.</summary>
-    private static void VerifySoundCommands(ClipAudioCatalog clips)
+    /// <summary>The playing song requested again, an ended song restarting, and stop, each change within <paramref name="beatUpdates"/>.</summary>
+    private static void VerifyMusicCommands(ClipAudioLibrary clips, int beatUpdates)
     {
-        SoundEffectClipEntry high = clips.Manifest.SoundEffects.First(entry =>
-            entry.Context == AudioBank.GreenBrinstar && entry.Library == SoundEffectLibrary.Library2 &&
-            entry.Policy is { Priority: SoundEffectPriorityEffect.High, IgnoresPriority: false } &&
-            entry.ActiveFrames > (SoundStartUpdates + 6) * ManagedSnesDsp.NativeStereoFramesPerVideoFrame);
-        SoundEffectClipEntry low = clips.Manifest.SoundEffects.First(entry =>
-            entry.Context == AudioBank.GreenBrinstar && entry.Library == SoundEffectLibrary.Library2 &&
-            entry.Policy is { Priority: SoundEffectPriorityEffect.Low, IgnoresPriority: false } && entry.Command != high.Command);
         var script = new Script(clips);
-        script.Advance([new CartridgeAudioCommand.Upload(AudioBank.SpcEngine), new CartridgeAudioCommand.Upload(AudioBank.GreenBrinstar)]);
-        ClipLibraryState library2 = script.State.Libraries[1];
+        script.Advance([new AudioRequest.InstallSharedSounds(), new AudioRequest.ChangeMusicDataSet(MusicDataSet.GreenBrinstar)]);
+        script.Advance([AudioRequest.ForTrack(MusicTrackNumbers.Decode(MusicDataSet.GreenBrinstar, RoomTrack))]);
+        script.AdvanceUntil(() => script.State.Song is not null, beatUpdates);
+        long start = script.State.SongStart;
+        AssertEqual(clips.GetMusic(MusicDataSet.GreenBrinstar, MusicTrackNumbers.Decode(MusicDataSet.GreenBrinstar, RoomTrack)), script.State.Song, "the room song's clip starts");
 
-        script.Advance([new CartridgeAudioCommand.WritePort(ApuPort.SoundLibrary2, high.Command)]);
-        script.AdvanceUntil(() => library2.Sound is not null, SoundStartUpdates);
-        AssertEqual(high, library2.Sound, "the high-priority sound starts");
-        AssertEqual(script.LastStart(SoundEffectLibrary.Library2), library2.Start, "it starts at its accepting poll");
-        script.Advance([new CartridgeAudioCommand.WritePort(ApuPort.SoundLibrary2, low.Command)]);
+        script.Advance([AudioRequest.ForTrack(MusicTrackNumbers.Decode(MusicDataSet.GreenBrinstar, RoomTrack))]);
+        script.Advance(60);
+        AssertEqual(start, script.State.SongStart, "requesting the playing song does not restart it");
+
+        script.Advance([new AudioRequest.StopMusic()]);
+        script.AdvanceUntil(() => script.State.Song is null, beatUpdates);
+        AssertEqual<MusicTrack?>(null, script.State.PlayingTrack, "stop leaves no song playing");
+
+        MusicClipEntry ending = clips.GetMusic(MusicDataSet.GreenBrinstar, MusicTrackNumbers.Decode(MusicDataSet.GreenBrinstar, EndingTrack));
+        AssertTrue(ending.LoopStart is null, "track 2 ends");
+        script.Advance([AudioRequest.ForTrack(MusicTrackNumbers.Decode(MusicDataSet.GreenBrinstar, EndingTrack))]);
+        script.AdvanceUntil(() => script.State.Song is not null, beatUpdates);
+        long firstStart = script.State.SongStart;
+        script.AdvanceUntil(() => script.State.Song is null, (int)(ending.Clip.Frames / ManagedSnesDsp.NativeStereoFramesPerVideoFrame) + 2);
+        AssertEqual<MusicTrack?>(null, script.State.PlayingTrack, "an ended song leaves no song playing");
+        AssertTrue(script.State.Sample - firstStart >= ending.Clip.Frames, "the song ended after its whole clip");
+        script.Advance([AudioRequest.ForTrack(MusicTrackNumbers.Decode(MusicDataSet.GreenBrinstar, EndingTrack))]);
+        script.AdvanceUntil(() => script.State.Song is not null, beatUpdates);
+        AssertTrue(script.State.SongStart > firstStart, "the same song restarts after it ended");
+    }
+
+    /// <summary>Priority, low-health mode, exempt requests and a clip-set switch leaving a sound playing.</summary>
+    private static void VerifySoundCommands(InstalledClipAudioLibrary clips)
+    {
+        InstalledSoundEffectClip high = clips.Manifest.SoundEffects.First(entry =>
+            entry.Sound.Library == SoundEffectLibrary.Enemies &&
+            entry.Policy is { Priority: SoundEffectPriorityEffect.High, IgnoresPriority: false } &&
+            entry.Shape is InstalledOneShotSoundEffect { ActiveFrames: var active } &&
+            active > (SoundStartUpdates + 6) * ManagedSnesDsp.NativeStereoFramesPerVideoFrame);
+        InstalledSoundEffectClip low = clips.Manifest.SoundEffects.First(entry =>
+            entry.Sound.Library == SoundEffectLibrary.Enemies &&
+            entry.Policy is { Priority: SoundEffectPriorityEffect.Low, IgnoresPriority: false } && entry.Sound != high.Sound);
+        var script = new Script(clips.Clips);
+        script.Advance([new AudioRequest.InstallSharedSounds(), new AudioRequest.ChangeMusicDataSet(MusicDataSet.GreenBrinstar)]);
+        ClipLibraryState library2 = script.State.Libraries[SoundEffectLibrary.Enemies];
+
+        script.Advance([new AudioRequest.RequestSound(high.Sound)]);
+        script.AdvanceUntil(() => library2.Playback is not null, SoundStartUpdates);
+        AssertEqual<SoundEffectId?>(high.Sound, library2.Playback?.Sound.Sound, "the high-priority sound starts");
+        AssertEqual<long?>(script.LastStart(SoundEffectLibrary.Enemies), library2.Playback?.Start, "it starts at its accepting poll");
+        script.Advance([new AudioRequest.RequestSound(low.Sound)]);
         script.Advance(4);
-        AssertEqual(high, library2.Sound, "a low-priority request is rejected while the high-priority sound holds the library");
-        script.Advance([new CartridgeAudioCommand.WritePort(ApuPort.SoundLibrary2, SoundEffectLibrary2Sounds.CancelAll.Value)]);
-        AssertTrue(library2.Active && library2.HighPriority, "the high-priority sound still holds library 2");
-        script.AdvanceUntil(() => library2.Sound?.Command == SoundEffectLibrary2Sounds.CancelAll.Value, SoundStartUpdates);
+        AssertEqual<SoundEffectId?>(high.Sound, library2.Playback?.Sound.Sound, "a low-priority request is rejected while the high-priority sound holds the library");
+        script.Advance([new AudioRequest.RequestSound(EnemySound.Silence)]);
+        AssertTrue(library2.Playback is HoldingClipPlayback && library2.HighPriority, "the high-priority sound still holds library 2");
+        script.AdvanceUntil(() => library2.Playback?.Sound.Sound == EnemySound.Silence, SoundStartUpdates);
 
-        ClipLibraryState library3 = script.State.Libraries[2];
-        script.Advance([new CartridgeAudioCommand.WritePort(ApuPort.SoundLibrary3, SoundEffectLibrary3Sounds.LowHealthBeep.Value)]);
-        script.AdvanceUntil(() => library3.Sound?.Command == SoundEffectLibrary3Sounds.LowHealthBeep.Value, SoundStartUpdates);
+        ClipLibraryState library3 = script.State.Libraries[SoundEffectLibrary.Room];
+        script.Advance([new AudioRequest.RequestSound(RoomSound.LowHealthBeep)]);
+        script.AdvanceUntil(() => library3.Playback?.Sound.Sound == RoomSound.LowHealthBeep, SoundStartUpdates);
         AssertTrue(library3.InLowHealthMode, "the low-health beep enters low-health mode");
-        script.Advance([new CartridgeAudioCommand.WritePort(ApuPort.SoundLibrary3, SoundEffectLibrary3Sounds.SpeedBoosterEcho.Value)]);
+        script.Advance([new AudioRequest.RequestSound(RoomSound.SpeedBooster)]);
         script.Advance(4);
-        AssertEqual<int?>(SoundEffectLibrary3Sounds.LowHealthBeep.Value, library3.Sound?.Command, "low-health mode rejects another library-3 sound");
+        AssertEqual<SoundEffectId?>(RoomSound.LowHealthBeep, library3.Playback?.Sound.Sound, "low-health mode rejects another library-3 sound");
 
-        long position = script.State.Sample - library3.Start;
-        script.Advance([new CartridgeAudioCommand.Upload(AudioBank.GreenBrinstar)]);
-        SoundEffectClipLayer beep = library3.Sound?.Layers[0] ?? throw new InvalidOperationException("The beep has a layer.");
-        AssertTrue(library3.SilencedUntil[0] > position && beep.KeyOnFrames.Count != 0, "an upload silences the looping beep until a later key-on");
+        long? beepStart = library3.Playback?.Start;
+        script.Advance([new AudioRequest.ChangeMusicDataSet(MusicDataSet.GreenBrinstar)]);
+        AssertTrue(library3.Playback?.Sound.Sound == RoomSound.LowHealthBeep && library3.Playback?.Start == beepStart,
+            "a clip-set switch leaves the looping beep playing on, unchanged");
 
-        script.Advance([new CartridgeAudioCommand.WritePort(ApuPort.SoundLibrary3, SoundEffectLibrary3Sounds.CancelAll.Value)]);
-        script.AdvanceUntil(() => library3.Sound?.Command == SoundEffectLibrary3Sounds.CancelAll.Value, SoundStartUpdates);
+        script.Advance([new AudioRequest.RequestSound(RoomSound.Silence)]);
+        script.AdvanceUntil(() => library3.Playback?.Sound.Sound == RoomSound.Silence, SoundStartUpdates);
         AssertTrue(!library3.InLowHealthMode, "$01 is accepted in low-health mode and clears it");
     }
 
     /// <summary>Drives a clip backend with the session's event source, one update at a time.</summary>
     /// <param name="clips">The installed clips.</param>
-    private sealed class Script(ClipAudioCatalog clips)
+    private sealed class Script(ClipAudioLibrary clips)
     {
         /// <summary>The port model producing the events.</summary>
-        private readonly CartridgeAudioEventSource source = new();
+        private readonly AudioEventSource source = new(new SoundAcceptanceClock<SoundEffectLibrary, SoundEffectId>(SoundEffectLibraries.InQueueOrder, SoundEffectLibrary.Samus));
         /// <summary>The backend under test.</summary>
         private readonly ClipAudioBackend backend = new(clips);
         /// <summary>Reusable PCM output.</summary>
-        private readonly short[] pcm = new short[CartridgeAudioSession.PcmSamplesPerFrame];
+        private readonly short[] pcm = new short[AudioSession.PcmSamplesPerFrame];
         /// <summary>Absolute frame of each library's most recent start event.</summary>
-        private readonly long[] lastStarts = new long[3];
+        private readonly Dictionary<SoundEffectLibrary, long> lastStarts = [];
 
         /// <summary>The backend's playback state.</summary>
         internal ClipPlaybackState State => backend.State;
 
         /// <summary>The absolute frame of the library's most recent start event.</summary>
-        internal long LastStart(SoundEffectLibrary library) => lastStarts[SoundEffectLibraries.ToQueueIndex(library)];
+        internal long LastStart(SoundEffectLibrary library) => lastStarts[library];
 
         /// <summary>Advances one update with <paramref name="commands"/>.</summary>
-        internal void Advance(IReadOnlyList<CartridgeAudioCommand> commands)
+        internal void Advance(IReadOnlyList<AudioRequest> commands)
         {
             long frameStart = backend.State.Sample;
             AudioEvent[] events = source.Advance(commands);
             foreach (AudioEvent audioEvent in events)
             {
                 if (audioEvent is AudioEvent.StartSoundEffect started)
-                    lastStarts[SoundEffectLibraries.ToQueueIndex(started.SoundEffect.Library)] = frameStart + started.DspCycleOffset;
+                    lastStarts[started.SoundEffect.Library] = frameStart + started.SampleOffset;
             }
             backend.Render(new AudioFrameEvents(events), pcm);
         }

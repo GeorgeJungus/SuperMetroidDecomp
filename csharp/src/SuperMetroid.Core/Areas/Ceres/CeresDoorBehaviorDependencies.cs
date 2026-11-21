@@ -18,10 +18,7 @@ internal sealed record CeresDoorBehaviorDependencies
     /// <summary>Queues the door's opening and destruction sounds.</summary>
     public required EnemyAudioQueue Audio { get; init; }
 
-    /// <summary>Provides slot zero's frame counter for the shared palette cycle.</summary>
-    public required EnemySlotTable SlotTable { get; init; }
-
-    /// <summary>Owns VRAM and CGRAM destinations for Ceres door artwork.</summary>
+    /// <summary>Owns the picture and colour destinations for Ceres door artwork.</summary>
     public required EnemyPresentation Presentation { get; init; }
 
     /// <summary>Spawns smoke or explosion effects around the shaking door.</summary>
@@ -29,7 +26,4 @@ internal sealed record CeresDoorBehaviorDependencies
 
     /// <summary>Supplies Ridley's escape status and receives the completed-escape marker.</summary>
     public required ICeresEscapeStatus CeresEscape { get; init; }
-
-    /// <summary>The session's installed area artwork.</summary>
-    public required AreaArtworkBinding AreaArtwork { get; init; }
 }

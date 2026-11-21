@@ -1,702 +1,609 @@
-﻿using SuperMetroid.Core.Enemies.SpacePirates.Artwork;
 using SuperMetroid.Core.Enemies.Projectiles;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Rooms.SpriteObjects;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Projectiles;
-using SuperMetroid.Core.Enemies.Drawing;
 using SuperMetroid.Core.Rooms;
-using SuperMetroid.Core.Enemies.SpriteObjects;
+using SuperMetroid.Core.Enemies.EffectActors;
 
 namespace SuperMetroid.Core.Enemies.SpacePirates;
 
-/// <summary>The ninja space pirate species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>The ninja space pirate species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
 internal sealed class NinjaSpacePirateBehavior : IEnemySpecies, IEnemyEntityFactory
 {
-    /// <inheritdoc/>
-    public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.PirateGoldNinja, EnemyDefinitionId.PirateGreenNinja, EnemyDefinitionId.PirateGreyNinja, EnemyDefinitionId.PirateMagentaNinja, EnemyDefinitionId.PirateRedNinja, EnemyDefinitionId.PirateSilverNinja];
+    /// <summary>The gold and silver ninja Space Pirates, each with the settings its placement gives it.</summary>
+    /// <param name="registrar">The room's registry being composed.</param>
+    public void OfferCreations(EnemySpeciesRegistrar registrar)
+    {
+        Ensure.NotNull(registrar).Spawns<NinjaSpacePirateSpawnSettings>([EnemyDefinitionId.PirateGoldNinja], (occupant, settings, place, common) =>
+            EnemyOccupant.Running(new GoldNinjaSpacePirateEntity(this, occupant, place, common, settings)));
+        registrar.Spawns<NinjaSpacePirateSpawnSettings>([EnemyDefinitionId.PirateSilverNinja], (occupant, settings, place, common) =>
+            EnemyOccupant.Running(new NinjaSpacePirateEntity(this, occupant, place, common, settings)));
+    }
 
-    /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new NinjaSpacePirateEntity(this, slot, common);
-
-    /// <summary>Provides the shared RNG used by divekick selection and installed palette artwork.</summary>
+    /// <summary>Provides the shared RNG used by divekick selection.</summary>
     private readonly EnemyRoomBinding _room;
     /// <summary>Resolves floor contact during divekick descent.</summary>
     private readonly EnemyTerrain _terrain;
     /// <summary>Allocates thrown claw projectiles.</summary>
     private readonly EnemyProjectileEngine _projectiles;
     /// <summary>Spawns paired landing dust sprites.</summary>
-    private readonly RoomSpriteObjectPool _spriteObjects;
-    /// <summary>Provides CGRAM for the gold ninja's copied palette.</summary>
-    private readonly EnemyPresentation _presentation;
+    private readonly RoomEffectActors _effectActors;
 
-    /// <summary>Receives sound requests from shared Space Pirate instruction opcodes.</summary>
-    private readonly WalkingSpacePirateBehavior _walkingSpacePirateBehavior;
+    /// <summary>The owner of the shared Pirate contact reactions, which every Pirate family takes.</summary>
+    internal WalkingSpacePirateBehavior Walking { get; }
 
     /// <summary>Captures the room, collision, projectile, sprite, and sound owners for ninja AI.</summary>
-    internal NinjaSpacePirateBehavior(EnemyRoomBinding room, EnemyTerrain terrain, EnemyProjectileEngine projectiles, RoomSpriteObjectPool spriteObjects, EnemyPresentation presentation, WalkingSpacePirateBehavior walkingSpacePirateBehavior)
+    internal NinjaSpacePirateBehavior(EnemyRoomBinding room, EnemyTerrain terrain, EnemyProjectileEngine projectiles, RoomEffectActors effectActors, WalkingSpacePirateBehavior walkingSpacePirateBehavior)
     {
-        _walkingSpacePirateBehavior = walkingSpacePirateBehavior;
+        Walking = walkingSpacePirateBehavior;
         _room = room;
         _terrain = terrain;
         _projectiles = projectiles;
-        _spriteObjects = spriteObjects;
-        _presentation = presentation;
+        _effectActors = effectActors;
     }
 
-    /// <summary>Native 8.8 speed assigned at the start of a divekick jump and descent.</summary>
-    private const ushort NinjaPirateInitialDiveSpeed = 1536;
-    /// <summary>Maximum horizontal distance at which an idle ninja activates.</summary>
-    private const int NinjaPirateActivationDistance = 128;
-    /// <summary>Strict distance on both axes for a reaction to the highest occupied projectile.</summary>
-    private const int NinjaPirateFlinchDistance = 32;
-    /// <summary>Strict midpoint distance that permits a spin jump or divekick choice.</summary>
-    private const int NinjaPirateMidpointTriggerDistance = 32;
-    /// <summary>Strict X and Y distance for a standing kick.</summary>
-    private const int NinjaPirateKickDistance = 40;
-    /// <summary>Whole-pixel horizontal step during divekick descent.</summary>
-    private const int NinjaPirateDiveHorizontalPixels = 5;
-    /// <summary>Whole-pixel step while returning to a patrol post after a dive.</summary>
-    private const int NinjaPirateReturnWalkPixels = 2;
-    /// <summary>Whole-pixel vertical step used by each spin-jump update.</summary>
-    private const int NinjaPirateSpinVerticalPixels = 2;
-
-    /// <summary>Identifies all six ninja Space Pirate enemy definitions that share this AI.</summary>
-    internal static bool IsNinjaSpacePirateDefinition(EnemyDefinitionId definition) => definition is
-        EnemyDefinitionId.PirateGreyNinja or
-        EnemyDefinitionId.PirateGreenNinja or
-        EnemyDefinitionId.PirateRedNinja or
-        EnemyDefinitionId.PirateGoldNinja or
-        EnemyDefinitionId.PirateMagentaNinja or
-        EnemyDefinitionId.PirateSilverNinja;
-
-    /// <summary>Ports <c>InitAI_PirateNinja</c> at <c>$B2:F5DE</c>.</summary>
-    internal void InitializeNinjaSpacePirate(RoomEnemySlot slot)
+    /// <summary>Initializes the Ninja Space Pirate.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static NinjaSpacePirateEnemyState InitializeNinjaSpacePirate(NinjaSpacePirateSpawnSettings settings, RoomEnemyPlace place)
     {
-        var state = new NinjaSpacePirateEnemyState();
-        slot.SetSpeciesState(state, state.ClearWithRecord);
+        var state = new NinjaSpacePirateEnemyState(NinjaSpacePirateAction.StandingStill);
+        bool startsAtLeft = settings.StartPost switch
+        {
+            NinjaSpacePirateStartPost.Left => true,
+            NinjaSpacePirateStartPost.Right => false,
+            _ => throw new InvalidOperationException($"Undefined {nameof(NinjaSpacePirateStartPost)} {settings.StartPost}."),
+        };
+        NinjaSpacePirateSegment initial = startsAtLeft
+            ? NinjaSpacePirateSegment.AwaitingSamusFacingRight
+            : NinjaSpacePirateSegment.AwaitingSamusFacingLeft;
+        state.Playback = new(NinjaSpacePirateAnimations.StartingWith(initial), AnimationPlace.StartOfAnimation);
 
-        bool startsAtLeft = ((NinjaSpacePirateParameterFlags)slot.Spawn.Population.Parameter1 &
-            NinjaSpacePirateParameterFlags.StartsAtLeftPostFacingRight) != 0;
-        NinjaSpacePirateProgram initial = startsAtLeft
-            ? NinjaSpacePirateProgram.InitialFacingRight
-            : NinjaSpacePirateProgram.InitialFacingLeft;
-        state.Program = AnimationProgramCursor<NinjaSpacePirateProgram>.Start(initial);
-        state.ActiveProgram = initial;
+        // The posts lie symmetrically about the placement's midpoint, at the distance the spin covers, which can differ
+        // slightly from the placement's post distance.
+        int requestedLeft = startsAtLeft
+            ? place.Position.X.Whole
+            : place.Position.X.Whole - settings.PostDistance;
+        int requestedHalfSpan = settings.PostDistance / 2;
+        state.PostsMidpointX = requestedLeft + requestedHalfSpan;
 
-        // Parameter two describes the requested distance between posts. The native setup
-        // first establishes those requested posts around the population X coordinate, then
-        // deliberately replaces them with a symmetric pair derived from its acceleration
-        // sum. That adjustment is why the final span can differ slightly from parameter two.
-        ushort requestedLeft = startsAtLeft
-            ? slot.Position.X.Whole
-            : unchecked((ushort)(slot.Position.X.Whole - slot.Spawn.Population.Parameter2));
-        ushort requestedRight = startsAtLeft
-            ? unchecked((ushort)(slot.Position.X.Whole + slot.Spawn.Population.Parameter2))
-            : slot.Position.X.Whole;
-        ushort requestedHalfSpan = unchecked((ushort)(requestedRight - requestedLeft));
-        requestedHalfSpan >>= 1;
-        state.PostsMidpoint = new(unchecked((ushort)(requestedLeft + requestedHalfSpan)), 0);
-
-        // `$B2:F632` truncates the half-span to one byte before moving it to the high byte.
-        // The do/while always executes once, including a zero-span debug population.
-        ushort distanceInSubpixels = unchecked((ushort)SnesEightEight.FromWhole((byte)requestedHalfSpan));
-        ushort speed = 0;
-        ushort accumulatedDistance = 0;
+        // The spin's speed grows until the distance it covers reaches the half-span; it runs at least once, so posts no
+        // distance apart still spin.
+        SignedSixteenSixteen requestedDistance = SignedSixteenSixteen.FromWholePixels(requestedHalfSpan);
+        SignedEightEight speed = SignedEightEight.Zero;
+        SignedSixteenSixteen covered = SignedSixteenSixteen.Zero;
         do
         {
-            speed = unchecked((ushort)(speed + 32));
-            accumulatedDistance = unchecked((ushort)(accumulatedDistance + speed));
+            speed += SpacePirateMotionDefinitions.NinjaSpinSpeedChange;
+            covered += speed.ToSixteenSixteenDelta();
         }
-        while (unchecked((short)(accumulatedDistance - distanceInSubpixels)) < 0);
+        while (covered < requestedDistance);
 
-        state.CalculatedSpinJumpSpeed = speed;
-        short adjustedHalfSpan = SnesLittleEndian.HighByte(accumulatedDistance);
-        var halfSpan = new Offset16<RoomPixels>(adjustedHalfSpan, 0);
-        state.RightPost = state.PostsMidpoint + halfSpan;
-        state.LeftPost = state.PostsMidpoint - halfSpan;
-        slot.Position = slot.Position.WithX(new((startsAtLeft ? state.LeftPost : state.RightPost).X, 0));
-        state.Function = NinjaSpacePirateFunction.NoOperation;
-        state.SpawnPosition = slot.Position.Whole;
-
-        // Native copies the gold non-ninja Pirate's color image, not this actor's initial
-        // room-graphics palette. Share that installed image so the same authored edit
-        // affects both consumers without changing the ninja's animation or slot state.
-        (_room.Artwork ?? throw new InvalidOperationException(
-            "Gold Space Pirate requires installed palette artwork."))
-            .LoadPaletteTo(EnemyDefinitionId.PirateGoldWall, new EnemyPalettes(_presentation.Cgram).NinjaSpacePirate);
+        int adjustedHalfSpan = covered.WholePixels;
+        state.RightPostX = state.PostsMidpointX + adjustedHalfSpan;
+        state.LeftPostX = state.PostsMidpointX - adjustedHalfSpan;
+        place.Position = place.Position.WithX(FixedCoordinate.FromWhole(startsAtLeft ? state.LeftPostX : state.RightPostX));
+        state.SpawnPosition = place.Position.Whole;
+        return state;
     }
 
-    /// <summary>Dispatches the literal function installed in native variable A.</summary>
+    /// <summary>Runs the Ninja Space Pirate's current behaviour.</summary>
     private void RunNinjaSpacePirateMain(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         NinjaSpacePirateEnemyState state,
-        SamusState? samus,
-        RoomLevelData? level,
-        SamusProjectileSystem? samusProjectiles)
+        SamusState samus,
+        RoomLevelData level,
+        SamusProjectileSystem samusProjectiles)
     {
-        switch (state.Function)
+        switch (state.Action)
         {
-            case NinjaSpacePirateFunction.NoOperation:
+            case NinjaSpacePirateAction.StandingStill:
                 return;
-            case NinjaSpacePirateFunction.Initial:
-                RunNinjaPirateInitial(slot, state, RequireSamus(), samusProjectiles);
+            case NinjaSpacePirateAction.AwaitingSamus:
+                RunNinjaPirateAwaitingSamus(place, state, samus, samusProjectiles);
                 return;
-            case NinjaSpacePirateFunction.Active:
-                RunNinjaPirateActive(slot, state, RequireSamus(), samusProjectiles);
+            case NinjaSpacePirateAction.Active:
+                RunNinjaPirateActive(place, state, samus, samusProjectiles);
                 return;
-            case NinjaSpacePirateFunction.SpinJumpLeftRising:
-                StepNinjaPirateSpinJump(slot, state, direction: HorizontalDirection.Left, vertical: VerticalDirection.Up);
+            case NinjaSpacePirateAction.SpinJumpRising:
+                StepNinjaPirateSpinJump(place, state, state.Heading, vertical: VerticalDirection.Up);
                 return;
-            case NinjaSpacePirateFunction.SpinJumpLeftFalling:
-                StepNinjaPirateSpinJump(slot, state, direction: HorizontalDirection.Left, vertical: VerticalDirection.Down);
+            case NinjaSpacePirateAction.SpinJumpFalling:
+                StepNinjaPirateSpinJump(place, state, state.Heading, vertical: VerticalDirection.Down);
                 return;
-            case NinjaSpacePirateFunction.SpinJumpRightRising:
-                StepNinjaPirateSpinJump(slot, state, direction: HorizontalDirection.Right, vertical: VerticalDirection.Up);
-                return;
-            case NinjaSpacePirateFunction.SpinJumpRightFalling:
-                StepNinjaPirateSpinJump(slot, state, direction: HorizontalDirection.Right, vertical: VerticalDirection.Down);
-                return;
-            case NinjaSpacePirateFunction.ReadyToDivekick:
+            case NinjaSpacePirateAction.ReadyToDivekick:
                 RunNinjaPirateReadyToDivekick(
-                    slot,
+                    place,
                     state,
-                    RequireSamus(),
+                    samus,
                     samusProjectiles);
                 return;
-            case NinjaSpacePirateFunction.DivekickLeftJump:
-                StepNinjaPirateDiveJump(slot, state, direction: HorizontalDirection.Left);
+            case NinjaSpacePirateAction.DivekickJump:
+                StepNinjaPirateDiveJump(place, state, state.Heading);
                 return;
-            case NinjaSpacePirateFunction.DivekickRightJump:
-                StepNinjaPirateDiveJump(slot, state, direction: HorizontalDirection.Right);
+            case NinjaSpacePirateAction.DivekickDive:
+                StepNinjaPirateDive(place, state, level, state.Heading);
                 return;
-            case NinjaSpacePirateFunction.DivekickLeftDive:
-                StepNinjaPirateDive(slot, state, level, direction: HorizontalDirection.Left);
-                return;
-            case NinjaSpacePirateFunction.DivekickRightDive:
-                StepNinjaPirateDive(slot, state, level, direction: HorizontalDirection.Right);
-                return;
-            case NinjaSpacePirateFunction.DivekickLeftWalkToPost:
-                StepNinjaPirateWalkToPost(slot, state, direction: HorizontalDirection.Left);
-                return;
-            case NinjaSpacePirateFunction.DivekickRightWalkToPost:
-                StepNinjaPirateWalkToPost(slot, state, direction: HorizontalDirection.Right);
+            case NinjaSpacePirateAction.DivekickWalkToPost:
+                StepNinjaPirateWalkToPost(place, state, state.Heading);
                 return;
             default:
                 throw new InvalidDataException(
-                    $"Ninja Space Pirate function {state.Function?.ToString() ?? "none"} is not translated.");
+                    $"Ninja Space Pirate has no behaviour for action {state.Action}.");
         }
-
-        SamusState RequireSamus() => samus ?? throw new InvalidOperationException(
-            "Ninja Space Pirate decision AI requires the active Samus actor.");
     }
 
     /// <summary>Waits for Samus to approach, then selects the active animation facing her.</summary>
-    private static void RunNinjaPirateInitial(
-        RoomEnemySlot slot,
+    private static void RunNinjaPirateAwaitingSamus(
+        RoomEnemyPlace place,
         NinjaSpacePirateEnemyState state,
         SamusState samus,
-        SamusProjectileSystem? samusProjectiles)
+        SamusProjectileSystem samusProjectiles)
     {
-        if (Math.Abs(unchecked((short)(slot.Position.X.Whole - samus.Position.X.Whole))) >=
-            NinjaPirateActivationDistance)
+        if (Math.Abs(place.Position.X.Whole - samus.Position.X.Whole) >=
+            SpacePirateMotionDefinitions.NinjaActivationDistance)
         {
-            _ = TryNinjaPirateProjectileFlinch(slot, state, samus, samusProjectiles);
+            _ = TryNinjaPirateProjectileFlinch(place, state, samus, samusProjectiles);
             return;
         }
 
-        NinjaSpacePirateProgram active = unchecked((short)(slot.Position.X.Whole - samus.Position.X.Whole)) < 0
-            ? NinjaSpacePirateProgram.ActiveFacingRight
-            : NinjaSpacePirateProgram.ActiveFacingLeft;
-        state.ActiveProgram = active;
-        InstallNinjaPirateInstruction(slot, state, active);
+        NinjaSpacePirateSegment active = place.Position.X.Whole < samus.Position.X.Whole
+            ? NinjaSpacePirateSegment.ActiveFacingRight
+            : NinjaSpacePirateSegment.ActiveFacingLeft;
+        StartNinjaPirateAnimation(place, state, active);
     }
 
-    /// <summary>Checks flinch, standing kick, spin jump, then periodic claw attack in native priority order.</summary>
+    /// <summary>Checks flinch, standing kick, spin jump, then periodic claw attack in priority order.</summary>
     private static void RunNinjaPirateActive(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         NinjaSpacePirateEnemyState state,
         SamusState samus,
-        SamusProjectileSystem? samusProjectiles)
+        SamusProjectileSystem samusProjectiles)
     {
-        if (TryNinjaPirateProjectileFlinch(slot, state, samus, samusProjectiles) ||
-            TryNinjaPirateStandingKick(slot, state, samus) ||
-            TryNinjaPirateSpinJump(slot, state, samus))
+        if (TryNinjaPirateProjectileFlinch(place, state, samus, samusProjectiles) ||
+            TryNinjaPirateStandingKick(place, state, samus) ||
+            TryNinjaPirateSpinJump(place, state, samus))
         {
             return;
         }
 
-        TryNinjaPirateClawAttack(slot, state, samus);
+        TryNinjaPirateClawAttack(place, state, samus);
     }
 
-    /// <summary>Flinches only for the highest occupied Samus projectile when it is close on both axes.</summary>
+    /// <summary>Flinches when the one shot the flinch tests (<see cref="PirateFlinchFromHighestShot"/>) is close on both axes.</summary>
     private static bool TryNinjaPirateProjectileFlinch(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         NinjaSpacePirateEnemyState state,
         SamusState samus,
-        SamusProjectileSystem? samusProjectiles)
+        SamusProjectileSystem samusProjectiles)
     {
-        if (samusProjectiles is null)
-            return false;
-
-        // `$B2:F72E` selects only the highest occupied Samus projectile slot. If that one is
-        // far away, it returns immediately instead of searching a lower slot that is closer.
-        SamusProjectileSlot? projectile = null;
-        for (int index = Math.Min(4, samusProjectiles.Slots.Count - 1); index >= 0; index--)
-        {
-            // Native `$B2:F72E` selects by nonzero projectile type, not by bank-$93's
-            // animation-list pointer. This includes the invisible zero-list Murder Beam.
-            if (samusProjectiles.Slots[index].HasEnemyCollisionPayload)
-            {
-                projectile = samusProjectiles.Slots[index];
-                break;
-            }
-        }
+        // A ninja pirate reacts to a beam or missile by its kind, not its picture, so the invisible Murder Beam counts.
+        SamusProjectile? projectile = PirateFlinchFromHighestShot.Shot(
+            samusProjectiles.Shots, shot => shot.HasEnemyCollisionPayload);
         if (projectile is null ||
-            Math.Abs(unchecked((short)(projectile.Position.X.Whole - slot.Position.X.Whole))) >=
-                NinjaPirateFlinchDistance ||
-            Math.Abs(unchecked((short)(projectile.Position.Y.Whole - slot.Position.Y.Whole))) >=
-                NinjaPirateFlinchDistance)
+            Math.Abs(projectile.Position.X.Whole - place.Position.X.Whole) >=
+                SpacePirateMotionDefinitions.NinjaFlinchDistance ||
+            Math.Abs(projectile.Position.Y.Whole - place.Position.Y.Whole) >=
+                SpacePirateMotionDefinitions.NinjaFlinchDistance)
         {
             return false;
         }
 
-        InstallNinjaPirateInstruction(
-            slot,
+        StartNinjaPirateAnimation(
+            place,
             state,
-            unchecked((short)(slot.Position.X.Whole - samus.Position.X.Whole)) < 0
-                ? NinjaSpacePirateProgram.FlinchFacingRight
-                : NinjaSpacePirateProgram.FlinchFacingLeft);
+            place.Position.X.Whole < samus.Position.X.Whole
+                ? NinjaSpacePirateSegment.FlinchFacingRight
+                : NinjaSpacePirateSegment.FlinchFacingLeft);
         return true;
     }
 
     /// <summary>Starts a facing kick when Samus is within the strict contact range.</summary>
-    private static bool TryNinjaPirateStandingKick(RoomEnemySlot slot, NinjaSpacePirateEnemyState state, SamusState samus)
+    private static bool TryNinjaPirateStandingKick(RoomEnemyPlace place, NinjaSpacePirateEnemyState state, SamusState samus)
     {
-        if (Math.Abs(unchecked((short)(samus.Position.X.Whole - slot.Position.X.Whole))) >=
-                NinjaPirateKickDistance ||
-            Math.Abs(unchecked((short)(samus.Position.Y.Whole - slot.Position.Y.Whole))) >=
-                NinjaPirateKickDistance)
+        if (Math.Abs(samus.Position.X.Whole - place.Position.X.Whole) >=
+                SpacePirateMotionDefinitions.NinjaKickDistance ||
+            Math.Abs(samus.Position.Y.Whole - place.Position.Y.Whole) >=
+                SpacePirateMotionDefinitions.NinjaKickDistance)
         {
             return false;
         }
 
-        InstallNinjaPirateInstruction(
-            slot,
+        StartNinjaPirateAnimation(
+            place,
             state,
-            unchecked((short)(slot.Position.X.Whole - samus.Position.X.Whole)) < 0
-                ? NinjaSpacePirateProgram.KickFacingRight
-                : NinjaSpacePirateProgram.KickFacingLeft);
+            place.Position.X.Whole < samus.Position.X.Whole
+                ? NinjaSpacePirateSegment.KickFacingRight
+                : NinjaSpacePirateSegment.KickFacingLeft);
         return true;
     }
 
     /// <summary>Starts a jump toward the opposite post when Samus nears the patrol midpoint.</summary>
     private static bool TryNinjaPirateSpinJump(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         NinjaSpacePirateEnemyState state,
         SamusState samus)
     {
-        if (Math.Abs((state.PostsMidpoint - samus.Position.Whole).X) >=
-            NinjaPirateMidpointTriggerDistance)
+        if (Math.Abs(state.PostsMidpointX - samus.Position.X.Whole) >=
+            SpacePirateMotionDefinitions.NinjaMidpointTriggerDistance)
         {
             return false;
         }
 
-        InstallNinjaPirateInstruction(
-            slot,
+        StartNinjaPirateAnimation(
+            place,
             state,
-            slot.Position.X.Whole == state.LeftPost.X
-                ? NinjaSpacePirateProgram.SpinJumpRight
-                : NinjaSpacePirateProgram.SpinJumpLeft);
+            place.Position.X.Whole == state.LeftPostX
+                ? NinjaSpacePirateSegment.SpinJumpRight
+                : NinjaSpacePirateSegment.SpinJumpLeft);
         return true;
     }
 
     /// <summary>Starts a claw throw on the periodic frame when Samus is on the allowed side.</summary>
     private static void TryNinjaPirateClawAttack(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         NinjaSpacePirateEnemyState state,
         SamusState samus)
     {
-        if ((slot.FrameCounter & 63) != 0)
+        if (!NinjaSpacePirateCadenceDefinitions.ClawAttack.IsDue(place.FrameCounter))
             return;
 
-        if (slot.Position.X.Whole == state.LeftPost.X)
+        if (place.Position.X.Whole == state.LeftPostX)
         {
-            if (unchecked((short)(slot.Position.X.Whole - samus.Position.X.Whole)) < 0)
+            if (place.Position.X.Whole < samus.Position.X.Whole)
                 return;
-            InstallNinjaPirateInstruction(
-                slot,
+            StartNinjaPirateAnimation(
+                place,
                 state,
-                NinjaSpacePirateProgram.ClawAttackLeft);
+                NinjaSpacePirateSegment.ClawAttackLeft);
             return;
         }
 
-        if (unchecked((short)(slot.Position.X.Whole - samus.Position.X.Whole)) >= 0)
+        if (place.Position.X.Whole >= samus.Position.X.Whole)
             return;
-        InstallNinjaPirateInstruction(
-            slot,
+        StartNinjaPirateAnimation(
+            place,
             state,
-            NinjaSpacePirateProgram.ClawAttackRight);
+            NinjaSpacePirateSegment.ClawAttackRight);
     }
 
-    /// <summary>Retries native RNG until a nonzero dive choice after higher-priority reactions fail.</summary>
+    /// <summary>
+    /// When no reaction comes first, draws random numbers until SpacePirateDecisions.DivekickDrawnAgain no longer takes
+    /// one, then divekicks.
+    /// </summary>
     private void RunNinjaPirateReadyToDivekick(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         NinjaSpacePirateEnemyState state,
         SamusState samus,
-        SamusProjectileSystem? samusProjectiles)
+        SamusProjectileSystem samusProjectiles)
     {
-        if (TryNinjaPirateProjectileFlinch(slot, state, samus, samusProjectiles) ||
-            TryNinjaPirateStandingKick(slot, state, samus))
+        if (TryNinjaPirateProjectileFlinch(place, state, samus, samusProjectiles) ||
+            TryNinjaPirateStandingKick(place, state, samus))
         {
             return;
         }
 
-        if (Math.Abs((state.PostsMidpoint - samus.Position.Whole).X) >=
-            NinjaPirateMidpointTriggerDistance)
+        if (Math.Abs(state.PostsMidpointX - samus.Position.X.Whole) >=
+            SpacePirateMotionDefinitions.NinjaMidpointTriggerDistance)
         {
             return;
         }
 
-        // The table contains three identical entries per side. The random retry is retained
-        // because advancing the native RNG until its low two bits are nonzero is observable
-        // even though all three accepted values select the same list.
-        ushort choice;
+        // Every kept draw starts the same divekick; three draws in four are kept.
+        bool drawsAgain;
         do
-            choice = unchecked((ushort)(_room.Random.Generate() & 3));
-        while (choice == 0);
+            drawsAgain = SpacePirateDecisions.DivekickDrawnAgain.IsTakenBy(_room.Random.Generate());
+        while (drawsAgain);
 
-        InstallNinjaPirateInstruction(
-            slot,
+        StartNinjaPirateAnimation(
+            place,
             state,
-            slot.Position.X.Whole == state.LeftPost.X
-                ? NinjaSpacePirateProgram.DivekickRightJump
-                : NinjaSpacePirateProgram.DivekickLeftJump);
+            place.Position.X.Whole == state.LeftPostX
+                ? NinjaSpacePirateSegment.DivekickRightJump
+                : NinjaSpacePirateSegment.DivekickLeftJump);
     }
 
     /// <summary>Moves through a rising and falling arc between patrol posts, then emits landing dust.</summary>
     private void StepNinjaPirateSpinJump(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         NinjaSpacePirateEnemyState state,
         HorizontalDirection direction,
         VerticalDirection vertical)
     {
-        int xPixels = SnesEightEight.WholeOf(state.Speed.RawValue);
-        slot.Position = slot.Position.WithWholeX(unchecked((ushort)(slot.Position.X.Whole + (direction == HorizontalDirection.Right ? xPixels : -xPixels))));
-        slot.Position = slot.Position.WithWholeY(unchecked((ushort)(slot.Position.Y.Whole +
-            (vertical == VerticalDirection.Up ? -NinjaPirateSpinVerticalPixels : NinjaPirateSpinVerticalPixels))));
+        int xPixels = state.SpinSpeed.WholePixels;
+        place.Position = place.Position.WithWholeX(place.Position.X.Whole + (xPixels.Toward(direction)));
+        place.Position = place.Position.WithWholeY(place.Position.Y.Whole +
+            (SpacePirateMotionDefinitions.NinjaSpinClimbStep.Toward(vertical)));
 
         if (vertical == VerticalDirection.Up)
         {
-            state.ChangeSpeed(32);
+            state.SpinSpeed += SpacePirateMotionDefinitions.NinjaSpinSpeedChange;
             bool crossedMidpoint = direction == HorizontalDirection.Right
-                ? (slot.Position.Whole - state.PostsMidpoint).X >= 0
-                : (slot.Position.Whole - state.PostsMidpoint).X < 0;
+                ? place.Position.X.Whole >= state.PostsMidpointX
+                : place.Position.X.Whole < state.PostsMidpointX;
             if (crossedMidpoint)
             {
-                state.Function = direction == HorizontalDirection.Right
-                    ? NinjaSpacePirateFunction.SpinJumpRightFalling
-                    : NinjaSpacePirateFunction.SpinJumpLeftFalling;
+                state.Action = NinjaSpacePirateAction.SpinJumpFalling;
             }
             return;
         }
 
-        state.ChangeSpeed(-32);
-        if (state.Speed.RawValue != 0)
+        state.SpinSpeed -= SpacePirateMotionDefinitions.NinjaSpinSpeedChange;
+        if (!state.SpinSpeed.IsZero)
             return;
 
-        state.Function = NinjaSpacePirateFunction.NoOperation;
-        slot.Position = slot.Position.WithWholeX((direction == HorizontalDirection.Right ? state.RightPost : state.LeftPost).X);
-        InstallNinjaPirateInstruction(
-            slot,
+        state.Action = NinjaSpacePirateAction.StandingStill;
+        place.Position = place.Position.WithWholeX(direction == HorizontalDirection.Right ? state.RightPostX : state.LeftPostX);
+        StartNinjaPirateAnimation(
+            place,
             state,
             direction == HorizontalDirection.Right
-                ? NinjaSpacePirateProgram.LandFacingRight
-                : NinjaSpacePirateProgram.LandFacingLeft);
-        SpawnNinjaPirateLandingDust(slot, state);
+                ? NinjaSpacePirateSegment.LandFacingRight
+                : NinjaSpacePirateSegment.LandFacingLeft);
+        SpawnNinjaPirateLandingDust(place);
     }
 
     /// <summary>
-    /// Sets the divekick's initial rising speed. The cartridge also stores a target midway between a post and the
-    /// patrol centre, which nothing reads; it is not kept.
+    /// Sets the divekick's initial rising speed.
     /// </summary>
     private static void InitializeNinjaPirateDive(NinjaSpacePirateEnemyState state) =>
-        state.Speed = new SnesSignedEightEight(NinjaPirateInitialDiveSpeed);
+        state.DiveSpeed = SpacePirateMotionDefinitions.NinjaDiveStartSpeed;
 
-    /// <summary>Rises until signed speed turns negative, then switches to the descent list.</summary>
+    /// <summary>Rises until its speed carries it downward, then switches to the descent animation.</summary>
     private static void StepNinjaPirateDiveJump(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         NinjaSpacePirateEnemyState state,
         HorizontalDirection direction)
     {
-        slot.Position = slot.Position.WithWholeY(unchecked((ushort)(slot.Position.Y.Whole - (SnesEightEight.WholeOf(state.Speed.RawValue)))));
-        state.ChangeSpeed(-64);
-        if (state.Speed.SignedRawValue >= 0)
+        place.Position = place.Position.WithWholeY(place.Position.Y.Whole - state.DiveSpeed.WholePixels);
+        state.DiveSpeed -= SpacePirateMotionDefinitions.NinjaDiveSpeedChange;
+        if (!state.DiveSpeed.IsNegative)
             return;
 
-        state.Function = direction == HorizontalDirection.Right
-            ? NinjaSpacePirateFunction.DivekickRightDive
-            : NinjaSpacePirateFunction.DivekickLeftDive;
-        InstallNinjaPirateInstruction(
-            slot,
+        state.Action = NinjaSpacePirateAction.DivekickDive;
+        state.Heading = direction;
+        StartNinjaPirateAnimation(
+            place,
             state,
             direction == HorizontalDirection.Right
-                ? NinjaSpacePirateProgram.DivekickRightDive
-                : NinjaSpacePirateProgram.DivekickLeftDive);
-        state.Speed = new SnesSignedEightEight(NinjaPirateInitialDiveSpeed);
+                ? NinjaSpacePirateSegment.DivekickRightDive
+                : NinjaSpacePirateSegment.DivekickLeftDive);
+        state.DiveSpeed = SpacePirateMotionDefinitions.NinjaDiveStartSpeed;
     }
 
-    /// <summary>Moves horizontally and descends with native packed speed until floor or speed ends the dive.</summary>
-    internal void StepNinjaPirateDive(
-        RoomEnemySlot slot,
+    /// <summary>
+    /// Moves horizontally and falls by the divekick's step (<see cref="NinjaPirateDiveFallStep"/>) until the floor or the
+    /// speed ends the dive.
+    /// </summary>
+    private void StepNinjaPirateDive(
+        RoomEnemyPlace place,
         NinjaSpacePirateEnemyState state,
-        RoomLevelData? level,
+        RoomLevelData level,
         HorizontalDirection direction)
     {
-        if (level is null)
-        {
-            throw new InvalidOperationException(
-                "Ninja Space Pirate divekick movement requires room collision data.");
-        }
+        place.Position = place.Position.WithWholeX(place.Position.X.Whole +
+            (SpacePirateMotionDefinitions.NinjaDiveStep.Toward(direction)));
 
-        slot.Position = slot.Position.WithWholeX(unchecked((ushort)(slot.Position.X.Whole +
-            (direction == HorizontalDirection.Right ? NinjaPirateDiveHorizontalPixels : -NinjaPirateDiveHorizontalPixels))));
-
-        // MoveEnemyDownBy_14_12 receives the high speed byte as the signed integer word and
-        // the low byte as only the low eight bits of the fractional word. This odd packing is
-        // preserved literally; treating Speed as a conventional 8.8 fixed value is subtly
-        // different from the 65816 register setup at $B2:F9CB/$FA9F.
-        int displacement = (SnesSixteenSixteen.FromWhole(SnesEightEight.WholeOf(state.Speed.RawValue))) | (SnesEightEight.FractionOf(state.Speed.RawValue));
-        bool landed = _terrain.MoveEnemyVertically(level, slot, displacement);
+        bool landed = _terrain.MoveEnemyVertically(level, place, NinjaPirateDiveFallStep.Of(state.DiveSpeed));
         if (!landed)
         {
-            state.ChangeSpeed(-64);
-            landed = state.Speed.SignedRawValue < 0 || SnesUnsignedEightEight.Whole(state.Speed.RawValue) == 0;
+            state.DiveSpeed -= SpacePirateMotionDefinitions.NinjaDiveSpeedChange;
+            landed = state.DiveSpeed.IsNegative || state.DiveSpeed.WholePixels == 0;
         }
         if (!landed)
             return;
 
-        state.Function = direction == HorizontalDirection.Right
-            ? NinjaSpacePirateFunction.DivekickRightWalkToPost
-            : NinjaSpacePirateFunction.DivekickLeftWalkToPost;
-        InstallNinjaPirateInstruction(
-            slot,
+        state.Action = NinjaSpacePirateAction.DivekickWalkToPost;
+        state.Heading = direction;
+        StartNinjaPirateAnimation(
+            place,
             state,
             direction == HorizontalDirection.Right
-                ? NinjaSpacePirateProgram.WalkToRightPost
-                : NinjaSpacePirateProgram.WalkToLeftPost);
-        // $B2:FA0E/$FAE2 store the spawn row's whole Y only; the dive's Y fraction stays.
-        slot.Position = slot.Position.WithWholeY(state.SpawnPosition.Y);
-        SpawnNinjaPirateLandingDust(slot, state);
+                ? NinjaSpacePirateSegment.WalkToRightPost
+                : NinjaSpacePirateSegment.WalkToLeftPost);
+        // Landing at either post sets it on its spawn row.
+        place.Position = place.Position.WithWholeY(state.SpawnPosition.Y);
+        SpawnNinjaPirateLandingDust(place);
     }
 
-    /// <summary>Walks back to the selected post and restores its landing instruction list.</summary>
+    /// <summary>Walks back to the selected post and restores its landing animation.</summary>
     private static void StepNinjaPirateWalkToPost(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         NinjaSpacePirateEnemyState state,
         HorizontalDirection direction)
     {
-        slot.Position = slot.Position.WithWholeX(unchecked((ushort)(slot.Position.X.Whole +
-            (direction == HorizontalDirection.Right ? NinjaPirateReturnWalkPixels : -NinjaPirateReturnWalkPixels))));
+        place.Position = place.Position.WithWholeX(place.Position.X.Whole +
+            (SpacePirateMotionDefinitions.NinjaReturnStep.Toward(direction)));
         bool reachedPost = direction == HorizontalDirection.Right
-            ? (slot.Position.Whole - state.RightPost).X >= 0
-            : (slot.Position.Whole - state.LeftPost).X < 0;
+            ? place.Position.X.Whole >= state.RightPostX
+            : place.Position.X.Whole < state.LeftPostX;
         if (!reachedPost)
             return;
 
-        slot.Position = slot.Position.WithWholeX((direction == HorizontalDirection.Right ? state.RightPost : state.LeftPost).X);
-        InstallNinjaPirateInstruction(
-            slot,
+        place.Position = place.Position.WithWholeX(direction == HorizontalDirection.Right ? state.RightPostX : state.LeftPostX);
+        StartNinjaPirateAnimation(
+            place,
             state,
             direction == HorizontalDirection.Right
-                ? NinjaSpacePirateProgram.LandFacingRight
-                : NinjaSpacePirateProgram.LandFacingLeft);
-        state.Function = NinjaSpacePirateFunction.NoOperation;
+                ? NinjaSpacePirateSegment.LandFacingRight
+                : NinjaSpacePirateSegment.LandFacingLeft);
+        state.Action = NinjaSpacePirateAction.StandingStill;
     }
 
-    /// <summary>Attempts a dust sprite on each side of the landing position and counts successful spawns.</summary>
-    private void SpawnNinjaPirateLandingDust(
-        RoomEnemySlot slot,
-        NinjaSpacePirateEnemyState state)
+    /// <summary>Spawns a dust cloud on each side of the landing position.</summary>
+    private void SpawnNinjaPirateLandingDust(RoomEnemyPlace place)
     {
-        ushort graphicsIndex = 0;
-        if (_spriteObjects.SpawnRoomSpriteObject(
-                new(unchecked((ushort)(slot.Position.X.Whole - 8)), unchecked((ushort)(slot.Position.Y.Whole + 28))),
-                RoomSpriteObjectKind.NinjaPirateLandingDust,
-                graphicsIndex) is not null)
-        {
-            state.LandingDustCount++;
-        }
-        if (_spriteObjects.SpawnRoomSpriteObject(
-                new(unchecked((ushort)(slot.Position.X.Whole + 8)), unchecked((ushort)(slot.Position.Y.Whole + 28))),
-                RoomSpriteObjectKind.NinjaPirateLandingDust,
-                graphicsIndex) is not null)
-        {
-            state.LandingDustCount++;
-        }
+        SpriteGraphics graphics = SpriteGraphics.SharedStandard;
+        _effectActors.SpawnRoomEffectActor(
+            new(place.Position.X.Whole - SpacePirateMotionDefinitions.NinjaLandingDustSpread,
+                place.Position.Y.Whole + SpacePirateMotionDefinitions.NinjaLandingDustDrop),
+            RoomEffectActorKind.RisingDustPuff,
+            graphics);
+        _effectActors.SpawnRoomEffectActor(
+            new(place.Position.X.Whole + SpacePirateMotionDefinitions.NinjaLandingDustSpread,
+                place.Position.Y.Whole + SpacePirateMotionDefinitions.NinjaLandingDustDrop),
+            RoomEffectActorKind.RisingDustPuff,
+            graphics);
     }
 
     /// <summary>Allocates a claw with the selected throw direction, offset, graphics, and outbound speed.</summary>
-    internal void SpawnNinjaPirateClaw(
-        RoomEnemySlot source,
-        NinjaSpacePirateEnemyState state,
-        bool throwsRight,
+    private void SpawnNinjaPirateClaw(
+        RoomEnemyOccupant occupant, RoomEnemyPlace source,
+        HorizontalDirection thrown,
         Offset16<RoomPixels> spawnOffset)
     {
-        RoomEnemyProjectileSlot? projectile = _projectiles.AllocateEnemyProjectile();
+        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.PirateClaw, Claw, SpriteGraphics.SpawnedBy(occupant, source.Shading));
         if (projectile is null)
             return;
 
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
-            projectile,
-            RoomEnemyProjectileKind.PirateClaw,
-            unchecked((ushort)(source.VramTilesIndex | source.PaletteIndex)));
         projectile.Position = FixedPosition<RoomPixels>.FromWhole(source.Position.Whole + spawnOffset);
-        projectile.DirectionParameter = throwsRight ? (ushort)1 : (ushort)0;
-        projectile.StartAnimation(new SpacePirateProjectileAnimation(throwsRight
-            ? SpacePirateProjectileProgram.ClawRight
-            : SpacePirateProjectileProgram.ClawLeft));
-        projectile.PreInstruction = EnemyProjectilePreInstruction.RTS_86A05B;
-        projectile.Variable0 = 2048;
-        projectile.Variable1 = 1;
-        state.SpawnedClawCount++;
+        projectile.StartAnimation(new SpacePirateProjectileAnimation(Claw, thrown == HorizontalDirection.Right
+            ? SpacePirateProjectileSegment.ClawRight
+            : SpacePirateProjectileSegment.ClawLeft));
+        Claw.Claws.Start(projectile, new NinjaPirateClawState(SpacePirateMotionDefinitions.NinjaClawLaunchSpeed, thrown));
     }
 
-    /// <summary>Runs claw pre-instructions $86:A0D1/$A124 and exact camera culling.</summary>
-    internal static void RunNinjaPirateClawPreInstruction(
-        RoomEnemyProjectileSlot projectile,
+    /// <summary>Flies a claw out along its throw and back, with exact camera culling.</summary>
+    private static void FlyNinjaPirateClaw(
+        ClawBehavior owner,
+        EnemyProjectile projectile,
         Position16<RoomPixels> camera)
     {
-        int pixels = SnesLittleEndian.HighByte(projectile.Variable0);
-        bool outbound = projectile.Variable1 != 0;
-        bool thrownRight = projectile.PreInstruction == EnemyProjectilePreInstruction.PirateClaw_Right;
-        int direction = thrownRight ? 1 : -1;
+        NinjaPirateClawState claw = owner.Claws.Of(projectile);
+        HorizontalDirection thrown = claw.Thrown;
+        int outbound = claw.StepAlongThrow();
 
         // Outbound motion follows the throw direction while decelerating to zero; inbound
-        // motion reverses direction and accelerates indefinitely until the 256x256 camera
-        // check deletes the claw. Y advances one pixel on both halves of the flight.
-        projectile.Position = projectile.Position.WithWholeX(unchecked((ushort)(projectile.Position.X.Whole +
-            (outbound ? direction * pixels : -direction * pixels))));
-        projectile.Variable0 = unchecked((ushort)(projectile.Variable0 +
-            (outbound ? -32 : 32)));
-        if (outbound && projectile.Variable0 == 0)
-            projectile.Variable1 = 0;
-        projectile.Position = projectile.Position.WithWholeY(unchecked((ushort)(projectile.Position.Y.Whole + 1)));
+        // motion reverses direction and accelerates indefinitely until the claw leaves the view, whose right and
+        // bottom edges are already outside. Y advances one pixel on both halves of the flight. A claw flying left with the
+        // view at the room's left edge leaves it past the room's origin, continuing from the space's far end as
+        // OffRoomPlaces places it, before the view test deletes it; it falls a pixel an update, so it stays below the
+        // room's top.
+        projectile.Position = OffRoomPlaces.WithWholeX(projectile.Position, projectile.Position.X.Whole +
+            (outbound.Toward(thrown)));
+        projectile.Position = projectile.Position.WithWholeY(projectile.Position.Y.Whole + 1);
 
-        ushort right = unchecked((ushort)(camera.X + 256));
-        ushort bottom = unchecked((ushort)(camera.Y + 256));
-        bool offScreen = unchecked((short)(projectile.Position.X.Whole - camera.X)) < 0 ||
-            unchecked((short)(projectile.Position.X.Whole - right)) >= 0 ||
-            unchecked((short)(projectile.Position.Y.Whole - camera.Y)) < 0 ||
-            unchecked((short)(projectile.Position.Y.Whole - bottom)) >= 0;
-        if (offScreen)
-            projectile.Clear();
+        if (!EnemyView.ContainsBeforeFarEdges(projectile.Position.Whole, camera))
+            projectile.Delete();
     }
 
     /// <summary>
     /// Carries out one cue of the ninja Space Pirates' animations. Becoming active continues at the active stance facing
-    /// Samus, as the native opcode returns that list; every other cue runs on.
+    /// Samus, as the cue returns that animation; every other cue runs on.
     /// </summary>
-    private NinjaSpacePirateProgram? ApplyNinjaSpacePirateCue(RoomEnemySlot slot, NinjaSpacePirateCue cue, SamusState? samus)
+    private NinjaSpacePirateSegment? ApplyNinjaSpacePirateCue(RoomEnemyOccupant occupant, RoomEnemyPlace place, NinjaSpacePirateEnemyState state, NinjaSpacePirateCue cue, SamusState samus)
     {
-        NinjaSpacePirateEnemyState state = slot.RequireSpeciesState<NinjaSpacePirateEnemyState>();
         switch (cue)
         {
-            case NinjaSpacePirateCue.SetFunction setFunction:
-                state.Function = setFunction.Function;
-                return null;
-            case NinjaSpacePirateCue.SetPalette setPalette:
-                slot.PaletteIndex = (setPalette.Palette ?? throw new InvalidOperationException(
-                    "A ninja Space Pirate palette cue carries no palette.")).PaletteBits;
+            case NinjaSpacePirateCue.SetShading setShading:
+                place.Shading = setShading.Shading;
                 return null;
             case NinjaSpacePirateCue.PlaySound playSound:
-                _walkingSpacePirateBehavior.LastSpacePirateSoundEffect = playSound.Sound ?? throw new InvalidOperationException(
-                    "A ninja Space Pirate sound cue carries no sound.");
+                Walking.RequestSpacePirateSound(playSound.Sound);
                 return null;
             case NinjaSpacePirateCue.ThrowClaw throwClaw:
-                SpawnNinjaPirateClaw(slot, state, throwClaw.Throw == HorizontalDirection.Right, new Offset16<RoomPixels>(throwClaw.Offset, throwClaw.OffsetY));
+                SpawnNinjaPirateClaw(occupant, place, throwClaw.Throw, throwClaw.Offset);
                 return null;
-            case NinjaSpacePirateCue.Command { Kind: NinjaSpacePirateCueKind.StartActive }:
-                if (samus is null)
-                {
-                    throw new InvalidOperationException(
-                        "Ninja Space Pirate facing selection requires the active Samus actor.");
-                }
-                state.ActiveProgram = unchecked((short)(slot.Position.X.Whole - samus.Position.X.Whole)) < 0
-                    ? NinjaSpacePirateProgram.ActiveFacingRight
-                    : NinjaSpacePirateProgram.ActiveFacingLeft;
-                slot.InstructionTimer = NativeCountdown.Start(1);
-                // The native instruction returns the selected list, not its next word.
-                // Re-entering that list runs its function cue and restores decision AI
-                // after the idle animation explicitly installed the no-op function.
-                return state.ActiveProgram;
-            case NinjaSpacePirateCue.Command { Kind: NinjaSpacePirateCueKind.ResetSpeed }:
-                state.Speed = default;
+            case NinjaSpacePirateCue.Signal { Kind: NinjaSpacePirateCueKind.StartActive }:
+            {
+                NinjaSpacePirateSegment active = place.Position.X.Whole < samus.Position.X.Whole
+                    ? NinjaSpacePirateSegment.ActiveFacingRight
+                    : NinjaSpacePirateSegment.ActiveFacingLeft;
+                place.AnimationClock.StepOnNextUpdate();
+                // The cue returns the selected animation, not its next step.
+                // Re-entering that animation runs its action cue and restores decision AI
+                // after the idle animation set the action that waits for it.
+                return active;
+            }
+            case NinjaSpacePirateCue.Signal { Kind: NinjaSpacePirateCueKind.ResetSpinSpeed }:
+                state.SpinSpeed = SignedEightEight.Zero;
                 return null;
-            case NinjaSpacePirateCue.Command { Kind: NinjaSpacePirateCueKind.StartLeftDivekick }:
+            case NinjaSpacePirateCue.Signal { Kind: NinjaSpacePirateCueKind.StartDivekick }:
                 InitializeNinjaPirateDive(state);
                 return null;
-            case NinjaSpacePirateCue.Command { Kind: NinjaSpacePirateCueKind.StartRightDivekick }:
-                InitializeNinjaPirateDive(state);
+            case NinjaSpacePirateCue.Begin begin:
+                // The animation does not jump to the move it begins: main AI runs it from the next update, as the
+                // animation runs on.
+                state.Action = begin.Action;
+                return null;
+            case NinjaSpacePirateCue.BeginHeading begin:
+                // As a plain begin, main AI runs the move from the next update, the cue's way (#2165).
+                state.Action = begin.Action;
+                state.Heading = begin.Heading;
                 return null;
             default:
                 throw new InvalidOperationException($"The ninja Space Pirates' animations have no {cue} cue.");
         }
     }
 
-    /// <summary>Installs an animation and restarts its frame timer.</summary>
-    private static void InstallNinjaPirateInstruction(
-        RoomEnemySlot slot,
+    /// <summary>Starts an animation and restarts its frame timer.</summary>
+    private static void StartNinjaPirateAnimation(
+        RoomEnemyPlace place,
         NinjaSpacePirateEnemyState state,
-        NinjaSpacePirateProgram program)
+        NinjaSpacePirateSegment segment)
     {
-        state.Program = AnimationProgramCursor<NinjaSpacePirateProgram>.Start(program);
-        slot.InstructionTimer = NativeCountdown.Start(1);
+        state.Playback = new(NinjaSpacePirateAnimations.StartingWith(segment), AnimationPlace.StartOfAnimation);
+        place.AnimationClock.StepOnNextUpdate();
     }
 
-    /// <summary>Binds both claw directions to the same outbound-and-return pre-instruction.</summary>
-    internal static void RegisterNinjaSpacePirateProjectiles(EnemyProjectileHandlerTable table)
+    /// <summary>
+    /// A Ninja Pirate's claw (#1760): its spawner starts its animation and chooses its throw's way, and the animation throws
+    /// it.
+    /// </summary>
+    private ClawBehavior Claw { get; } = new();
+
+    /// <summary>A thrown claw: it flies out and back along its throw, once its animation throws it (#2278).</summary>
+    internal sealed class ClawBehavior()
+        : EnemyProjectileMotionBehavior<SingleMotion>(initial: null), IEnemyProjectileCues<SpacePirateProjectileCue>
     {
-        table.RegisterPreInstruction(context =>
+        /// <summary>Each claw's throw and its speed along it, given as its pirate throws it.</summary>
+        internal EnemyProjectileStates<NinjaPirateClawState> Claws { get; } = new();
+
+        /// <inheritdoc/>
+        internal override void Move(EnemyProjectileMotionContext context, SingleMotion motion) =>
+            FlyNinjaPirateClaw(this, context.Projectile, context.Camera);
+
+        /// <inheritdoc/>
+        /// <exception cref="InvalidOperationException">
+        /// The cue is not a claw's throw, or throws the claw a way other than its thrower chose.
+        /// </exception>
+        public void RunCue(EnemyProjectileCueContext context, SpacePirateProjectileCue cue)
         {
-            RunNinjaPirateClawPreInstruction(context.Projectile, context.Camera);
-        }, EnemyProjectilePreInstruction.PirateClaw_Left, EnemyProjectilePreInstruction.PirateClaw_Right);
+            if (cue.Kind != SpacePirateProjectileCueKind.ThrowClaw)
+                throw new InvalidOperationException($"A claw's animation published {cue}.");
+            HorizontalDirection thrown = Claws.Of(context.Projectile).Thrown;
+            if (cue.Direction != thrown)
+                throw new InvalidOperationException($"A claw its pirate threw {thrown} played the animation that throws it {cue.Direction}.");
+            context.Projectile.StartMotion(this, SingleMotion.Moving);
+        }
     }
 
-    /// <summary>Ports NinjaSpacePirate's main AI.</summary>
-    internal void RunNinjaSpacePirateMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
+    /// <summary>Runs the ninja Space Pirate's main AI.</summary>
+    internal void RunNinjaSpacePirateMainAi(RoomEnemyPlace place, NinjaSpacePirateEnemyState ninjaSpacePirateEnemyState, IEnemyAiFrame frame)
     {
         RunNinjaSpacePirateMain(
-            slot,
-            slot.RequireSpeciesState<NinjaSpacePirateEnemyState>(),
+            place,
+            ninjaSpacePirateEnemyState,
             frame.Samus,
             frame.Level,
             frame.SamusProjectiles);
     }
 
-    /// <summary>Advances NinjaSpacePirate's typed animation.</summary>
-    internal void AdvanceNinjaSpacePirateTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext context) =>
-        EnemyProgramAnimation.Advance(slot, NinjaSpacePirateAnimations.Programs, NinjaSpacePirateFrameDefinitions.ShownFrames.Of,
-            static (NinjaSpacePirateEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor,
-            (state, cue, _) => ApplyNinjaSpacePirateCue(slot, cue, context.Samus));
-
+    /// <summary>Advances the ninja Space Pirate's typed animation.</summary>
+    internal void AdvanceNinjaSpacePirateTypedAnimation(RoomEnemyOccupant occupant, RoomEnemyPlace place, NinjaSpacePirateEnemyState ninjaSpacePirateEnemyState, EnemyAnimationCueContext context) =>
+        EnemyAnimationPlayback.Advance(place, ninjaSpacePirateEnemyState, NinjaSpacePirateAnimations.Segments,
+            static (NinjaSpacePirateEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback,
+            (state, cue) => ApplyNinjaSpacePirateCue(occupant, place, ninjaSpacePirateEnemyState, cue, context.Samus) is { } continuesAt
+                ? new AnimationContinuation<NinjaSpacePirateSegment>(NinjaSpacePirateAnimations.StartingWith(continuesAt), AnimationPlace.StartOfAnimation)
+                : null);
 
     /// <summary>Accepts gold ninja extended-hitbox bomb overlaps without damage or generic death.</summary>
-    internal static void RegisterGoldNinjaPirateBombReactions(EnemySharedReactions table)
+    internal static void ReactToGoldNinjaPirateBomb(EnemyBombContext c)
     {
-        table.AddBombSpecial(c => c.Enemy.EnemyDefinitionPointer == EnemyDefinitionId.PirateGoldNinja &&
-                                  c.UsesExtendedHitboxes && c.SelectedShotAi != EnemyInteractionCallback.NormalEnemyShot,
-            c =>
-            {
-                PirateHitboxShotActions.PirateHitboxShotAction pirateAction = PirateHitboxShotActions.SelectPirateNormalBombHitboxShotAction(c.Enemy, c.SelectedShotAi);
-                if (pirateAction != PirateHitboxShotActions.PirateHitboxShotAction.Ignore)
-                    throw new InvalidDataException("Gold Ninja normal-bomb callbacks must ignore family $0500.");
-                // Both gold-Ninja component callbacks compare family $0500 against Power Bomb family $0300 and return
-                // immediately. The bank-$A0 extended collision walker has already marked the bomb, so this is an
-                // accepted physical overlap without damage, impact replacement, reflection, or the Lower-Norfair
-                // special-drop death tail.
-            });
+        PirateHitboxShotActions.RequireGoldNinjaNormalBombReaction(c.SelectedShot);
+        // Both of the Gold Ninja's body reactions answer only a Power Bomb. The bomb's overlap with the Ninja's hitbox has
+        // already been counted, so the bomb touches it without damage, an impact, a reflection or the Gold Ninja's
+        // special-drop death.
     }
 }

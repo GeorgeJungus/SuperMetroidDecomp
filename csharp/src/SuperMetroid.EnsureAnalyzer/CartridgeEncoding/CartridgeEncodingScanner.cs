@@ -15,13 +15,14 @@ internal static class CartridgeEncodingScanner
 {
     /// <summary>
     /// File-name suffixes of named definition catalogs, shared with the production magic-number audit:
-    /// raw values there are catalog-owned data, inventoried but not ratcheted as functional literals.
+    /// raw values there are catalog-owned data, inventoried but not ratcheted as functional literals. A name that
+    /// says the file holds addresses, pointers, ROM data or tables does not exempt it (#1411): an address belongs to
+    /// the import pipeline, not to a catalog in the simulation.
     /// </summary>
     internal static readonly string[] CatalogSuffixes =
     [
-        "Addresses.cs", "Catalog.cs", "CodePointers.cs", "Codes.cs", "Constants.cs", "Definition.cs", "Definitions.cs", "Flags.cs",
-        "InstructionLists.cs", "Layout.cs", "Masks.cs", "Pointers.cs", "RomData.cs", "PlmHeaderId.cs",
-        "RoomPlmInstruction.cs", "SamusPoseId.cs", "Tables.cs", "Values.cs", "Words.cs",
+        "Catalog.cs", "Codes.cs", "Constants.cs", "Definition.cs", "Definitions.cs", "Flags.cs", "AnimationScripts.cs",
+        "Layout.cs", "Masks.cs", "RoomObjectInstruction.cs", "SamusPoseId.cs", "Values.cs", "Words.cs",
     ];
 
     /// <summary>
@@ -51,7 +52,7 @@ internal static class CartridgeEncodingScanner
     /// The attribute (#223) marking a type that owns and documents an encoding: its literals and width
     /// operations are definitions, not functional code.
     /// </summary>
-    internal const string EncodingOwnerAttribute = "SnesEncodingOwnerAttribute";
+    internal const string EncodingOwnerAttribute = "EncodingOwnerAttribute";
 
     /// <summary>Shift counts that move a value by a byte, a word or a bank.</summary>
     private static readonly long[] StorageWidthShifts = [8, 16, 24];
@@ -70,18 +71,23 @@ internal static class CartridgeEncodingScanner
         CartridgeEncodingRule.CountdownSelfDecrement => "SME6349",
         CartridgeEncodingRule.FlagsPrimitiveCast => "SME6346",
         CartridgeEncodingRule.NarrowStorageMember => "SME6347",
-        CartridgeEncodingRule.CatalogHexLiteral or CartridgeEncodingRule.JustifiedHexLiteral or
+        CartridgeEncodingRule.NarrowingCast => "SME6453",
+        CartridgeEncodingRule.OwnedHexLiteral or CartridgeEncodingRule.JustifiedHexLiteral or
             CartridgeEncodingRule.OwnedWidthOperation or CartridgeEncodingRule.JustifiedWidthOperation or
-            CartridgeEncodingRule.OwnedFlagsPrimitiveCast or CartridgeEncodingRule.OwnedNarrowStorageMember => null,
+            CartridgeEncodingRule.OwnedFlagsPrimitiveCast or CartridgeEncodingRule.OwnedNarrowStorageMember or
+            CartridgeEncodingRule.JustifiedNarrowingCast => null,
         _ => throw new InvalidOperationException($"Undefined {nameof(CartridgeEncodingRule)} {rule}."),
     };
 
     /// <summary>Reviewed same-line exemption prefixes accepted by the encoding inventory.</summary>
     private static readonly string[] AllowanceMarkers = ["cartridge-encoding: allow(", "magic-number-audit: allow("];
 
-    /// <summary>Definition-owner name fragments used to identify address-valued code constants.</summary>
+    /// <summary>
+    /// Definition-owner name fragments used to identify address-valued code constants. Animation scripts are the
+    /// instruction lists under their domain name, so their catalogs still hold code addresses.
+    /// </summary>
     private static readonly string[] CodeCatalogNameFragments =
-        ["Instruction", "Program", "CodePointer", "Pointer", "Address", "Routine", "Code"];
+        ["Instruction", "AnimationScript", "Program", "CodePointer", "Pointer", "Address", "Routine", "Code"];
 
     /// <summary>Source-context cues for a 16-bit literal that may denote a cartridge pointer.</summary>
     private static readonly string[] PointerContextFragments =
@@ -111,7 +117,12 @@ internal static class CartridgeEncodingScanner
     {
         SyntaxTree tree = model.SyntaxTree;
         SyntaxNode root = tree.GetRoot(cancellationToken);
-        bool catalog = IsCatalogFile(tree.FilePath);
+        // #1480: catalogs hold data (decimal quantities, typed fixed-point values, arbitrary identities), so every rule
+        // applies to them; only a catalog's own masks are its field layout, which the mask rule reads from here.
+        bool catalogFile = IsCatalogFile(tree.FilePath);
+        // #1480: inline narrowing casts are reported in the simulation, where a wrap is gameplay; checks, codecs and hosts
+        // read native words at the cartridge boundary by design.
+        bool simulation = model.Compilation.AssemblyName == SimulationAssembly;
         var occurrences = new List<CartridgeEncodingOccurrence>();
         var text = tree.GetText(cancellationToken);
 
@@ -120,8 +131,8 @@ internal static class CartridgeEncodingScanner
             if (!token.IsKind(SyntaxKind.NumericLiteralToken) || !IsHex(token.Text))
                 continue;
             string line = text.Lines.GetLineFromPosition(token.SpanStart).ToString();
-            CartridgeEncodingRule rule = catalog || IsEnumMemberValue(token) || IsInEncodingOwner(token.Parent, model, cancellationToken)
-                ? CartridgeEncodingRule.CatalogHexLiteral
+            CartridgeEncodingRule rule = IsInEncodingOwner(token.Parent, model, cancellationToken)
+                ? CartridgeEncodingRule.OwnedHexLiteral
                 : AllowanceMarkers.Any(marker => HasAllowance(line, marker)) ? CartridgeEncodingRule.JustifiedHexLiteral
                 : CartridgeEncodingRule.RawHexLiteral;
             (CartridgeEncodingClass cls, string basis) = ClassifyHex(token);
@@ -137,7 +148,7 @@ internal static class CartridgeEncodingScanner
                     !IsInsideWidthOperation(width, model, cancellationToken):
                 {
                     string line = text.Lines.GetLineFromPosition(width.SpanStart).ToString();
-                    CartridgeEncodingRule rule = catalog || IsInEncodingOwner(width, model, cancellationToken)
+                    CartridgeEncodingRule rule = IsInEncodingOwner(width, model, cancellationToken)
                         ? CartridgeEncodingRule.OwnedWidthOperation
                         : AllowanceMarkers.Any(marker => HasAllowance(line, marker)) ? CartridgeEncodingRule.JustifiedWidthOperation
                         : CartridgeEncodingRule.RawWidthOperation;
@@ -145,22 +156,34 @@ internal static class CartridgeEncodingScanner
                     break;
                 }
                 // Sign tests precede pointer dispatch: '(short)timer < 0' is a relational expression too.
-                case BinaryExpressionSyntax sign when !catalog && IsCountdownSignTest(sign, model, cancellationToken) &&
+                case BinaryExpressionSyntax sign when IsCountdownSignTest(sign, model, cancellationToken) &&
                     !IsInEncodingOwner(sign, model, cancellationToken):
                     occurrences.Add(new(CartridgeEncodingRule.CountdownSignTest, CartridgeEncodingClass.ComposableBits,
                         $"'{sign}' tests a countdown's sign bit by hand", sign.OperatorToken.GetLocation()));
                     break;
-                case AssignmentExpressionSyntax assignment when !catalog && IsSelfDecrement(assignment, model, cancellationToken) &&
+                case BinaryExpressionSyntax mask when !catalogFile && CatalogMask(mask, model, cancellationToken) is { } field:
+                {
+                    string line = text.Lines.GetLineFromPosition(mask.SpanStart).ToString();
+                    CartridgeEncodingRule rule = IsInEncodingOwner(mask, model, cancellationToken)
+                        ? CartridgeEncodingRule.OwnedWidthOperation
+                        : AllowanceMarkers.Any(marker => HasAllowance(line, marker)) ? CartridgeEncodingRule.JustifiedWidthOperation
+                        : CartridgeEncodingRule.RawWidthOperation;
+                    occurrences.Add(new(rule, CartridgeEncodingClass.ComposableBits,
+                        $"'{mask}' masks with {field.ContainingType.Name}.{field.Name}, a mask its catalog declares",
+                        mask.OperatorToken.GetLocation()));
+                    break;
+                }
+                case AssignmentExpressionSyntax assignment when IsSelfDecrement(assignment, model, cancellationToken) &&
                     !IsInEncodingOwner(assignment, model, cancellationToken):
                     occurrences.Add(new(CartridgeEncodingRule.CountdownSelfDecrement, CartridgeEncodingClass.NumericQuantity,
                         $"'{assignment}' decrements narrow storage with native wraparound", assignment.OperatorToken.GetLocation()));
                     break;
-                case PostfixUnaryExpressionSyntax postfix when !catalog && postfix.IsKind(SyntaxKind.PostDecrementExpression) &&
+                case PostfixUnaryExpressionSyntax postfix when postfix.IsKind(SyntaxKind.PostDecrementExpression) &&
                     IsNarrowStorage(postfix.Operand, model, cancellationToken) && !IsInEncodingOwner(postfix, model, cancellationToken):
                     occurrences.Add(new(CartridgeEncodingRule.CountdownSelfDecrement, CartridgeEncodingClass.NumericQuantity,
                         $"'{postfix}' decrements narrow storage with native wraparound", postfix.OperatorToken.GetLocation()));
                     break;
-                case PrefixUnaryExpressionSyntax prefix when !catalog && prefix.IsKind(SyntaxKind.PreDecrementExpression) &&
+                case PrefixUnaryExpressionSyntax prefix when prefix.IsKind(SyntaxKind.PreDecrementExpression) &&
                     IsNarrowStorage(prefix.Operand, model, cancellationToken) && !IsInEncodingOwner(prefix, model, cancellationToken):
                     occurrences.Add(new(CartridgeEncodingRule.CountdownSelfDecrement, CartridgeEncodingClass.NumericQuantity,
                         $"'{prefix}' decrements narrow storage with native wraparound", prefix.OperatorToken.GetLocation()));
@@ -192,20 +215,45 @@ internal static class CartridgeEncodingScanner
                     break;
                 case CastExpressionSyntax cast when FlagsEnumCastSource(cast, model, cancellationToken) is { } flags:
                 {
-                    bool owned = catalog || IsInEncodingOwner(cast, model, cancellationToken) || HasAnyAllowance(text, cast.SpanStart);
+                    bool owned = IsInEncodingOwner(cast, model, cancellationToken) || HasAnyAllowance(text, cast.SpanStart);
                     occurrences.Add(new(owned ? CartridgeEncodingRule.OwnedFlagsPrimitiveCast : CartridgeEncodingRule.FlagsPrimitiveCast,
                         CartridgeEncodingClass.ComposableBits, $"'{cast}' casts [Flags] {flags.Name} to {cast.Type}", cast.OpenParenToken.GetLocation()));
                     break;
                 }
-                case FieldDeclarationSyntax field when IsInstanceMember(field.Modifiers) && IsNarrowType(field.Declaration.Type):
+                // #1480: a static or constant member holds a catalog quantity at a register width just as instance state does.
+                case FieldDeclarationSyntax field when IsNarrowType(field.Declaration.Type):
                     foreach (VariableDeclaratorSyntax variable in field.Declaration.Variables)
-                        occurrences.Add(NarrowMember(variable.Identifier, field.Declaration.Type, field, catalog, text, model, cancellationToken));
+                        occurrences.Add(NarrowMember(variable.Identifier, field.Declaration.Type.ToString(), MemberRole(field.Modifiers), field, model, cancellationToken));
                     break;
-                case PropertyDeclarationSyntax property when IsInstanceMember(property.Modifiers) && IsNarrowType(property.Type):
-                    occurrences.Add(NarrowMember(property.Identifier, property.Type, property, catalog, text, model, cancellationToken));
+                case PropertyDeclarationSyntax property when IsNarrowType(property.Type):
+                    occurrences.Add(NarrowMember(property.Identifier, property.Type.ToString(), MemberRole(property.Modifiers), property, model, cancellationToken));
                     break;
-                case ParameterSyntax { Parent.Parent: RecordDeclarationSyntax, Type: { } parameterType } parameter when IsNarrowType(parameterType):
-                    occurrences.Add(NarrowMember(parameter.Identifier, parameterType, parameter, catalog, text, model, cancellationToken));
+                // #1480: a narrowing cast reproduces a register's wrap or sign reinterpretation inline.
+                case CastExpressionSyntax narrowing when simulation && IsNarrowType(narrowing.Type) &&
+                    !IsInEncodingOwner(narrowing, model, cancellationToken) && !IsInCompatibilityModule(narrowing, model, cancellationToken):
+                {
+                    bool justified = HasAnyAllowance(text, narrowing.SpanStart);
+                    occurrences.Add(new(justified ? CartridgeEncodingRule.JustifiedNarrowingCast : CartridgeEncodingRule.NarrowingCast,
+                        CartridgeEncodingClass.NumericQuantity, $"'{narrowing}' narrows to {narrowing.Type}", narrowing.OpenParenToken.GetLocation()));
+                    break;
+                }
+                case ParameterSyntax { Type: { } parameterType } parameter when IsNarrowType(parameterType):
+                    occurrences.Add(NarrowMember(parameter.Identifier, parameterType.ToString(),
+                        parameter.Parent?.Parent is RecordDeclarationSyntax ? "instance state" : "as a parameter", parameter, model, cancellationToken));
+                    break;
+                case VariableDeclaratorSyntax { Parent.Parent: LocalDeclarationStatementSyntax or ForStatementSyntax or UsingStatementSyntax } local
+                    when NarrowLocalType(local, model, cancellationToken) is { } localType:
+                    occurrences.Add(NarrowMember(local.Identifier, localType, "as a local", local, model, cancellationToken));
+                    break;
+                // #1452: an enum's explicit narrow underlying type holds its identities at a register width.
+                case EnumDeclarationSyntax enumeration when NarrowUnderlyingType(enumeration, model, cancellationToken) is { } underlying:
+                    occurrences.Add(NarrowMember(enumeration.Identifier, underlying, "as its underlying type", enumeration, model, cancellationToken));
+                    break;
+                case ForEachStatementSyntax loop when NarrowLocalType(loop, model, cancellationToken) is { } loopType:
+                    occurrences.Add(NarrowMember(loop.Identifier, loopType, "as a local", loop, model, cancellationToken));
+                    break;
+                case SingleVariableDesignationSyntax designation when NarrowLocalType(designation, model, cancellationToken) is { } designatedType:
+                    occurrences.Add(NarrowMember(designation.Identifier, designatedType, "as a local", designation, model, cancellationToken));
                     break;
                 case InitializerExpressionSyntax initializer when initializer.IsKind(SyntaxKind.ArrayInitializerExpression):
                     if (IsOpaqueWordArray(initializer.Expressions, InitializerElementType(initializer, model, cancellationToken)))
@@ -241,21 +289,70 @@ internal static class CartridgeEncodingScanner
             : null;
     }
 
-    /// <summary>Whether a member's modifiers make it per-instance storage: neither <c>static</c> nor <c>const</c>.</summary>
-    private static bool IsInstanceMember(SyntaxTokenList modifiers) =>
-        !modifiers.Any(SyntaxKind.StaticKeyword) && !modifiers.Any(SyntaxKind.ConstKeyword);
+    /// <summary>How a member holds its value, for the narrow-storage message: per instance, static, or constant.</summary>
+    private static string MemberRole(SyntaxTokenList modifiers) =>
+        modifiers.Any(SyntaxKind.ConstKeyword) ? "as a constant"
+        : modifiers.Any(SyntaxKind.StaticKeyword) ? "as static state"
+        : "instance state";
 
-    /// <summary>A <c>byte</c> or <c>ushort</c> type, nullable or not.</summary>
+    /// <summary>A <c>byte</c>, <c>sbyte</c>, <c>short</c> or <c>ushort</c> type, nullable or not.</summary>
     private static bool IsNarrowType(TypeSyntax type) => (type is NullableTypeSyntax nullable ? nullable.ElementType : type) is
-        PredefinedTypeSyntax { Keyword.RawKind: (int)SyntaxKind.UShortKeyword or (int)SyntaxKind.ByteKeyword };
+        PredefinedTypeSyntax { Keyword.RawKind: (int)SyntaxKind.UShortKeyword or (int)SyntaxKind.ShortKeyword or
+            (int)SyntaxKind.ByteKeyword or (int)SyntaxKind.SByteKeyword };
 
-    /// <summary>The occurrence for one narrow member, owned when a catalog, encoding owner or same-line allowance covers it.</summary>
-    private static CartridgeEncodingOccurrence NarrowMember(SyntaxToken identifier, TypeSyntax type, SyntaxNode declaration, bool catalog,
-        SourceText text, SemanticModel model, CancellationToken cancellationToken)
+    /// <summary>Whether a resolved type is <c>byte</c>, <c>sbyte</c>, <c>short</c> or <c>ushort</c>, nullable or not.</summary>
+    private static bool IsNarrowType(ITypeSymbol? type) =>
+        (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable ? nullable.TypeArguments[0] : type)?.SpecialType is
+            SpecialType.System_UInt16 or SpecialType.System_Int16 or SpecialType.System_Byte or SpecialType.System_SByte;
+
+    /// <summary>
+    /// The display name of an enum's explicitly written narrow underlying type (<c>: byte</c>, <c>: ushort</c>, ...), or
+    /// null when the enum declares none or a wider one.
+    /// </summary>
+    private static string? NarrowUnderlyingType(EnumDeclarationSyntax enumeration, SemanticModel model, CancellationToken cancellationToken) =>
+        enumeration.BaseList is not null &&
+        model.GetDeclaredSymbol(enumeration, cancellationToken) is { EnumUnderlyingType: { } underlying } && IsNarrowType(underlying)
+            ? underlying.ToDisplayString()
+            : null;
+
+    /// <summary>The display name of a local's narrow type, written or inferred, or null when the local is not narrow.</summary>
+    private static string? NarrowLocalType(SyntaxNode declaration, SemanticModel model, CancellationToken cancellationToken) =>
+        model.GetDeclaredSymbol(declaration, cancellationToken) is ILocalSymbol local && IsNarrowType(local.Type)
+            ? local.Type.ToDisplayString()
+            : null;
+
+    /// <summary>
+    /// The occurrence for one narrow declaration (#1419). Only the wrapping stubs of the Compatibility module and a type
+    /// that owns an encoding (<c>[EncodingOwner]</c>) may hold gameplay state at a narrow width; a catalog file or a
+    /// same-line comment does not excuse it.
+    /// </summary>
+    private static CartridgeEncodingOccurrence NarrowMember(SyntaxToken identifier, string type, string role, SyntaxNode declaration,
+        SemanticModel model, CancellationToken cancellationToken)
     {
-        bool owned = catalog || IsInEncodingOwner(declaration, model, cancellationToken) || HasAnyAllowance(text, identifier.SpanStart);
+        bool owned = IsInEncodingOwner(declaration, model, cancellationToken) || IsInCompatibilityModule(declaration, model, cancellationToken);
+        string what = role == "instance state" ? $"stores {type} instance state" : $"holds {type} {role}";
         return new(owned ? CartridgeEncodingRule.OwnedNarrowStorageMember : CartridgeEncodingRule.NarrowStorageMember,
-            CartridgeEncodingClass.NumericQuantity, $"'{identifier.ValueText}' stores {type} instance state", identifier.GetLocation());
+            CartridgeEncodingClass.NumericQuantity, $"'{identifier.ValueText}' {what}", identifier.GetLocation());
+    }
+
+    /// <summary>The simulation assembly, the one place an inline narrowing cast is a gameplay wrap (#1480).</summary>
+    private const string SimulationAssembly = "SuperMetroid.Core";
+
+    /// <summary>The namespace of Core's compatibility module, whose wrapping stubs own the widths they reproduce.</summary>
+    private const string CompatibilityNamespace = "SuperMetroid.Core.Compatibility";
+
+    /// <summary>Whether a declaration lies in a type of the Compatibility module.</summary>
+    private static bool IsInCompatibilityModule(SyntaxNode node, SemanticModel model, CancellationToken cancellationToken)
+    {
+        for (SyntaxNode? current = node; current is not null; current = current.Parent)
+        {
+            if (current is BaseTypeDeclarationSyntax declaration && model.GetDeclaredSymbol(declaration, cancellationToken) is { } type)
+            {
+                string? space = type.ContainingNamespace?.ToDisplayString();
+                return space is not null && (space == CompatibilityNamespace || space.StartsWith(CompatibilityNamespace + ".", StringComparison.Ordinal));
+            }
+        }
+        return false;
     }
 
     /// <summary>
@@ -294,6 +391,35 @@ internal static class CartridgeEncodingScanner
             return false;
         long constant = Convert.ToInt64(value, CultureInfo.InvariantCulture);
         return mask ? StorageWidthMasks.Contains(constant) : StorageWidthShifts.Contains(constant);
+    }
+
+    /// <summary>
+    /// The catalog mask a bitwise AND applies (#1452, #1461), or null: an integral constant of a class or struct declared
+    /// in a catalog file, however its value is spelled (hexadecimal, decimal or a constant expression), or a static
+    /// read-only field initialised there with a numeric literal. The catalog exemption covers definition data; a value
+    /// used as a mask is a field layout, so applying one outside its catalog decodes a packed field by hand, as a literal
+    /// byte mask does. The field belongs to the type that owns the encoding, or is decoded at import.
+    /// </summary>
+    internal static IFieldSymbol? CatalogMask(BinaryExpressionSyntax binary, SemanticModel model, CancellationToken cancellationToken)
+    {
+        if (!binary.IsKind(SyntaxKind.BitwiseAndExpression) || model.GetConstantValue(binary, cancellationToken).HasValue)
+            return null;
+        foreach (ExpressionSyntax operand in new[] { binary.Left, binary.Right })
+        {
+            if (model.GetSymbolInfo(StripWrappers(operand, stripCasts: true), cancellationToken).Symbol is IFieldSymbol field &&
+                field.ContainingType.TypeKind is TypeKind.Class or TypeKind.Struct &&
+                IsIntegralPrimitive(field.Type) &&
+                field.DeclaringSyntaxReferences.Length == 1 &&
+                field.DeclaringSyntaxReferences[0].GetSyntax(cancellationToken) is VariableDeclaratorSyntax { Initializer.Value: { } value } declarator &&
+                IsCatalogFile(declarator.SyntaxTree.FilePath) &&
+                (field.HasConstantValue ||
+                 field.IsStatic && field.IsReadOnly &&
+                 StripWrappers(value, stripCasts: true) is LiteralExpressionSyntax literal && literal.IsKind(SyntaxKind.NumericLiteralExpression)))
+            {
+                return field;
+            }
+        }
+        return null;
     }
 
     /// <summary>
@@ -525,13 +651,6 @@ internal static class CartridgeEncodingScanner
         binary.IsKind(SyntaxKind.BitwiseAndExpression) ? $"'{binary}' keeps a byte, word or bank lane"
         : binary.IsKind(SyntaxKind.LeftShiftExpression) ? $"'{binary}' moves a value up by a byte, word or bank width"
         : $"'{binary}' moves a value down by a byte, word or bank width";
-
-    /// <summary>
-    /// Whether the literal is an enum member's value: an enum is a named definition set wherever its file lives, so
-    /// the value it assigns is a catalog definition rather than an encoding in functional code.
-    /// </summary>
-    private static bool IsEnumMemberValue(SyntaxToken token) =>
-        token.Parent?.FirstAncestorOrSelf<EqualsValueClauseSyntax>() is { Parent: EnumMemberDeclarationSyntax };
 
     /// <summary>Finds a containing type explicitly marked as the owner of its SNES encoding.</summary>
     private static bool IsInEncodingOwner(SyntaxNode? node, SemanticModel model, CancellationToken cancellationToken)

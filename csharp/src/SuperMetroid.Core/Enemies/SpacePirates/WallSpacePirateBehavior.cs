@@ -1,417 +1,277 @@
-﻿using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Rooms;
-using SuperMetroid.Core.Enemies.SpacePirates.Artwork;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 
 namespace SuperMetroid.Core.Enemies.SpacePirates;
 
-/// <summary>The wall space pirate species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>The wall space pirate species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class WallSpacePirateBehavior : IEnemySpecies, IEnemyEntityFactory
+internal sealed class WallSpacePirateBehavior : IEnemySpecies, IEnemySpawnFactory<WallSpacePirateSpawnSettings>
 {
     /// <inheritdoc/>
-    public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.PirateGoldWall, EnemyDefinitionId.PirateGreenWall, EnemyDefinitionId.PirateGreyWall, EnemyDefinitionId.PirateMagentaWall, EnemyDefinitionId.PirateRedWall, EnemyDefinitionId.PirateSilverWall];
+    public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.PirateGoldWall, EnemyDefinitionId.PirateGreyWall, EnemyDefinitionId.PirateMagentaWall, EnemyDefinitionId.PirateSilverWall];
 
     /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new WallSpacePirateEntity(this, slot, common);
+    public EnemyOccupant Create(RoomEnemyOccupant occupant, WallSpacePirateSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) => EnemyOccupant.Running(new WallSpacePirateEntity(this, occupant, place, common, settings));
 
-    /// <summary>Advances the shared random source when a climbing opcode chooses a new direction.</summary>
+    /// <summary>Advances the shared random source when a climbing cue chooses a new direction.</summary>
     private readonly EnemyRoomBinding _room;
     /// <summary>Clamps vertical climbing to room blocks before a collision reverses direction.</summary>
     private readonly EnemyTerrain _terrain;
-    /// <summary>Runs common Samus contact for the ordinary Pirate family.</summary>
-    private readonly EnemyCollision _collision;
-    /// <summary>Handles Pirate death animation and Gold Ninja's special pickup scatter.</summary>
-    private readonly EnemyDeathsAndDrops _deathsAndDrops;
 
-    /// <summary>Shares laser spawning and hitbox-shot behavior with walking Pirates.</summary>
-    private readonly WalkingSpacePirateBehavior _walkingSpacePirateBehavior;
+    /// <summary>The owner of the shared Pirate contact reactions, which every Pirate family takes.</summary>
+    internal WalkingSpacePirateBehavior Walking { get; }
 
     /// <summary>Binds wall climbing, jump arcs, and family combat reactions to room services.</summary>
-    internal WallSpacePirateBehavior(EnemyRoomBinding room, EnemyTerrain terrain, EnemyCollision collision, EnemyDeathsAndDrops deathsAndDrops, WalkingSpacePirateBehavior walkingSpacePirateBehavior)
+    internal WallSpacePirateBehavior(EnemyRoomBinding room, EnemyTerrain terrain, WalkingSpacePirateBehavior walkingSpacePirateBehavior)
     {
-        _walkingSpacePirateBehavior = walkingSpacePirateBehavior;
+        Walking = walkingSpacePirateBehavior;
         _room = room;
         _terrain = terrain;
-        _collision = collision;
-        _deathsAndDrops = deathsAndDrops;
     }
 
-    /// <summary>Vertical distance below which a climbing Pirate starts its fire-and-jump list.</summary>
-    private const int WallPirateSamusDetectionBand = 32;
-    /// <summary>Pixels above the actor origin where the shared Pirate laser is emitted.</summary>
-    private const int WallPirateLaserMuzzleYOffset = 16;
-
-    /// <summary>Recognizes the six color variants that use wall-climbing Pirate AI.</summary>
-    internal static bool IsWallSpacePirateDefinition(EnemyDefinitionId definition) => definition is
-        EnemyDefinitionId.PirateGreyWall or
-        EnemyDefinitionId.PirateGreenWall or
-        EnemyDefinitionId.PirateRedWall or
-        EnemyDefinitionId.PirateGoldWall or
-        EnemyDefinitionId.PirateMagentaWall or
-        EnemyDefinitionId.PirateSilverWall;
-
-    /// <summary>Groups wall, walking, and Ninja Pirates that share ordinary Pirate combat callbacks.</summary>
-    internal static bool IsOrdinarySpacePirateDefinition(EnemyDefinitionId definition) =>
-        IsWallSpacePirateDefinition(definition) ||
-        WalkingSpacePirateBehavior.IsWalkingSpacePirateDefinition(definition) ||
-        NinjaSpacePirateBehavior.IsNinjaSpacePirateDefinition(definition);
-
-    /// <summary>Ports <c>InitAI_PirateWall</c> at <c>$B2:EF9F</c>.</summary>
-    internal static void InitializeWallSpacePirate(RoomEnemySlot slot)
+    /// <summary>Initializes the wall Space Pirate.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static WallSpacePirateEnemyState InitializeWallSpacePirate(WallSpacePirateSpawnSettings settings, RoomEnemyPlace place)
     {
-        var state = new WallSpacePirateEnemyState();
-        slot.SetSpeciesState(state, state.ClearWithRecord);
+        // A slow jump and a fast jump each turn by their definition's steps, the fast one twice as quickly to endpoints
+        // a little further round.
+        WallSpacePirateJump jump = settings.JumpSpeed switch
+        {
+            WallSpacePirateJumpSpeed.Slow => SpacePirateMotionDefinitions.SlowWallJump,
+            WallSpacePirateJumpSpeed.Fast => SpacePirateMotionDefinitions.FastWallJump,
+            _ => throw new InvalidDataException($"Undefined {nameof(WallSpacePirateJumpSpeed)} {settings.JumpSpeed}."),
+        };
+        var state = new WallSpacePirateEnemyState(WallSpacePirateAction.Climbing, settings.Wall, jump);
 
-        var flags = (WallSpacePirateParameterFlags)slot.Spawn.Population.Parameter1;
-        bool startsOnRight = (flags & WallSpacePirateParameterFlags.StartsOnRightWall) != 0;
-        bool slowJump = (flags & WallSpacePirateParameterFlags.SlowJumpAndLaser) != 0;
-
-        state.Program = AnimationProgramCursor<WallSpacePirateProgram>.Start(startsOnRight
-            ? WallSpacePirateProgram.MovingDownRightWall
-            : WallSpacePirateProgram.MovingDownLeftWall);
-        state.Function = startsOnRight
-            ? WallSpacePirateFunction.ClimbingRightWall
-            : WallSpacePirateFunction.ClimbingLeftWall;
+        state.Playback = new(WallSpacePirateAnimations.StartingWith(settings.Wall == HorizontalDirection.Right
+            ? WallSpacePirateSegment.MovingDownRightWall
+            : WallSpacePirateSegment.MovingDownLeftWall), AnimationPlace.StartOfAnimation);
         state.ClimbDirection = WallSpacePirateClimbDirection.Down;
 
-        // The USA/Japan build uses byte angles. Bit fifteen selects 63 two-step frames;
-        // clearing it selects 32 four-step frames with adjusted endpoints. These values are
-        // not approximations: they are the literal $BE/$42/$02 and $C0/$40/$04 branches.
-        state.RightJumpTargetAngle = SnesAngle.FromTableIndex(slowJump ? (byte)190 : (byte)192);
-        state.LeftJumpTargetAngle = SnesAngle.FromTableIndex(slowJump ? (byte)66 : (byte)64);
-        state.JumpAngleDelta = slowJump ? 2 : 4;
-
-        SnapWallSpacePirateXToTile(slot);
+        SnapWallSpacePirateXToWallGrid(place);
+        return state;
     }
 
-    /// <summary>Ports <c>MainAI_PirateWall</c> and its six function targets.</summary>
+    /// <summary>Runs a wall Space Pirate's update: climbing its wall, attacking from it or jumping to the other.</summary>
     private static void RunWallSpacePirateMain(
-        RoomEnemySlot slot,
+        WallSpacePirateSpawnSettings wallSpacePirateSpawnSettings, RoomEnemyPlace place,
         WallSpacePirateEnemyState state,
-        SamusState? samus)
+        SamusState samus)
     {
-        switch (state.Function)
+        switch (state.Action)
         {
-            case WallSpacePirateFunction.ClimbingLeftWall:
-                if (WallSpacePirateCanAttack(slot, RequireSamus()))
+            case WallSpacePirateAction.Climbing:
+                // A Pirate on the left wall fires and jumps right, and one on the right wall left.
+                if (WallSpacePirateCanAttack(place, samus))
                 {
-                    InstallWallSpacePirateInstruction(
-                        slot,
+                    StartWallSpacePirateAnimation(
+                        place,
                         state,
-                        WallSpacePirateProgram.FireAndJumpRight);
+                        state.Wall == HorizontalDirection.Left
+                            ? WallSpacePirateSegment.FireAndJumpRight
+                            : WallSpacePirateSegment.FireAndJumpLeft);
                 }
                 return;
 
-            case WallSpacePirateFunction.ClimbingRightWall:
-                if (WallSpacePirateCanAttack(slot, RequireSamus()))
-                {
-                    InstallWallSpacePirateInstruction(
-                        slot,
-                        state,
-                        WallSpacePirateProgram.FireAndJumpLeft);
-                }
+            case WallSpacePirateAction.Attacking:
+                // The attack animation moves and times the pirate; its cues ready the jump.
                 return;
 
-            case WallSpacePirateFunction.AttackAnimationOnLeftWall:
-            case WallSpacePirateFunction.AttackAnimationOnRightWall:
-                // These are literal RTS functions. Actor presentation and timing are owned
-                // entirely by the currently-running instruction list.
-                return;
-
-            case WallSpacePirateFunction.WallJumpingRight:
-                StepWallSpacePirateJump(slot, state, direction: HorizontalDirection.Right);
-                return;
-
-            case WallSpacePirateFunction.WallJumpingLeft:
-                StepWallSpacePirateJump(slot, state, direction: HorizontalDirection.Left);
+            case WallSpacePirateAction.WallJumping:
+                StepWallSpacePirateJump(wallSpacePirateSpawnSettings, place, state, direction: state.Wall);
                 return;
 
             default:
                 throw new InvalidDataException(
-                    $"Wall Space Pirate function {state.Function?.ToString() ?? "none"} is not translated.");
+                    $"Wall Space Pirate has no behaviour for action {state.Action}.");
         }
-
-        SamusState RequireSamus() => samus ?? throw new InvalidOperationException(
-            "Wall Space Pirate detection requires the active Samus position.");
     }
 
     /// <summary>
-    /// Moves along the jump arc (the angle falls jumping right and rises jumping left) and installs the landing list for
+    /// Moves along the jump arc (the angle falls jumping right and rises jumping left) and starts the landing animation for
     /// the wall reached at that side's target angle.
     /// </summary>
     private static void StepWallSpacePirateJump(
-        RoomEnemySlot slot,
+        WallSpacePirateSpawnSettings wallSpacePirateSpawnSettings, RoomEnemyPlace place,
         WallSpacePirateEnemyState state,
         HorizontalDirection direction)
     {
-        PositionWallSpacePirateOnArc(slot, state);
-        state.WallJumpArcAngle = state.WallJumpArcAngle.AddTableUnits(direction == HorizontalDirection.Right ? -state.JumpAngleDelta : state.JumpAngleDelta);
-        if (state.WallJumpArcAngle != (direction == HorizontalDirection.Right ? state.RightJumpTargetAngle : state.LeftJumpTargetAngle))
+        PositionWallSpacePirateOnArc(wallSpacePirateSpawnSettings, place, state);
+        state.WallJumpArcAngle += state.Jump.TurnPerUpdate.Toward(direction.Reversed());
+        if (state.WallJumpArcAngle != (direction == HorizontalDirection.Right ? state.Jump.RightTarget : state.Jump.LeftTarget))
             return;
 
-        InstallWallSpacePirateInstruction(
-            slot,
+        StartWallSpacePirateAnimation(
+            place,
             state,
-            direction == HorizontalDirection.Right ? WallSpacePirateProgram.LandedOnRightWall : WallSpacePirateProgram.LandedOnLeftWall);
-        SnapWallSpacePirateXToTile(slot);
+            direction == HorizontalDirection.Right ? WallSpacePirateSegment.LandedOnRightWall : WallSpacePirateSegment.LandedOnLeftWall);
+        SnapWallSpacePirateXToWallGrid(place);
     }
 
-    /// <summary>Uses native sine and cosine products to place the Pirate on a parameter-two-sized jump ellipse.</summary>
+    /// <summary>Uses sine and cosine products to place the Pirate on a jump ellipse sized by its jump span.</summary>
     private static void PositionWallSpacePirateOnArc(
-        RoomEnemySlot slot,
+        WallSpacePirateSpawnSettings wallSpacePirateSpawnSettings, RoomEnemyPlace place,
         WallSpacePirateEnemyState state)
     {
-        // Native math rewrites both whole positions every frame ($B2:F0F9/$F113) and leaves
-        // the fractions untouched. The jump ellipse is parameter2 pixels wide and
-        // parameter2/4 pixels tall.
-        slot.Position = slot.Position.WithWholeX(unchecked((ushort)(
+        // The arc places the Pirate's whole pixels each update; its fractions carry over. The jump ellipse is the jump span wide and
+        // a quarter of it tall.
+        int span = wallSpacePirateSpawnSettings.JumpSpan;
+        place.Position = place.Position.WithWholeX(
             state.WallJumpArcCenter.X +
-            EnemyMath.ReadEightBitNegativeSineProduct(
-                state.WallJumpArcAngle.ToByteAngle(),
-                (ushort)(slot.Spawn.Population.Parameter2 >> 1)))));
-        slot.Position = slot.Position.WithWholeY(unchecked((ushort)(
+            EnemyMath.CircleNegativeSinePixels(state.WallJumpArcAngle.ToTrigonometryAngle(), span / 2));
+        place.Position = place.Position.WithWholeY(
             state.WallJumpArcCenter.Y -
-            EnemyMath.ReadEightBitCosineProduct(state.WallJumpArcAngle.ToByteAngle(), (ushort)(slot.Spawn.Population.Parameter2 >> 2)))));
+            EnemyMath.CircleCosinePixels(state.WallJumpArcAngle.ToTrigonometryAngle(), span / 4));
     }
 
     /// <summary>Allows the fire-and-jump sequence when Samus is within the strict vertical detection band.</summary>
-    private static bool WallSpacePirateCanAttack(RoomEnemySlot slot, SamusState samus) =>
-        Math.Abs(unchecked((short)(samus.Position.Y.Whole - slot.Position.Y.Whole))) <
-            WallPirateSamusDetectionBand;
+    private static bool WallSpacePirateCanAttack(RoomEnemyPlace place, SamusState samus) =>
+        Math.Abs(samus.Position.Y.Whole - place.Position.Y.Whole) <
+            SpacePirateMotionDefinitions.WallDetectionBand;
 
-    /// <summary>Applies the native split alignment rule when a Pirate starts or lands on a wall.</summary>
-    private static void SnapWallSpacePirateXToTile(RoomEnemySlot slot)
+    /// <summary>Applies the split alignment rule when a Pirate starts or lands on a wall.</summary>
+    private static void SnapWallSpacePirateXToWallGrid(RoomEnemyPlace place)
     {
-        // `$B2:EFFF` deliberately has two alignment grids. Nibbles 0..10 round down to an
-        // eight-pixel boundary; 11..15 round up to the next sixteen-pixel boundary.
-        slot.Position = slot.Position.WithWholeX((slot.Position.X.Whole & RoomPixelMasks.WithinBlock) < 11
-            ? unchecked((ushort)(slot.Position.X.Whole & RoomPixelMasks.HalfBlockStart))
-            : unchecked((ushort)((slot.Position.X.Whole & RoomPixelMasks.BlockStart) + 16)));
+        // The wall alignment deliberately has two alignment grids. Offsets within a block below the forward snap round
+        // down to a half-block boundary; the rest round up to the next block's start.
+        int x = place.Position.X.Whole;
+        place.Position = place.Position.WithWholeX(RoomGridConversions.OffsetWithinBlock(x) < SpacePirateMotionDefinitions.WallSnapForwardFrom
+            ? RoomGridConversions.HalfBlockStart(x)
+            : RoomGridConversions.NextBlockStart(x));
     }
 
-    /// <summary>Starts a selected wall-Pirate list on its first instruction frame.</summary>
-    private static void InstallWallSpacePirateInstruction(
-        RoomEnemySlot slot,
+    /// <summary>Starts a selected wall-Pirate animation on its first frame.</summary>
+    private static void StartWallSpacePirateAnimation(
+        RoomEnemyPlace place,
         WallSpacePirateEnemyState state,
-        WallSpacePirateProgram program)
+        WallSpacePirateSegment segment)
     {
-        state.Program = AnimationProgramCursor<WallSpacePirateProgram>.Start(program);
-        slot.InstructionTimer = NativeCountdown.Start(1);
+        state.Playback = new(WallSpacePirateAnimations.StartingWith(segment), AnimationPlace.StartOfAnimation);
+        place.AnimationClock.StepOnNextUpdate();
     }
 
     /// <summary>Climbs, or after terrain contact returns the opposite climb to continue at; null runs on.</summary>
-    private WallSpacePirateProgram? MoveWallSpacePirateAndReverseOnCollision(
-        RoomEnemySlot slot,
+    private WallSpacePirateSegment? MoveWallSpacePirateAndReverseOnCollision(
+        RoomEnemyPlace place,
         WallSpacePirateEnemyState state,
-        RoomLevelData? level,
-        short downwardPixels,
+        RoomLevelData level,
+        int downwardPixels,
         HorizontalDirection wall)
     {
-        if (level is null)
-        {
-            throw new InvalidOperationException(
-                "Wall Space Pirate climbing requires room collision data.");
-        }
-
-        int displacement = SnesSixteenSixteen.FromWhole(downwardPixels);
-        if (!_terrain.MoveEnemyVertically(level, slot, displacement))
+        SignedSixteenSixteen displacement = SignedSixteenSixteen.FromWholePixels(downwardPixels);
+        if (!_terrain.MoveEnemyVertically(level, place, displacement))
             return null;
 
-        // A collision retains the collision helper's clamped position, flips only bit zero,
-        // and continues at a fresh climb. It does not resume after the opcode operand.
+        // A collision keeps the Pirate where the wall stopped it, flips only its climb direction,
+        // and continues at a fresh climb. It does not resume after the cue.
         state.ClimbDirection = state.ClimbDirection == WallSpacePirateClimbDirection.Down
             ? WallSpacePirateClimbDirection.Up
             : WallSpacePirateClimbDirection.Down;
-        return SelectWallSpacePirateClimbList(wall == HorizontalDirection.Right, state.ClimbDirection);
+        return ClimbAnimation(new WallSpacePirateClimb(wall, state.ClimbDirection));
     }
 
     /// <summary>Consumes one random value and returns the chosen up or down climb to continue at.</summary>
-    private WallSpacePirateProgram RandomizeWallSpacePirateClimbDirection(
+    private WallSpacePirateSegment RandomizeWallSpacePirateClimbDirection(
         WallSpacePirateEnemyState state,
         HorizontalDirection wall)
     {
-        state.ClimbDirection = (_room.Random.Generate() & 1) == 0
-            ? WallSpacePirateClimbDirection.Down
-            : WallSpacePirateClimbDirection.Up;
-        return SelectWallSpacePirateClimbList(wall == HorizontalDirection.Right, state.ClimbDirection);
+        state.ClimbDirection = SpacePirateDecisions.ClimbsUp.IsTakenBy(_room.Random.Generate())
+            ? WallSpacePirateClimbDirection.Up
+            : WallSpacePirateClimbDirection.Down;
+        return ClimbAnimation(new WallSpacePirateClimb(wall, state.ClimbDirection));
     }
 
-    /// <summary>Selects the climb animation for a wall side and vertical climb direction.</summary>
-    private static WallSpacePirateProgram SelectWallSpacePirateClimbList(
-        bool onRightWall,
-        WallSpacePirateClimbDirection direction) => new WallSpacePirateClimb(onRightWall, direction) switch
+    /// <summary>The animation of <paramref name="climb"/>: the way it climbs, on the wall it clings to.</summary>
+    private static WallSpacePirateSegment ClimbAnimation(WallSpacePirateClimb climb) => climb switch
     {
-        (false, WallSpacePirateClimbDirection.Down) =>
-            WallSpacePirateProgram.MovingDownLeftWall,
-        (false, WallSpacePirateClimbDirection.Up) =>
-            WallSpacePirateProgram.MovingUpLeftWall,
-        (true, WallSpacePirateClimbDirection.Down) =>
-            WallSpacePirateProgram.MovingDownRightWall,
-        (true, WallSpacePirateClimbDirection.Up) =>
-            WallSpacePirateProgram.MovingUpRightWall,
+        (HorizontalDirection.Left, WallSpacePirateClimbDirection.Down) =>
+            WallSpacePirateSegment.MovingDownLeftWall,
+        (HorizontalDirection.Left, WallSpacePirateClimbDirection.Up) =>
+            WallSpacePirateSegment.MovingUpLeftWall,
+        (HorizontalDirection.Right, WallSpacePirateClimbDirection.Down) =>
+            WallSpacePirateSegment.MovingDownRightWall,
+        (HorizontalDirection.Right, WallSpacePirateClimbDirection.Up) =>
+            WallSpacePirateSegment.MovingUpRightWall,
         _ => throw new InvalidOperationException(
-            $"Wall Pirate climb direction ${(ushort)direction} is not binary."),
+            $"Wall Pirate climb {climb} names no wall or climb direction."),
     };
 
-    /// <summary>Captures the wall-to-wall destination, arc center, and starting angle from parameter two.</summary>
+    /// <summary>Captures the wall-to-wall destination, arc center, and starting angle from the jump span.</summary>
     private static void PrepareWallSpacePirateJump(
-        RoomEnemySlot slot,
+        WallSpacePirateSpawnSettings wallSpacePirateSpawnSettings, RoomEnemyPlace place,
         WallSpacePirateEnemyState state,
         HorizontalDirection direction)
     {
-        int signedSpan = direction == HorizontalDirection.Right ? slot.Spawn.Population.Parameter2 : -slot.Spawn.Population.Parameter2;
-        int signedHalfSpan = direction == HorizontalDirection.Right
-            ? slot.Spawn.Population.Parameter2 >> 1
-            : -(slot.Spawn.Population.Parameter2 >> 1);
-        state.WallJumpDestination = new(unchecked((ushort)(slot.Position.X.Whole + signedSpan)), 0);
+        int span = wallSpacePirateSpawnSettings.JumpSpan;
+        int signedHalfSpan = (span / 2).Toward(direction);
         state.WallJumpArcCenter = new Position16<RoomPixels>(
-            unchecked((ushort)(slot.Position.X.Whole + signedHalfSpan)),
-            slot.Position.Y.Whole);
-        state.WallJumpArcAngle = direction == HorizontalDirection.Right ? SnesAngle.QuarterTurn : SnesAngle.ThreeQuarterTurn;
+            place.Position.X.Whole + signedHalfSpan,
+            place.Position.Y.Whole);
+        state.WallJumpArcAngle = direction == HorizontalDirection.Right ? RotationAngle.QuarterTurn : RotationAngle.ThreeQuarterTurn;
     }
 
     /// <summary>Emits a wall laser through the shared Pirate owner and queues sound only if allocation succeeds.</summary>
     private void FireWallSpacePirateLaser(
-        RoomEnemySlot slot,
-        WallSpacePirateEnemyState state,
+        RoomEnemyOccupant occupant, WallSpacePirateSpawnSettings wallSpacePirateSpawnSettings,
         HorizontalDirection direction)
     {
-        // `$86:A009` queues $67 for every successful allocation. The later wall-jump opcode
-        // independently queues $66; both are observable, distinct library-two requests.
-        if (_walkingSpacePirateBehavior.SpawnSpacePirateLaser(slot, direction == HorizontalDirection.Right, WallPirateLaserMuzzleYOffset))
-        {
-            state.SpawnedLaserCount++;
-            _walkingSpacePirateBehavior.LastSpacePirateSoundEffect = SoundEffectId.FromCartridge(
-                SoundEffectLibrary.Library2, EnemySoundEffectDefinitions.WallPirateLaserSound);
-        }
+        // The laser setup queues the laser sound for every successful allocation. The later wall-jump cue
+        // independently queues the wall-jump sound; both are observable, distinct requests.
+        if (Walking.SpawnSpacePirateLaser(occupant, direction, SpacePirateMotionDefinitions.WallLaserMuzzleAbove,
+            wallSpacePirateSpawnSettings.LaserSpeed))
+            Walking.RequestSpacePirateSound(EnemySoundEffectDefinitions.WallPirateLaserSound);
     }
 
     /// <summary>
     /// Carries out one cue of the wall Space Pirates' animations. A climb continues at the opposite climb after terrain
-    /// contact and a random direction choice always continues at the chosen climb, as the native opcodes return those
-    /// lists; every other cue runs on.
+    /// contact and a random direction choice always continues at the chosen climb, as the cues return those
+    /// animations; every other cue runs on.
     /// </summary>
-    private WallSpacePirateProgram? ApplyWallSpacePirateCue(RoomEnemySlot slot, WallSpacePirateCue cue, RoomLevelData? level)
+    private WallSpacePirateSegment? ApplyWallSpacePirateCue(RoomEnemyOccupant occupant, WallSpacePirateSpawnSettings wallSpacePirateSpawnSettings, RoomEnemyPlace place, WallSpacePirateEnemyState state, WallSpacePirateCue cue, RoomLevelData level)
     {
-        WallSpacePirateEnemyState state = slot.RequireSpeciesState<WallSpacePirateEnemyState>();
         switch (cue)
         {
-            case WallSpacePirateCue.ClimbLeftWall climbLeftWall:
-                return MoveWallSpacePirateAndReverseOnCollision(slot, state, level, climbLeftWall.ClimbPixels, wall: HorizontalDirection.Left);
-            case WallSpacePirateCue.ClimbRightWall climbRightWall:
-                return MoveWallSpacePirateAndReverseOnCollision(slot, state, level, climbRightWall.ClimbPixels, wall: HorizontalDirection.Right);
-            case WallSpacePirateCue.Command { Kind: WallSpacePirateCueKind.ChooseLeftWallDirection }:
-                return RandomizeWallSpacePirateClimbDirection(state, wall: HorizontalDirection.Left);
-            case WallSpacePirateCue.Command { Kind: WallSpacePirateCueKind.ChooseRightWallDirection }:
-                return RandomizeWallSpacePirateClimbDirection(state, wall: HorizontalDirection.Right);
-            case WallSpacePirateCue.Command { Kind: WallSpacePirateCueKind.PrepareJumpRight }:
-                PrepareWallSpacePirateJump(slot, state, direction: HorizontalDirection.Right);
+            case WallSpacePirateCue.Climb climb:
+                return MoveWallSpacePirateAndReverseOnCollision(place, state, level, climb.ClimbPixels, wall: climb.Wall);
+            case WallSpacePirateCue.ChooseClimb choose:
+                return RandomizeWallSpacePirateClimbDirection(state, wall: choose.Wall);
+            case WallSpacePirateCue.PrepareJump jump:
+                PrepareWallSpacePirateJump(wallSpacePirateSpawnSettings, place, state, direction: jump.Direction);
                 return null;
-            case WallSpacePirateCue.Command { Kind: WallSpacePirateCueKind.PrepareJumpLeft }:
-                PrepareWallSpacePirateJump(slot, state, direction: HorizontalDirection.Left);
+            case WallSpacePirateCue.FireLaser laser:
+                FireWallSpacePirateLaser(occupant, wallSpacePirateSpawnSettings, direction: laser.Direction);
                 return null;
-            case WallSpacePirateCue.Command { Kind: WallSpacePirateCueKind.FireLaserLeft }:
-                FireWallSpacePirateLaser(slot, state, direction: HorizontalDirection.Left);
+            case WallSpacePirateCue.Begin begin:
+                state.Action = begin.Action;
                 return null;
-            case WallSpacePirateCue.Command { Kind: WallSpacePirateCueKind.FireLaserRight }:
-                FireWallSpacePirateLaser(slot, state, direction: HorizontalDirection.Right);
+            case WallSpacePirateCue.BeginOnWall begin:
+                state.Action = begin.Action;
+                state.Wall = begin.Wall;
                 return null;
-            case WallSpacePirateCue.SetFunction setFunction:
-                state.Function = setFunction.Function;
-                return null;
-            case WallSpacePirateCue.Command { Kind: WallSpacePirateCueKind.PlayAttackSound }:
-                _walkingSpacePirateBehavior.LastSpacePirateSoundEffect = SoundEffectId.FromCartridge(
-                    SoundEffectLibrary.Library2, EnemySoundEffectDefinitions.WallPirateJumpSound);
+            case WallSpacePirateCue.Signal { Kind: WallSpacePirateCueKind.PlayJumpSound }:
+                Walking.RequestSpacePirateSound(EnemySoundEffectDefinitions.WallPirateJumpSound);
                 return null;
             default:
                 throw new InvalidOperationException($"The wall Space Pirates' animations have no {cue} cue.");
         }
     }
 
-    /// <summary>Ports WallSpacePirate's main AI.</summary>
-    internal static void RunWallSpacePirateMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
+    /// <summary>Runs the wall Space Pirate's main AI.</summary>
+    internal static void RunWallSpacePirateMainAi(WallSpacePirateSpawnSettings wallSpacePirateSpawnSettings, RoomEnemyPlace place, WallSpacePirateEnemyState wallSpacePirateEnemyState, IEnemyAiFrame frame)
     {
         RunWallSpacePirateMain(
-            slot,
-            slot.RequireSpeciesState<WallSpacePirateEnemyState>(),
+            wallSpacePirateSpawnSettings, place,
+            wallSpacePirateEnemyState,
             frame.Samus);
     }
 
-    /// <summary>Advances WallSpacePirate's typed animation.</summary>
-    internal void AdvanceWallSpacePirateTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext context) =>
-        EnemyProgramAnimation.Advance(slot, WallSpacePirateAnimations.Programs, WallSpacePirateFrameDefinitions.ShownFrames.Of,
-            static (WallSpacePirateEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor,
-            (state, cue, _) => ApplyWallSpacePirateCue(slot, cue, context.Level));
-
-    /// <summary>Applies the ordinary Pirate power-bomb callback across wall, walking, and Ninja variants.</summary>
-    internal static void RegisterWallSpacePiratePowerBombReactions(EnemySharedReactions table)
-    {
-        table.AddPowerBomb(new EnemyPowerBombReaction(enemy => IsOrdinarySpacePirateDefinition(enemy.EnemyDefinitionPointer) &&
-                                                               EnemyCollision.PowerBombReaction(enemy) == EnemyInteractionCallback.SpacePiratePowerBomb));
-    }
-
-    /// <summary>Uses shared Pirate shot logic, including hitbox quake, big death explosion, and Gold Ninja drops.</summary>
-    internal void RegisterWallSpacePirateShotReactions(EnemySharedReactions table)
-    {
-        table.AddShot(new EnemyShotReaction(enemy => IsOrdinarySpacePirateDefinition(enemy.EnemyDefinitionPointer) &&
-                                                     EnemyCollision.ShotAi(enemy) == EnemyInteractionCallback.SpacePirateShot)
-        {
-            AfterSuperMissileQuake = _walkingSpacePirateBehavior.ResolveSpacePirateHitboxShot,
-            ReplacesGenericDeath = c =>
-            {
-                if (c.HitboxShotAi == EnemyInteractionCallback.NormalEnemyShot)
-                    return false;
-                // The shared Pirate shot tail clears the record's second word before requesting death animation
-                // variant four: a wall Pirate's jump destination (used only as a debug destination, so its fatal clear
-                // is observable) or a Ninja's spin-jump speed; a walking Pirate keeps nothing there.
-                ClearSharedPirateShotWord(c.Enemy);
-                // $B2:878F records the Gold Ninja's position as the drop origin before EnemyDeath clears the slot;
-                // $B2:87B4 then spawns the death explosion before MetalNinjaPirateDeathItemDropRoutine ($B2:87B8)
-                // spawns the drops.
-                bool spawnsGoldNinjaDrops = c.Enemy.EnemyDefinitionPointer == EnemyDefinitionId.PirateGoldNinja;
-                Position16<RoomPixels> dropOrigin = c.Enemy.Position.Whole;
-                _deathsAndDrops.StartGenericEnemyDeath(
-                    c.Enemy,
-                    EnemyDeathsAndDrops.SelectNormalShotDeathAnimation(c.Enemy, c.ProjectileType, rule: ShotDeathAnimationRule.PirateBigExplosion));
-                if (spawnsGoldNinjaDrops)
-                    _deathsAndDrops.SpawnEnemyDropScatterAround(EnemyDefinitionId.PirateGoldNinja, count: 5, dropOrigin);
-                return true;
-            },
-        });
-    }
-
-    /// <summary>Skips frozen contact and rejects unsupported extended hitbox callbacks before normal touch damage.</summary>
-    internal void RegisterWallSpacePirateTouch(EnemySharedReactions table)
-    {
-        table.AddTouch(slot => IsOrdinarySpacePirateDefinition(slot.EnemyDefinitionPointer) &&
-                               EnemyCollision.TouchAi(slot) == EnemyInteractionCallback.SpacePirateTouch,
-            context =>
-            {
-                // Space Pirate extended maps currently use the shared `$B2:876C` touch
-                // callback in every retail hitbox. Keep the pointer check explicit: silently
-                // treating a later family-specific attack box as ordinary body contact would
-                // recreate the exact radius-flattening bug this path is intended to remove.
-                if (context.UsesExtendedHitboxes && context.HitboxTouchAi != EnemyInteractionCallback.SpacePirateTouch)
-                {
-                    throw new InvalidDataException(
-                        $"Space Pirate hitbox touch AI {context.HitboxTouchAi?.ToString() ?? "(unnamed)"} is not translated.");
-                }
-                // `$B2:876C` returns before common touch AI while frozen. The overlap was
-                // still found, but neither Samus nor the Pirate receives contact damage.
-                if (!context.Slot.FrozenTimer.IsZero)
-                    return;
-                _collision.ResolveNormalEnemyTouch(context.Slot, context.Samus);
-            });
-    }
-
-    /// <summary>Clears the second record word the shared Pirate shot tail empties, in the state of the family owning the slot.</summary>
-    private static void ClearSharedPirateShotWord(RoomEnemySlot enemy)
-    {
-        if (enemy.Entity is WallSpacePirateEntity && enemy.SpeciesState<WallSpacePirateEnemyState>() is { } wall)
-            wall.WallJumpDestination = Position16<RoomPixels>.Zero;
-        else if (enemy.Entity is NinjaSpacePirateEntity && enemy.SpeciesState<NinjaSpacePirateEnemyState>() is { } ninja)
-            ninja.CalculatedSpinJumpSpeed = 0;
-    }
+    /// <summary>Advances the wall Space Pirate's typed animation.</summary>
+    internal void AdvanceWallSpacePirateTypedAnimation(RoomEnemyOccupant occupant, WallSpacePirateSpawnSettings wallSpacePirateSpawnSettings, RoomEnemyPlace place, WallSpacePirateEnemyState wallSpacePirateEnemyState, EnemyAnimationCueContext context) =>
+        EnemyAnimationPlayback.Advance(place, wallSpacePirateEnemyState, WallSpacePirateAnimations.Segments,
+            static (WallSpacePirateEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback,
+            (state, cue) => ApplyWallSpacePirateCue(occupant, wallSpacePirateSpawnSettings, place, wallSpacePirateEnemyState, cue, context.Level) is { } continuesAt
+                ? new AnimationContinuation<WallSpacePirateSegment>(WallSpacePirateAnimations.StartingWith(continuesAt), AnimationPlace.StartOfAnimation)
+                : null);
 }

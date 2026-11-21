@@ -1,48 +1,54 @@
+using SuperMetroid.Core.Assets;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.AssetExtraction.Frontend.Cinematics;
 using SuperMetroid.Tooling;
 using System.Text.Json;
-using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.Cartridge;
 using static SuperMetroid.Verification.Frontend.Intro.IntroCinematicArtworkVerification;
 using static SuperMetroid.Verification.Frontend.Map.MapSpritesVerification;
 using static SuperMetroid.Verification.Harness.RetailGameFixtureVerification;
 using SuperMetroid.Core.Frontend.Intro;
 using SuperMetroid.Core.Frontend.Intro.Artwork;
-using SuperMetroid.AssetExtraction.Installation;
 using SuperMetroid.Core.Rendering;
+using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.AssetExtraction.Frontend.Intro;
+using SuperMetroid.AssetExtraction.Frontend.Intro.Artwork;
 
 namespace SuperMetroid.Verification.Frontend.Intro;
 
-/// <summary>Checks intro discovery actor OAM against native spritemaps and
-/// verifies an edited egg composition reaches the rendered scene.</summary>
+/// <summary>Checks intro discovery actor OAM against native spritemaps and the rendered scene.</summary>
 internal static class IntroDiscoveryActorSpriteArtworkVerification
 {
-    /// <summary>Compares stock OAM at visible and wrapped origins, then loads an
-    /// override through production scene rendering without cartridge artwork reads.</summary>
-    internal static void VerifyIntroDiscoveryActorSpriteArtwork(SuperMetroidAddressSpace bus,
-        IntroCinematicArtworkCatalog stock, GameInstallation installation)
+    /// <summary>Compares stock OAM at visible and wrapped origins, then composes the production
+    /// discovery scene without cartridge artwork reads.</summary>
+    internal static void VerifyIntroDiscoveryActorSpriteArtwork(CartridgeImportAddressSpace bus,
+        ImportIntroCinematicArtwork stock)
     {
         const ushort x = 120;
-        ushort palette = IntroCinematicRomData.Objects.DiscoveryPalette.Raw;
-        foreach (IntroSpriteFrameDefinition definition in
+        PictureShade palette = IntroShades.Drawn(IntroSpriteColouring.DiscoveryActors);
+        ushort paletteBits = SnesObjAttributeWord.Create(0, IntroDrawnShadeChecks.InstalledRow(palette), 0).PaletteBits;
+        foreach (CinematicSpriteFrameDefinition definition in
             IntroDiscoveryActorSpriteDefinitions.Frames)
         {
             foreach (ushort y in new ushort[] { 0x0048, 0xfff8 })
             {
                 bool onScreen =
-                    ((y & CinematicSpriteDrawDefinitions.OriginYHighByteMask)) == 0;
-                int source = (int)new SnesAddress(IntroCinematicRomData.Banks.Spritemaps,
-                    definition.Pointer);
+                    (short)y >= 0;
+                int source = (int)new SnesAddress(IntroCinematicSourceDefinitions.SpritemapBank,
+                    CinematicSpritemapSources.Of(definition.Pose));
                 var native = new OamBuffer();
                 native.BeginFrame();
                 if (onScreen)
-                    DrawImportedSpritemap(bus, native, source, new(x, y), palette);
+                    DrawImportedSpritemap(bus, native, source, new(x, y), paletteBits);
                 else
-                    DrawImportedSpritemap(bus, native, source, new(x, y), palette, originIsOnScreen: false);
+                    DrawImportedSpritemap(bus, native, source, new(x, y), paletteBits, originIsOnScreen: false);
                 native.FinalizeFrame();
                 var installed = ScreenSpritesFixtures.Blank();
                 installed.BeginFrame();
-                stock.DiscoveryActorSprites.Draw(definition.Pointer, installed, new(x, y),
-                    palette, onScreen);
+                CinematicSheetFixtures.Drawer(stock.Sprites.DiscoveryActor).Draw(definition.Pose, installed, Offset16<ScreenPixels>.Wrapped(x, y),
+                    palette);
                 installed.FinalizeFrame();
                 AssertTrue(installed.ImageEquals(native) &&
                         installed.LastFinalizedSpriteCount == native.LastFinalizedSpriteCount,
@@ -50,51 +56,34 @@ internal static class IntroDiscoveryActorSpriteArtworkVerification
             }
         }
 
-        Directory.CreateDirectory(installation.IntroCinematicOverrideDirectory);
-        string name = IntroDiscoveryActorSpriteFormat.FileName;
         IntroDiscoveryActorSpriteDocument document =
             RequiredJson.Deserialize<IntroDiscoveryActorSpriteDocument>(
-                File.ReadAllBytes(Path.Combine(installation.IntroCinematicDirectory, name)),
+                File.ReadAllBytes(Path.Combine(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.IntroCinematicDirectoryName), IntroDiscoveryActorSpriteFormat.FileName)),
                 new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-        document.Frames["egg-intact"] = document.Frames["egg-intact"]
-            .Select(part => part with { OffsetX = part.OffsetX + 1 }).ToArray();
-        string overridePath = Path.Combine(installation.IntroCinematicOverrideDirectory, name);
-        using (var output = File.Create(overridePath))
-            IntroDiscoveryActorSpritePresentation.Write(output, document);
-        IntroCinematicArtworkCatalog edited = installation.LoadIntroCinematicArt();
 
         var guarded = NewIntroArtworkSourceReadGuard(bus, IntroArtworkSources.IntroDiscoveryActors);
         var stockState = CreateRetailIntroFixture(characterArtwork: stock);
-        var editedState = CreateRetailIntroFixture(characterArtwork: edited);
-        foreach (IntroCinematicState state in new[] { stockState, editedState })
-        {
-            state.SetupFirstIllustratedPage();
-            state.SetupMotherBrainFlashback();
-            state.SetupBabyDiscoveryCrossfade();
-            for (int frame = 0; frame < 128 &&
-                state.Phase == IntroCinematicPhase.BabyDiscoveryCrossfade; frame++)
-                state.StepBabyDiscoveryCrossfade();
-            AssertEqual(IntroCinematicPhase.BabyDiscovery, state.Phase,
-                "discovery actor visual probe reached the lit gameplay palette");
-            var discovery = state.CurrentBabyDiscovery;
-            (discovery ?? throw new InvalidOperationException("Verification requires discovery.")).Step(0, 1);
-        }
-        Rgba32[] stockPixels = stockState.RenderBabyDiscovery();
-        Rgba32[] editedPixels = editedState.RenderBabyDiscovery();
-        AssertTrue(!stockPixels.SequenceEqual(editedPixels),
-            "egg visual override changes visible production discovery pixels");
-        stockState.BindCharacterArtwork(edited);
-        AssertTrue((stockState.RenderBabyDiscovery()).SequenceEqual(editedPixels),
-            "restored discovery scene rebinds selected egg and baby visual compositions");
+        stockState.SetupFirstIllustratedPage();
+        stockState.SetupMotherBrainFlashback();
+        stockState.SetupBabyDiscoveryCrossfade();
+        for (int frame = 0; frame < 128 &&
+            stockState.Phase == IntroCinematicPhase.BabyDiscoveryCrossfade; frame++)
+            stockState.StepBabyDiscoveryCrossfade();
+        AssertEqual(IntroCinematicPhase.BabyDiscovery, stockState.Phase,
+            "discovery actor visual probe reached the lit gameplay palette");
+        (stockState.CurrentBabyDiscovery ?? throw new InvalidOperationException("Verification requires discovery.")).Step(0, crossfadeFinishing: false);
+        // The scene is where production reads the discovery actors' artwork: composing it draws every actor, and the
+        // renderer that would draw its pixels holds only installed pictures, never the cartridge (#2060).
+        _ = stockState.ComposeScene();
         AssertEqual(0, guarded.ForbiddenReadAttempts,
-            "production discovery actors never reread twenty native spritemaps");
+            "production discovery actors never reread nineteen native spritemaps");
 
         document.Frames.Remove("egg-intact");
         AssertThrows<InvalidDataException>(() =>
         {
             using var malformed = new MemoryStream();
             IntroDiscoveryActorSpritePresentation.Write(malformed, document);
-        }, "discovery actor artwork rejects a missing named frame");
-        File.Delete(overridePath);
+            _ = IntroDiscoveryActorSpritePresentation.Load(new MemoryStream(malformed.ToArray(), writable: false));
+        }, "discovery actor artwork rejects a missing named frame on read");
     }
 }

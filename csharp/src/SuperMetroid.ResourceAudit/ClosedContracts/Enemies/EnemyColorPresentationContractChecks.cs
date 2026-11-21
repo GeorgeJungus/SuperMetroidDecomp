@@ -2,9 +2,9 @@ using SuperMetroid.Tooling;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
-using SuperMetroid.Core.Bosses.Botwoon.Artwork;
 using SuperMetroid.ResourceAudit.Reports;
 using SuperMetroid.ResourceAudit.Resources;
+using SuperMetroid.AssetExtraction.Bosses.Botwoon.Artwork;
 
 namespace SuperMetroid.ResourceAudit.ClosedContracts.Enemies;
 
@@ -19,6 +19,13 @@ internal static class EnemyColorPresentationContractChecks
                 File.ReadAllText(source.Path), path: source.Path)).ToList<SyntaxTree>();
         trees.Add(CoreGlobalUsings.Tree());
         const string consumer = """
+            using SuperMetroid.AssetExtraction.Bosses.Botwoon.Artwork;
+            using SuperMetroid.AssetExtraction.Bosses.Kraid;
+            using SuperMetroid.AssetExtraction.Bosses.Kraid.Artwork;
+            using SuperMetroid.AssetExtraction.Bosses.MotherBrain;
+            using SuperMetroid.AssetExtraction.Bosses.MotherBrain.Artwork;
+            using SuperMetroid.AssetExtraction.Enemies.Artwork;
+            using SuperMetroid.Core.Areas.Ceres;
             using SuperMetroid.Core.Bosses.Botwoon;
             using SuperMetroid.Core.Bosses.Botwoon.Artwork;
             using SuperMetroid.Core.Bosses.Kraid;
@@ -29,40 +36,30 @@ internal static class EnemyColorPresentationContractChecks
             using SuperMetroid.Core.Bosses.Ridley.Artwork;
             using SuperMetroid.Core.Enemies.Animals;
             using SuperMetroid.Core.Enemies.Artwork;
-            using SuperMetroid.Core.Hardware;
             class EnemyColorConsumer {
                 void Inspect(EnemyAuxiliaryColorCatalog auxiliary, KraidColorCatalog kraid, BotwoonColorCatalog botwoon,
-                    BabyMetroidCutsceneColorCatalog baby, NorfairRidleyColorCatalog ridley, ZebetiteColorCatalog zebetite,
-                    ShitroidColorCatalog shitroid, CeresRidleyMode7ColorCatalog mode7, DachoraColorCatalog dachora,
-                    MotherBrainHealthPalettePresentation motherBrain, SnesCgram cgram, int destination) {
+                    BabyMetroidCutsceneColorCatalog baby, ZebetiteColorCatalog zebetite,
+                    BabyMetroidColorCatalog shitroid, DachoraColorCatalog dachora,
+                    MotherBrainHealthPalettePresentation motherBrain) {
                     auxiliary.Resolve(EnemyAuxiliaryPalette.FaceBlock, 7, 3);
                     auxiliary.Resolve(EnemyAuxiliaryPalette.FaceBlock, 7, 4);
                     auxiliary.Resolve(EnemyAuxiliaryPalette.DeadSidehopper, 7, 0);
                     auxiliary.Resolve(EnemyAuxiliaryPalette.GoldenTorizoBody, 7, 15);
-                    kraid.Resolve(KraidPaletteSource.Health, KraidPaletteRomData.HealthBandCount * KraidPaletteRomData.BandColors - 1);
-                    kraid.Resolve(KraidPaletteSource.RoomBackdrop, KraidPaletteRomData.BandColors);
-                    botwoon.HealthColor(BotwoonHealthPaletteDefinitions.PaletteCount - 1, BotwoonHealthPaletteDefinitions.ColorsPerPalette - 1);
-                    botwoon.HealthColor(BotwoonHealthPaletteDefinitions.PaletteCount, 0);
-                    baby.InitialColor(BabyMetroidCutsceneColorRomData.InitialColorCount - 1);
-                    baby.InitialColor(BabyMetroidCutsceneColorRomData.InitialColorCount);
-                    baby.FadeColor(BabyMetroidCutsceneColorRomData.FadeFrameCount, BabyMetroidCutsceneColorRomData.FadeColorCount - 1);
-                    baby.FadeColor(0, 0);
-                    baby.FadeColor(BabyMetroidCutsceneColorRomData.FadeFrameCount, BabyMetroidCutsceneColorRomData.FadeColorCount);
-                    ridley.ApplyInitial(cgram);
-                    ridley.ApplyReveal(cgram, NorfairRidleyPaletteRomData.RevealRowCount - 1);
-                    ridley.ApplyReveal(cgram, NorfairRidleyPaletteRomData.RevealRowCount);
-                    zebetite.Apply(cgram, ZebetiteColorFormat.FrameCount - 1, destination);
-                    zebetite.Apply(cgram, ZebetiteColorFormat.FrameCount, destination);
-                    shitroid.NormalColor(ShitroidColorRomData.NormalFrameCount - 1, ShitroidColorRomData.NormalColorsPerFrame - 1);
-                    shitroid.NormalColor(0, ShitroidColorRomData.NormalColorsPerFrame);
-                    shitroid.TargetColor(ShitroidColorTarget.DeadSidehopper, ShitroidColorRomData.TargetColorCount - 1);
-                    shitroid.TargetColor((ShitroidColorTarget)int.MaxValue, 0);
-                    mode7.Apply(cgram, CeresRidleyPaletteRomData.Mode7ZoomRowCount - 1);
-                    mode7.Apply(cgram, CeresRidleyPaletteRomData.Mode7ZoomRowCount);
-                    dachora.Resolve(DachoraPalettePhase.Shine, DachoraColorRomData.AnimatedFrameCount - 1, DachoraColorRomData.ColorsPerFrame - 1);
-                    dachora.Resolve(DachoraPalettePhase.Default, 1, 0);
-                    motherBrain.Apply(cgram, MotherBrainHealthPaletteFormat.StateCount - 1);
-                    motherBrain.Apply(cgram, MotherBrainHealthPaletteFormat.StateCount);
+                    kraid.Resolve(KraidPaletteSource.Health, KraidPalettes.HealthBandCount * KraidPalettes.BandColors - 1);
+                    kraid.Resolve(KraidPaletteSource.RoomBackdrop, KraidPalettes.BandColors);
+                    botwoon.HealthColor(BotwoonHealthBandDefinitions.BelowFull, BotwoonColorFormat.ColorsPerPalette - 1);
+                    botwoon.HealthColor(BotwoonHealthBandDefinitions.BelowFull, BotwoonColorFormat.ColorsPerPalette);
+                    baby.InitialColor(BabyMetroidCutsceneColorFormat.InitialColorCount - 1);
+                    baby.InitialColor(BabyMetroidCutsceneColorFormat.InitialColorCount);
+                    baby.FadeColor(BabyMetroidCutsceneColorDefinitions.FadeFrameCount - 1, BabyMetroidCutsceneColorFormat.FadeColorCount - 1);
+                    baby.FadeColor(BabyMetroidCutsceneColorDefinitions.FadeFrameCount, 0);
+                    baby.FadeColor(BabyMetroidCutsceneColorDefinitions.FadeFrameCount - 1, BabyMetroidCutsceneColorFormat.FadeColorCount);
+                    shitroid.NormalColor(BabyMetroidColorDefinitions.NormalFrameCount - 1, BabyMetroidColorDefinitions.NormalColorsPerFrame - 1);
+                    shitroid.NormalColor(0, BabyMetroidColorDefinitions.NormalColorsPerFrame);
+                    shitroid.TargetColor(BabyMetroidColorTarget.DeadSidehopper, BabyMetroidColorDefinitions.TargetColorCount - 1);
+                    shitroid.TargetColor((BabyMetroidColorTarget)int.MaxValue, 0);
+                    dachora.Resolve(DachoraColourPhase.Shine, DachoraColorDefinitions.AnimatedFrameCount - 1, DachoraColorFormat.ColorsPerFrame - 1);
+                    dachora.Resolve(DachoraColourPhase.Default, 1, 0);
                 }
             }
             """;
@@ -70,9 +67,10 @@ internal static class EnemyColorPresentationContractChecks
         trees.Add(calls);
         string[] platforms = RequiredReflection.TrustedPlatformAssemblies();
         var compilation = CSharpCompilation.Create("EnemyColorProviderFixture", trees,
-            platforms.Append(typeof(BotwoonColorCatalog).Assembly.Location).Distinct()
+            platforms.Append(typeof(SuperMetroid.Core.Assets.RgbColor).Assembly.Location).Append(typeof(BotwoonColorCatalog).Assembly.Location).Distinct()
                 .Select(path => MetadataReference.CreateFromFile(path)),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        FixtureConsumerBinding.Require(compilation, calls, "EnemyColorPresentationContractChecks");
         var exports = new ResourceIndex();
         var adapter = new ClosedPresentationAudit(compilation, exports);
         var before = new AuditReport();
@@ -82,9 +80,9 @@ internal static class EnemyColorPresentationContractChecks
             ConsumerAudit.Inspect(call, compilation.GetSemanticModel(calls), exports, before);
             ConsumerAudit.Inspect(call, compilation.GetSemanticModel(calls), exports, report, adapter);
         }
-        Require(before.UnresolvedCount == 28, "twenty-eight calls must reproduce absent adapters first" + " (" + before.Describe() + ")");
-        Require(report.Classifications.Count == 14 && report.UnresolvedCount == 14 && report.MissingCount == 0 &&
-            report.Consumers.Count == 28, "supported domains qualify but short arrays, zero-based baby fade and invalid constants still fail" + " (" + report.Describe() + ")");
+        Require(before.UnresolvedCount == 19, "nineteen calls must reproduce absent adapters first" + " (" + before.Describe() + ")");
+        Require(report.Classifications.Count == 9 && report.UnresolvedCount == 10 && report.MissingCount == 0 &&
+            report.Consumers.Count == 19, "supported domains qualify but short arrays, zero-based baby fade and invalid constants still fail" + " (" + report.Describe() + ")");
         foreach (string selected in new[] { "FaceBlock", "DeadSidehopper", "RoomBackdrop", "Default" })
             Require(report.Findings.Any(item => item.Message.Contains("selected " + selected, StringComparison.Ordinal)),
                 "the " + selected + " selection must not borrow another resource's larger dimensions");

@@ -12,104 +12,72 @@ namespace SuperMetroid.Core.Runtime;
 /// </summary>
 internal sealed class DeathSequenceRunner
 {
-    /// <summary>Provides installed death palettes and explosion sprite compositions.</summary>
-    private readonly RuntimeArtwork _artwork;
-    /// <summary>Receives the death sequence's palette transitions.</summary>
-    private readonly SnesCgram _cgram;
-    /// <summary>Supplies the active Samus Mode-7 transform during death drawing.</summary>
+    /// <summary>Supplies the active Samus turning-floor transform during death drawing.</summary>
     private readonly GameplayDisplayState _display;
-    /// <summary>Processes one accepted NMI before each isolated death-state frame.</summary>
+    /// <summary>Processes one frame boundary before each isolated death-state frame.</summary>
     private readonly AcceptedFrameBoundary _frameBoundary;
     /// <summary>Sprite frame begun and finalized around each drawn frame.</summary>
     private readonly SpriteFrameBuffer _sprites;
     /// <summary>Owns Samus and records the last death-sequence step result.</summary>
     private readonly SamusFrameState _player;
-    /// <summary>Supplies the active layer-1 camera for death drawing.</summary>
-    private readonly ActiveRoomState _room;
 
-    /// <summary>Binds the death-state renderer and runtime services supplied by the gameplay host.</summary>
+    /// <summary>Binds the display, frame boundary, sprites, Samus and room the death sequence runs with.</summary>
     internal DeathSequenceRunner(DeathSequenceRunnerDependencies dependencies)
     {
-        _artwork = dependencies.Artwork;
-        _cgram = dependencies.Cgram;
         _display = dependencies.Display;
         _frameBoundary = dependencies.FrameBoundary;
         _sprites = dependencies.Sprites;
         _player = dependencies.Player;
-        _room = dependencies.Room;
     }
 
     /// <summary>
-    /// Enters `$9B:B3A7` after the outer death game state has completed its music wait.
-    /// Fatal-damage detection, blackout, and queued-music polling are deliberately not
-    /// fabricated by this narrow runtime seam.
+    /// Enters the death animation once the death game state has waited for its music. Detecting the fatal damage,
+    /// the blackout and waiting for the music are the death game state's.
     /// </summary>
-    public SamusDeathSequenceStartResult BeginDeathSequenceAfterMusicWait()
+    public void BeginDeathSequenceAfterMusicWait(RoomScope room, SamusState samus)
     {
-        if (_player.Samus is null || _room.Camera is null || !_player.GroundedSamusMovementEnabled)
-        {
-            throw new InvalidOperationException(
-                "Death sequence requires initialized gameplay Samus and a layer-1 camera.");
-        }
+        if (!_player.GroundedSamusMovementEnabled)
+            throw new InvalidOperationException("Death sequence requires Samus's gameplay movement.");
 
-        SamusDeathSequenceStartResult result = _player.Samus.DeathSequence.Begin(
-            _player.Samus,
-            _room.Camera.PixelPosition);
-
-        // The next accepted NMI must see pose `$D7/$D8` definitions. Native game state 15
-        // draws once before setup and state 16 draws the new pose on its following call;
-        // priming here preserves that same first-visible-frame contract in this thin host.
-        _player.Samus.Presentation.PrimeGraphics(_player.Samus);
-        return result;
+        samus.DeathSequence.Begin(
+            samus,
+            room.Camera.PixelPosition);
     }
 
     /// <summary>
-    /// Runs one state-$15 fatal-display frame without advancing enemies, PLMs, scrolling,
-    /// room main, or the gameplay clock. This is <c>Samus_DrawWhenNotAnimatingOrDying</c>,
-    /// not a shortened state-eight call.
+    /// Runs one fatal-display frame of the death sequence without advancing enemies, room objects, scrolling,
+    /// room main, or the gameplay clock. It draws Samus alone while she is neither animating nor dying,
+    /// not a shortened main-gameplay update.
     /// </summary>
-    public void DrawFatalSamusFrame(SnesButton controllerInput)
+    public void DrawFatalSamusFrame(ControllerButton controllerInput, RoomScope room, SamusState samus)
     {
-        if (_player.Samus is null || _room.Camera is null)
-            throw new InvalidOperationException("Fatal Samus drawing requires an active room.");
-
         _frameBoundary.BeginAcceptedFrame(controllerInput);
         _sprites.BeginFrame();
-        _player.Samus.Presentation.Draw(_player.Samus, 
+        samus.Presentation.DrawWithoutFlicker(samus,
             _sprites,
-            _room.Camera.PixelPosition,
-            mode7Transform: _display.ActiveSamusMode7Transform);
+            room.Camera.PixelPosition,
+            _display.ActiveTurningFloor);
         _sprites.FinalizeFrame();
     }
 
     /// <summary>
-    /// Runs one isolated bank-$9B death-animation frame for game states <c>$16-$18</c>.
-    /// The resulting OAM and queued graphics become visible through the ordinary accepted-
-    /// NMI pipeline, while every state-eight actor remains stopped as on the cartridge.
+    /// Runs one isolated death-animation frame for the death-animation game states.
+    /// The selected pose or explosion frame becomes visible through the ordinary frame
+    /// boundary, while every gameplay actor remains stopped.
     /// </summary>
-    public SamusDeathSequenceStepResult StepDeathSequenceFrame(SnesButton controllerInput)
+    public SamusDeathSequenceStepResult StepDeathSequenceFrame(ControllerButton controllerInput, RoomScope room, SamusState samus)
     {
-        if (_player.Samus is null || _room.Camera is null || !_player.Samus.DeathSequence.IsActive)
-            throw new InvalidOperationException("The bank-$9B death sequence is not active.");
+        if (!samus.DeathSequence.IsActive)
+            throw new InvalidOperationException("The death sequence is not active.");
 
         _frameBoundary.BeginAcceptedFrame(controllerInput);
         _sprites.BeginFrame();
-        _player.LastDeathSequenceStep = _player.Samus.DeathSequence.Step(
-            _player.Samus,
-            _cgram,
-            _artwork.SamusBodyArt?.DeathPalettes);
-        if (_player.LastDeathSequenceStep.Value.DrawPose)
-        {
-            _player.Samus.Presentation.Draw(_player.Samus, 
-                _sprites,
-                _room.Camera.PixelPosition,
-                mode7Transform: _display.ActiveSamusMode7Transform);
-        }
-        else if (_player.LastDeathSequenceStep.Value.DrawExplosion)
-        {
-            _player.Samus.DeathSequence.DrawExplosion(_sprites, _artwork.SamusBodyArt?.Spritemaps, _artwork.SamusBodyArt?.DeathTiles);
-        }
+        SamusDeathSequenceStepResult step = samus.DeathSequence.Step(
+            samus,
+            _player.Colours,
+            samus.Artwork.Body.DeathSteps);
+        samus.DeathSequence.Draw(step.Draws, samus, _sprites, room.Camera.PixelPosition, _display.ActiveTurningFloor);
         _sprites.FinalizeFrame();
-        return _player.LastDeathSequenceStep.Value;
+        return step;
     }
 }

@@ -1,8 +1,5 @@
 using SuperMetroid.Core.Samus.Poses;
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.MamaTurtles.Artwork;
-using System.Diagnostics.CodeAnalysis;
-using SuperMetroid.Core.Enemies.Platforms;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
@@ -11,355 +8,339 @@ using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Enemies.MamaTurtles;
 
-/// <summary>The mama turtle species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>The mama turtle species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
 internal sealed class MamaTurtleBehavior : IEnemySpecies, IEnemyEntityFactory
 {
-    /// <inheritdoc/>
-    public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [.. MamaTurtlePartDefinitions.Parts.Keys];
+    /// <summary>
+    /// The mama turtle, who offers the four babies her room lists right after her the creation that builds each of them
+    /// in her family (#2146, #2554); a baby no mama offered is rejected where it is bound.
+    /// </summary>
+    /// <param name="registrar">The room's registry being composed.</param>
+    public void OfferCreations(EnemySpeciesRegistrar registrar)
+    {
+        Ensure.NotNull(registrar).Spawns<EnemySpawnSettings>([EnemyDefinitionId.MamaTurtle], (occupant, _, place, common) =>
+        {
+            var mama = new MamaTurtleEntity(this, occupant, place, common);
+            var family = new MamaTurtleFamily(place, mama.State,
+                _places.Members(place, MamaTurtlePartListingDefinitions.Listing, EnemyDefinitionId.MamaTurtle, EnemyDefinitionId.BabyTurtle));
+            _partOffers.Offer<BabyTurtleSpawnSettings>(EnemyDefinitionId.BabyTurtle, (baby, settings, babyPlace, babyCommon) =>
+                EnemyOccupant.Running(new BabyTurtleEntity(this, baby, babyPlace, babyCommon, settings, family)));
+            return EnemyOccupant.Running(mama);
+        });
+        registrar.Joins([EnemyDefinitionId.BabyTurtle]);
+    }
 
-    /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new MamaTurtleEntity(this, slot, common);
+    /// <summary>Where a mama offers the babies listed after her the creation that builds each of them in her family.</summary>
+    private readonly EnemyPartOffers _partOffers;
 
     /// <summary>Moves parent and children against room blocks during hover, fall, and crawling.</summary>
     private readonly EnemyTerrain _terrain;
     /// <summary>Records the wall-impact shake from Mama Turtle's hover collision.</summary>
     private readonly RoomEarthquake _earthquake;
-    /// <summary>Links the four physically adjacent babies to their parent slot.</summary>
-    private readonly EnemySlotTable _slotTable;
+    /// <summary>The room's enemy places, where Mama finds her four babies when she is placed.</summary>
+    private readonly EnemyPlaces _places;
     /// <summary>Applies touch damage for Mama's expanded body or exposed shell.</summary>
     private readonly EnemyCollision _collision;
 
-    /// <summary>Connects the tatori family to room terrain, collision, slots, and earthquake output.</summary>
-    internal MamaTurtleBehavior(EnemyTerrain terrain, RoomEarthquake earthquake, EnemySlotTable slotTable, EnemyCollision collision)
+    /// <summary>Receives the species' sound requests, each queued as the species makes it.</summary>
+    private readonly EnemyAudioQueue _audio;
+
+    /// <summary>Connects Mama Turtle and her babies to room terrain, collision, places, and earthquake output.</summary>
+    internal MamaTurtleBehavior(EnemyTerrain terrain, RoomEarthquake earthquake, EnemyPlaces places, EnemyCollision collision, EnemyAudioQueue audio,
+        EnemyPartOffers partOffers)
     {
+        _partOffers = partOffers;
+        _audio = audio;
         _terrain = terrain;
         _earthquake = earthquake;
-        _slotTable = slotTable;
+        _places = places;
         _collision = collision;
     }
 
     /// <summary>Carries out one cue of the Mama Turtle's animations; rising to hover continues at its spin.</summary>
-    private MamaTurtleProgram? ApplyMamaTurtleCue(RoomEnemySlot slot, MamaTurtleCue cue)
+    private MamaTurtleSegment? ApplyMamaTurtleCue(MamaTurtleEnemyState mamaTurtleEnemyState, MamaTurtleCue cue)
     {
-        switch (cue.Kind)
+        switch (cue)
         {
-            case MamaTurtleCueKind.EnterShell:
-                StartMamaTurtleEnteringShell(slot.RequireSpeciesState<MamaTurtleEnemyState>());
+            case MamaTurtleCue.RiseToHover rise:
+                StartMamaTurtleRisingToHover(mamaTurtleEnemyState, direction: rise.Direction);
+                return MamaTurtleSegment.Spinning;
+            case MamaTurtleCue.Signal { Kind: MamaTurtleCueKind.EnterShell }:
+                StartMamaTurtleEnteringShell(mamaTurtleEnemyState);
                 return null;
-            case MamaTurtleCueKind.RiseToHoverRightwards:
-                StartMamaTurtleRisingToHover(slot.RequireSpeciesState<MamaTurtleEnemyState>(), direction: HorizontalDirection.Right);
-                return MamaTurtleProgram.MamaSpinning;
-            case MamaTurtleCueKind.RiseToHoverLeftwards:
-                StartMamaTurtleRisingToHover(slot.RequireSpeciesState<MamaTurtleEnemyState>(), direction: HorizontalDirection.Left);
-                return MamaTurtleProgram.MamaSpinning;
-            case MamaTurtleCueKind.PlaySpinningSound:
-                LastMamaTurtleSoundEffect = EnemySoundEffectDefinitions.MamaTurtleSpinSound;
+            case MamaTurtleCue.Signal { Kind: MamaTurtleCueKind.PlaySpinningSound }:
+                _audio.QueueEnemySound(EnemySoundEffectDefinitions.MamaTurtleSpinSound, priority: SoundRequestPriority.Normal);
                 return null;
-            case MamaTurtleCueKind.Crawl:
-            case MamaTurtleCueKind.LeaveShell:
-            case MamaTurtleCueKind.LeftShell:
-            case MamaTurtleCueKind.LoopOrTurnAround:
-            case MamaTurtleCueKind.SetSpinningStoppable:
             default:
-                throw new InvalidOperationException($"The Mama Turtle's animations have no {cue.Kind} cue.");
+                throw new InvalidOperationException($"Undefined {nameof(MamaTurtleCue)} {cue}.");
         }
     }
 
     /// <summary>
     /// Carries out one cue of a baby turtle's animations. The crawl loop, leaving the shell while ridden and the end of
-    /// leaving it continue at the animation their callbacks return; every other cue runs on.
+    /// leaving it continue at the animation their cues return; every other cue runs on.
     /// </summary>
-    private MamaTurtleProgram? ApplyBabyTurtleCue(RoomEnemySlot slot, MamaTurtleCue cue, SamusState? samus, RoomLevelData? level)
+    private BabyTurtleSegment? ApplyBabyTurtleCue(RoomEnemyPlace place, BabyTurtleEnemyState babyTurtleEnemyState, BabyTurtleCue cue, SamusState samus, RoomLevelData level)
     {
         switch (cue.Kind)
         {
-            case MamaTurtleCueKind.Crawl:
-                ProcessBabyTurtleCrawlInstruction(slot, slot.RequireSpeciesState<BabyTurtleEnemyState>(), samus, level);
+            case BabyTurtleCueKind.Crawl:
+                ProcessBabyTurtleCrawlAnimation(place, babyTurtleEnemyState, samus, level);
                 return null;
-            case MamaTurtleCueKind.LoopOrTurnAround:
-                return SelectBabyTurtleCrawlLoop(slot, slot.RequireSpeciesState<BabyTurtleEnemyState>());
-            case MamaTurtleCueKind.LeaveShell:
-                return SelectBabyTurtleLeaveShell(slot, slot.RequireSpeciesState<BabyTurtleEnemyState>(), samus);
-            case MamaTurtleCueKind.LeftShell:
-                return FinishBabyTurtleLeavingShell(slot, slot.RequireSpeciesState<BabyTurtleEnemyState>(), samus);
-            case MamaTurtleCueKind.SetSpinningStoppable:
-                slot.RequireSpeciesState<BabyTurtleEnemyState>().Function = BabyTurtleAiFunction.SpinningStoppable;
+            case BabyTurtleCueKind.LoopOrTurnAround:
+                return SelectBabyTurtleCrawlLoop(place, babyTurtleEnemyState);
+            case BabyTurtleCueKind.LeaveShell:
+                return SelectBabyTurtleLeaveShell(place, samus);
+            case BabyTurtleCueKind.LeftShell:
+                return FinishBabyTurtleLeavingShell(place, babyTurtleEnemyState, samus);
+            case BabyTurtleCueKind.SetSpinningStoppable:
+                babyTurtleEnemyState.Action = BabyTurtleAction.SpinningStoppable;
                 return null;
-            case MamaTurtleCueKind.PlaySpinningSound:
-                LastMamaTurtleSoundEffect = EnemySoundEffectDefinitions.MamaTurtleSpinSound;
+            case BabyTurtleCueKind.PlaySpinningSound:
+                _audio.QueueEnemySound(EnemySoundEffectDefinitions.MamaTurtleSpinSound, priority: SoundRequestPriority.Normal);
                 return null;
-            case MamaTurtleCueKind.EnterShell:
-            case MamaTurtleCueKind.RiseToHoverLeftwards:
-            case MamaTurtleCueKind.RiseToHoverRightwards:
             default:
-                throw new InvalidOperationException($"A baby turtle's animations have no {cue.Kind} cue.");
+                throw new InvalidOperationException($"Undefined {nameof(BabyTurtleCueKind)} {cue.Kind}.");
         }
     }
 
-    /// <summary>Maximum crawl distance from a baby's spawn before its list reverses direction.</summary>
-    private const ushort BabyTurtleTravelDistance = 48;
-    /// <summary>Upper room Y where Mama pauses after a rider-powered ascent.</summary>
-    private const ushort MamaTurtlePeakYPosition = 488;
-    /// <summary>Whole pixels climbed per tick while Samus rides Mama toward the peak.</summary>
-    private const ushort MamaTurtleRisingSpeed = 7;
-    /// <summary>Ticks held at the ascent peak before Mama begins falling.</summary>
-    private const ushort MamaTurtlePeakPauseFrames = 30;
-    /// <summary>Whole-speed cap consulted by the native fall routine's slot-zero read.</summary>
-    private const ushort MamaTurtleMaximumFallingSpeed = 4;
-    /// <summary>Whole-speed cap for horizontal hover acceleration.</summary>
-    private const ushort MamaTurtleMaximumHoveringSpeed = 3;
-
-    /// <summary>Last library-two sound requested by this family during the enemy frame.</summary>
-    public SoundEffectId? LastMamaTurtleSoundEffect { get; private set; }
-
-    /// <summary>Ports Mama Turtle initialization AI <c>$A2:8D6C</c>.</summary>
-    internal static void InitializeMamaTurtle(RoomEnemySlot slot)
+    /// <summary>Initializes the Mama Turtle, resting in her shell.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static MamaTurtleEnemyState InitializeMamaTurtle(RoomEnemyPlace place)
     {
-        var state = new MamaTurtleEnemyState
+        var state = new MamaTurtleEnemyState(MamaTurtleAction.Placed);
+
+        // Mama animates: leaving the shell needs her animation to run.
+        place.Processing = place.Processing.With(EnemyProcessing.Animates);
+        place.Frame = EnemyFrameId.PointAtOrigin;
+        place.AnimationClock.Restart();
+        place.Radius = place.Radius.WithY(0);
+        state.Playback = new(MamaTurtleAnimations.StartingWith(MamaTurtleSegment.Asleep), AnimationPlace.StartOfAnimation);
+        return state;
+    }
+
+    /// <summary>
+    /// Initializes the Baby Turtle, one of the four of <paramref name="family"/>, whose Mama found them when she was placed;
+    /// the last of them completes the family, which is checked once then.
+    /// </summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static BabyTurtleEnemyState InitializeBabyTurtle(BabyTurtleSpawnSettings babyTurtleSpawnSettings, RoomEnemyPlace place,
+        MamaTurtleFamily family)
+    {
+        var state = new BabyTurtleEnemyState(BabyTurtleAction.CrawlingNotCarryingSamus, family)
         {
-            Function = MamaTurtleAiFunction.Initial,
-            AsleepFlag = NativeCountdown.Start(1),
+            SpawnTopCenter = new Position16<RoomPixels>(place.Position.X.Whole, place.Position.Y.Whole - place.Radius.Y),
+            Heading = babyTurtleSpawnSettings.Heading,
+            HorizontalSpeed = MamaTurtleMotionDefinitions.BabyCrawlSpeed,
         };
-        slot.SetSpeciesState(state, state.ClearWithRecord);
 
-        // The population already supplies $A800, but the initializer explicitly ORs $2000.
-        // Spell that write out because instruction processing is essential to leaving shell.
-        slot.Properties = slot.Properties.With(EnemyProperties.ProcessInstructions);
-        slot.Frame = EnemyFrameId.Empty;
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-        slot.Radius = slot.Radius.WithY(0);
-        state.Program = AnimationProgramCursor<MamaTurtleProgram>.Start(MamaTurtleProgram.MamaAsleep);
+        state.Playback = EnemyAnimationPlayback.Start(place, BabyTurtleAnimations.StartingWith(BabyCrawl(state.Heading)));
+        CheckMamaTurtleFamilyCompletedBy(place, family);
+        return state;
     }
 
-    /// <summary>Ports Baby Turtle initialization AI <c>$A2:8D9D</c>.</summary>
-    internal static void InitializeBabyTurtle(RoomEnemySlot slot)
+    /// <summary>
+    /// Checks, as <paramref name="baby"/> is placed in <paramref name="family"/>, when it is the last of her four babies,
+    /// that all four are baby turtles. A killed baby's place, empty until it respawns, stays hers.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The four places listed after the Mama do not all hold baby turtles.</exception>
+    private static void CheckMamaTurtleFamilyCompletedBy(RoomEnemyPlace baby, MamaTurtleFamily family)
     {
-        var state = new BabyTurtleEnemyState
+        RoomEnemyPlace mama = family.Mama;
+        IReadOnlyList<RoomEnemyPlace> babies = family.Babies;
+        if (babies[^1] != baby)
+            return;
+        foreach (RoomEnemyPlace child in babies)
         {
-            SpawnTopCenter = new Position16<RoomPixels>(
-                slot.Position.X.Whole, unchecked((ushort)(slot.Position.Y.Whole - slot.Radius.Y))),
-            Function = BabyTurtleAiFunction.CrawlingNotCarryingSamus,
-            Velocity = new Offset16<RoomPixels>(unchecked((short)slot.Spawn.Population.Parameter1), 0),
-        };
-        slot.SetSpeciesState(state, state.ClearWithRecord);
-
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-        state.Program = AnimationProgramCursor<MamaTurtleProgram>.Start(unchecked((short)slot.Spawn.Population.Parameter1) < 0
-            ? MamaTurtleProgram.BabyCrawlingLeft
-            : MamaTurtleProgram.BabyCrawlingRight);
-    }
-
-    /// <summary>Ports Mama Turtle main AI <c>$A2:8DD2</c> and its indirect functions.</summary>
-    private void RunMamaTurtleMain(
-        RoomEnemySlot slot,
-        MamaTurtleEnemyState state,
-        SamusState? samus,
-        RoomLevelData? level,
-        int nmiFrameCounter8)
-    {
-        if (samus is null)
-            throw new InvalidOperationException("Mama Turtle AI requires the active Samus actor.");
-
-        switch (state.Function)
-        {
-            case MamaTurtleAiFunction.Initial:
-                LinkMamaTurtleChildren(slot, state);
-                return;
-            case MamaTurtleAiFunction.Idle:
-                return;
-            case MamaTurtleAiFunction.Asleep:
-                RunMamaTurtleAsleep(slot, state, samus);
-                return;
-            case MamaTurtleAiFunction.LeavingShell:
-                RequireTurtleLevel(level);
-                RunMamaTurtleLeavingShell(
-                    slot, state, samus, level, nmiFrameCounter8);
-                return;
-            case MamaTurtleAiFunction.EnteringShell:
-                RunMamaTurtleEnteringShell(slot, state, samus);
-                return;
-            case MamaTurtleAiFunction.RisingToHover:
-                RequireTurtleLevel(level);
-                RunMamaTurtleRisingToHover(slot, state, samus, level);
-                return;
-            case MamaTurtleAiFunction.Hovering:
-                RequireTurtleLevel(level);
-                RunMamaTurtleHovering(slot, state, samus, level);
-                return;
-            case MamaTurtleAiFunction.RisingToPeak:
-                RunMamaTurtleRisingToPeak(slot, state, samus);
-                return;
-            case MamaTurtleAiFunction.HoveringAtPeak:
-                RunMamaTurtleHoveringAtPeak(slot, state, samus);
-                return;
-            case MamaTurtleAiFunction.Falling:
-                RequireTurtleLevel(level);
-                RunMamaTurtleFalling(slot, state, samus, level);
-                return;
-            default:
-                throw new InvalidDataException(
-                    $"Mama Turtle main-AI function {state.Function?.ToString() ?? "none"} is not translated.");
-        }
-    }
-
-    /// <summary>Ports the first-frame parent/child setup at <c>$A2:8DD8</c>.</summary>
-    private void LinkMamaTurtleChildren(RoomEnemySlot mama, MamaTurtleEnemyState state)
-    {
-        if (mama.SlotIndex + 4 >= EnemySlotTable.MaximumEnemyCount)
-            throw new InvalidDataException("Mama Turtle does not have four following physical slots.");
-
-        for (int childOffset = 1; childOffset <= 4; childOffset++)
-        {
-            RoomEnemySlot child = _slotTable.Slots[mama.SlotIndex + childOffset];
-            if (child.EnemyDefinitionPointer != EnemyDefinitionId.BabyTurtle)
+            // The baby being set up is a baby turtle, whose place holds its entity once it is built.
+            if (child != baby && child.Entity is not BabyTurtleEntity && child.Occupant is { } found)
             {
                 throw new InvalidDataException(
-                    $"Mama Turtle slot {mama.SlotIndex} expected Baby Turtle in following " +
-                    $"slot {child.SlotIndex}, found ${(int)child.EnemyDefinitionPointer:X4}.");
+                    $"Mama Turtle place {mama.Ordinal} expected Baby Turtle in following " +
+                    $"place {child.Ordinal}, found {found.DefinitionId}.");
             }
-
-            BabyTurtleEnemyState childState = child.RequireSpeciesState<BabyTurtleEnemyState>();
-            child.PaletteIndex = mama.PaletteIndex;
-            child.VramTilesIndex = mama.VramTilesIndex;
-            childState.ParentSlotIndex = mama.SlotIndex;
         }
-
-        state.Function = MamaTurtleAiFunction.Asleep;
     }
 
-    /// <summary>Ports the sleeping shell height/carry routine at <c>$A2:8E0A</c>.</summary>
-    internal static void RunMamaTurtleAsleep(
-        RoomEnemySlot mama,
-        MamaTurtleEnemyState state,
-        SamusState samus)
-    {
-        if (state.AsleepFlag.IsZero)
-        {
-            state.Function = MamaTurtleAiFunction.LeavingShell;
-            mama.Properties = mama.Properties.Without(EnemyProperties.IgnoreSamusCollision);
-            return;
-        }
-
-        mama.Radius = mama.Radius.WithY(0);
-        short signedDifference = unchecked((short)(mama.Position.X.Whole - samus.Position.X.Whole));
-        int distance = Math.Abs((int)signedDifference);
-        if (distance >= 24)
-            return;
-
-        // The first 24 contour words describe Samus to the left; the second 24 describe
-        // Samus to the right. This asymmetry is visible around the sleeping shell's lip.
-        short contourOffset = MamaTurtleShellContourDefinitions.GetOffset(signedDifference);
-        mama.Radius = mama.Radius.WithY(unchecked((ushort)-contourOffset));
-        mama.Properties = mama.Properties.With(EnemyProperties.SolidToSamus);
-
-        if (!PlatformsBehavior.IsSamusRidingPlatform(mama, samus))
-            return;
-
-        ushort shellTop = unchecked((ushort)(mama.Position.Y.Whole - mama.Radius.Y));
-        ushort overlap = unchecked((ushort)(samus.Kinematics.BottomBoundary - shellTop));
-        if (unchecked((short)overlap) < 0)
-            return;
-
-        samus.Kinematics.ExtraDisplacement -= new Offset16<RoomPixels>(0, unchecked((short)(overlap)));
-    }
-
-    /// <summary>Ports the deliberately jittery shell-opening routine at <c>$A2:8EE0</c>.</summary>
-    private void RunMamaTurtleLeavingShell(
-        RoomEnemySlot mama,
+    /// <summary>Runs the Mama Turtle's main behaviour and its actions.</summary>
+    private void RunMamaTurtleMain(
+        RoomEnemyOccupant turtle,
         MamaTurtleEnemyState state,
         SamusState samus,
+        PseudoScrewCharge pseudoScrew,
         RoomLevelData level,
-        int nmiFrameCounter8)
+        int frameCycle)
     {
-        ResolveMamaTurtleExpandedContact(mama, samus);
-        if ((nmiFrameCounter8 & 1) != 0)
-            return;
-
-        if (PlatformsBehavior.IsSamusRidingPlatform(mama, samus))
+        RoomEnemyPlace place = turtle.Place;
+        switch (state.Action)
         {
-            samus.Kinematics.ExtraDisplacement -= new Offset16<RoomPixels>(1, 0);
+            case MamaTurtleAction.Placed:
+                state.Action = MamaTurtleAction.Asleep;
+                return;
+            case MamaTurtleAction.PlacedAndWoken:
+                state.Action = MamaTurtleAction.Woken;
+                return;
+            case MamaTurtleAction.Idle:
+                return;
+            case MamaTurtleAction.Asleep:
+                RunMamaTurtleAsleep(place, samus);
+                return;
+            case MamaTurtleAction.Woken:
+                state.Action = MamaTurtleAction.LeavingShell;
+                place.Contact = place.Contact.Without(EnemyContact.IgnoresSamus);
+                return;
+            case MamaTurtleAction.LeavingShell:
+                RunMamaTurtleLeavingShell(
+                    turtle, state, samus, pseudoScrew, level, frameCycle);
+                return;
+            case MamaTurtleAction.EnteringShell:
+                RunMamaTurtleEnteringShell(place, state, samus);
+                return;
+            case MamaTurtleAction.RisingToHover:
+                RunMamaTurtleRisingToHover(turtle, state, samus, pseudoScrew, level);
+                return;
+            case MamaTurtleAction.Hovering:
+                RunMamaTurtleHovering(turtle, state, samus, pseudoScrew, level);
+                return;
+            case MamaTurtleAction.RisingToPeak:
+                RunMamaTurtleRisingToPeak(turtle, state, samus, pseudoScrew);
+                return;
+            case MamaTurtleAction.HoveringAtPeak:
+                RunMamaTurtleHoveringAtPeak(turtle, state, samus, pseudoScrew);
+                return;
+            case MamaTurtleAction.Falling:
+                RunMamaTurtleFalling(turtle, state, samus, pseudoScrew, level);
+                return;
+            default:
+                throw new InvalidDataException(
+                    $"Mama Turtle has no behaviour for action {state.Action}.");
         }
-
-        mama.Position = mama.Position.WithWholeY(unchecked((ushort)(mama.Position.Y.Whole - 1)));
-        mama.Radius = mama.Radius.WithY(16);
-        mama.Position = mama.Position.WithWholeX((mama.Position.Y.Whole & 1) == 0
-            ? unchecked((ushort)(mama.Position.X.Whole + 1))
-            : unchecked((ushort)(mama.Position.X.Whole - 1)));
-
-        if (_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, mama, 1 << 16))
-            return;
-
-        InstallTurtleInstruction(
-            mama,
-            state,
-            MamaTurtleProgram.MamaLeaveShellLeft);
-
-        // $8F35 is `STA $0006,x`, not `STA Enemy+$0006,x`. It corrupts low WRAM with $20
-        // in retail and does not alter the enemy. Reproducing unrelated low-WRAM corruption
-        // would be harmful; importantly, we do not invent an enemy-field meaning for it.
-        state.Function = MamaTurtleAiFunction.Idle;
     }
 
-    /// <summary>Ports the facing-dependent return-to-shell selector at <c>$A2:8F3F</c>.</summary>
+    /// <summary>Runs the dormant shell's height and carry step.</summary>
+    private static void RunMamaTurtleAsleep(
+        RoomEnemyPlace mama,
+        SamusState samus)
+    {
+        mama.Radius = mama.Radius.WithY(0);
+        int signedDifference = mama.Position.X.Whole - samus.Position.X.Whole;
+        int distance = Math.Abs(signedDifference);
+        if (distance >= MamaTurtleShellContourDefinitions.HalfWidth)
+            return;
+
+        // The shell's contour on Samus's left differs from its contour on her right; the asymmetry is visible
+        // around the dormant shell's lip.
+        int contourOffset = MamaTurtleShell.GetOffset(signedDifference);
+        mama.Radius = mama.Radius.WithY(-contourOffset);
+        mama.Contact = mama.Contact.With(EnemyContact.SolidToSamus);
+
+        if (!EnemyCollision.IsSamusStandingOn(mama, samus))
+            return;
+
+        int shellTop = mama.Position.Y.Whole - mama.Radius.Y;
+        int overlap = samus.Kinematics.BottomBoundary - shellTop;
+        if (overlap < 0)
+            return;
+
+        samus.Kinematics.ExtraDisplacement -= new Offset16<RoomPixels>(0, overlap);
+    }
+
+    /// <summary>Runs the deliberately jittery shell-opening step.</summary>
+    private void RunMamaTurtleLeavingShell(
+        RoomEnemyOccupant turtle,
+        MamaTurtleEnemyState state,
+        SamusState samus,
+        PseudoScrewCharge pseudoScrew,
+        RoomLevelData level,
+        int frameCycle)
+    {
+        RoomEnemyPlace mama = turtle.Place;
+        ResolveMamaTurtleExpandedContact(turtle, samus, pseudoScrew);
+        if (!MamaTurtleCadenceDefinitions.LeavingShellStep.IsDue(frameCycle))
+            return;
+
+        if (EnemyCollision.IsSamusStandingOn(mama, samus))
+        {
+            samus.Kinematics.ExtraDisplacement -= MamaTurtleMotionDefinitions.LeavingShellRiderShift;
+        }
+
+        mama.Position = mama.Position.WithWholeY(mama.Position.Y.Whole - MamaTurtleMotionDefinitions.LeavingShellClimb);
+        mama.Radius = mama.Radius.WithY(MamaTurtleMotionDefinitions.AwakeHalfHeight);
+        mama.Position = mama.Position.WithWholeX(MamaTurtleCadenceDefinitions.LeavingShellSidestepsLeftAt(mama.Position.Y.Whole)
+            ? mama.Position.X.Whole - MamaTurtleMotionDefinitions.LeavingShellShake
+            : mama.Position.X.Whole + MamaTurtleMotionDefinitions.LeavingShellShake);
+
+        if (_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, mama, SignedSixteenSixteen.FromWholePixels(MamaTurtleMotionDefinitions.LeavingShellPush)))
+            return;
+
+        StartTurtleAnimation(
+            mama,
+            state,
+            MamaTurtleSegment.LeaveShellLeft);
+
+        // Leaving the shell changes nothing else about Mama.
+        state.Action = MamaTurtleAction.Idle;
+    }
+
+    /// <summary>Runs the facing-dependent return-to-shell selector.</summary>
     private static void RunMamaTurtleEnteringShell(
-        RoomEnemySlot mama,
+        RoomEnemyPlace mama,
         MamaTurtleEnemyState state,
         SamusState samus)
     {
-        InstallTurtleInstruction(
+        StartTurtleAnimation(
             mama,
             state,
-            unchecked((short)(mama.Position.X.Whole - samus.Position.X.Whole)) >= 0
-                ? MamaTurtleProgram.MamaEnterShellLeft
-                : MamaTurtleProgram.MamaEnterShellRight);
-        state.Function = MamaTurtleAiFunction.Idle;
+            mama.Position.X.Whole >= samus.Position.X.Whole
+                ? MamaTurtleSegment.EnterShellLeft
+                : MamaTurtleSegment.EnterShellRight);
+        state.Action = MamaTurtleAction.Idle;
     }
 
-    /// <summary>Ports the 16-frame upward transition at <c>$A2:8F8D</c>.</summary>
+    /// <summary>Runs the upward transition (<see cref="MamaTurtleMotionDefinitions.RiseToHoverDuration"/>).</summary>
     private void RunMamaTurtleRisingToHover(
-        RoomEnemySlot mama,
+        RoomEnemyOccupant turtle,
         MamaTurtleEnemyState state,
         SamusState samus,
+        PseudoScrewCharge pseudoScrew,
         RoomLevelData level)
     {
-        ResolveMamaTurtleExpandedContact(mama, samus);
-        if (_terrain.MoveEnemyVertically(level, mama, -1 << 16))
+        RoomEnemyPlace mama = turtle.Place;
+        ResolveMamaTurtleExpandedContact(turtle, samus, pseudoScrew);
+        if (_terrain.MoveEnemyVertically(level, mama, SignedSixteenSixteen.FromWholePixels(-MamaTurtleMotionDefinitions.RiseToHoverSpeed)))
             return;
 
-        if (PlatformsBehavior.IsSamusRidingPlatform(mama, samus))
+        if (EnemyCollision.IsSamusStandingOn(mama, samus))
         {
-            samus.Kinematics.ExtraDisplacement -= new Offset16<RoomPixels>(0, 1);
+            samus.Kinematics.ExtraDisplacement -= new Offset16<RoomPixels>(0, MamaTurtleMotionDefinitions.RiseToHoverSpeed);
         }
 
-        state.FunctionTimer = state.FunctionTimer.Decrement().Remaining;
-        if (!state.FunctionTimer.IsZero)
+        if (!state.ActionTimer.StepEnds())
             return;
 
-        // The two adjacent acceleration records at $8D56 accelerate toward Samus's side by a sixteenth of a pixel per update.
-        state.XAcceleration = unchecked((short)(mama.Position.X.Whole - samus.Position.X.Whole)) < 0
-            ? SnesSignedSixteenSixteen.FromRaw(SnesSixteenSixteen.FromWhole(1) / 16)
-            : SnesSignedSixteenSixteen.FromRaw(-SnesSixteenSixteen.FromWhole(1) / 16);
-        state.Velocity = state.Velocity.WithX(SnesSignedSixteenSixteen.Zero);
-        state.Function = MamaTurtleAiFunction.Hovering;
+        // She hovers off from rest toward Samus's side, speeding up by her hover acceleration each update.
+        state.XAcceleration = MamaTurtleMotionDefinitions.HoverAcceleration.Toward(
+            mama.Position.X.Whole < samus.Position.X.Whole ? HorizontalDirection.Right : HorizontalDirection.Left);
+        state.Velocity = state.Velocity.WithX(SignedSixteenSixteen.Zero);
+        state.Action = MamaTurtleAction.Hovering;
     }
 
-    /// <summary>Ports accelerating horizontal hover and its original wall bug at $A2:8FEB.</summary>
+    /// <summary>Runs the accelerating horizontal hover, which a wall reverses with a quake and a sound.</summary>
     private void RunMamaTurtleHovering(
-        RoomEnemySlot mama,
+        RoomEnemyOccupant turtle,
         MamaTurtleEnemyState state,
         SamusState samus,
+        PseudoScrewCharge pseudoScrew,
         RoomLevelData level)
     {
-        ResolveMamaTurtleExpandedContact(mama, samus);
-        if (_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, mama, state.Velocity.X.RawValue))
+        RoomEnemyPlace mama = turtle.Place;
+        ResolveMamaTurtleExpandedContact(turtle, samus, pseudoScrew);
+        if (_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, mama, state.Velocity.X))
         {
             ReverseMamaTurtleAtWall(state);
-            _earthquake.EarthquakeType = 0;
-            _earthquake.EarthquakeTimer = NativeCountdown.Start(16);
-            LastMamaTurtleSoundEffect = EnemySoundEffectDefinitions.MamaTurtleWallSound;
+            _earthquake.Start(MamaTurtleMotionDefinitions.WallQuake, MamaTurtleMotionDefinitions.WallQuakeDuration);
+            _audio.QueueEnemySound(EnemySoundEffectDefinitions.MamaTurtleWallSound, priority: SoundRequestPriority.Normal);
             return;
         }
 
@@ -367,570 +348,447 @@ internal sealed class MamaTurtleBehavior : IEnemySpecies, IEnemyEntityFactory
         AddAndClampMamaTurtleHorizontalAcceleration(state);
     }
 
-    /// <summary>Ports <c>HandleSamusLandingOnHoveringTatori</c> at $A2:8F5F.</summary>
+    /// <summary>Handles Samus landing on the hovering Mama Turtle.</summary>
     private static void HandleSamusLandingOnMamaTurtle(
-        RoomEnemySlot mama,
+        RoomEnemyPlace mama,
         MamaTurtleEnemyState state,
         SamusState samus)
     {
-        if (!PlatformsBehavior.IsSamusRidingPlatform(mama, samus))
+        if (!EnemyCollision.IsSamusStandingOn(mama, samus))
             return;
 
-        state.Function = MamaTurtleAiFunction.RisingToPeak;
-        SnesSignedSixteenSixteen result = samus.Kinematics.ExtraDisplacement.X - state.Velocity.X;
-        samus.Kinematics.ExtraDisplacement = samus.Kinematics.ExtraDisplacement.WithX(result.WholePixels < -16 ? result.WithWholePixels(-16) : result);
-    }
-
-    /// <summary>Adds signed 16.16 hover acceleration with carry and caps whole speed using the old velocity's sign.</summary>
-    internal static void AddAndClampMamaTurtleHorizontalAcceleration(
-        MamaTurtleEnemyState state)
-    {
-        SnesSignedSixteenSixteen velocity = state.Velocity.X;
-        // One 16.16 add: the fraction's carry reaches the whole pixels.
-        SnesSignedSixteenSixteen sum = velocity + state.XAcceleration;
-        ushort oldWhole = velocity.WholeWord;
-        ushort newWhole = sum.WholeWord;
-
-        int magnitude = Math.Abs((int)unchecked((short)newWhole));
-        ushort cappedWhole = magnitude < MamaTurtleMaximumHoveringSpeed
-            ? newWhole
-            // Native chooses the cap's sign from the old velocity word, before storing the
-            // just-computed result. Preserve that one-frame zero-crossing behavior.
-            : unchecked((short)oldWhole) < 0
-                ? unchecked((ushort)-MamaTurtleMaximumHoveringSpeed)
-                : MamaTurtleMaximumHoveringSpeed;
-        state.Velocity = state.Velocity.WithX(
-            SnesSignedSixteenSixteen.FromParts(unchecked((short)cappedWhole), sum.Fraction));
+        state.Action = MamaTurtleAction.RisingToPeak;
+        SignedSixteenSixteen result = samus.Kinematics.ExtraDisplacement.X - state.Velocity.X;
+        samus.Kinematics.ExtraDisplacement = samus.Kinematics.ExtraDisplacement.WithX(result.WithWholePixelsAtLeast(-MamaTurtleMotionDefinitions.LargestLeftwardCarry));
     }
 
     /// <summary>
-    /// Reproduces $903C-$906B, including carry propagation across two otherwise separate
-    /// negations and the missing final INC on the whole acceleration word.
+    /// Adds the hover acceleration to the horizontal speed, a fraction past a whole pixel carrying into the whole pixels, and
+    /// caps the whole speed using the old velocity's sign.
     /// </summary>
-    internal static void ReverseMamaTurtleAtWall(MamaTurtleEnemyState state)
+    private static void AddAndClampMamaTurtleHorizontalAcceleration(
+        MamaTurtleEnemyState state)
     {
-        SnesSignedSixteenSixteen velocity = state.Velocity.X;
-        ushort negatedFraction = unchecked((ushort)(~velocity.Fraction + 1));
+        SignedSixteenSixteen velocity = state.Velocity.X;
+        // A fraction past a whole pixel carries into the whole pixels.
+        SignedSixteenSixteen sum = velocity + state.XAcceleration;
 
-        bool carry = true; // BCS supplied carry-in one.
-        ushort xVelocityWhole = SnesCarry.AddWithCarry(velocity.WholeWord, 0, ref carry);
-        ushort negatedWhole = unchecked((ushort)(~xVelocityWhole + 1));
-        state.Velocity = state.Velocity.WithX(
-            SnesSignedSixteenSixteen.FromParts(unchecked((short)negatedWhole), negatedFraction));
-
-        ushort negatedAccelerationFraction = unchecked((ushort)(~state.XAcceleration.Fraction + 1));
-        ushort accelerationWhole = SnesCarry.AddWithCarry(state.XAcceleration.WholeWord, 0, ref carry);
-        ushort invertedAccelerationWhole = unchecked((ushort)~accelerationWhole); // No INC in ROM.
-        state.XAcceleration = SnesSignedSixteenSixteen.FromParts(unchecked((short)invertedAccelerationWhole), negatedAccelerationFraction);
+        // The cap holds only the whole pixels, the sum's fraction kept, and takes its sign from the velocity before this
+        // update's acceleration, so a velocity crossing zero this update is capped toward its old side for one update.
+        state.Velocity = state.Velocity.WithX(sum.WholePixelsReachEitherWay(MamaTurtleMotionDefinitions.FastestHover)
+            ? sum.WithWholePixelsOf(velocity.Along(MamaTurtleMotionDefinitions.FastestHover))
+            : sum);
     }
 
-    /// <summary>Ports the rider-powered seven-pixel ascent at <c>$A2:9083</c>.</summary>
+    /// <summary>
+    /// How far the falling Mama Turtle moves this update for a fall speed of <paramref name="fall"/>: its whole pixels alone
+    /// (#2555). The fraction stays in her speed and only decides on which update a later whole pixel is reached.
+    /// </summary>
+    private static SignedSixteenSixteen WholePixelFall(SignedSixteenSixteen fall) => fall.WithoutFraction();
+
+    /// <summary>Reverses the hovering turtle's horizontal velocity and acceleration at a wall (<see cref="MamaTurtleWallReversal"/>).</summary>
+    private static void ReverseMamaTurtleAtWall(MamaTurtleEnemyState state)
+    {
+        SignedSixteenSixteen velocity = state.Velocity.X;
+        state.Velocity = state.Velocity.WithX(MamaTurtleWallReversal.ReversedVelocity(velocity));
+        state.XAcceleration = MamaTurtleWallReversal.ReversedAcceleration(state.XAcceleration, velocity);
+    }
+
+    /// <summary>Runs the rider-powered ascent (<see cref="MamaTurtleMotionDefinitions.RiddenAscentSpeed"/>).</summary>
     private void RunMamaTurtleRisingToPeak(
-        RoomEnemySlot mama,
+        RoomEnemyOccupant turtle,
         MamaTurtleEnemyState state,
-        SamusState samus)
+        SamusState samus,
+        PseudoScrewCharge pseudoScrew)
     {
-        ResolveMamaTurtleExpandedContact(mama, samus);
-        if (unchecked((short)(mama.Position.Y.Whole - MamaTurtlePeakYPosition)) < 0)
+        RoomEnemyPlace mama = turtle.Place;
+        ResolveMamaTurtleExpandedContact(turtle, samus, pseudoScrew);
+        if (mama.Position.Y.Whole < MamaTurtleMotionDefinitions.RiddenAscentPeak)
         {
-            state.FunctionTimer = NativeCountdown.Start(MamaTurtlePeakPauseFrames);
-            state.Function = MamaTurtleAiFunction.HoveringAtPeak;
-            state.Velocity = state.Velocity.WithY(SnesSignedSixteenSixteen.Zero);
+            state.ActionTimer = UpdateCountdown.For(MamaTurtleMotionDefinitions.PeakPause);
+            state.Action = MamaTurtleAction.HoveringAtPeak;
+            state.Velocity = state.Velocity.WithY(SignedSixteenSixteen.Zero);
             return;
         }
 
-        if (PlatformsBehavior.IsSamusRidingPlatform(mama, samus))
+        if (EnemyCollision.IsSamusStandingOn(mama, samus))
         {
-            mama.Position = mama.Position.WithWholeY(unchecked((ushort)(mama.Position.Y.Whole - MamaTurtleRisingSpeed)));
-            samus.Kinematics.ExtraDisplacement -= new Offset16<RoomPixels>(0, unchecked((short)(MamaTurtleRisingSpeed)));
+            mama.Position = mama.Position.WithWholeY(mama.Position.Y.Whole - MamaTurtleMotionDefinitions.RiddenAscentSpeed);
+            samus.Kinematics.ExtraDisplacement -= new Offset16<RoomPixels>(0, MamaTurtleMotionDefinitions.RiddenAscentSpeed);
             return;
         }
 
-        state.Function = MamaTurtleAiFunction.Falling;
-        state.Velocity = state.Velocity.WithY(SnesSignedSixteenSixteen.Zero);
+        state.Action = MamaTurtleAction.Falling;
+        state.Velocity = state.Velocity.WithY(SignedSixteenSixteen.Zero);
     }
 
-    /// <summary>Ports the 30-frame peak delay at <c>$A2:90CC</c>.</summary>
+    /// <summary>Runs the peak pause (<see cref="MamaTurtleMotionDefinitions.PeakPause"/>).</summary>
     private void RunMamaTurtleHoveringAtPeak(
-        RoomEnemySlot mama,
+        RoomEnemyOccupant turtle,
         MamaTurtleEnemyState state,
-        SamusState samus)
+        SamusState samus,
+        PseudoScrewCharge pseudoScrew)
     {
-        ResolveMamaTurtleExpandedContact(mama, samus);
-        state.FunctionTimer = state.FunctionTimer.Decrement().Remaining;
-        if (state.FunctionTimer.IsZero)
-            state.Function = MamaTurtleAiFunction.Falling;
+        _ = turtle.Place;
+        ResolveMamaTurtleExpandedContact(turtle, samus, pseudoScrew);
+        if (state.ActionTimer.StepEnds())
+            state.Action = MamaTurtleAction.Falling;
     }
 
-    /// <summary>Ports gravity, collision, and landing-list selection at <c>$A2:90E1</c>.</summary>
+    /// <summary>Runs gravity, collision, and landing-animation selection.</summary>
     private void RunMamaTurtleFalling(
-        RoomEnemySlot mama,
+        RoomEnemyOccupant turtle,
         MamaTurtleEnemyState state,
+        SamusState samus,
+        PseudoScrewCharge pseudoScrew,
+        RoomLevelData level)
+    {
+        RoomEnemyPlace mama = turtle.Place;
+        ResolveMamaTurtleExpandedContact(turtle, samus, pseudoScrew);
+
+        // The cap compares Mama's own fall speed.
+        if (state.Velocity.Y < MamaTurtleMotionDefinitions.FastestFall)
+        {
+            // The fall acceleration's fraction step carries into the whole pixels.
+            state.Velocity = state.Velocity.WithY(
+                state.Velocity.Y + MamaTurtleMotionDefinitions.FallAcceleration);
+        }
+
+        if (!_terrain.MoveEnemyVertically(level, mama, WholePixelFall(state.Velocity.Y)))
+            return;
+
+        // She lands facing the way her horizontal velocity carries her, which its sign says (#2473): her hover's
+        // acceleration and the wall reversal can each turn that velocity round, so no separate heading is kept.
+        StartTurtleAnimation(
+            mama,
+            state,
+            state.Velocity.X.IsNegative
+                ? MamaTurtleSegment.LeaveShellLeft
+                : MamaTurtleSegment.LeaveShellRight);
+        state.Action = MamaTurtleAction.Idle;
+    }
+
+    /// <summary>Runs the Baby Turtle's main behaviour and its six live actions.</summary>
+    private void RunBabyTurtleMain(
+        RoomEnemyPlace baby,
+        BabyTurtleEnemyState state,
         SamusState samus,
         RoomLevelData level)
     {
-        ResolveMamaTurtleExpandedContact(mama, samus);
-
-        // The original cap comparison accidentally omits X and reads slot-zero's extension.
-        // The retail parent is slot zero, but retaining the explicit source documents the
-        // behavior for debugger-created populations as well.
-        MamaTurtleEnemyState comparisonState = _slotTable.Slots[0].SpeciesState<MamaTurtleEnemyState>() ?? state;
-        if (unchecked((short)(comparisonState.Velocity.Y.WholeWord - MamaTurtleMaximumFallingSpeed)) < 0)
+        switch (state.Action)
         {
-            // The $2000 fraction step carries into the whole word; both are one 16.16 add.
-            state.Velocity = state.Velocity.WithY(
-                state.Velocity.Y + SnesSignedSixteenSixteen.FromParts(0, 8192));
-        }
-
-        // Only the whole word is passed to MoveEnemyDown; the fraction influences later
-        // whole-speed carries but is not itself part of this frame's displacement.
-        if (!_terrain.MoveEnemyVertically(level, mama, SnesSixteenSixteen.FromWhole(state.Velocity.Y.WholePixels)))
-            return;
-
-        InstallTurtleInstruction(
-            mama,
-            state,
-            state.Velocity.X.WholePixels < 0
-                ? MamaTurtleProgram.MamaLeaveShellLeft
-                : MamaTurtleProgram.MamaLeaveShellRight);
-        state.Function = MamaTurtleAiFunction.Idle;
-    }
-
-    /// <summary>Ports Baby Turtle main AI <c>$A2:912E</c> and its six live functions.</summary>
-    private void RunBabyTurtleMain(
-        RoomEnemySlot baby,
-        BabyTurtleEnemyState state,
-        SamusState? samus,
-        RoomLevelData? level)
-    {
-        if (samus is null)
-            throw new InvalidOperationException("Baby Turtle AI requires the active Samus actor.");
-
-        // The prologue requires the child's parent to be a Mama Turtle. The cartridge also clears and republishes a
-        // carried-height word on the parent here, which nothing reads.
-        _ = RequireMamaTurtleParent(state);
-        switch (state.Function)
-        {
-            case BabyTurtleAiFunction.CrawlingNotCarryingSamus:
-                if (PlatformsBehavior.IsSamusRidingPlatform(baby, samus))
+            case BabyTurtleAction.CrawlingNotCarryingSamus:
+                if (EnemyCollision.IsSamusStandingOn(baby, samus))
                 {
-                    state.Function = BabyTurtleAiFunction.HidingCarryingSamus;
-                    state.NotCarryingSamusReactionTimer = NativeCountdown.Start(4);
-                    InstallTurtleInstruction(
+                    state.Action = BabyTurtleAction.HidingCarryingSamus;
+                    state.NotCarryingSamusReactionTimer = UpdateCountdown.For(MamaTurtleMotionDefinitions.BabyRiderLeftDelay);
+                    StartTurtleAnimation(
                         baby,
                         state,
-                        state.Velocity.X < 0
-                            ? MamaTurtleProgram.BabyHidingLeft
-                            : MamaTurtleProgram.BabyHidingRight);
+                        state.Heading == HorizontalDirection.Left
+                            ? BabyTurtleSegment.HidingLeft
+                            : BabyTurtleSegment.HidingRight);
                 }
                 return;
 
-            case BabyTurtleAiFunction.HidingCarryingSamus:
-                if (PlatformsBehavior.IsSamusRidingPlatform(baby, samus))
+            case BabyTurtleAction.HidingCarryingSamus:
+                if (EnemyCollision.IsSamusStandingOn(baby, samus))
                 {
-                    state.NotCarryingSamusReactionTimer = NativeCountdown.Start(4);
+                    state.NotCarryingSamusReactionTimer = UpdateCountdown.For(MamaTurtleMotionDefinitions.BabyRiderLeftDelay);
                     return;
                 }
-                state.NotCarryingSamusReactionTimer = state.NotCarryingSamusReactionTimer.Decrement().Remaining;
-                if (state.NotCarryingSamusReactionTimer.IsZero)
+                if (state.NotCarryingSamusReactionTimer.StepEnds())
                 {
-                    state.Function = BabyTurtleAiFunction.HidingNotCarryingSamus;
-                    state.FunctionTimer = NativeCountdown.Start(60);
+                    state.Action = BabyTurtleAction.HidingNotCarryingSamus;
+                    state.ActionTimer = UpdateCountdown.For(MamaTurtleMotionDefinitions.BabyHideDuration);
                 }
                 return;
 
-            case BabyTurtleAiFunction.HidingNotCarryingSamus:
-                if (PlatformsBehavior.IsSamusRidingPlatform(baby, samus))
+            case BabyTurtleAction.HidingNotCarryingSamus:
+                if (EnemyCollision.IsSamusStandingOn(baby, samus))
                 {
-                    state.Function = BabyTurtleAiFunction.SpinningUnstoppable;
-                    InstallTurtleInstruction(
+                    state.Action = BabyTurtleAction.SpinningUnstoppable;
+                    StartTurtleAnimation(
                         baby,
                         state,
-                        MamaTurtleProgram.BabySpinning);
-                    bool facingRight = (SamusPoseMetadata.ReadPoseXDirection(samus) & 0x0f) == (byte)SamusFacingDirection.Right; // magic-number-audit: allow(PoseOrMovement) - the native low-nibble mask isolating the pose X-direction byte.
-                    state.Velocity = new Offset16<RoomPixels>(facingRight ? (short)3 : (short)-3, 1);
+                        BabyTurtleSegment.Spinning);
+                    // The baby spins off the way Samus faces (#2338).
+                    state.Heading = SamusPoseMetadata.ReadFacingDirection(samus) == SamusFacingDirection.Right ? HorizontalDirection.Right : HorizontalDirection.Left;
+                    state.HorizontalSpeed = MamaTurtleMotionDefinitions.BabySpinVelocity.X;
+                    state.SpinFallSpeed = MamaTurtleMotionDefinitions.BabySpinVelocity.Y;
                     return;
                 }
-                state.FunctionTimer = state.FunctionTimer.Decrement().Remaining;
-                if (state.FunctionTimer.IsZero)
+                if (state.ActionTimer.StepEnds())
                 {
-                    InstallBabyTurtleCrawlingInstruction(baby, state);
-                    state.Function = BabyTurtleAiFunction.CrawlingNotCarryingSamus;
+                    StartBabyTurtleCrawlingAnimation(baby, state);
+                    state.Action = BabyTurtleAction.CrawlingNotCarryingSamus;
                 }
                 return;
 
-            case BabyTurtleAiFunction.SpinningUnstoppable:
-                RequireTurtleLevel(level);
+            case BabyTurtleAction.SpinningUnstoppable:
                 MoveSpinningBabyTurtle(baby, state, level);
                 return;
 
-            case BabyTurtleAiFunction.SpinningStoppable:
-                if (PlatformsBehavior.IsSamusRidingPlatform(baby, samus))
+            case BabyTurtleAction.SpinningStoppable:
+                if (EnemyCollision.IsSamusStandingOn(baby, samus))
                 {
-                    InstallBabyTurtleCrawlingInstruction(baby, state);
-                    state.Function = BabyTurtleAiFunction.CrawlingNotCarryingSamus;
+                    StartBabyTurtleCrawlingAnimation(baby, state);
+                    state.Action = BabyTurtleAction.CrawlingNotCarryingSamus;
                     return;
                 }
-                RequireTurtleLevel(level);
                 MoveSpinningBabyTurtle(baby, state, level);
                 return;
 
-            case BabyTurtleAiFunction.CrawlingCarryingSamus:
-                if (!PlatformsBehavior.IsSamusRidingPlatform(baby, samus))
-                    state.Function = BabyTurtleAiFunction.CrawlingNotCarryingSamus;
+            case BabyTurtleAction.CrawlingCarryingSamus:
+                if (!EnemyCollision.IsSamusStandingOn(baby, samus))
+                    state.Action = BabyTurtleAction.CrawlingNotCarryingSamus;
                 return;
 
             default:
                 throw new InvalidDataException(
-                    $"Baby Turtle main-AI pointer {state.Function?.ToString() ?? "none"} is not translated.");
+                    $"Baby Turtle has no behaviour for action {state.Action}.");
         }
     }
 
     /// <summary>Moves a spinning child against terrain, reversing its X velocity on wall collision.</summary>
     private void MoveSpinningBabyTurtle(
-        RoomEnemySlot baby,
+        RoomEnemyPlace baby,
         BabyTurtleEnemyState state,
         RoomLevelData level)
     {
         if (_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(
-                level, baby, SnesSixteenSixteen.FromWhole(state.Velocity.X)))
+                level, baby, SignedSixteenSixteen.FromWholePixels(state.Velocity.X)))
         {
-            state.Velocity = state.Velocity.WithX(unchecked((short)-state.Velocity.X));
+            state.Heading = state.Heading.Reversed();
             return;
         }
-        _terrain.MoveEnemyVertically(level, baby, SnesSixteenSixteen.FromWhole(state.Velocity.Y));
+        _terrain.MoveEnemyVertically(level, baby, SignedSixteenSixteen.FromWholePixels(state.Velocity.Y));
     }
 
-    /// <summary>Instruction <c>$A2:9381</c>: crawl across the sleeping parent contour.</summary>
-    private void ProcessBabyTurtleCrawlInstruction(
-        RoomEnemySlot baby,
+    /// <summary>Animation cue: crawl across the dormant parent contour.</summary>
+    private void ProcessBabyTurtleCrawlAnimation(
+        RoomEnemyPlace baby,
         BabyTurtleEnemyState state,
-        SamusState? samus,
-        RoomLevelData? level)
+        SamusState samus,
+        RoomLevelData level)
     {
-        if (samus is null || level is null)
-        {
-            throw new InvalidOperationException(
-                "Baby Turtle crawl bytecode requires Samus and active room collision data.");
-        }
-
-        bool carryingSamus = PlatformsBehavior.IsSamusRidingPlatform(baby, samus);
+        bool carryingSamus = EnemyCollision.IsSamusStandingOn(baby, samus);
         if (carryingSamus)
         {
             samus.Kinematics.ExtraDisplacement += new Offset16<RoomPixels>(state.Velocity.X, 0);
         }
 
-        ushort previousY = baby.Position.Y.Whole;
+        int previousY = baby.Position.Y.Whole;
         baby.Position = baby.Position.WithWholeY(state.SpawnTopCenter.Y);
         _terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(
-            level, baby, SnesSixteenSixteen.FromWhole(state.Velocity.X));
+            level, baby, SignedSixteenSixteen.FromWholePixels(state.Velocity.X));
 
-        RoomEnemySlot parentSlot = _slotTable.Slots[state.ParentSlotIndex];
-        MamaTurtleEnemyState parent = parentSlot.RequireSpeciesState<MamaTurtleEnemyState>();
-        if (parent.Function != MamaTurtleAiFunction.Asleep)
+        RoomEnemyPlace parentPlace = state.Family.Mama;
+        MamaTurtleEnemyState parent = state.Family.State;
+        if (!parent.LiesInShell)
             return;
 
-        short signedDifference = unchecked((short)(parentSlot.Position.X.Whole - baby.Position.X.Whole));
-        int distance = Math.Abs((int)signedDifference);
-        short contourOffset = distance >= MamaTurtleShellContourDefinitions.HalfWidth
-            ? (short)1
-            : MamaTurtleShellContourDefinitions.GetOffset(signedDifference);
-        _terrain.MoveEnemyVertically(level, baby, SnesSixteenSixteen.FromWhole(contourOffset));
+        int signedDifference = parentPlace.Position.X.Whole - baby.Position.X.Whole;
+        int distance = Math.Abs(signedDifference);
+        int contourOffset = distance >= MamaTurtleShellContourDefinitions.HalfWidth
+            ? MamaTurtleMotionDefinitions.BabySinkClearOfShell
+            : MamaTurtleShell.GetOffset(signedDifference);
+        _terrain.MoveEnemyVertically(level, baby, SignedSixteenSixteen.FromWholePixels(contourOffset));
 
         if (carryingSamus)
         {
-            samus.Kinematics.ExtraDisplacement += new Offset16<RoomPixels>(0, unchecked((short)(baby.Position.Y.Whole - previousY)));
+            samus.Kinematics.ExtraDisplacement += new Offset16<RoomPixels>(0, baby.Position.Y.Whole - previousY);
         }
     }
 
-    /// <summary>Instruction <c>$A2:9412</c>: turn around at 48 pixels from spawn.</summary>
-    private static MamaTurtleProgram SelectBabyTurtleCrawlLoop(
-        RoomEnemySlot baby,
+    /// <summary>Animation cue: turn around at the baby's travel distance from spawn.</summary>
+    private static BabyTurtleSegment SelectBabyTurtleCrawlLoop(
+        RoomEnemyPlace baby,
         BabyTurtleEnemyState state)
     {
-        short signedDifference = unchecked((short)(state.SpawnTopCenter.X - baby.Position.X.Whole));
-        int distance = Math.Abs((int)signedDifference);
-        if (distance >= BabyTurtleTravelDistance)
+        int signedDifference = state.SpawnTopCenter.X - baby.Position.X.Whole;
+        int distance = Math.Abs(signedDifference);
+        if (distance >= MamaTurtleMotionDefinitions.BabyTravelDistance)
         {
-            state.Velocity = state.Velocity.WithX(signedDifference < 0 ? (short)-1 : (short)1);
+            // At the end of its crawl the baby crawls back toward where it spawned, at its crawling speed.
+            state.Heading = signedDifference < 0 ? HorizontalDirection.Left : HorizontalDirection.Right;
+            state.HorizontalSpeed = MamaTurtleMotionDefinitions.BabyCrawlSpeed;
         }
-        return state.Velocity.X < 0
-            ? MamaTurtleProgram.BabyCrawlingLeft
-            : MamaTurtleProgram.BabyCrawlingRight;
+        return BabyCrawl(state.Heading);
     }
 
-    /// <summary>Instruction <c>$A2:9447</c>: begin Mama's shell-entry behavior.</summary>
+    /// <summary>Animation cue: begin Mama's shell-entry behavior.</summary>
     private static void StartMamaTurtleEnteringShell(MamaTurtleEnemyState state) =>
-        state.Function = MamaTurtleAiFunction.EnteringShell;
+        state.Action = MamaTurtleAction.EnteringShell;
 
-    /// <summary>Instructions <c>$9451/$946B</c>: begin rising with selected X direction.</summary>
+    /// <summary>Animation cues: begin rising toward <paramref name="direction"/>.</summary>
     private static void StartMamaTurtleRisingToHover(
         MamaTurtleEnemyState state,
         HorizontalDirection direction)
     {
-        // Cartridge comments describe the visual facing, while the stored velocity is the
-        // opposite sign: $9451 writes -1 and $946B writes +1.
-        state.Function = MamaTurtleAiFunction.RisingToHover;
-        state.Velocity = state.Velocity.WithWholeX(direction == HorizontalDirection.Right ? (short)-1 : (short)1);
-        state.FunctionTimer = NativeCountdown.Start(16);
+        state.Action = MamaTurtleAction.RisingToHover;
+        state.Velocity = state.Velocity.WithX(state.Velocity.X.WithWholePixelsOf(MamaTurtleMotionDefinitions.RiseToHoverDrift.Toward(direction)));
+        state.ActionTimer = UpdateCountdown.For(MamaTurtleMotionDefinitions.RiseToHoverDuration);
     }
 
-    /// <summary>Instruction <c>$A2:9485</c>: branch out of hiding only while ridden; otherwise the hiding animation runs on.</summary>
-    private static MamaTurtleProgram? SelectBabyTurtleLeaveShell(
-        RoomEnemySlot baby,
+    /// <summary>
+    /// Animation cue: branch out of hiding only while ridden, whichever way the baby crawls (#2337); otherwise the hiding
+    /// animation runs on.
+    /// </summary>
+    private static BabyTurtleSegment? SelectBabyTurtleLeaveShell(RoomEnemyPlace baby, SamusState samus) =>
+        EnemyCollision.IsSamusStandingOn(baby, samus) ? BabyTurtleSegment.LeaveShell : null;
+
+    /// <summary>Animation cue: restore crawling after leaving the shell.</summary>
+    private static BabyTurtleSegment FinishBabyTurtleLeavingShell(
+        RoomEnemyPlace baby,
         BabyTurtleEnemyState state,
-        SamusState? samus)
-    {
-        if (samus is null)
-            throw new InvalidOperationException("Baby Turtle shell bytecode requires Samus.");
-        if (!PlatformsBehavior.IsSamusRidingPlatform(baby, samus))
-            return null;
-        return state.Velocity.X < 0
-            ? MamaTurtleProgram.BabyLeaveShellLeft
-            : MamaTurtleProgram.BabyLeaveShellRight;
-    }
-
-    /// <summary>Instruction <c>$A2:94A1</c>: restore crawling after leaving the shell.</summary>
-    private static MamaTurtleProgram FinishBabyTurtleLeavingShell(
-        RoomEnemySlot baby,
-        BabyTurtleEnemyState state,
-        SamusState? samus)
-    {
-        if (samus is null)
-            throw new InvalidOperationException("Baby Turtle shell bytecode requires Samus.");
-        state.Function = PlatformsBehavior.IsSamusRidingPlatform(baby, samus)
-            ? BabyTurtleAiFunction.CrawlingCarryingSamus
-            : BabyTurtleAiFunction.CrawlingNotCarryingSamus;
-        return state.Velocity.X < 0
-            ? MamaTurtleProgram.BabyCrawlingLeft
-            : MamaTurtleProgram.BabyCrawlingRight;
-    }
-
-    /// <summary>Ports Mama's custom ordinary-touch callback at <c>$A2:9281</c>.</summary>
-    private void ResolveMamaTurtleTouch(
-        RoomEnemySlot mama,
-        MamaTurtleEnemyState state,
         SamusState samus)
     {
-        if (mama.Properties.HasAny(EnemyProperties.SolidToSamus))
-            return;
-        _collision.ResolveNormalEnemyTouch(mama, samus);
-        state.Function = MamaTurtleAiFunction.Falling;
-        state.Velocity = state.Velocity.WithWholeY(2);
+        state.Action = EnemyCollision.IsSamusStandingOn(baby, samus)
+            ? BabyTurtleAction.CrawlingCarryingSamus
+            : BabyTurtleAction.CrawlingNotCarryingSamus;
+        return BabyCrawl(state.Heading);
     }
 
-    /// <summary>Ports Baby's direction flip, separation, and wake callback at $A2:929F.</summary>
+    /// <summary>Runs Mama's custom ordinary-touch reaction.</summary>
+    private void ResolveMamaTurtleTouch(
+        RoomEnemyOccupant turtle,
+        MamaTurtleEnemyState state,
+        SamusState samus,
+        PseudoScrewCharge pseudoScrew)
+    {
+        RoomEnemyPlace mama = turtle.Place;
+        if (mama.Contact.HasAny(EnemyContact.SolidToSamus))
+            return;
+        _collision.ResolveOrdinaryTouch(turtle, samus, pseudoScrew);
+        state.Action = MamaTurtleAction.Falling;
+        state.Velocity = state.Velocity.WithY(state.Velocity.Y.WithWholePixelsOf(MamaTurtleMotionDefinitions.KnockedDownFallSpeed));
+    }
+
+    /// <summary>Runs Baby's direction flip, separation, and wake reaction.</summary>
     private void ResolveBabyTurtleTouch(
-        RoomEnemySlot baby,
+        RoomEnemyPlace baby,
         BabyTurtleEnemyState state,
         SamusState samus,
-        RoomLevelData? level)
+        RoomLevelData level)
     {
-        if (state.Function == BabyTurtleAiFunction.CrawlingCarryingSamus)
+        if (state.Action == BabyTurtleAction.CrawlingCarryingSamus)
             return;
-        RequireTurtleLevel(level);
 
-        if (state.Velocity.X < 0)
-        {
-            InstallTurtleInstruction(
-                baby,
-                state,
-                MamaTurtleProgram.BabyCrawlingRight);
-            state.Velocity = state.Velocity.WithX(1);
-        }
-        else
-        {
-            InstallTurtleInstruction(
-                baby,
-                state,
-                MamaTurtleProgram.BabyCrawlingLeft);
-            state.Velocity = state.Velocity.WithX(-1);
-        }
+        // Samus's touch turns the baby around, crawling (#2338).
+        state.Heading = state.Heading.Reversed();
+        state.HorizontalSpeed = MamaTurtleMotionDefinitions.BabyCrawlSpeed;
+        StartTurtleAnimation(baby, state, BabyCrawl(state.Heading));
 
-        baby.Position = baby.Position.WithWholeX(unchecked((short)(baby.Position.X.Whole - samus.Position.X.Whole)) >= 0
-            ? unchecked((ushort)(samus.Position.X.Whole + samus.Kinematics.Radius.X + baby.Radius.X))
-            : unchecked((ushort)(samus.Position.X.Whole - samus.Kinematics.Radius.X - baby.Radius.X)));
-        state.Function = BabyTurtleAiFunction.CrawlingNotCarryingSamus;
+        baby.Position = baby.Position.WithWholeX(baby.Position.X.Whole >= samus.Position.X.Whole
+            ? samus.Position.X.Whole + samus.Kinematics.Radius.X + baby.Radius.X
+            : samus.Position.X.Whole - samus.Kinematics.Radius.X - baby.Radius.X);
+        state.Action = BabyTurtleAction.CrawlingNotCarryingSamus;
         _terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(
-            level, baby, SnesSixteenSixteen.FromWhole(state.Velocity.X));
-        WakeMamaTurtle(state);
+            level, baby, SignedSixteenSixteen.FromWholePixels(state.Velocity.X));
+        state.Family.State.Wake();
     }
 
-    /// <summary>Private tail of Baby shot AI <c>$A2:930F</c>.</summary>
-    private void ResolveBabyTurtleShotAfterCommon(BabyTurtleEnemyState state) =>
-        WakeMamaTurtle(state);
-
-    /// <summary>Decrements the parent's asleep flag after a baby touch or shot reaction.</summary>
-    private void WakeMamaTurtle(BabyTurtleEnemyState child)
-    {
-        MamaTurtleEnemyState parent = RequireMamaTurtleParent(child);
-        parent.AsleepFlag = parent.AsleepFlag.DecrementToZero();
-    }
-
-    /// <summary>Ports Mama's expanded private damage box at <c>$A2:9315</c>.</summary>
+    /// <summary>Runs Mama's expanded private damage box: Samus, while not invincible, touching it is hurt as by any enemy.</summary>
     private void ResolveMamaTurtleExpandedContact(
-        RoomEnemySlot mama,
-        SamusState samus)
+        RoomEnemyOccupant turtle,
+        SamusState samus,
+        PseudoScrewCharge pseudoScrew)
     {
-        // Four bounds deliberately come from physical slot zero because all four native
-        // loads omit `,x`. The damage callback still runs for the current Mama slot.
-        RoomEnemySlot boundsSource = _slotTable.Slots[0];
-        ushort left = unchecked((ushort)(
-            boundsSource.Position.X.Whole - boundsSource.Radius.X - 8));
-        ushort right = unchecked((ushort)(
-            boundsSource.Position.X.Whole + boundsSource.Radius.X + 8));
-        ushort top = unchecked((ushort)(
-            boundsSource.Position.Y.Whole - boundsSource.Radius.Y + 4));
-        ushort bottom = unchecked((ushort)(
-            boundsSource.Position.Y.Whole + boundsSource.Radius.Y - 4));
-
-        ushort samusLeftMinusOne = unchecked((ushort)(
-            samus.Position.X.Whole - samus.Kinematics.Radius.X - 1));
-        if (unchecked((short)(samusLeftMinusOne - right)) >= 0)
-            return;
-        ushort samusRight = unchecked((ushort)(
-            samus.Position.X.Whole + samus.Kinematics.Radius.X));
-        if (unchecked((short)(samusRight - left)) < 0)
-            return;
-        ushort samusTopPlusOne = unchecked((ushort)(
-            samus.Position.Y.Whole - samus.Kinematics.Radius.Y + 1));
-        if (unchecked((short)(samusTopPlusOne - bottom)) >= 0)
-            return;
-        ushort samusBottom = unchecked((ushort)(
-            samus.Position.Y.Whole + samus.Kinematics.Radius.Y));
-        if (unchecked((short)(samusBottom - top)) < 0 || !samus.InvincibilityTimer.IsZero)
+        RoomEnemyPlace mama = turtle.Place;
+        if (!MamaTurtleDamageBox.Touches(mama, samus) || !samus.InvincibilityTimer.IsZero)
             return;
 
-        _collision.ResolveNormalEnemyTouch(mama, samus);
+        _collision.ResolveOrdinaryTouch(turtle, samus, pseudoScrew);
     }
 
-    /// <summary>Resolves the child's native parent slot and rejects a non-Mama occupant.</summary>
-    private MamaTurtleEnemyState RequireMamaTurtleParent(BabyTurtleEnemyState child)
-    {
-        RoomEnemySlot parent = _slotTable.Slots[child.ParentSlotIndex];
-        if (parent.EnemyDefinitionPointer != EnemyDefinitionId.MamaTurtle)
-        {
-            throw new InvalidDataException(
-                $"Baby Turtle parent slot {child.ParentSlotIndex} names enemy " +
-                $"${(int)parent.EnemyDefinitionPointer:X4}, not Mama Turtle.");
-        }
-        return parent.RequireSpeciesState<MamaTurtleEnemyState>();
-    }
 
-    /// <summary>Selects the left or right crawl list from the child's signed X velocity.</summary>
-    private static void InstallBabyTurtleCrawlingInstruction(
-        RoomEnemySlot baby,
+    /// <summary>Starts the crawl animation of the way the child heads.</summary>
+    private static void StartBabyTurtleCrawlingAnimation(
+        RoomEnemyPlace baby,
         BabyTurtleEnemyState state) =>
-        InstallTurtleInstruction(
-            baby,
-            state,
-            state.Velocity.X < 0
-                ? MamaTurtleProgram.BabyCrawlingLeft
-                : MamaTurtleProgram.BabyCrawlingRight);
+        StartTurtleAnimation(baby, state, BabyCrawl(state.Heading));
 
-    /// <summary>Starts a Mama Turtle animation with its instruction timer set to one.</summary>
-    private static void InstallTurtleInstruction(RoomEnemySlot slot, MamaTurtleEnemyState state, MamaTurtleProgram program)
+    /// <summary>The baby's crawl heading <paramref name="heading"/>.</summary>
+    private static BabyTurtleSegment BabyCrawl(HorizontalDirection heading) =>
+        heading == HorizontalDirection.Left ? BabyTurtleSegment.CrawlingLeft : BabyTurtleSegment.CrawlingRight;
+
+    /// <summary>Starts a Mama Turtle animation, which shows its first frame on the next update.</summary>
+    private static void StartTurtleAnimation(RoomEnemyPlace place, MamaTurtleEnemyState state, MamaTurtleSegment segment)
     {
-        state.Program = AnimationProgramCursor<MamaTurtleProgram>.Start(program);
-        slot.InstructionTimer = NativeCountdown.Start(1);
+        state.Playback = new(MamaTurtleAnimations.StartingWith(segment), AnimationPlace.StartOfAnimation);
+        place.AnimationClock.StepOnNextUpdate();
     }
 
-    /// <summary>Starts a baby turtle animation with its instruction timer set to one.</summary>
-    private static void InstallTurtleInstruction(RoomEnemySlot slot, BabyTurtleEnemyState state, MamaTurtleProgram program)
+    /// <summary>Starts a baby turtle animation, which shows its first frame on the next update.</summary>
+    private static void StartTurtleAnimation(RoomEnemyPlace place, BabyTurtleEnemyState state, BabyTurtleSegment segment)
     {
-        state.Program = AnimationProgramCursor<MamaTurtleProgram>.Start(program);
-        slot.InstructionTimer = NativeCountdown.Start(1);
+        state.Playback = new(BabyTurtleAnimations.StartingWith(segment), AnimationPlace.StartOfAnimation);
+        place.AnimationClock.StepOnNextUpdate();
     }
 
-    /// <summary>Rejects turtle movement without active room collision data.</summary>
-    private static void RequireTurtleLevel([NotNull] RoomLevelData? level)
+    /// <summary>Wakes the Mama of the baby whose state is <paramref name="state"/> after common bomb damage.</summary>
+    internal static EnemyBombReaction BabyTurtleBombReaction(BabyTurtleEnemyState state) => new()
     {
-        if (level is null)
-            throw new InvalidOperationException("Turtle movement requires active room collision data.");
-    }
+        AfterCommon = _ => state.Family.State.Wake(),
+    };
 
-    /// <summary>Runs the baby wake callback after common bomb damage.</summary>
-    internal void RegisterMamaTurtleBombReactions(EnemySharedReactions table)
+    /// <summary>Runs MamaTurtle's main AI.</summary>
+    internal void RunMamaTurtleMainAi(RoomEnemyOccupant turtle, MamaTurtleEnemyState mamaTurtleEnemyState, IEnemyAiFrame frame)
     {
-        table.AddBombCommon(new EnemyBombReaction(c => c.Enemy.EnemyDefinitionPointer == EnemyDefinitionId.BabyTurtle &&
-                                                       c.SelectedShotAi == EnemyInteractionCallback.BabyTurtleShot)
-        {
-            AfterCommon = c => ResolveBabyTurtleShotAfterCommon(c.Enemy.RequireSpeciesState<BabyTurtleEnemyState>()),
-        });
-    }
-
-    /// <summary>Ports MamaTurtle's main AI.</summary>
-    internal void RunMamaTurtleMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
-    {
+        RoomEnemyPlace place = turtle.Place;
         RunMamaTurtleMain(
-            slot,
-            slot.RequireSpeciesState<MamaTurtleEnemyState>(),
+            turtle,
+            mamaTurtleEnemyState,
             frame.Samus,
+            frame.PseudoScrew,
             frame.Level,
-            frame.Clock.Counter8);
+            frame.Clock.ShortCounter);
     }
 
-    /// <summary>Ports BabyTurtle's main AI.</summary>
-    internal void RunBabyTurtleMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
+    /// <summary>Runs BabyTurtle's main AI.</summary>
+    internal void RunBabyTurtleMainAi(RoomEnemyPlace place, BabyTurtleEnemyState babyTurtleEnemyState, IEnemyAiFrame frame)
     {
-        RunBabyTurtleMain(slot, slot.RequireSpeciesState<BabyTurtleEnemyState>(), frame.Samus, frame.Level);
+        RunBabyTurtleMain(place, babyTurtleEnemyState, frame.Samus, frame.Level);
     }
 
     /// <summary>Advances MamaTurtle's typed animation.</summary>
-    internal void AdvanceMamaTurtleTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
+    internal void AdvanceMamaTurtleTypedAnimation(RoomEnemyPlace place, MamaTurtleEnemyState state)
     {
-        if (!EnemyProgramAnimation.Expire(slot))
+        if (!place.AnimationClock.Expire())
             return;
-        MamaTurtleEnemyState state = slot.RequireSpeciesState<MamaTurtleEnemyState>();
-        AnimationProgramCursor<MamaTurtleProgram> cursor = state.Program;
-        EnemyProgramAnimation.Run(slot, MamaTurtleAnimations.Programs, ref cursor, MamaTurtleFrameDefinitions.ShownFrames.Of,
-            (cue, _) => ApplyMamaTurtleCue(slot, cue));
-        state.Program = cursor;
+        AnimationPlayback<MamaTurtleSegment> playback = state.Playback;
+        EnemyAnimationPlayback.Play(place, MamaTurtleAnimations.Segments, ref playback,
+            cue => ApplyMamaTurtleCue(state, cue) is { } target
+                ? new AnimationContinuation<MamaTurtleSegment>(MamaTurtleAnimations.StartingWith(target), AnimationPlace.StartOfAnimation)
+                : null);
+        state.Playback = playback;
     }
 
     /// <summary>Advances BabyTurtle's typed animation.</summary>
-    internal void AdvanceBabyTurtleTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext context)
+    internal void AdvanceBabyTurtleTypedAnimation(RoomEnemyPlace place, BabyTurtleEnemyState state, EnemyAnimationCueContext context)
     {
-        if (!EnemyProgramAnimation.Expire(slot))
+        if (!place.AnimationClock.Expire())
             return;
-        BabyTurtleEnemyState state = slot.RequireSpeciesState<BabyTurtleEnemyState>();
-        AnimationProgramCursor<MamaTurtleProgram> cursor = state.Program;
-        EnemyProgramAnimation.Run(slot, MamaTurtleAnimations.Programs, ref cursor, MamaTurtleFrameDefinitions.ShownFrames.Of,
-            (cue, _) => ApplyBabyTurtleCue(slot, cue, context.Samus, context.Level));
-        state.Program = cursor;
+        AnimationPlayback<BabyTurtleSegment> playback = state.Playback;
+        EnemyAnimationPlayback.Play(place, BabyTurtleAnimations.Segments, ref playback,
+            cue => ApplyBabyTurtleCue(place, state, cue, context.Samus, context.Level) is { } target
+                ? new AnimationContinuation<BabyTurtleSegment>(BabyTurtleAnimations.StartingWith(target), AnimationPlace.StartOfAnimation)
+                : null);
+        state.Playback = playback;
     }
 
-    /// <summary>Runs the baby wake callback after common projectile damage.</summary>
-    internal void RegisterMamaTurtleShotReactions(EnemySharedReactions table)
+    /// <summary>Wakes the Mama of the baby whose state is <paramref name="state"/> after common projectile damage.</summary>
+    internal static EnemyShotReaction BabyTurtleShotReaction(BabyTurtleEnemyState state) => new()
     {
-        table.AddShot(new EnemyShotReaction(enemy => enemy.EnemyDefinitionPointer == EnemyDefinitionId.BabyTurtle &&
-                                                     EnemyCollision.ShotAi(enemy) == EnemyInteractionCallback.BabyTurtleShot)
-        {
-            AfterCommon = c => ResolveBabyTurtleShotAfterCommon(c.Enemy.RequireSpeciesState<BabyTurtleEnemyState>()),
-        });
-    }
+        AfterCommon = _ => state.Family.State.Wake(),
+    };
 
-    /// <summary>Routes Mama contact to shell/fall handling and baby contact to separation and wake behavior.</summary>
-    internal void RegisterMamaTurtleTouch(EnemySharedReactions table)
-    {
-        table.AddTouch(slot => slot.EnemyDefinitionPointer == EnemyDefinitionId.MamaTurtle &&
-                               EnemyCollision.TouchAi(slot) == EnemyInteractionCallback.MamaTurtleTouch,
-            context => ResolveMamaTurtleTouch(context.Slot, context.Slot.RequireSpeciesState<MamaTurtleEnemyState>(), context.Samus));
+    /// <summary>Routes Mama contact to shell and fall handling.</summary>
+    internal void ReactToMamaTurtleTouch(EnemyTouchContext context, MamaTurtleEnemyState mamaTurtleEnemyState) =>
+        ResolveMamaTurtleTouch(context.Occupant, mamaTurtleEnemyState, context.Samus, context.PseudoScrew);
 
-        table.AddTouch(slot => slot.EnemyDefinitionPointer == EnemyDefinitionId.BabyTurtle &&
-                               EnemyCollision.TouchAi(slot) == EnemyInteractionCallback.BabyTurtleTouch,
-            context => ResolveBabyTurtleTouch(context.Slot, context.Slot.RequireSpeciesState<BabyTurtleEnemyState>(), context.Samus, context.Level));
-    }
-
-    /// <inheritdoc/>
-    public void BeginEnemyFrame(RoomEnemyFrame frame)
-    {
-        LastMamaTurtleSoundEffect = null;
-    }
-
-    /// <summary>Queues this frame's published sound effects through the shared enemy audio queue, in the retail queue limits.</summary>
-    internal void QueueLegacySounds(EnemyAudioQueue audio)
-    {
-        audio.QueueEnemySoundIfAny(LastMamaTurtleSoundEffect, maximumQueued: 6);
-    }
+    /// <summary>Routes baby contact to separation and wake behavior.</summary>
+    internal void ReactToBabyTurtleTouch(EnemyTouchContext context, BabyTurtleEnemyState babyTurtleEnemyState) =>
+        ResolveBabyTurtleTouch(context.Place, babyTurtleEnemyState, context.Samus, context.Level);
 }

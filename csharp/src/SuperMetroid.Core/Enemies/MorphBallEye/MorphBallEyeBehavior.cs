@@ -1,305 +1,257 @@
-﻿using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.MorphBallEye.Artwork;
+using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Enemies.MorphBallEye;
 
-/// <summary>The Morph Ball eye species owner: its per-room state, AI routines and the interactions it registers.</summary>
-internal sealed class MorphBallEyeBehavior : IEnemySpecies, IEnemyEntityFactory
+/// <summary>The Morph Ball eye species owner: its per-room state, behaviour and the interactions it registers.</summary>
+[RoomLifetime]
+internal sealed class MorphBallEyeBehavior : IEnemySpecies, IEnemySpawnFactory<MorphBallEyeSpawnSettings>
 {
-    /// <inheritdoc/>
-    public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Eye];
+    /// <summary>Receives the species' sound requests, each queued as the species makes it.</summary>
+    private readonly EnemyAudioQueue _audio;
+
+    /// <summary>Builds the species owner on the room's enemy audio queue.</summary>
+    internal MorphBallEyeBehavior(EnemyAudioQueue audio) => _audio = audio;
 
     /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new MorphBallEyeEntity(this, slot, common);
+    public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.MorphBallEye];
 
-    /// <summary>Validates that the room-global beam still belongs to the retail body slot.</summary>
-    private readonly EnemySlotTable _slotTable;
+    /// <summary>The eye's mount or its body, as the placement's settings name the part it is.</summary>
+    /// <exception cref="InvalidOperationException">The placement names no part of the eye.</exception>
+    public EnemyOccupant Create(RoomEnemyOccupant occupant, MorphBallEyeSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) =>
+        settings switch
+        {
+            MorphBallEyeMountSpawnSettings mount => EnemyOccupant.PlacedOnly(new MorphBallEyeMountEntity(this, occupant, place, common, mount)),
+            MorphBallEyeBodySpawnSettings body => EnemyOccupant.Running(new MorphBallEyeEntity(this, occupant, place, common, body)),
+            var part => throw new InvalidOperationException($"Undefined Morph Ball eye part {part}."),
+        };
 
-    /// <summary>Uses native enemy-slot layout to bind the beam object to its eye body.</summary>
-    internal MorphBallEyeBehavior(EnemySlotTable slotTable)
-    {
-        _slotTable = slotTable;
-    }
-
-    /// <summary>The eye responds to collected Morph Ball even when it is unequipped.</summary>
-    /// <summary>Strict horizontal range for starting the opening animation.</summary>
-    private const ushort EyeActivateXDistance = 128;
-    /// <summary>Wider strict horizontal range that keeps an active beam open.</summary>
-    private const ushort EyeDeactivateXDistance = 176;
-    /// <summary>Strict vertical range for initial activation.</summary>
-    private const ushort EyeActivateYDistance = 128;
-    /// <summary>Strict vertical range retained while tracking Samus.</summary>
-    private const ushort EyeDeactivateYDistance = 128;
-    /// <summary>Native word countdown for both opening and closing eye transitions.</summary>
-    private const ushort EyeTransitionDuration = 32;
-
-
-    /// <summary>Typed native state for every loaded mount/body record.</summary>
-    public IReadOnlyList<MorphBallEyeEnemyState?> MorphBallEyeStates =>
-        [.. _slotTable.Slots.Select(slot => slot.SpeciesState<MorphBallEyeEnemyState>())];
-
-    /// <summary>The room-global bank-$88 beam object spawned by an eye body.</summary>
+    /// <summary>The room-global beam an eye body casts.</summary>
     public MorphBallEyeBeamState MorphBallEyeBeam { get; } = new();
 
-    /// <summary>Most recent library-two eye sound requested during this enemy frame.</summary>
-    public SoundEffectId? LastMorphBallEyeSoundEffect { get; private set; }
-
-    /// <summary>Initializes a closed body from parameter-one facing, or offsets a mount and resets the room-global beam for negative parameter two.</summary>
-    internal void InitializeMorphBallEye(RoomEnemySlot slot)
+    /// <summary>Initializes a closed eye body from its spawn facing.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static MorphBallEyeEnemyState InitializeMorphBallEyeBody(MorphBallEyeBodySpawnSettings morphBallEyeBodySpawnSettings, RoomEnemyPlace place)
     {
-        var state = new MorphBallEyeEnemyState();
-        slot.SetSpeciesState(state, state.ClearWithRecord);
+        var state = new MorphBallEyeEnemyState(MorphBallEyeAction.WaitForSamus);
+        ShowNothingUntilAnimated(place);
 
-        slot.Properties = slot.Properties.With(EnemyProperties.ProcessInstructions);
-        slot.Frame = EnemyFrameId.Empty;
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
+        // The placement's facing is fixed by its mounting, not a live facing test.
+        state.Playback = new(MorphBallEyeAnimations.StartingWith(morphBallEyeBodySpawnSettings.Facing == HorizontalDirection.Right
+            ? MorphBallEyeSegment.FacingRightClosed
+            : MorphBallEyeSegment.FacingLeftClosed), AnimationPlace.StartOfAnimation);
+        return state;
+    }
 
-        if (unchecked((short)slot.Spawn.Population.Parameter2) >= 0)
-        {
-            // Parameter one bit zero is a fixed mounting direction, not a live facing test.
-            state.Function = MorphBallEyeAiFunction.WaitForSamus;
-            state.Program = AnimationProgramCursor<MorphBallEyeProgram>.Start((slot.Spawn.Population.Parameter1 & 1) == 0
-                ? MorphBallEyeProgram.FacingRightClosed
-                : MorphBallEyeProgram.FacingLeftClosed);
-            return;
-        }
+    /// <summary>Offsets a beam mount to its side of the eye, starts its pose and resets the room-global beam.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal MorphBallEyeMountState InitializeMorphBallEyeMount(MorphBallEyeMountSpawnSettings morphBallEyeMountSpawnSettings, RoomEnemyPlace place)
+    {
+        var state = new MorphBallEyeMountState();
+        ShowNothingUntilAnimated(place);
 
-        int mountDirection = slot.Spawn.Population.Parameter2 & MorphBallEyeBeamDefinitions.MountDirectionBits;
-        var mount = MorphBallEyeGeometryDefinitions.Mount(mountDirection);
-        slot.Position += mount.Offset;
-        state.Function = MorphBallEyeAiFunction.MountNoOp;
-        state.Program = AnimationProgramCursor<MorphBallEyeProgram>.Start(mount.Program);
+        var mount = MorphBallEyeGeometry.Mount(morphBallEyeMountSpawnSettings.Side);
+        place.Position += mount.Offset;
+        state.Playback = new(MorphBallEyeAnimations.StartingWith(mount.Animation), AnimationPlace.StartOfAnimation);
 
-        // Native clears all 256 window endpoint words from the mount initializer. Host
-        // geometry is generated from BeamState, so resetting that state is the equivalent
-        // room-load boundary and prevents a prior room's reveal from leaking forward.
+        // A mount clears any beam when the room loads, so a prior room's reveal never
+        // shows in this one.
         MorphBallEyeBeam.Reset();
+        return state;
+    }
+
+    /// <summary>
+    /// Readies a newly placed eye body or mount to animate: it shows no frame until its animation's first step, which the
+    /// restarted clock takes on its first update.
+    /// </summary>
+    private static void ShowNothingUntilAnimated(RoomEnemyPlace place)
+    {
+        place.Processing = place.Processing.With(EnemyProcessing.Animates);
+        place.Frame = EnemyFrameId.PointAtOrigin;
+        place.AnimationClock.Restart();
     }
 
     /// <summary>Runs the body state machine only after Morph Ball is collected, preserving activation and tracking independently of equipment selection.</summary>
     private void RunMorphBallEyeMain(
-        RoomEnemySlot slot,
+        MorphBallEyeBodySpawnSettings morphBallEyeBodySpawnSettings, RoomEnemyPlace place,
         MorphBallEyeEnemyState state,
-        SamusState? samus)
+        SamusState samus)
     {
-        // The cartridge tests collected_items ($09A4), not equipped_items ($09A2). This
+        // The game tests the collected items, not the equipped items. This
         // matters after the player disables Morph Ball in the equipment menu.
-        if (samus is null || (samus.CollectedItems & SamusEquipmentFlags.MorphBall) == 0)
+        if (!samus.CollectedItems.HasAny(SamusEquipmentFlags.MorphBall))
             return;
 
-        switch (state.Function)
+        switch (state.Action)
         {
-            case MorphBallEyeAiFunction.MountNoOp:
+            case MorphBallEyeAction.WaitForSamus:
+                WaitForSamusNearMorphBallEye(morphBallEyeBodySpawnSettings, place, state, samus);
                 return;
-            case MorphBallEyeAiFunction.WaitForSamus:
-                WaitForSamusNearMorphBallEye(slot, state, samus);
+            case MorphBallEyeAction.Activating:
+                AdvanceMorphBallEyeActivation(place, state, samus);
                 return;
-            case MorphBallEyeAiFunction.Activating:
-                AdvanceMorphBallEyeActivation(slot, state, samus);
+            case MorphBallEyeAction.Active:
+                TrackSamusWithMorphBallEye(morphBallEyeBodySpawnSettings, place, state, samus);
                 return;
-            case MorphBallEyeAiFunction.Active:
-                TrackSamusWithMorphBallEye(slot, state, samus);
-                return;
-            case MorphBallEyeAiFunction.Deactivating:
+            case MorphBallEyeAction.Deactivating:
                 AdvanceMorphBallEyeDeactivation(state);
                 return;
             default:
                 throw new InvalidDataException(
-                    $"Morph-ball eye function {state.Function?.ToString() ?? "none"} is not translated.");
+                    $"Morph-ball eye has no behaviour for action {state.Action}.");
         }
     }
 
-    /// <summary>Starts the 32-frame opening list only inside strict modular X and Y activation ranges.</summary>
+    /// <summary>Starts the eye's opening once Samus is closer than its opening reach on both axes.</summary>
     private static void WaitForSamusNearMorphBallEye(
-        RoomEnemySlot eye,
+        MorphBallEyeBodySpawnSettings morphBallEyeBodySpawnSettings, RoomEnemyPlace eye,
         MorphBallEyeEnemyState state,
         SamusState samus)
     {
-        if (!EnemyMath.IsWithinStrictModularDistance(samus.Position.Y.Whole, eye.Position.Y.Whole, EyeActivateYDistance) ||
-            !EnemyMath.IsWithinStrictModularDistance(samus.Position.X.Whole, eye.Position.X.Whole, EyeActivateXDistance))
+        if (Math.Abs(samus.Position.Y.Whole - eye.Position.Y.Whole) >= MorphBallEyeWatchDefinitions.OpeningReachY ||
+            Math.Abs(samus.Position.X.Whole - eye.Position.X.Whole) >= MorphBallEyeWatchDefinitions.OpeningReachX)
         {
             return;
         }
 
-        state.FunctionTimer = NativeCountdown.Start(EyeTransitionDuration);
-        eye.InstructionTimer = NativeCountdown.Start(1);
-        state.Program = AnimationProgramCursor<MorphBallEyeProgram>.Start((eye.Spawn.Population.Parameter1 & 1) == 0
-            ? MorphBallEyeProgram.FacingRightActivating
-            : MorphBallEyeProgram.FacingLeftActivating);
-        state.Function = MorphBallEyeAiFunction.Activating;
+        state.ActionTimer = UpdateCountdown.For(MorphBallEyeWatchDefinitions.TransitionDuration);
+        eye.AnimationClock.StepOnNextUpdate();
+        state.Playback = new(MorphBallEyeAnimations.StartingWith(morphBallEyeBodySpawnSettings.Facing == HorizontalDirection.Right
+            ? MorphBallEyeSegment.FacingRightActivating
+            : MorphBallEyeSegment.FacingLeftActivating), AnimationPlace.StartOfAnimation);
+        state.Action = MorphBallEyeAction.Activating;
     }
 
-    /// <summary>Uses native decrement/wrap semantics, then sounds activation, requests the beam, and captures Samus's angle.</summary>
+    /// <summary>Counts the opening down, then sounds activation, requests the beam, and captures Samus's angle.</summary>
     private void AdvanceMorphBallEyeActivation(
-        RoomEnemySlot eye,
+        RoomEnemyPlace eye,
         MorphBallEyeEnemyState state,
         SamusState samus)
     {
-        // DEC followed by BEQ/BPL expires on zero and also tolerates an already-zero timer's
-        // wrapped $FFFF value. This is deliberately not a host-side "if timer > 0" clamp.
-        NativeWordCounterStep timer = state.FunctionTimer.Decrement();
-        state.FunctionTimer = timer.Remaining;
-        if (!timer.IsZero && timer.IsNonNegative)
+        // The opening lasts its whole duration: the update that takes the timer to zero opens the eye (#2340).
+        if (!state.ActionTimer.StepEnds())
             return;
 
-        LastMorphBallEyeSoundEffect = SoundEffectId.FromCartridge(
-            SoundEffectLibrary.Library2, EnemySoundEffectDefinitions.EyeActivationSound);
-        RequestMorphBallEyeBeam(eye);
-        state.Function = MorphBallEyeAiFunction.Active;
+        _audio.QueueEnemySound(EnemySoundEffectDefinitions.EyeActivationSound, priority: SoundRequestPriority.Normal);
+        RequestMorphBallEyeBeam(eye, state);
+        state.Action = MorphBallEyeAction.Active;
         state.Angle = CalculateMorphBallEyeAngle(eye, samus);
     }
 
-    /// <summary>Aims one of sixteen active frames at Samus or starts closing after the wider horizontal/vertical range fails.</summary>
+    /// <summary>
+    /// Looks at Samus in one of its fourteen open poses (<see cref="MorphBallEyeAnimations.AimFrames"/>), or starts closing
+    /// once she leaves the wider reach on either axis.
+    /// </summary>
     private void TrackSamusWithMorphBallEye(
-        RoomEnemySlot eye,
+        MorphBallEyeBodySpawnSettings morphBallEyeBodySpawnSettings, RoomEnemyPlace eye,
         MorphBallEyeEnemyState state,
         SamusState samus)
     {
         bool inProximity =
-            EnemyMath.IsWithinStrictModularDistance(samus.Position.Y.Whole, eye.Position.Y.Whole, EyeDeactivateYDistance) &&
-            EnemyMath.IsWithinStrictModularDistance(samus.Position.X.Whole, eye.Position.X.Whole, EyeDeactivateXDistance);
+            Math.Abs(samus.Position.Y.Whole - eye.Position.Y.Whole) < MorphBallEyeWatchDefinitions.StayOpenReachY &&
+            Math.Abs(samus.Position.X.Whole - eye.Position.X.Whole) < MorphBallEyeWatchDefinitions.StayOpenReachX;
         if (!inProximity)
         {
-            LastMorphBallEyeSoundEffect = SoundEffectId.FromCartridge(
-                SoundEffectLibrary.Library2, EnemySoundEffectDefinitions.EyeDeactivationSound);
+            _audio.QueueEnemySound(EnemySoundEffectDefinitions.EyeRaySoundStop, priority: SoundRequestPriority.Normal);
             state.IsActivated = false;
-            state.FunctionTimer = NativeCountdown.Start(EyeTransitionDuration);
-            state.Program = AnimationProgramCursor<MorphBallEyeProgram>.Start((eye.Spawn.Population.Parameter1 & 1) == 0
-                ? MorphBallEyeProgram.FacingRightDeactivating
-                : MorphBallEyeProgram.FacingLeftDeactivating);
-            state.Function = MorphBallEyeAiFunction.Deactivating;
-            eye.InstructionTimer = NativeCountdown.Start(1);
+            state.ActionTimer = UpdateCountdown.For(MorphBallEyeWatchDefinitions.TransitionDuration);
+            state.Aim = null;
+            state.Playback = new(MorphBallEyeAnimations.StartingWith(morphBallEyeBodySpawnSettings.Facing == HorizontalDirection.Right
+                ? MorphBallEyeSegment.FacingRightDeactivating
+                : MorphBallEyeSegment.FacingLeftDeactivating), AnimationPlace.StartOfAnimation);
+            state.Action = MorphBallEyeAction.Deactivating;
+            eye.AnimationClock.StepOnNextUpdate();
             return;
         }
 
         state.Angle = CalculateMorphBallEyeAngle(eye, samus);
 
-        // The native pointer is $8FAC plus the high angle nibble shifted down by two, one four-byte record per
-        // pose: the tracking loop resumes at the pose that nibble selects.
-        state.Program = new AnimationProgramCursor<MorphBallEyeProgram>(MorphBallEyeProgram.Active,
-            (state.Angle.TableIndex & MorphBallEyeBeamDefinitions.PoseAngleBits) >> 4);
-        eye.InstructionTimer = NativeCountdown.Start(1);
+        // The eye looks along the pose for the arc of the turn the angle lies in, which its animation step shows on this
+        // same update.
+        state.Aim = MorphBallEyeAnimations.AimFrames.At(state.Angle);
+        eye.AnimationClock.StepOnNextUpdate();
     }
 
-    /// <summary>Returns to waiting when the native closing word reaches zero or a negative wrapped value.</summary>
+    /// <summary>Returns to waiting on the update the closing's duration runs out (#2340).</summary>
     private static void AdvanceMorphBallEyeDeactivation(MorphBallEyeEnemyState state)
     {
-        NativeWordCounterStep timer = state.FunctionTimer.Decrement();
-        state.FunctionTimer = timer.Remaining;
-        if (timer.IsZeroOrNegative)
-            state.Function = MorphBallEyeAiFunction.WaitForSamus;
+        if (state.ActionTimer.StepEnds())
+            state.Action = MorphBallEyeAction.WaitForSamus;
     }
 
-    /// <summary>Calculates the cartridge angle from signed wrapped eye-to-Samus displacement.</summary>
-    private static SnesAngle CalculateMorphBallEyeAngle(RoomEnemySlot eye, SamusState samus) =>
-        EnemyMath.CalculateCartridgeAngle(
-            new(unchecked((short)(samus.Position.X.Whole - eye.Position.X.Whole)), unchecked((short)(samus.Position.Y.Whole - eye.Position.Y.Whole)))).ReinterpretAsTableAngle().ToAngle();
-
-    /// <summary>Requires the body in retail slot one before scheduling the room-global bank-$88 beam for next frame.</summary>
-    private void RequestMorphBallEyeBeam(RoomEnemySlot eye)
-    {
-        // The native bank-$88 code addresses Enemy[1] and Eye.*+$40 literally. Refusing a
-        // different layout catches a malformed/custom population instead of quietly aiming
-        // the room-global beam from whichever actor happened to request it.
-        if (eye.SlotIndex != 1 || eye.EnemyDefinitionPointer != EnemyDefinitionId.Eye)
-        {
-            throw new InvalidDataException(
-                $"Morph-ball eye beam requires the body in retail enemy slot 1, got {eye.SlotIndex}.");
-        }
-
-        MorphBallEyeBeam.Reset();
-        MorphBallEyeBeam.BodySlotIndex = eye.SlotIndex;
-        MorphBallEyeBeam.Phase = MorphBallEyeBeamPhase.PendingInitialization;
-    }
+    /// <summary>The eye's bearing to Samus, from her distance on each axis.</summary>
+    private static RotationAngle CalculateMorphBallEyeAngle(RoomEnemyPlace eye, SamusState samus) =>
+        // The eye's beam measures its direction clockwise from straight up, as its window cone does.
+        (TrigonometryAngle.QuarterTurn - EnemyMath.CalculateAimAngle(
+            new(samus.Position.X.Whole - eye.Position.X.Whole, samus.Position.Y.Whole - eye.Position.Y.Whole))).ToAngle();
 
     /// <summary>
-    /// Advances $88:E917-$EB57 before enemy AI, matching the native HDMA-object pass. A beam
+    /// Schedules the room-global beam to appear next frame, following <paramref name="eye"/>, the eye that opened (#2342):
+    /// every room that places the eye places one beam mount and one eye, so the eye that opens is the eye the game's beam
+    /// follows.
+    /// </summary>
+    private void RequestMorphBallEyeBeam(RoomEnemyPlace eye, MorphBallEyeEnemyState state) => MorphBallEyeBeam.Request(eye, state);
+
+    /// <summary>
+    /// Advances the beam before enemy AI, as the game advances it ahead of the enemies. A beam
     /// spawned by this frame's eye AI consequently initializes on the following frame.
     /// </summary>
     internal void StepMorphBallEyeBeam()
     {
-        switch (MorphBallEyeBeam.Phase)
-        {
-            case MorphBallEyeBeamPhase.Inactive:
-                return;
-            case MorphBallEyeBeamPhase.PendingInitialization:
-                InitializeMorphBallEyeBeamObject();
-                return;
-            case MorphBallEyeBeamPhase.Widening:
-                WidenMorphBallEyeBeam();
-                return;
-            case MorphBallEyeBeamPhase.Full:
-                StepFullMorphBallEyeBeam();
-                return;
-            case MorphBallEyeBeamPhase.Deactivating:
-                FadeMorphBallEyeBeam();
-                return;
-            default:
-                throw new InvalidDataException(
-                    $"Unknown morph-ball eye beam phase {MorphBallEyeBeam.Phase}.");
-        }
-    }
-
-    /// <summary>Seeds the beam's fixed colors and zero angular width, then marks its body activated.</summary>
-    private void InitializeMorphBallEyeBeamObject()
-    {
-        RoomEnemySlot body = RequireMorphBallEyeBeamBody();
-        MorphBallEyeEnemyState state = body.RequireSpeciesState<MorphBallEyeEnemyState>();
-
-        MorphBallEyeBeam.Red = MorphBallEyeBeamDefinitions.InitialRed;
-        MorphBallEyeBeam.Green = MorphBallEyeBeamDefinitions.InitialGreen;
-        MorphBallEyeBeam.Blue = MorphBallEyeBeamDefinitions.Blue;
-        MorphBallEyeBeam.AngularHalfWidth = SnesSignedSixteenSixteen.Zero;
-        MorphBallEyeBeam.AngularHalfWidthGrowth = SnesSignedSixteenSixteen.Zero;
-        MorphBallEyeBeam.ColorIndex = 0;
-        state.IsActivated = true;
-        MorphBallEyeBeam.Phase = MorphBallEyeBeamPhase.Widening;
+        // No beam exists until an eye requests one.
+        if (MorphBallEyeBeam.Cast is { } cast)
+            cast.Stage.Step(this, cast);
     }
 
     /// <summary>
-    /// Accelerates the beam's angular half-width by a quarter table unit per update until its whole part reaches four;
-    /// that update sets the whole part to four, keeping the fraction, and the beam is full.
+    /// Seeds the beam's colour, then marks its body activated. The request a step earlier reset the beam to no width, no
+    /// widening and its first colour (#2474), which nothing changes before this step.
     /// </summary>
-    private void WidenMorphBallEyeBeam()
+    internal void StartMorphBallEyeBeam(MorphBallEyeBeamCast cast)
+    {
+        MorphBallEyeBeam.Color = MorphBallEyeBeamDefinitions.InitialColor;
+        cast.Eye.IsActivated = true;
+        cast.Stage = MorphBallEyeBeamStage.Widening;
+    }
+
+    /// <summary>
+    /// Accelerates the beam's angular half-width by <see cref="MorphBallEyeBeamDefinitions.WidthGrowthStep"/> each update until its whole steps reach
+    /// <see cref="MorphBallEyeBeamDefinitions.FullHalfWidth"/>; that update sets the whole steps to it, keeping the fraction, and the beam is full.
+    /// </summary>
+    internal void WidenMorphBallEyeBeam(MorphBallEyeBeamCast cast)
     {
         MorphBallEyeBeam.AngularHalfWidthGrowth += MorphBallEyeBeamDefinitions.WidthGrowthStep;
         MorphBallEyeBeam.AngularHalfWidth += MorphBallEyeBeam.AngularHalfWidthGrowth;
-        if (MorphBallEyeBeam.AngularWidth >= MorphBallEyeBeamDefinitions.FullAngularWidth)
+        RotationAngle width = MorphBallEyeBeam.AngularHalfWidth;
+        if (width >= MorphBallEyeBeamDefinitions.FullHalfWidth)
         {
-            MorphBallEyeBeam.AngularHalfWidth = MorphBallEyeBeam.AngularHalfWidth.WithWholePixels(MorphBallEyeBeamDefinitions.FullAngularWidth);
-            MorphBallEyeBeam.Phase = MorphBallEyeBeamPhase.Full;
+            MorphBallEyeBeam.AngularHalfWidth = width.WithWholeStepsOf(MorphBallEyeBeamDefinitions.FullHalfWidth);
+            cast.Stage = MorphBallEyeBeamStage.Full;
         }
     }
 
-    /// <summary>Cycles the sixteen native beam colors while the body stays activated, otherwise begins fading.</summary>
-    internal void StepFullMorphBallEyeBeam()
+    /// <summary>Cycles the sixteen beam colors while the body stays activated, otherwise begins fading.</summary>
+    internal void StepFullMorphBallEyeBeam(MorphBallEyeBeamCast cast)
     {
-        MorphBallEyeEnemyState bodyState = (RequireMorphBallEyeBeamBody()).RequireSpeciesState<MorphBallEyeEnemyState>();
-        if (!bodyState.IsActivated)
+        if (!cast.Eye.IsActivated)
         {
-            MorphBallEyeBeam.Phase = MorphBallEyeBeamPhase.Deactivating;
+            cast.Stage = MorphBallEyeBeamStage.Deactivating;
             return;
         }
 
-        int colorIndex = MorphBallEyeBeam.ColorIndex & MorphBallEyeBeamDefinitions.ColorIndexBits;
-        (int red, int green) = MorphBallEyeGeometryDefinitions.BeamColor(colorIndex);
-        MorphBallEyeBeam.Red = red;
-        MorphBallEyeBeam.Green = green;
-        MorphBallEyeBeam.Blue = MorphBallEyeBeamDefinitions.Blue;
-        MorphBallEyeBeam.ColorIndex = (colorIndex + 1) & MorphBallEyeBeamDefinitions.ColorIndexBits;
+        MorphBallEyeBeam.Color = MorphBallEyeBeam.NextColour.Colour;
+        MorphBallEyeBeam.NextColour = MorphBallEyeBeam.NextColour.Next;
     }
 
-    /// <summary>Steps the beam's colour levels toward their faded levels and removes the beam once green has faded.</summary>
-    private void FadeMorphBallEyeBeam()
+    /// <summary>Darkens the beam's colour one step and removes the beam once green has faded to black.</summary>
+    internal void FadeMorphBallEyeBeam()
     {
-        // $88:EAD6 tests green before updating the table or decrementing any component.
-        // Once green reaches selector/component $40, it clears the table and deletes the
-        // object on this pass. Reset publishes the same fixed-color base values.
-        if (MorphBallEyeBeam.Green == MorphBallEyeBeamDefinitions.FadedGreen)
+        // The beam fade tests green before updating the cone or darkening any channel. Once green
+        // has reached zero intensity, the beam is removed on this pass, its colour black.
+        if (MorphBallEyeBeam.GreenFaded)
         {
             MorphBallEyeBeam.Reset();
             return;
@@ -308,41 +260,34 @@ internal sealed class MorphBallEyeBehavior : IEnemySpecies, IEnemyEntityFactory
         MorphBallEyeBeam.FadeOneStep();
     }
 
-    /// <summary>Rejects a beam whose saved body slot is missing, wrong species, or a mount rather than the eye body.</summary>
-    private RoomEnemySlot RequireMorphBallEyeBeamBody()
+    /// <summary>Advances a beam mount's typed animation: its mount pose, which raises no cue.</summary>
+    internal static void AdvanceMorphBallEyeMountTypedAnimation(RoomEnemyPlace place, MorphBallEyeMountState morphBallEyeMountState) =>
+        EnemyAnimationPlayback.Advance(place, morphBallEyeMountState, MorphBallEyeAnimations.Segments,
+            static (MorphBallEyeMountState state) => state.Playback, static (state, playback) => state.Playback = playback,
+            static (state, cue) => throw new InvalidOperationException($"The Morph Ball eye mount's cue-free animation raised {cue}."));
+
+    /// <summary>
+    /// Advances the eye body's typed animation: a tracking eye shows the pose its aim chose this update for good, until the
+    /// next update's tracking chooses again; otherwise its eyelid animation plays.
+    /// </summary>
+    internal static void AdvanceMorphBallEyeTypedAnimation(RoomEnemyPlace place, MorphBallEyeEnemyState morphBallEyeEnemyState)
     {
-        int index = MorphBallEyeBeam.BodySlotIndex;
-        if ((uint)index >= _slotTable.Slots.Count ||
-            _slotTable.Slots[index].EnemyDefinitionPointer != EnemyDefinitionId.Eye ||
-            unchecked((short)_slotTable.Slots[index].Spawn.Population.Parameter2) < 0)
+        if (morphBallEyeEnemyState.Aim is { } aim)
         {
-            throw new InvalidDataException(
-                $"Morph-ball eye HDMA object lost its body in enemy slot {index}.");
+            if (!place.AnimationClock.Expire())
+                return;
+            place.Frame = aim;
+            place.AnimationClock.ShowForGood();
+            return;
         }
-        return _slotTable.Slots[index];
+        EnemyAnimationPlayback.Advance(place, morphBallEyeEnemyState, MorphBallEyeAnimations.Segments,
+            static (MorphBallEyeEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback,
+            static (state, cue) => throw new InvalidOperationException($"The Morph Ball eye's cue-free animation raised {cue}."));
     }
 
-    /// <summary>Advances MorphBallEye's typed animation.</summary>
-    internal static void AdvanceMorphBallEyeTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
-        EnemyProgramAnimation.Advance(slot, MorphBallEyeAnimations.Programs, MorphBallEyeFrameDefinitions.ShownFrames.Of,
-            static (MorphBallEyeEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor);
-
-    /// <summary>Ports MorphBallEye's main AI.</summary>
-    internal void RunMorphBallEyeMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
+    /// <summary>Runs MorphBallEye's main AI.</summary>
+    internal void RunMorphBallEyeMainAi(MorphBallEyeBodySpawnSettings morphBallEyeBodySpawnSettings, RoomEnemyPlace place, MorphBallEyeEnemyState morphBallEyeEnemyState, IEnemyAiFrame frame)
     {
-        RunMorphBallEyeMain(slot, slot.RequireSpeciesState<MorphBallEyeEnemyState>(), frame.Samus);
-    }
-
-    /// <inheritdoc/>
-    public void BeginEnemyFrame(RoomEnemyFrame frame)
-    {
-        LastMorphBallEyeSoundEffect = null;
-    }
-
-    /// <summary>Queues this frame's published sound effects through the shared enemy audio queue, in the retail queue limits.</summary>
-    internal void QueueLegacySounds(EnemyAudioQueue audio)
-    {
-        if (LastMorphBallEyeSoundEffect is { } sound)
-            audio.QueueEnemySound(sound, maximumQueued: 6);
+        RunMorphBallEyeMain(morphBallEyeBodySpawnSettings, place, morphBallEyeEnemyState, frame.Samus);
     }
 }

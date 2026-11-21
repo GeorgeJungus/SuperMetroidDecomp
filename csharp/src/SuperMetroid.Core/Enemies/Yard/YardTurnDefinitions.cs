@@ -1,48 +1,34 @@
 namespace SuperMetroid.Core.Enemies.Yard;
 
-/// <summary>Compiled turn geometry and callback metadata for the Maridia Yard.</summary>
+/// <summary>The Maridia Yard's turn geometry and behaviour.</summary>
 internal static class YardTurnDefinitions
 {
     /// <summary>
-    /// Selects the record used by the native movement dispatcher at
-    /// <c>$A3:CFA6-$A3:CFFF</c>. Only the four horizontal crawling states have a
-    /// transition-disabled alternative. Ordinary turns look seven pixels along motion;
-    /// disabled turns use zero lookahead and the corresponding vertical crawl callbacks.
-    /// This directly dispatches the native $CCE2-$CD41 turn records by movement state.
+    /// The corner lookahead and turn animations for each way the Yard crawls. Ordinary turns look seven pixels along
+    /// motion.
     /// </summary>
-    internal static YardTurnDefinition ForMovement(
-        YardMovementFunction movement,
-        bool transitionDisabled) => movement switch
+    internal static readonly Dictionary<YardDirection, YardTurnDefinition> Turns = new()
     {
-        YardMovementFunction.CrawlingUpsideUpMovingLeft =>
-            transitionDisabled ? new(new(0, 0), YardProgram.CrawlingUpsideLeftMovingDown,
-            YardProgram.CrawlingUpsideRightMovingUp) : new(new(-7, 0), YardProgram.OutsideTurnUpsideUpMovingLeft,
-            YardProgram.InsideTurnUpsideUpMovingLeft),
-        YardMovementFunction.CrawlingUpsideLeftMovingDown => new(new(0, 7), YardProgram.OutsideTurnUpsideLeftMovingDown,
-            YardProgram.InsideTurnUpsideLeftMovingDown),
-        YardMovementFunction.CrawlingUpsideDownMovingRight =>
-            transitionDisabled ? new(new(0, 0), YardProgram.CrawlingUpsideRightMovingUp,
-            YardProgram.CrawlingUpsideLeftMovingDown) : new(new(7, 0), YardProgram.OutsideTurnUpsideDownMovingRight,
-            YardProgram.InsideTurnUpsideDownMovingRight),
-        YardMovementFunction.CrawlingUpsideRightMovingUp => new(new(0, -7), YardProgram.OutsideTurnUpsideRightMovingUp,
-            YardProgram.InsideTurnUpsideRightMovingUp),
-        YardMovementFunction.CrawlingUpsideUpMovingRight =>
-            transitionDisabled ? new(new(0, 0), YardProgram.CrawlingUpsideRightMovingDown,
-            YardProgram.CrawlingUpsideLeftMovingUp) : new(new(7, 0), YardProgram.OutsideTurnUpsideUpMovingRight,
-            YardProgram.InsideTurnUpsideUpMovingRight),
-        YardMovementFunction.CrawlingUpsideRightMovingDown => new(new(0, 7), YardProgram.OutsideTurnUpsideRightMovingDown,
-            YardProgram.InsideTurnUpsideRightMovingDown),
-        YardMovementFunction.CrawlingUpsideDownMovingLeft =>
-            transitionDisabled ? new(new(0, 0), YardProgram.CrawlingUpsideLeftMovingUp,
-            YardProgram.CrawlingUpsideRightMovingDown) : new(new(-7, 0), YardProgram.OutsideTurnUpsideDownMovingLeft,
-            YardProgram.InsideTurnUpsideDownMovingLeft),
-        YardMovementFunction.CrawlingUpsideLeftMovingUp => new(new(0, -7), YardProgram.OutsideTurnUpsideLeftMovingUp,
-            YardProgram.InsideTurnUpsideLeftMovingUp),
-        YardMovementFunction.InstructionPending or
-            YardMovementFunction.Hiding or
-            YardMovementFunction.Airborne => throw new InvalidDataException(
-            $"Yard crawl function $A3:{(ushort)movement:X4} has no turn definition."),
-        _ => throw new InvalidDataException(
-            $"Yard crawl function $A3:{(ushort)movement:X4} has no turn definition."),
+        [YardDirection.OnFloorMovingLeft] = new(new(-7, 0), YardSegment.OutsideTurnOnFloorMovingLeft, YardSegment.InsideTurnOnFloorMovingLeft),
+        [YardDirection.OnRightWallMovingDown] = new(new(0, 7), YardSegment.OutsideTurnOnRightWallMovingDown, YardSegment.InsideTurnOnRightWallMovingDown),
+        [YardDirection.OnCeilingMovingRight] = new(new(7, 0), YardSegment.OutsideTurnOnCeilingMovingRight, YardSegment.InsideTurnOnCeilingMovingRight),
+        [YardDirection.OnLeftWallMovingUp] = new(new(0, -7), YardSegment.OutsideTurnOnLeftWallMovingUp, YardSegment.InsideTurnOnLeftWallMovingUp),
+        [YardDirection.OnFloorMovingRight] = new(new(7, 0), YardSegment.OutsideTurnOnFloorMovingRight, YardSegment.InsideTurnOnFloorMovingRight),
+        [YardDirection.OnLeftWallMovingDown] = new(new(0, 7), YardSegment.OutsideTurnOnLeftWallMovingDown, YardSegment.InsideTurnOnLeftWallMovingDown),
+        [YardDirection.OnCeilingMovingLeft] = new(new(-7, 0), YardSegment.OutsideTurnOnCeilingMovingLeft, YardSegment.InsideTurnOnCeilingMovingLeft),
+        [YardDirection.OnRightWallMovingUp] = new(new(0, -7), YardSegment.OutsideTurnOnRightWallMovingUp, YardSegment.InsideTurnOnRightWallMovingUp),
+    };
+
+    /// <summary>
+    /// How the four crawls along a floor or ceiling continue while the Yard's turns are suppressed, which the crawls along
+    /// a wall do not have (#2572): with no lookahead, at the crawl along a wall each continues at when its surface ends or
+    /// when it meets one.
+    /// </summary>
+    internal static readonly Dictionary<YardDirection, YardSuppressedCrawl> SuppressedCrawls = new()
+    {
+        [YardDirection.OnFloorMovingLeft] = new(YardSegment.CrawlingOnRightWallMovingDown, YardSegment.CrawlingOnLeftWallMovingUp),
+        [YardDirection.OnCeilingMovingRight] = new(YardSegment.CrawlingOnLeftWallMovingUp, YardSegment.CrawlingOnRightWallMovingDown),
+        [YardDirection.OnFloorMovingRight] = new(YardSegment.CrawlingOnLeftWallMovingDown, YardSegment.CrawlingOnRightWallMovingUp),
+        [YardDirection.OnCeilingMovingLeft] = new(YardSegment.CrawlingOnRightWallMovingUp, YardSegment.CrawlingOnLeftWallMovingDown),
     };
 }

@@ -1,7 +1,8 @@
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rendering;
-using System.Collections.Immutable;
+using SuperMetroid.AssetExtraction.Artwork;
 
+using SuperMetroid.AssetExtraction.Video;
 namespace SuperMetroid.Core.Assets;
 
 /// <summary>
@@ -13,13 +14,15 @@ namespace SuperMetroid.Core.Assets;
 internal readonly record struct PlacedSpritePart(SpriteArtworkId Artwork, SpriteScreenPart Part)
 {
     /// <summary>Every part of <paramref name="draws"/>, frontmost first.</summary>
-    internal static PlacedSpritePart[] Of(ImmutableArray<SpriteDraw> draws)
+    internal static PlacedSpritePart[] Of(IEnumerable<SpriteDraw> draws)
     {
         var parts = new List<PlacedSpritePart>();
         foreach (SpriteDraw draw in draws)
         {
-            for (int index = 0; index < draw.Frame.Parts.Length; index++)
-                parts.Add(new(draw.Artwork.Id, draw.Place(index)));
+            // A whole pre-coloured frame stands for the parts of the composition it was composed from.
+            CharacterSpriteDraw character = SuperMetroid.TestSupport.RepositoryInstallation.Verification.SheetFrameSources.CharacterDraw(draw);
+            for (int index = 0; index < character.Frame.Parts.Length; index++)
+                parts.Add(new(character.Artwork.Id, character.Place(index)));
         }
         return [.. parts];
     }
@@ -36,7 +39,7 @@ internal readonly record struct PlacedSpritePart(SpriteArtworkId Artwork, Sprite
         {
             OamEntry entry = oam.GetEntry(index);
             int x = entry.Position.X >= 256 ? entry.Position.X - 512 : entry.Position.X;
-            int y = entry.Position.Y >= SnesPpuLayout.ScreenHeightPixels ? entry.Position.Y - 256 : entry.Position.Y;
+            int y = entry.Position.Y >= ScreenGeometry.ScreenHeightPixels ? entry.Position.Y - 256 : entry.Position.Y;
             parts[index] = new(artwork, new SpriteScreenPart(new Offset16<ScreenPixels>((short)x, (short)y),
                 entry.IsLarge ? sizes.Large : sizes.Small, entry.TileNumber, entry.FlipX, entry.FlipY, entry.Palette, entry.Priority));
         }
@@ -47,6 +50,13 @@ internal readonly record struct PlacedSpritePart(SpriteArtworkId Artwork, Sprite
     /// The parts a frontend screen's finalized OAM shows once captured, converted as <see cref="ObjCharacterImage"/>
     /// converts it. Parts name characters, so the conversion reads no character pixels.
     /// </summary>
-    internal static PlacedSpritePart[] OfOam(OamBuffer oam, int objectSelection) =>
-        Of(ObjCharacterImageConstants.Draws(oam, new SnesVram(), objectSelection));
+    internal static PlacedSpritePart[] OfOam(OamBuffer oam, int objectSelection)
+    {
+        if (ObjCharacterImageConstants.Composition(oam, new SnesVram(), objectSelection) is not { } composition)
+            return [];
+        var parts = new PlacedSpritePart[composition.Frame.Parts.Length];
+        for (int index = 0; index < parts.Length; index++)
+            parts[index] = new(composition.Artwork.Id, composition.Place(index));
+        return parts;
+    }
 }

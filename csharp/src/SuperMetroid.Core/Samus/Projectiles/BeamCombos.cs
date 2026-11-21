@@ -2,395 +2,496 @@ using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Samus.Poses;
 namespace SuperMetroid.Core.Samus.Projectiles;
 
-/// <summary>Beam combination attacks (charge plus special weapon): activation, and the ice, plasma, spazer and wave combo steps with the Spacetime palette copy tail.</summary>
+/// <summary>Beam combination attacks (charge plus special weapon): activation, and the ice, plasma, spazer and wave
+/// combo steps with the Spacetime shot's change to saved progress.</summary>
 internal sealed class BeamCombos
 {
-    /// <summary>Clears expired combo slots through the same projectile lifecycle as ordinary beams.</summary>
+    /// <summary>Ends expired special attack particles through the same projectile lifecycle as ordinary beams.</summary>
     private readonly ProjectileAnimation _animation;
     /// <summary>Resets Samus's charge flare while combo particles control shared firing state.</summary>
     private readonly BeamChargeState _charge;
-    /// <summary>Holds the four projectile slots populated together when a special beam attack starts.</summary>
-    private readonly ProjectileSlotTable _slotTable;
-    /// <summary>Spawns periodic Wave and other combo trails from their live particle slots.</summary>
+    /// <summary>The shot pool whose first places a special beam attack's particles take together.</summary>
+    private readonly SamusShotPool _pool;
+    /// <summary>Spawns periodic Wave and other special attack trails from their live particles.</summary>
     private readonly ProjectileTrails _trails;
+    /// <summary>What the Spacetime shot changes in saved progress.</summary>
+    private readonly SpaceTimeProgressionOverwrite<SamusProjectileSegmentBeat, ProgressionOverwrite> _spaceTimeOverwrite;
 
     /// <summary>Connects special beam activation and particle updates to shared projectile, charge, and trail owners.</summary>
-    internal BeamCombos(ProjectileAnimation animation, BeamChargeState charge, ProjectileSlotTable slotTable, ProjectileTrails trails)
+    internal BeamCombos(ProjectileAnimation animation, BeamChargeState charge, SamusShotPool pool, ProjectileTrails trails,
+        SpaceTimeProgressionOverwrite<SamusProjectileSegmentBeat, ProgressionOverwrite> spaceTimeOverwrite)
     {
         _animation = animation;
         _charge = charge;
-        _slotTable = slotTable;
+        _pool = pool;
         _trails = trails;
+        _spaceTimeOverwrite = Ensure.NotNull(spaceTimeOverwrite);
     }
     /// <summary>
-    /// Angle step the Ice and Plasma special attacks add to every orbiting slot's angle each update: four, or minus
-    /// four when a left-facing Samus starts the attack; activation also stores four for Wave and zero for Spazer,
-    /// which never read it. Each slot keeps only the low byte of angle plus step, so minus four turns the 256-step
-    /// angle the opposite way by the same four steps.
-    /// </summary>
-    public int ComboState { get; internal set; }
-
-    /// <summary>
-    /// FireSBA ($90:CCC0): debit the selected beam cost before attempting its family.
+    /// Fires the special beam attack: debit the selected beam cost before attempting its family.
     /// This is the allocation boundary; the normal producer must call it only after
-    /// charge/input eligibility, and particles require their own pre-instruction updates.
+    /// charge/input eligibility, and particles run their own behaviours.
     /// </summary>
     internal bool TryActivateCombo(SamusState samus,
-        SamusBombProjectileSystem shared, out ushort sound)
+        SamusBombProjectileSystem shared, out SoundEffectId? sound)
     {
         Ensure.NotNull(samus);
         Ensure.NotNull(shared);
-        sound = 0;
+        sound = null;
         if (samus.SelectedHudItem != HudItem.PowerBomb) return false;
-        SamusBeamCombination beam = new SamusBeamLoadoutWord(samus.EquippedBeams).LowNibbleCombination;
-        if (!beam.IsRetail)
-            throw new NotSupportedException("Out-of-table Spazer/Plasma combo dispatcher requires emulated ROM execution.");
-        int remaining = samus.PowerBombs - SamusComboMechanicsDefinitions.GetPowerBombCost(beam);
+        SamusBeamCombination beam = SamusBeamCombinations.Of(samus.EquippedBeams);
+        // A Spazer and Plasma combination has no special attack of its own: the game reads past the attacks into the
+        // angles the Ice and Plasma attacks start their particles at. Read as places to continue the attack, those angles lead into the game's live state, so the
+        // game executes that state as code, which only full memory and processor emulation could reproduce: the
+        // attack is rejected under the emulation scope limit (#1500).
+        if (!beam.CanBeEquipped)
+            throw new NotSupportedException(
+                "A Spazer and Plasma special attack runs the game's live state as code; reproducing it needs full memory " +
+                "and processor emulation, which is outside the emulation scope limit (#1500).");
+        int remaining = samus.PowerBombs - SamusComboMechanics.GetPowerBombCost(beam);
         samus.PowerBombs = remaining < 0 ? 0 : remaining;
-        SamusComboKind? combo = SamusComboMechanicsDefinitions.ComboKind(beam);
-        // A live Ice or Plasma combo is not restarted.
-        bool activated = combo is not null &&
-            !(combo == SamusComboKind.Ice && _slotTable.Slots[0].PreInstruction is SamusProjectilePreInstruction.IceCombo or SamusProjectilePreInstruction.IceComboOutward ||
-              combo == SamusComboKind.Plasma && _slotTable.Slots[0].PreInstruction == SamusProjectilePreInstruction.PlasmaCombo);
-        if (activated && combo is SamusComboKind kind)
+        SamusComboKind? combo = SamusComboMechanics.ComboKind(beam);
+        // The attack starts once the charge completes. Every particle of a running attack clears the charge on each of
+        // its updates, and the charge grows while the particles stand still only under the X-ray once the run button is
+        // released, which ends the X-ray within a few updates; so the charge completes only after the last attack's
+        // particles have all ended. A particle still orbiting would be replaced like any shot in Samus's first places.
+        bool activated = combo is not null;
+        if (combo is SamusComboKind kind)
         {
-            for (int i = 3; i >= 0; i--)
+            // The attack's particles replace the shots Samus has in her first places (SpecialAttackReplacesFirstShots),
+            // and each plays its part.
+            IReadOnlyList<SpecialAttackReplacesFirstShots.ParticleShot<SpecialAttackParticle, SamusProjectileOccupant>> particles =
+                SpecialAttackReplacesFirstShots.ParticleShots(SpecialAttackParticleDefinitions.InPlaceOrder, part => part.ShotPlace,
+                    part => OccupyComboShot(_pool, part.ShotPlace, ParticleType(kind, part, beam), ParticleShotKind(kind, part, beam)));
+            // The Ice and Plasma particles turn round Samus by OrbitTurnOn each update, or by OrbitTurnBack (a full circle
+            // less as much) when a left-facing Samus starts the attack, which carries them the opposite way by as much.
+            TrigonometryAngle orbitTurn = SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Right)
+                ? BeamComboDefinitions.OrbitTurnOn
+                : BeamComboDefinitions.OrbitTurnBack;
+            foreach ((SpecialAttackParticle part, SamusProjectileOccupant held) in particles)
             {
-                var slot = _slotTable.Slots[i];
-                slot.Type = (ushort)((samus.EquippedBeams & SamusProjectileTypeWord.EquippedBeamBits).ToNativeWord() | SamusComboRomData.ProjectileTag);
-                slot.Direction = kind == SamusComboKind.Spazer ? (ushort)5 : (ushort)0;
-                slot.PreInstruction = kind switch
+                SamusProjectile shot = held.Projectile;
+                BeamComboShotKind shotKind = ParticleShotKind(kind, part, beam);
+                held.PicturedBeams = beam;
+                held.Direction = kind == SamusComboKind.Spazer ? SamusProjectileDirection.DownFacingLeft : SamusProjectileDirection.UpFacingRight;
+                switch (kind)
                 {
-                    SamusComboKind.Wave => SamusProjectilePreInstruction.WaveCombo,
-                    SamusComboKind.Ice => SamusProjectilePreInstruction.IceCombo,
-                    SamusComboKind.Spazer => SamusProjectilePreInstruction.SpazerCombo,
-                    SamusComboKind.Plasma => SamusProjectilePreInstruction.PlasmaCombo,
-                    _ => throw new InvalidOperationException($"Undefined combo {kind}."),
-                };
-                if (kind != SamusComboKind.Plasma) slot.TrailTimer = NativeCountdown.FromRaw(kind == SamusComboKind.Spazer && i < 2 ? (ushort)0 : (ushort)4);
-                slot.Variable = kind is SamusComboKind.Ice or SamusComboKind.Plasma
-                    ? SamusComboMechanicsDefinitions.GetOriginAngle(i)
-                    : (ushort)0;
-                if (kind is SamusComboKind.Wave or SamusComboKind.Spazer)
-                {
-                    slot.Position = slot.Position.WithFractionX(0).WithFractionY(0);
-                    slot.Velocity = slot.Velocity.WithX(SnesSignedEightEight.FromSignedRaw(kind == SamusComboKind.Wave ? (short)0 : (short)40));
+                    case SamusComboKind.Wave:
+                        held.Install(SamusShotBehaviors.WaveSpecialAttack, new WaveParticleState(part));
+                        break;
+                    case SamusComboKind.Ice:
+                        held.Install(SamusShotBehaviors.IceSpecialAttackInward, new IceParticleState(part, orbitTurn));
+                        break;
+                    case SamusComboKind.Spazer:
+                        // Each Spazer beam particle pairs with the other particle that turns its way, whose place the
+                        // attack already holds.
+                        SamusProjectile partner = particles.Single(other => !ReferenceEquals(other.Shot, held) &&
+                            other.Part.SpazerTurn == part.SpazerTurn).Shot.Projectile;
+                        held.Install(SamusShotBehaviors.SpazerSpecialAttack,
+                            new SpazerParticleState(part, SpazerTurn(part.SpazerTurn, BeamComboDefinitions.SpazerCirclingTurn), partner));
+                        break;
+                    case SamusComboKind.Plasma:
+                        held.Install(SamusShotBehaviors.PlasmaSpecialAttack, new PlasmaParticleState(part, orbitTurn));
+                        break;
+                    default:
+                        throw new InvalidOperationException($"Undefined combo {kind}.");
                 }
-                if (kind == SamusComboKind.Spazer) slot.AuxiliaryPhase = SpazerComboPhase.Circling;
-                if (kind == SamusComboKind.Plasma) slot.Velocity = slot.Velocity.WithX(SnesSignedEightEight.FromSignedRaw(40));
-                slot.Velocity = slot.Velocity.WithY(SnesSignedEightEight.FromSignedRaw(kind is SamusComboKind.Wave or SamusComboKind.Ice ? (short)600
-                    : kind == SamusComboKind.Spazer ? (short)((i & 1) == 0 ? 4 : -4) : (short)0));
+                // Every particle but a Plasma ring leaves trails, the Spazer beam pair only once the attack falls
+                // (SpazerParticleState.LeavesTrails), which starts its countdown then.
+                if (kind is SamusComboKind.Wave or SamusComboKind.Ice || (kind == SamusComboKind.Spazer && part.SpazerTrail))
+                    held.Trail = UpdateCountdown.Lasting(ProjectileTimingDefinitions.TrailInterval);
+                if (kind is SamusComboKind.Wave or SamusComboKind.Spazer)
+                    held.Position = shot.Position.WithoutFractions();
                 if (kind == SamusComboKind.Wave)
                 {
-                    slot.Position = slot.Position.WithWhole(new(unchecked((ushort)(samus.Position.X.Whole + (i < 2 ? 128 : -128))), unchecked((ushort)(samus.Position.Y.Whole + (i is 0 or 3 ? 128 : -128)))));
+                    // A Wave particle starts its wave start away from Samus on each axis, so near the room's top or left edge it
+                    // starts above or left of the room's origin, a place OffRoomPlaces gives it.
+                    held.Position = shot.Position.WithWhole(new(OffRoomPlaces.Place(samus.Position.X.Whole + part.WaveStart.X), OffRoomPlaces.Place(samus.Position.Y.Whole + part.WaveStart.Y)));
                 }
-                if (kind == SamusComboKind.Spazer && i >= 2) slot.Type = SamusComboRomData.SpazerTrailType;
-                InitializeComboData(slot, kind == SamusComboKind.Ice ? BeamComboData.Charged
-                    : kind == SamusComboKind.Spazer && i >= 2 ? BeamComboData.Echo : BeamComboData.Combo);
+                StartComboShot(held, shotKind);
             }
-            _slotTable.ProjectileCounter = 4;
-            shared.SetSharedCooldown(SamusProjectileCooldownDefinitions.ReadByte(SamusProjectileRomData.Beams.UnchargedCooldowns + (_slotTable.Slots[0].Type & 63)));
-            ComboState = kind == SamusComboKind.Spazer ? 0
-                : kind == SamusComboKind.Wave || SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Right) ? 4 : -4;
-            sound = kind switch
-            {
-                SamusComboKind.Wave => 40,
-                SamusComboKind.Ice => 35,
-                SamusComboKind.Spazer => 37,
-                SamusComboKind.Plasma => 39,
-                _ => throw new InvalidOperationException($"Undefined combo {kind}."),
-            };
+            _pool.ShotCount.CountSpecialAttack(particles.Count);
+            // The attack waits the cooldown of its first place's projectile: the combination's charged shot.
+            shared.SetSharedCooldown(SamusProjectileCooldowns.Read(beam, BeamShotCooldowns.Shot.Charged));
+            sound = BeamComboDefinitions.ActivationSounds.TryGetValue(kind, out SoundEffectId? activationSound)
+                ? activationSound
+                : throw new InvalidOperationException($"Undefined combo {kind}.");
         }
         if (samus.PowerBombs == 0)
-            samus.SelectedHudItem = samus.AutoCancelHudItemIndex = HudItem.Beam;
+            samus.SelectedHudItem = HudItem.Beam;
+            samus.AutoCancelledItem = null;
         return activated;
     }
 
-    /// <summary>Selects damage and instruction data from the charged, combo, or Spazer echo tables and initializes its first frame.</summary>
-    internal static void InitializeComboData(SamusProjectileSlot slot, BeamComboData comboData)
+    /// <summary>The projectile whose damage and animation a particle of <paramref name="type"/> takes as the charged beam, the special attack or the Spazer echo.</summary>
+    private static SamusProjectileKind ComboShotKind(SamusProjectileType type, BeamComboShotKind shotKind) => shotKind switch
     {
-        bool echo = comboData == BeamComboData.Echo;
-        int table = comboData == BeamComboData.Charged ? SamusProjectileRomData.Beams.ChargedDataPointers :
-            echo ? SamusComboRomData.EchoDataPointers : SamusComboRomData.DataPointers;
-        int index = echo ? (byte)slot.Type - 34 : slot.Type & 15;
-        int data = SamusProjectileRomData.Banks.Projectile | SamusProjectileSelectionDefinitions.ReadWord(table + index * 2);
-        slot.Damage = SamusProjectileDamageDefinitions.Read(data);
-        if (unchecked((short)slot.Damage) < 0) throw new InvalidDataException("Negative native combo projectile damage.");
-        SamusProjectileProgram? program = SamusProjectileHeaderDefinitions.Program((ushort)data, comboData != BeamComboData.Combo ? slot.Direction & 15 : 0);
-        slot.Cursor = SamusProjectilePrograms.Start(program);
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        if (comboData == BeamComboData.Charged)
-            slot.Radius = SamusProjectilePrograms.InitialRadius(program);
+        BeamComboShotKind.ChargedShot => SamusProjectileSelection.BeamShot(type.BeamCombination, charged: true),
+        BeamComboShotKind.EchoShot echo => SamusProjectileSelection.Echo(echo.Echo),
+        BeamComboShotKind.ComboShot combo => combo.Particles,
+        _ => throw new ArgumentOutOfRangeException(nameof(shotKind), shotKind, "Undefined combo shot kind."),
+    };
+
+    /// <summary>
+    /// Takes <paramref name="place"/> of <paramref name="pool"/>, ending the shot there, with a particle of
+    /// <paramref name="type"/> dealing the damage of the charged beam, the special attack or the Spazer echo it plays.
+    /// </summary>
+    internal static SamusProjectileOccupant OccupyComboShot(SamusShotPool pool, int place, SamusProjectileType type, BeamComboShotKind shotKind) =>
+        Ensure.NotNull(pool).Occupy(place, type, SamusProjectileDamage.Read(ComboShotKind(type, shotKind)));
+
+    /// <summary>
+    /// What a special attack's particle playing <paramref name="part"/> is: a Spazer attack's trailing particle is the Spazer
+    /// echo from the start, and every other particle is the combination's charged beam.
+    /// </summary>
+    private static SamusProjectileType ParticleType(SamusComboKind kind, SpecialAttackParticle part, SamusBeamCombination beam) =>
+        kind == SamusComboKind.Spazer && part.SpazerTrail
+            ? SamusProjectileType.EchoOf(SamusBeamEcho.SpazerComboTrail)
+            : SamusProjectileType.Beam(beam, charged: true);
+
+    /// <summary>
+    /// Which projectile a special attack's particle playing <paramref name="part"/> deals the damage and plays the animation
+    /// of: the charged beam for an Ice attack, the Spazer echo for a Spazer attack's trailing particle, and the attack's own
+    /// otherwise.
+    /// </summary>
+    private static BeamComboShotKind ParticleShotKind(SamusComboKind kind, SpecialAttackParticle part, SamusBeamCombination beam) =>
+        kind == SamusComboKind.Ice ? BeamComboShotKind.Charged
+        : kind == SamusComboKind.Spazer && part.SpazerTrail ? new BeamComboShotKind.EchoShot(SamusBeamEcho.SpazerComboTrail)
+        : new BeamComboShotKind.ComboShot(SamusProjectileSelection.SpecialAttackParticles(beam));
+
+    /// <summary>Gives a particle the damage and animation of the charged beam, the special attack or the Spazer echo, and starts its first frame.</summary>
+    private static void InitializeComboShot(SamusProjectileOccupant held, BeamComboShotKind shotKind)
+    {
+        held.Damage = SamusProjectileDamage.Read(ComboShotKind(held.Type, shotKind));
+        StartComboShot(held, shotKind);
     }
-    /// <summary>Runs $90:CF09/$CF7A for one Ice combo slot and returns its optional library-one sound request.</summary>
-    internal ushort StepIceCombo(SamusState samus,
-        SamusProjectileSlot slot, SamusBombProjectileSystem shared, Position16<RoomPixels> camera)
+
+    /// <summary>Starts a particle's animation as the charged beam, the special attack or the Spazer echo, from its first frame.</summary>
+    internal static void StartComboShot(SamusProjectileOccupant held, BeamComboShotKind shotKind)
     {
-        bool outward = slot.PreInstruction == SamusProjectilePreInstruction.IceComboOutward;
-        if (!outward && slot.PreInstruction != SamusProjectilePreInstruction.IceCombo)
-            throw new InvalidOperationException("Ice combo update requires its own pre-instruction.");
-        if ((slot.Direction & SamusProjectileDirectionWord.LifecycleBits) != 0)
+        SamusProjectile shot = held.Projectile;
+        SamusProjectileKind projectileKind = ComboShotKind(held.Type, shotKind);
+        SamusProjectileSegment segment = shotKind is BeamComboShotKind.ComboShot
+            ? SamusProjectileKinds.SoleAnimation(projectileKind)
+            : SamusProjectileKinds.Animation(projectileKind, shot.Direction);
+        held.Animation = SamusProjectilePlayback.Start(segment);
+        if (shotKind is BeamComboShotKind.ChargedShot)
+            held.Radius = SamusProjectilePlayback.InitialRadius(segment);
+    }
+
+    /// <summary>
+    /// Runs one update of an Ice special attack particle orbiting Samus, and returns its optional Samus-library sound
+    /// request: the attack's end sound when it is spent, or when its lifetime ends and it turns outward to spread.
+    /// </summary>
+    internal SoundEffectId? StepIceOrbit(SamusState samus, SamusProjectileOccupant held, IceParticleState ice, SamusBombProjectileSystem shared)
+    {
+        SamusProjectile shot = held.Projectile;
+        if (shot.IsSpent)
         {
-            _animation.ClearProjectile(slot);
-            return outward ? (ushort)0 : (ushort)36;
+            _animation.ClearProjectile(shot);
+            return SamusSound.IceSpecialAttackEnd;
         }
-        ushort oldTimer = slot.TrailTimer.RawValue;
-        slot.TrailTimer = NativeCountdown.FromRaw(unchecked((ushort)(oldTimer - 1)));
-        if (oldTimer == 1)
+        StepTrail(held);
+        Offset16<RoomPixels> orbit = SamusComboMechanics.GetSineOffset(ice.Angle, ice.Radius);
+        // An Ice particle circles Samus at its orbit radius, further than her centre lies from a wall at the room's left edge, so
+        // it passes left of the room's origin there, and above it where the room is open at the top, places
+        // OffRoomPlaces gives it.
+        held.Position = OffRoomPlaces.WithWholeX(shot.Position, samus.Position.X.Whole + orbit.X);
+        held.Position = OffRoomPlaces.WithWholeY(shot.Position, samus.Position.Y.Whole + orbit.Y);
+        ice.Turn();
+        SoundEffectId? sound = null;
+        if (ice.Lifetime.Count())
         {
-            slot.TrailTimer = NativeCountdown.Start(4);
-            _trails.SpawnTrail(slot);
+            held.Install(SamusShotBehaviors.IceSpecialAttackOutward, ice);
+            ice.Radius = BeamComboDefinitions.IceSpreadStartRadius;
+            sound = SamusSound.IceSpecialAttackEnd;
         }
-        ushort distance = outward ? unchecked((ushort)slot.Velocity.X.SignedRawValue) : (ushort)32;
-        var (x, y) = SamusComboMechanicsDefinitions.GetSineOffset(checked(new SnesByteAngle(unchecked((byte)((ushort)slot.Variable)))), distance);
-        slot.Position = slot.Position.WithWholeX(unchecked((ushort)(samus.Position.X.Whole + x)));
-        if (outward && (unchecked((short)(slot.Position.X.Whole - camera.X + 32)) < 0 ||
-                        unchecked((short)(slot.Position.X.Whole - camera.X - 288)) >= 0))
-        {
-            _animation.ClearProjectile(slot);
-            return 0;
-        }
-        slot.Position = slot.Position.WithWholeY(unchecked((ushort)(samus.Position.Y.Whole + y)));
-        if (outward && (unchecked((short)(slot.Position.Y.Whole - camera.Y - 16)) < 0 ||
-                        unchecked((short)(slot.Position.Y.Whole - camera.Y - 256)) >= 0))
-        {
-            _animation.ClearProjectile(slot);
-            return 0;
-        }
-        slot.Variable = unchecked((byte)(slot.Variable + ComboState));
-        ushort sound = 0;
-        if (outward)
-            slot.Velocity = slot.Velocity.WithX(SnesSignedEightEight.FromSignedRaw(unchecked((byte)(slot.Velocity.X.SignedRawValue + 8))));
-        else
-        {
-            short oldLifetime = slot.Velocity.Y.SignedRawValue;
-            slot.Velocity = slot.Velocity.WithY(SnesSignedEightEight.FromSignedRaw(unchecked((short)(oldLifetime - 1))));
-            if (oldLifetime == 1)
-            {
-                slot.PreInstruction = SamusProjectilePreInstruction.IceComboOutward;
-                slot.Velocity = slot.Velocity.WithX(SnesSignedEightEight.FromSignedRaw(40));
-                sound = 36;
-            }
-        }
-        shared.SetSharedCooldown(2);
-        _charge.FlareCounter = 0;
+        shared.SetSharedCooldown(SamusProjectileCooldownDefinitions.SpecialAttackHold);
+        _charge.ClearCount();
         return sound;
     }
-    /// <summary>Original $90:D793 Plasma ring update; phase is stored in the slot's native Y-speed word.</summary>
-    internal void StepPlasmaCombo(SamusState samus,
-        SamusProjectileSlot slot, SamusBombProjectileSystem shared, Position16<RoomPixels> camera)
+
+    /// <summary>
+    /// Runs one update of an Ice special attack particle spreading outward round Samus, its circle growing, until it leaves
+    /// the view; it makes no sound.
+    /// </summary>
+    internal void StepIceSpread(SamusState samus, SamusProjectileOccupant held, IceParticleState ice, SamusBombProjectileSystem shared, Position16<RoomPixels> camera)
     {
-        if (slot.PreInstruction != SamusProjectilePreInstruction.PlasmaCombo)
-            throw new InvalidOperationException("Plasma update requires its own pre-instruction.");
-        if ((slot.Direction & SamusProjectileDirectionWord.LifecycleBits) != 0)
+        SamusProjectile shot = held.Projectile;
+        if (shot.IsSpent)
         {
-            _animation.ClearProjectile(slot);
+            _animation.ClearProjectile(shot);
             return;
         }
-        shared.SetSharedCooldown(2);
-        _charge.FlareCounter = 0;
-        var (x, y) = SamusComboMechanicsDefinitions.GetSineOffset(
-            checked(new SnesByteAngle(unchecked((byte)((ushort)slot.Variable)))), unchecked((ushort)slot.Velocity.X.SignedRawValue));
-        slot.Position = slot.Position.WithWhole(new(unchecked((ushort)(x + samus.Position.X.Whole)), unchecked((ushort)(y + samus.Position.Y.Whole))));
-        slot.Variable = unchecked((byte)(slot.Variable + ComboState));
-        switch (slot.Velocity.Y.SignedRawValue)
+        StepTrail(held);
+        Offset16<RoomPixels> orbit = SamusComboMechanics.GetSineOffset(ice.Angle, ice.Radius);
+        // The spreading circle grows until its particles leave the view, so beside the room's top or left edge they pass
+        // above or left of the room's origin first, places OffRoomPlaces gives them.
+        held.Position = OffRoomPlaces.WithWholeX(shot.Position, samus.Position.X.Whole + orbit.X);
+        if (LeftViewHorizontally(held, camera))
         {
-            case 0:
-                slot.Velocity = slot.Velocity.WithX(SnesSignedEightEight.FromSignedRaw(unchecked((byte)(slot.Velocity.X.SignedRawValue + SamusComboRomData.PlasmaRadiusStep))));
-                if (slot.Velocity.X.SignedRawValue >= SamusComboRomData.PlasmaOuterRadius) slot.Velocity = slot.Velocity.WithY(SnesSignedEightEight.FromSignedRaw(1));
+            _animation.ClearProjectile(shot);
+            return;
+        }
+        held.Position = OffRoomPlaces.WithWholeY(shot.Position, samus.Position.Y.Whole + orbit.Y);
+        if (LeftViewVertically(held, camera))
+        {
+            _animation.ClearProjectile(shot);
+            return;
+        }
+        ice.Turn();
+        ice.Radius = ComboRingCollapse.Grown(ice.Radius, BeamComboDefinitions.IceSpreadRadiusStep);
+        shared.SetSharedCooldown(SamusProjectileCooldownDefinitions.SpecialAttackHold);
+        _charge.ClearCount();
+    }
+
+    /// <summary>Counts down a particle's trail countdown, and spawns a trail behind it and starts the countdown again when it runs out.</summary>
+    private void StepTrail(SamusProjectileOccupant held)
+    {
+        SamusProjectile shot = held.Projectile;
+        if (shot.CountsDownToTrail(ProjectileTimingDefinitions.TrailInterval))
+            _trails.SpawnTrail(held);
+    }
+
+    /// <summary>
+    /// Whether a special attack particle has flown out of the view sideways: more than its margin left of the view's left
+    /// edge, or its reach or more right of it. A particle circles Samus within a ring's largest radius, so it stays within
+    /// a room's breadth of the view and its distance from the view's edge is an ordinary one.
+    /// </summary>
+    private static bool LeftViewHorizontally(SamusProjectileOccupant held, Position16<RoomPixels> camera)
+    {
+        SamusProjectile shot = held.Projectile;
+        return CameraPastRoomEdge.FromCamera(shot.Position.X.Whole, camera.X) is
+            < -BeamComboDefinitions.ViewLeftMargin or >= BeamComboDefinitions.ViewRightReach;
+    }
+
+    /// <summary>
+    /// Whether a special attack particle has flown out of the view up or down: above its top reach below the view's top
+    /// edge, or at its bottom reach or below.
+    /// </summary>
+    private static bool LeftViewVertically(SamusProjectileOccupant held, Position16<RoomPixels> camera)
+    {
+        SamusProjectile shot = held.Projectile;
+        return CameraPastRoomEdge.FromCamera(shot.Position.Y.Whole, camera.Y) is
+            < BeamComboDefinitions.ViewTopReach or >= BeamComboDefinitions.ViewBottomReach;
+    }
+
+    /// <summary>The Plasma ring update: the ring grows, shrinks and grows again by its phase.</summary>
+    internal void StepPlasmaCombo(SamusState samus,
+        SamusProjectileOccupant held, PlasmaParticleState ring, SamusBombProjectileSystem shared, Position16<RoomPixels> camera)
+    {
+        SamusProjectile shot = held.Projectile;
+        if (shot.IsSpent)
+        {
+            _animation.ClearProjectile(shot);
+            return;
+        }
+        shared.SetSharedCooldown(SamusProjectileCooldownDefinitions.SpecialAttackHold);
+        _charge.ClearCount();
+        Offset16<RoomPixels> orbit = SamusComboMechanics.GetSineOffset(ring.Angle, ring.Radius);
+        // A Plasma ring grows as far as its outer radius round Samus, so near the room's top or left edge it passes above or left
+        // of the room's origin, places OffRoomPlaces gives it.
+        held.Position = shot.Position.WithWhole(new(OffRoomPlaces.Place(orbit.X + samus.Position.X.Whole), OffRoomPlaces.Place(orbit.Y + samus.Position.Y.Whole)));
+        ring.Turn();
+        switch (ring.Phase)
+        {
+            case PlasmaRingPhase.Expanding:
+                ring.Radius = ComboRingCollapse.Grown(ring.Radius, BeamComboDefinitions.PlasmaRadiusStep);
+                if (ring.Radius >= BeamComboDefinitions.PlasmaOuterRadius) ring.Phase = PlasmaRingPhase.Contracting;
                 break;
-            case 1:
-                slot.Velocity = slot.Velocity.WithX(SnesSignedEightEight.FromSignedRaw(unchecked((byte)(slot.Velocity.X.SignedRawValue - SamusComboRomData.PlasmaRadiusStep))));
-                if (slot.Velocity.X.SignedRawValue < SamusComboRomData.PlasmaInnerThreshold) slot.Velocity = slot.Velocity.WithY(SnesSignedEightEight.FromSignedRaw(2));
+            case PlasmaRingPhase.Contracting:
+                ring.Radius = ComboRingCollapse.Grown(ring.Radius, -BeamComboDefinitions.PlasmaRadiusStep);
+                if (ring.Radius < BeamComboDefinitions.PlasmaInnerThreshold) ring.Phase = PlasmaRingPhase.FinalExpansion;
                 break;
-            case 2:
+            case PlasmaRingPhase.FinalExpansion:
                 // Only the final expansion checks visibility. The first two phases
                 // intentionally keep rings alive beyond the viewport, unlike Ice.
-                if (unchecked((short)(slot.Position.X.Whole - camera.X + 32)) < 0 ||
-                    unchecked((short)(slot.Position.X.Whole - camera.X - 288)) >= 0 ||
-                    unchecked((short)(slot.Position.Y.Whole - camera.Y - 16)) < 0 ||
-                    unchecked((short)(slot.Position.Y.Whole - camera.Y - 256)) >= 0)
-                    _animation.ClearProjectile(slot);
-                else slot.Velocity = slot.Velocity.WithX(SnesSignedEightEight.FromSignedRaw(unchecked((byte)(slot.Velocity.X.SignedRawValue + SamusComboRomData.PlasmaRadiusStep))));
+                if (LeftViewHorizontally(held, camera) || LeftViewVertically(held, camera))
+                    _animation.ClearProjectile(shot);
+                else ring.Radius = ComboRingCollapse.Grown(ring.Radius, BeamComboDefinitions.PlasmaRadiusStep);
                 break;
-            default: throw new InvalidDataException("Plasma ring reached an invalid native phase.");
+            default: throw new InvalidOperationException($"Undefined {nameof(PlasmaRingPhase)} {ring.Phase}.");
         }
     }
     /// <summary>
-    /// Executes the observable tail of the malformed $90:AD16 callback. The callback
-    /// starts on the second operand byte of a long store, so $C1 $7E is first decoded as
-    /// an irrelevant compare. It then increments the projectile loop's X and inherited Y
-    /// before conditionally falling back into LoadBeamPalette's copy loop at $90:AD12.
+    /// Runs the Spacetime shot's behaviour, its progression overwrite: from an animation that reaches far enough, it
+    /// turns saved progression on and off (<see cref="SpaceTimeProgressionOverwrite{TCursor, TOverwrite}"/>). Before the
+    /// shot's first frame is installed, or with no animation, it leaves progression alone; only the overwrite of
+    /// progression is kept (owner decision on #1318).
     /// </summary>
-    internal static void RunSpacetimePaletteCopyTail(
-        SuperMetroid.Core.Progression.Bank80SystemState? progression,
-        SamusOverreadCatalog? overreads,
-        SamusProjectileSlot slot)
+    /// <param name="progression">The progression the overwrite turns on and off.</param>
+    /// <param name="held">The Spacetime shot.</param>
+    internal void RunSpaceTimeProgressionOverwrite(SharedGameState progression, SamusProjectileOccupant held)
     {
-        ushort inheritedY = slot.SpritemapPointer == 0
-            ? unchecked((ushort)(slot.PackedType.BeamCombination.TableIndex *
-                SamusProjectileRomData.Beams.InitialSpeedRowBytes))
-            : unchecked((ushort)(slot.InstructionPointer -
-                SpacetimeBeamCorruptionLayout.AnimationRecordByteCount));
-        ushort x = unchecked((ushort)(slot.NativeByteIndex + sizeof(ushort)));
-        ushort y = unchecked((ushort)(inheritedY + sizeof(ushort)));
-        while (unchecked((short)(y - SpacetimeBeamCorruptionLayout.PaletteByteCount)) < 0)
-        {
-            new SpacetimeBeamCorruptionMemory(
-                progression ?? throw new InvalidOperationException(
-                    "SpaceTime's palette-copy overwrite writes progression; the frame must pass it."),
-                overreads ?? throw new InvalidOperationException(
-                    "SpaceTime's palette-copy overwrite reads cartridge bytes; the Samus overread catalog must be installed.")).CopyPaletteWord(x, y);
-            x = unchecked((ushort)(x + sizeof(ushort)));
-            y = unchecked((ushort)(y + sizeof(ushort)));
-        }
+        SamusProjectile shot = held.Projectile;
+        Ensure.NotNull(progression);
+        Ensure.NotNull(shot);
+        if (shot.Sprite is null || shot.Playback is not { } playback)
+            return;
+        if (_spaceTimeOverwrite.For(SamusProjectilePlayback.BeatOf(playback), shot.Place) is { } overwrite)
+            progression.Overwrite(overwrite);
     }
-    /// <summary>Runs $90:DB06/$DC9C, including paired-hit cleanup and retagging the primary particles as falling trails.</summary>
-    internal ushort StepSpazerCombo(SamusState samus,
-        SamusProjectileSlot slot, SamusBombProjectileSystem shared, ushort cameraY)
+    /// <summary>Runs the Spazer combo, including paired-hit cleanup and retagging the primary particles as falling trails.</summary>
+    internal SoundEffectId? StepSpazerCombo(SamusState samus,
+        SamusProjectileOccupant held, SpazerParticleState spazer, SamusBombProjectileSystem shared, int cameraY)
     {
-        bool falling = slot.PreInstruction == SamusProjectilePreInstruction.SpazerComboFalling;
-        if (!falling && slot.PreInstruction != SamusProjectilePreInstruction.SpazerCombo)
-            throw new InvalidOperationException("Spazer update requires its own pre-instruction.");
-        if ((slot.Direction & SamusProjectileDirectionWord.LifecycleBits) != 0)
+        SamusProjectile shot = held.Projectile;
+        if (shot.IsSpent)
         {
-            int partner = slot.SlotIndex ^ 2;
-            _animation.ClearProjectile(slot);
-            if (!falling) _animation.ClearProjectile(_slotTable.Slots[partner]);
-            return 0;
+            SamusProjectile partner = spazer.Partner;
+            _animation.ClearProjectile(shot);
+            if (spazer.Phase != SpazerComboPhase.Falling)
+                // The spent particle ends, with itself, whatever shot holds its partner's place (SamusShotPool.HolderOfPlaceOf).
+                _animation.ClearProjectile(_pool.HolderOfPlaceOf(partner));
+            return null;
         }
-        ushort previousTimer = slot.TrailTimer.RawValue;
-        slot.TrailTimer = NativeCountdown.FromRaw(unchecked((ushort)(previousTimer - 1)));
-        if (previousTimer == 1)
+        if (spazer.LeavesTrails)
+            StepTrail(held);
+        switch (spazer.Phase)
         {
-            slot.TrailTimer = NativeCountdown.Start(4);
-            _trails.SpawnTrail(slot);
-        }
-        if (falling)
-        {
-            slot.Position += new Offset16<RoomPixels>(0, 8);
-            if (unchecked((short)(slot.Position.Y.Whole - cameraY - 248)) >= 0)
-            {
-                _animation.ClearProjectile(slot);
-                return 0;
-            }
-        }
-        else
-        {
-            var (x, y) = SamusComboMechanicsDefinitions.GetSineOffset(
-                checked(new SnesByteAngle(unchecked((byte)((ushort)slot.Variable)))), unchecked((ushort)slot.Velocity.X.SignedRawValue));
-            slot.Position = slot.Position.WithWhole(new(unchecked((ushort)(samus.Position.X.Whole + x)), unchecked((ushort)(samus.Position.Y.Whole + y - (slot.AuxiliaryPhase == SpazerComboPhase.Circling ? 0 : 114)))));
-            switch (slot.AuxiliaryPhase)
-            {
-                case SpazerComboPhase.Circling:
-                    AdvanceSpazerAngle(slot);
-                    if (slot.Variable == 128)
+            case SpazerComboPhase.Circling:
+                PlaceSpazerParticle(samus, held, spazer);
+                spazer.Turn();
+                if (spazer.Angle == TrigonometryAngle.HalfTurn)
+                {
+                    spazer.Radius = BeamComboDefinitions.SpazerFlyingStartRadius;
+                    spazer.TurnPerUpdate = SpazerTurn(spazer.Part.SpazerTurn, BeamComboDefinitions.SpazerFlyingTurn);
+                    held.Direction = SamusProjectileDirection.UpFacingRight;
+                    held.FlyOn();
+                    spazer.Phase = SpazerComboPhase.FlyingUpTowardsPoint;
+                }
+                break;
+            case SpazerComboPhase.FlyingUpTowardsPoint:
+                PlaceSpazerParticle(samus, held, spazer);
+                if (CameraPastRoomEdge.FromCamera(shot.Position.Y.Whole, cameraY) < BeamComboDefinitions.SpazerFallScreenLine)
+                    BeginSpazerFall(held, spazer);
+                else
+                {
+                    spazer.Turn();
+                    // The radius narrows from its flying start by a step that divides it, so it meets zero exactly and never passes it.
+                    spazer.Radius -= BeamComboDefinitions.SpazerFlyingRadiusStep;
+                    if (spazer.Radius == 0)
                     {
-                        slot.Velocity = slot.Velocity.WithX(SnesSignedEightEight.FromSignedRaw(160));
-                        slot.Velocity = slot.Velocity.WithY(SnesSignedEightEight.FromSignedRaw((short)((slot.SlotIndex & 1) == 0 ? 2 : -2)));
-                        slot.Direction = 0;
-                        slot.AuxiliaryPhase = SpazerComboPhase.FlyingUpTowardsPoint;
+                        spazer.TurnPerUpdate = TrigonometryAngle.Zero - SpazerTurn(spazer.Part.SpazerTurn, BeamComboDefinitions.SpazerFlyingTurn);
+                        spazer.Angle += TrigonometryAngle.HalfTurn;
+                        spazer.Phase = SpazerComboPhase.FlyingUpAwayFromPoint;
+                        shared.SetSharedCooldown(SamusProjectileCooldownDefinitions.SpecialAttackHold);
+                        _charge.ClearCount();
+                        return spazer.Part.VoicesSpazerConvergence ? SamusSound.SpazerSpecialAttackEnd : null;
                     }
-                    break;
-                case SpazerComboPhase.FlyingUpTowardsPoint:
-                    if (unchecked((short)(slot.Position.Y.Whole - cameraY - 16)) < 0)
-                        BeginSpazerFall(slot);
-                    else
-                    {
-                        AdvanceSpazerAngle(slot);
-                        slot.Velocity = slot.Velocity.WithX(SnesSignedEightEight.FromSignedRaw(unchecked((short)(slot.Velocity.X.SignedRawValue - 5))));
-                        if (slot.Velocity.X.SignedRawValue == 0)
-                        {
-                            slot.Velocity = slot.Velocity.WithY(SnesSignedEightEight.FromSignedRaw((short)((slot.SlotIndex & 1) == 0 ? -2 : 2)));
-                            slot.Variable = unchecked((byte)(slot.Variable + 128));
-                            slot.AuxiliaryPhase = SpazerComboPhase.FlyingUpAwayFromPoint;
-                            shared.SetSharedCooldown(2);
-                            _charge.FlareCounter = 0;
-                            return slot.SlotIndex == 0 ? (ushort)38 : (ushort)0;
-                        }
-                    }
-                    break;
-                case SpazerComboPhase.FlyingUpAwayFromPoint:
-                    if (unchecked((short)(slot.Position.Y.Whole - cameraY - 16)) < 0)
-                        BeginSpazerFall(slot);
-                    else
-                    {
-                        AdvanceSpazerAngle(slot);
-                        slot.Velocity = slot.Velocity.WithX(SnesSignedEightEight.FromSignedRaw(unchecked((short)(slot.Velocity.X.SignedRawValue + 5))));
-                        if (slot.Velocity.X.SignedRawValue >= 96) BeginSpazerFall(slot);
-                    }
-                    break;
-                default: throw new InvalidOperationException($"Undefined {nameof(SpazerComboPhase)} {(int)slot.AuxiliaryPhase}.");
-            }
+                }
+                break;
+            case SpazerComboPhase.FlyingUpAwayFromPoint:
+                PlaceSpazerParticle(samus, held, spazer);
+                if (CameraPastRoomEdge.FromCamera(shot.Position.Y.Whole, cameraY) < BeamComboDefinitions.SpazerFallScreenLine)
+                    BeginSpazerFall(held, spazer);
+                else
+                {
+                    spazer.Turn();
+                    spazer.Radius += BeamComboDefinitions.SpazerFlyingRadiusStep;
+                    if (spazer.Radius >= BeamComboDefinitions.SpazerFallingRadius) BeginSpazerFall(held, spazer);
+                }
+                break;
+            case SpazerComboPhase.Falling:
+                held.Position += new Offset16<RoomPixels>(0, BeamComboDefinitions.SpazerFallSpeed);
+                // The particle falls from beside Samus, within a room's height of the view.
+                if (CameraPastRoomEdge.FromCamera(shot.Position.Y.Whole, cameraY) >= BeamComboDefinitions.SpazerFallEndBelowCameraTop)
+                {
+                    _animation.ClearProjectile(shot);
+                    return null;
+                }
+                break;
+            default: throw new InvalidOperationException($"Undefined {nameof(SpazerComboPhase)} {spazer.Phase}.");
         }
-        shared.SetSharedCooldown(2);
-        _charge.FlareCounter = 0;
-        return 0;
+        shared.SetSharedCooldown(SamusProjectileCooldownDefinitions.SpecialAttackHold);
+        _charge.ClearCount();
+        return null;
     }
 
-    /// <summary>Advances the Spazer particle's byte-sized angular phase by its signed native step.</summary>
-    private static void AdvanceSpazerAngle(SamusProjectileSlot slot) =>
-        slot.Variable = unchecked((byte)(slot.Variable + slot.Velocity.Y.SignedRawValue));
-
-    /// <summary>Moves a circling Spazer particle outward and switches its primary pair to falling echo artwork.</summary>
-    private static void BeginSpazerFall(SamusProjectileSlot slot)
+    /// <summary>
+    /// The turn per update that carries a Spazer particle <paramref name="by"/> round its circle <paramref name="turn"/>:
+    /// the turn itself clockwise, a full circle less it counterclockwise.
+    /// </summary>
+    private static TrigonometryAngle SpazerTurn(RotationDirection turn, TrigonometryAngle by) => turn switch
     {
-        slot.Position = slot.Position.WithWholeX(unchecked((ushort)(slot.Position.X.Whole + (slot.SlotIndex < 2 ? 16 : -16))));
-        slot.Direction = 5;
-        slot.TrailTimer = NativeCountdown.Start(4);
-        slot.PreInstruction = SamusProjectilePreInstruction.SpazerComboFalling;
-        if (slot.SlotIndex < 2)
+        RotationDirection.Clockwise => by,
+        RotationDirection.Counterclockwise => TrigonometryAngle.Zero - by,
+        _ => throw new ArgumentOutOfRangeException(nameof(turn), turn, $"Undefined {nameof(RotationDirection)}."),
+    };
+
+    /// <summary>
+    /// Places a flying Spazer particle on its circle: round Samus while it circles her, round the point above her once it
+    /// flies up.
+    /// </summary>
+    private static void PlaceSpazerParticle(SamusState samus, SamusProjectileOccupant held, SpazerParticleState spazer)
+    {
+        SamusProjectile shot = held.Projectile;
+        Offset16<RoomPixels> orbit = SamusComboMechanics.GetSineOffset(spazer.Angle, spazer.Radius);
+        int centreHeight = spazer.Phase == SpazerComboPhase.Circling ? 0 : BeamComboDefinitions.SpazerFlightCentreHeight;
+        // A Spazer particle circles Samus close in, then far out round a point above her, so near the room's
+        // top or left edge it passes above or left of the room's origin, places OffRoomPlaces gives it.
+        held.Position = shot.Position.WithWhole(new(OffRoomPlaces.Place(samus.Position.X.Whole + orbit.X),
+            OffRoomPlaces.Place(samus.Position.Y.Whole + orbit.Y - centreHeight)));
+    }
+
+    /// <summary>Moves a circling Spazer particle outward and switches its beam pair to falling echo artwork.</summary>
+    private static void BeginSpazerFall(SamusProjectileOccupant held, SpazerParticleState spazer)
+    {
+        SamusProjectile shot = held.Projectile;
+        // The particle can lie left of the room's origin as its flight ends (PlaceSpazerParticle), and the step out moves it
+        // its side step either way, so its place is one OffRoomPlaces gives it.
+        held.Position = OffRoomPlaces.WithWholeX(shot.Position, shot.Position.X.Whole +
+            BeamComboDefinitions.SpazerFallSideStep.Toward(spazer.Part.FallSideStep));
+        held.Direction = SamusProjectileDirection.DownFacingLeft;
+        held.FlyOn();
+        held.Trail = UpdateCountdown.Lasting(ProjectileTimingDefinitions.TrailInterval);
+        spazer.Phase = SpazerComboPhase.Falling;
+        if (!spazer.Part.SpazerTrail)
         {
-            slot.Type = SamusComboRomData.SpazerTrailType;
-            InitializeComboData(slot, BeamComboData.Echo);
+            held.Type = SamusProjectileType.EchoOf(SamusBeamEcho.SpazerComboTrail);
+            InitializeComboShot(held, new BeamComboShotKind.EchoShot(SamusBeamEcho.SpazerComboTrail));
         }
     }
-    /// <summary>Runs $90:DA08's Wave combo homing oscillator, preserving 8.8 acceleration and 16.16 position carry.</summary>
-    internal ushort StepWaveCombo(SamusState samus,
-        SamusProjectileSlot slot, SamusBombProjectileSystem shared)
+    /// <summary>
+    /// Runs one update of a Wave special attack particle, which swings back and forth through Samus as it homes on her.
+    /// </summary>
+    internal SoundEffectId? StepWaveCombo(SamusState samus,
+        SamusProjectileOccupant held, WaveParticleState wave, SamusBombProjectileSystem shared)
     {
-        if (slot.PreInstruction != SamusProjectilePreInstruction.WaveCombo)
-            throw new InvalidOperationException("Wave update requires its own pre-instruction.");
+        SamusProjectile shot = held.Projectile;
         // A hit skips even the lifetime decrement. Expiry and collision both queue
         // the terminal sound, unlike Ice's silent outward-phase removal.
-        if ((slot.Direction & SamusProjectileDirectionWord.LifecycleBits) != 0)
+        if (shot.IsSpent)
         {
-            _animation.ClearProjectile(slot);
-            return SamusComboRomData.WaveRemovalSound;
+            _animation.ClearProjectile(shot);
+            return BeamComboDefinitions.WaveRemovalSound;
         }
-        slot.Velocity = slot.Velocity.WithY(SnesSignedEightEight.FromSignedRaw(unchecked((short)(slot.Velocity.Y.SignedRawValue - 1))));
-        if (slot.Velocity.Y.SignedRawValue <= 0)
+        if (wave.Lifetime.Count())
         {
-            _animation.ClearProjectile(slot);
-            return SamusComboRomData.WaveRemovalSound;
+            _animation.ClearProjectile(shot);
+            return BeamComboDefinitions.WaveRemovalSound;
         }
-        short oldXSpeed = slot.Velocity.X.SignedRawValue;
-        ushort oldTimer = slot.TrailTimer.RawValue;
-        slot.TrailTimer = NativeCountdown.FromRaw(unchecked((ushort)(oldTimer - 1)));
-        if (oldTimer == 1)
-        {
-            slot.TrailTimer = NativeCountdown.Start(4);
-            _trails.SpawnTrail(slot);
-        }
-        slot.Velocity = slot.Velocity.WithX(SnesSignedEightEight.FromSignedRaw(AccelerateWaveAxis(slot.Velocity.X.SignedRawValue, unchecked((short)(samus.Position.X.Whole - slot.Position.X.Whole)))));
-        uint x = unchecked(new SnesFixedPosition(slot.Position.X.Whole, slot.Position.X.Fraction).RawValue + (uint)(SnesSixteenSixteen.FromEightEight(slot.Velocity.X.SignedRawValue)));
-        slot.Position = slot.Position.WithWholeX(SnesFixedPosition.WholeOf(unchecked((int)x))).WithFractionX(unchecked((ushort)x));
-        short ySpeed = AccelerateWaveAxis(unchecked((short)slot.Variable), unchecked((short)(samus.Position.Y.Whole - slot.Position.Y.Whole)));
-        slot.Variable = unchecked((ushort)ySpeed);
-        uint y = unchecked(new SnesFixedPosition(slot.Position.Y.Whole, slot.Position.Y.Fraction).RawValue + (uint)(SnesSixteenSixteen.FromEightEight(ySpeed)));
-        slot.Position = slot.Position.WithWholeY(SnesFixedPosition.WholeOf(unchecked((int)y))).WithFractionY(unchecked((ushort)y));
-        shared.SetSharedCooldown(2);
-        _charge.FlareCounter = 0;
-        return slot.SlotIndex == 3 && (oldXSpeed < 0) != (slot.Velocity.X.SignedRawValue < 0) ? SamusComboRomData.WavePulseSound : (ushort)0;
+        SignedEightEight oldXSpeed = shot.Velocity.X;
+        StepTrail(held);
+        // A Wave particle starts its wave start away from Samus on each axis and swings through her as far again, ignoring
+        // terrain, so near the room's top or left edge it lies above or left of the room's origin; it homes on her the
+        // short way, as DistanceAcrossRoomEdge.Apart gives it.
+        held.Velocity = shot.Velocity.WithX(AccelerateWaveAxis(shot.Velocity.X, DistanceAcrossRoomEdge.Apart(samus.Position.X.Whole, shot.Position.X.Whole)));
+        held.Position = shot.Position.AdvanceX(shot.Velocity.X.ToSixteenSixteenDelta());
+        held.Velocity = shot.Velocity.WithY(AccelerateWaveAxis(shot.Velocity.Y, DistanceAcrossRoomEdge.Apart(samus.Position.Y.Whole, shot.Position.Y.Whole)));
+        held.Position = shot.Position.AdvanceY(shot.Velocity.Y.ToSixteenSixteenDelta());
+        shared.SetSharedCooldown(SamusProjectileCooldownDefinitions.SpecialAttackHold);
+        _charge.ClearCount();
+        return wave.Part.VoicesWavePulse && oldXSpeed.IsNegative != shot.Velocity.X.IsNegative ? BeamComboDefinitions.WavePulseSound : null;
     }
 
-    /// <summary>Moves one Wave velocity component toward Samus, respecting the native acceleration and signed speed bound.</summary>
-    private static short AccelerateWaveAxis(short speed, short targetDelta)
+    /// <summary>
+    /// Moves one Wave velocity component toward Samus, respecting the acceleration and the speed bound either way. The
+    /// speed stays within one acceleration of the bound.
+    /// </summary>
+    private static SignedEightEight AccelerateWaveAxis(SignedEightEight speed, int targetDelta)
     {
         if (targetDelta < 0)
-            return unchecked((short)(speed + SamusComboRomData.WaveSpeedLimit - 1)) >= 0 ?
-                unchecked((short)(speed - SamusComboRomData.WaveAcceleration)) : speed;
-        return unchecked((short)(speed - SamusComboRomData.WaveSpeedLimit)) < 0 ?
-            unchecked((short)(speed + SamusComboRomData.WaveAcceleration)) : speed;
+            return speed > -BeamComboDefinitions.WaveSpeedLimit ? speed - BeamComboDefinitions.WaveAcceleration : speed;
+        return speed < BeamComboDefinitions.WaveSpeedLimit ? speed + BeamComboDefinitions.WaveAcceleration : speed;
     }
 }

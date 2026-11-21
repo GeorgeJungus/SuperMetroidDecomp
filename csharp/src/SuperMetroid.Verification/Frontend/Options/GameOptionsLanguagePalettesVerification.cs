@@ -1,16 +1,17 @@
+using SuperMetroid.Core.Progression;
+using SuperMetroid.Core.Frontend.Artwork;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using System.Buffers.Binary;
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Rooms.Doors.DoorDefinitionsVerification;
 using static SuperMetroid.Verification.Harness.RetailPresentationFixtureVerification;
-using SuperMetroid.Core.Frontend.Menus;
 using SuperMetroid.Core.Frontend.Options;
-using SuperMetroid.Core.Frontend.Map.Artwork;
 using SuperMetroid.Core.Frontend.Options.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Frontend;
 namespace SuperMetroid.Verification.Frontend.Options;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.AssetExtraction.Frontend.Options.Artwork;
 
 /// <summary>Checks game-options toggle boxes and language highlight palettes against native instructions.</summary>
 internal static class GameOptionsLanguagePalettesVerification
@@ -23,19 +24,19 @@ internal static class GameOptionsLanguagePalettesVerification
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bus.Rom)),
             "options toggle oracle revision");
         using var extracted = new MemoryStream(GameOptionsPresentationExtractor.Extract(bus));
-        GameOptionsPresentation presentation = GameOptionsPresentation.Load(extracted);
+        GameOptionsSourcePresentation presentation = GameOptionsSourcePresentation.Load(extracted);
         for (int setting = 0; setting < 2; setting++)
         {
-            GameOptionsToggleLayout layout = GameOptionsRomData.SpecialToggles.Layout(setting);
-            AssertEqual(setting == 0 ? GameOptionsRomData.SpecialToggles.IconCancel :
-                GameOptionsRomData.SpecialToggles.Moonwalk, layout, "named toggle layout alias");
+            GameOptionsToggleLayout layout = GameOptionsPageCells.ToggleLayout(setting);
+            AssertEqual(setting == 0 ? GameOptionsPageCells.IconCancel :
+                GameOptionsPageCells.Moonwalk, layout, "named toggle layout alias");
             int[] actual = [layout.EnabledTop, layout.EnabledBottom, layout.DisabledTop, layout.DisabledBottom];
             for (int enabled = 0; enabled < 2; enabled++)
             {
                 int[] countOperands = enabled == 0
                     ? [0x82f0d3, 0x82f0e2, 0x82f0f1, 0x82f0ff]
                     : [0x82f114, 0x82f123, 0x82f132, 0x82f140];
-                byte[] page = presentation.CreatePage(GameOptionsTilemap.SpecialEnglish);
+                byte[] page = presentation.CreatePageBytes(GameOptionsScreen.Settings(GameOptionsPage.Special, TextLanguage.English));
                 presentation.ApplySpecialToggle(page, setting == 0
                     ? GameOptionsToggle.IconCancel
                     : GameOptionsToggle.Moonwalk, enabled != 0);
@@ -48,7 +49,7 @@ internal static class GameOptionsLanguagePalettesVerification
                     AssertEqual((byte)0xa0, GameOptionsToggleGeometryRomByte(bus, operand - 1), "toggle LDY count opcode");
                     AssertEqual((byte)0xa9, GameOptionsToggleGeometryRomByte(bus, operand + 2), "toggle LDA palette opcode");
                     int count = ReadVerificationWord(bus, operand);
-                    AssertEqual(count, GameOptionsRomData.SpecialToggles.PaletteRegionByteCount,
+                    AssertEqual(count, GameOptionsPageDefinitions.SpecialToggles.PaletteRegionByteCount,
                         "native toggle box width");
                     int expectedPalette = ReadVerificationWord(bus, operand + 3) >> 10;
                     for (int cell = offset; cell < offset + count; cell += 2)
@@ -59,17 +60,15 @@ internal static class GameOptionsLanguagePalettesVerification
             }
         }
         foreach (int setting in new[] { int.MinValue, -1, 2, int.MaxValue })
-            AssertThrows<ArgumentOutOfRangeException>(() => GameOptionsRomData.SpecialToggles.Layout(setting),
+            AssertThrows<ArgumentOutOfRangeException>(() => GameOptionsPageCells.ToggleLayout(setting),
                 $"invalid toggle layout {setting}");
         Console.WriteLine("Options toggle geometry: all eight native boxes, widths and both highlight states pass through extraction and presentation.");
     }
 
     /// <summary>Reads native toggle geometry and palette operands for the layout comparison.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for game options toggle geometry")]
-    private static byte GameOptionsToggleGeometryRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
+    private static byte GameOptionsToggleGeometryRomByte(CartridgeImportAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
 
     /// <summary>Checks every tilemap word in four language regions for Japanese and English states.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native VRAM words")]
     internal static void VerifyGameOptionsLanguagePalettes()
     {
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
@@ -77,23 +76,25 @@ internal static class GameOptionsLanguagePalettesVerification
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bus.Rom)),
             "options language oracle revision");
         byte[] extracted = SuperMetroid.AssetExtraction.Frontend.GameOptionsPresentationExtractor.Extract(bus);
-        GameOptionsPresentation presentation = GameOptionsPresentation.Load(new MemoryStream(extracted));
-        AreaMapPresentationCatalog installed = RetailPresentationFixture();
-        AssertEqual(4, GameOptionsRomData.LanguagePaletteRegionCount, "native language highlight has four regions");
-        foreach (int index in new[] { int.MinValue, -1, 4, int.MaxValue })
-            AssertThrows<ArgumentOutOfRangeException>(() => GameOptionsRomData.LanguagePaletteRegion(index),
-                $"unsupported language region {index}");
+        GameOptionsSourcePresentation presentation = GameOptionsSourcePresentation.Load(new MemoryStream(extracted));
+        InstalledScreenContent installed = RetailPresentationFixture();
+        AssertEqual(4, GameOptionsPageDefinitions.LanguageRegions.RowCount, "native language highlight has four regions");
+        AssertEqual(GameOptionsPageDefinitions.LanguageRegions.RowCount, GameOptionsPageCells.LanguagePaletteRegions.Count, "one installed region per label row");
+        AssertThrows<ArgumentOutOfRangeException>(() => GameOptionsPageCells.LanguagePaletteRegion((SuperMetroid.Core.Progression.TextLanguage)99, GameOptionsPageCells.GameOptionsLabelRow.Upper),
+            "unsupported label language");
+        AssertThrows<ArgumentOutOfRangeException>(() => GameOptionsPageCells.LanguagePaletteRegion(SuperMetroid.Core.Progression.TextLanguage.English, (GameOptionsPageCells.GameOptionsLabelRow)99),
+            "unsupported label row");
 
         // Set_Language_Text_Option_Highlight ($82:EDED) chooses palette zero for
         // the first pair with AltText=0 and the second pair with AltText=1.
         // Check every word, not just the first cell, on both runtime paths.
-        for (int language = 0; language < 2; language++)
+        foreach (TextLanguage language in Enum.GetValues<TextLanguage>())
         {
-            bool japanese = language != 0;
-            var menu = new GameOptionsMenuState(japaneseText: japanese, mapPresentation: installed);
-            ReadOnlySpan<byte> vram = menu.CaptureRenderSnapshot().Memory.Vram;
-            byte[] editablePage = presentation.CreatePage(GameOptionsTilemap.Primary);
-            presentation.ApplyLanguage(editablePage, japanese);
+            bool japanese = language == TextLanguage.Japanese;
+            var menu = new GameOptionsMenuState(AudioQueues.Standalone(), language: language, screenContent: installed, spriteSheets: MenuSheetFixtures.For(installed), controllerBindings: SuperMetroid.Core.Input.ControllerBindings.Default, iconCancelEnabled: false, moonwalkEnabled: false);
+            ReadOnlySpan<byte> vram = menu.ShownPageBytes(RetailImportPresentationFixture());
+            byte[] editablePage = presentation.CreatePageBytes(GameOptionsScreen.Primary);
+            presentation.ApplyLanguage(editablePage, language);
 
             for (int regionIndex = 0; regionIndex < 4; regionIndex++)
             {
@@ -105,13 +106,13 @@ internal static class GameOptionsLanguagePalettesVerification
                 int originalOffset = ReadVerificationWord(bus, instruction + 1);
                 int originalCount = ReadVerificationWord(bus, instruction + 4);
                 int expected = ReadVerificationWord(bus, instruction + 7) >> 10;
-                GameOptionsLanguagePaletteRegion region = GameOptionsRomData.LanguagePaletteRegion(regionIndex);
+                GameOptionsLanguagePaletteRegion region = GameOptionsPageCells.LanguagePaletteRegions[regionIndex];
                 AssertEqual(originalOffset, region.ByteOffset, "language region offset");
                 AssertEqual(originalCount, region.ByteCount, "language region byte count");
-                AssertEqual(expected == 0, region.HighlightWhenJapanese == japanese, "language selection polarity");
+                AssertEqual(expected == 0, region.Language == language, "language selection polarity");
                 for (int offset = originalOffset; offset < originalOffset + originalCount; offset += 2)
                 {
-                    int runtimePalette = PaletteAt(vram, MenuVramLayout.Bg1TilemapWord * 2 + offset);
+                    int runtimePalette = PaletteAt(vram, offset);
                     int editablePalette = PaletteAt(editablePage, offset);
                     AssertEqual(expected, runtimePalette,
                         $"ROM options language={language}, region={regionIndex}, offset={offset:X4}");
@@ -127,8 +128,7 @@ internal static class GameOptionsLanguagePalettesVerification
     }
 
     /// <summary>Reads native language-region operands for the tilemap palette comparison.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for game options language palettes")]
-    private static byte GameOptionsLanguagePalettesRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
+    private static byte GameOptionsLanguagePalettesRomByte(CartridgeImportAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
 
     /// <summary>Runs the options toggle geometry check.</summary>
     [VerificationCommand("--lookup-options-toggle-geometry")]

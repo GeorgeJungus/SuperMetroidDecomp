@@ -1,683 +1,676 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.PipeBugs.Artwork;
-using System.Diagnostics.CodeAnalysis;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Samus;
 
 namespace SuperMetroid.Core.Enemies.PipeBugs;
 
-/// <summary>The pipe bugs species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>The pipe bugs species owner: its per-room state, behaviour and the interactions it registers.</summary>
+[RoomLifetime]
 internal sealed class PipeBugsBehavior : IEnemySpecies, IEnemyEntityFactory
 {
-    /// <inheritdoc/>
-    public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [.. PipeBugsPartDefinitions.Parts.Keys];
+    /// <summary>A Brinstar Pipe Bug (Zeb or Zebbo), a Norfair one (Gamet) or a yellow one (Geega) (#2146).</summary>
+    /// <param name="registrar">The room's registry being composed.</param>
+    public void OfferCreations(EnemySpeciesRegistrar registrar)
+    {
+        Ensure.NotNull(registrar).Spawns<BrinstarPipeBugSpawnSettings>([EnemyDefinitionId.Zeb, EnemyDefinitionId.Zebbo], (occupant, settings, place, common) =>
+            EnemyOccupant.Running(new BrinstarPipeBugEntity(occupant, place, common, settings)));
+        registrar.Spawns<NorfairPipeBugSpawnSettings>([EnemyDefinitionId.Gamet], (occupant, settings, place, common) =>
+            settings is NorfairPipeBugLeaderSpawnSettings leader
+                ? EnemyOccupant.Running(new NorfairPipeBugLeaderEntity(this, occupant, place, common, leader))
+                : EnemyOccupant.Running(new NorfairPipeBugFollowerEntity(this, occupant, place, common, settings)));
+        registrar.Spawns<YellowPipeBugSpawnSettings>([EnemyDefinitionId.Geega], (occupant, settings, place, common) =>
+            EnemyOccupant.Running(new YellowPipeBugEntity(occupant, place, common, settings)));
+    }
 
-    /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new PipeBugsEntity(this, slot, common);
-
-    /// <summary>Provides the consecutive physical slots used by Norfair's five-bug formation.</summary>
-    private readonly EnemySlotTable _slotTable;
+    /// <summary>The room's enemy places, where each Norfair formation leader finds its formation when it is placed.</summary>
+    private readonly EnemyPlaces _places;
+    /// <summary>
+    /// The five-bug formation each Norfair leader found when it was placed, under the leader's place: itself, then the four
+    /// bugs its room lists right after it, each in its role (#1840). The last member's placement checks the formation once.
+    /// </summary>
+    private readonly Dictionary<RoomEnemyPlace, NorfairPipeBugFormation> _formations = [];
 
     /// <summary>Binds the shared enemy pool needed to validate Norfair formation membership.</summary>
-    internal PipeBugsBehavior(EnemySlotTable slotTable)
+    internal PipeBugsBehavior(EnemyPlaces places)
     {
-        _slotTable = slotTable;
+        _places = places;
     }
 
-    /// <summary>Pixels a Brinstar pipe bug rises above its stored spawn Y before flying.</summary>
-    private const int BrinstarPipeBugEmergenceHeight = 16;
-    /// <summary>Strict horizontal range that wakes a hidden Brinstar pipe bug.</summary>
-    private const ushort BrinstarPipeBugTriggerWidth = 64;
-    /// <summary>Vertical band above a Brinstar bug in which Samus can trigger emergence.</summary>
-    private const ushort BrinstarPipeBugTriggerTop = 96;
-    /// <summary>Native wait before an offscreen Brinstar bug may emerge again.</summary>
-    private const ushort BrinstarPipeBugRespawnFrames = 48;
-
-    /// <summary>Leader plus four consecutive followers addressed by Norfair's native routine.</summary>
-    private const int NorfairFormationSize = 5;
-
-    /// <summary>Forward horizontal range that wakes a yellow pipe bug.</summary>
-    private const ushort YellowPipeBugTriggerDistance = 192;
-    /// <summary>Strict vertical distance allowed by the yellow bug's Samus trigger.</summary>
-    private const ushort YellowPipeBugTriggerHeight = 48;
-    /// <summary>Frames between a yellow bug becoming visible and starting its straight flight.</summary>
-    private const ushort YellowPipeBugEmergenceDelayFrames = 24;
-    /// <summary>Distance past Samus at which a yellow bug begins its one-time arc.</summary>
-    private const ushort YellowPipeBugArcTriggerDistance = 48;
-    /// <summary>First quadratic-speed index for the yellow bug's vertical arc.</summary>
-    private const ushort YellowPipeBugArcCounterStart = 40;
-
-    /// <summary>Ports <c>BrinstarPipeBug_Init</c> at $B3:883B.</summary>
-    internal static void InitializeBrinstarPipeBug(RoomEnemySlot slot)
+    /// <summary>Initializes the Brinstar Pipe Bug.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static BrinstarPipeBugState InitializeBrinstarPipeBug(BrinstarPipeBugSpawnSettings brinstarPipeBugSpawnSettings, RoomEnemyPlace place)
     {
-        PipeBugEnemyState state = CreatePipeBugState(slot);
-        state.SpawnPosition = slot.Position.Whole;
-        state.EmergenceTop = state.SpawnPosition + new Offset16<RoomPixels>(0, -BrinstarPipeBugEmergenceHeight);
-        state.Function = PipeBugEnemyFunction.BrinstarWaitUntilOnScreen;
-        state.RespawnDelay = NativeCountdown.Start(BrinstarPipeBugRespawnFrames);
-        state.AnimationState = PipeBugAnimationSelector.None;
-        state.InstalledAnimationState = PipeBugAnimationSelector.None;
-        state.Program = AnimationProgramCursor<PipeBugProgram>.Start(PipeBugDefinitions.BrinstarProgram(
-            strong: slot.Spawn.Population.Parameter1 != 0,
-            PipeBugAnimationSelector.None));
+        var state = new BrinstarPipeBugState(BrinstarPipeBugAction.WaitUntilOnScreen);
+        state.SpawnPosition = place.Position.Whole;
+        state.EmergenceTopY = state.SpawnPosition.Y - PipeBugDefinitions.BrinstarEmergenceHeight;
+        state.RespawnDelay = UpdateCountdown.For(PipeBugDefinitions.BrinstarRespawnWait);
+        state.Playback = new AnimationPlayback<PipeBugSegment>(PipeBugAnimations.StartingWith(
+            PipeBugAnimationChoices.Rising(KindOf(brinstarPipeBugSpawnSettings), HorizontalDirection.Left)), AnimationPlace.StartOfAnimation);
+        return state;
     }
 
-    /// <summary>Ports <c>NorfairPipeBug_Init</c> at $B3:8B61.</summary>
-    internal static void InitializeNorfairPipeBug(RoomEnemySlot slot)
+    /// <summary>Which Brinstar Pipe Bug <paramref name="occupant"/> is: the ordinary Zeb or the strong Zebbo.</summary>
+    private static BrinstarPipeBugKind KindOf(BrinstarPipeBugSpawnSettings brinstarPipeBugSpawnSettings) =>
+        brinstarPipeBugSpawnSettings.Kind;
+
+    /// <summary>
+    /// Initializes the Norfair Pipe Bug. The last member of a leader's formation, placed last, completes the formation,
+    /// which is checked once then.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The formation's last member completes a formation whose members are not all Norfair Pipe Bugs.</exception>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal NorfairPipeBugState InitializeNorfairPipeBug(RoomEnemyPlace place)
     {
-        PipeBugEnemyState state = CreatePipeBugState(slot);
-        state.SpawnPosition = slot.Position.Whole;
-        slot.Properties = slot.Properties.With(EnemyProperties.Invisible);
-        state.LinearSpeedTableOffset = SnesLittleEndian.HighByte(slot.Spawn.Population.Parameter2) * EnemyLinearSpeedDefinitions.RecordSize;
-        state.FormationCounter = 0;
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-        state.Program = AnimationProgramCursor<PipeBugProgram>.Start(PipeBugProgram.GametRisingLeft);
-        state.Function = PipeBugEnemyFunction.NorfairWaitForFormation;
+        CheckNorfairPipeBugFormationCompletedBy(place);
+        var state = new NorfairPipeBugState(NorfairPipeBugAction.WaitForFormation);
+        state.SpawnPosition = place.Position.Whole;
+        place.Presence = place.Presence.With(EnemyPresence.Hidden);
+        state.Playback = EnemyAnimationPlayback.Start(place, PipeBugAnimations.StartingWith(PipeBugSegment.GametRisingLeft));
+        return state;
     }
 
-    /// <summary>Ports <c>BrinstarYellowPipeBug_Init</c> at $B3:8F4C.</summary>
-    internal static void InitializeYellowPipeBug(RoomEnemySlot slot)
+    /// <summary>
+    /// The formation the leader in <paramref name="leader"/> leads, which it finds as it is placed: itself and the four
+    /// bugs its room lists after it, the leader's settings alone having a trigger width.
+    /// </summary>
+    internal NorfairPipeBugFormation LeadFormation(RoomEnemyPlace leader)
     {
-        PipeBugEnemyState state = CreatePipeBugState(slot);
-        state.SpawnPosition = slot.Position.Whole;
-        slot.Position = slot.Position.WithFractionX(0).WithFractionY(0);
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-        state.Program = AnimationProgramCursor<PipeBugProgram>.Start(slot.Spawn.Population.Parameter1 != 0
-            ? PipeBugProgram.GeegaFlyingLeft
-            : PipeBugProgram.GeegaFlyingRight);
-
-        // Parameter two is a logical entry index. Each common linear-speed record is eight
-        // bytes: positive fraction/whole followed by its separately authored negative pair.
-        ushort speedOffset = unchecked((ushort)(slot.Spawn.Population.Parameter2 * 8));
-        state.PositiveVelocity = ReadPipeBugLinearVelocity(speedOffset);
-        state.NegativeVelocity = ReadPipeBugLinearVelocity(unchecked((ushort)(speedOffset + 4)));
-        state.Function = PipeBugEnemyFunction.YellowWaitForSamus;
-        state.ArcCompleted = false;
+        NorfairPipeBugFormation formation = NorfairPipeBugFormation.LedBy(_places, leader);
+        _formations[leader] = formation;
+        return formation;
     }
 
-    /// <summary>Dispatches the three bank-$B3 main routines and every indirect target.</summary>
-    private void RunPipeBugMain(
-        RoomEnemySlot slot,
-        PipeBugEnemyState state,
-        SamusState? samus,
+    /// <summary>Initializes the yellow Brinstar Pipe Bug.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static YellowPipeBugState InitializeYellowPipeBug(YellowPipeBugSpawnSettings yellowPipeBugSpawnSettings, RoomEnemyPlace place)
+    {
+        var state = new YellowPipeBugState(YellowPipeBugAction.WaitForSamus);
+        state.SpawnPosition = place.Position.Whole;
+        place.Position = place.Position.WithoutFractions();
+        state.Playback = EnemyAnimationPlayback.Start(place, PipeBugAnimations.StartingWith(
+            yellowPipeBugSpawnSettings.Facing == HorizontalDirection.Left
+                ? PipeBugSegment.GeegaFlyingLeft
+                : PipeBugSegment.GeegaFlyingRight));
+        return state;
+    }
+
+    /// <summary>Runs a Brinstar Pipe Bug's action.</summary>
+    private static void RunBrinstarPipeBug(
+        BrinstarPipeBugSpawnSettings brinstarPipeBugSpawnSettings, RoomEnemyPlace place,
+        BrinstarPipeBugState state,
+        SamusState samus,
         Position16<RoomPixels> camera)
     {
-        switch (state.Function)
+        switch (state.Action)
         {
-            case PipeBugEnemyFunction.BrinstarWaitUntilOnScreen:
-                // The poorly named native CheckIfEnemyIsOnScreen returns zero when the
-                // origin is visible. $B3:8880 branches on that zero result, so this initial
-                // state arms the proximity check on-screen, not after a despawn boundary.
-                if (!EnemyProcessingWindow.EnemyWithNormalSpritesIsOffScreen(slot, camera))
-                    state.Function = PipeBugEnemyFunction.BrinstarWaitForSamus;
+            case BrinstarPipeBugAction.WaitUntilOnScreen:
+                // The bug starts watching for Samus once its pipe is on screen.
+                if (EnemyProcessingWindow.IsWithinProcessingWindow(place, camera))
+                    state.Action = BrinstarPipeBugAction.WaitForSamus;
                 return;
-            case PipeBugEnemyFunction.BrinstarWaitForSamus:
-                RequirePipeBugSamus(samus);
-                RunBrinstarPipeBugWaiting(slot, state, samus);
+            case BrinstarPipeBugAction.WaitForSamus:
+                RunBrinstarPipeBugWaiting(brinstarPipeBugSpawnSettings, place, state, samus);
                 return;
-            case PipeBugEnemyFunction.BrinstarEmerge:
-                RequirePipeBugSamus(samus);
-                RunBrinstarPipeBugEmergence(slot, state, samus);
+            case BrinstarPipeBugAction.Emerge:
+                RunBrinstarPipeBugEmergence(brinstarPipeBugSpawnSettings, place, state, samus);
                 return;
-            case PipeBugEnemyFunction.BrinstarFlyHorizontally:
-                RunBrinstarPipeBugFlight(slot, state, camera.X);
+            case BrinstarPipeBugAction.FlyHorizontally:
+                RunBrinstarPipeBugFlight(brinstarPipeBugSpawnSettings, place, state, camera.X);
                 return;
-            case PipeBugEnemyFunction.BrinstarRespawnDelay:
-                state.RespawnDelay = state.RespawnDelay.Decrement().Remaining;
-                if (state.RespawnDelay.IsZero)
-                    state.Function = PipeBugEnemyFunction.BrinstarWaitForSamus;
-                return;
-
-            case PipeBugEnemyFunction.NorfairWaitForFormation:
-                RunNorfairPipeBugFormationWait(slot, state);
-                ResetNorfairPipeBugIfOffScreen(slot, state, camera);
-                return;
-            case PipeBugEnemyFunction.NorfairWaitForSamus:
-                RequirePipeBugSamus(samus);
-                RunNorfairPipeBugSamusWait(slot, state, samus);
-                ResetNorfairPipeBugIfOffScreen(slot, state, camera);
-                return;
-            case PipeBugEnemyFunction.NorfairRise:
-                RequirePipeBugSamus(samus);
-                RunNorfairPipeBugRise(slot, state, samus);
-                ResetNorfairPipeBugIfOffScreen(slot, state, camera);
-                return;
-            case PipeBugEnemyFunction.NorfairLeaderStagger:
-                state.CountFormationTick();
-                state.Function = PipeBugEnemyFunction.NorfairWaitForStagger;
-                ResetNorfairPipeBugIfOffScreen(slot, state, camera);
-                return;
-            case PipeBugEnemyFunction.NorfairUpperNearStagger:
-                RunNorfairPipeBugVerticalStagger(slot, state, -16);
-                ResetNorfairPipeBugIfOffScreen(slot, state, camera);
-                return;
-            case PipeBugEnemyFunction.NorfairUpperFarStagger:
-                RunNorfairPipeBugVerticalStagger(slot, state, -32);
-                ResetNorfairPipeBugIfOffScreen(slot, state, camera);
-                return;
-            case PipeBugEnemyFunction.NorfairLowerNearStagger:
-                RunNorfairPipeBugVerticalStagger(slot, state, 16);
-                ResetNorfairPipeBugIfOffScreen(slot, state, camera);
-                return;
-            case PipeBugEnemyFunction.NorfairLowerFarStagger:
-                RunNorfairPipeBugVerticalStagger(slot, state, 32);
-                ResetNorfairPipeBugIfOffScreen(slot, state, camera);
-                return;
-            case PipeBugEnemyFunction.NorfairWaitForStagger:
-                RequirePipeBugSamus(samus);
-                RunNorfairPipeBugStaggerWait(slot, state, samus);
-                ResetNorfairPipeBugIfOffScreen(slot, state, camera);
-                return;
-            case PipeBugEnemyFunction.NorfairFlyLeft:
-                AddPipeBugLinearVelocity(slot, axis: Axis.Horizontal, state.LinearSpeedTableOffset + 4);
-                ResetNorfairPipeBugIfOffScreen(slot, state, camera);
-                return;
-            case PipeBugEnemyFunction.NorfairFlyRight:
-                AddPipeBugLinearVelocity(slot, axis: Axis.Horizontal, state.LinearSpeedTableOffset);
-                ResetNorfairPipeBugIfOffScreen(slot, state, camera);
-                return;
-
-            case PipeBugEnemyFunction.YellowWaitForSamus:
-                RequirePipeBugSamus(samus);
-                RunYellowPipeBugWaiting(slot, state, samus);
-                return;
-            case PipeBugEnemyFunction.YellowEmergenceDelay:
-                RunYellowPipeBugDelay(slot, state);
-                return;
-            case PipeBugEnemyFunction.YellowFlyLeft:
-                RequirePipeBugSamus(samus);
-                RunYellowPipeBugStraightFlight(slot, state, samus, camera, direction: HorizontalDirection.Left);
-                return;
-            case PipeBugEnemyFunction.YellowFlyRight:
-                RequirePipeBugSamus(samus);
-                RunYellowPipeBugStraightFlight(slot, state, samus, camera, direction: HorizontalDirection.Right);
-                return;
-            case PipeBugEnemyFunction.YellowArcLeft:
-                RunYellowPipeBugArc(slot, state, camera, direction: HorizontalDirection.Left);
-                return;
-            case PipeBugEnemyFunction.YellowArcRight:
-                RunYellowPipeBugArc(slot, state, camera, direction: HorizontalDirection.Right);
+            case BrinstarPipeBugAction.RespawnDelay:
+                if (state.RespawnDelay.StepEnds())
+                    state.Action = BrinstarPipeBugAction.WaitForSamus;
                 return;
             default:
                 throw new InvalidDataException(
-                    $"Pipe Bug function {state.Function?.ToString() ?? "none"} is not translated.");
+                    $"Brinstar Pipe Bug has no behaviour for action {state.Action}.");
+        }
+    }
+
+    /// <summary>
+    /// Runs a Norfair Pipe Bug formation leader's action: it waits for its formation and then for Samus, which only the
+    /// leader does, and otherwise acts as every member does.
+    /// </summary>
+    private static void RunNorfairPipeBugLeader(
+        NorfairPipeBugLeaderSpawnSettings settings, NorfairPipeBugFormation formation, RoomEnemyPlace place,
+        NorfairPipeBugState state,
+        SamusState samus,
+        Position16<RoomPixels> camera)
+    {
+        switch (state.Action)
+        {
+            case NorfairPipeBugAction.WaitForFormation:
+                RunNorfairPipeBugFormationWait(formation, state);
+                ResetNorfairPipeBugIfOffScreen(place, state, camera);
+                return;
+            case NorfairPipeBugAction.WaitForSamus:
+                RunNorfairPipeBugSamusWait(settings, formation, place, state, samus);
+                ResetNorfairPipeBugIfOffScreen(place, state, camera);
+                return;
+            case NorfairPipeBugAction.Rise:
+            case NorfairPipeBugAction.LeaderStagger:
+            case NorfairPipeBugAction.Stagger:
+            case NorfairPipeBugAction.Fly:
+            case NorfairPipeBugAction.WaitForStagger:
+                RunNorfairPipeBug(settings, place, state, samus, camera);
+                return;
+            default:
+                throw new InvalidDataException($"Norfair Pipe Bug leader has no behaviour for action {state.Action}.");
+        }
+    }
+
+    /// <summary>
+    /// Runs a Norfair Pipe Bug's action as every member of a formation runs it; a follower waits for its leader to launch
+    /// it, and only the leader waits for Samus (<see cref="RunNorfairPipeBugLeader"/>).
+    /// </summary>
+    private static void RunNorfairPipeBug(
+        NorfairPipeBugSpawnSettings norfairPipeBugSpawnSettings, RoomEnemyPlace place,
+        NorfairPipeBugState state,
+        SamusState samus,
+        Position16<RoomPixels> camera)
+    {
+        switch (state.Action)
+        {
+            case NorfairPipeBugAction.WaitForFormation:
+                ResetNorfairPipeBugIfOffScreen(place, state, camera);
+                return;
+            case NorfairPipeBugAction.Rise:
+                RunNorfairPipeBugRise(place, state, samus);
+                ResetNorfairPipeBugIfOffScreen(place, state, camera);
+                return;
+            case NorfairPipeBugAction.LeaderStagger:
+                state.CountFormationTick();
+                state.Action = NorfairPipeBugAction.WaitForStagger;
+                ResetNorfairPipeBugIfOffScreen(place, state, camera);
+                return;
+            case NorfairPipeBugAction.Stagger:
+                RunNorfairPipeBugVerticalStagger(place, state, state.Role is NorfairPipeBugRole.Follower { Stagger: var stagger }
+                    ? stagger
+                    : throw new InvalidOperationException("A Norfair Pipe Bug staggers in a role that holds its height."));
+                ResetNorfairPipeBugIfOffScreen(place, state, camera);
+                return;
+            case NorfairPipeBugAction.WaitForStagger:
+                RunNorfairPipeBugStaggerWait(place, state, samus);
+                ResetNorfairPipeBugIfOffScreen(place, state, camera);
+                return;
+            case NorfairPipeBugAction.Fly:
+                // A departed member flies at its spawn settings' speed toward Samus's side.
+                SignedSixteenSixteen flightSpeed = norfairPipeBugSpawnSettings.Speed;
+                AddPipeBugLinearVelocity(place, axis: Axis.Horizontal,
+                    flightSpeed.Toward(state.FlightDirection));
+                ResetNorfairPipeBugIfOffScreen(place, state, camera);
+                return;
+            case NorfairPipeBugAction.WaitForSamus:
+            default:
+                throw new InvalidDataException(
+                    $"Norfair Pipe Bug has no behaviour for action {state.Action}.");
+        }
+    }
+
+    /// <summary>Runs a yellow Pipe Bug's action.</summary>
+    private static void RunYellowPipeBug(
+        YellowPipeBugSpawnSettings yellowPipeBugSpawnSettings, RoomEnemyPlace place,
+        YellowPipeBugState state,
+        SamusState samus,
+        Position16<RoomPixels> camera)
+    {
+        switch (state.Action)
+        {
+            case YellowPipeBugAction.WaitForSamus:
+                RunYellowPipeBugWaiting(yellowPipeBugSpawnSettings, place, state, samus);
+                return;
+            case YellowPipeBugAction.EmergenceDelay:
+                RunYellowPipeBugDelay(yellowPipeBugSpawnSettings, place, state);
+                return;
+            case YellowPipeBugAction.Fly:
+            case YellowPipeBugAction.FlyAfterArc:
+                RunYellowPipeBugStraightFlight(yellowPipeBugSpawnSettings, place, state, samus, camera, YellowPipeBugFacing(yellowPipeBugSpawnSettings));
+                return;
+            case YellowPipeBugAction.ArcDipping:
+                RunYellowPipeBugArcDip(yellowPipeBugSpawnSettings, place, state, camera, YellowPipeBugFacing(yellowPipeBugSpawnSettings));
+                return;
+            case YellowPipeBugAction.ArcClimbing:
+                RunYellowPipeBugArcClimb(yellowPipeBugSpawnSettings, place, state, camera, YellowPipeBugFacing(yellowPipeBugSpawnSettings));
+                return;
+            default:
+                throw new InvalidDataException(
+                    $"Yellow Pipe Bug has no behaviour for action {state.Action}.");
         }
     }
 
     /// <summary>Wakes a hidden Brinstar bug only when Samus enters its narrow horizontal and upper vertical band.</summary>
     private static void RunBrinstarPipeBugWaiting(
-        RoomEnemySlot slot,
-        PipeBugEnemyState state,
+        BrinstarPipeBugSpawnSettings brinstarPipeBugSpawnSettings, RoomEnemyPlace place,
+        BrinstarPipeBugState state,
         SamusState samus)
     {
-        short deltaY = unchecked((short)(samus.Position.Y.Whole - slot.Position.Y.Whole));
-        if (deltaY >= 0 || unchecked((short)(deltaY + BrinstarPipeBugTriggerTop)) < 0)
+        int deltaY = samus.Position.Y.Whole - place.Position.Y.Whole;
+        if (deltaY is >= 0 or < -PipeBugDefinitions.BrinstarTriggerTop)
             return;
 
-        state.BrinstarFliesLeft = (samus.Position.Whole - slot.Position.Whole).X < 0;
-        if (EnemyMath.WrappedMagnitude(unchecked((ushort)(slot.Position.X.Whole - samus.Position.X.Whole))) >=
-            BrinstarPipeBugTriggerWidth)
+        state.Flight = (samus.Position.Whole - place.Position.Whole).X < 0 ? HorizontalDirection.Left : HorizontalDirection.Right;
+        if (Math.Abs(place.Position.X.Whole - samus.Position.X.Whole) >=
+            PipeBugDefinitions.BrinstarTriggerWidth)
         {
             return;
         }
 
-        state.Function = PipeBugEnemyFunction.BrinstarEmerge;
-        slot.Properties = slot.Properties.Without(EnemyProperties.Invisible);
-        slot.Timer = NativeCountdown.Start(0);
-        state.AnimationState = state.BrinstarFliesLeft
-            ? PipeBugAnimationSelector.None
-            : PipeBugAnimationSelector.FacingRight;
-        SelectBrinstarPipeBugAnimation(slot, state);
+        state.Action = BrinstarPipeBugAction.Emerge;
+        place.Presence = place.Presence.Without(EnemyPresence.Hidden);
+        SelectBrinstarPipeBugAnimation(place, state, PipeBugAnimationChoices.Rising(
+            KindOf(brinstarPipeBugSpawnSettings), state.Flight));
     }
 
-    /// <summary>Applies the native fractional Y decrement until the bug rises above Samus and switches to horizontal flight.</summary>
+    /// <summary>Rises (<see cref="PipeBugEmergenceRise"/>) until the bug is above Samus, then switches to horizontal flight.</summary>
     private static void RunBrinstarPipeBugEmergence(
-        RoomEnemySlot slot,
-        PipeBugEnemyState state,
+        BrinstarPipeBugSpawnSettings brinstarPipeBugSpawnSettings, RoomEnemyPlace place,
+        BrinstarPipeBugState state,
         SamusState samus)
     {
-        // $B3:88E3 decrements the subposition as a separate word, then subtracts either one
-        // or two pixels according to the old word. This is deliberately not normal 16.16
-        // subtraction; preserving the oddity prevents a one-pixel/frame timing drift.
-        SnesFixedPosition y = slot.Position.Y;
-        bool oldSubpositionWasNonzero = y.Fraction != 0;
-        slot.Position = slot.Position.WithY(new(
-            unchecked((ushort)(y.Whole + (oldSubpositionWasNonzero ? -1 : -2))),
-            unchecked((ushort)(y.Fraction - 1))));
-        if ((state.EmergenceTop - slot.Position.Whole).Y < 0 ||
-            slot.Position.Y.Whole >= samus.Position.Y.Whole)
+        place.Position = place.Position.WithY(PipeBugEmergenceRise.Risen(place.Position.Y));
+        if (state.EmergenceTopY < place.Position.Y.Whole ||
+            place.Position.Y.Whole >= samus.Position.Y.Whole)
         {
             return;
         }
 
-        state.AnimationState |= PipeBugAnimationSelector.Shooting;
-        SelectBrinstarPipeBugAnimation(slot, state);
-        state.Function = PipeBugEnemyFunction.BrinstarFlyHorizontally;
+        // The bug shoots facing the way it rose: toward the side Samus was on as it emerged.
+        SelectBrinstarPipeBugAnimation(place, state, PipeBugAnimationChoices.Shooting(
+            KindOf(brinstarPipeBugSpawnSettings), state.Flight));
+        state.Action = BrinstarPipeBugAction.FlyHorizontally;
     }
 
-    /// <summary>Moves two pixels per frame, then restores the stored spawn position and starts an invisible respawn wait offscreen.</summary>
+    /// <summary>Moves its flight step each frame, then restores the stored spawn position and starts an invisible respawn wait offscreen.</summary>
     private static void RunBrinstarPipeBugFlight(
-        RoomEnemySlot slot,
-        PipeBugEnemyState state,
-        ushort cameraX)
+        BrinstarPipeBugSpawnSettings brinstarPipeBugSpawnSettings, RoomEnemyPlace place,
+        BrinstarPipeBugState state,
+        int cameraX)
     {
-        slot.Position = slot.Position.WithWholeX(unchecked((ushort)(slot.Position.X.Whole +
-            (state.BrinstarFliesLeft ? -2 : 2))));
-        // $B3:8949 tests only the horizontal screen extent.
-        if (!EnemyProcessingWindow.EnemyIsHorizontallyOffScreen(slot, cameraX))
+        // The flight runs until the bug leaves the screen sideways. Flying left with the camera at the room's left edge, it
+        // crosses the edge and continues from the far end of the room's coordinates, which the despawn test reads as
+        // left of the room, so this room wrap is the flight's end (#2373).
+        place.Position = OffRoomPlaces.WithWholeX(place.Position, place.Position.X.Whole +
+            (PipeBugDefinitions.BrinstarFlightStep.Toward(state.Flight)));
+        // The despawn tests only the horizontal screen extent.
+        if (!EnemyProcessingWindow.EnemyIsHorizontallyOffScreen(place, cameraX))
             return;
 
-        slot.Position = slot.Position.WithWhole(state.SpawnPosition).WithFractionX(0);
-        // This apparently strange assignment is literal $B3:8958 behavior: the original
-        // stores the integer spawn Y into both halves rather than clearing the fraction.
-        slot.Position = slot.Position.WithFractionY(state.SpawnPosition.Y);
-        state.AnimationState = PipeBugAnimationSelector.None;
-        SelectBrinstarPipeBugAnimation(slot, state);
-        slot.Properties = slot.Properties.With(EnemyProperties.Invisible);
-        state.RespawnDelay = NativeCountdown.Start(BrinstarPipeBugRespawnFrames);
-        state.Function = PipeBugEnemyFunction.BrinstarRespawnDelay;
+        place.Position = place.Position.WithWhole(state.SpawnPosition).WithFractionX(PixelFraction.None)
+            .WithY(PipeBugEmergenceRise.Respawned(state.SpawnPosition.Y));
+        SelectBrinstarPipeBugAnimation(place, state, PipeBugAnimationChoices.Rising(KindOf(brinstarPipeBugSpawnSettings), HorizontalDirection.Left));
+        place.Presence = place.Presence.With(EnemyPresence.Hidden);
+        state.RespawnDelay = UpdateCountdown.For(PipeBugDefinitions.BrinstarRespawnWait);
+        state.Action = BrinstarPipeBugAction.RespawnDelay;
     }
 
-    /// <summary>Installs a strong or ordinary Brinstar instruction list only when the selected animation changes.</summary>
-    internal static void SelectBrinstarPipeBugAnimation(
-        RoomEnemySlot slot,
-        PipeBugEnemyState state)
-    {
-        if (state.AnimationState == state.InstalledAnimationState)
-            return;
-        state.InstalledAnimationState = state.AnimationState;
-        state.Program = AnimationProgramCursor<PipeBugProgram>.Start(PipeBugDefinitions.BrinstarProgram(
-            strong: slot.Spawn.Population.Parameter1 != 0,
-            state.AnimationState));
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-    }
+    /// <summary>Starts <paramref name="animation"/> unless it is the one playing, which keeps playing (#2145).</summary>
+    private static void SelectBrinstarPipeBugAnimation(
+        RoomEnemyPlace place,
+        BrinstarPipeBugState state,
+        PipeBugSegment animation) =>
+        state.Playback = EnemyAnimationPlayback.StartUnlessPlaying(place, state.Playback, PipeBugAnimations.StartingWith(animation));
 
     /// <summary>Arms the Norfair leader only after all five consecutive formation members remain dormant.</summary>
-    private void RunNorfairPipeBugFormationWait(RoomEnemySlot slot, PipeBugEnemyState state)
+    private static void RunNorfairPipeBugFormationWait(NorfairPipeBugFormation formation, NorfairPipeBugState state)
     {
-        // Only the first record has a nonzero low parameter byte. It is the formation
-        // controller and may arm itself only while all four following physical records are
-        // still at the dormant function. The native code addresses them at +$40 increments.
-        if ((SnesLittleEndian.LowByte(slot.Spawn.Population.Parameter2)) == 0)
-            return;
-        RoomEnemySlot[] formation = RequireNorfairPipeBugFormation(slot);
-        if (formation.All(member =>
-                member.RequireSpeciesState<PipeBugEnemyState>().Function == PipeBugEnemyFunction.NorfairWaitForFormation))
+        // Only the formation's leader has a trigger width. It leads the formation and may
+        // arm itself only while all four Pipe Bugs listed after it are still at the
+        // dormant action. It reads each member's place whatever it holds: a member killed and not yet respawned has a
+        // cleared place, which never reads as waiting, so it holds the formation back until its respawn sets it up again.
+        if (formation.Members.All(static member =>
+                member.Place.FoundEntity is NorfairPipeBugEntity { State.Action: NorfairPipeBugAction.WaitForFormation }))
         {
-            state.Function = PipeBugEnemyFunction.NorfairWaitForSamus;
+            state.Action = NorfairPipeBugAction.WaitForSamus;
         }
     }
 
-    /// <summary>Launches the five-bug rise when Samus enters the leader's trigger, retaining follower instruction timers.</summary>
-    internal void RunNorfairPipeBugSamusWait(
-        RoomEnemySlot leader,
-        PipeBugEnemyState leaderState,
+    /// <summary>Launches the five-bug rise when Samus enters the leader's trigger, retaining follower frame timers.</summary>
+    private static void RunNorfairPipeBugSamusWait(
+        NorfairPipeBugLeaderSpawnSettings norfairPipeBugLeaderSpawnSettings, NorfairPipeBugFormation formation, RoomEnemyPlace leader,
+        NorfairPipeBugState leaderState,
         SamusState samus)
     {
-        ushort triggerWidth = unchecked((byte)leader.Spawn.Population.Parameter2);
-        if (!EnemyMath.IsWithinStrictModularDistance(leader.Position.X.Whole, samus.Position.X.Whole, triggerWidth) ||
-            unchecked((short)(leader.Position.Y.Whole - samus.Position.Y.Whole)) < 0)
+        int triggerWidth = norfairPipeBugLeaderSpawnSettings.TriggerWidth;
+        if (Math.Abs(leader.Position.X.Whole - samus.Position.X.Whole) >= triggerWidth ||
+            leader.Position.Y.Whole < samus.Position.Y.Whole)
         {
             return;
         }
 
+        // Only the leader's animation clock restarts. The formation then changes every member's animation but leaves
+        // the followers' frame timers as they are, a killed member's included.
+        leader.AnimationClock.Restart();
+        bool samusIsRight = samus.Position.X.Whole >= leader.Position.X.Whole;
+        // A member killed since the formation armed has nothing to launch: it respawns waiting, as a new bug.
+        foreach (NorfairPipeBugMember member in formation.Members)
+        {
+            if (member.Place.Entity is not NorfairPipeBugEntity { State: var memberState })
+                continue;
+            memberState.Playback = new AnimationPlayback<PipeBugSegment>(PipeBugAnimations.StartingWith(samusIsRight
+                ? PipeBugSegment.GametRisingRight
+                : PipeBugSegment.GametRisingLeft), AnimationPlace.StartOfAnimation);
+            memberState.Action = NorfairPipeBugAction.Rise;
+            memberState.Role = member.Role;
+        }
+        // The launch counts one formation update of the leader's, once its role gives its wait its length.
         leaderState.CountFormationTick();
-        // $B3:8C19-$8C1F resets only the current (leader) slot. The following
-        // formation stores change every instruction pointer, but leave follower
-        // timers intact, including zero timers in cleared respawn placeholders.
-        leader.InstructionTimer = NativeCountdown.Start(1);
-        leader.Timer = NativeCountdown.Start(0);
-        bool samusIsRight = unchecked((short)(samus.Position.X.Whole - leader.Position.X.Whole)) >= 0;
-        RoomEnemySlot[] formation = RequireNorfairPipeBugFormation(leader);
-        foreach (RoomEnemySlot member in formation)
-        {
-            member.RequireSpeciesState<PipeBugEnemyState>().Program = AnimationProgramCursor<PipeBugProgram>.Start(samusIsRight
-                ? PipeBugProgram.GametRisingRight
-                : PipeBugProgram.GametRisingLeft);
-            member.RequireSpeciesState<PipeBugEnemyState>().Function = PipeBugEnemyFunction.NorfairRise;
-        }
-
-        for (int index = 0; index < formation.Length; index++)
-        {
-            PipeBugEnemyState memberState = formation[index].RequireSpeciesState<PipeBugEnemyState>();
-            memberState.StaggerTarget = PipeBugDefinitions.NorfairStaggerTarget(index);
-            memberState.NorfairPostRiseFunction = PipeBugDefinitions.NorfairPostRiseFunction(index);
-        }
     }
 
-    /// <summary>Raises one Norfair bug until it passes Samus's Y and selects its authored post-rise function.</summary>
+    /// <summary>Raises one Norfair bug until it passes Samus's Y and selects its authored post-rise action.</summary>
     private static void RunNorfairPipeBugRise(
-        RoomEnemySlot slot,
-        PipeBugEnemyState state,
+        RoomEnemyPlace place,
+        NorfairPipeBugState state,
         SamusState samus)
     {
-        slot.Properties = slot.Properties.Without(EnemyProperties.Invisible);
-        AddPipeBugLinearVelocity(slot, axis: Axis.Vertical, byteOffset: 132);
-        if (unchecked((short)(slot.Position.Y.Whole - samus.Position.Y.Whole)) >= 0)
+        place.Presence = place.Presence.Without(EnemyPresence.Hidden);
+        AddPipeBugLinearVelocity(place, axis: Axis.Vertical, -PipeBugDefinitions.NorfairRiseSpeed);
+        if (place.Position.Y.Whole >= samus.Position.Y.Whole)
             return;
 
-        state.Function = state.NorfairPostRiseFunction;
-        state.RiseEnd = slot.Position.Whole;
-        InstallPipeBugProgram(slot, state,
-            unchecked((short)(samus.Position.X.Whole - slot.Position.X.Whole)) >= 0
-                ? PipeBugProgram.GametRisingRight
-                : PipeBugProgram.GametRisingLeft);
+        state.Action = state.Role.PostRiseAction;
+        state.RiseEndY = place.Position.Y.Whole;
+        state.Playback = StartPipeBugAnimation(place,
+            samus.Position.X.Whole >= place.Position.X.Whole
+                ? PipeBugSegment.GametRisingRight
+                : PipeBugSegment.GametRisingLeft);
     }
 
-    /// <summary>Offsets a rising Norfair member by its signed stagger target before its timed flight wait.</summary>
+    /// <summary>Moves a risen Norfair member to its place in the formation before its timed flight wait (#2473).</summary>
     private static void RunNorfairPipeBugVerticalStagger(
-        RoomEnemySlot slot,
-        PipeBugEnemyState state,
-        short signedOffset)
+        RoomEnemyPlace place,
+        NorfairPipeBugState state,
+        NorfairPipeBugStagger stagger)
     {
         state.CountFormationTick();
-        // Negative offsets move upward with table entry 66; positive offsets move downward
-        // with entry 64. The native routine clamps exactly at emergenceY +/- 16/32.
+        // The member moves its stagger's way at its rise speed. The game clamps exactly at the distance from where its
+        // rise ended: one moving up stops once above it, one moving down once at or below it.
+        bool up = stagger.Direction == VerticalDirection.Up;
         AddPipeBugLinearVelocity(
-            slot,
+            place,
             axis: Axis.Vertical,
-            byteOffset: signedOffset < 0 ? 132 : 128);
-        Position16<RoomPixels> target = state.RiseEnd + new Offset16<RoomPixels>(0, signedOffset);
-        short distancePastTarget = (slot.Position.Whole - target).Y;
-        bool reached = signedOffset < 0
+            PipeBugDefinitions.NorfairRiseSpeed.Toward(stagger.Direction));
+        int targetY = up ? state.RiseEndY - stagger.Distance : state.RiseEndY + stagger.Distance;
+        int distancePastTarget = place.Position.Y.Whole - targetY;
+        bool reached = up
             ? distancePastTarget < 0
             : distancePastTarget >= 0;
         if (!reached)
             return;
-        slot.Position = slot.Position.WithY(new(target.Y, 0));
-        state.Function = PipeBugEnemyFunction.NorfairWaitForStagger;
+        place.Position = place.Position.WithY(FixedCoordinate.FromWhole(targetY));
+        state.Action = NorfairPipeBugAction.WaitForStagger;
     }
 
     /// <summary>Waits for a member's stagger counter and then chooses left or right flight from Samus's live X.</summary>
     private static void RunNorfairPipeBugStaggerWait(
-        RoomEnemySlot slot,
-        PipeBugEnemyState state,
+        RoomEnemyPlace place,
+        NorfairPipeBugState state,
         SamusState samus)
     {
         state.CountFormationTick();
         if (!state.HasReachedStaggerTarget)
             return;
 
-        state.FormationCounter = 0;
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-        if (unchecked((short)(samus.Position.X.Whole - slot.Position.X.Whole)) >= 0)
+        state.RestartDeparture();
+        place.AnimationClock.Restart();
+        state.Action = NorfairPipeBugAction.Fly;
+        if (samus.Position.X.Whole >= place.Position.X.Whole)
         {
-            state.Function = PipeBugEnemyFunction.NorfairFlyRight;
-            state.Program = AnimationProgramCursor<PipeBugProgram>.Start(PipeBugProgram.GametFlyingRight);
+            state.FlightDirection = HorizontalDirection.Right;
+            state.Playback = new AnimationPlayback<PipeBugSegment>(PipeBugAnimations.StartingWith(PipeBugSegment.GametFlyingRight), AnimationPlace.StartOfAnimation);
         }
         else
         {
-            state.Function = PipeBugEnemyFunction.NorfairFlyLeft;
-            state.Program = AnimationProgramCursor<PipeBugProgram>.Start(PipeBugProgram.GametFlyingLeft);
+            state.FlightDirection = HorizontalDirection.Left;
+            state.Playback = new AnimationPlayback<PipeBugSegment>(PipeBugAnimations.StartingWith(PipeBugSegment.GametFlyingLeft), AnimationPlace.StartOfAnimation);
         }
     }
 
     /// <summary>
-    /// <c>ResetEnemyIfOffScreen</c> ($B3:8BA8) tests the bare enemy center with
-    /// <c>CheckIfEnemyCenterIsOnScreen</c>, not the sprite-padded visibility check.
+    /// The off-screen reset tests the bare enemy center against the screen, not the sprite-padded visibility check.
     /// </summary>
     private static void ResetNorfairPipeBugIfOffScreen(
-        RoomEnemySlot slot,
-        PipeBugEnemyState state,
+        RoomEnemyPlace place,
+        NorfairPipeBugState state,
         Position16<RoomPixels> camera)
     {
-        if (EnemyProcessingWindow.EnemyCenterIsOnScreen(slot, camera))
+        if (EnemyProcessingWindow.EnemyCenterIsOnScreen(place, camera))
             return;
-        slot.Properties = slot.Properties.With(EnemyProperties.Invisible);
-        state.Function = PipeBugEnemyFunction.NorfairWaitForFormation;
-        slot.Position = slot.Position.WithWhole(state.SpawnPosition);
+        place.Presence = place.Presence.With(EnemyPresence.Hidden);
+        state.Action = NorfairPipeBugAction.WaitForFormation;
+        place.Position = place.Position.WithWhole(state.SpawnPosition);
     }
 
-    /// <summary>Finds the leader's four following physical slots and rejects an incomplete or unrelated formation.</summary>
-    private RoomEnemySlot[] RequireNorfairPipeBugFormation(RoomEnemySlot leader)
+    /// <summary>
+    /// Checks, as <paramref name="place"/> is placed, the formation it completes when it is the last member of a leader's
+    /// formation: every member, placed before it, is a Norfair Pipe Bug. A killed member's place, empty until the bug
+    /// respawns there, stays the formation's, so the last member's own respawn passes it.
+    /// </summary>
+    /// <exception cref="InvalidDataException">A member of the formation <paramref name="place"/> completes is not a Norfair Pipe Bug.</exception>
+    private void CheckNorfairPipeBugFormationCompletedBy(RoomEnemyPlace place)
     {
-        if (leader.SlotIndex + NorfairFormationSize > EnemySlotTable.MaximumEnemyCount)
-            throw new InvalidDataException("Norfair Pipe Bug formation overruns the physical enemy pool.");
-        var formation = new RoomEnemySlot[NorfairFormationSize];
-        for (int index = 0; index < formation.Length; index++)
+        foreach (NorfairPipeBugFormation formation in _formations.Values)
         {
-            RoomEnemySlot member = _slotTable.Slots[leader.SlotIndex + index];
-            PipeBugEnemyState? state = member.SpeciesState<PipeBugEnemyState>();
-            if (state?.DefinitionAtInitialization != EnemyDefinitionId.Gamet)
+            if (formation.Members[^1].Place != place)
+                continue;
+            foreach (NorfairPipeBugMember member in formation.Members)
             {
-                throw new InvalidDataException(
-                    $"Norfair Pipe Bug formation slot {leader.SlotIndex + index} is " +
-                    $"owned by initialized enemy ${(int)(state?.DefinitionAtInitialization ?? 0):X4}, " +
-                    $"expected ${(int)EnemyDefinitionId.Gamet:X4}.");
+                if (member.Place != place && member.Place.Entity is not NorfairPipeBugEntity && member.Place.Occupant is { } found)
+                {
+                    throw new InvalidDataException(
+                        $"Norfair Pipe Bug formation place {member.Place.Ordinal} holds {found.DefinitionId}, " +
+                        $"not a {EnemyDefinitionId.Gamet}.");
+                }
             }
-            // `$B3:8BCD/$8BFF/$8C52` never re-check the live definition. They read and
-            // write five consecutive 64-byte records even after generic death has changed
-            // one member's definition to zero. Retaining the initialized typed owner here
-            // preserves that raw alias without accepting an unrelated never-Pipe-Bug slot.
-            formation[index] = member;
         }
-        return formation;
     }
 
     /// <summary>Wakes a yellow bug when Samus is ahead on its authored side and within the narrow vertical band.</summary>
     private static void RunYellowPipeBugWaiting(
-        RoomEnemySlot slot,
-        PipeBugEnemyState state,
+        YellowPipeBugSpawnSettings yellowPipeBugSpawnSettings, RoomEnemyPlace place,
+        YellowPipeBugState state,
         SamusState samus)
     {
-        short deltaX = unchecked((short)(samus.Position.X.Whole - slot.Position.X.Whole));
-        bool inFront = slot.Spawn.Population.Parameter1 != 0
-            ? deltaX < 0 && unchecked((short)(deltaX + YellowPipeBugTriggerDistance)) >= 0
-            : deltaX >= 0 && unchecked((short)(deltaX - YellowPipeBugTriggerDistance)) < 0;
+        int deltaX = samus.Position.X.Whole - place.Position.X.Whole;
+        bool inFront = YellowPipeBugFacing(yellowPipeBugSpawnSettings) == HorizontalDirection.Left
+            ? deltaX is < 0 and >= -PipeBugDefinitions.YellowTriggerDistance
+            : deltaX is >= 0 and < PipeBugDefinitions.YellowTriggerDistance;
         if (!inFront ||
-            !EnemyMath.IsWithinStrictModularDistance(slot.Position.Y.Whole, samus.Position.Y.Whole, YellowPipeBugTriggerHeight))
+            Math.Abs(place.Position.Y.Whole - samus.Position.Y.Whole) >= PipeBugDefinitions.YellowTriggerHeight)
         {
             return;
         }
 
-        slot.Properties = slot.Properties.Without(EnemyProperties.Invisible);
-        state.EmergenceDelay = NativeCountdown.Start(YellowPipeBugEmergenceDelayFrames);
-        state.Function = PipeBugEnemyFunction.YellowEmergenceDelay;
+        place.Presence = place.Presence.Without(EnemyPresence.Hidden);
+        state.EmergenceDelay = UpdateCountdown.For(PipeBugDefinitions.YellowEmergenceDelay);
+        state.Action = YellowPipeBugAction.EmergenceDelay;
     }
 
-    /// <summary>Counts down the visible emergence delay before installing directional straight-flight art.</summary>
-    private static void RunYellowPipeBugDelay(RoomEnemySlot slot, PipeBugEnemyState state)
+    /// <summary>Counts down the visible emergence delay, then flies straight toward the bug's facing with its flying animation.</summary>
+    private static void RunYellowPipeBugDelay(YellowPipeBugSpawnSettings yellowPipeBugSpawnSettings, RoomEnemyPlace place, YellowPipeBugState state)
     {
-        state.EmergenceDelay = state.EmergenceDelay.Decrement().Remaining;
-        if (!state.EmergenceDelay.IsZero)
+        if (!state.EmergenceDelay.StepEnds())
             return;
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-        if (slot.Spawn.Population.Parameter1 != 0)
-        {
-            state.Program = AnimationProgramCursor<PipeBugProgram>.Start(PipeBugProgram.GeegaFlyingLeft);
-            state.Function = PipeBugEnemyFunction.YellowFlyLeft;
-        }
-        else
-        {
-            state.Program = AnimationProgramCursor<PipeBugProgram>.Start(PipeBugProgram.GeegaFlyingRight);
-            state.Function = PipeBugEnemyFunction.YellowFlyRight;
-        }
+        place.AnimationClock.Restart();
+        state.Playback = new AnimationPlayback<PipeBugSegment>(PipeBugAnimations.StartingWith(YellowPipeBugFacing(yellowPipeBugSpawnSettings) == HorizontalDirection.Left
+            ? PipeBugSegment.GeegaFlyingLeft
+            : PipeBugSegment.GeegaFlyingRight), AnimationPlace.StartOfAnimation);
+        state.Action = YellowPipeBugAction.Fly;
     }
 
-    /// <summary>Advances yellow flight and begins its single quadratic arc after passing Samus by the native threshold.</summary>
+    /// <summary>Advances yellow flight and begins its single quadratic arc after passing Samus by the threshold.</summary>
     private static void RunYellowPipeBugStraightFlight(
-        RoomEnemySlot slot,
-        PipeBugEnemyState state,
+        YellowPipeBugSpawnSettings yellowPipeBugSpawnSettings, RoomEnemyPlace place,
+        YellowPipeBugState state,
         SamusState samus,
         Position16<RoomPixels> camera,
         HorizontalDirection direction)
     {
-        AddYellowPipeBugHorizontalVelocity(slot, state, direction == HorizontalDirection.Left);
-        if (ResetYellowPipeBugIfOffScreen(slot, state, camera))
+        AddYellowPipeBugHorizontalVelocity(yellowPipeBugSpawnSettings, place, direction);
+        if (ResetYellowPipeBugIfOffScreen(yellowPipeBugSpawnSettings, place, state, camera))
             return;
-        if (state.ArcCompleted)
+        if (state.Action == YellowPipeBugAction.FlyAfterArc)
             return;
 
         bool passedSamus = direction == HorizontalDirection.Left
-            ? unchecked((short)(slot.Position.X.Whole - samus.Position.X.Whole - YellowPipeBugArcTriggerDistance)) < 0
-            : unchecked((short)(samus.Position.X.Whole - slot.Position.X.Whole - YellowPipeBugArcTriggerDistance)) < 0;
+            ? place.Position.X.Whole - samus.Position.X.Whole < PipeBugDefinitions.YellowArcTriggerDistance
+            : samus.Position.X.Whole - place.Position.X.Whole < PipeBugDefinitions.YellowArcTriggerDistance;
         if (!passedSamus)
             return;
 
-        state.Function = direction == HorizontalDirection.Left
-            ? PipeBugEnemyFunction.YellowArcLeft
-            : PipeBugEnemyFunction.YellowArcRight;
-        state.ArcCounter = YellowPipeBugArcCounterStart;
-        state.ArcRising = true;
-        InstallPipeBugProgram(slot, state,
+        state.Action = YellowPipeBugAction.ArcDipping;
+        state.ArcCurvePlace = PipeBugDefinitions.YellowArcStart;
+        state.Playback = StartPipeBugAnimation(place,
             direction == HorizontalDirection.Left
-                ? PipeBugProgram.GeegaArcingLeft
-                : PipeBugProgram.GeegaArcingRight);
+                ? PipeBugSegment.GeegaArcingLeft
+                : PipeBugSegment.GeegaArcingRight);
     }
 
-    /// <summary>Applies the two quadratic vertical phases until the bug returns to its spawn height.</summary>
-    private static void RunYellowPipeBugArc(
-        RoomEnemySlot slot,
-        PipeBugEnemyState state,
+    /// <summary>Dips the bug along the arc's first half, slowing, until its place on the speed curve would pass the start.</summary>
+    private static void RunYellowPipeBugArcDip(
+        YellowPipeBugSpawnSettings yellowPipeBugSpawnSettings, RoomEnemyPlace place,
+        YellowPipeBugState state,
         Position16<RoomPixels> camera,
         HorizontalDirection direction)
     {
-        if (ResetYellowPipeBugIfOffScreen(slot, state, camera))
+        if (ResetYellowPipeBugIfOffScreen(yellowPipeBugSpawnSettings, place, state, camera))
             return;
-        AddYellowPipeBugHorizontalVelocity(slot, state, direction == HorizontalDirection.Left);
-        if (state.ArcRising)
+        AddYellowPipeBugHorizontalVelocity(yellowPipeBugSpawnSettings, place, direction);
+        // The game moves the place back and ends the dip when it would pass the curve's start, holding it there; the
+        // place never passes the curve's start, so the end is tested before the step.
+        if (state.ArcCurvePlace == QuadraticSpeedCurvePlace.Start)
         {
-            // The cartridge decrements and ends the rise when the record would go below zero, holding it at zero; the
-            // count never goes below zero, so the end is tested before the decrement.
-            if (state.ArcCounter == 0)
-            {
-                state.ArcRising = false;
-            }
-            else
-            {
-                state.ArcCounter--;
-                AddPipeBugDisplacement(slot, axis: Axis.Vertical,
-                    EnemyMath.ReadQuadraticEnemySpeed(checked((ushort)state.ArcCounter), negative: false));
-            }
+            state.Action = YellowPipeBugAction.ArcClimbing;
             return;
         }
 
-        state.ArcCounter++;
-        AddPipeBugDisplacement(slot, axis: Axis.Vertical,
-            EnemyMath.ReadQuadraticEnemySpeed(checked((ushort)state.ArcCounter), negative: true));
+        state.ArcCurvePlace -= QuadraticSpeedCurvePlace.OneMark;
+        AddPipeBugDisplacement(place, axis: Axis.Vertical,
+            state.ArcCurvePlace.Speed.Toward(VerticalDirection.Down));
+    }
+
+    /// <summary>Climbs the bug back along the arc's second half, speeding up, until it returns above its spawn height.</summary>
+    private static void RunYellowPipeBugArcClimb(
+        YellowPipeBugSpawnSettings yellowPipeBugSpawnSettings, RoomEnemyPlace place,
+        YellowPipeBugState state,
+        Position16<RoomPixels> camera,
+        HorizontalDirection direction)
+    {
+        if (ResetYellowPipeBugIfOffScreen(yellowPipeBugSpawnSettings, place, state, camera))
+            return;
+        AddYellowPipeBugHorizontalVelocity(yellowPipeBugSpawnSettings, place, direction);
+        state.ArcCurvePlace += QuadraticSpeedCurvePlace.OneMark;
+        AddPipeBugDisplacement(place, axis: Axis.Vertical,
+            state.ArcCurvePlace.Speed.Toward(VerticalDirection.Up));
         bool returnedToSpawnY = direction == HorizontalDirection.Left
-            ? unchecked((short)(slot.Position.Y.Whole - state.SpawnPosition.Y)) < 0
-            : unchecked((short)(state.SpawnPosition.Y - slot.Position.Y.Whole)) >= 0;
+            ? place.Position.Y.Whole < state.SpawnPosition.Y
+            : state.SpawnPosition.Y >= place.Position.Y.Whole;
         if (!returnedToSpawnY)
             return;
 
-        state.ArcCompleted = true;
-        state.ArcRising = true;
-        state.Function = direction == HorizontalDirection.Left
-            ? PipeBugEnemyFunction.YellowFlyLeft
-            : PipeBugEnemyFunction.YellowFlyRight;
-        InstallPipeBugProgram(slot, state,
+        state.Action = YellowPipeBugAction.FlyAfterArc;
+        state.Playback = StartPipeBugAnimation(place,
             direction == HorizontalDirection.Left
-                ? PipeBugProgram.GeegaFlyingLeft
-                : PipeBugProgram.GeegaFlyingRight);
+                ? PipeBugSegment.GeegaFlyingLeft
+                : PipeBugSegment.GeegaFlyingRight);
     }
 
     /// <summary>Hides an offscreen yellow bug, restores its spawn point, and makes its arc available again.</summary>
     private static bool ResetYellowPipeBugIfOffScreen(
-        RoomEnemySlot slot,
-        PipeBugEnemyState state,
+        YellowPipeBugSpawnSettings yellowPipeBugSpawnSettings, RoomEnemyPlace place,
+        YellowPipeBugState state,
         Position16<RoomPixels> camera)
     {
-        // Every Geega flight function resets through CheckIfEnemyCenterIsOnScreen.
-        if (EnemyProcessingWindow.EnemyCenterIsOnScreen(slot, camera))
+        // Every Geega flight action resets through the bare center's on-screen test.
+        if (EnemyProcessingWindow.EnemyCenterIsOnScreen(place, camera))
             return false;
-        slot.Position = FixedPosition<RoomPixels>.FromWhole(state.SpawnPosition);
-        state.Function = PipeBugEnemyFunction.YellowWaitForSamus;
-        state.ArcCompleted = false;
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-        state.Program = AnimationProgramCursor<PipeBugProgram>.Start(slot.Spawn.Population.Parameter1 != 0
-            ? PipeBugProgram.GeegaFlyingLeft
-            : PipeBugProgram.GeegaFlyingRight);
-        slot.Properties = slot.Properties.With(EnemyProperties.Invisible);
+        place.Position = FixedPosition<RoomPixels>.FromWhole(state.SpawnPosition);
+        state.Action = YellowPipeBugAction.WaitForSamus;
+        state.Playback = EnemyAnimationPlayback.Start(place, PipeBugAnimations.StartingWith(
+            yellowPipeBugSpawnSettings.Facing == HorizontalDirection.Left
+                ? PipeBugSegment.GeegaFlyingLeft
+                : PipeBugSegment.GeegaFlyingRight));
+        place.Presence = place.Presence.With(EnemyPresence.Hidden);
         return true;
     }
 
-    /// <summary>Applies the separately authored positive or negative 16.16 flight speed.</summary>
+    /// <summary>
+    /// The way a yellow Pipe Bug faces, waits, flies and arcs (#2474): its placement's facing, which its flight never
+    /// changes.
+    /// </summary>
+    private static HorizontalDirection YellowPipeBugFacing(YellowPipeBugSpawnSettings yellowPipeBugSpawnSettings) =>
+        yellowPipeBugSpawnSettings.Facing;
+
+    /// <summary>Moves the bug its spawn settings' flight speed toward <paramref name="direction"/>.</summary>
     private static void AddYellowPipeBugHorizontalVelocity(
-        RoomEnemySlot slot,
-        PipeBugEnemyState state,
-        bool movingLeft)
+        YellowPipeBugSpawnSettings yellowPipeBugSpawnSettings, RoomEnemyPlace place,
+        HorizontalDirection direction)
     {
-        slot.Position = slot.Position.AdvanceX(movingLeft ? state.NegativeVelocity : state.PositiveVelocity);
+        SignedSixteenSixteen flightSpeed = yellowPipeBugSpawnSettings.Speed;
+        place.Position = place.Position.AdvanceX(flightSpeed.Toward(direction));
     }
 
-    /// <summary>Reads a native linear-speed entry and adds it to one axis, carrying the fraction into the whole.</summary>
+    /// <summary>Adds a linear-speed velocity to one axis, carrying the fraction into the whole.</summary>
     private static void AddPipeBugLinearVelocity(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         Axis axis,
-        int byteOffset)
+        SignedSixteenSixteen velocity)
     {
-        SnesSignedSixteenSixteen velocity = ReadPipeBugLinearVelocity(unchecked((ushort)byteOffset));
-        slot.Position = axis == Axis.Horizontal ? slot.Position.AdvanceX(velocity) : slot.Position.AdvanceY(velocity);
+        place.Position = axis == Axis.Horizontal ? place.Position.AdvanceX(velocity) : place.Position.AdvanceY(velocity);
     }
 
-    /// <summary>The signed 16.16 entry of the common linear speed table at <paramref name="byteOffset"/>.</summary>
-    private static SnesSignedSixteenSixteen ReadPipeBugLinearVelocity(ushort byteOffset)
-    {
-        SnesSignedSixteenSixteen speed = EnemyMath.ReadLinearEnemySpeed(byteOffset);
-        return speed;
-    }
-
-    /// <summary>Adds a wrapped signed 16.16 displacement to one position axis.</summary>
+    /// <summary>Moves the bug along one axis by a displacement.</summary>
     private static void AddPipeBugDisplacement(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         Axis axis,
-        int displacement)
+        SignedSixteenSixteen displacement)
     {
-        uint position = axis == Axis.Horizontal
-            ? slot.Position.X.RawValue
-            : slot.Position.Y.RawValue;
-        position = unchecked(position + (uint)displacement);
         if (axis == Axis.Horizontal)
         {
-            slot.Position = slot.Position.WithX(SnesFixedPosition.FromRaw(unchecked(position)));
+            place.Position = place.Position.WithX(place.Position.X.MovedBy(displacement));
         }
         else
         {
-            slot.Position = slot.Position.WithY(SnesFixedPosition.FromRaw(unchecked(position)));
+            place.Position = place.Position.WithY(place.Position.Y.MovedBy(displacement));
         }
     }
 
-    /// <summary>Creates species state at the enemy's physical slot before its first AI pass.</summary>
-    private static PipeBugEnemyState CreatePipeBugState(RoomEnemySlot slot)
-    {
-        var state = new PipeBugEnemyState(slot);
-        slot.SetSpeciesState(state, state.ClearWithRecord);
-        return state;
-    }
+    /// <summary>The playback of <paramref name="segment"/>'s animation started afresh, its first step playing on the next update.</summary>
+    private static AnimationPlayback<PipeBugSegment> StartPipeBugAnimation(RoomEnemyPlace place, PipeBugSegment segment) =>
+        EnemyAnimationPlayback.Start(place, PipeBugAnimations.StartingWith(segment));
 
-    /// <summary>Restarts an animation at timer one and clears its animation frame timer.</summary>
-    internal static void InstallPipeBugProgram(RoomEnemySlot slot, PipeBugEnemyState state, PipeBugProgram program)
-    {
-        state.Program = AnimationProgramCursor<PipeBugProgram>.Start(program);
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-    }
+    /// <summary>Advances a Brinstar Pipe Bug's typed animation.</summary>
+    internal static void AdvanceBrinstarPipeBugTypedAnimation(RoomEnemyPlace place, BrinstarPipeBugState brinstarPipeBugState) =>
+        EnemyAnimationPlayback.Advance(place, brinstarPipeBugState, PipeBugAnimations.Segments,
+            static (BrinstarPipeBugState state) => state.Playback, static (state, playback) => state.Playback = playback, static (_, cue) => RaisesNoCues(cue));
 
-    /// <summary>Rejects a behavior callback that needs Samus but received no live player actor.</summary>
-    private static void RequirePipeBugSamus([NotNull] SamusState? samus)
-    {
-        if (samus is null)
-            throw new InvalidOperationException("Pipe Bug behavior requires the active Samus actor.");
-    }
+    /// <summary>Advances a Norfair Pipe Bug's typed animation.</summary>
+    internal static void AdvanceNorfairPipeBugTypedAnimation(RoomEnemyPlace place, NorfairPipeBugState norfairPipeBugState) =>
+        EnemyAnimationPlayback.Advance(place, norfairPipeBugState, PipeBugAnimations.Segments,
+            static (NorfairPipeBugState state) => state.Playback, static (state, playback) => state.Playback = playback, static (_, cue) => RaisesNoCues(cue));
 
-    /// <summary>Advances PipeBugs's typed animation.</summary>
-    internal static void AdvancePipeBugsTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
-        EnemyProgramAnimation.Advance(slot, PipeBugAnimations.Programs, PipeBugFrameDefinitions.ShownFrames.Of,
-            static (PipeBugEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor);
+    /// <summary>Advances a yellow Pipe Bug's typed animation.</summary>
+    internal static void AdvanceYellowPipeBugTypedAnimation(RoomEnemyPlace place, YellowPipeBugState yellowPipeBugState) =>
+        EnemyAnimationPlayback.Advance(place, yellowPipeBugState, PipeBugAnimations.Segments,
+            static (YellowPipeBugState state) => state.Playback, static (state, playback) => state.Playback = playback, static (_, cue) => RaisesNoCues(cue));
 
-    /// <summary>Ports PipeBugs's main AI.</summary>
-    internal void RunPipeBugsMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
-    {
-        RunPipeBugMain(
-            slot,
-            slot.RequireSpeciesState<PipeBugEnemyState>(),
-            frame.Samus,
-            frame.Camera);
-    }
+    /// <summary>Rejects a cue: no Pipe Bug animation raises one.</summary>
+    private static AnimationContinuation<PipeBugSegment>? RaisesNoCues(NoAnimationCue cue) =>
+        throw new InvalidOperationException($"A Pipe Bug animation raised {cue}, though no Pipe Bug animation has a cue.");
+
+    /// <summary>Runs a Brinstar Pipe Bug's main AI.</summary>
+    internal static void RunBrinstarPipeBugMainAi(BrinstarPipeBugSpawnSettings brinstarPipeBugSpawnSettings, RoomEnemyPlace place, BrinstarPipeBugState brinstarPipeBugState, IEnemyAiFrame frame) =>
+        RunBrinstarPipeBug(brinstarPipeBugSpawnSettings, place, brinstarPipeBugState, frame.Samus, frame.Camera);
+
+    /// <summary>Runs a Norfair Pipe Bug formation follower's main AI.</summary>
+    internal static void RunNorfairPipeBugMainAi(NorfairPipeBugSpawnSettings norfairPipeBugSpawnSettings, RoomEnemyPlace place, NorfairPipeBugState norfairPipeBugState, IEnemyAiFrame frame) =>
+        RunNorfairPipeBug(norfairPipeBugSpawnSettings, place, norfairPipeBugState, frame.Samus, frame.Camera);
+
+    /// <summary>Runs a Norfair Pipe Bug formation leader's main AI.</summary>
+    internal static void RunNorfairPipeBugLeaderMainAi(NorfairPipeBugLeaderSpawnSettings settings, NorfairPipeBugFormation formation, RoomEnemyPlace place,
+        NorfairPipeBugState state, IEnemyAiFrame frame) =>
+        RunNorfairPipeBugLeader(settings, formation, place, state, frame.Samus, frame.Camera);
+
+    /// <summary>Runs a yellow Pipe Bug's main AI.</summary>
+    internal static void RunYellowPipeBugMainAi(YellowPipeBugSpawnSettings yellowPipeBugSpawnSettings, RoomEnemyPlace place, YellowPipeBugState yellowPipeBugState, IEnemyAiFrame frame) =>
+        RunYellowPipeBug(yellowPipeBugSpawnSettings, place, yellowPipeBugState, frame.Samus, frame.Camera);
 }

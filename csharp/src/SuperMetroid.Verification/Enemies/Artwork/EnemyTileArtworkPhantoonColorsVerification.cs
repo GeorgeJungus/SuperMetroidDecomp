@@ -1,14 +1,19 @@
-using System.Text.Json;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
+using System.Text.Json;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Bosses.Phantoon;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Bosses.Phantoon.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.Core.World;
+using SuperMetroid.AssetExtraction.Bosses;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.AssetExtraction.Bosses.Phantoon.Artwork;
+using SuperMetroid.Core.Bosses.Phantoon.Artwork;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Verification.Harness;
 
 namespace SuperMetroid.Verification.Enemies.Artwork;
 
@@ -19,26 +24,24 @@ internal static class EnemyTileArtworkPhantoonColorsVerification
     /// <summary>JSON options: Case-insensitive property matching.</summary>
     private static readonly JsonSerializerOptions CaseInsensitiveJson = new() { PropertyNameCaseInsensitive = true };
 
-    /// <summary>Checks isolated color edits through boss fade and hurt handlers,
-    /// with native source reads forbidden and malformed overrides rejected.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
-    [CpuBusBoundary("exact bus test: retail ROM oracle for installed Phantoon palette bands")]
+    /// <summary>Checks installed colors through boss fade and hurt handlers,
+    /// with native source reads forbidden and malformed documents rejected.</summary>
     internal static void VerifyInstalledPhantoonColors(
-        ISnesAddressSpace rom, string stockDirectory, InstalledEnemyArtwork stock)
+        ISnesAddressSpace rom, string stockDirectory, ImportEnemyArtwork stock)
     {
         PhantoonColorCatalog native = stock.Bosses.PhantoonColors ??
             throw new InvalidDataException("Installed enemy art has no Phantoon colors.");
-        Suite(nameof(VerifyBand), () => VerifyBand(PhantoonColorRomData.FadeOutSource,
-            PhantoonColorRomData.FadeOutCount, native.ResolveFadeOut, "fade-out"));
-        Suite(nameof(VerifyBand), () => VerifyBand(PhantoonColorRomData.PowerOnSource,
-            PhantoonColorRomData.PowerOnCount, native.ResolvePowerOn, "power-on"));
-        for (int band = 0; band < PhantoonColorRomData.HealthBandCount; band++)
-        for (int color = 0; color < PhantoonColorRomData.HealthBandColorCount; color++)
-            AssertEqual(RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(rom),
-                    PhantoonColorRomData.HealthBandsSource +
-                    (band * PhantoonColorRomData.HealthBandColorCount + color) *
+        Suite(nameof(VerifyBand), () => VerifyBand(PhantoonSourceDefinitions.FadeOutColors,
+            PhantoonColorFormat.FadeOutCount, native.ResolveFadeOut, "fade-out"));
+        Suite(nameof(VerifyBand), () => VerifyBand(PhantoonSourceDefinitions.PowerOnColors,
+            PhantoonSourceDefinitions.PowerOnColourCount, color => native.ResolvePowerOnAtNative(color), "power-on"));
+        for (int band = 0; band < PhantoonColorDefinitions.HealthBandCount; band++)
+        for (int color = 0; color < PhantoonColorFormat.HealthBandColorCount; color++)
+            AssertEqual(RomDataReader.ReadWordFixedBank(rom,
+                    PhantoonSourceDefinitions.HealthBandColors +
+                    (band * PhantoonColorFormat.HealthBandColorCount + color) *
                         sizeof(ushort)),
-                native.ResolveHealth(band, color),
+                native.ResolveHealthAtNative(band, color),
                 $"installed Phantoon health palette {band} color {color} preserves RGB5");
 
         string file = Path.Combine(stockDirectory, PhantoonColorFormat.FileName);
@@ -46,149 +49,138 @@ internal static class EnemyTileArtworkPhantoonColorsVerification
         PhantoonColorDocument visual = JsonSerializer.Deserialize<PhantoonColorDocument>(
             stockJson, CaseInsensitiveJson) ??
             throw new InvalidDataException("Stock Phantoon color JSON is null.");
-        visual.HealthBands[2][1] = ChangeRed(visual.HealthBands[2][1]);
-        visual.FadeOut[1] = ChangeRed(visual.FadeOut[1]);
-        visual.PowerOn[1] = ChangeRed(visual.PowerOn[1]);
-        string overrides = Path.Combine(stockDirectory, "phantoon-color-overrides");
-        Directory.CreateDirectory(overrides);
-        string overrideFile = Path.Combine(overrides, PhantoonColorFormat.FileName);
-        File.WriteAllBytes(overrideFile, PhantoonColorCatalog.Write(visual));
-        InstalledEnemyArtwork edited = EnemyTileArtworkFiles.Load(stockDirectory, overrides);
-        PhantoonColorCatalog colors = edited.Bosses.PhantoonColors ??
-            throw new InvalidDataException("Edited enemy art has no Phantoon colors.");
-        AssertTrue(colors.ResolveHealth(2, 1) != native.ResolveHealth(2, 1),
-            "Phantoon health color edit changes selected RGB5 word");
-        AssertTrue(colors.ResolveFadeOut(1) != native.ResolveFadeOut(1),
-            "Phantoon fade-out edit changes selected RGB5 word");
-        AssertTrue(colors.ResolvePowerOn(1) != native.ResolvePowerOn(1),
-            "Phantoon power-on edit changes selected RGB5 word");
-        for (int band = 0; band < PhantoonColorRomData.HealthBandCount; band++)
-        for (int color = 0; color < PhantoonColorRomData.HealthBandColorCount; color++)
-            if (band != 2 || color != 1)
-                AssertEqual(native.ResolveHealth(band, color),
-                    colors.ResolveHealth(band, color),
-                    $"Phantoon health edit leaves palette {band} color {color} unchanged");
-        CheckUnchangedBand(PhantoonColorRomData.FadeOutCount,
-            native.ResolveFadeOut, colors.ResolveFadeOut, "fade-out");
-        CheckUnchangedBand(PhantoonColorRomData.PowerOnCount,
-            native.ResolvePowerOn, colors.ResolvePowerOn, "power-on");
-        AssertEqual(colors.ResolvePowerOn(1),
-            (EnemyTileArtworkFiles.Load(stockDirectory, overrides)
-                .Bosses.PhantoonColors ?? throw new InvalidOperationException("Verification requires EnemyTileArtworkFiles.Load(stockDirectory, overrides) .PhantoonColors.")).ResolvePowerOn(1),
-            "Phantoon override survives catalog reload");
+        PhantoonColorCatalog colors = native;
 
         // Drive the actual boss palette handlers. The complete authored color range is
         // forbidden on the bus, proving no installed runtime path silently falls back.
         CartridgeReadGuard guarded = new CartridgeReadGuard(rom).Forbid(
-            address => address is >= PhantoonColorRomData.FadeOutSource and
-                < (PhantoonColorRomData.HealthBandsSource +
-                    PhantoonColorRomData.HealthBandCount *
-                    PhantoonColorRomData.HealthBandColorCount * sizeof(ushort)),
+            address => address is >= PhantoonSourceDefinitions.FadeOutColors and
+                < (PhantoonSourceDefinitions.HealthBandColors +
+                    PhantoonColorDefinitions.HealthBandCount *
+                    PhantoonColorFormat.HealthBandColorCount * sizeof(ushort)),
             address => $"Phantoon accessed migrated palette ROM ${address:X6}.");
-        var cgram = new SnesCgram();
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = edited.Enemies, BossArtwork = edited.Bosses, AreaArtwork = edited.Areas };
-        Type type = typeof(RoomEnemySystem);
-        enemies.Presentation.BindCgram(cgram);
-        RoomEnemySlot body = enemies.SlotTable.Slots[0];
-        RoomEnemySlot eye = enemies.SlotTable.Slots[1];
-        RoomEnemySlot tentacles = enemies.SlotTable.Slots[2];
-        var state = new PhantoonEnemyState(body)
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(stock.Enemies), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, installedBosses: stock.Bosses);
+        RoomEnemyPlace body = enemies.Places.InUpdateOrder[0];
+        RoomEnemyPlace eye = enemies.Places.InUpdateOrder[1];
+        RoomEnemyPlace tentacles = enemies.Places.InUpdateOrder[2];
+        var state = new PhantoonEnemyState(body.BoundFor(EnemyDefinitionId.PhantoonBody), body, eye, tentacles, enemies.Places.InUpdateOrder[3]);
+        enemies.BeginPhantoonAsSetUp(state);
+        // His live colour handlers name the shades of his body and room and the typed fades between them (#1512, #2251);
+        // the import pre-colours each settled colouring from the installed colours, which this compares with the catalog.
+        IReadOnlyList<SheetShade> bodyShades = PhantoonSheetShades.Body(stock.Bosses);
+        PictureShading Body(PhantoonBodyLook look) => PictureShading.Shaded(PhantoonShades.Body(look));
+        const int steps = PhantoonColorDefinitions.BodyFadeSteps;
+        for (int row = 0; row < PhantoonColorDefinitions.HealthBandCount; row++)
         {
-            Eye = eye,
-            Tentacles = tentacles,
-        };
-        enemies.PhantoonBehavior.Combat.Phantoon = state;
-        for (int band = 0; band < PhantoonColorRomData.HealthBandCount; band++)
-        {
-            body.Health = unchecked((ushort)(band * 312 + 1));
-            enemies.PhantoonBehavior.CopyPhantoonHealthPalette(body);
-            AssertBodyBand(band, $"Phantoon live health restore band {band}");
-            for (int color = 0; color < PhantoonColorRomData.HealthBandColorCount; color++)
-                cgram.SetColor(PhantoonColorRomData.BodyDestination + color, new Bgr555(0, 0, 0));
-            state.Parts[eye.SlotIndex].FadeNumerator = 1;
-            state.Parts[eye.SlotIndex].FadeComplete = false;
-            enemies.PhantoonBehavior.Presentation.AdvancePhantoonFadeIn(body, state, 0);
-            AssertBodyBand(band, $"Phantoon live materialization band {band}");
-            AssertEqual(2, state.Parts[eye.SlotIndex].FadeNumerator,
-                $"Phantoon fade-in band {band} retains native numerator advance");
+            // The cartridge's band at health 312 times its row plus one is the row's band (#2259).
+            PhantoonHealthBand band = PhantoonHealthBandDefinitions.HighestFirst[^(row + 1)];
+            body.Health = unchecked((ushort)(row * 312 + 1));
+            PhantoonBehavior.ShowPhantoonHealthColours(state);
+            AssertEqual(PictureShading.Shaded(PhantoonShades.Body(PhantoonBodyLook.Health(band))), Shown(state), $"Phantoon live health restore band {band}");
+            AssertShade(bodyShades, PhantoonShades.Body(PhantoonBodyLook.Health(band)), color => colors.ResolveHealth(band, color),
+                $"Phantoon health band {band}");
+            state.BodyFade.Steps = 1;
+            state.BodyFade.Resume();
+            enemies.PhantoonBehavior.Presentation.AdvancePhantoonFadeIn(body, state, steps);
+            AssertEqual(PictureShading.Standard.With(new PictureShadeFade(Body(PhantoonBodyLook.Health(band)), Body(PhantoonBodyLook.Health(band)), new FadeLevel(1, steps))),
+                Shown(state), $"Phantoon live materialization band {band}: a typed fade from its first moving step");
+            AssertEqual(2, state.BodyFade.Steps, $"Phantoon fade-in band {band} takes one step");
         }
 
         body.Health = unchecked(2 * 312 + 1);
-        body.FlashTimer = NativeCountdown.Start(8);
-        state.Parts[tentacles.SlotIndex].HitReaction = 1; state.Parts[tentacles.SlotIndex].HurtFlashShown = true;
-        enemies.PhantoonBehavior.ApplyPhantoonHurt(body, state);
-        AssertBodyBand(2, "Phantoon live hurt restore");
-        AssertTrue(state.Parts[tentacles.SlotIndex].HitReaction == 1 && !state.Parts[tentacles.SlotIndex].HurtFlashShown,
-            "Phantoon hurt restore clears only the flash-latch byte");
+        body.HurtFlash.Restart(8);
+        state.Round.HurtFlashShown = true;
+        PhantoonBehavior.ApplyPhantoonHurt(body, state);
+        AssertEqual(Body(PhantoonBodyLook.Health(PhantoonHealthBandDefinitions.BelowThreeEighths)), Shown(state), "Phantoon live hurt restore");
+        AssertTrue(!state.Round.HurtFlashShown, "Phantoon hurt restore clears the flash latch");
 
-        state.Parts[eye.SlotIndex].FadeNumerator = 1;
-        state.Parts[eye.SlotIndex].FadeComplete = false;
-        enemies.PhantoonBehavior.Patterns.AdvancePhantoonFadeOut(state, 0);
-        for (int color = 0; color < PhantoonColorRomData.FadeOutCount; color++)
-            AssertEqual(colors.ResolveFadeOut(color),
-                cgram.Colors[PhantoonColorRomData.BodyDestination + color],
-                $"Phantoon live fade-out target {color}");
-        AssertEqual(2, state.Parts[eye.SlotIndex].FadeNumerator,
-            "Phantoon fade-out retains native numerator advance");
+        // The step past a fade's length reaches its goal, and the step after completes the fade, which then shows its goal.
+        state.BodyFade.Steps = steps + 1;
+        state.BodyFade.Resume();
+        enemies.PhantoonBehavior.Patterns.AdvancePhantoonFadeOut(state, steps);
+        AssertEqual(PictureShading.Standard.With(new PictureShadeFade(Body(PhantoonBodyLook.Health(PhantoonHealthBandDefinitions.BelowThreeEighths)), Body(PhantoonBodyLook.FadedOut), new FadeLevel(1, 1))),
+            Shown(state), "Phantoon's fade-out restarted at its last step reaches its goal");
+        AssertEqual(steps + 2, state.BodyFade.Steps, "Phantoon's fade-out takes its last step");
+        enemies.PhantoonBehavior.Patterns.AdvancePhantoonFadeOut(state, steps);
+        AssertTrue(state.BodyFade.IsFinished && state.BodyFade.Steps == 0, "the next step completes the fade and starts the next over");
+        AssertEqual(Body(PhantoonBodyLook.FadedOut), Shown(state), "a completed fade shows its goal");
+        AssertShade(bodyShades, PhantoonShades.Body(PhantoonBodyLook.FadedOut), colors.ResolveFadeOut, "Phantoon's faded-out colours");
 
-        state.Parts[eye.SlotIndex].FadeDenominator = 0;
-        state.Parts[eye.SlotIndex].FadeNumerator = 1;
-        bool complete = enemies.PhantoonBehavior.Death.AdvanceWreckedShipPowerPalette(state.Parts[eye.SlotIndex]);
-        AssertTrue(!complete, "Phantoon ship power-on remains active on target frame");
-        for (int color = 0; color < PhantoonColorRomData.PowerOnCount; color++)
-            AssertEqual(colors.ResolvePowerOn(color),
-                cgram.Colors[PhantoonColorRomData.PowerOnDestination + color],
+        // A hurt colouring written mid-fade restarts the fade from it over the steps it has left (#1512, #2251).
+        state.Colours.Show(PhantoonBodyLook.Health(PhantoonHealthBandDefinitions.BelowThreeEighths));
+        for (int step = 1; step <= 4; step++)
+            state.Colours.Fade(PhantoonBodyLook.FadedOut, step, steps);
+        PictureShadeFade fromHealth = new(Body(PhantoonBodyLook.Health(PhantoonHealthBandDefinitions.BelowThreeEighths)), Body(PhantoonBodyLook.FadedOut), new FadeLevel(4, steps));
+        AssertEqual(PictureShading.Standard.With(fromHealth), Shown(state), "Phantoon's fade has come four of its twelve steps from his health colours");
+        state.Colours.Show(PhantoonBodyLook.White);
+        state.Colours.Fade(PhantoonBodyLook.FadedOut, 5, steps);
+        AssertEqual(PictureShading.Standard.With(new PictureShadeFade(Body(PhantoonBodyLook.White), Body(PhantoonBodyLook.FadedOut), new FadeLevel(1, 8))),
+            Shown(state), "Phantoon's fade restarts from the hurt flash's white over the eight steps it has left");
+        AssertShade(bodyShades, PhantoonShades.Body(PhantoonBodyLook.White), _ => RgbColor.White, "Phantoon's white hurt flash");
+        PictureShadeFade toFadedOut = new(Body(PhantoonBodyLook.White), Body(PhantoonBodyLook.FadedOut), new FadeLevel(1, 8));
+        state.Colours.Fade(PhantoonBodyLook.Health(PhantoonHealthBandDefinitions.BelowThreeEighths), 6, steps);
+        AssertEqual(PictureShading.Standard.With(new PictureShadeFade(PictureShading.Standard.With(toFadedOut), Body(PhantoonBodyLook.Health(PhantoonHealthBandDefinitions.BelowThreeEighths)), new FadeLevel(1, 7))),
+            Shown(state), "a fade toward another goal starts from the running fade as it shows");
+
+        // The Wrecked Ship's power coming on is its own typed fade with its own progress.
+        state.ShipPowerOn.Steps = PhantoonColorDefinitions.PowerOnSteps + 1;
+        AssertTrue(!PhantoonDeath.AdvanceWreckedShipPowerOn(state), "Phantoon ship power-on remains active on its last step");
+        AssertEqual(PictureShading.Standard.With(new PictureShadeFade(PictureShading.Standard, PictureShading.Shaded(PhantoonShades.Powered),
+            new FadeLevel(PhantoonColorDefinitions.PowerOnSteps, PhantoonColorDefinitions.PowerOnSteps))), Shown(state, GameplayPictures.Room),
+            "the power's last step reaches the room's powered colours");
+        AssertEqual(PhantoonColorDefinitions.PowerOnSteps + 2, state.ShipPowerOn.Steps, "Phantoon ship power-on takes its last step");
+        AssertTrue(PhantoonDeath.AdvanceWreckedShipPowerOn(state), "the next step completes the power coming on");
+        AssertEqual(PictureShading.Shaded(PhantoonShades.Powered), Shown(state, GameplayPictures.FxOverlay),
+            "the completed power shows the powered colours on the room's effects too");
+        SheetShade powered = PhantoonSheetShades.PowerOn(stock.Bosses).Single();
+        AssertEqual(PhantoonShades.Powered, powered.Shade, "the import pre-colours the room's powered colours");
+        for (int color = 0; color < PhantoonSourceDefinitions.PowerOnColourCount; color++)
+            AssertEqual(colors.ResolvePowerOnAtNative(color),
+                powered.InkColours[PhantoonColorDestinations.PowerOnDestination + color],
                 $"Phantoon live ship power-on target {color}");
-        AssertEqual(2, state.Parts[eye.SlotIndex].FadeNumerator,
-            "Phantoon ship power-on retains native numerator advance");
 
-        File.WriteAllBytes(overrideFile, [0]);
         AssertThrows<InvalidDataException>(
-            () => EnemyTileArtworkFiles.Load(stockDirectory, overrides),
-            "invalid Phantoon override fails loudly");
-        File.WriteAllBytes(overrideFile,
-            "{\"version\":1,\"version\":1}"u8.ToArray());
-        AssertThrows<InvalidDataException>(
-            () => EnemyTileArtworkFiles.Load(stockDirectory, overrides),
+            () => PhantoonColorFile.Read(new MemoryStream("{\"version\":1,\"version\":1}"u8.ToArray(), writable: false)),
             "duplicate Phantoon color property fails loudly");
-        visual.HealthBands[2][1] = visual.HealthBands[2][1] with { Green = 32 };
-        AssertThrows<InvalidDataException>(() => PhantoonColorCatalog.Write(visual),
-            "Phantoon RGB5 channel outside five-bit precision is rejected");
-        File.Delete(overrideFile);
-        File.WriteAllBytes(file, [0]);
-        AssertThrows<InvalidDataException>(() => EnemyTileArtworkFiles.Load(stockDirectory, null),
-            "corrupt stock Phantoon colors fail manifest hash validation");
-        File.WriteAllBytes(file, stockJson);
-        Console.WriteLine("  Phantoon colors: 256 native RGB5 targets, all health bands and three live transitions, persistent override, ROM guard, and strict failures pass.");
+        string altered = PhantoonHealthBandDefinitions.HighestFirst[2].Key;
+        visual.HealthBands[altered][1] = visual.HealthBands[altered][1] with { Green = 32 };
+        AssertThrows<InvalidDataException>(() => PhantoonColorFile.Read(new MemoryStream(PhantoonColorFile.Write(visual), writable: false)),
+            "reading Phantoon colors rejects an RGB5 channel outside five-bit precision");
+        Console.WriteLine("  Phantoon colors: 256 native RGB5 targets, all health bands and three live transitions, ROM guard, and strict document failures pass.");
 
-        void VerifyBand(int source, int count, Func<int, Bgr555> resolve, string name)
+        void VerifyBand(int source, int count, Func<int, RgbColor> resolve, string name)
         {
             for (int color = 0; color < count; color++)
-                AssertEqual(RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(rom),
+                AssertEqual(RomDataReader.ReadWordFixedBank(rom,
                     source + color * sizeof(ushort)), resolve(color),
                     $"installed Phantoon {name} color {color} preserves native RGB5");
         }
+    }
+    /// <summary>The shading <paramref name="pictures"/> show now under <paramref name="state"/>'s colours: his body's by default.</summary>
+    private static PictureShading Shown(PhantoonEnemyState state, GameplayPictures pictures = GameplayPictures.BossBody)
+    {
+        var frame = new GameplayShadingBuilder();
+        state.Colours.ShadeGameplay(frame);
+        // The room picture whose backdrop the build reads is pre-coloured in the powered shade the power coming on names.
+        return frame.BuildOverFixture(SpriteImageFixtures.Copied("Room", new(1, 1), [default(RgbaPixel)],
+            new PictureColours
+            {
+                Backdrop = ColourKeyConstants.Of(RgbColor.Black),
+                Shades = System.Collections.Immutable.ImmutableDictionary<PictureShade, PictureRecolouring>.Empty
+                    .Add(PhantoonShades.Powered, new PictureRecolouring([])),
+            }))
+            .Of(pictures);
+    }
 
-        void AssertBodyBand(int band, string name)
+    /// <summary>Asserts that the import's <paramref name="shade"/> among <paramref name="made"/> shows <paramref name="expected"/>'s colours.</summary>
+    private static void AssertShade(IReadOnlyList<SheetShade> made, PictureShade shade, Func<int, RgbColor> expected, string label)
+    {
+        SheetShade found = made.Single(candidate => candidate.Shade == shade);
+        int colour = 0;
+        foreach (RgbColor shown in found.Colours)
         {
-            for (int color = 0; color < PhantoonColorRomData.HealthBandColorCount; color++)
-                AssertEqual(colors.ResolveHealth(band, color),
-                    cgram.Colors[PhantoonColorRomData.BodyDestination + color],
-                    $"{name} color {color}");
-        }
-
-        static PaletteRgb5 ChangeRed(PaletteRgb5 rgb) => rgb with
-        {
-            Red = rgb.Red == 31 ? 30 : rgb.Red + 1,
-        };
-
-        static void CheckUnchangedBand(int count, Func<int, Bgr555> original,
-            Func<int, Bgr555> changed, string name)
-        {
-            for (int color = 0; color < count; color++)
-                if (color != 1)
-                    AssertEqual(original(color), changed(color),
-                        $"Phantoon {name} edit leaves color {color} unchanged");
+            AssertEqual(expected(colour), shown, $"{label} colour {colour}");
+            colour++;
         }
     }
 }

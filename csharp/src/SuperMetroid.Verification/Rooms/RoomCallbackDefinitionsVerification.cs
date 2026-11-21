@@ -1,18 +1,23 @@
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Rooms;
 using static SuperMetroid.Verification.Rooms.RoomMainCodeCatalogVerification;
 namespace SuperMetroid.Verification.Rooms;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World.RoomStates;
+using SuperMetroid.AssetExtraction.World.RoomStates;
+using SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>Checks typed room setup and main callbacks against every compiled retail room state.</summary>
 internal static class RoomCallbackDefinitionsVerification
 {
-    /// <summary>Traverses selectable room states and checks callback round trips and unknown-pointer rejection.</summary>
+    /// <summary>
+    /// Traverses selectable room states and checks each compiled callback is the one the state's cartridge pointer decodes
+    /// to, that every typed callback occurs, and that unknown pointers are refused.
+    /// </summary>
     internal static void VerifyCompiledRoomCallbackDefinitions()
     {
-        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(
+        CartridgeImportAddressSpace bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(
             Path.GetFullPath("Super Metroid.smc"));
         string symbolPath = Path.GetFullPath(
             Path.Combine("upstream-sm", "assets", "names.txt"));
@@ -25,50 +30,38 @@ internal static class RoomCallbackDefinitionsVerification
             .ToArray();
 
         var states = new HashSet<ushort>();
-        var mainCallbacks = new HashSet<RoomMainCallback>();
-        var setupCallbacks = new HashSet<RoomSetupCallback>();
+        var mainCallbacks = new HashSet<RoomMainBehavior>();
+        var setupCallbacks = new HashSet<RoomSetupBehavior>();
         foreach (ushort roomPointer in roomPointers)
         foreach (RoomStateSelectionContext context in BuildRoomStateAuditContexts())
         {
-            CartridgeRoomState state = CartridgeRoomHeader.LoadUsingCompiledSelection(
-                RoomHeaderDefinitions.Get(roomPointer), context).State;
+            RoomStateSettings state = SelectedRoom.ForProgress(
+                RoomDefinitions.Get(roomPointer), context).State;
             if (!states.Add(state.Pointer))
                 continue;
 
-            RoomMainCallback main = state.MainCallback;
-            RoomSetupCallback setup = state.SetupCallback;
-            AssertEqual(main, RoomCallbackDefinitions.ResolveMain(RoomCallbackDefinitions.PointerOf(main)),
-                $"room state $8F:{state.Pointer:X4} main callback round trip");
-            AssertEqual(setup, RoomCallbackDefinitions.ResolveSetup(RoomCallbackDefinitions.PointerOf(setup)),
-                $"room state $8F:{state.Pointer:X4} setup callback round trip");
+            RoomMainBehavior main = state.MainBehavior;
+            RoomSetupBehavior setup = state.SetupBehavior;
+            AssertEqual(RoomBehaviorRoutines.ResolveMain(CartridgeRoomStateImporter.MainCodePointer(bus, state.Pointer)), main,
+                $"room state $8F:{state.Pointer:X4} main callback is the one its cartridge pointer decodes to");
+            AssertEqual(RoomBehaviorRoutines.ResolveSetup(CartridgeRoomStateImporter.SetupCodePointer(bus, state.Pointer)), setup,
+                $"room state $8F:{state.Pointer:X4} setup callback is the one its cartridge pointer decodes to");
             mainCallbacks.Add(main);
             setupCallbacks.Add(setup);
         }
 
         AssertEqual(RoomStateDefinitions.RetailStateCount, states.Count,
             "callback audit reaches every compiled retail room state");
-        AssertTrue(mainCallbacks.SetEquals(Enum.GetValues<RoomMainCallback>()),
+        AssertTrue(mainCallbacks.SetEquals(RoomMainBehaviorConstants.All),
             "every typed room-main callback occurs in the retail state graph");
-        AssertTrue(setupCallbacks.SetEquals(Enum.GetValues<RoomSetupCallback>()),
+        AssertTrue(setupCallbacks.SetEquals(RoomSetupBehaviorConstants.All),
             "every typed room-setup callback occurs in the retail state graph");
         AssertThrows<ArgumentOutOfRangeException>(
-            () => RoomCallbackDefinitions.ResolveMain(0xffff),
+            () => RoomBehaviorRoutines.ResolveMain(0xffff),
             "room-main dispatch rejects unknown native pointers");
         AssertThrows<ArgumentOutOfRangeException>(
-            () => RoomCallbackDefinitions.ResolveSetup(0xffff),
+            () => RoomBehaviorRoutines.ResolveSetup(0xffff),
             "room-setup dispatch rejects unknown native pointers");
-        AssertThrows<ArgumentOutOfRangeException>(
-            () => RoomCallbackDefinitions.PointerOf((RoomMainCallback)byte.MaxValue),
-            "room-main reverse mapping rejects unknown typed identities");
-        AssertThrows<ArgumentOutOfRangeException>(
-            () => RoomCallbackDefinitions.PointerOf((RoomSetupCallback)byte.MaxValue),
-            "room-setup reverse mapping rejects unknown typed identities");
-        AssertTrue(RoomCallbackDefinitions.SpawnsCeresHaze(
-                RoomSetupCallback.TurnCeresDoorToSolidBlocksAndSpawnHaze),
-            "Ceres solid-door callback retains its haze side effect");
-        AssertTrue(!RoomCallbackDefinitions.SpawnsCeresHaze(
-                RoomSetupCallback.SetMediumHorizontalRoomShaking),
-            "unrelated callback does not acquire Ceres haze");
 
         Console.WriteLine(
             $"Room callbacks: all {states.Count} states map exactly to " +

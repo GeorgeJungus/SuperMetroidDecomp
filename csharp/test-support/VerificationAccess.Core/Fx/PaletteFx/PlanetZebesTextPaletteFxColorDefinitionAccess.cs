@@ -1,5 +1,6 @@
+using SuperMetroid.AssetExtraction.Fx.PaletteFx;
 
-namespace SuperMetroid.Core.Fx.PaletteFx;
+namespace SuperMetroid.Core.Fx.ColourEffects;
 
 /// <summary>Verification access to <see cref="PlanetZebesTextPaletteFxColorDefinition"/> members production does not use.</summary>
 internal static class PlanetZebesTextPaletteFxColorDefinitionAccess
@@ -8,14 +9,10 @@ internal static class PlanetZebesTextPaletteFxColorDefinitionAccess
     extension(PlanetZebesTextPaletteFxColorDefinition self)
     {
         /// <summary>Native four-byte definition identity selected by fade direction.</summary>
-        internal ushort DefinitionPointer => (ushort)(PlanetZebesTextPaletteFxColorDefinitions.FadeInDefinition + (int)self.Owner * 4);
-        /// <summary>Byte destination from the independently required text palette and first color.</summary>
-        public ushort ColorByteIndex => self.Owner switch
-        {
-            PlanetZebesTextPaletteFxProgramOwner.FadeIn or PlanetZebesTextPaletteFxProgramOwner.FadeOut =>
-                sizeof(ushort) * (16 * PlanetZebesTextPaletteFxColorDefinitionsConstants.TextPalette
-                    + PlanetZebesTextPaletteFxColorDefinitionsConstants.FirstTextColor),
-            _ => throw new InvalidOperationException("Unsupported PLANET ZEBES fade owner."),
-        };
+        internal ushort DefinitionPointer => (ushort)(PlanetZebesTextPaletteFxColorDefinitions.FadeInDefinition + PlanetZebesTextPaletteFxColorDefinitions.All.ToList().IndexOf(self) * 4);
+        /// <summary>The colour group the definition's object animates.</summary>
+        internal ColourEffectColours AnimatedColours => PaletteFxObjectAccess.FromNative(self.DefinitionPointer).AnimatedColours;
+        /// <summary>Colour <paramref name="color"/> of record <paramref name="frame"/>.</summary>
+        public PaletteFxColorKey Color(int frame, int color) => self.ColorFrames.Color(frame, color);
     }
 }

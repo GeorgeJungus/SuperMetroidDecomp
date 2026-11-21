@@ -1,25 +1,18 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 namespace SuperMetroid.Core.Enemies.Polyp;
 
-/// <summary>
-/// The state of the Polyp. Its behaviour and launch cooldown are values the cartridge keeps in the enemy's common
-/// record, so a kill empties them with that record (<see cref="ClearWithRecord"/>).
-/// </summary>
+/// <summary>The state of the Polyp.</summary>
 public sealed class PolypEnemyState
 {
-    /// <summary>Where the typed animation (#641) resumes.</summary>
-    internal AnimationProgramCursor<PolypProgram> Program { get; set; }
+    /// <summary>Starts the state in <paramref name="action"/>.</summary>
+    internal PolypEnemyState(PolypAction action) => Action = action;
 
-    /// <summary>The current Polyp behaviour; none once a kill has emptied the record.</summary>
-    public PolypEnemyFunction? Function { get; internal set; }
+    /// <summary>The animation the enemy plays and where it stands in it (#1600).</summary>
+    internal AnimationPlayback<PolypSegment> Playback { get; set; }
 
-    /// <summary>The launch cooldown, decremented through $FFFF before the Polyp rearms.</summary>
-    public NativeCountdown CooldownTimer { get; internal set; }
+    /// <summary>The current Polyp behaviour.</summary>
+    public PolypAction Action { get; internal set; }
 
-    /// <summary>Empties the values the cartridge keeps in the enemy's common record: no behaviour and no cooldown.</summary>
-    internal void ClearWithRecord()
-    {
-        Function = null;
-        CooldownTimer = NativeCountdown.Start(0);
-    }
+    /// <summary>The updates left in the launch cooldown, the one the Polyp rearms on included (#2281).</summary>
+    public UpdateCountdown CooldownTimer { get; internal set; } = UpdateCountdown.Ended();
 }

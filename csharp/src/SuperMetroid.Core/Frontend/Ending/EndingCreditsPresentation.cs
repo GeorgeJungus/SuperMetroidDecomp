@@ -1,207 +1,224 @@
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Frontend.Intro.Artwork;
+using SuperMetroid.Core.Frontend.Ending.Artwork;
 
 namespace SuperMetroid.Core.Frontend.Ending;
 
-/// <summary>The ending scene's presentation: Mode 7, background and sprite composition into a render snapshot or the legacy raster, drawn from the scene state it belongs to.</summary>
+/// <summary>
+/// The ending scene's presentation (#1514): its turning floor, pictures, sprite layers and glows as an ordered layered
+/// scene, drawn from the scene state it belongs to. The ending's stars lie behind the planet, the gunship and the
+/// backdrops they shine through; its other sprites lie in front of the scene's pictures. Each picture and sprite is drawn
+/// whole, in its layer's order.
+/// </summary>
 internal static class EndingCreditsPresentation
 {
-    /// <summary>Resolves the ending display at its existing draw boundary, without rasterization.</summary>
-    public static LayeredRenderSnapshot CaptureRenderSnapshot(EndingCreditsState ending)
+    /// <summary>The ending's ordered layers for the frame.</summary>
+    /// <exception cref="InvalidOperationException">The ending shows a scene the presentation does not draw.</exception>
+    public static LayeredScene ComposeScene(EndingCreditsState ending)
     {
         if (ending.UsesExplosionFinaleDisplay) return ending.CaptureExplosionFinale();
-        var layers = new List<RenderLayer>();
-        byte objectSelection = ObjectSelection(CurrentEscapeObjectSheet(ending));
-        PpuMemorySnapshot memory;
-        if (ending.InstalledArtwork.CurrentEndingLogo is not null)
-        {
-            if (ending.InstalledArtwork.CurrentEndingLogo.CrossfadeStarted)
-                layers.Add(new Bg4BppRenderLayer(EndingLogoDefinitions.Tilemap, EndingLogoDefinitions.Characters,
-                    new Position16<BgPlanePixels>(0, 0), new Extent16<TilemapCells>(32, 32), null));
-            layers.Add(new ObjRenderLayer(ending.InstalledArtwork.CurrentEndingLogo.CrossfadeStarted));
-            layers.Add(PostCreditsLayer(ending));
-            return new(CaptureMemory(ending, 3), layers.ToArray(), 3, checked((byte)ending.Stage.Brightness));
-        }
-        if (ending.CreditsRoll.CurrentPostShot is not null)
-        {
-            // Mode 7 places OBJ priority zero below BG1; the other three priorities
-            // are above it. BG1 subtracts the winning OBJ subscreen, without halving.
-            layers.Add(new ObjPriorityRenderLayer(0));
-            layers.Add(new Mode7RenderLayer(PostShotRegisters(ending), true));
-            layers.Add(new ObjPriorityRenderLayer(1));
-            layers.Add(new ObjPriorityRenderLayer(2));
-            layers.Add(new ObjPriorityRenderLayer(3));
-            return new(CaptureMemory(ending, ObjectSelection(CurrentRewardObjectSheet(ending))), layers.ToArray(),
-                ObjectSelection(CurrentRewardObjectSheet(ending)), checked((byte)ending.Stage.Brightness));
-        }
-        if (ending.Stage.Phase == EndingCreditsPhase.Credits)
-        {
-            layers.Add(new Bg4BppRenderLayer(EndingCreditsRomData.Rendering.CreditsTilemapWord,
-                EndingCreditsRomData.Rendering.CreditsCharacterWord, ending.Credits.ScrollPosition, new Extent16<TilemapCells>(32, 32), null));
-            // Credits intentionally do not run the sprite draw routine.
-            memory = new PpuMemorySnapshot(ending.Image(), ending.screen.Palette.Colors, []);
-        }
-        else
-        {
-            if (ending.Stage.Phase >= EndingCreditsPhase.PostCreditsBlank)
-            {
-                objectSelection = ObjectSelection(CurrentRewardObjectSheet(ending));
-                if (ending.Stage.Phase == EndingCreditsPhase.PostCreditsWaitingBackdrop)
-                    layers.Add(new ObjPriorityRenderLayer(0));
-                if (PostCreditsBackgroundEnabled(ending))
-                    layers.Add(PostCreditsLayer(ending));
-                if (ending.Stage.Phase == EndingCreditsPhase.PostCreditsWaitingBackdrop)
-                    layers.Add(new BgSubscreenAddRenderLayer(EndingWavySamusDefinitions.TilemapWord,
-                        EndingWavySamusDefinitions.CharacterWord,
-                        PostCreditsLayer(ending))
-                        .WithScrolls(EndingWavySamusDefinitions.ScrollsAtAge(
-                            EndingCreditsRomData.Timing.WaitingBackdropFrames - ending.Stage.PhaseTimer)));
-            }
-            else if (ending.EscapeBackgroundEnabled)
-            {
-                // Fixed addition belongs to backdrop and eligible OBJ, not BG1.
-                if (ending.Flyaway.FlyawayFixedColor is { } backdropWhite) layers.Add(backdropWhite);
-                if (UsesFlyawayMode7Priority(ending)) layers.Add(new ObjPriorityRenderLayer(0, ending.Flyaway.FlyawayFixedColor));
-                short a = Scale(ReadSine(ending.Stage.Mode7Angle.AddRaw(SnesAngle.QuarterTurn.RawValue).TableIndex), ending.Stage.Mode7Zoom);
-                short b = Scale(ReadSine(ending.Stage.Mode7Angle.TableIndex), ending.Stage.Mode7Zoom);
-                layers.Add(new Mode7RenderLayer(new(a, b, unchecked((short)-b), a,
-                    CurrentMode7Center(ending),
-                    ending.Stage.Mode7.Whole.AsSignedRegister(), WrapOutsideMap: AtmosphericMapWraps(ending)),
-                    AddBg1Subscreen: AtmosphericMapWraps(ending)));
-            }
-            memory = CaptureMemory(ending, objectSelection);
-            if (EndingObjectsEnabled(ending) && !AtmosphericMapWraps(ending))
-            {
-                if (UsesFlyawayMode7Priority(ending))
-                {
-                    layers.Add(new ObjPriorityRenderLayer(1, ending.Flyaway.FlyawayFixedColor));
-                    layers.Add(new ObjPriorityRenderLayer(2, ending.Flyaway.FlyawayFixedColor));
-                    layers.Add(new ObjPriorityRenderLayer(3, ending.Flyaway.FlyawayFixedColor));
-                }
-                else if (ending.Stage.Phase == EndingCreditsPhase.PostCreditsWaitingBackdrop)
-                {
-                    // Star priority zero sits behind BG2. Other cinematic OBJ remain
-                    // above it; the BG3 wave applies only to the background plane.
-                    layers.Add(new ObjPriorityRenderLayer(1));
-                    layers.Add(new ObjPriorityRenderLayer(2));
-                    layers.Add(new ObjPriorityRenderLayer(3));
-                }
-                else layers.Add(new ObjRenderLayer(RewardSubscreenAddition(ending), ending.Flyaway.FlyawayFixedColor));
-            }
-            if (ending.Stage.Phase == EndingCreditsPhase.PostCreditsWhiteFlash)
-                layers.Add(EndingFlyaway.WhiteAddition(ending.CreditsRoll.WhiteFlashColor));
-        }
-        return new(memory, layers.ToArray(), objectSelection, checked((byte)ending.Stage.Brightness));
+        // The credits intentionally do not run the sprite draw step; the logo, its typed texts and the reward's shot draw
+        // their own screens too.
+        return ending.Scene.CaptureScreen(ending, Paint(ending));
     }
 
-    /// <summary>Mode 7 matrix and center for the post-shot reward scene.</summary>
-    private static Mode7RenderRegisters PostShotRegisters(EndingCreditsState ending)
+    /// <summary>
+    /// The screen the ending's shared layering draws for the cast, the reward's reveal, gesture and jump, and the white
+    /// flash: the post-credits backdrops or the escape's turning floor and atmosphere, and the sprites in their layers.
+    /// </summary>
+    /// <param name="ending">The ending.</param>
+    /// <param name="paint">The frame's paint.</param>
+    internal static LayeredScene CaptureSharedScreen(EndingCreditsState ending, FramePaint paint)
     {
-            short a = Scale(ReadSine(ending.PostShot.Angle.AddRaw(SnesAngle.QuarterTurn.RawValue).TableIndex), ending.PostShot.Scale);
-            short b = Scale(ReadSine(ending.PostShot.Angle.TableIndex), ending.PostShot.Scale);
-            return new(a, b, unchecked((short)-b), a,
-                new Offset16<Mode7Pixels>(EndingPostShotDefinitions.CenterX, EndingPostShotDefinitions.CenterY),
-                new Offset16<Mode7Pixels>(EndingPostShotDefinitions.OffsetX, EndingPostShotDefinitions.OffsetY));
+        var layers = new List<DisplayLayer>();
+        bool waiting = ending.Phase == EndingCreditsPhase.PostCreditsWaitingBackdrop;
+        ShownColour? skyWhite = FlyawaySkyWhite(ending)?.Colour;
+        if (EndingCreditsPhaseGroups.PostCredits.Contains(ending.Phase))
+        {
+            // The shooting stars cross the sky behind the waiting backdrop.
+            if (waiting)
+                layers.Add(Sprites(ending, EndingSpriteLayer.Stars));
+            if (PostCreditsBackgroundEnabled(ending))
+                layers.Add(PostCreditsLayer(ending));
+            if (waiting)
+            {
+                // The wavy Samus glows over the waiting backdrop where it is drawn.
+                int age = ending.PhaseHold.Age;
+                layers.Add(new AddedPicturedPlaneLayer(ending.WavySamusTexture(), PostCreditsLayer(ending),
+                    VerticalScroll: EndingWavySamus.VerticalScrollAtAge(age))
+                {
+                    HorizontalWave = EndingWavySamus.WaveAtAge(age),
+                });
+            }
         }
+        else if (ending.EscapeBackgroundEnabled)
+        {
+            // The flyaway's white brightens the sky and the sprites, not the gunship's floor: it is added before any
+            // other layer, so it reaches only the backdrop, and the sprite layers carry it as their tint.
+            if (FlyawaySkyWhite(ending) is { } backdropWhite) layers.Add(backdropWhite);
+            // During the flyaway the exploding planet's afterglow and the starfields lie behind the departing gunship's
+            // floor, which every one of them passes behind.
+            if (UsesFlyawayFloorPriority(ending.Phase) && ShowsSprites(ending)) layers.Add(Sprites(ending, tint: skyWhite));
+            if (ending.Floor() is { } floor)
+                {
+                    EndingTurningFloor view = ending.Stage.Floor;
+                    layers.Add(new TurningFloorLayer(FloorView.Turned(view.Angle, view.Zoom,
+                        CurrentFloorCenter(ending.Phase),
+                        view.Position.Whole, FloorRepeatsBeyondEdges(ending.Phase) ? FloorOverflowMode.Wrap : FloorOverflowMode.Transparent),
+                        floor, ShowsAtmosphere(ending.Phase) ? FloorColorBlend.AddForeground : FloorColorBlend.None));
+                }
+        }
+        // Over the atmosphere the clouds are drawn by the turning floor's own glow, which composes the frame's sprites
+        // itself; every other scene draws its sprites in its sprite layers.
+        if (ShowsAtmosphere(ending.Phase))
+            paint = FloorGlowPaint(ending);
+        else if (ShowsSprites(ending) && !UsesFlyawayFloorPriority(ending.Phase))
+        {
+            if (waiting)
+                layers.Add(Sprites(ending, EndingSpriteLayer.Actors));
+            else layers.Add(Sprites(ending, blend: RewardSpritesGlow(ending) ? SpriteBlend.Glows : SpriteBlend.Drawn));
+        }
+        if (ending.Scene is EndingWhiteFlashScene { Flash: var flash })
+            layers.Add(flash.Layer);
+        return new(paint, layers.ToArray(), ending.Stage.Brightness);
+    }
 
-    /// <summary>Selects the cloud sheet before the explosion and the explosion sheet afterward.</summary>
-    internal static EndingObjectSheet CurrentEscapeObjectSheet(EndingCreditsState ending) => ending.Stage.Phase < EndingCreditsPhase.FadeInZebesExplosion
-        ? EndingObjectSheet.Clouds : EndingObjectSheet.Explosion;
-
-    /// <summary>The OBJ selection the render snapshot needs to draw actors from <paramref name="sheet"/>.</summary>
-    internal static byte ObjectSelection(EndingObjectSheet sheet) => sheet switch
+    /// <summary>
+    /// The reward's shot screen: the shot scene lies behind the turning planet, which darkens where the sprites lie behind it.
+    /// </summary>
+    internal static LayeredScene CapturePostShot(EndingCreditsState ending, EndingPostShot shot, FramePaint paint)
     {
-        EndingObjectSheet.Clouds => EndingCreditsRomData.Rendering.CloudObjectSelection,
-        EndingObjectSheet.Explosion => EndingCreditsRomData.Rendering.EscapeObjectSelection,
-        EndingObjectSheet.Reward => EndingCreditsRomData.Rendering.RewardObjectSelection,
-        EndingObjectSheet.RewardFalling => EndingCreditsRomData.Rendering.FallingRewardObjectSelection,
-        _ => throw new ArgumentOutOfRangeException(nameof(sheet), sheet, "Undefined ending object sheet."),
-    };
+        var layers = new List<DisplayLayer> { Sprites(ending) };
+        if (ending.Floor() is { } floor) layers.Add(new TurningFloorLayer(PostShotTransform(shot), floor, FloorColorBlend.SubtractSprites));
+        return new(paint, layers.ToArray(), ending.Stage.Brightness);
+    }
 
-    /// <summary>Whether atmospheric scenes use the Mode 7 wrap policy from SetupPpu_5_Mode7.</summary>
-    private static bool AtmosphericMapWraps(EndingCreditsState ending) => ending.Stage.Phase < EndingCreditsPhase.FadeInZebesExplosion;
+    /// <summary>
+    /// The final logo's screen: while the logo's picture fades in, the picture with the logo's sprites glowing over it; then
+    /// the post-credits text in front.
+    /// </summary>
+    internal static LayeredScene CaptureLogo(EndingCreditsState ending, EndingLogo logo, FramePaint paint)
+    {
+        var layers = new List<DisplayLayer>();
+        bool crossfading = logo.CrossfadeStarted;
+        if (crossfading)
+            layers.Add(new PicturedPlaneLayer(ending.ScreenPicture(SpriteSheetId.EndingPostCreditsPictures, EndingPictureNames.Logo, EndingScenery.LogoPicture),
+                Offset16<PlanePixels>.Zero));
+        // While the logo's picture fades in, its sprites glow over it.
+        layers.Add(Sprites(ending, blend: crossfading ? SpriteBlend.Glows : SpriteBlend.Drawn));
+        layers.Add(PostCreditsLayer(ending));
+        return new(paint, layers.ToArray(), ending.Stage.Brightness);
+    }
+
+    /// <summary>How the post-shot reward scene's turning shot picture appears: turned and zoomed about its centre.</summary>
+    private static FloorView PostShotTransform(EndingPostShot shot) => FloorView.Turned(shot.Angle,
+        shot.Zoom,
+        new Offset16<FloorPixels>(EndingPostShotDefinitions.CenterX, EndingPostShotDefinitions.CenterY),
+        new Offset16<FloorPixels>(EndingPostShotDefinitions.OffsetX, EndingPostShotDefinitions.OffsetY));
+
+    /// <summary>Whether the phase shows the escape's atmospheric scenes, whose clouds the turning floor's own glow composes.</summary>
+    private static bool ShowsAtmosphere(EndingCreditsPhase phase) => EndingCreditsPhaseGroups.BeforeZebesExplosion.Contains(phase);
+
+    /// <summary>
+    /// Whether the floor repeats beyond its edges (#1674): from the escape's setup through the planet's explosion and the
+    /// music waits after it, until the gunship's planet escape shows nothing beyond its floor's edges.
+    /// </summary>
+    private static bool FloorRepeatsBeyondEdges(EndingCreditsPhase phase) => EndingCreditsPhaseGroups.BeforePlanetEscape.Contains(phase);
 
     /// <summary>Whether the current explosion music wait renders a white screen.</summary>
-    internal static bool ExplosionWhiteout(EndingCreditsState ending) => ending.Stage.Phase is EndingCreditsPhase.WaitForPlanetEscapeMusic
-        or EndingCreditsPhase.WaitForPlanetEscapeMusicQueue;
-    /// <summary>Whether flyaway Mode 7 places priority-zero OBJ behind the ship on BG1.</summary>
-    private static bool UsesFlyawayMode7Priority(EndingCreditsState ending) => ending.Stage.Phase is >= EndingCreditsPhase.PlanetEscapeFast and < EndingCreditsPhase.Credits;
-    /// <summary>Whether the current ending phase draws object actors at all.</summary>
-    private static bool EndingObjectsEnabled(EndingCreditsState ending) => !ExplosionWhiteout(ending) && ending.Stage.Phase is not
-        (EndingCreditsPhase.PostCreditsCopyright or EndingCreditsPhase.PostCreditsWaitingSamus or EndingCreditsPhase.PostCreditsBlank);
+    internal static bool ExplosionWhiteout(IEndingActorScene ending) => EndingCreditsPhaseGroups.Whiteout.Contains(ending.Phase);
+    /// <summary>Whether the planet escape shows the gunship flying away, the planet's afterglow and the starfields behind it.</summary>
+    private static bool UsesFlyawayFloorPriority(EndingCreditsPhase phase) => EndingCreditsPhaseGroups.PlanetEscape.Contains(phase);
+    /// <summary>Whether the current ending phase draws its actors and stars at all.</summary>
+    private static bool ShowsSprites(EndingCreditsState ending) => !ExplosionWhiteout(ending) && !EndingCreditsPhaseGroups.HidingSprites.Contains(ending.Phase);
 
-    /// <summary>Mode 7 rotation center, shared by atmospheric scenes and changed for flyaway.</summary>
-    private static Offset16<Mode7Pixels> CurrentMode7Center(EndingCreditsState ending) => ending.Stage.Phase < EndingCreditsPhase.PlanetEscapeFast
-        ? new(EndingCreditsRomData.Rendering.AtmosphericMode7Center, EndingCreditsRomData.Rendering.AtmosphericMode7Center)
-        : new(EndingCreditsRomData.Rendering.Mode7CenterX, EndingCreditsRomData.Rendering.Mode7CenterY);
+    /// <summary>The floor point the floor turns about, shared by atmospheric scenes and changed for flyaway.</summary>
+    private static Offset16<FloorPixels> CurrentFloorCenter(EndingCreditsPhase phase) => EndingCreditsPhaseGroups.BeforePlanetEscape.Contains(phase)
+        ? EndingMotionDefinitions.AtmosphericFloorCenter
+        : EndingMotionDefinitions.FloorCenter;
 
-    /// <summary>Whether the phase displays post-credit BG; the armored reward uses OBJ alone.</summary>
-    private static bool PostCreditsBackgroundEnabled(EndingCreditsState ending) => ending.Stage.Phase != EndingCreditsPhase.PostCreditsBlank
-        && ending.Stage.Phase != EndingCreditsPhase.PostCreditsFadeIn
-        && ending.Stage.Phase != EndingCreditsPhase.PostCreditsGesture
-        && ending.Stage.Phase != EndingCreditsPhase.PostCreditsJump
-        && !(ending.Stage.Phase == EndingCreditsPhase.PostCreditsReward && ending.Stage.EndingReward == EndingReward.Armored);
-    /// <summary>Whether to use the waiting scene's BG2 map and character base.</summary>
-    private static bool UsesWaitingBackground(EndingCreditsState ending) => ending.Stage.Phase is < EndingCreditsPhase.PostCreditsWaitingSamus
-        or EndingCreditsPhase.PostCreditsReward;
-    /// <summary>Whether native E1D2/E2DD subscreen settings add OBJ to BG2 and backdrop.</summary>
-    private static bool RewardSubscreenAddition(EndingCreditsState ending) => ending.Explosion.ExplosionCrossfadeActive
-        || ending.Stage.Phase == EndingCreditsPhase.PostCreditsShootingStars
-        || (ending.Stage.Phase == EndingCreditsPhase.PostCreditsReward && ending.Stage.EndingReward != EndingReward.Armored);
+    /// <summary>Whether the phase shows the post-credits background; the armored reward shows sprites alone.</summary>
+    private static bool PostCreditsBackgroundEnabled(EndingCreditsState ending) => !EndingCreditsPhaseGroups.HidingPostCreditsBackground.Contains(ending.Phase)
+        && !(EndingCreditsPhaseGroups.RewardReveal.Contains(ending.Phase) && !EndingRewardCast.CrossfadesReveal(ending.Stage.EndingReward));
+    /// <summary>Whether to show the waiting scene's background.</summary>
+    private static bool UsesWaitingBackground(EndingCreditsPhase phase) => !EndingCreditsPhaseGroups.FromWaitingSamus.Contains(phase)
+        || EndingCreditsPhaseGroups.RewardReveal.Contains(phase);
+    /// <summary>
+    /// Whether the scene's sprites glow over the background and the sky: during the explosion's crossfade, the shooting
+    /// stars and an unarmoured reward.
+    /// </summary>
+    private static bool RewardSpritesGlow(EndingCreditsState ending) => EndingCreditsPhaseGroups.GlowingSprites.Contains(ending.Phase)
+        || (EndingCreditsPhaseGroups.RewardReveal.Contains(ending.Phase) && EndingRewardCast.CrossfadesReveal(ending.Stage.EndingReward));
 
-    /// <summary>The post-credits background plane: the waiting backdrop, or the uploaded text map at its current scroll and height.</summary>
-    private static Bg4BppRenderLayer PostCreditsLayer(EndingCreditsState ending)
+    /// <summary>The post-credits background: the waiting backdrop, or the post-credits text, each one unscrolled screen.</summary>
+    private static PicturedPlaneLayer PostCreditsLayer(EndingCreditsState ending) =>
+        new(UsesWaitingBackground(ending.Phase) ? ending.WaitingPlane() : ending.PostCreditsTextPlane(), Offset16<PlanePixels>.Zero);
+
+    /// <summary>What the ending paints with: its backdrop; its sprites are drawn by its sprite layers (#1514).</summary>
+    internal static FramePaint Paint(EndingCreditsState ending) => new(ending.screen.Colours.Backdrop(ending.InstalledArtwork.SpaceBackdrops));
+
+    /// <summary>
+    /// The backdrop with this frame's sprites, which the atmosphere's turning floor composes in its own glow (#1514).
+    /// </summary>
+    private static FramePaint FloorGlowPaint(EndingCreditsState ending) =>
+        new(ending.screen.Colours.Backdrop(ending.InstalledArtwork.SpaceBackdrops), PrepareSprites(ending).Draws);
+
+    /// <summary>
+    /// The sprite layer of this frame's sprites (#1514): those of <paramref name="only"/>'s layer, or all of them when it
+    /// is null, shown as <paramref name="blend"/> says and tinted by <paramref name="tint"/>.
+    /// </summary>
+    internal static SpritesLayer Sprites(EndingCreditsState ending, EndingSpriteLayer? only = null,
+        SpriteBlend blend = SpriteBlend.Drawn, ShownColour? tint = null) =>
+        new(PrepareSprites(ending, only).Draws, blend, tint);
+
+    /// <summary>The flyaway's white over the sky while the planet escape shows it, or null while it shows none.</summary>
+    private static ScreenTintLayer? FlyawaySkyWhite(EndingCreditsState ending) =>
+        EndingCreditsPhaseGroups.PlanetEscape.Contains(ending.Phase) ? ending.Flyaway.WhiteWashShown : null;
+
+    /// <summary>
+    /// Places the scene's sprites at the simulation display boundary without advancing sprite state, each actor's
+    /// frames drawn from its own sheet (#1392, #1626), in the ending's colours under its colouring (#1512): those of
+    /// <paramref name="only"/>'s sprite layer, or all of them when it is null (#1514).
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The ending shows a scene the presentation does not draw.</exception>
+    private static ScreenSprites PrepareSprites(EndingCreditsState ending, EndingSpriteLayer? only = null)
     {
-        var size = new Extent16<TilemapCells>(32, checked((ushort)ending.CreditsRoll.PostCreditsMapHeight));
-        return UsesWaitingBackground(ending)
-            ? new(EndingCreditsRomData.Rendering.WaitingTilemapWord, EndingCreditsRomData.Rendering.WaitingCharacterWord,
-                ending.Stage.PostCreditsScroll, size, null)
-            : new(EndingVram.TextTilemapWord(ending.CreditsRoll.PostCreditsTextTilemap), EndingCreditsRomData.Rendering.PostCreditsCharacterWord,
-                ending.Stage.PostCreditsScroll, size, null);
+        var sprites = new ScreenSprites();
+        sprites.BeginFrame();
+        // A scene's own actors show on the actors' layer; the cast's each on its own role's layer.
+        ending.Scene.DrawActors(ending, sprites, Shows);
+        if (EndingCreditsPhaseGroups.PostCredits.Contains(ending.Phase) && Shows(EndingSpriteLayer.Stars))
+            ending.CreditsRoll.ShootingStars.Draw(sprites, Sheet(ending, EndingSpriteSheets.Reward(ending.Stage.EndingReward)),
+                ending.screen.Colours.Drawn(EndingShades.Drawn(EndingShootingStarDefinitions.Colouring)));
+        sprites.FinishFrame();
+        return sprites;
+
+        // Whether the sprites of the layer are placed.
+        bool Shows(EndingSpriteLayer layer) => only is null || only == layer;
     }
 
-    /// <summary>The scene's memories with this frame's sprite entries over the OBJ page <paramref name="objectSelection"/> selects.</summary>
-    internal static PpuMemorySnapshot CaptureMemory(EndingCreditsState ending, byte objectSelection) =>
-        new(ending.Image(), ending.screen.Palette.Colors, PrepareSprites(ending, objectSelection).Draws);
-
-    /// <summary>Places the scene's sprite entries at the simulation display boundary without advancing sprite state.</summary>
-    internal static ScreenSprites PrepareSprites(EndingCreditsState ending, byte objectSelection)
+    /// <summary>Places the ending's cast, each actor on its own role's layer when <paramref name="shows"/> that layer.</summary>
+    internal static void DrawCast(EndingCreditsState ending, ScreenSprites sprites, Func<EndingSpriteLayer, bool> shows)
     {
-        var objects = new ScreenSprites(ObjCharacterImage.Page(ending.Image(), objectSelection), ObjectSelectionCodec.Sizes(objectSelection));
-        objects.BeginFrame();
-        if (ending.InstalledArtwork.CurrentEndingLogo is not null) ending.InstalledArtwork.CurrentEndingLogo.Draw(objects, ending.Stage.ObjectArtwork?.LogoSprites);
-        else if (ending.CurrentRewardGesture is not null) ending.CurrentRewardGesture.Draw(objects, ending.Stage.ObjectArtwork?.RewardSprites);
-        else if (ending.CreditsRoll.CurrentRewardJump is not null) ending.CreditsRoll.CurrentRewardJump.Draw(objects, ending.Stage.ObjectArtwork?.RewardSprites);
-        else
+        var art = new EndingSpriteArt(family => ActorArt(ending, family),
+            Sheet(ending, EndingSpriteSheets.Of(EndingTextAnimations.Family, ending.Stage.EndingReward)), ending.screen.Colours.Drawn);
+        foreach (EndingSprite wrapper in ending.sprites)
         {
-            foreach (EndingSprite wrapper in ending.sprites.OrderByDescending(actor => actor.NativeSlot))
-            {
-                IIntroCinematicSpritePresentation? spriteArt = wrapper.Role.Family() switch
-                {
-                    EndingSpriteFamily.Cloud => ending.Stage.ObjectArtwork?.CloudSprites,
-                    EndingSpriteFamily.Explosion => ending.Stage.ObjectArtwork?.ExplosionSprites,
-                    EndingSpriteFamily.CompletionText => ending.Stage.ObjectArtwork?.CompletionTextSprites,
-                    EndingSpriteFamily.Reward => ending.Stage.ObjectArtwork?.RewardSprites,
-                    EndingSpriteFamily.AnimalEscape => EndingAnimalEscapeDefinitions.Presentation,
-                    var family => throw new InvalidOperationException($"Undefined ending sprite family {family}."),
-                };
-                wrapper.Sprite.Draw(objects, installedArt: spriteArt);
-            }
+            if (shows(wrapper.Definition.Layer))
+                wrapper.Draw(sprites, art);
         }
-        if (ending.Stage.Phase >= EndingCreditsPhase.PostCreditsBlank) ending.CreditsRoll.ShootingStars?.Draw(objects);
-        objects.FinishFrame();
-        return objects;
     }
 
-    /// <summary>Reads a signed sine component from the installed enemy trigonometry table.</summary>
-    internal static short ReadSine(byte index) => EnemyTrigonometryTables.SignedSine(new SnesByteAngle(index));
+    /// <summary>Places the jumping Samus's frames, and the falling Samus's once she falls back.</summary>
+    internal static void DrawJump(EndingCreditsState ending, ScreenSprites sprites, EndingRewardJump jump) =>
+        jump.Draw(sprites, ActorArt(ending, CinematicSpriteFamily.EndingReward),
+            new CinematicSpriteSheet(Sheet(ending, EndingSpriteSheets.FallingSamusAndLogo), CinematicSpriteFamily.EndingReward, ending.screen.Colours.Drawn));
 
-    /// <summary>The falling reward sheet once the jumping Samus has switched to it, otherwise the reward sheet.</summary>
-    private static EndingObjectSheet CurrentRewardObjectSheet(EndingCreditsState ending) => ending.CreditsRoll.CurrentRewardJump?.FallingSheetSelected == true
-        ? EndingObjectSheet.RewardFalling : EndingObjectSheet.Reward;
+    /// <summary>A family's frames from the sheet they lie on, drawn in the ending's colours under the colouring each actor names.</summary>
+    internal static IIntroCinematicSpritePresentation ActorArt(EndingCreditsState ending, CinematicSpriteFamily family) =>
+        new CinematicSpriteSheet(Sheet(ending, EndingSpriteSheets.Of(family, ending.Stage.EndingReward)), family, ending.screen.Colours.Drawn);
 
-    /// <summary>Multiplies a signed Mode 7 component by the scene's positive 8.8 zoom scalar.</summary>
-    private static short Scale(short component, int scalar) =>
-        unchecked((short)SnesEightEight.Multiply(component, scalar));
+    /// <summary>One of the installed sprite sheets the ending draws from.</summary>
+    private static SpriteSheet Sheet(EndingCreditsState ending, SpriteSheetId sheet) => ending.InstalledArtwork.SpriteSheet(sheet);
 }

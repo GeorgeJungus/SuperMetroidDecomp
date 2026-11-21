@@ -1,33 +1,23 @@
 namespace SuperMetroid.Core.Enemies.Chozo;
 
-/// <summary>One ChozoStatue occupant: its own AI handlers, with the shared reactions.</summary>
-/// <param name="species">The ChozoStatue species owner.</param>
-/// <param name="slot">The slot the enemy occupies.</param>
+/// <summary>One Chozo statue: its own AI, with the shared reactions.</summary>
+/// <param name="species">The Chozo statue species owner.</param>
+/// <param name="occupant">The occupant the entity is created for, which carries its identity.</param>
+/// <param name="place">The place the statue occupies.</param>
 /// <param name="common">The shared participation.</param>
-internal sealed class ChozoStatueEntity(ChozoStatueBehavior species, RoomEnemySlot slot, EnemyCommonParticipation common)
-    : CommonParticipationEnemyEntity(slot, common), IEnemyInitialization, IEnemyMainAi, IEnemyTypedAnimation
+/// <param name="settings">What the enemy's population entry tells its species.</param>
+internal sealed class ChozoStatueEntity(ChozoStatueBehavior species, RoomEnemyOccupant occupant, RoomEnemyPlace place, EnemyCommonParticipation common, ChozoStatueSpawnSettings settings)
+    : CommonParticipationEnemyEntity(occupant, place, common), IEnemyAi, IEnemyTypedAnimation
 {
-    /// <inheritdoc/>
-    public EnemyInitializationAiHandler? FindInitialization() => ChozoStatuePartDefinitions.Parts[Slot.EnemyDefinitionPointer] switch
-    {
-        ChozoStatuePart.NoobTubeCrack => _ => species.InitializeN00bTubeCracks(),
-        ChozoStatuePart.Chozo => species.InitializeChozoStatue,
-        _ => throw new InvalidOperationException($"ChozoStatue entity bound to {Slot.EnemyDefinitionPointer}."),
-    };
+    /// <summary>What the enemy's population entry tells its species, which its factory checked as it built the enemy.</summary>
+    internal ChozoStatueSpawnSettings Settings { get; } = settings;
+
+    /// <summary>The enemy's state, which its setup builds as the enemy is built (#2554).</summary>
+    internal ChozoStatueState State { get; } = species.InitializeChozoStatue(settings, place);
 
     /// <inheritdoc/>
-    public EnemyMainAiHandler? FindMain() => ChozoStatuePartDefinitions.Parts[Slot.EnemyDefinitionPointer] switch
-    {
-        ChozoStatuePart.Chozo => species.RunChozoStatueMainAi,
-        ChozoStatuePart.NoobTubeCrack => EnemyCommonParticipation.FindMain(Slot),
-        _ => throw new InvalidOperationException($"ChozoStatue entity bound to {Slot.EnemyDefinitionPointer}."),
-    };
+    public void RunMainAi(IEnemyAiFrame frame) => ChozoStatueBehavior.RunChozoStatueMainAi(Settings, Place, State);
 
     /// <inheritdoc/>
-    public Action<RoomEnemySlot, EnemyInstructionContext>? FindTypedAnimation() => ChozoStatuePartDefinitions.Parts[Slot.EnemyDefinitionPointer] switch
-    {
-        ChozoStatuePart.Chozo => species.AdvanceChozoStatueTypedAnimation,
-        ChozoStatuePart.NoobTubeCrack => null,
-        _ => throw new InvalidOperationException($"ChozoStatue entity bound to {Slot.EnemyDefinitionPointer}."),
-    };
+    public void AdvanceTypedAnimation(EnemyAnimationCueContext context) => species.AdvanceChozoStatueTypedAnimation(Place, State, context);
 }

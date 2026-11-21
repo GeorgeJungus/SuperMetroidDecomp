@@ -1,3 +1,5 @@
+using SuperMetroid.Core.Rendering;
+using SuperMetroid.Core;
 using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Input;
@@ -27,13 +29,14 @@ internal static class XrayGameStateVerification
     {
         CreateWithXraySelectedResult CreateWithXraySelected()
         {
-            var random = new CartridgeRandom();
-            SuperMetroidRuntime runtime = CreateRetailRuntimeFixture(random: random);
-            runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+            var random = new SharedRandom();
+            var game = CreateRetailGameFixture(new SuperMetroid.Core.Saves.SaveSlotStore(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps), renderGameplayFrames: false, random: random);
+            SuperMetroidRuntime runtime = CreateRetailRuntimeFixture(random: random, audio: game.AudioForVerification);
+            runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
             runtime.RoomLoader.InitializeStartingCeresRoom();
-            runtime.RoomLoader.InitializeCeresStartSamus();
-            runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.XrayScope);
-            SamusState samus = runtime.Player.IntroducedSamus;
+            runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+            runtime.LoadCartridgeRoomForDebug(RoomDefinitions.XrayScope);
+            SamusState samus = runtime.Player.Samus;
             samus.Control.Unlock();
             samus.Pose = SamusPoseId.FacingRightNormalPose;
             SamusPoseMetadata.RefreshCollisionRadii(samus);
@@ -42,12 +45,11 @@ internal static class XrayGameStateVerification
             samus.Position = samus.Position.WithWhole(new(128, 139));
             samus.EquippedItems = SamusEquipmentFlags.XrayScope;
             samus.Missiles = samus.SuperMissiles = samus.PowerBombs = 0;
-            var game = CreateRetailGameFixture(new SuperMetroid.Core.Saves.SaveSlotStore(), renderGameplayFrames: false, random: random);
             game.AdoptRuntime(runtime);
-            game.Session.LastAudioRoomState = runtime.Room.LoadedRoom.State;
-            game.GameState = SuperMetroidGameState.MainGameplay;
+            global::SuperMetroid.Core.PrivateState.Set(game.Session, "LastAudioRoomState", (global::SuperMetroid.Core.World.RoomStates.RoomStateSettings?)(runtime.Room.LoadedRoom.State));
+            game.Session.Enter(SuperMetroidGameState.MainGameplay);
             game.Step(0);
-            game.Step(SnesButton.Select);
+            game.Step(ControllerButton.Select);
             AssertEqual(SuperMetroidGameState.MainGameplay, game.GameState, "selecting X-ray stays in state eight");
             AssertEqual(HudItem.XRay, samus.SelectedHudItem, "Select reaches the equipped X-ray");
             AssertTrue(!samus.Xray.IsActive, "selection alone does not activate X-ray");
@@ -57,30 +59,30 @@ internal static class XrayGameStateVerification
         var (game, runtime, samus) = CreateWithXraySelected();
         // State $0C: Start publishes the darkening state; the next dispatch runs gameplay.
         {
-            game.Step(SnesButton.Start);
-            AssertEqual(SuperMetroidGameState.PausingDarkening, game.GameState, "Start begins pause darkening");
-            game.Step(runtime.Options.ControllerBindings.Dash);
-            AssertEqual(SuperMetroidGameState.PausingDarkening, game.GameState, "the held-Run frame is a darkening gameplay frame");
-            AssertEqual(SuperMetroidGameState.PausingDarkening, runtime.DispatchGameState, "the runtime sees the live darkening state");
+            game.Step(ControllerButton.Start);
+            AssertTrue(game.IsAt(PauseStep.DarkeningGameplay), "Start begins pause darkening");
+            game.Step(runtime.Options.ControllerBindings[SuperMetroid.Core.Input.ControllerAction.Dash]);
+            AssertTrue(game.IsAt(PauseStep.DarkeningGameplay), "the held-Run frame is a darkening gameplay frame");
+            AssertEqual(SuperMetroidGameState.Pause, global::SuperMetroid.Core.PrivateState.Get<global::SuperMetroid.Core.Runtime.SuperMetroidRuntime, global::SuperMetroid.Core.Progression.SuperMetroidGameState>(runtime, "RunningGameState"), "the runtime sees the live pause");
             AssertTrue(!samus.Xray.IsActive, "state $0C rejects X-ray setup");
             AssertTrue(!runtime.Freeze.TimeIsFrozen, "a rejected setup does not freeze gameplay");
         }
 
         // State $12: the unpause fade also runs the state-eight routine.
         {
-            game.Session.PauseBrightness = 0;
-            game.GameState = SuperMetroidGameState.Unpausing;
-            game.Step(runtime.Options.ControllerBindings.Dash);
-            AssertEqual(SuperMetroidGameState.Unpausing, game.GameState, "the held-Run frame is an unpausing gameplay frame");
-            AssertEqual(SuperMetroidGameState.Unpausing, runtime.DispatchGameState, "the runtime sees the live unpausing state");
+            game.Session.screenFade.Show(DisplayBrightness.Black);
+            game.Session.Enter(PauseStep.BrighteningGameplay);
+            game.Step(runtime.Options.ControllerBindings[SuperMetroid.Core.Input.ControllerAction.Dash]);
+            AssertTrue(game.IsAt(PauseStep.BrighteningGameplay), "the held-Run frame is an unpausing gameplay frame");
+            AssertEqual(SuperMetroidGameState.Pause, global::SuperMetroid.Core.PrivateState.Get<global::SuperMetroid.Core.Runtime.SuperMetroidRuntime, global::SuperMetroid.Core.Progression.SuperMetroidGameState>(runtime, "RunningGameState"), "the runtime sees the live pause");
             AssertTrue(!samus.Xray.IsActive, "state $12 rejects X-ray setup");
             AssertTrue(!runtime.Freeze.TimeIsFrozen, "a rejected setup does not freeze gameplay");
         }
 
         // State eight still admits the same held-Run input.
         {
-            game.GameState = SuperMetroidGameState.MainGameplay;
-            game.Step(runtime.Options.ControllerBindings.Dash);
+            game.Session.Enter(SuperMetroidGameState.MainGameplay);
+            game.Step(runtime.Options.ControllerBindings[SuperMetroid.Core.Input.ControllerAction.Dash]);
             AssertEqual(SuperMetroidGameState.MainGameplay, game.GameState, "the held-Run frame is a state-eight frame");
             AssertTrue(samus.Xray.IsActive, "state eight admits X-ray setup");
             AssertTrue(runtime.Freeze.TimeIsFrozen, "admitted X-ray freezes gameplay");

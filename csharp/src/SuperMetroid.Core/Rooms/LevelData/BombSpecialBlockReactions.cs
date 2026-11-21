@@ -1,25 +1,31 @@
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Rooms.RoomObjects;
 
 namespace SuperMetroid.Core.Rooms.LevelData;
 
-/// <summary>Named bomb-special reactions selected through native bank-$94 PLM headers.</summary>
+/// <summary>What a normal bomb sets off at a special block (#1742).</summary>
 public static class BombSpecialBlockReactions
 {
-    /// <summary>$94:9DA4..9E43: sixteen normal entries followed by eight area tables.
-    /// The bounded normal-BTS compatibility view includes all eighty entries.</summary>
-    public const int Count = 80;
+    /// <summary>The plain solid special blocks a normal bomb shows as Speed Booster blocks in every area.</summary>
+    private static readonly BombRevealedSpeedBlockLookalikes<SpecialBlockReaction, LastingBlockReactionChange> SpeedBlockLookalikes =
+        new([SpecialBlockReaction.BombRevealsSpeedBlock], SpeedBoosterBlockObjectDefinitions.BombReveal);
 
-    /// <summary>Selects crumble reveal, speed reveal, or the $84:B62F no-op PLM's
-    /// deletion list. Normal indices $10..4F alias adjacent area tables;
-    /// $1A..1D therefore select Brinstar's four speed-block entries.</summary>
-    internal static PlmProgramStart ProgramAt(int index)
+    /// <summary>
+    /// The crumble reveal, the Speed Booster block's reveal, or the reaction that does nothing but hold its place for an update,
+    /// for a special block with <paramref name="reaction"/>. Brinstar's own Speed Booster blocks are revealed as Speed
+    /// Booster blocks; in the other areas those blocks stay plain solid blocks (#1805).
+    /// </summary>
+    /// <param name="reaction">The block's reaction.</param>
+    internal static LastingBlockReactionChange ChangeFor(SpecialBlockReaction reaction)
     {
-        if ((uint)index >= Count)
-            throw new ArgumentOutOfRangeException(nameof(index));
-        if (index < 8)
-            return PlmProgramStart.Typed(BlockReactionPlmPrograms.CrumbleReveal(index & 3));
-        return index is 14 or 15 or >= 26 and <= 29
-            ? PlmProgramStart.Typed(SpeedBoosterBlockProgram.BombReveal)
-            : PlmProgramStart.Delete;
+        SpecialBlockReaction read = reaction;
+        if (SpeedBlockLookalikes.TryShowAsSpeedBlock(read, out LastingBlockReactionChange? shown))
+            return shown;
+        return Ensure.Listed(BombSpecialBlockReactionDefinitions.Responses, read) switch
+        {
+            SpecialBlockBombResponse.CrumbleReveal => BlockReactionChanges.CrumbleReveal(read),
+            SpecialBlockBombResponse.SpeedBlockReveal => SpeedBoosterBlockObjectDefinitions.BombReveal,
+            SpecialBlockBombResponse.Nothing => LastingBlockReactionChange.MadeAtSpawn,
+            var response => throw new InvalidOperationException($"Undefined {nameof(SpecialBlockBombResponse)} {response}."),
+        };
     }
 }

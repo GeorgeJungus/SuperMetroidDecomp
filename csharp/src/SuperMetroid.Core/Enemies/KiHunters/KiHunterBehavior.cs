@@ -1,6 +1,4 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.KiHunters.Artwork;
-using System.Diagnostics.CodeAnalysis;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
@@ -9,15 +7,38 @@ using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Enemies.KiHunters;
 
-/// <summary>The Ki-Hunter species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>The Ki-Hunter species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
 internal sealed class KiHunterBehavior : IEnemySpecies, IEnemyEntityFactory
 {
-    /// <inheritdoc/>
-    public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [.. KiHunterPartDefinitions.Parts.Keys];
+    /// <summary>
+    /// A body of any colour, which offers the wings its room lists right after it the creation that builds them following
+    /// it (#2146, #2554); wings join the body listed before them, so wings no body offered are rejected where they are bound.
+    /// </summary>
+    /// <param name="registrar">The room's registry being composed.</param>
+    public void OfferCreations(EnemySpeciesRegistrar registrar)
+    {
+        Ensure.NotNull(registrar).Spawns<KiHunterSpawnSettings>(
+            [EnemyDefinitionId.KihunterGreen, EnemyDefinitionId.KihunterRed, EnemyDefinitionId.KihunterYellow],
+            (occupant, settings, place, common) =>
+            {
+                var partner = new KiHunterWingsBody(place, occupant, settings);
+                foreach (EnemyDefinitionId wings in WingsDefinitions)
+                {
+                    _partOffers.Offer<KiHunterWingsSpawnSettings>(wings, (wingsOccupant, wingsSettings, wingsPlace, wingsCommon) =>
+                        EnemyOccupant.Running(new KiHunterWingsEntity(this, wingsOccupant, wingsPlace, wingsCommon, wingsSettings, partner)));
+                }
+                return EnemyOccupant.Running(new KiHunterBodyEntity(this, occupant, place, common, settings));
+            });
+        registrar.Joins(WingsDefinitions);
+    }
 
-    /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new KiHunterEntity(this, slot, common);
+    /// <summary>The wings of every colour, which join the body listed before them.</summary>
+    private static readonly EnemyDefinitionId[] WingsDefinitions =
+        [EnemyDefinitionId.KihunterGreenWings, EnemyDefinitionId.KihunterRedWings, EnemyDefinitionId.KihunterYellowWings];
+
+    /// <summary>Where a body offers the wings listed after it the creation that builds them following it.</summary>
+    private readonly EnemyPartOffers _partOffers;
 
     /// <summary>Provides the active room state used by Ki-Hunter movement.</summary>
     private readonly EnemyRoomBinding _room;
@@ -27,323 +48,289 @@ internal sealed class KiHunterBehavior : IEnemySpecies, IEnemyEntityFactory
     private readonly EnemyProjectileEngine _projectiles;
     /// <summary>Queues the acid-spit sound under the enemy queue limit.</summary>
     private readonly EnemyAudioQueue _audio;
-    /// <summary>Resolves each body's physically adjacent wing record.</summary>
-    private readonly EnemySlotTable _slotTable;
+    /// <summary>The room's enemy places, where a body finds the wings its room lists right after it when it is placed.</summary>
+    private readonly EnemyPlaces _places;
 
-    /// <summary>Connects Ki-Hunter AI to room collision, projectile, audio and slot services.</summary>
-    internal KiHunterBehavior(EnemyRoomBinding room, EnemyTerrain terrain, EnemyProjectileEngine projectiles, EnemyAudioQueue audio, EnemySlotTable slotTable)
+    /// <summary>Connects Ki-Hunter AI to room collision, projectile, audio and place services.</summary>
+    internal KiHunterBehavior(EnemyRoomBinding room, EnemyTerrain terrain, EnemyProjectileEngine projectiles, EnemyAudioQueue audio, EnemyPlaces places,
+        EnemyPartOffers partOffers)
     {
+        _partOffers = partOffers;
         _room = room;
         _terrain = terrain;
         _projectiles = projectiles;
         _audio = audio;
-        _slotTable = slotTable;
+        _places = places;
     }
 
     /// <summary>
     /// Carries out one cue of the Ki-Hunter body's animations. Returning to flight continues at the flying animation for
-    /// the current direction, as the native callback returns that list; every other cue runs on.
+    /// the current direction, as the cue returns that animation; every other cue runs on.
     /// </summary>
-    private KiHunterProgram? ApplyKiHunterCue(RoomEnemySlot slot, KiHunterCue cue)
+    private KiHunterSegment? ApplyKiHunterCue(RoomEnemyOccupant occupant, RoomEnemyPlace place, KiHunterBodyState kiHunterBodyState, KiHunterCue cue)
     {
-        switch (cue.Kind)
+        if (cue is KiHunterCue.Spit spit)
+        {
+            SpawnKiHunterAcidFromCue(occupant, place, kiHunterBodyState, direction: spit.Direction);
+            return null;
+        }
+        KiHunterCueKind kind = ((KiHunterCue.Signal)cue).Kind;
+        switch (kind)
         {
             case KiHunterCueKind.ReturnToFlying:
-                // The callback returns the body's flying animation while separately restarting the attached wings.
-                return ReturnKiHunterToSteadyInstruction(slot);
+                // The cue returns the body's flying animation while separately restarting the attached wings.
+                return ReturnKiHunterToSteadyAnimation(kiHunterBodyState);
             case KiHunterCueKind.StartHop:
-                StartKiHunterGroundJumpFromInstruction(slot.RequireSpeciesState<KiHunterEnemyState>());
+                StartKiHunterGroundJumpFromCue(kiHunterBodyState);
                 return null;
             case KiHunterCueKind.StartWinglessThinking:
-                StartKiHunterGroundWaitFromInstruction(slot.RequireSpeciesState<KiHunterEnemyState>());
-                return null;
-            case KiHunterCueKind.SpitLeft:
-                SpawnKiHunterAcidFromInstruction(slot, direction: HorizontalDirection.Left);
-                return null;
-            case KiHunterCueKind.SpitRight:
-                SpawnKiHunterAcidFromInstruction(slot, direction: HorizontalDirection.Right);
+                StartKiHunterGroundWaitFromCue(kiHunterBodyState);
                 return null;
             default:
-                throw new InvalidOperationException($"Undefined {nameof(KiHunterCueKind)} {cue.Kind}.");
+                throw new InvalidOperationException($"Undefined {nameof(KiHunterCueKind)} {kind}.");
         }
     }
 
-    /// <summary>Native grounded decision delay between jumps or spits.</summary>
-    private const ushort KiHunterGroundWaitFrames = 12;
-    /// <summary>Native cooldown after an acid-spit instruction.</summary>
-    private const ushort KiHunterSpitWaitFrames = 24;
-    /// <summary>Horizontal Samus range admitted by the grounded acid attack.</summary>
-    private const ushort KiHunterGroundAttackDistance = 96;
-
-
-    /// <summary>Last library-two sound queued by an acid-spit instruction this frame.</summary>
-    public SoundEffectId? LastKiHunterSoundEffect { get; private set; }
-
-    /// <summary>The detached wing's speed-index step: 384 per update while it slows, and per step while its reset is found.</summary>
-    private const int DetachedSpeedStep = 384;
-    /// <summary>The speed index a slowing detached wing lands on when the next step would go below zero.</summary>
-    private const int SlowestDetachedSpeedIndex = 256;
-
-    /// <summary>Recognizes the green, yellow and red body definition records.</summary>
-    internal static bool IsKiHunterBodyDefinition(EnemyDefinitionId definition) =>
-        definition is EnemyDefinitionId.KihunterGreen or EnemyDefinitionId.KihunterYellow or EnemyDefinitionId.KihunterRed;
-
-    /// <summary>Recognizes the three corresponding wing definition records.</summary>
-    internal static bool IsKiHunterWingDefinition(EnemyDefinitionId definition) =>
-        definition is EnemyDefinitionId.KihunterGreenWings or EnemyDefinitionId.KihunterYellowWings or EnemyDefinitionId.KihunterRedWings;
-
-    /// <summary>Ports body initializer <c>$A8:F188</c>.</summary>
-    internal static void InitializeKiHunter(RoomEnemySlot body)
+    /// <summary>Initializes the Ki-Hunter body.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal KiHunterBodyState InitializeKiHunter(KiHunterSpawnSettings kiHunterSpawnSettings, RoomEnemyPlace body)
     {
-        KiHunterEnemyState state = CreateKiHunterState(body);
+        var state = new KiHunterBodyState(KiHunterAction.FlyingPatrol,
+            wings: _places.Member(body, KiHunterPartListingDefinitions.Listing, KiHunterMember.Body, KiHunterMember.Wings));
 
-        // Every Ki-Hunter list is interpreted by the common enemy bytecode engine. The
-        // disassembly calls this property "disable Samus collision", but the live engine
-        // proves bit $2000 is the process-instructions flag.
-        body.Properties = body.Properties.With(EnemyProperties.ProcessInstructions);
-        state.HasLostWings = false;
-        InstallKiHunterInstruction(body, state, KiHunterProgram.FlyingLeft);
-        state.SwoopAngle = 0;
-        state.Function = KiHunterEnemyFunction.FlyingPatrol;
-        state.Velocity = FixedVector<RoomPixels>.FromWholePixels(new Offset16<RoomPixels>(-1, 1));
-        state.UpperPatrol = new(0, unchecked((ushort)(body.Position.Y.Whole - 16)));
-        state.LowerPatrol = state.UpperPatrol + new Offset16<RoomPixels>(0, 32);
+        // Every Ki-Hunter animation is played by the shared enemy animation, which this property admits.
+        body.Processing = body.Processing.With(EnemyProcessing.Animates);
+        StartKiHunterAnimation(body, state, KiHunterSegment.FlyingLeft);
+        state.Heading = KiHunterMotionDefinitions.PatrolStartHeading;
+        state.HorizontalSpeed = KiHunterMotionDefinitions.PatrolSpeed;
+        state.VerticalVelocity = KiHunterMotionDefinitions.PatrolClimbSpeed;
+        state.UpperPatrolY = body.Position.Y.Whole - KiHunterMotionDefinitions.PatrolRise;
+        state.LowerPatrolY = state.UpperPatrolY + KiHunterMotionDefinitions.PatrolDepth;
         state.SpawnPosition = body.Position.Whole;
 
-        // Parameter bit 15 selects the permanently ground-bound form used by two red
-        // Ki-Hunters. Its following wing record starts deleted and the body skips every
-        // later detachment side effect.
-        if ((body.Spawn.Population.Parameter1 & KiHunterMotionDefinitions.WinglessParameterBit) != 0)
+        // A wingless Ki-Hunter is the permanently ground-bound form. The wing listed after it
+        // starts deleted and the body skips every later detachment side effect.
+        if (kiHunterSpawnSettings.Wings == KiHunterWings.Wingless)
         {
-            state.HasLostWings = true;
-            state.Function = KiHunterEnemyFunction.FallingAfterWingLoss;
-            state.Velocity = state.Velocity.WithY(SnesSignedSixteenSixteen.FromParts(1, 0));
+            state.Action = KiHunterAction.FallingAfterWingLoss;
+            state.VerticalVelocity = KiHunterMotionDefinitions.WinglessFallStartVelocity;
         }
+        return state;
     }
 
-    /// <summary>Ports wing initializer <c>$A8:F214</c>, including its preceding-slot aliases.</summary>
-    internal void InitializeKiHunterWings(RoomEnemySlot wings)
+    /// <summary>Initializes the Ki-Hunter's wings, which follow <paramref name="partner"/>, the body listed right before them.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static KiHunterWingState InitializeKiHunterWings(RoomEnemyPlace wings, KiHunterWingsBody partner)
     {
-        RoomEnemySlot body = GetKiHunterBody(wings);
-        KiHunterEnemyState state = CreateKiHunterState(wings);
+        RoomEnemyPlace body = Ensure.NotNull(partner).Place;
+        var state = new KiHunterWingState(KiHunterWingAction.FollowBody);
 
-        wings.Properties = wings.Properties.With(EnemyProperties.ProcessInstructions);
-        InstallKiHunterInstruction(wings, state, KiHunterProgram.WingsLeft);
+        wings.Processing = wings.Processing.With(EnemyProcessing.Animates);
+        StartKiHunterAnimation(wings, state, KiHunterSegment.WingsLeft);
         wings.Position = wings.Position.WithWhole(body.Position.Whole);
-        state.Function = KiHunterEnemyFunction.FollowBody;
-        wings.PaletteIndex = body.PaletteIndex;
-        wings.VramTilesIndex = body.VramTilesIndex;
-        if ((body.Spawn.Population.Parameter1 & KiHunterMotionDefinitions.WinglessParameterBit) != 0)
-            wings.Properties = wings.Properties.With(EnemyProperties.Deleted);
+        if (partner.Settings.Wings == KiHunterWings.Wingless)
+            wings.Presence = wings.Presence.With(EnemyPresence.Deleted);
+        return state;
     }
 
-    /// <summary>Dispatches body main <c>$A8:F25C</c> and wing main <c>$A8:F262</c>.</summary>
+    /// <summary>Runs the body's main behaviour.</summary>
     private void RunKiHunterMain(
-        RoomEnemySlot actor,
-        KiHunterEnemyState state,
-        SamusState? samus,
-        RoomLevelData? level)
+        RoomEnemyPlace actor,
+        KiHunterBodyState state,
+        SamusState samus,
+        RoomLevelData level)
     {
-        switch (state.Function)
+        switch (state.Action)
         {
-            case KiHunterEnemyFunction.FlyingPatrol:
-                RequireKiHunterWorld(actor, samus, level);
+            case KiHunterAction.FlyingPatrol:
                 RunKiHunterFlyingPatrol(actor, state, samus, level);
                 return;
-            case KiHunterEnemyFunction.Swooping:
-                RequireKiHunterWorld(actor, samus, level);
+            case KiHunterAction.Swooping:
+                StartKiHunterSwipeOncePastItsAngle(actor, state);
                 RunKiHunterSwoop(actor, state, level);
                 return;
-            case KiHunterEnemyFunction.RecoveringFromSwoop:
-                RequireKiHunterWorld(actor, samus, level);
+            case KiHunterAction.Swiping:
+                RunKiHunterSwoop(actor, state, level);
+                return;
+            case KiHunterAction.RecoveringFromSwoop:
                 RunKiHunterSwoopRecovery(actor, state, level);
                 return;
-            case KiHunterEnemyFunction.FallingAfterWingLoss:
-                RequireKiHunterLevel(level);
+            case KiHunterAction.FallingAfterWingLoss:
                 RunKiHunterFalling(actor, state, level);
                 return;
-            case KiHunterEnemyFunction.StartGroundJump:
-                RequireKiHunterSamus(samus);
+            case KiHunterAction.StartGroundJump:
                 StartKiHunterGroundJump(actor, state, samus);
                 return;
-            case KiHunterEnemyFunction.NoOp:
+            case KiHunterAction.AnimatingOnGround:
                 return;
-            case KiHunterEnemyFunction.GroundJump:
-                RequireKiHunterLevel(level);
+            case KiHunterAction.GroundJump:
                 RunKiHunterGroundJump(actor, state, level);
                 return;
-            case KiHunterEnemyFunction.GroundWait:
-                RequireKiHunterSamus(samus);
+            case KiHunterAction.GroundWait:
                 RunKiHunterGroundWait(actor, state, samus);
                 return;
-            case KiHunterEnemyFunction.SelectAcidSpit:
-                RequireKiHunterSamus(samus);
+            case KiHunterAction.SelectAcidSpit:
                 SelectKiHunterAcidSpit(actor, state, samus);
-                return;
-            case KiHunterEnemyFunction.FollowBody:
-                FollowKiHunterBody(actor);
-                return;
-            case KiHunterEnemyFunction.DetachedWing:
-                RequireKiHunterLevel(level);
-                RunDetachedKiHunterWing(actor, state, level);
                 return;
             default:
                 throw new InvalidDataException(
-                    $"Ki-Hunter function {state.Function?.ToString() ?? "none"} is not translated.");
+                    $"Ki-Hunter body has no behaviour for action {state.Action}.");
         }
     }
 
-    /// <summary>Ports flying patrol function <c>$A8:F268</c>.</summary>
+    /// <summary>Runs the wings' main behaviour: following the body, or flying off once detached.</summary>
+    private void RunKiHunterWingMain(RoomEnemyPlace wings, KiHunterWingState state, KiHunterWingsBody partner, RoomLevelData level)
+    {
+        switch (state.Action)
+        {
+            case KiHunterWingAction.FollowBody:
+                FollowKiHunterBody(wings, partner);
+                return;
+            case KiHunterWingAction.Detached:
+                RunDetachedKiHunterWing(wings, state, level);
+                return;
+            default:
+                throw new InvalidDataException(
+                    $"Ki-Hunter wings have no behaviour for action {state.Action}.");
+        }
+    }
+
+    /// <summary>Flies the patrol.</summary>
     private void RunKiHunterFlyingPatrol(
-        RoomEnemySlot body,
-        KiHunterEnemyState state,
+        RoomEnemyPlace body,
+        KiHunterBodyState state,
         SamusState samus,
         RoomLevelData level)
     {
         if (_terrain.MoveEnemyVertically(
                 level,
                 body,
-                state.Velocity.Y.RawValue))
+                state.VerticalVelocity))
         {
-            state.Velocity = state.Velocity.WithWholeY(unchecked((short)-state.Velocity.Y.WholePixels));
+            state.VerticalVelocity = state.VerticalVelocity.WithWholePixelsReversed();
         }
-        else if ((body.Position.Whole - state.UpperPatrol).Y < 0)
+        else if (body.Position.Y.Whole < state.UpperPatrolY)
         {
-            state.Velocity = state.Velocity.WithWholeY(1);
+            state.VerticalVelocity = state.VerticalVelocity.WithWholePixelsOf(KiHunterMotionDefinitions.PatrolClimbSpeed);
         }
-        else if ((body.Position.Whole - state.LowerPatrol).Y >= 0)
+        else if (body.Position.Y.Whole >= state.LowerPatrolY)
         {
-            state.Velocity = state.Velocity.WithWholeY(-1);
+            state.VerticalVelocity = state.VerticalVelocity.WithWholePixelsOf(-KiHunterMotionDefinitions.PatrolClimbSpeed);
         }
 
         if (_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(
                 level,
                 body,
-                state.Velocity.X.RawValue))
+                state.HorizontalVelocity))
         {
-            state.Velocity = state.Velocity.WithWholeX(unchecked((short)-state.Velocity.X.WholePixels));
-            SetKiHunterPairFacing(body, state.Velocity.X.WholePixels >= 0);
+            state.Heading = state.Heading.Reversed();
+            SetKiHunterPairFacing(body, state, state.Heading);
         }
         EnemyTerrain.AlignEnemyYWithNonSquareSlope(level, body);
 
-        ushort signedXDistance = unchecked((ushort)(samus.Position.X.Whole - body.Position.X.Whole));
-        ushort absoluteXDistance = EnemyMath.WrappedMagnitude(signedXDistance);
-        ushort triggerDistance = KiHunterMotionDefinitions.SwoopTriggerDistance;
-        if (unchecked((short)(absoluteXDistance - triggerDistance)) >= 0 ||
-            unchecked((short)(samus.Position.Y.Whole - body.Position.Y.Whole - 32)) < 0)
-        {
+        int signedXDistance = samus.Position.X.Whole - body.Position.X.Whole;
+        int absoluteXDistance = Math.Abs(signedXDistance);
+        int samusDepth = samus.Position.Y.Whole - body.Position.Y.Whole;
+        if (absoluteXDistance >= KiHunterMotionDefinitions.SwoopTriggerDistance || samusDepth < KiHunterMotionDefinitions.SwoopLeastDepth)
             return;
-        }
 
-        state.AngularVelocity = SnesSignedSixteenSixteen.Zero;
-        state.SwoopAnimationChanged = false;
-        state.SwoopRadius = new Extent16<RoomPixels>(
-            absoluteXDistance,
-            unchecked((ushort)(samus.Position.Y.Whole - body.Position.Y.Whole)));
-        state.SwoopTarget = new(samus.Position.X.Whole, 0);
-        state.SwoopOrigin = new(0, body.Position.Y.Whole);
-        state.Function = KiHunterEnemyFunction.Swooping;
+        state.AngularVelocity = AngularSpeed.Zero;
+        state.SwoopRadius = new Extent16<RoomPixels>(absoluteXDistance, samusDepth);
+        state.SwoopTargetX = samus.Position.X.Whole;
+        state.SwoopOriginY = body.Position.Y.Whole;
+        state.Action = KiHunterAction.Swooping;
 
-        bool swoopLeft = unchecked((short)signedXDistance) < 0;
-        if (swoopLeft)
-        {
-            state.MaximumAngularVelocity = -2;
-            state.AngularAcceleration = SnesSignedSixteenSixteen.FromParts(
-                unchecked((short)KiHunterMotionDefinitions.LeftSwoopAccelerationWhole),
-                KiHunterMotionDefinitions.LeftSwoopAccelerationFraction);
-            state.SwoopAngle = 255;
-            state.AnimationChangeAngle = 240;
-            state.Velocity = state.Velocity.WithWholeX(-1);
-        }
-        else
-        {
-            state.MaximumAngularVelocity = 2;
-            state.AngularAcceleration = SnesSignedSixteenSixteen.FromParts(
-                0, KiHunterMotionDefinitions.RightSwoopAccelerationFraction);
-            state.SwoopAngle = SnesAngle.HalfTurn.TableIndex;
-            state.AnimationChangeAngle = 144;
-            state.Velocity = state.Velocity.WithWholeX(1);
-        }
-        SetKiHunterPairFacing(body, movingRight: !swoopLeft);
+        // The swoop heads toward Samus and arcs that way (#2338).
+        state.Heading = signedXDistance < 0 ? HorizontalDirection.Left : HorizontalDirection.Right;
+        state.HorizontalSpeed = KiHunterMotionDefinitions.PatrolSpeed;
+        state.SwoopAngle = state.Heading == HorizontalDirection.Left
+            ? KiHunterMotionDefinitions.LeftSwoopStartAngle
+            : KiHunterMotionDefinitions.RightSwoopStartAngle;
+        SetKiHunterPairFacing(body, state, state.Heading);
     }
 
-    /// <summary>Ports the elliptic diving arc at <c>$A8:F3B8</c>.</summary>
+    /// <summary>
+    /// <paramref name="speed"/> turning a swoop heading <paramref name="heading"/> (#2338): toward increasing angles for a
+    /// rightward swoop, decreasing ones for a leftward one.
+    /// </summary>
+    private static AngularSpeed SwoopTurning(AngularSpeed speed, HorizontalDirection heading) =>
+        speed.Toward(heading);
+
+    /// <summary>
+    /// Starts the swipe (#2473) once the swoop's angle, as the update finds it, has passed the swipe angle: below it for a
+    /// leftward swoop, at or past it for a rightward one. The rest of the dive swipes.
+    /// </summary>
+    private static void StartKiHunterSwipeOncePastItsAngle(RoomEnemyPlace body, KiHunterBodyState state)
+    {
+        bool leftArc = state.Heading == HorizontalDirection.Left;
+        bool pastSwipeAngle = leftArc
+            ? state.SwoopAngle < state.SwipeAngle
+            : state.SwoopAngle >= state.SwipeAngle;
+        if (!pastSwipeAngle)
+            return;
+
+        state.Action = KiHunterAction.Swiping;
+        StartKiHunterAnimation(body, state, leftArc ? KiHunterSegment.SwoopLeft : KiHunterSegment.SwoopRight);
+    }
+
+    /// <summary>Runs the elliptic diving arc, before its swipe and while it swipes.</summary>
     private void RunKiHunterSwoop(
-        RoomEnemySlot body,
-        KiHunterEnemyState state,
+        RoomEnemyPlace body,
+        KiHunterBodyState state,
         RoomLevelData level)
     {
-        bool leftArc = state.AngularAcceleration.RawValue < 0;
-        bool beforeAnimationChange = leftArc
-            ? state.SwoopAngle >= state.AnimationChangeAngle
-            : state.SwoopAngle < state.AnimationChangeAngle;
-        if (!beforeAnimationChange && !state.SwoopAnimationChanged)
-        {
-            state.SwoopAnimationChanged = true;
-            InstallKiHunterInstruction(
-                body,
-                body.RequireSpeciesState<KiHunterEnemyState>(),
-                leftArc
-                    ? KiHunterProgram.SwoopLeft
-                    : KiHunterProgram.SwoopRight);
-        }
+        // The cap holds only the whole steps; the fraction keeps accumulating beneath it.
+        state.AngularVelocity = (state.AngularVelocity + SwoopTurning(KiHunterMotionDefinitions.SwoopAcceleration, state.Heading))
+            .CappedInWholeSteps(SwoopTurning(KiHunterMotionDefinitions.SwoopMaximumAngularVelocity, state.Heading));
 
-        // The cap replaces only the whole part; the fraction keeps accumulating beneath it.
-        state.AngularVelocity += state.AngularAcceleration;
-        bool pastCap = leftArc
-            ? state.AngularVelocity.WholePixels < state.MaximumAngularVelocity
-            : state.AngularVelocity.WholePixels >= state.MaximumAngularVelocity;
-        if (pastCap)
-            state.AngularVelocity = state.AngularVelocity.WithWholePixels(checked((short)state.MaximumAngularVelocity));
-
-        state.SwoopAngle += state.AngularVelocity.WholePixels;
-        if ((!leftArc && state.SwoopAngle >= SnesAngle.TableUnitsPerTurn) ||
-            (leftArc && state.SwoopAngle < SnesAngle.HalfTurn.TableIndex))
+        // The swoop runs through the second half of the turn: a rightward swoop ends as its angle comes round past the
+        // full turn onto the first half, a leftward one as it falls below the half turn. At its swoop's fastest turn
+        // neither can cross the other end of that half.
+        state.SwoopAngle = state.SwoopAngle.TurnedByWholeStepsOf(state.AngularVelocity);
+        if (state.SwoopAngle < RotationAngle.HalfTurn)
         {
-            state.Function = KiHunterEnemyFunction.FlyingPatrol;
+            state.Action = KiHunterAction.FlyingPatrol;
             return;
         }
 
-        SnesByteAngle tableAngle = SnesAngle.NormalizeTableIndex(state.SwoopAngle).ToByteAngle();
-        ushort targetX = unchecked((ushort)(
-            state.SwoopTarget.X +
-            EnemyMath.ReadEightBitCosineProduct(tableAngle, state.SwoopRadius.X)));
-        int horizontalDisplacement = SnesSixteenSixteen.FromWhole((short)(targetX - body.Position.X.Whole));
+        TrigonometryAngle swoopAngle = state.SwoopAngle.ToTrigonometryAngle();
+        int targetX = state.SwoopTargetX + EnemyMath.CircleCosinePixels(swoopAngle, state.SwoopRadius.X);
+        SignedSixteenSixteen horizontalDisplacement = SignedSixteenSixteen.FromWholePixels(targetX - body.Position.X.Whole);
         if (_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, body, horizontalDisplacement))
         {
-            state.Velocity = state.Velocity.WithX(SnesSignedSixteenSixteen.FromParts(leftArc ? (short)1 : (short)-1, 0));
+            // Striking a wall, the body flies back the other way (#2338).
+            state.Heading = state.Heading.Reversed();
+            state.HorizontalSpeed = KiHunterMotionDefinitions.PatrolSpeed;
             StartKiHunterSwoopRecovery(state);
             return;
         }
 
         EnemyTerrain.AlignEnemyYWithNonSquareSlope(level, body);
-        ushort targetY = unchecked((ushort)(
-            state.SwoopOrigin.Y +
-            EnemyMath.ReadEightBitNegativeSineProduct(tableAngle, state.SwoopRadius.Y)));
-        int verticalDisplacement = SnesSixteenSixteen.FromWhole((short)(targetY - body.Position.Y.Whole));
+        int targetY = state.SwoopOriginY + EnemyMath.CircleNegativeSinePixels(swoopAngle, state.SwoopRadius.Y);
+        SignedSixteenSixteen verticalDisplacement = SignedSixteenSixteen.FromWholePixels(targetY - body.Position.Y.Whole);
         if (_terrain.MoveEnemyVertically(level, body, verticalDisplacement))
             StartKiHunterSwoopRecovery(state);
     }
 
     /// <summary>Switches a flying body from its dive arc to the collision escape leg.</summary>
-    private static void StartKiHunterSwoopRecovery(KiHunterEnemyState state)
+    private static void StartKiHunterSwoopRecovery(KiHunterBodyState state)
     {
-        state.Function = KiHunterEnemyFunction.RecoveringFromSwoop;
-        state.Velocity = state.Velocity.WithY(SnesSignedSixteenSixteen.FromParts(-1, 0));
+        state.Action = KiHunterAction.RecoveringFromSwoop;
+        state.VerticalVelocity = KiHunterMotionDefinitions.SwoopRecoveryVerticalVelocity;
     }
 
-    /// <summary>Ports the collision escape leg at <c>$A8:F4ED</c>.</summary>
+    /// <summary>Runs the collision escape leg.</summary>
     private void RunKiHunterSwoopRecovery(
-        RoomEnemySlot body,
-        KiHunterEnemyState state,
+        RoomEnemyPlace body,
+        KiHunterBodyState state,
         RoomLevelData level)
     {
         if (_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(
                 level,
                 body,
-                state.Velocity.X.RawValue))
+                state.HorizontalVelocity))
         {
-            state.Function = KiHunterEnemyFunction.FlyingPatrol;
+            state.Action = KiHunterAction.FlyingPatrol;
             return;
         }
 
@@ -351,77 +338,78 @@ internal sealed class KiHunterBehavior : IEnemySpecies, IEnemyEntityFactory
         if (_terrain.MoveEnemyVertically(
                 level,
                 body,
-                state.Velocity.Y.RawValue) ||
-            unchecked((short)(body.Position.Y.Whole - state.SpawnPosition.Y)) < 0)
+                state.VerticalVelocity) ||
+            body.Position.Y.Whole < state.SpawnPosition.Y)
         {
-            state.Function = KiHunterEnemyFunction.FlyingPatrol;
+            state.Action = KiHunterAction.FlyingPatrol;
         }
     }
 
-    /// <summary>Ports wing-loss fall/gravity function <c>$A8:F55A</c>.</summary>
+    /// <summary>Falls under gravity after losing the wings.</summary>
     private void RunKiHunterFalling(
-        RoomEnemySlot body,
-        KiHunterEnemyState state,
+        RoomEnemyPlace body,
+        KiHunterBodyState state,
         RoomLevelData level)
     {
         if (_terrain.MoveEnemyVertically(
                 level,
                 body,
-                state.Velocity.Y.RawValue))
+                state.VerticalVelocity))
         {
-            state.Function = KiHunterEnemyFunction.StartGroundJump;
+            state.Action = KiHunterAction.StartGroundJump;
             return;
         }
 
-        state.Velocity = state.Velocity.WithY(state.Velocity.Y + KiHunterGravity);
+        state.VerticalVelocity += KiHunterMotionDefinitions.Gravity;
     }
 
-    /// <summary>Ports grounded jump setup <c>$A8:F58B</c>.</summary>
+    /// <summary>Sets up a grounded jump.</summary>
     private void StartKiHunterGroundJump(
-        RoomEnemySlot body,
-        KiHunterEnemyState state,
+        RoomEnemyPlace body,
+        KiHunterBodyState state,
         SamusState samus)
     {
-        state.Function = KiHunterEnemyFunction.NoOp;
+        state.Action = KiHunterAction.AnimatingOnGround;
         int random = _room.Random.Read();
-        bool jumpLeft = unchecked((short)(body.Position.X.Whole - samus.Position.X.Whole)) >= 0;
-        state.Velocity = FixedVector<RoomPixels>.FromWholePixels(new Offset16<RoomPixels>(
-            jumpLeft ? (short)-2 : (short)2,
-            unchecked((short)((random & 1) - 8))));
-        InstallKiHunterInstruction(
+        // The hop heads toward Samus, leftward when she is not to the body's right (#2338).
+        state.Heading = body.Position.X.Whole >= samus.Position.X.Whole ? HorizontalDirection.Left : HorizontalDirection.Right;
+        state.HorizontalSpeed = KiHunterMotionDefinitions.GroundJumpHorizontalSpeed;
+        state.VerticalVelocity = SignedSixteenSixteen.FromWholePixels(
+            KiHunterMotionDefinitions.GroundJumpSpeedTakenOff.Of(random) - KiHunterMotionDefinitions.GroundJumpUpwardSpeed);
+        StartKiHunterAnimation(
             body,
-            body.RequireSpeciesState<KiHunterEnemyState>(),
-            jumpLeft
-                ? KiHunterProgram.JumpLeft
-                : KiHunterProgram.JumpRight);
+            state,
+            state.Heading == HorizontalDirection.Left
+                ? KiHunterSegment.JumpLeft
+                : KiHunterSegment.JumpRight);
     }
 
-    /// <summary>Ports airborne hop function <c>$A8:F5F0</c>.</summary>
+    /// <summary>Moves through an airborne hop.</summary>
     private void RunKiHunterGroundJump(
-        RoomEnemySlot body,
-        KiHunterEnemyState state,
+        RoomEnemyPlace body,
+        KiHunterBodyState state,
         RoomLevelData level)
     {
         if (_terrain.MoveEnemyVertically(
                 level,
                 body,
-                state.Velocity.Y.RawValue))
+                state.VerticalVelocity))
         {
-            if (state.Velocity.Y.WholePixels < 0)
+            if (state.VerticalVelocity.IsNegative)
             {
-                state.Velocity = state.Velocity.WithWholeY(1);
+                state.VerticalVelocity = state.VerticalVelocity.WithWholePixelsOf(KiHunterMotionDefinitions.HopReboundSpeed);
             }
             else
             {
-                state.Velocity = state.Velocity.WithY(SnesSignedSixteenSixteen.FromParts(-4, 0));
-                state.Function = KiHunterEnemyFunction.NoOp;
-                state.WaitTimer = NativeCountdown.Start(KiHunterGroundWaitFrames);
-                InstallKiHunterInstruction(
+                state.VerticalVelocity = KiHunterMotionDefinitions.LandedVerticalVelocity;
+                state.Action = KiHunterAction.AnimatingOnGround;
+                state.WaitTimer = UpdateCountdown.For(KiHunterMotionDefinitions.LandingWait);
+                StartKiHunterAnimation(
                     body,
-                    body.RequireSpeciesState<KiHunterEnemyState>(),
-                    state.Velocity.X.WholePixels < 0
-                        ? KiHunterProgram.LandLeft
-                        : KiHunterProgram.LandRight);
+                    state,
+                    state.Heading == HorizontalDirection.Left
+                        ? KiHunterSegment.LandLeft
+                        : KiHunterSegment.LandRight);
             }
             return;
         }
@@ -429,560 +417,443 @@ internal sealed class KiHunterBehavior : IEnemySpecies, IEnemyEntityFactory
         if (_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(
                 level,
                 body,
-                state.Velocity.X.RawValue))
+                state.HorizontalVelocity))
         {
-            state.Velocity = state.Velocity.WithWholeX(unchecked((short)-state.Velocity.X.WholePixels));
+            state.Heading = state.Heading.Reversed();
             return;
         }
 
         EnemyTerrain.AlignEnemyYWithNonSquareSlope(level, body);
-        state.Velocity = state.Velocity.WithY(state.Velocity.Y + KiHunterGravity);
+        state.VerticalVelocity += KiHunterMotionDefinitions.Gravity;
     }
 
-    /// <summary>Ports post-landing wait/decision function <c>$A8:F68B</c>.</summary>
+    /// <summary>Waits after landing and decides what to do next.</summary>
     private static void RunKiHunterGroundWait(
-        RoomEnemySlot body,
-        KiHunterEnemyState state,
+        RoomEnemyPlace body,
+        KiHunterBodyState state,
         SamusState samus)
     {
-        state.WaitTimer = state.WaitTimer.Decrement().Remaining;
-        if (!state.WaitTimer.IsZero)
+        if (!state.WaitTimer.StepEnds())
             return;
 
-        ushort distance = EnemyMath.WrappedMagnitude(unchecked((ushort)(body.Position.X.Whole - samus.Position.X.Whole)));
-        state.Function = distance < KiHunterGroundAttackDistance
-            ? KiHunterEnemyFunction.SelectAcidSpit
-            : KiHunterEnemyFunction.StartGroundJump;
+        int distance = Math.Abs(body.Position.X.Whole - samus.Position.X.Whole);
+        state.Action = distance < KiHunterMotionDefinitions.SpitRange
+            ? KiHunterAction.SelectAcidSpit
+            : KiHunterAction.StartGroundJump;
     }
 
-    /// <summary>Ports left/right spit-list selection <c>$A8:F6B3</c>.</summary>
+    /// <summary>Selects the left or right acid-spit animation.</summary>
     private static void SelectKiHunterAcidSpit(
-        RoomEnemySlot body,
-        KiHunterEnemyState state,
+        RoomEnemyPlace body,
+        KiHunterBodyState state,
         SamusState samus)
     {
-        bool samusRight = unchecked((short)(body.Position.X.Whole - samus.Position.X.Whole)) < 0;
-        InstallKiHunterInstruction(
+        bool samusRight = body.Position.X.Whole < samus.Position.X.Whole;
+        StartKiHunterAnimation(
             body,
             state,
             samusRight
-                ? KiHunterProgram.SpitRight
-                : KiHunterProgram.SpitLeft);
-        state.Function = KiHunterEnemyFunction.NoOp;
+                ? KiHunterSegment.SpitRight
+                : KiHunterSegment.SpitLeft);
+        state.Action = KiHunterAction.AnimatingOnGround;
     }
 
-    /// <summary>Ports attached-wing follower <c>$A8:F6F3</c>.</summary>
-    private void FollowKiHunterBody(RoomEnemySlot wings)
+    /// <summary>Moves attached wings with <paramref name="partner"/>, their body.</summary>
+    private static void FollowKiHunterBody(RoomEnemyPlace wings, KiHunterWingsBody partner)
     {
-        RoomEnemySlot body = GetKiHunterBody(wings);
+        RoomEnemyPlace body = partner.Place;
         wings.Position = wings.Position.WithWhole(body.Position.Whole);
     }
 
-    /// <summary>Ports detached wing dispatcher <c>$A8:F7CF</c>.</summary>
+    /// <summary>Runs the detached wings' behaviour.</summary>
     private void RunDetachedKiHunterWing(
-        RoomEnemySlot wings,
-        KiHunterEnemyState state,
+        RoomEnemyPlace wings,
+        KiHunterWingState state,
         RoomLevelData level)
     {
-        switch (state.WingFunction)
+        switch (state.WingMovement)
         {
-            case KiHunterWingFunction.Orbit:
+            case KiHunterWingMovement.Orbit:
                 RunDetachedKiHunterWingOrbit(wings, state);
                 return;
-            case KiHunterWingFunction.FallingCollisionArc:
+            case KiHunterWingMovement.FallingCollisionArc:
                 RunDetachedKiHunterWingCollisionArc(wings, state, level);
                 return;
             default:
                 throw new InvalidDataException(
-                    $"Detached Ki-Hunter wing function $A8:{(ushort)state.WingFunction:X4} is not translated.");
+                    $"Detached Ki-Hunter has no behaviour for wing movement {state.WingMovement}.");
         }
     }
 
-    /// <summary>Ports detached wing orbit <c>$A8:F7DB</c>, including its odd ROM word read.</summary>
-    internal static void RunDetachedKiHunterWingOrbit(RoomEnemySlot wings, KiHunterEnemyState state)
+    /// <summary>
+    /// Turns the detached wings back along their orbit by the coarse speed of their place on the speed curve
+    /// (<see cref="DetachedWingTurn"/>).
+    /// </summary>
+    private static void RunDetachedKiHunterWingOrbit(RoomEnemyPlace wings, KiHunterWingState state)
     {
-        state.WingArcAngle = state.WingArcAngle.AddRaw(ReadKiHunterQuadraticAngleDelta(
-            state.DetachedSpeedIndex,
-            half: QuadraticSpeedHalf.Negative));
-        ushort radius = KiHunterMotionDefinitions.DetachedWingRadius;
-        SnesByteAngle byteAngle = state.WingArcAngle.ToByteAngle();
-        wings.Position = wings.Position.WithWhole(state.OrbitCenter + EnemyMath.CircleOffset(byteAngle, radius) - state.OrbitOffset);
+        state.WingArcAngle = state.WingArcAngle.TurnedBy(DetachedWingTurn(
+            state.DetachedSpeedCurvePlace,
+            RotationDirection.Clockwise));
+        int radius = KiHunterMotionDefinitions.DetachedWingRadius;
+        TrigonometryAngle trigonometryAngle = state.WingArcAngle.ToTrigonometryAngle();
+        wings.Position = wings.Position.WithWhole(state.OrbitCenter + EnemyMath.CircleOffset(trigonometryAngle, radius) - KiHunterMotionDefinitions.DetachedOrbitOffset);
 
         if (LiesWithinMiddleHalfTurn(state.WingArcAngle))
         {
             BeginDetachedKiHunterWingCollisionArc(wings, state);
             return;
         }
-        DecrementKiHunterDetachedSpeedIndex(state);
+        SlowDetachedKiHunterWing(state);
     }
 
-    /// <summary>Ports collision-bearing detached arc <c>$A8:F8AD</c>.</summary>
+    /// <summary>Advances the detached wings' collision-bearing arc.</summary>
     private void RunDetachedKiHunterWingCollisionArc(
-        RoomEnemySlot wings,
-        KiHunterEnemyState state,
+        RoomEnemyPlace wings,
+        KiHunterWingState state,
         RoomLevelData level)
     {
-        state.WingArcAngle = state.WingArcAngle.AddRaw(ReadKiHunterQuadraticAngleDelta(
-            state.DetachedSpeedIndex,
-            half: QuadraticSpeedHalf.Positive));
-        ushort radius = KiHunterMotionDefinitions.DetachedWingRadius;
-        SnesByteAngle byteAngle = state.WingArcAngle.ToByteAngle();
-        ushort desiredY = unchecked((ushort)(
-            state.OrbitCenter.Y +
-            EnemyMath.ReadEightBitNegativeSineProduct(byteAngle, radius) -
-            state.FallingArcOffset.Y));
+        state.WingArcAngle = state.WingArcAngle.TurnedBy(DetachedWingTurn(
+            state.DetachedSpeedCurvePlace,
+            RotationDirection.Counterclockwise));
+        int radius = KiHunterMotionDefinitions.DetachedWingRadius;
+        TrigonometryAngle trigonometryAngle = state.WingArcAngle.ToTrigonometryAngle();
+        int desiredY = state.OrbitCenter.Y + EnemyMath.CircleNegativeSinePixels(trigonometryAngle, radius) - KiHunterMotionDefinitions.FallingArcOffset.Y;
         if (_terrain.MoveEnemyVertically(
                 level,
                 wings,
-                SnesSixteenSixteen.FromWhole((short)(desiredY - wings.Position.Y.Whole))))
+                SignedSixteenSixteen.FromWholePixels(desiredY - wings.Position.Y.Whole)))
         {
-            wings.Properties = wings.Properties.With(EnemyProperties.Deleted);
-            wings.Position = wings.Position.WithWhole(state.SavedWingPosition);
-            DecrementKiHunterDetachedSpeedIndex(state);
+            // The landed wings are deleted where they detached, as the game puts them back there (#2474).
+            wings.Presence = wings.Presence.With(EnemyPresence.Deleted);
+            wings.Position = wings.Position.WithWhole(state.DetachedAt);
+            SlowDetachedKiHunterWing(state);
             return;
         }
 
-        wings.Position = wings.Position.WithWholeX(unchecked((ushort)(
-            state.OrbitCenter.X + EnemyMath.ReadEightBitCosineProduct(byteAngle, radius) - state.FallingArcOffset.X)));
+        wings.Position = wings.Position.WithWholeX(
+            state.OrbitCenter.X + EnemyMath.CircleCosinePixels(trigonometryAngle, radius) - KiHunterMotionDefinitions.FallingArcOffset.X);
         if (!LiesWithinMiddleHalfTurn(state.WingArcAngle))
         {
             BeginDetachedKiHunterWingOrbit(wings, state);
             return;
         }
-        DecrementKiHunterDetachedSpeedIndex(state);
+        SlowDetachedKiHunterWing(state);
     }
 
     /// <summary>
-    /// Runs the private tail after common shot/power-bomb AI at <c>$A8:F701</c>. A surviving
-    /// body mirrors freeze/hurt timing into its wing until health reaches the wing record's
-    /// parameter-one threshold; that exact threshold—not a host constant—starts detachment.
+    /// Runs the Ki-Hunter's own response after the common shot and Power Bomb reactions. A surviving body freezes and
+    /// flashes its wings with it until its health falls to the health at which the wings detach, which starts their fall.
     /// </summary>
-    private void ResolveKiHunterShotAfterCommon(RoomEnemySlot body)
+    private static void ResolveKiHunterShotAfterCommon(RoomEnemyPlace body, KiHunterBodyState bodyState)
     {
-        RoomEnemySlot wings = GetKiHunterWings(body);
-        KiHunterEnemyState bodyState = body.RequireSpeciesState<KiHunterEnemyState>();
-        KiHunterEnemyState wingState = wings.RequireSpeciesState<KiHunterEnemyState>();
+        RoomEnemyPlace wings = bodyState.Wings;
+        // Wings that are gone have nothing to lose or keep in step with: a wingless Ki-Hunter's are deleted as they are set
+        // up, and detached wings where they land.
+        if (WingsInPlace(wings) is not { } wingsInPlace)
+            return;
         if (body.Health == 0)
         {
-            // The native routine assigns exactly $0200, stripping processing and any other
-            // population flags rather than merely ORing the deleted bit.
-            wings.Properties = new EnemyPropertyWord(EnemyProperties.Deleted);
+            // Killing the body removes its wings outright: they stop updating and keep none of their placement's properties.
+            wings.Contact = EnemyContact.None;
+            wings.Processing = EnemyProcessing.None;
+            wings.Presence = EnemyPresence.Deleted;
             return;
         }
-
-        if (body.Health <= wings.Spawn.Population.Parameter1)
+        if (body.Health <= wingsInPlace.Settings.DetachHealth)
         {
-            if (!bodyState.HasLostWings)
+            // A body that still flies still has its wings in place.
+            if (bodyState.Flies)
             {
-                bodyState.HasLostWings = true;
-                bodyState.Function = KiHunterEnemyFunction.FallingAfterWingLoss;
-                bodyState.Velocity = bodyState.Velocity.WithY(SnesSignedSixteenSixteen.FromParts(1, 0));
-                if (wingState.Function != KiHunterEnemyFunction.DetachedWing)
-                    DetachKiHunterWings(wings, wingState);
+                bodyState.Action = KiHunterAction.FallingAfterWingLoss;
+                bodyState.VerticalVelocity = KiHunterMotionDefinitions.WinglessFallStartVelocity;
+                if (wingsInPlace.State.Action != KiHunterWingAction.Detached)
+                    DetachKiHunterWings(wings, wingsInPlace.State);
             }
             return;
         }
 
+        // Wings still in place freeze, flash and recover with their body.
         wings.AiStates = body.AiStates;
-        wings.FrozenTimer = body.FrozenTimer;
-        wings.InvincibilityTimer = body.InvincibilityTimer;
-        wings.FlashTimer = body.FlashTimer;
+        wings.Freeze.Restart(body.Freeze.UpdatesLeft);
+        wings.Invincibility.Restart(body.Invincibility.UpdatesLeft);
+        wings.HurtFlash.Restart(body.HurtFlash.UpdatesLeft);
     }
 
-    /// <summary>Initializes all fields written by <c>$A8:F701/$F851/$F87F/$F98D</c>.</summary>
-    private static void DetachKiHunterWings(RoomEnemySlot wings, KiHunterEnemyState state)
+    /// <summary>Detaches the wings: their first orbit is centred where they are, starting where their climb starts.</summary>
+    private static void DetachKiHunterWings(RoomEnemyPlace wings, KiHunterWingState state)
     {
-        state.SavedWingPosition = wings.Position.Whole;
-        CalculateKiHunterDetachedSpeedReset(state);
-
-        ushort radius = KiHunterMotionDefinitions.DetachedWingRadius;
-        state.OrbitOffset = EnemyMath.CircleOffset(KiHunterMotionDefinitions.DetachedOrbitOffsetAngle, radius);
-        state.FallingArcOffset = EnemyMath.CircleOffset(KiHunterMotionDefinitions.FallingArcOffsetAngle, radius);
         state.WingArcAngle = KiHunterMotionDefinitions.DetachedOrbitStartAngle;
-        state.Function = KiHunterEnemyFunction.DetachedWing;
-        state.WingFunction = KiHunterWingFunction.Orbit;
-        state.OrbitCenter = new Position16<RoomPixels>(
-            wings.Position.X.Whole,
-            unchecked((ushort)(state.SavedWingPosition - state.LowerPatrol).Y));
-        state.DetachedSpeedIndex = state.DetachedSpeedReset;
-        InstallKiHunterInstruction(
+        state.Action = KiHunterWingAction.Detached;
+        state.WingMovement = KiHunterWingMovement.Orbit;
+        state.DetachedAt = wings.Position.Whole;
+        state.OrbitCenter = state.DetachedAt;
+        state.DetachedSpeedCurvePlace = KiHunterMotionDefinitions.DetachedWingClimb.StartPlace;
+        StartKiHunterAnimation(
             wings,
             state,
-            KiHunterProgram.DetachedWings);
-        wings.Frame = EnemyFrameId.Empty;
-        wings.Properties = wings.Properties.With(EnemyProperties.ProcessOffScreen);
-    }
-
-    /// <summary>
-    /// Walks the quadratic speed table until the detached wing's speed sum reaches its threshold. The reset cannot wrap:
-    /// the table read rejects an index past its last record long before the reset would leave its sixteen-bit range.
-    /// </summary>
-    private static void CalculateKiHunterDetachedSpeedReset(KiHunterEnemyState state)
-    {
-        state.DetachedSpeedReset = 0;
-        state.DetachedSpeedIndex = 0;
-        do
-        {
-            state.DetachedSpeedReset += DetachedSpeedStep;
-            int index = SnesEightEight.WholeOf(state.DetachedSpeedReset);
-            state.AccumulateDetachedSpeed(EnemyQuadraticSpeedDefinitions.ReadWord(index * 8 + 1));
-        }
-        while (unchecked((short)(state.DetachedSpeedAccumulator - KiHunterMotionDefinitions.DetachedSpeedThreshold)) < 0);
+            KiHunterSegment.DetachedWings);
+        wings.Frame = EnemyFrameId.PointAtOrigin;
+        wings.Processing = wings.Processing.With(EnemyProcessing.OffScreen);
     }
 
     /// <summary>Centers the detached wing's orbit at its current position with a negative quarter-turn seed.</summary>
     private static void BeginDetachedKiHunterWingOrbit(
-        RoomEnemySlot wings,
-        KiHunterEnemyState state)
+        RoomEnemyPlace wings,
+        KiHunterWingState state)
     {
-        state.WingFunction = KiHunterWingFunction.Orbit;
-        state.DetachedSpeedIndex = state.DetachedSpeedReset;
+        state.WingMovement = KiHunterWingMovement.Orbit;
+        state.DetachedSpeedCurvePlace = KiHunterMotionDefinitions.DetachedWingClimb.StartPlace;
         state.WingArcAngle = KiHunterMotionDefinitions.DetachedOrbitStartAngle;
         state.OrbitCenter = wings.Position.Whole;
     }
 
     /// <summary>Seeds the detached wing's collision-bearing fall arc at its current position.</summary>
     private static void BeginDetachedKiHunterWingCollisionArc(
-        RoomEnemySlot wings,
-        KiHunterEnemyState state)
+        RoomEnemyPlace wings,
+        KiHunterWingState state)
     {
-        state.WingFunction = KiHunterWingFunction.FallingCollisionArc;
-        state.DetachedSpeedIndex = state.DetachedSpeedReset;
+        state.WingMovement = KiHunterWingMovement.FallingCollisionArc;
+        state.DetachedSpeedCurvePlace = KiHunterMotionDefinitions.DetachedWingClimb.StartPlace;
         state.WingArcAngle = KiHunterMotionDefinitions.FallingArcStartAngle;
         state.OrbitCenter = wings.Position.Whole;
     }
 
-    /// <summary>Reads the unaligned quadratic-table word used by one half of detached-wing orbit motion.</summary>
-    internal static ushort ReadKiHunterQuadraticAngleDelta(int speedIndex, QuadraticSpeedHalf half)
-    {
-        int index = SnesEightEight.WholeOf(speedIndex);
-        // These deliberately unaligned reads are literal: F7DB reads at record +5 and
-        // F8AD at record +1, combining adjacent bytes instead of consuming a normal 16.16
-        // table component. Replacing this with ReadQuadraticEnemySpeed changes the orbit.
-        return EnemyQuadraticSpeedDefinitions.ReadWord(index * 8 + (half == QuadraticSpeedHalf.Negative ? 5 : 1));
-    }
+    /// <summary>
+    /// The detached wing's turn along its orbit each update (#2439): one step for each pixel of its curve mark's coarse
+    /// speed toward <paramref name="direction"/>; clockwise turns the orbit back.
+    /// </summary>
+    private static AngularSpeed DetachedWingTurn(QuadraticSpeedCurvePlace place, RotationDirection direction) =>
+        place.Speed.TurnOfAStepAPixelToward(direction);
 
-    /// <summary>Slows a detached wing by one speed step, landing on the slowest index when the step would go below zero.</summary>
-    private static void DecrementKiHunterDetachedSpeedIndex(KiHunterEnemyState state)
+    /// <summary>Slows a detached wing by one speed step, landing on the slowest place on the curve when the step would go below its start.</summary>
+    private static void SlowDetachedKiHunterWing(KiHunterWingState state)
     {
-        int next = state.DetachedSpeedIndex - DetachedSpeedStep;
-        state.DetachedSpeedIndex = next < 0 ? SlowestDetachedSpeedIndex : next;
+        QuadraticSpeedCurvePlace next = state.DetachedSpeedCurvePlace - KiHunterMotionDefinitions.DetachedWingClimb.StepPerPass;
+        state.DetachedSpeedCurvePlace = next.IsNegative ? KiHunterMotionDefinitions.SlowestDetachedWingPlace : next;
     }
 
     /// <summary>
-    /// Whether a detached wing's arc angle lies from a quarter turn up to three quarters: the cartridge's sign test of
-    /// the angle plus a quarter turn, which switches the wing from its orbit to its falling arc and back.
+    /// Whether a detached wing's arc angle lies from a quarter turn up to three quarters, the half of the turn in which
+    /// the wing leaves its orbit for its falling arc and the other half in which it returns.
     /// </summary>
-    private static bool LiesWithinMiddleHalfTurn(SnesAngle angle) =>
-        angle.AddRaw(SnesAngle.QuarterTurn.RawValue).CompareTo(SnesAngle.HalfTurn) >= 0;
+    private static bool LiesWithinMiddleHalfTurn(RotationAngle angle) =>
+        angle + RotationAngle.QuarterTurn >= RotationAngle.HalfTurn;
 
-    /// <summary>Instruction <c>$A8:F526</c>: return to steady art and sync attached wings.</summary>
-    private KiHunterProgram ReturnKiHunterToSteadyInstruction(RoomEnemySlot body)
+    /// <summary>Animation cue: return to steady art and sync attached wings.</summary>
+    private static KiHunterSegment ReturnKiHunterToSteadyAnimation(KiHunterBodyState state)
     {
-        KiHunterEnemyState state = body.RequireSpeciesState<KiHunterEnemyState>();
-        bool movingRight = state.Velocity.X.WholePixels >= 0;
-        KiHunterProgram wingProgram = movingRight
-            ? KiHunterProgram.WingsRight
-            : KiHunterProgram.WingsLeft;
-        RoomEnemySlot wings = GetKiHunterWings(body);
-        KiHunterEnemyState wingState = wings.RequireSpeciesState<KiHunterEnemyState>();
-        if (wingState.Function == KiHunterEnemyFunction.FollowBody)
-            InstallKiHunterInstruction(wings, wingState, wingProgram);
+        bool movingRight = state.Heading == HorizontalDirection.Right;
+        KiHunterSegment wingSegment = movingRight
+            ? KiHunterSegment.WingsRight
+            : KiHunterSegment.WingsLeft;
+        RoomEnemyPlace wings = state.Wings;
+        if (WingsInPlace(wings) is { State: { Action: KiHunterWingAction.FollowBody } wingState })
+            StartKiHunterAnimation(wings, wingState, wingSegment);
         return movingRight
-            ? KiHunterProgram.FlyingRight
-            : KiHunterProgram.FlyingLeft;
+            ? KiHunterSegment.FlyingRight
+            : KiHunterSegment.FlyingLeft;
     }
 
-    /// <summary>Lets the body's animation instruction enter its wingless hop function.</summary>
-    private static void StartKiHunterGroundJumpFromInstruction(KiHunterEnemyState state) =>
-        state.Function = KiHunterEnemyFunction.GroundJump;
+    /// <summary>Lets the body's animation cue enter its wingless hop action.</summary>
+    private static void StartKiHunterGroundJumpFromCue(KiHunterBodyState state) =>
+        state.Action = KiHunterAction.GroundJump;
 
-    /// <summary>Returns the body to its wingless decision function after an animation instruction.</summary>
-    private static void StartKiHunterGroundWaitFromInstruction(KiHunterEnemyState state) =>
-        state.Function = KiHunterEnemyFunction.GroundWait;
+    /// <summary>Returns the body to its wingless decision action after an animation cue.</summary>
+    private static void StartKiHunterGroundWaitFromCue(KiHunterBodyState state) =>
+        state.Action = KiHunterAction.GroundWait;
 
-    /// <summary>Emits the acid projectile and sound, then starts the native 24-frame spit wait.</summary>
-    private void SpawnKiHunterAcidFromInstruction(RoomEnemySlot body, HorizontalDirection direction)
+    /// <summary>Emits the acid projectile and sound, then starts the spit wait (<see cref="KiHunterMotionDefinitions.SpitWait"/>).</summary>
+    private void SpawnKiHunterAcidFromCue(RoomEnemyOccupant occupant, RoomEnemyPlace body, KiHunterBodyState kiHunterBodyState, HorizontalDirection direction)
     {
-        LastKiHunterSoundEffect = SoundEffectLibrary2Sounds.KiHunterAcidSpit;
-        _audio.QueueEnemySound(SoundEffectLibrary2Sounds.KiHunterAcidSpit, maximumQueued: 6);
-        SpawnKiHunterAcidSpit(body, direction == HorizontalDirection.Right);
-        body.RequireSpeciesState<KiHunterEnemyState>().WaitTimer = NativeCountdown.Start(KiHunterSpitWaitFrames);
+        _audio.QueueEnemySound(EnemySound.AcidSpit, priority: SoundRequestPriority.Normal);
+        SpawnKiHunterAcidSpit(occupant, body, direction);
+        kiHunterBodyState.WaitTimer = UpdateCountdown.For(KiHunterMotionDefinitions.SpitWait);
     }
 
-    /// <summary>Restarts matching body and still-attached wing lists for the selected flight direction.</summary>
-    private void SetKiHunterPairFacing(RoomEnemySlot body, bool movingRight)
+    /// <summary>Restarts matching body and still-attached wing animations for the selected flight direction.</summary>
+    private static void SetKiHunterPairFacing(RoomEnemyPlace body, KiHunterBodyState kiHunterBodyState, HorizontalDirection facing)
     {
-        InstallKiHunterInstruction(
+        bool movingRight = facing == HorizontalDirection.Right;
+        StartKiHunterAnimation(
             body,
-            body.RequireSpeciesState<KiHunterEnemyState>(),
+            kiHunterBodyState,
             movingRight
-                ? KiHunterProgram.FlyingRight
-                : KiHunterProgram.FlyingLeft);
-        RoomEnemySlot wings = GetKiHunterWings(body);
-        KiHunterEnemyState wingState = wings.RequireSpeciesState<KiHunterEnemyState>();
-        if (wingState.Function == KiHunterEnemyFunction.FollowBody)
+                ? KiHunterSegment.FlyingRight
+                : KiHunterSegment.FlyingLeft);
+        RoomEnemyPlace wings = kiHunterBodyState.Wings;
+        if (WingsInPlace(wings) is { State: { Action: KiHunterWingAction.FollowBody } wingState })
         {
-            InstallKiHunterInstruction(
+            StartKiHunterAnimation(
                 wings,
-                wings.RequireSpeciesState<KiHunterEnemyState>(),
+                wingState,
                 movingRight
-                    ? KiHunterProgram.WingsRight
-                    : KiHunterProgram.WingsLeft);
+                    ? KiHunterSegment.WingsRight
+                    : KiHunterSegment.WingsLeft);
         }
     }
 
     /// <summary>
-    /// Returns the physical <c>enemy + $40</c> alias used by every body-to-wing access in
-    /// bank $A8. The matching definition words are authoritative while the pair is being
-    /// initialized. Afterward, however, <c>DetermineWhichEnemiesToProcess</c> clears only a
-    /// deleted wing's definition word; all other words in its 64-byte record remain resident,
-    /// and the cartridge deliberately continues reading or writing them through this alias.
-    /// A permanently ground-bound red Ki-Hunter therefore has a live body followed by enemy
-    /// definition zero on its second frame. Requiring the definition to remain $EB7F changed
-    /// valid ROM behavior into a host exception whenever that body was shot.
+    /// A body's wings while they hold their place, with their state and the settings that name the health at which the
+    /// body loses them, or null once they are gone: a wingless Ki-Hunter's wings are deleted as they are set up, and
+    /// detached wings are deleted where they land. A body whose wings are gone has none to keep in step with its flight.
     /// </summary>
-    private RoomEnemySlot GetKiHunterWings(RoomEnemySlot body)
-    {
-        // NormalEnemyShotAi clears the complete body record before returning to Ki-Hunter's
-        // private `$A8:F701` tail on a fatal hit. The cartridge nevertheless keeps X as the
-        // dead body's physical slot and accesses `enemy + $40` to delete its wings. Once the
-        // typed state has established this slot as a body, a cleared definition word is
-        // therefore valid until the callback finishes; revalidating only the mutable header
-        // converts the ordinary fatal-shot path into a host exception.
-        bool initializedBody = body.SpeciesState<KiHunterEnemyState>() is { IsWing: false };
-        if ((!IsKiHunterBodyDefinition(body.EnemyDefinitionPointer) && !initializedBody) ||
-            body.SlotIndex >= EnemySlotTable.MaximumEnemyCount - 1)
-        {
-            throw new InvalidDataException(
-                $"Enemy slot {body.SlotIndex} is not a Ki-Hunter body with a following slot.");
-        }
+    private static KiHunterWingsEntity? WingsInPlace(RoomEnemyPlace wings) => wings.Entity as KiHunterWingsEntity;
 
-        RoomEnemySlot wings = _slotTable.Slots[body.SlotIndex + 1];
-        if (body.EnemyDefinitionPointer == 0 && initializedBody)
-            return wings;
+    /// <summary>Restarts a body animation from its first step.</summary>
+    private static void StartKiHunterAnimation(RoomEnemyPlace body, KiHunterBodyState state, KiHunterSegment segment) =>
+        state.Playback = EnemyAnimationPlayback.Start(body, KiHunterAnimations.StartingWith(segment));
 
-        EnemyDefinitionId expected = KiHunterPartDefinitions.Parts[body.EnemyDefinitionPointer] switch
-        {
-            KiHunterPart.KihunterGreen => EnemyDefinitionId.KihunterGreenWings,
-            KiHunterPart.KihunterYellow => EnemyDefinitionId.KihunterYellowWings,
-            KiHunterPart.KihunterRed => EnemyDefinitionId.KihunterRedWings,
-            KiHunterPart.KihunterGreenWings or KiHunterPart.KihunterRedWings or KiHunterPart.KihunterYellowWings => throw new InvalidDataException("Unknown Ki-Hunter body variant."),
-            _ => throw new InvalidDataException("Unknown Ki-Hunter body variant."),
-        };
-        // During wing initialization its typed state does not exist yet, so insist on the
-        // authored matching definition. Once initialization has established the pair, retain
-        // the native physical alias even if deletion cleared the definition or the slot was
-        // subsequently reused. The latter is intentional: the 65C816 routine would alias and
-        // mutate that replacement record too rather than performing a type check.
-        if (wings.EnemyDefinitionPointer != expected &&
-            wings.SpeciesState<KiHunterEnemyState>() is null)
-        {
-            throw new InvalidDataException(
-                $"Ki-Hunter body slot {body.SlotIndex} is followed by ${(int)wings.EnemyDefinitionPointer:X4}, " +
-                $"not expected wing ${(int)expected:X4}.");
-        }
-        return wings;
-    }
-
-    /// <summary>Resolves a wing's preceding body record and validates its color pairing.</summary>
-    private RoomEnemySlot GetKiHunterBody(RoomEnemySlot wings)
-    {
-        if (!IsKiHunterWingDefinition(wings.EnemyDefinitionPointer) || wings.SlotIndex == 0)
-            throw new InvalidDataException($"Enemy slot {wings.SlotIndex} is not a linked Ki-Hunter wing.");
-        RoomEnemySlot body = _slotTable.Slots[wings.SlotIndex - 1];
-        _ = GetKiHunterWings(body); // Performs the exact body/variant adjacency validation.
-        return body;
-    }
-
-    /// <summary>Installs typed body or wing state at the physical enemy-slot index.</summary>
-    private static KiHunterEnemyState CreateKiHunterState(RoomEnemySlot slot)
-    {
-        var state = new KiHunterEnemyState(slot);
-        slot.SetSpeciesState(state, state.ClearWithRecord);
-        return state;
-    }
-
-    /// <summary>Restarts a body or wing animation from its first step.</summary>
-    private static void InstallKiHunterInstruction(RoomEnemySlot slot, KiHunterEnemyState state, KiHunterProgram program)
-    {
-        state.Program = AnimationProgramCursor<KiHunterProgram>.Start(program);
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-    }
-
-    /// <summary>The <c>$0000:E000</c> 16.16 downward acceleration added to a falling or hopping body each frame.</summary>
-    internal static SnesSignedSixteenSixteen KiHunterGravity => SnesSignedSixteenSixteen.FromParts(
-        unchecked((short)KiHunterMotionDefinitions.GravityWhole),
-        KiHunterMotionDefinitions.GravityFraction);
-
-    /// <summary>Requires a live Samus, room collision data and a body definition before body-only movement AI.</summary>
-    private static void RequireKiHunterWorld(
-        RoomEnemySlot actor,
-        [NotNull] SamusState? samus,
-        [NotNull] RoomLevelData? level)
-    {
-        RequireKiHunterSamus(samus);
-        RequireKiHunterLevel(level);
-        if (!IsKiHunterBodyDefinition(actor.EnemyDefinitionPointer))
-            throw new InvalidDataException("A Ki-Hunter wing entered body-only movement AI.");
-    }
-
-    /// <summary>Rejects a missing Samus actor for target-dependent Ki-Hunter movement.</summary>
-    private static void RequireKiHunterSamus([NotNull] SamusState? samus)
-    {
-        if (samus is null)
-            throw new InvalidOperationException("Ki-Hunter AI requires the active Samus actor.");
-    }
-
-    /// <summary>Rejects missing room collision data for flight and ground movement.</summary>
-    private static void RequireKiHunterLevel([NotNull] RoomLevelData? level)
-    {
-        if (level is null)
-            throw new InvalidOperationException("Ki-Hunter movement requires room collision data.");
-    }
+    /// <summary>Restarts a wing animation from its first step.</summary>
+    private static void StartKiHunterAnimation(RoomEnemyPlace wings, KiHunterWingState state, KiHunterSegment segment) =>
+        state.Playback = EnemyAnimationPlayback.Start(wings, KiHunterAnimations.StartingWith(segment));
 
     /// <summary>Runs wing-detachment logic after common bomb damage to a Ki-Hunter body.</summary>
-    internal void RegisterKiHunterBombReactions(EnemySharedReactions table)
+    /// <param name="state">The state of the enemy the reaction is built for, which it holds from its setup.</param>
+    internal static EnemyBombReaction KiHunterBombReaction(KiHunterBodyState state) => new()
     {
-        table.AddBombCommon(new EnemyBombReaction(c => IsKiHunterBodyDefinition(c.Enemy.EnemyDefinitionPointer) &&
-                                                       c.SelectedShotAi == EnemyInteractionCallback.KiHunterShot)
-        {
-            AfterCommon = c => ResolveKiHunterShotAfterCommon(c.Enemy),
-        });
-    }
+        AfterCommon = c => ResolveKiHunterShotAfterCommon(c.Enemy, state),
+    };
 
-    /// <summary>Connects acid spit startup and gravity movement to bank-$86 pre-instructions.</summary>
-    internal static void RegisterKiHunterProjectiles(EnemyProjectileHandlerTable table)
-    {
-        table.RegisterPreInstruction(context =>
-        {
-            RunKiHunterAcidMovement(context.Projectile, context.Level);
-        }, EnemyProjectilePreInstruction.KiHunterAcid_Moving);
-
-        table.RegisterPreInstruction(context =>
-        {
-            StartKiHunterAcidMovement(context.Projectile, direction: HorizontalDirection.Left);
-        }, EnemyProjectilePreInstruction.KiHunterAcid_Left);
-
-        table.RegisterPreInstruction(context =>
-        {
-            StartKiHunterAcidMovement(context.Projectile, direction: HorizontalDirection.Right);
-        }, EnemyProjectilePreInstruction.KiHunterAcid_Right);
-    }
-
-    /// <summary>Ports KiHunter's main AI.</summary>
-    internal void RunKiHunterMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
-    {
-        RunKiHunterMain(slot, slot.RequireSpeciesState<KiHunterEnemyState>(), frame.Samus, frame.Level);
-    }
-
-    /// <summary>Advances KiHunter's typed animation.</summary>
-    internal void AdvanceKiHunterTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
-        EnemyProgramAnimation.Advance(slot, KiHunterAnimations.Programs, KiHunterFrameDefinitions.ShownFrames.Of,
-            static (KiHunterEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor,
-            (state, cue, _) => ApplyKiHunterCue(slot, cue));
-
-    /// <summary>Runs wing-detachment logic after common power-bomb damage to a body.</summary>
-    internal void RegisterKiHunterPowerBombReactions(EnemySharedReactions table)
-    {
-        table.AddPowerBomb(new EnemyPowerBombReaction(enemy => IsKiHunterBodyDefinition(enemy.EnemyDefinitionPointer) &&
-                                                               EnemyCollision.PowerBombReaction(enemy) == EnemyInteractionCallback.KiHunterShot)
-        {
-            AfterCommon = (enemy, _) => ResolveKiHunterShotAfterCommon(enemy),
-        });
-    }
-
-    /// <summary>Runs wing-detachment logic after common shot damage to a body.</summary>
-    internal void RegisterKiHunterShotReactions(EnemySharedReactions table)
-    {
-        table.AddShot(new EnemyShotReaction(enemy => IsKiHunterBodyDefinition(enemy.EnemyDefinitionPointer) &&
-                                                     EnemyCollision.ShotAi(enemy) == EnemyInteractionCallback.KiHunterShot)
-        {
-            AfterCommon = c => ResolveKiHunterShotAfterCommon(c.Enemy),
-        });
-    }
-    /// <summary>Bank-$86 acid mover installed by the startup callback after the projectile's idle frames.</summary>
-    private const EnemyProjectilePreInstruction KiHunterAcidMovingPreInstruction =
-        EnemyProjectilePreInstruction.KiHunterAcid_Moving;
-    /// <summary>Positive 8.8 horizontal acid speed, negated for leftward shots.</summary>
-    private const ushort KiHunterAcidHorizontalSpeed = 768;
-    /// <summary>8.8 downward speed added to each active acid frame.</summary>
-    private const ushort KiHunterAcidGravity = 16;
-    /// <summary>Maximum 8.8 downward speed for a falling acid projectile.</summary>
-    private const ushort KiHunterAcidTerminalYSpeed = 512;
+    /// <summary>Ki-Hunter acid, spat either way (#1760).</summary>
+    private AcidBehavior Acid { get; } = new();
 
     /// <summary>
-    /// Ports <c>SpawnEprojWithGfx</c> plus definitions $86:CF18/$CF26 and initializers
-    /// $86:CF90/$CFA6. The projectile retains the firing body's exact VRAM/palette words.
+    /// Ki-Hunter acid: it holds still in the Ki-Hunter's mouth until its animation launches it in its direction, then flies
+    /// under gravity until it strikes the room, where its splash stops it.
     /// </summary>
-    internal void SpawnKiHunterAcidSpit(RoomEnemySlot body, bool movingRight)
+    internal sealed class AcidBehavior : EnemyProjectileMotionBehavior<KiHunterAcidMotion>, IEnemyProjectileCues<KiHunterAcidSpitCue>
     {
-        RoomEnemyProjectileSlot? projectile = _projectiles.AllocateEnemyProjectile();
+        /// <summary>The way each acid was spat, given as its Ki-Hunter spits it.</summary>
+        internal EnemyProjectileStates<KiHunterAcidState> Spits { get; } = new();
+
+        /// <summary>Carries out one cue of the acid's animations: its launch either way, its stop on the floor, or its deletion.</summary>
+        public void RunCue(EnemyProjectileCueContext context, KiHunterAcidSpitCue cue)
+        {
+            EnemyProjectile projectile = context.Projectile;
+            switch (cue)
+            {
+                case KiHunterAcidSpitCue.Launch launch:
+                    // The launch cue names the way the acid's animation spits it, which must be the way its Ki-Hunter spat it (#2338).
+                    HorizontalDirection spat = Spits.Of(projectile).Spat;
+                    if (launch.Direction != spat)
+                        throw new InvalidOperationException($"Acid spat {spat} played the animation that launches it {launch.Direction}.");
+                    projectile.StartMotion(this, KiHunterAcidMotion.Launching);
+                    break;
+                case KiHunterAcidSpitCue.Signal { Kind: KiHunterAcidSpitCueKind.StopMoving }:
+                    projectile.HoldStill();
+                    break;
+                case KiHunterAcidSpitCue.Signal { Kind: KiHunterAcidSpitCueKind.Delete }:
+                    projectile.Delete();
+                    break;
+                default:
+                    throw new InvalidOperationException($"Undefined {nameof(KiHunterAcidSpitCue)} {cue}.");
+            }
+        }
+
+        /// <inheritdoc/>
+        internal override void Move(EnemyProjectileMotionContext context, KiHunterAcidMotion motion)
+        {
+            switch (motion)
+            {
+                case KiHunterAcidMotion.Falling:
+                    RunKiHunterAcidMovement(this, context.Projectile, context.Level);
+                    break;
+                case KiHunterAcidMotion.Launching:
+                    StartKiHunterAcidMovement(this, context.Projectile);
+                    break;
+                default:
+                    throw new InvalidOperationException($"Undefined {nameof(KiHunterAcidMotion)} {motion}.");
+            }
+        }
+    }
+
+    /// <summary>Runs a Ki-Hunter body's main AI.</summary>
+    internal void RunKiHunterBodyMainAi(RoomEnemyPlace body, KiHunterBodyState kiHunterBodyState, IEnemyAiFrame frame) =>
+        RunKiHunterMain(body, kiHunterBodyState, frame.Samus, frame.Level);
+
+    /// <summary>Runs a Ki-Hunter's wings' main AI.</summary>
+    internal void RunKiHunterWingsMainAi(RoomEnemyPlace wings, KiHunterWingState kiHunterWingState, KiHunterWingsBody partner, IEnemyAiFrame frame) =>
+        RunKiHunterWingMain(wings, kiHunterWingState, partner, frame.Level);
+
+    /// <summary>Advances a Ki-Hunter's wings' cue-free typed animation.</summary>
+    internal static void AdvanceKiHunterWingsTypedAnimation(RoomEnemyPlace wings, KiHunterWingState kiHunterWingState) =>
+        EnemyAnimationPlayback.Advance(wings, kiHunterWingState, KiHunterAnimations.Segments,
+            static (KiHunterWingState state) => state.Playback, static (state, playback) => state.Playback = playback,
+            (state, cue) => throw new InvalidOperationException($"A Ki-Hunter wing animation raised {cue}."));
+
+    /// <summary>Advances a Ki-Hunter body's typed animation, carrying out its cues.</summary>
+    internal void AdvanceKiHunterBodyTypedAnimation(RoomEnemyOccupant occupant, RoomEnemyPlace body, KiHunterBodyState kiHunterBodyState) =>
+        EnemyAnimationPlayback.Advance(body, kiHunterBodyState, KiHunterAnimations.Segments,
+            static (KiHunterBodyState state) => state.Playback, static (state, playback) => state.Playback = playback,
+            (state, cue) => ApplyKiHunterCue(occupant, body, kiHunterBodyState, cue) is { } target
+                ? new AnimationContinuation<KiHunterSegment>(KiHunterAnimations.StartingWith(target), AnimationPlace.StartOfAnimation)
+                : null);
+
+    /// <summary>Runs wing-detachment logic after common shot damage to a body.</summary>
+    /// <param name="state">The state of the enemy the reaction is built for, which it holds from its setup.</param>
+    internal static EnemyShotReaction KiHunterShotReaction(KiHunterBodyState state) => new()
+    {
+        AfterCommon = c => ResolveKiHunterShotAfterCommon(c.Enemy, state),
+    };
+
+    /// <summary>
+    /// Spawns an acid spit from its definition and setup.
+    /// The acid draws from the Ki-Hunter's spawned-object sheet in the colours the firing body shows.
+    /// </summary>
+    private void SpawnKiHunterAcidSpit(RoomEnemyOccupant occupant, RoomEnemyPlace body, HorizontalDirection direction)
+    {
+        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.KiHunterAcidSpit, Acid, SpriteGraphics.SpawnedBy(occupant, body.Shading));
         if (projectile is null)
             return;
 
-        RoomEnemyProjectileKind kind = movingRight
-            ? RoomEnemyProjectileKind.KiHunterAcidSpitRight
-            : RoomEnemyProjectileKind.KiHunterAcidSpitLeft;
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
-            projectile,
-            kind,
-            unchecked((ushort)(body.VramTilesIndex | body.PaletteIndex)));
+        projectile.StartAnimation(new KiHunterAcidSpitAnimation(Acid, direction == HorizontalDirection.Right
+            ? KiHunterAcidSpitSegment.Right
+            : KiHunterAcidSpitSegment.Left));
+        Acid.Spits.Start(projectile, new KiHunterAcidState(direction));
 
-        projectile.Velocity = projectile.Velocity.WithX(new SnesSignedEightEight(movingRight
-            ? KiHunterAcidHorizontalSpeed
-            : unchecked((ushort)-KiHunterAcidHorizontalSpeed)));
-        projectile.Position = projectile.Position.WithWholeX(unchecked((ushort)(body.Position.X.Whole + (movingRight ? 22 : -22))));
-        projectile.Velocity = projectile.Velocity.WithY(new SnesSignedEightEight(0));
-        projectile.Position = projectile.Position.WithWholeY(unchecked((ushort)(body.Position.Y.Whole - 16))).WithFractionX(0).WithFractionY(0);
+        projectile.Velocity = projectile.Velocity.WithX(KiHunterMotionDefinitions.AcidHorizontalSpeed.Toward(direction));
+        projectile.Position = projectile.Position.WithWholeX(body.Position.X.Whole +
+            (KiHunterMotionDefinitions.AcidSpitReach.Toward(direction)));
+        projectile.Velocity = projectile.Velocity.WithY(SignedEightEight.Zero);
+        projectile.Position = projectile.Position.WithWholeY(body.Position.Y.Whole - KiHunterMotionDefinitions.AcidSpitHeight).WithoutFractions();
     }
 
     /// <summary>
-    /// Ports one-shot pre-instructions $86:CFD5/$CFE6. The animation list installs one via
-    /// common opcode $8161 after its opening map; the callback shifts nineteen pixels and
-    /// then installs the $CFF8 mover.
+    /// Runs the acid's one-pass launch: its animation starts the launch after its opening frames, and the launch shifts the
+    /// acid <see cref="KiHunterMotionDefinitions.AcidLaunchShift"/> pixels the way it was spat and sets it falling.
     /// </summary>
-    internal static void StartKiHunterAcidMovement(
-        RoomEnemyProjectileSlot projectile,
-        HorizontalDirection direction)
+    internal static void StartKiHunterAcidMovement(AcidBehavior owner, EnemyProjectile projectile)
     {
-        projectile.PreInstruction = KiHunterAcidMovingPreInstruction;
-        projectile.Position = projectile.Position.WithWholeX(unchecked((ushort)(
-            projectile.Position.X.Whole + (direction == HorizontalDirection.Right ? 19 : -19))));
+        HorizontalDirection direction = owner.Spits.Of(projectile).Spat;
+        projectile.StartMotion(owner, KiHunterAcidMotion.Falling);
+        projectile.Position = projectile.Position.WithWholeX(
+            projectile.Position.X.Whole + (KiHunterMotionDefinitions.AcidLaunchShift.Toward(direction)));
     }
 
     /// <summary>
-    /// Ports $86:CFF8 exactly: move/test Y, then X, then add capped 8.8 gravity. A floor
-    /// collision swaps to the cartridge splash list; a wall collision only zeros X speed.
+    /// Moves the falling acid vertically, then horizontally, then speeds its fall up to its cap. Meeting the floor
+    /// splashes it; meeting a wall only stops it moving sideways.
     /// </summary>
-    internal static void RunKiHunterAcidMovement(
-        RoomEnemyProjectileSlot projectile,
+    private static void RunKiHunterAcidMovement(
+        AcidBehavior owner,
+        EnemyProjectile projectile,
         RoomLevelData level)
     {
         if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Vertical))
         {
-            projectile.StartAnimation(new KiHunterAcidSpitAnimation(KiHunterAcidSpitProgram.HitFloor));
+            projectile.StartAnimation(new KiHunterAcidSpitAnimation(owner, KiHunterAcidSpitSegment.HitFloor));
             return;
         }
 
         if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Horizontal))
         {
-            projectile.Velocity = projectile.Velocity.WithX(new SnesSignedEightEight(0));
+            projectile.Velocity = projectile.Velocity.WithX(SignedEightEight.Zero);
             return;
         }
 
-        ushort accelerated = unchecked((ushort)(projectile.Velocity.Y.RawValue + KiHunterAcidGravity));
-        projectile.Velocity = projectile.Velocity.WithY(new SnesSignedEightEight(unchecked((short)(accelerated - KiHunterAcidTerminalYSpeed)) >= 0
-            ? KiHunterAcidTerminalYSpeed
-            : accelerated));
-    }
-
-    /// <inheritdoc/>
-    public void BeginEnemyFrame(RoomEnemyFrame frame)
-    {
-        // Legacy publications are momentary like their native QueueSfx/QueueMusic calls; clearing them at the
-        // EnemyMain frame boundary keeps a paused or frozen actor from replaying its previous request.
-        LastKiHunterSoundEffect = null;
+        SignedEightEight accelerated = projectile.Velocity.Y + KiHunterMotionDefinitions.AcidGravity;
+        projectile.Velocity = projectile.Velocity.WithY(accelerated >= KiHunterMotionDefinitions.AcidFastestFall
+            ? KiHunterMotionDefinitions.AcidFastestFall
+            : accelerated);
     }
 }

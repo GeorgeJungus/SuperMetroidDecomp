@@ -1,7 +1,7 @@
 ﻿using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Map;
+using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Progression;
+using SuperMetroid.AssetExtraction.Frontend.Map;
 
 namespace SuperMetroid.DebugRunner.Assets;
 
@@ -17,21 +17,21 @@ internal static class MapAssetExtractor
         ArgumentException.ThrowIfNullOrWhiteSpace(romPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(outputDirectory);
 
-        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
+        CartridgeImportAddressSpace bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
         string areasDirectory = Path.Combine(outputDirectory, "areas");
         Directory.CreateDirectory(areasDirectory);
         int areas = 0;
-        foreach (AreaId area in Enum.GetValues<AreaId>())
+        foreach (AreaId area in AreaIds.All)
         {
-            AreaMapCartridgeData map = SuperMetroid.AssetExtraction.Frontend.Map.AreaMapImporter.Load(bus, area);
+            ImportedAreaMap map = SuperMetroid.AssetExtraction.Frontend.Map.AreaMapImporter.Load(bus, area);
             string stem = Path.Combine(areasDirectory, FileStem(area));
             File.WriteAllBytes(stem + ".tilemap.bin", map.RawTilemapBytes);
             File.WriteAllBytes(stem + ".station-reveal-mask.bin", map.StationRevealMaskBytes);
 
-            var coverage = new byte[AreaMapLayout.WidthInTiles * AreaMapLayout.HeightInTiles];
-            for (int y = 0; y < AreaMapLayout.HeightInTiles; y++)
+            var coverage = new byte[AreaMapSize.WidthInMapTiles * AreaMapSize.HeightInMapTiles];
+            for (int y = 0; y < AreaMapSize.HeightInMapTiles; y++)
             {
-                for (int x = 0; x < AreaMapLayout.WidthInTiles; x++)
+                for (int x = 0; x < AreaMapSize.WidthInMapTiles; x++)
                 {
                     bool discoverable = map.IsDiscoverable(new(checked((ushort)x), checked((ushort)y)));
                     bool stationVisible = map.IsRevealedByMapStation(new(checked((ushort)x), checked((ushort)y)));
@@ -41,18 +41,18 @@ internal static class MapAssetExtractor
                             $"{area} map-station mask includes blank tile ({x},{y}).");
                     }
                     if (discoverable)
-                        coverage[y * AreaMapLayout.WidthInTiles + x] = stationVisible ? (byte)1 : (byte)2;
+                        coverage[y * AreaMapSize.WidthInMapTiles + x] = stationVisible ? (byte)1 : (byte)2;
                 }
             }
 
             PngWriterTooling.WriteIndexedAsRgba(
                 stem + ".coverage.png",
-                new Extent16<ImagePixels>(AreaMapLayout.WidthInTiles, AreaMapLayout.HeightInTiles),
+                new Extent16<ImagePixels>(AreaMapSize.WidthInMapTiles, AreaMapSize.HeightInMapTiles),
                 coverage,
                 [
-                    new Rgba32(8, 8, 16, 255),
-                    new Rgba32(64, 160, 255, 255),
-                    new Rgba32(224, 80, 192, 255),
+                    new RgbaPixel(8, 8, 16, 255),
+                    new RgbaPixel(64, 160, 255, 255),
+                    new RgbaPixel(224, 80, 192, 255),
                 ],
                 scale: 4);
             areas++;
@@ -61,5 +61,5 @@ internal static class MapAssetExtractor
     }
 
     /// <summary>The per-area file name stem, for example <c>01-brinstar</c>.</summary>
-    internal static string FileStem(AreaId area) => $"{AreaIds.ToIndex(area):D2}-{area.ToString().ToLowerInvariant()}";
+    internal static string FileStem(AreaId area) => $"{SuperMetroid.AssetExtraction.Progression.AreaNumberCodec.Encode(area):D2}-{area.ToString().ToLowerInvariant()}";
 }

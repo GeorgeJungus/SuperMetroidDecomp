@@ -1,4 +1,4 @@
-using SuperMetroid.Verification.Bosses.MotherBrain;
+using SuperMetroid.TestSupport.MovieReplay;
 using SuperMetroid.Core.Enemies.Boyon;
 
 namespace SuperMetroid.Verification.Enemies.Boyon;
@@ -14,12 +14,12 @@ internal static class BoyonNativeListAddresses
     internal const byte Bank = 0xa2;
 
     /// <summary>Each typed program's native entry point, in authored order.</summary>
-    internal static readonly NativeProgramEntry<BoyonProgram>[] Entries =
+    internal static readonly NativeProgramEntry<BoyonSegment>[] Entries =
     [
-        new NativeProgramEntry<BoyonProgram>(BoyonProgram.Idle, 0x86a7),
-        new NativeProgramEntry<BoyonProgram>(BoyonProgram.IdleLoop, 0x86ab),
-        new NativeProgramEntry<BoyonProgram>(BoyonProgram.Bouncing, 0x86bf),
-        new NativeProgramEntry<BoyonProgram>(BoyonProgram.BouncingLoop, 0x86c3),
+        new NativeProgramEntry<BoyonSegment>(BoyonSegment.Idle, 0x86a7),
+        new NativeProgramEntry<BoyonSegment>(BoyonSegment.IdleRest, 0x86ab),
+        new NativeProgramEntry<BoyonSegment>(BoyonSegment.Bouncing, 0x86bf),
+        new NativeProgramEntry<BoyonSegment>(BoyonSegment.BouncingStar, 0x86c3),
     ];
 
     /// <summary>Each owner instruction the lists use, keyed by its native routine: its cue and operand roles.</summary>
@@ -27,7 +27,12 @@ internal static class BoyonNativeListAddresses
     {
         [0x8173] = new BoyonNativeListAddressesInstruction(BoyonCueKind.ProcessOffScreen, ""),
         [0x817d] = new BoyonNativeListAddressesInstruction(BoyonCueKind.StopProcessingOffScreen, ""),
-        [0x88c5] = new BoyonNativeListAddressesInstruction(BoyonCueKind.Return, ""),
-        [0x88c6] = new BoyonNativeListAddressesInstruction(BoyonCueKind.StartBounce, ""),
+        [0x88c6] = new BoyonNativeListAddressesInstruction(BoyonCueKind.PlayBounceSound, ""),
     };
+
+    /// <summary>
+    /// The native routine the idle list calls before its loop (#1803): it returned at once, so the animations have no
+    /// event for it.
+    /// </summary>
+    internal static readonly HashSet<ushort> OmittedInstructions = [0x88c5];
 }

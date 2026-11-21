@@ -1,16 +1,22 @@
 namespace SuperMetroid.Core.Frontend.Ending;
 
-/// <summary>Bank-$8B jump, falling and landing actor definitions used after the reward gesture.</summary>
+/// <summary>Jump, falling and landing actor definitions used after the reward gesture.</summary>
 internal static class EndingRewardJumpDefinitions
 {
-    /// <summary>Initial upward 16.16 velocity applied when the reward jump begins.</summary>
-    public const int LaunchVelocity = -16 * 65536;
-    /// <summary>$8B:F65B adds $0000:3800 to the shared velocity before each actor's movement.</summary>
-    public const int Gravity = 0x3800;
-    /// <summary>Crossing this height switches the body to its falling sheet and deletes the old head.</summary>
-    public const int SheetSwitchY = -80;
-    /// <summary>The body stops here before its landed instruction list begins.</summary>
-    public const int LandingY = 136;
-    /// <summary>Number of sequential graphics uploads queued during the returning-body phase.</summary>
-    public const int UploadCount = 16;
+    /// <summary>Initial upward velocity applied when the reward jump begins.</summary>
+    public static SignedSixteenSixteen LaunchVelocity { get; } = SignedSixteenSixteen.FromWholePixels(-16);
+    /// <summary>What the jump adds each update to the shared velocity before each actor's movement.</summary>
+    public static SignedSixteenSixteen Gravity { get; } = SignedSixteenSixteen.FromPixelFraction(7, 32);
+    /// <summary>Crossing this height, above the screen, starts the body's fall and deletes the old head.</summary>
+    public const int FallStartY = -80;
+    /// <summary>The body stops at the suitless Samus's standing height before its landed animation begins.</summary>
+    public static int LandingY => EndingRewardStartDefinitions.Suitless.Position.Y;
+    /// <summary>Where the helmeted head is placed as the jump readies it.</summary>
+    public static Offset16<ScreenPixels> HelmetedHeadReadied => new(118, 120);
+    /// <summary>Where the helmetless head is placed as the jump readies it.</summary>
+    public static Offset16<ScreenPixels> HelmetlessHeadReadied => new(120, 120);
+    /// <summary>Where the helmeted head is placed as it launches.</summary>
+    public static Offset16<ScreenPixels> HelmetedHeadLaunched => new(120, 114);
+    /// <summary>Where the helmetless head is placed as it launches.</summary>
+    public static Offset16<ScreenPixels> HelmetlessHeadLaunched => new(121, 116);
 }

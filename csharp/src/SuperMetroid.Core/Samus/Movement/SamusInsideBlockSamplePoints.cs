@@ -1,26 +1,24 @@
 namespace SuperMetroid.Core.Samus.Movement;
 
 /// <summary>
-/// The Y sample sequence of <c>SamusBlockInsideHandling</c> ($94:9B60). Every inside
-/// reaction pass walks this one sequence so the native row-skip rules stay in one place.
+/// The Y sample sequence of Samus's inside-block handling. Every inside
+/// reaction pass walks this one sequence so the row-skip rules stay in one place.
 /// </summary>
 public static class SamusInsideBlockSamplePoints
 {
-    /// <summary>Invokes <paramref name="visit"/> for each sampled point in native order.</summary>
-    public static void Visit(ushort yPosition, ushort yRadius, Action<ushort, SamusInsideBlockPoint> visit)
+    /// <summary>
+    /// Invokes <paramref name="visit"/> for each sampled point in order: the bottom, the centre when it lies on another
+    /// block row from the bottom, and the top when <see cref="InsideBlockTopSample"/> samples it.
+    /// </summary>
+    public static void Visit(int yPosition, int yRadius, Action<int, SamusInsideBlockPoint> visit)
     {
         Ensure.NotNull(visit);
-        ushort bottom = unchecked((ushort)(yPosition + yRadius - 1));
-        ushort top = unchecked((ushort)(yPosition - yRadius));
+        int bottom = TerrainScanEdges.Edge(yPosition + yRadius - 1);
+        int top = TerrainScanEdges.Edge(yPosition - yRadius);
         visit(bottom, SamusInsideBlockPoint.Bottom);
-        if (((yPosition ^ bottom) & ~15) != 0)
+        if (RoomGridConversions.BlockStart(yPosition) != RoomGridConversions.BlockStart(bottom))
             visit(yPosition, SamusInsideBlockPoint.Center);
-        // $94:9BDC-$9BF1 skip the top when it shares the bottom's row, then chain a second
-        // XOR onto the first result instead of the top itself: the top is also skipped
-        // whenever ((top ^ bottom) & $FFF0) ^ Y has no bits above the low nibble, even if
-        // the top lies in a different row from both.
-        int topBottomRows = (top ^ bottom) & ~15;
-        if (topBottomRows != 0 && ((topBottomRows ^ yPosition) & ~15) != 0)
+        if (InsideBlockTopSample.IsSampled(top, bottom, yPosition))
             visit(top, SamusInsideBlockPoint.Top);
     }
 }

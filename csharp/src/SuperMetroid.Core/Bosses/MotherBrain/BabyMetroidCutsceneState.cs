@@ -1,253 +1,233 @@
 using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Enemies.Projectiles;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Corpses;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.Core.Samus.Movement;
-using SuperMetroid.Core.Samus.Projectiles;
-using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
-using SuperMetroid.Core.Escape;
 
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
 /// <summary>
-/// Literal stateful translation of the Baby Metroid cutscene entrance, Mother Brain drain,
-/// release, ceiling retreat, route to Samus, latch, and healing at
-/// <c>$A9:C710-$A9:CABC</c> and its shared movement helpers.
+/// The Baby Metroid cutscene entrance, Mother Brain drain,
+/// release, ceiling retreat, route to Samus, latch, and healing, and the movement they share.
 /// </summary>
 /// <remarks>
-/// The retail routine does not use floating point, a spline, or a host physics engine. It
-/// carries an 8.8 velocity, updates only byte <c>+1</c> of each enemy subposition, and lets
-/// the carry from that byte addition enter the whole-pixel position. The curved entrance
-/// also reads the cartridge's signed sine table at <c>$A0:B443</c>. Keeping those details
-/// here is important: replacing them with visually similar interpolation changes the exact
-/// frame on which the Baby's native collision rectangle reaches Mother Brain's brain slot.
+/// The entrance moves by a velocity, its speed and position carrying their fractions of a pixel in their types, and the
+/// curved entrance follows the shared trigonometry (<see cref="SpeedAlongAngle.Along"/>). Those steps decide the update
+/// on which the Baby's hit area reaches Mother Brain's brain, so a smooth curve that looks the same would change it.
 /// </remarks>
+[ArchitectureReview("back-reference", "The Baby of Mother Brain's late fight (#2471): the late fight makes and owns its Baby for the rest of the room, and the Baby's steps move the late fight that made it on, so the two share one lifetime.")]
 public sealed class BabyMetroidCutsceneState
 {
-    /// <summary>Authored $A9:93BB X/Y shake offsets shared by Mother Brain and the latched Baby; the frame counter selects one pair.</summary>
-    private static readonly Offset16<RoomPixels>[] ShakingOffsets =
-        [new(0, 0), new(-1, 1), new(0, -1), new(1, 1)];
+    /// <summary>
+    /// Makes the Baby of <paramref name="lateFight"/> in <paramref name="place"/>, the place the final beam's spawn gave it,
+    /// both of which it holds from here.
+    /// </summary>
+    internal BabyMetroidCutsceneState(MotherBrainRainbowBeamAttackSequence lateFight, RoomEnemyPlace place)
+    {
+        LateFight = Ensure.NotNull(lateFight);
+        Place = Ensure.NotNull(place);
+    }
 
-    /// <summary>Places the latched Baby 24 pixels above Mother Brain's brain anchor.</summary>
-    private static readonly Offset16<RoomPixels> BrainLatchOffset = new(0, -24);
-    /// <summary>Places the latched Baby 20 pixels above Samus's center.</summary>
-    private static readonly Offset16<RoomPixels> SamusLatchOffset = new(0, -20);
+    /// <summary>
+    /// Mother Brain's late fight, which made the Baby (#2471): the Baby's steps move her on, and it reads whether she lies
+    /// as a corpse.
+    /// </summary>
+    internal MotherBrainRainbowBeamAttackSequence LateFight { get; }
 
-    /// <summary>Horizontal collision half-extent, 36 room pixels from the Baby's center, copied without halving from <c>EnemyHeaders_BabyMetroidCutscene</c> at $A0:ECBF.</summary>
-    /// <remarks>Enemy header `$A0:ECBF` declares width/height `$24`. Despite the header macro's friendly names,
-    /// `$A0:8AFF/$8B05` copy those words directly into the enemy slot's X/Y *radius* fields; there is no
-    /// diameter-to-radius division anywhere in between.</remarks>
-    public const ushort XHitboxRadius = 36;
-    /// <summary>Vertical collision half-extent, 36 room pixels from the Baby's center, copied without halving from <c>EnemyHeaders_BabyMetroidCutscene</c> at $A0:ECBF.</summary>
-    public const ushort YHitboxRadius = 36;
+    /// <summary>
+    /// The Baby's place in the room's enemy list, which the final beam's spawn gave it and which holds its position and
+    /// health: the Baby is an enemy of its own, which Mother Brain's onion rings find there, not an effect her body draws.
+    /// </summary>
+    private RoomEnemyPlace Place { get; }
 
-    /// <summary>Current native function-pointer equivalent.</summary>
-    public BabyMetroidCutscenePhase Phase { get; internal set; } =
+    /// <summary>How far the Baby's hit area reaches to either side of its center: 36 room pixels.</summary>
+    public const int XHitboxRadius = 36;
+    /// <summary>How far the Baby's hit area reaches above and below its center: 36 room pixels.</summary>
+    public const int YHitboxRadius = 36;
+
+    /// <summary>The entrance's current phase.</summary>
+    public BabyMetroidCutscenePhase Phase { get; private set; } =
         BabyMetroidCutscenePhase.Inactive;
 
-    /// <summary>Enemy properties after initialization ORs in <c>$3000</c>.</summary>
-    public EnemyPropertyWord Properties { get; private set; }
+    /// <summary>
+    /// Whether the onion-ring hit flash shows the shared white colours this update instead of
+    /// the Baby's own sprite colours.
+    /// </summary>
+    public bool HurtFlashShown => HurtFlash is { IsResting: false, Shown: BabyMetroidHurtLook.Flashing };
 
     /// <summary>
-    /// Whether the onion-ring hit flash shows the shared white palette this update instead of
-    /// the Baby's own sprite palette.
+    /// The last onion-ring hit's flash playing (#2404), each update after the Baby moves, or null before its first hit
+    /// (<see cref="BabyMetroidHurtFlashAnimations"/>).
     /// </summary>
-    public bool HitFlashPaletteShown { get; private set; }
+    internal AnimationPlayer<BabyMetroidHurtFlashSegment, BabyMetroidHurtLook, NoAnimationCue>? HurtFlash { get; private set; }
 
     /// <summary>
-    /// Tile base and attribute fragment the enemy drawer applies to every Baby spritemap entry: tile 160, where the
-    /// four transferred Baby tile rows live, plus one priority-field step for the fatal blow.
+    /// The Baby's animation and where it stands (#2319): it arrives playing its opening pulse, which its setup begins, and
+    /// each animation a step starts (<see cref="BabyMetroidCutsceneStepResult.StartedAnimation"/>) replaces it.
     /// </summary>
-    public SnesObjAttributeWord GraphicsOffset { get; private set; }
-
-    /// <summary>The Baby's current program.</summary>
-    public MotherBrainBabyProgram Program { get; private set; }
-
-    /// <summary>Enemy instruction timer, restarted at one whenever the program changes.</summary>
-    public NativeCountdown InstructionTimer { get; private set; }
+    internal AnimationPlayback<MotherBrainBabySegment> Playback { get; set; } = MotherBrainBabyAnimations.Starting(MotherBrainBabySegment.IdlePulse);
 
     /// <summary>
-    /// Native 16.16 room position. Only the high byte of each subposition participates in
-    /// this actor's 8.8 mover; the low bytes are deliberately retained and untouched.
+    /// Room position, which the Baby's place holds (#2572): the Baby's steps move its place, which every other part of
+    /// the game reads. The position keeps the fraction of a pixel its place held, which the Baby's moves never change.
     /// </summary>
-    public FixedPosition<RoomPixels> Position { get; internal set; }
-
-    /// <summary>Signed 8.8 velocity.</summary>
-    public EightEightVector<RoomPixels> Velocity { get; internal set; }
-
-    /// <summary>Speed magnitude in 8.8 pixels per update used by the curved entrance, 0 through $0E00.</summary>
-    public int Speed { get; private set; }
-
-    /// <summary>Heading of the curved entrance; only its table index is passed to shared component math.</summary>
-    public SnesAngle Angle { get; private set; }
-
-    /// <summary>Native function timer, decremented with 16-bit wrap and BMI tests.</summary>
-    public NativeCountdown FunctionTimer { get; private set; }
-
-    /// <summary>Initial request to permit the Baby cry effect.</summary>
-    public bool CrySoundEnabled { get; private set; }
-
-    /// <summary>Health-palette gate, initially disabled for the entrance.</summary>
-    public bool HealthBasedPaletteEnabled { get; private set; }
+    public FixedPosition<RoomPixels> Position
+    {
+        get => Place.Position;
+        private set => Place.Position = value;
+    }
 
     /// <summary>
-    /// Zero-based leg of the ceiling-to-Samus route the Baby is steering along, started at the
-    /// first leg after the ceiling collision.
+    /// Where the Baby lies from the room's origin: flying the wrong way off screen it may pass above or left of the room,
+    /// where it lies at a negative height or column. Every comparison of its place reads this.
     /// </summary>
-    public int RouteLeg { get; private set; }
+    internal Offset16<RoomPixels> SignedPlace => OffRoomPlaces.Signed(Position.Whole);
+
+    /// <summary>Velocity in pixels per update.</summary>
+    private PixelVelocity<RoomPixels> Velocity { get; set; }
+
+    /// <summary>The curved entrance's speed, zero through fourteen pixels an update.</summary>
+    private SignedEightEight Speed { get; set; }
+
+    /// <summary>Heading of the curved entrance; only its whole step is passed to shared component math.</summary>
+    private RotationAngle Angle { get; set; }
+
+    /// <summary>Phase timer: each timed phase counts it down and moves on as it runs out (<see cref="BossCountdown"/>).</summary>
+    private BossCountdown PhaseTimer { get; } = new();
 
     /// <summary>
-    /// Native enemy health. Header <c>$A0:ECBF</c> supplies 3,200; Mother Brain later drains
-    /// this word after the healing hold, so it belongs to actor state rather than rendering.
+    /// The leg of the ceiling-to-Samus route the Baby steers along once it reaches the ceiling, at its place on the route
+    /// (#2470, #2471): the route's first until then, which reaching the ceiling starts it on.
     /// </summary>
-    public int Health { get; internal set; }
+    internal ListStep<BabyMetroidRouteLeg> RouteLeg { get; private set; } = BabyMetroidRoute.FirstLeg;
 
     /// <summary>
-    /// Extra enemy word <c>$7E:7806,x</c>. Mother Brain's onion-ring collision handler
-    /// writes <c>$10</c> here. Main AI observes the nonzero value as a doubled shake, then
-    /// the later flashing handler decrements it and alternates the enemy palette.
+    /// Enemy health, which the Baby's place holds (#2572): Mother Brain's onion rings and her drain lower it there, and the
+    /// Baby's steps read it there. The Baby arrives with <see cref="BabyMetroidCutsceneDefinitions.ArrivalHealth"/>.
     /// </summary>
-    public NativeCountdown OnionRingHitFlashTimer { get; private set; }
+    public int Health
+    {
+        get => Place.Health;
+        private set => Place.Health = value;
+    }
 
-    /// <summary>Saved whole-pixel origin used by the fatal-blow shake at <c>$A9:CC3E</c>.</summary>
+    /// <summary>
+    /// The Baby's shake when Mother Brain's onion ring strikes it (#2469): a hit starts it for its length; while it
+    /// shakes the Baby, held on Samus, shows its offset doubled, and each update after the Baby moves counts it down. The
+    /// hit's flash plays on its own (<see cref="HurtFlash"/>).
+    /// </summary>
+    internal MotherBrainShake OnionRingHitShake { get; } = new(MotherBrainCadenceDefinitions.BabyHitShakeStep);
+
+    /// <summary>Saved whole-pixel origin used by the fatal-blow shake.</summary>
     public Position16<RoomPixels> FatalBlowOrigin { get; private set; }
 
-    /// <summary>Reload-eight timer producing the native nine-call black-palette cadence.</summary>
-    public NativeCountdown FadeToBlackPaletteTimer { get; private set; }
+    /// <summary>
+    /// The Baby's fade to black (#2270, #2404): from the update its centre reaches the fade's line, an image each fade step
+    /// (<see cref="MotherBrainFadeDefinitions.BabyFade"/>).
+    /// </summary>
+    public MotherBrainFadeProgress FadeToBlack { get; } = new(MotherBrainFadeDefinitions.BabyFade);
 
-    /// <summary>Current `$AD:E8E2` black-fade palette index; valid stored values are 0..6.</summary>
-    public int FadeToBlackPaletteIndex { get; private set; }
-
-    /// <summary>Five-call cadence word for the dust explosions surrounding the dying Baby.</summary>
-    public NativeCountdown DeathExplosionTimer { get; private set; }
+    /// <summary>The wait between the dust explosions surrounding the dying Baby.</summary>
+    public BossCountdown DeathExplosionTimer { get; } = new();
 
     /// <summary>
-    /// Index into the shared death-explosion scatter pattern, cycling through its ten offsets.
-    /// The cartridge keeps it in the word it calls Mother Brain body's walk counter, indexed
-    /// through the Baby's slot, so this actor owns its increment and wrap.
+    /// Where the Baby's next death explosion bursts (#2315): each takes the next point of the scatter shared with Ridley's
+    /// death, the first after the last, starting from the scatter's first point.
     /// </summary>
-    public int DeathExplosionPatternIndex { get; private set; }
+    public ListStep<Offset16<RoomPixels>> NextDeathExplosion { get; private set; } = FirstDeathExplosion;
 
-    /// <summary>Zero-based index of the next `$A9:8FC7` attack-tile DMA record.</summary>
-    public int AttackTileTransferIndex { get; private set; }
+    /// <summary>Where the Baby's first death explosion bursts: the shared scatter's first point.</summary>
+    private static ListStep<Offset16<RoomPixels>> FirstDeathExplosion => ListStep<Offset16<RoomPixels>>.FirstOf(DeathExplosionScatterDefinitions.Offsets);
 
-    /// <summary>Palette-table argument used while restoring the phase-three room lights, 0 through 8.</summary>
-    public int RoomLightsTransitionCounter { get; private set; }
+    /// <summary>How far the room lights' recovery has come (#2316): each update of the final cutscene shows its next image.</summary>
+    public MotherBrainFadeProgress RecoveryLights { get; } = new(MotherBrainFadeDefinitions.RecoveryLights);
 
     /// <summary>
-    /// Fraction of a rainbow palette frame accumulated toward slowing Samus's rainbow, in
-    /// 1/65536 frames: each call adds 768, and every completed whole frame advances the palette.
+    /// The part of a rainbow colour frame accumulated toward slowing Samus's rainbow: each update adds to it, and every
+    /// completed whole frame holds her rainbow's glow longer.
     /// </summary>
-    public int SamusRainbowPaletteAnimationCounter { get; private set; }
+    public RainbowFramePart SamusRainbowFraction { get; private set; }
 
-    /// <summary>The accumulated fraction, in 1/65536 frames, that completes one rainbow palette frame.</summary>
-    private const int SamusRainbowPaletteFractionsPerFrame = 65536;
-
-    /// <summary>
-    /// Adds one call's 768/65536 of a rainbow palette frame to <paramref name="fraction"/>, returning
-    /// the fraction left over and whether the addition completed a whole frame. This is the
-    /// cartridge's carry out of its 16-bit accumulator: the slowing rainbow advances one palette
-    /// frame on every carry and keeps the remainder.
-    /// </summary>
-    internal static SamusRainbowFractionStep AdvanceSamusRainbowFraction(int fraction)
-    {
-        int sum = Ensure.BetweenInclusive(0, SamusRainbowPaletteFractionsPerFrame - 1, fraction) + 768;
-        return sum >= SamusRainbowPaletteFractionsPerFrame
-            ? new SamusRainbowFractionStep(sum - SamusRainbowPaletteFractionsPerFrame, true)
-            : new SamusRainbowFractionStep(sum, false);
-    }
-
-    /// <summary>Which of the two native rainbow-palette handlers is currently installed.</summary>
+    /// <summary>Which of the two rainbow colour cycles Samus currently shows.</summary>
     public BabyMetroidSamusRainbowPhase SamusRainbowPhase { get; private set; }
 
-    /// <summary>True after enemy property `$0200` marks the cutscene actor deleted.</summary>
-    public bool IsDeleted => Properties.HasAny(EnemyProperties.Deleted);
+    /// <summary>True once the Baby has deleted itself at the end of the cutscene (<see cref="BabyMetroidCutscenePhase.Deleted"/>).</summary>
+    public bool IsDeleted => Phase == BabyMetroidCutscenePhase.Deleted;
 
     /// <summary>
-    /// Ports <c>$A9:C710</c>. The population record supplies <c>$2800</c>; initialization
-    /// ORs <c>$3000</c>, overwrites the population coordinates, and waits at X/Y
-    /// <c>$140/$60</c> before beginning the dash. Neither <c>$A0:9275</c> nor this
-    /// initializer writes the fractions, so the Baby keeps those of its slot's previous
-    /// occupant and moves from them.
+    /// Initializes the Baby. Its place keeps how it meets Samus, what the room runs for it and whether it is drawn
+    /// (#2310); initialization overwrites the population coordinates and waits at its arrival point before beginning
+    /// the dash, from the fractions of a pixel its place keeps (<see cref="BabyMetroidArrivalFractions"/>).
     /// </summary>
-    public void Initialize(
-        FixedPosition<RoomPixels> previousOccupant,
-        EnemyPropertyWord? populationProperties = null)
+    /// <param name="leftInPlace">The position the Baby's place still holds from its previous occupant.</param>
+    private void Initialize(FixedPosition<RoomPixels> leftInPlace)
     {
-        Properties = (populationProperties ?? new EnemyPropertyWord(
-            EnemyProperties.ProcessInstructions | EnemyProperties.ProcessOffScreen)).With(
-            EnemyProperties.BlocksPlasmaBeam |
-            EnemyProperties.ProcessInstructions);
-        HitFlashPaletteShown = false;
-        GraphicsOffset = SnesObjAttributeWord.Create(tileNumber: 160, paletteIndex: 0, priority: 0);
-        SetProgram(MotherBrainBabyProgram.Initial);
-        CrySoundEnabled = true;
-        HealthBasedPaletteEnabled = false;
-        RouteLeg = 0;
-        Health = 3200;
-        OnionRingHitFlashTimer = NativeCountdown.Start(0);
+        HurtFlash = null;
+        RouteLeg = BabyMetroidRoute.FirstLeg;
+        Health = BabyMetroidCutsceneDefinitions.ArrivalHealth;
+        OnionRingHitShake.Stop();
         FatalBlowOrigin = Position16<RoomPixels>.Zero;
-        FadeToBlackPaletteTimer = NativeCountdown.Start(0);
-        FadeToBlackPaletteIndex = 0;
-        DeathExplosionTimer = NativeCountdown.Start(0);
-        DeathExplosionPatternIndex = 0;
-        AttackTileTransferIndex = 0;
-        RoomLightsTransitionCounter = 0;
-        SamusRainbowPaletteAnimationCounter = 0;
+        FadeToBlack.StartAfter(1);
+        DeathExplosionTimer.LastFor(1);
+        NextDeathExplosion = FirstDeathExplosion;
+        RecoveryLights.StartAfter(1);
+        SamusRainbowFraction = RainbowFramePart.None;
         SamusRainbowPhase = BabyMetroidSamusRainbowPhase.Inactive;
-        Position = FixedPosition<RoomPixels>.FromWhole(new(320, 96)).WithFractionsOf(previousOccupant);
+        Position = BabyMetroidArrivalFractions.StartingPosition(BabyMetroidCutsceneFlightDefinitions.ArrivalPoint, leftInPlace);
         Velocity = default;
-        Speed = 0;
-        Angle = SnesAngle.Zero;
+        Speed = SignedEightEight.Zero;
+        Angle = RotationAngle.Zero;
         Phase = BabyMetroidCutscenePhase.DashOntoScreen;
-        FunctionTimer = NativeCountdown.Start(248);
+        PhaseTimer.LastFor(BabyMetroidCutsceneDefinitions.ArrivalWaitUpdates);
     }
 
     /// <summary>
-    /// Executes one complete main-AI call: function first, then the unconditional enemy
-    /// velocity mover at <c>$A9:C782</c>. Flash/palette presentation is intentionally kept
-    /// as inspectable state because it does not alter this entrance's coordinates.
-    /// Every Baby routine reads the physical head enemy <c>Enemy[1]</c>'s coordinates, which
-    /// the head AI has already moved this frame; <paramref name="head"/> carries them.
+    /// The Baby's setup in its place: it initializes from the position the place still holds from its previous occupant
+    /// (<see cref="Initialize"/>).
+    /// </summary>
+    internal void Arrive() => Initialize(Place.Position);
+
+    /// <summary>
+    /// Runs one update of the Baby's main AI: its phase runs, then it moves by its velocity.
+    /// Every Baby step reads the coordinates of Mother Brain's head, which the head's AI
+    /// has already moved this frame; <paramref name="head"/> carries them.
     /// </summary>
     public BabyMetroidCutsceneStepResult Step(
         SamusState samus,
-        MotherBrainRainbowBeamAttackSequence motherBrain,
         Position16<RoomPixels> head,
-        Position16<RoomPixels> layer1 = default,
-        int enemyFrameCounter = 0,
-        int randomNumber = 0)
+        Position16<RoomPixels> cameraPosition,
+        int enemyFrameCounter,
+        int randomNumber)
     {
         Ensure.NotNull(samus);
-        Ensure.NotNull(motherBrain);
         if (Phase == BabyMetroidCutscenePhase.Inactive)
             throw new InvalidOperationException("The cutscene Baby Metroid has not been initialized.");
 
         BabyMetroidCutscenePhase phaseBefore = Phase;
         bool brainCollision;
-        bool bodyStumbleRequested = false;
-        bool latchSoundQueued = false;
-        // `$A9:C98C-C9C2` emits three independent `$86:E509` allocations when the Baby
-        // finally lets go. Keep the individual room coordinates and parameter instead of
-        // collapsing that native side effect into a boolean: allocation order matters when
-        // the shared eighteen-slot enemy-projectile pool is nearly full.
-        var releaseDustClouds = new List<BabyMetroidReleaseDustRequest>(capacity: 3);
-        bool ambientCrySoundQueued = false;
-        bool samusRainbowActivated = false;
-        DustExplosionRequest? deathExplosion = null;
-        BabyMetroidPaletteTransferRequest? babyPaletteTransfer = null;
-        MotherBrainSpriteTileTransferRequest? attackTileTransfer = null;
-        MotherBrainBackgroundPaletteTransferRequest? backgroundPaletteTransfer = null;
 
-        // EnemyCollisionHandling ($A0:903E) runs touch AI before main AI, against the Baby's
-        // position from the previous frame. `$CF03` is active only during `$CA66`; broad
-        // Samus/enemy hitboxes gate it, then its own acceleration-$10 helper decides when
-        // both axes have reached the latch point. Main AI and its mover follow this frame.
+        bool latchSoundQueued = false;
+        // When the Baby finally lets go, three dust clouds rise, each at its own place with its own animation and
+        // spawned in turn: when the room's enemy projectiles have nearly no room left, the earlier clouds take it.
+        var releaseDustClouds = new List<BabyMetroidReleaseDustRequest>(capacity: BabyMetroidCutsceneDefinitions.ReleaseDustOffsets.Count);
+        bool ambientCrySoundQueued = false;
+        DustExplosionRequest? deathExplosion = null;
+        MotherBrainFadeImage? babyFadeImage = null;
+        MotherBrainFadeImage? recoveryLightsImage = null;
+        MotherBrainBabySegment? startedAnimation = null;
+        BabyMetroidVisibilityRequest visibility = BabyMetroidVisibilityRequest.Unchanged;
+
+        // The Baby's touch is tested before its movement, against the Baby's position from the previous frame. The
+        // Baby's touch is active only while it latches onto Samus; broad Samus/enemy hitboxes gate it, then the latch
+        // acceleration's arrival on both axes at the latch point starts the healing. The Baby's phase and its move by
+        // its velocity follow this update.
         if (Phase == BabyMetroidCutscenePhase.LatchOntoSamus && TouchesSamus(samus))
         {
             bool reachedLatchPoint = AccelerateTowardsPoint(
-                samus.Position.Whole + SamusLatchOffset,
-                acceleration: 16);
+                samus.Position.Whole + BabyMetroidCutsceneFlightDefinitions.SamusLatchOffset,
+                acceleration: BabyMetroidCutsceneFlightDefinitions.SamusLatchAcceleration);
             if (reachedLatchPoint)
             {
                 Velocity = default;
@@ -258,136 +238,122 @@ public sealed class BabyMetroidCutsceneState
         switch (Phase)
         {
             case BabyMetroidCutscenePhase.DashOntoScreen:
-                // `$F8` is decremented before BMI, so calls 1..248 leave the Baby still and
-                // call 249 wraps zero to `$FFFF`. The expiry call immediately executes the
-                // first curve update before the common mover consumes its new velocity.
-                FunctionTimer = FunctionTimer.Decrement().Remaining;
-                if (FunctionTimer.IsNegative)
+                // The Baby holds still through its arrival wait. The update the wait runs out on runs the first curve
+                // update, and the Baby moves by the new velocity on the same update.
+                if (PhaseTimer.StepRunsOut())
                 {
-                    Angle = SnesAngle.FromTableIndex(216);
-                    Speed = 2560;
+                    Angle = BabyMetroidCutsceneFlightDefinitions.CurveStartHeading;
+                    Speed = BabyMetroidCutsceneFlightDefinitions.CurveSpeed;
                     Phase = BabyMetroidCutscenePhase.CurveTowardMotherBrainHead;
-                    FunctionTimer = NativeCountdown.Start(10);
+                    PhaseTimer.LastFor(BabyMetroidCutsceneDefinitions.CurveUpdates);
                     goto case BabyMetroidCutscenePhase.CurveTowardMotherBrainHead;
                 }
                 break;
 
             case BabyMetroidCutscenePhase.CurveTowardMotherBrainHead:
-                UpdateSpeedAndAngle(angleDelta: unchecked((ushort)-384), targetAngle: SnesAngle.FromRaw(45056), targetSpeed: 2560);
-                FunctionTimer = FunctionTimer.Decrement().Remaining;
-                if (FunctionTimer.IsNegative)
+                UpdateSpeedAndHeading(BabyMetroidCutsceneFlightDefinitions.CurveTurn, BabyMetroidCutsceneFlightDefinitions.CurveTargetHeading, BabyMetroidCutsceneFlightDefinitions.CurveSpeed);
+                if (PhaseTimer.StepRunsOut())
                 {
                     Phase = BabyMetroidCutscenePhase.GetRightUpInMotherBrainsFace;
-                    FunctionTimer = NativeCountdown.Start(9);
+                    PhaseTimer.LastFor(BabyMetroidCutsceneDefinitions.FaceApproachUpdates);
                 }
                 break;
 
             case BabyMetroidCutscenePhase.GetRightUpInMotherBrainsFace:
-                UpdateSpeedAndAngle(angleDelta: unchecked((ushort)-1536), targetAngle: SnesAngle.FromRaw(33280), targetSpeed: 3584);
+                UpdateSpeedAndHeading(BabyMetroidCutsceneFlightDefinitions.FaceTurn, BabyMetroidCutsceneFlightDefinitions.FaceTargetHeading, BabyMetroidCutsceneFlightDefinitions.FaceSpeed);
                 brainCollision = CollidesWithRectangle(
                     head,
-                    TargetRadius);
+                    BabyMetroidCutsceneFlightDefinitions.TargetReach);
 
-                // Collision skips the timer decrement. Otherwise `$0009` permits ten
-                // approach calls and expires when the tenth decrement wraps to `$FFFF`.
+                // Collision skips the approach's step. Otherwise the approach ends on its last update.
                 if (!brainCollision)
                 {
-                    FunctionTimer = FunctionTimer.Decrement().Remaining;
-                    brainCollision = FunctionTimer.IsNegative;
+                    brainCollision = PhaseTimer.StepRunsOut();
                 }
 
                 if (brainCollision)
                 {
                     Phase = BabyMetroidCutscenePhase.LatchOntoMotherBrain;
-                    samus.Drained.PutStanding(samus); // Drained Samus command one.
+                    samus.Drained.PutStanding(samus); // Stands the drained Samus up.
                 }
                 break;
 
             case BabyMetroidCutscenePhase.LatchOntoMotherBrain:
             {
-                Position16<RoomPixels> target = head + BrainLatchOffset;
+                Position16<RoomPixels> target = head + BabyMetroidCutsceneFlightDefinitions.BrainLatchOffset;
                 GraduallyAccelerateTowardsPoint(
                     target,
-                    accelerationDivisor: 16,
-                    wrongWayOffScreenXSpeed: 1024,
-                    layer1);
-                brainCollision = CollidesWithRectangle(target, new Extent16<RoomPixels>(8, 8));
+                    accelerationDivisor: BabyMetroidCutsceneFlightDefinitions.GentleAccelerationDivisor,
+                    BabyMetroidCutsceneFlightDefinitions.ApproachWrongWaySpeed,
+                    cameraPosition);
+                brainCollision = CollidesWithRectangle(target, BabyMetroidCutsceneFlightDefinitions.BrainLatchReach);
                 if (brainCollision)
                     Phase = BabyMetroidCutscenePhase.SetMotherBrainToStumbleBack;
                 break;
             }
 
             case BabyMetroidCutscenePhase.SetMotherBrainToStumbleBack:
-                // `$C879` passes animation-delay index two and target Body.X-1. With a
-                // standing body this always installs the native really-fast backward list.
-                bodyStumbleRequested = motherBrain.RequestBabyStumbleBackward();
+                // The drain asks her to stumble back a pixel; standing, she always starts her really-fast backward
+                // walk.
+                LateFight.RequestBabyStumbleBackward();
                 Phase = BabyMetroidCutscenePhase.ActivateRainbowBeamAndMotherBrainBody;
                 goto case BabyMetroidCutscenePhase.ActivateRainbowBeamAndMotherBrainBody;
 
             case BabyMetroidCutscenePhase.ActivateRainbowBeamAndMotherBrainBody:
             {
-                Position16<RoomPixels> target = head + BrainLatchOffset;
-                bool reachedTarget = AccelerateTowardsPoint(target, acceleration: 512);
+                Position16<RoomPixels> target = head + BabyMetroidCutsceneFlightDefinitions.BrainLatchOffset;
+                bool reachedTarget = AccelerateTowardsPoint(target, acceleration: BabyMetroidCutsceneFlightDefinitions.BrainDrainAcceleration);
                 if (reachedTarget)
                 {
-                    // The helper predicts whole-pixel overshoot but does not itself store
-                    // its returned target coordinate. `$C8A4-$C8B7` performs the exact pin.
+                    // The approach only tells whether the Baby would pass its target's whole pixel; the drain then pins
+                    // the Baby exactly to the target.
                     Velocity = default;
                     Position = Position.WithWhole(target);
-                    SetProgram(MotherBrainBabyProgram.DrainingMotherBrain);
+                    startedAnimation = MotherBrainBabySegment.DrainingMotherBrain;
                     Phase = BabyMetroidCutscenePhase.WaitForMotherBrainToTurnToCorpse;
-                    motherBrain.InterruptFinalBeamForBabyDrain();
-                    latchSoundQueued = true; // Sound library one, effect `$40`.
+                    LateFight.InterruptFinalBeamForBabyDrain();
+                    latchSoundQueued = true; // The rainbow-drain sound starts as the Baby latches on.
                 }
                 break;
             }
 
             case BabyMetroidCutscenePhase.WaitForMotherBrainToTurnToCorpse:
             {
-                int shakingIndex = (enemyFrameCounter & 6) >> 1;
-                Position = Position.WithWhole(head + ShakingOffsets[shakingIndex] + BrainLatchOffset);
-                if (motherBrain.State.Phase2CorpseState != MotherBrainPhase2CorpseState.Living)
+                Position = Position.WithWhole(head + MotherBrainShake.OffsetOn(MotherBrainCadenceDefinitions.BabyShakeStep, enemyFrameCounter)
+                    + BabyMetroidCutsceneFlightDefinitions.BrainLatchOffset);
+                if (LateFight.State.Phase2CorpseState != MotherBrainPhase2CorpseState.Living)
                 {
                     Phase = BabyMetroidCutscenePhase.StopDraining;
-                    FunctionTimer = NativeCountdown.Start(64);
+                    PhaseTimer.LastFor(BabyMetroidCutsceneDefinitions.StopDrainingUpdates);
                 }
                 break;
             }
 
             case BabyMetroidCutscenePhase.StopDraining:
-                // Shaking ceases immediately: every wait call pins to the unoffset brain
-                // coordinate before decrementing `$40`. BMI expires only after 65 calls.
-                Position = Position.WithWhole(head + BrainLatchOffset);
-                FunctionTimer = FunctionTimer.Decrement().Remaining;
-                if (FunctionTimer.IsNegative)
+                // Shaking ceases immediately: every update of the wait pins the Baby to the brain
+                // before stepping the wait.
+                Position = Position.WithWhole(head + BabyMetroidCutsceneFlightDefinitions.BrainLatchOffset);
+                if (PhaseTimer.StepRunsOut())
                 {
-                    SetProgram(MotherBrainBabyProgram.Initial);
+                    startedAnimation = MotherBrainBabySegment.IdlePulse;
                     Phase = BabyMetroidCutscenePhase.LetGoAndSpawnDustClouds;
-                    FunctionTimer = NativeCountdown.Start(32);
+                    PhaseTimer.LastFor(BabyMetroidCutsceneDefinitions.LetGoUpdates);
                     Velocity = default;
                 }
                 break;
 
             case BabyMetroidCutscenePhase.LetGoAndSpawnDustClouds:
-                // `$C94B` branches *into* `$C959` while the timer is nonnegative. Thus the
-                // Baby accelerates ceilingward for all 32 visible release calls; the dust
-                // burst happens on call 33 and that call also performs another acceleration.
-                FunctionTimer = FunctionTimer.Decrement().Remaining;
-                if (FunctionTimer.IsNegative)
+                // The release runs on into its acceleration on every update. Thus the Baby accelerates
+                // ceilingward through the whole release; the dust burst happens on its last update, which
+                // also accelerates.
+                if (PhaseTimer.StepRunsOut())
                 {
-                    // `SpawnThreeDustCloudsOnMotherBrainHead` performs these calls in this
-                    // exact order. Each helper adds its signed word offsets to the brain
-                    // enemy's current room coordinate and passes animation parameter nine
-                    // to the ordinary highest-free-slot allocator.
-                    releaseDustClouds.Add(new BabyMetroidReleaseDustRequest(
-                        head + new Offset16<RoomPixels>(-16, -8),
-                        Animation: MiscDustAnimation.SmallDustCloud));
-                    releaseDustClouds.Add(new BabyMetroidReleaseDustRequest(
-                        head + new Offset16<RoomPixels>(0, -16),
-                        Animation: MiscDustAnimation.SmallDustCloud));
-                    releaseDustClouds.Add(new BabyMetroidReleaseDustRequest(
-                        head + new Offset16<RoomPixels>(16, -8),
-                        Animation: MiscDustAnimation.SmallDustCloud));
+                    // The three dust clouds on Mother Brain's head are spawned in this
+                    // exact order. Each cloud adds its signed offsets to the brain
+                    // enemy's current room coordinate and spawns a small dust cloud
+                    // in the highest free place for an enemy projectile.
+                    foreach (Offset16<RoomPixels> dust in BabyMetroidCutsceneDefinitions.ReleaseDustOffsets)
+                        releaseDustClouds.Add(new BabyMetroidReleaseDustRequest(head + dust, Animation: DustExplosionAnimation.SmallDustCloud));
                     Phase = BabyMetroidCutscenePhase.MoveToTheCeiling;
                 }
                 goto case BabyMetroidCutscenePhase.MoveToTheCeiling;
@@ -397,88 +363,65 @@ public sealed class BabyMetroidCutsceneState
                 Position16<RoomPixels> target = head.WithY(0);
                 GraduallyAccelerateTowardsPoint(
                     target,
-                    accelerationDivisor: 16,
-                    wrongWayOffScreenXSpeed: 1024,
-                    layer1);
-                bool ceilingCollision = CollidesWithRectangle(target, TargetRadius);
+                    accelerationDivisor: BabyMetroidCutsceneFlightDefinitions.GentleAccelerationDivisor,
+                    BabyMetroidCutsceneFlightDefinitions.ApproachWrongWaySpeed,
+                    cameraPosition);
+                bool ceilingCollision = CollidesWithRectangle(target, BabyMetroidCutsceneFlightDefinitions.TargetReach);
                 if (ceilingCollision)
                 {
-                    samus.Drained.PutCrouchingOrFalling(samus);
+                    samus.Drained.CrouchDrained(samus);
                     Phase = BabyMetroidCutscenePhase.MoveToSamus;
-                    RouteLeg = 0;
+                    RouteLeg = BabyMetroidRoute.FirstLeg;
                 }
                 break;
             }
 
             case BabyMetroidCutscenePhase.MoveToSamus:
             {
-                // `$C9C3-$CA23` clears the ordinary cry request and enables health-based
-                // palette selection on *every* route call. The random cry comparison uses
-                // only the low twelve bits and succeeds for `$FA0-$FFF` (96 of 4096 seeds).
-                CrySoundEnabled = false;
-                HealthBasedPaletteEnabled = true;
-                ambientCrySoundQueued = (randomNumber & 4095) >= 4000;
+                // The ambient cry takes its own chance each route update.
+                ambientCrySoundQueued = MotherBrainRandomDefinitions.BabyMetroidCries.IsTakenBy(randomNumber);
 
-                // `$CA24-$CA64` is eight overlapping records. The fixed targets, divisor
-                // indexes, and callback identities are compiled mechanics definitions;
-                // sprite/instruction presentation remains separately cartridge-backed.
-                BabyMetroidRouteRecord record = BabyMetroidRouteDefinitions.GetRecord(RouteLeg);
-                Position16<RoomPixels> target = record.Target;
-                int divisorIndex = record.AccelerationDivisorIndex;
-
-                // `$F56A` is `[10,0F,...,01]`; every retail `$CA24` record uses index zero,
-                // but implementing all legal indices costs nothing and catches malformed
-                // data before a divide-by-zero or an invented fallback can hide it.
-                if (divisorIndex > 15)
-                {
-                    throw new InvalidDataException(
-                        $"Baby route leg {RouteLeg} has invalid divisor index {divisorIndex}.");
-                }
-                ushort accelerationDivisor = (ushort)(16 - divisorIndex);
-                ushort wrongWayExtra = BabyMetroidRouteDefinitions.GetWrongWayOffScreenXSpeed(
-                    record.MovementFunction);
+                // The route is its authored legs, each steered to its waypoint with its own wrong-way speed.
+                ListStep<BabyMetroidRouteLeg> leg = RouteLeg;
+                Position16<RoomPixels> target = leg.Entry.Target;
 
                 GraduallyAccelerateTowardsPoint(
                     target,
-                    accelerationDivisor,
-                    wrongWayExtra,
-                    layer1);
+                    BabyMetroidRouteDefinitions.AccelerationDivisor,
+                    leg.Entry.WrongWayOffScreenXSpeed,
+                    cameraPosition);
 
-                // The route's 4x4 rectangle test occurs before the common velocity mover.
-                // Reaching an ordinary leg's target moves on to the next leg; reaching the
-                // final leg's target installs the latch-onto-Samus function instead.
-                if (CollidesWithRectangle(target, TargetRadius))
+                // The route's target rectangle is tested before the Baby moves.
+                // Reaching a leg's target moves on to the next leg; reaching the
+                // last leg's target starts the latch-onto-Samus phase instead.
+                if (CollidesWithRectangle(target, BabyMetroidCutsceneFlightDefinitions.TargetReach))
                 {
-                    if (record.EndsWithLatchOntoSamus)
-                        Phase = BabyMetroidCutscenePhase.LatchOntoSamus;
+                    if (leg.Following is { } next)
+                        RouteLeg = next;
                     else
-                        RouteLeg++;
+                        Phase = BabyMetroidCutscenePhase.LatchOntoSamus;
                 }
                 break;
             }
 
             case BabyMetroidCutscenePhase.LatchOntoSamus:
-                // `$CA66` itself only steers toward Samus's centre minus twenty pixels. It
-                // never performs the state change. That transition belongs to enemy-touch
-                // handler `$CF03`, executed after main AI and the common mover below.
+                // The latch approach itself only steers toward Samus's centre less its latch offset; the touch at the
+                // next update's start begins the healing.
                 GraduallyAccelerateTowardsPoint(
-                    samus.Position.Whole + SamusLatchOffset,
-                    accelerationDivisor: 16,
-                    wrongWayOffScreenXSpeed: 1024,
-                    layer1);
+                    samus.Position.Whole + BabyMetroidCutsceneFlightDefinitions.SamusLatchOffset,
+                    accelerationDivisor: BabyMetroidCutsceneFlightDefinitions.GentleAccelerationDivisor,
+                    BabyMetroidCutsceneFlightDefinitions.ApproachWrongWaySpeed,
+                    cameraPosition);
                 break;
 
             case BabyMetroidCutscenePhase.HealSamusToFullHealth:
             {
-                // `$CA7A` pins the actor to the four-entry shake table before healing. The
-                // subsequent common mover is harmless because touch `$CF24/$CF27` zeroed
-                // both velocities when it installed this function.
-                CrySoundEnabled = false;
-                int shakingIndex = (enemyFrameCounter & 6) >> 1;
-                Position = Position.WithWhole(samus.Position.Whole + ShakingOffsets[shakingIndex] + SamusLatchOffset);
+                // The healing step pins the actor to its four-step shake before healing; the touch that started this
+                // phase stopped the Baby, so its zero velocity keeps it pinned.
+                Position = Position.WithWhole(samus.Position.Whole + MotherBrainShake.OffsetOn(MotherBrainCadenceDefinitions.BabyShakeStep, enemyFrameCounter)
+                    + BabyMetroidCutsceneFlightDefinitions.SamusLatchOffset);
 
-                // `$C59F` adds exactly one energy per enemy-processing call. CMP/BMI is a
-                // signed 16-bit comparison; normal game maxima stay in its positive range.
+                // Healing adds one energy each enemy update until Samus's health reaches her maximum.
                 int candidateHealth = samus.Health + 1;
                 if (candidateHealth < samus.MaxHealth)
                 {
@@ -494,116 +437,104 @@ public sealed class BabyMetroidCutsceneState
             }
 
             case BabyMetroidCutscenePhase.IdleUntilNoHealth:
-                // `$A9:CABD` consumes Mother Brain's one-shot cry flag before inspecting
-                // the hit-flash word. Sound queuing is returned by the ring system; this
-                // actor owns only the resulting shake and health-to-function transition.
-                if (!OnionRingHitFlashTimer.IsZero)
+                // While the onion rings hit it, the Baby shakes on Samus for as long as each hit shakes it, and once the rings
+                // have worn its health away it lets go of her. Its cry at the rings that struck it plays before this step.
+                if (OnionRingHitShake.IsShaking)
                 {
-                    int shakingIndex = (OnionRingHitFlashTimer.RawValue & 6) >> 1;
-                    Offset16<RoomPixels> shake = ShakingOffsets[shakingIndex];
-                    Position = Position.WithWhole(samus.Position.Whole + shake + shake + SamusLatchOffset);
+                    Offset16<RoomPixels> shake = OnionRingHitShake.Offset;
+                    Position = Position.WithWhole(samus.Position.Whole + shake + shake + BabyMetroidCutsceneFlightDefinitions.SamusLatchOffset);
                 }
 
                 if (Health == 0)
                 {
-                    // The zero reached by the ordinary volleys is a state trigger, not the
-                    // health carried into the final charge. Native code deliberately gives
-                    // the Baby `$0140` health, changes to the low-health palette function,
-                    // disables health-band palettes, and lets `$CB13` run next frame.
-                    Health = 320;
+                    // Worn down by the volleys, the Baby takes the health its final charge starts with and lets go of Samus
+                    // on its next update.
+                    Health = BabyMetroidCutsceneDefinitions.FinalChargeHealth;
                     Phase = BabyMetroidCutscenePhase.ReleaseSamus;
-                    HealthBasedPaletteEnabled = false;
                 }
                 break;
 
             case BabyMetroidCutscenePhase.ReleaseSamus:
-                // `$A9:CB13` is a one-call cross-actor dispatcher. The native write to the
-                // brain-slot speed word is presentation state; the meaningful body write
-                // starts Mother Brain's fast retreat while this same call falls through to
-                // the first flight update.
-                motherBrain.PrepareForFinalBabyMetroidAttack();
+                // The next step acts on both actors in one update. The speed it gives
+                // Mother Brain's brain is presentation state; the meaningful body change
+                // starts Mother Brain's fast retreat, and the Baby's flight takes its first update in this same
+                // update.
+                LateFight.PrepareForFinalBabyMetroidAttack();
                 Phase = BabyMetroidCutscenePhase.StareDownMotherBrain;
                 goto case BabyMetroidCutscenePhase.StareDownMotherBrain;
 
             case BabyMetroidCutscenePhase.StareDownMotherBrain:
-                // Literal target from `$CB2D`: four pixels left of Samus and Y `$60`.
-                // The helper's Y index zero means divisor `$10`. This leg and the next two
-                // enter at `$A9:F466`, which stores a `$10` wrong-way off-screen X extra,
-                // not the `$400` of the entrance helpers.
+                // The target is just left of Samus, at a fixed height. This leg and the next two
+                // reverse off screen with the staging wrong-way speed, not the approaches' one.
             {
-                var target = new Position16<RoomPixels>(unchecked((ushort)(samus.Position.X.Whole - 4)), 96);
+                var target = new Position16<RoomPixels>(samus.Position.X.Whole + BabyMetroidCutsceneFlightDefinitions.StareDownOffsetX, BabyMetroidCutsceneFlightDefinitions.StareDownY);
                 GraduallyAccelerateTowardsPoint(
                     target,
-                    accelerationDivisor: 16,
-                    wrongWayOffScreenXSpeed: 16,
-                    layer1);
-                if (CollidesWithRectangle(target, TargetRadius))
+                    accelerationDivisor: BabyMetroidCutsceneFlightDefinitions.GentleAccelerationDivisor,
+                    BabyMetroidCutsceneFlightDefinitions.StagingWrongWaySpeed,
+                    cameraPosition);
+                if (CollidesWithRectangle(target, BabyMetroidCutsceneFlightDefinitions.TargetReach))
                 {
-                    Phase = BabyMetroidCutscenePhase.FlyOffScreen;
+                    Phase = BabyMetroidCutscenePhase.FlyToRightEdge;
                 }
                 break;
             }
 
-            case BabyMetroidCutscenePhase.FlyOffScreen:
-                // Despite the function's historical name, this leg targets the fixed point
-                // `(272,64)` just beyond the right edge of the original 256-pixel camera.
+            case BabyMetroidCutscenePhase.FlyToRightEdge:
+                // The leg targets a fixed point just past the right edge of the screen.
                 GraduallyAccelerateTowardsPoint(
-                    new Position16<RoomPixels>(272, 64),
-                    accelerationDivisor: 16,
-                    wrongWayOffScreenXSpeed: 16,
-                    layer1);
-                if (CollidesWithRectangle(new Position16<RoomPixels>(272, 64), TargetRadius))
+                    BabyMetroidCutsceneFlightDefinitions.RightEdgePoint,
+                    accelerationDivisor: BabyMetroidCutsceneFlightDefinitions.GentleAccelerationDivisor,
+                    BabyMetroidCutsceneFlightDefinitions.StagingWrongWaySpeed,
+                    cameraPosition);
+                if (CollidesWithRectangle(BabyMetroidCutsceneFlightDefinitions.RightEdgePoint, BabyMetroidCutsceneFlightDefinitions.TargetReach))
                     Phase = BabyMetroidCutscenePhase.MoveToFinalChargeStart;
                 break;
 
             case BabyMetroidCutscenePhase.MoveToFinalChargeStart:
-                // `$CB7B` stages the Baby at `(305,160)`. Reaching that rectangle assigns
-                // exactly 79 HP so the final four-ring volley kills on its first collision,
-                // clears the brain-slot speed flag, and replaces Mother Brain's retreat AI.
+                // The final approach brings the Baby to the charge's start. There it takes the health the final four-ring
+                // volley kills it with on its first hit, and Mother Brain turns from her retreat to that volley.
                 GraduallyAccelerateTowardsPoint(
-                    new Position16<RoomPixels>(305, 160),
-                    accelerationDivisor: 16,
-                    wrongWayOffScreenXSpeed: 16,
-                    layer1);
-                if (CollidesWithRectangle(new Position16<RoomPixels>(305, 160), TargetRadius))
+                    BabyMetroidCutsceneFlightDefinitions.FinalChargeStart,
+                    accelerationDivisor: BabyMetroidCutsceneFlightDefinitions.GentleAccelerationDivisor,
+                    BabyMetroidCutsceneFlightDefinitions.StagingWrongWaySpeed,
+                    cameraPosition);
+                if (CollidesWithRectangle(BabyMetroidCutsceneFlightDefinitions.FinalChargeStart, BabyMetroidCutsceneFlightDefinitions.TargetReach))
                 {
-                    Health = 79;
-                    motherBrain.ExecuteFinalBabyMetroidAttack();
+                    Health = BabyMetroidCutsceneDefinitions.FinalVolleyHealth;
+                    LateFight.ExecuteFinalBabyMetroidAttack();
                     Phase = BabyMetroidCutscenePhase.InitiateFinalCharge;
                 }
                 break;
 
             case BabyMetroidCutscenePhase.InitiateFinalCharge:
-                // Divisor-table index `$A` maps to `$10-$A == 6`. This helper family adds
-                // `$400` only when an off-screen actor is moving the wrong horizontal way.
+                // The charge's start divides the distance by its own divisor, a much firmer pull than the staging legs',
+                // and reverses off screen with the approaches' wrong-way speed.
                 GraduallyAccelerateTowardsPoint(
-                    new Position16<RoomPixels>(290, 128),
-                    accelerationDivisor: 6,
-                    wrongWayOffScreenXSpeed: 1024,
-                    layer1);
-                if (CollidesWithRectangle(new Position16<RoomPixels>(290, 128), TargetRadius))
+                    BabyMetroidCutsceneFlightDefinitions.FinalChargeAim,
+                    accelerationDivisor: BabyMetroidCutsceneFlightDefinitions.ChargeStartDivisor,
+                    BabyMetroidCutsceneFlightDefinitions.ApproachWrongWaySpeed,
+                    cameraPosition);
+                if (CollidesWithRectangle(BabyMetroidCutsceneFlightDefinitions.FinalChargeAim, BabyMetroidCutsceneFlightDefinitions.TargetReach))
                     Phase = BabyMetroidCutscenePhase.FinalCharge;
                 break;
 
             case BabyMetroidCutscenePhase.FinalCharge:
-                // The final target follows the brain enemy slot, 32 pixels above its
-                // centre. Index `$C` maps to divisor four and therefore accelerates much
-                // more aggressively than the staging leg.
+                // The final target follows Mother Brain's brain, above its centre. Its
+                // divisor accelerates much more aggressively than the staging leg's.
                 GraduallyAccelerateTowardsPoint(
-                    head + new Offset16<RoomPixels>(0, -32),
-                    accelerationDivisor: 4,
-                    wrongWayOffScreenXSpeed: 1024,
-                    layer1);
+                    head + BabyMetroidCutsceneFlightDefinitions.FinalChargeOffset,
+                    accelerationDivisor: BabyMetroidCutsceneFlightDefinitions.FinalChargeDivisor,
+                    BabyMetroidCutsceneFlightDefinitions.ApproachWrongWaySpeed,
+                    cameraPosition);
                 if (Health == 0)
                 {
-                    // `$A9:CBF2-$CC3D` changes graphics/list state, freezes the body AI,
-                    // clears velocity, remembers the shake origin, and falls through into
-                    // the first of 17 fatal-blow shake calls.
-                    GraphicsOffset = SnesObjAttributeWord.Create(tileNumber: 160, paletteIndex: 0, priority: 1);
-                    SetProgram(MotherBrainBabyProgram.TakingFatalBlow);
+                    // The fatal blow stops the Baby where it is struck and shakes it about that place, its first update of
+                    // shaking this same update.
+                    startedAnimation = MotherBrainBabySegment.TakingFatalBlow;
                     Velocity = default;
                     Phase = BabyMetroidCutscenePhase.TakeFinalBlow;
-                    FunctionTimer = NativeCountdown.Start(16);
+                    PhaseTimer.LastFor(BabyMetroidCutsceneDefinitions.FatalBlowShakeUpdates);
                     FatalBlowOrigin = Position.Whole;
                     goto case BabyMetroidCutscenePhase.TakeFinalBlow;
                 }
@@ -611,42 +542,37 @@ public sealed class BabyMetroidCutsceneState
 
             case BabyMetroidCutscenePhase.TakeFinalBlow:
             {
-                // `ShakeBabyMetroidCutscene` ($A9:CEDB) first adds `$FFFF` to the Y velocity,
-                // which the common mover then applies, and places the Baby at the saved origin
-                // plus the undoubled shaking offsets.
-                Velocity = Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(Velocity.Y.RawValue - 1))));
-                int shakingIndex = (enemyFrameCounter & 6) >> 1;
-                Position = Position.WithWhole(FatalBlowOrigin + ShakingOffsets[shakingIndex]);
-                FunctionTimer = FunctionTimer.Decrement().Remaining;
-                if (FunctionTimer.IsNegative)
+                // The cutscene's shake first slows the Baby's rise by the finest step each update, before it moves, and
+                // places the Baby at the saved origin plus the undoubled shaking offsets.
+                Velocity = Velocity.WithY(Velocity.Y - SignedEightEight.FinestStep);
+                Position = Position.WithWhole(FatalBlowOrigin + MotherBrainShake.OffsetOn(MotherBrainCadenceDefinitions.BabyShakeStep, enemyFrameCounter));
+                if (PhaseTimer.StepRunsOut())
                 {
                     Position = Position.WithWhole(FatalBlowOrigin);
                     Phase = BabyMetroidCutscenePhase.PlaySamusTheme;
-                    FunctionTimer = NativeCountdown.Start(56);
+                    PhaseTimer.LastFor(BabyMetroidCutsceneDefinitions.SamusThemeUpdates);
                     goto case BabyMetroidCutscenePhase.PlaySamusTheme;
                 }
                 break;
             }
 
             case BabyMetroidCutscenePhase.PlaySamusTheme:
-                // The expiry call queues the two delayed music words and immediately
-                // performs the first `$000C` prepare-Hyper-Beam decrement.
-                FunctionTimer = FunctionTimer.Decrement().Remaining;
-                if (FunctionTimer.IsNegative)
+                // The theme's last update queues the two delayed music requests and is immediately
+                // the first update of the Hyper Beam's preparation.
+                if (PhaseTimer.StepRunsOut())
                 {
                     Phase = BabyMetroidCutscenePhase.PrepareSamusForHyperBeam;
-                    FunctionTimer = NativeCountdown.Start(12);
+                    PhaseTimer.LastFor(BabyMetroidCutsceneDefinitions.HyperBeamPreparationUpdates);
                     goto case BabyMetroidCutscenePhase.PrepareSamusForHyperBeam;
                 }
                 break;
 
             case BabyMetroidCutscenePhase.PrepareSamusForHyperBeam:
-                FunctionTimer = FunctionTimer.Decrement().Remaining;
-                if (FunctionTimer.IsNegative)
+                if (PhaseTimer.StepRunsOut())
                 {
-                    // Samus command `$19` freezes the drained animation at byte-index 28.
-                    // `$CC8B` also installs the first rainbow handler; neither handler is
-                    // executed until the Baby's following enemy-AI call.
+                    // The Hyper Beam acquisition freezes Samus's drained animation on its Hyper Beam acquisition frame.
+                    // The Hyper Beam step also starts the first rainbow step; neither takes effect until the Baby's next
+                    // update.
                     SamusDrainedState.FreezeForHyperBeamAcquisition(samus);
                     SamusRainbowPhase = BabyMetroidSamusRainbowPhase.ActivateWhenEnemyIsLow;
                     Phase = BabyMetroidCutscenePhase.DeathSequence;
@@ -654,149 +580,108 @@ public sealed class BabyMetroidCutsceneState
                 break;
 
             case BabyMetroidCutscenePhase.DeathSequence:
-                StepSamusRainbowPaletteAnimation(samus, ref samusRainbowActivated);
+                StepSamusRainbowColours(samus);
                 AccelerateDownwardsForDeath();
-                if (StepFadeToBlack(ref babyPaletteTransfer))
+                if (StepFadeToBlack(ref babyFadeImage))
                 {
-                    // Completion does not write palette index seven. It hides the actor,
-                    // installs `$CCC0`, and waits through `$80..0` before the first DMA.
-                    Properties = Properties.With(EnemyProperties.Invisible);
-                    Phase = BabyMetroidCutscenePhase.UnloadTiles;
-                    FunctionTimer = NativeCountdown.Start(128);
+                    // Faded to black, the Baby is hidden, and the pause starts before Samus's rainbow runs on.
+                    visibility = BabyMetroidVisibilityRequest.Hide;
+                    Phase = BabyMetroidCutscenePhase.PauseAfterFade;
+                    PhaseTimer.LastFor(BabyMetroidCutsceneDefinitions.AfterFadeUpdates);
                 }
                 else
                 {
                     deathExplosion = StepDeathExplosion();
-                    // `$CE24` clears invisibility on odd enemy frames and sets it on even.
-                    Properties = (enemyFrameCounter & 1) != 0
-                        ? Properties.Without(EnemyProperties.Invisible)
-                        : Properties.With(EnemyProperties.Invisible);
+                    // The flicker step shows the Baby on odd enemy frames and hides it on even.
+                    visibility = MotherBrainCadenceDefinitions.BabyDeathFlickerShown.IsInSecondHalfAt(enemyFrameCounter)
+                        ? BabyMetroidVisibilityRequest.Show
+                        : BabyMetroidVisibilityRequest.Hide;
                 }
                 break;
 
-            case BabyMetroidCutscenePhase.UnloadTiles:
-                StepSamusRainbowPaletteAnimation(samus, ref samusRainbowActivated);
-                FunctionTimer = FunctionTimer.Decrement().Remaining;
-                if (FunctionTimer.IsNegative)
+            case BabyMetroidCutscenePhase.PauseAfterFade:
+                StepSamusRainbowColours(samus);
+                if (PhaseTimer.StepRunsOut())
                 {
-                    int transferIndex = AttackTileTransferIndex;
-                    MotherBrainSpecialSpriteSheetDefinition attack =
-                        MotherBrainSpecialSpriteArtworkDefinitions.Attack;
-                    if ((uint)transferIndex >= (uint)attack.PageCount)
-                        throw new InvalidOperationException("Mother Brain attack-tile transfer list is already complete.");
-
-                    attackTileTransfer = new MotherBrainSpriteTileTransferRequest(
-                        EntryIndex: AttackTileTransferIndex,
-                        Size: MotherBrainSpecialSpriteSheetDefinition.PageByteCount,
-                        SourceAddress: unchecked((uint)(attack.SourceAddress +
-                            transferIndex * MotherBrainSpecialSpriteSheetDefinition.PageByteCount)),
-                        VramDestination: unchecked((ushort)(attack.FirstDestinationWord +
-                            transferIndex * MotherBrainSpecialSpriteSheetDefinition.DestinationWordStride)));
-                    AttackTileTransferIndex++;
-
-                    if (AttackTileTransferIndex == attack.PageCount)
-                    {
-                        // ProcessSpriteTilesTransfers observes the zero terminator after
-                        // publishing entry four. Native falls straight into `$CCDE`, so the
-                        // newly written `$B0` becomes `$AF` on this same call.
-                        Phase = BabyMetroidCutscenePhase.LetSamusRainbowSomeMore;
-                        FunctionTimer = NativeCountdown.Start(176);
-                        goto case BabyMetroidCutscenePhase.LetSamusRainbowSomeMore;
-                    }
+                    // Letting Samus rainbow some more starts on the pause's last update, which is its first.
+                    Phase = BabyMetroidCutscenePhase.LetSamusRainbowSomeMore;
+                    PhaseTimer.LastFor(BabyMetroidCutsceneDefinitions.RainbowSomeMoreUpdates);
+                    goto case BabyMetroidCutscenePhase.LetSamusRainbowSomeMore;
                 }
                 break;
 
             case BabyMetroidCutscenePhase.LetSamusRainbowSomeMore:
-                FunctionTimer = FunctionTimer.Decrement().Remaining;
-                if (FunctionTimer.IsNegative)
+                if (PhaseTimer.StepRunsOut())
                 {
                     Phase = BabyMetroidCutscenePhase.FinalCutscene;
-                    RoomLightsTransitionCounter = 0;
+                    RecoveryLights.StartAfter(1);
                     goto case BabyMetroidCutscenePhase.FinalCutscene;
                 }
                 break;
 
             case BabyMetroidCutscenePhase.FinalCutscene:
             {
-                // `$CCF0` increments the shared counter, passes its previous value to
-                // `$AD:F24B`, and treats pointer-table entry seven as the carry-set end.
-                int paletteIndex = RoomLightsTransitionCounter;
-                RoomLightsTransitionCounter++;
-                if (paletteIndex < 7)
+                // Each update shows the next image of the room lights' recovery; the update the recovery is over ends the
+                // cutscene.
+                if (RecoveryLights.Step() is { } lights)
                 {
-                    backgroundPaletteTransfer = new MotherBrainBackgroundPaletteTransferRequest(
-                        PaletteIndex: paletteIndex,
-                        SourceAddress: unchecked((uint)(MotherBrainBabyMetroidDefinitions.RoomLightsPaletteSource - paletteIndex * MotherBrainBabyMetroidDefinitions.RoomLightsPaletteBytes)),
-                        FirstDestinationColorIndex: 98,
-                        SecondDestinationColorIndex: 162,
-                        ColorsPerDestination: 14);
+                    recoveryLightsImage = lights;
                     break;
                 }
+                if (!RecoveryLights.IsOver)
+                    break;
 
-                motherBrain.BeginPhase3RecoveryFromBabyCutscene();
+                LateFight.BeginPhase3RecoveryFromBabyCutscene();
                 samus.Drained.DisableRainbowAndStartStandingAnimation(samus);
                 samus.Drained.EnableHyperBeam(samus);
-                Properties = Properties.With(EnemyProperties.Deleted);
+                Phase = BabyMetroidCutscenePhase.Deleted;
                 break;
             }
 
             case BabyMetroidCutscenePhase.Inactive:
+            case BabyMetroidCutscenePhase.Deleted:
             default:
                 throw new InvalidOperationException($"Unsupported Baby Metroid phase {Phase}.");
         }
 
-        // Main AI calls this even on phase transitions and target snaps. In the snap case
-        // both velocities were explicitly zeroed, so the pin remains exact.
+        // The Baby moves by its velocity on every update, its phase changes and its snaps to a target included; a snap
+        // zeroes both velocities, so the Baby stays exactly on its target.
         MoveAccordingToVelocity();
 
-        // `$A9:C79C` is called after the common velocity mover. It decrements the same
-        // extra word that onion-ring hits write and shows palette zero while bit one of the
-        // decremented value is set. Starting from `$10`, the first post-hit enemy call sees
-        // `$10` for its shake above, then displays the normal palette with timer `$0F`.
-        if (!OnionRingHitFlashTimer.IsZero)
-        {
-            OnionRingHitFlashTimer = OnionRingHitFlashTimer.Decrement().Remaining;
-            HitFlashPaletteShown = (OnionRingHitFlashTimer.RawValue & 2) != 0;
-        }
-        else
-        {
-            HitFlashPaletteShown = false;
-        }
+        // After the Baby moves, its hit shake counts down and its hit flash plays on: a hit starts the shake with its whole
+        // length left, so the next update shakes the Baby at its full length and shows the flash's first hurt colours.
+        _ = OnionRingHitShake.Step();
+        HurtFlash?.Step();
 
         return new BabyMetroidCutsceneStepResult(
             phaseBefore,
             Phase,
-            bodyStumbleRequested,
             latchSoundQueued,
             releaseDustClouds.ToArray(),
             ambientCrySoundQueued,
             deathExplosion,
-            babyPaletteTransfer,
-            attackTileTransfer,
-            backgroundPaletteTransfer);
+            babyFadeImage,
+            recoveryLightsImage,
+            startedAnimation,
+            visibility);
     }
 
-    /// <summary>Applies the Baby's health/flash mutation from the blue-ring collision handler at $86:C381–C3A8: a living Baby gets a $0010 flash timer and health subtraction saturated at zero.</summary>
-    /// <param name="damage">Unsigned health units to subtract, defaulting to the native $0050 (80); even zero damage refreshes the flash timer when health is nonzero.</param>
-    /// <returns>An empty compatibility result; the effects are written directly to <see cref="Health"/> and <see cref="OnionRingHitFlashTimer"/>.</returns>
-    /// <remarks>Zero health leaves all state unchanged. The caller must establish overlap and owns the Baby cry request, physical enemy-slot synchronization, and ring explosion/deletion.</remarks>
-    public BabyMetroidOnionRingHitResult ApplyMotherBrainOnionRingHit(ushort damage = 80)
+    /// <summary>Applies the Baby's health/flash mutation from the blue-ring collision response: a living Baby shakes for <see cref="BabyMetroidCutsceneDefinitions.OnionRingHitShake"/> updates, starts its hurt flash and loses health saturated at zero.</summary>
+    /// <param name="damage">The ring's damage (<see cref="MotherBrainAttackDamage.OnionRing"/>), zero or more; even zero damage refreshes the flash timer when health is nonzero.</param>
+    /// <remarks>Zero health leaves all state unchanged. The ring's touch establishes the overlap, and the cutscene requests the Baby's cry, copies the Baby's health to its enemy and explodes and deletes the ring.</remarks>
+    public void ApplyMotherBrainOnionRingHit(int damage)
     {
         int healthBefore = Health;
         if (healthBefore == 0)
-            return new BabyMetroidOnionRingHitResult();
+            return;
 
-        OnionRingHitFlashTimer = NativeCountdown.Start(16);
-        Health = healthBefore < damage
-            ? (ushort)0
-            : unchecked((ushort)(healthBefore - damage));
-        return new BabyMetroidOnionRingHitResult();
+        OnionRingHitShake.ShakeFor(BabyMetroidCutsceneDefinitions.OnionRingHitShake);
+        HurtFlash = BabyMetroidHurtFlashAnimations.Starting();
+        Health = Math.Max(0, healthBefore - damage);
     }
 
-    /// <summary>Activates Samus's healed rainbow palette when the Baby reaches her, then slows its frame cadence by a fractional accumulator.</summary>
-    private void StepSamusRainbowPaletteAnimation(
-        SamusState samus,
-        ref bool samusRainbowActivated)
+    /// <summary>Activates Samus's healed rainbow colours when the Baby reaches her, then slows its frame cadence by a fractional counter.</summary>
+    private void StepSamusRainbowColours(SamusState samus)
     {
         switch (SamusRainbowPhase)
         {
@@ -804,20 +689,19 @@ public sealed class BabyMetroidCutsceneState
                 return;
 
             case BabyMetroidSamusRainbowPhase.ActivateWhenEnemyIsLow:
-                // `$CD30` uses a signed CMP/BMI after adding sixteen to the Baby's Y.
-                if (unchecked((short)(Position.Y.Whole + 16 - samus.Position.Y.Whole)) < 0)
+                // Samus's rainbow starts once the Baby has come down to no more than its margin above her.
+                if (SignedPlace.Y + BabyMetroidCutsceneDefinitions.SamusRainbowAboveBaby < samus.Position.Y.Whole)
                     return;
                 samus.Drained.EnableRainbow(samus);
-                samusRainbowActivated = true;
                 SamusRainbowPhase = BabyMetroidSamusRainbowPhase.GraduallySlowAnimationDown;
                 return;
 
             case BabyMetroidSamusRainbowPhase.GraduallySlowAnimationDown:
             {
-                (int fraction, bool frameCompleted) = AdvanceSamusRainbowFraction(SamusRainbowPaletteAnimationCounter);
-                SamusRainbowPaletteAnimationCounter = fraction;
+                (RainbowFramePart fraction, bool frameCompleted) = SamusRainbowFraction.AdvancedByOneUpdate();
+                SamusRainbowFraction = fraction;
                 if (frameCompleted)
-                    samus.Drained.IncrementRainbowPaletteFrame(maximumFrame: 10);
+                    samus.Drained.HoldRainbowGlowLonger(longestHold: BabyMetroidCutsceneDefinitions.SamusRainbowLongestHold);
                 return;
             }
 
@@ -826,265 +710,207 @@ public sealed class BabyMetroidCutsceneState
         }
     }
 
-    /// <summary>Reduces horizontal 8.8 speed magnitude by $20 and adds two raw units of downward velocity.</summary>
+    /// <summary>Slows the horizontal speed by the death fall's drag and adds its gravity to the vertical speed.</summary>
     private void AccelerateDownwardsForDeath()
     {
-        // `$CE40` subtracts `$20` from the magnitude, clamps at zero, reapplies the old
-        // sign, and independently adds two to vertical 8.8 velocity with 16-bit wrap.
-        ushort xVelocity = Velocity.X.RawValue;
-        bool negative = unchecked((short)xVelocity) < 0;
-        ushort magnitude = negative ? unchecked((ushort)-xVelocity) : xVelocity;
-        magnitude = magnitude >= 32 ? unchecked((ushort)(magnitude - 32)) : (ushort)0;
-        Velocity = new(
-            new SnesSignedEightEight(negative ? unchecked((ushort)-magnitude) : magnitude),
-            new SnesSignedEightEight(unchecked((ushort)(Velocity.Y.RawValue + 2))));
-    }
-
-    /// <summary>Advances the Baby's black-fade palette every nine calls after its center reaches Y=$80.</summary>
-    private bool StepFadeToBlack(ref BabyMetroidPaletteTransferRequest? paletteTransfer)
-    {
-        // No timer changes occur until the actor's centre reaches Y `$80`.
-        if (unchecked((short)(Position.Y.Whole - 128)) < 0)
-            return false;
-
-        FadeToBlackPaletteTimer = FadeToBlackPaletteTimer.Decrement().Remaining;
-        if (!FadeToBlackPaletteTimer.IsNegative)
-            return false;
-
-        FadeToBlackPaletteTimer = NativeCountdown.Start(8);
-        int nextIndex = FadeToBlackPaletteIndex + 1;
-        if (nextIndex >= 7)
-            return true;
-
-        FadeToBlackPaletteIndex = nextIndex;
-        paletteTransfer = new BabyMetroidPaletteTransferRequest(
-            PaletteIndex: nextIndex,
-            SourceAddress: unchecked((uint)BabyMetroidCutsceneColorRomData.FadeSource(nextIndex)),
-            DestinationColorIndex: BabyMetroidCutsceneColorRomData.DestinationByteIndex,
-            ColorCount: BabyMetroidCutsceneColorRomData.FadeColorCount);
-        return false;
-    }
-
-    /// <summary>Emits a dust explosion every five calls using the shared Ridley scatter pattern.</summary>
-    private DustExplosionRequest? StepDeathExplosion()
-    {
-        DeathExplosionTimer = DeathExplosionTimer.Decrement().Remaining;
-        if (!DeathExplosionTimer.IsNegative)
-            return null;
-
-        DeathExplosionTimer = NativeCountdown.Start(4);
-        DeathExplosionPatternIndex++;
-        if (DeathExplosionPatternIndex >= DeathExplosionScatterDefinitions.Count)
-            DeathExplosionPatternIndex = 0;
-        // `$A9:CDFC` holds the scatter shared with Ridley's death. The handler increments its
-        // index before looking up a pair, so a freshly cleared counter begins at entry one.
-        return new DustExplosionRequest(
-            Position: Position.Whole + DeathExplosionScatterDefinitions.Offset(DeathExplosionPatternIndex),
-            Animation: MiscDustAnimation.SmallExplosion,
-            SoundEffect: MotherBrainSoundDefinitions.Explosion);
-    }
-
-    /// <summary>Switches the Baby's program and restarts its instruction timer.</summary>
-    private void SetProgram(MotherBrainBabyProgram program)
-    {
-        Program = program;
-        InstructionTimer = NativeCountdown.Start(1);
-    }
-
-    /// <summary>Clamps speed and angle toward their targets before deriving 8.8 X/Y velocity from native sine values.</summary>
-    private void UpdateSpeedAndAngle(
-        ushort angleDelta,
-        SnesAngle targetAngle,
-        ushort targetSpeed)
-    {
-        // `$CF31` changes speed by exactly `$20` and clamps rather than crossing the target.
-        if (Speed != targetSpeed)
-        {
-            if (targetSpeed < Speed)
-                Speed = Math.Max(Speed - 32, targetSpeed);
-            else
-                Speed = Math.Min(Speed + 32, targetSpeed);
-        }
-
-        // The turn stops at the target angle: the signed difference from the target says
-        // whether this step would carry the heading past it.
-        SnesAngle candidateAngle = Angle.AddRaw(angleDelta);
-        if (unchecked((short)angleDelta) < 0)
-        {
-            Angle = unchecked((short)(candidateAngle.RawValue - targetAngle.RawValue)) >= 0
-                ? candidateAngle
-                : targetAngle;
-        }
-        else
-        {
-            Angle = unchecked((short)(candidateAngle.RawValue - targetAngle.RawValue)) < 0
-                ? candidateAngle
-                : targetAngle;
-        }
-
-        byte angleByte = Angle.TableIndex;
-        ushort speed = checked((ushort)Speed);
-        Velocity = new(
-            new SnesSignedEightEight(CalculateVelocityComponent(speed, angleByte)),
-            new SnesSignedEightEight(CalculateVelocityComponent(speed, unchecked((byte)(angleByte + 64)))));
-    }
-
-    /// <summary>Multiplies speed by a signed sine-table entry with the cartridge's bit-8-to-23 result.</summary>
-    internal static ushort CalculateVelocityComponent(
-        ushort speed,
-        byte sineIndex)
-    {
-        // Bank `$86:C27A` multiplies unsigned speed by the absolute signed-table value,
-        // returns product bits 8..23, then reapplies the original sign.
-        return EnemyTrigonometryTables.MultiplySignedSine(speed, new SnesByteAngle(sineIndex));
-    }
-
-    /// <summary>Advances native 16.16 position from 8.8 velocity while leaving the low subposition byte untouched.</summary>
-    private void MoveAccordingToVelocity()
-    {
-        // SEP #$20 adds velocity's low byte to subposition byte +1. REP #$20 then sign-
-        // extends velocity's high byte, retaining the 8-bit ADC carry for whole pixels. That
-        // is exactly a 16.16 add of the 8.8 velocity shifted left eight bits: the low
-        // subposition byte receives zero and the carry out of the fraction enters the whole.
-        Position = Position.Advance(Velocity.ToSixteenSixteen());
+        // The slowing takes the drag from the speed, stopping at rest and keeping its direction, and adds the gravity
+        // to the vertical velocity.
+        Velocity = new(Velocity.X.SlowedBy(BabyMetroidCutsceneFlightDefinitions.DeathFallDrag), Velocity.Y + BabyMetroidCutsceneFlightDefinitions.DeathFallGravity);
     }
 
     /// <summary>
-    /// <c>Enemy_vs_Samus_CollisionHandling</c> ($A0:A07A-$A0FE) for the Baby's radius hitbox.
-    /// A non-zero contact-damage index clears Samus's invincibility and proceeds; otherwise an
+    /// Plays the Baby's fade to black once its center reaches the fade's line, an image each fade step; true on the update the fade
+    /// is over, after its last image's hold.
+    /// </summary>
+    private bool StepFadeToBlack(ref MotherBrainFadeImage? fadeImage)
+    {
+        // The fade waits, unplayed, until the actor's centre reaches the fade's line.
+        if (SignedPlace.Y < BabyMetroidCutsceneDefinitions.FadeToBlackLineY)
+            return false;
+
+        if (FadeToBlack.Step() is { } image)
+            fadeImage = image;
+        return FadeToBlack.IsOver;
+    }
+
+    /// <summary>Emits a dust explosion at the death's explosion interval using the shared Ridley scatter pattern.</summary>
+    private DustExplosionRequest? StepDeathExplosion()
+    {
+        if (DeathExplosionTimer.StepKeepsRunning())
+            return null;
+
+        DeathExplosionTimer.LastFor(BabyMetroidCutsceneDefinitions.DeathExplosionIntervalUpdates);
+        Offset16<RoomPixels> scatter = NextDeathExplosion.Entry;
+        NextDeathExplosion = NextDeathExplosion.NextInCycle;
+        return new DustExplosionRequest(
+            Position: Position.Whole + scatter,
+            Animation: DustExplosionAnimation.SmallExplosion,
+            SoundEffect: MotherBrainSoundDefinitions.Explosion);
+    }
+
+
+    /// <summary>
+    /// Moves the speed toward <paramref name="targetSpeed"/> and turns the heading clockwise by
+    /// <paramref name="clockwiseTurn"/> toward <paramref name="targetHeading"/>, each stopping at its target, before
+    /// deriving the X/Y velocity from the heading's sine values. The heading grows counterclockwise on screen, from
+    /// straight down toward the right, so both curves turn it back.
+    /// </summary>
+    private void UpdateSpeedAndHeading(
+        RotationAngle clockwiseTurn,
+        RotationAngle targetHeading,
+        SignedEightEight targetSpeed)
+    {
+        // The speed changes by its step and clamps rather than crossing the target.
+        if (Speed != targetSpeed)
+        {
+            Speed = targetSpeed < Speed
+                ? SignedEightEight.Max(Speed - BabyMetroidCutsceneFlightDefinitions.CurveSpeedStep, targetSpeed)
+                : SignedEightEight.Min(Speed + BabyMetroidCutsceneFlightDefinitions.CurveSpeedStep, targetSpeed);
+        }
+
+        // The turn stops at the target heading: the signed difference from the target says
+        // whether this step would carry the heading past it.
+        RotationAngle candidate = Angle - clockwiseTurn;
+        Angle = candidate.TurnFrom(targetHeading) >= 0
+            ? candidate
+            : targetHeading;
+
+        TrigonometryAngle angle = Angle.ToTrigonometryAngle();
+        // Each component is the speed multiplied by the sine's size, signed as the sine is.
+        Velocity = new(
+            SpeedAlongAngle.Along(Speed, angle),
+            SpeedAlongAngle.Along(Speed, angle.TurnedBy(TrigonometryAngle.QuarterTurn)));
+    }
+
+    /// <summary>Moves the Baby by its velocity; its position keeps the fraction of a pixel its place held.</summary>
+    private void MoveAccordingToVelocity()
+    {
+        // A fraction past a whole pixel carries into the whole pixels.
+        Position = Position.Advance(Velocity.ToDisplacement());
+    }
+
+    /// <summary>
+    /// The ordinary enemy-versus-Samus contact check, for the Baby's radius hitbox.
+    /// A Samus whose body is an attack has her invincibility cleared and proceeds; otherwise an
     /// invincible Samus is not touched. Each axis then requires
-    /// <c>|delta| - SamusRadius &lt; enemy radius</c> (a delta inside Samus's own radius
-    /// always passes), which is strict, unlike <c>$A9:EF06</c>.
+    /// <c>|delta| - Samus's radius &lt; enemy radius</c> (a delta inside Samus's own radius
+    /// always passes), which is strict, unlike the rectangle check other actors use.
     /// </summary>
     private bool TouchesSamus(SamusState samus)
     {
-        if (samus.HorizontalSpeed.ContactDamageIndex != SamusContactDamageIndex.None)
-            samus.InvincibilityTimer = NativeCountdown.Start(0);
+        if (samus.HorizontalSpeed.BodyAttack != SamusBodyAttack.None)
+            samus.InvincibilityTimer = WrappingCountdown.Start(0);
         else if (!samus.InvincibilityTimer.IsZero)
             return false;
-        return AxisTouches(samus.Position.X.Whole, Position.X.Whole, samus.Kinematics.Radius.X, XHitboxRadius) &&
-            AxisTouches(samus.Position.Y.Whole, Position.Y.Whole, samus.Kinematics.Radius.Y, YHitboxRadius);
+        return AxisTouches(samus.Position.X.Whole, SignedPlace.X, samus.Kinematics.Radius.X, XHitboxRadius) &&
+            AxisTouches(samus.Position.Y.Whole, SignedPlace.Y, samus.Kinematics.Radius.Y, YHitboxRadius);
 
-        static bool AxisTouches(ushort samusPosition, ushort enemyPosition, ushort samusRadius, ushort enemyRadius)
+        static bool AxisTouches(int samusPosition, int enemyPosition, int samusRadius, int enemyRadius)
         {
-            int distance = Math.Abs(unchecked((short)(samusPosition - enemyPosition)));
+            int distance = Math.Abs(samusPosition - enemyPosition);
             return distance < samusRadius || distance - samusRadius < enemyRadius;
         }
     }
 
-    /// <summary>Uses the Baby's 36-pixel radii and inclusive native rectangle overlap for route targets.</summary>
+    /// <summary>Uses the Baby's hitbox radii and inclusive rectangle overlap for route targets.</summary>
     private bool CollidesWithRectangle(
         Position16<RoomPixels> center,
         Extent16<RoomPixels> rectangleRadius)
     {
-        // `$A9:EF06` adds both radii and one, then rejects `abs(delta) >= sum+1`.
-        // In the normal room-coordinate domain that is equivalently `abs(delta) <= sum`.
-        int xDistance = Math.Abs(unchecked((short)(center.X - Position.X.Whole)));
+        // The rectangles touch when, on each axis, the distance between their centres is at most their radii added.
+        int xDistance = Math.Abs(center.X - SignedPlace.X);
         if (xDistance > rectangleRadius.X + XHitboxRadius)
             return false;
-        int yDistance = Math.Abs(unchecked((short)(center.Y - Position.Y.Whole)));
+        int yDistance = Math.Abs(center.Y - SignedPlace.Y);
         return yDistance <= rectangleRadius.Y + YHitboxRadius;
     }
 
-    /// <summary>Accelerates toward a target using native axis helpers and the offscreen wrong-way X correction.</summary>
+    /// <summary>Accelerates toward a target axis by axis, with the offscreen wrong-way X correction.</summary>
     private void GraduallyAccelerateTowardsPoint(
         Position16<RoomPixels> target,
-        ushort accelerationDivisor,
-        ushort wrongWayOffScreenXSpeed,
-        Position16<RoomPixels> layer1)
+        int accelerationDivisor,
+        SignedEightEight wrongWayOffScreenXSpeed,
+        Position16<RoomPixels> cameraPosition)
     {
-        byte divisor = checked((byte)accelerationDivisor);
-        Velocity = Velocity.WithX(new SnesSignedEightEight(BabyMetroidGradualAcceleration.AccelerateHorizontally(
-            Position.X.Whole, target.X, Velocity.X.RawValue, divisor, wrongWayOffScreenXSpeed,
-            () => IsVaguelyOffScreen(layer1))));
-        Velocity = Velocity.WithY(new SnesSignedEightEight(BabyMetroidGradualAcceleration.AccelerateVertically(
-            Position.Y.Whole, target.Y, Velocity.Y.RawValue, divisor)));
+        Velocity = Velocity.WithX(BabyMetroidGradualAcceleration.AccelerateHorizontally(
+            Position.X.Whole, target.X, Velocity.X, accelerationDivisor, wrongWayOffScreenXSpeed,
+            () => IsVaguelyOffScreen(cameraPosition)));
+        Velocity = Velocity.WithY(BabyMetroidGradualAcceleration.AccelerateVertically(
+            Position.Y.Whole, target.Y, Velocity.Y, accelerationDivisor));
     }
 
     /// <summary>Checks the generous signed camera rectangle used by the Baby's wrong-way movement recovery.</summary>
-    private bool IsVaguelyOffScreen(Position16<RoomPixels> layer1)
+    private bool IsVaguelyOffScreen(Position16<RoomPixels> cameraPosition)
     {
-        // This is the signed-branch sequence at `$A9:F57A`; its generous rectangle extends
-        // 16 pixels left/right and 96 pixels vertically beyond the ordinary 256x224 view.
-        if (unchecked((short)Position.Y.Whole) < 0)
+        // The Baby is off screen only outside a generous rectangle past the view's sides, above and below it
+        // (BabyMetroidFlightWindowDefinitions).
+        if (SignedPlace.Y < 0)
             return true;
-        short relativeY = unchecked((short)(Position.Y.Whole + 96 - layer1.Y));
-        if (relativeY is < 0 or >= 416)
+        int relativeY = SignedPlace.Y + BabyMetroidFlightWindowDefinitions.VerticalMargin - cameraPosition.Y;
+        if (relativeY is < 0 or >= BabyMetroidFlightWindowDefinitions.Height)
             return true;
-        if (unchecked((short)Position.X.Whole) < 0)
+        if (SignedPlace.X < 0)
             return true;
-        short relativeX = unchecked((short)(Position.X.Whole + 16 - layer1.X));
-        return relativeX is < 0 or >= 288;
+        int relativeX = SignedPlace.X + BabyMetroidFlightWindowDefinitions.HorizontalMargin - cameraPosition.X;
+        return relativeX is < 0 or >= BabyMetroidFlightWindowDefinitions.Width;
     }
 
     /// <summary>Predicts both axis crossings and reports arrival only when X and Y reach their targets together.</summary>
-    private bool AccelerateTowardsPoint(Position16<RoomPixels> target, ushort acceleration)
+    private bool AccelerateTowardsPoint(Position16<RoomPixels> target, SignedEightEight acceleration)
     {
-        // `$F5A6` counts axes whose next whole-pixel prediction reaches/crosses target,
-        // then shifts the count twice. Carry is set only for count two.
+        // The prediction counts axes whose next whole-pixel prediction reaches/crosses target,
+        // and reports arrival only when both axes count.
         bool reachedX = AccelerateTowardsXPosition(target.X, acceleration);
         bool reachedY = AccelerateTowardsYPosition(target.Y, acceleration);
         return reachedX && reachedY;
     }
 
-    /// <summary>Accelerates Y toward its target at at most five pixels per frame and zeroes velocity on crossing.</summary>
-    private bool AccelerateTowardsYPosition(ushort targetY, ushort acceleration)
+    /// <summary>Accelerates Y toward its target at no more than the approach's fastest speed and zeroes velocity on crossing.</summary>
+    private bool AccelerateTowardsYPosition(int targetY, SignedEightEight acceleration)
     {
-        short difference = unchecked((short)(Position.Y.Whole - targetY));
-        if (difference == 0)
-            return true;
+        BabyMetroidAxisApproach approach = Approach(SignedPlace.Y, targetY, Velocity.Y, acceleration, BabyMetroidOnTarget.Arrives);
+        Velocity = Velocity.WithY(approach.Speed);
+        return approach.Arrived;
+    }
+
+    /// <summary>
+    /// Accelerates X toward its target, leftward when it stands exactly on the target, and zeroes the velocity on crossing.
+    /// </summary>
+    private bool AccelerateTowardsXPosition(int targetX, SignedEightEight acceleration)
+    {
+        BabyMetroidAxisApproach approach = Approach(SignedPlace.X, targetX, Velocity.X, acceleration, BabyMetroidOnTarget.KeepsAccelerating);
+        Velocity = Velocity.WithX(approach.Speed);
+        return approach.Arrived;
+    }
+
+    /// <summary>
+    /// One axis of an approach: the speed along it gains <paramref name="acceleration"/> towards <paramref name="target"/>,
+    /// up to <see cref="BabyMetroidCutsceneFlightDefinitions.ApproachMaximumSpeed"/>, and the Baby has arrived, its speed
+    /// zeroed, once its next move would reach or cross the target. A Baby standing exactly on the target does as
+    /// <paramref name="onTarget"/> says: it has arrived, its speed kept, or it still accelerates towards the lesser side.
+    /// </summary>
+    private static BabyMetroidAxisApproach Approach(int place, int target, SignedEightEight speed, SignedEightEight acceleration,
+        BabyMetroidOnTarget onTarget)
+    {
+        int difference = place - target;
+        if (difference == 0 && onTarget == BabyMetroidOnTarget.Arrives)
+            return new(BabyMetroidAxisProgress.Arrived, speed);
 
         if (difference < 0)
         {
-            int velocity = Math.Min(Velocity.Y.SignedRawValue + acceleration, 1280);
-            Velocity = Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)velocity)));
-            ushort prediction = unchecked((ushort)(Position.Y.Whole + unchecked((sbyte)(SnesEightEight.WholeOf(Velocity.Y.RawValue)))));
-            if (unchecked((short)(prediction - targetY)) < 0)
-                return false;
+            speed = SignedEightEight.Min(speed + acceleration, BabyMetroidCutsceneFlightDefinitions.ApproachMaximumSpeed);
+            if (place + speed.WholePixels < target)
+                return new(BabyMetroidAxisProgress.Approaching, speed);
         }
         else
         {
-            int velocity = Math.Max(Velocity.Y.SignedRawValue - acceleration, -1280);
-            Velocity = Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)velocity)));
-            ushort prediction = unchecked((ushort)(Position.Y.Whole + unchecked((sbyte)(SnesEightEight.WholeOf(Velocity.Y.RawValue)))));
-            short predictedDifference = unchecked((short)(prediction - targetY));
-            if (predictedDifference > 0)
-                return false;
+            speed = SignedEightEight.Max(speed - acceleration, -BabyMetroidCutsceneFlightDefinitions.ApproachMaximumSpeed);
+            if (place + speed.WholePixels - target > 0)
+                return new(BabyMetroidAxisProgress.Approaching, speed);
         }
 
-        Velocity = Velocity.WithY(default);
-        return true;
+        return new(BabyMetroidAxisProgress.Arrived, default);
     }
 
-    /// <summary>Accelerates X toward its target with native equality choosing the left branch and zeroes velocity on crossing.</summary>
-    private bool AccelerateTowardsXPosition(ushort targetX, ushort acceleration)
-    {
-        short difference = unchecked((short)(Position.X.Whole - targetX));
-        if (difference < 0)
-        {
-            int velocity = Math.Min(Velocity.X.SignedRawValue + acceleration, 1280);
-            Velocity = Velocity.WithX(new SnesSignedEightEight(unchecked((ushort)velocity)));
-            ushort prediction = unchecked((ushort)(Position.X.Whole + unchecked((sbyte)(SnesEightEight.WholeOf(Velocity.X.RawValue)))));
-            if (unchecked((short)(prediction - targetX)) < 0)
-                return false;
-        }
-        else
-        {
-            // Native deliberately sends exact equality through the left branch; unlike Y,
-            // there is no BEQ before BPL at `$A9:F619-$F61B`.
-            int velocity = Math.Max(Velocity.X.SignedRawValue - acceleration, -1280);
-            Velocity = Velocity.WithX(new SnesSignedEightEight(unchecked((ushort)velocity)));
-            ushort prediction = unchecked((ushort)(Position.X.Whole + unchecked((sbyte)(SnesEightEight.WholeOf(Velocity.X.RawValue)))));
-            short predictedDifference = unchecked((short)(prediction - targetX));
-            if (predictedDifference > 0)
-                return false;
-        }
-
-        Velocity = Velocity.WithX(default);
-        return true;
-    }
-
-    /// <summary>The 4x4 half-extent rectangle every route and staging target is tested with.</summary>
-    private static Extent16<RoomPixels> TargetRadius => new(4, 4);
 }
 

@@ -1,5 +1,4 @@
-﻿using SuperMetroid.Core.Bosses.Artwork;
-using SuperMetroid.Core.Bosses.MotherBrain;
+using SuperMetroid.Core.Rooms.Scrolling;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Fx;
@@ -12,9 +11,9 @@ namespace SuperMetroid.Core.Bosses.Kraid;
 internal sealed record KraidRiseDependencies
 {
     /// <summary>The enemy pass's results, which this behavior writes.</summary>
-    public required BossFrameResultBuilder FrameResults { get; init; }
+    public required EnemyPassEvents PassEvents { get; init; }
 
-    /// <summary>Room scratch memory, services, and tilemap state used throughout the Kraid fight.</summary>
+    /// <summary>Room services used throughout the Kraid fight.</summary>
     public required EnemyRoomBinding Room { get; init; }
 
     /// <summary>Owns rocks, lint, and other fight projectiles.</summary>
@@ -23,27 +22,25 @@ internal sealed record KraidRiseDependencies
     /// <summary>Publishes arena shake during growth, death, and heavy movement.</summary>
     public required RoomEarthquake Earthquake { get; init; }
 
-    /// <summary>Provides the native body and seven part slots.</summary>
-    public required EnemySlotTable SlotTable { get; init; }
+    /// <summary>The room's enemy places, where his body finds his other parts as his room lists them (#2554).</summary>
+    public required EnemyPlaces Places { get; init; }
 
-    /// <summary>Applies Kraid palettes, background tiles, and OAM presentation.</summary>
+    /// <summary>Applies Kraid's colours, background pictures, and sprite presentation.</summary>
     public required EnemyPresentation Presentation { get; init; }
 
-    /// <summary>Coordinates Zebetite behavior registered alongside Kraid's room actors.</summary>
-    public required ZebetiteBehavior ZebetiteBehavior { get; init; }
+    /// <summary>The room camera's distance mode, which the fight requests.</summary>
+    public required RoomCameraDistance CameraDistance { get; init; }
 
-    /// <summary>Kraid's BG2 body layer: his working map composed from the installed artwork and the tilemap of the frame he shows.</summary>
-    public required KraidBodyLayer BodyLayer { get; init; }
 
-    /// <summary>Kraid's state and part lookups, part programs, function timer, random numbers and the sound he last requested.</summary>
+    /// <summary>Kraid's state and part lookups, part animations, phase waits, random numbers and the sound he last requested.</summary>
     public required KraidEncounterAccess Access { get; init; }
 
-    /// <summary>Kraid's room background: its fade, color transitions, top and bottom tilemap transfers and the ceiling rocks.</summary>
+    /// <summary>Kraid's room background: its fade, color transitions and the ceiling rocks.</summary>
     public required KraidBackground Background { get; init; }
 
-    /// <summary>Kraid's head: the mouth-open attack and reaction, the eye glow and the health palettes.</summary>
-    public required KraidHead Head { get; init; }
+    /// <summary>The body layer Kraid draws himself, which the room shows (#2194).</summary>
+    public required KraidBodyLayer BodyLayer { get; init; }
 
-    /// <summary>The session's installed boss artwork.</summary>
-    public required BossArtworkBinding BossArtwork { get; init; }
+    /// <summary>Kraid's head: the mouth-open attack and reaction, the eye glow and the health colours.</summary>
+    public required KraidHead Head { get; init; }
 }

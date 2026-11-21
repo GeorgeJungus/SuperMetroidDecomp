@@ -1,19 +1,24 @@
 namespace SuperMetroid.Core.Fx;
 
-using SuperMetroid.Core.Progression;
+using SuperMetroid.Core.Audio;
+using SuperMetroid.AssetExtraction.Samus;
 
-/// <summary>Verification access to <see cref="RoomPaletteFxSystem"/> members production does not use.</summary>
+/// <summary>Verification access to <see cref="ColourEffectSystem"/> members production does not use.</summary>
 internal static class RoomPaletteFxSystemAccess
 {
     /// <summary>Builds room palette FX from an explicit FX record.</summary>
-    extension(RoomPaletteFxSystem)
+    extension(ColourEffectSystem)
     {
-        /// <summary>Builds room palette FX from an explicit FX record through the normal room palette-object path.</summary>
-        internal static RoomPaletteFxSystem ForDefinition(PaletteFxSessionState session, RoomFxRecordDefinition definition,
-            AreaId area, ushort equippedItems, bool areaMiniBossDefeated)
+        /// <summary>
+        /// Builds room palette FX from an explicit FX record through the normal room palette-object path, its sounds joining a
+        /// check's own audio requests, as a runtime binds its update's (#2057).
+        /// </summary>
+        internal static ColourEffectSystem ForDefinition(ColourEffectSessionState session, RoomEffectDefinition definition,
+            ushort equippedItems, bool areaMiniBossDefeated)
         {
             Ensure.NotNull(definition);
-            return RoomPaletteFxSystem.ForRecord(session, null, definition.Door, area, (SamusEquipmentFlags)equippedItems, areaMiniBossDefeated, (RoomFxRecordDefinition?)(definition));
+            ColourEffectSystem system = ColourEffectSystem.ForEffect(session, null, null, SamusEquipmentWordCodec.FromEquipmentWord(equippedItems), areaMiniBossDefeated, (RoomEffectDefinition?)(definition), SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone());
+            return system;
         }
     }
 }

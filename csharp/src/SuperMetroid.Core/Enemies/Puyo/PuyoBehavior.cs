@@ -1,5 +1,3 @@
-﻿using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Puyo.Artwork;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Enemies.Artwork;
@@ -7,431 +5,340 @@ using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Enemies.Puyo;
 
-/// <summary>The Puyo species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>The Puyo species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class PuyoBehavior : IEnemySpecies, IEnemyEntityFactory
+internal sealed class PuyoBehavior : IEnemySpecies, IEnemySpawnFactory<PuyoSpawnSettings>
 {
+    /// <summary>Whether a hop is one of the three ordinary hops that proximity and chance choose between.</summary>
+    private static bool IsNormalHop(PuyoHopType type) => PuyoHopDefinitions.NormalHops.Contains(type);
+
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Puyo];
 
     /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new PuyoEntity(this, slot, common);
+    public EnemyOccupant Create(RoomEnemyOccupant occupant, PuyoSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) => EnemyOccupant.Running(new PuyoEntity(this, occupant, place, common, settings));
 
     /// <summary>Supplies the shared room RNG used when choosing Puyo hop type and bounce height.</summary>
     private readonly EnemyRoomBinding _room;
     /// <summary>Resolves the room collisions that reverse, land or drop an airborne Puyo.</summary>
     private readonly EnemyTerrain _terrain;
+    /// <summary>Whether a rising Puyo that strikes a ceiling turns back on its next hop.</summary>
+    private readonly PuyoCeilingTurnFromLastDraw _ceilingTurn;
 
-    /// <summary>Binds Puyo hop decisions to room randomness and terrain collision.</summary>
-    internal PuyoBehavior(EnemyRoomBinding room, EnemyTerrain terrain)
+    /// <summary>Binds Puyo hop decisions to room randomness, terrain collision and the ceiling strike's turn.</summary>
+    internal PuyoBehavior(EnemyRoomBinding room, EnemyTerrain terrain, PuyoCeilingTurnFromLastDraw ceilingTurn)
     {
         _room = room;
         _terrain = terrain;
+        _ceilingTurn = ceilingTurn;
     }
 
-    /// <summary>Bytes per native whole/fraction quadratic-speed record.</summary>
-    private const int QuadraticSpeedRecordSize = 8;
-    /// <summary>Upper bound applied to the airborne speed-table index.</summary>
-    private const ushort MaximumPuyoYSpeedTableIndex = 16384;
-
-    /// <summary>Ports <c>InitAI_Puyo</c> at $A2:9A3F.</summary>
-    internal static void InitializePuyo(RoomEnemySlot slot)
+    /// <summary>Initializes the Puyo.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static PuyoEnemyState InitializePuyo(PuyoSpawnSettings puyoSpawnSettings, RoomEnemyPlace place)
     {
-        // The native initializer writes the common empty map and clears Enemy.var0 before
-        // installing the fast grounded list. Enemy.var0 is not one of the six exposed
-        // per-family variable words; no later Puyo routine reads it.
-        slot.Frame = EnemyFrameId.Empty;
+        // The setup shows the common empty frame before starting the fast grounded animation.
+        place.Frame = EnemyFrameId.PointAtOrigin;
 
-        var state = new PuyoEnemyState
+        var state = new PuyoEnemyState(PuyoAction.Grounded)
         {
-            YSpeedTableIndex = 0,
-            HopCooldownTimer = NativeCountdown.FromRaw(checked((ushort)slot.Spawn.Population.Parameter1)),
-            Function = PuyoEnemyFunction.Grounded,
-            // InitAI never writes the airborne function or the inactive extended words. The room loader's
-            // cleared enemy allocation therefore leaves them empty until InitiateHop owns
-            // them; do not pre-populate plausible values the cartridge has not written.
-            AirborneFunction = null,
-            HopRecord = 0,
+            YSpeedCurvePlace = QuadraticSpeedCurvePlace.Start,
+            HopCooldownTimer = UpdateCountdown.For(puyoSpawnSettings.HopCooldown + EnemyWaitDefinitions.RunOutUpdate),
+            CurrentHop = PuyoHopType.NormalSmall,
             HopType = PuyoHopType.NormalSmall,
-            HoppingAnimationActive = false,
-            Direction = PuyoDirection.Right,
-            Falling = false,
-            InvertDirection = false,
-            InvertedDirection = PuyoDirection.Right,
-            InitialYSpeedTableIndexThreeQuarters = 0,
-            InitialYSpeedTableIndexHalf = 0,
+            Direction = HorizontalDirection.Right,
+            InitialYSpeedCurvePlaceThreeQuarters = QuadraticSpeedCurvePlace.Start,
+            InitialYSpeedCurvePlaceHalf = QuadraticSpeedCurvePlace.Start,
         };
-        slot.SetSpeciesState(state, state.ClearWithRecord);
-        SetPuyoProgram(slot, state, PuyoProgram.GroundedFast);
+        SetPuyoAnimation(place, state, PuyoSegment.GroundedFast);
+        return state;
     }
 
-    /// <summary>Ports <c>MainAI_Puyo</c> and its indirect top-level dispatch.</summary>
+    /// <summary>Runs a Puyo for one update and its top-level actions.</summary>
     private void RunPuyoMain(
-        RoomEnemySlot slot,
+        PuyoSpawnSettings puyoSpawnSettings, RoomEnemyPlace place,
         PuyoEnemyState state,
-        SamusState? samus,
-        RoomLevelData? level)
+        SamusState samus,
+        RoomLevelData level)
     {
-        if (samus is null)
-            throw new InvalidOperationException("Puyo AI requires the active Samus actor.");
-        if (level is null)
-            throw new InvalidOperationException("Puyo movement requires decoded room collision data.");
-
-        switch (state.Function)
+        switch (state.Action)
         {
-            case PuyoEnemyFunction.Grounded:
-                RunGroundedPuyo(slot, state, samus);
+            case PuyoAction.Grounded:
+                RunGroundedPuyo(puyoSpawnSettings, place, state, samus);
                 return;
-            case PuyoEnemyFunction.Airborne:
-                RunAirbornePuyo(slot, state, level);
+            case PuyoAction.Rising or PuyoAction.Falling:
+                RunAirbornePuyo(place, state, level);
                 return;
             default:
                 throw new InvalidDataException(
-                    $"Puyo function {state.Function?.ToString() ?? "none"} is not translated.");
+                    $"Puyo has no behaviour for action {state.Action}.");
         }
     }
 
-    /// <summary>Ports <c>Function_Puyo_Grounded</c> at $A2:9B65.</summary>
-    private void RunGroundedPuyo(RoomEnemySlot slot, PuyoEnemyState state, SamusState samus)
+    /// <summary>Runs the grounded Puyo.</summary>
+    private void RunGroundedPuyo(PuyoSpawnSettings puyoSpawnSettings, RoomEnemyPlace place, PuyoEnemyState state, SamusState samus)
     {
-        // DEC followed by BPL means a zero cooldown waits one frame and then wraps to FFFF
-        // before hopping. This is not equivalent to a conventional "if timer != 0" test.
-        state.HopCooldownTimer = state.HopCooldownTimer.Decrement().Remaining;
-        if (!EnemyMath.IsNegative16(state.HopCooldownTimer.RawValue))
+        // A placement's cooldown of N keeps the Puyo grounded for N updates and it hops on the next, so a zero cooldown hops
+        // at once.
+        if (!state.HopCooldownTimer.Step())
             return;
 
-        state.Function = PuyoEnemyFunction.Airborne;
-        state.HopCooldownTimer = NativeCountdown.FromRaw(checked((ushort)slot.Spawn.Population.Parameter1));
-        state.HoppingAnimationActive = true;
-        InitiatePuyoHop(slot, state, samus);
+        // Every hop starts rising.
+        state.Action = PuyoAction.Rising;
+        state.HopCooldownTimer = UpdateCountdown.For(puyoSpawnSettings.HopCooldown + EnemyWaitDefinitions.RunOutUpdate);
+        InitiatePuyoHop(puyoSpawnSettings, place, state, samus);
     }
 
-    /// <summary>Ports <c>InitiateHop</c>, <c>ChooseHopType</c>, and their random selection.</summary>
-    private void InitiatePuyoHop(RoomEnemySlot slot, PuyoEnemyState state, SamusState samus)
+    /// <summary>Starts a hop: chooses the hop type and its random selection.</summary>
+    private void InitiatePuyoHop(PuyoSpawnSettings puyoSpawnSettings, RoomEnemyPlace place, PuyoEnemyState state, SamusState samus)
     {
-        // Normal follow-up hops are promoted from type zero to type one when Samus is
-        // strictly inside parameter-two's horizontal radius. Giant/dropping/dropped types
+        // Normal follow-up hops are promoted from the small hop to the big one when Samus is
+        // strictly inside its horizontal hop distance. Giant/dropping/dropped types
         // deliberately bypass this proximity rewrite.
-        if ((ushort)state.HopType < (ushort)PuyoHopType.Giant)
+        if (IsNormalHop(state.HopType))
         {
-            int distance = Math.Abs(unchecked((short)(samus.Position.X.Whole - slot.Position.X.Whole)));
-            state.HopType = distance < slot.Spawn.Population.Parameter2
+            int distance = Math.Abs(samus.Position.X.Whole - place.Position.X.Whole);
+            state.HopType = distance < puyoSpawnSettings.HopDistance
                 ? PuyoHopType.NormalBig
                 : PuyoHopType.NormalSmall;
         }
 
-        // Aim toward Samus unless the preceding terrain collision latched the opposite
-        // direction. Equality follows the cartridge's BPL path and therefore aims right.
-        PuyoDirection direction = unchecked((short)(samus.Position.X.Whole - slot.Position.X.Whole)) < 0
-            ? PuyoDirection.Left
-            : PuyoDirection.Right;
-        if (state.InvertDirection)
-            direction = state.InvertedDirection;
-        state.Direction = direction;
-        state.InvertDirection = false;
+        // Aim toward Samus unless the terrain collision before turned the Puyo back; a Puyo level with Samus aims
+        // right.
+        HorizontalDirection towardSamus = samus.Position.X.Whole < place.Position.X.Whole
+            ? HorizontalDirection.Left
+            : HorizontalDirection.Right;
+        state.Direction = state.TurnBack ?? towardSamus;
+        state.TurnBack = null;
 
-        // Types three and above ignore this value but still advance the seed, an observable
+        // The giant hop, the drop and the dropped bounces ignore this sample but still advance the seed, an observable
         // side effect shared with every other random enemy in the room.
-        ushort randomChoice = NextPuyoRandom0To7(slot);
-        int hopType = (ushort)state.HopType;
-        if (hopType < 3)
+        int sample = _room.Random.Generate();
+        if (IsNormalHop(state.HopType))
         {
-            if (hopType == 0)
-                randomChoice &= 1;
-            if (randomChoice >= 2)
-                randomChoice = 2;
-            hopType = randomChoice;
-            state.HopType = (PuyoHopType)hopType;
+            WeightedRandomChoice<PuyoHopType> nextHop = state.HopType == PuyoHopType.NormalSmall
+                ? PuyoHopDefinitions.HopAfterSmallHop
+                : PuyoHopDefinitions.HopAfterLargerHop;
+            state.HopType = nextHop.Choose(sample, advancedBy: place.FrameCounter);
         }
 
-        state.HopRecord = hopType;
-        state.AirborneFunction = Hop(state).Function;
+        state.CurrentHop = state.HopType;
+        state.AirborneMovement = Hop(state).Movement;
         CalculateInitialPuyoHopSpeed(state);
     }
 
-    /// <summary>Ports the integration loop at $A2:9B1A without simplifying its odd units.</summary>
-    internal static void CalculateInitialPuyoHopSpeed(PuyoEnemyState state)
+    /// <summary>
+    /// Finds where the hop's rise starts on the speed curve: stepping from the curve's start by the hop's launch search step,
+    /// the first place at which the coarse speeds (<see cref="QuadraticCurveSpeed"/>) of the places passed sum past the hop's
+    /// height. The rise's half and three-quarter places, which pace its poses, are shares of that place. A search that steps
+    /// nowhere is refused, and one that runs off the curve fails when its speed is read.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The hop's search steps nowhere or runs off the curve.</exception>
+    private static void CalculateInitialPuyoHopSpeed(PuyoEnemyState state)
     {
-        ushort timeAccumulator = 0;
-        ushort distanceAccumulator = 0;
         PuyoHopDefinition hop = Hop(state);
-        ushort xSpeed = hop.XSpeed;
-        ushort swappedJumpHeight = SnesLittleEndian.SwapBytes(hop.Height);
-
-        for (int guard = 0; guard <= ushort.MaxValue; guard++)
+        if (hop.LaunchSearchStep <= QuadraticSpeedCurvePlace.Start)
+            throw new InvalidDataException($"Puyo hop {state.CurrentHop} has no launch search step.");
+        SignedSixteenSixteen height = SignedSixteenSixteen.FromWholePixels(hop.JumpHeight);
+        QuadraticSpeedCurvePlace place = QuadraticSpeedCurvePlace.Start;
+        SignedSixteenSixteen risen = SignedSixteenSixteen.Zero;
+        do
         {
-            timeAccumulator = unchecked((ushort)(timeAccumulator + xSpeed));
-            int speedRow = (SnesLittleEndian.HighByte(timeAccumulator)) * QuadraticSpeedRecordSize;
-
-            // The cartridge intentionally reads a word at table+1: the high byte of the
-            // fractional speed followed by the low byte of the whole speed. Accumulating
-            // that misaligned value produces an 8.8 distance estimate used only to find
-            // the initial curve index.
-            distanceAccumulator = unchecked((ushort)(distanceAccumulator +
-                EnemyQuadraticSpeedDefinitions.ReadWord(speedRow + 1)));
-            if (!EnemyMath.IsNegative16(unchecked((ushort)(swappedJumpHeight - distanceAccumulator))))
-                continue;
-
-            state.YSpeedTableIndex = timeAccumulator;
-            state.Falling = false;
-            state.InitialYSpeedTableIndexHalf = timeAccumulator >> 1;
-            state.InitialYSpeedTableIndexThreeQuarters = (timeAccumulator >> 2) + state.InitialYSpeedTableIndexHalf;
-            return;
+            place += hop.LaunchSearchStep;
+            risen += place.Speed.CoarseRise;
         }
+        while (risen <= height);
 
-        throw new InvalidDataException(
-            $"Puyo hop record {state.HopRecord} never reached " +
-            "its ROM jump-height threshold.");
+        state.YSpeedCurvePlace = place;
+        state.InitialYSpeedCurvePlaceHalf = place.DividedBy(2);
+        state.InitialYSpeedCurvePlaceThreeQuarters = place.DividedBy(4) + state.InitialYSpeedCurvePlaceHalf;
     }
 
-    /// <summary>The hop-table record <paramref name="state"/> has selected.</summary>
-    private static PuyoHopDefinition Hop(PuyoEnemyState state) =>
-        PuyoHopDefinitions.FromByteIndex(checked((ushort)(state.HopRecord * PuyoHopDefinitions.RecordSize)));
+    /// <summary>The definition of the hop <paramref name="state"/> is making.</summary>
+    private static PuyoHopDefinition Hop(PuyoEnemyState state) => PuyoHopDefinitions.Hops[state.CurrentHop];
 
-    /// <summary>Ports the indirect airborne dispatcher at $A2:9B81.</summary>
+    /// <summary>Runs the airborne step.</summary>
     private void RunAirbornePuyo(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         PuyoEnemyState state,
         RoomLevelData level)
     {
-        switch (state.AirborneFunction)
+        switch (state.AirborneMovement)
         {
-            case PuyoAirborneFunction.NormalShortHop:
+            case PuyoAirborneMovement.NormalShortHop:
                 RunNormalPuyoHop(
-                    slot,
+                    place,
                     state,
                     level,
-                    PuyoProgram.GroundedSlow);
+                    PuyoSegment.GroundedSlow);
                 return;
-            case PuyoAirborneFunction.NormalBigHop:
+            case PuyoAirborneMovement.NormalBigHop:
                 RunNormalPuyoHop(
-                    slot,
+                    place,
                     state,
                     level,
-                    PuyoProgram.GroundedMedium);
+                    PuyoSegment.GroundedMedium);
                 return;
-            case PuyoAirborneFunction.NormalLongHop:
+            case PuyoAirborneMovement.NormalLongHop:
                 RunNormalPuyoHop(
-                    slot,
+                    place,
                     state,
                     level,
-                    PuyoProgram.GroundedFast);
+                    PuyoSegment.GroundedFast);
                 return;
-            case PuyoAirborneFunction.GiantHop:
-                RunGiantPuyoHop(slot, state, level);
+            case PuyoAirborneMovement.GiantHop:
+                RunGiantPuyoHop(place, state, level);
                 return;
-            case PuyoAirborneFunction.Dropping:
-                RunDroppingPuyo(slot, state, level);
+            case PuyoAirborneMovement.Dropping:
+                RunDroppingPuyo(place, state, level);
                 return;
-            case PuyoAirborneFunction.Dropped:
-                RunDroppedPuyo(slot, state, level);
+            case PuyoAirborneMovement.Dropped:
+                RunDroppedPuyo(place, state, level);
                 return;
             default:
                 throw new InvalidDataException(
-                    $"Puyo airborne function {state.AirborneFunction?.ToString() ?? "none"} " +
-                    "is not translated.");
+                    $"Puyo has no behaviour for airborne movement {state.AirborneMovement}.");
         }
     }
 
-    /// <summary>Ports the common body of short, big, and nominally-unused long hops.</summary>
+    /// <summary>Runs a short, big or long hop, which lands into the grounded animation the hop names.</summary>
     private void RunNormalPuyoHop(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         PuyoEnemyState state,
         RoomLevelData level,
-        PuyoProgram landingProgram)
+        PuyoSegment landingSegment)
     {
-        MovePuyo(slot, state, level);
-        if (!state.InvertDirection && state.HoppingAnimationActive)
+        if (!MovePuyo(place, state, level))
             return;
 
-        state.HoppingAnimationActive = false;
-        SetPuyoProgram(slot, state, landingProgram);
+        SetPuyoAnimation(place, state, landingSegment);
     }
 
-    /// <summary>Ports <c>Function_Puyo_Airborne_GiantHop</c> at $A2:9D6B.</summary>
-    private void RunGiantPuyoHop(RoomEnemySlot slot, PuyoEnemyState state, RoomLevelData level)
+    /// <summary>Runs the Puyo's giant airborne hop.</summary>
+    private void RunGiantPuyoHop(RoomEnemyPlace place, PuyoEnemyState state, RoomLevelData level)
     {
-        MovePuyo(slot, state, level);
-        if (!state.InvertDirection && state.HoppingAnimationActive)
+        if (!MovePuyo(place, state, level))
             return;
 
-        // A normal landing returns giant hops to type zero. A wall/ceiling collision takes
-        // the native branch around these two writes, leaving type four's dropping recovery.
-        if (!state.InvertDirection)
+        // A normal landing returns a giant hop to the small hop. A wall or ceiling collision that turns the Puyo back
+        // leaves it dropping instead, its hop and its airborne behaviour the drop's. The game decides by the turn-back
+        // request, not by the terrain the hop met (#2560): a ceiling strike that does not turn the Puyo back grounds the
+        // giant hop as a landing does, so the request is what the step reads.
+        if (state.TurnBack is null)
         {
             state.HopType = PuyoHopType.NormalSmall;
-            state.Function = PuyoEnemyFunction.Grounded;
+            state.Action = PuyoAction.Grounded;
         }
 
-        state.HoppingAnimationActive = false;
-        SetPuyoProgram(slot, state, PuyoProgram.GroundedSlow);
-    }
-
-    /// <summary>Ports the constant-speed collision fall at $A2:9D98.</summary>
-    private void RunDroppingPuyo(RoomEnemySlot slot, PuyoEnemyState state, RoomLevelData level)
-    {
-        ushort packed = Hop(state).YIndexDelta;
-        int displacement = SnesSixteenSixteen.FromEightEight(packed);
-        if (!_terrain.MoveEnemyVertically(level, slot, displacement))
-            return;
-
-        // $A2:9DB6 picks one of the two dropped bounce heights from the same 0..7 value.
-        state.HopType = (NextPuyoRandom0To7(slot) & 1) == 0
-            ? PuyoHopType.DroppedSmall
-            : PuyoHopType.DroppedBig;
-        state.Function = PuyoEnemyFunction.Grounded;
+        SetPuyoAnimation(place, state, PuyoSegment.GroundedSlow);
     }
 
     /// <summary>
-    /// <c>GetRandomNumber0_7</c> ($A2:9B06): generates a random number, then adds the
-    /// enemy's frame counter before keeping the low three bits.
+    /// Runs the constant-speed fall: at the drop speed of the hop the Puyo last launched, which a wall or ceiling cut short
+    /// (#1820).
     /// </summary>
-    private ushort NextPuyoRandom0To7(RoomEnemySlot slot) =>
-        unchecked((ushort)((_room.Random.Generate() + slot.FrameCounter) & 7));
-
-    /// <summary>Ports the post-drop bounce wrapper at $A2:9DCD.</summary>
-    private void RunDroppedPuyo(RoomEnemySlot slot, PuyoEnemyState state, RoomLevelData level)
+    private void RunDroppingPuyo(RoomEnemyPlace place, PuyoEnemyState state, RoomLevelData level)
     {
-        MovePuyo(slot, state, level);
-        if (state.HoppingAnimationActive)
+        if (!_terrain.MoveEnemyVertically(level, place, Hop(state).DropSpeed))
+            return;
+
+        // The bounce picks one of the two dropped bounce heights from the same advanced hop roll.
+        state.HopType = PuyoHopDefinitions.BigDroppedBounce.IsTakenBy(_room.Random.Generate(), advancedBy: place.FrameCounter)
+            ? PuyoHopType.DroppedBig
+            : PuyoHopType.DroppedSmall;
+        state.Action = PuyoAction.Grounded;
+    }
+
+    /// <summary>Runs the bounce after the drop.</summary>
+    private void RunDroppedPuyo(RoomEnemyPlace place, PuyoEnemyState state, RoomLevelData level)
+    {
+        if (!MovePuyo(place, state, level))
             return;
 
         state.HopType = PuyoHopType.Giant;
-        state.Function = PuyoEnemyFunction.Grounded;
-        SetPuyoProgram(slot, state, PuyoProgram.GroundedSlow);
+        state.Action = PuyoAction.Grounded;
+        SetPuyoAnimation(place, state, PuyoSegment.GroundedSlow);
     }
 
-    /// <summary>Ports <c>PuyoMovement</c> at $A2:9B88.</summary>
-    private void MovePuyo(RoomEnemySlot slot, PuyoEnemyState state, RoomLevelData level)
+    /// <summary>
+    /// Moves the airborne Puyo one update along its hop, and whether the hop met terrain (#2450): a landing grounds it, and
+    /// a ceiling or a wall starts its drop. Until it meets terrain it keeps its hopping poses.
+    /// </summary>
+    private bool MovePuyo(RoomEnemyPlace place, PuyoEnemyState state, RoomLevelData level)
     {
-        int cappedIndex = Math.Min(state.YSpeedTableIndex, MaximumPuyoYSpeedTableIndex);
-        int speedRow = SnesEightEight.WholeOf(cappedIndex) * QuadraticSpeedRecordSize;
-        int verticalOffset = state.Falling ? 0 : 4;
-        int verticalDisplacement = EnemyQuadraticSpeedDefinitions.ReadDisplacement(speedRow + verticalOffset);
-        bool verticalCollision = _terrain.MoveEnemyVertically(level, slot, verticalDisplacement);
+        QuadraticCurveSpeed curveSpeed = QuadraticSpeedCurvePlace.Min(state.YSpeedCurvePlace, PuyoHopDefinitions.FastestSpeedPlace).Speed;
+        SignedSixteenSixteen verticalDisplacement = curveSpeed.Toward(state.Action == PuyoAction.Falling ? VerticalDirection.Down : VerticalDirection.Up);
+        bool verticalCollision = _terrain.MoveEnemyVertically(level, place, verticalDisplacement);
         if (verticalCollision)
         {
-            if (!state.Falling)
+            if (state.Action == PuyoAction.Rising)
             {
-                // $A2:9BBF copies the stale direct-page word at $01 into the invert flag.
-                // During gameplay HandleHUDTilemap_PausedAndRunning ($80:9BFE) leaves
-                // $00 = $9DD3 every frame, so the flag is set. Door transitions can leave
-                // other values before the first HUD pass of a room; those are treated as
-                // nonzero too, by decision, rather than modelling every scratch writer.
-                state.InvertDirection = true;
-                state.InvertedDirection = Opposite(state.Direction);
+                // Striking a ceiling while rising starts the drop; whether the next hop turns back is what the room's
+                // last draw and HUD redraw left (PuyoCeilingTurnFromLastDraw): always in an ordinary gameplay update.
+                state.TurnBack = _ceilingTurn.TurnsBack ? state.Direction.Reversed() : null;
                 state.HopType = PuyoHopType.Dropping;
-                state.AirborneFunction = PuyoAirborneFunction.Dropping;
-                state.HoppingAnimationActive = false;
+                state.AirborneMovement = PuyoAirborneMovement.Dropping;
             }
             else
             {
-                state.Function = PuyoEnemyFunction.Grounded;
-                state.HoppingAnimationActive = false;
+                state.Action = PuyoAction.Grounded;
             }
-            return;
+            return true;
         }
 
-        // Pose selection happens before the index changes, matching the five discrete
-        // squash/stretch thresholds in the ROM rather than interpolating sprite frames.
-        SetPuyoAirborneProgram(slot, state);
+        // The pose follows the curve place before this update's step moves it on: upright, tilted, or tilted far as the
+        // place passes half and three quarters of the place the rise started from.
+        SetPuyoAirborneAnimation(place, state);
 
-        state.StepAirborneIndex(Hop(state).YIndexDelta);
+        state.StepAirbornePlace(Hop(state).CurveStep);
 
-        // X speed is stored as 8.8, but NTSC $A2:9C29-9C32 moves by the whole byte only
-        // and zeroes the subspeed word; only the PAL build uses the fraction. The giant
-        // hop's $0140 therefore moves exactly one pixel per frame either way.
-        ushort xSpeed = Hop(state).XSpeed;
-        short whole = unchecked((short)(SnesEightEight.WholeOf(xSpeed)));
-        if (state.Direction == PuyoDirection.Left)
-            whole = unchecked((short)-whole);
-        int horizontalDisplacement = SnesSixteenSixteen.FromWhole(whole);
+        // The hop moves sideways by the whole pixels of its horizontal speed only, so the giant hop's one and a quarter
+        // moves exactly one pixel each update.
+        SignedSixteenSixteen horizontalDisplacement = SignedSixteenSixteen.FromWholePixels(Hop(state).XPixels.Toward(state.Direction));
 
         if (!_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(
                 level,
-                slot,
+                place,
                 horizontalDisplacement))
         {
-            return;
+            return false;
         }
 
-        state.InvertDirection = true;
-        state.InvertedDirection = Opposite(state.Direction);
-        state.HoppingAnimationActive = false;
+        state.TurnBack = state.Direction.Reversed();
         state.HopType = PuyoHopType.Dropping;
-        state.AirborneFunction = PuyoAirborneFunction.Dropping;
+        state.AirborneMovement = PuyoAirborneMovement.Dropping;
+        return true;
     }
 
-    /// <summary>Selects the rising/falling one-frame pose for the current curve index.</summary>
-    private static void SetPuyoAirborneProgram(RoomEnemySlot slot, PuyoEnemyState state)
+    /// <summary>Selects the rising/falling one-frame pose for the current curve place.</summary>
+    private static void SetPuyoAirborneAnimation(RoomEnemyPlace place, PuyoEnemyState state)
     {
-        PuyoProgram program;
-        if (!state.Falling)
-        {
-            if (state.Direction == PuyoDirection.Right)
-            {
-                program = state.YSpeedTableIndex >=
-                        state.InitialYSpeedTableIndexThreeQuarters
-                    ? PuyoProgram.RightFrame0LeftFrame4
-                    : state.YSpeedTableIndex >= state.InitialYSpeedTableIndexHalf
-                        ? PuyoProgram.RightFrame1LeftFrame3
-                        : PuyoProgram.Frame2;
-            }
-            else
-            {
-                program = state.YSpeedTableIndex >=
-                        state.InitialYSpeedTableIndexThreeQuarters
-                    ? PuyoProgram.RightFrame4LeftFrame0
-                    : state.YSpeedTableIndex >= state.InitialYSpeedTableIndexHalf
-                        ? PuyoProgram.RightFrame3LeftFrame1
-                        : PuyoProgram.Frame2;
-            }
-        }
-        else if (state.Direction == PuyoDirection.Right)
-        {
-            program = state.YSpeedTableIndex < state.InitialYSpeedTableIndexHalf
-                ? PuyoProgram.Frame2
-                : state.YSpeedTableIndex < state.InitialYSpeedTableIndexThreeQuarters
-                    ? PuyoProgram.RightFrame3LeftFrame1
-                    : PuyoProgram.RightFrame4LeftFrame0;
-        }
-        else
-        {
-            program = state.YSpeedTableIndex < state.InitialYSpeedTableIndexHalf
-                ? PuyoProgram.Frame2
-                : state.YSpeedTableIndex < state.InitialYSpeedTableIndexThreeQuarters
-                    ? PuyoProgram.RightFrame1LeftFrame3
-                    : PuyoProgram.RightFrame0LeftFrame4;
-        }
+        // A rising Puyo leans the way it hops and a falling one the other way, further the further its fall curve has run.
+        bool leansRight = (state.Action == PuyoAction.Rising) == (state.Direction == HorizontalDirection.Right);
+        PuyoSegment segment = state.YSpeedCurvePlace >= state.InitialYSpeedCurvePlaceThreeQuarters
+            ? leansRight ? PuyoSegment.TiltedFarRight : PuyoSegment.TiltedFarLeft
+            : state.YSpeedCurvePlace >= state.InitialYSpeedCurvePlaceHalf
+                ? leansRight ? PuyoSegment.TiltedRight : PuyoSegment.TiltedLeft
+                : PuyoSegment.Upright;
 
-        SetPuyoProgram(slot, state, program);
+        SetPuyoAnimation(place, state, segment);
     }
 
-    /// <summary>Flips the two-entry native direction domain after a terrain impact.</summary>
-    private static PuyoDirection Opposite(PuyoDirection direction) => direction switch
+    /// <summary>Starts a selected pose or hop animation on this update.</summary>
+    private static void SetPuyoAnimation(RoomEnemyPlace place, PuyoEnemyState state, PuyoSegment segment)
     {
-        PuyoDirection.Right => PuyoDirection.Left,
-        PuyoDirection.Left => PuyoDirection.Right,
-        _ => throw new InvalidDataException(
-            $"Puyo direction {(ushort)direction} is outside the two-entry ROM domain."),
-    };
-
-    /// <summary>Starts a selected pose or hop animation with a one-tick instruction countdown.</summary>
-    private static void SetPuyoProgram(RoomEnemySlot slot, PuyoEnemyState state, PuyoProgram program)
-    {
-        state.Program = AnimationProgramCursor<PuyoProgram>.Start(program);
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
+        state.Playback = EnemyAnimationPlayback.Start(place, PuyoAnimations.StartingWith(segment));
     }
 
     /// <summary>Advances Puyo's typed animation.</summary>
-    internal static void AdvancePuyoTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
-        EnemyProgramAnimation.Advance(slot, PuyoAnimations.Programs, PuyoFrameDefinitions.ShownFrames.Of,
-            static (PuyoEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor);
+    internal static void AdvancePuyoTypedAnimation(RoomEnemyPlace place, PuyoEnemyState puyoEnemyState) =>
+        EnemyAnimationPlayback.Advance(place, puyoEnemyState, PuyoAnimations.Segments,
+            static (PuyoEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback,
+            static (_, cue) => throw new InvalidOperationException($"Puyo's cue-free animation raised {cue}."));
 
-    /// <summary>Ports Puyo's main AI.</summary>
-    internal void RunPuyoMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
+    /// <summary>Runs Puyo's main AI.</summary>
+    internal void RunPuyoMainAi(PuyoSpawnSettings puyoSpawnSettings, RoomEnemyPlace place, PuyoEnemyState puyoEnemyState, IEnemyAiFrame frame)
     {
-        RunPuyoMain(slot, slot.RequireSpeciesState<PuyoEnemyState>(), frame.Samus, frame.Level);
+        RunPuyoMain(puyoSpawnSettings, place, puyoEnemyState, frame.Samus, frame.Level);
     }
 }

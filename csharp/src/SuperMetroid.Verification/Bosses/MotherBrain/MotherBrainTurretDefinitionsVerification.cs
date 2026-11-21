@@ -1,10 +1,12 @@
+using SuperMetroid.Core.Bosses;
+using SuperMetroid.TestSupport.MovieReplay;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Bosses.MotherBrain;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -13,141 +15,142 @@ using SuperMetroid.Core.World;
 internal static class MotherBrainTurretDefinitionsVerification
 {
     /// <summary>Exercises all twelve turret placements and eight bullet directions with source table reads forbidden.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Mother Brain turret definitions")]
-    internal static void VerifyMotherBrainTurretDefinitions(SuperMetroidAddressSpace rom)
+    internal static void VerifyMotherBrainTurretDefinitions(CartridgeImportAddressSpace rom)
     {
         var guarded = NewMotherBrainTurretReadGuard(rom);
 
+        // The cartridge numbered the turrets by their spawn order, which is the order of the typed list.
+        AssertEqual(12, MotherBrainTurretDefinitions.Turrets.Count, "Mother Brain has twelve turrets");
         for (ushort parameter = 0; parameter < 12; parameter++)
         {
-            MotherBrainTurretDefinition definition =
-                MotherBrainTurretDefinitions.ForTurret(parameter);
+            MotherBrainTurretDefinition definition = MotherBrainTurretDefinitions.Turrets[parameter];
             int wordOffset = parameter * 2;
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((0x86be89 + wordOffset)), definition.Position.X,
+            // $86:BEF9: each turret's eight allowed-direction bytes follow the previous turret's.
+            ushort policyRow = (ushort)(0xbef9 + parameter * 8);
+            AssertEqual(rom.ReadCartridgeWord((0x86be89 + wordOffset)), definition.Position.X,
                 $"Mother Brain turret X {parameter}");
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((0x86bea1 + wordOffset)), definition.Position.Y,
+            AssertEqual(rom.ReadCartridgeWord((0x86bea1 + wordOffset)), definition.Position.Y,
                 $"Mother Brain turret Y {parameter}");
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((0x86bec9 + wordOffset)),
-                definition.AllowedRotationPointer,
+            AssertEqual(rom.ReadCartridgeWord((0x86bec9 + wordOffset)),
+                policyRow,
                 $"Mother Brain turret rotation pointer {parameter}");
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((0x86bee1 + wordOffset)),
-                (ushort)definition.InitialDirection,
+            // The cartridge numbers a turret's directions by their place on the turret ring.
+            AssertEqual(rom.ReadCartridgeWord((0x86bee1 + wordOffset)),
+                (ushort)MotherBrainTurretDefinitions.Ring.PositionOf(definition.InitialDirection),
                 $"Mother Brain turret initial direction {parameter}");
 
             for (byte direction = 0; direction < 8; direction++)
             {
                 bool nativeAllowed = rom.ReadCartridgeByte(
-                    0x860000 | (definition.AllowedRotationPointer + direction)) != 0;
-                AssertEqual(nativeAllowed, MotherBrainTurretDefinitions.IsRotationAllowed(
-                    definition.AllowedRotationPointer,
-                    (MotherBrainTurretDirection)direction),
+                    0x860000 | (policyRow + direction)) != 0;
+                AssertEqual(nativeAllowed, MotherBrainTurrets.IsRotationAllowed(
+                    definition,
+                    MotherBrainTurretDefinitions.Ring.At(direction)),
                     $"Mother Brain turret allowed direction {parameter}/{direction}");
             }
 
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
             enemies.VerificationServices().NextRandom = () => 0;
-            enemies.MotherBrainBehavior.Body.SpawnMotherBrainTurret(parameter);
+            enemies.MotherBrainBehavior.Body.SpawnMotherBrainTurret(new MotherBrainEnemyState(enemies.Places.InUpdateOrder[0].BoundFor(EnemyDefinitionId.MotherBrainBody), enemies.Places.InUpdateOrder[1], new MotherBrainWalkCounter(), new MotherBrainBurstCycle(), new MotherBrainBrainAnimation(), RoomWarningFixtures.Zebes()), definition);
 
-            RoomEnemyProjectileSlot turret =
+            EnemyProjectile turret =
                 enemies.Projectiles.EnemyProjectiles.Single(projectile => projectile.IsActive);
             MotherBrainTurretDirectionDefinition directionDefinition =
-                MotherBrainTurretDefinitions.ForDirection(definition.InitialDirection);
+                MotherBrainTurrets.ForDirection(definition.InitialDirection);
             AssertEqual(RoomEnemyProjectileKind.MotherBrainRoomTurret, turret.Kind,
                 $"production Mother Brain turret kind {parameter}");
             AssertEqual(definition.Position, turret.Position.Whole,
                 $"production Mother Brain turret position {parameter}");
-            AssertEqual(definition.AllowedRotationPointer, turret.Position.X.Fraction,
-                $"production Mother Brain turret rotation pointer {parameter}");
-            AssertEqual(unchecked((ushort)(0x0100 | (byte)definition.InitialDirection)),
-                turret.Position.Y.Fraction,
-                $"production Mother Brain turret packed direction {parameter}");
-            AssertTrue(turret.Animation is MotherBrainTurretAnimation { Program: MotherBrainTurretProgram.TurretPose },
+            MotherBrainTurretState turretState = enemies.MotherBrainBehavior.Projectiles.Projectile.Turrets.Of(turret);
+            AssertEqual(definition, turretState.Turret,
+                $"production Mother Brain turret identity {parameter}");
+            AssertEqual(definition.InitialDirection, turretState.Direction,
+                $"production Mother Brain turret initial direction {parameter}");
+            AssertEqual(RotationDirection.Counterclockwise, turretState.Turning,
+                $"production Mother Brain turret starts turning forward round the ring {parameter}");
+            AssertTrue(turret.Animation is MotherBrainTurretAnimation { Program: MotherBrainTurretSegment.TurretPose },
                 $"production Mother Brain turret {parameter} starts its typed pose");
-            AssertEqual(MotherBrainTurretDefinitions.MinimumRotationDelay, turret.Velocity.X.RawValue,
+            AssertEqual(MotherBrainTurretDefinitions.MinimumRotationDelay - 1, turretState.RotationWait.CartridgeCount,
                 $"production Mother Brain turret rotation timer {parameter}");
-            AssertEqual(MotherBrainTurretDefinitions.MinimumFiringCooldown, turret.Velocity.Y.RawValue,
+            AssertEqual(MotherBrainTurretDefinitions.MinimumFiringCooldown - 1, turretState.FiringWait.CartridgeCount,
                 $"production Mother Brain turret cooldown {parameter}");
 
+            // Every position a turret may face: a turn never leaves its allowed sector.
             foreach (sbyte delta in new sbyte[] { -1, 1 })
-            for (byte current = 0; current < 8; current++)
+            for (byte current = (byte)MotherBrainTurretDefinitions.Ring.PositionOf(definition.FirstAllowedDirection);
+                current <= MotherBrainTurretDefinitions.Ring.PositionOf(definition.LastAllowedDirection); current++)
             {
-                var rotation = new RoomEnemyProjectileSlot(0)
+                var rotation = new EnemyProjectile(0, default, RoomEnemyProjectileKind.MotherBrainRoomTurret, global::SuperMetroid.Core.Enemies.Projectiles.EnemyProjectileBehavior.Still);
+                enemies.MotherBrainBehavior.Projectiles.Projectile.Turrets.Start(rotation, new MotherBrainTurretState(new MotherBrainEnemyState(enemies.Places.InUpdateOrder[0].BoundFor(EnemyDefinitionId.MotherBrainBody), enemies.Places.InUpdateOrder[1], new MotherBrainWalkCounter(), new MotherBrainBurstCycle(), new MotherBrainBrainAnimation(), RoomWarningFixtures.Zebes()), definition)
                 {
-                    Position = new(new(0, definition.AllowedRotationPointer), new(0, unchecked(SnesLittleEndian.Word(current, unchecked((byte)delta))))),
-                };
+                    Direction = MotherBrainTurretDefinitions.Ring.At(current),
+                    // The cartridge's forward step of one is a counterclockwise turn round the ring.
+                    Turning = delta > 0 ? RotationDirection.Counterclockwise : RotationDirection.Clockwise,
+                });
                 byte candidate = unchecked((byte)((current + delta) & 7));
                 bool allowed = rom.ReadCartridgeByte(
-                    0x860000 | (definition.AllowedRotationPointer + candidate)) != 0;
+                    0x860000 | (policyRow + candidate)) != 0;
                 sbyte expectedDelta = allowed ? delta : unchecked((sbyte)-delta);
                 byte expectedDirection = allowed
                     ? candidate
                     : unchecked((byte)(current + expectedDelta));
 
-                MotherBrainProjectiles.SelectNextMotherBrainTurretDirection(rotation);
-                AssertEqual(unchecked(
-                        SnesLittleEndian.Word(expectedDirection, unchecked((byte)expectedDelta))),
-                    rotation.Position.Y.Fraction,
+                MotherBrainProjectiles.SelectNextMotherBrainTurretDirection(enemies.MotherBrainBehavior.Projectiles.Projectile, rotation);
+                MotherBrainTurretState rotated = enemies.MotherBrainBehavior.Projectiles.Projectile.Turrets.Of(rotation);
+                AssertEqual(MotherBrainTurretDefinitions.Ring.At(expectedDirection), rotated.Direction,
                     $"production Mother Brain turret rotation {parameter}/{current}/{delta}");
+                AssertEqual(expectedDelta > 0 ? RotationDirection.Counterclockwise : RotationDirection.Clockwise, rotated.Turning,
+                    $"production Mother Brain turret turn step {parameter}/{current}/{delta}");
             }
         }
 
         for (byte direction = 0; direction < 8; direction++)
         {
             MotherBrainTurretDirection typedDirection =
-                (MotherBrainTurretDirection)direction;
+                MotherBrainTurretDefinitions.Ring.At(direction);
             MotherBrainTurretDirectionDefinition definition =
-                MotherBrainTurretDefinitions.ForDirection(typedDirection);
+                MotherBrainTurrets.ForDirection(typedDirection);
             int wordOffset = direction * 2;
             // Both native pose tables select the list the typed turret pose matches (--mother-brain-projectile-animations).
             ushort pose = MotherBrainNativeListAddresses.TurretEntries[direction].TurretPose;
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((0x86beb9 + wordOffset)), pose,
+            AssertEqual(rom.ReadCartridgeWord((0x86beb9 + wordOffset)), pose,
                 $"Mother Brain turret initial pose {direction}");
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((0x86c040 + wordOffset)), pose,
+            AssertEqual(rom.ReadCartridgeWord((0x86c040 + wordOffset)), pose,
                 $"Mother Brain turret runtime pose {direction}");
-            AssertEqual(unchecked((short)CartridgeImportSource.Require(rom).ReadCartridgeWord((0x86bf9f + wordOffset))),
+            AssertEqual(unchecked((short)rom.ReadCartridgeWord((0x86bf9f + wordOffset))),
                 definition.BulletOffset.X,
                 $"Mother Brain turret bullet X offset {direction}");
-            AssertEqual(unchecked((short)CartridgeImportSource.Require(rom).ReadCartridgeWord((0x86bfaf + wordOffset))),
+            AssertEqual(unchecked((short)rom.ReadCartridgeWord((0x86bfaf + wordOffset))),
                 definition.BulletOffset.Y,
                 $"Mother Brain turret bullet Y offset {direction}");
-            AssertEqual(unchecked((short)CartridgeImportSource.Require(rom).ReadCartridgeWord((0x86bfbf + wordOffset))),
-                definition.BulletVelocity.X.SignedRawValue,
+            AssertEqual(unchecked((short)rom.ReadCartridgeWord((0x86bfbf + wordOffset))),
+                definition.BulletVelocity.X.InTwoHundredFiftySixthsOfPixel,
                 $"Mother Brain turret bullet X velocity {direction}");
-            AssertEqual(unchecked((short)CartridgeImportSource.Require(rom).ReadCartridgeWord((0x86bfcf + wordOffset))),
-                definition.BulletVelocity.Y.SignedRawValue,
+            AssertEqual(unchecked((short)rom.ReadCartridgeWord((0x86bfcf + wordOffset))),
+                definition.BulletVelocity.Y.InTwoHundredFiftySixthsOfPixel,
                 $"Mother Brain turret bullet Y velocity {direction}");
 
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-            var turret = new RoomEnemyProjectileSlot(0)
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+            var turret = new EnemyProjectile(0, default, RoomEnemyProjectileKind.MotherBrainRoomTurret, global::SuperMetroid.Core.Enemies.Projectiles.EnemyProjectileBehavior.Still)
             {
-                Position = new(new(0x0400, 0), new(0x0200, direction)),
+                Position = new(new(0x0400, 0), new(0x0200, 0)),
             };
-            enemies.MotherBrainBehavior.Projectiles.SpawnMotherBrainTurretBullet(turret);
+            enemies.MotherBrainBehavior.Projectiles.Projectile.Turrets.Start(turret,
+                new MotherBrainTurretState(new MotherBrainEnemyState(enemies.Places.InUpdateOrder[0].BoundFor(EnemyDefinitionId.MotherBrainBody), enemies.Places.InUpdateOrder[1], new MotherBrainWalkCounter(), new MotherBrainBurstCycle(), new MotherBrainBrainAnimation(), RoomWarningFixtures.Zebes()), MotherBrainTurretDefinitions.Turrets[0]) { Direction = typedDirection });
+            enemies.MotherBrainBehavior.Projectiles.Projectile.SpawnMotherBrainTurretBullet(turret);
 
-            RoomEnemyProjectileSlot bullet =
+            EnemyProjectile bullet =
                 enemies.Projectiles.EnemyProjectiles.Single(projectile => projectile.IsActive);
             AssertEqual(RoomEnemyProjectileKind.MotherBrainRoomTurretBullet, bullet.Kind,
                 $"production Mother Brain turret bullet kind {direction}");
-            AssertEqual(direction, bullet.DirectionParameter,
+            AssertTrue(bullet.Animation is MotherBrainTurretAnimation bulletAnimation &&
+                    bulletAnimation.PlayingSegment == MotherBrainTurretPose.Bullet(typedDirection),
                 $"production Mother Brain turret bullet direction {direction}");
-            AssertEqual((ushort)(direction * 2), bullet.Variable0,
-                $"production Mother Brain turret bullet direction offset {direction}");
             AssertEqual(new Position16<RoomPixels>(0x0400, 0x0200) + definition.BulletOffset, bullet.Position.Whole,
                 $"production Mother Brain turret bullet position {direction}");
             AssertEqual(definition.BulletVelocity, bullet.Velocity,
                 $"production Mother Brain turret bullet velocity {direction}");
         }
-
-        AssertThrows<ArgumentOutOfRangeException>(
-            () => MotherBrainTurretDefinitions.ForTurret(12),
-            "Mother Brain turret parameter past table");
-        AssertThrows<ArgumentOutOfRangeException>(
-            () => MotherBrainTurretDefinitions.ForDirection((MotherBrainTurretDirection)8),
-            "Mother Brain turret direction past table");
-        AssertThrows<InvalidDataException>(
-            () => MotherBrainTurretDefinitions.IsRotationAllowed(
-                0xbefa, MotherBrainTurretDirection.Left),
-            "Mother Brain turret unaligned rotation pointer");
 
         Console.WriteLine(
             "Mother Brain turret definitions: 12 placements, 96 rotation bytes, 16 instruction selectors, 32 bullet words, 384 rotations and all 20 real spawns pass with source tables forbidden.");

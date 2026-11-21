@@ -1,96 +1,79 @@
-using System.Collections.Immutable;
+using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Animation;
 namespace SuperMetroid.Core.Enemies.Corpses;
 
 /// <summary>
-/// One dead sidehopper's corpse state: its silhouette, rot table and schedule, hop, palette and contact progress. The
-/// values the cartridge keeps in the enemy's common record are emptied with it when the enemy is killed (<see
-/// cref="ClearWithRecord"/>).
+/// One dead sidehopper's corpse state: its rot schedule, pixel rows, animation, hop, drain and contact progress.
 /// </summary>
 public sealed class DeadSidehopperEnemyState
 {
-    /// <summary>Captures one corpse's silhouette and rot schedule.</summary>
-    internal DeadSidehopperEnemyState(RoomEnemySlot slot, ushort graphicsVariant, CorpseRottingProgram rotting)
+    /// <summary>The animation the enemy plays and where it stands in it (#1600).</summary>
+    internal AnimationPlayback<DeadTourianSegment> Playback { get; set; }
+
+    /// <summary>Captures one corpse's own rot schedule and layout, and starts its own rows and its first action.</summary>
+    internal DeadSidehopperEnemyState(CorpseRotSchedule rot, DeadSidehopperAction action, SidehopperCorpseLayout layout)
     {
-        Slot = slot;
-        GraphicsVariant = graphicsVariant;
-        YLimit = rotting.YLimit;
-        LateMoveEntryIndex = rotting.LateMoveEntryIndex;
-        WrapOffset = rotting.WrapOffset;
+        Action = action;
+        Layout = Ensure.NotNull(layout);
+        Rot = Ensure.NotNull(rot);
+        Rows = new RottingCorpseRows(rot.Rows.Count);
     }
 
-    /// <summary>The physical enemy slot owning this corpse's positions, native AI words, collision properties, and instruction list.</summary>
-    public RoomEnemySlot Slot { get; }
-    /// <summary>Silhouette selected by the population parameter: 0 for the initially living Shitroid victim or 2 for the already dead Tourian corpse, selecting initial graphics and row-copy column layouts.</summary>
-    public int GraphicsVariant { get; }
-    /// <summary>The corpse's (signed pixel Y, delay) entries in the shared rotting heap, one per corpse pixel row.</summary>
-    internal CorpseRotTable RotTable { get; init; }
-    /// <summary>The corpse tile uploads submitted after every rotting call, including the call that finishes the corpse.</summary>
-    internal ImmutableArray<DeadMonsterVramTransferDefinition> VramTransfers { get; init; } = [];
-    /// <summary>Sprite height less one, 39: a moved pixel row completes when its next Y reaches this boundary; also identifies the final entry.</summary>
-    public int YLimit { get; }
-    /// <summary>Sprite height less two, 38: this entry and the final entry use destructive moves even during the last three delay calls.</summary>
-    public int LateMoveEntryIndex { get; }
-    /// <summary>Byte displacement, 148, added to the destination of pixel rows 6 and 7 so their two-pixel fall lands in the next tile row.</summary>
-    public int WrapOffset { get; }
+    /// <summary>The corpse's own rot schedule: the fall of each of its pixel rows.</summary>
+    internal CorpseRotSchedule Rot { get; }
+    /// <summary>The corpse's own pixel rows as its rot has left them, which its frames are drawn through (#1539).</summary>
+    internal RottingCorpseRows Rows { get; }
+
+    /// <summary>The current dead-sidehopper AI behaviour.</summary>
+    public DeadSidehopperAction Action { get; internal set; }
 
     /// <summary>
-    /// Holding the current bank-$A9 dead-sidehopper AI function pointer; none once a kill has emptied the record.
+    /// The launch of its next hop in its four-hop cycle (<see cref="DeadSidehopperLaunchDefinitions.Launches"/>): each
+    /// landing steps it on, the first following the fourth (#2432).
     /// </summary>
-    public DeadSidehopperAiFunction? Function { get; internal set; }
+    internal CyclingSequence<PixelVelocity<RoomPixels>> NextHop { get; set; } = CyclingSequence<PixelVelocity<RoomPixels>>.StartOf(DeadSidehopperLaunchDefinitions.Launches);
 
-    /// <summary>Position 0..3 in the four-hop launch cycle, selecting the next launch velocity; each landing advances it modulo four.</summary>
-    public int JumpPhase { get; internal set; }
-
-    /// <summary>Draining AI calls since the palette last advanced, 0..7; the eighth call advances the palette and resets it.</summary>
-    public int PaletteFrameCounter { get; internal set; }
+    /// <summary>The drain's current stage, counted once each draining AI update: the update it ends on steps the drain.</summary>
+    public UpdateCountdown DrainStageWait { get; internal set; } = UpdateCountdown.Lasting(DeadSidehopperVictimDefinitions.DrainUpdatesPerStage);
 
     /// <summary>
-    /// Drained-palette progress: 0 before Shitroid feeds, 1..7 while draining, 8 once transformed, and
-    /// <see cref="DeadSidehopperCorpseDefinitions.NoPaletteStage"/> for a corpse placed already dead. A stage of 8 or more
-    /// lets a shot, touch or Power Bomb start rotting.
+    /// How the corpse lies in its room (#2558): placed already dead, or Baby Metroid's victim, whose drain has gone as far as
+    /// its stage (#2369).
     /// </summary>
-    [IntegerQuantity("drain progress counted from zero to eight; comparisons test how far draining has gone")]
-    public int PaletteStage { get; internal set; }
-
-    /// <summary>Native signed 8.8 velocity: horizontal word 0A and vertical word 0B.</summary>
-    public EightEightVector<RoomPixels> Velocity { get; internal set; }
-
-    /// <summary>
-    /// Pre-rot AI calls counted, deliberately retained across repeated corpse contacts: the sixteenth call starts
-    /// rotting. Every later contact counts on from the retained value, so the count can reach <see
-    /// cref="LargestPreRotDelayCount"/> and wrap to zero, restoring the full sixteen-call delay.
-    /// </summary>
-    public int PreRotDelayCounter
+    public SidehopperCorpseLayout Layout
     {
         get;
-        internal set => field = checked((ushort)value);
+        internal set => field = Ensure.NotNull(value);
     }
-
-    /// <summary>The largest pre-rot count; the next call counts zero.</summary>
-    internal const int LargestPreRotDelayCount = 65535;
 
     /// <summary>
-    /// The countdown initialized to $0040 for the post-landing pause; expiry requires decrementing through zero
-    /// to $FFFF, giving 65 delay-state calls.
+    /// Whether the corpse is drained, placed already dead or turned into a corpse by Baby Metroid's feeding, so a shot, touch
+    /// or Power Bomb starts it rotting.
     /// </summary>
-    public NativeCountdown StateTimer { get; internal set; }
+    internal bool IsDrained => Layout.IsDrained;
 
-    /// <summary>Host diagnostic count of shared rotting-processor calls for this slot since initialization, including the call that completes the final entry.</summary>
-    public uint ProcessCallCount { get; internal set; }
-    /// <summary>Host diagnostic count of entry-completion callbacks, including the final row entry before the scheduler returns completion.</summary>
-    public uint FinishedEntryCount { get; internal set; }
-    /// <summary>Host diagnostic count of dust effects requested by completed corpse entries; increments once per completion hook invocation.</summary>
-    public uint DustSpawnCount { get; internal set; }
+    /// <summary>
+    /// Whether draining has begun: Baby Metroid has fed on the corpse, or it was placed already dead. The hop's end and the
+    /// post-landing pause turn to the drain once it has.
+    /// </summary>
+    internal bool HasBegunDraining => Layout.HasBegunDraining;
 
-    /// <summary>Counts one pre-rot AI call, wrapping from <see cref="LargestPreRotDelayCount"/> to zero.</summary>
-    internal void CountPreRotDelayCall() =>
-        PreRotDelayCounter = PreRotDelayCounter == LargestPreRotDelayCount ? 0 : PreRotDelayCounter + 1;
+    /// <summary>The colours the corpse shows, from its layout and how far its drain has gone (#1512).</summary>
+    internal PictureShading Shading => Layout.Shading;
 
-    /// <summary>Empties the values the cartridge keeps in the enemy's common record.</summary>
-    internal void ClearWithRecord()
-    {
-        Function = null;
-        PreRotDelayCounter = 0;
-        StateTimer = NativeCountdown.Start(0);
-    }
+    /// <summary>The hop velocity, horizontal and vertical, in pixels per update.</summary>
+    public PixelVelocity<RoomPixels> Velocity { get; internal set; }
+
+    /// <summary>
+    /// The wait before rotting, counted once each pre-rot AI update from Samus first standing on the corpse: the update it
+    /// ends on, the <see cref="CorpseRotScheduleDefinitions.PreRotDelayUpdates"/>th, starts rotting, and the corpse never
+    /// returns to the delay.
+    /// </summary>
+    public UpdateCountdown PreRotDelay { get; } = UpdateCountdown.Lasting(CorpseRotScheduleDefinitions.PreRotDelayUpdates);
+
+    /// <summary>
+    /// The post-landing pause, lasting <see cref="DeadSidehopperVictimDefinitions.PostLandingPause"/>: the update it ends on
+    /// ends the pause (#2281).
+    /// </summary>
+    public UpdateCountdown PostLandingPause { get; internal set; } = UpdateCountdown.Ended();
 }

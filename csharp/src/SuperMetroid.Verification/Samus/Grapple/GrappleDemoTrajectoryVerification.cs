@@ -1,3 +1,4 @@
+using SuperMetroid.Diagnostics.Input;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Runtime;
 using static SuperMetroid.Verification.Runtime.Attract.AttractInputFixtureVerification;
@@ -6,7 +7,6 @@ using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus.Grapple;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Samus.Projectiles;
-using SuperMetroid.Core.Progression;
 namespace SuperMetroid.Verification.Samus.Grapple;
 
 /// <summary>Checks the retail grapple attract demo's scripted shots, ceiling
@@ -19,11 +19,11 @@ internal static class GrappleDemoTrajectoryVerification
     {
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var scene = SuperMetroid.TestSupport.VerificationImporters.AttractDemoSceneImporter.Read(bus, 0, 4);
-        AssertEqual(DemoInputObjectDefinitions.AttractGrappleBeam, (scene ?? throw new InvalidOperationException("Verification requires scene.")).InputObject,
+        AssertEqual(new SuperMetroid.Core.Runtime.Attract.AttractDemoInputDefinition(DemoInputRecordingId.AttractGrappleBeam), (scene ?? throw new InvalidOperationException("Verification requires scene.")).Input,
             "retail basic grapple demo identity");
         var runtime = CreateRetailRuntimeFixture();
         runtime.AttractDemo.InitializeAttractDemo(scene);
-        var samus = runtime.Player.IntroducedSamus;
+        var samus = runtime.Player.Samus;
         var level = runtime.Room.LoadedLevelData;
         var expectedColumns = new SortedSet<int>();
         for (int y = 0; y < level.Size.Y; y++)
@@ -37,9 +37,9 @@ internal static class GrappleDemoTrajectoryVerification
         GrapplePhase previousPhase = GrapplePhase.Inactive;
         for (int frame = 0; frame < scene.Duration; frame++)
         {
-            input.Step(SuperMetroidGameState.PlayingDemo, SamusPoseMetadata.ReadMovementType(samus));
-            if ((input.Script.NewlyPressed & (ushort)SnesButton.X) != 0) scriptedShots++;
-            runtime.StepFrame(0, new RuntimeFrameRequest { Policy = RuntimeFramePolicy.Gameplay with { AdvanceGameTime = false } });
+            input.Step(titleLeaving: false, SamusPoseMetadata.ReadMovementType(samus));
+            if ((input.Script.NewlyPressed & ControllerWordCodec.ToJoypadWord(ControllerButton.X)) != 0) scriptedShots++;
+            runtime.StepFrame(0, new RuntimeFrameRequest { Owner = GameplayUpdateOwner.AttractDemo });
             if (frame == 164)
                 AssertEqual(SamusPoseId.NormalJumpAimDiagonalUpRightPose, samus.Pose,
                     "held shoulder aim survives independent grapple-release movement ownership");

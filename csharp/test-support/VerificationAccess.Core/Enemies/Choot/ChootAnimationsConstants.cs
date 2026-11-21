@@ -1,5 +1,5 @@
-﻿using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Enemies.Choot.Artwork;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Choot;
 
@@ -7,8 +7,8 @@ namespace SuperMetroid.Core.Enemies.Choot;
 internal static class ChootAnimationsConstants
 {
     /// <summary>The spritemaps <paramref name="programs"/> show, in authored order with repeats.</summary>
-    internal static IEnumerable<ushort> Spritemaps(params ChootProgram[] programs) =>
-        programs.SelectMany(program => ChootAnimations.Programs.Steps(program))
-            .OfType<AnimationProgramStep<ChootProgram, ChootFrame, ChootCue>.ShowStep>()
-            .Select(step => ChootFrameToolingDefinitions.Spritemap(step.Frame));
+    internal static IEnumerable<ushort> Spritemaps(params ChootSegment[] programs) =>
+        programs.SelectMany(program => ChootAnimations.Segments.Beats(program))
+            .Select(beat => beat.ShownFrame).OfType<EnemyFrameId>()
+            .Select(frame => ChootFrameToolingDefinitions.Spritemap(frame));
 }

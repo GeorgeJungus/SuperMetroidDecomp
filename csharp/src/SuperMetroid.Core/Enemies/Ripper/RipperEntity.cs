@@ -1,35 +1,46 @@
 namespace SuperMetroid.Core.Enemies.Ripper;
 
-/// <summary>One Ripper occupant: its own AI handlers, with the shared reactions.</summary>
+/// <summary>
+/// One Ripper: the grapple Ripper (<see cref="GrappleRipperEntity"/>), the jet Ripper (<see cref="JetRipperEntity"/>) or
+/// the ordinary Ripper (<see cref="OrdinaryRipperEntity"/>). Each sets up and flies by its own AI, animates by the shared
+/// Ripper animation, and takes the Rippers' own shot and bomb stages where its definition leaves shots to it.
+/// </summary>
 /// <param name="species">The Ripper species owner.</param>
-/// <param name="slot">The slot the enemy occupies.</param>
+/// <param name="occupant">The occupant the entity is created for, which carries its identity.</param>
+/// <param name="place">The place the Ripper occupies.</param>
 /// <param name="common">The shared participation.</param>
-internal sealed class RipperEntity(RipperBehavior species, RoomEnemySlot slot, EnemyCommonParticipation common)
-    : CommonParticipationEnemyEntity(slot, common), IEnemyInitialization, IEnemyMainAi, IEnemyTypedAnimation, IEnemyPrivateShotCallback
+/// <param name="state">The Ripper's state, which its variant's setup built as the entity was built (#2554).</param>
+internal abstract class RipperEntity(RipperBehavior species, RoomEnemyOccupant occupant, RoomEnemyPlace place, EnemyCommonParticipation common, RipperEnemyState state)
+    : CommonParticipationEnemyEntity(occupant, place, common), IEnemyAi, IEnemyTypedAnimation, IEnemyPrivateShotReaction
 {
-    /// <inheritdoc/>
-    public EnemyInitializationAiHandler? FindInitialization() => RipperPartDefinitions.Parts[Slot.EnemyDefinitionPointer] switch
-    {
-        RipperPart.GRipper => species.InitializeGRipper,
-        RipperPart.Ripper2 => species.InitializeRipper2,
-        RipperPart.Ripper => species.InitializeRipper,
-        _ => throw new InvalidOperationException($"Ripper entity bound to {Slot.EnemyDefinitionPointer}."),
-    };
+    /// <summary>The Ripper's state, which it holds from its setup.</summary>
+    internal RipperEnemyState State { get; } = state;
+
+    /// <summary>The Rippers' own shot reaction, built once for this Ripper.</summary>
+    private EnemyShotReaction OwnShot => field ??= RipperBehavior.RipperShotReaction(State);
+
+    /// <summary>The Rippers' own bomb stages, built once for this Ripper.</summary>
+    private EnemyBombReaction OwnBomb => field ??= RipperBehavior.RipperBombReaction(State);
+    /// <summary>The Ripper species owner.</summary>
+    protected RipperBehavior Species => species;
+
 
     /// <inheritdoc/>
-    public EnemyMainAiHandler? FindMain() => RipperPartDefinitions.Parts[Slot.EnemyDefinitionPointer] switch
-    {
-        RipperPart.GRipper => species.RunGRipperMainAi,
-        RipperPart.Ripper2 => species.RunRipper2MainAi,
-        RipperPart.Ripper => species.RunRipperMainAi,
-        _ => throw new InvalidOperationException($"Ripper entity bound to {Slot.EnemyDefinitionPointer}."),
-    };
+    public abstract void RunMainAi(IEnemyAiFrame frame);
 
     /// <inheritdoc/>
-    public Action<RoomEnemySlot, EnemyInstructionContext>? FindTypedAnimation() => species.AdvanceRipperTypedAnimation;
+    public void AdvanceTypedAnimation(EnemyAnimationCueContext context) => RipperBehavior.AdvanceRipperTypedAnimation(Place, State);
 
-    /// <summary>The grapple Ripper's and second Ripper's shared shot callback, which normal bombs dispatch like the common one.</summary>
-    /// <param name="callback">The named callback the selected pointer decodes to, or null.</param>
-    public bool OwnsPrivateShotCallback(EnemyInteractionCallback? callback) =>
-        Slot.EnemyDefinitionPointer is EnemyDefinitionId.GRipper or EnemyDefinitionId.Ripper2 && callback == EnemyInteractionCallback.GRipperRipper2Shot;
+    /// <summary>The grapple Ripper and jet Ripper's own shot reaction where its definition leaves shots to it, or the shared one.</summary>
+    public override EnemyShotReaction ShotReaction => Occupant.Definition.Shot == RipperReactions.Shot ? OwnShot : base.ShotReaction;
+
+    /// <summary>The grapple Ripper and jet Ripper's own stages around common bomb damage for a bomb that selects its own shot reaction.</summary>
+    /// <param name="context">The bomb contact.</param>
+    public override EnemyBombReaction CommonBombDamageReaction(EnemyBombContext context) =>
+        context.SelectedShot == RipperReactions.Shot ? OwnBomb : base.CommonBombDamageReaction(context);
+
+    /// <summary>The grapple Ripper and jet Ripper's own shot reaction, which a normal bomb triggers as it does the common one.</summary>
+    /// <param name="reaction">The reaction the radius path or a hitbox selects: the species' own where its definition names it.</param>
+    public bool OwnsPrivateShotReaction(EnemyReaction reaction) =>
+        reaction == RipperReactions.Shot && Occupant.Definition.Shot == RipperReactions.Shot;
 }

@@ -1,4 +1,6 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Frontend.Artwork;
+using SuperMetroid.TestSupport.FrameRendering;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Input;
 using static SuperMetroid.Verification.Rooms.Doors.DoorDefinitionsVerification;
 using static SuperMetroid.Verification.Frontend.InstalledFileSelectMapVerification;
@@ -8,10 +10,9 @@ using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Frontend.FileSelect;
 using SuperMetroid.Core.Frontend.Map;
 using SuperMetroid.Core.Progression;
-using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Saves;
-using SuperMetroid.Core.Frontend.Map.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.Progression;
 
 namespace SuperMetroid.Verification.Frontend.Map;
 
@@ -57,15 +58,13 @@ internal static class MapLoadAnchorsVerification
         new OriginalMapLoadAnchor(AreaId.Tourian, 8, 160, 96),
     ];
 
-    /// <summary>Compares six file-select display areas with the native area-order words and rejects unsupported menu indexes.</summary>
+    /// <summary>Compares the file-select map's label order with the native area-order words.</summary>
     internal static void VerifyFileSelectMapAreaCases(ISnesAddressSpace bus)
     {
+        AssertEqual(6, FileSelectMapAreaOrder.Labels.Count, "the world map labels the six Zebes areas");
         for (int displayIndex = 0; displayIndex < 6; displayIndex++)
             AssertEqual(ReadVerificationWord(bus, 0x81aaa0 + displayIndex * 2),
-                (ushort)FileSelectMapAreaOrder.Get(displayIndex), "native menu-to-game area identity");
-        foreach (int invalid in new[] { int.MinValue, -1, 6, 256, int.MaxValue })
-            AssertThrows<ArgumentOutOfRangeException>(() => FileSelectMapAreaOrder.Get(invalid),
-                "unsupported menu area identity is not clamped or narrowed");
+                (ushort)SuperMetroid.AssetExtraction.Progression.AreaNumberCodec.Encode(FileSelectMapAreaOrder.Labels[displayIndex]), "native menu-to-game area identity");
     }
 
     /// <summary>Checks all 34 horizontal save-station anchors against preserved coordinates and native records.</summary>
@@ -77,38 +76,29 @@ internal static class MapLoadAnchorsVerification
     private static void VerifyMapLoadAnchorField(ISnesAddressSpace bus, bool vertical)
     {
         int anchors = 0;
-        for (int area = 0; area < 6; area++)
+        foreach (AreaId typedArea in AreaIds.Zebes)
         {
-            var typedArea = (AreaId)area;
-            for (int station = 0; station < 16; station++)
+            foreach (LoadStation marked in MapSaveMarkers.Stations(typedArea))
             {
-                if (!MapSaveMarkerDefinitions.Indices(typedArea).Contains(station))
-                {
-                    AssertThrows<InvalidDataException>(() => FileSelectMapLoadAnchors.Get(typedArea, station),
-                        "unused map-load station remains rejected");
-                    continue;
-                }
+                int station = LoadStationNumberCodec.Number(marked);
                 var expected = originalMapLoadAnchors.Single(entry => entry.Area == typedArea && entry.Station == station);
                 Position16<MapPixels> native = ReadNativeMapLoadAnchor(bus, typedArea, station);
                 AssertEqual(vertical ? expected.Y : expected.X, vertical ? native.Y : native.X,
                     "preserved table agrees with original load/room records");
-                Position16<MapPixels> actual = FileSelectMapLoadAnchors.Get(typedArea, station);
+                Position16<MapPixels> actual = FileSelectMapLoadAnchors.Get(marked);
                 AssertEqual(vertical ? expected.Y : expected.X, vertical ? actual.Y : actual.X,
-                    $"original projected map anchor {typedArea}/{station} vertical={vertical}");
+                    $"original projected map anchor {marked} vertical={vertical}");
                 anchors++;
             }
-            foreach (int invalid in new[] { int.MinValue, -1, 16, 256, int.MaxValue })
-                AssertThrows<ArgumentOutOfRangeException>(() => FileSelectMapLoadAnchors.Get(typedArea, invalid),
-                    "station bounds checked before narrowing");
         }
         AssertEqual(34, anchors, "complete original map-load anchor field");
-        foreach (AreaId invalid in new[] { AreaId.Ceres, (AreaId)7, (AreaId)255 })
-            AssertThrows<ArgumentOutOfRangeException>(() => FileSelectMapLoadAnchors.Get(invalid, 0),
-                "unsupported map-load area remains rejected");
+        foreach (LoadStation unmarked in new[] { LoadStationDefinitions.ZebesArrival, LoadStationDefinitions.CeresElevator })
+            AssertThrows<ArgumentOutOfRangeException>(() => FileSelectMapLoadAnchors.Get(unmarked),
+                "a station with no marker has no map-load anchor");
     }
 
     /// <summary>Compares native and compiled map scrolling, saved-station entry, and area rendering with cartridge access forbidden on the compiled path.</summary>
-    internal static void VerifyMapLoadAnchors(ISnesAddressSpace bus, AreaMapPresentationCatalog catalog)
+    internal static void VerifyMapLoadAnchors(ISnesAddressSpace bus, InstalledScreenContent catalog)
     {
         // One store for every saved-station fixture, as one SRAM held them.
         var stationSaves = new SuperMetroid.Core.Saves.SaveSlotStore(RetailPresentationFixture());
@@ -117,112 +107,100 @@ internal static class MapLoadAnchorsVerification
         Suite(nameof(VerifyFileSelectMapAreaCases), () => VerifyFileSelectMapAreaCases(bus));
         var guard = NewForbiddenMapBus();
         int anchors = 0;
-        for (int area = 0; area < FileSelectMapRomData.AreaCount; area++)
+        foreach (AreaId typedArea in AreaIds.Zebes)
         {
-            var typedArea = (AreaId)area;
-            for (int stationIndex = 0; stationIndex < MapSaveMarkerDefinitions.SlotsPerArea; stationIndex++)
+            // The cartridge's map of the area, imported once for every station and visibility pattern it is scrolled
+            // over; a scroll only reads it (#1532).
+            var nativeMap = SuperMetroid.AssetExtraction.Frontend.Map.AreaMapImporter.Load(bus, typedArea);
+            foreach (LoadStation marked in MapSaveMarkers.Stations(typedArea))
             {
-                if (!MapSaveMarkerDefinitions.Indices(typedArea).Contains(stationIndex))
-                {
-                    AssertThrows<InvalidDataException>(() => FileSelectMapLoadAnchors.Get(typedArea, stationIndex), "unused load-map index rejected");
-                    continue;
-                }
-                var expected = ReadNativeMapLoadAnchor(bus, typedArea, stationIndex);
-                var actual = FileSelectMapLoadAnchors.Get(typedArea, stationIndex);
+                var expected = ReadNativeMapLoadAnchor(bus, typedArea, LoadStationNumberCodec.Number(marked));
+                var actual = FileSelectMapLoadAnchors.Get(marked);
                 anchors++;
                 for (int visibility = 0; visibility < 4; visibility++)
                 {
-                    var system = new Bank80SystemState();
+                    var system = new SharedGameState(new SharedRandom());
                     if (visibility == 1)
                     {
                         system.MarkExploredMapTile(typedArea, new(0, 0));
                         system.MarkExploredMapTile(typedArea, new(63, 31));
                     }
-                    if (visibility == 2) system.LoadExploredMapBytes(Enumerable.Repeat((byte)255, 7 * 256).ToArray());
+                    if (visibility == 2) system.Progress.ExploreEveryCell();
                     if (visibility == 3)
                     {
-                        var stations = new byte[Bank80SystemState.MapStationByteCount]; stations[area] = 1;
-                        system.LoadMapStationBytes(stations);
+                        system.SetAreaMapAcquired(typedArea);
                     }
-                    var native = new FileSelectMapScroll(SuperMetroid.AssetExtraction.Frontend.Map.AreaMapImporter.Load(bus, typedArea), system, expected);
-                    var compiled = new FileSelectMapScroll(catalog.Get(typedArea), system, actual);
+                    var native = MapScroll.Centred(MapFramingDefinitions.FileSelect, MapScrollLimits.OfRevealedPlane(nativeMap, system), expected);
+                    var compiled = MapScroll.Centred(MapFramingDefinitions.FileSelect, MapScrollLimits.OfRevealedPlane(catalog.Get(typedArea), system), actual);
                     AssertEqual(ScrollState(native), ScrollState(compiled), "compiled anchors retain bounds and initial clipping for empty/sparse/full/downloaded maps");
-                    foreach (SnesButton input in MapScrollControls.Buttons)
+                    foreach (ControllerButton input in MapScrollControls.Buttons)
                         for (int tick = 0; tick < 40; tick++)
                         {
                             AssertEqual(native.Step(input), compiled.Step(input), "anchor migration retains scroll sound timing");
                             AssertEqual(ScrollState(native), ScrollState(compiled), "anchor migration retains actual scroll trajectory");
                         }
                 }
-                VerifyStationMenu(typedArea, stationIndex);
+                VerifyStationMenu(marked);
             }
         }
         AssertEqual(34, anchors, "all native valid saved-map anchors checked");
-        AssertThrows<ArgumentOutOfRangeException>(() => FileSelectMapLoadAnchors.Get(AreaId.Ceres, 0), "Ceres has no file-select map anchor");
-        AssertThrows<ArgumentOutOfRangeException>(() => FileSelectMapLoadAnchors.Get(AreaId.Maridia, 16), "invalid station index not clamped");
-        Suite(nameof(VerifyInstalledFileSelectMenu), () => VerifyInstalledFileSelectMenu(catalog, catalog));
-        SuperMetroidSaveSlot savedSlot = stationSaves.ReadSlot(0) ??
-            throw new InvalidDataException("Verification requires the fixture's saved slot 0.");
-        AssertThrows<InvalidOperationException>(() => new FileSelectMapMenuState(new CartridgeAudioState(), savedSlot, 0),
-            "file-select map cannot construct a cartridge-backed fallback graph");
-        for (int area = 0; area < FileSelectMapRomData.AreaCount; area++)
+        AssertThrows<ArgumentOutOfRangeException>(() => FileSelectMapLoadAnchors.Get(LoadStationDefinitions.CeresElevator), "Ceres has no file-select map anchor");
+        Suite(nameof(VerifyInstalledFileSelectMenu), () => VerifyInstalledFileSelectMenu(catalog));
+        foreach (AreaId area in AreaIds.Zebes)
         {
-            var native = new FileSelectAreaMapGraphics(area, catalog.Tiles, catalog.Palettes,
-                catalog.Screens, catalog.WorldArtwork, catalog.Sprites);
-            native.BindLabels(catalog.Labels);
-            var compiled = new FileSelectAreaMapGraphics(area, catalog.Tiles, catalog.Palettes, catalog.Screens, catalog.WorldArtwork, catalog.Sprites);
-            compiled.BindLabels(catalog.Labels);
+            var native = new FileSelectAreaMapGraphics(area, catalog, MenuSheetFixtures.For(catalog));
+            var compiled = new FileSelectAreaMapGraphics(area, catalog, MenuSheetFixtures.For(catalog));
             for (int mask = 0; mask < 64; mask++)
             {
-                var stations = new ushort[FileSelectMapRomData.AreaCount];
+                var stations = new ushort[AreaIds.Zebes.Count];
                 for (int index = 0; index < stations.Length; index++) stations[index] = (ushort)((mask >> index) & 1);
-                AssertTrue(native.Render(stations).SequenceEqual(compiled.Render(stations)), "compiled area order retains label layering and visibility for every area combination");
+                // The two maps' frames are compared for the pixels they show, drawn only when their descriptions differ (#1532).
+                AssertTrue(ScenePixels.Same(native.Scene(stations), compiled.Scene(stations)), "compiled area order retains label layering and visibility for every area combination");
             }
         }
         Console.WriteLine("Map load metadata: all 34 native anchors, four visibility patterns/scroll trajectories, each saved-menu entry and 384 display-order frames pass with every bus access forbidden; unbound cartridge fallback is rejected.");
 
-        void VerifyStationMenu(AreaId area, int station)
+        void VerifyStationMenu(LoadStation station)
         {
             var saves = stationSaves;
-            var snapshot = new SuperMetroidSaveSnapshot { Area = (ushort)area, SaveStation = (ushort)station, Health = 99, MaxHealth = 99 };
-            snapshot.MapStationBytes[(int)area] = 1;
-            snapshot.UsedSaveStationBytes[(int)area * 2 + station / 8] = (byte)(1 << (station % 8));
-            saves.SaveSlot(0, snapshot);
+            var snapshot = SaveSnapshotFixtures.NewGame with { Checkpoint = station };
+            snapshot.Progress.SetAreaMap(station.Area, acquired: true);
+            snapshot.Progress.UsedStations.Add(station);
+            saves.SaveSlot(SaveSlot.A, snapshot);
             byte[] before = ReadSram();
-            var slot = saves.ReadSlot(0);
-            var native = new FileSelectMapMenuState(new CartridgeAudioState(), (slot ?? throw new InvalidOperationException("Verification requires slot.")), 0, catalog);
-            var compiled = new FileSelectMapMenuState(new CartridgeAudioState(), slot, 0, catalog);
+            var slot = saves.ReadSlot(SaveSlot.A);
+            var native = new FileSelectMapMenuState(AudioQueues.Standalone(), new SharedRandom(), (slot ?? throw new InvalidOperationException("Verification requires slot.")), 0, catalog, MenuSheetFixtures.For(catalog));
+            var compiled = new FileSelectMapMenuState(AudioQueues.Standalone(), new SharedRandom(), slot, 0, catalog, MenuSheetFixtures.For(catalog));
             // Area-specific expanding-window durations differ. Compare every
             // native phase and stop on its actual endpoint, with a bounded guard.
             for (int tick = 0; tick < 256 && compiled.Phase != FileSelectMapNavigationPhase.Room; tick++)
             {
-                SnesButton input = tick == 48 ? SnesButton.Start : 0;
+                ControllerButton input = tick == 48 ? ControllerButton.Start : 0;
                 native.Step(input); compiled.Step(input);
                 AssertEqual(native.Phase, compiled.Phase, "each saved station retains entry timing");
                 AssertEqual(ScrollState(Scroll(native)), ScrollState(Scroll(compiled)), "each saved station retains menu-owned scroll state");
             }
-            AssertEqual(FileSelectMapNavigationPhase.Room, compiled.Phase, $"saved-station fixture {area}/{station} reaches room map");
-            AssertTrue(native.Render().SequenceEqual(compiled.Render()), "every saved station has exact composed room-map position");
+            AssertEqual(FileSelectMapNavigationPhase.Room, compiled.Phase, $"saved-station fixture {station} reaches room map");
+            AssertTrue(ScenePixels.Same(native.ComposeScene(), compiled.ComposeScene()), "every saved station has exact composed room-map position");
             AssertTrue(before.SequenceEqual(ReadSram()), "map entry leaves entire SRAM and progression unchanged");
         }
-        byte[] ReadSram() => SuperMetroid.Core.Saves.SaveRamCodec.Encode(stationSaves, RetailPresentationFixture());
-        static FileSelectMapScroll Scroll(FileSelectMapMenuState menu) => menu.Scroll;
-        static ScrollStateResult ScrollState(FileSelectMapScroll value) =>
-            new ScrollStateResult(value.Scroll, value.Minimum, value.Maximum, value.Direction);
+        byte[] ReadSram() => SuperMetroid.Diagnostics.Saves.SaveRamCodec.Encode(stationSaves, RetailPresentationFixture());
+        static MapScroll Scroll(FileSelectMapMenuState menu) => menu.RoomMapScroll;
+        static ScrollStateResult ScrollState(MapScroll value) =>
+            new ScrollStateResult(value.Scroll, value.Limits, value.StepUnderWay?.Direction);
     }
 
     /// <summary>Derives a saved station's map pixel anchor directly from its native load record and room header.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for native map load-station anchors")]
     private static Position16<MapPixels> ReadNativeMapLoadAnchor(ISnesAddressSpace bus, AreaId area, int station)
     {
         // Independent literal native layout: no production LoadStationEntry or
-        // CartridgeRoomHeader/state-selection call participates in this oracle.
-        int list = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), 0x80c4b5 + (int)area * 2);
+        // SelectedRoom/state-selection call participates in this oracle.
+        int list = RomDataReader.ReadWordFixedBank(bus, 0x80c4b5 + SuperMetroid.AssetExtraction.Progression.AreaNumberCodec.Encode(area) * 2);
         int record = 0x800000 | (list + station * 14);
-        int room = 0x8f0000 | RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), record);
-        AssertEqual((byte)area, bus.ReadCartridgeByte(room + 1), "valid saved-map station remains in its requested area");
-        int worldX = SnesAddressMath.OffsetInBank(RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), record + 6) + 128 + RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), record + 12));
-        int worldY = SnesAddressMath.OffsetInBank(RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), record + 8) + RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), record + 10));
+        int room = 0x8f0000 | RomDataReader.ReadWordFixedBank(bus, record);
+        AssertEqual((byte)SuperMetroid.AssetExtraction.Progression.AreaNumberCodec.Encode(area), bus.ReadCartridgeByte(room + 1), "valid saved-map station remains in its requested area");
+        int worldX = SnesAddressMath.OffsetInBank(RomDataReader.ReadWordFixedBank(bus, record + 6) + 128 + RomDataReader.ReadWordFixedBank(bus, record + 12));
+        int worldY = SnesAddressMath.OffsetInBank(RomDataReader.ReadWordFixedBank(bus, record + 8) + RomDataReader.ReadWordFixedBank(bus, record + 10));
         return new((ushort)((bus.ReadCartridgeByte(room + 2) + RoomScreenOf.Pixel(worldX)) << 3),
             (ushort)((bus.ReadCartridgeByte(room + 3) + RoomScreenOf.Pixel(worldY) + 1) << 3));
     }

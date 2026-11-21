@@ -1,259 +1,208 @@
+using SuperMetroid.Core.Samus;
+using SuperMetroid.Core.Enemies.Drawing;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Enemies.Corpses;
-using SuperMetroid.Core.Enemies.Drawing;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Enemies;
 
 namespace SuperMetroid.Core.World;
 
 /// <summary>
-/// EnemyMain's draw phase (<c>WriteEnemyOams</c>): the per-layer queues the enemy pass fills, the common
-/// draw-palette selection, and the ordinary, extended and supplemental sprite output with its BG2 frame side effects.
+/// The enemies' draw phase: the queue of live enemies the enemy pass fills, the common draw-shading selection, and each
+/// enemy's frame and supplemental sprites with the boss body frames the draw pass shows. Each draw shows at its frame's
+/// depth; the display culls what lies off screen.
 /// </summary>
 [RoomLifetime]
 internal sealed class EnemyDrawList
 {
-    /// <summary>Runs the Dead Torizo draw hook after the layer-five ordinary queue.</summary>
-    private readonly DeadTorizoBehavior _deadTorizoBehavior;
-    /// <summary>Supplies the shared enemy frame counter used for hit-flash palette phases.</summary>
+    /// <summary>The encounters' sprites drawn after every queued enemy, in their order (#2571).</summary>
+    private readonly IReadOnlyList<IEnemyLateDraw> _lateDraws;
+    /// <summary>Supplies the shared enemy frame counter that phases the hit flash.</summary>
     private readonly EnemyFrameContext _frameContext;
-    /// <summary>Applies installed extended-frame BG2 changes before drawing visual parts.</summary>
-    private readonly EnemyInstructionInterpreter _instructions;
-    /// <summary>Runs Mother Brain's draw hook on its authored layer-five pass.</summary>
-    private readonly MotherBrainBehavior _motherBrainBehavior;
-    /// <summary>Emits ordinary enemy spritemaps to OAM.</summary>
+    /// <summary>Shows a reached enemy's boss body frame before its picture is drawn.</summary>
+    private readonly EnemyAnimationPlayer _animationPlayer;
+    /// <summary>Publishes each enemy's frame picture to the frame's sprites.</summary>
     private readonly EnemyPresentation _presentation;
-    /// <summary>Supplies installed extended frames and validates active room ownership.</summary>
+    /// <summary>Supplies every installed enemy frame's display and validates active room ownership.</summary>
     private readonly EnemyRoomBinding _room;
-    /// <summary>Resolves native queue indices to current enemy slots at draw time.</summary>
-    private readonly EnemySlotTable _slotTable;
+    /// <summary>Told of each queued enemy the draw pass reaches, which a Puyo's later ceiling strike reads.</summary>
+    private readonly PuyoCeilingTurnFromLastDraw _puyoCeilingTurn;
 
-    /// <summary>Retains the behavior and presentation owners used by EnemyMain's draw pass.</summary>
+    /// <summary>Retains the behavior and presentation owners used by the enemy phase's draw pass.</summary>
     internal EnemyDrawList(EnemyDrawListDependencies dependencies)
     {
-        _deadTorizoBehavior = dependencies.DeadTorizoBehavior;
+        _lateDraws = dependencies.LateDraws;
         _frameContext = dependencies.FrameContext;
-        _instructions = dependencies.Instructions;
-        _motherBrainBehavior = dependencies.MotherBrainBehavior;
+        _animationPlayer = dependencies.AnimationPlayer;
         _presentation = dependencies.Presentation;
         _room = dependencies.Room;
-        _slotTable = dependencies.SlotTable;
+        _puyoCeilingTurn = dependencies.PuyoCeilingTurn;
     }
-    /// <summary>Native enemy indices grouped into the eight ordered drawing layers.</summary>
-    internal readonly List<int>[] DrawQueues =
-        Enumerable.Range(0, 8).Select(_ => new List<int>()).ToArray();
+    /// <summary>The live enemies the enemy pass queued to show, in <see cref="EnemyPlaceOrder"/>, each with whether the draw pass reaches it.</summary>
+    private readonly List<QueuedEnemy> _queued = [];
 
-    /// <summary>Empties every layer queue before the enemy pass rebuilds them.</summary>
-    internal void Clear()
-    {
-        foreach (List<int> queue in DrawQueues)
-            queue.Clear();
-    }
-
-    /// <summary>Queues an enemy, by native index, for its draw layer.</summary>
-    internal void Enqueue(int layer, int nativeIndex) => DrawQueues[layer].Add(nativeIndex);
-
-    /// <summary>The draws <see cref="AdvanceLayers"/> prepared for the layer range <see cref="DrawLayers"/> publishes next.</summary>
-    [NonSerialized] private List<PreparedEnemyDraw>? _prepared;
-    /// <summary>The inclusive layer range <see cref="_prepared"/> covers.</summary>
-    [NonSerialized] private EnemyDrawLayerRange _preparedLayers;
+    /// <summary>Empties the queue before the enemy pass rebuilds it.</summary>
+    internal void Clear() => _queued.Clear();
 
     /// <summary>
-    /// The simulation half of <c>WriteEnemyOams</c> for an inclusive layer range, in native slot order: each queued
-    /// enemy's shake tick is consumed while its origin is formed, and an extended enemy's installed BG2 frame is
-    /// applied. These run whenever the cartridge's draw pass runs, whether or not the frame is shown.
+    /// Queues <paramref name="enemy"/> to show after the enemies already queued; <paramref name="reached"/> tells whether
+    /// the draw pass reaches it, which only a reached enemy's draw-pass side effects depend on.
     /// </summary>
-    /// <param name="camera">Layer-one camera position (viewport top-left) in whole room pixels.</param>
-    /// <param name="firstLayer">First native draw layer, inclusively, in the range 0..7.</param>
-    /// <param name="lastLayer">Last native draw layer, inclusively, in the range 0..7 and not below firstLayer.</param>
-    /// <exception cref="ArgumentOutOfRangeException">The inclusive layer range is invalid.</exception>
-    public void AdvanceLayers(Position16<RoomPixels> camera, int firstLayer, int lastLayer)
-    {
-        _room.EnsureLoaded();
-        if ((uint)firstLayer > 7 || (uint)lastLayer > 7 || firstLayer > lastLayer)
-            throw new ArgumentOutOfRangeException(nameof(firstLayer));
+    internal void Enqueue(RoomEnemyPlace enemy, bool reached) => _queued.Add(new QueuedEnemy(Ensure.NotNull(enemy), reached));
 
+    /// <summary>
+    /// The simulation half of the enemies' draw, in queue order. For each enemy the draw pass reaches, the Puyo value its
+    /// draw clears is cleared, its shake tick is consumed while its origin is formed, and its boss body frame is shown;
+    /// these run whenever the game's draw pass runs, whether or not the frame is seen. Every queued enemy's picture is
+    /// prepared for <see cref="Draw"/>, which the advance returns.
+    /// </summary>
+    /// <param name="camera">Camera position (viewport top-left) in whole room pixels.</param>
+    /// <returns>The draws prepared, in queue order, which <see cref="Draw"/> publishes.</returns>
+    /// <exception cref="InvalidOperationException">No installed enemy frame displays are bound.</exception>
+    /// <exception cref="InvalidDataException">A reached enemy shows no frame, or an enemy shows a frame that is not installed.</exception>
+    internal IReadOnlyList<PreparedEnemyDraw> Advance(Position16<RoomPixels> camera)
+    {
         var prepared = new List<PreparedEnemyDraw>();
-        foreach (int layer in Enumerable.Range(firstLayer, lastLayer - firstLayer + 1))
+        foreach ((RoomEnemyPlace place, bool reached) in _queued)
         {
-            foreach (int nativeIndex in DrawQueues[layer])
+            // The draw of every reached enemy, a cleared or reserved one too, leaves the value a Puyo's ceiling
+            // strike reads clear.
+            if (reached)
+                _puyoCeilingTurn.EnemyDrawn();
+            // Power-bomb damage runs after queue construction and can clear a
+            // queued actor or replace it with the inert respawn reservation.
+            // Neither lifecycle state owns a display composition.
+            if (place.Occupant is not { } occupant)
+                continue;
+
+            // The draw offset is zero for enemies the room places; the offset is added
+            // before the camera is taken away, and the sum wraps as room positions do.
+            // An enemy whose animation places its picture draws it there (#2210).
+            var placed = place.Entity as IPlacedEnemyPicture;
+            Offset16<ScreenPixels> origin = (place.Position.Whole + place.DrawOffset + (placed?.PicturePlacement ?? Offset16<RoomPixels>.Zero))
+                .RelativeToCamera(camera);
+
+            // The draw pass consumes one shake tick of an enemy it reaches while forming
+            // its origin. The enemy's own update count chooses one pixel left or right, apart from the room's shake. An
+            // earthquake that shakes the enemies, as Ceres's does
+            // (EarthquakeShake.ShakesEnemies), restarts the shake for every active enemy, which is why its door sprites
+            // visibly move with the station instead of remaining pinned to host screen space.
+            if (reached && place.Shake.IsRunning)
             {
-                RoomEnemySlot slot = _slotTable.SlotFromNativeIndex(nativeIndex);
-                // Power-bomb damage runs after queue construction and can clear a
-                // queued actor or replace it with the inert respawn reservation.
-                // Neither lifecycle state owns a display composition.
-                if (slot.EnemyDefinitionPointer is 0 or EnemyDefinitionId.Respawn)
-                    continue;
-
-                // Enemy spawn-point offsets are zero for ordinary room-population entries.
-                // WriteEnemyOams nevertheless performs the additions before subtracting
-                // layer-1 position, so preserve modular 16-bit arithmetic here.
-                Position16<ScreenPixels> origin = (slot.Position.Whole + slot.SpawnOffset).ToScreen(camera);
-
-                // `WriteEnemyOAM` `$A0:947B-$9494` consumes one shake tick while forming
-                // the shared origin for both ordinary and extended spritemaps. Bit one of
-                // the enemy's frame counter chooses -1 or +1; this is deliberately not the
-                // room's BG displacement. Ceres quake types >=$12 reload ShakeTimer for
-                // every active enemy, which is why its ordinary door sprites visibly move
-                // with the station instead of remaining pinned to host screen space.
-                if (!slot.ShakeTimer.IsZero)
-                {
-                    origin = origin.WithX(unchecked((ushort)(origin.X +
-                        ((slot.FrameCounter & 2) != 0 ? -1 : 1))));
-                    slot.ShakeTimer = slot.ShakeTimer.Decrement().Remaining;
-                }
-                ushort drawPaletteIndex = SelectCommonEnemyDrawPalette(slot);
-                if (!slot.ExtraProperties.HasAny(EnemyExtraProperties.UsesExtendedSpritemap))
-                {
-                    EnemyFrameId frame = slot.Frame ?? throw new InvalidDataException(
-                        $"Enemy ${(int)slot.EnemyDefinitionPointer:X4} draws before showing a frame.");
-                    // Only the enemy banks carrying the shared empty record can show the common empty frame.
-                    if (frame == EnemyFrameId.Empty &&
-                        !CommonEnemyEmptyExtendedFrameDefinitions.HasEmptySpritemap(slot.Definition.Bank, _room.Frames.Spritemap(frame)))
-                        throw new InvalidDataException(
-                            $"Enemy ${(int)slot.EnemyDefinitionPointer:X4} in bank ${slot.Definition.Bank:X2} has no common empty frame.");
-                    prepared.Add(new PreparedEnemyDraw(layer, slot, nativeIndex, origin, drawPaletteIndex, frame, null));
-                    continue;
-                }
-
-                if (_room.Artwork?.ExtendedFrames?.TryGetDisplay(slot.Definition.Bank,
-                        _room.Frames.Spritemap(slot.Frame),
-                        out ReadOnlyMemory<EnemyExtendedDrawComponent> installed) == true)
-                {
-                    // Resolve both halves through one presentation binding. Validate
-                    // the composition before any BG2 side effects; physical selectors
-                    // continue to belong to compiled animation and collision programs.
-                    ushort selected = _room.Artwork.ExtendedFrames.GetDisplayPointer(
-                        slot.Definition.Bank, _room.Frames.Spritemap(slot.Frame));
-                    _instructions.ApplyInstalledEnemyBg2Frame(slot, selected);
-                    prepared.Add(new PreparedEnemyDraw(layer, slot, nativeIndex, origin, drawPaletteIndex, null, installed));
-                    continue;
-                }
-
-                throw new InvalidDataException(
-                    $"Enemy ${(int)slot.EnemyDefinitionPointer:X4} extended frame " +
-                    $"${slot.Definition.Bank:X2}:{slot.Frame} has no installed presentation.");
+                origin += new Offset16<ScreenPixels>(1.Toward(EnemyDrawPhaseDefinitions.ShakeShiftsLeft.IsInSecondHalfAt(place.FrameCounter)
+                    ? HorizontalDirection.Left : HorizontalDirection.Right), 0);
+                place.Shake.Count();
             }
+            PictureShading drawShading = SelectCommonEnemyDrawShading(place);
+            // An enemy the draw pass does not reach and that has shown no frame yet shows nothing; one it reaches has
+            // always shown a frame.
+            if (place.Frame is not { } shown)
+            {
+                if (reached)
+                    throw new InvalidDataException($"Enemy {occupant.DefinitionId} draws before showing a frame.");
+                continue;
+            }
+            // Resolve the sprite picture and the body frame through one presentation binding. Validate the
+            // frame before the body is shown; physical selectors continue to belong to the enemy's animations
+            // and collision definitions. The empty frame draws nothing and is on no sheet (#1513).
+            EnemyFrameDisplays displays = _room.Session.FrameDisplays;
+            if (!displays.TryGetDisplay(shown, out bool pictured))
+                throw new InvalidDataException($"Enemy {occupant.DefinitionId} frame {shown} has no installed presentation.");
+            // Only the draw pass shows a boss body frame; a frame without a body shows none.
+            if (reached)
+                EnemyAnimationPlayer.DrawBossBodyFrame(place, occupant, displays.GetDisplayFrame(shown));
+            prepared.Add(new PreparedEnemyDraw(place, occupant, origin, drawShading, shown, pictured, placed?.PictureDepth));
         }
-        _prepared = prepared;
-        _preparedLayers = new(firstLayer, lastLayer);
+        return prepared;
     }
 
     /// <summary>
-    /// Publishes the draws <see cref="AdvanceLayers"/> prepared for the same layer range, in native slot order, as
-    /// whole-frame entries over the gameplay OBJ page. An occupant's supplemental sprites and the layer-five boss hooks
-    /// still write OAM between them, in the cartridge's order.
+    /// Publishes the draws <paramref name="prepared"/> that <see cref="Advance"/> prepared, in queue order, each at the depth its frame shows at. An
+    /// occupant's supplemental sprites are written just before its body; Mother Brain's late parts and the dead Torizo's
+    /// sand heap follow every queued enemy.
     /// </summary>
-    /// <param name="sprites">The frame's sprite description; the occupant and boss hooks write its OAM.</param>
-    /// <param name="objects">The gameplay OBJ character page.</param>
-    /// <param name="camera">Layer-one camera position (viewport top-left) in whole room pixels.</param>
-    /// <param name="firstLayer">First native draw layer, inclusively; the range <see cref="AdvanceLayers"/> prepared.</param>
-    /// <param name="lastLayer">Last native draw layer, inclusively; the range <see cref="AdvanceLayers"/> prepared.</param>
-    /// <exception cref="InvalidOperationException">The range was not prepared by <see cref="AdvanceLayers"/>.</exception>
-    public void DrawLayers(
-        SpriteFrameBuffer sprites,
-        SpriteArtwork objects,
-        Position16<RoomPixels> camera,
-        int firstLayer,
-        int lastLayer)
+    /// <param name="prepared">The draws <see cref="Advance"/> prepared.</param>
+    /// <param name="sprites">The frame's sprite description; the occupants and the late draws write its sprites.</param>
+    /// <param name="camera">Camera position (viewport top-left) in whole room pixels.</param>
+    /// <param name="samus">Samus, whom Mother Brain's brain animation reads as her late parts advance it.</param>
+    internal void Draw(IReadOnlyList<PreparedEnemyDraw> prepared, SpriteFrameBuffer sprites, Position16<RoomPixels> camera, SamusState samus)
     {
+        Ensure.NotNull(prepared);
         Ensure.NotNull(sprites);
-        Ensure.NotNull(objects);
-        if (_prepared is not { } prepared || _preparedLayers != new EnemyDrawLayerRange(firstLayer, lastLayer))
-            throw new InvalidOperationException($"Enemy layers {firstLayer}..{lastLayer} were not advanced before drawing.");
-        _prepared = null;
 
-        int next = 0;
-        foreach (int layer in Enumerable.Range(firstLayer, lastLayer - firstLayer + 1))
+        foreach (PreparedEnemyDraw draw in prepared)
         {
-            for (; next < prepared.Count && prepared[next].Layer == layer; next++)
-            {
-                PreparedEnemyDraw draw = prepared[next];
-                RoomEnemySlot slot = draw.Slot;
-                var source = new SpriteSource(SpriteSourceKind.Enemy, draw.NativeIndex / EnemySlotTable.NativeSlotSize);
-                // An occupant may draw supplemental sprites before the common writer emits its body (Ridley's tail
-                // and wings), preserving both that drawing order and the enemy's normal layer queue.
-                if (slot.Entity is IEnemyDrawHooks drawHooks)
-                    drawHooks.DrawBeforeBody(sprites, objects, camera);
-                if (draw.Frame is { } frame)
+            RoomEnemyPlace place = draw.Place;
+            var source = new SpriteSource(SpriteSourceKind.Enemy);
+            // An occupant may draw supplemental sprites before the common enemy drawing draws its body (Ridley's tail
+            // and wings).
+            if (place.Entity is IEnemyDrawHooks drawHooks)
+                drawHooks.DrawBeforeBody(sprites, camera);
+            // Every frame is one whole sheet picture placed at the enemy's origin. Collision still
+            // uses the game's own frame hitboxes, never the picture.
+            if (draw.Pictured)
+                _presentation.PublishSheetFrame(sprites, source, new EnemySheetDraw(draw.Occupant.DefinitionId, EnemySheetDefinitions.FrameName(draw.Frame),
+                    draw.Origin)
                 {
-                    _presentation.PublishEnemySpritemap(sprites, objects, source, new EnemySpritemapDraw
-                    {
-                        Frame = frame, Origin = draw.Origin.ToOam(), PaletteBits = draw.PaletteBits,
-                        BaseTileIndex = checked((ushort)slot.VramTilesIndex),
-                    });
-                    continue;
-                }
-
-                // This installed frame owns only the composite's visual offsets and parts.
-                // Collision still uses the original engine-owned extended hitbox records,
-                // never the editable JSON geometry.
-                foreach (EnemyExtendedDrawComponent component in (draw.Components ?? throw new InvalidOperationException(
-                             "An extended enemy draw was prepared without its components.")).Span)
-                {
-                    Position16<OamPixels> componentOrigin = draw.Origin.ToOam() + component.Offset;
-                    if (((componentOrigin.X + 128) & EnemyDrawMasks.OffscreenBits) != 0 ||
-                        ((componentOrigin.Y + 128) & EnemyDrawMasks.OffscreenBits) != 0)
-                        continue;
-                    EnemyPresentation.PublishParts(sprites, objects, source,
-                        EnemySpriteFrames.Frame(component.Parts, checked((ushort)slot.VramTilesIndex), checked((ushort)draw.PaletteBits)),
-                        new Position16<ScreenPixels>(componentOrigin.X, componentOrigin.Y), checked((ushort)draw.PaletteBits));
-                }
-            }
-
-            // EnemyGraphicsDrawnHook runs after the complete ordinary enemy queue. Mother
-            // Brain installs it from its hidden head record, but the hook itself belongs to
-            // the record's authored layer-five pass and therefore must not run in both of
-            // the frontend's disjoint low/high-priority layer ranges.
-            if (layer == 5)
-            {
-                _motherBrainBehavior.Head.DrawMotherBrainHook(sprites, objects, camera);
-                _deadTorizoBehavior.DrawDeadTorizoHook(sprites, objects, camera);
-            }
+                    Shading = draw.Shading,
+                    RotRows = (place.Entity as IShowsCorpseRotRows)?.ShownRotRows,
+                    Depth = draw.Depth,
+                });
         }
+
+        // The encounters' late draws follow every queued enemy's draw; Mother Brain's advances her brain, which reads the
+        // room's random numbers.
+        foreach (IEnemyLateDraw late in _lateDraws)
+            late.DrawAfterEnemies(sprites, camera, samus);
     }
 
-    /// <summary>One queued enemy's draw, formed by <see cref="AdvanceLayers"/>.</summary>
-    /// <param name="Layer">The native draw layer it was queued on.</param>
-    /// <param name="Slot">The enemy.</param>
-    /// <param name="NativeIndex">The enemy's native index.</param>
-    /// <param name="Origin">Its shaken screen origin.</param>
-    /// <param name="PaletteBits">The common draw palette selected for this frame.</param>
-    /// <param name="Frame">An ordinary enemy's frame; null for an extended enemy.</param>
-    /// <param name="Components">An extended enemy's installed components; null for an ordinary enemy.</param>
-    private readonly record struct PreparedEnemyDraw(int Layer, RoomEnemySlot Slot, int NativeIndex,
-        Position16<ScreenPixels> Origin, int PaletteBits, EnemyFrameId? Frame, ReadOnlyMemory<EnemyExtendedDrawComponent>? Components);
+    /// <summary>One live enemy queued to show.</summary>
+    /// <param name="Place">The enemy.</param>
+    /// <param name="Reached">Whether the draw pass reaches it, running its draw's side effects.</param>
+    private readonly record struct QueuedEnemy(RoomEnemyPlace Place, bool Reached);
+
+    /// <summary>One queued enemy's draw, formed by <see cref="Advance"/>.</summary>
+    /// <param name="Place">The enemy.</param>
+    /// <param name="Occupant">The enemy holding the place, whose identity names its sheet.</param>
+    /// <param name="Origin">Its screen origin, shaken when the draw pass reaches it.</param>
+    /// <param name="Shading">The shading the common draw selected for this frame (#1512).</param>
+    /// <param name="Frame">The frame the enemy shows, which names its sheet picture.</param>
+    /// <param name="Pictured">Whether the frame has a sheet picture: the empty frame, a frame shown only on a boss body and
+    /// a frame whose pieces show nothing have none.</param>
+    /// <param name="Depth">The depth the enemy places its picture at (#2210), or null for its picture's own.</param>
+    internal readonly record struct PreparedEnemyDraw(RoomEnemyPlace Place, RoomEnemyOccupant Occupant,
+        Offset16<ScreenPixels> Origin, PictureShading Shading, EnemyFrameId Frame, bool Pictured, ActorDepth? Depth);
 
     /// <summary>
-    /// Ports the palette selection at <c>$A0:9473-$A0:949A</c>, immediately before
-    /// <c>WriteEnemyOams</c> emits either an ordinary or extended enemy spritemap.
+    /// Selects the shading an enemy is drawn in, immediately before
+    /// the draw publishes its frame's picture.
     /// </summary>
     /// <remarks>
-    /// A hit does not replace an enemy's stored graphics-set palette. On alternating
-    /// phases of the shared enemy frame counter, the writer temporarily supplies OBJ
-    /// palette zero; the following draw restores the actor's assigned palette. Frozen
-    /// flashing similarly selects OBJ palette six. Keeping this at the common writer is
-    /// important: Space Pirates are merely the first ordinary enemies whose missing flash
-    /// was obvious, and a family-specific palette mutation would corrupt every later draw.
-    /// Ridley's translated AI already publishes the exact common-writer palette because
-    /// its body, wings, and tail must share one latched phase.
+    /// A hit does not replace an enemy's own colouring. On alternating phases of the
+    /// shared enemy frame counter, the draw shows the common hurt colours instead;
+    /// the following draw shows the enemy's own again. A frozen enemy's flash
+    /// shows the frozen colours the same way. Every enemy flashes through this one choice.
+    /// Ridley makes the same choice himself, once for his body, wings and tail, so they flash on one phase.
     /// </remarks>
-    private ushort SelectCommonEnemyDrawPalette(RoomEnemySlot slot)
+    private PictureShading SelectCommonEnemyDrawShading(RoomEnemyPlace place)
     {
-        if (slot.Entity is IEnemyDrawHooks drawHooks && drawHooks.CommonDrawPaletteIndex() is { } owned)
+        if (place.Entity is IEnemyDrawHooks drawHooks && drawHooks.CommonDrawShading() is { } owned)
             return owned;
 
-        if (!slot.FlashTimer.IsZero && (_frameContext.RandomEnemyCounter & 2) != 0)
-            return 0;
+        // A hit flash shows the common hurt colours on alternate phases. The flash shades the draw over the enemy's own
+        // shading: the colours it changes show the flash, and the colours it leaves as they are keep showing what the
+        // enemy's own effects laid there.
+        if (place.HurtFlash.IsRunning && EnemyDrawPhaseDefinitions.HurtFlashShown.IsInSecondHalfAt(_frameContext.EnemyPassCount))
+            return place.Shading.With(EnemyShades.HurtFlash);
 
-        if (!slot.FrozenTimer.IsZero &&
-            (slot.FrozenTimer.RawValue >= 90 || (slot.FrozenTimer.RawValue & 2) != 0))
+        if (place.Freeze.IsRunning &&
+            (place.Freeze.UpdatesLeft >= EnemyDrawPhaseDefinitions.FrozenColoursSteadyUpdates ||
+             EnemyDrawPhaseDefinitions.FrozenColoursShown.IsInSecondHalfAt(place.Freeze.UpdatesLeft)))
         {
-            return EnemyFrozenPaletteDefinitions.PaletteBits;
+            return place.Shading.With(EnemyShades.Frozen);
         }
 
-        return checked((ushort)slot.PaletteIndex);
+        return place.Shading;
     }
 }

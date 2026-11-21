@@ -1,4 +1,3 @@
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
@@ -12,17 +11,22 @@ internal static class EnemyProjectileCodePointersVerification
     /// Treats the bank-$86 callback and list catalogs as the executable coverage manifest:
     /// every entry must be unique, mapped, and readable from the target cartridge.
     /// </summary>
-    [CpuBusBoundary("exact bus test: proves every bank-$86 enemy-projectile pointer maps to readable retail cartridge ROM")]
     internal static void VerifyEnemyProjectileCodePointerCatalog()
     {
         VerifyEnemyProjectileCodePointerCatalogCase[] callbacks =
         [
-            .. Enum.GetValues<EnemyProjectilePreInstruction>()
-                .Where(code => code != EnemyProjectilePreInstruction.None)
-                .Select(code => new VerifyEnemyProjectileCodePointerCatalogCase($"pre-instruction {code}", EnemyProjectilePreInstructionAccess.Word(code))),
+            .. EnemyProjectileMotionAccess.RoutineWords
+                .Where(word => word != 0)
+                .Select(word => new VerifyEnemyProjectileCodePointerCatalogCase($"pre-instruction {EnemyProjectileMotionAccess.FromWord(word)}", word)),
             .. Enum.GetValues<NativeEnemyProjectileInstruction>().Select(code => new VerifyEnemyProjectileCodePointerCatalogCase($"instruction {code}", (ushort)code)),
         ];
         AssertTrue(callbacks.Length != 0, "enemy projectile callback catalog is populated");
+        // Every member of each motion type a routine stands for is a motion some routine stands for, and so is holding still.
+        EnemyProjectileMotionWord[] motions = [.. EnemyProjectileMotionAccess.RoutineWords.Select(EnemyProjectileMotionAccess.FromWord)];
+        AssertTrue(motions.Contains(EnemyProjectileStillWord.Instance), "holding still stands for a cartridge routine");
+        string[] named = [.. motions.Select(motion => $"{motion}")];
+        foreach (string motion in motions.SelectMany(word => word.FamilyMotionNames).Distinct())
+            AssertTrue(named.Contains(motion), $"motion {motion} stands for a cartridge routine");
 
         AssertEqual(callbacks.Length, callbacks
             .Select(callback => callback.Pointer)
@@ -30,7 +34,7 @@ internal static class EnemyProjectileCodePointersVerification
             .Count(), "enemy projectile callback addresses are unique");
 
         string romPath = Path.GetFullPath("Super Metroid.smc");
-        SuperMetroidAddressSpace? bus = File.Exists(romPath)
+        CartridgeImportAddressSpace? bus = File.Exists(romPath)
             ? SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath)
             : null;
         foreach ((string name, ushort pointer) in callbacks)

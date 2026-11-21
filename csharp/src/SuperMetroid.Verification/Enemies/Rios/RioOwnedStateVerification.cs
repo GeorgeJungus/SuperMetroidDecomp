@@ -1,51 +1,34 @@
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Rios;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies.Rios;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
 
-/// <summary>Checks the Rio and Norfair Rio state the species own: the follower selection and the cleared record.</summary>
+/// <summary>Checks the Geruta state the species owns: the follower selection.</summary>
 internal static class RioOwnedStateVerification
 {
     /// <summary>
-    /// Confirms a Norfair Rio keeps its population's follower selection, that a kill empties the Rio's and the Norfair
-    /// Rio's record values, and that the Norfair Rio's flame offset outlives the kill.
+    /// Confirms a Geruta keeps its population's follower selection, and its follower follows its parent.
     /// </summary>
     internal static void VerifyRioOwnedState()
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        RoomEnemySlot parent = enemies.SlotTable.Slots[0];
-        parent.Bind(EnemyDefinitionId.Geruta, parent.Definition);
-        enemies.NorfairRioBehavior.InitializeNorfairRio(parent);
-        RoomEnemySlot follower = enemies.SlotTable.Slots[1];
-        follower.Bind(EnemyDefinitionId.Geruta, follower.Definition);
-        follower.SetSpawnParameter1(EnemyParameterMasks.FollowerBit);
-        enemies.NorfairRioBehavior.InitializeNorfairRio(follower);
-        NorfairRioEnemyState parentState = parent.EntityState<NorfairRioEntity, NorfairRioEnemyState>()
-            ?? throw new InvalidOperationException("The Norfair Rio parent has no state.");
-        NorfairRioEnemyState followerState = follower.EntityState<NorfairRioEntity, NorfairRioEnemyState>()
-            ?? throw new InvalidOperationException("The Norfair Rio follower has no state.");
-        AssertTrue(!parentState.IsFollower && followerState.IsFollower, "parameter one's sign bit selects the follower");
-        AssertEqual(NorfairRioEnemyFunction.FollowParent, followerState.Function, "the follower follows its parent");
-
-        parentState.FollowerOffset = new Offset16<RoomPixels>(0, -12);
-        parentState.Velocity = new(new SnesSignedEightEight(0x0180), new SnesSignedEightEight(0xff00));
-        parent.Clear();
-        AssertEqual(null, parentState.Function, "a kill empties the Norfair Rio's function");
-        AssertEqual(new EightEightVector<RoomPixels>(0, 0), parentState.Velocity, "a kill empties the Norfair Rio's velocity");
-        AssertEqual(new Offset16<RoomPixels>(0, -12), parentState.FollowerOffset, "the flame offset outlives the kill");
-
-        RoomEnemySlot rio = enemies.SlotTable.Slots[2];
-        rio.Bind(EnemyDefinitionId.Rio, rio.Definition);
-        RioBehavior.InitializeRio(rio);
-        RioEnemyState rioState = enemies.RioStates[2] ?? throw new InvalidOperationException("The Rio has no state.");
-        rioState.SavedHorizontalVelocity = new SnesSignedEightEight(0xfe80);
-        rioState.AnimationFinished = true;
-        rio.Clear();
-        AssertEqual(new VerifyRioOwnedStateCase(default(SnesSignedEightEight), false), new VerifyRioOwnedStateCase(rioState.SavedHorizontalVelocity, rioState.AnimationFinished),
-            "a kill empties the Rio's saved velocity and handshake");
-        AssertEqual(null, rioState.Function, "a kill empties the Rio's function");
-        Console.WriteLine("Rio owned state: the follower selection and both families' cleared records match.");
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        RoomEnemyPlace parent = enemies.Places.InUpdateOrder[0];
+        parent.SetSpawnSettings(new EnemyFollowerSpawnSettings(EnemyFollowerRole.Leader));
+        parent.Bind(EnemyDefinitionId.Geruta, parent.KeptDefinition);
+        parent.SetUpAsPlaced();
+        RoomEnemyPlace follower = enemies.Places.InUpdateOrder[1];
+        follower.SetSpawnParameter1(EnemyDefinitionId.Geruta, EnemyParameterMasks.FollowerBit);
+        follower.Bind(EnemyDefinitionId.Geruta, follower.KeptDefinition);
+        follower.SetUpAsPlaced();
+        // The placement builds the part's own entity (#2164): the parent a Rio, the follower its flames.
+        AssertTrue(parent.EntityState<GerutaEntity, GerutaEnemyState>() is not null &&
+            parent.SpeciesState<GerutaFollowerState>() is null &&
+            follower.EntityState<GerutaFollowerEntity, GerutaFollowerState>() is not null &&
+            follower.SpeciesState<GerutaEnemyState>() is null,
+            "parameter one's sign bit selects the follower, which keeps only its own follower state");
+        Console.WriteLine("Rio owned state: the follower selection matches.");
     }
 
     /// <summary>Runs the focused Rio owned-state check.</summary>

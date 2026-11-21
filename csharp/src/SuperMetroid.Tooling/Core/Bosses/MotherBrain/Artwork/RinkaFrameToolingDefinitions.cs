@@ -1,8 +1,13 @@
-﻿namespace SuperMetroid.Core.Bosses.MotherBrain.Artwork;
+﻿using SuperMetroid.AssetExtraction.Enemies;
+using SuperMetroid.Core.Enemies.Artwork;
 
-/// <summary>Development-tool members of <see cref="RinkaFrameDefinitions"/>; never linked by player hosts.</summary>
+namespace SuperMetroid.Core.Bosses.MotherBrain.Artwork;
+
+/// <summary>Development-tool members of <see cref="RinkaAnimations"/>; never linked by player hosts.</summary>
 internal static class RinkaFrameToolingDefinitions
 {
     /// <summary>The bank holding the spritemaps.</summary>
     internal const byte Bank = 0xa2;
+    /// <summary>The spritemap <paramref name="frame"/> shows.</summary>
+    internal static ushort Spritemap(EnemyFrameId frame) => EnemyFrameCartridgeLookupTooling.Word(frame);
 }

@@ -1,17 +1,12 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.WorkRobots.Artwork;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Projectiles;
 
 namespace SuperMetroid.Core.Enemies.WorkRobots;
 
 /// <summary>Work Robot laser's typed animation.</summary>
-internal sealed class WorkRobotLaserAnimation(WorkRobotLaserProgram program)
-    : EnemyProjectileProgramAnimation<WorkRobotLaserProgram, WorkRobotLaserFrame, EnemyProjectileCommonCue>(program)
+internal sealed class WorkRobotLaserAnimation(WorkRobotLaserSegment segment)
+    : EnemyProjectileFrameAnimation<WorkRobotLaserSegment, EnemyProjectileCommonCue>(segment, WorkRobotLaserAnimations.StartingAt[segment], EnemyProjectileCueRunners.Common<WorkRobotLaserSegment>())
 {
     /// <inheritdoc/>
-    private protected override AnimationProgramSet<WorkRobotLaserProgram, WorkRobotLaserFrame, EnemyProjectileCommonCue> Programs => WorkRobotLaserAnimations.Programs;
-
-    /// <inheritdoc/>
-    private protected override EnemyProjectileFrameId Present(WorkRobotLaserFrame frame) =>
-        WorkRobotLaserFrameDefinitions.ShownProjectileFrames[frame];
+    private protected override AnimationSegments<WorkRobotLaserSegment, EnemyProjectileFrameId, EnemyProjectileCommonCue> Segments => WorkRobotLaserAnimations.Segments;
 }

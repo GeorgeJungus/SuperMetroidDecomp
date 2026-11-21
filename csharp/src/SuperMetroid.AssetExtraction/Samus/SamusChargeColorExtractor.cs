@@ -1,15 +1,13 @@
-using SuperMetroid.Core;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Samus.Palettes;
-using SuperMetroid.Core.Samus.Projectiles;
-using SuperMetroid.Core.Samus.Artwork;
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.Core;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>Exports charge-body and Hyper-shot colors in native playback order.</summary>
-[CpuBusBoundary("codec: ROM charge-body and Hyper-shot palettes → Samus charge colors")]
 public static class SamusChargeColorExtractor
 {
     /// <summary>Exports charged-beam and pseudo-Screw body palettes by suit, plus Hyper-shot flash palettes in native playback order.</summary>
@@ -21,25 +19,20 @@ public static class SamusChargeColorExtractor
     public static byte[] Extract(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        var charged = new PaletteRgb5[SamusChargeColorFormat.SuitCount][][];
-        var pseudo = new PaletteRgb5[SamusChargeColorFormat.SuitCount][][];
-        for (int suit = 0; suit < SamusChargeColorFormat.SuitCount; suit++)
-        {
-            charged[suit] = ReadSixPhaseList(
-                SamusProjectileRomData.Palettes.BeamChargePointers, suit);
-            pseudo[suit] = ReadSixPhaseList(
-                SamusProjectileRomData.Palettes.PseudoScrewPointers, suit);
-        }
+        Dictionary<string, PaletteRgb5[][]> charged = SamusSuitListLayout.BySuit(place => ReadSixPhaseList(
+            SamusSourceDefinitions.BeamChargePointers.Value, place));
+        Dictionary<string, PaletteRgb5[][]> pseudo = SamusSuitListLayout.BySuit(place => ReadSixPhaseList(
+            SamusSourceDefinitions.PseudoScrewPointers.Value, place));
         var hyper = new PaletteRgb5[SamusChargeColorFormat.HyperFrameCount][];
         for (int frame = 0; frame < hyper.Length; frame++)
         {
-            int tableOffset = SamusChargePaletteDefinitions.LastHyperTableByteOffset -
-                frame * sizeof(ushort);
-            ushort pointer = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus),
-                SamusProjectileRomData.Palettes.HyperBeamShotPointers + tableOffset);
+            // The list is read backward from its last pointer, skipping the padding word before its first.
+            int tableOffset = (SamusChargeColorFormat.HyperFrameCount - frame) * sizeof(ushort);
+            int pointer = RomDataReader.ReadWordFixedBank(bus,
+                SamusSourceDefinitions.HyperBeamShotPointers.Value + tableOffset);
             hyper[frame] = ReadColors(pointer);
         }
-        return SamusChargeColorCatalog.Write(new SamusChargeColorDocument
+        return SamusChargeColorFile.Write(new SamusChargeColorDocument
         {
             Version = SamusChargeColorFormat.Version,
             ChargedBeam = charged,
@@ -49,33 +42,28 @@ public static class SamusChargeColorExtractor
 
         PaletteRgb5[][] ReadSixPhaseList(int topAddress, int suit)
         {
-            ushort list = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus),
+            int list = RomDataReader.ReadWordFixedBank(bus,
                 topAddress + suit * sizeof(ushort));
             var phases = new PaletteRgb5[SamusChargeColorFormat.PhasesPerSuit][];
             for (int phase = 0; phase < phases.Length; phase++)
             {
-                ushort pointer = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus),
-                    SamusProjectileRomData.Banks.Pose | (list + phase * sizeof(ushort)));
+                int pointer = RomDataReader.ReadWordFixedBank(bus,
+                    SamusSourceDefinitions.PoseBank.Value | (list + phase * sizeof(ushort)));
                 phases[phase] = ReadColors(pointer);
             }
             return phases;
         }
 
-        PaletteRgb5[] ReadColors(ushort pointer)
+        PaletteRgb5[] ReadColors(int pointer)
         {
-            byte[] source = RomDataReader.ReadFixedBank(CartridgeImportSource.Require(bus),
-                SamusProjectileRomData.Banks.PaletteAndTrailData | pointer,
+            byte[] source = RomDataReader.ReadFixedBank(bus,
+                SamusSourceDefinitions.PaletteBank.Value | pointer,
                 SamusChargeColorFormat.ColorsPerPalette * sizeof(ushort));
             var result = new PaletteRgb5[SamusChargeColorFormat.ColorsPerPalette];
             for (int index = 0; index < result.Length; index++)
             {
-                ushort word = SnesLittleEndian.Word(source[index * 2], source[index * 2 + 1]);
-                result[index] = new PaletteRgb5
-                {
-                    Red = word & 31,
-                    Green = word >> 5 & 31,
-                    Blue = word >> 10 & 31,
-                };
+                int word = LittleEndianBytes.Word(source[index * 2], source[index * 2 + 1]);
+                result[index] = PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(word));
             }
             return result;
         }

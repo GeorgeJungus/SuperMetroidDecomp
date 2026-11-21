@@ -1,7 +1,9 @@
+using SuperMetroid.Core.Gameplay;
 using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Runtime;
+using SuperMetroid.Core.Bosses;
 using SuperMetroid.Core.Bosses.Crocomire;
 using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Samus.Poses;
@@ -12,6 +14,7 @@ namespace SuperMetroid.RenderVerification.Bosses;
 using SuperMetroid.TestSupport.FrameCapture;
 using SuperMetroid.TestSupport.RepositoryInstallation;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.TestSupport.FrameRendering;
 
 /// <summary>Checks GPU capture through Crocomire's ordinary fight and full death sequence.</summary>
 internal static class RetailCrocomireCaptureTests
@@ -21,67 +24,70 @@ internal static class RetailCrocomireCaptureTests
     {
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var runtime = RepositoryInstallation.CreateRuntime(playerInvincibilityEnabled: true);
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug); runtime.FrameBoundary.BeginAcceptedFrame(0);
-        runtime.RoomLoader.InitializeStartingCeresRoom(); runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.Crocomire, new Position16<RoomPixels>(CrocomireCaptureFixture.CameraX, 0));
-        var samus = runtime.Player.IntroducedSamus;
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame); runtime.FrameBoundary.BeginAcceptedFrame(0);
+        runtime.RoomLoader.InitializeStartingCeresRoom(); runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.Crocomire, new Position16<RoomPixels>(CrocomireCaptureFixture.CameraX, 0));
+        var samus = runtime.Player.Samus;
         samus.Position = samus.Position.WithWhole(new(CrocomireCaptureFixture.InitialSamusX, 120));
         samus.Pose = SamusPoseId.FacingRightNormalPose;
         SamusPoseMetadata.RefreshCollisionRadii(samus); SamusPresentation.InitializeAnimation(samus);
-        var boss = runtime.Enemies.CrocomireBehavior.Access.Crocomire ?? throw new InvalidOperationException("Crocomire did not initialize.");
-        var death = runtime.Enemies.CrocomireBehavior.Access.CrocomireDeath;
+        var boss = runtime.Enemies.BossEncounters.Crocomire ?? throw new InvalidOperationException("Crocomire did not initialize.");
+        var death = boss.Death;
         // Before either melting object is spawned, BG2 must use the actor's ordinary
         // scroll register. Comparing two renderers alone missed this shared defect.
         int latchedScrollChanges = 0;
         for (int tick = 0; tick < 60; tick++)
         {
-            // Crocomire AI writes the BG2HOFS/BG2VOFS shadows during the main loop; the
-            // next accepted NMI uploads them with the rest of that frame's latch (#1307).
-            Position16<Bg2Pixels> previousScroll = runtime.Enemies.CrocomireBehavior.Bg2.CrocomireBg2Scroll;
+            // Crocomire moves during the main loop; the next accepted frame boundary publishes his body placed where he
+            // lay, with the rest of that frame's latch (#1307, #2031).
+            Position16<RoomPixels> previousPlacement = boss.Body.Position.Whole;
             runtime.StepFrame(0);
             GameplayDisplayFrame published = runtime.PublishDisplayFrame();
-            if (published.Latched.Bosses.CrocomireBg2Scroll != previousScroll)
-                throw new InvalidOperationException($"Crocomire BG2 scroll was not published by the following NMI at tick {tick}.");
-            if (previousScroll != runtime.Enemies.CrocomireBehavior.Bg2.CrocomireBg2Scroll) latchedScrollChanges++;
+            if (published.OrdinaryLatch.Bosses?.Placement != previousPlacement)
+                throw new InvalidOperationException($"Crocomire's body placement was not published by the following frame boundary at tick {tick}.");
+            if (previousPlacement != boss.Body.Position.Whole) latchedScrollChanges++;
             var scene = GameplayDisplayCapture.Capture(published);
-            var baseLayer = (OrdinaryGameplayRenderLayer)scene.Layers[0];
-            if (!baseLayer.Bg2LineScrolls.Vertical.IsEmpty || (death ?? throw new InvalidOperationException("Verification requires death.")).MeltingHdmaActive)
+            var baseLayer = (GameplaySceneLayer)scene.Layers[0];
+            if (baseLayer.BackgroundLineScrolls.Vertical is not null || (death ?? throw new InvalidOperationException("Verification requires death.")).MeltingScrollActive)
                 throw new InvalidOperationException("Crocomire fight incorrectly enabled melting HDMA.");
-            var packet = new RenderFrameSnapshot(new(tick + 1, 1, (ushort)tick), scene);
+            var packet = new DisplayPacket((ushort)tick, scene);
             PixelComparison.Verify(packet, FrontendScenePixelsAccess.Pixels(runtime.PublishDisplayFrame()),
                 renderer.RenderForReadback(packet), $"{device.Kind}: Crocomire fight {tick}");
         }
         // Reuse the cartridge audit's bridge threshold, then let the complete
         // runtime execute every death state, PLM, DMA and scanline publication.
         boss.Body.Position = boss.Body.Position.WithWholeX(CrocomireCaptureFixture.BridgeThreshold);
-        var phases = new HashSet<CrocomireDeathPhase>();
+        var phases = new HashSet<ListStep<CrocomireDeathStage>>();
         bool distorted = false, complete = false;
         int samples = 0;
         for (int tick = 0; tick < 20000; tick++)
         {
-            if (boss.DeathSequenceIndex == CrocomireDeathPhase.WaitForSamusAtWall)
+            if (boss.DeathStage.Entry is CrocomireDeathStage.WaitForSamusAtWall)
                 samus.Position = samus.Position.WithWholeX(CrocomireCaptureFixture.ReturnSamusX);
             runtime.StepFrame(0);
-            bool shouldMelt = boss.DeathSequenceIndex is CrocomireDeathPhase.DissolveFirstImage or CrocomireDeathPhase.DissolveSecondImage;
-            if ((death ?? throw new InvalidOperationException("Verification requires death.")).MeltingHdmaActive != shouldMelt)
-                throw new InvalidOperationException($"Crocomire HDMA lifecycle disagrees in phase {(int)boss.DeathSequenceIndex:X2}.");
-            bool changed = phases.Add(boss.DeathSequenceIndex);
-            bool nonuniform = death.Bg2ScrollByScanline.Any(y => y != death.Bg2ScrollByScanline[0]);
+            bool shouldMelt = boss.DeathStage.Entry is CrocomireDeathStage.Dissolve;
+            if ((death ?? throw new InvalidOperationException("Verification requires death.")).MeltingScrollActive != shouldMelt)
+                throw new InvalidOperationException($"Crocomire HDMA lifecycle disagrees in stage {boss.DeathStage}.");
+            bool changed = phases.Add(boss.DeathStage);
+            // The melt shows its stretch once some gameplay line of his body layer scrolls differently from the first (#1468).
+            bool nonuniform = shouldMelt && Enumerable.Range(ScreenGeometry.GameplayHudHeightPixels, BackgroundLineScrolls.GameplayLines)
+                .Select(line => ScrollShapeLines.StretchScroll(BossLineScrolls.Of(death.MeltDistortion, runtime.Display.LatchedRoomFrame.Scrolls.ForegroundPosition), line)).Distinct().Count() > 1;
             bool firstDistortion = nonuniform && !distorted;
             distorted |= nonuniform;
-            complete = boss.DeathSequenceIndex == CrocomireDeathPhase.InertCorpse;
+            complete = boss.DeathStage.Entry is CrocomireDeathStage.InertCorpse;
             if (changed || firstDistortion || tick % 16 == 0 || complete)
             {
                 var expected = FrontendScenePixelsAccess.Pixels(runtime.PublishDisplayFrame());
-                var packet = new RenderFrameSnapshot(new(++samples, 1, (ushort)tick), GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame()));
+                samples++;
+                var packet = new DisplayPacket((ushort)tick, GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame()));
                 PixelComparison.Verify(packet, expected, renderer.RenderForReadback(packet),
-                    $"{device.Kind}: Crocomire tick={tick}, phase={(int)boss.DeathSequenceIndex:X2}");
+                    $"{device.Kind}: Crocomire tick={tick}, stage={boss.DeathStage}");
             }
             if (complete) break;
         }
-        if (!complete || !distorted || !phases.Contains(CrocomireDeathPhase.DissolveFirstImage) ||
-            !phases.Contains(CrocomireDeathPhase.DissolveSecondImage) || !phases.Contains(CrocomireDeathPhase.BreakSpikeWall))
-            throw new InvalidOperationException($"Crocomire fixture incomplete: phase={(int)boss.DeathSequenceIndex:X2}, distortion={distorted}.");
-        Console.WriteLine($"{device.Kind}: {samples} exact Crocomire death samples across {phases.Count} phases, both dissolves, scanline distortion and skeleton completion; {latchedScrollChanges} fight frames displayed the preceding main loop's BG2 scroll.");
+        if (!complete || !distorted || phases.Count(stage => stage.Entry is CrocomireDeathStage.Dissolve) != 2 ||
+            !phases.Any(stage => stage.Entry is CrocomireDeathStage.BreakSpikeWall))
+            throw new InvalidOperationException($"Crocomire fixture incomplete: stage={boss.DeathStage}, distortion={distorted}.");
+        Console.WriteLine($"{device.Kind}: {samples} exact Crocomire death samples across {phases.Count} phases, both dissolves, scanline distortion and skeleton completion; {latchedScrollChanges} fight frames displayed the preceding main loop's body placement.");
     }
 }

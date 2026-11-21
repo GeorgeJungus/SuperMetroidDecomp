@@ -1,7 +1,8 @@
+using SuperMetroid.Core.Samus.Poses;
 
 namespace SuperMetroid.Core.Samus.Grapple;
 
-/// <summary>The function and handler a grapple connection runs.</summary>
-/// <param name="Function">The function.</param>
-/// <param name="Handler">The handler.</param>
-internal readonly record struct GrappleConnection(GrappleConnectionFunction Function, GrappleConnectionHandler Handler);
+/// <summary>The connection kind a grapple connection makes and the pose it puts Samus in.</summary>
+/// <param name="Kind">What the beam has hold of.</param>
+/// <param name="Pose">The pose the connection puts Samus in.</param>
+internal readonly record struct GrappleConnection(GrappleConnectionKind Kind, SamusPoseId Pose);

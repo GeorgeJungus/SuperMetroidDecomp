@@ -1,14 +1,16 @@
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Cartridge;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.SpacePirates;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 namespace SuperMetroid.Verification.Enemies.SpacePirates;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
+using SuperMetroid.Core.Enemies.Artwork;
 
 /// <summary>Checks compiled wall Space Pirate attack and climbing programs through production enemy behavior.</summary>
 internal static class WallSpacePirateInstructionProgramDefinitionsVerification
@@ -22,35 +24,35 @@ internal static class WallSpacePirateInstructionProgramDefinitionsVerification
 
     /// <summary>Checks attack, wall climb, collision reversal, and visual selection with source reads forbidden.</summary>
     internal static void VerifyWallSpacePirateInstructionProgramDefinitions(
-        SuperMetroidAddressSpace rom)
+        CartridgeImportAddressSpace rom)
     {
         Suite(nameof(WallSpacePirateAnimationsVerification.VerifyWallSpacePirateAnimations), () => WallSpacePirateAnimationsVerification.VerifyWallSpacePirateAnimations(rom));
         RoomLevelData level = CreateOpenWallPirateRoom();
         Suite(nameof(VerifyAttack), () => VerifyAttack(movingRight: false));
         Suite(nameof(VerifyAttack), () => VerifyAttack(movingRight: true));
         Suite(nameof(VerifyClimb), () => VerifyClimb(
-            WallSpacePirateProgram.LandedOnLeftWall,
-            expectedFunction: WallSpacePirateFunction.ClimbingLeftWall,
+            WallSpacePirateSegment.LandedOnLeftWall,
+            expectedWall: HorizontalDirection.Left,
             frames: 12));
         Suite(nameof(VerifyClimb), () => VerifyClimb(
-            WallSpacePirateProgram.MovingUpLeftWall,
-            expectedFunction: WallSpacePirateFunction.ClimbingLeftWall,
+            WallSpacePirateSegment.MovingUpLeftWall,
+            expectedWall: HorizontalDirection.Left,
             frames: 260));
         Suite(nameof(VerifyClimb), () => VerifyClimb(
-            WallSpacePirateProgram.MovingDownLeftWall,
-            expectedFunction: WallSpacePirateFunction.ClimbingLeftWall,
+            WallSpacePirateSegment.MovingDownLeftWall,
+            expectedWall: HorizontalDirection.Left,
             frames: 260));
         Suite(nameof(VerifyClimb), () => VerifyClimb(
-            WallSpacePirateProgram.LandedOnRightWall,
-            expectedFunction: WallSpacePirateFunction.ClimbingRightWall,
+            WallSpacePirateSegment.LandedOnRightWall,
+            expectedWall: HorizontalDirection.Right,
             frames: 12));
         Suite(nameof(VerifyClimb), () => VerifyClimb(
-            WallSpacePirateProgram.MovingDownRightWall,
-            expectedFunction: WallSpacePirateFunction.ClimbingRightWall,
+            WallSpacePirateSegment.MovingDownRightWall,
+            expectedWall: HorizontalDirection.Right,
             frames: 260));
         Suite(nameof(VerifyClimb), () => VerifyClimb(
-            WallSpacePirateProgram.MovingUpRightWall,
-            expectedFunction: WallSpacePirateFunction.ClimbingRightWall,
+            WallSpacePirateSegment.MovingUpRightWall,
+            expectedWall: HorizontalDirection.Right,
             frames: 260));
         Suite(nameof(VerifyCollisionReversal), () => VerifyCollisionReversal(onRightWall: false));
         Suite(nameof(VerifyCollisionReversal), () => VerifyCollisionReversal(onRightWall: true));
@@ -61,71 +63,76 @@ internal static class WallSpacePirateInstructionProgramDefinitionsVerification
 
         void VerifyAttack(bool movingRight)
         {
-            WallSpacePirateProgram program = movingRight
-                ? WallSpacePirateProgram.FireAndJumpRight
-                : WallSpacePirateProgram.FireAndJumpLeft;
-            var expectedCursor = movingRight
-                ? new AnimationProgramCursor<WallSpacePirateProgram>(WallSpacePirateProgram.FireAndJumpRight, 10)
-                : new AnimationProgramCursor<WallSpacePirateProgram>(WallSpacePirateProgram.FireAndJumpLeft, 10);
-            WallSpacePirateFunction expectedFunction = movingRight
-                ? WallSpacePirateFunction.WallJumpingRight
-                : WallSpacePirateFunction.WallJumpingLeft;
-            (RoomEnemySystem enemies, RoomEnemySlot slot,
+            WallSpacePirateSegment program = movingRight
+                ? WallSpacePirateSegment.FireAndJumpRight
+                : WallSpacePirateSegment.FireAndJumpLeft;
+            // The attack has played every beat of its one phase and holds on its last pose.
+            Animation<WallSpacePirateSegment> attack = WallSpacePirateAnimations.StartingWith(program);
+            var expected = new AnimationPlayback<WallSpacePirateSegment>(attack, AnimationPlace.HoldingIn(0, attack.Phases[0].BeatCount));
+            HorizontalDirection expectedWall = movingRight ? HorizontalDirection.Right : HorizontalDirection.Left;
+            (RoomEnemySystem enemies, RoomEnemyPlace place,
                 WallSpacePirateEnemyState state, SamusState samus) = CreateSystem();
-            state.Program = AnimationProgramCursor<WallSpacePirateProgram>.Start(program);
-            slot.InstructionTimer = NativeCountdown.Start(1);
-            RunFrames(enemies, slot, samus, level, 70);
-            AssertEqual(expectedCursor, state.Program,
+            state.Playback = new(WallSpacePirateAnimations.StartingWith(program), AnimationPlace.StartOfAnimation);
+            place.AnimationClock.StepOnNextUpdate();
+            RunFrames(enemies, place, samus, level, 70);
+            AssertEqual(expected, state.Playback,
                 $"wall Pirate {(movingRight ? "right" : "left")} attack sleeps");
-            AssertEqual(expectedFunction, state.Function,
+            AssertEqual(WallSpacePirateAction.WallJumping, state.Action,
                 $"wall Pirate {(movingRight ? "right" : "left")} attack jump handoff");
-            AssertEqual(1, state.SpawnedLaserCount,
+            AssertEqual(expectedWall, state.Wall,
+                $"wall Pirate {(movingRight ? "right" : "left")} attack jumps to the other wall (#2165)");
+            AssertEqual(1, enemies.Projectiles.EnemyProjectiles.Count(p => p.IsActive && p.Kind == RoomEnemyProjectileKind.PirateMotherBrainLaser),
                 $"wall Pirate {(movingRight ? "right" : "left")} laser count");
-            AssertEqual(SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, EnemySoundEffectDefinitions.WallPirateJumpSound), (enemies.WalkingSpacePirateBehavior.LastSpacePirateSoundEffect ?? throw new InvalidOperationException("Verification requires enemies.WalkingSpacePirateBehavior.LastSpacePirateSoundEffect.")),
+            AssertEqual(EnemySoundEffectDefinitions.WallPirateJumpSound, (enemies.Audio.LatestSound ?? throw new InvalidOperationException("Verification requires a pending space pirate sound.")),
                 $"wall Pirate {(movingRight ? "right" : "left")} jump sound");
         }
 
         void VerifyClimb(
-            WallSpacePirateProgram program,
-            WallSpacePirateFunction expectedFunction,
+            WallSpacePirateSegment program,
+            HorizontalDirection expectedWall,
             int frames)
         {
-            (RoomEnemySystem enemies, RoomEnemySlot slot,
+            (RoomEnemySystem enemies, RoomEnemyPlace place,
                 WallSpacePirateEnemyState state, SamusState samus) = CreateSystem();
-            ushort initialY = slot.Position.Y.Whole;
-            state.Program = AnimationProgramCursor<WallSpacePirateProgram>.Start(program);
-            slot.InstructionTimer = NativeCountdown.Start(1);
-            RunFrames(enemies, slot, samus, level, frames);
-            AssertEqual(expectedFunction, state.Function,
+            ushort initialY = place.Position.Y.Whole;
+            state.Playback = new(WallSpacePirateAnimations.StartingWith(program), AnimationPlace.StartOfAnimation);
+            place.AnimationClock.StepOnNextUpdate();
+            RunFrames(enemies, place, samus, level, frames);
+            AssertEqual(WallSpacePirateAction.Climbing, state.Action,
                 $"wall Pirate program {program} climb function");
+            AssertEqual(expectedWall, state.Wall,
+                $"wall Pirate program {program} clings to its wall (#2165)");
             if (frames > 12)
             {
-                AssertTrue(slot.Position.Y.Whole != initialY,
+                AssertTrue(place.Position.Y.Whole != initialY,
                     $"wall Pirate program {program} applies climb displacement");
             }
         }
 
         void VerifyCollisionReversal(bool onRightWall)
         {
-            (RoomEnemySystem enemies, RoomEnemySlot slot,
+            (RoomEnemySystem enemies, RoomEnemyPlace place,
                 WallSpacePirateEnemyState state, SamusState samus) = CreateSystem();
-            state.Program = AnimationProgramCursor<WallSpacePirateProgram>.Start(onRightWall
-                ? WallSpacePirateProgram.MovingDownRightWall
-                : WallSpacePirateProgram.MovingDownLeftWall);
-            slot.InstructionTimer = NativeCountdown.Start(1);
+            state.Playback = new(WallSpacePirateAnimations.StartingWith(onRightWall
+                ? WallSpacePirateSegment.MovingDownRightWall
+                : WallSpacePirateSegment.MovingDownLeftWall), AnimationPlace.StartOfAnimation);
+            place.AnimationClock.StepOnNextUpdate();
             RunFrames(
                 enemies,
-                slot,
+                place,
                 samus,
                 CreateWallPirateFloorRoom(),
                 11);
             AssertEqual(WallSpacePirateClimbDirection.Up, state.ClimbDirection,
                 $"wall Pirate {(onRightWall ? "right" : "left")} collision reverses direction");
+            // The contact continues at the upward climb, whose repeated loop has shown its first pose of its first play.
+            WallSpacePirateSegment climb = onRightWall ? WallSpacePirateSegment.MovingUpRightWall : WallSpacePirateSegment.MovingUpLeftWall;
+            WallSpacePirateSegment loop = onRightWall ? WallSpacePirateSegment.ClimbingUpRightWall : WallSpacePirateSegment.ClimbingUpLeftWall;
             AssertEqual(
-                onRightWall
-                    ? new AnimationProgramCursor<WallSpacePirateProgram>(WallSpacePirateProgram.MovingUpRightWallLoop, 1)
-                    : new AnimationProgramCursor<WallSpacePirateProgram>(WallSpacePirateProgram.MovingUpLeftWallLoop, 1),
-                state.Program,
+                new AnimationPlayback<WallSpacePirateSegment>(WallSpacePirateAnimations.StartingWith(climb),
+                    AnimationSegments<WallSpacePirateSegment, EnemyFrameId, WallSpacePirateCue>.PlaceOf(WallSpacePirateAnimations.StartingWith(climb), loop, 1)
+                        .WithPlaysLeft(WallSpacePirateAnimations.StartingWith(climb).Phases.Single(phase => phase.Segment == loop && phase.IsRepeated).Plays)),
+                state.Playback,
                 $"wall Pirate {(onRightWall ? "right" : "left")} collision installs upward list");
         }
 
@@ -134,89 +141,77 @@ internal static class WallSpacePirateInstructionProgramDefinitionsVerification
         // quarter. It lands on the update the angle reaches its endpoint, thirty-two updates in, and not before.
         void VerifyJumpAngleWrap(bool jumpingRight)
         {
-            (RoomEnemySystem enemies, RoomEnemySlot slot,
+            (RoomEnemySystem enemies, RoomEnemyPlace place,
                 WallSpacePirateEnemyState state, SamusState samus) = CreateSystem();
-            AssertEqual(4, state.JumpAngleDelta, "the fixture Pirate makes fast jumps");
-            SnesAngle start = jumpingRight ? SnesAngle.QuarterTurn : SnesAngle.ThreeQuarterTurn;
-            WallSpacePirateProgram landing = jumpingRight
-                ? WallSpacePirateProgram.LandedOnRightWall
-                : WallSpacePirateProgram.LandedOnLeftWall;
-            state.Function = jumpingRight ? WallSpacePirateFunction.WallJumpingRight : WallSpacePirateFunction.WallJumpingLeft;
+            AssertEqual(SpacePirateMotionDefinitions.FastWallJump, state.Jump, "the fixture Pirate makes fast jumps");
+            RotationAngle start = jumpingRight ? RotationAngle.QuarterTurn : RotationAngle.ThreeQuarterTurn;
+            WallSpacePirateSegment landing = jumpingRight
+                ? WallSpacePirateSegment.LandedOnRightWall
+                : WallSpacePirateSegment.LandedOnLeftWall;
+            state.Action = WallSpacePirateAction.WallJumping;
+            state.Wall = jumpingRight ? HorizontalDirection.Right : HorizontalDirection.Left;
             state.WallJumpArcAngle = start;
-            state.WallJumpArcCenter = slot.Position.Whole;
-            state.Program = AnimationProgramCursor<WallSpacePirateProgram>.Start(
-                jumpingRight ? WallSpacePirateProgram.FireAndJumpRight : WallSpacePirateProgram.FireAndJumpLeft);
+            state.WallJumpArcCenter = place.Position.Whole;
+            state.Playback = new(WallSpacePirateAnimations.StartingWith(
+                jumpingRight ? WallSpacePirateSegment.FireAndJumpRight : WallSpacePirateSegment.FireAndJumpLeft), AnimationPlace.StartOfAnimation);
             var frame = new ClockedEnemyAiFrame(
-                new RoomEnemyFrame { Camera = Position16<RoomPixels>.Zero, TimeIsFrozen = false, Samus = samus, Level = level },
-                new FrameCounters(0));
+                RoomEnemyFrameFixtures.Standalone(level, 0) with { Camera = Position16<RoomPixels>.Zero, TimeIsFrozen = false, Samus = samus },
+                new FrameCounters(SuperMetroid.Core.Compatibility.ShortFrameCount.Zero));
             for (int update = 1; update <= 32; update++)
             {
-                WallSpacePirateBehavior.RunWallSpacePirateMainAi(slot, frame);
-                SnesAngle expected = start.AddTableUnits(jumpingRight ? -4 * update : 4 * update);
+                WallSpacePirateBehavior.RunWallSpacePirateMainAi(place.HeldOccupant().SpawnSettings<WallSpacePirateSpawnSettings>(), place, place.RequireSpeciesState<WallSpacePirateEnemyState>(), frame);
+                RotationAngle expected = start.TurnedBySteps(jumpingRight ? -4 * update : 4 * update);
                 AssertEqual(expected, state.WallJumpArcAngle,
                     $"wall Pirate {(jumpingRight ? "right" : "left")} jump angle after update {update} wraps around the turn");
-                AssertEqual(update == 32, state.Program == AnimationProgramCursor<WallSpacePirateProgram>.Start(landing),
+                AssertEqual(update == 32, state.Playback == new AnimationPlayback<WallSpacePirateSegment>(WallSpacePirateAnimations.StartingWith(landing), AnimationPlace.StartOfAnimation),
                     $"wall Pirate {(jumpingRight ? "right" : "left")} jump lands only at its endpoint, update {update}");
             }
-            AssertEqual(jumpingRight ? SnesAngle.ThreeQuarterTurn : SnesAngle.QuarterTurn, state.WallJumpArcAngle,
+            AssertEqual(jumpingRight ? RotationAngle.ThreeQuarterTurn : RotationAngle.QuarterTurn, state.WallJumpArcAngle,
                 $"wall Pirate {(jumpingRight ? "right" : "left")} jump ends at its endpoint angle");
         }
 
         WallSpacePirateInstructionProgramDefinitionsCreateSystemResult CreateSystem()
         {
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
             enemies.VerificationServices().NextRandom = () => 0;
-            RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-            slot.Bind(EnemyDefinitionId.PirateGreyWall, slot.Definition);
-            slot.Bind(slot.EnemyDefinitionPointer, default(RoomEnemyDefinition) with
+            RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+            place.Bind(EnemyDefinitionId.PirateGreyWall, place.KeptDefinition);
+            place.Bind(place.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank with
             {
-                Bank = 0xb2,
                 Damage = 20,
             });
-            slot.Position = slot.Position.WithWhole(new(0x0100, 0x0100));
-            slot.Radius = new(8, 16);
-            slot.SetSpawnParameter2(0x0080);
-            WallSpacePirateBehavior.InitializeWallSpacePirate(slot);
-            var samus = new SamusState
+            place.Position = place.Position.WithWhole(new(0x0100, 0x0100));
+            place.Radius = new(8, 16);
+            place.SetSpawnParameter2(EnemyDefinitionId.PirateGreyWall, 0x0080);
+            WallSpacePirateBehavior.InitializeWallSpacePirate(place.HeldOccupant().SpawnSettings<WallSpacePirateSpawnSettings>(), place);
+            var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
             {
                 Position = FixedPosition<RoomPixels>.FromWhole(new(0x0080, 0x0100)),
             };
-            return new WallSpacePirateInstructionProgramDefinitionsCreateSystemResult(enemies, slot, (enemies.WallSpacePirateStates[0] ?? throw new InvalidOperationException("Verification requires the initialized WallSpacePirate state.")), samus);
+            return new WallSpacePirateInstructionProgramDefinitionsCreateSystemResult(enemies, place, (enemies.WallSpacePirateStates[0] ?? throw new InvalidOperationException("Verification requires the initialized WallSpacePirate state.")), samus);
         }
 
         static void RunFrames(
             RoomEnemySystem enemies,
-            RoomEnemySlot slot,
+            RoomEnemyPlace place,
             SamusState samus,
             RoomLevelData level,
             int frames)
         {
             object?[] arguments =
-                [slot, samus, level, Position16<RoomPixels>.Zero, SnesButton.None];
+                [place, samus, level, Position16<RoomPixels>.Zero, default(GameplayAction)];
             for (int frame = 0; frame < frames; frame++)
                 EnemyInstructionRunner.Process(arguments);
         }
     }
 
     /// <summary>Creates unobstructed terrain so each wall Pirate program can advance without collision.</summary>
-    private static RoomLevelData CreateOpenWallPirateRoom()
-    {
-        const int width = 32;
-        const int height = 32;
-        int blockCount = width * height;
-        return new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(new ushort[blockCount], new byte[blockCount], new ushort[blockCount]), new byte[8]);
-    }
+    private static RoomLevelData CreateOpenWallPirateRoom() =>
+        VerificationHelpersVerification.CreateEmptyRoom(new(32, 32));
 
     /// <summary>Creates a solid row that triggers the wall Pirate's downward-climb reversal.</summary>
-    private static RoomLevelData CreateWallPirateFloorRoom()
-    {
-        const int width = 32;
-        const int height = 32;
-        var foreground = new ushort[width * height];
-        for (int column = 0; column < width; column++)
-            foreground[17 * width + column] = 0x8000;
-        return new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(foreground, new byte[foreground.Length], new ushort[foreground.Length]), new byte[8]);
-    }
+    private static RoomLevelData CreateWallPirateFloorRoom() =>
+        VerificationHelpersVerification.CreateSolidRowsRoom(new(32, 32), firstSolidRow: 17, solidRowCount: 1);
 
     /// <summary>Runs the standalone wall Space Pirate instruction verification command.</summary>
     [VerificationCommand("--wall-space-pirate-instruction-mechanics")]

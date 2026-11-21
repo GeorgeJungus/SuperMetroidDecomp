@@ -1,10 +1,11 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.TestSupport.MovieReplay;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Powamp;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 
 namespace SuperMetroid.Verification.Enemies.Powamp;
 
@@ -15,31 +16,35 @@ internal static class PowampSpikeBehaviorVerification
     /// A burst spawns all eight spikes on the looping program, each matching the native loop update for update; the
     /// collision handoff starts the private delete program, which deletes the spike on the same update as the native list.
     /// </summary>
-    internal static void VerifyPowampSpikeBehavior(SuperMetroidAddressSpace rom)
+    internal static void VerifyPowampSpikeBehavior(CartridgeImportAddressSpace rom)
     {
-        IImportCartridgeSource cartridge = CartridgeImportSource.Require(rom);
+        IImportCartridgeSource cartridge = rom;
         var guard = NativeEnemyProjectileListGuard.Forbidding(rom, PowampSpikeNativeListAddresses.Extent, "Powamp-spike");
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        var body = new RoomEnemySlot(0, EnemySlotFixtures.Registry)
-        {
-            Position = FixedPosition<RoomPixels>.FromWhole(new(128, 112)),
-            VramTilesIndex = 512,
-            PaletteIndex = 3072,
-        };
-        enemies.PowampBehavior.SpawnPowampSpikeBurst(body);
-        RoomEnemyProjectileSlot[] spikes = [.. enemies.Projectiles.EnemyProjectiles.Where(projectile => projectile.Kind == RoomEnemyProjectileKind.PowampSpike)];
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        RoomEnemyPlace body = enemies.Places.InUpdateOrder[0];
+        body.Position = FixedPosition<RoomPixels>.FromWhole(new(128, 112));
+        body.Shading = SuperMetroid.Core.Enemies.Drawing.EnemyShades.FrozenLook;
+        enemies.PowampBehavior.SpawnPowampSpikeBurst(body.BoundPlaced(EnemyDefinitionId.Powamp, new PowampBodySpawnSettings(PowampContact.Accepts)), body, body.Shading);
+        int? lastSpikePlace = enemies.Projectiles.Places.LatestSpawn;
+        EnemyProjectile[] spikes = [.. enemies.Projectiles.EnemyProjectiles.Where(projectile => projectile.Kind == RoomEnemyProjectileKind.PowampSpike)];
         AssertEqual(8, spikes.Length, "a burst spawns all eight spikes");
-        foreach (RoomEnemyProjectileSlot spike in spikes)
+        // Spawning searches the pool from its last place down, so the eighth spike takes the lowest of the eight places.
+        AssertEqual<int?>(spikes.Min(spike => spike.Place), lastSpikePlace, "the burst reports the place of the last spike it fired");
+        // The cartridge's burst counts its direction down from the table's last, so the highest place flies up and left.
+        AssertTrue(spikes.OrderByDescending(spike => spike.Place).Select(spike => enemies.PowampBehavior.Spike.States.Of(spike).Direction)
+                .SequenceEqual(PowampSpikeCartridgeOrder.Directions.Reverse()),
+            "the burst's spikes take their pool places in the cartridge's firing order");
+        foreach (EnemyProjectile spike in spikes)
         {
-            AssertEqual(PowampSpikeProgram.Initial, ProgramOf(spike), $"spike {spike.DirectionParameter} starts its looping program");
-            (bool deleted, _) = NativeEnemyProjectileParity.Compare(cartridge, enemies, spike, Entry(PowampSpikeProgram.Initial), 40,
-                $"Powamp spike {spike.DirectionParameter}");
+            AssertEqual(PowampSpikeSegment.Flying, ProgramOf(spike), $"spike {enemies.PowampBehavior.Spike.States.Of(spike).Direction} starts its looping program");
+            (bool deleted, _) = NativeEnemyProjectileParity.Compare(cartridge, enemies, spike, Entry(PowampSpikeSegment.Flying), 40,
+                $"Powamp spike {enemies.PowampBehavior.Spike.States.Of(spike).Direction}");
             AssertTrue(!deleted, "a spike's loop runs until collision deletes it");
         }
 
         PowampBehavior.BeginPowampSpikeDeletion(spikes[0]);
-        AssertEqual(PowampSpikeProgram.Delete, ProgramOf(spikes[0]), "the collision handoff starts the private delete program");
-        (bool removed, int updates) = NativeEnemyProjectileParity.Compare(cartridge, enemies, spikes[0], Entry(PowampSpikeProgram.Delete), 4, "Powamp spike deletion");
+        AssertEqual(PowampSpikeSegment.Delete, ProgramOf(spikes[0]), "the collision handoff starts the private delete program");
+        (bool removed, int updates) = NativeEnemyProjectileParity.Compare(cartridge, enemies, spikes[0], Entry(PowampSpikeSegment.Delete), 4, "Powamp spike deletion");
         AssertTrue(removed, "the private delete program deletes the spike");
         AssertEqual(1, updates, "the spike is deleted on its next instruction pass");
         AssertEqual(0, guard.ForbiddenReadAttempts, "production reads none of the spike's native list bytes");
@@ -47,19 +52,19 @@ internal static class PowampSpikeBehaviorVerification
     }
 
     /// <summary>The native entry of <paramref name="program"/>.</summary>
-    private static ushort Entry(PowampSpikeProgram program) =>
+    private static ushort Entry(PowampSpikeSegment program) =>
         NativeEnemyProjectileProgramOracle.EntryOf(PowampSpikeNativeListAddresses.Entries, program);
 
     /// <summary>The typed program <paramref name="projectile"/> runs.</summary>
-    private static PowampSpikeProgram ProgramOf(RoomEnemyProjectileSlot projectile) =>
-        projectile.Animation is PowampSpikeAnimation animation ? animation.Cursor.Program
+    private static PowampSpikeSegment ProgramOf(EnemyProjectile projectile) =>
+        projectile.Animation is PowampSpikeAnimation animation ? animation.PlayingSegment
             : throw new InvalidOperationException("The spike runs no typed program.");
 
     /// <summary>Runs the Powamp spike's program oracle and behavior suite.</summary>
     [VerificationCommand("--powamp-spike-programs")]
     internal static int PowampSpikeProgramsCommand()
     {
-        SuperMetroidAddressSpace rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        CartridgeImportAddressSpace rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         Suite(nameof(PowampSpikeAnimationsVerification.VerifyPowampSpikeAnimations), () => PowampSpikeAnimationsVerification.VerifyPowampSpikeAnimations(rom));
         Suite(nameof(VerifyPowampSpikeBehavior), () => VerifyPowampSpikeBehavior(rom));
         return 0;

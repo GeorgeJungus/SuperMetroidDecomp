@@ -1,73 +1,74 @@
+using SuperMetroid.Core.Frontend.Ending.Artwork;
 namespace SuperMetroid.Core.Frontend.Ending;
 
-/// <summary>Func139–142: rotate the shot graphic, fade Samus, and stage the final logo.</summary>
+/// <summary>After the shot: rotate the shot graphic, fade Samus, and hold before the white flash.</summary>
 internal sealed class EndingPostShot
 {
-    /// <summary>Palette captured before the shot and Samus fades begin.</summary>
-    private readonly Bgr555[] sourcePalette;
-    /// <summary>Post-shot update count driving the shooting and Samus fade schedules.</summary>
-    private int calls;
-    /// <summary>Frames remaining after rotation reaches its minimum scale.</summary>
-    private int hold;
-    /// <summary>Current size of the rotating shot graphic, clamped at the native minimum.</summary>
-    public int Scale { get; private set; } = EndingPostShotDefinitions.InitialScale;
+    /// <summary>The shot picture's fade out (#2541): a step on each of the shot's updates from its first.</summary>
+    private readonly PacedFadeSteps shotFade = new(EndingPostShotDefinitions.FadeSteps, EndingPostShotDefinitions.FadeUpdatesPerStep,
+        EndingPostShotDefinitions.ShotFadeFirstStepUpdate);
+    /// <summary>Samus's fade out (#2541): a step on each of the shot's updates once its delay has passed.</summary>
+    private readonly PacedFadeSteps samusFade = new(EndingPostShotDefinitions.FadeSteps, EndingPostShotDefinitions.FadeUpdatesPerStep,
+        firstStepUpdate: EndingPostShotDefinitions.SamusFadeDelay + 1);
+    /// <summary>The hold before the white flash (#2541), which counts the updates after the rotation reaches its minimum zoom.</summary>
+    private readonly UpdateCountdown hold = UpdateCountdown.Lasting(EndingPostShotDefinitions.HoldFrames);
+    /// <summary>Current zoom of the rotating shot graphic, narrowed each step and stopped at its minimum.</summary>
+    public FloorZoom Zoom { get; private set; } = EndingPostShotDefinitions.InitialZoom;
     /// <summary>Rotation of the shot graphic, turned backward on each active rotation step and wrapping around the full turn.</summary>
-    public SnesAngle Angle { get; private set; } = SnesAngle.Zero;
-    /// <summary>Number of subtitle and logo transfers already sent to VRAM.</summary>
-    public int Uploads { get; private set; }
-    /// <summary>Indicates that the shot graphic has reached its minimum scale.</summary>
-    public bool RotationFinished { get; private set; }
-    /// <summary>Signals the caller to hand control to the white-flash phase after the hold expires.</summary>
-    public bool ReadyForWhiteFlash { get; private set; }
+    public RotationAngle Angle { get; private set; } = RotationAngle.Zero;
+    /// <summary>Where the shot stands (#2560): rotating down to its minimum zoom, holding there, or handed to the white flash.</summary>
+    private Stage stage;
+    /// <summary>Indicates that the shot graphic has reached its minimum zoom.</summary>
+    private bool RotationFinished => stage != Stage.Rotating;
+    /// <summary>Signals that the ending hands over to the white-flash phase now that the hold has expired.</summary>
+    public bool ReadyForWhiteFlash => stage == Stage.ReadyForWhiteFlash;
 
-    /// <summary>Captures the starting palette for the post-shot rotation, fades and logo transfers.</summary>
-    public EndingPostShot(IPaletteColors cgram) => sourcePalette = new CgramPalettes(cgram).Image.ToArray();
-
-    /// <summary>Advances the native rotation, both palette fades, timed VRAM uploads, and white-flash handoff by one update.</summary>
+    /// <summary>Advances the rotation, both colour fades and the white-flash handoff by one update.</summary>
     public void Step(EndingScreen screen)
     {
         Ensure.NotNull(screen);
-        IPaletteColors cgram = screen.Palette;
         if (ReadyForWhiteFlash) throw new InvalidOperationException("Post-shot white-flash handoff must be consumed.");
-        calls++;
-        ApplyFade(cgram, EndingPostShotDefinitions.ShootingPaletteStart,
-            Math.Min(calls, EndingPostShotDefinitions.FadeFrames));
-        int samusFade = Math.Clamp(calls - EndingPostShotDefinitions.SamusFadeDelay, 0,
-            EndingPostShotDefinitions.FadeFrames);
-        ApplyFade(cgram, EndingPostShotDefinitions.SamusPaletteStart, samusFade);
+        shotFade.Advance();
+        samusFade.Advance();
+        ApplyFade(screen.Colours, EndingFade.Shot, shotFade);
+        ApplyFade(screen.Colours, EndingFade.ShootingSamus, samusFade);
         if (!RotationFinished)
         {
-            Angle = Angle.AddTableUnits(-EndingPostShotDefinitions.AngleStep);
-            Scale -= EndingPostShotDefinitions.ScaleStep;
-            if (Scale < EndingPostShotDefinitions.MinimumScale)
+            Angle = Angle.TurnedBySteps(-EndingPostShotDefinitions.AngleStep);
+            Zoom = Zoom.Narrowed(EndingPostShotDefinitions.ZoomStep);
+            if (Zoom < EndingPostShotDefinitions.MinimumZoom)
             {
-                Scale = EndingPostShotDefinitions.MinimumScale;
-                RotationFinished = true;
-                hold = EndingPostShotDefinitions.HoldFrames;
+                Zoom = EndingPostShotDefinitions.MinimumZoom;
+                stage = Stage.Holding;
             }
         }
         else
         {
-            // Func141 calls the fade before the upload helper: its final fade call
-            // permits the first sheet replacement on that very same frame.
-            if (samusFade == EndingPostShotDefinitions.FadeFrames && Uploads < EndingPostShotUploadDefinitions.Count)
-                screen.Record(EndingUploadKind.PostShotTransfer, Uploads++);
-            ReadyForWhiteFlash = --hold == 0;
+            if (hold.Count())
+                stage = Stage.ReadyForWhiteFlash;
         }
     }
 
-    /// <summary>Fades one CGRAM palette range from its captured colors using the native 32-step component progression.</summary>
-    [PpuLayoutBoundary("codec: native ending fade over its CGRAM index range")]
-    private void ApplyFade(IPaletteColors cgram, int start, int elapsed)
+    /// <summary>
+    /// Shows <paramref name="group"/> at the step <paramref name="fade"/> has reached, over the fade's steps from the colours it showed
+    /// when the shot began (#1512): those are the post-credits colours, which nothing recolours between their restoration
+    /// and the shot, so the import pre-colours each level from them.
+    /// </summary>
+    private static void ApplyFade(EndingColours colours, EndingFade group, PacedFadeSteps fade)
     {
-        int remaining = EndingPostShotDefinitions.FadeFrames - elapsed;
-        for (int index = start; index < start + EndingPostShotDefinitions.PaletteColors; index++)
-        {
-            // The native 8.8 accumulator subtracts component<<3 on every call;
-            // taking the high byte is exactly floor(component * remaining / 32).
-            new CgramPalettes(cgram).All.Write(index, sourcePalette[index].Map((_, channel) =>
-                channel * remaining / EndingPostShotDefinitions.FadeFrames));
-        }
+        // Each step dims every colour by an equal share of its full brightness: the level left is its brightness times the
+        // share of steps remaining, rounded down.
+        colours.Fade(group, fade.Left);
     }
 
+    /// <summary>Where the post-shot stands (#2560).</summary>
+    private enum Stage
+    {
+        /// <summary>The shot turns and narrows toward its minimum zoom.</summary>
+        Rotating,
+        /// <summary>The shot holds at its minimum zoom until the hold runs out.</summary>
+        Holding,
+        /// <summary>The hold has run out: the ending hands over to the white flash.</summary>
+        ReadyForWhiteFlash,
+    }
 }

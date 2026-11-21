@@ -1,33 +1,28 @@
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Fx;
-using SuperMetroid.Core.Fx.PaletteFx;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.Fx.PaletteFx;
 
 namespace SuperMetroid.AssetExtraction.Fx;
 
-/// <summary>Reads a palette-FX colour family's colours from the cartridge, row by row.</summary>
-[CpuBusBoundary("codec: ROM palette-FX colour words → RGB5 rows")]
+/// <summary>Reads a palette-FX colour family's colours from the cartridge, frame by frame.</summary>
 internal static class PaletteFxColorExtraction
 {
-    /// <summary>Every colour of <paramref name="rows"/>, read from its bank-$8D colour word.</summary>
-    internal static PaletteRgb5[][] ReadFrames(ISnesAddressSpace bus, PaletteFxColorRows rows)
+    /// <summary>Every colour of <paramref name="colorFrames"/>, read from its bank-$8D colour word.</summary>
+    internal static PaletteRgb5[][] ReadFrames(ISnesAddressSpace bus, PaletteFxColorFrames colorFrames)
     {
-        var frames = new PaletteRgb5[rows.FrameCount][];
-        for (int frame = 0; frame < rows.FrameCount; frame++)
+        var frames = new PaletteRgb5[colorFrames.FrameCount][];
+        for (int frame = 0; frame < colorFrames.FrameCount; frame++)
         {
-            frames[frame] = new PaletteRgb5[rows.ColorsPerFrame];
-            for (int color = 0; color < rows.ColorsPerFrame; color++)
+            frames[frame] = new PaletteRgb5[colorFrames.ColorsPerFrame];
+            for (int color = 0; color < colorFrames.ColorsPerFrame; color++)
             {
-                ushort bgr555 = RomDataReader.ReadWordFixedBank(
-                    CartridgeImportSource.Require(bus),
-                    RoomFxRomData.Banks.PaletteFx | PaletteFxRecordSources.ColorAddress(rows.Color(frame, color)));
-                frames[frame][color] = new PaletteRgb5
-                {
-                    Red = bgr555 & 31,
-                    Green = bgr555 >> 5 & 31,
-                    Blue = bgr555 >> 10 & 31,
-                };
+                int bgr555 = RomDataReader.ReadWordFixedBank(
+                    bus,
+                    RoomFxBankSourceDefinitions.PaletteFx | PaletteFxRecordSources.ColorAddress(colorFrames.Color(frame, color)));
+                frames[frame][color] = PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(bgr555));
             }
         }
         return frames;

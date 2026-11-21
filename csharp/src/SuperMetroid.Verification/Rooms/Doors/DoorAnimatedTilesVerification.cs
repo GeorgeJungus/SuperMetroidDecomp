@@ -1,3 +1,5 @@
+using SuperMetroid.Core.World;
+using SuperMetroid.Core;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Runtime;
@@ -23,56 +25,56 @@ internal static class DoorAnimatedTilesVerification
     internal static void VerifyDoorAnimatedTiles()
     {
         var bus = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        var random = new CartridgeRandom();
-        var runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true, random: random);
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        var random = new SharedRandom();
+        var game = CreateRetailGameFixture(new SuperMetroid.Core.Saves.SaveSlotStore(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps), renderGameplayFrames: false, random: random);
+        var runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true, random: random, audio: game.AudioForVerification);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
         for (int area = 1; area <= 4; area++)
-            runtime.System.SetBossBits(area, BossBits.AreaBoss);
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.StatuesHallway);
-        var samus = runtime.Player.IntroducedSamus;
-        samus.Control.LockHandlers();
+            runtime.System.RecordBossesDefeated(area, DefeatedBosses.AreaBoss);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.StatuesHallway);
+        var samus = runtime.Player.Samus;
+        samus.Control.LockOutPlayer();
 
         // Select the source room's door into the statue room.
         var level = runtime.Room.LoadedLevelData;
-        CartridgeDoorHeader? entry = null;
+        DoorDefinition? entry = null;
         for (int y = 0; y < level.Size.Y && entry is null; y++)
         for (int x = 0; x < level.Size.X && entry is null; x++)
         {
             var block = level.GetCollisionBlock(new(checked((ushort)x), checked((ushort)y)));
             if (block.CollisionType != RoomCollisionType.DoorBlock) continue;
-            CartridgeDoorHeader? door = level.ResolveDoorCollision(block.Bts.Value, samus.Pose.ForRoomCollision(), false).Door;
-            if (door?.DestinationRoom == RoomHeaderDefinitions.Statues)
-                entry = level.ResolveDoorCollision(block.Bts.Value, samus.Pose.ForRoomCollision(), true).Door;
+            DoorDefinition? door = level.DoorExitAt(block).Door;
+            if (door?.DestinationRoom == RoomDefinitions.Statues)
+                entry = runtime.MeetDoorBlock(block, samus.Pose.ForRoomCollision()).Door;
         }
         AssertTrue(entry is not null, "the Tourian entrance has a door into the statue room");
 
-        var game = CreateRetailGameFixture(new SuperMetroid.Core.Saves.SaveSlotStore(), renderGameplayFrames: false, random: random);
         game.AdoptRuntime(runtime);
-        game.Session.LastAudioRoomState = runtime.Room.LoadedRoom.State;
-        game.GameState = SuperMetroidGameState.HitDoorBlock;
+        global::SuperMetroid.Core.PrivateState.Set(game.Session, "LastAudioRoomState", (global::SuperMetroid.Core.World.RoomStates.RoomStateSettings?)(runtime.Room.LoadedRoom.State));
+        game.Session.Enter(DoorTransitionStep.EnteringDoor);
         int handlerFrames = 0;
         for (int frame = 0; frame < 2000 && game.GameState != SuperMetroidGameState.MainGameplay; frame++)
         {
-            if (game.DoorTransitionPhaseForVerification is DoorTransitionPhase.HandleAnimatedTiles or
-                DoorTransitionPhase.BuildDestinationOam or DoorTransitionPhase.FadeInDestinationPalette)
+            if (game.DoorTransitionPhaseForVerification is DoorTransitionPhase.StepDestinationBlockAnimations or
+                DoorTransitionPhase.DrawFirstDestinationFrame or DoorTransitionPhase.FadeInDestinationRoom)
                 handlerFrames++;
             game.Step(0);
         }
         AssertEqual(SuperMetroidGameState.MainGameplay, game.GameState, "the door completes");
-        AssertEqual(RoomHeaderDefinitions.Statues, runtime.Room.LoadedRoom.Definition, "the door enters the statue room");
+        AssertEqual(RoomDefinitions.Statues, runtime.Room.LoadedRoom.Definition, "the door enters the statue room");
 
         // A directly loaded statue room stepped by the same number of handler calls.
         var reference = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true);
-        reference.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        reference.HudSetup.InitializeHud(HudSnapshot.NewGame);
         reference.RoomLoader.InitializeStartingCeresRoom();
-        reference.RoomLoader.InitializeCeresStartSamus();
+        reference.RoomLoader.InitializeCeresStartSamus(reference.Room.LoadedScope);
         for (int area = 1; area <= 4; area++)
-            reference.System.SetBossBits(area, BossBits.AreaBoss);
+            reference.System.RecordBossesDefeated(area, DefeatedBosses.AreaBoss);
         reference.LoadCartridgeRoomThroughDoorForVerification((entry ?? throw new InvalidOperationException("Verification requires entry.")));
         for (int call = 0; call < handlerFrames; call++)
-            reference.TourianStatues.StepTiles();
+            reference.TourianStatues.StepBlockAnimations();
 
         AssertTrue(handlerFrames > 1, "the door runs the handler at $E659 and on its fade steps");
         AssertEqual(StatueSnapshot(reference), StatueSnapshot(runtime),
@@ -81,8 +83,8 @@ internal static class DoorAnimatedTilesVerification
 
         static string StatueSnapshot(SuperMetroid.Core.Runtime.SuperMetroidRuntime source)
         {
-            // Each statue's typed program step (program and position) and its frame timer.
-            return string.Join(" ", source.TourianStatues.objects.Select(o => $"{o.Cursor}/{o.Timer.RawValue}"));
+            // Each statue's animation place and its frame timer.
+            return string.Join(" ", source.TourianStatues.Statues.Select(o => $"{o.Player.Playback.Place}/{o.Player.UpdatesLeft}"));
         }
     }
 

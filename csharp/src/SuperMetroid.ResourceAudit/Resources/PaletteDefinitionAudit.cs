@@ -2,16 +2,18 @@ using SuperMetroid.Core;
 using SuperMetroid.Tooling;
 using System.Collections;
 using System.Reflection;
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Frontend.Title;
+using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Fx;
-using SuperMetroid.Core.Fx.PaletteFx;
-using SuperMetroid.Core.Frontend.Title.Artwork;
 using SuperMetroid.Core.Fx.Artwork;
 using SuperMetroid.AssetExtraction.Frontend.Title;
 using SuperMetroid.AssetExtraction.Fx;
 using SuperMetroid.ResourceAudit.Reports;
+using SuperMetroid.AssetExtraction.Frontend.Title.Artwork;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.AssetExtraction.Fx.Artwork;
+using SuperMetroid.AssetExtraction.Fx.PaletteFx;
 namespace SuperMetroid.ResourceAudit.Resources;
 
 /// <summary>
@@ -27,7 +29,7 @@ internal static class PaletteDefinitionAudit
     {
         InstallColorIdentities(exports);
         int before = report.ReferenceCount;
-        foreach (Type catalog in typeof(RoomPaletteFxSystem).Assembly.GetTypes()
+        foreach (Type catalog in typeof(ColourEffectSystem).Assembly.GetTypes()
             .Where(type => type.Name.Contains("PaletteFx", StringComparison.Ordinal) &&
                 type.Name.EndsWith("ProgramMechanicsDefinitions", StringComparison.Ordinal))
             .OrderBy(type => type.FullName, StringComparer.Ordinal))
@@ -52,10 +54,10 @@ internal static class PaletteDefinitionAudit
                         covered |= CheckColorMethod(row.GetType(), row, method, string.Empty, audit);
                     if (row is PaletteFxHeatProgramDefinition heat)
                     {
-                        for (int frame = 0; frame < heat.Rows.FrameCount; frame++)
-                        for (int color = 0; color < heat.Rows.ColorsPerFrame; color++)
+                        for (int frame = 0; frame < heat.ColorFrames.FrameCount; frame++)
+                        for (int color = 0; color < heat.ColorFrames.ColorsPerFrame; color++)
                             report.Require(ResourceDomains.PaletteFx, catalog.Name,
-                                ResourceIndex.Address(ResourceBanks.ProjectileOamAndPaletteFx, PaletteFxRecordSources.ColorAddress(heat.Rows.Color(frame, color))), source, exports);
+                                ResourceIndex.Address(ResourceBanks.ProjectileOamAndPaletteFx, PaletteFxRecordSources.ColorAddress(heat.ColorFrames.Color(frame, color))), source, exports);
                         covered = true;
                     }
                     if (row is TitleScreenAmbientPaletteFxColorDefinition ambient)
@@ -81,9 +83,9 @@ internal static class PaletteDefinitionAudit
     {
         SyntheticCartridge recorder = ColorAddressRecorder();
         byte[] roomDocument = RoomPaletteFxPresentationExtractor.Extract(recorder);
-        RoomPaletteFxPresentation room = RoomPaletteFxPresentation.Load(new MemoryStream(roomDocument));
+        RoomPaletteFxPresentation room = RoomPaletteFxPresentationFile.Read(new MemoryStream(roomDocument));
         byte[] titleDocument = TitlePaletteExtractor.Extract(recorder);
-        TitlePalettePresentation.Load(new MemoryStream(titleDocument));
+        TitlePaletteFile.Read(new MemoryStream(titleDocument));
         // Import once / install at multiple identities is legitimate. Use the
         // loaders' actual key sets, including aliases and the separate title provider.
         for (int index = 0; index < recorder.Reads.Count; index += 2)
@@ -150,14 +152,12 @@ internal static class PaletteDefinitionAudit
     }
 
     /// <summary>Serves zero for every palette-FX bank or title initial-palette byte and records the read order.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
-    [CpuBusBoundary("exact bus test: records which palette-FX bank and title palette bytes the color importers read")]
     private static SyntheticCartridge ColorAddressRecorder()
     {
         var recorder = new SyntheticCartridge(
             _ => new InvalidDataException("Palette audit unexpectedly requested non-color-bank data."));
         recorder.DeclareZero(address => (SnesAddressMath.BankNumber(address)) == ResourceBanks.ProjectileOamAndPaletteFx);
-        recorder.DeclareZero(TitleSequenceRomData.Assets.PaletteAddress, CgramPalettes.ByteCount);
+        recorder.DeclareZero(TitleSourceDefinitions.Palette, CgramPalettes.ByteCount);
         return recorder;
     }
 

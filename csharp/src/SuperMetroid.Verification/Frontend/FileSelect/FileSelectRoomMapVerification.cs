@@ -1,3 +1,6 @@
+using SuperMetroid.Core.Frontend.Map.Artwork;
+using SuperMetroid.AssetExtraction.Frontend.Map.Artwork;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Tooling;
 using SuperMetroid.Core.Rooms;
@@ -13,20 +16,22 @@ using SuperMetroid.Core.Frontend.Map;
 using SuperMetroid.Core.Frontend.Title;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Saves;
-using SuperMetroid.Core.Frontend.Map.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Map;
+using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.Core.World;
 namespace SuperMetroid.Verification.Frontend.FileSelect;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Frontend.Menus;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.Frontend.Map;
+using SuperMetroid.AssetExtraction.Progression;
 
 /// <summary>Checks file-select room-map rendering, controls, animation, markers, and save loading against native behavior.</summary>
 internal static class FileSelectRoomMapVerification
 {
     /// <summary>Checks every area map projection and frame word against ROM, then verifies the visible viewport and icon capacity.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native VRAM words")]
-    [CpuBusBoundary("exact bus test: retail ROM oracle for file-select room-map labels and frames")]
     internal static void VerifyFileSelectRoomMapGraphics()
     {
         Suite(nameof(VerifyFileSelectStationMarker), () => VerifyFileSelectStationMarker());
@@ -37,12 +42,11 @@ internal static class FileSelectRoomMapVerification
         Suite(nameof(VerifyFileSelectMapAnimations), () => VerifyFileSelectMapAnimations());
         Suite(nameof(VerifyMapCancelPresentation), () => VerifyMapCancelPresentation());
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        for (int areaIndex = 0; areaIndex < FileSelectMapRomData.AreaCount; areaIndex++)
+        foreach (AreaId area in AreaIds.Zebes)
         foreach (bool downloaded in new[] { false, true })
         {
-            AreaId area = (AreaId)areaIndex;
-            var system = new Bank80SystemState();
-            AreaMapCartridgeData map = SuperMetroid.AssetExtraction.Frontend.Map.AreaMapImporter.Load(bus, area);
+            var system = new SharedGameState(new SharedRandom());
+            ImportedAreaMap map = SuperMetroid.AssetExtraction.Frontend.Map.AreaMapImporter.Load(bus, area);
             byte[] original = map.RawTilemapBytes.ToArray();
             // Deliberately cross both native pages and explore cells outside the map
             // station's mask: explored cells win, even for secret rooms.
@@ -50,53 +54,53 @@ internal static class FileSelectRoomMapVerification
             for (int x = 0; x < 64; x++)
                 if ((x + y) % 7 == 0) system.MarkExploredMapTile(area, new(checked((ushort)x), checked((ushort)y)));
             if (downloaded) system.SetAreaMapAcquired(area);
-            var graphics = new FileSelectRoomMapGraphics(system, area, mapPresentation: RetailPresentationFixture());
-            byte[] pause = AreaMapTilemapBuilder.Build(map, system, MapTileWords.PauseBlank);
+            var graphics = new FileSelectRoomMapGraphics(system, area, screenContent: RetailPresentationFixture(), sheets: MenuSheetFixtures.For(RetailPresentationFixture()));
+            ShownAreaMap pause = AreaMapProjection.Project(map, system);
+            // The room map's image is built once and every frame word read from it.
+            var shownRoomMap = MenuScreenFixtures.Vram(graphics, RetailPresentationFixture());
             for (int y = 0; y < 32; y++)
             for (int x = 0; x < 64; x++)
             {
-                int offset = AreaMapLayout.GetTilemapWordIndex(new(checked((ushort)x), checked((ushort)y))) * 2;
-                ushort raw = BinaryPrimitives.ReadUInt16LittleEndian(original.AsSpan(offset));
+                var at = new Position16<MapTiles>(checked((ushort)x), checked((ushort)y));
+                int offset = AreaMapPages.GetTilemapWordIndex(at) * 2;
+                MapCell stockCell = MapCellCharacters.Decode(new MapTileWord(BinaryPrimitives.ReadUInt16LittleEndian(original.AsSpan(offset))));
                 bool explored = (x + y) % 7 == 0;
-                // Independent transcription of $82:9517's two branches.
-                ushort expected = explored ? (ushort)(raw & 0xfbff)
-                    : downloaded && map.IsRevealedByMapStation(new(checked((ushort)x), checked((ushort)y))) ? raw
-                    : downloaded ? (ushort)31 : (ushort)15;
-                AssertEqual(expected, MenuScreenFixtures.Vram(graphics.screen).ReadWord((ushort)(0x5000 + offset / 2)),
-                    $"room-select area {areaIndex} downloaded={downloaded} cell {x},{y}");
-                ushort pauseExpected = !explored && !(downloaded && map.IsRevealedByMapStation(new(checked((ushort)x), checked((ushort)y))))
-                    ? (ushort)31 : expected;
-                AssertEqual(pauseExpected, BinaryPrimitives.ReadUInt16LittleEndian(pause.AsSpan(offset)),
-                    "shared builder retains pause map hidden character");
+                // Independent transcription of $82:9517's two branches, in the cells they show (#1513): an explored cell
+                // explored, a station-revealed one unexplored, and any other the empty cell, which the cartridge draws
+                // with an empty character whether or not the area's map is downloaded.
+                ShownMapCell expected = explored ? ShownMapCell.Explored(stockCell)
+                    : downloaded && map.IsRevealedByMapStation(at) ? ShownMapCell.Unexplored(stockCell)
+                    : ShownMapCell.Unexplored(MapCell.Empty);
+                AssertEqual(expected, graphics.ShownCells.Cells[y * 64 + x],
+                    $"room-select area {area} downloaded={downloaded} cell {x},{y}");
+                AssertEqual(expected, pause.Cells[y * 64 + x], "shared builder shows the pause map's hidden cells empty");
                 AssertEqual(explored, system.IsMapTileExplored(area, new(checked((ushort)x), checked((ushort)y))), "map projection does not mark exploration");
             }
             AssertTrue(original.SequenceEqual(map.RawTilemapBytes), "map projection preserves cartridge map");
-            ushort label = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), FileSelectMapRomData.AreaLabelPointerTable + areaIndex * 2);
+            ushort label = RomDataReader.ReadWordFixedBank(bus, MapSourceDefinitions.FileSelectMap.AreaLabelPointers + SuperMetroid.AssetExtraction.Progression.AreaNumberCodec.Encode(area) * 2);
             for (int word = 0; word < 1024; word++)
             {
                 ushort expected = word < 800
-                    ? RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), FileSelectMapRomData.RoomFrame + word * 2)
+                    ? RomDataReader.ReadWordFixedBank(bus, MapSourceDefinitions.FileSelectMap.RoomFrame + word * 2)
                     : word < 960
-                        ? RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), FileSelectMapRomData.RoomFrameFooter + (word - 799) * 2)
+                        ? RomDataReader.ReadWordFixedBank(bus, MapSourceDefinitions.FileSelectMap.RoomFrameFooter + (word - 799) * 2)
                         : (ushort)0x2801;
                 if (word is >= 170 and < 182)
-                    expected = (ushort)(RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), 0x820000 | (label + (word - 170) * 2)) & 0xefff);
-                AssertEqual(expected, MenuScreenFixtures.Vram(graphics.screen).ReadWord((ushort)(0x5800 + word)), "native room-select frame and area label");
+                    expected = (ushort)(RomDataReader.ReadWordFixedBank(bus, 0x820000 | (label + (word - 170) * 2)) & 0xefff);
+                AssertEqual(expected, shownRoomMap.ReadWord((ushort)(0x5800 + word)), "native room-select frame and area label");
             }
-            Rgba32[] pixels = graphics.RenderBackgrounds(new(0, unchecked((ushort)-40)));
+            RgbaPixel[] pixels = graphics.RenderBackgrounds(new Offset16<MapPixels>(0, -40));
             AssertEqual(256 * 224, pixels.Length, "room map visible viewport");
             AssertTrue(pixels.All(pixel => pixel.A == 255), "room map has opaque backdrop");
-            var retailIcons = new FileSelectMapIcons(system, area);
-            retailIcons.BindStations(RetailPresentationFixture().Stations);
-            retailIcons.BindLandmarks(RetailPresentationFixture().Landmarks);
-            retailIcons.BindSprites(RetailPresentationFixture().Sprites);
+            var retailIcons = new FileSelectMapIcons(system, area, RetailPresentationFixture().Maps.Stations, RetailPresentationFixture().Maps.Landmarks,
+                MenuSheetFixtures.MapSprites(RetailImportPresentationFixture().Sprites));
             var retailOam = ScreenSpritesFixtures.Blank();
             retailOam.BeginFrame();
             retailIcons.DrawBeforeMarker(retailOam, new(0, 0));
             retailIcons.DrawAfterMarker(retailOam, new(0, 0));
             retailOam.FinalizeFrame();
             AssertTrue(retailOam.LastFinalizedSpriteCount < OamBuffer.SpriteCount,
-                $"area {areaIndex} retail map-icon lists fit OAM");
+                $"area {area} retail map-icon lists fit OAM");
 
         }
     }
@@ -105,163 +109,152 @@ internal static class FileSelectRoomMapVerification
     internal static void VerifyMapCancelPresentation()
     {
         var saves = new SuperMetroid.Core.Saves.SaveSlotStore(RetailPresentationFixture());
-        var snapshot = new SuperMetroidSaveSnapshot { Area = 4, SaveStation = 0, Health = 99, MaxHealth = 99 };
-        snapshot.MapStationBytes[4] = 1;
-        snapshot.UsedSaveStationBytes[8] = 1;
-        saves.SaveSlot(0, snapshot);
-        var slot = saves.ReadSlot(0);
-        var cancel = new FileSelectMapMenuState(new SuperMetroid.Core.Audio.CartridgeAudioState(), (slot ?? throw new InvalidOperationException("Verification requires slot.")), 0, RetailPresentationFixture());
-        var control = new FileSelectMapMenuState(new SuperMetroid.Core.Audio.CartridgeAudioState(), slot, 0, RetailPresentationFixture());
+        var snapshot = SaveSnapshotFixtures.NewGame with { Checkpoint = SuperMetroid.Core.Progression.LoadStationDefinitions.GlassTunnelSave };
+        snapshot.Progress.SetAreaMap(SuperMetroid.Core.Progression.AreaId.Maridia, acquired: true);
+        snapshot.Progress.UsedStations.Add(SuperMetroid.Core.Progression.LoadStationDefinitions.GlassTunnelSave);
+        saves.SaveSlot(SaveSlot.A, snapshot);
+        var slot = saves.ReadSlot(SaveSlot.A);
+        var cancel = new FileSelectMapMenuState(SuperMetroid.Core.Audio.AudioQueues.Standalone(), new SharedRandom(), (slot ?? throw new InvalidOperationException("Verification requires slot.")), 0, RetailPresentationFixture(), MenuSheetFixtures.For(RetailPresentationFixture()));
+        var control = new FileSelectMapMenuState(SuperMetroid.Core.Audio.AudioQueues.Standalone(), new SharedRandom(), slot, 0, RetailPresentationFixture(), MenuSheetFixtures.For(RetailPresentationFixture()));
         foreach (var menu in new[] { cancel, control })
         {
             for (int i = 0; i < 48; i++) menu.Step(0);
             AssertEqual(FileSelectMapNavigationPhase.Area, menu.Phase, "cancel fixture finishes area reveal");
-            menu.Step(SnesButton.Start);
+            menu.Step(ControllerButton.Start);
             for (int i = 0; i < 54; i++) menu.Step(0);
             AssertEqual(FileSelectMapNavigationPhase.Room, menu.Phase, "cancel fixture reaches live room map");
         }
-        cancel.Step(SnesButton.B);
+        cancel.Step(ControllerButton.B);
         control.Step(0);
         AssertTrue(cancel.Render().SequenceEqual(control.Render()),
             "room cancel must retain the map/icons drawn before input until next coroutine call");
-        var system = new Bank80SystemState();
-        system.LoadMapStationBytes(slot.MapStationBytes);
-        Rgba32[] roomFrame = new FileSelectRoomMapGraphics(system, AreaId.Maridia, mapPresentation: RetailPresentationFixture()).RenderFrameOnly();
+        var system = new SharedGameState(new SharedRandom());
+        system.SetAreaMapAcquired(AreaId.Maridia);
+        AssertTrue(slot.Progression.HasAreaMap(AreaId.Maridia), "the saved slot holds the Maridia map");
+        RgbaPixel[] roomFrame = new FileSelectRoomMapGraphics(system, AreaId.Maridia, screenContent: RetailPresentationFixture(), sheets: MenuSheetFixtures.For(RetailPresentationFixture())).RenderFrameOnly();
         var maps = RetailPresentationFixture();
-        var areaGraphics = new FileSelectAreaMapGraphics(4, maps.Tiles, maps.Palettes, maps.Screens, maps.WorldArtwork, maps.Sprites);
-        areaGraphics.BindLabels(maps.Labels);
-        Rgba32[] area = areaGraphics.Render(new ushort[] { 0, 0, 0, 0, 1, 0 });
+        var areaGraphics = new FileSelectAreaMapGraphics(AreaId.Maridia, maps, MenuSheetFixtures.For(maps));
+        RgbaPixel[] area = areaGraphics.Render(new ushort[] { 0, 0, 0, 0, 1, 0 });
         for (int tick = 1; tick <= 4; tick++)
         {
             cancel.Step(0);
             AssertTrue(cancel.Render().SequenceEqual(roomFrame), "return transfer stages retain only BG2 frame");
         }
         cancel.Step(0);
-        Rgba32[] setup = cancel.Render();
+        RgbaPixel[] setup = cancel.Render();
         for (int y = 0; y < 224; y++)
         for (int x = 0; x < 256; x++)
             AssertEqual(x >= 127 && x <= 129 && y >= 111 && y < 113 ? area[y * 256 + x] : roomFrame[y * 256 + x],
                 setup[y * 256 + x], "return setup temporarily exposes native centered entry window");
         cancel.Step(0);
         AssertTrue(cancel.Render().SequenceEqual(FileSelectMapWindowCompositor.Composite(area, roomFrame,
-                FileSelectMapWindow.CreateReturn(4, maps.Labels))),
+                FileSelectMapWindow.CreateReturn(AreaId.Maridia, maps.Maps.Labels))),
             "return contraction uses normal area backdrop addition, unlike forward transition");
     }
 
-    /// <summary>Checks map palette cycling and independent availability-sensitive arrow animation in CGRAM and OAM.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots, native OAM tables")]
+    /// <summary>Checks map palette cycling and the arrows each showing only while the map can scroll its way.</summary>
     internal static void VerifyFileSelectMapAnimations()
     {
         var bus = new TestAddressSpace();
         var options = new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase };
         var arrows = new Dictionary<string, MapArrowEntry>();
-        foreach (MapScrollDirection direction in new[] { MapScrollDirection.Left, MapScrollDirection.Right, MapScrollDirection.Up, MapScrollDirection.Down })
-            arrows[direction.ToString()] = new() { X = 32 + ((int)direction - 1) * 24, Y = 79, DurationTicks = [3, 2] };
+        // The fixture's arrows stand 24 pixels apart from the left one at 32, in the order their directions are listed.
+        MapScrollDirection[] arrowOrder = [MapScrollDirection.Left, MapScrollDirection.Right, MapScrollDirection.Up, MapScrollDirection.Down];
+        for (int arrow = 0; arrow < arrowOrder.Length; arrow++)
+            arrows[arrowOrder[arrow].ToString()] = new() { X = 32 + arrow * 24, Y = 79 };
         using var arrowJson = new MemoryStream();
-        MapArrowPresentation.Write(arrowJson, new() { Version = 1, Arrows = arrows });
+        MapArrowFile.Write(arrowJson, new() { Version = MapArrowFormat.Version, Arrows = arrows });
         arrowJson.Position = 0;
-        var animations = new FileSelectMapAnimations(MapArrowPresentation.Load(arrowJson));
         var paletteFrames = Enumerable.Range(0, 2).Select(frame => new MapPaletteCycleFrame
         {
             DurationTicks = frame == 0 ? 3 : 2,
-            Colors = Enumerable.Range(0, 16).Select(color => new PaletteRgb5
-            {
-                Red = (100 + frame * 16 + color) & 31,
-                Green = ((100 + frame * 16 + color) >> 5) & 31, Blue = 0,
-            }).ToArray(),
+            Highlight = new PaletteRgb5 { Red = (100 + frame * 16) & 31, Green = ((100 + frame * 16) >> 5) & 31, Blue = 0 },
         }).ToArray();
         using var paletteJson = new MemoryStream();
-        MapPaletteCycle.Write(paletteJson, new() { Version = 1, Frames = paletteFrames });
+        MapPaletteCycleFile.Write(paletteJson, new() { Version = MapPaletteCycleFile.Version, Frames = paletteFrames });
         paletteJson.Position = 0;
-        animations.BindPalette(MapPaletteCycle.Load(paletteJson));
+        var animations = new FileSelectMapAnimations(MapArrowFile.Read(arrowJson), MapPaletteCycleFile.Read(paletteJson).Timing);
         var retail = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var artwork = SuperMetroid.AssetExtraction.Frontend.Map.MapSpriteExtractor.Extract(retail);
         var spriteDocument = RequiredJson.Deserialize<MapSpriteDocument>(artwork[MapSpriteFormat.JsonFile], options);
         foreach (MapScrollDirection direction in new[] { MapScrollDirection.Left, MapScrollDirection.Right, MapScrollDirection.Up, MapScrollDirection.Down })
         {
-            MapSpriteId id = MapArrowDefinitions.SpriteBase(direction);
-            string name = MapSpriteDefinitions.Frames.Single(frame => frame.Id == id).Name;
+            MapSpriteId id = Ensure.Listed(MapArrowDefinitions.ArrowPictures, direction);
+            string name = MapSpriteArtwork.FrameNames.Single(frame => frame.Id == id).Name;
             spriteDocument.Frames[name] = [new SpriteVisualPart { OffsetX = 0, OffsetY = 0,
-                TileColumn = 0, TileRow = 1, Size = 8, Priority = 3, Palette = null, FlipX = false, FlipY = false }];
+                TileColumn = 0, TileRow = 1, Size = 8, Depth = SuperMetroid.Core.Assets.ActorDepth.InFront, Palette = null, FlipX = false, FlipY = false }];
         }
-        var sprites = MapSpriteCatalog.Load(new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(spriteDocument, options)),
+        var sprites = MapSpriteArtwork.Read(new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(spriteDocument, options)),
             new MemoryStream(artwork[MapSpriteFormat.PngFile]));
-        int ArrowPhase(int index)
-        {
-            return animations.arrows[index].Frame;
-        }
-        var cgram = new SnesCgram();
-        cgram.SetColor(175, new Bgr555(13, 2, 0)); cgram.SetColor(192, new Bgr555(24, 2, 0));
-        AssertTrue(!animations.StepPalette(cgram), "initial map palette tick advances to frame one without loop sound");
-        for (int color = 0; color < 16; color++)
-            AssertEqual(116 + color, cgram.Colors[176 + color], "map palette copies frame one including transparent entry");
-        AssertTrue(!animations.StepPalette(cgram), "palette delay does not queue a sound");
-        AssertTrue(animations.StepPalette(cgram), "palette sentinel queues exactly one loop sound");
-        for (int color = 0; color < 16; color++)
-            AssertEqual(100 + color, cgram.Colors[176 + color], "palette sentinel restores frame zero");
-        AssertEqual(77, cgram.Colors[175], "palette update preserves preceding color");
-        AssertEqual(88, cgram.Colors[192], "palette update preserves following color");
+        // The highlighted sprites name the shade of the cycle's current frame, which the import pre-colours from the cycle's
+        // colours (#1512, #1597).
+        AssertEqual(PictureShading.Shaded(MapSpriteShades.Highlight(MapHighlightFrameConstants.First)),
+            animations.HighlightShading, "before the first cycle step the map highlight shows frame zero's shade");
+        AssertTrue(!animations.StepHighlight(), "initial map highlight tick advances to frame one without loop sound");
+        AssertEqual(PictureShading.Shaded(MapSpriteShades.Highlight(MapHighlightFrame.At(1))), animations.HighlightShading,
+            "map highlight shows frame one's shade");
+        AssertTrue(!animations.StepHighlight(), "highlight delay does not queue a sound");
+        AssertTrue(animations.StepHighlight(), "highlight sentinel queues exactly one loop sound");
+        AssertEqual(PictureShading.Shaded(MapSpriteShades.Highlight(MapHighlightFrameConstants.First)), animations.HighlightShading,
+            "highlight sentinel returns the highlight to frame zero's shade");
+        for (int tick = 0; tick < 3; tick++)
+            AssertTrue(!animations.StepHighlight(), "frame zero's hold queues no sound");
+        AssertEqual(PictureShading.Shaded(MapSpriteShades.Highlight(MapHighlightFrame.At(1))), animations.HighlightShading,
+            "frame zero's three-tick hold ends on frame one before the reset");
+        animations.ResetHighlight();
+        AssertEqual(PictureShading.Shaded(MapSpriteShades.Highlight(MapHighlightFrameConstants.First)), animations.HighlightShading,
+            "resetting the cycle shows frame zero's shade at once");
         animations.StepArrows(direction => direction == MapScrollDirection.Left);
         ScreenSprites Draw()
         {
-            var oam = ScreenSpritesFixtures.Blank(); oam.BeginFrame(); animations.DrawArrows(oam, sprites); oam.FinalizeFrame(); return oam;
+            var oam = ScreenSpritesFixtures.Blank(); oam.BeginFrame(); animations.DrawArrows(oam, animations.HighlightShading, MenuSheetFixtures.MapSprites(sprites)); oam.FinalizeFrame(); return oam;
         }
         ScreenSprites first = Draw();
         AssertEqual(1, first.LastFinalizedSpriteCount, "only available arrows draw");
         AssertEqual(32, first.LowTable[0], "arrow uses cartridge X");
         AssertEqual(79, first.LowTable[1], "arrow subtracts native one-pixel Y offset");
-        AssertEqual(1, ArrowPhase(0), "zero-initialized arrow timer advances before drawing");
         AssertEqual(0x10, first.LowTable[2], "installed arrow shape reaches OAM");
-        AssertTrue(first.LowTable.SequenceEqual(Draw().LowTable), "repaint does not advance arrow animation");
-        animations.StepArrows(direction => direction == MapScrollDirection.Left);
-        AssertEqual(1, ArrowPhase(0), "arrow holds its full two-tick delay");
-        animations.StepArrows(direction => direction == MapScrollDirection.Left);
-        AssertEqual(0, ArrowPhase(0), "arrow sentinel wraps to frame zero");
-        for (int i = 0; i < 10; i++) animations.StepArrows(_ => false);
+        AssertTrue(first.LowTable.SequenceEqual(Draw().LowTable), "repaint does not change the arrows");
+        animations.StepArrows(_ => false);
         AssertEqual(0, Draw().LastFinalizedSpriteCount, "unavailable arrows disappear");
         animations.StepArrows(direction => direction is MapScrollDirection.Left or MapScrollDirection.Right);
         ScreenSprites resumed = Draw();
-        AssertEqual(0, ArrowPhase(0), "hidden arrow timer pauses");
-        AssertEqual(1, ArrowPhase(1), "newly visible arrow owns an independent timer");
         AssertEqual(2, resumed.LastFinalizedSpriteCount, "both available direction shapes draw");
     }
 
     /// <summary>Checks exploration, map download, and boss flags against exact icon ordering and scrolled OAM coordinates.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native OAM tables")]
     internal static void VerifyFileSelectMapIcons()
     {
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        var system = new Bank80SystemState();
+        var system = new SharedGameState(new SharedRandom());
         var options = new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase };
-        var landmarks = MapLandmarkDefinitions.AllIds().ToDictionary(id => id, _ => new Position16<MapPixels>(511, 255));
-        landmarks[(MapLandmarkDefinitions.Bosses(AreaId.Brinstar).First(id => id is not null) ?? throw new InvalidOperationException("Verification requires a Brinstar boss landmark."))] = new(32, 40);
-        var destination = MapLandmarkDefinitions.Elevators(AreaId.Brinstar).First(label =>
+        var landmarks = MapLandmarkFile.Ids().ToDictionary(id => id, _ => new Position16<MapPixels>(511, 255));
+        landmarks[MapLandmarks.BossMarkers(AreaId.Brinstar).First().Id] = new(32, 40);
+        var destination = MapLandmarks.Elevators(AreaId.Brinstar).First(label =>
             label.Destination == AreaId.Crateria);
         landmarks[destination.Id] = new(96, 112);
         using var landmarkJson = new MemoryStream();
-        MapLandmarkLayout.Write(landmarkJson, new() { Version = 1, Markers = landmarks });
+        MapLandmarkFile.Write(landmarkJson, new() { Version = MapLandmarkFormat.Version, Markers = landmarks });
         landmarkJson.Position = 0;
-        var stations = MapStationDiscoveryRules.All.ToDictionary(rule => rule.Id, _ => new Position16<MapPixels>(511, 255));
+        var stations = MapStationLayoutFile.Markers.ToDictionary(rule => rule.Id, _ => new Position16<MapPixels>(511, 255));
         var station = MapStationDiscoveryRules.Get(AreaId.Brinstar, MapStationKind.Missile).First();
         stations[station.Id] = new(64, 80);
         using var stationJson = new MemoryStream();
-        MapStationLayout.Write(stationJson, new() { Version = 1, Markers = stations });
+        MapStationLayoutFile.Write(stationJson, new() { Version = 1, Markers = stations });
         stationJson.Position = 0;
         var artwork = SuperMetroid.AssetExtraction.Frontend.Map.MapSpriteExtractor.Extract(bus);
         var document = RequiredJson.Deserialize<MapSpriteDocument>(artwork[MapSpriteFormat.JsonFile], options);
         foreach (ushort id in new ushort[] { 9, 0x62, 0x0b, 0x59, 0x5b, 0x5d })
         {
-            string name = MapSpriteDefinitions.Frames.Single(frame => frame.Id == (MapSpriteId)id).Name;
+            string name = MapSpriteArtwork.FrameNames.Single(frame => frame.Id == MapSpriteOrdinals.Spritemaps.Decode(id, "map spritemap ordinal")).Name;
             document.Frames[name] = [new SpriteVisualPart { OffsetX = 0, OffsetY = 0,
-                TileColumn = (id == 0x59 ? 0x50 : id) % 16, TileRow = (id == 0x59 ? 0x50 : id) / 16, Size = 8, Priority = 3,
+                TileColumn = (id == 0x59 ? 0x50 : id) % 16, TileRow = (id == 0x59 ? 0x50 : id) / 16, Size = 8, Depth = SuperMetroid.Core.Assets.ActorDepth.InFront,
                 Palette = null, FlipX = false, FlipY = false }];
         }
-        var sprites = MapSpriteCatalog.Load(new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, options)),
+        var sprites = MapSpriteArtwork.Read(new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, options)),
             new MemoryStream(artwork[MapSpriteFormat.PngFile]));
-        var icons = new FileSelectMapIcons(system, AreaId.Brinstar);
-        icons.BindLandmarks(MapLandmarkLayout.Load(landmarkJson));
-        icons.BindStations(MapStationLayout.Load(stationJson));
-        icons.BindSprites(sprites);
+        var icons = new FileSelectMapIcons(system, AreaId.Brinstar, MapStationLayoutFile.Read(stationJson), MapLandmarkFile.Read(landmarkJson),
+            MenuSheetFixtures.MapSprites(sprites));
         ScreenSprites Draw()
         {
             var oam = ScreenSpritesFixtures.Blank();
@@ -286,7 +279,7 @@ internal static class FileSelectRoomMapVerification
         AssertEqual(0x0b, explored.LowTable[6], "refill draws between boss and destination");
         AssertEqual(56, explored.LowTable[4], "refill exact scrolled X");
         AssertEqual(64, explored.LowTable[5], "refill exact scrolled Y");
-        system.SetBossBits(AreaId.Brinstar, BossBits.AreaBoss);
+        system.RecordBossesDefeated(AreaId.Brinstar, DefeatedBosses.AreaBoss);
         ScreenSprites defeated = Draw();
         AssertEqual(8, defeated.LastFinalizedSpriteCount, "defeated boss adds its overlay ahead of the dim marker, refill and five destinations");
         AssertEqual(0x62, defeated.LowTable[2], "defeated overlay precedes boss marker");
@@ -297,77 +290,79 @@ internal static class FileSelectRoomMapVerification
     /// <summary>Checks that a Zebes save visits the map before gameplay while a Ceres checkpoint resumes its elevator arrival.</summary>
     internal static void VerifySavedGameMapFrontend()
     {
-        Suite(nameof(VerifySavedGameMapFrontend), () => VerifySavedGameMapFrontend(4));
-        Suite(nameof(VerifySavedGameMapFrontend), () => VerifySavedGameMapFrontend(6));
+        Suite(nameof(VerifySavedGameMapFrontend), () => VerifySavedGameMapFrontend(AreaId.Maridia));
+        Suite(nameof(VerifySavedGameMapFrontend), () => VerifySavedGameMapFrontend(AreaId.Ceres));
     }
 
     /// <summary>Drives a saved slot through frontend map confirmation or the Ceres direct-load path.</summary>
-    private static void VerifySavedGameMapFrontend(ushort savedArea)
+    private static void VerifySavedGameMapFrontend(AreaId savedArea)
     {
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var saves = new SuperMetroid.Core.Saves.SaveSlotStore(RetailPresentationFixture());
-        var snapshot = new SuperMetroidSaveSnapshot { Area = savedArea, SaveStation = 0, Health = 99, MaxHealth = 99,
-            LoadingGameState = savedArea == 6 ? SaveLoadingGameStateCodec.Word(SaveLoadingGameState.CeresElevatorArrival) : SaveLoadingGameStateCodec.Word(SaveLoadingGameState.MainGame) };
-        snapshot.UsedSaveStationBytes[savedArea * 2] = 1;
-        if (savedArea < 6)
+        var snapshot = SaveSnapshotFixtures.NewGame with { Checkpoint = SuperMetroid.AssetExtraction.Progression.LoadStationNumberCodec.Decode(savedArea, 0, "room map fixture"),
+            StartupRoute = savedArea == AreaId.Ceres ? SaveStartupRoute.CeresElevatorArrival : SaveStartupRoute.MainGame ,
+            Inventory = SaveSnapshotFixtures.NewGame.Inventory with { Health = 99, MaxHealth = 99 },
+        };
+        snapshot.Progress.UsedStations.Add(snapshot.Checkpoint);
+        if (savedArea != AreaId.Ceres)
         {
-            var station = SuperMetroid.TestSupport.VerificationImporters.LoadStationEntryImporter.Load(bus, (AreaId)savedArea, 0);
+            var station = SuperMetroid.TestSupport.VerificationImporters.LoadStationEntryImporter.Load(bus, savedArea, 0);
             var room = SuperMetroid.TestSupport.RoomHeaderImport.CartridgeRoomHeaderImporter.Load(bus, (station.Room ?? throw new InvalidDataException("Station 0 has no room.")).Pointer);
-            var cell = room.MapPosition + new Offset16<MapTiles>(checked(SnesLittleEndian.HighByte(station.SamusPosition.X)), checked((short)((SnesLittleEndian.HighByte(station.SamusPosition.Y)) + 1)));
-            snapshot.ExploredMapBytes[savedArea * 256 + AreaMapLayout.GetBitByteIndex(cell)] |= AreaMapLayout.GetBitMask(cell.X);
+            var cell = room.MapPosition + new Offset16<MapTiles>(checked(LittleEndianBytes.HighByte(station.SamusPosition.X)), checked(LittleEndianBytes.HighByte(station.SamusPosition.Y)));
+            snapshot.Progress.SetExplored(savedArea, cell, explored: true);
         }
-        saves.SaveSlot(0, snapshot);
-        saves.SelectSlot(0);
-        var game = CreateRetailGameFixture(saves, gameOptions: null, renderGameplayFrames: false);
+        saves.SaveSlot(SaveSlot.A, snapshot);
+        saves.SelectSlot(SaveSlot.A);
+        var game = CreateRetailGameFixture(saves, assists: null, renderGameplayFrames: false);
         game.BindArtwork(game.Artwork with
         {
-            MapPresentation = RetailPresentationFixture(),
+            ScreenContent = RetailPresentationFixture(),
         });
         FrontendFrame frame = game.Step(0);
-        frame = game.Step(SnesButton.Start);
+        frame = game.Step(ControllerButton.Start);
         Until(() => frame.Phase == nameof(TitleSequencePhase.TitleScreen), 150);
-        frame = game.Step(SnesButton.Start);
-        Until(() => frame.GameState == SuperMetroidGameState.FileSelectMenus, 150);
+        frame = game.Step(ControllerButton.Start);
+        Until(() => game.IsAt(FileSelectStep.SaveSlots), 150);
         // Native entry dispatches and fade-in end on the 35th update.
         Until(() => frame.Phase == nameof(FileSelectPhase.Main), 40);
-        frame = game.Step(SnesButton.A);
-        Until(() => frame.GameState == SuperMetroidGameState.GameOptionsMenu, 200);
+        frame = game.Step(ControllerButton.A);
+        Until(() => game.IsAt(FileSelectStep.Options), 200);
         // Options indexes zero and one, fifteen fade-in levels, then the interactive index.
         for (int i = 0; i < 18; i++) frame = game.Step(0);
-        frame = game.Step(SnesButton.A);
-        if (savedArea == 6)
+        frame = game.Step(ControllerButton.A);
+        if (savedArea == AreaId.Ceres)
         {
             Until(() => game.RuntimeForVerification is not null, 200);
-            AssertEqual(AreaId.Ceres, game.GameplayRuntimeForVerification.Room.LoadedRoom.AreaIndex,
+            AssertEqual(AreaId.Ceres, game.GameplayRuntimeForVerification.Room.LoadedRoom.Area,
                 "Ceres checkpoint bypasses Zebes map and retains elevator arrival");
             AssertTrue(game.GameplayRuntimeForVerification.Room.CeresElevatorArrival is not null,
                 "Ceres checkpoint still owns its arrival sequence");
             return;
         }
-        Until(() => frame.GameState == SuperMetroidGameState.FileSelectMap, 200);
+        Until(() => game.IsAt(FileSelectStep.AreaMap), 200);
         for (int i = 0; i < 70; i++)
         {
-            frame = game.Step(SnesButton.Start);
+            frame = game.Step(ControllerButton.Start);
         }
         AssertEqual("Area", frame.Phase, "holding confirm during initial reveal cannot skip area selection");
         AssertTrue(game.RuntimeForVerification is null, "saved-game map does not construct gameplay before confirmation");
-        frame = game.Step(SnesButton.B);
-        Until(() => frame.GameState == SuperMetroidGameState.GameOptionsMenu, 30);
+        frame = game.Step(ControllerButton.B);
+        Until(() => game.IsAt(FileSelectStep.Options), 30);
         // Options indexes zero and one, fifteen fade-in levels, then the interactive index.
         for (int i = 0; i < 18; i++) frame = game.Step(0);
-        frame = game.Step(SnesButton.A);
-        Until(() => frame.GameState == SuperMetroidGameState.FileSelectMap && frame.Phase == "Area", 200);
+        frame = game.Step(ControllerButton.A);
+        Until(() => game.IsAt(FileSelectStep.AreaMap) && frame.Phase == "Area", 200);
         for (int i = 0; i < 10; i++) frame = game.Step(0);
-        frame = game.Step(SnesButton.Start);
+        frame = game.Step(ControllerButton.Start);
         Until(() => frame.Phase == "Room", 80);
         for (int i = 0; i < 15; i++) frame = game.Step(0);
 
         AssertTrue(game.RuntimeForVerification is null, "room map does not implicitly load the save");
-        frame = game.Step(SnesButton.B);
+        frame = game.Step(ControllerButton.B);
         Until(() => frame.Phase == "Area", 80);
-        frame = game.Step(SnesButton.Start);
+        frame = game.Step(ControllerButton.Start);
         Until(() => frame.Phase == "Room", 80);
-        frame = game.Step(SnesButton.Start);
+        frame = game.Step(ControllerButton.Start);
         Until(() => game.RuntimeForVerification is not null, 100);
         AssertEqual(SuperMetroid.TestSupport.VerificationImporters.LoadStationEntryImporter.Load(bus, AreaId.Maridia, 0).Room,
             game.GameplayRuntimeForVerification.Room.LoadedRoom.Definition, "second map confirmation loads selected SRAM station");
@@ -386,14 +381,13 @@ internal static class FileSelectRoomMapVerification
     private static void VerifyFileSelectMapNavigation()
     {
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        foreach (SnesButton confirm in new SnesButton[] { SnesButton.Start, SnesButton.A })
+        foreach (ControllerButton confirm in new ControllerButton[] { ControllerButton.Start, ControllerButton.A })
         {
-            var navigation = new FileSelectMapNavigation(4, confirm);
-            navigation.BindLabels(RetailPresentationFixture().Labels);
+            var navigation = new FileSelectMapNavigation(AreaId.Maridia, RetailPresentationFixture().Maps.Labels, confirm);
             navigation.Step(confirm);
             AssertEqual(FileSelectMapNavigationPhase.Area, navigation.Phase,
                 "options confirmation carried into map must not immediately confirm the area");
-            navigation.Step((SnesButton.Up | SnesButton.Down | SnesButton.Left | SnesButton.Right | SnesButton.L));
+            navigation.Step((ControllerButton.Up | ControllerButton.Down | ControllerButton.Left | ControllerButton.Right | ControllerButton.L));
             AssertEqual(FileSelectMapNavigationPhase.Area, navigation.Phase, "non-debug direction/select cannot cycle area");
             navigation.Step(confirm);
             AssertEqual(FileSelectMapNavigationPhase.PreparingWindow, navigation.Phase, "area confirm preserves prep boundary");
@@ -409,48 +403,47 @@ internal static class FileSelectRoomMapVerification
             navigation.Step(0);
             navigation.Step(confirm);
             AssertEqual(FileSelectMapNavigationPhase.LoadRequested, navigation.Phase, "fresh second confirm requests gameplay");
-            navigation.Step(SnesButton.B);
+            navigation.Step(ControllerButton.B);
             AssertEqual(FileSelectMapNavigationPhase.LoadRequested, navigation.Phase, "load request remains pending until frontend handles it");
         }
-        var cancel = new FileSelectMapNavigation(4);
-        cancel.BindLabels(RetailPresentationFixture().Labels);
-        cancel.Step((SnesButton.B | SnesButton.Start | SnesButton.Right | SnesButton.A));
+        var cancel = new FileSelectMapNavigation(AreaId.Maridia, RetailPresentationFixture().Maps.Labels, initialHeldInput: SuperMetroid.Core.Input.ControllerButton.None);
+        cancel.Step((ControllerButton.B | ControllerButton.Start | ControllerButton.Right | ControllerButton.A));
         AssertEqual(FileSelectMapNavigationPhase.Area, cancel.Phase,
             "native non-debug direction branch suppresses simultaneous cancel and confirm");
         cancel.Step(0);
-        cancel.Step((SnesButton.B | SnesButton.Start | SnesButton.A));
+        cancel.Step((ControllerButton.B | ControllerButton.Start | ControllerButton.A));
         AssertEqual(FileSelectMapNavigationPhase.OptionsRequested, cancel.Phase, "B takes precedence over confirm on area map");
-        var back = new FileSelectMapNavigation(4);
-        back.BindLabels(RetailPresentationFixture().Labels);
-        back.Step(SnesButton.Start);
+        var back = new FileSelectMapNavigation(AreaId.Maridia, RetailPresentationFixture().Maps.Labels, initialHeldInput: SuperMetroid.Core.Input.ControllerButton.None);
+        back.Step(ControllerButton.Start);
         for (int frame = 0; frame < 54; frame++) back.Step(0);
-        back.Step(SnesButton.B);
+        back.Step(ControllerButton.B);
         AssertEqual(FileSelectMapNavigationPhase.AreaReturnRequested, back.Phase, "room cancel requests animated return");
-        back.Step(SnesButton.Start);
+        back.Step(ControllerButton.Start);
         back.CompleteAreaReturn();
-        back.Step(SnesButton.Start);
+        back.Step(ControllerButton.Start);
         AssertEqual(FileSelectMapNavigationPhase.Area, back.Phase, "return transition consumes held input without deferred confirmation");
         AssertThrows<InvalidOperationException>(() => back.CompleteAreaReturn(), "unsolicited area-return completion fails");
     }
 
     /// <summary>Checks native map centering, eight-frame arrow pulses, input precedence, and scroll limits.</summary>
-    private static void VerifyFileSelectMapScroll()
+    internal static void VerifyFileSelectMapScroll()
     {
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        AreaMapCartridgeData map = SuperMetroid.AssetExtraction.Frontend.Map.AreaMapImporter.Load(bus, AreaId.Crateria);
-        var system = new Bank80SystemState();
+        ImportedAreaMap map = SuperMetroid.AssetExtraction.Frontend.Map.AreaMapImporter.Load(bus, AreaId.Crateria);
+        var system = new SharedGameState(new SharedRandom());
         system.MarkExploredMapTile(AreaId.Crateria, new(0, 0));
         system.MarkExploredMapTile(AreaId.Crateria, new(63, 31));
-        SnesButton[] inputs = [SnesButton.Left, SnesButton.Right, SnesButton.Up, SnesButton.Down];
+        ControllerButton[] inputs = [ControllerButton.Left, ControllerButton.Right, ControllerButton.Up, ControllerButton.Down];
         for (int direction = 1; direction <= 4; direction++)
         {
-            var scroll = new FileSelectMapScroll(map, system, new(240, 128));
+            var scroll = MapScroll.Centred(MapFramingDefinitions.FileSelect, MapScrollLimits.OfRevealedPlane(map, system), new(240, 128));
             AssertEqual(124, scroll.Scroll.X, "room map centers native horizontal bounds");
             AssertEqual(32, scroll.Scroll.Y, "room map rounds the 112px center offset down to a tile boundary");
-            AssertEqual(24, scroll.Minimum.Y, "room-select upper arrow boundary gets delayed 24px adjustment");
+            AssertEqual(0, scroll.Limits.Top, "the revealed reach's top is the top row's pixel");
+            AssertEqual(40, scroll.Framing.TopEdge, "room-select up arrow stops 40 pixels down the screen, 64 less its delayed 24");
             for (int frame = 1; frame <= 8; frame++)
             {
-                bool sound = scroll.Step(frame == 1 ? inputs[direction - 1] : SnesButton.None);
+                bool sound = scroll.Step(frame == 1 ? inputs[direction - 1] : ControllerButton.None);
                 int delta = frame >= 4 ? 8 : 0;
                 AssertEqual(124 + (direction == 1 ? -delta : direction == 2 ? delta : 0), scroll.Scroll.X,
                     "map scroll horizontal exact pulse frame");
@@ -458,62 +451,61 @@ internal static class FileSelectRoomMapVerification
                     "map scroll vertical exact pulse frame");
                 AssertEqual(frame == 8, sound, "map scroll sound occurs at completion, not displacement");
             }
-            AssertEqual(MapScrollDirection.None, scroll.Direction, "released direction completes its accepted step");
+            AssertEqual<MapScrollDirection?>(null, scroll.StepUnderWay?.Direction, "released direction completes its accepted step");
         }
-        var precedence = new FileSelectMapScroll(map, system, new(240, 128));
-        precedence.Step((SnesButton.Up | SnesButton.Down | SnesButton.Left | SnesButton.Right));
-        AssertEqual(MapScrollDirection.Left, precedence.Direction, "simultaneous map input uses native arrow order");
-        var empty = new FileSelectMapScroll(map, new Bank80SystemState(), new(216, 48));
-        AssertEqual(208, empty.Minimum.X, "empty map uses retail left default");
-        AssertEqual(224, empty.Maximum.X, "empty map uses retail right default");
-        AssertEqual(32, empty.Minimum.Y, "empty map uses top default then file-select adjustment");
-        AssertEqual(88, empty.Maximum.Y, "empty map uses retail bottom default");
+        var precedence = MapScroll.Centred(MapFramingDefinitions.FileSelect, MapScrollLimits.OfRevealedPlane(map, system), new(240, 128));
+        precedence.Step((ControllerButton.Up | ControllerButton.Down | ControllerButton.Left | ControllerButton.Right));
+        AssertEqual(MapScrollDirection.Left, precedence.StepUnderWay?.Direction, "simultaneous map input uses native arrow order");
+        var empty = MapScroll.Centred(MapFramingDefinitions.FileSelect, MapScrollLimits.OfRevealedPlane(map, new SharedGameState(new SharedRandom())), new(216, 48));
+        AssertEqual(208, empty.Limits.Left, "empty map uses retail left default");
+        AssertEqual(224, empty.Limits.Right, "empty map uses retail right default");
+        AssertEqual(8, empty.Limits.Top, "empty map uses retail top default");
+        AssertEqual(88, empty.Limits.Bottom, "empty map uses retail bottom default");
         // Repeated stepping must stop at the native inequality, not run past the edge.
-        for (int frame = 0; frame < 1000; frame++) precedence.Step(SnesButton.Left);
+        for (int frame = 0; frame < 1000; frame++) precedence.Step(ControllerButton.Left);
         AssertTrue(!precedence.CanScroll(MapScrollDirection.Left), "held left stops at map boundary");
-        ushort stoppedX = precedence.Scroll.X;
-        for (int frame = 0; frame < 16; frame++) precedence.Step(SnesButton.Left);
+        short stoppedX = precedence.Scroll.X;
+        for (int frame = 0; frame < 16; frame++) precedence.Step(ControllerButton.Left);
         AssertEqual(stoppedX, precedence.Scroll.X, "held input cannot scroll beyond unavailable arrow");
     }
 
     /// <summary>Checks save-station marker frame cadence, backing visibility, OAM placement, and invalid station rejection.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native OAM tables")]
     internal static void VerifyFileSelectStationMarker()
     {
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var options = new System.Text.Json.JsonSerializerOptions { PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase };
         var positions = RequiredJson.Deserialize<MapSaveMarkerDocument>(
             SuperMetroid.AssetExtraction.Frontend.Map.MapSaveMarkerExtractor.Extract(bus), options);
-        positions.Markers[MapSaveMarkerDefinitions.Id(AreaId.Crateria, 0)] = new(100, 80);
+        positions.Markers[MapSaveMarkers.Id(LoadStationDefinitions.Gunship)] = new(100, 80);
         using var positionJson = new MemoryStream();
-        MapSaveMarkerLayout.Write(positionJson, positions);
+        MapSaveMarkerFile.Write(positionJson, positions);
         positionJson.Position = 0;
-        var layout = MapSaveMarkerLayout.Load(positionJson);
+        var layout = MapSaveMarkerFile.Read(positionJson);
         var artwork = SuperMetroid.AssetExtraction.Frontend.Map.MapSpriteExtractor.Extract(bus);
         var document = RequiredJson.Deserialize<MapSpriteDocument>(artwork[MapSpriteFormat.JsonFile], options);
         // Preserve the original fixture's one-part (-2,-3) sprite and priority three.
         foreach (ushort id in new ushort[] { 0x12, 0x5f, 0x60, 0x61 })
         {
-            string name = MapSpriteDefinitions.Frames.Single(frame => frame.Id == (MapSpriteId)id).Name;
+            string name = MapSpriteArtwork.FrameNames.Single(frame => frame.Id == MapSpriteOrdinals.Spritemaps.Decode(id, "map spritemap ordinal")).Name;
             document.Frames[name] = [new SpriteVisualPart { OffsetX = -2, OffsetY = -3,
-                TileColumn = 1, TileRow = 0, Size = 8, Priority = 3, Palette = null,
+                TileColumn = 1, TileRow = 0, Size = 8, Depth = SuperMetroid.Core.Assets.ActorDepth.InFront, Palette = null,
                 FlipX = false, FlipY = false }];
         }
-        var sprites = MapSpriteCatalog.Load(new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, options)),
+        var sprites = MapSpriteArtwork.Read(new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, options)),
             new MemoryStream(artwork[MapSpriteFormat.PngFile]));
-        var marker = new FileSelectStationMarker(AreaId.Crateria, 0, layout);
+        var marker = new FileSelectStationMarker(LoadStationDefinitions.Gunship, layout);
         int[] expectedFrames = [0x60, 0x61, 0x60, 0x5f, 0x60, 0x61, 0x60, 0x5f];
         int[] durations = [4, 8, 4, 8, 4, 8, 4, 8];
         for (int phase = 0; phase < durations.Length; phase++)
         for (int tick = 0; tick < durations[phase]; tick++)
         {
             marker.Step();
-            AssertEqual(expectedFrames[phase], (int)marker.SpritemapId, "station marker exact animation cadence");
+            AssertEqual(expectedFrames[phase], MapSpriteOrdinals.Spritemaps.Word(marker.SpriteId), "station marker exact animation cadence");
             bool backing = phase is < 3 or >= 7;
             AssertEqual(backing, marker.ShowBacking, "station marker alternates backing at loop boundary");
             var oam = ScreenSpritesFixtures.Blank();
             oam.BeginFrame();
-            marker.Draw(oam, new(24, 16), sprites);
+            marker.Draw(oam, new(24, 16), MenuSheetFixtures.MapSprites(sprites));
             oam.FinalizeFrame();
             AssertEqual(backing ? 2 : 1, oam.LastFinalizedSpriteCount, "marker backing OAM emission");
             AssertEqual(74, oam.LowTable[0], "marker subtracts horizontal scroll and sprite offset");
@@ -521,15 +513,14 @@ internal static class FileSelectRoomMapVerification
             AssertEqual(0x3e, oam.LowTable[3], "marker retains sprite priority with palette seven");
             byte[] first = oam.LowTable.ToArray();
             oam.BeginFrame();
-            marker.Draw(oam, new(24, 16), sprites);
+            marker.Draw(oam, new(24, 16), MenuSheetFixtures.MapSprites(sprites));
             oam.FinalizeFrame();
             AssertTrue(first.SequenceEqual(oam.LowTable.ToArray()), "repainting station marker does not advance animation");
         }
-        int unused = Enumerable.Range(0, 16).First(index => !MapSaveMarkerDefinitions.IsUsable(AreaId.Crateria, index));
-        AssertThrows<InvalidDataException>(() => new FileSelectStationMarker(AreaId.Crateria, unused, layout),
-            "unused station map entry rejected");
-        AssertThrows<ArgumentOutOfRangeException>(() => new FileSelectStationMarker(AreaId.Crateria, 16, layout),
-            "station lookup cannot cross the sixteen-slot domain");
+        AssertThrows<ArgumentOutOfRangeException>(() => new FileSelectStationMarker(LoadStationDefinitions.ZebesArrival, layout),
+            "a station with no map marker is rejected");
+        AssertThrows<ArgumentOutOfRangeException>(() => new FileSelectStationMarker(LoadStationDefinitions.CeresElevator, layout),
+            "Ceres has no map markers");
     }
 
     /// <summary>Runs the file-select map icon visibility and OAM fixture.</summary>

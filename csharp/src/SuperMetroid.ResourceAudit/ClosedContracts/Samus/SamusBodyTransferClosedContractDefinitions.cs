@@ -1,37 +1,33 @@
 namespace SuperMetroid.ResourceAudit.ClosedContracts.Samus;
 
-/// <summary>Physical DMA-record availability, independently reviewed from Samus placement tables.</summary>
+/// <summary>Installed body frame placement availability, independently reviewed from Samus placement tables (#1585).</summary>
 internal static class SamusBodyTransferClosedContractDefinitions
 {
-    /// <summary>Reviews complete physical transfer records while accounting for placement, pose, and timing sources.</summary>
+    /// <summary>Reviews the installed frames' placements while accounting for pose and timing sources.</summary>
     internal static readonly ClosedPresentationContract[] All =
     [
-        new("SuperMetroid.Core.Samus.Artwork.SamusBodyArtworkCatalog", "samus-complete-physical-transfer-records",
-            ["Frame", "DefinitionAddress", "DefinitionAt", "BodyArtwork"],
-            [new("csharp/src/SuperMetroid.Core/Samus/Artwork/SamusBodyArtworkCatalog.cs"),
-             new("csharp/src/SuperMetroid.Core/Samus/Artwork/SamusBodyPixelDefinitions.cs"),
-             new("csharp/src/SuperMetroid.Core/Samus/Artwork/SamusBodyFrameDefinitions.cs"),
-             new("csharp/src/SuperMetroid.Core/Samus/Artwork/SamusBodyPlacementDefinitions.cs"),
-             new("csharp/src/SuperMetroid.Core/Samus/Artwork/SamusBodyPoseDefinitions.cs"),
+        new("SuperMetroid.Core.Samus.Artwork.InstalledSamusBodyArtwork", "samus-complete-installed-frame-placements",
+            ["OriginRise"],
+            [new("csharp/src/SuperMetroid.Core/Samus/Artwork/InstalledSamusBodyArtwork.cs"),
+             new("csharp/src/SuperMetroid.Core/Samus/Artwork/SamusBodyArtworkContent.cs"),
              new("csharp/src/SuperMetroid.Core/Samus/Poses/SamusPoseId.cs"),
-             new("csharp/src/SuperMetroid.Core/Samus/Poses/SamusPoseProjectileOriginDefinitions.cs"),
-             new("csharp/src/SuperMetroid.Core/Samus/Artwork/SamusBodyDefinitionLayout.cs"),
-             new("csharp/src/SuperMetroid.Core/Samus/Drawing/SamusRenderingRomData.cs"),
-             new("csharp/src/SuperMetroid.Core/Samus/Drawing/SamusTileTransferState.cs"),
-             new("csharp/src/SuperMetroid.Core/Samus/Artwork/SamusBodyTransferDefinitions.cs"),
-             new("csharp/src/SuperMetroid.Core/Samus/Artwork/SamusArmCannonPlacementDefinitions.cs"),
-             new("csharp/src/SuperMetroid.Core/Samus/Artwork/SamusSpritemapArtworkCatalog.cs"),
-             new("csharp/src/SuperMetroid.Core/Samus/Artwork/SamusSpritemapFrameDefinitions.cs"),
-             new("csharp/src/SuperMetroid.Core/Samus/Artwork/GrappleSwingFrameCatalog.cs"),
+             new("csharp/src/SuperMetroid.Core/Samus/Poses/SamusPoseDefinitions.cs"),
+             new("csharp/src/SuperMetroid.Core/Samus/Poses/SamusPoseAim.cs"),
+             new("csharp/src/SuperMetroid.Core/Samus/Poses/SamusFlareAim.cs"),
+             new("csharp/src/SuperMetroid.Core/Samus/Poses/SamusTurningAim.cs"),
+             new("csharp/src/SuperMetroid.Core/Samus/SamusFacingDirection.cs"),
+             new("csharp/src/SuperMetroid.Core/Samus/Projectiles/SamusProjectileDirection.cs"),
+             new("csharp/src/SuperMetroid.Core/Samus/Drawing/SamusPresentation.cs"),
+             new("csharp/src/SuperMetroid.Core/Samus/Artwork/InstalledGrappleSwingFrames.cs"),
              new("csharp/src/SuperMetroid.Core/Samus/Poses/SamusAnimationDelayDefinitions.cs"),
-             new("csharp/src/SuperMetroid.Core/Samus/Poses/SamusAnimationDelayPrograms.cs"),
-             new("csharp/src/SuperMetroid.Core/Samus/Death/SamusDeathExplosionTimingDefinitions.cs"),
-             new("csharp/src/SuperMetroid.Core/Samus/Movement/SamusMovementRomData.cs"),
-             new("csharp/src/SuperMetroid.Core/Samus/Artwork/SamusSpritemapPoseDefinitions.cs"),
-             new("csharp/src/SuperMetroid.Core/Hardware/SnesTileFlipFlags.cs"),
-             new("csharp/src/SuperMetroid.Core/Hardware/SnesBgTilemapWord.cs"),
-             new("csharp/src/SuperMetroid.Core/Hardware/SnesObjAttributeWord.cs"),
-             new("csharp/src/SuperMetroid.Core/Hardware/SnesSpritemapXWord.cs"),
+             new("csharp/src/SuperMetroid.Core/Samus/Poses/SamusAnimationDelays.cs"),
+             new("csharp/src/SuperMetroid.Core/DefinitionRun.cs"),
+             new("csharp/src/SuperMetroid.Core/Samus/Artwork/SamusDeathSheetDefinitions.cs"),
+             new("csharp/src/SuperMetroid.Core/Samus/Death/SamusDeathAnimations.cs"),
+             new("csharp/src/SuperMetroid.Core/Samus/Movement/SamusMovementDefinitions.cs"),
+             new("csharp/src/SuperMetroid.Core/Spatial/PictureFlip.cs"),
+             new("csharp/src/SuperMetroid.AssetExtraction/Artwork/SnesBgTilemapWord.cs"),
+             new("csharp/src/SuperMetroid.AssetExtraction/Artwork/SpritePart.cs"),
              new("csharp/src/SuperMetroid.Core/Samus/Poses/SamusPoseCollisionDefinitions.cs")]),
     ];
 }

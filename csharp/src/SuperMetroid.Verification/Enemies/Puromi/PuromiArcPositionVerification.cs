@@ -16,16 +16,16 @@ internal static class PuromiArcPositionVerification
         const ushort nativeBodyY = 0x00e8;
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var runtime = CreateRetailRuntimeFixture();
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.Pillar);
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.Pillar);
 
-        RoomEnemyProjectileSlot[] bodies = runtime.Enemies.Projectiles.EnemyProjectiles
+        EnemyProjectile[] bodies = runtime.Enemies.Projectiles.EnemyProjectiles
             .Where(projectile => projectile.Kind == RoomEnemyProjectileKind.NuclearWaffleBody)
             .ToArray();
         AssertEqual(8, bodies.Length, "the Pillar room spawns one Puromi's eight body projectiles");
-        foreach (RoomEnemyProjectileSlot body in bodies)
+        foreach (EnemyProjectile body in bodies)
             AssertEqual(nativeBodyY, body.Position.Y.Whole, "Puromi body projectile spawn Y");
         Console.WriteLine("Puromi arc position: the arc uses the negative eight-bit sine, matching native spawn Y.");
     }

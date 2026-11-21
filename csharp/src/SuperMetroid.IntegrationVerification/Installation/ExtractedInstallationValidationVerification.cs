@@ -1,4 +1,4 @@
-using SuperMetroid.Tooling;
+using SuperMetroid.TestSupport.RepositoryInstallation;
 using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using SuperMetroid.AssetExtraction.Installation;
@@ -13,6 +13,7 @@ using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 internal static class ExtractedInstallationValidationVerification
 {
     /// <summary>Checks ROM-free startup and strict path-bearing diagnostics for known damaged installations.</summary>
+    [PrivateInstallation("Checks that OpenOrRepair accepts valid extracted-only content without a ROM, the startup contract the strict diagnostics share.")]
     internal static int Run(string sourceRoot)
     {
         GameInstallation source = GameAssetInstallerTooling.ValidateExtractedContent(sourceRoot);
@@ -26,9 +27,9 @@ internal static class ExtractedInstallationValidationVerification
             Assert(!Directory.Exists(missing), "missing-root diagnostics must not create an installation");
 
             var fixture = new GameInstallation(Path.Combine(temporary, "installation"));
+            // The content holds no cartridge copy (#1711): the import keeps its own beside it, which the fixture leaves out.
             foreach (string file in Directory.GetFiles(source.ContentDirectory, "*", SearchOption.AllDirectories))
             {
-                if (Path.GetFullPath(file) == Path.GetFullPath(source.RomPath)) continue;
                 string destination = Path.Combine(fixture.ContentDirectory, Path.GetRelativePath(source.ContentDirectory, file));
                 Directory.CreateDirectory((Path.GetDirectoryName(destination) ?? throw new InvalidOperationException("Verification requires Path.GetDirectoryName(destination).")));
                 File.Copy(file, destination);
@@ -55,29 +56,14 @@ internal static class ExtractedInstallationValidationVerification
                 File.WriteAllText(receipt, json.ToJsonString());
             }, () => VerifyRejection<InvalidDataException>(fixture, receipt, "wrong source provenance"));
 
-            // This is the stale fixture defect observed by the Android gate: the
-            // top-level receipt is current but a required nested manifest is not.
-            string enemyManifest = Path.Combine(fixture.EnemyTileDirectory, "enemy-tiles.json");
-            WithEditedFile(enemyManifest, () =>
-            {
-                JsonObject json = ReadObject(enemyManifest);
-                json["version"] = json.Required("version").GetValue<int>() - 1;
-                File.WriteAllText(enemyManifest, json.ToJsonString());
-            }, () => VerifyRejection<InvalidDataException>(fixture, enemyManifest, "outdated nested enemy manifest"));
-
-            string heldDomain = Path.Combine(temporary, "held-required-domain");
-            Directory.Move(fixture.RoomPlmSamusEaterVisualDirectory, heldDomain);
-            try
-            {
-                VerifyRejection<IOException>(fixture, fixture.RoomPlmSamusEaterVisualDirectory, "missing required PLM domain");
-            }
-            finally { Directory.Move(heldDomain, fixture.RoomPlmSamusEaterVisualDirectory); }
+            // The receipt alone decides currency (#1532): extraction does not validate its own output, and published
+            // content never changes, so a damaged or outdated file inside current content fails where it is loaded.
 
             AssertUnchanged(baseline, fixture, "restored fixture after all rejection cases");
             Assert(GameAssetInstallerTooling.ValidateExtractedContent(fixture.Root).Root == fixture.Root,
                 "validation must succeed again after the known fixture defects are restored");
             Console.WriteLine($"PASS extracted validation contract: {baseline.Count} stock files; valid ROM-free startup, " +
-                "missing root, old receipt, wrong provenance, index hash, stale nested manifest and missing PLM domain; " +
+                "missing root, old receipt and wrong provenance; " +
                 "strict path-bearing exceptions, repair-admission nulls and no asset repair/import.");
             return 0;
         }
@@ -85,6 +71,7 @@ internal static class ExtractedInstallationValidationVerification
     }
 
     /// <summary>Checks that a damaged fixture is rejected without repair or any content mutation.</summary>
+    [PrivateInstallation("Checks that OpenOrRepair refuses to repair a damaged installation without its ROM and leaves its content untouched.")]
     private static void VerifyRejection<T>(GameInstallation fixture, string failingPath, string scenario) where T : Exception
     {
         Dictionary<string, string> damaged = Snapshot(fixture.ContentDirectory);

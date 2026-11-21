@@ -25,11 +25,11 @@ internal static class ItemCancelClearsChargeVerification
     internal static void VerifyItemCancelClearsCharge()
     {
         SuperMetroidRuntime runtime = CreateRetailRuntimeFixture();
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.LandingSite);
-        SamusState samus = runtime.Player.IntroducedSamus;
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.LandingSite);
+        SamusState samus = runtime.Player.Samus;
         samus.Control.Unlock();
         samus.EquippedBeams = SamusBeamFlags.Charge;
         samus.Pose = SamusPoseId.FacingRightNormalPose;
@@ -41,14 +41,14 @@ internal static class ItemCancelClearsChargeVerification
             runtime.StepFrame(0);
         AssertEqual(HudItem.Beam, samus.SelectedHudItem, "nothing is selected");
 
-        const SnesButton shoot = SnesButton.X;
+        const ControllerButton shoot = ControllerButton.X;
         for (int frame = 0; frame < 10; frame++)
             runtime.StepFrame(shoot);
-        AssertEqual(10, runtime.Projectiles.Charge.FlareCounter, "ten held frames charge to ten");
+        AssertEqual(10, runtime.Projectiles.Charge.UpdatesHeld, "ten held frames charge to ten");
 
-        runtime.StepFrame((shoot | SnesButton.Y));
+        runtime.StepFrame((shoot | ControllerButton.Y));
         AssertEqual(HudItem.Beam, samus.SelectedHudItem, "the cancel leaves nothing selected");
-        AssertEqual(1, runtime.Projectiles.Charge.FlareCounter,
+        AssertEqual(1, runtime.Projectiles.Charge.UpdatesHeld,
             "the cancel clears the charge before held Shoot counts it again");
         Console.WriteLine("  Item cancel: a Y press with nothing selected still clears the charge.");
     }

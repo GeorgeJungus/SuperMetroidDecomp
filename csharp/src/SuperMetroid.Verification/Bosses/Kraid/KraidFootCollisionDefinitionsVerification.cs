@@ -1,10 +1,10 @@
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Bosses.Kraid.KraidFootCoordinateMappingsVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Bosses.Kraid;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Bosses.Kraid;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -18,39 +18,35 @@ internal static class KraidFootCollisionDefinitionsVerification
         var rom = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(
             Path.GetFullPath("Super Metroid.smc"));
         var denied = NewKraidFootCollisionNoReadBus();
-        var installed = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        var installed = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
 
-        RoomEnemySlot installedFoot = installed.SlotTable.Slots[0];
-        installedFoot.Bind(installedFoot.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = 0xa7 });
-        installedFoot.Bind(EnemyDefinitionId.KraidFoot, installedFoot.Definition);
-        AssertEqual(35, KraidFootCollisionDefinitions.FrameCount,
-            "Kraid foot walking extended-frame count");
+        RoomEnemyPlace installedFoot = installed.Places.InUpdateOrder[0];
+        installedFoot.Bind(EnemyDefinitionId.KraidFoot, EnemyDefinitionFixtures.Blank);
+        installedFoot.Bind(EnemyDefinitionId.KraidFoot, installedFoot.KeptDefinition);
+        // The foot shows each recorded pose through its part state, which its collision reads (#2210).
+        installedFoot.SetSpeciesState<KraidPartState>(new KraidEnemyState(KraidPartsFixtures.Standalone()).FootState);
         ushort[] frames =
         [
             KraidFootCollisionDefinitions.InitialFrame,
             .. Enumerable.Range(0, KraidFootCollisionDefinitions.FrameCount)
                 .Select(KraidFootCollisionDefinitions.FramePointer),
         ];
-        Suite(nameof(VerifyKraidFootFirstX), () => VerifyKraidFootFirstX(rom));
-        Suite(nameof(VerifyKraidFootFirstY), () => VerifyKraidFootFirstY(rom));
-        Suite(nameof(VerifyKraidFootSecondX), () => VerifyKraidFootSecondX(rom));
-        Suite(nameof(VerifyKraidFootSecondY), () => VerifyKraidFootSecondY(rom));
+        Suite(nameof(VerifyKraidFootCoordinates), () => VerifyKraidFootCoordinates(rom));
         Suite(nameof(VerifyKraidFootSharedHitbox), () => VerifyKraidFootSharedHitbox(rom));
 
         // The typed foot programs match bank $A7 (--kraid-part-animations); every frame they show is a physical frame.
-        foreach (ushort selectedFrame in KraidAnimations.Spritemaps(KraidPartProgram.FootInitial, KraidPartProgram.FootNeutral, KraidPartProgram.FootWalkingForward,
-                     KraidPartProgram.FootWalkingForwardFinished, KraidPartProgram.FootLungeForward, KraidPartProgram.FootLungeForwardFinished,
-                     KraidPartProgram.FootWalkingBackward, KraidPartProgram.FootWalkingBackwardLoop))
-            AssertTrue(KraidFootCollisionDefinitions.TryGetComponents(selectedFrame, out _),
+        foreach (ushort selectedFrame in KraidAnimationsTooling.Spritemaps(KraidPartSegment.FootInitial, KraidPartSegment.FootNeutral, KraidPartSegment.FootWalkingForward,
+                     KraidPartSegment.FootLungeForward, KraidPartSegment.FootWalkingBackward))
+            AssertTrue(KraidFootCollision.TryGetComponents(selectedFrame, out _),
                 $"Kraid foot frame $A7:{selectedFrame:X4} is a compiled physical frame");
 
-        System.Collections.Immutable.ImmutableArray<KraidCollisionHitbox> hitboxes =
+        System.Collections.Immutable.ImmutableArray<EnemyCollisionHitbox> hitboxes =
             KraidFootCollisionDefinitionsConstants.HitboxesAt(KraidFootCollisionDefinitionsConstants.HitboxList);
-        KraidCollisionHitbox box = hitboxes[0];
+        EnemyCollisionHitbox box = hitboxes[0];
 
         int probes = 0;
         // A foot shows only installed frames; the catalog's stride also spans $8F35, which no composition shows.
-        foreach (ushort frame in frames.Where(frame => RoomEnemySlotFrameAccess.Shows(0xa7, frame)))
+        foreach (ushort frame in frames.Where(frame => RoomEnemyPlaceFrameAccess.Shows(0xa7, frame)))
         foreach ((ushort originX, ushort originY) in
                  new VerifyKraidFootCollisionDefinitionsCase[]
                  {
@@ -59,7 +55,7 @@ internal static class KraidFootCollisionDefinitionsVerification
         {
             installedFoot.SpritemapPointer = frame;
             installedFoot.Position = installedFoot.Position.WithWhole(new(originX, originY));
-            KraidFootCollisionDefinitions.TryGetComponents(frame, out var components);
+            KraidFootCollision.TryGetComponents(frame, out var components);
             foreach (KraidCollisionComponent component in components)
             {
                 ushort componentX = unchecked((ushort)(originX + component.Offset.X));
@@ -71,18 +67,18 @@ internal static class KraidFootCollisionDefinitionsVerification
                     object?[] installedArguments =
                         [installedFoot, new Position16<RoomPixels>(x, y), new Extent16<RoomPixels>(0, 0), shot != 0, (ushort)0];
                     bool nativeHit = NativeHit(frame, originX, originY, x, y, shot != 0, out ushort nativeCallback);
-                    bool installedHit = ExtendedHitboxWalker.Find(installed, installedArguments);
+                    bool installedHit = ExtendedHitboxWalker.Find(installedArguments);
                     AssertEqual(nativeHit, installedHit,
                         $"Kraid foot $A7:{frame:X4} overlap {x:X4},{y:X4}, shot={shot}");
-                    AssertEqual(nativeCallback,
-                        (ushort)(installedArguments[^1] ?? throw new InvalidOperationException("Verification requires installedArguments[^1].")),
-                        $"Kraid foot $A7:{frame:X4} callback {x:X4},{y:X4}, shot={shot}");
+                    AssertEqual(EnemyReactionAccess.Of(0xa7, nativeCallback, shot != 0),
+                        ExtendedHitboxWalker.Reaction(installedArguments),
+                        $"Kraid foot $A7:{frame:X4} reaction {x:X4},{y:X4}, shot={shot}");
                     probes++;
                 }
             }
         }
 
-        AssertTrue(!KraidFootCollisionDefinitions.TryGetComponents(0x8000, out _),
+        AssertTrue(!KraidFootCollision.TryGetComponents(0x8000, out _),
             "uncompiled Kraid foot frame is rejected");
         AssertThrows<InvalidDataException>(
             () => KraidFootCollisionDefinitionsConstants.HitboxesAt(0x8000).ToArray(),
@@ -94,7 +90,7 @@ internal static class KraidFootCollisionDefinitionsVerification
             "installed path forbids ROM reads.");
 
         ushort ReadWord(ushort address) => unchecked(
-            SnesLittleEndian.Word(KraidFootCollisionDefinitionsRomByte(rom, 0xa70000 | address), KraidFootCollisionDefinitionsRomByte(rom, 0xa70000 | unchecked((ushort)(address + 1)))));
+            LittleEndianBytes.Word(KraidFootCollisionDefinitionsRomByte(rom, 0xa70000 | address), KraidFootCollisionDefinitionsRomByte(rom, 0xa70000 | unchecked((ushort)(address + 1)))));
 
         bool NativeHit(ushort frame, ushort originX, ushort originY,
             ushort x, ushort y, bool shot, out ushort callback)
@@ -127,7 +123,7 @@ internal static class KraidFootCollisionDefinitionsVerification
             }
             return false;
         }
-        static ushort[] BoundaryPoints(ushort origin, short low, short high) =>
+        static ushort[] BoundaryPoints(int origin, int low, int high) =>
         [
             unchecked((ushort)(origin + low - 1)),
             unchecked((ushort)(origin + low)),
@@ -139,8 +135,7 @@ internal static class KraidFootCollisionDefinitionsVerification
     }
 
     /// <summary>Reads one native bank-$A7 collision byte for the independent hitbox oracle.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Kraid foot collision definitions")]
-    private static byte KraidFootCollisionDefinitionsRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
+    private static byte KraidFootCollisionDefinitionsRomByte(CartridgeImportAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
 
     /// <summary>Rejects all cartridge reads and writes while installed Kraid foot collision runs.</summary>
     private static CartridgeReadGuard NewKraidFootCollisionNoReadBus() =>

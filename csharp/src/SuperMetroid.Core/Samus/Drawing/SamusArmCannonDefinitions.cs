@@ -1,14 +1,22 @@
 namespace SuperMetroid.Core.Samus.Drawing;
 
-/// <summary>Fixed cartridge policy controlling the arm-cannon cover for each HUD item.</summary>
+/// <summary>Fixed policy controlling the arm-cannon cover for each HUD item.</summary>
 internal static class SamusArmCannonDefinitions
 {
-    /// <summary>Returns the native desired cover state for a HUD item.</summary>
-    public static byte DesiredOpenFlag(HudItem selectedHudItem) => selectedHudItem switch
+    /// <summary>
+    /// The updates the HUD selection must hold still before the cover may start opening or closing; the count saturates
+    /// there (#2280).
+    /// </summary>
+    internal const int StableSelectionUpdates = 2;
+
+    /// <summary>Whether each HUD item opens the cover; Opens looks it up.</summary>
+    public static readonly IReadOnlyDictionary<HudItem, bool> OpensCover = new Dictionary<HudItem, bool>
     {
-        HudItem.Missile or HudItem.SuperMissile or HudItem.Grapple => 1,
-        HudItem.Beam or HudItem.PowerBomb or HudItem.XRay => 0,
-        _ => throw new ArgumentOutOfRangeException(nameof(selectedHudItem), selectedHudItem,
-            "HUD item is outside the six-entry dispatcher."),
+        [HudItem.Missile] = true,
+        [HudItem.SuperMissile] = true,
+        [HudItem.Grapple] = true,
+        [HudItem.Beam] = false,
+        [HudItem.PowerBomb] = false,
+        [HudItem.XRay] = false,
     };
 }

@@ -1,5 +1,6 @@
+using SuperMetroid.TestSupport.RoomHeaderImport;
+using SuperMetroid.AssetExtraction.Progression;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rooms;
 using static SuperMetroid.Verification.Rooms.RoomMainCodeCatalogVerification;
 using SuperMetroid.Core.Progression;
@@ -12,7 +13,6 @@ using SuperMetroid.Core.World.RoomStates;
 internal static class RoomStateSelectionDefinitionsVerification
 {
     /// <summary>Decodes each native selector and compares all relevant predicate assignments with room loading.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for room state selection definitions")]
     internal static void VerifyCompiledRoomStateSelectionDefinitions()
     {
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
@@ -21,11 +21,11 @@ internal static class RoomStateSelectionDefinitionsVerification
         ushort[] rooms = File.ReadLines(Path.GetFullPath(Path.Combine("upstream-sm", "assets", "names.txt")))
             .Select(TryParseRoomHeaderPointer).Where(pointer => pointer.HasValue)
             .Select(pointer => (pointer ?? throw new InvalidOperationException("Verification requires pointer."))).Distinct().Order().ToArray();
-        AssertEqual(262, rooms.Length, "Original retail room selector identities");
-        var uncompiled = new RoomHeaderDefinition("uncompiled fixture room", 0, AreaId.Crateria, new(0, 0), new(1, 1), 0, 0, 0);
-        AssertThrows<ArgumentOutOfRangeException>(() => RoomStateSelectionDefinitions.Select(uncompiled, default),
+        AssertEqual(261, rooms.Length, "Original retail room selector identities");
+        var uncompiled = new RoomDefinition("uncompiled fixture room", AreaId.Crateria, new(0, 0), new(1, 1)) { CameraLead = RoomCameraLeads.None };
+        AssertThrows<ArgumentOutOfRangeException>(() => RoomStateSelection.Select(uncompiled, RoomStateSelectionContexts.NoProgress),
             "Uncompiled room selector rejects before condition evaluation");
-        AssertThrows<ArgumentOutOfRangeException>(() => RoomStateSelectionDefinitions.GetStatePointers(uncompiled),
+        AssertThrows<ArgumentOutOfRangeException>(() => RoomStateSelection.GetStatePointers(uncompiled),
             "Uncompiled room variant enumeration rejects");
 
         int conditional = 0, clauses = 0, comparisons = 0;
@@ -55,7 +55,7 @@ internal static class RoomStateSelectionDefinitionsVerification
             if (native.Count != 0) conditional++;
             clauses += native.Count;
             ushort[] expectedVariants = new[] { fallback }.Concat(native.Select(clause => clause.Target)).ToArray();
-            AssertTrue(RoomStateSelectionDefinitions.GetStatePointers(RoomHeaderDefinitions.Get(room)).SequenceEqual(expectedVariants),
+            AssertTrue(RoomStateSelection.GetStatePointers(RoomDefinitions.Get(room)).SequenceEqual(expectedVariants),
                 $"Room {room:X4} default and alternatives retain native order");
 
             // All truth assignments of the predicates this native program actually
@@ -97,10 +97,17 @@ internal static class RoomStateSelectionDefinitionsVerification
                     };
                     if (matches) { expected = clause.Target; break; }
                 }
-                var context = new RoomStateSelectionContext(events, (BossBits)bosses, morph, powerBombs);
-                AssertEqual(expected, RoomStateSelectionDefinitions.Select(RoomHeaderDefinitions.Get(room), context).Pointer,
+                // Events stored past the supplied bytes are clear, as truncated storage read them.
+                ProgressSet<StoryEvent> storedEvents = new PersistentProgress().Events;
+                foreach (StoryEvent storyEvent in Enum.GetValues<StoryEvent>())
+                {
+                    int number = SuperMetroid.AssetExtraction.Progression.StoryEventNumbers.Number(storyEvent);
+                    storedEvents.Set(storyEvent, number / 8 < events.Length && (events[number / 8] & (1 << (number % 8))) != 0);
+                }
+                var context = new RoomStateSelectionContext(storedEvents, ProgressionTableCodec.StoredBosses(bosses), morph, powerBombs);
+                AssertEqual(expected, RoomStateSelection.Select(RoomDefinitions.Get(room), context).Pointer,
                     $"Room {room:X4} native first-match/default selection");
-                AssertEqual(expected, CartridgeRoomHeader.LoadUsingCompiledSelection(RoomHeaderDefinitions.Get(room), context).State.Pointer,
+                AssertEqual(expected, SelectedRoom.ForProgress(RoomDefinitions.Get(room), context).State.Pointer,
                     "Production room loading uses the selected compiled state without cartridge capability");
                 reached.Add(expected);
                 comparisons++;
@@ -108,8 +115,8 @@ internal static class RoomStateSelectionDefinitionsVerification
         }
         AssertEqual(54, conditional, "All native conditional room programs");
         AssertEqual(61, clauses, "All native conditional branch destinations");
-        AssertEqual(323, reached.Count, "All original selected room states reached by their predicate partitions");
-        Console.WriteLine($"Room selectors: 262 identities, 54 conditional programs, 61 ordered branches, 323 states and {comparisons} native predicate-partition comparisons pass.");
+        AssertEqual(322, reached.Count, "All original selected room states reached by their predicate partitions");
+        Console.WriteLine($"Room selectors: 261 identities, 54 conditional programs, 61 ordered branches, 322 states and {comparisons} native predicate-partition comparisons pass.");
     }
 
     /// <summary>Runs the focused room-state selection catalog check.</summary>

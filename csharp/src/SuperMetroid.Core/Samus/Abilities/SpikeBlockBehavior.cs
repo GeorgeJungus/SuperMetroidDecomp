@@ -1,14 +1,11 @@
 namespace SuperMetroid.Core.Samus.Abilities;
 
-/// <summary>The solid spike-block BTS values with a damaging reaction in bank $94.</summary>
-public enum SpikeBlockBehavior : byte
+/// <summary>The solid spikes with a damaging reaction (<see cref="SpikeHazardDefinitions.DamagingSpikeBlocks"/>).</summary>
+public enum SpikeBlockBehavior
 {
-    /// <summary>Spike-block BTS zero selects the conditional 60-energy reaction at `$94:8E83`.</summary>
-    Heavy = 0,
+    /// <summary>The conditional heavy reaction (<see cref="SpikeHazardDefinitions.HeavySpikeDamage"/>).</summary>
+    Heavy,
 
-    /// <summary>Spike-block BTS one selects the 16-energy reaction at `$94:8ECF`.</summary>
-    Light = 1,
-
-    /// <summary>Spike-block BTS three selects the alternate 16-energy reaction at `$94:8F0A`.</summary>
-    AlternateLight = 3,
+    /// <summary>The light reaction (<see cref="SpikeHazardDefinitions.LightSpikeDamage"/>), which the destroyed turret's spike shares; its different treatment under the grapple swing is the swing's own.</summary>
+    Light,
 }

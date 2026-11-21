@@ -1,12 +1,11 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.TestSupport.MovieReplay;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Progression;
+using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Bosses.MotherBrain;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -15,8 +14,7 @@ using SuperMetroid.Core.World;
 internal static class ZebetiteDefinitionsVerification
 {
     /// <summary>Compares table words, then exercises initialization, health handoffs, and both respawn roles.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Zebetite definitions")]
-    internal static void VerifyZebetiteDefinitions(SuperMetroidAddressSpace rom)
+    internal static void VerifyZebetiteDefinitions(CartridgeImportAddressSpace rom)
     {
         int[] generationTables =
             [0xa6fc03, 0xa6fc0b, 0xa6fc13, 0xa6fc1b, 0xa6fc23, 0xa6fc2b];
@@ -28,61 +26,69 @@ internal static class ZebetiteDefinitionsVerification
         for (ushort generation = 0; generation < 4; generation++)
         {
             ZebetiteGenerationDefinition definition =
-                ZebetiteDefinitions.Generation(generation);
+                Zebetites.Generation(generation);
             ushort[] actual =
             [
-                (ushort)definition.GenerationFlags,
-                definition.YRadius,
-                ZebetiteEntry(definition.Program),
-                definition.XPosition,
-                definition.PrimaryYPosition,
-                definition.LinkedYPosition,
+                MotherBrainNativeWords.BarrierFormWord(definition.Form),
+                checked((ushort)definition.HalfHeight),
+                // The unhurt health list: the one showing the form's picture at full health.
+                ZebetiteList(definition.Form, 1000),
+                checked((ushort)definition.X),
+                checked((ushort)Zebetites.YPosition(definition, ZebetiteHalf.Primary)),
+                checked((ushort)Zebetites.YPosition(definition, ZebetiteHalf.Linked)),
             ];
             for (int field = 0; field < actual.Length; field++)
             {
-                AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((generationTables[field] + generation * 2)),
+                AssertEqual(rom.ReadCartridgeWord((generationTables[field] + generation * 2)),
                     actual[field],
                     $"Zebetite generation {generation} field {field}");
             }
         }
 
         AssertThrows<InvalidDataException>(
-            () => ZebetiteDefinitions.Generation(4),
+            () => Zebetites.Generation(4),
             "Zebetite generation past active table");
 
         ushort[] healthSamples = [1000, 800, 799, 600, 599, 400, 399, 200, 199, 0];
-        foreach (bool linkedPair in new[] { false, true })
+        foreach (ZebetiteBarrierForm form in Enum.GetValues<ZebetiteBarrierForm>())
         foreach (ushort health in healthSamples)
         {
             int tier = health < 200 ? 4 :
                 health < 400 ? 3 :
                 health < 600 ? 2 :
                 health < 800 ? 1 : 0;
+            bool linkedPair = form == ZebetiteBarrierForm.SplitPair;
             int table = linkedPair ? linkedHealthTable : bigHealthTable;
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((table + tier * 2)),
-                ZebetiteEntry(ZebetiteAnimations.HealthProgram(linkedPair, health)),
+            AssertEqual(rom.ReadCartridgeWord((table + tier * 2)),
+                ZebetiteList(form, health),
                 $"Zebetite {(linkedPair ? "linked" : "big")} health {health}");
         }
 
         foreach (bool linkedHalf in new[] { false, true })
         {
-            RoomEnemyPopulationRecord population =
-                ZebetiteDefinitions.SpawnPopulation(linkedHalf ? ZebetiteHalf.Linked : ZebetiteHalf.Primary);
+            RoomEnemyPlacement population =
+                Zebetites.SpawnPopulation(linkedHalf ? ZebetiteHalf.Linked : ZebetiteHalf.Primary, destroyed: 0);
+            SuperMetroid.AssetExtraction.Enemies.PopulationEntryWords words =
+                SuperMetroid.AssetExtraction.Enemies.RoomEnemyPopulationRecordCodec.Encode(population);
             ushort[] actual =
             [
-                (ushort)population.DefinitionPointer,
-                population.Position.X,
-                population.Position.Y,
-                checked((ushort)population.InitializationParameter),
-                population.Properties.ToNativeWord(),
-                population.ExtraProperties.ToNativeWord(),
-                checked((ushort)population.Parameter1),
-                checked((ushort)population.Parameter2),
+                SuperMetroid.AssetExtraction.Enemies.EnemyDefinitionIds.HeaderPointer(population.DefinitionId),
+                checked((ushort)words.X),
+                checked((ushort)words.Y),
+                checked((ushort)words.Initialization),
+                checked((ushort)words.Properties),
+                checked((ushort)words.ExtraProperties),
+                checked((ushort)words.Parameter1),
+                checked((ushort)words.Parameter2),
             ];
             int record = linkedHalf ? linkedSpawn : primarySpawn;
             for (int word = 0; word < actual.Length; word++)
             {
-                AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((record + word * 2)), actual[word],
+                // The cartridge's spawn record leaves its position words empty for the setup to fill from the generation;
+                // the spawn places each half where its generation stands.
+                if (word is 1 or 2)
+                    continue;
+                AssertEqual(rom.ReadCartridgeWord((record + word * 2)), actual[word],
                     $"Zebetite {(linkedHalf ? "linked" : "primary")} spawn word {word}");
             }
         }
@@ -94,32 +100,33 @@ internal static class ZebetiteDefinitionsVerification
         {
             var enemies = NewZebetiteDefinitionSystem(
                 generation);
-            RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-            slot.SetSpawnParameter1(linkedHalf ? (ushort)2 : (ushort)0);
-            slot.Bind(EnemyDefinitionId.Zebetite, slot.Definition);
-            enemies.ZebetiteBehavior.InitializeZebetite(slot);
+            RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+            place.SetSpawnParameter1(EnemyDefinitionId.Zebetite, linkedHalf ? (ushort)2 : (ushort)0);
+            place.Bind(EnemyDefinitionId.Zebetite, place.KeptDefinition);
+            place.SetUpAsPlaced();
             ZebetiteEnemyState state = enemies.ZebetiteStates[0] ??
                 throw new InvalidDataException("Zebetite initializer omitted typed state.");
-            ZebetiteGenerationDefinition expected = ZebetiteDefinitions.Generation(generation);
-            AssertEqual(expected.GenerationFlags, state.GenerationFlags,
-                $"production Zebetite generation {generation} flags");
-            AssertEqual(expected.YRadius, slot.Radius.Y,
+            ZebetiteGenerationDefinition expected = Zebetites.Generation(generation);
+            AssertEqual(expected.Form, state.Form,
+                $"production Zebetite generation {generation} form");
+            AssertEqual(expected.HalfHeight, place.Radius.Y,
                 $"production Zebetite generation {generation} radius");
-            AssertEqual(AnimationProgramCursor<ZebetiteProgram>.Start(expected.Program), state.Cursor,
-                $"production Zebetite generation {generation} program");
-            AssertEqual(expected.XPosition, slot.Position.X.Whole,
+            AssertEqual<EnemyFrameId?>(NativePicture(rom, ZebetiteList(expected.Form, 1000)), state.Picture,
+                $"production Zebetite generation {generation} picture");
+            AssertEqual(expected.X, place.Position.X.Whole,
                 $"production Zebetite generation {generation} X");
-            AssertEqual(expected.YPosition(linkedHalf), slot.Position.Y.Whole,
+            AssertEqual(Zebetites.YPosition(expected, linkedHalf ? ZebetiteHalf.Linked : ZebetiteHalf.Primary), place.Position.Y.Whole,
                 $"production Zebetite generation {generation} Y");
 
             foreach (ushort health in healthSamples)
             {
-                slot.Health = health;
-                ZebetiteBehavior.SelectZebetiteHealthAnimation(slot, state);
-                AssertEqual(ZebetiteAnimations.HealthProgram(
-                        (expected.GenerationFlags & ZebetiteGenerationFlags.LinkedPair) != 0,
-                        health),
-                    state.Cursor.Program,
+                place.Health = health;
+                ZebetiteBehavior.ChooseZebetiteHealthPicture(place, state);
+                // The picture the native health table's list for this health shows (#2250).
+                int tier = health < 200 ? 4 : health < 400 ? 3 : health < 600 ? 2 : health < 800 ? 1 : 0;
+                ushort list = rom.ReadCartridgeWord(
+                    (expected.Form == ZebetiteBarrierForm.SplitPair ? linkedHealthTable : bigHealthTable) + tier * 2);
+                AssertEqual<EnemyFrameId?>(NativePicture(rom, list), state.Picture,
                     $"production Zebetite generation {generation} health {health}");
             }
         }
@@ -127,10 +134,10 @@ internal static class ZebetiteDefinitionsVerification
         foreach (bool linkedHalf in new[] { false, true })
         {
             var enemies = NewZebetiteDefinitionSystem(0);
-            RoomEnemySlot slot = enemies.ZebetiteBehavior.SpawnZebetite(linkedHalf ? ZebetiteHalf.Linked : ZebetiteHalf.Primary);
-            AssertEqual(ZebetiteDefinitions.SpawnPopulation(linkedHalf ? ZebetiteHalf.Linked : ZebetiteHalf.Primary), slot.Spawn.Population,
+            RoomEnemyPlace place = enemies.ZebetiteBehavior.SpawnZebetite(linkedHalf ? ZebetiteHalf.Linked : ZebetiteHalf.Primary);
+            AssertEqual(Zebetites.SpawnPopulation(linkedHalf ? ZebetiteHalf.Linked : ZebetiteHalf.Primary, destroyed: 0), place.HeldOccupant().Spawn,
                 $"production Zebetite {(linkedHalf ? "linked" : "primary")} population");
-            AssertEqual(linkedHalf, slot.Spawn.Population.Parameter1 != 0,
+            AssertEqual(linkedHalf ? ZebetiteHalf.Linked : ZebetiteHalf.Primary, place.HeldOccupant().SpawnSettings<ZebetiteSpawnSettings>().Half,
                 $"production Zebetite {(linkedHalf ? "linked" : "primary")} role");
         }
 
@@ -138,37 +145,13 @@ internal static class ZebetiteDefinitionsVerification
             "Zebetite definitions: 24 generation words, ten health selectors, both embedded populations, eight initializers, 80 health handoffs and both real respawns pass with all fixed source ranges forbidden.");
     }
 
-    /// <summary>Supplies event bits selecting one Zebetite generation in an isolated enemy runtime.</summary>
+    /// <summary>Supplies a Zebetite count selecting one Zebetite generation, and no story event, in an isolated enemy runtime.</summary>
     private static RoomEnemySystem NewZebetiteDefinitionSystem(
         ushort generation)
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
-        enemies.VerificationServices().HasEvent = eventNumber => eventNumber switch
-            {
-                EventNumber.ZebetiteDestroyedBit2 => (generation & 4) != 0,
-                EventNumber.ZebetiteDestroyedBit1 => (generation & 2) != 0,
-                EventNumber.ZebetiteDestroyedBit0 => (generation & 1) != 0,
-                EventNumber.ZebesAwake or
-                    EventNumber.ShitroidAteSidehopper or
-                    EventNumber.MotherBrainGlassDestroyed or
-                    EventNumber.PhantoonStatueGrey or
-                    EventNumber.RidleyStatueGrey or
-                    EventNumber.DraygonStatueGrey or
-                    EventNumber.KraidStatueGrey or
-                    EventNumber.TourianUnlocked or
-                    EventNumber.MaridiaNoobTubeBroken or
-                    EventNumber.LowerNorfairChozoLoweredAcid or
-                    EventNumber.ShaktoolClearedPath or
-                    EventNumber.ZebesTimebombSet or
-                    EventNumber.CrittersEscaped or
-                    EventNumber.FirstMetroidHallCleared or
-                    EventNumber.FirstMetroidShaftCleared or
-                    EventNumber.SecondMetroidHallCleared or
-                    EventNumber.SecondMetroidShaftCleared or
-                    EventNumber.Unused14 or
-                    EventNumber.OutranSpeedBoosterLavaquake => false,
-                _ => false,
-            };
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
+        enemies.VerificationServices().ReadZebetitesDestroyed = () => generation;
+        enemies.VerificationServices().HasEvent = _ => false;
         return enemies;
     }
 
@@ -188,7 +171,20 @@ internal static class ZebetiteDefinitionsVerification
         return 0;
     }
 
-    /// <summary>The native bank-$A6 list of <paramref name="program"/>, which the generation and health tables select.</summary>
-    private static ushort ZebetiteEntry(ZebetiteProgram program) =>
-        MotherBrainNativeListAddresses.ZebetiteEntries.Single(entry => entry.Program == program).Entry;
+    /// <summary>
+    /// The native bank-$A6 list showing the picture <paramref name="form"/> shows at <paramref name="health"/>, which the
+    /// generation and health tables select (#2250).
+    /// </summary>
+    private static ushort ZebetiteList(ZebetiteBarrierForm form, int health)
+    {
+        IReadOnlyList<ZebetiteHealthPicture> pictures = ZebetiteHealthPictureDefinitions.ByForm[form];
+        int index = 0;
+        while (health < pictures[index].MinimumHealth)
+            index++;
+        return MotherBrainNativeListAddresses.ZebetiteHealthLists[form][index];
+    }
+
+    /// <summary>The installed frame the native bank-$A6 Zebetite list at <paramref name="list"/> shows.</summary>
+    private static EnemyFrameId? NativePicture(CartridgeImportAddressSpace rom, ushort list) =>
+        RoomEnemyPlaceFrameAccess.FrameAt(0xa6, rom.ReadCartridgeWord(MotherBrainNativeListAddresses.ZebetiteBank | (list + 2)));
 }

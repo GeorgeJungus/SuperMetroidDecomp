@@ -1,3 +1,5 @@
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus.Drawing;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
 using SuperMetroid.Core.Samus;
@@ -13,10 +15,10 @@ internal static class WallJumpExpansionVerification
         foreach (bool ceiling in new[] { false, true })
         foreach (bool left in new[] { false, true })
         {
-            var entries = new ushort[16 * 32];
-            if (ceiling) entries[6 * 16 + (left ? 7 : 8)] = 0x8000;
-            var room = CreateRoom(new(16, 32), entries, new byte[entries.Length]);
-            var samus = new SamusState
+            var entries = new RoomTerrainBlock[16 * 32];
+            if (ceiling) entries[6 * 16 + (left ? 7 : 8)] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.SolidBlock);
+            var room = CreateRoom(new(16, 32), entries, new RoomBlockBehavior[entries.Length]);
+            var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
             {
                 Pose = left ? SamusPoseId.SpinJumpLeftPose : SamusPoseId.SpinJumpRightPose,
                 Position = FixedPosition<RoomPixels>.FromWhole(new(left ? (ushort)119 : (ushort)137, 127)),
@@ -25,7 +27,7 @@ internal static class WallJumpExpansionVerification
             SamusPoseMetadata.RefreshCollisionRadii(samus);
             SamusPresentation.InitializeAnimation(samus);
             ushort beforeX = samus.Position.X.Whole;
-            SamusAerialPoseTransitions.ApplyWallJumpTrigger(samus, room);
+            SamusAerialPoseTransitions.ApplyWallJumpTrigger(samus, room, frameCounter: 0, roomObjects: SamusRoomObjectFixtures.Uninstalled);
             AssertEqual(left ? SamusPoseId.WallJumpLeftPose : SamusPoseId.WallJumpRightPose,
                 samus.Pose, "walljump expansion selects facing-preserving pose");
             AssertEqual(beforeX, samus.Position.X.Whole, "vertical expansion preserves X");

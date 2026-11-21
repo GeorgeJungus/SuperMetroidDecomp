@@ -1,30 +1,30 @@
 namespace SuperMetroid.Core.Bosses.Ridley;
 
-/// <summary>Parameters that select one authored component of Ridley's death breakup.</summary>
-internal enum RidleyExplosionPart : ushort
+/// <summary>One authored component of Ridley's death breakup, which a breakup fragment's spawn settings name.</summary>
+internal enum RidleyExplosionPart
 {
-    /// <summary>First tail segment.</summary>
-    Tail0 = 0x0000,
-    /// <summary>Second tail segment.</summary>
-    Tail1 = 0x0002,
-    /// <summary>Third tail segment.</summary>
-    Tail2 = 0x0004,
-    /// <summary>Fourth tail segment.</summary>
-    Tail3 = 0x0006,
-    /// <summary>Fifth tail segment.</summary>
-    Tail4 = 0x0008,
-    /// <summary>Sixth tail segment.</summary>
-    Tail5 = 0x000a,
-    /// <summary>Seventh segment, whose image is selected from the combined tip angle.</summary>
-    TailTip = 0x000c,
+    /// <summary>The tail's base link, at Ridley's hip, which becomes this fragment.</summary>
+    TailBase,
+    /// <summary>The tail's first shaft link from the body, which becomes this fragment.</summary>
+    TailFirstShaftLink,
+    /// <summary>The tail's second shaft link from the body, which becomes this fragment.</summary>
+    TailSecondShaftLink,
+    /// <summary>The tail's third shaft link from the body, which becomes this fragment.</summary>
+    TailThirdShaftLink,
+    /// <summary>The tail's fourth shaft link from the body, which becomes this fragment.</summary>
+    TailFourthShaftLink,
+    /// <summary>The tail's inner joint, its last shaft link before the tip, which becomes this fragment.</summary>
+    TailInnerJoint,
+    /// <summary>The tail's tip, which becomes this fragment, its picture the direction the tip points.</summary>
+    TailTip,
     /// <summary>Wing fragment.</summary>
-    Wings = 0x000e,
+    Wings,
     /// <summary>Leg fragment.</summary>
-    Legs = 0x0010,
+    Legs,
     /// <summary>Open-head and neck fragment.</summary>
-    OpenHeadAndNeck = 0x0012,
+    OpenHeadAndNeck,
     /// <summary>Torso fragment.</summary>
-    Torso = 0x0014,
+    Torso,
     /// <summary>Claw fragment.</summary>
-    Claw = 0x0016,
+    Claw,
 }

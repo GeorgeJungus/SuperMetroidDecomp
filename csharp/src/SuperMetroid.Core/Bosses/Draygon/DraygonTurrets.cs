@@ -1,9 +1,9 @@
-﻿using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Enemies.Projectiles;
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Rooms;
-using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Enemies.Drawing;
+using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Enemies.Projectiles;
+using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Rooms.RoomObjects;
+using SuperMetroid.Core.Samus;
 
 namespace SuperMetroid.Core.Bosses.Draygon;
 
@@ -11,67 +11,66 @@ namespace SuperMetroid.Core.Bosses.Draygon;
 [RoomLifetime]
 internal sealed class DraygonTurrets
 {
-    /// <summary>Provides the active room bus, random source, and persistent boss state.</summary>
+    /// <summary>The loaded room's bindings: its game-state services, random source and the boss state that outlives the room.</summary>
     private readonly EnemyRoomBinding _room;
     /// <summary>Allocates Draygon's goop, eye drops, and other enemy projectiles.</summary>
     private readonly EnemyProjectileEngine _projectiles;
+    /// <summary>The goop and turret shots, whose turret behaviour the turrets' shots are bound to.</summary>
+    private readonly DraygonShots _shots;
+
+    /// <summary>
+    /// The room's wall cannons whose room objects were destroyed or set up destroyed (#2177): their turrets no longer fire.
+    /// The cannons belong to the room, which keeps them whether or not Draygon is alive in it.
+    /// </summary>
+    private readonly HashSet<DraygonWallCannon> _disabledCannons = [];
+
+    /// <summary>Stops the turret of <paramref name="cannon"/> firing, as its wall cannon is destroyed.</summary>
+    internal void DisableCannon(DraygonWallCannon cannon) => _disabledCannons.Add(cannon);
 
     /// <summary>Builds the component from the collaborators it uses.</summary>
-    internal DraygonTurrets(EnemyRoomBinding room, EnemyProjectileEngine projectiles)
+    internal DraygonTurrets(EnemyRoomBinding room, EnemyProjectileEngine projectiles, DraygonShots shots)
     {
         _room = room;
         _projectiles = projectiles;
+        _shots = shots;
     }
 
-    /// <summary>Checks Draygon's frame cadence for turret and eye direction updates.</summary>
+    /// <summary>Fires a wall turret on the turrets' cadence, drawing a random number each time.</summary>
     internal void ObserveDraygonTurretCadence(
-        DraygonEnemyState state,
-        SamusState? samus,
-        byte frameCounterLow)
+        SamusState samus,
+        int frameCounter)
     {
-        if ((frameCounterLow & 63) != 0)
+        if (!DraygonCadenceDefinitions.TurretTurn.IsDue(frameCounter))
             return;
 
-        // $A5:87AA tests NMI_FrameCounter ($05B6), then advances the room RNG even when the
+        // The turret cadence tests the frame counter, then advances the room RNG even when the
         // chosen turret is disabled; the spawn itself is SpawnDraygonWallTurret.
         int random = _room.Random.Generate();
-        state.TurretCadenceChecks++;
-        if (samus is not null)
-            SpawnDraygonWallTurret(state, samus, random);
+        SpawnDraygonWallTurret(samus, random);
     }
 
-    /// <summary>Ports <c>HandleFiringWallTurret</c> and initializer <c>$86:8D40</c>.</summary>
-    internal void SpawnDraygonWallTurret(
-        DraygonEnemyState state,
+    /// <summary>Fires a wall turret and runs the wall turret projectile's setup.</summary>
+    private void SpawnDraygonWallTurret(
         SamusState samus,
         int random)
     {
-        DraygonCannonTarget target = DraygonCannonData.FiringTarget(
-            ClosedNativeWords.Decode<DraygonFiringCannon>((byte)(random & 3), "Draygon firing cannon"));
-        if (state.DisabledCannonWords.Contains(target.DisabledWord))
+        if (DraygonCannonData.FiringCannon.Choose(random) is not DraygonTurretTurn.FiresFrom { Cannon: var cannon } ||
+            _disabledCannons.Contains(cannon))
             return;
 
-        RoomEnemyProjectileSlot? turret = _projectiles.AllocateEnemyProjectile();
+        EnemyProjectile? turret = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.DraygonWallTurret, _shots.WallTurretShot, graphics: SpriteGraphics.SharedIn(EnemyShades.InProjectileLook));
         if (turret is null)
             return;
 
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
-            turret,
-            RoomEnemyProjectileKind.DraygonWallTurret,
-            graphicsIndex: EnemyPaletteBits.Palette5);
-        turret.StartAnimation(new DraygonProjectileAnimation(DraygonProjectileProgram.WallTurretBloom));
-        turret.Position = FixedPosition<RoomPixels>.FromWhole(target.Origin);
+        turret.StartAnimation(new DraygonProjectileAnimation(_shots.WallTurretShot, DraygonProjectileSegment.WallTurretBloom));
+        turret.Position = FixedPosition<RoomPixels>.FromWhole(DraygonCannonData.FiringOrigins[cannon]);
 
-        // PlaceAndAim negates the common zero-up angle, then adds $40 before retaining the
-        // low byte. ConvertAngleToXy stores unsigned magnitudes; the pre-instruction applies
-        // signs from this retained angle on every frame.
-        SnesByteAngle flightAngle = EnemyMath.CalculateCartridgeAngle(
-            new(unchecked((short)(samus.Position.X.Whole - turret.Position.X.Whole)), unchecked((short)(samus.Position.Y.Whole - turret.Position.Y.Whole)))).ToTableAngle();
-        DraygonParts.SetDraygonProjectileVelocity(turret, flightAngle, DraygonProjectileSpeeds.WallTurret);
+        // The shot flies along the direction from the turret to Samus at the wall turret's speed, its direction on
+        // each axis taken from that direction every update.
+        TrigonometryAngle flightAngle = EnemyMath.CalculateAimAngle(
+            new(samus.Position.X.Whole - turret.Position.X.Whole, samus.Position.Y.Whole - turret.Position.Y.Whole));
+        DraygonParts.SetDraygonProjectileVelocity(_shots.WallTurretShot, turret, flightAngle, DraygonProjectileSpeeds.WallTurret);
 
-        // The definition says $8DFF, but init replaces it with RTS until the 84-frame muzzle
-        // bloom reaches instruction $8CF6 and explicitly enables flight.
-        turret.PreInstruction = EnemyProjectilePreInstruction.RTS_868D54;
-        state.WallTurretsSpawned++;
+        // The shot holds still until its muzzle bloom reaches the step that sets it flying.
     }
 }

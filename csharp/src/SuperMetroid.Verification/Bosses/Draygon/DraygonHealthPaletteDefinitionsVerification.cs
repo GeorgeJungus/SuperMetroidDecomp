@@ -1,14 +1,14 @@
-using SuperMetroid.Core.Bosses.Artwork;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Bosses.Draygon;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Enemies.Artwork;
-using SuperMetroid.Core.Bosses.Draygon.Artwork;
-using SuperMetroid.Core.Rooms.Artwork;
 using SuperMetroid.AssetExtraction.Bosses;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.Core.World;
+using SuperMetroid.AssetExtraction.Enemies;
+using SuperMetroid.AssetExtraction.Rooms.Artwork;
+using SuperMetroid.AssetExtraction.Enemies.Artwork;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Verification.Harness;
 
 namespace SuperMetroid.Verification.Bosses.Draygon;
 
@@ -16,45 +16,41 @@ namespace SuperMetroid.Verification.Bosses.Draygon;
 internal static class DraygonHealthPaletteDefinitionsVerification
 {
     /// <summary>Compares eight retail thresholds, all authored health values, and boundary updates without table reads.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Draygon health palette definitions")]
-    internal static void VerifyDraygonHealthPaletteDefinitions(SuperMetroidAddressSpace rom)
+    internal static void VerifyDraygonHealthPaletteDefinitions(CartridgeImportAddressSpace rom)
     {
 
         ushort[] thresholds = new ushort[8];
         for (int index = 0; index < thresholds.Length; index++)
         {
-            thresholds[index] = CartridgeImportSource.Require(rom).ReadCartridgeWord((DraygonHealthPaletteDefinitions.NativeThresholdAddress + index * 2));
+            thresholds[index] = rom.ReadCartridgeWord((DraygonHealthBandDefinitions.NativeThresholdAddress + index * 2));
+            AssertEqual(thresholds[index], DraygonHealthBandDefinitions.HighestFirst[index].MinimumHealth, $"Draygon band {DraygonHealthBandDefinitions.HighestFirst[index]} minimum health");
         }
         AssertEqual((ushort)0xffff,
-            CartridgeImportSource.Require(rom).ReadCartridgeWord((DraygonHealthPaletteDefinitions.NativeThresholdAddress + 16)),
+            rom.ReadCartridgeWord((DraygonHealthBandDefinitions.NativeThresholdAddress + 16)),
             "Draygon health threshold native terminator");
 
         for (ushort health = 0;
-             health <= DraygonHealthPaletteDefinitions.MaximumAuthoredHealth;
+             health <= DraygonHealthBandDefinitions.MaximumAuthoredHealth;
              health++)
         {
             int expectedIndex = Array.FindIndex(
                 thresholds,
                 threshold => unchecked((short)(health - threshold)) >= 0);
             AssertTrue(expectedIndex >= 0, $"Draygon health {health} matches a native band");
-            AssertEqual(expectedIndex,
-                DraygonHealthPaletteDefinitions.BandForHealth(health),
+            AssertEqual(DraygonHealthBandDefinitions.HighestFirst[expectedIndex],
+                DraygonHealthBand.Of(health),
                 $"Draygon health {health} compiled palette band");
         }
 
         AssertThrows<InvalidDataException>(
-            () => DraygonHealthPaletteDefinitions.BandForHealth(6001),
+            () => DraygonHealthBand.Of(6001),
             "Draygon rejects health above its authored enemy-header maximum");
 
         var guard = NewDraygonHealthThresholdReadGuard(rom);
         using var colors = new MemoryStream(DraygonColorExtractor.Extract(rom), writable: false);
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance)
-        {
-            TileArtwork = EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>() }), BossArtwork = new BossArtworkCatalog { DraygonColors = DraygonColorCatalog.Load(colors) },
-        };
-        enemies.Presentation.BindCgram(new SnesCgram());
-        Action<DraygonEnemyState> update = enemies.DraygonBehavior.Combat.UpdateDraygonHealthPalette;
-        var state = new DraygonEnemyState(enemies.SlotTable.Slots[0]);
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledFrames(EnemyTileSourceArtwork.FromArtworkForVerification(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.EnemyArtworkParts with { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>() })), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, installedBosses: SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.BossArtwork with { DraygonColors = DraygonColorFile.Read(colors) });
+        Action<DraygonEnemyState> update = DraygonCombat.UpdateDraygonHealthBand;
+        var state = new DraygonEnemyState(enemies.Places.InUpdateOrder[0].BoundFor(EnemyDefinitionId.DraygonBody), enemies.Places.InUpdateOrder[1], enemies.Places.InUpdateOrder[2], enemies.Places.InUpdateOrder[3]);
 
         ushort[] productionHealth =
             [6000, 5250, 5249, 4500, 4499, 3750, 3749, 3000, 2999,
@@ -62,18 +58,16 @@ internal static class DraygonHealthPaletteDefinitionsVerification
         foreach (ushort health in productionHealth)
         {
             state.Body.Health = health;
-            state.HealthPaletteBand = null;
             update(state);
             AssertEqual(
-                DraygonHealthPaletteDefinitions.BandForHealth(health),
-                state.HealthPaletteBand,
+                DraygonHealthBand.Of(health),
+                state.HealthBand,
                 $"production Draygon health {health} palette band");
         }
         AssertEqual(0, guard.ForbiddenReadAttempts,
             "production Draygon palette selection performs no threshold-table reads");
 
         state.Body.Health = 6001;
-        state.HealthPaletteBand = null;
         AssertThrows<InvalidDataException>(
             () => update(state),
             "production Draygon rejects malformed restored health without a ROM fallback");
@@ -89,6 +83,6 @@ internal static class DraygonHealthPaletteDefinitionsVerification
     /// <summary>Forbids reads of the native threshold words and their terminator during palette selection.</summary>
     private static CartridgeReadGuard NewDraygonHealthThresholdReadGuard(ISnesAddressSpace source) =>
         new CartridgeReadGuard(source)
-            .ForbidRange(DraygonHealthPaletteDefinitions.NativeThresholdAddress, 18,
+            .ForbidRange(DraygonHealthBandDefinitions.NativeThresholdAddress, 18,
                 address => $"Draygon palette selection attempted threshold read ${address:X6}.");
 }

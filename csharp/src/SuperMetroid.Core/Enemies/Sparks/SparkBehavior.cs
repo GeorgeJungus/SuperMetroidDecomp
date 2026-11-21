@@ -1,17 +1,16 @@
-﻿using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Sparks.Artwork;
+using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.FallingSparks;
-using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Enemies.Sparks;
 
-/// <summary>The Spark species owner: its per-room state, AI routines and the interactions it registers.</summary>
-internal sealed class SparkBehavior : IEnemySpecies, IEnemyEntityFactory
+/// <summary>The Spark species owner: its per-room state, behaviour and the interactions it registers.</summary>
+[RoomLifetime]
+internal sealed class SparkBehavior : IEnemySpecies, IEnemySpawnFactory<SparkSpawnSettings>
 {
-    /// <summary>The pass-through shot reaction for this species' private shot callback.</summary>
+    /// <summary>The pass-through shot reaction for this species' private shot reaction.</summary>
     internal static EnemyShotReaction PassThroughShot { get; } =
-        new(enemy => enemy.EnemyDefinitionPointer == EnemyDefinitionId.Spark &&
-                     EnemyCollision.ShotAi(enemy) == EnemyInteractionCallback.SparkShot)
+        new()
         {
             AfterSuperMissileQuake = ProjectilePassThrough.Shot,
         };
@@ -20,160 +19,126 @@ internal sealed class SparkBehavior : IEnemySpecies, IEnemyEntityFactory
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Spark];
 
     /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new SparkEntity(this, slot, common);
+    public EnemyOccupant Create(RoomEnemyOccupant occupant, SparkSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) => EnemyOccupant.Running(new SparkEntity(this, occupant, place, common, settings));
 
-    /// <summary>Room services for the live RNG, boss flag, and memory bus consulted during spark setup.</summary>
-    private readonly EnemyRoomBinding _room;
+    /// <summary>Owner of the falling-spark projectile emitted by one spark action.</summary>
+    private FallingSparksBehavior FallingSparks { get; }
 
-    /// <summary>Owner of the falling-spark projectile emitted by one spark function.</summary>
-    private readonly FallingSparksBehavior _fallingSparksBehavior;
-
-    /// <summary>Binds the spark species to its room services and falling-spark producer.</summary>
-    internal SparkBehavior(EnemyRoomBinding room, FallingSparksBehavior fallingSparksBehavior)
-    {
-        _fallingSparksBehavior = fallingSparksBehavior;
-        _room = room;
-    }
+    /// <summary>Binds the spark species to its falling-spark producer.</summary>
+    internal SparkBehavior(FallingSparksBehavior fallingSparksBehavior) => FallingSparks = fallingSparksBehavior;
 
     /// <summary>Carries out one cue of Spark's animations.</summary>
-    private static SparkProgram? ApplySparkCue(RoomEnemySlot slot, SparkCue cue)
+    private static void ApplySparkCue(RoomEnemyPlace place, SparkCue cue)
     {
         switch (cue.Kind)
         {
             case SparkCueKind.BecomeIntangible:
-                // Flicker-out: property bit $0400 removes the actor from every ordinary Samus, beam and grapple
-                // collision pass.
-                slot.Properties = slot.Properties.With(EnemyProperties.IgnoreSamusCollision);
+                // Flicker-out: the spark stops touching Samus and passes her beams and the grapple.
+                place.Contact = place.Contact.With(EnemyContact.IgnoresSamus);
                 break;
             case SparkCueKind.BecomeTangible:
                 // Flicker-on runs this before the first visible activation frame, so collision and art become live
                 // together.
-                slot.Properties = slot.Properties.Without(EnemyProperties.IgnoreSamusCollision);
+                place.Contact = place.Contact.Without(EnemyContact.IgnoresSamus);
                 break;
             default:
                 throw new InvalidOperationException($"Undefined {nameof(SparkCueKind)} {cue.Kind}.");
         }
-        return null;
     }
 
-    /// <summary>Ports <c>InitAI_Spark</c> at <c>$A8:E637</c>.</summary>
-    internal void InitializeSpark(RoomEnemySlot slot)
+    /// <summary>Initializes the Spark.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static SparkEnemyState InitializeSpark(SparkSpawnSettings sparkSpawnSettings, RoomEnemyPlace place)
     {
-        var state = new SparkEnemyState();
-        slot.SetSpeciesState(state, state.ClearWithRecord);
+        SparkMovementDefinition definition = sparkSpawnSettings.Start;
+        var state = new SparkEnemyState(definition.Action,
+            new(SparkAnimations.StartingWith(definition.Animation), AnimationPlace.StartOfAnimation));
 
-        // Native masks the selector to two bits, but both tables contain only three authored
-        // words. The compiled definition preserves selector three's two adjacent-code reads;
-        // a later main pass still reports its exact nonsensical function if selected.
-        SparkMovementDefinition definition = SparkMovementDefinitions.InitialState(checked((ushort)slot.Spawn.Population.Parameter1));
-        state.Function = definition.Function;
-        state.BaseFunctionTime = slot.Spawn.Population.Parameter2;
-        SetSparkFunctionTimer(state, additionalTime: 0);
+        SetSparkActionTimer(sparkSpawnSettings, state, additionalTime: 0);
 
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        state.Program = definition.Program is { } program ? AnimationProgramCursor<SparkProgram>.Start(program) : null;
-        slot.Timer = NativeCountdown.Start(0);
-
-        if (_room.Services.Bosses.IsDefeated(BossBits.AreaBoss))
-            return;
-
-        // This is intentionally *not* `ORA #$0100`, which would force invisibility. The retail
-        // instruction is the absolute-memory form `ORA $0100`, a disassembly-noted bug; see
-        // SparkMovementDefinitions.StackPagePropertyOverlay for the exempted value it ORs.
-        slot.Properties = EnemyPropertyWord.FromNativeWord((ushort)(slot.Properties.ToNativeWord() | SparkMovementDefinitions.StackPagePropertyOverlay));
+        place.AnimationClock.StepOnNextUpdate();
+        // Spark keeps its population properties: the setup's extra property change before Phantoon's
+        // defeat is exempt under the emulation scope limits (owner decision on #1318).
+        return state;
     }
 
-    /// <summary>Ports the indirect main dispatcher at <c>$A8:E68E</c>.</summary>
-    private void RunSparkMain(RoomEnemySlot slot, SparkEnemyState state)
+    /// <summary>Runs the main step.</summary>
+    private void RunSparkMain(RoomEnemyOccupant occupant, SparkSpawnSettings sparkSpawnSettings, RoomEnemyPlace place, SparkEnemyState state)
     {
-        switch (state.Function)
+        switch (state.Action)
         {
-            case SparkEnemyFunction.AlwaysActive:
+            case SparkAction.AlwaysActive:
                 return;
 
-            case SparkEnemyFunction.IntermittentInactive:
+            case SparkAction.IntermittentInactive:
                 if (!DecrementSparkTimerAndTestExpired(state))
                     return;
 
-                state.Function = SparkEnemyFunction.IntermittentActive;
-                InstallSparkProgram(slot, state, SparkProgram.FlickerOn);
-                SetSparkFunctionTimer(state, additionalTime: 0);
+                state.Action = SparkAction.IntermittentActive;
+                StartSparkAnimation(place, state, SparkSegment.FlickerOn);
+                SetSparkActionTimer(sparkSpawnSettings, state, additionalTime: 0);
                 return;
 
-            case SparkEnemyFunction.IntermittentActive:
+            case SparkAction.IntermittentActive:
                 if (!DecrementSparkTimerAndTestExpired(state))
                     return;
 
-                state.Function = SparkEnemyFunction.IntermittentInactive;
-                InstallSparkProgram(slot, state, SparkProgram.FlickerOut);
-                SetSparkFunctionTimer(state, additionalTime: 8);
+                state.Action = SparkAction.IntermittentInactive;
+                StartSparkAnimation(place, state, SparkSegment.FlickerOut);
+                SetSparkActionTimer(sparkSpawnSettings, state, additionalTime: SparkTimingDefinitions.ExtraTimeOut);
                 return;
 
-            case SparkEnemyFunction.EmitFallingSparks:
+            case SparkAction.EmitFallingSparks:
                 if (!DecrementSparkTimerAndTestExpired(state))
                     return;
 
-                _fallingSparksBehavior.SpawnFallingSpark(slot);
-                SetSparkFunctionTimer(state, additionalTime: 0);
+                FallingSparks.SpawnFallingSpark(occupant, place);
+                SetSparkActionTimer(sparkSpawnSettings, state, additionalTime: 0);
                 return;
 
             default:
                 throw new InvalidDataException(
-                    $"Spark function {state.Function?.ToString() ?? "none"} is not translated.");
+                    $"Spark has no behaviour for action {state.Action}.");
         }
     }
+
+    /// <summary>Counts one update of the Spark's wait: whether it ends on this update, which every action follows with a new wait.</summary>
+    /// <exception cref="InvalidOperationException">The wait is already over: a counting Spark's base time is zero.</exception>
+    private static bool DecrementSparkTimerAndTestExpired(SparkEnemyState state) => state.ActionTimer.Count();
 
     /// <summary>
-    /// Reproduces <c>DEC; BEQ</c>. A zero countdown wraps to <c>$FFFF</c> and therefore does
-    /// not expire for another 65,535 actor frames; it must not be treated as immediately due.
+    /// Sets the Spark's action timer: its placement's wait between actions (#2450) and <paramref name="additionalTime"/>.
     /// </summary>
-    internal static bool DecrementSparkTimerAndTestExpired(SparkEnemyState state)
+    private static void SetSparkActionTimer(SparkSpawnSettings sparkSpawnSettings, SparkEnemyState state, int additionalTime)
     {
-        NativeWordCounterStep step = state.FunctionTimer.Decrement();
-        if (step.IsZero)
-            return true;
-
-        state.FunctionTimer = step.Remaining;
-        return false;
-    }
-
-    /// <summary>Ports <c>SetSparkFunctionTimer</c> at <c>$A8:E6F6</c>.</summary>
-    private void SetSparkFunctionTimer(SparkEnemyState state, ushort additionalTime)
-    {
-        int baseTime = state.BaseFunctionTime;
-        if (unchecked((short)baseTime) < 0)
-        {
-            Func<int> nextRandom = _room.Random.Generate;
-            baseTime = (nextRandom() & 63) + 4;
-        }
-
-        state.FunctionTimer = NativeCountdown.FromRaw(unchecked((ushort)(baseTime + additionalTime)));
+        state.ActionTimer = UpdateCountdown.For(sparkSpawnSettings.BaseActionTime + additionalTime);
     }
 
     /// <summary>Selects an animation and makes its first step due on the next pass.</summary>
-    private static void InstallSparkProgram(RoomEnemySlot slot, SparkEnemyState state, SparkProgram program)
+    private static void StartSparkAnimation(RoomEnemyPlace place, SparkEnemyState state, SparkSegment segment)
     {
-        state.Program = AnimationProgramCursor<SparkProgram>.Start(program);
-        slot.InstructionTimer = NativeCountdown.Start(1);
+        state.Playback = new(SparkAnimations.StartingWith(segment), AnimationPlace.StartOfAnimation);
+        place.AnimationClock.StepOnNextUpdate();
     }
 
-    /// <summary>Ports Spark's main AI.</summary>
-    internal void RunSparkMainAi(RoomEnemySlot slot, IEnemyAiFrame _)
+    /// <summary>Runs Spark's main AI.</summary>
+    internal void RunSparkMainAi(RoomEnemyOccupant occupant, SparkSpawnSettings sparkSpawnSettings, RoomEnemyPlace place, SparkEnemyState sparkEnemyState)
     {
-        RunSparkMain(slot, slot.RequireSpeciesState<SparkEnemyState>());
+        RunSparkMain(occupant, sparkSpawnSettings, place, sparkEnemyState);
     }
 
     /// <summary>Advances Spark's typed animation.</summary>
-    internal static void AdvanceSparkTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
+    internal static void AdvanceSparkTypedAnimation(RoomEnemyPlace place, SparkEnemyState state)
     {
-        if (!EnemyProgramAnimation.Expire(slot))
+        if (!place.AnimationClock.Expire())
             return;
-        SparkEnemyState state = slot.RequireSpeciesState<SparkEnemyState>();
-        // Selector three's list word is the main-AI function pointer that follows the table: code, not a list.
-        AnimationProgramCursor<SparkProgram> cursor = state.Program ?? throw new InvalidDataException(
-            "Spark selector three starts at the main-AI function pointer, which is not an animation list.");
-        EnemyProgramAnimation.Run(slot, SparkAnimations.Programs, ref cursor, SparkFrameDefinitions.ShownFrames.Of,
-            (cue, _) => ApplySparkCue(slot, cue));
-        state.Program = cursor;
+        AnimationPlayback<SparkSegment> playback = state.Playback;
+        EnemyAnimationPlayback.Play(place, SparkAnimations.Segments, ref playback,
+            cue =>
+            {
+                ApplySparkCue(place, cue);
+                return null;
+            });
+        state.Playback = playback;
     }
 }

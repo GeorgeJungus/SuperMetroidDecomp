@@ -1,4 +1,7 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Samus;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Core.Rooms.LevelData;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.Core.Input;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
@@ -16,102 +19,98 @@ internal static class ProjectileDamageVerification
 {
     /// <summary>Bank-$93 projectile headers after the 24 evenly spaced beam headers.</summary>
     private static readonly int[] LaterProjectileHeaders =
-        [0x938641, 0x938657, 0x93866d, 0x938671, 0x938675, 0x938679, 0x93867d, 0x938681, 0x938685, 0x938689,
-        0x93868d, 0x938691, 0x938695, 0x9386ab, 0x9386c1, 0x9386d7];
+        [0x938641, 0x938657, 0x93866d, 0x938671, 0x938675, 0x938685, 0x938689, 0x93868d, 0x9386ab, 0x9386c1];
 
     /// <summary>Exercises beam, missile, bomb, hyper, and combo initializers with cartridge damage reads forbidden.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for projectile damage")]
-    internal static void VerifyProjectileDamage(SuperMetroidAddressSpace rom)
+    internal static void VerifyProjectileDamage(CartridgeImportAddressSpace rom)
     {
-        ushort Word(int address) => CartridgeImportSource.Require(rom).ReadCartridgeWordFixedBank(address);
+        ushort Word(int address) => rom.ReadCartridgeWordFixedBank(address);
         Suite(nameof(VerifyComboMechanicsDefinitions), () => VerifyComboMechanicsDefinitions(rom, Word));
         int[] headers = Enumerable.Range(0, 24).Select(i => 0x938431 + i * 22).Concat(LaterProjectileHeaders).ToArray();
         var bus = NewProjectileDamageReadGuard(rom);
         foreach (int address in headers)
-            AssertEqual(Word(address), SamusProjectileDamageDefinitions.Read(address), "Compiled native damage header");
-        for (int address = 0x9383c1; address < 0x9386db; address += 2)
-            AssertEqual(Word(address), SamusProjectileProgramsVerification.SelectionWord(address), "All 357 selectors and 40 adjacent damage headers avoid ROM reads");
+            AssertEqual(Word(address), SamusProjectileDamage.Read(address), "Compiled native damage header");
+        int selectionWords = SamusProjectileProgramsVerification.VerifySelectionWords(Word, "Every selection and header word avoids ROM reads");
         foreach (int address in new[] { 0x938000, 0x938432, 0x9386db, 0x93ffff })
         {
             AssertThrows<InvalidDataException>(
-                () => SamusProjectileDamageDefinitions.Read(address),
+                () => SamusProjectileDamage.Read(address),
                 "Unknown damage address fails instead of reading arbitrary cartridge data");
-            AssertThrows<InvalidDataException>(
-                () => SamusProjectileSelectionDefinitions.ReadWord(address),
-                "Unknown selector address fails instead of reading arbitrary cartridge data");
         }
 
-        var room = CreateRoom(new(32, 16), new ushort[512], new byte[512]);
-        SamusState Samus() => new() { Pose = SamusPoseId.FacingRightNormalPose, Position = new(new(128, 0), new(128, 0)), Missiles = 10, SuperMissiles = 10 };
-        void Check(SamusProjectileSlot slot, int table, int index, int direction)
+        var room = CreateRoom(new(32, 16), new RoomTerrainBlock[512], new RoomBlockBehavior[512]);
+        SamusState Samus() => new(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), artwork: global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Pose = SamusPoseId.FacingRightNormalPose, Position = new(new(128, 0), new(128, 0)), Missiles = 10, SuperMissiles = 10 };
+        void Check(SamusProjectile slot, int table, int index, int direction)
         {
             int data = 0x930000 | Word(table + index * 2);
-            AssertEqual(Word(data), slot.Damage, "Production initializer uses compiled damage");
+            AssertEqual(Word(data), slot.HeldShot().Damage, "Production initializer uses compiled damage");
             AssertEqual(Word(data + 2 + direction * 2), slot.InstructionPointer, "Animation list selection unchanged");
             AssertEqual(rom.ReadCartridgeByte(0x930000 | (slot.InstructionPointer + 4)), slot.Radius.X, "Physical X radius unchanged");
             AssertEqual(rom.ReadCartridgeByte(0x930000 | (slot.InstructionPointer + 5)), slot.Radius.Y, "Physical Y radius unchanged");
-            AssertEqual((ushort)1, slot.InstructionTimer.RawValue, "Initializer timer unchanged");
+            AssertEqual<int?>(1, slot.NativeFrameHold, "Initializer timer unchanged");
         }
         for (ushort beam = 0; beam < 12; beam++)
         foreach (bool charged in new[] { false, true })
         {
-            var system = new SamusProjectileSystem(new BeamChargeState(), SamusProjectileResidue.None);
-            var samus = Samus(); samus.EquippedBeams = (SamusBeamFlags)beam;
-            system.Firing.TryFireBeam(room, samus, SnesButton.X, new SamusBombProjectileSystem(), null, charged);
-            var slot = system.Slots[0];
-            int table = charged ? SamusProjectileRomData.Beams.ChargedDataPointers : SamusProjectileRomData.Beams.UnchargedDataPointers;
-            Check(slot, table, beam, slot.Direction & 15);
-            system.EnemyImpacts.ReflectFromEnemy(samus, 0);
-            Check(slot, table, beam, slot.Direction & 15);
+            var system = new SamusProjectileSystem(GameplayAudioRequests.Standalone(), new BeamChargeState(), InstalledFixtures.SamusOverreads, new LeftBeamStartFromLastShot(SamusProjectileSystem.PlaceCount), new SamusShotCount(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork(), new global::SuperMetroid.Core.Fx.RoomEarthquake());
+            var samus = Samus(); samus.EquippedBeams = SamusEquipmentWordCodec.FromBeamWord(beam);
+            system.Firing.TryFireBeam(room, samus, GameplayAction.Shoot, new SamusBombProjectileSystem(GameplayAudioRequests.Standalone(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()), SamusRoomObjectFixtures.Uninstalled, charged);
+            var slot = system.Shots[0];
+            int table = charged ? SamusProjectileBeamTables.ChargedDataPointers : SamusProjectileBeamTables.UnchargedDataPointers;
+            Check(slot, table, beam, slot.Direction.ToAimIndex());
+            system.EnemyImpacts.ReflectFromEnemy(samus, slot.HeldShot());
+            Check(slot, table, beam, slot.Direction.ToAimIndex());
         }
         foreach (ushort item in new ushort[] { 1, 2 })
         {
-            var system = new SamusProjectileSystem(new BeamChargeState(), SamusProjectileResidue.None); var samus = Samus(); samus.SelectedHudItem = HudItems.Decode(item);
-            var result = system.Firing.TryFireMissile(samus, SnesButton.X, 0, new SamusBombProjectileSystem());
-            AssertEqual(0, result.Slot, "Missile allocation succeeds");
-            Check(system.Slots[0], SamusProjectileRomData.NonBeam.DataPointers, item, system.Slots[0].Direction & 15);
-            system.EnemyImpacts.ReflectFromEnemy(samus, 0);
-            Check(system.Slots[0], SamusProjectileRomData.NonBeam.DataPointers, item, system.Slots[0].Direction & 15);
+            var system = new SamusProjectileSystem(GameplayAudioRequests.Standalone(), new BeamChargeState(), InstalledFixtures.SamusOverreads, new LeftBeamStartFromLastShot(SamusProjectileSystem.PlaceCount), new SamusShotCount(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork(), new global::SuperMetroid.Core.Fx.RoomEarthquake()); var samus = Samus(); samus.SelectedHudItem = SuperMetroid.Diagnostics.Saves.SaveSlotNumbering.SavedHudItem(item);
+            var result = system.Firing.TryFireMissile(samus, GameplayAction.Shoot, 0, new SamusBombProjectileSystem(GameplayAudioRequests.Standalone(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()));
+            AssertTrue(result is not null && system.Shots[0].IsOccupied, "Missile allocation succeeds, in the first place");
+            Check(system.Shots[0], SamusProjectileNonBeamTables.DataPointers, item, system.Shots[0].Direction.ToAimIndex());
+            system.EnemyImpacts.ReflectFromEnemy(samus, system.Shots[0].HeldShot());
+            Check(system.Shots[0], SamusProjectileNonBeamTables.DataPointers, item, system.Shots[0].Direction.ToAimIndex());
             if (item == 2)
             {
-                system.Motion.SpawnSuperMissileLink(samus, system.Slots[0]);
-                AssertEqual(300, system.Slots[1].Damage, "Invisible link remains occupied/nonzero damage");
-                AssertEqual(300, system.Slots[0].Damage, "Link allocation does not replace its owner");
+                system.Motion.SpawnSuperMissileLink(samus, system.Shots[0], system.Shots[0].KindStateAs<SuperMissileShotState>());
+                AssertEqual(300, system.Shots[1].HeldShot().Damage, "Invisible link remains occupied/nonzero damage");
+                AssertEqual(300, system.Shots[0].HeldShot().Damage, "Link allocation does not replace its owner");
             }
         }
-        var hyper = new SamusProjectileSystem(new BeamChargeState(), SamusProjectileResidue.None);
-        hyper.Firing.TryFireHyperBeam(room, Samus(), new SamusBombProjectileSystem(), null);
-        AssertEqual(1000, hyper.Slots[0].Damage, "Hyper retains its post-initialization damage override");
+        var hyper = new SamusProjectileSystem(GameplayAudioRequests.Standalone(), new BeamChargeState(), InstalledFixtures.SamusOverreads, new LeftBeamStartFromLastShot(SamusProjectileSystem.PlaceCount), new SamusShotCount(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork(), new global::SuperMetroid.Core.Fx.RoomEarthquake());
+        hyper.Firing.TryFireHyperBeam(room, Samus(), new SamusBombProjectileSystem(GameplayAudioRequests.Standalone(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()), SamusRoomObjectFixtures.Uninstalled);
+        AssertEqual(1000, hyper.Shots[0].HeldShot().Damage, "Hyper retains its post-initialization damage override");
         foreach (ushort beam in new ushort[] { 1, 2, 4, 8 })
         {
-            var system = new SamusProjectileSystem(new BeamChargeState(), SamusProjectileResidue.None); var samus = Samus();
-            samus.EquippedBeams = (SamusBeamFlags)beam; samus.SelectedHudItem = HudItem.PowerBomb; samus.PowerBombs = 10;
-            AssertTrue(system.Combos.TryActivateCombo(samus, new SamusBombProjectileSystem(), out _), "Combo initializes with damage ROM reads forbidden");
-            foreach (var slot in system.Slots.Take(4))
-                AssertEqual((ushort)(beam == 2 ? 90 : 300), slot.Damage, "SBA/ordinary Ice/Spazer trail damage");
+            var system = new SamusProjectileSystem(GameplayAudioRequests.Standalone(), new BeamChargeState(), InstalledFixtures.SamusOverreads, new LeftBeamStartFromLastShot(SamusProjectileSystem.PlaceCount), new SamusShotCount(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork(), new global::SuperMetroid.Core.Fx.RoomEarthquake()); var samus = Samus();
+            samus.EquippedBeams = SamusEquipmentWordCodec.FromBeamWord(beam); samus.SelectedHudItem = HudItem.PowerBomb; samus.PowerBombs = 10;
+            AssertTrue(system.Combos.TryActivateCombo(samus, new SamusBombProjectileSystem(GameplayAudioRequests.Standalone(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()), out _), "Combo initializes with damage ROM reads forbidden");
+            foreach (var slot in system.Shots.Take(4))
+                AssertEqual((ushort)(beam == 2 ? 90 : 300), slot.HeldShot().Damage, "special attack/ordinary Ice/Spazer trail damage");
         }
         foreach (ushort type in new ushort[] { 0x0300, 0x0500, 0x8500 })
         {
-            var slot = new SamusBombProjectileSlot(0) { Type = type };
-            SamusBombProjectileSystem.InitializeBombFromRom(slot);
-            AssertEqual((ushort)(type == 0x0300 ? 200 : 30), slot.Damage, "Power/ordinary/spread bomb damage");
+            var slot = new SamusBomb(0);
+            SamusBombOccupant placed = SamusBombProjectileSystem.Place(slot, SuperMetroid.AssetExtraction.Samus.SamusProjectileWordCodec.DecodeType(type));
+            AssertEqual((ushort)(type == 0x0300 ? 200 : 30), placed.Damage, "Power/ordinary/spread bomb damage");
         }
+        // The echo table's unused negative-damage entry sits at Spazer+Wave, a combination no echo is: the typed identity
+        // cannot name it, so the import refuses the word that would select it (#1470).
         bool rejectedMarker = false;
         try
         {
-            BeamCombos.InitializeComboData(new SamusProjectileSlot(0) { Type = 0x8025 }, BeamComboData.Echo);
+            _ = SuperMetroid.AssetExtraction.Samus.SamusProjectileWordCodec.DecodeType(0x8025);
         }
-        catch (InvalidDataException invalid) when (invalid.Message == "Negative native combo projectile damage.")
+        catch (InvalidDataException invalid) when (invalid.Message.Contains("names no echo", StringComparison.Ordinal))
         {
             rejectedMarker = true;
         }
-        AssertTrue(rejectedMarker, "Compiled unused negative marker still reaches the existing loud rejection");
-        Console.WriteLine("Projectile initialization: 357 selection words, 40 damage headers, loud non-catalog rejection and all seven initializer paths pass with selection/damage reads forbidden.");
+        AssertTrue(rejectedMarker, "The unused negative echo entry is unreachable: no projectile is a Spazer+Wave echo");
+        Console.WriteLine($"Projectile initialization: {selectionWords} selection and header words, {headers.Length} damage headers, loud non-catalog rejection and all seven initializer paths pass with selection/damage reads forbidden.");
     }
 
     /// <summary>Runs cost, angle, sine-offset, and activation checks for compiled special beam data.</summary>
     private static void VerifyComboMechanicsDefinitions(
-        SuperMetroidAddressSpace rom,
+        CartridgeImportAddressSpace rom,
         Func<int, ushort> readWord)
     {
         Suite(nameof(VerifyComboPowerBombCostAlgorithm), () => VerifyComboPowerBombCostAlgorithm(readWord));
@@ -123,37 +122,35 @@ internal static class ProjectileDamageVerification
     internal static void VerifyComboPowerBombCostAlgorithm(Func<int, ushort> readWord)
     {
         for (int beam = 0; beam < 12; beam++)
-            AssertEqual(readWord(SamusComboRomData.Costs + beam * 2),
-                SamusComboMechanicsDefinitions.GetPowerBombCost(SamusBeamCombinations.FromTableIndex(beam)),
+            AssertEqual(readWord(SamusSourceDefinitionsConstants.SpecialBeamAttackCosts.Value + beam * 2),
+                SamusComboMechanics.GetPowerBombCost(SamusBeamCombinationTableOrderConstants.FromTableIndex(beam)),
                 $"compiled combo Power Bomb cost {beam}");
         AssertThrows<ArgumentOutOfRangeException>(
-            () => SamusComboMechanicsDefinitions.GetPowerBombCost(SamusBeamCombination.SpazerPlasma),
+            () => SamusComboMechanics.GetPowerBombCost(SamusBeamCombination.SpazerPlasma),
             "combo cost rejects a beam index beyond the native table");
         AssertThrows<ArgumentOutOfRangeException>(
-            () => SamusComboMechanicsDefinitions.GetPowerBombCost(SamusBeamCombinations.FromTableIndex(-1)),
+            () => SamusComboMechanics.GetPowerBombCost(SamusBeamCombinationTableOrderConstants.FromTableIndex(-1)),
             "combo cost rejects a negative beam index");
         Console.WriteLine("Combo cost algorithm: all twelve original cost words and bounds match.");
     }
 
-    /// <summary>Compares the four combo origin angles with native words and checks slot bounds.</summary>
+    /// <summary>
+    /// Compares the four special-attack particles' orbit starts, in the order of the places they take, with the
+    /// original's origin-angle words, which it reads by projectile place (#1683).
+    /// </summary>
     internal static void VerifyComboOriginAngleAlgorithm(Func<int, ushort> readWord)
     {
-        for (int slot = 0; slot < 4; slot++)
-            AssertEqual(readWord(SamusComboRomData.OriginAngles + slot * 2),
-                SamusComboMechanicsDefinitions.GetOriginAngle(slot),
-                $"compiled combo origin angle {slot}");
-        AssertThrows<ArgumentOutOfRangeException>(
-            () => SamusComboMechanicsDefinitions.GetOriginAngle(4),
-            "combo angle rejects a fifth projectile slot");
-        AssertThrows<ArgumentOutOfRangeException>(
-            () => SamusComboMechanicsDefinitions.GetOriginAngle(-1),
-            "combo angle rejects a negative projectile slot");
-        Console.WriteLine("Combo origin algorithm: all four original angle words and bounds match.");
+        IReadOnlyList<SpecialAttackParticle> parts = SpecialAttackParticleDefinitions.InPlaceOrder;
+        AssertEqual(4, parts.Count, "a special attack has four particles");
+        for (int place = 0; place < parts.Count; place++)
+            AssertEqual(readWord(BeamComboDefinitions.OriginAngles + place * 2),
+                (ushort)parts[place].OrbitStart.RawValue,
+                $"special-attack particle {place}'s orbit start");
+        Console.WriteLine("Combo origin algorithm: all four original angle words match the particles' orbit starts.");
     }
 
     /// <summary>Compares all byte-valued angle and amplitude pairs with the native sine-offset calculation.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for combo sine offset alias")]
-    internal static void VerifyComboSineOffsetAlias(SuperMetroidAddressSpace rom)
+    internal static void VerifyComboSineOffsetAlias(CartridgeImportAddressSpace rom)
     {
         Offset16<RoomPixels> NativeOffset(int angle, int amplitude)
         {
@@ -161,8 +158,8 @@ internal static class ProjectileDamageVerification
             {
                 bool negative = phase >= 128;
                 int index = negative ? unchecked((byte)(phase + 128)) : phase;
-                int address = SamusComboRomData.PositiveSine + index * 2;
-                int magnitude = (SnesEightEight.Multiply(rom.ReadCartridgeByte(address), (byte)amplitude)) +
+                int address = BeamComboDefinitions.PositiveSine + index * 2;
+                int magnitude = (EightEightOracle.Multiply(rom.ReadCartridgeByte(address), (byte)amplitude)) +
                     rom.ReadCartridgeByte(address + 1) * (byte)amplitude;
                 return unchecked((short)(negative ? -magnitude : magnitude));
             }
@@ -172,26 +169,26 @@ internal static class ProjectileDamageVerification
         for (int angle = 0; angle < 256; angle++)
         for (int amplitude = 0; amplitude < 256; amplitude++)
             AssertEqual(NativeOffset(angle, amplitude),
-                SamusComboMechanicsDefinitions.GetSineOffset(
-                    new SnesByteAngle((byte)angle), (ushort)amplitude),
+                SamusComboMechanics.GetSineOffset(
+                    new TrigonometryAngle((byte)angle), (ushort)amplitude),
                 $"compiled combo sine offset {angle}/{amplitude}");
 
     }
 
     /// <summary>Checks combo activation cost, origin angles, and first motion step while compiled table reads are forbidden.</summary>
-    private static void VerifyComboMotionAndActivation(SuperMetroidAddressSpace rom)
+    private static void VerifyComboMotionAndActivation(CartridgeImportAddressSpace rom)
     {
         Suite(nameof(VerifyComboSineOffsetAlias), () => VerifyComboSineOffsetAlias(rom));
         var guarded = NewComboMechanicsReadGuard(rom);
         foreach (ushort beam in new ushort[] { 1, 2, 4, 8 })
         {
-            var projectiles = new SamusProjectileSystem(new BeamChargeState(), SamusProjectileResidue.None);
-            var shared = new SamusBombProjectileSystem();
-            var samus = new SamusState
+            var projectiles = new SamusProjectileSystem(GameplayAudioRequests.Standalone(), new BeamChargeState(), InstalledFixtures.SamusOverreads, new LeftBeamStartFromLastShot(SamusProjectileSystem.PlaceCount), new SamusShotCount(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork(), new global::SuperMetroid.Core.Fx.RoomEarthquake());
+            var shared = new SamusBombProjectileSystem(GameplayAudioRequests.Standalone(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork());
+            var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
             {
                 Pose = SamusPoseId.FacingRightNormalPose,
                 Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128)),
-                EquippedBeams = (SamusBeamFlags)beam,
+                EquippedBeams = SamusEquipmentWordCodec.FromBeamWord(beam),
                 SelectedHudItem = HudItem.PowerBomb,
                 PowerBombs = 10,
             };
@@ -200,26 +197,24 @@ internal static class ProjectileDamageVerification
                 $"beam {beam:X} activates with cost/angle ROM reads forbidden");
             AssertEqual(9, samus.PowerBombs,
                 $"beam {beam:X} consumes its compiled one-Power-Bomb cost");
-            for (int slot = 0; slot < 4; slot++)
-                AssertEqual(beam is 2 or 8
-                        ? SamusComboMechanicsDefinitions.GetOriginAngle(slot)
-                        : (ushort)0,
-                    projectiles.Slots[slot].Variable,
-                    $"beam {beam:X} slot {slot} receives its compiled origin angle");
-
             if (beam == 1)
                 continue;
-            SamusProjectileSlot first = projectiles.Slots[0];
-            ushort angle = checked((ushort)first.Variable);
-            ushort amplitude = beam == 2 ? (ushort)32 : unchecked((ushort)first.Velocity.X.SignedRawValue);
-            Offset16<RoomPixels> offset = SamusComboMechanicsDefinitions.GetSineOffset(
-                new SnesByteAngle(unchecked((byte)angle)), amplitude);
+            for (int slot = 0; slot < 4; slot++)
+                AssertEqual(beam is 2 or 8
+                        ? SpecialAttackParticleDefinitions.InPlaceOrder[slot].OrbitStart
+                        : default,
+                    projectiles.Shots[slot].KindStateAs<OrbitingParticleState>().Angle,
+                    $"beam {beam:X} slot {slot} receives its compiled origin angle");
+
+            SamusProjectile first = projectiles.Shots[0];
+            OrbitingParticleState orbit = first.KindStateAs<OrbitingParticleState>();
+            Offset16<RoomPixels> offset = SamusComboMechanics.GetSineOffset(orbit.Angle, orbit.Radius);
             if (beam == 2)
-                projectiles.Combos.StepIceCombo(samus, first, shared, Position16<RoomPixels>.Zero);
+                projectiles.Combos.StepIceOrbit(samus, first.HeldShot(), first.KindStateAs<IceParticleState>(), shared);
             else if (beam == 4)
-                projectiles.Combos.StepSpazerCombo(samus, first, shared, 0);
+                projectiles.Combos.StepSpazerCombo(samus, first.HeldShot(), first.KindStateAs<SpazerParticleState>(), shared, 0);
             else
-                projectiles.Combos.StepPlasmaCombo(samus, first, shared, Position16<RoomPixels>.Zero);
+                projectiles.Combos.StepPlasmaCombo(samus, first.HeldShot(), first.KindStateAs<PlasmaParticleState>(), shared, Position16<RoomPixels>.Zero);
             AssertEqual(unchecked((ushort)(samus.Position.X.Whole + offset.X)), first.Position.X.Whole,
                 $"beam {beam:X} production X consumes compiled sine offset");
             AssertEqual(unchecked((ushort)(samus.Position.Y.Whole + offset.Y)), first.Position.Y.Whole,
@@ -242,9 +237,9 @@ internal static class ProjectileDamageVerification
             new VerifyComboAngleStepWrapsAtTheByteBoundaryCase(SamusPoseId.FacingLeftNormalPose, -4, 2, 254),
         })
         {
-            var projectiles = new SamusProjectileSystem(new BeamChargeState(), SamusProjectileResidue.None);
-            var shared = new SamusBombProjectileSystem();
-            var samus = new SamusState
+            var projectiles = new SamusProjectileSystem(GameplayAudioRequests.Standalone(), new BeamChargeState(), InstalledFixtures.SamusOverreads, new LeftBeamStartFromLastShot(SamusProjectileSystem.PlaceCount), new SamusShotCount(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork(), new global::SuperMetroid.Core.Fx.RoomEarthquake());
+            var shared = new SamusBombProjectileSystem(GameplayAudioRequests.Standalone(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork());
+            var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
             {
                 Pose = pose,
                 Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128)),
@@ -254,13 +249,64 @@ internal static class ProjectileDamageVerification
             };
             AssertTrue(projectiles.Combos.TryActivateCombo(samus, shared, out _),
                 $"{pose} Plasma special attack activates");
-            AssertEqual(step, projectiles.Combos.ComboState, $"{pose} Plasma special attack angle step");
-            SamusProjectileSlot first = projectiles.Slots[0];
-            first.Variable = from;
-            projectiles.Combos.StepPlasmaCombo(samus, first, shared, Position16<RoomPixels>.Zero);
-            AssertEqual(to, first.Variable, $"{pose} angle {from} steps by {step} to {to} on the 256-step circle");
+            SamusProjectile first = projectiles.Shots[0];
+            PlasmaParticleState ring = first.KindStateAs<PlasmaParticleState>();
+            // The cartridge stores the signed step; the typed turn is the same step taken round the circle.
+            for (int place = 0; place < 4; place++)
+                AssertEqual(TrigonometryAngle.Wrapped(step), global::SuperMetroid.Core.PrivateState.Get<global::SuperMetroid.Core.Samus.Projectiles.OrbitingParticleState, global::SuperMetroid.Core.Spatial.TrigonometryAngle>(projectiles.Shots[place].KindStateAs<PlasmaParticleState>(), "TurnPerUpdate"),
+                    $"{pose} Plasma special attack particle {place} orbit turn");
+            for (int angle = 0; angle < 256; angle++)
+                AssertEqual(TrigonometryAngle.Wrapped(angle + step), new TrigonometryAngle(angle) + global::SuperMetroid.Core.PrivateState.Get<global::SuperMetroid.Core.Samus.Projectiles.OrbitingParticleState, global::SuperMetroid.Core.Spatial.TrigonometryAngle>(ring, "TurnPerUpdate"),
+                    $"{pose} orbit turn from angle {angle} matches the signed step {step}");
+            ring.Angle = new TrigonometryAngle(checked((byte)from));
+            projectiles.Combos.StepPlasmaCombo(samus, first.HeldShot(), first.KindStateAs<PlasmaParticleState>(), shared, Position16<RoomPixels>.Zero);
+            AssertEqual(new TrigonometryAngle(checked((byte)to)), ring.Angle, $"{pose} angle {from} steps by {step} to {to} on the 256-step circle");
         }
         Console.WriteLine("Special beam angle step: right- and left-facing Plasma attacks wrap the slot angle at the byte boundary.");
+    }
+
+    /// <summary>
+    /// Checks the combo ring's radius span (#1795, <see cref="ComboRingCollapse"/>): a ring grown past 255 pixels continues
+    /// from the radius past 256, a shrink never passes below zero, and a Plasma ring in its final expansion that is still
+    /// on screen at radius 254 collapses onto Samus through the production update and orbits her two pixels away.
+    /// </summary>
+    internal static void VerifyComboRingCollapsesOntoSamus()
+    {
+        AssertEqual(254, ComboRingCollapse.Grown(250, BeamComboDefinitions.PlasmaRadiusStep), "a ring grows up to the largest radius");
+        AssertEqual(0, ComboRingCollapse.Grown(252, BeamComboDefinitions.PlasmaRadiusStep), "a ring grown to 256 collapses onto Samus");
+        AssertEqual(7, ComboRingCollapse.Grown(ComboRingCollapse.LargestRadius, 8), "an outward Ice ring at 255 continues from 7");
+        AssertEqual(44, ComboRingCollapse.Grown(48, -BeamComboDefinitions.PlasmaRadiusStep), "a contracting ring shrinks");
+        AssertThrows<ArgumentOutOfRangeException>(() => ComboRingCollapse.Grown(2, -BeamComboDefinitions.PlasmaRadiusStep),
+            "a shrink never passes below zero");
+        AssertThrows<ArgumentOutOfRangeException>(() => ComboRingCollapse.Grown(ComboRingCollapse.RadiusSpan, 0),
+            "a radius past the largest is rejected");
+
+        var projectiles = new SamusProjectileSystem(GameplayAudioRequests.Standalone(), new BeamChargeState(), InstalledFixtures.SamusOverreads, new LeftBeamStartFromLastShot(SamusProjectileSystem.PlaceCount), new SamusShotCount(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork(), new global::SuperMetroid.Core.Fx.RoomEarthquake());
+        var shared = new SamusBombProjectileSystem(GameplayAudioRequests.Standalone(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork());
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
+        {
+            Pose = SamusPoseId.FacingRightNormalPose,
+            Position = FixedPosition<RoomPixels>.FromWhole(new(1024, 1024)),
+            EquippedBeams = SamusBeamFlags.Plasma,
+            SelectedHudItem = HudItem.PowerBomb,
+            PowerBombs = 10,
+        };
+        AssertTrue(projectiles.Combos.TryActivateCombo(samus, shared, out _), "the Plasma special attack activates");
+        SamusProjectile ring = projectiles.Shots[0];
+        PlasmaParticleState ringState = ring.KindStateAs<PlasmaParticleState>();
+        ringState.Phase = PlasmaRingPhase.FinalExpansion;
+        ringState.Radius = 254;
+        // The camera centres the particle's place at radius 254, so the final expansion's screen test keeps it.
+        Offset16<RoomPixels> outer = SamusComboMechanics.GetSineOffset(ringState.Angle, 254);
+        projectiles.Combos.StepPlasmaCombo(samus, ring.HeldShot(), ring.KindStateAs<PlasmaParticleState>(), shared, new Position16<RoomPixels>(1024 + outer.X - 128, 1024 + outer.Y - 112));
+        AssertEqual(2, ringState.Radius, "an on-screen ring grown from 254 past 255 collapses onto Samus at radius 2");
+        TrigonometryAngle angle = ringState.Angle;
+        var centredOnSamus = new Position16<RoomPixels>(1024 - 128, 1024 - 112);
+        projectiles.Combos.StepPlasmaCombo(samus, ring.HeldShot(), ring.KindStateAs<PlasmaParticleState>(), shared, centredOnSamus);
+        AssertEqual(new Position16<RoomPixels>(1024, 1024) + SamusComboMechanics.GetSineOffset(angle, 2), ring.Position.Whole,
+            "the collapsed ring orbits Samus two pixels away");
+        AssertEqual(2 + BeamComboDefinitions.PlasmaRadiusStep, ringState.Radius, "the collapsed ring grows outward again");
+        Console.WriteLine("Combo ring: a ring grown past 255 pixels collapses onto Samus and grows outward again.");
     }
 
     /// <summary>Runs the special-attack angle-step wrap check, which needs no cartridge.</summary>
@@ -284,9 +330,9 @@ internal static class ProjectileDamageVerification
     private static MutableCartridgeReadGuard NewComboMechanicsReadGuard(ISnesAddressSpace source)
     {
         var guard = new MutableCartridgeReadGuard(source);
-        guard.Forbid(address => address is >= SamusComboRomData.Costs and < SamusComboRomData.Costs + 24 or
-                >= SamusComboRomDataConstants.OriginAngles and < SamusComboRomDataConstants.OriginAngles + 8 or
-                >= SamusComboRomDataConstants.PositiveSine and < SamusComboRomDataConstants.PositiveSine + 512,
+        guard.Forbid(address => address >= SamusSourceDefinitionsConstants.SpecialBeamAttackCosts.Value && address < SamusSourceDefinitionsConstants.SpecialBeamAttackCosts.Value + 24 ||
+                address is >= BeamComboDefinitionsConstants.OriginAngles and < BeamComboDefinitionsConstants.OriginAngles + 8 or
+                >= BeamComboDefinitionsConstants.PositiveSine and < BeamComboDefinitionsConstants.PositiveSine + 512,
             address => $"Special beam mechanics still read compiled ROM byte ${address:X6}.");
         return guard;
     }

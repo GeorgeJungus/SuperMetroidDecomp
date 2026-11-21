@@ -1,72 +1,122 @@
-using SuperMetroid.Core.Input;
+using SuperMetroid.Core.World;
+using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Runtime;
+using SuperMetroid.Core.Runtime.Attract;
 using SuperMetroid.Core.Frontend.Ending;
 using SuperMetroid.Core.Frontend.FileSelect;
 using SuperMetroid.Core.Frontend.Intro;
-using SuperMetroid.Core.Frontend.Menus;
 using SuperMetroid.Core.Frontend.Options;
 using SuperMetroid.Core.Frontend.Pause;
+using SuperMetroid.Core.Frontend.Menus;
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Frontend.Title;
 using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Progression;
-using SuperMetroid.Core.Rooms.Doors;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Saves;
+using SuperMetroid.Core.Rooms.Doors;
 using SuperMetroid.Core.Frontend.CeresCinematics;
-using SuperMetroid.Core.Fx.PaletteFx;
 using SuperMetroid.Core.Gameplay;
 using SuperMetroid.Core.World.RoomStates;
 
 namespace SuperMetroid.Core.Frontend;
 
-/// <summary>The frontend's shared state and its owners: the runtime, audio, display, save RAM, scenes, fades and demo counters that the game-state phases run against.</summary>
+/// <summary>The frontend's shared state and its owners: the runtime, audio, display, saves, scenes, fades and demo counters that the game-state phases run against.</summary>
 internal sealed class FrontendSession
 {
-    /// <summary>Creates a reset-state session, reading the selected save slot and capturing the native boot carry.</summary>
-    /// <param name="saves">The battery-backed saves the session reads and writes for its whole lifetime.</param>
-    /// <param name="gameOptions">Retained host options, or <see langword="null"/> to use a new default options record.</param>
-    /// <param name="hostServices">The hardware-timing policies the session runs against for its whole lifetime.</param>
-    /// <param name="random">The session's random-number word, which the frontend and every gameplay runtime share.</param>
-    internal FrontendSession(SaveSlotStore saves, SuperMetroidGameOptions? gameOptions,
-        SuperMetroidGameHostServices hostServices, CartridgeRandom random)
+    /// <summary>Creates a reset-state session, reading the selected save slot and the earthquake rumble delay power-on gives.</summary>
+    /// <param name="saves">The saves the session reads and writes for its whole lifetime.</param>
+    /// <param name="assists">The assists the session plays under, or <see langword="null"/> for the unassisted game.</param>
+    /// <param name="hostServices">The compatibility services and display policy the session runs against for its whole lifetime.</param>
+    /// <param name="random">The session's random number generator, which the frontend and every gameplay runtime share.</param>
+    /// <param name="audioOutput">What the session's audio produces for its host.</param>
+    /// <param name="artwork">The installed catalogs every screen and gameplay runtime draws from until a host binds others.</param>
+    internal FrontendSession(SaveSlotStore saves, GameplayAssists? assists,
+        SuperMetroidGameHostServices hostServices, SharedRandom random, GameAudioOutput audioOutput, GameArtwork artwork)
     {
         HostServices = Ensure.NotNull(hostServices);
+        Artwork = Ensure.NotNull(artwork);
         Random = Ensure.NotNull(random);
-        ConfiguredOptions = gameOptions ?? new SuperMetroidGameOptions();
+        Assists = assists ?? GameplayAssists.None;
         display = new FrontendDisplay(hostServices.GameplayFrames);
+        // One set of request cycles for the session's whole lifetime, like the clock: each library's cycle keeps its
+        // phase across menus and gameplay runtimes, and a soft reset returns it to ready with the queues. Every sound request
+        // is tested against the live runtime's demo and power bomb as it is made.
+        audio = new AudioQueues(new SoundRequestHandshakes<SoundEffectLibrary, SoundEffectId>(SoundEffectLibraries.InQueueOrder),
+            new SessionGameplaySoundState(this));
+        audioSession = new AudioSession(soundClock, audioOutput);
         this.saves = Ensure.NotNull(saves);
         SelectedSaveSlot = saves.ReadSelectedSlot();
-        // Construction is power-on: boot evaluates the saves once before entering MainGameLoop.
-        bootMainLoopCarry = saves.DetermineBootMainLoopCarry();
-        bootDemoSetCount = saves.DetermineNumberOfDemoSets();
+        // Construction is power-on: boot evaluates the saves once before entering the main game loop.
+        earthquakeSoundDelay = saves.EarthquakeSoundDelayAtPowerOn();
+        DemoPlaylist = StockAttractDemoScenes.Playlist(saves.DetermineCompletionDemoSetUnlocked());
+        // The game starts at the title.
+        Phases = new GamePhases(this);
+        running = new SequenceStep.Stepless(new TitleGameSequence(this, TitleGameSequence.Stage.Starting.Instance));
     }
 
-    /// <summary>Shared fade clock for frontend transitions between rendered phases.</summary>
-    internal readonly ScreenFadeTimer screenFade = new();
-    /// <summary>Accepted menu NMI counters used by frontend animation and input timing.</summary>
-    internal readonly MenuLayer1Retention menuLayer1 = new();
+    /// <summary>One phase for every sequence of the game, each of which names the phase it hands over to.</summary>
+    internal GamePhases Phases { get; }
 
-    /// <summary>The session's accepted-frame counters <c>$05B5/$05B6</c>: every runtime it creates counts on them.</summary>
+    /// <summary>The phase of the sequence the game is running.</summary>
+    internal IGamePhase RunningPhase => running.Phase;
+
+    /// <summary>The sequence the game runs with the step it is at (#2560).</summary>
+    private SequenceStep running;
+
+    /// <summary>The step of the running sequence, whose steps are <typeparamref name="TStep"/>.</summary>
+    /// <exception cref="InvalidOperationException">The running sequence has no steps of that kind.</exception>
+    private TStep StepOf<TStep>()
+        where TStep : struct, Enum =>
+        running is SequenceStep.Of<TStep> sequence ? sequence.Step
+            : throw new InvalidOperationException($"The game runs {RunningPhase.State}, which has no {typeof(TStep).Name}.");
+
+    /// <summary>
+    /// The gameplay screen's fade, shared by the pause and unpause fades and the transitions between rendered phases: its
+    /// level is the brightness gameplay was last shown at, which a pause fades from. Every return to main gameplay leaves its
+    /// cadence stepping on every update, which a map-station pause then inherits; power-on waits one update first.
+    /// </summary>
+    internal readonly ScreenFade screenFade = new(DisplayBrightness.Full, stepDelay: 0, firstWait: PauseFadeTiming.WaitBeforeEachStep);
+    /// <summary>
+    /// The camera fractions the game keeps from one game or demo to the next: each runtime's first room's camera starts from
+    /// them, and each released runtime leaves its camera's; the soft reset clears them.
+    /// </summary>
+    internal readonly CameraFractionsKeptAcrossGames cameraFractions = new();
+
+    /// <summary>The session's frame counters: every runtime it creates counts on them.</summary>
     internal readonly FrameClock frameClock = new();
-    /// <summary>The installed catalogs currently bound; <see cref="GameArtwork.Unbound"/> until a host binds them.</summary>
-    [field: NonSerialized]
-    public GameArtwork Artwork { get => field ?? GameArtwork.Unbound; internal set; }
-    /// <summary>The session's Mode 7 transfer queue residue; like WRAM, it outlives each gameplay runtime.</summary>
-    internal readonly SuperMetroid.Core.Hardware.Mode7TransferQueueResidue mode7QueueResidue = new();
-    /// <summary>Current host options; interactive state restoration rebinds these to the active session.</summary>
-    public SuperMetroidGameOptions ConfiguredOptions { get; internal set; }
+    /// <summary>
+    /// The installed catalogs (#2224) every screen and gameplay runtime draws from: those the session was built with, until
+    /// a host binds others (<see cref="SuperMetroidGame.BindArtwork"/>).
+    /// </summary>
+    public GameArtwork Artwork { get; internal set; }
+    /// <summary>The session's unauthored Speed Booster cadence, whose delays Ceres Ridley's getaway leaves for the rest of the session.</summary>
+    internal readonly UnauthoredBoostCadence unauthoredBoostCadence = new();
+    /// <summary>When an open save confirmation reads the controller; every runtime's message box consults it.</summary>
+    internal readonly SaveChoiceInputCadence saveChoiceInput = new();
+    /// <summary>The updates gameplay stays paused before a message box opens and after it closes; every runtime's message box consults it.</summary>
+    internal readonly MessageBoxPauses messageBoxPauses = new();
+    /// <summary>The live and stored explored maps the game keeps from power-on across every game and demo of the session.</summary>
+    internal readonly StoredExploredMaps<AreaId> storedExploredMaps = StoredExploredMapLoads.PowerOn();
+    /// <summary>The assists a selected game plays under; attract demos always play unassisted.</summary>
+    public GameplayAssists Assists { get; internal set; }
     /// <summary>Owns scene capture and raster publication for the current frontend frame.</summary>
     internal readonly FrontendDisplay display;
-    /// <summary>Battery-backed save slots and the menu selection; the host persists them.</summary>
+    /// <summary>The save slots and the menu selection; the host persists them.</summary>
     internal readonly SaveSlotStore saves;
-    /// <summary>Boot-time <see cref="Bank80SystemState.MainGameLoopCarry"/>; fixed for the session.</summary>
-    internal readonly bool bootMainLoopCarry;
-    /// <summary>Boot-time <c>NumberOfDemoSets</c> ($1F59); fixed for the session.</summary>
-    internal readonly int bootDemoSetCount;
-    /// <summary>Native music and SFX queues shared across menus and gameplay.</summary>
-    internal readonly CartridgeAudioState audio = new();
-    /// <summary>Core-owned SPC port model and synthesizer advanced at the end of every update.</summary>
-    internal readonly CartridgeAudioSession audioSession = new();
+    /// <summary>The frame the save file found at power-on adds to every earthquake rumble's delay; fixed for the session.</summary>
+    internal readonly PowerOnEarthquakeSoundDelay earthquakeSoundDelay;
+    /// <summary>The music queue and the sound libraries' request queues, shared across menus and gameplay.</summary>
+    internal readonly AudioQueues audio;
+    /// <summary>
+    /// When each sound library accepts the game's requests and what it acknowledges: one clock for the session's whole
+    /// lifetime, so its requests and request-check phase carry across menus and gameplay runtimes. It serves the libraries
+    /// in queue order, and the Samus library reports a music load.
+    /// </summary>
+    internal readonly SoundAcceptanceClock<SoundEffectLibrary, SoundEffectId> soundClock =
+        new(SoundEffectLibraries.InQueueOrder, SoundEffectLibrary.Samus);
+    /// <summary>The audio advance on <see cref="soundClock"/> and clip playback, advanced at the end of every update.</summary>
+    internal readonly AudioSession audioSession;
     /// <summary>The frontend screen showing now: the one menu or cinematic the current state runs, or none.</summary>
     internal IFrontendScreen? Screen { get; private set; }
     /// <summary>Shows <paramref name="screen"/> in place of whatever screen was showing.</summary>
@@ -86,535 +136,559 @@ internal sealed class FrontendSession
     /// <summary>The screen showing when it is a <typeparamref name="T"/>, or null.</summary>
     internal T? ScreenAs<T>()
         where T : class, IFrontendScreen => Screen as T;
-    /// <summary>The screen showing, which must be a <typeparamref name="T"/>.</summary>
-    private T RequireScreen<T>(string what)
-        where T : class, IFrontendScreen => Screen as T ?? throw new InvalidOperationException($"The {what} is not running.");
     /// <summary>Live gameplay runtime, absent during frontend-only phases.</summary>
     private SuperMetroidRuntime? runtime;
     /// <summary>Live gameplay runtime, absent during frontend-only phases.</summary>
-    internal SuperMetroidRuntime? Runtime { get => runtime; set => runtime = value; }
-    /// <summary>The state of the opening title sequence, which exists only while that phase runs.</summary>
-    internal TitleSequenceState ActiveTitle => RequireScreen<TitleSequenceState>("opening title sequence");
-    /// <summary>The state of the file-select menu, which exists only while that phase runs.</summary>
-    internal FileSelectMenuState ActiveFileSelect => RequireScreen<FileSelectMenuState>("file-select menu");
-    /// <summary>The state of the saved-game map, which exists only while that phase runs.</summary>
-    internal FileSelectMapMenuState ActiveFileSelectMap => RequireScreen<FileSelectMapMenuState>("saved-game map");
-    /// <summary>The state of the options menu, which exists only while that phase runs.</summary>
-    internal GameOptionsMenuState ActiveOptions => RequireScreen<GameOptionsMenuState>("options menu");
-    /// <summary>The state of the intro cinematic, which exists only while that phase runs.</summary>
-    internal IntroCinematicState ActiveIntro => RequireScreen<IntroCinematicState>("intro cinematic");
-    /// <summary>The state of the Ceres destruction cinematic, which exists only while that phase runs.</summary>
-    internal CeresDestructionCinematicState ActiveCeresDestruction => RequireScreen<CeresDestructionCinematicState>("Ceres destruction cinematic");
-    /// <summary>The state of the ending and credits, which exists only while that phase runs.</summary>
-    internal EndingCreditsState ActiveEndingCredits => RequireScreen<EndingCreditsState>("ending and credits");
-    /// <summary>The state of the pause menu, which exists only while that phase runs.</summary>
-    internal PauseMenuState ActivePauseMenu => RequireScreen<PauseMenuState>("pause menu");
-    /// <summary>The live gameplay runtime; gameplay phases run only while a game is loaded.</summary>
-    internal SuperMetroidRuntime GameplayRuntime => runtime ??
-        throw new InvalidOperationException("No gameplay runtime is loaded; this phase runs only during gameplay.");
-    /// <summary>The choices the options menu closed with, which every selected game starts with; null before any.</summary>
-    internal SelectedGameplayOptions? ChosenOptions { get; private set; }
+    internal SuperMetroidRuntime? Runtime => runtime;
+    /// <summary>The options every selected game starts with: unchosen until the options menu first closes.</summary>
+    internal GameplayOptionsChoice OptionsChoice { get; private set; } = GameplayOptionsChoice.Unchosen;
     /// <summary>Keeps <paramref name="options"/>'s choices for the selected game the menu starts.</summary>
     internal void ChooseOptions(GameOptionsMenuState options)
     {
         Ensure.NotNull(options);
-        ChosenOptions = new SelectedGameplayOptions(options.JapaneseText, options.ControllerBindings, options.MoonwalkEnabled,
-            options.IconCancelEnabled);
+        OptionsChoice = new ChosenGameplayOptions(new SelectedGameplayOptions(options.Language, options.ControllerBindings,
+            options.MoonwalkEnabled, options.IconCancelEnabled));
     }
     /// <summary>Ceres elevator departure and blackout transition state.</summary>
     internal readonly CeresDepartureState ceresDeparture = new();
-    /// <summary>Reserve-tank recovery state that can temporarily own the dispatcher.</summary>
+    /// <summary>Reserve-tank recovery state that can temporarily own the game-state loop.</summary>
     internal readonly SamusReserveAutoRecoveryState reserveRecovery = new();
     /// <summary>Door approach and destination loading state across gameplay states.</summary>
     internal readonly DoorTransitionState doorTransition = new();
-    /// <summary>Current battery-backed save slot selected by the frontend.</summary>
-    internal int SelectedSaveSlot { get; private set; }
-    /// <summary>Distinguishes a saved-game load from fresh Ceres setup.</summary>
-    internal bool LoadingExistingSave { get; set; }
+    /// <summary>The save slot the frontend has selected.</summary>
+    internal SaveSlot SelectedSaveSlot { get; private set; }
+    /// <summary>What the selected game's setup loads (#2560): a new file, the slot's save, or the Spacetime restart.</summary>
+    private SelectedGameStart selectedStart = new SelectedGameStart.NewFile();
+    /// <summary>Whether the selected game loads from a save, as a saved game or the Spacetime restart, rather than a new file.</summary>
+    internal bool LoadingExistingSave => selectedStart is not SelectedGameStart.NewFile;
     /// <summary>Selects <paramref name="slot"/>, which holds a save to load when <paramref name="existing"/>.</summary>
-    internal void SelectSaveSlot(int slot, bool existing)
+    internal void SelectSaveSlot(SaveSlot slot, bool existing)
     {
         SelectedSaveSlot = slot;
-        LoadingExistingSave = existing;
+        selectedStart = existing ? new SelectedGameStart.SavedGame() : new SelectedGameStart.NewFile();
         saves.SelectSlot(slot);
+        if (existing)
+        {
+            // Selecting a save loads it, its explored maps with it, and loads the live map from its area's.
+            SuperMetroidSaveSlot save = saves.ReadSavedSlot(slot);
+            StoredExploredMapLoads.LoadFile(storedExploredMaps, save.Progression);
+            storedExploredMaps.LoadLiveMap(save.Checkpoint.Area);
+        }
+        else
+        {
+            // Selecting an empty slot starts a new file, which clears every stored map and leaves the live map as it was.
+            StoredExploredMapLoads.ClearForNewFile(storedExploredMaps);
+        }
     }
     /// <summary>The next load continues the selected slot's save.</summary>
-    internal void ContinueSavedGame() => LoadingExistingSave = true;
-    /// <summary>Save state retained for restart after the Space-Time intro sequence.</summary>
-    private SuperMetroidSaveSlot? spacetimeIntroRestartSlot;
-    /// <summary>Retains <paramref name="slot"/>'s live inventory for the Ceres setup after a SpaceTime-triggered intro.</summary>
-    internal void RetainSpacetimeRestart(SuperMetroidSaveSlot slot) => spacetimeIntroRestartSlot = Ensure.NotNull(slot);
-    /// <summary>A soft reset forgets any SpaceTime restart.</summary>
-    internal void ForgetSpacetimeRestart() => spacetimeIntroRestartSlot = null;
-    /// <summary>The fade into Landing Site or Ceres arrival, from black on a two-frame cadence.</summary>
-    internal BrightnessFade GameplayFadeIn { get; } = new(0, 1);
-    /// <summary>Selects Ceres arrival rather than Landing Site at the fade destination.</summary>
-    internal bool GameplayFadeLeadsToCeresArrival { get; private set; }
-    /// <summary>Gameplay brightness retained through pause and unpause fades, 0 (black) through 15.</summary>
-    internal int PauseBrightness { get; set; } = PauseFadeTiming.FullyLit;
-    /// <summary>Steps the shared screen fade one frame toward lit and records the level, without publishing it.</summary>
-    internal int AdvanceScreenFadeIn() => PauseBrightness = screenFade.Brighten(PauseBrightness);
-    /// <summary>Steps the shared screen fade one frame toward lit, publishes the level and returns it.</summary>
-    internal int StepScreenFadeIn()
+    internal void ContinueSavedGame() => selectedStart = new SelectedGameStart.SavedGame();
+    /// <summary>Retains <paramref name="slot"/>'s live inventory for the Ceres setup after a Spacetime-triggered intro.</summary>
+    internal void RetainSpacetimeRestart(SuperMetroidSaveSlot slot) => selectedStart = new SelectedGameStart.SpacetimeRestart(Ensure.NotNull(slot));
+    /// <summary>A soft reset forgets any Spacetime Beam restart; the selected slot's save stays selected.</summary>
+    internal void ForgetSpacetimeRestart()
     {
-        int brightness = AdvanceScreenFadeIn();
-        ApplyDisplayBrightness(brightness);
-        return brightness;
-    }
-    /// <summary>Steps the shared screen fade one frame toward black, publishes the level and returns it.</summary>
-    internal int StepScreenFadeOut()
-    {
-        int brightness = PauseBrightness = screenFade.Darken(PauseBrightness);
-        ApplyDisplayBrightness(brightness);
-        return brightness;
-    }
-    /// <summary>Records the brightness register at full, as a fade-in that wrote $51 = $0F leaves it.</summary>
-    internal void RecordFullBrightness() => PauseBrightness = PauseFadeTiming.FullyLit;
-    /// <summary>Palette transition for Samus's death sequence, when active.</summary>
-    internal CartridgePaletteTransition? DeathPaletteFade { get; private set; }
-    /// <summary>Starts Samus's death palette transition.</summary>
-    internal void BeginDeathPaletteFade(CartridgePaletteTransition fade) => DeathPaletteFade = Ensure.NotNull(fade);
-    /// <summary>Palette transition for the escape time-up sequence.</summary>
-    internal CartridgePaletteTransition? TimeUpPaletteFade { get; private set; }
-    /// <summary>Starts the escape time-up white-out.</summary>
-    internal void BeginTimeUpPaletteFade(CartridgePaletteTransition fade) => TimeUpPaletteFade = Ensure.NotNull(fade);
-    /// <summary>Ends the escape time-up white-out.</summary>
-    internal void EndTimeUpPaletteFade() => TimeUpPaletteFade = null;
-    /// <summary>The death-state blackout, from full brightness on a two-frame cadence.</summary>
-    internal BrightnessFade DeathFade { get; } = new(15, 0);
-    /// <summary>The ending transition after the Zebes escape, one level darker every frame.</summary>
-    internal BrightnessFade EscapeFade { get; } = new(15, 0);
-    /// <summary>The most recent update's ordered semantic audio events; the session has already rendered them.</summary>
-    internal IReadOnlyList<AudioEvent> LastAudioEvents { get; private set; } = Array.Empty<AudioEvent>();
-    /// <summary>Advances the audio session by this update's commands and keeps the events it publishes.</summary>
-    internal void AdvanceAudio(IReadOnlyList<CartridgeAudioCommand> commands) => LastAudioEvents = audioSession.Advance(commands);
-    /// <summary>Runtime publication number last copied into the frontend audio queue.</summary>
-    private ulong? lastAudioRuntimeGameplayPublication;
-    /// <summary>Room state associated with the last copied audio publication.</summary>
-    internal CartridgeRoomState? LastAudioRoomState { get; set; }
-    /// <summary>Forgets the publication and room whose audio was last queued, so the next runtime's queue from scratch.</summary>
-    internal void ForgetQueuedAudio()
-    {
-        lastAudioRuntimeGameplayPublication = null;
-        LastAudioRoomState = null;
+        if (selectedStart is SelectedGameStart.SpacetimeRestart)
+            selectedStart = new SelectedGameStart.SavedGame();
     }
     /// <summary>
-    /// Raised after translated code changed save RAM. The handlers belong to the host, not the simulation: a debugger
-    /// state leaves them out, and the host subscribes again to a restored game.
+    /// The fade into Landing Site or Ceres arrival, from black, waiting <see cref="GameplayFadeDefinitions.FadeInWaitBeforeEachStep"/>
+    /// updates before each step.
+    /// </summary>
+    internal ScreenFade GameplayFadeIn { get; } =
+        new(DisplayBrightness.Black, stepDelay: GameplayFadeDefinitions.FadeInWaitBeforeEachStep, firstWait: GameplayFadeDefinitions.FadeInWaitBeforeEachStep);
+    /// <summary>Where the running gameplay fade-in leads: ordinary gameplay, or the Ceres arrival (#2560).</summary>
+    internal GameplayFadeTarget GameplayFadeTarget { get; private set; }
+    /// <summary>Gameplay brightness retained through pause and unpause fades, from black through full.</summary>
+    internal DisplayBrightness PauseBrightness => screenFade.Level;
+    /// <summary>Steps the shared screen fade one frame toward lit, without publishing it; returns whether it is fully lit.</summary>
+    internal bool AdvanceScreenFadeIn() => screenFade.Brighten();
+    /// <summary>Steps the shared screen fade one frame toward lit and publishes the level; returns whether it is fully lit.</summary>
+    internal bool StepScreenFadeIn()
+    {
+        bool lit = AdvanceScreenFadeIn();
+        SetDisplayBrightness(screenFade.Level);
+        return lit;
+    }
+    /// <summary>Steps the shared screen fade one frame toward black and publishes the level; returns whether it is black.</summary>
+    internal bool StepScreenFadeOut()
+    {
+        bool black = screenFade.Darken();
+        SetDisplayBrightness(screenFade.Level);
+        return black;
+    }
+    /// <summary>Records the screen brightness at full, as a completed fade-in leaves it.</summary>
+    internal void RecordFullBrightness() => screenFade.Show(DisplayBrightness.Full);
+    /// <summary>The death-state blackout, from full brightness on a two-frame cadence.</summary>
+    internal ScreenFade DeathFade { get; } = new(DisplayBrightness.Full);
+    /// <summary>The ending transition after the Zebes escape, one level darker every frame.</summary>
+    internal ScreenFade EscapeFade { get; } = new(DisplayBrightness.Full);
+    /// <summary>The room state whose music was last queued.</summary>
+    internal RoomStateSettings? LastAudioRoomState { get; private set; }
+    /// <summary>The runtime whose room's enemies' start music was last queued (#2562).</summary>
+    private SuperMetroidRuntime? _startMusicQueuedForRuntime;
+    /// <summary>Which of that runtime's room loads it was: its count of rooms loaded then.</summary>
+    private int _startMusicQueuedForRoomLoad;
+    /// <summary>Forgets the room whose music was last queued, so the next runtime's room music is queued from scratch.</summary>
+    internal void ForgetQueuedAudio() => LastAudioRoomState = null;
+    /// <summary>
+    /// Raised after the game changed its saves. The handlers belong to the host, not the game: a saved session leaves
+    /// them out, and the host subscribes again when it binds a game to its save storage.
     /// </summary>
     [field: NonSerialized]
-    internal event Action? SaveRamChanged;
-    /// <summary>Raises the game's save-RAM-changed event after translated code changed save RAM.</summary>
-    internal void RaiseSaveRamChanged() => SaveRamChanged?.Invoke();
-    /// <summary>Current value of the native game-state word at WRAM $0998.</summary>
-    public SuperMetroidGameState GameState { get; internal set; } = SuperMetroidGameState.Reset;
-    /// <summary>The hardware-timing policies fixed at construction; production uses the lag-free defaults.</summary>
-    internal SuperMetroidGameHostServices HostServices { get; }
-    /// <summary>How far the cartridge's door loader has progressed; see <see cref="IDoorLoaderProgressSource"/>.</summary>
-    internal IDoorLoaderProgressSource DoorLoaderProgress => HostServices.DoorLoaderProgress;
+    internal event Action? SavesChanged;
+    /// <summary>Raises <see cref="SavesChanged"/> after the game changed its saves.</summary>
+    internal void RaiseSavesChanged() => SavesChanged?.Invoke();
+    /// <summary>The sequence the game is running.</summary>
+    public SuperMetroidGameState GameState => RunningPhase.State;
+    /// <summary>What the game load loads; meaningful while <see cref="GameState"/> is <see cref="SuperMetroidGameState.LoadingGame"/>.</summary>
+    internal GameDataLoadRoute LoadingRoute => StepOf<GameDataLoadRoute>();
+    /// <summary>The door transition's step; meaningful while <see cref="GameState"/> is <see cref="SuperMetroidGameState.DoorTransition"/>.</summary>
+    internal DoorTransitionStep DoorTransitionStep => StepOf<DoorTransitionStep>();
     /// <summary>
-    /// Moves already-translated per-frame publishers into the single cartridge queue.
+    /// Whether a door's transition is loading, scrolling into and fading in the next room: the step the door enters once its
+    /// entry's stop requests are queued, during which it loads only the room's music data and sound effects are disabled.
+    /// </summary>
+    internal bool TransitioningThroughDoor =>
+        RunningPhase == Phases.DoorTransition && DoorTransitionStep == DoorTransitionStep.Transitioning;
+    /// <summary>The attract demo's step; meaningful while <see cref="GameState"/> is <see cref="SuperMetroidGameState.AttractDemo"/>.</summary>
+    internal AttractDemoStep AttractDemoStep => StepOf<AttractDemoStep>();
+
+    /// <summary>
+    /// Enters <paramref name="phase"/> at its first step: the game load loads the chosen game, a door is entered and an
+    /// attract demo loads. A sequence whose steps hold what they run is entered with its step (#2554): the title
+    /// (<see cref="EnterTitle"/>), choosing a game (<see cref="EnterFileSelect"/>), the introduction (<see cref="EnterIntro"/>),
+    /// the pause (<see cref="EnterPause"/>), the death sequence (<see cref="EnterDeath"/>), Ceres's destruction
+    /// (<see cref="BeginCeresDestruction"/>), the time-up (<see cref="EnterTimeUp"/>) and the ending's credits
+    /// (<see cref="EnterCredits"/>).
+    /// </summary>
+    /// <param name="phase">The sequence's phase.</param>
+    internal void Enter(IGamePhase phase)
+    {
+        Ensure.NotNull(phase);
+        running = phase == Phases.LoadingGame ? new SequenceStep.Of<GameDataLoadRoute>(phase, GameDataLoadRoute.SelectedGame)
+            : phase == Phases.DoorTransition ? new SequenceStep.Of<DoorTransitionStep>(phase, DoorTransitionStep.EnteringDoor)
+            : phase == Phases.AttractDemo ? new SequenceStep.Of<AttractDemoStep>(phase, AttractDemoStep.Loading)
+            : new SequenceStep.Stepless(phase);
+    }
+
+    /// <summary>Enters the title sequence at <paramref name="stage"/>.</summary>
+    /// <param name="stage">The step the title enters at, with the screen it shows.</param>
+    internal void EnterTitle(TitleGameSequence.Stage stage) => Enter(new TitleGameSequence(this, stage));
+
+    /// <summary>Enters choosing a game at <paramref name="stage"/>.</summary>
+    /// <param name="stage">The step choosing a game enters at, with the screen it shows.</param>
+    internal void EnterFileSelect(FileSelectGameSequence.Stage stage) => Enter(new FileSelectGameSequence(this, stage));
+
+    /// <summary>Enters the new game's introduction, which <paramref name="intro"/> shows.</summary>
+    /// <param name="intro">The introduction's screen.</param>
+    internal void EnterIntro(IntroCinematicState intro) => Enter(new IntroCinematicGamePhase(this, intro));
+
+    /// <summary>Enters the pause at <paramref name="stage"/>.</summary>
+    /// <param name="stage">The step the pause enters at.</param>
+    internal void EnterPause(PauseGameSequence.Stage stage) => Enter(new PauseGameSequence(this, Phases.Gameplay, stage));
+
+    /// <summary>Enters the death sequence at <paramref name="stage"/>.</summary>
+    /// <param name="stage">The step the death sequence enters at.</param>
+    internal void EnterDeath(DeathGameSequence.Stage stage) => Enter(new DeathGameSequence(this, stage));
+
+    /// <summary>Enters the time-up at <paramref name="stage"/>.</summary>
+    /// <param name="stage">The step the time-up enters at.</param>
+    internal void EnterTimeUp(TimeUpGameSequence.Stage stage) => Enter(new TimeUpGameSequence(this, Phases.Gameplay, stage));
+
+    /// <summary>Enters the ending's credits, which <paramref name="credits"/> shows.</summary>
+    /// <param name="credits">The credits' screen.</param>
+    internal void EnterCredits(EndingCreditsState credits) => Enter(new EndingCreditsGamePhase(this, credits));
+
+    /// <summary>Enters the game load of <paramref name="route"/>.</summary>
+    internal void Enter(GameDataLoadRoute route)
+    {
+        running = new SequenceStep.Of<GameDataLoadRoute>(Phases.LoadingGame, route);
+    }
+
+    /// <summary>Enters the door transition through <paramref name="door"/>, the door Samus entered, as she reaches it.</summary>
+    internal void EnterDoor(DoorDefinition door)
+    {
+        Enter(DoorTransitionStep.EnteringDoor);
+        doorTransition.Enter(door);
+    }
+
+    /// <summary>Enters the door transition at <paramref name="step"/>.</summary>
+    internal void Enter(DoorTransitionStep step)
+    {
+        running = new SequenceStep.Of<DoorTransitionStep>(Phases.DoorTransition, step);
+    }
+
+
+    /// <summary>
+    /// Shows Ceres's destruction cinematic with <paramref name="outcome"/>, in the loaded game's text language, and enters
+    /// it (#2541): each way in, the elevator's departure, a saved game resumed at the destruction and the escape's time-up
+    /// with Samus aboard, has a gameplay runtime loaded.
+    /// </summary>
+    /// <param name="outcome">Whether Samus escaped Ceres or is aboard it.</param>
+    /// <param name="gameplayRuntime">The runtime carrying Samus, whose game's text language the cinematic shows.</param>
+    internal void BeginCeresDestruction(CeresDestructionOutcome outcome, SuperMetroidRuntime gameplayRuntime)
+    {
+        Ensure.NotNull(gameplayRuntime);
+        CeresDestructionCinematicState destruction = Show(new CeresDestructionCinematicState(
+            audio, Artwork.ScreenContent.PowerBombGlowColors, Artwork.IntroCinematicArt, Artwork.SpriteSheets,
+            outcome, language: gameplayRuntime.Language));
+        Enter(new CeresDestructionGameSequence(this, destruction, outcome));
+    }
+
+    /// <summary>Enters the attract demo at <paramref name="step"/>.</summary>
+    internal void Enter(AttractDemoStep step)
+    {
+        running = new SequenceStep.Of<AttractDemoStep>(Phases.AttractDemo, step);
+    }
+    /// <summary>The compatibility services fixed at construction; production uses the game's own timing.</summary>
+    internal SuperMetroidGameHostServices HostServices { get; }
+    /// <summary>How far room loading has progressed; see <see cref="IRoomLoadProgress"/>.</summary>
+    internal IRoomLoadProgress RoomLoadProgress => HostServices.RoomLoadProgress;
+    /// <summary>
+    /// Queues the audio the frontend's own boundaries request after the update's phase: the room's music when the room
+    /// changed, the music the room's enemies start, and the one-shot sounds of a closing message box.
     /// </summary>
     /// <remarks>
-    /// This is intentionally a collection seam, not sound policy. Samus, projectiles, and
-    /// PLMs retain ownership of the exact library/ID/cap chosen by their ROM routines; the
-    /// frontend merely performs the global QueueSfx call those producers requested.
+    /// Gameplay's own sound and music requests are not collected here: every system queues each one into the session's
+    /// queues as it makes it, through the runtime's <see cref="GameplayAudioRequests"/> (#1620).
     /// </remarks>
-    internal void CollectTranslatedAudioRequests(GameplayAudioFramePublication gameplayAudio)
+    internal void CollectFrontendAudioRequests()
     {
-        // Demo loading suppresses room music; native debug_disable_sounds suppresses
-        // scene SFX while the title track continues. Do not let runtime publishers
-        // replace it with each demo room's normal area music.
+        // Demo loading suppresses room music; the demo's sound switch suppresses
+        // scene SFX while the title track continues. Do not replace it with each
+        // demo room's normal area music.
         if (runtime?.AttractDemo.IsAttractDemo == true)
             return;
         if (runtime?.Room.ActiveRoom?.State is { } roomState &&
             roomState != LastAudioRoomState)
         {
-            // $82:E071 loads data during door setup. $82:E664 selects the track
+            // Door setup loads music data. The track is selected
             // only after the opening scroll and this data queue have completed.
-            if (GameState == SuperMetroidGameState.LoadingNextRoomB)
-                audio.QueueRoomMusicData(roomState.MusicDataIndex);
+            if (TransitioningThroughDoor)
+                audio.QueueRoomMusicData(roomState.Music.DataSet);
             else
-                audio.QueueRoomMusic(roomState.MusicDataIndex, roomState.MusicTrackIndex);
+                audio.QueueRoomMusic(roomState.Music);
             LastAudioRoomState = roomState;
         }
-        // Enemy initialization follows the room's music-data queueing in native loading.
+        // The music this room's enemies start is queued after the room's own, with the shortest delay. Before the
+        // first room load, such as while a Ceres save starts its destruction cinematic, there are no enemies.
+        if (runtime?.Room.Scope is { Enemies: var enemies } &&
+            (runtime != _startMusicQueuedForRuntime || runtime.Room.RoomsLoaded != _startMusicQueuedForRoomLoad))
+        {
+            foreach (MusicRequest request in enemies.Audio.RoomStartMusic)
+                audio.QueueMusic(request);
+            _startMusicQueuedForRuntime = runtime;
+            _startMusicQueuedForRoomLoad = runtime.Room.RoomsLoaded;
+        }
+
+        // The message box runs outside gameplay: the save choice's move, the gunship's saving sound as its accepted prompt
+        // closes and the gunship's pad opening as its prompt returns are events of the box's updates, taken once, so
+        // updates that only show the box cannot repeat them. Each update of the box makes at most one of them.
         if (runtime is not null)
-            foreach (MusicCommand command in runtime.Room.LoadedScope.Enemies.Audio.ConsumeInitializationMusicDelayed8())
-                audio.QueueMusicDelayed8(command);
-
-        // The message-box selector is an NMI-only owner, not part of the gameplay
-        // publication generation below. It has explicit consume semantics so its one-shot
-        // request remains audible without making stale enemy/PLM lists eligible again.
-        if (runtime?.MessageBoxes.ConsumeMessageBoxSelectionSoundRequest() == true)
-            audio.QueueSound(SoundEffectLibrary1Sounds.MenuCursor, maximumQueued: 6);
-        if (runtime?.MessageBox.ConsumeSavingSoundRequest() == true)
-            audio.QueueSound(SoundEffectLibrary1Sounds.Saving, maximumQueued: 6);
-        if (runtime?.MessageBoxes.ConsumeGunshipExitSoundRequest() == true)
-            audio.QueueSound(SoundEffectLibrary3Sounds.GunshipEntrancePad, maximumQueued: 6);
-        // An accepted save station resumes from the message close boundary too.
-        if (runtime?.Room.Scope?.Plms.Stations.ConsumeSavingSoundRequest() is { } saving)
-            audio.QueueSoundAndGetAccumulator(saving.SoundEffect, saving.MaximumQueued, soundSuppressed: saving.SoundSuppressed);
-        // Suit setup resumes from the message close boundary, outside normal gameplay
-        // publication generations. Consume once so HDMA-only frames cannot repeat it.
-        if (runtime?.SuitPickup.ConsumeTransformationSoundRequest() == true)
-            audio.QueueSoundAndGetAccumulator(SoundEffectLibrary2Sounds.SuitTransformation, maximumQueued: 6,
-                soundSuppressed: runtime.SuitPickup.TransformationSoundSuppressed);
-
-        // Frontend states sometimes accept NMIs without running the state-eight owner list.
-        // In particular, the door coroutine waits for all unread sound-ring entries to
-        // drain. NMI identity cannot guard this handoff: re-reading the last enemy or PLM
-        // publication during each wait NMI perpetually refills that ring. Consume only a
-        // newly completed gameplay publication instead.
-        if (runtime is null ||
-            runtime.FrameBoundary.CompletedGameplayAudioPublication ==
-                lastAudioRuntimeGameplayPublication)
-            return;
-        lastAudioRuntimeGameplayPublication =
-            runtime.FrameBoundary.CompletedGameplayAudioPublication;
-
-        // Bank $88 room-effect actors and bank $8D palette objects run before Samus,
-        // projectiles, PLMs, and enemies in state eight. Queue their calls first so a full
-        // SFX ring retains the same higher-priority request the cartridge would retain
-        // when several producers fire during one frame.
-        gameplayAudio.PublishPrefix(runtime);
-
-        if (runtime.Player.Samus is { } samus)
-        {
-            // These state machines predate the shared SoundRequest list. Consume their
-            // one-shot publications here, retaining the exact native library and MaxN entry.
-            if (samus.HorizontalSpeed.ConsumeEchoSoundRequest())
-                audio.QueueSound(SoundEffectLibrary3Sounds.SpeedBoosterEcho, maximumQueued: 6);
-            if (samus.Shinespark.ConsumeStoredShineWarningSoundRequest())
-                audio.QueueSoundAndGetAccumulator(ShinesparkSounds.StoredWarning, 9,
-                    soundSuppressed: samus.Shinespark.StoredShineWarningSoundSuppressed);
-            if (samus.Shinespark.ConsumeChargeCancellationSoundRequest())
-                audio.QueueSoundAndGetAccumulator(SoundEffectLibrary1Sounds.CancelAll, 9,
-                    soundSuppressed: samus.Shinespark.ChargeCancellationSoundSuppressed);
-            if (samus.Shinespark.ConsumeLaunchSoundRequest())
-                audio.QueueSoundAndGetAccumulator(ShinesparkSounds.Launch, 9,
-                    soundSuppressed: samus.Shinespark.LaunchSoundSuppressed);
-            if (samus.Shinespark.ConsumeCrashSoundRequest())
-            {
-                audio.QueueSoundAndGetAccumulator(ShinesparkSounds.CrashImpact, 6,
-                    soundSuppressed: samus.Shinespark.CrashSoundSuppressed);
-                audio.QueueSoundAndGetAccumulator(ShinesparkSounds.CrashEcho, 6,
-                    soundSuppressed: samus.Shinespark.CrashSoundSuppressed);
-            }
-            if (samus.CrystalFlash.ConsumeActivationSoundRequest())
-                audio.QueueSound(SoundEffectLibrary3Sounds.CancelAll, maximumQueued: 15);
-            if (samus.Xray.ConsumeActivationSoundRequest())
-                audio.QueueSound(SoundEffectLibrary1Sounds.XrayStart, maximumQueued: 6);
-            if (samus.Xray.ConsumeDeactivationSoundRequest())
-                audio.QueueSound(SoundEffectLibrary1Sounds.XrayEnd, maximumQueued: 6);
-            if (samus.DeathSequence.ConsumeSpinJumpSoundRequest())
-                audio.QueueSound(SoundEffectLibrary1Sounds.StopSpinJump, maximumQueued: 6);
-        }
-
-        if (runtime.Room.LoadedScope.Projectiles.LastFrameResult.QueuedSoundEffect is { } projectileSound)
-        {
-            audio.QueueSoundAndGetAccumulator(
-                projectileSound,
-                runtime.Room.LoadedScope.Projectiles.LastFrameResult.QueuedSoundMaximum,
-                soundSuppressed: runtime.Room.LoadedScope.Projectiles.LastFrameResult.QueuedSoundSuppressed);
-        }
-
-        foreach (SoundRequest request in
-            runtime.Room.LoadedScope.Projectiles.LastFrameResult.AdditionalSoundRequests ?? [])
-        {
-            audio.QueueSoundAndGetAccumulator(request.SoundEffect, request.MaximumQueued,
-                soundSuppressed: request.SoundSuppressed);
-        }
-
-        foreach (SoundRequest request in runtime.Room.LoadedScope.Projectiles.ImpactAudio.ImpactSoundRequests)
-            audio.QueueSoundAndGetAccumulator(request.SoundEffect, request.MaximumQueued,
-                soundSuppressed: request.SoundSuppressed);
-
-        foreach (SoundRequest request in
-            runtime.Room.LoadedScope.BombProjectiles.LastFrameResult.SoundRequests ?? [])
-        {
-            audio.QueueSoundAndGetAccumulator(
-                request.SoundEffect,
-                request.MaximumQueued,
-                soundSuppressed: request.SoundSuppressed);
-        }
-
-        foreach (SoundRequest request in runtime.Room.LoadedScope.Plms.Sounds.SoundRequests)
-            audio.QueueSoundAndGetAccumulator(request.SoundEffect, request.MaximumQueued,
-                soundSuppressed: request.SoundSuppressed);
-        foreach (DelayedMusicRequest request in runtime.Room.LoadedScope.Plms.BombTorizoHand.MusicRequests)
-            audio.QueueMusicDelayed(request.Command, request.Delay);
-        if (runtime.Room.LoadedScope.Plms.CollectiblePlms.ConsumeCollectibleFanfareRequest())
-            audio.QueuePermanentItemFanfare();
-
-        foreach (SoundRequest request in runtime.Room.LoadedScope.Enemies.Audio.SoundRequests)
-            audio.QueueSoundAndGetAccumulator(request.SoundEffect, request.MaximumQueued,
-                soundSuppressed: request.SoundSuppressed);
-        foreach (DelayedMusicRequest request in runtime.Room.LoadedScope.Enemies.Audio.MusicRequests)
-            audio.QueueMusicDelayed(request.Command, request.Delay);
+            foreach (SoundRequest sound in runtime.MessageBoxes.TakeSounds())
+                audio.QueueSound(sound);
     }
     /// <summary>
-    /// Ports the state-publication half of <c>HandleSamusOutOfHealthAndGameTile</c>. Runtime
-    /// state eight has already completed its room-main and clock work when this is called.
-    /// </summary>
-    /// <summary>
-    /// Gunship function $A2:AD0E writes game state $26 only after the top hull has crossed
-    /// Y=$0100, zeroing ScreenFadeDelay/Counter. It does not freeze time: state $26 keeps
-    /// running full gameplay, so Samus and the RNG advance behind the fade. State eight has
-    /// already completed on this publication frame; the following call owns the fade.
+    /// The game leaves Zebes once the gunship's top hull has risen past Y=256, starting the screen fade from full
+    /// brightness. It does not freeze time: leaving Zebes keeps running full gameplay, so Samus and the RNG advance behind
+    /// the fade. This update's gameplay has already run; the fade's first step is the next update's.
     /// </summary>
     internal void BeginZebesEscapeFade()
     {
-        EscapeFade.Start(15, 0);
-        GameState = SuperMetroidGameState.SamusEscapesFromZebes;
+        EscapeFade.Restart(DisplayBrightness.Full, 0);
+        Enter(Phases.Ending);
     }
-    /// <summary>Writes frontend brightness and retains its last level for pause fades.</summary>
-    internal void ApplyDisplayBrightness(int brightness)
+    /// <summary>
+    /// The escape countdown expired, or the game returns to the time-up it started (#2518). The whole gameplay display, Samus
+    /// and the HUD among it, fades to white through the shared fade step count in the time-up's gradual change (#1512).
+    /// </summary>
+    /// <param name="live">The runtime whose escape countdown expired.</param>
+    internal void BeginTimeUp(SuperMetroidRuntime live)
     {
-        // Every published level is a write of the brightness register $51; pause entry
-        // fades from the last one.
-        PauseBrightness = brightness;
-        display.ApplyBrightness(checked((byte)brightness));
+        Ensure.NotNull(live);
+        // A white-out the AUTO reserves' refill interrupted goes on from where it stood when the game returns to the time-up
+        // (#2518): the refill neither steps nor restarts it, so its colours stay part-whitened. Only the time-up's own
+        // black-out ends the white-out, and the death that ends the other gameplay fade releases the runtime.
+        RunningGameplayFade whiteOut = live.FadeOut.Running ??
+            live.FadeOut.Begin(RgbColor.White, TimeUpDefinitions.WhiteOutParts, GameplayFadeSpares.Nothing);
+        EnterTimeUp(new TimeUpGameSequence.Stage.WhiteningOut(whiteOut));
     }
-    /// <summary>Starts a pause fade from <paramref name="initialBrightness"/> with both fade words reloaded.</summary>
-    internal void BeginPauseFade(int initialBrightness)
+    /// <summary>
+    /// Enters the death sequence's final black-out already black, as both time-up endings do. Its fade-out finds no
+    /// brightness left, so that update opens the game-over menu.
+    /// </summary>
+    internal void BeginBlackDeathBlackOut()
     {
-        PauseBrightness = initialBrightness;
-        screenFade.Reload();
+        DeathFade.Restart(DisplayBrightness.Black, 0);
+        EnterDeath(DeathGameSequence.Stage.Stateless.FinalBlackOut);
+        display.PublishBlack();
+    }
+    /// <summary>Sets the screen's brightness on the published frame and retains it for pause fades.</summary>
+    internal void SetDisplayBrightness(DisplayBrightness brightness)
+    {
+        // Pause entry fades from the last level the screen was shown at.
+        screenFade.Show(brightness);
+        display.SetBrightness(brightness);
+    }
+    /// <summary>
+    /// Starts a pause fade from <paramref name="initialBrightness"/>, waiting the pause fades' wait before each step
+    /// (<see cref="PauseFadeTiming.WaitBeforeEachStep"/>).
+    /// </summary>
+    internal void BeginPauseFade(DisplayBrightness initialBrightness)
+    {
+        screenFade.Restart(initialBrightness, PauseFadeTiming.WaitBeforeEachStep);
     }
     /// <summary>Allocates and binds the gameplay owner without selecting a room.</summary>
-    /// <param name="purpose">Whether the runtime plays a selected game, which takes the host and menu options, or an attract demo.</param>
-    [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(runtime))]
-    internal void CreateGameplayRuntime(GameplayRuntimePurpose purpose)
+    /// <param name="purpose">Whether the runtime plays a selected game, which takes the assists and menu options, or an attract demo.</param>
+    /// <returns>The new runtime, which the session now holds.</returns>
+    internal SuperMetroidRuntime CreateGameplayRuntime(GameplayRuntimePurpose purpose)
     {
-        if (runtime is not null)
-            menuLayer1.RetainFrom(runtime);
+        runtime?.LeaveCameraFractions();
         bool attract = purpose == GameplayRuntimePurpose.AttractDemo;
-        runtime = GameplayRuntimeFactory.Create(new GameplayRuntimeStart
+        SuperMetroidRuntime created = GameplayRuntimeFactory.Create(new GameplayRuntimeStart
         {
             Purpose = purpose,
-            Overrides = ConfiguredOptions.RuntimeOverrides(attract),
-            Random = Random,
-            MainGameLoopCarry = bootMainLoopCarry,
-            Layer1 = menuLayer1,
+            Assists = attract ? GameplayAssists.None : Assists,
+            Carryover = new GameplaySessionCarryover
+            {
+                Clock = frameClock,
+                GameState = new SharedGameStateCarryover
+                {
+                    Random = Random,
+                    EarthquakeSoundDelay = earthquakeSoundDelay,
+                    StoredExploredMaps = storedExploredMaps,
+                },
+                Compatibility = new CompatibilityKeptAcrossGames
+                {
+                    UnauthoredBoostCadence = unauthoredBoostCadence,
+                    SaveChoiceInput = saveChoiceInput,
+                    MessageBoxPauses = messageBoxPauses,
+                    CameraFractions = cameraFractions,
+                },
+                Audio = audio,
+            },
             Artwork = Artwork,
-            Clock = frameClock,
-            Mode7QueueResidue = mode7QueueResidue,
             // Attract scripts retain the default controls and options of their private runtime.
-            Selected = attract ? null : ChosenOptions ?? new SelectedGameplayOptions(false, ControllerBindings.Default, false, false),
+            Selected = attract ? null : OptionsChoice.StartingOptions,
         });
+        runtime = created;
+        return created;
     }
     /// <summary>Applies live menu controller and gameplay choices to a newly created runtime.</summary>
-    internal void ApplySelectedGameOptions()
+    /// <param name="selected">The runtime of the selected game.</param>
+    internal void ApplySelectedGameOptions(SuperMetroidRuntime selected)
     {
+        Ensure.NotNull(selected);
         // Live edits in options take precedence over the snapshot loaded at file select.
-        if (ChosenOptions is not { } options) return;
-        GameplayRuntime.Options.ControllerBindings = options.ControllerBindings;
-        GameplayRuntime.Options.MoonwalkEnabled = options.MoonwalkEnabled;
-        GameplayRuntime.Options.IconCancelEnabled = options.IconCancelEnabled;
+        if (OptionsChoice is not ChosenGameplayOptions { Options: var options }) return;
+        selected.Options.ControllerBindings = options.ControllerBindings;
+        selected.Options.MoonwalkEnabled = options.MoonwalkEnabled;
+        selected.Options.IconCancelEnabled = options.IconCancelEnabled;
     }
     /// <summary>
     /// Shared saved-game HUD construction for playable and cinematic checkpoints.
-    /// The saved inventory supplies counters/icons; native initialization clears
+    /// The saved inventory supplies counters/icons; loading the game clears
     /// the persisted HUD selection before the first live gameplay update.
     /// </summary>
-    internal void InitializeSelectedGameHud(SuperMetroidSaveSlot slot) =>
-        GameplayRuntime.HudSetup.InitializeHud(new HudSnapshot(
-            slot.Health,
-            slot.MaxHealth,
-            slot.Missiles,
-            slot.MaxMissiles,
-            slot.SuperMissiles,
-            slot.MaxSuperMissiles,
-            slot.PowerBombs,
-            slot.MaxPowerBombs,
-            slot.EquippedItems,
-            // $91:E00D clears selection before $80:9A79 builds the visible HUD.
-            SelectedItem: 0,
-            slot.ReserveEnergy,
-            slot.ReserveMode));
+    /// <param name="slot">The save the game loads.</param>
+    /// <param name="selected">The runtime of the selected game.</param>
+    internal static void InitializeSelectedGameHud(SuperMetroidSaveSlot slot, SuperMetroidRuntime selected) =>
+        Ensure.NotNull(selected).HudSetup.InitializeHud(SavedGameHud(slot));
+
+    /// <summary>
+    /// The HUD a saved game shows (#2557): the saved game's counters, equipment and reserve, with the selection cleared, as loading
+    /// clears it before the visible HUD is built.
+    /// </summary>
+    private static HudSnapshot SavedGameHud(SuperMetroidSaveSlot slot) => new(
+        slot.Inventory.Health,
+        slot.Inventory.MaxHealth,
+        slot.Inventory.Missiles,
+        slot.Inventory.MaxMissiles,
+        slot.Inventory.SuperMissiles,
+        slot.Inventory.MaxSuperMissiles,
+        slot.Inventory.PowerBombs,
+        slot.Inventory.MaxPowerBombs,
+        slot.Inventory.EquippedItems,
+        SelectedItem: HudItem.Beam,
+        slot.Inventory.ReserveEnergy,
+        slot.Inventory.ReserveMode);
+
+    /// <summary>Shows <paramref name="hud"/> as a game starts and publishes the frame shown while the game loads.</summary>
+    private static void ShowLoadingHud(SuperMetroidRuntime selected, HudSnapshot hud)
+    {
+        selected.HudSetup.InitializeHud(hud);
+        selected.FrameBoundary.PublishWhileLoading();
+    }
+
+    /// <summary>Loads the Ceres elevator room and sets Samus up at its start (#2557), returning her.</summary>
+    private static SamusState LoadCeresElevator(SuperMetroidRuntime selected)
+    {
+        selected.RoomLoader.InitializeCeresStartSamus(selected.RoomLoader.InitializeStartingCeresRoom());
+        return selected.Player.Samus;
+    }
+
+    /// <summary>Gives Samus, her inventory restored, the session's loadout and selects her beam.</summary>
+    private static void EquipRestoredSamus(SuperMetroidRuntime selected, SamusState samus)
+    {
+        selected.Assists.GrantLoadoutToRestoredSamus(samus);
+        samus.SelectBeam();
+    }
+
+    /// <summary>Saves the Ceres elevator arrival's automatic checkpoint to the selected slot and reports the saves changed.</summary>
+    private void SaveCeresArrival(SuperMetroidRuntime selected)
+    {
+        AutomaticCheckpointSaver.SaveCeresArrival(saves, selected, SelectedSaveSlot);
+        RaiseSavesChanged();
+    }
     /// <summary>Builds fresh Ceres or saved-game runtime state, including the selected HUD and room.</summary>
     internal bool SetupSelectedGame()
     {
-        CreateGameplayRuntime(GameplayRuntimePurpose.SelectedGame);
+        SuperMetroidRuntime selected = CreateGameplayRuntime(GameplayRuntimePurpose.SelectedGame);
 
-        if (spacetimeIntroRestartSlot is { } restartSlot)
+        if (selectedStart is SelectedGameStart.SpacetimeRestart { Slot: var restartSlot })
         {
-            // The cart loaded the old inventory before $82:EEB4 selected the intro. Ceres
+            // The game loaded the old inventory before the intro was selected. Ceres
             // setup then starts from fresh progression while retaining equipment and other
             // resources. The flashback specifically replaces and then clears Missiles.
-            runtime.HudSetup.InitializeHud(new HudSnapshot(
-                Health: restartSlot.Health,
-                MaxHealth: restartSlot.MaxHealth,
-                Missiles: 0,
-                MaxMissiles: 0,
-                SuperMissiles: restartSlot.SuperMissiles,
-                MaxSuperMissiles: restartSlot.MaxSuperMissiles,
-                PowerBombs: restartSlot.PowerBombs,
-                MaxPowerBombs: restartSlot.MaxPowerBombs,
-                EquippedItems: restartSlot.EquippedItems,
-                SelectedItem: 0,
-                ReserveHealth: restartSlot.ReserveEnergy,
-                ReserveMode: restartSlot.ReserveMode));
-            runtime.FrameBoundary.PublishForcedBlankTransfers();
-            runtime.RoomLoader.InitializeStartingCeresRoom();
-            runtime.RoomLoader.InitializeCeresStartSamus();
-            SamusState restartedSamus = runtime.Player.Samus
-                ?? throw new InvalidOperationException(
-                    "SpaceTime restart did not create the Ceres Samus state.");
+            ShowLoadingHud(selected, SavedGameHud(restartSlot) with { Missiles = 0, MaxMissiles = 0 });
+            SamusState restartedSamus = LoadCeresElevator(selected);
             RestoreSpacetimeRestartInventory(restartedSamus, restartSlot);
-            runtime.Tester.ApplyTesterInventory(target: TesterInventoryTarget.RestoredInventory);
-            restartedSamus.SelectedHudItem = HudItem.Beam;
-            restartedSamus.AutoCancelHudItemIndex = HudItem.Beam;
-            AutomaticCheckpointSaver.SaveCeresArrival(saves, runtime, SelectedSaveSlot);
-            RaiseSaveRamChanged();
-            spacetimeIntroRestartSlot = null;
-            LoadingExistingSave = false;
+            EquipRestoredSamus(selected, restartedSamus);
+            SaveCeresArrival(selected);
+            selectedStart = new SelectedGameStart.NewFile();
             return true;
         }
 
-        if (LoadingExistingSave)
+        if (selectedStart is SelectedGameStart.SavedGame)
         {
-            SuperMetroidSaveSlot slot = saves.ReadSlot(SelectedSaveSlot)
-                ?? throw new InvalidDataException(
-                    $"Selected save slot {SelectedSaveSlot} became invalid during startup.");
-            InitializeSelectedGameHud(slot);
-            runtime.GameTime.Load(slot.GameTimeFrames, slot.GameTimeSeconds,
-                slot.GameTimeMinutes, slot.GameTimeHours);
-            runtime.FrameBoundary.PublishForcedBlankTransfers();
+            SuperMetroidSaveSlot slot = saves.ReadSavedSlot(SelectedSaveSlot);
+            ShowLoadingHud(selected, SavedGameHud(slot));
 
-            // Preserve the already-translated Ceres elevator entrance for its checkpoint.
-            // Every other station uses the general cartridge-backed loader below.
-            if (slot.StartupRoute == SaveLoadingGameState.CeresElevatorArrival)
+            // A Ceres elevator save starts with the Ceres elevator's arrival, as a new game does; every other station
+            // loads through the room loader below.
+            if (slot.StartupRoute == SaveStartupRoute.CeresElevatorArrival)
             {
-                // Room selection and actors must see the restored mirror, not a
-                // fresh runtime followed by an after-the-fact progression overwrite.
-                runtime.RoomLoader.RestoreSavedPlayerState(slot, ConfiguredOptions.ResetBossesOnLoad);
-                runtime.RoomLoader.InitializeStartingCeresRoom();
-                runtime.RoomLoader.InitializeCeresStartSamus();
-                slot.ApplyTo(runtime.Player.Samus ?? throw new InvalidOperationException(
-                    "Ceres initialization did not create Samus."));
-                runtime.Tester.ApplyTesterInventory(target: TesterInventoryTarget.RestoredInventory);
-                runtime.Player.Samus.SelectedHudItem = HudItem.Beam;
-                runtime.Player.Samus.AutoCancelHudItemIndex = HudItem.Beam;
-                ApplySelectedGameOptions();
+                // The save's progress is restored before the room loads, so the room's state and its enemies see it.
+                selected.RoomLoader.RestoreSavedPlayerState(slot);
+                SamusState ceresSamus = LoadCeresElevator(selected);
+                slot.ApplyTo(ceresSamus);
+                EquipRestoredSamus(selected, ceresSamus);
+                ApplySelectedGameOptions(selected);
                 return true;
             }
 
-            runtime.RoomLoader.InitializeSavedGame(slot, ConfiguredOptions.ResetBossesOnLoad);
-            // File selection loaded the saved options before the options menu ran.
-            // InitializeSavedGame also serves direct diagnostic loads, so it restores
-            // those fields itself. At this frontend boundary, the player's live edits
-            // take precedence over that original snapshot, just like cartridge WRAM.
-            ApplySelectedGameOptions();
-            CartridgeRoomState loadedState = runtime.Room.ActiveRoom?.State
-                ?? throw new InvalidOperationException(
-                    "Saved-game appearance started without an active room state.");
-            // `$92:ED24` starts appearance track one after 14 frames and, on its fifth
-            // call, schedules the room track 360 frames later. Mark this room state as
-            // already handled so the generic room-change collector cannot overwrite the
-            // fanfare with an immediate track request.
-            // Loading from file select still has the title's SPC song data installed.
-            // Preserve the appearance track sequence, but upload the room's bank first
-            // just as ordinary room loading does; track numbers alone are bank-local.
-            audio.QueueRoomMusicData(loadedState.MusicDataIndex);
-            audio.QueueMusicDelayed(MusicCommand.SelectTrack(1), MusicCommandDelay.FromDelayedYArgument(14));
-            audio.QueueMusicDelayed(
-                MusicCommand.SelectTrackOrStop(loadedState.MusicTrackIndex),
-                MusicCommandDelay.FromDelayedYArgument(360 + 5));
+            RoomScope loaded = selected.RoomLoader.InitializeSavedGame(slot);
+            // Loading the save restores the controls and options it holds; the choices the player has made in the
+            // options menu since replace them, as the game keeps them live.
+            ApplySelectedGameOptions(selected);
+            RoomStateSettings loadedState = loaded.Room.State;
+            // Samus's appearance starts her fanfare and then the room's track behind it
+            // (SavedGameAppearanceMusicDefinitions). This room state is marked as already handled, so the room's
+            // change of music does not replace the fanfare with the room's track at once.
+            // Loading from file select still has the title's music data set loaded.
+            // The appearance tracks still play in their order, but the room's data set loads first,
+            // just as ordinary room loading does; a set's own songs belong to that data set.
+            audio.QueueRoomMusicData(loadedState.Music.DataSet);
+            audio.ScheduleMusic(MusicRequest.SelectTrack(MusicTrack.SamusFanfare), SavedGameAppearanceMusicDefinitions.FanfareDelay);
+            audio.ScheduleRoomTrack(
+                loadedState.Music.Track,
+                SavedGameAppearanceMusicDefinitions.RoomTrackDelay);
             LastAudioRoomState = loadedState;
             return false;
         }
 
-        // Native new-game loading first publishes the standard HUD/OBJ transfer, then
-        // loads the area-six station-zero room and finally runs SamusCode_08. This is the
-        // same cartridge-backed sequence used by the room diagnostic; there is no host
-        // terrain image, hand-placed Samus, or alternate playable-only initialization.
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
-        runtime.FrameBoundary.PublishForcedBlankTransfers();
-        runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        // CinematicFunction_Intro_Func73 at `$8B:C100` publishes area six/station zero
-        // and calls the ordinary `$81:8000` saver immediately before state $1F. Both the
+        // A new game first shows the standard HUD, then loads the Ceres elevator room and finally sets Samus up for the
+        // new game.
+        ShowLoadingHud(selected, HudSnapshot.NewGame);
+        _ = LoadCeresElevator(selected);
+        // The intro's end publishes Ceres and its elevator checkpoint
+        // and saves immediately before the Ceres game state. Both the
         // full cinematic and host-configured skip converge here, so neither path can omit
         // the automatic checkpoint.
-        AutomaticCheckpointSaver.SaveCeresArrival(saves, runtime, SelectedSaveSlot);
-        RaiseSaveRamChanged();
+        SaveCeresArrival(selected);
         return true;
     }
     /// <summary>
-    /// Enters cartridge game state seven with a fully dark screen and the native two-frame
-    /// brightness cadence. A fresh Ceres game must execute complete gameplay/OAM frames in
-    /// this state before state $20 owns the elevator arrival; otherwise the level-data pad
-    /// is briefly visible before its bank-$86 concealer reaches displayed OAM.
+    /// Enters the fade-in game state with a fully dark screen and the fade-in's brightness cadence
+    /// (<see cref="GameplayFadeDefinitions.FadeInWaitBeforeEachStep"/>). A fresh Ceres game must execute complete gameplay frames in
+    /// this state before the Ceres elevator state owns the elevator arrival; otherwise the level-data pad
+    /// is briefly visible before its concealing enemy projectile is drawn.
     /// </summary>
     internal void BeginGameplayFadeIn(GameplayFadeTarget target)
     {
-        GameplayFadeIn.Start(0, 1);
-        GameplayFadeLeadsToCeresArrival = target == GameplayFadeTarget.CeresArrival;
-        GameState = SuperMetroidGameState.MainGameplayFadeIn;
+        GameplayFadeIn.Restart(DisplayBrightness.Black, GameplayFadeDefinitions.FadeInWaitBeforeEachStep);
+        GameplayFadeTarget = target;
+        Enter(Phases.GameplayFadeIn);
     }
     /// <summary>
-    /// <c>$82:8106</c> ends the fade-in by selecting state seven, which then enters state eight; the Ceres arrival is
-    /// ordinary gameplay with Samus locked. HandleFadingIn wrote $51 = $0F this frame; the level is published before it
-    /// rises, so the register is recorded directly.
+    /// The end of the fade-in selects the next state, which then enters main gameplay; the Ceres arrival is
+    /// ordinary gameplay with Samus locked. The fade-in wrote full brightness this frame; the level is published before it
+    /// rises, so the brightness is recorded directly.
     /// </summary>
     internal void FinishGameplayFadeIn()
     {
-        GameState = SuperMetroidGameState.MainGameplay;
-        GameplayFadeLeadsToCeresArrival = false;
-        screenFade.Clear();
+        Enter(Phases.MainGameplay);
+        GameplayFadeTarget = GameplayFadeTarget.Gameplay;
+        screenFade.StepEvery(GameplayFadeDefinitions.MainGameplayUpdatesPerStep);
         RecordFullBrightness();
     }
-    /// <summary>Persists the automatic Landing Site checkpoint after the gunship lands.</summary>
-    internal void HandleGunshipLandingSave()
+    /// <summary>
+    /// Writes the save an update's closing message box completed at a save station or the gunship (#2514) to the selected
+    /// slot, after the update, as the session owns the slot.
+    /// </summary>
+    /// <param name="outcome">The update's outcome, which carries the save it completed, if any.</param>
+    /// <param name="outcome">What the update completed.</param>
+    /// <param name="saved">The runtime whose update completed the save.</param>
+    internal void WriteCompletedSave(RuntimeFrameOutcome outcome, SuperMetroidRuntime saved)
     {
-        if (runtime is null ||
-            !AutomaticCheckpointSaver.TrySaveGunshipLanding(saves, runtime, SelectedSaveSlot))
+        Ensure.NotNull(saved);
+        if (outcome.CompletedSave is not { } save)
             return;
-        RaiseSaveRamChanged();
+        saves.SaveSlot(SelectedSaveSlot, saved.SaveSnapshotAt(save.Station));
+        RaiseSavesChanged();
+    }
+    /// <summary>Persists the automatic Landing Site checkpoint after the gunship lands.</summary>
+    /// <param name="live">The gameplay whose update may have completed the gunship's landing.</param>
+    internal void HandleGunshipLandingSave(LoadedGameplay live)
+    {
+        Ensure.NotNull(live);
+        if (!AutomaticCheckpointSaver.TrySaveGunshipLanding(saves, live.Runtime, live.Room, SelectedSaveSlot))
+            return;
+        RaiseSavesChanged();
     }
     /// <summary>Where the attract demos are.</summary>
     internal AttractDemoSchedule Demo { get; } = new();
-    /// <summary>Unlocks the fourth demo set only after a valid completed-game save exists.</summary>
-    internal int AvailableDemoSetCount() => bootDemoSetCount;
-    /// <summary>The NMI waits the current loading dispatch still owes.</summary>
+    /// <summary>The demo sets the title cycles through, fixed at boot: the completion set plays only after a valid completed-game save exists.</summary>
+    internal IReadOnlyList<AttractDemoSet> DemoPlaylist { get; }
+    /// <summary>The waiting updates the current game load still owes.</summary>
     internal GameLoadingWait GameLoading { get; } = new();
     /// <summary>
-    /// The loading state state six branches on (<c>SRAMMirror_LoadingGameState</c>): a save continued
-    /// from the file-select map, or the Ceres destruction's Zebes landing.
-    /// </summary>
-    internal SaveLoadingGameState StateSixLoadingRoute { get; private set; }
-    /// <summary>Selects the branch state six loads by.</summary>
-    internal void RouteLoading(SaveLoadingGameState route) => StateSixLoadingRoute = route;
-    /// <summary>
-    /// True when the next update is an NMI continuation inside the loading dispatch rather
-    /// than a new main-loop dispatch, so the main loop's RNG call is absent.
+    /// True while the load waits out frames of the display: the next update continues that wait instead of starting a new
+    /// update of the loading phase (<see cref="DisplayFrameWaitContinuation"/>).
     /// </summary>
     internal bool ResumesGameLoadingWait => GameLoading.Resumes;
     /// <summary>The downward elevator's wait before destination loading resumes.</summary>
     internal DownwardsElevatorWait DownwardsElevator { get; } = new();
-    /// <summary>The session's random-number word, which the frontend and every gameplay runtime share.</summary>
-    internal CartridgeRandom Random { get; }
-    /// <summary>A soft reset clears bank $7E, discarding every gameplay owner; the menu owners keep the RNG and NMI counters.</summary>
+    /// <summary>The session's random number generator, which the frontend and every gameplay runtime share.</summary>
+    internal SharedRandom Random { get; }
+    /// <summary>A soft reset discards every gameplay owner; the menu owners keep the random generator and the frame clock.</summary>
     internal void DiscardRuntime() => runtime = null;
-    /// <summary>Transfers the layer-one position back to the frontend before dropping gameplay state.</summary>
+    /// <summary>Transfers the camera position back to the frontend before dropping gameplay state.</summary>
     internal void ReleaseRuntime()
     {
         // File-map selection may release when no runtime was ever created.
-        if (runtime is not null)
-            menuLayer1.RetainFrom(runtime);
+        runtime?.LeaveCameraFractions();
         runtime = null;
     }
 
     /// <summary>
-    /// Applies the inventory that remains live across a SpaceTime-triggered intro. Native
-    /// $8B:A395 temporarily replaces both missile words for the Mother Brain flashback and
-    /// $8B:B76C clears them afterward; no equivalent stores touch Super Missiles or Power
+    /// Applies the inventory that remains live across a Spacetime-triggered intro. The
+    /// Mother Brain flashback temporarily replaces both missile counts and
+    /// the intro clears them afterward; nothing touches Super Missiles or Power
     /// Bombs. The frontend cinematic uses isolated actor state, so its gameplay consequence
     /// is made explicit at the shared Ceres handoff.
     /// </summary>
-    internal static void RestoreSpacetimeRestartInventory(
+    private static void RestoreSpacetimeRestartInventory(
         SamusState samus,
         SuperMetroidSaveSlot slot)
     {

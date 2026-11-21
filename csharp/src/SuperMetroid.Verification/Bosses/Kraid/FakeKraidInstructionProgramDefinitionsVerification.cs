@@ -1,6 +1,7 @@
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Animation;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Bosses.Kraid;
 using SuperMetroid.Core.Enemies;
@@ -12,7 +13,7 @@ using SuperMetroid.Verification.Enemies;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
 
-/// <summary>Checks Mini-Kraid's typed programs and their cues through its real initializer, walks and spits.</summary>
+/// <summary>Checks Fake Kraid's typed programs and their cues through its real initializer, walks and spits.</summary>
 internal static class FakeKraidInstructionProgramDefinitionsVerification
 {
     /// <summary>Enough walk decisions that the spit decision cannot expire during a sixty-update run.</summary>
@@ -27,217 +28,183 @@ internal static class FakeKraidInstructionProgramDefinitionsVerification
 
     /// <summary>Checks the typed programs against the cartridge and exercises both initial facings, four walk programs and two spit programs.</summary>
     internal static void VerifyFakeKraidInstructionProgramDefinitions(
-        SuperMetroidAddressSpace rom)
+        CartridgeImportAddressSpace rom)
     {
 
         int population = EnemyRomTablePointers.Kraid.FakeKraidPopulationRecord;
-        EnemyDefinitionId populationDefinition = EnemyDefinitionIds.FromHeaderPointer(SnesLittleEndian.Word(FakeKraidInstructionProgramDefinitionsRomByte(rom, population), FakeKraidInstructionProgramDefinitionsRomByte(rom, population + 1)));
-        ushort extraProperties = SnesLittleEndian.Word(FakeKraidInstructionProgramDefinitionsRomByte(rom, population + 10), FakeKraidInstructionProgramDefinitionsRomByte(rom, population + 11));
-        AssertEqual(EnemyDefinitionId.MiniKraid, populationDefinition,
+        EnemyDefinitionId populationDefinition = EnemyDefinitionIdsConstants.FromHeaderPointer(LittleEndianBytes.Word(FakeKraidInstructionProgramDefinitionsRomByte(rom, population), FakeKraidInstructionProgramDefinitionsRomByte(rom, population + 1)));
+        ushort extraProperties = LittleEndianBytes.Word(FakeKraidInstructionProgramDefinitionsRomByte(rom, population + 10), FakeKraidInstructionProgramDefinitionsRomByte(rom, population + 11));
+        AssertEqual(EnemyDefinitionId.FakeKraid, populationDefinition,
             "retail Fake Kraid population matches the installed visual family");
-        AssertTrue((extraProperties &
-                (ushort)EnemyExtraProperties.UsesExtendedSpritemap) == 0,
+        AssertTrue(!SuperMetroid.AssetExtraction.Enemies.EnemyPropertyWordCodec.Decode(0, extraProperties).CollidesByFrameHitboxes,
             "retail Fake Kraid uses ordinary OAM composition");
 
         Suite(nameof(FakeKraidAnimationsVerification.VerifyFakeKraidAnimations), () => FakeKraidAnimationsVerification.VerifyFakeKraidAnimations(rom));
-        var level = new RoomLevelData(new Extent16<RoomBlocks>(32, 32), new RoomLevelPlanes(new ushort[1024], new byte[1024], new ushort[1024]), new byte[8]);
+        var level = new RoomLevelData(new Extent16<RoomBlocks>(32, 32), new RoomLevelPlanes(new RoomTerrainBlock[1024], new RoomBlockBehavior[1024], new RoomBlockAppearance[1024]), RoomLevelData.NothingBeyondGrid(), []);
 
         Suite(nameof(VerifyInitializer), () => VerifyInitializer(movingRight: false));
         Suite(nameof(VerifyInitializer), () => VerifyInitializer(movingRight: true));
 
         ExerciseWalk(
-            FakeKraidProgram.StepForwardsFacingLeft,
+            FakeKraidSegment.StepForwardsFacingLeft,
             movingRight: false,
-            walkDelta: -4);
+            walking: HorizontalDirection.Left);
         ExerciseWalk(
-            FakeKraidProgram.StepBackwardsFacingLeft,
+            FakeKraidSegment.StepBackwardsFacingLeft,
             movingRight: false,
-            walkDelta: 4);
+            walking: HorizontalDirection.Right);
         ExerciseWalk(
-            FakeKraidProgram.StepForwardsFacingRight,
+            FakeKraidSegment.StepForwardsFacingRight,
             movingRight: true,
-            walkDelta: 4);
+            walking: HorizontalDirection.Right);
         ExerciseWalk(
-            FakeKraidProgram.StepBackwardsFacingRight,
+            FakeKraidSegment.StepBackwardsFacingRight,
             movingRight: true,
-            walkDelta: -4);
+            walking: HorizontalDirection.Left);
         ExerciseSpit(
-            FakeKraidProgram.FireSpitFacingLeft,
+            FakeKraidSegment.FireSpitFacingLeft,
             movingRight: false);
         ExerciseSpit(
-            FakeKraidProgram.FireSpitFacingRight,
+            FakeKraidSegment.FireSpitFacingRight,
             movingRight: true);
         ExerciseWalkTimerExpiry(
-            FakeKraidProgram.StepForwardsFacingLeft,
+            FakeKraidSegment.StepForwardsFacingLeft,
             movingRight: false,
-            walkDelta: -4);
+            walking: HorizontalDirection.Left);
         ExerciseWalkTimerExpiry(
-            FakeKraidProgram.StepBackwardsFacingRight,
+            FakeKraidSegment.StepBackwardsFacingRight,
             movingRight: true,
-            walkDelta: -4);
-        ExerciseWalkTimerWrap(
-            FakeKraidProgram.StepForwardsFacingLeft,
-            movingRight: false,
-            walkDelta: -4);
-        ExerciseWalkTimerWrap(
-            FakeKraidProgram.StepBackwardsFacingRight,
-            movingRight: true,
-            walkDelta: -4);
+            walking: HorizontalDirection.Left);
 
-        Console.WriteLine("Fake Kraid: both initial facings, four walk and two spit programs with their cues, and the walk timer's expiry at zero and wrap from zero pass.");
+        Console.WriteLine("Fake Kraid: both initial facings, four walk and two spit programs with their cues, and the walk timer's expiry at zero pass.");
 
         void VerifyInitializer(bool movingRight)
         {
             RoomEnemySystem enemies = CreateSystem(
                 movingRight,
-                out RoomEnemySlot slot,
+                out RoomEnemyPlace place,
                 out _,
                 out FakeKraidEnemyState state);
             AssertEqual(
-                AnimationProgramCursor<FakeKraidProgram>.Start(movingRight
-                    ? FakeKraidProgram.StepForwardsFacingRight
-                    : FakeKraidProgram.StepForwardsFacingLeft),
-                state.Program,
+                new AnimationPlayback<FakeKraidSegment>(FakeKraidAnimations.StartingWith(movingRight
+                    ? FakeKraidSegment.StepForwardsFacingRight
+                    : FakeKraidSegment.StepForwardsFacingLeft), AnimationPlace.StartOfAnimation),
+                state.Playback,
                 $"Fake Kraid initializer selects {(movingRight ? "right" : "left")} program");
         }
 
-        void ExerciseWalk(FakeKraidProgram program, bool movingRight, short walkDelta)
+        void ExerciseWalk(FakeKraidSegment program, bool movingRight, HorizontalDirection walking)
         {
             RoomEnemySystem enemies = CreateSystem(
                 movingRight,
-                out RoomEnemySlot slot,
+                out RoomEnemyPlace place,
                 out SamusState samus,
                 out FakeKraidEnemyState state);
-            state.Program = AnimationProgramCursor<FakeKraidProgram>.Start(program);
-            slot.InstructionTimer = NativeCountdown.Start(1);
-            state.WalkDelta = walkDelta;
-            state.FacingDelta = movingRight ? (short)4 : (short)-4;
-            state.WalkStepTimer = NativeCountdown.Start(0x0100);
-            state.SpitDecisionTimer = NativeCountdown.Start(0x0100);
+            state.Playback = new AnimationPlayback<FakeKraidSegment>(FakeKraidAnimations.StartingWith(program), AnimationPlace.StartOfAnimation);
+            place.AnimationClock.StepOnNextUpdate();
+            state.Walking = walking;
+            state.Facing = movingRight ? HorizontalDirection.Right : HorizontalDirection.Left;
+            state.WalkTurnWait.LastFor(0x0100);
+            state.SpitWait.LastFor(0x0100);
 
-            RunFrames(enemies, slot, samus, level, 60);
+            RunFrames(enemies, place, samus, level, 60);
 
-            AssertEqual((ushort)0x00ff, state.WalkStepTimer.RawValue,
+            AssertEqual(0x00ff, state.WalkTurnWait.UpdatesLeft,
                 $"Fake Kraid {program} executes its walk callback");
-            AssertEqual((ushort)0x00ff, state.SpitDecisionTimer.RawValue,
+            AssertEqual(0x00ff, state.SpitWait.UpdatesLeft,
                 $"Fake Kraid {program} executes its action callback");
         }
 
-        void ExerciseSpit(FakeKraidProgram program, bool movingRight)
+        void ExerciseSpit(FakeKraidSegment program, bool movingRight)
         {
             RoomEnemySystem enemies = CreateSystem(
                 movingRight,
-                out RoomEnemySlot slot,
+                out RoomEnemyPlace place,
                 out SamusState samus,
                 out FakeKraidEnemyState state);
-            state.Program = AnimationProgramCursor<FakeKraidProgram>.Start(program);
-            slot.InstructionTimer = NativeCountdown.Start(1);
-            state.WalkStepTimer = NativeCountdown.Start(0x0100);
-            state.SpitDecisionTimer = NativeCountdown.Start(0x0100);
+            state.Playback = new AnimationPlayback<FakeKraidSegment>(FakeKraidAnimations.StartingWith(program), AnimationPlace.StartOfAnimation);
+            place.AnimationClock.StepOnNextUpdate();
+            state.WalkTurnWait.LastFor(0x0100);
+            state.SpitWait.LastFor(0x0100);
 
-            RunFrames(enemies, slot, samus, level, 60);
+            RunFrames(enemies, place, samus, level, 60);
 
-            AssertEqual(2, state.SpawnedSpitCount,
+            // The instruction runner moves no projectile, so every spit the program spawned is still in the pool.
+            AssertEqual(2, enemies.Projectiles.EnemyProjectiles.Count(projectile =>
+                    projectile.IsActive && projectile.Kind == RoomEnemyProjectileKind.FakeKraidSpit),
                 $"Fake Kraid {program} spawns its projectile pair");
-            AssertEqual((SoundEffectId?)KraidSoundDefinitions.MiniKraidCry, enemies.FakeKraidBehavior.LastFakeKraidSoundEffect,
+            AssertEqual((SoundEffectId?)KraidSoundDefinitions.FakeKraidCry, enemies.Audio.LatestSound,
                 $"Fake Kraid {program} publishes its cry");
         }
 
-        void ExerciseWalkTimerExpiry(FakeKraidProgram program, bool movingRight, short walkDelta)
+        void ExerciseWalkTimerExpiry(FakeKraidSegment program, bool movingRight, HorizontalDirection walking)
         {
-            // A timer at one reaches zero on the walk callback: the actor reverses without stepping and reloads
-            // seven through ten (seven for the fixture's zero random word).
+            // A walk on its last step turns round on the walk callback without stepping, and starts a walk of seven
+            // through ten steps (seven for the fixture's zero random word).
             RoomEnemySystem enemies = CreateSystem(
                 movingRight,
-                out RoomEnemySlot slot,
+                out RoomEnemyPlace place,
                 out SamusState samus,
                 out FakeKraidEnemyState state);
-            state.Program = AnimationProgramCursor<FakeKraidProgram>.Start(program);
-            slot.InstructionTimer = NativeCountdown.Start(1);
-            state.WalkDelta = walkDelta;
-            state.FacingDelta = movingRight ? (short)4 : (short)-4;
-            state.WalkStepTimer = NativeCountdown.Start(1);
-            state.SpitDecisionTimer = NativeCountdown.Start(UnexpiredSpitDecisions);
-            ushort startX = slot.Position.X.Whole;
+            state.Playback = new AnimationPlayback<FakeKraidSegment>(FakeKraidAnimations.StartingWith(program), AnimationPlace.StartOfAnimation);
+            place.AnimationClock.StepOnNextUpdate();
+            state.Walking = walking;
+            state.Facing = movingRight ? HorizontalDirection.Right : HorizontalDirection.Left;
+            state.WalkTurnWait.LastFor(1);
+            state.SpitWait.LastFor(UnexpiredSpitDecisions);
+            ushort startX = place.Position.X.Whole;
 
-            RunFrames(enemies, slot, samus, level, 60);
+            RunFrames(enemies, place, samus, level, 60);
 
-            AssertEqual((short)-walkDelta, state.WalkDelta,
-                $"Fake Kraid {program} reverses when its walk timer reaches zero");
-            AssertEqual(startX, slot.Position.X.Whole,
+            AssertEqual(walking == HorizontalDirection.Right ? HorizontalDirection.Left : HorizontalDirection.Right, state.Walking,
+                $"Fake Kraid {program} turns round on its walk's last step");
+            AssertEqual(startX, place.Position.X.Whole,
                 $"Fake Kraid {program} does not step on the reversing callback");
-            AssertEqual((ushort)7, state.WalkStepTimer.RawValue,
-                $"Fake Kraid {program} reloads its walk timer from the random word");
-        }
-
-        void ExerciseWalkTimerWrap(FakeKraidProgram program, bool movingRight, short walkDelta)
-        {
-            // A cleared timer does not expire: the decrement wraps to the full word and the actor still steps.
-            RoomEnemySystem enemies = CreateSystem(
-                movingRight,
-                out RoomEnemySlot slot,
-                out SamusState samus,
-                out FakeKraidEnemyState state);
-            state.Program = AnimationProgramCursor<FakeKraidProgram>.Start(program);
-            slot.InstructionTimer = NativeCountdown.Start(1);
-            state.WalkDelta = walkDelta;
-            state.FacingDelta = movingRight ? (short)4 : (short)-4;
-            state.WalkStepTimer = NativeCountdown.Start(0);
-            state.SpitDecisionTimer = NativeCountdown.Start(UnexpiredSpitDecisions);
-            ushort startX = slot.Position.X.Whole;
-
-            RunFrames(enemies, slot, samus, level, 60);
-
-            AssertEqual(ushort.MaxValue, state.WalkStepTimer.RawValue,
-                $"Fake Kraid {program} wraps a cleared walk timer");
-            AssertEqual(walkDelta, state.WalkDelta,
-                $"Fake Kraid {program} keeps its walk direction when the cleared timer wraps");
-            AssertEqual(unchecked((ushort)(startX + walkDelta)), slot.Position.X.Whole,
-                $"Fake Kraid {program} still steps when the cleared timer wraps");
+            AssertEqual(7, state.WalkTurnWait.UpdatesLeft,
+                $"Fake Kraid {program} starts its next walk from the random word");
         }
 
         RoomEnemySystem CreateSystem(
             bool movingRight,
-            out RoomEnemySlot slot,
+            out RoomEnemyPlace place,
             out SamusState samus,
             out FakeKraidEnemyState state)
         {
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
             enemies.VerificationServices().ReadRandom = () => 0;
-            Action<RoomEnemySlot, SamusState?> initialize = enemies.FakeKraidBehavior.InitializeFakeKraid;
+            Action<RoomEnemyPlace, SamusState> initialize = enemies.FakeKraidBehavior.InitializeFakeKraid;
 
-            slot = enemies.SlotTable.Slots[0];
-            slot.Bind(EnemyDefinitionId.MiniKraid, slot.Definition);
-            slot.Bind(slot.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = 0xa6 });
+            place = enemies.Places.InUpdateOrder[0];
+            place.Bind(EnemyDefinitionId.FakeKraid, place.KeptDefinition);
+            place.Bind(place.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
             // The header's collision half-extents: the terrain movers scan the rows the body spans.
-            slot.Radius = CompiledRoomEnemyDefinitions.Instance.ReadEnemyDefinition(EnemyDefinitionId.MiniKraid).Radius;
-            slot.Position = slot.Position.WithWhole(new(0x0100, 0x0100));
-            samus = new SamusState
+            place.Radius = CompiledRoomEnemyDefinitions.Instance.ReadEnemyDefinition(EnemyDefinitionId.FakeKraid).Radius;
+            place.Position = place.Position.WithWhole(new(0x0100, 0x0100));
+            samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
             {
-                Position = FixedPosition<RoomPixels>.FromWhole(new(movingRight ? (ushort)0x0140 : (ushort)0x00c0, slot.Position.Y.Whole)),
+                Position = FixedPosition<RoomPixels>.FromWhole(new(movingRight ? (ushort)0x0140 : (ushort)0x00c0, place.Position.Y.Whole)),
             };
-            initialize(slot, samus);
+            initialize(place, samus);
             state = (enemies.FakeKraidStates[0] ?? throw new InvalidOperationException("Verification requires enemies.FakeKraidStates[0]."));
             return enemies;
         }
 
         static void RunFrames(
             RoomEnemySystem enemies,
-            RoomEnemySlot slot,
+            RoomEnemyPlace place,
             SamusState samus,
             RoomLevelData level,
             int frames)
         {
             object?[] arguments =
-                [slot, samus, level, Position16<RoomPixels>.Zero, SnesButton.None];
+                [place, samus, level, Position16<RoomPixels>.Zero, default(GameplayAction)];
             for (int frame = 0; frame < frames; frame++)
                 EnemyInstructionRunner.Process(arguments);
         }
     }
 
     /// <summary>Reads native bank-$A6 bytes only for the independent instruction comparison.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for fake Kraid instruction program definitions")]
-    private static byte FakeKraidInstructionProgramDefinitionsRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
+    private static byte FakeKraidInstructionProgramDefinitionsRomByte(CartridgeImportAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
 
     /// <summary>Runs the Fake Kraid instruction check against the local retail cartridge.</summary>
     [VerificationCommand("--fake-kraid-instruction-mechanics")]

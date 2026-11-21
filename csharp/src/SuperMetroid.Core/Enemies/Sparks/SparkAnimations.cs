@@ -1,85 +1,75 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using K = SuperMetroid.Core.Enemies.Sparks.SparkCueKind;
-using P = SuperMetroid.Core.Enemies.Sparks.SparkProgram;
-using SuperMetroid.Core.Enemies.Sparks.Artwork;
+using P = SuperMetroid.Core.Enemies.Sparks.SparkSegment;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Sparks;
 
 /// <summary>
-/// The Wrecked Ship Spark's flicker, active and emitter animations as typed programs (#641), in place of their bank-$A8 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="SparkFrame"/> pose and each callback becomes a <see cref="SparkCue"/> with its typed operands.
+/// The Wrecked Ship Spark's flicker, active and emitter animations (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and each cue is a <see cref="SparkCue"/> naming what it does.
 /// </summary>
 internal static class SparkAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<SparkProgram, SparkFrame, SparkCue> Programs { get; } = new(
-        new Dictionary<SparkProgram, AnimationProgramStep<SparkProgram, SparkFrame, SparkCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<SparkSegment, EnemyFrameId, SparkCue> Segments { get; } = new(
+        new Dictionary<SparkSegment, AnimationBeat<EnemyFrameId, SparkCue>[]>
     {
         [P.FlickerOn] =
         [
             Cue(new(K.BecomeTangible)),
-            Show(5, 1),
-            Show(0, 2),
-            Show(5, 1),
-            Show(0, 2),
-            Show(6, 1),
-            Show(0, 2),
-            Show(6, 1),
-            Show(0, 1),
-            Show(7, 2),
-            Show(8, 2),
-            FallInto(P.Active),
+            Show(EnemyFrameId.SparkLargeCross, 1),
+            Show(EnemyFrameId.PointAtOrigin, 2),
+            Show(EnemyFrameId.SparkLargeCross, 1),
+            Show(EnemyFrameId.PointAtOrigin, 2),
+            Show(EnemyFrameId.SparkLargeSlant, 1),
+            Show(EnemyFrameId.PointAtOrigin, 2),
+            Show(EnemyFrameId.SparkLargeSlant, 1),
+            Show(EnemyFrameId.PointAtOrigin, 1),
+            Show(EnemyFrameId.SparkLargeCrossScattering, 2),
+            Show(EnemyFrameId.SparkLargeSlantScattering, 2),
         ],
         [P.Active] =
         [
-            Show(1, 3),
-            Show(2, 3),
-            Show(3, 3),
-            Show(4, 3),
-            GoTo(P.Active),
+            Show(EnemyFrameId.SparkSmallCross, 3),
+            Show(EnemyFrameId.SparkSmallSlantTrailing, 3),
+            Show(EnemyFrameId.SparkSmallCrossTrailing, 3),
+            Show(EnemyFrameId.SparkSmallSlantTrailingFar, 3),
         ],
         [P.FlickerOut] =
         [
-            Show(5, 1),
-            Show(5, 1),
-            Show(6, 1),
-            Show(6, 1),
-            Show(7, 1),
-            Show(0, 1),
-            Show(7, 1),
-            Show(0, 1),
+            Show(EnemyFrameId.SparkLargeCross, 2),
+            Show(EnemyFrameId.SparkLargeSlant, 2),
+            Show(EnemyFrameId.SparkLargeCrossScattering, 1),
+            Show(EnemyFrameId.PointAtOrigin, 1),
+            Show(EnemyFrameId.SparkLargeCrossScattering, 1),
+            Show(EnemyFrameId.PointAtOrigin, 1),
             Cue(new(K.BecomeIntangible)),
-            Hold,
         ],
         [P.Emitter] =
         [
-            Show(5, 3),
-            Show(6, 3),
-            Show(7, 3),
-            Show(8, 3),
-            GoTo(P.Emitter),
+            Show(EnemyFrameId.SparkLargeCross, 3),
+            Show(EnemyFrameId.SparkLargeSlant, 3),
+            Show(EnemyFrameId.SparkLargeCrossScattering, 3),
+            Show(EnemyFrameId.SparkLargeSlantScattering, 3),
         ],
     });
 
-    /// <summary>The spritemaps <paramref name="programs"/> show, in authored order with repeats.</summary>
-    internal static IEnumerable<ushort> Spritemaps(params SparkProgram[] programs) =>
-        programs.SelectMany(program => Programs.Steps(program))
-            .OfType<AnimationProgramStep<P, SparkFrame, SparkCue>.ShowStep>()
-            .Select(step => SparkFrameDefinitions.Spritemap(step.Frame));
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    private static Dictionary<SparkSegment, Animation<SparkSegment>> StartingAt { get; } = new Dictionary<SparkSegment, Animation<SparkSegment>>
+    {
+        [P.FlickerOn] = Animation<SparkSegment>.LeadingInto([Segments.Whole(P.FlickerOn)], [Segments.Whole(P.Active)]),
+        [P.Active] = Animation<SparkSegment>.Looping([Segments.Whole(P.Active)]),
+        [P.FlickerOut] = new([Segments.Whole(P.FlickerOut)], AnimationEnd.Holds),
+        [P.Emitter] = Animation<SparkSegment>.Looping([Segments.Whole(P.Emitter)]),
+    };
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<SparkProgram, SparkFrame, SparkCue> Show(int pose, int duration) => AnimationProgramStep<SparkProgram, SparkFrame, SparkCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<SparkSegment> StartingWith(SparkSegment segment) => StartingAt[segment];
+
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, SparkCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, SparkCue>.Frame(frame, duration);
 
     /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<SparkProgram, SparkFrame, SparkCue> Cue(SparkCue cue) => AnimationProgramStep<SparkProgram, SparkFrame, SparkCue>.Publish(cue);
-
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<SparkProgram, SparkFrame, SparkCue> GoTo(SparkProgram program) => AnimationProgramStep<SparkProgram, SparkFrame, SparkCue>.GoTo(program);
-
-    /// <summary>Runs on into <paramref name="program"/>, authored next.</summary>
-    private static AnimationProgramStep<SparkProgram, SparkFrame, SparkCue> FallInto(SparkProgram program) => AnimationProgramStep<SparkProgram, SparkFrame, SparkCue>.FallInto(program);
-
-    /// <summary>Holds the last frame, as the native sleep does.</summary>
-    private static AnimationProgramStep<SparkProgram, SparkFrame, SparkCue> Hold => AnimationProgramStep<SparkProgram, SparkFrame, SparkCue>.Hold;
-
+    private static AnimationBeat<EnemyFrameId, SparkCue> Cue(SparkCue cue) => new AnimationBeat<EnemyFrameId, SparkCue>.Event(cue);
 }

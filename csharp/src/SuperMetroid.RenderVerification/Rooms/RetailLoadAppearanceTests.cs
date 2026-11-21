@@ -1,6 +1,5 @@
 using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Saves;
 using SuperMetroid.Rendering.Direct3D11.Device;
 using SuperMetroid.Rendering.Direct3D11.Frames;
@@ -10,6 +9,7 @@ using SuperMetroid.TestSupport.FrameCapture;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.TestSupport.SaveMapFixtures;
 using SuperMetroid.Core.Progression;
+using SuperMetroid.TestSupport.FrameRendering;
 
 /// <summary>Compares legacy and captured rendering through saved-file map, Samus appearance, and control release.</summary>
 internal static class RetailLoadAppearanceTests
@@ -17,41 +17,38 @@ internal static class RetailLoadAppearanceTests
     /// <summary>Runs two independent in-memory save sessions and compares game state, audio, timing, and pixels through load.</summary>
     internal static void Run(D3D11RenderDevice device, D3D11FrameRenderer renderer)
     {
-        byte[] rom = File.ReadAllBytes("Super Metroid.smc");
-        var left = new SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace(rom);
-        var right = new SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace(rom);
         // In-memory saves only, matching the portable saved-file fixture.
-        SuperMetroid.Core.Saves.SaveSlotStore Saves(SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace bus)
+        SuperMetroid.Core.Saves.SaveSlotStore Saves()
         {
-            var save = new SuperMetroidSaveSnapshot { Area = 4, SaveStation = 0, Health = 99, MaxHealth = 99 };
-            save.MapStationBytes[4] = 1; save.UsedSaveStationBytes[8] = 1;
-            var saves = new SuperMetroid.Core.Saves.SaveSlotStore(SaveMapPresentationFixture.Create(bus));
-            saves.SaveSlot(0, save);
+            var save = SaveSnapshotFixtures.NewGame with { Checkpoint = SuperMetroid.Core.Progression.LoadStationDefinitions.GlassTunnelSave };
+            save.Progress.SetAreaMap(SuperMetroid.Core.Progression.AreaId.Maridia, acquired: true); save.Progress.UsedStations.Add(SuperMetroid.Core.Progression.LoadStationDefinitions.GlassTunnelSave);
+            var saves = new SuperMetroid.Core.Saves.SaveSlotStore(SaveMapPresentationFixture.Create());
+            saves.SaveSlot(SaveSlot.A, save);
             return saves;
         }
-        var legacy = InstalledFixtures.CreateGame(Saves(left));
-        var captured = InstalledFixtures.CreateGame(Saves(right));
+        var legacy = InstalledFixtures.CreateGame(Saves());
+        var captured = InstalledFixtures.CreateGame(Saves());
         bool sawMap = false, sawAppearance = false, completed = false;
         int samples = 0;
         for (int tick = 0; tick < 2400; tick++)
         {
-            SnesButton input = legacy.GameState != SuperMetroidGameState.MainGameplay && tick % 47 == 0
-                ? SnesButton.Start : 0;
+            ControllerButton input = legacy.GameState != SuperMetroidGameState.MainGameplay && tick % 47 == 0
+                ? ControllerButton.Start : 0;
             var expected = legacy.Step(input);
-            var actual = captured.StepCaptured(input, tick + 1, 1);
+            var actual = captured.StepCaptured(input);
             if (expected.GameState != actual.Frame.GameState ||
                 expected.FrameNumber != actual.Frame.FrameNumber || expected.Phase != actual.Frame.Phase ||
-                !legacy.AudioEventsForVerification.SequenceEqual(captured.AudioEventsForVerification))
+                !expected.Audio.Events.SequenceEqual(actual.Frame.Audio.Events))
                 throw new InvalidOperationException($"Saved-file load capture diverged at {tick}.");
-            sawMap |= legacy.GameState == SuperMetroidGameState.FileSelectMap;
+            sawMap |= legacy.IsAt(FileSelectStep.AreaMap);
             sawAppearance |= legacy.RuntimeForVerification?.SamusLoadAppearanceActive == true;
             if (legacy.RuntimeForVerification?.SamusLoadAppearanceFramesRemaining !=
                 captured.RuntimeForVerification?.SamusLoadAppearanceFramesRemaining)
                 throw new InvalidOperationException("Capture changed load appearance timing.");
             if (sawMap)
             {
-                PixelComparison.Verify(actual.Snapshot, legacy.PublishedPixels(), SoftwareFrameSnapshotRenderer.Render(actual.Snapshot),
-                    $"saved-file load software capture frame {tick}");
+                PixelComparison.Verify(actual.Snapshot, legacy.PublishedPixels(), DisplayRendering.Render(actual.Snapshot),
+                    $"saved-file load WARP capture frame {tick}");
                 PixelComparison.Verify(actual.Snapshot, legacy.PublishedPixels(), renderer.RenderForReadback(actual.Snapshot),
                     $"{device.Kind}: saved-file load frame {tick}, {expected.GameState}");
                 samples++;
@@ -59,8 +56,8 @@ internal static class RetailLoadAppearanceTests
             if (sawAppearance && legacy.RuntimeForVerification is { } runtime && !runtime.SamusLoadAppearanceActive &&
                 legacy.GameState == SuperMetroidGameState.MainGameplay)
             {
-                if (runtime.Player.IntroducedSamus.Control.AlphaLocked || captured.GameplayRuntimeForVerification.SamusLoadAppearanceActive ||
-                    captured.GameplayRuntimeForVerification.Player.IntroducedSamus.Control.AlphaLocked)
+                if (runtime.Player.Samus.Control.InputLocked || captured.GameplayRuntimeForVerification.SamusLoadAppearanceActive ||
+                    captured.GameplayRuntimeForVerification.Player.Samus.Control.InputLocked)
                     throw new InvalidOperationException("Load appearance did not release both owners.");
                 completed = true; break;
             }

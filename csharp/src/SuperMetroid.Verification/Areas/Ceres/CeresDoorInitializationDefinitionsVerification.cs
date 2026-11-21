@@ -1,4 +1,5 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.TestSupport.MovieReplay;
+using SuperMetroid.Core.Animation;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Areas.Ceres;
@@ -6,58 +7,56 @@ using SuperMetroid.Core.Enemies;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.AssetExtraction.Video;
 namespace SuperMetroid.Verification.Areas.Ceres;
 
 using SuperMetroid.Verification.Harness;
-using SuperMetroid.Verification.Enemies;
 using SuperMetroid.Core.World;
+using SuperMetroid.Core.Rooms.Backgrounds;
 
-/// <summary>Checks seven Ceres door initializer variants against their native selectors.</summary>
+/// <summary>Checks the seven Ceres doors and walls a placement places against the cartridge's selector tables.</summary>
 internal static class CeresDoorInitializationDefinitionsVerification
 {
-    /// <summary>Compares function and instruction words with live slot initialization under a ROM read guard.</summary>
-    internal static void VerifyCeresDoorInitializationDefinitions(SuperMetroidAddressSpace rom)
+    /// <summary>
+    /// Starts each door or wall through production initialization (#1953) and compares the main behaviour and animation
+    /// its actor starts with the cartridge's function and instruction selector words, under a ROM read guard.
+    /// </summary>
+    internal static void VerifyCeresDoorInitializationDefinitions(CartridgeImportAddressSpace rom)
     {
         const int instructionTable = 0xa6f52c;
         const int functionTable = 0xa6f72b;
 
         var guarded = NewCeresDoorInitializationReadGuard(rom);
 
-        for (ushort variant = 0; variant < 7; variant++)
+        for (ushort selector = 0; selector < 7; selector++)
         {
-            CeresDoorInitializationDefinition definition =
-                CeresDoorInitializationDefinitions.For(variant);
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((functionTable + variant * 2)),
-                (ushort)definition.MainFunction,
-                $"Ceres door function selector {variant}");
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((instructionTable + variant * 2)),
-                NativeEnemyProgramOracle.EntryOf(CeresDoorNativeListAddresses.Entries, definition.Program),
-                $"Ceres door instruction selector {variant}");
+            (EnemyDefinitionId actor, EnemySpawnSettings settings) = SuperMetroid.AssetExtraction.Enemies.SpawnWordDecodes.CeresDoorHeaderPlacement(selector);
+            // A Ceres room shows the turning floor whose elevator platform the elevator door cycles (#2382).
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(InstalledFixtures.EnemyTiles), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, installedBosses: InstalledFixtures.BossArtwork,
+                floor: RoomBackgroundsFixtures.CeresFloor());
+            enemies.Presentation.BindBackgrounds(BgArtworkFixtures.For(new SnesVram()));
+            RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+            place.StartCeresDoorOrWall(actor, settings);
 
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = InstalledFixtures.EnemyTiles, BossArtwork = InstalledFixtures.BossArtwork, AreaArtwork = InstalledFixtures.AreaArtwork };
-            enemies.Presentation.BindVram(BgArtworkFixtures.For(new SnesVram()));
-            enemies.Presentation.BindCgram(new SnesCgram());
-            RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-            slot.SetSpawnParameter1(variant);
-
-            slot.Bind(EnemyDefinitionId.CeresDoor, slot.Definition);
-            enemies.CeresDoorBehavior.InitializeCeresDoor(slot);
-
-            AssertEqual<CeresDoorFunction?>(definition.MainFunction, slot.SpeciesState<CeresDoorEnemyState>()?.Function,
-                $"production Ceres door function selector {variant}");
-            AssertEqual(AnimationProgramCursor<CeresDoorProgram>.Start(definition.Program), enemies.CeresDoorPrograms[slot.SlotIndex],
-                $"production Ceres door program selector {variant}");
-            AssertEqual((ushort)1, slot.InstructionTimer.RawValue,
-                $"production Ceres door instruction timer {variant}");
-            AssertEqual((ushort)0, slot.Timer.RawValue,
-                $"production Ceres door general timer {variant}");
+            AssertEqual(rom.ReadCartridgeWord((functionTable + selector * 2)),
+                CeresNativeWords.MainBehaviourWord(place),
+                $"production Ceres {actor} {settings} main behaviour, function selector {selector}");
+            CeresDoorAnimationState door = place.RequireSpeciesState<CeresDoorAnimationState>();
+            AnimationPlayback<CeresDoorSegment> playback = door.Playback;
+            CeresDoorSegment started = CeresDoorAnimationsConstants.StartingAt(door.Facing).Keys.Single(segment =>
+                new AnimationPlayback<CeresDoorSegment>(CeresDoorAnimations.StartingWith(door.Facing, segment), AnimationPlace.StartOfAnimation).Equals(playback));
+            AssertEqual(rom.ReadCartridgeWord((instructionTable + selector * 2)),
+                NativeEnemyAnimationOracle.EntryOf(CeresDoorNativeListAddresses.EntriesBySide[door.Facing], started),
+                $"production Ceres {actor} {settings} animation, instruction selector {selector}");
+            AssertEqual(1, place.AnimationClock.Hold,
+                $"production Ceres {actor} {settings} instruction timer");
         }
 
-        AssertThrows<ArgumentOutOfRangeException>(
-            () => CeresDoorInitializationDefinitions.For(7),
-            "Ceres door selector past definitions");
+        AssertThrows<InvalidDataException>(
+            () => SuperMetroid.AssetExtraction.Enemies.SpawnWordDecodes.CeresDoorHeaderPlacement(7),
+            "Ceres door selector past the doors and walls");
         Console.WriteLine(
-            "Ceres door initialization definitions: all fourteen native selector words and seven production initializers pass with both source tables forbidden.");
+            "Ceres door initialization: all fourteen native selector words match the seven production doors and walls with both source tables forbidden.");
     }
 
     /// <summary>Rejects live rereads of both migrated Ceres door selector tables.</summary>

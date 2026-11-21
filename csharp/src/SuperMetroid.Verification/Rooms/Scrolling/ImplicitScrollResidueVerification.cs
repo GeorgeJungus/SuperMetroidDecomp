@@ -1,6 +1,8 @@
+using SuperMetroid.TestSupport.RoomHeaderImport;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Rooms.Scrolling;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Rooms.Scrolling;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World.RoomStates;
@@ -18,25 +20,28 @@ internal static class ImplicitScrollResidueVerification
     /// </summary>
     internal static void VerifyImplicitScrollResidue()
     {
-        var storage = new RoomScrollStorage();
-        CartridgeRoomHeader previous = CartridgeRoomHeader.LoadUsingCompiledSelection(RoomHeaderDefinitions.BusinessCenter);
-        CartridgeRoomHeader room = CartridgeRoomHeader.LoadUsingCompiledSelection(RoomHeaderDefinitions.CathedralEntrance);
+        var storage = RoomScrollGrid.PowerOnCells();
+        SelectedRoom previous = SelectedRoom.ForProgress(RoomDefinitions.BusinessCenter, RoomStateSelectionContexts.NoProgress);
+        SelectedRoom room = SelectedRoom.ForProgress(RoomDefinitions.CathedralEntrance, RoomStateSelectionContexts.NoProgress);
         AssertTrue(unchecked((short)room.State.ScrollPointer) >= 0, "$A7B3 uses an implicit scroll table");
 
-        RoomScrollGrid before = RoomScrollGrid.FromDefinition(storage, previous.State.Scroll, previous.Size);
-        byte[] previousTail = before.StorageBytes.ToArray();
-        RoomScrollGrid grid = RoomScrollGrid.FromDefinition(storage, room.State.Scroll, room.Size);
+        ScrollCellsPastRoomScreens<RoomScrollState> pastScreens = InstalledFixtures.RoomAssets.ScrollCellsPastRoomScreens;
+        RoomScrollGrid before = RoomScrollGrid.FromDefinition(storage, previous.State.Scroll, previous.Size, pastScreens);
+        RoomScrollState[] previousTail = before.KeptStates;
+        RoomScrollGrid grid = RoomScrollGrid.FromDefinition(storage, room.State.Scroll, room.Size, pastScreens);
 
-        AssertEqual(6, grid.LogicalCellCount, "$A7B3 is three screens by two");
-        // #1336: past the 50 cells the scroll reads land in the saved explored-map planes, which read as zero.
-        AssertEqual(RoomScrollDefinitions.ExploredMapOverreadByte, grid.ReadNativeStorage(RoomScrollGrid.StorageByteCount),
-            "index $32 reads the explored-map byte as the cartridge's zero");
-        AssertEqual(RoomScrollDefinitions.ExploredMapOverreadByte, grid.ReadNativeStorage(ushort.MaxValue),
-            "the last index a 16-bit register selects reads zero too");
-        AssertEqual((byte)RoomScrollState.Blue, (byte)grid.ReadNativeState(3), "the bottom row is blue");
-        for (int index = grid.LogicalCellCount; index < RoomScrollGrid.StorageByteCount; index++)
-            AssertEqual(previousTail[index], grid.ReadStorage(index), $"scroll byte {index} keeps the previous room's value");
-        AssertEqual((byte)RoomScrollState.Blue, (byte)grid.ReadNativeState(3 + room.Size.X),
+        AssertEqual(6, grid.ScreenCount, "$A7B3 is three screens by two");
+        // #1336, #1500: past the 50 cells the scroll reads land in the stored explored maps, unexplored at power-on, and
+        // past every stored map they are rejected.
+        AssertEqual(RoomScrollState.Closed, grid.ReadCameraState(grid.Size.CellAtRowMajorIndex(RoomScrollGrid.KeptCellCount)),
+            "index $32 reads Crateria's unexplored stored map as red");
+        AssertThrows<ArgumentOutOfRangeException>(() => grid.ReadCameraState(grid.Size.CellAtRowMajorIndex(ushort.MaxValue)),
+            "the last index a 16-bit register selects lies past every stored map");
+        AssertEqual(RoomScrollState.OpenAlignedToTop, grid.ReadScreen(new(0, 1)), "the bottom row is blue");
+        RoomScrollState[] kept = grid.KeptStates;
+        for (int index = grid.ScreenCount; index < RoomScrollGrid.KeptCellCount; index++)
+            AssertEqual(previousTail[index], kept[index], $"scroll cell {index} keeps the previous room's value");
+        AssertEqual(RoomScrollState.OpenAlignedToTop, grid.ReadCameraState(new(0, room.Size.Y)),
             "the cell below the bottom row is $A7DE's blue, not red");
         Console.WriteLine("  Implicit scroll residue: $A7B3 keeps $A7DE's bytes past its six cells.");
     }

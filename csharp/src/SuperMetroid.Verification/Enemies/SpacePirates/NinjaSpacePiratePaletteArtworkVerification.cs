@@ -1,104 +1,79 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Tooling;
-using System.Text.Json.Nodes;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.Core.Enemies.SpacePirates.Artwork;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Enemies.SpacePirates;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.Core;
-using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.World;
+using SuperMetroid.Verification.Harness;
 
 namespace SuperMetroid.Verification.Enemies.SpacePirates;
 
-/// <summary>Checks Ninja Space Pirate target colors sourced from shared Gold Pirate artwork.</summary>
+/// <summary>
+/// Checks Ninja Space Pirate target colors sourced from shared Gold Pirate artwork (#1512): the gold wall shade the
+/// import pre-colours the ninja's sheet in shows the gold wall Pirate's colours, which the cartridge copies into the
+/// palette the divekick flashes in.
+/// </summary>
 internal static class NinjaSpacePiratePaletteArtworkVerification
 {
-    /// <summary>Compares native CGRAM, checks an isolated live color edit, and verifies guard and override persistence.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Ninja Space Pirate palette")]
-    internal static void VerifyInstalledNinjaSpacePiratePalette(ISnesAddressSpace bus,
-        string stockDirectory, InstalledEnemyArtwork stock)
+    /// <summary>Compares the installed gold wall shade with the cartridge and checks the ninja's initial placement and animation.</summary>
+    internal static void VerifyInstalledNinjaSpacePiratePalette(ISnesAddressSpace bus, ImportEnemyArtwork stock)
     {
-        RoomEnemyDefinition shared = SuperMetroid.AssetExtraction.Enemies.RoomEnemyDefinitionImporter.Load(bus,
-            EnemyDefinitionId.PirateGoldWall);
         AssertEqual(NinjaSpacePiratePaletteDefinitions.SharedGoldPirateSource,
-            ((int)new SnesAddress(            shared.Bank, shared.PalettePointer)),
+            SuperMetroid.AssetExtraction.Enemies.RoomEnemyDefinitionImporterConstants.PaletteAddress(bus, EnemyDefinitionId.PirateGoldWall),
             "Installed gold-Pirate sheet owns the native ninja target-palette source");
 
         // $B2:F5DE copies sixteen raw gold-Pirate colors into target palette seven.
         // Keep the oracle independent of the installed catalog and runtime callback.
-        var nativeColors = new SnesCgram();
-        for (int color = 0; color < SnesCgram.ColorCount; color++)
-            nativeColors.SetColor(color, Bgr555.FromWord((ushort)(color * 17)));
-        for (int color = 0; color < 16; color++)
-        {
-            int address = 0xb28727 + color * 2;
-            nativeColors.SetColor(240 + color,
-                Bgr555.FromWord(CartridgeImportSource.Require(bus).ReadCartridgeWord(address)));
-        }
+        var native = new ushort[16];
+        for (int color = 0; color < native.Length; color++)
+            native[color] = bus.ReadCartridgeWord(0xb28727 + color * 2);
         // Native initialization for x=$100, span=$80, facing left: midpoint=$C0;
         // 32 acceleration steps sum to $4200, so the adjusted right post is $102.
         const ushort nativeX = 0x0102;
-        (RoomEnemySlot stockSlot, SnesCgram stockColors, AnimationProgramCursor<NinjaSpacePirateProgram> stockProgram) = Initialize(stock);
-        AssertTrue(new CgramPalettes(nativeColors).ImageEquals(new CgramPalettes(stockColors)),
-            "Installed ninja target palette preserves full native CGRAM including neighbors");
-        AssertEqual(nativeX, stockSlot.Position.X.Whole,
+        (RoomEnemyPlace stockPlace, AnimationPlayback<NinjaSpacePirateSegment> stockProgram) = Initialize(stock);
+        SpriteSheetShadeDocument stockShade = GoldWallShade(stock);
+        AssertTrue(stockShade.InkColours.Count > 0, "The ninja's sheet installs its gold wall shade over the inks it paints");
+        foreach ((int ink, SuperMetroid.Core.Assets.RgbColor colour) in stockShade.InkColours)
+            AssertEqual(native[ink % native.Length], colour, $"Installed ninja gold wall shade ink {ink} shows the gold Pirate's native colour");
+        AssertEqual(nativeX, stockPlace.Position.X.Whole,
             "Installing ninja palette does not change initial post placement");
         // Facing left, the ninja starts at the native initial list $B2:F2DA.
-        AssertEqual(AnimationProgramCursor<NinjaSpacePirateProgram>.Start(NinjaSpacePirateProgram.InitialFacingLeft), stockProgram,
+        AssertEqual(new AnimationPlayback<NinjaSpacePirateSegment>(NinjaSpacePirateAnimations.StartingWith(NinjaSpacePirateSegment.AwaitingSamusFacingLeft), AnimationPlace.StartOfAnimation), stockProgram,
             "Installing ninja palette does not change initial animation");
 
-        string overrideDirectory = Path.Combine(stockDirectory, "ninja-palette-overrides");
-        Directory.CreateDirectory(overrideDirectory);
-        string fileName = EnemyTileArtworkFormat.PaletteFileName(
-            EnemyDefinitionId.PirateGoldWall);
-        string overridePath = Path.Combine(overrideDirectory, fileName);
-        JsonNode edit = RequiredJson.Parse(File.ReadAllText(Path.Combine(stockDirectory, fileName)));
-        JsonNode red = edit.Required("colors").Required(4).Required("red");
-        edit.Required("colors").Required(4)["red"] = red.GetValue<int>() ^ 1;
-        File.WriteAllText(overridePath, edit.ToJsonString());
-        var selected = EnemyTileArtworkFiles.Load(stockDirectory, overrideDirectory);
-        (RoomEnemySlot editedSlot, SnesCgram editedColors, _) = Initialize(selected);
-        for (int color = 0; color < SnesCgram.ColorCount; color++)
-            AssertEqual((ushort)(nativeColors.Colors[color].ToWord() ^
-                (color == NinjaSpacePiratePaletteDefinitions.TargetColor + 4 ? 1 : 0)),
-                editedColors.Colors[color],
-                "Gold-Pirate color edit changes only its shared ninja target color");
-        AssertEqual(nativeX, editedSlot.Position.X.Whole,
-            "Edited ninja palette does not change physical post placement");
+        Console.WriteLine("Ninja Pirate palette: the gold wall shade matches the native gold-Pirate colours; placement and animation pass.");
 
-        byte[] savedOverride = File.ReadAllBytes(overridePath);
-        EnemyTileArtworkFiles.Extract(bus, stockDirectory, SupportedCartridge.Sha256);
-        AssertTrue(savedOverride.SequenceEqual(File.ReadAllBytes(overridePath)),
-            "Enemy stock re-extraction preserves the shared ninja color override");
-        (RoomEnemySlot restoredSlot, SnesCgram restoredColors, _) = Initialize(
-            EnemyTileArtworkFiles.Load(stockDirectory, overrideDirectory));
-        AssertTrue(new CgramPalettes(restoredColors).ImageEquals(new CgramPalettes(editedColors)),
-            "Reload after stock repair retains the selected ninja target colors");
-        AssertEqual(editedSlot.Position.X.Whole, restoredSlot.Position.X.Whole,
-            "Reload after stock repair retains ninja placement");
-        Console.WriteLine("Ninja Pirate palette: shared gold-Pirate sheet matches native CGRAM; live edit, ROM guard, placement isolation and override persistence pass.");
+        // The gold wall shade the import pre-colours the first ninja its graphics sets place in, from artwork's enemy colours.
+        static SpriteSheetShadeDocument GoldWallShade(ImportEnemyArtwork artwork)
+        {
+            EnemySheetInputs inputs = EnemySheetFixtures.Inputs with { Enemies = artwork.Enemies };
+            RoomEnemyGraphicsSetDefinition set = RoomEnemyGraphicsSetLists.DrawnUnder.First(candidate =>
+                RoomEnemyGraphicsSetLists.MembersOf(candidate).Records.ToArray().Any(record => record.DefinitionId is { } member && IsNinja(member)));
+            EnemySheetSource source = EnemySheetComposer.Sources(inputs, set).Enemies.First(sheet => IsNinja(sheet.Enemy));
+            ComposedSpriteSheet sheet = SpriteSheetComposer.Compose(source.Sources, 0, SuperMetroid.Core.Assets.ActorDepth.BehindRoom);
+            return (sheet.Manifest.Shades ?? throw new InvalidOperationException("The ninja's sheet installs its shades."))
+                [NinjaSpacePirateShades.GoldWall.Key];
+        }
+
+        static bool IsNinja(EnemyDefinitionId enemy) => enemy is EnemyDefinitionId.PirateGoldNinja
+            or EnemyDefinitionId.PirateSilverNinja;
 
         static InitializeResult Initialize(
-            InstalledEnemyArtwork artwork)
+            ImportEnemyArtwork artwork)
         {
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = artwork.Enemies, BossArtwork = artwork.Bosses, AreaArtwork = artwork.Areas };
-            var colors = new SnesCgram();
-            for (int color = 0; color < SnesCgram.ColorCount; color++)
-                colors.SetColor(color, Bgr555.FromWord((ushort)(color * 17)));
-            enemies.Presentation.BindCgram(colors);
-            RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-            slot.Bind(EnemyDefinitionId.PirateGreyNinja, slot.Definition);
-            slot.Bind(slot.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = 0xb2 });
-            slot.Position = slot.Position.WithWhole(new(0x0100, 0x0100));
-            slot.SetSpawnParameter2(0x0080);
-            enemies.NinjaSpacePirateBehavior.InitializeNinjaSpacePirate(slot);
-            return new InitializeResult(slot, colors, (enemies.NinjaSpacePirateStates[0]
-                ?? throw new InvalidOperationException("Verification requires the initialized ninja state.")).Program);
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(artwork.Enemies), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, installedBosses: artwork.Bosses);
+            RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+            place.Bind(EnemyDefinitionId.PirateSilverNinja, place.KeptDefinition);
+            place.Bind(place.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
+            place.Position = place.Position.WithWhole(new(0x0100, 0x0100));
+            place.SetSpawnParameter2(EnemyDefinitionId.PirateSilverNinja, 0x0080);
+            NinjaSpacePirateBehavior.InitializeNinjaSpacePirate(place.HeldOccupant().SpawnSettings<NinjaSpacePirateSpawnSettings>(), place);
+            return new InitializeResult(place, (enemies.NinjaSpacePirateStates[0]
+                ?? throw new InvalidOperationException("Verification requires the initialized ninja state.")).Playback);
         }
     }
-
 }

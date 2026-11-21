@@ -1,6 +1,6 @@
 ﻿namespace SuperMetroid.Core.Enemies.SpacePirates;
 
-/// <summary>One cue of the walking Space Pirates' programs, with the operands its native instruction carries.</summary>
+/// <summary>One cue of the walking Space Pirates' animations: what it does, with the values it acts on.</summary>
 internal abstract record WalkingSpacePirateCue
 {
     /// <summary>Closes the hierarchy to the cues declared here.</summary>
@@ -8,19 +8,23 @@ internal abstract record WalkingSpacePirateCue
     {
     }
 
-    /// <summary>Fires a laser left from the operand's height offset (<c>Instruction_PirateWalking_FireLaserLeftWithYOffsetInY</c>, $B2:FC68).</summary>
-    /// <param name="LaserHeight">For a laser cue: how many pixels above the Pirate's origin the laser is emitted; negative is below.</param>
-    internal sealed record FireLaserLeft(short LaserHeight) : WalkingSpacePirateCue;
+    /// <summary>Fires a laser the cue's way from its height offset (#2151).</summary>
+    /// <param name="Direction">The way the laser flies.</param>
+    /// <param name="LaserHeight">How many pixels above the Pirate's origin the laser is emitted; negative is below.</param>
+    internal sealed record FireLaser(HorizontalDirection Direction, int LaserHeight) : WalkingSpacePirateCue;
 
-    /// <summary>Fires a laser right from the operand's height offset (<c>Instruction_PirateWalking_FireLaserRightWithYOffsetInY</c>, $B2:FC90).</summary>
-    /// <param name="LaserHeight">For a laser cue: how many pixels above the Pirate's origin the laser is emitted; negative is below.</param>
-    internal sealed record FireLaserRight(short LaserHeight) : WalkingSpacePirateCue;
+    /// <summary>
+    /// Begins the stand or walk the Pirate's main AI then runs, from the next update, as the animation runs on (#2151).
+    /// </summary>
+    /// <param name="Action">The action main AI then runs.</param>
+    internal sealed record Begin(WalkingSpacePirateAction Action) : WalkingSpacePirateCue;
 
-    /// <summary>Sets the function main AI runs next (<c>Instruction_PirateWalking_FunctionInY</c>, $B2:FCB8).</summary>
-    /// <param name="Function">The cue's Function operand.</param>
-    internal sealed record SetFunction(WalkingSpacePirateFunction Function) : WalkingSpacePirateCue;
+    /// <summary>Begins the walk the Pirate's main AI then runs the cue's way, from the next update, as the animation runs on (#2165).</summary>
+    /// <param name="Action">The action main AI then runs.</param>
+    /// <param name="Heading">The way the Pirate walks.</param>
+    internal sealed record BeginHeading(WalkingSpacePirateAction Action, HorizontalDirection Heading) : WalkingSpacePirateCue;
 
-    /// <summary>A cue that carries no operand.</summary>
+    /// <summary>A cue that signals what it does and carries nothing else.</summary>
     /// <param name="Kind">What the cue does.</param>
-    internal sealed record Command(WalkingSpacePirateCueKind Kind) : WalkingSpacePirateCue;
+    internal sealed record Signal(WalkingSpacePirateCueKind Kind) : WalkingSpacePirateCue;
 }

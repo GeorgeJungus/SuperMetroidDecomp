@@ -1,9 +1,9 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Animation;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Bosses.Kraid;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Bosses.Kraid;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -19,7 +19,7 @@ internal static class KraidMovementChoicesVerification
     /// <summary>Compares the selected think delay for every RNG word and position row.</summary>
     private static void VerifyKraidMovementTimers(ushort[] positions,
         Func<ushort, ushort, KraidMovementChoice> expected) =>
-        Suite(nameof(VerifyKraidMovementField), () => VerifyKraidMovementField(positions, expected, value => value.ThinkTimer));
+        Suite(nameof(VerifyKraidMovementField), () => VerifyKraidMovementField(positions, expected, value => value.ThinkUpdates));
 
     /// <summary>Exercises all weighted choices, including the fallback position row.</summary>
     private static void VerifyKraidMovementField(ushort[] positions,
@@ -43,9 +43,9 @@ internal static class KraidMovementChoicesVerification
     }
 
     /// <summary>Compares native records and optionally follows the production thinking transition without advancing RNG.</summary>
-    internal static void VerifyKraidMovementChoices(SuperMetroidAddressSpace rom, bool definitionsOnly = false)
+    internal static void VerifyKraidMovementChoices(CartridgeImportAddressSpace rom, bool definitionsOnly = false)
     {
-        ushort Word(int a) => SnesLittleEndian.Word(KraidMovementChoicesRomByte(rom, a), KraidMovementChoicesRomByte(rom, a + 1));
+        ushort Word(int a) => LittleEndianBytes.Word(KraidMovementChoicesRomByte(rom, a), KraidMovementChoicesRomByte(rom, a + 1));
         var positions = new ushort[6];
         var targets = new ushort[6, 5];
         var timers = new ushort[6, 5];
@@ -74,18 +74,17 @@ internal static class KraidMovementChoicesVerification
             Console.WriteLine("Kraid movement selectors: both fields, every RNG word per row and every position/choice pass native-data proofs.");
             return;
         }
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
-        var state = new KraidEnemyState();
-        var body = enemies.SlotTable.Slots[0];
-        body.Bind(EnemyDefinitionId.Kraid, body.Definition);
-        var foot = enemies.SlotTable.Slots[5];
-        var part = new KraidPartState();
-        enemies.KraidBehavior.Access.Kraid = state;
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
+        var body = enemies.Places.InUpdateOrder[0];
+        enemies.Places.BindKraidPartsInRoomOrder();
+        var foot = enemies.Places.InUpdateOrder[5];
+        KraidEnemyState state = enemies.KraidBehavior.BeginEncounterInRoomOrder(enemies.Places);
+        KraidFootState part = state.FootState;
         ushort rng = 0;
         int reads = 0;
         enemies.VerificationServices().ReadRandom = () => { reads++; return rng; };
         enemies.VerificationServices().NextRandom = () => throw new InvalidOperationException("Movement choice must not advance RNG.");
-        Action<RoomEnemySlot, RoomEnemySlot, KraidPartState> think = enemies.KraidBehavior.Limbs.RunKraidSecondPhaseThinking;
+        Action<RoomEnemyPlace, KraidFootState> think = enemies.KraidBehavior.Limbs.RunKraidSecondPhaseThinking;
         for (int raw = 0; raw <= ushort.MaxValue; raw++)
         {
             body.Position = body.Position.WithWholeX((ushort)raw);
@@ -93,34 +92,36 @@ internal static class KraidMovementChoicesVerification
             {
                 rng = (ushort)(choice * 4);
                 reads = 0;
-                part.ThinkTimer = NativeCountdown.Start(1);
-                foot.InstructionTimer = NativeCountdown.Start(99);
+                part.ThinkWait.LastFor(1);
+                foot.AnimationClock.HoldFor(99);
                 var expected = Expected(body.Position.X.Whole, rng);
-                think(body, foot, part);
-                bool right = unchecked((short)(expected.TargetX - raw)) >= 0;
-                AssertEqual(expected.TargetX, state.WalkTarget.X, "Actual target includes fallback row");
-                AssertEqual(expected.ThinkTimer, part.ThinkTimer.RawValue, "Actual thinking delay includes weighted final choice");
-                AssertEqual((right ? KraidAiFunction.FootSecondPhaseWalkingRight : KraidAiFunction.FootSecondPhaseWalkingLeft), state.Parts[5].Function, "Native signed walking direction");
+                think(body, part);
+                bool right = expected.TargetX >= raw;
+                AssertEqual(expected.TargetX, state.WalkTargetX, "Actual target includes fallback row");
+                AssertEqual(expected.ThinkUpdates, part.ThinkWait.UpdatesLeft, "Actual thinking delay includes weighted final choice");
+                AssertEqual(right ? KraidFootPhase.SecondPhaseWalkingRight : KraidFootPhase.SecondPhaseWalkingLeft, state.FootState.Phase, "He walks right to a target at or right of him, left otherwise (#2165, #2299)");
                 AssertEqual(
-                    AnimationProgramCursor<KraidPartProgram>.Start(right ? KraidPartProgram.FootWalkingBackward : KraidPartProgram.FootWalkingForward),
-                    state.Parts[foot.SlotIndex].Cursor,
+                    new AnimationPlayback<KraidPartSegment>(KraidAnimations.StartingWith(right ? KraidPartSegment.FootWalkingBackward : KraidPartSegment.FootWalkingForward), AnimationPlace.StartOfAnimation),
+                    state.FootState.Playback,
                     "Chosen direction starts matching animation");
-                AssertEqual((ushort)1, foot.InstructionTimer.RawValue, "Choice restarts animation timer");
+                AssertEqual(1, foot.AnimationClock.Hold, "Choice restarts animation timer");
                 AssertEqual(1, reads, "Choice reads current RNG once");
             }
-            part.ThinkTimer = NativeCountdown.FromRaw((ushort)raw);
+            // A thinking of no updates is no walk's: every walk's pause is at least one update.
+            if (raw == 0)
+                continue;
+            part.ThinkWait.LastFor(raw);
             reads = 0;
-            think(body, foot, part);
+            think(body, part);
             if (raw != 1)
             {
-                AssertEqual(unchecked((ushort)(raw - 1)), part.ThinkTimer.RawValue, "Only zero after decrement triggers choice");
-                AssertEqual(0, reads, "Unexpired thinking does not read RNG");
+                AssertEqual(raw - 1, part.ThinkWait.UpdatesLeft, "Only the thinking's last update chooses");
+                AssertEqual(0, reads, "Thinking still running does not read RNG");
             }
         }
         Console.WriteLine("Kraid choices: all indirect native pairs, every RNG word per row, 524288 actual coordinate/choice transitions and all timer words pass bus-free.");
     }
 
     /// <summary>Reads one native movement-table byte for the independent selection oracle.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Kraid movement choices")]
-    private static byte KraidMovementChoicesRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
+    private static byte KraidMovementChoicesRomByte(CartridgeImportAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
 }

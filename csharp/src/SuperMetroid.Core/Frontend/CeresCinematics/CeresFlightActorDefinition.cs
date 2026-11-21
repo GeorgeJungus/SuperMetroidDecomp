@@ -1,13 +1,11 @@
-using SuperMetroid.Core.Frontend.Intro;
+using SuperMetroid.Core.Frontend.CeresCinematics.Artwork;
 namespace SuperMetroid.Core.Frontend.CeresCinematics;
 
-/// <summary>One Ceres cinematic actor definition plus its fixed initializer result.</summary>
-[IndependentFlag("whether the authored actor wraps horizontally, a fact of the actor data")]
+/// <summary>One Ceres cinematic actor's motion, animation, colouring and starting speed; where it starts is installed (#1615).</summary>
+[IndependentFlag("whether the authored actor drifts round the scenes' drift loop, a fact of the actor data")]
 internal readonly record struct CeresFlightActorDefinition(
-    CinematicSpritePreInstruction ActivePreInstruction,
-    CinematicSpriteProgram Program,
-    Position16<ScreenPixels> Position,
-    ushort Attributes,
-    ushort InitialTimer,
-    int HorizontalDelta,
-    bool WrapX);
+    CeresAnimation Animation,
+    CeresSpriteColouring Colouring,
+    SignedEightEight InitialVelocity,
+    SignedSixteenSixteen HorizontalDelta,
+    bool DriftsRoundLoop);

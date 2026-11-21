@@ -3,13 +3,20 @@ namespace SuperMetroid.Core.Frontend.GameOver;
 /// <summary>Verification access to <see cref="GameOverMenuState"/> members production does not use.</summary>
 internal static class GameOverMenuStateAccess
 {
-    /// <summary>Reads the game-over Baby's displayed pose and program step.</summary>
+    /// <summary>Reads the game-over Baby's displayed pose.</summary>
     extension(GameOverMenuState self)
     {
-        /// <summary>Currently displayed Baby Metroid pose; the first step's pose before the program starts.</summary>
-        internal GameOverBabyFrame BabyFrame => GameOverBabyAnimation.Get(self.BabyStep ?? 0).Frame;
+        /// <summary>Currently displayed Baby Metroid pose; its resting pose before the animation starts.</summary>
+        internal GameOverBabyFrame BabyFrame => self.BabyLook.Frame;
 
-        /// <summary>Current step of the Baby pose program, or null before its first animation update.</summary>
-        internal int? BabyStep => self.BabyStep;
+        /// <summary>
+        /// Puts the menu at <paramref name="phase"/> with no display frame being waited out, for a check that starts at
+        /// that step without running the updates that reach it.
+        /// </summary>
+        internal void SkipToPhase(GameOverMenuPhase phase)
+        {
+            PrivateFrontendState.Set(self, nameof(GameOverMenuState.IsWaitingOutDisplayFrame), false);
+            PrivateFrontendState.Set(self, "Phase", phase);
+        }
     }
 }

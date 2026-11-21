@@ -1,18 +1,30 @@
-using SuperMetroid.Core.Programs;
-using P = SuperMetroid.Core.Bosses.MotherBrain.MotherBrainTopTubeProgram;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.Projectiles;
+using P = SuperMetroid.Core.Bosses.MotherBrain.MotherBrainTopTubeSegment;
 
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
-/// <summary>Mother Brain's falling ceiling-tube programs (#641), in place of their bank-$86 lists: one pose, then hold.</summary>
+/// <summary>
+/// Mother Brain's falling ceiling-tube animations (#641, #1600): each tube's one pose, held, the beat naming the installed
+/// <see cref="EnemyProjectileFrameId"/> it shows (#2249).
+/// </summary>
 internal static class MotherBrainTopTubeAnimations
 {
-    /// <summary>Every program; each shows its own tube.</summary>
-    internal static AnimationProgramSet<MotherBrainTopTubeProgram, MotherBrainTopTubeProgram, NoAnimationCue> Programs { get; } = new(
-        new Dictionary<MotherBrainTopTubeProgram, AnimationProgramStep<MotherBrainTopTubeProgram, MotherBrainTopTubeProgram, NoAnimationCue>[]>
+    /// <summary>Every segment; each holds its own tube's picture.</summary>
+    internal static AnimationSegments<MotherBrainTopTubeSegment, EnemyProjectileFrameId, NoAnimationCue> Segments { get; } = new(
+        new Dictionary<MotherBrainTopTubeSegment, AnimationBeat<EnemyProjectileFrameId, NoAnimationCue>[]>
     {
-        [P.TopRight] = [AnimationProgramStep<P, P, NoAnimationCue>.Show(P.TopRight, 1), AnimationProgramStep<P, P, NoAnimationCue>.Hold],
-        [P.TopLeft] = [AnimationProgramStep<P, P, NoAnimationCue>.Show(P.TopLeft, 1), AnimationProgramStep<P, P, NoAnimationCue>.Hold],
-        [P.TopMiddleLeft] = [AnimationProgramStep<P, P, NoAnimationCue>.Show(P.TopMiddleLeft, 1), AnimationProgramStep<P, P, NoAnimationCue>.Hold],
-        [P.TopMiddleRight] = [AnimationProgramStep<P, P, NoAnimationCue>.Show(P.TopMiddleRight, 1), AnimationProgramStep<P, P, NoAnimationCue>.Hold],
+        [P.TopRight] = [Show(EnemyProjectileFrameId.MotherBrainTopTubeTopRight)],
+        [P.TopLeft] = [Show(EnemyProjectileFrameId.MotherBrainTopTubeTopLeft)],
+        [P.TopMiddleLeft] = [Show(EnemyProjectileFrameId.MotherBrainTopTubeTopMiddleLeft)],
+        [P.TopMiddleRight] = [Show(EnemyProjectileFrameId.MotherBrainTopTubeTopMiddleRight)],
     });
+
+    /// <summary>Each tube's animation: its pose, held.</summary>
+    internal static IReadOnlyDictionary<MotherBrainTopTubeSegment, Animation<MotherBrainTopTubeSegment>> StartingAt { get; } =
+        Enum.GetValues<P>().ToDictionary(tube => tube, tube => new Animation<P>([Segments.Whole(tube)], AnimationEnd.Holds));
+
+    /// <summary>A still picture (#2250): <paramref name="frame"/>, held from the update it shows.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, NoAnimationCue> Show(EnemyProjectileFrameId frame) =>
+        new AnimationBeat<EnemyProjectileFrameId, NoAnimationCue>.HeldFrame(frame);
 }

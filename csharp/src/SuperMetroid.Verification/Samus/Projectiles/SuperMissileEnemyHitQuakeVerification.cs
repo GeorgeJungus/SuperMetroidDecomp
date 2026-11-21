@@ -1,3 +1,5 @@
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Core.Rooms.LevelData;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Input;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
@@ -6,6 +8,7 @@ using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Samus.Projectiles;
+using SuperMetroid.Core.Fx;
 namespace SuperMetroid.Verification.Samus.Projectiles;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Progression;
@@ -21,22 +24,22 @@ internal static class SuperMissileEnemyHitQuakeVerification
     /// </summary>
     internal static void VerifySuperMissileEnemyHitQuake()
     {
-        var room = CreateRoom(new(64, 16), new ushort[64 * 16], new byte[64 * 16]);
-        var samus = new SamusState
+        var room = CreateRoom(new(64, 16), new RoomTerrainBlock[64 * 16], new RoomBlockBehavior[64 * 16]);
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
         {
             Pose = SamusPoseId.FacingRightNormalPose, Position = FixedPosition<RoomPixels>.FromWhole(new(64, 96)),
             SelectedHudItem = HudItem.SuperMissile, SuperMissiles = 3,
         };
-        SamusProjectileSystem projectiles = CreateProjectileFixture();
+        var earthquake = new RoomEarthquake();
+        SamusProjectileSystem projectiles = InstalledFixtures.CreateProjectileSystem(earthquake);
         SamusBombProjectileSystem bombs = CreateBombFixture();
-        projectiles.StepFrame(new SamusTerrain { Level = room }, samus, new ProjectileButtonInput { ControllerInput = SnesButton.X, ControllerNewInput = SnesButton.X }, new(0, 0), bombs);
-        AssertEqual(SamusProjectileFamily.SuperMissile, projectiles.Slots[0].PackedType.Family, "X fires a Super Missile");
+        projectiles.StepFrame(new SamusTerrain { Level = room, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, samus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = GameplayAction.Shoot, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), bombs, new SharedGameState(new SharedRandom()));
+        AssertEqual(SamusProjectileFamily.SuperMissile, projectiles.Shots[0].HeldShot().Type.Family, "X fires a Super Missile");
 
-        projectiles.EnemyImpacts.ApplyEnemyCollisionPrelude(0, markCollisionState: true);
-        AssertEqual(SamusProjectileRomData.NonBeam.SuperMissileEnemyHitEarthquakeType, projectiles.Earthquakes.EarthquakeType,
-            "an enemy hit starts quake type $12");
-        AssertEqual(SamusProjectileRomData.NonBeam.SuperMissileEarthquakeDuration, projectiles.Earthquakes.EarthquakeTimer,
-            "for thirty calls");
+        projectiles.EnemyImpacts.TouchEnemyWithoutImpact(projectiles.Shots[0].HeldShot(), markCollisionState: true);
+        AssertTrue(earthquake.IsShakingWith(SuperMissileDefinitions.EnemyHitEarthquake, SuperMissileDefinitions.EarthquakeDuration),
+            "an enemy hit starts its earthquake for thirty calls");
+        AssertEqual(18, NativeEarthquakeTypes.TypeOf(SuperMissileDefinitions.EnemyHitEarthquake), "the enemy-hit earthquake is quake type $12");
         Console.WriteLine("  Super Missile enemy-hit quake: type $12, which leaves crawlers crawling.");
     }
 

@@ -1,134 +1,183 @@
+using SuperMetroid.Core.Progression;
+
 namespace SuperMetroid.Core.Rooms.Scrolling;
 
 /// <summary>
-/// One room's view of Super Metroid's 50-byte room scroll-zone allocation (<see cref="RoomScrollStorage"/>).
+/// One room's scroll grid: a <see cref="RoomScrollState"/> for each of its screens, row by row, kept among the session's
+/// scroll cells (<see cref="ScrollCellsKeptAcrossRooms{TCell, TArea}"/>), whose cells past the room's own keep what earlier
+/// rooms left there.
 /// </summary>
 /// <remarks>
-/// Logical cells are screen-sized (256x256 pixels), not 16x16 room blocks. Values zero,
-/// one, and two are conventionally called red, blue, and green scrolls by the disassembly.
-/// Zero forms a camera boundary; one and two are traversable but affect vertical alignment
-/// differently. Scroll PLMs can mutate these bytes during play.
+/// Cells are screen-sized (256x256 pixels), not 16x16 room blocks. Closed cells form a camera boundary; open ones are
+/// traversable, and those open with the camera aligned to the screen's top align the camera vertically differently. Scroll
+/// triggers, doors, enemies and scripted events change cells during play.
 /// </remarks>
 public sealed class RoomScrollGrid
 {
-    /// <summary>Size in bytes of the fixed native room scroll-zone allocation.</summary>
-    public const int StorageByteCount = 50;
+    /// <summary>How many scroll cells the game keeps: no room has more screens.</summary>
+    public const int KeptCellCount = 50;
 
-    /// <summary>The session's allocation, including bytes past this room's logical cells.</summary>
-    internal readonly RoomScrollStorage Storage;
+    /// <summary>The session's kept scroll cells, of which this room's are the first.</summary>
+    private ScrollCellsKeptAcrossRooms<RoomScrollState, AreaId> KeptCells { get; }
 
-    /// <summary>Validates screen-cell dimensions within the 50-byte native allocation.</summary>
-    private RoomScrollGrid(RoomScrollStorage storage, Extent16<RoomScreens> size)
+    /// <summary>Validates the room's screen dimensions within the kept cells.</summary>
+    private RoomScrollGrid(ScrollCellsKeptAcrossRooms<RoomScrollState, AreaId> cells, Extent16<RoomScreens> size)
     {
-        Storage = Ensure.NotNull(storage);
-        if (size.X == 0 || size.Y == 0 || size.X * size.Y > StorageByteCount)
+        KeptCells = Ensure.NotNull(cells);
+        if (size.X == 0 || size.Y == 0 || size.Area > cells.Count)
             throw new ArgumentOutOfRangeException(nameof(size));
 
         Size = size;
     }
 
-    /// <summary>Gets the room size in 256-pixel scroll-zone cells.</summary>
+    /// <summary>Gets the room size in 256-pixel scroll cells.</summary>
     public Extent16<RoomScreens> Size { get; }
-    /// <summary>Gets the number of logical room cells within the fixed storage allocation.</summary>
-    public int LogicalCellCount => Size.X * Size.Y;
 
-    /// <summary>Copies a compiled 50-byte allocation into the session's scroll storage, as <c>$82:E878</c> does.</summary>
-    public static RoomScrollGrid LoadCompiled(
-        RoomScrollStorage storage,
-        ReadOnlySpan<byte> compiled,
-        Extent16<RoomScreens> size)
-    {
-        Ensure.LengthEqual(compiled, StorageByteCount);
-        var grid = new RoomScrollGrid(storage, size);
-        storage.Load(compiled);
-        return grid;
-    }
+    /// <summary>Gets the number of the room's screens.</summary>
+    private int ScreenCount => Size.Area;
 
-    /// <summary>Creates the scroll allocation <paramref name="scroll"/> selects over <paramref name="storage"/>.</summary>
-    public static RoomScrollGrid FromDefinition(RoomScrollStorage storage, RoomScrollDefinition scroll, Extent16<RoomScreens> size)
+    /// <summary>
+    /// The session's scroll cells, cleared as power-on leaves them, with a check past them reading
+    /// <paramref name="storedExploredMaps"/>: a run with nothing explored as closed, one whose only explored cell is its last
+    /// as open with the camera aligned to the screen's top, and any other as open.
+    /// </summary>
+    public static ScrollCellsKeptAcrossRooms<RoomScrollState, AreaId> KeepCellsAcrossRooms(StoredExploredMaps<AreaId> storedExploredMaps) =>
+        new(KeptCellCount, RoomScrollState.Closed, storedExploredMaps, RoomScrollState.OpenAlignedToTop, RoomScrollState.Open);
+
+    /// <summary>
+    /// Loads the scroll data <paramref name="scroll"/> selects into <paramref name="cells"/>, as the room loader does: an
+    /// explicit table's screens, followed by the cells its load writes past them (<paramref name="pastScreens"/>).
+    /// </summary>
+    /// <exception cref="ArgumentException">
+    /// An explicit layout does not hold one state for each of the room's screens, or its screens and the cells past them
+    /// do not fill every kept cell.
+    /// </exception>
+    public static RoomScrollGrid FromDefinition(
+        ScrollCellsKeptAcrossRooms<RoomScrollState, AreaId> cells,
+        RoomScrollDefinition scroll,
+        Extent16<RoomScreens> size,
+        ScrollCellsPastRoomScreens<RoomScrollState> pastScreens)
     {
         Ensure.NotNull(scroll);
-        return scroll.ImplicitBottomRow is { } bottomRow
-            ? CreateImplicit(storage, size, bottomRow)
-            : LoadCompiled(storage, scroll.Storage.Span, size);
+        Ensure.NotNull(pastScreens);
+        return scroll switch
+        {
+            RoomScrollDefinition.ImplicitLayout implicitLayout => CreateImplicit(cells, size, implicitLayout.BottomRow),
+            RoomScrollDefinition.ExplicitLayout explicitLayout => CreateExplicit(cells, explicitLayout, size, pastScreens),
+            _ => throw new ArgumentException($"Undefined scroll layout {scroll}.", nameof(scroll)),
+        };
     }
 
     /// <summary>
-    /// Builds the implicit scroll table used when a room state's scroll word is nonnegative.
+    /// Loads the explicit table <paramref name="scroll"/> into <paramref name="cells"/>: its screens, followed by the cells its
+    /// load writes past them (<paramref name="pastScreens"/>).
+    /// </summary>
+    private static RoomScrollGrid CreateExplicit(
+        ScrollCellsKeptAcrossRooms<RoomScrollState, AreaId> cells,
+        RoomScrollDefinition.ExplicitLayout scroll,
+        Extent16<RoomScreens> size,
+        ScrollCellsPastRoomScreens<RoomScrollState> pastScreens)
+    {
+        var grid = new RoomScrollGrid(cells, size);
+        if (scroll.Cells.Count != grid.ScreenCount)
+            throw new ArgumentException(
+                $"The scroll layout {scroll.Name} holds {scroll.Cells.Count} screens for a room of {grid.ScreenCount}.", nameof(scroll));
+        RoomScrollState[] loaded = [.. scroll.Cells, .. pastScreens.After(scroll.Name)];
+        foreach (RoomScrollState state in loaded)
+            Validate(state, nameof(scroll));
+        cells.LoadAll(loaded);
+        return grid;
+    }
+
+    /// <summary>
+    /// Builds the implicit layout a room state selects when it names no explicit table: every row open except the last,
+    /// which is <paramref name="lastRowState"/>.
     /// </summary>
     /// <remarks>
-    /// This is the literal nested loop at $82:E88D: every row begins as green value two,
-    /// while the final row receives <paramref name="lastRowState" />. The loop writes only
-    /// the room's width x height cells; the rest of the 50-byte allocation keeps what the
-    /// previous room left there, and the scroll routines read it at the room's edges.
+    /// Only the room's width x height cells are written; every kept cell past them keeps what the previous room left
+    /// there, and the camera reads them at the room's edges.
     /// </remarks>
-    public static RoomScrollGrid CreateImplicit(
-        RoomScrollStorage storage,
+    private static RoomScrollGrid CreateImplicit(
+        ScrollCellsKeptAcrossRooms<RoomScrollState, AreaId> cells,
         Extent16<RoomScreens> size,
         RoomScrollState lastRowState)
     {
-        RoomScrollStates.Validate(lastRowState, nameof(lastRowState));
-        var grid = new RoomScrollGrid(storage, size);
-        for (int index = 0; index < grid.LogicalCellCount; index++)
-            storage[index] = (byte)(index / size.X == size.Y - 1
-                ? lastRowState
-                : RoomScrollState.Green);
+        Validate(lastRowState, nameof(lastRowState));
+        var grid = new RoomScrollGrid(cells, size);
+        for (int index = 0; index < grid.ScreenCount; index++)
+            cells.Write(index, size.CellAtRowMajorIndex(index).Y == size.Y - 1 ? lastRowState : RoomScrollState.Open);
         return grid;
     }
 
-    /// <summary>Reads one raw allocation index used by the assembly's multiplication arithmetic.</summary>
-    public byte ReadStorage(int index)
+    /// <summary>The room's screens, row by row and each row from left to right, as the room's cells are kept.</summary>
+    public IEnumerable<Position16<RoomScreens>> Screens
     {
-        if ((uint)index >= StorageByteCount)
-            throw new ArgumentOutOfRangeException(nameof(index), index, "Scroll routine indexed outside the 50-byte allocation.");
-        return Storage[index];
+        get
+        {
+            for (int row = 0; row < Size.Y; row++)
+            {
+                for (int column = 0; column < Size.X; column++)
+                    yield return new Position16<RoomScreens>(column, row);
+            }
+        }
     }
 
-    /// <summary>Typed view of one byte inside the 50-byte scroll allocation.</summary>
-    public RoomScrollState ReadState(int index) => (RoomScrollState)ReadStorage(index);
+    /// <summary>The scroll state of the room's <paramref name="screen"/>.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The screen lies outside the room.</exception>
+    public RoomScrollState ReadScreen(Position16<RoomScreens> screen)
+    {
+        if (!Size.Contains(screen))
+            throw new ArgumentOutOfRangeException(nameof(screen), screen, "The screen lies outside the room.");
+        return KeptCells.Read(Size.RowMajorIndex(screen));
+    }
 
     /// <summary>
-    /// Reads the native WRAM-relative byte selected by a bank-$80 scroll calculation.
+    /// The scroll state a camera check reads at the cell a scroll calculation selects.
     /// </summary>
     /// <remarks>
-    /// Most accesses stay in <c>$CD20..CD51</c>, but the bottom row can legally select
-    /// index $32, which is the first byte of <c>ExploredMapTiles</c> at $CD52. The 65C816
-    /// does not know the C# array ended there, so camera code must observe adjacent WRAM
-    /// rather than throw or manufacture a clamped scroll cell.
+    /// Most reads stay in the room's own cells, but the bottom row and right column can select the kept cells past them,
+    /// and a camera above the room selects a row past every kept cell; such a read observes the session's stored
+    /// explored maps (<see cref="ScrollCellsKeptAcrossRooms{TCell, TArea}.ReadForCamera"/>) rather than throwing or
+    /// clamping to a cell.
     /// </remarks>
-    public byte ReadNativeStorage(int index)
-    {
-        if ((uint)index > ushort.MaxValue)
-            throw new ArgumentOutOfRangeException(nameof(index));
-        return index < StorageByteCount ? Storage[index] : RoomScrollDefinitions.ExploredMapOverreadByte;
-    }
+    /// <exception cref="ArgumentOutOfRangeException">The index is negative, or past every stored map.</exception>
+    public RoomScrollState ReadCameraState(Position16<RoomScreens> screen) => KeptCells.ReadForCamera(Size.RowMajorIndex(screen));
 
     /// <summary>
-    /// Typed view of a native-relative read, including legal adjacent-WRAM reads. Enum casts
-    /// preserve unexpected byte values; callers can still distinguish every raw state.
+    /// Sets the screen at <paramref name="screen"/>, in one of the room's columns and in one of its rows or a row past them,
+    /// as a door setup or a scroll trigger does: a row past the room's own names the kept cells after them, row by row at
+    /// the room's width.
     /// </summary>
-    public RoomScrollState ReadNativeState(int index) =>
-        (RoomScrollState)ReadNativeStorage(index);
-
-    /// <summary>
-    /// Writes one raw byte in the fixed 50-byte scroll allocation. Enemy and PLM scripts use
-    /// literal WRAM indexes rather than logical room coordinates, so this seam preserves their
-    /// overlapping word stores without reverse-engineering them into guessed screen cells.
-    /// </summary>
-    public void SetStorage(int index, RoomScrollState state)
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// The column lies outside the room, the screen outside the kept cells, or the state is not a scroll state.
+    /// </exception>
+    public void SetScreen(Position16<RoomScreens> screen, RoomScrollState state)
     {
-        if ((uint)index >= StorageByteCount)
-            throw new ArgumentOutOfRangeException(nameof(index));
-        RoomScrollStates.Validate(state, nameof(state));
-        Storage[index] = (byte)state;
+        if (screen.X >= Size.X)
+            throw new ArgumentOutOfRangeException(nameof(screen), screen, "The screen's column lies outside the room.");
+        Validate(state, nameof(state));
+        KeptCells.Write(Size.RowMajorIndex(screen), state);
     }
 
-    /// <summary>Updates a logical cell as a scroll PLM would.</summary>
-    public void SetLogicalState(Position16<RoomScreens> screen, RoomScrollState state)
+    /// <summary>Updates one of the room's screens, as enemies, room objects and the title demonstrations do.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The screen lies outside the room, or the state is not a scroll state.</exception>
+    public void SetRoomScreen(Position16<RoomScreens> screen, RoomScrollState state)
     {
         if (screen.X >= Size.X || screen.Y >= Size.Y)
             throw new ArgumentOutOfRangeException(nameof(screen));
-        RoomScrollStates.Validate(state, nameof(state));
-        Storage[screen.Y * Size.X + screen.X] = (byte)state;
+        Validate(state, nameof(state));
+        KeptCells.Write(Size.RowMajorIndex(screen), state);
+    }
+
+    /// <summary>Rejects a value that is not one of the three scroll states.</summary>
+    private static void Validate(RoomScrollState state, string parameterName)
+    {
+        if (!Enum.IsDefined(state))
+        {
+            throw new ArgumentOutOfRangeException(
+                parameterName,
+                state,
+                "Known room scroll states are closed, open, and open with the camera aligned to the screen's top.");
+        }
     }
 }

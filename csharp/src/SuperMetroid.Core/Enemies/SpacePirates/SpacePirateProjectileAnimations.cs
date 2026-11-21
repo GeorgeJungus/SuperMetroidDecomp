@@ -1,110 +1,74 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Projectiles;
-using P = SuperMetroid.Core.Enemies.SpacePirates.SpacePirateProjectileProgram;
+using P = SuperMetroid.Core.Enemies.SpacePirates.SpacePirateProjectileSegment;
 
 namespace SuperMetroid.Core.Enemies.SpacePirates;
 
-/// <summary>The Pirate/Mother Brain laser and Ninja Pirate claw programs (#641), in place of their bank-$86 lists.</summary>
+/// <summary>The Pirate/Mother Brain laser and Ninja Pirate claw animations (#641).</summary>
 internal static class SpacePirateProjectileAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<SpacePirateProjectileProgram, SpacePirateProjectileFrame, SpacePirateProjectileCue> Programs { get; } = new(
-        new Dictionary<SpacePirateProjectileProgram, AnimationProgramStep<SpacePirateProjectileProgram, SpacePirateProjectileFrame, SpacePirateProjectileCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<SpacePirateProjectileSegment, EnemyProjectileFrameId, SpacePirateProjectileCue> Segments { get; } = new(
+        new Dictionary<SpacePirateProjectileSegment, AnimationBeat<EnemyProjectileFrameId, SpacePirateProjectileCue>[]>
     {
-        [P.LaserLeft] =
-        [
-            Show(0, 2),
-            Show(1, 2),
-            Show(2, 2),
-            Cue(SpacePirateProjectileCueKind.StartMovingNow, EnemyProjectilePreInstruction.Pirate_MotherBrain_Laser_Left),
-            Show(3, 1),
-            Show(4, 1),
-            Show(5, 1),
-            Show(6, 1),
-            Show(7, 1),
-            Show(8, 1),
-            Show(9, 1),
-            Show(10, 1),
-            FallInto(P.LaserLeftLoop),
-        ],
-        [P.LaserLeftLoop] =
-        [
-            Show(11, 1),
-            Show(12, 1),
-            GoTo(P.LaserLeftLoop),
-        ],
-        [P.LaserRight] =
-        [
-            Show(13, 2),
-            Show(14, 2),
-            Show(15, 2),
-            Cue(SpacePirateProjectileCueKind.StartMovingNow, EnemyProjectilePreInstruction.Pirate_MotherBrain_Laser_Right),
-            Show(16, 1),
-            Show(17, 1),
-            Show(18, 1),
-            Show(19, 1),
-            Show(20, 1),
-            Show(21, 1),
-            Show(22, 1),
-            Show(23, 1),
-            FallInto(P.LaserRightLoop),
-        ],
-        [P.LaserRightLoop] =
-        [
-            Show(24, 1),
-            Show(25, 1),
-            GoTo(P.LaserRightLoop),
-        ],
-        [P.ClawLeft] =
-        [
-            Cue(SpacePirateProjectileCueKind.StartMoving, EnemyProjectilePreInstruction.PirateClaw_Left),
-            FallInto(P.ClawLeftLoop),
-        ],
-        [P.ClawLeftLoop] =
-        [
-            Show(26, 1),
-            Show(27, 1),
-            Show(28, 1),
-            Show(29, 1),
-            Show(30, 1),
-            Show(31, 1),
-            Show(32, 1),
-            Show(33, 1),
-            GoTo(P.ClawLeftLoop),
-        ],
-        [P.ClawRight] =
-        [
-            Cue(SpacePirateProjectileCueKind.StartMoving, EnemyProjectilePreInstruction.PirateClaw_Right),
-            FallInto(P.ClawRightLoop),
-        ],
-        [P.ClawRightLoop] =
-        [
-            Show(34, 1),
-            Show(35, 1),
-            Show(36, 1),
-            Show(37, 1),
-            Show(38, 1),
-            Show(39, 1),
-            Show(40, 1),
-            Show(41, 1),
-            GoTo(P.ClawRightLoop),
-        ],
+        [P.LaserLeft] = Laser(HorizontalDirection.Left),
+        [P.LaserLeftFlicker] = LaserFlicker,
+        [P.LaserRight] = Laser(HorizontalDirection.Right),
+        [P.LaserRightFlicker] = LaserFlicker,
+        [P.ClawLeft] = Claw(HorizontalDirection.Left),
+        [P.ClawLeftSpin] = ClawSpin(EnemyProjectileFrameId.SpacePirateClawLeftTurned0, EnemyProjectileFrameId.SpacePirateClawLeftTurned45, EnemyProjectileFrameId.SpacePirateClawLeftTurned90, EnemyProjectileFrameId.SpacePirateClawLeftTurned135, EnemyProjectileFrameId.SpacePirateClawLeftTurned180, EnemyProjectileFrameId.SpacePirateClawLeftTurned225, EnemyProjectileFrameId.SpacePirateClawLeftTurned270, EnemyProjectileFrameId.SpacePirateClawLeftTurned315),
+        [P.ClawRight] = Claw(HorizontalDirection.Right),
+        [P.ClawRightSpin] = ClawSpin(EnemyProjectileFrameId.SpacePirateClawRightTurned0, EnemyProjectileFrameId.SpacePirateClawRightTurned45, EnemyProjectileFrameId.SpacePirateClawRightTurned90, EnemyProjectileFrameId.SpacePirateClawRightTurned135, EnemyProjectileFrameId.SpacePirateClawRightTurned180, EnemyProjectileFrameId.SpacePirateClawRightTurned225, EnemyProjectileFrameId.SpacePirateClawRightTurned270, EnemyProjectileFrameId.SpacePirateClawRightTurned315),
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<SpacePirateProjectileProgram, SpacePirateProjectileFrame, SpacePirateProjectileCue> Show(int pose, int duration) =>
-        AnimationProgramStep<SpacePirateProjectileProgram, SpacePirateProjectileFrame, SpacePirateProjectileCue>.Show(new(pose), duration);
+    /// <summary>
+    /// The animation that starts at each segment an owner can start or restart at, each segment played whole: a laser's
+    /// muzzle and flight, then its flicker looping; a claw's throw, then its spin looping (#2276).
+    /// </summary>
+    internal static IReadOnlyDictionary<SpacePirateProjectileSegment, Animation<SpacePirateProjectileSegment>> StartingAt { get; } = new Dictionary<SpacePirateProjectileSegment, Animation<SpacePirateProjectileSegment>>
+    {
+        [P.LaserLeft] = Animation<SpacePirateProjectileSegment>.LeadingInto([Segments.Whole(P.LaserLeft)], [Segments.Whole(P.LaserLeftFlicker)]),
+        [P.LaserRight] = Animation<SpacePirateProjectileSegment>.LeadingInto([Segments.Whole(P.LaserRight)], [Segments.Whole(P.LaserRightFlicker)]),
+        [P.ClawLeft] = Animation<SpacePirateProjectileSegment>.LeadingInto([Segments.Whole(P.ClawLeft)], [Segments.Whole(P.ClawLeftSpin)]),
+        [P.ClawRight] = Animation<SpacePirateProjectileSegment>.LeadingInto([Segments.Whole(P.ClawRight)], [Segments.Whole(P.ClawRightSpin)]),
+    };
 
-    /// <summary>Publishes a cue of <paramref name="kind"/> installing <paramref name="movement"/>.</summary>
-    private static AnimationProgramStep<SpacePirateProjectileProgram, SpacePirateProjectileFrame, SpacePirateProjectileCue> Cue(
-        SpacePirateProjectileCueKind kind, EnemyProjectilePreInstruction movement) =>
-        AnimationProgramStep<SpacePirateProjectileProgram, SpacePirateProjectileFrame, SpacePirateProjectileCue>.Publish(new(kind, movement));
+    /// <summary>A laser fired <paramref name="facing"/>: its flare grows, it fires, and the beam extends to its full length, flickering bright and dim.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, SpacePirateProjectileCue>[] Laser(HorizontalDirection facing) =>
+    [
+        Show(EnemyProjectileFrameId.SpacePirateLaserFlareGlint, 2),
+        Show(EnemyProjectileFrameId.SpacePirateLaserFlareGlow, 2),
+        Show(EnemyProjectileFrameId.SpacePirateLaserFlareBall, 2),
+        Cue(SpacePirateProjectileCueKind.FireLaser, facing),
+        Show(EnemyProjectileFrameId.SpacePirateLaserEmergingBright, 1),
+        Show(EnemyProjectileFrameId.SpacePirateLaserEmergingDim, 1),
+        Show(EnemyProjectileFrameId.SpacePirateLaserExtendingBright, 1),
+        Show(EnemyProjectileFrameId.SpacePirateLaserExtendingDim, 1),
+        Show(EnemyProjectileFrameId.SpacePirateLaserLengtheningBright, 1),
+        Show(EnemyProjectileFrameId.SpacePirateLaserLengtheningDim, 1),
+        .. LaserFlicker,
+    ];
 
-    /// <summary>Runs on into <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<SpacePirateProjectileProgram, SpacePirateProjectileFrame, SpacePirateProjectileCue> FallInto(SpacePirateProjectileProgram program) =>
-        AnimationProgramStep<SpacePirateProjectileProgram, SpacePirateProjectileFrame, SpacePirateProjectileCue>.FallInto(program);
+    /// <summary>A full-length laser flickering bright and dim, which ends its extension and plays on while it flies either way.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, SpacePirateProjectileCue>[] LaserFlicker =>
+    [
+        Show(EnemyProjectileFrameId.SpacePirateLaserFullLengthBright, 1),
+        Show(EnemyProjectileFrameId.SpacePirateLaserFullLengthDim, 1),
+    ];
 
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<SpacePirateProjectileProgram, SpacePirateProjectileFrame, SpacePirateProjectileCue> GoTo(SpacePirateProjectileProgram program) =>
-        AnimationProgramStep<SpacePirateProjectileProgram, SpacePirateProjectileFrame, SpacePirateProjectileCue>.GoTo(program);
+    /// <summary>A claw thrown <paramref name="facing"/>.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, SpacePirateProjectileCue>[] Claw(HorizontalDirection facing) => [Cue(SpacePirateProjectileCueKind.ThrowClaw, facing)];
+
+    /// <summary>A thrown claw's spin over its side's <paramref name="turns"/>, turned by 0 degrees through to 315, one update each.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, SpacePirateProjectileCue>[] ClawSpin(params ReadOnlySpan<EnemyProjectileFrameId> turns) =>
+        AnimationBeats<EnemyProjectileFrameId, SpacePirateProjectileCue>.Steady(1, turns);
+
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, SpacePirateProjectileCue> Show(EnemyProjectileFrameId frame, int duration) =>
+        new AnimationBeat<EnemyProjectileFrameId, SpacePirateProjectileCue>.Frame(frame, duration);
+
+    /// <summary>Publishes a cue of <paramref name="kind"/> toward <paramref name="direction"/>.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, SpacePirateProjectileCue> Cue(
+        SpacePirateProjectileCueKind kind, HorizontalDirection direction) =>
+        new AnimationBeat<EnemyProjectileFrameId, SpacePirateProjectileCue>.Event(new(kind, direction));
 }

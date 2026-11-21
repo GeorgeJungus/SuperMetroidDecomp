@@ -1,61 +1,32 @@
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Rooms.Doors.DoorDefinitionsVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Frontend.FileSelect;
 using SuperMetroid.Core.Frontend.Map.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Verification.Frontend.Map;
 
 /// <summary>Checks area-specific file-select map window origins, edge velocities, and timers.</summary>
 internal static class MapWindowMotionDefinitionsVerification
 {
-    /// <summary>Compares native X origins and checks edited labels feed the actual window's left edge.</summary>
-    internal static void VerifyMapWindowOriginX(ISnesAddressSpace rom, WorldMapLabelLayout labels) =>
+    /// <summary>Compares native X origins with the installed label positions.</summary>
+    internal static void VerifyMapWindowOriginX(ISnesAddressSpace rom, WorldMapLabelPositions labels) =>
         Suite(nameof(VerifyMapWindowOrigin), () => VerifyMapWindowOrigin(rom, labels, vertical: false));
-    /// <summary>Compares native Y origins and checks edited labels feed the actual window's top edge.</summary>
-    internal static void VerifyMapWindowOriginY(ISnesAddressSpace rom, WorldMapLabelLayout labels) =>
+    /// <summary>Compares native Y origins with the installed label positions.</summary>
+    internal static void VerifyMapWindowOriginY(ISnesAddressSpace rom, WorldMapLabelPositions labels) =>
         Suite(nameof(VerifyMapWindowOrigin), () => VerifyMapWindowOrigin(rom, labels, vertical: true));
 
-    /// <summary>Checks one coordinate for all six areas, round-trips edits, and rejects unsupported identities.</summary>
-    private static void VerifyMapWindowOrigin(ISnesAddressSpace rom, WorldMapLabelLayout labels, bool vertical)
+    /// <summary>Checks one coordinate for all six areas and rejects unsupported identities.</summary>
+    private static void VerifyMapWindowOrigin(ISnesAddressSpace rom, WorldMapLabelPositions labels, bool vertical)
     {
         int field = vertical ? 2 : 0;
         for (int area = 0; area < 6; area++)
         {
             int expected = ReadVerificationWord(rom, 0x81aa1c + area * 4 + field);
-            var stock = FileSelectMapWindowMotions.StockOrigin(area);
-            AssertEqual(expected, vertical ? stock.Y : stock.X, $"native area {area} origin field {field}");
-            Position16<OamPixels> installed = labels.Get(area);
+            Offset16<ScreenPixels> installed = labels.Get(SuperMetroid.AssetExtraction.Progression.AreaNumberCodec.At(area));
             AssertEqual(expected, vertical ? installed.Y : installed.X, $"imported area {area} origin field {field}");
-
-            var editedAreas = new Dictionary<string, Position16<OamPixels>>();
-            for (int identity = 0; identity < 6; identity++)
-                editedAreas.Add(((AreaId)identity).ToString(), labels.Get(identity));
-            ushort editedCoordinate = vertical ? (ushort)223 : (ushort)255;
-            editedAreas[((AreaId)area).ToString()] = vertical
-                ? installed with { Y = editedCoordinate } : installed with { X = editedCoordinate };
-            using var json = new MemoryStream();
-            WorldMapLabelLayout.Write(json, new() { Version = 1, Areas = editedAreas });
-            json.Position = 0;
-            WorldMapLabelLayout edited = WorldMapLabelLayout.Load(json);
-            for (int identity = 0; identity < 6; identity++)
-                AssertEqual(editedAreas[((AreaId)identity).ToString()], edited.Get(identity),
-                    "named selection preserves edited and untouched coordinate fields");
-            var window = new FileSelectMapWindow(area, edited);
-            AssertEqual(edited.Get(area).X, (int)window.TopLeft.X, "actual window uses editable X");
-            AssertEqual(edited.Get(area).Y, (int)window.TopLeft.Y, "actual window uses editable Y");
-            AssertEqual(window.TopLeft.X, window.BottomRight.X, "edited window starts with zero width");
-            AssertEqual(window.TopLeft.Y, window.BottomRight.Y, "edited window starts with zero height");
-            AssertEqual(stock, FileSelectMapWindowMotions.StockOrigin(area), "editing labels preserves stock motion input");
         }
-        foreach (int invalid in new[] { int.MinValue, -1, 6, 7, int.MaxValue })
-        {
-            AssertThrows<ArgumentOutOfRangeException>(() => FileSelectMapWindowMotions.StockOrigin(invalid),
-                "unsupported stock origin area");
-            AssertThrows<ArgumentOutOfRangeException>(() => labels.Get(invalid), "unsupported installed label area");
-        }
+        AssertThrows<ArgumentOutOfRangeException>(() => labels.Get(SuperMetroid.Core.Progression.AreaId.Ceres), "Ceres has no installed label");
     }
 
     /// <summary>Compares native signed 16.16 velocities for the left window edge.</summary>
@@ -73,46 +44,48 @@ internal static class MapWindowMotionDefinitionsVerification
 
     /// <summary>Checks one edge's velocity record for each area and exercises area bounds.</summary>
     private static void VerifyMapWindowVelocity(ISnesAddressSpace rom, int edge,
-        Func<FileSelectMapWindowMotion, uint> select)
+        Func<FileSelectMapWindowMotion, SignedSixteenSixteen> select)
     {
         for (int area = 0; area < 6; area++)
         {
             int address = 0x81aa34 + area * 16 + edge * 4;
-            uint expected = SnesSixteenSixteen.Compose(ReadVerificationWord(rom, address + 2), ReadVerificationWord(rom, address));
-            AssertEqual(expected, select(FileSelectMapWindowMotions.Get(area)),
+            uint expected = SixteenSixteenWords.Compose(ReadVerificationWord(rom, address + 2), ReadVerificationWord(rom, address));
+            AssertEqual(unchecked((int)expected), select(FileSelectMapWindowMotions.Get(SuperMetroid.AssetExtraction.Progression.AreaNumberCodec.At(area))).RawValue,
                 $"map window area {area} edge {edge} signed16.16 velocity");
         }
         Suite(nameof(VerifyMapWindowMotionBounds), () => VerifyMapWindowMotionBounds());
     }
 
-    /// <summary>Compares the opening timer for all six area windows.</summary>
+    /// <summary>
+    /// Compares the opening's moving updates for all six area windows with the cartridge's countdown: the window moves on
+    /// the countdown's start value and on the update that reaches zero.
+    /// </summary>
     internal static void VerifyMapWindowTimers(ISnesAddressSpace rom)
     {
         for (int area = 0; area < 6; area++)
-            AssertEqual(ReadVerificationWord(rom, 0x81aa94 + area * 2),
-                FileSelectMapWindowMotions.Get(area).Timer, $"map window area {area} timer");
+            AssertEqual(ReadVerificationWord(rom, 0x81aa94 + area * 2) + 1,
+                FileSelectMapWindowMotions.Get(SuperMetroid.AssetExtraction.Progression.AreaNumberCodec.At(area)).MovingUpdates, $"map window area {area} moving updates");
         Suite(nameof(VerifyMapWindowMotionBounds), () => VerifyMapWindowMotionBounds());
     }
 
-    /// <summary>Requires the motion catalog to reject area indices outside the six retail areas.</summary>
-    private static void VerifyMapWindowMotionBounds()
-    {
-        foreach (int area in new[] { int.MinValue, -1, 6, int.MaxValue })
-            AssertThrows<ArgumentOutOfRangeException>(() => FileSelectMapWindowMotions.Get(area),
-                $"unsupported map window area {area}");
-    }
+    /// <summary>Requires the motion catalog to reject Ceres, which has no world-map window.</summary>
+    private static void VerifyMapWindowMotionBounds() =>
+        AssertThrows<ArgumentOutOfRangeException>(() => FileSelectMapWindowMotions.Get(SuperMetroid.Core.Progression.AreaId.Ceres),
+            "Ceres has no map window");
 
-    /// <summary>Independent cartridge-data control, deliberately outside the production catalog.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for the file-select map window timer and velocity tables")]
+    /// <summary>
+    /// Independent cartridge-data control, deliberately outside the production catalog: the cartridge's countdown moves the
+    /// window on its start value and on the update that reaches zero.
+    /// </summary>
     internal static FileSelectMapWindowMotion ReadCartridgeMapWindowMotion(ISnesAddressSpace bus, int area)
     {
-        uint ReadVelocity(int edge)
+        SignedSixteenSixteen ReadVelocity(int edge)
         {
-            int address = FileSelectMapRomData.WindowVelocities + area * FileSelectMapRomData.VelocityRecordBytes + edge * 4;
-            return RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), address) |
-                (SnesSixteenSixteen.FromWhole((uint)RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), address + 2)));
+            int address = FileSelectMapNativeSources.WindowVelocities + area * FileSelectMapNativeSources.VelocityRecordBytes + edge * 4;
+            return SixteenSixteenWords.ToDisplacement(unchecked((int)(RomDataReader.ReadWordFixedBank(bus, address) |
+                (SixteenSixteenWords.FromWhole(RomDataReader.ReadWordFixedBank(bus, address + 2))))));
         }
-        return new(RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), FileSelectMapRomData.WindowTimers + area * 2),
+        return new(RomDataReader.ReadWordFixedBank(bus, FileSelectMapNativeSources.WindowTimers + area * 2) + 1,
             ReadVelocity(0), ReadVelocity(1), ReadVelocity(2), ReadVelocity(3));
     }
 }

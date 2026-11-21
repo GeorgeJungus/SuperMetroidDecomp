@@ -1,33 +1,50 @@
 using SuperMetroid.Core;
-using System.Buffers.Binary;
+using SuperMetroid.Core.Progression;
 using System.Collections.ObjectModel;
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Spatial;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.World.RoomStates;
+using SuperMetroid.AssetExtraction.World.RoomStates;
 
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
-/// Extracts initial room visual-block references without exporting collision types or BTS.
-/// A user's JSON override may alter only bank-$80's initial tilemap source; gameplay keeps
-/// the original decompressed room allocation and all later PLM writes.
+/// Installs what each room level's blocks initially show (#1469), without terrain, collision or behaviours. A player's
+/// in-place edit of a level's JSON may alter only those appearances; gameplay keeps the installed terrain and all later
+/// room-object writes.
 /// </summary>
-[CpuBusBoundary("codec: ROM compressed room level data → room visual-block layouts")]
+/// <remarks>
+/// A level document holds each plane as its blocks' numbers, row by row, null for a block that shows nothing (#2100), and
+/// its blocks' mirroring as one character per block (<see cref="MirroringCodes"/>: unmirrored, horizontal, vertical,
+/// both).
+/// </remarks>
 public static class RoomVisualLayoutFiles
 {
-    /// <summary>Stock manifest filename recording version-one provenance and each retail source's address, block dimensions, filename, and JSON byte hash.</summary>
-    public const string ManifestFileName = "room-layouts.json";
-    /// <summary>Schema revision shared by the source manifest and per-room layout documents.</summary>
-    private const int FormatVersion = 1;
+    /// <summary>
+    /// Schema revision of the per-level layout documents; version 3 holds block numbers and mirroring instead of level words,
+    /// and 5 holds null for a block that shows nothing (#2100). No manifest lists the documents (#1693): the levels are the
+    /// retail rooms', and each document names its level and size.
+    /// </summary>
+    private const int FormatVersion = 5;
 
-    /// <summary>Strict camel-case JSON encoding for provenance and visual-word documents.</summary>
+    /// <summary>The character a document writes for each mirroring.</summary>
+    private static readonly Dictionary<BlockMirroring, char> MirroringCodes = new()
+    {
+        [BlockMirroring.None] = '-',
+        [BlockMirroring.Horizontal] = 'H',
+        [BlockMirroring.Vertical] = 'V',
+        [BlockMirroring.Horizontal | BlockMirroring.Vertical] = 'B',
+    };
+
+    /// <summary>The mirroring each document character stands for.</summary>
+    private static readonly IReadOnlyDictionary<char, BlockMirroring> MirroringByCode =
+        MirroringCodes.ToDictionary(code => code.Value, code => code.Key);
+
+    /// <summary>Strict camel-case JSON encoding for the layout documents.</summary>
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -37,189 +54,153 @@ public static class RoomVisualLayoutFiles
         WriteIndented = true,
     };
 
-    /// <summary>Distinct visual sources selected by retail room states and their row strides.</summary>
-    public static IReadOnlyDictionary<int, int> RetailSources { get; } = BuildRetailSources();
+    /// <summary>Distinct levels selected by retail room states and their row strides.</summary>
+    public static IReadOnlyDictionary<RoomLevelId, int> RetailLevels { get; } = BuildRetailLevels();
 
-    /// <summary>Formats the stable per-source stock/override JSON filename without reading or validating the source.</summary>
-    /// <param name="sourceAddress">Native 24-bit compressed level-data identity, shared by all room states using that source; membership validation occurs during loading.</param>
-    /// <returns><c>level-</c> followed by the uppercase hexadecimal address padded to at least six digits and <c>.json</c>.</returns>
-    public static string SourceFileName(int sourceAddress) => $"level-{sourceAddress:X6}.json";
+    /// <summary>
+    /// The areas of the retail rooms using each distinct level, in the game's area order: a save or map room's level is
+    /// shared by rooms of several areas, which give the area tables' reactions their meaning (#1805).
+    /// </summary>
+    public static IReadOnlyDictionary<RoomLevelId, IReadOnlyList<AreaId>> RetailLevelAreas { get; } =
+        RetailRooms.All
+            .SelectMany(header => RoomStateLists.GetStates(header).Select(state => new LevelUse(state.Level, header.Area)))
+            .GroupBy(use => use.Level, use => use.Area)
+            .ToDictionary(group => group.Key, group => (IReadOnlyList<AreaId>)[.. AreaIds.All.Where(group.Contains)]);
 
-    /// <summary>Decompresses every distinct retail room visual source and exports row-major foreground/background metatile-and-flip words without collision types or BTS.</summary>
-    /// <param name="bus">Non-null import-capable cartridge source for the compressed level streams identified by <see cref="RetailSources"/>.</param>
-    /// <param name="directory">Family directory, created if absent; receives new per-source JSON files and the required manifest.</param>
-    /// <param name="sourceCartridgeSha256">Nonblank caller-supplied provenance hash, recorded without recomputation and checked against the supported identity on stock load.</param>
-    /// <remarks>Widths and heights use 16-pixel blocks. Foreground allocation determines height; absent trailing background words become zero, and every exported word keeps only bits 0..11. Create-new writes refuse existing files and do not roll back earlier outputs.</remarks>
+    /// <summary>A retail room state's level and its room's area.</summary>
+    /// <param name="Level">The level the state uses.</param>
+    /// <param name="Area">The area of the state's room.</param>
+    private sealed record LevelUse(RoomLevelId Level, AreaId Area);
+
+    /// <summary>Formats the stable per-level installed JSON filename without validating the level.</summary>
+    /// <param name="level">The level, shared by all room states using it; membership validation occurs during loading.</param>
+    /// <returns><c>level-</c> followed by the level's name and <c>.json</c>.</returns>
+    private static string LevelFileName(RoomLevelId level) => $"level-{level.Name}.json";
+
+    /// <summary>Decompresses every distinct retail room level and exports what its foreground and background blocks show, without terrain or behaviours.</summary>
+    /// <param name="bus">Non-null import-capable cartridge source for the compressed level streams identified by <see cref="RetailLevels"/>.</param>
+    /// <param name="directory">Family directory, created if absent; receives new per-level JSON files and no manifest (#1693).</param>
+    /// <remarks>Widths and heights use 16-pixel blocks. The foreground grid determines height. Create-new writes refuse existing files and do not roll back earlier outputs.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
-    /// <exception cref="ArgumentException">The directory/source hash is blank or the address space lacks cartridge import access.</exception>
-    /// <exception cref="InvalidDataException">A compressed stream, foreground/BTS allocation, row stride, or trailing background-word boundary is invalid.</exception>
+    /// <exception cref="ArgumentException">The directory is blank or the address space lacks cartridge import access.</exception>
+    /// <exception cref="InvalidDataException">A compressed level, its foreground or behaviour layer, row stride, or background is invalid.</exception>
     /// <exception cref="IOException">An output exists or filesystem access fails.</exception>
-    public static void Extract(ISnesAddressSpace bus, string directory,
-        string sourceCartridgeSha256)
+    public static void Extract(ISnesAddressSpace bus, string directory)
     {
         Ensure.NotNull(bus);
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
-        ArgumentException.ThrowIfNullOrWhiteSpace(sourceCartridgeSha256);
         Directory.CreateDirectory(directory);
-        var entries = new Dictionary<string, LayoutFileEntry>();
-        foreach ((int sourceAddress, int widthInBlocks) in RetailSources.OrderBy(item => item.Key))
+        foreach ((RoomLevelId level, int widthInBlocks) in RetailLevels.OrderBy(item => item.Key.Name, StringComparer.Ordinal))
         {
-            RoomVisualLayoutDocument document = Decode(bus, sourceAddress, widthInBlocks);
-            byte[] json = JsonSerializer.SerializeToUtf8Bytes(document, JsonOptions);
-            string name = SourceFileName(sourceAddress);
-            using (var file = new FileStream(Path.Combine(directory, name), FileMode.CreateNew,
-                       FileAccess.Write))
-                file.Write(json);
-            entries.Add(name, new LayoutFileEntry(sourceAddress, widthInBlocks,
-                document.HeightInBlocks, Convert.ToHexString(SHA256.HashData(json))));
+            byte[] json = JsonSerializer.SerializeToUtf8Bytes(Decode(bus, level, widthInBlocks), JsonOptions);
+            using var file = new FileStream(Path.Combine(directory, LevelFileName(level)), FileMode.CreateNew, FileAccess.Write);
+            file.Write(json);
         }
-        using var manifest = new FileStream(Path.Combine(directory, ManifestFileName),
-            FileMode.CreateNew, FileAccess.Write);
-        JsonSerializer.Serialize(manifest,
-            new LayoutFileManifest(FormatVersion, sourceCartridgeSha256, entries), JsonOptions);
     }
 
-    /// <summary>Checks the complete retail-source manifest and stock hashes, then selects independently replaceable initial room visual layouts.</summary>
-    /// <param name="stockDirectory">Family directory containing all per-source stock JSON files and the required provenance/dimension manifest.</param>
-    /// <param name="overrideDirectory">Optional family directory; each absent source JSON independently falls back to stock.</param>
-    /// <returns>A ROM-independent catalog of selected initial foreground/background visual words, preserving gameplay allocation, collision/BTS data, and later PLM writes.</returns>
-    /// <remarks>Stock provenance and every byte hash remain mandatory with overrides. Strict selected JSON must retain source identity, original block dimensions, array extents, and twelve-bit words; no override manifest is needed. An overridden stock document is hash-checked but not separately deserialized or compared with cartridge bytes.</remarks>
-    /// <exception cref="ArgumentException"><paramref name="stockDirectory"/> is null, empty, or whitespace.</exception>
-    /// <exception cref="InvalidDataException">Provenance, coverage, integrity, strict JSON, source identity, dimensions, or visual word arrays are invalid.</exception>
-    /// <exception cref="IOException">A required stock or selected override file cannot be read.</exception>
-    public static RoomVisualLayoutCatalog Load(string stockDirectory, string? overrideDirectory)
+    /// <summary>Loads every retail level's installed initial room visual layout as the player left it.</summary>
+    /// <param name="directory">Family directory containing every retail level's JSON file.</param>
+    /// <returns>A ROM-independent catalog of the installed initial foreground and background appearances, leaving terrain, behaviours and later room-object writes alone.</returns>
+    /// <remarks>Strict JSON must retain the level, its rooms' block width, a positive height, array extents, valid block numbers and mirroring codes; the documents are not compared with cartridge bytes.</remarks>
+    /// <exception cref="ArgumentException"><paramref name="directory"/> is null, empty, or whitespace.</exception>
+    /// <exception cref="InvalidDataException">A level file is missing, or its strict JSON, level identity, dimensions, block numbers or mirroring codes are invalid.</exception>
+    /// <exception cref="IOException">A level file cannot be read.</exception>
+    public static RoomLevelArtworks Load(string directory)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(stockDirectory);
-        string manifestPath = Path.Combine(stockDirectory, ManifestFileName);
-        using var manifestStream = File.OpenRead(manifestPath);
-        LayoutFileManifest manifest = JsonAssetDocument.Read<LayoutFileManifest>(
-            manifestStream, JsonOptions, $"room-layout manifest {manifestPath}");
-        if (manifest.Version != FormatVersion ||
-            !string.Equals(manifest.SourceCartridgeSha256, SupportedCartridge.Sha256,
-                StringComparison.OrdinalIgnoreCase) ||
-            manifest.Entries is null || manifest.Entries.Count != RetailSources.Count)
-            throw new InvalidDataException(
-                $"Room-layout manifest {manifestPath} does not cover the pinned retail sources.");
-
-        var selected = new Dictionary<int, RoomVisualLayout>();
-        foreach ((string name, LayoutFileEntry entry) in manifest.Entries)
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+        var layouts = new Dictionary<RoomLevelId, RoomLevelArtwork>();
+        // The levels are the retail rooms' (#1693): no manifest lists them.
+        foreach ((RoomLevelId level, int width) in RetailLevels.OrderBy(item => item.Key.Name, StringComparer.Ordinal))
         {
-            if (entry is null || name != SourceFileName(entry.SourceAddress) ||
-                !RetailSources.TryGetValue(entry.SourceAddress, out int width) ||
-                entry.Size.X != width || entry.Size.Y <= 0)
-                throw new InvalidDataException(
-                    $"Room-layout manifest {manifestPath} has an invalid source entry.");
-            string stockPath = Path.Combine(stockDirectory, name);
-            using PooledFileBytes stock = PooledFileBytes.Read(stockPath);
-            if (!string.Equals(Convert.ToHexString(SHA256.HashData(stock.Span)), entry.Sha256,
-                    StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException($"Stock room layout {stockPath} failed its manifest hash.");
-            string? overridePath = overrideDirectory is null ? null : Path.Combine(overrideDirectory, name);
-            string selectedPath = overridePath is not null && File.Exists(overridePath)
-                ? overridePath : stockPath;
-            using PooledFileBytes? edited = selectedPath == stockPath ? null : PooledFileBytes.Read(selectedPath);
-            PooledFileBytes json = edited ?? stock;
+            string path = Path.Combine(directory, LevelFileName(level));
+            if (!File.Exists(path))
+                throw new InvalidDataException($"Room layout {path} is missing.");
+            using PooledFileBytes json = PooledFileBytes.Read(path);
             using MemoryStream jsonStream = json.OpenRead();
             RoomVisualLayoutDocument document = JsonAssetDocument.Read<RoomVisualLayoutDocument>(
-                jsonStream, JsonOptions, $"room layout {selectedPath}");
+                jsonStream, JsonOptions, $"room layout {path}");
             if (document.FormatVersion != FormatVersion ||
-                document.SourceAddress != entry.SourceAddress ||
-                document.Size != entry.Size ||
-                document.ForegroundVisualWords is null ||
-                document.BackgroundVisualWords is null)
-                throw new InvalidDataException($"Room layout {selectedPath} has incompatible dimensions or identity.");
-            RoomVisualLayout layout;
+                document.Level != level.Name ||
+                document.Size.X != width || document.Size.Y <= 0 ||
+                document.Foreground is null ||
+                document.Background is null)
+                throw new InvalidDataException($"Room layout {path} has incompatible dimensions or identity.");
+            RoomLevelArtwork layout;
             try
             {
-                layout = new RoomVisualLayout(document.SourceAddress, document.Size,
-                    document.ForegroundVisualWords, document.BackgroundVisualWords);
+                layout = new RoomLevelArtwork(level, document.Size,
+                    ReadPlane(document.Foreground), ReadPlane(document.Background));
             }
-            catch (InvalidDataException error)
+            catch (Exception error) when (error is InvalidDataException or ArgumentException)
             {
-                throw new InvalidDataException($"Invalid room layout {selectedPath}: {error.Message}", error);
+                throw new InvalidDataException($"Invalid room layout {path}: {error.Message}", error);
             }
-            if (!selected.TryAdd(entry.SourceAddress, layout))
-                throw new InvalidDataException($"Room-layout manifest {manifestPath} repeats a source.");
+            layouts.Add(level, layout);
         }
-        return new RoomVisualLayoutCatalog(selected, RoomVisualLayoutSourceDefinitions.All);
+        return new RoomLevelArtworks(layouts, RoomVisualLayoutSourceDefinitions.All);
     }
 
-    /// <summary>Loads and validates every stock source through <see cref="Load"/> with no overrides, cartridge reads, or file writes.</summary>
-    /// <param name="directory">Room-layout family directory containing the manifest and all referenced stock JSON files.</param>
-    /// <exception cref="InvalidDataException">Stock provenance, hashes, schema, coverage, or layouts are invalid.</exception>
-    public static void ValidateStock(string directory) => _ = Load(directory, null);
+    /// <summary>A plane of appearances as a document writes it.</summary>
+    private static RoomLayoutPlaneDocument WritePlane(RoomBlockAppearance[] blocks) =>
+        new([.. blocks.Select(block => block.Shows == RoomBlockShown.Nothing ? (int?)null : block.Block)],
+            new string(blocks.Select(block => MirroringCodes[block.Mirroring]).ToArray()));
 
-    /// <summary>Finds each distinct compressed level source and confirms shared states agree on its block row stride.</summary>
-    private static ReadOnlyDictionary<int, int> BuildRetailSources()
+    /// <summary>A document's plane as appearances.</summary>
+    /// <exception cref="InvalidDataException">The plane's arrays differ in length or hold an unknown mirroring code.</exception>
+    private static RoomBlockAppearance[] ReadPlane(RoomLayoutPlaneDocument plane)
     {
-        var sources = new Dictionary<int, int>();
-        foreach (RoomHeaderDefinition header in RoomHeaderDefinitions.All)
+        if (plane.Blocks is null || plane.Mirroring is null || plane.Blocks.Length != plane.Mirroring.Length)
+            throw new InvalidDataException("A layout plane needs one mirroring code per block.");
+        var blocks = new RoomBlockAppearance[plane.Blocks.Length];
+        for (int index = 0; index < blocks.Length; index++)
+        {
+            if (!MirroringByCode.TryGetValue(plane.Mirroring[index], out BlockMirroring mirroring))
+                throw new InvalidDataException($"Mirroring code '{plane.Mirroring[index]}' is not one of {string.Concat(MirroringByCode.Keys)}.");
+            blocks[index] = (plane.Blocks[index] is { } block ? RoomBlockAppearance.Of(block) : RoomBlockAppearance.Nothing)
+                .WithMirroring(mirroring);
+        }
+        return blocks;
+    }
+
+    /// <summary>Finds each distinct room level and confirms the states sharing it agree on its block row stride.</summary>
+    private static ReadOnlyDictionary<RoomLevelId, int> BuildRetailLevels()
+    {
+        var levels = new Dictionary<RoomLevelId, int>();
+        foreach (RoomDefinition header in RetailRooms.All)
         {
             int width = header.Size.ToRoomBlocks().X;
-            foreach (CartridgeRoomState state in RoomStateSelectionDefinitions.GetStates(header))
+            foreach (RoomStateSettings state in RoomStateLists.GetStates(header))
             {
-                int source = state.CompressedLevelDataAddress;
-                if (sources.TryGetValue(source, out int existing) && existing != width)
+                RoomLevelId level = state.Level;
+                if (levels.TryGetValue(level, out int existing) && existing != width)
                     throw new InvalidDataException(
-                        $"Room level ${source:X6} is shared by {existing}- and {width}-block row strides.");
-                sources[source] = width;
+                        $"Room level {level} is shared by {existing}- and {width}-block row strides.");
+                levels[level] = width;
             }
         }
-        return new ReadOnlyDictionary<int, int>(sources);
+        return new ReadOnlyDictionary<RoomLevelId, int>(levels);
     }
 
-    /// <summary>Decompresses one room source, keeps twelve-bit BG1/BG2 visual words, and derives height from BG1 allocation.</summary>
+    /// <summary>Decompresses and decodes one room level and keeps what its blocks show.</summary>
     private static RoomVisualLayoutDocument Decode(ISnesAddressSpace bus,
-        int sourceAddress, int widthInBlocks)
+        RoomLevelId level, int widthInBlocks)
     {
-        byte[] stream = RomDataReader.Decompress(CartridgeImportSource.Require(bus), sourceAddress);
-        if (stream.Length < 2)
-            throw new InvalidDataException($"Room level ${sourceAddress:X6} has no size word.");
-        int layerBytes = BinaryPrimitives.ReadUInt16LittleEndian(stream);
-        int blockCount = layerBytes / 2;
-        if ((layerBytes & 1) != 0 || blockCount == 0 || blockCount % widthInBlocks != 0 ||
-            stream.Length < 2 + layerBytes + blockCount)
-            throw new InvalidDataException(
-                $"Room level ${sourceAddress:X6} has an invalid BG1/BTS allocation.");
-        var foreground = new ushort[blockCount];
-        var background = new ushort[blockCount];
-        int backgroundOffset = 2 + layerBytes + blockCount;
-        int availableBackgroundBytes = Math.Min(layerBytes, stream.Length - backgroundOffset);
-        if ((availableBackgroundBytes & 1) != 0)
-            throw new InvalidDataException($"Room level ${sourceAddress:X6} ends inside a BG2 word.");
-        for (int index = 0; index < blockCount; index++)
-        {
-            foreground[index] = new RoomLevelWord(
-                BinaryPrimitives.ReadUInt16LittleEndian(stream.AsSpan(2 + index * 2))).VisualWord;
-            int offset = backgroundOffset + index * 2;
-            if (offset + 2 <= backgroundOffset + availableBackgroundBytes)
-                background[index] = new RoomLevelWord(
-                    BinaryPrimitives.ReadUInt16LittleEndian(stream.AsSpan(offset))).VisualWord;
-        }
-        return new RoomVisualLayoutDocument(FormatVersion, sourceAddress,
-            widthInBlocks, blockCount / widthInBlocks, foreground, background);
+        byte[] stream = RomDataReader.Decompress(bus, RoomLevelSourceDefinitions.Addresses[level]);
+        InstalledRoomLevel decoded = RoomLevelStreamDecoder.Decode(level, stream, widthInBlocks, RetailLevelAreas[level]);
+        return new RoomVisualLayoutDocument(FormatVersion, level.Name, widthInBlocks, decoded.Size.Y,
+            WritePlane([.. decoded.Foreground.Select(block => block.Appearance)]), WritePlane([.. decoded.Background]));
     }
 
-    /// <summary>One retail source's address, block dimensions, and expected stock JSON hash.</summary>
-    [SpatialComponents("External format: room-layouts.json manifest stores widthInBlocks/heightInBlocks.")]
-    private sealed record LayoutFileEntry(int SourceAddress, int WidthInBlocks,
-        int HeightInBlocks, string Sha256)
-    {
-        /// <summary>Converts the manifest's block width and height into a checked spatial extent.</summary>
-        [JsonIgnore]
-        public Extent16<RoomBlocks> Size => new(checked((ushort)WidthInBlocks), checked((ushort)HeightInBlocks));
-    }
-    /// <summary>Provenance and complete per-source stock file inventory for extracted room layouts.</summary>
-    private sealed record LayoutFileManifest(int Version, string SourceCartridgeSha256,
-        Dictionary<string, LayoutFileEntry> Entries);
-    /// <summary>Editable initial BG1/BG2 visual words with fixed source identity and block dimensions.</summary>
-    [SpatialComponents("External format: per-source room-layout JSON stores widthInBlocks/heightInBlocks.")]
-    private sealed record RoomVisualLayoutDocument(int FormatVersion, int SourceAddress,
-        int WidthInBlocks, int HeightInBlocks, ushort[] ForegroundVisualWords,
-        ushort[] BackgroundVisualWords)
+    /// <summary>Editable initial foreground and background appearances with fixed level identity and block dimensions.</summary>
+    [SpatialComponents("External format: per-level room-layout JSON stores widthInBlocks/heightInBlocks.")]
+    private sealed record RoomVisualLayoutDocument(int FormatVersion, string Level,
+        int WidthInBlocks, int HeightInBlocks, RoomLayoutPlaneDocument Foreground,
+        RoomLayoutPlaneDocument Background)
     {
         /// <summary>Converts document dimensions into the room-block extent used for validation.</summary>
         [JsonIgnore]
         public Extent16<RoomBlocks> Size => new(checked((ushort)WidthInBlocks), checked((ushort)HeightInBlocks));
     }
+    /// <summary>One plane of a layout document: each block's number, row by row, and one mirroring code per block.</summary>
+    private sealed record RoomLayoutPlaneDocument(int?[] Blocks, string Mirroring);
 }

@@ -18,6 +18,11 @@ internal static class DesktopSmokeAuditCommands
             DesktopSessionLogSmokeTest.Run(loggedGameAssembly);
             return true;
         }
+        if (args is ["--generic-gamepad-input-audit"])
+        {
+            GenericGamepadInputTests.Verify();
+            return true;
+        }
         if (args is ["--gamepad-missing-axes-audit"])
         {
             LiveGamepadProbe.VerifyMissingAxes();
@@ -33,9 +38,9 @@ internal static class DesktopSmokeAuditCommands
             HostToolbarControlsTest.Run(rom);
             return true;
         }
-        if (args is ["--romless-desktop-startup", var romlessSource])
+        if (args is ["--romless-desktop-startup"])
         {
-            RomlessDesktopStartupTest.Run(romlessSource);
+            RomlessDesktopStartupTest.Run();
             return true;
         }
         if (args is ["--configuration-package-audit", var configuredGameAssembly])
@@ -116,13 +121,10 @@ internal static class DesktopSmokeAuditCommands
             if (args.Length != 1)
                 throw new ArgumentException("--frame-timing-audit does not accept additional arguments.");
             FrameTimingCounterSmokeTestResult result = FrameTimingCounterSmokeTest.Run();
-            RgbaBitmapSmokeTestResult bitmap = RgbaBitmapSmokeTest.Run();
             Console.WriteLine(
-                $"Frame timing passed: emulation {result.EmulatedFramesPerSecond:F1} fps, " +
-                $"paint {result.PaintedFramesPerSecond:F1} fps, " +
-                $"step {result.AverageEmulationMilliseconds:F2}/{result.WorstEmulationMilliseconds:F2} ms, " +
-                $"late {result.LateFrames:F1}; persistent {bitmap.BitmapSize.Width}x{bitmap.BitmapSize.Height} " +
-                $"bitmap replacement preserved RGBA.");
+                $"Frame timing passed: {result.UpdatesPerSecond:F1} updates per second, " +
+                $"step {result.AverageUpdateMilliseconds:F2}/{result.WorstUpdateMilliseconds:F2} ms, " +
+                $"late {result.LateFrames:F1}.");
             return true;
         }
 
@@ -238,11 +240,9 @@ internal static class DesktopSmokeAuditCommands
 
         if (args.Length != 0 && args[0].Equals("--pause-audio-audit", StringComparison.OrdinalIgnoreCase))
         {
-            string[] pauseAudioRomArguments = args.Length == 2 ? [args[1]] : [];
-            if (args.Length > 2)
-                throw new ArgumentException("--pause-audio-audit accepts one optional private ROM path.");
-            string pauseAudioRomPath = PrivateRomPath.Resolve(pauseAudioRomArguments);
-            PauseAudioSmokeTestResult result = PauseAudioSmokeTest.Run(pauseAudioRomPath);
+            if (args.Length != 1)
+                throw new ArgumentException("--pause-audio-audit does not accept additional arguments.");
+            PauseAudioSmokeTestResult result = PauseAudioSmokeTest.Run();
             Console.WriteLine(
                 $"Pause audio passed: {result.FramesGenerated} PCM frames, " +
                 $"{result.PauseFrames} pause-owned frames, {result.AudioCommandCount} APU commands; " +

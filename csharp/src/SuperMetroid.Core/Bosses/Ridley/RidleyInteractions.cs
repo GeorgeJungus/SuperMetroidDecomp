@@ -1,153 +1,105 @@
-﻿using SuperMetroid.Core.Bosses.Artwork;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Bosses.Ridley;
 
-/// <summary>Ridley's hitboxes, weapon reactions, intangibility and health palette.</summary>
-[RoomLifetime]
-internal sealed class RidleyInteractions
+/// <summary>Ridley's hitboxes, weapon reactions, intangibility and health colours.</summary>
+internal static class RidleyInteractions
 {
-    /// <summary>Publishes Ridley's health and transition palettes.</summary>
-    private readonly EnemyPresentation _presentation;
-    /// <summary>The session's installed boss artwork.</summary>
-    private readonly BossArtworkBinding _bossArtwork;
 
-
-    /// <summary>Builds the component from the collaborators it uses.</summary>
-    internal RidleyInteractions(EnemyPresentation presentation, BossArtworkBinding bossArtwork)
+    /// <summary>
+    /// Puts Norfair Ridley in the health band his health has reached and shows its health shade. Norfair and Ceres show
+    /// the same installed health shades, so editing them changes both encounters.
+    /// </summary>
+    internal static void UpdateNorfairRidleyHealthBand(RoomEnemyPlace place, NorfairRidleyState state)
     {
-        _bossArtwork = bossArtwork;
-        _presentation = presentation;
-    }
-
-    /// <summary>Includes both Ceres and Lower Norfair Ridley definition records.</summary>
-    internal static bool IsRidleyDefinition(EnemyDefinitionId definitionPointer) =>
-        definitionPointer is EnemyDefinitionId.RidleyCeres or EnemyDefinitionId.Ridley;
-
-    /// <summary>Selects three damage-color rows at 9000, 5400, and 1800 health.</summary>
-    internal void UpdateNorfairRidleyHealthPalette(RoomEnemySlot slot, RidleyEnemyState state)
-    {
-        state.HealthStage = slot.Health switch
-        {
-            < 1800 => 3,
-            < 5400 => 2,
-            < 9000 => 1,
-            _ => 0,
-        };
-        if (state.HealthStage == 0)
-            return;
-
-        // Norfair and Ceres select the same authored $A6:E46A health rows. Keep
-        // Norfair's health thresholds here, but use the installed palette so
-        // editing that one asset updates both encounters consistently.
-        int row = state.HealthStage - 1;
-        (_bossArtwork.CeresRidleyColors ?? throw new InvalidOperationException(
-            "Ridley damage requires installed health colors."))
-            .ApplyHealth(_presentation.Cgram, row);
+        state.HealthBand = NorfairRidleyHealthBand.Of(place.Health);
+        if (state.HealthBand.HealthShade is { } shade)
+            state.Colours.ShowHealth(shade);
     }
 
     /// <summary>
-    /// Ports the collision-relevant portion of <c>HandleRidleySamusInteractionBit</c> at
-    /// $A6:BCB4. Off-screen bodies disable collision and suspend the release timer.
-    /// On-screen fight AI clears the gate before ticking that timer. EnemyMain has
+    /// Runs the collision-relevant portion of Ridley's Samus-interaction gate.
+    /// Off-screen bodies disable collision and suspend the release timer.
+    /// On-screen fight AI clears the gate before ticking that timer. The enemy update has
     /// already consumed the previous gate value for this update's body collision.
     /// </summary>
     internal static void UpdateNorfairRidleyIntangibility(
-        RoomEnemySlot body,
-        RidleyEnemyState state,
+        RoomEnemyPlace body,
+        NorfairRidleyState state,
         Position16<RoomPixels> camera)
     {
         if (state.FightMode == RidleyFightMode.Dying)
             return;
         if (state.FightMode != RidleyFightMode.NotFighting)
         {
-            if (RidleyCollisionDefinitions.IsOutsideInteractionWindow(body.Position.Whole, camera))
+            if (RidleyCollision.IsOutsideInteractionWindow(body.Position.Whole, camera))
             {
-                body.Properties = body.Properties.With(EnemyProperties.IgnoreSamusCollision);
+                body.Contact = body.Contact.With(EnemyContact.IgnoresSamus);
                 return;
             }
-            body.Properties = body.Properties.Without(EnemyProperties.IgnoreSamusCollision);
+            body.Contact = body.Contact.Without(EnemyContact.IgnoresSamus);
         }
-        if (!state.IntangibilityTimer.IsZero)
+        if (state.ReleaseIntangibility is { } intangibility && intangibility.StepRunsOut())
         {
-            state.IntangibilityTimer = state.IntangibilityTimer.Decrement().Remaining;
-            if (state.IntangibilityTimer.IsZero)
-                body.Properties = body.Properties.Without(EnemyProperties.IgnoreSamusCollision);
+            state.ReleaseIntangibility = null;
+            body.Contact = body.Contact.Without(EnemyContact.IgnoresSamus);
         }
     }
 
-    /// <summary>Requires the extended Ridley hitbox callback and suppresses generic death on shots.</summary>
-    internal static void RegisterRidleyShotReactions(EnemySharedReactions table)
+    /// <summary>Suppresses generic death on shots.</summary>
+    /// <remarks>Ridley's shot reaction runs the common damage without the hit burst.</remarks>
+    internal static EnemyShotReaction RidleyShotReaction { get; } = new()
     {
-        table.AddShot(new EnemyShotReaction(enemy => enemy.EnemyDefinitionPointer == EnemyDefinitionId.Ridley &&
-                                                     EnemyCollision.ShotAi(enemy) == EnemyInteractionCallback.RidleyShot)
-        {
-            BeforeSuperMissileQuake = (in EnemyShotContext c) =>
-            {
-                if (!c.UsesExtendedHitboxes || c.HitboxShotAi != EnemyInteractionCallback.RidleyShot)
-                {
-                    throw new InvalidDataException(
-                        $"Lower Norfair Ridley requires extended shot AI " +
-                        $"$A6:{EnemyAiCodePointers.BankA6.RidleyShot:X4}; extended={c.UsesExtendedHitboxes}, " +
-                        $"selected={c.HitboxShotAi?.ToString() ?? "(unnamed)"}, map=$A6:{c.Enemy.Frame}.");
-                }
-                return false;
-            },
-            ExemptFromGenericDeath = true,
-        });
+        Lethal = EnemyShotLethal.SpeciesOwned,
+        ShowsHitBurst = EnemyShotReaction.NeverShowsHitBurst,
+    };
+
+    /// <summary>Routes bombs through Ridley's shot reaction without generic death.</summary>
+    internal static EnemyBombReaction RidleyBombReaction { get; } = new()
+    {
+        RunsGenericDeath = false,
+        ShowsHitBurst = EnemyBombReaction.NeverShowsHitBurst,
+    };
+
+    /// <summary>
+    /// The reaction of Ridley's body where the probe overlaps it, which both Ridley bodies' own entities give the shared
+    /// collision (#2335): true with his touch or shot reaction, as the probe selects, or false when none of his body's
+    /// hitboxes overlaps it.
+    /// </summary>
+    /// <exception cref="InvalidDataException">Ridley's frame has no collision.</exception>
+    internal static EnemyHitboxContact FindRidleyHitboxReaction(RoomEnemyPlace enemy, EnemyHitboxProbe probe)
+    {
+        if (!BodyOverlaps(enemy, probe))
+            return EnemyHitboxContact.Missed;
+        return EnemyHitboxContact.Struck(probe.Contact == HitboxContactKind.Shot ? RidleyCollisionDefinitions.BodyShotReaction : RidleyCollisionDefinitions.BodyTouchReaction);
     }
 
-    /// <summary>Routes bombs through Ridley's native shot callback without generic death.</summary>
-    internal static void RegisterRidleyBombReactions(EnemySharedReactions table)
+    /// <summary>Whether <paramref name="probe"/> overlaps a hitbox of the body frame Ridley shows (#2410).</summary>
+    /// <exception cref="InvalidDataException">Ridley's frame has no collision.</exception>
+    internal static bool BodyOverlaps(RoomEnemyPlace enemy, EnemyHitboxProbe probe)
     {
-        table.AddBombCommon(new EnemyBombReaction(c => c.Enemy.EnemyDefinitionPointer == EnemyDefinitionId.Ridley &&
-                                                       c.SelectedShotAi == EnemyInteractionCallback.RidleyShot)
-        {
-            RunsGenericDeath = false,
-        });
-    }
-
-    /// <summary>The callback of the first Ridley hitbox the probe overlaps, or null outside its compiled frames.</summary>
-    internal static bool? FindRidleyHitboxCallback(RoomEnemySlot enemy, EnemyHitboxProbe probe, out EnemyInteractionCallback? callback)
-    {
-        callback = null;
-        if (!(RidleyInteractions.IsRidleyDefinition(enemy.EnemyDefinitionPointer) &&
-            enemy.Definition.Bank == RidleyCollisionDefinitions.Bank &&
-            (RidleyCollisionDefinitions.HasFrame(probe.Frames.Spritemap(enemy.Frame)) ||
-            probe.ArtworkInstalled)))
-            return null;
-
-        // The OAM component offsets in an installed composition are editable.
-        // Contact and shot collision instead use the eleven fixed cartridge
-        // body frames and their engine-owned hitbox lists.
+        // An installed picture's composition may be edited; touch and shots still meet the hitboxes of the eleven
+        // body frames the game defines.
         foreach (RidleyCollisionComponent component in
-                 RidleyCollisionDefinitions.ComponentsAt(probe.Frames.Spritemap(enemy.Frame)))
+                 RidleyCollision.ComponentsAt(enemy.Frame))
         {
             Position16<RoomPixels> componentOrigin = enemy.Position.Whole + component.Offset;
-            ushort componentX = componentOrigin.X;
-            ushort componentY = componentOrigin.Y;
             foreach (EnemyHitboxRectangle hitbox in component.Hitboxes)
             {
-                ushort left = unchecked((ushort)(componentX + hitbox.Left));
-                ushort top = unchecked((ushort)(componentY + hitbox.Top));
-                ushort right = unchecked((ushort)(componentX + hitbox.Right));
-                ushort bottom = unchecked((ushort)(componentY + hitbox.Bottom));
-                if (!probe.Overlaps(left, top, right, bottom))
-                    continue;
-                callback = RidleyHitboxCallbackCodec.ToCallback(probe.SelectShotCallback);
-                return true;
+                if (probe.Overlaps(
+                        componentOrigin.X + hitbox.Left,
+                        componentOrigin.Y + hitbox.Top,
+                        componentOrigin.X + hitbox.Right,
+                        componentOrigin.Y + hitbox.Bottom))
+                    return true;
             }
         }
         return false;
-    
     }
 
     /// <summary>Ridley's Power Bomb reaction, exempt from the generic death.</summary>
-    internal static void RegisterRidleyPowerBombReactions(EnemySharedReactions table) =>
-        table.AddPowerBomb(new EnemyPowerBombReaction(enemy => enemy.EnemyDefinitionPointer is EnemyDefinitionId.Ridley or EnemyDefinitionId.RidleyCeres &&
-                                                               EnemyCollision.PowerBombReaction(enemy) == EnemyInteractionCallback.RidleyPowerBomb)
-        {
-            ExemptFromGenericDeath = true,
-        });
+    internal static EnemyPowerBombReaction RidleyPowerBombReaction { get; } = new()
+    {
+        Lethal = EnemyPowerBombLethal.SpeciesOwned,
+    };
 }

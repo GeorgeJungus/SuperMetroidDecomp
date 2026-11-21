@@ -1,5 +1,7 @@
+using SuperMetroid.Core.Samus.Colours;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Cartridge;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.MamaTurtles;
@@ -7,6 +9,7 @@ using SuperMetroid.Core.Samus;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.TestSupport.RepositoryInstallation;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.AssetExtraction.Video;
 namespace SuperMetroid.Verification.Enemies.MamaTurtles;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -31,31 +34,30 @@ internal static class MamaTurtleEnemyDefinitionsVerification
         {
             RoomEnemyDefinition expected = EnemyDefinitionsVerification.ReadNativeEnemyDefinition(rom, pointer);
             AssertTrue(MamaTurtleEnemyDefinitionCatalogAccess.TryGet(pointer, out RoomEnemyDefinition actual),
-                $"Mama Turtle header $A0:{(int)pointer:X4} is compiled");
-            AssertEqual(expected, actual, $"compiled enemy header $A0:{(int)pointer:X4}");
+                $"Mama Turtle header {pointer} is compiled");
+            AssertEqual(expected, actual, $"compiled enemy header {pointer}");
         }
 
-        CartridgeRoomHeader room = SuperMetroid.TestSupport.RoomHeaderImport.CartridgeRoomHeaderImporter.Load(rom, 0xd055);
+        SelectedRoom room = SuperMetroid.TestSupport.RoomHeaderImport.CartridgeRoomHeaderImporter.Load(rom, 0xd055);
         var installation = RepositoryInstallation.Installation;
-        CartridgeRoomAssets assets = LoadFixtureRoomAssets(room, installation.LoadRoomCharacters(),
-            installation.LoadRoomPalettes(), installation.LoadRoomMetatiles(), installation.LoadRoomVisualLayouts());
+        LoadedRoomAssets assets = LoadFixtureRoomAssets(room, installation.LoadRoomVisualLayouts());
         var vram = new SnesVram();
-        var cgram = new SnesCgram();
-        assets.LoadGraphics(BgArtworkFixtures.For(vram), cgram);
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new StandaloneRoomEnemyServices(() => 0)) { TileArtwork = InstalledFixtures.EnemyTiles, BossArtwork = InstalledFixtures.BossArtwork, AreaArtwork = InstalledFixtures.AreaArtwork };
-        enemies.Load(new RoomEnemyLoadRequest(room.State.EnemyPopulation, room.State.EnemyGraphicsSet, BgArtworkFixtures.For(vram), cgram) { Level = assets.LevelData, Samus = new SamusState() });
+        var samusColours = new SamusColours();
+        assets.LoadGraphics(BgArtworkFixtures.For(vram));
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(InstalledFixtures.EnemyTiles), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new StandaloneRoomEnemyServices(() => 0), installedBosses: InstalledFixtures.BossArtwork);
+        enemies.Load(RoomEnemyFrameFixtures.StandaloneLoad(room.State.EnemyPopulation, BgArtworkFixtures.For(vram), assets.LevelData, new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())));
 
-        AssertEqual(5, enemies.SlotTable.EnemyCount, "Mama Turtle retail population count");
+        AssertEqual(5, enemies.Places.EnemyCount, "Mama Turtle retail population count");
         AssertEqual(EnemyDefinitionId.MamaTurtle,
-            enemies.SlotTable.Slots[0].EnemyDefinitionPointer, "Mama Turtle parent header identity");
+            enemies.Places.InUpdateOrder[0].HeldOccupant().DefinitionId, "Mama Turtle parent header identity");
         AssertEqual(EnemyDefinitionId.BabyTurtle,
-            enemies.SlotTable.Slots[1].EnemyDefinitionPointer, "Baby Turtle header identity");
+            enemies.Places.InUpdateOrder[1].HeldOccupant().DefinitionId, "Baby Turtle header identity");
         AssertEqual(EnemyDefinitionsVerification.ReadNativeEnemyDefinition(rom, EnemyDefinitionId.MamaTurtle),
-            enemies.SlotTable.Slots[0].Definition, "Mama Turtle loaded definition");
+            enemies.Places.InUpdateOrder[0].Definition, "Mama Turtle loaded definition");
         for (int slot = 1; slot < 5; slot++)
         {
             AssertEqual(EnemyDefinitionsVerification.ReadNativeEnemyDefinition(rom, EnemyDefinitionId.BabyTurtle),
-                enemies.SlotTable.Slots[slot].Definition, $"Baby Turtle loaded definition slot {slot}");
+                enemies.Places.InUpdateOrder[slot].Definition, $"Baby Turtle loaded definition slot {slot}");
         }
 
         Console.WriteLine(

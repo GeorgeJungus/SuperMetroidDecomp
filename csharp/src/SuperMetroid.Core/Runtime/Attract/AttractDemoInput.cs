@@ -1,56 +1,45 @@
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Samus.Movement;
-using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Runtime.Attract;
 
 /// <summary>
-/// Title owner for compiled stock input programs and their ROM-backed verification path.
-/// Held and newly-pressed words are independent; deriving edges loses scripted edges.
+/// A title demonstration's input: its recorded-input playback, which a demonstration whose input names a continuation
+/// continues into on its first step that plays. Held and newly-pressed buttons are independent; deriving edges loses
+/// scripted edges.
 /// </summary>
 public sealed class AttractDemoInput
 {
-    /// <summary>Owned, mutable demo-script execution state, loaded and enabled for the constructor's scene; the same instance is returned rather than a snapshot.</summary>
-    /// <remarks><see cref="StepStock"/> advances its instruction timers and independently authored held/newly-pressed controller words, which the gameplay runtime consumes without deriving new edges.</remarks>
+    /// <summary>
+    /// The recording the playback continues into on its first step that plays (the diagonal shinespark's, #2190), until
+    /// that step starts it; null once started, or for a demonstration that plays one recording.
+    /// </summary>
+    private DemoInputRecordingId? _continuation;
+
+    /// <summary>Owned, mutable recorded-input playback, loaded and enabled for the constructor's scene; the same instance is returned rather than a snapshot.</summary>
+    /// <remarks><see cref="Step"/> advances its record timers and independently authored held and newly pressed buttons, which the gameplay runtime consumes without deriving new edges.</remarks>
     public DemoInputState Script { get; } = new();
 
-    /// <summary>Production title playback uses compiled input definitions, not ROM bytecode.</summary>
+    /// <summary>Starts the scene's recording, with the continuation its input names still to start.</summary>
     public AttractDemoInput(AttractDemoScene scene)
     {
         Ensure.NotNull(scene);
-        Script.Load(scene.InputObject);
+        _continuation = scene.Input.Continuation;
+        Script.Load(scene.Input.Recording);
         Script.Enable();
     }
 
-    /// <summary>Steps application-owned inputs; no address space is required.</summary>
-    public void StepStock(SuperMetroidGameState gameState, SamusMovementType movementType) =>
-        Script.Step((_, preInstruction) => ApplyPreInstruction(preInstruction, gameState, movementType),
-            cue => throw new InvalidOperationException($"Title demonstrations call no {cue} routine."));
-
-    /// <summary>Redirects stock demo input at leave and movement branches using the cartridge's actual type-$1A comparison.</summary>
-    private void ApplyPreInstruction(DemoInputPreInstruction preInstruction, SuperMetroidGameState gameState, SamusMovementType movementType)
+    /// <summary>
+    /// Plays one step. On the first step that plays, a demonstration whose input names a continuation switches to it
+    /// before the step plays, so the shinespark's release continues the input at once: Samus is never held by Draygon in
+    /// the shinespark's demonstration, so nothing delays the release. The input ends with the demonstration's gameplay.
+    /// </summary>
+    public void Step()
     {
-        switch (preInstruction)
+        if (Script.IsPlaying && _continuation is { } continuation)
         {
-            case DemoInputPreInstruction.ReturnOnly:
-                break;
-            case DemoInputPreInstruction.AttractCheckLeave:
-                if (gameState == SuperMetroidGameState.TransitionFromDemoB)
-                    Script.Redirect(preInstruction, DemoInputProgram.AttractDelete);
-                break;
-            case DemoInputPreInstruction.AttractShinespark:
-                // The routine's name does not match its type-$1A comparison. Retain
-                // the actual cartridge branch rather than correcting that oddity.
-                if (movementType != SamusMovementType.DraygonHeld)
-                    Script.Redirect(DemoInputPreInstruction.AttractCheckLeave,
-                        DemoInputProgram.AttractDiagonalShinesparkContinuation);
-                break;
-            case DemoInputPreInstruction.None:
-            case DemoInputPreInstruction.IntroBabyRunningLeft:
-            case DemoInputPreInstruction.IntroBabyStopAndLook:
-                throw new InvalidOperationException($"A title demonstration's input object cannot hold the {preInstruction} pre-instruction.");
-            default:
-                throw new InvalidOperationException($"Undefined {nameof(DemoInputPreInstruction)} {preInstruction}.");
+            _continuation = null;
+            Script.Load(continuation);
         }
+        Script.Step(cue => throw new InvalidOperationException($"Title demonstrations handle no {cue} cue."));
     }
 }

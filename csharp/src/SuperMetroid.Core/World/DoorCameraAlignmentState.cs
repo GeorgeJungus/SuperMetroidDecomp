@@ -3,34 +3,35 @@ using SuperMetroid.Core.Rooms.Doors;
 namespace SuperMetroid.Core.World;
 
 /// <summary>
-/// One invocation of the cartridge's source-camera alignment coroutine at
-/// <c>$82:E310-$82:E352</c>.
+/// One update's step of the camera toward its screen's edge while a door transition begins, in the room Samus leaves.
 /// </summary>
 /// <remarks>
-/// Horizontal doors align the camera's vertical low byte; vertical doors align its
-/// horizontal low byte. The signed-byte branch deliberately approaches zero through
-/// either <c>$01 -> $00</c> or <c>$FF -> $00</c>. Completion is reported only by the
-/// following call that observes an already aligned coordinate.
+/// Horizontal doors move the camera's Y toward the nearest screen boundary; vertical doors
+/// move its X, one pixel per update: a camera past the middle of its screen moves on to the next screen's edge and one
+/// before it back to its own. Completion is reported only by the following update that observes an already aligned
+/// coordinate.
 /// </remarks>
 [IndependentFlag("whether the camera alignment completed, a fact of the step")]
 internal readonly record struct DoorCameraAlignmentState(
     Position16<RoomPixels> CameraPosition,
     bool Completed)
 {
-    /// <summary>Executes one exact coordinate step for the supplied bank-$83 door direction.</summary>
+    /// <summary>Executes one exact coordinate step for the supplied door direction.</summary>
     public static DoorCameraAlignmentState Step(
         DoorDirection direction,
         Position16<RoomPixels> camera)
     {
         bool alignsX = RoomLoader.DoorTransitionAlignsX(direction);
-        ushort coordinate = alignsX ? camera.X : camera.Y;
-        byte lowByte = unchecked((byte)coordinate);
-        if (lowByte == 0)
+        int coordinate = alignsX ? camera.X : camera.Y;
+        int withinScreen = RoomGridConversions.OffsetWithinScreen(coordinate);
+        if (withinScreen == 0)
             return new DoorCameraAlignmentState(camera, Completed: true);
 
         // A coordinate past the middle of its 256-pixel screen moves on to the next screen; one before it moves back.
-        short step = lowByte >= 128 ? (short)1 : (short)-1;
-        Offset16<RoomPixels> movement = alignsX ? new(step, 0) : new(0, step);
+        bool onToNextScreen = withinScreen >= DoorOpeningScrollDefinitions.CameraAlignmentNextScreenFrom;
+        Offset16<RoomPixels> movement = alignsX
+            ? new(1.Toward(onToNextScreen ? HorizontalDirection.Right : HorizontalDirection.Left), 0)
+            : new(0, 1.Toward(onToNextScreen ? VerticalDirection.Down : VerticalDirection.Up));
         return new DoorCameraAlignmentState(camera + movement, Completed: false);
     }
 }

@@ -1,399 +1,346 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Kago.Artwork;
+using SuperMetroid.Core.Samus;
+using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Rooms.LevelData;
 
 namespace SuperMetroid.Core.Enemies.Kago;
 
-/// <summary>The Kago species owner: its per-room state, AI routines and the interactions it registers.</summary>
-internal sealed class KagoBehavior : IEnemySpecies, IEnemyEntityFactory
+/// <summary>The Kago species owner: its per-room state, behaviour and the interactions it registers.</summary>
+[RoomLifetime]
+internal sealed class KagoBehavior : IEnemySpecies, IEnemySpawnFactory<KagoSpawnSettings>
 {
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Kago];
 
     /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new KagoEntity(slot, common);
+    public EnemyOccupant Create(RoomEnemyOccupant occupant, KagoSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) => EnemyOccupant.PlacedOnly(new KagoEntity(this, occupant, place, common, settings));
 
-    /// <summary>Provides the room random word sampled by bug spawns and jumps without advancing the generator.</summary>
+    /// <summary>Provides the room's random number sampled by bug spawns and jumps without advancing the generator.</summary>
     private readonly EnemyRoomBinding _room;
     /// <summary>Allocates Kago bugs from the ordinary enemy projectile pool.</summary>
     private readonly EnemyProjectileEngine _projectiles;
     /// <summary>Receives the short quake requested by each shell hit.</summary>
     private readonly RoomEarthquake _earthquake;
-    /// <summary>Resolves a bug's native parent index when enabling shot collision and homing jumps.</summary>
-    private readonly EnemySlotTable _slotTable;
-    /// <summary>Creates the parent-header drop requested by a shot Kago bug.</summary>
+    /// <summary>Creates the parent's drop requested by a shot Kago bug.</summary>
     private readonly EnemyDeathsAndDrops _deathsAndDrops;
     /// <summary>Tracks the Kago death request in the room's defeated-enemy count.</summary>
     private readonly EnemyRoomStatus _roomStatus;
 
+    /// <summary>Receives the species' sound requests, each queued as the species makes it.</summary>
+    private readonly EnemyAudioQueue _audio;
+
     /// <summary>Binds shell AI and bug projectile behavior to the shared room systems that own their effects.</summary>
-    internal KagoBehavior(EnemyRoomBinding room, EnemyProjectileEngine projectiles, RoomEarthquake earthquake, EnemySlotTable slotTable, EnemyDeathsAndDrops deathsAndDrops, EnemyRoomStatus roomStatus)
+    internal KagoBehavior(EnemyRoomBinding room, EnemyProjectileEngine projectiles, RoomEarthquake earthquake, EnemyDeathsAndDrops deathsAndDrops, EnemyRoomStatus roomStatus, EnemyAudioQueue audio)
     {
+        _audio = audio;
         _room = room;
         _projectiles = projectiles;
         _earthquake = earthquake;
-        _slotTable = slotTable;
         _deathsAndDrops = deathsAndDrops;
         _roomStatus = roomStatus;
     }
 
-    /// <summary>Ports <c>Kago_Init</c> at <c>$A8:AB46</c>.</summary>
-    internal static void InitializeKago(RoomEnemySlot slot)
+    /// <summary>Initializes the Kago.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static KagoEnemyState InitializeKago(RoomEnemyPlace place)
     {
         var state = new KagoEnemyState();
-        slot.SetSpeciesState(state, state.ClearWithRecord);
 
-        // Kago's population word already carries the other authored property bits. Native
-        // init ORs only $2000 so the common instruction interpreter animates the shell.
-        slot.Properties = slot.Properties.With(EnemyProperties.ProcessInstructions);
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-        state.Program = AnimationProgramCursor<KagoProgram>.Start(KagoProgram.Slow);
-        state.Function = KagoEnemyFunction.InstallNoOp;
-        state.DeathAnimationStarted = false;
-        state.HitCounter = NativeCountdown.FromRaw(checked((ushort)slot.Spawn.Population.Parameter1));
-    }
-
-    /// <summary>Ports <c>Kago_Main</c> and its one useful indirect target.</summary>
-    private static void RunKagoMain(KagoEnemyState state)
-    {
-        switch (state.Function)
-        {
-            case KagoEnemyFunction.InstallNoOp:
-                state.Function = KagoEnemyFunction.NoOp;
-                return;
-            case KagoEnemyFunction.NoOp:
-                return;
-            default:
-                throw new InvalidDataException(
-                    $"Kago main function {state.Function?.ToString() ?? "none"} is not translated.");
-        }
+        // The setup makes Kago's shell animate; its placement says the rest.
+        place.Processing = place.Processing.With(EnemyProcessing.Animates);
+        state.Playback = EnemyAnimationPlayback.Start(place, KagoAnimations.StartingWith(KagoSegment.Slow));
+        return state;
     }
 
     /// <summary>
-    /// Ports the Kago-owned tail of <c>Kago_Shot</c> at <c>$A8:AB83</c>. The caller has
-    /// already executed common normal-enemy shot AI, exactly matching the leading JSR in
-    /// the cartridge routine.
+    /// Runs the Kago's own response to a shot, after the common enemy shot reaction has hurt it.
     /// </summary>
-    internal void ResolveKagoShotAfterCommon(RoomEnemySlot slot, KagoEnemyState state)
+    private void ResolveKagoShotAfterCommon(RoomEnemyOccupant occupant, KagoSpawnSettings kagoSpawnSettings, RoomEnemyPlace place, KagoEnemyState state)
     {
-        _earthquake.EarthquakeType = 2;
-        _earthquake.EarthquakeTimer = NativeCountdown.Start(16);
+        _earthquake.Start(KagoDefinitions.ShotQuake, KagoDefinitions.ShotQuakeDuration);
 
-        if (!state.UsesFastAnimation)
+        // The first hit speeds the shell's loop up for good.
+        if (state.HitsTaken == 0)
         {
-            state.UsesFastAnimation = true;
-            state.Program = AnimationProgramCursor<KagoProgram>.Start(KagoProgram.Fast);
-            slot.InstructionTimer = NativeCountdown.Start(1);
+            state.Playback = new(KagoAnimations.StartingWith(KagoSegment.Fast), AnimationPlace.StartOfAnimation);
+            place.AnimationClock.StepOnNextUpdate();
         }
 
-        state.HitCounter = state.HitCounter.Decrement().Remaining;
-        if (state.HitCounter.IsNegative)
+        // The shell withstands as many shots as its placement names and dies of the next (#2340).
+        if (++state.HitsTaken > kagoSpawnSettings.HitCount)
         {
-            // Common shot AI can theoretically kill the 1600-health shell first with a
-            // debug-edited projectile. Do not count the same native death request twice.
-            if (!slot.Properties.HasAny(EnemyProperties.Deleted))
+            // The shot's damage may already have killed the shell, which counts its death once.
+            if (!place.Presence.HasAny(EnemyPresence.Deleted))
             {
-                slot.Properties = slot.Properties.With(EnemyProperties.Deleted);
+                place.Presence = place.Presence.With(EnemyPresence.Deleted);
                 _roomStatus.RecordKill();
             }
-            state.DeathAnimationStarted = true;
         }
 
-        // The ROM spawns even on the lethal eleventh callback, after requesting Kago's
-        // death animation. Pool exhaustion is silent and therefore does not roll back the
-        // counter, earthquake, or animation transition.
-        if (SpawnKagoBug(slot))
-            state.SpawnedBugCount++;
+        // The lethal hit, the one past the shots its placement names, still spawns a bug, after Kago's death animation
+        // starts. With no place left for the bug, none spawns, and the hit still counts, shakes the room and changes the
+        // animation.
+        SpawnKagoBug(occupant, place);
     }
 
-    /// <summary>Routes bomb hits through common shot AI before applying Kago's quake, counter, and bug spawn.</summary>
-    internal void RegisterKagoBombReactions(EnemySharedReactions table)
+    /// <summary>Runs a bomb's common damage on Kago before its quake, its hit count and its bug spawn.</summary>
+    /// <param name="kago">The Kago the reaction is built for, whose sheet the objects it spawns draw from.</param>
+    /// <param name="kagoSpawnSettings">What the enemy's population entry tells its species.</param>
+    /// <param name="state">The state of the enemy the reaction is built for, which it holds from its setup.</param>
+    internal EnemyBombReaction KagoBombReaction(RoomEnemyOccupant kago, KagoSpawnSettings kagoSpawnSettings, KagoEnemyState state) => new()
     {
-        table.AddBombCommon(new EnemyBombReaction(c => c.Enemy.EnemyDefinitionPointer == EnemyDefinitionId.Kago &&
-                                                       c.SelectedShotAi == EnemyInteractionCallback.KagoShot)
-        {
-            AfterCommon = c => ResolveKagoShotAfterCommon(c.Enemy, c.Enemy.RequireSpeciesState<KagoEnemyState>()),
-        });
-    }
+        AfterCommon = c => ResolveKagoShotAfterCommon(kago, kagoSpawnSettings, c.Enemy, state),
+    };
 
-    /// <summary>Connects the bug's idle, rising, falling, jump, landing, and drop handlers to projectile dispatch.</summary>
-    internal void RegisterKagoProjectiles(EnemyProjectileHandlerTable table)
+    /// <summary>A Kago bug (#1760).</summary>
+    private BugBehavior Bug => field ??= new BugBehavior(_room, _audio, _deathsAndDrops);
+
+    /// <summary>
+    /// A Kago bug: it waits, jumps and falls, handles its animations' cues, and a shot bug runs its typed shot
+    /// animation, the animation its definition names.
+    /// </summary>
+    /// <param name="room">The loaded room, whose random number a bug reads without advancing it.</param>
+    /// <param name="audio">The enemy sound queue a waiting or airborne bug's sound joins.</param>
+    /// <param name="deathsAndDrops">The drops a shot bug leaves.</param>
+    internal sealed class BugBehavior(EnemyRoomBinding room, EnemyAudioQueue audio, EnemyDeathsAndDrops deathsAndDrops)
+        : EnemyProjectileMotionBehavior<KagoBugMotion>, IEnemyProjectileCues<KagoBugProjectileCue>
     {
-        table.RegisterPreInstruction(context =>
-        {
-            RunKagoBugIdle(context.Projectile);
-        }, EnemyProjectilePreInstruction.KagoBug_Idle);
+        /// <summary>Each bug's Kago, its ground wait and its sound cadence, given as its Kago releases it.</summary>
+        internal EnemyProjectileStates<KagoBugState> Bugs { get; } = new();
 
-        table.RegisterPreInstruction(context =>
-        {
-            RunKagoBugJumping(context.Projectile, context.Level);
-        }, EnemyProjectilePreInstruction.KagoBug_Jumping);
+        /// <inheritdoc/>
+        internal override EnemyProjectileAnimation ShotAnimation() => new KagoBugProjectileAnimation(this, KagoBugProjectileSegment.Shot);
 
-        table.RegisterPreInstruction(context =>
+        /// <inheritdoc/>
+        internal override void Move(EnemyProjectileMotionContext context, KagoBugMotion motion)
         {
-            RunKagoBugFalling(context.Projectile, context.Level);
-        }, EnemyProjectilePreInstruction.KagoBug_Falling);
+            switch (motion)
+            {
+                case KagoBugMotion.Waiting:
+                    RunKagoBugIdle(context.Projectile);
+                    break;
+                case KagoBugMotion.Jumping:
+                    RunKagoBugJumping(context.Projectile, context.Level);
+                    break;
+                case KagoBugMotion.Falling:
+                    RunKagoBugFalling(context.Projectile, context.Level);
+                    break;
+                default:
+                    throw new InvalidOperationException($"Undefined {nameof(KagoBugMotion)} {motion}.");
+            }
+        }
 
-        table.RegisterCue<KagoBugProjectileCue>((context, cue) => ApplyKagoBugCue(context.Projectile, cue));
-        // A shot bug runs its typed shot program, the list its definition names.
-        table.RegisterShotAnimation(RoomEnemyProjectileKind.KagoBug, () => new KagoBugProjectileAnimation(KagoBugProjectileProgram.Shot));
-    }
+        /// <inheritdoc/>
+        public void RunCue(EnemyProjectileCueContext context, KagoBugProjectileCue cue) => ApplyKagoBugCue(context.Projectile, cue, context.Samus);
 
-    /// <summary>Carries out one cue of the bugs' programs.</summary>
-    private void ApplyKagoBugCue(RoomEnemyProjectileSlot projectile, KagoBugProjectileCue cue)
-    {
-        switch (cue.Kind)
+        /// <summary>Carries out one cue of the bugs' animations.</summary>
+        private void ApplyKagoBugCue(EnemyProjectile projectile, KagoBugProjectileCue cue, SamusState samus)
         {
-            case KagoBugProjectileCueKind.StartJump:
-                StartKagoBugJump(projectile);
-                break;
-            case KagoBugProjectileCueKind.StartIdle:
-                StartKagoBugIdle(projectile);
-                break;
-            case KagoBugProjectileCueKind.SpawnDrop:
-                RequestKagoBugDrop(projectile);
-                break;
-            case KagoBugProjectileCueKind.UsePaletteZero:
-                projectile.GraphicsIndex = 0;
-                break;
-            case KagoBugProjectileCueKind.Delete:
-                projectile.Clear();
-                break;
-            default:
-                throw new InvalidOperationException($"Undefined {nameof(KagoBugProjectileCueKind)} {cue.Kind}.");
+            switch (cue.Kind)
+            {
+                case KagoBugProjectileCueKind.StartJump:
+                    StartKagoBugJump(projectile);
+                    break;
+                case KagoBugProjectileCueKind.StartIdle:
+                    StartKagoBugIdle(projectile);
+                    break;
+                case KagoBugProjectileCueKind.SpawnDrop:
+                    RequestKagoBugDrop(projectile, samus);
+                    break;
+                case KagoBugProjectileCueKind.Delete:
+                    projectile.Delete();
+                    break;
+                default:
+                    throw new InvalidOperationException($"Undefined {nameof(KagoBugProjectileCueKind)} {cue.Kind}.");
+            }
+        }
+
+        /// <summary>Runs the shared enemy sound countdown every live bug state uses.</summary>
+        private void StepKagoBugSound(EnemyProjectile projectile)
+        {
+            KagoBugState bug = Bugs.Of(projectile);
+            if (bug.SoundDelay.StepEnds())
+                audio.QueueEnemySound(EnemySoundEffectDefinitions.KagoBugSoundEffect, priority: SoundRequestPriority.Normal);
+        }
+
+        /// <summary>Runs the idle bug for one update.</summary>
+        private void RunKagoBugIdle(EnemyProjectile projectile)
+        {
+            StepKagoBugSound(projectile);
+            EnableKagoBugShotCollisionWhenSeparated(this, projectile);
+
+            KagoBugState bug = Bugs.Of(projectile);
+            if (!bug.GroundWait.Count())
+                return;
+
+            projectile.StartAnimation(new KagoBugProjectileAnimation(this, KagoBugProjectileSegment.JumpStart));
+            projectile.HoldStill();
+        }
+
+        /// <summary>Runs the bug rising through the air for one update.</summary>
+        private void RunKagoBugJumping(EnemyProjectile projectile, RoomLevelData level)
+        {
+            StepKagoBugSound(projectile);
+            EnableKagoBugShotCollisionWhenSeparated(this, projectile);
+
+            if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Horizontal))
+            {
+                // A wall ends the rising phase immediately in the game: both X velocity
+                // and the upward component are replaced before selecting the falling animation.
+                projectile.Velocity = new(SignedEightEight.Zero, KagoDefinitions.BugFallStartSpeed);
+                BeginKagoBugFall(this, projectile);
+                return;
+            }
+
+            if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Vertical))
+            {
+                projectile.Velocity = projectile.Velocity.WithY(KagoDefinitions.BugFallStartSpeed);
+                BeginKagoBugFall(this, projectile);
+                return;
+            }
+
+            projectile.Velocity = projectile.Velocity.WithY(projectile.Velocity.Y + KagoDefinitions.BugGravity);
+            if (!projectile.Velocity.Y.IsNegative)
+                BeginKagoBugFall(this, projectile);
+        }
+
+        /// <summary>Runs the falling bug for one update.</summary>
+        private void RunKagoBugFalling(EnemyProjectile projectile, RoomLevelData level)
+        {
+            StepKagoBugSound(projectile);
+            EnableKagoBugShotCollisionWhenSeparated(this, projectile);
+
+            // The bug takes one of these each update, the first that applies. A wall takes this update, zeros X,
+            // and deliberately postpones both vertical motion and gravity until the next frame.
+            if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Horizontal))
+            {
+                projectile.Velocity = projectile.Velocity.WithX(SignedEightEight.Zero);
+                return;
+            }
+
+            if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Vertical))
+            {
+                projectile.HoldStill();
+                projectile.StartAnimation(new KagoBugProjectileAnimation(this, KagoBugProjectileSegment.Landed));
+                return;
+            }
+
+            projectile.Velocity = projectile.Velocity.WithY(projectile.Velocity.Y + KagoDefinitions.BugGravity);
+        }
+
+        /// <summary>Animation cue: starts the bug's jump, one random number choosing its height and, near its shell, its direction.</summary>
+        private void StartKagoBugJump(EnemyProjectile projectile)
+        {
+            StepKagoBugSound(projectile);
+            EnableKagoBugShotCollisionWhenSeparated(this, projectile);
+
+            int random = room.Random.Read();
+            int upwardPixels = KagoDefinitions.BaseJumpSpeedPixels +
+                KagoDefinitions.JumpHeightSteps.Of(random) * KagoDefinitions.JumpHeightStepPixels;
+            projectile.Velocity = projectile.Velocity.WithY(-SignedEightEight.FromPixels(upwardPixels));
+
+            RoomEnemyPlace source = Bugs.Of(projectile).Source;
+            int sourceDelta = source.Position.X.Whole - projectile.Position.X.Whole;
+            bool jumpLeft;
+            if (Math.Abs(sourceDelta) >= KagoDefinitions.BugHomingDistance)
+            {
+                // Outside its homing band the bug always jumps back toward its parent shell.
+                jumpLeft = sourceDelta < 0;
+            }
+            else
+            {
+                // Inside that band the random number that chose the jump's height also chooses its direction.
+                jumpLeft = KagoDefinitions.BugJumpsLeft.IsTakenBy(random);
+            }
+
+            projectile.Velocity = projectile.Velocity.WithX(
+                KagoDefinitions.BugHorizontalSpeed.Toward(jumpLeft ? HorizontalDirection.Left : HorizontalDirection.Right));
+            projectile.StartMotion(this, KagoBugMotion.Jumping);
+        }
+
+        /// <summary>Landed-animation cue: returns the bug to idle.</summary>
+        private void StartKagoBugIdle(EnemyProjectile projectile)
+        {
+            Bugs.Of(projectile).GroundWait = UpdateCountdown.Lasting(KagoDefinitions.ShortestGroundWait + KagoDefinitions.LandedIdleFrames.Of(room.Random.Read()));
+            projectile.StartMotion(this, KagoBugMotion.Waiting);
+        }
+
+        /// <summary>Shot-animation cue: requests the bug's drop.</summary>
+        private void RequestKagoBugDrop(EnemyProjectile projectile, SamusState samus)
+        {
+            deathsAndDrops.SpawnEnemyDropFromDefinition(
+                projectile.Position.Whole,
+                EnemyDefinitionId.Kago,
+                samus);
         }
     }
 
     /// <summary>Advances Kago's typed animation.</summary>
-    internal static void AdvanceKagoTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
+    internal static void AdvanceKagoTypedAnimation(RoomEnemyPlace place, KagoEnemyState state)
     {
-        if (!EnemyProgramAnimation.Expire(slot))
+        if (!place.AnimationClock.Expire())
             return;
-        KagoEnemyState state = slot.RequireSpeciesState<KagoEnemyState>();
-        AnimationProgramCursor<KagoProgram> cursor = state.Program;
-        EnemyProgramAnimation.Run(slot, KagoAnimations.Programs, ref cursor, KagoFrameDefinitions.ShownFrames.Of);
-        state.Program = cursor;
+        AnimationPlayback<KagoSegment> playback = state.Playback;
+        EnemyAnimationPlayback.Play(place, KagoAnimations.Segments, ref playback,
+            static cue => throw new InvalidOperationException($"A cue-free Kago animation raised {cue}."));
+        state.Playback = playback;
     }
 
-    /// <summary>Ports Kago's main AI.</summary>
-    internal static void RunKagoMainAi(RoomEnemySlot slot, IEnemyAiFrame _)
+    /// <summary>Applies Kago's shell response after the common projectile-shot reaction has resolved damage.</summary>
+    /// <param name="kago">The Kago the reaction is built for, whose sheet the objects it spawns draw from.</param>
+    /// <param name="kagoSpawnSettings">What the enemy's population entry tells its species.</param>
+    /// <param name="state">The state of the enemy the reaction is built for, which it holds from its setup.</param>
+    internal EnemyShotReaction KagoShotReaction(RoomEnemyOccupant kago, KagoSpawnSettings kagoSpawnSettings, KagoEnemyState state) => new()
     {
-        RunKagoMain(slot.RequireSpeciesState<KagoEnemyState>());
-    }
+        AfterCommon = c => ResolveKagoShotAfterCommon(kago, kagoSpawnSettings, c.Enemy, state),
+    };
 
-    /// <summary>Applies Kago's shell response after the common projectile-shot callback has resolved damage.</summary>
-    internal void RegisterKagoShotReactions(EnemySharedReactions table)
+    /// <summary>Spawns and initializes a Kago bug; with no projectile place free, none spawns.</summary>
+    private void SpawnKagoBug(RoomEnemyOccupant occupant, RoomEnemyPlace source)
     {
-        table.AddShot(new EnemyShotReaction(enemy => enemy.EnemyDefinitionPointer == EnemyDefinitionId.Kago &&
-                                                     EnemyCollision.ShotAi(enemy) == EnemyInteractionCallback.KagoShot)
-        {
-            AfterCommon = c => ResolveKagoShotAfterCommon(c.Enemy, c.Enemy.RequireSpeciesState<KagoEnemyState>()),
-        });
-    }
-    /// <summary>Signed eight-eight acceleration added to a bug's vertical velocity each unobstructed airborne frame.</summary>
-    private const ushort KagoBugGravity = 224;
-    /// <summary>Signed eight-eight horizontal jump speed, negated for leftward launches.</summary>
-    private const ushort KagoBugHorizontalSpeed = 512;
-    /// <summary>Horizontal parent separation that enables the bug to block Samus's projectiles.</summary>
-    private const ushort KagoBugSourceCollisionEnableDistance = 23;
-    /// <summary>Beyond this parent separation, the next jump homes toward the shell.</summary>
-    private const ushort KagoBugSourceHomingDistance = 48;
-
-    /// <summary>Last library-two Kago bug sound request produced during this enemy frame.</summary>
-    public SoundEffectId? LastKagoBugSoundEffect { get; private set; }
-
-    /// <summary>Ports <c>EprojInit_KagosBugs</c> at <c>$86:D088</c>.</summary>
-    internal bool SpawnKagoBug(RoomEnemySlot source)
-    {
-        RoomEnemyProjectileSlot? projectile = _projectiles.AllocateEnemyProjectile();
+        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.KagoBug, Bug, SpriteGraphics.SpawnedBy(occupant, source.Shading));
         if (projectile is null)
-            return false;
+            return;
 
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
-            projectile,
-            RoomEnemyProjectileKind.KagoBug,
-            unchecked((ushort)(source.VramTilesIndex | source.PaletteIndex)));
 
-        projectile.Variable1 = source.NativeIndex;
         projectile.Position = projectile.Position.WithWhole(source.Position.Whole);
 
-        // Kago samples the existing random word and never advances it. SpawnEprojInner has
-        // already cleared subpositions, velocities, flags, and collision scratch for us.
-        ushort initialIdleTimer = unchecked((ushort)((ReadKagoRandomNumber() & 7) + 1));
-        projectile.CollidedProjectileType = initialIdleTimer;
-        projectile.Variable0 = unchecked((ushort)(initialIdleTimer + 4));
-        projectile.PreInstruction =
-            EnemyProjectilePreInstruction.KagoBug_Idle;
-        projectile.StartAnimation(new KraidRockAnimation(KraidRockProgram.SharedPose));
-        return true;
-    }
-
-    /// <summary>Ports the library-two sound countdown shared by every live bug state.</summary>
-    private void StepKagoBugSound(RoomEnemyProjectileSlot projectile)
-    {
-        NativeCountdown soundTimer = NativeCountdown.FromRaw(checked((ushort)projectile.Variable0));
-        if (soundTimer.IsZero)
-            return;
-
-        soundTimer = soundTimer.DecrementToZero();
-        projectile.Variable0 = soundTimer.RawValue;
-        if (soundTimer.IsZero)
-            LastKagoBugSoundEffect = EnemySoundEffectDefinitions.KagoBugSoundEffect;
+        // Kago reads the current random number without drawing another. The new bug's fractions of a pixel, flags and
+        // state start fresh; its speed is the hand-over its place gives (EnemyProjectileHandOver) until its jump sets it.
+        int firstGroundWait = KagoDefinitions.ShortestGroundWait + KagoDefinitions.FirstIdleFrames.Of(ReadKagoRandomNumber());
+        Bug.Bugs.Start(projectile, new KagoBugState(source)
+        {
+            GroundWait = UpdateCountdown.Lasting(firstGroundWait),
+            SoundDelay = UpdateCountdown.Lasting(firstGroundWait + KagoDefinitions.FirstSoundPastFirstHop),
+        });
+        projectile.StartMotion(Bug, KagoBugMotion.Waiting);
+        projectile.StartAnimation(new KagoBugProjectileAnimation(Bug, KagoBugProjectileSegment.Waiting));
     }
 
     /// <summary>
-    /// Sets property $8000 once the bug is at least 23 pixels from its source Kago. That
+    /// Lets Samus's shots hit the bug once it is at least <see cref="KagoDefinitions.BugBlocksShotsDistance"/> from its source Kago. That
     /// delay prevents the shot which opened the shell from immediately destroying the bug.
     /// </summary>
-    private void EnableKagoBugShotCollisionWhenSeparated(RoomEnemyProjectileSlot projectile)
+    /// <param name="owner">The bug's behaviour, which keeps its source Kago.</param>
+    /// <param name="projectile">The bug.</param>
+    private static void EnableKagoBugShotCollisionWhenSeparated(BugBehavior owner, EnemyProjectile projectile)
     {
-        RoomEnemySlot source = _slotTable.SlotFromNativeIndex(checked((ushort)projectile.Variable1));
-        int distance = Math.Abs(unchecked((short)(source.Position.X.Whole - projectile.Position.X.Whole)));
-        if (distance >= KagoBugSourceCollisionEnableDistance)
+        RoomEnemyPlace source = owner.Bugs.Of(projectile).Source;
+        int distance = Math.Abs(source.Position.X.Whole - projectile.Position.X.Whole);
+        if (distance >= KagoDefinitions.BugBlocksShotsDistance)
             projectile.BlocksSamusProjectiles = true;
     }
 
-    /// <summary>Ports idle pre-instruction <c>$86:D0CA</c>.</summary>
-    internal void RunKagoBugIdle(RoomEnemyProjectileSlot projectile)
+    /// <summary>Switches an airborne bug to the falling animation when rising ends or a wall interrupts it.</summary>
+    private static void BeginKagoBugFall(BugBehavior owner, EnemyProjectile projectile)
     {
-        StepKagoBugSound(projectile);
-        EnableKagoBugShotCollisionWhenSeparated(projectile);
-
-        // The transition occurs only when the counter was already zero on entry. A value
-        // of one therefore decrements to zero and remains idle until the following frame.
-        if (projectile.CollidedProjectileType != 0)
-        {
-            projectile.CollidedProjectileType = NativeWordCounter.Decrement(checked((ushort)projectile.CollidedProjectileType)).Value;
-            return;
-        }
-
-        projectile.StartAnimation(new KagoBugProjectileAnimation(KagoBugProjectileProgram.JumpStart));
-        projectile.PreInstruction = EnemyProjectilePreInstruction.RTS_86D0EB;
+        projectile.StartMotion(owner, KagoBugMotion.Falling);
+        projectile.StartAnimation(new KagoBugProjectileAnimation(owner, KagoBugProjectileSegment.Falling));
     }
 
-    /// <summary>Ports airborne rising pre-instruction <c>$86:D0EC</c>.</summary>
-    internal void RunKagoBugJumping(RoomEnemyProjectileSlot projectile, RoomLevelData level)
-    {
-        StepKagoBugSound(projectile);
-        EnableKagoBugShotCollisionWhenSeparated(projectile);
-
-        if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Horizontal))
-        {
-            // A wall ends the rising phase immediately in the cartridge: both X velocity
-            // and the upward component are replaced before selecting the falling list.
-            projectile.Velocity = new(new SnesSignedEightEight(0), SnesSignedEightEight.FromSignedRaw(256));
-            BeginKagoBugFall(projectile);
-            return;
-        }
-
-        if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Vertical))
-        {
-            projectile.Velocity = projectile.Velocity.WithY(SnesSignedEightEight.FromSignedRaw(256));
-            BeginKagoBugFall(projectile);
-            return;
-        }
-
-        projectile.Velocity = projectile.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(projectile.Velocity.Y.RawValue + KagoBugGravity))));
-        if (unchecked((short)projectile.Velocity.Y.RawValue) >= 0)
-            BeginKagoBugFall(projectile);
-    }
-
-    /// <summary>Ports falling pre-instruction <c>$86:D128</c>.</summary>
-    internal void RunKagoBugFalling(RoomEnemyProjectileSlot projectile, RoomLevelData level)
-    {
-        StepKagoBugSound(projectile);
-        EnableKagoBugShotCollisionWhenSeparated(projectile);
-
-        // The native routine is an if/else-if chain. A wall consumes this frame, zeros X,
-        // and deliberately postpones both vertical motion and gravity until the next frame.
-        if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Horizontal))
-        {
-            projectile.Velocity = projectile.Velocity.WithX(new SnesSignedEightEight(0));
-            return;
-        }
-
-        if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Vertical))
-        {
-            projectile.PreInstruction = EnemyProjectilePreInstruction.RTS_86D0EB;
-            projectile.StartAnimation(new KagoBugProjectileAnimation(KagoBugProjectileProgram.Landed));
-            return;
-        }
-
-        projectile.Velocity = projectile.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(projectile.Velocity.Y.RawValue + KagoBugGravity))));
-    }
-
-    /// <summary>Switches an airborne bug to the falling list when rising ends or a wall interrupts it.</summary>
-    private static void BeginKagoBugFall(RoomEnemyProjectileSlot projectile)
-    {
-        projectile.PreInstruction =
-            EnemyProjectilePreInstruction.KagoBug_Falling;
-        projectile.StartAnimation(new KagoBugProjectileAnimation(KagoBugProjectileProgram.Falling));
-    }
-
-    /// <summary>Ports instruction <c>$86:D15C</c>, including its unusual RNG reuse.</summary>
-    internal void StartKagoBugJump(RoomEnemyProjectileSlot projectile)
-    {
-        StepKagoBugSound(projectile);
-        EnableKagoBugShotCollisionWhenSeparated(projectile);
-
-        ushort upwardMagnitude = unchecked((ushort)((ReadKagoRandomNumber() & KagoDefinitions.JumpHeightRandomBits) + 2048));
-        projectile.Velocity = projectile.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)-upwardMagnitude)));
-
-        RoomEnemySlot source = _slotTable.SlotFromNativeIndex(checked((ushort)projectile.Variable1));
-        short sourceDelta = unchecked((short)(source.Position.X.Whole - projectile.Position.X.Whole));
-        bool jumpLeft;
-        if (Math.Abs((int)sourceDelta) >= KagoBugSourceHomingDistance)
-        {
-            // Outside the 48-pixel band the bug always jumps back toward its parent shell.
-            jumpLeft = sourceDelta < 0;
-        }
-        else
-        {
-            // Inside that band the cartridge reuses bit $0100 of the chosen vertical speed
-            // as a direction bit instead of requesting a second random sample.
-            jumpLeft = (upwardMagnitude & KagoDefinitions.LeftJumpBit) != 0;
-        }
-
-        projectile.Velocity = projectile.Velocity.WithX(new SnesSignedEightEight(jumpLeft
-            ? unchecked((ushort)-KagoBugHorizontalSpeed)
-            : KagoBugHorizontalSpeed));
-        projectile.PreInstruction =
-            EnemyProjectilePreInstruction.KagoBug_Jumping;
-    }
-
-    /// <summary>Ports landed-list instruction <c>$86:D1B6</c>.</summary>
-    internal void StartKagoBugIdle(RoomEnemyProjectileSlot projectile)
-    {
-        projectile.CollidedProjectileType = unchecked((ushort)(
-            (ReadKagoRandomNumber() & 31) + 1));
-        projectile.PreInstruction =
-            EnemyProjectilePreInstruction.KagoBug_Idle;
-    }
-
-    /// <summary>Ports shot-list drop instruction <c>$86:D1CE</c>.</summary>
-    internal void RequestKagoBugDrop(RoomEnemyProjectileSlot projectile)
-    {
-        _deathsAndDrops.SpawnEnemyDropFromEnemyHeader(
-            projectile.Position.Whole,
-            EnemyDefinitionId.Kago);
-    }
-
-    /// <summary>Samples the shared random word without consuming a new value, matching the bug routines' seed reuse.</summary>
+    /// <summary>Reads the room's current random number without drawing a new one, as the bugs read it.</summary>
     private int ReadKagoRandomNumber() =>
         _room.Random.Read();
-
-    /// <inheritdoc/>
-    public void BeginEnemyFrame(RoomEnemyFrame frame)
-    {
-        LastKagoBugSoundEffect = null;
-    }
-
-    /// <summary>Queues this frame's published sound effects through the shared enemy audio queue, in the retail queue limits.</summary>
-    internal void QueueLegacySounds(EnemyAudioQueue audio)
-    {
-        audio.QueueEnemySoundIfAny(LastKagoBugSoundEffect, maximumQueued: 6);
-    }
 }

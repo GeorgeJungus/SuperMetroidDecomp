@@ -1,3 +1,4 @@
+using SuperMetroid.AssetExtraction.Audio;
 namespace SuperMetroid.DesktopVerification.Audio;
 
 /// <summary>Runs the real title music path without opening an audio device or game window.</summary>
@@ -9,17 +10,17 @@ public static class CartridgeAudioSmokeTest
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(frames);
 
-        var queue = new CartridgeAudioState();
-        queue.QueueMusicDelayed8(MusicCommand.LoadData(0x03));
-        queue.QueueMusicDelayed8(MusicCommand.SelectTrack(5));
+        var queue = AudioQueues.Standalone();
+        queue.QueueMusic(MusicRequest.LoadDataSet(MusicDataSet.TitleSequence));
+        queue.QueueMusic(MusicRequest.SelectTrack(MusicTrack.TitleOpening));
 
         int nonZeroSamples = 0;
         int peakAmplitude = 0;
-        CartridgeAudioAcknowledgements acknowledgements = default;
+        SoundAcknowledgements<SoundEffectLibrary, SoundEffectId> acknowledgements = default;
         var engine = DesktopAccess.CreateAudioSession();
         for (int frame = 0; frame < frames; frame++)
         {
-            IReadOnlyList<CartridgeAudioCommand> commands =
+            IReadOnlyList<AudioRequest> commands =
                 queue.AdvanceFrame(acknowledgements);
             foreach (short sample in engine.RenderFrame(commands))
             {
@@ -56,11 +57,10 @@ public static class CartridgeAudioSmokeTest
         // A fresh player receives only reset's common driver/sample upload.  Keeping title
         // music out of this pass means any nonzero output belongs to the cartridge's actual
         // library-one power-beam program instead of merely proving that the mixer is alive.
-        var soundQueue = new CartridgeAudioState();
-        soundQueue.QueueSound(
-            SoundEffectId.FromCartridge(SoundEffectLibrary.Library1, powerBeamSound),
-            maximumQueued: 15);
-        CartridgeAudioAcknowledgements acknowledgements = default;
+        var soundQueue = AudioQueues.Standalone();
+        SoundEffectId powerBeam = SoundEffectCommands.Decode(SoundEffectLibrary.Samus, powerBeamSound);
+        soundQueue.QueueSound(powerBeam, priority: SoundRequestPriority.Essential);
+        SoundAcknowledgements<SoundEffectLibrary, SoundEffectId> acknowledgements = default;
         bool requestAcknowledged = false;
         bool clearAcknowledgedAfterRequest = false;
         int nonZeroSamples = 0;
@@ -68,7 +68,7 @@ public static class CartridgeAudioSmokeTest
 
         for (int frame = 0; frame < auditFrames; frame++)
         {
-            IReadOnlyList<CartridgeAudioCommand> commands =
+            IReadOnlyList<AudioRequest> commands =
                 soundQueue.AdvanceFrame(acknowledgements);
             foreach (short sample in soundEngine.RenderFrame(commands))
             {
@@ -77,9 +77,9 @@ public static class CartridgeAudioSmokeTest
             }
 
             acknowledgements = soundEngine.Acknowledgements;
-            if (acknowledgements[ApuPort.SoundLibrary1] == powerBeamSound)
+            if (acknowledgements[SoundEffectLibrary.Samus].Acknowledges(new SuperMetroid.Core.Compatibility.RequestedSound<SoundEffectId>(powerBeam)))
                 requestAcknowledged = true;
-            else if (requestAcknowledged && acknowledgements[ApuPort.SoundLibrary1] == 0)
+            else if (requestAcknowledged && acknowledgements[SoundEffectLibrary.Samus].IsNone)
                 clearAcknowledgedAfterRequest = true;
         }
 

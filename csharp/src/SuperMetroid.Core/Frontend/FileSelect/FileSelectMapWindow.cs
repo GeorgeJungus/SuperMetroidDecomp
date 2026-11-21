@@ -1,119 +1,123 @@
+using SuperMetroid.Core.Frontend.Map.Artwork;
+using SuperMetroid.Core.Progression;
+
 namespace SuperMetroid.Core.Frontend.FileSelect;
 
 /// <summary>
-/// Area-to-room map window motion from <c>$81:AAAC</c> and <c>$81:AC84</c>.
-/// This is a clipping-window expansion, not a scale transform of the map pixels.
+/// The file-select map's reveal between the area map and a room map (#1555): a rectangle of screen pixels, the room scene
+/// showing inside it and the area scene outside. Opening, its four edges start together on the selected area's label and
+/// move outward by the area's speeds on each update, each stopping at the screen's edge; returning, they start just inside
+/// the screen and move back inward by the same speeds, for fewer updates. The rectangle is not a scale of either scene.
 /// </summary>
 public sealed class FileSelectMapWindow
 {
-    /// <summary>Native 16.16 expansion or contraction velocity for each window edge.</summary>
-    private readonly uint[] velocities = new uint[4];
-    /// <summary>Current 16.16 left, right, top, and bottom clipping positions.</summary>
-    internal readonly uint[] edges = new uint[4];
-    /// <summary>Signed-underflow countdown controlling the final moving frame.</summary>
-    private NativeCountdown timer;
+    /// <summary>The area's edge speeds and the updates the edges move on.</summary>
+    private readonly FileSelectMapWindowMotion motion;
+    /// <summary>The left edge: the first screen column inside the rectangle, in pixels and fractions of one from the screen's left.</summary>
+    private SignedSixteenSixteen left;
+    /// <summary>
+    /// The right edge: the last screen column inside the rectangle, in pixels and fractions of one from the screen's left.
+    /// A window holds the columns from its left edge through its right edge, so one whose edges meet still shows a column.
+    /// </summary>
+    private SignedSixteenSixteen right;
+    /// <summary>The top edge: the first screen line inside the rectangle, in pixels and fractions of one from the screen's top.</summary>
+    private SignedSixteenSixteen top;
+    /// <summary>The bottom edge: the first screen line past the rectangle, in pixels and fractions of one from the screen's top.</summary>
+    private SignedSixteenSixteen bottom;
+    /// <summary>The updates the edges move on, counted once each; the reveal completes on the last.</summary>
+    private UpdateCountdown moves;
 
-    /// <summary>Creates the area-to-room expanding window at the installed label anchor, with collapsed edges and native area-specific 16.16 velocities/timer; editable anchors do not change compiled motion.</summary>
-    /// <param name="area">Game-area identity 0..5 for the six Zebes areas, not the file-select display-order ordinal.</param>
-    /// <param name="labels">Required installed world-map label anchors; a missing catalog is rejected even though the parameter defaults to null.</param>
+    /// <summary>Starts the area-to-room reveal at the installed label of <paramref name="area"/>, with the area's authored reveal motion; editable labels move the rectangle's start, not its motion.</summary>
+    /// <param name="area">One of the six Zebes areas.</param>
+    /// <param name="labels">The installed world-map label anchors.</param>
     /// <exception cref="ArgumentOutOfRangeException">The area has no supported transition.</exception>
-    /// <exception cref="InvalidOperationException">World-map labels are not installed.</exception>
-    public FileSelectMapWindow(int area, SuperMetroid.Core.Frontend.Map.Artwork.WorldMapLabelLayout? labels = null)
+    public FileSelectMapWindow(AreaId area, WorldMapLabelPositions labels)
         : this(area, FileSelectMapWindowMotions.Get(area), labels) { }
 
-    /// <summary>Explicit motion injection for bounded arithmetic/render fixtures; production uses the compiled catalog.</summary>
-    internal FileSelectMapWindow(int area, FileSelectMapWindowMotion motion,
-        SuperMetroid.Core.Frontend.Map.Artwork.WorldMapLabelLayout? labels = null)
+    /// <summary>Starts the area-to-room reveal of <paramref name="area"/> with <paramref name="motion"/>; the game uses the authored motions.</summary>
+    private FileSelectMapWindow(AreaId area, FileSelectMapWindowMotion motion, WorldMapLabelPositions labels)
     {
-        if ((uint)area >= FileSelectMapRomData.AreaCount)
-            throw new ArgumentOutOfRangeException(nameof(area));
-        var installedLabels = labels ?? throw new InvalidOperationException(
-            "Map-window positions require installed world-map labels.");
-        ushort x = installedLabels.Get(area).X;
-        ushort y = installedLabels.Get(area).Y;
-        edges[0] = edges[1] = SnesSixteenSixteen.FromWhole((uint)x);
-        edges[2] = edges[3] = SnesSixteenSixteen.FromWhole((uint)y);
-        timer = NativeCountdown.Start(motion.Timer);
-        if (timer.IsNegative)
-            throw new InvalidDataException("Map-window timer must begin before signed underflow.");
-        velocities[0] = motion.Left;
-        velocities[1] = motion.Right;
-        velocities[2] = motion.Top;
-        velocities[3] = motion.Bottom;
+        if (!AreaIds.IsZebes(area))
+            throw new ArgumentOutOfRangeException(nameof(area), area, "Only the six Zebes areas have world-map transitions.");
+        Offset16<ScreenPixels> label = Ensure.NotNull(labels).Get(area);
+        this.motion = motion;
+        left = right = SignedSixteenSixteen.FromWholePixels(label.X);
+        top = bottom = SignedSixteenSixteen.FromWholePixels(label.Y);
+        moves = UpdateCountdown.Lasting(motion.MovingUpdates);
     }
 
-    /// <summary>
-    /// Whole-pixel upper-left corner of the clipping window. X is the inclusive left endpoint (its low eight bits are
-    /// the displayed column) and Y the first covered scanline; expansion clamps both at one.
-    /// </summary>
-    public Position16<ScreenPixels> TopLeft =>
-        new(SnesFixedPosition.WholeOf(unchecked((int)edges[0])), SnesFixedPosition.WholeOf(unchecked((int)edges[2])));
-    /// <summary>
-    /// Whole-pixel lower-right corner of the clipping window. X is the inclusive right endpoint, clamped at 255 during
-    /// expansion; Y bounds the covered scanlines measured from the top rather than naming an inclusive last row, and is
-    /// clamped at 224 during expansion.
-    /// </summary>
-    public Position16<ScreenPixels> BottomRight =>
-        new(SnesFixedPosition.WholeOf(unchecked((int)edges[1])), SnesFixedPosition.WholeOf(unchecked((int)edges[3])));
-    /// <summary>Whether the transition timer has reached signed underflow after the final edge movement; initially false and latched true until this window is discarded.</summary>
+    /// <summary>The first screen column inside the rectangle.</summary>
+    public int Left => left.WholePixels;
+
+    /// <summary>The first screen column past the rectangle; at or left of <see cref="Left"/>, the rectangle holds no column.</summary>
+    public int Right => right.WholePixels + 1;
+
+    /// <summary>The first screen line inside the rectangle.</summary>
+    public int Top => top.WholePixels;
+
+    /// <summary>The first screen line past the rectangle; at or above <see cref="Top"/>, the rectangle holds no line.</summary>
+    public int Bottom => bottom.WholePixels;
+
+    /// <summary>Whether the rectangle holds no screen pixel: its edges meet or have crossed.</summary>
+    public bool IsEmpty => Right <= Left || Bottom <= Top;
+
+    /// <summary>Whether the edges have made their last move; latched until this reveal is discarded.</summary>
     public bool IsComplete { get; private set; }
-    /// <summary>Whether this is $81:AFF6's shortened room-to-area contraction: subtract velocities without whole-word clamps, and reveal the area scene when complete.</summary>
+
+    /// <summary>Whether this is the shortened room-to-area return: the edges move inward, and the area scene shows when it completes.</summary>
     public bool IsReturning { get; private set; }
 
-    /// <summary>$81:AFF6 begins a shortened, unclamped contraction from the inset room frame.</summary>
-    public static FileSelectMapWindow CreateReturn(int area, SuperMetroid.Core.Frontend.Map.Artwork.WorldMapLabelLayout? labels = null)
+    /// <summary>
+    /// Begins the room-to-area return: the rectangle starts <see cref="FileSelectMapDefinitions.ReturnWindowInset"/> inside
+    /// each of the screen's edges and its edges move back inward by the area's speeds, for
+    /// <see cref="FileSelectMapDefinitions.ReturnWindowTimerReduction"/> fewer updates than the opening.
+    /// </summary>
+    public static FileSelectMapWindow CreateReturn(AreaId area, WorldMapLabelPositions labels)
     {
-        var window = new FileSelectMapWindow(area, labels);
-        window.IsReturning = true;
-        window.timer = NativeCountdown.FromRaw(unchecked((ushort)(window.timer.RawValue - FileSelectMapRomData.ReturnWindowTimerReduction)));
-        int inset = FileSelectMapRomData.ReturnWindowInset;
-        window.edges[0] = window.edges[2] = SnesSixteenSixteen.FromWhole((uint)inset);
-        window.edges[1] = SnesSixteenSixteen.FromWhole((uint)(FrontendFrame.Width - inset));
-        window.edges[3] = SnesSixteenSixteen.FromWhole((uint)(FrontendFrame.Height - inset));
+        var window = new FileSelectMapWindow(area, labels) { IsReturning = true };
+        window.moves = UpdateCountdown.Lasting(window.moves.Length - FileSelectMapDefinitions.ReturnWindowTimerReduction);
+        int inset = FileSelectMapDefinitions.ReturnWindowInset;
+        window.left = window.top = SignedSixteenSixteen.FromWholePixels(inset);
+        window.right = SignedSixteenSixteen.FromWholePixels(ScreenGeometry.ScreenWidthPixels - inset);
+        window.bottom = SignedSixteenSixteen.FromWholePixels(ScreenGeometry.ScreenHeightPixels - inset);
         return window;
     }
 
     /// <summary>
-    /// Advances all four 16.16 positions, clamps only their whole words, and then
-    /// decrements the timer. The zero-timer frame still moves; completion is at -1.
+    /// Moves every edge by its speed: outward while opening, each stopping at the screen's edge, inward while returning.
+    /// The reveal completes on its last move.
     /// </summary>
+    /// <returns>Whether the reveal is complete.</returns>
     public bool Step()
     {
         if (IsComplete) return true;
-        for (int edge = 0; edge < edges.Length; edge++)
-            edges[edge] = IsReturning
-                ? unchecked(edges[edge] - velocities[edge])
-                : unchecked(edges[edge] + velocities[edge]);
-        if (!IsReturning)
+        if (IsReturning)
         {
-            RaiseWholeWord(0, 1);
-            LowerWholeWord(1, 255);
-            RaiseWholeWord(2, 1);
-            LowerWholeWord(3, 224);
+            left -= motion.Left;
+            right -= motion.Right;
+            top -= motion.Top;
+            bottom -= motion.Bottom;
         }
-        timer = timer.Decrement().Remaining;
-        IsComplete = timer.IsNegative;
+        else
+        {
+            left = OnScreen(left + motion.Left, ScreenGeometry.ScreenWidthPixels);
+            right = OnScreen(right + motion.Right, ScreenGeometry.ScreenWidthPixels - 1);
+            top = OnScreen(top + motion.Top, ScreenGeometry.ScreenHeightPixels);
+            bottom = OnScreen(bottom + motion.Bottom, ScreenGeometry.ScreenHeightPixels);
+        }
+        IsComplete = moves.StepEnds();
         return IsComplete;
     }
 
-    /// <summary>Raises one edge's signed whole-pixel word to <paramref name="minimum"/>, retaining its fractional position.</summary>
-    private void RaiseWholeWord(int edge, ushort minimum)
+    /// <summary>
+    /// <paramref name="edge"/> kept between the screen's first pixel and <paramref name="side"/> along the edge's axis: an
+    /// edge moved past either stops there.
+    /// </summary>
+    private static SignedSixteenSixteen OnScreen(SignedSixteenSixteen edge, int side)
     {
-        if (WholeWord(edge) < minimum)
-            SetWholeWord(edge, minimum);
+        SignedSixteenSixteen far = SignedSixteenSixteen.FromWholePixels(side);
+        if (edge.IsNegative)
+            return SignedSixteenSixteen.Zero;
+        return (far - edge).IsNegative ? far : edge;
     }
-
-    /// <summary>Lowers one edge's signed whole-pixel word to <paramref name="maximum"/>, retaining its fractional position.</summary>
-    private void LowerWholeWord(int edge, ushort maximum)
-    {
-        if (WholeWord(edge) > maximum)
-            SetWholeWord(edge, maximum);
-    }
-
-    /// <summary>One edge's whole-pixel word, read as signed.</summary>
-    private short WholeWord(int edge) => unchecked((short)SnesSixteenSixteen.WholeOf(edges[edge]));
-
-    /// <summary>Replaces one edge's whole-pixel word, keeping its fraction.</summary>
-    private void SetWholeWord(int edge, ushort whole) =>
-        edges[edge] = SnesSixteenSixteen.Compose(whole, (ushort)SnesSixteenSixteen.FractionOf(edges[edge]));
 }

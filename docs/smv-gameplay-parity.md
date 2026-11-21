@@ -4,6 +4,12 @@ The project targets functionally exact cartridge gameplay while eliminating SNES
 hardware lag. The port's smoothness is a valued improvement. This policy applies to
 every recording, present and future.
 
+## Scope
+
+This document describes replaying movies through the C# port, whose checkpoints compare the original's memory. The
+v1.0.0 Godot game is checked against the same movies on observable results only
+([v1.0.0 manifesto](v1.0.0-manifesto.md), section 4); the memory comparisons below do not gate it.
+
 ## Acceptance criterion for every movie
 
 The task for a supplied movie is to play the entire recording through the port
@@ -116,9 +122,11 @@ an earlier rule's meaning.
 
 ## Replay trace storage
 
-The native capture adapter writes a private full capture: `updates.json` from the converter
-and `update-boundaries.wram.gz`, whose records each hold the 128 KiB WRAM. Those streams are
-far too large to commit, so the replay verifiers read a committed compact trace instead:
+The native capture adapter writes a full capture: `updates.json` from the converter and
+`update-boundaries.wram.gz`, whose records each hold the 128 KiB WRAM. Those streams run to
+gigabytes, so full captures are never kept: the replay verifiers read a committed compact
+trace instead, and a trace that needs refreshing is regenerated from its movie and the
+pinned ROM.
 
 | Movie | Committed trace | Command |
 | --- | --- | --- |
@@ -130,12 +138,18 @@ far too large to commit, so the replay verifiers read a committed compact trace 
 | Ridley showcase | `csharp/test-fixtures/replay-traces/ridley` | `--ridley-full-movie` |
 
 The no-argument Verification suite runs all six replays from these paths; each command also
-runs one alone. Produce or refresh a trace from its full capture
-(the destination must be absent or empty):
+runs one alone. Produce or refresh a trace with one command:
 
 ```text
-dotnet csharp/src/SuperMetroid.Verification/bin/Release/net10.0/SuperMetroid.Verification.dll --compact-replay-trace SOURCE_DIR DEST_DIR
+pwsh -File tools/regenerate-replay-trace.ps1 -Movie MOVIE -Rom ROM -Name NAME -Capture CAPTURE_EXE
 ```
+
+It runs the native capture (`CAPTURE_EXE` is the built adapter for the movie's format, see
+`tools/smv-native-capture` and `tools/lsmv-native-capture`), the converter and
+`--compact-replay-trace` in a temporary directory, replaces
+`csharp/test-fixtures/replay-traces/NAME` with the compact trace, and only then deletes the
+full capture. If a step fails it stops with that step's error and keeps the capture for
+diagnosis; it never deletes on failure and sets no time limit.
 
 The compactor selects the layout from the movie identity in `updates.json`, writes the trace,
 then reopens it through the verifiers' reader and compares every record's header and layout
@@ -160,8 +174,23 @@ layout serves the Ridley movie. Opening a compact trace checks the format, the l
 against the catalog, every file hash, and that the update manifest names the same movie,
 source capture and initial record. A checkpoint read outside the layout fails with the
 address instead of returning a value, so widening a comparison means extending the catalog
-and recompacting from the full capture. Diagnostics that need complete WRAM after the
-initial record, such as `--snapshot-import-audit`, read the private full capture directly.
+and regenerating the trace. Diagnostics that need complete WRAM after the initial record,
+such as `--snapshot-import-audit`, read a full capture made for that diagnosis with the
+adapter alone, which is deleted once the diagnosis is done.
+
+## Replaying through the Direct3D 11 host
+
+`SuperMetroid.DesktopVerification --desktop-movie <glitch|13|100|drunk|lowc|ridley>` runs one
+movie through the production host instead of headless: a hidden `GameForm` on a private copy
+of the repository installation, presenting on the hardware Direct3D 11 worker, with only the
+host's own WinForms timer advancing frames. The converted movie session is the host's
+`IHostFrameDriver`; it makes the one initial-state import, supplies each update's input and
+compares the same checkpoints as the headless replay. The first divergence, gameplay failure or
+renderer fault ends the command with a nonzero exit; a finished movie prints its report. The
+movie session declares itself unpaced (#1511): on each tick of the host's timer the host runs
+the movie's updates back to back for one timer interval and presents only the last, instead of
+spacing them at 60 Hz as live play and recorded playback do, while the window's message pump
+keeps running between ticks. The command has no time bound until the owner sets one.
 
 ## Which movies pass
 

@@ -1,12 +1,17 @@
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.AssetExtraction.Frontend;
 using SuperMetroid.Core.Frontend;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
 using static SuperMetroid.Verification.Harness.RetailPresentationFixtureVerification;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
 using SuperMetroid.Core.Frontend.GameOver;
+using SuperMetroid.AssetExtraction.Frontend.GameOver.Artwork;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.Verification.Frontend.GameOver;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.AssetExtraction.Audio;
+using SuperMetroid.Core.Audio;
 
 /// <summary>Compares the game-over Baby instruction stream and cries with
 /// cartridge data, then checks the live menu layout and selection.</summary>
@@ -16,40 +21,35 @@ internal static class GameOverRomDataVerification
     /// Compares the live Baby animation against the original bank-$82 stream,
     /// then reaches the live menu to cover its fixed text and selection layout.
     /// </summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for the game-over Baby animation stream")]
     internal static void VerifyGameOverRomData()
     {
-        AssertEqual(GameOverRomData.TilemapWidth * sizeof(ushort),
-            GameOverRomData.TilemapRowByteCount,
-            "game-over tilemap row stride");
+        // #1416: the stride is the import's; the check asserts it is one page row of the installed page width.
+        AssertEqual(GameOverPageDefinitions.TilemapWidth * sizeof(ushort),
+            GameOverSourceDefinitions.TextRowBytes,
+            "game-over text row stride is one page row");
 
         var bus = new TestAddressSpace();
         var rom = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(
             Path.GetFullPath("Super Metroid.smc"));
-        var audio = new CartridgeAudioState();
-        var menu = new GameOverMenuState(audio, RetailPresentationFixture());
+        var audio = AudioQueues.Standalone();
+        var menu = new GameOverMenuState(audio, RetailPresentationFixture(), MenuSheetFixtures.For(RetailPresentationFixture()), continueLoadsCeresArrival: false);
         // The Baby stream advances only in indexes one and three onward. A separate menu walks
         // index zero and its NMI continuation, takes index one's first Baby tick, and then
         // enters the fade so every later update ticks the Baby; the music wait and index
         // one's continuation never touch it, so skipping them leaves the stream intact.
-        var babyAudio = new CartridgeAudioState();
-        var babyMenu = new GameOverMenuState(babyAudio, RetailPresentationFixture());
+        var babyAudio = AudioQueues.Standalone();
+        var babyMenu = new GameOverMenuState(babyAudio, RetailPresentationFixture(), MenuSheetFixtures.For(RetailPresentationFixture()), continueLoadsCeresArrival: false);
         babyMenu.Step(0);
         babyMenu.Step(0);
         void StepBaby()
         {
             babyMenu.Step(0);
-            if (babyMenu.ResumesAfterNmiWait)
-            {
-                babyMenu.ResumesAfterNmiWait = false;
-                babyMenu.Phase = GameOverMenuPhase.FadeIn;
-            }
+            if (babyMenu.IsWaitingOutDisplayFrame)
+                babyMenu.SkipToPhase(GameOverMenuPhase.FadeIn);
         }
-        var queues = babyAudio.SoundQueues;
-        var writes = babyAudio.SoundWritePositions;
-        ushort pointer = GameOverRomData.BabyAnimation.FirstInstruction;
-        // Record order in the native stream is the program's step identity.
-        int step = 0;
+        // The standalone menu's audio is never advanced, so its room-library queue keeps every request the menu made.
+        IReadOnlyList<SoundEffectId> roomRequests = babyAudio.WaitingSounds(SoundEffectLibrary.Room);
+        ushort pointer = GameOverBabyAnimationDefinitions.FirstPointer;
         int timer = rom.ReadCartridgeWordFixedBank(0x820000 | pointer), cries = 0, records = 0, ticks = 0;
         bool looped = false;
         while (!looped && ticks < 1000)
@@ -61,8 +61,7 @@ internal static class GameOverRomDataVerification
                 ushort command = rom.ReadCartridgeWordFixedBank(0x820000 | (ushort)next);
                 if (command == ushort.MaxValue)
                 {
-                    next = GameOverRomData.BabyAnimation.FirstInstruction;
-                    step = -1;
+                    next = GameOverBabyAnimationDefinitions.FirstPointer;
                     looped = true;
                 }
                 else if ((command & 0x8000) != 0)
@@ -71,8 +70,8 @@ internal static class GameOverRomDataVerification
                     AssertEqual((byte)0xa9, rom.ReadCartridgeByte(0x820000 | command),
                         "game-over reference cry starts with LDA immediate");
                     StepBaby();
-                    // Library-three slot zero holds index zero's CancelAll request.
-                    AssertEqual((byte)rom.ReadCartridgeWordFixedBank(0x820000 | (ushort)(command + 1)), queues[2, cries + 1],
+                    // Library three's first request is index zero's CancelAll request.
+                    AssertEqual(SoundEffectCommands.Decode(SoundEffectLibrary.Room, (byte)rom.ReadCartridgeWordFixedBank(0x820000 | (ushort)(command + 1))), roomRequests[cries + 1],
                         "game-over cry queues the exact native library-three effect");
                     cries++;
                     next += 2;
@@ -80,17 +79,17 @@ internal static class GameOverRomDataVerification
                 else StepBaby();
                 if (looped) StepBaby();
                 pointer = (ushort)next;
-                step++;
                 timer = rom.ReadCartridgeWordFixedBank(0x820000 | pointer);
             }
             else StepBaby();
             ticks++;
-            AssertEqual(step, babyMenu.BabyStep,
-                "game-over live step matches independent ROM stream record each tick");
+            AssertEqual(rom.ReadCartridgeWordFixedBank(0x820000 | (ushort)(pointer + 4)),
+                GameOverBabyAnimationDefinitions.PalettePointers.Word(babyMenu.BabyColours),
+                "game-over live colours match independent ROM stream record each tick");
             AssertEqual(rom.ReadCartridgeWordFixedBank(0x820000 | (ushort)(pointer + 2)),
-                GameOverBabyAnimationDefinitions.NativeSpritemap(babyMenu.BabyFrame),
+                GameOverBabyAnimationDefinitions.Spritemaps.Word(babyMenu.BabyFrame),
                 "game-over live pose matches independent ROM stream spritemap each tick");
-            AssertEqual((byte)(cries + 1), writes[2], "game-over cry queue changes only at native handoffs");
+            AssertEqual(cries + 1, roomRequests.Count, "game-over cry queue changes only at native handoffs");
         }
         AssertTrue(looped, "game-over Baby reaches the native end marker and loops");
         AssertEqual(60, records, "game-over loop visits all sixty native frame records");
@@ -105,16 +104,16 @@ internal static class GameOverRomDataVerification
             },
             maximumFrames: 160,
             "game-over menu fade-in");
-        AssertTrue(framesToMenu > GameOverRomData.MaximumBrightness,
+        AssertTrue(framesToMenu > SuperMetroid.Core.Rendering.DisplayBrightness.StepsFromBlackToFull,
             "game-over menu waits for queued music before fading");
 
-        menu.Step(SnesButton.Down);
+        menu.Step(ControllerButton.Down);
         AssertEqual(YesNoChoice.No, menu.SelectedItem, "game-over fixed two-row selection toggles to No");
-        AssertEqual(FrontendFrame.Width * FrontendFrame.Height, menu.Render().Length,
+        AssertEqual(SuperMetroid.Core.Spatial.ScreenGeometry.ScreenWidthPixels * SuperMetroid.Core.Spatial.ScreenGeometry.ScreenHeightPixels, menu.Render().Length,
             "game-over fixed menu layout renders one frontend frame");
 
         AssertThrows<InvalidDataException>(
-            () => GameOverRomData.BabyAnimation.ResolveCry(0xbeef),
+            () => GameOverBabyCries.ResolveCry(0xbeef),
             "unknown game-over Baby opcode fails loudly");
 
         Console.WriteLine(

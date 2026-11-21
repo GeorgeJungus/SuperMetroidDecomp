@@ -1,72 +1,46 @@
-using P = SuperMetroid.Core.Enemies.Ripper.RipperProgram;
-using SuperMetroid.Core.Programs;
+using P = SuperMetroid.Core.Enemies.Ripper.RipperSegment;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Ripper;
 
 /// <summary>
-/// The GRipper, Ripper II and Ripper flying loops as typed programs (#641), in place of their bank-$A2 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="RipperFrame"/> pose and its lists use no owner callbacks.
+/// The grapple Ripper, jet Ripper and Ripper flying loops (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and no beat raises a cue for its owner.
 /// </summary>
 internal static class RipperAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<RipperProgram, RipperFrame, NoAnimationCue> Programs { get; } = new(
-        new Dictionary<RipperProgram, AnimationProgramStep<RipperProgram, RipperFrame, NoAnimationCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<RipperSegment, EnemyFrameId, NoAnimationCue> Segments { get; } = new(
+        new Dictionary<RipperSegment, AnimationBeat<EnemyFrameId, NoAnimationCue>[]>
     {
-        [P.GRipperMovingLeft] =
-        [
-            Show(0, 8),
-            Show(1, 7),
-            Show(0, 8),
-            Show(2, 7),
-            GoTo(P.GRipperMovingLeft),
-        ],
-        [P.GRipperMovingRight] =
-        [
-            Show(3, 8),
-            Show(4, 7),
-            Show(3, 8),
-            Show(5, 7),
-            GoTo(P.GRipperMovingRight),
-        ],
-        [P.Ripper2MovingRight] =
-        [
-            Show(0, 8),
-            Show(1, 7),
-            Show(0, 8),
-            Show(2, 7),
-            GoTo(P.Ripper2MovingRight),
-        ],
-        [P.Ripper2MovingLeft] =
-        [
-            Show(3, 8),
-            Show(4, 7),
-            Show(3, 8),
-            Show(5, 7),
-            GoTo(P.Ripper2MovingLeft),
-        ],
-        [P.RipperMovingRight] =
-        [
-            Show(9, 8),
-            Show(10, 7),
-            Show(9, 8),
-            Show(11, 7),
-            GoTo(P.RipperMovingRight),
-        ],
-        [P.RipperMovingLeft] =
-        [
-            Show(6, 8),
-            Show(7, 7),
-            Show(6, 8),
-            Show(8, 7),
-            GoTo(P.RipperMovingLeft),
-        ],
+        [P.GrappleRipperMovingLeft] = Flying(EnemyFrameId.GrappleRipperFlyingLeftFlameMedium, EnemyFrameId.GrappleRipperFlyingLeftFlameShort, EnemyFrameId.GrappleRipperFlyingLeftFlameLong),
+        [P.GrappleRipperMovingRight] = Flying(EnemyFrameId.GrappleRipperFlyingRightFlameMedium, EnemyFrameId.GrappleRipperFlyingRightFlameShort, EnemyFrameId.GrappleRipperFlyingRightFlameLong),
+        [P.RipperMovingRight] = Flying(EnemyFrameId.RipperFlyingRightEyeLit, EnemyFrameId.RipperFlyingRightEyeDark, EnemyFrameId.RipperFlyingRightEyeGlinting),
+        [P.RipperMovingLeft] = Flying(EnemyFrameId.RipperFlyingLeftEyeLit, EnemyFrameId.RipperFlyingLeftEyeDark, EnemyFrameId.RipperFlyingLeftEyeGlinting),
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<RipperProgram, RipperFrame, NoAnimationCue> Show(int pose, int duration) => AnimationProgramStep<RipperProgram, RipperFrame, NoAnimationCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    private static Dictionary<RipperSegment, Animation<RipperSegment>> StartingAt { get; } = new Dictionary<RipperSegment, Animation<RipperSegment>>
+    {
+        [P.GrappleRipperMovingLeft] = Animation<RipperSegment>.Looping([Segments.Whole(P.GrappleRipperMovingLeft)]),
+        [P.GrappleRipperMovingRight] = Animation<RipperSegment>.Looping([Segments.Whole(P.GrappleRipperMovingRight)]),
+        [P.RipperMovingRight] = Animation<RipperSegment>.Looping([Segments.Whole(P.RipperMovingRight)]),
+        [P.RipperMovingLeft] = Animation<RipperSegment>.Looping([Segments.Whole(P.RipperMovingLeft)]),
+    };
 
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<RipperProgram, RipperFrame, NoAnimationCue> GoTo(RipperProgram program) => AnimationProgramStep<RipperProgram, RipperFrame, NoAnimationCue>.GoTo(program);
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<RipperSegment> StartingWith(RipperSegment segment) => StartingAt[segment];
 
+    /// <summary>A Ripper's flying loop over its facing's looks, <paramref name="steady"/>, <paramref name="dimmer"/>, <paramref name="brighter"/>: its first look again between the others, eight and seven updates in turn.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue>[] Flying(EnemyFrameId steady, EnemyFrameId dimmer, EnemyFrameId brighter) =>
+    [
+        Show(steady, 8),
+        Show(dimmer, 7),
+        Show(steady, 8),
+        Show(brighter, 7),
+    ];
+
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, NoAnimationCue>.Frame(frame, duration);
 }

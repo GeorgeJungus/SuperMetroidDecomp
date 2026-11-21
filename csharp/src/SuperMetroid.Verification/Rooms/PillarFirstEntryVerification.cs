@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Verification.Bosses.MotherBrain;
 using SuperMetroid.Core.Samus.Drawing;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
@@ -15,6 +16,8 @@ namespace SuperMetroid.Verification.Rooms;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Progression;
+using SuperMetroid.TestSupport.FrameRendering;
+using SuperMetroid.Core.Rooms.Doors;
 
 /// <summary>Checks that both Nuclear Waffles visibly move after normal entry into Pillar Room.</summary>
 internal static class PillarFirstEntryVerification
@@ -22,31 +25,30 @@ internal static class PillarFirstEntryVerification
     /// <summary>Stages the neighboring doorway and lets the normal coroutine load population, FX, graphics, and PLMs.</summary>
     internal static void VerifyPillarFirstEntry()
     {
-        RoomHeaderDefinition source = RoomHeaderDefinitions.FastPillarsSetup, destination = RoomHeaderDefinitions.Pillar;
+        RoomDefinition source = RoomDefinitions.FastPillarsSetup, destination = RoomDefinitions.Pillar;
 
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true);
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
         runtime.LoadCartridgeRoomForDebug(source);
         var level = runtime.Room.LoadedLevelData;
         int doorX = -1, doorY = -1;
-        int behavior = 0;
         for (int y = 0; y < level.Size.Y && doorX < 0; y++)
         for (int x = 0; x < level.Size.X; x++)
         {
             var block = level.GetCollisionBlock(new(checked((ushort)x), checked((ushort)y)));
             if (block.CollisionType != RoomCollisionType.DoorBlock) continue;
-            var door = level.ResolveDoorCollision(block.Bts.Value, SamusPoseId.FacingRightNormalPose.ForRoomCollision(), false);
+            var door = level.DoorExitAt(block);
             if (door.Door?.DestinationRoom != destination) continue;
-            doorX = x; doorY = y; behavior = block.Bts.Value;
+            doorX = x; doorY = y;
             break;
         }
         AssertTrue(doorX >= 0, "Pillar Room incoming retail door exists");
         runtime.LoadCartridgeRoomForDebug(source,
             new Position16<RoomPixels>((ushort)(doorX / 16 * 256), (ushort)(doorY / 16 * 256)));
-        var samus = runtime.Player.IntroducedSamus;
+        var samus = runtime.Player.Samus;
         samus.Control.Unlock();
         samus.EquippedItems = samus.CollectedItems = (SamusEquipmentFlags.ScrewAttack |
             SamusEquipmentFlags.VariaSuit | SamusEquipmentFlags.GravitySuit | SamusEquipmentFlags.HiJumpBoots |
@@ -56,12 +58,12 @@ internal static class PillarFirstEntryVerification
         SamusPoseMetadata.RefreshCollisionRadii(samus);
         SamusPresentation.InitializeAnimation(samus);
         runtime.FrameBoundary.BeginAcceptedFrame(0);
-        runtime.Room.LoadedLevelData.ResolveDoorCollision(behavior, samus.Pose.ForRoomCollision(), true);
+        runtime.MeetDoorBlock(runtime.Room.LoadedLevelData.GetCollisionBlock(new(doorX, doorY)), samus.Pose.ForRoomCollision());
         var transition = new DoorTransitionState();
-        var audio = new CartridgeAudioState();
+        var audio = AudioQueues.Standalone();
         transition.Begin(runtime);
         for (int frame = 0; transition.IsActive && frame < 400; frame++)
-            transition.Step(runtime, audio, 0, SuperMetroid.Core.Rooms.Doors.LagFreeDoorLoaderProgress.Instance);
+            transition.Step(runtime, audio, 0, SuperMetroid.Core.Compatibility.InstantRoomLoad.Instance);
         AssertTrue(!transition.IsActive, "Pillar Room transition completes");
         AssertEqual(destination, runtime.Room.LoadedRoom.Definition, "Pillar Room entered through retail door");
         AssertEqual(2, runtime.Enemies.NuclearWaffleStates.Count(state => state is not null),
@@ -71,23 +73,22 @@ internal static class PillarFirstEntryVerification
         var visiblePositions = new HashSet<MotherBrainRinkaDoorSpawnExpected>[] { new(), new() };
         for (int frame = 0; frame < 600; frame++)
         {
-            SnesButton input = SnesButton.Right;
-            if (frame % 20 is >= 3 and < 18) input |= SnesButton.A;
+            ControllerButton input = ControllerButton.Right;
+            if (frame % 20 is >= 3 and < 18) input |= ControllerButton.A;
             runtime.StepFrame(input);
-            var heads = runtime.Enemies.SlotTable.Slots.Take(2).ToArray();
+            var heads = runtime.Enemies.Places.InUpdateOrder.Take(2).ToArray();
             var states = runtime.Enemies.NuclearWaffleStates.Where(state => state is not null).ToArray();
             if (frame % 8 != 0) continue;
             var snapshot = GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame());
-            var pixels = SoftwareLayeredSnapshotRenderer.Render(snapshot);
+            var pixels = DisplayRendering.Render(snapshot);
             // Remove all OBJ only from an immutable comparison frame. Keep the real
             // terrain, acid, color math and priority ladder: emitted OAM hidden behind
             // opaque scenery must not count as visible. Samus stays well above these
             // head-local windows, and the two owners are separated by 320 pixels.
-            var memory = snapshot.Memory;
-            var withoutObjects = new LayeredRenderSnapshot(
-                new PpuMemorySnapshot(memory.Vram, memory.Cgram, []),
-                snapshot.Layers, snapshot.ObjectSelection, snapshot.Brightness);
-            var background = SoftwareLayeredSnapshotRenderer.Render(withoutObjects);
+            GameplayShading shading = snapshot.Paint.Gameplay
+                ?? throw new InvalidOperationException("A gameplay frame publishes its pictures' shading.");
+            var withoutObjects = new LayeredScene(new FramePaint(shading, []), snapshot.Layers, snapshot.Brightness);
+            var background = DisplayRendering.Render(withoutObjects);
             for (int actor = 0; actor < 2; actor++)
             {
                 int x = heads[actor].Position.X.Whole - runtime.Room.LoadedCamera.PixelPosition.X;

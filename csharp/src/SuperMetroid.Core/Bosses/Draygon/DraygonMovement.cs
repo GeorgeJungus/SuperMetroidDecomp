@@ -1,7 +1,6 @@
 ﻿using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Rooms;
-using SuperMetroid.Core.Rooms.SpriteObjects;
-using SuperMetroid.Core.Enemies.SpriteObjects;
+using SuperMetroid.Core.Enemies.EffectActors;
 
 namespace SuperMetroid.Core.Bosses.Draygon;
 
@@ -10,48 +9,36 @@ namespace SuperMetroid.Core.Bosses.Draygon;
 internal sealed class DraygonMovement
 {
     /// <summary>Allocates breath bubbles, death smoke, and burial Evir sprites.</summary>
-    private readonly RoomSpriteObjectPool _spriteObjects;
+    private readonly RoomEffectActors _effectActors;
 
     /// <summary>Builds the component from the collaborators it uses.</summary>
-    internal DraygonMovement(RoomSpriteObjectPool spriteObjects)
+    internal DraygonMovement(RoomEffectActors effectActors)
     {
-        _spriteObjects = spriteObjects;
+        _effectActors = effectActors;
     }
 
-    /// <summary>Moves Draygon right or left by the current 16.16 velocity without losing its fraction.</summary>
-    internal static void MoveDraygonHorizontally(DraygonEnemyState state, bool rightward)
+    /// <summary>Moves Draygon's X by the pass's velocity without losing its fraction.</summary>
+    internal static void MoveDraygonHorizontally(DraygonEnemyState state)
     {
-        RoomEnemySlot body = state.Body;
-        uint position = body.Position.X.RawValue;
-        uint velocity = state.SwoopVelocity;
-        position = rightward ? unchecked(position + velocity) : unchecked(position - velocity);
-        body.Position = body.Position.WithX(SnesFixedPosition.FromRaw(unchecked(position)));
+        RoomEnemyPlace body = state.Body;
+        body.Position = body.Position.WithX(body.Position.X.MovedBy(state.SwoopVelocity));
     }
 
-    /// <summary>Emits a breath bubble every 128 body frames when a sprite slot is available.</summary>
+    /// <summary>Emits a breath bubble at its body-frame cadence.</summary>
     internal void SpawnPeriodicDraygonBreathBubble(DraygonEnemyState state)
     {
-        if ((state.Body.FrameCounter & 127) != 0)
+        if (!DraygonCadenceDefinitions.BreathBubble.IsDue(state.Body.FrameCounter))
             return;
-        if (_spriteObjects.SpawnRoomSpriteObject(
-                new(unchecked((ushort)(state.Body.Position.X.Whole - 16)), unchecked((ushort)(state.Body.Position.Y.Whole - 16))),
-                RoomSpriteObjectKind.DraygonBreathBubble,
-                graphicsIndex: 0) is not null)
-        {
-            state.BreathBubblesSpawned++;
-        }
+        _effectActors.SpawnRoomEffectActor(
+            state.Body.Position.Whole + DraygonArenaDefinitions.BreathBubbleOffset,
+            RoomEffectActorKind.DraygonBreathBubbles,
+            graphics: SpriteGraphics.SharedStandard);
     }
 
-    /// <summary>Adds or subtracts a sine-derived magnitude with native 16.16 wraparound.</summary>
-    internal static SnesFixedPosition AddDraygonAngleMagnitude(
-        SnesFixedPosition position,
-        uint magnitude,
-        bool subtract)
-    {
-        uint fixedPosition = position.RawValue;
-        fixedPosition = subtract
-            ? unchecked(fixedPosition - magnitude)
-            : unchecked(fixedPosition + magnitude);
-        return SnesFixedPosition.FromRaw(fixedPosition);
-    }
+    /// <summary>
+    /// Moves <paramref name="body"/> along <paramref name="angle"/> at <paramref name="speed"/> whole pixels an update
+    /// (<see cref="EnemyMath.VelocityAlong"/>), keeping each axis's fraction.
+    /// </summary>
+    internal static void MoveDraygonAtAngle(RoomEnemyPlace body, TrigonometryAngle angle, int speed) =>
+        body.Position = body.Position.Advance(EnemyMath.VelocityAlong(angle, speed));
 }

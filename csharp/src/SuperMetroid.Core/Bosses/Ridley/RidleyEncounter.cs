@@ -1,47 +1,44 @@
-﻿using SuperMetroid.Core.Areas.Ceres;
+using SuperMetroid.Core.Areas.Ceres;
 using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Bosses.Ridley;
 
 /// <summary>
-/// Ridley encounter state shared by the Ceres and Lower Norfair fights, and the native
-/// <c>ceres_status</c> escape handoff word that Ceres Ridley publishes.
+/// What the room sees of Ridley's encounters (#2231): whether a live Ridley has begun one here, Ceres Ridley as he
+/// attached himself to the room for its own Ceres reads, the door of his Ceres room, and the Ceres escape progress the
+/// session keeps across rooms. His parts hold their own encounter from their initialization and never read it here.
 /// </summary>
+[RoomLifetime]
 internal sealed class RidleyEncounter : ICeresEscapeStatus
 {
-    /// <summary>Physical slot table used to distinguish the Ceres actor from the Norfair boss.</summary>
-    private readonly EnemySlotTable _slotTable;
-
-    /// <summary>Binds both Ridley encounters to their shared enemy slot table.</summary>
-    /// <param name="slotTable">The enemy slots, whose slot zero distinguishes Ceres Ridley.</param>
+    /// <summary>Starts the room's view of Ridley's encounters; his body and Ceres's door attach as they initialize.</summary>
     /// <param name="session">The session that holds Ceres's escape progress across rooms.</param>
-    internal RidleyEncounter(EnemySlotTable slotTable, EnemySession session)
+    internal RidleyEncounter(EnemySession session)
     {
-        _slotTable = slotTable;
         _session = Ensure.NotNull(session);
     }
 
     /// <summary>The session that holds Ceres's escape progress across rooms.</summary>
     private readonly EnemySession _session;
 
-    /// <summary>Ridley's body, which both encounters keep in slot zero.</summary>
-    internal RoomEnemySlot Body => _slotTable.Slots[0];
+    /// <summary>
+    /// Whether a live Ridley began his encounter in this room as he initialized: Ceres Ridley always, Lower Norfair Ridley
+    /// unless he was found defeated. The room's loader reads it to hide the minimap.
+    /// </summary>
+    internal bool RidleyPresent { get; private set; }
 
     /// <summary>
-    /// Ridley's bank-$A6 state extension while either encounter owns slot zero. The native actor
-    /// extends far beyond the common $40-byte enemy record, so exposing a deliberately named
-    /// object is both more accurate and considerably easier to inspect than aliasing dozens
-    /// of unrelated generic slot words.
+    /// The rows of the room's map, from its top, that the begun encounter marks explored as the room loads (#2485): Lower
+    /// Norfair Ridley's arena's, none for Ceres Ridley's or before an encounter begins.
     /// </summary>
-    public RidleyEnemyState? Ridley { get; internal set; }
+    internal int ExploredArenaMapRows { get; private set; }
 
     /// <summary>
-    /// Compatibility view used by the existing Ceres debugger. It deliberately becomes
-    /// null for Lower Norfair Ridley so callers cannot accidentally apply Baby/Mode-7
-    /// encounter assumptions to the real boss fight.
+    /// Ceres Ridley as he attached himself to the room as he initialized (#2231, #2194): the room's own Ceres reads, his
+    /// shots and the Baby and door it draws, go through it; null in a room he has not initialized in. No part of his reads it.
     /// </summary>
-    public RidleyEnemyState? CeresRidley =>
-        _slotTable.Slots[0].EnemyDefinitionPointer == EnemyDefinitionId.RidleyCeres ? Ridley : null;
+    internal CeresRidleyAttachment? CeresRidley { get; private set; }
 
     /// <summary>
     /// How far Ceres's escape has progressed, consumed by the Ceres doors and the elevator shaft. A fresh station load
@@ -54,57 +51,18 @@ internal sealed class RidleyEncounter : ICeresEscapeStatus
         set => _session.CeresStatus = value;
     }
 
-    /// <summary>Requires a slot-zero Ridley definition and its shared bank-$A6 state extension.</summary>
-    internal RidleyEnemyState RequireRidley(RoomEnemySlot slot)
+    /// <summary>Records that Lower Norfair Ridley began his encounter in this room, whose arena he marks explored on the map.</summary>
+    internal void BeginLowerNorfair()
     {
-        if (!RidleyInteractions.IsRidleyDefinition(slot.EnemyDefinitionPointer) ||
-            slot.SlotIndex != 0 ||
-            Ridley is null)
-        {
-            throw new InvalidOperationException(
-                $"Enemy slot {slot.SlotIndex} executed shared Ridley code without an " +
-                "$E13F/$E17F slot-zero state extension.");
-        }
-        return Ridley;
+        RidleyPresent = true;
+        ExploredArenaMapRows = RidleyMapDefinitions.ArenaScreenRows;
     }
 
-    /// <summary>Admits only Lower Norfair Ridley before returning the shared state extension.</summary>
-    internal RidleyEnemyState RequireNorfairRidley(RoomEnemySlot slot)
+    /// <summary>Attaches Ceres Ridley, his body <paramref name="body"/> and his encounter <paramref name="ridley"/>, as he begins it.</summary>
+    internal void BeginCeres(RoomEnemyPlace body, CeresRidleyState ridley)
     {
-        if (slot.EnemyDefinitionPointer != EnemyDefinitionId.Ridley)
-        {
-            throw new InvalidOperationException(
-                $"Enemy slot {slot.SlotIndex} executed Lower Norfair Ridley code as " +
-                $"definition ${(int)slot.EnemyDefinitionPointer:X4}.");
-        }
-        return RequireRidley(slot);
+        CeresRidley = new CeresRidleyAttachment(Ensure.NotNull(body), Ensure.NotNull(ridley));
+        RidleyPresent = true;
     }
 
-    /// <summary>Admits only Ceres Ridley's slot-zero actor and initialized state extension.</summary>
-    internal RidleyEnemyState RequireCeresRidley(RoomEnemySlot slot)
-    {
-        if (slot.EnemyDefinitionPointer != EnemyDefinitionId.RidleyCeres ||
-            slot.SlotIndex != 0 ||
-            Ridley is null)
-        {
-            throw new InvalidOperationException(
-                $"Enemy slot {slot.SlotIndex} executed a Ceres Ridley routine without " +
-                "the $E13F slot-zero state extension.");
-        }
-
-        return Ridley;
-    }
-
-    /// <summary>Queues this frame's published sound effects through the shared enemy audio queue, in the retail queue limits.</summary>
-    internal void QueueLegacySounds(EnemyAudioQueue audio)
-    {
-        if (Ridley?.LastDeathSoundEffect is { } ridleyDeath)
-            audio.QueueEnemySound(ridleyDeath, maximumQueued: 3);
-    }
-
-    /// <summary>Queues this frame's published music requests through the shared enemy audio queue, in the retail queue limits.</summary>
-    internal void QueueLegacyMusic(EnemyAudioQueue audio)
-    {
-        audio.QueueLegacyMusic(Ridley?.MusicRequest, MusicCommandDelay.EightFrames);
-    }
 }

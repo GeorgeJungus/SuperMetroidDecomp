@@ -1,283 +1,200 @@
-using SuperMetroid.Core.Enemies.FuneNamihe.Artwork;
-using SuperMetroid.Core.Enemies.Cacatac;
+using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Enemies.Projectiles;
-using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Samus;
 
 namespace SuperMetroid.Core.Enemies.FuneNamihe;
 
-/// <summary>The Fune/Namihe species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>
+/// The Fune and Namihe species owner: their per-room behaviour, the animations and fireball they share, and the
+/// interactions they register. A Fune spits on its cooldown, a Namihe when Samus comes level with it (#2063).
+/// </summary>
+[RoomLifetime]
 internal sealed class FuneNamiheBehavior : IEnemySpecies, IEnemyEntityFactory
 {
-    /// <inheritdoc/>
-    public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Fune, EnemyDefinitionId.Namihe];
+    /// <summary>A Fune or a Namihe, each from its own settings.</summary>
+    /// <param name="registrar">The room's registry being composed.</param>
+    public void OfferCreations(EnemySpeciesRegistrar registrar)
+    {
+        Ensure.NotNull(registrar).Spawns<NamiheSpawnSettings>([EnemyDefinitionId.Namihe], (occupant, settings, place, common) =>
+            EnemyOccupant.Running(new NamiheEntity(this, occupant, place, common, settings)));
+        registrar.Spawns<FuneSpawnSettings>([EnemyDefinitionId.Fune], (occupant, settings, place, common) =>
+            EnemyOccupant.Running(new FuneEntity(this, occupant, place, common, settings)));
+    }
 
-    /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new FuneNamiheEntity(this, slot, common);
-
-    /// <summary>Allocates the shared directional fireball fired by either species' animation list.</summary>
+    /// <summary>Allocates the shared directional fireball fired by either species' animation.</summary>
     private readonly EnemyProjectileEngine _projectiles;
 
-    /// <summary>Connects the family AI to the room's enemy projectile slots.</summary>
-    internal FuneNamiheBehavior(EnemyProjectileEngine projectiles)
+    /// <summary>Receives the species' sound requests, each queued as the species makes it.</summary>
+    private readonly EnemyAudioQueue _audio;
+
+    /// <summary>Connects the family AI to the room's enemy projectiles.</summary>
+    internal FuneNamiheBehavior(EnemyProjectileEngine projectiles, EnemyAudioQueue audio)
     {
+        _audio = audio;
         _projectiles = projectiles;
     }
 
     /// <summary>Carries out one cue of the Fune's and Namihe's animations: the spit sound, a fireball, or finishing the spit.</summary>
-    private FuneNamiheProgram? ApplyFuneNamiheCue(RoomEnemySlot slot, FuneNamiheEnemyState state, FuneNamiheCue cue)
+    private void ApplyFuneNamiheCue(RoomEnemyOccupant occupant, FuneNamiheSpawnSettings funeNamiheSpawnSettings, RoomEnemyPlace place, FuneNamiheEnemyState state, FuneNamiheCue cue)
     {
-        switch (cue.Kind)
+        if (cue is FuneNamiheCue.Fire fire)
+        {
+            SpawnFuneNamiheFireball(occupant, funeNamiheSpawnSettings, place, state, fire.Direction, state.Fireball);
+            return;
+        }
+        FuneNamiheCueKind kind = ((FuneNamiheCue.Signal)cue).Kind;
+        switch (kind)
         {
             case FuneNamiheCueKind.SpitSound:
-                // Shared mouth animation queues library-two sound $1F.
+                // Shared mouth animation queues the spit sound.
                 QueueFuneNamiheSpitSound();
                 break;
-            case FuneNamiheCueKind.NamiheFireLeft:
-                SpawnFuneNamiheFireball(slot, direction: HorizontalDirection.Left, RoomEnemyProjectileKind.NamiheFireball);
-                break;
-            case FuneNamiheCueKind.NamiheFireRight:
-                SpawnFuneNamiheFireball(slot, direction: HorizontalDirection.Right, RoomEnemyProjectileKind.NamiheFireball);
-                break;
-            case FuneNamiheCueKind.FuneFireLeft:
-                SpawnFuneNamiheFireball(slot, direction: HorizontalDirection.Left, RoomEnemyProjectileKind.FuneFireball);
-                break;
-            case FuneNamiheCueKind.FuneFireRight:
-                SpawnFuneNamiheFireball(slot, direction: HorizontalDirection.Right, RoomEnemyProjectileKind.FuneFireball);
-                break;
             case FuneNamiheCueKind.FinishActivity:
-                // Left/right lists use duplicate native opcodes with byte-for-byte state effects.
-                FinishFuneNamiheActivity(state);
+                // The spit ends the activity whichever way the Fune faces.
+                state.FinishSpit();
                 break;
             default:
-                throw new InvalidOperationException($"Undefined {nameof(FuneNamiheCueKind)} {cue.Kind}.");
+                throw new InvalidOperationException($"Undefined {nameof(FuneNamiheCueKind)} {kind}.");
         }
-        return null;
+    }
+
+    /// <summary>Starts the Fune waiting on its cooldown and its idle animation, facing as its spawn settings say.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static FuneEnemyState InitializeFune(FuneNamiheSpawnSettings funeNamiheSpawnSettings, FuneSpawnSettings funeSpawnSettings, RoomEnemyPlace place)
+    {
+        var state = new FuneEnemyState(FuneAction.WaitForCooldown) { Cooldown = CooldownOf(funeSpawnSettings) };
+        StartFuneNamiheAnimation(funeNamiheSpawnSettings, place, state);
+        return state;
+    }
+
+    /// <summary>Starts the Namihe waiting for Samus and its idle animation, facing as its spawn settings say.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static NamiheEnemyState InitializeNamihe(FuneNamiheSpawnSettings funeNamiheSpawnSettings, RoomEnemyPlace place)
+    {
+        var state = new NamiheEnemyState(NamiheAction.WaitForSamus);
+        StartFuneNamiheAnimation(funeNamiheSpawnSettings, place, state);
+        return state;
     }
 
     /// <summary>
-    /// Most recent library-two spit sound requested by opcode $A8:9625. Audio mixing is an
-    /// outer frontend concern, so the actor publishes the exact sound number for that seam.
+    /// The Fune's wait between spits, as its spawn settings give it: the cooldown time's updates, the last the one it spits
+    /// on; a cooldown of nothing spits on the first waiting update, as a cooldown of one does.
     /// </summary>
-    public SoundEffectId? LastFuneNamiheSoundEffect { get; private set; }
+    private static UpdateCountdown CooldownOf(FuneSpawnSettings funeSpawnSettings) =>
+        UpdateCountdown.Lasting(Math.Max(1, funeSpawnSettings.CooldownTime));
 
-    /// <summary>Decodes species, facing, cooldown, and Y proximity from population parameters, then installs the corresponding idle list.</summary>
-    internal static void InitializeFuneNamihe(RoomEnemySlot slot)
+    /// <summary>Starts the Fune's spit after its cooldown; the active animation owns the return to idle.</summary>
+    internal static void RunFuneMain(FuneNamiheSpawnSettings funeNamiheSpawnSettings, FuneSpawnSettings funeSpawnSettings, RoomEnemyPlace place, FuneEnemyState state)
     {
-        FuneNamiheEnemyState state = new()
+        switch (state.Action)
         {
-            ShowsActiveAnimation = false,
-            Function = FuneNamiheEnemyFunction.FuneWaitForCooldown,
-            VariantIndex = slot.Spawn.Population.Parameter1 & FuneNamiheParameterMasks.VariantBits,
-            YProximity = SnesLittleEndian.HighByte(slot.Spawn.Population.Parameter2),
-            CooldownTime = SnesLittleEndian.HighByte(slot.Spawn.Population.Parameter1),
-            CooldownTimer = 0,
-            // Any bit in parameter one's upper low-byte nibble selects right-facing art. The
-            // code does not mask to a single direction flag before making this decision.
-            FacingRight = (slot.Spawn.Population.Parameter1 & FuneNamiheParameterMasks.RightFacingBits) != 0,
-        };
-
-        // Species is encoded in the population parameter rather than inferred from the
-        // enemy header. This sounds redundant, but preserving it lets malformed/custom ROM
-        // populations exhibit the same cross-species behavior as the retail routine.
-        if (state.IsNamihe)
-            state.Function = FuneNamiheEnemyFunction.NamiheWaitForSamus;
-
-        slot.SetSpeciesState(state, state.ClearWithRecord);
-        InstallFuneNamiheInstructionList(slot, state);
-    }
-
-    /// <summary>Starts Fune's activity after a wrapping cooldown or Namihe's after strict modular Y proximity; active lists own the return to idle.</summary>
-    internal static void RunFuneNamiheMain(
-        RoomEnemySlot slot,
-        FuneNamiheEnemyState state,
-        SamusState? samus)
-    {
-        switch (state.Function)
-        {
-            case FuneNamiheEnemyFunction.FuneWaitForCooldown:
-                // INC occurs before CMP. BMI tests the signed subtraction result rather
-                // than performing an unsigned branch; ordinary room parameters are small,
-                // but the distinction remains visible at the $8000 wrap boundary.
-                state.CooldownTimer = unchecked((ushort)(state.CooldownTimer + 1));
-                if (unchecked((short)(state.CooldownTimer - state.CooldownTime)) < 0)
+            case FuneAction.WaitForCooldown:
+                if (!state.Cooldown.Count())
                     return;
 
-                state.ShowsActiveAnimation = true;
-                InstallFuneNamiheInstructionList(slot, state);
-                state.Function = FuneNamiheEnemyFunction.FuneActivityNoOp;
-                state.CooldownTimer = 0;
+                state.Action = FuneAction.Spitting;
+                StartFuneNamiheAnimation(funeNamiheSpawnSettings, place, state);
+                state.Cooldown = CooldownOf(funeSpawnSettings);
                 return;
 
-            case FuneNamiheEnemyFunction.NamiheWaitForSamus:
-                if (samus is null)
-                {
-                    throw new InvalidOperationException(
-                        "Namihe proximity AI requires the active Samus actor.");
-                }
-
-                // IsSamusWithinAPixelRowsOfEnemy takes the modular absolute difference and
-                // uses a strict comparison. Equality at the configured distance stays idle.
-                if (!EnemyMath.IsWithinStrictModularDistance(
-                        samus.Position.Y.Whole,
-                        slot.Position.Y.Whole,
-                        checked((ushort)state.YProximity)))
-                {
-                    return;
-                }
-
-                state.ShowsActiveAnimation = true;
-                InstallFuneNamiheInstructionList(slot, state);
-                state.Function = FuneNamiheEnemyFunction.NamiheActivityNoOp;
-                return;
-
-            case FuneNamiheEnemyFunction.FuneActivityNoOp:
-            case FuneNamiheEnemyFunction.NamiheActivityNoOp:
-                // The active animation's finish opcode is the only owner allowed to leave
-                // these RTS states. Main AI intentionally does nothing until that command.
+            case FuneAction.Spitting:
+                // The active animation's finish step is the only owner allowed to leave
+                // the spit. Main AI does nothing until that step.
                 return;
 
             default:
-                throw new InvalidDataException(
-                    $"Fune/Namihe function {state.Function?.ToString() ?? "none"} is not translated.");
+                throw new InvalidDataException($"Fune has no behaviour for action {state.Action}.");
+        }
+    }
+
+    /// <summary>Starts the Namihe's spit once Samus is vertically closer than its proximity; the spitting animation returns it to waiting.</summary>
+    internal static void RunNamiheMain(FuneNamiheSpawnSettings funeNamiheSpawnSettings, NamiheSpawnSettings namiheSpawnSettings, RoomEnemyPlace place, NamiheEnemyState state, SamusState samus)
+    {
+        switch (state.Action)
+        {
+            case NamiheAction.WaitForSamus:
+                // Samus exactly at the proximity distance does not wake the Namihe.
+                if (Math.Abs(samus.Position.Y.Whole - place.Position.Y.Whole) >= namiheSpawnSettings.YProximity)
+                {
+                    return;
+                }
+
+                state.Action = NamiheAction.Spitting;
+                StartFuneNamiheAnimation(funeNamiheSpawnSettings, place, state);
+                return;
+
+            case NamiheAction.Spitting:
+                // The active animation's finish step is the only owner allowed to leave
+                // the spit. Main AI does nothing until that step.
+                return;
+
+            default:
+                throw new InvalidDataException($"Namihe has no behaviour for action {state.Action}.");
         }
     }
 
     /// <summary>
-    /// Models <c>SetFuneNamiheInstList</c>: installs the animation the species, activity and facing select. Both
-    /// instruction timers are reset together.
+    /// Starts, from its first frame, the animation the species, activity and facing select.
     /// </summary>
-    private static void InstallFuneNamiheInstructionList(
-        RoomEnemySlot slot,
+    private static void StartFuneNamiheAnimation(
+        FuneNamiheSpawnSettings funeNamiheSpawnSettings, RoomEnemyPlace place,
         FuneNamiheEnemyState state)
     {
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-        state.Program = AnimationProgramCursor<FuneNamiheProgram>.Start(SelectFuneNamiheProgram(state));
+        state.Playback = EnemyAnimationPlayback.Start(place, FuneNamiheAnimations.StartingWith(SelectFuneNamiheAnimation(funeNamiheSpawnSettings, state)));
     }
 
-    /// <summary>The animation for <paramref name="state"/>'s species, activity and facing.</summary>
-    internal static FuneNamiheProgram SelectFuneNamiheProgram(FuneNamiheEnemyState state) =>
-        state.IsNamihe
-            ? state.ShowsActiveAnimation
-                ? state.FacingRight ? FuneNamiheProgram.NamiheActiveRight : FuneNamiheProgram.NamiheActiveLeft
-                : state.FacingRight ? FuneNamiheProgram.NamiheIdleRight : FuneNamiheProgram.NamiheIdleLeft
-            : state.ShowsActiveAnimation
-                ? state.FacingRight ? FuneNamiheProgram.FuneActiveRight : FuneNamiheProgram.FuneActiveLeft
-                : state.FacingRight ? FuneNamiheProgram.FuneIdleRight : FuneNamiheProgram.FuneIdleLeft;
+    /// <summary>The animation for <paramref name="state"/>'s species and activity, facing as <paramref name="place"/>'s spawn settings say.</summary>
+    internal static FuneNamiheSegment SelectFuneNamiheAnimation(FuneNamiheSpawnSettings funeNamiheSpawnSettings, FuneNamiheEnemyState state) =>
+        Ensure.NotNull(state).Animation(funeNamiheSpawnSettings.Facing);
 
-    /// <summary>Publishes the shared library-two spit cue for the outer enemy audio queue.</summary>
+    /// <summary>Publishes the shared enemy-library spit cue for the outer enemy audio queue.</summary>
     private void QueueFuneNamiheSpitSound() =>
-        LastFuneNamiheSoundEffect = FuneNamiheDefinitions.SpitSoundEffect;
+        _audio.QueueEnemySound(FuneNamiheDefinitions.SpitSoundEffect, priority: SoundRequestPriority.Normal);
 
-    /// <summary>Moves the list-table cursor back to idle and restores the species-specific waiting function after the active animation.</summary>
-    private static void FinishFuneNamiheActivity(FuneNamiheEnemyState state)
-    {
-        state.ShowsActiveAnimation = false;
-        state.Function = state.IsNamihe
-            ? FuneNamiheEnemyFunction.NamiheWaitForSamus
-            : FuneNamiheEnemyFunction.FuneWaitForCooldown;
-    }
+    /// <summary>A Fune or Namihe fireball (#1760): it flies horizontally at its speed until it leaves the camera.</summary>
+    private static readonly EnemyProjectileBehavior Fireball = new SingleMotionProjectileBehavior(
+        context => FlyFuneNamiheFireball(context.Projectile, context.Camera));
 
-    /// <summary>Binds the shared fireball pre-instruction to 8.8 horizontal travel and inclusive camera culling.</summary>
-    internal static void RegisterFuneNamiheProjectiles(EnemyProjectileHandlerTable table)
-    {
-        table.RegisterPreInstruction(context =>
-        {
-            // Fune/Namihe: directional 8.8 flight and cull.
-            RunFuneNamiheFireballPreInstruction(context.Projectile, context.Camera);
-        }, EnemyProjectilePreInstruction.NamiFuneFireball);
-    }
-
-    /// <summary>Ports FuneNamihe's main AI.</summary>
-    internal static void RunFuneNamiheMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
-    {
-        RunFuneNamiheMain(slot, slot.RequireSpeciesState<FuneNamiheEnemyState>(), frame.Samus);
-    }
-
-    /// <summary>Advances FuneNamihe's typed animation.</summary>
-    internal void AdvanceFuneNamiheTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
-        EnemyProgramAnimation.Advance(slot, FuneNamiheAnimations.Programs, FuneNamiheFrameDefinitions.ShownFrames.Of,
-            static (FuneNamiheEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor,
-            (state, cue, _) => ApplyFuneNamiheCue(slot, state, cue));
-
-    /// <summary>Shared projectile movement callback installed for both Fune and Namihe fireballs.</summary>
-    private const EnemyProjectilePreInstruction NamiFuneFireballPreInstruction =
-        EnemyProjectilePreInstruction.NamiFuneFireball;
+    /// <summary>Advances a Fune's or Namihe's typed animation, whose state is a <typeparamref name="TState"/>.</summary>
+    internal void AdvanceFuneNamiheTypedAnimation<TState>(RoomEnemyOccupant occupant, FuneNamiheSpawnSettings funeNamiheSpawnSettings, RoomEnemyPlace place, TState tState) where TState : FuneNamiheEnemyState =>
+        EnemyAnimationPlayback.AdvanceApplyingCues(place, tState, FuneNamiheAnimations.Segments,
+            static (TState state) => state.Playback, static (state, playback) => state.Playback = playback,
+            (TState state, FuneNamiheCue cue) => ApplyFuneNamiheCue(occupant, funeNamiheSpawnSettings, place, state, cue));
 
     /// <summary>
-    /// Ports the shared projectile initializer at $86:DED6. The source population's low
-    /// parameter-two byte selects one four-byte {left,right} velocity pair. Left velocity
-    /// is stored in the field normally named Y velocity—a cartridge quirk that the left
-    /// movement function knowingly reads back as horizontal speed.
+    /// Runs the shared projectile setup. The fireball flies at the spitter's spawn settings' launch speed in its direction,
+    /// from its mouth (<see cref="FuneNamiheEnemyState.MouthDrop"/>).
     /// </summary>
-    internal void SpawnFuneNamiheFireball(
-        RoomEnemySlot source,
+    private void SpawnFuneNamiheFireball(
+        RoomEnemyOccupant occupant, FuneNamiheSpawnSettings funeNamiheSpawnSettings, RoomEnemyPlace source,
+        FuneNamiheEnemyState state,
         HorizontalDirection direction,
         RoomEnemyProjectileKind kind)
     {
-        RoomEnemyProjectileSlot? projectile = _projectiles.AllocateEnemyProjectile();
+        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(kind, Fireball, SpriteGraphics.SpawnedBy(occupant, source.Shading));
         if (projectile is null)
             return;
 
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
-            projectile,
-            kind,
-            unchecked((ushort)(source.PaletteIndex | source.VramTilesIndex)));
-        projectile.InstallAnimation(new FuneNamiheFireballAnimation(direction == HorizontalDirection.Right ? FuneNamiheFireballProgram.Right : FuneNamiheFireballProgram.Left));
-        projectile.PreInstruction = NamiFuneFireballPreInstruction;
-        projectile.Variable0 = direction == HorizontalDirection.Right
-            ? (ushort)NamiFuneFireballFunction.MovingRight
-            : (ushort)NamiFuneFireballFunction.MovingLeft;
-        projectile.DirectionParameter = direction == HorizontalDirection.Right ? (ushort)1 : (ushort)0;
+        projectile.InstallAnimation(new FuneNamiheFireballAnimation(direction == HorizontalDirection.Right ? FuneNamiheFireballSegment.Right : FuneNamiheFireballSegment.Left));
 
         projectile.Position = source.Position;
 
-        // The initializer tests the actor parameter's species nibble, not the projectile
-        // definition. Namihe's mouth is four pixels lower than Fune's in the shared art.
-        if ((source.Spawn.Population.Parameter1 & FuneNamiheParameterMasks.VariantBits) != 0)
-            projectile.Position = projectile.Position.WithWholeY(unchecked((ushort)(projectile.Position.Y.Whole + 4)));
+        // Namihe's mouth is lower than Fune's in the shared art.
+        if (state.MouthDrop != 0)
+            projectile.Position = projectile.Position.WithWholeY(projectile.Position.Y.Whole + state.MouthDrop);
 
-        var velocities = EnemyFireballLaunchDefinitions.NamiFuneVelocities(checked((ushort)source.Spawn.Population.Parameter2));
-        projectile.Velocity = new(new SnesSignedEightEight(checked((ushort)velocities.Right)), new SnesSignedEightEight(checked((ushort)velocities.Left)));
+        SignedEightEight launchSpeed = funeNamiheSpawnSettings.LaunchSpeed;
+        projectile.Velocity = new(
+            launchSpeed.Toward(direction),
+            SignedEightEight.Zero);
     }
 
-    /// <summary>Ports pre-instruction $86:DF39 and both directional movers.</summary>
-    internal static void RunFuneNamiheFireballPreInstruction(
-        RoomEnemyProjectileSlot projectile,
+    /// <summary>Flies the fireball one update: it flies sideways at its speed until it leaves the view.</summary>
+    internal static void FlyFuneNamiheFireball(
+        EnemyProjectile projectile,
         Position16<RoomPixels> camera)
     {
-        switch (ClosedNativeWords.Decode<NamiFuneFireballFunction>(checked((ushort)projectile.Variable0), "Fune/Namihe fireball function"))
-        {
-            case NamiFuneFireballFunction.MovingLeft:
-                // Yes, this is YVelocity. The retail initializer and mover agree on this
-                // unconventional storage, so normalizing it would make debugger state lie.
-                projectile.Position = projectile.Position.AdvanceX(projectile.Velocity.Y.ToSixteenSixteenDelta());
-                break;
-
-            case NamiFuneFireballFunction.MovingRight:
-                projectile.Position = projectile.Position.AdvanceX(projectile.Velocity.X.ToSixteenSixteenDelta());
-                break;
-
-            default:
-                throw new InvalidDataException(
-                    $"Fune/Namihe fireball function $86:{projectile.Variable0:X4} is not translated.");
-        }
-
-        // The shared native cull treats both camera edges as inclusive: an origin exactly
-        // at camera+256 survives this frame and is deleted only after crossing beyond it.
-        CacatacBehavior.DeleteEnemyProjectileIfOutsideInclusiveViewport(projectile, camera);
-    }
-
-    /// <inheritdoc/>
-    public void BeginEnemyFrame(RoomEnemyFrame frame)
-    {
-        LastFuneNamiheSoundEffect = null;
-    }
-
-    /// <summary>Queues this frame's published sound effects through the shared enemy audio queue, in the retail queue limits.</summary>
-    internal void QueueLegacySounds(EnemyAudioQueue audio)
-    {
-        audio.QueueEnemySoundIfAny(LastFuneNamiheSoundEffect, maximumQueued: 6);
+        projectile.Position = projectile.Position.AdvanceX(projectile.Velocity.X.ToSixteenSixteenDelta());
+        EnemyView.DeleteOutside(projectile, camera);
     }
 }

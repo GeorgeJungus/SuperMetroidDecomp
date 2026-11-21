@@ -1,14 +1,11 @@
 namespace SuperMetroid.Core.Enemies.SpacePirates;
 
-/// <summary>What a laser or claw program cue does.</summary>
+/// <summary>What a laser or claw animation cue does.</summary>
 internal enum SpacePirateProjectileCueKind
 {
-    /// <summary>Installs the movement routine (<c>Instruction_EnemyProjectile_PreInstructionInY</c>, $86:8161).</summary>
-    StartMoving,
+    /// <summary>Throws the claw: it flies out and back from the next pass.</summary>
+    ThrowClaw,
 
-    /// <summary>
-    /// Installs the movement routine and runs it once at once (<c>Instruction_EnemyProjectile_PreInstructionInY_ExecuteY</c>,
-    /// $86:A050): the laser moves on the update it starts.
-    /// </summary>
-    StartMovingNow,
+    /// <summary>Fires the laser and runs its flight at once: the laser moves on the update it fires.</summary>
+    FireLaser,
 }

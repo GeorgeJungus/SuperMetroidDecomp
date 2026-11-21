@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Runtime;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using SuperMetroid.Core.Bosses.MotherBrain;
@@ -19,29 +20,29 @@ internal static class MotherBrainRingBabyHealthVerification
     internal static void VerifyMotherBrainRingBabyHealth()
     {
         var runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true);
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.MotherBrain);
-        MotherBrainEnemyState state = runtime.Enemies.MotherBrainEncounter.MotherBrain
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.MotherBrain);
+        MotherBrainEnemyState state = runtime.Enemies.BossEncounters.MotherBrain
             ?? throw new InvalidOperationException("Mother Brain's room has no encounter state.");
-        state.RainbowBeamSequence = new MotherBrainRainbowBeamAttackSequence();
-        runtime.Enemies.BabyMetroidCutsceneBehavior.SpawnMotherBrainBabyMetroid(state);
-        RoomEnemySlot babySlot = (state.BabyMetroidSlot ?? throw new InvalidOperationException("Verification requires state.BabyMetroidSlot."));
-        AssertEqual(0x0c80, babySlot.Health, "the Baby spawns with 3200 health");
+        MotherBrainRainbowBeamAttackSequence lateFight = state.BeginLateFight();
+        runtime.Enemies.BabyMetroidCutsceneBehavior.SpawnMotherBrainBabyMetroid(lateFight);
+        BabyMetroidCutsceneState babyMetroid = lateFight.Baby ?? throw new InvalidOperationException("Verification requires the final beam's spawn to make the Baby.");
+        RoomEnemyPlace babyPlace = babyMetroid.Place;
+        AssertEqual(0x0c80, babyPlace.Health, "the Baby spawns with 3200 health");
 
         // The movie's hit: the ring reaches ($AE,$8C), exactly $24 above the Baby at ($CE,$B0).
-        RoomEnemyProjectileSlot ring = runtime.Enemies.Projectiles.EnemyProjectiles[16];
-        ring.Kind = RoomEnemyProjectileKind.MotherBrainOnionRing;
+        EnemyProjectile ring = runtime.Enemies.OccupyProjectile(16, RoomEnemyProjectileKind.MotherBrainOnionRing);
         ring.Position = ring.Position.WithWhole(new(0x00ae, 0x008c));
         ring.Radius = new(1, 1);
-        ring.Velocity = new(new SnesSignedEightEight(0), new SnesSignedEightEight(0));
-        ring.Variable0 = 0;
-        (state.BabyMetroid ?? throw new InvalidOperationException("Verification requires state.BabyMetroid.")).Position = state.BabyMetroid.Position.WithWhole(new(0x00ce, 0x00b0));
+        ring.Velocity = new(new SignedEightEight(0), new SignedEightEight(0));
+        runtime.Enemies.MotherBrainBehavior.Projectiles.OnionRing.OnionRings.Start(ring, new MotherBrainOnionRingState(state, mouthWaitUpdates: 1));
+        global::SuperMetroid.Core.PrivateState.Set(babyMetroid, "Position", babyMetroid.Position.WithWhole(new(0x00ce, 0x00b0)));
 
-        runtime.Enemies.MotherBrainBehavior.Projectiles.RunMotherBrainOnionRingPreInstruction(ring, runtime.Player.Samus, 0);
-        AssertEqual(0x0c30, state.BabyMetroid.Health, "the ring charges the Baby $50");
-        AssertEqual(0x0c30, babySlot.Health, "the Baby slot's health drops within the projectile pass");
+        runtime.Enemies.MotherBrainBehavior.Projectiles.OnionRing.FlyMotherBrainOnionRing(ring, runtime.Player.Samus, 0);
+        AssertEqual(0x0c30, babyMetroid.Health, "the ring charges the Baby $50");
+        AssertEqual(0x0c30, babyPlace.Health, "the Baby slot's health drops within the projectile pass");
         Console.WriteLine("Mother Brain ring Baby health: the hit writes the Baby slot's health immediately.");
     }
 

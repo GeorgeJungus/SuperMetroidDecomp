@@ -1,21 +1,23 @@
-using SuperMetroid.Core.Hardware;
-using static SuperMetroid.Verification.Rooms.Plms.SamusEaterPlmDefinitionsVerification;
+using SuperMetroid.AssetExtraction.Rooms;
+using static SuperMetroid.Verification.Rooms.RoomObjects.SamusEaterObjectDefinitionsVerification;
 using SuperMetroid.Core.Bosses.MotherBrain;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Rooms.RoomObjects;
 using SuperMetroid.AssetExtraction.Cartridge;
 
+using static SuperMetroid.Verification.Rooms.RoomObjects.InstalledFramePictureAssertions;
+using static SuperMetroid.Verification.Rooms.RoomObjects.RoomBlockShapeAssertions;
 namespace SuperMetroid.Verification.Areas.Escape;
 
 /// <summary>Checks Mother Brain escape-gate PLM program and draw fields against native data.</summary>
 internal static class LookupEscapeGateVerification
 {
     /// <summary>Checks escape-gate control opcodes and operands over the complete program domain.</summary>
-    internal static void VerifyEscapeGateProgramControls(SuperMetroidAddressSpace rom) => VerifyEscapeGateProgramField(rom, false);
+    internal static void VerifyEscapeGateProgramControls(CartridgeImportAddressSpace rom) => VerifyEscapeGateProgramField(rom, false);
     /// <summary>Checks escape-gate draw operands over the complete program domain.</summary>
-    internal static void VerifyEscapeGateProgramDraws(SuperMetroidAddressSpace rom) => VerifyEscapeGateProgramField(rom, true);
+    internal static void VerifyEscapeGateProgramDraws(CartridgeImportAddressSpace rom) => VerifyEscapeGateProgramField(rom, true);
 
     /// <summary>Compares control or draw bytes and overlapping words with bank-$84 instructions.</summary>
-    private static void VerifyEscapeGateProgramField(SuperMetroidAddressSpace rom, bool draw)
+    private static void VerifyEscapeGateProgramField(CartridgeImportAddressSpace rom, bool draw)
     {
         ushort[] controls = [0xbb34,0xbb38,0xbb3a,0xbb3e,0xbb42,0xbb44,0xbb48,0xbb4c,0xbb50];
         ushort[] draws = [0xbb36,0xbb3c,0xbb40,0xbb46,0xbb4a,0xbb4e];
@@ -26,8 +28,8 @@ internal static class LookupEscapeGateVerification
             ushort address = (ushort)raw;
             bool byteOwned = raw is >= 0xbb34 and <= 0xbb51;
             bool wordOwned = raw is >= 0xbb34 and < 0xbb51;
-            AssertEqual(byteOwned, MotherBrainEscapeGatePlmProgramDefinitions.TryReadMechanicsByte(address, out byte b), "Escape gate complete byte domain");
-            AssertEqual(wordOwned, MotherBrainEscapeGatePlmProgramDefinitions.TryReadMechanicsWord(address, out ushort w), "Escape gate complete overlapping word domain");
+            AssertEqual(byteOwned, MotherBrainEscapeGateObjectProgramDefinitions.TryReadMechanicsByte(address, out byte b), "Escape gate complete byte domain");
+            AssertEqual(wordOwned, MotherBrainEscapeGateObjectProgramDefinitions.TryReadMechanicsWord(address, out ushort w), "Escape gate complete overlapping word domain");
             if (!byteOwned) AssertEqual((byte)0, b, "Escape gate missing byte output");
             else if (OwnsByte(raw))
             {
@@ -39,83 +41,45 @@ internal static class LookupEscapeGateVerification
             {
                 int mask = (OwnsByte(raw) ? 0xff : 0) | (OwnsByte(raw + 1) ? 0xff00 : 0);
                 if (mask == 0) continue;
-                int expected = ReadSamusEaterPlmWord(rom, 0x840000 | raw) & mask;
+                int expected = ReadSamusEaterObjectWord(rom, 0x840000 | raw) & mask;
                 AssertEqual(expected, w & mask, "Escape gate original field in overlapping word");
             }
         }
     }
 
     /// <summary>Reads a native escape-gate program byte for independent field comparison.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for escape gate program field")]
-    private static byte EscapeGateProgramFieldRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
+    private static byte EscapeGateProgramFieldRomByte(CartridgeImportAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
 
-    /// <summary>Checks three draw identities, vertical run geometry, and lookup bounds.</summary>
-    internal static void VerifyEscapeGateDrawGeometry(SuperMetroidAddressSpace rom) => VerifyEscapeGateDrawField(rom, 0);
-    /// <summary>Checks collision bits of the four cells in each escape-gate frame.</summary>
-    internal static void VerifyEscapeGateDrawCollision(SuperMetroidAddressSpace rom) => VerifyEscapeGateDrawField(rom, 1);
-    /// <summary>Checks visual tile bits of the four cells in each escape-gate frame.</summary>
-    internal static void VerifyEscapeGateDrawVisuals(SuperMetroidAddressSpace rom) => VerifyEscapeGateDrawField(rom, 2);
+    /// <summary>The three gate frames' draw-list addresses and published names.</summary>
+    private static readonly LookupEscapeGateStockFrame[] Frames = [new(0x9473, "open"), new(0x947f, "half-closed"), new(0x948b, "closed")];
 
-    /// <summary>Compares geometry, collision, or visuals across open, half-closed, and closed layouts.</summary>
-    private static void VerifyEscapeGateDrawField(SuperMetroidAddressSpace rom, int field)
+    /// <summary>
+    /// Checks which draws are the gate's, each frame's one vertical run against the cartridge, and that each frame's shape
+    /// covers exactly the four cells its draw list writes.
+    /// </summary>
+    internal static void VerifyEscapeGateDrawGeometry(CartridgeImportAddressSpace rom)
     {
-        ushort[] pointers = [0x9473,0x947f,0x948b];
-        string[] ids = ["open","half-closed","closed"];
-        var exported = MotherBrainEscapeGatePlmDrawDefinitions.All.ToArray();
-        AssertEqual(3, exported.Length, "Escape gate export count");
-        if (field == 0)
+        for (int raw = 0; raw <= ushort.MaxValue; raw++)
         {
-            for (int raw = 0; raw <= ushort.MaxValue; raw++)
-            {
-                ushort pointer = (ushort)raw;
-                bool owned = pointers.Contains(pointer);
-                AssertEqual(owned, MotherBrainEscapeGatePlmDrawDefinitions.TryDescribe(pointer, out var shape), "Escape gate descriptor domain");
-                AssertEqual(owned, MotherBrainEscapeGatePlmDrawDefinitions.TryGet(pointer, out var dto), "Escape gate DTO domain");
-                if (!owned)
-                {
-                    AssertEqual(default(MotherBrainEscapeGatePlmDrawDefinitions.Draw), shape, "Escape gate missing descriptor");
-                    AssertEqual(default(RoomPlmShotBlockDrawDefinitions.DrawList), dto, "Escape gate missing DTO");
-                    AssertThrows<InvalidDataException>(() => MotherBrainEscapeGatePlmDrawDefinitions.VisualId(pointer), "Escape gate missing ID");
-                }
-            }
-            foreach (string id in new[] { "OPEN", "half", "", "unknown" })
-            {
-                AssertTrue(!MotherBrainEscapeGatePlmDrawDefinitions.TryGetByVisualId(id, out var missing), "Escape gate ordinal ID domain");
-                AssertEqual(default(RoomPlmShotBlockDrawDefinitions.DrawList), missing, "Escape gate missing ID output");
-            }
+            bool owned = Frames.Any(frame => frame.Pointer == raw);
+            AssertEqual(owned, RoomObjectDrawIdentity.TryShape(MotherBrainEscapeGateDraws.Family, NativeObjectDraws.At<MotherBrainEscapeGateDraw>(raw), out RoomBlockShape? shape), "Escape gate descriptor domain");
+            if (!owned) AssertTrue(shape is null, "Escape gate missing descriptor");
         }
-        for (int index = 0; index < pointers.Length; index++)
+        AssertLayoutsAsNative(rom, RoomObjectEscapeGateVisualFiles.Family, Frames, collision: false);
+        foreach (LookupEscapeGateStockFrame frame in Frames)
         {
-            ushort pointer = pointers[index];
-            MotherBrainEscapeGatePlmDrawDefinitions.TryDescribe(pointer, out var shape);
-            MotherBrainEscapeGatePlmDrawDefinitions.TryGet(pointer, out var dto);
-            if (field == 0)
-            {
-                AssertEqual(pointer, exported[index].Pointer, "Escape gate original order");
-                AssertEqual(ids[index], MotherBrainEscapeGatePlmDrawDefinitions.VisualId(pointer), "Escape gate published ID");
-                AssertTrue(MotherBrainEscapeGatePlmDrawDefinitions.TryGetByVisualId(ids[index], out var byId), "Escape gate reverse ID");
-                AssertEqual(pointer, byId.Pointer, "Escape gate ID identity");
-                AssertEqual((ushort)0x8004, ReadSamusEaterPlmWord(rom, 0x840000 | pointer), "Escape gate native vertical geometry");
-                AssertEqual((ushort)0, ReadSamusEaterPlmWord(rom, 0x840000 | (pointer + 10)), "Escape gate native final offset");
-                foreach (var frame in new[] {dto,exported[index],byId})
-                {
-                    AssertEqual(1, frame.Runs.Length, "Escape gate one run");
-                    AssertEqual((ushort)0x8004, frame.Runs.Span[0].DirectionAndCount, "Escape gate DTO geometry");
-                    AssertEqual(4, frame.Runs.Span[0].LevelWords.Length, "Escape gate DTO width");
-                    AssertEqual((sbyte)0, frame.Runs.Span[0].Next.X, "Escape gate DTO final X");
-                    AssertEqual((sbyte)0, frame.Runs.Span[0].Next.Y, "Escape gate DTO final Y");
-                }
-                foreach (int invalid in new[] {int.MinValue,-1,4,int.MaxValue})
-                    AssertThrows<ArgumentOutOfRangeException>(() => shape.WordAt(invalid), "Escape gate calculated row bounds");
-            }
-            else for (int row = 0; row < 4; row++)
-            {
-                int mask = field == 1 ? 0xf000 : 0xfff;
-                int expected = ReadSamusEaterPlmWord(rom, 0x840000 | (pointer + 2 + row * 2)) & mask;
-                AssertEqual(expected, shape.WordAt(row) & mask, "Escape gate original calculated field");
-                AssertEqual(expected, dto.Runs.Span[0].LevelWords.Span[row] & mask, "Escape gate original DTO field");
-                AssertEqual(expected, exported[index].Runs.Span[0].LevelWords.Span[row] & mask, "Escape gate original export field");
-            }
+            AssertEqual((ushort)0x8004, ReadSamusEaterObjectWord(rom, 0x840000 | frame.Pointer), "Escape gate native vertical geometry");
+            AssertEqual((ushort)0, ReadSamusEaterObjectWord(rom, 0x840000 | (frame.Pointer + 10)), "Escape gate native final offset");
+            if (!RoomObjectDrawIdentity.TryShape(MotherBrainEscapeGateDraws.Family, NativeObjectDraws.At<MotherBrainEscapeGateDraw>(frame.Pointer), out RoomBlockShape? shape))
+                throw new InvalidOperationException($"Escape gate frame {frame.Id} has no shape.");
+            RoomBlockShape described = shape;
+            AssertShapeAsNative(rom, described, frame.Pointer, frame.Id);
+            foreach (Offset16<RoomBlocks> outside in new Offset16<RoomBlocks>[] { new(0, -1), new(0, 4) })
+                AssertThrows<ArgumentOutOfRangeException>(() => described.CollisionAt(outside), "Escape gate shape covers only its column's four cells");
         }
     }
+
+    /// <summary>Checks that every cell of every gate frame collides as the cartridge's does.</summary>
+    internal static void VerifyEscapeGateDrawCollision(CartridgeImportAddressSpace rom) =>
+        AssertLayoutsAsNative(rom, RoomObjectEscapeGateVisualFiles.Family, Frames, collision: true);
 }

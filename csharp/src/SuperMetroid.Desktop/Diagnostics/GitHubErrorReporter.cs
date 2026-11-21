@@ -5,19 +5,18 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Channels;
-using SuperMetroid.Core.Hardware;
 
 namespace SuperMetroid.Desktop.Diagnostics;
 
 /// <summary>
-/// Queues recoverable failures to one private GitHub repository without blocking emulation.
+/// Queues recoverable failures to one private GitHub repository without blocking the game's updates.
 /// </summary>
 /// <remarks>
 /// The fingerprint uses exception identities, messages, and managed method identities but
 /// deliberately excludes source paths and line numbers. Moving unchanged code therefore
-/// does not manufacture a new issue, while a different cartridge address in an exception
+/// does not manufacture a new issue, while a different identity named in an exception
 /// message remains a distinct defect. Unclassified errors also include room/state identity;
-/// typed cartridge dispatch errors can explicitly share a semantic key across rooms.
+/// an unmodeled behaviour's error is keyed by the behaviour it names, which it shares across rooms.
 /// The queue is single-reader so two novel failures can
 /// never race each other through the remote duplicate check.
 /// </remarks>
@@ -28,7 +27,7 @@ public sealed class GitHubErrorReporter : IDisposable
     /// <summary>Remote lookup, comment, and creation operations used by the single worker.</summary>
     private readonly IGitHubIssueClient issueClient;
     /// <summary>Nonblocking multiwriter queue processed in report order by one remote worker.</summary>
-    internal readonly Channel<QueuedWork> queue = Channel.CreateUnbounded<QueuedWork>(
+    private readonly Channel<QueuedWork> queue = Channel.CreateUnbounded<QueuedWork>(
         new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
     /// <summary>Counts repeated failures per fingerprint and context after excluding frame/input changes.</summary>
     private readonly Dictionary<string, int> sessionOccurrences = new(StringComparer.Ordinal);
@@ -47,7 +46,7 @@ public sealed class GitHubErrorReporter : IDisposable
     }
 
     /// <summary>Starts the same reporting worker with an injected issue client for focused host checks.</summary>
-    internal GitHubErrorReporter(string repository, IGitHubIssueClient issueClient)
+    private GitHubErrorReporter(string repository, IGitHubIssueClient issueClient)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(repository);
         this.repository = repository;
@@ -97,7 +96,7 @@ public sealed class GitHubErrorReporter : IDisposable
         Console.Error.WriteLine($"Room {context.Room}, state {context.RoomState}, " +
             $"door {context.Door}, recording {context.InputRecordingPath}");
         Console.Error.WriteLine(
-            "The failed frame may have partially mutated emulated state. " +
+            "The failed update may have partially changed the game's state. " +
             "A repeated throw can stall progress until the translation is fixed.");
         Console.Error.Flush();
 
@@ -125,9 +124,9 @@ public sealed class GitHubErrorReporter : IDisposable
         Ensure.NotNull(exception);
         var identity = new StringBuilder();
         AppendExceptionIdentity(identity, exception);
-        // Unknown failures are conservatively room-scoped. A cartridge dispatch identity names
-        // the untranslated routine, so room/block location does not change the bug.
-        if (exception is not CartridgeDispatchException && context is not null)
+        // Unknown failures are conservatively room-scoped. An unmodeled behavior's identity names
+        // the behavior, so room/block location does not change the bug.
+        if (exception is not UnsupportedGameStateException && context is not null)
             identity.Append($"\nroom:{context.Room}/state:{context.RoomState}");
         byte[] digest = SHA256.HashData(Encoding.UTF8.GetBytes(identity.ToString()));
         return $"SMERR-{Convert.ToHexString(digest.AsSpan(0, 8))}";
@@ -136,9 +135,9 @@ public sealed class GitHubErrorReporter : IDisposable
     /// <summary>Uses a typed dispatch key or recursively records exception type, message, managed stack methods, and inner errors without source locations.</summary>
     private static void AppendExceptionIdentity(StringBuilder identity, Exception exception)
     {
-        if (exception is CartridgeDispatchException dispatch)
+        if (exception is UnsupportedGameStateException unmodeled)
         {
-            identity.Append(dispatch.GetType().FullName).Append('\n').Append(dispatch.DispatchIdentity);
+            identity.Append(unmodeled.GetType().FullName).Append('\n').Append(unmodeled.BehaviorIdentity);
             return;
         }
         identity.Append(exception.GetType().FullName)
@@ -228,7 +227,7 @@ public sealed class GitHubErrorReporter : IDisposable
         GitHubErrorContext context)
     {
         var body = new StringBuilder();
-        body.AppendLine($"Core build ID: {typeof(CartridgeDispatchException).Module.ModuleVersionId}");
+        body.AppendLine($"Core build ID: {typeof(UnsupportedGameStateException).Module.ModuleVersionId}");
         body.AppendLine($"Host build ID: {typeof(GitHubErrorReporter).Module.ModuleVersionId}");
         body.Append("<!-- supermetroid-error-id:")
             .Append(fingerprint)
@@ -236,7 +235,7 @@ public sealed class GitHubErrorReporter : IDisposable
             .AppendLine("Automatically captured by the opt-in desktop error reporter.")
             .AppendLine()
             .AppendLine("The host caught this at a recoverable boundary and attempted the next frame. " +
-                "Because CLR exceptions cannot resume at the throwing instruction, emulated state may " +
+                "Because CLR exceptions cannot resume at the throwing instruction, the game's state may " +
                 "already be partially mutated and a repeated failure may still stall progress.")
             .AppendLine()
             .AppendLine("## Runtime context")
@@ -252,7 +251,7 @@ public sealed class GitHubErrorReporter : IDisposable
             body.Append("- Game state: ").AppendLine(context.GameState);
         if (context.Phase is not null)
             body.Append("- Phase: ").AppendLine(context.Phase);
-        // The report shows the controller word as the journal records it.
+        // The report shows the held controller buttons in the form the journal records them.
         AppendHexContext(body, "Controller input", (ushort?)context.ControllerInput);
         if (context.Room is not null)
             body.Append("- Room: ").AppendLine(context.Room);
@@ -275,11 +274,11 @@ public sealed class GitHubErrorReporter : IDisposable
         return body.ToString();
     }
 
-    /// <summary>Adds an optional 16-bit runtime field in four-digit hexadecimal form.</summary>
-    private static void AppendHexContext(StringBuilder body, string name, ushort? value)
+    /// <summary>Adds an optional runtime field in hexadecimal form of at least four digits.</summary>
+    private static void AppendHexContext(StringBuilder body, string name, int? value)
     {
-        if (value is ushort word)
-            body.Append("- ").Append(name).Append(": $").AppendLine(word.ToString("X4"));
+        if (value is int number)
+            body.Append("- ").Append(name).Append(": $").AppendLine(number.ToString("X4"));
     }
 
     /// <summary>One item the serial worker consumes: an exception occurrence or a flush marker.</summary>

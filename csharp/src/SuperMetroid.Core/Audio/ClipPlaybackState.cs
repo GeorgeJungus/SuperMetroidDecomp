@@ -1,90 +1,76 @@
 namespace SuperMetroid.Core.Audio;
 
 /// <summary>
-/// The clip backend's playback state (#1305), kept by the session so a restored session continues
-/// its audio: the bank context, the music port and tempo timer, the music clip and its start, each
-/// sound library's sound, priority and low-health mode, and the clips still releasing. Positions
-/// are absolute native stereo frames since the session's first update.
+/// The clip player's playback state (#1305, #1478), kept by the session so a restored session continues its audio: the
+/// clip set loaded, the song playing and from when, the song change waiting for the music's next beat, the music's beat
+/// (#1725), each sound library's sound, priority and low-health mode, and the clips still fading out. Positions are
+/// absolute clip frames since the session's first update. Presentation only: no gameplay update reads it.
 /// </summary>
-public sealed class ClipPlaybackState
+/// <param name="initialBeat">How long the music's beat lasts before any song has played: the clip set's <see cref="ClipAudioLibrary.InitialBeat"/>.</param>
+public sealed class ClipPlaybackState(BeatLength initialBeat)
 {
-    /// <summary>The three sound libraries, in queue order.</summary>
-    internal readonly ClipLibraryState[] Libraries = [new(), new(), new()];
+    /// <summary>Each sound library's clip playback, kept by its library (#1755).</summary>
+    internal readonly Dictionary<SoundEffectLibrary, ClipLibraryState> Libraries =
+        SoundEffectLibraries.InQueueOrder.ToDictionary(library => library, _ => new ClipLibraryState());
 
-    /// <summary>Clips cut by a newer sound, a track change or an upload, fading over one key-off release.</summary>
+    /// <summary>Clips cut by a newer sound, a song change or a clip-set switch, fading out.</summary>
     internal readonly List<ReleasingClip> Releasing = [];
 
-    /// <summary>Native stereo frames rendered so far.</summary>
+    /// <summary>Clip frames played so far.</summary>
     internal long Sample { get; private set; }
 
-    /// <summary>The music bank uploaded last, or null while only the common upload is installed.</summary>
-    internal AudioBank? Context { get; private set; }
+    /// <summary>
+    /// The clip set the songs are asked of, named by its music data set: the one loaded last, and from power-on until the
+    /// first set loads <see cref="AudioQueueDefinitions.PowerOnDataSet"/>.
+    /// </summary>
+    internal MusicDataSet ClipSet { get; private set; } = AudioQueueDefinitions.PowerOnDataSet;
 
-    /// <summary>The track the music port holds, 0 through 255; zero when stopped or after a track ended.</summary>
-    internal int MusicPort { get; private set; }
+    /// <summary>The song playing, or null when stopped or after a song ended.</summary>
+    internal MusicClipEntry? Song { get; private set; }
 
-    /// <summary>The music-port write the driver consumes at its next music tick, or null when none is pending.</summary>
-    internal int? MusicLatch { get; private set; }
+    /// <summary>The track of the song playing, or null when none plays.</summary>
+    internal MusicTrack? PlayingTrack => Song?.Track;
 
-    /// <summary>The tempo accumulator; each overflow is a music tick.</summary>
-    internal TickAccumulator TempoAccumulator { get; private set; }
+    /// <summary>Absolute frame of the song's frame zero.</summary>
+    internal long SongStart { get; private set; }
 
-    /// <summary>The tempo in force while no track plays, 0 through 255: the driver's power-on tempo, then each track's last.</summary>
-    internal int Tempo { get; private set; } = SpcPortDefinitions.InitialTempo;
+    /// <summary>The song change waiting for the music's next beat, which the playback's step at that beat takes.</summary>
+    internal SongChangeAtBeat<SongChange> SongChange { get; } = new();
 
-    /// <summary>The playing music clip, or null.</summary>
-    internal MusicClipEntry? Music { get; private set; }
+    /// <summary>The music's beat: how much of it has played, and how long it lasts while no song plays.</summary>
+    internal MusicBeat Beat { get; } = new(initialBeat);
 
-    /// <summary>Absolute frame of the music clip's frame zero.</summary>
-    internal long MusicStart { get; private set; }
-
-    /// <summary>Records that rendering has reached absolute frame <paramref name="sample"/>.</summary>
+    /// <summary>Records that playback has reached absolute frame <paramref name="sample"/>.</summary>
     internal void RenderedTo(long sample) => Sample = sample;
 
-    /// <summary>Holds a music-port write until the next music tick.</summary>
-    internal void LatchMusic(int? command) => MusicLatch = command;
-
-    /// <summary>Takes the latched music-port write, leaving none pending.</summary>
-    internal int? TakeMusicLatch()
+    /// <summary>Switching to <paramref name="clipSet"/>'s clips stops the song and drops the waiting song change.</summary>
+    internal void SwitchClipSet(MusicDataSet clipSet)
     {
-        int? latched = MusicLatch;
-        MusicLatch = null;
-        return latched;
+        StopMusic();
+        ClipSet = clipSet;
     }
 
-    /// <summary>An upload of <paramref name="context"/> stops the music, empties the port and drops the pending write.</summary>
-    internal void Upload(AudioBank? context)
+    /// <summary>Installing the shared sounds stops the song and drops the waiting song change; the songs asked for next are of the set loaded next.</summary>
+    internal void StopMusic()
     {
-        Music = null;
-        MusicPort = 0;
-        MusicLatch = null;
-        Context = context;
+        StopSong();
+        SongChange.Forget();
     }
 
-    /// <summary>Holds <paramref name="tempo"/> while no track plays.</summary>
-    internal void HoldTempo(int tempo) => Tempo = tempo;
-
-    /// <summary>The track reached its terminator: the driver keeps its last tempo and returns the port to zero.</summary>
-    internal void EndTrack(int lastTempo)
+    /// <summary>The song played to its end: the music keeps the song's last beat length and no song plays.</summary>
+    internal void EndSong(BeatLength lastBeat)
     {
-        Tempo = lastTempo;
-        Music = null;
-        MusicPort = 0;
+        Beat.Hold(lastBeat);
+        StopSong();
     }
 
-    /// <summary>Adds <paramref name="amount"/> to the tempo accumulator and reports whether it overflowed into a music tick.</summary>
-    internal bool AdvanceTempo(int amount)
+    /// <summary>Plays <paramref name="song"/> from <paramref name="now"/>.</summary>
+    internal void PlaySong(MusicClipEntry song, long now)
     {
-        (TempoAccumulator, bool musicTick) = TempoAccumulator.Advance(amount);
-        return musicTick;
+        Song = Ensure.NotNull(song);
+        SongStart = now;
     }
 
-    /// <summary>The port takes <paramref name="command"/> and plays <paramref name="music"/> from <paramref name="now"/>, or stops on track zero.</summary>
-    internal void SelectTrack(int command, MusicClipEntry? music, long now)
-    {
-        MusicPort = command;
-        Music = music;
-        if (music is not null)
-            MusicStart = now;
-    }
+    /// <summary>Stops the song; none plays until the next change.</summary>
+    internal void StopSong() => Song = null;
 }

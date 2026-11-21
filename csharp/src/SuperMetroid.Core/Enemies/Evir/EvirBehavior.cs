@@ -1,34 +1,76 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Evir.Artwork;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Enemies.Evir;
 
-/// <summary>The Evir species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>The Evir species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
 internal sealed class EvirBehavior : IEnemySpecies, IEnemyEntityFactory
 {
-    /// <inheritdoc/>
-    public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [.. EvirPartDefinitions.Parts.Keys];
+    /// <summary>
+    /// An Evir's body, which only the room's population load places, facing the loading Samus: it offers the arms and spit
+    /// its room lists right after it the creation that builds each of them following it (#2146, #2554). The arms share the
+    /// body's definition; only their placement tells them apart. Arms or a spit no body offered are refused.
+    /// </summary>
+    /// <param name="registrar">The room's registry being composed.</param>
+    public void OfferCreations(EnemySpeciesRegistrar registrar)
+    {
+        Ensure.NotNull(registrar).Loads<EvirSpawnSettings>([EnemyDefinitionId.Evir], CreateBody);
+        registrar.Joins([EnemyDefinitionId.EvirProjectile]);
+    }
 
-    /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new EvirEntity(this, slot, common);
+    /// <summary>An Evir's body, which offers its arms and spit their creations.</summary>
+    /// <exception cref="InvalidDataException">The placement names arms with no body listed before them.</exception>
+    private EnemyOccupant CreateBody(RoomEnemyOccupant occupant, EvirSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common,
+        EnemyPopulationSurroundings surroundings)
+    {
+        if (Ensure.NotNull(settings).Part == EvirBodyPart.Arms)
+            throw new InvalidDataException($"Evir arms in enemy place {Ensure.NotNull(place).Ordinal} are listed with no body before them.");
+        _lenders.Lend(place, settings);
+        var body = new EvirBodyEntity(this, occupant, place, common, surroundings, settings);
+        _partOffers.OfferLoaded<EvirSpawnSettings>(EnemyDefinitionId.Evir, (later, laterSettings, laterPlace, laterCommon, laterSurroundings) =>
+            laterSettings.Part == EvirBodyPart.Arms
+                ? CreateArms(later, laterSettings, laterPlace, laterCommon, place)
+                : CreateBody(later, laterSettings, laterPlace, laterCommon, laterSurroundings));
+        _partOffers.Offer<EnemySpawnSettings>(EnemyDefinitionId.EvirProjectile, (spit, _, spitPlace, spitCommon) =>
+            EnemyOccupant.Running(new EvirSpitEntity(this, spit, spitPlace, spitCommon, place)));
+        return EnemyOccupant.Running(body);
+    }
 
-    /// <summary>Physical body, arms, and projectile slots used by Evir's relative aliases.</summary>
-    private readonly EnemySlotTable _slotTable;
-    /// <summary>Runs normal touch handling before Evir's shared combat tail.</summary>
+    /// <summary>An Evir's arms, following <paramref name="body"/>, whose placement's period a later body may take on.</summary>
+    private EnemyOccupant CreateArms(RoomEnemyOccupant occupant, EvirSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common,
+        RoomEnemyPlace body)
+    {
+        _lenders.Lend(place, settings);
+        return EnemyOccupant.Running(new EvirArmsEntity(this, occupant, place, common, body));
+    }
+
+    /// <summary>Where a body offers the arms and spit listed after it the creation that builds each following it.</summary>
+    private readonly EnemyPartOffers _partOffers;
+
+    /// <summary>What a body's first half-cycle reads of the place it takes its period from, with every Evir body's and arms' period.</summary>
+    private readonly PlaceLender _lenders = new();
+
+    /// <summary>The room's enemy places, where each Evir part finds its partners when it is placed.</summary>
+    private readonly EnemyPlaces _places;
+    /// <summary>Runs normal touch handling before Evir's follow-up to the hit.</summary>
     private readonly EnemyCollision _collision;
 
-    /// <summary>Binds slot and collision owners for the three-record Evir actor.</summary>
-    internal EvirBehavior(EnemySlotTable slotTable, EnemyCollision collision)
+    /// <summary>Receives the species' sound requests, each queued as the species makes it.</summary>
+    private readonly EnemyAudioQueue _audio;
+
+    /// <summary>Binds place and collision owners for the Evir's three listed parts.</summary>
+    internal EvirBehavior(EnemyPlaces places, EnemyCollision collision, EnemyAudioQueue audio, EnemyPartOffers partOffers)
     {
-        _slotTable = slotTable;
+        _partOffers = partOffers;
+        _audio = audio;
+        _places = places;
         _collision = collision;
     }
 
-    /// <summary>Carries out one cue of the Evir projectile's animations: the spit sound and the regeneration steps.</summary>
-    private EvirProgram? ApplyEvirCue(RoomEnemySlot slot, EvirEnemyState state, EvirCue cue)
+    /// <summary>Carries out one cue of the Evir spit's animations: the spit sound and the regeneration steps.</summary>
+    private void ApplyEvirCue(EvirSpitState state, EvirCue cue)
     {
         switch (cue.Kind)
         {
@@ -36,10 +78,10 @@ internal sealed class EvirBehavior : IEnemySpecies, IEnemyEntityFactory
                 QueueEvirSpitSound();
                 break;
             case EvirCueKind.SetInitialRegenerationOffset:
-                SetInitialEvirRegenerationOffset(slot, state);
+                SetInitialEvirRegenerationOffset(state);
                 break;
             case EvirCueKind.AdvanceRegenerationOffset:
-                AdvanceEvirRegenerationOffset(slot, state);
+                AdvanceEvirRegenerationOffset(state);
                 break;
             case EvirCueKind.FinishRegeneration:
                 FinishEvirRegeneration(state);
@@ -47,298 +89,244 @@ internal sealed class EvirBehavior : IEnemySpecies, IEnemyEntityFactory
             default:
                 throw new InvalidOperationException($"Undefined {nameof(EvirCueKind)} {cue.Kind}.");
         }
-        return null;
     }
 
-    /// <summary>Strict horizontal distance required before aiming the projectile.</summary>
-    private const ushort EvirActivationDistance = 128;
-    /// <summary>Whole-pixel magnitude passed through the native trig multipliers.</summary>
-    private const ushort EvirProjectileSpeed = 4;
-    /// <summary>Margin beyond each camera edge that starts projectile regeneration.</summary>
-    private const ushort EvirFarOffscreenDistance = 256;
-
-
-    /// <summary>The library-two sound the spit plays when it is launched or regenerates.</summary>
-    private static readonly SoundEffectId EvirSpitSound =
-        SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, EnemySoundEffectDefinitions.EvirSpitSound);
-
-    /// <summary>The horizontal distance, in room pixels, from the mouth at which the regenerating spit starts.</summary>
-    private const short RegenerationStartDistance = 8;
-
-    /// <summary>Most recent spit sound requested during this enemy frame.</summary>
-    public SoundEffectId? LastEvirSoundEffect { get; private set; }
-
-    /// <summary>Ports <c>InitAI_Evir</c> at $A8:87E0.</summary>
-    internal void InitializeEvir(RoomEnemySlot slot, SamusState? samus)
+    /// <summary>Initializes an Evir's arms.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal EvirArmsState InitializeEvirArms(RoomEnemyPlace place, RoomEnemyPlace body)
     {
-        var state = new EvirEnemyState();
-        slot.SetSpeciesState(state, state.ClearWithRecord);
-
-        if (slot.Spawn.Population.Parameter1 != 0)
-        {
-            // The second record is not a second creature. Its nonzero parameter selects the
-            // arms role, which always reads facing and position from the immediately prior
-            // body record. Retail gives it layer four so the two maps compose correctly.
-            PositionEvirArms(slot, state, update: EvirArmsUpdate.Initialization);
-            slot.Layer = 4;
-        }
-        else
-        {
-            SetEvirBodyFacing(slot, state, samus);
-
-            // Parameter two's low byte selects the body's record in the shared linear-speed
-            // table, whose positive half is the downward velocity and negative half the upward
-            // one. The high byte is the steady-state number of frames between direction changes.
-            int speedRecord = SnesLittleEndian.LowByte(slot.Spawn.Population.Parameter2);
-            ushort speedOffset = checked((ushort)(speedRecord * EnemyLinearSpeedDefinitions.RecordSize));
-            SnesSignedSixteenSixteen down = EnemyMath.ReadLinearEnemySpeed(speedOffset);
-            state.DownVelocity = down;
-            SnesSignedSixteenSixteen up = EnemyMath.ReadLinearEnemySpeed(
-                checked((ushort)(speedOffset + EnemyLinearSpeedDefinitions.RecordSize / 2)));
-            state.UpVelocity = up;
-            state.MovementTimer = ReadFirstHalfCycle(speedRecord);
-        }
-
-        state.MovingDown = false;
-        state.InstalledProgram = null;
-        state.Function = EvirAiFunction.HandleBodyOrArms;
+        // The arms are not a second creature: they always read facing and position from their body.
+        RequireListedAfter(body, _places.Member(place, EvirPartListingDefinitions.Listing, EvirMember.Arms, EvirMember.Body), place, "arms");
+        var arms = new EvirArmsState(body);
+        PositionEvirArms(place, arms);
+        arms.ShowsSpawnAnimation = true;
+        return arms;
     }
 
     /// <summary>
-    /// The body's first bobbing half-cycle. Instead of half its own direction-change period, the body takes half the
-    /// upper eight bits of another enemy's value, fixed by its speed record
-    /// (<see cref="EvirInitDefinitions.FirstHalfCycleSources"/>). The enemy is read as it stands while the population
-    /// loads: for the second Evir of either retail room the third enemy is the first Evir's spit, already carrying its
-    /// body's palette, so the first half-cycle is not zero.
+    /// The two enemies a body's or its arms' follow-up to a hit reaches (<see cref="FollowUpAfterStruckPart"/>), nearest
+    /// first: the ones the room lists after it, which the part finds as it is built. The spit has no follow-up.
     /// </summary>
-    private NativeCountdown ReadFirstHalfCycle(int speedRecord)
+    internal IReadOnlyList<RoomEnemyPlace> FollowUpRecipientsOf(RoomEnemyPlace place) =>
+        FollowUpAfterStruckPart.Recipients(_places.PlacesAfter(place), EvirPartListingDefinitions.FollowUpReach);
+
+    /// <summary>Initializes an Evir's body, facing Samus.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal EvirBodyState InitializeEvirBody(EvirSpawnSettings settings, RoomEnemyPlace place, SamusState samus)
     {
-        foreach (EvirFirstHalfCycleSource source in EvirInitDefinitions.FirstHalfCycleSources)
-        {
-            if (source.SpeedRecord != speedRecord)
-                continue;
-            RoomEnemySlot enemy = _slotTable.Slots[source.SlotIndex];
-            ushort value = source.Field switch
-            {
-                EvirHalfCycleSourceField.PopulationParameter2 => checked((ushort)enemy.Spawn.Population.Parameter2),
-                EvirHalfCycleSourceField.Palette => checked((ushort)enemy.PaletteIndex),
-                _ => throw new InvalidOperationException($"Undefined {nameof(EvirHalfCycleSourceField)} {source.Field}."),
-            };
-            return NativeCountdown.Start(SnesLittleEndian.HighByte(value) / 2);
-        }
-        throw new InvalidDataException(
-            $"Evir speed record {speedRecord} takes its first half-cycle from a value no retail Evir reads.");
+        var state = new EvirBodyState(spit: _places.Member(place, EvirPartListingDefinitions.Listing, EvirMember.Body, EvirMember.Spit));
+        SetEvirBodyFacing(place, state, samus);
+
+        // The body bobs down at its speed and up at the same speed.
+        state.MovementTimer = UpdateCountdown.For(EvirBorrowedFirstHalfCycle.Of(settings.Speed, _places.InUpdateOrder, _lenders) + EnemyWaitDefinitions.RunOutUpdate);
+        state.BobbingDirection = VerticalDirection.Up;
+        state.ShowsSpawnAnimation = true;
+        return state;
     }
 
-    /// <summary>Ports <c>InitAI_EvirProjectile</c> at $A8:88B0.</summary>
-    internal void InitializeEvirProjectile(RoomEnemySlot slot)
+    /// <summary>
+    /// What an Evir body's first half-cycle reads of a room's enemy place (<see cref="EvirBorrowedFirstHalfCycle"/>): the
+    /// direction-change period of the Evir body or arms placed there, which the species' factory lends it from the part's
+    /// own settings as it builds the part (#2554).
+    /// </summary>
+    private sealed class PlaceLender : IEvirHalfCycleLender<RoomEnemyPlace>
     {
-        var state = new EvirEnemyState
+        /// <summary>The direction-change period each Evir body and arms the room has placed carries, by its place.</summary>
+        private readonly Dictionary<RoomEnemyPlace, int> _periods = [];
+
+        /// <summary>Lends the period <paramref name="settings"/> names for the Evir part built in <paramref name="place"/>.</summary>
+        internal void Lend(RoomEnemyPlace place, EvirSpawnSettings settings) => _periods[place] = settings.DirectionChangePeriod;
+
+        /// <inheritdoc/>
+        public bool IsEmpty(RoomEnemyPlace enemy) => Ensure.NotNull(enemy).IsFree;
+
+        /// <inheritdoc/>
+        /// <exception cref="InvalidDataException">The place holds an enemy other than an Evir body or arms, which no room places where a body reads.</exception>
+        public int DirectionChangePeriod(RoomEnemyPlace enemy) => Ensure.NotNull(enemy).History switch
         {
-            RequestedProgram = EvirProgram.ProjectileNormal,
-            InstalledProgram = null,
-            Regenerating = false,
-            InFlight = false,
-            Function = EvirAiFunction.ProjectileIdle,
+            // A place that holds its enemy, or waits for its killed enemy's respawn, still reads that enemy's entry.
+            PopulatedEnemyPlace { Occupancy: OccupiedEnemyPlace or AwaitingRespawnEnemyPlace } => _periods.TryGetValue(enemy, out int period)
+                ? period
+                : throw new InvalidDataException($"An Evir body takes its first half-cycle from enemy place {enemy.Ordinal}, which holds no Evir body or arms."),
+            _ => FreePlacePeriod,
+        };
+
+        /// <summary>The period an Evir body reads of a place that holds no enemy and awaits none.</summary>
+        private const int FreePlacePeriod = 0;
+
+        /// <inheritdoc/>
+        public bool IsEvirSpit(RoomEnemyPlace enemy) => Ensure.NotNull(enemy).Holds(EnemyDefinitionId.EvirProjectile);
+    }
+
+    /// <summary>Initializes the Evir's spit.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal EvirSpitState InitializeEvirProjectile(RoomEnemyPlace place, RoomEnemyPlace body)
+    {
+        RequireListedAfter(body, _places.Member(place, EvirPartListingDefinitions.Listing, EvirMember.Spit, EvirMember.Body), place, "spit");
+        var state = new EvirSpitState(EvirSpitAction.Idle, body)
+        {
             RegenerationOffset = Offset16<RoomPixels>.Zero,
         };
-        slot.SetSpeciesState(state, state.ClearWithRecord);
-        InstallEvirInstruction(slot, state);
+        RequestEvirAnimation(place, state, EvirSegment.ProjectileIdle);
+        ResetEvirProjectilePosition(place, state);
 
-        RoomEnemySlot body = RequireEvirRelativeSlot(slot, -2, EnemyDefinitionId.Evir, "projectile body", initializing: true);
-        // The projectile definition has no graphics-set entry of its own. Native copies the
-        // body's resolved palette/tile indexes so the projectile map addresses the Evir art.
-        slot.PaletteIndex = body.PaletteIndex;
-        slot.VramTilesIndex = body.VramTilesIndex;
-        ResetEvirProjectilePosition(slot, state);
+        // The spit's first request, at its first launch, starts its idle animation afresh, refreshing the frame timer once.
+        state.ShowsSpawnAnimation = true;
+        return state;
+    }
 
-        // Native clears installed-list after having installed the normal list. That oddity
-        // forces the first main-AI request to refresh the bytecode timer exactly once.
-        state.InstalledProgram = null;
+    /// <summary>
+    /// Rejects an Evir's <paramref name="part"/> (its arms or spit) unless <paramref name="body"/>, the body that offered it
+    /// its creation, is where its room lists its body, <paramref name="listed"/>.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The room lists the part apart from its body.</exception>
+    private static void RequireListedAfter(RoomEnemyPlace body, RoomEnemyPlace listed, RoomEnemyPlace part, string partName)
+    {
+        if (listed != body)
+            throw new InvalidDataException($"Evir {partName} of enemy {part.Ordinal} follows enemy {listed.Ordinal}, not the Evir body of enemy {body.Ordinal}.");
     }
 
     /// <summary>Tracks Samus while the spit is present and alternates the body's timed vertical travel.</summary>
-    private void RunEvirMain(RoomEnemySlot slot, EvirEnemyState state, SamusState? samus)
+    private static void RunEvirMain(EvirSpawnSettings settings, RoomEnemyPlace place, EvirBodyState state, SamusState samus)
     {
-        if (state.Function != EvirAiFunction.HandleBodyOrArms)
-        {
-            throw new InvalidDataException(
-                $"Evir body/arms function {state.Function} is not translated.");
-        }
-
-        if (slot.Spawn.Population.Parameter1 != 0)
-        {
-            PositionEvirArms(slot, state);
-            return;
-        }
-
-        RoomEnemySlot projectile = RequireEvirRelativeSlot(
-            slot,
-            2,
-            EnemyDefinitionId.EvirProjectile,
-            "body projectile");
-        EvirEnemyState projectileState = projectile.RequireSpeciesState<EvirEnemyState>();
-
         // Direction is allowed to follow Samus only while the projectile is fully present.
-        // During regeneration the mouth, arms, and projectile retain their launch facing.
-        if (!projectileState.Regenerating)
-            SetEvirBodyFacing(slot, state, samus);
+        // During regeneration the mouth, arms, and projectile retain their launch facing. The body reads its spit's place
+        // whatever it holds: a spit a power bomb's follow-up deleted (FollowUpAfterStruckPart) as it left itself, and a
+        // killed spit's cleared place as not regenerating.
+        if (state.Spit.FoundEntity is not EvirSpitEntity { State.Action: EvirSpitAction.Regenerating })
+            SetEvirBodyFacing(place, state, samus);
+        place.Position = place.Position.AdvanceY(state.BobbingVelocity(settings.Speed));
 
-        slot.Position = slot.Position.AdvanceY(state.MovingDown ? state.DownVelocity : state.UpVelocity);
-
-        // DEC/BPL means zero expires immediately into $FFFF. Every later reset uses the
-        // unshifted high parameter byte, despite initialization's unrelated aliasing bug.
-        NativeWordCounterStep step = state.MovementTimer.Decrement();
-        state.MovementTimer = step.Remaining;
-        if (step.IsNegative)
+        // Every later half of the bobbing lasts the body's whole direction-change period and the update it turns on,
+        // however long its first half lasted (EvirBorrowedFirstHalfCycle).
+        if (state.MovementTimer.Step())
         {
-            state.MovementTimer = NativeCountdown.Start(SnesLittleEndian.HighByte(slot.Spawn.Population.Parameter2));
-            state.MovingDown = !state.MovingDown;
+            state.MovementTimer = UpdateCountdown.For(settings.DirectionChangePeriod + EnemyWaitDefinitions.RunOutUpdate);
+            state.BobbingDirection = state.BobbingDirection.Reversed();
         }
     }
 
-    /// <summary>Dispatches idle attachment, aimed flight, or regeneration after selecting its animation list.</summary>
-    private void RunEvirProjectileMain(
-        RoomEnemySlot slot,
-        EvirEnemyState state,
-        SamusState? samus,
+    /// <summary>Runs idle attachment, aimed flight or regeneration after selecting its animation.</summary>
+    private static void RunEvirProjectileMain(
+        RoomEnemyPlace place,
+        EvirSpitState state,
+        SamusState samus,
         Position16<RoomPixels> camera)
     {
-        if (slot.FrozenTimer.IsZero)
+        if (place.Freeze.IsOver)
         {
-            if (state.InFlight)
+            if (state.Action == EvirSpitAction.Moving)
             {
-                RequestEvirInstruction(
-                    slot,
+                RequestEvirAnimation(
+                    place,
                     state,
-                    EvirProgram.ProjectileNormal);
+                    EvirSegment.ProjectileIdle);
             }
-            else if (state.Regenerating)
+            else if (state.Action == EvirSpitAction.Regenerating)
             {
-                RequestEvirInstruction(
-                    slot,
+                RequestEvirAnimation(
+                    place,
                     state,
-                    EvirProgram.ProjectileRegenerating);
+                    EvirSegment.ProjectileRegenerating);
             }
             else
             {
-                TryLaunchEvirProjectile(slot, state, samus);
+                TryLaunchEvirProjectile(place, state, samus);
             }
         }
 
-        switch (state.Function)
+        switch (state.Action)
         {
-            case EvirAiFunction.ProjectileIdle:
-                ResetEvirProjectilePosition(slot, state);
+            case EvirSpitAction.Idle:
+                ResetEvirProjectilePosition(place, state);
                 break;
-            case EvirAiFunction.ProjectileMoving:
-                RunMovingEvirProjectile(slot, state, camera);
+            case EvirSpitAction.Moving:
+                RunMovingEvirProjectile(place, state, camera);
                 break;
-            case EvirAiFunction.ProjectileRegenerating:
-                RunRegeneratingEvirProjectile(slot, state);
+            case EvirSpitAction.Regenerating:
+                RunRegeneratingEvirProjectile(place, state);
                 break;
-            case EvirAiFunction.HandleBodyOrArms:
             default:
                 throw new InvalidDataException(
-                    $"Evir projectile function {state.Function} is not translated.");
+                    $"Evir projectile has no behaviour for action {state.Action}.");
         }
     }
 
     /// <summary>Selects left or right body artwork from Samus's signed horizontal side.</summary>
     private static void SetEvirBodyFacing(
-        RoomEnemySlot body,
-        EvirEnemyState state,
-        SamusState? samus)
+        RoomEnemyPlace body,
+        EvirBodyState state,
+        SamusState samus)
     {
-        SamusState activeSamus = samus ?? throw new InvalidOperationException(
-            "Evir facing AI requires the active Samus actor.");
-        state.Facing = unchecked((short)(activeSamus.Position.X.Whole - body.Position.X.Whole)) < 0
-            ? EvirFacing.Left
-            : EvirFacing.Right;
-        RequestEvirInstruction(
+        state.Facing = samus.Position.X.Whole < body.Position.X.Whole
+            ? HorizontalDirection.Left
+            : HorizontalDirection.Right;
+        RequestEvirAnimation(
             body,
             state,
-            state.Facing == EvirFacing.Left
-                ? EvirProgram.BodyFacingLeft
-                : EvirProgram.BodyFacingRight);
+            state.Facing == HorizontalDirection.Left
+                ? EvirSegment.BodyFacingLeft
+                : EvirSegment.BodyFacingRight);
     }
 
-    /// <summary>Places the arms at a facing-dependent offset from the preceding body record.</summary>
-    private void PositionEvirArms(RoomEnemySlot arms, EvirEnemyState state, EvirArmsUpdate update = EvirArmsUpdate.Main)
+    /// <summary>Places the arms at a facing-dependent offset from their body.</summary>
+    private static void PositionEvirArms(RoomEnemyPlace arms, EvirArmsState state)
     {
-        RoomEnemySlot body = RequireEvirRelativeSlot(arms, -1, EnemyDefinitionId.Evir, "arms body", update == EvirArmsUpdate.Initialization);
-        EvirEnemyState bodyState = body.RequireSpeciesState<EvirEnemyState>();
-        state.Facing = bodyState.Facing;
-        arms.Position = arms.Position.WithWhole(new(unchecked((ushort)(
-            body.Position.X.Whole + (state.Facing == EvirFacing.Left ? -4 : 4))), unchecked((ushort)(body.Position.Y.Whole + 10))));
-        RequestEvirInstruction(
+        RoomEnemyPlace body = state.Body;
+        state.Facing = BodyFacingOf(body);
+        Offset16<RoomPixels> armsOffset = EvirMotionDefinitions.ArmsFacingRight;
+        arms.Position = arms.Position.WithWhole(body.Position.Whole + (state.Facing == HorizontalDirection.Left ? armsOffset.MirroredX() : armsOffset));
+        RequestEvirAnimation(
             arms,
             state,
-            state.Facing == EvirFacing.Left
-                ? EvirProgram.ArmsFacingLeft
-                : EvirProgram.ArmsFacingRight);
+            state.Facing == HorizontalDirection.Left
+                ? EvirSegment.ArmsFacingLeft
+                : EvirSegment.ArmsFacingRight);
     }
 
     /// <summary>Reattaches idle spit beneath the body at the current facing offset.</summary>
-    private void ResetEvirProjectilePosition(RoomEnemySlot projectile, EvirEnemyState state)
+    private static void ResetEvirProjectilePosition(RoomEnemyPlace projectile, EvirSpitState state)
     {
-        RoomEnemySlot body = RequireEvirRelativeSlot(
-            projectile,
-            -2,
-            EnemyDefinitionId.Evir,
-            "projectile body");
-        EvirEnemyState bodyState = body.RequireSpeciesState<EvirEnemyState>();
-        state.Facing = bodyState.Facing;
-        projectile.Position = projectile.Position.WithWhole(new(unchecked((ushort)(
-            body.Position.X.Whole + (state.Facing == EvirFacing.Left ? -4 : 4))), unchecked((ushort)(body.Position.Y.Whole + 18))));
+        RoomEnemyPlace body = state.Body;
+        state.Facing = BodyFacingOf(body);
+        Offset16<RoomPixels> spitOffset = EvirMotionDefinitions.IdleSpitFacingRight;
+        projectile.Position = projectile.Position.WithWhole(body.Position.Whole + (state.Facing == HorizontalDirection.Left ? spitOffset.MirroredX() : spitOffset));
     }
 
-    /// <summary>Aims at nearby Samus using the native angle transform and signed 16.16 speed tables.</summary>
-    private void TryLaunchEvirProjectile(
-        RoomEnemySlot projectile,
-        EvirEnemyState state,
-        SamusState? samus)
+    /// <summary>Launches the spit at Samus along her bearing once she is horizontally within its activation distance of the body.</summary>
+    private static void TryLaunchEvirProjectile(
+        RoomEnemyPlace projectile,
+        EvirSpitState state,
+        SamusState samus)
     {
-        SamusState activeSamus = samus ?? throw new InvalidOperationException(
-            "Evir projectile aiming requires the active Samus actor.");
-        RoomEnemySlot body = RequireEvirRelativeSlot(
-            projectile,
-            -2,
-            EnemyDefinitionId.Evir,
-            "projectile body");
-        if (!EnemyMath.IsWithinStrictModularDistance(
-                activeSamus.Position.X.Whole,
-                body.Position.X.Whole,
-                EvirActivationDistance))
+        if (Math.Abs(samus.Position.X.Whole - state.Body.Position.X.Whole) >= EvirMotionDefinitions.SpitActivationDistance)
         {
             return;
         }
 
-        // CalculateAngleOfSamusFromEnemy returns zero up/clockwise. The two native angle
-        // transforms below feed the buggy table multipliers and produce signed 16.16 speed.
-        SnesByteAngle transformedAngle = EnemyMath.CalculateCartridgeAngle(
-            new(unchecked((short)(activeSamus.Position.X.Whole - projectile.Position.X.Whole)), unchecked((short)(activeSamus.Position.Y.Whole - projectile.Position.Y.Whole)))).ToTableAngle();
-        SnesSignedSixteenSixteen x = EnemyMath.ReadEightBitCosineFixedProduct(
+        // Samus's direction from the spit aims the spit's speed along the circle (EnemyMath.CircleSine).
+        TrigonometryAngle transformedAngle = EnemyMath.CalculateAimAngle(
+            new(samus.Position.X.Whole - projectile.Position.X.Whole, samus.Position.Y.Whole - projectile.Position.Y.Whole));
+        SignedSixteenSixteen x = EnemyMath.CircleCosine(
             transformedAngle,
-            EvirProjectileSpeed);
-        SnesSignedSixteenSixteen y = EnemyMath.ReadEightBitNegativeSineFixedProduct(
+            EvirMotionDefinitions.SpitSpeed);
+        SignedSixteenSixteen y = EnemyMath.CircleNegativeSine(
             transformedAngle,
-            EvirProjectileSpeed);
+            EvirMotionDefinitions.SpitSpeed);
         state.ProjectileVelocity = new FixedVector<RoomPixels>(
             x,
             y);
-        RequestEvirInstruction(
+        RequestEvirAnimation(
             projectile,
             state,
-            EvirProgram.ProjectileNormal);
-        state.InFlight = true;
-        state.Function = EvirAiFunction.ProjectileMoving;
+            EvirSegment.ProjectileIdle);
+        state.Action = EvirSpitAction.Moving;
     }
 
     /// <summary>Checks the far-offscreen regeneration boundary before advancing the spit.</summary>
-    private void RunMovingEvirProjectile(
-        RoomEnemySlot projectile,
-        EvirEnemyState state,
+    private static void RunMovingEvirProjectile(
+        RoomEnemyPlace projectile,
+        EvirSpitState state,
         Position16<RoomPixels> camera)
     {
         StartEvirRegenerationIfFarOffscreen(projectile, state, camera);
@@ -346,270 +334,192 @@ internal sealed class EvirBehavior : IEnemySpecies, IEnemyEntityFactory
     }
 
     /// <summary>Starts return animation beyond the camera margin unless the body is frozen.</summary>
-    private void StartEvirRegenerationIfFarOffscreen(
-        RoomEnemySlot projectile,
-        EvirEnemyState state,
+    private static void StartEvirRegenerationIfFarOffscreen(
+        RoomEnemyPlace projectile,
+        EvirSpitState state,
         Position16<RoomPixels> camera)
     {
-        bool farOffscreen =
-            EnemyMath.IsNegative16(projectile.Position.X.Whole + EvirFarOffscreenDistance - camera.X) ||
-            EnemyMath.IsNegative16(camera.X + 256 + EvirFarOffscreenDistance - projectile.Position.X.Whole) ||
-            EnemyMath.IsNegative16(projectile.Position.Y.Whole + EvirFarOffscreenDistance - camera.Y) ||
-            EnemyMath.IsNegative16(camera.Y + 256 + EvirFarOffscreenDistance - projectile.Position.Y.Whole);
-        if (!farOffscreen)
+        if (EnemyView.ContainsWithMargin(projectile.Position.Whole, camera, EvirMotionDefinitions.SpitRegenerationMargin))
             return;
 
-        RoomEnemySlot body = RequireEvirRelativeSlot(
-            projectile,
-            -2,
-            EnemyDefinitionId.Evir,
-            "projectile body");
-        if (!body.FrozenTimer.IsZero)
+        if (state.Body.Freeze.IsRunning)
             return;
 
-        state.InFlight = false;
-        state.Regenerating = true;
-        state.Function = EvirAiFunction.ProjectileRegenerating;
-        RequestEvirInstruction(
+        state.Action = EvirSpitAction.Regenerating;
+        RequestEvirAnimation(
             projectile,
             state,
-            EvirProgram.ProjectileRegenerating);
+            EvirSegment.ProjectileRegenerating);
     }
 
-    /// <summary>Returns the spit toward its body and waits for the animation's completion flag.</summary>
-    private void RunRegeneratingEvirProjectile(RoomEnemySlot projectile, EvirEnemyState state)
+    /// <summary>Holds the growing spit at its body's mouth, offset as its animation moves it, until the animation finishes it.</summary>
+    private static void RunRegeneratingEvirProjectile(RoomEnemyPlace projectile, EvirSpitState state)
     {
-        RoomEnemySlot body = RequireEvirRelativeSlot(
-            projectile,
-            -2,
-            EnemyDefinitionId.Evir,
-            "projectile body");
-        if (!body.FrozenTimer.IsZero)
+        if (state.Body.Freeze.IsRunning)
             return;
-
-        if (!state.Regenerating)
-        {
-            RequestEvirInstruction(
-                projectile,
-                state,
-                EvirProgram.ProjectileNormal);
-            state.InFlight = false;
-            state.Function = EvirAiFunction.ProjectileIdle;
-            return;
-        }
 
         ResetEvirProjectilePosition(projectile, state);
         projectile.Position += state.RegenerationOffset;
     }
 
-    /// <summary>Instruction $A8:878F.</summary>
-    private void QueueEvirSpitSound() => LastEvirSoundEffect = EvirSpitSound;
+    /// <summary>Animation cue: queues the spit sound.</summary>
+    private void QueueEvirSpitSound() => _audio.QueueEnemySound(EnemySoundEffectDefinitions.EvirSpitSound, priority: SoundRequestPriority.Normal);
 
-    /// <summary>Instruction $A8:879B.</summary>
-    private void SetInitialEvirRegenerationOffset(RoomEnemySlot slot, EvirEnemyState state) =>
-        state.RegenerationOffset = new(EvirBodyFacesRight(slot) ? (short)-RegenerationStartDistance : RegenerationStartDistance, 0);
+    /// <summary>Animation cue: sets the initial regeneration offset.</summary>
+    private static void SetInitialEvirRegenerationOffset(EvirSpitState state) =>
+        state.RegenerationOffset = new(EvirMotionDefinitions.RegenerationStartDistance.Toward(
+            EvirBodyFacesRight(state) ? HorizontalDirection.Left : HorizontalDirection.Right), 0);
 
-    /// <summary>Instruction $A8:87B6.</summary>
-    private void AdvanceEvirRegenerationOffset(RoomEnemySlot slot, EvirEnemyState state) =>
-        state.RegenerationOffset += new Offset16<RoomPixels>(EvirBodyFacesRight(slot) ? (short)1 : (short)-1, 0);
+    /// <summary>Animation cue: advances the regeneration offset.</summary>
+    private static void AdvanceEvirRegenerationOffset(EvirSpitState state) =>
+        state.RegenerationOffset += new Offset16<RoomPixels>(1.Toward(EvirBodyFacesRight(state) ? HorizontalDirection.Right : HorizontalDirection.Left), 0);
 
     /// <summary>
-    /// Both regeneration instructions test <c>Evir.instList-$80,X</c>: the installed list
-    /// of the body two slots before the projectile, not any facing word of its own.
+    /// Both regeneration cues test the facing of the spit's body, not any facing of its own: the living body's, the one a
+    /// deleted body last showed, or left on a killed body's cleared place and on a body that has not yet updated since it
+    /// spawned (#2145).
     /// </summary>
-    private bool EvirBodyFacesRight(RoomEnemySlot projectile)
-    {
-        EvirEnemyState body = _slotTable.Slots[projectile.SlotIndex - 2].SpeciesState<EvirEnemyState>() ?? throw new InvalidDataException(
-            $"Evir projectile slot {projectile.SlotIndex} has no body two slots before it.");
-        return body.InstalledProgram == EvirProgram.BodyFacingRight;
-    }
+    private static bool EvirBodyFacesRight(EvirSpitState spit) =>
+        spit.Body.FoundEntity is EvirBodyEntity { State: { ShowsSpawnAnimation: false, Facing: HorizontalDirection.Right } };
 
-    /// <summary>Instruction $A8:87CB.</summary>
-    private static void FinishEvirRegeneration(EvirEnemyState state)
-    {
-        state.Regenerating = false;
-        state.InFlight = false;
-        state.Function = EvirAiFunction.ProjectileIdle;
-    }
+    /// <summary>
+    /// The facing an arms or spit reads from its body in <paramref name="bodyPlace"/>: the living body's own, a deleted
+    /// body's last, or, once a hit has killed the body, left, as its cleared place reads (the arms and spit see left on
+    /// the final update they still receive)
+    /// (<see cref="RoomEnemyPlace.FoundEntity"/>).
+    /// </summary>
+    private static HorizontalDirection BodyFacingOf(RoomEnemyPlace bodyPlace) =>
+        bodyPlace.FoundEntity is EvirBodyEntity body ? body.State.Facing : HorizontalDirection.Left;
 
-    /// <summary>Records the desired list and installs it only when it differs from the active one.</summary>
-    private static void RequestEvirInstruction(
-        RoomEnemySlot slot,
-        EvirEnemyState state,
-        EvirProgram program)
-    {
-        state.RequestedProgram = program;
-        InstallEvirInstruction(slot, state);
-    }
+    /// <summary>Animation cue: finishes regeneration.</summary>
+    private static void FinishEvirRegeneration(EvirSpitState state) => state.Action = EvirSpitAction.Idle;
 
-    /// <summary>Resets the instruction timer once per list change, preserving held animations.</summary>
-    private static void InstallEvirInstruction(RoomEnemySlot slot, EvirEnemyState state)
+    /// <summary>
+    /// Starts <paramref name="segment"/>'s animation only when it differs from the one playing, or afresh while the part
+    /// still shows its spawn animation, resetting the frame timer once per change and preserving held animations.
+    /// </summary>
+    private static void RequestEvirAnimation(
+        RoomEnemyPlace place,
+        EvirPartState state,
+        EvirSegment segment)
     {
-        if (state.RequestedProgram == state.InstalledProgram)
-            return;
-        state.Program = AnimationProgramCursor<EvirProgram>.Start(state.RequestedProgram);
-        state.InstalledProgram = state.RequestedProgram;
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-    }
-
-    /// <summary>Validates physical body/arms/spit offsets while tolerating a cleared header after initialization.</summary>
-    private RoomEnemySlot RequireEvirRelativeSlot(
-        RoomEnemySlot owner,
-        int relativeSlot,
-        EnemyDefinitionId expectedDefinition,
-        string relationship,
-        bool initializing = false)
-    {
-        int targetIndex = owner.SlotIndex + relativeSlot;
-        // Native links are physical offsets, not live-header references. Contact can
-        // clear the body after the active list was built; its deleted arms and spit
-        // still execute once and read the cleared common words. Validate authored
-        // identities at initialization, then retain the established physical alias.
-        if ((uint)targetIndex >= _slotTable.Slots.Count ||
-            (_slotTable.Slots[targetIndex].EnemyDefinitionPointer != expectedDefinition &&
-                (initializing || _slotTable.Slots[targetIndex].SpeciesState<EvirEnemyState>() is null)))
-        {
-            throw new InvalidDataException(
-                $"Evir {relationship} expected definition ${(int)expectedDefinition:X4} " +
-                $"at relative slot {relativeSlot:+#;-#;0} from {owner.SlotIndex}.");
-        }
-        return _slotTable.Slots[targetIndex];
+        Animation<EvirSegment> animation = EvirAnimations.StartingWith(segment);
+        state.Playback = state.ShowsSpawnAnimation
+            ? EnemyAnimationPlayback.Start(place, animation)
+            : EnemyAnimationPlayback.StartUnlessPlaying(place, state.Playback, animation);
+        state.ShowsSpawnAnimation = false;
     }
 
     /// <summary>
-    /// Ports $A8:8B16 after common touch/shot/power-bomb damage. Native applies its +$40
-    /// and +$80 physical-slot aliases relative to whichever $E63F record received the
-    /// callback. Ordinary shots/touch can only reach the body because the arms carry
-    /// property $0400, but the power-bomb walker deliberately ignores that property and can
-    /// invoke the same code on the arms. Preserve that odd relative aliasing instead of
-    /// replacing it with a body-only composite helper.
+    /// Finishes an Evir's reaction after common touch, shot or power-bomb damage, on <paramref name="followers"/>, the two
+    /// enemies placed after whichever Evir part was hit (<see cref="FollowUpAfterStruckPart"/>). Touches and shots reach
+    /// only the body, whose followers are its arms and spit; a power bomb also hits the intangible arms, whose followers
+    /// are their spit and the next enemy.
     /// </summary>
-    private void ResolveEvirCombatAfterCommon(RoomEnemySlot actor)
+    private static void ResolveEvirCombatAfterCommon(RoomEnemyPlace actor, IReadOnlyList<RoomEnemyPlace> followers)
     {
-        int firstRelativeIndex = actor.SlotIndex + 1;
-        int secondRelativeIndex = actor.SlotIndex + 2;
-        if ((uint)secondRelativeIndex >= _slotTable.Slots.Count)
-        {
-            throw new InvalidDataException(
-                $"Evir callback at slot {actor.SlotIndex} exceeds the native +$80 slot alias.");
-        }
-        RoomEnemySlot firstRelative = _slotTable.Slots[firstRelativeIndex];
-        RoomEnemySlot secondRelative = _slotTable.Slots[secondRelativeIndex];
+        RoomEnemyPlace firstRelative = followers[0];
+        RoomEnemyPlace secondRelative = followers[1];
 
         if (actor.Health == 0)
         {
-            firstRelative.Properties = firstRelative.Properties.With(EnemyProperties.Deleted);
-            secondRelative.Properties = secondRelative.Properties.With(EnemyProperties.Deleted);
+            firstRelative.Presence = firstRelative.Presence.With(EnemyPresence.Deleted);
+            secondRelative.Presence = secondRelative.Presence.With(EnemyPresence.Deleted);
         }
 
-        if (actor.FrozenTimer.IsZero)
+        if (actor.Freeze.IsOver)
             return;
-        firstRelative.FrozenTimer = actor.FrozenTimer;
-        firstRelative.AiStates = firstRelative.AiStates | EnemyAiStates.Frozen;
-        // The cartridge compares the following-but-one record's function with the moving spit's. In the retail
-        // Evir rooms that record is an Evir or an empty slot, never another species.
-        if (secondRelative.SpeciesState<EvirEnemyState>()?.Function != EvirAiFunction.ProjectileMoving)
+        // The arms and the spit keep copies of the struck part's freeze rather than reading their body's, as the Ki-Hunter's
+        // wings keep theirs (#2375, #2476): the copies are observable. Each part counts its copied freeze down on its own
+        // turn, and the copy carries no hurt state, so a part's freeze runs out while a hurt body's waits for its flash to
+        // end. A power bomb hits the arms on their own, whose follow-up freezes their spit and the next Evir's body, and
+        // the spit can be shot and frozen by itself. Each copy sets both the part's freeze countdown and its frozen mark among
+        // the enemy's shared states (#2560): those states belong to every enemy, and the common freeze, contact and drawing
+        // paths read and clear them on their own, so the mark is not this species' to fold into the countdown.
+        firstRelative.Freeze.Restart(actor.Freeze.UpdatesLeft);
+        firstRelative.MarkFrozen();
+        // The game compares the action of the enemy listed two places on with the moving spit's. In the
+        // Evir rooms that place holds an Evir or nothing, never another species.
+        if (secondRelative.Entity is not EvirSpitEntity { State.Action: EvirSpitAction.Moving })
         {
-            secondRelative.FrozenTimer = actor.FrozenTimer;
-            secondRelative.AiStates = secondRelative.AiStates | EnemyAiStates.Frozen;
+            secondRelative.Freeze.Restart(actor.Freeze.UpdatesLeft);
+            secondRelative.MarkFrozen();
         }
     }
 
-    /// <summary>Runs the shared post-common Evir combat tail after bomb hits.</summary>
-    internal void RegisterEvirBombReactions(EnemySharedReactions table)
+    /// <summary>
+    /// Finishes a bomb's hit on an Evir part as its other reactions do after the common damage, on
+    /// <paramref name="followers"/>, the enemies its follow-up reaches.
+    /// </summary>
+    internal static EnemyBombReaction EvirBombReaction(IReadOnlyList<RoomEnemyPlace> followers) => new()
     {
-        table.AddBombCommon(new EnemyBombReaction(c => c.Enemy.EnemyDefinitionPointer == EnemyDefinitionId.Evir &&
-                                                       c.SelectedShotAi == EnemyInteractionCallback.EvirShot)
-        {
-            AfterCommon = c => ResolveEvirCombatAfterCommon(c.Enemy),
-        });
-    }
+        AfterCommon = c => ResolveEvirCombatAfterCommon(c.Enemy, followers),
+    };
 
-    /// <summary>Ports Evir's initialization AI.</summary>
-    internal void RunEvirInitializationAi(RoomEnemySlot slot, EnemySpawnSurroundings surroundings)
-    {
-        InitializeEvir(slot, surroundings.Samus);
-    }
+    /// <summary>Runs an Evir body's main AI: it bobs and turns.</summary>
+    internal static void RunEvirBodyMainAi(EvirSpawnSettings evirSpawnSettings, RoomEnemyPlace place, EvirBodyState evirBodyState, IEnemyAiFrame frame) =>
+        RunEvirMain(evirSpawnSettings, place, evirBodyState, frame.Samus);
 
-    /// <summary>Ports Evir's main AI.</summary>
-    internal void RunEvirMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
-    {
-        RunEvirMain(slot, slot.RequireSpeciesState<EvirEnemyState>(), frame.Samus);
-    }
+    /// <summary>Runs an Evir's arms' main AI: they follow the body.</summary>
+    internal static void RunEvirArmsMainAi(RoomEnemyPlace place, EvirArmsState evirArmsState) =>
+        PositionEvirArms(place, evirArmsState);
 
-    /// <summary>Ports EvirProjectile's main AI.</summary>
-    internal void RunEvirProjectileMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
+    /// <summary>Runs EvirProjectile's main AI.</summary>
+    internal static void RunEvirProjectileMainAi(RoomEnemyPlace place, EvirSpitState evirSpitState, IEnemyAiFrame frame)
     {
         RunEvirProjectileMain(
-            slot,
-            slot.RequireSpeciesState<EvirEnemyState>(),
+            place,
+            evirSpitState,
             frame.Samus,
             frame.Camera);
     }
 
-    /// <summary>Advances Evir's typed animation.</summary>
-    internal void AdvanceEvirTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
+    /// <summary>Advances an Evir body's or arms' cue-free typed animation, the part keeping its playback in its <typeparamref name="TState"/>.</summary>
+    internal static void AdvanceEvirPartTypedAnimation<TState>(RoomEnemyPlace place, TState state) where TState : EvirPartState
     {
-        if (!EnemyProgramAnimation.Expire(slot))
+        if (!place.AnimationClock.Expire())
             return;
-        var state = slot.RequireSpeciesState<EvirEnemyState>();
-        AnimationProgramCursor<EvirProgram> cursor = state.Program ??
-            throw new InvalidOperationException($"Evir slot {slot.SlotIndex} has no installed animation.");
-        EnemyProgramAnimation.Run(slot, EvirAnimations.Programs, ref cursor, EvirFrameDefinitions.ShownFrames.Of,
-                (cue, _) => ApplyEvirCue(slot, state, cue));
-        state.Program = cursor;
+        AnimationPlayback<EvirSegment> playback = state.Playback;
+        EnemyAnimationPlayback.Play(place, EvirAnimations.Segments, ref playback,
+            static cue => throw new InvalidOperationException($"An Evir body's or arms' cue-free animation raised {cue}."));
+        state.Playback = playback;
     }
 
-    /// <summary>Preserves power-bomb callbacks on both body and arms, including native relative aliases.</summary>
-    internal void RegisterEvirPowerBombReactions(EnemySharedReactions table)
+    /// <summary>Advances the Evir spit's typed animation, carrying out its cues.</summary>
+    internal void AdvanceEvirSpitTypedAnimation(RoomEnemyPlace place, EvirSpitState state)
     {
-        // Touch and shot collision lists exclude the arms through property $0400, but $A0:A306's power-bomb walker
-        // does not. Both body and arms therefore dispatch $A8:8B0C and its intentionally physical +$40/+80 follow-up
-        // aliases.
-        table.AddPowerBomb(new EnemyPowerBombReaction(enemy => enemy.EnemyDefinitionPointer == EnemyDefinitionId.Evir &&
-                                                               EnemyCollision.PowerBombReaction(enemy) == EnemyInteractionCallback.EvirPowerBomb)
-        {
-            AfterCommon = (enemy, _) => ResolveEvirCombatAfterCommon(enemy),
-        });
+        if (!place.AnimationClock.Expire())
+            return;
+        AnimationPlayback<EvirSegment> playback = state.Playback;
+        EnemyAnimationPlayback.PlayApplyingCues(place, EvirAnimations.Segments, ref playback,
+            (EvirCue cue) => ApplyEvirCue(state, cue));
+        state.Playback = playback;
     }
+
+    /// <summary>A Power Bomb's hit on an Evir's body or arms, finished as its other reactions finish.</summary>
+    /// <param name="followers">The enemies the struck part's follow-up reaches.</param>
+    internal static EnemyPowerBombReaction EvirPowerBombReaction(IReadOnlyList<RoomEnemyPlace> followers) => new()
+    {
+        // Touch and shot collision skip the arms, which are intangible, but a Power Bomb's blast does not. Both body and arms therefore finish with the same follow-up, which reaches the enemy after
+        // them in the room's list.
+        AfterCommon = c => ResolveEvirCombatAfterCommon(c.Enemy, followers),
+    };
 
     /// <summary>Copies accepted body-shot freeze state to arms and attached spit after common damage.</summary>
-    internal void RegisterEvirShotReactions(EnemySharedReactions table)
+    /// <param name="followers">The enemies the struck body's follow-up reaches.</param>
+    internal static EnemyShotReaction EvirShotReaction(IReadOnlyList<RoomEnemyPlace> followers) => new()
     {
-        // Evir's bank-$A8 shot tail runs after every accepted common shot, including the $FF ice result. That is
-        // where the body copies the newly installed frozen timer to its arms and attached (idle) spit.
-        table.AddShot(new EnemyShotReaction(enemy => enemy.EnemyDefinitionPointer == EnemyDefinitionId.Evir &&
-                                                     enemy.Spawn.Population.Parameter1 == 0 &&
-                                                     EnemyCollision.ShotAi(enemy) == EnemyInteractionCallback.EvirShot)
-        {
-            AfterCommon = c => ResolveEvirCombatAfterCommon(c.Enemy),
-        });
-    }
+        // After every accepted shot's common damage, ice that froze the body included, the body passes its frozen
+        // time to its arms and its attached (idle) spit.
+        AfterCommon = c => ResolveEvirCombatAfterCommon(c.Enemy, followers),
+    };
 
-    /// <summary>Runs common body contact and then Evir's physical-slot combat follow-up.</summary>
-    internal void RegisterEvirTouch(EnemySharedReactions table)
+    /// <summary>Runs common body contact and then Evir's own combat follow-up.</summary>
+    /// <param name="context">The touch.</param>
+    /// <param name="followers">The enemies the touched body's follow-up reaches.</param>
+    internal void ReactToEvirTouch(EnemyTouchContext context, IReadOnlyList<RoomEnemyPlace> followers)
     {
-        table.AddTouch(slot => slot.EnemyDefinitionPointer == EnemyDefinitionId.Evir &&
-                               slot.Spawn.Population.Parameter1 == 0 &&
-                               EnemyCollision.TouchAi(slot) == EnemyInteractionCallback.EvirTouch,
-            context =>
-            {
-                _collision.ResolveNormalEnemyTouch(context.Slot, context.Samus);
-                ResolveEvirCombatAfterCommon(context.Slot);
-            });
-    }
-
-    /// <inheritdoc/>
-    public void BeginEnemyFrame(RoomEnemyFrame frame)
-    {
-        LastEvirSoundEffect = null;
-    }
-
-    /// <summary>Queues this frame's published sound effects through the shared enemy audio queue, in the retail queue limits.</summary>
-    internal void QueueLegacySounds(EnemyAudioQueue audio)
-    {
-        if (LastEvirSoundEffect is SoundEffectId sound)
-            audio.QueueEnemySound(sound, maximumQueued: 6);
+        _collision.ResolveOrdinaryTouch(context);
+        ResolveEvirCombatAfterCommon(context.Place, followers);
     }
 }

@@ -1,4 +1,4 @@
-using SuperMetroid.Verification.Bosses.MotherBrain;
+using SuperMetroid.TestSupport.MovieReplay;
 using SuperMetroid.Core.Enemies.Skultera;
 
 namespace SuperMetroid.Verification.Enemies.Skultera;
@@ -14,21 +14,23 @@ internal static class SkulteraNativeListAddresses
     internal const byte Bank = 0xa3;
 
     /// <summary>Each typed program's native entry point, in authored order.</summary>
-    internal static readonly NativeProgramEntry<SkulteraProgram>[] Entries =
+    internal static readonly NativeProgramEntry<SkulteraSegment>[] Entries =
     [
-        new NativeProgramEntry<SkulteraProgram>(SkulteraProgram.SwimmingLeft, 0x902a),
-        new NativeProgramEntry<SkulteraProgram>(SkulteraProgram.SwimmingLeftLoop, 0x902c),
-        new NativeProgramEntry<SkulteraProgram>(SkulteraProgram.TurningRight, 0x903c),
-        new NativeProgramEntry<SkulteraProgram>(SkulteraProgram.SwimmingRight, 0x9060),
-        new NativeProgramEntry<SkulteraProgram>(SkulteraProgram.SwimmingRightLoop, 0x9062),
-        new NativeProgramEntry<SkulteraProgram>(SkulteraProgram.TurningLeft, 0x9072),
+        new NativeProgramEntry<SkulteraSegment>(SkulteraSegment.SwimmingLeft, 0x902c),
+        new NativeProgramEntry<SkulteraSegment>(SkulteraSegment.TurningRight, 0x903c),
+        new NativeProgramEntry<SkulteraSegment>(SkulteraSegment.SwimmingRight, 0x9062),
+        new NativeProgramEntry<SkulteraSegment>(SkulteraSegment.TurningLeft, 0x9072),
     ];
+
+    /// <summary>
+    /// The native routines that set the fish's sprite draw layer (#1602): their only effect was the order its sprites were
+    /// written in, which the port does not keep, so its animations have no event for them.
+    /// </summary>
+    internal static readonly HashSet<ushort> OmittedInstructions = [0x9096, 0x90a0];
 
     /// <summary>Each owner instruction the lists use, keyed by its native routine: its cue and operand roles.</summary>
     internal static readonly Dictionary<ushort, SkulteraNativeListAddressesInstruction> Instructions = new()
     {
-        [0x9096] = new SkulteraNativeListAddressesInstruction(SkulteraCueKind.DrawAboveScenery, ""),
-        [0x90a0] = new SkulteraNativeListAddressesInstruction(SkulteraCueKind.DrawBelowScenery, ""),
         [0x90aa] = new SkulteraNativeListAddressesInstruction(SkulteraCueKind.FinishTurn, ""),
     };
 }

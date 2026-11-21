@@ -1,3 +1,6 @@
+using SuperMetroid.AssetExtraction.Fx;
+using SuperMetroid.Core.Assets;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using System.Globalization;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rendering;
@@ -8,69 +11,53 @@ using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Rooms.Doors;
-using SuperMetroid.Core.Fx.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.TestSupport.VerificationImporters;
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.Core.Earthquakes;
 namespace SuperMetroid.Verification.Fx;
 
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Audio;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.World.RoomStates;
+using SuperMetroid.TestSupport.FrameRendering;
 
 /// <summary>Audits retail room-FX selection, visible liquid layers, animation, and transition behavior across named states and doors.</summary>
 internal static class RoomFxRetailInventoryVerification
 {
     /// <summary>Expected number of distinct retail room headers in the FX audit.</summary>
-    private const int RetailRoomFxRoomCount = 262;
+    private const int RetailRoomFxRoomCount = 261;
     /// <summary>Expected number of named retail room states selected by the source inventory.</summary>
-    private const int RetailRoomFxStateCount = 323;
-    /// <summary>Expected number of physical bank-$83 entry doors exercised by the audit.</summary>
-    private const int RetailRoomFxDoorCount = 597;
-
-    /// <summary>One bus's extracted room-FX catalogs; immutable, so every FX state built on that bus shares them.</summary>
-    internal sealed record RetailFxCatalogs(RoomFxPaletteBlendCatalog PaletteBlends,
-        RoomFxLayer3TilemapCatalog Layer3Tilemaps, RoomFxAnimatedTileAtlas AnimatedTiles);
-
-    /// <summary>Reuses extracted FX art for states sharing an import bus without keeping that bus alive.</summary>
-    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<SuperMetroidAddressSpace, RetailFxCatalogs>
-        retailFxCatalogs = new();
-
-    /// <summary>Creates a production layer-three FX owner bound to art extracted once from the supplied retail bus.</summary>
-    internal static RoomFxSession CreateRetailFxSession(SuperMetroidAddressSpace bus)
-    {
-        RetailFxCatalogs catalogs = retailFxCatalogs.GetValue(bus, source => new(
-            RoomFxPaletteBlendCatalog.Load(new MemoryStream(
-                SuperMetroid.AssetExtraction.Fx.RoomFxPaletteBlendExtractor.Extract(source))),
-            RoomFxLayer3TilemapCatalog.Load(new MemoryStream(
-                SuperMetroid.AssetExtraction.Fx.RoomFxLayer3TilemapExtractor.Extract(source))),
-            RoomFxAnimatedTileAtlas.Load(new MemoryStream(
-                SuperMetroid.AssetExtraction.Fx.RoomFxAnimatedTileAtlasExtractor.Extract(source)))));
-        return new()
-        {
-            PaletteBlendColors = catalogs.PaletteBlends,
-            Layer3Tilemaps = catalogs.Layer3Tilemaps,
-            AnimatedTileArtwork = catalogs.AnimatedTiles,
-        };
-    }
+    private const int RetailRoomFxStateCount = 322;
+    /// <summary>Expected number of held retail entry doors exercised by the audit.</summary>
+    private const int RetailRoomFxDoorCount = 594;
 
     /// <summary>
-    /// Exhaustively compares every named retail room state and every physical entry door
-    /// with the FX record selected by the production owner. The named-state and physical-
-    /// door cardinalities are fixed cartridge facts, so silently omitting an alternate
-    /// boss/event state or an unlabelled door header fails the suite.
+    /// The animated tiles' characters as the import reads them from the shared installation's import data (#1527, #1680):
+    /// checks that render a room effect's BG3 from VRAM place the selected frame's characters from them. The extractor's
+    /// own check compares the atlas with the cartridge; these checks only draw from it, so they read the atlas the shared
+    /// map fixture already holds instead of extracting it again.
+    /// </summary>
+    private static RoomFxBlockAnimationAtlas AnimatedTiles => InstalledFixtures.ImportMaps.BlockAnimationAtlas;
+
+    /// <summary>
+    /// Exhaustively compares every named retail room state and every entry door the game holds
+    /// with the FX record selected by the production owner. The named-state and held-door
+    /// cardinalities are fixed cartridge facts, so silently omitting an alternate
+    /// boss/event state or a door header fails the suite.
     /// </summary>
     internal static void VerifyRetailRoomFxInventory()
     {
         string romPath = Path.GetFullPath("Super Metroid.smc");
         string symbolPath = Path.GetFullPath(
             Path.Combine("upstream-sm", "assets", "names.txt"));
-        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
+        CartridgeImportAddressSpace bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
         RetailFxRoomState[] states = File.ReadLines(symbolPath)
             .Select(ParseRetailFxRoomState)
             .Where(state => state.HasValue)
             .Select(state => (state ?? throw new InvalidOperationException("Verification requires state.")))
-            .Where(state => state.RoomPointer != RetailRoomFxDefinitions.DebugRoomHeader)
+            .Where(state => state.RoomPointer is not (RetailRoomFxDefinitions.DebugRoomHeader or RetailRoomFxDefinitions.UnreferencedRoomHeader))
             .DistinctBy(state => state.StatePointer)
             .OrderBy(state => state.RoomPointer)
             .ThenBy(state => state.StatePointer)
@@ -79,25 +66,26 @@ internal static class RoomFxRetailInventoryVerification
             .Select(state => state.RoomPointer)
             .Distinct()
             .ToArray();
-        CartridgeDoorHeader[] doors = RetailDoorHeaderCatalog.EnumeratePointers()
-            .Select(pointer => SuperMetroid.AssetExtraction.Rooms.CartridgeDoorHeaderImporter.Load(bus, pointer))
-            .ToArray();
+        // Each physical door header and the door it leads through: two headers can lead through one door (the Fast Pillars
+        // Setup room's two blocks into the Main Hall), so a header is found by its own pointer, not by its door's.
+        ushort[] doorPointers = [.. RetailDoorHeaderCatalog.EnumeratePointers()];
+        DoorDefinition[] doors = [.. doorPointers.Select(pointer => SuperMetroid.AssetExtraction.Rooms.CartridgeDoorHeaderImporter.Load(bus, pointer))];
 
         AssertEqual(RetailRoomFxRoomCount, roomPointers.Length,
             "retail room-FX inventory room count");
         AssertEqual(RetailRoomFxStateCount, states.Length,
             "retail room-FX inventory state count");
         AssertEqual(RetailRoomFxDoorCount, doors.Length,
-            "retail room-FX inventory physical door count");
-        Suite(nameof(VerifyRetailRoomFxAnimatedTileHeaders), () => VerifyRetailRoomFxAnimatedTileHeaders(bus));
+            "retail room-FX inventory held door count");
+        Suite(nameof(VerifyRetailRoomFxBlockAnimationHeaders), () => VerifyRetailRoomFxBlockAnimationHeaders(bus));
         Suite(nameof(VerifyRetailLavaSurface), () => VerifyRetailLavaSurface(bus, states));
 
-        var doorByPointer = doors.ToDictionary(door => door.Pointer);
-        ILookup<ushort, CartridgeDoorHeader> incomingDoors = doors
-            .ToLookup(door => RoomHeaderDefinitions.PointerOf(door.DestinationRoom));
+        var doorByPointer = doorPointers.Zip(doors).ToDictionary(header => header.First, header => header.Second);
+        ILookup<ushort, ushort> incomingDoors = doorPointers.Zip(doors)
+            .ToLookup(header => RoomDefinitions.PointerOf(header.Second.DestinationRoom), header => header.First);
         var classifications = new Dictionary<RetailLiquidClassification, int>();
         var auditedStatePointers = new HashSet<ushort>();
-        var knownExamples = new Dictionary<RoomIdentity, HashSet<RetailLiquidClassification>>();
+        var knownExamples = new Dictionary<RoomDefinition, HashSet<RetailLiquidClassification>>();
         var inventoryLines = new List<string>
         {
             "room\troom_header\tstate\tentry_door\tfx_list\tselected_record\t" +
@@ -107,11 +95,14 @@ internal static class RoomFxRetailInventoryVerification
         int auditedEntryPaths = 0;
         int doorSpecificRecords = 0;
         int tidalEntryPaths = 0;
+        var entryPathFrames = new EntryPathFrames();
+        // The tidal entry paths, in audit order, whose tides are checked once every path is classified.
+        var tidalPaths = new List<(SelectedRoom Room, ushort Door)>();
 
         foreach (RetailFxRoomState namedState in states)
         {
-            CartridgeRoomHeader defaultRoom = SuperMetroid.TestSupport.RoomHeaderImport.CartridgeRoomHeaderImporter.Load(bus, namedState.RoomPointer);
-            CartridgeRoomHeader room = defaultRoom with
+            SelectedRoom defaultRoom = SuperMetroid.TestSupport.RoomHeaderImport.CartridgeRoomHeaderImporter.Load(bus, namedState.RoomPointer);
+            SelectedRoom room = defaultRoom with
             {
                 State = SuperMetroid.AssetExtraction.Rooms.CartridgeRoomStateImporter.Load(bus, namedState.StatePointer),
             };
@@ -123,15 +114,16 @@ internal static class RoomFxRetailInventoryVerification
                          room.State.FxPointer))
             {
                 doorSpecificRecords++;
-                AssertTrue(doorByPointer.TryGetValue(recordDoor, out CartridgeDoorHeader? fxDoor),
-                    $"room {room.Identity} state $8F:{room.State.Pointer:X4} FX-specific " +
+                AssertTrue(doorByPointer.TryGetValue(recordDoor, out DoorDefinition? fxDoor),
+                    $"room {room.Definition.Name} state $8F:{room.State.Pointer:X4} FX-specific " +
                     $"door $83:{recordDoor:X4} is a physical retail door");
-                AssertEqual(room.Definition, (fxDoor ?? throw new InvalidOperationException("Verification requires fxDoor.")).DestinationRoom,
-                    $"FX-specific door $83:{recordDoor:X4} enters room {room.Identity}");
+                // The header import reads the room from the cartridge, which states none of what the room declares beside it
+                // (its silent quakes, #2559), so the door is checked to enter the room by the room's identity.
+                AssertEqual(room.Definition.Name, (fxDoor ?? throw new InvalidOperationException("Verification requires fxDoor.")).DestinationRoom.Name,
+                    $"FX-specific door $83:{recordDoor:X4} enters room {room.Definition.Name}");
             }
 
             ushort[] entryPaths = incomingDoors[room.Pointer]
-                .Select(door => door.Pointer)
                 .Prepend((ushort)0)
                 .Distinct()
                 .Order()
@@ -141,13 +133,14 @@ internal static class RoomFxRetailInventoryVerification
                 RetailFxPathAudit pathAudit = AuditRetailFxEntryPath(
                     bus,
                     room,
-                    doorPointer);
+                    doorPointer,
+                    entryPathFrames);
                 RetailLiquidClassification classification = pathAudit.Classification;
                 classifications[classification] =
                     classifications.GetValueOrDefault(classification) + 1;
                 auditedEntryPaths++;
                 inventoryLines.Add(string.Join('\t',
-                    room.Identity.ToString(),
+                    room.Definition.Name,
                     $"{room.Pointer:X4}",
                     $"{room.State.Pointer:X4}",
                     doorPointer == 0 ? "default" : $"{doorPointer:X4}",
@@ -175,26 +168,29 @@ internal static class RoomFxRetailInventoryVerification
                             bus,
                             selectedRecord,
                             RoomFxRomDataRecordTooling.LiquidOptionsOffset) &
-                            (RoomFxRomDataLiquidTideConstants.SmallTideOption |
-                             RoomFxRomDataLiquidTideConstants.LargeTideOption)) != 0)
+                            (RoomFxNativeSources.SmallTideOption |
+                             RoomFxNativeSources.LargeTideOption)) != 0)
                     {
-                        VerifyRetailLiquidTide(bus, room, doorPointer);
+                        tidalPaths.Add((room, doorPointer));
                         tidalEntryPaths++;
                     }
                 }
 
-                if (RetailRoomFxDefinitions.KnownExampleRooms.Contains(room.Identity))
+                if (RetailRoomFxDefinitions.KnownExampleRooms.Contains(room.Definition))
                 {
-                    if (!knownExamples.TryGetValue(room.Identity, out HashSet<RetailLiquidClassification>? set))
+                    if (!knownExamples.TryGetValue(room.Definition, out HashSet<RetailLiquidClassification>? set))
                     {
                         set = [];
-                        knownExamples.Add(room.Identity, set);
+                        knownExamples.Add(room.Definition, set);
                     }
                     set.Add(classification);
                 }
             }
         }
 
+        // Each tide runs its own FX owner over the bus's extracted catalogs, which the audit above has already extracted,
+        // and reads nothing another tide writes, so the tidal paths run across cores (#1532).
+        ParallelSweep.For(0, tidalPaths.Count, path => VerifyRetailLiquidTide(tidalPaths[path].Room, tidalPaths[path].Door));
         AssertEqual(RetailRoomFxStateCount, auditedStatePointers.Count,
             "every retail room state has an FX classification");
         AssertKnownRetailLiquidExamples(knownExamples);
@@ -203,13 +199,14 @@ internal static class RoomFxRetailInventoryVerification
         Suite(nameof(VerifyRetailRisingLavaFeedback), () => VerifyRetailRisingLavaFeedback(bus, doors));
         Suite(nameof(VerifyRetailFxTransitionReset), () => VerifyRetailFxTransitionReset(bus, states));
 
-        string inventoryPath = Path.GetFullPath(
-            Path.Combine("csharp", "retail-room-fx-inventory.tsv"));
+        // The inventory is the run's diagnostic output, which nothing reads back, so it is written beside the run's binaries
+        // rather than into the repository (#1680).
+        string inventoryPath = Path.Combine(AppContext.BaseDirectory, "retail-room-fx-inventory.tsv");
         File.WriteAllLines(inventoryPath, inventoryLines);
 
         Console.WriteLine(
             $"  Room FX inventory: audited {roomPointers.Length} rooms, {states.Length} states, " +
-            $"{doors.Length} physical doors, {auditedEntryPaths} state/entry paths, and " +
+            $"{doors.Length} held doors, {auditedEntryPaths} state/entry paths, and " +
             $"{doorSpecificRecords} door-specific FX records ({tidalEntryPaths} tidal paths); " +
             string.Join(", ", classifications.OrderBy(pair => pair.Key)
                 .Select(pair => $"{pair.Key}={pair.Value}")) +
@@ -217,14 +214,15 @@ internal static class RoomFxRetailInventoryVerification
     }
 
     /// <summary>The door an entry path names, or none for path zero, which matches only default records.</summary>
-    private static CartridgeDoorHeader? EntryDoor(ushort doorPointer) =>
+    private static DoorDefinition? EntryDoor(ushort doorPointer) =>
         doorPointer == 0 ? null : DoorDefinitions.Get(doorPointer);
 
     /// <summary>Compares independent ROM FX selection and liquid fields with the production owner for one room and entry door.</summary>
     private static RetailFxPathAudit AuditRetailFxEntryPath(
-        SuperMetroidAddressSpace bus,
-        CartridgeRoomHeader room,
-        ushort doorPointer)
+        CartridgeImportAddressSpace bus,
+        SelectedRoom room,
+        ushort doorPointer,
+        EntryPathFrames frames)
     {
         ushort expectedRecord = SelectFxRecordIndependently(
             bus,
@@ -234,18 +232,18 @@ internal static class RoomFxRetailInventoryVerification
         {
             byte blend = ReadRetailFxRecordByte(bus, expectedRecord,
                 RoomFxRomDataRecordTooling.PaletteBlendOffset);
-            AssertTrue(blend == 0 || RoomFxPaletteBlendDefinitions.Ids.Contains((RoomFxPaletteBlend)blend),
-                $"room {room.Identity} state $8F:{room.State.Pointer:X4} entry " +
+            AssertTrue(blend == 0 || RoomFxPaletteBlendDocumentRules.Ids.Contains(FxNativeWords.PaletteBlend(blend)),
+                $"room {room.Definition.Name} state $8F:{room.State.Pointer:X4} entry " +
                 $"$83:{doorPointer:X4} uses an extracted FX palette blend (${blend:X2})");
         }
         RoomFxType expectedType = expectedRecord == 0
             ? RoomFxType.None
-            : RoomFxTypes.FromCartridge(
+            : SuperMetroid.AssetExtraction.CartridgeTables.RoomFxRecordWords.Types.Decode(
                 ReadRetailFxRecordByte(
                     bus,
                     expectedRecord,
                     RoomFxRomDataRecordTooling.TypeOffset),
-                $"retail room {room.Identity} state $8F:{room.State.Pointer:X4} " +
+                $"retail room {room.Definition.Name} state $8F:{room.State.Pointer:X4} " +
                 $"entry $83:{doorPointer:X4}");
         ushort expectedBase = expectedRecord == 0
             ? (ushort)0
@@ -266,34 +264,44 @@ internal static class RoomFxRetailInventoryVerification
                 expectedRecord,
                 RoomFxRomDataRecordTooling.YVelocityOffset);
 
-        var vram = new SnesVram();
-        var cgram = new SnesCgram();
-        SeedVisibleRoomFxPalette(cgram);
-        var actualSession = CreateRetailFxSession(bus);
-        var actual = RoomLayer3FxState.ForRoom(actualSession, cgram,
-            room.State.Fx,
+        var actual = RoomFxOverlayState.ForRoom(room.State.Fx,
             EntryDoor(doorPointer),
-            randomNumber: 0);
+            randomNumber: 0, sounds: SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone());
         AssertEqual(expectedRecord,
             RoomFxDefinitions.SelectedRecordPointer(room.State.Fx, EntryDoor(doorPointer)),
-            $"room {room.Identity} state $8F:{room.State.Pointer:X4} entry " +
+            $"room {room.Definition.Name} state $8F:{room.State.Pointer:X4} entry " +
             $"$83:{doorPointer:X4} record selection");
         AssertEqual(expectedType, actual.Type,
-            $"room {room.Identity} state $8F:{room.State.Pointer:X4} entry " +
+            $"room {room.Definition.Name} state $8F:{room.State.Pointer:X4} entry " +
             $"$83:{doorPointer:X4} FX type");
-        AssertEqual(expectedBase, actual.BaseY.Whole,
-            $"room {room.Identity} state $8F:{room.State.Pointer:X4} entry " +
-            $"$83:{doorPointer:X4} FX base Y");
-        AssertEqual(expectedTarget, actual.TargetSurface.Y,
-            $"room {room.Identity} state $8F:{room.State.Pointer:X4} entry " +
-            $"$83:{doorPointer:X4} FX target Y");
-        AssertEqual(expectedVelocity, actual.YVelocity.RawValue,
-            $"room {room.Identity} state $8F:{room.State.Pointer:X4} entry " +
+        // The cartridge word of a typed surface or target (#1546): the typed line, or the word a record naming none holds.
+        // A room with no effect record has no liquid surface or target at all (#1987).
+        if (expectedRecord == 0)
+        {
+            AssertTrue(actual.BaseY is null && actual.TargetSurface is null,
+                $"room {room.Definition.Name} state $8F:{room.State.Pointer:X4} entry $83:{doorPointer:X4} has no FX surface or target");
+        }
+        else
+        {
+            AssertEqual(expectedBase, RoomFxRecordEncoding.SurfaceWord(actual.BaseY?.Whole),
+                $"room {room.Definition.Name} state $8F:{room.State.Pointer:X4} entry " +
+                $"$83:{doorPointer:X4} FX base Y");
+            AssertEqual(expectedTarget, RoomFxRecordEncoding.SurfaceWord(actual.TargetSurface),
+                $"room {room.Definition.Name} state $8F:{room.State.Pointer:X4} entry " +
+                $"$83:{doorPointer:X4} FX target Y");
+        }
+        AssertEqual(expectedVelocity, actual.LiquidLevelSpeed.RawValue,
+            $"room {room.Definition.Name} state $8F:{room.State.Pointer:X4} entry " +
             $"$83:{doorPointer:X4} FX velocity");
 
         bool liquid = expectedType is RoomFxType.Water or RoomFxType.Lava or RoomFxType.Acid;
         // The audit report prints the record's liquid-options byte as the cartridge stores it.
-        ushort liquidOptions = actual.LiquidOptions.ToNativeWord();
+        ushort liquidOptions = expectedRecord == 0
+            ? (ushort)0
+            : ReadRetailFxRecordByte(
+                bus,
+                expectedRecord,
+                RoomFxRomDataRecordTooling.LiquidOptionsOffset);
         RetailLiquidClassification classification = !liquid
             ? expectedType == RoomFxType.None
                 ? RetailLiquidClassification.None
@@ -310,7 +318,7 @@ internal static class RoomFxRetailInventoryVerification
             expectedType,
             actual.Type,
             expectedBase,
-            actual.BaseY.Whole,
+            RoomFxRecordEncoding.SurfaceWord(actual.BaseY?.Whole),
             expectedTarget,
             expectedVelocity,
             liquidOptions,
@@ -318,24 +326,21 @@ internal static class RoomFxRetailInventoryVerification
         if (!liquid)
             return audit;
 
+        // Only a liquid path draws its layer, so only a liquid path builds the VRAM and colours it is drawn from (#1532).
+        var vram = new SnesVram();
+        var cgram = new RgbColor[SnesCgram.ColorCount];
+        SeedVisibleRoomFxPalette(cgram);
         if (unchecked((short)expectedBase) < 0)
         {
             actual.PrimeViewport(new Position16<RoomPixels>(0, 0));
-            actual.Step(BgArtworkFixtures.For(vram), new RoomLayer3FxFrame { Camera = new Position16<RoomPixels>(0, 0), TimeIsFrozen = false, MainGameLoopCarry = true });
-            RoomLayer3FxRenderSnapshot hiddenSnapshot = actual.CaptureForDisplay()
+            actual.Step(new ArtworkFrameSelections(), new RoomFxOverlayFrame { Camera = new Position16<RoomPixels>(0, 0), TimeIsFrozen = false });
+            RoomFxOverlayRenderSnapshot hiddenSnapshot = actual.CaptureForDisplay()
                 ?? throw new InvalidDataException(
-                    $"Room {room.Identity} negative liquid record $83:{expectedRecord:X4} " +
+                    $"Room {room.Definition.Name} negative liquid record $83:{expectedRecord:X4} " +
                     "published no render snapshot.");
-            Layer3PlaneFixtures.WriteEffectPlane(vram, actual);
-            var hiddenFrame = new Rgba32[
-                SnesGameplayFrameRenderer.Width * SnesGameplayFrameRenderer.Height];
-            SnesGameplayFrameRendererConstants.ApplyRoomLayer3FxColorMath(
-                hiddenFrame,
-                vram,
-                cgram,
-                hiddenSnapshot);
-            AssertTrue(hiddenFrame.All(pixel => pixel == default),
-                $"room {room.Identity} state $8F:{room.State.Pointer:X4} entry " +
+            RgbaPixel[] hiddenFrame = frames.Render(vram, cgram, hiddenSnapshot, EffectPlane(actual));
+            AssertTrue(hiddenFrame.SequenceEqual(SeededBackdrop.Value),
+                $"room {room.Definition.Name} state $8F:{room.State.Pointer:X4} entry " +
                 $"$83:{doorPointer:X4} negative liquid surface is visually absent");
             return audit;
         }
@@ -347,24 +352,21 @@ internal static class RoomFxRetailInventoryVerification
             ? unchecked((ushort)(expectedBase - RetailRoomFxDefinitions.AuditSurfaceScreenY))
             : (ushort)0;
         actual.PrimeViewport(new Position16<RoomPixels>(0, cameraY));
-        actual.Step(BgArtworkFixtures.For(vram), new RoomLayer3FxFrame { Camera = new Position16<RoomPixels>(0, cameraY), TimeIsFrozen = false, MainGameLoopCarry = true });
+        var liquidFrames = new ArtworkFrameSelections();
+        actual.Step(liquidFrames, new RoomFxOverlayFrame { Camera = new Position16<RoomPixels>(0, cameraY), TimeIsFrozen = false });
+        // The liquid's frames are selected, and BG3's pictures show the selected frame: the render reads it where the cartridge copies it.
+        if (BlockAnimationLoops.OnEffectOverlay(expectedType) is { } liquidTiles)
+            AnimatedTileFrameArtwork.ShowIn(vram, liquidFrames, AnimatedTiles, liquidTiles);
 
         if (expectedType is RoomFxType.Lava or RoomFxType.Acid)
         {
-            RoomLayer3FxRenderSnapshot visibleSnapshot = actual.CaptureForDisplay()
+            RoomFxOverlayRenderSnapshot visibleSnapshot = actual.CaptureForDisplay()
                 ?? throw new InvalidDataException(
-                    $"Room {room.Identity} visible liquid record $83:{expectedRecord:X4} " +
+                    $"Room {room.Definition.Name} visible liquid record $83:{expectedRecord:X4} " +
                     "published no render snapshot.");
-            Layer3PlaneFixtures.WriteEffectPlane(vram, actual);
-            var visibleFrame = new Rgba32[
-                SnesGameplayFrameRenderer.Width * SnesGameplayFrameRenderer.Height];
-            SnesGameplayFrameRendererConstants.ApplyRoomLayer3FxColorMath(
-                visibleFrame,
-                vram,
-                cgram,
-                visibleSnapshot);
-            AssertTrue(visibleFrame.Any(pixel => pixel != default),
-                $"room {room.Identity} state $8F:{room.State.Pointer:X4} entry " +
+            RgbaPixel[] visibleFrame = frames.Render(vram, cgram, visibleSnapshot, EffectPlane(actual));
+            AssertTrue(!visibleFrame.SequenceEqual(SeededBackdrop.Value),
+                $"room {room.Definition.Name} state $8F:{room.State.Pointer:X4} entry " +
                 $"$83:{doorPointer:X4} visibly composes {expectedType}");
         }
 
@@ -372,31 +374,31 @@ internal static class RoomFxRetailInventoryVerification
     }
 
     /// <summary>Checks the native animated-tile headers used by water, lava, and other room-FX objects.</summary>
-    private static void VerifyRetailRoomFxAnimatedTileHeaders(SuperMetroidAddressSpace bus)
+    private static void VerifyRetailRoomFxBlockAnimationHeaders(CartridgeImportAddressSpace bus)
     {
-        Suite(nameof(VerifyRetailRoomFxAnimatedTileHeader), () => VerifyRetailRoomFxAnimatedTileHeader(
+        Suite(nameof(VerifyRetailRoomFxBlockAnimationHeader), () => VerifyRetailRoomFxBlockAnimationHeader(
             bus,
-            (ushort)AnimatedTileObject.Lava,
-            RoomFxRomData.Layer3AnimatedTiles.LavaFirstInstruction,
-            RoomFxRomData.Layer3AnimatedTiles.LiquidFrameByteCount,
-            RoomFxRomData.Layer3AnimatedTiles.LiquidDestinationWord,
-            RoomFxRomData.Layer3AnimatedTiles.LavaFirstFrame,
+            FxNativeWords.AnimatedTileObjects.Word(BlockAnimation.Lava),
+            RoomFxNativeSources.LavaFirstInstruction,
+            RoomFxBlockAnimationLoops.Require(BlockAnimation.Lava).PictureByteCount,
+            AnimatedTileVramDestinations.WordOf(BlockAnimation.Lava),
+            RoomFxNativeSources.LavaFirstFrame,
             "lava"));
-        Suite(nameof(VerifyRetailRoomFxAnimatedTileHeader), () => VerifyRetailRoomFxAnimatedTileHeader(
+        Suite(nameof(VerifyRetailRoomFxBlockAnimationHeader), () => VerifyRetailRoomFxBlockAnimationHeader(
             bus,
-            (ushort)AnimatedTileObject.Acid,
-            RoomFxRomData.Layer3AnimatedTiles.AcidFirstInstruction,
-            RoomFxRomData.Layer3AnimatedTiles.LiquidFrameByteCount,
-            RoomFxRomData.Layer3AnimatedTiles.LiquidDestinationWord,
-            RoomFxRomData.Layer3AnimatedTiles.AcidFirstFrame,
+            FxNativeWords.AnimatedTileObjects.Word(BlockAnimation.Acid),
+            RoomFxNativeSources.AcidFirstInstruction,
+            RoomFxBlockAnimationLoops.Require(BlockAnimation.Lava).PictureByteCount,
+            AnimatedTileVramDestinations.WordOf(BlockAnimation.Lava),
+            RoomFxNativeSources.AcidFirstFrame,
             "acid"));
-        Suite(nameof(VerifyRetailRoomFxAnimatedTileHeader), () => VerifyRetailRoomFxAnimatedTileHeader(
+        Suite(nameof(VerifyRetailRoomFxBlockAnimationHeader), () => VerifyRetailRoomFxBlockAnimationHeader(
             bus,
-            (ushort)AnimatedTileObject.Rain,
-            RoomFxRomData.Layer3AnimatedTiles.RainFirstInstruction,
-            RoomFxRomData.Layer3AnimatedTiles.RainFrameByteCount,
-            RoomFxRomData.Layer3AnimatedTiles.RainDestinationWord,
-            RoomFxRomData.Layer3AnimatedTiles.RainFirstFrame,
+            FxNativeWords.AnimatedTileObjects.Word(BlockAnimation.Rain),
+            RoomFxNativeSources.RainFirstInstruction,
+            RoomFxBlockAnimationLoops.Require(BlockAnimation.Rain).PictureByteCount,
+            AnimatedTileVramDestinations.WordOf(BlockAnimation.Rain),
+            RoomFxNativeSources.RainFirstFrame,
             "rain"));
     }
 
@@ -405,133 +407,248 @@ internal static class RoomFxRetailInventoryVerification
     /// bank-$87 animation. The body alone is insufficient: the first source row begins one
     /// tile above the liquid coordinate and must remain visible as the bubbling boundary.
     /// </summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
     private static void VerifyRetailLavaSurface(
-        SuperMetroidAddressSpace bus,
+        CartridgeImportAddressSpace bus,
         IReadOnlyList<RetailFxRoomState> states)
     {
-        CartridgeRoomHeader room = LoadRoomByIdentity(
+        SelectedRoom room = LoadRoomByDefinition(
             bus,
             states,
             RetailRoomFxDefinitions.VisibleLavaRoom);
-        ushort record = RoomFxDefinitions.SelectedRecordPointer(room.State.Fx, door: null);
         var vram = new SnesVram();
-        var cgram = new SnesCgram();
-        var fxSession = CreateRetailFxSession(bus);
-        var fx = RoomLayer3FxState.ForRoom(fxSession, cgram, room.State.Fx, door: null, randomNumber: 0);
+        var cgram = new RgbColor[SnesCgram.ColorCount];
+        var fx = RoomFxOverlayState.ForRoom(room.State.Fx, door: null, randomNumber: 0, sounds: SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone());
 
         // Give the three nontransparent two-bit values distinct colors so the assertion
         // observes changes in the ROM pixels, not merely a still opaque rectangle.
-        cgram.SetColor(25, Bgr555.FromWord(0x001f));
-        cgram.SetColor(26, Bgr555.FromWord(0x03e0));
-        cgram.SetColor(27, Bgr555.FromWord(0x7c00));
+        cgram[25] = RgbColor.FromWord(0x001f);
+        cgram[26] = RgbColor.FromWord(0x03e0);
+        cgram[27] = RgbColor.FromWord(0x7c00);
         ushort cameraY = unchecked((ushort)(
-            fx.BaseY.Whole - RetailRoomFxDefinitions.AuditSurfaceScreenY));
+            fx.NamedBaseY.Whole - RetailRoomFxDefinitions.AuditSurfaceScreenY));
         fx.PrimeViewport(new Position16<RoomPixels>(0, cameraY));
-        fx.Step(BgArtworkFixtures.For(vram), new RoomLayer3FxFrame { Camera = new Position16<RoomPixels>(0, cameraY), TimeIsFrozen = false, MainGameLoopCarry = true });
+        // The lava's frames are selected, and BG3's pictures show the selected frame: the render reads it where the cartridge copies it.
+        var lavaFrames = new ArtworkFrameSelections();
+        RoomFxBlockAnimationAtlas lavaArtwork = AnimatedTiles;
+        fx.Step(lavaFrames, new RoomFxOverlayFrame { Camera = new Position16<RoomPixels>(0, cameraY), TimeIsFrozen = false });
+        AnimatedTileFrameArtwork.ShowIn(vram, lavaFrames, lavaArtwork, BlockAnimation.Lava);
 
-        RoomLayer3FxRenderSnapshot firstSnapshot = fx.CaptureForDisplay()
+        RoomFxOverlayRenderSnapshot firstSnapshot = fx.CaptureForDisplay()
             ?? throw new InvalidDataException("Business Center lava published no render snapshot.");
         // The BG3 plane the room shows under a blank HUD: the lava page its effect chose (#1348).
-        Layer3Plane plane = Layer3Plane.Compose(new ushort[Layer3Plane.HudRows * Layer3Plane.Columns], fx.EffectPageWords());
-        Rgba32[] first = RenderRoomFx(vram, cgram, firstSnapshot, plane);
-        int surfaceFirstRow = firstSnapshot.WaterSurfaceScreenY -
-            (SnesPpuLayout.BackgroundTileSizePixels - 1);
-        Rgba32[] firstSurface = ReadRows(
+        ushort[] plane = EffectPlane(fx);
+        RgbaPixel[] first = RenderRoomFx(vram, cgram, firstSnapshot, plane);
+        RgbaPixel[] backdrop = RenderRoomFxBackdrop(cgram);
+        int surfaceFirstRow = firstSnapshot.NamedSurfaceScreenY -
+            (ScreenGeometry.BackgroundCellSizePixels - 1);
+        RgbaPixel[] firstSurface = ReadRows(
             first,
             surfaceFirstRow,
-            firstSnapshot.WaterSurfaceScreenY + 1);
-        AssertTrue(firstSurface.Any(pixel => pixel != default),
+            firstSnapshot.NamedSurfaceScreenY + 1);
+        AssertTrue(!firstSurface.SequenceEqual(ReadRows(backdrop, surfaceFirstRow, firstSnapshot.NamedSurfaceScreenY + 1)),
             "room $02/$01 renders the animated lava surface through its production compositor");
-        AssertTrue(ReadRows(
+        AssertTrue(!ReadRows(
                 first,
-                firstSnapshot.WaterSurfaceScreenY + 1,
-                firstSnapshot.WaterSurfaceScreenY + 9)
-            .Any(pixel => pixel != default),
+                firstSnapshot.NamedSurfaceScreenY + 1,
+                firstSnapshot.NamedSurfaceScreenY + 9)
+            .SequenceEqual(ReadRows(backdrop, firstSnapshot.NamedSurfaceScreenY + 1, firstSnapshot.NamedSurfaceScreenY + 9)),
             "room $02/$01 renders the lava body below its surface");
 
         for (int frame = 0;
              frame < RetailRoomFxDefinitions.LavaSurfaceFrameDuration;
              frame++)
         {
-            fx.Step(BgArtworkFixtures.For(vram), new RoomLayer3FxFrame { Camera = new Position16<RoomPixels>(0, cameraY), TimeIsFrozen = false, MainGameLoopCarry = true });
+            fx.Step(lavaFrames, new RoomFxOverlayFrame { Camera = new Position16<RoomPixels>(0, cameraY), TimeIsFrozen = false });
         }
-        Rgba32[] second = RenderRoomFx(
+        AnimatedTileFrameArtwork.ShowIn(vram, lavaFrames, lavaArtwork, BlockAnimation.Lava);
+        RgbaPixel[] second = RenderRoomFx(
             vram,
             cgram,
             (fx.CaptureForDisplay() ?? throw new InvalidOperationException("Verification requires fx.CaptureForDisplay().")),
             plane);
-        Rgba32[] secondSurface = ReadRows(
+        RgbaPixel[] secondSurface = ReadRows(
             second,
             surfaceFirstRow,
-            firstSnapshot.WaterSurfaceScreenY + 1);
+            firstSnapshot.NamedSurfaceScreenY + 1);
         AssertTrue(!firstSurface.SequenceEqual(secondSurface),
             "room $02/$01 lava surface advances to the next bank-$87 animation frame");
     }
 
-    /// <summary>Composes a captured BG3 FX layer with its current VRAM image and CGRAM for visible-surface comparisons.</summary>
-    private static Rgba32[] RenderRoomFx(
+    /// <summary>
+    /// The frame the display renderer draws of a captured BG3 FX layer alone over the backdrop, with its current VRAM image
+    /// and colours, for visible-surface comparisons. Its layer-3 picture is coloured as gameplay's, so the frame is a
+    /// gameplay frame whose picture groups show their standard colours.
+    /// </summary>
+    private static RgbaPixel[] RenderRoomFx(
         SnesVram vram,
-        SnesCgram cgram,
-        RoomLayer3FxRenderSnapshot snapshot,
-        Layer3Plane plane)
+        RgbColor[] cgram,
+        RoomFxOverlayRenderSnapshot snapshot,
+        ushort[] plane) =>
+        RenderRoomFx(ComposedImage(vram), cgram, snapshot, plane);
+
+    /// <summary>The VRAM image a capture of <paramref name="vram"/> shows: its bytes with what was bound over them.</summary>
+    private static byte[] ComposedImage(SnesVram vram) => BgArtworkFixtures.Composed(vram, new BgArtworkBytes());
+
+    /// <summary>
+    /// The frame the display renderer draws of a captured BG3 FX layer alone over the backdrop, from the VRAM image
+    /// <paramref name="image"/> a capture shows and <paramref name="cgram"/>'s colours.
+    /// </summary>
+    private static RgbaPixel[] RenderRoomFx(
+        byte[] image,
+        RgbColor[] cgram,
+        RoomFxOverlayRenderSnapshot snapshot,
+        ushort[] plane) =>
+        RenderRoomFx(FxOverlayFixtures.ArtworkFromPlaneWords(snapshot.Type, plane, image, cgram), cgram, snapshot);
+
+    /// <summary>
+    /// The frame the display renderer draws of a captured BG3 FX layer alone over the backdrop, showing <paramref name="artwork"/>,
+    /// the artwork painted from the layer's plane, VRAM image and <paramref name="cgram"/>'s colours.
+    /// </summary>
+    private static RgbaPixel[] RenderRoomFx(FxOverlayArtwork artwork, RgbColor[] cgram, RoomFxOverlayRenderSnapshot snapshot)
     {
-        var frame = new Rgba32[
-            SnesGameplayFrameRenderer.Width * SnesGameplayFrameRenderer.Height];
-        if (SnesGameplayFrameRenderer.CaptureRoomLayer3Fx(snapshot, plane) is { } layer)
-            SoftwareBgColorMathRenderer.Composite(frame, BgArtworkFixtures.ComposedVram(vram), cgram, layer);
-        return frame;
+        OverlayBlendLayer? layer = GameplayEffectCapture.CaptureRoomFxOverlay(FxOverlayFixtures.Overlay(snapshot, artwork));
+        return DisplayRendering.Render(new LayeredScene(FramePaint.FromNativeGameplay(cgram, []),
+            layer is null ? [] : new DisplayLayer[] { layer }, DisplayBrightness.Full));
     }
 
+    /// <summary>
+    /// The frames the entry-path audit has drawn, one per distinct input (#1532). Many entry paths select one record and
+    /// show one picture; the renderer draws the same pixels from the same snapshot, plane, VRAM image and colours, so each
+    /// distinct input is drawn once and every path that shows it compares that frame. Inputs are matched on their whole
+    /// values: the hash only narrows which drawn inputs are compared. The artwork a frame shows is painted once per distinct
+    /// effect, plane, VRAM image and colours (#1680): the paths of one effect differ in where their layer lies, not in the
+    /// artwork it shows, so they draw their frames from the one artwork painted for that effect.
+    /// </summary>
+    private sealed class EntryPathFrames
+    {
+        /// <summary>Each drawn input and its frame, by snapshot and the hash of its VRAM image.</summary>
+        private readonly Dictionary<(RoomFxOverlayRenderSnapshot Snapshot, int ImageHash), List<DrawnFrame>> drawn = [];
+
+        /// <summary>Each painted effect's artwork and the inputs it was painted from, by the hash of its VRAM image.</summary>
+        private readonly Dictionary<int, List<PaintedPage>> painted = [];
+
+        /// <summary>The frame <see cref="RenderRoomFx(SnesVram, RgbColor[], RoomFxOverlayRenderSnapshot, ushort[])"/> draws of these inputs.</summary>
+        internal RgbaPixel[] Render(SnesVram vram, RgbColor[] cgram, RoomFxOverlayRenderSnapshot snapshot, ushort[] plane)
+        {
+            byte[] image = ComposedImage(vram);
+            var hash = new HashCode();
+            hash.AddBytes(image);
+            int imageHash = hash.ToHashCode();
+            (RoomFxOverlayRenderSnapshot, int) key = (snapshot, imageHash);
+            if (!drawn.TryGetValue(key, out List<DrawnFrame>? candidates))
+            {
+                candidates = [];
+                drawn.Add(key, candidates);
+            }
+            foreach (DrawnFrame candidate in candidates)
+                if (candidate.Image.AsSpan().SequenceEqual(image) && candidate.Plane.AsSpan().SequenceEqual(plane) &&
+                    candidate.Colours.AsSpan().SequenceEqual(cgram))
+                    return candidate.Frame;
+            RgbaPixel[] frame = RenderRoomFx(ArtworkOf(snapshot.Type, image, imageHash, plane, cgram), cgram, snapshot);
+            candidates.Add(new DrawnFrame(image, [.. plane], [.. cgram], frame));
+            return frame;
+        }
+
+        /// <summary>The artwork of <paramref name="type"/> painted from <paramref name="plane"/>, <paramref name="image"/> and <paramref name="cgram"/>, painted on its first use.</summary>
+        private FxOverlayArtwork ArtworkOf(RoomFxType type, byte[] image, int imageHash, ushort[] plane, RgbColor[] cgram)
+        {
+            if (!painted.TryGetValue(imageHash, out List<PaintedPage>? pages))
+            {
+                pages = [];
+                painted.Add(imageHash, pages);
+            }
+            foreach (PaintedPage candidate in pages)
+                if (candidate.Type == type && candidate.Image.AsSpan().SequenceEqual(image) && candidate.Plane.AsSpan().SequenceEqual(plane) &&
+                    candidate.Colours.AsSpan().SequenceEqual(cgram))
+                    return candidate.Artwork;
+            FxOverlayArtwork artwork = FxOverlayFixtures.ArtworkFromPlaneWords(type, plane, image, cgram);
+            pages.Add(new PaintedPage(type, image, [.. plane], [.. cgram], artwork));
+            return artwork;
+        }
+
+        /// <summary>One drawn input and the frame drawn of it.</summary>
+        /// <param name="Image">The VRAM image.</param>
+        /// <param name="Plane">The BG3 plane's tile words.</param>
+        /// <param name="Colours">The colours.</param>
+        /// <param name="Frame">The frame drawn.</param>
+        private sealed record DrawnFrame(byte[] Image, ushort[] Plane, RgbColor[] Colours, RgbaPixel[] Frame);
+
+        /// <summary>One painted effect's artwork and the inputs it was painted from.</summary>
+        /// <param name="Type">The effect whose artwork it is.</param>
+        /// <param name="Image">The VRAM image.</param>
+        /// <param name="Plane">The BG3 plane's tile words.</param>
+        /// <param name="Colours">The colours.</param>
+        /// <param name="Artwork">The artwork painted.</param>
+        private sealed record PaintedPage(RoomFxType Type, byte[] Image, ushort[] Plane, RgbColor[] Colours, FxOverlayArtwork Artwork);
+    }
+
+    /// <summary>The frame the display renderer draws of the backdrop alone, which an absent FX layer leaves unchanged.</summary>
+    private static RgbaPixel[] RenderRoomFxBackdrop(RgbColor[] cgram) =>
+        DisplayRendering.Render(new LayeredScene(FramePaint.FromNativeGameplay(cgram, []), [], DisplayBrightness.Full));
+
+    /// <summary>
+    /// The backdrop alone under the seeded visible FX palette every entry-path audit renders over, drawn once: each audit
+    /// seeds the same colours, so each compares its frame with the same backdrop.
+    /// </summary>
+    private static readonly Lazy<RgbaPixel[]> SeededBackdrop = new(() =>
+    {
+        var cgram = new RgbColor[SnesCgram.ColorCount];
+        SeedVisibleRoomFxPalette(cgram);
+        return RenderRoomFxBackdrop(cgram);
+    });
+
+    /// <summary>
+    /// The tile words of the BG3 plane a room effect shows under a blank HUD: the page its effect chose (#1348), as the
+    /// installed pages spell it (#1466).
+    /// </summary>
+    private static ushort[] EffectPlane(RoomFxOverlayState fx) => fx.EffectPlane.WordsIn(InstalledFixtures.ImportMaps.RoomFxPages);
+
     /// <summary>Copies a vertical frame band so the audit can compare the animated liquid boundary.</summary>
-    private static Rgba32[] ReadRows(Rgba32[] frame, int firstRow, int endRow) =>
+    private static RgbaPixel[] ReadRows(RgbaPixel[] frame, int firstRow, int endRow) =>
         frame.AsSpan(
-            firstRow * SnesGameplayFrameRenderer.Width,
-            (endRow - firstRow) * SnesGameplayFrameRenderer.Width)
+            firstRow * ScreenGeometry.ScreenWidthPixels,
+            (endRow - firstRow) * ScreenGeometry.ScreenWidthPixels)
         .ToArray();
 
     /// <summary>Compares an animated FX object's instruction pointer, transfer size, destination, and first source with ROM.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for retail room-FX animated-tile object headers")]
-    private static void VerifyRetailRoomFxAnimatedTileHeader(
-        SuperMetroidAddressSpace bus,
+    private static void VerifyRetailRoomFxBlockAnimationHeader(
+        CartridgeImportAddressSpace bus,
         ushort objectPointer,
         ushort expectedInstruction,
-        ushort expectedSize,
+        int expectedSize,
         ushort expectedDestination,
         ushort expectedFirstSource,
         string name)
     {
-        int header = RoomFxRomData.Banks.AnimatedTiles | objectPointer;
-        AssertEqual(expectedInstruction, RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), header),
+        int header = RoomFxNativeSources.AnimatedTilesBank | objectPointer;
+        AssertEqual(expectedInstruction, RomDataReader.ReadWordFixedBank(bus, header),
             $"retail {name} animated-tile instruction list");
-        AssertEqual(expectedSize, RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), header + 2),
+        AssertEqual(expectedSize, RomDataReader.ReadWordFixedBank(bus, header + 2),
             $"retail {name} animated-tile frame size");
-        AssertEqual(expectedDestination, RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), header + 4),
+        AssertEqual(expectedDestination, RomDataReader.ReadWordFixedBank(bus, header + 4),
             $"retail {name} animated-tile VRAM destination");
         AssertEqual(expectedFirstSource,
             RomDataReader.ReadWordFixedBank(
-                CartridgeImportSource.Require(bus),
-                RoomFxRomData.Banks.AnimatedTiles | expectedInstruction + 2),
+                bus,
+                RoomFxNativeSources.AnimatedTilesBank | expectedInstruction + 2),
             $"retail {name} animated-tile first source frame");
     }
 
     /// <summary>Reads a native FX byte directly from the import-only cartridge source.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for one byte field of a retail room-FX record")]
-    private static byte ReadRetailFxRecordByte(SuperMetroidAddressSpace bus, ushort record, int fieldOffset)
+    private static byte ReadRetailFxRecordByte(CartridgeImportAddressSpace bus, ushort record, int fieldOffset)
     {
         if ((uint)fieldOffset >= RoomFxToolingRomData.Record.ByteCount)
             throw new ArgumentOutOfRangeException(nameof(fieldOffset));
-        return CartridgeImportSource.Require(bus).ReadCartridgeByte(
+        return bus.ReadCartridgeByte(
             RoomFxRomDataBanksTooling.RoomDefinitions | (record + fieldOffset));
     }
 
     /// <summary>Reads a native FX word directly from the import-only cartridge source.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for one word field of a retail room-FX record")]
-    private static ushort ReadRetailFxRecordWord(SuperMetroidAddressSpace bus, ushort record, int fieldOffset)
+    private static ushort ReadRetailFxRecordWord(CartridgeImportAddressSpace bus, ushort record, int fieldOffset)
     {
         if ((uint)fieldOffset > RoomFxToolingRomData.Record.ByteCount - sizeof(ushort))
             throw new ArgumentOutOfRangeException(nameof(fieldOffset));
-        return RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus),
+        return RomDataReader.ReadWordFixedBank(bus,
             RoomFxRomDataBanksTooling.RoomDefinitions | (record + fieldOffset));
     }
 
@@ -540,7 +657,7 @@ internal static class RoomFxRetailInventoryVerification
     /// independent expected value for every door path in the cartridge audit.
     /// </summary>
     private static ushort SelectFxRecordIndependently(
-        SuperMetroidAddressSpace bus,
+        CartridgeImportAddressSpace bus,
         ushort listPointer,
         ushort doorPointer)
     {
@@ -567,7 +684,7 @@ internal static class RoomFxRetailInventoryVerification
 
     /// <summary>Yields door identities explicitly named by a native FX record list, stopping at its terminator.</summary>
     private static IEnumerable<ushort> EnumerateSpecificFxRecordDoors(
-        SuperMetroidAddressSpace bus,
+        CartridgeImportAddressSpace bus,
         ushort listPointer)
     {
         if (listPointer == 0)
@@ -592,70 +709,69 @@ internal static class RoomFxRetailInventoryVerification
 
     /// <summary>Checks the authored timer, velocity, and target Y of a known rising-lava door path.</summary>
     private static void VerifyRetailLiquidRise(
-        SuperMetroidAddressSpace bus,
+        CartridgeImportAddressSpace bus,
         IReadOnlyList<RetailFxRoomState> states,
-        IReadOnlyList<CartridgeDoorHeader> doors,
+        IReadOnlyList<DoorDefinition> doors,
         RisingLiquidAuditDefinition definition)
     {
         RetailFxRoomState namedState = states.Single(state =>
         {
-            CartridgeRoomHeader header = SuperMetroid.TestSupport.RoomHeaderImport.CartridgeRoomHeaderImporter.Load(bus, state.RoomPointer);
-            return header.Identity == definition.Room;
+            SelectedRoom header = SuperMetroid.TestSupport.RoomHeaderImport.CartridgeRoomHeaderImporter.Load(bus, state.RoomPointer);
+            return header.Definition == definition.Room;
         });
-        CartridgeRoomHeader room = SuperMetroid.TestSupport.RoomHeaderImport.CartridgeRoomHeaderImporter.Load(bus, namedState.RoomPointer) with
+        SelectedRoom room = SuperMetroid.TestSupport.RoomHeaderImport.CartridgeRoomHeaderImporter.Load(bus, namedState.RoomPointer) with
         {
             State = SuperMetroid.AssetExtraction.Rooms.CartridgeRoomStateImporter.Load(bus, namedState.StatePointer),
         };
-        CartridgeDoorHeader door = doors.Single(candidate =>
+        DoorDefinition door = doors.Single(candidate =>
             candidate.Pointer == definition.EntryDoor);
         AssertEqual(room.Definition, door.DestinationRoom,
             $"rising-lava door $83:{door.Pointer:X4} destination");
 
         var vram = new SnesVram();
-        var cgram = new SnesCgram();
+        var cgram = new RgbColor[SnesCgram.ColorCount];
         SeedVisibleRoomFxPalette(cgram);
-        var fxSession = CreateRetailFxSession(bus);
-        var fx = RoomLayer3FxState.ForRoom(fxSession, cgram,
-            room.State.Fx,
+        var fx = RoomFxOverlayState.ForRoom(room.State.Fx,
             door,
             randomNumber: 0,
-            room: room.Definition);
-        AssertEqual(RoomFxType.Lava, fx.Type, $"room {definition.Room} rising FX type");
-        AssertEqual(definition.InitialY, fx.BaseY.Whole,
-            $"room {definition.Room} initial lava Y");
-        AssertEqual(definition.TargetY, fx.TargetSurface.Y,
-            $"room {definition.Room} target lava Y");
+            room: room.Definition, sounds: SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone());
+        AssertEqual(RoomFxType.Lava, fx.Type, $"room {definition.Room.Name} rising FX type");
+        AssertEqual(definition.InitialY, fx.NamedBaseY.Whole,
+            $"room {definition.Room.Name} initial lava Y");
+        AssertEqual(definition.TargetY, fx.NamedTargetSurface,
+            $"room {definition.Room.Name} target lava Y");
 
         ushort cameraY = door.DestinationScreen.ToRoomPixels().Y;
         fx.PrimeViewport(new Position16<RoomPixels>(0, cameraY));
         AssertTrue((fx.CaptureForDisplay() ?? throw new InvalidOperationException("Verification requires fx.CaptureForDisplay().")).WaterSurfaceScreenY >=
-                SnesGameplayFrameRenderer.Height,
-            $"room {definition.Room} entry lava begins below the viewport");
+                ScreenGeometry.ScreenHeightPixels,
+            $"room {definition.Room.Name} entry lava begins below the viewport");
 
         int movingFrames = 0;
+        var risenFrames = new ArtworkFrameSelections();
+        var system = new SharedGameState(new SuperMetroid.Core.Compatibility.SharedRandom());
         for (; movingFrames < RetailRoomFxDefinitions.MaximumRiseAuditFrames; movingFrames++)
         {
-            fx.Step(BgArtworkFixtures.For(vram), new RoomLayer3FxFrame { Camera = new Position16<RoomPixels>(0, cameraY), TimeIsFrozen = false, MainGameLoopCarry = true });
-            if (fx.YVelocity.RawValue == 0)
+            fx.RunUpdate(system, risenFrames, new RoomFxOverlayFrame { Camera = new Position16<RoomPixels>(0, cameraY), TimeIsFrozen = false });
+            if (fx.LiquidLevelSpeed.RawValue == 0)
                 break;
         }
         AssertTrue(movingFrames < RetailRoomFxDefinitions.MaximumRiseAuditFrames,
-            $"room {definition.Room} lava reaches its cartridge target");
-        AssertEqual(definition.TargetY, fx.BaseY.Whole,
-            $"room {definition.Room} lava stops at its cartridge target");
+            $"room {definition.Room.Name} lava reaches its cartridge target");
+        AssertEqual(definition.TargetY, fx.NamedBaseY.Whole,
+            $"room {definition.Room.Name} lava stops at its cartridge target");
 
-        Layer3PlaneFixtures.WriteEffectPlane(vram, fx);
-        RoomLayer3FxRenderSnapshot finalSnapshot = fx.CaptureForDisplay()
+        AnimatedTileFrameArtwork.ShowIn(vram, risenFrames, AnimatedTiles, BlockAnimation.Lava);
+        ushort[] finalPlane = EffectPlane(fx);
+        RoomFxOverlayRenderSnapshot finalSnapshot = fx.CaptureForDisplay()
             ?? throw new InvalidDataException(
-                $"Room {definition.Room} rising lava published no final snapshot.");
-        AssertTrue(finalSnapshot.WaterSurfaceScreenY is >= SnesGameplayFrameRenderer.HudHeight and
-                < SnesGameplayFrameRenderer.Height,
-            $"room {definition.Room} risen lava enters the gameplay viewport");
-        var frame = new Rgba32[
-            SnesGameplayFrameRenderer.Width * SnesGameplayFrameRenderer.Height];
-        SnesGameplayFrameRendererConstants.ApplyRoomLayer3FxColorMath(frame, vram, cgram, finalSnapshot);
-        AssertTrue(frame.Any(pixel => pixel != default),
-            $"room {definition.Room} risen lava is visibly composed");
+                $"Room {definition.Room.Name} rising lava published no final snapshot.");
+        AssertTrue(finalSnapshot.WaterSurfaceScreenY is >= ScreenGeometry.GameplayHudHeightPixels and
+                < ScreenGeometry.ScreenHeightPixels,
+            $"room {definition.Room.Name} risen lava enters the gameplay viewport");
+        RgbaPixel[] frame = RenderRoomFx(vram, cgram, finalSnapshot, finalPlane);
+        AssertTrue(!frame.SequenceEqual(RenderRoomFxBackdrop(cgram)),
+            $"room {definition.Room.Name} risen lava is visibly composed");
     }
 
     /// <summary>
@@ -663,21 +779,20 @@ internal static class RoomFxRetailInventoryVerification
     /// audiovisual outputs at the full runtime seam. This specifically guards the missing
     /// rumble and shake report rather than accepting liquid position as a proxy.
     /// </summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for the room $02/$28 earthquake displacement row")]
     private static void VerifyRetailRisingLavaFeedback(
-        SuperMetroidAddressSpace bus,
-        IReadOnlyList<CartridgeDoorHeader> doors)
+        CartridgeImportAddressSpace bus,
+        IReadOnlyList<DoorDefinition> doors)
     {
-        CartridgeDoorHeader door = doors.Single(candidate =>
+        DoorDefinition door = doors.Single(candidate =>
             candidate.Pointer == RetailRoomFxDefinitions.RisingLavaRoom28.EntryDoor);
         var runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true);
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
         runtime.LoadCartridgeRoomThroughDoorForVerification(door);
         if (runtime.Player.Samus is null)
             throw new InvalidDataException("Room $02/$28 runtime load omitted Samus.");
-        runtime.Player.Samus.Control.LockHandlers();
+        runtime.Player.Samus.Control.LockOutPlayer();
 
         int referenceSoundTimer = 0, referenceSoundIndex = 0, referenceSoundCount = 0;
         void StepAndVerifySound(int frame)
@@ -693,15 +808,15 @@ internal static class RoomFxRetailInventoryVerification
                 int[] nativeBaseTimers = [1, 3, 2, 1, 1, 2, 2, 1]; // $88:B256 interleaved timer words.
                 // ADC at $88:B245 also adds the preserved main-loop carry.
                 referenceSoundTimer = nativeBaseTimers[referenceSoundIndex++ % 8] + (sampledRandom & 3) +
-                    (runtime.System.MainGameLoopCarry ? 1 : 0);
+                    runtime.System.EarthquakeSoundDelay.ExtraFrames;
                 expectedRequests = 1;
                 referenceSoundCount++;
             }
             runtime.StepFrame(0);
             // Lava's ambient sound ($88:B421, #1269) shares the request list; this checks the
             // earthquake cadence only.
-            AssertEqual(expectedRequests, runtime.RoomLayer3Fx.SoundRequests.Count(request =>
-                    request.SoundEffect == SoundEffectLibrary2Sounds.Earthquake),
+            AssertEqual(expectedRequests, runtime.AudioRequests.SoundRequests.Count(request =>
+                    request.SoundEffect == EnemySound.Lavaquake),
                 $"room $02/$28 earthquake sound cadence frame {frame}");
         }
 
@@ -711,64 +826,68 @@ internal static class RoomFxRetailInventoryVerification
         // the rising-liquid type's BG1/BG2 X displacement words are nonzero, so every
         // accepted frame of this effect publishes a non-default delta.
         static bool Shook(RoomShakeFrameResult shake) => shake != default;
+        // The runtime's update records every system's sounds in one ordered list (#1620); the effect's are its quake and lava sounds.
+        IReadOnlyList<SoundRequest> EffectSounds() => [.. runtime.AudioRequests.SoundRequests.Where(request =>
+            request.SoundEffect == EnemySound.Lavaquake || request.SoundEffect == EnemySound.LavaBubblingBurst ||
+            request.SoundEffect == EnemySound.LavaBubblingFalling || request.SoundEffect == EnemySound.LavaBubblingRising)];
 
         runtime.StepFrame(0);
         AssertTrue(!Shook(runtime.Enemies.Earthquake.LastRoomShake), "room $02/$28 callback install pass does not shake");
-        AssertEqual(0, runtime.RoomLayer3Fx.SoundRequests.Count, "room $02/$28 callback install pass is silent");
+        AssertEqual(0, EffectSounds().Count, "room $02/$28 callback install pass is silent");
 
         StepAndVerifySound(0);
         RoomShakeFrameResult dormantShake = runtime.Enemies.Earthquake.LastRoomShake;
         AssertTrue(!Shook(dormantShake),
             "room $02/$28 dormant rise initializer does not shake one frame early");
-        AssertEqual(0, runtime.RoomLayer3Fx.SoundRequests.Count,
+        AssertEqual(0, EffectSounds().Count,
             "room $02/$28 dormant rise initializer does not sound one frame early");
 
         StepAndVerifySound(1);
         RoomShakeFrameResult firstActiveShake = runtime.Enemies.Earthquake.LastRoomShake;
-        AssertEqual(1, runtime.RoomLayer3Fx.SoundRequests.Count,
+        AssertEqual(1, EffectSounds().Count,
             "room $02/$28 first wait frame emits one earthquake sound");
-        SoundRequest sound = runtime.RoomLayer3Fx.SoundRequests[0];
-        AssertEqual(SoundEffectLibrary2Sounds.Earthquake, sound.SoundEffect,
+        SoundRequest sound = EffectSounds()[0];
+        AssertEqual(EnemySound.Lavaquake, sound.SoundEffect,
             "room $02/$28 earthquake sound identity");
-        AssertEqual(6, sound.MaximumQueued,
-            "room $02/$28 earthquake sound queue cap");
-        AssertEqual(RoomFxRomData.Earthquake.RisingLiquidType, runtime.Enemies.Earthquake.EarthquakeType,
+        AssertEqual(SoundRequestPriority.Normal, sound.Priority,
+            "room $02/$28 earthquake sound priority");
+        AssertEqual<EarthquakeShake?>(RoomEarthquakeDefinitions.RisingLiquidShake, runtime.Enemies.Earthquake.Shake,
             "room $02/$28 earthquake type");
         AssertTrue(Shook(firstActiveShake) &&
-            runtime.Enemies.Earthquake.EarthquakeType >= RoomFxRomData.Earthquake.FirstEnemyShakingType,
+            runtime.Enemies.Earthquake.Shake is { ShakesEnemies: true },
             "room $02/$28 first wait frame shakes backgrounds and enemies");
 
-        int table = RoomFxRomData.Earthquake.BgDisplacementTableAddress +
-            RoomFxRomData.Earthquake.RisingLiquidType *
-            RoomFxRomData.Earthquake.BytesPerType;
-        AssertEqual(unchecked((short)RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), table)),
-            firstActiveShake.Bg1.X, "room $02/$28 first shake BG1 X");
-        AssertEqual(unchecked((short)RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), table + 2)),
-            firstActiveShake.Bg1.Y, "room $02/$28 first shake BG1 Y");
-        AssertEqual(unchecked((short)RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), table + 4)),
-            firstActiveShake.Bg2.X, "room $02/$28 first shake BG2 X");
-        AssertEqual(unchecked((short)RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), table + 6)),
-            firstActiveShake.Bg2.Y, "room $02/$28 first shake BG2 Y");
+        int table = RoomFxNativeSources.EarthquakeDisplacementTable +
+            NativeEarthquakeTypes.TypeOf(RoomEarthquakeDefinitions.RisingLiquidShake) *
+            RoomFxNativeSources.EarthquakeDisplacementRecordBytes;
+        AssertEqual(unchecked((short)RomDataReader.ReadWordFixedBank(bus, table)),
+            firstActiveShake.Foreground.X, "room $02/$28 first shake BG1 X");
+        AssertEqual(unchecked((short)RomDataReader.ReadWordFixedBank(bus, table + 2)),
+            firstActiveShake.Foreground.Y, "room $02/$28 first shake BG1 Y");
+        AssertEqual(unchecked((short)RomDataReader.ReadWordFixedBank(bus, table + 4)),
+            firstActiveShake.Background.X, "room $02/$28 first shake BG2 X");
+        AssertEqual(unchecked((short)RomDataReader.ReadWordFixedBank(bus, table + 6)),
+            firstActiveShake.Background.Y, "room $02/$28 first shake BG2 Y");
 
         StepAndVerifySound(2);
         RoomShakeFrameResult secondActiveShake = runtime.Enemies.Earthquake.LastRoomShake;
-        AssertEqual(unchecked((short)-firstActiveShake.Bg1.X), secondActiveShake.Bg1.X,
+        AssertEqual(unchecked((short)-firstActiveShake.Foreground.X), secondActiveShake.Foreground.X,
             "room $02/$28 alternating shake BG1 X");
-        AssertEqual(unchecked((short)-firstActiveShake.Bg1.Y), secondActiveShake.Bg1.Y,
+        AssertEqual(unchecked((short)-firstActiveShake.Foreground.Y), secondActiveShake.Foreground.Y,
             "room $02/$28 alternating shake BG1 Y");
-        AssertEqual(unchecked((short)-firstActiveShake.Bg2.X), secondActiveShake.Bg2.X,
+        AssertEqual(unchecked((short)-firstActiveShake.Background.X), secondActiveShake.Background.X,
             "room $02/$28 alternating shake BG2 X");
-        AssertEqual(unchecked((short)-firstActiveShake.Bg2.Y), secondActiveShake.Bg2.Y,
+        AssertEqual(unchecked((short)-firstActiveShake.Background.Y), secondActiveShake.Background.Y,
             "room $02/$28 alternating shake BG2 Y");
 
         int appliedFrames = 2;
-        int EarthquakeSounds() => runtime.RoomLayer3Fx.SoundRequests.Count(request =>
-            request.SoundEffect == SoundEffectLibrary2Sounds.Earthquake);
+        int EarthquakeSounds() => runtime.AudioRequests.SoundRequests.Count(request =>
+            request.SoundEffect == EnemySound.Lavaquake);
         int emittedSounds = 1 + EarthquakeSounds();
         int firstMovementFrame = -1;
         int targetFrame = -1;
         int lastShakeFrame = 2;
-        ushort initialY = runtime.RoomLayer3Fx.BaseY.Whole;
+        ushort initialY = runtime.RoomFxOverlay.NamedBaseY.Whole;
         for (int frame = 3; frame < RetailRoomFxDefinitions.MaximumRiseAuditFrames; frame++)
         {
             StepAndVerifySound(frame);
@@ -778,11 +897,11 @@ internal static class RoomFxRetailInventoryVerification
                 lastShakeFrame = frame;
             }
             emittedSounds += EarthquakeSounds();
-            if (firstMovementFrame < 0 && runtime.RoomLayer3Fx.BaseY.Whole != initialY)
+            if (firstMovementFrame < 0 && runtime.RoomFxOverlay.NamedBaseY.Whole != initialY)
                 firstMovementFrame = frame;
-            if (targetFrame < 0 && runtime.RoomLayer3Fx.YVelocity.RawValue == 0)
+            if (targetFrame < 0 && runtime.RoomFxOverlay.LiquidLevelSpeed.RawValue == 0)
                 targetFrame = frame;
-            if (targetFrame >= 0 && runtime.Enemies.Earthquake.EarthquakeTimer.IsZero)
+            if (targetFrame >= 0 && !runtime.Enemies.Earthquake.IsShaking)
                 break;
         }
 
@@ -800,93 +919,83 @@ internal static class RoomFxRetailInventoryVerification
 
     /// <summary>Advances a native tide through both waveform halves and checks its bounded surface displacement.</summary>
     private static void VerifyRetailLiquidTide(
-        SuperMetroidAddressSpace bus,
-        CartridgeRoomHeader room,
+        SelectedRoom room,
         ushort doorPointer)
     {
-        var fxSession = CreateRetailFxSession(bus);
-        RoomLayer3FxState fx;
-        var vram = new SnesVram();
-        fx = RoomLayer3FxState.ForRoom(fxSession, new SnesCgram(),
-            room.State.Fx,
+        RoomFxOverlayState fx;
+        fx = RoomFxOverlayState.ForRoom(room.State.Fx,
             EntryDoor(doorPointer),
-            randomNumber: 0);
+            randomNumber: 0, sounds: SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone());
         fx.PrimeViewport(new Position16<RoomPixels>(0, 0));
 
         int maximumAbsoluteOffset = 0;
+        var system = new SharedGameState(new SuperMetroid.Core.Compatibility.SharedRandom());
         for (int frame = 0; frame < RetailRoomFxDefinitions.TideAuditFrames; frame++)
         {
             // A fresh VRAM object is sufficient here because the assertion targets the
             // liquid position, not animation output. The production animated-tile owner
             // still executes and therefore remains covered by fail-loud dispatch.
-            fx.Step(BgArtworkFixtures.For(vram), new RoomLayer3FxFrame { Camera = Position16<RoomPixels>.Zero, TimeIsFrozen = false, MainGameLoopCarry = true });
-            int offset = unchecked((short)(fx.Surface.Y - fx.BaseY.Whole));
+            fx.RunUpdate(system, new ArtworkFrameSelections(), new RoomFxOverlayFrame { Camera = Position16<RoomPixels>.Zero, TimeIsFrozen = false });
+            int offset = unchecked((short)(fx.NamedSurface - fx.NamedBaseY.Whole));
             maximumAbsoluteOffset = Math.Max(maximumAbsoluteOffset, Math.Abs(offset));
         }
 
         int expectedMaximum =
-            (fx.LiquidOptions & RoomLiquidOptions.SmallTide) != 0
-                ? RoomFxRomData.LiquidTide.SmallTideScale
-                : RoomFxRomData.LiquidTide.LargeTideScale;
+            fx.Liquid?.Tide == LiquidTide.Small
+                ? LiquidTideDefinitions.Motions[LiquidTide.Small].PeakPixels
+                : LiquidTideDefinitions.Motions[LiquidTide.Large].PeakPixels;
         AssertTrue(maximumAbsoluteOffset > 0 && maximumAbsoluteOffset <= expectedMaximum,
-            $"room {room.Identity} state $8F:{room.State.Pointer:X4} entry " +
+            $"room {room.Definition.Name} state $8F:{room.State.Pointer:X4} entry " +
             $"$83:{doorPointer:X4} tide moves within ±{expectedMaximum} pixels");
     }
 
     /// <summary>Checks that moving from visible lava to a hidden-liquid room clears the old BG3 presentation.</summary>
     private static void VerifyRetailFxTransitionReset(
-        SuperMetroidAddressSpace bus,
+        CartridgeImportAddressSpace bus,
         IReadOnlyList<RetailFxRoomState> states)
     {
-        CartridgeRoomHeader visibleRoom = LoadRoomByIdentity(
+        SelectedRoom visibleRoom = LoadRoomByDefinition(
             bus,
             states,
             RetailRoomFxDefinitions.VisibleLavaRoom);
-        CartridgeRoomHeader hiddenRoom = LoadRoomByIdentity(
+        SelectedRoom hiddenRoom = LoadRoomByDefinition(
             bus,
             states,
             RetailRoomFxDefinitions.HiddenLavaRoom);
 
         var vram = new SnesVram();
-        var cgram = new SnesCgram();
+        var cgram = new RgbColor[SnesCgram.ColorCount];
         SeedVisibleRoomFxPalette(cgram);
-        var fxSession = CreateRetailFxSession(bus);
-        var fx = RoomLayer3FxState.ForRoom(fxSession, cgram, visibleRoom.State.Fx, door: null, randomNumber: 0);
+        var fx = RoomFxOverlayState.ForRoom(visibleRoom.State.Fx, door: null, randomNumber: 0, sounds: SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone());
         fx.PrimeViewport(new Position16<RoomPixels>(0, 0));
-        fx.Step(BgArtworkFixtures.For(vram), new RoomLayer3FxFrame { Camera = new Position16<RoomPixels>(0, 0), TimeIsFrozen = false, MainGameLoopCarry = true });
+        fx.Step(new ArtworkFrameSelections(), new RoomFxOverlayFrame { Camera = new Position16<RoomPixels>(0, 0), TimeIsFrozen = false });
         AssertEqual(RoomFxType.Lava, fx.Type, "transition source owns visible lava");
 
         // Loading a no-FX room must clear the owner even though the old tilemap and
         // animated characters remain in VRAM until another producer overwrites them.
-        fx = RoomLayer3FxState.ForRoom(fxSession, cgram, fx: null, door: null, randomNumber: 0);
+        fx = RoomFxOverlayState.ForRoom(fx: null, door: null, randomNumber: 0, sounds: SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone());
         AssertTrue(fx.CaptureForDisplay() is null,
             "transition to no-FX room clears the prior liquid snapshot");
 
         // Loading a heat-only $FFFF record retains the lava type and BG2/palette owners,
         // but the stale visible liquid plane must remain suppressed.
-        fx = RoomLayer3FxState.ForRoom(fxSession, cgram, hiddenRoom.State.Fx, door: null, randomNumber: 0);
-        Layer3PlaneFixtures.WriteEffectPlane(vram, fx);
+        fx = RoomFxOverlayState.ForRoom(hiddenRoom.State.Fx, door: null, randomNumber: 0, sounds: SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone());
+        ushort[] hiddenPlane = EffectPlane(fx);
         fx.PrimeViewport(new Position16<RoomPixels>(0, 0));
-        fx.Step(BgArtworkFixtures.For(vram), new RoomLayer3FxFrame { Camera = new Position16<RoomPixels>(0, 0), TimeIsFrozen = false, MainGameLoopCarry = true });
-        var frame = new Rgba32[
-            SnesGameplayFrameRenderer.Width * SnesGameplayFrameRenderer.Height];
-        SnesGameplayFrameRendererConstants.ApplyRoomLayer3FxColorMath(
-            frame,
-            vram,
-            cgram,
-            (fx.CaptureForDisplay() ?? throw new InvalidOperationException("Verification requires fx.CaptureForDisplay().")));
-        AssertTrue(frame.All(pixel => pixel == default),
+        fx.Step(new ArtworkFrameSelections(), new RoomFxOverlayFrame { Camera = new Position16<RoomPixels>(0, 0), TimeIsFrozen = false });
+        RgbaPixel[] frame = RenderRoomFx(vram, cgram,
+            (fx.CaptureForDisplay() ?? throw new InvalidOperationException("Verification requires fx.CaptureForDisplay().")), hiddenPlane);
+        AssertTrue(frame.SequenceEqual(RenderRoomFxBackdrop(cgram)),
             "transition to $FFFF heat FX cannot carry visible lava from the source room");
     }
 
     /// <summary>Loads the named retail room with the exact state pointer found in the FX inventory.</summary>
-    private static CartridgeRoomHeader LoadRoomByIdentity(
-        SuperMetroidAddressSpace bus,
+    private static SelectedRoom LoadRoomByDefinition(
+        CartridgeImportAddressSpace bus,
         IReadOnlyList<RetailFxRoomState> states,
-        RoomIdentity identity)
+        RoomDefinition definition)
     {
-        RetailFxRoomState state = states.First(candidate =>
-            SuperMetroid.TestSupport.RoomHeaderImport.CartridgeRoomHeaderImporter.Load(bus, candidate.RoomPointer).Identity == identity);
+        RetailFxRoomState state = states.First(candidate => candidate.RoomPointer == definition.Pointer);
         return SuperMetroid.TestSupport.RoomHeaderImport.CartridgeRoomHeaderImporter.Load(bus, state.RoomPointer) with
         {
             State = SuperMetroid.AssetExtraction.Rooms.CartridgeRoomStateImporter.Load(bus, state.StatePointer),
@@ -895,31 +1004,30 @@ internal static class RoomFxRetailInventoryVerification
 
     /// <summary>Checks reported heat-only and visible-lava rooms retain their classification on every entry path.</summary>
     private static void AssertKnownRetailLiquidExamples(
-        Dictionary<RoomIdentity, HashSet<RetailLiquidClassification>> examples)
+        Dictionary<RoomDefinition, HashSet<RetailLiquidClassification>> examples)
     {
-        foreach (RoomIdentity room in RetailRoomFxDefinitions.HiddenLavaExamples)
+        foreach (RoomDefinition room in RetailRoomFxDefinitions.HiddenLavaExamples)
         {
             AssertTrue(examples.TryGetValue(room, out HashSet<RetailLiquidClassification>? values) &&
                     values.SetEquals([RetailLiquidClassification.HiddenLavaOrAcid]),
-                $"known heat-only room {room} is classified as hidden lava on every entry path");
+                $"known heat-only room {room.Name} is classified as hidden lava on every entry path");
         }
-        foreach (RoomIdentity room in RetailRoomFxDefinitions.VisibleLavaExamples)
+        foreach (RoomDefinition room in RetailRoomFxDefinitions.VisibleLavaExamples)
         {
             AssertTrue(examples.TryGetValue(room, out HashSet<RetailLiquidClassification>? values) &&
                     values.SetEquals([RetailLiquidClassification.VisibleLavaOrAcid]),
-                $"known lava room {room} is classified as visible lava on every entry path");
+                $"known lava room {room.Name} is classified as visible lava on every entry path");
         }
     }
 
     /// <summary>Seeds nonzero BG3 colors before FX-specific blends so visibility does not depend on a room graphics set.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
-    private static void SeedVisibleRoomFxPalette(SnesCgram cgram)
+    private static void SeedVisibleRoomFxPalette(RgbColor[] cgram)
     {
         // Standard room palettes normally provide these colors before LoadFXHeader applies
         // its optional three-color blend. Seeding every two-bit BG3 palette makes the audit
         // independent of a particular graphics set without masking record-owned overrides.
         for (int color = 1; color < 32; color++)
-            cgram.SetColor(color, Bgr555.FromWord(0x7fff));
+            cgram[color] = RgbColor.FromWord(0x7fff);
     }
 
     /// <summary>Extracts a bank-$8F room and state pair from a named disassembly symbol line.</summary>
@@ -988,7 +1096,7 @@ internal static class RoomFxRetailInventoryVerification
 
     /// <summary>Known room, door, and endpoint values for a retail rising-liquid trace.</summary>
     internal readonly record struct RisingLiquidAuditDefinition(
-        RoomIdentity Room,
+        RoomDefinition Room,
         ushort EntryDoor,
         ushort InitialY,
         ushort TargetY);
@@ -998,6 +1106,9 @@ internal static class RoomFxRetailInventoryVerification
     {
         /// <summary>Developer debug room excluded by every retail-state audit.</summary>
         public const ushort DebugRoomHeader = 0xe82c;
+
+        /// <summary>The Norfair room no door list names (#1686), excluded as no room of the game.</summary>
+        public const ushort UnreferencedRoomHeader = 0xb3e1;
 
         /// <summary>Chosen screen-relative surface position for path-independent visibility.</summary>
         public const ushort AuditSurfaceScreenY = 96;
@@ -1023,46 +1134,46 @@ internal static class RoomFxRetailInventoryVerification
         /// <summary>Applied shake frames from frame one through frame 672 inclusive.</summary>
         public const int Room28ShakeFrameCount = 672;
 
-        /// <summary>Business Center, whose default record exposes lava at world Y $01B1.</summary>
-        public static RoomIdentity VisibleLavaRoom { get; } = new(AreaId.Norfair, 0x01);
+        /// <summary>Cathedral, whose default record exposes lava at world Y $01B1.</summary>
+        public static RoomDefinition VisibleLavaRoom { get; } = RoomDefinitions.Cathedral;
 
-        /// <summary>Bubble Mountain, whose $FFFF surface intentionally hides lava BG3.</summary>
-        public static RoomIdentity HiddenLavaRoom { get; } = new(AreaId.Norfair, 0x03);
+        /// <summary>Business Center, whose $FFFF surface intentionally hides lava BG3.</summary>
+        public static RoomDefinition HiddenLavaRoom { get; } = RoomDefinitions.BusinessCenter;
 
         /// <summary>Known false-positive rooms from issue #272.</summary>
-        public static IReadOnlySet<RoomIdentity> HiddenLavaExamples { get; } =
-            new HashSet<RoomIdentity>
+        public static IReadOnlySet<RoomDefinition> HiddenLavaExamples { get; } =
+            new HashSet<RoomDefinition>
             {
-                new(AreaId.Norfair, 0x03),
-                new(AreaId.Norfair, 0x1a),
-                new(AreaId.Norfair, 0x24),
+                RoomDefinitions.BusinessCenter,
+                RoomDefinitions.BubbleMountain,
+                RoomDefinitions.PurpleShaft,
             };
 
         /// <summary>Known missing-lava rooms from issue #275.</summary>
-        public static IReadOnlySet<RoomIdentity> VisibleLavaExamples { get; } =
-            new HashSet<RoomIdentity>
+        public static IReadOnlySet<RoomDefinition> VisibleLavaExamples { get; } =
+            new HashSet<RoomDefinition>
             {
-                new(AreaId.Norfair, 0x21),
-                new(AreaId.Norfair, 0x28),
+                RoomDefinitions.Volcano,
+                RoomDefinitions.RisingTide,
             };
 
         /// <summary>All user-reported rooms whose classifications must be retained.</summary>
-        public static HashSet<RoomIdentity> KnownExampleRooms { get; } =
-            new HashSet<RoomIdentity>(HiddenLavaExamples.Concat(VisibleLavaExamples));
+        public static HashSet<RoomDefinition> KnownExampleRooms { get; } =
+            new HashSet<RoomDefinition>(HiddenLavaExamples.Concat(VisibleLavaExamples));
 
         /// <summary>
-        /// Room $02/$21 entered through door $83:9672: lava starts at $02E0 and rises to
+        /// Volcano entered through door $83:9672: lava starts at $02E0 and rises to
         /// $0260 after timer $40 using velocity $FFF6.
         /// </summary>
         public static RisingLiquidAuditDefinition RisingLavaRoom21 { get; } =
-            new(new RoomIdentity(AreaId.Norfair, 0x21), 0x9672, 0x02e0, 0x0260);
+            new(RoomDefinitions.Volcano, 0x9672, 0x02e0, 0x0260);
 
         /// <summary>
-        /// Room $02/$28 entered through door $83:929A: lava starts at $0108 and rises to
+        /// Rising Tide entered through door $83:929A: lava starts at $0108 and rises to
         /// $00C0 after timer $40 using velocity $FFE0.
         /// </summary>
         public static RisingLiquidAuditDefinition RisingLavaRoom28 { get; } =
-            new(new RoomIdentity(AreaId.Norfair, 0x28), 0x929a, 0x0108, 0x00c0);
+            new(RoomDefinitions.RisingTide, 0x929a, 0x0108, 0x00c0);
     }
 
     /// <summary>Runs the full named-state and physical-door FX inventory verification command.</summary>

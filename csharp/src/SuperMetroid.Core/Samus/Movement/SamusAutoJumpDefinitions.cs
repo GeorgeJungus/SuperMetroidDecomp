@@ -1,8 +1,8 @@
 namespace SuperMetroid.Core.Samus.Movement;
 
-/// <summary>Cartridge predicates belonging to the one-shot auto-jump input handler.</summary>
+/// <summary>How long a pending auto-jump still reads as a fresh Jump press.</summary>
 public static class SamusAutoJumpDefinitions
 {
-    /// <summary>$90:E926 compares nonzero $0AF4 against nine using signed 16-bit subtraction.</summary>
-    public const ushort TimerComparisonLimit = 9;
+    /// <summary>The held updates below which a pending auto-jump still reads as a fresh Jump press.</summary>
+    public const int TimerComparisonLimit = 9;
 }

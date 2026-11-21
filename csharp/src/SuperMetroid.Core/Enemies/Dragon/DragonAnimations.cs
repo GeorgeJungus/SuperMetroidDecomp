@@ -1,73 +1,66 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using K = SuperMetroid.Core.Enemies.Dragon.DragonCueKind;
-using P = SuperMetroid.Core.Enemies.Dragon.DragonProgram;
+using P = SuperMetroid.Core.Enemies.Dragon.DragonSegment;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Dragon;
 
 /// <summary>
-/// Dragon's idle, wing and attack animations as typed programs (#641), in place of their bank-$A2 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="DragonFrame"/> pose and each callback becomes a <see cref="DragonCue"/> with its typed operands.
+/// Dragon's idle, wing and attack animations (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and each cue is a <see cref="DragonCue"/> naming what it does.
 /// </summary>
 internal static class DragonAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<DragonProgram, DragonFrame, DragonCue> Programs { get; } = new(
-        new Dictionary<DragonProgram, AnimationProgramStep<DragonProgram, DragonFrame, DragonCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<DragonSegment, EnemyFrameId, DragonCue> Segments { get; } = new(
+        new Dictionary<DragonSegment, AnimationBeat<EnemyFrameId, DragonCue>[]>
     {
-        [P.IdleFacingLeft] =
-        [
-            Show(0, 1),
-            Hold,
-        ],
+        [P.IdleFacingLeft] = [Hold(EnemyFrameId.DragonBodyFacingLeft)],
         [P.WingsFacingLeft] =
         [
-            Show(4, 5),
-            Show(5, 5),
-            GoTo(P.WingsFacingLeft),
+            Show(EnemyFrameId.DragonWingFacingLeftRaised, 5),
+            Show(EnemyFrameId.DragonWingFacingLeftLowered, 5),
         ],
-        [P.IdleFacingRight] =
-        [
-            Show(6, 1),
-            Hold,
-        ],
+        [P.IdleFacingRight] = [Hold(EnemyFrameId.DragonBodyFacingRight)],
         [P.WingsFacingRight] =
         [
-            Show(10, 5),
-            Show(11, 5),
-            GoTo(P.WingsFacingRight),
+            Show(EnemyFrameId.DragonWingFacingRightRaised, 5),
+            Show(EnemyFrameId.DragonWingFacingRightLowered, 5),
         ],
         [P.AttackingFacingLeft] =
         [
-            Show(1, 32),
-            Show(2, 3),
-            Show(3, 7),
-            Show(2, 3),
-            Show(1, 1),
+            Show(EnemyFrameId.DragonSpittingFacingLeftHeadBack, 32),
+            Show(EnemyFrameId.DragonSpittingFacingLeftHeadRaised, 3),
+            Show(EnemyFrameId.DragonSpittingFacingLeftHeadForward, 7),
+            Show(EnemyFrameId.DragonSpittingFacingLeftHeadRaised, 3),
+            Show(EnemyFrameId.DragonSpittingFacingLeftHeadBack, 1),
             Cue(new(K.FinishAttack)),
-            Hold,
         ],
         [P.AttackingFacingRight] =
         [
-            Show(7, 32),
-            Show(8, 3),
-            Show(9, 7),
-            Show(8, 3),
-            Show(7, 1),
+            Show(EnemyFrameId.DragonSpittingFacingRightHeadBack, 32),
+            Show(EnemyFrameId.DragonSpittingFacingRightHeadRaised, 3),
+            Show(EnemyFrameId.DragonSpittingFacingRightHeadForward, 7),
+            Show(EnemyFrameId.DragonSpittingFacingRightHeadRaised, 3),
+            Show(EnemyFrameId.DragonSpittingFacingRightHeadBack, 1),
             Cue(new(K.FinishAttack)),
-            Hold,
         ],
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<DragonProgram, DragonFrame, DragonCue> Show(int pose, int duration) => AnimationProgramStep<DragonProgram, DragonFrame, DragonCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    private static Dictionary<DragonSegment, Animation<DragonSegment>> StartingAt { get; } = Segments.Starts(Segments.EachEnding(AnimationEnd.Holds,
+        P.IdleFacingLeft, P.IdleFacingRight, P.AttackingFacingLeft, P.AttackingFacingRight),
+        P.WingsFacingLeft, P.WingsFacingRight);
+
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<DragonSegment> StartingWith(DragonSegment segment) => StartingAt[segment];
+
+    /// <summary>A still picture (#2275): <paramref name="frame"/>, held from the update it shows.</summary>
+    private static AnimationBeat<EnemyFrameId, DragonCue> Hold(EnemyFrameId frame) => new AnimationBeat<EnemyFrameId, DragonCue>.HeldFrame(frame);
+
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, DragonCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, DragonCue>.Frame(frame, duration);
 
     /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<DragonProgram, DragonFrame, DragonCue> Cue(DragonCue cue) => AnimationProgramStep<DragonProgram, DragonFrame, DragonCue>.Publish(cue);
-
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<DragonProgram, DragonFrame, DragonCue> GoTo(DragonProgram program) => AnimationProgramStep<DragonProgram, DragonFrame, DragonCue>.GoTo(program);
-
-    /// <summary>Holds the last frame, as the native sleep does.</summary>
-    private static AnimationProgramStep<DragonProgram, DragonFrame, DragonCue> Hold => AnimationProgramStep<DragonProgram, DragonFrame, DragonCue>.Hold;
-
+    private static AnimationBeat<EnemyFrameId, DragonCue> Cue(DragonCue cue) => new AnimationBeat<EnemyFrameId, DragonCue>.Event(cue);
 }

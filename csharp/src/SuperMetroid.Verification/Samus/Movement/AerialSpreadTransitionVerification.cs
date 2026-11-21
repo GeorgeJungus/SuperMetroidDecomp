@@ -23,9 +23,8 @@ internal static class AerialSpreadTransitionVerification
             var samus = scenario.Samus;
             for (int frame = 0; frame < scenario.FrameCount; frame++)
             {
-                uint previousY = new SnesFixedPosition(samus.Position.Y.Whole, samus.Kinematics.Position.Y.Fraction).RawValue;
+                FixedCoordinate previousY = FixedCoordinate.Of(samus.Position.Y.Whole, samus.Kinematics.Position.Y.Fraction);
                 runtime.StepFrame(scenario.Input(frame));
-                AssertEqual(samus.ProjectileFlareCounter, runtime.Projectiles.Charge.FlareCounter, "aerial charge mirror");
                 if (wallRoute)
                     VerifyWallSpreadFrame(runtime, left, timingCase, scenario.Delay, frame, previousY);
                 else
@@ -40,7 +39,7 @@ internal static class AerialSpreadTransitionVerification
     /// <summary>Checks the single turnaround release window, charge retention during morph, and bomb expiry.</summary>
     private static void VerifyTurnaroundSpreadFrame(SuperMetroidRuntime runtime, bool left, int delay, int frame)
     {
-        var samus = runtime.Player.IntroducedSamus;
+        var samus = runtime.Player.Samus;
         bool releasedSpread = delay == 6 && frame >= 105;
         if (frame < 125 || delay != 6)
             AssertEqual((ushort)(releasedSpread ? 5 : 0), runtime.BombProjectiles.BombCounter,
@@ -48,17 +47,17 @@ internal static class AerialSpreadTransitionVerification
         if (frame == 259) AssertEqual(0, runtime.BombProjectiles.BombCounter, "aerial spread expires completely");
         if (delay == 6 && frame is >= 92 and <= 104)
         {
-            AssertEqual(80, samus.ProjectileFlareCounter, "airborne morph preserves earned charge while Down is held");
-            AssertEqual((ushort)(frame - 91), samus.BombSpreadChargeTimeoutCounter, "airborne hold advances after morph completes");
+            AssertEqual(80, samus.BeamCharge.UpdatesHeld, "airborne morph preserves earned charge while Down is held");
+            AssertEqual((ushort)(frame - 91), samus.BombSpreadCharge.Age, "airborne hold advances after morph completes");
         }
         if (releasedSpread)
-            AssertEqual(0, samus.ProjectileFlareCounter, "airborne spread consumes charge");
+            AssertEqual(0, samus.BeamCharge.UpdatesHeld, "airborne spread consumes charge");
     }
 
     /// <summary>Checks walljump pose, retained charge, held-Down release, and negative input controls frame by frame.</summary>
-    private static void VerifyWallSpreadFrame(SuperMetroidRuntime runtime, bool left, int timingCase, int delay, int frame, uint previousY)
+    private static void VerifyWallSpreadFrame(SuperMetroidRuntime runtime, bool left, int timingCase, int delay, int frame, FixedCoordinate previousY)
     {
-        var samus = runtime.Player.IntroducedSamus;
+        var samus = runtime.Player.Samus;
         if (frame == 89)
             AssertEqual(left ? SamusPoseId.WallJumpRightPose : SamusPoseId.WallJumpLeftPose,
                 samus.Pose, "real input must earn a walljump, including negative controls");
@@ -67,20 +66,20 @@ internal static class AerialSpreadTransitionVerification
             int morphFrame = 94 + delay;
             int releaseFrame = 115 + delay;
             if (frame >= 87 && frame < releaseFrame)
-                AssertEqual(71, samus.ProjectileFlareCounter, "walljump retains charge through released Shoot and morph");
+                AssertEqual(71, samus.BeamCharge.UpdatesHeld, "walljump retains charge through released Shoot and morph");
             if (frame >= morphFrame && frame < morphFrame + 6)
                 AssertEqual(left ? SamusPoseId.MorphingTransitionRightPose : SamusPoseId.MorphingTransitionLeftPose,
                     samus.Pose, "six-frame airborne morph follows charged walljump");
             if (frame >= morphFrame + 7 && frame < releaseFrame)
-                AssertEqual((ushort)(frame - morphFrame - 6), samus.BombSpreadChargeTimeoutCounter, "walljump spread hold cadence");
+                AssertEqual((ushort)(frame - morphFrame - 6), samus.BombSpreadCharge.Age, "walljump spread hold cadence");
             if (frame < releaseFrame)
                 AssertEqual(0, runtime.BombProjectiles.BombCounter, "Down retains the aerial spread");
             if (frame == releaseFrame)
                 AssertEqual(5, runtime.BombProjectiles.BombCounter, "Down release launches all five bombs");
             if (frame >= releaseFrame)
-                AssertEqual(0, samus.ProjectileFlareCounter, "walljump spread consumes charge");
+                AssertEqual(0, samus.BeamCharge.UpdatesHeld, "walljump spread consumes charge");
             if (delay == 41 && frame == 134)
-                AssertTrue((new SnesFixedPosition(samus.Position.Y.Whole, samus.Kinematics.Position.Y.Fraction).RawValue) > previousY,
+                AssertTrue((FixedCoordinate.Of(samus.Position.Y.Whole, samus.Kinematics.Position.Y.Fraction) - previousY).IsPositive,
                     "late success starts morph after descent has already begun, as native permits");
         }
         else
@@ -90,7 +89,7 @@ internal static class AerialSpreadTransitionVerification
                 AssertEqual(left ? SamusPoseId.NormalJumpGunExtendedRightPose : SamusPoseId.NormalJumpGunExtendedLeftPose, samus.Pose,
                     "held Shoot interrupts the newly earned walljump into normal jump");
             if (timingCase == 13 && frame == 95)
-                AssertEqual(0, samus.ProjectileFlareCounter, "intervening turn fires the retained charge instead of morphing");
+                AssertEqual(0, samus.BeamCharge.UpdatesHeld, "intervening turn fires the retained charge instead of morphing");
         }
         if (frame == 299) AssertEqual(0, runtime.BombProjectiles.BombCounter, "walljump spread expires");
     }

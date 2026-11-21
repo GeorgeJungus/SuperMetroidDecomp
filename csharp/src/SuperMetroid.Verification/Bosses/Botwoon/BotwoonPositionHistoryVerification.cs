@@ -17,15 +17,14 @@ internal static class BotwoonPositionHistoryVerification
     {
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var runtime = CreateRetailRuntimeFixture();
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.Botwoon);
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.Botwoon);
 
-        RoomEnemySlot head = runtime.Enemies.SlotTable.Slots.Single(slot =>
-            slot.EnemyDefinitionPointer == EnemyDefinitionId.Botwoon);
-        BotwoonEnemyState state = runtime.Enemies.Botwoon
-            ?? throw new InvalidOperationException("Botwoon's room did not initialize its state.");
+        RoomEnemyPlace head = runtime.Enemies.Places.InUpdateOrder.Single(place =>
+            place.Holds(EnemyDefinitionId.Botwoon));
+        BotwoonEnemyState state = head.RequireSpeciesState<BotwoonEnemyState>();
         AssertTrue(state.History.All(position => position == Position16<RoomPixels>.Zero),
             "Botwoon's position history starts as Initialise_Enemies' zeroed RAM");
         AssertTrue(state.HeadHistory.All(position => position == head.Position.Whole),
@@ -33,14 +32,14 @@ internal static class BotwoonPositionHistoryVerification
 
         // $B3:961B and $B3:96F5 are ORA #$0400 (ignore Samus collision), never $8000. The
         // dying head must leave the shot pass or a late hit interrupts its fall.
-        AssertTrue(head.Properties.HasAny(EnemyProperties.IgnoreSamusCollision) &&
-            !head.Properties.HasAny(EnemyProperties.SolidToSamus),
+        AssertTrue(head.Contact.HasAny(EnemyContact.IgnoresSamus) &&
+            !head.Contact.HasAny(EnemyContact.SolidToSamus),
             "InitAI_Botwoon hides the head from collision with property $0400");
-        head.Properties = head.Properties.Without(EnemyProperties.IgnoreSamusCollision);
+        head.Contact = head.Contact.Without(EnemyContact.IgnoresSamus);
         head.Health = 0;
-        runtime.Enemies.BotwoonBehavior.ResolveBotwoonCombatAfterCommon(head);
-        AssertTrue(head.Properties.HasAny(EnemyProperties.IgnoreSamusCollision) &&
-            !head.Properties.HasAny(EnemyProperties.SolidToSamus),
+        BotwoonBehavior.ResolveBotwoonCombatAfterCommon(head);
+        AssertTrue(head.Contact.HasAny(EnemyContact.IgnoresSamus) &&
+            !head.Contact.HasAny(EnemyContact.SolidToSamus),
             "a lethal hit makes the head intangible with property $0400");
         Console.WriteLine("Botwoon position history and collision bit: ring starts zeroed; $0400 hides the head.");
     }

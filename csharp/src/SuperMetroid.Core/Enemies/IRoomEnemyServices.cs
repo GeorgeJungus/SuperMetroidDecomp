@@ -1,35 +1,27 @@
 using SuperMetroid.Core.Enemies.Chozo;
 using SuperMetroid.Core.Progression;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Rooms.RoomObjects;
 
 namespace SuperMetroid.Core.Enemies;
 
 /// <summary>
-/// The cartridge-state services enemy AI calls during a room: the union of every child operation's
-/// service contract plus the RNG, events, boss bits and PLM presence the AI uses directly.
+/// The game-state services enemy AI calls during a room: the union of every child operation's
+/// service contract plus the RNG, events, defeated bosses and room-object presence the AI uses directly.
 /// </summary>
 public interface IRoomEnemyServices : IChozoStatueRoomServices, IMotherBrainRoomServices
 {
-    /// <summary>The cartridge RNG.</summary>
+    /// <summary>The game RNG.</summary>
     IEnemyRandomNumbers Random { get; }
 
-    /// <summary>Global event bits.</summary>
-    IGlobalEventFlags Events { get; }
+    /// <summary>The story events that have happened.</summary>
+    IStoryEvents Events { get; }
 
-    /// <summary>The current area's boss bits.</summary>
-    IAreaBossFlags Bosses { get; }
+    /// <summary>How many Zebetites have been destroyed.</summary>
+    IZebetiteProgress ZebetiteProgress { get; }
 
-    /// <summary>The active PLM population.</summary>
-    IRoomPlmPresence Plms { get; }
+    /// <summary>The current area's defeated bosses.</summary>
+    IDefeatedBossesRecorder Bosses { get; }
 
-    /// <summary>Writes tilemap words over the room's BG1 from BG1 tilemap word <paramref name="firstWord"/> onward.</summary>
-    /// <param name="firstWord">The first BG1 tilemap word written.</param>
-    /// <param name="words">The tilemap words, in tilemap order.</param>
-    void DrawBg1Overlay(int firstWord, ReadOnlySpan<ushort> words);
-
-    /// <summary>Writes tilemap words over the room's BG2 from tilemap word <paramref name="firstWord"/> (#1348).</summary>
-    void DrawBg2Overlay(int firstWord, ReadOnlySpan<ushort> words);
-
-    /// <summary>Writes tile numbers into the room's Mode 7 map from cell <paramref name="firstCell"/> (#1349).</summary>
-    void DrawMode7Map(int firstCell, ReadOnlySpan<byte> tiles);
+    /// <summary>The active room-object population.</summary>
+    IRoomObjectPresence RoomObjects { get; }
 }

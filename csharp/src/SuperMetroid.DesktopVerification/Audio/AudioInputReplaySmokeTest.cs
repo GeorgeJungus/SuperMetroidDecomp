@@ -1,10 +1,10 @@
-﻿using SuperMetroid.Core.Input;
-using System.Security.Cryptography;
 using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Input;
+using System.Security.Cryptography;
 using SuperMetroid.Core.Frontend;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
-using SuperMetroid.Core.Frontend.Recording;
+using SuperMetroid.Diagnostics.Recording;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Progression;
 
@@ -36,9 +36,9 @@ public static class AudioInputReplaySmokeTest
         if (!CryptographicOperations.FixedTimeEquals(actualRomDigest, recording.RomSha256))
             throw new InvalidDataException("Replay ROM SHA-256 does not match the recording.");
 
-        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(fullRomPath);
-        var game = new SuperMetroidGame(SuperMetroid.Core.Saves.SaveRamCodec.Decode(recording.InitialSaveRam, SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps), recording.GameOptions);
-        game.BindAudio(DesktopAccess.LoadAudioClips());
+        CartridgeImportAddressSpace bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(fullRomPath);
+        var game = SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.CreateGameWithAudio(SuperMetroid.Diagnostics.Saves.SaveRamCodec.Decode(recording.InitialSaveRam, SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps),
+            SuperMetroid.Core.Audio.GameAudioOutput.MixedFrom(DesktopAccess.LoadAudioClips()), recording.GameOptions.ToAssists());
 
         int framesExecuted = 0;
         bool projectileFired = false;
@@ -46,11 +46,11 @@ public static class AudioInputReplaySmokeTest
         bool powerBeamAcknowledged = false;
         bool firstDoorBegan = false;
         bool firstDoorCompleted = false;
-        RoomHeaderDefinition? sourceRoom = null;
-        RoomHeaderDefinition? destinationRoom = null;
-        Rgba32[]? firstSourceFrame = null;
-        Rgba32[]? lastSourceGameplayFrame = null;
-        Rgba32[]? completedDestinationFrame = null;
+        RoomDefinition? sourceRoom = null;
+        RoomDefinition? destinationRoom = null;
+        RgbaPixel[]? firstSourceFrame = null;
+        RgbaPixel[]? lastSourceGameplayFrame = null;
+        RgbaPixel[]? completedDestinationFrame = null;
 
         // Continue briefly with neutral input after the journal ends. A recording stopped
         // while state $0B was waiting cannot itself contain the later fade/scroll frames;
@@ -58,14 +58,14 @@ public static class AudioInputReplaySmokeTest
         int totalAvailableFrames = recording.ControllerInputs.Length + NeutralTailFrames;
         for (int frameIndex = 0; frameIndex < totalAvailableFrames; frameIndex++)
         {
-            SnesButton input = frameIndex < recording.ControllerInputs.Length
+            ControllerButton input = frameIndex < recording.ControllerInputs.Length
                 ? recording.InputAt(frameIndex)
-                : SnesButton.None;
+                : ControllerButton.None;
             FrontendFrame frame = game.Step(input);
-            CartridgeAudioAcknowledgements acknowledgements = game.AudioAcknowledgementsForVerification;
+            SoundAcknowledgements<SoundEffectLibrary, SoundEffectId> acknowledgements = game.AudioAcknowledgementsForVerification;
             framesExecuted++;
 
-            RoomHeaderDefinition? activeRoom = game.GameplayActiveRoom;
+            RoomDefinition? activeRoom = game.GameplayActiveRoom;
             if (sourceRoom is null && activeRoom is { } firstRoom)
                 sourceRoom = firstRoom;
             if (sourceRoom is not null &&
@@ -80,12 +80,12 @@ public static class AudioInputReplaySmokeTest
             }
 
             projectileFired |= game.GameplayLastFiredProjectileSlot is not null;
-            powerBeamCommandObserved |= game.AudioEventsForVerification.Any(audioEvent =>
+            powerBeamCommandObserved |= frame.Audio.Events.Any(audioEvent =>
                 audioEvent is AudioEvent.StartSoundEffect { SoundEffect: var started } &&
-                started == SoundEffectLibrary1Sounds.PowerBeam);
-            powerBeamAcknowledged |= acknowledgements[ApuPort.SoundLibrary1] == 0x0b;
+                started == SamusSound.UnchargedPowerBeam);
+            powerBeamAcknowledged |= acknowledgements[SoundEffectLibrary.Samus].Acknowledges(new SuperMetroid.Core.Compatibility.RequestedSound<SoundEffectId>(SamusSound.UnchargedPowerBeam));
 
-            if (game.GameState == SuperMetroidGameState.LoadingNextRoomB)
+            if (game.IsAt(DoorTransitionStep.Transitioning))
                 firstDoorBegan = true;
             if (firstDoorBegan && activeRoom is { } room && room != sourceRoom)
                 destinationRoom = room;
@@ -110,7 +110,7 @@ public static class AudioInputReplaySmokeTest
             throw new InvalidDataException(
                 $"Replay did not complete its first ordinary door: began={firstDoorBegan}, " +
                 $"source={sourceRoom?.Name}, destination={destinationRoom?.Name}, " +
-                $"state=${(ushort)game.GameState:X2} ({game.GameState}).");
+                $"state={game.GameState}.");
         }
 
         if (!string.IsNullOrWhiteSpace(captureDirectory))
@@ -148,8 +148,8 @@ public static class AudioInputReplaySmokeTest
         if (!CryptographicOperations.FixedTimeEquals(actualRomDigest, recording.RomSha256))
             throw new InvalidDataException("Replay ROM SHA-256 does not match the recording.");
 
-        var game = new SuperMetroidGame(SuperMetroid.Core.Saves.SaveRamCodec.Decode(recording.InitialSaveRam, SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps), recording.GameOptions);
-        game.BindAudio(DesktopAccess.LoadAudioClips());
+        var game = SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.CreateGameWithAudio(SuperMetroid.Diagnostics.Saves.SaveRamCodec.Decode(recording.InitialSaveRam, SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps),
+            SuperMetroid.Core.Audio.GameAudioOutput.MixedFrom(DesktopAccess.LoadAudioClips()), recording.GameOptions.ToAssists());
         for (int frameIndex = 0; frameIndex < recording.ControllerInputs.Length; frameIndex++)
         {
             try
@@ -160,7 +160,7 @@ public static class AudioInputReplaySmokeTest
             {
                 throw new InvalidDataException(
                     $"Replay with managed audio failed on recorded call {frameIndex}, " +
-                    $"state=${(ushort)game.GameState:X2}, " +
+                    $"state={game.GameState}, " +
                     $"room={game.GameplayActiveRoom?.Name}.",
                     exception);
             }
@@ -188,10 +188,10 @@ public static class AudioInputReplaySmokeTest
         if (!CryptographicOperations.FixedTimeEquals(actualRomDigest, recording.RomSha256))
             throw new InvalidDataException("Replay ROM SHA-256 does not match the recording.");
 
-        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(fullRomPath);
-        var game = new SuperMetroidGame(SuperMetroid.Core.Saves.SaveRamCodec.Decode(recording.InitialSaveRam, SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps), recording.GameOptions);
-        game.BindAudio(DesktopAccess.LoadAudioClips());
-        var samples = new short[CartridgeAudioSession.PcmSamplesPerFrame];
+        CartridgeImportAddressSpace bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(fullRomPath);
+        var game = SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.CreateGameWithAudio(SuperMetroid.Diagnostics.Saves.SaveRamCodec.Decode(recording.InitialSaveRam, SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps),
+            SuperMetroid.Core.Audio.GameAudioOutput.MixedFrom(DesktopAccess.LoadAudioClips()), recording.GameOptions.ToAssists());
+        var samples = new short[AudioSession.PcmSamplesPerFrame];
         var completed = new List<RecordedPauseAudioResult>();
         PauseAccumulator? active = null;
 
@@ -199,8 +199,7 @@ public static class AudioInputReplaySmokeTest
         for (int frameIndex = 0; frameIndex < framesToReplay; frameIndex++)
         {
             FrontendFrame frame = game.Step(recording.InputAt(frameIndex));
-            bool pauseOwned = frame.GameState is >= SuperMetroidGameState.PausingDarkening and
-                <= SuperMetroidGameState.Unpausing;
+            bool pauseOwned = frame.GameState == SuperMetroidGameState.Pause;
             game.CopyAudioFrame(samples);
 
             if (pauseOwned && active is null)
@@ -211,13 +210,13 @@ public static class AudioInputReplaySmokeTest
             }
             if (active is { } pause)
             {
-                AudioEvent[] events = [.. game.AudioEventsForVerification.Where(audioEvent => audioEvent is not AudioEvent.DriverTick)];
+                AudioEvent[] events = [.. frame.Audio.Events.Where(audioEvent => audioEvent is not AudioEvent.ClockStep)];
                 pause.AudioEvents += events.Length;
                 if (events.Length != 0)
                     pause.RecordEvents(frameIndex, frame.GameState, events);
                 if (pauseOwned)
                     pause.PauseOwnedFrames++;
-                if (frame.GameState == SuperMetroidGameState.PausedB)
+                if (game.IsAt(PauseStep.Menu))
                     pause.AddPausedFrame(samples);
 
                 if (!pauseOwned && frame.GameState == SuperMetroidGameState.MainGameplay)
@@ -291,7 +290,7 @@ public static class AudioInputReplaySmokeTest
         public RecordedPauseAudioResult Complete(int resumeFrame)
         {
             if (pausedFrames == 0)
-                throw new InvalidDataException($"Pause at recorded frame {EntryFrame} never reached PausedB.");
+                throw new InvalidDataException($"Pause at recorded frame {EntryFrame} never reached Paused.");
             return new RecordedPauseAudioResult(
                 EntryFrame,
                 resumeFrame,
@@ -306,13 +305,13 @@ public static class AudioInputReplaySmokeTest
     }
 
     /// <summary>Writes an owned diagnostic gameplay frame as a 256-by-224 PNG after ensuring replay produced it.</summary>
-    private static void WriteCapture(Rgba32[]? pixels, string directory, string fileName)
+    private static void WriteCapture(RgbaPixel[]? pixels, string directory, string fileName)
     {
         if (pixels is null)
             throw new InvalidDataException($"Replay did not produce capture '{fileName}'.");
         PngWriterTooling.WriteRgba(
             Path.Combine(directory, fileName),
-            new Extent16<ScreenPixels>(FrontendFrame.Width, FrontendFrame.Height),
+            new Extent16<ScreenPixels>(SuperMetroid.Core.Spatial.ScreenGeometry.ScreenWidthPixels, SuperMetroid.Core.Spatial.ScreenGeometry.ScreenHeightPixels),
             pixels);
     }
 }

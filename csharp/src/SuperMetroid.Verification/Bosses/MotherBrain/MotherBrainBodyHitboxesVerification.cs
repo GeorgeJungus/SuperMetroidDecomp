@@ -1,5 +1,4 @@
 using SuperMetroid.Verification.Samus.Projectiles;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Runtime;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using SuperMetroid.Core.Bosses.MotherBrain;
@@ -9,6 +8,8 @@ namespace SuperMetroid.Verification.Bosses.MotherBrain;
 
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Progression;
+using SuperMetroid.Core.Samus.Projectiles;
 
 /// <summary>Checks projectile collision with Mother Brain's extended body rectangles.</summary>
 internal static class MotherBrainBodyHitboxesVerification
@@ -18,39 +19,41 @@ internal static class MotherBrainBodyHitboxesVerification
     internal static void VerifyMotherBrainBodyHitboxes()
     {
         var runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true);
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.MotherBrain);
-        MotherBrainEnemyState state = runtime.Enemies.MotherBrainEncounter.MotherBrain
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.MotherBrain);
+        MotherBrainEnemyState state = runtime.Enemies.BossEncounters.MotherBrain
             ?? throw new InvalidOperationException("Mother Brain's room has no encounter state.");
-        RoomEnemySlot body = state.Body;
-        RoomEnemySlot head = state.Head;
-        AssertTrue(body.ExtraProperties.HasAny(EnemyExtraProperties.UsesExtendedSpritemap),
+        RoomEnemyPlace body = state.Body;
+        RoomEnemyPlace head = state.Head;
+        AssertTrue(body.CollidesByFrameHitboxes,
             "the body is an extended-spritemap enemy");
 
         // The movie's frame: walking body at ($3E,$90) on root $A174 with phase-three
         // properties $3800 (tangible); the head well clear.
         state.Form = MotherBrainForm.ThirdPhase;
-        body.Properties = EnemyPropertyWord.FromNativeWord(0x3800);
+        body.Contact = EnemyContact.BlocksPlasmaBeam;
+        body.Processing = EnemyProcessing.OffScreen | EnemyProcessing.Animates;
+        body.Presence = EnemyPresence.None;
         body.Position = body.Position.WithWhole(new(0x003e, 0x0090));
         body.SpritemapPointer = 0xa174;
         head.Position = head.Position.WithWhole(new(0x0058, 0x0021));
         head.Health = 0x8020;
-        runtime.Enemies.ProcessingWindow.PrepareEnemyProcessingList(new(0x0000, 0x0000));
-        var shot = runtime.Projectiles.Slots[0];
-        shot.Type = 0x9018; shot.Damage = 1000; shot.Direction = 7;
-        shot.Position = shot.Position.WithWhole(new(0x008e, 0x0061)); shot.Radius = new(0x1c, 8);
-        shot.Cursor = ProjectileFixtureCursors.Active; shot.InstructionTimer = NativeCountdown.Start(1);
-        runtime.Enemies.Collision.ResolveOrdinaryProjectileHits(runtime.Projectiles, runtime.BombProjectiles, runtime.Player.Samus);
-        AssertTrue((shot.Direction & 0x0010) != 0, "the beam stops on the body's arm rectangle");
+        runtime.Enemies.PrepareEnemyProcessingList(new(0x0000, 0x0000));
+        var shot = runtime.Projectiles.Shots[0];
+        shot.Occupy(SamusProjectileType.Beam(SamusBeamCombination.Plasma, charged: true), 1000); shot.HeldShot().Direction = SamusProjectileDirection.Left;
+        shot.HeldShot().Position = shot.Position.WithWhole(new(0x008e, 0x0061)); shot.HeldShot().Radius = new(0x1c, 8);
+        shot.HeldShot().Animation = ProjectileFixturePlaybacks.Active();
+        runtime.Enemies.ResolveShotsOnInteractiveEnemies(runtime.Projectiles, runtime.BombProjectiles, runtime.Room.LoadedRoom.Area, runtime.Player.Samus);
+        AssertTrue(shot.IsSpent, "the beam stops on the body's arm rectangle");
         AssertEqual(0x8020, head.Health, "a body hit is a dud and never damages the head");
 
         // Lowered clear of that rectangle (and above the torso's), the same beam passes.
-        shot.Direction = 7;
-        shot.Position = shot.Position.WithWholeY(0x0080);
-        runtime.Enemies.Collision.ResolveOrdinaryProjectileHits(runtime.Projectiles, runtime.BombProjectiles, runtime.Player.Samus);
-        AssertTrue((shot.Direction & 0x0010) == 0, "a beam clear of every body rectangle passes");
+        shot.HeldShot().FlyOn();
+        shot.HeldShot().Position = shot.Position.WithWholeY(0x0080);
+        runtime.Enemies.ResolveShotsOnInteractiveEnemies(runtime.Projectiles, runtime.BombProjectiles, runtime.Room.LoadedRoom.Area, runtime.Player.Samus);
+        AssertTrue(!shot.IsSpent, "a beam clear of every body rectangle passes");
         Console.WriteLine("Mother Brain body hitboxes: shots resolve against the body's extended frame rectangles.");
     }
 

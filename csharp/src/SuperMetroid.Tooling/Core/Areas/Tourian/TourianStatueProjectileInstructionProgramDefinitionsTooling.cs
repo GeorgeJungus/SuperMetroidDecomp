@@ -1,6 +1,6 @@
 ﻿using SuperMetroid.Tooling;
 using SuperMetroid.Core.Enemies.Projectiles;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using D = SuperMetroid.Core.Areas.Tourian.TourianStatueProjectileInstructionProgramDefinitions;
 
 namespace SuperMetroid.Core.Areas.Tourian;
@@ -75,8 +75,8 @@ internal abstract class TourianStatueProjectileInstructionProgramDefinitionsTool
         layout.Start(D.Soul);
         layout.Pose(SoulHold); layout.Pose(SoulHold); layout.Goto(D.Soul);
         layout.Pose(DecorationInitialHold);
-        layout.Word((ushort)EnemyProjectileInstruction.PreInstructionInY);
-        layout.Word(EnemyProjectilePreInstructionWords.Word(EnemyProjectilePreInstruction.TourianStatueBaseDecoration_AllowProcess));
+        layout.Word((ushort)EnemyProjectileInstruction.FrameBehaviorInY);
+        layout.Word(EnemyProjectileMotionWords.TourianStatueRevealFollowing);
         for (int actor = 0; actor < 3; actor++)
         {
             ushort loop = layout.Cursor;

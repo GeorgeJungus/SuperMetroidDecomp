@@ -1,162 +1,168 @@
-﻿using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Rooms.RoomObjects;
 
 namespace SuperMetroid.Core.Enemies.Projectiles;
 
-/// <summary>The downward gate species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>The downward gates: each gate moving down to close, closed, and rising again when woken.</summary>
+[RoomLifetime]
 internal sealed class DownwardGateBehavior
 {
-    /// <summary>Enforces that a room is loaded before gate requests are applied.</summary>
-    private readonly EnemyRoomBinding _room;
     /// <summary>Shared finite projectile pool holding moving and closed gate actors.</summary>
     private readonly EnemyProjectileEngine _projectiles;
 
-    /// <summary>Binds gate PLM requests to the current room's projectile owner.</summary>
-    internal DownwardGateBehavior(EnemyRoomBinding room, EnemyProjectileEngine projectiles)
+    /// <summary>
+    /// Each gate's own projectile, by the gate's room block (#2455): the last one spawned for it, which its wake takes on.
+    /// A room has one gate per block.
+    /// </summary>
+    private readonly Dictionary<Position16<RoomBlocks>, EnemyProjectile> _gateProjectiles = [];
+
+    /// <summary>Binds gate room-object requests to the current room's projectile owner.</summary>
+    internal DownwardGateBehavior(EnemyProjectileEngine projectiles)
     {
-        _room = room;
         _projectiles = projectiles;
     }
 
-    /// <summary>Applies one bank-$84 gate request to the shared eighteen-slot projectile pool.</summary>
+    /// <summary>Applies one gate request to the room's enemy projectiles.</summary>
     public void ApplyDownwardGateProjectileRequest(
-        DownwardGateProjectileRequest request,
-        int roomWidthInBlocks)
+        DownwardGateProjectileRequest request)
     {
-        _room.EnsureLoaded();
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(roomWidthInBlocks);
-        Ensure.AtLeastZero(request.PlmBlockIndex);
-
-        switch (request.Operation)
+        switch (request)
         {
-            case DownwardGateProjectileOperation.Spawn:
-                SpawnDownwardGateProjectile(request, roomWidthInBlocks);
+            case DownwardGateProjectileSpawn spawn:
+                SpawnDownwardGateProjectile(spawn);
                 return;
-            case DownwardGateProjectileOperation.Wake:
-                WakeDownwardGateProjectile(request.PlmBlockIndex);
+            case DownwardGateProjectileWake wake:
+                WakeDownwardGateProjectile(wake.RoomObjectBlock);
                 return;
             default:
                 throw new ArgumentOutOfRangeException(
-                    nameof(request), request.Operation, "Unknown downward gate projectile operation.");
+                    nameof(request), request, "Unknown downward gate projectile request.");
         }
     }
 
-    /// <summary>Allocates a gate actor at its PLM block and records the native byte-index association used for waking.</summary>
+    /// <summary>Allocates a gate actor at its room object's block and ties it to its gate's block for waking.</summary>
     private void SpawnDownwardGateProjectile(
-        DownwardGateProjectileRequest request,
-        int roomWidthInBlocks)
+        DownwardGateProjectileSpawn request)
     {
         RoomEnemyProjectileKind kind = request.Kind switch
         {
             DownwardGateProjectileKind.Closed => RoomEnemyProjectileKind.DownwardGateClosed,
             DownwardGateProjectileKind.Moving => RoomEnemyProjectileKind.DownwardGateMoving,
-            null => throw new InvalidDataException("Downward gate spawn requested no projectile."),
             _ => throw new InvalidDataException($"Downward gate requested undefined projectile {request.Kind}."),
         };
 
-        RoomEnemyProjectileSlot? projectile = _projectiles.AllocateEnemyProjectile();
+        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(kind, Gate, graphics: SpriteGraphics.SharedStandard);
         if (projectile is null)
-            return; // SpawnEprojInner's deliberate finite-pool failure.
+            return; // The projectile spawn's deliberate finite-pool failure.
 
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(projectile, kind, graphicsIndex: 0);
-        int blockX = request.PlmBlockIndex % roomWidthInBlocks;
-        int blockY = request.PlmBlockIndex / roomWidthInBlocks;
-        projectile.Position = projectile.Position.WithWhole(new(unchecked((ushort)(
-            blockX * DownwardGateEnemyProjectileRomData.PixelsPerRoomBlock)), unchecked((ushort)(
-            blockY * DownwardGateEnemyProjectileRomData.PixelsPerRoomBlock +
-            (kind == RoomEnemyProjectileKind.DownwardGateClosed
-                ? DownwardGateEnemyProjectileRomData.ClosedPositionOffsetPixels
-                : 0)))));
+        bool closed = request.Kind == DownwardGateProjectileKind.Closed;
+        projectile.StartAnimation(new DownwardGateProjectileAnimation(Gate, closed
+            ? DownwardGateProjectileSegment.Closed
+            : DownwardGateProjectileSegment.Moving));
+        int blockX = request.RoomObjectBlock.X;
+        int blockY = request.RoomObjectBlock.Y;
+        projectile.Position = projectile.Position.WithWhole(new(
+            blockX * RoomGridConversions.BlockPixels,
+            blockY * RoomGridConversions.BlockPixels +
+            (request.Kind == DownwardGateProjectileKind.Closed
+                ? DownwardGateDefinitions.ClosedPositionOffsetPixels
+                : 0)));
 
-        // Native eproj_E stores PLM_BlockIndices[x], whose unit is bytes. This association
-        // is later searched by $84:BBF0 when the gate needs to open again.
-        projectile.Variable0 = checked((ushort)(
-            request.PlmBlockIndex * DownwardGateEnemyProjectileRomData.NativeBytesPerRoomBlock));
+        // The gate's block ties the actor to its gate, which keeps it to wake it when the gate opens again.
+        Gate.Gates.Start(projectile, new DownwardGateState(request.RoomObjectBlock,
+            closed ? DownwardGateProjectileAnimations.ClosedStage : DownwardGateProjectileAnimations.SlidingDownStage));
+        _gateProjectiles[request.RoomObjectBlock] = projectile;
     }
 
-    /// <summary>Finds the matching gate actor from the pool's end and advances its sleeping instruction.</summary>
-    private void WakeDownwardGateProjectile(int plmBlockIndex)
+    /// <summary>Takes the gate's own projectile on to its next stage, a closed gate rising.</summary>
+    /// <exception cref="InvalidDataException">The gate's projectile has gone or now holds something else.</exception>
+    private void WakeDownwardGateProjectile(Position16<RoomBlocks> roomObjectBlock)
     {
-        ushort nativeBlockIndex = checked((ushort)(
-            plmBlockIndex * DownwardGateEnemyProjectileRomData.NativeBytesPerRoomBlock));
-        RoomEnemyProjectileSlot? projectile = null;
-        for (int index = _projectiles.EnemyProjectiles.Count - 1; index >= 0; index--)
-        {
-            RoomEnemyProjectileSlot candidate = _projectiles.EnemyProjectiles[index];
-            if (candidate.IsActive &&
-                candidate.Kind is (RoomEnemyProjectileKind.DownwardGateMoving or
-                    RoomEnemyProjectileKind.DownwardGateClosed) &&
-                candidate.Variable0 == nativeBlockIndex)
-            {
-                projectile = candidate;
-                break;
-            }
-        }
-        if (projectile is null)
+        if (!_gateProjectiles.TryGetValue(roomObjectBlock, out EnemyProjectile? projectile) ||
+            !projectile.IsActive ||
+            projectile.Kind is not (RoomEnemyProjectileKind.DownwardGateMoving or RoomEnemyProjectileKind.DownwardGateClosed) ||
+            Gate.Gates.Of(projectile).RoomObjectBlock != roomObjectBlock)
         {
             throw new InvalidDataException(
-                $"Downward gate PLM block {plmBlockIndex} has no associated bank-$86 actor.");
+                $"Downward gate room object at block {roomObjectBlock} has no associated gate projectile.");
         }
 
-        ResumeDownwardGate(projectile);
-    }
-
-    /// <summary>Ports <c>$86:E605</c>'s one-block-at-a-time signed 8.8 motion.</summary>
-    internal static void RunDownwardGateProjectileMovement(RoomEnemyProjectileSlot projectile)
-    {
-        int speedMagnitude = Math.Abs(unchecked((short)projectile.Velocity.Y.RawValue));
-        int accumulated = projectile.GeneralTimer + speedMagnitude;
-        if (accumulated >= DownwardGateEnemyProjectileRomData.OneBlockDistance)
-        {
-            // Native steps the list two bytes past its sleep, which wakes the next visual frame
-            // on this same projectile-handler pass.
-            ResumeDownwardGate(projectile);
-            accumulated = 0;
-        }
-        projectile.GeneralTimer = unchecked((ushort)accumulated);
-        projectile.Position = projectile.Position.AdvanceY(projectile.Velocity.Y.ToSixteenSixteenDelta());
+        AdvanceDownwardGateStage(Gate, projectile);
     }
 
     /// <summary>
-    /// Steps a gate past the sleep its program holds, as the native two-byte list advance with a one-update timer
-    /// does: the program resumes with the one authored after that sleep.
+    /// Moves the gate at its speed, a whole pixel an update, and shows its next place each time it has moved a block.
     /// </summary>
-    private static void ResumeDownwardGate(RoomEnemyProjectileSlot projectile)
+    private static void RunDownwardGateProjectileMovement(GateBehavior owner, EnemyProjectile projectile)
     {
-        DownwardGateProjectileProgram sleeping = projectile.Animation is DownwardGateProjectileAnimation gate
-            ? gate.Cursor.Program
-            : throw new InvalidOperationException($"A downward gate resumed without its typed program; it runs {projectile.Animation}.");
-        projectile.StartAnimation(new DownwardGateProjectileAnimation(DownwardGateProjectileAnimations.Resumption[sleeping]));
+        DownwardGateState gate = owner.Gates.Of(projectile);
+        for (int pixel = 0; pixel < projectile.Velocity.Y.MagnitudeWholePixels; pixel++)
+            gate.BlockTravel.Step();
+        if (gate.BlockTravel.IsOver)
+        {
+            // The next stage's animation shows its first frame on this same enemy-projectile pass; the travel starts again
+            // from the block, whatever the update moved past it.
+            AdvanceDownwardGateStage(owner, projectile);
+            gate.BlockTravel.Restart(RoomGridConversions.BlockPixels);
+        }
+        projectile.Position = projectile.Position.AdvanceY(projectile.Velocity.Y.ToSixteenSixteenDelta());
     }
 
-    /// <summary>Carries out one cue of the gate's programs.</summary>
-    private static void ApplyDownwardGateCue(RoomEnemyProjectileSlot projectile, DownwardGateProjectileCue cue)
+    /// <summary>Takes a gate on to the next stage of its travel, starting the animation that stage shows.</summary>
+    /// <param name="owner">The gate's behaviour, which carries out its animations' events.</param>
+    /// <param name="projectile">The gate.</param>
+    private static void AdvanceDownwardGateStage(GateBehavior owner, EnemyProjectile projectile)
+    {
+        DownwardGateState gate = owner.Gates.Of(projectile);
+        gate.Stage = DownwardGateProjectileAnimations.NextStage.TryGetValue(gate.Stage, out DownwardGateProjectileSegment next)
+            ? next
+            : throw new InvalidOperationException($"A downward gate at stage {gate.Stage} has no stage to go on to.");
+        projectile.StartAnimation(new DownwardGateProjectileAnimation(owner, gate.Stage));
+    }
+
+    /// <summary>Carries out one cue of the gate's animations.</summary>
+    private static void ApplyDownwardGateCue(GateBehavior owner, EnemyProjectile projectile, DownwardGateProjectileCue cue)
     {
         switch (cue)
         {
             case DownwardGateProjectileCue.SetYVelocity setYVelocity:
                 projectile.Velocity = projectile.Velocity.WithY(setYVelocity.YVelocity);
                 break;
-            case DownwardGateProjectileCue.SetPreInstruction setPreInstruction:
-                projectile.PreInstruction = setPreInstruction.PreInstruction;
+            case DownwardGateProjectileCue.Signal { Kind: DownwardGateProjectileCueKind.StartSliding }:
+                owner.StartMoving(projectile);
                 break;
-            case DownwardGateProjectileCue.Command { Kind: DownwardGateProjectileCueKind.ClearPreInstruction }:
-                projectile.PreInstruction = EnemyProjectilePreInstruction.RTS_868170;
+            case DownwardGateProjectileCue.Signal { Kind: DownwardGateProjectileCueKind.StopSliding }:
+                projectile.HoldStill();
                 break;
-            case DownwardGateProjectileCue.Command { Kind: DownwardGateProjectileCueKind.Delete }:
-                projectile.Clear();
+            case DownwardGateProjectileCue.Signal { Kind: DownwardGateProjectileCueKind.Delete }:
+                projectile.Delete();
                 break;
             default:
                 throw new InvalidOperationException($"Undefined {nameof(DownwardGateProjectileCueKind)} {cue}.");
         }
     }
 
-    /// <summary>Connects the bank-$86 moving-gate pre-instruction to the projectile handler table.</summary>
-    internal static void RegisterDownwardGateProjectiles(EnemyProjectileHandlerTable table)
+    /// <summary>A downward gate, moving or closed (#1760).</summary>
+    private GateBehavior Gate { get; } = new();
+
+    /// <summary>
+    /// A downward gate: it slides by its vertical velocity, down while moving and up while closed, from when its animation
+    /// starts it sliding until the animation stops it, and handles its animation's cues.
+    /// </summary>
+    internal sealed class GateBehavior() : EnemyProjectileMotionBehavior<SingleMotion>(initial: null), IEnemyProjectileCues<DownwardGateProjectileCue>
     {
-        table.RegisterCue<DownwardGateProjectileCue>((context, cue) => ApplyDownwardGateCue(context.Projectile, cue));
-        table.RegisterPreInstruction(context =>
-        {
-            RunDownwardGateProjectileMovement(context.Projectile);
-        }, EnemyProjectilePreInstruction.DownwardGateMovementPreInstruction);
+        /// <summary>Each gate's block and the stage it is at, given as the gate's room object raises it.</summary>
+        internal EnemyProjectileStates<DownwardGateState> Gates { get; } = new();
+
+        /// <summary>Starts <paramref name="projectile"/>, a gate, sliding.</summary>
+        /// <param name="projectile">A gate this behaviour is bound to.</param>
+        internal void StartMoving(EnemyProjectile projectile) => Ensure.NotNull(projectile).StartMotion(this, SingleMotion.Moving);
+
+        /// <inheritdoc/>
+        internal override void Move(EnemyProjectileMotionContext context, SingleMotion motion) =>
+            RunDownwardGateProjectileMovement(this, context.Projectile);
+
+        /// <inheritdoc/>
+        public void RunCue(EnemyProjectileCueContext context, DownwardGateProjectileCue cue) => ApplyDownwardGateCue(this, context.Projectile, cue);
     }
 }

@@ -1,14 +1,32 @@
 namespace SuperMetroid.Core.Enemies.Yard;
 
-/// <summary>Native Yard vertical launch words indexed by the player's whole horizontal displacement.</summary>
+/// <summary>Yard vertical launch speeds indexed by the player's whole horizontal displacement.</summary>
 public static class YardKickDefinitions
 {
+    /// <summary>The highest whole speed that selects its own launch; faster speeds share the last.</summary>
+    internal const int FastestKickSpeed = 15;
 
-    /// <summary>Caps only the vertical-table selector at fifteen; caller retains its original horizontal speed.</summary>
-    public static SnesSignedSixteenSixteen ForHorizontalSpeed(ushort wholeSpeed)
-    {
-        int index = Math.Min(wholeSpeed, (ushort)15);
-        ushort fraction = (index % 3) switch { 1 => 0xa000, 2 => 0x4000, _ => 0 };
-        return SnesSignedSixteenSixteen.FromParts(checked((short)(-3 - index / 3)), fraction);
-    }
+    /// <summary>
+    /// How high each whole horizontal speed kicks the shell: three pixels an update upward at rest, rising by a pixel
+    /// every third speed, with a fraction of a pixel added toward rest.
+    /// </summary>
+    internal static readonly SignedSixteenSixteen[] Kicks =
+    [
+        SignedSixteenSixteen.FromWholePixels(-3),
+        SignedSixteenSixteen.FromPixelFraction(-19, 8),
+        SignedSixteenSixteen.FromPixelFraction(-11, 4),
+        SignedSixteenSixteen.FromWholePixels(-4),
+        SignedSixteenSixteen.FromPixelFraction(-27, 8),
+        SignedSixteenSixteen.FromPixelFraction(-15, 4),
+        SignedSixteenSixteen.FromWholePixels(-5),
+        SignedSixteenSixteen.FromPixelFraction(-35, 8),
+        SignedSixteenSixteen.FromPixelFraction(-19, 4),
+        SignedSixteenSixteen.FromWholePixels(-6),
+        SignedSixteenSixteen.FromPixelFraction(-43, 8),
+        SignedSixteenSixteen.FromPixelFraction(-23, 4),
+        SignedSixteenSixteen.FromWholePixels(-7),
+        SignedSixteenSixteen.FromPixelFraction(-51, 8),
+        SignedSixteenSixteen.FromPixelFraction(-27, 4),
+        SignedSixteenSixteen.FromWholePixels(-8),
+    ];
 }

@@ -1,3 +1,4 @@
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Input;
 using static SuperMetroid.Verification.Harness.SyntheticSamusAnimationDelaysVerification;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
@@ -5,6 +6,7 @@ using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
+using SuperMetroid.AssetExtraction.Samus;
 namespace SuperMetroid.Verification.Samus.Movement;
 using SuperMetroid.Verification.Harness;
 
@@ -25,31 +27,31 @@ internal static class CrampedAerialLandingVerification
         // make their cartridge layout explicit and keep RefreshCollisionRadii on its real path.
         WritePoseDefinition(
             bus,
-            (int)SamusPoseId.SpinJumpRightPose,
+            SamusPoseNumbers.Number(SamusPoseId.SpinJumpRightPose),
             [0x08, 0x03, 0xff, 0xff, 0x00, 0x00, 0x0c, 0x00]);
         WritePoseDefinition(
             bus,
-            (int)SamusPoseId.SpinLandingRightPose,
+            SamusPoseNumbers.Number(SamusPoseId.SpinLandingRightPose),
             [0x08, 0x00, 0xff, 0x02, 0x00, 0x00, 0x15, 0x00]);
         WritePoseDefinition(
             bus,
-            (int)SamusPoseId.CrouchingRightPose,
+            SamusPoseNumbers.Number(SamusPoseId.CrouchingRightPose),
             [0x08, 0x05, 0xff, 0x02, 0x00, 0x00, 0x10, 0x00]);
         SeedSyntheticAnimationDelay(bus, SamusPoseId.CrouchingRightPose, 0xc100, 0x01);
 
         const int roomWidth = 16;
         const int roomHeight = 16;
-        var foreground = new ushort[roomWidth * roomHeight];
+        var foreground = new RoomTerrainBlock[roomWidth * roomHeight];
 
         // Room $02/$0B has shootable solid cells at (8,2) and (8,4). At captured X=$0094,
         // Samus's horizontal radius overlaps column eight, leaving exactly 32 vertical pixels
         // between the bottom of the ceiling cell and the top of the floor cell.
-        foreground[2 * roomWidth + 8] = 0xc000;
-        foreground[4 * roomWidth + 8] = 0xc000;
+        foreground[2 * roomWidth + 8] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.ShootableBlock);
+        foreground[4 * roomWidth + 8] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.ShootableBlock);
         RoomLevelData level = CreateRoom(new(roomWidth, roomHeight),
             foreground,
-            new byte[foreground.Length]);
-        var samus = new SamusState
+            new RoomBlockBehavior[foreground.Length]);
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
         {
             Pose = SamusPoseId.SpinJumpRightPose,
             Position = FixedPosition<RoomPixels>.FromWhole(new(0x0094, 0x0034)),
@@ -57,18 +59,15 @@ internal static class CrampedAerialLandingVerification
         SamusPoseMetadata.RefreshCollisionRadii(samus);
         samus.HorizontalSpeed.AccelerationMode = SamusAccelerationMode.Decelerating;
         samus.HorizontalSpeed.BaseSpeed = samus.HorizontalSpeed.BaseSpeed.WithWhole(3);
-        samus.Kinematics.YDirection = SamusVerticalDirection.Down;
-        samus.Kinematics.YSpeed = samus.Kinematics.YSpeed.WithWhole(4);
+        samus.Kinematics.VerticalVelocity = SamusVerticalVelocityConstants.Of(samus.Kinematics.VerticalVelocity.Speed.WithWhole(4), SamusVerticalDirection.Down);
 
-        bool installedLanding = SamusPoseTransitions.TryApplyAerialLanding(samus, 
+        SamusPoseTransitions.ApplyAerialLandingInRoom(samus, 
 
             level,
             wasSpinning: true,
-            controllerInput: (SnesButton.Right | SnesButton.A),
-            nmiFrameCounter: 39440);
+            controllerInput: (GameplayAction.Right | GameplayAction.Jump),
+            frameCounter: 39440, roomObjects: SamusRoomObjectFixtures.Uninstalled);
 
-        AssertTrue(!installedLanding,
-            "cramped spin landing rejects the 42-pixel landing body");
         AssertEqual(SamusPoseId.CrouchingRightPose, samus.Pose,
             "two-sided non-Morph landing collision selects native crouch fallback");
         AssertEqual(0x0030, samus.Position.Y.Whole,
@@ -88,18 +87,18 @@ internal static class CrampedAerialLandingVerification
             "rejected full landing skips collision command five");
         AssertEqual(3, samus.HorizontalSpeed.BaseSpeed.Whole,
             "cramped landing preserves horizontal speed");
-        AssertEqual(4, samus.Kinematics.YSpeed.Whole,
+        AssertEqual(4, samus.Kinematics.VerticalVelocity.Speed.Whole,
             "cramped landing preserves vertical speed");
-        AssertEqual(SamusVerticalDirection.Down, samus.Kinematics.YDirection,
+        AssertEqual(SamusVerticalDirection.Down, samus.Kinematics.VerticalVelocity.Direction,
             "cramped landing does not publish grounded direction");
 
-        WritePoseDefinition(bus, (int)SamusPoseId.ScrewAttackRightPose,
+        WritePoseDefinition(bus, SamusPoseNumbers.Number(SamusPoseId.ScrewAttackRightPose),
             [0x08, 0x03, 0xff, 0xff, 0x00, 0x00, 0x0c, 0x00]);
         samus.Pose = SamusPoseId.ScrewAttackRightPose;
         samus.Position = samus.Position.WithWholeY(0x0034);
         SamusPoseMetadata.RefreshCollisionRadii(samus);
-        SamusPoseTransitions.TryApplyAerialLanding(samus, level, true, 0, 39440);
-        AssertTrue(samus.HorizontalSpeed.NormalSuitPaletteRestoreRequested,
+        SamusPoseTransitions.ApplyAerialLandingInRoom(samus, level, true, 0, 39440, roomObjects: SamusRoomObjectFixtures.Uninstalled);
+        AssertTrue(samus.HorizontalSpeed.SuitShade.IsDue,
             "rejected landing still performs pre-command suit palette restoration");
     }
 }

@@ -1,12 +1,8 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Verification.Areas.Tourian;
 using SuperMetroid.Verification.Bosses.Torizo;
 using SuperMetroid.Tooling;
 using System.Reflection;
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using static SuperMetroid.Verification.Enemies.WorkRobots.WorkRobotInitialSelectionVerification;
-using SuperMetroid.Core.Areas.Tourian;
 using SuperMetroid.Core.Bosses.Torizo;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.AssetExtraction.Cartridge;
@@ -25,11 +21,10 @@ internal static class EnemyRomTablePointersVerification
     /// duplicate names, or pointers outside mapped cartridge space. With the private
     /// retail ROM present, this also reads both ends of representative multi-byte ranges.
     /// </summary>
-    [CpuBusBoundary("exact bus test: proves representative enemy ROM table ranges map to readable retail cartridge ROM")]
     internal static void VerifyEnemyRomTablePointerCatalog()
     {
-        // Families production reads stay nested in the catalog; oracle-only families live in
-        // test-support as flattened EnemyRomTablePointers* classes.
+        // The retail ROM oracle's tables live in test-support (#1412): production reads none of them, and the
+        // import reads the ones it needs through its own source catalogs.
         Type[] families =
         [
             .. MetadataShape.NestedTypes(typeof(EnemyRomTablePointers), BindingFlags.Public | BindingFlags.NonPublic),
@@ -60,7 +55,7 @@ internal static class EnemyRomTablePointersVerification
             return;
         }
 
-        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
+        CartridgeImportAddressSpace bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
         foreach ((int start, int byteLength) in RepresentativeEnemyRomRanges())
         {
             _ = bus.ReadCartridgeByte(start);
@@ -90,66 +85,57 @@ internal static class EnemyRomTablePointersVerification
         new RepresentativeEnemyRomRangesResult(EnemyRomTablePointersPhantoon.FirstRoundHidingTimerWords, 16),
         new RepresentativeEnemyRomRangesResult(EnemyRomTablePointers.Ridley.HealthPaletteWords, 84),
         new RepresentativeEnemyRomRangesResult(EnemyRomTablePointers.TourianStatue.StatuePaletteWords, 32),
-        new RepresentativeEnemyRomRangesResult(EnemyRomTablePointers.WorkRobot.InitialInstructionListWords, 4),
+        new RepresentativeEnemyRomRangesResult(EnemyRomTablePointers.WorkRobot.InitialAnimationScriptWords, 4),
     ];
 
-    /// <summary>Compares Golden Torizo, Work Robot, and Tourian statue selectors with cartridge words and production initializers.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for compiled enemy instruction selectors")]
+    /// <summary>Compares Golden Torizo and Work Robot selectors with cartridge words, and checks production initializers read no selector.</summary>
     private static void VerifyCompiledEnemyInstructionSelectors(
-        SuperMetroidAddressSpace rom)
+        CartridgeImportAddressSpace rom)
     {
 
-        AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord(EnemyRomTablePointersTorizo.SuperMissileInstructionPointers),
-            TorizoNativeListAddresses.ProjectileEntry(TorizoProjectileProgram.SuperMissileLeftInitial),
+        AssertEqual(rom.ReadCartridgeWord(EnemyRomTablePointersTorizo.SuperMissileInstructionPointers),
+            TorizoNativeListAddresses.ProjectileEntry(TorizoProjectileSegment.SuperMissileLeft),
             "Golden Torizo left reflected-Super list");
-        AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((EnemyRomTablePointersTorizo.SuperMissileInstructionPointers + 2)),
-            TorizoNativeListAddresses.ProjectileEntry(TorizoProjectileProgram.SuperMissileRightInitial),
+        AssertEqual(rom.ReadCartridgeWord((EnemyRomTablePointersTorizo.SuperMissileInstructionPointers + 2)),
+            TorizoNativeListAddresses.ProjectileEntry(TorizoProjectileSegment.SuperMissileRight),
             "Golden Torizo right reflected-Super list");
         Suite(nameof(VerifyWorkRobotInitialSelection), () => VerifyWorkRobotInitialSelection(rom));
-        foreach (ushort parameter in new ushort[] { 0, 2, 4 })
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((EnemyRomTablePointers.TourianStatue.InstructionListWords + parameter)),
-                NativeEnemyProgramOracle.EntryOf(TourianEntranceStatueNativeListAddresses.Entries,
-                    TourianEntranceStatueAnimationDefinitions.InitialProgram(parameter)),
-                $"Tourian entrance statue initial selector {parameter}");
-        AssertThrows<ArgumentOutOfRangeException>(
-            () => TourianEntranceStatueAnimationDefinitions.InitialProgram(1),
+        // Every Tourian entrance statue selector picks a list that deletes the statue at once (#2014); the statue's own
+        // check compares them, so only the decoding of its placements is checked here.
+        AssertThrows<InvalidDataException>(() => SuperMetroid.AssetExtraction.Enemies.SpawnWordDecodes.TourianStatueSpawnsDecorations(1),
             "Tourian statue selector rejects odd byte offsets");
 
         var guarded = NewEnemyInstructionSelectionReadGuard(rom);
         Type type = typeof(RoomEnemySystem);
         foreach (ushort parameter in new ushort[] { 0, 2, 4 })
         {
-            var system = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = InstalledFixtures.EnemyTiles, BossArtwork = InstalledFixtures.BossArtwork, AreaArtwork = InstalledFixtures.AreaArtwork };
-            system.Presentation.BindCgram(new SnesCgram());
-            var slot = new RoomEnemySlot(0, EnemySlotFixtures.Registry);
-            slot.SetSpawnParameter1(parameter);
-            slot.Bind(EnemyDefinitionId.TourianStatue, slot.Definition);
-            system.TourianEntranceStatueBehavior.InitializeTourianEntranceStatue(slot);
-            AssertEqual(
-                AnimationProgramCursor<TourianEntranceStatueProgram>.Start(TourianEntranceStatueAnimationDefinitions.InitialProgram(parameter)),
-                system.TourianEntranceStatueBehavior.Extensions[slot.SlotIndex].Program,
+            var system = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(InstalledFixtures.EnemyTiles), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, installedBosses: InstalledFixtures.BossArtwork, statueRoom: new SuperMetroid.Core.World.TourianStatueRoom(new SuperMetroid.Core.Fx.RoomLiquidSurfaceLine(216)));
+            RoomEnemyPlace place = system.Places.InUpdateOrder[0];
+            place.SetSpawnParameter1(EnemyDefinitionId.TourianStatue, parameter);
+            place.Bind(EnemyDefinitionId.TourianStatue, place.KeptDefinition);
+            EnemySystemFixtures.InitializeStatuePlacement(place);
+            AssertEqual(SuperMetroid.AssetExtraction.Enemies.SpawnWordDecodes.TourianStatueSpawnsDecorations(parameter) ? 3 : 0,
+                system.Projectiles.EnemyProjectiles.Count(projectile => projectile.IsActive),
                 $"Tourian statue production initializer {parameter} avoids selector ROM");
         }
 
         foreach (bool facingRight in new[] { false, true })
         {
-            var system = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = InstalledFixtures.EnemyTiles, BossArtwork = InstalledFixtures.BossArtwork, AreaArtwork = InstalledFixtures.AreaArtwork };
-            var torizo = new RoomEnemySlot(0, EnemySlotFixtures.Registry)
-            {
-                Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128)),
-            };
-            system.BombTorizoBehavior.BindFixtureState(torizo, facingRight ? 0x8000 : 0, isGolden: true);
-            system.BombTorizoBehavior.Attacks.SpawnGoldenTorizoSuperMissile(torizo);
-            RoomEnemyProjectileSlot projectile = system.Projectiles.EnemyProjectiles.Single(
+            var system = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(InstalledFixtures.EnemyTiles), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, installedBosses: InstalledFixtures.BossArtwork);
+            RoomEnemyPlace torizo = system.Places.InUpdateOrder[0];
+            torizo.Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128));
+            torizo.BindTorizoFixtureState(facingRight ? 0x8000 : 0, TorizoVariant.Golden);
+            system.TorizoBehavior.Attacks.SpawnGoldenTorizoSuperMissile(torizo.HeldOccupant(), torizo, torizo.RequireSpeciesState<TorizoEnemyState>());
+            EnemyProjectile projectile = system.Projectiles.EnemyProjectiles.Single(
                 candidate => candidate.IsActive);
             AssertEqual(
-                facingRight ? TorizoProjectileProgram.SuperMissileRightInitial : TorizoProjectileProgram.SuperMissileLeftInitial,
-                (projectile.Animation as TorizoProjectileAnimation)?.Cursor.Program,
+                facingRight ? TorizoProjectileSegment.SuperMissileRight : TorizoProjectileSegment.SuperMissileLeft,
+                (projectile.Animation as TorizoProjectileAnimation)?.PlayingSegment,
                 $"Golden Torizo production reflected-Super selector {facingRight} avoids ROM");
         }
 
         Console.WriteLine(
-            "  Enemy instruction selectors: nine native words and all three production initializers avoid their source tables.");
+            "  Enemy instruction selectors: six native words and all three production initializers avoid their source tables.");
     }
 
     /// <summary>Rejects runtime reads of the three instruction-selection tables replaced by compiled definitions.</summary>
@@ -157,10 +143,10 @@ internal static class EnemyRomTablePointersVerification
         new CartridgeReadGuard(source)
             .Forbid(address => address is >= EnemyRomTablePointersTorizo.SuperMissileInstructionPointers and
                     < EnemyRomTablePointersTorizo.SuperMissileInstructionPointers + 4 or
-                    >= EnemyRomTablePointersWorkRobotConstants.InitialInstructionListWords and
-                    < EnemyRomTablePointersWorkRobotConstants.InitialInstructionListWords + 8 or
-                    >= EnemyRomTablePointersTourianStatueConstants.InstructionListWords and
-                    < EnemyRomTablePointersTourianStatueConstants.InstructionListWords + 6,
+                    >= EnemyRomTablePointers.WorkRobot.InitialAnimationScriptWords and
+                    < EnemyRomTablePointers.WorkRobot.InitialAnimationScriptWords + 8 or
+                    >= EnemyRomTablePointers.TourianStatue.AnimationScriptWords and
+                    < EnemyRomTablePointers.TourianStatue.AnimationScriptWords + 6,
                 address => $"Enemy instruction selector still reads compiled ROM byte ${address:X6}.");
 
     /// <summary>Runs the enemy ROM pointer catalog check from the command dispatcher.</summary>

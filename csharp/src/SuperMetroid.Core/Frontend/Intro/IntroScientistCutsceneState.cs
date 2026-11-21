@@ -3,13 +3,31 @@ using SuperMetroid.Core.Assets;
 
 namespace SuperMetroid.Core.Frontend.Intro;
 
-/// <summary>Cartridge-scripted Ceres laboratory vignette between intro pages three and four.</summary>
+/// <summary>Scripted Ceres laboratory vignette: the Baby's delivery to the scientists or their examination of it, each between two narration pages.</summary>
 internal sealed class IntroScientistCutsceneState
 {
-    /// <summary>Delivered or examined Baby actor whose instruction list drives scene completion.</summary>
-    internal readonly IntroDiscoverySprite baby;
+    /// <summary>How one laboratory scene pans: while it has not reached its end, its page moves and the baby with it.</summary>
+    /// <param name="StillPanning">Whether the scene's page, at its scroll, has yet to reach its end.</param>
+    /// <param name="PagePan">How far the page moves each laboratory step.</param>
+    /// <param name="BabyPan">How far the baby moves on screen each laboratory step.</param>
+    private sealed record LaboratoryPan(Func<Offset16<PlanePixels>, bool> StillPanning, Offset16<PlanePixels> PagePan, Offset16<ScreenPixels> BabyPan);
 
-    /// <summary>Initializes the selected laboratory page, mirrored camera pan, and Baby actor program.</summary>
+    /// <summary>
+    /// The laboratory scenes that pan: the delivery scene moves the camera left while keeping the delivered baby fixed
+    /// relative to the laboratory subjects; the examination scene moves the second laboratory page down to its end scroll
+    /// while the examined baby rises by the same distance.
+    /// </summary>
+    private static readonly Dictionary<IntroLaboratoryScene, LaboratoryPan> ScenePans = new Dictionary<IntroLaboratoryScene, LaboratoryPan>
+    {
+        [IntroLaboratoryScene.Delivery] = new(scroll => scroll.X != 0, IntroLaboratoryDefinitions.DeliveryPagePan, IntroLaboratoryDefinitions.DeliveredBabyCounterPan),
+        [IntroLaboratoryScene.Examination] = new(scroll => scroll.Y < IntroLaboratoryDefinitions.ExaminationPageEndY,
+            IntroLaboratoryDefinitions.ExaminationPageScroll, IntroLaboratoryDefinitions.ExaminedBabyRise),
+    };
+
+    /// <summary>Delivered or examined Baby actor whose animation drives scene completion.</summary>
+    private readonly CinematicActor<IntroBabyAnimation, CinematicSpritePose, IntroLaboratoryCue> baby;
+
+    /// <summary>Initializes the selected laboratory page, mirrored camera pan, and Baby actor animation.</summary>
     private IntroScientistCutsceneState(IntroLaboratoryScene scene)
     {
         Scene = scene;
@@ -18,17 +36,13 @@ internal sealed class IntroScientistCutsceneState
             ? IntroBabyActorDefinitions.DeliveredBaby
             : IntroBabyActorDefinitions.ExaminedBaby;
 
-        // Definitions $CE61/$CE67 use separate laboratory pages and mirrored pan axes.
-        baby = new IntroDiscoverySprite(
-            definition.Position,
-            definition.PaletteBits,
-            definition.Program);
-        baby.InstallPreInstruction(definition.PreInstruction);
-        Background = delivery ? new(32, 8) : new(0, unchecked((ushort)-24));
+        // The delivered and examined babies' definitions use separate laboratory pages and mirrored pan axes.
+        baby = new(definition.Position, IntroShades.Drawn(definition.Colouring), IntroBabyAnimations.Laboratory, definition.Animation);
+        Background = delivery ? IntroLaboratoryDefinitions.DeliveryPageScroll : IntroLaboratoryDefinitions.ExaminationPageStartScroll;
     }
 
-    /// <summary>The laboratory page's BG1 scroll.</summary>
-    public Position16<RoomPixels> Background { get; private set; }
+    /// <summary>The laboratory page's scroll.</summary>
+    public Offset16<PlanePixels> Background { get; private set; }
 
     /// <summary>
     /// Which laboratory scene this is: it selects delivery's horizontal pan or examination's vertical pan, the page
@@ -36,49 +50,42 @@ internal sealed class IntroScientistCutsceneState
     /// </summary>
     public IntroLaboratoryScene Scene { get; }
 
-    /// <summary>Set when delivery's actor instruction hands the intro to page four.</summary>
-    public bool PageFourRequested { get; private set; }
+    /// <summary>Set when the Baby's cue hands the intro to the page the scene leads into.</summary>
+    /// <remarks>
+    /// The scene's end, kept once its cue reaches it (#2562): the cinematic's phase step, which runs before the actors'
+    /// step on each update, starts the next page on the update after the cue, so the end lasts across that boundary; it is
+    /// set once and never cleared, and the next page's setup discards the scene.
+    /// </remarks>
+    public bool NextPageRequested { get; private set; }
 
-    /// <summary>Set when examination's actor instruction hands the intro to page five.</summary>
-    public bool PageFiveRequested { get; private set; }
-
-    /// <summary>Starts the delivered-Baby page with a leftward camera pan and page-four handoff.</summary>
+    /// <summary>Starts the delivered-Baby page with a leftward camera pan, handing on to the narration page that follows the delivery.</summary>
     public static IntroScientistCutsceneState CreateDelivery() => new(IntroLaboratoryScene.Delivery);
 
-    /// <summary>Starts the examined-Baby page with a downward camera pan and page-five handoff.</summary>
+    /// <summary>Starts the examined-Baby page with a downward camera pan, handing on to the narration page that follows the examination.</summary>
     public static IntroScientistCutsceneState CreateExamination() => new(IntroLaboratoryScene.Examination);
 
-    /// <summary>Advances the Baby script and pans on every fourth function tick until the alternate crossfade timer redirects it to deletion.</summary>
-    public void Step(
-        ushort cinematicFunctionTimer,
-        ushort introCrossfadeTimer)
+    /// <summary>
+    /// Advances the Baby script and pans the laboratory with it on each crossfade step counted down by the crossfade into
+    /// the laboratory; the crossfade back out of the laboratory ends the Baby as it reaches its final update (#1980).
+    /// </summary>
+    /// <param name="crossfade">What the running crossfade did on this update, or null when none runs.</param>
+    public void Step(IntroCrossfadeTick? crossfade)
     {
         if (!baby.IsActive)
             return;
 
-        // AD68 deletes only when the *alternate* intro counter reaches zero during the
-        // later page-four reverse crossfade. The forward scientist fade decrements the
-        // cinematic-function counter while IntroCrossFadeTimer remains $007F.
-        if (introCrossfadeTimer == 0)
+        if (crossfade is { Finishing: true, From: IntroCrossfadeScene.Laboratory })
         {
-            baby.Start(CinematicSpriteProgram.Delete);
+            baby.Delete();
         }
-        else if ((cinematicFunctionTimer & 3) == 0)
+        else if (crossfade is { To: IntroCrossfadeScene.Laboratory } intoLaboratory
+            // The laboratory steps on the cadence's updates counted before the crossfade's last, one fewer than it has left.
+            && IntroCadenceDefinitions.LaboratoryStep.IsDue(intoLaboratory.UpdatesLeft - 1))
         {
-            if (Scene == IntroLaboratoryScene.Delivery && Background.X != 0)
+            if (ScenePans.TryGetValue(Scene, out LaboratoryPan? pan) && pan.StillPanning(Background))
             {
-                // AD68 moves the camera left while keeping the delivered baby fixed
-                // relative to the laboratory subjects.
-                Background += new Offset16<RoomPixels>(-1, 0);
-                baby.WholePosition += new Offset16<ScreenPixels>(1, 0);
-            }
-            else if (Scene == IntroLaboratoryScene.Examination &&
-                unchecked((short)(Background.Y - 8)) < 0)
-            {
-                // ADA6 moves the second laboratory page down from -24 to +8 while the
-                // examined baby rises by the same 32 pixels.
-                Background += new Offset16<RoomPixels>(0, 1);
-                baby.WholePosition += new Offset16<ScreenPixels>(0, -1);
+                Background += pan.PagePan;
+                baby.ScreenPlace += pan.BabyPan;
             }
         }
 
@@ -86,58 +93,20 @@ internal sealed class IntroScientistCutsceneState
     }
 
     /// <summary>Draws the current Baby actor frame through the installed scientist-scene sprite presentation.</summary>
-    public void Draw(ScreenSprites objects,
-        IntroScientistSpritePresentation? installedArt = null) =>
-        baby.Draw(objects, installedArt: installedArt);
+    public void Draw(ScreenSprites screenSprites, IIntroCinematicSpritePresentation installedArt) =>
+        baby.Draw(screenSprites, installedArt: installedArt);
 
-    /// <summary>Requests the next intro page when the Baby's program reaches its page cue.</summary>
-    private void HandleCue(CinematicSpriteCueKind cue)
+    /// <summary>Requests the next intro page when the Baby's animation reaches its page cue.</summary>
+    private void HandleCue(IntroLaboratoryCue cue)
     {
         switch (cue)
         {
-            case CinematicSpriteCueKind.StartIntroPage4:
-                // The delivery loop ends by selecting page four.
-                PageFourRequested = true;
+            case IntroLaboratoryCue.StartNextPage:
+                // The Baby's last pulse ends by selecting the next page.
+                NextPageRequested = true;
                 return;
-            case CinematicSpriteCueKind.StartIntroPage5:
-                // The examination loop ends by selecting page five.
-                PageFiveRequested = true;
-                return;
-            case CinematicSpriteCueKind.SetPreInstruction:
-            case CinematicSpriteCueKind.EndZebesExplosion:
-            case CinematicSpriteCueKind.ExplosionFinale:
-            case CinematicSpriteCueKind.FadeExplosionPalette:
-            case CinematicSpriteCueKind.FadeInZebesText:
-            case CinematicSpriteCueKind.FadeOutZebesText:
-            case CinematicSpriteCueKind.GreyOut:
-            case CinematicSpriteCueKind.Launch:
-            case CinematicSpriteCueKind.LaunchHead:
-            case CinematicSpriteCueKind.PrepareHead:
-            case CinematicSpriteCueKind.Shoot:
-            case CinematicSpriteCueKind.SpawnClearTime:
-            case CinematicSpriteCueKind.SpawnColon:
-            case CinematicSpriteCueKind.SpawnCompletedText:
-            case CinematicSpriteCueKind.SpawnExplosionSilhouette:
-            case CinematicSpriteCueKind.SpawnFinalExplosionWave:
-            case CinematicSpriteCueKind.SpawnHoursTens:
-            case CinematicSpriteCueKind.SpawnHoursUnits:
-            case CinematicSpriteCueKind.SpawnInitialExplosionWave:
-            case CinematicSpriteCueKind.SpawnJapaneseZebesTextIfNeeded:
-            case CinematicSpriteCueKind.SpawnMinutesTens:
-            case CinematicSpriteCueKind.SpawnMinutesUnits:
-            case CinematicSpriteCueKind.SpawnParticles:
-            case CinematicSpriteCueKind.SpawnRinkas0And1:
-            case CinematicSpriteCueKind.SpawnRinkas2And3:
-            case CinematicSpriteCueKind.SpawnSuitedJump:
-            case CinematicSpriteCueKind.SpawnSuitlessJump:
-            case CinematicSpriteCueKind.StartFlyingToZebes:
-            case CinematicSpriteCueKind.StartIntroPage2:
-            case CinematicSpriteCueKind.StartIntroPage3:
-            case CinematicSpriteCueKind.StartRinkaMoving:
-            case CinematicSpriteCueKind.StartZebesExplosion:
-            case CinematicSpriteCueKind.TransitionToCredits:
             default:
-                throw new InvalidOperationException($"The scientist-scene Baby programs publish no {cue} cue.");
+                throw new InvalidOperationException($"Undefined {nameof(IntroLaboratoryCue)} {cue}.");
         }
     }
 }

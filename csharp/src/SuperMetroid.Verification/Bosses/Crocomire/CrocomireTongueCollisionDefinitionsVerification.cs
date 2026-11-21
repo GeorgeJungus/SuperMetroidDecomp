@@ -1,12 +1,12 @@
+using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.AssetExtraction.Enemies;
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Enemies.Artwork.ExtendedCollisionReferenceVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Bosses.Crocomire;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Programs;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Bosses.Crocomire;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -15,24 +15,23 @@ using SuperMetroid.Core.World;
 internal static class CrocomireTongueCollisionDefinitionsVerification
 {
     /// <summary>Checks that every typed tongue frame has installed art, with all cartridge reads denied.</summary>
-    internal static void VerifyInstalledCrocomireTongueVisualSelectors(InstalledEnemyArtwork stock)
+    internal static void VerifyInstalledCrocomireTongueVisualSelectors(ImportEnemyArtwork stock)
     {
         var denied = NewCrocomireTongueNoReadBus();
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = stock.Enemies, BossArtwork = stock.Bosses, AreaArtwork = stock.Areas };
-        RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-        slot.Bind(EnemyDefinitionId.CrocomireTongue, slot.Definition);
-        slot.Bind(slot.EnemyDefinitionPointer, default(RoomEnemyDefinition) with
-        { Bank = CrocomireTongueCollisionDefinitions.Bank });
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(stock.Enemies), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, installedBosses: stock.Bosses);
+        RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+        place.Bind(EnemyDefinitionId.CrocomireTongue, place.KeptDefinition);
+        place.Bind(place.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
         var seen = new HashSet<ushort>();
-        foreach (CrocomireTongueFrame frame in Enum.GetValues<CrocomireTongueFrame>())
+        foreach (EnemyFrameId frame in CrocomireNativeWords.TongueFrames.WordsByIdentity.Keys)
         {
-            ushort selected = (ushort)frame;
+            ushort selected = CrocomireNativeWords.TongueFrames.Word(frame);
             AssertTrue((stock.Enemies.ExtendedFrames ?? throw new InvalidOperationException("Verification requires stock.ExtendedFrames.")).TryGetDisplay(
-                    CrocomireTongueCollisionDefinitions.Bank, selected, out _),
+                    CrocomireTongueCollisionDefinitionsConstants.Bank, selected, out _),
                 $"Crocomire tongue frame {frame} has installed art");
             seen.Add(selected);
         }
-        AssertTrue(seen.SetEquals(Enumerable.Range(0, CrocomireTongueCollisionDefinitions.FrameCount).Select(CrocomireTongueCollisionDefinitions.FramePointer)),
+        AssertTrue(seen.SetEquals(Enumerable.Range(0, CrocomireTongueCollisionDefinitionsConstants.FrameCount).Select(CrocomireTongueCollisionDefinitionsConstants.FramePointer)),
             "Crocomire tongue's nine operands select the nine extracted frames");
         AssertEqual(0, denied.ForbiddenReadAttempts,
             "installed Crocomire tongue selectors never read ROM bytes");
@@ -41,44 +40,38 @@ internal static class CrocomireTongueCollisionDefinitionsVerification
     }
 
     /// <summary>Compares all nine instruction operands with the compiled frame-pointer order.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Crocomire tongue frame positions")]
-    internal static void VerifyCrocomireTongueFramePositions(SuperMetroidAddressSpace rom)
+    internal static void VerifyCrocomireTongueFramePositions(CartridgeImportAddressSpace rom)
     {
         ushort[] operands = [0xbe58, 0xbe5c, 0xbe60, 0xbe64, 0xbf9a, 0xbf9e, 0xbfa2, 0xbfa6, 0xbfaa];
-        AssertEqual(9, CrocomireTongueCollisionDefinitions.FrameCount, "tongue frame count");
+        AssertEqual(9, CrocomireTongueCollisionDefinitionsConstants.FrameCount, "tongue frame count");
         for (int i = 0; i < operands.Length; i++)
         {
-            ushort expected = CartridgeImportSource.Require(rom).ReadCartridgeWordFixedBank(0xa40000 | operands[i]);
-            AssertEqual(expected, CrocomireTongueCollisionDefinitions.FramePointer(i), "tongue native selected frame identity");
+            ushort expected = rom.ReadCartridgeWordFixedBank(0xa40000 | operands[i]);
+            AssertEqual(expected, CrocomireTongueCollisionDefinitionsConstants.FramePointer(i), "tongue native selected frame identity");
         }
-        AssertThrows<ArgumentOutOfRangeException>(() => CrocomireTongueCollisionDefinitions.FramePointer(-1), "negative tongue frame index");
-        AssertThrows<ArgumentOutOfRangeException>(() => CrocomireTongueCollisionDefinitions.FramePointer(9), "tongue frame index past end");
+        AssertThrows<ArgumentOutOfRangeException>(() => CrocomireTongueCollisionDefinitionsConstants.FramePointer(-1), "negative tongue frame index");
+        AssertThrows<ArgumentOutOfRangeException>(() => CrocomireTongueCollisionDefinitionsConstants.FramePointer(9), "tongue frame index past end");
     }
 
-    /// <summary>Checks each frame's single component and its empty native hitbox list.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Crocomire tongue component cases")]
-    internal static void VerifyCrocomireTongueComponentCases(SuperMetroidAddressSpace rom)
+    /// <summary>
+    /// Checks that each native tongue frame has one component whose hitbox list is empty, which is why the port's tongue
+    /// has no hitboxes at all (#1870), and that the tongue's frames are exactly the native ones.
+    /// </summary>
+    internal static void VerifyCrocomireTongueComponentCases(CartridgeImportAddressSpace rom)
     {
         ushort[] frames = [0xc65e, 0xc668, 0xc672, 0xc67c, 0xcace, 0xcad8, 0xcae2, 0xcaec, 0xcaf6];
         foreach (ushort frame in frames)
         {
-            var component = CrocomireTongueCollisionDefinitions.ComponentAt(frame);
-            AssertEqual((ushort)1, CartridgeImportSource.Require(rom).ReadCartridgeWord((0xa40000 | frame)),
+            AssertEqual((ushort)1, rom.ReadCartridgeWord((0xa40000 | frame)),
                 $"Crocomire tongue $A4:{frame:X4} native one-component header");
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((0xa40000 | frame + 8)), (ushort)component.HitboxPointer,
-                "Crocomire tongue native hitbox-list pointer");
-            AssertEqual((ushort)0, CartridgeImportSource.Require(rom).ReadCartridgeWord((0xa40000 | (ushort)component.HitboxPointer)), "tongue native empty hitboxes");
-            AssertEqual(0, CrocomireTongueCollisionDefinitions.HitboxCountAt(component.HitboxPointer), "tongue empty hitbox case");
+            ushort list = rom.ReadCartridgeWord((0xa40000 | frame + 8));
+            AssertEqual((ushort)0, rom.ReadCartridgeWord((0xa40000 | list)), "tongue native empty hitboxes");
         }
         for (int frame = 0; frame <= ushort.MaxValue; frame++)
             AssertEqual(Array.IndexOf(frames, (ushort)frame) >= 0,
-                CrocomireTongueCollisionDefinitions.HasFrame((ushort)frame), "tongue exact frame domain");
-        foreach (ushort frame in new ushort[] { 0, 0xc65d, 0xc65f, 0xc686, 0xcacd, 0xcacf, 0xcb00, 0xffff })
-            AssertThrows<InvalidDataException>(() => CrocomireTongueCollisionDefinitions.ComponentAt(frame), "tongue rejects non-frame identity");
-        AssertThrows<InvalidDataException>(() => CrocomireTongueCollisionDefinitions.HitboxCountAt(ClosedNativeWords.Decode<CrocomireTongueHitboxList>(0x8000, "compiled Crocomire tongue hitbox list")), "tongue rejects unknown hitbox list");
+                CrocomireTongueCollisionDefinitionsAccess.HasFrame((ushort)frame), "tongue exact frame domain");
     }
     /// <summary>Compares touch and shot collision outcomes for all tongue frames at wrapped and ordinary positions.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Crocomire tongue collision definitions")]
     internal static void VerifyCrocomireTongueCollisionDefinitions()
     {
         var rom = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(
@@ -86,27 +79,21 @@ internal static class CrocomireTongueCollisionDefinitionsVerification
         Suite(nameof(VerifyCrocomireTongueFramePositions), () => VerifyCrocomireTongueFramePositions(rom));
         Suite(nameof(VerifyCrocomireTongueComponentCases), () => VerifyCrocomireTongueComponentCases(rom));
         var denied = NewCrocomireTongueNoReadBus();
-        var compiled = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        var nativeSlot = new RoomEnemySlot(0, EnemySlotFixtures.Registry);
-        RoomEnemySlot compiledSlot = compiled.SlotTable.Slots[0];
-        var boundDefinition = default(RoomEnemyDefinition) with
-            { Bank = CrocomireTongueCollisionDefinitions.Bank };
-        nativeSlot.Bind(nativeSlot.EnemyDefinitionPointer, boundDefinition);
-        compiledSlot.Bind(compiledSlot.EnemyDefinitionPointer, boundDefinition);
-        nativeSlot.Bind((EnemyDefinitionId)0xffff, nativeSlot.Definition);
-        compiledSlot.Bind(EnemyDefinitionId.CrocomireTongue, compiledSlot.Definition);
-        AssertEqual(9, CrocomireTongueCollisionDefinitions.FrameCount,
+        var compiled = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        // The cartridge walker reads the bound tongue's frame word in its own bank (#2327), so both walkers read the one
+        // tongue place; the walkers stay independent, each filling its own argument row.
+        RoomEnemyPlace place = compiled.Places.InUpdateOrder[0];
+        place.Bind(EnemyDefinitionId.CrocomireTongue, place.KeptDefinition);
+        AssertEqual(9, CrocomireTongueCollisionDefinitionsConstants.FrameCount,
             "all selected Crocomire tongue frames have compiled collision");
 
         var seenLists = new HashSet<ushort>();
         int probes = 0;
-        for (int frameIndex = 0; frameIndex < CrocomireTongueCollisionDefinitions.FrameCount; frameIndex++)
+        for (int frameIndex = 0; frameIndex < CrocomireTongueCollisionDefinitionsConstants.FrameCount; frameIndex++)
         {
-            ushort frame = CrocomireTongueCollisionDefinitions.FramePointer(frameIndex);
-            CrocomireTongueCollisionComponent component =
-                CrocomireTongueCollisionDefinitions.ComponentAt(frame);
-            seenLists.Add((ushort)component.HitboxPointer);
-            nativeSlot.SpritemapPointer = compiledSlot.SpritemapPointer = frame;
+            ushort frame = CrocomireTongueCollisionDefinitionsConstants.FramePointer(frameIndex);
+            seenLists.Add(rom.ReadCartridgeWord(0xa40000 | frame + 8));
+            place.Frame = RoomEnemyPlaceFrameAccess.FrameAt(CrocomireTongueCollisionDefinitionsConstants.Bank, frame);
             foreach ((ushort x, ushort y) in new VerifyCrocomireTongueCollisionDefinitionsCase[]
                      {
                          new VerifyCrocomireTongueCollisionDefinitionsCase(0x0100, 0x0100), new VerifyCrocomireTongueCollisionDefinitionsCase(0x0004, 0x0006),
@@ -114,21 +101,18 @@ internal static class CrocomireTongueCollisionDefinitionsVerification
                      })
             for (int shot = 0; shot <= 1; shot++)
             {
-                compiledSlot.Position = compiledSlot.Position.WithWholeX(x);
-                nativeSlot.Position = nativeSlot.Position.WithWholeX(x);
-                compiledSlot.Position = compiledSlot.Position.WithWholeY(y);
-                nativeSlot.Position = nativeSlot.Position.WithWholeY(y);
+                place.Position = place.Position.WithWhole(new(x, y));
                 object?[] nativeArguments =
-                    [nativeSlot, new Position16<RoomPixels>(x, y), Extent16<RoomPixels>.Zero, shot != 0, (ushort)0];
+                    [place, new Position16<RoomPixels>(x, y), Extent16<RoomPixels>.Zero, shot != 0, (ushort)0];
                 object?[] compiledArguments =
-                    [compiledSlot, new Position16<RoomPixels>(x, y), new Extent16<RoomPixels>(0, 0), shot != 0, (ushort)0];
-                bool nativeHit = ReferenceExtendedCollision(rom, nativeArguments);
-                bool compiledHit = ExtendedHitboxWalker.Find(compiled, compiledArguments);
+                    [place, new Position16<RoomPixels>(x, y), new Extent16<RoomPixels>(0, 0), shot != 0, (ushort)0];
+                bool nativeHit = ReferenceExtendedCollision(rom, CrocomireTongueCollisionDefinitionsConstants.Bank, nativeArguments);
+                bool compiledHit = ExtendedHitboxWalker.Find(compiledArguments);
                 AssertEqual(nativeHit, compiledHit,
                     $"Crocomire tongue $A4:{frame:X4} overlap {x:X4},{y:X4}, shot={shot}");
-                AssertEqual((ushort)(nativeArguments[^1] ?? throw new InvalidOperationException("Verification requires nativeArguments[^1].")),
-                    (ushort)(compiledArguments[^1] ?? throw new InvalidOperationException("Verification requires compiledArguments[^1].")),
-                    "Crocomire tongue native/compiled callback parity");
+                AssertEqual(ExtendedHitboxWalker.NativeReaction(CrocomireTongueCollisionDefinitionsConstants.Bank, nativeArguments),
+                    ExtendedHitboxWalker.Reaction(compiledArguments),
+                    "Crocomire tongue native/compiled reaction parity");
                 AssertTrue(!compiledHit,
                     "empty native Crocomire tongue hitbox list cannot hit Samus or shots");
                 probes++;
@@ -140,15 +124,7 @@ internal static class CrocomireTongueCollisionDefinitionsVerification
         {
             AssertEqual((ushort)0, rom.ReadCartridgeWord((0xa40000 | list)),
                 $"Crocomire tongue $A4:{list:X4} native hitbox list is empty");
-            AssertEqual(0, CrocomireTongueCollisionDefinitions.HitboxCountAt(ClosedNativeWords.Decode<CrocomireTongueHitboxList>(list, "compiled Crocomire tongue hitbox list")),
-                "Crocomire tongue compiled hitbox list is empty");
         }
-        AssertThrows<InvalidDataException>(
-            () => CrocomireTongueCollisionDefinitions.ComponentAt(0x8000),
-            "unknown Crocomire tongue frame fails loudly");
-        AssertThrows<InvalidDataException>(
-            () => CrocomireTongueCollisionDefinitions.HitboxCountAt(ClosedNativeWords.Decode<CrocomireTongueHitboxList>(0x8000, "compiled Crocomire tongue hitbox list")),
-            "unknown Crocomire tongue hitbox list fails loudly");
         AssertEqual(0, denied.ForbiddenReadAttempts,
             "installed Crocomire tongue collision never reads ROM bytes");
         Console.WriteLine($"Crocomire tongue collision: nine frames, two empty lists, " +

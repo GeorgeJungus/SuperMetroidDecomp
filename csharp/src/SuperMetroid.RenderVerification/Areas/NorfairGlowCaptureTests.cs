@@ -1,5 +1,5 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Frontend;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Runtime;
 using SuperMetroid.Core.Hud;
@@ -10,6 +10,7 @@ namespace SuperMetroid.RenderVerification.Areas;
 using SuperMetroid.TestSupport.FrameCapture;
 using SuperMetroid.TestSupport.RepositoryInstallation;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.TestSupport.FrameRendering;
 
 /// <summary>Checks D3D11 capture of Norfair's animated foreground glow against production rendering.</summary>
 internal static class NorfairGlowCaptureTests
@@ -18,36 +19,32 @@ internal static class NorfairGlowCaptureTests
     internal static void Run(D3D11RenderDevice device, D3D11FrameRenderer renderer)
     {
         var runtime = RepositoryInstallation.CreateRuntime(playerInvincibilityEnabled: true);
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug); runtime.FrameBoundary.BeginAcceptedFrame(0);
-        runtime.RoomLoader.InitializeStartingCeresRoom(); runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.Cathedral, new Position16<RoomPixels>(0, 0));
-        runtime.Player.IntroducedSamus.Control.LockHandlers();
-        LayeredRenderSnapshot? original = null;
-        SuperMetroid.Core.Hardware.Rgba32[]? initialPixels = null;
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame); runtime.FrameBoundary.BeginAcceptedFrame(0);
+        runtime.RoomLoader.InitializeStartingCeresRoom(); runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.Cathedral, new Position16<RoomPixels>(0, 0));
+        runtime.Player.Samus.Control.LockOutPlayer();
+        LayeredScene? original = null;
+        RgbaPixel[]? initialPixels = null;
         int maximumChanged = 0;
         for (int tick = 0; tick < 232; tick++)
         {
             runtime.StepFrame(0);
             var scene = GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame());
             original ??= scene;
-            var packet = new RenderFrameSnapshot(new(tick + 1, 1, (ushort)tick), scene);
+            var packet = new DisplayPacket((ushort)tick, scene);
             PixelComparison.Verify(packet, FrontendScenePixelsAccess.Pixels(runtime.PublishDisplayFrame()),
                 renderer.RenderForReadback(packet), $"{device.Kind}: Norfair glow frame {tick}");
 
-            // Freeze geometry, camera, objects, and every unrelated palette entry.
-            // Any remaining pixel change is specifically the room's foreground glow,
-            // not a moving enemy, liquid surface, or BG2 heat distortion.
-            Bgr555[] colors = original.Memory.Cgram.ToArray();
-            foreach (int index in NorfairGlowFixture.ColorIndices)
-                colors[index] = scene.Memory.Cgram[index];
-            var memory = new PpuMemorySnapshot(original.Memory.Vram, colors, original.Memory.SpriteDraws);
-            var originalLayer = (OrdinaryGameplayRenderLayer)original.Layers[0];
-            var registers = originalLayer.Registers;
-            var foreground = new LayeredRenderSnapshot(memory,
-                [new OrdinaryGameplayRenderLayer(registers with { MainScreenLayers = SnesMainScreenLayers.Bg1 }, originalLayer.Rooms)],
-                original.ObjectSelection, original.Brightness);
-            var isolated = new RenderFrameSnapshot(new(tick + 1, 2, (ushort)tick), foreground);
-            var pixels = SoftwareFrameSnapshotRenderer.Render(isolated);
+            // Freeze geometry, camera and objects, and show only the foreground under this frame's room shading
+            // (#1512): any remaining pixel change is the room's glow shade, not a moving enemy, liquid surface, or BG2
+            // heat distortion.
+            FramePaint memory = scene.Paint;
+            var originalLayer = (GameplaySceneLayer)original.Layers[0];
+            var registers = originalLayer.View;
+            var foreground = new LayeredScene(memory,
+                [new GameplaySceneLayer(registers with { ShownLayers = ScreenLayers.Foreground }, originalLayer.Rooms)], original.Brightness);
+            var isolated = new DisplayPacket((ushort)tick, foreground);
+            var pixels = DisplayRendering.Render(isolated);
             PixelComparison.Verify(isolated, pixels, renderer.RenderForReadback(isolated),
                 $"{device.Kind}: isolated Norfair foreground {tick}");
             initialPixels ??= pixels;

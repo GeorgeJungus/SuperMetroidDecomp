@@ -1,871 +1,589 @@
-using SuperMetroid.Core.Bosses.Artwork;
-using SuperMetroid.Core.Bosses.Draygon.Artwork;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Samus;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Progression;
-using SuperMetroid.Core.Rooms.Plms;
-using SuperMetroid.Core.Rooms.SpriteObjects;
-using SuperMetroid.Core.Samus.Projectiles;
-using SuperMetroid.Core.Bosses.SporeSpawn.Artwork;
-using SuperMetroid.Core.Enemies.Drawing;
 using SuperMetroid.Core.Rooms;
-using SuperMetroid.Core.Enemies.SpriteObjects;
-using SuperMetroid.Core.Samus.Movement;
+using SuperMetroid.Core.Enemies.EffectActors;
+using SuperMetroid.Core.Rooms.Scrolling;
 
 namespace SuperMetroid.Core.Bosses.SporeSpawn;
 
-/// <summary>The Spore Spawn species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>The Spore Spawn species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class SporeSpawnBehavior : IEnemySpecies, IEnemyEntityFactory
+internal sealed class SporeSpawnBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawnSettings>
 {
     /// <summary>The enemy pass's results, which this behavior writes.</summary>
-    private readonly BossFrameResultBuilder _frameResults;
+    private readonly EnemyPassEvents _passEvents;
 
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.SporeSpawn];
 
     /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new SporeSpawnEntity(this, slot, common);
+    public EnemyOccupant Create(RoomEnemyOccupant occupant, EnemySpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) => EnemyOccupant.Running(new SporeSpawnEntity(this, occupant, place, common));
 
     /// <summary>Provides boss event state, installed colors, and the room RNG.</summary>
     private readonly EnemyRoomBinding _room;
     /// <summary>Allocates stalks, spore emitters, spores, and hardening dust effects.</summary>
     private readonly EnemyProjectileEngine _projectiles;
     /// <summary>Spawns visual dust and dying explosions.</summary>
-    private readonly RoomSpriteObjectPool _spriteObjects;
-    /// <summary>Receives live and death palette writes.</summary>
-    private readonly EnemyPresentation _presentation;
+    private readonly RoomEffectActors _effectActors;
     /// <summary>Exposes the enemy-frame counter and process-all-enemies override.</summary>
     private readonly EnemyFrameContext _frameContext;
     /// <summary>Resolves core-hitbox touch damage through shared enemy collision.</summary>
     private readonly EnemyCollision _collision;
     /// <summary>Creates item drops from Spore Spawn and its spores.</summary>
     private readonly EnemyDeathsAndDrops _deathsAndDrops;
-    /// <summary>The session's installed boss artwork.</summary>
-    private readonly BossArtworkBinding _bossArtwork;
+    /// <summary>Receives Spore Spawn's sounds.</summary>
+    private readonly EnemyAudioQueue _audio;
 
 
     /// <summary>Captures the room and combat systems used by boss and spore behavior.</summary>
     internal SporeSpawnBehavior(SporeSpawnBehaviorDependencies dependencies)
     {
-        _bossArtwork = dependencies.BossArtwork;
-        _frameResults = dependencies.FrameResults;
+        _audio = dependencies.Audio;
+        _passEvents = dependencies.PassEvents;
         _room = dependencies.Room;
         _projectiles = dependencies.Projectiles;
-        _spriteObjects = dependencies.SpriteObjects;
-        _presentation = dependencies.Presentation;
+        _effectActors = dependencies.EffectActors;
         _frameContext = dependencies.FrameContext;
         _collision = dependencies.Collision;
         _deathsAndDrops = dependencies.DeathsAndDrops;
+        _presentation = dependencies.Presentation;
+        _cameraFloor = dependencies.CameraFloor;
     }
 
-    /// <summary>Fixed horizontal arena center used for hardening and the death trajectory.</summary>
-    private const ushort SporeSpawnDeathCenterX = 128;
-    /// <summary>Fixed vertical arena center used for hardening and the death trajectory.</summary>
-    private const ushort SporeSpawnDeathCenterY = 624;
-    /// <summary>Horizontal sway amplitude in room pixels the descent leaves for the fight's first sway.</summary>
-    private const int SporeSpawnDescentMaximumXRadius = 48;
-    /// <summary>Sway amplitude in room pixels below which each closing widens the sway.</summary>
-    private const int SporeSpawnWidenedRadiusLimit = 40;
-    /// <summary>Room pixels each closing adds to a sway narrower than the limit.</summary>
-    private const int SporeSpawnRadiusWidening = 8;
-    /// <summary>Ceiling Y coordinate anchoring the four stalk projectiles.</summary>
-    private const ushort SporeSpawnCeilingY = 560;
+    /// <summary>The room camera's floor, which his live fight holds at his arena's top (#2243).</summary>
+    private readonly RoomCameraFloor _cameraFloor;
 
-    /// <summary>Frame-local drop publications from boss death and individual spores.</summary>
-    internal readonly List<SporeSpawnDropRequest> SporeSpawnDropRequests = new();
+    /// <summary>The room's presentation, which shows his colours (#2194).</summary>
+    private readonly EnemyPresentation _presentation;
 
-    /// <summary>Last sound requested by the boss or one of its instructions in the current enemy frame.</summary>
-    public SoundEffectId? LastSporeSpawnSoundEffect { get; private set; }
+    /// <summary>Queues a sound from the boss or one of its animations as it makes it, after the update's earlier requests.</summary>
+    private void RequestSporeSpawnSound(SoundEffectId sound) =>
+        _audio.QueueEnemySound(sound, SoundRequestPriority.Normal);
 
-    /// <summary>
-    /// Runs the global scrolling-finished callback installed by live Spore Spawn at
-    /// <c>$A5:EAD7-$EADA</c>. Bank $90 invokes it after both ordinary camera axes have
-    /// finished and before background streaming observes the final layer-one words.
-    /// </summary>
-    /// <param name="camera">Live room camera whose layer-one Y is raised to the arena minimum of 464 room pixels when the hook is active.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="camera"/> is null.</exception>
-    public void RunScrollingFinishedHook(ScrollBoundaryCamera camera)
+    /// <summary>Sets Spore Spawn up when the room spawns it; his body holds his encounter from here on (#2231).</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal SporeSpawnEnemyState InitializeSporeSpawn(RoomEnemyOccupant occupant, RoomEnemyPlace body)
     {
-        Ensure.NotNull(camera);
-        if (SporeSpawn?.ScrollClampHookActive != true)
-            return;
+        var state = new SporeSpawnEnemyState
+        {
+            Movement = SporeSpawnMovement.Idle,
+            StalkAnchor = body.Position.Whole + SporeSpawnArenaDefinitions.StalkAnchorAboveBody,
+            MovementCenter = body.Position.Whole,
+        };
+        _presentation.BossShadings.Show(BossShadingLayer.SporeSpawn, state.Colours);
 
-        // `$90:9589` loads $01D0, compares it with layer1_y_pos, and returns on BCC.
-        // Equality deliberately performs the harmless native store; a larger camera Y is
-        // already below the arena ceiling and is therefore left untouched.
-        if (SporeSpawnScrollingHooks.FightMinimumLayerOneY < camera.PixelPosition.Y)
-            return;
+        // His spores' colours, which he loads as he initializes, are the import's shade of them (#1512).
+        body.Shading = state.Colours.Sprites;
 
-        camera.SetLayerOneYFromScrollingFinishedHook(
-            SporeSpawnScrollingHooks.FightMinimumLayerOneY);
-    }
+        // He hangs from the ceiling by the stalk's links, the last he spawns highest (#1932).
+        state.StalkLinks = [.. SporeSpawnProjectileDefinitions.StalkSegments.Select(segment => SpawnSporeSpawnStalk(occupant, body, segment)).OfType<SporeSpawnStalkLink>().Reverse()];
 
-    /// <summary>Gets the single boss state and verifies it belongs to the supplied body slot.</summary>
-    private SporeSpawnEnemyState RequireSporeSpawnState(RoomEnemySlot slot)
-    {
-        SporeSpawnEnemyState state = SporeSpawn ?? throw new InvalidOperationException(
-            "Spore Spawn main AI ran without an initialized boss extension.");
-        if (!ReferenceEquals(state.Body, slot))
-            throw new InvalidOperationException("Spore Spawn extension belongs to another enemy slot.");
+        if (_room.Services.Bosses.IsDefeated(DefeatedBosses.AreaMiniBoss))
+        {
+            state.BodyPlayback = new AnimationPlayback<SporeSpawnBodySegment>(SporeSpawnAnimations.StartingWith(SporeSpawnBodySegment.Husk), AnimationPlace.StartOfAnimation);
+            body.Contact = body.Contact.With(EnemyContact.SolidToSamus);
+            UpdateSporeSpawnStalks(body, state);
+            PublishSporeSpawnObject(SporeSpawnCeilingMutation.Clear);
+            return state;
+        }
+
+        state.BodyPlayback = new AnimationPlayback<SporeSpawnBodySegment>(SporeSpawnAnimations.StartingWith(SporeSpawnBodySegment.AwaitingDescent), AnimationPlace.StartOfAnimation);
+        body.Position = body.Position.WithWholeY(body.Position.Y.Whole - SporeSpawnArenaDefinitions.FightStartRise);
+
+        // His fight runs every enemy in the room each update, wherever the camera is.
+        _frameContext.RequestFullSweep();
+        _cameraFloor.Hold(SporeSpawnArenaDefinitions.LowestCameraY);
+        foreach (SporeSpawnEmitter emitter in SporeSpawnProjectileDefinitions.Emitters)
+            SpawnSporeSpawnSpawner(occupant, body, state, emitter);
+        UpdateSporeSpawnStalks(body, state);
         return state;
     }
 
-    /// <summary>Ports <c>SporeSpawn_Init</c> at $A5:EA2A.</summary>
-    internal void InitializeSporeSpawn(RoomEnemySlot body)
-    {
-        if (SporeSpawn is not null)
-            throw new InvalidDataException("A room population contains more than one Spore Spawn body.");
-
-        var state = new SporeSpawnEnemyState(body)
-        {
-            Function = SporeSpawnFunction.Idle,
-            StalkAnchor = body.Position.Whole + new Offset16<RoomPixels>(0, -72),
-            MovementCenter = body.Position.Whole,
-        };
-        SporeSpawn = state;
-
-        // Native writes these sixteen colors to target-palette row F. Room loading currently
-        // presents completed fades directly, so install the identical final words in CGRAM
-        // while retaining the independent target copy above.
-        for (int color = 0; color < SporeSpawnColorRomData.ColorsPerFrame; color++)
-        {
-            Bgr555 value = (_bossArtwork.Artwork?.SporeSpawnColors ?? throw new InvalidDataException(
-                "Spore Spawn spore palette requires installed artwork.")).ResolveSpore(color);
-            state.WriteTargetColor(SporeSpawnColorRomData.SporeDestination + color, value);
-            _presentation.BossPalettes().SporeSpawnSpores.Write(color, value);
-        }
-
-        // SpawnEprojWithGfx searches the eighteen-slot pool downward. Four calls therefore
-        // occupy physical slots 17..14, which SporeSpawn_Func_5 later addresses directly.
-        for (ushort argument = 0; argument < 4; argument++)
-            SpawnSporeSpawnStalk(body, argument);
-
-        state.LoadedAsDefeated = _room.Services.Bosses.IsDefeated(BossBits.AreaMiniBoss);
-        if (state.LoadedAsDefeated)
-        {
-            state.BodyProgram = AnimationProgramCursor<SporeSpawnBodyProgram>.Start(SporeSpawnBodyProgram.InitialDead);
-            body.Properties = body.Properties.With(EnemyProperties.SolidToSamus);
-            UpdateSporeSpawnStalks(state);
-            PublishSporeSpawnPlm(header: PlmHeaderId.ClearSporeSpawnCeiling);
-            return;
-        }
-
-        state.BodyProgram = AnimationProgramCursor<SporeSpawnBodyProgram>.Start(SporeSpawnBodyProgram.InitialAlive);
-        body.Position = body.Position.WithWholeY(unchecked((ushort)(body.Position.Y.Whole - 128)));
-
-        // `flag_process_all_enemies = FFFF` is a global bank-$A0 activity override, not an
-        // enemy property. Preserve that distinction so all room actors use the same scan.
-        _frameContext.RequestFullSweep();
-        state.ScrollClampHookActive = true;
-        for (ushort argument = 0; argument < 4; argument++)
-            SpawnSporeSpawnSpawner(body, argument);
-        UpdateSporeSpawnStalks(state);
-    }
-
-    /// <summary>Dispatches <c>SporeSpawn_Main</c> at $A5:EB13.</summary>
+    /// <summary>Runs Spore Spawn's movement for one update.</summary>
     private void RunSporeSpawnMain(
-        RoomEnemySlot body,
+        RoomEnemyPlace body,
         SporeSpawnEnemyState state)
     {
-        switch (state.Function)
+        switch (state.Movement)
         {
-            case SporeSpawnFunction.Idle:
+            case SporeSpawnMovement.Idle:
                 return;
 
-            case SporeSpawnFunction.Descending:
+            case SporeSpawnMovement.Descending:
                 RunSporeSpawnDescent(body, state);
                 return;
 
-            case SporeSpawnFunction.Moving:
+            case SporeSpawnMovement.Moving:
                 RunSporeSpawnMovement(body, state);
                 return;
 
-            case SporeSpawnFunction.SetupDeath:
+            case SporeSpawnMovement.SetupDeath:
                 SetupSporeSpawnDeathVelocity(body, state);
                 return;
 
-            case SporeSpawnFunction.Dying:
+            case SporeSpawnMovement.Dying:
                 RunSporeSpawnDying(body, state);
                 return;
 
             default:
                 throw new InvalidDataException(
-                    $"Spore Spawn function $A5:{(ushort)state.Function:X4} is not translated.");
+                    $"Spore Spawn has no behaviour for movement {state.Movement}.");
         }
     }
 
-    /// <summary>Ports <c>SporeSpawn_Func_1</c> at $A5:EB1B.</summary>
-    private void RunSporeSpawnDescent(RoomEnemySlot body, SporeSpawnEnemyState state)
+    /// <summary>Runs Spore Spawn's descent into the room.</summary>
+    private static void RunSporeSpawnDescent(RoomEnemyPlace body, SporeSpawnEnemyState state)
     {
-        UpdateSporeSpawnStalks(state);
-        body.Position = body.Position.WithWholeY(unchecked((ushort)(body.Position.Y.Whole + 1)));
-        if (unchecked((short)(body.Position.Y.Whole - SporeSpawnDeathCenterY)) >= 0)
+        UpdateSporeSpawnStalks(body, state);
+        body.Position = body.Position.WithWholeY(body.Position.Y.Whole + SporeSpawnArenaDefinitions.DescentSpeed);
+        if (body.Position.Y.Whole >= SporeSpawnArenaDefinitions.CentreY)
         {
-            state.BodyProgram = AnimationProgramCursor<SporeSpawnBodyProgram>.Start(SporeSpawnBodyProgram.FightStarted);
-            body.InstructionTimer = NativeCountdown.Start(1);
+            StartSporeSpawnAnimation(body, state, SporeSpawnBodySegment.FightStarted);
         }
 
-        state.MaximumXRadius = SporeSpawnDescentMaximumXRadius;
-        state.AngleDelta = 1;
-        state.Angle = SnesAngle.ThreeQuarterTurn;
+        state.SwayRadius = SporeSpawnArenaDefinitions.DescentSwayRadius;
+        state.SwayStep = SporeSpawnArenaDefinitions.SwayStep;
+        state.Angle = RotationAngle.ThreeQuarterTurn;
     }
 
-    /// <summary>Ports the table-backed ellipse in <c>SporeSpawn_Func_2</c> at $A5:EB52.</summary>
-    private void RunSporeSpawnMovement(RoomEnemySlot body, SporeSpawnEnemyState state)
+    /// <summary>Sways Spore Spawn round his ellipse about his movement's centre.</summary>
+    private static void RunSporeSpawnMovement(RoomEnemyPlace body, SporeSpawnEnemyState state)
     {
-        UpdateSporeSpawnStalks(state);
-        body.Position = body.Position.WithWholeX(unchecked((ushort)(
+        UpdateSporeSpawnStalks(body, state);
+        body.Position = body.Position.WithWholeX(
             state.MovementCenter.X +
-            EnemyMath.ReadEightBitCosineProduct(state.Angle.ToByteAngle(), checked((ushort)state.MaximumXRadius)))));
-        body.Position = body.Position.WithWholeY(unchecked((ushort)(
+            EnemyMath.CircleCosinePixels(state.Angle.ToTrigonometryAngle(), state.SwayRadius.Reach.X));
+        // The vertical sway turns twice as fast as the horizontal, from a quarter turn behind it, narrower by its
+        // narrowing. Spore Spawn only moves once the fight has started, which sets the radius first; the only other way
+        // into movement is a hit on the exposed core, which only the open frames after that start carry. The radius
+        // therefore never lies below the narrowing when it is read.
+        TrigonometryAngle swayBehind = (state.Angle - RotationAngle.QuarterTurn).ToTrigonometryAngle();
+        body.Position = body.Position.WithWholeY(
             state.MovementCenter.Y +
-            EnemyMath.ReadEightBitNegativeSineProduct(
-                new SnesByteAngle(unchecked((byte)(2 * (state.Angle.TableIndex - SnesAngle.QuarterTurn.TableIndex)))),
-                unchecked((ushort)(state.MaximumXRadius - 16))))));
+            EnemyMath.CircleNegativeSinePixels(
+                swayBehind.TurnedBy(swayBehind),
+                state.SwayRadius.Reach.Y));
 
-        // The phase advances by the signed delta and wraps around the turn.
-        state.Angle = state.Angle.AddTableUnits(state.AngleDelta);
+        // The phase turns by his sway's step and wraps around the turn.
+        state.Angle = state.SwayStep.Turn(state.Angle);
     }
 
-    /// <summary>Ports <c>SporeSpawn_Func_3</c> at $A5:EB9B.</summary>
-    private static void SetupSporeSpawnDeathVelocity(RoomEnemySlot body, SporeSpawnEnemyState state)
+    /// <summary>Aims Spore Spawn's death drift at the arena's centre: a pixel an update along his bearing to it.</summary>
+    private static void SetupSporeSpawnDeathVelocity(RoomEnemyPlace body, SporeSpawnEnemyState state)
     {
-        byte direction = EnemyMath.CalculateCartridgeAngle(
-            new(unchecked((short)(SporeSpawnDeathCenterX - body.Position.X.Whole)), unchecked((short)(SporeSpawnDeathCenterY - body.Position.Y.Whole)))).ToTableAngle().RawValue;
-        state.DeathAngle = SnesAngle.FromTableIndex(direction);
-        state.DeathVelocityMagnitude = new(
-            SnesSignedSixteenSixteen.FromRaw(EnemyMath.ReadUnsignedSineMagnitudeProduct(new SnesByteAngle(direction), 1, 64)),
-            SnesSignedSixteenSixteen.FromRaw(EnemyMath.ReadUnsignedSineMagnitudeProduct(new SnesByteAngle(direction), 1, 128)));
+        TrigonometryAngle direction = EnemyMath.CalculateAimAngle(
+            new(SporeSpawnArenaDefinitions.CentreX - body.Position.X.Whole, SporeSpawnArenaDefinitions.CentreY - body.Position.Y.Whole));
+        state.DeathVelocity = EnemyMath.VelocityAlong(direction, 1);
     }
 
-    /// <summary>Ports <c>SporeSpawn_Func_4</c> at $A5:EBEE.</summary>
+    /// <summary>Runs Spore Spawn's dying sequence.</summary>
     private void RunSporeSpawnDying(
-        RoomEnemySlot body,
+        RoomEnemyPlace body,
         SporeSpawnEnemyState state)
     {
-        int xDisplacement = EnemyMath.CosineIsNegative(state.DeathAngle.ToByteAngle())
-            ? -state.DeathVelocityMagnitude.X.RawValue
-            : state.DeathVelocityMagnitude.X.RawValue;
-        int yDisplacement = EnemyMath.SineIsNegative(state.DeathAngle.ToByteAngle())
-            ? -state.DeathVelocityMagnitude.Y.RawValue
-            : state.DeathVelocityMagnitude.Y.RawValue;
-        body.Position = body.Position.AdvanceX(SnesSignedSixteenSixteen.FromRaw(xDisplacement));
-        body.Position = body.Position.AdvanceY(SnesSignedSixteenSixteen.FromRaw(yDisplacement));
+        body.Position = body.Position.AdvanceX(state.DeathVelocity.X);
+        body.Position = body.Position.AdvanceY(state.DeathVelocity.Y);
 
-        if (EnemyMath.WrappedMagnitude(unchecked((ushort)(body.Position.X.Whole - SporeSpawnDeathCenterX))) < 8 &&
-            EnemyMath.WrappedMagnitude(unchecked((ushort)(body.Position.Y.Whole - SporeSpawnDeathCenterY))) < 8)
+        if (Math.Abs(body.Position.X.Whole - SporeSpawnArenaDefinitions.CentreX) < SporeSpawnArenaDefinitions.DeathDriftSettleDistance &&
+            Math.Abs(body.Position.Y.Whole - SporeSpawnArenaDefinitions.CentreY) < SporeSpawnArenaDefinitions.DeathDriftSettleDistance)
         {
-            state.Function = SporeSpawnFunction.Idle;
+            state.Movement = SporeSpawnMovement.Idle;
         }
 
-        UpdateSporeSpawnStalks(state);
-        // $A5:E9F7 tests the 16-bit NMI_FrameCounter, not the 8-bit $05B5 copy.
-        if (_frameContext.NmiFrameCounter % 16 == 0)
+        UpdateSporeSpawnStalks(body, state);
+        // The dust follows the game's frame counter.
+        if (SporeSpawnCadenceDefinitions.IdleDust.IsDue(_frameContext.FrameCounter))
         {
             int random = _room.Random.Generate();
-            _ = _spriteObjects.SpawnRoomSpriteObject(
-                new(unchecked((ushort)(random % 64 + 96)), unchecked((ushort)(SnesLittleEndian.HighByte(random) % 16 + 480))),
-                RoomSpriteObjectKind.DustCloud,
-                graphicsIndex: 0);
+            _ = _effectActors.SpawnRoomEffectActor(
+                new(SporeSpawnRandomDefinitions.IdleDustX.Of(random) + SporeSpawnArenaDefinitions.IdleDustLeft, SporeSpawnRandomDefinitions.IdleDustY.Of(random) + SporeSpawnArenaDefinitions.IdleDustTop),
+                RoomEffectActorKind.BigDustCloud,
+                graphics: SpriteGraphics.SharedStandard);
         }
     }
 
-    /// <summary>Ports the raw slot interpolation in <c>SporeSpawn_Func_5</c> at $A5:EC49.</summary>
-    private void UpdateSporeSpawnStalks(SporeSpawnEnemyState state)
+    /// <summary>Places his stalk's links between the ceiling and his <paramref name="body"/>.</summary>
+    private static void UpdateSporeSpawnStalks(RoomEnemyPlace body, SporeSpawnEnemyState state)
     {
-        RoomEnemySlot body = state.Body;
         WriteSporeSpawnStalkAxis(
-            firstPosition: SporeSpawnDeathCenterX,
+            state.StalkLinks,
+            firstPosition: SporeSpawnArenaDefinitions.CentreX,
             anchor: state.StalkAnchor.X,
             end: body.Position.X.Whole,
             axis: Axis.Horizontal);
         WriteSporeSpawnStalkAxis(
-            firstPosition: SporeSpawnCeilingY,
+            state.StalkLinks,
+            firstPosition: SporeSpawnArenaDefinitions.CeilingY,
             anchor: state.StalkAnchor.Y,
-            end: unchecked((ushort)(body.Position.Y.Whole - 40)),
+            end: body.Position.Y.Whole - SporeSpawnArenaDefinitions.StalkBodyGap,
             axis: Axis.Vertical);
     }
 
-    /// <summary>Interpolates one axis of four physical stalk slots from the ceiling toward the body.</summary>
-    private void WriteSporeSpawnStalkAxis(
-        ushort firstPosition,
-        ushort anchor,
-        ushort end,
+    /// <summary>
+    /// Places one axis of the stalk's four links: the first at the ceiling, the others a quarter, a half and three
+    /// quarters of the way from the stalk's anchor toward his body.
+    /// </summary>
+    private static void WriteSporeSpawnStalkAxis(
+        IReadOnlyList<SporeSpawnStalkLink> links,
+        int firstPosition,
+        int anchor,
+        int end,
         Axis axis)
     {
-        ushort signedDelta = unchecked((ushort)(end - anchor));
-        bool negative = unchecked((short)signedDelta) < 0;
-        ushort magnitude = negative
-            ? unchecked((ushort)(anchor - end))
-            : signedDelta;
-        ushort quarter = unchecked((ushort)(magnitude >> 2));
-        ushort half = unchecked((ushort)(magnitude >> 1));
-        ushort threeQuarters = unchecked((ushort)(quarter + half));
-        Span<ushort> positions = stackalloc ushort[4]
+        // The links lie a quarter, a half and three quarters of the way along the distance from the anchor to the
+        // body, the quarter and the half each rounded toward the anchor and the three quarters their sum.
+        int delta = end - anchor;
+        int quarter = delta / 4;
+        int half = delta / 2;
+        int threeQuarters = quarter + half;
+        foreach ((SporeSpawnStalkPlace place, EnemyProjectile stalk) in links)
         {
-            firstPosition,
-            unchecked((ushort)(anchor + (negative ? -quarter : quarter))),
-            unchecked((ushort)(anchor + (negative ? -half : half))),
-            unchecked((ushort)(anchor + (negative ? -threeQuarters : threeQuarters))),
-        };
-
-        // The boss writes physical projectile slots 14,15,16,17 in this order even though
-        // its four initializer calls allocated them in reverse order.
-        for (int segment = 0; segment < positions.Length; segment++)
-        {
-            RoomEnemyProjectileSlot stalk = _projectiles.EnemyProjectiles[14 + segment];
+            int position = place switch
+            {
+                SporeSpawnStalkPlace.Ceiling => firstPosition,
+                SporeSpawnStalkPlace.Quarter => anchor + quarter,
+                SporeSpawnStalkPlace.Half => anchor + half,
+                SporeSpawnStalkPlace.ThreeQuarters => anchor + threeQuarters,
+                _ => throw new InvalidDataException($"Undefined Spore Spawn stalk place {place}."),
+            };
             if (axis == Axis.Horizontal)
-                stalk.Position = stalk.Position.WithWholeX(positions[segment]);
+                stalk.Position = stalk.Position.WithWholeX(position);
             else
-                stalk.Position = stalk.Position.WithWholeY(positions[segment]);
+                stalk.Position = stalk.Position.WithWholeY(position);
         }
     }
 
-    /// <summary>Requests the arena ceiling PLM at its fixed room block position.</summary>
-    private void PublishSporeSpawnPlm(PlmHeaderId header) =>
-        _frameResults.SporeSpawnCeiling = new PlmSpawnRequest(new(7, 30), header);
+    /// <summary>Requests the arena ceiling room object at its fixed room block position.</summary>
+    private void PublishSporeSpawnObject(SporeSpawnCeilingMutation mutation) =>
+        _passEvents.Publish(new SporeSpawnCeilingChange(mutation));
 
-    /// <summary>Routes accepted bomb hits through the boss-specific post-damage response.</summary>
-    internal void RegisterSporeSpawnBombReactions(EnemySharedReactions table)
+    /// <summary>Routes accepted bomb hits on <paramref name="body"/> through his encounter's post-damage response.</summary>
+    /// <param name="body">His body, whose encounter the response acts on.</param>
+    internal EnemyBombReaction SporeSpawnBombReactionOf(SporeSpawnEntity body)
     {
-        table.AddBombCommon(new EnemyBombReaction(c => c.Enemy.EnemyDefinitionPointer == EnemyDefinitionId.SporeSpawn &&
-                                                       c.SelectedShotAi == EnemyInteractionCallback.SporeSpawnShot)
+        Ensure.NotNull(body);
+        return new()
         {
             RunsGenericDeath = false,
-            AfterCommon = c => ResolveSporeSpawnShotAfterCommon(c.Enemy),
-        });
+            AfterCommon = c => ResolveSporeSpawnShotAfterCommon(c.Enemy, body.Encounter),
+        };
     }
 
-    /// <summary>Binds spore movement, emitter timing, impact properties, and drop opcodes.</summary>
-    internal void RegisterSporeSpawnProjectiles(EnemyProjectileHandlerTable table)
+    /// <summary>A spore (#1760, #2410): it drifts from its spawn, and a shot one bursts, harmless, then drops and deletes itself.</summary>
+    private SporeSpawnSporeBehavior Spore => field ??= new SporeSpawnSporeBehavior(_deathsAndDrops);
+
+    /// <summary>A ceiling spore spawner (#1760, #2410): it releases spores on its random cadence, and a shot one restarts closed.</summary>
+    private SporeSpawnSpawnerBehavior Spawner => field ??= new SporeSpawnSpawnerBehavior(_room, _projectiles, Spore);
+
+    /// <summary>
+    /// A link of Spore Spawn's stalk (#1760): it holds still, and a shot one restarts its pose. Its pose raises no event; the
+    /// family's cue owner its animations are bound to is the spawners' (#2571).
+    /// </summary>
+    private EnemyProjectileBehavior Stalk => field ??= new EnemyProjectileBehavior(shot: () => new SporeSpawnProjectileAnimation(Spawner, SporeSpawnProjectileSegment.Stalk));
+
+    /// <summary>Runs SporeSpawn's main AI with the encounter his <paramref name="place"/> holds.</summary>
+    internal void RunSporeSpawnMainAi(RoomEnemyPlace place, SporeSpawnEnemyState state) => RunSporeSpawnMain(place, state);
+
+    /// <summary>
+    /// Starts his body's animation at <paramref name="segment"/> (#2335): its first step plays on the next update, from the
+    /// animation's start.
+    /// </summary>
+    private static void StartSporeSpawnAnimation(RoomEnemyPlace body, SporeSpawnEnemyState state, SporeSpawnBodySegment segment) =>
+        state.BodyPlayback = EnemyAnimationPlayback.Start(body, SporeSpawnAnimations.StartingWith(segment));
+
+    /// <summary>Plays Spore Spawn's body animation in place of the shared enemy animation.</summary>
+    internal void AdvanceSporeSpawnAnimation(RoomEnemyPlace body, SporeSpawnEnemyState state, SamusState samus)
     {
-        table.RegisterPreInstruction(context =>
-        {
-            RunSporeSpawnSporePreInstruction(context.Projectile);
-        }, EnemyProjectilePreInstruction.Spores);
-
-        table.RegisterPreInstruction(context =>
-        {
-            RunSporeSpawnSpawnerPreInstruction(context.Projectile);
-        }, EnemyProjectilePreInstruction.SporeSpawner);
-
-        table.RegisterShotAnimation(RoomEnemyProjectileKind.SporeSpawnSpore,
-            () => new SporeSpawnProjectileAnimation(SporeSpawnProjectileProgram.SporeShot));
-        table.RegisterShotAnimation(RoomEnemyProjectileKind.SporeSpawnSpawner,
-            () => new SporeSpawnProjectileAnimation(SporeSpawnProjectileProgram.SpawnerClosed));
-        table.RegisterShotAnimation(RoomEnemyProjectileKind.SporeSpawnStalk,
-            () => new SporeSpawnProjectileAnimation(SporeSpawnProjectileProgram.Stalk));
-        table.RegisterCue<SporeSpawnProjectileCue>((context, cue) =>
-        {
-            RoomEnemyProjectileSlot projectile = context.Projectile;
-            switch (cue)
-            {
-                case SporeSpawnProjectileCue.SpawnSpore:
-                    SpawnSporeSpawnSpore(projectile.Position.Whole);
-                    return;
-                case SporeSpawnProjectileCue.SetImpactProperties:
-                    SetSporeSpawnImpactProperties(projectile);
-                    return;
-                case SporeSpawnProjectileCue.QueueKilledSound:
-                    _deathsAndDrops.QueueEnemyKilledSound();
-                    return;
-                case SporeSpawnProjectileCue.RequestDrop:
-                    RequestSporeSpawnSporeDrop(projectile);
-                    return;
-                case SporeSpawnProjectileCue.Delete:
-                    projectile.Clear();
-                    return;
-                default:
-                    throw new InvalidOperationException($"Undefined {nameof(SporeSpawnProjectileCue)} {cue}.");
-            }
-        });
-    }
-
-    /// <summary>Ports SporeSpawn's main AI.</summary>
-    internal void RunSporeSpawnMainAi(RoomEnemySlot slot, IEnemyAiFrame _)
-    {
-        RunSporeSpawnMain(slot, RequireSporeSpawnState(slot));
-    }
-
-    /// <summary>Runs Spore Spawn's body program where the enemy instruction interpreter would.</summary>
-    internal void AdvanceSporeSpawnAnimation(RoomEnemySlot body)
-    {
-        if (!EnemyProgramAnimation.Expire(body))
+        if (!body.AnimationClock.Expire())
             return;
-        SporeSpawnEnemyState state = RequireSporeSpawnState(body);
-        AnimationProgramCursor<SporeSpawnBodyProgram> cursor = state.BodyProgram;
-        // The open-pulse and death-burst repeats count the body's timer word, as the native timer commands do.
-        EnemyProgramAnimation.Run(body, SporeSpawnAnimations.Programs, ref cursor, SporeSpawnFrameDefinitions.ShownFrames.Of,
-            (cue, continuation) =>
+        AnimationPlayback<SporeSpawnBodySegment> playback = state.BodyPlayback;
+        // The open-pulse and death-burst repeats count the body's frame timer, as the animations' counted loops do.
+        EnemyAnimationPlayback.Play(body, SporeSpawnAnimations.Segments, ref playback,
+            cue =>
             {
-                ApplySporeSpawnCue(body, state, cue);
+                ApplySporeSpawnCue(body, state, cue, samus);
                 return null;
             });
-        state.BodyProgram = cursor;
+        state.BodyPlayback = playback;
     }
 
-    /// <summary>Restricts core-hitbox damage to accepted projectile families and handles boss death.</summary>
-    internal void RegisterSporeSpawnShotReactions(EnemySharedReactions table)
+    /// <summary>A bomb striking one of Spore Spawn's dud-shot hitboxes: the dud flash where the bomb lies and the dud sound.</summary>
+    internal void CreateBombDudShot(EnemyBombContext context) => _projectiles.CreateBombDudShot(context.Bomb);
+
+    /// <summary>Restricts core-hitbox damage on <paramref name="body"/> to accepted projectile families and handles his death.</summary>
+    /// <param name="body">His body, whose encounter the rest of an accepted shot acts on.</param>
+    internal EnemyShotReaction SporeSpawnShotReactionOf(SporeSpawnEntity body)
     {
-        table.AddShot(new EnemyShotReaction(enemy => enemy.EnemyDefinitionPointer == EnemyDefinitionId.SporeSpawn &&
-                                                     EnemyCollision.ShotAi(enemy) == EnemyInteractionCallback.SporeSpawnShot)
+        Ensure.NotNull(body);
+        return new()
         {
             AfterSuperMissileQuake = (in EnemyShotContext c) =>
             {
-                if (!c.UsesExtendedHitboxes)
-                    throw new InvalidDataException("Spore Spawn requires its authored extended-spritemap hitboxes.");
-                if (c.HitboxShotAi == EnemyInteractionCallback.DudShot)
+                // His frames' hitboxes meet a shot with his shell's dud or his core's own reaction.
+                if (c.HitboxShot == EnemyReaction.DudShot)
                 {
-                    c.Projectiles.EnemyImpacts.ApplyExtendedEnemyCollisionPrelude(c.Projectile.SlotIndex, c.MarksCollision);
-                    _projectiles.CreateEnemyProjectileDudShot(c.Projectile);
+                    c.Projectiles.EnemyImpacts.TouchEnemyWithoutImpact(c.Shot, c.MarksCollision);
+                    _projectiles.CreateEnemyProjectileDudShot(c.Shot);
                     return true;
                 }
-                if (c.HitboxShotAi != EnemyInteractionCallback.SporeSpawnShot)
+                if (!SporeSpawnAcceptsProjectile(c.ProjectileType))
                 {
-                    throw new InvalidDataException(
-                        $"Spore Spawn hitbox shot AI {c.HitboxShotAi?.ToString() ?? "(unnamed)"} is not translated.");
-                }
-                if (!SporeSpawnAcceptsProjectile(c.ProjectileType.Raw))
-                {
-                    // The extended collision walker has already selected the vulnerable
-                    // core. $ED5A rejects this projectile family before common damage.
-                    c.Projectiles.EnemyImpacts.ApplyExtendedEnemyCollisionPrelude(c.Projectile.SlotIndex, c.MarksCollision);
+                    // The shot has struck the vulnerable core, whose shot reaction rejects it before common damage.
+                    c.Projectiles.EnemyImpacts.TouchEnemyWithoutImpact(c.Shot, c.MarksCollision);
                     return true;
                 }
                 return false;
             },
-            ExemptFromGenericDeath = true,
-            AfterCommon = c => ResolveSporeSpawnShotAfterCommon(c.Enemy),
-        });
+            Lethal = EnemyShotLethal.SpeciesOwned,
+            AfterCommon = c => ResolveSporeSpawnShotAfterCommon(c.Enemy, body.Encounter),
+        };
     }
 
-    /// <summary>Routes vulnerable hitbox touch through common damage while excluding no-op hitboxes.</summary>
-    internal void RegisterSporeSpawnTouch(EnemySharedReactions table)
+    /// <summary>
+    /// Routes vulnerable hitbox touch on his body through common damage, then resolves <paramref name="state"/>'s death; a
+    /// touch on a hitbox that does nothing does nothing.
+    /// </summary>
+    /// <param name="context">The touch.</param>
+    /// <param name="state">The encounter his body holds.</param>
+    internal void ReactToSporeSpawnTouch(EnemyTouchContext context, SporeSpawnEnemyState state)
     {
-        table.AddTouch(slot => slot.EnemyDefinitionPointer == EnemyDefinitionId.SporeSpawn &&
-                               EnemyCollision.TouchAi(slot) == EnemyInteractionCallback.SporeSpawnTouch,
-            context =>
-            {
-                if (!context.UsesExtendedHitboxes)
-                    throw new InvalidDataException("Spore Spawn requires its authored extended-spritemap hitboxes.");
-                if (context.HitboxTouchAi == EnemyInteractionCallback.NoOp)
-                    return;
-                if (context.HitboxTouchAi != EnemyInteractionCallback.SporeSpawnTouch)
-                {
-                    throw new InvalidDataException(
-                        $"Spore Spawn hitbox touch AI {context.HitboxTouchAi?.ToString() ?? "(unnamed)"} is not translated.");
-                }
-                _collision.ResolveNormalEnemyTouch(context.Slot, context.Samus, deathAnimation: TouchDeathAnimation.Skip);
-                ResolveSporeSpawnDeathAfterCommon(context.Slot);
-            });
+        // His frames' hitboxes meet a touch with his hardened husk's shell, which does nothing, or his own reaction.
+        if (context.HitboxTouch == EnemyReaction.Ignore)
+            return;
+        _collision.ResolveOrdinaryTouch(context, TouchDeathAnimation.Skip);
+        ResolveSporeSpawnDeathAfterCommon(context.Place, state);
     }
-    /// <summary>Checks the projectile family bits accepted by the vulnerable core.</summary>
-    private static bool SporeSpawnAcceptsProjectile(ushort projectileType) =>
-        (projectileType & SporeSpawnCollisionDefinitions.AcceptedFamilyBits) != 0 || new SamusProjectileTypeWord(projectileType).IsChargedBeam;
 
-    /// <summary>Ports the post-common body of <c>SporeSpawn_Shot</c> at $A5:ED5A.</summary>
-    private void ResolveSporeSpawnShotAfterCommon(RoomEnemySlot body)
+    /// <summary>
+    /// Whether the vulnerable core accepts the projectile: a charged beam, or any family but an
+    /// uncharged beam and a missile explosion.
+    /// </summary>
+    private static bool SporeSpawnAcceptsProjectile(SamusProjectileType projectileType) =>
+        !projectileType.IsFamily(SamusProjectileFamily.Beam) && !projectileType.IsFamily(SamusProjectileFamily.MissileExplosion) ||
+        projectileType.IsChargedBeam;
+
+    /// <summary>
+    /// Resolves the rest of a shot or bomb on Spore Spawn's <paramref name="body"/>, of encounter <paramref name="state"/>,
+    /// after the common reaction: while his hurt flash shows he reacts as to a hit.
+    /// </summary>
+    private void ResolveSporeSpawnShotAfterCommon(RoomEnemyPlace body, SporeSpawnEnemyState state)
     {
-        SporeSpawnEnemyState state = RequireSporeSpawnState(body);
-        if (!body.FlashTimer.IsZero)
+        // He reacts to whatever strikes his core while he flashes hurt, by this hit or by an earlier one whose flash still
+        // shows: a bomb, which does him no damage, still sets him swaying inside a missile's flash.
+        bool flashingHurt = body.HurtFlash.IsRunning;
+        if (flashingHurt)
         {
-            state.Function = SporeSpawnFunction.Moving;
+            state.Movement = SporeSpawnMovement.Moving;
 
-            // Below 400 health the native code doubles angular speed while preserving its
-            // current sign. At exactly 400 it leaves the existing delta untouched.
-            if (body.Health < 400)
+            // Low on health, a hit doubles his angle step while keeping its direction.
+            if (SporeSpawnHealthBands.SwingsFast(body.Health))
             {
-                state.AngleDelta = state.AngleDelta < 0 ? -2 : 2;
+                state.SwayStep = state.SwayStep.By(SporeSpawnArenaDefinitions.FastSwayStep);
             }
 
             // Only the first damaging hit during an open phase reverses direction and
-            // closes the head. Opcode $E771 clears this guard when the list permits it.
+            // closes the head. The open-phase step clears this guard when the animation permits it.
             if (!state.Damaged)
             {
-                state.AngleDelta = -state.AngleDelta;
+                state.SwayStep = state.SwayStep.Reversed();
                 state.Damaged = true;
-                state.BodyProgram = AnimationProgramCursor<SporeSpawnBodyProgram>.Start(SporeSpawnBodyProgram.CloseAndMove);
-                body.InstructionTimer = NativeCountdown.Start(1);
-
-                ushort paletteOffset = body.Health >= 770
-                    ? (ushort)0
-                    : body.Health >= 410
-                        ? (ushort)32
-                        : body.Health >= 70
-                            ? (ushort)64
-                            : (ushort)96;
-                if (body.Health != state.PreviousHealth)
-                {
-                    state.PreviousHealth = body.Health;
-                    LoadSporeSpawnHealthPalette(paletteOffset);
-                }
+                StartSporeSpawnAnimation(body, state, SporeSpawnBodySegment.CloseAndMove);
+                ShowSporeSpawnHealthShade(body, state, SporeSpawnHealthBand.Of(body.Health));
             }
         }
 
         ResolveSporeSpawnDeathAfterCommon(body, state);
     }
 
-    /// <summary>Ports <c>SporeSpawn_Func_6</c> at $A5:EDF3.</summary>
+    /// <summary>Resolves Spore Spawn's death after the common reaction.</summary>
     private void ResolveSporeSpawnDeathAfterCommon(
-        RoomEnemySlot body,
-        SporeSpawnEnemyState? suppliedState = null)
+        RoomEnemyPlace body,
+        SporeSpawnEnemyState state)
     {
         if (body.Health != 0)
             return;
-        SporeSpawnEnemyState state = suppliedState ?? RequireSporeSpawnState(body);
         if (state.DeathStarted)
             return;
 
         state.DeathStarted = true;
         state.SporeGenerationSuppressed = false;
-        body.InvincibilityTimer = NativeCountdown.Start(0);
-        body.FlashTimer = NativeCountdown.Start(0);
+        body.Invincibility.End();
+        body.HurtFlash.End();
         body.AiStates = EnemyAiStates.None;
-        // Literal property $0400 removes the dead body from the interactive-enemy list.
-        body.Properties = body.Properties.With(EnemyProperties.IgnoreSamusCollision);
+        // The dead body stops touching Samus.
+        body.Contact = body.Contact.With(EnemyContact.IgnoresSamus);
 
-        // The 65C816 loop clears native projectile indexes $1A..$00: physical slots 13..0.
-        // Slots 14..17 are the stalk and deliberately survive for the death animation.
-        for (int projectileSlot = 0; projectileSlot <= 13; projectileSlot++)
-            _projectiles.EnemyProjectiles[projectileSlot].Clear();
+        DeleteProjectilesButStalk(state);
 
-        state.BodyProgram = AnimationProgramCursor<SporeSpawnBodyProgram>.Start(SporeSpawnBodyProgram.Death);
-        body.InstructionTimer = NativeCountdown.Start(1);
-        _room.Services.Bosses.SetDefeated(BossBits.AreaMiniBoss);
-        state.ScrollClampHookActive = false;
-        PublishSporeSpawnPlm(header: PlmHeaderId.CrumbleSporeSpawnCeiling);
+        StartSporeSpawnAnimation(body, state, SporeSpawnBodySegment.Death);
+        _room.Services.Bosses.SetDefeated(DefeatedBosses.AreaMiniBoss);
+        _cameraFloor.Release();
+        PublishSporeSpawnObject(SporeSpawnCeilingMutation.Crumble);
     }
 
-    /// <summary>Carries out one cue of Spore Spawn's body program.</summary>
-    internal void ApplySporeSpawnCue(RoomEnemySlot body, SporeSpawnEnemyState state, SporeSpawnCue cue)
+    /// <summary>
+    /// Deletes every enemy projectile but his stalk's links, as his death does: the stalk survives for the death animation
+    /// (#1932).
+    /// </summary>
+    private void DeleteProjectilesButStalk(SporeSpawnEnemyState state)
+    {
+        foreach (EnemyProjectile projectile in _projectiles.EnemyProjectiles)
+        {
+            if (!state.StalkLinks.Any(link => link.Projectile == projectile))
+                projectile.Delete();
+        }
+    }
+
+    /// <summary>Carries out one cue of Spore Spawn's body animation.</summary>
+    internal void ApplySporeSpawnCue(RoomEnemyPlace body, SporeSpawnEnemyState state, SporeSpawnCue cue, SamusState samus)
     {
         switch (cue)
         {
-            case SporeSpawnCue.Command { Kind: SporeSpawnCueKind.IncreaseMaxXRadius }:
-                if (state.MaximumXRadius < SporeSpawnWidenedRadiusLimit)
-                    state.MaximumXRadius += SporeSpawnRadiusWidening;
+            case SporeSpawnCue.Signal { Kind: SporeSpawnCueKind.WidenSway }:
+                state.SwayRadius = state.SwayRadius.Widened();
                 return;
-            case SporeSpawnCue.Command { Kind: SporeSpawnCueKind.ClearDamagedFlag }:
+            case SporeSpawnCue.Signal { Kind: SporeSpawnCueKind.ReopenToHits }:
                 state.Damaged = false;
                 return;
-            case SporeSpawnCue.SetMaxXRadiusAndAngleDelta setMaxXRadiusAndAngleDelta:
-                state.MaximumXRadius = setMaxXRadiusAndAngleDelta.MaximumXRadius;
-                state.AngleDelta = setMaxXRadiusAndAngleDelta.AngleDelta;
+            case SporeSpawnCue.SetSway setSway:
+                state.SwayRadius = setSway.Radius;
+                state.SwayStep = setSway.Step;
                 return;
             case SporeSpawnCue.SetSporeGeneration setSporeGeneration:
                 state.SporeGenerationSuppressed = setSporeGeneration.SporeGenerationSuppressed;
                 return;
-            case SporeSpawnCue.Command { Kind: SporeSpawnCueKind.Harden }:
-                body.Position = body.Position.WithWhole(new(SporeSpawnDeathCenterX, SporeSpawnDeathCenterY));
-                body.Properties = body.Properties
-                    .With(EnemyProperties.SolidToSamus | EnemyProperties.ProcessInstructions)
-                    .Without(EnemyProperties.IgnoreSamusCollision);
+            case SporeSpawnCue.Signal { Kind: SporeSpawnCueKind.Harden }:
+                body.Position = body.Position.WithWhole(new(SporeSpawnArenaDefinitions.CentreX, SporeSpawnArenaDefinitions.CentreY));
+                body.Contact = body.Contact.Replace(EnemyContact.IgnoresSamus, EnemyContact.SolidToSamus);
+                body.Processing = body.Processing.With(EnemyProcessing.Animates);
                 return;
             case SporeSpawnCue.QueueSound queueSound:
-                LastSporeSpawnSoundEffect = queueSound.Sound ?? throw new InvalidDataException("A Spore Spawn sound cue carries no sound.");
+                RequestSporeSpawnSound(queueSound.Sound);
                 return;
-            case SporeSpawnCue.Command { Kind: SporeSpawnCueKind.RequestDeathDrops }:
-                RequestSporeSpawnDeathDrops(state);
+            case SporeSpawnCue.Signal { Kind: SporeSpawnCueKind.RequestDeathDrops }:
+                RequestSporeSpawnDeathDrops(samus);
                 return;
-            case SporeSpawnCue.SetFunction setFunction:
-                state.Function = setFunction.Function;
+            case SporeSpawnCue.SetMovement setMovement:
+                state.Movement = setMovement.Movement;
                 return;
-            case SporeSpawnCue.LoadDeathPalette loadDeathPalette:
-                LoadSporeSpawnDeathPalette(DeathPaletteRow(loadDeathPalette.DeathPaletteStep), copy: SporeSpawnPaletteCopy.CurrentAndTarget);
+            case SporeSpawnCue.ShowDeathShade showDeathShade:
+                ShowSporeSpawnDeathShade(body, state, showDeathShade.DeathShadeStep);
                 return;
-            case SporeSpawnCue.LoadDeathTargetPalette loadDeathTargetPalette:
-                LoadSporeSpawnDeathPalette(DeathPaletteRow(loadDeathTargetPalette.DeathPaletteStep), copy: SporeSpawnPaletteCopy.TargetOnly);
+            case SporeSpawnCue.Signal { Kind: SporeSpawnCueKind.SpawnHardeningDust }:
+                SpawnSporeSpawnHardeningDust(body);
                 return;
-            case SporeSpawnCue.Command { Kind: SporeSpawnCueKind.SpawnHardeningDust }:
-                SpawnSporeSpawnHardeningDust(state);
-                return;
-            case SporeSpawnCue.Command { Kind: SporeSpawnCueKind.SpawnDyingExplosion }:
-                SpawnSporeSpawnDyingExplosion(state);
+            case SporeSpawnCue.Signal { Kind: SporeSpawnCueKind.SpawnDyingExplosion }:
+                SpawnSporeSpawnDyingExplosion(body);
                 return;
             default:
                 throw new InvalidOperationException($"Undefined {nameof(SporeSpawnCueKind)} {cue}.");
         }
     }
 
-    /// <summary>The source byte offset of death-palette fade step <paramref name="step"/>, as the native operand gives it.</summary>
-    private static ushort DeathPaletteRow(int step) => checked((ushort)(step * SporeSpawnColorRomData.FrameByteCount));
-
-    /// <summary>Ports <c>SporeSpawn_Func_7</c> at $A5:EE4A.</summary>
-    internal void LoadSporeSpawnHealthPalette(ushort sourceByteOffset)
+    /// <summary>Shows <paramref name="band"/>'s colours of <paramref name="state"/> on his <paramref name="body"/>.</summary>
+    private static void ShowSporeSpawnHealthShade(RoomEnemyPlace body, SporeSpawnEnemyState state, SporeSpawnHealthBand band)
     {
-        int frame = SporeSpawnColorRomData.FrameFromByteOffset(
-            sourceByteOffset, SporeSpawnColorRomData.HealthFrameCount);
-        for (int color = 0; color < SporeSpawnColorRomData.ColorsPerFrame; color++)
-        {
-            _presentation.BossPalettes().SporeSpawnBody.Write(
-                color,
-                (_bossArtwork.Artwork?.SporeSpawnColors ?? throw new InvalidDataException(
-                    "Spore Spawn health palette requires installed artwork.")).ResolveHealth(frame, color));
-        }
+        state.Colours.ShowHealth(band);
+        body.Shading = state.Colours.Sprites;
     }
 
-    /// <summary>Loads sprite, level, and background death colors into CGRAM or fade targets.</summary>
-    internal void LoadSporeSpawnDeathPalette(ushort sourceByteOffset, SporeSpawnPaletteCopy copy)
+    /// <summary>
+    /// Shows step <paramref name="step"/> of his death fade over his body, the room's level and its background (#1512),
+    /// as the import's shades of it.
+    /// </summary>
+    private static void ShowSporeSpawnDeathShade(RoomEnemyPlace body, SporeSpawnEnemyState state, SporeSpawnDeathFadeStep step)
     {
-        SporeSpawnEnemyState state = SporeSpawn ?? throw new InvalidOperationException(
-            "Spore Spawn palette instruction ran without the boss state.");
-        CopySporeSpawnPaletteRow(
-            SporeSpawnDeathPaletteLayer.Sprite,
-            sourceByteOffset,
-            state,
-            copy == SporeSpawnPaletteCopy.TargetOnly);
-        CopySporeSpawnPaletteRow(
-            SporeSpawnDeathPaletteLayer.Level,
-            sourceByteOffset,
-            state,
-            copy == SporeSpawnPaletteCopy.TargetOnly);
-        CopySporeSpawnPaletteRow(
-            SporeSpawnDeathPaletteLayer.Background,
-            sourceByteOffset,
-            state,
-            copy == SporeSpawnPaletteCopy.TargetOnly);
+        state.Colours.ShowDeath(step);
+        body.Shading = state.Colours.Sprites;
     }
 
-    /// <summary>Writes one installed death-color row to its native destination or target buffer.</summary>
-    private void CopySporeSpawnPaletteRow(
-        SporeSpawnDeathPaletteLayer layer,
-        ushort sourceByteOffset,
-        SporeSpawnEnemyState state,
-        bool targetOnly)
-    {
-        int frame = SporeSpawnColorRomData.FrameFromByteOffset(sourceByteOffset,
-            layer == SporeSpawnDeathPaletteLayer.Sprite
-                ? SporeSpawnColorRomData.DeathSpriteFrameCount
-                : SporeSpawnColorRomData.DeathSceneFrameCount);
-        int destination = SporeSpawnColorRomData.DeathDestination(layer);
-        for (int color = 0; color < SporeSpawnColorRomData.ColorsPerFrame; color++)
-        {
-            Bgr555 value = (_bossArtwork.Artwork?.SporeSpawnColors ?? throw new InvalidDataException(
-                "Spore Spawn death palette requires installed artwork.")).ResolveDeath(layer, frame, color);
-            if (targetOnly)
-                state.WriteTargetColor(destination + color, value);
-            else
-                _presentation.BossPalettes().SporeSpawnDeath(layer).Write(color, value);
-        }
-    }
-
-    /// <summary>Uses one RNG word to place a hardening dust burst and request its sound.</summary>
-    private void SpawnSporeSpawnHardeningDust(SporeSpawnEnemyState state)
+    /// <summary>Draws one random number to place a hardening dust burst and request its sound.</summary>
+    private void SpawnSporeSpawnHardeningDust(RoomEnemyPlace body)
     {
         int random = _room.Random.Generate();
-        _projectiles.SpawnRoomGraphicsDustExplosion(
-            new(unchecked((ushort)(state.Body.Position.X.Whole + random % 128 - 64)), unchecked((ushort)(state.Body.Position.Y.Whole + SnesLittleEndian.HighByte(random) % 128 - 64))),
-            MiscDustAnimation.BigDustCloud);
-        LastSporeSpawnSoundEffect = SporeSpawnSoundDefinitions.HardeningDust;
+        _projectiles.SpawnDustOrExplosion(
+            new(body.Position.X.Whole + SporeSpawnRandomDefinitions.HardeningDustX.Of(random) - SporeSpawnArenaDefinitions.HardeningDustCentring.X, body.Position.Y.Whole + SporeSpawnRandomDefinitions.HardeningDustY.Of(random) - SporeSpawnArenaDefinitions.HardeningDustCentring.Y),
+            DustExplosionAnimation.BigDustCloud);
+        RequestSporeSpawnSound(SporeSpawnSoundDefinitions.HardeningDust);
     }
 
-    /// <summary>Uses one RNG word to place a dying explosion sprite and request its sound.</summary>
-    private void SpawnSporeSpawnDyingExplosion(SporeSpawnEnemyState state)
+    /// <summary>Draws one random number to place a dying explosion sprite and request its sound.</summary>
+    private void SpawnSporeSpawnDyingExplosion(RoomEnemyPlace body)
     {
         int random = _room.Random.Generate();
-        _ = _spriteObjects.SpawnRoomSpriteObject(
-            new(unchecked((ushort)(state.Body.Position.X.Whole + random % 128 - 64)), unchecked((ushort)(state.Body.Position.Y.Whole + SnesLittleEndian.HighByte(random) % 64 - 32))),
-            RoomSpriteObjectKind.SporeSpawnDyingExplosion,
-            graphicsIndex: 0);
-        LastSporeSpawnSoundEffect = SporeSpawnSoundDefinitions.DyingExplosion;
+        _ = _effectActors.SpawnRoomEffectActor(
+            new(body.Position.X.Whole + SporeSpawnRandomDefinitions.DyingExplosionX.Of(random) - SporeSpawnArenaDefinitions.DyingExplosionCentring.X, body.Position.Y.Whole + SporeSpawnRandomDefinitions.DyingExplosionY.Of(random) - SporeSpawnArenaDefinitions.DyingExplosionCentring.Y),
+            RoomEffectActorKind.SmallExplosion,
+            graphics: SpriteGraphics.SharedStandard);
+        RequestSporeSpawnSound(SporeSpawnSoundDefinitions.DyingExplosion);
     }
 
-    /// <summary>Generates sixteen RNG-positioned boss drops and marks the death drop as requested.</summary>
-    private void RequestSporeSpawnDeathDrops(SporeSpawnEnemyState state)
+    /// <summary>
+    /// Scatters his death's drops over their stretch of his room, as every scattered death drops them (#2335): each drop's
+    /// place is drawn from one random number before it spawns.
+    /// </summary>
+    private void RequestSporeSpawnDeathDrops(SamusState samus) =>
+        _deathsAndDrops.SpawnEnemyDropScatter(
+            EnemyDefinitionId.SporeSpawn,
+            count: SporeSpawnArenaDefinitions.DeathDrops,
+            xBase: SporeSpawnArenaDefinitions.DeathDropCorner.X,
+            xScatter: SporeSpawnRandomDefinitions.DropX,
+            yBase: SporeSpawnArenaDefinitions.DeathDropCorner.Y,
+            yScatter: SporeSpawnRandomDefinitions.DropY,
+            samus: samus);
+    /// <summary>Spawns the stalk link <paramref name="link"/> from his body and returns it, or none when the pool is full (#1932).</summary>
+    private SporeSpawnStalkLink? SpawnSporeSpawnStalk(RoomEnemyOccupant occupant, RoomEnemyPlace body, SporeSpawnStalkLinkDefinition link)
     {
-        for (int drop = 0; drop < 16; drop++)
-        {
-            int random = _room.Random.Generate();
-            ushort x = unchecked((ushort)(random % 128 + 64));
-            ushort y = unchecked((ushort)(SnesLittleEndian.HighByte(random) % 64 + 528));
-            SporeSpawnDropRequests.Add(new SporeSpawnDropRequest());
-            _deathsAndDrops.SpawnEnemyDropFromEnemyHeader(new(x, y), EnemyDefinitionId.SporeSpawn);
-        }
-        state.DeathDropRequested = true;
-    }
-    /// <summary>Graphics bits assigned to newly spawned spores.</summary>
-    private static readonly ushort SporeSpawnGraphicsIndex = EnemyPaletteBits.Palette1;
+        if (_projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.SporeSpawnStalk, Stalk,
+                SpriteGraphics.SpawnedBy(occupant, body.Shading)) is not { } stalk)
+            return null;
 
-    /// <summary>Ports projectile definition $86:DE6C and initializer $86:DCA3.</summary>
-    internal void SpawnSporeSpawnStalk(RoomEnemySlot body, ushort spawnArgument)
-    {
-        if (spawnArgument > 3)
-            throw new ArgumentOutOfRangeException(nameof(spawnArgument));
-        RoomEnemyProjectileSlot? stalk = _projectiles.AllocateEnemyProjectile();
-        if (stalk is null)
-            return;
-
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
-            stalk,
-            RoomEnemyProjectileKind.SporeSpawnStalk,
-            unchecked((ushort)(body.VramTilesIndex | body.PaletteIndex)));
-        stalk.StartAnimation(new SporeSpawnProjectileAnimation(SporeSpawnProjectileProgram.Stalk));
-        stalk.Position = stalk.Position.WithWholeX(body.Position.X.Whole);
-        stalk.Position = stalk.Position.WithWholeY(unchecked((ushort)(
-            body.Position.Y.Whole +
-            SporeSpawnProjectileDefinitions.StalkYOffset(spawnArgument))));
+        stalk.StartAnimation(new SporeSpawnProjectileAnimation(Spawner, SporeSpawnProjectileSegment.Stalk));
+        stalk.Position = stalk.Position.WithWhole(body.Position.Whole + link.SpawnOffset);
+        return new(link.Place, stalk);
     }
 
-    /// <summary>Ports projectile definition $86:DE88 and initializer $86:DCD4.</summary>
-    internal void SpawnSporeSpawnSpawner(RoomEnemySlot body, ushort spawnArgument)
+    /// <summary>Spawns the ceiling spore emitter at <paramref name="emitter"/> for <paramref name="state"/>'s fight and runs its setup.</summary>
+    private void SpawnSporeSpawnSpawner(RoomEnemyOccupant occupant, RoomEnemyPlace body, SporeSpawnEnemyState state, SporeSpawnEmitter emitter)
     {
-        if (spawnArgument > 3)
-            throw new ArgumentOutOfRangeException(nameof(spawnArgument));
-        RoomEnemyProjectileSlot? spawner = _projectiles.AllocateEnemyProjectile();
+        EnemyProjectile? spawner = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.SporeSpawnSpawner, Spawner, SpriteGraphics.SpawnedBy(occupant, body.Shading));
         if (spawner is null)
             return;
 
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
-            spawner,
-            RoomEnemyProjectileKind.SporeSpawnSpawner,
-            unchecked((ushort)(body.VramTilesIndex | body.PaletteIndex)));
-        spawner.StartAnimation(new SporeSpawnProjectileAnimation(SporeSpawnProjectileProgram.SpawnerClosed));
-        spawner.Position = spawner.Position.WithWholeX(SporeSpawnProjectileDefinitions.SpawnerX(spawnArgument));
-        spawner.Position = spawner.Position.WithWholeY(520);
+        spawner.StartAnimation(new SporeSpawnProjectileAnimation(Spawner, SporeSpawnProjectileSegment.SpawnerClosed));
+        spawner.Position = spawner.Position.WithWhole(emitter.Place);
+        Spawner.Emitters.Start(spawner, new SporeSpawnEmitterState(state, emitter.Drift));
     }
 
-    /// <summary>Ports projectile definition $86:DE7A and initializer $86:DC8D.</summary>
-    internal void SpawnSporeSpawnSpore(Position16<RoomPixels> position)
+    /// <summary>
+    /// The first hitbox the probe overlaps on Spore Spawn's frame, whose reaction runs, or none; his own entity asks
+    /// (#2301).
+    /// </summary>
+    /// <exception cref="InvalidDataException">The frame is not one of his collision frames.</exception>
+    internal static EnemyHitboxContact FindSporeSpawnHitboxReaction(RoomEnemyPlace enemy, EnemyHitboxProbe probe)
     {
-        RoomEnemyProjectileSlot? spore = _projectiles.AllocateEnemyProjectile();
-        if (spore is null)
-            return;
+        if (!SporeSpawnCollision.IsFrame(enemy.Frame))
+            throw EnemyCollision.UncoveredFrame(enemy);
 
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
-            spore,
-            RoomEnemyProjectileKind.SporeSpawnSpore,
-            SporeSpawnGraphicsIndex);
-        spore.StartAnimation(new SporeSpawnProjectileAnimation(SporeSpawnProjectileProgram.Spore));
-        spore.Position = spore.Position.WithWhole(position);
-
-        // Var1 retains the original X coordinate. Bit seven alone mirrors horizontal motion,
-        // so emitters at $20/$A0 move one way and $60/$E0 move the other.
-        spore.Variable1 = position.X;
-    }
-
-    /// <summary>Ports <c>PreInstruction_EnemyProjectile_Spores</c> at $86:DCEE.</summary>
-    internal static void RunSporeSpawnSporePreInstruction(RoomEnemyProjectileSlot spore)
-    {
-        byte movementOffset = unchecked((byte)spore.Variable0);
-        Offset16<RoomPixels> movement =
-            SporeSpawnProjectileDefinitions.MovementAt(movementOffset);
-        int xDelta = movement.X;
-        if (SnesLittleEndian.LowByte(spore.Variable1) >= 128)
-            xDelta = -xDelta;
-        spore.Position = spore.Position.WithWholeX(unchecked((ushort)(spore.Position.X.Whole + xDelta)));
-
-        int yDelta = movement.Y;
-        spore.Position = spore.Position.WithWholeY(unchecked((ushort)(spore.Position.Y.Whole + yDelta + yDelta)));
-        if (unchecked((short)(spore.Position.Y.Whole - 768)) >= 0)
-            spore.Clear();
-
-        // The native word keeps only the wrapped low byte after each two-byte vector pair.
-        spore.Variable0 = unchecked((byte)(movementOffset + 2));
-    }
-
-    /// <summary>Ports <c>PreInstruction_EnemyProjectile_SporeSpawner</c> at $86:DD46.</summary>
-    internal void RunSporeSpawnSpawnerPreInstruction(RoomEnemyProjectileSlot spawner)
-    {
-        SporeSpawnEnemyState state = SporeSpawn ?? throw new InvalidOperationException(
-            "A Spore Spawn ceiling emitter survived without its owning boss state.");
-        if (state.SporeGenerationSuppressed)
-            return;
-
-        if (spawner.Variable1 == 0)
-        {
-            spawner.StartAnimation(new SporeSpawnProjectileAnimation(SporeSpawnProjectileProgram.SpawnerRelease));
-            spawner.Variable1 = unchecked((ushort)(_room.Random.Generate() % 512));
-        }
-        spawner.Variable1 = NativeWordCounter.Decrement(checked((ushort)spawner.Variable1)).Value;
-    }
-
-    /// <summary>Ports projectile instruction $86:DC5A's complete property-word replace.</summary>
-    internal static void SetSporeSpawnImpactProperties(RoomEnemyProjectileSlot spore)
-    {
-        if (spore.Kind != RoomEnemyProjectileKind.SporeSpawnSpore)
-        {
-            throw new InvalidOperationException(
-                $"Projectile {spore.Kind} reached Spore Spawn property opcode $DC5A.");
-        }
-
-        // Literal $3000: damage zero, high priority, Samus collision enabled, projectile
-        // collision disabled, and deletion on contact. Priority is not split by this host's
-        // draw queue, but every collision bit is retained explicitly.
-        spore.Damage = 0;
-        spore.CanDamageSamus = true;
-        spore.PersistsOnSamusContact = false;
-        spore.BlocksSamusProjectiles = false;
-    }
-
-    /// <summary>Ports projectile instruction $86:DC61.</summary>
-    internal void RequestSporeSpawnSporeDrop(RoomEnemyProjectileSlot spore)
-    {
-        if (spore.Kind != RoomEnemyProjectileKind.SporeSpawnSpore)
-        {
-            throw new InvalidOperationException(
-                $"Projectile {spore.Kind} reached Spore Spawn drop opcode $DC61.");
-        }
-        SporeSpawnDropRequests.Add(new SporeSpawnDropRequest());
-        _deathsAndDrops.SpawnEnemyDropFromEnemyHeader(
-            spore.Position.Whole,
-            EnemyDefinitionId.SporeSpawnStalk);
-    }
-
-    /// <inheritdoc/>
-    public void BeginEnemyFrame(RoomEnemyFrame frame)
-    {
-        LastSporeSpawnSoundEffect = null;
-        SporeSpawnDropRequests.Clear();
-    }
-    /// <summary>Single active boss state, absent outside a room containing Spore Spawn.</summary>
-    internal SporeSpawnEnemyState? SporeSpawn { get; set; }
-
-    /// <summary>Publishes Spore Spawn's pending target palette writes, if the boss is present.</summary>
-    internal void ConsumeTargetColors(Action<int, Bgr555> write) => SporeSpawn?.ConsumeTargetColors(write);
-
-    /// <summary>Queues this frame's published sound effects through the shared enemy audio queue, in the retail queue limits.</summary>
-    internal void QueueLegacySounds(EnemyAudioQueue audio)
-    {
-        if (LastSporeSpawnSoundEffect is { } sound)
-            audio.QueueEnemySound(sound, maximumQueued: 6);
-    }
-
-    /// <summary>The callback of the first hitbox the probe overlaps on these frames, or null when they are not this part's.</summary>
-    internal static bool? FindSporeSpawnHitboxCallback(RoomEnemySlot enemy, EnemyHitboxProbe probe, out EnemyInteractionCallback? callback)
-    {
-        callback = null;
-        if (!(enemy.EnemyDefinitionPointer == EnemyDefinitionId.SporeSpawn &&
-            enemy.Definition.Bank == DraygonBg2FrameDefinitions.Bank &&
-            SporeSpawnCollisionDefinitions.IsFrame(probe.Frames.Spritemap(enemy.Frame))))
-            return null;
-
-        // These twelve OAM frames are selected by Spore Spawn. Old visual
-        // overrides may carry Draygon-prefixed keys, but every rectangle
-        // and callback comes from the compiled gameplay catalog.
-        foreach (SporeSpawnCollisionComponent component in
-                 SporeSpawnCollisionDefinitions.ComponentsAt(
-                     probe.Frames.Spritemap(enemy.Frame)))
+        // Every rectangle and reaction of these eleven frames comes from Spore Spawn's collision catalog.
+        foreach (EnemyCollisionComponent component in
+                 SporeSpawnCollision.ComponentsAt(enemy.Frame))
         {
             Position16<RoomPixels> componentOrigin = enemy.Position.Whole + component.Offset;
-            ushort componentX = componentOrigin.X;
-            ushort componentY = componentOrigin.Y;
-            foreach (SporeSpawnCollisionHitbox hitbox in component.Hitboxes)
+            foreach (EnemyCollisionHitbox hitbox in component.Hitboxes)
             {
-                ushort left = unchecked((ushort)(componentX + hitbox.Left));
-                ushort top = unchecked((ushort)(componentY + hitbox.Top));
-                ushort right = unchecked((ushort)(componentX + hitbox.Right));
-                ushort bottom = unchecked((ushort)(componentY + hitbox.Bottom));
-                if (!probe.Overlaps(left, top, right, bottom))
+                if (!probe.Overlaps(
+                        componentOrigin.X + hitbox.Left,
+                        componentOrigin.Y + hitbox.Top,
+                        componentOrigin.X + hitbox.Right,
+                        componentOrigin.Y + hitbox.Bottom))
                     continue;
-                callback = probe.SelectShotCallback
-                    ? SporeSpawnHitboxCallbackCodec.ToCallback(hitbox.Shot)
-                    : SporeSpawnHitboxCallbackCodec.ToCallback(hitbox.Touch);
-                return true;
+                return EnemyHitboxContact.Struck(probe.Contact == HitboxContactKind.Shot ? hitbox.Shot : hitbox.Touch);
             }
         }
-        return false;
-    
+        return EnemyHitboxContact.Missed;
     }
 }

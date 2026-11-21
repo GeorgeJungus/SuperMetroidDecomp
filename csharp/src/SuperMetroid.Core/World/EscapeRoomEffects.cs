@@ -1,4 +1,3 @@
-﻿using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Gameplay;
 using SuperMetroid.Core.Escape;
@@ -6,105 +5,61 @@ using SuperMetroid.Core.Escape;
 namespace SuperMetroid.Core.World;
 
 /// <summary>
-/// Escape-sequence room effects: their setup on room entry and their per-frame step.
+/// The escape rooms' mains' shared work (#2287): their explosions and the diagonal turns of their shaking. Each room's
+/// setup starts its own quake (<see cref="RoomStates.RoomSetupBehavior"/>).
 /// </summary>
 internal sealed class EscapeRoomEffects
 {
     /// <summary>Suppresses explosion generation while gameplay time is frozen.</summary>
     private readonly GameplayTimeFreeze _freeze;
-    /// <summary>Sets the native two- or four-frame explosion cadence.</summary>
+    /// <summary>Paces the explosions on the escape's outdoor or indoor cadence.</summary>
     private readonly FrameClock _clock;
-    /// <summary>Provides the active room callback, camera, level, and scratch countdown.</summary>
-    private readonly ActiveRoomState _room;
-    /// <summary>Supplies the cartridge random sequence and Zebes timebomb event.</summary>
-    private readonly Bank80SystemState _system;
+    /// <summary>Supplies the game's random sequence and Zebes timebomb event.</summary>
+    private readonly SharedGameState _system;
 
-    /// <summary>Binds room, enemy, freeze, clock, and system owners used by escape callbacks.</summary>
-    internal EscapeRoomEffects(GameplayTimeFreeze freeze, FrameClock clock, ActiveRoomState room, Bank80SystemState system)
+    /// <summary>Binds the freeze, clock and system owners the escape rooms' mains read.</summary>
+    internal EscapeRoomEffects(GameplayTimeFreeze freeze, FrameClock clock, SharedGameState system)
     {
         _freeze = freeze;
         _clock = clock;
-        _room = room;
         _system = system;
     }
-    /// <summary>Initializes the selected room's quake and clears diagonal countdowns only for the two native switchers.</summary>
-    internal void SetupEscapeRoomEffects(RoomSetupCallback setup, RoomEnemySystem enemies)
+    /// <summary>
+    /// Runs one escape room's main at the post-draw boundary (#2287): its diagonal shaking where it has one, then its
+    /// explosions at its site's cadence.
+    /// </summary>
+    /// <param name="room">The loaded room.</param>
+    /// <param name="site">Where the room's explosions go off.</param>
+    /// <param name="diagonal">The room's diagonal shaking and its countdown, or null for a room whose shaking never turns diagonal.</param>
+    internal void StepEscapeRoom(RoomScope room, EscapeExplosionSite site, EscapeDiagonalQuake? diagonal)
     {
-        // $8F:C93C/$C964 clear the diagonal countdown (RoomMainASMVar1) for the two rooms
-        // whose mains switch quake types; the other setups leave the shared word alone.
-        if (setup is RoomSetupCallback.SetLightHorizontalRoomShaking or
-            RoomSetupCallback.SetupEscapeRoom4PlmAndMediumHorizontalShaking)
-            _room.RoomMainScratch.Var1 = 0;
-        ushort? type = setup switch
+        RoomEnemySystem enemies = room.Enemies;
+        if (diagonal is { Shaking: var shaking, Countdown: var countdown })
         {
-            RoomSetupCallback.SetZebesTimebombEventAndLightHorizontalShaking or
-            RoomSetupCallback.SetLightHorizontalRoomShaking => ZebesEscapeRomData.LightHorizontal,
-            RoomSetupCallback.SetMediumHorizontalRoomShaking or
-            RoomSetupCallback.SetupEscapeRoom4PlmAndMediumHorizontalShaking => ZebesEscapeRomData.MediumHorizontal,
-            RoomSetupCallback.ClearBlocksAfterSavingAnimalsAndShakeScreen => ZebesEscapeRomData.MainstreetQuake,
-            RoomSetupCallback.ShakeScreenAndCallScrollingSkyLandDuringEscape => ZebesEscapeRomData.LandingQuake,
-            RoomSetupCallback.None or RoomSetupCallback.AutoDestroyWallDuringEscape or
-                RoomSetupCallback.TurnWallIntoShotBlocksDuringEscape or
-                RoomSetupCallback.ReturnAfterEscapeWallSetup or RoomSetupCallback.ReturnBeforeEscapeSkySetup or
-                RoomSetupCallback.ScrollingSkyLand or RoomSetupCallback.ScrollingSkyOcean or
-                RoomSetupCallback.Return or RoomSetupCallback.ReturnAfterOceanSkySetup or
-                RoomSetupCallback.ReturnBeforeStatueSetupA or RoomSetupCallback.ReturnBeforeStatueSetupB or
-                RoomSetupCallback.RunStatueUnlockingAnimations or RoomSetupCallback.SharedReturn or
-                RoomSetupCallback.SharedReturnB or RoomSetupCallback.SharedReturnC or
-                RoomSetupCallback.SharedReturnD or RoomSetupCallback.OrdinaryReturn or
-                RoomSetupCallback.SpawnPrePhantoonRoomEnemyProjectile or RoomSetupCallback.BossRoomReturn or
-                RoomSetupCallback.BossRoomReturnB or RoomSetupCallback.BossRoomReturnC or
-                RoomSetupCallback.SetupShaktoolRoomPlm or RoomSetupCallback.ReturnBeforeDraygonSetup or
-                RoomSetupCallback.SetPausingCodeForDraygon or RoomSetupCallback.SetCollectedMap or
-                RoomSetupCallback.ReturnBeforeZebesTimebombSetup or
-                RoomSetupCallback.TurnCeresDoorToSolidBlocksAndSpawnHaze or RoomSetupCallback.SpawnCeresHaze or
-                RoomSetupCallback.SetCeresRidleyBgCharacterBaseAndSpawnHaze => null,
-            _ => throw new InvalidOperationException($"Undefined RoomSetupCallback {setup}."),
-        };
-        if (type is { } quake)
-        {
-            enemies.Earthquake.EarthquakeType = quake;
-            enemies.Earthquake.EarthquakeTimer = NativeCountdown.Start(ushort.MaxValue);
-        }
-        if (setup == RoomSetupCallback.SetZebesTimebombEventAndLightHorizontalShaking)
-            _system.SetEvent(SuperMetroid.Core.Progression.EventNumber.ZebesTimebombSet);
-    }
-
-    /// <summary>Dispatches the escape room-main callbacks at the native post-draw boundary.</summary>
-    internal void StepEscapeRoomEffects(RoomEnemySystem enemies)
-    {
-        if (_room.ActiveRoom is null || _room.Camera is null || _room.LevelData is null) return;
-        RoomMainCallback main = _room.ActiveRoom.State.MainCallback;
-        bool nonblank = main is RoomMainCallback.ScrollingSkyLandZebesTimebombSet or
-            RoomMainCallback.SetScreenShakingAndGenerateRandomExplosions;
-        bool light = main == RoomMainCallback.ShakeScreenLightHorizontalAndMediumDiagonal;
-        bool medium = main == RoomMainCallback.ShakeScreenMediumHorizontalAndStrongDiagonal;
-        if (!nonblank && !light && !medium && main != RoomMainCallback.GenerateRandomExplosionEveryFourthFrame)
-            return;
-        if (light || medium)
-        {
-            if (!_room.RoomMainScratch.Countdown.IsZero)
+            if (!countdown.Countdown.IsZero)
             {
-                _room.RoomMainScratch.Countdown = _room.RoomMainScratch.Countdown.Decrement().Remaining;
-                if (_room.RoomMainScratch.Countdown.IsZero)
-                    enemies.Earthquake.EarthquakeType = light ? ZebesEscapeRomData.LightHorizontal : ZebesEscapeRomData.MediumHorizontal;
+                countdown.Countdown = countdown.Countdown.Decrement().Remaining;
+                if (countdown.Countdown.IsZero)
+                    enemies.Earthquake.ChangeShake(shaking.Horizontal);
             }
-            else if (_system.NextRandom() < (light ? ZebesEscapeRomData.LightChance : ZebesEscapeRomData.MediumChance))
+            else if (shaking.TurnsDiagonal.IsTakenBy(_system.NextRandom()))
             {
-                _room.RoomMainScratch.Countdown = NativeCountdown.Start(ZebesEscapeRomData.DiagonalFrames);
-                enemies.Earthquake.EarthquakeType = light ? ZebesEscapeRomData.MediumDiagonal : ZebesEscapeRomData.StrongDiagonal;
+                countdown.Countdown = WrappingCountdown.Start(ZebesEscapeDefinitions.DiagonalFrames);
+                enemies.Earthquake.ChangeShake(shaking.Diagonal);
             }
         }
-        if (!_freeze.TimeIsFrozen && (_clock.Counter & (nonblank ? 1 : 3)) == 0)
+        if (!_freeze.TimeIsFrozen && site.Cadence.IsDue(_clock.Counter))
         {
             int random = _system.NextRandom();
             Position16<RoomPixels> explosion = new(
-                unchecked((ushort)(_room.Camera.PixelPosition.X + (byte)random)),
-                unchecked((ushort)(_room.Camera.PixelPosition.Y + (SnesLittleEndian.HighByte(random)))));
-            int blockIndex = _room.LevelData.Size.RowMajorIndex(explosion.ToRoomBlock());
-            if (!nonblank || _room.LevelData.GetPlmCollisionBlockByIndex(blockIndex).PackedWord.VisualBlockIndex != ZebesEscapeRomData.BlankTile)
-                enemies.PlmSpawns.SpawnEscapeExplosion(explosion, _system.NextRandom(), nonblank ? unchecked((ushort)(blockIndex * 2)) : (ushort)0);
+                room.Camera.PixelPosition.X + ZebesEscapeDefinitions.ExplosionScreenX.Of(random),
+                room.Camera.PixelPosition.Y + ZebesEscapeDefinitions.ExplosionScreenY.Of(random));
+            Position16<RoomBlocks> block = explosion.ToRoomBlock();
+            // The site decides which blocks an explosion goes off over and the kind one whose random draw leaves its kind
+            // open shows (#2485).
+            if (site.GoesOffOver(room.LevelData, block))
+                enemies.RoomObjectSpawns.SpawnEscapeExplosion(explosion, _system.NextRandom(), site.KindLeftOpen(block));
         }
-        if (nonblank) enemies.Earthquake.AddTimerBits(ZebesEscapeRomData.ContinuousTimerBit);
+        site.AfterExplosions(enemies.Earthquake);
     }
 }

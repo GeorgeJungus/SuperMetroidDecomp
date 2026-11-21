@@ -1,34 +1,36 @@
-using SuperMetroid.Core.Programs;
-using P = SuperMetroid.Core.Enemies.YappingMaws.YappingMawBodyProjectileProgram;
+using SuperMetroid.Core.Animation;
+using P = SuperMetroid.Core.Enemies.YappingMaws.YappingMawBodyProjectileSegment;
 using SuperMetroid.Core.Enemies.Projectiles;
 
 namespace SuperMetroid.Core.Enemies.YappingMaws;
 
 /// <summary>
-/// The Yapping Maw's body-link programs (#641), in place of their bank-$86 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="YappingMawBodyProjectileFrame"/> pose and each command becomes a <see cref="EnemyProjectileCommonCue"/> with its typed operands.
+/// The Yapping Maw's body-link animations (#641). Each
+/// frame shows a <see cref="EnemyProjectileFrameId"/> and each cue is a <see cref="EnemyProjectileCommonCue"/> with the values it acts on.
 /// </summary>
 internal static class YappingMawBodyProjectileAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<YappingMawBodyProjectileProgram, YappingMawBodyProjectileFrame, EnemyProjectileCommonCue> Programs { get; } = new(
-        new Dictionary<YappingMawBodyProjectileProgram, AnimationProgramStep<YappingMawBodyProjectileProgram, YappingMawBodyProjectileFrame, EnemyProjectileCommonCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<YappingMawBodyProjectileSegment, EnemyProjectileFrameId, EnemyProjectileCommonCue> Segments { get; } = new(
+        new Dictionary<YappingMawBodyProjectileSegment, AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue>[]>
     {
         [P.FacingDown] =
         [
-            Show(0, 1),
-            Hold,
+            Hold(EnemyProjectileFrameId.YappingMawFacingDown),
         ],
         [P.FacingUp] =
         [
-            Show(1, 1),
-            Hold,
+            Hold(EnemyProjectileFrameId.YappingMawFacingUp),
         ],
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<YappingMawBodyProjectileProgram, YappingMawBodyProjectileFrame, EnemyProjectileCommonCue> Show(int pose, int duration) => AnimationProgramStep<YappingMawBodyProjectileProgram, YappingMawBodyProjectileFrame, EnemyProjectileCommonCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    internal static IReadOnlyDictionary<YappingMawBodyProjectileSegment, Animation<YappingMawBodyProjectileSegment>> StartingAt { get; } = new Dictionary<YappingMawBodyProjectileSegment, Animation<YappingMawBodyProjectileSegment>>
+    {
+        [P.FacingDown] = new([Segments.Whole(P.FacingDown)], AnimationEnd.Holds),
+        [P.FacingUp] = new([Segments.Whole(P.FacingUp)], AnimationEnd.Holds),
+    };
 
-    /// <summary>Holds the last frame, as the native sleep does.</summary>
-    private static AnimationProgramStep<YappingMawBodyProjectileProgram, YappingMawBodyProjectileFrame, EnemyProjectileCommonCue> Hold => AnimationProgramStep<YappingMawBodyProjectileProgram, YappingMawBodyProjectileFrame, EnemyProjectileCommonCue>.Hold;
+    /// <summary>Shows <paramref name="frame"/> for good (#2276): a still picture rests on it until its owner plays another.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue> Hold(EnemyProjectileFrameId frame) => new AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue>.HeldFrame(frame);
 }

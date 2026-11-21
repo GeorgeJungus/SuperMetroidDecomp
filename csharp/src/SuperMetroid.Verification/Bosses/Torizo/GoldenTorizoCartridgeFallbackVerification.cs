@@ -27,26 +27,23 @@ internal static class GoldenTorizoCartridgeFallbackVerification
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(sourceRom);
         var runtime = CreateRetailRuntimeFixture();
         InstalledEnemyArtwork installedArtwork = installation.LoadEnemyTiles();
-        runtime.EnemySession.TileArtwork = installedArtwork.Enemies;
-        runtime.BossArtwork.Artwork = installedArtwork.Bosses;
-        runtime.AreaArtwork.Artwork = installedArtwork.Areas;
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.BossArtwork.KraidEyes = installedArtwork.KraidEyes;
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.GoldenTorizo);
-        var samus = runtime.Player.IntroducedSamus;
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.GoldenTorizo);
+        var samus = runtime.Player.Samus;
         samus.Position = samus.Position.WithWhole(new(0x0180, 0x0150));
         samus.MaxHealth = 1499;
         samus.Health = 1499;
-        RoomEnemySlot boss = runtime.Enemies.SlotTable.Slots.Single(slot =>
-            slot.EnemyDefinitionPointer == EnemyDefinitionId.GoldenTorizo);
-        TorizoEnemyState state = runtime.Enemies.BombTorizoBehavior.Attacks.GoldenTorizo
-            ?? throw new InvalidOperationException("Verification requires the Golden Torizo state.");
+        RoomEnemyPlace boss = runtime.Enemies.Places.InUpdateOrder.Single(place =>
+            place.Holds(EnemyDefinitionId.GoldenTorizo));
+        TorizoEnemyState state = boss.RequireSpeciesState<TorizoEnemyState>();
         bool enteredCombat = false;
         for (int frame = 0; frame < 850; frame++)
         {
-            SnesButton input = frame is >= 500 and < 900 && frame % 20 == 0
-                ? SnesButton.X : 0;
+            ControllerButton input = frame is >= 500 and < 900 && frame % 20 == 0
+                ? ControllerButton.X : 0;
             try
             {
                 runtime.StepFrame(input);
@@ -55,14 +52,17 @@ internal static class GoldenTorizoCartridgeFallbackVerification
             {
                 throw new InvalidOperationException(
                     $"Cartridge-backed Golden Torizo failed at frame {frame}, " +
-                    $"program={state.BodyProgram}.", error);
+                    $"playback={state.BodyPlayback.Place}.", error);
             }
-            // The awakening hands off to the walking-left lists; every later Golden Torizo list is combat.
-            enteredCombat |= state.BodyProgram.Program >= TorizoBodyProgram.GoldenWalkingLeftLeftLegMoving;
+            // The awakening drops into the settling, which hands off to its walk left, the phase its cycle starts at; every other
+            // Golden Torizo animation is combat.
+            TorizoAnimation playing = TorizoAnimations.Playing(state.BodyPlayback);
+            enteredCombat |= playing is not (TorizoAnimation.GoldenTorizoDormant or TorizoAnimation.GoldenTorizoAwakening or TorizoAnimation.GoldenTorizoSettling)
+                || (playing == TorizoAnimation.GoldenTorizoSettling && state.BodyPlayback.Place.Phase >= TorizoAnimations.StartingWith(playing).CyclePhase);
         }
         AssertTrue(enteredCombat,
             "cartridge-backed installed-art Golden Torizo reaches walking combat; " +
-            $"program={state.BodyProgram}, health={samus.Health}");
+            $"animation={TorizoAnimations.Playing(state.BodyPlayback)}, health={samus.Health}");
         Console.WriteLine("Golden Torizo cartridge fallback: 850 wake/combat frames with installed artwork.");
     }
 }

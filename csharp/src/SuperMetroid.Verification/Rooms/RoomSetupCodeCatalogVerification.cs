@@ -1,4 +1,4 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Verification.Harness;
 using static SuperMetroid.Verification.Rooms.RoomMainCodeCatalogVerification;
@@ -18,17 +18,21 @@ internal static class RoomSetupCodeCatalogVerification
     }
 
     /// <summary>
-    /// Audits every state reachable from the retail room headers and proves every nonzero
-    /// setup callback is represented exactly once by the dedicated bank-$8F catalog.
+    /// Audits every state reachable from the retail room headers and proves every nonzero setup callback the cartridge
+    /// stores belongs to the import's bank-$8F catalog, every catalogued routine occurs, each acting behaviour has one
+    /// routine except the two whose routines nothing the simulation does tells apart (#2485), and exactly the routines that
+    /// return at once or act only on the room's display decode to <see cref="RoomSetupBehavior.None"/> (#1787, #1827).
     /// </summary>
     internal static void VerifyRoomSetupCodeCatalog()
     {
-        ushort[] catalog = Enum.GetValues<RoomSetupCallback>()
-            .Where(callback => callback != RoomSetupCallback.None)
-            .Select(callback => RoomCallbackDefinitions.PointerOf(callback))
-            .ToArray();
-        AssertEqual(catalog.Length, catalog.Distinct().Count(),
-            "room-setup callback catalog has no aliases");
+        IReadOnlyDictionary<ushort, RoomSetupBehavior> routines = RoomBehaviorRoutines.SetupRoutines;
+        ushort[] catalog = [.. routines.Keys];
+        foreach (RoomSetupBehavior acting in RoomSetupBehaviorConstants.All.Where(callback => callback != RoomSetupBehavior.None))
+        {
+            AssertEqual(RoomSetupBehaviorConstants.SharedRoutineCounts.GetValueOrDefault(acting, 1),
+                routines.Values.Count(callback => callback == acting),
+                $"room-setup behaviour {acting} is its routines");
+        }
 
         string romPath = Path.GetFullPath("Super Metroid.smc");
         string symbolPath = Path.GetFullPath(
@@ -40,7 +44,7 @@ internal static class RoomSetupCodeCatalogVerification
             return;
         }
 
-        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
+        CartridgeImportAddressSpace bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
         ushort[] roomPointers = File.ReadLines(symbolPath)
             .Select(TryParseRoomHeaderPointer)
             .Where(pointer => pointer.HasValue)
@@ -53,12 +57,26 @@ internal static class RoomSetupCodeCatalogVerification
         {
             foreach (RoomStateSelectionContext context in BuildRoomStateAuditContexts())
             {
-                CartridgeRoomState state = SuperMetroid.TestSupport.RoomHeaderImport.CartridgeRoomHeaderImporter.Load(bus, roomPointer, context).State;
+                RoomStateSettings state = SuperMetroid.TestSupport.RoomHeaderImport.CartridgeRoomHeaderImporter.Load(bus, roomPointer, context).State;
                 if (!statePointers.Add(state.Pointer))
                     continue;
-                if (state.SetupCallback != RoomSetupCallback.None)
-                    retailSetupPointers.Add(RoomCallbackDefinitions.PointerOf(state.SetupCallback));
+                ushort setupPointer = SuperMetroid.AssetExtraction.Rooms.CartridgeRoomStateImporter.SetupCodePointer(bus, state.Pointer);
+                if (setupPointer != 0)
+                    retailSetupPointers.Add(setupPointer);
             }
+        }
+
+        foreach ((ushort pointer, RoomSetupBehavior callback) in routines)
+        {
+            AssertEqual(callback == RoomSetupBehavior.None,
+                SuperMetroid.AssetExtraction.Rooms.CartridgeRoomStateImporter.RoutineReturnsAtOnce(bus, pointer) ||
+                    RoomBehaviorRoutines.DisplayOnlySetupRoutines.Contains(pointer),
+                $"room-setup routine $8F:{pointer:X4} decodes to no behaviour exactly when it returns at once or acts only on the display");
+        }
+        foreach (ushort pointer in RoomBehaviorRoutines.DisplayOnlySetupRoutines)
+        {
+            AssertTrue(!SuperMetroid.AssetExtraction.Rooms.CartridgeRoomStateImporter.RoutineReturnsAtOnce(bus, pointer),
+                $"display-only room-setup routine $8F:{pointer:X4} does not return at once");
         }
 
         foreach (ushort pointer in retailSetupPointers)
@@ -71,12 +89,6 @@ internal static class RoomSetupCodeCatalogVerification
             AssertTrue(retailSetupPointers.Contains(pointer),
                 $"catalogued room-setup callback $8F:{pointer:X4} occurs in a retail state");
         }
-        AssertTrue(RoomCallbackDefinitions.SpawnsCeresHaze(
-                RoomSetupCallback.TurnCeresDoorToSolidBlocksAndSpawnHaze),
-            "Ceres solid-door setup declares haze side effect");
-        AssertTrue(!RoomCallbackDefinitions.SpawnsCeresHaze(
-                RoomSetupCallback.SetMediumHorizontalRoomShaking),
-            "unrelated setup does not acquire Ceres haze");
 
         Console.WriteLine(
             $"  Room setup: all {retailSetupPointers.Count} nonzero retail callback kinds are catalogued.");

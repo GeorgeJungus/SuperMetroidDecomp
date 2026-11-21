@@ -1,246 +1,201 @@
-﻿using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Boyon.Artwork;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Enemies.Artwork;
+using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Enemies.Boyon;
 
-/// <summary>The Boyon species owner: its per-room state, AI routines and the interactions it registers.</summary>
-internal sealed class BoyonBehavior : IEnemySpecies, IEnemyEntityFactory
+/// <summary>The Boyon species owner: its per-room state, behaviour and the interactions it registers.</summary>
+[RoomLifetime]
+internal sealed class BoyonBehavior : IEnemySpecies, IEnemySpawnFactory<BoyonSpawnSettings>
 {
+    /// <summary>Receives the species' sound requests, each queued as the species makes it.</summary>
+    private readonly EnemyAudioQueue _audio;
+
+    /// <summary>Builds the species owner on the room's enemy audio queue.</summary>
+    internal BoyonBehavior(EnemyAudioQueue audio) => _audio = audio;
+
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Boyon];
 
     /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new BoyonEntity(this, slot, common);
+    public EnemyOccupant Create(RoomEnemyOccupant occupant, BoyonSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) => EnemyOccupant.Running(new BoyonEntity(this, occupant, place, common, settings));
 
     /// <summary>Carries out one cue of Boyon's animations.</summary>
-    private BoyonProgram? ApplyBoyonCue(RoomEnemySlot slot, BoyonEnemyState state, BoyonCue cue)
+    private void ApplyBoyonCue(RoomEnemyPlace place, BoyonEnemyState state, BoyonCue cue)
     {
         switch (cue.Kind)
         {
-            case BoyonCueKind.Return:
-                // `$A2:88C5` is an explicit RTL instruction with no effect; keeping it documents the idle-list seam.
-                break;
-            case BoyonCueKind.StartBounce:
-                StartBoyonBounce(state);
+            case BoyonCueKind.PlayBounceSound:
+                PlayBoyonBounceSound(state);
                 break;
             case BoyonCueKind.ProcessOffScreen:
-                slot.Properties = slot.Properties.With(EnemyProperties.ProcessOffScreen);
+                place.Processing = place.Processing.With(EnemyProcessing.OffScreen);
                 break;
             case BoyonCueKind.StopProcessingOffScreen:
-                slot.Properties = slot.Properties.Without(EnemyProperties.ProcessOffScreen);
+                place.Processing = place.Processing.Without(EnemyProcessing.OffScreen);
                 break;
             default:
                 throw new InvalidOperationException($"Undefined {nameof(BoyonCueKind)} {cue.Kind}.");
         }
-        return null;
     }
 
-
-    /// <summary>The library-two sound the start-bounce cue queues.</summary>
-    private static readonly SoundEffectId BoyonBounceSound =
-        SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, EnemySoundEffectDefinitions.BoyonBounceSound);
-
-    /// <summary>Last library-two bounce sound requested during the current enemy frame.</summary>
-    public SoundEffectId? LastBoyonSoundEffect { get; private set; }
-
-    /// <summary>Ports <c>InitAI_Boyon</c> at <c>$A2:871C</c>.</summary>
-    internal static void InitializeBoyon(RoomEnemySlot slot)
+    /// <summary>Initializes the Boyon.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static BoyonEnemyState InitializeBoyon(RoomEnemyPlace place)
     {
-        int multiplierIndex = SnesLittleEndian.LowByte(slot.Spawn.Population.Parameter1);
-        int jumpHeightIndex = SnesLittleEndian.HighByte(slot.Spawn.Population.Parameter1);
-        if (multiplierIndex >= 8 || jumpHeightIndex >= 9)
-        {
-            throw new InvalidDataException(
-                $"Boyon parameter one ${slot.Spawn.Population.Parameter1:X4} indexes beyond its " +
-                "eight multipliers or nine jump heights.");
-        }
-
-        // Initialization writes the ordinary common-bank empty map before selecting the
-        // idle list. RoomEnemySystem's load tail intentionally restores the same transient
-        // empty map; the first processed instruction frame installs real bank-$A2 art.
-        slot.Frame = EnemyFrameId.Empty;
+        // The Boyon shows nothing until its idle animation shows its first frame on its first update; the room's
+        // enemy load leaves it showing nothing too.
+        place.Frame = EnemyFrameId.PointAtOrigin;
 
         var state = new BoyonEnemyState
         {
-            BounceMovement = BoyonBounceMovement.Rising,
-            SpeedMultiplier = BoyonSpeedDefinitions.InitialMultiplier(multiplierIndex),
-            JumpHeight = BoyonSpeedDefinitions.InitialHeight(jumpHeightIndex),
-            DistanceAccumulator = 0,
-            SpeedTableIndex = 0,
-            Bouncing = false,
-            InitialBounceSpeedTableIndex = 0,
-            BounceDisabled = false,
-            SpeedMultiplierMirror = 0,
-            IdleDisabled = false,
-            BounceSpeedCalculated = false,
+            CurvePlace = BoyonCurvePlace.Top,
+            BaselineCurvePlace = BoyonCurvePlace.Top,
+            Phase = BoyonPhase.DerivingArc,
         };
-        slot.SetSpeciesState(state, state.ClearWithRecord);
-        SetBoyonProgram(slot, state, BoyonProgram.Idle);
+        SetBoyonAnimation(place, state, BoyonSegment.Idle);
+        return state;
     }
 
-    /// <summary>Ports <c>MainAI_Boyon</c> at <c>$A2:879C</c>.</summary>
-    internal static void RunBoyonMain(RoomEnemySlot slot, BoyonEnemyState state, SamusState? samus)
+    /// <summary>Runs the Boyon's main AI.</summary>
+    internal static void RunBoyonMain(BoyonSpawnSettings boyonSpawnSettings, RoomEnemyPlace place, BoyonEnemyState state, SamusState samus)
     {
-        if (samus is null)
-            throw new InvalidOperationException("Boyon proximity AI requires the active Samus actor.");
-
-        // The cartridge spends Boyon's first active AI frame deriving the curve index and
+        // The game spends Boyon's first active AI frame deriving the arc's baseline and
         // returns without moving or testing proximity. Preserving that frame is important:
         // animation and main AI otherwise become one frame early immediately after a load.
-        if (!state.BounceSpeedCalculated)
+        if (state.Phase == BoyonPhase.DerivingArc)
         {
-            CalculateInitialBoyonBounceSpeed(state);
-            state.BounceSpeedCalculated = true;
+            BoyonSpawnSettings settings = boyonSpawnSettings;
+            DeriveBoyonArcBaseline(state, settings.SpeedMultiplier, SignedSixteenSixteen.FromWholePixels(settings.JumpHeight));
             return;
         }
 
-        state.SpeedMultiplierMirror = state.SpeedMultiplier;
-        bool samusIsClose = IsBoyonSamusWithinHorizontalRange(slot, state, samus);
-        if (samusIsClose)
+        if (IsBoyonSamusWithinHorizontalRange(boyonSpawnSettings, place, samus))
         {
-            // Proximity continuously permits another bounce. The separate Bouncing latch
-            // prevents resetting the animation list every frame during the current arc.
-            state.BounceDisabled = false;
-            state.IdleDisabled = false;
-            if (!state.Bouncing)
+            // Proximity permits another bounce: a resting Boyon starts bouncing and a landed one bounces again, its
+            // bouncing animation restarting; an arc already under way plays on. Every bounce starts with its rise.
+            if (!state.IsBouncing)
             {
-                state.Bouncing = true;
-                SetBoyonProgram(slot, state, BoyonProgram.Bouncing);
+                state.Phase = BoyonPhase.Rising;
+                SetBoyonAnimation(place, state, BoyonSegment.Bouncing);
             }
         }
-        else if (state.BounceDisabled)
+        else if (!state.IsBouncing)
         {
             // Boyon may only return to idle after the falling half has reached its baseline.
             // Leaving the trigger range in midair therefore finishes the current arc.
-            if (!state.IdleDisabled)
+            if (state.Phase == BoyonPhase.Landed)
             {
-                state.IdleDisabled = true;
-                SetBoyonProgram(slot, state, BoyonProgram.Idle);
+                state.Phase = BoyonPhase.Resting;
+                SetBoyonAnimation(place, state, BoyonSegment.Idle);
             }
             return;
         }
 
-        // The native routine restores variable A from its mirror before indirect dispatch.
-        // This looks redundant for retail data but is observable and prevents an animation
-        // command or debugger edit during this frame from changing the current displacement.
-        state.SpeedMultiplier = state.SpeedMultiplierMirror;
-        switch (state.BounceMovement)
+        switch (state.Phase)
         {
-            case BoyonBounceMovement.Falling:
-                MoveBoyonFalling(slot, state);
+            case BoyonPhase.Falling:
+                MoveBoyonFalling(boyonSpawnSettings, place, state);
                 break;
-            case BoyonBounceMovement.Rising:
-                MoveBoyonRising(slot, state);
+            case BoyonPhase.Rising:
+                MoveBoyonRising(boyonSpawnSettings, place, state);
                 break;
+            case BoyonPhase.DerivingArc:
+            case BoyonPhase.Resting:
+            case BoyonPhase.Landed:
             default:
                 throw new InvalidDataException(
-                    $"Boyon movement-table index {(ushort)state.BounceMovement} is not translated.");
+                    $"Boyon has no bounce movement in its {state.Phase} phase.");
         }
-    }
-
-    /// <summary>Ports the one-time loop at <c>$A2:8755</c>.</summary>
-    private static void CalculateInitialBoyonBounceSpeed(BoyonEnemyState state)
-    {
-        // Every iteration multiplies two low bytes through hardware registers $4202/$4203,
-        // adds the 16-bit product with wraparound, then compares via the 65C816 negative
-        // flag. The curve saturates at $FF once its 23 stored bytes are exhausted.
-        for (int guard = 0; guard < ushort.MaxValue; guard++)
-        {
-            state.Speed = MultiplyBoyonCurveEntry(state);
-            state.AccumulateBounceDistance(state.Speed);
-            state.AdvanceSpeedTableIndex();
-
-            if (state.HasReachedJumpHeight)
-            {
-                state.InitialBounceSpeedTableIndex = state.SpeedTableIndex;
-                state.BounceDisabled = true;
-                state.IdleDisabled = true;
-                return;
-            }
-        }
-
-        throw new InvalidDataException(
-            "Boyon initial bounce-speed calculation did not reach its ROM jump height.");
-    }
-
-    /// <summary>Ports falling movement at <c>$A2:8801</c>.</summary>
-    private static void MoveBoyonFalling(RoomEnemySlot slot, BoyonEnemyState state)
-    {
-        state.AdvanceSpeedTableIndex();
-        state.Speed = MultiplyBoyonCurveEntry(state);
-
-        // XBA/AND #$00FF discards the product's fractional byte. Boyon has no Y subposition
-        // integration here: each frame moves by exactly the product's high byte.
-        slot.Position = slot.Position.WithWholeY(unchecked((ushort)(slot.Position.Y.Whole + (SnesEightEight.WholeOf(state.Speed)))));
-        if (EnemyMath.IsNegative16(state.SpeedTableIndex - state.InitialBounceSpeedTableIndex))
-            return;
-
-        state.BounceMovement = BoyonBounceMovement.Rising;
-        state.BounceDisabled = true;
-        state.Bouncing = false;
-    }
-
-    /// <summary>Ports rising movement at <c>$A2:8850</c>.</summary>
-    private static void MoveBoyonRising(RoomEnemySlot slot, BoyonEnemyState state)
-    {
-        state.Speed = MultiplyBoyonCurveEntry(state);
-        slot.Position = slot.Position.WithWholeY(unchecked((ushort)(slot.Position.Y.Whole - (SnesEightEight.WholeOf(state.Speed)))));
-        if (state.RetreatSpeedTableIndex())
-            state.BounceMovement = BoyonBounceMovement.Falling;
     }
 
     /// <summary>
-    /// Recreates the native 8×8 unsigned multiply for the current curve index. Values after
-    /// the stored table use the explicit saturated byte rather than reading adjacent ROM.
+    /// Derives the arc's baseline: from the place it stands, the Boyon moves down its curve one entry at a time, adding
+    /// each entry's scaled sample to the arc's distance, until the distance reaches the jump height, compared plainly
+    /// (#2282); the place it then stands at is where every fall ends, and it rests there. Each entry past the top adds at
+    /// least one 256th of a pixel, so the derivation ends; the state holds no multiplier below one.
     /// </summary>
-    internal static int MultiplyBoyonCurveEntry(BoyonEnemyState state) =>
-        BoyonSpeedDefinitions.Multiply(state.SpeedTableIndex, state.SpeedMultiplier);
-
-    /// <summary>Ports <c>IsSamusWithinAPixelColumnsOfEnemy</c> for Boyon's init1 radius.</summary>
-    private static bool IsBoyonSamusWithinHorizontalRange(
-        RoomEnemySlot slot,
-        BoyonEnemyState state,
-        SamusState samus)
+    /// <param name="state">The Boyon.</param>
+    /// <param name="multiplier">Its spawn settings' curve multiplier, one or more.</param>
+    /// <param name="jumpHeight">
+    /// Its spawn settings' arc height, 48 to 96 pixels for Boyons, compared plainly with the arc's distance (#2282).
+    /// </param>
+    /// <exception cref="ArgumentOutOfRangeException">The arc is lower than nothing.</exception>
+    private static void DeriveBoyonArcBaseline(BoyonEnemyState state, int multiplier, SignedSixteenSixteen jumpHeight)
     {
-        _ = state; // Retains a symmetric family-helper signature for debugger inspection.
-        int distance = Math.Abs((int)unchecked((short)(samus.Position.X.Whole - slot.Position.X.Whole)));
-        return EnemyMath.IsNegative16(distance - slot.Spawn.Population.Parameter2);
+        if (jumpHeight.IsNegative)
+            throw new ArgumentOutOfRangeException(nameof(jumpHeight), jumpHeight, "A Boyon's arc is no lower than nothing.");
+        SignedSixteenSixteen distance = SignedSixteenSixteen.Zero;
+        do
+        {
+            distance += MultiplyBoyonCurveEntry(state, multiplier).AsDisplacement();
+            state.FallOneEntry();
+        }
+        while (distance < jumpHeight);
+
+        state.BaselineCurvePlace = state.CurvePlace;
+        state.Phase = BoyonPhase.Resting;
     }
 
-    /// <summary>Starts the idle or bounce animation and restarts its instruction and auxiliary timers.</summary>
-    private static void SetBoyonProgram(RoomEnemySlot slot, BoyonEnemyState state, BoyonProgram program)
+    /// <summary>Runs falling movement.</summary>
+    private static void MoveBoyonFalling(BoyonSpawnSettings boyonSpawnSettings, RoomEnemyPlace place, BoyonEnemyState state)
     {
-        state.Program = AnimationProgramCursor<BoyonProgram>.Start(program);
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
+        state.FallOneEntry();
+        UnsignedSixteenSixteen speed = MultiplyBoyonCurveEntry(state, boyonSpawnSettings.SpeedMultiplier);
+
+        // Taking the product's whole pixels discards its fraction. Boyon keeps no fraction of a pixel
+        // here: each frame moves by exactly the product's whole pixels.
+        place.Position = place.Position.WithWholeY(place.Position.Y.Whole + speed.Whole);
+        if (state.CurvePlace < state.BaselineCurvePlace)
+            return;
+
+        state.Phase = BoyonPhase.Landed;
     }
 
-    /// <summary>Instruction <c>$A2:88C6</c>: permit the arc and request sound $0E.</summary>
-    private void StartBoyonBounce(BoyonEnemyState state)
+    /// <summary>Runs rising movement.</summary>
+    private static void MoveBoyonRising(BoyonSpawnSettings boyonSpawnSettings, RoomEnemyPlace place, BoyonEnemyState state)
     {
-        state.BounceDisabled = false;
-        LastBoyonSoundEffect = BoyonBounceSound;
+        UnsignedSixteenSixteen speed = MultiplyBoyonCurveEntry(state, boyonSpawnSettings.SpeedMultiplier);
+        place.Position = place.Position.WithWholeY(place.Position.Y.Whole - speed.Whole);
+        if (state.RiseOneEntry())
+            state.Phase = BoyonPhase.Falling;
     }
 
-    /// <summary>Runs Boyon's idle and bouncing loops as typed programs (#641).</summary>
-    internal void AdvanceBoyonAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
-        EnemyProgramAnimation.Advance(slot, BoyonAnimations.Programs, BoyonFrameDefinitions.ShownFrames.Of,
-            static (BoyonEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor,
-            (state, cue, _) => ApplyBoyonCue(slot, state, cue));
+    /// <summary>
+    /// The Boyon's speed at its place: the curve sample there scaled by its spawn settings'
+    /// <paramref name="multiplier"/>; past the curve's end it keeps the curve's last speed.
+    /// </summary>
+    private static UnsignedSixteenSixteen MultiplyBoyonCurveEntry(BoyonEnemyState state, int multiplier) =>
+        BoyonBounceCurve.Multiply(state.CurvePlace, multiplier);
 
-
-    /// <inheritdoc/>
-    public void BeginEnemyFrame(RoomEnemyFrame frame)
+    /// <summary>Whether Samus lies within Boyon's authored horizontal reach, in pixel columns, of the enemy.</summary>
+    private static bool IsBoyonSamusWithinHorizontalRange(BoyonSpawnSettings boyonSpawnSettings, RoomEnemyPlace place, SamusState samus)
     {
-        LastBoyonSoundEffect = null;
+        int distance = Math.Abs(samus.Position.X.Whole - place.Position.X.Whole);
+        return distance < boyonSpawnSettings.TriggerDistance;
     }
 
-    /// <summary>Queues this frame's published sound effects through the shared enemy audio queue, in the retail queue limits.</summary>
-    internal void QueueLegacySounds(EnemyAudioQueue audio)
+    /// <summary>Starts the idle or bouncing animation from its start.</summary>
+    private static void SetBoyonAnimation(RoomEnemyPlace place, BoyonEnemyState state, BoyonSegment segment)
     {
-        if (LastBoyonSoundEffect is SoundEffectId sound)
-            audio.QueueEnemySound(sound, maximumQueued: 6);
+        state.Playback = EnemyAnimationPlayback.Start(place, BoyonAnimations.StartingWith(segment));
     }
+
+    /// <summary>
+    /// The bounce cue: request the bounce sound. The bouncing animation that raises it starts only as the Boyon starts
+    /// bouncing, so the arc it permits is already under way (#2432).
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The Boyon is not bouncing.</exception>
+    private void PlayBoyonBounceSound(BoyonEnemyState state)
+    {
+        if (!state.IsBouncing)
+            throw new InvalidOperationException($"A Boyon's bounce cue ran in its {state.Phase} phase.");
+        _audio.QueueEnemySound(EnemySoundEffectDefinitions.BoyonBounceSound, priority: SoundRequestPriority.Normal);
+    }
+
+    /// <summary>Runs Boyon's idle and bouncing loops (#641).</summary>
+    internal void AdvanceBoyonAnimation(RoomEnemyPlace place, BoyonEnemyState boyonEnemyState) =>
+        EnemyAnimationPlayback.AdvanceApplyingCues(place, boyonEnemyState, BoyonAnimations.Segments,
+            static (BoyonEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback,
+            (BoyonEnemyState state, BoyonCue cue) => ApplyBoyonCue(place, state, cue));
 }

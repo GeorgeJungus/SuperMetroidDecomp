@@ -1,24 +1,23 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core;
-using SuperMetroid.Core.Hardware;
 
+using SuperMetroid.AssetExtraction.Video;
 namespace SuperMetroid.AssetExtraction.Cartridge;
 
 /// <summary>
-/// Resolves cartridge-backed palette DMA while importing assets. Runtime CGRAM only
-/// accepts mutable memory sources; ROM colors must become installed asset bytes first.
+/// Resolves cartridge-backed palette DMA while importing assets. ROM colors become installed asset bytes; the import
+/// maps no work RAM, so a palette transfer whose source reaches work RAM is rejected (#1688).
 /// </summary>
-[CpuBusAccess]
 public static class CartridgePaletteImporter
 {
-    /// <summary>Copies native little-endian color words from a cartridge, WRAM, or SRAM DMA source into a bounded CGRAM range during asset import.</summary>
+    /// <summary>Copies native little-endian color words from a cartridge DMA source into a bounded CGRAM range during asset import.</summary>
     /// <param name="destination">Mutable CGRAM receiving decoded BGR555 words.</param>
-    /// <param name="bus">Import address space; WRAM or SRAM sources additionally require mutable-memory access.</param>
+    /// <param name="bus">Import address space supplying the cartridge bytes.</param>
     /// <param name="sourceAddress">Initial SNES bus address, advanced within its bank for each source byte.</param>
     /// <param name="colorCount">Number of consecutive color words to copy.</param>
     /// <param name="destinationIndex">First zero-based CGRAM color slot to replace.</param>
-    [PpuLayoutBoundary("codec: decodes cartridge CGRAM DMA words into an import scratch CGRAM")]
     public static void LoadToCgram(
-        SnesCgram destination,
+        IPaletteColors destination,
         ISnesAddressSpace bus,
         int sourceAddress,
         int colorCount = SnesCgram.ColorCount,
@@ -32,18 +31,17 @@ public static class CartridgePaletteImporter
         SnesAddress source = SnesAddress.FromBusAddress(sourceAddress);
         byte ReadImportSource(SnesAddress address) => SnesDmaSourceMap.Classify(address) switch
         {
-            SnesDmaSourceKind.Cartridge => CartridgeImportSource.Require(bus).ReadCartridgeByte((int)address),
-            SnesDmaSourceKind.WorkRam => (bus as ISnesMutableMemory ?? throw new InvalidOperationException(
-                "Import palette transfer requires WRAM.")).ReadWorkRamByte((int)address),
+            SnesDmaSourceKind.Cartridge => bus.ReadCartridgeByte((int)address),
+            SnesDmaSourceKind.WorkRam => throw new InvalidOperationException(
+                $"Import palette source {address} is work RAM, which the import does not map."),
             SnesDmaSourceKind.Unmapped => throw new InvalidOperationException($"Import palette source {address} is unmapped."),
             _ => throw new InvalidOperationException($"Import palette source {address} is unmapped."),
         };
         for (int color = 0; color < colorCount; color++)
         {
-            byte low = ReadImportSource(source.AddWithinBank(color * 2));
-            byte high = ReadImportSource(source.AddWithinBank(color * 2 + 1));
-            // A DMA to CGRAM stores the fifteen color bits of each transferred word.
-            destination.SetColor(destinationIndex + color, Bgr555.FromCgramPortWord(SnesLittleEndian.Word(low, high)));
+            // A DMA to CGRAM stores the fifteen color bits of each transferred word, low byte first.
+            destination.SetColor(destinationIndex + color, RgbColor.FromWordIgnoringTopBit(LittleEndianBytes.Word(
+                ReadImportSource(source.AddWithinBank(color * 2)), ReadImportSource(source.AddWithinBank(color * 2 + 1)))));
         }
     }
 }

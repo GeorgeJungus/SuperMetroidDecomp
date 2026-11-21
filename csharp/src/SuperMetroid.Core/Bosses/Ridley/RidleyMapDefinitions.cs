@@ -1,11 +1,8 @@
 namespace SuperMetroid.Core.Bosses.Ridley;
 
-/// <summary>Map exploration selected by the shared Ridley initializer at $A6:A0F5.</summary>
+/// <summary>The map Norfair Ridley's arena covers, which his encounter has the room's load mark explored when he appears.</summary>
 internal static class RidleyMapDefinitions
 {
-    /// <summary>$90:A84E selects the Ridley list only for boss ID five (Norfair).</summary>
-    internal const ushort NorfairBossId = 5;
-
-    /// <summary>$90:A89C: arena cells (0,0) and (0,1), followed by the terminator.</summary>
+    /// <summary>The arena's two map cells, (0,0) and (0,1).</summary>
     internal const int ArenaScreenRows = 2;
 }

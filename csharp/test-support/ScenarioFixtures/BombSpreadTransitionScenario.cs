@@ -1,3 +1,4 @@
+using SuperMetroid.Diagnostics.Input;
 using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rooms;
@@ -8,6 +9,7 @@ using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Progression;
+using SuperMetroid.AssetExtraction.Samus;
 
 namespace SuperMetroid.TestSupport.ScenarioFixtures;
 
@@ -33,7 +35,7 @@ internal sealed class BombSpreadTransitionScenario
     /// <summary>Production gameplay runtime stepped by the scenario.</summary>
     internal SuperMetroidRuntime Runtime { get; }
     /// <summary>Samus state owned by the scenario runtime.</summary>
-    internal SamusState Samus => Runtime.Player.IntroducedSamus;
+    internal SamusState Samus => Runtime.Player.Samus;
     /// <summary>Number of updates recorded for the aerial or walljump route.</summary>
     internal int FrameCount => WallRoute ? 300 : 260;
 
@@ -48,19 +50,19 @@ internal sealed class BombSpreadTransitionScenario
         TimingCase = timingCase;
         WallRoute = wallRoute;
         Delay = timingCase < 10 ? timingCase : timingCase + 30;
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.LandingSite);
-        var level = runtime.Room.LoadedLevelData;
+        runtime.RoomLoader.InitializeCeresStartSamus(ScenarioRooms.LoadedScope(runtime));
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.LandingSite);
+        var level = ScenarioRooms.LoadedLevelData(runtime);
         // Match the grounded technique clearing, extending it upward for the jump.
         for (int y = 16; y < 36; y++)
         for (int x = 16; x < 48; x++)
         {
-            int index = y * level.Size.X + x;
-            level.SetForegroundEntry(index, RoomLevelWord.Create(0, 0,
-                y >= 32 || (wallRoute && x == (left ? 29 : 33)) ? RoomCollisionType.SolidBlock : RoomCollisionType.Air).Raw);
-            level.SetBehavior(index, 0);
+            var block = Position16<RoomBlocks>.Of(x, y);
+            level.SetTerrain(block, RoomTerrainBlock.Of(0, BlockMirroring.None,
+                y >= 32 || (wallRoute && x == (left ? 29 : 33)) ? RoomCollisionType.SolidBlock : RoomCollisionType.Air));
+            level.SetBehavior(block, RoomBlockBehavior.None);
         }
         var samus = Samus;
         samus.Control.Unlock();
@@ -73,49 +75,67 @@ internal sealed class BombSpreadTransitionScenario
     }
 
     /// <summary>Controller word for <paramref name="frame"/>.</summary>
-    internal SnesButton Input(int frame)
+    internal ControllerButton Input(int frame)
     {
         var bindings = Runtime.Options.ControllerBindings;
-        SnesButton input = bindings.Shoot;
+        ControllerButton input = bindings[SuperMetroid.Core.Input.ControllerAction.Shoot];
         if (!WallRoute)
         {
-            if (frame is >= 70 and < 125) input |= bindings.Jump;
+            if (frame is >= 70 and < 125) input |= bindings[SuperMetroid.Core.Input.ControllerAction.Jump];
             if (frame >= 76 && frame < 105 && frame != 78 + Delay)
-                input |= SnesButton.Down;
-            if (frame is >= 78 and < 125) input |= (Left ? SnesButton.Right : SnesButton.Left);
+                input |= ControllerButton.Down;
+            if (frame is >= 78 and < 125) input |= (Left ? ControllerButton.Right : ControllerButton.Left);
             return input;
         }
         int morphDelay = TimingCase >= 12 ? 0 : Delay;
-        input = TimingCase == 12 || frame < 87 || frame >= 94 + morphDelay ? bindings.Shoot : SnesButton.None;
-        if (frame is >= 70 and < 86 or >= 89 and < 200) input |= bindings.Jump;
-        if (frame is >= 68 and < 87) input |= (Left ? SnesButton.Left : SnesButton.Right);
-        if (frame is >= 87 and < 140) input |= (Left ? SnesButton.Right : SnesButton.Left);
+        input = TimingCase == 12 || frame < 87 || frame >= 94 + morphDelay ? bindings[SuperMetroid.Core.Input.ControllerAction.Shoot] : ControllerButton.None;
+        if (frame is >= 70 and < 86 or >= 89 and < 200) input |= bindings[SuperMetroid.Core.Input.ControllerAction.Jump];
+        if (frame is >= 68 and < 87) input |= (Left ? ControllerButton.Left : ControllerButton.Right);
+        if (frame is >= 87 and < 140) input |= (Left ? ControllerButton.Right : ControllerButton.Left);
         if (TimingCase == 13 && frame == 93)
         {
-            input &= ~(SnesButton.Left | SnesButton.Right);
-            input |= (Left ? SnesButton.Left : SnesButton.Right);
+            input &= ~(ControllerButton.Left | ControllerButton.Right);
+            input |= (Left ? ControllerButton.Left : ControllerButton.Right);
         }
-        if (frame >= 94 + morphDelay && frame < 115 + morphDelay) input |= SnesButton.Down;
+        if (frame >= 94 + morphDelay && frame < 115 + morphDelay) input |= ControllerButton.Down;
         return input;
     }
 
     /// <summary>Samus row after <paramref name="frame"/> ran with <paramref name="input"/>.</summary>
-    internal string Row(int frame, SnesButton input) =>
-        $"{(Left ? 1 : 0)},{Delay},{frame},{input:X},{(int)Samus.Pose:X4},{Samus.Position.X.Whole:X4},{Samus.Kinematics.Position.X.Fraction:X4},{Samus.Position.Y.Whole:X4},{Samus.Kinematics.Position.Y.Fraction:X4},{Samus.ProjectileFlareCounter:X4},{Samus.BombSpreadChargeTimeoutCounter:X4},{Runtime.Room.LoadedScope.BombProjectiles.BombCounter:X4}";
+    internal string Row(int frame, ControllerButton input) =>
+        $"{(Left ? 1 : 0)},{Delay},{frame},{ControllerWordCodec.ToJoypadWord(input):X8},{(int)SamusPoseNumbers.Number(Samus.Pose):X4},{Samus.Position.X.Whole:X4},{Samus.Kinematics.Position.X.Fraction:X4},{Samus.Position.Y.Whole:X4},{Samus.Kinematics.Position.Y.Fraction:X4},{Samus.BeamCharge.UpdatesHeld:X4},{Samus.BombSpreadCharge.Age:X4},{ScenarioRooms.LoadedScope(Runtime).BombProjectiles.BombCounter:X4}";
 
     /// <summary>Whether <paramref name="frame"/> also records every bomb slot: the release window onward.</summary>
     internal bool RecordsBombs(int frame) => WallRoute ? frame >= 115 : Delay == 6 && frame >= 105;
+
+    /// <summary>The projectile list layout, read once from the repository's cartridge, whose instruction pointers the rows print.</summary>
+    private static readonly Lazy<SuperMetroid.AssetExtraction.CartridgeTables.SamusProjectileListLayout> lists = new(() =>
+        SuperMetroid.AssetExtraction.CartridgeTables.SamusProjectileListEntries.Read(
+            (
+                SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")))));
+
+    /// <summary>The projectile list layout whose instruction pointers the rows print.</summary>
+    private static SuperMetroid.AssetExtraction.CartridgeTables.SamusProjectileListLayout Lists => lists.Value;
+
+    /// <summary>
+    /// A spread bomb's packed horizontal velocity and its vertical velocity's whole and fraction words; a bomb that is no
+    /// spread's has no flight and leaves the three columns empty, as the native slot holds only scratch words there.
+    /// </summary>
+    private static string FlightColumns(SuperMetroid.Core.Samus.Projectiles.BombSpreadFlight? flight) =>
+        flight is null
+            ? ",,"
+            : $"{flight.PackedHorizontalVelocity:X4},{flight.VerticalVelocity.UnsignedWholePixels:X4},{flight.VerticalVelocity.Fraction:X4}";
 
     /// <summary>One row per bomb slot. Inactive native slots retain scratch words that are overwritten
     /// at allocation, so an inactive slot records only its ownership, not dead bytes.</summary>
     internal IEnumerable<string> BombRows()
     {
-        for (int slotIndex = 0; slotIndex < SamusBombProjectileSystem.SlotCount; slotIndex++)
+        for (int slotIndex = 0; slotIndex < SamusBombProjectileSystem.PlaceCount; slotIndex++)
         {
-            var slot = Runtime.Room.LoadedScope.BombProjectiles.Slots[slotIndex];
+            var slot = ScenarioRooms.LoadedScope(Runtime).BombProjectiles.Bombs[slotIndex];
             string bomb = $"bomb,{slotIndex},{(slot.IsActive ? 1 : 0)}";
             if (slot.IsActive)
-                bomb += $",{slot.Type:X4},{slot.Position.X.Whole:X4},{slot.Position.X.Fraction:X4},{slot.Position.Y.Whole:X4},{slot.Position.Y.Fraction:X4},{slot.BombSpreadDirectionMagnitude:X4},{slot.BombSpreadYVelocity:X4},{slot.BombSpreadYSubvelocity:X4},{slot.BombTimer.RawValue:X4},{slot.Radius.X:X4},{slot.Radius.Y:X4},{slot.InstructionPointer:X4},{slot.InstructionTimer.RawValue:X4},{slot.SpritemapPointer:X4}";
+                bomb += $",{SuperMetroid.AssetExtraction.Samus.SamusProjectileWordEncoder.EncodeBombType(slot):X4},{slot.Position.X.Whole:X4},{slot.Position.X.Fraction:X4},{slot.Position.Y.Whole:X4},{slot.Position.Y.Fraction:X4},{FlightColumns(slot.SpreadFlight)},{slot.Fuse.UpdatesLeft:X4},{slot.Radius.X:X4},{slot.Radius.Y:X4},{(slot.Playback is { } playback ? Lists.Position(SuperMetroid.Core.Samus.Projectiles.SamusProjectilePlayback.BeatOf(playback)) : 0):X4},{slot.Animation!.UpdatesLeft:X4},{slot.Sprite?.Name}";
             yield return bomb;
         }
     }

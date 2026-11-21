@@ -1,6 +1,7 @@
+using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Bosses.Crocomire;
 using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.Core.Fx.Artwork;
-using System.Collections.Immutable;
 using SuperMetroid.Core.Areas.Ceres;
 using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.Core.Samus.Projectiles;
@@ -10,33 +11,32 @@ using SuperMetroid.Core.Fx;
 namespace SuperMetroid.Core.Runtime;
 
 /// <summary>
-/// Display inputs the cartridge reads while the frame is on screen rather than at NMI, sampled
-/// at publication after the main loop: IRQ-handler register writes and HDMA tables in WRAM.
+/// Display inputs read while the frame is on screen rather than at the frame boundary, sampled
+/// at publication after the update: the door transition's layers and the effects that shape the picture as it is
+/// shown: the sky's drifting bands, Crocomire's melt, the beams' windows and the Ceres haze.
 /// Arrays are owned copies; simulation cannot change them after publication.
 /// </summary>
-/// <param name="DoorTransitionMainScreenLayers">TM the door-transition IRQ handlers (<c>$80:96F1</c> and peers) write below the HUD, or null outside a door transition.</param>
-/// <param name="ScrollingSky">The scrolling sky's rows and parallax bands, when the room spawned the sky's band HDMA object.</param>
-/// <param name="CrocomireMeltingScrolls">Crocomire's melting BG2VOFS HDMA table, while its channel is active.</param>
-/// <param name="MotherBrainRisingHdmaActive">Whether Mother Brain's ascent HDMA owns the gameplay layers.</param>
-/// <param name="RainbowBeam">Rainbow-beam window description; its fixed color comes from the NMI latch.</param>
-/// <param name="CeresHaze">Ceres haze per-line COLDATA gradient, when the room spawned one.</param>
-/// <param name="RoomFxPaletteBlends">Installed presentation colors for the haze gradient.</param>
-/// <param name="PowerBomb">Power-bomb window table inputs; its fixed color comes from the NMI latch.</param>
-/// <param name="MessageBox">Bank-$85 message overlay, which runs its own display loop.</param>
-/// <param name="SuitPickupBeam">Suit pickup light-beam window description; its fixed color comes from the NMI latch.</param>
-/// <param name="Xray">X-ray HDMA object phases and window cone inputs.</param>
-/// <param name="TourianStatuesEnabled">Whether the Tourian statue BG2VOFS HDMA object is running.</param>
+/// <param name="DoorTransitionShownLayers">The layers a door transition shows below the HUD, or null outside a door transition.</param>
+/// <param name="ScrollingSky">The scrolling sky's drifting bands, when the room's sky bands drift.</param>
+/// <param name="CrocomireMelt">How Crocomire's melt sags his body layer (#1468), while it runs.</param>
+/// <param name="MotherBrainAscentShowing">Whether Mother Brain's rising-body display owns the gameplay layers.</param>
+/// <param name="RainbowBeam">The shown rainbow beam's cone in the colour the beam latched at the frame boundary, or null while it is hidden.</param>
+/// <param name="CeresHaze">The Ceres haze's colour gradient down the screen, when the room spawned one.</param>
+/// <param name="CeresHazeTints">The installed tints of the haze gradient, which a haze that shows colours with (#2290).</param>
+/// <param name="PowerBomb">Power-bomb glow window inputs; its glow colour comes from the frame-boundary latch.</param>
+/// <param name="MessageBox">The message box overlay, which runs its own display loop.</param>
+/// <param name="SuitPickupBeam">Suit pickup light-beam window description; its colour comes from the frame-boundary latch.</param>
+/// <param name="Xray">X-ray beam phases and window cone inputs.</param>
 [IndependentFlag("independent display facts of the frame end")]
 public sealed record GameplayFrameEndDisplayInputs(
-    SnesMainScreenLayers? DoorTransitionMainScreenLayers,
+    ScreenLayers? DoorTransitionShownLayers,
     ScrollingSkyLayer? ScrollingSky,
-    ImmutableArray<ushort>? CrocomireMeltingScrolls,
-    bool MotherBrainRisingHdmaActive,
+    CrocomireMeltDistortion? CrocomireMelt,
+    bool MotherBrainAscentShowing,
     MotherBrainRainbowBeamRenderSnapshot? RainbowBeam,
     CeresHazeRenderSnapshot? CeresHaze,
-    RoomFxPaletteBlendCatalog? RoomFxPaletteBlends,
+    CeresHazeTints CeresHazeTints,
     PowerBombRenderSnapshot PowerBomb,
-    MessageBoxRenderLayer? MessageBox,
+    MessageBoxLayer? MessageBox,
     SamusSuitPickupBeam? SuitPickupBeam,
-    SamusXrayDisplaySnapshot? Xray,
-    bool TourianStatuesEnabled);
+    SamusXrayDisplaySnapshot? Xray);

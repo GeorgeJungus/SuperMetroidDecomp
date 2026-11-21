@@ -1,3 +1,5 @@
+using System.Collections.Frozen;
+using SuperMetroid.Core.Compatibility;
 using SuperMetroid.Core.Audio;
 using SuperMetroid.Core;
 namespace SuperMetroid.AssetExtraction.Audio.Synthesis;
@@ -14,44 +16,32 @@ public sealed class ManagedSpcPlayer
 {
 
     /// <summary>Zeroes the driver work regions the native reset clears.</summary>
-    [SpcMemoryBoundary("driver-memory view: reset work regions")]
     private void ClearDriverWorkRegions()
     {
-        Array.Clear(ram, SpcDriverDefinitions.Ram.FirstWorkRegion, SpcDriverDefinitions.Ram.FirstWorkRegionLength);
-        Array.Clear(ram, SpcDriverDefinitions.Ram.SmallWorkRegion, SpcDriverDefinitions.Ram.SmallWorkRegionLength);
-        Array.Clear(ram, SpcDriverDefinitions.Ram.SoundPointerRegion, SpcDriverDefinitions.Ram.SoundPointerRegionLength);
-        Array.Clear(ram, SpcDriverDefinitions.Ram.SoundStateRegion, SpcDriverDefinitions.Ram.SoundStateRegionLength);
-        Array.Clear(ram, SpcDriverDefinitions.Ram.SecondarySoundStateRegion,
+        ram.Clear(SpcDriverDefinitions.Ram.FirstWorkRegion, SpcDriverDefinitions.Ram.FirstWorkRegionLength);
+        ram.Clear(SpcDriverDefinitions.Ram.SmallWorkRegion, SpcDriverDefinitions.Ram.SmallWorkRegionLength);
+        ram.Clear(SpcDriverDefinitions.Ram.SoundPointerRegion, SpcDriverDefinitions.Ram.SoundPointerRegionLength);
+        ram.Clear(SpcDriverDefinitions.Ram.SoundStateRegion, SpcDriverDefinitions.Ram.SoundStateRegionLength);
+        ram.Clear(SpcDriverDefinitions.Ram.SecondarySoundStateRegion,
             SpcDriverDefinitions.Ram.SecondarySoundStateRegionLength);
     }
 
     /// <summary>The DSP reads BRR samples and the echo buffer straight from APU RAM.</summary>
-    [SpcMemoryBoundary("implementation: the DSP shares the APU RAM it plays from")]
     private ManagedSnesDsp CreateDsp() => new(ram);
 
     /// <summary>Owned 64-KiB APU RAM shared by the driver views and DSP sample decoder.</summary>
-    [SpcMemoryAccess]
-    internal readonly byte[] ram = new byte[SpcDriverDefinitions.ApuRamSize];
+    private readonly SpcRam ram = new();
     /// <summary>Eight music sequencer states that continue advancing under borrowed DSP voices.</summary>
     private readonly ManagedSpcMusicChannel[] channels = Enumerable
         .Range(0, SpcDriverDefinitions.ChannelCount)
         .Select(index => new ManagedSpcMusicChannel { Index = unchecked((byte)index) })
         .ToArray();
-    /// <summary>Priority, mode and voice-allocation state for the three SFX libraries.</summary>
-    internal readonly ManagedSpcSoundLibrary[] soundLibraries = Enumerable
-        .Range(0, SpcDriverDefinitions.SoundEffects.LibraryCount)
-        .Select(_ => new ManagedSpcSoundLibrary())
-        .ToArray();
-    /// <summary>Per-library SFX instruction cursors and borrowed voice state.</summary>
-    internal readonly ManagedSpcSoundChannel[][] soundChannels =
-    [
-        Enumerable.Range(0, SpcDriverDefinitions.SoundEffects.LibraryOneChannelCount)
-            .Select(_ => new ManagedSpcSoundChannel()).ToArray(),
-        Enumerable.Range(0, SpcDriverDefinitions.SoundEffects.OtherLibraryChannelCount)
-            .Select(_ => new ManagedSpcSoundChannel()).ToArray(),
-        Enumerable.Range(0, SpcDriverDefinitions.SoundEffects.OtherLibraryChannelCount)
-            .Select(_ => new ManagedSpcSoundChannel()).ToArray(),
-    ];
+    /// <summary>Each SFX library's priority, mode and voice-allocation state with its channels, keyed by the library.</summary>
+    internal readonly FrozenDictionary<SoundEffectLibrary, ManagedSpcSoundLibrary> soundLibraries = SoundLibraryNumbers.InNumberOrder
+        .ToFrozenDictionary(library => library, library => new ManagedSpcSoundLibrary
+        {
+            Channels = [.. Enumerable.Range(0, SpcSoundEffectTables.Allocation(library).ChannelCount).Select(_ => new ManagedSpcSoundChannel())],
+        });
 
     /// <summary>DSP renderer reading BRR and echo data from this driver's APU RAM.</summary>
     internal readonly ManagedSnesDsp dsp;
@@ -60,7 +50,7 @@ public sealed class ManagedSpcPlayer
     internal SpcMusicSequencer Music { get; }
 
     /// <summary>What music and sound effects share on the DSP: instruments, pitch and volume writes, the key-on, key-off, noise and echo flags, and memory reads.</summary>
-    internal SpcVoices Voices { get; }
+    private SpcVoices Voices { get; }
 
     /// <summary>The SPC driver's three sound-effect libraries: their requests, configuration and channels.</summary>
     internal SpcSoundLibraries SoundLibraries { get; }
@@ -70,13 +60,12 @@ public sealed class ManagedSpcPlayer
 
     /// <summary>Creates an independent SPC sequencer and DSP over owned 64-KiB APU RAM, applying native driver reset state without loading an audio bank or opening a host audio device.</summary>
     /// <remarks>Uploads and instrument, music, sound-effect, and decoded sample definitions are installed separately by <see cref="ManagedSpcAudioBackend"/> before playback.</remarks>
-    [SpcMemoryBoundary("implementation: hands its APU RAM to the driver's parts")]
     public ManagedSpcPlayer()
     {
         dsp = CreateDsp();
         Voices = new SpcVoices(ram, dsp);
         Music = new SpcMusicSequencer(ram, channels, Voices);
-        SoundLibraries = new SpcSoundLibraries(ram, channels, soundLibraries, soundChannels, dsp, Voices);
+        SoundLibraries = new SpcSoundLibraries(ram, channels, soundLibraries, dsp, Voices);
         Uploads = new SpcDefinitionUploads(ram, Music, Voices);
         InitializeDriver();
     }
@@ -88,7 +77,7 @@ public sealed class ManagedSpcPlayer
     public void SetSampleBank(ManagedPcmSampleBank bank) => dsp.SetSampleBank(bank);
 
     /// <summary>Latches one CPU write to the music port; the sequencer consumes it at its next tempo tick.</summary>
-    public void WriteMusicPort(byte value) => Music.musicInputLatch = value;
+    public void WriteMusicPort(int value) => Music.musicInputLatch = Ensure.BetweenInclusive(0, byte.MaxValue, value);
 
     /// <summary>
     /// Advances one 60-Hz frame and returns the S-DSP's native
@@ -97,7 +86,7 @@ public sealed class ManagedSpcPlayer
     /// </summary>
     /// <exception cref="ArgumentException"><paramref name="destination"/> is too short.</exception>
     /// <exception cref="InvalidDataException">The schedule is out of order or outside the frame, or the driver state cannot be synthesized.</exception>
-    internal void GenerateNativeFrame(ReadOnlySpan<SpcDriverTick> schedule, Span<short> destination)
+    internal void GenerateNativeFrame(ReadOnlySpan<SoundClockStep<SoundEffectLibrary, byte>> schedule, Span<short> destination)
     {
         RunFrame(schedule, synthesize: true);
         dsp.CopyNativeSamples(destination);
@@ -109,27 +98,27 @@ public sealed class ManagedSpcPlayer
     /// <see cref="GenerateNativeFrame"/>; the DSP only receives the register writes.
     /// </summary>
     /// <exception cref="InvalidDataException">The schedule is out of order or outside the frame.</exception>
-    internal void AdvanceSequencer(ReadOnlySpan<SpcDriverTick> schedule) => RunFrame(schedule, synthesize: false);
+    internal void AdvanceSequencer(ReadOnlySpan<SoundClockStep<SoundEffectLibrary, byte>> schedule) => RunFrame(schedule, synthesize: false);
 
     /// <summary>Services the frame's driver ticks in order, clocking the DSP up to each tick when synthesizing.</summary>
-    private void RunFrame(ReadOnlySpan<SpcDriverTick> schedule, bool synthesize)
+    private void RunFrame(ReadOnlySpan<SoundClockStep<SoundEffectLibrary, byte>> schedule, bool synthesize)
     {
         if (dsp.BufferedStereoFrameCount != 0)
             throw new InvalidDataException("S-DSP sample cursor is not at a frame boundary.");
 
         int cycle = 0;
-        foreach (SpcDriverTick tick in schedule)
+        foreach (SoundClockStep<SoundEffectLibrary, byte> tick in schedule)
         {
-            if (tick.DspCycleOffset < cycle || tick.DspCycleOffset >= SpcCommandPorts.DspCyclesPerFrame)
-                throw new InvalidDataException($"Driver tick at DSP cycle {tick.DspCycleOffset} is out of order or outside the frame.");
-            for (; synthesize && cycle < tick.DspCycleOffset; cycle++)
+            if (tick.SampleOffset < cycle || tick.SampleOffset >= SoundClockTiming.SamplesPerUpdate)
+                throw new InvalidDataException($"Driver tick at DSP cycle {tick.SampleOffset} is out of order or outside the frame.");
+            for (; synthesize && cycle < tick.SampleOffset; cycle++)
                 dsp.Cycle();
-            cycle = tick.DspCycleOffset;
+            cycle = tick.SampleOffset;
             Music.observer?.TickStarting(tick);
             LoopPartTwo(tick);
             LoopPartOne();
         }
-        for (; synthesize && cycle < SpcCommandPorts.DspCyclesPerFrame; cycle++)
+        for (; synthesize && cycle < SoundClockTiming.SamplesPerUpdate; cycle++)
             dsp.Cycle();
     }
 
@@ -145,7 +134,7 @@ public sealed class ManagedSpcPlayer
         Ensure.NotNull(state);
         SpcDriverSnapshot.AddBytes(state,
         [
-            Music.musicInputLatch, Music.musicPortToSnes, Music.affectedVolumeOrPitch, Voices.channelOnMask, Music.fastForward,
+            Music.musicInputLatch, Music.musicPortToSnes, SpcDriverSnapshot.DirtyByte(Music.affectedVolumeOrPitch), Voices.channelOnMask, Music.fastForward,
             Music.blockCount is 0 or > SpcDriverDefinitions.Music.RepeatReloadClassMinimum ? 0 : Music.blockCount,
             Voices.keyOn, Voices.keyOff, Voices.currentChannelBit, Voices.dspFlags, Voices.noiseEnable, Voices.echoEnable, Music.echoStoredTime, Music.echoDelay,
             Music.echoFeedback, Music.globalTransposition, includeTempoPhase ? Music.mainTempoAccumulator : 0,
@@ -158,11 +147,11 @@ public sealed class ManagedSpcPlayer
             Music.echoVolumeLeft, Music.echoVolumeRight, Music.echoVolumeFadeAddLeft, Music.echoVolumeFadeAddRight]);
         foreach (ManagedSpcMusicChannel channel in channels)
             channel.WriteState(state);
-        foreach (ManagedSpcSoundLibrary library in soundLibraries)
-            library.WriteState(state);
-        foreach (ManagedSpcSoundChannel[] libraryChannels in soundChannels)
+        foreach (SoundEffectLibrary library in SoundLibraryNumbers.InNumberOrder)
+            soundLibraries[library].WriteState(state);
+        foreach (SoundEffectLibrary library in SoundLibraryNumbers.InNumberOrder)
         {
-            foreach (ManagedSpcSoundChannel channel in libraryChannels)
+            foreach (ManagedSpcSoundChannel channel in soundLibraries[library].Channels)
                 channel.WriteState(state);
         }
     }
@@ -196,7 +185,7 @@ public sealed class ManagedSpcPlayer
     /// Negative echo countdown skips FLG/echo; an unsettled delay skips only echo.
     /// Independently checked against the original maps and pinned Spc_Loop_Part1
     /// for1165; the pending key masks clear only after publication.</summary>
-    internal void LoopPartOne()
+    private void LoopPartOne()
     {
         Music.observer?.KeysPublished(Voices.keyOn, Voices.keyOff);
         Voices.Dsp.Global.KeyOff(new DspVoiceMask(Voices.keyOff));
@@ -219,13 +208,13 @@ public sealed class ManagedSpcPlayer
     }
 
     /// <summary>Advances sound and music accumulators, servicing latched commands only on their native carry ticks.</summary>
-    private void LoopPartTwo(SpcDriverTick tick)
+    private void LoopPartTwo(SoundClockStep<SoundEffectLibrary, byte> tick)
     {
-        int ticks = tick.Ticks;
-        if (tick.SoundEffectsPolled)
+        int ticks = tick.Steps;
+        if (tick.Checks is { } checks)
         {
-            for (int library = 0; library < SoundEffectLibraries.Count; library++)
-                SoundLibraries.HandleSoundLibraryCommand(library, tick.LibraryPolls[library]);
+            foreach (SoundEffectLibrary library in SoundLibraryNumbers.InNumberOrder)
+                SoundLibraries.HandleSoundLibraryCommand(library, checks[library]);
             if (Music.echoStoredTime != Music.echoDelay)
                 Music.echoStoredTime = SpcDriverWrap.Byte(Music.echoStoredTime + 1);
         }
@@ -248,7 +237,7 @@ public sealed class ManagedSpcPlayer
             for (int index = 0, bit = 1; index < channels.Length; index++, bit <<= 1)
             {
                 Voices.currentChannelBit = unchecked((byte)bit);
-                if (channels[index].PatternOrderPointer > byte.MaxValue)
+                if (channels[index].IsPlaying)
                     Music.HandlePanAndSweep(channels[index]);
             }
             Voices.currentChannelBit = 0;

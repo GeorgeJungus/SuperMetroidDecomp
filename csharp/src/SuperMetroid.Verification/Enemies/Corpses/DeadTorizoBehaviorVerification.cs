@@ -2,7 +2,6 @@ using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Corpses;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies.Corpses;
@@ -18,13 +17,14 @@ internal static class DeadTorizoBehaviorVerification
     /// </summary>
     internal static void VerifyDeadTorizoBehavior()
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = InstalledFixtures.EnemyTiles, BossArtwork = InstalledFixtures.BossArtwork, AreaArtwork = InstalledFixtures.AreaArtwork };
-        RoomEnemySlot corpse = enemies.SlotTable.Slots[0];
-        corpse.Bind(EnemyDefinitionId.CorpseTorizo, corpse.Definition);
-        corpse.Bind(corpse.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = SuperMetroid.Core.Enemies.Corpses.Artwork.DeadTorizoFrameToolingDefinitions.Bank });
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(InstalledFixtures.EnemyTiles), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, installedBosses: InstalledFixtures.BossArtwork);
+        RoomEnemyPlace corpse = enemies.Places.InUpdateOrder[0];
+        corpse.Bind(EnemyDefinitionId.CorpseTorizo, corpse.KeptDefinition);
+        corpse.Bind(corpse.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
         enemies.DeadTorizoBehavior.InitializeDeadTorizo(corpse);
-        ushort frame = DeadTorizoAnimationsConstants.Spritemaps(DeadTorizoProgram.Stationary).Single();
-        AssertEqual(EnemyInstructionRunner.ExpectedFrames([frame, frame], [1, 1]),
+        ushort frame = DeadTorizoAnimationsConstants.Spritemaps(DeadTorizoSegment.Stationary).Single();
+        // A still picture shows once and holds (#2275).
+        AssertEqual(EnemyInstructionRunner.ExpectedFrames([frame], [1]),
             EnemyInstructionRunner.ShownFrames(corpse, 3), "Dead Torizo stationary pose");
         Console.WriteLine("  Dead Torizo behavior: the initializer starts the stationary pose and it holds.");
     }
@@ -33,7 +33,7 @@ internal static class DeadTorizoBehaviorVerification
     [VerificationCommand("--dead-torizo-instruction-mechanics")]
     internal static int DeadTorizoBehaviorCommand()
     {
-        SuperMetroidAddressSpace rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        CartridgeImportAddressSpace rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         Suite(nameof(VerifyDeadTorizoBehavior), () => VerifyDeadTorizoBehavior());
         Suite(nameof(DeadTorizoAnimationsVerification.VerifyDeadTorizoAnimations), () => DeadTorizoAnimationsVerification.VerifyDeadTorizoAnimations(rom));
         return 0;

@@ -1,34 +1,21 @@
 namespace SuperMetroid.Core.Enemies.Choot;
 
-/// <summary>The five bank-$A2 Choot falling-path streams, valued by native address.</summary>
-internal enum ChootFallingPath : ushort
+/// <summary>
+/// The path a Choot swings along as it falls from the top of its jump, from its spawn settings: each swings out to the
+/// right, back across to the left and drops (<see cref="ChootFallingPathDefinitions"/>).
+/// </summary>
+internal enum ChootFallingPath
 {
-    /// <summary>$A2:D84C, normal falling motion.</summary>
-    Normal = 0xd84c,
-    /// <summary>$A2:D976, wide falling motion.</summary>
-    Wide = 0xd976,
-    /// <summary>$A2:DAA0, very wide falling motion.</summary>
-    VeryWide = 0xdaa0,
+    /// <summary>Swings 17 pixels right and 13 left, a sample each update.</summary>
+    Normal,
+    /// <summary>Swings 32 pixels right and 24 left, a sample each update.</summary>
+    Wide,
+    /// <summary>Swings 45 pixels right and 34 left, a sample each update.</summary>
+    VeryWide,
 
-    /// <summary>
-    /// <c>$A2:DBCA-$A2:DD41</c>: the normal path with ten extra copies of
-    /// normal frame 27 at physical frames 28..37 and normal frame 62 at
-    /// physical frames 73..82. Physical frame 93 remains the terminator.
-    /// All 188 physical words match this expansion in the pinned NTSC J/U
-    /// v1.0 ROM; <c>$DD42</c> is the separate loop Y distance. The bounded
-    /// mapping is applied by <see cref="ChootFallingPathDefinitions"/>.
-    /// Investigation: #625 / #658.
-    /// </summary>
-    Slow = 0xdbca,
+    /// <summary>The normal path, holding its rightmost and leftmost samples longer.</summary>
+    Slow,
 
-    /// <summary>
-    /// <c>$A2:DD44-$A2:DF5B</c>: the normal path with thirty extra copies of
-    /// normal frame 27 at physical frames 28..57 and normal frame 62 at
-    /// physical frames 93..122. Physical frame 133 is the terminator.
-    /// All 268 physical words match this expansion in the pinned NTSC J/U
-    /// v1.0 ROM; <c>$DF5C</c> is the separate loop Y distance. The bounded
-    /// mapping is applied by <see cref="ChootFallingPathDefinitions"/>.
-    /// Investigation: #625 / #659.
-    /// </summary>
-    VerySlow = 0xdd44,
+    /// <summary>The normal path, holding its rightmost and leftmost samples longer still.</summary>
+    VerySlow,
 }

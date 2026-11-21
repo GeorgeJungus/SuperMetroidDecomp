@@ -1,50 +1,46 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using K = SuperMetroid.Core.Enemies.Magdollite.MagdolliteLavaCueKind;
-using P = SuperMetroid.Core.Enemies.Magdollite.MagdolliteLavaProgram;
+using P = SuperMetroid.Core.Enemies.Magdollite.MagdolliteLavaSegment;
+using SuperMetroid.Core.Enemies.Projectiles;
 
 namespace SuperMetroid.Core.Enemies.Magdollite;
 
 /// <summary>
-/// The Magdollite's thrown-lava programs (#641), in place of their bank-$86 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="MagdolliteLavaFrame"/> pose and each command becomes a <see cref="MagdolliteLavaCue"/> with its typed operands.
+/// The Magdollite's thrown-lava animations (#641). Each
+/// frame shows a <see cref="EnemyProjectileFrameId"/> and each cue is a <see cref="MagdolliteLavaCue"/> naming what it does.
 /// </summary>
 internal static class MagdolliteLavaAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<MagdolliteLavaProgram, MagdolliteLavaFrame, MagdolliteLavaCue> Programs { get; } = new(
-        new Dictionary<MagdolliteLavaProgram, AnimationProgramStep<MagdolliteLavaProgram, MagdolliteLavaFrame, MagdolliteLavaCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<MagdolliteLavaSegment, EnemyProjectileFrameId, MagdolliteLavaCue> Segments { get; } = new(
+        new Dictionary<MagdolliteLavaSegment, AnimationBeat<EnemyProjectileFrameId, MagdolliteLavaCue>[]>
     {
-        [P.SharedDelete] =
-        [
-            Cue(new(K.Delete)),
-            Hold,
-        ],
         [P.Left] =
         [
-            Show(0, 1),
-            Hold,
+            Hold(EnemyProjectileFrameId.MagdolliteLavaLeft),
         ],
         [P.Right] =
         [
-            Show(1, 1),
-            Hold,
+            Hold(EnemyProjectileFrameId.MagdolliteLavaRight),
         ],
         [P.Shot] =
         [
             Cue(new(K.SpawnDrops)),
-            GoTo(P.SharedDelete),
+            Cue(new(K.Delete)),
         ],
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<MagdolliteLavaProgram, MagdolliteLavaFrame, MagdolliteLavaCue> Show(int pose, int duration) => AnimationProgramStep<MagdolliteLavaProgram, MagdolliteLavaFrame, MagdolliteLavaCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    internal static IReadOnlyDictionary<MagdolliteLavaSegment, Animation<MagdolliteLavaSegment>> StartingAt { get; } = new Dictionary<MagdolliteLavaSegment, Animation<MagdolliteLavaSegment>>
+    {
+        [P.Left] = new([Segments.Whole(P.Left)], AnimationEnd.Holds),
+        [P.Right] = new([Segments.Whole(P.Right)], AnimationEnd.Holds),
+        [P.Shot] = new([Segments.Whole(P.Shot)], AnimationEnd.Holds),
+    };
+
+    /// <summary>Shows <paramref name="frame"/> for good (#2337): a still picture rests on it until its owner plays another.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, MagdolliteLavaCue> Hold(EnemyProjectileFrameId frame) => new AnimationBeat<EnemyProjectileFrameId, MagdolliteLavaCue>.HeldFrame(frame);
 
     /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<MagdolliteLavaProgram, MagdolliteLavaFrame, MagdolliteLavaCue> Cue(MagdolliteLavaCue cue) => AnimationProgramStep<MagdolliteLavaProgram, MagdolliteLavaFrame, MagdolliteLavaCue>.Publish(cue);
-
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<MagdolliteLavaProgram, MagdolliteLavaFrame, MagdolliteLavaCue> GoTo(MagdolliteLavaProgram program) => AnimationProgramStep<MagdolliteLavaProgram, MagdolliteLavaFrame, MagdolliteLavaCue>.GoTo(program);
-
-    /// <summary>Holds the last frame, as the native sleep does.</summary>
-    private static AnimationProgramStep<MagdolliteLavaProgram, MagdolliteLavaFrame, MagdolliteLavaCue> Hold => AnimationProgramStep<MagdolliteLavaProgram, MagdolliteLavaFrame, MagdolliteLavaCue>.Hold;
+    private static AnimationBeat<EnemyProjectileFrameId, MagdolliteLavaCue> Cue(MagdolliteLavaCue cue) => new AnimationBeat<EnemyProjectileFrameId, MagdolliteLavaCue>.Event(cue);
 }

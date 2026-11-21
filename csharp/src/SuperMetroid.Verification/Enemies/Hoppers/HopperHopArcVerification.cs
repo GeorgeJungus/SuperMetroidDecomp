@@ -1,3 +1,4 @@
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Hoppers;
@@ -18,10 +19,10 @@ internal static class HopperHopArcVerification
     /// </summary>
     internal static void VerifyHopperHopArcRecord()
     {
-        var level = new RoomLevelData(new Extent16<RoomBlocks>(8, 8), new RoomLevelPlanes(new ushort[64], new byte[64], new ushort[64]), new byte[8]);
+        RoomLevelData level = VerificationHelpersVerification.CreateEmptyRoom(new(8, 8));
         var frame = new ClockedEnemyAiFrame(
-            new RoomEnemyFrame { Camera = Position16<RoomPixels>.Zero, TimeIsFrozen = false, Samus = new SamusState(), Level = level },
-            new FrameCounters(0));
+            RoomEnemyFrameFixtures.Standalone(level, 0) with { Camera = Position16<RoomPixels>.Zero, TimeIsFrozen = false, Samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) },
+            new FrameCounters(SuperMetroid.Core.Compatibility.ShortFrameCount.Zero));
         foreach ((bool falling, int start, int step, int expected, bool expectedFalling) in new VerifyHopperHopArcRecordCase[]
                  {
                      new VerifyHopperHopArcRecordCase(false, 2, 3, 0, true),
@@ -31,26 +32,26 @@ internal static class HopperHopArcVerification
                      new VerifyHopperHopArcRecordCase(true, 62, 4, 64, true),
                  })
         {
-            var enemies = new RoomEnemySystem(new EnemySession());
-            RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-            slot.Bind(EnemyDefinitionId.Sidehopper, slot.Definition);
-            slot.Position = slot.Position.WithWhole(new(64, 48));
-            slot.Radius = new(8, 8);
-            var state = new HopperEnemyState
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom());
+            RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+            place.Bind(EnemyDefinitionId.Sidehopper, place.KeptDefinition);
+            place.Position = place.Position.WithWhole(new(64, 48));
+            place.Radius = new(8, 8);
+            // The hopper reads its surface from its placement (#2474).
+            place.SetSpawnSettings(new HopperSpawnSettings(HopperSurface.Floor));
+            // The hop's two halves are its two actions (#2473).
+            var state = new HopperEnemyState(falling ? HopperAction.Returning : HopperAction.HoppingAway)
             {
-                Function = HopperEnemyFunction.JumpingUpsideUpForward,
-                Falling = falling,
-                XVelocity = 0,
-                YSpeedTableIndex = start,
-                YSpeedTableIndexDelta = step,
+                YSpeedCurvePlace = QuadraticSpeedCurvePlace.FromMarks(start),
+                YSpeedCurvePlaceStep = QuadraticSpeedCurvePlace.FromMarks(step),
             };
-            slot.SetSpeciesState(state, state.ClearWithRecord);
+            place.SetSpeciesState(state);
 
-            enemies.HoppersBehavior.RunHoppersMainAi(slot, frame);
+            enemies.HoppersBehavior.RunHoppersMainAi(place.HeldOccupant().SpawnSettings<HopperSpawnSettings>(), place, place.RequireSpeciesState<HopperEnemyState>(), frame);
 
             string context = $"Hopper {(falling ? "returning" : "rising")} from record {start} by {step}";
-            AssertEqual(expected, state.YSpeedTableIndex, context);
-            AssertEqual(expectedFalling, state.Falling, $"{context}: direction");
+            AssertEqual(QuadraticSpeedCurvePlace.FromMarks(expected), state.YSpeedCurvePlace, context);
+            AssertEqual(expectedFalling ? HopperAction.Returning : HopperAction.HoppingAway, state.Action, $"{context}: direction");
         }
         Console.WriteLine("  Hopper hop arc: the record clamps to zero past the apex and caps at 64 on the way back.");
     }

@@ -1,5 +1,7 @@
 
-namespace SuperMetroid.Core.Fx.PaletteFx;
+using SuperMetroid.AssetExtraction.Fx.PaletteFx;
+
+namespace SuperMetroid.Core.Fx.ColourEffects;
 
 /// <summary>Cartridge values of <see cref="BrinstarBlueSporePaletteFxColorDefinitions"/> that only verification reads.</summary>
 internal static class BrinstarBlueSporePaletteFxColorDefinitionsConstants
@@ -13,8 +15,6 @@ internal static class BrinstarBlueSporePaletteFxColorDefinitionsConstants
         /// <inheritdoc cref="BrinstarBlueSporePaletteFxColorDefinitionsConstants.CycleFrames"/>
         internal static int CycleFrames => BrinstarBlueSporePaletteFxColorDefinitionsConstants.CycleFrames;
     }
-    /// <summary>The byte index of the first blue-spore color in CGRAM.</summary>
-    public const ushort ColorByteIndex = 0x00e2;
     /// <summary>Fourteen ten-frame records form one complete spore-color cycle.</summary>
-    public static int FrameCount => BrinstarBlueSporePaletteFxColorDefinitions.All[0].Rows.FrameCount;
+    public static int FrameCount => BrinstarBlueSporePaletteFxColorDefinitions.All[0].ColorFrames.FrameCount;
 }

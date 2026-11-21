@@ -1,63 +1,63 @@
-using SuperMetroid.Core.Programs;
-using CK = SuperMetroid.Core.Enemies.Projectiles.EnemyProjectileCommonCueKind;
-using P = SuperMetroid.Core.Enemies.KiHunters.KiHunterAcidSpitProgram;
+using SuperMetroid.Core.Animation;
+using P = SuperMetroid.Core.Enemies.KiHunters.KiHunterAcidSpitSegment;
 using SuperMetroid.Core.Enemies.Projectiles;
 
 namespace SuperMetroid.Core.Enemies.KiHunters;
 
 /// <summary>
-/// The Ki-Hunter's acid-spit programs (#641), in place of their bank-$86 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="KiHunterAcidSpitFrame"/> pose and each command becomes a <see cref="EnemyProjectileCommonCue"/> with its typed operands.
+/// The Ki-Hunter's acid-spit animations (#641). Each
+/// frame shows a <see cref="EnemyProjectileFrameId"/> and each cue is a <see cref="KiHunterAcidSpitCue"/>.
 /// </summary>
 internal static class KiHunterAcidSpitAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<KiHunterAcidSpitProgram, KiHunterAcidSpitFrame, EnemyProjectileCommonCue> Programs { get; } = new(
-        new Dictionary<KiHunterAcidSpitProgram, AnimationProgramStep<KiHunterAcidSpitProgram, KiHunterAcidSpitFrame, EnemyProjectileCommonCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<KiHunterAcidSpitSegment, EnemyProjectileFrameId, KiHunterAcidSpitCue> Segments { get; } = new(
+        new Dictionary<KiHunterAcidSpitSegment, AnimationBeat<EnemyProjectileFrameId, KiHunterAcidSpitCue>[]>
     {
-        [P.Left] =
-        [
-            Show(0, 3),
-            Show(1, 3),
-            Show(2, 4),
-            Show(3, 3),
-            Show(4, 1),
-            Cue(new EnemyProjectileCommonCue.SetPreInstruction(PreInstruction: EnemyProjectilePreInstruction.KiHunterAcid_Left)),
-            Show(5, 1),
-            Show(6, 1),
-            Hold,
-        ],
+        [P.Left] = Spat(EnemyProjectileFrameId.KiHunterAcidSpitLeftDroplet, EnemyProjectileFrameId.KiHunterAcidSpitLeftStreak, EnemyProjectileFrameId.KiHunterAcidSpitLeftBlob, EnemyProjectileFrameId.KiHunterAcidSpitLeftBlobTrailing, EnemyProjectileFrameId.KiHunterAcidSpitLeftBlobSpattering, HorizontalDirection.Left, EnemyProjectileFrameId.KiHunterAcidSpitLeftBall),
         [P.HitFloor] =
         [
-            Cue(new EnemyProjectileCommonCue.Command(CK.ClearPreInstruction)),
-            Show(7, 12),
-            Show(8, 10),
-            Show(9, 10),
-            Show(10, 8),
-            Show(11, 8),
-            Cue(new EnemyProjectileCommonCue.Command(CK.Delete)),
-            Hold,
+            Cue(new KiHunterAcidSpitCue.Signal(KiHunterAcidSpitCueKind.StopMoving)),
+            Show(EnemyProjectileFrameId.KiHunterAcidSpitSplashMound, 12),
+            Show(EnemyProjectileFrameId.KiHunterAcidSpitSplashSpreading, 10),
+            Show(EnemyProjectileFrameId.KiHunterAcidSpitSplashWide, 10),
+            Show(EnemyProjectileFrameId.KiHunterAcidSpitSplashFlat, 8),
+            Show(EnemyProjectileFrameId.KiHunterAcidSpitSplashFading, 8),
+            Cue(new KiHunterAcidSpitCue.Signal(KiHunterAcidSpitCueKind.Delete)),
         ],
-        [P.Right] =
-        [
-            Show(12, 3),
-            Show(13, 3),
-            Show(14, 4),
-            Show(15, 3),
-            Show(16, 1),
-            Cue(new EnemyProjectileCommonCue.SetPreInstruction(PreInstruction: EnemyProjectilePreInstruction.KiHunterAcid_Right)),
-            Show(17, 1),
-            Show(18, 1),
-            Hold,
-        ],
+        [P.Right] = Spat(EnemyProjectileFrameId.KiHunterAcidSpitRightDroplet, EnemyProjectileFrameId.KiHunterAcidSpitRightStreak, EnemyProjectileFrameId.KiHunterAcidSpitRightBlob, EnemyProjectileFrameId.KiHunterAcidSpitRightBlobTrailing, EnemyProjectileFrameId.KiHunterAcidSpitRightBlobSpattering, HorizontalDirection.Right, EnemyProjectileFrameId.KiHunterAcidSpitRightBall),
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<KiHunterAcidSpitProgram, KiHunterAcidSpitFrame, EnemyProjectileCommonCue> Show(int pose, int duration) => AnimationProgramStep<KiHunterAcidSpitProgram, KiHunterAcidSpitFrame, EnemyProjectileCommonCue>.Show(new(pose), duration);
+    /// <summary>
+    /// The animation that starts at each segment an owner can start or restart at. A launched spit flies on its ball, held
+    /// until it strikes the floor (#2439).
+    /// </summary>
+    internal static IReadOnlyDictionary<KiHunterAcidSpitSegment, Animation<KiHunterAcidSpitSegment>> StartingAt { get; } = new Dictionary<KiHunterAcidSpitSegment, Animation<KiHunterAcidSpitSegment>>
+    {
+        [P.Left] = new([Segments.Whole(P.Left)], AnimationEnd.Holds),
+        [P.HitFloor] = new([Segments.Whole(P.HitFloor)], AnimationEnd.Holds),
+        [P.Right] = new([Segments.Whole(P.Right)], AnimationEnd.Holds),
+    };
+
+    /// <summary>Acid spat over a facing's pictures and launch, <paramref name="droplet"/>, <paramref name="streak"/>, <paramref name="blob"/>, <paramref name="blobTrailing"/>, <paramref name="blobSpattering"/>, <paramref name="facing"/>, <paramref name="ball"/>.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, KiHunterAcidSpitCue>[] Spat(EnemyProjectileFrameId droplet, EnemyProjectileFrameId streak, EnemyProjectileFrameId blob, EnemyProjectileFrameId blobTrailing, EnemyProjectileFrameId blobSpattering, HorizontalDirection facing, EnemyProjectileFrameId ball) =>
+    [
+        Show(droplet, 3),
+        Show(streak, 3),
+        Show(blob, 4),
+        Show(blobTrailing, 3),
+        Show(blobSpattering, 1),
+        Cue(new KiHunterAcidSpitCue.Launch(facing)),
+        Show(blobSpattering, 1),
+        Hold(ball),
+    ];
+
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, KiHunterAcidSpitCue> Show(EnemyProjectileFrameId frame, int duration) => new AnimationBeat<EnemyProjectileFrameId, KiHunterAcidSpitCue>.Frame(frame, duration);
+
+    /// <summary>Shows <paramref name="frame"/> for good: a still picture rests on it until its owner plays another.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, KiHunterAcidSpitCue> Hold(EnemyProjectileFrameId frame) => new AnimationBeat<EnemyProjectileFrameId, KiHunterAcidSpitCue>.HeldFrame(frame);
 
     /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<KiHunterAcidSpitProgram, KiHunterAcidSpitFrame, EnemyProjectileCommonCue> Cue(EnemyProjectileCommonCue cue) => AnimationProgramStep<KiHunterAcidSpitProgram, KiHunterAcidSpitFrame, EnemyProjectileCommonCue>.Publish(cue);
-
-    /// <summary>Holds the last frame, as the native sleep does.</summary>
-    private static AnimationProgramStep<KiHunterAcidSpitProgram, KiHunterAcidSpitFrame, EnemyProjectileCommonCue> Hold => AnimationProgramStep<KiHunterAcidSpitProgram, KiHunterAcidSpitFrame, EnemyProjectileCommonCue>.Hold;
+    private static AnimationBeat<EnemyProjectileFrameId, KiHunterAcidSpitCue> Cue(KiHunterAcidSpitCue cue) => new AnimationBeat<EnemyProjectileFrameId, KiHunterAcidSpitCue>.Event(cue);
 }

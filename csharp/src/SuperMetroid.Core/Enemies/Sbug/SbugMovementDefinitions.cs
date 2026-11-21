@@ -1,34 +1,24 @@
 namespace SuperMetroid.Core.Enemies.Sbug;
 
-/// <summary>Facing-program and activation-function selection for Sbug movement.</summary>
+/// <summary>Facings, facing animations and activation actions for Sbug movement.</summary>
 internal static class SbugMovementDefinitions
 {
-    /// <summary>$A3:A111: the eight directional loops, selected by facing counter-clockwise from right.</summary>
-    internal static SbugProgram FacingProgram(int facing) => facing switch
+    /// <summary>
+    /// The facing a heading shows for each eighth of the turn it lies in: counter-clockwise from right, the first eighth
+    /// opening at a heading of 48 steps.
+    /// </summary>
+    internal static readonly TurnArcs<CompassDirection> Facings = new(new TrigonometryAngle(48),
+        CompassDirection.Right, CompassDirection.UpRight, CompassDirection.Up, CompassDirection.UpLeft,
+        CompassDirection.Left, CompassDirection.DownLeft, CompassDirection.Down, CompassDirection.DownRight);
+
+    /// <summary>The action each of the three population-selected activation behaviors starts.</summary>
+    internal static readonly Dictionary<SbugActivationBehavior, SbugAction> ActivationActions = new()
     {
-        0 => SbugProgram.Right,
-        1 => SbugProgram.UpRight,
-        2 => SbugProgram.Up,
-        3 => SbugProgram.UpLeft,
-        4 => SbugProgram.Left,
-        5 => SbugProgram.DownLeft,
-        6 => SbugProgram.Down,
-        7 => SbugProgram.DownRight,
-        _ => throw new InvalidDataException(
-            $"Sbug facing {facing} is outside the eight native selectors."),
+        [SbugActivationBehavior.MoveForward] = SbugAction.ActivateMoveForward,
+        [SbugActivationBehavior.ZigZag] = SbugAction.ActivateZigZag,
+        [SbugActivationBehavior.MoveForwardThenWait] = SbugAction.ActivateMoveForwardThenWait,
     };
 
-    /// <summary>$A3:A121: dispatches the seven population-selected activation behaviors.</summary>
-    internal static SbugEnemyFunction ActivationFunction(SbugActivationBehavior behavior) => behavior switch
-    {
-        SbugActivationBehavior.MoveForward => SbugEnemyFunction.ActivateMoveForward,
-        SbugActivationBehavior.ZigZag => SbugEnemyFunction.ActivateZigZag,
-        SbugActivationBehavior.MoveTowardSamus => SbugEnemyFunction.ActivateMoveTowardSamus,
-        SbugActivationBehavior.RandomUntilCollision => SbugEnemyFunction.ActivateRandomUntilCollision,
-        SbugActivationBehavior.RandomAndReverseWhenFar => SbugEnemyFunction.ActivateRandomAndReverseWhenFar,
-        SbugActivationBehavior.MoveForwardThenWait => SbugEnemyFunction.ActivateMoveForwardThenWait,
-        SbugActivationBehavior.MoveAwayFromSamus => SbugEnemyFunction.ActivateMoveAwayFromSamus,
-        _ => throw new InvalidDataException(
-            $"Sbug activation behavior {(byte)behavior} is outside the seven native selectors."),
-    };
+    /// <summary>How long each forward-then-wait leg lasts, in updates, the last the one the Sbug stops on.</summary>
+    internal const int LegDuration = 33;
 }

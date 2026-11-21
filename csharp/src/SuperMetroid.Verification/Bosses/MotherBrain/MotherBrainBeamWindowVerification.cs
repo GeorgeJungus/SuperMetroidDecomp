@@ -1,170 +1,142 @@
 using SuperMetroid.Tooling;
 using System.Reflection;
-using System.Security.Cryptography;
 using System.Text.Json.Nodes;
 using SuperMetroid.Core;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rendering;
+using SuperMetroid.Core.Assets;
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.TestSupport.FrameRendering;
 using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
 using SuperMetroid.TestSupport.RepositoryInstallation;
 namespace SuperMetroid.Verification.Bosses.MotherBrain;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.AssetExtraction.Bosses.MotherBrain;
+using SuperMetroid.AssetExtraction.Bosses.MotherBrain.Artwork;
 
-/// <summary>Checks Mother Brain rainbow beam HDMA windows, palette cycling, and captured render data.</summary>
+/// <summary>Checks Mother Brain's rainbow beam cone, colour cycling, and captured render data.</summary>
 internal static class MotherBrainBeamWindowVerification
 {
-    /// <summary>Checks apex geometry, HUD exclusion, native color stride, quadrant signs, and paint purity.</summary>
+    /// <summary>
+    /// Checks the cone the beam publishes (#1626): its apex at the mouth in the room, its two edges either side of its
+    /// aim, placed against the frame's camera below the HUD and drawn whichever way it points; and its colour cycle.
+    /// </summary>
     internal static void VerifyMotherBrainBeamWindow()
     {
-        AssertOwnsNoScanlineTable(typeof(MotherBrainRainbowBeamHdmaState));
-        // A native 64-angle-wide beam selects gradients 32/96, both exactly 1.
-        // This retains the indirect-run/carry fixture without replacing engine lookup data.
+        AssertOwnsNoScanlineTable(typeof(MotherBrainRainbowBeamEffect));
         var paletteDocument = RequiredJson.Parse(File.ReadAllText(Path.Combine(
-            RepositoryInstallation.Installation.MapDirectory, MotherBrainRainbowPaletteFormat.FileName)));
+            RepositoryInstallation.Installation.MapDirectory, MotherBrainBeamColourFile.FileName)));
         var cycle = new JsonArray();
-        for (int frame = 0; frame < MotherBrainRainbowPaletteFormat.BeamCycleColorCount; frame++)
-            cycle.Add(new JsonObject { ["red"] = frame % 2 == 0 ? 31 : 0,
-                ["green"] = frame % 2 == 0 ? 0 : 31, ["blue"] = 0 });
-        paletteDocument["beamCycle"] = cycle;
-        var beam = new MotherBrainRainbowBeamHdmaState
-        {
-            PresentationColors = MotherBrainRainbowPalettePresentation.Load(new MemoryStream(
-                System.Text.Encoding.UTF8.GetBytes(paletteDocument.ToJsonString()))),
-        };
-        AssertTrue(beam.Geometry is null, "no geometry is published before the first build");
-        AssertTrue(RainbowBeamWindowBuilder.Build(null).All(word => word == MotherBrainBeamRomData.EmptyWindow),
-            "a missing geometry rasterizes to an empty window");
-        void Step() => beam.Step(true, new(100, 95), SnesAngle.QuarterTurn, Width(64));
+        for (int frame = 0; frame < MotherBrainRainbowPaletteGeometry.BeamCycleColorCount; frame++)
+            cycle.Add(frame % 2 == 0 ? "#ff0000" : "#00ff00");
+        paletteDocument["cycle"] = cycle;
+        MotherBrainRainbowBeamColours installedColours = MotherBrainBeamColourFile.Read(new MemoryStream(
+            System.Text.Encoding.UTF8.GetBytes(paletteDocument.ToJsonString())));
+        var beam = new MotherBrainRainbowBeamEffect();
+        AssertTrue(beam.RenderSnapshot is null, "the beam shows nothing before it first aims");
+        void Step() => beam.Show(new(100, 95), RotationAngle.QuarterTurn, Width(64), installedColours);
         Step();
-        AssertEqual(MotherBrainBeamRomData.InitialColor, beam.Color, "beam first frame uses E767 fixed color");
-        AssertEqual(new MotherBrainRainbowBeamGeometry(114, 100, 32, 96, MotherBrainBeamRomData.Direction.Right),
-            beam.Geometry, "right beam publishes the low-byte mouth X, mouth Y and both wrapped edges");
-        ushort[] windows = RainbowBeamWindowBuilder.Build(beam.Geometry);
-        AssertEqual((ushort)0xff73, windows[99], "right beam upper apex accumulates before writing");
-        AssertEqual((ushort)0xff73, windows[100], "right beam lower apex accumulates before writing");
-        AssertEqual((ushort)0xff9e, windows[143], "first indirect run last row");
-        AssertEqual((ushort)0xffa3, windows[144], "second right run preserves native EC table offset");
-        AssertTrue(windows.Take(32).All(word => word == MotherBrainBeamRomData.EmptyWindow),
-            "rainbow window excludes HUD");
+        AssertEqual(installedColours.BeamInitialColor, beam.Color, "the beam's first update shows its initial colour");
+        AssertEqual(new MotherBrainRainbowBeamGeometry(new(114, 100), new TrigonometryAngle(32), new TrigonometryAngle(96)),
+            beam.Geometry, "the beam publishes the mouth's room position and both wrapped edges");
+        // The beam's edges are measured from straight down: 32 and 96 reflect to the screen's 96 and 32, a cone from
+        // up-right to down-right of the mouth, below the HUD (#1468).
+        AssertEqual(ScreenWindow.Of(new WindowCone(Offset16<ScreenPixels>.Of(114, 100), new TrigonometryAngle(32), new TrigonometryAngle(96)), ScreenGeometry.GameplayHudHeightPixels),
+            Cone(beam), "right beam is a cone from the mouth between its reflected edges");
+        RgbaPixel[] drawn = Draw(Cone(beam));
+        int[] upperApex = LitColumns(drawn, 99);
+        AssertTrue(upperApex.Length != 0 && upperApex[0] is >= 114 and <= 116 && upperApex[^1] == 255,
+            "the line above the mouth lights from beside the mouth to the screen's right edge");
+        AssertTrue(Enumerable.Range(0, ScreenGeometry.GameplayHudHeightPixels).All(line => LitColumns(drawn, line).Length == 0),
+            "rainbow beam misses the HUD");
         Step();
         AssertEqual(31, beam.Color, "first cycling frame reads entry zero");
         Step();
         AssertEqual(992, beam.Color, "color cursor advances to the second installed sample");
-        for (int frame = 2; frame < MotherBrainRainbowPaletteFormat.BeamCycleColorCount; frame++)
+        for (int frame = 2; frame < MotherBrainRainbowPaletteGeometry.BeamCycleColorCount; frame++)
         {
             Step();
             AssertEqual((ushort)(frame % 2 == 0 ? 31 : 992), beam.Color,
-                $"beam installed cycle color {frame}");
-            AssertEqual((frame + 1) * MotherBrainBeamRomData.ColorStride, beam.ColorCursor,
-                "beam retains native byte-cursor stride");
+                $"beam installed cycle color {frame}, one cycle colour per update");
         }
         Step();
-        AssertEqual(31, beam.Color, "negative terminator selects entry zero");
-        AssertEqual(0, beam.ColorCursor, "reset frame does not increment color cursor");
+        AssertEqual(31, beam.Color, "past the cycle's end the beam starts over at colour zero");
         Step();
-        AssertEqual(31, beam.Color, "entry zero repeats after wrap as in E7F5");
-        MotherBrainRainbowBeamRenderSnapshot snapshot = beam.RenderSnapshot;
-        AssertEqual(new MotherBrainRainbowBeamRenderSnapshot(true, beam.Color, beam.Geometry), snapshot,
-            "render snapshot carries the active flag, color and geometry by value");
-        var capture = SnesGameplayFrameRenderer.CaptureMotherBrainRainbowBeam(snapshot);
-        AssertEqual(new ColorAddWindow(115, 255, 255, 0, 0), (capture ?? throw new InvalidOperationException("Verification requires capture.")).Windows[100],
-            "shared render packet includes beam geometry and native color");
-        int cursor = beam.ColorCursor;
-        _ = SnesGameplayFrameRenderer.CaptureMotherBrainRainbowBeam(beam.RenderSnapshot);
-        AssertEqual(cursor, beam.ColorCursor, "repainting cannot advance beam simulation");
-        beam.Step(false, new(0, 0), default, 0);
-        AssertTrue(SnesGameplayFrameRenderer.CaptureMotherBrainRainbowBeam(beam.RenderSnapshot) is null,
-            "deleted HDMA object emits no render layer");
-        AssertEqual(snapshot.Geometry, beam.Geometry, "deactivation keeps the last geometry");
+        AssertEqual(992, beam.Color, "colour zero does not repeat: the next update shows colour one (#2251)");
+        // The frame boundary latches the beam's colour with the rest of the frame (#2498).
+        beam.LatchDisplay();
+        MotherBrainRainbowBeamRenderSnapshot snapshot = beam.RenderSnapshot
+            ?? throw new InvalidOperationException("The shown beam publishes its cone.");
+        AssertEqual(new MotherBrainRainbowBeamRenderSnapshot(beam.Color, new(new(114, 100), new TrigonometryAngle(32), new TrigonometryAngle(96))), snapshot,
+            "the shown beam publishes its latched colour and cone by value");
+        ColourAddWindowLayer capture = GameplayEffectCapture.CaptureMotherBrainRainbowBeam(snapshot, default);
+        AssertEqual(snapshot.Color, capture.Colour, "the captured layer adds the beam's colour");
+        _ = GameplayEffectCapture.CaptureMotherBrainRainbowBeam(snapshot, default);
+        AssertEqual(snapshot.Color, beam.Color, "repainting cannot advance beam simulation");
         Step();
-        AssertEqual(MotherBrainBeamRomData.InitialColor, beam.Color, "new attack resets HDMA color");
+        AssertEqual(31, beam.Color, "the update after the repaints shows the cycle's next colour");
+        AssertEqual(snapshot.Color, (beam.RenderSnapshot ?? throw new InvalidOperationException("The shown beam publishes its cone.")).Color,
+            "the update's colour reaches the screen only at the next frame boundary");
+        beam.LatchDisplay();
+        AssertEqual(beam.Color, (beam.RenderSnapshot ?? throw new InvalidOperationException("The shown beam publishes its cone.")).Color,
+            "the next frame boundary shows the update's colour");
+        beam.Hide();
+        AssertTrue(beam.RenderSnapshot is null, "a hidden beam shows nothing");
+        Step();
+        AssertEqual(installedColours.BeamInitialColor, beam.Color, "a new attack restarts the colour cycle");
         foreach (byte angle in new byte[] { 32, 96, 128, 160, 0, 224 })
         {
-            beam.Step(true, new(100, 95), SnesAngle.FromTableIndex(angle), 512);
+            beam.Show(new(100, 95), RotationAngle.FromSteps(angle), Width(2), installedColours);
             bool up = angle is 96 or 128 or 160;
-            ushort expected = angle switch
-            {
-                32 or 96 => 0x7372,
-                128 or 0 => 0x7271,
-                _ => 0x7170,
-            };
-            ushort[] quadrant = RainbowBeamWindowBuilder.Build(beam.Geometry);
-            AssertEqual(expected, quadrant[up ? 99 : 100], $"native quadrant {angle} apex edge signs");
-            AssertEqual(MotherBrainBeamRomData.EmptyWindow, quadrant[up ? 100 : 99],
-                $"native quadrant {angle} stays on its ray side of the mouth");
+            MotherBrainRainbowBeamGeometry geometry = beam.Geometry ?? throw new InvalidOperationException("The beam aimed.");
+            AssertEqual(ScreenWindow.Of(new WindowCone(Offset16<ScreenPixels>.Of(114, 100), TrigonometryAngle.HalfTurn - geometry.UpperEdge, TrigonometryAngle.HalfTurn - geometry.LowerEdge),
+                ScreenGeometry.GameplayHudHeightPixels), Cone(beam), $"quadrant {angle} reflects its edges into the cone's");
+            AssertEqual(0, LitColumns(Draw(Cone(beam)), up ? 101 : 98).Length,
+                $"quadrant {angle} stays on its ray side of the mouth");
         }
-        MotherBrainRainbowBeamGeometry? retained = beam.Geometry;
-        beam.Step(true, new(100, 95), SnesAngle.ThreeQuarterTurn, 512);
-        AssertEqual(retained, beam.Geometry, "native left-axis RTS preserves prior geometry");
-        beam.Step(true, new(356, 95), SnesAngle.QuarterTurn, Width(64));
-        AssertEqual(114, (beam.Geometry ?? throw new InvalidOperationException("Verification requires beam.Geometry.")).MouthScreenX, "DE20 uses low X byte, not wrapped enemy-header data");
-        AssertEqual((ushort)0xff73, RainbowBeamWindowBuilder.Build(beam.Geometry)[100],
-            "low-byte mouth X rasterizes like the unwrapped head");
-        AssertThrows<InvalidDataException>(() => beam.Step(true, new(100, 27), SnesAngle.QuarterTurn, Width(64)),
-            "a mouth above the work area fails during the simulation update");
-        VerifyGoldenWindows(beam.PresentationColors);
-        Console.WriteLine("  Mother Brain beam: native apex, HDMA split, HUD exclusion, retained geometry, color stride/reset, owned capture and golden windows agree.");
+        VerifyLeftwardCone(beam, installedColours);
+        beam.Show(new(356, 95), RotationAngle.QuarterTurn, Width(64), installedColours);
+        AssertEqual(new Position16<RoomPixels>(370, 100), beam.Geometry?.Mouth, "the mouth stays where it lies in the room");
+        AssertEqual(ScreenWindow.Of(new WindowCone(Offset16<ScreenPixels>.Of(114, 100), new TrigonometryAngle(32), new TrigonometryAngle(96)), ScreenGeometry.GameplayHudHeightPixels),
+            Cone(beam, new(256, 0)), "a scrolled camera places the cone like the unscrolled head");
+        Console.WriteLine("  Mother Brain beam: cones from the mouth in any direction, HUD exclusion, camera placement, color stride/reset and owned capture agree.");
     }
 
     /// <summary>
-    /// Word-for-word goldens of the native rasterization, which moved verbatim from the simulation
-    /// to the renderer: one per dispatcher, the down-left zero sentinel, the rightward overflow
-    /// break and both retain cases.
+    /// A beam aimed across the leftward axis draws its own cone (#1626), never the cone an earlier aim drew: its edges
+    /// reflect into the screen's like any other aim and it lights the mouth's line toward the screen's left edge.
     /// </summary>
-    private static void VerifyGoldenWindows(MotherBrainRainbowPalettePresentation colors)
+    private static void VerifyLeftwardCone(MotherBrainRainbowBeamEffect beam, MotherBrainRainbowBeamColours colours)
     {
-        var beam = new MotherBrainRainbowBeamHdmaState { PresentationColors = colors };
-        string Build(int x, int y, byte angle, ushort width)
-        {
-            beam.Step(false, default, default, 0);
-            beam.Step(true, new(unchecked((ushort)x), (ushort)y), SnesAngle.FromTableIndex(angle), width);
-            return Digest(RainbowBeamWindowBuilder.Build(beam.Geometry));
-        }
-        AssertEqual("481275D4FA0BB34E", Build(100, 95, 64, Width(64)), "right dispatcher golden");
-        AssertEqual("BB8664C54614AA03", Build(100, 95, 128, Width(32)), "up dispatcher golden");
-        AssertEqual("6E2CA9E2B685191B", Build(150, 60, 0, Width(32)), "down dispatcher golden");
-        string downLeft = Build(16, 80, 224, Width(32));
-        AssertEqual("CFBC8396E8E49C1E", downLeft, "down-left zero-sentinel golden");
-        AssertEqual(MotherBrainBeamRomData.Direction.Down, (beam.Geometry ?? throw new InvalidOperationException("Verification requires beam.Geometry.")).Direction, "down-left fixture uses the down dispatcher");
-        AssertTrue(beam.Geometry.Value.EdgeA >= 128 && beam.Geometry.Value.EdgeB >= 128, "down-left fixture has both edges negative");
-        ushort[] downLeftWindows = RainbowBeamWindowBuilder.Build(beam.Geometry);
-        AssertTrue(downLeftWindows[beam.Geometry.Value.MouthY + 1] != MotherBrainBeamRomData.EmptyWindow
-            && downLeftWindows[^1] == MotherBrainBeamRomData.EmptyWindow,
-            "down-left rows whose clamped edges reach the zero sentinel are empty");
-        string overflow = Build(226, 120, 64, Width(8));
-        AssertEqual("8A62CA68461C8B8F", overflow, "rightward overflow-break golden");
-        ushort[] overflowWindows = RainbowBeamWindowBuilder.Build(beam.Geometry);
-        AssertTrue(overflowWindows.Any(word => word != MotherBrainBeamRomData.EmptyWindow)
-            && overflowWindows[MotherBrainBeamRomData.FirstLine] == MotherBrainBeamRomData.EmptyWindow,
-            "overflow fixture stops writing once an edge passes $FFFF");
-
-        // Retain after a prior build, in the same active run.
-        beam.Step(false, default, default, 0);
-        beam.Step(true, new(100, 95), SnesAngle.FromTableIndex(128), Width(32));
-        beam.Step(true, new(100, 95), SnesAngle.ThreeQuarterTurn, 512);
-        AssertEqual("BB8664C54614AA03", Digest(RainbowBeamWindowBuilder.Build(beam.Geometry)), "retain keeps the previous build");
-        // Retain after deactivation and reactivation.
-        beam.Step(false, default, default, 0);
-        beam.Step(true, new(40, 150), SnesAngle.ThreeQuarterTurn, 512);
-        AssertEqual("BB8664C54614AA03", Digest(RainbowBeamWindowBuilder.Build(beam.Geometry)),
-            "retain after reactivation still shows the build from the earlier attack");
+        beam.Show(new(100, 95), RotationAngle.FromSteps(128), Width(32), colours);
+        ScreenWindow up = Cone(beam);
+        beam.Show(new(100, 95), RotationAngle.ThreeQuarterTurn, Width(2), colours);
+        AssertEqual(new MotherBrainRainbowBeamGeometry(new(114, 100), new TrigonometryAngle(191), new TrigonometryAngle(193)), beam.Geometry,
+            "a leftward aim publishes its own edges");
+        AssertTrue(Cone(beam) != up, "a leftward aim does not keep the earlier cone");
+        AssertEqual(ScreenWindow.Of(new WindowCone(Offset16<ScreenPixels>.Of(114, 100), TrigonometryAngle.Wrapped(128 - 193), TrigonometryAngle.Wrapped(128 - 191)), ScreenGeometry.GameplayHudHeightPixels),
+            Cone(beam), "a leftward aim reflects its edges into the cone's");
+        int[] mouthLine = LitColumns(Draw(Cone(beam)), 100);
+        AssertTrue(mouthLine.Length != 0 && mouthLine[0] == 0 && mouthLine[^1] <= 116,
+            "a leftward cone lights the mouth's line from the screen's left edge to the mouth");
     }
 
-    /// <summary>Native 8.8 angular-width word for a whole number of 256-unit-turn table units.</summary>
-    private static ushort Width(int wholeTableUnits) => (ushort)SnesEightEight.FromWhole(wholeTableUnits);
+    /// <summary>A whole number of 256-unit-turn angle units of the beam's width.</summary>
+    private static RotationAngle Width(int steps) => RotationAngle.FromSteps(steps);
 
-    /// <summary>Hashes a window table's little-endian words for a stable comparison.</summary>
-    private static string Digest(ushort[] windows)
-    {
-        var bytes = new byte[windows.Length * 2];
-        for (int i = 0; i < windows.Length; i++)
-        {
-            bytes[i * 2] = SnesLittleEndian.LowByte(windows[i]);
-            bytes[i * 2 + 1] = SnesLittleEndian.HighByte(windows[i]);
-        }
-        return Convert.ToHexString(SHA256.HashData(bytes))[..16];
-    }
+    /// <summary>The window the shown beam is captured with, against <paramref name="camera"/>.</summary>
+    private static ScreenWindow Cone(MotherBrainRainbowBeamEffect beam, Position16<RoomPixels> camera = default) =>
+        GameplayEffectCapture.CaptureMotherBrainRainbowBeam(beam.RenderSnapshot
+            ?? throw new InvalidOperationException("The shown beam publishes its cone."), camera).Window;
+
+    /// <summary>A window over a black screen, in a fixed colour, as the display renderer draws it.</summary>
+    private static RgbaPixel[] Draw(ScreenWindow window) =>
+        DisplayRendering.Render(new LayeredScene(FramePaint.FromNative(new RgbColor[SnesCgram.ColorCount], []),
+            new DisplayLayer[] { new ColourAddWindowLayer(window, new RgbColor(255, 255, 255)) }, DisplayBrightness.Full));
+
+    /// <summary>The columns a drawn line lights.</summary>
+    private static int[] LitColumns(RgbaPixel[] drawn, int line) =>
+        Enumerable.Range(0, ScreenGeometry.ScreenWidthPixels).Where(x => drawn[line * ScreenGeometry.ScreenWidthPixels + x].R != 0).ToArray();
 
     /// <summary>Asserts that a simulation effect owner stores no per-scanline array.</summary>
     [ReflectionAudit("metadata shape is the subject: a simulation effect owner must hold no per-scanline register table")]

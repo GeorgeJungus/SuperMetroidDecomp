@@ -1,13 +1,13 @@
+using SuperMetroid.AssetExtraction.Audio;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using SuperMetroid.Core;
-using SuperMetroid.Desktop;
 using SuperMetroid.AssetExtraction.Audio.Synthesis;
 
 namespace SuperMetroid.DesktopVerification.Audio;
 
 /// <summary>
-/// Permanent, ROM-free regression corpus captured only after every byte matched the pinned
+/// Permanent regression corpus captured only after every byte matched the pinned
 /// native translation. It covers every music-bank upload, three SFX libraries,
 /// overlap/cancellation, bank changes, stop, pause/resume, and shared-cue restoration.
 /// The music scenarios request shared track one, not bank-specific track five; their
@@ -16,9 +16,9 @@ namespace SuperMetroid.DesktopVerification.Audio;
 /// </summary>
 public static class ManagedAudioRegressionSmokeTest
 {
-    /// <summary>Digest of the signed stereo PCM emitted by the pinned corpus; re-recorded when key-on began restarting the S-DSP interpolation position and envelope counter (#1305).</summary>
+    /// <summary>Digest of the signed stereo PCM emitted by the pinned corpus; re-recorded at the session's PCM rate, the driver's native frames (#2057).</summary>
     private const string ExpectedPcmSha256 =
-        "A2B82D8FE135588F9CCF562AD2E8497512B12AAF654036DC4500E3E86564E226";
+        "32682F22299F1737CF7536D2B99E0D823224EEC3645BC3E9F86B81F72404E19D";
     /// <summary>Digest of all four APU acknowledgement ports after each corpus frame.</summary>
     private const string ExpectedAcknowledgementSha256 =
         "35436A1DFC6846D7A00EBD58CF2F51CB16BCCB197F8B56ACE433CE2F85DAFE99";
@@ -33,12 +33,15 @@ public static class ManagedAudioRegressionSmokeTest
     /// <summary>Number of source-number mappings expected across all installed uploads.</summary>
     private const int ExpectedSourceAliasCount = 935;
 
-    /// <summary>Loads installed audio assets, checks catalog dimensions, and compares the fixed music/SFX/lifecycle corpus against its pinned PCM and acknowledgement digests without a ROM or audio device.</summary>
+    /// <summary>
+    /// Loads the extracted audio catalog, the import data the installed clips are rendered from (#1693), checks its
+    /// dimensions, and compares the fixed music/SFX/lifecycle corpus against its pinned PCM and acknowledgement digests
+    /// without an audio device.
+    /// </summary>
     /// <remarks>Music scenarios select shared track one, so passing this corpus does not establish bank-specific room-music correctness.</remarks>
     public static ManagedAudioRegressionSmokeTestResult Run()
     {
-        ExtractedAudioAssetCatalog catalog = ExtractedAudioAssetCatalog.Load(
-            ExtractedAudioAssetLocator.FindAudioDirectory());
+        ExtractedAudioAssetCatalog catalog = DesktopAccess.LoadAudioAssets();
         if (catalog.CanonicalSampleCount != ExpectedCanonicalSampleCount ||
             catalog.SourceMappingCount != ExpectedSourceAliasCount)
         {
@@ -65,22 +68,22 @@ public static class ManagedAudioRegressionSmokeTest
 
         RunSoundScenario(
             "library-1-power-beam",
-            [new ApuPortCommand(ApuPort.SoundLibrary1, checked((byte)SoundEffectLibrary1Sounds.PowerBeam.Value))],
+            [SamusSound.UnchargedPowerBeam],
             tally);
         RunSoundScenario(
             "library-2-door",
-            [new ApuPortCommand(ApuPort.SoundLibrary2, checked((byte)SoundEffectLibrary2Sounds.DoorOpening.Value))],
+            [EnemySound.DudShot],
             tally);
         RunSoundScenario(
             "library-3-cinematic",
-            [new ApuPortCommand(ApuPort.SoundLibrary3, 0x23)],
+            [RoomSound.BabyMetroidHighCry],
             tally);
         RunSoundScenario(
             "three-library-overlap-and-cancel",
             [
-                new ApuPortCommand(ApuPort.SoundLibrary1, checked((byte)SoundEffectLibrary1Sounds.PowerBeam.Value)),
-                new ApuPortCommand(ApuPort.SoundLibrary2, checked((byte)SoundEffectLibrary2Sounds.DoorOpening.Value)),
-                new ApuPortCommand(ApuPort.SoundLibrary3, 0x23),
+                SamusSound.UnchargedPowerBeam,
+                EnemySound.DudShot,
+                RoomSound.BabyMetroidHighCry,
             ],
             tally,
             cancelHalfway: true);
@@ -118,14 +121,14 @@ public static class ManagedAudioRegressionSmokeTest
         var engine = DesktopAccess.CreateAudioSession();
         for (int frame = 0; frame < frameCount; frame++)
         {
-            IReadOnlyList<CartridgeAudioCommand> commands = frame == 0
+            IReadOnlyList<AudioRequest> commands = frame == 0
                 ?
                 [
-                    new CartridgeAudioCommand.Upload(AudioAssetCatalogDefinitions.Common.Bank),
-                    new CartridgeAudioCommand.Upload(bank.Bank),
-                    new CartridgeAudioCommand.WritePort(ApuPort.Music, 1),
+                    new AudioRequest.InstallSharedSounds(),
+                    new AudioRequest.ChangeMusicDataSet(bank.DataSet ?? throw new InvalidDataException("The music upload names no data set.")),
+                    AudioRequest.ForTrack(MusicTrack.SamusFanfare),
                 ]
-                : Array.Empty<CartridgeAudioCommand>();
+                : Array.Empty<AudioRequest>();
             HashFrame(name, engine, commands, tally);
         }
         tally.Scenarios++;
@@ -134,28 +137,24 @@ public static class ManagedAudioRegressionSmokeTest
     /// <summary>Hashes a common-bank sound sequence, optionally issuing cancel commands to all three libraries halfway through.</summary>
     private static void RunSoundScenario(
         string name,
-        IReadOnlyList<ApuPortCommand> startCommands,
+        IReadOnlyList<SoundEffectId> startSounds,
         AudioCorpusTally tally,
         bool cancelHalfway = false)
     {
         var engine = DesktopAccess.CreateAudioSession();
         for (int frame = 0; frame < ShortScenarioFrames; frame++)
         {
-            List<CartridgeAudioCommand> commands = [];
+            List<AudioRequest> commands = [];
             if (frame == 0)
             {
-                commands.Add(new CartridgeAudioCommand.Upload(AudioAssetCatalogDefinitions.Common.Bank));
-                commands.AddRange(startCommands.Select(command =>
-                    new CartridgeAudioCommand.WritePort(command.Port, command.Command)));
+                commands.Add(new AudioRequest.InstallSharedSounds());
+                commands.AddRange(startSounds.Select(sound => new AudioRequest.RequestSound(sound)));
             }
             if (cancelHalfway && frame == ShortScenarioFrames / 2)
             {
-                commands.Add(new CartridgeAudioCommand.WritePort(
-                    ApuPort.SoundLibrary1, SoundEffectLibrary1Sounds.CancelAll.Value));
-                commands.Add(new CartridgeAudioCommand.WritePort(
-                    ApuPort.SoundLibrary2, SoundEffectLibrary2Sounds.CancelAll.Value));
-                commands.Add(new CartridgeAudioCommand.WritePort(
-                    ApuPort.SoundLibrary3, SoundEffectLibrary3Sounds.CancelAll.Value));
+                commands.Add(new AudioRequest.RequestSound(SamusSound.Silence));
+                commands.Add(new AudioRequest.RequestSound(EnemySound.Silence));
+                commands.Add(new AudioRequest.RequestSound(RoomSound.Silence));
             }
             HashFrame(name, engine, commands, tally);
         }
@@ -171,39 +170,38 @@ public static class ManagedAudioRegressionSmokeTest
         var engine = DesktopAccess.CreateAudioSession();
         for (int frame = 0; frame < LifecycleScenarioFrames; frame++)
         {
-            List<CartridgeAudioCommand> commands = [];
+            List<AudioRequest> commands = [];
             if (frame == 0)
             {
-                commands.Add(new CartridgeAudioCommand.Upload(AudioAssetCatalogDefinitions.Common.Bank));
-                commands.Add(new CartridgeAudioCommand.Upload(first.Bank));
-                commands.Add(new CartridgeAudioCommand.WritePort(ApuPort.Music, 1));
+                commands.Add(new AudioRequest.InstallSharedSounds());
+                commands.Add(new AudioRequest.ChangeMusicDataSet(first.DataSet ?? throw new InvalidDataException("The music upload names no data set.")));
+                commands.Add(AudioRequest.ForTrack(MusicTrack.SamusFanfare));
             }
             else if (frame == 120)
             {
-                commands.Add(new CartridgeAudioCommand.WritePort(ApuPort.Music, 0));
+                commands.Add(new AudioRequest.StopMusic());
             }
             else if (frame == 150)
             {
-                commands.Add(new CartridgeAudioCommand.Upload(second.Bank));
-                commands.Add(new CartridgeAudioCommand.WritePort(ApuPort.Music, 1));
+                commands.Add(new AudioRequest.ChangeMusicDataSet(second.DataSet ?? throw new InvalidDataException("The music upload names no data set.")));
+                commands.Add(AudioRequest.ForTrack(MusicTrack.SamusFanfare));
             }
             else if (frame == 270)
             {
-                commands.Add(new CartridgeAudioCommand.WritePort(
-                    ApuPort.Music, (byte)MusicPortCommand.Pause));
+                // The driver's pause and resume are no game request; write them to the emulated driver directly.
+                engine.PlayerForVerification.WriteMusicPort(MusicPortCommands.Encode(MusicPortCommand.Pause));
             }
             else if (frame == 330)
             {
-                commands.Add(new CartridgeAudioCommand.WritePort(
-                    ApuPort.Music, (byte)MusicPortCommand.Resume));
+                engine.PlayerForVerification.WriteMusicPort(MusicPortCommands.Encode(MusicPortCommand.Resume));
             }
             else if (frame == 390)
             {
-                commands.Add(new CartridgeAudioCommand.WritePort(ApuPort.Music, 2));
+                commands.Add(AudioRequest.ForTrack(MusicTrack.ItemFanfare));
             }
             else if (frame == 510)
             {
-                commands.Add(new CartridgeAudioCommand.WritePort(ApuPort.Music, 1));
+                commands.Add(AudioRequest.ForTrack(MusicTrack.SamusFanfare));
             }
             HashFrame(
                 "music-lifecycle", engine, commands, tally);
@@ -215,7 +213,7 @@ public static class ManagedAudioRegressionSmokeTest
     private static void HashFrame(
         string scenario,
         SynthesizingAudioSession engine,
-        IReadOnlyList<CartridgeAudioCommand> commands,
+        IReadOnlyList<AudioRequest> commands,
         AudioCorpusTally tally)
     {
         byte[] name = System.Text.Encoding.UTF8.GetBytes(scenario);
@@ -223,13 +221,15 @@ public static class ManagedAudioRegressionSmokeTest
         tally.Acknowledgements.AppendData(name);
         ReadOnlySpan<short> pcm = engine.RenderFrame(commands);
         tally.Pcm.AppendData(MemoryMarshal.AsBytes(pcm));
-        CartridgeAudioAcknowledgements acknowledgements = engine.Acknowledgements;
-        Span<byte> ports = stackalloc byte[AudioRomData.Apu.PortCount];
-        foreach (ApuPort port in Enum.GetValues<ApuPort>())
-            ports[(int)port] = checked((byte)acknowledgements[port]);
-        // The corpus pinned port zero as the sequencer's music echo, which the session never publishes.
-        ports[(int)ApuPort.Music] = checked((byte)engine.PlayerForVerification.Music.musicPortToSnes);
-        tally.Acknowledgements.AppendData(ports);
+        SoundAcknowledgements<SoundEffectLibrary, SoundEffectId> acknowledgements = engine.Acknowledgements;
+        // The corpus pinned four bytes per update: the sequencer's music echo, which the session never publishes, then
+        // each library's acknowledgement in library order.
+        Span<byte> reported = stackalloc byte[1 + SoundEffectLibraries.Count];
+        reported[0] = checked((byte)engine.PlayerForVerification.Music.musicPortToSnes);
+        int reportedAt = 1;
+        foreach (SoundEffectLibrary library in SoundLibraryNumbers.InNumberOrder)
+            reported[reportedAt++] = SoundEffectPortBytes.PortByte(acknowledgements[library]);
+        tally.Acknowledgements.AppendData(reported);
         tally.Frames++;
         tally.Samples += pcm.Length;
     }

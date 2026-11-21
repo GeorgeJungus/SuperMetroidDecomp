@@ -1,42 +1,34 @@
 namespace SuperMetroid.Core.Enemies.Shutters;
 
-/// <summary>One Shutters occupant: its own AI handlers, with the shared reactions.</summary>
+/// <summary>
+/// One shutter: the growing shutter (<see cref="GrowingShutterEntity"/>), or a vertical shutter, shootable
+/// (<see cref="ShootableShutterEntity"/>, or the Kamer that reuses it, <see cref="KamerEntity"/>) or destroyable
+/// (<see cref="DestroyableShutterEntity"/>). Each runs
+/// the vertical shutters' own touch and Power Bomb reaction where its definition leaves them to it.
+/// </summary>
 /// <param name="species">The Shutters species owner.</param>
-/// <param name="slot">The slot the enemy occupies.</param>
+/// <param name="occupant">The occupant the entity is created for, which carries its identity.</param>
+/// <param name="place">The place the shutter occupies.</param>
 /// <param name="common">The shared participation.</param>
-internal sealed class ShuttersEntity(ShuttersBehavior species, RoomEnemySlot slot, EnemyCommonParticipation common)
-    : CommonParticipationEnemyEntity(slot, common), IEnemyInitialization, IEnemyMainAi, IEnemyTypedAnimation, IEnemyPrivateShotCallback
+internal abstract class ShuttersEntity(ShuttersBehavior species, RoomEnemyOccupant occupant, RoomEnemyPlace place, EnemyCommonParticipation common)
+    : CommonParticipationEnemyEntity(occupant, place, common), IEnemyAi, IEnemyTypedAnimation, IEnemyPrivateShotReaction
 {
-    /// <inheritdoc/>
-    public EnemyInitializationAiHandler? FindInitialization() => ShuttersPartDefinitions.Parts[Slot.EnemyDefinitionPointer] switch
-    {
-        ShuttersPart.ShutterGrowing => ShuttersBehavior.InitializeGrowingShutter,
-        ShuttersPart.ShutterShootable or ShuttersPart.ShutterDestroyable or ShuttersPart.Kamer => ShuttersBehavior.InitializeVerticalShutter,
-        ShuttersPart.ShutterHorizShootable => ShuttersBehavior.InitializeHorizontalShutter,
-        _ => throw new InvalidOperationException($"Shutters entity bound to {Slot.EnemyDefinitionPointer}."),
-    };
+
+    /// <summary>The Shutters species owner.</summary>
+    protected ShuttersBehavior Species => species;
+
 
     /// <inheritdoc/>
-    public EnemyMainAiHandler? FindMain() => ShuttersPartDefinitions.Parts[Slot.EnemyDefinitionPointer] switch
-    {
-        ShuttersPart.ShutterGrowing => species.RunShutterGrowingMainAi,
-        ShuttersPart.ShutterShootable or ShuttersPart.ShutterDestroyable or ShuttersPart.Kamer => species.RunShutterShootableMainAi,
-        ShuttersPart.ShutterHorizShootable => ShuttersBehavior.RunShutterHorizShootableMainAi,
-        _ => throw new InvalidOperationException($"Shutters entity bound to {Slot.EnemyDefinitionPointer}."),
-    };
+    public abstract void RunMainAi(IEnemyAiFrame frame);
 
     /// <inheritdoc/>
-    public Action<RoomEnemySlot, EnemyInstructionContext>? FindTypedAnimation() => ShuttersPartDefinitions.Parts[Slot.EnemyDefinitionPointer] switch
-    {
-        ShuttersPart.ShutterGrowing => ShuttersBehavior.AdvanceShutterGrowingTypedAnimation,
-        ShuttersPart.ShutterShootable or ShuttersPart.ShutterDestroyable or ShuttersPart.Kamer => ShuttersBehavior.AdvanceShutterShootableTypedAnimation,
-        ShuttersPart.ShutterHorizShootable => ShuttersBehavior.AdvanceShutterHorizShootableTypedAnimation,
-        _ => throw new InvalidOperationException($"Shutters entity bound to {Slot.EnemyDefinitionPointer}."),
-    };
+    public abstract void AdvanceTypedAnimation(EnemyAnimationCueContext context);
 
-    /// <summary>The shootable and destroyable vertical shutters' shot callbacks, which normal bombs dispatch like the common one.</summary>
-    /// <param name="callback">The named callback the selected pointer decodes to, or null.</param>
-    public bool OwnsPrivateShotCallback(EnemyInteractionCallback? callback) =>
-        Slot.EnemyDefinitionPointer is EnemyDefinitionId.ShutterShootable or EnemyDefinitionId.Kamer && callback == EnemyInteractionCallback.ShootableVerticalShutterShot ||
-        Slot.EnemyDefinitionPointer == EnemyDefinitionId.ShutterDestroyable && callback == EnemyInteractionCallback.DestroyableVerticalShutterShot;
+
+    /// <summary>
+    /// The shootable and destroyable vertical shutters' shot reactions, which a normal bomb triggers as it does the common one.
+    /// </summary>
+    /// <param name="reaction">The reaction the radius path or a hitbox selects: the species' own where its definition names it.</param>
+    public bool OwnsPrivateShotReaction(EnemyReaction reaction) =>
+        reaction == ShutterReactions.Shot && Occupant.Definition.Shot == ShutterReactions.Shot;
 }

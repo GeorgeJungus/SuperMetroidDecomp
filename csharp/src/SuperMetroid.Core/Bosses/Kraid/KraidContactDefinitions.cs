@@ -1,22 +1,22 @@
 namespace SuperMetroid.Core.Bosses.Kraid;
 
-/// <summary>Native contact geometry and response definitions for Kraid's private AI.</summary>
+/// <summary>Contact geometry and response definitions for Kraid's private AI.</summary>
 internal static class KraidContactDefinitions
 {
-    /// <summary>$A7:B97C-B983: Hitbox_KraidLint.left ($92B7, -24) minus two.</summary>
-    internal const short LintLeadingEdge = -26;
-    /// <summary>$A7:B99F-B9A6: Hitbox_KraidLint.top ($92B9, -4) plus two.</summary>
-    internal const short LintTop = -2;
-    /// <summary>$A7:B9B7-B9BE: Hitbox_KraidLint.bottom ($92BD, 6) minus two.</summary>
-    internal const short LintBottom = 4;
-    /// <summary>$A7:B9CF-B9DE: added lint push width and signed upper clamp.</summary>
-    internal const ushort LintPush = 16;
-    /// <summary>$A7:B12D: X threshold below which body contact does not subtract eight.</summary>
-    internal const ushort MinimumBodyEjectionX = 40;
-    /// <summary>$A7:B133/B140: whole-pixel body ejection on both axes.</summary>
-    internal const ushort BodyEjection = 8;
-    /// <summary>$A7:94A4: PushSamusBack horizontal extra displacement.</summary>
-    internal const short ExtraX = 4;
-    /// <summary>$A7:94AA: PushSamusBack vertical extra displacement.</summary>
-    internal const short ExtraY = -8;
+    /// <summary>The lint's leading edge, just left of its hitbox's left edge.</summary>
+    internal const int LintLeadingEdge = -26;
+    /// <summary>The lint's top, just below its hitbox's top edge.</summary>
+    internal const int LintTop = -2;
+    /// <summary>The lint's bottom, just above its hitbox's bottom edge.</summary>
+    internal const int LintBottom = 4;
+    /// <summary>How far past Samus's edge a lint pushes her, and the farthest right its push may leave her carried.</summary>
+    internal const int LintPush = 16;
+    /// <summary>The pixel beyond the lint's push distance that a pushed Samus's body clears it by.</summary>
+    internal const int LintPushClearancePixels = 1;
+    /// <summary>The room X from which Kraid's body pushes Samus back left as it touches her; nearer the wall it only pushes her up.</summary>
+    internal const int MinimumBodyEjectionX = 40;
+    /// <summary>Whole-pixel body ejection on both axes.</summary>
+    internal const int BodyEjection = 8;
+    /// <summary>The extra displacement, right and up, when Kraid's body or arm pushes Samus back.</summary>
+    internal static readonly Offset16<RoomPixels> PushBack = new(4, -8);
 }

@@ -1,9 +1,10 @@
+using SuperMetroid.TestSupport.ScenarioFixtures;
 using SuperMetroid.Core.Runtime;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Enemies.MorphBallEye;
 using SuperMetroid.Core.Gameplay;
 namespace SuperMetroid.DebugRunner.Tools;
-using SuperMetroid.Diagnostics.Android;
+using SuperMetroid.Diagnostics.Sessions;
 using SuperMetroid.Core.Progression;
 
 /// <summary>Portable #51 seed for the reported Blue Brinstar eye, isolated from player saves.</summary>
@@ -17,23 +18,23 @@ internal static class ReportedEyeStateFixture
         if (Directory.Exists(root))
             throw new IOException($"Refusing to overwrite an existing fixture directory: {root}");
         Directory.CreateDirectory(root);
-        using var data = new AndroidSessionData(root, Path.GetFullPath("Super Metroid.smc"),
+        using var data = new InstalledGameSession(root, Path.GetFullPath("Super Metroid.smc"),
             Path.GetFullPath("standalone-assets/audio"));
         data.Game.Session.SetupSelectedGame();
-        var runtime = data.Game.Session.GameplayRuntime;
+        var runtime = data.Game.Session.Runtime ?? throw new InvalidOperationException("The selected game loaded no gameplay.");
         // Room identity is fixture data; normal room loading owns its population,
         // graphics, HDMA initialization, and camera-dependent render snapshots.
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.BlueBrinstarETank, new Position16<RoomPixels>(384, 512));
-        var body = runtime.Room.LoadedScope.Enemies.SlotTable.Slots[1];
-        var samus = runtime.Player.IntroducedSamus;
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.BlueBrinstarEnergyTank, new Position16<RoomPixels>(384, 512));
+        var body = ScenarioRooms.LoadedScope(runtime).Enemies.Places.InUpdateOrder[1];
+        var samus = runtime.Player.Samus;
         samus.CollectedItems = SamusEquipmentFlags.MorphBall;
-        samus.Control.LockHandlers();
+        samus.Control.LockOutPlayer();
         samus.Position = samus.Position.WithWhole(new((ushort)(body.Position.X.Whole - 64), (ushort)(body.Position.Y.Whole - 32)));
-        data.Game.GameState = SuperMetroidGameState.MainGameplay;
+        data.Game.Session.Enter(data.Game.Session.Phases.MainGameplay);
         for (long frame = 1; frame <= 80; frame++)
         {
             data.Record(0);
-            var result = data.Game.StepCaptured(0, frame, data.Generation);
+            var result = data.Game.StepCaptured(0);
         }
         if (runtime.Display.DisplayedMorphBallEyeBeam is not { Phase: MorphBallEyeBeamPhase.Full })
             throw new InvalidDataException("Reported room eye did not reach a fully published beam.");

@@ -1,60 +1,60 @@
-using P = SuperMetroid.Core.Enemies.Shutters.ShutterProgram;
-using SuperMetroid.Core.Programs;
+using P = SuperMetroid.Core.Enemies.Shutters.ShutterSegment;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Shutters;
 
 /// <summary>
-/// The growing, vertical and horizontal shutters' poses and Kamer's platform loop as typed programs (#641), in place of their bank-$A2 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="ShutterFrame"/> pose and its lists use no owner callbacks.
+/// The growing and vertical shutters' poses and Kamer's platform loop as typed animations (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and no beat raises a cue for its owner.
 /// </summary>
 internal static class ShutterAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<ShutterProgram, ShutterFrame, NoAnimationCue> Programs { get; } = new(
-        new Dictionary<ShutterProgram, AnimationProgramStep<ShutterProgram, ShutterFrame, NoAnimationCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<ShutterSegment, EnemyFrameId, NoAnimationCue> Segments { get; } = new(
+        new Dictionary<ShutterSegment, AnimationBeat<EnemyFrameId, NoAnimationCue>[]>
     {
-        [P.GrowingTenPixels] =
+        [P.QuarterGrown] =
         [
-            Show(0, 1),
-            Hold,
+            Hold(EnemyFrameId.ShutterQuarterGrown),
         ],
-        [P.GrowingTwentyPixels] =
+        [P.HalfGrown] =
         [
-            Show(1, 1),
-            Hold,
+            Hold(EnemyFrameId.ShutterHalfGrown),
         ],
-        [P.GrowingThirtyPixels] =
+        [P.ThreeQuartersGrown] =
         [
-            Show(2, 1),
-            Hold,
+            Hold(EnemyFrameId.ShutterThreeQuartersGrown),
         ],
-        [P.FortyPixels] =
+        [P.FullyGrown] =
         [
-            Show(3, 1),
-            Hold,
-        ],
-        [P.Horizontal] =
-        [
-            Show(4, 1),
-            Hold,
+            Hold(EnemyFrameId.ShutterFullyGrown),
         ],
         [P.KamerPlatform] =
         [
-            Show(5, 10),
-            Show(6, 10),
-            Show(7, 10),
-            Show(8, 10),
-            GoTo(P.KamerPlatform),
+            Show(EnemyFrameId.PlatformLightDark, 10),
+            Show(EnemyFrameId.PlatformLightDim, 10),
+            Show(EnemyFrameId.PlatformLightLit, 10),
+            Show(EnemyFrameId.PlatformLightBright, 10),
         ],
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<ShutterProgram, ShutterFrame, NoAnimationCue> Show(int pose, int duration) => AnimationProgramStep<ShutterProgram, ShutterFrame, NoAnimationCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    private static Dictionary<ShutterSegment, Animation<ShutterSegment>> StartingAt { get; } = new Dictionary<ShutterSegment, Animation<ShutterSegment>>
+    {
+        [P.QuarterGrown] = new([Segments.Whole(P.QuarterGrown)], AnimationEnd.Holds),
+        [P.HalfGrown] = new([Segments.Whole(P.HalfGrown)], AnimationEnd.Holds),
+        [P.ThreeQuartersGrown] = new([Segments.Whole(P.ThreeQuartersGrown)], AnimationEnd.Holds),
+        [P.FullyGrown] = new([Segments.Whole(P.FullyGrown)], AnimationEnd.Holds),
+        [P.KamerPlatform] = Animation<ShutterSegment>.Looping([Segments.Whole(P.KamerPlatform)]),
+    };
 
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<ShutterProgram, ShutterFrame, NoAnimationCue> GoTo(ShutterProgram program) => AnimationProgramStep<ShutterProgram, ShutterFrame, NoAnimationCue>.GoTo(program);
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<ShutterSegment> StartingWith(ShutterSegment segment) => StartingAt[segment];
 
-    /// <summary>Holds the last frame, as the native sleep does.</summary>
-    private static AnimationProgramStep<ShutterProgram, ShutterFrame, NoAnimationCue> Hold => AnimationProgramStep<ShutterProgram, ShutterFrame, NoAnimationCue>.Hold;
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, NoAnimationCue>.Frame(frame, duration);
 
+    /// <summary>Shows <paramref name="frame"/> for good (#2276): a still picture rests on it until its owner plays another.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue> Hold(EnemyFrameId frame) => new AnimationBeat<EnemyFrameId, NoAnimationCue>.HeldFrame(frame);
 }

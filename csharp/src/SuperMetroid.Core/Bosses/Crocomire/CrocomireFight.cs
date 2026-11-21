@@ -1,26 +1,23 @@
-﻿using SuperMetroid.Core.Bosses.Artwork;
-using System.Diagnostics.CodeAnalysis;
-using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Enemies.Artwork;
+using SuperMetroid.Core.Enemies.BossBodies;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Fx;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Rooms.Plms;
 using SuperMetroid.Core.Rooms.Scrolling;
 using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Bosses.Crocomire.Artwork;
-using SuperMetroid.Core.Enemies.Drawing;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Earthquakes;
 
 namespace SuperMetroid.Core.Bosses.Crocomire;
 
-/// <summary>Crocomire's setup, its body and tongue programs and their cues, and the invisible wall that holds Samus back.</summary>
+/// <summary>Crocomire's setup, its body and tongue animations and their cues, and the invisible wall that holds Samus back.</summary>
 [RoomLifetime]
 internal sealed class CrocomireFight
 {
-    /// <summary>Accesses the active room, enemy slots, and shared RNG.</summary>
+    /// <summary>Accesses the active room, enemy places, and shared RNG.</summary>
     private readonly EnemyRoomBinding _room;
     /// <summary>Moves Crocomire against the arena's collision blocks.</summary>
     private readonly EnemyTerrain _terrain;
@@ -28,590 +25,445 @@ internal sealed class CrocomireFight
     private readonly EnemyProjectileEngine _projectiles;
     /// <summary>Publishes the bridge and wall-break quake effects.</summary>
     private readonly RoomEarthquake _earthquake;
-    /// <summary>Owns Crocomire body, skeleton, and melting tile uploads.</summary>
+    /// <summary>Draws Crocomire's body, skeleton and melt, and holds the colours and background pictures they show.</summary>
     private readonly EnemyPresentation _presentation;
     /// <summary>Resolves Crocomire body and tongue contact with Samus.</summary>
     private readonly EnemyCollision _collision;
-    /// <summary>Owns camera-distance mode changes during Crocomire's arena sequence.</summary>
-    private readonly ZebetiteBehavior _zebetiteBehavior;
+    /// <summary>The room camera's distance mode, which the fight requests.</summary>
+    private readonly RoomCameraDistance _cameraDistance;
     /// <summary>Updates boss completion and room-state flags.</summary>
     private readonly EnemyRoomStatus _roomStatus;
-    /// <summary>Crocomire's BG2 body: its scroll, scroll table, tilemap transfers and the acid smoke drawn with it.</summary>
-    private readonly CrocomireBg2 _bg2;
-    /// <summary>Crocomire's state lookups, body program start, PLMs, dust and random numbers, and the sound and music it last requested.</summary>
+    /// <summary>Crocomire's state lookups, body animation start, room objects, dust and random numbers, and the sound and music it last requested.</summary>
     private readonly CrocomireEncounterAccess _access;
-    /// <summary>The session's installed boss artwork.</summary>
-    private readonly BossArtworkBinding _bossArtwork;
-
+    /// <summary>Crocomire's combat, whose projectile behaviour the mouth's shot is bound to.</summary>
+    private readonly CrocomireCombat _combat;
+    /// <summary>The room's enemy places, among which the tongue finds the body listed before it.</summary>
+    private readonly EnemyPlaces _places;
+    /// <summary>The encounters of the room's bosses, to which his body's setup attaches his (#2194).</summary>
+    private readonly RoomBossEncounters _encounters;
 
     /// <summary>Builds the component from the collaborators it uses.</summary>
     internal CrocomireFight(CrocomireFightDependencies dependencies)
     {
-        _bossArtwork = dependencies.BossArtwork;
         _room = dependencies.Room;
         _terrain = dependencies.Terrain;
         _projectiles = dependencies.Projectiles;
         _earthquake = dependencies.Earthquake;
         _presentation = dependencies.Presentation;
         _collision = dependencies.Collision;
-        _zebetiteBehavior = dependencies.ZebetiteBehavior;
+        _cameraDistance = dependencies.CameraDistance;
         _roomStatus = dependencies.RoomStatus;
-        _bg2 = dependencies.Bg2;
         _access = dependencies.Access;
+        _combat = dependencies.Combat;
+        _places = dependencies.Places;
+        _encounters = dependencies.Encounters;
     }
 
-    /// <summary>Ports <c>InitAI_Crocomire</c> at $A4:8A5A.</summary>
-    internal void InitializeCrocomire(RoomEnemySlot slot)
+    /// <summary>Sets Crocomire up when the room spawns it.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal CrocomireEnemyState InitializeCrocomire(RoomEnemyOccupant occupant, RoomEnemyPlace place)
     {
-        _roomStatus.BossId = 6;
-        var state = new CrocomireEnemyState(slot);
-        slot.SetSpeciesState(state, state.ClearWithRecord);
-        _access.Crocomire = state;
-        _access.CrocomireDeath = new CrocomireDeathState();
-        _bg2.ClearCrocomireBg2WorkingTilemap();
-        // The room's library background uploads this cleared staging image to BG2. Crocomire owns that image
-        // (#1355): his body frames and staged transfers draw into it and it publishes as his body on BG2.
-        _presentation.AttachBg2Image(new EnemyBg2Image(CrocomireBg2.CrocomireBlankBg2Tile));
+        _roomStatus.Boss = AreaBoss.Crocomire;
+        var state = new CrocomireEnemyState(occupant, place,
+            tongue: _places.Member(place, CrocomirePartListingDefinitions.Listing, EnemyDefinitionId.Crocomire, EnemyDefinitionId.CrocomireTongue));
+        // Once attached, the room's shaking and his melt's display read his encounter from the room (#2194); his parts
+        // each hold the encounter from their own setup.
+        _encounters.Attach(state);
+        // Crocomire shows his body frames and his death's melt images on his body (#1355, #1466, #1515), nothing at first.
+        _presentation.AttachBossBody(state.BodyParts);
+        _presentation.BossShadings.Show(BossShadingLayer.Crocomire, state.Colours);
 
-        if (_room.Services.Bosses.IsDefeated(BossBits.AreaMiniBoss))
+        if (_room.Services.Bosses.IsDefeated(DefeatedBosses.AreaMiniBoss))
         {
-            // The dead-room state keeps only Crocomire's skeleton display actor. Property
-            // mask $7BFF and these radii/coordinates are literal writes at $A4:8AEA-$8B35.
-            slot.Properties = slot.Properties.Replace(
-                EnemyProperties.SolidToSamus |
-                    EnemyProperties.IgnoreSamusCollision,
-                EnemyProperties.IgnoreSamusCollision);
-            state.DeathSequenceIndex = CrocomireDeathPhase.DefeatedRoomAdvance;
-            CrocomireEncounterAccess.StartCrocomireBodyProgram(state, CrocomireBodyProgram.Dead);
-            slot.Position = slot.Position.WithWhole(new(576, 144));
-            slot.Radius = new(40, 28);
-            _room.Services.RoomScroll.Write(0, RoomScrollState.Blue);
-            _room.Services.RoomScroll.Write(1, RoomScrollState.Blue);
-            _room.Services.RoomScroll.Write(2, RoomScrollState.Blue);
-            _room.Services.RoomScroll.Write(3, RoomScrollState.Blue);
-            _access.PublishCrocomirePlm(new Position16<RoomBlocks>(32, 3), PlmHeaderId.ClearCrocomireInvisibleWall);
-            _access.PublishCrocomirePlm(new Position16<RoomBlocks>(30, 3), PlmHeaderId.ClearCrocomireInvisibleWall);
-            _access.PublishCrocomirePlm(new Position16<RoomBlocks>(97, 11), PlmHeaderId.ClearCrocomireBridge);
-            _bg2.TransferCrocomireBg2Words(0, 1024);
-            return;
+            // In a room whose Crocomire is already dead only his skeleton is shown: it ignores Samus, and stands at a
+            // fixed place with a fixed size.
+            place.Contact = place.Contact.Replace(EnemyContact.SolidToSamus | EnemyContact.IgnoresSamus, EnemyContact.IgnoresSamus);
+            state.RestAsCorpse();
+            CrocomireEncounterAccess.StartCrocomireBodyAnimation(state, CrocomireBodyAnimation.Dead);
+            place.Position = place.Position.WithWhole(CrocomireArenaDefinitions.CorpsePosition);
+            place.Radius = CrocomireArenaDefinitions.CorpseRadius;
+            foreach (Position16<RoomScreens> screen in CrocomireCameraDefinitions.ArenaScreens)
+                _room.Services.RoomScroll.Write(screen, RoomScrollState.OpenAlignedToTop);
+            _access.PublishCrocomireObject(CrocomireArenaDefinitions.FightWallBlock, CrocomireArenaMutation.ClearInvisibleWall);
+            _access.PublishCrocomireObject(CrocomireArenaDefinitions.SpikeWallBlock, CrocomireArenaMutation.ClearInvisibleWall);
+            _access.PublishCrocomireObject(CrocomireArenaDefinitions.BridgeFirstBlock, CrocomireArenaMutation.ClearBridge);
+            return state;
         }
 
-        state.DeathSequenceIndex = CrocomireDeathPhase.Fighting;
-        state.ReactionTimer = 0;
-        state.FightFunction = CrocomireFightFunction.Sleeping;
-        // $A4:8ABA-8ABD, on the living branch only.
-        _zebetiteBehavior.CameraDistanceIndex = CameraDistanceMode.BossTracking;
-        CrocomireEncounterAccess.StartCrocomireBodyProgram(state, CrocomireBodyProgram.Initial);
-        slot.ExtraProperties = slot.ExtraProperties.With(
-            EnemyExtraProperties.UsesExtendedSpritemap);
-        _room.Services.RoomScroll.Write(0, RoomScrollState.RedBoundary);
-        _room.Services.RoomScroll.Write(1, RoomScrollState.RedBoundary);
+        // On the living branch only.
+        _cameraDistance.Request(CameraDistanceMode.BossTracking);
+        CrocomireEncounterAccess.StartCrocomireBodyAnimation(state, CrocomireBodyAnimation.IdleSway);
+        place.CollidesByFrameHitboxes = true;
+        foreach (Position16<RoomScreens> screen in CrocomireCameraDefinitions.BehindWallScreens)
+            _room.Services.RoomScroll.Write(screen, RoomScrollState.Closed);
 
-        // The initializer copies seventeen words, not sixteen: X starts at $20 and reaches
-        // zero inclusively. Preserve that palette-boundary write because later fades compare
-        // the exact target image produced by the cartridge.
-        (_bossArtwork.Artwork?.CrocomireColors ?? throw new InvalidOperationException(
-            "Crocomire requires installed color artwork.")).ApplyInitial(_presentation.Cgram);
+        // His wall, the bridge's fragments and his projectiles draw in their own shades (#1512).
+        return state;
     }
 
-    /// <summary>Ports <c>InitAI_CrocomireTongue</c> at $A4:F67A.</summary>
-    internal void InitializeCrocomireTongue(RoomEnemySlot slot)
+    /// <summary>Sets Crocomire's tongue up when the room spawns it, joining <paramref name="state"/>, the encounter his body began.</summary>
+    /// <returns>The tongue's state, which holds the encounter it joined, from its setup.</returns>
+    /// <exception cref="InvalidDataException">The room lists the tongue elsewhere than right after his body.</exception>
+    internal CrocomireTongueState InitializeCrocomireTongue(RoomEnemyPlace place, CrocomireEnemyState state)
     {
-        if (_room.Services.Bosses.IsDefeated(BossBits.AreaMiniBoss))
+        // The tongue joins the encounter its body has set up, in a defeated room too, where it is deleted at once (#2400).
+        if (Ensure.NotNull(state).Tongue != place)
+            throw new InvalidDataException($"Crocomire's tongue set up as enemy {place.Ordinal}, but his body lists enemy {state.Tongue.Ordinal} as it.");
+        var tongueState = new CrocomireTongueState(state);
+        if (_room.Services.Bosses.IsDefeated(DefeatedBosses.AreaMiniBoss))
         {
-            slot.Properties = slot.Properties.Replace(
-                EnemyProperties.ProcessInstructions |
-                    EnemyProperties.Deleted |
-                    EnemyProperties.Invisible,
-                EnemyProperties.Deleted | EnemyProperties.Invisible);
-            return;
+            place.Processing = place.Processing.Without(EnemyProcessing.Animates);
+            place.Presence = place.Presence.With(EnemyPresence.Deleted | EnemyPresence.Hidden);
+            return tongueState;
         }
 
-        CrocomireEnemyState state = _access.Crocomire ??
-            throw new InvalidOperationException("Crocomire's tongue initialized before its body.");
-        state.Tongue = slot;
-        CrocomireBg2.StartCrocomireTongueProgram(state, CrocomireTongueProgram.Fight, NativeCountdown.Start(1));
-        slot.ExtraProperties = slot.ExtraProperties
-            .With(EnemyExtraProperties.UsesExtendedSpritemap)
-            .WithUntranslatedBits(
-                EnemyExtraPropertyRawBits.CrocomireInitializerBit0400,
-                "Crocomire initializer");
-        var tongueState = new CrocomireTongueState { BodyXOffset = CrocomireBehavior.CrocomireTongueBodyXOffset };
-        slot.SetSpeciesState(tongueState, tongueState.ClearWithRecord);
-        slot.PaletteIndex = EnemyPaletteBits.Palette7;
+        CrocomireBodyLayer.StartCrocomireTongueAnimation(state, CrocomireTongueSegment.Fight);
+        place.CollidesByFrameHitboxes = true;
+        place.Shading = state.Body.Shading;
+        return tongueState;
     }
 
-    /// <summary>Ports the artificial left-side wall in <c>$A4:8C95</c>.</summary>
+    /// <summary>Runs the artificial left-side wall.</summary>
     internal void HandleCrocomireInvisibleWall(
-        RoomEnemySlot body,
+        RoomEnemyOccupant crocomire,
         CrocomireEnemyState state,
-        SamusState? samus)
+        SamusState samus,
+        PseudoScrewCharge pseudoScrew)
     {
-        if (samus is null || state.DeathSequenceIndex != CrocomireDeathPhase.Fighting)
+        RoomEnemyPlace body = crocomire.Place;
+        if (state.DeathStage.Entry is not CrocomireDeathStage.Fighting)
             return;
-        ushort leftEdge = unchecked((ushort)(
-            body.Position.X.Whole - body.Radius.X - samus.Kinematics.Radius.X));
-        if (unchecked((short)(leftEdge - samus.Position.X.Whole)) >= 0)
+        int leftEdge = body.Position.X.Whole - body.Radius.X - samus.Kinematics.Radius.X;
+        if (leftEdge >= samus.Position.X.Whole)
             return;
 
-        _collision.ResolveNormalEnemyTouch(body, samus);
+        _collision.ResolveOrdinaryTouch(crocomire, samus, pseudoScrew);
         samus.Position = samus.Position.WithWholeX(leftEdge);
-        samus.Kinematics.ExtraDisplacement = samus.Kinematics.ExtraDisplacement.WithWhole(new(-4, -1));
+        samus.Kinematics.ExtraDisplacement = samus.Kinematics.ExtraDisplacement.WithWhole(CrocomireFightDefinitions.WallPush);
     }
 
     /// <summary>
-    /// Runs the tongue's animation where the enemy instruction interpreter would, with the native timer gate
-    /// and new-frame flag.
+    /// Runs the tongue's animation where the shared enemy animation runs: the frame changes when its timer
+    /// runs out, and the clock notes each newly shown frame.
     /// </summary>
-    internal void AdvanceCrocomireTongueAnimation(RoomEnemySlot tongue)
+    internal static void AdvanceCrocomireTongueAnimation(RoomEnemyPlace tongue, CrocomireTongueState crocomireTongueState)
     {
-        CrocomireEnemyState state = _access.Crocomire is { } owner && ReferenceEquals(owner.Tongue, tongue)
-            ? owner
-            : throw new InvalidOperationException("Crocomire's tongue has no body owner.");
-        ushort oldTimer = tongue.InstructionTimer.RawValue;
-        tongue.InstructionTimer = NativeCountdown.FromRaw(unchecked((ushort)(oldTimer - 1)));
-        if (oldTimer != 1)
+        CrocomireEnemyState state = crocomireTongueState.Crocomire;
+        if (!tongue.AnimationClock.Expire())
+            return;
+
+        AnimationPlace place = state.TonguePlayback.Place;
+        AnimationShown<CrocomireTongueSegment, EnemyFrameId> outcome = CrocomireAnimations.TongueSegments.PlayToNextFrame(
+            state.TonguePlayback.Animation, ref place,
+            cue => throw new InvalidOperationException($"A Crocomire tongue animation raised event {cue}."));
+        state.TonguePlayback = state.TonguePlayback with { Place = place };
+        // A hold rests the animation: the last frame stays and the clock stops (#2454).
+        if (outcome is AnimationShown<CrocomireTongueSegment, EnemyFrameId>.Held)
         {
-            tongue.ExtraProperties = tongue.ExtraProperties.Without(EnemyExtraProperties.NewInstructionFrame);
+            tongue.AnimationClock.Stop();
             return;
         }
-
-        var cursor = new AnimationProgramCursor<CrocomireTongueProgram>(state.TongueProgram, state.TonguePosition);
-        AnimationProgramAdvance<CrocomireTongueFrame> advance = CrocomireAnimations.TonguePrograms.Advance(ref cursor,
-            cue => throw new InvalidOperationException($"A Crocomire tongue program published cue {cue}."));
-        state.TonguePosition = cursor.Position;
-        // A hold is the native sleep: the timer wraps from zero and the last frame stays.
-        if (advance is AnimationProgramAdvance<CrocomireTongueFrame>.Hold)
-            return;
-        if (advance is not AnimationProgramAdvance<CrocomireTongueFrame>.Show shown)
-            throw new InvalidOperationException($"Crocomire's tongue program ended an update with {advance}.");
-        tongue.InstructionTimer = NativeCountdown.FromRaw((ushort)shown.Duration);
-        tongue.Frame = CrocomireTongueFrameDefinitions.ShownFrames.Of(shown.Frame);
-        tongue.ExtraProperties = tongue.ExtraProperties.With(EnemyExtraProperties.NewInstructionFrame);
+        if (outcome is not AnimationShown<CrocomireTongueSegment, EnemyFrameId>.Frame shown)
+            throw new InvalidOperationException($"Crocomire's tongue animation ended an update with {outcome}.");
+        tongue.Frame = shown.Shown;
+        tongue.AnimationClock.Show(shown.Duration);
     }
 
     /// <summary>
-    /// Runs Crocomire's body program where the enemy instruction interpreter would: the frame expires on the
-    /// update its native timer would, and a newly shown frame raises the new-frame flag exactly as a native
-    /// timed frame does.
+    /// Runs Crocomire's body animation where the shared enemy animation runs: the frame expires on the
+    /// update its timer would, and the clock notes each newly shown frame as it does an
+    /// authored timed frame.
     /// </summary>
-    internal void AdvanceCrocomireBodyAnimation(RoomEnemySlot body, SamusState? samus, RoomLevelData? level, ushort cameraX)
+    internal void AdvanceCrocomireBodyAnimation(RoomEnemyPlace body, CrocomireEnemyState state, SamusState samus, RoomLevelData level, int cameraX)
     {
-        CrocomireEnemyState state = _access.RequireCrocomire(body);
-        ushort oldTimer = body.InstructionTimer.RawValue;
-        body.InstructionTimer = NativeCountdown.FromRaw(unchecked((ushort)(oldTimer - 1)));
-        if (oldTimer != 1)
-        {
-            body.ExtraProperties = body.ExtraProperties.Without(EnemyExtraProperties.NewInstructionFrame);
+        if (!body.AnimationClock.Expire())
             return;
-        }
 
-        AnimationProgramCursor<CrocomireBodyProgram> cursor = state.BodyCursor;
-        NativeCountdown counter = body.Timer;
-        AnimationProgramAdvance<CrocomireBodyFrame> advance = CrocomireBodyAnimations.Programs.Advance(ref cursor, ref counter,
-            (cue, continuation) => ApplyCrocomireBodyCue(state, samus, level, cameraX, cue,
-                CrocomireBodyAnimations.Programs.ResidentProgram(continuation)));
-        state.BodyCursor = cursor;
-        body.Timer = counter;
-        // A hold is the native sleep: the timer wraps from zero and the last frame stays. The body programs
-        // have no waits or stops.
-        if (advance is not AnimationProgramAdvance<CrocomireBodyFrame>.Show shown)
+        Position16<RoomPixels> placedAt = body.Position.Whole;
+        Animation<CrocomireBodySegment> animation = state.BodyPlayback.Animation;
+        AnimationPlace place = state.BodyPlayback.Place;
+        AnimationShown<CrocomireBodySegment, EnemyFrameId> outcome = CrocomireBodyAnimations.Segments.PlayToNextFrame(
+            ref animation, ref place,
+            cue => ApplyCrocomireBodyCue(state, samus, level, cameraX, cue) is { } started
+                ? new AnimationContinuation<CrocomireBodySegment>(CrocomireBodyAnimations.StartingWith(started), AnimationPlace.StartOfAnimation)
+                : null);
+        state.BodyPlayback = new AnimationPlayback<CrocomireBodySegment>(animation, place);
+        // His steps move him after his update has placed his tongue, and his body's picture shows where they leave him:
+        // the tongue's picture follows them so that it stays against the body's. The tongue itself, which Samus touches,
+        // stays where it was placed until its next placement.
+        state.Tongue.DrawOffset += body.Position.Whole - placedAt;
+        // A hold rests the animation: the last frame stays and the clock stops (#2454). A held frame (#1627) shows its
+        // frame for good, its clock stopped as a hold's is. The body animations have no pauses or ends.
+        switch (outcome)
         {
-            if (advance is not AnimationProgramAdvance<CrocomireBodyFrame>.Hold)
-                throw new InvalidOperationException($"Crocomire's body program ended an update with {advance}.");
-            return;
+            case AnimationShown<CrocomireBodySegment, EnemyFrameId>.Frame shown:
+                ShowCrocomireBodyFrame(state, body, shown.Shown);
+                body.AnimationClock.Show(shown.Duration);
+                return;
+            case AnimationShown<CrocomireBodySegment, EnemyFrameId>.HeldFrame held:
+                ShowCrocomireBodyFrame(state, body, held.Shown);
+                body.AnimationClock.ShowForGood();
+                return;
+            case AnimationShown<CrocomireBodySegment, EnemyFrameId>.Held:
+                body.AnimationClock.Stop();
+                return;
+            default:
+                throw new InvalidOperationException($"Crocomire's body animation ended an update with {outcome}.");
         }
-        body.InstructionTimer = NativeCountdown.FromRaw((ushort)shown.Duration);
-        state.BodyFrame = shown.Frame;
-        body.Frame = CrocomireBodyFrameSpritemaps.ShownFrames.Of(shown.Frame);
-        body.ExtraProperties = body.ExtraProperties.With(EnemyExtraProperties.NewInstructionFrame);
+    }
+
+    /// <summary>Shows <paramref name="frame"/> on Crocomire's body.</summary>
+    private static void ShowCrocomireBodyFrame(CrocomireEnemyState state, RoomEnemyPlace body, EnemyFrameId frame)
+    {
+        state.BodyFrame = frame;
+        body.Frame = frame;
     }
 
     /// <summary>
-    /// Carries out one body-program cue. Movement, wall, sound, shake and dust cues keep their authored order;
-    /// the fight AI and the spike-wall move may start another program, which the program set runs at once.
+    /// Carries out one body-animation cue. Movement, wall, sound, shake and dust cues keep their authored order;
+    /// the fight AI and the spike-wall move may start another animation, which plays on at once.
     /// </summary>
-    /// <param name="state">The Crocomire encounter whose body runs the program.</param>
-    /// <param name="samus">Samus, whom the fight AI measures against; null in fixtures without her.</param>
+    /// <param name="state">The Crocomire encounter whose body runs the animation.</param>
+    /// <param name="samus">Samus, whom the fight AI measures against.</param>
     /// <param name="level">The room's collision level, which the movement cues require.</param>
     /// <param name="cameraX">The camera's X, which the on-screen movement tests use.</param>
-    /// <param name="cue">The cue to carry out.</param>
-    /// <param name="continuation">The program the cursor rests in after the cue, which the fight AI compares.</param>
-    /// <returns>The program to start, or null to continue after the cue.</returns>
-    private CrocomireBodyProgram? ApplyCrocomireBodyCue(
+    /// <param name="cue">The cue to perform.</param>
+    /// <returns>The animation that starts, or null to continue after the cue.</returns>
+    private CrocomireBodyAnimation? ApplyCrocomireBodyCue(
         CrocomireEnemyState state,
-        SamusState? samus,
-        RoomLevelData? level,
-        ushort cameraX,
-        CrocomireBodyCue cue,
-        CrocomireBodyProgram continuation)
+        SamusState samus,
+        RoomLevelData level,
+        int cameraX,
+        CrocomireBodyCue cue)
     {
-        RoomEnemySlot body = state.Body;
-        switch (cue.Kind)
+        RoomEnemyPlace body = state.Body;
+        switch (cue)
+        {
+            case CrocomireBodyCue.Step step:
+                if (step.Move.RaisesFootDust)
+                    SpawnCrocomireRandomFootDust(state);
+                if (StepMoves(step.Move.Condition, state, body, cameraX))
+                    MoveCrocomire(body, level, step.Move.HorizontalPixels);
+                return null;
+            case CrocomireBodyCue.Dust dust:
+                _access.SpawnCrocomireDust(state, dust.Offset);
+                return null;
+            case CrocomireBodyCue.Signal signal:
+                return ApplyCrocomireBodySignal(state, samus, level, signal.Kind);
+            default:
+                throw new InvalidOperationException($"Undefined {nameof(CrocomireBodyCue)} {cue}.");
+        }
+    }
+
+    /// <summary>Whether a step under <paramref name="condition"/> moves the body now.</summary>
+    private static bool StepMoves(CrocomireStepCondition condition, CrocomireEnemyState state, RoomEnemyPlace body, int cameraX) => condition switch
+    {
+        CrocomireStepCondition.Always => true,
+        CrocomireStepCondition.UnlessHitPending => !state.StepBack.IsAwaited,
+        CrocomireStepCondition.WhileOnScreen => CrocomireBodyIsOnScreen(body, cameraX),
+        _ => throw new InvalidOperationException($"Undefined {nameof(CrocomireStepCondition)} {condition}."),
+    };
+
+    /// <summary>Carries out one signalling body-animation cue; the fight AI and the spike-wall step may start another animation.</summary>
+    private CrocomireBodyAnimation? ApplyCrocomireBodySignal(
+        CrocomireEnemyState state,
+        SamusState samus,
+        RoomLevelData level,
+        CrocomireBodyCueKind kind)
+    {
+        RoomEnemyPlace body = state.Body;
+        switch (kind)
         {
             case CrocomireBodyCueKind.FightAi:
-                return RunCrocomireFightInstruction(state, samus, continuation);
+                return RunCrocomireFightCue(state, samus);
 
             case CrocomireBodyCueKind.MaybeStartProjectileAttack:
-                if ((_access.ReadCrocomireRandom() & 4095) < 1024)
+                if (RollsProjectileAttack(_access.ReadCrocomireRandom()))
                 {
-                    state.FightFunction = CrocomireFightFunction.ProjectileAttack;
-                    state.ProjectileCounter = 0;
-                    return CrocomireBodyProgram.ProjectileAttack;
+                    state.Phase = CrocomirePhase.ProjectileAttack;
+                    state.ShotsSpat = 0;
+                    return CrocomireBodyAnimation.ProjectileAttack;
                 }
                 return null;
 
             case CrocomireBodyCueKind.Cry:
-                _access.LastCrocomireSoundEffect = CrocomireSoundDefinitions.Cry;
+                _access.RequestCrocomireSound(CrocomireSoundDefinitions.Cry);
                 return null;
             case CrocomireBodyCueKind.BigExplosionSound:
-                _access.LastCrocomireSoundEffect = CrocomireSoundDefinitions.BigExplosion;
+                _access.RequestCrocomireSound(CrocomireSoundDefinitions.BigExplosion);
                 return null;
             case CrocomireBodyCueKind.SkeletonCollapseSound:
-                _access.LastCrocomireSoundEffect = CrocomireSoundDefinitions.SkeletonCollapse;
+                _access.RequestCrocomireSound(CrocomireSoundDefinitions.SkeletonCollapse);
                 return null;
             case CrocomireBodyCueKind.ShakeScreen:
-                _earthquake.EarthquakeType = 4;
-                _earthquake.EarthquakeTimer = NativeCountdown.Start(5);
-                _access.LastCrocomireSoundEffect = CrocomireSoundDefinitions.ScreenShake;
+                _earthquake.Start(new EarthquakeShake(EarthquakeStrength.Medium, EarthquakeDirection.Vertical, EarthquakeReach.RoomBlocks), CrocomireFightDefinitions.StepShakeDuration);
+                _access.RequestCrocomireSound(CrocomireSoundDefinitions.ScreenShake);
                 return null;
 
-            case CrocomireBodyCueKind.MoveLeft:
-                RequireCrocomireLevel(level);
-                if ((state.FightFlags & CrocomireFightFlags.DamageReactionPending) == 0)
-                    MoveCrocomire(body, level, -4);
-                return null;
-            case CrocomireBodyCueKind.MoveLeftWithDust:
-                SpawnCrocomireRandomFootDust(state);
-                RequireCrocomireLevel(level);
-                if ((state.FightFlags & CrocomireFightFlags.DamageReactionPending) == 0)
-                    MoveCrocomire(body, level, -4);
-                return null;
-            case CrocomireBodyCueKind.MoveLeftTowardSpikeWall:
-                RequireCrocomireLevel(level);
-                if (MoveCrocomire(body, level, -4))
+            case CrocomireBodyCueKind.StepTowardSpikeWall:
+                if (MoveCrocomire(body, level, CrocomireStepDefinitions.Advance.HorizontalPixels))
                 {
-                    state.FightFunction = CrocomireFightFunction.BackingOffSpikeWall;
-                    return CrocomireBodyProgram.BackOffFromSpikeWall;
+                    state.Phase = CrocomirePhase.BackingOffSpikeWall;
+                    return CrocomireBodyAnimation.BackOffFromSpikeWall;
                 }
                 int random = _access.ReadCrocomireRandom();
-                int baseOffset = unchecked((short)(random - 2048)) >= 0 ? -32 : 32;
-                _access.SpawnCrocomireDust(state, baseOffset + (random & 15));
+                int baseOffset = CrocomireFightDefinitions.SpikeWallDustSide.Toward(
+                    CrocomireRandomRolls.SpikeWallDustOnLeft(random) ? HorizontalDirection.Left : HorizontalDirection.Right);
+                _access.SpawnCrocomireDust(state, baseOffset + CrocomireRandomDefinitions.SpikeWallDustSpread.Of(random));
                 return null;
-            case CrocomireBodyCueKind.MoveRightIfOnScreen:
-                RequireCrocomireLevel(level);
-                if (CrocomireBodyIsOnScreen(body, cameraX))
-                    MoveCrocomire(body, level, 4);
+            case CrocomireBodyCueKind.SkeletonCollapsed:
+                state.MarkSkeletonCollapsed();
                 return null;
-            case CrocomireBodyCueKind.MoveRight:
-                RequireCrocomireLevel(level);
-                MoveCrocomire(body, level, 4);
-                return null;
-            case CrocomireBodyCueKind.MoveRightIfOnScreenWithDust:
-                SpawnCrocomireRandomFootDust(state);
-                RequireCrocomireLevel(level);
-                if (CrocomireBodyIsOnScreen(body, cameraX))
-                    MoveCrocomire(body, level, 4);
-                return null;
-            case CrocomireBodyCueKind.MoveRightWithDust:
-                SpawnCrocomireRandomFootDust(state);
-                RequireCrocomireLevel(level);
-                MoveCrocomire(body, level, 4);
-                return null;
-            case CrocomireBodyCueKind.Dust:
-                _access.SpawnCrocomireDust(state, cue.DustOffset);
-                return null;
-
             default:
-                throw new InvalidOperationException($"Undefined {nameof(CrocomireBodyCueKind)} {cue.Kind}.");
+                throw new InvalidOperationException($"Undefined {nameof(CrocomireBodyCueKind)} {kind}.");
         }
     }
 
-    /// <summary>Whether the body's left edge lies within 260 pixels right of the camera: the step-back moves' on-screen test.</summary>
-    private static bool CrocomireBodyIsOnScreen(RoomEnemySlot body, ushort cameraX) =>
-        unchecked((short)(body.Position.X.Whole - body.Radius.X - 260 - cameraX)) < 0;
+    /// <summary>Whether Crocomire's one-in-four spit roll starts a spit attack where his walk offers one.</summary>
+    /// <param name="sample">The random sample, 0 through 65535.</param>
+    private static bool RollsProjectileAttack(int sample) => CrocomireRandomDefinitions.ProjectileAttack.IsTakenBy(sample);
 
-    /// <summary>Ports $A4:86B3-$8A39, including the shipped but normally unused states.</summary>
-    private CrocomireBodyProgram? RunCrocomireFightInstruction(
+    /// <summary>Whether the body's left edge lies within the step back's reach right of the camera: the step-back moves' on-screen test.</summary>
+    private static bool CrocomireBodyIsOnScreen(RoomEnemyPlace body, int cameraX) =>
+        body.Position.X.Whole - body.Radius.X - CrocomireFightDefinitions.StepBackScreenReach < cameraX;
+
+    /// <summary>
+    /// Runs Crocomire's fight AI for the phase his fight is in. Each phase is entered as the animation it plays starts, so
+    /// the phase alone says what his body is doing (#2180).
+    /// </summary>
+    private CrocomireBodyAnimation? RunCrocomireFightCue(
         CrocomireEnemyState state,
-        SamusState? samus,
-        CrocomireBodyProgram continuation)
+        SamusState samus)
     {
-        switch (state.FightFunction)
+        switch (state.Phase)
         {
-            case CrocomireFightFunction.ResetAnimation:
-                state.Body.InstructionTimer = NativeCountdown.Start(1);
-                return CrocomireBodyProgram.Initial;
-
-            case CrocomireFightFunction.StepForward:
-                state.FightFunction = CrocomireFightFunction.Sleeping;
-                return CrocomireBodyProgram.StepForward;
-
-            case CrocomireFightFunction.Sleeping:
-                if (samus is not null && EnemyMath.WrappedMagnitude(unchecked((ushort)(
-                        state.Body.Position.X.Whole - samus.Position.X.Whole))) < 224)
+            case CrocomirePhase.Dormant:
+                if (Math.Abs(state.Body.Position.X.Whole - samus.Position.X.Whole) < CrocomireFightDefinitions.WakeDistance)
                 {
-                    state.FightFlags |= CrocomireFightFlags.Engaged;
-                    state.FightFunction = CrocomireFightFunction.WaitingForFirstDamage;
-                    return CrocomireBodyProgram.WaitForFirstSecondDamage;
+                    state.Phase = CrocomirePhase.WaitingForFirstDamage;
+                    return CrocomireBodyAnimation.AwaitingHit;
                 }
                 return null;
 
-            case CrocomireFightFunction.SteppingForward:
-                if ((state.FightFlags & CrocomireFightFlags.DamageReactionPending) != 0)
+            case CrocomirePhase.SteppingForward:
+                if (state.StepBack.Take())
                 {
-                    state.FightFlags &= ~CrocomireFightFlags.DamageReactionPending;
                     if (state.StepCounter != 0)
                     {
-                        state.FightFunction = CrocomireFightFunction.SteppingBack;
-                        return CrocomireBodyProgram.StepBack;
+                        state.Phase = CrocomirePhase.SteppingBack;
+                        return CrocomireBodyAnimation.StepBack;
                     }
                 }
-                if (unchecked((short)(
-                        state.Body.Position.X.Whole - CrocomireBehavior.CrocomireSpikeWallThreshold)) < 0)
+                if (state.Body.Position.X.Whole < CrocomireFightDefinitions.SpikeWallChargeX)
                 {
-                    state.FightFunction = CrocomireFightFunction.NearSpikeWallCharge;
-                    return CrocomireBodyProgram.NearSpikeWallCharge;
+                    state.Phase = CrocomirePhase.NearSpikeWallCharge;
+                    return CrocomireBodyAnimation.NearSpikeWallCharge;
                 }
-                return continuation >= CrocomireBodyProgram.SteppingBack
-                    ? CrocomireBodyProgram.StepForward
-                    : null;
-
-            case CrocomireFightFunction.ProjectileAttack:
-                if ((state.FightFlags & CrocomireFightFlags.DamageReactionPending) != 0)
-                {
-                    state.FightFlags &= ~CrocomireFightFlags.DamageReactionPending;
-                    state.FightFunction = CrocomireFightFunction.SteppingBack;
-                    return CrocomireBodyProgram.StepBack;
-                }
-                if (state.ProjectileCounter < CrocomireBehavior.LastProjectileSpawnParameter)
-                {
-                    state.ProjectileCounter += 2;
-                    SpawnCrocomireProjectile(state.Body, state.ProjectileCounter);
-                    _access.LastCrocomireSoundEffect = CrocomireSoundDefinitions.ProjectileSpit;
-                    return null;
-                }
-                state.FightFunction = CrocomireFightFunction.SteppingForward;
-                return CrocomireBodyProgram.StepForwardAfterDelay;
-
-            case CrocomireFightFunction.NearSpikeWallCharge:
-                if ((state.FightFlags & CrocomireFightFlags.DamageReactionPending) != 0)
-                {
-                    state.FightFlags &= ~CrocomireFightFlags.DamageReactionPending;
-                    state.FightFunction = CrocomireFightFunction.SteppingBack;
-                    return CrocomireBodyProgram.StepBack;
-                }
+                // The phase starts with his step forward, which loops on its own until another phase takes over.
                 return null;
 
-            case CrocomireFightFunction.SteppingBack:
+            case CrocomirePhase.ProjectileAttack:
+                if (StepBackOnHit(state, CrocomirePhase.SteppingBack) is { } stepBack)
+                    return stepBack;
+                if (state.ShotsSpat < CrocomireProjectileDefinitions.VolleyShotCount)
+                {
+                    int gradient = CrocomireVolley.GradientOf(state.ShotsSpat, _access.LastShotGradient);
+                    state.ShotsSpat++;
+                    SpawnCrocomireProjectile(state.Body, gradient);
+                    _access.RequestCrocomireSound(CrocomireSoundDefinitions.ProjectileSpit);
+                    return null;
+                }
+                state.Phase = CrocomirePhase.SteppingForward;
+                return CrocomireBodyAnimation.StepForwardAfterDelay;
+
+            case CrocomirePhase.NearSpikeWallCharge:
+                return StepBackOnHit(state, CrocomirePhase.SteppingBack);
+
+            case CrocomirePhase.SteppingBack:
                 if (state.StepCounter != 0)
                     state.StepCounter--;
                 if (state.StepCounter != 0)
-                    return CrocomireBodyProgram.SteppingBack;
-                state.FightFunction = CrocomireFightFunction.SteppingForward;
-                return CrocomireBodyProgram.StepForward;
+                    return CrocomireBodyAnimation.SteppingBack;
+                state.Phase = CrocomirePhase.SteppingForward;
+                return CrocomireBodyAnimation.StepForward;
 
-            case CrocomireFightFunction.BackingOffSpikeWall:
-                if (unchecked((short)(
-                        state.Body.Position.X.Whole - CrocomireBehavior.CrocomireSpikeWallThreshold)) >= 0)
+            case CrocomirePhase.BackingOffSpikeWall:
+                if (state.Body.Position.X.Whole >= CrocomireFightDefinitions.SpikeWallChargeX)
                 {
-                    state.FightFunction = CrocomireFightFunction.SteppingForward;
-                    return CrocomireBodyProgram.StepForward;
+                    state.Phase = CrocomirePhase.SteppingForward;
+                    return CrocomireBodyAnimation.StepForward;
                 }
                 return null;
 
-            case CrocomireFightFunction.RoarAndStepForwardUnused:
-                state.FightFunction = CrocomireFightFunction.SteppingForward;
-                return CrocomireBodyProgram.Roar;
+            case CrocomirePhase.WaitingForFirstDamage:
+                return StepBackOnHit(state, CrocomirePhase.WaitingForSecondDamage);
 
-            case CrocomireFightFunction.WaitingForFirstDamage:
-                return RunCrocomireWaitingForDamage(
-                    state,
-                    continuation,
-                    CrocomireFightFunction.WaitingForSecondDamage);
+            case CrocomirePhase.WaitingForSecondDamage:
+                return StepBackOnHit(state, CrocomirePhase.SteppingBack);
 
-            case CrocomireFightFunction.WaitingForSecondDamage:
-            case CrocomireFightFunction.WaitingForSecondDamageUnused:
-                return RunCrocomireWaitingForDamage(
-                    state,
-                    continuation,
-                    CrocomireFightFunction.SteppingBack);
-
-            case CrocomireFightFunction.PowerBombCharge:
+            case CrocomirePhase.PowerBombCharge:
             {
-                // The charge consumes one step and ends once fewer than two remain; a count that would drop below
-                // zero ends it the same way, as the cartridge's wrapped word reads negative.
+                // The charge consumes one step and ends once fewer than two remain, as it does when none remained.
                 int remaining = state.StepCounter - 1;
                 if (remaining < 2)
                 {
                     state.StepCounter = 0;
-                    state.FightFunction = CrocomireFightFunction.SteppingForward;
-                    return CrocomireBodyProgram.StepForward;
+                    state.Phase = CrocomirePhase.SteppingForward;
+                    return CrocomireBodyAnimation.StepForward;
                 }
                 state.StepCounter = remaining;
                 return null;
             }
 
-            case CrocomireFightFunction.NearSpikeWallChargeUnused:
-                if ((state.FightFlags & CrocomireFightFlags.DamageReactionPending) != 0)
-                {
-                    state.FightFlags = (state.FightFlags & (CrocomireFightFlags.UnusedPreferClawAttack | CrocomireFightFlags.UnusedAttackSequenceStarted |
-                        CrocomireFightFlags.UnusedClawsMoving | CrocomireFightFlags.DamageReactionPending | CrocomireFightFlags.UnresolvedBit12)) |
-                        CrocomireFightFlags.Engaged | CrocomireFightFlags.UnusedForwardStepsDone;
-                    state.StepCounter = 1;
-                    state.ReactionTimer = 10;
-                    state.FightFunction = CrocomireFightFunction.SteppingBack;
-                    _access.LastCrocomireSoundEffect = CrocomireSoundDefinitions.UnusedChargeInterrupted;
-                    return null;
-                }
-                state.FightFunction = CrocomireFightFunction.NearSpikeWallCharge;
-                return CrocomireBodyProgram.RoarCloseMouth;
-
-            case CrocomireFightFunction.ResetAnimationUnused:
-                state.Body.InstructionTimer = NativeCountdown.Start(1);
-                state.FightFlags |= CrocomireFightFlags.UnusedAttackSequenceStarted;
-                state.StepCounter = 32;
-                state.FightFunction = CrocomireFightFunction.ChooseAttackUnused;
-                return CrocomireBodyProgram.Initial;
-
-            case CrocomireFightFunction.ChooseAttackUnused:
-                if ((state.FightFlags & CrocomireFightFlags.UnusedPreferClawAttack) != 0)
-                {
-                    state.Body.InstructionTimer = NativeCountdown.Start(1);
-                    state.StepCounter = 16;
-                    state.FightFunction = CrocomireFightFunction.MoveUntilSamusUnused;
-                    return CrocomireBodyProgram.Initial;
-                }
-                state.FightFunction = CrocomireFightFunction.StepForwardUnused;
-                return CrocomireBodyProgram.UnusedChargeForwardOneStep;
-
-            case CrocomireFightFunction.StepForwardUnused:
-                state.Body.InstructionTimer = NativeCountdown.Start(1);
-                if (state.StepCounter == 0)
-                {
-                    state.FightFlags |= CrocomireFightFlags.UnusedForwardStepsDone;
-                    state.FightFunction = CrocomireFightFunction.MoveClawsUnused;
-                    return CrocomireBodyProgram.StepForward;
-                }
-                return CrocomireBodyProgram.Initial;
-
-            case CrocomireFightFunction.MoveUntilSamusUnused:
-                if (unchecked((short)(state.Body.Position.X.Whole - 672)) < 0)
-                {
-                    state.FightFunction = CrocomireFightFunction.MoveClawsUnused;
-                    state.StepCounter = 3;
-                    return CrocomireBodyProgram.StepForward;
-                }
-                if ((state.FightFlags & CrocomireFightFlags.ClawTouchedSamus) == 0)
-                {
-                    state.FightFunction = CrocomireFightFunction.StepForwardVariantUnused;
-                    state.FightFlags &= ~CrocomireFightFlags.UnusedClawsMoving;
-                    return CrocomireBodyProgram.MovingClaws;
-                }
-                state.StepCounter = 5;
-                state.SavedFightFunction = state.FightFunction;
-                state.FightFunction = CrocomireFightFunction.UnwrittenTableEntry;
-                return CrocomireBodyProgram.MovingClaws;
-
-            case CrocomireFightFunction.MoveClawsUnused:
-                if (state.StepCounter == 0 || --state.StepCounter == 0)
-                {
-                    state.FightFunction = CrocomireFightFunction.MovingClawsUnused;
-                    state.FightFlags &= ~CrocomireFightFlags.UnusedClawsMoving;
-                    return CrocomireBodyProgram.StepForward;
-                }
-                state.FightFunction = CrocomireFightFunction.MoveClawsUnused;
-                state.FightFlags |= CrocomireFightFlags.UnusedClawsMoving;
-                return CrocomireBodyProgram.MovingClaws;
-
-            case CrocomireFightFunction.StepForwardVariantUnused:
-                if ((state.FightFlags & CrocomireFightFlags.UnusedForwardStepsDone) == 0)
-                    state.FightFlags &= ~(CrocomireFightFlags.UnusedPreferClawAttack | CrocomireFightFlags.UnusedAttackSequenceStarted);
-                state.FightFunction = CrocomireFightFunction.MovingClawsUnused;
-                return CrocomireBodyProgram.StepForward;
-
-            case CrocomireFightFunction.MovingClawsUnused:
-                if (state.StepCounter == 0)
-                {
-                    state.FightFlags &= ~CrocomireFightFlags.ClawTouchedSamus;
-                    state.Body.InstructionTimer = NativeCountdown.Start(1);
-                    state.FightFunction = state.SavedFightFunction;
-                    return CrocomireBodyProgram.MovingClaws;
-                }
-                if ((state.FightFlags & CrocomireFightFlags.ClawTouchedSamus) != 0)
-                {
-                    state.StepCounter--;
-                    _access.LastCrocomireSoundEffect = CrocomireSoundDefinitions.ClawStrike;
-                    return CrocomireBodyProgram.MovingClaws;
-                }
-                state.FightFlags &= ~CrocomireFightFlags.ClawTouchedSamus;
-                state.FightFunction = CrocomireFightFunction.SteppingBack;
-                return null;
-
-            case CrocomireFightFunction.UnwrittenTableEntry:
             default:
                 throw new InvalidDataException(
-                    $"Crocomire fight function {state.FightFunction} is not translated.");
+                    $"Crocomire fight has no behaviour for phase {state.Phase}.");
         }
     }
 
-    /// <summary>Holds the damage-reaction instruction until its native timer permits the next step.</summary>
-    private static CrocomireBodyProgram? RunCrocomireWaitingForDamage(
+    /// <summary>
+    /// Steps him back on a pending hit (#2557): a hit spends the pending step back and steps him back into
+    /// <paramref name="damagedDestination"/>; otherwise his phase plays on. The damage waits, his spit volley and his charge
+    /// near the spike wall all react to a hit so.
+    /// </summary>
+    private static CrocomireBodyAnimation? StepBackOnHit(
         CrocomireEnemyState state,
-        CrocomireBodyProgram continuation,
-        CrocomireFightFunction damagedDestination)
+        CrocomirePhase damagedDestination)
     {
-        if ((state.FightFlags & CrocomireFightFlags.DamageReactionPending) != 0)
-        {
-            state.FightFlags &= ~CrocomireFightFlags.DamageReactionPending;
-            state.FightFunction = damagedDestination;
-            return CrocomireBodyProgram.StepBack;
-        }
-        return continuation >= CrocomireBodyProgram.RoarCloseMouthLoop
-            ? CrocomireBodyProgram.Roar
-            : null;
+        if (!state.StepBack.Take())
+            return null;
+        state.Phase = damagedDestination;
+        return CrocomireBodyAnimation.StepBack;
     }
 
-    /// <summary>Moves Crocomire through ordinary ignore-slopes collision with 16.16 displacement.</summary>
-    private bool MoveCrocomire(RoomEnemySlot slot, RoomLevelData level, int pixels) =>
-        // The instruction callbacks pass INT16_SHL16(±4) into the ordinary ignore-slopes
-        // enemy mover; retaining 16.16 here preserves collision-edge alignment.
-        slot.EnemyDefinitionPointer == EnemyDefinitionId.Crocomire &&
-        _terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, slot, SnesSixteenSixteen.FromWhole(pixels));
+    /// <summary>
+    /// Moves Crocomire's body <paramref name="pixels"/> whole pixels sideways as an enemy that ignores non-square slopes moves,
+    /// stopping flush against a wall.
+    /// </summary>
+    private bool MoveCrocomire(RoomEnemyPlace body, RoomLevelData level, int pixels) =>
+        _terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, body, SignedSixteenSixteen.FromWholePixels(pixels));
 
     /// <summary>Chooses a foot-dust offset from room RNG and spawns the matching effect.</summary>
     private void SpawnCrocomireRandomFootDust(CrocomireEnemyState state)
     {
         int random = _access.ReadCrocomireRandom();
-        int offset = random & 31;
-        if (unchecked((short)(random - 4096)) >= 0)
+        int offset = CrocomireRandomDefinitions.FootDustOffset.Of(random);
+        if (CrocomireRandomRolls.FootDustMirrored(random))
             offset = -offset;
         _access.SpawnCrocomireDust(state, offset);
     }
 
-    /// <summary>Rejects death and melting operations when the arena collision level is unavailable.</summary>
-    private static void RequireCrocomireLevel([NotNull] RoomLevelData? level)
+    /// <summary>Spawns one of Crocomire's fight projectiles, fired along <paramref name="gradient"/>.</summary>
+    private void SpawnCrocomireProjectile(RoomEnemyPlace body, int gradient)
     {
-        if (level is null)
-            throw new InvalidOperationException("Crocomire movement requires room level data.");
-    }
-
-    /// <summary>Ports <c>EprojInit_CrocomireProjectile</c> at $86:9023.</summary>
-    internal void SpawnCrocomireProjectile(RoomEnemySlot body, int spawnParameter)
-    {
-        RoomEnemyProjectileSlot? projectile = _projectiles.AllocateEnemyProjectile();
+        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.CrocomireProjectile, _combat.MouthShot, graphics: SpriteGraphics.SharedIn(CrocomireColours.ProjectileShading));
         if (projectile is null)
             return;
 
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
-            projectile,
-            RoomEnemyProjectileKind.CrocomireProjectile,
-            graphicsIndex: EnemyPaletteBits.Palette5);
-        projectile.StartAnimation(new CrocomireProjectileAnimation(CrocomireProjectileFrameKind.Mouth));
-        projectile.Velocity = new(SnesSignedEightEight.FromSignedRaw(-512), new SnesSignedEightEight(1));
-        projectile.Position = projectile.Position.WithWhole(new(unchecked((ushort)(body.Position.X.Whole - 32)), unchecked((ushort)(body.Position.Y.Whole - 16))));
-        projectile.GeneralTimer = 0;
-        projectile.Position = projectile.Position.WithFractionX(0).WithFractionY(0);
-        projectile.DirectionParameter = checked((ushort)spawnParameter);
+        projectile.StartAnimation(new CrocomireProjectileAnimation(_combat.MouthShot, CrocomireProjectileSegment.Mouth));
+        projectile.Velocity = CrocomireFightDefinitions.SpitVelocity;
+        projectile.Position = projectile.Position.WithWhole(body.Position.Whole + CrocomireFightDefinitions.SpitOffset);
+        projectile.Position = projectile.Position.WithoutFractions();
+        _combat.MouthShot.Gradients.Start(projectile, new CrocomireProjectileState(gradient));
     }
 }

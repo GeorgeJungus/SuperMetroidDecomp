@@ -1,21 +1,23 @@
 namespace SuperMetroid.Core.Enemies.Yard;
 
-/// <summary>Yard's native eight-direction crawling sign selection.</summary>
+/// <summary>Yard's eight-direction crawling sign selection and its aggressive crawl speed.</summary>
 public static class YardVelocityDefinitions
 {
+    /// <summary>
+    /// The speed a kicked Yard crawls at after it lands, two and a quarter pixels per update.
+    /// </summary>
+    internal static readonly SignedEightEight AggressiveCrawlSpeed = SignedEightEight.FromPixelFraction(9, 4);
 
-    /// <summary>Equivalent to native XOR $FFFF then increment; negation wraps at sixteen bits.</summary>
-    public static EightEightVector<RoomPixels> Apply(ushort magnitude, int direction)
+    /// <summary>The heading of each direction's crawl.</summary>
+    internal static readonly Dictionary<YardDirection, YardCrawlHeading> Headings = new()
     {
-        var positive = new SnesSignedEightEight(magnitude);
-        var negative = new SnesSignedEightEight(unchecked((ushort)-magnitude));
-        return direction switch
-        {
-            0 or 4 => new(negative, negative),
-            1 or 6 => new(negative, positive),
-            2 or 5 => new(positive, negative),
-            3 or 7 => new(positive, positive),
-            _ => throw new InvalidDataException($"Yard direction ${direction:X4} exceeds the eight native sign records."),
-        };
-    }
+        [YardDirection.OnLeftWallMovingUp] = new(HorizontalDirection.Left, VerticalDirection.Up),
+        [YardDirection.OnLeftWallMovingDown] = new(HorizontalDirection.Left, VerticalDirection.Down),
+        [YardDirection.OnRightWallMovingUp] = new(HorizontalDirection.Right, VerticalDirection.Up),
+        [YardDirection.OnRightWallMovingDown] = new(HorizontalDirection.Right, VerticalDirection.Down),
+        [YardDirection.OnCeilingMovingLeft] = new(HorizontalDirection.Left, VerticalDirection.Up),
+        [YardDirection.OnCeilingMovingRight] = new(HorizontalDirection.Right, VerticalDirection.Up),
+        [YardDirection.OnFloorMovingLeft] = new(HorizontalDirection.Left, VerticalDirection.Down),
+        [YardDirection.OnFloorMovingRight] = new(HorizontalDirection.Right, VerticalDirection.Down),
+    };
 }

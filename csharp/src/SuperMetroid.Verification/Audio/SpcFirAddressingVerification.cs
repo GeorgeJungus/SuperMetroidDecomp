@@ -1,5 +1,4 @@
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Audio.Synthesis;
 namespace SuperMetroid.Verification.Audio;
@@ -9,9 +8,6 @@ using SuperMetroid.Verification.Harness;
 internal static class SpcFirAddressingVerification
 {
     /// <summary>Confirms MUL YA drops the high byte before indexing eight FIR taps, so all 256 byte presets alias only within the selected RAM page.</summary>
-    [DspRegisterBoundary("exact register test: checks S-DSP register behaviour")]
-    [CpuBusBoundary("exact bus test: retail ROM oracle for SPC FIR addressing")]
-    [SpcMemoryBoundary("exact APU memory test: fills APU RAM around the echo FIR preset table")]
     internal static void VerifySpcFirAddressing()
     {
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
@@ -23,13 +19,13 @@ internal static class SpcFirAddressingVerification
         AssertEqual((byte)0x5d, Read(0x1a97), "native MOV X A takes only product low byte");
         AssertEqual((byte)0xf5, Read(0x1a9a), "native MOV A absolute plus X");
         AssertEqual((byte)0x3d, Read(0x1aa0), "native INC X");
-        int nativeBase = SnesLittleEndian.Word(Read(0x1a9b), Read(0x1a9c));
+        int nativeBase = LittleEndianBytes.Word(Read(0x1a9b), Read(0x1a9c));
         var player = new ManagedSpcPlayer();
-        byte[] ram = player.ram;
-        Action<ManagedSpcMusicChannel, byte> effect = player.Music.HandleEffect;
+        SpcRam ram = player.ram;
+        Action<ManagedSpcMusicChannel, int> effect = player.Music.HandleEffect;
         // Distinguish low-byte aliases from incorrectly carrying into later RAM pages.
         for (int address = nativeBase; address < nativeBase + 2048; address++)
-            ram[address] = (byte)(SnesLittleEndian.HighByte(unchecked((ushort)address)) ^ unchecked((byte)address));
+            ram[address] = (byte)(LittleEndianBytes.HighByte(unchecked((ushort)address)) ^ unchecked((byte)address));
         for (int preset = 32; preset < 288; preset++)
         {
             byte commandPreset = (byte)preset;
@@ -37,7 +33,7 @@ internal static class SpcFirAddressingVerification
             ram[0x6001] = 10;
             ram[0x6002] = commandPreset;
             var channel = new ManagedSpcMusicChannel { PatternOrderPointer = 0x6000 };
-            effect(channel, (byte)SpcMusicEffect.ConfigureEcho);
+            effect(channel, SpcMusicDefinitionCodec.EffectOpcode(SpcMusicEffect.ConfigureEcho));
             // Execute the original MUL YA / MOV X,A semantics; discarded Y cannot carry.
             ushort ya = (ushort)(Read(0x1a95) * commandPreset);
             byte x = (byte)ya;

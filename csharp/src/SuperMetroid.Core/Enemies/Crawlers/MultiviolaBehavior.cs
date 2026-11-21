@@ -1,19 +1,18 @@
-﻿using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Crawlers.Artwork;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Enemies.Crawlers;
 
-/// <summary>The Multiviola species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>The Multiviola species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class MultiviolaBehavior : IEnemySpecies, IEnemyEntityFactory
+internal sealed class MultiviolaBehavior : IEnemySpecies, IEnemySpawnFactory<MultiviolaSpawnSettings>
 {
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Multiviola];
 
     /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new MultiviolaEntity(this, slot, common);
+    public EnemyOccupant Create(RoomEnemyOccupant occupant, MultiviolaSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) => EnemyOccupant.Running(new MultiviolaEntity(this, occupant, place, common, settings));
 
     /// <summary>Room collision mover used after each attempted Multiviola velocity component.</summary>
     private readonly EnemyTerrain _terrain;
@@ -24,125 +23,54 @@ internal sealed class MultiviolaBehavior : IEnemySpecies, IEnemyEntityFactory
         _terrain = terrain;
     }
 
-    /// <summary>Quarter-turn sine-table offset used for the horizontal cosine magnitude.</summary>
-    private const ushort MultiviolaCosineOffset = 64;
-    /// <summary>Half-turn sine-table offset used for the vertical magnitude.</summary>
-    private const ushort MultiviolaSineOffset = 128;
-    /// <summary>Angle bits toggled after collision with a vertical surface.</summary>
-    private const ushort MultiviolaHorizontalReflection = 64;
-    /// <summary>Angle bits toggled after collision with a horizontal surface.</summary>
-    private const ushort MultiviolaVerticalReflection = 192;
-
-    /// <summary>Ports <c>InitAI_Multiviola</c> at $A2:B3E0.</summary>
-    internal static void InitializeMultiviola(RoomEnemySlot slot)
+    /// <summary>Initializes the Multiviola.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static MultiviolaEnemyState InitializeMultiviola(MultiviolaSpawnSettings multiviolaSpawnSettings)
     {
         var state = new MultiviolaEnemyState
         {
-            Heading = slot.Spawn.Population.Parameter1,
-            Speed = SnesLittleEndian.LowByte(slot.Spawn.Population.Parameter2),
+            Heading = multiviolaSpawnSettings.Heading,
         };
-        slot.SetSpeciesState(state, state.ClearWithRecord);
-
-        // Retail redundantly performs the same magnitude calculation here and again at the
-        // beginning of every main-AI call. Preserve the visible variable writes: debugging
-        // immediately after room load should match $0FAC-$0FB2 before the first frame.
-        CalculateMultiviolaVelocityMagnitudes(state);
-        state.Program = AnimationProgramCursor<MultiviolaProgram>.Start(MultiviolaProgram.Flying);
+        state.Playback = new(MultiviolaAnimations.StartingWith(MultiviolaSegment.Flying), AnimationPlace.StartOfAnimation);
+        return state;
     }
 
-    /// <summary>Ports <c>MainAI_Multiviola</c> at $A2:B40F.</summary>
+    /// <summary>Runs the Multiviola's main AI.</summary>
     private void RunMultiviolaMain(
-        RoomEnemySlot slot,
+        MultiviolaSpawnSettings multiviolaSpawnSettings, RoomEnemyPlace place,
         MultiviolaEnemyState state,
-        RoomLevelData? level)
+        RoomLevelData level)
     {
-        if (level is null)
-        {
-            throw new InvalidOperationException(
-                "Multiviola movement requires the active room collision allocation.");
-        }
-
-        // The two magnitudes are always rebuilt from the current reflected angle. Native
-        // code therefore stores the attempted velocity for this frame, not a persistent
-        // direction vector that can simply be negated after collision.
-        CalculateMultiviolaVelocityMagnitudes(state);
-
-        if ((unchecked((ushort)(state.Heading + MultiviolaCosineOffset)) & EnemyByteAngleDefinitions.HalfTurn) == 0)
-        {
-            NativeMultiviolaNegate(ref state, axis: Axis.Horizontal);
-        }
-
-        int horizontalDisplacement = state.Velocity.X.RawValue;
+        // Each update takes the velocity afresh from the heading the bounces turn (#2531). It is not
+        // EnemyMath.VelocityAlong: an axis the Multiviola heads left or up along moves at MultiviolaLeftOrUpSpeed, which is
+        // not the speed's exact reverse and moves it a pixel an update even where the axis has no speed.
+        FixedVector<RoomPixels> velocity = MultiviolaLeftOrUpSpeed.VelocityAlong(state.Heading, multiviolaSpawnSettings.Speed);
         if (_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(
                 level,
-                slot,
-                horizontalDisplacement))
+                place,
+                velocity.X))
         {
-            // Reflect across a vertical surface. As in retail, vertical movement is skipped
+            // Bounce off the wall. As in the game, vertical movement is skipped
             // on a horizontal collision, so a corner can consume two frames to reflect both
-            // components instead of bouncing diagonally in a single host update.
-            state.Heading ^= MultiviolaHorizontalReflection;
+            // components instead of bouncing diagonally in a single update.
+            state.Heading = MultiviolaQuarterBounce.OffWall(state.Heading);
             return;
         }
 
-        if ((unchecked((ushort)(state.Heading + MultiviolaSineOffset)) & EnemyByteAngleDefinitions.HalfTurn) == 0)
-            NativeMultiviolaNegate(ref state, axis: Axis.Vertical);
-
-        int verticalDisplacement = state.Velocity.Y.RawValue;
-        if (_terrain.MoveEnemyVertically(level, slot, verticalDisplacement))
-            state.Heading ^= MultiviolaVerticalReflection;
+        // The wall test left the heading as it was, so the vertical speed is the one this update's heading gives.
+        if (_terrain.MoveEnemyVertically(level, place, velocity.Y))
+            state.Heading = MultiviolaQuarterBounce.OffFloorOrCeiling(state.Heading);
     }
-
-    /// <summary>
-    /// Recreates $A0:B643's unsigned |cos|/|sin| products of the heading and speed.
-    /// </summary>
-    private static void CalculateMultiviolaVelocityMagnitudes(MultiviolaEnemyState state)
-    {
-        ushort magnitude = checked((ushort)state.Speed);
-        int xProduct = EnemyMath.ReadUnsignedSineMagnitudeProduct(
-            checked(new SnesByteAngle(unchecked((byte)((ushort)state.Heading)))),
-            magnitude,
-            MultiviolaCosineOffset);
-        int yProduct = EnemyMath.ReadUnsignedSineMagnitudeProduct(
-            checked(new SnesByteAngle(unchecked((byte)((ushort)state.Heading)))),
-            magnitude,
-            MultiviolaSineOffset);
-        state.Velocity = new FixedVector<RoomPixels>(
-            SnesSignedSixteenSixteen.FromRaw(xProduct), SnesSignedSixteenSixteen.FromRaw(yProduct));
-    }
-
-    /// <summary>
-    /// Reproduces the two-word EOR/EOR+INC sequences at $A2:B443 and $A2:B47D. This is not
-    /// a conventional 32-bit negation: when the fractional word is zero, its wrapped INC
-    /// does not carry into the already-complemented whole word, leaving the velocity exactly
-    /// one pixel/frame too negative. The retail disassembly explicitly documents this bug.
-    /// </summary>
-    private static void NativeMultiviolaNegate(
-        ref MultiviolaEnemyState state,
-        Axis axis)
-    {
-        if (axis == Axis.Horizontal)
-        {
-            state.Velocity = state.Velocity.WithX(NativeMultiviolaNegate(state.Velocity.X));
-            return;
-        }
-
-        state.Velocity = state.Velocity.WithY(NativeMultiviolaNegate(state.Velocity.Y));
-    }
-
-    /// <summary>Applies the native separate-word complement and fractional increment, including its missing carry.</summary>
-    private static SnesSignedSixteenSixteen NativeMultiviolaNegate(SnesSignedSixteenSixteen axis) =>
-        SnesSignedSixteenSixteen.FromParts(
-            unchecked((short)~axis.WholeWord), unchecked((ushort)(~axis.Fraction + 1)));
 
     /// <summary>Advances Multiviola's typed animation.</summary>
-    internal static void AdvanceMultiviolaTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
-        EnemyProgramAnimation.Advance(slot, MultiviolaAnimations.Programs, MultiviolaFrameDefinitions.ShownFrames.Of,
-            static (MultiviolaEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor);
+    internal static void AdvanceMultiviolaTypedAnimation(RoomEnemyPlace place, MultiviolaEnemyState multiviolaEnemyState) =>
+        EnemyAnimationPlayback.Advance(place, multiviolaEnemyState, MultiviolaAnimations.Segments,
+            static (MultiviolaEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback,
+            static (_, cue) => throw new InvalidOperationException($"A cue-free Multiviola animation raised {cue}."));
 
-    /// <summary>Ports Multiviola's main AI.</summary>
-    internal void RunMultiviolaMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
+    /// <summary>Runs Multiviola's main AI.</summary>
+    internal void RunMultiviolaMainAi(MultiviolaSpawnSettings multiviolaSpawnSettings, RoomEnemyPlace place, MultiviolaEnemyState multiviolaEnemyState, IEnemyAiFrame frame)
     {
-        RunMultiviolaMain(slot, slot.RequireSpeciesState<MultiviolaEnemyState>(), frame.Level);
+        RunMultiviolaMain(multiviolaSpawnSettings, place, multiviolaEnemyState, frame.Level);
     }
 }

@@ -5,159 +5,129 @@ using SuperMetroid.Core.Samus.Movement;
 namespace SuperMetroid.Core.Samus.Projectiles;
 
 /// <summary>
-/// Bank-$90 bomb-jump movement handler `$E025-$E094`.
+/// The bomb jump's movement.
 /// </summary>
 /// <remarks>
-/// A bomb explosion does not substitute a normal jump. Bank $A0 first publishes direction
-/// left/straight/right from bomb-versus-Samus X, bank $91 locks pose input, and this special
-/// handler owns only the rising part of the arc. Input returns shortly before the apex;
+/// A bomb explosion does not substitute a normal jump. Enemy collision first publishes direction
+/// left/straight/right from bomb-versus-Samus X, Samus's pose handling locks pose input, and this special
+/// movement owns only the rising part of the arc. Input returns shortly before the apex;
 /// normal movement returns on a direction cancellation, downward turn, or collision.
 /// The retained pose can be morphed, humanoid, or damaged rather than always a ball.
 /// </remarks>
 public static class SamusBombJumpMovement
 {
-    /// <summary>Bit 11 of the bomb-jump direction word: a bomb jump is armed.</summary>
-    internal const ushort ActiveFlag = 1 << 11;
-
-    /// <summary>Runs `$90:E025`, which initializes velocity but deliberately moves zero pixels.</summary>
+    /// <summary>Runs the bomb jump's setup, which initializes velocity but deliberately moves zero pixels.</summary>
     public static BombJumpMovementResult Start(SamusState samus)
     {
         Ensure.NotNull(samus);
-        byte direction = unchecked((byte)samus.BombJumpDirection);
-        if (direction is < 1 or > 3 || (samus.BombJumpDirection & ActiveFlag) == 0)
-            throw new InvalidOperationException($"Bomb-jump start requires armed direction $0801-$0803, got ${samus.BombJumpDirection:X4}.");
+        if (samus.BombJump is not { IsArmed: true })
+            throw new InvalidOperationException($"Bomb-jump start requires an accepted request, got {samus.BombJump}.");
 
-        // `$90:9A2C` uses the same bottom-edge air/water/lava classification as ordinary
-        // launch, indexing adjacent table words by zero/two/four. Gravity is refreshed by
-        // frame-handler alpha, so this routine replaces only the launch speed/direction.
-        samus.Kinematics.YSpeed =
-            SamusVerticalMotionDefinitions.BombJump(samus.LiquidPhysics.DetermineMovementMedium(samus));
-        samus.Kinematics.YDirection = SamusVerticalDirection.Up;
-        samus.BombJumpStarting = false;
-        samus.BombJumpActive = true;
+        // The launch uses the same bottom-edge air/water/lava classification as ordinary
+        // launch, with a launch speed for each medium. Gravity is refreshed by
+        // the input phase, so this launch replaces only the launch speed/direction.
+        samus.Kinematics.VerticalVelocity = SamusVerticalVelocity.Rising(
+            SamusVerticalMotion.BombJump(samus.LiquidPhysics.DetermineMovementMedium(samus)));
+        samus.BombJumpPhase = SamusBombJumpPhase.Rising;
         return new BombJumpMovementResult(null);
     }
 
-    /// <summary>Runs one `$90:E032` main-handler frame.</summary>
+    /// <summary>Runs one bomb-jump frame.</summary>
     internal static BombJumpMovementResult Step(
-
         RoomLevelData level,
         SamusState samus,
-        int nmiFrameCounter,
-        ISamusRoomPlms plms)
+        int frameCounter,
+        ISamusRoomObjects roomObjects)
     {
-
         Ensure.NotNull(level);
         Ensure.NotNull(samus);
-        Ensure.NotNull(plms);
-        if (!samus.BombJumpActive)
-            throw new InvalidOperationException("Bomb-jump main handler requires an active jump.");
+        Ensure.NotNull(roomObjects);
+        if (samus.BombJumpPhase != SamusBombJumpPhase.Rising)
+            throw new InvalidOperationException("Bomb-jump movement requires an active jump.");
 
-        if (samus.BombJumpDirection == 0)
+        if (samus.BombJump is not { } request)
             return End(samus, null);
-
-        byte direction = unchecked((byte)samus.BombJumpDirection);
-        if (direction is < 1 or > 3)
-        {
-            // Native doubles this value into a four-entry pointer table whose zero entry
-            // deliberately crashes. Surface corrupted/impossible state instead of turning
-            // it into a made-up graceful termination.
-            throw new InvalidOperationException(
-                $"Active bomb jump has invalid native direction ${samus.BombJumpDirection:X4}.");
-        }
+        SamusBombJumpDirection direction = request.Direction;
 
         BlockMoveResult? horizontal;
-        if (direction != 2)
+        if (direction != SamusBombJumpDirection.Straight)
         {
-            // `$90:8EF4` bypasses the normal movement-type pointer and feeds `$90:9F25`
-            // directly to the deceleration-allowed calculator. Direction one is left;
-            // direction three is right. Existing base words intentionally participate.
-            uint baseSpeed = samus.HorizontalSpeed.CalculateBaseSpeed(
-                SamusStandaloneSpeedRecord.DiagonalBombJump);
-            var displacement = SamusHorizontalDisplacement.Toward(direction == 1, samus, baseSpeed);
-            horizontal = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, Plms = plms }, samus.Kinematics, samus, new HorizontalBlockMove { Displacement = displacement.Displacement, CollisionMovementDirection = displacement.CollisionDirection });
-            // The native direction-aware X mover clears momentum on a wall hit
-            // before the later Y scan replaces its collision result. This must
-            // not end the bomb ascent, but it must stop horizontal acceleration.
+            // The bomb jump bypasses its movement's speeds and changes her base speed by its own, as a movement that
+            // may slow her does. Existing base speeds intentionally participate.
+            UnsignedSixteenSixteen baseSpeed = samus.HorizontalSpeed.CalculateBaseSpeed(
+                SamusHorizontalSpeedDefinitions.DiagonalBombJump);
+            var displacement = SamusHorizontalDisplacement.Toward(
+                direction == SamusBombJumpDirection.Left ? HorizontalDirection.Left : HorizontalDirection.Right, samus, baseSpeed);
+            horizontal = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, RoomObjects = roomObjects }, samus.Kinematics, samus, samus.Pose, new HorizontalBlockMove { Displacement = displacement.Displacement, CollisionMovementDirection = displacement.CollisionDirection });
+            // A wall stops her horizontal acceleration but does not end the rise.
             if (horizontal.Value.Collided)
                 samus.HorizontalSpeed.ClearHorizontalMomentum(SamusPoseMetadata.ReadFacingDirection(samus));
         }
 
-        // `$90:8F1B` changes signed underflow to the falling direction. A diagonal jump
-        // additionally selects mode two so normal horizontal movement decelerates after
-        // this special handler relinquishes control.
-        if (samus.Kinematics.YDirection == SamusVerticalDirection.Up &&
-            unchecked((short)samus.Kinematics.YSpeed.Whole) < 0)
+        // The jump turns a speed that passed zero into the falling direction. A diagonal jump
+        // additionally selects SamusAccelerationMode.Decelerating so normal horizontal movement decelerates after
+        // the bomb jump hands her movement back to her pose.
+        if (samus.Kinematics.VerticalVelocity.HasPassedApex)
         {
-            samus.Kinematics.YSpeed = default;
-            samus.Kinematics.YDirection = SamusVerticalDirection.Down;
-            if (direction != 2)
+            samus.Kinematics.VerticalVelocity = SamusVerticalVelocity.FallFromRest;
+            if (direction != SamusBombJumpDirection.Straight)
                 samus.HorizontalSpeed.AccelerationMode = SamusAccelerationMode.Decelerating;
         }
-        else if (samus.Kinematics.YDirection == SamusVerticalDirection.Up && samus.Kinematics.YSpeed.Whole == 0)
+        else if (samus.Kinematics.VerticalVelocity is { IsRising: true, Speed.Whole: 0 })
         {
-            // The rising helper restores input while speed is still fractional and
-            // positive, BEFORE the apex or a collision restores normal movement.
-            // A next-frame table match can therefore cancel the remaining bomb rise.
+            // The rise gives her pose input back while her speed is still a fraction of a pixel upward, before the apex
+            // or a collision gives her movement back, so the next update's pose input can end the rest of the rise.
             samus.BombJumpPoseInputLocked = false;
         }
 
-        // Native ends immediately once direction becomes down; it does not spend one
-        // special-handler frame moving by a zero/negative vertical magnitude.
-        if (samus.Kinematics.YDirection == SamusVerticalDirection.Down)
+        // The game ends immediately once direction becomes down; it does not spend one
+        // bomb-jump frame moving by a zero/negative vertical magnitude.
+        if (samus.Kinematics.VerticalVelocity.IsFalling)
             return End(samus, null);
 
         (BlockMoveResult vertical, bool movedDown) = MoveUpWithGravity(
-
             level,
             samus,
-            nmiFrameCounter,
-            plms);
-        // The native handler tests samus_collision_flag after moving Y. That move
-        // replaces the horizontal result, so a shaft wall alone must not cancel the
-        // upward bomb arc or return control to ordinary Morph Ball movement early.
+            frameCounter,
+            roomObjects);
+        // Only a ceiling ends the rise; a shaft wall does not, and she stays in the bomb jump.
         if (vertical.Collided)
             return End(samus, vertical);
 
-        // At the apex the negated speed is non-negative, so `$90:915E` moves down; finding
-        // no floor, `$90:E639` publishes the falling result for the pose pass.
+        // At the apex the negated speed is non-negative, so the vertical move moves down; finding
+        // no floor, the falling check publishes the falling result for the pose pass.
         return new BombJumpMovementResult(vertical, FellWithoutFloor: movedDown);
     }
 
-    /// <summary>Applies bomb-jump gravity and vertical block collision, reporting the apex's downward branch.</summary>
+    /// <summary>Applies bomb-jump gravity and vertical block collision, reporting whether she has passed the apex and moved down.</summary>
     private static BombJumpRise MoveUpWithGravity(
-
         RoomLevelData level,
         SamusState samus,
-        int nmiFrameCounter,
-        ISamusRoomPlms plms)
+        int frameCounter,
+        ISamusRoomObjects roomObjects)
     {
+        // The rise moves by its OLD velocity before gravity slows it; it never falls here, so the terminal speed takes no
+        // part.
         SamusKinematicsState state = samus.Kinematics;
-        uint oldSpeed = state.VerticalSpeedFixed;
-        uint acceleration = state.YAcceleration.RawValue;
-        uint nextSpeed = unchecked(oldSpeed - acceleration);
-        state.YSpeed = new SnesUnsignedSixteenSixteen(unchecked((ushort)(SnesSixteenSixteen.WholeOf(nextSpeed))), unchecked((ushort)nextSpeed));
-        int displacement = SamusExtraDisplacement.AddToVerticalSpeedDisplacement(
-            state,
-            unchecked(-(int)oldSpeed));
-        BlockMoveResult result = SamusBlockCollision.MoveVertical(new SamusTerrain { Level = level, Plms = plms }, state, samus, new VerticalBlockMove { Displacement = displacement, ScanLeftToRight = (nmiFrameCounter & 1) == 0 });
+        SignedSixteenSixteen rise = state.VerticalVelocity.Displacement;
+        state.VerticalVelocity = state.VerticalVelocity.AfterGravity(state.YAcceleration, SamusVerticalMotionDefinitions.TerminalFallWholeSpeed);
+        SignedSixteenSixteen displacement = SamusExtraDisplacement.AddToVerticalSpeedDisplacement(state, rise);
+        BlockMoveResult result = SamusBlockCollision.MoveVertical(new SamusTerrain { Level = level, RoomObjects = roomObjects }, state, samus, samus.Pose, new VerticalBlockMove { Displacement = displacement, ScanLeftToRight = SamusCadenceDefinitions.BlockScansLeftToRight.IsDue(frameCounter) });
         if (result.Collided)
         {
-            state.YSpeed = default;
-            state.YDirection = SamusVerticalDirection.Down;
+            state.VerticalVelocity = SamusVerticalVelocity.FallFromRest;
         }
-        // $90:915C: a non-negative displacement, including the apex's zero, takes MoveSamus_Down.
-        return new BombJumpRise(result, displacement >= 0);
+        // A non-negative displacement, including the apex's zero, moves Samus down.
+        return new BombJumpRise(result, !displacement.IsNegative);
     }
 
-    /// <summary>Clears bomb-jump direction, handler, and pose-input latches before normal movement resumes.</summary>
+    /// <summary>Ends the bomb jump and hands her movement and pose input back.</summary>
     private static BombJumpMovementResult End(
         SamusState samus,
         BlockMoveResult? vertical)
     {
-        samus.BombJumpDirection = 0;
-        samus.BombJumpStarting = false;
-        samus.BombJumpActive = false;
+        samus.BombJump = null;
+        samus.BombJumpPhase = SamusBombJumpPhase.None;
         samus.BombJumpPoseInputLocked = false;
         return new BombJumpMovementResult(vertical);
     }

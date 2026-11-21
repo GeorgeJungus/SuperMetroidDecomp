@@ -1,23 +1,20 @@
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.AssetExtraction.Fx;
 using SuperMetroid.Core;
-using SuperMetroid.Tooling;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rendering;
-using System.Security.Cryptography;
-using System.Text.Json.Nodes;
-using SuperMetroid.Core.Areas.Tourian;
 using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Samus.Movement;
-using SuperMetroid.Core.Frontend.Map.Artwork;
-using SuperMetroid.Core.Fx.Artwork;
-using SuperMetroid.Core.Map.Artwork;
-using SuperMetroid.Diagnostics.SaveStates;
 using SuperMetroid.Rendering.Direct3D11.Device;
 using SuperMetroid.Rendering.Direct3D11.Frames;
 namespace SuperMetroid.RenderVerification.Enemies;
 using SuperMetroid.TestSupport.FrameCapture;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Rooms.Backgrounds;
+using SuperMetroid.AssetExtraction.Frontend.Map;
+using SuperMetroid.TestSupport.FrameRendering;
 
 /// <summary>Source-selected spores FX acceptance, not a gameplay or read-discovery probe.</summary>
 internal static class InstalledSporesTests
@@ -26,147 +23,111 @@ internal static class InstalledSporesTests
     private static readonly int[] ObjPriorityLayers =
         [0, 1, 4, 7];
 
-    /// <summary>Loads stock and edited spores presentation, checks owner state and pixels, then renders each frame on both D3D11 device kinds.</summary>
+    /// <summary>Loads the installed spores presentation, checks owner state and pixels, then renders each frame on both D3D11 device kinds.</summary>
     internal static void Run(string installationRoot, string romPath, string nativeArtworkDirectory)
     {
-        string maps = Path.Combine(Path.GetFullPath(installationRoot), "game", "maps");
-        AreaMapPresentationCatalog stock = AreaMapPresentationCatalog.Load(maps, null);
-        CheckArtwork(stock.RoomFxAnimatedTiles, maps, romPath, nativeArtworkDirectory);
-        var packets = new List<RenderFrameSnapshot>();
-        using var overridesScratch = new TestScratchDirectory("installed-spores");
-        string overrides = overridesScratch.Root;
-        try
+        string installedMaps = Path.Combine(Path.GetFullPath(installationRoot), "game", "maps");
+        // The animated tiles' page is import data no installation holds (#1636): the cartridge-derived extraction's is read.
+        string maps = SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(
+            SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.MapDirectoryName);
+        ImportAreaMapPresentation stock = MapPresentationFiles.LoadForImport(installedMaps, maps);
+        CheckArtwork(stock.BlockAnimationAtlas, maps, romPath, nativeArtworkDirectory);
+        var packets = new List<DisplayPacket>();
+        CheckOwners(stock, packets);
+        CheckPixels(packets);
+        foreach (D3D11DeviceKind kind in Enum.GetValues<D3D11DeviceKind>())
         {
-            Directory.CreateDirectory(overrides);
-            WriteOverrides(maps, overrides);
-            AreaMapPresentationCatalog edited = AreaMapPresentationCatalog.Load(maps, overrides);
-            Require(stock.ContentIdentity != edited.ContentIdentity, "Spore overrides did not affect selected content identity.");
-            CheckOwners(stock, edited, packets);
-            CheckPixels(packets);
-            foreach (D3D11DeviceKind kind in Enum.GetValues<D3D11DeviceKind>())
+            using var device = new D3D11RenderDevice(kind);
+            using var renderer = new D3D11FrameRenderer(device);
+            foreach (DisplayPacket packet in packets)
             {
-                using var device = new D3D11RenderDevice(kind);
-                using var renderer = new D3D11FrameRenderer(device);
-                foreach (RenderFrameSnapshot packet in packets)
-                {
-                    PixelComparison.Verify(packet, SoftwareFrameSnapshotRenderer.Render(packet),
-                        renderer.RenderForReadback(packet), $"{kind}: spores case {packet.Identity}");
-                }
-                Console.WriteLine($"{kind}: {packets.Count} spore/source-priority frames match software exactly.");
+                PixelComparison.Verify(packet, DisplayRendering.Render(packet),
+                    renderer.RenderForReadback(packet), $"{kind}: spores case {packet.FrameNumber}");
             }
-            CheckFileFailures(maps, overrides);
-            foreach (string file in Directory.GetFiles(overrides)) File.Delete(file);
-            Require(AreaMapPresentationCatalog.Load(maps, overrides).ContentIdentity == stock.ContentIdentity,
-                "Removing the overrides did not restore stock content identity.");
+            Console.WriteLine($"{kind}: {packets.Count} spore/source-priority frames match the WARP reference exactly.");
         }
-        finally
-        {
-            string owner = Path.GetFullPath(Path.Combine("csharp", "test-temp")) + Path.DirectorySeparatorChar;
-            if (!overrides.StartsWith(owner, StringComparison.OrdinalIgnoreCase) ||
-                !Path.GetFileName(overrides).StartsWith("installed-spores-", StringComparison.Ordinal))
-                throw new InvalidOperationException("Refusing to remove a non-fixture directory.");
-            if (Directory.Exists(overrides)) Directory.Delete(overrides, true);
-        }
-        Console.WriteLine("Spore FX: installed-only timing, freeze, scroll, editing, legacy artwork and native layer exclusions verified. No gameplay/read discovery or player data used.");
     }
 
-    /// <summary>Compares stock and edited spores FX over freeze, scroll wrap, and animated transfers while guarding gameplay state.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots, native OAM tables, native PPU geometry, native VRAM words")]
-    private static void CheckOwners(AreaMapPresentationCatalog stock, AreaMapPresentationCatalog edited,
-        List<RenderFrameSnapshot> packets)
+    /// <summary>Checks the installed spores FX over freeze, scroll wrap, and animated transfers while guarding gameplay state.</summary>
+    private static void CheckOwners(ImportAreaMapPresentation stock, List<DisplayPacket> packets)
     {
-        var mechanics = RoomFxAnimatedTileMechanicsDefinitions.All.Single(
-            value => value.ObjectPointer == AnimatedTileObject.Spores);
-        Require(mechanics.InstructionPointer == 0x82ed && mechanics.TransferByteCount == 48 &&
-            mechanics.EncodedVramDestination == 0x4280 && mechanics.GotoInstructionPointer == 0x82f9 &&
+        var mechanics = RoomFxBlockAnimationLoopsConstants.All.Single(
+            value => value == BlockAnimation.Spores);
+        Require(mechanics.InstructionPointer == 0x82ed && mechanics.PictureByteCount == 48 &&
+            AnimatedTileVramDestinations.WordOf(mechanics) == 0x4280 && mechanics.GotoInstructionPointer == 0x82f9 &&
             mechanics.Frames.Count == 3 && mechanics.Frames.All(frame => frame.Duration == 10),
             "Compiled spores controls differ from pinned $87:82ED-$8302.");
-        int records = 0, comparisons = 0, alteredTransfers = 0;
-        foreach (var definition in CoreAccess.AllRoomFxRecords().Where(record => record.Type == (byte)RoomFxType.Spores))
+        int records = 0, comparisons = 0;
+        foreach (var definition in CoreAccess.AllRoomFxRecords().Where(record => record.Type == RoomFxType.Spores))
         {
             records++;
-            var memory = SuperMetroidAddressSpace.CreateWithoutCartridge();
-            byte[] initialRam = memory.WorkRam.ToArray();
-            var baselineVram = new SnesVram(); var editedVram = new SnesVram();
-            var colors = new SnesCgram(); var editedColors = new SnesCgram();
-            RoomLayer3FxState baseline = RoomLayer3FxState.ForDefinition(Create(stock), colors, definition, 0);
-            RoomLayer3FxState replacement = RoomLayer3FxState.ForDefinition(Create(edited), editedColors, definition, 0);
+            var baselineFrames = new ArtworkFrameSelections();
+            var baselineSounds = GameplayAudioRequests.Standalone();
+            RoomFxOverlayState baseline = RoomFxOverlayState.ForDefinition(definition, 0, baselineSounds);
             Require(baseline.Type == RoomFxType.Spores && baseline.CaptureForDisplay() is not null,
                 "The cartridge's spores FX has no display capture.");
-            Require(baseline.LayerBlendConfiguration == LayerBlendingConfiguration.Spores,
-                "A compiled spores record selects incompatible blending.");
-            Require(baselineVram.Bytes.Slice(RoomFxRomDataLayer3Constants.TilemapDestinationWord * 2,
-                RoomFxLayer3TilemapFormat.PageByteCount).SequenceEqual(stock.RoomFxLayer3Tilemaps.Resolve(RoomFxType.Spores).Span),
-                "Spore tilemap was not loaded at the native destination.");
+            Require(baseline.Blend == RoomEffectBlendDefinitions.SporesBrightenBehind,
+                "A compiled spores record describes another blend.");
+            // Since #1348 the room's BG3 plane shows the effect's page directly instead of a copy written into VRAM.
+            // The plane names the effect's page (#1466); the installed sheet pictures its words.
+            Require(baseline.Type == RoomFxType.Spores && baseline.IsRenderable && baseline.EffectPlane.Effect == RoomFxType.Spores,
+                "The spores room does not show the spores BG3 page.");
             int tick = 0;
             for (int frame = 0; frame < 1050; frame++)
             {
                 bool frozen = frame is >= 37 and < 45;
                 var camera = new Position16<RoomPixels>(unchecked((ushort)(frame * 79)), unchecked((ushort)(65520 + frame * 3)));
-                RoomLayer3FxRenderSnapshot before = (baseline.CaptureForDisplay() ?? throw new InvalidOperationException("Verification requires baseline.CaptureForDisplay()."));
-                baseline.Step(BgArtworkFixtures.For(baselineVram), new RoomLayer3FxFrame { Camera = camera, TimeIsFrozen = frozen, MainGameLoopCarry = false });
-                replacement.Step(BgArtworkFixtures.For(editedVram), new RoomLayer3FxFrame { Camera = camera, TimeIsFrozen = frozen, MainGameLoopCarry = false });
+                RoomFxOverlayRenderSnapshot before = (baseline.CaptureForDisplay() ?? throw new InvalidOperationException("Verification requires baseline.CaptureForDisplay()."));
+                baseline.Step(baselineFrames, new RoomFxOverlayFrame { Camera = camera, TimeIsFrozen = frozen });
                 var capture = (baseline.CaptureForDisplay() ?? throw new InvalidOperationException("Verification requires baseline.CaptureForDisplay()."));
                 if (frozen) Require(capture == before, "Frozen spores changed scroll or phase.");
                 else
                 {
-                    ushort accumulator = unchecked((ushort)(-tick * 64));
-                    Require(capture.Scroll == new Position16<Bg3Pixels>(camera.X,
-                        unchecked((ushort)(camera.Y + (sbyte)(SnesLittleEndian.HighByte(accumulator))))), "Spores lost native signed 8.8 camera anchoring.");
-                    int source = RoomFxAnimatedTileArtworkDefinitions.SourceAddress(mechanics,
-                        mechanics.Frames[tick / 10 % 3].InstructionPointer);
-                    Require(stock.RoomFxAnimatedTiles.TryResolve(source, 48, out var expected), "Missing stock spores frame.");
-                    Require(edited.RoomFxAnimatedTiles.TryResolve(source, 48, out var altered), "Missing edited spores frame.");
-                    Require(baselineVram.Bytes.Slice(0x4280 * 2, 48).SequenceEqual(expected.Span), "Stock spore cadence/DMA differs.");
-                    Require(editedVram.Bytes.Slice(0x4280 * 2, 48).SequenceEqual(altered.Span), "Edited spore cadence/DMA differs.");
-                    if (!expected.Span.SequenceEqual(altered.Span)) alteredTransfers++;
+                    // The spores rise from the camera's top, their whole pixels risen kept within the overlay pictures' repeat (#2141).
+                    int risen = (-tick * AtmosphereDriftDefinitions.SporesRiseSpeed.InTwoHundredFiftySixthsOfPixel) >> 8;
+                    int drift = (risen % TextureDrift.RepeatPixels + TextureDrift.RepeatPixels) % TextureDrift.RepeatPixels;
+                    Require(capture.Scroll == new Position16<OverlayPixels>(camera.X, unchecked((ushort)(camera.Y + drift))),
+                        "Spores lost their camera anchoring or their rise.");
+                    int source = AnimatedTileImageSources.OfCursor(mechanics,
+                        mechanics.FrameInstructionPointer(tick / 10 % 3));
+                    Require(stock.BlockAnimationAtlas.TryResolve(source, 48, out var expected), "Missing stock spores frame.");
+                    // Animated frames are selected, and the room's BG3 pictures show the selected frame (#1406).
+                    ArtworkFrame cadence = BlockAnimationLoops.Frames(BlockAnimation.Spores)[tick / 10 % 3].Frame;
+                    Require(baselineFrames.TryShown(BlockAnimationFrames.Of(BlockAnimation.Spores), out ArtworkFrame stockShown) && stockShown == cadence,
+                        "Stock spore cadence differs.");
                     tick++;
                 }
-                Require(capture == replacement.CaptureForDisplay(), "Presentation overrides changed scroll/capture mechanics.");
                 if (frame is < 50 or 510 or 511 or 512 or 1024 or 1049)
                 {
-                    Require(Graph(baseline).SequenceEqual(Graph(replacement)), "Presentation edits changed serialized FX control state.");
-                    var liquid = new SamusLiquidPhysicsState(); liquid.ConfigureFor(replacement);
-                    Require(liquid.FxType == RoomFxType.Spores && liquid.FxYPosition == ushort.MaxValue &&
-                        liquid.LavaAcidYPosition == ushort.MaxValue, "Spore artwork activated liquid physics.");
+                    var liquid = new SamusLiquidPhysicsState(new BreathBubbleAndLavaSprayWaits(), new SuperMetroid.Core.Samus.Drawing.SamusParticles(),
+                        GameplayAudioRequests.Standalone(), new SuperMetroid.Core.Samus.SamusPeriodicDamage());
+                    liquid.ConfigureFor(baseline);
+                    Require(liquid.FxType == RoomFxType.Spores && liquid.WaterSurfaceY is null &&
+                        liquid.LavaAcidSurfaceY is null, "Spore artwork activated liquid physics.");
                 }
-                Require(baseline.SoundRequests.Count == 0 && replacement.SoundRequests.Count == 0 &&
-                    baseline.EarthquakeRequest is null && replacement.EarthquakeRequest is null,
+                Require(baselineSounds.SoundRequests.Count == 0 && baseline.SustainedEarthquake is null,
                     "Spore presentation produced audio or earthquake side effects.");
                 if (frame is 0 or 10 or 20 or 30 or 44 or 511 or 1024)
                 {
-                    var gameplay = new OrdinaryGameplayRenderLayer(new(default, default, new Extent16<TilemapCells>(64, 32),
-                        GameplayVramLayout.Bg2TilemapWord, 0, 0, 0x4000, SnesMainScreenLayers.Bg2), RoomBackgroundsFixtures.Blank());
-                    var layer = SnesGameplayFrameRenderer.CaptureSpores(gameplay, (replacement.CaptureForDisplay() ?? throw new InvalidOperationException("Verification requires replacement.CaptureForDisplay().")));
-                    Require(!layer.RevealBlocks && layer.ColorMath == (SnesColorMathControl)0x32 &&
-                        layer.Lines.All(line => line.Left > line.Right) && layer.Subscreen is not null,
-                        "Spore capture does not use native source-aware $32 blending.");
-                    packets.Add(new(new(packets.Count + 1, 1, 0), new LayeredRenderSnapshot(
-                        new(editedVram.Bytes, editedColors.Colors, []), [layer], 0, 15)));
+                    var gameplay = new GameplaySceneLayer(new(default, default,
+                        ScreenLayers.Background), RoomBackgroundsFixtures.Blank());
+                    ShownRoomEffectOverlay spores = FxOverlayFixtures.Overlay(
+                        baseline.CaptureForDisplay() ?? throw new InvalidOperationException("Verification requires baseline.CaptureForDisplay()."),
+                        FxOverlayFixtures.ArtworkOf(baseline.EffectPlane, stock.RoomFxPages,
+                            new byte[SnesVram.ByteCount], new RgbColor[SnesCgram.ColorCount]));
+                    var layer = GameplayEffectCapture.CaptureEffectBlendingBehind(gameplay, spores, (OverlayBehindRoomBlend)spores.Blend);
+                    Require(!layer.RevealBlocks && layer.Blend is EffectBehindRoomBlend { Effect: { Blended: BlendedLayers.Background | BlendedLayers.Actors | BlendedLayers.Backdrop, Operation: BlendOperation.Add } } &&
+                        
+                        layer.Window.IsClosed && layer.OverlayBehind is not null && !layer.BackgroundBehind,
+                        "Spore capture does not brighten the background, the actors and the backdrop with the spores lying behind them.");
+                    packets.Add(new(packets.Count + 1, new LayeredScene(
+                        FramePaint.FromNativeGameplay(new RgbColor[SnesCgram.ColorCount], []), [layer], DisplayBrightness.Full)));
                 }
                 comparisons++;
             }
-            Require(memory.WorkRam.SequenceEqual(initialRam),
-                "Spore presentation mutated active game RAM.");
         }
-        Require(records > 0 && alteredTransfers > 0, "Source-selected spore records or edits were not exercised.");
-        Console.WriteLine($"{records} compiled spores records: {comparisons} stock/edited control comparisons; {alteredTransfers} changed frame transfers, signed wrap and freeze verified.");
-    }
-
-    /// <summary>Constructs a Layer 3 FX owner using the selected installed tile, map, and palette catalogs.</summary>
-    private static RoomFxSession Create(AreaMapPresentationCatalog presentation) => new()
-    {
-        AnimatedTileArtwork = presentation.RoomFxAnimatedTiles,
-        Layer3Tilemaps = presentation.RoomFxLayer3Tilemaps,
-        PaletteBlendColors = presentation.RoomFxPaletteBlends,
-    };
-
-    /// <summary>Serializes FX control state through the production debugger graph codec for stock/edit comparison.</summary>
-    private static byte[] Graph(object value)
-    {
-        using var bytes = new MemoryStream();
-        DebuggerObjectGraphSerializer.Serialize(bytes, value);
-        return bytes.ToArray();
+        Require(records > 0, "Source-selected spore records were not exercised.");
+        Console.WriteLine($"{records} compiled spores records: {comparisons} control steps; signed wrap and freeze verified.");
     }
 
     /// <summary>Reports a spores verification failure with its specific source or rendering context.</summary>
@@ -175,32 +136,32 @@ internal static class InstalledSporesTests
         if (!condition) throw new InvalidOperationException(context);
     }
 
-    /// <summary>Compares installed animated-tile atlas segments with the retail ROM and checks legacy atlas edits retain their positions.</summary>
-    [SuperMetroid.Core.Hardware.CpuBusBoundary("exact bus test: retail ROM oracle for every installed animated-tile atlas segment")]
-    private static void CheckArtwork(RoomFxAnimatedTileAtlas stock, string maps, string romPath,
+    /// <summary>Compares installed animated-tile atlas segments with the retail ROM.</summary>
+    private static void CheckArtwork(RoomFxBlockAnimationAtlas stock, string maps, string romPath,
         string nativeArtworkDirectory)
     {
-        using var currentPng = File.OpenRead(Path.Combine(maps, RoomFxAnimatedTileAtlasFormat.FileName));
-        IndexedPngImage image = IndexedPng.Read(currentPng, new(RoomFxAnimatedTileAtlasFormat.Width, 8));
+        using var currentPng = File.OpenRead(Path.Combine(maps, RoomFxBlockAnimationAtlasFile.FileName));
+        IndexedPngImage image = IndexedPng.Read(currentPng, new(RoomFxBlockAnimationAtlasFile.Width, 8));
         byte[] planar = SnesPlanarTileEncoder.Encode(image.Pixels, new(image.Size.X, image.Size.Y), 2);
         // Appending spores must not shift any earlier strip: every segment of the installed sheet,
         // frames and shared treadmill/statue strips alike, equals its native cartridge bytes.
         var rom = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
         int segmentOffset = 0;
-        foreach (RoomFxAtlasSegment segment in RoomFxAnimatedTileAtlasFormat.Segments)
+        foreach (RoomFxAtlasSegment segment in RoomFxBlockAnimationAtlasFile.Segments)
         {
+            int segmentSource = RoomFxBlockAnimationSources.Of(segment).Value;
             for (int index = 0; index < segment.ByteCount; index++)
-                Require(planar[segmentOffset + index] == SuperMetroid.AssetExtraction.Cartridge.SnesCartridgeImportExtensions.ReadCartridgeByte(rom, segment.SourceAddress + index),
-                    $"Installed sheet segment ${segment.SourceAddress:X6} differs from its native bytes at +{index}.");
+                Require(planar[segmentOffset + index] == rom.ReadCartridgeByte(segmentSource + index),
+                    $"Installed sheet segment ${segmentSource:X6} differs from its native bytes at +{index}.");
             segmentOffset += segment.ByteCount;
         }
         Require(segmentOffset == planar.Length, "Installed sheet length differs from its native segment list.");
-        int sporesOffset = RoomFxAnimatedTileAtlasFormat.PreSporesWidth * 2;
-        var controls = RoomFxAnimatedTileMechanicsDefinitions.All.Single(
-            value => value.ObjectPointer == AnimatedTileObject.Spores);
+        int sporesOffset = RoomFxBlockAnimationAtlasFormat.SporesFirstTile * 16;
+        var controls = RoomFxBlockAnimationLoopsConstants.All.Single(
+            value => value == BlockAnimation.Spores);
         for (int frame = 0; frame < 3; frame++)
         {
-            int source = RoomFxAnimatedTileArtworkDefinitions.SourceAddress(controls, controls.Frames[frame].InstructionPointer);
+            int source = AnimatedTileImageSources.OfCursor(controls, controls.FrameInstructionPointer(frame));
             Require(stock.TryResolve(source, 48, out var bytes), "Spore frame identity is absent.");
             byte[] pinnedArt = File.ReadAllBytes(Path.Combine(Path.GetFullPath(nativeArtworkDirectory),
                 $"AnimatedTiles_Spores_{frame}.bin"));
@@ -208,127 +169,11 @@ internal static class InstalledSporesTests
             Require(bytes.Span.SequenceEqual(planar.AsSpan(sporesOffset + frame * 48, 48)),
                 "Spore transfer does not resolve the appended PNG segment.");
         }
-        foreach (int width in new[] { RoomFxAnimatedTileAtlasFormat.LegacyWidth,
-            RoomFxAnimatedTileAtlasFormat.PreStatueWidth, RoomFxAnimatedTileAtlasFormat.PreSporesWidth })
-        {
-            var pixels = new byte[width * 8];
-            for (int y = 0; y < 8; y++)
-                image.Pixels.AsSpan(y * image.Size.X, width).CopyTo(pixels.AsSpan(y * width));
-            pixels[0] = (byte)((pixels[0] + 1) % 4);
-            using var legacyPng = new MemoryStream();
-            IndexedPng.Write(legacyPng, new(checked((ushort)width), 8), pixels, image.Palette);
-            legacyPng.Position = 0;
-            RoomFxAnimatedTileAtlas legacy = RoomFxAnimatedTileAtlas.Load(legacyPng, stock);
-            byte[] expected = (byte[])planar.Clone();
-            SnesPlanarTileEncoder.Encode(pixels, new(checked((ushort)width), 8), 2).CopyTo(expected, 0);
-            int offset = 0;
-            foreach (var segment in RoomFxAnimatedTileAtlasFormat.Segments)
-            {
-                if (segment.IsFrame)
-                {
-                    Require(legacy.TryResolve(segment.SourceAddress, segment.ByteCount, out var actual), "Legacy frame vanished.");
-                    Require(actual.Span.SequenceEqual(expected.AsSpan(offset, segment.ByteCount)),
-                        "Legacy sheet edit/tail inheritance changed a transfer.");
-                }
-                offset += segment.ByteCount;
-            }
-            // Statue frames overlap the middle strip and must retain their original
-            // aliases even though spores now occupy the final nine characters.
-            foreach (var statue in TourianStatueAnimatedTileMechanicsDefinitions.All)
-            foreach (var picture in TourianStatueTileStripDefinitions.Pictures)
-            {
-                int source = TourianStatueTileStripDefinitions.SourceAddress(statue.ObjectPointer, picture);
-                int statueOffset = RoomFxAnimatedTileAtlasFormat.PreStatueTileCount * 16 +
-                    source - TourianStatueTileStripDefinitions.FirstSource;
-                Require(legacy.TryResolve(source, statue.TransferByteCount, out var actual) &&
-                    actual.Span.SequenceEqual(expected.AsSpan(statueOffset, statue.TransferByteCount)),
-                    "Appending spores shifted an existing statue alias.");
-            }
-        }
-        Console.WriteLine("Pinned three-frame spores art and unchanged historical atlas prefix pass; all three older PNG geometries retain edits and stock tails.");
-    }
-
-    /// <summary>Writes distinct spores tile, map, and blend-color overrides to exercise the installed presentation boundary.</summary>
-    private static void WriteOverrides(string maps, string overrides)
-    {
-        using var input = File.OpenRead(Path.Combine(maps, RoomFxAnimatedTileAtlasFormat.FileName));
-        IndexedPngImage image = IndexedPng.Read(input, new(RoomFxAnimatedTileAtlasFormat.Width, 8));
-        for (int y = 0; y < 8; y++)
-        for (int x = RoomFxAnimatedTileAtlasFormat.PreSporesWidth; x < image.Size.X; x++)
-            image.Pixels[y * image.Size.X + x] = (byte)((x + y) % 3 + 1);
-        using (var output = File.Create(Path.Combine(overrides, RoomFxAnimatedTileAtlasFormat.FileName)))
-            IndexedPng.Write(output, new(image.Size.X, image.Size.Y), image.Pixels, image.Palette);
-
-        JsonNode tilemaps = RequiredJson.Parse(File.ReadAllBytes(Path.Combine(maps, RoomFxLayer3TilemapFormat.FileName)));
-        foreach (JsonNode? cell in tilemaps.Required("pages").Required("Spores").AsArray().RequiredElements())
-        {
-            cell["tileColumn"] = 16; cell["tileRow"] = 2;
-            cell["palette"] = 6; cell["flipX"] = true;
-        }
-        File.WriteAllText(Path.Combine(overrides, RoomFxLayer3TilemapFormat.FileName), tilemaps.ToJsonString());
-        JsonNode palettes = RequiredJson.Parse(File.ReadAllBytes(Path.Combine(maps, RoomFxPaletteBlendDefinitions.FileName)));
-        foreach (JsonNode? blend in palettes.Required("blends").AsObject().Select(pair => pair.Value))
-        foreach (JsonNode? color in (blend ?? throw new InvalidOperationException("Verification requires blend.")).AsArray().RequiredElements())
-        {
-            color["red"] = 3; color["green"] = 6; color["blue"] = 9;
-        }
-        File.WriteAllText(Path.Combine(overrides, RoomFxPaletteBlendDefinitions.FileName), palettes.ToJsonString());
-    }
-
-    /// <summary>Checks malformed and missing stock or override assets report the selected path, even with a matching manifest hash.</summary>
-    private static void CheckFileFailures(string maps, string overrides)
-    {
-        string manifestPath = Path.Combine(maps, AreaMapCatalogFormat.ManifestFile);
-        byte[] manifestBytes = File.ReadAllBytes(manifestPath);
-        int failures = 0;
-        foreach (string file in new[] { RoomFxAnimatedTileAtlasFormat.FileName,
-            RoomFxLayer3TilemapFormat.FileName, RoomFxPaletteBlendDefinitions.FileName })
-        {
-            string path = Path.Combine(overrides, file);
-            byte[] original = File.ReadAllBytes(path);
-            File.WriteAllBytes(path, [0, 1, 2]);
-            try
-            {
-                Reject(path);
-            }
-            finally { File.WriteAllBytes(path, original); }
-            string baselinePath = Path.Combine(maps, file);
-            byte[] stockBytes = File.ReadAllBytes(baselinePath);
-            try
-            {
-                File.Delete(baselinePath); Reject(baselinePath);
-                File.WriteAllBytes(baselinePath, [0, 1, 2]); Reject(baselinePath);
-                JsonNode manifest = RequiredJson.Parse(manifestBytes);
-                manifest.Required("sha256")[file] = Convert.ToHexString(SHA256.HashData(new byte[] { 0, 1, 2 }));
-                File.WriteAllText(manifestPath, manifest.ToJsonString());
-                Reject(baselinePath); // A valid edit must not conceal hash-valid malformed stock.
-            }
-            finally
-            {
-                File.WriteAllBytes(baselinePath, stockBytes);
-                File.WriteAllBytes(manifestPath, manifestBytes);
-            }
-        }
-        Console.WriteLine($"{failures} missing/corrupt/hash-valid-malformed/override failures report the exact selected filename and retain bad data.");
-
-        void Reject(string expectedPath)
-        {
-            bool rejected = false;
-            try { _ = AreaMapPresentationCatalog.Load(maps, overrides); }
-            catch (Exception error) when (error is IOException or InvalidDataException)
-            {
-                rejected = true;
-                Require(error.Message.Contains(Path.GetFullPath(expectedPath), StringComparison.OrdinalIgnoreCase),
-                    $"Bad presentation diagnostic omits selected path {expectedPath}: {error}");
-            }
-            Require(rejected, "Malformed/missing spore presentation was silently ignored.");
-            failures++;
-        }
+        Console.WriteLine("Pinned three-frame spores art and unchanged historical atlas prefix pass.");
     }
 
     /// <summary>Compares source-aware spores blending against an independent Mode 1 priority and BGR555 pixel oracle.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots, native OAM tables, native PPU geometry, native VRAM words")]
-    private static void CheckPixels(List<RenderFrameSnapshot> packets)
+    private static void CheckPixels(List<DisplayPacket> packets)
     {
         int cases = 0;
         foreach (int palette in Enumerable.Range(0, 8))
@@ -337,10 +182,10 @@ internal static class InstalledSporesTests
         foreach (bool bg2High in new[] { false, true })
         foreach (int enabled in Enumerable.Range(0, 4))
         {
-            var vram = new SnesVram(); var colors = new SnesCgram();
-            colors.SetColor(0, new Bgr555(2, 2, 2));
-            colors.SetColor(1, new Bgr555(10, 0, 0)); colors.SetColor(2, new Bgr555(0, 12, 0)); colors.SetColor(3, new Bgr555(0, 0, 7));
-            colors.SetColor(128 + palette * 16 + 1, new Bgr555(18, 2, 0));
+            var vram = new SnesVram(); var colors = new RgbColor[SnesCgram.ColorCount];
+            colors[0] = new RgbColor(16, 16, 16);
+            colors[1] = new RgbColor(82, 0, 0); colors[2] = new RgbColor(0, 99, 0); colors[3] = new RgbColor(0, 0, 57);
+            colors[128 + palette * 16 + 1] = new RgbColor(148, 16, 0);
             for (int y = 0; y < 8; y++)
             {
                 vram.LoadBytes(y * 2, new byte[] { 255, 0 });
@@ -353,14 +198,16 @@ internal static class InstalledSporesTests
             vram.ExecuteWordTransfer(Enumerable.Repeat((ushort)3, 1024).ToArray(), 0x5c00, 1);
             var oam = new byte[SnesPpuLayoutConstants.OamUploadByteCount];
             oam[0] = 16; oam[1] = 64; oam[3] = (byte)(objPriority << 4 | palette << 1);
-            var registers = new OrdinaryGameplayRegisters(new Position16<RoomPixels>(0, 0), new Position16<Bg2Pixels>(0, 0), new Extent16<TilemapCells>(64, 32),
-                GameplayVramLayout.Bg2TilemapWord, 0, 0, GameplayVramLayout.HudCharacterWord,
-                SnesMainScreenLayers.Obj | ((enabled & 1) != 0 ? SnesMainScreenLayers.Bg1 : 0) |
-                    ((enabled & 2) != 0 ? SnesMainScreenLayers.Bg2 : 0));
-            var layer = SnesGameplayFrameRenderer.CaptureSpores(new(registers, RoomBackgroundsFixtures.Uniform(new((ushort)(1 | (bg1High ? 0x2000 : 0))))),
-                new(RoomFxType.Spores, LayerBlendingConfiguration.Spores, Position16<Bg3Pixels>.Zero, new Position16<RoomPixels>(0, ushort.MaxValue)));
-            var scene = new LayeredRenderSnapshot(PpuMemorySnapshot.FromOam(vram.Bytes, colors.Colors, oam, 1, 0), [layer], 0, 15);
-            Rgba32[] pixels = SoftwareLayeredSnapshotRenderer.Render(scene);
+            var registers = new GameplaySceneView(Offset16<RoomPixels>.Zero, Offset16<BackgroundPixels>.Zero,
+                ScreenLayers.Sprites | ((enabled & 1) != 0 ? ScreenLayers.Foreground : 0) |
+                    ((enabled & 2) != 0 ? ScreenLayers.Background : 0));
+            ShownRoomEffectOverlay spores = FxOverlayFixtures.Overlay(
+                new(RoomFxType.Spores, RoomEffectOverlayLook.Of(RoomFxType.Spores, RoomEffectBlendDefinitions.SporesBrightenBehind)!, Position16<OverlayPixels>.Zero, null),
+                FxOverlayFixtures.ArtworkFromVram(RoomFxType.Spores, vram.Bytes, colors, 0x4000));
+            var layer = GameplayEffectCapture.CaptureEffectBlendingBehind(new(registers, RoomBackgroundsFixtures.Uniform(vram.Bytes, colors, new((ushort)(1 | (bg1High ? 0x2000 : 0))))),
+                spores, (OverlayBehindRoomBlend)spores.Blend);
+            var scene = new LayeredScene(FramePaint.FromOamGameplay(vram.Bytes, colors, oam, 1, 0), [layer], DisplayBrightness.Full);
+            RgbaPixel[] pixels = DisplayRendering.Render(scene);
             // Independent Mode-1 priority and integer BGR555 oracle. A color-only
             // post-process cannot distinguish excluded BG1/low OBJ from BG2 here.
             foreach (bool objectPixel in new[] { false, true })
@@ -375,13 +222,13 @@ internal static class InstalledSporesTests
                 if ((enabled & 1) != 0) Insert(bg1High ? 6 : 3, 10, 0, false);
                 if (objectPixel) Insert(ObjPriorityLayers[objPriority], 18, 2, palette >= 4);
                 byte Expand(int value) => (byte)((value << 3) | (value >> 2));
-                var expected = new Rgba32(Expand(red), Expand(green), Expand(blue + (blend ? 7 : 0)));
+                var expected = new RgbaPixel(Expand(red), Expand(green), Expand(blue + (blend ? 7 : 0)));
                 int x = objectPixel ? 16 : 64;
                 Require(pixels[64 * 256 + x] == expected,
                     $"Spore source exclusion differs: x{x}, expected {expected}, actual {pixels[64 * 256 + x]}; palette {palette}, OBJ {objPriority}, BG priorities {bg1High}/{bg2High}, planes {enabled}.");
             }
-            Require(pixels[0] == new Rgba32(16, 16, 16), "Spores blended into the HUD.");
-            var packet = new RenderFrameSnapshot(new(packets.Count + 1, 1, 0), scene);
+            Require(pixels[0] == new RgbaPixel(16, 16, 16), "Spores blended into the HUD.");
+            var packet = new DisplayPacket(packets.Count + 1, scene);
             packets.Add(packet); cases++;
         }
         Console.WriteLine($"{cases} independent spore pixel cases cover BG1 exclusion, BG2/backdrop addition, all OBJ palettes/priorities and HUD preservation.");

@@ -1,37 +1,34 @@
+using SuperMetroid.TestSupport.MovieReplay;
+using SuperMetroid.AssetExtraction.Audio;
 using static SuperMetroid.Verification.Enemies.Hoppers.HopperNativeListAddresses;
 using SuperMetroid.Core.Enemies.Hoppers;
 using SuperMetroid.Core.Enemies.Hoppers.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core.Hardware;
 
 namespace SuperMetroid.Verification.Enemies.Hoppers;
 
-/// <summary>#641: the Sidehoppers' and Dessgeegas' typed programs, each matched step by step to its native bank-$A3 list.</summary>
+/// <summary>#641, #1600: the Sidehoppers' and Dessgeegas' typed animations, each segment matched to its native bank-$A3 list and each animation to the lists' control flow.</summary>
 internal static class HopperAnimationsVerification
 {
-    /// <summary>Every program matches its native list.</summary>
-    internal static void VerifyHopperAnimations(SuperMetroidAddressSpace rom)
+    /// <summary>Every segment matches its native list, and every animation its lists' control flow.</summary>
+    internal static void VerifyHopperAnimations(CartridgeImportAddressSpace rom)
     {
-        int steps = NativeEnemyProgramOracle.CompareAll(CartridgeImportSource.Require(rom), Bank, Entries, HopperAnimations.Programs,
-            HopperFrameToolingDefinitions.Spritemap,
-            word => Instructions.TryGetValue(word, out var instruction) ? instruction.Operands.Length : null,
-            (word, operands, cue, at) =>
-            {
-                var instruction = Instructions[word];
-                AssertEqual(instruction.Kind, cue.Kind, $"{at}: cue");
-                for (int index = 0; index < operands.Length; index++)
+        int beats = NativeEnemyAnimationOracle.CompareAll(rom, Bank, Entries,
+            HopperAnimations.Segments, HopperAnimations.StartingAt, HopperFrameToolingDefinitions.Spritemap,
+            new NativeEnemyCueRules<HopperCue>(
+                word => Instructions.TryGetValue(word, out var instruction) ? instruction.Operands.Length : null,
+                (word, operands, cue, at) =>
                 {
-                    switch (instruction.Operands[index])
+                    var instruction = Instructions[word];
+                    // The sound routine's cue is its operand decoded to the cue's sound; every other routine's cue is fixed.
+                    HopperCue expected = instruction.Operands switch
                     {
-                        case 'V':
-                            AssertEqual((SoundEffectId?)SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, operands[index]), cue.Sound,
-                                $"{at}: library-two sound");
-                            break;
-                        default:
-                            throw new InvalidOperationException($"Undefined operand role {instruction.Operands[index]}.");
-                    }
-                }
-            });
-        Console.WriteLine($"  Hopper programs: {Entries.Length} programs ({steps} steps) match bank $A3.");
+                        "V" => new HopperCue.PlaySound(SoundEffectCommands.Decode(SoundEffectLibrary.Enemies, operands[0])),
+                        "" => instruction.Cue ?? throw new InvalidOperationException($"{at}: the routine names no cue."),
+                        _ => throw new InvalidOperationException($"Undefined operand roles {instruction.Operands}."),
+                    };
+                    AssertEqual(expected, cue, $"{at}: cue");
+                }));
+        Console.WriteLine($"  Hopper animations: {Entries.Length} segments ({beats} beats) and {HopperAnimations.StartingAt.Count} animations match bank $A3.");
     }
 }

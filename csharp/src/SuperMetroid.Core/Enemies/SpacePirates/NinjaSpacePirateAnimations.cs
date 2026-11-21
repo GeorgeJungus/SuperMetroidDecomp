@@ -1,371 +1,244 @@
-using SuperMetroid.Core.Programs;
-using K = SuperMetroid.Core.Enemies.SpacePirates.NinjaSpacePirateCueKind;
-using P = SuperMetroid.Core.Enemies.SpacePirates.NinjaSpacePirateProgram;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.SpacePirates.Artwork;
+using K = SuperMetroid.Core.Enemies.SpacePirates.NinjaSpacePirateCueKind;
+using P = SuperMetroid.Core.Enemies.SpacePirates.NinjaSpacePirateSegment;
+using SuperMetroid.Core.Enemies.Artwork;
+using Beats = SuperMetroid.Core.Animation.AnimationBeats<SuperMetroid.Core.Enemies.Artwork.EnemyFrameId, SuperMetroid.Core.Enemies.SpacePirates.NinjaSpacePirateCue>;
 
 namespace SuperMetroid.Core.Enemies.SpacePirates;
 
 /// <summary>
-/// The ninja Space Pirates' stance, kick, claw, spin-jump and divekick animations as typed programs (#641), in place of their bank-$B2 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="NinjaSpacePirateFrame"/> pose and each callback becomes a <see cref="NinjaSpacePirateCue"/> with its typed operands.
+/// The ninja Space Pirates' stance, kick, claw, spin-jump and divekick animations (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and each cue is a <see cref="NinjaSpacePirateCue"/> with the values it acts on.
 /// </summary>
 internal static class NinjaSpacePirateAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<NinjaSpacePirateProgram, NinjaSpacePirateFrame, NinjaSpacePirateCue> Programs { get; } = new(
-        new Dictionary<NinjaSpacePirateProgram, AnimationProgramStep<NinjaSpacePirateProgram, NinjaSpacePirateFrame, NinjaSpacePirateCue>[]>
+    /// <summary>The updates each of the ninja's ready poses shows for.</summary>
+    private const int ReadyPoseUpdates = 10;
+
+    /// <summary>The updates each of the ninja's running poses shows for.</summary>
+    private const int RunningPoseUpdates = 5;
+
+    /// <summary>The updates each of the ninja's spinning poses shows for.</summary>
+    private const int SpinningPoseUpdates = 1;
+
+    /// <summary>Where the ninja's first claw throw flies from, ahead of a right-facing pirate.</summary>
+    private static Offset16<RoomPixels> HighThrow { get; } = new(32, -8);
+
+    /// <summary>Where the ninja's second claw throw flies from, ahead of a right-facing pirate.</summary>
+    private static Offset16<RoomPixels> LowThrow { get; } = new(16, 8);
+
+    /// <summary>The ninja's segments facing left.</summary>
+    private static FacedSegments LeftSegments { get; } = new(
+        P.ClawAttackLeft, P.SpinJumpLeft, P.SpinJumpLeftSpinning, P.ActiveFacingLeft, P.ActiveFacingLeftStance, P.FlinchFacingLeft,
+        P.DivekickLeftJump, P.DivekickLeftJumpFlash, P.DivekickLeftDive, P.WalkToLeftPost, P.RunningToLeftPost,
+        P.AwaitingSamusFacingLeft, P.LookingAroundFacingLeft, P.LandFacingLeft, P.LandFacingLeftReady, P.KickFacingLeft);
+
+    /// <summary>The ninja's segments facing right.</summary>
+    private static FacedSegments RightSegments { get; } = new(
+        P.ClawAttackRight, P.SpinJumpRight, P.SpinJumpRightSpinning, P.ActiveFacingRight, P.ActiveFacingRightStance, P.FlinchFacingRight,
+        P.DivekickRightJump, P.DivekickRightJumpFlash, P.DivekickRightDive, P.WalkToRightPost, P.RunningToRightPost,
+        P.AwaitingSamusFacingRight, P.LookingAroundFacingRight, P.LandFacingRight, P.LandFacingRightReady, P.KickFacingRight);
+
+    /// <summary>
+    /// Every segment's beats, each written once over a side (#2557): a landing turns to face the other way, and the
+    /// right-facing claw attack's second throw sounds a pose later (#2451).
+    /// </summary>
+    internal static AnimationSegments<NinjaSpacePirateSegment, EnemyFrameId, NinjaSpacePirateCue> Segments { get; } = new(
+        FacedBeats(NinjaSpacePirateSide.Left, NinjaSpacePirateSide.Right, LeftSegments, ClawThrow)
+            .Concat(FacedBeats(NinjaSpacePirateSide.Right, NinjaSpacePirateSide.Left, RightSegments, ClawThrowSoundingLate))
+            .ToDictionary());
+
+    /// <summary>
+    /// The animation that starts at each segment an owner can start or restart at, each segment played whole; a loop plays on
+    /// from the entry before it (#2276). Each facing starts alike.
+    /// </summary>
+    private static Dictionary<NinjaSpacePirateSegment, Animation<NinjaSpacePirateSegment>> StartingAt { get; } =
+        FacedStarts(LeftSegments).Concat(FacedStarts(RightSegments)).ToDictionary();
+
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<NinjaSpacePirateSegment> StartingWith(NinjaSpacePirateSegment segment) => StartingAt[segment];
+
+    /// <summary>The segments a ninja plays facing one way.</summary>
+    private sealed record FacedSegments(
+        P ClawAttack, P SpinJump, P SpinJumpSpinning, P Active, P ActiveStance, P Flinch, P DivekickJump, P DivekickJumpFlash,
+        P DivekickDive, P WalkToPost, P RunningToPost, P AwaitingSamus, P LookingAround, P Land, P LandReady, P Kick);
+
+    /// <summary>
+    /// The beats of <paramref name="segments"/>, the ninja facing as <paramref name="side"/> does: its claw attack throws
+    /// twice, the second throw as <paramref name="secondThrow"/> plays it, and its landing turns to face as
+    /// <paramref name="opposite"/> does.
+    /// </summary>
+    private static Dictionary<P, AnimationBeat<EnemyFrameId, NinjaSpacePirateCue>[]> FacedBeats(NinjaSpacePirateSide side,
+        NinjaSpacePirateSide opposite, FacedSegments segments,
+        Func<NinjaSpacePirateClawPoses, Offset16<RoomPixels>, AnimationBeat<EnemyFrameId, NinjaSpacePirateCue>[]> secondThrow) => new()
     {
-        [P.ClawAttackLeft] =
+        [segments.ClawAttack] =
         [
-            Cue(new NinjaSpacePirateCue.SetFunction(Function: NinjaSpacePirateFunction.NoOperation)),
-            Show(0, 5),
-            Show(1, 5),
-            Show(2, 5),
-            Show(3, 5),
-            Show(4, 5),
-            Show(5, 2),
-            Cue(new NinjaSpacePirateCue.ThrowClaw(Throw: HorizontalDirection.Left, Offset: -32, OffsetY: -8)),
-            Cue(new NinjaSpacePirateCue.PlaySound(Sound: NinjaSpacePirateSoundDefinitions.Attack)),
-            Show(6, 2),
-            Show(7, 2),
-            Show(8, 2),
-            Show(0, 5),
-            Show(1, 5),
-            Show(2, 5),
-            Show(3, 5),
-            Show(4, 5),
-            Show(5, 2),
-            Cue(new NinjaSpacePirateCue.ThrowClaw(Throw: HorizontalDirection.Left, Offset: -16, OffsetY: 8)),
-            Cue(new NinjaSpacePirateCue.PlaySound(Sound: NinjaSpacePirateSoundDefinitions.Attack)),
-            Show(6, 2),
-            Show(7, 2),
-            Show(8, 2),
-            GoTo(P.ActiveFacingLeft),
+            Cue(new NinjaSpacePirateCue.Begin(NinjaSpacePirateAction.StandingStill)),
+            .. ClawThrow(side.Claw, side.Ahead(HighThrow)),
+            .. secondThrow(side.Claw, side.Ahead(LowThrow)),
         ],
-        [P.SpinJumpLeft] =
+        [segments.SpinJump] =
         [
-            Cue(new NinjaSpacePirateCue.SetFunction(Function: NinjaSpacePirateFunction.NoOperation)),
-            Show(0, 5),
-            Show(1, 5),
-            Show(2, 5),
-            Show(3, 5),
-            Show(4, 5),
-            Show(5, 2),
-            Cue(new NinjaSpacePirateCue.ThrowClaw(Throw: HorizontalDirection.Left, Offset: -32, OffsetY: -8)),
-            Cue(new NinjaSpacePirateCue.PlaySound(Sound: NinjaSpacePirateSoundDefinitions.Attack)),
-            Show(6, 2),
-            Show(7, 2),
-            Show(8, 2),
-            Cue(new NinjaSpacePirateCue.Command(K.ResetSpeed)),
-            Cue(new NinjaSpacePirateCue.SetFunction(Function: NinjaSpacePirateFunction.NoOperation)),
-            Show(0, 8),
-            Cue(new NinjaSpacePirateCue.SetFunction(Function: NinjaSpacePirateFunction.SpinJumpLeftRising)),
-            FallInto(P.SpinJumpLeftLoop),
+            Cue(new NinjaSpacePirateCue.Begin(NinjaSpacePirateAction.StandingStill)),
+            .. ClawThrow(side.Claw, side.Ahead(HighThrow)),
+            Cue(new NinjaSpacePirateCue.Signal(K.ResetSpinSpeed)),
+            Cue(new NinjaSpacePirateCue.Begin(NinjaSpacePirateAction.StandingStill)),
+            Show(side.Claw.Crouch, 8),
+            Cue(new NinjaSpacePirateCue.BeginHeading(NinjaSpacePirateAction.SpinJumpRising, side.Facing)),
         ],
-        [P.SpinJumpLeftLoop] =
+        [segments.SpinJumpSpinning] =
         [
             Cue(new NinjaSpacePirateCue.PlaySound(Sound: NinjaSpacePirateSoundDefinitions.SpinJump)),
-            Show(17, 1),
-            Show(18, 1),
-            Show(19, 1),
-            Show(20, 1),
-            Show(21, 1),
-            Show(22, 1),
-            Show(23, 1),
-            Show(24, 1),
-            GoTo(P.SpinJumpLeftLoop),
+            .. Beats.Steady(SpinningPoseUpdates, side.Spinning),
         ],
-        [P.ActiveFacingLeft] =
+        [segments.Active] =
         [
-            Cue(new NinjaSpacePirateCue.SetFunction(Function: NinjaSpacePirateFunction.Active)),
-            FallInto(P.ActiveFacingLeftLoop),
+            Cue(new NinjaSpacePirateCue.Begin(NinjaSpacePirateAction.Active)),
         ],
-        [P.ActiveFacingLeftLoop] =
+        [segments.ActiveStance] =
         [
-            Show(49, 10),
-            Show(50, 10),
-            Show(51, 10),
-            Show(50, 10),
-            Cue(new NinjaSpacePirateCue.SetFunction(Function: NinjaSpacePirateFunction.NoOperation)),
-            Cue(new NinjaSpacePirateCue.Command(K.StartActive)),
-            GoTo(P.ActiveFacingLeftLoop),
+            .. Ready(side),
+            Cue(new NinjaSpacePirateCue.Begin(NinjaSpacePirateAction.StandingStill)),
+            Cue(new NinjaSpacePirateCue.Signal(K.StartActive)),
         ],
-        [P.FlinchFacingLeft] =
+        [segments.Flinch] =
         [
-            Cue(new NinjaSpacePirateCue.SetFunction(Function: NinjaSpacePirateFunction.NoOperation)),
-            Show(55, 16),
-            GoTo(P.ActiveFacingLeft),
+            Cue(new NinjaSpacePirateCue.Begin(NinjaSpacePirateAction.StandingStill)),
+            Show(side.Flinch, 16),
         ],
-        [P.DivekickLeftJump] =
+        [segments.DivekickJump] =
         [
-            Cue(new NinjaSpacePirateCue.SetFunction(Function: NinjaSpacePirateFunction.NoOperation)),
-            Show(65, 8),
-            Cue(new NinjaSpacePirateCue.Command(K.StartLeftDivekick)),
-            Cue(new NinjaSpacePirateCue.SetFunction(Function: NinjaSpacePirateFunction.DivekickLeftJump)),
-            FallInto(P.DivekickLeftJumpLoop),
+            Cue(new NinjaSpacePirateCue.Begin(NinjaSpacePirateAction.StandingStill)),
+            Show(side.LeapCrouch, 8),
+            Cue(new NinjaSpacePirateCue.Signal(K.StartDivekick)),
+            Cue(new NinjaSpacePirateCue.BeginHeading(NinjaSpacePirateAction.DivekickJump, side.Facing)),
         ],
-        [P.DivekickLeftJumpLoop] =
+        [segments.DivekickJumpFlash] =
         [
-            Cue(new NinjaSpacePirateCue.SetPalette(Palette: SnesObjPalettes.Palette(1))),
-            Show(57, 4),
-            Cue(new NinjaSpacePirateCue.SetPalette(Palette: SnesObjPalettes.Palette(7))),
-            Show(57, 4),
-            GoTo(P.DivekickLeftJumpLoop),
+            Cue(new NinjaSpacePirateCue.SetShading(NinjaSpacePirateShades.Stance)),
+            Show(side.TuckedJump, 4),
+            Cue(new NinjaSpacePirateCue.SetShading(NinjaSpacePirateShades.GoldWallFlash)),
+            Show(side.TuckedJump, 4),
         ],
-        [P.DivekickLeftDive] =
+        [segments.DivekickDive] =
         [
-            Cue(new NinjaSpacePirateCue.SetPalette(Palette: SnesObjPalettes.Palette(7))),
-            Cue(new NinjaSpacePirateCue.SetFunction(Function: NinjaSpacePirateFunction.DivekickLeftDive)),
+            Cue(new NinjaSpacePirateCue.SetShading(NinjaSpacePirateShades.GoldWallFlash)),
+            Cue(new NinjaSpacePirateCue.BeginHeading(NinjaSpacePirateAction.DivekickDive, side.Facing)),
             Cue(new NinjaSpacePirateCue.PlaySound(Sound: NinjaSpacePirateSoundDefinitions.Attack)),
-            Show(58, 1),
-            Hold,
+            Hold(side.DiveKick),
         ],
-        [P.WalkToLeftPost] =
+        [segments.WalkToPost] =
         [
-            Cue(new NinjaSpacePirateCue.SetFunction(Function: NinjaSpacePirateFunction.DivekickLeftWalkToPost)),
-            FallInto(P.WalkToLeftPostLoop),
+            Cue(new NinjaSpacePirateCue.BeginHeading(NinjaSpacePirateAction.DivekickWalkToPost, side.Facing)),
         ],
-        [P.WalkToLeftPostLoop] =
+        [segments.RunningToPost] = Beats.Steady(RunningPoseUpdates, side.Running),
+        [segments.AwaitingSamus] =
         [
-            Show(33, 5),
-            Show(34, 5),
-            Show(35, 5),
-            Show(36, 5),
-            Show(37, 5),
-            Show(38, 5),
-            Show(39, 5),
-            Show(40, 5),
-            GoTo(P.WalkToLeftPostLoop),
+            Cue(new NinjaSpacePirateCue.Begin(NinjaSpacePirateAction.AwaitingSamus)),
         ],
-        [P.InitialFacingLeft] =
+        [segments.LookingAround] =
         [
-            Cue(new NinjaSpacePirateCue.SetFunction(Function: NinjaSpacePirateFunction.Initial)),
-            FallInto(P.InitialFacingLeftLoop),
+            Show(side.LookingAtViewer, 32),
+            Show(side.Standing, 10),
+            Show(side.LookingAway, 32),
+            Show(side.Standing, 10),
+            Show(side.LookingAtViewer, 32),
         ],
-        [P.InitialFacingLeftLoop] =
+        [segments.Land] =
         [
-            Show(69, 32),
-            Show(70, 10),
-            Show(71, 32),
-            Show(70, 10),
-            Show(69, 32),
-            GoTo(P.InitialFacingLeftLoop),
+            Cue(new NinjaSpacePirateCue.SetShading(NinjaSpacePirateShades.Stance)),
+            Cue(new NinjaSpacePirateCue.Begin(NinjaSpacePirateAction.StandingStill)),
+            Show(side.Standing, 4),
+            Show(side.LookingAtViewer, 8),
+            Show(EnemyFrameId.NinjaPirateFacingViewer, 4),
+            Show(opposite.Standing, 4),
+            Cue(new NinjaSpacePirateCue.Begin(NinjaSpacePirateAction.ReadyToDivekick)),
         ],
-        [P.LandFacingLeft] =
+        [segments.LandReady] = Ready(opposite),
+        [segments.Kick] =
         [
-            Cue(new NinjaSpacePirateCue.SetPalette(Palette: SnesObjPalettes.Palette(1))),
-            Cue(new NinjaSpacePirateCue.SetFunction(Function: NinjaSpacePirateFunction.NoOperation)),
-            Show(70, 4),
-            Show(69, 8),
-            Show(75, 4),
-            Show(73, 4),
-            Cue(new NinjaSpacePirateCue.SetFunction(Function: NinjaSpacePirateFunction.ReadyToDivekick)),
-            FallInto(P.LandFacingLeftLoop),
-        ],
-        [P.LandFacingLeftLoop] =
-        [
-            Show(52, 10),
-            Show(53, 10),
-            Show(54, 10),
-            Show(53, 10),
-            GoTo(P.LandFacingLeftLoop),
-        ],
-        [P.KickFacingLeft] =
-        [
-            Cue(new NinjaSpacePirateCue.SetFunction(Function: NinjaSpacePirateFunction.NoOperation)),
-            Show(61, 4),
+            Cue(new NinjaSpacePirateCue.Begin(NinjaSpacePirateAction.StandingStill)),
+            Show(side.KickChambered, 4),
             Cue(new NinjaSpacePirateCue.PlaySound(Sound: NinjaSpacePirateSoundDefinitions.Attack)),
-            Show(67, 4),
-            Show(62, 32),
-            Show(67, 4),
-            GoTo(P.ActiveFacingLeft),
+            Show(side.KickExtending, 4),
+            Show(side.KickExtended, 32),
+            Show(side.KickExtending, 4),
         ],
-        [P.ClawAttackRight] =
-        [
-            Cue(new NinjaSpacePirateCue.SetFunction(Function: NinjaSpacePirateFunction.NoOperation)),
-            Show(9, 5),
-            Show(10, 5),
-            Show(11, 5),
-            Show(12, 5),
-            Show(13, 5),
-            Show(14, 2),
-            Cue(new NinjaSpacePirateCue.ThrowClaw(Throw: HorizontalDirection.Right, Offset: 32, OffsetY: -8)),
-            Cue(new NinjaSpacePirateCue.PlaySound(Sound: NinjaSpacePirateSoundDefinitions.Attack)),
-            Show(10, 2),
-            Show(15, 2),
-            Show(16, 2),
-            Show(9, 5),
-            Show(10, 5),
-            Show(11, 5),
-            Show(12, 5),
-            Show(13, 5),
-            Show(14, 2),
-            Cue(new NinjaSpacePirateCue.ThrowClaw(Throw: HorizontalDirection.Right, Offset: 16, OffsetY: 8)),
-            Show(10, 2),
-            Cue(new NinjaSpacePirateCue.PlaySound(Sound: NinjaSpacePirateSoundDefinitions.Attack)),
-            Show(15, 2),
-            Show(16, 2),
-            GoTo(P.ActiveFacingRight),
-        ],
-        [P.SpinJumpRight] =
-        [
-            Cue(new NinjaSpacePirateCue.SetFunction(Function: NinjaSpacePirateFunction.NoOperation)),
-            Show(9, 5),
-            Show(10, 5),
-            Show(11, 5),
-            Show(12, 5),
-            Show(13, 5),
-            Show(14, 2),
-            Cue(new NinjaSpacePirateCue.ThrowClaw(Throw: HorizontalDirection.Right, Offset: 32, OffsetY: -8)),
-            Cue(new NinjaSpacePirateCue.PlaySound(Sound: NinjaSpacePirateSoundDefinitions.Attack)),
-            Show(10, 2),
-            Show(15, 2),
-            Show(16, 2),
-            Cue(new NinjaSpacePirateCue.Command(K.ResetSpeed)),
-            Cue(new NinjaSpacePirateCue.SetFunction(Function: NinjaSpacePirateFunction.NoOperation)),
-            Show(9, 8),
-            Cue(new NinjaSpacePirateCue.SetFunction(Function: NinjaSpacePirateFunction.SpinJumpRightRising)),
-            FallInto(P.SpinJumpRightLoop),
-        ],
-        [P.SpinJumpRightLoop] =
-        [
-            Cue(new NinjaSpacePirateCue.PlaySound(Sound: NinjaSpacePirateSoundDefinitions.SpinJump)),
-            Show(25, 1),
-            Show(26, 1),
-            Show(27, 1),
-            Show(28, 1),
-            Show(29, 1),
-            Show(30, 1),
-            Show(31, 1),
-            Show(32, 1),
-            GoTo(P.SpinJumpRightLoop),
-        ],
-        [P.ActiveFacingRight] =
-        [
-            Cue(new NinjaSpacePirateCue.SetFunction(Function: NinjaSpacePirateFunction.Active)),
-            FallInto(P.ActiveFacingRightLoop),
-        ],
-        [P.ActiveFacingRightLoop] =
-        [
-            Show(52, 10),
-            Show(53, 10),
-            Show(54, 10),
-            Show(53, 10),
-            Cue(new NinjaSpacePirateCue.SetFunction(Function: NinjaSpacePirateFunction.NoOperation)),
-            Cue(new NinjaSpacePirateCue.Command(K.StartActive)),
-            GoTo(P.ActiveFacingRightLoop),
-        ],
-        [P.FlinchFacingRight] =
-        [
-            Cue(new NinjaSpacePirateCue.SetFunction(Function: NinjaSpacePirateFunction.NoOperation)),
-            Show(56, 16),
-            GoTo(P.ActiveFacingRight),
-        ],
-        [P.DivekickRightJump] =
-        [
-            Cue(new NinjaSpacePirateCue.SetFunction(Function: NinjaSpacePirateFunction.NoOperation)),
-            Show(66, 8),
-            Cue(new NinjaSpacePirateCue.Command(K.StartRightDivekick)),
-            Cue(new NinjaSpacePirateCue.SetFunction(Function: NinjaSpacePirateFunction.DivekickRightJump)),
-            FallInto(P.DivekickRightJumpLoop),
-        ],
-        [P.DivekickRightJumpLoop] =
-        [
-            Cue(new NinjaSpacePirateCue.SetPalette(Palette: SnesObjPalettes.Palette(1))),
-            Show(59, 4),
-            Cue(new NinjaSpacePirateCue.SetPalette(Palette: SnesObjPalettes.Palette(7))),
-            Show(59, 4),
-            GoTo(P.DivekickRightJumpLoop),
-        ],
-        [P.DivekickRightDive] =
-        [
-            Cue(new NinjaSpacePirateCue.SetPalette(Palette: SnesObjPalettes.Palette(7))),
-            Cue(new NinjaSpacePirateCue.SetFunction(Function: NinjaSpacePirateFunction.DivekickRightDive)),
-            Cue(new NinjaSpacePirateCue.PlaySound(Sound: NinjaSpacePirateSoundDefinitions.Attack)),
-            Show(60, 1),
-            Hold,
-        ],
-        [P.WalkToRightPost] =
-        [
-            Cue(new NinjaSpacePirateCue.SetFunction(Function: NinjaSpacePirateFunction.DivekickRightWalkToPost)),
-            FallInto(P.WalkToRightPostLoop),
-        ],
-        [P.WalkToRightPostLoop] =
-        [
-            Show(41, 5),
-            Show(42, 5),
-            Show(43, 5),
-            Show(44, 5),
-            Show(45, 5),
-            Show(46, 5),
-            Show(47, 5),
-            Show(48, 5),
-            GoTo(P.WalkToRightPostLoop),
-        ],
-        [P.InitialFacingRight] =
-        [
-            Cue(new NinjaSpacePirateCue.SetFunction(Function: NinjaSpacePirateFunction.Initial)),
-            FallInto(P.InitialFacingRightLoop),
-        ],
-        [P.InitialFacingRightLoop] =
-        [
-            Show(72, 32),
-            Show(73, 10),
-            Show(74, 32),
-            Show(73, 10),
-            Show(72, 32),
-            GoTo(P.InitialFacingRightLoop),
-        ],
-        [P.LandFacingRight] =
-        [
-            Cue(new NinjaSpacePirateCue.SetPalette(Palette: SnesObjPalettes.Palette(1))),
-            Cue(new NinjaSpacePirateCue.SetFunction(Function: NinjaSpacePirateFunction.NoOperation)),
-            Show(73, 4),
-            Show(72, 8),
-            Show(75, 4),
-            Show(70, 4),
-            Cue(new NinjaSpacePirateCue.SetFunction(Function: NinjaSpacePirateFunction.ReadyToDivekick)),
-            FallInto(P.LandFacingRightLoop),
-        ],
-        [P.LandFacingRightLoop] =
-        [
-            Show(49, 10),
-            Show(50, 10),
-            Show(51, 10),
-            Show(50, 10),
-            GoTo(P.LandFacingRightLoop),
-        ],
-        [P.KickFacingRight] =
-        [
-            Cue(new NinjaSpacePirateCue.SetFunction(Function: NinjaSpacePirateFunction.NoOperation)),
-            Show(63, 4),
-            Cue(new NinjaSpacePirateCue.PlaySound(Sound: NinjaSpacePirateSoundDefinitions.Attack)),
-            Show(68, 4),
-            Show(64, 32),
-            Show(68, 4),
-            GoTo(P.ActiveFacingRight),
-        ],
-    });
+    };
 
-    /// <summary>The spritemaps <paramref name="programs"/> show, in authored order with repeats.</summary>
-    internal static IEnumerable<ushort> Spritemaps(params NinjaSpacePirateProgram[] programs) =>
-        programs.SelectMany(program => Programs.Steps(program))
-            .OfType<AnimationProgramStep<P, NinjaSpacePirateFrame, NinjaSpacePirateCue>.ShowStep>()
-            .Select(step => NinjaSpacePirateFrameDefinitions.Spritemap(step.Frame));
+    /// <summary>The animations a ninja facing one way starts at its <paramref name="segments"/>.</summary>
+    private static Dictionary<P, Animation<P>> FacedStarts(FacedSegments segments) => new()
+    {
+        [segments.ClawAttack] = Active([segments.ClawAttack], segments.Active, segments.ActiveStance),
+        [segments.SpinJump] = Animation<P>.LeadingInto([Segments.Whole(segments.SpinJump)], [Segments.Whole(segments.SpinJumpSpinning)]),
+        [segments.Active] = Active([], segments.Active, segments.ActiveStance),
+        [segments.Flinch] = Active([segments.Flinch], segments.Active, segments.ActiveStance),
+        [segments.DivekickJump] = Animation<P>.LeadingInto([Segments.Whole(segments.DivekickJump)], [Segments.Whole(segments.DivekickJumpFlash)]),
+        [segments.DivekickDive] = new([Segments.Whole(segments.DivekickDive)], AnimationEnd.Holds),
+        [segments.WalkToPost] = Animation<P>.LeadingInto([Segments.Whole(segments.WalkToPost)], [Segments.Whole(segments.RunningToPost)]),
+        [segments.AwaitingSamus] = Animation<P>.LeadingInto([Segments.Whole(segments.AwaitingSamus)], [Segments.Whole(segments.LookingAround)]),
+        [segments.Land] = Animation<P>.LeadingInto([Segments.Whole(segments.Land)], [Segments.Whole(segments.LandReady)]),
+        [segments.Kick] = Active([segments.Kick], segments.Active, segments.ActiveStance),
+    };
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<NinjaSpacePirateProgram, NinjaSpacePirateFrame, NinjaSpacePirateCue> Show(int pose, int duration) => AnimationProgramStep<NinjaSpacePirateProgram, NinjaSpacePirateFrame, NinjaSpacePirateCue>.Show(new(pose), duration);
+    /// <summary>The ready stance <paramref name="side"/> shows, its feet close, apart, wide and apart again.</summary>
+    private static AnimationBeat<EnemyFrameId, NinjaSpacePirateCue>[] Ready(NinjaSpacePirateSide side) =>
+        Beats.Steady(ReadyPoseUpdates, side.ReadyFeetClose, side.ReadyFeetApart, side.ReadyFeetWide, side.ReadyFeetApart);
+
+    /// <summary>
+    /// Plays each of <paramref name="before"/> whole, then the active stance's entry, <paramref name="entry"/>, once and its
+    /// stance <paramref name="stance"/> for good (#2414).
+    /// </summary>
+    private static Animation<P> Active(IReadOnlyList<P> before, P entry, P stance) =>
+        Animation<P>.LeadingInto([.. before.Select(Segments.Whole), Segments.Whole(entry)], [Segments.Whole(stance)]);
+
+    /// <summary>
+    /// A claw throw on <paramref name="poses"/> (#2451): the wind-up, the claw thrown from <paramref name="offset"/> the way the
+    /// pirate faces with the attack sound, and the follow-through.
+    /// </summary>
+    private static AnimationBeat<EnemyFrameId, NinjaSpacePirateCue>[] ClawThrow(NinjaSpacePirateClawPoses poses, Offset16<RoomPixels> offset) =>
+    [
+        .. ClawWindUp(poses),
+        Cue(new NinjaSpacePirateCue.ThrowClaw(Throw: poses.Facing, Offset: offset)),
+        Cue(new NinjaSpacePirateCue.PlaySound(Sound: NinjaSpacePirateSoundDefinitions.Attack)),
+        Show(poses.ClawsReady, 2),
+        Show(poses.ClawsSweptDown, 2),
+        Show(poses.UprightClawsLowered, 2),
+    ];
+
+    /// <summary>
+    /// A claw throw as <see cref="ClawThrow"/> plays it, but with the attack sound a pose later, after the follow-through's
+    /// first pose (#2451): the right-facing claw attack's second throw sounds so.
+    /// </summary>
+    private static AnimationBeat<EnemyFrameId, NinjaSpacePirateCue>[] ClawThrowSoundingLate(NinjaSpacePirateClawPoses poses, Offset16<RoomPixels> offset) =>
+    [
+        .. ClawWindUp(poses),
+        Cue(new NinjaSpacePirateCue.ThrowClaw(Throw: poses.Facing, Offset: offset)),
+        Show(poses.ClawsReady, 2),
+        Cue(new NinjaSpacePirateCue.PlaySound(Sound: NinjaSpacePirateSoundDefinitions.Attack)),
+        Show(poses.ClawsSweptDown, 2),
+        Show(poses.UprightClawsLowered, 2),
+    ];
+
+    /// <summary>A claw throw's wind-up on <paramref name="poses"/>: crouching, then raising the claw overhead and swinging it forward.</summary>
+    private static AnimationBeat<EnemyFrameId, NinjaSpacePirateCue>[] ClawWindUp(NinjaSpacePirateClawPoses poses) =>
+    [
+        Show(poses.Crouch, 5),
+        Show(poses.ClawsReady, 5),
+        Show(poses.ClawDrawnBack, 5),
+        Show(poses.ClawRaisedHigh, 5),
+        Show(poses.ClawRaisedOverhead, 5),
+        Show(poses.ClawSwungForward, 2),
+    ];
+
+    /// <summary>Shows <paramref name="frame"/> for good: a still picture rests on it until its owner plays another.</summary>
+    private static AnimationBeat<EnemyFrameId, NinjaSpacePirateCue> Hold(EnemyFrameId frame) => new AnimationBeat<EnemyFrameId, NinjaSpacePirateCue>.HeldFrame(frame);
+
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, NinjaSpacePirateCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, NinjaSpacePirateCue>.Frame(frame, duration);
 
     /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<NinjaSpacePirateProgram, NinjaSpacePirateFrame, NinjaSpacePirateCue> Cue(NinjaSpacePirateCue cue) => AnimationProgramStep<NinjaSpacePirateProgram, NinjaSpacePirateFrame, NinjaSpacePirateCue>.Publish(cue);
-
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<NinjaSpacePirateProgram, NinjaSpacePirateFrame, NinjaSpacePirateCue> GoTo(NinjaSpacePirateProgram program) => AnimationProgramStep<NinjaSpacePirateProgram, NinjaSpacePirateFrame, NinjaSpacePirateCue>.GoTo(program);
-
-    /// <summary>Runs on into <paramref name="program"/>, authored next.</summary>
-    private static AnimationProgramStep<NinjaSpacePirateProgram, NinjaSpacePirateFrame, NinjaSpacePirateCue> FallInto(NinjaSpacePirateProgram program) => AnimationProgramStep<NinjaSpacePirateProgram, NinjaSpacePirateFrame, NinjaSpacePirateCue>.FallInto(program);
-
-    /// <summary>Holds the last frame, as the native sleep does.</summary>
-    private static AnimationProgramStep<NinjaSpacePirateProgram, NinjaSpacePirateFrame, NinjaSpacePirateCue> Hold => AnimationProgramStep<NinjaSpacePirateProgram, NinjaSpacePirateFrame, NinjaSpacePirateCue>.Hold;
-
+    private static AnimationBeat<EnemyFrameId, NinjaSpacePirateCue> Cue(NinjaSpacePirateCue cue) => new AnimationBeat<EnemyFrameId, NinjaSpacePirateCue>.Event(cue);
 }

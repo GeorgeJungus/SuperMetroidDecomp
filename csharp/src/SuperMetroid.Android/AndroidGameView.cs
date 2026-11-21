@@ -1,11 +1,10 @@
+using SuperMetroid.Core.Assets;
 using Android.Content;
 using Android.Graphics;
 using Android.Views;
 using SuperMetroid.Core.Frontend;
-using SuperMetroid.Core.Rendering;
 using System.Diagnostics;
-using SuperMetroid.Diagnostics.Android;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.Android.Diagnostics;
 
 namespace SuperMetroid.Android;
 
@@ -17,18 +16,18 @@ namespace SuperMetroid.Android;
 internal sealed class AndroidGameView : View
 {
     /// <summary>Reusable Android bitmap containing the latest software frame.</summary>
-    private readonly Bitmap bitmap = Bitmap.CreateBitmap(FrontendFrame.Width, FrontendFrame.Height,
+    private readonly Bitmap bitmap = Bitmap.CreateBitmap(SuperMetroid.Core.Spatial.ScreenGeometry.ScreenWidthPixels, SuperMetroid.Core.Spatial.ScreenGeometry.ScreenHeightPixels,
         Bitmap.Config.Argb8888 ?? throw new InvalidOperationException("Android has no ARGB_8888 bitmap configuration."));
     /// <summary>Nearest-neighbor paint preserving source game pixels.</summary>
     private readonly Paint pixels = new() { FilterBitmap = false, AntiAlias = false };
     /// <summary>Paint for diagnostic status and room text over the game viewport.</summary>
     private readonly Paint text = new() { Color = Color.White, TextSize = 24, AntiAlias = true };
     /// <summary>Reusable packed pixel buffer uploaded to the bitmap.</summary>
-    private readonly int[] argb = new int[FrontendFrame.Width * FrontendFrame.Height];
+    private readonly int[] argb = new int[SuperMetroid.Core.Spatial.ScreenGeometry.ScreenWidthPixels * SuperMetroid.Core.Spatial.ScreenGeometry.ScreenHeightPixels];
     /// <summary>Single-frame handoff that replaces stale presentation frames.</summary>
-    private readonly AndroidFrameMailbox frames = new(FrontendFrame.Width * FrontendFrame.Height, new AndroidFrameHandoffTrace());
+    private readonly AndroidFrameMailbox frames = new(SuperMetroid.Core.Spatial.ScreenGeometry.ScreenWidthPixels * SuperMetroid.Core.Spatial.ScreenGeometry.ScreenHeightPixels, new AndroidFrameHandoffTrace());
     /// <summary>Cached delegate used when the mailbox supplies a frame for upload.</summary>
-    private readonly Action<Rgba32[]> uploadFrame;
+    private readonly Action<RgbaPixel[]> uploadFrame;
     /// <summary>Current diagnostic status displayed inside the game viewport.</summary>
     private string status = "Starting game...";
     /// <summary>Current room label updated independently of the FPS display window.</summary>
@@ -78,7 +77,7 @@ internal sealed class AndroidGameView : View
     }
 
     /// <summary>Copies the newest game frame into the mailbox and requests a display redraw.</summary>
-    public void Publish(Rgba32[] frame, string description)
+    public void Publish(RgbaPixel[] frame, string description)
     {
         Volatile.Write(ref status, description);
         if (frames.Publish(frame))
@@ -101,7 +100,7 @@ internal sealed class AndroidGameView : View
         canvas.DrawColor(Color.Black);
         if (frames.Consume(uploadFrame))
             Interlocked.Increment(ref paintCount);
-        DisplayViewport viewport = DisplayViewport.IntegerPixels(DisplayViewport.ClientSize(Width, Height));
+        AndroidDisplayViewport viewport = AndroidDisplayViewport.IntegerPixels(AndroidDisplayViewport.ClientSize(Width, Height));
         int left = viewport.Offset.X, top = viewport.Offset.Y;
         int right = left + viewport.Size.X, bottom = top + viewport.Size.Y;
         if (viewport.Size.X != 0)
@@ -113,7 +112,7 @@ internal sealed class AndroidGameView : View
         canvas.Save();
         canvas.ClipRect(left, top, right, bottom);
         canvas.DrawText(Volatile.Read(ref status), left + 8, top + 28, text);
-        canvas.DrawText($"{Volatile.Read(ref roomIdentity)} | {Width}x{Height}; integer {viewport.Size.X / FrontendFrame.Width}x",
+        canvas.DrawText($"{Volatile.Read(ref roomIdentity)} | {Width}x{Height}; integer {viewport.Size.X / SuperMetroid.Core.Spatial.ScreenGeometry.ScreenWidthPixels}x",
             left + 8, top + 56, text);
         canvas.Restore();
         Interlocked.Add(ref drawTicks, Stopwatch.GetTimestamp() - drawStart);
@@ -123,15 +122,15 @@ internal sealed class AndroidGameView : View
     }
 
     /// <summary>Packs a software frame into Android ARGB pixels and updates the reusable bitmap.</summary>
-    private void UploadFrame(Rgba32[] frame)
+    private void UploadFrame(RgbaPixel[] frame)
     {
         long uploadStart = Stopwatch.GetTimestamp();
         for (int i = 0; i < frame.Length; i++)
         {
-            Rgba32 p = frame[i];
+            RgbaPixel p = frame[i];
             argb[i] = AndroidPixelPacking.Argb(p);
         }
-        bitmap.SetPixels(argb, 0, FrontendFrame.Width, 0, 0, FrontendFrame.Width, FrontendFrame.Height);
+        bitmap.SetPixels(argb, 0, SuperMetroid.Core.Spatial.ScreenGeometry.ScreenWidthPixels, 0, 0, SuperMetroid.Core.Spatial.ScreenGeometry.ScreenWidthPixels, SuperMetroid.Core.Spatial.ScreenGeometry.ScreenHeightPixels);
         Interlocked.Add(ref uploadTicks, Stopwatch.GetTimestamp() - uploadStart);
     }
 

@@ -1,102 +1,56 @@
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Frontend.Intro;
-using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Frontend.CeresCinematics;
+using SuperMetroid.Core.Frontend.CeresCinematics.Artwork;
+using SuperMetroid.Core.Frontend.Intro;
+using static SuperMetroid.Verification.Harness.RetailGameFixtureVerification;
 
 namespace SuperMetroid.Verification.Frontend.CeresCinematics;
 
-/// <summary>Checks the Ceres repeating explosion schedule against native countdown and actor playback.</summary>
+/// <summary>
+/// Checks the retail Ceres destruction around its explosion spawner's repeating blasts (#2489): the cinematic sprite
+/// oracle matches the spawner's animation to the cartridge's list and the repeating-explosions routine it installs, read
+/// with the countdown the fade-in seeds and without its departure stop; this confirms the scene those two readings assume.
+/// </summary>
 internal static class CeresSpawnerScheduleVerification
 {
-    /// <summary>Compares spawn events and timer reloads across reseeds and departure frames, including inactive boundaries.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Ceres spawner schedule")]
-    internal static void VerifyCeresSpawnerSchedule(ISnesAddressSpace rom)
+    /// <summary>
+    /// Runs the retail destruction and checks that its fade-in completes no later than the spawner's first repeating blast,
+    /// so the countdown the fade-in seeds is the one the stretch starts from, and that its gunship flies away only after the
+    /// spawner's last repeating blast, so the routine's departure stop never withholds one.
+    /// </summary>
+    internal static void VerifyCeresSpawnerSchedule()
     {
-        // C33B loads the repeat countdown seed; C4A8 reloads the period after a spawn.
-        AssertEqual((byte)0xa9, rom.ReadCartridgeByte(0x8bc33b), "native countdown seed opcode");
-        AssertEqual((byte)0xa9, rom.ReadCartridgeByte(0x8bc4a8), "native countdown reload opcode");
-        foreach (int reseedFrame in new[] { 1, 211, 273 })
-        foreach (int departure in new[] { 1, 209, 210, 222, 273, int.MaxValue })
+        var spawner = new CinematicActor<CeresAnimation, CinematicSpritePose, CeresExplosionSpawnerCue>(new(0, 0),
+            CeresShades.Drawn(CeresSpriteColouring.Explosions), CeresAnimations.ExplosionSpawner, CeresExplosionDefinitions.SpawnerActor.Animation);
+        var repeatingUpdates = new List<int>();
+        for (int update = 1; spawner.IsActive; update++)
         {
-            var native = new IntroDiscoverySprite(new(0, 0), 0, CinematicSpriteProgram.CeresExplosionSpawner);
-            ushort countdown = 0;
-            NativeCountdown actualCountdown = NativeCountdown.Start(0);
-            bool disabled = false;
-            for (int frame = 1; frame <= 300; frame++)
+            spawner.Step(cue =>
             {
-                if (frame == reseedFrame)
-                {
-                    countdown = CartridgeImportSource.Require(rom).ReadCartridgeWord(0x8bc33c);
-                    actualCountdown = NativeCountdown.Start(CeresExplosionDefinitions.RepeatingCountdownSeed);
-                }
-                CeresExplosionSpawnEvents expected = default;
-                if (native.IsActive && native.ListPreInstruction == CinematicSpritePreInstruction.CeresExplosionSpawnerRepeating && !disabled)
-                {
-                    if (frame >= departure) disabled = true;
-                    else
-                    {
-                        countdown = NativeWordCounter.Decrement(countdown).Value;
-                        if ((short)countdown <= 0)
-                        {
-                            expected = expected with { Repeating = true };
-                            countdown = CartridgeImportSource.Require(rom).ReadCartridgeWord(0x8bc4a9);
-                        }
-                    }
-                }
-                // The spawner's typed program (#641), which the cinematic sprite oracle matches to $8B:CE35.
-                native.Step(cue =>
-                {
-                    expected = cue switch
-                    {
-                        CinematicSpriteCueKind.SpawnInitialExplosionWave => expected with { Initial = true },
-                        CinematicSpriteCueKind.SpawnFinalExplosionWave => expected with { Final = true },
-                        CinematicSpriteCueKind.SetPreInstruction or
-                            CinematicSpriteCueKind.EndZebesExplosion or
-                            CinematicSpriteCueKind.ExplosionFinale or
-                            CinematicSpriteCueKind.FadeExplosionPalette or
-                            CinematicSpriteCueKind.FadeInZebesText or
-                            CinematicSpriteCueKind.FadeOutZebesText or
-                            CinematicSpriteCueKind.GreyOut or
-                            CinematicSpriteCueKind.Launch or
-                            CinematicSpriteCueKind.LaunchHead or
-                            CinematicSpriteCueKind.PrepareHead or
-                            CinematicSpriteCueKind.Shoot or
-                            CinematicSpriteCueKind.SpawnClearTime or
-                            CinematicSpriteCueKind.SpawnColon or
-                            CinematicSpriteCueKind.SpawnCompletedText or
-                            CinematicSpriteCueKind.SpawnExplosionSilhouette or
-                            CinematicSpriteCueKind.SpawnHoursTens or
-                            CinematicSpriteCueKind.SpawnHoursUnits or
-                            CinematicSpriteCueKind.SpawnJapaneseZebesTextIfNeeded or
-                            CinematicSpriteCueKind.SpawnMinutesTens or
-                            CinematicSpriteCueKind.SpawnMinutesUnits or
-                            CinematicSpriteCueKind.SpawnParticles or
-                            CinematicSpriteCueKind.SpawnRinkas0And1 or
-                            CinematicSpriteCueKind.SpawnRinkas2And3 or
-                            CinematicSpriteCueKind.SpawnSuitedJump or
-                            CinematicSpriteCueKind.SpawnSuitlessJump or
-                            CinematicSpriteCueKind.StartFlyingToZebes or
-                            CinematicSpriteCueKind.StartIntroPage2 or
-                            CinematicSpriteCueKind.StartIntroPage3 or
-                            CinematicSpriteCueKind.StartIntroPage4 or
-                            CinematicSpriteCueKind.StartIntroPage5 or
-                            CinematicSpriteCueKind.StartRinkaMoving or
-                            CinematicSpriteCueKind.StartZebesExplosion or
-                            CinematicSpriteCueKind.TransitionToCredits => throw new InvalidOperationException($"The Ceres explosion spawner program publishes no {cue} cue."),
-                        _ => throw new InvalidOperationException($"The Ceres explosion spawner program publishes no {cue} cue."),
-                    };
-                });
-                AssertEqual(expected, CeresExplosionDefinitions.EventsAtFrame(frame, frame < departure, ref actualCountdown),
-                    $"native spawner events at frame{frame}, reset{reseedFrame}, departure{departure}");
-                AssertEqual(countdown, actualCountdown.RawValue, "native repeat countdown including late fade reset");
-            }
-            AssertEqual(false, native.IsActive, "native spawner terminates");
+                if (cue == CeresExplosionSpawnerCue.SpawnRepeatingBlast)
+                    repeatingUpdates.Add(update);
+            });
         }
-        foreach (int outside in new[] { int.MinValue, -1, 0, 301, int.MaxValue })
+        AssertEqual(CeresExplosionDefinitions.RepeatingBlastPlaces.Count, repeatingUpdates.Count, "the spawner spawns one repeating blast per place");
+
+        var audio = AudioQueues.Standalone();
+        CeresDestructionCinematicState state = CreateRetailDestructionFixture(audio);
+        int? fadeInCompleted = null;
+        int? departed = null;
+        // The spawner's first update is the scene's setup, the update after its opening waits.
+        for (int step = 1; step < 5000 && !state.Finished && departed is null; step++)
         {
-            NativeCountdown untouched = NativeCountdown.Start(123);
-            AssertEqual(default(CeresExplosionSpawnEvents), CeresExplosionDefinitions.EventsAtFrame(outside, true, ref untouched), "outside finite spawner lifetime");
-            AssertEqual((ushort)123, untouched.RawValue, "inactive countdown is untouched");
+            CeresDestructionPhase before = state.Phase;
+            state.Step();
+            audio.AdvanceFrame(default);
+            int spawnerUpdate = step - CeresDestructionSceneDefinitions.InitialFrameWaits;
+            if (before == CeresDestructionPhase.FadeInAndDrift && state.Phase == CeresDestructionPhase.ApproachExplosion)
+                fadeInCompleted = spawnerUpdate;
+            if (state.Phase == CeresDestructionPhase.FlyingAwayFromExplosion)
+                departed = spawnerUpdate;
         }
+        AssertTrue(fadeInCompleted is { } faded && faded <= repeatingUpdates[0],
+            $"the fade-in completes on spawner update {fadeInCompleted}, no later than the first repeating blast's {repeatingUpdates[0]}");
+        AssertTrue(departed is { } left && left > repeatingUpdates[^1],
+            $"the gunship flies away on spawner update {departed}, after the last repeating blast's {repeatingUpdates[^1]}");
     }
 }

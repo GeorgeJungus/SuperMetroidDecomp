@@ -1,5 +1,3 @@
-using SuperMetroid.Core.Bosses.MotherBrain;
-using SuperMetroid.Core.Enemies.Corpses;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Enemies;
 
@@ -9,24 +7,22 @@ namespace SuperMetroid.Core.World;
 [RoomLifetime]
 internal sealed record EnemyDrawListDependencies
 {
-    /// <summary>Dead torizo behavior.</summary>
-    public required DeadTorizoBehavior DeadTorizoBehavior { get; init; }
+    /// <summary>The encounters' sprites drawn after every queued enemy, in their order (#2571).</summary>
+    public required IReadOnlyList<IEnemyLateDraw> LateDraws { get; init; }
 
-    /// <summary>Frame context.</summary>
+    /// <summary>The enemy pass's frame counter, which times an enemy's hit flash.</summary>
     public required EnemyFrameContext FrameContext { get; init; }
 
-    /// <summary>Instructions.</summary>
-    public required EnemyInstructionInterpreter Instructions { get; init; }
+    /// <summary>The shared enemy animation.</summary>
+    public required EnemyAnimationPlayer AnimationPlayer { get; init; }
 
-    /// <summary>Mother brain behavior.</summary>
-    public required MotherBrainBehavior MotherBrainBehavior { get; init; }
 
-    /// <summary>Presentation.</summary>
+    /// <summary>How the room's enemies look, which shows each enemy's frame.</summary>
     public required EnemyPresentation Presentation { get; init; }
 
-    /// <summary>Room.</summary>
+    /// <summary>The room's enemy artwork, which every enemy frame is drawn from.</summary>
     public required EnemyRoomBinding Room { get; init; }
 
-    /// <summary>Slot table.</summary>
-    public required EnemySlotTable SlotTable { get; init; }
+    /// <summary>Told of each enemy the draw pass draws, which a Puyo's later ceiling strike reads.</summary>
+    public required PuyoCeilingTurnFromLastDraw PuyoCeilingTurn { get; init; }
 }

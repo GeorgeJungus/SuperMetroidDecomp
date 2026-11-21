@@ -1,66 +1,68 @@
 using SuperMetroid.Verification.Frontend.Intro;
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Frontend.CeresCinematics;
 namespace SuperMetroid.Verification.Frontend.CeresCinematics;
 using SuperMetroid.Verification.Enemies;
 using SuperMetroid.Core.Frontend.Intro;
+using SuperMetroid.AssetExtraction.Frontend.CeresCinematics.Artwork;
 
 /// <summary>Checks the three Ceres destruction startup actors against their spawn operands and native definitions.</summary>
 internal static class CeresInitialActorMetadataVerification
 {
-    /// <summary>Compares asteroid motion and vortex stationary metadata, including callback selection and invalid actor indices.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Ceres initial actor metadata")]
+    /// <summary>The bank of the destruction's actor definitions, which these checks read.</summary>
+    private const int ActorBank = 0x8b0000;
+
+    /// <summary>Compares asteroid motion and vortex stationary metadata, including callback selection and undefined roles.</summary>
     internal static void VerifyCeresInitialActorMetadata(ISnesAddressSpace retail)
     {
-        for (int index = 0; index < CeresDestructionActorDefinitions.InitialActorCount; index++)
+        // The destruction's setup spawns its actors with these spawn instructions, in spawn order.
+        int[] spawnOperands = [0x8bc27d, 0x8bc283, 0x8bc28e];
+        AssertEqual(spawnOperands.Length, CeresDestructionActorDefinitions.DestructionSpawnOrder.Count, "one spawn instruction per actor");
+        for (int index = 0; index < spawnOperands.Length; index++)
         {
-            CeresDestructionActorDefinition actor =
-                CeresDestructionActorDefinitions.InitialActor(index);
-            int[] spawnOperands = [0x8bc27d, 0x8bc283, 0x8bc28e];
+            CeresDestructionActorRole role = CeresDestructionActorDefinitions.DestructionSpawnOrder[index];
+            CeresDestructionActorDefinition actor = CeresDestructionActors.InitialActor(role);
             AssertEqual((byte)0xa0, retail.ReadCartridgeByte(spawnOperands[index] - 1), "native destruction spawn LDY");
             // The spawn operand names the native definition this compiled actor must match.
-            VerifyActor(retail, CartridgeImportSource.Require(retail).ReadCartridgeWord(spawnOperands[index]), actor,
-                preservesDefinitionCallback: index != 2, $"initial destruction actor {index}");
-            AssertEqual((ushort)0, actor.SlideAcceleration, "destruction actor has no slide acceleration");
-            AssertEqual((ushort)0, actor.SlidePreInstruction.NativeAddress, "destruction actor has no slide callback");
+            VerifyActor(retail, retail.ReadCartridgeWord(spawnOperands[index]), actor, role,
+                preservesDefinitionCallback: role != CeresDestructionActorRole.Vortex, $"destruction {role}");
+            AssertTrue(actor.SlideAcceleration is null, "destruction actor does not slide");
             AssertEqual(false, actor.CompletesScene, "destruction actor does not own Zebes completion");
         }
-        Suite(nameof(VerifyWrappedActor), () => VerifyWrappedActor(retail, CeresDestructionActorDefinitions.InitialActor(0), new WrappedActorRomFields(0x8bbf23, 0x8bbf29, 0x8bbf2f, 0x8bbf3a, 0x8bbf46), "destruction large asteroids"));
-        Suite(nameof(VerifyWrappedActor), () => VerifyWrappedActor(retail, CeresDestructionActorDefinitions.InitialActor(1), new WrappedActorRomFields(0x8bbf77, 0x8bbf7d, 0x8bbf83, 0x8bbf8e, 0x8bbf9a), "destruction small asteroids"));
+        Suite(nameof(VerifyWrappedActor), () => VerifyWrappedActor(retail, CeresDestructionActors.InitialActor(CeresDestructionActorRole.LargeAsteroids), new WrappedActorRomFields(0x8bbf23, 0x8bbf29, 0x8bbf2f, 0x8bbf3a, 0x8bbf46), "destruction large asteroids"));
+        Suite(nameof(VerifyWrappedActor), () => VerifyWrappedActor(retail, CeresDestructionActors.InitialActor(CeresDestructionActorRole.SmallAsteroids), new WrappedActorRomFields(0x8bbf77, 0x8bbf7d, 0x8bbf83, 0x8bbf8e, 0x8bbf9a), "destruction small asteroids"));
         CeresDestructionActorDefinition vortex =
-            CeresDestructionActorDefinitions.InitialActor(2);
-        AssertEqual(CartridgeImportSource.Require(retail).ReadCartridgeWord(0x8bbfa6), vortex.Position.X, "destruction vortex X");
-        AssertEqual(CartridgeImportSource.Require(retail).ReadCartridgeWord(0x8bbfba), vortex.Position.Y, "destruction vortex Y");
-        AssertEqual(CartridgeImportSource.Require(retail).ReadCartridgeWord(0x8bbfc0), vortex.Attributes,
+            CeresDestructionActors.InitialActor(CeresDestructionActorRole.Vortex);
+        PaletteRowWords.AssertSelectsOnlyPaletteRow(retail.ReadCartridgeWord(0x8bbfc0), CeresSheetInks.SpriteSet(vortex.Colouring),
             "destruction vortex attributes");
-        AssertEqual(CartridgeImportSource.Require(retail).ReadCartridgeWord(0x8bbfac), vortex.ActivePreInstruction.NativeAddress,
-            "destruction vortex no-op callback override");
+        AssertEqual(retail.ReadCartridgeWord(0x8bbfac), CinematicActorNativeMotions.CeresDestruction[CeresDestructionActorRole.Vortex],
+            "destruction vortex routine override: it holds still");
 
         AssertEqual((byte)0xa9, retail.ReadCartridgeByte(0x8bc292), "stationary vortex parameter opcode");
-        AssertEqual((ushort)0, CartridgeImportSource.Require(retail).ReadCartridgeWord(0x8bc293), "stationary vortex parameter zero");
-        AssertEqual((byte)0x60, retail.ReadCartridgeByte(0x8b0000 | vortex.ActivePreInstruction.NativeAddress), "stationary vortex RTS");
-        AssertEqual(0, vortex.HorizontalDelta, "stationary vortex has no displacement");
-        AssertEqual(false, vortex.WrapX, "stationary vortex has no wrap operation");
-        foreach (int index in new[] { int.MinValue, -1, 3, int.MaxValue })
+        AssertEqual((ushort)0, retail.ReadCartridgeWord(0x8bc293), "stationary vortex parameter zero");
+        AssertEqual((byte)0x60, retail.ReadCartridgeByte(0x8b0000 | CinematicActorNativeMotions.CeresDestruction[CeresDestructionActorRole.Vortex]), "stationary vortex RTS");
+        AssertEqual(SignedSixteenSixteen.Zero, vortex.HorizontalDelta, "stationary vortex has no displacement");
+        AssertEqual(false, vortex.DriftsRoundLoop, "stationary vortex does not drift round the loop");
+        foreach (int undefined in new[] { int.MinValue, -1, Enum.GetValues<CeresDestructionActorRole>().Length, int.MaxValue })
             AssertThrows<ArgumentOutOfRangeException>(
-                () => CeresDestructionActorDefinitions.InitialActor(index), "destruction actor invalid index");
+                () => CeresDestructionActors.InitialActor((CeresDestructionActorRole)undefined), "destruction actor undefined role");
 
         static void VerifyActor(
             ISnesAddressSpace source,
             ushort definitionPointer,
             CeresDestructionActorDefinition actor,
+            CeresDestructionActorRole role,
             bool preservesDefinitionCallback,
             string name)
         {
-            int address = CeresDestructionActorDefinitions.NativeBank | definitionPointer;
+            int address = ActorBank | definitionPointer;
             // The asteroid initializers keep the definition's pre-instruction; only the
             // vortex's parameter-zero initializer replaces it with the no-op override.
             if (preservesDefinitionCallback)
-                AssertEqual(CartridgeImportSource.Require(source).ReadCartridgeWord((address + 2)), actor.ActivePreInstruction.NativeAddress,
-                    $"{name} initializer preserves definition pre-instruction");
-            AssertEqual(CartridgeImportSource.Require(source).ReadCartridgeWord((address + 4)), CinematicSpriteNativeListAddresses.Entry(actor.Program),
+                AssertEqual(source.ReadCartridgeWord((address + 2)), CinematicActorNativeMotions.CeresDestruction[role],
+                    $"{name} initializer preserves the definition's routine, the role's drift");
+            AssertEqual(source.ReadCartridgeWord((address + 4)), CinematicSpriteNativeListAddresses.Start(actor.Animation),
                 $"{name} instruction list");
         }
 
@@ -70,14 +72,12 @@ internal static class CeresInitialActorMetadataVerification
             WrappedActorRomFields fields,
             string name)
         {
-            AssertEqual(CartridgeImportSource.Require(source).ReadCartridgeWord(fields.XWord), actor.Position.X, $"{name} X");
-            AssertEqual(CartridgeImportSource.Require(source).ReadCartridgeWord(fields.YWord), actor.Position.Y, $"{name} Y");
-            AssertEqual(CartridgeImportSource.Require(source).ReadCartridgeWord(fields.AttributeWord), actor.Attributes,
+            PaletteRowWords.AssertSelectsOnlyPaletteRow(source.ReadCartridgeWord(fields.AttributeWord), CeresSheetInks.SpriteSet(actor.Colouring),
                 $"{name} attributes");
-            AssertEqual(CartridgeImportSource.Require(source).ReadCartridgeWord(fields.DeltaWord), unchecked((ushort)actor.HorizontalDelta),
+            AssertEqual(source.ReadCartridgeWord(fields.DeltaWord), actor.HorizontalDelta.Fraction,
                 $"{name} speed");
-            AssertEqual((ushort)0x01ff, CartridgeImportSource.Require(source).ReadCartridgeWord(fields.MaskWord), $"{name} wrap mask");
-            AssertTrue(actor.WrapX, $"{name} uses 512-pixel wrapping motion");
+            AssertEqual((ushort)0x01ff, source.ReadCartridgeWord(fields.MaskWord), $"{name} wrap mask");
+            AssertTrue(actor.DriftsRoundLoop, $"{name} drifts round the Ceres scenes' loop");
         }
     }
 

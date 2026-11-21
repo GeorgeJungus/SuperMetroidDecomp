@@ -1,33 +1,42 @@
+using SuperMetroid.TestSupport.MovieReplay;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Hardware.ImportedSpritemapsVerification;
 using SuperMetroid.Core.Bosses.Ridley;
 using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Bosses;
 using SuperMetroid.Core.Bosses.Ridley.Artwork;
 using SuperMetroid.Core.Enemies.Drawing;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Rendering;
-using SuperMetroid.TestSupport.VerificationOracles;
 using SuperMetroid.Core.World;
+using SuperMetroid.Verification.Harness;
 
 namespace SuperMetroid.Verification.Bosses.Ridley;
 
 /// <summary>Checks installed Ridley wing and tail sprites against native OAM without runtime ROM reads.</summary>
 internal static class RidleySupplementalArtworkVerification
 {
+    /// <summary>
+    /// The palette bits Ridley's initialization stores as his spritemap palette index, which his wings' and tail's draws
+    /// take: his own row, for Ceres and Norfair alike.
+    /// </summary>
+    private const ushort RidleySpritemapPaletteBits = 0x0E00;
+
     /// <summary>Compares all wing phases and tail directions with native selectors and rendered OAM.</summary>
     internal static void VerifyInstalledRidleySupplementalArtwork(
-        SuperMetroidAddressSpace rom, InstalledEnemyArtwork stock)
+        CartridgeImportAddressSpace rom, ImportEnemyArtwork stock)
     {
-        AssertEqual(20, RidleySupplementalVisualDefinitions.WingPointerCount,
+        AssertEqual(20, RidleySupplementalVisualDefinitionsConstants.WingPointerCount,
             "Ridley wing table retains twenty animation selections");
-        AssertEqual(16, RidleySupplementalVisualDefinitions.TailTipPointerCount,
+        AssertEqual(16, RidleySupplementalVisualDefinitionsConstants.TailTipPointerCount,
             "Ridley tail tip retains sixteen direction selections");
-        for (int index = 0; index < RidleySupplementalVisualDefinitions.WingPointerCount;
+        for (int index = 0; index < RidleySupplementalVisualDefinitionsConstants.WingPointerCount;
              index++)
         {
-            ushort native = CartridgeImportSource.Require(rom).ReadCartridgeWord((EnemyRomTablePointers.Ceres.WingSpritemapPointers + index * 2));
-            AssertEqual(native, RidleySupplementalVisualDefinitions.WingFrameAt(index),
+            ushort native = rom.ReadCartridgeWord((EnemyRomTablePointers.Ceres.WingSpritemapPointers + index * 2));
+            AssertEqual(native, RidleySupplementalVisualDefinitionsConstants.WingFrameAt(index),
                 $"Ridley wing animation table entry {index} matches the pinned ROM");
 
             RidleyFacing facing = index < 10 ? RidleyFacing.Left : RidleyFacing.Right;
@@ -35,71 +44,81 @@ internal static class RidleySupplementalArtworkVerification
             OamBuffer actual = DrawInstalledRidleySupplement(
                 stock, facing, wingFrame, tailDirection: null);
             var expected = new OamBuffer();
-            DrawImportedEnemySpritemap(rom, expected, new NativeEnemySpritemapDraw { Bank = RidleySupplementalVisualDefinitions.Bank, Pointer = native, Origin = new(200, 100), PaletteBits = 0x0200, BaseTileIndex = 0, ClipVerticalWrap = true, OriginYIsOnScreen = true });
+            DrawImportedEnemySpritemap(rom, expected, new NativeEnemySpritemapDraw { Bank = RidleySupplementalVisualDefinitionsConstants.Bank, Pointer = native, Origin = new(200, 100), PaletteBits = RidleySpritemapPaletteBits, BaseTileIndex = 0, ClipVerticalWrap = true, OriginYIsOnScreen = true });
             AssertRidleySupplementOam(expected, actual,
                 $"Ridley wing selection {index} uses installed OAM without table or frame reads");
         }
 
         for (int direction = 0;
-             direction < RidleySupplementalVisualDefinitions.TailTipPointerCount;
+             direction < RidleySupplementalVisualDefinitionsConstants.TailTipPointerCount;
              direction++)
         {
-            ushort nativeTip = CartridgeImportSource.Require(rom).ReadCartridgeWord((EnemyRomTablePointers.Ceres.TailTipSpritemapPointers + direction * 2));
-            AssertEqual(nativeTip, RidleySupplementalVisualDefinitions.TailTipFrameAt(direction),
+            ushort nativeTip = rom.ReadCartridgeWord((EnemyRomTablePointers.Ceres.TailTipSpritemapPointers + direction * 2));
+            AssertEqual(nativeTip, RidleySupplementalVisualDefinitionsConstants.TailTipFrameAt(direction),
                 $"Ridley tail-tip direction {direction} matches the pinned ROM");
             OamBuffer actual = DrawInstalledRidleySupplement(
                 stock, facing: RidleyFacing.Turning, wingFrame: 0, tailDirection: direction);
             var expected = new OamBuffer();
-            DrawImportedEnemySpritemap(rom, expected, new NativeEnemySpritemapDraw { Bank = RidleySupplementalVisualDefinitions.Bank, Pointer = nativeTip, Origin = new(140, 138), PaletteBits = 0x0200, BaseTileIndex = 0, ClipVerticalWrap = true, OriginYIsOnScreen = true });
+            DrawImportedEnemySpritemap(rom, expected, new NativeEnemySpritemapDraw { Bank = RidleySupplementalVisualDefinitionsConstants.Bank, Pointer = nativeTip, Origin = new(140, 138), PaletteBits = RidleySpritemapPaletteBits, BaseTileIndex = 0, ClipVerticalWrap = true, OriginYIsOnScreen = true });
             for (int segment = 5; segment >= 0; segment--)
-                DrawImportedEnemySpritemap(rom, expected, new NativeEnemySpritemapDraw { Bank = RidleySupplementalVisualDefinitions.Bank, Pointer = RidleySupplementalVisualDefinitionsConstants.SegmentFrameAt(segment), Origin = new(unchecked((ushort)(80 + segment * 10)), unchecked((ushort)(120 + segment * 3))), PaletteBits = 0x0200, BaseTileIndex = 0, ClipVerticalWrap = true, OriginYIsOnScreen = true });
+                DrawImportedEnemySpritemap(rom, expected, new NativeEnemySpritemapDraw { Bank = RidleySupplementalVisualDefinitionsConstants.Bank, Pointer = RidleySupplementalVisualDefinitionsConstants.SegmentFrameAt(segment), Origin = new(unchecked((ushort)(80 + segment * 10)), unchecked((ushort)(120 + segment * 3))), PaletteBits = RidleySpritemapPaletteBits, BaseTileIndex = 0, ClipVerticalWrap = true, OriginYIsOnScreen = true });
             AssertRidleySupplementOam(expected, actual,
                 $"Ridley tail direction {direction} retains tip-first reverse-segment OAM");
         }
 
         AssertThrows<InvalidDataException>(
-            () => RidleySupplementalVisualDefinitions.WingFrameAt(20),
+            () => RidleySupplementalVisualDefinitionsConstants.WingFrameAt(20),
             "Ridley rejects adjacent wing-table code as a pose");
         AssertThrows<InvalidDataException>(
-            () => RidleySupplementalVisualDefinitions.TailTipFrameAt(16),
+            () => RidleySupplementalVisualDefinitionsConstants.TailTipFrameAt(16),
             "Ridley rejects adjacent tail-tip OAM as a pointer-table entry");
     }
 
     /// <summary>Constructs a Ridley state and draws its installed wing or articulated-tail supplement.</summary>
     internal static OamBuffer DrawInstalledRidleySupplement(
-        InstalledEnemyArtwork artwork, RidleyFacing facing, ushort wingFrame, int? tailDirection)
+        ImportEnemyArtwork artwork, RidleyFacing facing, ushort wingFrame, int? tailDirection)
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = artwork.Enemies, BossArtwork = artwork.Bosses, AreaArtwork = artwork.Areas };
-        RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-        slot.Bind(EnemyDefinitionId.RidleyCeres, slot.Definition);
-        slot.Position = slot.Position.WithWhole(new(200, 100));
-        var state = new RidleyEnemyState
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(artwork.Enemies), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, installedBosses: artwork.Bosses);
+        RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+        place.Bind(EnemyDefinitionId.RidleyCeres, place.KeptDefinition);
+        place.Position = place.Position.WithWhole(new(200, 100));
+        // Ceres Ridley's scene draws from his room's sheets.
+        SpawnedObjectFixtures.LoadSetDrawing(enemies, EnemyDefinitionId.RidleyCeres);
+        var state = new CeresRidleyState(Position16<RoomPixels>.Zero, RoomWarningFixtures.Ceres())
         {
-            MovementAnimationEnabled = true,
-            FacingDirection = facing,
-            WingFrame = wingFrame,
-            SpritemapPaletteIndex = SnesObjPalettes.Palette(1),
-            TailSegments = tailDirection is null ? [] :
-                [.. Enumerable.Range(0, 7).Select(index => new RidleyTailSegment
-                {
-                    Position = new Position16<RoomPixels>(
-                        unchecked((ushort)(80 + index * 10)),
-                        unchecked((ushort)(120 + index * 3))),
-                    Angle = index == 6 ? unchecked((ushort)(tailDirection.Value << 4)) : (ushort)0,
-                })],
+            Motion = RidleyMotion.Running,
+            Flight = { FacingDirection = facing },
         };
-        enemies.RidleyEncounter.Ridley = state;
+        global::SuperMetroid.Core.PrivateState.Set(state.Flight.Wings, "Pose", ListStep<RidleyWingPose>.At(RidleySupplementalVisualDefinitions.WingBeat, wingFrame));
+        if (tailDirection is { } direction)
+        {
+            RidleyTailFixtures.BlankLinks(state.Tail);
+            for (int index = 0; index < state.Tail.Links.Count; index++)
+            {
+                state.Tail.Links[index].Position = new Position16<RoomPixels>(
+                    unchecked((ushort)(80 + index * 10)),
+                    unchecked((ushort)(120 + index * 3)));
+            }
+            state.Tail.Tip.Angle = RidleyTailAngle.FromStepsFromStraightDown(direction << 4);
+        }
+        place.HoldRidley(state);
+        // A wing selection draws his wings alone, a tail direction his tail alone (#2229: the two parts of his drawing).
         var oam = new OamBuffer();
-        oam.AppendDrawn(frame => enemies.CeresRidleyBehavior.BabyScene.DrawRidleySupplementalSprites(
-            frame, EnemyFormatDrawAccess.BlankObjectPage, slot, Position16<RoomPixels>.Zero));
+        oam.AppendDrawn(frame =>
+        {
+            if (tailDirection is null)
+                enemies.RidleyBody.Drawing.DrawWings(frame, place, state, Position16<RoomPixels>.Zero);
+            else
+                enemies.RidleyBody.Drawing.DrawTail(frame, state, Position16<RoomPixels>.Zero);
+        });
         return oam;
     }
 
     /// <summary>Checks exact OAM image content and byte count for a supplemental draw.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native OAM tables")]
     private static void AssertRidleySupplementOam(
         OamBuffer expected, OamBuffer actual, string description) =>
         AssertTrue(expected.ImageEquals(actual) &&
-                   expected.NextByteOffset == actual.NextByteOffset, description);
+                   expected.NextByteOffset == actual.NextByteOffset,
+            $"{description} ({expected.FirstDifference(actual)}; {expected.NextByteOffset} vs {actual.NextByteOffset} OAM bytes)");
 
 }

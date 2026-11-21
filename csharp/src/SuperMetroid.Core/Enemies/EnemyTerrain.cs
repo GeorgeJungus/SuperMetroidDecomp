@@ -5,78 +5,88 @@ using SuperMetroid.Core.Samus.Movement;
 namespace SuperMetroid.Core.Enemies;
 
 /// <summary>
-/// Enemy movement against room terrain (bank $A0 movers): horizontal and vertical steps with square and
-/// non-square slopes, solid-ahead probes, and the spike/enemy-breakable block reaction that spawns its PLM
-/// through the active room PLM owner supplied for each enemy frame.
+/// Enemy movement against room terrain: horizontal and vertical steps with square and
+/// non-square slopes, solid-ahead probes, and the spike/enemy-breakable block reaction that spawns its room object
+/// among the room's room objects.
 /// </summary>
 [RoomLifetime]
 internal sealed class EnemyTerrain
 {
-    /// <summary>Ports <c>MoveEnemyRightBy_14_12_IgnoreSlopes</c> at $A0:C6AB.</summary>
+    /// <summary>The room's room objects that show its enemy-breakable blocks breaking, which the room's enemies break into.</summary>
+    private readonly EnemyBreakableTerrainObjects _breakableTerrain;
+
+    /// <summary>Moves the room's enemies against its terrain, breaking its enemy-breakable blocks into <paramref name="breakableTerrain"/>.</summary>
+    /// <param name="breakableTerrain">
+    /// The room's room objects that show an enemy-breakable block breaking, which live as long as the room.
+    /// </param>
+    internal EnemyTerrain(EnemyBreakableTerrainObjects breakableTerrain) => _breakableTerrain = Ensure.NotNull(breakableTerrain);
+
+    /// <summary>Moves the enemy horizontally, ignoring non-square slopes.</summary>
     internal bool MoveEnemyHorizontallyIgnoringNonSquareSlopes(
         RoomLevelData level,
-        RoomEnemySlot slot,
-        int displacement) =>
+        IEnemyTerrainBody place,
+        SignedSixteenSixteen displacement) =>
         MoveEnemyHorizontally(
             level,
-            slot,
+            place,
             displacement,
             slopes: NonSquareSlopes.Ignored);
 
     /// <summary>
-    /// Ports <c>MoveEnemyRightBy_14_12_TreatSlopesAsWalls</c> at $A0:C69D. Square slopes
-    /// retain their native half-tile geometry; only non-square slopes consume direct-page
-    /// flag $4000 and become solid walls.
+    /// Moves the enemy horizontally, treating non-square slopes as walls. Square slopes
+    /// retain their half-block geometry; only non-square slopes become solid walls.
     /// </summary>
     internal bool MoveEnemyHorizontallyTreatingSlopesAsWalls(
         RoomLevelData level,
-        RoomEnemySlot slot,
-        int displacement) =>
+        IEnemyTerrainBody place,
+        SignedSixteenSixteen displacement) =>
         MoveEnemyHorizontally(
             level,
-            slot,
+            place,
             displacement,
             slopes: NonSquareSlopes.Walls);
 
     /// <summary>
-    /// Shared body of the three native horizontal enemy movers. The remaining $8000
-    /// process-slopes mode will reuse this seam when its first retail caller is translated.
+    /// Moves the enemy horizontally by <paramref name="displacement"/>, stopping it against the first solid block in the column
+    /// its leading edge enters; <paramref name="slopes"/> says whether non-square slopes stop it like walls. Returns
+    /// whether it was stopped.
     /// </summary>
     private bool MoveEnemyHorizontally(
         RoomLevelData level,
-        RoomEnemySlot slot,
-        int displacement,
+        IEnemyTerrainBody place,
+        SignedSixteenSixteen displacement,
         NonSquareSlopes slopes)
     {
-        if (displacement == 0)
+        if (displacement.IsZero)
             return false;
 
-        uint oldPosition = slot.Position.X.RawValue;
-        uint newPosition = unchecked(oldPosition + (uint)displacement);
-        ushort targetCenter = SnesFixedPosition.WholeOf(unchecked((int)newPosition));
-        bool movingLeft = displacement < 0;
-        ushort targetEdge = movingLeft
-            ? unchecked((ushort)(targetCenter - slot.Radius.X))
-            : unchecked((ushort)(targetCenter + slot.Radius.X - 1));
+        FixedCoordinate newPosition = place.Position.X.MovedBy(displacement);
+        int targetCenter = newPosition.Whole;
+        bool movingLeft = displacement.IsNegative;
+        // The movers move every terrain-bound family, and not every one is established to keep its body inside the room's
+        // left and top edges (#2532): the centres the families' facts bound (#2430, #2438, #2449) do not bound their spans,
+        // and a room's first column and row are open in places. An edge past either stays on the room's axis, as
+        // TerrainScanEdges.Edge keeps it, and the scan numbers its blocks as BlockScanCycle and EnemyMovePastRoom do, so the
+        // edges, the span and the alignment against the block met keep the wrap.
+        int targetEdge = movingLeft
+            ? TerrainScanEdges.Edge(targetCenter - place.Radius.X)
+            : TerrainScanEdges.Edge(targetCenter + place.Radius.X - 1);
 
-        ushort topPixel = unchecked((ushort)(slot.Position.Y.Whole - slot.Radius.Y));
-        ushort bottomPixel = unchecked((ushort)(slot.Position.Y.Whole + slot.Radius.Y - 1));
-        int spanMinusOne = unchecked((ushort)(bottomPixel - (topPixel & RoomPixelMasks.BlockStart))) >> 4;
-        // $A0:C6E2-$C716: the 8-bit multiplier forms (top row & $FF) * width, the target
-        // column is added unbounded, and each scanned row adds the width again.
-        int firstIndex = unchecked((byte)(topPixel >> 4)) * level.Size.X + (targetEdge >> 4);
+        int topPixel = TerrainScanEdges.Edge(place.Position.Y.Whole - place.Radius.Y);
+        int bottomPixel = TerrainScanEdges.Edge(place.Position.Y.Whole + place.Radius.Y - 1);
+        int lastBlock = RoomGridConversions.WholeBlocksIn(TerrainScanEdges.Edge(bottomPixel - RoomGridConversions.BlockStart(topPixel)));
+        // The scan walks down the target column from the top row, as the block scan cycle counts it.
+        Position16<RoomBlocks> firstBlock = Position16<RoomPixels>.Of(targetEdge, topPixel).ToRoomBlock();
         bool collided = false;
-        for (int scanIndex = 0; scanIndex <= spanMinusOne; scanIndex++)
+        for (int scanIndex = 0; scanIndex <= lastBlock; scanIndex++)
         {
-            int remaining = spanMinusOne - scanIndex;
             if (EnemyHorizontalProbeIsSolid(
                     level,
-                    slot,
-                    EnemyMoverBlockIndex(firstIndex + scanIndex * level.Size.X),
+                    place,
+                    BlockScanCycle.BlockDownRows(firstBlock, level.Size.X, scanIndex),
                     targetEdge,
-                    remaining,
-                    spanMinusOne,
-                    slopes == NonSquareSlopes.Walls))
+                    SpanBlock(scanIndex, lastBlock),
+                    slopes))
             {
                 collided = true;
                 break;
@@ -85,57 +95,54 @@ internal sealed class EnemyTerrain
 
         if (!collided)
         {
-            slot.Position = slot.Position.WithX(SnesFixedPosition.FromRaw(newPosition));
+            place.Position = place.Position.WithX(newPosition);
             return false;
         }
 
-        // $A0:C755/C76D compare against the pre-move position before accepting the aligned
-        // center. That prevents a large corrupt displacement from snapping through a wall.
+        // The enemy is aligned against the block only when that does not move it past where it started.
         if (movingLeft)
         {
-            ushort aligned = unchecked((ushort)((targetEdge | RoomPixelMasks.WithinBlock) + slot.Radius.X + 1));
-            if (aligned <= slot.Position.X.Whole)
-                slot.Position = slot.Position.WithWholeX(aligned);
-            slot.Position = slot.Position.WithFractionX(0);
+            int aligned = TerrainScanEdges.Edge(RoomGridConversions.BlockEnd(targetEdge) + place.Radius.X + 1);
+            if (aligned <= place.Position.X.Whole)
+                place.Position = place.Position.WithWholeX(aligned);
+            place.Position = place.Position.WithFractionX(PixelFraction.None);
         }
         else
         {
-            ushort aligned = unchecked((ushort)((targetEdge & RoomPixelMasks.BlockStart) - slot.Radius.X));
-            if (aligned >= slot.Position.X.Whole)
-                slot.Position = slot.Position.WithWholeX(aligned);
-            slot.Position = slot.Position.WithFractionX(RoomPixelMasks.LastFraction);
+            int aligned = TerrainScanEdges.Edge(RoomGridConversions.BlockStart(targetEdge) - place.Radius.X);
+            if (aligned >= place.Position.X.Whole)
+                place.Position = place.Position.WithWholeX(aligned);
+            place.Position = place.Position.WithFractionX(PixelFraction.Last);
         }
         return true;
     }
 
-    /// <summary>Ports <c>MoveEnemyDownBy_14_12</c> at $A0:C786.</summary>
+    /// <summary>Moves the enemy vertically.</summary>
     internal bool MoveEnemyVertically(
         RoomLevelData level,
-        RoomEnemySlot slot,
-        int displacement)
+        IEnemyTerrainBody place,
+        SignedSixteenSixteen displacement)
     {
-        if (displacement == 0)
+        if (displacement.IsZero)
             return false;
 
-        uint oldPosition = slot.Position.Y.RawValue;
-        uint newPosition = unchecked(oldPosition + (uint)displacement);
-        ushort targetCenter = SnesFixedPosition.WholeOf(unchecked((int)newPosition));
-        bool movingUp = displacement < 0;
-        ushort targetEdge = movingUp
-            ? unchecked((ushort)(targetCenter - slot.Radius.Y))
-            : unchecked((ushort)(targetCenter + slot.Radius.Y - 1));
+        FixedCoordinate newPosition = place.Position.Y.MovedBy(displacement);
+        int targetCenter = newPosition.Whole;
+        bool movingUp = displacement.IsNegative;
+        // The edges, the span and the alignment keep the wrap for the reason the horizontal mover gives (#2532).
+        int targetEdge = movingUp
+            ? TerrainScanEdges.Edge(targetCenter - place.Radius.Y)
+            : TerrainScanEdges.Edge(targetCenter + place.Radius.Y - 1);
 
-        ushort leftPixel = unchecked((ushort)(slot.Position.X.Whole - slot.Radius.X));
-        ushort rightPixel = unchecked((ushort)(slot.Position.X.Whole + slot.Radius.X - 1));
-        int spanMinusOne = unchecked((ushort)(rightPixel - (leftPixel & RoomPixelMasks.BlockStart))) >> 4;
-        // $A0:C7D0-$C7F0: (target row & $FF) * width plus the left column, then each
-        // scanned column steps to the next native block index.
-        int firstIndex = unchecked((byte)(targetEdge >> 4)) * level.Size.X + (leftPixel >> 4);
+        int leftPixel = TerrainScanEdges.Edge(place.Position.X.Whole - place.Radius.X);
+        int rightPixel = TerrainScanEdges.Edge(place.Position.X.Whole + place.Radius.X - 1);
+        int lastBlock = RoomGridConversions.WholeBlocksIn(TerrainScanEdges.Edge(rightPixel - RoomGridConversions.BlockStart(leftPixel)));
+        // The scan walks along the target row from the left column, as the block scan cycle counts it.
+        Position16<RoomBlocks> firstBlock = Position16<RoomPixels>.Of(leftPixel, targetEdge).ToRoomBlock();
         bool collided = false;
-        for (int scanIndex = 0; scanIndex <= spanMinusOne; scanIndex++)
+        for (int scanIndex = 0; scanIndex <= lastBlock; scanIndex++)
         {
-            int remaining = spanMinusOne - scanIndex;
-            if (EnemyVerticalProbeIsSolid(level, slot, EnemyMoverBlockIndex(firstIndex + scanIndex), new EnemyVerticalProbe { TargetCenter = new(slot.Position.X.Whole, targetCenter), TargetEdge = new(slot.Position.X.Whole, targetEdge), MovingUp = movingUp, Remaining = remaining, SpanMinusOne = spanMinusOne }))
+            if (EnemyVerticalProbeIsSolid(level, place, BlockScanCycle.BlockAlongRows(firstBlock, level.Size.X, scanIndex), new EnemyVerticalProbe { TargetCenter = new(place.Position.X.Whole, targetCenter), TargetEdge = new(place.Position.X.Whole, targetEdge), MovingUp = movingUp, SpanBlock = SpanBlock(scanIndex, lastBlock) }))
             {
                 collided = true;
                 break;
@@ -144,49 +151,60 @@ internal sealed class EnemyTerrain
 
         if (!collided)
         {
-            slot.Position = slot.Position.WithY(SnesFixedPosition.FromRaw(newPosition));
+            place.Position = place.Position.WithY(newPosition);
             return false;
         }
 
         // A non-square slope reactor may already have placed the center more precisely.
-        // The native outer helper performs this conditional coarse alignment afterward.
+        // The outer step performs this conditional coarse alignment afterward.
         if (movingUp)
         {
-            ushort aligned = unchecked((ushort)((targetEdge | RoomPixelMasks.WithinBlock) + slot.Radius.Y + 1));
-            if (aligned <= slot.Position.Y.Whole)
-                slot.Position = slot.Position.WithWholeY(aligned);
-            slot.Position = slot.Position.WithFractionY(0);
+            int aligned = TerrainScanEdges.Edge(RoomGridConversions.BlockEnd(targetEdge) + place.Radius.Y + 1);
+            if (aligned <= place.Position.Y.Whole)
+                place.Position = place.Position.WithWholeY(aligned);
+            place.Position = place.Position.WithFractionY(PixelFraction.None);
         }
         else
         {
-            ushort aligned = unchecked((ushort)((targetEdge & RoomPixelMasks.BlockStart) - slot.Radius.Y));
-            if (aligned >= slot.Position.Y.Whole)
-                slot.Position = slot.Position.WithWholeY(aligned);
-            slot.Position = slot.Position.WithFractionY(RoomPixelMasks.LastFraction);
+            int aligned = TerrainScanEdges.Edge(RoomGridConversions.BlockStart(targetEdge) - place.Radius.Y);
+            if (aligned >= place.Position.Y.Whole)
+                place.Position = place.Position.WithWholeY(aligned);
+            place.Position = place.Position.WithFractionY(PixelFraction.Last);
         }
         return true;
     }
 
     /// <summary>
-    /// Ports the downward, geometry-only portion of $A0:BF8A used by Skree/Metaree. Unlike the common
-    /// collision dispatcher, this routine deliberately tests only level-word bit 15.
+    /// Which block of the enemy's span the move tests at <paramref name="scanIndex"/>, counted from the span's first block to
+    /// its <paramref name="lastBlock"/>; a one-block span's only block is its last.
     /// </summary>
-    internal static bool EnemyHasSolidHighBitBelow(
+    private static EnemyTerrainSpanBlock SpanBlock(int scanIndex, int lastBlock) =>
+        scanIndex == lastBlock ? EnemyTerrainSpanBlock.Last
+        : scanIndex == 0 ? EnemyTerrainSpanBlock.First
+        : EnemyTerrainSpanBlock.Inner;
+
+    /// <summary>
+    /// Implements the downward, geometry-only attachment probe used by Skree/Metaree. Unlike the common
+    /// collision check, this probe deliberately tests only whether each block stops attachment.
+    /// </summary>
+    internal static bool EnemyMeetsAttachmentBlockBelow(
         RoomLevelData level,
-        RoomEnemySlot slot,
-        int unsignedDistance)
+        IEnemyTerrainBody place,
+        SignedSixteenSixteen distance)
     {
-        uint target = unchecked(slot.Position.Y.RawValue + (uint)unsignedDistance);
-        ushort targetCenter = SnesFixedPosition.WholeOf(unchecked((int)target));
-        ushort targetEdge = unchecked((ushort)(targetCenter + slot.Radius.Y - 1));
-        int row = targetEdge >> 4;
-        int firstColumn = unchecked((ushort)(slot.Position.X.Whole - slot.Radius.X)) >> 4;
-        int lastColumn = unchecked((ushort)(slot.Position.X.Whole + slot.Radius.X - 1)) >> 4;
+        // Skrees and Metarees, the probe's only users, stay inside the room (#2532): each hangs from a spawn 128 pixels or
+        // more from the room's left edge and 56 or more below its top, and dives down it drifting toward Samus, who keeps
+        // 21 pixels or more from its left edge (#2441), by at most two pixels an update, so its centre stays 19 or more
+        // from the edge, past its 8-pixel half width, and the probe ends each dive before a step passes the room's bottom
+        // row (#2438, #2449). The edges and the columns they span are plain room pixels.
+        int targetCenter = place.Position.Y.MovedBy(distance).Whole;
+        int row = RoomGridConversions.PixelToBlock(targetCenter + place.Radius.Y - 1);
+        int firstColumn = RoomGridConversions.PixelToBlock(place.Position.X.Whole - place.Radius.X);
+        int lastColumn = RoomGridConversions.PixelToBlock(place.Position.X.Whole + place.Radius.X - 1);
         for (int column = firstColumn; column <= lastColumn; column++)
         {
-            if ((uint)column >= level.Size.X ||
-                (uint)row >= level.Size.Y ||
-                level.GetCollisionBlock(new(unchecked((ushort)column), unchecked((ushort)row))).PackedWord.HasSolidProbeBit)
+            if (!level.Size.Contains(new(column, row)) ||
+                level.GetCollisionBlock(new(column, row)).Terrain.StopsAttachment)
             {
                 return true;
             }
@@ -195,32 +213,33 @@ internal sealed class EnemyTerrain
     }
 
     /// <summary>
-    /// Ports <c>EnemyFunc_BBBF</c> at $A0:BBBF. Unlike the ordinary horizontal collision
-    /// mover, this look-ahead probe deliberately considers only raw level-word bit fifteen
-    /// and does not resolve BTS extensions or slope geometry.
+    /// Tests the attachment block horizontally ahead. Unlike the ordinary horizontal collision
+    /// mover, this look-ahead probe deliberately considers only whether each block stops attachment
+    /// and does not resolve extension links or slope geometry.
     /// </summary>
-    internal static bool EnemyHasSolidHighBitHorizontallyAhead(
+    internal static bool EnemyMeetsAttachmentBlockHorizontallyAhead(
         RoomLevelData level,
-        RoomEnemySlot slot,
-        int displacement)
+        IEnemyTerrainBody place,
+        SignedSixteenSixteen displacement)
     {
-        uint position = slot.Position.X.RawValue;
-        ushort targetCenter = SnesFixedPosition.WholeOf(unchecked((int)(position + (uint)displacement)));
-        bool movingLeft = displacement < 0;
-        ushort targetEdge = movingLeft
-            ? unchecked((ushort)(targetCenter - slot.Radius.X))
-            : unchecked((ushort)(targetCenter + slot.Radius.X - 1));
+        int targetCenter = place.Position.X.MovedBy(displacement).Whole;
+        bool movingLeft = displacement.IsNegative;
+        // Its users are the Etecoons and the Yards, whose bodies are not established to stay inside the room's left and
+        // top edges (#2532): an edge past either stays on the room's axis, as TerrainScanEdges.Edge keeps it, so a column
+        // past the left edge or a span from above the top meets the rows and columns the wrapped pixels name.
+        int targetEdge = movingLeft
+            ? TerrainScanEdges.Edge(targetCenter - place.Radius.X)
+            : TerrainScanEdges.Edge(targetCenter + place.Radius.X - 1);
 
-        ushort topPixel = unchecked((ushort)(slot.Position.Y.Whole - slot.Radius.Y));
-        ushort bottomPixel = unchecked((ushort)(slot.Position.Y.Whole + slot.Radius.Y - 1));
-        int firstRow = topPixel >> 4;
-        int lastRow = bottomPixel >> 4;
-        int column = targetEdge >> 4;
+        int topPixel = TerrainScanEdges.Edge(place.Position.Y.Whole - place.Radius.Y);
+        int bottomPixel = TerrainScanEdges.Edge(place.Position.Y.Whole + place.Radius.Y - 1);
+        int firstRow = RoomGridConversions.PixelToBlock(topPixel);
+        int lastRow = RoomGridConversions.PixelToBlock(bottomPixel);
+        int column = RoomGridConversions.PixelToBlock(targetEdge);
         for (int row = firstRow; row <= lastRow; row++)
         {
-            if ((uint)column >= level.Size.X ||
-                (uint)row >= level.Size.Y ||
-                level.GetCollisionBlock(new(unchecked((ushort)column), unchecked((ushort)row))).PackedWord.HasSolidProbeBit)
+            if (!level.Size.Contains(new(column, row)) ||
+                level.GetCollisionBlock(new(column, row)).Terrain.StopsAttachment)
             {
                 return true;
             }
@@ -229,405 +248,382 @@ internal sealed class EnemyTerrain
     }
 
     /// <summary>
-    /// Ports $A0:BC76's read-only vertical solid-bit probe. It does not move the
-    /// actor or apply slope/BTS behavior; Yard hiding and Stoke support checks
-    /// use it to test attachment without consuming their look-ahead distance.
+    /// Implements the read-only vertical attachment probe. It does not move the
+    /// actor or apply slope or extension behavior; the Yard's hiding check uses it to test
+    /// attachment without consuming its look-ahead distance.
     /// </summary>
-    internal static bool EnemyHasSolidHighBitVerticallyAhead(RoomLevelData level, RoomEnemySlot slot, int displacement)
+    internal static bool EnemyMeetsAttachmentBlockVerticallyAhead(RoomLevelData level, IEnemyTerrainBody place, SignedSixteenSixteen displacement)
     {
-        uint position = slot.Position.Y.RawValue;
-        ushort center = SnesFixedPosition.WholeOf(unchecked((int)(position + (uint)displacement)));
-        ushort edge = displacement < 0
-            ? unchecked((ushort)(center - slot.Radius.Y))
-            : unchecked((ushort)(center + slot.Radius.Y - 1));
-        int blockY = edge >> 4;
-        int firstBlockX = unchecked((ushort)(slot.Position.X.Whole - slot.Radius.X)) >> 4;
-        int lastBlockX = unchecked((ushort)(slot.Position.X.Whole + slot.Radius.X - 1)) >> 4;
-        if ((uint)blockY >= level.Size.Y) return true;
+        int center = place.Position.Y.MovedBy(displacement).Whole;
+        // The Yard's probe keeps the wrap (#2532): an edge above the room's top stays on the room's axis, as
+        // TerrainScanEdges.Edge keeps it, a row past the room's height, which stops the Yard; and a Yard's centre stays in
+        // the room (#2449) but its body is not established to stay right of the room's left edge, where the wrapped span
+        // tests no column.
+        int edge = displacement.IsNegative
+            ? TerrainScanEdges.Edge(center - place.Radius.Y)
+            : TerrainScanEdges.Edge(center + place.Radius.Y - 1);
+        int blockY = RoomGridConversions.PixelToBlock(edge);
+        int firstBlockX = RoomGridConversions.PixelToBlock(TerrainScanEdges.Edge(place.Position.X.Whole - place.Radius.X));
+        int lastBlockX = RoomGridConversions.PixelToBlock(TerrainScanEdges.Edge(place.Position.X.Whole + place.Radius.X - 1));
+        if (blockY >= level.Size.Y) return true;
         for (int blockX = firstBlockX; blockX <= lastBlockX; blockX++)
         {
-            if ((uint)blockX >= level.Size.X ||
-                level.GetCollisionBlock(new(unchecked((ushort)blockX), unchecked((ushort)blockY))).PackedWord.HasSolidProbeBit)
+            if (blockX >= level.Size.X ||
+                level.GetCollisionBlock(new(blockX, blockY)).Terrain.StopsAttachment)
                 return true;
         }
         return false;
     }
 
-    /// <summary>Classifies the next horizontal block, including square-slope quadrants and spike-block PLM reactions.</summary>
+    /// <summary>Classifies the next horizontal block, including square-slope quadrants and spike-block room-object reactions.</summary>
     private bool EnemyHorizontalProbeIsSolid(
         RoomLevelData level,
-        RoomEnemySlot slot,
-        int nativeIndex,
-        ushort targetEdge,
-        int remaining,
-        int spanMinusOne,
-        bool treatNonSquareSlopesAsWalls)
+        IEnemyTerrainBody place,
+        Position16<RoomBlocks> startBlock,
+        int targetEdge,
+        EnemyTerrainSpanBlock spanBlock,
+        NonSquareSlopes slopes)
     {
-        RoomCollisionBlock block = ResolveEnemyMoverBlock(level, nativeIndex);
-        int blockIndex = block.Index;
-        return block.CollisionType switch
-        {
-            RoomCollisionType.Air or
-            RoomCollisionType.SpikeAir or
-            RoomCollisionType.SpecialAir or
-            RoomCollisionType.ShootableAir or
-            RoomCollisionType.UnusedAir or
-            RoomCollisionType.BombableAir => false,
-            RoomCollisionType.Slope when block.Bts.IsNonSquareSlope =>
-                treatNonSquareSlopesAsWalls,
-            RoomCollisionType.Slope => SquareHorizontalSlopeIsSolid(
-                slot,
-                targetEdge,
-                block.Bts,
-                remaining,
-                spanMinusOne),
-            RoomCollisionType.HorizontalExtension or RoomCollisionType.VerticalExtension =>
-                false, // A zero-offset extension resolves to air.
-            RoomCollisionType.SpikeBlock => ReactToEnemySpikeBlock(level, blockIndex, block),
-            RoomCollisionType.SolidBlock or
-            RoomCollisionType.DoorBlock or
-            RoomCollisionType.SpecialBlock or
-            RoomCollisionType.ShootableBlock or
-            RoomCollisionType.GrappleBlock or
-            RoomCollisionType.BombableBlock => true,
-            _ => throw new InvalidDataException(
-                $"Enemy horizontal collision type ${(int)block.CollisionType:X1} is invalid."),
-        };
+        RoomCollisionBlock block = ResolveEnemyMoverBlock(level, startBlock, out Position16<RoomBlocks> reached);
+        return block.Kind.Read(new ProbeReader(this, level, reached,
+            () => block.Behavior.Slope.IsNonSquare
+                ? slopes == NonSquareSlopes.Walls
+                : SquareHorizontalSlopeIsSolid(place, targetEdge, block.Behavior, spanBlock)));
     }
 
     /// <summary>Classifies the next vertical block and may align the enemy against a non-square slope.</summary>
-    private bool EnemyVerticalProbeIsSolid(RoomLevelData level, RoomEnemySlot slot, int nativeIndex, EnemyVerticalProbe probe)
+    private bool EnemyVerticalProbeIsSolid(RoomLevelData level, IEnemyTerrainBody place, Position16<RoomBlocks> startBlock, EnemyVerticalProbe probe)
     {
-        RoomCollisionBlock block = ResolveEnemyMoverBlock(level, nativeIndex);
-        int blockIndex = block.Index;
-        return block.CollisionType switch
-        {
-            RoomCollisionType.Air or
-            RoomCollisionType.SpikeAir or
-            RoomCollisionType.SpecialAir or
-            RoomCollisionType.ShootableAir or
-            RoomCollisionType.UnusedAir or
-            RoomCollisionType.BombableAir => false,
-            RoomCollisionType.Slope when block.Bts.IsNonSquareSlope =>
-                NonSquareVerticalSlopeIsSolid(
-                    level,
-                    slot,
-                    block,
-                    probe.TargetCenter.Y,
-                    probe.MovingUp),
-            RoomCollisionType.Slope => SquareVerticalSlopeIsSolid(
-                slot,
-                probe.TargetEdge.Y,
-                block.Bts,
-                probe.Remaining,
-                probe.SpanMinusOne),
-            RoomCollisionType.HorizontalExtension or RoomCollisionType.VerticalExtension => false,
-            RoomCollisionType.SpikeBlock => ReactToEnemySpikeBlock(level, blockIndex, block),
-            RoomCollisionType.SolidBlock or
-            RoomCollisionType.DoorBlock or
-            RoomCollisionType.SpecialBlock or
-            RoomCollisionType.ShootableBlock or
-            RoomCollisionType.GrappleBlock or
-            RoomCollisionType.BombableBlock => true,
-            _ => throw new InvalidDataException(
-                $"Enemy vertical collision type ${(int)block.CollisionType:X1} is invalid."),
-        };
+        RoomCollisionBlock block = ResolveEnemyMoverBlock(level, startBlock, out Position16<RoomBlocks> reached);
+        return block.Kind.Read(new ProbeReader(this, level, reached,
+            () => block.Behavior.Slope.IsNonSquare
+                ? NonSquareVerticalSlopeIsSolid(place, reached, block.Behavior, probe.TargetCenter.Y, probe.MovingUp)
+                : SquareVerticalSlopeIsSolid(place, probe.TargetEdge.Y, block.Behavior, probe.SpanBlock)));
     }
 
     /// <summary>
-    /// The movers index <c>LevelData,X</c> with a 16-bit byte offset, so the block index
-    /// wraps at $8000 blocks.
+    /// Whether the block an enemy's probe reaches stops it (#2554): air of every kind lets it pass, as does an extension
+    /// whose zero link resolves it to air; solid kinds stop it; a spike block stops it unless the enemy breaks it; a slope
+    /// answers as the probe's own slope test does.
     /// </summary>
-    private static int EnemyMoverBlockIndex(int index) => unchecked((ushort)(index << 1)) >> 1;
+    /// <param name="terrain">The enemy terrain, which breaks an enemy-breakable spike block.</param>
+    /// <param name="level">The room's terrain.</param>
+    /// <param name="reached">The block the probe's extension links lead to, where a reaction to it takes place.</param>
+    /// <param name="slope">The probe's own test of a slope block.</param>
+    private sealed class ProbeReader(EnemyTerrain terrain, RoomLevelData level, Position16<RoomBlocks> reached,
+        Func<bool> slope) : IRoomBlockReader<bool>
+    {
+        /// <inheritdoc/>
+        public bool Air() => false;
+
+        /// <inheritdoc/>
+        public bool Slope() => slope();
+
+        /// <inheritdoc/>
+        public bool UnrevealedAir() => false;
+
+        /// <inheritdoc/>
+        public bool SolidBlock() => true;
+
+        /// <inheritdoc/>
+        public bool DoorBlock() => true;
+
+        /// <inheritdoc/>
+        public bool SpikeAir(SpikeReaction reaction) => false;
+
+        /// <inheritdoc/>
+        public bool SpikeBlock(SpikeReaction reaction) => terrain.ReactToEnemySpikeBlock(level, reached, reaction);
+
+        /// <inheritdoc/>
+        public bool SpecialAir(SpecialAirReaction reaction) => false;
+
+        /// <inheritdoc/>
+        public bool SpecialBlock(SpecialBlockReaction reaction) => true;
+
+        /// <inheritdoc/>
+        public bool ShootableAir(ShootableReaction reaction) => false;
+
+        /// <inheritdoc/>
+        public bool ShootableBlock(ShootableReaction reaction) => true;
+
+        /// <inheritdoc/>
+        public bool BombableAir(BombableReaction reaction) => false;
+
+        /// <inheritdoc/>
+        public bool BombableBlock(BombableReaction reaction) => true;
+
+        /// <inheritdoc/>
+        public bool GrappleBlock(GrappleReaction reaction) => true;
+
+        /// <summary>A zero-offset extension resolves to air.</summary>
+        public bool HorizontalExtension() => false;
+
+        /// <summary>A zero-offset extension resolves to air.</summary>
+        public bool VerticalExtension() => false;
+    }
 
     /// <summary>
-    /// Reads a block for the bank-$A0 movers, which never bound the index to the authored
-    /// room: past the room plane they read the rest of the native level allocation (the
-    /// decompressed BTS/BG2 stream, then the $8000 prefill). Extension links are followed
-    /// as the native reaction dispatcher repeats them.
+    /// Reads a block for the movers, which never bound the block their scan reaches to the authored
+    /// room: past the room's grid they meet the terrain beyond the room (<see cref="EnemyMovePastRoom"/>). Extension links
+    /// are followed as the reaction step repeats them, each counted by <see cref="BlockScanCycle.LinkedBlock"/>.
     /// </summary>
-    private static RoomCollisionBlock ResolveEnemyMoverBlock(RoomLevelData level, int nativeIndex)
+    /// <param name="level">The room's terrain.</param>
+    /// <param name="startBlock">The block the scan reached, in the room's columns (<see cref="BlockScanCycle"/>).</param>
+    /// <param name="reached">The block the extension links lead to, where a reaction to it takes place.</param>
+    /// <returns>The terrain and behaviour of <paramref name="reached"/>.</returns>
+    private static RoomCollisionBlock ResolveEnemyMoverBlock(
+        RoomLevelData level,
+        Position16<RoomBlocks> startBlock,
+        out Position16<RoomBlocks> reached)
     {
-        int blockIndex = nativeIndex;
-        int maximumLinks = level.Size.X * level.Size.Y;
-        for (int link = 0; link <= maximumLinks; link++)
+        reached = startBlock;
+        for (int link = 0; link <= level.Size.Area; link++)
         {
-            if (!level.IsLogicalBlockIndex(blockIndex))
-                return ReadEnemyMoverAllocationTail(level, blockIndex);
-            RoomCollisionBlock block = level.GetCollisionBlockByIndex(blockIndex);
-            int offset = block.CollisionType switch
-            {
-                RoomCollisionType.HorizontalExtension when
-                    block.Bts != RoomBlockBehaviorValues.None => block.Bts.ExtensionOffset,
-                RoomCollisionType.VerticalExtension when
-                    block.Bts != RoomBlockBehaviorValues.None =>
-                    block.Bts.ExtensionOffset * level.Size.X,
-                RoomCollisionType.Air or RoomCollisionType.Slope or RoomCollisionType.SpikeAir or
-                    RoomCollisionType.SpecialAir or RoomCollisionType.ShootableAir or
-                    RoomCollisionType.HorizontalExtension or RoomCollisionType.UnusedAir or
-                    RoomCollisionType.BombableAir or RoomCollisionType.SolidBlock or RoomCollisionType.DoorBlock or
-                    RoomCollisionType.SpikeBlock or RoomCollisionType.SpecialBlock or
-                    RoomCollisionType.ShootableBlock or RoomCollisionType.VerticalExtension or
-                    RoomCollisionType.GrappleBlock or RoomCollisionType.BombableBlock => 0,
-                _ => throw new InvalidOperationException($"Undefined RoomCollisionType {block.CollisionType}."),
-            };
-            if (offset == 0)
+            if (!level.Size.Contains(reached))
+                return EnemyMovePastRoom.Meets(reached, level.GetBlockBeyondRoom, ReactionReadsBehaviour);
+            RoomCollisionBlock block = level.GetCollisionBlock(reached);
+            if (ExtensionLink(block) is not { } extension)
                 return block;
-            blockIndex = EnemyMoverBlockIndex(blockIndex + offset);
+            reached = BlockScanCycle.LinkedBlock(reached, extension, level.Size.X);
         }
 
         throw new InvalidDataException(
-            $"Enemy collision BTS chain from native block {nativeIndex} is cyclic.");
-    }
-
-    /// <summary>Reads the native level allocation past the authored room, rejecting types that require unbounded BTS.</summary>
-    private static RoomCollisionBlock ReadEnemyMoverAllocationTail(RoomLevelData level, int blockIndex)
-    {
-        var block = new RoomCollisionBlock(
-            Index: -1,
-            PackedWord: level.ReadAllocationTailLevelWord(blockIndex),
-            Bts: new RoomBlockBehavior(0));
-        // Slopes, extensions and spike blocks read BTS, and native BTS past the authored
-        // room ($7F:6402 + index) is unbounded memory left by earlier rooms.
-        if (block.CollisionType is RoomCollisionType.Slope or
-            RoomCollisionType.HorizontalExtension or
-            RoomCollisionType.VerticalExtension or
-            RoomCollisionType.SpikeBlock)
-        {
-            throw new NotSupportedException(
-                $"Enemy collision reached BTS-dependent type ${(int)block.CollisionType:X1} at native " +
-                $"block {blockIndex}, past the room plane; native BTS there is unbounded memory.");
-        }
-        return block;
+            $"Enemy collision extension chain from block {startBlock} is cyclic.");
     }
 
     /// <summary>
-    /// Resolves signed type-$5/$D BTS links exactly as the native dispatcher repeats them.
-    /// A guard converts corrupt cyclic room data into a useful exception instead of a host
-    /// stack overflow; valid chains always terminate well before the room allocation size.
+    /// The columns a horizontal extension or the rows a vertical one leads an enemy's lookup on by, as the reaction
+    /// step repeats them; none for an extension that ends its chain or a block of any other kind.
     /// </summary>
-    internal static int ResolveEnemyCollisionBlockIndex(
+    private static Offset16<RoomBlocks>? ExtensionLink(RoomCollisionBlock block) => block.CollisionType switch
+    {
+        RoomCollisionType.HorizontalExtension when block.Behavior.EndsExtension is false =>
+            Offset16<RoomBlocks>.Of(block.Behavior.ExtensionOffset, 0),
+        RoomCollisionType.VerticalExtension when block.Behavior.EndsExtension is false =>
+            Offset16<RoomBlocks>.Of(0, block.Behavior.ExtensionOffset),
+        RoomCollisionType.Air or RoomCollisionType.Slope or RoomCollisionType.SpikeAir or
+            RoomCollisionType.SpecialAir or RoomCollisionType.ShootableAir or
+            RoomCollisionType.HorizontalExtension or RoomCollisionType.UnrevealedAir or
+            RoomCollisionType.BombableAir or RoomCollisionType.SolidBlock or RoomCollisionType.DoorBlock or
+            RoomCollisionType.SpikeBlock or RoomCollisionType.SpecialBlock or
+            RoomCollisionType.ShootableBlock or RoomCollisionType.VerticalExtension or
+            RoomCollisionType.GrappleBlock or RoomCollisionType.BombableBlock => null,
+        _ => throw new InvalidOperationException($"Undefined RoomCollisionType {block.CollisionType}."),
+    };
+
+    /// <summary>Whether a mover's reaction to <paramref name="block"/> reads its behaviour: a slope's shape, an extension's link or a spike block's breakability.</summary>
+    private static bool ReactionReadsBehaviour(RoomCollisionBlock block) =>
+        block.CollisionType is RoomCollisionType.Slope or
+            RoomCollisionType.HorizontalExtension or
+            RoomCollisionType.VerticalExtension or
+            RoomCollisionType.SpikeBlock;
+
+    /// <summary>
+    /// Resolves signed extension links exactly as the step repeats them: each link leads on in the room's reading
+    /// order (<see cref="RoomReadingOrder"/>), so a horizontal link past a row's end continues on the next row.
+    /// A chain that loops fails loudly; a valid chain ends within the room's blocks.
+    /// </summary>
+    /// <returns>The block the chain ends on, or null when the start or a link lies outside the room's grid.</returns>
+    internal static RoomCollisionBlock? ResolveEnemyCollisionBlock(
         RoomLevelData level,
         Position16<RoomBlocks> start)
     {
-        if (!level.Size.Contains(start))
-            return -1;
-
-        int blockIndex = level.Size.RowMajorIndex(start);
-        int maximumLinks = level.Size.X * level.Size.Y;
-        for (int link = 0; link <= maximumLinks; link++)
+        Position16<RoomBlocks>? reached = start;
+        for (int link = 0; link <= level.Size.Area; link++)
         {
-            if ((uint)blockIndex >= (uint)maximumLinks)
-                return -1;
-            RoomCollisionBlock block = level.GetCollisionBlockByIndex(blockIndex);
-            int offset = block.CollisionType switch
-            {
-                RoomCollisionType.HorizontalExtension when
-                    block.Bts != RoomBlockBehaviorValues.None => block.Bts.ExtensionOffset,
-                RoomCollisionType.VerticalExtension when
-                    block.Bts != RoomBlockBehaviorValues.None =>
-                    block.Bts.ExtensionOffset * level.Size.X,
-                RoomCollisionType.Air or RoomCollisionType.Slope or RoomCollisionType.SpikeAir or
-                    RoomCollisionType.SpecialAir or RoomCollisionType.ShootableAir or
-                    RoomCollisionType.HorizontalExtension or RoomCollisionType.UnusedAir or
-                    RoomCollisionType.BombableAir or RoomCollisionType.SolidBlock or RoomCollisionType.DoorBlock or
-                    RoomCollisionType.SpikeBlock or RoomCollisionType.SpecialBlock or
-                    RoomCollisionType.ShootableBlock or RoomCollisionType.VerticalExtension or
-                    RoomCollisionType.GrappleBlock or RoomCollisionType.BombableBlock => 0,
-                _ => throw new InvalidOperationException($"Undefined RoomCollisionType {block.CollisionType}."),
-            };
-            if (offset == 0)
-                return blockIndex;
-            blockIndex += offset;
+            if (reached is not { } block || !level.Size.Contains(block))
+                return null;
+            RoomCollisionBlock collision = level.GetCollisionBlock(block);
+            if (ExtensionLink(collision) is not { } extension)
+                return collision;
+            reached = RoomReadingOrder.Step(block, extension, level.Size.X);
         }
 
         throw new InvalidDataException(
-            $"Enemy collision BTS chain from block ({start.X},{start.Y}) is cyclic.");
+            $"Enemy collision extension chain from block ({start.X},{start.Y}) is cyclic.");
     }
 
-    /// <summary>Tests the target half-tile quadrant and the enemy's vertical span against a square slope.</summary>
+    /// <summary>Tests the target half-block quadrant and the enemy's vertical span against a square slope.</summary>
     private static bool SquareHorizontalSlopeIsSolid(
-        RoomEnemySlot slot,
-        ushort targetEdge,
-        RoomBlockBehavior bts,
-        int remaining,
-        int spanMinusOne)
+        IEnemyTerrainBody place,
+        int targetEdge,
+        RoomBlockBehavior behavior,
+        EnemyTerrainSpanBlock spanBlock)
     {
-        int tableIndex = 4 * bts.SlopeShape +
-            (bts.SlopeOrientation ^ ((targetEdge & 8) >> 3));
-        if (remaining == 0)
+        SquareSlopeShape shape = SquareSlopes.ShapeOf(behavior);
+        SquareSlopeQuadrant quadrant = SquareSlopeQuadrant.Showing(behavior, SquareSlopeQuadrant.ColumnFor(targetEdge), SquareSlopeRowHalf.Top);
+        // The span's last block meets only its top half when the enemy's bottom ends there; its first block only its bottom
+        // half when the enemy's top starts there.
+        if (spanBlock == EnemyTerrainSpanBlock.Last)
         {
-            if (((slot.Radius.Y + slot.Position.Y.Whole - 1) & 8) == 0)
-                return SquareSlopeDefinitions.EnemyQuadrantIsSolid(tableIndex);
+            if (!RoomGridConversions.InSecondHalfOfBlock(place.Radius.Y + place.Position.Y.Whole - 1))
+                return SquareSlopes.IsSolid(shape, quadrant);
         }
-        else if (remaining == spanMinusOne &&
-                 ((slot.Position.Y.Whole - slot.Radius.Y) & 8) != 0)
+        else if (spanBlock == EnemyTerrainSpanBlock.First &&
+                 RoomGridConversions.InSecondHalfOfBlock(place.Position.Y.Whole - place.Radius.Y))
         {
-            return SquareSlopeDefinitions.EnemyQuadrantIsSolid(tableIndex ^ 2);
+            return SquareSlopes.IsSolid(shape, quadrant.OtherRow);
         }
 
-        if (SquareSlopeDefinitions.EnemyQuadrantIsSolid(tableIndex))
+        if (SquareSlopes.IsSolid(shape, quadrant))
             return true;
-        return SquareSlopeDefinitions.EnemyQuadrantIsSolid(tableIndex ^ 2);
+        return SquareSlopes.IsSolid(shape, quadrant.OtherRow);
     }
 
-    /// <summary>Tests the target half-tile quadrant and the enemy's horizontal span against a square slope.</summary>
+    /// <summary>Tests the target half-block quadrant and the enemy's horizontal span against a square slope.</summary>
     private static bool SquareVerticalSlopeIsSolid(
-        RoomEnemySlot slot,
-        ushort targetEdge,
-        RoomBlockBehavior bts,
-        int remaining,
-        int spanMinusOne)
+        IEnemyTerrainBody place,
+        int targetEdge,
+        RoomBlockBehavior behavior,
+        EnemyTerrainSpanBlock spanBlock)
     {
-        int tableIndex = 4 * bts.SlopeShape +
-            (bts.SlopeOrientation ^ ((targetEdge & 8) >> 2));
-        if (remaining == 0)
+        SquareSlopeShape shape = SquareSlopes.ShapeOf(behavior);
+        SquareSlopeQuadrant quadrant = SquareSlopeQuadrant.Showing(behavior, SquareSlopeColumnHalf.Left, SquareSlopeQuadrant.RowFor(targetEdge));
+        // The span's last block meets only its left half when the enemy's right side ends there; its first block only its
+        // right half when the enemy's left side starts there.
+        if (spanBlock == EnemyTerrainSpanBlock.Last)
         {
-            if (((slot.Radius.X + slot.Position.X.Whole - 1) & 8) == 0)
-                return SquareSlopeDefinitions.EnemyQuadrantIsSolid(tableIndex);
+            if (!RoomGridConversions.InSecondHalfOfBlock(place.Radius.X + place.Position.X.Whole - 1))
+                return SquareSlopes.IsSolid(shape, quadrant);
         }
-        else if (remaining == spanMinusOne &&
-                 ((slot.Position.X.Whole - slot.Radius.X) & 8) != 0)
+        else if (spanBlock == EnemyTerrainSpanBlock.First &&
+                 RoomGridConversions.InSecondHalfOfBlock(place.Position.X.Whole - place.Radius.X))
         {
-            return SquareSlopeDefinitions.EnemyQuadrantIsSolid(tableIndex ^ 1);
+            return SquareSlopes.IsSolid(shape, quadrant.OtherColumn);
         }
 
-        if (SquareSlopeDefinitions.EnemyQuadrantIsSolid(tableIndex))
+        if (SquareSlopes.IsSolid(shape, quadrant))
             return true;
-        return SquareSlopeDefinitions.EnemyQuadrantIsSolid(tableIndex ^ 1);
+        return SquareSlopes.IsSolid(shape, quadrant.OtherColumn);
     }
 
     /// <summary>Checks slope height under the enemy center and snaps its Y position to the floor or underside.</summary>
+    /// <param name="place">The enemy moving.</param>
+    /// <param name="block">The slope block the enemy's vertical move reached, in the room's columns.</param>
+    /// <param name="behavior">The slope block's behaviour.</param>
+    /// <param name="targetCenter">The enemy's vertical center after the move.</param>
+    /// <param name="movingUp">Whether the enemy moves up.</param>
     private static bool NonSquareVerticalSlopeIsSolid(
-        RoomLevelData level,
-        RoomEnemySlot slot,
-        RoomCollisionBlock block,
-        ushort targetCenter,
+        IEnemyTerrainBody place,
+        Position16<RoomBlocks> block,
+        RoomBlockBehavior behavior,
+        int targetCenter,
         bool movingUp)
     {
-        if (block.Index % level.Size.X != slot.Position.X.Whole >> 4)
+        // Only the slope block in the enemy center's column shapes the move; the others the scan reaches are passed.
+        if (block.X != RoomGridConversions.PixelToBlock(place.Position.X.Whole))
             return false;
 
-        RoomBlockBehavior bts = block.Bts;
-        int xWithinBlock = (bts.SlopeFlipsHorizontally
-            ? slot.Position.X.Whole ^ RoomPixelMasks.WithinBlock
-            : slot.Position.X.Whole) & RoomPixelMasks.WithinBlock;
-        int height = ReadNonSquareSlopeHeight(bts, xWithinBlock);
+        int xWithinBlock = behavior.Slope.FlipsHorizontally
+            ? RoomGridConversions.OffsetFromBlockEnd(place.Position.X.Whole)
+            : RoomGridConversions.OffsetWithinBlock(place.Position.X.Whole);
+        int height = ReadNonSquareSlopeHeight(behavior, xWithinBlock);
         if (movingUp)
         {
-            if (!bts.SlopeFlipsVertically)
+            if (!behavior.Slope.FlipsVertically)
                 return false;
-            int edgeWithinBlock = ((targetCenter - slot.Radius.Y) & RoomPixelMasks.WithinBlock) ^ RoomPixelMasks.WithinBlock;
+            int edgeWithinBlock = RoomGridConversions.OffsetFromBlockEnd(targetCenter - place.Radius.Y);
             int adjustment = height - edgeWithinBlock - 1;
             if (adjustment > 0)
                 return false;
-            slot.Position = slot.Position.WithY(new(unchecked((ushort)(targetCenter - adjustment)), 0));
+            // The vertical mover's centres keep the wrap for the reason the horizontal mover gives (#2532).
+            place.Position = place.Position.WithY(FixedCoordinate.FromWhole(TerrainScanEdges.Edge(targetCenter - adjustment)));
             return true;
         }
 
-        if (bts.SlopeFlipsVertically)
+        if (behavior.Slope.FlipsVertically)
             return false;
-        int bottomWithinBlock = (slot.Radius.Y + targetCenter - 1) & RoomPixelMasks.WithinBlock;
+        int bottomWithinBlock = RoomGridConversions.OffsetWithinBlock(place.Radius.Y + targetCenter - 1);
         int downwardAdjustment = height - bottomWithinBlock - 1;
         if (height - bottomWithinBlock != 1 && downwardAdjustment >= 0)
             return false;
-        slot.Position = slot.Position.WithY(new(unchecked((ushort)(targetCenter + downwardAdjustment)), RoomPixelMasks.LastFraction));
+        place.Position = place.Position.WithY(FixedCoordinate.FromWhole(TerrainScanEdges.Edge(targetCenter + downwardAdjustment)).WithFraction(PixelFraction.Last));
         return true;
     }
 
-    /// <summary>Ports <c>AlignEnemyYPositionWIthNonSquareSlope</c> at $A0:C8AD.</summary>
-    internal static void AlignEnemyYWithNonSquareSlope(RoomLevelData level, RoomEnemySlot slot) =>
-        AlignEnemyYWithNonSquareSlopeAndReportAdjustment(level, slot);
+    /// <summary>Aligns the enemy's Y position with a non-square slope.</summary>
+    internal static void AlignEnemyYWithNonSquareSlope(RoomLevelData level, IEnemyTerrainBody place) =>
+        AlignEnemyYWithNonSquareSlopeAndReportAdjustment(level, place);
 
     /// <summary>
-    /// Runs the same two probes as <see cref="AlignEnemyYWithNonSquareSlope"/> while retaining
-    /// the carry result returned by native $A0:C8AD. Yard is the first translated caller that
-    /// consumes that carry to suppress corner-transition animation after a slope adjustment.
+    /// Runs the same two probes as <see cref="AlignEnemyYWithNonSquareSlope"/> while reporting whether the slope
+    /// alignment moved the enemy, which holds back the Yard's corner turns after a slope adjustment.
     /// </summary>
     internal static bool AlignEnemyYWithNonSquareSlopeAndReportAdjustment(
         RoomLevelData level,
-        RoomEnemySlot slot)
+        IEnemyTerrainBody place)
     {
+        // Not every aligning family, the Torizos and the Chozo statue among them, is established to keep its centre below
+        // the room's top (#2532): a centre above it lies at the end of the room's axis, and its floor sample stays on the
+        // axis, as TerrainScanEdges.Edge keeps it, in the room's first rows.
         bool adjustedFloor = AlignAgainstSlopeAtPixel(
             level,
-            slot,
-            new(slot.Position.X.Whole, unchecked((ushort)(slot.Position.Y.Whole + slot.Radius.Y - 1))),
+            place,
+            new(place.Position.X.Whole, TerrainScanEdges.Edge(place.Position.Y.Whole + place.Radius.Y - 1)),
             surface: SlopeSurface.Top);
-        bool adjustedCeiling = AlignAgainstSlopeAtPixel(
+        // A top above the room's top meets no slope: the room's grid starts at its top (#2532).
+        int top = place.Position.Y.Whole - place.Radius.Y;
+        bool adjustedCeiling = top >= 0 && AlignAgainstSlopeAtPixel(
             level,
-            slot,
-            new(slot.Position.X.Whole, unchecked((ushort)(slot.Position.Y.Whole - slot.Radius.Y))),
+            place,
+            new(place.Position.X.Whole, top),
             surface: SlopeSurface.Underside);
         return adjustedFloor || adjustedCeiling;
     }
 
     /// <summary>Adjusts the enemy center when the sampled floor or ceiling pixel penetrates a matching non-square slope.</summary>
-    internal static bool AlignAgainstSlopeAtPixel(
+    private static bool AlignAgainstSlopeAtPixel(
         RoomLevelData level,
-        RoomEnemySlot slot,
+        IEnemyTerrainBody place,
         Position16<RoomPixels> pixel,
         SlopeSurface surface)
     {
-        int blockX = pixel.X >> 4;
-        int blockY = pixel.Y >> 4;
-        if ((uint)blockX >= level.Size.X ||
-            (uint)blockY >= level.Size.Y)
-        {
+        int blockX = RoomGridConversions.PixelToBlock(pixel.X);
+        int blockY = RoomGridConversions.PixelToBlock(pixel.Y);
+        if (!level.Size.Contains(new(blockX, blockY)))
             return false;
-        }
 
-        RoomCollisionBlock block = level.GetCollisionBlock(new(unchecked((ushort)blockX), unchecked((ushort)blockY)));
+        RoomCollisionBlock block = level.GetCollisionBlock(new(blockX, blockY));
         if (block.CollisionType != RoomCollisionType.Slope ||
-            !block.Bts.IsNonSquareSlope)
+            !block.Behavior.Slope.IsNonSquare)
             return false;
-        if ((surface == SlopeSurface.Underside) != block.Bts.SlopeFlipsVertically)
+        if ((surface == SlopeSurface.Underside) != block.Behavior.Slope.FlipsVertically)
             return false;
 
-        int xWithinBlock = (block.Bts.SlopeFlipsHorizontally ? pixel.X ^ RoomPixelMasks.WithinBlock : pixel.X) & RoomPixelMasks.WithinBlock;
-        int height = ReadNonSquareSlopeHeight(block.Bts, xWithinBlock);
-        int edgeWithinBlock = surface == SlopeSurface.Underside ? (pixel.Y & RoomPixelMasks.WithinBlock) ^ RoomPixelMasks.WithinBlock : pixel.Y & RoomPixelMasks.WithinBlock;
+        int xWithinBlock = block.Behavior.Slope.FlipsHorizontally
+            ? RoomGridConversions.OffsetFromBlockEnd(pixel.X)
+            : RoomGridConversions.OffsetWithinBlock(pixel.X);
+        int height = ReadNonSquareSlopeHeight(block.Behavior, xWithinBlock);
+        int edgeWithinBlock = surface == SlopeSurface.Underside
+            ? RoomGridConversions.OffsetFromBlockEnd(pixel.Y)
+            : RoomGridConversions.OffsetWithinBlock(pixel.Y);
         int adjustment = height - edgeWithinBlock - 1;
         if (adjustment >= 0)
             return false;
-        slot.Position = slot.Position.WithWholeY(surface == SlopeSurface.Underside
-            ? unchecked((ushort)(slot.Position.Y.Whole - adjustment))
-            : unchecked((ushort)(slot.Position.Y.Whole + adjustment)));
+        // Below an underside the centre moves down by at most a block from a top inside the room's grid, so it stays on
+        // the room's axis (#2532). Onto a floor it moves up from the floor sample, which keeps the wrap for the reason
+        // its sample gives.
+        place.Position = place.Position.WithWholeY(surface == SlopeSurface.Underside
+            ? place.Position.Y.Whole - adjustment
+            : TerrainScanEdges.Edge(place.Position.Y.Whole + adjustment));
         return true;
     }
 
     /// <summary>Looks up the authored height of a slope shape at an already oriented block-local X.</summary>
-    internal static int ReadNonSquareSlopeHeight(RoomBlockBehavior bts, int xWithinBlock) =>
-        SlopeHeightDefinitions.Read(bts.SlopeShape, xWithinBlock);
+    internal static int ReadNonSquareSlopeHeight(RoomBlockBehavior behavior, int xWithinBlock) =>
+        behavior.Slope.Shape.HeightAt(xWithinBlock);
+
     /// <summary>
-    /// The active frame's room PLM owner for enemy-breakable blocks. This synchronous call
-    /// context is not persisted; every enemy frame supplies it again after debugger restoration.
+    /// Breaks an enemy-breakable spike block the enemy reaches, clearing its collision when the room has a place for the
+    /// break; either way the enemy passes through it.
     /// </summary>
-    [NonSerialized] private EnemyBreakableTerrainPlms? _collisionPlms;
-
-    /// <summary>Spawns the breakable-block PLM for an enemy spike reaction and clears collision even if its pool is full.</summary>
-    internal bool ReactToEnemySpikeBlock(RoomLevelData level, int blockIndex, RoomCollisionBlock block)
+    /// <param name="level">The room's terrain.</param>
+    /// <param name="position">The spike block the enemy's lookup reached.</param>
+    /// <param name="spike">The reaction the spike block carries.</param>
+    private bool ReactToEnemySpikeBlock(RoomLevelData level, Position16<RoomBlocks> position, SpikeReaction spike)
     {
-        if (!EnemyBreakableTerrainDefinitions.IsEnemyBreakable(block.Bts.Value)) return true;
-        var plms = _collisionPlms ?? throw new InvalidOperationException("Enemy-breakable terrain requires the active room PLM owner.");
-        plms.TrySpawnEnemyBreakableBlock(level, blockIndex);
-        return false; // $A0:C2D6 clears carry even if the PLM pool was full.
-    }
-
-    /// <summary>Supplies the active room PLM owner to <see cref="EnemyTerrain"/> for one enemy frame.</summary>
-    internal readonly struct EnemyTerrainScope : IDisposable
-    {
-        /// <summary>Terrain owner whose active PLM context is temporarily replaced.</summary>
-        private readonly EnemyTerrain owner;
-        /// <summary>PLM context restored when the enemy frame leaves this scope.</summary>
-        private readonly EnemyBreakableTerrainPlms? previous;
-        /// <summary>Installs the frame's room PLM owner while retaining the previous context.</summary>
-        public EnemyTerrainScope(EnemyTerrain owner, EnemyBreakableTerrainPlms? current)
-        {
-            this.owner = owner;
-            previous = owner._collisionPlms;
-            owner._collisionPlms = current;
-        }
-        /// <summary>Restores the terrain owner's prior PLM context.</summary>
-        public void Dispose() => owner._collisionPlms = previous;
+        if (!EnemyBreakableTerrain.IsEnemyBreakable(spike)) return true;
+        _breakableTerrain.SpawnEnemyBreakableBlock(level, position);
+        return false; // The enemy passes through even when the room was too full to break the block.
     }
 }

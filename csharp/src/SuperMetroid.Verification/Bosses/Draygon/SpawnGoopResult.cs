@@ -1,9 +1,6 @@
 namespace SuperMetroid.Verification.Bosses.Draygon;
 
-/// <summary>The x, xsub, y, ysub and angle of one spawn goop result.</summary>
-/// <param name="X">The x.</param>
-/// <param name="XSub">The xsub.</param>
-/// <param name="Y">The y.</param>
-/// <param name="YSub">The ysub.</param>
-/// <param name="Angle">The angle.</param>
-internal readonly record struct SpawnGoopResult(ushort X, ushort XSub, ushort Y, ushort YSub, ushort Angle);
+/// <summary>The heading and the velocity of one spawned goop's flight.</summary>
+/// <param name="Heading">The direction the goop flies in.</param>
+/// <param name="Velocity">Its velocity along the heading.</param>
+internal readonly record struct SpawnGoopResult(TrigonometryAngle Heading, FixedVector<RoomPixels> Velocity);

@@ -1,3 +1,5 @@
+using SuperMetroid.Core;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Tooling;
@@ -19,35 +21,25 @@ using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Samus;
 using SuperMetroid.Core.Rendering;
-using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.Core.Frontend;
 namespace SuperMetroid.Verification.Samus.Projectiles;
 
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Runtime;
-using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Gameplay;
 
-/// <summary>Checks editable charge-flare offsets against native OAM placement and the production rendering paths.</summary>
+/// <summary>Checks installed charge-flare offsets against native OAM placement and the production rendering paths.</summary>
 internal static class ChargeFlarePlacementVerification
 {
-    /// <summary>Compares stock flare placement across pose, direction, coordinate, and Mode 7 cases, then checks edited offsets and state isolation.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native OAM tables")]
-    [CpuBusBoundary("exact bus test: retail ROM oracle for charge flare placement")]
-    internal static void VerifyChargeFlarePlacement(SuperMetroidAddressSpace bus)
+    /// <summary>Compares stock flare placement across pose, direction, coordinate, and Mode 7 cases, then checks state isolation and malformed-document rejection.</summary>
+    internal static void VerifyChargeFlarePlacement(CartridgeImportAddressSpace bus)
     {
-        Suite(nameof(VerifyChargeFlareCompositions), () => VerifyChargeFlareCompositions(bus));
         byte[] json = ChargeFlarePlacementExtractor.Extract(bus);
-        var stock = ChargeFlarePlacementCatalog.Load(new MemoryStream(json));
-        var document = RequiredJson.Parse(json);
-        foreach (var entry in document.Required("offsets").AsObject())
-            (entry.Value ?? throw new InvalidOperationException("Verification requires entry.Value."))["x"] = entry.Value.Required("x").GetValue<int>() + 7;
-        var edited = Load(document);
-        Suite(nameof(VerifyRuntimeFlarePlacement), () => VerifyRuntimeFlarePlacement(stock, edited));
-        var system = new SamusProjectileSystem(new BeamChargeState(), SamusProjectileResidue.None);
-        var sprites = ChargeFlareSpriteCatalog.Load(new MemoryStream(ChargeFlareSpriteExtractor.Extract(bus)));
+        var stock = ChargeFlarePlacementFile.Load(new MemoryStream(json));
+        Suite(nameof(VerifyRuntimeFlarePlacement), () => VerifyRuntimeFlarePlacement(stock));
+        var system = new SamusProjectileSystem(GameplayAudioRequests.Standalone(), new BeamChargeState(), InstalledFixtures.SamusOverreads, new LeftBeamStartFromLastShot(SamusProjectileSystem.PlaceCount), new SamusShotCount(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork(), new global::SuperMetroid.Core.Fx.RoomEarthquake());
         var drawMetadata = new FlareMetadataDraw(system.Animation.DrawFlareComponentWithMetadata);
-        var draw = new Action<SpriteFrameBuffer, SamusState, Position16<RoomPixels>, int, SamusMode7Transform?, ChargeFlareArtwork>(system.Animation.DrawFlareComponent);
+        var draw = new Action<SpriteFrameBuffer, SamusState, Position16<RoomPixels>, ChargeFlareComponent, TurningFloorTransform?, ChargeFlareArtwork>(system.Animation.DrawFlareComponent);
         ProjectileDrawArtwork objects = InstalledFixtures.ProjectileArtwork();
         int cases = 0;
         foreach (SamusPoseId pose in new[]
@@ -55,132 +47,164 @@ internal static class ChargeFlarePlacementVerification
             SamusPoseId.FacingRightNormalPose, SamusPoseId.FacingLeftNormalPose,
             SamusPoseId.MovingRightNormalPose, SamusPoseId.MovingLeftNormalPose
         })
-        for (byte direction = 0; direction < 16; direction++)
+        for (int row = 0; row < SamusProjectileDirectionCodec.Count + SamusProjectileDirectionCodec.TurningPlacementOrder.Count; row++)
         foreach (ushort coordinate in new ushort[] { 0, 100, 255, ushort.MaxValue })
-        foreach (SamusMode7Transform? transform in new SamusMode7Transform?[] { null, new(240, 16, -16, new Position16<RoomPixels>(128, 112)) })
-        for (int component = 0; component < 3; component++)
+        foreach (TurningFloorTransform? transform in new TurningFloorTransform?[] { null, new(0.0666, new Position16<RoomPixels>(128, 112)) })
+        foreach (ChargeFlareComponent component in Enum.GetValues<ChargeFlareComponent>())
         {
             // Exercise all original low-nibble operands at the renderer's metadata
             // boundary; compiled pose rules cannot be overridden by fake ROM bytes.
-            var samus = new SamusState { Pose = pose, Position = FixedPosition<RoomPixels>.FromWhole(new(coordinate, coordinate)) };
-            int record = SamusMovementRomData.Poses.Definitions + (int)pose * 8;
-            bool running = bus.ReadCartridgeByte(record + 1) == (byte)SamusMovementType.Running;
+            var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Pose = pose, Position = FixedPosition<RoomPixels>.FromWhole(new(coordinate, coordinate)) };
+            int record = SamusSourceDefinitions.PoseDefinitions.Value + SamusPoseNumbers.Number(pose) * 8;
+            bool running = bus.ReadCartridgeByte(record + 1) == SamusMovementTypeNativeWords.Byte(SamusMovementType.Running);
+            // The turning placements follow the standing rows only; no running pose selects past the named directions.
+            SamusFlareAim aim = SamusFlareRows.AimAtRow(row);
+            if (running && aim is SamusFlareAim.WhileTurning)
+                continue;
             bool facingLeft = bus.ReadCartridgeByte(record) == 4;
-            byte yOffset = bus.ReadCartridgeByte(record + 4);
+            // The pose's offset is signed: the cartridge's unsigned read of a negative offset is a deleted presentation
+            // quirk (#1795), so the expected placement subtracts the signed offset.
+            int yOffset = unchecked((sbyte)bus.ReadCartridgeByte(record + 4));
             var native = new OamBuffer();
-            int xTable = running ? SamusProjectileRomData.Origins.FlareRunningX : SamusProjectileRomData.Origins.FlareDefaultX;
-            int yTable = running ? SamusProjectileRomData.Origins.FlareRunningY : SamusProjectileRomData.Origins.FlareDefaultY;
-            short Word(int address) => unchecked((short)CartridgeImportSource.Require(bus).ReadCartridgeWord(address));
+            int xTable = running ? SamusSourceDefinitions.ChargeFlareRunningXOffsets.Value : SamusSourceDefinitions.ChargeFlareDefaultXOffsets.Value;
+            int yTable = running ? SamusSourceDefinitions.ChargeFlareRunningYOffsets.Value : SamusSourceDefinitions.ChargeFlareDefaultYOffsets.Value;
+            short Word(int address) => unchecked((short)bus.ReadCartridgeWord(address));
             var world = new Position16<RoomPixels>(coordinate, coordinate);
             var point = transform is { } selectedTransform ? selectedTransform.Transform(world) : world;
-            ushort x = unchecked((ushort)(point.X + Word(xTable + direction * 2)));
-            ushort y = unchecked((ushort)(point.Y + Word(yTable + direction * 2) - yOffset));
-            ushort selector = (ushort)(component == 0 ? 0 : facingLeft ? (component == 1 ? 42 : 48) : (component == 1 ? 30 : 36));
-            if ((SnesLittleEndian.HighByteInPlace(y)) == 0) DrawImportedFlareSpritemap(bus, native, selector, new(x, y));
+            ushort x = unchecked((ushort)(point.X + Word(xTable + row * 2)));
+            ushort y = unchecked((ushort)(point.Y + Word(yTable + row * 2) - yOffset));
+            ushort selector = (ushort)(component == ChargeFlareComponent.MainFlare ? 0 : facingLeft ? (component == ChargeFlareComponent.SlowSparks ? 42 : 48) : (component == ChargeFlareComponent.SlowSparks ? 30 : 36));
+            // The flare is published wherever it lies and the display clips it (#1541): one the cartridge culls by its Y
+            // high byte publishes the parts the cartridge draws for it on the screen.
+            bool onScreen = LittleEndianBytes.HighByteInPlace(y) == 0;
+            DrawImportedFlareSpritemap(bus, native, selector, new(x, onScreen ? y : (byte)y));
             OamBuffer actual = SpriteFrameBuffer.DrawnOam(frame => drawMetadata(frame, samus, Position16<RoomPixels>.Zero, component, transform,
-                new ChargeFlareArtwork { Placement = stock, Compositions = sprites, Objects = objects },
-                new ChargeFlarePose { Direction = direction, Running = running, PoseYOffset = yOffset, FacingLeft = facingLeft }));
-            AssertTrue(native.ImageEquals(actual), "Flare placement stock preserves native OAM/culling for running, facing, overread directions and Mode7");
-            AssertEqual(native.NextByteOffset / 4, actual.LastFinalizedSpriteCount, "Flare placement preserves OAM admission");
+                new ChargeFlareArtwork { Placement = stock, Sheets = objects },
+                new ChargeFlarePose { Aim = aim, Running = running, PoseYOffset = yOffset, FacingLeft = facingLeft }));
+            // The draw depth replaces each part's priority tier (#1514); everything else must match the cartridge.
+            AssertEqual(native.NextByteOffset / 4, actual.LastFinalizedSpriteCount, "Flare placement publishes every native part");
+            if (!onScreen)
+            {
+                cases++;
+                continue;
+            }
+            AssertTrue(SuperMetroid.Verification.Harness.OamPriorityComparison.ImagesEqualApartFromPriority(native, actual), $"Flare placement stock preserves native OAM for running, facing, overread directions and Mode7: {pose} flare at {aim} at {coordinate}, floor {transform is not null}, component {component} ({native.FirstDifference(actual)})");
             cases++;
         }
-        var subject = new SamusState { Pose = SamusPoseId.FacingRightNormalPose, Position = FixedPosition<RoomPixels>.FromWhole(new(100, 100)) };
-        PrepareRetailSamusFixture(subject);
-        byte[] beforeSamus = GraphDigest(subject), beforeSystem = GraphDigest(system);
-        OamBuffer original = SpriteFrameBuffer.DrawnOam(frame => draw(frame, subject, Position16<RoomPixels>.Zero, 0, null,
-            new ChargeFlareArtwork { Placement = stock, Compositions = sprites, Objects = objects }));
-        OamBuffer changed = SpriteFrameBuffer.DrawnOam(frame => draw(frame, subject, Position16<RoomPixels>.Zero, 0, null,
-            new ChargeFlareArtwork { Placement = edited, Compositions = sprites, Objects = objects }));
-        AssertTrue(original.LastFinalizedSpriteCount > 0, "Edited flare placement fixture draws visible sprites");
-        AssertEqual(original.LastFinalizedSpriteCount, changed.LastFinalizedSpriteCount, "Visual shift retains sprite count");
-        for (int i = 0; i < original.LastFinalizedSpriteCount; i++)
+        // A charged turning pose draws its flare from the turn row its restriction's low four bits select, where the
+        // cartridge draws it; the pose-reading draw once returned before reaching those rows (#1504).
+        foreach (SamusPoseId pose in new[]
         {
-            AssertEqual((original.GetEntry(i).Position.X + 7) & 511, changed.GetEntry(i).Position.X, "Editable placement shifts the actual flare OBJ seven pixels");
-            AssertEqual(original.GetEntry(i).Position.Y, changed.GetEntry(i).Position.Y, "X-only flare edit preserves Y");
+            SamusPoseId.TurningRightToLeftAimUpPose, SamusPoseId.TurningLeftToRightPose, SamusPoseId.TurningRightToLeftAimDiagonalDownPose,
+        })
+        foreach (ChargeFlareComponent component in Enum.GetValues<ChargeFlareComponent>())
+        {
+            var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Pose = pose, Position = FixedPosition<RoomPixels>.FromWhole(new(100, 100)) };
+            int record = SamusSourceDefinitions.PoseDefinitions.Value + SamusPoseNumbers.Number(pose) * 8;
+            int turnRow = bus.ReadCartridgeByte(record + 3) & 15;
+            AssertTrue(SamusFlareRows.AimAtRow(turnRow) is SamusFlareAim.WhileTurning, $"{pose} selects a turn row");
+            bool facingLeft = bus.ReadCartridgeByte(record) == 4;
+            // The pose's offset is signed: the cartridge's unsigned read of a negative offset is a deleted presentation
+            // quirk (#1795), so the expected placement subtracts the signed offset.
+            int yOffset = unchecked((sbyte)bus.ReadCartridgeByte(record + 4));
+            short Word(int address) => unchecked((short)bus.ReadCartridgeWord(address));
+            ushort x = unchecked((ushort)(100 + Word(SamusSourceDefinitions.ChargeFlareDefaultXOffsets.Value + turnRow * 2)));
+            ushort y = unchecked((ushort)(100 + Word(SamusSourceDefinitions.ChargeFlareDefaultYOffsets.Value + turnRow * 2) - yOffset));
+            ushort selector = (ushort)(component == ChargeFlareComponent.MainFlare ? 0 : facingLeft ? (component == ChargeFlareComponent.SlowSparks ? 42 : 48) : (component == ChargeFlareComponent.SlowSparks ? 30 : 36));
+            var native = new OamBuffer();
+            DrawImportedFlareSpritemap(bus, native, selector, new(x, y));
+            OamBuffer actual = SpriteFrameBuffer.DrawnOam(frame => draw(frame, samus, Position16<RoomPixels>.Zero, component, null,
+                new ChargeFlareArtwork { Placement = stock, Sheets = objects }));
+            AssertTrue(actual.LastFinalizedSpriteCount > 0, $"charged {pose} draws flare component {component}");
+            AssertTrue(SuperMetroid.Verification.Harness.OamPriorityComparison.ImagesEqualApartFromPriority(native, actual), $"charged {pose} draws flare component {component} at its turn row's cartridge placement apart from the priority tier the draw depth replaces (#1514) ({native.FirstDifference(actual)})");
         }
-        AssertTrue(beforeSamus.SequenceEqual(GraphDigest(subject)) && beforeSystem.SequenceEqual(GraphDigest(system)), "Flare art edit changes neither Samus physics nor any projectile/timer state");
+        // The flare draw places by the low four bits of the pose's shot direction, except for no-firing poses. Every pose
+        // selects a named direction or, turning, a turning placement, so a row past the turning placements is no placement,
+        // and a turning placement running is rejected rather than read from the rows that follow the tables (#1500).
+        for (int row = SamusProjectileDirectionCodec.Count + SamusProjectileDirectionCodec.TurningPlacementOrder.Count; row < 16; row++)
+        {
+            int past = row;
+            AssertThrows<ArgumentOutOfRangeException>(() => SamusFlareRows.AimAtRow(past), $"flare row {row} past the turning placements names no placement");
+        }
+        foreach (SamusTurningAim turning in Enum.GetValues<SamusTurningAim>())
+            AssertThrows<ArgumentOutOfRangeException>(() => stock.Resolve(true, new SamusFlareAim.WhileTurning(turning)), $"running flare turning {turning} is rejected");
+        AssertTrue(Enumerable.Range(0, byte.MaxValue + 1).Where(SamusPoseNumbering.NamesPose)
+            .Select(number => SamusPoseMetadata.ReadAim(SamusPoseNumbering.FromNumber(number)))
+            .OfType<SamusPoseAim.Armed>()
+            .Select(armed => armed.Flare)
+            .All(flare => ChargeFlarePlacements.Placements(ChargeFlareSource.Beam).Contains(new ChargeFlarePlacement(false, flare))),
+            "every pose's flare aim is a standing beam flare placement");
+        var subject = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Pose = SamusPoseId.FacingRightNormalPose, Position = FixedPosition<RoomPixels>.FromWhole(new(100, 100)) };
+        byte[] beforeSamus = GraphDigest(subject, InstalledFixtures.BoundContent), beforeSystem = GraphDigest(system, InstalledFixtures.BoundContent);
+        OamBuffer original = SpriteFrameBuffer.DrawnOam(frame => draw(frame, subject, Position16<RoomPixels>.Zero, ChargeFlareComponent.MainFlare, null,
+            new ChargeFlareArtwork { Placement = stock, Sheets = objects }));
+        AssertTrue(original.LastFinalizedSpriteCount > 0, "Flare placement fixture draws visible sprites");
+        // A pose with a negative graphics Y offset (the drained poses' -4) lowers the flare by it, as it lowers the body:
+        // the flare drawn at that offset is the one drawn with no offset four pixels lower. The game's unsigned read
+        // raised it by 252 instead, a presentation quirk deleted (#1795).
+        OamBuffer DrawnAtOffset(int samusY, int poseYOffset)
+        {
+            var drawn = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Pose = SamusPoseId.FacingRightNormalPose, Position = FixedPosition<RoomPixels>.FromWhole(new(100, samusY)) };
+            return SpriteFrameBuffer.DrawnOam(frame => drawMetadata(frame, drawn, Position16<RoomPixels>.Zero,
+                ChargeFlareComponent.MainFlare, null, new ChargeFlareArtwork { Placement = stock, Sheets = objects },
+                new ChargeFlarePose { Aim = SamusFlareRows.AimAtRow(0), Running = false, PoseYOffset = poseYOffset, FacingLeft = false }));
+        }
+        OamBuffer negativeOffset = DrawnAtOffset(100, -4), noOffsetLower = DrawnAtOffset(104, 0);
+        AssertTrue(negativeOffset.LastFinalizedSpriteCount > 0, "a flare at a negative pose offset draws visible sprites");
+        AssertTrue(SuperMetroid.Verification.Harness.OamPriorityComparison.ImagesEqualApartFromPriority(noOffsetLower, negativeOffset),
+            $"a negative pose offset lowers the flare by its magnitude ({noOffsetLower.FirstDifference(negativeOffset)})");
+        AssertTrue(beforeSamus.SequenceEqual(GraphDigest(subject, InstalledFixtures.BoundContent)) && beforeSystem.SequenceEqual(GraphDigest(system, InstalledFixtures.BoundContent)), "Flare drawing changes neither Samus physics nor any projectile/timer state");
         foreach (bool hyper in new[] { false, true })
         {
-            var originalSystem = new SamusProjectileSystem(new BeamChargeState(), SamusProjectileResidue.None); var editedSystem = new SamusProjectileSystem(new BeamChargeState(), SamusProjectileResidue.None);
-            foreach (var target in new[] { originalSystem, editedSystem })
-            {
-                target.Charge.FlareCounter = 30;
-                var frames = target.Charge.FlareFrames;
-                Array.Fill(frames, (ushort)2);
-            }
+            var hyperSystem = new SamusProjectileSystem(GameplayAudioRequests.Standalone(), new BeamChargeState(), InstalledFixtures.SamusOverreads, new LeftBeamStartFromLastShot(SamusProjectileSystem.PlaceCount), new SamusShotCount(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork(), new global::SuperMetroid.Core.Fx.RoomEarthquake());
+            hyperSystem.Charge.SetFlareCount(30);
+            foreach (ChargeFlareComponent component in Enum.GetValues<ChargeFlareComponent>())
+                hyperSystem.Charge.Flare(component).ShowNative(2, hyperSystem.Charge.Flare(component).NativeWait);
             subject.HyperBeamEnabled = hyper;
-            var guarded = new FlarePlacementGuard(bus, subject.Pose, 2, true);
-            original = SpriteFrameBuffer.DrawnOam(frame => originalSystem.DrawChargeFlare(frame, subject, new(0, 0),
-                originalSystem.AdvanceChargeFlare(subject), null,
-                new ChargeFlareArtwork { Placement = stock, Compositions = sprites, Objects = objects }));
-            changed = SpriteFrameBuffer.DrawnOam(frame => editedSystem.DrawChargeFlare(frame, subject, new(0, 0),
-                editedSystem.AdvanceChargeFlare(subject), null,
-                new ChargeFlareArtwork { Placement = edited, Compositions = sprites, Objects = objects }));
+            original = SpriteFrameBuffer.DrawnOam(frame => hyperSystem.DrawChargeFlare(frame, subject, new(0, 0),
+                hyperSystem.AdvanceChargeFlare(subject), null,
+                new ChargeFlareArtwork { Placement = stock, Sheets = objects }));
             AssertTrue(original.LastFinalizedSpriteCount > 0, "Public normal/Hyper flare producer emits visible components");
-            AssertEqual(original.LastFinalizedSpriteCount, changed.LastFinalizedSpriteCount, "Public flare placement preserves component admission");
-            for (int i = 0; i < original.LastFinalizedSpriteCount; i++)
-                AssertEqual((original.GetEntry(i).Position.X + 7) & 511, changed.GetEntry(i).Position.X, "Public normal/Hyper path forwards selected placement to all components");
-            AssertTrue(GraphDigest(originalSystem).SequenceEqual(GraphDigest(editedSystem)), "Normal/Hyper flare visual edits retain identical complete post-tick simulation state");
         }
-        document.Required("offsets").AsObject().Remove(ChargeFlarePlacementDefinitions.Key(false, 0));
+        var document = RequiredJson.Parse(json);
+        string firstKey = ChargeFlarePlacementFile.Key(new ChargeFlarePlacement(false, new SamusFlareAim.AtMuzzle(SamusProjectileDirection.UpFacingRight)));
+        document.Required("offsets").AsObject().Remove(firstKey);
         AssertThrows<InvalidDataException>(() => Load(document), "Missing flare placement rejected");
         document = JsonNode.Parse(json);
-        (document ?? throw new InvalidOperationException("Verification requires document.")).Required("offsets").Required(ChargeFlarePlacementDefinitions.Key(false, 0))["x"] = 32768;
+        (document ?? throw new InvalidOperationException("Verification requires document.")).Required("offsets").Required(firstKey)["x"] = 32768;
         AssertThrows<InvalidDataException>(() => Load(document), "Out-of-range flare position rejected");
         document = JsonNode.Parse(json); (document ?? throw new InvalidOperationException("Verification requires document."))["damage"] = 1;
         AssertThrows<InvalidDataException>(() => Load(document), "Flare placement cannot contain mechanics fields");
-        AssertThrows<InvalidDataException>(() => ChargeFlarePlacementCatalog.Load(new MemoryStream(Encoding.UTF8.GetBytes("{\"version\":1,\"version\":1}"))), "Duplicate flare properties rejected");
-        Console.WriteLine($"Flare placement: {cases} native OAM cases with position ROM forbidden, visible edited displacement, whole-state isolation and invalid-resource rejection pass.");
-        static ChargeFlarePlacementCatalog Load(JsonNode node) => ChargeFlarePlacementCatalog.Load(new MemoryStream(Encoding.UTF8.GetBytes(node.ToJsonString())));
+        AssertThrows<InvalidDataException>(() => ChargeFlarePlacementFile.Load(new MemoryStream(Encoding.UTF8.GetBytes("{\"version\":1,\"version\":1}"))), "Duplicate flare properties rejected");
+        Console.WriteLine($"Flare placement: {cases} native OAM cases, whole-state isolation and invalid-resource rejection pass.");
+        static ChargeFlarePlacements Load(JsonNode node) => ChargeFlarePlacementFile.Load(new MemoryStream(Encoding.UTF8.GetBytes(node.ToJsonString())));
     }
     /// <summary>Invokes the renderer's private flare component path with explicit compiled pose metadata.</summary>
     internal delegate void FlareMetadataDraw(SpriteFrameBuffer sprites, SamusState samus,
-        Position16<RoomPixels> layer1, int component, SamusMode7Transform? transform,
+        Position16<RoomPixels> cameraPosition, ChargeFlareComponent component, TurningFloorTransform? transform,
         ChargeFlareArtwork artwork, ChargeFlarePose pose);
 
-    /// <summary>Overlays a chosen pose and direction while rejecting reads from the migrated flare-origin table.</summary>
-    [CpuBusBoundary("exact bus test: pose-table overlay that substitutes one synthetic pose row and direction byte while forbidding the flare-origin table")]
-    internal sealed class FlarePlacementGuard(ISnesAddressSpace source, SamusPoseId pose, byte direction, bool forbid) : ISnesWritableAddressSpace, IImportCartridgeSource
+    /// <summary>Confirms stock flare offsets flow through actor drawing and artwork rebinding.</summary>
+    private static void VerifyRuntimeFlarePlacement(ChargeFlarePlacements stock)
     {
-        /// <summary>Routes cartridge-byte requests through the same pose overlay as ordinary bus reads.</summary>
-        public byte ReadCartridgeByte(int address) => ReadByte(address);
-
-        /// <summary>Substitutes pose metadata and optionally rejects the native flare-origin range.</summary>
-        public byte ReadByte(int address)
-        {
-            int syntheticOffset = address - (SamusMovementRomData.Poses.Definitions + 0xfd * 8);
-            if ((uint)syntheticOffset < 8)
-                return syntheticOffset == 3 ? direction : CpuBusRegionRead.Read(source, SamusMovementRomData.Poses.Definitions + (int)pose * 8 + syntheticOffset);
-            if (address == SamusMovementRomData.Poses.Definitions + (int)pose * 8 + 3) return direction;
-            if (forbid && address is >= 0x90c1a8 and < 0x90c210)
-                throw new InvalidDataException("Flare placement still reads origin ROM.");
-            return CpuBusRegionRead.Read(source, address);
-        }
-        /// <summary>Forwards writes unchanged to the underlying address space.</summary>
-        public void WriteByte(int address, byte value) => source.WriteByte(address, value);
-    }
-
-    /// <summary>Confirms stock and edited flare offsets flow through actor drawing, artwork rebinding, and debugger restoration.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native OAM tables")]
-    private static void VerifyRuntimeFlarePlacement(ChargeFlarePlacementCatalog stock, ChargeFlarePlacementCatalog edited)
-    {
-        var random = new CartridgeRandom();
-        var runtime = CreateRetailRuntimeFixture(random: random);
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
-        runtime.RoomLoader.InitializeStartingCeresRoom(); runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.Player.IntroducedSamus.Pose = SamusPoseId.FacingRightNormalPose;
-        runtime.Player.IntroducedSamus.Position = runtime.Player.IntroducedSamus.Position.WithWhole(new((ushort)(runtime.Room.LoadedCamera.PixelPosition.X + 100), (ushort)(runtime.Room.LoadedCamera.PixelPosition.Y + 100)));
-        SamusPresentation.InitializeAnimation(runtime.Player.IntroducedSamus); runtime.Player.IntroducedSamus.Presentation.PrimeGraphics(runtime.Player.IntroducedSamus);
-        runtime.Projectiles.Charge.FlareCounter = 30;
-        Array.Fill(runtime.Projectiles.Charge.FlareTimers, NativeCountdown.Start(100));
-        var game = CreateRetailGameFixture(new SuperMetroid.Core.Saves.SaveSlotStore(), random: random);
+        var random = new SharedRandom();
+        var game = CreateRetailGameFixture(new SuperMetroid.Core.Saves.SaveSlotStore(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps), random: random);
+        var runtime = CreateRetailRuntimeFixture(random: random, audio: game.AudioForVerification);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
+        runtime.RoomLoader.InitializeStartingCeresRoom(); runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.Player.Samus.Pose = SamusPoseId.FacingRightNormalPose;
+        runtime.Player.Samus.Position = runtime.Player.Samus.Position.WithWhole(new((ushort)(runtime.Room.LoadedCamera.PixelPosition.X + 100), (ushort)(runtime.Room.LoadedCamera.PixelPosition.Y + 100)));
+        SamusPresentation.InitializeAnimation(runtime.Player.Samus);
+        runtime.Projectiles.Charge.SetFlareCount(30);
+        foreach (ChargeFlareComponent component in Enum.GetValues<ChargeFlareComponent>())
+            runtime.Projectiles.Charge.Flare(component).ShowNative(0, WrappingCountdown.Start(100));
         game.AdoptRuntime(runtime);
         // The fixture game has no host artwork of its own; adopting the runtime cleared its projectile sheets.
         InstalledFixtures.BindProjectileArtwork(runtime);
         byte[] Draw(SuperMetroid.Core.Runtime.SuperMetroidRuntime target)
         {
             target.Sprites.BeginFrame();
-            target.ActorDrawing.DrawGameplayActors(target.Room.LoadedScope, SamusDrawOwner.Gameplay, SamusPaletteEffects.Hold);
+            target.ActorDrawing.DrawGameplayActors(target.Room.LoadedScope, target.Player.Samus, SamusDrawOwner.Gameplay, SamusColourEffects.Hold, deathStep: null);
             target.Sprites.FinalizeFrame();
             return target.Sprites.FinalizedAsOam().LowTable.ToArray();
         }
@@ -190,37 +214,6 @@ internal static class ChargeFlarePlacementVerification
             ChargeFlarePlacement = stock,
         });
         AssertTrue(native.SequenceEqual(Draw(runtime)), "Runtime stock flare placement preserves complete actor OAM");
-        game.BindArtwork(game.Artwork with
-        {
-            ChargeFlarePlacement = edited,
-        });
-        AssertTrue(!native.SequenceEqual(Draw(runtime)), "Runtime actor pass consumes edited flare placement");
-        game.BindArtwork(game.Artwork with
-        {
-            ChargeFlarePlacement = null,
-        });
-        using var without = new MemoryStream();
-        SuperMetroid.Diagnostics.SaveStates.DebuggerObjectGraphSerializer.Serialize(without, game);
-        game.BindArtwork(game.Artwork with
-        {
-            ChargeFlarePlacement = stock,
-        });
-        using var with = new MemoryStream();
-        SuperMetroid.Diagnostics.SaveStates.DebuggerObjectGraphSerializer.Serialize(with, game);
-        AssertTrue(without.WrittenBytes().SequenceEqual(with.WrittenBytes()), "Flare catalog does not enter frontend/runtime saved graphs");
-        with.Position = 0;
-        var restored = SuperMetroid.Diagnostics.SaveStates.DebuggerObjectGraphSerializer.Deserialize<SuperMetroid.Core.Frontend.SuperMetroidGame>(with);
-        var restoredRuntime = restored.Session.GameplayRuntime;
-        AssertTrue(restoredRuntime.Artwork.ChargeFlarePlacement is null, "Restored flare catalog requires host rebind");
-        BindRetailRuntimeFixture(restoredRuntime);
-        game.BindArtwork(game.Artwork with
-        {
-            ChargeFlarePlacement = edited,
-        }); restored.BindArtwork(restored.Artwork with
-{
-    ChargeFlarePlacement = edited,
-});
-        AssertTrue(Draw(runtime).SequenceEqual(Draw(restoredRuntime)), "Restored runtime emits current flare content at the saved animation state");
     }
 
     /// <summary>Runs the charge-flare placement comparison against the local retail cartridge image.</summary>

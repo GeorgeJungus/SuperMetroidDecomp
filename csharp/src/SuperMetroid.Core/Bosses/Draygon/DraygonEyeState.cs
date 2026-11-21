@@ -1,25 +1,13 @@
 namespace SuperMetroid.Core.Bosses.Draygon;
 
-/// <summary>
-/// The state of Draygon's eye actor. Its function and look angle are values the cartridge keeps in the eye's common
-/// record, so they are emptied with the record when the eye is killed (<see cref="ClearWithRecord"/>).
-/// </summary>
+/// <summary>The tracking of Draygon's eye, which his encounter keeps (#2298).</summary>
 internal sealed class DraygonEyeState
 {
-    /// <summary>The eye's bank-$A5 function; none once a kill has emptied the record.</summary>
-    public DraygonEyeFunction? Function { get; internal set; }
+    /// <summary>
+    /// The way the eye faces while it tracks Samus, Draygon's (#2165); null while it is inert, which faces no way (#2560).
+    /// </summary>
+    public HorizontalDirection? TrackingFacing { get; internal set; }
 
-    /// <summary>The cartridge angle toward Samus the eye last looked along; only its low byte is compared.</summary>
-    public int LookAngle
-    {
-        get;
-        internal set => field = Ensure.BetweenInclusive(0, ushort.MaxValue, value);
-    }
-
-    /// <summary>Empties the values the cartridge keeps in the eye's common record.</summary>
-    internal void ClearWithRecord()
-    {
-        Function = null;
-        LookAngle = 0;
-    }
+    /// <summary>The direction toward Samus the eye last looked along: straight up before its first look.</summary>
+    public TrigonometryAngle LookAngle { get; internal set; } = TrigonometryAngle.QuarterTurn;
 }

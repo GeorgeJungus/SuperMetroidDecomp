@@ -1,5 +1,5 @@
-﻿using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Enemies.Corpses.Artwork;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Corpses;
 
@@ -7,8 +7,8 @@ namespace SuperMetroid.Core.Enemies.Corpses;
 internal static class DeadTourianAnimationsConstants
 {
     /// <summary>The spritemaps <paramref name="programs"/> show, in authored order with repeats.</summary>
-    internal static IEnumerable<ushort> Spritemaps(params DeadTourianProgram[] programs) =>
-        programs.SelectMany(program => DeadTourianAnimations.Programs.Steps(program))
-            .OfType<AnimationProgramStep<DeadTourianProgram, DeadTourianFrame, DeadTourianCue>.ShowStep>()
-            .Select(step => DeadTourianFrameToolingDefinitions.Spritemap(step.Frame));
+    internal static IEnumerable<ushort> Spritemaps(params DeadTourianSegment[] programs) =>
+        programs.SelectMany(program => DeadTourianAnimations.Segments.Beats(program))
+            .Select(beat => beat.ShownFrame).OfType<EnemyFrameId>()
+            .Select(frame => DeadTourianFrameToolingDefinitions.Spritemap(frame));
 }

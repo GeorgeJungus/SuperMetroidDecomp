@@ -1,4 +1,4 @@
-using SuperMetroid.Verification.Bosses.MotherBrain;
+using SuperMetroid.TestSupport.MovieReplay;
 using SuperMetroid.Core.Enemies.Corpses;
 
 namespace SuperMetroid.Verification.Enemies.Corpses;
@@ -13,21 +13,22 @@ internal static class DeadTourianNativeListAddresses
     /// <summary>The lists' bank.</summary>
     internal const byte Bank = 0xa9;
 
-    /// <summary>Each typed program's native entry point, in authored order.</summary>
-    internal static readonly NativeProgramEntry<DeadTourianProgram>[] Entries =
+    /// <summary>
+    /// Each typed program's native entry point, in authored order: a corpse pose's is the list of the first variant that
+    /// lies so (#1810); <see cref="DeadTourianCorpseDefinitionsVerification"/> compares every variant's list by the pose it
+    /// shows.
+    /// </summary>
+    internal static readonly NativeProgramEntry<DeadTourianSegment>[] Entries =
     [
-        new NativeProgramEntry<DeadTourianProgram>(DeadTourianProgram.SidehopperHopping, 0xecac),
-        new NativeProgramEntry<DeadTourianProgram>(DeadTourianProgram.SidehopperIdle, 0xece3),
-        new NativeProgramEntry<DeadTourianProgram>(DeadTourianProgram.SidehopperCorpse, 0xece9),
-        new NativeProgramEntry<DeadTourianProgram>(DeadTourianProgram.SidehopperInitiallyDead, 0xecef),
-        new NativeProgramEntry<DeadTourianProgram>(DeadTourianProgram.ZoomerCorpse0, 0xecf5),
-        new NativeProgramEntry<DeadTourianProgram>(DeadTourianProgram.ZoomerCorpse1, 0xecfb),
-        new NativeProgramEntry<DeadTourianProgram>(DeadTourianProgram.ZoomerCorpse2, 0xed01),
-        new NativeProgramEntry<DeadTourianProgram>(DeadTourianProgram.RipperCorpse0, 0xed07),
-        new NativeProgramEntry<DeadTourianProgram>(DeadTourianProgram.RipperCorpse1, 0xed0d),
-        new NativeProgramEntry<DeadTourianProgram>(DeadTourianProgram.SkreeCorpse0, 0xed13),
-        new NativeProgramEntry<DeadTourianProgram>(DeadTourianProgram.SkreeCorpse1, 0xed19),
-        new NativeProgramEntry<DeadTourianProgram>(DeadTourianProgram.SkreeCorpse2, 0xed1f),
+        new NativeProgramEntry<DeadTourianSegment>(DeadTourianSegment.SidehopperHopping, 0xecac),
+        new NativeProgramEntry<DeadTourianSegment>(DeadTourianSegment.SidehopperIdle, 0xece3),
+        new NativeProgramEntry<DeadTourianSegment>(DeadTourianSegment.SidehopperCorpse, 0xece9),
+        new NativeProgramEntry<DeadTourianSegment>(DeadTourianSegment.SidehopperInitiallyDead, 0xecef),
+        new NativeProgramEntry<DeadTourianSegment>(DeadTourianSegment.ZoomerCorpseOnItsBack, 0xecf5),
+        new NativeProgramEntry<DeadTourianSegment>(DeadTourianSegment.ZoomerCorpseUpright, 0xecfb),
+        new NativeProgramEntry<DeadTourianSegment>(DeadTourianSegment.RipperCorpseLevel, 0xed07),
+        new NativeProgramEntry<DeadTourianSegment>(DeadTourianSegment.RipperCorpseTilted, 0xed0d),
+        new NativeProgramEntry<DeadTourianSegment>(DeadTourianSegment.SkreeCorpse, 0xed13),
     ];
 
     /// <summary>Each owner instruction the lists use, keyed by its native routine: its cue and operand roles.</summary>

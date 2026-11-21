@@ -1,8 +1,9 @@
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Drawing;
 using static SuperMetroid.Verification.Runtime.Attract.AttractCaptureTestsVerification;
 using static SuperMetroid.Verification.Frontend.FrontendRenderCaptureTestsVerification;
 using static SuperMetroid.Verification.Runtime.GameplayCaptureIntegrationTestsVerification;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
 using static SuperMetroid.Verification.Harness.RetailGameFixtureVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
@@ -10,9 +11,11 @@ using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
 using SuperMetroid.Core.Frontend.Intro;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Poses;
+using SuperMetroid.Core.Rooms.LevelData;
+using SuperMetroid.AssetExtraction.Samus;
 namespace SuperMetroid.Verification.Frontend.Intro;
+
 using SuperMetroid.Verification.Harness;
-using SuperMetroid.Core.Progression;
 
 /// <summary>Checks Samus pose history publication during intro flashback and discovery.</summary>
 internal static class IntroPoseHistoryVerification
@@ -21,45 +24,39 @@ internal static class IntroPoseHistoryVerification
     internal static void VerifyIntroPoseHistory()
     {
         Suite(nameof(VerifyIntroScenePoseHistory), () => VerifyIntroScenePoseHistory());
-        var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        var samus = new SamusState { Pose = SamusPoseId.FacingLeftNormalPose, Position = FixedPosition<RoomPixels>.FromWhole(new(128, 235)) };
-        var entries = new ushort[16 * 32];
-        for (int x = 0; x < 16; x++) entries[16 * 16 + x] = 0x8000;
-        var room = CreateRoom(new(16, 32), entries, new byte[entries.Length]);
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Pose = SamusPoseId.FacingLeftNormalPose, Position = FixedPosition<RoomPixels>.FromWhole(new(128, 235)) };
+        var entries = new RoomTerrainBlock[16 * 32];
+        for (int x = 0; x < 16; x++) entries[16 * 16 + x] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.SolidBlock);
+        var room = CreateRoom(new(16, 32), entries, new RoomBlockBehavior[entries.Length]);
         SamusPoseMetadata.RefreshCollisionRadii(samus);
         SamusPresentation.InitializeAnimation(samus);
         var history = samus.PoseHistory;
-        var random = new CartridgeRandom();
-        history.PreviousPose = samus.Pose;
-        history.PreviousDirectionAndMovement = 4;
-        history.LastDifferentPose = SamusPoseId.SpinJumpRightPose;
-        history.LastDifferentDirectionAndMovement = 0x0308;
+        var random = new SharedRandom();
+        history.Restore(samus.Pose, SamusMovementType.Standing, SamusMovementType.SpinJumping);
         IntroSamusDemoMovement.StepGroundedLeft(room, samus, 0, 0, 0, random);
-        AssertEqual(SamusPoseId.SpinJumpRightPose, history.LastDifferentPose, "idle intro frame does not shift history");
-        AssertEqual(0x0308, history.LastDifferentDirectionAndMovement, "idle intro retains older metadata");
+        AssertEqual(SamusMovementType.SpinJumping, history.MovementBeforePrevious, "idle intro retains older metadata");
         AssertEqual(samus.Pose, history.PreviousPose, "idle intro retains previous pose");
-        AssertEqual(4, history.PreviousDirectionAndMovement, "idle intro retains previous metadata");
-        IntroSamusDemoMovement.StepGroundedLeft(room, samus, SnesButton.Left, SnesButton.Left, 1, random);
+        AssertEqual(SamusMovementType.Standing, history.PreviousMovement, "idle intro retains previous metadata");
+        IntroSamusDemoMovement.StepGroundedLeft(room, samus, GameplayAction.Left, GameplayAction.Left, 1, random);
         AssertEqual(SamusPoseId.MovingLeftNormalPose, samus.Pose, "intro fixture starts running left");
-        AssertEqual(SamusPoseId.FacingLeftNormalPose, history.LastDifferentPose, "intro run transition shifts prior pose");
-        AssertEqual(4, history.LastDifferentDirectionAndMovement, "intro run transition shifts prior metadata");
+        AssertEqual(SamusMovementType.Standing, history.MovementBeforePrevious, "intro run transition shifts prior metadata");
         AssertEqual(samus.Pose, history.PreviousPose, "intro run transition commits current pose");
-        AssertEqual(0x0104, history.PreviousDirectionAndMovement, "intro run transition commits running metadata");
+        AssertEqual(SamusMovementType.Running, history.PreviousMovement, "intro run transition commits running metadata");
         samus.HorizontalSpeed.BaseSpeed = samus.HorizontalSpeed.BaseSpeed.WithWhole(2);
-        history.LastDifferentPose = SamusPoseId.SpinJumpRightPose;
-        history.LastDifferentDirectionAndMovement = 0x0308;
+        history.Restore(history.PreviousPose, history.PreviousMovement, SamusMovementType.SpinJumping);
         IntroSamusDemoMovement.StepGroundedLeft(room, samus, 0, 0, 2, random);
         AssertEqual(SamusPoseId.MovingLeftNormalPose, samus.Pose, "intro release fixture retains running during deceleration");
-        AssertEqual(samus.Pose, history.LastDifferentPose, "intro same-pose fallback shifts history");
-        AssertEqual(0x0104, history.LastDifferentDirectionAndMovement, "intro same-pose fallback shifts running metadata");
+        AssertEqual(SamusMovementType.Running, history.MovementBeforePrevious, "intro same-pose fallback shifts running metadata");
         AssertEqual(samus.Pose, history.PreviousPose, "intro same-pose fallback commits current pose");
-        AssertEqual(0x0104, history.PreviousDirectionAndMovement, "intro same-pose fallback commits current metadata");
+        AssertEqual(SamusMovementType.Running, history.PreviousMovement, "intro same-pose fallback commits current metadata");
     }
 
     /// <summary>Tracks flashback transitions, collision-radius handoff, and preservation of the persistent Samus owner.</summary>
     private static void VerifyIntroScenePoseHistory()
     {
-        var intro = CreateRetailIntroFixture();
+        // The intro waits on its music queue, which the game runs after every dispatch.
+        var audio = AudioQueues.Standalone();
+        var intro = CreateRetailIntroFixture(audio);
         var failures = new List<string>();
         int transitions = 0;
         bool setup = false, terminal = false, handoff = false;
@@ -69,13 +66,15 @@ internal static class IntroPoseHistoryVerification
             SamusState? before = intro.CurrentFlashbackSamus;
             SamusPoseId? oldPose = before?.Pose;
             SamusPoseId priorPose = before?.PoseHistory.PreviousPose ?? 0;
-            int priorMetadata = before?.PoseHistory.PreviousDirectionAndMovement ?? 0;
-            SamusPoseId olderPose = before?.PoseHistory.LastDifferentPose ?? 0;
-            int olderMetadata = before?.PoseHistory.LastDifferentDirectionAndMovement ?? 0;
+            SamusMovementType priorMetadata = before?.PoseHistory.PreviousMovement ?? SamusMovementType.Standing;
+            SamusMovementType olderMetadata = before?.PoseHistory.MovementBeforePrevious ?? SamusMovementType.Standing;
             bool demoEnabled = intro.CurrentFlashbackDemoInput?.Enabled == true;
-            bool hurtExpiry = before is { KnockbackTimer.IsZero: true, KnockbackDirection: not 0 };
-            intro.Render();
-            intro.Step(tick % 47 == 0 ? SnesButton.A : 0);
+            bool hurtExpiry = before is { KnockbackHold.UpdatesLeft: 0, KnockbackDirection: not 0 };
+            // Publishing the display runs the draw passes whose side effects the scene keeps (projectile trails), as the
+            // frontend publishes every frame; rasterising it is the host's work, and nothing here reads pixels.
+            _ = intro.ComposeScene();
+            intro.Step(tick % 47 == 0 ? ControllerButton.A : 0);
+            audio.AdvanceFrame(default);
             SamusState? after = intro.CurrentFlashbackSamus;
             IntroBabyDiscoveryState? discovery = intro.CurrentBabyDiscovery;
             bool ended = demoEnabled && intro.CurrentFlashbackDemoInput?.Enabled == false;
@@ -92,7 +91,7 @@ internal static class IntroPoseHistoryVerification
             {
                 transitions++;
                 terminal |= ended;
-                context = ended ? "terminal demo command" : $"flashback pose {(int?)oldPose:X2}->{(int)after.Pose:X2}";
+                context = ended ? "terminal demo command" : $"flashback pose {(oldPose is { } previousPose ? SamusPoseNumbers.Number(previousPose) : (int?)null):X2}->{(int)SamusPoseNumbers.Number(after.Pose):X2}";
             }
             else if (after is not null && hurtExpiry)
                 context = "same-pose hurt expiry command";
@@ -110,18 +109,18 @@ internal static class IntroPoseHistoryVerification
             if (context is null)
             {
                 var unchanged = after.PoseHistory;
-                if (unchanged.PreviousPose != priorPose || unchanged.PreviousDirectionAndMovement != priorMetadata ||
-                    unchanged.LastDifferentPose != olderPose || unchanged.LastDifferentDirectionAndMovement != olderMetadata)
+                if (unchanged.PreviousPose != priorPose || unchanged.PreviousMovement != priorMetadata ||
+                    unchanged.MovementBeforePrevious != olderMetadata)
                     failures.Add($"tick {tick}: ordinary flashback frame unexpectedly shifted history");
                 continue;
             }
             var history = after.PoseHistory;
-            ushort metadata = SnesLittleEndian.Word(SamusPoseMetadata.ReadPoseXDirection(after), (byte)SamusPoseMetadata.ReadMovementType(after));
-            if (history.LastDifferentPose != priorPose || history.LastDifferentDirectionAndMovement != priorMetadata ||
-                history.PreviousPose != after.Pose || history.PreviousDirectionAndMovement != metadata)
-                failures.Add($"tick {tick}: {context} did not perform the native four-word history shift");
+            SamusMovementType metadata = SamusPoseMetadata.ReadMovementType(after);
+            if (history.MovementBeforePrevious != priorMetadata ||
+                history.PreviousPose != after.Pose || history.PreviousMovement != metadata)
+                failures.Add($"tick {tick}: {context} did not perform the native history shift");
         }
-        AssertTrue(setup && terminal && handoff && transitions == 9, $"intro history fixture covers hurt recovery, return run/jump/landing, terminal and discovery; transitions={transitions}");
+        AssertTrue(setup && terminal && handoff && transitions == 9, $"intro history fixture covers hurt recovery, return run/jump/landing, terminal and discovery; setup={setup}, terminal={terminal}, handoff={handoff}, transitions={transitions}, final phase {intro.Phase}");
         AssertTrue(jumpRadiusRetained && jumpRadiusPublished, "intro fixture covers jump radius publication across alpha/beta");
         AssertEqual(0, failures.Count, "intro scene history: " + string.Join("; ", failures));
     }

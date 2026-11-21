@@ -1,23 +1,17 @@
 namespace SuperMetroid.Core.Enemies.WorkRobots;
 
 /// <summary>
-/// Bank-$86 projectile-definition identities used by Work Robot fire commands.
-/// The horizontal definition uses the owner's signed X velocity for both directions.
+/// The lasers Work Robot fire cues spawn (#2278): each flies ahead of the robot, the way it faces, and up, straight or
+/// down. Its values are arbitrary.
 /// </summary>
-internal enum WorkRobotLaser : ushort
+internal enum WorkRobotLaser
 {
-    /// <summary><c>EnemyProjectile_RobotLaser_UpLeft</c> at $86:D2A6.</summary>
-    UpLeft = 0xd2a6,
+    /// <summary>The laser that flies up and ahead.</summary>
+    Upward,
 
-    /// <summary><c>EnemyProjectile_RobotLaser_Horizontal</c> at $86:D2B4.</summary>
-    Horizontal = 0xd2b4,
+    /// <summary>The laser that flies straight ahead.</summary>
+    Horizontal,
 
-    /// <summary><c>EnemyProjectile_RobotLaser_DownLeft</c> at $86:D2C2.</summary>
-    DownLeft = 0xd2c2,
-
-    /// <summary><c>EnemyProjectile_RobotLaser_UpRight</c> at $86:D2D0.</summary>
-    UpRight = 0xd2d0,
-
-    /// <summary><c>EnemyProjectile_RobotLaser_DownRight</c> at $86:D2DE.</summary>
-    DownRight = 0xd2de,
+    /// <summary>The laser that flies down and ahead.</summary>
+    Downward,
 }

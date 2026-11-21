@@ -1,38 +1,40 @@
-using SuperMetroid.Core.Programs;
-using P = SuperMetroid.Core.Enemies.FuneNamihe.FuneNamiheFireballProgram;
+using SuperMetroid.Core.Animation;
+using P = SuperMetroid.Core.Enemies.FuneNamihe.FuneNamiheFireballSegment;
 using SuperMetroid.Core.Enemies.Projectiles;
 
 namespace SuperMetroid.Core.Enemies.FuneNamihe;
 
 /// <summary>
-/// Fune and Namihe's fireball programs (#641), in place of their bank-$86 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="FuneNamiheFireballFrame"/> pose and each command becomes a <see cref="EnemyProjectileCommonCue"/> with its typed operands.
+/// Fune and Namihe's fireball animations (#641). Each
+/// frame shows a <see cref="EnemyProjectileFrameId"/> and each cue is a <see cref="EnemyProjectileCommonCue"/> with the values it acts on.
 /// </summary>
 internal static class FuneNamiheFireballAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<FuneNamiheFireballProgram, FuneNamiheFireballFrame, EnemyProjectileCommonCue> Programs { get; } = new(
-        new Dictionary<FuneNamiheFireballProgram, AnimationProgramStep<FuneNamiheFireballProgram, FuneNamiheFireballFrame, EnemyProjectileCommonCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<FuneNamiheFireballSegment, EnemyProjectileFrameId, EnemyProjectileCommonCue> Segments { get; } = new(
+        new Dictionary<FuneNamiheFireballSegment, AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue>[]>
     {
         [P.Left] =
         [
-            Show(0, 5),
-            Show(1, 5),
-            Show(2, 5),
-            GoTo(P.Left),
+            Show(EnemyProjectileFrameId.FuneNamiheFireballLeftTrailing, 5),
+            Show(EnemyProjectileFrameId.FuneNamiheFireballLeftRound, 5),
+            Show(EnemyProjectileFrameId.FuneNamiheFireballLeftDissolving, 5),
         ],
         [P.Right] =
         [
-            Show(3, 5),
-            Show(4, 5),
-            Show(5, 5),
-            GoTo(P.Right),
+            Show(EnemyProjectileFrameId.FuneNamiheFireballRightTrailing, 5),
+            Show(EnemyProjectileFrameId.FuneNamiheFireballRightRound, 5),
+            Show(EnemyProjectileFrameId.FuneNamiheFireballRightDissolving, 5),
         ],
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<FuneNamiheFireballProgram, FuneNamiheFireballFrame, EnemyProjectileCommonCue> Show(int pose, int duration) => AnimationProgramStep<FuneNamiheFireballProgram, FuneNamiheFireballFrame, EnemyProjectileCommonCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    internal static IReadOnlyDictionary<FuneNamiheFireballSegment, Animation<FuneNamiheFireballSegment>> StartingAt { get; } = new Dictionary<FuneNamiheFireballSegment, Animation<FuneNamiheFireballSegment>>
+    {
+        [P.Left] = Animation<FuneNamiheFireballSegment>.Looping([Segments.Whole(P.Left)]),
+        [P.Right] = Animation<FuneNamiheFireballSegment>.Looping([Segments.Whole(P.Right)]),
+    };
 
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<FuneNamiheFireballProgram, FuneNamiheFireballFrame, EnemyProjectileCommonCue> GoTo(FuneNamiheFireballProgram program) => AnimationProgramStep<FuneNamiheFireballProgram, FuneNamiheFireballFrame, EnemyProjectileCommonCue>.GoTo(program);
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue> Show(EnemyProjectileFrameId frame, int duration) => new AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue>.Frame(frame, duration);
 }

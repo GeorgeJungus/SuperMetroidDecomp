@@ -1,3 +1,5 @@
+using SuperMetroid.Core.Rendering;
+using SuperMetroid.Core;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Input;
@@ -25,40 +27,40 @@ internal static class UnpauseReserveBlackoutVerification
     {
         UnpauseReserveBlackoutCreateResult Create()
         {
-            var random = new CartridgeRandom();
-            SuperMetroidRuntime runtime = CreateRetailRuntimeFixture(random: random);
-            runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+            var random = new SharedRandom();
+            var game = CreateRetailGameFixture(new SuperMetroid.Core.Saves.SaveSlotStore(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps), renderGameplayFrames: false, random: random);
+            SuperMetroidRuntime runtime = CreateRetailRuntimeFixture(random: random, audio: game.AudioForVerification);
+            runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
             runtime.RoomLoader.InitializeStartingCeresRoom();
-            runtime.RoomLoader.InitializeCeresStartSamus();
-            runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.LandingSite);
-            runtime.Player.IntroducedSamus.Control.Unlock();
-            var game = CreateRetailGameFixture(new SuperMetroid.Core.Saves.SaveSlotStore(), renderGameplayFrames: false, random: random);
+            runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+            runtime.LoadCartridgeRoomForDebug(RoomDefinitions.LandingSite);
+            runtime.Player.Samus.Control.Unlock();
             game.AdoptRuntime(runtime);
-            game.Session.LastAudioRoomState = runtime.Room.LoadedRoom.State;
+            global::SuperMetroid.Core.PrivateState.Set(game.Session, "LastAudioRoomState", (global::SuperMetroid.Core.World.RoomStates.RoomStateSettings?)(runtime.Room.LoadedRoom.State));
             return new UnpauseReserveBlackoutCreateResult(game, runtime);
         }
 
         var (unpausing, unpausingRuntime) = Create();
-        SamusState samus = unpausingRuntime.Player.IntroducedSamus;
+        SamusState samus = unpausingRuntime.Player.Samus;
         samus.Health = 0;
         samus.MaxReserveEnergy = samus.ReserveEnergy = 100;
         samus.ReserveTankMode = ReserveTankMode.Auto;
-        unpausing.Session.PauseBrightness = 0;
-        unpausing.GameState = SuperMetroidGameState.Unpausing;
+        unpausing.Session.screenFade.Show(DisplayBrightness.Black);
+        unpausing.Session.Enter(PauseStep.BrighteningGameplay);
         unpausing.Step(0);
-        AssertEqual(SuperMetroidGameState.ReserveTanksAuto, unpausing.GameState,
+        AssertEqual(SuperMetroidGameState.ReserveTankRefill, unpausing.GameState,
             "state $12's gameplay pass routes zero health into the auto reserve refill");
-        AssertEqual(0, unpausing.Session.PauseBrightness, "the interrupted fade-in leaves $51 black");
+        AssertEqual(0, unpausing.Session.PauseBrightness.StepsAboveBlack, "the interrupted fade-in leaves $51 black");
 
         // Once gameplay resumes the screen is still black; a pause darkens from there.
         var (pausing, _) = Create();
-        pausing.GameState = SuperMetroidGameState.MainGameplay;
-        pausing.Session.PauseBrightness = 0;
+        pausing.Session.Enter(SuperMetroidGameState.MainGameplay);
+        pausing.Session.screenFade.Show(DisplayBrightness.Black);
         pausing.Step(0);
-        pausing.Step(SnesButton.Start);
-        AssertEqual(SuperMetroidGameState.PausingDarkening, pausing.GameState, "Start pauses");
+        pausing.Step(ControllerButton.Start);
+        AssertTrue(pausing.IsAt(PauseStep.DarkeningGameplay), "Start pauses");
         pausing.Step(0);
-        AssertEqual(SuperMetroidGameState.Pausing, pausing.GameState,
+        AssertTrue(pausing.IsAt(PauseStep.PreparingPauseScreen),
             "darkening from a black screen ends on its first frame");
         Console.WriteLine("  Unpause reserve blackout: the refill starts in state $12 and the next pause darkens from black.");
     }

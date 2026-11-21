@@ -1,219 +1,174 @@
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Enemies.Artwork;
+using SuperMetroid.Core.Animation;
 
 namespace SuperMetroid.Core.Bosses.Crocomire;
 
-/// <summary>
-/// Crocomire's body state. These names come from the bank-$A4 disassembly. The cartridge reuses the last three
-/// common-record words between phases, and a phase can read what the previous one left in them, so the state keeps each
-/// record word once and every phase's named view reads and writes it. The words are emptied with the record when the
-/// body is killed (<see cref="ClearWithRecord"/>).
-/// </summary>
-public sealed class CrocomireEnemyState
+/// <summary>Crocomire's body state.</summary>
+/// <remarks>
+/// Every death stage starts its own values: the bridge collapse and each melt pass start the sink from rest, the sink starts
+/// the pause's wait, the rumble its first step and the skeleton its speed. Only a hop's sink carries on from the stage before
+/// it, continuing the rise's speed and acceleration. A rise starts from no acceleration (#1476).
+/// </remarks>
+public sealed class CrocomireEnemyState : SuperMetroid.Core.Enemies.BossBodies.IBossBodyShowing
 {
-    /// <summary>Creates the state for Crocomire's body slot.</summary>
-    internal CrocomireEnemyState(RoomEnemySlot body) => Body = body;
+    /// <inheritdoc />
+    Position16<RoomPixels>? SuperMetroid.Core.Enemies.BossBodies.IBossBodyShowing.BodyPlacement => Body.Position.Whole;
 
-    /// <summary>The death-sequence phase word.</summary>
-    private int _deathPhaseWord;
+    /// <inheritdoc />
+    bool SuperMetroid.Core.Enemies.BossBodies.IBossBodyShowing.BodyHidden => false;
 
-    /// <summary>The fight-flags word.</summary>
-    private int _fightFlagsWord;
-
-    /// <summary>The fight-function word.</summary>
-    private int _fightFunctionWord;
-
-    /// <summary>The word holding the queued steps, a death-phase delay, the rumble cursor or the vertical acceleration.</summary>
-    private int _stepsDelayRumbleOrAccelerationWord;
-
-    /// <summary>The word holding the reaction timer, the vertical speed or the skeleton speed's fraction.</summary>
-    private int _reactionSpeedOrSkeletonFractionWord;
+    /// <summary>Creates the state for Crocomire's body place.</summary>
+    /// <param name="bodyOccupant">The enemy holding his body's place.</param>
+    /// <param name="body">His body's place.</param>
+    /// <param name="tongue">The place of Crocomire's tongue, which his body offered its creation as he was placed (#2554).</param>
+    internal CrocomireEnemyState(RoomEnemyOccupant bodyOccupant, RoomEnemyPlace body, RoomEnemyPlace tongue)
+    {
+        BodyOccupant = bodyOccupant;
+        Body = body;
+        Tongue = Ensure.NotNull(tongue);
+        BodyParts = new(SuperMetroid.Core.Enemies.BossBodies.BossBodyOwner.Crocomire, this);
+    }
 
     /// <summary>
-    /// The word holding the projectile counter, the saved fight function, the vertical subpixel or the skeleton speed's
-    /// whole pixels.
+    /// The parts his body layer shows (#1466, #1515), which his setup attaches to the room's display and his parts' frames
+    /// show on: nothing at first.
     /// </summary>
-    private int _projectileSubpixelOrSkeletonWholeWord;
+    internal SuperMetroid.Core.Enemies.BossBodies.BossBodyParts BodyParts { get; }
 
-    /// <summary>Physical $DDBF body record owning the fight/death state words and room-pixel coordinates; BG2 body artwork follows this actor.</summary>
-    public RoomEnemySlot Body { get; }
-    /// <summary>Where the body's typed program resumes; it replaces the native instruction pointer.</summary>
-    internal AnimationProgramCursor<CrocomireBodyProgram> BodyCursor { get; set; }
+    /// <summary>The enemy holding his body's place, whose sheet the objects he spawns draw from (#2558).</summary>
+    public RoomEnemyOccupant BodyOccupant { get; }
+
+    /// <summary>Crocomire's body's and sprites' colours (#1512).</summary>
+    internal CrocomireColours Colours { get; } = new();
+
+    /// <summary>
+    /// The state of his death (#2177): the bridge's collapse, his melting in the acid and his skeleton's return, which his
+    /// body's death sequence runs and the room's main update and his body layer read.
+    /// </summary>
+    public CrocomireDeathState Death { get; } = new();
+
+    /// <summary>Crocomire's body, owning the fight and death state and room-pixel coordinates; his body layer follows this actor.</summary>
+    public RoomEnemyPlace Body { get; }
+    /// <summary>The body's playing animation and where it stands; before the first start, the initial animation.</summary>
+    internal AnimationPlayback<CrocomireBodySegment> BodyPlayback { get; set; } =
+        new(CrocomireBodyAnimations.StartingWith(CrocomireBodyAnimation.IdleSway), AnimationPlace.StartOfAnimation);
 
     /// <summary>The body frame shown last, or null before the first frame.</summary>
-    internal CrocomireBodyFrame? BodyFrame { get; set; }
+    internal EnemyFrameId? BodyFrame { get; set; }
 
     /// <summary>
-    /// The program the body's cursor belongs to. A cursor resting on a fall-through already belongs to the next
-    /// program, as the native instruction pointer then points into it.
+    /// Whether his skeleton's collapse has shown its last picture (#2180, #2301), as the collapse marks it; he collapses
+    /// once, so it stays set through the stable skeleton the collapse rests on after. The death waits on this before it
+    /// lays his dead skeleton down.
     /// </summary>
-    internal CrocomireBodyProgram BodyResidentProgram => CrocomireBodyAnimations.Programs.ResidentProgram(BodyCursor);
+    internal bool SkeletonHasCollapsed { get; private set; }
 
-    /// <summary>The camera position the last main update saw; its X places the BG2 body and decides whether the body is on screen.</summary>
-    internal Position16<RoomPixels> Camera { get; set; }
+    /// <summary>His skeleton's collapse shows its last picture, as its animation's cue marks.</summary>
+    internal void MarkSkeletonCollapsed() => SkeletonHasCollapsed = true;
 
-    /// <summary>The tongue's animation program.</summary>
-    internal CrocomireTongueProgram TongueProgram { get; set; }
-
-    /// <summary>The next step of the tongue's program.</summary>
-    internal int TonguePosition { get; set; }
-
-    /// <summary>Physical $DDFF tongue record, attached during initialization; bridge collapse sleeps and hides it, while later melting phases reuse its actor.</summary>
-    public RoomEnemySlot? Tongue { get; internal set; }
-
-    /// <summary>The main/death dispatcher phase; <see cref="CrocomireDeathPhase.Fighting"/> runs the fight and bridge checks, and <see cref="CrocomireDeathPhase.DefeatedRoomAdvance"/> displays an already-defeated corpse.</summary>
-    public CrocomireDeathPhase DeathSequenceIndex
-    {
-        get => ClosedNativeWords.Decode<CrocomireDeathPhase>(checked((ushort)_deathPhaseWord), "Crocomire death-sequence index");
-        internal set => _deathPhaseWord = (ushort)value;
-    }
-
-    /// <summary>The fight latches.</summary>
-    public CrocomireFightFlags FightFlags
-    {
-        get => CrocomireFightFlagBits.Flags(checked((ushort)_fightFlagsWord));
-        internal set => _fightFlagsWord = CrocomireFightFlagBits.ToNativeWord(value, HitCount);
-    }
-
-    /// <summary>The saturating count of mouth hits, 0..<see cref="CrocomireFightFlagBits.MaximumHitCount"/>, kept in the fight word beside the latches.</summary>
-    public int HitCount
-    {
-        get => CrocomireFightFlagBits.HitCount(checked((ushort)_fightFlagsWord));
-        internal set => _fightFlagsWord = CrocomireFightFlagBits.ToNativeWord(FightFlags, value);
-    }
-
-    /// <summary>The fight-AI function, run when the body program's fight-AI cue fires rather than once per main-AI frame.</summary>
-    public CrocomireFightFunction FightFunction
-    {
-        get => (CrocomireFightFunction)checked((ushort)_fightFunctionWord);
-        internal set => _fightFunctionWord = (ushort)value;
-    }
+    /// <summary>The tongue's playing animation and where it stands; before the first start, the fight loop.</summary>
+    internal AnimationPlayback<CrocomireTongueSegment> TonguePlayback { get; set; } =
+        new(CrocomireAnimations.TongueStartingWith(CrocomireTongueSegment.Fight), AnimationPlace.StartOfAnimation);
 
     /// <summary>
-    /// During combat: queued backward steps (and the unused attacks' move counts). Producers store an authored count of
-    /// at most thirty-two or add at most three per mouth hit while stepping back consumes them, so the count stays far
-    /// inside <see cref="MaximumStepCount"/>. A store outside that range is rejected rather than wrapped, because the
-    /// power-bomb charge's signed comparison is exact only inside it.
+    /// The place of Crocomire's tongue (#2400), which his room lists right after his body, found as his body is placed; the
+    /// tongue joins the encounter there as it sets up, in a living room and a defeated one alike. Bridge collapse rests
+    /// and hides it, while later melting phases reuse its actor.
+    /// </summary>
+    public RoomEnemyPlace Tongue { get; }
+
+    /// <summary>
+    /// Where he stands in his course (<see cref="CrocomireDeathStageDefinitions.Stages"/>, #2540): the fight, from his setup
+    /// until the bridge gives way under him, then each stage of his death in turn to his inert corpse.
+    /// </summary>
+    internal ListStep<CrocomireDeathStage> DeathStage { get; private set; } = ListStep<CrocomireDeathStage>.FirstOf(CrocomireDeathStageDefinitions.Stages);
+
+    /// <summary>Hands his death over to the stage after the one he is at; his course rests at his inert corpse.</summary>
+    internal void AdvanceDeathStage() => DeathStage = DeathStage.FollowingToRest;
+
+    /// <summary>His course stands at his inert corpse from now on, as an already-defeated room's setup leaves him.</summary>
+    internal void RestAsCorpse() =>
+        DeathStage = ListStep<CrocomireDeathStage>.At(CrocomireDeathStageDefinitions.Stages, CrocomireDeathStageDefinitions.Stages.Count - 1);
+
+    /// <summary>The step back a mouth hit asks of his fight, waiting until the fight takes it.</summary>
+    public CrocomireAwaitedStepBack StepBack { get; } = new();
+
+    /// <summary>
+    /// The fight's phase, run when the body animation's fight-AI cue fires rather than once per main-AI frame (#1939). The
+    /// fight starts dormant; a defeated room's corpse never runs it.
+    /// </summary>
+    public CrocomirePhase Phase { get; internal set; } = CrocomirePhase.Dormant;
+
+    /// <summary>
+    /// During combat: his queued backward steps (#1940). A setup queues an authored count, each mouth hit adds to it
+    /// and stepping back consumes it.
     /// </summary>
     public int StepCounter
     {
-        get => checked((ushort)_stepsDelayRumbleOrAccelerationWord);
-        internal set => _stepsDelayRumbleOrAccelerationWord = checked((ushort)Ensure.BetweenInclusive(0, MaximumStepCount, value));
-    }
-
-    /// <summary>The largest queued step count the fight AI's signed comparisons read as the cartridge does.</summary>
-    private const int MaximumStepCount = short.MaxValue;
-
-    /// <summary>
-    /// In the submerged pause and the skeleton tile upload: the frames left in that death phase, a saturating countdown
-    /// (<c>LDA</c>, <c>BEQ</c>, <c>DEC</c>).
-    /// </summary>
-    public NativeCountdown DeathPhaseDelay
-    {
-        get => NativeCountdown.FromRaw(checked((ushort)_stepsDelayRumbleOrAccelerationWord));
-        internal set => _stepsDelayRumbleOrAccelerationWord = value.RawValue;
+        get;
+        internal set => field = Ensure.AtLeastZero(value);
     }
 
     /// <summary>
-    /// While the hidden wall rumbles: the cursor of the current target in the authored rumble schedule, between zero
-    /// and the schedule's terminator cursor, stepping by the schedule's two-byte targets.
+    /// The wait of a timed death stage (#2463): each sink starts it to last
+    /// <see cref="CrocomireBridgeCollapseDefinitions.SubmergedPauseUpdates"/>, the submerged pause after it rising as it
+    /// runs out, and the wall's rumble starts it to last <see cref="CrocomireSkeletonDefinitions.SpikedWallUpdates"/>, his
+    /// skeleton breaking through as it runs out.
     /// </summary>
-    public int RumbleTableOffset
-    {
-        get => checked((ushort)_stepsDelayRumbleOrAccelerationWord);
-        internal set => _stepsDelayRumbleOrAccelerationWord = checked((ushort)value);
-    }
+    public BossCountdown DeathStageWait { get; } = new();
 
     /// <summary>
-    /// While the body sinks or rises: the vertical acceleration in 1/256 pixel per frame per frame. The sink clamps its
-    /// whole part at forty-eight and the rise at thirty-one, so it never leaves the word.
+    /// While the hidden wall rumbles: the oscillation under way in <see cref="CrocomireRumbleDefinitions.Oscillations"/>,
+    /// or none once the last has finished.
     /// </summary>
-    public int VerticalAcceleration
-    {
-        get => checked((ushort)_stepsDelayRumbleOrAccelerationWord);
-        internal set => _stepsDelayRumbleOrAccelerationWord = checked((ushort)value);
-    }
+    internal ListStep<CrocomireRumbleOscillation>? RumbleOscillation { get; set; }
+
+    /// <summary>Whether the rumbling wall is heading for its oscillation's extreme rather than back to its return offset.</summary>
+    public bool RumbleTowardExtreme { get; internal set; }
 
     /// <summary>
-    /// During combat: the shot and power-bomb reaction word, cleared at wake-up and set to ten by every reaction. No
-    /// shipped routine reads it back.
+    /// While the body sinks or rises: the vertical acceleration (#2299). A sink grows it to at most
+    /// <see cref="CrocomireBridgeCollapseDefinitions.MaximumSinkAcceleration"/>, from
+    /// <see cref="CrocomireBridgeCollapseDefinitions.SinkStartingAcceleration"/> after the bridge's collapse or a melt and
+    /// otherwise from where the rise before it left it; a rise grows it from none to at most
+    /// <see cref="CrocomireBridgeCollapseDefinitions.MaximumRiseAcceleration"/>.
     /// </summary>
-    public int ReactionTimer
-    {
-        get => checked((ushort)_reactionSpeedOrSkeletonFractionWord);
-        internal set => _reactionSpeedOrSkeletonFractionWord = checked((ushort)value);
-    }
+    public SignedSixteenSixteen VerticalAcceleration { get; internal set; }
 
     /// <summary>
-    /// While the body sinks or rises: the vertical speed in 1/256 pixel per frame. The sink clamps its whole part at
-    /// three and the rise stops it at zero, so it stays below four pixels per frame.
+    /// While the body sinks or rises: the vertical speed per frame, down while sinking and up while rising. The sink clamps
+    /// its whole part at <see cref="CrocomireBridgeCollapseDefinitions.MaximumSinkSpeed"/> and the rise stops it at zero.
     /// </summary>
-    public int VerticalSpeed
-    {
-        get => checked((ushort)_reactionSpeedOrSkeletonFractionWord);
-        internal set => _reactionSpeedOrSkeletonFractionWord = checked((ushort)value);
-    }
+    public SignedEightEight VerticalSpeed { get; internal set; }
 
     /// <summary>
-    /// During the projectile attack: the even spawn parameter, cleared when the attack starts and advanced by two
-    /// through eighteen.
+    /// During the projectile attack: how many of the volley's shots Crocomire has spat, cleared when the attack starts and
+    /// counted up to <see cref="CrocomireProjectileDefinitions.VolleyShotCount"/>.
     /// </summary>
-    public int ProjectileCounter
-    {
-        get => checked((ushort)_projectileSubpixelOrSkeletonWholeWord);
-        internal set => _projectileSubpixelOrSkeletonWholeWord = checked((ushort)value);
-    }
-
-    /// <summary>In the unused claw attack: the fight function restored when the claws stop.</summary>
-    internal CrocomireFightFunction SavedFightFunction
-    {
-        get => (CrocomireFightFunction)checked((ushort)_projectileSubpixelOrSkeletonWholeWord);
-        set => _projectileSubpixelOrSkeletonWholeWord = (ushort)value;
-    }
+    public int ShotsSpat { get; internal set; }
 
     /// <summary>
-    /// While the body sinks or rises: the 1/256-pixel vertical position carried between frames. The cartridge keeps it
-    /// in the word's high byte and leaves the low byte as the sequence cleared it.
+    /// While the body sinks or rises: the part of a pixel his travel has carried between updates (#2181, #2555). The sinks
+    /// and rises move his position by the whole pixels it crosses and keep it apart from his position's own fraction,
+    /// which they never move and his skeleton's later arc moves from.
     /// </summary>
-    public int VerticalSubpixel
-    {
-        get => SnesLittleEndian.HighByte(checked((ushort)_projectileSubpixelOrSkeletonWholeWord));
-        internal set => _projectileSubpixelOrSkeletonWholeWord = SnesLittleEndian.Word(SnesLittleEndian.LowByte(checked((ushort)_projectileSubpixelOrSkeletonWholeWord)), checked((byte)value));
-    }
+    public PixelFractionCarry VerticalTravelCarry { get; internal set; }
 
     /// <summary>
-    /// While the skeleton breaks out and collapses: its 16.16 horizontal speed in room pixels per frame.
+    /// While the skeleton breaks out and collapses: its horizontal speed in room pixels per frame, zero when the
+    /// skeleton breaks through the wall.
     /// </summary>
-    internal SnesSignedSixteenSixteen SkeletonVelocity
-    {
-        get => SnesSignedSixteenSixteen.FromParts(unchecked((short)checked((ushort)_projectileSubpixelOrSkeletonWholeWord)), checked((ushort)_reactionSpeedOrSkeletonFractionWord));
-        set
-        {
-            _reactionSpeedOrSkeletonFractionWord = value.Fraction;
-            _projectileSubpixelOrSkeletonWholeWord = value.WholeWord;
-        }
-    }
+    internal SignedSixteenSixteen SkeletonVelocity { get; set; }
 
     /// <summary>
-    /// Starts a sink or rise from rest: clears the vertical speed and the whole subpixel word, then sets the starting
-    /// <paramref name="acceleration"/> in 1/256 pixel per frame per frame.
+    /// Starts a sink from rest: clears the vertical speed and carried fraction, then sets the starting acceleration of
+    /// <paramref name="acceleration"/>.
     /// </summary>
-    internal void StartVerticalMotion(int acceleration)
+    internal void StartVerticalMotion(SignedSixteenSixteen acceleration)
     {
-        _reactionSpeedOrSkeletonFractionWord = 0;
-        _projectileSubpixelOrSkeletonWholeWord = 0;
+        VerticalSpeed = SignedEightEight.Zero;
+        VerticalTravelCarry = PixelFractionCarry.None;
         VerticalAcceleration = acceleration;
-    }
-
-    /// <summary>Empties the values the cartridge keeps in the body's common record.</summary>
-    [IntendedDuplicate("each state clears its own native words; the shared shape is only the assignment of zero")]
-    internal void ClearWithRecord()
-    {
-        _deathPhaseWord = 0;
-        _fightFlagsWord = 0;
-        _fightFunctionWord = 0;
-        _stepsDelayRumbleOrAccelerationWord = 0;
-        _reactionSpeedOrSkeletonFractionWord = 0;
-        _projectileSubpixelOrSkeletonWholeWord = 0;
     }
 }

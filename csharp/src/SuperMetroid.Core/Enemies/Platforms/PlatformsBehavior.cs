@@ -1,5 +1,4 @@
-﻿using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Platforms.Artwork;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Enemies.Artwork;
@@ -7,17 +6,18 @@ using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Enemies.Platforms;
 
-/// <summary>The Platforms species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>The Platforms species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class PlatformsBehavior : IEnemySpecies, IEnemyEntityFactory
+internal sealed class PlatformsBehavior : IEnemySpecies, IEnemySpawnFactory<PlatformSpawnSettings>
 {
-    /// <inheritdoc/>
-    public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Kamer2, EnemyDefinitionId.Tripper];
 
     /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new PlatformsEntity(this, slot, common);
+    public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.SuspensorPlatform, EnemyDefinitionId.Tripper];
 
-    /// <summary>Clips Tripper/Kamer horizontal and vertical displacement against room terrain.</summary>
+    /// <inheritdoc/>
+    public EnemyOccupant Create(RoomEnemyOccupant occupant, PlatformSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) => EnemyOccupant.Running(new PlatformsEntity(this, occupant, place, common, settings));
+
+    /// <summary>Clips the Tripper's and the suspensor platform's horizontal and vertical displacement against room terrain.</summary>
     private readonly EnemyTerrain _terrain;
 
     /// <summary>Binds the platform movement family to terrain collision.</summary>
@@ -27,371 +27,280 @@ internal sealed class PlatformsBehavior : IEnemySpecies, IEnemyEntityFactory
     }
 
     /// <summary>Carries out one cue of the platforms' animations: each publishes the horizontal direction main AI moves in.</summary>
-    private static PlatformProgram? ApplyPlatformCue(RoomEnemySlot slot, PlatformCue cue)
+    private static void ApplyPlatformCue(PlatformEnemyState platformEnemyState, PlatformCue cue) =>
+        SetPlatformHorizontalMovementFromCue(platformEnemyState, cue.Movement);
+
+    /// <summary>
+    /// Sets up a Tripper or a suspensor platform: its direction and speed from its spawn settings, its first rise and the
+    /// height it rests at below where it was placed.
+    /// </summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static PlatformEnemyState InitializePlatform(PlatformSpawnSettings settings, RoomEnemyPlace place, EnemyDefinitionId definition)
     {
-        switch (cue.Kind)
+        var state = new PlatformEnemyState
         {
-            case PlatformCueKind.MoveLeft:
-                // The ordinary and duplicate native commands are byte-for-byte equivalent: both publish horizontal
-                // dispatcher index zero before the next frame.
-                SetPlatformHorizontalMovementFromInstruction(slot, PlatformHorizontalMovement.Left);
-                break;
-            case PlatformCueKind.MoveRight:
-                SetPlatformHorizontalMovementFromInstruction(slot, PlatformHorizontalMovement.Right);
-                break;
-            default:
-                throw new InvalidOperationException($"Undefined {nameof(PlatformCueKind)} {cue.Kind}.");
-        }
-        return null;
-    }
+            Kind = Ensure.Listed(PlatformKindDefinitions.Kinds, definition),
+        };
 
+        // The platform moves left or right as its spawn settings say.
+        state.XMovement = settings.Movement;
 
-    /// <summary>Recognizes the two enemy definitions sharing bank-$A3 platform movement.</summary>
-    internal static bool IsPlatformDefinition(EnemyDefinitionId definition) =>
-        definition is EnemyDefinitionId.Tripper or EnemyDefinitionId.Kamer2;
+        state.Playback = new(PlatformAnimations.StartingWith(PlatformAnimationChoices.SelectAnimation(
+            state.Kind, PlatformVerticalArt.Still, state.XMovement)), AnimationPlace.StartOfAnimation);
 
-    /// <summary>Ports the two entry points and common initializer at $A3:9C9F-$9D15.</summary>
-    internal static void InitializePlatform(RoomEnemySlot slot)
-    {
-        bool isKamer = slot.EnemyDefinitionPointer == EnemyDefinitionId.Kamer2;
-        var state = new PlatformEnemyState();
-        slot.SetSpeciesState(state, state.ClearWithRecord);
-
-        state.IsSuspensorPlatform = isKamer;
-        // Main AI dispatches the complete word through a two-entry table. Initialization's
-        // art branch merely tests zero/nonzero, so preserve a corrupt value here and let the
-        // typed dispatcher reject it instead of silently normalizing it to index one.
-        state.XMovement = (PlatformHorizontalMovement)slot.Spawn.Population.Parameter1;
-
-        state.Program = AnimationProgramCursor<PlatformProgram>.Start(PlatformAnimationDefinitions.SelectProgram(
-            isKamer, axis: Axis.Horizontal, state.XMovement));
-
-        // The low byte is a common-linear-speed magnitude. Multiplication by eight is the
-        // native byte offset across {right whole/fraction, left whole/fraction}.
-        ushort speedTableOffset = unchecked((ushort)((SnesLittleEndian.LowByte(slot.Spawn.Population.Parameter2)) * 8));
-        SnesSignedSixteenSixteen right = EnemyMath.ReadLinearEnemySpeed(speedTableOffset);
-        state.RightSpeed = right;
-        SnesSignedSixteenSixteen left = EnemyMath.ReadLinearEnemySpeed(unchecked((ushort)(speedTableOffset + 4)));
-        state.LeftSpeed = left;
-
-        state.YMovement = PlatformVerticalMovement.Rising;
         state.PreviousYMovement = PlatformVerticalMovement.Rising;
-        state.VerticallyMovingArtInstalled = false;
-        state.VerticallyStillArtInstalled = false;
-        state.RestingHeight = new Position16<RoomPixels>(0, slot.Position.Y.Whole) + new Offset16<RoomPixels>(0, 1);
-        state.YSpeedTableIndex = 0;
-        state.MaximumYSpeedTableIndex = SnesLittleEndian.HighByte(slot.Spawn.Population.Parameter2);
+        state.RestingY = place.Position.Y.Whole + PlatformMotionDefinitions.RestingDepthBelowPlacement;
+        return state;
     }
 
-    /// <summary>Ports <c>MainAI_Tripper_Kamer2</c> at $A3:9D16.</summary>
+    /// <summary>Runs the Tripper's and the suspensor platform's main AI.</summary>
     private void RunPlatformMain(
-        RoomEnemySlot slot,
+        PlatformSpawnSettings platformSpawnSettings, RoomEnemyPlace place,
         PlatformEnemyState state,
-        SamusState? samus,
-        RoomLevelData? level)
+        SamusState samus,
+        RoomLevelData level)
     {
-        if (samus is null)
-            throw new InvalidOperationException("Platform AI requires the active Samus actor.");
-        if (level is null)
-            throw new InvalidOperationException("Platform AI requires active room collision data.");
-
-        // Every frame starts in the rising dispatcher and changes to sinking only when the
-        // exact asymmetric "Samus from below" test succeeds. This is also the native solid-
-        // platform riding gate; ordinary radius overlap would trigger from the sides.
-        state.YMovement = IsSamusRidingPlatform(slot, samus)
+        // Every frame starts in the rising phase and changes to sinking only when the
+        // exact asymmetric "Samus from below" test succeeds. This is also the solid-
+        // platform riding gate; ordinary radius overlap would trigger from the sides. The choice is this update's own
+        // (#2473); only the last one carries to the next update.
+        PlatformVerticalMovement movement = EnemyCollision.IsSamusStandingOn(place, samus)
             ? PlatformVerticalMovement.Sinking
             : PlatformVerticalMovement.Rising;
 
         // The sinking carry measures the horizontal step from the position before it.
-        ushort preHorizontalX = slot.Position.X.Whole;
-        MovePlatformHorizontally(slot, state, level);
-        MovePlatformVertically(slot, state, samus, level, preHorizontalX);
+        int preHorizontalX = place.Position.X.Whole;
+        MovePlatformHorizontally(platformSpawnSettings, place, state, level);
+        MovePlatformVertically(platformSpawnSettings, place, state, samus, level, movement, preHorizontalX);
 
-        // Native main AI resets acceleration after running the first frame in a newly
-        // selected vertical state. Preserve that slightly surprising ordering: a new phase
-        // can use quadratic entry one now, then begins from entry zero on its next frame.
-        if (state.YMovement != state.PreviousYMovement)
-            state.YSpeedTableIndex = 0;
-        state.PreviousYMovement = state.YMovement;
+        // A newly selected vertical movement restarts the speed curve only after its first update:
+        // that update can move by the curve's second mark, and the next starts from the curve's start.
+        if (movement != state.PreviousYMovement)
+            state.YSpeedCurvePlace = QuadraticSpeedCurvePlace.Start;
+        state.PreviousYMovement = movement;
     }
 
-    /// <summary>Exact wrapped-word port of <c>$A0:ABE7-$AC28</c>.</summary>
-    internal static bool IsSamusRidingPlatform(RoomEnemySlot slot, SamusState samus)
-    {
-        ushort xDistance = unchecked((ushort)(samus.Position.X.Whole - slot.Position.X.Whole));
-        if (unchecked((short)xDistance) < 0)
-            xDistance = unchecked((ushort)-xDistance);
-
-        // Carry clear after subtracting Samus's radius jumps directly to Y. Otherwise the
-        // remainder must be strictly less than the platform radius; equality is not overlap.
-        if (xDistance >= samus.Kinematics.Radius.X)
-        {
-            ushort remainder = unchecked((ushort)(xDistance - samus.Kinematics.Radius.X));
-            if (remainder >= slot.Radius.X)
-                return false;
-        }
-
-        // The +3 bias requires Samus's center to remain above the enemy center. After taking
-        // the wrapped magnitude, Y accepts equality with the enemy radius (unlike X).
-        ushort yDifference = unchecked((ushort)(samus.Position.Y.Whole + 3 - slot.Position.Y.Whole));
-        if (unchecked((short)yDifference) >= 0)
-            return false;
-        ushort yDistance = unchecked((ushort)-yDifference);
-        if (yDistance < samus.Kinematics.Radius.Y)
-            return true;
-        ushort yRemainder = unchecked((ushort)(yDistance - samus.Kinematics.Radius.Y));
-        return yRemainder <= slot.Radius.Y;
-    }
-
-    /// <summary>Applies horizontal movement, reversing the dispatcher and still-art list on wall collision.</summary>
+    /// <summary>Applies horizontal movement, reversing the horizontal direction and still-art animation on wall collision.</summary>
     private void MovePlatformHorizontally(
-        RoomEnemySlot slot,
+        PlatformSpawnSettings platformSpawnSettings, RoomEnemyPlace place,
         PlatformEnemyState state,
         RoomLevelData level)
     {
-        bool movingLeft = state.XMovement switch
-        {
-            PlatformHorizontalMovement.Left => true,
-            PlatformHorizontalMovement.Right => false,
-            _ => throw new InvalidDataException(
-                $"Platform X movement index {(ushort)state.XMovement} exceeds its two-entry table."),
-        };
-        int displacement = (movingLeft ? state.LeftSpeed : state.RightSpeed).RawValue;
-        if (!_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, slot, displacement))
+        // The spawn settings name the speed the platform moves at.
+        SignedSixteenSixteen speed = platformSpawnSettings.Speed;
+        SignedSixteenSixteen displacement = speed.Toward(state.XMovement);
+        if (!_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, place, displacement))
             return;
 
-        // A wall collision reverses the dispatcher and immediately installs the opposite
-        // vertically-still list. The first opcode in that list republishes the same index
-        // when instruction processing runs later in this enemy frame.
-        state.XMovement = movingLeft
-            ? PlatformHorizontalMovement.Right
-            : PlatformHorizontalMovement.Left;
-        InstallPlatformVerticallyStillForCurrentDirection(slot, state);
+        // A wall collision reverses the horizontal direction and immediately starts the opposite
+        // vertically-still animation. The first step of that animation shows the same frame again
+        // when the animations run later in this enemy frame.
+        state.XMovement = state.XMovement == HorizontalDirection.Left
+            ? HorizontalDirection.Right
+            : HorizontalDirection.Left;
+        StartPlatformStillAnimationForHeading(place, state);
     }
 
     /// <summary>Routes the platform through rise or sink physics and carries a riding Samus by accepted motion.</summary>
-    /// <param name="slot">The platform's slot.</param>
+    /// <param name="platformSpawnSettings">What the enemy's population entry tells its species.</param>
+    /// <param name="place">The platform's place.</param>
     /// <param name="state">The platform's state.</param>
     /// <param name="samus">Samus, carried while riding.</param>
     /// <param name="level">The room's collision data.</param>
+    /// <param name="movement">The vertical movement this update's rider test chose.</param>
     /// <param name="preHorizontalX">The platform's whole X before this update's horizontal movement.</param>
     private void MovePlatformVertically(
-        RoomEnemySlot slot,
+        PlatformSpawnSettings platformSpawnSettings, RoomEnemyPlace place,
         PlatformEnemyState state,
         SamusState samus,
         RoomLevelData level,
-        ushort preHorizontalX)
+        PlatformVerticalMovement movement,
+        int preHorizontalX)
     {
-        switch (state.YMovement)
+        switch (movement)
         {
             case PlatformVerticalMovement.Rising:
-                RaisePlatform(slot, state, level);
+                RaisePlatform(platformSpawnSettings, place, state, level);
                 return;
             case PlatformVerticalMovement.Sinking:
-                SinkPlatform(slot, state, samus, level, preHorizontalX);
+                SinkPlatform(platformSpawnSettings, place, state, samus, level, preHorizontalX);
                 return;
             default:
                 throw new InvalidDataException(
-                    $"Platform Y movement index {(ushort)state.YMovement} exceeds its two-entry table.");
+                    $"Platform Y movement {movement} is neither rising nor falling.");
         }
     }
 
-    /// <summary>Returns a depressed platform toward its spawn height with the native one-pixel stop offset.</summary>
+    /// <summary>Returns a depressed platform toward its spawn height, stopping at its resting depth.</summary>
     private void RaisePlatform(
-        RoomEnemySlot slot,
+        PlatformSpawnSettings platformSpawnSettings, RoomEnemyPlace place,
         PlatformEnemyState state,
         RoomLevelData level)
     {
-        // Signed BMI comparison is intentional. Normal platforms stop once they have risen
-        // from their depressed position to one pixel below their original spawn center.
-        if (unchecked((short)(slot.Position.Y.Whole - state.RestingHeight.Y)) < 0)
+        // Normal platforms stop once they have risen from their depressed position past their resting height, just
+        // below their original spawn center.
+        if (place.Position.Y.Whole < state.RestingY)
         {
-            state.YSpeedTableIndex = 0;
-            SetPlatformVerticallyStillInstruction(slot, state);
+            state.YSpeedCurvePlace = QuadraticSpeedCurvePlace.Start;
+            SetPlatformVerticallyStillAnimation(place, state);
             return;
         }
 
-        SetPlatformVerticallyMovingInstruction(slot, state);
-        IncrementAndClampPlatformYSpeed(state);
-        int displacement = EnemyMath.ReadQuadraticEnemySpeed(
-            state.YSpeedTableIndex,
-            negative: true);
-        if (!_terrain.MoveEnemyVertically(level, slot, displacement))
+        SetPlatformVerticallyMovingAnimation(place, state);
+        IncrementAndClampPlatformYSpeed(platformSpawnSettings, state);
+        SignedSixteenSixteen displacement = state.YSpeedCurvePlace.Speed.Negative;
+        if (!_terrain.MoveEnemyVertically(level, place, displacement))
             return;
 
-        state.YSpeedTableIndex = 0;
-        SetPlatformVerticallyStillInstruction(slot, state);
+        state.YSpeedCurvePlace = QuadraticSpeedCurvePlace.Start;
+        SetPlatformVerticallyStillAnimation(place, state);
     }
 
     /// <summary>Accelerates a ridden platform downward and publishes its collision-clipped displacement to Samus.</summary>
-    /// <param name="slot">The platform's slot.</param>
+    /// <param name="platformSpawnSettings">What the enemy's population entry tells its species.</param>
+    /// <param name="place">The platform's place.</param>
     /// <param name="state">The platform's state.</param>
     /// <param name="samus">Samus, carried by the platform's accepted movement.</param>
     /// <param name="level">The room's collision data.</param>
     /// <param name="preHorizontalX">The platform's whole X before this update's horizontal movement.</param>
     private void SinkPlatform(
-        RoomEnemySlot slot,
+        PlatformSpawnSettings platformSpawnSettings, RoomEnemyPlace place,
         PlatformEnemyState state,
         SamusState samus,
         RoomLevelData level,
-        ushort preHorizontalX)
+        int preHorizontalX)
     {
-        // `$A3:9DE7-$9DED` performs a comparison followed by a JSR to an immediate RTS; it
-        // has no branch or side effect. Sinking therefore always continues to acceleration.
-        IncrementAndClampPlatformYSpeed(state);
+        // Sinking always accelerates.
+        IncrementAndClampPlatformYSpeed(platformSpawnSettings, state);
 
-        // Add the wrapped whole-pixel horizontal step to Samus's extra displacement; fractional
+        // Add the whole-pixel horizontal step to Samus's extra displacement; fractional
         // displacement is deliberately untouched because this enemy carries only whole pixels.
-        ushort xDelta = unchecked((ushort)(slot.Position.X.Whole - preHorizontalX));
-        samus.Kinematics.ExtraDisplacement += new Offset16<RoomPixels>(unchecked((short)(xDelta)), 0);
+        int xDelta = place.Position.X.Whole - preHorizontalX;
+        samus.Kinematics.ExtraDisplacement += new Offset16<RoomPixels>(xDelta, 0);
 
-        ushort preVerticalY = slot.Position.Y.Whole;
-        int displacement = EnemyMath.ReadQuadraticEnemySpeed(
-            state.YSpeedTableIndex,
-            negative: false);
-        if (_terrain.MoveEnemyVertically(level, slot, displacement))
+        int preVerticalY = place.Position.Y.Whole;
+        SignedSixteenSixteen displacement = state.YSpeedCurvePlace.Speed.Positive;
+        if (_terrain.MoveEnemyVertically(level, place, displacement))
         {
-            state.YSpeedTableIndex = 0;
-            SetPlatformVerticallyStillInstruction(slot, state);
+            state.YSpeedCurvePlace = QuadraticSpeedCurvePlace.Start;
+            SetPlatformVerticallyStillAnimation(place, state);
         }
 
         // This delta is measured after collision clipping, so Samus follows the platform's
         // accepted motion rather than the requested quadratic speed.
-        ushort yDelta = unchecked((ushort)(slot.Position.Y.Whole - preVerticalY));
-        samus.Kinematics.ExtraDisplacement += new Offset16<RoomPixels>(0, unchecked((short)(yDelta)));
+        int yDelta = place.Position.Y.Whole - preVerticalY;
+        samus.Kinematics.ExtraDisplacement += new Offset16<RoomPixels>(0, yDelta);
     }
 
     /// <summary>
-    /// Steps the quadratic-speed table index without crossing its variant-specific cap. The index stays within
-    /// 0 through the cap (at most 255) and one step can only reach 256, so the cartridge's signed word comparison
-    /// is an ordinary one.
+    /// Steps the place one mark on along the quadratic speed curve, holding it at the cap its spawn settings name: as many
+    /// marks on as their vertical acceleration updates.
     /// </summary>
-    internal static void IncrementAndClampPlatformYSpeed(PlatformEnemyState state)
+    private static void IncrementAndClampPlatformYSpeed(PlatformSpawnSettings platformSpawnSettings, PlatformEnemyState state)
     {
-        state.YSpeedTableIndex++;
-        if (state.YSpeedTableIndex >= state.MaximumYSpeedTableIndex)
-            state.YSpeedTableIndex = state.MaximumYSpeedTableIndex;
+        QuadraticSpeedCurvePlace cap = QuadraticSpeedCurvePlace.FromMarks(platformSpawnSettings.VerticalAccelerationUpdates);
+        state.YSpeedCurvePlace += QuadraticSpeedCurvePlace.OneMark;
+        if (state.YSpeedCurvePlace >= cap)
+            state.YSpeedCurvePlace = cap;
     }
 
-    /// <summary>Installs moving art once per phase and always clears the still-art flag at the native merge label.</summary>
-    private static void SetPlatformVerticallyMovingInstruction(
-        RoomEnemySlot slot,
+    /// <summary>Starts moving art once per moving phase, whatever art a wall has started since (#2145).</summary>
+    private static void SetPlatformVerticallyMovingAnimation(
+        RoomEnemyPlace place,
         PlatformEnemyState state)
     {
-        if (!state.VerticallyMovingArtInstalled)
+        if (state.VerticalArt == PlatformVerticalArt.Moving)
+            return;
+        state.VerticalArt = PlatformVerticalArt.Moving;
+        StartPlatformMovingAnimationForHeading(place, state);
+    }
+
+    /// <summary>Starts stationary art once per resting phase (#2145).</summary>
+    private static void SetPlatformVerticallyStillAnimation(
+        RoomEnemyPlace place,
+        PlatformEnemyState state)
+    {
+        if (state.VerticalArt == PlatformVerticalArt.Still)
+            return;
+        state.VerticalArt = PlatformVerticalArt.Still;
+        StartPlatformStillAnimationForHeading(place, state);
+    }
+
+    /// <summary>Selects the moving animation from which platform it is and its current horizontal direction.</summary>
+    private static void StartPlatformMovingAnimationForHeading(
+        RoomEnemyPlace place,
+        PlatformEnemyState state)
+    {
+        StartPlatformAnimation(place, state, PlatformAnimationChoices.SelectAnimation(
+            state.Kind, PlatformVerticalArt.Moving, state.XMovement));
+    }
+
+    /// <summary>Selects the stationary animation from which platform it is and its current horizontal direction.</summary>
+    private static void StartPlatformStillAnimationForHeading(
+        RoomEnemyPlace place,
+        PlatformEnemyState state)
+    {
+        StartPlatformAnimation(place, state, PlatformAnimationChoices.SelectAnimation(
+            state.Kind, PlatformVerticalArt.Still, state.XMovement));
+    }
+
+    /// <summary>Starts the selected animation, its first step playing on the next update.</summary>
+    private static void StartPlatformAnimation(RoomEnemyPlace place, PlatformEnemyState state, PlatformSegment segment)
+    {
+        state.Playback = EnemyAnimationPlayback.Start(place, PlatformAnimations.StartingWith(segment));
+    }
+
+    /// <summary>Sets the direction main AI moves the platform, <paramref name="movement"/>, as a movement cue asks.</summary>
+    private static void SetPlatformHorizontalMovementFromCue(
+        PlatformEnemyState platformEnemyState,
+        HorizontalDirection movement)
+    {
+        platformEnemyState.XMovement = movement;
+    }
+
+    /// <summary>Replaces a frozen Tripper's frame after common Bomb reaction using its movement direction.</summary>
+    /// <param name="state">The state of the enemy the reaction is built for, which it holds from its setup.</param>
+    internal static EnemyBombReaction TripperBombReaction(PlatformEnemyState state) => new()
+    {
+        AfterCommon = c =>
         {
-            state.VerticallyMovingArtInstalled = true;
-            InstallPlatformVerticallyMovingForCurrentDirection(slot, state);
-        }
-        // `$A3:9ED9` is below the already-installed branch target, so it executes even when
-        // no new list was needed this frame.
-        state.VerticallyStillArtInstalled = false;
-    }
+            if (c.Enemy.Freeze.IsRunning)
+                c.Enemy.Frame = TripperFrozenFrame(state.XMovement);
+        },
+    };
 
-    /// <summary>Installs stationary art once per phase and always clears the moving-art flag.</summary>
-    private static void SetPlatformVerticallyStillInstruction(
-        RoomEnemySlot slot,
-        PlatformEnemyState state)
+    /// <summary>Runs Platforms's main AI.</summary>
+    internal void RunPlatformsMainAi(PlatformSpawnSettings platformSpawnSettings, RoomEnemyPlace place, PlatformEnemyState platformEnemyState, IEnemyAiFrame frame)
     {
-        if (!state.VerticallyStillArtInstalled)
-        {
-            state.VerticallyStillArtInstalled = true;
-            InstallPlatformVerticallyStillForCurrentDirection(slot, state);
-        }
-        // Same merge-label detail as the moving helper: the opposite flag is always clear.
-        state.VerticallyMovingArtInstalled = false;
-    }
-
-    /// <summary>Selects the moving list from suspensor identity and current horizontal dispatcher.</summary>
-    internal static void InstallPlatformVerticallyMovingForCurrentDirection(
-        RoomEnemySlot slot,
-        PlatformEnemyState state)
-    {
-        InstallPlatformProgram(slot, state, PlatformAnimationDefinitions.SelectProgram(
-            state.IsSuspensorPlatform, axis: Axis.Vertical, state.XMovement));
-    }
-
-    /// <summary>Selects the stationary list from suspensor identity and current horizontal dispatcher.</summary>
-    internal static void InstallPlatformVerticallyStillForCurrentDirection(
-        RoomEnemySlot slot,
-        PlatformEnemyState state)
-    {
-        InstallPlatformProgram(slot, state, PlatformAnimationDefinitions.SelectProgram(
-            state.IsSuspensorPlatform, axis: Axis.Horizontal, state.XMovement));
-    }
-
-    /// <summary>Starts the selected animation with a one-tick instruction timer.</summary>
-    private static void InstallPlatformProgram(RoomEnemySlot slot, PlatformEnemyState state, PlatformProgram program)
-    {
-        state.Program = AnimationProgramCursor<PlatformProgram>.Start(program);
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-    }
-
-    /// <summary>Ports the four equivalent list commands at $A3:9C6B/$9C76/$9C81/$9C8C.</summary>
-    private static void SetPlatformHorizontalMovementFromInstruction(
-        RoomEnemySlot slot,
-        PlatformHorizontalMovement movement)
-    {
-        slot.RequireSpeciesState<PlatformEnemyState>().XMovement = movement;
-    }
-
-    /// <summary>Replaces a frozen Tripper's map after common Bomb reaction using its movement direction.</summary>
-    internal static void RegisterPlatformsBombReactions(EnemySharedReactions table)
-    {
-        table.AddBombCommon(new EnemyBombReaction(c => c.Enemy.EnemyDefinitionPointer == EnemyDefinitionId.Tripper &&
-                                                       c.SelectedShotAi == EnemyInteractionCallback.TripperShot)
-        {
-            AfterCommon = c =>
-            {
-                if (!c.Enemy.FrozenTimer.IsZero)
-                    c.Enemy.Frame = TripperFrozenFrame(c.Enemy.RequireSpeciesState<PlatformEnemyState>().XMovement);
-            },
-        });
-    }
-
-    /// <summary>Ports Platforms's main AI.</summary>
-    internal void RunPlatformsMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
-    {
-        RunPlatformMain(slot, slot.RequireSpeciesState<PlatformEnemyState>(), frame.Samus, frame.Level);
+        RunPlatformMain(platformSpawnSettings, place, platformEnemyState, frame.Samus, frame.Level);
     }
 
     /// <summary>Advances Platforms's typed animation.</summary>
-    internal static void AdvancePlatformsTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
-        EnemyProgramAnimation.Advance(slot, PlatformAnimations.Programs, PlatformFrameDefinitions.ShownFrames.Of,
-            static (PlatformEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor,
-            (state, cue, _) => ApplyPlatformCue(slot, cue));
-
-    /// <summary>Applies Tripper's direction-specific frozen map after a successful common shot freeze.</summary>
-    internal static void RegisterPlatformsShotReactions(EnemySharedReactions table)
-    {
-        // Tripper's private tail runs after common shot AI on the immediate-freeze path and replaces the current
-        // frame with a direction-specific two-piece frozen map.
-        table.AddShot(new EnemyShotReaction(enemy => enemy.EnemyDefinitionPointer == EnemyDefinitionId.Tripper &&
-                                                     EnemyCollision.ShotAi(enemy) == EnemyInteractionCallback.TripperShot)
-        {
-            AfterCommon = c =>
+    internal static void AdvancePlatformsTypedAnimation(RoomEnemyPlace place, PlatformEnemyState platformEnemyState) =>
+        EnemyAnimationPlayback.Advance(place, platformEnemyState, PlatformAnimations.Segments,
+            static (PlatformEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback,
+            (state, cue) =>
             {
-                if (c.Froze)
-                    c.Enemy.Frame = TripperFrozenFrame(c.Enemy.RequireSpeciesState<PlatformEnemyState>().XMovement);
-            },
-        });
-    }
+                ApplyPlatformCue(platformEnemyState, cue);
+                return null;
+            });
 
-    /// <summary>Registers native RTL touch behavior so ordinary overlap does not damage Samus.</summary>
-    internal static void RegisterPlatformsTouch(EnemySharedReactions table)
+    /// <summary>Applies Tripper's direction-specific frozen frame after a successful common shot freeze.</summary>
+    /// <remarks>After the common shot reaction freezes a Tripper at once, its current frame is replaced with its direction's
+    /// frozen frame.</remarks>
+    /// <param name="state">The state of the enemy the reaction is built for, which it holds from its setup.</param>
+    internal static EnemyShotReaction TripperShotReaction(PlatformEnemyState state) => new()
     {
-        // `$A3:9F07` is a literal RTL. Platform solidity and the asymmetric rider test live in other handlers;
-        // ordinary body overlap must neither injure Samus nor synthesize knockback here.
-        table.AddTouch(slot => IsPlatformDefinition(slot.EnemyDefinitionPointer) &&
-                               EnemyCollision.TouchAi(slot) == EnemyInteractionCallback.PlatformNoOpTouch,
-            static _ => { });
-    }
+        AfterCommon = c =>
+        {
+            if (c.Froze)
+                c.Enemy.Frame = TripperFrozenFrame(state.XMovement);
+        },
+    };
 
     /// <summary>
-    /// The frozen Tripper's frame. $A3:9F14-9F25 tests the complete X-movement word for zero: every nonzero value shows
-    /// the right-moving frame, including values outside the normal dispatcher domain.
+    /// The frozen Tripper's frame: the left-moving frame while it moves left, the right-moving frame while it moves right.
     /// </summary>
-    private static EnemyFrameId TripperFrozenFrame(PlatformHorizontalMovement direction) =>
-        direction == PlatformHorizontalMovement.Left ? EnemyFrameId.TripperFrozenMovingLeft : EnemyFrameId.TripperFrozenMovingRight;
+    private static EnemyFrameId TripperFrozenFrame(HorizontalDirection direction) =>
+        direction == HorizontalDirection.Left ? EnemyFrameId.TripperFrozenFacingLeft : EnemyFrameId.TripperFrozenFacingRight;
 }

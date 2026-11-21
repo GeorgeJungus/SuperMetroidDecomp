@@ -1,8 +1,13 @@
-﻿namespace SuperMetroid.Core.Enemies.Sparks.Artwork;
+﻿using SuperMetroid.AssetExtraction.Enemies;
+using SuperMetroid.Core.Enemies.Artwork;
 
-/// <summary>Development-tool members of <see cref="SparkFrameDefinitions"/>; never linked by player hosts.</summary>
+namespace SuperMetroid.Core.Enemies.Sparks.Artwork;
+
+/// <summary>Development-tool members of <see cref="SparkAnimations"/>; never linked by player hosts.</summary>
 internal static class SparkFrameToolingDefinitions
 {
     /// <summary>The bank holding the spritemaps.</summary>
     internal const byte Bank = 0xa8;
+    /// <summary>The spritemap <paramref name="frame"/> shows.</summary>
+    internal static ushort Spritemap(EnemyFrameId frame) => EnemyFrameCartridgeLookupTooling.Word(frame);
 }

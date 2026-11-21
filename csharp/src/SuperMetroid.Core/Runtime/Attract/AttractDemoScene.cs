@@ -1,25 +1,27 @@
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Rooms.Doors;
 
 namespace SuperMetroid.Core.Runtime.Attract;
 
 /// <summary>
-/// One title-demo scene joined across the native room, equipment, and Samus setup tables.
-/// The room loader increments the global scene index after placement; these records all
-/// refer to the same pre-increment index, not the following scene's equipment.
+/// One title-demo scene: the room, staging and equipment of one demonstration of an <see cref="AttractDemoSet"/>.
 /// </summary>
-/// <remarks>
-/// <c>Duration</c> is the number of demo frames the scene plays before the attract sequence moves on.
-/// <c>CameraPosition</c> is the initial BG1 camera top-left; <c>SamusOffset</c> places Samus relative to
-/// the camera, X from the screen's horizontal centre and Y from its top.
-/// </remarks>
+/// <param name="Room">The room the scene loads.</param>
+/// <param name="Door">The door the room loads through.</param>
+/// <param name="CameraPosition">The camera's initial top-left.</param>
+/// <param name="Samus">How the scene stages Samus and where it places her.</param>
+/// <param name="Duration">The demo frames the scene plays before the attract sequence moves on.</param>
+/// <param name="RoomSetup">What the scene does to its room once it has loaded, or null when it leaves the room as loaded.</param>
+/// <param name="Items">The items Samus has collected and equipped.</param>
+/// <param name="Missiles">Samus's missiles and missile capacity.</param>
+/// <param name="SuperMissiles">Samus's super missiles and super missile capacity.</param>
+/// <param name="PowerBombs">Samus's power bombs and power bomb capacity.</param>
+/// <param name="Health">Samus's energy capacity, and her energy unless her setup names less.</param>
+/// <param name="CollectedBeams">The beams Samus has collected.</param>
+/// <param name="EquippedBeams">The collected beams Samus has equipped.</param>
+/// <param name="Input">The recording the scene plays in the player's place, and the one it continues into.</param>
 public sealed record AttractDemoScene(
-    RoomHeaderDefinition Room, CartridgeDoorHeader Door, Position16<RoomPixels> CameraPosition, Offset16<RoomPixels> SamusOffset,
-    int Duration, AttractDemoRoomSetup RoomSetupPointer, AttractDemoSamusSetup SamusSetupPointer,
-    SuperMetroid.Core.Progression.SamusEquipmentFlags Items, int Missiles, int SuperMissiles, int PowerBombs,
-    int Health, SuperMetroid.Core.Progression.SamusBeamFlags CollectedBeams, SuperMetroid.Core.Progression.SamusBeamFlags EquippedBeams, SuperMetroid.Core.Input.DemoInputObjectDefinition InputObject)
-{
-    /// <summary>Native wrapping placement: camera + half-screen horizontally + the signed offset on each axis.</summary>
-    public Position16<RoomPixels> SamusPosition => CameraPosition + LoadStationEntry.SamusOffsetOrigin + SamusOffset;
-}
+    RoomDefinition Room, DoorDefinition Door, Position16<RoomPixels> CameraPosition, AttractDemoSamusStaging Samus,
+    int Duration, AttractDemoRoomSetup? RoomSetup, SamusEquipmentFlags Items, int Missiles, int SuperMissiles, int PowerBombs,
+    int Health, SamusBeamFlags CollectedBeams, SamusBeamFlags EquippedBeams, AttractDemoInputDefinition Input);

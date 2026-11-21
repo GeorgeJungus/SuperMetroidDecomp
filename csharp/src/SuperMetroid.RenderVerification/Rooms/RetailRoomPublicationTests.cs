@@ -12,6 +12,7 @@ namespace SuperMetroid.RenderVerification.Rooms;
 
 using SuperMetroid.TestSupport.FrameCapture;
 using SuperMetroid.TestSupport.RepositoryInstallation;
+using SuperMetroid.TestSupport.FrameRendering;
 
 /// <summary>Checks captured and retained gameplay frames across retail room-local publication fixtures.</summary>
 internal static class RetailRoomPublicationTests
@@ -21,23 +22,23 @@ internal static class RetailRoomPublicationTests
     {
         PublishedRoom[] rooms =
         [
-            new PublishedRoom(RoomHeaderDefinitions.LandingSite, PublishedFx.Unchecked),
-            new PublishedRoom(RoomHeaderDefinitions.Parlor, PublishedFx.Unchecked),
-            new PublishedRoom(RoomHeaderDefinitions.ElevToBlueBrinstar, PublishedFx.Unchecked),
-            new PublishedRoom(RoomHeaderDefinitions.GreenBrinstarMainShaft, PublishedFx.Unchecked),
-            new PublishedRoom(RoomHeaderDefinitions.MorphBall, PublishedFx.Unchecked),
-            new PublishedRoom(RoomHeaderDefinitions.DeadScientist, PublishedFx.Unchecked),
+            new PublishedRoom(RoomDefinitions.LandingSite, PublishedFx.Unchecked),
+            new PublishedRoom(RoomDefinitions.Parlor, PublishedFx.Unchecked),
+            new PublishedRoom(RoomDefinitions.ElevatorToBlueBrinstar, PublishedFx.Unchecked),
+            new PublishedRoom(RoomDefinitions.GreenBrinstarMainShaft, PublishedFx.Unchecked),
+            new PublishedRoom(RoomDefinitions.MorphBall, PublishedFx.Unchecked),
+            new PublishedRoom(RoomDefinitions.DeadScientist, PublishedFx.Unchecked),
             new PublishedRoom(RoomPublicationFixtureDefinitions.BrinstarWater, PublishedFx.Water),
             new PublishedRoom(RoomPublicationFixtureDefinitions.NorfairBusinessCenter, PublishedFx.Heat),
         ];
         long sequence = 0;
-        foreach ((RoomHeaderDefinition room, PublishedFx fx) in rooms)
+        foreach ((RoomDefinition room, PublishedFx fx) in rooms)
         {
             var runtime = RepositoryInstallation.CreateRuntime();
-            runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+            runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
             runtime.FrameBoundary.BeginAcceptedFrame(0);
             runtime.RoomLoader.InitializeStartingCeresRoom();
-            runtime.RoomLoader.InitializeCeresStartSamus();
+            runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
             // Room-local setup, explicitly not an incoming door/elevator transition.
             runtime.LoadCartridgeRoomForDebug(room, new Position16<RoomPixels>(0, 0));
             runtime.FrameBoundary.BeginAcceptedFrame(0);
@@ -46,12 +47,12 @@ internal static class RetailRoomPublicationTests
                 case PublishedFx.Unchecked:
                     break;
                 case PublishedFx.Water:
-                    if (runtime.Display.DisplayedRoomLayer3Fx?.Type != RoomFxType.Water)
+                    if (runtime.Display.DisplayedRoomFxOverlay?.Type != RoomFxType.Water)
                         throw new InvalidOperationException("Retail water fixture did not publish water FX.");
                     break;
                 case PublishedFx.Heat:
-                    if (runtime.Display.DisplayedRoomLayer3Fx is not { Type: RoomFxType.Lava } lava ||
-                        lava.Surface.Y != RoomPublicationFixtureDefinitions.BusinessCenterSurface)
+                    if (runtime.Display.DisplayedRoomFxOverlay is not { Type: RoomFxType.Lava } lava ||
+                        lava.Surface != RoomPublicationFixtureDefinitions.BusinessCenterSurface)
                         throw new InvalidOperationException("Retail heat fixture did not publish its authored lava surface.");
                     break;
                 default:
@@ -60,15 +61,17 @@ internal static class RetailRoomPublicationTests
             for (int tick = 0; tick < 13; tick++)
             {
                 var expected = FrontendScenePixelsAccess.Pixels(runtime.PublishDisplayFrame());
-                var packet = new RenderFrameSnapshot(new(++sequence, 1, (ushort)tick),
+                sequence++;
+                var packet = new DisplayPacket((ushort)tick,
                     GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame()));
                 if (fx == PublishedFx.Heat &&
-                    ((packet.Layers ?? throw new InvalidOperationException("Verification requires packet.Layers.")).Layers[0] is not OrdinaryGameplayRenderLayer heat ||
-                    heat.Bg2LineScrolls.Vertical.CountDistinct() != 3))
+                    (((LayeredScene)packet.Scene).Layers[0] is not GameplaySceneLayer heat ||
+                    heat.BackgroundLineScrolls.Vertical is not SampledScrollWave haze
+                    || ScrollShapeLines.GameplayScrolls(haze).Distinct().Count() != 3))
                     throw new InvalidOperationException("Heat packet lost the three-valued vertical distortion table.");
                 PixelComparison.Verify(packet, expected, renderer.RenderForReadback(packet),
                     $"{device.Kind}: room {room.Name} publication {tick}");
-                runtime.StepFrame(0, new RuntimeFrameRequest { Policy = RuntimeFramePolicy.Gameplay with { AllowCeresElevatorDeparture = false } });
+                runtime.StepFrame(0, new RuntimeFrameRequest { Owner = GameplayUpdateOwner.FadeIn });
                 PixelComparison.Verify(packet, expected, renderer.RenderForReadback(packet),
                     $"{device.Kind}: room {room.Name} retained publication {tick}");
             }

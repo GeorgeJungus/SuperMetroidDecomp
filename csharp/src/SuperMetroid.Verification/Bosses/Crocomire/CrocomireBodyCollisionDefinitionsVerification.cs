@@ -1,11 +1,11 @@
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Bosses.Crocomire.CrocomireTongueCollisionDefinitionsVerification;
 using static SuperMetroid.Verification.Enemies.Artwork.ExtendedCollisionReferenceVerification;
 using SuperMetroid.Core.Bosses.Crocomire;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Bosses.Crocomire.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Bosses.Crocomire;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -19,62 +19,56 @@ internal static class CrocomireBodyCollisionDefinitionsVerification
     /// cartridge reads. The whole-room census separately checks the fight's
     /// first thirty live frames with pixel and state parity.
     /// </summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Crocomire body collision definitions")]
     internal static void VerifyCrocomireBodyCollisionDefinitions()
     {
         var rom = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(
             Path.GetFullPath("Super Metroid.smc"));
         var denied = NewCrocomireTongueNoReadBus();
-        var compiled = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        var nativeSlot = new RoomEnemySlot(0, EnemySlotFixtures.Registry);
-        RoomEnemySlot compiledSlot = compiled.SlotTable.Slots[0];
-        var boundDefinition = default(RoomEnemyDefinition) with
-            { Bank = CrocomireBodyCollisionDefinitions.Bank };
-        nativeSlot.Bind(nativeSlot.EnemyDefinitionPointer, boundDefinition);
-        compiledSlot.Bind(compiledSlot.EnemyDefinitionPointer, boundDefinition);
-        // The native side uses the independent test-side ROM walker. The
-        // installed side selects Crocomire's compiled physical data.
-        nativeSlot.Bind((EnemyDefinitionId)0xffff, nativeSlot.Definition);
-        compiledSlot.Bind(EnemyDefinitionId.Crocomire, compiledSlot.Definition);
-        compiledSlot.Position = compiledSlot.Position.WithWholeX(0x1000);
-        nativeSlot.Position = nativeSlot.Position.WithWholeX(0x1000);
-        compiledSlot.Position = compiledSlot.Position.WithWholeY(0x1000);
-        nativeSlot.Position = nativeSlot.Position.WithWholeY(0x1000);
+        var compiled = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        // The native side uses the independent test-side ROM walker, which reads the bound Crocomire's frame word in its
+        // own bank (#2327); the installed side selects Crocomire's compiled physical data. Both read the one place.
+        RoomEnemyPlace place = compiled.Places.InUpdateOrder[0];
+        place.Bind(EnemyDefinitionId.Crocomire, place.KeptDefinition);
+        place.Position = place.Position.WithWhole(new(0x1000, 0x1000));
 
-        var frames = CrocomireBodyVisualDefinitions.Frames;
+        var frames = CrocomireBodyVisualDefinitionsConstants.Frames;
         AssertEqual(50, frames.Count,
             "all fifty selected Crocomire fight-body roots have collision");
         // The cartridge names each component's hitbox list by address; only this oracle knows those addresses.
         // Each compiled component must hold the list the ROM names: the same rectangles and callbacks, and the same
         // list instance as every other component naming that address.
-        var seenLists = new Dictionary<ushort, IReadOnlyList<CrocomireBodyCollisionHitbox>>();
+        var seenLists = new Dictionary<ushort, IReadOnlyList<EnemyCollisionHitbox>>();
         int probes = 0;
         foreach (ushort frame in frames)
         {
-            AssertTrue(CrocomireBodyCollisionDefinitions.HasFrame(frame),
+            AssertTrue(CrocomireBodyCollision.HasFrame(frame),
                 $"Crocomire body $A4:{frame:X4} has compiled collision");
-            ReadOnlySpan<CrocomireBodyCollisionComponent> components =
-                CrocomireBodyCollisionDefinitions.ComponentsAt(frame);
-            AssertEqual((byte)rom.ReadCartridgeWord((0xa40000 | frame)), (byte)components.Length,
+            ReadOnlySpan<EnemyCollisionComponent> components =
+                CrocomireBodyCollision.ComponentsAt(frame);
+            // The compiled frame keeps each native component with hitboxes, once at its place (#1937).
+            int?[] kept = CrocomireKeptComponents.Of(rom.ReadCartridgeWord, 0xa40000 | frame);
+            AssertEqual(kept.Count(index => index is not null), components.Length,
                 $"Crocomire body $A4:{frame:X4} component count");
-            for (int index = 0; index < components.Length; index++)
+            for (int native = 0; native < kept.Length; native++)
             {
-                int address = 0xa40000 | unchecked((ushort)(frame + 2 + index * 8));
-                CrocomireBodyCollisionComponent component = components[index];
+                if (kept[native] is not int index)
+                    continue;
+                int address = 0xa40000 | unchecked((ushort)(frame + 2 + native * 8));
+                EnemyCollisionComponent component = components[index];
                 AssertEqual(unchecked((short)rom.ReadCartridgeWord(address)), component.Offset.X,
                     $"Crocomire $A4:{frame:X4} component {index} X");
                 AssertEqual(unchecked((short)rom.ReadCartridgeWord((address + 2))), component.Offset.Y,
                     $"Crocomire $A4:{frame:X4} component {index} Y");
                 ushort list = rom.ReadCartridgeWord((address + 6));
                 AssertNativeHitboxList(rom, list, component.Hitboxes, $"Crocomire $A4:{frame:X4} component {index}");
-                if (seenLists.TryGetValue(list, out IReadOnlyList<CrocomireBodyCollisionHitbox>? shared))
+                if (seenLists.TryGetValue(list, out IReadOnlyList<EnemyCollisionHitbox>? shared))
                     AssertTrue(ReferenceEquals(shared, component.Hitboxes),
                         $"Crocomire $A4:{frame:X4} component {index} shares the list every component naming $A4:{list:X4} holds");
                 else
                     seenLists.Add(list, component.Hitboxes);
             }
 
-            nativeSlot.SpritemapPointer = compiledSlot.SpritemapPointer = frame;
+            place.Frame = RoomEnemyPlaceFrameAccess.FrameAt(CrocomireBodyCollision.Bank, frame);
             foreach (short dx in new short[] { -112, -96, -64, -40, -16, 0, 16, 40, 64 })
             foreach (short dy in new short[] { -96, -64, -40, -16, 0, 16, 40, 64 })
             foreach (bool shot in new[] { false, true })
@@ -82,24 +76,24 @@ internal static class CrocomireBodyCollisionDefinitionsVerification
                 ushort x = unchecked((ushort)(0x1000 + dx));
                 ushort y = unchecked((ushort)(0x1000 + dy));
                 object?[] nativeArguments =
-                    [nativeSlot, new Position16<RoomPixels>(x, y), new Extent16<RoomPixels>(8, 8), shot, (ushort)0];
+                    [place, new Position16<RoomPixels>(x, y), new Extent16<RoomPixels>(8, 8), shot, (ushort)0];
                 object?[] compiledArguments =
-                    [compiledSlot, new Position16<RoomPixels>(x, y), new Extent16<RoomPixels>(8, 8), shot, (ushort)0];
-                bool nativeHit = ReferenceExtendedCollision(rom, nativeArguments);
-                bool compiledHit = ExtendedHitboxWalker.Find(compiled, compiledArguments);
+                    [place, new Position16<RoomPixels>(x, y), new Extent16<RoomPixels>(8, 8), shot, (ushort)0];
+                bool nativeHit = ReferenceExtendedCollision(rom, CrocomireBodyCollision.Bank, nativeArguments);
+                bool compiledHit = ExtendedHitboxWalker.Find(compiledArguments);
                 AssertEqual(nativeHit, compiledHit,
                     $"Crocomire $A4:{frame:X4} overlap {x:X4},{y:X4}, shot={shot}");
-                AssertEqual((ushort)(nativeArguments[^1] ?? throw new InvalidOperationException("Verification requires nativeArguments[^1].")),
-                    (ushort)(compiledArguments[^1] ?? throw new InvalidOperationException("Verification requires compiledArguments[^1].")),
-                    $"Crocomire $A4:{frame:X4} selected callback");
+                AssertEqual(ExtendedHitboxWalker.NativeReaction(CrocomireBodyCollision.Bank, nativeArguments),
+                    ExtendedHitboxWalker.Reaction(compiledArguments),
+                    $"Crocomire $A4:{frame:X4} selected reaction");
                 probes++;
             }
         }
 
-        AssertEqual(15, seenLists.Count,
-            "fifty Crocomire body frames refer to fifteen hitbox lists");
+        AssertEqual(13, seenLists.Count,
+            "fifty Crocomire body frames refer to thirteen hitbox lists with hitboxes");
         AssertThrows<InvalidDataException>(
-            () => CrocomireBodyCollisionDefinitions.ComponentsAt(0x8000),
+            () => CrocomireBodyCollision.ComponentsAt(0x8000),
             "unknown Crocomire body frame fails loudly");
         AssertEqual(0, denied.ForbiddenReadAttempts,
             "installed Crocomire body collision never reads ROM bytes");
@@ -112,16 +106,15 @@ internal static class CrocomireBodyCollisionDefinitionsVerification
     /// Compares a compiled component's rectangles and callbacks with the bank-$A4 hitbox list the cartridge names at
     /// <paramref name="list"/>: its count word, then each twelve-byte rectangle and callback record.
     /// </summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for the hitbox list a Crocomire component names")]
     internal static void AssertNativeHitboxList(IImportCartridgeSource rom, ushort list,
-        IReadOnlyList<CrocomireBodyCollisionHitbox> hitboxes, string at)
+        IReadOnlyList<EnemyCollisionHitbox> hitboxes, string at)
     {
         AssertEqual(rom.ReadCartridgeWord((0xa40000 | list)), checked((ushort)hitboxes.Count),
             $"{at}: $A4:{list:X4} hitbox count");
         for (int index = 0; index < hitboxes.Count; index++)
         {
             int address = 0xa40000 | unchecked((ushort)(list + 2 + index * 12));
-            CrocomireBodyCollisionHitbox hitbox = hitboxes[index];
+            EnemyCollisionHitbox hitbox = hitboxes[index];
             AssertEqual(unchecked((short)rom.ReadCartridgeWord(address)), hitbox.Left,
                 $"{at}: $A4:{list:X4} hitbox {index} left");
             AssertEqual(unchecked((short)rom.ReadCartridgeWord((address + 2))), hitbox.Top,
@@ -130,9 +123,9 @@ internal static class CrocomireBodyCollisionDefinitionsVerification
                 $"{at}: $A4:{list:X4} hitbox {index} right");
             AssertEqual(unchecked((short)rom.ReadCartridgeWord((address + 6))), hitbox.Bottom,
                 $"{at}: $A4:{list:X4} hitbox {index} bottom");
-            AssertEqual(rom.ReadCartridgeWord((address + 8)), CrocomireHitboxCallbackCodec.ToCallbackWord(hitbox.Touch),
+            AssertEqual(EnemyReactionAccess.Of(0xa4, rom.ReadCartridgeWord((address + 8)), shot: false), (EnemyReaction?)hitbox.Touch,
                 $"{at}: $A4:{list:X4} hitbox {index} touch callback");
-            AssertEqual(rom.ReadCartridgeWord((address + 10)), CrocomireHitboxCallbackCodec.ToCallbackWord(hitbox.Shot),
+            AssertEqual(EnemyReactionAccess.Of(0xa4, rom.ReadCartridgeWord((address + 10)), shot: true), (EnemyReaction?)hitbox.Shot,
                 $"{at}: $A4:{list:X4} hitbox {index} shot callback");
         }
     }

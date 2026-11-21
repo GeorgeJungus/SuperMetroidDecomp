@@ -1,32 +1,27 @@
-using static SuperMetroid.Core.Bosses.Ridley.RidleyAiFunction;
+using static SuperMetroid.Core.Bosses.Ridley.NorfairRidleyPhase;
 
 namespace SuperMetroid.Core.Bosses.Ridley;
 
-/// <summary>Direct action selection from Ridley_Func_4's eight equally likely choices.</summary>
+/// <summary>Which attack Ridley chooses in each situation, by the named chances of the random sample his choice draws.</summary>
 public static class RidleyAttackChoices
 {
     /// <summary>
-    /// $A6:B38C..B3EB: health distributions split at four; damage boosting splits
-    /// at six. Pogo-zone, spin and zero-health situations select a single action.
-    /// The reversed above-half-health distribution remains independently defined,
-    /// even though the ordinary health branch cannot reach it.
+    /// Half his ordinary choices pogo and half swoop; three in four of his choices at a damage-boosting Samus lunge at her
+    /// and the rest pogo. The pogo-zone, spin-jumping and zero-health situations always take one attack.
     /// </summary>
-    /// <param name="situation">The mutually exclusive distribution already selected from Ridley's health and Samus's movement and position.</param>
-    /// <param name="choice">An equally likely index from 0 through 7, normally the low three bits of the caller's RNG result.</param>
-    /// <returns>The translated AI entry; this lookup does not draw RNG or execute the selected action.</returns>
-    /// <exception cref="ArgumentOutOfRangeException">The choice is outside 0..7, including for a distribution whose entries are identical.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">The situation is not a defined distribution.</exception>
-    public static RidleyAiFunction Resolve(RidleyAttackSituation situation, int choice)
+    /// <param name="situation">The situation already chosen from Ridley's health and Samus's movement and position.</param>
+    /// <param name="sample">The random number his choice draws.</param>
+    /// <returns>The phase his attack starts in; choosing it draws no random number and starts nothing.</returns>
+    /// <exception cref="ArgumentOutOfRangeException">The situation is not a defined situation.</exception>
+    public static NorfairRidleyPhase Resolve(RidleyAttackSituation situation, int sample)
     {
-        if ((uint)choice >= 8) throw new ArgumentOutOfRangeException(nameof(choice));
         return situation switch
         {
-            RidleyAttackSituation.BelowHalfHealth => choice < 4 ? NorfairFireballMoveToSide : NorfairSwoopSetup,
-            RidleyAttackSituation.AboveHalfHealth => choice < 4 ? NorfairSwoopSetup : NorfairFireballMoveToSide,
-            RidleyAttackSituation.DamageBoosting => choice < 6 ? NorfairGrabApproach : NorfairFireballMoveToSide,
-            RidleyAttackSituation.PogoZone => NorfairFireballMoveToSide,
-            RidleyAttackSituation.SpinJumping => NorfairPogoSetup,
-            RidleyAttackSituation.ZeroHealth => NorfairGrabApproach,
+            RidleyAttackSituation.Ordinary => RidleyRandomDefinitions.OrdinaryAttackPogos.IsTakenBy(sample) ? PogoMoveToSide : SwoopSetup,
+            RidleyAttackSituation.DamageBoosting => RidleyRandomDefinitions.DamageBoostingAttackLunges.IsTakenBy(sample) ? GrabApproach : PogoMoveToSide,
+            RidleyAttackSituation.PogoZone => PogoMoveToSide,
+            RidleyAttackSituation.SpinJumping => WallSweepSetup,
+            RidleyAttackSituation.ZeroHealth => GrabApproach,
             _ => throw new ArgumentOutOfRangeException(nameof(situation)),
         };
     }

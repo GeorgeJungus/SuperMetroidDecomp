@@ -1,154 +1,160 @@
 namespace SuperMetroid.Core.Enemies;
 
 /// <summary>
-/// The cartridge sound effect ids ordinary enemies queue, by enemy and event. Each value is the id within the library its queuing call names.
+/// The game sound effect ids ordinary enemies queue, by enemy and event. Each value is the id within the library its queuing call names.
 /// </summary>
 internal static class EnemySoundEffectDefinitions
 {
-    /// <summary>Library-two sound queued when Alcoon emerges near Samus.</summary>
-    internal static readonly SoundEffectId AlcoonEmergeSound = SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, 0x005e);
+    /// <summary>Enemy-library sound queued when Alcoon emerges near Samus.</summary>
+    internal static readonly SoundEffectId AlcoonEmergeSound = EnemySound.LowThud;
 
-    /// <summary>Library-two sound queued by each fireball instruction.</summary>
-    internal static readonly SoundEffectId AlcoonFireSound = SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, 0x003f);
+    /// <summary>Enemy-library sound queued by each fireball cue.</summary>
+    internal static readonly SoundEffectId AlcoonFireSound = EnemySound.Whoosh;
 
-    /// <summary>Library-two cue replacing the impact cue when the boulder breaks into dust.</summary>
-    internal const ushort BoulderBreakSound = 0x0043;
+    /// <summary>Enemy-library cue replacing the impact cue when the boulder breaks into dust.</summary>
+    internal static readonly SoundEffectId BoulderBreakSound = EnemySound.BoulderExplosion;
 
-    /// <summary>Library-two cue published when a falling boulder touches ground.</summary>
-    internal const ushort BoulderImpactSound = 0x0042;
+    /// <summary>Enemy-library cue published when a falling boulder touches ground.</summary>
+    internal static readonly SoundEffectId BoulderImpactSound = EnemySound.BoulderBounce;
 
-    /// <summary>Library-two sound request emitted by Boyon's start-bounce instruction.</summary>
-    internal const ushort BoyonBounceSound = 0x000e;
+    /// <summary>Enemy-library sound request emitted by Boyon's start-bounce cue.</summary>
+    internal static readonly SoundEffectId BoyonBounceSound = EnemySound.SplashOut;
 
-    /// <summary>Library-two request emitted by the spike-release animation command.</summary>
-    internal const ushort CacatacSpikeSound = 0x0034;
+    /// <summary>Enemy-library request emitted by the spike-release animation cue.</summary>
+    internal static readonly SoundEffectId CacatacSpikeSound = EnemySound.LowThump;
 
-    /// <summary>Library-two sound queued when Samus wakes the tutorial Dachora.</summary>
-    internal const ushort DachoraActivationSound = 0x001d;
+    /// <summary>Enemy-library sound queued when Samus wakes the tutorial Dachora.</summary>
+    internal static readonly SoundEffectId DachoraActivationSound = EnemySound.DachoraCry;
 
-    /// <summary>Library-two sound queued on Dachora's ceiling contact.</summary>
-    internal const ushort DachoraCeilingImpactSound = 0x003c;
+    /// <summary>Enemy-library sound queued on Dachora's ceiling contact.</summary>
+    internal static readonly SoundEffectId DachoraCeilingImpactSound = EnemySound.ShinesparkEnd;
 
-    /// <summary>Library-two sound queued while Dachora stores its shinespark.</summary>
-    internal const ushort DachoraChargeSound = 0x003d;
+    /// <summary>Enemy-library sound queued while Dachora stores its shinespark.</summary>
+    internal static readonly SoundEffectId DachoraChargeSound = EnemySound.StoredShinespark;
 
-    /// <summary>Library-two sound queued when Dachora launches upward.</summary>
-    internal const ushort DachoraLaunchSound = 0x003b;
+    /// <summary>Enemy-library sound queued when Dachora launches upward.</summary>
+    internal static readonly SoundEffectId DachoraLaunchSound = EnemySound.Shinespark;
 
-    /// <summary>Library-two sound accompanying Dachora's Speed Booster run.</summary>
-    internal const ushort DachoraSpeedBoosterSound = 0x0039;
+    /// <summary>Enemy-library sound accompanying Dachora's Speed Booster run.</summary>
+    internal static readonly SoundEffectId DachoraSpeedBoosterSound = EnemySound.SpeedBooster;
 
-    /// <summary>Library-two sound queued at the scripted left wall turn.</summary>
-    internal const ushort DachoraWallImpactSound = 0x0071;
+    /// <summary>
+    /// The enemy-library silence queued at the scripted left wall turn. It is a real request (#1842): it interrupts the
+    /// looping <see cref="DachoraSpeedBoosterSound"/> of the run that hit the wall.
+    /// </summary>
+    internal static readonly SoundEffectId DachoraSpeedBoosterSoundStop = EnemySound.Silence;
 
-    /// <summary>Library-two cue published by a Dragon fireball volley.</summary>
-    internal const ushort DragonFireballSound = 0x0061;
+    /// <summary>Enemy-library cue published by a Dragon fireball volley.</summary>
+    internal static readonly SoundEffectId DragonFireballSound = EnemySound.FireSpit;
 
-    /// <summary>Library-three selector $25 plays when arrival reaches the resting height.</summary>
-    internal const ushort ElevatorArrivalSoundLibrary3 = 0x0025;
+    /// <summary>The room-library request that stops the looping <see cref="ElevatorDepartureSound"/> when arrival reaches the resting height.</summary>
+    internal static readonly SoundEffectId ElevatorSoundStop = RoomSound.SpeedBoosterOrElevatorStop;
 
-    /// <summary>Library-one selector $32 accompanies departure.</summary>
-    internal const ushort ElevatorDepartureSoundLibrary1 = 0x0032;
+    /// <summary>The Samus-library sound that accompanies departure.</summary>
+    internal static readonly SoundEffectId ElevatorDepartureSpinEndSound = SamusSound.SpinJumpEnd;
 
-    /// <summary>Library-three selector $0B accompanies departure.</summary>
-    internal const ushort ElevatorDepartureSoundLibrary3 = 0x000b;
+    /// <summary>The room-library elevator sound that accompanies departure.</summary>
+    internal static readonly SoundEffectId ElevatorDepartureSound = RoomSound.Elevator;
 
-    /// <summary>Library-two sound queued at an audible teaching hop.</summary>
-    internal const ushort EtecoonJumpSound = 0x0033;
+    /// <summary>Enemy-library sound queued at an audible teaching hop.</summary>
+    internal static readonly SoundEffectId EtecoonJumpSound = EnemySound.EtecoonCry;
 
-    /// <summary>Library-two sound queued when an Etecoon wakes near Samus.</summary>
-    internal const ushort EtecoonWakeSound = 0x0035;
+    /// <summary>Enemy-library sound queued when an Etecoon wakes near Samus.</summary>
+    internal static readonly SoundEffectId EtecoonWakeSound = EnemySound.EtecoonTheme;
 
-    /// <summary>Library-two sound queued when an airborne Etecoon meets a wall.</summary>
-    internal const ushort EtecoonWallSound = 0x0032;
+    /// <summary>Enemy-library sound queued when an airborne Etecoon meets a wall.</summary>
+    internal static readonly SoundEffectId EtecoonWallSound = EnemySound.EtecoonWallJump;
 
-    /// <summary>Library-two sound emitted by the spit instruction.</summary>
-    internal const ushort EvirSpitSound = 0x005e;
+    /// <summary>Enemy-library sound emitted by the spit cue.</summary>
+    internal static readonly SoundEffectId EvirSpitSound = EnemySound.LowThud;
 
-    /// <summary>Library-two cue when the eye finishes opening and requests its beam.</summary>
-    internal const ushort EyeActivationSound = 0x0017;
+    /// <summary>Enemy-library cue when the eye finishes opening and requests its beam.</summary>
+    internal static readonly SoundEffectId EyeActivationSound = EnemySound.MorphBallEyeRay;
 
-    /// <summary>Library-two cue when Samus leaves the active eye's range.</summary>
-    internal const ushort EyeDeactivationSound = 0x0071;
+    /// <summary>
+    /// The enemy-library silence queued when Samus leaves the active eye's range. It is a real request (#1842): it
+    /// interrupts the looping <see cref="EyeActivationSound"/> of the eye's beam.
+    /// </summary>
+    internal static readonly SoundEffectId EyeRaySoundStop = EnemySound.Silence;
 
-    /// <summary>Library-two cue emitted when a live bug's sound countdown reaches zero.</summary>
-    internal static readonly SoundEffectId KagoBugSoundEffect = SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, 0x006c);
+    /// <summary>Enemy-library cue emitted when a live bug's sound countdown reaches zero.</summary>
+    internal static readonly SoundEffectId KagoBugSoundEffect = EnemySound.KagoBug;
 
-    /// <summary>Library-two landing cue published when the falling top reaches its target.</summary>
-    internal const ushort KzanLandingSoundEffect = 0x001b;
+    /// <summary>Enemy-library landing cue published when the falling top reaches its target.</summary>
+    internal static readonly SoundEffectId KzanLandingSoundEffect = EnemySound.HeavyClank;
 
-    /// <summary>Library-two selector $64 is published when the Rio starts its return.</summary>
-    internal static readonly SoundEffectId LowerNorfairRioReturnSound = SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, 0x0064);
+    /// <summary>The enemy-library sound published when the Rio starts its return.</summary>
+    internal static readonly SoundEffectId HoltzReturnSound = EnemySound.HoltzCry;
 
-    /// <summary>Library-two sound requested by the spinning animation instruction.</summary>
-    internal static readonly SoundEffectId MamaTurtleSpinSound = SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, 0x003a);
+    /// <summary>Enemy-library sound requested by the spinning animation cue.</summary>
+    internal static readonly SoundEffectId MamaTurtleSpinSound = EnemySound.MamaTurtleSpinning;
 
-    /// <summary>Library-two sound requested on Mama's hover collision with a wall.</summary>
-    internal static readonly SoundEffectId MamaTurtleWallSound = SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, 0x001b);
+    /// <summary>Enemy-library sound requested on Mama's hover collision with a wall.</summary>
+    internal static readonly SoundEffectId MamaTurtleWallSound = EnemySound.HeavyClank;
 
-    /// <summary>Library-two sound from the private tail of Oum shot handling.</summary>
-    internal const ushort MaridiaLargeSnailShotSound = 0x0057;
+    /// <summary>Enemy-library sound an Oum plays once a shot has hit it.</summary>
+    internal static readonly SoundEffectId OumShotSound = EnemySound.DudShot;
 
-    /// <summary>Library-two splash sound emitted at the water collision.</summary>
-    internal const ushort MaridiaLargeSnailSplashSound = 0x000e;
+    /// <summary>Enemy-library splash sound emitted at the water collision.</summary>
+    internal static readonly SoundEffectId OumSplashSound = EnemySound.SplashOut;
 
-    /// <summary>Library-two sound selected by Metroid's private animation bytecode.</summary>
-    internal static readonly SoundEffectId MetroidAnimationSoundEffect = SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, 0x0050);
+    /// <summary>Enemy-library sound selected by Metroid's private animation.</summary>
+    internal static readonly SoundEffectId MetroidAnimationSoundEffect = EnemySound.MetroidDrain;
 
-    /// <summary>Library-two sound queued when an unfrozen Metroid recoils.</summary>
-    internal static readonly SoundEffectId MetroidRecoilSoundEffect = SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, 0x005a);
+    /// <summary>Enemy-library sound queued when an unfrozen Metroid recoils.</summary>
+    internal static readonly SoundEffectId MetroidRecoilSoundEffect = EnemySound.ShotMetroid;
 
-    /// <summary>Library-two sound emitted when a parent begins its jump.</summary>
-    internal static readonly SoundEffectId NorfairLavaJumpingEnemyJumpSound = SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, 0x000d);
+    /// <summary>Enemy-library sound emitted when a parent begins its jump.</summary>
+    internal static readonly SoundEffectId SqueeptJumpSound = EnemySound.SplashIn;
 
-    /// <summary>Library-two sound queued when a takeoff becomes a dive.</summary>
-    internal static readonly SoundEffectId NorfairRioDiveSound = SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, 0x0065);
+    /// <summary>Enemy-library sound queued when a takeoff becomes a dive.</summary>
+    internal static readonly SoundEffectId GerutaDiveSound = EnemySound.RioCry;
 
-    /// <summary>Library-two sound requested when the shared Pirate/Mother Brain laser launches.</summary>
-    internal const ushort PirateMotherBrainLaserSound = 0x0067;
+    /// <summary>Enemy-library sound requested when the shared Pirate/Mother Brain laser launches.</summary>
+    internal static readonly SoundEffectId PirateMotherBrainLaserSound = EnemySound.Laser;
 
-    /// <summary>Library-two sound requested when an on-screen Rio begins its dive.</summary>
-    internal static readonly SoundEffectId RioDiveSound = SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, 0x0065);
+    /// <summary>Enemy-library sound requested when an on-screen Rio begins its dive.</summary>
+    internal static readonly SoundEffectId RioDiveSound = EnemySound.RioCry;
 
-    /// <summary>Library-two sound queued when an on-screen shutter begins moving.</summary>
-    internal const ushort ShutterActivationSound = 0x000e;
+    /// <summary>Enemy-library sound queued when an on-screen shutter begins moving.</summary>
+    internal static readonly SoundEffectId ShutterActivationSound = EnemySound.SplashOut;
 
-    /// <summary>Library-two cue requested by the wall-jump opcode.</summary>
-    internal const ushort WallPirateJumpSound = 0x0066;
+    /// <summary>Enemy-library cue requested by the wall-jump animation step.</summary>
+    internal static readonly SoundEffectId WallPirateJumpSound = EnemySound.Yell;
 
-    /// <summary>Library-two cue requested after a successful laser allocation.</summary>
-    internal const ushort WallPirateLaserSound = 0x0067;
+    /// <summary>Enemy-library cue requested after a successful laser allocation.</summary>
+    internal static readonly SoundEffectId WallPirateLaserSound = EnemySound.Laser;
 
-    /// <summary>Library-two cue requested by the footstep opcode.</summary>
-    internal const ushort WorkRobotFootstepSound = 0x0068;
+    /// <summary>Enemy-library cue requested by the footstep animation step.</summary>
+    internal static readonly SoundEffectId WorkRobotFootstepSound = EnemySound.WorkRobot;
 
-    /// <summary>Library-two cue requested after a robot laser projectile is allocated.</summary>
-    internal const ushort WorkRobotLaserSound = 0x0067;
+    /// <summary>Enemy-library cue requested after a robot laser projectile is allocated.</summary>
+    internal static readonly SoundEffectId WorkRobotLaserSound = EnemySound.Laser;
 
-    /// <summary>Library-two attack sound emitted only while the Maw is on screen.</summary>
-    internal const ushort YappingMawAttackSound = 0x002f;
+    /// <summary>Enemy-library attack sound emitted only while the Maw is on screen.</summary>
+    internal static readonly SoundEffectId YappingMawAttackSound = EnemySound.YappingMaw;
 
-    /// <summary>Library-two sound queued by the Chozo statue's grab instruction.</summary>
-    internal const ushort ChozoGrabsSamusSound = 0x001c;
+    /// <summary>Enemy-library sound queued by the Chozo statue's grab cue.</summary>
+    internal static readonly SoundEffectId ChozoGrabsSamusSound = EnemySound.Rattle;
 
-    /// <summary>Library-two sound queued by the Chozo statue's footstep instruction.</summary>
-    internal const ushort ChozoFootstepsSound = 0x004b;
+    /// <summary>Enemy-library sound queued by the Chozo statue's footstep cue.</summary>
+    internal static readonly SoundEffectId ChozoFootstepsSound = EnemySound.ChozoFootsteps;
 
-    /// <summary>Library-two small-explosion sound queued by an enemy death explosion's instruction.</summary>
-    internal const ushort DeathSmallExplosionSound = 0x0024;
+    /// <summary>Enemy-library small-explosion sound queued by an enemy death explosion's cue.</summary>
+    internal static readonly SoundEffectId DeathSmallExplosionSound = EnemySound.SmallExplosion;
 
-    /// <summary>Library-two sound queued by an enemy death explosion when contact killed the enemy.</summary>
-    internal const ushort DeathContactKilledSound = 0x000b;
+    /// <summary>Enemy-library sound queued by an enemy death explosion when contact killed the enemy.</summary>
+    internal static readonly SoundEffectId DeathContactKilledSound = EnemySound.ContactKill;
 
-    /// <summary>Library-two sound queued as a Metaree or Skree releases its dive.</summary>
-    internal static readonly SoundEffectId DiveSound = SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, 0x005b);
+    /// <summary>Enemy-library sound queued as a Metaree or Skree releases its dive.</summary>
+    internal static readonly SoundEffectId DiveSound = EnemySound.DiveScreech;
 
-    /// <summary>Library-two sound queued as a Metaree or Skree hits the floor and burrows.</summary>
-    internal static readonly SoundEffectId BurrowSound = SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, 0x005c);
+    /// <summary>Enemy-library sound queued as a Metaree or Skree hits the floor and burrows.</summary>
+    internal static readonly SoundEffectId BurrowSound = EnemySound.Burrow;
 
-    /// <summary>Library-two sound queued when an airborne Yard bounces off a wall or the floor.</summary>
-    internal const ushort YardBounceSound = 0x0070;
+    /// <summary>Enemy-library sound queued when an airborne Yard bounces off a wall or the floor.</summary>
+    internal static readonly SoundEffectId YardBounceSound = EnemySound.YardBounce;
 
-    /// <summary>Library-two sound queued when a walking Space Pirate reflects a projectile.</summary>
-    internal const ushort WalkingPirateReflectSound = 0x0066;
+    /// <summary>Enemy-library sound queued when a walking Space Pirate reflects a projectile.</summary>
+    internal static readonly SoundEffectId WalkingPirateReflectSound = EnemySound.Yell;
 }

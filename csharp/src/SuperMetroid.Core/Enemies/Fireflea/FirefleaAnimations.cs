@@ -1,80 +1,66 @@
-using P = SuperMetroid.Core.Enemies.Fireflea.FirefleaProgram;
-using SuperMetroid.Core.Programs;
+using F = SuperMetroid.Core.Enemies.Artwork.EnemyFrameId;
+using P = SuperMetroid.Core.Enemies.Fireflea.FirefleaSegment;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Fireflea;
 
 /// <summary>
-/// Fireflea's 52-frame glow loop as a typed program (#641), in place of their bank-$A3 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="FirefleaFrame"/> pose and its lists use no owner callbacks.
+/// Fireflea's glow loop as a typed animation (#641, #2369): its wingbeats at its brightest (<see cref="BrightestWingbeats"/>), one at each glow down to its
+/// dimmest and one at each back up, each glow's wingbeat written once (#2477). Each
+/// frame shows a <see cref="EnemyFrameId"/> and no beat raises a cue for its owner.
 /// </summary>
 internal static class FirefleaAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<FirefleaProgram, FirefleaFrame, NoAnimationCue> Programs { get; } = new(
-        new Dictionary<FirefleaProgram, AnimationProgramStep<FirefleaProgram, FirefleaFrame, NoAnimationCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<FirefleaSegment, EnemyFrameId, NoAnimationCue> Segments { get; } = new(
+        new Dictionary<FirefleaSegment, AnimationBeat<EnemyFrameId, NoAnimationCue>[]>
     {
-        [P.Loop] =
-        [
-            Show(0, 2),
-            Show(1, 1),
-            Show(2, 2),
-            Show(1, 1),
-            Show(0, 2),
-            Show(1, 1),
-            Show(2, 2),
-            Show(1, 1),
-            Show(3, 2),
-            Show(4, 1),
-            Show(5, 2),
-            Show(4, 1),
-            Show(6, 2),
-            Show(7, 1),
-            Show(8, 2),
-            Show(7, 1),
-            Show(9, 2),
-            Show(10, 1),
-            Show(11, 2),
-            Show(10, 1),
-            Show(12, 2),
-            Show(13, 1),
-            Show(14, 2),
-            Show(13, 1),
-            Show(15, 2),
-            Show(16, 1),
-            Show(17, 2),
-            Show(16, 1),
-            Show(18, 2),
-            Show(19, 1),
-            Show(20, 2),
-            Show(19, 1),
-            Show(15, 2),
-            Show(16, 1),
-            Show(17, 2),
-            Show(16, 1),
-            Show(12, 2),
-            Show(13, 1),
-            Show(14, 2),
-            Show(13, 1),
-            Show(9, 2),
-            Show(10, 1),
-            Show(11, 2),
-            Show(10, 1),
-            Show(6, 2),
-            Show(7, 1),
-            Show(8, 2),
-            Show(7, 1),
-            Show(3, 2),
-            Show(4, 1),
-            Show(5, 2),
-            Show(4, 1),
-            GoTo(P.Loop),
-        ],
+        [P.BrightestWingbeat] = Wingbeat(F.FirefleaGlowBrightestWingsUp, F.FirefleaGlowBrightestWingsLevel, F.FirefleaGlowBrightestWingsDown),
+        [P.BrighterWingbeat] = Wingbeat(F.FirefleaGlowBrighterWingsUp, F.FirefleaGlowBrighterWingsLevel, F.FirefleaGlowBrighterWingsDown),
+        [P.BrightWingbeat] = Wingbeat(F.FirefleaGlowBrightWingsUp, F.FirefleaGlowBrightWingsLevel, F.FirefleaGlowBrightWingsDown),
+        [P.MidWingbeat] = Wingbeat(F.FirefleaGlowMidWingsUp, F.FirefleaGlowMidWingsLevel, F.FirefleaGlowMidWingsDown),
+        [P.DimWingbeat] = Wingbeat(F.FirefleaGlowDimWingsUp, F.FirefleaGlowDimWingsLevel, F.FirefleaGlowDimWingsDown),
+        [P.DimmerWingbeat] = Wingbeat(F.FirefleaGlowDimmerWingsUp, F.FirefleaGlowDimmerWingsLevel, F.FirefleaGlowDimmerWingsDown),
+        [P.DimmestWingbeat] = Wingbeat(F.FirefleaGlowDimmestWingsUp, F.FirefleaGlowDimmestWingsLevel, F.FirefleaGlowDimmestWingsDown),
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<FirefleaProgram, FirefleaFrame, NoAnimationCue> Show(int pose, int duration) => AnimationProgramStep<FirefleaProgram, FirefleaFrame, NoAnimationCue>.Show(new(pose), duration);
+    /// <summary>How many times its wings beat at its brightest glow before it dims.</summary>
+    private const int BrightestWingbeats = 2;
 
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<FirefleaProgram, FirefleaFrame, NoAnimationCue> GoTo(FirefleaProgram program) => AnimationProgramStep<FirefleaProgram, FirefleaFrame, NoAnimationCue>.GoTo(program);
+    /// <summary>
+    /// The animation that starts at each segment an owner can start or restart at (#2369, #2477): its wings beat over at its
+    /// brightest glow, once at each glow as it dims to its dimmest and once at each as it brightens back, repeating.
+    /// </summary>
+    private static Dictionary<FirefleaSegment, Animation<FirefleaSegment>> StartingAt { get; } = new Dictionary<FirefleaSegment, Animation<FirefleaSegment>>
+    {
+        [P.BrightestWingbeat] = Animation<FirefleaSegment>.Looping(
+        [
+            Segments.Repeated(P.BrightestWingbeat, BrightestWingbeats),
+            Segments.Whole(P.BrighterWingbeat),
+            Segments.Whole(P.BrightWingbeat),
+            Segments.Whole(P.MidWingbeat),
+            Segments.Whole(P.DimWingbeat),
+            Segments.Whole(P.DimmerWingbeat),
+            Segments.Whole(P.DimmestWingbeat),
+            Segments.Whole(P.DimmerWingbeat),
+            Segments.Whole(P.DimWingbeat),
+            Segments.Whole(P.MidWingbeat),
+            Segments.Whole(P.BrightWingbeat),
+            Segments.Whole(P.BrighterWingbeat),
+        ]),
+    };
 
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<FirefleaSegment> StartingWith(FirefleaSegment segment) => StartingAt[segment];
+
+    /// <summary>
+    /// One beat of its wings at one glow (#2477): <paramref name="up"/> for two updates, <paramref name="level"/> for one,
+    /// <paramref name="down"/> for two and <paramref name="level"/> again for one.
+    /// </summary>
+    private static AnimationBeat<F, NoAnimationCue>[] Wingbeat(F up, F level, F down) =>
+        [Show(up, 2), Show(level, 1), Show(down, 2), Show(level, 1)];
+
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, NoAnimationCue>.Frame(frame, duration);
 }

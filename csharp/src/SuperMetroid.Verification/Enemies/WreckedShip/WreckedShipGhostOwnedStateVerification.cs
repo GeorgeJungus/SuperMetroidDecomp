@@ -1,39 +1,27 @@
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.WreckedShip;
 namespace SuperMetroid.Verification.Enemies.WreckedShip;
 using SuperMetroid.Verification.Harness;
-using SuperMetroid.Core.World;
 
-/// <summary>Checks the Wrecked Ship ghost state the species owns: the cleared record and the extension that outlives it.</summary>
+/// <summary>Checks the Wrecked Ship ghost state the species owns: the order of its flicker's steps.</summary>
 internal static class WreckedShipGhostOwnedStateVerification
 {
     /// <summary>
-    /// Installs a visible bobbing ghost state on a slot and confirms a kill empties the behaviour, phase timer and
-    /// flicker offset kept in the common record while the bobbing origin in the extension outlives it.
+    /// Confirms a ghost's flicker steps run from the first through each timing in order and end after the last (#2451),
+    /// each step carrying its own timing and the step after it (#2512).
     /// </summary>
     internal static void VerifyWreckedShipGhostOwnedState()
     {
-        var enemies = new RoomEnemySystem(new EnemySession());
-        RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-        slot.Bind(EnemyDefinitionId.Coven, slot.Definition);
-        var state = new WreckedShipGhostEnemyState
+        IReadOnlyList<WreckedShipGhostFlickerTiming> timings = WreckedShipGhostAppearanceDefinitions.FlickerTimings;
+        WreckedShipGhostFlickerStep? step = WreckedShipGhostFlickerStep.First;
+        for (int position = 0; position < timings.Count; position++)
         {
-            Function = WreckedShipGhostAiFunction.BobbingWhileVisible,
-            PhaseTimer = NativeCountdown.Start(120),
-            FlickerTableOffset = 6,
-            BobbingOrigin = new(0, 96),
-        };
-        slot.SetSpeciesState(state, state.ClearWithRecord);
-
-        slot.Clear();
-        AssertEqual<WreckedShipGhostAiFunction?>(null, state.Function, "a kill empties the behaviour");
-        AssertEqual(NativeCountdown.Start(0), state.PhaseTimer, "a kill empties the phase timer");
-        AssertEqual(0, state.FlickerTableOffset, "a kill empties the flicker offset");
-        AssertEqual(new Position16<RoomPixels>(0, 96), state.BobbingOrigin, "the bobbing origin outlives the kill");
-        AssertThrows<ArgumentOutOfRangeException>(() => state.FlickerTableOffset = ushort.MaxValue + 1,
-            "the flicker offset rejects a value above sixteen bits");
-        Console.WriteLine("Wrecked Ship ghost owned state: the cleared record and the surviving extension match.");
+            WreckedShipGhostFlickerStep taken = step ?? throw new InvalidOperationException($"The ghost's flicker ended before its step {position}.");
+            AssertEqual(timings[position].Duration, taken.Duration, $"flicker step {position} lasts its timing's updates");
+            AssertEqual(timings[position].Visibility, taken.Visibility, $"flicker step {position} shows the ghost as its timing says");
+            step = taken.Next;
+        }
+        AssertEqual<WreckedShipGhostFlickerStep?>(null, step, "the ghost's flicker has no step after its last");
+        Console.WriteLine("Wrecked Ship ghost owned state: the flicker's steps run in order and end after the last.");
     }
 
     /// <summary>Runs the focused Wrecked Ship ghost owned-state check.</summary>

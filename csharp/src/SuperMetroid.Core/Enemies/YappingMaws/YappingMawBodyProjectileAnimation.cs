@@ -1,17 +1,12 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.YappingMaws.Artwork;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Projectiles;
 
 namespace SuperMetroid.Core.Enemies.YappingMaws;
 
 /// <summary>Yapping Maw body link's typed animation.</summary>
-internal sealed class YappingMawBodyProjectileAnimation(YappingMawBodyProjectileProgram program)
-    : EnemyProjectileProgramAnimation<YappingMawBodyProjectileProgram, YappingMawBodyProjectileFrame, EnemyProjectileCommonCue>(program)
+internal sealed class YappingMawBodyProjectileAnimation(YappingMawBodyProjectileSegment segment)
+    : EnemyProjectileFrameAnimation<YappingMawBodyProjectileSegment, EnemyProjectileCommonCue>(segment, YappingMawBodyProjectileAnimations.StartingAt[segment], EnemyProjectileCueRunners.Common<YappingMawBodyProjectileSegment>())
 {
     /// <inheritdoc/>
-    private protected override AnimationProgramSet<YappingMawBodyProjectileProgram, YappingMawBodyProjectileFrame, EnemyProjectileCommonCue> Programs => YappingMawBodyProjectileAnimations.Programs;
-
-    /// <inheritdoc/>
-    private protected override EnemyProjectileFrameId Present(YappingMawBodyProjectileFrame frame) =>
-        YappingMawBodyProjectileFrameDefinitions.ShownProjectileFrames[frame];
+    private protected override AnimationSegments<YappingMawBodyProjectileSegment, EnemyProjectileFrameId, EnemyProjectileCommonCue> Segments => YappingMawBodyProjectileAnimations.Segments;
 }

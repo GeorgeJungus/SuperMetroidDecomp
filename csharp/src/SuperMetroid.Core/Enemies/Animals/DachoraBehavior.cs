@@ -1,4 +1,5 @@
-﻿using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Animals.Artwork;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
@@ -7,580 +8,480 @@ using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Enemies.Animals;
 
-/// <summary>The Dachora species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>The Dachora species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class DachoraBehavior : IEnemySpecies, IEnemyEntityFactory
+internal sealed class DachoraBehavior : IEnemySpecies, IEnemySpawnFactory<DachoraSpawnSettings>
 {
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Dachora];
 
-    /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new DachoraEntity(this, slot, common);
+    /// <summary>
+    /// A Dachora's body, or one of the speed-boost echoes its placement names (#2283). A body offers the entries its room
+    /// lists after it the creation that makes each echo join its trail (#2554); an echo no body was listed before runs its
+    /// own flicker with nothing to place it, as the game's does.
+    /// </summary>
+    public EnemyOccupant Create(RoomEnemyOccupant occupant, DachoraSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common)
+    {
+        if (Ensure.NotNull(settings).Role == DachoraRole.SpeedBoostEcho)
+            return EnemyOccupant.Running(new DachoraEchoEntity(occupant, place, common, settings));
+        var body = new DachoraEntity(this, occupant, place, common, settings);
+        _partOffers.Offer<DachoraSpawnSettings>(EnemyDefinitionId.Dachora, (later, laterSettings, laterPlace, laterCommon) =>
+            laterSettings.Role == DachoraRole.SpeedBoostEcho
+                ? EnemyOccupant.Running(body.State.Echoes.Join(new DachoraEchoEntity(later, laterPlace, laterCommon, laterSettings)))
+                : Create(later, laterSettings, laterPlace, laterCommon));
+        return EnemyOccupant.Running(body);
+    }
 
-    /// <summary>Provides the room bus and active context for Dachora's native AI.</summary>
-    private readonly EnemyRoomBinding _room;
     /// <summary>Probes floors, walls, and ceiling during the run and shinespark arc.</summary>
     private readonly EnemyTerrain _terrain;
-    /// <summary>Provides the four physical echo slots immediately after Dachora's body.</summary>
-    private readonly EnemySlotTable _slotTable;
-    /// <summary>Supplies installed palette art for speed and shine color cycles.</summary>
-    private readonly EnemyPresentation _presentation;
+    /// <summary>Where a body offers the entries listed after it the creation that makes its echoes join its trail.</summary>
+    private readonly EnemyPartOffers _partOffers;
 
-    /// <summary>Binds the room, terrain, echo slots, and presentation used by Dachora's AI callbacks.</summary>
-    internal DachoraBehavior(EnemyRoomBinding room, EnemyTerrain terrain, EnemySlotTable slotTable, EnemyPresentation presentation)
+    /// <summary>Receives the species' sound requests, each queued as the species makes it.</summary>
+    private readonly EnemyAudioQueue _audio;
+
+    /// <summary>
+    /// Binds the terrain used by Dachora's AI behaviours and where its bodies offer their echoes their trail; its glows are
+    /// shades its draws name (#1512), so it needs no colour artwork.
+    /// </summary>
+    internal DachoraBehavior(EnemyTerrain terrain, EnemyPartOffers partOffers, EnemyAudioQueue audio)
     {
-        _room = room;
+        _audio = audio;
         _terrain = terrain;
-        _slotTable = slotTable;
-        _presentation = presentation;
+        _partOffers = partOffers;
     }
 
-    /// <summary>Native $A7:F4C9 horizontal proximity threshold for activating the bird.</summary>
-    private const int DachoraActivationXDistance = 96;
-    /// <summary>Native $A7:F4CB vertical proximity threshold for activating the bird.</summary>
-    private const int DachoraActivationYDistance = 64;
-    /// <summary>Native warning interval before Dachora starts its leftward run.</summary>
-    private const ushort DachoraBlinkDuration = 120;
-    /// <summary>Native stored-shine countdown before Dachora launches.</summary>
-    private const ushort DachoraChargeDuration = 60;
-    /// <summary>Accepted-frame interval between echo position captures.</summary>
-    private const ushort DachoraEchoPositionInterval = 1;
-    /// <summary>Accepted-frame lifetime of each Dachora shine echo.</summary>
-    private const ushort DachoraEchoLifetime = 8;
-    /// <summary>The bird's run speed cap: eight pixels per update.</summary>
-    private static readonly SnesSignedSixteenSixteen DachoraMaximumSpeed = SnesSignedSixteenSixteen.FromParts(8, 0);
-    /// <summary>Dachora's running acceleration: a sixteenth of a pixel per update, every update.</summary>
-    private static readonly SnesSignedSixteenSixteen DachoraAcceleration = SnesSignedSixteenSixteen.FromParts(0, 4096);
-    /// <summary>The shinespark's upward speed cap in whole pixels per update; the fraction is kept.</summary>
-    private const short DachoraShinesparkMaximumWholeSpeed = 15;
-    /// <summary>The fall's speed cap: ten pixels per update.</summary>
-    private static readonly SnesSignedSixteenSixteen DachoraMaximumFallSpeed = SnesSignedSixteenSixteen.FromParts(10, 0);
-    /// <summary>Scripted room X where Dachora reverses its leftward run.</summary>
-    private const ushort DachoraLeftTurnX = 96;
-    /// <summary>Scripted room X where Dachora begins its stored-shine demonstration.</summary>
-    private const ushort DachoraShinesparkX = 1152;
-
-    /// <summary>Library-two sound queued when Samus wakes the tutorial Dachora.</summary>
-    private static readonly SoundEffectId DachoraActivationSound =
-        SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, EnemySoundEffectDefinitions.DachoraActivationSound);
-    /// <summary>Library-two sound queued at the scripted wall turn.</summary>
-    private static readonly SoundEffectId DachoraWallImpactSound =
-        SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, EnemySoundEffectDefinitions.DachoraWallImpactSound);
-    /// <summary>Library-two sound queued while Dachora stores its shinespark.</summary>
-    private static readonly SoundEffectId DachoraChargeSound =
-        SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, EnemySoundEffectDefinitions.DachoraChargeSound);
-    /// <summary>Library-two sound accompanying Dachora's Speed Booster run.</summary>
-    private static readonly SoundEffectId DachoraSpeedBoosterSound =
-        SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, EnemySoundEffectDefinitions.DachoraSpeedBoosterSound);
-    /// <summary>Library-two sound queued when Dachora launches upward.</summary>
-    private static readonly SoundEffectId DachoraLaunchSound =
-        SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, EnemySoundEffectDefinitions.DachoraLaunchSound);
-    /// <summary>Library-two sound queued on Dachora's ceiling contact.</summary>
-    private static readonly SoundEffectId DachoraCeilingImpactSound =
-        SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, EnemySoundEffectDefinitions.DachoraCeilingImpactSound);
-
-    /// <summary>Most recent library-two Dachora sound request during this frame.</summary>
-    public SoundEffectId? LastDachoraSoundEffect { get; private set; }
-
-    /// <summary>Ports <c>InitAI_Dachora</c> at <c>$A7:F4DD</c>.</summary>
-    internal static void InitializeDachora(RoomEnemySlot slot)
+    /// <summary>Initializes a speed-boost echo: it faces the way the body does; each trail placement later gives it its life (<see cref="DachoraTimingDefinitions.EchoLifetime"/>).</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static DachoraEchoState InitializeDachoraEcho(DachoraSpawnSettings settings, RoomEnemyPlace place)
     {
-        var state = new DachoraEnemyState
+        var echo = new DachoraEchoState();
+        PrepareDachoraPlace(place);
+        echo.Playback = new(DachoraAnimations.StartingWith(settings.Facing == HorizontalDirection.Right
+            ? DachoraSegment.EchoRight
+            : DachoraSegment.EchoLeft), AnimationPlace.StartOfAnimation);
+        return echo;
+    }
+
+    /// <summary>Initializes the Dachora's body, whose echoes, listed after it, join its trail as each is built.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static DachoraEnemyState InitializeDachora(DachoraSpawnSettings settings, RoomEnemyPlace place)
+    {
+        var state = new DachoraEnemyState(DachoraAction.WaitingForSamus)
         {
-            FacingRight = slot.Spawn.Population.Parameter1 != 0,
+            Facing = settings.Facing,
         };
-        slot.SetSpeciesState(state, state.ClearWithRecord);
-
-        // Native property $2000 both disables Samus collision and admits enemy bytecode.
-        // Population property $0400 already excludes these actors from host interaction.
-        slot.Properties = slot.Properties.With(EnemyProperties.ProcessInstructions);
-        slot.Frame = EnemyFrameId.Empty;
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-
-        short direction = unchecked((short)slot.Spawn.Population.Parameter1);
-        if (direction < 0)
-        {
-            // A negative direction identifies an echo. Its low bit selects the same facing
-            // convention as the body, while variable D later becomes its eight-frame life.
-            state.Program = AnimationProgramCursor<DachoraProgram>.Start((direction & 1) != 0
-                ? DachoraProgram.EchoRight
-                : DachoraProgram.EchoLeft);
-            state.Function = DachoraAiFunction.Echo;
-            return;
-        }
-
-        state.Program = AnimationProgramCursor<DachoraProgram>.Start(direction != 0
-            ? DachoraProgram.IdleRight
-            : DachoraProgram.IdleLeft);
-        state.Function = DachoraAiFunction.WaitingForSamus;
-    }
-
-    /// <summary>Ports <c>MainAI_Dachora</c>'s bank-local indirect jump.</summary>
-    private void RunDachoraMain(
-        RoomEnemySlot slot,
-        DachoraEnemyState state,
-        SamusState? samus,
-        RoomLevelData? level,
-        int nmiFrameCounter8)
-    {
-        // Echo AI needs only the NMI parity bit. Every body state needs both the active
-        // Samus gravity words and authentic room collision, so fail loudly if a caller
-        // attempts to run the family without the state that native code reads globally.
-        if (state.Function == DachoraAiFunction.Echo)
-        {
-            RunDachoraEcho(slot, state, nmiFrameCounter8);
-            return;
-        }
-
-        SamusState activeSamus = samus ?? throw new InvalidOperationException(
-            "Dachora body AI requires the active Samus actor.");
-        RoomLevelData activeLevel = level ?? throw new InvalidOperationException(
-            "Dachora body AI requires active room collision data.");
-        switch (state.Function)
-        {
-            case DachoraAiFunction.WaitingForSamus:
-                RunDachoraWaiting(slot, state, activeSamus, activeLevel);
-                break;
-            case DachoraAiFunction.BlinkingBeforeRun:
-                RunDachoraBlinking(slot, state);
-                break;
-            case DachoraAiFunction.RunningLeft:
-                RunDachoraLeft(slot, state, activeLevel);
-                break;
-            case DachoraAiFunction.RunningRight:
-                RunDachoraRight(slot, state, activeLevel);
-                break;
-            case DachoraAiFunction.ChargingShinespark:
-                RunDachoraCharging(slot, state);
-                break;
-            case DachoraAiFunction.Shinesparking:
-                RunDachoraShinespark(slot, state, activeSamus, activeLevel);
-                break;
-            case DachoraAiFunction.Falling:
-                RunDachoraFalling(slot, state, activeSamus, activeLevel);
-                break;
-            case DachoraAiFunction.Echo:
-            default:
-                throw new InvalidDataException(
-                    $"Dachora function {state.Function?.ToString() ?? "none"} is not translated.");
-        }
-    }
-
-    /// <summary>Ports $A7:F570, including the one-pixel floor probe before proximity.</summary>
-    private void RunDachoraWaiting(
-        RoomEnemySlot slot,
-        DachoraEnemyState state,
-        SamusState samus,
-        RoomLevelData level)
-    {
-        _terrain.MoveEnemyVertically(level, slot, 1 << 16);
-        if (!DachoraWithinAxis(slot.Position.Y.Whole, samus.Position.Y.Whole, DachoraActivationYDistance) ||
-            !DachoraWithinAxis(slot.Position.X.Whole, samus.Position.X.Whole, DachoraActivationXDistance))
-        {
-            return;
-        }
-
-        InstallDachoraInstruction(
-            slot,
-            state,
-            state.FacingRight
-                ? DachoraProgram.BlinkRight
-                : DachoraProgram.BlinkLeft);
-        state.Function = DachoraAiFunction.BlinkingBeforeRun;
-        state.PhaseTimer = NativeCountdown.Start(DachoraBlinkDuration);
-        LastDachoraSoundEffect = DachoraActivationSound;
-    }
-
-    /// <summary>Ports the 120-frame warning countdown at $A7:F5BC.</summary>
-    private static void RunDachoraBlinking(RoomEnemySlot slot, DachoraEnemyState state)
-    {
-        state.PhaseTimer = state.PhaseTimer.Decrement().Remaining;
-        if (!state.PhaseTimer.IsZero)
-            return;
-
-        InstallDachoraInstruction(
-            slot,
-            state,
-            state.FacingRight
-                ? DachoraProgram.RunningRight
-                : DachoraProgram.RunningLeft);
-        state.Function = state.FacingRight
-            ? DachoraAiFunction.RunningRight
-            : DachoraAiFunction.RunningLeft;
-        state.SetPaletteCycle(frame: 0, ticks: 1);
-    }
-
-    /// <summary>Ports $A7:F5ED. Leftward speed is the exact two's complement of A.B.</summary>
-    private void RunDachoraLeft(
-        RoomEnemySlot slot,
-        DachoraEnemyState state,
-        RoomLevelData level)
-    {
-        int displacement = unchecked(-AccelerateDachora(slot, state, level));
-        bool hitWall = _terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(
-            level,
-            slot,
-            displacement);
-        if (!hitWall)
-            EnemyTerrain.AlignEnemyYWithNonSquareSlope(level, slot);
-
-        if (!hitWall && unchecked((short)(slot.Position.X.Whole - DachoraLeftTurnX)) >= 0)
-            return;
-
-        InstallDachoraInstruction(slot, state, DachoraProgram.RunningRight);
-        state.Function = DachoraAiFunction.RunningRight;
-        state.SetPaletteCycle(frame: 0, ticks: 1);
-        state.FacingRight = true;
-        state.Speed = SnesSignedSixteenSixteen.Zero;
-        LoadDachoraPalette(slot, DachoraPalettePhase.Default, frame: 0);
-    }
-
-    /// <summary>Ports $A7:F65E, including the hard-coded tutorial launch coordinate.</summary>
-    private void RunDachoraRight(
-        RoomEnemySlot slot,
-        DachoraEnemyState state,
-        RoomLevelData level)
-    {
-        int displacement = AccelerateDachora(slot, state, level);
-        if (_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, slot, displacement))
-        {
-            LastDachoraSoundEffect = DachoraWallImpactSound;
-            InstallDachoraInstruction(slot, state, DachoraProgram.RunningLeft);
-            state.Function = DachoraAiFunction.RunningLeft;
-            state.FacingRight = false;
-            state.Speed = SnesSignedSixteenSixteen.Zero;
-            state.SetPaletteCycle(frame: 0, ticks: 0);
-            LoadDachoraPalette(slot, DachoraPalettePhase.Default, frame: 0);
-            return;
-        }
-
-        EnemyTerrain.AlignEnemyYWithNonSquareSlope(level, slot);
-        if (unchecked((short)(slot.Position.X.Whole - DachoraShinesparkX)) < 0)
-            return;
-
-        InstallDachoraInstruction(slot, state, DachoraProgram.ChargeRight);
-        state.Function = DachoraAiFunction.ChargingShinespark;
-        state.PhaseTimer = NativeCountdown.Start(DachoraChargeDuration);
-        // Variable A now holds the charge countdown; only the speed's fraction word is cleared.
-        state.Speed = state.Speed.WithFraction(0);
-        state.SetPaletteCycle(frame: 0, ticks: 0);
-        slot.Position = slot.Position.WithWholeY(unchecked((ushort)(slot.Position.Y.Whole + 8)));
-        LastDachoraSoundEffect = DachoraChargeSound;
+        PrepareDachoraPlace(place);
+        state.Playback = new(DachoraAnimations.StartingWith(settings.Facing == HorizontalDirection.Right
+            ? DachoraSegment.IdleRight
+            : DachoraSegment.IdleLeft), AnimationPlace.StartOfAnimation);
+        return state;
     }
 
     /// <summary>
-    /// Ports <c>AccelerateRunningDachora</c> at $A7:F6D5. This intentionally retains the
-    /// strange packed palette timer: after frame three is reached, native code reloads that
-    /// brightest speed palette every sixteen frames instead of wrapping to frame zero.
+    /// Readies a Dachora body's or echo's place to animate; its placement already keeps it from touching Samus or being
+    /// shot.
     /// </summary>
-    internal int AccelerateDachora(
-        RoomEnemySlot slot,
-        DachoraEnemyState state,
-        RoomLevelData level)
+    private static void PrepareDachoraPlace(RoomEnemyPlace place)
     {
-        if (unchecked((short)(state.Speed.WholePixels - DachoraMaximumSpeed.WholePixels)) >= 0)
-        {
-            if (state.PaletteFrame == 0 && state.PaletteTicks == 1)
-                LastDachoraSoundEffect = DachoraSpeedBoosterSound;
-
-            if (state.TickPaletteCycle())
-            {
-                int paletteIndex = state.PaletteFrame;
-                if ((uint)paletteIndex >= 4)
-                {
-                    throw new InvalidDataException(
-                        $"Dachora speed palette index {paletteIndex} exceeds the retail table.");
-                }
-                LoadDachoraPalette(slot, DachoraPalettePhase.Speed, paletteIndex);
-                state.AdvanceSpeedPaletteCycle();
-            }
-        }
-
-        // Native presses the body down one pixel every running frame before changing speed.
-        // The collision result is discarded; the probe keeps Dachora glued to room slopes.
-        _terrain.MoveEnemyVertically(level, slot, 1 << 16);
-
-        // The cartridge compares the whole and fraction words separately, each by the sign of its difference
-        // from the cap's; a fraction with its top bit set therefore also counts as below the cap.
-        SnesSignedSixteenSixteen speed = state.Speed;
-        bool belowMaximum = unchecked((short)(speed.WholePixels - DachoraMaximumSpeed.WholePixels)) < 0 ||
-            unchecked((short)(speed.Fraction - DachoraMaximumSpeed.Fraction)) < 0;
-        if (belowMaximum)
-        {
-            speed += DachoraAcceleration;
-            state.Speed = speed;
-
-            // Native's 28-byte cursor jump lands at the matching pose in the faster clone of the
-            // current six-pose run loop. The animation keeps its phase and timing.
-            if ((speed.WholePixels is 4 or 8) && speed.Fraction == 0)
-                state.Program = state.Program with { Program = FasterDachoraRun(state.Program.Program) };
-        }
-        else
-        {
-            state.Speed = DachoraMaximumSpeed;
-        }
-
-        return state.Speed.RawValue;
+        place.Processing = place.Processing.With(EnemyProcessing.Animates);
+        place.Frame = EnemyFrameId.PointAtOrigin;
+        place.AnimationClock.Restart();
     }
 
-    /// <summary>Ports the stored-shine countdown and echo activation at $A7:F78F.</summary>
-    private void RunDachoraCharging(RoomEnemySlot slot, DachoraEnemyState state)
-    {
-        StepDachoraShinePalette(slot, state);
-        state.PhaseTimer = state.PhaseTimer.Decrement().Remaining;
-        if (!state.PhaseTimer.IsZero)
-            return;
-
-        // The charge animation is asleep at $F4B7. Stepping past the sleep enters the same
-        // right-facing echo animation used by the four trails, exactly as the cartridge does on launch.
-        state.Program = AnimationProgramCursor<DachoraProgram>.Start(DachoraAnimations.AfterSleep(state.Program.Program));
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        state.Function = DachoraAiFunction.Shinesparking;
-
-        RoomEnemySlot[] echoes = RequireDachoraEchoSlots(slot);
-        echoes[0].RequireSpeciesState<DachoraEnemyState>().EchoPositionTimer = NativeCountdown.Start(0);
-        foreach (RoomEnemySlot echo in echoes)
-            echo.RequireSpeciesState<DachoraEnemyState>().EchoLifetime = NativeCountdown.Start(0);
-        state.VerticalAcceleration = SnesSignedSixteenSixteen.Zero;
-        slot.Position = slot.Position.WithWholeY(unchecked((ushort)(slot.Position.Y.Whole - 8)));
-        LastDachoraSoundEffect = DachoraLaunchSound;
-
-        DachoraProgram echoList = state.FacingRight
-            ? DachoraProgram.EchoRight
-            : DachoraProgram.EchoLeft;
-        foreach (RoomEnemySlot echo in echoes)
-            InstallDachoraInstruction(echo, echo.RequireSpeciesState<DachoraEnemyState>(), echoList);
-    }
-
-    /// <summary>Ports upward acceleration, trail placement, and ceiling collision at $A7:F806.</summary>
-    private void RunDachoraShinespark(
-        RoomEnemySlot slot,
+    /// <summary>Runs the Dachora body's current action.</summary>
+    private void RunDachoraMain(
+        RoomEnemyPlace place,
         DachoraEnemyState state,
         SamusState samus,
         RoomLevelData level)
     {
-        StepDachoraShinePalette(slot, state);
-        UpdateDachoraEchoPositions(slot);
+        switch (state.Action)
+        {
+            case DachoraAction.WaitingForSamus:
+                RunDachoraWaiting(place, state, samus, level);
+                break;
+            case DachoraAction.BlinkingBeforeRun:
+                RunDachoraBlinking(place, state);
+                break;
+            case DachoraAction.RunningLeft:
+                RunDachoraLeft(place, state, level);
+                break;
+            case DachoraAction.RunningRight:
+                RunDachoraRight(place, state, level);
+                break;
+            case DachoraAction.ChargingShinespark:
+                RunDachoraCharging(place, state);
+                break;
+            case DachoraAction.Shinesparking:
+                RunDachoraShinespark(place, state, samus, level);
+                break;
+            case DachoraAction.Falling:
+                RunDachoraFalling(place, state, samus, level);
+                break;
+            default:
+                throw new InvalidDataException(
+                    $"Dachora has no behaviour for action {state.Action}.");
+        }
+    }
+
+    /// <summary>Waits for Samus, including the one-pixel floor probe before proximity.</summary>
+    private void RunDachoraWaiting(
+        RoomEnemyPlace place,
+        DachoraEnemyState state,
+        SamusState samus,
+        RoomLevelData level)
+    {
+        _terrain.MoveEnemyVertically(level, place, DachoraMotionDefinitions.WaitingFloorProbe);
+        if (!DachoraWithinAxis(place.Position.Y.Whole, samus.Position.Y.Whole, DachoraMotionDefinitions.ActivationYDistance) ||
+            !DachoraWithinAxis(place.Position.X.Whole, samus.Position.X.Whole, DachoraMotionDefinitions.ActivationXDistance))
+        {
+            return;
+        }
+
+        StartDachoraAnimation(
+            place,
+            state,
+            state.Facing == HorizontalDirection.Right
+                ? DachoraSegment.BlinkRight
+                : DachoraSegment.BlinkLeft);
+        state.Action = DachoraAction.BlinkingBeforeRun;
+        state.StartBlinking(DachoraTimingDefinitions.BlinkDuration);
+        _audio.QueueEnemySound(EnemySoundEffectDefinitions.DachoraActivationSound, priority: SoundRequestPriority.Normal);
+    }
+
+    /// <summary>Runs the warning blink (<see cref="DachoraTimingDefinitions.BlinkDuration"/>).</summary>
+    private static void RunDachoraBlinking(RoomEnemyPlace place, DachoraEnemyState state)
+    {
+        if (!state.PhaseTimer.StepEnds())
+            return;
+
+        StartDachoraAnimation(
+            place,
+            state,
+            state.Facing == HorizontalDirection.Right
+                ? DachoraSegment.RunningRight
+                : DachoraSegment.RunningLeft);
+        state.Action = state.Facing == HorizontalDirection.Right
+            ? DachoraAction.RunningRight
+            : DachoraAction.RunningLeft;
+        state.SetGlowCycle(DachoraGlowCycleDefinitions.RunStart);
+    }
+
+    /// <summary>Runs left. Leftward speed is the whole and fractional speed exactly negated.</summary>
+    private void RunDachoraLeft(
+        RoomEnemyPlace place,
+        DachoraEnemyState state,
+        RoomLevelData level)
+    {
+        SignedSixteenSixteen displacement = -AccelerateDachora(place, state, level);
+        bool hitWall = _terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(
+            level,
+            place,
+            displacement);
+        if (!hitWall)
+            EnemyTerrain.AlignEnemyYWithNonSquareSlope(level, place);
+
+        if (!hitWall && place.Position.X.Whole >= DachoraMotionDefinitions.LeftTurnX)
+            return;
+
+        StartDachoraAnimation(place, state, DachoraSegment.RunningRight);
+        state.Action = DachoraAction.RunningRight;
+        state.SetGlowCycle(DachoraGlowCycleDefinitions.RunStart);
+        state.Facing = HorizontalDirection.Right;
+        state.Speed = SignedSixteenSixteen.Zero;
+        ShowDachoraColours(place, DachoraColourPhase.Default, frame: 0);
+    }
+
+    /// <summary>Runs right, including the fixed tutorial launch coordinate.</summary>
+    private void RunDachoraRight(
+        RoomEnemyPlace place,
+        DachoraEnemyState state,
+        RoomLevelData level)
+    {
+        SignedSixteenSixteen displacement = AccelerateDachora(place, state, level);
+        if (_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, place, displacement))
+        {
+            _audio.QueueEnemySound(EnemySoundEffectDefinitions.DachoraSpeedBoosterSoundStop, priority: SoundRequestPriority.Normal);
+            StartDachoraAnimation(place, state, DachoraSegment.RunningLeft);
+            state.Action = DachoraAction.RunningLeft;
+            state.Facing = HorizontalDirection.Left;
+            state.Speed = SignedSixteenSixteen.Zero;
+            state.SetGlowCycle(DachoraGlowCycleDefinitions.Cleared);
+            ShowDachoraColours(place, DachoraColourPhase.Default, frame: 0);
+            return;
+        }
+
+        EnemyTerrain.AlignEnemyYWithNonSquareSlope(level, place);
+        if (place.Position.X.Whole < DachoraMotionDefinitions.ShinesparkX)
+            return;
+
+        StartDachoraAnimation(place, state, DachoraSegment.ChargeRight);
+        state.Action = DachoraAction.ChargingShinespark;
+        state.StartCharging(DachoraTimingDefinitions.ChargeDuration);
+        state.SetGlowCycle(DachoraGlowCycleDefinitions.Cleared);
+        place.Position = place.Position.WithWholeY(place.Position.Y.Whole + DachoraMotionDefinitions.ChargeCrouchDepth);
+        _audio.QueueEnemySound(EnemySoundEffectDefinitions.DachoraChargeSound, priority: SoundRequestPriority.Normal);
+    }
+
+    /// <summary>
+    /// Accelerates the running Dachora. This intentionally retains the
+    /// speed glow's cycle (DachoraGlowCycle): once its last frame is reached, the game shows that brightest
+    /// speed glow frame again at each step instead of wrapping to frame zero.
+    /// </summary>
+    private SignedSixteenSixteen AccelerateDachora(
+        RoomEnemyPlace place,
+        DachoraEnemyState state,
+        RoomLevelData level)
+    {
+        if (state.Speed >= DachoraMotionDefinitions.MaximumSpeed)
+        {
+            if (state.GlowCycleIsAtRunStart)
+                _audio.QueueEnemySound(EnemySoundEffectDefinitions.DachoraSpeedBoosterSound, priority: SoundRequestPriority.Normal);
+
+            if (state.TickGlowCycle())
+            {
+                ShowDachoraColours(place, DachoraColourPhase.Speed, state.GlowFrame);
+                state.AdvanceSpeedGlow();
+            }
+        }
+
+        // Presses the body down every running frame before changing speed.
+        // The collision result is discarded; the probe keeps Dachora glued to room slopes.
+        _terrain.MoveEnemyVertically(level, place, DachoraMotionDefinitions.RunningFloorPress);
+
+        // Every run starts from rest and gains its acceleration each update, so its speed lands exactly on the cap and
+        // stays there.
+        if (state.Speed < DachoraMotionDefinitions.MaximumSpeed)
+        {
+            SignedSixteenSixteen speed = state.Speed + DachoraMotionDefinitions.Acceleration;
+            state.Speed = speed;
+
+            // Speeding up switches to the faster run at the pose the current run is showing: every run
+            // plays the same six poses, so the animation keeps its place and timing.
+            if (speed == DachoraMotionDefinitions.FastRunSpeed || speed == DachoraMotionDefinitions.MaximumSpeed)
+                state.Playback = state.Playback with { Animation = DachoraAnimations.StartingWith(FasterDachoraRun(state.Playback.PlayingSegment)) };
+        }
+
+        return state.Speed;
+    }
+
+    /// <summary>Runs the stored-shine countdown and echo activation.</summary>
+    private void RunDachoraCharging(RoomEnemyPlace place, DachoraEnemyState state)
+    {
+        StepDachoraShineGlow(place, state);
+        if (!state.PhaseTimer.StepEnds())
+            return;
+
+        // The charge animation holds its crouch until the launch, which starts the right-facing echo animation the
+        // trails also show.
+        StartDachoraAnimation(place, state, DachoraSegment.EchoRight);
+        state.Action = DachoraAction.Shinesparking;
+
+        IReadOnlyList<DachoraEchoEntity> echoes = state.Echoes.Joined;
+        state.TrailTimer = UpdateCountdown.Ended();
+        foreach (DachoraEchoEntity echo in echoes)
+            echo.State.Lifetime = UpdateCountdown.Ended();
+        state.VerticalAcceleration = SignedSixteenSixteen.Zero;
+        place.Position = place.Position.WithWholeY(place.Position.Y.Whole - DachoraMotionDefinitions.ChargeCrouchDepth);
+        _audio.QueueEnemySound(EnemySoundEffectDefinitions.DachoraLaunchSound, priority: SoundRequestPriority.Normal);
+
+        DachoraSegment echoList = state.Facing == HorizontalDirection.Right
+            ? DachoraSegment.EchoRight
+            : DachoraSegment.EchoLeft;
+        foreach (DachoraEchoEntity echo in echoes)
+            echo.State.Playback = StartedDachoraAnimation(echo.Place, echoList);
+    }
+
+    /// <summary>Runs upward acceleration, trail placement, and ceiling collision.</summary>
+    private void RunDachoraShinespark(
+        RoomEnemyPlace place,
+        DachoraEnemyState state,
+        SamusState samus,
+        RoomLevelData level)
+    {
+        StepDachoraShineGlow(place, state);
+        UpdateDachoraEchoPositions(place, state);
 
         state.VerticalAcceleration += SamusGravity(samus);
         state.Speed += state.VerticalAcceleration;
 
-        // The cap replaces only the whole word, compared by the sign of its word difference; the fraction is kept.
-        SnesSignedSixteenSixteen speed = state.Speed;
-        SnesSignedSixteenSixteen capped = unchecked((short)(speed.WholePixels - DachoraShinesparkMaximumWholeSpeed)) >= 0
-            ? speed.WithWholePixels(DachoraShinesparkMaximumWholeSpeed)
+        // A speed at or past the shinespark's fastest whole pixels is capped to them; the fraction is kept.
+        SignedSixteenSixteen speed = state.Speed;
+        SignedSixteenSixteen capped = speed.WholePixels >= DachoraMotionDefinitions.ShinesparkMaximumWholeSpeed
+            ? speed.WithWholePixels(DachoraMotionDefinitions.ShinesparkMaximumWholeSpeed)
             : speed;
-        int upwardDisplacement = unchecked(-capped.RawValue);
-        if (!_terrain.MoveEnemyVertically(level, slot, upwardDisplacement))
+        SignedSixteenSixteen upwardDisplacement = -capped;
+        if (!_terrain.MoveEnemyVertically(level, place, upwardDisplacement))
             return;
 
-        // Ceiling impact reverses the facing bit before the fall, a visible retail quirk.
-        if (!state.FacingRight)
-        {
-            InstallDachoraInstruction(slot, state, DachoraProgram.FallingRight);
-            state.FacingRight = true;
-        }
-        else
-        {
-            InstallDachoraInstruction(slot, state, DachoraProgram.FallingLeft);
-            state.FacingRight = false;
-        }
-        state.Function = DachoraAiFunction.Falling;
-        state.Speed = SnesSignedSixteenSixteen.Zero;
-        state.SetPaletteCycle(frame: 0, ticks: 0);
-        LoadDachoraPalette(slot, DachoraPalettePhase.Default, frame: 0);
-        LastDachoraSoundEffect = DachoraCeilingImpactSound;
+        // Ceiling impact reverses Dachora's facing before the fall, a visible quirk.
+        state.Facing = state.Facing.Reversed();
+        StartDachoraAnimation(place, state, state.Facing == HorizontalDirection.Right
+            ? DachoraSegment.FallingRight
+            : DachoraSegment.FallingLeft);
+        state.Action = DachoraAction.Falling;
+        state.Speed = SignedSixteenSixteen.Zero;
+        state.SetGlowCycle(DachoraGlowCycleDefinitions.Cleared);
+        ShowDachoraColours(place, DachoraColourPhase.Default, frame: 0);
+        _audio.QueueEnemySound(EnemySoundEffectDefinitions.DachoraCeilingImpactSound, priority: SoundRequestPriority.Normal);
     }
 
-    /// <summary>Ports the gravity-capped return to the ground at $A7:F935.</summary>
+    /// <summary>Runs the gravity-capped return to the ground.</summary>
     private void RunDachoraFalling(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         DachoraEnemyState state,
         SamusState samus,
         RoomLevelData level)
     {
         state.Speed += SamusGravity(samus);
-        if (unchecked((short)(state.Speed.WholePixels - DachoraMaximumFallSpeed.WholePixels)) >= 0)
-            state.Speed = DachoraMaximumFallSpeed;
+        if (state.Speed >= DachoraMotionDefinitions.MaximumFallSpeed)
+            state.Speed = DachoraMotionDefinitions.MaximumFallSpeed;
 
         if (!_terrain.MoveEnemyVertically(
                 level,
-                slot,
-                state.Speed.RawValue))
+                place,
+                state.Speed))
         {
             return;
         }
 
-        InstallDachoraInstruction(
-            slot,
+        StartDachoraAnimation(
+            place,
             state,
-            state.FacingRight
-                ? DachoraProgram.RunningRight
-                : DachoraProgram.RunningLeft);
-        state.Function = state.FacingRight
-            ? DachoraAiFunction.RunningRight
-            : DachoraAiFunction.RunningLeft;
-        state.Speed = SnesSignedSixteenSixteen.Zero;
+            state.Facing == HorizontalDirection.Right
+                ? DachoraSegment.RunningRight
+                : DachoraSegment.RunningLeft);
+        state.Action = state.Facing == HorizontalDirection.Right
+            ? DachoraAction.RunningRight
+            : DachoraAction.RunningLeft;
+        state.Speed = SignedSixteenSixteen.Zero;
     }
 
-    /// <summary>Ports the four-slot, first-free echo pipeline at $A7:F89A.</summary>
-    private void UpdateDachoraEchoPositions(RoomEnemySlot body)
+    /// <summary>Spaces the body's trail of echoes, each new echo taking the first free one (#2147).</summary>
+    private static void UpdateDachoraEchoPositions(RoomEnemyPlace body, DachoraEnemyState state)
     {
-        RoomEnemySlot[] echoes = RequireDachoraEchoSlots(body);
-        DachoraEnemyState first = echoes[0].RequireSpeciesState<DachoraEnemyState>();
-        if (!first.EchoPositionTimer.IsZero)
+        IReadOnlyList<DachoraEchoEntity> echoes = state.Echoes.Joined;
+        if (state.TrailTimer.IsRunning)
         {
-            first.EchoPositionTimer = first.EchoPositionTimer.Decrement().Remaining;
+            state.TrailTimer.Count();
             return;
         }
 
-        first.EchoPositionTimer = NativeCountdown.Start(DachoraEchoPositionInterval);
-        foreach (RoomEnemySlot echo in echoes)
+        state.TrailTimer = UpdateCountdown.For(DachoraTimingDefinitions.EchoPlacementInterval);
+        for (int trailPlace = 0; trailPlace < echoes.Count; trailPlace++)
         {
-            DachoraEnemyState echoState = echo.RequireSpeciesState<DachoraEnemyState>();
-            if (!echoState.EchoLifetime.IsZero)
+            RoomEnemyPlace echo = echoes[trailPlace].Place;
+            DachoraEchoState echoState = echoes[trailPlace].State;
+            if (echoState.Lifetime.IsRunning)
                 continue;
 
             echo.Position = echo.Position.WithWhole(body.Position.Whole);
-            echoState.EchoLifetime = NativeCountdown.Start(DachoraEchoLifetime);
+            echoState.Lifetime = UpdateCountdown.For(DachoraTimingDefinitions.EchoLifetime);
+            // Neighbouring echoes flicker on alternate updates, the first on odd ones.
+            echoState.ShowsOnOddFrames = trailPlace % 2 == 0;
             return;
         }
     }
 
-    /// <summary>Ports the alternating, lifetime-owned echo visibility at $A7:F98C.</summary>
+    /// <summary>Runs the alternating, lifetime-owned echo visibility.</summary>
     private static void RunDachoraEcho(
-        RoomEnemySlot slot,
-        DachoraEnemyState state,
-        int nmiFrameCounter8)
+        RoomEnemyPlace place,
+        DachoraEchoState state,
+        int frameCycle)
     {
-        if (!state.EchoLifetime.IsZero)
+        if (state.Lifetime.IsRunning)
         {
-            state.EchoLifetime = state.EchoLifetime.DecrementToZero();
-            bool oddNativeSlot = (slot.SlotIndex & 1) != 0;
-            bool visible = oddNativeSlot
-                ? (nmiFrameCounter8 & 1) != 0
-                : (nmiFrameCounter8 & 1) == 0;
-            slot.Properties = visible
-                ? slot.Properties.Without(EnemyProperties.Invisible)
-                : slot.Properties.With(EnemyProperties.Invisible);
+            state.Lifetime.Count();
+            bool visible = DachoraCadenceDefinitions.EchoOddUpdate.IsInSecondHalfAt(frameCycle) == state.ShowsOnOddFrames;
+            place.Presence = visible
+                ? place.Presence.Without(EnemyPresence.Hidden)
+                : place.Presence.With(EnemyPresence.Hidden);
             return;
         }
 
-        slot.Properties = slot.Properties.With(EnemyProperties.Invisible);
+        place.Presence = place.Presence.With(EnemyPresence.Hidden);
     }
 
-    /// <summary>Ports the four-frame shine palette loop at $A7:F90A.</summary>
-    internal void StepDachoraShinePalette(RoomEnemySlot slot, DachoraEnemyState state)
+    /// <summary>Runs the shine glow.</summary>
+    private static void StepDachoraShineGlow(RoomEnemyPlace place, DachoraEnemyState state)
     {
-        int paletteIndex = state.PaletteFrame;
-        if ((uint)paletteIndex >= 4)
-        {
-            throw new InvalidDataException(
-                $"Dachora shine palette index {paletteIndex} exceeds the retail table.");
-        }
-        LoadDachoraPalette(slot, DachoraPalettePhase.Shine, paletteIndex);
-        state.AdvanceShinePaletteCycle();
+        ShowDachoraColours(place, DachoraColourPhase.Shine, state.GlowFrame);
+        state.AdvanceShineGlow();
     }
 
-    /// <summary>Copies one full native OBJ palette into the actor-selected sprite palette.</summary>
-    internal void LoadDachoraPalette(
-        RoomEnemySlot slot, DachoraPalettePhase phase, int frame)
+    /// <summary>
+    /// Shows Dachora in one frame of a colour phase (#1512): its normal colours, or a frame of its speed or stored-shine
+    /// glow, which the import pre-coloured its pictures in. Only the Dachora shows it (#1544).
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The phase has no such frame.</exception>
+    private static void ShowDachoraColours(
+        RoomEnemyPlace place, DachoraColourPhase phase, int frame)
     {
-        CgramPalette destination = _presentation.CgramRows.ObjectRow((slot.PaletteIndex >> 9) & 7);
-        if (_room.Artwork?.DachoraColors is { } colors)
-        {
-            for (int color = 0; color < DachoraColorRomData.ColorsPerFrame; color++)
-                destination.Write(color, colors.Resolve(phase, frame, color));
-            return;
-        }
-        throw new InvalidOperationException("Dachora requires installed palette-cycle colors.");
+        int lastFrame = Ensure.Listed(DachoraColorDefinitions.PhaseFrameCounts, phase) - 1;
+        place.Shading = PictureShading.Shaded(DachoraShades.Of(phase, Ensure.BetweenInclusive(0, lastFrame, frame)));
     }
 
-    /// <summary>Finds the four consecutive Dachora echoes following the body and rejects a malformed formation.</summary>
-    private RoomEnemySlot[] RequireDachoraEchoSlots(RoomEnemySlot body)
-    {
-        if (body.SlotIndex + 4 >= EnemySlotTable.MaximumEnemyCount)
-            throw new InvalidDataException("Dachora body does not have four following physical echo slots.");
+    /// <summary>Starts an authored Dachora animation on the body at its first tick.</summary>
+    private static void StartDachoraAnimation(RoomEnemyPlace place, DachoraEnemyState state, DachoraSegment segment) =>
+        state.Playback = StartedDachoraAnimation(place, segment);
 
-        var echoes = new RoomEnemySlot[4];
-        for (int echoIndex = 0; echoIndex < echoes.Length; echoIndex++)
-        {
-            RoomEnemySlot echo = _slotTable.Slots[body.SlotIndex + echoIndex + 1];
-            if (echo.EnemyDefinitionPointer != EnemyDefinitionId.Dachora)
-            {
-                throw new InvalidDataException(
-                    $"Dachora echo {echoIndex} is enemy ${(int)echo.EnemyDefinitionPointer:X4}, expected $E5FF.");
-            }
-            echoes[echoIndex] = echo;
-        }
-        return echoes;
+    /// <summary>A body's or echo's authored animation started at its first tick, which steps on the place's next update.</summary>
+    private static AnimationPlayback<DachoraSegment> StartedDachoraAnimation(RoomEnemyPlace place, DachoraSegment segment)
+    {
+        place.AnimationClock.StepOnNextUpdate();
+        return new(DachoraAnimations.StartingWith(segment), AnimationPlace.StartOfAnimation);
     }
 
-    /// <summary>Starts an authored Dachora animation at its first tick.</summary>
-    private static void InstallDachoraInstruction(RoomEnemySlot slot, DachoraEnemyState state, DachoraProgram program)
+    /// <summary>
+    /// The quicker run of each run that speeds up, where the speed-up lands at the same pose: every run plays its facing's one
+    /// <see cref="DachoraStride"/> (#2477). The very fast runs are the fastest.
+    /// </summary>
+    private static readonly Dictionary<DachoraSegment, DachoraSegment> FasterRuns = new()
     {
-        state.Program = AnimationProgramCursor<DachoraProgram>.Start(program);
-        slot.InstructionTimer = NativeCountdown.Start(1);
-    }
-
-    /// <summary>The faster clone of a run loop, where native's 28-byte speed-up jump lands at the same pose.</summary>
-    private static DachoraProgram FasterDachoraRun(DachoraProgram program) => program switch
-    {
-        DachoraProgram.RunningLeft
-            or DachoraProgram.RunningLeftFast
-            or DachoraProgram.RunningRight
-            or DachoraProgram.RunningRightFast => EnumOrder.Next(program),
-        DachoraProgram.RunningLeftVeryFast or
-            DachoraProgram.IdleLeft or
-            DachoraProgram.BlinkLeft or
-            DachoraProgram.EchoLeft or
-            DachoraProgram.FallingLeft or
-            DachoraProgram.RunningRightVeryFast or
-            DachoraProgram.IdleRight or
-            DachoraProgram.BlinkRight or
-            DachoraProgram.ChargeRight or
-            DachoraProgram.EchoRight or
-            DachoraProgram.FallingRight => throw new InvalidOperationException($"Dachora speed-up from {program}, which has no faster run."),
-        _ => throw new InvalidOperationException($"Dachora speed-up from {program}, which has no faster run."),
+        [DachoraSegment.RunningLeft] = DachoraSegment.RunningLeftFast,
+        [DachoraSegment.RunningLeftFast] = DachoraSegment.RunningLeftVeryFast,
+        [DachoraSegment.RunningRight] = DachoraSegment.RunningRightFast,
+        [DachoraSegment.RunningRightFast] = DachoraSegment.RunningRightVeryFast,
     };
 
-    /// <summary>Uses wrapped signed positions and a strict native proximity threshold on one axis.</summary>
-    private static bool DachoraWithinAxis(ushort actor, ushort samus, int distance) =>
-        Math.Abs(unchecked((short)(actor - samus))) < distance;
+    /// <summary>The quicker run of a run, where the speed-up lands at the same pose.</summary>
+    /// <exception cref="InvalidOperationException"><paramref name="segment"/> has no faster run.</exception>
+    private static DachoraSegment FasterDachoraRun(DachoraSegment segment) =>
+        FasterRuns.TryGetValue(segment, out DachoraSegment faster)
+            ? faster
+            : throw new InvalidOperationException($"Dachora speed-up from {segment}, which has no faster run.");
+
+    /// <summary>Whether Samus lies less than <paramref name="distance"/> pixels from the Dachora on one axis.</summary>
+    private static bool DachoraWithinAxis(int actor, int samus, int distance) =>
+        Math.Abs(actor - samus) < distance;
 
     /// <summary>Samus's current gravity per update, which the shinespark and fall accumulate.</summary>
-    private static SnesSignedSixteenSixteen SamusGravity(SamusState samus) =>
-        SnesSignedSixteenSixteen.FromParts(
-            unchecked((short)samus.Kinematics.YAcceleration.Whole),
-            samus.Kinematics.YAcceleration.Fraction);
+    private static SignedSixteenSixteen SamusGravity(SamusState samus) => samus.Kinematics.YAcceleration.AsDisplacement();
 
-    /// <summary>Advances Dachora's typed animation.</summary>
-    internal static void AdvanceDachoraTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
-        EnemyProgramAnimation.Advance(slot, DachoraAnimations.Programs, DachoraFrameDefinitions.ShownFrames.Of,
-            static (DachoraEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor);
+    /// <summary>Advances the Dachora body's cue-free typed animation.</summary>
+    internal static void AdvanceDachoraTypedAnimation(RoomEnemyPlace place, DachoraEnemyState dachoraEnemyState) =>
+        EnemyAnimationPlayback.Advance(place, dachoraEnemyState, DachoraAnimations.Segments,
+            static (DachoraEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback,
+            static (_, cue) => throw new InvalidOperationException($"A cue-free Dachora animation raised {cue}."));
 
-    /// <summary>Ports Dachora's main AI.</summary>
-    internal void RunDachoraMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
+    /// <summary>Advances a speed-boost echo's cue-free typed animation.</summary>
+    internal static void AdvanceDachoraEchoTypedAnimation(RoomEnemyPlace place, DachoraEchoState dachoraEchoState) =>
+        EnemyAnimationPlayback.Advance(place, dachoraEchoState, DachoraAnimations.Segments,
+            static (DachoraEchoState state) => state.Playback, static (state, playback) => state.Playback = playback,
+            static (_, cue) => throw new InvalidOperationException($"A cue-free Dachora echo animation raised {cue}."));
+
+    /// <summary>Runs a speed-boost echo's main AI, which needs only the frame counter's parity.</summary>
+    internal static void RunDachoraEchoMainAi(RoomEnemyPlace place, DachoraEchoState dachoraEchoState, IEnemyAiFrame frame) =>
+        RunDachoraEcho(place, dachoraEchoState, frame.Clock.ShortCounter);
+
+    /// <summary>Runs the Dachora body's main AI, which reads Samus's gravity and the room's collision.</summary>
+    internal void RunDachoraMainAi(RoomEnemyPlace place, DachoraEnemyState dachoraEnemyState, IEnemyAiFrame frame)
     {
         RunDachoraMain(
-            slot,
-            slot.RequireSpeciesState<DachoraEnemyState>(),
+            place,
+            dachoraEnemyState,
             frame.Samus,
-            frame.Level,
-            frame.Clock.Counter8);
-    }
-
-    /// <inheritdoc/>
-    public void BeginEnemyFrame(RoomEnemyFrame frame)
-    {
-        LastDachoraSoundEffect = null;
-    }
-
-    /// <summary>Queues this frame's published sound effects through the shared enemy audio queue, in the retail queue limits.</summary>
-    internal void QueueLegacySounds(EnemyAudioQueue audio)
-    {
-        if (LastDachoraSoundEffect is SoundEffectId sound)
-            audio.QueueEnemySound(sound, maximumQueued: 6);
+            frame.Level);
     }
 }

@@ -1,16 +1,18 @@
-using SuperMetroid.Core.Programs;
-using B = SuperMetroid.Core.Bosses.MotherBrain.MotherBrainBodyProgram;
-using H = SuperMetroid.Core.Bosses.MotherBrain.MotherBrainHeadProgram;
-using SuperMetroid.Core.Samus.Projectiles;
+using SuperMetroid.Core.Enemies.Projectiles;
+using SuperMetroid.Core.Animation;
+using B = SuperMetroid.Core.Bosses.MotherBrain.MotherBrainBodySegment;
+using H = SuperMetroid.Core.Bosses.MotherBrain.MotherBrainHeadSegment;
+using M = SuperMetroid.Core.Enemies.Artwork.EnemyFrameId;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
-/// <summary>Mother Brain's typed body and brain programs (#641), in place of their bank-$A9 instruction lists.</summary>
+/// <summary>Mother Brain's typed body and brain animations (#641, #1600).</summary>
 internal static class MotherBrainAnimations
 {
-    /// <summary>Every body program.</summary>
-    internal static AnimationProgramSet<B, MotherBrainBodyFrame, MotherBrainBodyCue> Body { get; } = new(
-        new Dictionary<B, AnimationProgramStep<B, MotherBrainBodyFrame, MotherBrainBodyCue>[]>
+    /// <summary>Every body segment.</summary>
+    internal static AnimationSegments<B, EnemyFrameId, MotherBrainBodyCue> BodySegments { get; } = new(
+        new Dictionary<B, AnimationBeat<EnemyFrameId, MotherBrainBodyCue>[]>
     {
         [B.WalkForwardReallyFast] = WalkForward(2),
         [B.WalkForwardFast] = WalkForward(4),
@@ -25,399 +27,503 @@ internal static class MotherBrainAnimations
         [B.CrouchAndThenStandUp] =
         [
             .. Crouch(8, 8),
-            BodyShow(MotherBrainBodyFrame.Crouched, 8),
-            BodyCue(new MotherBrainBodyCue.MoveWithScrollBias(-10, 4)),
+            BodyShow(EnemyFrameId.MotherBrainBodyCrouched, 8),
+            BodyCue(new MotherBrainBodyCue.Move(new(0, -10))),
             Pose(MotherBrainBodyPose.CrouchingTransition),
-            BodyShow(MotherBrainBodyFrame.Uncrouching, 8),
-            BodyCue(new MotherBrainBodyCue.MoveWithScrollBias(-16, 4)),
-            BodyShow(MotherBrainBodyFrame.LeaningDown, 8),
-            BodyCue(new MotherBrainBodyCue.MoveWithScrollBias(-12, -2)),
-            BodyShow(MotherBrainBodyFrame.Standing, 8),
+            BodyShow(EnemyFrameId.MotherBrainBodyUncrouching, 8),
+            BodyCue(new MotherBrainBodyCue.Move(new(0, -16))),
+            BodyShow(EnemyFrameId.MotherBrainBodyLeaningDown, 8),
+            BodyCue(new MotherBrainBodyCue.Move(new(0, -12))),
+            BodyShow(EnemyFrameId.MotherBrainBodyStanding, 8),
             Pose(MotherBrainBodyPose.Standing),
-            BodyHold,
         ],
-        [B.StandAfterCrouchSlow] = [.. StandUp(16), BodyHold],
-        [B.StandAfterCrouchFast] = [.. StandUp(8), BodyHold],
+        [B.StandAfterCrouchSlow] = [.. StandUp(16)],
+        [B.StandAfterCrouchFast] = [.. StandUp(8)],
         [B.StandAfterLeaning] =
         [
             Pose(MotherBrainBodyPose.CrouchingTransition),
-            BodyShow(MotherBrainBodyFrame.LeaningDown, 8),
-            BodyCue(new MotherBrainBodyCue.MoveWithScrollBias(-12, -2)),
-            BodyShow(MotherBrainBodyFrame.Standing, 8),
+            BodyShow(EnemyFrameId.MotherBrainBodyLeaningDown, 8),
+            BodyCue(new MotherBrainBodyCue.Move(new(0, -12))),
+            BodyShow(EnemyFrameId.MotherBrainBodyStanding, 8),
             Pose(MotherBrainBodyPose.Standing),
-            BodyHold,
         ],
         [B.LeanDown] =
         [
             Pose(MotherBrainBodyPose.CrouchingTransition),
-            BodyShow(MotherBrainBodyFrame.Standing, 8),
-            BodyCue(new MotherBrainBodyCue.MoveWithScrollBias(12, 4)),
+            BodyShow(EnemyFrameId.MotherBrainBodyStanding, 8),
+            BodyCue(new MotherBrainBodyCue.Move(new(0, 12))),
             Pose(MotherBrainBodyPose.LeaningDown),
-            BodyShow(MotherBrainBodyFrame.LeaningDown, 8),
-            BodyHold,
+            BodyShow(EnemyFrameId.MotherBrainBodyLeaningDown, 8),
         ],
         [B.Crouched] =
         [
             Pose(MotherBrainBodyPose.Crouched),
-            BodyShow(MotherBrainBodyFrame.Crouched, 8),
-            BodyHold,
+            BodyShow(EnemyFrameId.MotherBrainBodyCrouched, 8),
         ],
-        [B.CrouchSlow] = [.. Crouch(8, 8), BodyHold],
-        [B.CrouchFast] = [.. Crouch(2, 2), BodyHold],
-        [B.HandBeam] = HandBeam(),
-        [B.InitialDummy] =
+        [B.CrouchSlow] = [.. Crouch(8, 8)],
+        [B.CrouchFast] = [.. Crouch(2, 2)],
+        [B.HandBeam] =
         [
-            BodyShow(MotherBrainBodyFrame.InitialDummy, 0),
-            BodyHold,
+            Pose(MotherBrainBodyPose.DeathBeam),
+            BodyShow(EnemyFrameId.MotherBrainBodyStanding, 1),
+            BodyShow(EnemyFrameId.MotherBrainBodyHandCurling, 1),
+            BodyShow(EnemyFrameId.MotherBrainBodyArmDrawnBack, 1),
+        ],
+        [B.HandBeamCharge] =
+        [
+            BodyCue(ChargeParticle),
+            BodyShow(EnemyFrameId.MotherBrainBodyArmDrawnBack, 1),
+            BodyCue(ChargeEnergy),
+            BodyShow(EnemyFrameId.MotherBrainBodyArmDrawnBack, 1),
+        ],
+        [B.HandBeamFire] =
+        [
+            BodyShow(EnemyFrameId.MotherBrainBodyArmDrawnBack, 1),
+            BodyCue(MotherBrainBodyCue.FireHandBeam),
+            BodyShow(EnemyFrameId.MotherBrainBodyArmFlungOut, 1),
+            BodyShow(EnemyFrameId.MotherBrainBodyArmReturning, 1),
+            BodyShow(EnemyFrameId.MotherBrainBodyStanding, 240),
+            BodyCue(MotherBrainBodyCue.AdvanceHandBeamPhase),
+            Pose(MotherBrainBodyPose.Standing),
         ],
     });
 
+    /// <summary>How many times the hand beam charges at her elbow before it fires.</summary>
+    private const int HandBeamCharges = 4;
+
+    /// <summary>
+    /// Each body animation, by the segment it starts at: every segment but the hand beam's charge and firing is played once,
+    /// then held. The red hand beam raises her arm, charges (<see cref="HandBeamCharges"/>) and fires; the arm drawn
+    /// back shows twice running before the beam fires, each a frame of its own on her body (#2318).
+    /// </summary>
+    private static Dictionary<B, Animation<B>> BodyStartingAt { get; } = new Dictionary<B, Animation<B>>(
+        Enum.GetValues<B>().Except([B.HandBeam, B.HandBeamCharge, B.HandBeamFire])
+            .Select(segment => KeyValuePair.Create(segment, new Animation<B>([BodySegments.Whole(segment)], AnimationEnd.Holds))))
+    {
+        [B.HandBeam] = new([BodySegments.Whole(B.HandBeam), BodySegments.Repeated(B.HandBeamCharge, HandBeamCharges), BodySegments.Whole(B.HandBeamFire)],
+            AnimationEnd.Holds),
+    };
+
+    /// <summary>The body animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<B> BodyStartingWith(B segment) => BodyStartingAt[segment];
+
     /// <summary>A forward walk whose frames last <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<B, MotherBrainBodyFrame, MotherBrainBodyCue>[] WalkForward(int duration) =>
+    private static AnimationBeat<EnemyFrameId, MotherBrainBodyCue>[] WalkForward(int duration) =>
     [
         Pose(MotherBrainBodyPose.Walking),
-        BodyShow(MotherBrainBodyFrame.Standing, duration),
+        BodyShow(EnemyFrameId.MotherBrainBodyStanding, duration),
         BodyCue(new MotherBrainBodyCue.Move(new(1, -2))),
-        BodyShow(MotherBrainBodyFrame.Walking(0), duration),
+        BodyShow(EnemyFrameId.MotherBrainBodyWalkingNearLegLifting, duration),
         BodyCue(new MotherBrainBodyCue.Move(new(2, 0))),
-        BodyShow(MotherBrainBodyFrame.Walking(1), duration),
+        BodyShow(EnemyFrameId.MotherBrainBodyWalkingNearLegReaching, duration),
         BodyCue(new MotherBrainBodyCue.Move(new(0, 1))),
-        BodyShow(MotherBrainBodyFrame.Walking(2), duration),
+        BodyShow(EnemyFrameId.MotherBrainBodyWalkingNearLegPlanting, duration),
         BodyCue(new MotherBrainBodyCue.StepAndMove(new(3, 1))),
-        BodyShow(MotherBrainBodyFrame.Walking(3), duration),
+        BodyShow(EnemyFrameId.MotherBrainBodyWalkingLegsApart, duration),
         BodyCue(new MotherBrainBodyCue.Move(new(15, -2))),
-        BodyShow(MotherBrainBodyFrame.Walking(4), duration),
+        BodyShow(EnemyFrameId.MotherBrainBodyWalkingFarLegLifting, duration),
         BodyCue(new MotherBrainBodyCue.Move(new(6, -4))),
-        BodyShow(MotherBrainBodyFrame.Walking(5), duration),
+        BodyShow(EnemyFrameId.MotherBrainBodyWalkingFarLegPassing, duration),
         BodyCue(new MotherBrainBodyCue.Move(new(-2, 4))),
-        BodyShow(MotherBrainBodyFrame.Walking(6), duration),
+        BodyShow(EnemyFrameId.MotherBrainBodyWalkingFarLegPlanting, duration),
         BodyCue(new MotherBrainBodyCue.StepAndMove(new(-1, 2))),
         Pose(MotherBrainBodyPose.Standing),
-        BodyShow(MotherBrainBodyFrame.Walking(7), duration),
-        BodyHold,
+        BodyShow(EnemyFrameId.MotherBrainBodyWalkingLegsTogether, duration),
     ];
 
     /// <summary>A backward walk whose frames last <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<B, MotherBrainBodyFrame, MotherBrainBodyCue>[] WalkBackward(int duration) =>
+    private static AnimationBeat<EnemyFrameId, MotherBrainBodyCue>[] WalkBackward(int duration) =>
     [
         Pose(MotherBrainBodyPose.Walking),
-        BodyShow(MotherBrainBodyFrame.Walking(7), duration),
+        BodyShow(EnemyFrameId.MotherBrainBodyWalkingLegsTogether, duration),
         BodyCue(new MotherBrainBodyCue.Move(new(1, -2))),
-        BodyShow(MotherBrainBodyFrame.Walking(6), duration),
+        BodyShow(EnemyFrameId.MotherBrainBodyWalkingFarLegPlanting, duration),
         BodyCue(new MotherBrainBodyCue.Move(new(2, -4))),
-        BodyShow(MotherBrainBodyFrame.Walking(5), duration),
+        BodyShow(EnemyFrameId.MotherBrainBodyWalkingFarLegPassing, duration),
         BodyCue(new MotherBrainBodyCue.Move(new(-6, 4))),
-        BodyShow(MotherBrainBodyFrame.Walking(4), duration),
+        BodyShow(EnemyFrameId.MotherBrainBodyWalkingFarLegLifting, duration),
         BodyCue(new MotherBrainBodyCue.StepAndMove(new(-15, 2))),
-        BodyShow(MotherBrainBodyFrame.Walking(3), duration),
+        BodyShow(EnemyFrameId.MotherBrainBodyWalkingLegsApart, duration),
         BodyCue(new MotherBrainBodyCue.Move(new(-3, -1))),
-        BodyShow(MotherBrainBodyFrame.Walking(2), duration),
+        BodyShow(EnemyFrameId.MotherBrainBodyWalkingNearLegPlanting, duration),
         BodyCue(new MotherBrainBodyCue.Move(new(0, -1))),
-        BodyShow(MotherBrainBodyFrame.Walking(1), duration),
+        BodyShow(EnemyFrameId.MotherBrainBodyWalkingNearLegReaching, duration),
         BodyCue(new MotherBrainBodyCue.Move(new(-2, 0))),
-        BodyShow(MotherBrainBodyFrame.Walking(0), duration),
+        BodyShow(EnemyFrameId.MotherBrainBodyWalkingNearLegLifting, duration),
         BodyCue(new MotherBrainBodyCue.StepAndMove(new(-1, 2))),
         Pose(MotherBrainBodyPose.Standing),
-        BodyShow(MotherBrainBodyFrame.Standing, duration),
-        BodyHold,
+        BodyShow(EnemyFrameId.MotherBrainBodyStanding, duration),
     ];
 
     /// <summary>Lowers the body into the crouch; the lean and uncrouch frames last the given updates.</summary>
-    private static AnimationProgramStep<B, MotherBrainBodyFrame, MotherBrainBodyCue>[] Crouch(int lean, int uncrouch) =>
+    private static AnimationBeat<EnemyFrameId, MotherBrainBodyCue>[] Crouch(int lean, int uncrouch) =>
     [
         Pose(MotherBrainBodyPose.CrouchingTransition),
-        BodyShow(MotherBrainBodyFrame.Standing, 8),
-        BodyCue(new MotherBrainBodyCue.MoveWithScrollBias(12, 4)),
-        BodyShow(MotherBrainBodyFrame.LeaningDown, lean),
-        BodyCue(new MotherBrainBodyCue.MoveWithScrollBias(16, -2)),
-        BodyShow(MotherBrainBodyFrame.Uncrouching, uncrouch),
-        BodyCue(new MotherBrainBodyCue.MoveWithScrollBias(10, -2)),
+        BodyShow(EnemyFrameId.MotherBrainBodyStanding, 8),
+        BodyCue(new MotherBrainBodyCue.Move(new(0, 12))),
+        BodyShow(EnemyFrameId.MotherBrainBodyLeaningDown, lean),
+        BodyCue(new MotherBrainBodyCue.Move(new(0, 16))),
+        BodyShow(EnemyFrameId.MotherBrainBodyUncrouching, uncrouch),
+        BodyCue(new MotherBrainBodyCue.Move(new(0, 10))),
         Pose(MotherBrainBodyPose.Crouched),
-        BodyShow(MotherBrainBodyFrame.Crouched, 8),
+        BodyShow(EnemyFrameId.MotherBrainBodyCrouched, 8),
     ];
 
     /// <summary>Raises the body from the crouch to standing, each frame lasting <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<B, MotherBrainBodyFrame, MotherBrainBodyCue>[] StandUp(int duration) =>
+    private static AnimationBeat<EnemyFrameId, MotherBrainBodyCue>[] StandUp(int duration) =>
     [
         Pose(MotherBrainBodyPose.CrouchingTransition),
-        BodyShow(MotherBrainBodyFrame.Crouched, duration),
-        BodyCue(new MotherBrainBodyCue.MoveWithScrollBias(-10, 4)),
-        BodyShow(MotherBrainBodyFrame.Uncrouching, duration),
-        BodyCue(new MotherBrainBodyCue.MoveWithScrollBias(-16, 4)),
-        BodyShow(MotherBrainBodyFrame.LeaningDown, duration),
-        BodyCue(new MotherBrainBodyCue.MoveWithScrollBias(-12, -2)),
-        BodyShow(MotherBrainBodyFrame.Standing, duration),
+        BodyShow(EnemyFrameId.MotherBrainBodyCrouched, duration),
+        BodyCue(new MotherBrainBodyCue.Move(new(0, -10))),
+        BodyShow(EnemyFrameId.MotherBrainBodyUncrouching, duration),
+        BodyCue(new MotherBrainBodyCue.Move(new(0, -16))),
+        BodyShow(EnemyFrameId.MotherBrainBodyLeaningDown, duration),
+        BodyCue(new MotherBrainBodyCue.Move(new(0, -12))),
+        BodyShow(EnemyFrameId.MotherBrainBodyStanding, duration),
         Pose(MotherBrainBodyPose.Standing),
     ];
 
-    /// <summary>
-    /// The red hand beam: the arm rises, eight charge particles alternate between the particle and the energy
-    /// spark at the hand, the beam fires, and the body holds the standing pose before the next phase.
-    /// </summary>
-    private static AnimationProgramStep<B, MotherBrainBodyFrame, MotherBrainBodyCue>[] HandBeam()
-    {
-        var steps = new List<AnimationProgramStep<B, MotherBrainBodyFrame, MotherBrainBodyCue>>
-        {
-            Pose(MotherBrainBodyPose.DeathBeam),
-            BodyShow(MotherBrainBodyFrame.Standing, 1),
-            BodyShow(MotherBrainBodyFrame.HandBeam(0), 1),
-            BodyShow(MotherBrainBodyFrame.HandBeam(1), 1),
-        };
-        for (int particle = 0; particle < 8; particle++)
-        {
-            steps.Add(BodyCue(particle % 2 == 0
-                ? new MotherBrainBodyCue.SpawnHandDust(new(36, -40), MiscDustAnimation.MotherBrainElbowChargeParticle)
-                : new MotherBrainBodyCue.SpawnHandDust(new(34, -42), MiscDustAnimation.MotherBrainElbowChargeEnergy)));
-            steps.Add(BodyShow(MotherBrainBodyFrame.HandBeam(1), 1));
-        }
-        steps.AddRange(
-        [
-            BodyShow(MotherBrainBodyFrame.HandBeam(1), 1),
-            BodyCue(MotherBrainBodyCue.FireHandBeam),
-            BodyShow(MotherBrainBodyFrame.HandBeam(2), 1),
-            BodyShow(MotherBrainBodyFrame.HandBeam(3), 1),
-            BodyShow(MotherBrainBodyFrame.Standing, 240),
-            BodyCue(MotherBrainBodyCue.AdvanceHandBeamPhase),
-            Pose(MotherBrainBodyPose.Standing),
-            BodyHold,
-        ]);
-        return [.. steps];
-    }
+    /// <summary>The hand beam's charge particle, at her elbow.</summary>
+    private static MotherBrainBodyCue ChargeParticle => new MotherBrainBodyCue.SpawnHandDust(new(36, -40), DustExplosionAnimation.MotherBrainElbowChargeParticle);
+
+    /// <summary>The hand beam's charge energy spark, at her elbow.</summary>
+    private static MotherBrainBodyCue ChargeEnergy => new MotherBrainBodyCue.SpawnHandDust(new(34, -42), DustExplosionAnimation.MotherBrainElbowChargeEnergy);
 
     /// <summary>Shows a body frame.</summary>
-    private static AnimationProgramStep<B, MotherBrainBodyFrame, MotherBrainBodyCue> BodyShow(MotherBrainBodyFrame frame, int duration) =>
-        AnimationProgramStep<B, MotherBrainBodyFrame, MotherBrainBodyCue>.Show(frame, duration);
+    private static AnimationBeat<EnemyFrameId, MotherBrainBodyCue> BodyShow(EnemyFrameId frame, int duration) =>
+        new AnimationBeat<EnemyFrameId, MotherBrainBodyCue>.Frame(frame, duration);
 
-    /// <summary>Publishes a body cue.</summary>
-    private static AnimationProgramStep<B, MotherBrainBodyFrame, MotherBrainBodyCue> BodyCue(MotherBrainBodyCue cue) =>
-        AnimationProgramStep<B, MotherBrainBodyFrame, MotherBrainBodyCue>.Publish(cue);
+    /// <summary>Raises a body event.</summary>
+    private static AnimationBeat<EnemyFrameId, MotherBrainBodyCue> BodyCue(MotherBrainBodyCue cue) =>
+        new AnimationBeat<EnemyFrameId, MotherBrainBodyCue>.Event(cue);
 
-    /// <summary>Publishes a body pose.</summary>
-    private static AnimationProgramStep<B, MotherBrainBodyFrame, MotherBrainBodyCue> Pose(MotherBrainBodyPose pose) =>
+    /// <summary>Raises a body pose.</summary>
+    private static AnimationBeat<EnemyFrameId, MotherBrainBodyCue> Pose(MotherBrainBodyPose pose) =>
         BodyCue(new MotherBrainBodyCue.SetPose(pose));
 
-    /// <summary>The native sleep that ends a body program.</summary>
-    private static AnimationProgramStep<B, MotherBrainBodyFrame, MotherBrainBodyCue> BodyHold =>
-        AnimationProgramStep<B, MotherBrainBodyFrame, MotherBrainBodyCue>.Hold;
-
-    /// <summary>Every brain program.</summary>
-    internal static AnimationProgramSet<H, MotherBrainHeadFrame, MotherBrainHeadCue> Head { get; } = new(
-        new Dictionary<H, AnimationProgramStep<H, MotherBrainHeadFrame, MotherBrainHeadCue>[]>
+    /// <summary>
+    /// Every brain segment, as it shows her brain (#2318). A picture shown twice in a row with nothing between is one
+    /// frame of both: the Hyper Beam recoil opens her mouth as the stretch does without drooling, so its wide and its
+    /// widest mouth each show as one frame. Her still pictures hold.
+    /// </summary>
+    internal static AnimationSegments<H, EnemyFrameId, MotherBrainHeadCue> HeadSegments { get; } = new(
+        new Dictionary<H, AnimationBeat<EnemyFrameId, MotherBrainHeadCue>[]>
     {
-        [H.StretchingPhase2] = [.. Stretch(2, 3, 4, MotherBrainStretchKind.Attack), FallInto(H.StretchingPhase2Loop)],
-        [H.StretchingPhase2Loop] = [Show(2, 1), GoTo(H.StretchingPhase2Loop)],
-        [H.StretchingPhase3] = [.. Stretch(8, 9, 10, MotherBrainStretchKind.Attack), FallInto(H.StretchingPhase3Loop)],
-        [H.StretchingPhase3Loop] = [Show(8, 1), GoTo(H.StretchingPhase3Loop)],
-        [H.HyperBeamRecoil] = [.. Stretch(8, 9, 10, MotherBrainStretchKind.HyperBeamRecoil), FallInto(H.HyperBeamRecoilLoop)],
-        [H.HyperBeamRecoilLoop] = [Show(8, 1), GoTo(H.HyperBeamRecoilLoop)],
-        [H.Initial] = [Show(0, 4), GoTo(H.Initial)],
-        [H.Decapitated] = [Show(8, 8), Show(7, 4), FallInto(H.DecapitatedLoop)],
-        [H.DecapitatedLoop] = [Show(6, 4), GoTo(H.DecapitatedLoop)],
+        [H.StretchingPhase2] = Stretching(WholeHead),
+        [H.StretchingPhase2Held] = [Held(EnemyFrameId.MotherBrainHeadEyeGlaring)],
+        [H.StretchingPhase3] = Stretching(DamagedHead),
+        [H.StretchingPhase3Held] = [Held(EnemyFrameId.MotherBrainDarkHeadEyeGlaring)],
+        [H.HyperBeamRecoil] =
+        [
+            Cue(MotherBrainHeadCueKind.ShakeBrain),
+            Show(EnemyFrameId.MotherBrainDarkHeadEyeGlaring, 3),
+            Show(EnemyFrameId.MotherBrainDarkHeadJawDropping, 6),
+            Cue(MotherBrainHeadCueKind.SpawnBigPurpleBreath),
+            HeadCue(MotherBrainHeadCue.Sound(MotherBrainSoundDefinitions.Roar)),
+            Show(EnemyFrameId.MotherBrainDarkHeadJawDropped, 67),
+            Show(EnemyFrameId.MotherBrainDarkHeadJawDropping, 5),
+        ],
+        [H.HyperBeamRecoilHeld] = [Held(EnemyFrameId.MotherBrainDarkHeadEyeGlaring)],
+        [H.WholeHeadMouthClosed] = [Held(EnemyFrameId.MotherBrainHeadEyeShut)],
+        [H.Decapitated] = [Show(EnemyFrameId.MotherBrainDarkHeadEyeGlaring, 9), Show(EnemyFrameId.MotherBrainDarkHeadEyeOpen, 5)],
+        [H.DecapitatedHeld] = [Held(EnemyFrameId.MotherBrainDarkHeadEyeShut)],
         [H.DyingDrool] =
         [
             Cue(MotherBrainHeadCueKind.ShakeBrain),
-            Show(8, 4),
-            Show(9, 4),
-            HeadCue(MotherBrainHeadCue.Sound2(MotherBrainSoundDefinitions.Roar)),
-            FallInto(H.DyingDroolBurst),
+            Show(EnemyFrameId.MotherBrainDarkHeadEyeGlaring, 5),
+            Show(EnemyFrameId.MotherBrainDarkHeadJawDropping, 5),
+            HeadCue(MotherBrainHeadCue.Sound(MotherBrainSoundDefinitions.Roar)),
         ],
-        [H.DyingDroolBurst] =
-        [
-            Show(10, 2),
-            Cue(MotherBrainHeadCueKind.SpawnDrool),
-            Show(10, 2),
-            Cue(MotherBrainHeadCueKind.SpawnDrool),
-            Show(10, 2),
-            Cue(MotherBrainHeadCueKind.SpawnDrool),
-            Show(10, 2),
-            Cue(MotherBrainHeadCueKind.SpawnDrool),
-            FallInto(H.DyingDroolLoop),
-        ],
+        [H.DyingDroolBurst] = [Show(EnemyFrameId.MotherBrainDarkHeadJawDropped, 3), Cue(MotherBrainHeadCueKind.SpawnDrool)],
         [H.DyingDroolLoop] =
         [
-            Show(10, 2),
+            Show(EnemyFrameId.MotherBrainDarkHeadJawDropped, 3),
             Cue(MotherBrainHeadCueKind.MaybeDroolAgain),
-            GoTo(H.DyingDroolLoop),
         ],
-        [H.FiringRainbowBeam] = [Show(2, 1), GoTo(H.FiringRainbowBeam)],
-        [H.NeutralPhase2] = [Show(0, 4), Show(1, 4), Show(2, 8), Show(1, 4), Show(0, 4), Show(1, 4), FallInto(H.NeutralPhase2Hold)],
+        [H.FiringRainbowBeam] = [Held(EnemyFrameId.MotherBrainHeadEyeGlaring)],
+        [H.NeutralPhase2] = Neutral(WholeHead),
         [H.NeutralPhase2Hold] =
         [
-            Show(2, 8),
+            Show(EnemyFrameId.MotherBrainHeadEyeGlaring, 9),
             Cue(MotherBrainHeadCueKind.MaybeHoldNeutralPhase2),
-            Show(1, 4),
-            GoTo(H.NeutralPhase2),
+            Show(EnemyFrameId.MotherBrainHeadEyeOpen, 5),
         ],
-        [H.NeutralPhase3] = [Show(6, 4), Show(7, 4), Show(8, 8), Show(7, 4), Show(6, 4), Show(7, 4), FallInto(H.NeutralPhase3Hold)],
+        [H.NeutralPhase3] = Neutral(DamagedHead),
         [H.NeutralPhase3Hold] =
         [
-            Show(8, 8),
-            Show(7, 8),
+            Show(EnemyFrameId.MotherBrainDarkHeadEyeGlaring, 9),
+            Show(EnemyFrameId.MotherBrainDarkHeadEyeOpen, 9),
             Cue(MotherBrainHeadCueKind.MaybeHoldNeutralPhase3),
-            Show(6, 4),
-            GoTo(H.NeutralPhase3),
+            Show(EnemyFrameId.MotherBrainDarkHeadEyeShut, 5),
         ],
-        [H.Corpse] = [Show(6, 2), Show(7, 2), Show(8, 64), Show(11, 64), FallInto(H.CorpseLoop)],
-        [H.CorpseLoop] = [Show(12, 2), GoTo(H.CorpseLoop)],
-        [H.FourOnionRingsPhase2] = OnionRingsPhase2(rings: 4),
-        [H.TwoOnionRingsPhase2] = OnionRingsPhase2(rings: 2),
+        [H.Corpse] = [Show(EnemyFrameId.MotherBrainDarkHeadEyeShut, 3), Show(EnemyFrameId.MotherBrainDarkHeadEyeOpen, 3), Show(EnemyFrameId.MotherBrainDarkHeadEyeGlaring, 65), Show(EnemyFrameId.MotherBrainHeadCorpseSlumping, 65)],
+        [H.CorpseHeld] = [Held(EnemyFrameId.MotherBrainHeadCorpseSlumped)],
+        [H.FourOnionRingsPhase2] = Phase2VolleyOpening,
+        [H.OnionRingShotPhase2] = OnionRingShot(WholeHead, RingAimedAtSamus),
+        [H.OnionRingVolleyEndPhase2] = OnionRingVolleyEnd(WholeHead),
+        [H.TwoOnionRingsPhase2] = Phase2VolleyOpening,
         [H.AttackingBabyMetroid] =
         [
             Cue(MotherBrainHeadCueKind.CountBabyMetroidAttack),
             Cue(MotherBrainHeadCueKind.DisableNeckMovement),
             Cue(MotherBrainHeadCueKind.AimOnionRingsAtBabyMetroid),
-            GoTo(H.FourOnionRingsPhase3),
         ],
         [H.AttackingSamusFourOnionRingsPhase3] =
         [
             Cue(MotherBrainHeadCueKind.ResetBabyMetroidAttacks),
             Cue(MotherBrainHeadCueKind.DisableNeckMovement),
             Cue(MotherBrainHeadCueKind.AimOnionRingsAtSamus),
-            FallInto(H.FourOnionRingsPhase3),
         ],
-        [H.FourOnionRingsPhase3] =
-        [
-            Show(8, 4),
-            Show(9, 4),
-            Cue(MotherBrainHeadCueKind.QueueBabyMetroidAttackSound),
-            Show(10, 8),
-            Cue(MotherBrainHeadCueKind.SpawnOnionRing),
-            HeadCue(MotherBrainHeadCue.Sound3(MotherBrainSoundDefinitions.OnionRings)),
-            Show(10, 3),
-            Cue(MotherBrainHeadCueKind.SpawnOnionRing),
-            Show(10, 3),
-            Cue(MotherBrainHeadCueKind.SpawnOnionRing),
-            Show(10, 3),
-            Cue(MotherBrainHeadCueKind.SpawnOnionRing),
-            Show(10, 16),
-            Show(9, 4),
-            Show(8, 16),
-            Cue(MotherBrainHeadCueKind.EnableNeckMovement),
-            GoTo(H.NeutralPhase3),
-        ],
-        [H.BombPhase2] = Bomb(firstHeadFrame: 0, afterburns: 7, neutral: H.NeutralPhase2),
-        [H.BombPhase3] = Bomb(firstHeadFrame: 6, afterburns: 1, neutral: H.NeutralPhase3),
+        [H.FourOnionRingsPhase3] = OnionRingVolleyOpening(DamagedHead, [],
+            Cue(MotherBrainHeadCueKind.QueueBabyMetroidAttackSound), RingAimedBefore),
+        [H.OnionRingShotPhase3] = OnionRingShot(DamagedHead, RingAimedBefore),
+        [H.OnionRingVolleyEndPhase3] = OnionRingVolleyEnd(DamagedHead),
+        [H.BombPhase2] = Bomb(WholeHead, afterburns: 7),
+        [H.BombPhase3] = Bomb(DamagedHead, afterburns: 1),
         [H.Laser] =
         [
-            Show(1, 16),
-            Show(2, 4),
+            Show(EnemyFrameId.MotherBrainHeadEyeOpen, 17),
+            Show(EnemyFrameId.MotherBrainHeadEyeGlaring, 5),
             Cue(MotherBrainHeadCueKind.SpawnLaser),
-            Show(2, 32),
+            Show(EnemyFrameId.MotherBrainHeadEyeGlaring, 33),
             Cue(MotherBrainHeadCueKind.EnableNeckMovement),
-            GoTo(H.NeutralPhase2),
         ],
         [H.ChargingRainbowBeam] =
         [
             Cue(MotherBrainHeadCueKind.PrepareRainbowBeamCharge),
-            Show(2, 4),
-            Show(1, 4),
-            Show(0, 2),
-            FallInto(H.ChargingRainbowBeamLoop),
+            Show(EnemyFrameId.MotherBrainHeadEyeGlaring, 5),
+            Show(EnemyFrameId.MotherBrainHeadEyeOpen, 5),
+            Show(EnemyFrameId.MotherBrainHeadEyeShut, 3),
         ],
         [H.ChargingRainbowBeamLoop] =
         [
             Cue(MotherBrainHeadCueKind.SpawnRainbowBeamChargeParticle),
-            Show(0, 30),
-            GoTo(H.ChargingRainbowBeamLoop),
+            Show(EnemyFrameId.MotherBrainHeadEyeShut, 31),
         ],
     });
 
     /// <summary>
-    /// The neck stretch and the Hyper Beam recoil: the brain shakes, the mouth opens through
-    /// <paramref name="open"/>, <paramref name="wide"/> and <paramref name="widest"/>, breathing a big purple cloud
-    /// with the stretch cry, and drools while stretching.
+    /// The brain animations, by the segment each starts at (#1948): each lists its own segments, played once in turn but
+    /// for the dying drool's bursts and the onion rings each volley fires after its first (#2470), and the one it loops
+    /// from, or rests on the still picture it ends at (#2353). Only
+    /// the segments she starts an animation at, or a random hold or drool continues at, start one; the segments an
+    /// animation only runs on into are listed in it and start none.
     /// </summary>
-    private static AnimationProgramStep<H, MotherBrainHeadFrame, MotherBrainHeadCue>[] Stretch(int open, int wide, int widest, MotherBrainStretchKind kind)
+    private static Dictionary<H, Animation<H>> HeadStartingAt { get; } = new Dictionary<H, Animation<H>>
     {
-        var steps = new List<AnimationProgramStep<H, MotherBrainHeadFrame, MotherBrainHeadCue>>
-        {
-            Cue(MotherBrainHeadCueKind.ShakeBrain),
-            Show(open, 2),
-            Show(wide, 2),
-        };
-        if (kind == MotherBrainStretchKind.Attack) steps.Add(Cue(MotherBrainHeadCueKind.SpawnDrool));
-        steps.Add(Show(wide, 2));
-        steps.Add(Cue(MotherBrainHeadCueKind.SpawnBigPurpleBreath));
-        steps.Add(HeadCue(MotherBrainHeadCue.Sound2(MotherBrainSoundDefinitions.Roar)));
-        foreach (int duration in new[] { 16, 16, 32 })
-        {
-            if (kind == MotherBrainStretchKind.Attack) steps.Add(Cue(MotherBrainHeadCueKind.SpawnDrool));
-            steps.Add(Show(widest, duration));
-        }
-        steps.Add(Show(wide, 4));
-        return [.. steps];
-    }
+        [H.StretchingPhase2] = Resting(H.StretchingPhase2, H.StretchingPhase2Held),
+        [H.StretchingPhase3] = Resting(H.StretchingPhase3, H.StretchingPhase3Held),
+        [H.HyperBeamRecoil] = Resting(H.HyperBeamRecoil, H.HyperBeamRecoilHeld),
+        [H.WholeHeadMouthClosed] = Resting(H.WholeHeadMouthClosed),
+        [H.Decapitated] = Resting(H.Decapitated, H.DecapitatedHeld),
+        [H.DyingDrool] = Animation<H>.LeadingInto([HeadSegments.Whole(H.DyingDrool), DroolBursts], [HeadSegments.Whole(H.DyingDroolLoop)]),
+        [H.DyingDroolBurst] = Animation<H>.LeadingInto([DroolBursts], [HeadSegments.Whole(H.DyingDroolLoop)]),
+        [H.FiringRainbowBeam] = Resting(H.FiringRainbowBeam),
+        [H.NeutralPhase2] = Looping(H.NeutralPhase2, H.NeutralPhase2Hold),
+        [H.NeutralPhase2Hold] = Looping(H.NeutralPhase2Hold, H.NeutralPhase2),
+        [H.NeutralPhase3] = Looping(H.NeutralPhase3, H.NeutralPhase3Hold),
+        [H.NeutralPhase3Hold] = Looping(H.NeutralPhase3Hold, H.NeutralPhase3),
+        [H.Corpse] = Resting(H.Corpse, H.CorpseHeld),
+        [H.FourOnionRingsPhase2] = OnionRingVolley([H.FourOnionRingsPhase2], H.OnionRingShotPhase2, RingsOfFour, H.OnionRingVolleyEndPhase2,
+            H.NeutralPhase2, H.NeutralPhase2Hold),
+        [H.TwoOnionRingsPhase2] = OnionRingVolley([H.TwoOnionRingsPhase2], H.OnionRingShotPhase2, RingsOfTwo, H.OnionRingVolleyEndPhase2,
+            H.NeutralPhase2, H.NeutralPhase2Hold),
+        [H.AttackingBabyMetroid] = OnionRingVolley([H.AttackingBabyMetroid, H.FourOnionRingsPhase3], H.OnionRingShotPhase3, RingsOfFour,
+            H.OnionRingVolleyEndPhase3, H.NeutralPhase3, H.NeutralPhase3Hold),
+        [H.AttackingSamusFourOnionRingsPhase3] = OnionRingVolley([H.AttackingSamusFourOnionRingsPhase3, H.FourOnionRingsPhase3], H.OnionRingShotPhase3,
+            RingsOfFour, H.OnionRingVolleyEndPhase3, H.NeutralPhase3, H.NeutralPhase3Hold),
+        [H.BombPhase2] = LeadingInto([H.BombPhase2], H.NeutralPhase2, H.NeutralPhase2Hold),
+        [H.BombPhase3] = LeadingInto([H.BombPhase3], H.NeutralPhase3, H.NeutralPhase3Hold),
+        [H.Laser] = LeadingInto([H.Laser], H.NeutralPhase2, H.NeutralPhase2Hold),
+        [H.ChargingRainbowBeam] = LeadingInto([H.ChargingRainbowBeam], H.ChargingRainbowBeamLoop),
+    };
 
-    /// <summary>A phase-two onion-ring volley of <paramref name="rings"/> rings aimed at Samus.</summary>
-    private static AnimationProgramStep<H, MotherBrainHeadFrame, MotherBrainHeadCue>[] OnionRingsPhase2(int rings)
-    {
-        var steps = new List<AnimationProgramStep<H, MotherBrainHeadFrame, MotherBrainHeadCue>>
-        {
-            Cue(MotherBrainHeadCueKind.DisableNeckMovement),
-            Show(2, 4),
-            Show(3, 4),
-            HeadCue(MotherBrainHeadCue.Sound2(MotherBrainSoundDefinitions.AttackCry)),
-            Show(4, 8),
-        };
-        for (int ring = 0; ring < rings; ring++)
-        {
-            steps.Add(Cue(MotherBrainHeadCueKind.AimOnionRingsAtSamus));
-            steps.Add(Cue(MotherBrainHeadCueKind.SpawnOnionRing));
-            if (ring == 0) steps.Add(HeadCue(MotherBrainHeadCue.Sound3(MotherBrainSoundDefinitions.OnionRings)));
-            steps.Add(Show(4, ring == rings - 1 ? 16 : 3));
-        }
-        steps.AddRange(
-        [
-            Show(3, 4),
-            Show(2, 16),
-            Cue(MotherBrainHeadCueKind.EnableNeckMovement),
-            GoTo(H.NeutralPhase2),
-        ]);
-        return [.. steps];
-    }
+    /// <summary>The brain animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<H> HeadStartingWith(H segment) => HeadStartingAt[segment];
 
-    /// <summary>A bomb lob: phase two lobs a seven-afterburn bomb, phase three a one-afterburn bomb.</summary>
-    private static AnimationProgramStep<H, MotherBrainHeadFrame, MotherBrainHeadCue>[] Bomb(int firstHeadFrame, int afterburns, H neutral)
-    {
-        // Phase three uses the damaged head (frames 6 to 10) where phase two uses the whole one (0 to 4).
-        int head = firstHeadFrame;
-        return
-        [
-            Show(head, 4),
-            Show(head + 1, 4),
-            Show(head + 2, 8),
-            Cue(MotherBrainHeadCueKind.DisableNeckMovement),
-            Show(head + 2, 4),
-            Show(head + 3, 4),
-            HeadCue(MotherBrainHeadCue.Sound2(MotherBrainSoundDefinitions.AttackCry)),
-            Show(head + 4, 8),
-            HeadCue(MotherBrainHeadCue.Bomb(afterburns)),
-            Cue(MotherBrainHeadCueKind.SpawnBigPurpleBreath),
-            Show(head + 4, 32),
-            Show(head + 3, 4),
-            Show(head + 2, 16),
-            Cue(MotherBrainHeadCueKind.EnableNeckMovement),
-            GoTo(neutral),
-        ];
-    }
+    /// <summary>How many times her dying head drools from its widest mouth in one burst.</summary>
+    private const int DroolsPerBurst = 4;
 
-    /// <summary>Shows brain frame <paramref name="index"/> of the composition catalog.</summary>
-    private static AnimationProgramStep<H, MotherBrainHeadFrame, MotherBrainHeadCue> Show(int index, int duration) =>
-        AnimationProgramStep<H, MotherBrainHeadFrame, MotherBrainHeadCue>.Show(new MotherBrainHeadFrame(index), duration);
+    /// <summary>Her dying head's burst of drool: the widest mouth and a drool, <see cref="DroolsPerBurst"/> times over.</summary>
+    private static AnimationPhase<H> DroolBursts => HeadSegments.Repeated(H.DyingDroolBurst, DroolsPerBurst);
 
-    /// <summary>Publishes a brain cue without operands.</summary>
-    private static AnimationProgramStep<H, MotherBrainHeadFrame, MotherBrainHeadCue> Cue(MotherBrainHeadCueKind kind) =>
+    /// <summary>The onion rings each of her four-ring volleys fires.</summary>
+    private const int RingsOfFour = 4;
+
+    /// <summary>The onion rings her two-ring volley fires.</summary>
+    private const int RingsOfTwo = 2;
+
+    /// <summary>
+    /// An onion-ring volley of <paramref name="rings"/> rings (#2470): <paramref name="opening"/>, which fires the first, then
+    /// <paramref name="ringShot"/> for each ring after it and <paramref name="end"/>, each played once in turn; then each of
+    /// <paramref name="cycle"/> in turn, over and over.
+    /// </summary>
+    private static Animation<H> OnionRingVolley(H[] opening, H ringShot, int rings, H end, params H[] cycle) =>
+        Animation<H>.LeadingInto(
+            [.. opening.Select(HeadSegments.Whole), HeadSegments.Repeated(ringShot, rings - 1), HeadSegments.Whole(end)],
+            [.. cycle.Select(HeadSegments.Whole)]);
+
+    /// <summary>
+    /// A volley's opening from <paramref name="head"/> (#2470): after <paramref name="beforeOpening"/> its mouth opens wide
+    /// with <paramref name="cry"/> and, at its widest, fires the volley's first ring, <paramref name="ring"/>, whose sound
+    /// the volley plays once. Phase two's volleys first hold her neck still and cry out; phase three's held it as they
+    /// aimed and cry unless she has attacked the Baby eleven times.
+    /// </summary>
+    private static AnimationBeat<EnemyFrameId, MotherBrainHeadCue>[] OnionRingVolleyOpening(HeadMouth head,
+        AnimationBeat<EnemyFrameId, MotherBrainHeadCue>[] beforeOpening, AnimationBeat<EnemyFrameId, MotherBrainHeadCue> cry,
+        AnimationBeat<EnemyFrameId, MotherBrainHeadCue>[] ring) =>
+    [
+        .. beforeOpening,
+        Show(head.Open, 5),
+        Show(head.Wide, 5),
+        cry,
+        Show(head.Widest, 9),
+        .. ring,
+        HeadCue(MotherBrainHeadCue.Sound(MotherBrainSoundDefinitions.OnionRings)),
+    ];
+
+    /// <summary>One more ring of a volley from <paramref name="head"/> (#2470): its widest mouth, then <paramref name="ring"/>.</summary>
+    private static AnimationBeat<EnemyFrameId, MotherBrainHeadCue>[] OnionRingShot(HeadMouth head,
+        AnimationBeat<EnemyFrameId, MotherBrainHeadCue>[] ring) =>
+    [
+        Show(head.Widest, 4),
+        .. ring,
+    ];
+
+    /// <summary>
+    /// A volley's end from <paramref name="head"/> (#2470): its widest mouth holds after the last ring, closes, and lets her
+    /// neck move again.
+    /// </summary>
+    private static AnimationBeat<EnemyFrameId, MotherBrainHeadCue>[] OnionRingVolleyEnd(HeadMouth head) =>
+    [
+        Show(head.Widest, 17),
+        Show(head.Wide, 5),
+        Show(head.Open, 17),
+        Cue(MotherBrainHeadCueKind.EnableNeckMovement),
+    ];
+
+    /// <summary>
+    /// The opening of phase two's volleys, of four rings or two (#2470): her neck held still, her whole head cries out and
+    /// fires the first ring at Samus.
+    /// </summary>
+    private static AnimationBeat<EnemyFrameId, MotherBrainHeadCue>[] Phase2VolleyOpening =>
+        OnionRingVolleyOpening(WholeHead, [Cue(MotherBrainHeadCueKind.DisableNeckMovement)],
+            HeadCue(MotherBrainHeadCue.Sound(MotherBrainSoundDefinitions.AttackCry)), RingAimedAtSamus);
+
+    /// <summary>A ring of phase two's volleys: aimed at Samus as it is fired.</summary>
+    private static AnimationBeat<EnemyFrameId, MotherBrainHeadCue>[] RingAimedAtSamus =>
+        [Cue(MotherBrainHeadCueKind.AimOnionRingsAtSamus), Cue(MotherBrainHeadCueKind.SpawnOnionRing)];
+
+    /// <summary>A ring of phase three's volley: fired where her head aimed the volley, at Samus or the Baby, before it opened.</summary>
+    private static AnimationBeat<EnemyFrameId, MotherBrainHeadCue>[] RingAimedBefore => [Cue(MotherBrainHeadCueKind.SpawnOnionRing)];
+
+    /// <summary>
+    /// A stretch of <paramref name="head"/>: it shakes, opens wide and drools, lets out a big purple breath with a roar, and
+    /// drools three times more from its widest mouth before it begins to close. Phase two stretches the whole head, phase
+    /// three the damaged one.
+    /// </summary>
+    private static AnimationBeat<EnemyFrameId, MotherBrainHeadCue>[] Stretching(HeadMouth head) =>
+    [
+        Cue(MotherBrainHeadCueKind.ShakeBrain),
+        Show(head.Open, 3),
+        Show(head.Wide, 3),
+        Cue(MotherBrainHeadCueKind.SpawnDrool),
+        Show(head.Wide, 3),
+        Cue(MotherBrainHeadCueKind.SpawnBigPurpleBreath),
+        HeadCue(MotherBrainHeadCue.Sound(MotherBrainSoundDefinitions.Roar)),
+        Cue(MotherBrainHeadCueKind.SpawnDrool),
+        Show(head.Widest, 17),
+        Cue(MotherBrainHeadCueKind.SpawnDrool),
+        Show(head.Widest, 17),
+        Cue(MotherBrainHeadCueKind.SpawnDrool),
+        Show(head.Widest, 33),
+        Show(head.Wide, 5),
+    ];
+
+    /// <summary>
+    /// <paramref name="head"/> idling: its mouth opens and closes again. Phase two idles with the whole head, phase three
+    /// with the damaged one.
+    /// </summary>
+    private static AnimationBeat<EnemyFrameId, MotherBrainHeadCue>[] Neutral(HeadMouth head) =>
+    [
+        Show(head.Closed, 5),
+        Show(head.Opening, 5),
+        Show(head.Open, 9),
+        Show(head.Opening, 5),
+        Show(head.Closed, 5),
+        Show(head.Opening, 5),
+    ];
+
+    /// <summary>
+    /// A bomb lob from <paramref name="head"/>: phase two lobs a seven-afterburn bomb from the whole head, phase three a
+    /// one-afterburn bomb from the damaged one.
+    /// </summary>
+    private static AnimationBeat<EnemyFrameId, MotherBrainHeadCue>[] Bomb(HeadMouth head, int afterburns) =>
+    [
+        Show(head.Closed, 5),
+        Show(head.Opening, 5),
+        Show(head.Open, 9),
+        Cue(MotherBrainHeadCueKind.DisableNeckMovement),
+        Show(head.Open, 5),
+        Show(head.Wide, 5),
+        HeadCue(MotherBrainHeadCue.Sound(MotherBrainSoundDefinitions.AttackCry)),
+        Show(head.Widest, 9),
+        HeadCue(MotherBrainHeadCue.Bomb(afterburns)),
+        Cue(MotherBrainHeadCueKind.SpawnBigPurpleBreath),
+        Show(head.Widest, 33),
+        Show(head.Wide, 5),
+        Show(head.Open, 17),
+        Cue(MotherBrainHeadCueKind.EnableNeckMovement),
+    ];
+
+    /// <summary>A head's frames at each stage of opening its mouth, from closed to widest.</summary>
+    /// <param name="Closed">The closed mouth.</param>
+    /// <param name="Opening">The mouth starting to open.</param>
+    /// <param name="Open">The open mouth.</param>
+    /// <param name="Wide">The wide-open mouth.</param>
+    /// <param name="Widest">The widest-open mouth.</param>
+    private sealed record HeadMouth(M Closed, M Opening, M Open, M Wide, M Widest);
+
+    /// <summary>The whole head of phase two.</summary>
+    private static HeadMouth WholeHead => new(EnemyFrameId.MotherBrainHeadEyeShut, EnemyFrameId.MotherBrainHeadEyeOpen, EnemyFrameId.MotherBrainHeadEyeGlaring,
+        EnemyFrameId.MotherBrainHeadJawDropping, EnemyFrameId.MotherBrainHeadJawDropped);
+
+    /// <summary>The damaged head of phase three.</summary>
+    private static HeadMouth DamagedHead => new(EnemyFrameId.MotherBrainDarkHeadEyeShut, EnemyFrameId.MotherBrainDarkHeadEyeOpen, EnemyFrameId.MotherBrainDarkHeadEyeGlaring,
+        EnemyFrameId.MotherBrainDarkHeadJawDropping, EnemyFrameId.MotherBrainDarkHeadJawDropped);
+
+    /// <summary>
+    /// Shows brain frame <paramref name="frame"/> for <paramref name="updates"/> updates (#2317), the updates it shows at
+    /// her brain's draws.
+    /// </summary>
+    private static AnimationBeat<EnemyFrameId, MotherBrainHeadCue> Show(EnemyFrameId frame, int updates) =>
+        new AnimationBeat<EnemyFrameId, MotherBrainHeadCue>.Frame(frame, updates);
+
+    /// <summary>Shows brain frame <paramref name="frame"/> for good: the still picture her brain rests on (#2318).</summary>
+    private static AnimationBeat<EnemyFrameId, MotherBrainHeadCue> Held(EnemyFrameId frame) =>
+        new AnimationBeat<EnemyFrameId, MotherBrainHeadCue>.HeldFrame(frame);
+
+    /// <summary>Raises a brain event that carries no values.</summary>
+    private static AnimationBeat<EnemyFrameId, MotherBrainHeadCue> Cue(MotherBrainHeadCueKind kind) =>
         HeadCue(MotherBrainHeadCue.Of(kind));
 
-    /// <summary>Publishes a brain cue.</summary>
-    private static AnimationProgramStep<H, MotherBrainHeadFrame, MotherBrainHeadCue> HeadCue(MotherBrainHeadCue cue) =>
-        AnimationProgramStep<H, MotherBrainHeadFrame, MotherBrainHeadCue>.Publish(cue);
+    /// <summary>Raises a brain event.</summary>
+    private static AnimationBeat<EnemyFrameId, MotherBrainHeadCue> HeadCue(MotherBrainHeadCue cue) =>
+        new AnimationBeat<EnemyFrameId, MotherBrainHeadCue>.Event(cue);
 
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<H, MotherBrainHeadFrame, MotherBrainHeadCue> GoTo(H program) =>
-        AnimationProgramStep<H, MotherBrainHeadFrame, MotherBrainHeadCue>.GoTo(program);
+    /// <summary>An animation that plays each of <paramref name="cycle"/> once in turn, over and over.</summary>
+    private static Animation<H> Looping(params H[] cycle) => Animation<H>.Looping([.. cycle.Select(HeadSegments.Whole)]);
 
-    /// <summary>Runs on into <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<H, MotherBrainHeadFrame, MotherBrainHeadCue> FallInto(H program) =>
-        AnimationProgramStep<H, MotherBrainHeadFrame, MotherBrainHeadCue>.FallInto(program);
+    /// <summary>
+    /// An animation that plays each of <paramref name="lead"/> once in turn, then each of <paramref name="cycle"/> in turn,
+    /// over and over (#2414).
+    /// </summary>
+    private static Animation<H> LeadingInto(H[] lead, params H[] cycle) =>
+        Animation<H>.LeadingInto([.. lead.Select(HeadSegments.Whole)], [.. cycle.Select(HeadSegments.Whole)]);
+
+    /// <summary>
+    /// An animation of <paramref name="segments"/>, each played once in turn, that rests on the still picture the last one
+    /// holds (#2353): her brain shows it for good, until she plays another.
+    /// </summary>
+    private static Animation<H> Resting(params H[] segments) => new([.. segments.Select(HeadSegments.Whole)], AnimationEnd.Holds);
 }

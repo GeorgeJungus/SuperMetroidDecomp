@@ -1,17 +1,12 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Dragon.Artwork;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Projectiles;
 
 namespace SuperMetroid.Core.Enemies.Dragon;
 
 /// <summary>Dragon fireball's typed animation.</summary>
-internal sealed class DragonFireballAnimation(DragonFireballProgram program)
-    : EnemyProjectileProgramAnimation<DragonFireballProgram, DragonFireballFrame, EnemyProjectileCommonCue>(program)
+internal sealed class DragonFireballAnimation(DragonFireballSegment segment)
+    : EnemyProjectileFrameAnimation<DragonFireballSegment, EnemyProjectileCommonCue>(segment, DragonFireballAnimations.StartingAt[segment], EnemyProjectileCueRunners.Common<DragonFireballSegment>())
 {
     /// <inheritdoc/>
-    private protected override AnimationProgramSet<DragonFireballProgram, DragonFireballFrame, EnemyProjectileCommonCue> Programs => DragonFireballAnimations.Programs;
-
-    /// <inheritdoc/>
-    private protected override EnemyProjectileFrameId Present(DragonFireballFrame frame) =>
-        DragonFireballFrameDefinitions.ShownProjectileFrames[frame];
+    private protected override AnimationSegments<DragonFireballSegment, EnemyProjectileFrameId, EnemyProjectileCommonCue> Segments => DragonFireballAnimations.Segments;
 }

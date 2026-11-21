@@ -1,9 +1,9 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core;
+using SuperMetroid.AssetExtraction.Samus;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using static SuperMetroid.Verification.Samus.Projectiles.PowerBombBoundaryVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.PowerBombRuntimeIntegrationVerification;
 using static SuperMetroid.Verification.Rendering.RenderingAndRoomsVerification;
-using static SuperMetroid.Verification.Harness.RetailPresentationFixtureVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Samus.Projectiles;
 namespace SuperMetroid.Verification.Samus.Projectiles;
@@ -16,29 +16,23 @@ internal static class PowerBombFuseVerification
     internal static void VerifyPowerBombFuse()
     {
         // Expected boundary cases follow the literal C157 branches with the lock released and held.
-        // The fuse is a countdown: zero stays stopped, one expires into the collision
-        // sentinel, and the sentinel itself keeps wrapping downward one word per call.
-        NativeCountdown sentinel = NativeCountdown.FromRaw(SamusPowerBombFuseData.ExplosionStartedSentinel);
-        NativeCountdown sentinelAfterOneCall = NativeCountdown.FromRaw(SamusPowerBombFuseData.ExplosionStartedSentinel - 1);
+        // The fuse is a countdown: zero stays stopped, and one runs out and starts the explosion.
         foreach (bool flag in new[] { false, true })
         {
-            AssertEqual(new PowerBombFuseStep(NativeCountdown.Start(0), false, false, !flag),
-                SamusPowerBombFuse.Step(NativeCountdown.Start(0), flag), "zero fuse follows native flag equality");
-            AssertEqual(new PowerBombFuseStep(sentinel, false, true, false),
-                SamusPowerBombFuse.Step(NativeCountdown.Start(1), flag), "expiration spawns before collision consumes sentinel");
-            AssertEqual(new PowerBombFuseStep(NativeCountdown.Start(15), true, false, false),
-                SamusPowerBombFuse.Step(NativeCountdown.Start(16), flag), "the fuse reaching fifteen switches to the fast list");
-            AssertEqual(new PowerBombFuseStep(NativeCountdown.Start(14), false, false, false),
-                SamusPowerBombFuse.Step(NativeCountdown.Start(15), flag), "fast threshold is tested after decrement");
-            AssertEqual(new PowerBombFuseStep(sentinelAfterOneCall, false, false, false),
-                SamusPowerBombFuse.Step(sentinel, flag), "fuse routine does not consume collision sentinel");
+            AssertEqual(new PowerBombFuseStep(0, false, false, !flag),
+                SamusPowerBombFuse.Step(UpdateCountdown.Ended(), flag), "zero fuse follows native flag equality");
+            AssertEqual(new PowerBombFuseStep(0, false, true, false),
+                SamusPowerBombFuse.Step(UpdateCountdown.Lasting(1), flag), "expiration runs the fuse out and starts the explosion");
+            AssertEqual(new PowerBombFuseStep(15, true, false, false),
+                SamusPowerBombFuse.Step(UpdateCountdown.Lasting(16), flag), "the fuse reaching fifteen switches to the fast list");
+            AssertEqual(new PowerBombFuseStep(14, false, false, false),
+                SamusPowerBombFuse.Step(UpdateCountdown.Lasting(15), flag), "fast threshold is tested after decrement");
         }
-        NativeCountdown timer = NativeCountdown.Start(60);
+        UpdateCountdown fuse = UpdateCountdown.Lasting(60);
         int spawns = 0;
         for (int frame = 0; frame < 60; frame++)
         {
-            PowerBombFuseStep result = SamusPowerBombFuse.Step(timer, true);
-            timer = result.Timer;
+            PowerBombFuseStep result = SamusPowerBombFuse.Step(fuse, true);
             spawns += result.SpawnExplosion ? 1 : 0;
             AssertEqual(false, result.DeleteProjectile, "live fuse never requests deletion");
             AssertEqual(frame == 44, result.FastAnimation, "native fast-list transition frame");
@@ -46,65 +40,45 @@ internal static class PowerBombFuseVerification
         }
         AssertEqual(1, spawns, "one expiration across complete fuse");
         // The fast lists lie $1C bytes on: each slow Power Bomb position lands on its fast counterpart.
-        foreach (var (slow, fast) in new[] { new VerifyPowerBombFuseCase(SamusProjectileProgram.PowerBomb, SamusProjectileProgram.FastPowerBomb) })
-            for (int position = 0; position < SamusProjectileAnimations.Programs.Steps(slow).Count; position++)
-                AssertEqual(new AnimationProgramCursor<SamusProjectileProgram>(fast, position),
-                    SamusPowerBombFuse.FastAnimation(new AnimationProgramCursor<SamusProjectileProgram>(slow, position)),
+        foreach (var (slow, fast) in new[] { new VerifyPowerBombFuseCase(SamusProjectileSegment.PowerBomb, SamusProjectileSegment.FastPowerBomb) })
+            for (int position = 0; position <= SamusProjectileAnimations.Segments.Beats(slow).Count; position++)
+            {
+                var live = ProjectileFixturePlaybacks.StartingAfter(slow, 1);
+                live.GoOnFrom(SamusProjectilePlayback.PlaybackAt(new SamusProjectileSegmentBeat(slow, position)));
+                SamusPowerBombFuse.SwitchToFastAnimation(live);
+                AssertEqual(SamusProjectilePlayback.PlaybackAt(new SamusProjectileSegmentBeat(fast, position)), live.Playback,
                     $"{slow} position {position} switches to the same fast position");
-        Suite(nameof(VerifyPowerBombRetainedRadiusSpeed), () => VerifyPowerBombRetainedRadiusSpeed());
-        Suite(nameof(VerifyPowerBombRadiusWrap), () => VerifyPowerBombRadiusWrap());
+            }
+        // Each counterpart is the position the native fuse reaches by adding its offset to the live list pointer.
+        foreach (var counterpart in SamusPowerBombFuseData.FastCounterparts)
+            AssertEqual(unchecked((ushort)(SamusProjectileProgramAddresses.Address(counterpart.Key) + SamusOverreadSourceDefinitions.FastAnimationOffset)),
+                SamusProjectileProgramAddresses.Address(counterpart.Value), $"{counterpart.Key} switches where the native list pointer lands");
+        // The Chainsaw beam runs the same fuse over its own list: for every animation position the installed service's
+        // landing is the list position the native pointer arithmetic reaches, and a position that reaches none has none.
+        int landings = 0;
+        foreach (SamusProjectileSegment program in Enum.GetValues<SamusProjectileSegment>())
+        {
+            for (int position = 0; position <= SamusProjectileAnimations.Segments.Beats(program).Count; position++)
+            {
+                var cursor = new SamusProjectileSegmentBeat(program, position);
+                int landing = unchecked((ushort)(SamusProjectileProgramAddresses.Address(cursor) + SamusOverreadSourceDefinitions.FastAnimationOffset));
+                if (landing != 0 && SamusProjectileProgramAddresses.Layout.TryPlaceAt(landing, out SamusProjectileSegmentBeat native))
+                {
+                    AssertEqual(native, InstalledFixtures.SamusOverreads.Projectiles.ChainsawFuseShift.Shift(cursor), $"Chainsaw fuse landing from {cursor}");
+                    landings++;
+                }
+                else
+                {
+                    AssertThrows<InvalidDataException>(() => InstalledFixtures.SamusOverreads.Projectiles.ChainsawFuseShift.Shift(cursor),
+                        $"Chainsaw fuse from {cursor} lands on no list position");
+                }
+            }
+        }
+        AssertTrue(landings > 0, "Some Chainsaw fuse moves land on a list position");
         Console.WriteLine("Power Bomb fuse: native boundary/flag/wrap cases and complete 60-frame fuse agree.");
     }
 
-    /// <summary>
-    /// Checks the Power Bomb radius arithmetic at its sixteen-bit boundaries: a speed decelerated below zero wraps to
-    /// the top of the range, a radius advanced past the top wraps to the bottom, and the shape phases' carry test
-    /// refuses exactly the sums that pass 65535.
-    /// </summary>
-    private static void VerifyPowerBombRadiusWrap()
-    {
-        AssertEqual(PowerBombRadius.FromRaw(0xffc0),
-            PowerBombRadius.FromRaw(0x0040).WrappingSubtract(SuperMetroid.Core.Samus.Abilities.SamusSpecialSequenceRomData.PowerBomb.PreExplosionAcceleration),
-            "pre-explosion deceleration below zero wraps the speed to $FFC0");
-        AssertEqual(PowerBombRadius.FromRaw(0x0010),
-            PowerBombRadius.FromRaw(0xfff0).WrappingAdd(PowerBombRadius.FromRaw(0x0020)),
-            "a radius advanced past $FFFF wraps to $0010");
-        AssertEqual(PowerBombRadius.FromRaw(0x0020),
-            PowerBombRadius.FromRaw(0xfff0).WrappingAdd(SuperMetroid.Core.Samus.Abilities.SamusSpecialSequenceRomData.PowerBomb.ExplosionAcceleration),
-            "explosion acceleration past $FFFF wraps the speed");
-        AssertTrue(PowerBombRadius.FromRaw(0xff00).TryAddWithoutCarry(PowerBombRadius.FromRaw(0x00ff), out PowerBombRadius fits) &&
-            fits == PowerBombRadius.FromRaw(0xffff), "a sum of exactly $FFFF does not carry");
-        AssertTrue(!PowerBombRadius.FromRaw(0xff00).TryAddWithoutCarry(PowerBombRadius.FromRaw(0x0100), out PowerBombRadius frozen) &&
-            frozen == PowerBombRadius.FromRaw(0xff00), "a carrying sum leaves the radius frozen");
-        AssertThrows<ArgumentOutOfRangeException>(() => PowerBombRadius.FromRaw(0x10000), "values above $FFFF are rejected");
-        AssertThrows<ArgumentOutOfRangeException>(() => PowerBombRadius.FromRaw(-1), "negative values are rejected");
-    }
-
-    /// <summary>Checks that cleanup and a later allocation preserve the native radius-speed word.</summary>
-    private static void VerifyPowerBombRetainedRadiusSpeed()
-    {
-        var explosion = new SamusPowerBombExplosionState { PresentationColors = RetailPresentationFixture().PowerBombFixedColors };
-        explosion.Arm();
-        explosion.Spawn(new(128, 128));
-        PowerBombRadius retainedSpeed = PowerBombRadius.Zero;
-        bool completed = false;
-        for (int frame = 0; frame < 400; frame++)
-        {
-            retainedSpeed = explosion.RadiusSpeed;
-            if (!explosion.StepFrame()) continue;
-            completed = true;
-            break;
-        }
-        AssertTrue(completed, "Power Bomb cleanup was reached");
-        AssertTrue(retainedSpeed != PowerBombRadius.Zero, "native explosion accumulated a nonzero radius speed");
-        // Original-CPU #441 replay: $88:8B4E clears both radii/status, but does not
-        // write $0CF0. Allocation at $88:8AA4 also leaves that word alone.
-        AssertEqual(retainedSpeed, explosion.RadiusSpeed, "cleanup preserves native radius-speed word");
-        explosion.Spawn(new(128, 128));
-        AssertEqual(retainedSpeed, explosion.RadiusSpeed, "next allocation preserves radius speed until setup");
-    }
-
-    /// <summary>Runs focused fuse and fixed-color fixture checks.</summary>
+    /// <summary>Runs focused fuse and glow colour fixture checks.</summary>
     [VerificationCommand("--power-bomb-fixtures")]
     internal static int PowerBombFixturesCommand()
     {

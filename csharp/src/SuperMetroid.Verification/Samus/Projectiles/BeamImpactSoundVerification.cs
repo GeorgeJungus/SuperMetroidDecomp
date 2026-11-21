@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Samus.Drawing;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Input;
@@ -18,28 +19,28 @@ using SuperMetroid.Core.Progression;
 internal static class BeamImpactSoundVerification
 {
     /// <summary>
-    /// A beam that strikes a wall queues library-two $0C ($93:80EF, Max6) as it becomes an
+    /// A beam that strikes a wall requests library-two $0C ($93:80EF) at normal priority as it becomes an
     /// explosion. The 13% movie's door wait depends on it: the busy library holds back the
     /// next door sound for one more $82:E29E dispatch.
     /// </summary>
     internal static void VerifyBeamImpactSound()
     {
         SuperMetroidRuntime runtime = CreateRetailRuntimeFixture();
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.LandingSite);
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.LandingSite);
         RoomLevelData level = runtime.Room.LoadedLevelData;
         // A floored corridor ending in a solid column at block 44, inside the settled view.
         for (int y = 16; y < 36; y++)
         for (int x = 16; x < 64; x++)
         {
             int index = y * level.Size.X + x;
-            level.SetForegroundEntry(index, RoomLevelWord.Create(0, 0,
-                y >= 32 || x == 44 ? RoomCollisionType.SolidBlock : RoomCollisionType.Air).Raw);
-            level.SetBehavior(index, 0);
+            level.SetTerrain(index, RoomTerrainBlock.Of(0, BlockMirroring.None,
+                y >= 32 || x == 44 ? RoomCollisionType.SolidBlock : RoomCollisionType.Air));
+            level.SetBehavior(index, RoomBlockBehavior.None);
         }
-        SamusState samus = runtime.Player.IntroducedSamus;
+        SamusState samus = runtime.Player.Samus;
         samus.Control.Unlock();
         samus.Pose = SamusPoseId.FacingRightNormalPose;
         samus.Position = samus.Position.WithWhole(new(512, 490));
@@ -49,18 +50,18 @@ internal static class BeamImpactSoundVerification
         for (int frame = 0; frame < 64; frame++)
             runtime.StepFrame(0);
 
-        runtime.StepFrame(SnesButton.X);
-        AssertTrue(runtime.Projectiles.Slots[0].Type != 0, "the shot is live");
+        runtime.StepFrame(ControllerButton.X);
+        AssertTrue(runtime.Projectiles.Shots[0].IsOccupied, "the shot is live");
         for (int frame = 0; frame < 120; frame++)
         {
-            bool exploding = runtime.Projectiles.Slots[0].PackedType.IsFamily(SamusProjectileFamily.BeamExplosion);
+            bool exploding = runtime.Projectiles.Shots[0].HeldShot().Type.IsFamily(SamusProjectileFamily.BeamExplosion);
             runtime.StepFrame(0);
-            if (!exploding && runtime.Projectiles.Slots[0].PackedType.IsFamily(SamusProjectileFamily.BeamExplosion))
+            if (!exploding && runtime.Projectiles.Shots[0].HeldShot().Type.IsFamily(SamusProjectileFamily.BeamExplosion))
             {
-                AssertTrue(runtime.Projectiles.ImpactAudio.ImpactSoundRequests.Contains(
-                        new SoundRequest(SoundEffectLibrary2Sounds.BeamImpact, 6)),
-                    "the frame a beam hits the wall queues library-two $0C with Max6");
-                Console.WriteLine("  Beam impact sound: a wall hit queues library-two $0C (Max6).");
+                AssertTrue(runtime.AudioRequests.SoundRequests.Contains(
+                        new SoundRequest(EnemySound.BeamImpact, SoundRequestPriority.Normal)),
+                    "the frame a beam hits the wall requests library-two $0C at normal priority");
+                Console.WriteLine("  Beam impact sound: a wall hit requests library-two $0C at normal priority.");
                 return;
             }
         }

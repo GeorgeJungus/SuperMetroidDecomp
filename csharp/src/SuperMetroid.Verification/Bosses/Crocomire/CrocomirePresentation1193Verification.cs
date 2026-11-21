@@ -1,7 +1,11 @@
+using SuperMetroid.Core.Bosses;
+using SuperMetroid.Core.World;
+using SuperMetroid.Core.World.RoomStates;
+using SuperMetroid.Core;
+using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Frontend;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Runtime;
 using SuperMetroid.Core.Rendering;
@@ -12,11 +16,7 @@ using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.Core.Samus.Poses;
-using SuperMetroid.Core.Fx.Artwork;
-using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Fx;
-using SuperMetroid.Core;
-using SuperMetroid.TestSupport.RepositoryInstallation;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Gameplay;
 using SuperMetroid.Diagnostics.SaveStates;
@@ -27,24 +27,20 @@ using SuperMetroid.Verification.Harness;
 internal static class CrocomirePresentation1193Verification
 {
     /// <summary>Runs the retail Crocomire room and checks either NMI spike uploads or displayed BG1 rumble ordering.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native VRAM words")]
     internal static int VerifyCrocomirePresentation(bool spikes)
     {
-        var installation = RepositoryInstallation.Installation;
-        var bus=installation.OpenRuntimeAddressSpace();
-        var game=new SuperMetroidGame(new SuperMetroid.Core.Saves.SaveSlotStore());
+        var game=SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.CreateGame(new SuperMetroid.Core.Saves.SaveSlotStore(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps));
         var maps = InstalledFixtures.Maps;
-        var projectiles=InstalledFixtures.Projectiles;
         InstalledFixtures.BindGame(game);
         game.Session.CreateGameplayRuntime(GameplayRuntimePurpose.SelectedGame);
         var runtime = game.Session.GameplayRuntime;
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
-        runtime.RoomLoader.InitializeStartingCeresRoom();runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.System.SetEvent(EventNumber.ZebesAwake);
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.Crocomire);
-        var boss = runtime.Enemies.CrocomireBehavior.Access.Crocomire;
-        var death = runtime.Enemies.CrocomireBehavior.Access.CrocomireDeath;
-        var samus = runtime.Player.IntroducedSamus;
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
+        runtime.RoomLoader.InitializeStartingCeresRoom();runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.System.SetEvent(StoryEvent.ZebesAwake);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.Crocomire);
+        var boss = runtime.Enemies.BossEncounters.Crocomire;
+        var death = boss?.Death;
+        var samus = runtime.Player.Samus;
         PlaceSamusInArena();
 
         void PlaceSamusInArena()
@@ -58,151 +54,131 @@ internal static class CrocomirePresentation1193Verification
             samus.Control.Unlock();
             runtime.Room.LoadedCamera.SetPosition(new Position16<RoomPixels>(512, 0));
         }
-        game.GameState = SuperMetroidGameState.MainGameplay;
-        AssertEqual(RoomMainCallback.CrocomireRoomShaking, runtime.Room.LoadedRoom.State.MainCallback,
+        game.Session.Enter(SuperMetroidGameState.MainGameplay);
+        AssertEqual(RoomMainBehavior.CrocomireRoomShaking, runtime.Room.LoadedRoom.State.MainBehavior,
             "Actual Crocomire room selects native shaking callback");
         if (!spikes)
         {
-            (boss ?? throw new InvalidOperationException("Verification requires boss.")).DeathSequenceIndex = CrocomireDeathPhase.RumbleHiddenWall;
-            boss.Body.Properties = boss.Body.Properties.Without(EnemyProperties.Invisible);
-            boss.RumbleTableOffset = 6;
+            global::SuperMetroid.Core.PrivateState.Set((boss ?? throw new InvalidOperationException("Verification requires boss.")), "DeathStage", CrocomireDeathStages.Only<CrocomireDeathStage.RumbleHiddenWall>());
+            boss.Body.Presence = boss.Body.Presence.Without(EnemyPresence.Hidden);
+            boss.RumbleOscillation = ListStep<CrocomireRumbleOscillation>.FirstOf(CrocomireRumbleDefinitions.Oscillations);
+            boss.RumbleTowardExtreme = true;
             (death ?? throw new InvalidOperationException("Verification requires death.")).RumbleYOffset = 0;
-            death.RumbleCooldown = NativeCountdown.Start(10);
-            death.RumbleDelta = 1;
+            death.RumbleRepeatsLeft = UpdateCountdown.For(10);
         }
         int[] sources = [0x879d84, 0x879e04, 0x879e84, 0x879e04, 0x879d84];
         int sourceIndex = 0;
-        ushort previousScroll = 0;
+        int previousScroll = 0;
         for (int frame = 0; frame < (spikes ? 34 : 6); frame++)
         {
-            var result = game.Step(0);
+            ArtworkAnimation spikeTiles = BlockAnimationFrames.Of(BlockAnimation.HorizontalSpikes);
+            ArtworkFrame? before = runtime.Room.LoadedScope.ArtworkFrames.TryShown(spikeTiles, out ArtworkFrame previous) ? previous : null;
+            game.Step(0);
             if (spikes)
             {
-                var uploads = runtime.VramWrites.Entries.Where(write => write.Destination.Encoded == 0x3d60).ToArray();
-                AssertEqual(frame % 8 == 0 ? 1 : 0, uploads.Length,
-                    $"Crocomire spikes queue one native frame at tick {frame}");
-                if (uploads.Length != 0)
+                AssertTrue(runtime.Room.LoadedScope.ArtworkFrames.TryShown(spikeTiles, out ArtworkFrame shown),
+                    $"Crocomire spikes show a frame from tick {frame}");
+                AssertEqual(frame % 8 == 0, before != shown, $"Crocomire spikes show their next frame only at tick {frame} of each eight");
+                if (frame % 8 == 0)
                 {
-                    AssertEqual(sources[sourceIndex++], uploads[0].SourceAddress, "Spikes follow 0/1/2/1/0 ping-pong sequence");
-                    AssertEqual(0x80, uploads[0].SizeInBytes, "Spikes transfer four 4bpp characters");
-                }
-                if (frame != 0)
-                {
-                    int displayedSource = sources[(frame - 1) / 8];
-                    AssertTrue(maps.RoomFxAnimatedTiles.TryResolve(displayedSource, 0x80, out var bytes),
-                        "Installed spike frame exists");
-                    for (int i = 0; i < bytes.Length; i++)
-                        AssertEqual(bytes.Span[i], runtime.Vram.ReadByte(0x3d60 * 2 + i), "NMI displays exact spike artwork bytes");
+                    AssertEqual(sources[sourceIndex++], AnimatedTileFrameArtwork.SourceOf(shown), "Spikes follow 0/1/2/1/0 ping-pong sequence");
+                    AssertTrue(InstalledFixtures.ImportOf(maps).BlockAnimationAtlas.TryResolve(AnimatedTileFrameArtwork.SourceOf(shown), 0x80, out _),
+                        "Installed spike frame of four 4bpp characters exists");
                 }
             }
             else
             {
-                ushort expected = unchecked((ushort)(runtime.BackgroundScroll.Layer1Position.Y +
-                    runtime.BackgroundScroll.Bg1Offset.Y + (death ?? throw new InvalidOperationException("Verification requires death.")).RumbleYOffset));
-                AssertEqual(expected, runtime.BackgroundScroll.Bg1Scroll.Y,
+                // The camera stands at the room's top, so the rumble's upward swing leaves a negative row (#2384).
+                int expected = runtime.BackgroundScroll.ForegroundPosition.Y +
+                    (death ?? throw new InvalidOperationException("Verification requires death.")).RumbleYOffset;
+                AssertEqual(expected, runtime.BackgroundScroll.ForegroundScroll.Y,
                     $"Comeback frame {frame} applies current enemy rumble to foreground scroll");
                 if (frame != 0)
                 {
-                    AssertEqual(previousScroll, runtime.Display.DisplayedGameplayPpu.Bg1Scroll.Y,
+                    AssertEqual(previousScroll, runtime.Display.DisplayedGameplayScrolls.ForegroundScroll.Y,
                         "Rumble becomes visible at the following accepted NMI");
-                    var layer = (OrdinaryGameplayRenderLayer)GameplayDisplayCapture.CaptureOrdinaryBase(runtime.PublishDisplayFrame()).Layers[0];
-                    AssertEqual(previousScroll, layer.Registers.Bg1Scroll.Y,
-                        "Production foreground composition receives the displayed rumble scroll");
+                    var layer = runtime.PublishDisplayFrame().OrdinaryBase.Room;
+                    // The view shows the foreground row below the displayed camera row at the screen's top (#1514).
+                    AssertEqual(RoomView.ShownRow(previousScroll), (int)layer.View.ForegroundScroll.Y,
+                        "Production foreground composition receives the displayed rumble scroll as a plain signed row");
                 }
                 previousScroll = expected;
             }
         }
         if (spikes)
         {
-            VerifyCrocomireSpikeCompatibility(runtime, maps.RoomFxAnimatedTiles);
+            VerifyCrocomireSpikeGraphRestoration(runtime);
             // A room load builds the room's spikes afresh, with their first frame pending.
-            runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.Crocomire);
+            runtime.LoadCartridgeRoomForDebug(RoomDefinitions.Crocomire);
             PlaceSamusInArena();
-            samus.Xray.SuspendedSubsystems = XraySuspendedSubsystems.AnimatedTiles;
+            PrivateState.Set(samus.Xray, "SuspendedSubsystems", XraySuspendedSubsystems.BlockAnimations);
             game.Step(0);
-            AssertEqual(false, runtime.VramWrites.Entries.Any(write => write.Destination.Encoded == 0x3d60),
+            ArtworkAnimation spikeTiles = BlockAnimationFrames.Of(BlockAnimation.HorizontalSpikes);
+            AssertEqual(false, runtime.Room.LoadedScope.ArtworkFrames.TryShown(spikeTiles, out _),
                 "X-ray's animation-disable word suspends spikes at the actual runtime seam");
-            samus.Xray.SuspendedSubsystems = XraySuspendedSubsystems.None;
+            PrivateState.Set(samus.Xray, "SuspendedSubsystems", XraySuspendedSubsystems.None);
             game.Step(0);
-            AssertEqual(0x879d84, runtime.VramWrites.Entries.Single(write => write.Destination.Encoded == 0x3d60).SourceAddress,
+            AssertTrue(runtime.Room.LoadedScope.ArtworkFrames.TryShown(spikeTiles, out ArtworkFrame resumed) &&
+                    resumed == BlockAnimationLoops.Frames(BlockAnimation.HorizontalSpikes)[0].Frame,
                 "Re-enabled spikes resume the pending first frame");
-            var unselected = new RoomSpikeAnimatedTilesState(null, null, AreaId.Norfair);
-            var clearedWrites = new VramWriteQueue();
-            unselected.Step(clearedWrites);
-            AssertEqual(0, clearedWrites.Entries.Count, "A room without selected spikes builds an empty spike owner");
+            var unselected = new RoomBlockAnimations(null, null);
+            var cleared = new ArtworkFrameSelections();
+            unselected.Step(areaBossDefeated: false, cleared);
+            AssertTrue(!cleared.TryShown(spikeTiles, out _), "A room without selected spikes builds an empty spike owner");
         }
         else
         {
             var scroll = runtime.BackgroundScroll;
-            scroll.Layer1Position = scroll.Layer1Position.WithY(100);
-            scroll.Bg1Offset = scroll.Bg1Offset.WithY(3);
-            scroll.CalculateScrollRegisters();
-            ushort bg2 = scroll.Bg2Scroll.Y;
+            scroll.ForegroundPosition = scroll.ForegroundPosition.WithY(100);
+            scroll.CalculateLayerScrolls();
+            short bg2 = scroll.BackgroundScroll.Y;
             (death ?? throw new InvalidOperationException("Verification requires death.")).RumbleYOffset = -4;
-            runtime.RoomMains.RunCrocomireComebackRoomMain(runtime.Room.LoadedScope);
-            AssertEqual((ushort)99, scroll.Bg1Scroll.Y, "Native rumble includes BG1's ordinary Y offset");
-            AssertEqual(bg2, scroll.Bg2Scroll.Y, "Hidden-wall rumble leaves BG2 unchanged");
-            AssertEqual((ushort)100, scroll.Layer1Position.Y, "Rumble does not move the camera or streaming origin");
-            (boss ?? throw new InvalidOperationException("Verification requires boss.")).Body.Properties = boss.Body.Properties.With(EnemyProperties.Invisible);
-            scroll.CalculateScrollRegisters();
-            runtime.RoomMains.RunCrocomireComebackRoomMain(runtime.Room.LoadedScope);
-            AssertEqual((ushort)103, scroll.Bg1Scroll.Y, "Invisible body suppresses the native room callback");
-            boss.Body.Properties = boss.Body.Properties.Without(EnemyProperties.Invisible);
-            boss.DeathSequenceIndex = CrocomireDeathPhase.BreakSpikeWall;
+            CrocomireRoomShakingMain.Rumble(boss ?? throw new InvalidOperationException("Verification requires boss."), runtime.BackgroundScroll);
+            AssertEqual(96, scroll.ForegroundScroll.Y, "The rumble shifts the foreground's view from the camera");
+            AssertEqual(bg2, scroll.BackgroundScroll.Y, "Hidden-wall rumble leaves BG2 unchanged");
+            AssertEqual((ushort)100, scroll.ForegroundPosition.Y, "Rumble does not move the camera or streaming origin");
+            // With the camera at the room's top, the rumble's upward swing takes the view above the room (#2384): the view's
+            // row is the plain sum, negative, and the frame shows the foreground's signed row with no wrap.
+            scroll.ForegroundPosition = scroll.ForegroundPosition.WithY(0);
+            scroll.CalculateLayerScrolls();
+            CrocomireRoomShakingMain.Rumble(boss, runtime.BackgroundScroll);
+            AssertEqual(-4, scroll.ForegroundScroll.Y, "The rumble above the room's top leaves a negative foreground view row");
+            runtime.FrameBoundary.PublishWhileLoading();
+            var risen = runtime.PublishDisplayFrame().OrdinaryBase.Room;
+            AssertEqual(RoomView.ShownRow(-4), (int)risen.View.ForegroundScroll.Y,
+                "The frame shows the risen view's signed row at the screen's top");
+            scroll.ForegroundPosition = scroll.ForegroundPosition.WithY(100);
+            boss.Body.Presence = boss.Body.Presence.With(EnemyPresence.Hidden);
+            scroll.CalculateLayerScrolls();
+            CrocomireRoomShakingMain.Rumble(boss, runtime.BackgroundScroll);
+            AssertEqual(100, scroll.ForegroundScroll.Y, "Invisible body suppresses the native room callback");
+            boss.Body.Presence = boss.Body.Presence.Without(EnemyPresence.Hidden);
+            global::SuperMetroid.Core.PrivateState.Set(boss, "DeathStage", CrocomireDeathStages.Only<CrocomireDeathStage.BreakSpikeWall>());
             death.RumbleYOffset = 0x8080;
-            scroll.CalculateScrollRegisters();
-            runtime.RoomMains.RunCrocomireComebackRoomMain(runtime.Room.LoadedScope);
-            AssertEqual((ushort)103, scroll.Bg1Scroll.Y, "Leaving phase 40 restores ordinary scroll and excludes the terminator word");
+            scroll.CalculateLayerScrolls();
+            CrocomireRoomShakingMain.Rumble(boss, runtime.BackgroundScroll);
+            AssertEqual(100, scroll.ForegroundScroll.Y, "Leaving phase 40 restores ordinary scroll and excludes the terminator word");
         }
         Console.WriteLine(spikes ? "Crocomire spike cadence and NMI artwork verified." : "Crocomire comeback scroll and NMI ordering verified.");
         return 0;
     }
 
-    /// <summary>Checks that a pre-spike PNG inherits every new stock spike tile byte-for-byte from the cartridge.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for the bank-$87 spike tile sources a legacy room-FX PNG inherits")]
-    private static void AssertInheritedSpikeArtworkMatchesCartridge(ISnesAddressSpace rom, RoomFxAnimatedTileAtlas migrated)
+    /// <summary>Checks that the debugger graph restores the room's animated spike cadence.</summary>
+    private static void VerifyCrocomireSpikeGraphRestoration(SuperMetroidRuntime runtime)
     {
-        foreach (int source in new[] { 0x879d84, 0x879e04, 0x879e84 })
-        {
-            AssertTrue(migrated.TryResolve(source, 0x80, out var bytes), "Legacy PNG inherits new stock spike art");
-            for (int i = 0; i < bytes.Length; i++)
-                AssertEqual(rom.ReadCartridgeByte(source + i), bytes.Span[i], "Inherited spike bytes match the pinned cartridge");
-        }
-    }
-
-    /// <summary>Checks legacy PNG inheritance and debugger graph restoration for the room's animated spike tiles.</summary>
-    private static void VerifyCrocomireSpikeCompatibility(SuperMetroidRuntime runtime,
-        RoomFxAnimatedTileAtlas stock)
-    {
-        var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        using var png = new MemoryStream(RoomFxAnimatedTileAtlasExtractor.Extract(rom));
-        var image = IndexedPng.Read(png, new(RoomFxAnimatedTileAtlasFormat.Width, 8));
-        int oldWidth = RoomFxAnimatedTileAtlasFormat.PreSpikesWidth;
-        var pixels = new byte[oldWidth * 8];
-        for (int row = 0; row < 8; row++)
-            image.Pixels.AsSpan(row * image.Size.X, oldWidth).CopyTo(pixels.AsSpan(row * oldWidth));
-        pixels[0] ^= 1;
-        using var legacyPng = new MemoryStream();
-        IndexedPng.Write(legacyPng, new(checked((ushort)oldWidth), 8), pixels, SnesGraphics.DiagnosticPalette(4));
-        legacyPng.Position = 0;
-        var migrated = RoomFxAnimatedTileAtlas.Load(legacyPng, stock);
-        int oldSource = RoomFxAnimatedTileArtworkDefinitions.MaridiaSandCeilingFirstSource;
-        AssertTrue(stock.TryResolve(oldSource, 0x40, out var original) &&
-            migrated.TryResolve(oldSource, 0x40, out var edited) && !original.Span.SequenceEqual(edited.Span),
-            "Pre-spike PNG retains the user's existing edited prefix");
-        AssertInheritedSpikeArtworkMatchesCartridge(rom, migrated);
-
         using var graph = new MemoryStream();
-        DebuggerObjectGraphSerializer.Serialize(graph, runtime.RoomSpikes);
+        DebuggerObjectGraphSerializer.Serialize(graph, runtime.BlockAnimations);
         graph.Position = 0;
-        var restored = DebuggerObjectGraphSerializer.Deserialize<RoomSpikeAnimatedTilesState>(graph);
+        var restored = DebuggerObjectGraphSerializer.Deserialize<RoomBlockAnimations>(graph);
+        var expected = new ArtworkFrameSelections();
+        var actual = new ArtworkFrameSelections();
         for (int tick = 0; tick < 8; tick++)
         {
-            var expected = new VramWriteQueue();
-            var actual = new VramWriteQueue();
-            runtime.RoomSpikes.Step(expected);
-            restored.Step(actual);
-            AssertTrue(expected.Entries.SequenceEqual(actual.Entries), "Current debugger graph retains exact spike cadence");
+            runtime.BlockAnimations.Step(areaBossDefeated: false, expected);
+            restored.Step(areaBossDefeated: false, actual);
+            ArtworkAnimation spikeAnimation = BlockAnimationFrames.Of(BlockAnimation.HorizontalSpikes);
+            AssertTrue(expected.TryShown(spikeAnimation, out ArtworkFrame expectedFrame) == actual.TryShown(spikeAnimation, out ArtworkFrame actualFrame) &&
+                expectedFrame == actualFrame, "Current debugger graph retains exact spike cadence");
         }
         // Debugger states are build-pinned (#1270); an older graph without spike state is rejected, not migrated.
     }

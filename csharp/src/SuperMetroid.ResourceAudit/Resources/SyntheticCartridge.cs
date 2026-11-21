@@ -1,5 +1,4 @@
 using SuperMetroid.Core;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.AssetExtraction.Cartridge;
 
 namespace SuperMetroid.ResourceAudit.Resources;
@@ -10,7 +9,6 @@ namespace SuperMetroid.ResourceAudit.Resources;
 /// configured exception, so an importer or audit proves exactly which cartridge bytes it consumes.
 /// Every served read is logged in order; writes are rejected.
 /// </summary>
-[CpuBusBoundary("exact bus test: constructed cartridge serving only declared bytes")]
 internal sealed class SyntheticCartridge : ISnesAddressSpace, IImportCartridgeSource
 {
     /// <summary>Explicit CPU-address bytes that take precedence over declared zero ranges.</summary>
@@ -34,7 +32,7 @@ internal sealed class SyntheticCartridge : ISnesAddressSpace, IImportCartridgeSo
     internal void SetWord(int address, int value)
     {
         SetByte(address, unchecked((byte)value));
-        SetByte(address + 1, SnesLittleEndian.HighByte(unchecked((ushort)value)));
+        SetByte(address + 1, LittleEndianBytes.HighByte(unchecked((ushort)value)));
     }
 
     /// <summary>Declares the <paramref name="count"/> bytes from <paramref name="start"/> readable as zero.</summary>

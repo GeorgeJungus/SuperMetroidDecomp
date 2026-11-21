@@ -1,79 +1,49 @@
-using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Bosses;
+using SuperMetroid.TestSupport.MovieReplay;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Bosses.MotherBrain;
-using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
 using SuperMetroid.Core.Rooms.Artwork;
 using SuperMetroid.AssetExtraction.Areas.Escape;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Enemies;
+using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.AssetExtraction.Video;
+
 namespace SuperMetroid.Verification.Bosses.MotherBrain;
-using SuperMetroid.Verification.Harness;
 using SuperMetroid.TestSupport.VerificationOracles;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.World;
 using SuperMetroid.Core.Escape.Artwork;
-using SuperMetroid.Core.Escape;
+using SuperMetroid.AssetExtraction.Rooms.Artwork;
 
-/// <summary>Checks installed Mother Brain sprite transfers, native leg records and the mutable corpse WRAM source.</summary>
+using SuperMetroid.AssetExtraction.Bosses.MotherBrain.Artwork;
+using SuperMetroid.Verification.Harness;
+/// <summary>Checks installed Mother Brain sprite pages, the native leg-loading records and the looks that copy them.</summary>
 internal static class MotherBrainSpecialSpriteArtworkVerification
 {
-    /// <summary>
-    /// Plants a distinct cartridge byte at the bank-$A0 alias of the corpse tile source so a
-    /// transfer that wrongly read cartridge data instead of mutable WRAM would be observable.
-    /// </summary>
-    [CpuBusBoundary("exact bus test: synthetic cartridge sentinel for the Mother Brain corpse tile transfer source")]
-    private static void SeedMotherBrainCorpseCartridgeSentinel(TestAddressSpace source) =>
-        source.WriteBytes(0xa0c000, [0x6b]);
-
-    /// <summary>Distinguishes the corpse's mutable WRAM graphics buffer from its cartridge-bank alias at the transfer boundary.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native VRAM words")]
-    internal static void VerifyMotherBrainSpriteTransferSources()
-    {
-        var source = new TestAddressSpace();
-        SeedMotherBrainCorpseCartridgeSentinel(source);
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        StagingByteView corpseTiles = enemies.Room.Staging.MotherBrainCorpseTiles;
-        corpseTiles[0] = 0x5a;
-        SnesVram ObjVram() => ObjCharacterVramImage.Of(enemies.Room.Session.ObjCharacters,
-            new EnemyTileTransfers(new InstalledEnemyArtwork(enemies.TileArtwork ?? InstalledFixtures.EnemyTiles, enemies.BossArtwork ?? InstalledFixtures.BossArtwork, enemies.AreaArtwork ?? InstalledFixtures.AreaArtwork)));
-
-        enemies.MotherBrainEncounter.ApplyMotherBrainRainbowTileTransfer(new MotherBrainSpriteTileTransferRequest(0, 1,
-            MotherBrainCorpseRottingStateConstants.GraphicsBufferAddress, 0x7000));
-        AssertEqual((byte)0x5a, ObjVram().ReadByte(0x7000 * 2),
-            "Mother Brain corpse tile transfer reads the mutable corpse staging");
-        // #549 removed the cartridge fallback: an unbound cartridge source is refused.
-        AssertThrows<InvalidDataException>(() => enemies.MotherBrainEncounter.ApplyMotherBrainRainbowTileTransfer(new MotherBrainSpriteTileTransferRequest(0, 1, 0xa0c000, 0x7001)),
-            "Mother Brain refuses a cartridge-source transfer with no installed artwork binding");
-    }
-
     /// <summary>Compares installed legs, Baby, attack and exploded-door sheets with native records and guarded VRAM uploads.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native VRAM words")]
-    [CpuBusBoundary("exact bus test: retail ROM oracle for the Mother Brain special sprite sheets and Baby tile records")]
-    internal static void VerifyInstalledMotherBrainSpecialSpriteArtwork(
-        string directory, InstalledEnemyArtwork stock)
+    internal static void VerifyInstalledMotherBrainSpecialSpriteArtwork(ImportEnemyArtwork stock)
     {
         MotherBrainSpecialSpriteArtworkCatalog installed =
             stock.Bosses.MotherBrainSpecialSprites ?? throw new InvalidDataException(
                 "Extracted Mother Brain special sprite PNGs were not bound.");
         var rom = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc");
         foreach (MotherBrainSpecialSpriteSheetDefinition sheet in
-                 MotherBrainSpecialSpriteArtworkDefinitions.All)
+                 MotherBrainSpecialSpriteSheetDefinitions.All)
         {
             byte[] native = RomDataReader.ReadFixedBank(rom,
-                sheet.SourceAddress, sheet.ByteCount);
-            AssertTrue(installed.Get(sheet.SourceAddress).Transfer.Span.SequenceEqual(native),
+                MotherBrainSourceDefinitions.SpecialSprites.Sources[sheet.Sheet], sheet.ByteCount);
+            AssertTrue(installed.Get(sheet.Sheet).Characters.Span.SequenceEqual(native),
                 $"installed {sheet.FileName} preserves native characters");
-            SnesVram installedVram = TransferMotherBrainSpecialPages(stock,
+            SnesVram installedVram = ShowMotherBrainSpecialPages(stock,
                 sheet);
             SnesVram cartridgeVram = ReferenceMotherBrainSpecialPages(
                 SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc"), sheet);
             for (int page = 0; page < sheet.PageCount; page++)
             {
                 int sourceOffset = page * MotherBrainSpecialSpriteSheetDefinition.PageByteCount;
-                int destinationOffset = (sheet.FirstDestinationWord +
-                    page * MotherBrainSpecialSpriteSheetDefinition.DestinationWordStride) * 2;
+                int destinationOffset = ShownByte(MotherBrainSpecialSprites.PageFirstCharacter(sheet, page));
                 int count = MotherBrainSpecialSpriteSheetDefinition.PageByteCount;
                 AssertTrue(installedVram.Bytes.Slice(destinationOffset, count)
                     .SequenceEqual(native.AsSpan(sourceOffset, count)),
@@ -82,249 +52,166 @@ internal static class MotherBrainSpecialSpriteArtworkVerification
                     .SequenceEqual(cartridgeVram.Bytes.Slice(destinationOffset, count)),
                     $"installed {sheet.FileName} page {page} matches the independent cartridge transfer");
             }
-
-            string filePath = Path.Combine(directory, sheet.FileName);
-            int tileCount = RoomCharacterAtlasFormat.ValidateTileCount(sheet.ByteCount);
-            int columns = Math.Min(RoomCharacterAtlasFormat.TileColumns, tileCount);
-            int rows = (tileCount + columns - 1) / columns;
-            using var input = new MemoryStream(File.ReadAllBytes(filePath));
-            IndexedPngImage image = IndexedPng.Read(input, new(checked((ushort)(columns * 8)), checked((ushort)(rows * 8))));
-            image.Pixels[0] ^= 1;
-            string overrideDirectory = Path.Combine(directory,
-                "mother-brain-special-" + sheet.SourceAddress.ToString("X6"));
-            Directory.CreateDirectory(overrideDirectory);
-            string overridePath = Path.Combine(overrideDirectory, sheet.FileName);
-            using (var output = File.Create(overridePath))
-                IndexedPng.Write(output, new(image.Size.X, image.Size.Y), image.Pixels, image.Palette);
-            InstalledEnemyArtwork edited = EnemyTileArtworkFiles.Load(directory, overrideDirectory);
-            SnesVram editedVram = TransferMotherBrainSpecialPages(edited,
-                sheet);
-            int firstDestination = sheet.FirstDestinationWord * 2;
-            AssertEqual((byte)(installedVram.ReadByte(firstDestination) ^ 0x80),
-                editedVram.ReadByte(firstDestination),
-                $"{sheet.FileName} PNG edit changes live OBJ VRAM");
-            AssertTrue(installedVram.Bytes.Slice(firstDestination + 1,
-                    MotherBrainSpecialSpriteSheetDefinition.PageByteCount - 1)
-                .SequenceEqual(editedVram.Bytes.Slice(firstDestination + 1,
-                    MotherBrainSpecialSpriteSheetDefinition.PageByteCount - 1)),
-                $"{sheet.FileName} edit leaves neighboring bytes unchanged");
-            RoomCharacterAtlas reloaded = (EnemyTileArtworkFiles.Load(directory, overrideDirectory)
-                .Bosses.MotherBrainSpecialSprites ?? throw new InvalidOperationException("Verification requires EnemyTileArtworkFiles.Load(directory, overrideDirectory) .MotherBrainSpecialSprites.")).Get(sheet.SourceAddress);
-            AssertTrue(reloaded.Transfer.Span.SequenceEqual(
-                    (edited.Bosses.MotherBrainSpecialSprites ?? throw new InvalidOperationException("Verification requires edited.MotherBrainSpecialSprites.")).Get(sheet.SourceAddress).Transfer.Span),
-                $"{sheet.FileName} override survives catalog reload");
-
-            File.WriteAllBytes(overridePath, [0]);
-            AssertThrows<InvalidDataException>(
-                () => EnemyTileArtworkFiles.Load(directory, overrideDirectory),
-                $"malformed {sheet.FileName} override fails explicitly");
         }
 
         // Unlike the other two lists, Baby loading reads its four native records
         // from $A9:8FE5. Check every compiled sheet coordinate against that list.
         MotherBrainSpecialSpriteSheetDefinition baby =
-            MotherBrainSpecialSpriteArtworkDefinitions.BabyMetroid;
+            MotherBrainSpecialSpriteSheetDefinitions.BabyMetroid;
         for (int page = 0; page < baby.PageCount; page++)
         {
-            int record = MotherBrainTileTransferDefinitions.BabyTileList +
-                page * MotherBrainTileTransferDefinitions.RecordSize;
+            int record = MotherBrainBabyPageListConstants.BabyTileList +
+                page * MotherBrainBabyPageListConstants.RecordSize;
             AssertEqual(MotherBrainSpecialSpriteSheetDefinition.PageByteCount,
-                RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(rom), record),
+                RomDataReader.ReadWordFixedBank(rom, record),
                 $"Baby tile record {page} size");
             uint source = (uint)(int)new SnesAddress(rom.ReadCartridgeByte(record + 4),
-                RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(rom), record + 2));
-            AssertEqual((uint)(baby.SourceAddress +
+                RomDataReader.ReadWordFixedBank(rom, record + 2));
+            AssertEqual((uint)(MotherBrainSourceDefinitions.SpecialSprites.Sources[baby.Sheet] +
                 page * MotherBrainSpecialSpriteSheetDefinition.PageByteCount), source,
                 $"Baby tile record {page} source");
-            AssertEqual((ushort)(baby.FirstDestinationWord +
-                page * MotherBrainSpecialSpriteSheetDefinition.DestinationWordStride),
-                RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(rom), record + 5),
-                $"Baby tile record {page} destination");
-            AssertEqual(new MotherBrainSpriteTileTransferRequest(
-                    (ushort)page,
-                    RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(rom), record),
-                    source,
-                    RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(rom), record + 5)),
-                MotherBrainTileTransferDefinitions.BabyTileTransfer(page),
-                $"compiled Baby tile transfer {page} matches the source record");
+            AssertEqual(ShownByte(MotherBrainSpecialSprites.PageFirstCharacter(baby, page)),
+                RomDataReader.ReadWordFixedBank(rom, record + 5) * 2,
+                $"Baby page {page} shows where the cartridge's record places it");
+            EncounterArtworkUpload shown = EncounterLookUploads.Steps(ComposedEncounter.MotherBrain, new EnemyTileTransfers(stock, timer: InstalledFixtures.ImportMaps.EscapeTimerTiles))
+                .CopiesOf(EncounterLookUploads.MotherBrainBabyLook)[page];
+            AssertEqual(ShownByte(MotherBrainSpecialSprites.PageFirstCharacter(baby, page)) - ObjectCharactersByte, shown.FirstByte,
+                $"the Baby's look copies page {page} at its record's characters");
+            AssertEqual(RomDataReader.ReadWordFixedBank(rom, record), shown.Characters.Length,
+                $"the Baby's look copies page {page}'s record's bytes");
         }
-        AssertThrows<ArgumentOutOfRangeException>(
-            () => MotherBrainTileTransferDefinitions.BabyTileTransfer(baby.PageCount),
-            "compiled Baby tile transfer rejects a record past the terminator");
-        Suite(nameof(VerifyMotherBrainLegTileTransfers), () => VerifyMotherBrainLegTileTransfers(stock, rom));
-        Suite(nameof(VerifyMotherBrainInstalledTransferBoundary), () => VerifyMotherBrainInstalledTransferBoundary(stock, rom));
+        Suite(nameof(VerifyMotherBrainLegLoadPages), () => VerifyMotherBrainLegLoadPages(stock, rom));
+        Suite(nameof(VerifyMotherBrainEscapeTimerPages), () => VerifyMotherBrainEscapeTimerPages(stock, rom));
         Console.WriteLine(
-            "  Mother Brain special sprites: legs, Baby, attack and exploded-door pages match cartridge records, guarded live uploads, PNG edits, reload, invalid override and strict installed-source boundary pass.");
+            "  Mother Brain special sprites: legs, Baby, attack and exploded-door pages match cartridge records, guarded live uploads and strict installed-source boundary pass.");
     }
 
-    /// <summary>Checks every compiled leg transfer request and produced VRAM bytes against the native list, including termination and pointer alignment.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native VRAM words")]
-    [CpuBusBoundary("exact bus test: retail ROM oracle for the Mother Brain leg tile-transfer records and pixels")]
-    private static void VerifyMotherBrainLegTileTransfers(
-        InstalledEnemyArtwork stock, SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace rom)
+    /// <summary>
+    /// Checks every page her standing body's looks copy, her legs' then her attacks', against the native leg-loading list:
+    /// where each lands, its bytes and the produced characters; and that the wait before her pause before rising lasts one
+    /// update a record, as the cartridge copied one record an update, its last update starting the pause (#1538, #2469).
+    /// </summary>
+    private static void VerifyMotherBrainLegLoadPages(
+        ImportEnemyArtwork stock, SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace rom)
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = stock.Enemies, BossArtwork = stock.Bosses, AreaArtwork = stock.Areas };
-        SnesVram ObjVram() => ObjCharacterVramImage.Of(enemies.Room.Session.ObjCharacters,
-            new EnemyTileTransfers(new InstalledEnemyArtwork(enemies.TileArtwork ?? InstalledFixtures.EnemyTiles, enemies.BossArtwork ?? InstalledFixtures.BossArtwork, enemies.AreaArtwork ?? InstalledFixtures.AreaArtwork)));
-        var state = new MotherBrainEnemyState(enemies.SlotTable.Slots[0]);
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(stock.Enemies), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, installedBosses: stock.Bosses);
+        var resolver = new EnemyTileTransfers(new ImportEnemyArtwork(stock.Enemies, stock.Bosses, InstalledFixtures.AreaArtwork), timer: InstalledFixtures.ImportMaps.EscapeTimerTiles);
+        EncounterArtworkUpload[] standing = [.. new[] { EncounterLookUploads.MotherBrainLegsLook, EncounterLookUploads.MotherBrainAttackLook }
+            .SelectMany(EncounterLookUploads.Steps(ComposedEncounter.MotherBrain, resolver).CopiesOf)];
+        AssertEqual(MotherBrainLegLoadListConstants.RecordCount, standing.Length, "her standing body's looks copy one page a leg-loading record");
+        AssertEqual(MotherBrainLegLoadListConstants.RecordCount, MotherBrainWaitDefinitions.BeforePauseUpdates,
+            "the wait before her pause lasts one update a leg-loading record");
+        SnesVram ObjVram(int copied) => ObjCharacterVramImage.Of(EncounterArtworkPlacements.Of(standing.Take(copied)), resolver);
+        var state = new MotherBrainEnemyState(global::SuperMetroid.Core.Enemies.RoomEnemyPlaceOccupantAccess.BoundFor(enemies.Places.InUpdateOrder[0], global::SuperMetroid.Core.Enemies.EnemyDefinitionId.MotherBrainBody), enemies.Places.InUpdateOrder[1], new MotherBrainWalkCounter(), new MotherBrainBurstCycle(), new MotherBrainBrainAnimation(), RoomWarningFixtures.Zebes());
 
-        for (int page = 0; page < MotherBrainLegTileTransferDefinitions.PageCount; page++)
+        // The rise starts the floor's clip and the wait before her pause once its preparation runs out.
+        state.AscentPhase = MotherBrainAscentPhase.PrepareForRising;
+        state.PhaseTimer.LastFor(1);
+        for (int page = 0; page < MotherBrainLegLoadListConstants.RecordCount; page++)
         {
-            int record = MotherBrainLegTileTransferDefinitions.NativeListAddress +
-                page * MotherBrainLegTileTransferDefinitionsConstants.RecordByteCount;
-            MotherBrainSpriteTileTransferRequest compiled =
-                MotherBrainLegTileTransferDefinitions.Get(page);
-            AssertEqual(compiled.Size, RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(rom), record),
-                $"Mother Brain leg transfer {page} size");
-            uint nativeSource = (uint)(int)new SnesAddress(rom.ReadCartridgeByte(record + 4),
-                RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(rom), record + 2));
-            AssertEqual(compiled.SourceAddress, nativeSource,
-                $"Mother Brain leg transfer {page} source");
-            AssertEqual(compiled.VramDestination,
-                RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(rom), record + 5),
-                $"Mother Brain leg transfer {page} destination");
+            int record = MotherBrainLegLoadListConstants.NativeListAddress +
+                page * MotherBrainLegLoadListConstants.RecordByteCount;
+            int nativeSize = RomDataReader.ReadWordFixedBank(rom, record);
+            int nativeSource = (int)new SnesAddress(rom.ReadCartridgeByte(record + 4),
+                RomDataReader.ReadWordFixedBank(rom, record + 2));
+            int nativeDestination = RomDataReader.ReadWordFixedBank(rom, record + 5);
 
-            bool completed = enemies.MotherBrainBehavior.Ascent.ProcessMotherBrainSpriteTileTransfer(state);
-            AssertEqual(page + 1 == MotherBrainLegTileTransferDefinitions.PageCount,
-                completed, $"Mother Brain leg transfer {page} completion frame");
-            AssertEqual(completed ? 0 : page + 1, state.NextLegTilePage,
-                $"Mother Brain leg transfer {page} next page, back to the first after the last");
-            byte[] nativePixels = RomDataReader.ReadFixedBank(rom,
-                checked((int)nativeSource), compiled.Size);
-            AssertTrue(ObjVram().Bytes.Slice(compiled.VramDestination * 2, compiled.Size)
+            if (page == 0)
+                MotherBrainAscent.PrepareMotherBrainForRising(state);
+            else
+                MotherBrainAscent.WaitBeforeMotherBrainAscentPause(state);
+            bool last = page + 1 == MotherBrainLegLoadListConstants.RecordCount;
+            AssertEqual(last ? MotherBrainAscentPhase.ContinuePausing : MotherBrainAscentPhase.WaitBeforePause, state.AscentPhase,
+                $"the wait before her pause runs on update {page} and ends on the record list's last");
+            int nativeTableByte = nativeDestination * 2 - ObjectCharactersByte;
+            EncounterArtworkUpload shown = standing[page];
+            AssertEqual(nativeTableByte, shown.FirstByte,
+                $"Mother Brain leg-loading page {page} lands where the cartridge's record places it");
+            AssertEqual(nativeSize, shown.Characters.Length, $"Mother Brain leg-loading page {page} copies its record's bytes");
+            byte[] nativePixels = RomDataReader.ReadFixedBank(rom, nativeSource, nativeSize);
+            AssertTrue(ObjVram(page + 1).Bytes.Slice(nativeDestination * 2, nativeSize)
                 .SequenceEqual(nativePixels),
-                $"Mother Brain leg transfer {page} VRAM bytes match cartridge");
+                $"Mother Brain leg-loading page {page} characters match cartridge");
         }
-        int terminator = MotherBrainLegTileTransferDefinitions.NativeListAddress +
-            MotherBrainLegTileTransferDefinitions.PageCount *
-            MotherBrainLegTileTransferDefinitionsConstants.RecordByteCount;
-        AssertEqual((ushort)0, RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(rom), terminator),
-            "Mother Brain leg transfer page eleven is followed by native zero terminator");
+        int terminator = MotherBrainLegLoadListConstants.NativeListAddress +
+            MotherBrainLegLoadListConstants.RecordCount *
+            MotherBrainLegLoadListConstants.RecordByteCount;
+        AssertEqual((ushort)0, RomDataReader.ReadWordFixedBank(rom, terminator),
+            "Mother Brain leg-loading page eleven is followed by native zero terminator");
 
-        AssertThrows<ArgumentOutOfRangeException>(
-            () => state.NextLegTilePage = MotherBrainLegTileTransferDefinitions.PageCount,
-            "Mother Brain has no leg-artwork page past the twelfth");
+        // The pause's first update is the wait's last, so it has taken its first step of the updates it lasts.
+        AssertEqual(MotherBrainWaitDefinitions.StandingBodyPauseUpdates - 2, state.PhaseTimer.CartridgeCount,
+            "the pause before she rises takes its first step on the wait's last update");
         AssertThrows<InvalidDataException>(
-            () => NativeSnapshotImportMotherBrainVerification.DecodeLegTilePage(unchecked(
-                MotherBrainLegTileTransferDefinitionsConstants.NativeListPointer + 1)),
-            "a misaligned snapshot leg-transfer pointer is rejected at the import");
+            () => NativeSnapshotMotherBrainImport.DecodeLegTilePage(unchecked(
+                MotherBrainLegLoadListConstants.NativeListPointer + 1)),
+            "a misaligned snapshot leg-loading pointer is rejected at the import");
     }
 
-    /// <summary>Requires installed escape-timer sheets for cartridge-backed requests while retaining live corpse-WRAM transfers.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native VRAM words")]
-    private static void VerifyMotherBrainInstalledTransferBoundary(
-        InstalledEnemyArtwork stock, SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace rom)
+    /// <summary>Copies both escape-timer digit pages her escape timer's look copies and compares the characters with the cartridge's pages.</summary>
+    private static void VerifyMotherBrainEscapeTimerPages(
+        ImportEnemyArtwork stock, SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace rom)
     {
-        EscapeTimerTileAtlas timer = EscapeTimerTileAtlas.Load(new MemoryStream(EscapeTimerTileAtlasExtractor.Extract(rom)));
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance)
-        {
-            TileArtwork = stock.Enemies, BossArtwork = stock.Bosses, AreaArtwork = stock.Areas,
-            BossArtworkBinding = { EscapeTimerArtwork = timer },
-        };
-        SnesVram ObjVram() => ObjCharacterVramImage.Of(enemies.Room.Session.ObjCharacters, new EnemyTileTransfers(stock, timer: timer));
+        EscapeTimerCharacters timer = EscapeTimerCharacters.Read(new MemoryStream(EscapeTimerTileAtlasExtractor.Extract(rom)));
+        var resolver = new EnemyTileTransfers(stock, timer: timer);
+        IReadOnlyList<EncounterArtworkUpload> copies = EncounterLookUploads.Steps(ComposedEncounter.MotherBrain, resolver)
+            .CopiesOf(EncounterLookUploads.MotherBrainEscapeTimerLook);
+        SnesVram ObjVram(int copied) => ObjCharacterVramImage.Of(EncounterArtworkPlacements.Of(copies.Take(copied)), resolver);
 
-        MotherBrainSpriteTileTransferRequest[] timerRequests =
-        [
-            new(0, EscapeTimerTileAtlasFormat.FirstByteCount,
-                EscapeTimerTileRomData.FirstSourceAddress,
-                EscapeTimerTileAtlasFormat.FirstDestinationWord),
-            new(1, EscapeTimerTileAtlasFormat.SecondByteCount,
-                EscapeTimerTileRomData.SecondSourceAddress,
-                EscapeTimerTileAtlasFormat.SecondDestinationWord),
-        ];
-        foreach (MotherBrainSpriteTileTransferRequest request in timerRequests)
+        EscapeTimerTilePage[] pages = Enum.GetValues<EscapeTimerTilePage>();
+        AssertEqual(pages.Length, copies.Count, "her escape timer's look copies both timer pages");
+        for (int page = 0; page < pages.Length; page++)
         {
-            enemies.MotherBrainEncounter.ApplyMotherBrainRainbowTileTransfer(request);
-            byte[] native = ReadNativeMotherBrainTransferSource(rom, request);
-            AssertTrue(ObjVram().Bytes.Slice(request.VramDestination * 2, request.Size)
+            byte[] native = ReadNativeMotherBrainPageSource(rom, EscapeTimerTilePagesConstants.SourceAddressOf(pages[page]), EscapeTimerTilePageTransfers.ByteCountOf(pages[page]));
+            AssertTrue(ObjVram(page + 1).Bytes.Slice(EscapeNativePageWords.Of(EscapeTimerTilePageTransfers.FirstCharacterOf(pages[page])) * 2, native.Length)
                 .SequenceEqual(native),
                 "installed Mother Brain timer page matches cartridge without visual ROM reads");
         }
-
-        enemies.BossArtworkBinding.EscapeTimerArtwork = null;
-        AssertMotherBrainInstalledTransferRejected(enemies, timerRequests[0],
-            "missing installed timer art does not fall back to ROM");
-        AssertMotherBrainInstalledTransferRejected(enemies,
-            timerRequests[0] with { Size = 1 },
-            "malformed installed timer record does not fall back to ROM");
-        AssertMotherBrainInstalledTransferRejected(enemies,
-            new MotherBrainSpriteTileTransferRequest(0, 1, 0xa0c000, 0x7000),
-            "uncatalogued cartridge source does not fall back to ROM");
-
-        StagingByteView corpseTiles = enemies.Room.Staging.MotherBrainCorpseTiles;
-        corpseTiles[0] = 0x5a;
-        enemies.MotherBrainEncounter.ApplyMotherBrainRainbowTileTransfer(new MotherBrainSpriteTileTransferRequest(0, 1,
-                MotherBrainCorpseRottingStateConstants.GraphicsBufferAddress, 0x7000));
-        AssertEqual((byte)0x5a, ObjVram().ReadByte(0x7000 * 2),
-            "installed Mother Brain still copies the mutable corpse staging to VRAM");
     }
 
-    /// <summary>Reads source bytes from retail data for independent VRAM transfer comparison.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for a Mother Brain sprite tile-transfer source")]
-    private static byte[] ReadNativeMotherBrainTransferSource(
-        CartridgeImportAddressSpace rom, MotherBrainSpriteTileTransferRequest request) =>
-        RomDataReader.ReadFixedBank(rom, checked((int)request.SourceAddress), request.Size);
+    /// <summary>Reads source bytes from retail data for independent comparison with a shown page.</summary>
+    private static byte[] ReadNativeMotherBrainPageSource(
+        CartridgeImportAddressSpace rom, int sourceAddress, int byteCount) =>
+        RomDataReader.ReadFixedBank(rom, sourceAddress, byteCount);
 
-    /// <summary>Requires missing, malformed or uncatalogued artwork requests to fail without a ROM fallback.</summary>
-    private static void AssertMotherBrainInstalledTransferRejected(
-        RoomEnemySystem enemies, MotherBrainSpriteTileTransferRequest request, string label)
-    {
-        try
-        {
-            enemies.MotherBrainEncounter.ApplyMotherBrainRainbowTileTransfer(request);
-        }
-        catch (InvalidDataException)
-        {
-            return;
-        }
-        throw new InvalidOperationException($"Expected InvalidDataException: {label}.");
-    }
+    /// <summary>The OBJ character table's first byte in the VRAM image the oracle compares.</summary>
+    private static int ObjectCharactersByte => GameplayVramLayoutConstants.ObjectCharacters.Offset * 2;
+
+    /// <summary>The VRAM image byte sprite character <paramref name="character"/> begins at.</summary>
+    private static int ShownByte(int character) => ObjectCharactersByte + character * RoomCharacterAtlasFormat.BytesPerTile;
 
     /// <summary>Copies each native sheet page directly from retail data into its authored VRAM destination for the oracle.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native VRAM words")]
-    [CpuBusBoundary("exact bus test: retail ROM oracle: independent cartridge transfer of a Mother Brain special sprite sheet")]
     private static SnesVram ReferenceMotherBrainSpecialPages(
         ISnesAddressSpace bus, MotherBrainSpecialSpriteSheetDefinition sheet)
     {
         var vram = new SnesVram();
         for (int page = 0; page < sheet.PageCount; page++)
         {
-            byte[] bytes = RomDataReader.ReadFixedBank(CartridgeImportSource.Require(bus),
-                sheet.SourceAddress + page * MotherBrainSpecialSpriteSheetDefinition.PageByteCount,
+            byte[] bytes = RomDataReader.ReadFixedBank(bus,
+                MotherBrainSourceDefinitions.SpecialSprites.Sources[sheet.Sheet] + page * MotherBrainSpecialSpriteSheetDefinition.PageByteCount,
                 MotherBrainSpecialSpriteSheetDefinition.PageByteCount);
-            int destination = (sheet.FirstDestinationWord +
-                page * MotherBrainSpecialSpriteSheetDefinition.DestinationWordStride) * 2;
+            int destination = ShownByte(MotherBrainSpecialSprites.PageFirstCharacter(sheet, page));
             vram.LoadBytes(destination, bytes);
         }
         return vram;
     }
-    /// <summary>Runs the same sheet-page requests through the installed artwork and production enemy transfer path.</summary>
-    private static SnesVram TransferMotherBrainSpecialPages(
-        InstalledEnemyArtwork artwork, MotherBrainSpecialSpriteSheetDefinition sheet)
+    /// <summary>Copies every page of <paramref name="sheet"/> her first look that copies it copies, through the installed artwork (#1538).</summary>
+    private static SnesVram ShowMotherBrainSpecialPages(
+        ImportEnemyArtwork artwork, MotherBrainSpecialSpriteSheetDefinition sheet)
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = artwork.Enemies, BossArtwork = artwork.Bosses, AreaArtwork = artwork.Areas };
-        SnesVram ObjVram() => ObjCharacterVramImage.Of(enemies.Room.Session.ObjCharacters,
-            new EnemyTileTransfers(new InstalledEnemyArtwork(enemies.TileArtwork ?? InstalledFixtures.EnemyTiles, enemies.BossArtwork ?? InstalledFixtures.BossArtwork, enemies.AreaArtwork ?? InstalledFixtures.AreaArtwork)));
-        for (int page = 0; page < sheet.PageCount; page++)
+        var resolver = new EnemyTileTransfers(new ImportEnemyArtwork(artwork.Enemies, artwork.Bosses, InstalledFixtures.AreaArtwork), timer: InstalledFixtures.ImportMaps.EscapeTimerTiles);
+        ComposedLook look = sheet.Sheet switch
         {
-            var request = new MotherBrainSpriteTileTransferRequest(
-                (ushort)page,
-                MotherBrainSpecialSpriteSheetDefinition.PageByteCount,
-                unchecked((uint)(sheet.SourceAddress +
-                    page * MotherBrainSpecialSpriteSheetDefinition.PageByteCount)),
-                unchecked((ushort)(sheet.FirstDestinationWord +
-                    page * MotherBrainSpecialSpriteSheetDefinition.DestinationWordStride)));
-            enemies.MotherBrainEncounter.ApplyMotherBrainRainbowTileTransfer(request);
-        }
-        return ObjVram();
-    }
-
-
-    /// <summary>Runs the Mother Brain sprite source-boundary check from the verification command.</summary>
-    [VerificationCommand("--mother-brain-transfer-sources")]
-    internal static int MotherBrainTransferSourcesCommand()
-    {
-        Suite(nameof(VerifyMotherBrainSpriteTransferSources), () => VerifyMotherBrainSpriteTransferSources());
-        return 0;
+            MotherBrainSpriteSheet.Legs => EncounterLookUploads.MotherBrainLegsLook,
+            MotherBrainSpriteSheet.BabyMetroid => EncounterLookUploads.MotherBrainBabyLook,
+            MotherBrainSpriteSheet.Attack => EncounterLookUploads.MotherBrainAttackLook,
+            MotherBrainSpriteSheet.ExplodedDoor => EncounterLookUploads.MotherBrainExplodedDoorLook,
+            MotherBrainSpriteSheet.Corpse or MotherBrainSpriteSheet.EscapeTimer or MotherBrainSpriteSheet.EscapeText =>
+                throw new InvalidOperationException($"{sheet.Sheet} is not one of her special sheets."),
+            _ => throw new InvalidOperationException($"Undefined {nameof(MotherBrainSpriteSheet)} {sheet.Sheet}."),
+        };
+        AssertEqual(sheet.PageCount, EncounterLookUploads.Steps(ComposedEncounter.MotherBrain, resolver).CopiesOf(look).Count,
+            $"her {look} look copies every page of {sheet.FileName}");
+        return ObjCharacterVramImage.Of(EncounterArtworkPlacements.Of(ComposedEncounter.MotherBrain, [look], resolver), resolver);
     }
 }

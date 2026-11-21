@@ -1,35 +1,38 @@
-namespace SuperMetroid.Core.Enemies.MorphBallEye;
+using SuperMetroid.Core.Assets;namespace SuperMetroid.Core.Enemies.MorphBallEye;
 
-/// <summary>The Morph Ball eye's beam colour levels and mount encoding, as its bank-$A3 routines write them.</summary>
+/// <summary>The Morph Ball eye's beam's colour and width, as its behaviour writes them.</summary>
 internal static class MorphBallEyeBeamDefinitions
 {
-    /// <summary>Parameter two's low nibble: the wall the eye is mounted on.</summary>
-    internal const int MountDirectionBits = 0x000f;
+    /// <summary>The colour the beam adds when it appears: red and green at intensity 16, without blue.</summary>
+    internal static RgbColor InitialColor { get; } = new FadeLevelColour(16, 16, 0).ToColour();
 
-    /// <summary>The high nibble of the eye's table angle: the tracking pose it resumes at.</summary>
-    internal const int PoseAngleBits = 0x00f0;
+    /// <summary>
+    /// The sixteen colours the full beam cycles through, one each update: red and green from intensity 16 down to 8 and
+    /// back up to 15, without blue.
+    /// </summary>
+    internal static IReadOnlyList<RgbColor> CycleColors { get; } =
+    [
+        new FadeLevelColour(16, 16, 0).ToColour(),
+        new FadeLevelColour(15, 15, 0).ToColour(),
+        new FadeLevelColour(14, 14, 0).ToColour(),
+        new FadeLevelColour(13, 13, 0).ToColour(),
+        new FadeLevelColour(12, 12, 0).ToColour(),
+        new FadeLevelColour(11, 11, 0).ToColour(),
+        new FadeLevelColour(10, 10, 0).ToColour(),
+        new FadeLevelColour(9, 9, 0).ToColour(),
+        new FadeLevelColour(8, 8, 0).ToColour(),
+        new FadeLevelColour(9, 9, 0).ToColour(),
+        new FadeLevelColour(10, 10, 0).ToColour(),
+        new FadeLevelColour(11, 11, 0).ToColour(),
+        new FadeLevelColour(12, 12, 0).ToColour(),
+        new FadeLevelColour(13, 13, 0).ToColour(),
+        new FadeLevelColour(14, 14, 0).ToColour(),
+        new FadeLevelColour(15, 15, 0).ToColour(),
+    ];
 
-    /// <summary>The beam's red level when it appears.</summary>
-    internal const byte InitialRed = 0x30;
+    /// <summary>How much faster the widening beam's half-width grows each update: a quarter step.</summary>
+    internal static RotationAngle WidthGrowthStep { get; } = RotationAngle.FromStepFraction(1, 4);
 
-    /// <summary>The beam's green level when it appears.</summary>
-    internal const byte InitialGreen = 0x50;
-
-    /// <summary>The beam's blue level when it appears and while it cycles.</summary>
-    internal const byte Blue = 0x80;
-
-    /// <summary>The red level a fading beam settles at.</summary>
-    internal const byte FadedRed = 0x20;
-
-    /// <summary>The green level at which a fading beam is removed.</summary>
-    internal const byte FadedGreen = 0x40;
-
-    /// <summary>The beam cycles through sixteen colours.</summary>
-    internal const int ColorIndexBits = 0x000f;
-
-    /// <summary>How much faster the widening beam's half-width grows each update: a quarter angle unit.</summary>
-    internal static SnesSignedSixteenSixteen WidthGrowthStep { get; } = SnesSignedSixteenSixteen.FromParts(0, 0x4000);
-
-    /// <summary>The whole angular half-width, in angle units, at which a widening beam is full.</summary>
-    internal const short FullAngularWidth = 4;
+    /// <summary>The half-width at which a widening beam is full: four whole steps either side of its centre.</summary>
+    internal static RotationAngle FullHalfWidth { get; } = RotationAngle.FromSteps(4);
 }

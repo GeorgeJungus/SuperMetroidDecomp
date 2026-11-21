@@ -1,8 +1,7 @@
-using SuperMetroid.Core.Bosses.Artwork;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Rooms;
-using SuperMetroid.Core.Enemies.SpriteObjects;
+using SuperMetroid.Core.Enemies.EffectActors;
 
 namespace SuperMetroid.Core.Bosses.Botwoon;
 
@@ -10,30 +9,24 @@ namespace SuperMetroid.Core.Bosses.Botwoon;
 [RoomLifetime]
 internal sealed record BotwoonBehaviorDependencies
 {
-    /// <summary>Room.</summary>
+    /// <summary>The room Botwoon fights in: its random numbers and whether Botwoon is already defeated.</summary>
     public required EnemyRoomBinding Room { get; init; }
 
-    /// <summary>Projectiles.</summary>
+    /// <summary>The enemy projectiles Botwoon's body segments and spit are, and the explosion its death raises.</summary>
     public required EnemyProjectileEngine Projectiles { get; init; }
 
-    /// <summary>Sprite objects.</summary>
-    public required RoomSpriteObjectPool SpriteObjects { get; init; }
+    /// <summary>The room's effect actors, which show the explosions that break Botwoon's wall.</summary>
+    public required RoomEffectActors EffectActors { get; init; }
 
-    /// <summary>Slot table.</summary>
-    public required EnemySlotTable SlotTable { get; init; }
-
-    /// <summary>Presentation.</summary>
-    public required EnemyPresentation Presentation { get; init; }
-
-    /// <summary>Collision.</summary>
+    /// <summary>The enemies' ordinary touch, which Botwoon's touch runs.</summary>
     public required EnemyCollision Collision { get; init; }
 
-    /// <summary>Deaths and drops.</summary>
+    /// <summary>The enemies' death drops, which Botwoon's death leaves.</summary>
     public required EnemyDeathsAndDrops DeathsAndDrops { get; init; }
 
-    /// <summary>Frame results.</summary>
-    public required BossFrameResultBuilder FrameResults { get; init; }
+    /// <summary>The boss's results for the frame, which carry the change to Botwoon's wall.</summary>
+    public required EnemyPassEvents PassEvents { get; init; }
 
-    /// <summary>The session's installed boss artwork.</summary>
-    public required BossArtworkBinding BossArtwork { get; init; }
+    /// <summary>The enemy update's sound and music requests.</summary>
+    public required EnemyAudioQueue Audio { get; init; }
 }

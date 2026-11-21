@@ -1,10 +1,10 @@
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rooms;
-using static SuperMetroid.Verification.Rooms.Plms.SamusEaterPlmDefinitionsVerification;
+using SuperMetroid.Core.Bosses.Draygon;
+using static SuperMetroid.Verification.Rooms.RoomObjects.SamusEaterObjectDefinitionsVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Rooms.RoomObjects;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core.World.RoomStates;
+using SuperMetroid.AssetExtraction.World.RoomStates;
 
 namespace SuperMetroid.Verification.Rooms;
 
@@ -27,7 +27,7 @@ internal static class LookupRetailPopulationsVerification
         0x8C36, 0x8C3E, 0x8C4C, 0x8C5A, 0x8C6E, 0x8C82, 0x8C8A, 0x8CB0, 0x8CCA, 0x8CD2, 0x8CD4, 0x8D1E,
         0x8D56, 0x8D58, 0x8D7E, 0x8D80, 0x8D88, 0x8D96, 0x8D98, 0x8D9A, 0x8D9C, 0x8DA4, 0x8DA6, 0x8DD8,
         0x8DE0, 0x8DE8, 0x8DEA, 0x8DEC, 0x8DF4, 0x8DFC, 0x8E04, 0x8E12, 0x8E3E, 0x8E82, 0x8E90, 0x8E98,
-        0x8EA6, 0x8EBA, 0x8ED4, 0x8ED6, 0x8F38, 0x8F3A, 0x8F3C, 0x8F7A, 0x8F7C, 0x8FD2, 0x8FDA, 0x9036,
+        0x8EA6, 0x8EBA, 0x8ED6, 0x8F38, 0x8F3A, 0x8F3C, 0x8F7A, 0x8F7C, 0x8FD2, 0x8FDA, 0x9036,
         0x90C8, 0x90D0, 0x9108, 0x9110, 0x9118, 0x918C, 0xC215, 0xC22F, 0xC231, 0xC245, 0xC247, 0xC27F,
         0xC281, 0xC28F, 0xC291, 0xC2B1, 0xC2B3, 0xC2BB, 0xC2BD, 0xC2BF, 0xC2C7, 0xC2C9, 0xC2D1, 0xC2FD,
         0xC2FF, 0xC319, 0xC321, 0xC323, 0xC337, 0xC33F, 0xC34D, 0xC355, 0xC357, 0xC35F, 0xC36D, 0xC375,
@@ -40,8 +40,8 @@ internal static class LookupRetailPopulationsVerification
         0xC8A5, 0xC8B3, 0xC8BB, 0xC8BD, 0xC8BF, 0xC8C1, 0xC8C3, 0xC8C5,
     ];
 
-    /// <summary>Checks 284 population identities and all 941 placement records field by field.</summary>
-    internal static void VerifyRetailPopulationMappings(SuperMetroidAddressSpace rom)
+    /// <summary>Checks 283 population identities and all 941 placement records field by field.</summary>
+    internal static void VerifyRetailPopulationMappings(CartridgeImportAddressSpace rom)
     {
         Suite(nameof(VerifyRetailPopulationIdentities), () => VerifyRetailPopulationIdentities());
         Suite(nameof(VerifyRetailPopulationHeaders), () => VerifyRetailPopulationHeaders(rom));
@@ -55,76 +55,150 @@ internal static class LookupRetailPopulationsVerification
     private static void VerifyRetailPopulationIdentities()
     {
         var original = OriginalRetailPopulationPointers.ToHashSet();
-        AssertEqual(284, original.Count, "original population identities are unique");
-        AssertTrue(RoomPlmPopulationDefinitions.Pointers.SequenceEqual(OriginalRetailPopulationPointers),
+        AssertEqual(283, original.Count, "original population identities are unique");
+        AssertTrue(RoomObjectPopulationDefinitions.Pointers.SequenceEqual(OriginalRetailPopulationPointers),
             "population enumeration retains original sorted identities");
-        AssertTrue(RoomStateDefinitions.All.Select(state => state.PlmPointer).ToHashSet().SetEquals(original),
+        AssertTrue(RoomStateDefinitions.All.Select(state => state.RoomObjectPointer).ToHashSet().SetEquals(original),
             "room state consumers select exactly the independently captured population identities");
         for (int value = 0; value <= ushort.MaxValue; value++)
         {
             ushort pointer = (ushort)value;
             bool expected = original.Contains(pointer);
-            AssertEqual(expected, RoomPlmPopulationDefinitions.Contains(pointer),
+            AssertEqual(expected, RoomObjectPopulationDefinitions.Contains(pointer),
                 $"population identity {pointer:X4}");
             if (expected)
-                AssertEqual(pointer, RoomPlmPopulationDefinitions.Get(pointer).Pointer,
+                AssertEqual(pointer, RoomObjectPopulationDefinitions.Get(pointer).Pointer,
                     "named population keeps its source identity");
         }
     }
 
     /// <summary>Checks the PLM header selected by each native placement.</summary>
-    private static void VerifyRetailPopulationHeaders(SuperMetroidAddressSpace rom) => VerifyRetailPopulationField(rom, 0);
+    private static void VerifyRetailPopulationHeaders(CartridgeImportAddressSpace rom) => VerifyRetailPopulationField(rom, 0);
     /// <summary>Checks each placement's room-block X coordinate.</summary>
-    private static void VerifyRetailPopulationX(SuperMetroidAddressSpace rom) => VerifyRetailPopulationField(rom, 1);
+    private static void VerifyRetailPopulationX(CartridgeImportAddressSpace rom) => VerifyRetailPopulationField(rom, 1);
     /// <summary>Checks each placement's room-block Y coordinate.</summary>
-    private static void VerifyRetailPopulationY(SuperMetroidAddressSpace rom) => VerifyRetailPopulationField(rom, 2);
+    private static void VerifyRetailPopulationY(CartridgeImportAddressSpace rom) => VerifyRetailPopulationField(rom, 2);
     /// <summary>Checks each placement's native room argument word.</summary>
-    private static void VerifyRetailPopulationArguments(SuperMetroidAddressSpace rom) => VerifyRetailPopulationField(rom, 3);
+    private static void VerifyRetailPopulationArguments(CartridgeImportAddressSpace rom) => VerifyRetailPopulationField(rom, 3);
     /// <summary>Checks that every compiled population ends at its native zero header.</summary>
-    private static void VerifyRetailPopulationTermination(SuperMetroidAddressSpace rom) => VerifyRetailPopulationField(rom, 4);
+    private static void VerifyRetailPopulationTermination(CartridgeImportAddressSpace rom) => VerifyRetailPopulationField(rom, 4);
 
-    /// <summary>Walks each native list and compares one selected field or terminator length.</summary>
-    private static void VerifyRetailPopulationField(SuperMetroidAddressSpace rom, int field)
+    /// <summary>
+    /// Walks each native list and compares one selected field or terminator length. A trigger's scroll extensions follow it
+    /// in the catalog as the reach it is placed with (#2557), wherever the cartridge lists them: each only writes its own
+    /// block and frees its place at once, so the extensions are compared as the set of blocks they cover and every other
+    /// placement in the cartridge's order.
+    /// </summary>
+    private static void VerifyRetailPopulationField(CartridgeImportAddressSpace rom, int field)
     {
         int total = 0;
+        int orphans = 0;
         foreach (ushort pointer in OriginalRetailPopulationPointers)
         {
-            ReadOnlySpan<RoomPlmPlacement> actual = RoomPlmPopulationDefinitions.Get(pointer).Placements.Span;
+            RoomObjectPlacement[] compiled = RoomObjectPopulationDefinitions.Get(pointer).Placements.ToArray();
+            int start = 0x8f0000 | pointer;
+            HashSet<(int X, int Y)> scrollChain = NativeScrollChain(rom, start);
+            var nativeOthers = new List<int>();
+            var nativeExtensions = new List<int>();
             int count = 0;
-            int address = 0x8f0000 | pointer;
-            while (ReadSamusEaterPlmWord(rom, address) != 0)
+            for (int record = start; ReadSamusEaterObjectWord(rom, record) != 0; record += 6)
             {
-                AssertTrue(count < 256 && count < actual.Length, "native placement has a corresponding bounded operation");
-                RoomPlmPlacement placement = actual[count];
+                AssertTrue(++count <= 256, "native population is bounded");
+                // A scroll extension whose step back leads to no trigger or extension extends nothing, and the catalog
+                // leaves it out (#2572).
+                if (ExtendsNothing(rom, record, scrollChain))
+                    orphans++;
+                else if (ScrollExtensionStepsBack.ContainsKey(ReadSamusEaterObjectWord(rom, record)))
+                    nativeExtensions.Add(record);
+                else
+                    nativeOthers.Add(record);
+            }
+            int[] nativeOrder = [.. nativeOthers, .. nativeExtensions.OrderBy(record => RetailPopulationFieldRomByte(rom, record + 2))
+                .ThenBy(record => RetailPopulationFieldRomByte(rom, record + 3))];
+            RoomObjectPlacement[] actual = [.. compiled.Where(placement => !RoomObjectKindVariants.ScrollExtensions.ContainsKey(placement.Kind)),
+                .. compiled.Where(placement => RoomObjectKindVariants.ScrollExtensions.ContainsKey(placement.Kind))
+                    .OrderBy(placement => placement.Block.X).ThenBy(placement => placement.Block.Y)];
+            int placed = 0;
+            foreach (int address in nativeOrder)
+            {
+                AssertTrue(placed < actual.Length, "native placement has a corresponding bounded operation");
+                RoomObjectPlacement placement = actual[placed];
                 int expected = field switch
                 {
-                    0 => ReadSamusEaterPlmWord(rom, address),
+                    0 => ReadSamusEaterObjectWord(rom, address),
                     1 => RetailPopulationFieldRomByte(rom, address + 2),
                     2 => RetailPopulationFieldRomByte(rom, address + 3),
-                    3 => ReadSamusEaterPlmWord(rom, address + 4),
+                    3 => ReadSamusEaterObjectWord(rom, address + 4),
                     _ => 0,
                 };
+                // An escape room's held place keeps none of the clearance table's no-op entries' words (#1746, #2426); it is
+                // compared by the kind its word places instead, under the clearance object's header.
+                bool heldPlace = placement.Kind == RoomObjectKind.EscapeRoomHeldPlace;
                 int result = field switch
                 {
-                    0 => (ushort)placement.Header.Header,
+                    0 => RoomObjectNativeWords.Word(RoomObjectRoomArgumentWords.Header(placement.Kind)),
                     1 => placement.Block.X,
                     2 => placement.Block.Y,
-                    3 => placement.RoomArgument,
+                    3 when !heldPlace => placement.NativeRoomArgument,
                     _ => 0,
                 };
-                if (field != 4)
-                    AssertEqual(expected, result, $"population {pointer:X4} operation {count} field {field}");
-                address += 6;
-                count++;
+                if (field == 3 && placement.Cannon is { } control)
+                {
+                    // A Draygon cannon's argument names its control word, which the population carries typed (#1448).
+                    AssertEqual(DraygonWallCannonAddresses.Decode(checked((ushort)expected)), control,
+                        $"population {pointer:X4} operation {placed} cannon control");
+                    AssertEqual(0, result, $"population {pointer:X4} operation {placed} cannon carries no raw argument");
+                }
+                else if (field == 3 && heldPlace)
+                {
+                    AssertTrue(RoomObjectRoomArgumentWords.PlacedKind(RoomObjectKind.MetroidRoomClearance, expected) == placement.Kind,
+                        $"population {pointer:X4} operation {placed} held place's word selects a no-op entry");
+                }
+                else if (field == 3 && RoomObjectRoomArgumentWords.NumbersUnread(placement.Kind))
+                {
+                    // A refill station's number is read by nothing (#1623): the placement carries no argument instead of it.
+                    AssertEqual<RoomObjectRoomArgument?>(null, placement.Argument,
+                        $"population {pointer:X4} operation {placed} refill station carries no argument");
+                }
+                else if (field != 4)
+                    AssertEqual(expected, result, $"population {pointer:X4} operation {placed} field {field}");
+                placed++;
             }
             if (field == 4)
-                AssertEqual(count, actual.Length, $"population {pointer:X4} returns exactly at the native zero header");
+                AssertEqual(placed, actual.Length, $"population {pointer:X4} returns exactly at the native zero header");
             total += count;
         }
         AssertEqual(941, total, $"complete original placement domain for field {field}");
+        AssertEqual(1, orphans, "East Pants' rightwards scroll extension at (10, 18) is the one that extends nothing");
     }
 
+    /// <summary>The steps back toward the trigger each scroll extension continues, by the extension's header word.</summary>
+    private static readonly Dictionary<int, (int X, int Y)> ScrollExtensionStepsBack = new()
+    {
+        [RoomObjectNativeWords.Word(RoomObjectKind.RightwardsScrollExtension)] = (-1, 0),
+        [RoomObjectNativeWords.Word(RoomObjectKind.LeftwardsScrollExtension)] = (1, 0),
+        [RoomObjectNativeWords.Word(RoomObjectKind.DownwardsScrollExtension)] = (0, -1),
+        [RoomObjectNativeWords.Word(RoomObjectKind.UpwardsScrollExtension)] = (0, 1),
+    };
+
+    /// <summary>The blocks of a native population's scroll triggers and extensions.</summary>
+    private static HashSet<(int X, int Y)> NativeScrollChain(CartridgeImportAddressSpace rom, int address)
+    {
+        var chain = new HashSet<(int X, int Y)>();
+        int trigger = RoomObjectNativeWords.Word(RoomObjectKind.ScrollTrigger);
+        for (; ReadSamusEaterObjectWord(rom, address) is var word && word != 0; address += 6)
+        {
+            if (word == trigger || ScrollExtensionStepsBack.ContainsKey(word))
+                chain.Add((RetailPopulationFieldRomByte(rom, address + 2), RetailPopulationFieldRomByte(rom, address + 3)));
+        }
+        return chain;
+    }
+
+    /// <summary>Whether the native record at <paramref name="address"/> is a scroll extension whose step back leads to none of the chain.</summary>
+    private static bool ExtendsNothing(CartridgeImportAddressSpace rom, int address, HashSet<(int X, int Y)> chain) =>
+        ScrollExtensionStepsBack.TryGetValue(ReadSamusEaterObjectWord(rom, address), out (int X, int Y) back) &&
+        !chain.Contains((RetailPopulationFieldRomByte(rom, address + 2) + back.X, RetailPopulationFieldRomByte(rom, address + 3) + back.Y));
+
     /// <summary>Reads native placement coordinate bytes for the independent oracle.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for retail population field")]
-    private static byte RetailPopulationFieldRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
+    private static byte RetailPopulationFieldRomByte(CartridgeImportAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
 }

@@ -1,30 +1,28 @@
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Areas.Ceres;
-using SuperMetroid.Core.Areas.Tourian;
-using SuperMetroid.Core.Bosses.Botwoon;
-using SuperMetroid.Core.Bosses.Draygon;
-using SuperMetroid.Core.Bosses.Kraid;
-using SuperMetroid.Core.Bosses.MotherBrain;
-using SuperMetroid.Core.Bosses.Phantoon;
-using SuperMetroid.Core.Bosses.Ridley;
-using SuperMetroid.Core.Bosses.SporeSpawn;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.Bosses.Botwoon.Artwork;
+using SuperMetroid.AssetExtraction.Bosses.Phantoon.Artwork;
+using SuperMetroid.AssetExtraction.Bosses.SporeSpawn.Artwork;
+using SuperMetroid.AssetExtraction.Enemies.Artwork;
+using SuperMetroid.AssetExtraction.Frontend.Ending.Artwork;
 using SuperMetroid.Core.Enemies.Animals;
-using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Frontend.Map;
-using SuperMetroid.Core.Rooms.Plms;
-using SuperMetroid.Core.Samus.Abilities;
-using SuperMetroid.Core.Samus.Artwork;
-using SuperMetroid.Core.Samus.Palettes;
-using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
-using SuperMetroid.Core.Frontend.Ending.Artwork;
-using SuperMetroid.Core.Frontend.Intro.Artwork;
+using SuperMetroid.Core.Samus.Colours;
 using SuperMetroid.Core.Frontend.Pause.Artwork;
 using SuperMetroid.Core.Hud.Artwork;
-using SuperMetroid.Core.Samus.Death;
-using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.ResourceAudit.Reports;
-using SuperMetroid.Core.Rooms.Artwork;
 using SuperMetroid.Core.Progression;
+using SuperMetroid.AssetExtraction.Samus;
+using SuperMetroid.AssetExtraction.Frontend.Intro.Artwork;
+using SuperMetroid.AssetExtraction.Frontend.Pause.Artwork;
+using SuperMetroid.AssetExtraction.Bosses.MotherBrain;
+using SuperMetroid.AssetExtraction.Bosses.MotherBrain.Artwork;
+using SuperMetroid.AssetExtraction.Enemies;
+using SuperMetroid.AssetExtraction.Samus.Artwork;
+using SuperMetroid.AssetExtraction.Areas.Ceres.Artwork;
+using SuperMetroid.AssetExtraction.Areas.Tourian.Artwork;
+using SuperMetroid.Core.Samus.Artwork;
+using SuperMetroid.AssetExtraction.Bosses.Kraid;
+using SuperMetroid.Core.Bosses.MotherBrain;
 
 namespace SuperMetroid.ResourceAudit.ClosedContracts;
 
@@ -34,126 +32,88 @@ internal static class ClosedPresentationIndexDefinitions
     /// <summary>Returns a source-reviewed finite domain for a provider parameter, or null when no closed numeric proof exists.</summary>
     internal static ProviderIndexDomain? Get(string type, string method, string parameter) => new ClosedPresentationIndexGetCase(type, method, parameter) switch
     {
-        ("GameplayHudPresentation", "TryApplyIcon", "itemIndex") => new(0, 5),
-        ("GameplayHudPresentation", "ApplyAmmo", "itemIndex") => new(0, 3),
-        ("GameplayHudPresentation", "MinimapCellIndex", "output.X") => new(0, GameplayHudPresentation.MinimapSize.X),
-        ("GameplayHudPresentation", "MinimapCellIndex", "output.Y") => new(0, GameplayHudPresentation.MinimapSize.Y),
-        ("FileSelectPresentation", "WriteDigit", "digit") => new(0, 10),
-        ("FileSelectPresentation", "Slot" or "WriteSlotLetter" or "DrawHelmet", "slot") => new(0, 3),
+        ("GameplayHudPresentation", "EnergyTank", "tank") => new(0, GameplayHudDefinitions.EnergyTankCount),
+        ("GameplayHudPresentation", "MinimapCell", "output.X") => new(0, GameplayHudDefinitions.MinimapSize.X),
+        ("GameplayHudPresentation", "MinimapCell", "output.Y") => new(0, GameplayHudDefinitions.MinimapSize.Y),
+        ("FileSelectPresentation", "Slot" or "DrawHelmet", "slot") => new(0, 3),
         ("FileSelectPresentation", "DrawCursor", "frame") => new(0, 4),
         ("FileSelectPresentation", "DrawHelmet", "frame") => new(0, 8),
-        ("FileSelectPresentation", "CursorPosition", "selected") => new(0, 6),
-        ("MotherBrainRoomColorPresentation", "ApplyRecoveryLights", "frame") => new(0, MotherBrainRoomColorRomData.RecoveryLightsFrames),
-        ("MotherBrainRoomColorPresentation", "ApplyFlash", "frame") => new(0, MotherBrainRoomPaletteProgramDefinitions.PresentationWordCount),
-        ("GameOptionsPresentation", "ApplyControllerLabel", "action" or "button") => new(0, 7),
+        ("FileSelectPresentation", "CursorPosition", "item") => new(0, 6),
+        ("FileSelectPresentation", "CursorPosition", "answer") => new(0, 2),
         ("GameOptionsPresentation", "DrawCursor", "frame") => new(0, 4),
         ("GameOverPresentation", "DrawBaby", "frame") => new(0, 3),
         ("GameOverPresentation", "DrawCursor", "frame") => new(0, 4),
-        ("GameOverPresentation", "ApplyBabyPalette", "palette") => new(0, 4),
         ("PauseReserveUiPresentation", "ApplyDigit", "position") => new(0, PauseReserveUiDefinitions.SupplyDigitPlaces),
         ("PauseReserveUiPresentation", "ApplyDigit", "value") => new(0, PauseReserveUiDefinitions.DigitCount),
-        ("BeamPaletteCatalog", "LoadTo", "selection") => new(0, BeamTileAtlasDefinitions.SelectionCount),
-        ("CeresRidleyColorCatalog", "ApplyEyeFade", "row") => new(0, CeresRidleyPaletteRomData.EyeFadeRowCount),
-        ("CeresRidleyColorCatalog", "ApplyBodyFade", "row") => new(0, CeresRidleyPaletteRomData.BodyFadeRowCount),
-        ("CeresRidleyColorCatalog", "ApplyHealth", "row") => new(0, CeresRidleyPaletteRomData.HealthRowCount),
-        ("CeresRidleyColorCatalog", "ApplyAlarm", "row") => new(0, CeresRidleyPaletteRomData.AlarmRowCount),
-        ("CeresRidleyColorCatalog", "ApplyBaby", "row") => new(0, CeresRidleyPaletteRomData.BabyRowCount),
-        ("DraygonColorCatalog", "ApplyHealthBand", "band") => new(0, DraygonColorRomData.HealthBandCount),
-        ("DraygonColorCatalog", "ApplyHurt", "healthBand") => new(0, DraygonColorRomData.HealthBandCount),
-        ("PhantoonColorCatalog", "ResolveHealth", "band") => new(0, PhantoonColorRomData.HealthBandCount),
-        ("PhantoonColorCatalog", "ResolveHealth", "color") => new(0, PhantoonColorRomData.HealthBandColorCount),
-        ("PhantoonColorCatalog", "ResolveFadeOut", "color") => new(0, PhantoonColorRomData.FadeOutCount),
-        ("PhantoonColorCatalog", "ResolvePowerOn", "color") => new(0, PhantoonColorRomData.PowerOnCount),
-        ("TourianStatueColorCatalog", "ApplyEye", "doubledBossParameter") => new(0, TourianStatuePaletteRomData.EyeRowCount, sizeof(ushort)),
-        ("SporeSpawnColorCatalog", "ResolveSpore" or "ResolveHealth" or "ResolveDeath", "color") => new(0, SporeSpawnColorRomData.ColorsPerFrame),
-        ("SporeSpawnColorCatalog", "ResolveHealth", "frame") => new(0, SporeSpawnColorRomData.HealthFrameCount),
-        ("SporeSpawnColorCatalog", "ResolveDeath", "layer") => new(0, 3),
-        // The union is eight rows; the selected non-sprite layer still enforces
-        // its narrower seven-row domain inside the reviewed provider.
-        ("SporeSpawnColorCatalog", "ResolveDeath", "frame") => new(0, SporeSpawnColorRomData.DeathSpriteFrameCount),
-        ("MotherBrainRainbowPalettePresentation", "TryReadBeamColor", "byteCursor") => new(0,
-            MotherBrainRainbowPaletteFormat.BeamCycleColorCount + 1, MotherBrainBeamRomData.ColorStride),
-        ("MotherBrainRainbowPalettePresentation", "ApplyRainbow", "frame") => new(0, MotherBrainRainbowPaletteFormat.RainbowFrameCount),
-        ("MotherBrainRainbowPalettePresentation", "ApplyToGrey" or "ApplyFromGrey" or "ApplyFakeDeathFromGrey", "frame") => new(0, MotherBrainRainbowPaletteFormat.GreyFrameCount),
-        ("MotherBrainRainbowPalettePresentation", "ApplyFakeDeathToGrey", "frame") => new(0, MotherBrainFakeDeathPaletteRomData.FrameCount),
-        ("MotherBrainDeathColorCatalog", "BodyColor" or "LegColor", "frame") => new(0, MotherBrainDeathRomData.BodyFadeFrameCount),
-        ("MotherBrainDeathColorCatalog", "BodyColor" or "LegColor" or "ExplodedDoorColor", "color") => new(0, MotherBrainDeathRomData.BodyColorCount),
-        ("MotherBrainDeathColorCatalog", "CorpseColor", "frame") => new(0, MotherBrainDeathRomData.CorpseFadeFrameCount),
-        ("MotherBrainDeathColorCatalog", "CorpseColor", "color") => new(0, MotherBrainDeathRomData.CorpseColorCount),
-        ("SamusDeathPaletteArtworkCatalog", "SuitedColor", "suit") => new(0, SamusDeathPaletteArtworkCatalog.SuitCount),
-        ("SamusDeathPaletteArtworkCatalog", "SuitedColor" or "SuitlessColor", "palette") => new(0, SamusPaletteRomData.Death.PaletteCount),
-        ("SamusDeathPaletteArtworkCatalog", "SuitedColor" or "SuitlessColor", "color") => new(0, SamusDeathPaletteArtworkCatalog.ColorCount),
-        ("SamusDeathPaletteArtworkCatalog", "WhiteoutColor", "index") => new(0, SamusPaletteRomData.Death.WhiteoutShadeCount),
-        ("SamusDeathPaletteArtworkCatalog", "ExplosionPaletteIndex", "frame") => new(0, SamusDeathExplosionTimingDefinitions.RecordCount),
-        ("SamusFullBodyCycleColorCatalog", "Resolve", "colorIndex") => new(0, SamusFullBodyCycleColorFormat.ColorsPerPalette),
-        ("SamusSuitColorCatalog", "Resolve", "colorIndex") => new(0, SamusSuitColorFormat.ColorsPerSuit),
-        ("SamusChargeColorCatalog", "ApplyCharge" or "ResolveCharge", "suit") => new(0, SamusChargeColorFormat.SuitCount),
-        ("SamusChargeColorCatalog", "ApplyCharge" or "ResolveCharge", "phase") => new(0, SamusChargeColorFormat.PhasesPerSuit),
-        ("SamusChargeColorCatalog", "ApplyHyper" or "ResolveHyper", "frame") => new(0, SamusChargeColorFormat.HyperFrameCount),
-        ("SamusChargeColorCatalog", "ResolveCharge" or "ResolveHyper", "color") => new(0, SamusChargeColorFormat.ColorsPerPalette),
-        ("SamusHurtColorCatalog", "Resolve", "variant") => new(0, Enum.GetValues<SamusHurtColorVariant>().Length),
-        ("SamusHurtColorCatalog", "Resolve", "index") => new(0, SamusHurtColorFormat.ColorsPerPalette),
-        ("SamusHyperBeamColorCatalog", "Resolve", "frame") => new(0, SamusHyperBeamColorFormat.FrameCount),
-        ("SamusHyperBeamColorCatalog", "Resolve", "color") => new(0, SamusHyperBeamColorFormat.ColorsPerFrame),
-        ("SamusVisorColorCatalog", "Resolve", "index") => new(0, SamusVisorColorFormat.ColorCount),
-        // Unsupported TryResolveByteOffset values validly return false; this
-        // membership query does not demand a seventh or unaligned color.
-        ("CrystalFlashColorCatalog", "ApplyBody" or "ResolveBody", "frame") => new(0, CrystalFlashColorFormat.BodyFrameCount),
-        ("CrystalFlashColorCatalog", "ResolveBody", "color") => new(0, CrystalFlashColorFormat.BodyColorCount),
-        ("CrystalFlashColorCatalog", "ApplyBubble" or "ResolveBubble", "frame") => new(0, CrystalFlashColorFormat.BubbleFrameCount),
-        ("CrystalFlashColorCatalog", "ResolveBubble", "color") => new(0, CrystalFlashColorFormat.BubbleColorCount),
-        ("PowerBombFixedColorCatalog", "Resolve", "sequence") => new(0, Enum.GetValues<PowerBombFixedColorSequence>().Length),
-        ("PowerBombFixedColorCatalog", "Resolve", "index") => new(0, SamusPaletteRomData.PowerBomb.ExplosionColorCount),
-        ("HyperBeamFxColorCatalog", "Apply", "frame") => new(0, HyperBeamFxColorFormat.FrameCount),
-        ("BotwoonColorCatalog", "HealthColor", "band") => new(0, BotwoonHealthPaletteDefinitions.PaletteCount),
-        ("BotwoonColorCatalog", "HealthColor", "color") => new(0, BotwoonHealthPaletteDefinitions.ColorsPerPalette),
-        ("BabyMetroidCutsceneColorCatalog", "InitialColor", "color") => new(0, BabyMetroidCutsceneColorRomData.InitialColorCount),
-        ("BabyMetroidCutsceneColorCatalog", "FadeColor", "paletteIndex") => new(1, BabyMetroidCutsceneColorRomData.FadeFrameCount),
-        ("BabyMetroidCutsceneColorCatalog", "FadeColor", "color") => new(0, BabyMetroidCutsceneColorRomData.FadeColorCount),
-        ("NorfairRidleyColorCatalog", "ApplyReveal" or "ResolveReveal", "row") => new(0, NorfairRidleyPaletteRomData.RevealRowCount),
-        ("NorfairRidleyColorCatalog", "ResolveInitial", "color") => new(0, NorfairRidleyPaletteRomData.InitialColorCount),
-        ("NorfairRidleyColorCatalog", "ResolveReveal", "color") => new(0, NorfairRidleyPaletteRomData.RevealColorCount),
+        ("InstalledBeamPalettes", "Colours", "selection") => new(0, BeamPaletteFile.SelectionCount),
+
+        ("PhantoonColorCatalog", "ResolveHealth", "color") => new(0, PhantoonColorFormat.HealthBandColorCount),
+        ("PhantoonColorCatalog", "ResolveFadeOut", "color") => new(0, PhantoonColorFormat.FadeOutCount),
+        ("PhantoonColorCatalog", "ResolvePowerOn", "color") => new(0, SuperMetroid.AssetExtraction.Bosses.Phantoon.Artwork.PhantoonColorFormat.PoweredPartColourCount),
+        ("TourianStatuePalettes", "ResolveEye", "statue") => new(0, Enum.GetValues<SuperMetroid.Core.Areas.Tourian.TourianStatue>().Length),
+        ("TourianStatuePalettes", "ResolveEye", "color") => new(0, TourianStatueColorDefinitions.EyeColorCount),
+        ("SporeSpawnColorCatalog", "ResolveSpore" or "ResolveHealth", "color") => new(0, SporeSpawnColorFormat.ColorsPerFrame),
+        ("MotherBrainDeathColorCatalog", "BodyColor" or "LegColor", "frame") => new(0, MotherBrainDeathColorFile.BodyFadeFrameCount),
+        ("MotherBrainDeathColorCatalog", "BodyColor" or "LegColor", "color") => new(0, MotherBrainDeathColorFormat.BodyColorCount),
+        ("MotherBrainDeathColorCatalog", "CorpseColor", "frame") => new(0, MotherBrainDeathColorFile.CorpseFadeFrameCount),
+        ("MotherBrainDeathColorCatalog", "CorpseColor", "color") => new(0, MotherBrainDeathColorFormat.CorpseColorCount),
+        ("InstalledSamusDeathPalettes", "SuitedColor", "suit") => new(0, InstalledSamusDeathPalettes.SuitCount),
+        ("InstalledSamusDeathPalettes", "SuitedColor" or "SuitlessColor", "palette") => new(0, SamusShadeDefinitions.Death.ExplosionShadeCount),
+        ("InstalledSamusDeathPalettes", "SuitedColor" or "SuitlessColor", "color") => new(0, InstalledSamusDeathPalettes.ColorCount),
+        ("InstalledSamusDeathPalettes", "WhiteoutColor", "index") => new(0, SamusShadeDefinitions.Death.WhiteoutShadeCount),
+        ("SamusFullBodyCycleColours", "Resolve", "colorIndex") => new(0, SamusFullBodyCycleColorFormat.ColorsPerPalette),
+        ("SamusFullBodyCycleColours", "Apply" or "Resolve", "palette.Suit") => new(0, SamusFullBodyCycleColorFormat.SuitCount),
+        ("SamusFullBodyCycleColours", "Apply" or "Resolve", "palette.Shade") => new(0, SamusFullBodyCycleColorFormat.ShadesPerSuit),
+        ("InstalledSamusSuitColors", "Resolve", "colorIndex") => new(0, SamusSuitColorFormat.ColorsPerSuit),
+        ("SamusChargeColours", "ApplyCharge", "suit") => new(0, SamusChargeColorFormat.SuitCount),
+        ("SamusChargeColours", "ApplyCharge", "phase") => new(0, SamusChargeColorFormat.PhasesPerSuit),
+        ("SamusChargeColours", "ApplyHyper" or "ResolveHyper", "frame") => new(0, SamusChargeColorFormat.HyperFrameCount),
+        ("SamusChargeColours", "ResolveHyper", "color") => new(0, SamusChargeColorFormat.ColorsPerPalette),
+        ("InstalledSamusHurtColors", "Resolve", "variant") => new(0, Enum.GetValues<SamusHurtColorVariant>().Length),
+        ("InstalledSamusHurtColors", "Resolve", "index") => new(0, SamusHurtColorFormat.ColorsPerPalette),
+        ("SamusHyperBeamColours", "Apply" or "Resolve", "frame") => new(0, SamusHyperBeamColorFormat.FrameCount),
+        ("SamusHyperBeamColours", "Resolve", "color") => new(0, SamusHyperBeamColorFormat.ColorsPerFrame),
+        ("InstalledSamusVisorColors", "XrayWidening", "shade") => new(0, SamusShadeDefinitions.Visor.XrayWideningShades),
+        ("InstalledSamusVisorColors", "Cycle", "shade") => new(0, SamusShadeDefinitions.Visor.CycleShades),
+        ("InstalledCrystalFlashColors", "ApplyBody" or "ResolveBody", "frame") => new(0, CrystalFlashColorFormat.BodyFrameCount),
+        ("InstalledCrystalFlashColors", "ResolveBody", "color") => new(0, CrystalFlashColorFormat.BodyColorCount),
+        ("InstalledCrystalFlashColors", "ApplyBubble" or "ResolveBubble", "frame") => new(0, CrystalFlashColorFormat.BubbleFrameCount),
+        ("InstalledCrystalFlashColors", "ResolveBubble", "color") => new(0, CrystalFlashColorFormat.BubbleColorCount),
+        ("InstalledPowerBombGlowColors", "Resolve", "sequence") => new(0, Enum.GetValues<PowerBombGlowSequence>().Length),
+        ("InstalledPowerBombGlowColors", "Resolve", "index") => new(0, SamusShadeDefinitions.PowerBomb.ExplosionColorCount),
+        ("HyperBeamFxColours", "Apply", "frame") => new(0, SamusColourSets.HyperBeamCycleFrames),
+        ("BotwoonColorCatalog", "HealthColor", "color") => new(0, BotwoonColorFormat.ColorsPerPalette),
+        ("BabyMetroidCutsceneColorCatalog", "InitialColor", "color") => new(0, BabyMetroidCutsceneColorFormat.InitialColorCount),
+        ("BabyMetroidCutsceneColorCatalog", "FadeColor", "step") => new(0, BabyMetroidCutsceneColorDefinitions.FadeFrameCount),
+        ("BabyMetroidCutsceneColorCatalog", "FadeColor", "color") => new(0, BabyMetroidCutsceneColorFormat.FadeColorCount),
         ("EnemyAuxiliaryColorCatalog", "Resolve", "frame") => new(0, EnemyAuxiliaryColorDefinitions.All.Max(definition => definition.FrameCount)),
         ("EnemyAuxiliaryColorCatalog", "Resolve", "color") => new(0, EnemyAuxiliaryColorDefinitions.All.Max(definition => definition.ColorCount)),
-        ("KraidColorCatalog", "Resolve", "index") => new(0, KraidPaletteRomData.ColorCount(KraidPaletteSource.Health)),
-        ("ZebetiteColorCatalog", "Apply", "frame") => new(0, ZebetiteColorFormat.FrameCount),
-        ("ShitroidColorCatalog", "NormalColor", "frame") => new(0, ShitroidColorRomData.NormalFrameCount),
-        ("ShitroidColorCatalog", "NormalColor", "color") => new(0, ShitroidColorRomData.NormalColorsPerFrame),
-        ("ShitroidColorCatalog", "TargetColor", "color") => new(0, ShitroidColorRomData.TargetColorCount),
-        ("CeresRidleyMode7ColorCatalog", "Apply" or "Resolve", "zoomHighByte") => new(0, CeresRidleyPaletteRomData.Mode7ZoomRowCount),
-        ("CeresRidleyMode7ColorCatalog", "Resolve", "color") => new(0, CeresRidleyPaletteRomData.Mode7ZoomColorCount),
-        ("DachoraColorCatalog", "Resolve", "frame") => new(0, DachoraColorRomData.AnimatedFrameCount),
-        ("DachoraColorCatalog", "Resolve", "color") => new(0, DachoraColorRomData.ColorsPerFrame),
-        ("MotherBrainHealthPalettePresentation", "Apply", "damageState") => new(0, MotherBrainHealthPaletteFormat.StateCount),
-        ("CreditsPresentation", "GetRow", "index") => new(0, CreditsPresentationDefinitions.ExpectedCompiledRows),
-        ("MapArrowPresentation", "Get", "direction") => new(1, MapArrowDefinitions.Count),
-        ("PauseBackdropPresentation", "LoadTo", "area") => new(0, AreaIds.RetailCount),
+        ("KraidColorCatalog", "Resolve", "index") => new(0, KraidPalettes.ColorCount(KraidPaletteSource.Health)),
+        ("BabyMetroidColorCatalog", "NormalColor", "frame") => new(0, BabyMetroidColorDefinitions.NormalFrameCount),
+        ("BabyMetroidColorCatalog", "NormalColor", "color") => new(0, BabyMetroidColorDefinitions.NormalColorsPerFrame),
+        ("BabyMetroidColorCatalog", "TargetColor", "color") => new(0, BabyMetroidColorDefinitions.TargetColorCount),
+        ("DachoraColorCatalog", "Resolve", "frame") => new(0, DachoraColorDefinitions.AnimatedFrameCount),
+        ("DachoraColorCatalog", "Resolve", "color") => new(0, DachoraColorFormat.ColorsPerFrame),
+        ("CreditsPresentation", "GetRow", "index") => new(0, CreditsPresentationDefinitions.RowCount),
+        ("MapArrowPresentation", "Get", "direction") => new(1, MapScrollControls.Directions.Length),
+        ("PauseBackdropPresentation", "LoadTo", "area") => new(0, AreaIds.All.Count),
         ("PauseWireframePresentation", "ApplyTo", "kind") => new(0, PauseWireframeDefinitions.Count),
-        ("PauseReserveTankPresentation", "Anchor" or "Draw", "index") => new(0, PauseReserveTankDefinitions.AnchorCount),
-        ("IntroEyeTilemapPresentation", "FrameWords", "index") => new(0, IntroEyeTilemapFormat.FrameCount),
-        ("CeresDoorVisualCatalog", "LoadAnimationColors", "row") => new(0, CeresDoorVisualRomData.AnimationRowCount),
-        ("CeresDoorVisualCatalog", "Mode7DoorFrame", "frame") => new(0, CeresDoorVisualRomData.Mode7FrameCount),
-        ("RoomSkyTilemapCatalog", "Row", "page") => new(0, RoomSkyTilemapFormat.PageCount),
-        ("RoomSkyTilemapCatalog", "Row", "row") => new(0, RoomSkyTilemapFormat.RowsPerPage),
-        ("BeamTileCatalog", "Resolve", "asset") => new((int)VramAssetId.BeamPowerTiles, BeamTileAtlasDefinitions.SelectionCount, Additional: (int)VramAssetId.BeamChainsawTiles, AdditionalMaximum: (int)VramAssetId.BeamSpacetimeTiles),
-        ("ChargeFlarePlacementCatalog", "Resolve", "direction") => new(0, ChargeFlarePlacementDefinitions.DirectionCount),
-        ("ChargeFlareSpriteCatalog", "Frame", "selector") => new(0, ChargeFlareSpriteDefinitions.Selectors.Length),
-        ("GrappleSpriteCatalog", "Segment", "frame") => new(0, GrappleSpriteDefinitions.SegmentAttributeAddresses.Length),
-        ("SamusBodyArtworkCatalog", "GraphicsYOffset", "pose") => new(0, SamusBodyArtworkCatalog.PoseCount),
-        ("SamusSpritemapArtworkCatalog", "TopBase" or "BottomBase", "pose") => new(0, SamusBodyArtworkCatalog.PoseCount),
-        ("SamusSpritemapArtworkCatalog", "TryGet", "index") => new(0, SamusSpritemapArtworkCatalog.PointerCount),
-        ("SamusArmCannonArtworkCatalog", "PoseDrawingData", "pose") => new(0, SamusBodyArtworkCatalog.PoseCount),
-        ("SamusArmCannonArtworkCatalog", "ReadDrawingByte", "address") => new(SamusArmCannonArtworkFormat.DrawingDataStart,
-            SamusArmCannonArtworkFormat.DrawingDataByteCount),
-        ("SamusArmCannonArtworkCatalog", "SpriteAttributes" or "TileSource", "direction") => new(0, SamusRenderingRomData.ArmCannon.DirectionCount),
-        ("SamusArmCannonArtworkCatalog", "TileSource", "frame") => new(0, SamusArmCannonArtworkFormat.FramesPerDirection),
-        ("EndingObjectArtworkCatalog", "Fragment", "id") => new(0, EndingObjectArtworkFormat.FragmentCount),
-        ("GunshipLiftoffArtworkCatalog", "Resolve", "asset") => new((int)VramAssetId.GunshipLiftoffFirstTiles,
+        ("PauseReserveTankPresentation", "Draw", "index") => new(0, PauseReserveTankDefinitions.AnchorCount),
+        ("IntroEyeTilemapPresentation", "FrameTiles", "eye") => new(0, IntroEyeTilemapFormat.FrameCount),
+        ("CeresDoorVisuals", "AnimationColor", "step") => new(0, CeresDoorVisualDefinitions.AnimationStepCount),
+        ("CeresDoorVisuals", "AnimationColor", "color") => new(0, CeresDoorVisualDefinitions.AnimationColorCount),
+        ("CeresDoorVisuals", "NormalColor" or "EscapeColor", "color") => new(0, CeresDoorVisualDefinitions.SetupColorCount),
+        ("InstalledGrappleSprites", "Segment", "picture") => new(0, GrappleSpriteDefinitions.SegmentFrameCount),
+        ("InstalledSamusBodyArtwork", "ArtOrigin", "pose") => new(0, SamusBodyTableDecoding.PoseCount),
+        ("SamusSpritemapSources", "TryGetFrame", "halfFrame.Pose") => new(0, SamusBodyTableDecoding.PoseCount),
+        ("SamusArmCannonDescriptors", "PoseDescriptor", "pose") => new(0, SamusBodyTableDecoding.PoseCount),
+        ("SamusArmCannonDescriptors", "ReadDrawingByte", "offset") => new(0, SamusArmCannonArtworkFormat.DrawingDataByteCount),
+        ("SamusArmCannonSourceArtwork", "CoverTile", "direction") => new(0, SamusProjectileDirectionCodec.Count),
+        ("SamusArmCannonSourceArtwork", "CoverTile", "frame") => new(0, SamusArmCannonCoverFrameCodec.InOpeningOrder.Count),
+        ("EndingObjectSourceArtwork", "Fragment", "id") => new(0, EndingObjectArtworkFormat.FragmentCount),
+        ("GunshipLiftoffArtworkCatalog", "Resolve", "asset") => new((int)InstalledArtworkId.GunshipLiftoffFirstTiles,
             GunshipLiftoffTransferDefinitions.Frames.Length),
-        ("AreaMapPresentationCatalog" or "IGameplayPresentationContent" or "IAreaMapSource", "Get", "area") => new(0, AreaIds.RetailCount),
-        ("XrayOverlayVisualCatalog", "ItemMetatile", "graphicsSlot") => new(0, XrayOverlayRomData.DynamicGraphicsSlots * 2),
-        ("RoomPlmDynamicCollectibleArtCatalog", "Resolve", "kind") => new((int)InWorldCollectibleKind.Bombs,
-            (int)InWorldCollectibleKind.ReserveTank - (int)InWorldCollectibleKind.Bombs + 1),
+        ("AreaMapPresentation" or "InstalledScreenContent" or "IGameplayPresentationContent" or "IAreaMapSource", "Get", "area") => new(0, AreaIds.All.Count),
         _ => null,
     };
 }

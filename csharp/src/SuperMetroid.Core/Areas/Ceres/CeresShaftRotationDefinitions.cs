@@ -1,47 +1,38 @@
+using static SuperMetroid.Core.DefinitionRun;
 namespace SuperMetroid.Core.Areas.Ceres;
 
-/// <summary>Calculated delay ramps and Mode 7 coefficients for the Ceres escape shaft.</summary>
+/// <summary>
+/// The Ceres escape shaft's rotation: the point it turns about, how far each step tilts the shaft and how long the shaft
+/// holds it.
+/// </summary>
 public static class CeresShaftRotationDefinitions
 {
+    /// <summary>
+    /// The room point the shaft's turning floor always rotates about, set both by the elevator door's setup, which shows
+    /// the shaft level, and by the room's main behaviour as it turns.
+    /// </summary>
+    public static Position16<RoomPixels> RotationCenter { get; } = new(128, 1008);
 
-    /// <summary>$89:AD5F-$AEFC contains 69 records, from sine -34 through +34.</summary>
-    public const int RecordCount = 69;
+    /// <summary>The steps of the shaft's full tilt either way from level (#1895).</summary>
+    public const int FullTiltSteps = 34;
 
-    /// <summary>Quantized delay ramps for absolute sine magnitude zero through34.</summary>
-    /// <remarks>
-    /// $89:AD5F supplies 69 timers symmetric in absolute sine, represented here by
-    /// 35 values. Native DEC/BPL makes a loaded timer last timer+1 room-main calls.
-    /// The delay slope doubles across four linear bands: one tick per four magnitude
-    /// steps through15 (ceiling), one per two at16..21 (floor), one at22..26,
-    /// and two at27..33. The last three bands start from delay5 at16, delay8 at22,
-    /// and delay12 at26 respectively. Zero keeps the minimum one-tick delay.
-    /// Magnitude34 uses delay60 at each turnaround. This exact bounded piecewise
-    /// construction is independently compared with all69 native timer words and both
-    /// wrapped phase aliases; it does not assert which historical tool authored the ramps.
-    /// </remarks>
-    private static ushort Timer(int magnitude) => magnitude switch
-    {
-        0 => 1,
-        <= 15 => (ushort)((magnitude + 3) / 4),
-        <= 21 => (ushort)(5 + (magnitude - 16) / 2),
-        <= 26 => (ushort)(8 + magnitude - 22),
-        <= 33 => (ushort)(12 + 2 * (magnitude - 26)),
-        34 => 60,
-        _ => throw new ArgumentOutOfRangeException(nameof(magnitude)),
-    };
+    /// <summary>
+    /// The steps from level that tilt the shaft one radian: each step tilts it a further 256th of a radian (the shaft shows
+    /// a tilt as the turn whose sine is its steps in 256ths).
+    /// </summary>
+    public const double StepsPerRadian = 256;
 
-    /// <summary>Resolves the native wrapping six-byte offset, including encoded reverse phases.</summary>
-    public static CeresShaftRotationDefinition Read(ushort phase)
-    {
-        // Multiplication wraps before indexing: $8044 selects record 68, not a
-        // negative index. Reject non-record offsets instead of inventing ROM data.
-        int offset = unchecked((ushort)(6 * phase));
-        int record = offset / 6;
-        if (offset % 6 != 0 || record >= RecordCount)
-            throw new InvalidDataException($"Ceres shaft rotation phase ${phase:X4} does not select an authored record.");
-        int sine = record - 34;
-        int magnitude = Math.Abs(sine);
-        ushort cosine = (ushort)(256 - (magnitude * magnitude + 255) / 512);
-        return new(Timer(magnitude), unchecked((ushort)sine), cosine);
-    }
+    /// <summary>The updates the shaft holds level, once the elevator door's destruction releases it, before its first turn.</summary>
+    public const int LevelHoldFrames = 60;
+
+    /// <summary>
+    /// The updates the shaft holds each tilt, by its steps from level either way, from level through the full tilt
+    /// (#1955): the update that turns the shaft to a tilt is the first it holds. The holds lengthen away from level, so
+    /// the turn slows toward each end of its sweep, and the shaft rests at the full tilt before it turns back.
+    /// </summary>
+    public static IReadOnlyList<int> TiltHoldFrames { get; } =
+    [
+        .. Repeated(2, 5), .. Repeated(3, 4), .. Repeated(4, 4), .. Repeated(5, 3), 6, 6, 7, 7, 8, 8,
+        9, 10, 11, 12, 13, 15, 17, 19, 21, 23, 25, 27, 61,
+    ];
 }

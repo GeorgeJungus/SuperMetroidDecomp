@@ -1,54 +1,112 @@
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Bosses.Kraid;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Verification.Harness;
+using static SuperMetroid.Verification.Harness.RepositoryInputsVerification;
+using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 
 namespace SuperMetroid.Verification.Bosses.Kraid;
 
-/// <summary>Compares the bounded Kraid nail contour catalog with the original cartridge words.</summary>
+/// <summary>Compares Kraid's nail contour ledges and the installed record past them with the original cartridge words.</summary>
 internal static class KraidNailContourMappingsVerification
 {
-    /// <summary>Checks all left-offset records and every relative Y selection against the native contour walk.</summary>
-    internal static void VerifyKraidNailLeftOffsets(SuperMetroidAddressSpace rom)
+    /// <summary>The cartridge's nail contour: a left-offset word then a bound word per record, the ledges first.</summary>
+    private const int ContourRecords = 0xa7bf1d;
+
+    /// <summary>The bytes of one contour record.</summary>
+    private const int RecordBytes = 4;
+
+    /// <summary>Follows the original contour walk over the cartridge: the first record whose bound lies above the nail.</summary>
+    private static int NativeRecord(Func<int, ushort> word, int relativeY)
     {
-        ushort Word(int address) => SnesLittleEndian.Word(KraidNailLeftOffsetsRomByte(rom, address), KraidNailLeftOffsetsRomByte(rom, address + 1));
-        AssertEqual(6, KraidNailContourDefinitions.RecordCount, "Bounded nail contour record count");
-        for (int record = 0; record < 6; record++)
-            AssertEqual(Word(0xa7bf1d + 4 * record), KraidNailContourDefinitions.LeftAt(record), "Original nail left word");
-        AssertThrows<ArgumentOutOfRangeException>(() => KraidNailContourDefinitions.LeftAt(-1), "Negative nail left record");
-        AssertThrows<ArgumentOutOfRangeException>(() => KraidNailContourDefinitions.LeftAt(6), "Past nail left record");
-        // Independent original-word walk confirms signed wrapping and bounded overreads.
-        for (int raw = 0; raw <= ushort.MaxValue; raw++)
+        int record = 0;
+        while (unchecked((short)(word(ContourRecords + 2 + RecordBytes * record) - relativeY)) >= 0)
         {
-            int record = 0;
-            while (unchecked((short)(Word(0xa7bf1f + 4 * record) - raw)) >= 0)
-            {
-                record++;
-                if (record >= 256) throw new InvalidOperationException("Native nail contour walk did not terminate.");
-            }
-            AssertTrue(record < 6, "Native nail contour terminates within bounded window");
-            AssertEqual(Word(0xa7bf1d + 4 * record), KraidNailContourDefinitions.LeftOffset((ushort)raw),
-                "Every relative Y selects the native left offset");
+            record++;
+            if (record >= 256) throw new InvalidOperationException("Native nail contour walk did not terminate.");
+        }
+        return record;
+    }
+
+    /// <summary>Checks the four ledges' left offsets and every relative Y the ledges select against the native contour walk.</summary>
+    internal static void VerifyKraidNailLeftOffsets(CartridgeImportAddressSpace rom)
+    {
+        ushort Word(int address) => LittleEndianBytes.Word(KraidNailLeftOffsetsRomByte(rom, address), KraidNailLeftOffsetsRomByte(rom, address + 1));
+        IReadOnlyList<KraidNailLedge> ledges = KraidNailContourDefinitions.Ledges;
+        AssertEqual(4, ledges.Count, "Nail contour ledge count");
+        for (int ledge = 0; ledge < ledges.Count; ledge++)
+            AssertEqual<int>(unchecked((short)Word(ContourRecords + RecordBytes * ledge)), ledges[ledge].Left, "Original nail left word, signed");
+        // Independent original-word walk: a relative Y the walk settles on a ledge for selects that ledge's word, and
+        // one it walks past every ledge for selects no ledge, at every height a nail in Kraid's two-screen room can lie
+        // from his body (#2299).
+        for (int raw = -1024; raw < 1024; raw++)
+        {
+            int record = NativeRecord(Word, raw);
+            int? ledgeLeft = KraidNailContour.LedgeLeftOffset(raw);
+            if (record < ledges.Count)
+                AssertTrue(ledgeLeft == unchecked((short)Word(ContourRecords + RecordBytes * record)), "Every relative Y on a ledge selects the native left offset");
+            else
+                AssertTrue(ledgeLeft is null, "Every relative Y past the ledges selects no ledge");
         }
     }
 
     /// <summary>Reads a source byte for the independent Kraid nail left-offset oracle.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Kraid nail left offsets")]
-    private static byte KraidNailLeftOffsetsRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
+    private static byte KraidNailLeftOffsetsRomByte(CartridgeImportAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
 
-    /// <summary>Checks the six compiled nail top boundaries and rejects out-of-range records.</summary>
-    internal static void VerifyKraidNailTopBoundaries(SuperMetroidAddressSpace rom)
+    /// <summary>Checks the four ledges' top boundaries.</summary>
+    internal static void VerifyKraidNailTopBoundaries(CartridgeImportAddressSpace rom)
     {
-        for (int record = 0; record < 6; record++)
+        IReadOnlyList<KraidNailLedge> ledges = KraidNailContourDefinitions.Ledges;
+        for (int ledge = 0; ledge < ledges.Count; ledge++)
         {
-            int address = 0xa7bf1f + 4 * record;
-            ushort expected = SnesLittleEndian.Word(KraidNailTopBoundariesRomByte(rom, address), KraidNailTopBoundariesRomByte(rom, address + 1));
-            AssertEqual(expected, KraidNailContourDefinitions.TopAt(record), "Original nail top boundary");
+            int address = ContourRecords + 2 + RecordBytes * ledge;
+            ushort expected = LittleEndianBytes.Word(KraidNailTopBoundariesRomByte(rom, address), KraidNailTopBoundariesRomByte(rom, address + 1));
+            AssertEqual<int>(unchecked((short)expected), ledges[ledge].Top, "Original nail top boundary, signed");
         }
-        AssertThrows<ArgumentOutOfRangeException>(() => KraidNailContourDefinitions.TopAt(-1), "Negative nail top record");
-        AssertThrows<ArgumentOutOfRangeException>(() => KraidNailContourDefinitions.TopAt(6), "Past nail top record");
     }
 
     /// <summary>Reads a source byte for the independent Kraid nail top-boundary oracle.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Kraid nail top boundaries")]
-    private static byte KraidNailTopBoundariesRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
+    private static byte KraidNailTopBoundariesRomByte(CartridgeImportAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
+
+    /// <summary>
+    /// Decodes the contour record the walk reads past Kraid's four ledges from the cartridge and compares it with the
+    /// installed <see cref="KraidNailPastLedges"/> (#1500): every relative Y the original walk settles on that record for
+    /// is pushed back at its left word, and every relative Y the walk carries further is rejected.
+    /// </summary>
+    internal static void VerifyKraidNailPastLedges(CartridgeImportAddressSpace rom)
+    {
+        IImportCartridgeSource cartridge = rom;
+        ushort Word(int address) => cartridge.ReadCartridgeWord(address);
+        KraidNailPastLedges installed = InstalledFixtures.BossAndIntroOverreads.KraidNailPastLedges;
+        int pastLedges = KraidNailContourDefinitions.Ledges.Count;
+        ushort nativeLeft = Word(ContourRecords + RecordBytes * pastLedges);
+        int pushed = 0;
+        int rejected = 0;
+        for (int raw = 0; raw <= ushort.MaxValue; raw++)
+        {
+            int record = NativeRecord(Word, raw);
+            if (record < pastLedges)
+                continue;
+            if (record == pastLedges)
+            {
+                AssertEqual(nativeLeft, installed.LeftOffset(raw), "A nail past the ledges is pushed back at the native record's left word");
+                pushed++;
+            }
+            else
+            {
+                AssertThrows<ArgumentOutOfRangeException>(() => installed.LeftOffset(raw), "A nail beyond the record past the ledges is rejected");
+                rejected++;
+            }
+        }
+        AssertTrue(pushed > 0 && rejected > 0, "The walk both settles on the record past the ledges and carries beyond it");
+        Console.WriteLine($"Kraid nail past ledges: {pushed} relative-Y words push at the native record, {rejected} beyond it are rejected.");
+    }
+
+    /// <summary>Runs the installed record past Kraid's nail contour ledges against the cartridge.</summary>
+    [VerificationCommand("--kraid-nail-past-ledges")]
+    internal static int KraidNailPastLedgesCommand()
+    {
+        Suite(nameof(VerifyKraidNailPastLedges), () => VerifyKraidNailPastLedges(LoadRepositoryRom()));
+        return 0;
+    }
 }

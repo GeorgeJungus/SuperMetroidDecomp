@@ -1,5 +1,5 @@
 using SuperMetroid.Core.Samus.Drawing;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Runtime;
@@ -29,12 +29,12 @@ internal static class CinematicCrystalFlashVerification
         // called until command one restores the ordinary beta dispatcher.
         foreach (int movementCalls in new[] { 0, 5, 12 })
         {
-            (SuperMetroidAddressSpace bus, SuperMetroidRuntime runtime, SamusState samus) =
+            (CartridgeImportAddressSpace bus, SuperMetroidRuntime runtime, SamusState samus) =
                 CreateCinematicFlashRuntime(movementCalls);
             CrystalFlashPhase phaseBefore = samus.CrystalFlash.Phase;
             ushort yBefore = samus.Position.Y.Whole;
 
-            var rainbow = new MotherBrainRainbowBeamAttackSequence();
+            var rainbow = MotherBrainLateFightFixtures.NewSequence();
             rainbow.RainbowAttack.StartActiveBeam(samus);
             AssertEqual(DrainedSamusPhase.RainbowBeamLocked, samus.Drained.Phase,
                 $"Mother Brain command $18 installs drained lock after {movementCalls} Flash calls");
@@ -42,7 +42,7 @@ internal static class CinematicCrystalFlashVerification
                 $"Mother Brain command $18 retains Flash pointer after {movementCalls} calls");
 
             runtime.StepFrame(0);
-            AssertTrue(runtime.Player.LastCrystalFlashMovement is null,
+            AssertTrue(runtime.LatestGameplayFrame?.CrystalFlashMovement is null,
                 $"Mother Brain's locked beta suspends retained Flash after {movementCalls} calls");
             AssertEqual(phaseBefore, samus.CrystalFlash.Phase,
                 "locked beta does not discard the suspended movement pointer");
@@ -54,26 +54,24 @@ internal static class CinematicCrystalFlashVerification
         // unlock. The first restored beta pass must immediately resume the same Flash
         // pointer. A large legitimate maximum-energy value prevents the isolated sequence
         // from entering the unrelated death frontend while its 300 damage ticks run.
-        (SuperMetroidAddressSpace motherBus, SuperMetroidRuntime motherRuntime,
+        (CartridgeImportAddressSpace motherBus, SuperMetroidRuntime motherRuntime,
             SamusState motherSamus) = CreateCinematicFlashRuntime(movementCalls: 12);
         motherSamus.MaxHealth = 9999;
         motherSamus.Health = 699;
-        var motherRainbow = new MotherBrainRainbowBeamAttackSequence();
+        var motherRainbow = MotherBrainLateFightFixtures.NewSequence();
         motherRainbow.RainbowAttack.StartActiveBeam(motherSamus);
         bool motherUnlocked = false;
         for (ushort frame = 0; frame < 700; frame++)
         {
-            MotherBrainRainbowBeamAttackStepResult step = motherRainbow.Step(motherSamus, new RainbowBeamAttackFrame { EnemyFrameCounter = frame, MainEnemyExecutionCounter = frame });
+            MotherBrainRainbowBeamAttackStepResult step = motherRainbow.Step(motherSamus, MotherBrainLateFightFixtures.QuietFrame(frame, frame));
             // `$90:F117` command one clears the input lock as the beam installs LetSamusFall.
-            bool unlockedSamus = !motherSamus.Control.AlphaLocked &&
-                step.PhaseBefore != MotherBrainBodyFunction.SecondPhaseRainbowLetSamusFall &&
-                step.PhaseAfter == MotherBrainBodyFunction.SecondPhaseRainbowLetSamusFall;
+            bool unlockedSamus = !motherSamus.Control.InputLocked && step.Starts(MotherBrainStepEffect.BeamEnded);
             motherRuntime.StepFrame(0);
             if (!unlockedSamus)
                 continue;
 
             motherUnlocked = true;
-            AssertTrue(motherRuntime.Player.LastCrystalFlashMovement is not null,
+            AssertTrue(motherRuntime.LatestGameplayFrame?.CrystalFlashMovement is not null,
                 "Mother Brain command-one unlock resumes retained Flash on the same beta pass");
             break;
         }
@@ -83,13 +81,13 @@ internal static class CinematicCrystalFlashVerification
         // health boundary its controller call changes Samus to drained crouching/falling
         // art; the Flash pointer nevertheless remains the beta owner and eventually gets
         // stranded in its finish handler, which is the Super Metroid *CF suit state.
-        (SuperMetroidAddressSpace superBus, SuperMetroidRuntime superRuntime,
+        (CartridgeImportAddressSpace superBus, SuperMetroidRuntime superRuntime,
             SamusState superSamus) = CreateCinematicFlashRuntime(movementCalls: 12);
         superSamus.Drained.LetFall(superSamus);
-        AssertEqual(DrainedSamusPhase.WaitingForFallingCommand, superSamus.Drained.Phase,
+        AssertEqual(DrainedSamusPhase.WaitingForFallingCue, superSamus.Drained.Phase,
             "Super Metroid terminal drain installs crouching/falling controller state");
         superRuntime.StepFrame(0);
-        AssertTrue(superRuntime.Player.LastCrystalFlashMovement is not null,
+        AssertTrue(superRuntime.LatestGameplayFrame?.CrystalFlashMovement is not null,
             "Super Metroid drained pose does not suppress retained Flash movement");
         AssertEqual(CrystalFlashPhase.DrainingAmmo, superSamus.CrystalFlash.Phase,
             "Super Metroid interruption retains Flash ammo handler");
@@ -108,8 +106,8 @@ internal static class CinematicCrystalFlashVerification
         }
         AssertTrue(superInstalledFalling,
             "Super Metroid drained command replaces retained Flash movement");
-        AssertEqual(SamusSpecialPaletteType.CrystalFlash,
-            superSamus.CrystalFlash.SpecialPaletteKind,
+        AssertEqual(SamusSpecialColouringKind.CrystalFlash,
+            superSamus.SpecialColouring.Holder,
             "successful Super Metroid timing retains Flash palette");
         AssertTrue(superSamus.InputSnapshot.CrystalFlashPoseInputLocked,
             "successful Super Metroid timing retains immobile RTS input");
@@ -117,12 +115,12 @@ internal static class CinematicCrystalFlashVerification
         // The adjacent failure reverses the ordering: drained crouching is installed first,
         // then Flash admission replaces it. Flash completes normally, clears its input lock,
         // and therefore frees the Super Metroid stun instead of yielding a suit.
-        (SuperMetroidAddressSpace failedBus, SuperMetroidRuntime failedRuntime,
+        (CartridgeImportAddressSpace failedBus, SuperMetroidRuntime failedRuntime,
             SamusState failedSamus) = CreateCinematicFlashRuntime(0, admitFlash: false);
         failedSamus.Drained.LetFall(failedSamus);
         bool failedTimingAdmitted = failedSamus.CrystalFlash.TryBegin(
             failedSamus,
-            (SnesButton.Down | SnesButton.L | SnesButton.R | SnesButton.X));
+            (GameplayAction.Down | GameplayAction.AimDown | GameplayAction.AimUp | GameplayAction.Shoot));
         AssertTrue(failedTimingAdmitted,
             "post-crouch adjacent timing admits the delayed Crystal Flash");
         AssertEqual(DrainedSamusPhase.Inactive, failedSamus.Drained.Phase,
@@ -149,7 +147,7 @@ internal static class CinematicCrystalFlashVerification
         AssertEqual(DrainedSamusPhase.Inactive, superSamus.Drained.Phase,
             "Super Metroid release reaches an ordinary posture");
         SamusMovementType releasedMovement = SamusPoseMetadata.ReadMovementType(superSamus);
-        bool xrayAdmitted = superSamus.Xray.TryBegin(superSamus, releasedMovement, new XrayBeginConditions { GameState = SuperMetroidGameState.MainGameplay });
+        bool xrayAdmitted = superSamus.Xray.TryBeginAndActivate(superSamus, releasedMovement, new XrayBeginConditions { GameState = SuperMetroidGameState.MainGameplay, PowerBombExplosionActive = false, ProjectileCooldownTimer = 0, BombCounter = 0 });
         AssertTrue(xrayAdmitted, "X-Ray admits from the released immobile suit posture");
         AssertTrue(!superSamus.InputSnapshot.CrystalFlashPoseInputLocked,
             "X-Ray replaces the retained Crystal Flash input handler");
@@ -171,8 +169,8 @@ internal static class CinematicCrystalFlashVerification
             ceresSamus.CeresRidleyEjection.Request(ceresSamus);
             AssertEqual(CrystalFlashPhase.Inactive, ceresSamus.CrystalFlash.Phase,
                 $"Ceres ejection replaces Flash movement after {movementCalls} calls");
-            AssertEqual(SamusSpecialPaletteType.CrystalFlash,
-                ceresSamus.CrystalFlash.SpecialPaletteKind,
+            AssertEqual(SamusSpecialColouringKind.CrystalFlash,
+                ceresSamus.SpecialColouring.Holder,
                 "Ceres ejection retains Crystal Flash palette ownership");
             AssertTrue(ceresSamus.InputSnapshot.CrystalFlashPoseInputLocked,
                 "Ceres ejection does not replace Flash's RTS pose-input pointer");
@@ -182,7 +180,7 @@ internal static class CinematicCrystalFlashVerification
             movementCalls: 0,
             admitFlash: false);
         noFlash.CeresRidleyEjection.Request(noFlash);
-        AssertEqual(SamusSpecialPaletteType.None, noFlash.CrystalFlash.SpecialPaletteKind,
+        AssertTrue(!noFlash.SpecialColouring.Holds(SamusSpecialColouringKind.CrystalFlash),
             "adjacent no-Flash Ceres route invents no retained palette");
         AssertTrue(!noFlash.InputSnapshot.CrystalFlashPoseInputLocked,
             "adjacent no-Flash Ceres route invents no input lock");
@@ -220,9 +218,9 @@ internal static class CinematicCrystalFlashVerification
                 $"native {encounter} palette ownership at call {movementCalls}");
         }
 
-        string[] nativeShitroid = rows.Single(row =>
+        string[] nativeBabyMetroid = rows.Single(row =>
             row[0] == "super-metroid" && row[1] == "0" && row[2] == "0");
-        AssertEqual((ushort)45, Convert.ToUInt16(nativeShitroid[10], 16),
+        AssertEqual((ushort)45, Convert.ToUInt16(nativeBabyMetroid[10], 16),
             "native unsuited Super Metroid drain subtracts four energy");
 
         string[] activeTiming = rows.Single(row =>
@@ -255,11 +253,11 @@ internal static class CinematicCrystalFlashVerification
     {
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var runtime = CreateRetailRuntimeFixture();
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.LandingSite, camera: new Position16<RoomPixels>(0, 0));
-        SamusState samus = runtime.Player.IntroducedSamus;
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.LandingSite, camera: new Position16<RoomPixels>(0, 0));
+        SamusState samus = runtime.Player.Samus;
         samus.Control.Unlock();
         samus.Pose = SamusPoseId.FacingRightNormalPose;
         samus.Position = samus.Position.WithWhole(new(128, 128));
@@ -269,15 +267,15 @@ internal static class CinematicCrystalFlashVerification
         samus.Missiles = samus.MaxMissiles = 10;
         samus.SuperMissiles = samus.MaxSuperMissiles = 10;
         samus.PowerBombs = samus.MaxPowerBombs = 10;
-        samus.Kinematics.YSpeed = default;
+        samus.Kinematics.VerticalVelocity = samus.Kinematics.VerticalVelocity.Stopped();
         SamusPoseMetadata.RefreshCollisionRadii(samus);
         SamusPresentation.InitializeAnimation(samus);
 
         bool admitted = samus.CrystalFlash.TryBegin(
             samus,
             admitFlash
-                ? (SnesButton.Down | SnesButton.L | SnesButton.R | SnesButton.X)
-                : (SnesButton.Down | SnesButton.L | SnesButton.R));
+                ? (GameplayAction.Down | GameplayAction.AimDown | GameplayAction.AimUp | GameplayAction.Shoot)
+                : (GameplayAction.Down | GameplayAction.AimDown | GameplayAction.AimUp));
         AssertEqual(admitFlash, admitted, "cinematic Flash fixture admission");
         for (ushort frame = 0; frame < movementCalls; frame++)
             samus.CrystalFlash.Step(samus, frame);

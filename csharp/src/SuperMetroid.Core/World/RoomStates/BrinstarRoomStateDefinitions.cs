@@ -1,308 +1,308 @@
-﻿using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Rooms.LevelData;
+using SuperMetroid.Core.Rooms.Scrolling;
 
 namespace SuperMetroid.Core.World.RoomStates;
 
-/// <summary>The initialization settings of each Brinstar room state, named by the disassembly's RoomState_ labels.</summary>
-[NumberedIdentities("Each numbered state is one state of its room, chosen by its own event condition; the number tells the states apart and no caller indexes them.")]
+/// <summary>The initialization settings of each Brinstar room state, named for their rooms.</summary>
 public static class BrinstarRoomStateDefinitions
 {
 
-    /// <summary>The disassembly's RoomState_GreenBrinstarMainShaft.</summary>
-    public static CartridgeRoomState GreenBrinstarMainShaft { get; } =
-        new(nameof(GreenBrinstarMainShaft), 0xC4F1CE, 0x06, 0x0F, 0x05, SuperMetroid.Core.Fx.RoomFxDefinitions.GreenBrinstarMainShaft, Enemies.RoomEnemyPopulationDefinitions.GreenBrinstarMainShaft, Enemies.RoomEnemyGraphicsSetDefinitions.GreenBrinstarMainShaft, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x00, 0xC0), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenBrinstarMainShaft, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.GreenBrinstarMainShaft, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.Brinstar6VerticalGlowPatches, RoomSetupCallback.ReturnBeforeStatueSetupA);
+    /// <summary>The Green Brinstar Main Shaft room's state.</summary>
+    public static RoomStateSettings GreenBrinstarMainShaft { get; } =
+        new("GreenBrinstarMainShaft", RoomLevelDefinitions.GreenBrinstarMainShaft, RoomGraphicsSet.GreenBlueBrinstar, new RoomMusic(MusicDataSet.GreenBrinstar, RoomMusicTrack.Plays(MusicTrack.GreenBrinstar)), SuperMetroid.Core.Fx.RoomFxDefinitions.GreenBrinstarMainShaft, RoomEnemyPopulationDefinitions.GreenBrinstarMainShaft, new BackgroundScrollModes(BackgroundAxisScroll.FollowsForeground, BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenBrinstarMainShaft, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.GreenBrinstarMainShaft, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.BrinstarVerticalGlowPatches, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_SporeSpawnSuper.</summary>
-    public static CartridgeRoomState SporeSpawnSuper { get; } =
-        new(nameof(SporeSpawnSuper), 0xC58BD5, 0x06, 0x00, 0x03, SuperMetroid.Core.Fx.RoomFxDefinitions.SporeSpawnSuper, Enemies.RoomEnemyPopulationDefinitions.SporeSpawnSuper, Enemies.RoomEnemyGraphicsSetDefinitions.SporeSpawnSuper, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.SporeSpawnSuper, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.SporeSpawnSuper, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.Brinstar6SmallPattern, RoomSetupCallback.ReturnBeforeStatueSetupA);
+    /// <summary>The Spore Spawn Super room's state.</summary>
+    public static RoomStateSettings SporeSpawnSuper { get; } =
+        new("SporeSpawnSuper", RoomLevelDefinitions.SporeSpawnSuper, RoomGraphicsSet.GreenBlueBrinstar, new RoomMusic(null, RoomMusicTrack.Plays(MusicTrack.Elevator)), SuperMetroid.Core.Fx.RoomFxDefinitions.SporeSpawnSuper, RoomEnemyPopulationDefinitions.SporeSpawnSuper, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.SporeSpawnSuper, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.SporeSpawnSuper, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.BrinstarSmallPattern, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_BrinstarPreMap.</summary>
-    public static CartridgeRoomState BrinstarPreMap { get; } =
-        new(nameof(BrinstarPreMap), 0xC59642, 0x06, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.BrinstarPreMap, Enemies.RoomEnemyPopulationDefinitions.BrinstarPreMap, Enemies.RoomEnemyGraphicsSetDefinitions.BrinstarPreMap, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.BrinstarPreMap, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.Brinstar6MediumHorizontalPattern, RoomSetupCallback.ReturnBeforeStatueSetupA);
+    /// <summary>The Brinstar Pre Map room's state.</summary>
+    public static RoomStateSettings BrinstarPreMap { get; } =
+        new("BrinstarPreMap", RoomLevelDefinitions.BrinstarPreMap, RoomGraphicsSet.GreenBlueBrinstar, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.BrinstarPreMap, RoomEnemyPopulationDefinitions.BrinstarPreMap, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.BrinstarPreMap, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.BrinstarMediumHorizontalPattern, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_EarlySupers.</summary>
-    public static CartridgeRoomState EarlySupers { get; } =
-        new(nameof(EarlySupers), 0xC59755, 0x06, 0x00, 0x05, SuperMetroid.Core.Fx.RoomFxDefinitions.EarlySupers, Enemies.RoomEnemyPopulationDefinitions.EarlySupers, Enemies.RoomEnemyGraphicsSetDefinitions.EarlySupers, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.EarlySupers, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.EarlySupers, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.Brinstar6ThinHorizontalPattern, RoomSetupCallback.ReturnBeforeStatueSetupA);
+    /// <summary>The Early Supers room's state.</summary>
+    public static RoomStateSettings EarlySupers { get; } =
+        new("EarlySupers", RoomLevelDefinitions.EarlySupers, RoomGraphicsSet.GreenBlueBrinstar, new RoomMusic(null, RoomMusicTrack.PlaysAreaTheme), SuperMetroid.Core.Fx.RoomFxDefinitions.EarlySupers, RoomEnemyPopulationDefinitions.EarlySupers, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.EarlySupers, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.EarlySupers, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.BrinstarThinHorizontalPattern, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_BrinstarReserveTank.</summary>
-    public static CartridgeRoomState BrinstarReserveTank { get; } =
-        new(nameof(BrinstarReserveTank), 0xC59B00, 0x06, 0x00, 0x03, SuperMetroid.Core.Fx.RoomFxDefinitions.BrinstarReserveTank, Enemies.RoomEnemyPopulationDefinitions.BrinstarReserveTank, Enemies.RoomEnemyGraphicsSetDefinitions.BrinstarReserveTank, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.BrinstarReserveTank, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.BrinstarReserveTank, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.Brinstar6LargeHorizontalPattern, RoomSetupCallback.ReturnBeforeStatueSetupA);
+    /// <summary>The Brinstar Reserve Tank room's state.</summary>
+    public static RoomStateSettings BrinstarReserveTank { get; } =
+        new("BrinstarReserveTank", RoomLevelDefinitions.BrinstarReserveTank, RoomGraphicsSet.GreenBlueBrinstar, new RoomMusic(null, RoomMusicTrack.Plays(MusicTrack.Elevator)), SuperMetroid.Core.Fx.RoomFxDefinitions.BrinstarReserveTank, RoomEnemyPopulationDefinitions.BrinstarReserveTank, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.BrinstarReserveTank, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.BrinstarReserveTank, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.BrinstarLargeHorizontalPattern, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_GreenBrinstarMap.</summary>
-    public static CartridgeRoomState GreenBrinstarMap { get; } =
-        new(nameof(GreenBrinstarMap), 0xCE83C3, 0x15, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.GreenBrinstarMap, Enemies.RoomEnemyPopulationDefinitions.GreenBrinstarMap, Enemies.RoomEnemyGraphicsSetDefinitions.GreenBrinstarMap, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x00, 0x00), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.GreenBrinstarMap, null, RoomSetupCallback.ReturnBeforeStatueSetupA);
+    /// <summary>The Green Brinstar Map room's state.</summary>
+    public static RoomStateSettings GreenBrinstarMap { get; } =
+        new("GreenBrinstarMap", RoomLevelDefinitions.MapStationRoomDoorOnRight, RoomGraphicsSet.MapStatues, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.GreenBrinstarMap, RoomEnemyPopulationDefinitions.GreenBrinstarMap, new BackgroundScrollModes(BackgroundAxisScroll.FollowsForeground, BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.GreenBrinstarMap, null, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_GreenBrinstarFirefleas.</summary>
-    public static CartridgeRoomState GreenBrinstarFirefleas { get; } =
-        new(nameof(GreenBrinstarFirefleas), 0xC59CAC, 0x06, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.GreenBrinstarFirefleas, Enemies.RoomEnemyPopulationDefinitions.GreenBrinstarFirefleas, Enemies.RoomEnemyGraphicsSetDefinitions.GreenBrinstarFirefleas, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x00, 0x00), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.GreenBrinstarFirefleas, null, RoomSetupCallback.ReturnBeforeStatueSetupA);
+    /// <summary>The Green Brinstar Firefleas room's state.</summary>
+    public static RoomStateSettings GreenBrinstarFirefleas { get; } =
+        new("GreenBrinstarFirefleas", RoomLevelDefinitions.GreenBrinstarFirefleas, RoomGraphicsSet.GreenBlueBrinstar, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.GreenBrinstarFirefleas, RoomEnemyPopulationDefinitions.GreenBrinstarFirefleas, new BackgroundScrollModes(BackgroundAxisScroll.FollowsForeground, BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.GreenBrinstarFirefleas, null, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_GreenBrinstarMissileRefill.</summary>
-    public static CartridgeRoomState GreenBrinstarMissileRefill { get; } =
-        new(nameof(GreenBrinstarMissileRefill), 0xCE8CB3, 0x18, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.GreenBrinstarMissileRefill, Enemies.RoomEnemyPopulationDefinitions.GreenBrinstarMissileRefill, Enemies.RoomEnemyGraphicsSetDefinitions.GreenBrinstarMissileRefill, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x00, 0x00), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenBrinstarMissileRefill, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.GreenBrinstarMissileRefill, null, RoomSetupCallback.ReturnBeforeStatueSetupA);
+    /// <summary>The Green Brinstar Missile Refill room's state.</summary>
+    public static RoomStateSettings GreenBrinstarMissileRefill { get; } =
+        new("GreenBrinstarMissileRefill", RoomLevelDefinitions.GreenBrinstarMissileRefill, RoomGraphicsSet.YellowRefill, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.GreenBrinstarMissileRefill, RoomEnemyPopulationDefinitions.GreenBrinstarMissileRefill, new BackgroundScrollModes(BackgroundAxisScroll.FollowsForeground, BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenBrinstarMissileRefill, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.GreenBrinstarMissileRefill, null, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_Dachora.</summary>
-    public static CartridgeRoomState Dachora { get; } =
-        new(nameof(Dachora), 0xC5A15F, 0x06, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.Dachora, Enemies.RoomEnemyPopulationDefinitions.Dachora, Enemies.RoomEnemyGraphicsSetDefinitions.Dachora, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC0, 0x00), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.Dachora, null, RoomMainCallback.ScrollScreenRightInDachoraRoom, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.Dachora, null, RoomSetupCallback.ReturnBeforeStatueSetupA);
+    /// <summary>The Dachora room's state.</summary>
+    public static RoomStateSettings Dachora { get; } =
+        new("Dachora", RoomLevelDefinitions.Dachora, RoomGraphicsSet.GreenBlueBrinstar, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.Dachora, RoomEnemyPopulationDefinitions.Dachora, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.Dachora, null, RoomMainBehavior.DachoraShaftCamera, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.Dachora, null, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_BigPink.</summary>
-    public static CartridgeRoomState BigPink { get; } =
-        new(nameof(BigPink), 0xC5B54D, 0x06, 0x0F, 0x05, SuperMetroid.Core.Fx.RoomFxDefinitions.BigPink, Enemies.RoomEnemyPopulationDefinitions.BigPink, Enemies.RoomEnemyGraphicsSetDefinitions.BigPink, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.BigPink, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.BigPink, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.Brinstar6DarkPattern, RoomSetupCallback.ReturnBeforeStatueSetupA);
+    /// <summary>The Big Pink room's state.</summary>
+    public static RoomStateSettings BigPink { get; } =
+        new("BigPink", RoomLevelDefinitions.BigPink, RoomGraphicsSet.GreenBlueBrinstar, new RoomMusic(MusicDataSet.GreenBrinstar, RoomMusicTrack.Plays(MusicTrack.GreenBrinstar)), SuperMetroid.Core.Fx.RoomFxDefinitions.BigPink, RoomEnemyPopulationDefinitions.BigPink, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.BigPink, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.BigPink, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.BrinstarDarkPattern, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_SporeSpawnKihunters.</summary>
-    public static CartridgeRoomState SporeSpawnKihunters { get; } =
-        new(nameof(SporeSpawnKihunters), 0xC5CBA7, 0x06, 0x0F, 0x05, SuperMetroid.Core.Fx.RoomFxDefinitions.SporeSpawnKihunters, Enemies.RoomEnemyPopulationDefinitions.SporeSpawnKihunters, Enemies.RoomEnemyGraphicsSetDefinitions.SporeSpawnKihunters, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.SporeSpawnKihunters, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.Brinstar6HorizontalGlowPatches, RoomSetupCallback.ReturnBeforeStatueSetupA);
+    /// <summary>The Spore Spawn Kihunters room's state.</summary>
+    public static RoomStateSettings SporeSpawnKihunters { get; } =
+        new("SporeSpawnKihunters", RoomLevelDefinitions.SporeSpawnKihunters, RoomGraphicsSet.GreenBlueBrinstar, new RoomMusic(MusicDataSet.GreenBrinstar, RoomMusicTrack.Plays(MusicTrack.GreenBrinstar)), SuperMetroid.Core.Fx.RoomFxDefinitions.SporeSpawnKihunters, RoomEnemyPopulationDefinitions.SporeSpawnKihunters, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.SporeSpawnKihunters, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.BrinstarHorizontalGlowPatches, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_SporeSpawn_0.</summary>
-    public static CartridgeRoomState SporeSpawn0 { get; } =
-        new(nameof(SporeSpawn0), 0xC5CE34, 0x06, 0x2A, 0x05, SuperMetroid.Core.Fx.RoomFxDefinitions.SporeSpawnState01, Enemies.RoomEnemyPopulationDefinitions.SporeSpawn, Enemies.RoomEnemyGraphicsSetDefinitions.SporeSpawn, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x00, 0x00), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.AllGreen, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.SporeSpawnState01, null, RoomSetupCallback.ReturnBeforeStatueSetupA);
+    /// <summary>The Spore Spawn room's default state.</summary>
+    public static RoomStateSettings SporeSpawnDefault { get; } =
+        new("SporeSpawnDefault", RoomLevelDefinitions.SporeSpawn, RoomGraphicsSet.GreenBlueBrinstar, new RoomMusic(MusicDataSet.MiniBossFight, RoomMusicTrack.Plays(MusicTrack.MiniBossBattle)), SuperMetroid.Core.Fx.RoomFxDefinitions.SporeSpawn, RoomEnemyPopulationDefinitions.SporeSpawn, new BackgroundScrollModes(BackgroundAxisScroll.FollowsForeground, BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.AllOpen, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.SporeSpawn, null, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_SporeSpawn_1.</summary>
-    public static CartridgeRoomState SporeSpawn1 { get; } =
-        new(nameof(SporeSpawn1), 0xC5CE34, 0x06, 0x00, 0x03, SuperMetroid.Core.Fx.RoomFxDefinitions.SporeSpawnState01, Enemies.RoomEnemyPopulationDefinitions.SporeSpawn, Enemies.RoomEnemyGraphicsSetDefinitions.SporeSpawn, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x00, 0x00), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.AllGreen, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.SporeSpawnState01, null, RoomSetupCallback.ReturnBeforeStatueSetupA);
+    /// <summary>The Spore Spawn room's state once the area's mini-boss is dead.</summary>
+    public static RoomStateSettings SporeSpawnWhenAreaMiniBossDead { get; } =
+        new("SporeSpawnWhenAreaMiniBossDead", RoomLevelDefinitions.SporeSpawn, RoomGraphicsSet.GreenBlueBrinstar, new RoomMusic(null, RoomMusicTrack.Plays(MusicTrack.Elevator)), SuperMetroid.Core.Fx.RoomFxDefinitions.SporeSpawn, RoomEnemyPopulationDefinitions.SporeSpawn, new BackgroundScrollModes(BackgroundAxisScroll.FollowsForeground, BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.AllOpen, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.SporeSpawn, null, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_PinkBrinstarPowerBombs.</summary>
-    public static CartridgeRoomState PinkBrinstarPowerBombs { get; } =
-        new(nameof(PinkBrinstarPowerBombs), 0xC5D18F, 0x06, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.PinkBrinstarPowerBombs, Enemies.RoomEnemyPopulationDefinitions.PinkBrinstarPowerBombs, Enemies.RoomEnemyGraphicsSetDefinitions.PinkBrinstarPowerBombs, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.PinkBrinstarPowerBombs, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.PinkBrinstarPowerBombs, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.Brinstar6ThinHorizontalPattern, RoomSetupCallback.ReturnBeforeStatueSetupA);
+    /// <summary>The Pink Brinstar Power Bombs room's state.</summary>
+    public static RoomStateSettings PinkBrinstarPowerBombs { get; } =
+        new("PinkBrinstarPowerBombs", RoomLevelDefinitions.PinkBrinstarPowerBombs, RoomGraphicsSet.GreenBlueBrinstar, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.PinkBrinstarPowerBombs, RoomEnemyPopulationDefinitions.PinkBrinstarPowerBombs, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.PinkBrinstarPowerBombs, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.PinkBrinstarPowerBombs, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.BrinstarThinHorizontalPattern, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_GreenHillZone.</summary>
-    public static CartridgeRoomState GreenHillZone { get; } =
-        new(nameof(GreenHillZone), 0xC5D559, 0x06, 0x0F, 0x05, SuperMetroid.Core.Fx.RoomFxDefinitions.GreenHillZone, Enemies.RoomEnemyPopulationDefinitions.GreenHillZone, Enemies.RoomEnemyGraphicsSetDefinitions.GreenHillZone, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenHillZone, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.GreenHillZone, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.Brinstar6SpheresPattern, RoomSetupCallback.ReturnBeforeStatueSetupA);
+    /// <summary>The Green Hill Zone room's state.</summary>
+    public static RoomStateSettings GreenHillZone { get; } =
+        new("GreenHillZone", RoomLevelDefinitions.GreenHillZone, RoomGraphicsSet.GreenBlueBrinstar, new RoomMusic(MusicDataSet.GreenBrinstar, RoomMusicTrack.Plays(MusicTrack.GreenBrinstar)), SuperMetroid.Core.Fx.RoomFxDefinitions.GreenHillZone, RoomEnemyPopulationDefinitions.GreenHillZone, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenHillZone, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.GreenHillZone, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.BrinstarSpheresPattern, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_MorphBall_0.</summary>
-    public static CartridgeRoomState MorphBall0 { get; } =
-        new(nameof(MorphBall0), 0xC5DED5, 0x06, 0x06, 0x07, SuperMetroid.Core.Fx.RoomFxDefinitions.MorphBallState0, Enemies.RoomEnemyPopulationDefinitions.MorphBall0, Enemies.RoomEnemyGraphicsSetDefinitions.MorphBall0, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.MorphBall, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.MorphBallState0, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.Brinstar6SmallPatternVariety0, RoomSetupCallback.ReturnBeforeStatueSetupA);
+    /// <summary>The Morph Ball room's default state.</summary>
+    public static RoomStateSettings MorphBallDefault { get; } =
+        new("MorphBallDefault", RoomLevelDefinitions.MorphBall, RoomGraphicsSet.GreenBlueBrinstar, new RoomMusic(MusicDataSet.EmptyCrateria, RoomMusicTrack.Plays(MusicTrack.BlueBrinstarArrival)), SuperMetroid.Core.Fx.RoomFxDefinitions.MorphBallDefault, RoomEnemyPopulationDefinitions.MorphBallDefault, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.MorphBall, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.MorphBallDefault, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.BrinstarVariedSmallPattern, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_MorphBall_1.</summary>
-    public static CartridgeRoomState MorphBall1 { get; } =
-        new(nameof(MorphBall1), 0xC5DED5, 0x06, 0x09, 0x05, SuperMetroid.Core.Fx.RoomFxDefinitions.VariousRooms8381F4, Enemies.RoomEnemyPopulationDefinitions.MorphBall1, Enemies.RoomEnemyGraphicsSetDefinitions.MorphBall1, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.MorphBall, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.MorphBallState1, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.Brinstar6SmallPatternVariety0, RoomSetupCallback.ReturnBeforeEscapeSkySetup);
+    /// <summary>The Morph Ball room's state once Zebes is awake.</summary>
+    public static RoomStateSettings MorphBallWhenZebesAwake { get; } =
+        new("MorphBallWhenZebesAwake", RoomLevelDefinitions.MorphBall, RoomGraphicsSet.GreenBlueBrinstar, new RoomMusic(MusicDataSet.LowerCrateria, RoomMusicTrack.Plays(MusicTrack.LowerCrateria)), SuperMetroid.Core.Fx.RoomFxDefinitions.BrinstarUntinted, RoomEnemyPopulationDefinitions.MorphBallWhenZebesAwake, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.MorphBall, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.MorphBallWhenZebesAwake, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.BrinstarVariedSmallPattern, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_ConstructionZone_0.</summary>
-    public static CartridgeRoomState ConstructionZone0 { get; } =
-        new(nameof(ConstructionZone0), 0xC5E63A, 0x06, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.ConstructionZoneState0, Enemies.RoomEnemyPopulationDefinitions.ConstructionZone0, Enemies.RoomEnemyGraphicsSetDefinitions.ConstructionZone0, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.ConstructionZone, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.ConstructionZoneState01, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.Brinstar6SmallPattern, RoomSetupCallback.ReturnBeforeStatueSetupA);
+    /// <summary>The Construction Zone room's default state.</summary>
+    public static RoomStateSettings ConstructionZoneDefault { get; } =
+        new("ConstructionZoneDefault", RoomLevelDefinitions.ConstructionZone, RoomGraphicsSet.GreenBlueBrinstar, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.ConstructionZoneDefault, RoomEnemyPopulationDefinitions.ConstructionZoneDefault, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.ConstructionZone, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.ConstructionZone, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.BrinstarSmallPattern, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_ConstructionZone_1.</summary>
-    public static CartridgeRoomState ConstructionZone1 { get; } =
-        new(nameof(ConstructionZone1), 0xC5E63A, 0x06, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.VariousRooms8381F4, Enemies.RoomEnemyPopulationDefinitions.ConstructionZone1, Enemies.RoomEnemyGraphicsSetDefinitions.ConstructionZone1, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.ConstructionZone, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.ConstructionZoneState01, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.Brinstar6SmallPattern, RoomSetupCallback.ReturnBeforeEscapeSkySetup);
+    /// <summary>The Construction Zone room's state once Zebes is awake.</summary>
+    public static RoomStateSettings ConstructionZoneWhenZebesAwake { get; } =
+        new("ConstructionZoneWhenZebesAwake", RoomLevelDefinitions.ConstructionZone, RoomGraphicsSet.GreenBlueBrinstar, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.BrinstarUntinted, RoomEnemyPopulationDefinitions.ConstructionZoneWhenZebesAwake, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.ConstructionZone, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.ConstructionZone, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.BrinstarSmallPattern, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_BlueBrinstarETank_0.</summary>
-    public static CartridgeRoomState BlueBrinstarETank0 { get; } =
-        new(nameof(BlueBrinstarETank0), 0xC5E86F, 0x06, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.BlueBrinstarETankState0, Enemies.RoomEnemyPopulationDefinitions.BlueBrinstarETank0, Enemies.RoomEnemyGraphicsSetDefinitions.BlueBrinstarETank0, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.BlueBrinstarETank, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.BlueBrinstarETankState01, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.Brinstar6SmallPatternVariety0, RoomSetupCallback.ReturnBeforeStatueSetupA);
+    /// <summary>The Blue Brinstar Energy Tank room's default state.</summary>
+    public static RoomStateSettings BlueBrinstarEnergyTankDefault { get; } =
+        new("BlueBrinstarEnergyTankDefault", RoomLevelDefinitions.BlueBrinstarEnergyTank, RoomGraphicsSet.GreenBlueBrinstar, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.BlueBrinstarEnergyTankDefault, RoomEnemyPopulationDefinitions.BlueBrinstarEnergyTankDefault, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.BlueBrinstarEnergyTank, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.BlueBrinstarEnergyTank, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.BrinstarVariedSmallPattern, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_BlueBrinstarETank_1.</summary>
-    public static CartridgeRoomState BlueBrinstarETank1 { get; } =
-        new(nameof(BlueBrinstarETank1), 0xC5E86F, 0x06, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.VariousRooms8381F4, Enemies.RoomEnemyPopulationDefinitions.BlueBrinstarETank1, Enemies.RoomEnemyGraphicsSetDefinitions.BlueBrinstarETank1, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.BlueBrinstarETank, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.BlueBrinstarETankState01, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.Brinstar6SmallPatternVariety0, RoomSetupCallback.ReturnBeforeEscapeSkySetup);
+    /// <summary>The Blue Brinstar Energy Tank room's state once Zebes is awake.</summary>
+    public static RoomStateSettings BlueBrinstarEnergyTankWhenZebesAwake { get; } =
+        new("BlueBrinstarEnergyTankWhenZebesAwake", RoomLevelDefinitions.BlueBrinstarEnergyTank, RoomGraphicsSet.GreenBlueBrinstar, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.BrinstarUntinted, RoomEnemyPopulationDefinitions.BlueBrinstarEnergyTankWhenZebesAwake, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.BlueBrinstarEnergyTank, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.BlueBrinstarEnergyTank, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.BrinstarVariedSmallPattern, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_NoobBridge.</summary>
-    public static CartridgeRoomState NoobBridge { get; } =
-        new(nameof(NoobBridge), 0xC5ECAE, 0x06, 0x0F, 0x05, SuperMetroid.Core.Fx.RoomFxDefinitions.NoobBridge, Enemies.RoomEnemyPopulationDefinitions.NoobBridge, Enemies.RoomEnemyGraphicsSetDefinitions.NoobBridge, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.NoobBridge, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.Brinstar6HorizontalGlowPatches, RoomSetupCallback.ReturnBeforeStatueSetupA);
+    /// <summary>The Noob Bridge room's state.</summary>
+    public static RoomStateSettings NoobBridge { get; } =
+        new("NoobBridge", RoomLevelDefinitions.NoobBridge, RoomGraphicsSet.GreenBlueBrinstar, new RoomMusic(MusicDataSet.GreenBrinstar, RoomMusicTrack.Plays(MusicTrack.GreenBrinstar)), SuperMetroid.Core.Fx.RoomFxDefinitions.NoobBridge, RoomEnemyPopulationDefinitions.NoobBridge, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.NoobBridge, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.BrinstarHorizontalGlowPatches, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_GreenBrinstarBeetoms.</summary>
-    public static CartridgeRoomState GreenBrinstarBeetoms { get; } =
-        new(nameof(GreenBrinstarBeetoms), 0xC5EF71, 0x06, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.GreenBrinstarBeetoms, Enemies.RoomEnemyPopulationDefinitions.GreenBrinstarBeetoms, Enemies.RoomEnemyGraphicsSetDefinitions.GreenBrinstarBeetoms, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x01, 0x01), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenBrinstarBeetoms, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.GreenBrinstarBeetoms, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.Brinstar6HorizontalGlowPatches, RoomSetupCallback.ReturnBeforeStatueSetupA);
+    /// <summary>The Green Brinstar Beetoms room's state.</summary>
+    public static RoomStateSettings GreenBrinstarBeetoms { get; } =
+        new("GreenBrinstarBeetoms", RoomLevelDefinitions.GreenBrinstarBeetoms, RoomGraphicsSet.GreenBlueBrinstar, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.GreenBrinstarBeetoms, RoomEnemyPopulationDefinitions.GreenBrinstarBeetoms, new BackgroundScrollModes(BackgroundAxisScroll.Fixed, BackgroundAxisScroll.Fixed, RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenBrinstarBeetoms, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.GreenBrinstarBeetoms, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.BrinstarHorizontalGlowPatches, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_EtecoonETank.</summary>
-    public static CartridgeRoomState EtecoonETank { get; } =
-        new(nameof(EtecoonETank), 0xC5F057, 0x06, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.EtecoonETank, Enemies.RoomEnemyPopulationDefinitions.EtecoonETank, Enemies.RoomEnemyGraphicsSetDefinitions.EtecoonETank, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.EtecoonETank, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.EtecoonETank, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.Brinstar6HorizontalGlowPatches, RoomSetupCallback.ReturnBeforeStatueSetupA);
+    /// <summary>The Etecoon Energy Tank room's state.</summary>
+    public static RoomStateSettings EtecoonEnergyTank { get; } =
+        new("EtecoonEnergyTank", RoomLevelDefinitions.EtecoonEnergyTank, RoomGraphicsSet.GreenBlueBrinstar, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.EtecoonEnergyTank, RoomEnemyPopulationDefinitions.EtecoonEnergyTank, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.EtecoonEnergyTank, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.EtecoonEnergyTank, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.BrinstarHorizontalGlowPatches, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_EtecoonSuper.</summary>
-    public static CartridgeRoomState EtecoonSuper { get; } =
-        new(nameof(EtecoonSuper), 0xC5F43E, 0x06, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.EtecoonSuper, Enemies.RoomEnemyPopulationDefinitions.EtecoonSuper, Enemies.RoomEnemyGraphicsSetDefinitions.EtecoonSuper, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x01, 0x01), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.EtecoonSuper, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.EtecoonSuper, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.Brinstar6HorizontalGlowPatches, RoomSetupCallback.ReturnBeforeStatueSetupA);
+    /// <summary>The Etecoon Super room's state.</summary>
+    public static RoomStateSettings EtecoonSuper { get; } =
+        new("EtecoonSuper", RoomLevelDefinitions.EtecoonSuper, RoomGraphicsSet.GreenBlueBrinstar, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.EtecoonSuper, RoomEnemyPopulationDefinitions.EtecoonSuper, new BackgroundScrollModes(BackgroundAxisScroll.Fixed, BackgroundAxisScroll.Fixed, RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.EtecoonSuper, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.EtecoonSuper, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.BrinstarHorizontalGlowPatches, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_DachoraEnergyRefill.</summary>
-    public static CartridgeRoomState DachoraEnergyRefill { get; } =
-        new(nameof(DachoraEnergyRefill), 0xCE89B6, 0x17, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.DachoraEnergyRefill, Enemies.RoomEnemyPopulationDefinitions.DachoraEnergyRefill, Enemies.RoomEnemyGraphicsSetDefinitions.DachoraEnergyRefill, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x00, 0x00), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.DachoraEnergyRefill, null, RoomSetupCallback.ReturnBeforeStatueSetupA);
+    /// <summary>The Dachora Energy Refill room's state.</summary>
+    public static RoomStateSettings DachoraEnergyRefill { get; } =
+        new("DachoraEnergyRefill", RoomLevelDefinitions.EnergyRefillRoomDoorOnRight, RoomGraphicsSet.BlueRefill, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.DachoraEnergyRefill, RoomEnemyPopulationDefinitions.DachoraEnergyRefill, new BackgroundScrollModes(BackgroundAxisScroll.FollowsForeground, BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.DachoraEnergyRefill, null, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_SporeSpawnFarming.</summary>
-    public static CartridgeRoomState SporeSpawnFarming { get; } =
-        new(nameof(SporeSpawnFarming), 0xC5F4C9, 0x06, 0x0F, 0x05, SuperMetroid.Core.Fx.RoomFxDefinitions.SporeSpawnFarming, Enemies.RoomEnemyPopulationDefinitions.SporeSpawnFarming, Enemies.RoomEnemyGraphicsSetDefinitions.SporeSpawnFarming, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC0, 0x00), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.SporeSpawnFarming, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.SporeSpawnFarming, null, RoomSetupCallback.ReturnBeforeStatueSetupA);
+    /// <summary>The Spore Spawn Farming room's state.</summary>
+    public static RoomStateSettings SporeSpawnFarming { get; } =
+        new("SporeSpawnFarming", RoomLevelDefinitions.SporeSpawnFarming, RoomGraphicsSet.GreenBlueBrinstar, new RoomMusic(MusicDataSet.GreenBrinstar, RoomMusicTrack.Plays(MusicTrack.GreenBrinstar)), SuperMetroid.Core.Fx.RoomFxDefinitions.SporeSpawnFarming, RoomEnemyPopulationDefinitions.SporeSpawnFarming, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.SporeSpawnFarming, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.SporeSpawnFarming, null, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_WaterwayETank.</summary>
-    public static CartridgeRoomState WaterwayETank { get; } =
-        new(nameof(WaterwayETank), 0xC5F778, 0x06, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.WaterwayETank, Enemies.RoomEnemyPopulationDefinitions.WaterwayETank, Enemies.RoomEnemyGraphicsSetDefinitions.WaterwayETank, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0x01), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.WaterwayETank, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.WaterwayETank, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.Brinstar6ThinHorizontalPattern, RoomSetupCallback.ReturnBeforeStatueSetupA);
+    /// <summary>The Waterway Energy Tank room's state.</summary>
+    public static RoomStateSettings WaterwayEnergyTank { get; } =
+        new("WaterwayEnergyTank", RoomLevelDefinitions.WaterwayEnergyTank, RoomGraphicsSet.GreenBlueBrinstar, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.WaterwayEnergyTank, RoomEnemyPopulationDefinitions.WaterwayEnergyTank, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.Fixed, RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.WaterwayEnergyTank, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.WaterwayEnergyTank, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.BrinstarThinHorizontalPattern, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_FirstMissile.</summary>
-    public static CartridgeRoomState FirstMissile { get; } =
-        new(nameof(FirstMissile), 0xC5FD50, 0x06, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.FirstMissile, Enemies.RoomEnemyPopulationDefinitions.FirstMissile, Enemies.RoomEnemyGraphicsSetDefinitions.FirstMissile, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x01, 0x01), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.FirstMissile, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.Brinstar6SmallPattern, RoomSetupCallback.ReturnBeforeStatueSetupA);
+    /// <summary>The First Missile room's state.</summary>
+    public static RoomStateSettings FirstMissile { get; } =
+        new("FirstMissile", RoomLevelDefinitions.FirstMissile, RoomGraphicsSet.GreenBlueBrinstar, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.FirstMissile, RoomEnemyPopulationDefinitions.FirstMissile, new BackgroundScrollModes(BackgroundAxisScroll.Fixed, BackgroundAxisScroll.Fixed, RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.FirstMissile, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.BrinstarSmallPattern, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_PinkBrinstarHoppers.</summary>
-    public static CartridgeRoomState PinkBrinstarHoppers { get; } =
-        new(nameof(PinkBrinstarHoppers), 0xC5FE1B, 0x06, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.PinkBrinstarHoppers, Enemies.RoomEnemyPopulationDefinitions.PinkBrinstarHoppers, Enemies.RoomEnemyGraphicsSetDefinitions.PinkBrinstarHoppers, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.PinkBrinstarHoppers, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.Brinstar6ThinHorizontalPattern, RoomSetupCallback.ReturnBeforeStatueSetupA);
+    /// <summary>The Pink Brinstar Hoppers room's state.</summary>
+    public static RoomStateSettings PinkBrinstarHoppers { get; } =
+        new("PinkBrinstarHoppers", RoomLevelDefinitions.PinkBrinstarHoppers, RoomGraphicsSet.GreenBlueBrinstar, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.PinkBrinstarHoppers, RoomEnemyPopulationDefinitions.PinkBrinstarHoppers, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.PinkBrinstarHoppers, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.BrinstarThinHorizontalPattern, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_HopperETank.</summary>
-    public static CartridgeRoomState HopperETank { get; } =
-        new(nameof(HopperETank), 0xC681C2, 0x06, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.HopperETank, Enemies.RoomEnemyPopulationDefinitions.HopperETank, Enemies.RoomEnemyGraphicsSetDefinitions.HopperETank, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x00, 0x00), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.HopperETank, null, RoomSetupCallback.ReturnBeforeStatueSetupA);
+    /// <summary>The Hopper Energy Tank room's state.</summary>
+    public static RoomStateSettings HopperEnergyTank { get; } =
+        new("HopperEnergyTank", RoomLevelDefinitions.HopperEnergyTank, RoomGraphicsSet.GreenBlueBrinstar, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.HopperEnergyTank, RoomEnemyPopulationDefinitions.HopperEnergyTank, new BackgroundScrollModes(BackgroundAxisScroll.FollowsForeground, BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.HopperEnergyTank, null, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_BigPinkSaveRoom.</summary>
-    public static CartridgeRoomState BigPinkSaveRoom { get; } =
-        new(nameof(BigPinkSaveRoom), 0xCE92CB, 0x19, 0x0F, 0x05, SuperMetroid.Core.Fx.RoomFxDefinitions.BigPinkSaveRoom, Enemies.RoomEnemyPopulationDefinitions.BigPinkSaveRoom, Enemies.RoomEnemyGraphicsSetDefinitions.BigPinkSaveRoom, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x00, 0x00), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.BigPinkSaveRoom, null, RoomSetupCallback.ReturnBeforeStatueSetupA);
+    /// <summary>The Big Pink Save Room's state.</summary>
+    public static RoomStateSettings BigPinkSaveRoom { get; } =
+        new("BigPinkSaveRoom", RoomLevelDefinitions.SaveRoomDoorOnRight, RoomGraphicsSet.SaveStation, new RoomMusic(MusicDataSet.GreenBrinstar, RoomMusicTrack.Plays(MusicTrack.GreenBrinstar)), SuperMetroid.Core.Fx.RoomFxDefinitions.BigPinkSaveRoom, RoomEnemyPopulationDefinitions.BigPinkSaveRoom, new BackgroundScrollModes(BackgroundAxisScroll.FollowsForeground, BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.BigPinkSaveRoom, null, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_BlueBrinstarBoulders.</summary>
-    public static CartridgeRoomState BlueBrinstarBoulders { get; } =
-        new(nameof(BlueBrinstarBoulders), 0xC68318, 0x06, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.BlueBrinstarBoulders, Enemies.RoomEnemyPopulationDefinitions.BlueBrinstarBoulders, Enemies.RoomEnemyGraphicsSetDefinitions.BlueBrinstarBoulders, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0x01), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.BlueBrinstarBoulders, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.Brinstar6SmallPatternVariety0, RoomSetupCallback.ReturnBeforeStatueSetupA);
+    /// <summary>The Blue Brinstar Boulders room's state.</summary>
+    public static RoomStateSettings BlueBrinstarBoulders { get; } =
+        new("BlueBrinstarBoulders", RoomLevelDefinitions.BlueBrinstarBoulders, RoomGraphicsSet.GreenBlueBrinstar, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.BlueBrinstarBoulders, RoomEnemyPopulationDefinitions.BlueBrinstarBoulders, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.Fixed, RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.BlueBrinstarBoulders, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.BrinstarVariedSmallPattern, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_BillyMays.</summary>
-    public static CartridgeRoomState BillyMays { get; } =
-        new(nameof(BillyMays), 0xC68437, 0x06, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.BillyMays, Enemies.RoomEnemyPopulationDefinitions.BillyMays, Enemies.RoomEnemyGraphicsSetDefinitions.BillyMays, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x01, 0x01), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.BillyMays, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.Brinstar6SmallPatternVariety0, RoomSetupCallback.ReturnBeforeStatueSetupA);
+    /// <summary>The Billy Mays room's state.</summary>
+    public static RoomStateSettings BillyMays { get; } =
+        new("BillyMays", RoomLevelDefinitions.BillyMays, RoomGraphicsSet.GreenBlueBrinstar, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.BillyMays, RoomEnemyPopulationDefinitions.BillyMays, new BackgroundScrollModes(BackgroundAxisScroll.Fixed, BackgroundAxisScroll.Fixed, RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.BillyMays, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.BrinstarVariedSmallPattern, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_GreenBrinstarSave.</summary>
-    public static CartridgeRoomState GreenBrinstarSave { get; } =
-        new(nameof(GreenBrinstarSave), 0xCE92CB, 0x19, 0x0F, 0x05, SuperMetroid.Core.Fx.RoomFxDefinitions.GreenBrinstarSave, Enemies.RoomEnemyPopulationDefinitions.GreenBrinstarSave, Enemies.RoomEnemyGraphicsSetDefinitions.GreenBrinstarSave, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x00, 0x00), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.GreenBrinstarSave, null, RoomSetupCallback.ReturnBeforeStatueSetupA);
+    /// <summary>The Green Brinstar Save room's state.</summary>
+    public static RoomStateSettings GreenBrinstarSave { get; } =
+        new("GreenBrinstarSave", RoomLevelDefinitions.SaveRoomDoorOnRight, RoomGraphicsSet.SaveStation, new RoomMusic(MusicDataSet.GreenBrinstar, RoomMusicTrack.Plays(MusicTrack.GreenBrinstar)), SuperMetroid.Core.Fx.RoomFxDefinitions.GreenBrinstarSave, RoomEnemyPopulationDefinitions.GreenBrinstarSave, new BackgroundScrollModes(BackgroundAxisScroll.FollowsForeground, BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.GreenBrinstarSave, null, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_EtecoonSave.</summary>
-    public static CartridgeRoomState EtecoonSave { get; } =
-        new(nameof(EtecoonSave), 0xCE92CB, 0x19, 0x0F, 0x05, SuperMetroid.Core.Fx.RoomFxDefinitions.EtecoonSave, Enemies.RoomEnemyPopulationDefinitions.EtecoonSave, Enemies.RoomEnemyGraphicsSetDefinitions.EtecoonSave, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x00, 0x00), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.EtecoonSave, null, RoomSetupCallback.ReturnBeforeStatueSetupA);
+    /// <summary>The Etecoon Save room's state.</summary>
+    public static RoomStateSettings EtecoonSave { get; } =
+        new("EtecoonSave", RoomLevelDefinitions.SaveRoomDoorOnRight, RoomGraphicsSet.SaveStation, new RoomMusic(MusicDataSet.GreenBrinstar, RoomMusicTrack.Plays(MusicTrack.GreenBrinstar)), SuperMetroid.Core.Fx.RoomFxDefinitions.EtecoonSave, RoomEnemyPopulationDefinitions.EtecoonSave, new BackgroundScrollModes(BackgroundAxisScroll.FollowsForeground, BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.EtecoonSave, null, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_RedTower.</summary>
-    public static CartridgeRoomState RedTower { get; } =
-        new(nameof(RedTower), 0xC684EE, 0x07, 0x12, 0x05, SuperMetroid.Core.Fx.RoomFxDefinitions.RedTower, Enemies.RoomEnemyPopulationDefinitions.RedTower, Enemies.RoomEnemyGraphicsSetDefinitions.RedTower, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.RedTower, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.RedTower, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.Brinstar7WideVerticalTowerBrick0, RoomSetupCallback.ReturnBeforeStatueSetupB);
+    /// <summary>The Red Tower room's state.</summary>
+    public static RoomStateSettings RedTower { get; } =
+        new("RedTower", RoomLevelDefinitions.RedTower, RoomGraphicsSet.RedBrinstarKraid, new RoomMusic(MusicDataSet.RedBrinstar, RoomMusicTrack.Plays(MusicTrack.RedBrinstar)), SuperMetroid.Core.Fx.RoomFxDefinitions.RedTower, RoomEnemyPopulationDefinitions.RedTower, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.RedTower, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.RedTower, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.BrinstarWideVerticalTowerBrick, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_RedBrinstarFirefleas.</summary>
-    public static CartridgeRoomState RedBrinstarFirefleas { get; } =
-        new(nameof(RedBrinstarFirefleas), 0xC691E3, 0x07, 0x00, 0x05, SuperMetroid.Core.Fx.RoomFxDefinitions.RedBrinstarFirefleas, Enemies.RoomEnemyPopulationDefinitions.RedBrinstarFirefleas, Enemies.RoomEnemyGraphicsSetDefinitions.RedBrinstarFirefleas, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x00, 0x00), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.RedBrinstarFirefleas, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.RedBrinstarFirefleas, null, RoomSetupCallback.ReturnBeforeStatueSetupB);
+    /// <summary>The Red Brinstar Firefleas room's state.</summary>
+    public static RoomStateSettings RedBrinstarFirefleas { get; } =
+        new("RedBrinstarFirefleas", RoomLevelDefinitions.RedBrinstarFirefleas, RoomGraphicsSet.RedBrinstarKraid, new RoomMusic(null, RoomMusicTrack.PlaysAreaTheme), SuperMetroid.Core.Fx.RoomFxDefinitions.RedBrinstarFirefleas, RoomEnemyPopulationDefinitions.RedBrinstarFirefleas, new BackgroundScrollModes(BackgroundAxisScroll.FollowsForeground, BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.RedBrinstarFirefleas, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.RedBrinstarFirefleas, null, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_XrayScope.</summary>
-    public static CartridgeRoomState XrayScope { get; } =
-        new(nameof(XrayScope), 0xC69BF9, 0x07, 0x00, 0x03, SuperMetroid.Core.Fx.RoomFxDefinitions.XrayScope, Enemies.RoomEnemyPopulationDefinitions.XrayScope, Enemies.RoomEnemyGraphicsSetDefinitions.XrayScope, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.XrayScope, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.Brinstar7MechanicalRoomSpikeFloor, RoomSetupCallback.ReturnBeforeStatueSetupB);
+    /// <summary>The Xray Scope room's state.</summary>
+    public static RoomStateSettings XrayScope { get; } =
+        new("XrayScope", RoomLevelDefinitions.XrayScope, RoomGraphicsSet.RedBrinstarKraid, new RoomMusic(null, RoomMusicTrack.Plays(MusicTrack.Elevator)), SuperMetroid.Core.Fx.RoomFxDefinitions.XrayScope, RoomEnemyPopulationDefinitions.XrayScope, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.XrayScope, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.BrinstarMechanicalRoomSpikeFloor, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_Hellway.</summary>
-    public static CartridgeRoomState Hellway { get; } =
-        new(nameof(Hellway), 0xC69D70, 0x07, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.Hellway, Enemies.RoomEnemyPopulationDefinitions.Hellway, Enemies.RoomEnemyGraphicsSetDefinitions.Hellway, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.Hellway, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.Brinstar7VerticalTower, RoomSetupCallback.ReturnBeforeStatueSetupB);
+    /// <summary>The Hellway room's state.</summary>
+    public static RoomStateSettings Hellway { get; } =
+        new("Hellway", RoomLevelDefinitions.Hellway, RoomGraphicsSet.RedBrinstarKraid, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.Hellway, RoomEnemyPopulationDefinitions.Hellway, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.Hellway, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.BrinstarVerticalTower, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_Caterpillar.</summary>
-    public static CartridgeRoomState Caterpillar { get; } =
-        new(nameof(Caterpillar), 0xC69F4B, 0x07, 0x12, 0x05, SuperMetroid.Core.Fx.RoomFxDefinitions.Caterpillar, Enemies.RoomEnemyPopulationDefinitions.Caterpillar, Enemies.RoomEnemyGraphicsSetDefinitions.Caterpillar, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x00, 0x00), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.Caterpillar, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.Caterpillar, null, RoomSetupCallback.ReturnBeforeStatueSetupB);
+    /// <summary>The Caterpillar room's state.</summary>
+    public static RoomStateSettings Caterpillar { get; } =
+        new("Caterpillar", RoomLevelDefinitions.Caterpillar, RoomGraphicsSet.RedBrinstarKraid, new RoomMusic(MusicDataSet.RedBrinstar, RoomMusicTrack.Plays(MusicTrack.RedBrinstar)), SuperMetroid.Core.Fx.RoomFxDefinitions.Caterpillar, RoomEnemyPopulationDefinitions.Caterpillar, new BackgroundScrollModes(BackgroundAxisScroll.FollowsForeground, BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.Caterpillar, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.Caterpillar, null, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_BetaPowerBomb.</summary>
-    public static CartridgeRoomState BetaPowerBomb { get; } =
-        new(nameof(BetaPowerBomb), 0xC6B31F, 0x07, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.BetaPowerBomb, Enemies.RoomEnemyPopulationDefinitions.BetaPowerBomb, Enemies.RoomEnemyGraphicsSetDefinitions.BetaPowerBomb, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.BetaPowerBomb, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.BetaPowerBomb, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.Brinstar7NarrowVerticalTowerBrick, RoomSetupCallback.ReturnBeforeStatueSetupB);
+    /// <summary>The Beta Power Bomb room's state.</summary>
+    public static RoomStateSettings BetaPowerBomb { get; } =
+        new("BetaPowerBomb", RoomLevelDefinitions.BetaPowerBomb, RoomGraphicsSet.RedBrinstarKraid, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.BetaPowerBomb, RoomEnemyPopulationDefinitions.BetaPowerBomb, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.BetaPowerBomb, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.BetaPowerBomb, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.BrinstarNarrowVerticalTowerBrick, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_AlphaPowerBomb.</summary>
-    public static CartridgeRoomState AlphaPowerBomb { get; } =
-        new(nameof(AlphaPowerBomb), 0xC6B58C, 0x07, 0x00, 0x03, SuperMetroid.Core.Fx.RoomFxDefinitions.AlphaPowerBomb, Enemies.RoomEnemyPopulationDefinitions.AlphaPowerBomb, Enemies.RoomEnemyGraphicsSetDefinitions.AlphaPowerBomb, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.AlphaPowerBomb, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.AlphaPowerBomb, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.Brinstar7BlueGridBlocks, RoomSetupCallback.ReturnBeforeStatueSetupB);
+    /// <summary>The Alpha Power Bomb room's state.</summary>
+    public static RoomStateSettings AlphaPowerBomb { get; } =
+        new("AlphaPowerBomb", RoomLevelDefinitions.AlphaPowerBomb, RoomGraphicsSet.RedBrinstarKraid, new RoomMusic(null, RoomMusicTrack.Plays(MusicTrack.Elevator)), SuperMetroid.Core.Fx.RoomFxDefinitions.AlphaPowerBomb, RoomEnemyPopulationDefinitions.AlphaPowerBomb, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.AlphaPowerBomb, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.AlphaPowerBomb, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.BrinstarBlueGridBlocks, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_SkreeBoost.</summary>
-    public static CartridgeRoomState SkreeBoost { get; } =
-        new(nameof(SkreeBoost), 0xC6B739, 0x07, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.SkreeBoost, Enemies.RoomEnemyPopulationDefinitions.SkreeBoost, Enemies.RoomEnemyGraphicsSetDefinitions.SkreeBoost, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.SkreeBoost, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.Brinstar7NarrowVerticalTowerBrick, RoomSetupCallback.ReturnBeforeStatueSetupB);
+    /// <summary>The Skree Boost room's state.</summary>
+    public static RoomStateSettings SkreeBoost { get; } =
+        new("SkreeBoost", RoomLevelDefinitions.SkreeBoost, RoomGraphicsSet.RedBrinstarKraid, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.SkreeBoost, RoomEnemyPopulationDefinitions.SkreeBoost, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.SkreeBoost, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.BrinstarNarrowVerticalTowerBrick, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_BelowSpazer.</summary>
-    public static CartridgeRoomState BelowSpazer { get; } =
-        new(nameof(BelowSpazer), 0xC6B91C, 0x07, 0x00, 0x05, SuperMetroid.Core.Fx.RoomFxDefinitions.BelowSpazer, Enemies.RoomEnemyPopulationDefinitions.BelowSpazer, Enemies.RoomEnemyGraphicsSetDefinitions.BelowSpazer, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.BelowSpazer, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.BelowSpazer, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.Brinstar7VerticalBrick0, RoomSetupCallback.ReturnBeforeStatueSetupB);
+    /// <summary>The Below Spazer room's state.</summary>
+    public static RoomStateSettings BelowSpazer { get; } =
+        new("BelowSpazer", RoomLevelDefinitions.BelowSpazer, RoomGraphicsSet.RedBrinstarKraid, new RoomMusic(null, RoomMusicTrack.PlaysAreaTheme), SuperMetroid.Core.Fx.RoomFxDefinitions.BelowSpazer, RoomEnemyPopulationDefinitions.BelowSpazer, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.BelowSpazer, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.BelowSpazer, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.BrinstarVerticalBrick, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_Spazer.</summary>
-    public static CartridgeRoomState Spazer { get; } =
-        new(nameof(Spazer), 0xC6BCC7, 0x07, 0x00, 0x03, SuperMetroid.Core.Fx.RoomFxDefinitions.Spazer, Enemies.RoomEnemyPopulationDefinitions.Spazer, Enemies.RoomEnemyGraphicsSetDefinitions.Spazer, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.Spazer, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.Spazer, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.Brinstar7BlueGridBlocks, RoomSetupCallback.ReturnBeforeStatueSetupB);
+    /// <summary>The Spazer room's state.</summary>
+    public static RoomStateSettings Spazer { get; } =
+        new("Spazer", RoomLevelDefinitions.Spazer, RoomGraphicsSet.RedBrinstarKraid, new RoomMusic(null, RoomMusicTrack.Plays(MusicTrack.Elevator)), SuperMetroid.Core.Fx.RoomFxDefinitions.Spazer, RoomEnemyPopulationDefinitions.Spazer, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.Spazer, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.Spazer, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.BrinstarBlueGridBlocks, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_WarehouseZeela.</summary>
-    public static CartridgeRoomState WarehouseZeela { get; } =
-        new(nameof(WarehouseZeela), 0xC6BD83, 0x07, 0x00, 0x05, SuperMetroid.Core.Fx.RoomFxDefinitions.VariousRooms8383D2, Enemies.RoomEnemyPopulationDefinitions.WarehouseZeela, Enemies.RoomEnemyGraphicsSetDefinitions.WarehouseZeela, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC0, 0x00), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.WarehouseZeela, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.WarehouseZeela, null, RoomSetupCallback.ReturnBeforeStatueSetupB);
+    /// <summary>The Warehouse Zeela room's state.</summary>
+    public static RoomStateSettings WarehouseZeela { get; } =
+        new("WarehouseZeela", RoomLevelDefinitions.WarehouseZeela, RoomGraphicsSet.RedBrinstarKraid, new RoomMusic(null, RoomMusicTrack.PlaysAreaTheme), SuperMetroid.Core.Fx.RoomFxDefinitions.BeaconFlashing, RoomEnemyPopulationDefinitions.WarehouseZeela, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.WarehouseZeela, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.WarehouseZeela, null, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_WarehouseETank.</summary>
-    public static CartridgeRoomState WarehouseETank { get; } =
-        new(nameof(WarehouseETank), 0xC6C469, 0x07, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.VariousRooms8383D2, Enemies.RoomEnemyPopulationDefinitions.WarehouseETank, Enemies.RoomEnemyGraphicsSetDefinitions.WarehouseETank, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC0, 0x00), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.WarehouseETank, null, RoomSetupCallback.ReturnBeforeStatueSetupB);
+    /// <summary>The Warehouse Energy Tank room's state.</summary>
+    public static RoomStateSettings WarehouseEnergyTank { get; } =
+        new("WarehouseEnergyTank", RoomLevelDefinitions.WarehouseEnergyTank, RoomGraphicsSet.RedBrinstarKraid, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.BeaconFlashing, RoomEnemyPopulationDefinitions.WarehouseEnergyTank, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.WarehouseEnergyTank, null, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_WarehouseKihunter.</summary>
-    public static CartridgeRoomState WarehouseKihunter { get; } =
-        new(nameof(WarehouseKihunter), 0xC6C630, 0x07, 0x12, 0x05, SuperMetroid.Core.Fx.RoomFxDefinitions.VariousRooms8383D2, Enemies.RoomEnemyPopulationDefinitions.WarehouseKihunter, Enemies.RoomEnemyGraphicsSetDefinitions.WarehouseKihunter, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC0, 0x00), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.WarehouseKihunter, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.WarehouseKihunter, null, RoomSetupCallback.ReturnBeforeStatueSetupB);
+    /// <summary>The Warehouse Kihunter room's state.</summary>
+    public static RoomStateSettings WarehouseKihunter { get; } =
+        new("WarehouseKihunter", RoomLevelDefinitions.WarehouseKihunter, RoomGraphicsSet.RedBrinstarKraid, new RoomMusic(MusicDataSet.RedBrinstar, RoomMusicTrack.Plays(MusicTrack.RedBrinstar)), SuperMetroid.Core.Fx.RoomFxDefinitions.BeaconFlashing, RoomEnemyPopulationDefinitions.WarehouseKihunter, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.WarehouseKihunter, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.WarehouseKihunter, null, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_MiniKraid_0.</summary>
-    public static CartridgeRoomState MiniKraid0 { get; } =
-        new(nameof(MiniKraid0), 0xC6CDB9, 0x07, 0x27, 0x06, SuperMetroid.Core.Fx.RoomFxDefinitions.MiniKraidState01, Enemies.RoomEnemyPopulationDefinitions.MiniKraid, Enemies.RoomEnemyGraphicsSetDefinitions.MiniKraid, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.MiniKraidState01, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.Brinstar7NarrowVerticalTowerBrickVines0, RoomSetupCallback.ReturnBeforeStatueSetupB);
+    /// <summary>The Mini Kraid room's default state.</summary>
+    public static RoomStateSettings MiniKraidDefault { get; } =
+        new("MiniKraidDefault", RoomLevelDefinitions.MiniKraid, RoomGraphicsSet.RedBrinstarKraid, new RoomMusic(MusicDataSet.KraidAndPhantoonBattles, RoomMusicTrack.Plays(MusicTrack.BossRoomTension)), SuperMetroid.Core.Fx.RoomFxDefinitions.MiniKraid, RoomEnemyPopulationDefinitions.MiniKraid, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.MiniKraid, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.BrinstarNarrowVerticalTowerBrickVines, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_MiniKraid_1.</summary>
-    public static CartridgeRoomState MiniKraid1 { get; } =
-        new(nameof(MiniKraid1), 0xC6CDB9, 0x07, 0x27, 0x03, SuperMetroid.Core.Fx.RoomFxDefinitions.MiniKraidState01, Enemies.RoomEnemyPopulationDefinitions.MiniKraid, Enemies.RoomEnemyGraphicsSetDefinitions.MiniKraid, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.MiniKraidState01, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.Brinstar7NarrowVerticalTowerBrickVines0, RoomSetupCallback.ReturnBeforeStatueSetupB);
+    /// <summary>The Mini Kraid room's state once the area's boss is dead.</summary>
+    public static RoomStateSettings MiniKraidWhenAreaBossDead { get; } =
+        new("MiniKraidWhenAreaBossDead", RoomLevelDefinitions.MiniKraid, RoomGraphicsSet.RedBrinstarKraid, new RoomMusic(MusicDataSet.KraidAndPhantoonBattles, RoomMusicTrack.Plays(MusicTrack.Elevator)), SuperMetroid.Core.Fx.RoomFxDefinitions.MiniKraid, RoomEnemyPopulationDefinitions.MiniKraid, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.MiniKraid, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.BrinstarNarrowVerticalTowerBrickVines, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_KraidEyeDoor.</summary>
-    public static CartridgeRoomState KraidEyeDoor { get; } =
-        new(nameof(KraidEyeDoor), 0xC6D2CB, 0x07, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.KraidEyeDoor, Enemies.RoomEnemyPopulationDefinitions.KraidEyeDoor, Enemies.RoomEnemyGraphicsSetDefinitions.KraidEyeDoor, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x00, 0x00), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.KraidEyeDoor, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.KraidEyeDoor, null, RoomSetupCallback.ReturnBeforeStatueSetupB);
+    /// <summary>The Kraid Eye Door room's state.</summary>
+    public static RoomStateSettings KraidEyeDoor { get; } =
+        new("KraidEyeDoor", RoomLevelDefinitions.KraidEyeDoor, RoomGraphicsSet.RedBrinstarKraid, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.KraidEyeDoor, RoomEnemyPopulationDefinitions.KraidEyeDoor, new BackgroundScrollModes(BackgroundAxisScroll.FollowsForeground, BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.KraidEyeDoor, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.KraidEyeDoor, null, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_Kraid_0.</summary>
-    public static CartridgeRoomState Kraid0 { get; } =
-        new(nameof(Kraid0), 0xC6D620, 0x1A, 0x27, 0x06, SuperMetroid.Core.Fx.RoomFxDefinitions.KraidState0, Enemies.RoomEnemyPopulationDefinitions.Kraid, Enemies.RoomEnemyGraphicsSetDefinitions.Kraid, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x01, 0x01), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.Kraid, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.KraidState01, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.Brinstar1AKraidUpperLower, RoomSetupCallback.ReturnBeforeStatueSetupB);
+    /// <summary>The Kraid room's default state.</summary>
+    public static RoomStateSettings KraidDefault { get; } =
+        new("KraidDefault", RoomLevelDefinitions.Kraid, RoomGraphicsSet.Kraid, new RoomMusic(MusicDataSet.KraidAndPhantoonBattles, RoomMusicTrack.Plays(MusicTrack.BossRoomTension)), SuperMetroid.Core.Fx.RoomFxDefinitions.Kraid, RoomEnemyPopulationDefinitions.Kraid, new BackgroundScrollModes(BackgroundAxisScroll.Fixed, BackgroundAxisScroll.Fixed, RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.Kraid, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.Kraid, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.KraidAlive, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_Kraid_1.</summary>
-    public static CartridgeRoomState Kraid1 { get; } =
-        new(nameof(Kraid1), 0xC6D620, 0x1A, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.KraidState0, Enemies.RoomEnemyPopulationDefinitions.Kraid, Enemies.RoomEnemyGraphicsSetDefinitions.Kraid, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x01, 0x01), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.Kraid, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.KraidState01, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.KraidDead, RoomSetupCallback.ReturnBeforeStatueSetupB);
+    /// <summary>The Kraid room's state once the area's boss is dead.</summary>
+    public static RoomStateSettings KraidWhenAreaBossDead { get; } =
+        new("KraidWhenAreaBossDead", RoomLevelDefinitions.Kraid, RoomGraphicsSet.Kraid, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.Kraid, RoomEnemyPopulationDefinitions.Kraid, new BackgroundScrollModes(BackgroundAxisScroll.Fixed, BackgroundAxisScroll.Fixed, RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.Kraid, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.Kraid, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.Cleared, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_RedTowerRefill.</summary>
-    public static CartridgeRoomState RedTowerRefill { get; } =
-        new(nameof(RedTowerRefill), 0xCE89B6, 0x17, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.RedTowerRefill, Enemies.RoomEnemyPopulationDefinitions.RedTowerRefill, Enemies.RoomEnemyGraphicsSetDefinitions.RedTowerRefill, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x00, 0x00), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.RedTowerRefill, null, RoomSetupCallback.ReturnBeforeStatueSetupB);
+    /// <summary>The Red Tower Refill room's state.</summary>
+    public static RoomStateSettings RedTowerRefill { get; } =
+        new("RedTowerRefill", RoomLevelDefinitions.EnergyRefillRoomDoorOnRight, RoomGraphicsSet.BlueRefill, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.RedTowerRefill, RoomEnemyPopulationDefinitions.RedTowerRefill, new BackgroundScrollModes(BackgroundAxisScroll.FollowsForeground, BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.RedTowerRefill, null, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_KraidRefill.</summary>
-    public static CartridgeRoomState KraidRefill { get; } =
-        new(nameof(KraidRefill), 0xCEA201, 0x18, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.KraidRefill, Enemies.RoomEnemyPopulationDefinitions.KraidRefill, Enemies.RoomEnemyGraphicsSetDefinitions.KraidRefill, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x00, 0x00), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.KraidRefill, null, RoomSetupCallback.ReturnBeforeStatueSetupB);
+    /// <summary>The Kraid Refill room's state.</summary>
+    public static RoomStateSettings KraidRefill { get; } =
+        new("KraidRefill", RoomLevelDefinitions.KraidRefill, RoomGraphicsSet.YellowRefill, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.KraidRefill, RoomEnemyPopulationDefinitions.KraidRefill, new BackgroundScrollModes(BackgroundAxisScroll.FollowsForeground, BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.KraidRefill, null, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_WarehouseEntrance.</summary>
-    public static CartridgeRoomState WarehouseEntrance { get; } =
-        new(nameof(WarehouseEntrance), 0xC6DEE0, 0x07, 0x12, 0x03, SuperMetroid.Core.Fx.RoomFxDefinitions.WarehouseEntrance, Enemies.RoomEnemyPopulationDefinitions.WarehouseEntrance, Enemies.RoomEnemyGraphicsSetDefinitions.WarehouseEntrance, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.WarehouseEntrance, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.WarehouseEntrance, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.Brinstar7MechanicalRoom, RoomSetupCallback.SharedReturn);
+    /// <summary>The Warehouse Entrance room's state.</summary>
+    public static RoomStateSettings WarehouseEntrance { get; } =
+        new("WarehouseEntrance", RoomLevelDefinitions.WarehouseEntrance, RoomGraphicsSet.RedBrinstarKraid, new RoomMusic(MusicDataSet.RedBrinstar, RoomMusicTrack.Plays(MusicTrack.Elevator)), SuperMetroid.Core.Fx.RoomFxDefinitions.WarehouseEntrance, RoomEnemyPopulationDefinitions.WarehouseEntrance, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.WarehouseEntrance, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.WarehouseEntrance, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.BrinstarMechanicalRoom, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_VariaSuit.</summary>
-    public static CartridgeRoomState VariaSuit { get; } =
-        new(nameof(VariaSuit), 0xC6E355, 0x07, 0x00, 0x03, SuperMetroid.Core.Fx.RoomFxDefinitions.VariaSuit, Enemies.RoomEnemyPopulationDefinitions.VariaSuit, Enemies.RoomEnemyGraphicsSetDefinitions.VariaSuit, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x00, 0x00), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.VariaSuit, null, RoomSetupCallback.SharedReturn);
+    /// <summary>The Varia Suit room's state.</summary>
+    public static RoomStateSettings VariaSuit { get; } =
+        new("VariaSuit", RoomLevelDefinitions.VariaSuit, RoomGraphicsSet.RedBrinstarKraid, new RoomMusic(null, RoomMusicTrack.Plays(MusicTrack.Elevator)), SuperMetroid.Core.Fx.RoomFxDefinitions.VariaSuit, RoomEnemyPopulationDefinitions.VariaSuit, new BackgroundScrollModes(BackgroundAxisScroll.FollowsForeground, BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.VariaSuit, null, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_WarehouseSave.</summary>
-    public static CartridgeRoomState WarehouseSave { get; } =
-        new(nameof(WarehouseSave), 0xCE95C2, 0x19, 0x12, 0x05, SuperMetroid.Core.Fx.RoomFxDefinitions.WarehouseSave, Enemies.RoomEnemyPopulationDefinitions.WarehouseSave, Enemies.RoomEnemyGraphicsSetDefinitions.WarehouseSave, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x00, 0x00), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.WarehouseSave, null, RoomSetupCallback.SharedReturn);
+    /// <summary>The Warehouse Save room's state.</summary>
+    public static RoomStateSettings WarehouseSave { get; } =
+        new("WarehouseSave", RoomLevelDefinitions.SaveRoomDoorOnLeft, RoomGraphicsSet.SaveStation, new RoomMusic(MusicDataSet.RedBrinstar, RoomMusicTrack.Plays(MusicTrack.RedBrinstar)), SuperMetroid.Core.Fx.RoomFxDefinitions.WarehouseSave, RoomEnemyPopulationDefinitions.WarehouseSave, new BackgroundScrollModes(BackgroundAxisScroll.FollowsForeground, BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.WarehouseSave, null, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_RedBrinstarSave.</summary>
-    public static CartridgeRoomState RedBrinstarSave { get; } =
-        new(nameof(RedBrinstarSave), 0xCE95C2, 0x19, 0x12, 0x05, SuperMetroid.Core.Fx.RoomFxDefinitions.RedBrinstarSave, Enemies.RoomEnemyPopulationDefinitions.RedBrinstarSave, Enemies.RoomEnemyGraphicsSetDefinitions.RedBrinstarSave, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x00, 0x00), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.RedBrinstarSave, null, RoomSetupCallback.SharedReturn);
+    /// <summary>The Red Brinstar Save room's state.</summary>
+    public static RoomStateSettings RedBrinstarSave { get; } =
+        new("RedBrinstarSave", RoomLevelDefinitions.SaveRoomDoorOnLeft, RoomGraphicsSet.SaveStation, new RoomMusic(MusicDataSet.RedBrinstar, RoomMusicTrack.Plays(MusicTrack.RedBrinstar)), SuperMetroid.Core.Fx.RoomFxDefinitions.RedBrinstarSave, RoomEnemyPopulationDefinitions.RedBrinstarSave, new BackgroundScrollModes(BackgroundAxisScroll.FollowsForeground, BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.RedBrinstarSave, null, RoomSetupBehavior.None);
 }

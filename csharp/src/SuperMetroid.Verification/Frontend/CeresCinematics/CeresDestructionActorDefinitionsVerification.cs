@@ -1,8 +1,9 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Cartridge;
 using static SuperMetroid.Verification.Frontend.CeresCinematics.CeresInitialActorMetadataVerification;
 using static SuperMetroid.Verification.Frontend.CeresCinematics.CeresZebesActorMetadataVerification;
 using static SuperMetroid.Verification.Harness.RetailGameFixtureVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
+using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.Core.Frontend.CeresCinematics;
 namespace SuperMetroid.Verification.Frontend.CeresCinematics;
@@ -20,20 +21,17 @@ internal static class CeresDestructionActorDefinitionsVerification
 
         Suite(nameof(VerifyCeresZebesActorMetadata), () => VerifyCeresZebesActorMetadata(retail));
 
-        AssertThrows<ArgumentOutOfRangeException>(
-            () => CeresDestructionActorDefinitions.InitialActor(
-                CeresDestructionActorDefinitions.InitialActorCount),
-            "destruction initial actor definition boundary");
-        AssertThrows<ArgumentOutOfRangeException>(
-            () => CeresDestructionActorDefinitions.ZebesActor(
-                CeresDestructionActorDefinitions.ZebesActorCount),
-            "Zebes reveal actor definition boundary");
+        AssertSequenceEqual(Enum.GetValues<CeresDestructionActorRole>(),
+            CeresDestructionActorDefinitions.DestructionSpawnOrder.Order(), "the destruction spawns each of its roles once");
+        AssertSequenceEqual(Enum.GetValues<ZebesRevealActorRole>().Where(role => role != ZebesRevealActorRole.JapaneseSubtitle),
+            CeresDestructionActorDefinitions.RevealSpawnOrder.Order(), "the reveal spawns each role but the title's subtitle once");
 
 
         var guard = NewCeresDestructionActorDefinitionReadGuard(retail);
-        var state = CreateRetailDestructionFixture();
+        var audio = AudioQueues.Standalone();
+        var state = CreateRetailDestructionFixture(audio);
         for (int frame = 0; frame < 5000 && !state.Finished; frame++)
-            state.Step();
+            { state.Step(); audio.AdvanceFrame(default); }
         AssertTrue(state.Finished,
             "Ceres destruction and Zebes reveal complete through production actor paths");
         AssertEqual(0, guard.ForbiddenReadAttempts,

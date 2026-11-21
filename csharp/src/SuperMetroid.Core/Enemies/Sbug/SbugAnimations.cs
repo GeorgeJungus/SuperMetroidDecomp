@@ -1,88 +1,43 @@
-using P = SuperMetroid.Core.Enemies.Sbug.SbugProgram;
-using SuperMetroid.Core.Programs;
+using P = SuperMetroid.Core.Spatial.CompassDirection;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Sbug;
 
 /// <summary>
-/// Sbug's eight directional animation loops as typed programs (#641), in place of their bank-$A3 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="SbugFrame"/> pose and its lists use no owner callbacks.
+/// Sbug's eight directional animation loops (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and no beat raises a cue for its owner.
 /// </summary>
 internal static class SbugAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<SbugProgram, SbugFrame, NoAnimationCue> Programs { get; } = new(
-        new Dictionary<SbugProgram, AnimationProgramStep<SbugProgram, SbugFrame, NoAnimationCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<CompassDirection, EnemyFrameId, NoAnimationCue> Segments { get; } = new(
+        new Dictionary<CompassDirection, AnimationBeat<EnemyFrameId, NoAnimationCue>[]>
     {
-        [P.Right] =
-        [
-            Show(0, 5),
-            Show(1, 5),
-            Show(0, 5),
-            Show(2, 5),
-            GoTo(P.Right),
-        ],
-        [P.UpRight] =
-        [
-            Show(3, 5),
-            Show(4, 5),
-            Show(3, 5),
-            Show(5, 5),
-            GoTo(P.UpRight),
-        ],
-        [P.Up] =
-        [
-            Show(6, 5),
-            Show(7, 5),
-            Show(6, 5),
-            Show(8, 5),
-            GoTo(P.Up),
-        ],
-        [P.UpLeft] =
-        [
-            Show(9, 5),
-            Show(10, 5),
-            Show(9, 5),
-            Show(11, 5),
-            GoTo(P.UpLeft),
-        ],
-        [P.Left] =
-        [
-            Show(12, 5),
-            Show(13, 5),
-            Show(12, 5),
-            Show(14, 5),
-            GoTo(P.Left),
-        ],
-        [P.DownLeft] =
-        [
-            Show(15, 5),
-            Show(16, 5),
-            Show(15, 5),
-            Show(17, 5),
-            GoTo(P.DownLeft),
-        ],
-        [P.Down] =
-        [
-            Show(18, 5),
-            Show(19, 5),
-            Show(18, 5),
-            Show(20, 5),
-            GoTo(P.Down),
-        ],
-        [P.DownRight] =
-        [
-            Show(21, 5),
-            Show(22, 5),
-            Show(21, 5),
-            Show(23, 5),
-            GoTo(P.DownRight),
-        ],
+        [P.Right] = WingBeat(EnemyFrameId.SbugFacingRightWingsUp, EnemyFrameId.SbugFacingRightWingsLevel, EnemyFrameId.SbugFacingRightWingsDown),
+        [P.UpRight] = WingBeat(EnemyFrameId.SbugFacingUpRightWingsUp, EnemyFrameId.SbugFacingUpRightWingsLevel, EnemyFrameId.SbugFacingUpRightWingsDown),
+        [P.Up] = WingBeat(EnemyFrameId.SbugFacingUpWingsUp, EnemyFrameId.SbugFacingUpWingsLevel, EnemyFrameId.SbugFacingUpWingsDown),
+        [P.UpLeft] = WingBeat(EnemyFrameId.SbugFacingUpLeftWingsUp, EnemyFrameId.SbugFacingUpLeftWingsLevel, EnemyFrameId.SbugFacingUpLeftWingsDown),
+        [P.Left] = WingBeat(EnemyFrameId.SbugFacingLeftWingsUp, EnemyFrameId.SbugFacingLeftWingsLevel, EnemyFrameId.SbugFacingLeftWingsDown),
+        [P.DownLeft] = WingBeat(EnemyFrameId.SbugFacingDownLeftWingsUp, EnemyFrameId.SbugFacingDownLeftWingsLevel, EnemyFrameId.SbugFacingDownLeftWingsDown),
+        [P.Down] = WingBeat(EnemyFrameId.SbugFacingDownWingsUp, EnemyFrameId.SbugFacingDownWingsLevel, EnemyFrameId.SbugFacingDownWingsDown),
+        [P.DownRight] = WingBeat(EnemyFrameId.SbugFacingDownRightWingsUp, EnemyFrameId.SbugFacingDownRightWingsLevel, EnemyFrameId.SbugFacingDownRightWingsDown),
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<SbugProgram, SbugFrame, NoAnimationCue> Show(int pose, int duration) => AnimationProgramStep<SbugProgram, SbugFrame, NoAnimationCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    private static Dictionary<CompassDirection, Animation<CompassDirection>> StartingAt { get; } = Segments.EachLooping(
+        P.Right, P.UpRight, P.Up, P.UpLeft, P.Left, P.DownLeft, P.Down, P.DownRight);
 
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<SbugProgram, SbugFrame, NoAnimationCue> GoTo(SbugProgram program) => AnimationProgramStep<SbugProgram, SbugFrame, NoAnimationCue>.GoTo(program);
+    /// <summary>
+    /// One wing beat over a facing's poses, five updates each: <paramref name="wingsUp"/>, <paramref name="wingsLevel"/>,
+    /// up again and <paramref name="wingsDown"/>.
+    /// </summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue>[] WingBeat(EnemyFrameId wingsUp, EnemyFrameId wingsLevel, EnemyFrameId wingsDown) =>
+        [Show(wingsUp, 5), Show(wingsLevel, 5), Show(wingsUp, 5), Show(wingsDown, 5)];
 
+    /// <summary>The animation that starts at <paramref name="segment"/>, the loop of the facing it names.</summary>
+    internal static Animation<CompassDirection> StartingWith(CompassDirection segment) => StartingAt[segment];
+
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, NoAnimationCue>.Frame(frame, duration);
 }

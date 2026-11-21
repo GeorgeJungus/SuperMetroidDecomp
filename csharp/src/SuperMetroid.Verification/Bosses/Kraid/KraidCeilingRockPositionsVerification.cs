@@ -1,8 +1,10 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Enemies.Projectiles;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
+using SuperMetroid.Core.Bosses;
 using SuperMetroid.Core.Bosses.Kraid;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Bosses.Kraid;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -10,62 +12,61 @@ using SuperMetroid.Core.World;
 /// <summary>Checks Kraid ceiling-rock X positions and their production spawn cadence against native data.</summary>
 internal static class KraidCeilingRockPositionsVerification
 {
-    /// <summary>Compares every overlapping byte-addressed coordinate window with the compiled table and rejects incomplete windows.</summary>
-    internal static void VerifyKraidCeilingRockCoordinates(SuperMetroidAddressSpace rom)
+    /// <summary>Compares every ceiling rock's X with the cartridge's word for it.</summary>
+    internal static void VerifyKraidCeilingRockCoordinates(CartridgeImportAddressSpace rom)
     {
-        ushort Word(int a) => SnesLittleEndian.Word(KraidCeilingRockCoordinatesRomByte(rom, a), KraidCeilingRockCoordinatesRomByte(rom, a + 1));
-        for (int offset = 0; offset <= 18; offset++)
-            AssertEqual(Word(EnemyRomTablePointers.Kraid.CeilingRockXWords + offset),
-                KraidCeilingRockPositionDefinitions.AtByteOffset(offset), "Native byte-addressed ceiling rock lookup");
-        foreach (int invalid in new[] { int.MinValue, -1, 19, 20, int.MaxValue })
-            AssertThrows<ArgumentOutOfRangeException>(() => KraidCeilingRockPositionDefinitions.AtByteOffset(invalid),
-                "Ceiling rock byte-window bounds");
+        ushort Word(int a) => LittleEndianBytes.Word(KraidCeilingRockCoordinatesRomByte(rom, a), KraidCeilingRockCoordinatesRomByte(rom, a + 1));
+        // The cartridge's table holds one X word per rock.
+        IReadOnlyList<KraidCeilingRock> rocks = KraidCeilingRockDefinitions.Rocks;
+        AssertEqual(9, rocks.Count, "Nine ceiling rocks");
+        for (int rock = 0; rock < rocks.Count; rock++)
+            AssertEqual(unchecked((short)Word(EnemyRomTablePointers.Kraid.CeilingRockXWords + rock * 2)),
+                rocks[rock].X, "Native ceiling rock X");
     }
 
     /// <summary>Reads one bank-$A7 coordinate byte solely for the native oracle.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Kraid ceiling rock coordinates")]
-    private static byte KraidCeilingRockCoordinatesRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
+    private static byte KraidCeilingRockCoordinatesRomByte(CartridgeImportAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
 
-    /// <summary>Confirms each ceiling spawn advances the byte selector and pairs its native X coordinate with the PLM mutation while source-table reads are forbidden.</summary>
-    internal static void VerifyKraidCeilingRockPositions(SuperMetroidAddressSpace rom)
+    /// <summary>Confirms each ceiling spawn advances to the next rock and pairs its native X coordinate with the PLM mutation while source-table reads are forbidden.</summary>
+    internal static void VerifyKraidCeilingRockPositions(CartridgeImportAddressSpace rom)
     {
         Suite(nameof(VerifyKraidCeilingRockCoordinates), () => VerifyKraidCeilingRockCoordinates(rom));
-        ushort Word(int a) => SnesLittleEndian.Word(KraidCeilingRockPositionsRomByte(rom, a), KraidCeilingRockPositionsRomByte(rom, a + 1));
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
-        var state = new KraidEnemyState();
-        enemies.KraidBehavior.Access.Kraid = state;
+        ushort Word(int a) => LittleEndianBytes.Word(KraidCeilingRockPositionsRomByte(rom, a), KraidCeilingRockPositionsRomByte(rom, a + 1));
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
+        enemies.Places.BindKraidPartsInRoomOrder();
+        KraidEnemyState state = enemies.KraidBehavior.BeginEncounterInRoomOrder(enemies.Places);
         enemies.VerificationServices().ReadRandom = () => 63;
-        Action<RoomEnemySlot, KraidEnemyState> step = enemies.KraidBehavior.Rise.RunKraidGrowthFunction;
-        var requests = enemies.BossFrameResults.KraidPlms;
-        var body = enemies.SlotTable.Slots[0];
+        Action<RoomEnemyPlace, KraidEnemyState> step = (growthBody, growthState) => enemies.KraidBehavior.Rise.RunKraidGrowthPhase(growthBody, growthState);
+        var body = enemies.Places.InUpdateOrder[0];
         body.FrameCounter = 1; // Isolate the ceiling placement from the independent rising-rock cadence.
-        for (int raw = 0; raw <= ushort.MaxValue; raw++)
-        for (int index = 0; index < 9; index++)
+        // Every height his rising body passes through as it breaks the ceiling, and on past his room's two screens (#2299).
+        for (int raw = 1; raw <= 1024; raw++)
+        for (int index = 0; index < KraidCeilingRockDefinitions.Rocks.Count; index++)
         {
-            foreach (var occupied in enemies.Projectiles.EnemyProjectiles) occupied.Clear();
-            requests.Clear();
-            state.CeilingRockSpawnCount = 0;
+            foreach (var occupied in enemies.Projectiles.EnemyProjectiles) occupied.Delete();
+            enemies.PassEvents.Begin();
             body.Position = body.Position.WithWhole(new(128, (ushort)raw));
-            state.Parts[0].CeilingRockOffset = (ushort)(index * 2);
-            state.Parts[0].Function = KraidAiFunction.GrowBreakCeilingPlatforms;
+            state.BodyState.NextCeilingRock = ListStep<KraidCeilingRock>.At(KraidCeilingRockDefinitions.Rocks, index);
+            state.BodyState.GrowthPhase = KraidGrowthPhase.BreakCeilingPlatforms;
             step(body, state);
-            ushort y = unchecked((ushort)(raw - 1));
+            int y = raw - 1;
             bool spawn = (y & 3) == 0;
             AssertEqual(y, body.Position.Y.Whole, "Ceiling break moves before cadence test");
-            AssertEqual(spawn ? 1 : 0, requests.Count, "Ceiling PLM cadence");
-            AssertEqual((ushort)(index * 2 + (spawn ? 2 : 0)), state.Parts[0].CeilingRockOffset, "Ceiling byte selector advances only on emission");
+            AssertEqual(spawn ? 1 : 0, enemies.LastEnemyFrame.All<KraidRoomChange>().Count(), "Ceiling PLM cadence");
+            // The rock after the last is none, the place past the list's end.
+            AssertEqual(index + (spawn ? 1 : 0), state.BodyState.NextCeilingRock?.Place ?? KraidCeilingRockDefinitions.Rocks.Count,
+                "Ceiling rock advances only on emission");
             if (!spawn) continue;
-            var rock = enemies.Projectiles.EnemyProjectiles[^1];
+            var rock = enemies.Projectiles.SpawnedInPlace(17);
             AssertEqual(Word(EnemyRomTablePointers.Kraid.CeilingRockXWords + index * 2), rock.Position.X.Whole, "Native ceiling X reaches actual projectile");
             AssertEqual((ushort)312, rock.Position.Y.Whole, "Ceiling projectile origin Y");
             AssertEqual((ushort)127, rock.Velocity.Y.RawValue, "Ceiling projectile retains current RNG velocity");
-            AssertEqual(KraidPlmDefinitions.GrowthCeiling[index], requests[0], "Rock and ceiling mutation stay paired");
+            AssertEqual(KraidCeilingRockDefinitions.Rocks[index].Crumble, enemies.LastEnemyFrame.All<KraidRoomChange>().First().Request, "Rock and ceiling mutation stay paired");
         }
-        Console.WriteLine("Kraid ceiling rocks: all 18 byte reads and 589824 actual growth updates match with placement reads forbidden.");
+        Console.WriteLine("Kraid ceiling rocks: all 9 rock positions and 9216 actual growth updates, at every height his rise passes, match with placement reads forbidden.");
     }
 
     /// <summary>Reads a retail placement byte for the production-spawn comparison.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Kraid ceiling rock positions")]
-    private static byte KraidCeilingRockPositionsRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
+    private static byte KraidCeilingRockPositionsRomByte(CartridgeImportAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
 
 }

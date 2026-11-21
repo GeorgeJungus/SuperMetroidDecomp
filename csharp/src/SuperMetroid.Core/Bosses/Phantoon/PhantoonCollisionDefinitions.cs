@@ -1,91 +1,93 @@
 using System.Collections.Immutable;
-using SuperMetroid.Core.Bosses.Phantoon.Artwork;
+using SuperMetroid.Core.Enemies.Artwork;
+using SuperMetroid.Core.Enemies;
 
 namespace SuperMetroid.Core.Bosses.Phantoon;
 
 /// <summary>
-/// Phantoon's three fixed hitbox lists, separate from its editable BG2 frames: the inert point carried by hidden
-/// parts and tentacles, the five-rectangle full body, and the vulnerable eye alone. Every frame root has zero
-/// component offsets; the three tentacle roots each have two components.
+/// Phantoon's fixed hitboxes, separate from his editable body pictures (#1937): the five-rectangle full body, the
+/// vulnerable eye alone, and the invulnerable body's centre point (<see cref="PhantoonSolidifyingCentre"/>). Every
+/// component lies at his origin. The eye's, tentacles' and mouth's looks have no hitboxes: those parts always ignore
+/// Samus.
 /// </summary>
 internal static class PhantoonCollisionDefinitions
 {
 
     /// <summary>Half width of the full body's central collision rectangle.</summary>
-    private const short BodyHalfWidth = 33;
+    internal const int BodyHalfWidth = 33;
     /// <summary>Half width of the vulnerable eye's central collision rectangle.</summary>
-    private const short EyeHalfWidth = 9;
+    internal const int EyeHalfWidth = 9;
     /// <summary>Half width of the centered tentacle collision rectangle.</summary>
-    private const short CenterTentacleHalfWidth = 12;
+    internal const int CenterTentacleHalfWidth = 12;
     /// <summary>Near horizontal edge of each mirrored side tentacle rectangle.</summary>
-    private const short SideTentacleInnerExtent = 16;
+    internal const int SideTentacleInnerExtent = 16;
     /// <summary>Far horizontal edge of each mirrored side tentacle rectangle.</summary>
-    private const short SideTentacleOuterExtent = 23;
-    /// <summary>Position of the vulnerable eye among the full body's rectangles.</summary>
-    private const int EyeRectangle = 1;
-    /// <summary>
-    /// Native vertical extents of the body, eye, and three tentacle hitboxes. Declared before the lists below, which
-    /// read it during static initialization.
-    /// </summary>
-    private static readonly PhantoonVerticalExtent[] RequiredVerticalBounds =
-        [new PhantoonVerticalExtent(-40, 56), new PhantoonVerticalExtent(22, 39), new PhantoonVerticalExtent(52, 71), new PhantoonVerticalExtent(53, 70), new PhantoonVerticalExtent(53, 69)];
+    internal const int SideTentacleOuterExtent = 23;
 
-    /// <summary>The single no-reaction point carried by hidden parts and by both tentacle components.</summary>
-    private static readonly PhantoonCollisionHitbox[] PointList =
-        [new(0, 0, 0, 0, PhantoonHitboxTouch.Inert, PhantoonHitboxShot.Inert)];
+    /// <summary>The full body's central rectangle.</summary>
+    internal static readonly EnemyCollisionHitbox Body = Centered(BodyHalfWidth, top: -40, bottom: 56);
+    /// <summary>The vulnerable eye's rectangle.</summary>
+    internal static readonly EnemyCollisionHitbox Eye = Centered(EyeHalfWidth, top: 22, bottom: 39);
+    /// <summary>The left tentacle's rectangle.</summary>
+    internal static readonly EnemyCollisionHitbox LeftTentacle =
+        Contact(-SideTentacleOuterExtent, top: 52, -SideTentacleInnerExtent, bottom: 71);
+    /// <summary>The right tentacle's rectangle, the left one reflected about the centered axis.</summary>
+    internal static readonly EnemyCollisionHitbox RightTentacle =
+        Contact(SideTentacleInnerExtent - 1, top: 53, SideTentacleOuterExtent - 1, bottom: 70);
+    /// <summary>The center tentacle's rectangle.</summary>
+    internal static readonly EnemyCollisionHitbox CenterTentacle = Centered(CenterTentacleHalfWidth, top: 53, bottom: 69);
+
     /// <summary>The visible body: body, eye, left, right and center tentacle rectangles, tested in that order.</summary>
-    private static readonly PhantoonCollisionHitbox[] FullBodyList =
-        [BodyHitbox(0), BodyHitbox(EyeRectangle), BodyHitbox(2), BodyHitbox(3), BodyHitbox(4)];
+    internal static readonly EnemyCollisionHitbox[] FullBodyList =
+        [Body, Eye, LeftTentacle, RightTentacle, CenterTentacle];
     /// <summary>The vulnerable eye alone, repeating the full body's eye rectangle.</summary>
-    private static readonly PhantoonCollisionHitbox[] EyeOnlyList = [BodyHitbox(EyeRectangle)];
+    internal static readonly EnemyCollisionHitbox[] EyeOnlyList = [Eye];
 
-    /// <summary>The one inert point component most frames carry.</summary>
-    private static readonly ImmutableArray<PhantoonCollisionComponent> PointComponents = [new(Offset16<RoomPixels>.Zero, PointList)];
+    /// <summary>The invulnerable body's one component: the centre point that absorbs a shot or a bomb as it turns solid.</summary>
+    internal static readonly ImmutableArray<EnemyCollisionComponent> SolidifyingCentreComponents =
+        [new(Offset16<RoomPixels>.Zero, [new(PhantoonSolidifyingCentre.Centre.X, PhantoonSolidifyingCentre.Centre.Y,
+            PhantoonSolidifyingCentre.Centre.X, PhantoonSolidifyingCentre.Centre.Y, EnemyReaction.Ignore, EnemyReaction.Ignore)])];
+    /// <summary>The components of a part's look that carries no hitbox.</summary>
+    internal static readonly ImmutableArray<EnemyCollisionComponent> NoComponents = [];
     /// <summary>The full body's one component.</summary>
-    private static readonly ImmutableArray<PhantoonCollisionComponent> FullBodyComponents = [new(Offset16<RoomPixels>.Zero, FullBodyList)];
+    internal static readonly ImmutableArray<EnemyCollisionComponent> FullBodyComponents = [new(Offset16<RoomPixels>.Zero, FullBodyList)];
     /// <summary>The eye-only body's one component.</summary>
-    private static readonly ImmutableArray<PhantoonCollisionComponent> EyeOnlyComponents = [new(Offset16<RoomPixels>.Zero, EyeOnlyList)];
-    /// <summary>A tentacle frame's two inert point components.</summary>
-    private static readonly ImmutableArray<PhantoonCollisionComponent> TentacleComponents =
-        [new(Offset16<RoomPixels>.Zero, PointList), new(Offset16<RoomPixels>.Zero, PointList)];
+    internal static readonly ImmutableArray<EnemyCollisionComponent> EyeOnlyComponents = [new(Offset16<RoomPixels>.Zero, EyeOnlyList)];
+
+    /// <summary>A body rectangle that Samus touches and shoots.</summary>
+    private static EnemyCollisionHitbox Contact(int left, int top, int right, int bottom) =>
+        new(left, top, right, bottom, PhantoonReactions.Touch, PhantoonReactions.Shot);
 
     /// <summary>
-    /// One of the body's rectangles. Centered intervals have left=-right-1; side tentacle intervals reflect exactly
-    /// around that same pixel-centered axis, while their chosen vertical bounds remain independent.
+    /// A body rectangle centered on the component's pixel-centered axis: its left edge is one pixel beyond the negated
+    /// right edge. The side tentacles reflect exactly around the same axis; each rectangle's vertical bounds are
+    /// independent.
     /// </summary>
-    private static PhantoonCollisionHitbox BodyHitbox(int index)
+    private static EnemyCollisionHitbox Centered(int halfWidth, int top, int bottom) =>
+        Contact(-halfWidth, top, halfWidth - 1, bottom);
+    /// <summary>
+    /// The components of each hit area his body's picture can have live: the full body, the eye alone and the
+    /// invulnerable body's centre point each have one component; the eye's, tentacles' and mouth's looks are
+    /// <see cref="PartsWithoutHitboxes"/>.
+    /// </summary>
+    internal static readonly Dictionary<PhantoonBodyHitArea, ImmutableArray<EnemyCollisionComponent>> HitAreaComponents = new()
     {
-        var vertical = RequiredVerticalBounds[index];
-        (short left, short right) = index switch
-        {
-            0 => Centered(BodyHalfWidth),
-            EyeRectangle => Centered(EyeHalfWidth),
-            2 => new PhantoonHorizontalExtent(-SideTentacleOuterExtent, -SideTentacleInnerExtent),
-            3 => new PhantoonHorizontalExtent(SideTentacleInnerExtent - 1, SideTentacleOuterExtent - 1),
-            4 => Centered(CenterTentacleHalfWidth),
-            _ => throw new ArgumentOutOfRangeException(nameof(index)),
-        };
-        return new(left, vertical.Top, right, vertical.Bottom, PhantoonHitboxTouch.Contact, PhantoonHitboxShot.Vulnerable);
+        [PhantoonBodyHitArea.SolidifyingCentre] = SolidifyingCentreComponents,
+        [PhantoonBodyHitArea.WholeBody] = FullBodyComponents,
+        [PhantoonBodyHitArea.EyeOnly] = EyeOnlyComponents,
+    };
 
-        static PhantoonHorizontalExtent Centered(short halfWidth) => new PhantoonHorizontalExtent((short)-halfWidth, (short)(halfWidth - 1));
-    }
-    /// <summary>Maps a BG2 frame to its active body/eye hitbox or inert point components.</summary>
-    internal static ImmutableArray<PhantoonCollisionComponent> ComponentsAt(ushort pointer)
+    /// <summary>
+    /// The looks of his eye, tentacles and mouth, which carry no hitbox: his body's picture alone holds his components, so
+    /// every one of these has none.
+    /// </summary>
+    internal static readonly IReadOnlySet<EnemyFrameId> PartsWithoutHitboxes = new HashSet<EnemyFrameId>
     {
-        if (!PhantoonBg2FrameDefinitions.IsFrame(pointer))
-            throw new InvalidDataException($"Phantoon frame $A7:{pointer:X4} has no compiled hitbox identity.");
-        // Every other frame carries one inert point component.
-        if (!Enum.IsDefined((PhantoonCollisionFrame)pointer))
-            return PointComponents;
-        return (PhantoonCollisionFrame)pointer switch
-        {
-            PhantoonCollisionFrame.BodyFullHitbox => FullBodyComponents,
-            PhantoonCollisionFrame.BodyEyeHitboxOnly => EyeOnlyComponents,
-            PhantoonCollisionFrame.Tentacles0 or
-                PhantoonCollisionFrame.Tentacles1 or
-                PhantoonCollisionFrame.Tentacles2 => TentacleComponents,
-            _ => throw new InvalidOperationException($"Undefined Phantoon collision frame $A7:{pointer:X4}."),
-        };
-    }
-
+        EnemyFrameId.PhantoonEyeClosed, EnemyFrameId.PhantoonEyeHalfOpen, EnemyFrameId.PhantoonEyeballCentered,
+        EnemyFrameId.PhantoonEyeLookingUp, EnemyFrameId.PhantoonEyeLookingDown, EnemyFrameId.PhantoonEyeLookingLeft,
+        EnemyFrameId.PhantoonEyeLookingRight, EnemyFrameId.PhantoonEyeLookingDownLeft, EnemyFrameId.PhantoonEyeLookingDownRight,
+        EnemyFrameId.PhantoonEyeLookingUpLeft, EnemyFrameId.PhantoonEyeLookingUpRight,
+        EnemyFrameId.PhantoonTentaclesNarrow, EnemyFrameId.PhantoonTentaclesSpreading, EnemyFrameId.PhantoonTentaclesSpread,
+        EnemyFrameId.PhantoonMouthOpen, EnemyFrameId.PhantoonMouthHalfOpen, EnemyFrameId.PhantoonMouthNarrow,
+    };
 }

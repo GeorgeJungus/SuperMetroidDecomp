@@ -8,6 +8,7 @@ namespace SuperMetroid.RenderVerification.Frontend;
 using SuperMetroid.Core;
 using SuperMetroid.TestSupport.FrameCapture;
 using SuperMetroid.Core.Audio;
+using SuperMetroid.TestSupport.FrameRendering;
 
 /// <summary>Compares translated intro snapshots with direct retail-frame rendering on a D3D device.</summary>
 internal static class RetailCinematicTests
@@ -17,8 +18,8 @@ internal static class RetailCinematicTests
     {
         // Each owner keeps its own music queue, which the Ceres flight waits on; the game runs
         // the queue handler after every dispatch.
-        var legacyAudio = new CartridgeAudioState();
-        var capturedAudio = new CartridgeAudioState();
+        var legacyAudio = AudioQueues.Standalone();
+        var capturedAudio = AudioQueues.Standalone();
         var legacy = RenderRetailFixture.CreateIntro(legacyAudio);
         var captured = RenderRetailFixture.CreateIntro(capturedAudio);
         var phases = new HashSet<IntroCinematicPhase>();
@@ -28,17 +29,17 @@ internal static class RetailCinematicTests
             // Drawing owns projectile-trail side effects: keep separate live owners
             // and execute each producer once even on frames not sent to the GPU.
             var expected = legacy.Render();
-            var scene = captured.CaptureTranslatedRenderSnapshot();
+            var scene = captured.ComposeScene();
             bool changed = phases.Add(legacy.Phase);
             bool sample = changed || tick % 31 == 0;
-            var packet = new RenderFrameSnapshot(new(tick + 1, 1, (ushort)tick), scene);
+            var packet = new DisplayPacket((ushort)tick, scene);
             if (sample)
             {
                 PixelComparison.Verify(packet, expected, renderer.RenderForReadback(packet),
                     $"{device.Kind}: intro {legacy.Phase}, tick {tick}");
                 count++;
             }
-            SnesButton input = tick % 47 == 0 ? SnesButton.A : SnesButton.None;
+            ControllerButton input = tick % 47 == 0 ? ControllerButton.A : ControllerButton.None;
             legacy.Step(input);
             legacyAudio.AdvanceFrame(default);
             captured.Step(input);

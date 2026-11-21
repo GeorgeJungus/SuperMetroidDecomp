@@ -1,50 +1,49 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.TestSupport.MovieReplay;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.WorkRobots;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.World;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Verification.Harness;
 
 namespace SuperMetroid.Verification.Enemies.WorkRobots;
 
-/// <summary>Checks Work Robot's initial animation selection against native words and production initialization.</summary>
+/// <summary>
+/// Checks the unpowered Work Robot pose a placement decodes to against native words, and that the production
+/// initializer holds it (#1519).
+/// </summary>
 internal static class WorkRobotInitialSelectionVerification
 {
     /// <summary>
-    /// The three retail table words name the three unpowered programs and the production initializer installs them; the
-    /// native overrun selector three and out-of-range selectors fail loudly.
+    /// The three retail table words name the three unpowered programs the codec decodes and the production initializer
+    /// installs; the native overrun selector three fails to decode, and selectors the range check refuses hold the
+    /// neutral pose.
     /// </summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Work Robot initial selection")]
-    internal static void VerifyWorkRobotInitialSelection(SuperMetroidAddressSpace rom)
+    internal static void VerifyWorkRobotInitialSelection(CartridgeImportAddressSpace rom)
     {
         for (ushort parameter = 0; parameter < 3; parameter++)
         {
-            int address = EnemyRomTablePointers.WorkRobot.InitialInstructionListWords + 2 * parameter;
-            WorkRobotProgram expected = WorkRobotInitializationDefinitions.InitialProgram(parameter);
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord(address),
-                NativeEnemyProgramOracle.EntryOf(WorkRobotNativeListAddresses.Entries, expected),
+            int address = EnemyRomTablePointers.WorkRobot.InitialAnimationScriptWords + 2 * parameter;
+            WorkRobotSegment expected = SuperMetroid.AssetExtraction.Enemies.SpawnWordDecodes.WorkRobotPose(parameter);
+            AssertEqual(rom.ReadCartridgeWord(address),
+                NativeEnemyAnimationOracle.EntryOf(WorkRobotNativeListAddresses.Entries, expected),
                 $"Work Robot original selection {parameter}");
-            var system = new RoomEnemySystem(new EnemySession());
-            var slot = new RoomEnemySlot(0, EnemySlotFixtures.Registry);
-            slot.SetSpawnParameter1(parameter);
-            var state = new WorkRobotEnemyState();
-            system.WorkRobotBehavior.InitializeWorkRobotNoPower(slot, state);
-            AssertEqual(AnimationProgramCursor<WorkRobotProgram>.Start(expected), state.Program,
+            var system = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom());
+            RoomEnemyPlace place = system.Places.InUpdateOrder[0];
+            place.SetSpawnParameter1(EnemyDefinitionId.WorkRobot, parameter);
+            system.WorkRobotBehavior.InitializeUnpoweredWorkRobot(place.HeldOccupant().SpawnSettings<WorkRobotSpawnSettings>(), place);
+            UnpoweredWorkRobotEnemyState state = place.RequireSpeciesState<UnpoweredWorkRobotEnemyState>();
+            AssertEqual(new AnimationPlayback<WorkRobotSegment>(WorkRobotAnimations.StartingWith(expected), AnimationPlace.StartOfAnimation), state.Playback,
                 $"Work Robot production selection {parameter} without cartridge access");
         }
-        AssertThrows<InvalidDataException>(() => WorkRobotInitializationDefinitions.InitialProgram(3),
+        AssertThrows<InvalidDataException>(() => SuperMetroid.AssetExtraction.Enemies.SpawnWordDecodes.WorkRobotPose(3),
             "Work Robot selector three overruns the table into code");
+        foreach (int refused in new[] { 4, 0x7fff, 0x8000, 0xffff })
         {
-            var system = new RoomEnemySystem(new EnemySession());
-            var slot = new RoomEnemySlot(0, EnemySlotFixtures.Registry);
-            slot.SetSpawnParameter1(3);
-            AssertThrows<InvalidDataException>(() => system.WorkRobotBehavior.InitializeWorkRobotNoPower(slot, new WorkRobotEnemyState()),
-                "Work Robot production initializer rejects the overrun selector");
+            AssertEqual(WorkRobotSegment.NoPowerNeutral, SuperMetroid.AssetExtraction.Enemies.SpawnWordDecodes.WorkRobotPose(refused),
+                $"Work Robot selector {refused} outside the range check holds the neutral pose");
         }
-        foreach (int invalid in new[] { -1, 4, int.MinValue, int.MaxValue })
-            AssertThrows<ArgumentOutOfRangeException>(
-                () => WorkRobotInitializationDefinitions.InitialProgram(invalid),
-                $"Work Robot unsupported selector {invalid}");
         Console.WriteLine("Work Robot switch: three original programs, the overrun selector's loud failure, production initialization and bounds pass.");
     }
 }

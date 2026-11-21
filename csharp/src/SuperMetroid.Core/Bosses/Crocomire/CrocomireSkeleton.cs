@@ -1,9 +1,7 @@
-﻿using SuperMetroid.Core.Bosses.Artwork;
-using SuperMetroid.Core.Bosses.MotherBrain;
+using SuperMetroid.Core.Enemies.Drawing;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Progression;
-using SuperMetroid.Core.Rooms.Plms;
 using SuperMetroid.Core.Rooms.Scrolling;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Bosses.Crocomire.Artwork;
@@ -15,317 +13,276 @@ namespace SuperMetroid.Core.Bosses.Crocomire;
 [RoomLifetime]
 internal sealed class CrocomireSkeleton
 {
-    /// <summary>Accesses the active room, enemy slots, and shared RNG.</summary>
+    /// <summary>Accesses the active room, enemy places, and shared RNG.</summary>
     private readonly EnemyRoomBinding _room;
     /// <summary>Spawns Crocomire's attacks, dust, smoke, and post-death drops.</summary>
     private readonly EnemyProjectileEngine _projectiles;
-    /// <summary>Owns Crocomire body, skeleton, and melting tile uploads.</summary>
+    /// <summary>Draws Crocomire's body, skeleton and melt, and holds the colours and background pictures they show.</summary>
     private readonly EnemyPresentation _presentation;
-    /// <summary>Produces the native distributed drops at skeleton collapse.</summary>
+    /// <summary>Produces the distributed drops at skeleton collapse.</summary>
     private readonly EnemyDeathsAndDrops _deathsAndDrops;
-    /// <summary>Owns camera-distance mode changes during Crocomire's arena sequence.</summary>
-    private readonly ZebetiteBehavior _zebetiteBehavior;
-    /// <summary>Crocomire's state lookups, body program start, PLMs, dust and random numbers, and the sound and music it last requested.</summary>
+    /// <summary>The room camera's distance mode, which the fight requests.</summary>
+    private readonly RoomCameraDistance _cameraDistance;
+    /// <summary>Crocomire's state lookups, body animation start, room objects, dust and random numbers, and the sound and music it last requested.</summary>
     private readonly CrocomireEncounterAccess _access;
-    /// <summary>The session's installed boss artwork.</summary>
-    private readonly BossArtworkBinding _bossArtwork;
-
+    /// <summary>Crocomire's combat, whose projectile behaviour the spike wall's pieces are bound to.</summary>
+    private readonly CrocomireCombat _combat;
 
     /// <summary>Builds the component from the collaborators it uses.</summary>
-    internal CrocomireSkeleton(EnemyRoomBinding room, EnemyProjectileEngine projectiles, EnemyPresentation presentation, EnemyDeathsAndDrops deathsAndDrops, ZebetiteBehavior zebetiteBehavior, CrocomireEncounterAccess access, BossArtworkBinding bossArtwork)
+    internal CrocomireSkeleton(EnemyRoomBinding room, EnemyProjectileEngine projectiles, EnemyPresentation presentation, EnemyDeathsAndDrops deathsAndDrops, RoomCameraDistance cameraDistance, CrocomireEncounterAccess access,
+        CrocomireCombat combat)
     {
-        _bossArtwork = bossArtwork;
+        _combat = combat;
         _room = room;
         _projectiles = projectiles;
         _presentation = presentation;
         _deathsAndDrops = deathsAndDrops;
-        _zebetiteBehavior = zebetiteBehavior;
+        _cameraDistance = cameraDistance;
         _access = access;
     }
 
     /// <summary>Moves the skeleton through the acid river toward the arena's breakable wall.</summary>
     internal static void RunCrocomireSkeletonRiver(CrocomireEnemyState state)
     {
-        RoomEnemySlot body = state.Body;
-        body.Position = body.Position.WithWholeX(unchecked((ushort)(body.Position.X.Whole - 2)));
-        if (unchecked((short)(body.Position.X.Whole - 480)) < 0)
+        RoomEnemyPlace body = state.Body;
+        body.Position = body.Position.WithWholeX(body.Position.X.Whole - CrocomireSkeletonDefinitions.RiverDrift);
+        if (body.Position.X.Whole < CrocomireSkeletonDefinitions.BehindWallPosition.X)
         {
-            body.Position = body.Position.WithWhole(new(480, 54));
-            state.DeathSequenceIndex = CrocomireDeathPhase.WaitForSamusAtWall;
+            body.Position = body.Position.WithWhole(CrocomireSkeletonDefinitions.BehindWallPosition);
+            state.AdvanceDeathStage();
         }
         else
         {
-            body.Position = body.Position.WithWholeY(220);
+            body.Position = body.Position.WithWholeY(CrocomireSkeletonDefinitions.RiverY);
         }
     }
 
-    /// <summary>Waits with the skeleton behind the wall before its rumble and tile-load sequence.</summary>
-    internal void RunCrocomireWaitBehindWall(CrocomireEnemyState state, SamusState? samus)
+    /// <summary>Waits with the skeleton behind the wall until the wall rumbles and his skeleton is bared behind
+    /// it.</summary>
+    internal void RunCrocomireWaitBehindWall(CrocomireEnemyState state, SamusState samus)
     {
-        if (samus is null || unchecked((short)(samus.Position.X.Whole - 640)) >= 0)
+        if (samus.Position.X.Whole >= CrocomireSkeletonDefinitions.WallApproachX)
             return;
 
-        _access.LastCrocomireMusicRequest = new DelayedMusicRequest(
-            MusicCommand.SelectTrack(5),
-            MusicCommandDelay.EightFrames);
-        _room.Services.RoomScroll.Write(3, RoomScrollState.RedBoundary);
-        _room.Services.RoomScroll.Write(4, RoomScrollState.Blue);
-        _access.PublishCrocomirePlm(new Position16<RoomBlocks>(48, 3), PlmHeaderId.CreateCrocomireInvisibleWall);
-        _zebetiteBehavior.CameraDistanceIndex = CameraDistanceMode.RightEdge; // $A4:97F3-97F6
-        RoomEnemySlot body = state.Body;
-        body.Properties = body.Properties.Replace(
-            EnemyProperties.SolidToSamus | EnemyProperties.IgnoreSamusCollision,
-            EnemyProperties.IgnoreSamusCollision);
-        if (state.Tongue is { } tongue)
-            tongue.Properties = tongue.Properties.With(
-                EnemyProperties.IgnoreSamusCollision | EnemyProperties.Invisible);
-        state.RumbleTableOffset = 4;
+        _access.RequestCrocomireMusic(MusicRequest.SelectTrack(MusicTrack.KraidAndPhantoonBattle), MusicQueueDelay.Shortest);
+        _room.Services.RoomScroll.Write(CrocomireCameraDefinitions.HiddenWallScreen, RoomScrollState.Closed);
+        _room.Services.RoomScroll.Write(CrocomireCameraDefinitions.BridgeLeftScreen, RoomScrollState.OpenAlignedToTop);
+        _access.PublishCrocomireObject(CrocomireArenaDefinitions.SkeletonWallBlock, CrocomireArenaMutation.CreateInvisibleWall);
+        _cameraDistance.Request(CameraDistanceMode.RightEdge);
+        RoomEnemyPlace body = state.Body;
+        body.Contact = body.Contact.Replace(EnemyContact.SolidToSamus | EnemyContact.IgnoresSamus, EnemyContact.IgnoresSamus);
+        state.Tongue.Contact = state.Tongue.Contact.With(EnemyContact.IgnoresSamus);
+        state.Tongue.Presence = state.Tongue.Presence.With(EnemyPresence.Hidden);
+        state.RumbleOscillation = ListStep<CrocomireRumbleOscillation>.FirstOf(CrocomireRumbleDefinitions.Oscillations);
+        state.RumbleTowardExtreme = false;
 
-        CrocomireDeathState death = _access.RequireCrocomireDeath();
+        CrocomireDeathState death = state.Death;
         death.RumbleYOffset = 0;
-        death.RumbleCooldown = NativeCountdown.Start(10);
-        death.RumbleDelta = 1;
-        state.FightFlags = 0;
-        body.Radius = body.Radius.WithY(56);
-        state.DeathSequenceIndex = state.DeathSequenceIndex.Next();
+        death.RumbleRepeatsLeft = UpdateCountdown.For(CrocomireRumbleDefinitions.Oscillations[0].Repeats);
+        state.StepBack.Forget();
+        body.Radius = body.Radius.WithY(CrocomireSkeletonDefinitions.BehindWallReachY);
+        state.AdvanceDeathStage();
     }
 
     /// <summary>Shakes the arena wall before the skeleton's break-through and advances its authored delay.</summary>
     internal void RunCrocomireWallRumble(CrocomireEnemyState state)
     {
-        CrocomireDeathState death = _access.RequireCrocomireDeath();
-        CrocomireRumbleDefinition definition =
-            CrocomireRumbleDefinitions.AtOffset(state.RumbleTableOffset);
-        int target = definition.TargetYOffset;
-        if (definition.IsTerminator)
+        CrocomireDeathState death = state.Death;
+        if (state.RumbleOscillation is not { } underWay)
         {
-            // The rumble hands its shared word back to the melt's shake counter, with both bytes at 128.
-            death.MeltShakeCounter = NativeCountdown.FromRaw(CrocomireBehavior.MeltShakeCounterAfterRumble);
-            state.DeathPhaseDelay = NativeCountdown.Start(128);
-            (_bossArtwork.Artwork?.CrocomireColors ?? throw new InvalidOperationException(
-                "Crocomire wall spikes require installed colors.")).ApplyWallSpikes(_presentation.Cgram);
-            state.DeathSequenceIndex = state.DeathSequenceIndex.Next();
+            state.DeathStageWait.LastFor(CrocomireSkeletonDefinitions.SpikedWallUpdates);
+            state.Colours.ShowWallSpikes();
+            state.Body.Shading = state.Colours.OverSprites(EnemyShades.HurtFlashLook);
+            state.Tongue.Shading = state.Body.Shading;
+            state.AdvanceDeathStage();
             return;
         }
 
+        CrocomireRumbleOscillation oscillation = underWay.Entry;
+        int target = state.RumbleTowardExtreme ? oscillation.ExtremeOffset : oscillation.ReturnOffset;
         if (death.RumbleYOffset == target)
         {
-            if (target < 0)
+            // Reaching an offset takes the update: the wall turns around on the next one.
+            if (!state.RumbleTowardExtreme)
             {
-                if (!death.RumbleCooldown.IsZero)
-                {
-                    death.RumbleCooldown = death.RumbleCooldown.Decrement().Remaining;
-                    state.RumbleTableOffset -= 2;
-                    _access.LastCrocomireSoundEffect = CrocomireSoundDefinitions.WallRumble;
-                    return;
-                }
-
-                death.RumbleCooldown = NativeCountdown.FromRaw(definition.Cooldown);
-                death.RumbleDelta = definition.Delta;
+                state.RumbleTowardExtreme = true;
+                return;
             }
-            state.RumbleTableOffset = definition.NextTargetOffset;
+
+            state.RumbleTowardExtreme = false;
+            if (death.RumbleRepeatsLeft.IsRunning)
+            {
+                death.RumbleRepeatsLeft.Count();
+                _access.RequestCrocomireSound(CrocomireSoundDefinitions.WallRumble);
+                return;
+            }
+
+            state.RumbleOscillation = underWay.Following;
+            if (state.RumbleOscillation is { } next)
+                death.RumbleRepeatsLeft = UpdateCountdown.For(next.Entry.Repeats);
             return;
         }
 
         death.RumbleYOffset = death.RumbleYOffset >= target
-            ? death.RumbleYOffset - death.RumbleDelta
-            : death.RumbleYOffset + death.RumbleDelta;
+            ? death.RumbleYOffset - oscillation.Speed
+            : death.RumbleYOffset + oscillation.Speed;
     }
 
-    /// <summary>Loads skeleton graphics and replaces the wall blocks as the bones break through.</summary>
-    internal void RunCrocomireSkeletonTileLoadAndWallBreak(CrocomireEnemyState state)
+    /// <summary>
+    /// Bares the skeleton behind the wall on each update of its wait but the last, then replaces the wall blocks as the bones
+    /// break through on the update the wait runs out.
+    /// </summary>
+    internal void RunCrocomireSkeletonRevealAndWallBreak(CrocomireEnemyState state)
     {
-        CrocomireDeathState death = _access.RequireCrocomireDeath();
-        if (!state.DeathPhaseDelay.IsZero)
+        CrocomireDeathState death = state.Death;
+        if (state.DeathStageWait.StepKeepsRunning())
         {
-            state.DeathPhaseDelay = state.DeathPhaseDelay.Decrement().Remaining;
-            UploadNextCrocomireSkeletonTileChunk(death);
+            BareCrocomireSkeleton(death);
             return;
         }
 
-        RoomEnemySlot body = state.Body;
-        body.Position = body.Position.WithWhole(new(480, 54));
-        death.RumbleCooldown = NativeCountdown.Start(80);
-        state.SkeletonVelocity = SnesSignedSixteenSixteen.Zero;
-        _access.PublishCrocomirePlm(new Position16<RoomBlocks>(32, 3), PlmHeaderId.ClearCrocomireInvisibleWall);
-        _access.PublishCrocomirePlm(new Position16<RoomBlocks>(30, 3), PlmHeaderId.CreateCrocomireInvisibleWall);
-        _access.PublishCrocomirePlm(new Position16<RoomBlocks>(112, 11), PlmHeaderId.ClearCrocomireBridge);
-        _access.LastCrocomireSoundEffect = CrocomireSoundDefinitions.Crumble;
-        CrocomireEncounterAccess.StartCrocomireBodyProgram(state, CrocomireBodyProgram.SkeletonFallsApart);
-        body.PaletteIndex = 0;
-        (_bossArtwork.Artwork?.CrocomireColors ?? throw new InvalidOperationException(
-            "Crocomire skeleton requires installed colors.")).ApplySkeletonArm(_presentation.Cgram);
+        RoomEnemyPlace body = state.Body;
+        body.Position = body.Position.WithWhole(CrocomireSkeletonDefinitions.BehindWallPosition);
+        death.SkeletonFallWait.LastFor(CrocomireSkeletonDefinitions.FallDelay);
+        state.SkeletonVelocity = SignedSixteenSixteen.Zero;
+        _access.PublishCrocomireObject(CrocomireArenaDefinitions.FightWallBlock, CrocomireArenaMutation.ClearInvisibleWall);
+        _access.PublishCrocomireObject(CrocomireArenaDefinitions.SpikeWallBlock, CrocomireArenaMutation.CreateInvisibleWall);
+        _access.PublishCrocomireObject(CrocomireArenaDefinitions.BreakThroughBridgeBlock, CrocomireArenaMutation.ClearBridge);
+        _access.RequestCrocomireSound(CrocomireSoundDefinitions.Crumble);
+        CrocomireEncounterAccess.StartCrocomireBodyAnimation(state, CrocomireBodyAnimation.SkeletonFallsApart);
+        // The skeleton draws in the common colours with its arm's laid over them (#1512).
+        state.Colours.ShowSkeletonArm();
+        body.Shading = state.Colours.OverSprites(EnemyShades.HurtFlashLook);
 
-        foreach (RoomEnemyProjectileSlot projectile in _projectiles.EnemyProjectiles)
-            projectile.Clear();
-        SpawnCrocomireSpikeWallPieces();
-        _access.LastCrocomireSoundEffect = CrocomireSoundDefinitions.SpikeWallBreak;
-        state.DeathSequenceIndex = state.DeathSequenceIndex.Next();
+        foreach (EnemyProjectile projectile in _projectiles.EnemyProjectiles)
+            projectile.Delete();
+        SpawnCrocomireSpikeWallPieces(state);
+        _access.RequestCrocomireSound(CrocomireSoundDefinitions.SpikeWallBreak);
+        state.AdvanceDeathStage();
     }
 
     /// <summary>Holds the broken-wall pose before launching the skeleton arc.</summary>
-    internal void RunCrocomireWallBreakDelay(CrocomireEnemyState state)
+    internal static void RunCrocomireWallBreakDelay(CrocomireEnemyState state)
     {
-        CrocomireDeathState death = _access.RequireCrocomireDeath();
-        if (unchecked((short)(state.Body.Position.X.Whole - 224)) < 0)
+        CrocomireDeathState death = state.Death;
+        if (state.Body.Position.X.Whole < CrocomireSkeletonDefinitions.BreakOutEndX)
         {
-            state.SkeletonVelocity = AccelerateCrocomireSkeleton(state.SkeletonVelocity, accelerationEightEight: 128, maximumWhole: 2);
-            state.Body.Position = state.Body.Position.WithX(
-                state.SkeletonVelocity.AddTo(state.Body.Position.X.Whole, state.Body.Position.X.Fraction));
+            state.SkeletonVelocity = AccelerateCrocomireSkeleton(state.SkeletonVelocity, CrocomireSkeletonDefinitions.BreakOut);
+            state.Body.Position = state.Body.Position.WithX(state.Body.Position.X.MovedBy(state.SkeletonVelocity));
         }
 
-        if (death.RumbleCooldown.IsZero)
+        if (death.SkeletonFallWait.StepKeepsRunning())
             return;
-        death.RumbleCooldown = death.RumbleCooldown.Decrement().Remaining;
-        if (!death.RumbleCooldown.IsZero)
-            return;
-        state.SkeletonVelocity = state.SkeletonVelocity.WithFraction(0);
-        CrocomireEncounterAccess.StartCrocomireBodyProgram(state, CrocomireBodyProgram.SkeletonFalling);
-        state.DeathSequenceIndex = state.DeathSequenceIndex.Next();
+        state.SkeletonVelocity = state.SkeletonVelocity.WithoutFraction();
+        CrocomireEncounterAccess.StartCrocomireBodyAnimation(state, CrocomireBodyAnimation.SkeletonFalling);
+        state.AdvanceDeathStage();
     }
 
     /// <summary>Moves the skeleton through its airborne arc after the wall break.</summary>
     internal void RunCrocomireSkeletonArc(CrocomireEnemyState state)
     {
-        state.SkeletonVelocity = AccelerateCrocomireSkeleton(state.SkeletonVelocity, accelerationEightEight: 8, maximumWhole: 5);
-        state.Body.Position = state.Body.Position.WithY(
-            CrocomireBehavior.SkeletonArcFallSpeed.AddTo(state.Body.Position.Y.Whole, state.Body.Position.Y.Fraction));
-        state.Body.Position = state.Body.Position.WithX(
-            state.SkeletonVelocity.AddTo(state.Body.Position.X.Whole, state.Body.Position.X.Fraction));
-        if (unchecked((short)(state.Body.Position.X.Whole - 576)) < 0)
+        state.SkeletonVelocity = AccelerateCrocomireSkeleton(state.SkeletonVelocity, CrocomireSkeletonDefinitions.Arc);
+        state.Body.Position = state.Body.Position.WithY(state.Body.Position.Y.MovedBy(CrocomireSkeletonDefinitions.ArcFallSpeed));
+        state.Body.Position = state.Body.Position.WithX(state.Body.Position.X.MovedBy(state.SkeletonVelocity));
+        if (state.Body.Position.X.Whole < CrocomireSkeletonDefinitions.ArcEndX)
             return;
 
-        _access.LastCrocomireSoundEffect = CrocomireSoundDefinitions.BigExplosion;
-        if (state.Tongue is { } tongue)
-            tongue.PaletteIndex = state.Body.PaletteIndex;
-        CrocomireEncounterAccess.StartCrocomireBodyProgram(state, CrocomireBodyProgram.SkeletonFallsApart);
-        state.DeathSequenceIndex = state.DeathSequenceIndex.Next();
+        _access.RequestCrocomireSound(CrocomireSoundDefinitions.BigExplosion);
+        state.Tongue.Shading = state.Body.Shading;
+        CrocomireEncounterAccess.StartCrocomireBodyAnimation(state, CrocomireBodyAnimation.SkeletonFallsApart);
+        state.AdvanceDeathStage();
     }
 
-    /// <summary>Finishes the skeleton collapse and scatters sixteen independently chosen enemy drops.</summary>
-    internal void RunCrocomireSkeletonCollapse(CrocomireEnemyState state)
+    /// <summary>Finishes the skeleton collapse and scatters its independently chosen enemy drops (<see cref="CrocomireSkeletonDefinitions.DropCount"/>).</summary>
+    internal void RunCrocomireSkeletonCollapse(CrocomireEnemyState state, SamusState samus)
     {
-        if (state.BodyResidentProgram < CrocomireBodyProgram.SkeletonStable)
+        if (!state.SkeletonHasCollapsed)
         {
-            state.SkeletonVelocity = AccelerateCrocomireSkeleton(state.SkeletonVelocity, accelerationEightEight: 16, maximumWhole: 6);
+            state.SkeletonVelocity = AccelerateCrocomireSkeleton(state.SkeletonVelocity, CrocomireSkeletonDefinitions.Collapse);
             return;
         }
 
-        CrocomireEncounterAccess.StartCrocomireBodyProgram(state, CrocomireBodyProgram.Dead);
-        state.Body.Position += new Offset16<RoomPixels>(64, 21);
-        state.Body.Radius = new(40, 28);
-        _access.PublishCrocomirePlm(new Position16<RoomBlocks>(48, 3), PlmHeaderId.ClearCrocomireInvisibleWall);
+        CrocomireEncounterAccess.StartCrocomireBodyAnimation(state, CrocomireBodyAnimation.Dead);
+        state.Body.Position += CrocomireSkeletonDefinitions.CorpseOffset;
+        state.Body.Radius = CrocomireArenaDefinitions.CorpseRadius;
+        _access.PublishCrocomireObject(CrocomireArenaDefinitions.SkeletonWallBlock, CrocomireArenaMutation.ClearInvisibleWall);
 
-        // $A0:B995 emits sixteen independent $F337 projectiles across Crocomire's
+        // The death drops emit independent pickup projectiles across Crocomire's
         // authored arena rectangle. These are not a single pickup at the corpse position:
-        // each actor advances RNG again while selecting its own drop from header $DDBF.
+        // each actor advances RNG again while selecting its own drop from Crocomire's species definition.
         _deathsAndDrops.SpawnEnemyDropScatter(
             EnemyDefinitionId.Crocomire,
-            count: 16,
-            xBase: 576,
-            xMask: 127,
-            yBase: 96,
-            yMask: SnesLittleEndian.Word(0, 63));
-        _access.RequireCrocomireDeath().ItemDropRequested = true;
-        state.DeathSequenceIndex = state.DeathSequenceIndex.Next();
+            count: CrocomireSkeletonDefinitions.DropCount,
+            xBase: CrocomireSkeletonDefinitions.DropLeft,
+            xScatter: EnemyDropScatterDefinitions.NarrowArenaHorizontalScatter,
+            yBase: CrocomireSkeletonDefinitions.DropTop,
+            yScatter: EnemyDropScatterDefinitions.ArenaBandVerticalScatter,
+            samus: samus);
+        state.AdvanceDeathStage();
     }
 
     /// <summary>Restores arena scroll and camera tracking after the skeleton sequence.</summary>
     internal void FinishCrocomireArenaScrolls(CrocomireEnemyState state)
     {
-        for (int index = 0; index < 4; index++)
-            _room.Services.RoomScroll.Write(index, RoomScrollState.Blue);
-        _access.PublishCrocomirePlm(new Position16<RoomBlocks>(30, 3), PlmHeaderId.ClearCrocomireInvisibleWall);
-        state.DeathSequenceIndex = state.DeathSequenceIndex.Next();
+        foreach (Position16<RoomScreens> screen in CrocomireCameraDefinitions.ArenaScreens)
+            _room.Services.RoomScroll.Write(screen, RoomScrollState.OpenAlignedToTop);
+        _access.PublishCrocomireObject(CrocomireArenaDefinitions.SpikeWallBlock, CrocomireArenaMutation.ClearInvisibleWall);
+        state.AdvanceDeathStage();
     }
 
     /// <summary>Marks Crocomire's boss encounter complete and releases the death-scene presentation.</summary>
     internal void CompleteCrocomireBoss(CrocomireEnemyState state)
     {
-        _access.LastCrocomireMusicRequest = new DelayedMusicRequest(
-            MusicCommand.SelectTrack(6),
-            MusicCommandDelay.EightFrames);
-        _zebetiteBehavior.CameraDistanceIndex = CameraDistanceMode.NormalTracking; // $A4:9B8D
-        _room.Services.Bosses.SetDefeated(BossBits.AreaMiniBoss);
-        _access.RequireCrocomireDeath().BossBitSet = true;
-        _access.SpawnCrocomireDust(state, -16);
-        _access.SpawnCrocomireDust(state, 16);
-        state.DeathSequenceIndex = state.DeathSequenceIndex.Next();
-    }
-
-    /// <summary>Shows the next ordered skeleton character chunk at its native OBJ character position.</summary>
-    internal void UploadNextCrocomireSkeletonTileChunk(CrocomireDeathState death)
-    {
-        int entry = death.SkeletonTileChunk;
-        var artwork = _bossArtwork.Artwork?.CrocomireSkeleton ?? throw new InvalidDataException(
-            "Installed Crocomire artwork is missing its skeleton characters.");
-        if (!CrocomireSkeletonTransferDefinitions.TryGet(entry, out
-                CrocomireSkeletonTransferDefinition frame))
-            return;
-        // Only character pixels are editable; the transfer order and OBJ position are not.
-        _presentation.ObjCharacters.RecordUpload(BossVram.CrocomireSkeletonTilesDma(frame.DestinationOffset),
-            artwork.Chunk(entry).Length, new CrocomireSkeletonChunkCharacters(entry));
-        death.SkeletonTileChunk++;
+        _access.RequestCrocomireMusic(MusicRequest.SelectTrack(MusicTrack.BossRoomTension), MusicQueueDelay.Shortest);
+        _cameraDistance.Request(CameraDistanceMode.NormalTracking);
+        _room.Services.Bosses.SetDefeated(DefeatedBosses.AreaMiniBoss);
+        _access.SpawnCrocomireDust(state, -CrocomireSkeletonDefinitions.DefeatDustOffset);
+        _access.SpawnCrocomireDust(state, CrocomireSkeletonDefinitions.DefeatDustOffset);
+        state.AdvanceDeathStage();
     }
 
     /// <summary>
-    /// Adds an acceleration of <paramref name="accelerationEightEight"/>/256 pixel per frame per frame to the
-    /// skeleton's 16.16 speed and clamps its whole pixels at <paramref name="maximumWhole"/>, keeping the fraction.
+    /// Runs one update of his death baring the skeleton while it waits behind the wall (#1406, #1538): on the last of
+    /// <see cref="CrocomireSkeletonLookDefinitions.BaringDuration"/> updates his frames show the skeleton look from this
+    /// update's frame on; once bared, a later update bares nothing more.
+    /// </summary>
+    private void BareCrocomireSkeleton(CrocomireDeathState death)
+    {
+        if (death.SkeletonBaring.StepEnds())
+            _presentation.ShowLook(CrocomireSkeletonLookDefinitions.SkeletonLook);
+    }
+
+    /// <summary>
+    /// Adds <paramref name="acceleration"/>'s growth per update to the skeleton's <paramref name="velocity"/> and clamps its
+    /// whole pixels at the acceleration's maximum, keeping the fraction.
     /// The speed starts at rest and only grows, so its whole pixels never leave the clamp's range.
     /// </summary>
-    private static SnesSignedSixteenSixteen AccelerateCrocomireSkeleton(
-        SnesSignedSixteenSixteen velocity,
-        int accelerationEightEight,
-        int maximumWhole)
-    {
-        SnesSignedSixteenSixteen accelerated =
-            velocity + SnesSignedSixteenSixteen.FromRaw(SnesSixteenSixteen.FromEightEight(accelerationEightEight));
-        return accelerated.WholePixels >= maximumWhole
-            ? accelerated.WithWholePixels(checked((short)maximumWhole))
-            : accelerated;
-    }
+    private static SignedSixteenSixteen AccelerateCrocomireSkeleton(
+        SignedSixteenSixteen velocity,
+        CrocomireSkeletonAcceleration acceleration) =>
+        (velocity + acceleration.PerUpdate).WithWholePixelsAtMost(acceleration.MaximumWholePixels);
 
     /// <summary>
-    /// Ports the eight descending allocations at $A4:99B6 and initializer
-    /// $86:90CF. Its Y-position table at $86:9105-$9114 has eight unsigned
-    /// words, all exactly $0038 + $0010*i for i=0..7 in the pinned NTSC
-    /// J/U v1.0 ROM. Native even byte offsets 0..14 correspond to physical
-    /// projectile slots 10..17; the checked managed index is slot minus 10.
-    /// Clearing the pool before this call makes the spawn order Y=$A8 down
-    /// to $38. $86:9115 starts the next routine, not a ninth table word.
+    /// Spawns the wall's pieces, bottom piece first, and runs the spike-wall piece setup on each. Each piece carries
+    /// its definition, which sets how far below the wall's top it stands. The wall break deletes every enemy projectile
+    /// just before, so every piece is spawned.
     /// </summary>
-    internal void SpawnCrocomireSpikeWallPieces()
+    private void SpawnCrocomireSpikeWallPieces(CrocomireEnemyState state)
     {
-        CrocomireEnemyState state = _access.Crocomire ??
-            throw new InvalidOperationException("Crocomire spike wall spawned without an owner.");
-        ushort graphicsIndex = unchecked((ushort)(
-            state.Body.VramTilesIndex | state.Body.PaletteIndex));
+        SpriteGraphics graphics = SpriteGraphics.SpawnedBy(state.BodyOccupant, state.Body.Shading);
 
-        // The initializer indexes Y by native projectile index minus $14. Clearing the pool
-        // immediately before this call guarantees slots 17..10 and Y=$38,$48,...,$A8.
-        for (int count = 0; count < 8; count++)
+        foreach (CrocomireSpikeWallPiece piece in CrocomireSpikeMotionDefinitions.Pieces.Reverse())
         {
-            RoomEnemyProjectileSlot? projectile = _projectiles.AllocateEnemyProjectile();
+            EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.CrocomireSpikeWallPieces, _combat.Debris, graphics);
             if (projectile is null)
                 return;
 
-            EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
-                projectile,
-                RoomEnemyProjectileKind.CrocomireSpikeWallPieces,
-                graphicsIndex);
-            projectile.StartAnimation(new CrocomireProjectileAnimation(CrocomireProjectileFrameKind.SpikeWallPiece));
-            int yTableIndex = projectile.SlotIndex - 10;
-            if ((uint)yTableIndex >= 8)
-            {
-                throw new InvalidDataException(
-                    $"Crocomire spike wall occupied unexpected projectile slot {projectile.SlotIndex}.");
-            }
-
-            projectile.Position = projectile.Position.WithWhole(new(528, unchecked((ushort)(56 + yTableIndex * 16))));
-            projectile.Velocity = new(new SnesSignedEightEight(0), SnesSignedEightEight.FromSignedRaw(-5));
-            projectile.Variable0 = 0;
-            projectile.Variable1 = 34816;
-            projectile.Position = projectile.Position.WithFractionX(0).WithFractionY(0);
+            projectile.StartAnimation(new CrocomireProjectileAnimation(_combat.Debris, CrocomireProjectileSegment.SpikeWallPiece));
+            projectile.Position = projectile.Position.WithWhole(CrocomireSkeletonDefinitions.SpikeWallTop
+                + new Offset16<RoomPixels>(0, piece.Depth));
+            projectile.Velocity = PixelVelocity<RoomPixels>.Zero;
+            _combat.Debris.SpikeWallPieces.Start(projectile, new CrocomireSpikeWallPieceState(piece));
+            projectile.Position = projectile.Position.WithoutFractions();
         }
     }
 }

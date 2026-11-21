@@ -3,23 +3,26 @@ namespace SuperMetroid.Core.Bosses.Ridley;
 /// <summary>Shared Ceres/Norfair target-seeking acceleration divisors.</summary>
 public static class RidleyInertiaDefinitions
 {
-    /// <summary>$A6:C60E: MoveRidleyToDeathSpot loads Y=0, selecting the first inertia byte.</summary>
-    public const int DeathDivisorIndex = 0;
+    /// <summary>Moving Ridley to his death spot divides by the largest divisor.</summary>
+    public const int DeathDivisor = LargestDivisor;
 
-    /// <summary>$A6:C611: MoveRidleyToDeathSpot loads A=$10, adding sixteen to reversal deceleration, independently of Y.</summary>
-    public const ushort DeathReversalBoost = 16;
+    /// <summary>
+    /// Moving Ridley to his death spot adds a sixteenth of a pixel an update to reversal deceleration, independently of Y.
+    /// </summary>
+    public static SignedEightEight DeathReversalBoost { get; } = SignedEightEight.FromPixelFraction(1, 16);
 
-    /// <summary>$A6:D569/D5DF: positive 8.8 velocity limit in the Norfair acceleration routines.</summary>
-    public const ushort MaximumVelocity = 0x0500;
+    /// <summary>The fastest positive speed either Ridley's seek allows, five pixels per frame.</summary>
+    public static SignedEightEight MaximumVelocity { get; } = SignedEightEight.FromPixels(5);
 
-    /// <summary>$A6:D59D/D613: negative 8.8 velocity limit, compared with the native N flag.</summary>
-    public const ushort MinimumVelocity = 0xfb00;
+    /// <summary>The fastest negative speed either Ridley's seek allows, five pixels per frame.</summary>
+    public static SignedEightEight MinimumVelocity { get; } = SignedEightEight.FromPixels(-5);
 
-    /// <summary>$A6:D562/D596/D5D8/D60C: base acceleration added when reversing direction.</summary>
-    public const ushort ReversalAcceleration = 8;
+    /// <summary>Base acceleration added when reversing direction: a thirty-second of a pixel an update.</summary>
+    public static SignedEightEight ReversalAcceleration { get; } = SignedEightEight.FromPixelFraction(1, 32);
 
-    /// <summary>$A6:D61F (RidleyInertiaTable) and $A6:D712 (CeresRidleyInertiaTable): identical bytes 16 down to 1.</summary>
-    public static ushort Divisor(int index) => (uint)index < 16
-        ? (ushort)(16 - index)
-        : throw new ArgumentOutOfRangeException(nameof(index));
+    /// <summary>The largest acceleration divisor, the slowest seek; Ceres and Norfair share the range.</summary>
+    public const int LargestDivisor = 16;
+
+    /// <summary>The smallest acceleration divisor, the fastest seek.</summary>
+    public const int SmallestDivisor = 1;
 }

@@ -1,0 +1,26 @@
+﻿using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.AssetExtraction.Cartridge;
+
+namespace SuperMetroid.AssetExtraction.Samus;
+
+/// <summary>The arm cannon's cover tiles by the native transfer that copies each (#1411), which only the importer recognizes.</summary>
+internal static class SamusArmCannonCoverTransfers
+{
+    /// <summary>Recognizes cover-tile transfers.</summary>
+    extension(SamusArmCannonCoverCharacters self)
+    {
+        /// <summary>The cover tile a native <paramref name="byteCount"/>-byte transfer from <paramref name="sourceAddress"/> copies.</summary>
+        internal bool TryResolveTile(int sourceAddress, int byteCount, out ReadOnlyMemory<byte> data)
+        {
+            if (byteCount == SamusArmCannonArtworkFormat.CoverTileByteCount
+                && SnesAddressMath.BankBase(sourceAddress) == SamusSourceDefinitions.CharacterDataBank.Value
+                && ArmCannonTileSources.TryDecode(SnesAddressMath.OffsetInBank(sourceAddress), out SamusArmCannonCoverTile tile))
+            {
+                data = self.TileCharacters(tile);
+                return true;
+            }
+            data = default;
+            return false;
+        }
+    }
+}

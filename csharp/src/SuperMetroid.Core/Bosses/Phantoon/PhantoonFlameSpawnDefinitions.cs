@@ -1,20 +1,65 @@
+using SuperMetroid.Core.Enemies;
 namespace SuperMetroid.Core.Bosses.Phantoon;
 
-/// <summary>Authored Phantoon flame start angles and rain columns.</summary>
+/// <summary>Authored Phantoon flame starts and rain columns.</summary>
 public static class PhantoonFlameSpawnDefinitions
 {
-    /// <summary>$86:98B4, PhantoonDestroyableFlameInit_Type2_Enraged. Eight clockwise angles followed by eight counterclockwise angles.</summary>
-    public static byte RageAngle(int index) => (uint)index < 16
-        ? (byte)(index < 8 ? (index + 1) * 16 : (23 - index) * 16)
-        : throw new ArgumentOutOfRangeException(nameof(index));
+    /// <summary>
+    /// The chances of what a shot-down flame drops: mostly missiles or nothing, sometimes energy or a Super Missile, never
+    /// a Power Bomb; the same chances his eye's definition lists.
+    /// </summary>
+    internal static readonly EnemyDropChances ShotFlameDropChances = new(SmallEnergy: 20, BigEnergy: 20, Missile: 100, Nothing: 105, SuperMissile: 10, PowerBomb: 0);
 
-    /// <summary>$86:98F7, PhantoonDestroyableFlameInit_Type4_Rain. Nine screen-X columns, 48 through 208, spaced twenty pixels apart.</summary>
-    public static byte RainX(int column) => (uint)column < 9
-        ? (byte)(48 + column * 20)
-        : throw new ArgumentOutOfRangeException(nameof(column));
+    /// <summary>
+    /// The seven flames of an even rage wave in the order they spawn: down the right of the body from just short of
+    /// straight down to just past straight up, each circling clockwise.
+    /// </summary>
+    internal static readonly PhantoonRageFlameStart[] EvenRageWave = RageWave(new(112), -RageWaveSpacing, 7, RotationDirection.Clockwise);
 
-    /// <summary>$86:9979, PhantoonDestroyableFlameInit_Type6_Spiral. Eight equally spaced byte angles.</summary>
-    public static byte SpiralAngle(int index) => (uint)index < 8
-        ? (byte)(index * 32)
-        : throw new ArgumentOutOfRangeException(nameof(index));
+    /// <summary>
+    /// The eight flames of an odd rage wave in the order they spawn: from straight down up the left of the body to just
+    /// short of straight up, each circling counterclockwise.
+    /// </summary>
+    internal static readonly PhantoonRageFlameStart[] OddRageWave = RageWave(TrigonometryAngle.HalfTurn, RageWaveSpacing, 8, RotationDirection.Counterclockwise);
+
+    /// <summary>The rain's <see cref="RainColumns"/> screen-X columns from <see cref="FirstRainX"/>, <see cref="RainSpacing"/> pixels apart.</summary>
+    internal static IReadOnlyList<int> RainXs { get; } = [.. Enumerable.Range(0, RainColumns).Select(column => FirstRainX + RainSpacing * column)];
+
+    /// <summary>
+    /// The spiral's eight flames' start angles in the order they spawn, an eighth of a turn apart: from up and to the
+    /// left anticlockwise round to straight up.
+    /// </summary>
+    internal static readonly TrigonometryAngle[] SpiralStarts = EighthsApart(new(224), -1);
+
+    /// <summary>
+    /// The intro's eight starting flames' start angles in the order they appear, an eighth of a turn apart: from straight
+    /// up clockwise round the body.
+    /// </summary>
+    internal static IReadOnlyList<TrigonometryAngle> StartingFlameStarts { get; } = EighthsApart(TrigonometryAngle.Zero, 1);
+
+    /// <summary>How many columns the rain falls in.</summary>
+    private const int RainColumns = 9;
+
+    /// <summary>The screen X of the rain's leftmost column.</summary>
+    private const int FirstRainX = 48;
+
+    /// <summary>How far apart the rain's columns lie, in pixels.</summary>
+    private const int RainSpacing = 20;
+
+    /// <summary>How far apart a rage wave's flames start: a sixteenth of a turn.</summary>
+    private const int RageWaveSpacing = 16;
+
+    /// <summary>An eighth of a turn, how far apart the spiral's and the intro's flames start.</summary>
+    private const int EighthTurn = 32;
+
+    /// <summary>
+    /// A rage wave of <paramref name="count"/> flames in the order they spawn, the first at <paramref name="first"/> and each
+    /// next <paramref name="spacing"/> steps on, every one circling <paramref name="turn"/>.
+    /// </summary>
+    private static PhantoonRageFlameStart[] RageWave(TrigonometryAngle first, int spacing, int count, RotationDirection turn) =>
+        [.. Enumerable.Range(0, count).Select(flame => new PhantoonRageFlameStart(first.TurnedBySteps(spacing * flame), turn))];
+
+    /// <summary>Eight start angles an eighth of a turn apart from <paramref name="first"/>, each next one <paramref name="sense"/> eighths on.</summary>
+    private static TrigonometryAngle[] EighthsApart(TrigonometryAngle first, int sense) =>
+        [.. Enumerable.Range(0, 8).Select(flame => first.TurnedBySteps(sense * EighthTurn * flame))];
 }

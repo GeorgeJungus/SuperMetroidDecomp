@@ -1,58 +1,59 @@
 namespace SuperMetroid.Core.Enemies;
 
 /// <summary>
-/// What the enemy system shares across species: the shared reaction lists and the common no-op routines headers name.
-/// Entities compose it for every participation they do not own, keeping the shared lists' first-match precedence.
+/// The responses the engine shares across species, which a definition names (#1759): the ordinary touch and shot, the
+/// reaction that does nothing, and the inert hurt. An entity answers from them for every contact its definition names a
+/// shared response for; a species' own reactions are its entity's, which it checks before these.
 /// </summary>
-/// <param name="reactions">The enemy system's shared reactions; resolved at use because the system rebuilds them after a restore.</param>
-internal sealed class EnemyCommonParticipation(Func<EnemySharedReactions> reactions)
+/// <param name="collision">The enemy system's collision, resolved at use because the system builds it after its species.</param>
+internal sealed class EnemyCommonParticipation(Func<EnemyCollision> collision)
 {
-    /// <summary>The shared reaction lists.</summary>
-    private EnemySharedReactions Reactions => reactions();
+    /// <summary>
+    /// The shot reaction of the ordinary and the ignoring shot: the common shot reaction. An ignoring hitbox or
+    /// definition stops the shot, and nothing else happens.
+    /// </summary>
+    internal static EnemyShotReaction CommonShot { get; } = new();
 
-    /// <summary>The common no-op initialization when <paramref name="slot"/>'s header names it; otherwise null.</summary>
-    internal static EnemyInitializationAiHandler? FindInitialization(RoomEnemySlot slot) =>
-        NoOpRoutine(slot.Definition.Bank, slot.Definition.InitializationAiPointer) is not EnemyCommonNoOpRoutine.None
-            ? EnemyNoOpAi.Initialization
-            : null;
+    /// <summary>The Power Bomb reaction that ignores the blast: it replaces common damage with nothing.</summary>
+    internal static EnemyPowerBombReaction IgnoringPowerBomb { get; } = new() { ReplacesCommon = static _ => { } };
 
-    /// <summary>The common no-op main AI when <paramref name="slot"/>'s header names one; otherwise null.</summary>
-    internal static EnemyMainAiHandler? FindMain(RoomEnemySlot slot) =>
-        NoOpRoutine(slot.Definition.Bank, slot.Definition.MainAiPointer) is not EnemyCommonNoOpRoutine.None
-            ? EnemyNoOpAi.Main
-            : null;
+    /// <summary>The common Power Bomb reaction: the blast's common damage, with no stage of a species' own.</summary>
+    internal static EnemyPowerBombReaction CommonPowerBomb { get; } = new();
 
-    /// <summary>Decodes a banked header routine pointer as a shared no-op, or None.</summary>
-    private static EnemyCommonNoOpRoutine NoOpRoutine(byte bank, ushort pointer)
+    /// <summary>Whether <paramref name="definition"/> names a shared touch reaction: the ordinary one or the ignoring one.</summary>
+    /// <param name="definition">The occupant's definition.</param>
+    internal static bool ReactsToTouch(RoomEnemyDefinition definition) =>
+        definition.Touch == EnemyReaction.Ignore || definition.Touch == EnemyReaction.OrdinaryTouch;
+
+    /// <summary>
+    /// Runs the shared touch reaction the touched enemy's definition names: the ordinary touch damages Samus or the enemy,
+    /// and the ignoring touch reports the collision and does nothing else.
+    /// </summary>
+    /// <param name="context">The touch.</param>
+    internal void ReactToTouch(EnemyTouchContext context)
     {
-        var routine = (EnemyCommonNoOpRoutine)(int)new SnesAddress(bank, pointer);
-        return Enum.IsDefined(routine) ? routine : EnemyCommonNoOpRoutine.None;
+        if (context.Occupant.Definition.Touch == EnemyReaction.OrdinaryTouch)
+            collision().ResolveOrdinaryTouch(context);
     }
 
-    /// <summary>The first hurt handler matching <paramref name="slot"/>, or null.</summary>
-    internal EnemyHurtAiHandler? FindHurt(RoomEnemySlot slot) => Reactions.FindHurt(slot);
+    /// <summary>
+    /// The shared shot reaction <paramref name="definition"/> names, or the reaction of an enemy shots pass when it names
+    /// a species' own that its entity does not answer.
+    /// </summary>
+    /// <param name="definition">The occupant's definition.</param>
+    internal static EnemyShotReaction ShotReaction(RoomEnemyDefinition definition) =>
+        definition.Shot == EnemyReaction.Ignore || definition.Shot == EnemyReaction.OrdinaryShot ? CommonShot : EnemyShotReaction.ShotsPass;
 
-    /// <summary>The first frozen preemption matching <paramref name="slot"/>, or null.</summary>
-    internal EnemyFrozenPreemption? FindFrozenPreemption(RoomEnemySlot slot) => Reactions.FindFrozenPreemption(slot);
+    /// <summary>
+    /// The shared Power Bomb reaction <paramref name="definition"/> names: the ignoring one, or the common Power Bomb
+    /// damage.
+    /// </summary>
+    /// <param name="definition">The occupant's definition.</param>
+    internal static EnemyPowerBombReaction PowerBombReaction(RoomEnemyDefinition definition) =>
+        definition.PowerBombReaction == EnemyReaction.Ignore ? IgnoringPowerBomb : CommonPowerBomb;
 
-    /// <summary>Every frozen handler matching <paramref name="slot"/>, in order.</summary>
-    internal IReadOnlyList<Action<RoomEnemySlot>> FrozenHandlers(RoomEnemySlot slot) => Reactions.FrozenHandlers(slot);
-
-    /// <summary>The first touch handler matching <paramref name="slot"/>, or null.</summary>
-    internal EnemyTouchHandler? FindTouch(RoomEnemySlot slot) => Reactions.FindTouch(slot);
-
-    /// <summary>The first shot reaction matching <paramref name="slot"/>, or null.</summary>
-    internal EnemyShotReaction? FindShot(RoomEnemySlot slot) => Reactions.FindShot(slot);
-
-    /// <summary>The first special bomb handler matching <paramref name="context"/>, or null.</summary>
-    internal Action<EnemyBombContext>? FindBombSpecial(EnemyBombContext context) => Reactions.FindBombSpecial(context);
-
-    /// <summary>The first after-no-op bomb handler matching <paramref name="context"/>, or null.</summary>
-    internal Action<EnemyBombContext>? FindBombSpecialAfterNoOp(EnemyBombContext context) => Reactions.FindBombSpecialAfterNoOp(context);
-
-    /// <summary>The first common bomb reaction matching <paramref name="context"/>, or null.</summary>
-    internal EnemyBombReaction? FindBombCommon(EnemyBombContext context) => Reactions.FindBombCommon(context);
-
-    /// <summary>The first power-bomb reaction matching <paramref name="slot"/>, or null.</summary>
-    internal EnemyPowerBombReaction? FindPowerBomb(RoomEnemySlot slot) => Reactions.FindPowerBomb(slot);
+    /// <summary>Whether <paramref name="definition"/> names the inert hurt response, which runs in place of main AI and does nothing.</summary>
+    /// <param name="definition">The occupant's definition.</param>
+    internal static bool HasInertHurt(RoomEnemyDefinition definition) =>
+        definition.HurtResponse == EnemyHurtResponse.Inert;
 }

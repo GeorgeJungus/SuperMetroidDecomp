@@ -1,9 +1,9 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.TestSupport.MovieReplay;
 using SuperMetroid.Core.Bosses.Crocomire;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.TestSupport.MovieReplay.Verification;
 namespace SuperMetroid.Verification.Bosses.Crocomire;
-using SuperMetroid.Verification.Enemies;
 
 /// <summary>
 /// The native bank-$A4 and bank-$86 lists the Crocomire ROM oracle (#1282) walks: list entry points, callbacks,
@@ -14,8 +14,6 @@ internal static class CrocomireNativeListAddresses
 {
     /// <summary>Crocomire's instruction bank, $A4.</summary>
     internal const byte BodyBankNumber = 0xa4;
-    /// <summary>Crocomire's instruction bank, $A4, as a long-address base.</summary>
-    internal const int BodyBank = 0xa40000;
     /// <summary>The bank-$86 projectile instruction lists, as a long-address base.</summary>
     internal const int ProjectileBank = 0x860000;
     /// <summary>The bank-$86 opcodes a Crocomire projectile list uses besides frames.</summary>
@@ -26,75 +24,121 @@ internal static class CrocomireNativeListAddresses
         [(ushort)NativeEnemyProjectileInstruction.Delete] = ProjectileWordKind.Delete,
     };
 
-    /// <summary>Each typed body program's native entry point in bank $A4, in authored order.</summary>
+    /// <summary>
+    /// Each body segment's native list in bank $A4, in authored order (#2399). A segment the cartridge writes out again in
+    /// another list lists each copy where the cartridge places it: the claw swing heads the projectile attack, the moving
+    /// claws and the closed-mouth Power Bomb reaction, and the gaping mouth's run heads its copies in the roar and in the
+    /// charge near the spike wall. Where a typed segment begins inside a cartridge list, its entry is the place in that list
+    /// its run starts: the run before it runs on into it there.
+    /// </summary>
     internal static readonly BodyEntryValue[] BodyEntries =
     [
-        new BodyEntryValue(CrocomireBodyProgram.Initial, 0xbade),
-        new BodyEntryValue(CrocomireBodyProgram.UnusedChargeForwardOneStep, 0xbaea),
-        new BodyEntryValue(CrocomireBodyProgram.ProjectileAttack, 0xbb36),
-        new BodyEntryValue(CrocomireBodyProgram.ProjectileAttackLoop, 0xbb94),
-        new BodyEntryValue(CrocomireBodyProgram.StepForwardAfterDelay, 0xbbca),
-        new BodyEntryValue(CrocomireBodyProgram.StepForward, 0xbbce),
-        new BodyEntryValue(CrocomireBodyProgram.StepBack, 0xbc30),
-        new BodyEntryValue(CrocomireBodyProgram.SteppingBack, 0xbc34),
-        new BodyEntryValue(CrocomireBodyProgram.WaitForFirstSecondDamage, 0xbc56),
-        new BodyEntryValue(CrocomireBodyProgram.MovingClaws, 0xbcd8),
-        new BodyEntryValue(CrocomireBodyProgram.Roar, 0xbd2a),
-        new BodyEntryValue(CrocomireBodyProgram.RoarCloseMouth, 0xbd8e),
-        new BodyEntryValue(CrocomireBodyProgram.RoarCloseMouthLoop, 0xbda2),
-        new BodyEntryValue(CrocomireBodyProgram.PowerBombReactionMouthFullyOpen, 0xbdae),
-        new BodyEntryValue(CrocomireBodyProgram.PowerBombReactionMouthPartiallyOpen, 0xbdb2),
-        new BodyEntryValue(CrocomireBodyProgram.PowerBombReactionMouthNotOpen, 0xbdb6),
-        new BodyEntryValue(CrocomireBodyProgram.PowerBombReactionMouthNotOpenLoop, 0xbe06),
-        new BodyEntryValue(CrocomireBodyProgram.NearSpikeWallCharge, 0xbe7e),
-        new BodyEntryValue(CrocomireBodyProgram.NearSpikeWallChargeLoop, 0xbeec),
-        new BodyEntryValue(CrocomireBodyProgram.BackOffFromSpikeWall, 0xbf3c),
-        new BodyEntryValue(CrocomireBodyProgram.MeltingOneTopRow, 0xbf64),
-        new BodyEntryValue(CrocomireBodyProgram.MeltingOneTopTwoRows, 0xbf6c),
-        new BodyEntryValue(CrocomireBodyProgram.MeltingOneTopThreeRows, 0xbf72),
-        new BodyEntryValue(CrocomireBodyProgram.MeltingOneTopFourRows, 0xbf78),
-        new BodyEntryValue(CrocomireBodyProgram.MeltingTwoTopRow, 0xbf7e),
-        new BodyEntryValue(CrocomireBodyProgram.MeltingTwoTopTwoRows, 0xbf86),
-        new BodyEntryValue(CrocomireBodyProgram.MeltingTwoTopThreeRows, 0xbf8c),
-        new BodyEntryValue(CrocomireBodyProgram.MeltingTwoTopFourRows, 0xbf92),
-        new BodyEntryValue(CrocomireBodyProgram.BridgeCollapsed, 0xbfb0),
-        new BodyEntryValue(CrocomireBodyProgram.SkeletonFalling, 0xe14a),
-        new BodyEntryValue(CrocomireBodyProgram.SkeletonFallsApart, 0xe158),
-        new BodyEntryValue(CrocomireBodyProgram.SkeletonStable, 0xe1c6),
-        new BodyEntryValue(CrocomireBodyProgram.Dead, 0xe1cc),
-        new BodyEntryValue(CrocomireBodyProgram.SkeletonFlowingDownRiver, 0xe1d2),
+        new BodyEntryValue(CrocomireBodySegment.IdleSway, 0xbade),
+        new BodyEntryValue(CrocomireBodySegment.ClawSwing, 0xbb36),
+        new BodyEntryValue(CrocomireBodySegment.ProjectileAttackOpenMouth, 0xbb86),
+        // The part of the list its goto loops back to (#2296), as the next two are.
+        new BodyEntryValue(CrocomireBodySegment.ProjectileAttackSpitting, 0xbb94),
+        new BodyEntryValue(CrocomireBodySegment.StepForwardAfterDelay, 0xbbca),
+        new BodyEntryValue(CrocomireBodySegment.StepForward, 0xbbce),
+        new BodyEntryValue(CrocomireBodySegment.StepBack, 0xbc30),
+        new BodyEntryValue(CrocomireBodySegment.SteppingBack, 0xbc34),
+        new BodyEntryValue(CrocomireBodySegment.AwaitingHit, 0xbc56),
+        new BodyEntryValue(CrocomireBodySegment.ClawSwing, 0xbcd8),
+        new BodyEntryValue(CrocomireBodySegment.ClawSwingFightCue, 0xbd28),
+        new BodyEntryValue(CrocomireBodySegment.RoarOpenMouth, 0xbd2a),
+        new BodyEntryValue(CrocomireBodySegment.Gaping, 0xbd34),
+        new BodyEntryValue(CrocomireBodySegment.RoarGapingHold, 0xbd82),
+        new BodyEntryValue(CrocomireBodySegment.RoarCloseMouth, 0xbd8e),
+        new BodyEntryValue(CrocomireBodySegment.RoarCloseMouthLoop, 0xbda2),
+        new BodyEntryValue(CrocomireBodySegment.PowerBombReactionMouthFullyOpen, 0xbdae),
+        new BodyEntryValue(CrocomireBodySegment.PowerBombReactionMouthPartiallyOpen, 0xbdb2),
+        new BodyEntryValue(CrocomireBodySegment.ClawSwing, 0xbdb6),
+        new BodyEntryValue(CrocomireBodySegment.PowerBombReactionCharge, 0xbe06),
+        new BodyEntryValue(CrocomireBodySegment.NearSpikeWallChargeOpenMouth, 0xbe7e),
+        new BodyEntryValue(CrocomireBodySegment.Gaping, 0xbe8c),
+        new BodyEntryValue(CrocomireBodySegment.NearSpikeWallChargeCloseMouth, 0xbeda),
+        new BodyEntryValue(CrocomireBodySegment.NearSpikeWallChargeSteps, 0xbeec),
+        new BodyEntryValue(CrocomireBodySegment.BackOffFromSpikeWall, 0xbf3c),
+        new BodyEntryValue(CrocomireBodySegment.MeltingFleshTopRow, 0xbf64),
+        new BodyEntryValue(CrocomireBodySegment.MeltingFleshTopTwoRows, 0xbf6c),
+        new BodyEntryValue(CrocomireBodySegment.MeltingFleshTopThreeRows, 0xbf72),
+        new BodyEntryValue(CrocomireBodySegment.MeltingFleshTopFourRows, 0xbf78),
+        new BodyEntryValue(CrocomireBodySegment.MeltingBareSkullTopRow, 0xbf7e),
+        new BodyEntryValue(CrocomireBodySegment.MeltingBareSkullTopTwoRows, 0xbf86),
+        new BodyEntryValue(CrocomireBodySegment.MeltingBareSkullTopThreeRows, 0xbf8c),
+        new BodyEntryValue(CrocomireBodySegment.MeltingBareSkullTopFourRows, 0xbf92),
+        new BodyEntryValue(CrocomireBodySegment.BridgeCollapsed, 0xbfb0),
+        new BodyEntryValue(CrocomireBodySegment.SkeletonFalling, 0xe14a),
+        new BodyEntryValue(CrocomireBodySegment.SkeletonFallsApart, 0xe158),
+        new BodyEntryValue(CrocomireBodySegment.SkeletonStable, 0xe1c6),
+        new BodyEntryValue(CrocomireBodySegment.Dead, 0xe1cc),
+        new BodyEntryValue(CrocomireBodySegment.SkeletonFlowingDownRiver, 0xe1d2),
     ];
+
+    /// <summary>The native list each body animation starts at in bank $A4, the cartridge's entry for it (#2399).</summary>
+    internal static readonly IReadOnlyDictionary<CrocomireBodyAnimation, ushort> BodyStarts = new Dictionary<CrocomireBodyAnimation, ushort>
+    {
+        [CrocomireBodyAnimation.IdleSway] = 0xbade,
+        [CrocomireBodyAnimation.ProjectileAttack] = 0xbb36,
+        [CrocomireBodyAnimation.StepForwardAfterDelay] = 0xbbca,
+        [CrocomireBodyAnimation.StepForward] = 0xbbce,
+        [CrocomireBodyAnimation.StepBack] = 0xbc30,
+        [CrocomireBodyAnimation.SteppingBack] = 0xbc34,
+        [CrocomireBodyAnimation.AwaitingHit] = 0xbc56,
+        [CrocomireBodyAnimation.MovingClaws] = 0xbcd8,
+        [CrocomireBodyAnimation.Roar] = 0xbd2a,
+        [CrocomireBodyAnimation.RoarCloseMouth] = 0xbd8e,
+        [CrocomireBodyAnimation.PowerBombReactionMouthFullyOpen] = 0xbdae,
+        [CrocomireBodyAnimation.PowerBombReactionMouthPartiallyOpen] = 0xbdb2,
+        [CrocomireBodyAnimation.PowerBombReactionMouthNotOpen] = 0xbdb6,
+        [CrocomireBodyAnimation.NearSpikeWallCharge] = 0xbe7e,
+        [CrocomireBodyAnimation.BackOffFromSpikeWall] = 0xbf3c,
+        [CrocomireBodyAnimation.MeltingFleshTopRow] = 0xbf64,
+        [CrocomireBodyAnimation.MeltingFleshTopTwoRows] = 0xbf6c,
+        [CrocomireBodyAnimation.MeltingFleshTopThreeRows] = 0xbf72,
+        [CrocomireBodyAnimation.MeltingFleshTopFourRows] = 0xbf78,
+        [CrocomireBodyAnimation.MeltingBareSkullTopRow] = 0xbf7e,
+        [CrocomireBodyAnimation.MeltingBareSkullTopTwoRows] = 0xbf86,
+        [CrocomireBodyAnimation.MeltingBareSkullTopThreeRows] = 0xbf8c,
+        [CrocomireBodyAnimation.MeltingBareSkullTopFourRows] = 0xbf92,
+        [CrocomireBodyAnimation.BridgeCollapsed] = 0xbfb0,
+        [CrocomireBodyAnimation.SkeletonFalling] = 0xe14a,
+        [CrocomireBodyAnimation.SkeletonFallsApart] = 0xe158,
+        [CrocomireBodyAnimation.SkeletonStable] = 0xe1c6,
+        [CrocomireBodyAnimation.Dead] = 0xe1cc,
+        [CrocomireBodyAnimation.SkeletonFlowingDownRiver] = 0xe1d2,
+    };
 
     /// <summary>The cue each native bank-$A4 Crocomire callback must become.</summary>
     internal static readonly Dictionary<ushort, CrocomireBodyCue> BodyCallbacks = new()
     {
-        [0x86a6] = new(CrocomireBodyCueKind.FightAi, 0),
-        [0x8752] = new(CrocomireBodyCueKind.MaybeStartProjectileAttack, 0),
-        [0x8cfb] = new(CrocomireBodyCueKind.Cry, 0),
-        [0x8d07] = new(CrocomireBodyCueKind.BigExplosionSound, 0),
-        [0x8d13] = new(CrocomireBodyCueKind.SkeletonCollapseSound, 0),
-        [0x8fc7] = new(CrocomireBodyCueKind.ShakeScreen, 0),
-        [0x8fdf] = new(CrocomireBodyCueKind.MoveLeft, 0),
-        [0x8ffa] = new(CrocomireBodyCueKind.MoveLeftWithDust, 0),
-        [0x8fff] = new(CrocomireBodyCueKind.MoveLeftWithDust, 0),
-        [0x901d] = new(CrocomireBodyCueKind.MoveLeftTowardSpikeWall, 0),
-        [0x905b] = new(CrocomireBodyCueKind.MoveRightIfOnScreen, 0),
-        [0x907f] = new(CrocomireBodyCueKind.MoveRight, 0),
-        [0x908f] = new(CrocomireBodyCueKind.MoveRightIfOnScreenWithDust, 0),
-        [0x9094] = new(CrocomireBodyCueKind.MoveRightWithDust, 0),
-        [0x9a9b] = new(CrocomireBodyCueKind.Dust, -32),
-        [0x9aa0] = new(CrocomireBodyCueKind.Dust, 0),
-        [0x9aa5] = new(CrocomireBodyCueKind.Dust, -16),
-        [0x9aaa] = new(CrocomireBodyCueKind.Dust, 16),
-        [0x9aaf] = new(CrocomireBodyCueKind.Dust, 0),
-        [0x9ab4] = new(CrocomireBodyCueKind.Dust, 8),
-        [0x9ab9] = new(CrocomireBodyCueKind.Dust, 16),
-        [0x9abe] = new(CrocomireBodyCueKind.Dust, 24),
-        [0x9ac3] = new(CrocomireBodyCueKind.Dust, 32),
-        [0x9ac8] = new(CrocomireBodyCueKind.Dust, 40),
-        [0x9acd] = new(CrocomireBodyCueKind.Dust, 48),
-        [0x9ad2] = new(CrocomireBodyCueKind.Dust, 56),
-        [0x9ad7] = new(CrocomireBodyCueKind.Dust, 64),
+        [0x86a6] = new CrocomireBodyCue.Signal(CrocomireBodyCueKind.FightAi),
+        [0x8752] = new CrocomireBodyCue.Signal(CrocomireBodyCueKind.MaybeStartProjectileAttack),
+        [0x8cfb] = new CrocomireBodyCue.Signal(CrocomireBodyCueKind.Cry),
+        [0x8d07] = new CrocomireBodyCue.Signal(CrocomireBodyCueKind.BigExplosionSound),
+        [0x8d13] = new CrocomireBodyCue.Signal(CrocomireBodyCueKind.SkeletonCollapseSound),
+        [0x8fc7] = new CrocomireBodyCue.Signal(CrocomireBodyCueKind.ShakeScreen),
+        [0x8fdf] = new CrocomireBodyCue.Step(CrocomireStepDefinitions.Advance),
+        [0x8ffa] = new CrocomireBodyCue.Step(CrocomireStepDefinitions.AdvanceRaisingDust),
+        [0x8fff] = new CrocomireBodyCue.Step(CrocomireStepDefinitions.AdvanceRaisingDust),
+        [0x901d] = new CrocomireBodyCue.Signal(CrocomireBodyCueKind.StepTowardSpikeWall),
+        [0x905b] = new CrocomireBodyCue.Step(CrocomireStepDefinitions.StepBack),
+        [0x907f] = new CrocomireBodyCue.Step(CrocomireStepDefinitions.BackOff),
+        [0x908f] = new CrocomireBodyCue.Step(CrocomireStepDefinitions.StepBackRaisingDust),
+        [0x9094] = new CrocomireBodyCue.Step(CrocomireStepDefinitions.BackOffRaisingDust),
+        [0x9a9b] = new CrocomireBodyCue.Dust(-32),
+        [0x9aa0] = new CrocomireBodyCue.Dust(0),
+        [0x9aa5] = new CrocomireBodyCue.Dust(-16),
+        [0x9aaa] = new CrocomireBodyCue.Dust(16),
+        [0x9aaf] = new CrocomireBodyCue.Dust(0),
+        [0x9ab4] = new CrocomireBodyCue.Dust(8),
+        [0x9ab9] = new CrocomireBodyCue.Dust(16),
+        [0x9abe] = new CrocomireBodyCue.Dust(24),
+        [0x9ac3] = new CrocomireBodyCue.Dust(32),
+        [0x9ac8] = new CrocomireBodyCue.Dust(40),
+        [0x9acd] = new CrocomireBodyCue.Dust(48),
+        [0x9ad2] = new CrocomireBodyCue.Dust(56),
+        [0x9ad7] = new CrocomireBodyCue.Dust(64),
     };
 
     /// <summary>The bank-$A4 sound callbacks and the sound each queues.</summary>
@@ -108,25 +152,21 @@ internal static class CrocomireNativeListAddresses
     /// <summary>The tongue programs' native entry points in bank $A4.</summary>
     internal static readonly TongueEntry[] TongueEntries =
     [
-        new TongueEntry(CrocomireTongueProgram.Fight, 0xbe56),
-        new TongueEntry(CrocomireTongueProgram.Sleep, 0xbf62),
-        new TongueEntry(CrocomireTongueProgram.Melting, 0xbf98),
+        new TongueEntry(CrocomireTongueSegment.Fight, 0xbe56),
+        new TongueEntry(CrocomireTongueSegment.Hidden, 0xbf62),
+        new TongueEntry(CrocomireTongueSegment.Melting, 0xbf98),
     ];
-    /// <summary>The native entry point of <paramref name="program"/>.</summary>
-    internal static ushort BodyEntry(CrocomireBodyProgram program) => BodyEntries.Single(item => item.Program == program).Entry;
-
-    /// <summary>The body program whose native list starts at <paramref name="address"/>, if one does.</summary>
-    internal static CrocomireBodyProgram? BodyProgramAt(ushort address) =>
-        BodyEntries.Where(item => item.Entry == address).Select(item => (CrocomireBodyProgram?)item.Program).SingleOrDefault();
+    /// <summary>The native entry point of <paramref name="segment"/>, a segment the cartridge writes out once.</summary>
+    internal static ushort BodyEntry(CrocomireBodySegment segment) => BodyEntries.Single(item => item.Program == segment).Entry;
 
     /// <summary>Whether the native entries ascend, so the typed declaration order is the authored order.</summary>
     internal static bool BodyEntriesAscend => BodyEntries.Zip(BodyEntries.Skip(1), (first, second) => first.Entry < second.Entry).All(ascends => ascends);
 
-    /// <summary>Whether a native reader's cursor has reached <paramref name="program"/>'s list or a later one.</summary>
-    internal static bool HasReached(NativeEnemyListDefinitions.Reader reader, CrocomireBodyProgram program) => reader.Cursor >= BodyEntry(program);
+    /// <summary>Whether a native reader's cursor has reached <paramref name="segment"/>'s list or a later one.</summary>
+    internal static bool HasReached(NativeEnemyListReader reader, CrocomireBodySegment segment) => reader.Cursor >= BodyEntry(segment);
 
     /// <summary>The sound a native body callback queues, if it is a sound callback.</summary>
-    internal static SoundEffectId? BodySound(ushort callback) => BodySoundCallbacks.TryGetValue(callback, out SoundEffectId sound) ? sound : null;
+    internal static SoundEffectId? BodySound(ushort callback) => BodySoundCallbacks.TryGetValue(callback, out SoundEffectId? sound) ? sound : null;
 
     /// <summary>What a native bank-$86 Crocomire projectile list word does.</summary>
     internal enum ProjectileWordKind
@@ -165,7 +205,7 @@ internal static class CrocomireNativeListAddresses
         internal void Step(IImportCartridgeSource cartridge)
         {
             ushort old = Timer;
-            Timer = NativeWordCounter.Decrement(Timer).Value;
+            Timer = WrappingCounter.Decrement(Timer).Value;
             if (old != 1)
                 return;
             for (int command = 0; command < 8; command++)

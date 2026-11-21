@@ -4,32 +4,31 @@ using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
-using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Frontend.Intro;
 
 /// <summary>
-/// Grounded Samus alpha/beta subset shared by the discovery and Mother Brain intro demos.
+/// Grounded Samus input/movement subset shared by the discovery and Mother Brain intro demos.
 /// </summary>
 /// <remarks>
 /// The shared movement and pose classes remain the authorities. This coordinator preserves
-/// their native frame order—sample prospective pose, move in the old pose, animate, then
+/// their frame order—sample prospective pose, move in the old pose, animate, then
 /// commit the prospective/fallback pose—without pulling the unrelated HUD, enemy, FX, and
 /// camera owners from the full gameplay runtime into a cinematic.
 /// </remarks>
 internal static class IntroSamusDemoMovement
 {
-    /// <summary>Runs the left-facing intro demo's alpha/beta movement, then animation and native prospective-pose commit in gameplay order.</summary>
+    /// <summary>Runs the left-facing intro demo's input and movement phases, then animation and prospective-pose commit in gameplay order.</summary>
     public static void StepGroundedLeft(
 
         RoomLevelData level,
         SamusState samus,
-        SnesButton heldInput,
-        SnesButton newlyPressedInput,
-        int nmiFrameCounter,
-        CartridgeRandom random)
+        GameplayAction heldInput,
+        GameplayAction newlyPressedInput,
+        int frameCounter,
+        SharedRandom random)
     {
-        SamusPoseTransitionLookup lookup = SamusPoseTransitionTable.Lookup(
+        SamusPoseTransitionLookup lookup = SamusPoseInputTransitions.Lookup(
             samus.Pose,
             heldInput,
             newlyPressedInput);
@@ -40,16 +39,15 @@ internal static class IntroSamusDemoMovement
         {
             if (SamusPoseMetadata.IsLeftFacingRunningPose(samus.Pose))
             {
-                // $91:82D9 preserves the running pose during deceleration and consults
-                // definition byte two only once both base-speed halves reach exact zero.
-                fallback = samus.HorizontalSpeed.BaseFixed != 0
+                // Running deceleration preserves the running pose and consults
+                // the pose's no-input fallback only once her base speed has stopped completely.
+                fallback = samus.HorizontalSpeed.HasBaseSpeed
                     ? samus.Pose
-                    : SamusPoseMetadata.ReadNoInputFallbackPose(samus);
+                    : SamusPoseMetadata.ReadNoInputPose(samus).From(samus.Pose);
             }
             else if (SamusPoseMetadata.IsLeftFacingStandingPose(samus.Pose))
             {
-                SamusPoseId noInputPose = SamusPoseMetadata.ReadNoInputFallbackPose(samus);
-                if (noInputPose != SamusMovementRomData.Poses.RetainCurrentPoseFallback && noInputPose != samus.Pose)
+                if (SamusPoseMetadata.ReadNoInputPose(samus).TryGetPose(out SamusPoseId noInputPose) && noInputPose != samus.Pose)
                     fallback = noInputPose;
             }
         }
@@ -62,34 +60,34 @@ internal static class IntroSamusDemoMovement
 
                 level,
                 samus,
-                nmiFrameCounter,
-                heldInput);
+                frameCounter,
+                heldInput,
+                IntroCollisionRoomObjects.Instance);
         }
         else if (SamusPoseMetadata.IsLeftFacingStandingPose(poseAtFrameStart))
         {
-            // The demo handler has written its held word into the controller input that
-            // $90:A3BA tests, so a held shot holds the standing animation here too.
-            movement = SamusGroundedMovement.StepStanding(level, samus, nmiFrameCounter,
-                heldInput);
+            // The demo's input phase has written its held buttons into the controller input that
+            // the standing animation tests, so a held shot holds the standing animation here too.
+            movement = SamusGroundedMovement.StepStanding(level, samus, frameCounter,
+                heldInput, IntroCollisionRoomObjects.Instance);
         }
         else
         {
-            // This controller is installed only for the SR388 left-facing run/stand list;
-            // a different pose means cinematic ownership escaped its declared state machine.
+            // The intro demo moves Samus only in the SR388 left-facing run and stand.
             throw new InvalidOperationException(
-                $"SR388 intro demo reached invalid grounded-left pose ${(int)poseAtFrameStart:X2}.");
+                $"SR388 intro demo reached invalid grounded-left pose {poseAtFrameStart}.");
         }
 
-        SamusPresentation.AnimateNoFx(samus, new SamusAnimationStep { ControllerInput = heldInput, NmiFrameCounter = nmiFrameCounter, Random = random });
+        SamusPresentation.Animate(samus, new SamusAnimationStep { Ground = IntroCinematicDefinitions.Flashback.Ground, ControllerInput = heldInput, FrameCounter = frameCounter, Random = random });
 
-        // Native pose commit probes a proposed run before installing it. The clear
+        // The pose commit probes a proposed run before installing it. The clear
         // probe retains its movement; this is shared gameplay behavior, not cosmetic
-        // alignment. No-input running fallbacks use the same prospective slot.
+        // alignment. No-input running fallbacks are probed the same way.
         SamusPoseId? candidate = prospective is { } proposed
             ? proposed.ProspectivePose
             : fallback;
         SamusPoseId? wallPose = SamusGroundedPoseTransitions.CheckProspectiveRunningPoseForWall(samus, level, candidate,
-            movement.Horizontal.Collided, out _);
+            movement.Horizontal.Collided, IntroCollisionRoomObjects.Instance);
         if (wallPose is { } stoppedPose)
         {
             SamusGroundedPoseTransitions.ApplyRanIntoWallPoseChange(samus, stoppedPose);
@@ -106,10 +104,10 @@ internal static class IntroSamusDemoMovement
 
         if (fallback == poseAtFrameStart)
         {
-            // Momentum command one rechecks speed after beta movement. A remaining residue
-            // selects deceleration mode two; exact zero lets next frame choose standing.
+            // Decelerating rechecks speed after movement. A remaining residue
+            // selects the decelerating mode; exact zero lets next frame choose standing.
             samus.HorizontalSpeed.AccelerationMode =
-                samus.HorizontalSpeed.BaseFixed != 0 ? SamusAccelerationMode.Decelerating : SamusAccelerationMode.Accelerating;
+                samus.HorizontalSpeed.HasBaseSpeed ? SamusAccelerationMode.Decelerating : SamusAccelerationMode.Accelerating;
         }
         else if (fallback is { } fallbackPose)
         {
@@ -117,14 +115,14 @@ internal static class IntroSamusDemoMovement
             ApplyPoseTransition(samus, poseAtFrameStart, fallbackPose);
         }
 
-        // The native transition epilogue shifts history for an accepted slot even
-        // when deceleration retains the same pose. Idle frames have no slot and
-        // must preserve the older history used by subsequent movement decisions.
+        // Finishing the transition shifts history for an accepted pose even
+        // when deceleration retains the same pose. Idle frames accept no pose and
+        // keep the older history that later movement decisions read.
         if (fallback.HasValue)
             samus.CommitPoseHistory();
     }
 
-    /// <summary>Dispatches only the retail left-facing jump, run/stand, and grounded aiming transitions admitted by the SR388 demo.</summary>
+    /// <summary>Runs only the left-facing jump, run/stand, and grounded aiming transitions admitted by the SR388 demo.</summary>
     private static void ApplyPoseTransition(
         SamusState samus,
         SamusPoseId sourcePose,
@@ -133,24 +131,24 @@ internal static class IntroSamusDemoMovement
         if (sourcePose == targetPose)
             return;
 
-        if ((SamusPoseMetadata.IsLeftFacingRunningPose(sourcePose) && targetPose == SamusPoseId.SpinJumpLeftPose) ||
-            (SamusPoseMetadata.IsLeftFacingStandingPose(sourcePose) && targetPose == SamusPoseId.NeutralJumpTransitionLeftPose))
+        if ((SamusPoseMetadata.IsLeftFacingRunningPose(sourcePose) && SamusPoseTraits.IsIn(targetPose, SamusPoseFamily.GenericSpinJump)) ||
+            (SamusPoseMetadata.IsLeftFacingStandingPose(sourcePose) && SamusPoseTraits.IsIn(targetPose, SamusPoseFamily.NeutralJumpTransition)))
         {
             SamusAerialPoseTransitions.ApplyOrdinaryJumpTransition(samus, targetPose);
             return;
         }
 
-        if (sourcePose == SamusPoseId.FacingLeftNormalPose &&
-            targetPose == SamusPoseId.MovingLeftNormalPose)
+        if (SamusPoseTraits.IsIn(sourcePose, SamusPoseFamily.NeutralStanding) &&
+            SamusPoseTraits.IsIn(targetPose, SamusPoseFamily.NormalRun))
         {
-            SamusGroundedPoseTransitions.ApplyStandingLeftToRunningLeft(samus);
+            SamusGroundedPoseTransitions.ApplyStandingToRunning(samus);
             return;
         }
 
-        if (sourcePose == SamusPoseId.MovingLeftNormalPose &&
-            targetPose == SamusPoseId.FacingLeftNormalPose)
+        if (SamusPoseTraits.IsIn(sourcePose, SamusPoseFamily.NormalRun) &&
+            SamusPoseTraits.IsIn(targetPose, SamusPoseFamily.NeutralStanding))
         {
-            SamusGroundedPoseTransitions.ApplyRunningLeftToStandingLeft(samus);
+            SamusGroundedPoseTransitions.ApplyRunningToStanding(samus);
             return;
         }
 
@@ -164,6 +162,6 @@ internal static class IntroSamusDemoMovement
         }
 
         throw new InvalidDataException(
-            $"SR388 intro demo pose transition ${(int)sourcePose:X2} -> ${(int)targetPose:X2} is not present in its retail transition family.");
+            $"SR388 intro demo pose transition {sourcePose} -> {targetPose} is not present in its transition family.");
     }
 }

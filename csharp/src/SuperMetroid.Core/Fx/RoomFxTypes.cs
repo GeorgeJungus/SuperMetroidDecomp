@@ -1,41 +1,24 @@
 namespace SuperMetroid.Core.Fx;
 
-/// <summary>
-/// Conversion boundary for the exclusive room-FX dispatcher values proven from the retail
-/// bank-$83 table. This is deliberately not a flags helper: one record selects one routine.
-/// </summary>
+/// <summary>Rules shared by room effects of several types (#1415: the effect's kind is decoded at import).</summary>
 public static class RoomFxTypes
 {
     /// <summary>
-    /// $83:ABF6/$AC16 select the same water page; $88:DBB6 installs ordinary BG3
-    /// water motion for the statue effect. Samus dispatches both through the low
-    /// nibble ($90:800A/$8E1C), while statue BG2 motion remains independently owned.
+    /// Water and the statue effect show the same water; the statue effect starts the ordinary effect overlay
+    /// water motion. Samus treats both as water, while the statue's background motion remains independently owned.
     /// </summary>
-    public static bool UsesWater(RoomFxType type) =>
-        type is RoomFxType.Water or RoomFxType.TourianEntranceStatue;
+    public static bool UsesWater(RoomFxType type) => Of(type).Overlay == RoomFxOverlayMotion.Water;
 
     /// <summary>
-    /// Converts a cartridge byte into its named dispatcher identity. Null table entries
-    /// and values outside the retail even-word table fail at the owning record.
+    /// Whether a room of effect <paramref name="type"/> fills with a liquid the effect overlay shows below its surface:
+    /// lava, acid, water and the Tourian entrance statue's water (#1706). The other effects that show artwork are atmospheres.
     /// </summary>
-    /// <remarks>Named semantic cases replace enum metadata lookup. Native $83:AC18..AC44
-    /// supplies these dispatcher slots; $0E..$1E share the RTL at $88:B278 and remain
-    /// rejected by the existing port boundary. Zero is the supported named no-effect
-    /// identity, despite sharing that RTL. Odd bytes and bytes above $2C are rejected.
-    /// Checked against supported NTSC J/U v1.0 and pinned bank_83.asm for #1165.</remarks>
-    public static RoomFxType FromCartridge(byte value, string sourceContext)
-    {
-        RoomFxType type = (RoomFxType)value;
-        if (type is not (RoomFxType.None or RoomFxType.Lava or RoomFxType.Acid or
-            RoomFxType.Water or RoomFxType.Spores or RoomFxType.Rain or RoomFxType.Fog or
-            RoomFxType.ScrollingSky or RoomFxType.UnusedScrollingSky or RoomFxType.Fireflea or
-            RoomFxType.TourianEntranceStatue or RoomFxType.CeresRidley or
-            RoomFxType.CeresElevator or RoomFxType.CeresHaze))
-        {
-            throw new NotSupportedException(
-                $"Room FX type ${value:X2} from {sourceContext} is not translated.");
-        }
+    public static bool ShowsLiquid(RoomFxType type) => IsLavaOrAcid(type) || UsesWater(type);
 
-        return type;
-    }
+    /// <summary>Whether a room of effect <paramref name="type"/> fills with lava or acid.</summary>
+    internal static bool IsLavaOrAcid(RoomFxType type) => Of(type).Overlay == RoomFxOverlayMotion.LavaOrAcid;
+
+    /// <summary>The definition of <paramref name="type"/>.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="type"/> is undefined.</exception>
+    internal static RoomFxTypeDefinition Of(RoomFxType type) => Ensure.Listed(RoomFxTypeDefinitions.Types, type);
 }

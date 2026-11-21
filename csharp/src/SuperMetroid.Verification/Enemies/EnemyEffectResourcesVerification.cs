@@ -1,17 +1,14 @@
-using SuperMetroid.Core.Hardware;
-using static SuperMetroid.Verification.Enemies.EnemyAnimationIsolationFixtureVerification;
+using SuperMetroid.Core.Enemies;
 using static SuperMetroid.Verification.Enemies.EnemyEffectsFixtureVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Bosses.MotherBrain;
-using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Enemies.Artwork;
+using SuperMetroid.AssetExtraction.Bosses;
+using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.Core.Bosses.Crocomire.Artwork;
-using SuperMetroid.Core.Rooms.Artwork;
-using SuperMetroid.Core;
 using SuperMetroid.Core.Rendering;
+using SuperMetroid.Core.Enemies.BossBodies;
 namespace SuperMetroid.Verification.Enemies;
+
 using SuperMetroid.Verification.Harness;
-using SuperMetroid.Core.World;
 
 /// <summary>Checks missing boss-effect art failures and Crocomire melt document validation.</summary>
 internal static class EnemyEffectResourcesVerification
@@ -19,70 +16,33 @@ internal static class EnemyEffectResourcesVerification
     /// <summary>Confirms missing or invalid corpse and melt resources fail before mutating actors, WRAM, or VRAM.</summary>
     internal static void VerifyEnemyEffectResources()
     {
-        var staging = new EnemyStagingSurfaces();
-        var corpse = new MotherBrainCorpseRottingState();
-        byte[] before = StagingBytes(staging);
-        AssertEqual(false, corpse.IsInitialized, "failed corpse initialization remains uninitialized");
-        AssertEqual(0u, corpse.ProcessCallCount, "failed corpse initialization preserves its clock");
-        using var shortPng = EffectPng(RoomCharacterAtlasFormat.BytesPerTile, RoomCharacterAtlasFormat.BytesPerTile, 0x55);
-        RoomCharacterAtlas shortArt = RoomCharacterAtlas.Load(shortPng, RoomCharacterAtlasFormat.BytesPerTile);
-        AssertThrows<InvalidDataException>(() => corpse.Initialize(staging, shortArt), "wrong-size corpse art fails loudly");
-        AssertTrue(before.SequenceEqual(StagingBytes(staging)), "wrong-size corpse art leaves the staging unchanged");
-        AssertThrows<InvalidDataException>(() => new MotherBrainRainbowBeamAttackSequence(corpseStaging: staging).ThirdPhaseDeath.InitializeCorpseRotting(),
-            "sequence setup requires corpse art");
-        AssertTrue(before.SequenceEqual(StagingBytes(staging)), "missing sequence corpse art leaves the staging unchanged");
-
-        CheckCrocomireResourceFailure(null, fixture => fixture.InitializeMap((int)CrocomireMeltingTilemapAddress.FirstTilemap),
-            "missing melt tilemap");
-        CheckCrocomireResourceFailure(null, fixture => fixture.Call(c => c.Melting.InitializeCrocomireMeltingGraphics),
-            "missing melt graphics");
+        // Mother Brain's corpse art is staged and rotted by the extraction (#1392), which fails on missing art; the
+        // runtime reads none. Crocomire's melt images are composed into his body sheet at installation (#1466), which
+        // fails on missing melt art; gameplay reads only his installed body sheet.
+        AssertThrows<InvalidDataException>(() => BossBodySheetComposer.Frames(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.BossArtwork, BossBodyOwner.Crocomire),
+            "missing melt art fails the installation");
         CrocomireMeltingArtwork art = MeltEffectArtwork();
-        CheckCrocomireResourceFailure(art, fixture => fixture.InitializeMap(0), "unknown melt tilemap");
-        CheckCrocomireResourceFailure(art, fixture => fixture.Call(c => c.Melting.InitializeCrocomireMeltingGraphics),
-            "unknown melt header", invalidHeader: true);
-        Suite(nameof(VerifyDeadTourianMissingArtwork), () => VerifyDeadTourianMissingArtwork());
+        // An illustration that is neither of his two melt images names no frame of his body sheet: the frame-name table
+        // rejects it as an argument outside the illustrations (#2401), before any stage, actor or body changes.
+        CheckCrocomireResourceFailure<ArgumentOutOfRangeException>(art,
+            fixture => fixture.InitializeMap((CrocomireMeltingIllustration)(-1)), "unknown melt image");
         Console.WriteLine("  Enemy effect resources: missing/unknown art fails before changing WRAM, phases, actors, graphics or VRAM.");
     }
 
-    /// <summary>Checks every dead Tourian corpse variant with absent artwork and unchanged enemy state.</summary>
-    private static void VerifyDeadTourianMissingArtwork()
-    {
-        foreach ((EnemyDefinitionId definition, int variants) in new[] { new VerifyDeadTourianMissingArtworkCase(EnemyDefinitionId.CorpseZoomer, 3),
-            new VerifyDeadTourianMissingArtworkCase(EnemyDefinitionId.CorpseRipper, 2), new VerifyDeadTourianMissingArtworkCase(EnemyDefinitionId.CorpseSkree, 3) })
-        for (int variant = 0; variant < variants; variant++)
-        foreach (bool emptyCatalog in new[] { false, true })
-        {
-            var memory = SuperMetroidAddressSpace.CreateWithoutCartridge();
-            var expected = new RoomEnemySystem(new EnemySession()); var actual = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-            var boundEnemyDefinitionPointer = definition;
-            expected.SlotTable.Slots[0].Bind(boundEnemyDefinitionPointer, expected.SlotTable.Slots[0].Definition);
-            actual.SlotTable.Slots[0].Bind(boundEnemyDefinitionPointer, actual.SlotTable.Slots[0].Definition);
-            expected.SlotTable.Slots[0].SetSpawnParameter1(variant * 2);
-            actual.SlotTable.Slots[0].SetSpawnParameter1(variant * 2);
-            if (emptyCatalog) actual.TileArtwork = EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>() });
-            Action<RoomEnemySlot> initialize = new Action<RoomEnemySlot>(actual.DeadTourianBehavior.InitializeDeadTourianCorpse);
-            byte[] before = StagingBytes(actual.Room.Staging);
-            AssertThrows<InvalidDataException>(() => initialize(actual.SlotTable.Slots[0]), "missing Tourian corpse art fails loudly");
-            AssertTrue(before.SequenceEqual(StagingBytes(actual.Room.Staging)), "missing Tourian corpse art leaves its rot table/graphics unchanged");
-            AssertTrue(actual.DeadTourianCorpses.All(state => state is null), "failed corpse setup must not publish an owner");
-            AssertAnimationValues(expected.SlotTable.Slots[0], actual.SlotTable.Slots[0], "failed Tourian corpse setup must not mutate the slot");
-        }
-    }
-
-    /// <summary>Both enemy staging buffers' bytes, group A then group B.</summary>
-    private static byte[] StagingBytes(EnemyStagingSurfaces staging) => [.. staging.Bg2.Bytes, .. staging.RottingHeap.Bytes];
-
-    /// <summary>Checks that one Crocomire resource error leaves effect mechanics, tilemap, graphics, and VRAM intact.</summary>
-    private static void CheckCrocomireResourceFailure(CrocomireMeltingArtwork? art,
-        Action<CrocomireEffectFixture> operation, string context, bool invalidHeader = false)
+    /// <summary>
+    /// Checks that one Crocomire melt failure, thrown as <typeparamref name="TException"/>, leaves effect mechanics, band
+    /// pictures, tilemap, and VRAM intact.
+    /// </summary>
+    private static void CheckCrocomireResourceFailure<TException>(CrocomireMeltingArtwork? art,
+        Action<CrocomireEffectFixture> operation, string context)
+        where TException : Exception
     {
         var expected = new CrocomireEffectFixture(art);
         var actual = new CrocomireEffectFixture(art);
-        if (invalidHeader) expected.Effect.MeltingTableOffset = actual.Effect.MeltingTableOffset = 1;
-        AssertThrows<InvalidDataException>(() => operation(actual), context + " fails loudly");
+        AssertThrows<TException>(() => operation(actual), context + " fails loudly");
         AssertCrocomireEffectMechanics(expected, actual, context);
-        AssertTrue(expected.Effect.MeltingGraphics.SequenceEqual(actual.Effect.MeltingGraphics), context + " graphics unchanged");
-        AssertTrue(expected.Effect.Bg2WorkingTilemap.SequenceEqual(actual.Effect.Bg2WorkingTilemap), context + " tilemap unchanged");
+        AssertTrue(BossBodyCanvasFixtures.ShowSame(expected.Enemies.Presentation.RequireBossBody(), actual.Enemies.Presentation.RequireBossBody()),
+            context + " shown body unchanged");
         AssertTrue(expected.Vram.ImageEquals(actual.Vram), context + " VRAM unchanged");
     }
 
@@ -90,13 +50,14 @@ internal static class EnemyEffectResourcesVerification
     internal static void VerifyCrocomireMeltJson()
     {
         string valid = MeltEffectJson();
+        string version = $"\"version\":{CrocomireMeltingArtworkFormat.TilemapVersion}";
         _ = MeltEffectArtwork(firstJson: valid);
         _ = MeltEffectArtwork(firstJson: valid.Replace("\"version\"", "\"Version\"", StringComparison.Ordinal));
         foreach ((string name, string malformed) in new[]
         {
-            new VerifyCrocomireMeltJsonCase("unknown root field", valid.Replace("\"version\":1", "\"version\":1,\"unknown\":0", StringComparison.Ordinal)),
-            new VerifyCrocomireMeltJsonCase("duplicate root field", valid.Replace("\"version\":1", "\"version\":1,\"version\":1", StringComparison.Ordinal)),
-            new VerifyCrocomireMeltJsonCase("case-aliased root field", valid.Replace("\"version\":1", "\"version\":1,\"VERSION\":1", StringComparison.Ordinal)),
+            new VerifyCrocomireMeltJsonCase("unknown root field", valid.Replace(version, version + ",\"unknown\":0", StringComparison.Ordinal)),
+            new VerifyCrocomireMeltJsonCase("duplicate root field", valid.Replace(version, version + "," + version, StringComparison.Ordinal)),
+            new VerifyCrocomireMeltJsonCase("case-aliased root field", valid.Replace(version, version + "," + version.Replace("version", "VERSION", StringComparison.Ordinal), StringComparison.Ordinal)),
             new VerifyCrocomireMeltJsonCase("unknown cell field", valid.Replace("\"tileIndex\":0", "\"tileIndex\":0,\"unknown\":0", StringComparison.Ordinal)),
             new VerifyCrocomireMeltJsonCase("duplicate cell field", valid.Replace("\"tileIndex\":0", "\"tileIndex\":0,\"tileIndex\":0", StringComparison.Ordinal)),
             new VerifyCrocomireMeltJsonCase("case-aliased cell field", valid.Replace("\"tileIndex\":0", "\"tileIndex\":0,\"TILEINDEX\":0", StringComparison.Ordinal)),

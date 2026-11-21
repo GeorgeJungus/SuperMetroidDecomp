@@ -1,5 +1,4 @@
 using SuperMetroid.Verification.Samus.Projectiles;
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Runtime;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
@@ -12,6 +11,7 @@ namespace SuperMetroid.Verification.Bosses.Ridley;
 
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Progression;
 
 /// <summary>Reproduces a Ridley hit crossing the 9000-health threshold while
 /// his shot reaction leaves acceleration stage changes for the later AI phase.</summary>
@@ -27,39 +27,41 @@ internal static class RidleyShotHealthStageVerification
     internal static void VerifyRidleyShotHealthStage()
     {
         SuperMetroidRuntime runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true);
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.Ridley);
-        SamusState samus = runtime.Player.IntroducedSamus;
-        samus.Control.LockHandlers();
-        RoomEnemySlot ridley = runtime.Enemies.SlotTable.Slots[0];
-        AssertEqual(EnemyDefinitionId.Ridley, ridley.EnemyDefinitionPointer, "slot zero is Norfair Ridley");
-        var state = runtime.Enemies.RidleyEncounter.RequireNorfairRidley(ridley);
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.Ridley);
+        SamusState samus = runtime.Player.Samus;
+        samus.Control.LockOutPlayer();
+        RoomEnemyPlace ridley = runtime.Enemies.Places.InUpdateOrder[0];
+        AssertEqual(EnemyDefinitionId.Ridley, ridley.Occupant?.DefinitionId, "slot zero is Norfair Ridley");
+        var state = ridley.RequireSpeciesState<NorfairRidleyState>();
 
         // Native update 56046: Ridley on frame $E983, both Super Missile slots on his body.
         ridley.Position = ridley.Position.WithWhole(new(0x00a4, 0x0148));
         ridley.SpritemapPointer = 0xe983;
-        ridley.Properties = EnemyPropertyWord.FromNativeWord(0x3800);
-        ridley.InvincibilityTimer = NativeCountdown.Start(0);
-        ridley.InstructionTimer = NativeCountdown.Start(0x7fff);
+        ridley.Contact = EnemyContact.BlocksPlasmaBeam;
+        ridley.Processing = EnemyProcessing.OffScreen | EnemyProcessing.Animates;
+        ridley.Presence = EnemyPresence.None;
+        ridley.Invincibility.End();
+        ridley.AnimationClock.HoldFor(0x7fff);
         ridley.Health = 9340;
         state.FightMode = RidleyFightMode.PowerBombDodge;
-        state.HealthStage = 0;
-        runtime.Enemies.ProcessingWindow.PrepareEnemyProcessingList(ridley.Position.Whole);
+        state.HealthBand = NorfairRidleyHealthBandDefinitions.Unhurt;
+        runtime.Enemies.PrepareEnemyProcessingList(ridley.Position.Whole);
         foreach (int index in new[] { 0, 1 })
         {
-            SamusProjectileSlot shot = runtime.Projectiles.Slots[index];
-            shot.Type = 0x8200; shot.Damage = 300; shot.Direction = 2;
-            shot.Position = shot.Position.WithWhole(new(0x00c5, 0x0164));
-            shot.Radius = new(8, 8);
-            shot.Cursor = ProjectileFixtureCursors.Active; shot.InstructionTimer = NativeCountdown.Start(1);
+            SamusProjectile shot = runtime.Projectiles.Shots[index];
+            shot.Occupy(SamusProjectileType.Of(SamusProjectileFamily.SuperMissile), 300); shot.HeldShot().Direction = SamusProjectileDirection.Right;
+            shot.HeldShot().Position = shot.Position.WithWhole(new(0x00c5, 0x0164));
+            shot.HeldShot().Radius = new(8, 8);
+            shot.HeldShot().Animation = ProjectileFixturePlaybacks.Active();
         }
-        runtime.Enemies.Collision.ResolveOrdinaryProjectileHits(runtime.Projectiles, runtime.BombProjectiles, samus,
-            onlyNativeEnemyIndex: ridley.NativeIndex);
+        runtime.Enemies.Collision.ResolveOrdinaryProjectileHit(runtime.Projectiles, runtime.BombProjectiles, runtime.Room.LoadedRoom.Area, samus,
+            ridley.HeldOccupant(), Position16<RoomPixels>.Zero);
 
         AssertTrue(ridley.Health < 9000, "the hits cross 9000");
-        AssertEqual(0, state.HealthStage, "the shot leaves the health stage for his AI to update");
+        AssertTrue(ReferenceEquals(NorfairRidleyHealthBandDefinitions.Unhurt, state.HealthBand), "the shot leaves the health band for his AI to update");
         Console.WriteLine("  Ridley shot health stage: a hit crossing 9000 leaves the stage to the AI's palette handler.");
     }
 

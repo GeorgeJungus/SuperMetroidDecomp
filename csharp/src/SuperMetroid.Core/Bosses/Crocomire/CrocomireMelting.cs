@@ -1,328 +1,256 @@
-﻿using SuperMetroid.Core.Bosses.Artwork;
+using SuperMetroid.Core.Bosses.Artwork;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Samus;
+using SuperMetroid.Core.Enemies.BossBodies;
 using SuperMetroid.Core.Bosses.Crocomire.Artwork;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Bosses.Crocomire;
 
-/// <summary>Crocomire melting in the acid: the melting tilemaps and graphics and the dissolve passes.</summary>
+/// <summary>Crocomire melting in the acid: the melt images and the dissolve passes.</summary>
 [RoomLifetime]
 internal sealed class CrocomireMelting
 {
-    /// <summary>Owns Crocomire body, skeleton, and melting tile uploads.</summary>
-    private readonly EnemyPresentation _presentation;
-    /// <summary>Crocomire's BG2 body: its scroll, scroll table, tilemap transfers and the acid smoke drawn with it.</summary>
-    private readonly CrocomireBg2 _bg2;
-    /// <summary>Crocomire's state lookups, body program start, PLMs, dust and random numbers, and the sound and music it last requested.</summary>
-    private readonly CrocomireEncounterAccess _access;
+    /// <summary>Crocomire's body layer: where it is placed, what his body shows on it, the tongue placed with it and the acid smoke drawn with it.</summary>
+    private readonly CrocomireBodyLayer _bodyLayer;
     /// <summary>The session's installed boss artwork.</summary>
     private readonly BossArtworkBinding _bossArtwork;
 
-
     /// <summary>Builds the component from the collaborators it uses.</summary>
-    internal CrocomireMelting(EnemyPresentation presentation, CrocomireBg2 bg2, CrocomireEncounterAccess access, BossArtworkBinding bossArtwork)
+    internal CrocomireMelting(CrocomireBodyLayer bodyLayer, BossArtworkBinding bossArtwork)
     {
         _bossArtwork = bossArtwork;
-        _presentation = presentation;
-        _bg2 = bg2;
-        _access = access;
+        _bodyLayer = bodyLayer;
     }
 
-    /// <summary>
-    /// <c>MainAI_Crocomire_DeathSequence_10_Hop_3_LoadMeltingTilemap</c> ($A4:9341). Only
-    /// this first melt hands the tongue its melting program and moves it onto the body.
-    /// </summary>
-    internal void LoadFirstCrocomireMeltingTilemap(CrocomireEnemyState state)
+    /// <summary>Shows <paramref name="illustration"/>'s melt image on his body and hands his death over to its next stage.</summary>
+    /// <exception cref="InvalidDataException">His body sheet has no such melt image.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="illustration"/> is not one of his two melting illustrations.</exception>
+    internal void ShowCrocomireMeltImage(CrocomireEnemyState state, CrocomireMeltingIllustration illustration)
     {
-        ReadOnlySpan<ushort> tilemap = RequireCrocomireMeltingTilemap(
-            CrocomireMeltingTilemapAddress.FirstTilemap);
-        StartCrocomireMeltingTilemap(state, CrocomireBodyProgram.MeltingOneTopRow);
-
-        if (state.Tongue is { } tongue)
+        switch (illustration)
         {
-            CrocomireBg2.StartCrocomireTongueProgram(state, CrocomireTongueProgram.Melting, NativeCountdown.Start(1));
-            tongue.Properties = tongue.Properties.Replace(
-                EnemyProperties.ProcessInstructions |
-                    EnemyProperties.ProcessOffScreen |
-                    EnemyProperties.IgnoreSamusCollision |
-                    EnemyProperties.Invisible,
-                EnemyProperties.ProcessInstructions |
-                    EnemyProperties.ProcessOffScreen |
-                    EnemyProperties.IgnoreSamusCollision);
-            tongue.Position = tongue.Position.WithWhole(new(state.Body.Position.X.Whole, unchecked((ushort)(state.Body.Position.Y.Whole + 16))));
+            case CrocomireMeltingIllustration.Flesh:
+                ShowFirstCrocomireMeltImage(state);
+                return;
+            case CrocomireMeltingIllustration.BareSkull:
+                ShowSecondCrocomireMeltImage(state);
+                return;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(illustration), illustration, "Crocomire melts through his first and second illustrations only.");
         }
-
-        // $A4:938D-93A2 clears the first $400 bytes.
-        WriteCrocomireMeltingTilemap(tilemap, clearedWords: 512);
     }
 
     /// <summary>
-    /// <c>MainAI_Crocomire_DeathSequence_2C_Hop_6_LoadMeltingTilemap</c> ($A4:93ED). It
-    /// first refills the BG2 Y-scroll HDMA table ($A4:93DF) and leaves the tongue alone.
+    /// Shows his flesh's melt image. Only this first melt hands the tongue its melting animation and moves it onto the
+    /// body.
     /// </summary>
-    internal void LoadSecondCrocomireMeltingTilemap(CrocomireEnemyState state)
+    private void ShowFirstCrocomireMeltImage(CrocomireEnemyState state)
     {
-        ReadOnlySpan<ushort> tilemap = RequireCrocomireMeltingTilemap(
-            CrocomireMeltingTilemapAddress.SecondTilemap);
-        _bg2.FillCrocomireBg2ScrollTable(_bg2.CrocomireBg2Scroll.Y);
-        StartCrocomireMeltingTilemap(state, CrocomireBodyProgram.MeltingTwoTopRow);
-        // $A4:940E-941D clears the first $800 bytes.
-        WriteCrocomireMeltingTilemap(tilemap, clearedWords: 1024);
+        BossBodyFrame image = RequireCrocomireMeltingImage(CrocomireMeltingIllustration.Flesh).Whole;
+        StartCrocomireMeltingBodyAnimation(state, CrocomireBodyAnimation.MeltingFleshTopRow);
+
+        CrocomireBodyLayer.StartCrocomireTongueAnimation(state, CrocomireTongueSegment.Melting);
+        RoomEnemyPlace tongue = state.Tongue;
+        tongue.Processing = tongue.Processing.With(EnemyProcessing.Animates | EnemyProcessing.OffScreen);
+        tongue.Contact = tongue.Contact.With(EnemyContact.IgnoresSamus);
+        tongue.Presence = tongue.Presence.Without(EnemyPresence.Hidden);
+        tongue.Position = tongue.Position.WithWhole(new(state.Body.Position.X.Whole, state.Body.Position.Y.Whole + CrocomireMeltingDefinitions.TongueBelowBody));
+
+        CrocomireBodyLayer.ShowCrocomireBodyFrame(state, image);
     }
 
-    /// <summary>Requires a complete installed melting map before phase, actor, scratch, or VRAM state changes.</summary>
-    internal ReadOnlySpan<ushort> RequireCrocomireMeltingTilemap(CrocomireMeltingTilemapAddress tilemapAddress) =>
-        (_bossArtwork.Artwork?.CrocomireMelting ?? throw new InvalidDataException(
-            "Crocomire melting requires installed tilemap artwork.")).Tilemap(tilemapAddress);
-
-    /// <summary>Starts the selected body melting list and synchronizes actor state with the new BG2 map.</summary>
-    private void StartCrocomireMeltingTilemap(CrocomireEnemyState state, CrocomireBodyProgram bodyProgram)
+    /// <summary>Shows his bare skull's melt image. It first levels the melt's distortion and leaves the tongue alone.</summary>
+    private void ShowSecondCrocomireMeltImage(CrocomireEnemyState state)
     {
-        CrocomireDeathState death = _access.RequireCrocomireDeath();
-        death.PixelsToErasePerColumn = 48;
-        death.MeltTargetHeight = 48;
-        state.DeathSequenceIndex = state.DeathSequenceIndex.Next();
-        CrocomireEncounterAccess.StartCrocomireBodyProgram(state, bodyProgram);
+        BossBodyFrame image = RequireCrocomireMeltingImage(CrocomireMeltingIllustration.BareSkull).Whole;
+        CrocomireBodyLayer.LevelCrocomireMeltDistortion(state);
+        StartCrocomireMeltingBodyAnimation(state, CrocomireBodyAnimation.MeltingBareSkullTopRow);
+        CrocomireBodyLayer.ShowCrocomireBodyFrame(state, image);
     }
 
-    /// <summary>Stages the melting map with its native blank lead-in and uploads the bounded BG2 span.</summary>
-    private void WriteCrocomireMeltingTilemap(ReadOnlySpan<ushort> tilemap, int clearedWords)
-    {
-        Span<ushort> working = _access.RequireCrocomireDeath().MutableBg2WorkingTilemap;
-        working[..clearedWords].Fill(CrocomireBg2.CrocomireBlankBg2Tile);
-        int copiedWords = tilemap.Length;
-        tilemap.CopyTo(working[32..]);
+    /// <summary>
+    /// Requires melt image <paramref name="illustration"/> in Crocomire's installed body sheet before any stage, actor or
+    /// body state changes (#1466).
+    /// </summary>
+    /// <exception cref="InvalidOperationException">No boss body sheets are installed.</exception>
+    /// <exception cref="InvalidDataException">His body sheet has no such melt image.</exception>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="illustration"/> is not one of his two melt images.</exception>
+    private DissolvingBossBodyFrame RequireCrocomireMeltingImage(CrocomireMeltingIllustration illustration) =>
+        _bossArtwork.Body(BossBodyOwner.Crocomire).Dissolving(CrocomireMeltingFrameNames.Of(illustration));
 
-        // $A4:93BE receives byte count `tilemap bytes + $0400`, so the initial upload also
-        // includes 512 blank leading words and retains blank space after the compact image.
-        _bg2.TransferCrocomireBg2Words(0, 512 + copiedWords);
+    /// <summary>Starts the selected body melting animation, which the melt image just shown on his body layer goes with.</summary>
+    private static void StartCrocomireMeltingBodyAnimation(CrocomireEnemyState state, CrocomireBodyAnimation bodyAnimation)
+    {
+        state.AdvanceDeathStage();
+        CrocomireEncounterAccess.StartCrocomireBodyAnimation(state, bodyAnimation);
     }
 
-    /// <summary>Ports the shipped off-by-one ROM-to-$7E:4000 copies at $A4:943D.</summary>
-    internal void InitializeCrocomireMeltingGraphics(CrocomireEnemyState state)
+    /// <summary>
+    /// Begins <paramref name="pass"/>'s melt: levels the melt's stretch, resets its distortion, and starts
+    /// the pass with no column erased and its first band to show. Each band keeps the previous pass's picture until this
+    /// pass shows its own. The installation composes both melt images into his body sheet (#1466), and the pass's erase steps
+    /// show its image from there.
+    /// </summary>
+    internal static void BeginCrocomireMeltPass(CrocomireEnemyState state, CrocomireMeltingIllustration pass)
     {
-        CrocomireDeathState death = _access.RequireCrocomireDeath();
-        CrocomireMeltingPass pass = CrocomireMeltingTransferDefinitions.Header(
-            death.MeltingTableOffset);
-        var artwork = _bossArtwork.Artwork?.CrocomireMelting ?? throw new InvalidDataException(
-            "Crocomire melting requires installed graphics artwork.");
-
-        // Both assets have already passed geometry/padding validation during installation.
-        // CopyPassTo checks scratch capacity before its first write. Only then publish the
-        // new phase and distortion state; no cartridge reader is available as a fallback.
-        artwork.CopyPassTo(pass.HeaderOffset, death.MutableMeltingGraphics);
-        _bg2.FillCrocomireBg2ScrollTable(_bg2.CrocomireBg2Scroll.Y);
-        state.DeathSequenceIndex = state.DeathSequenceIndex.Next();
-        death.DistortionStep = 256;
-        death.MeltingColumnCursor = 0;
-
-        death.MaximumAdjustedDestinationY = pass.MaximumAdjustedDestinationY;
-        death.AdjustedDestinationY = death.MaximumAdjustedDestinationY;
-        death.DistortionEndY = pass.DistortionEndY;
-
-        // Keep the native cursor so serialized mid-melt states resume at the same record.
-        death.MeltingTableOffset = pass.TransferStartOffset;
-        death.MeltingTransferOffset = 0;
-        death.MutableMeltingColumnHeights.Clear();
+        CrocomireDeathState death = state.Death;
+        CrocomireBodyLayer.LevelCrocomireMeltDistortion(state);
+        state.AdvanceDeathStage();
+        death.DistortionStep = CrocomireMeltingDefinitions.FirstDistortionSlope;
+        death.LowestDistortionSourceRow = CrocomireMeltingDefinitions.LowestDistortionSourceRow;
+        death.DistortionSourceRow = death.LowestDistortionSourceRow;
+        death.MeltPass = pass;
+        death.MeltColumnsErased = 0;
+        death.NextMeltBand = 0;
+        Array.Clear(death.MeltBandSteps);
     }
 
-    /// <summary>Transfers the next installed melting record and advances the serializable upload cursor.</summary>
-    internal void UploadNextCrocomireMeltingGraphicsSlice(CrocomireEnemyState state)
+    /// <summary>
+    /// Shows the pass's next band at its image before any column is erased, one band an update through the pass's round;
+    /// the update after the round moves to the next death stage and starts the bands over.
+    /// </summary>
+    internal static void ShowNextCrocomireMeltBand(CrocomireEnemyState state)
     {
-        CrocomireDeathState death = _access.RequireCrocomireDeath();
-        int recordOffset = death.MeltingTableOffset + death.MeltingTransferOffset;
-        if (!CrocomireMeltingTransferDefinitions.TryUpload(
-            recordOffset, out CrocomireMeltingUpload upload))
+        CrocomireDeathState death = state.Death;
+        if (death.NextMeltBand == BandRound(death.MeltPass))
         {
-            state.DeathSequenceIndex = state.DeathSequenceIndex.Next();
-            death.MeltingTransferOffset = 0;
+            state.AdvanceDeathStage();
+            death.NextMeltBand = 0;
             return;
         }
-
-        UploadCrocomireMeltingRecord(upload);
-        death.MeltingTransferOffset += 8;
+        ShowMeltBand(death, death.NextMeltBand++);
     }
 
     /// <summary>
-    /// Binds one compiled melting graphics record's slice of the masked image at its native VRAM destination (#1355):
-    /// the melt shows through background artwork bindings, not VRAM writes.
+    /// The updates of one round of <paramref name="pass"/>'s bands: its image's six bands, one an update, and for the bare
+    /// skull an update after them that shows none.
     /// </summary>
-    [PpuLayoutBoundary("codec: Crocomire melting VRAM transfer records' native destinations")]
-    private void UploadCrocomireMeltingRecord(CrocomireMeltingUpload upload)
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="pass"/> is not a melt image.</exception>
+    private static int BandRound(CrocomireMeltingIllustration pass) => pass switch
     {
-        CrocomireDeathState death = _access.RequireCrocomireDeath();
-        int byteCount = upload.ByteCount;
-        int destinationWord = upload.DestinationWord;
-        int sourceBank = upload.SourceBank;
-        int source = upload.SourceWord;
-        if (sourceBank != CrocomireMeltingTransferDefinitions.ScratchBank)
-        {
-            throw new InvalidDataException(
-                $"Crocomire melting VRAM record uses unexpected source bank ${sourceBank:X2}.");
-        }
+        CrocomireMeltingIllustration.Flesh => CrocomireMeltingDefinitions.FirstPassBandRound,
+        CrocomireMeltingIllustration.BareSkull => CrocomireMeltingDefinitions.SecondPassBandRound,
+        _ => throw new ArgumentOutOfRangeException(nameof(pass), pass, $"Undefined {nameof(CrocomireMeltingIllustration)}."),
+    };
 
-        int sourceOffset = unchecked((ushort)(source - CrocomireMeltingTransferDefinitions.ScratchStart));
-        if (sourceOffset < 0 || sourceOffset + byteCount > death.MeltingGraphics.Length)
-            throw new InvalidDataException("Crocomire melting VRAM record exceeds the scratch image.");
-        _presentation.Backgrounds.Bind(new BgArtworkIdentity($"Crocomire melting characters ${destinationWord:X4}"), destinationWord,
-            death.MeltingGraphics.Slice(sourceOffset, byteCount));
+    /// <summary>
+    /// Shows <paramref name="band"/> at this update (#1406, #1652): from now on the band shows the pass's image after the
+    /// columns erased so far, until it is shown again. The place in a round past the image's six bands shows none.
+    /// </summary>
+    private static void ShowMeltBand(CrocomireDeathState death, int band)
+    {
+        if (band < CrocomireMeltingDefinitions.MeltImageBandCount)
+            death.MeltBandSteps[band] = death.MeltColumnsErased;
     }
 
-    /// <summary>Starts Crocomire's dissolve after installed graphics and tilemap data are ready.</summary>
-    internal void BeginCrocomireMelting(CrocomireEnemyState state)
+    /// <summary>Starts Crocomire's dissolve once his melt image shows.</summary>
+    internal static void BeginCrocomireMelting(CrocomireEnemyState state)
     {
-        CrocomireDeathState death = _access.RequireCrocomireDeath();
-        death.MeltingHdmaActive = true;
-        int lineCount = Math.Clamp((state.Tongue?.Position.Y.Whole ?? state.Body.Position.Y.Whole) - 72, 0, 256);
-        Span<ushort> scrolls = death.MutableBg2ScrollByScanline;
-        scrolls.Slice(0, lineCount).Fill(_bg2.CrocomireBg2Scroll.Y);
-        if (lineCount < scrolls.Length)
-            scrolls.Slice(lineCount).Fill(_bg2.CrocomireBg2Scroll.Y);
+        CrocomireDeathState death = state.Death;
+        death.MeltingScrollActive = true;
+        CrocomireBodyLayer.LevelCrocomireMeltDistortion(state);
 
-        state.DeathSequenceIndex = state.DeathSequenceIndex.Next();
+        state.AdvanceDeathStage();
         death.BodyXBeforeMelting = state.Body.Position.X.Whole;
     }
 
-    /// <summary>Updates the acid dissolve, BG2 distortion, tongue placement, and scheduled melting graphics.</summary>
-    internal void RunCrocomireMelting(CrocomireEnemyState state, SamusState? samus)
+    /// <summary>
+    /// Updates his melting: the acid smokes, his body shakes and dissolves a column, the tongue is placed and the
+    /// melt's stretch steepens.
+    /// </summary>
+    internal void RunCrocomireMelting(CrocomireEnemyState state)
     {
-        _bg2.SpawnCrocomireAcidSmoke(state, samus);
-        CrocomireDeathState death = _access.RequireCrocomireDeath();
+        _bodyLayer.SpawnCrocomireAcidSmoke(state);
+        CrocomireDeathState death = state.Death;
         death.MeltShakeCounter = death.MeltShakeCounter.Decrement().Remaining;
-        state.Body.Position = state.Body.Position.WithWholeX(unchecked((ushort)(
-            death.BodyXBeforeMelting + ((death.MeltShakeCounter.RawValue & 2) != 0 ? 4 : 0))));
+        state.Body.Position = state.Body.Position.WithWholeX(
+            death.BodyXBeforeMelting + (death.MeltShakeCounter.IsInAlternatePhase(CrocomireMeltingDefinitions.ShakeHalfPeriod) ? CrocomireMeltingDefinitions.ShakeOffset : 0));
 
-        if (!EraseNextCrocomireMeltingColumn())
-        {
-            CompleteCrocomireMeltingDissolve(state);
-            return;
-        }
+        EraseNextCrocomireMeltingColumn(state, death);
 
-        // $A4:95D5 refreshes the BG2 scroll, which also moves the tongue onto the body.
-        _bg2.UpdateCrocomireBg2Scroll(state);
-        int nextAdjustedY = death.AdjustedDestinationY - 3;
-        if (death.AdjustedDestinationY < 19)
+        // The melting's step places his tongue onto the body again.
+        CrocomireBodyLayer.PlaceCrocomireTongue(state);
+        int nextAdjustedY = death.DistortionSourceRow - CrocomireMeltingDefinitions.DistortionSourceClimb;
+        if (death.DistortionSourceRow < CrocomireMeltingDefinitions.DistortionSourceTop + CrocomireMeltingDefinitions.DistortionSourceClimb)
         {
-            if (death.DistortionStep >= CrocomireBehavior.MaximumCrocomireDistortionStep)
+            if (!death.DistortionStep.IsSlowerThan(CrocomireMeltingDefinitions.SteepestDistortionSlope))
             {
                 CompleteCrocomireMeltingDissolve(state);
                 return;
             }
-            nextAdjustedY = 16;
+            nextAdjustedY = CrocomireMeltingDefinitions.DistortionSourceTop;
         }
-        death.AdjustedDestinationY = nextAdjustedY;
-        death.DistortionStep = Math.Min(
-            death.DistortionStep + 384,
-            CrocomireBehavior.MaximumCrocomireDistortionStep);
-        BuildCrocomireMeltingScrollTable(state, death);
+        death.DistortionSourceRow = nextAdjustedY;
+        UnsignedSixteenSixteen steeper = death.DistortionStep + CrocomireMeltingDefinitions.DistortionSlopeGrowth;
+        death.DistortionStep = steeper.IsSlowerThan(CrocomireMeltingDefinitions.SteepestDistortionSlope)
+            ? steeper
+            : CrocomireMeltingDefinitions.SteepestDistortionSlope;
+        StretchCrocomireMeltDistortion(state, death);
     }
 
-    /// <summary>Ports the retail column-order and four-bitplane mask loop at $A4:96C8.</summary>
-    internal bool EraseNextCrocomireMeltingColumn()
+    /// <summary>
+    /// Takes the dissolve's next step: erases the next column of the melt image and shows the pass's next
+    /// band at the new step, starting the bands over after the last, and his body shows the whole melt image as the step
+    /// leaves it (#1513). Once every column is erased it shows nothing more, while the distortion runs on to its end.
+    /// </summary>
+    private void EraseNextCrocomireMeltingColumn(CrocomireEnemyState state, CrocomireDeathState death)
     {
-        CrocomireDeathState death = _access.RequireCrocomireDeath();
-        Span<byte> heights = death.MutableMeltingColumnHeights;
-        Span<byte> graphics = death.MutableMeltingGraphics;
-
-        int cursor = death.MeltingColumnCursor;
-        int xColumn;
-        while (true)
-        {
-            // The retail table at $A4:9697 contains one permutation of X=0..48 and then
-            // immediately falls into executable opcodes. The upstream C translation adds
-            // this same `index > 48` guard to prevent those opcodes from becoming bogus X
-            // coordinates while the distortion coefficient finishes its last few frames.
-            // Returning success is important: it keeps the HDMA contraction running; false
-            // would skip directly to the next death state several frames too early.
-            if (cursor >= CrocomireMeltingDefinitions.ColumnCount)
-            {
-                death.MeltingColumnCursor = cursor;
-                return true;
-            }
-            xColumn = CrocomireMeltingDefinitions.SelectColumn(cursor);
-            if (heights[xColumn] < death.MeltTargetHeight)
-                break;
-            cursor++;
-        }
-        death.MeltingColumnCursor = cursor;
-
-        // The shipped routine masks by [table index & 7], not [selected X & 7]. This is one
-        // of its documented indexing bugs and materially changes the dissolve silhouette.
-        byte mask = CrocomireMeltingDefinitions.SelectMask(cursor);
-        int remaining = death.PixelsToErasePerColumn;
-        do
-        {
-            int y = heights[xColumn];
-            int byteIndex = 2 * (y & 7) + ((y & ~7) << 6) + 4 * (xColumn & ~7);
-            if (byteIndex + 17 >= graphics.Length)
-                throw new InvalidDataException("Crocomire melting column addressed outside its graphics image.");
-            graphics[byteIndex] &= mask;
-            graphics[byteIndex + 1] &= mask;
-            graphics[byteIndex + 16] &= mask;
-            graphics[byteIndex + 17] &= mask;
-            if (heights[xColumn] == 48)
-                break;
-            heights[xColumn]++;
-        } while (--remaining != 0);
-
-        int recordOffset = death.MeltingTableOffset + death.MeltingTransferOffset;
-        if (!CrocomireMeltingTransferDefinitions.TryUpload(
-            recordOffset, out CrocomireMeltingUpload upload))
-        {
-            death.MeltingTransferOffset = 0;
-            recordOffset = death.MeltingTableOffset;
-            if (!CrocomireMeltingTransferDefinitions.TryUpload(recordOffset, out upload))
-                throw new InvalidDataException("Crocomire melt pass has no first transfer.");
-        }
-        UploadCrocomireMeltingRecord(upload);
-        death.MeltingTransferOffset += 8;
-        return true;
+        Ensure.NotNull(death);
+        if (death.MeltColumnsErased == CrocomireMeltingDefinitions.ColumnCount)
+            return;
+        death.MeltColumnsErased++;
+        if (death.NextMeltBand == BandRound(death.MeltPass))
+            death.NextMeltBand = 0;
+        ShowMeltBand(death, death.NextMeltBand++);
+        // The image is stored once; each band hides the pixels its steps had erased when it was last shown (#1652, #2478).
+        CrocomireBodyLayer.ShowCrocomireBodyFrame(state, RequireCrocomireMeltingImage(death.MeltPass).Dissolved(death.MeltBandSteps));
     }
 
-    /// <summary>Builds scanline BG2 offsets that distort Crocomire's body through the melting pass.</summary>
-    private void BuildCrocomireMeltingScrollTable(
+    /// <summary>
+    /// Stretches his body through the melt's band (#1468, #1802): from the line below the tongue, each line falls a further
+    /// <see cref="CrocomireDeathState.DistortionStep"/> of a row behind where his body lies, while the band's source row
+    /// climbs one row a line less that fraction, until it reaches
+    /// <see cref="CrocomireDeathState.LowestDistortionSourceRow"/> or the band reaches the distortion's last line. The
+    /// lines above the band show his body where the melt was last levelled; the lines below show it where it lies.
+    /// </summary>
+    /// <remarks>
+    /// The band's first line follows the tongue, which rides his body; the body only shakes sideways while it melts, so
+    /// the band never starts lower than the last stretch's, and the lines above it keep the levelled body.
+    /// </remarks>
+    private static void StretchCrocomireMeltDistortion(
         CrocomireEnemyState state,
         CrocomireDeathState death)
     {
-        Span<ushort> output = death.MutableBg2ScrollByScanline;
-        int line = Math.Clamp((state.Tongue?.Position.Y.Whole ?? state.Body.Position.Y.Whole) - 72, 0, 256);
-        int adjustedY = death.AdjustedDestinationY;
-        int currentY = adjustedY;
-        ushort fraction = 0;
-        while (line < output.Length &&
-               adjustedY < death.MaximumAdjustedDestinationY)
-        {
-            output[line++] = unchecked((ushort)(
-                _bg2.CrocomireBg2Scroll.Y + adjustedY - currentY));
-            bool carry = false;
-            fraction = SnesCarry.AddWithCarry(fraction, checked((ushort)death.DistortionStep), ref carry);
-            if (!carry)
-                adjustedY++;
-            currentY++;
-        }
-        if (line < output.Length)
-            output.Slice(line).Fill(_bg2.CrocomireBg2Scroll.Y);
+        int firstLine = Math.Clamp(state.Tongue.Position.Y.Whole - CrocomireMeltingDefinitions.BandAboveTongue, 0,
+            CrocomireMeltingDefinitions.DistortionLines);
+        int rows = death.LowestDistortionSourceRow - death.DistortionSourceRow;
+        // The source row rises a whole row less the slope each line, so it first reaches the lowest row on the line after
+        // its rise passes one row short of it.
+        UnsignedSixteenSixteen slope = death.DistortionStep;
+        int bandLines = rows <= 0 ? 0 : (UnsignedSixteenSixteen.OnePixel - slope).WholeStepsWithin(rows - 1) + 1;
+        int endLine = Math.Min(firstLine + bandLines, CrocomireMeltingDefinitions.DistortionLines);
+        death.MeltDistortion = new CrocomireMeltDistortion(death.MeltDistortion.LevelledTop, state.Body.Position.Y.Whole,
+            ScreenLine(firstLine), ScreenLine(endLine), slope);
+
+        // The distortion's lines start at the first gameplay line; those below the screen are never shown.
+        static int ScreenLine(int distortionLine) =>
+            Math.Min(distortionLine + ScreenGeometry.GameplayHudHeightPixels, ScreenGeometry.ScreenHeightPixels);
     }
 
-    /// <summary>Ends the current dissolve and selects the next death-scene instruction phase.</summary>
-    internal void CompleteCrocomireMeltingDissolve(CrocomireEnemyState state)
+    /// <summary>Ends the current dissolve and hands his death over to its next stage.</summary>
+    internal static void CompleteCrocomireMeltingDissolve(CrocomireEnemyState state)
     {
-        CrocomireDeathState death = _access.RequireCrocomireDeath();
-        death.MeltingHdmaActive = false;
-        state.DeathSequenceIndex = state.DeathSequenceIndex.Next();
-
-        death.MeltingTableOffset = CrocomireMeltingTransferDefinitions.Transfers(
-            death.MeltingTableOffset).NextHeaderOffset;
-        death.MeltingTransferOffset = 0;
+        CrocomireDeathState death = state.Death;
+        death.MeltingScrollActive = false;
+        state.AdvanceDeathStage();
+        death.NextMeltBand = 0;
     }
 
-    /// <summary>Restores the BG2 presentation and actor state after the final melting pass.</summary>
-    internal void FinishCrocomireMeltingPass(CrocomireEnemyState state)
+    /// <summary>Clears his body layer and moves the actor on after the final melting pass.</summary>
+    internal static void FinishCrocomireMeltingPass(CrocomireEnemyState state)
     {
-        state.StartVerticalMotion(SnesEightEight.FromWhole(CrocomireBehavior.SinkStartingAccelerationWhole));
-        _bg2.ClearCrocomireBg2WorkingTilemap();
-        _bg2.TransferCrocomireBg2Words(0, 1024);
-        state.DeathSequenceIndex = state.DeathSequenceIndex.Next();
+        state.StartVerticalMotion(CrocomireBridgeCollapseDefinitions.SinkStartingAcceleration);
+        CrocomireBodyLayer.ClearCrocomireBody(state);
+        state.AdvanceDeathStage();
     }
 }

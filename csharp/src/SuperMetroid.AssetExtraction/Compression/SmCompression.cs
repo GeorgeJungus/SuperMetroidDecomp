@@ -1,4 +1,5 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.Core;
 namespace SuperMetroid.AssetExtraction.Compression;
 
 /// <summary>
@@ -10,8 +11,10 @@ namespace SuperMetroid.AssetExtraction.Compression;
 /// encode a 1-32 byte run in one byte. Headers whose upper three bits are all set use a
 /// second length byte and can encode runs up to 1024 bytes. The three command bits select
 /// literal, fill, alternating-fill, incrementing-fill, absolute-copy, inverted-copy,
-/// relative-copy, or inverted-relative-copy behavior.
+/// relative-copy, or inverted-relative-copy behavior. The decoder owns the stream's byte widths: an incrementing fill
+/// wraps at a byte and every copy reads the bytes already emitted.
 /// </remarks>
+[EncodingOwner("compressed asset command stream")]
 public static class SmCompression
 {
     /// <summary>
@@ -81,14 +84,15 @@ public static class SmCompression
                 return true;
             }
 
-            byte? longLength = null;
+            SmCompressionHeader decoded;
             if (SmCompressionCodes.IsLongHeader(header))
             {
                 if (!Next(out byte lowLength))
                     break;
-                longLength = lowLength;
+                decoded = SmCompressionHeader.DecodeLong(header, lowLength);
             }
-            SmCompressionHeader decoded = SmCompressionHeader.Decode(header, longLength);
+            else
+                decoded = SmCompressionHeader.Decode(header);
 
             switch (decoded.Command)
             {
@@ -140,7 +144,7 @@ public static class SmCompression
                         // Absolute commands encode an offset from the start of this output.
                         if (!Next(out byte low) || !Next(out byte high))
                             goto Invalid;
-                        copyFrom = SnesLittleEndian.Word(low, high);
+                        copyFrom = LittleEndianBytes.Word(low, high);
                     }
 
                     // Commands 5 and 7 XOR every copied byte with $FF.

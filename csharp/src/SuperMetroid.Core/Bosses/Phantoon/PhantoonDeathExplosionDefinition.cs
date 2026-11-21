@@ -1,4 +1,4 @@
-using SuperMetroid.Core.Samus.Projectiles;
+using SuperMetroid.Core.Enemies.Projectiles;
 
 namespace SuperMetroid.Core.Bosses.Phantoon;
 
@@ -6,4 +6,4 @@ namespace SuperMetroid.Core.Bosses.Phantoon;
 /// <param name="Offset">Where it bursts, relative to Phantoon's body.</param>
 /// <param name="Type">The dust animation shown.</param>
 /// <param name="Delay">Frames before the next explosion.</param>
-public readonly record struct PhantoonDeathExplosionDefinition(Offset16<RoomPixels> Offset, MiscDustAnimation Type, byte Delay);
+public readonly record struct PhantoonDeathExplosionDefinition(Offset16<RoomPixels> Offset, DustExplosionAnimation Type, int Delay);

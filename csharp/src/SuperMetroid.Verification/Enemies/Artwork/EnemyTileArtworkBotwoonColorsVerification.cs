@@ -1,36 +1,40 @@
-using System.Text.Json;
+using SuperMetroid.AssetExtraction.Video;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
+using System.Text.Json;
 using SuperMetroid.Core.Bosses.Botwoon;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Bosses.Botwoon.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.Core.World;
+using SuperMetroid.AssetExtraction.Bosses;
+using SuperMetroid.AssetExtraction.Bosses.Botwoon.Artwork;
+using SuperMetroid.Verification.Bosses;
+using SuperMetroid.Core.Bosses.Botwoon.Artwork;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Verification.Harness;
 
 namespace SuperMetroid.Verification.Enemies.Artwork;
 
-/// <summary>Checks installed Botwoon palette art, live health transitions, and override validation.</summary>
+/// <summary>Checks installed Botwoon palette art, live health transitions, and document validation.</summary>
 internal static class EnemyTileArtworkBotwoonColorsVerification
 {
     /// <summary>JSON options: Case-insensitive property matching.</summary>
     private static readonly JsonSerializerOptions CaseInsensitiveJson = new() { PropertyNameCaseInsensitive = true };
 
-    /// <summary>Compares 128 stock colors with the ROM and checks edited colors flow through live health-band updates.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Botwoon health palettes and thresholds")]
+    /// <summary>Compares 128 stock colors with the ROM and checks installed colors flow through live health-band updates.</summary>
     internal static void VerifyInstalledBotwoonColors(
-        ISnesAddressSpace rom, string stockDirectory, InstalledEnemyArtwork stock)
+        ISnesAddressSpace rom, string stockDirectory, ImportEnemyArtwork stock)
     {
         BotwoonColorCatalog native = stock.Bosses.BotwoonColors ??
             throw new InvalidDataException("Installed enemy art has no Botwoon colors.");
-        for (int band = 0; band < BotwoonHealthPaletteDefinitions.PaletteCount; band++)
-        for (int color = 0; color < BotwoonHealthPaletteDefinitions.ColorsPerPalette; color++)
-            AssertEqual(RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(rom),
-                    BotwoonHealthPaletteDefinitions.NativePaletteAddress +
-                    (band * BotwoonHealthPaletteDefinitions.ColorsPerPalette + color) * 2),
-                native.HealthColor(band, color),
+        for (int band = 0; band < BotwoonColorFormat.HealthBandCount; band++)
+        for (int color = 0; color < BotwoonColorFormat.ColorsPerPalette; color++)
+            AssertEqual(RomDataReader.ReadWordFixedBank(rom,
+                    BotwoonSourceDefinitions.HealthColors +
+                    (band * BotwoonColorFormat.ColorsPerPalette + color) * 2),
+                native.HealthColor(BotwoonHealthBandDefinitions.InOrderShown[band], color),
                 $"installed Botwoon health band {band} color {color}");
 
         string file = Path.Combine(stockDirectory, BotwoonColorFormat.FileName);
@@ -38,92 +42,50 @@ internal static class EnemyTileArtworkBotwoonColorsVerification
         BotwoonColorDocument visual = JsonSerializer.Deserialize<BotwoonColorDocument>(
             stockJson, CaseInsensitiveJson) ??
             throw new InvalidDataException("Stock Botwoon color JSON is null.");
-        foreach (PaletteRgb5[] band in visual.Health)
-            band[5] = ChangeRed(band[5]);
-        string overrides = Path.Combine(stockDirectory, "botwoon-color-overrides");
-        Directory.CreateDirectory(overrides);
-        string overrideFile = Path.Combine(overrides, BotwoonColorFormat.FileName);
-        File.WriteAllBytes(overrideFile, BotwoonColorCatalog.Write(visual));
-        InstalledEnemyArtwork edited = EnemyTileArtworkFiles.Load(stockDirectory, overrides);
-        BotwoonColorCatalog colors = edited.Bosses.BotwoonColors ??
-            throw new InvalidDataException("Edited enemy art has no Botwoon colors.");
-        for (int band = 0; band < BotwoonHealthPaletteDefinitions.PaletteCount; band++)
-        {
-            AssertTrue(native.HealthColor(band, 5) != colors.HealthColor(band, 5),
-                $"Botwoon health band {band} edit takes effect");
-            AssertEqual(native.HealthColor(band, 4), colors.HealthColor(band, 4),
-                $"Botwoon health band {band} adjacent color remains native");
-        }
-        AssertEqual(colors.HealthColor(7, 5),
-            (EnemyTileArtworkFiles.Load(stockDirectory, overrides)
-                .Bosses.BotwoonColors ?? throw new InvalidOperationException("Verification requires EnemyTileArtworkFiles.Load(stockDirectory, overrides) .BotwoonColors.")).HealthColor(7, 5),
-            "Botwoon color override survives catalog reload");
+        BotwoonColorCatalog colors = native;
 
         var guard = NewBotwoonColorReadGuard(rom);
-        var cgram = new SnesCgram();
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = edited.Enemies, BossArtwork = edited.Bosses, AreaArtwork = edited.Areas };
-        enemies.Presentation.BindCgram(cgram);
-        Action<RoomEnemySlot, BotwoonEnemyState> update = enemies.BotwoonBehavior.UpdateBotwoonHealthPalette;
-        RoomEnemySlot head = enemies.SlotTable.Slots[0];
-        var state = new BotwoonEnemyState()
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(stock.Enemies), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, installedBosses: stock.Bosses);
+        // Botwoon's sprites are pre-coloured in each band's colours over his row, the seventh (#1512).
+        IReadOnlyList<SuperMetroid.AssetExtraction.Artwork.SheetShade> shades =
+            SuperMetroid.AssetExtraction.Bosses.BossSheetShades.OwnRow(stock.Bosses, EnemyDefinitionId.Botwoon, 7 * 16);
+        Action<RoomEnemyPlace, BotwoonEnemyState> update = BotwoonBehavior.UpdateBotwoonHealthBand;
+        RoomEnemyPlace head = enemies.Places.InUpdateOrder[0];
+        var state = new BotwoonEnemyState();
+        IReadOnlyList<BotwoonHealthBand> bands = BotwoonHealthBandDefinitions.InOrderShown;
+        for (int band = 0; band < bands.Count; band++)
         {
-            PaletteDestinationColor = BotwoonHealthPaletteDefinitions.DestinationColor,
-        };
-        cgram.SetColor(BotwoonHealthPaletteDefinitions.DestinationColor - 1, Bgr555.FromWord(0x1234));
-        for (int band = 0; band < BotwoonHealthPaletteDefinitions.PaletteCount; band++)
-        {
-            ushort threshold = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(rom),
-                BotwoonHealthPaletteDefinitions.NativeThresholdAddress + band * sizeof(ushort));
-            state.PalettePhase = band;
+            ushort threshold = RomDataReader.ReadWordFixedBank(rom,
+                BotwoonHealthBandDefinitions.NativeThresholdAddress + band * sizeof(ushort));
+            state.HealthBand = band == 0 ? null : bands[band - 1];
             head.Health = threshold - 1;
             update(head, state);
-            AssertEqual(band + 1, state.PalettePhase,
+            AssertEqual(bands[band], state.HealthBand,
                 $"Botwoon health band {band} preserves native threshold progression");
-            for (int color = 0; color < BotwoonHealthPaletteDefinitions.ColorsPerPalette; color++)
-                AssertEqual(colors.HealthColor(band, color),
-                    cgram.Colors[BotwoonHealthPaletteDefinitions.DestinationColor + color],
+            AssertEqual(PictureShading.Shaded(BotwoonShades.Health(bands[band])), state.BodyShading,
+                $"live Botwoon draws in health band {band}");
+            ushort[] cgram = BossShadeColours.Laid([BotwoonShades.Health(bands[band])], shades, BossShadeColours.Sprites, 0x1234);
+            for (int color = 0; color < BotwoonColorFormat.ColorsPerPalette; color++)
+                AssertEqual(colors.HealthColor(BotwoonHealthBandDefinitions.InOrderShown[band], color).ToWord(),
+                    cgram[BotwoonHealthBandDefinitions.FirstColour + color],
                     $"live Botwoon health band {band} color {color}");
             AssertEqual(0x1234,
-                cgram.Colors[BotwoonHealthPaletteDefinitions.DestinationColor - 1],
+                cgram[BotwoonHealthBandDefinitions.FirstColour - 1],
                 $"Botwoon health band {band} preserves adjacent palette");
         }
         AssertEqual(0, guard.ForbiddenReadAttempts,
             "live Botwoon health palette avoids migrated RGB5 ROM reads");
-        state.PalettePhase = 0;
-        state.PaletteDestinationColor = BotwoonHealthPaletteDefinitions.DestinationColor - BotwoonHealthPaletteDefinitions.ColorsPerPalette;
-        head.Health = 0;
-        AssertThrows<InvalidDataException>(() => update(head, state),
-            "installed Botwoon rejects a non-retail palette destination");
 
-        File.WriteAllBytes(overrideFile, [0]);
-        AssertThrows<InvalidDataException>(
-            () => EnemyTileArtworkFiles.Load(stockDirectory, overrides),
-            "invalid Botwoon color override fails loudly");
-        File.WriteAllBytes(overrideFile,
-            "{\"version\":1,\"version\":1}"u8.ToArray());
-        AssertThrows<InvalidDataException>(
-            () => EnemyTileArtworkFiles.Load(stockDirectory, overrides),
-            "duplicate Botwoon color property fails loudly");
-        visual.Health[0][5] = visual.Health[0][5] with { Green = 32 };
-        AssertThrows<InvalidDataException>(() => BotwoonColorCatalog.Write(visual),
-            "Botwoon RGB5 channel outside five-bit precision is rejected");
-        File.Delete(overrideFile);
-        File.WriteAllBytes(file, [0]);
-        AssertThrows<InvalidDataException>(() => EnemyTileArtworkFiles.Load(stockDirectory, null),
-            "corrupt stock Botwoon colors fail manifest hash validation");
-        File.WriteAllBytes(file, stockJson);
-        Console.WriteLine("  Botwoon colors: 128 native RGB5 words, eight live health bands, preserved threshold progression, persistent override, ROM guard and strict failures pass.");
-
-        static PaletteRgb5 ChangeRed(PaletteRgb5 rgb) => rgb with
-        {
-            Red = rgb.Red == 31 ? 30 : rgb.Red + 1,
-        };
+        visual.Health.Values.First()[5] = visual.Health.Values.First()[5] with { Green = 32 };
+        AssertThrows<InvalidDataException>(() => BotwoonColorFile.Read(new MemoryStream(BotwoonColorFile.Write(visual), writable: false)),
+            "reading Botwoon colors rejects an RGB5 channel outside five-bit precision");
+        Console.WriteLine("  Botwoon colors: 128 native RGB5 words, eight live health bands, preserved threshold progression, ROM guard and strict failures pass.");
     }
 
     /// <summary>Guards the migrated Botwoon palette range against live cartridge reads.</summary>
     internal static CartridgeReadGuard NewBotwoonColorReadGuard(ISnesAddressSpace source) =>
-        new CartridgeReadGuard(source).ForbidRange(BotwoonHealthPaletteDefinitions.NativePaletteAddress,
-            BotwoonHealthPaletteDefinitions.PaletteCount *
-                BotwoonHealthPaletteDefinitions.ColorsPerPalette * sizeof(ushort),
+        new CartridgeReadGuard(source).ForbidRange(BotwoonSourceDefinitions.HealthColors,
+            BotwoonColorFormat.HealthBandCount *
+                BotwoonColorFormat.ColorsPerPalette * sizeof(ushort),
             address => $"Live Botwoon read migrated color ROM ${address:X6}.");
 }

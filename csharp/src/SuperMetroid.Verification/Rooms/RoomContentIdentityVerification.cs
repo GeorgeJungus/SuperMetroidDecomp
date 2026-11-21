@@ -1,17 +1,18 @@
-using System.Text.Json;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Rooms;
-using static SuperMetroid.Verification.Audio.AudioOverridesVerification;
+using static SuperMetroid.Verification.Runtime.GameContentIdentityCompositionVerification;
 using static SuperMetroid.Verification.Frontend.Recording.ControllerInputRecordingVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Rooms.Backgrounds;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Rooms.Artwork;
 using SuperMetroid.AssetExtraction.Installation;
 using SuperMetroid.AssetExtraction.Rooms;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction;
 namespace SuperMetroid.Verification.Rooms;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.AssetExtraction.Rooms.Artwork;
 
 /// <summary>Checks canonical content identities for selected room art and their compatibility warnings.</summary>
 internal static class RoomContentIdentityVerification
@@ -22,7 +23,7 @@ internal static class RoomContentIdentityVerification
         RoomIdentityFixture baseline = CreateRoomIdentityFixture();
         IReadOnlyDictionary<string, string> hashes = baseline.Identity;
         RoomIdentityFixture reordered = CreateRoomIdentityFixture(reverse: true);
-        AssertEqual(6, hashes.Count, "six independent room-art identities");
+        AssertEqual(1, hashes.Count, "one room-art identity: the visual layouts; the room colours are the import's alone (#1544)");
         foreach ((string name, string digest) in hashes)
             AssertEqual(digest, reordered.Identity[name], $"{name} identity ignores insertion order");
 
@@ -37,8 +38,10 @@ internal static class RoomContentIdentityVerification
         // CRE is not keyed by a graphics-set source; it must not escape the identity.
         AssertTrue(baseline.Characters.ContentIdentity != CreateRoomIdentityFixture("cre-characters").Characters.ContentIdentity,
             "shared CRE character edits are fingerprinted");
-        AssertTrue(baseline.Metatiles.ContentIdentity != CreateRoomIdentityFixture("cre-blocks").Metatiles.ContentIdentity,
-            "shared CRE metatile edits are fingerprinted");
+        // How a room's blocks look is their block sheet's identity (#1431), which covers the appearance inputs each block
+        // depends on (#1466).
+        AssertTrue(BlockSheetIdentity([]) != BlockSheetIdentity([AppearanceInputSpellings.KraidBackdrop]),
+            "the inputs a block depends on are fingerprinted with its block sheet");
 
         var callerOwned = new Dictionary<string, string>(hashes);
         Guid build = Guid.Parse("01234567-89ab-cdef-0123-456789abcdef");
@@ -55,8 +58,22 @@ internal static class RoomContentIdentityVerification
             .Contains(first, StringComparison.Ordinal), "room-art drift is explained by its domain");
         Suite(nameof(VerifyGameContentIdentityComposition), () => VerifyGameContentIdentityComposition());
         Suite(nameof(VerifyControllerInputRecording), () => VerifyControllerInputRecording());
-        Console.WriteLine("  Selected room content: six domains, CRE, canonical ordering, isolated edits, " +
+        Console.WriteLine("  Selected room content: one domain, CRE, block inputs, canonical ordering, isolated edits, " +
             "aggregate drift, immutable snapshots and recording compatibility pass without a ROM.");
+    }
+
+    /// <summary>
+    /// The content identity of a one-block sheet whose block depends on <paramref name="inputs"/>, pictured the same either way.
+    /// </summary>
+    private static string BlockSheetIdentity(AppearanceInput[] inputs)
+    {
+        RoomBlockSheet pictured = RoomBlockFixtures.Pictured(new BackgroundTile[4], new byte[64], new RgbColor[256]).Sheet;
+        var sheet = new RoomBlockSheet(default(TilesetDefinition), pictured.Sheet, new RoomBlockAppearances([[.. inputs]], [0]));
+        return new InstalledRoomArtwork(new Dictionary<TilesetDefinition, RoomBlockSheet> { [default] = sheet },
+            new Dictionary<string, RoomBackgroundImage>(), new Dictionary<TilesetDefinition, WrittenPictureSheet>(),
+            new Dictionary<TilesetDefinition, WrittenPictureSheet>(), new Dictionary<TilesetDefinition, HudPictureSheet>(),
+            new Dictionary<TilesetDefinition, MessageBoxSheet>(),
+            new Dictionary<TilesetDefinition, RoomFloorSheet>()).ContentIdentity;
     }
 
     /// <summary>Builds stock-shaped room catalogs with one optional visual edit and optional reversed insertion order.</summary>
@@ -67,95 +84,40 @@ internal static class RoomContentIdentityVerification
             using var png = new MemoryStream();
             var pixels = new byte[64];
             pixels[0] = change ? (byte)1 : (byte)0;
-            IndexedPng.Write(png, new(8, 8), pixels, [new Rgba32(0, 0, 0), new Rgba32(255, 255, 255)]);
+            IndexedPng.Write(png, new(8, 8), pixels, [new RgbaPixel(0, 0, 0), new RgbaPixel(255, 255, 255)]);
             png.Position = 0;
-            return RoomCharacterAtlas.Load(png, RoomCharacterAtlasFormat.BytesPerTile);
+            return RoomCharacterAtlasPng.Read(png, RoomCharacterAtlasFormat.BytesPerTile);
         }
-        RoomStaticPalette Palette(bool change) => RoomStaticPalette.Load(Json(new RoomStaticPaletteDocument
-        {
-            Version = RoomStaticPaletteFormat.Version,
-            Colors = Enumerable.Range(0, RoomStaticPaletteFormat.ColorCount).Select(index =>
-                new PaletteRgb5 { Red = change && index == 0 ? 1 : 0, Green = 0, Blue = 0 }).ToArray(),
-        }));
-        RoomMetatileAtlas Blocks(bool change)
-        {
-            var cell = new RoomMetatileCell
-            {
-                TileColumn = 0, TileRow = 0, Palette = 0, Priority = change, FlipX = false, FlipY = false,
-            };
-            return RoomMetatileAtlas.Load(Json(new RoomMetatileDocument
-            {
-                Version = RoomMetatileFormat.Version,
-                Blocks = [new RoomMetatileDefinition
-                {
-                    TopLeft = cell, TopRight = cell, BottomLeft = cell, BottomRight = cell,
-                }],
-            }), RoomMetatileFormat.BytesPerBlock);
-        }
-        RoomBackgroundTilemapAtlas Page(bool change) => RoomBackgroundTilemapAtlas.Load(
-            Json(new RoomBackgroundTilemapDocument
-            {
-                Version = RoomBackgroundTilemapFormat.Version,
-                Pages = [new RoomBackgroundTilemapPage
-                {
-                    Cells = Enumerable.Range(0, RoomBackgroundTilemapFormat.CellsPerPage).Select(index =>
-                        new RoomBackgroundTilemapCell
-                        {
-                            TileColumn = 0, TileRow = 0, Palette = 0,
-                            Priority = false, FlipX = change && index == 0, FlipY = false,
-                        }).ToArray(),
-                }],
-            }), RoomBackgroundTilemapFormat.BytesPerPage);
-
         RoomCharacterAtlas character = Characters(edited == GameInstallationLayout.RoomCharacterDirectoryName);
-        RoomStaticPalette palette = Palette(edited == GameInstallationLayout.RoomPaletteDirectoryName);
-        RoomMetatileAtlas blocks = Blocks(edited == GameInstallationLayout.RoomMetatileDirectoryName);
         var chars = new Dictionary<int, RoomCharacterAtlas>();
-        var colors = new Dictionary<int, RoomStaticPalette>();
-        var metatiles = new Dictionary<int, RoomMetatileAtlas>();
-        IEnumerable<int> sets = Enumerable.Range(0, RoomTilesetDefinitions.Count);
+        IEnumerable<int> sets = Enumerable.Range(0, RoomGraphicsSetCodec.Count);
         if (reverse) sets = sets.Reverse();
         foreach (int set in sets)
         {
-            var definition = RoomTilesetDefinitions.Get((byte)set);
+            var definition = RoomTilesets.Get(RoomGraphicsSetCodec.Decode(set));
             chars[definition.CharacterAddress] = character;
-            colors[definition.PaletteAddress] = palette;
-            metatiles[definition.BlockDefinitionsAddress] = blocks;
         }
-        var backgrounds = new Dictionary<int, RoomBackgroundTilemapAtlas>();
-        IEnumerable<int> pages = RoomBackgroundTilemapSources.All;
-        if (reverse) pages = pages.Reverse();
-        foreach (int page in pages)
-            backgrounds[page] = Page(edited == GameInstallationLayout.RoomBackgroundTilemapDirectoryName &&
-                page == RoomBackgroundTilemapSources.All[0]);
-        RoomBackgroundTilemapAtlas[] skies = Enumerable.Range(0, RoomSkyTilemapFormat.PageCount)
-            .Select(page => Page(edited == nameof(RoomSkyTilemapCatalog) && page == 0)).ToArray();
         bool editLayout = edited == GameInstallationLayout.RoomVisualLayoutDirectoryName;
-        var layouts = new Dictionary<int, RoomVisualLayout>
+        RoomLevelId firstLevel = new("FixtureLevelA"), secondLevel = new("FixtureLevelB");
+        var layouts = new Dictionary<RoomLevelId, RoomLevelArtwork>
         {
-            [1] = new RoomVisualLayout(1, new Extent16<RoomBlocks>(1, 2), [0, 1], [editLayout ? (ushort)2 : (ushort)0, 1]),
-            [2] = new RoomVisualLayout(2, new Extent16<RoomBlocks>(2, 1), [1, 0], [0, 1]),
+            [firstLevel] = new RoomLevelArtwork(firstLevel, new Extent16<RoomBlocks>(1, 2), [RoomBlockAppearance.Of(0), RoomBlockAppearance.Of(1)], [RoomBlockAppearance.Of(editLayout ? 2 : 0), RoomBlockAppearance.Of(1)]),
+            [secondLevel] = new RoomLevelArtwork(secondLevel, new Extent16<RoomBlocks>(2, 1), [RoomBlockAppearance.Of(1), RoomBlockAppearance.Of(0)], [RoomBlockAppearance.Of(0), RoomBlockAppearance.Of(1)]),
         };
         if (reverse) layouts = layouts.Reverse().ToDictionary(pair => pair.Key, pair => pair.Value);
         return new RoomIdentityFixture(
-            new RoomCharacterAtlasCatalog(Characters(edited == "cre-characters"), chars),
-            new RoomStaticPaletteCatalog(colors),
-            new RoomMetatileCatalog(Blocks(edited == "cre-blocks"), metatiles),
-            new RoomBackgroundTilemapCatalog(backgrounds), new RoomSkyTilemapCatalog(skies),
-            RoomVisualLayoutCatalog.FromLayoutsForVerification(layouts));
-
-        static MemoryStream Json<T>(T document) => new(JsonSerializer.SerializeToUtf8Bytes(document));
+            new RoomCharacterAtlases(Characters(edited == "cre-characters"), chars.ToDictionary(pair => SuperMetroid.Core.Rooms.RoomTilesetNative.CharacterSetAt(pair.Key), pair => pair.Value)),
+            RoomLevelArtworks.FromLayoutsForVerification(layouts));
     }
 
-    /// <summary>Six independent room presentation catalogs used to measure selected-content identity.</summary>
-    internal sealed record RoomIdentityFixture(RoomCharacterAtlasCatalog Characters,
-        RoomStaticPaletteCatalog Palettes, RoomMetatileCatalog Metatiles,
-        RoomBackgroundTilemapCatalog Backgrounds, RoomSkyTilemapCatalog Skies,
-        RoomVisualLayoutCatalog Layouts)
+    /// <summary>
+    /// Room presentation catalogs used to measure selected-content identity: the layouts a host records, and the
+    /// characters the import pipeline composes pictures from, which only fingerprint themselves (#1466).
+    /// </summary>
+    internal sealed record RoomIdentityFixture(RoomCharacterAtlases Characters, RoomLevelArtworks Layouts)
     {
         /// <summary>Per-domain hashes for the fixture's selected room artwork.</summary>
-        public IReadOnlyDictionary<string, string> Identity => RoomPresentationIdentity.Create(
-            Characters, Palettes, Metatiles, Backgrounds, Skies, Layouts);
+        public IReadOnlyDictionary<string, string> Identity => RoomPresentationIdentity.Create(Layouts);
     }
 
     /// <summary>Runs ROM-free room-art identity and aggregate compatibility checks.</summary>

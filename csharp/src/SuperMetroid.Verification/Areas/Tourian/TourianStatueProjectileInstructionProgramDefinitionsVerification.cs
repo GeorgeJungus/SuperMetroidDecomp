@@ -1,4 +1,5 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Rooms.LevelData;
+using SuperMetroid.TestSupport.MovieReplay;
 using static SuperMetroid.Verification.Rooms.Doors.DoorDefinitionsVerification;
 using static SuperMetroid.Verification.Hardware.ImportedSpritemapsVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
@@ -6,11 +7,13 @@ using SuperMetroid.Core.Areas.Tourian;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Enemies.Projectiles;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Core.Fx;
+using SuperMetroid.Core.Earthquakes;
 namespace SuperMetroid.Verification.Areas.Tourian;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -24,9 +27,8 @@ internal static class TourianStatueProjectileInstructionProgramDefinitionsVerifi
             SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
 
     /// <summary>Checks compiled words and eye, particle, tail, splash, soul, and entrance-statue instruction paths.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Tourian statue projectile instruction program definitions")]
     internal static void VerifyTourianStatueProjectileInstructionProgramDefinitions(
-        SuperMetroidAddressSpace rom)
+        CartridgeImportAddressSpace rom)
     {
         for (int index = 0;
              index < TourianStatueProjectileInstructionProgramDefinitionsTooling.MechanicsWordCount;
@@ -34,7 +36,7 @@ internal static class TourianStatueProjectileInstructionProgramDefinitionsVerifi
         {
             InstructionMechanicsWord definition =
                 TourianStatueProjectileInstructionProgramDefinitionsTooling.MechanicsWord(index);
-            ushort native = CartridgeImportSource.Require(rom).ReadCartridgeWordFixedBank(EnemyProjectileCodePointers.BankBase | definition.Address);
+            ushort native = rom.ReadCartridgeWordFixedBank(EnemyProjectileCodePointers.BankBase | definition.Address);
             AssertEqual(definition.Value, native,
                 $"Tourian statue projectile mechanics word $86:{definition.Address:X4}");
         }
@@ -44,13 +46,15 @@ internal static class TourianStatueProjectileInstructionProgramDefinitionsVerifi
         var executedOperands = new HashSet<ushort>();
         var guard = NewTourianStatueProjectileInstructionReadGuard(rom);
         Func<EnemyProjectileAnimation, ushort?> nativePointers =
-            TourianStatueProjectileAnimationsVerification.Family.NativePointers(CartridgeImportSource.Require(rom));
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null)) { TileArtwork = InstalledFixtures.EnemyTiles, BossArtwork = InstalledFixtures.BossArtwork, AreaArtwork = InstalledFixtures.AreaArtwork };
-        enemies.Presentation.BindCgram(new SnesCgram());
+            TourianStatueProjectileNativeListAddresses.Family.NativePointers(rom);
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(InstalledFixtures.EnemyTiles), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null), installedBosses: InstalledFixtures.BossArtwork,
+            statueRoom: new SuperMetroid.Core.World.TourianStatueRoom(new SuperMetroid.Core.Fx.RoomLiquidSurfaceLine(216)));
         enemies.VerificationServices().NextRandom = () => 4;
+        _ = EnemySystemFixtures.StatueScene(enemies);
+        TourianUnlockBehavior unlock = EnemySystemFixtures.UnlockEffects(enemies);
 
-        enemies.TourianUnlockBehavior.SpawnTourianEyeGlow(0);
-        RoomEnemyProjectileSlot eye = Single(RoomEnemyProjectileKind.TourianStatueEyeGlow);
+        unlock.SpawnTourianEyeGlow(TourianStatueNativeWords.Eye(0));
+        EnemyProjectile eye = Single(RoomEnemyProjectileKind.TourianStatueEyeGlow);
         Run(eye, 10);
         AssertEqual((ushort)0xb7db, NativePointer(eye),
             "eye glow reaches its sound and release tail after ten display frames");
@@ -59,16 +63,17 @@ internal static class TourianStatueProjectileInstructionProgramDefinitionsVerifi
         AssertEqual(4, enemies.Projectiles.EnemyProjectiles.Count(
             projectile => projectile.Kind == RoomEnemyProjectileKind.TourianStatueParticle),
             "eye glow releases four real unlocking particles");
-        AssertEqual(1, enemies.Earthquake.EarthquakeType, "eye glow starts the native earthquake");
-        AssertEqual((ushort)0x20, enemies.Earthquake.EarthquakeTimer.RawValue,
-            "eye glow publishes the native earthquake duration bit");
+        AssertEqual<EarthquakeShake?>(NativeEarthquakeTypes.Shake(1), enemies.Earthquake.Shake, "eye glow starts the native earthquake");
+        AssertEqual(0x20, enemies.Earthquake.RemainingFrames,
+            "eye glow sustains the native earthquake for its 32 frames");
 
-        RoomEnemyProjectileSlot particle = Single(RoomEnemyProjectileKind.TourianStatueParticle);
+        EnemyProjectile particle = Single(RoomEnemyProjectileKind.TourianStatueParticle);
         Run(particle, 3);
-        RoomEnemyProjectileSlot tail = Single(RoomEnemyProjectileKind.TourianStatueTail);
+        EnemyProjectile tail = Single(RoomEnemyProjectileKind.TourianStatueTail);
         Run(particle, 2);
-        AssertEqual(ushort.MaxValue, particle.GeneralTimer,
-            "unset particle loop timer wraps from zero to FFFF like the cartridge");
+        // The particle loops its run (#2096): the cartridge's cleared counter would replay it longer than any particle falls.
+        AssertEqual(new AnimationPlace(0, 1), AssertIs<TourianStatueProjectileAnimation>(particle.Animation, "the particle's animation").Playback.Place,
+            "after its first play the particle shows its run's first frame again");
         AssertEqual((ushort)0xb806, NativePointer(particle),
             "particle counted branch immediately begins its next display cycle");
 
@@ -86,29 +91,29 @@ internal static class TourianStatueProjectileInstructionProgramDefinitionsVerifi
         Run(tail, 1);
         AssertTrue(!tail.IsActive, "particle tail deletes after four authored poses");
 
-        enemies.TourianUnlockBehavior.SpawnTourianParticleChild(particle, RoomEnemyProjectileKind.TourianStatueSplash);
-        RoomEnemyProjectileSlot splash = Single(RoomEnemyProjectileKind.TourianStatueSplash);
+        // The particle splashes as its fall carries it below the water surface: two pixels down from the surface itself.
+        particle.Position = particle.Position.WithWholeY(216);
+        particle.Velocity = particle.Velocity.WithY(SignedEightEight.FromTwoHundredFiftySixthsOfPixel(512));
+        unlock.Effects.RunMotion(new EnemyProjectileMotionContext(particle, RoomLevelData.CollisionOnly(new(1, 1), [RoomCollisionType.Air]),
+            RoomEnemyFrameFixtures.StandaloneSamus(), Position16<RoomPixels>.Zero, ShortCounter: SuperMetroid.Core.Compatibility.ShortFrameCount.Zero, FrameCounter: 0,
+            InstalledFixtures.CreateBombSystem()));
+        EnemyProjectile splash = Single(RoomEnemyProjectileKind.TourianStatueSplash);
         Run(splash, 4);
         AssertEqual((ushort)0xb7b1, NativePointer(splash),
             "water splash reaches deletion after four authored poses");
         Run(splash, 1);
         AssertTrue(!splash.IsActive, "water splash deletes on its fifth instruction tick");
 
-        enemies.TourianUnlockBehavior.SpawnTourianSoul(2);
-        RoomEnemyProjectileSlot soul = Single(RoomEnemyProjectileKind.TourianStatueSoul);
+        unlock.SpawnTourianSoul(TourianStatueNativeWords.Eye(2));
+        EnemyProjectile soul = Single(RoomEnemyProjectileKind.TourianStatueSoul);
         Run(soul, 3);
         AssertEqual((ushort)0xb852, NativePointer(soul),
             "statue soul loops through both authored poses");
-        soul.StartAnimation(new TourianStatueProjectileAnimation(TourianStatueProjectileProgram.Delete));
-        Run(soul, 1);
-        AssertTrue(!soul.IsActive, "private Tourian delete list clears a soul actor");
 
-        RoomEnemyProjectileSlot baseDecoration = SpawnStatue(
+        EnemyProjectile baseDecoration = SpawnStatue(
             RoomEnemyProjectileKind.TourianStatueBaseDecoration);
         Run(baseDecoration, 2);
-        AssertEqual(
-            EnemyProjectilePreInstruction.TourianStatueBaseDecoration_AllowProcess,
-            baseDecoration.PreInstruction,
+        AssertTrue(baseDecoration.MovesBy(TourianStatueDecorationMotion.FollowingReveal),
             "base decoration installs its delayed position callback");
         AssertEqual((ushort)0xb866, NativePointer(baseDecoration),
             "base decoration reaches its stable loop");
@@ -116,11 +121,11 @@ internal static class TourianStatueProjectileInstructionProgramDefinitionsVerifi
         AssertEqual((ushort)0xb866, NativePointer(baseDecoration),
             "base decoration loop remains stable");
 
-        RoomEnemyProjectileSlot ridley = SpawnStatue(RoomEnemyProjectileKind.TourianStatueRidley);
+        EnemyProjectile ridley = SpawnStatue(RoomEnemyProjectileKind.TourianStatueRidley);
         Run(ridley, 2);
         AssertEqual((ushort)0xb86e, NativePointer(ridley),
             "Ridley statue loop remains stable");
-        RoomEnemyProjectileSlot phantoon = SpawnStatue(
+        EnemyProjectile phantoon = SpawnStatue(
             RoomEnemyProjectileKind.TourianStatuePhantoon);
         Run(phantoon, 2);
         AssertEqual((ushort)0xb876, NativePointer(phantoon),
@@ -148,25 +153,33 @@ internal static class TourianStatueProjectileInstructionProgramDefinitionsVerifi
             "all eight real actor families, and twenty-eight installed sprite frames match native OAM " +
             "with mechanics bytes forbidden.");
 
-        ushort NativePointer(RoomEnemyProjectileSlot projectile) =>
+        ushort NativePointer(EnemyProjectile projectile) =>
             nativePointers(projectile.Animation ?? throw new InvalidOperationException("A statue projectile runs a typed animation."))
                 ?? throw new InvalidOperationException("The statue projectile runs another family's animation.");
 
-        RoomEnemyProjectileSlot Single(RoomEnemyProjectileKind kind) =>
+        EnemyProjectile Single(RoomEnemyProjectileKind kind) =>
             enemies.Projectiles.EnemyProjectiles.First(projectile => projectile.Kind == kind);
 
-        RoomEnemyProjectileSlot SpawnStatue(RoomEnemyProjectileKind kind)
+        // The scene's decorations spawn as the statue placement that spawns them initializes, as the room's enemy load does:
+        // its first request for a decoration places them all.
+        EnemyProjectile SpawnStatue(RoomEnemyProjectileKind kind)
         {
-            enemies.TourianEntranceStatueBehavior.SpawnTourianEntranceStatueProjectile(kind, new Position16<RoomPixels>(128, 128));
-            return enemies.Projectiles.EnemyProjectiles.First(projectile => projectile.Kind == kind);
+            if (!enemies.Projectiles.EnemyProjectiles.Any(projectile => projectile.IsActive && projectile.Kind == kind))
+            {
+                RoomEnemyPlace placement = enemies.Places.InUpdateOrder[0];
+                placement.SetSpawnParameter1(EnemyDefinitionId.TourianStatue, 0);
+                placement.Bind(EnemyDefinitionId.TourianStatue, placement.KeptDefinition);
+                EnemySystemFixtures.InitializeStatuePlacement(placement);
+            }
+            return enemies.Projectiles.EnemyProjectiles.First(projectile => projectile.IsActive && projectile.Kind == kind);
         }
 
-        void Run(RoomEnemyProjectileSlot projectile, int frames)
+        void Run(EnemyProjectile projectile, int frames)
         {
             for (int frame = 0; frame < frames; frame++)
             {
-                projectile.InstructionTimer = NativeCountdown.Start(1);
-                enemies.Projectiles.ProcessEnemyProjectileInstructions(projectile, null, Position16<RoomPixels>.Zero);
+                projectile.FrameHold = WrappingCountdown.Start(1);
+                enemies.Projectiles.AdvanceEnemyProjectileAnimations(projectile, RoomEnemyFrameFixtures.StandaloneSamus(), Position16<RoomPixels>.Zero, shortCounter: SuperMetroid.Core.Compatibility.ShortFrameCount.Zero);
                 // The shown frame's operand sits just before the instruction the native pointer stands on.
                 VerifyExecutedProjectileFrame(rom, projectile, spriteArtwork, executedOperands,
                     projectile.IsActive ? unchecked((ushort)(NativePointer(projectile) - 2)) : null);

@@ -1,6 +1,5 @@
 using SuperMetroid.Core.Spatial;
 using System.Runtime.ExceptionServices;
-using SuperMetroid.Core.Rendering;
 using SuperMetroid.Rendering.Direct3D11.Device;
 using SuperMetroid.Rendering.Direct3D11.Presentation;
 using SuperMetroid.Rendering.Direct3D11.Telemetry;
@@ -13,9 +12,9 @@ namespace SuperMetroid.Rendering.Direct3D11.Frames;
 public sealed class D3D11RenderWorker
 {
     /// <summary>Retains only the latest unpublished immutable visual packet.</summary>
-    internal readonly LatestRenderFrameMailbox mailbox;
+    private readonly LatestRenderFrameMailbox mailbox;
     /// <summary>Prevents old-generation presents from crossing a simulation reset.</summary>
-    internal readonly RenderPresentationGate gate;
+    private readonly RenderPresentationGate gate;
     /// <summary>Wakes the owner for new frames, resize, or shutdown.</summary>
     private readonly AutoResetEvent wake = new(false);
     /// <summary>Serializes publication, resize requests, and worker shutdown.</summary>
@@ -33,21 +32,21 @@ public sealed class D3D11RenderWorker
     /// <summary>Counts successful DXGI presents across device recreations.</summary>
     internal long presented;
     /// <summary>Counts presentation attempts rejected by window occlusion.</summary>
-    internal long occluded;
+    private long occluded;
     /// <summary>Counts packets rejected because a load/reset generation advanced.</summary>
     internal long stale;
     /// <summary>Most recent packet sequence submitted for drawing.</summary>
-    internal long lastConsumedSequence;
+    private long lastConsumedSequence;
     /// <summary>Counts redraws using a retained packet after resize or occlusion.</summary>
-    internal long retainedRedraws;
+    private long retainedRedraws;
     /// <summary>Packs the last drawn width and height into one atomically published word.</summary>
-    internal long lastDrawnSize;
+    private long lastDrawnSize;
     /// <summary>Records whether a zero-sized client surface has suspended presentation.</summary>
-    internal bool surfaceSuspended;
+    private bool surfaceSuspended;
     /// <summary>Counts successful GPU resource recreation after device loss.</summary>
     private long deviceRecoveries;
     /// <summary>Latest device-loss details captured before resource teardown.</summary>
-    internal D3D11DeviceLossDiagnostic? lastDeviceLoss;
+    private D3D11DeviceLossDiagnostic? lastDeviceLoss;
     /// <summary>CPU time spent submitting frame composition.</summary>
     private readonly RenderTimingWindow cpuCompositionTiming;
     /// <summary>CPU time spent in display setup and Present.</summary>
@@ -110,7 +109,7 @@ public sealed class D3D11RenderWorker
         : this(window, clientSize, generation, kind, null, timingCapacity) { }
 
     /// <summary>Starts the render owner with an optional pre-render verification hook.</summary>
-    internal D3D11RenderWorker(nint window, Extent16<DisplayPixels> clientSize, long generation, D3D11DeviceKind kind,
+    private D3D11RenderWorker(nint window, Extent16<DisplayPixels> clientSize, long generation, D3D11DeviceKind kind,
         Action? beforeRenderForVerification, int timingCapacity = RenderTelemetryLimits.DefaultHistoryCapacity)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(timingCapacity);
@@ -127,11 +126,11 @@ public sealed class D3D11RenderWorker
         thread.Start();
     }
 
-    /// <summary>Publishes one complete immutable display packet and wakes the GPU owner without waiting for rendering; a newer pending packet replaces the old visual packet instead of creating a backlog.</summary>
+    /// <summary>Publishes one complete immutable display frame and wakes the GPU owner without waiting for rendering; a newer pending frame replaces the old one instead of creating a backlog.</summary>
     /// <param name="frame">Current-generation frame with a strictly increasing sequence, including across load/reset generations; simulation data remains outside the mailbox.</param>
     /// <exception cref="ArgumentNullException"><paramref name="frame"/> is null.</exception>
     /// <exception cref="InvalidOperationException">The worker is stopping, the generation differs, or the sequence does not increase; stored worker failures are also rethrown.</exception>
-    public void Publish(RenderFrameSnapshot frame)
+    public void Publish(RenderFrame frame)
     {
         lock (lifecycle)
         {
@@ -198,7 +197,7 @@ public sealed class D3D11RenderWorker
     {
         try
         {
-            RenderFrameSnapshot? retained = null;
+            RenderFrame? retained = null;
             bool suspended = false;
             int consecutiveLosses = 0;
             while (true)
@@ -236,7 +235,7 @@ public sealed class D3D11RenderWorker
 
     /// <summary>Creates one device generation and consumes mailbox frames until shutdown or device loss.</summary>
     private void RunDevice(nint window, ref Extent16<DisplayPixels> clientSize, D3D11DeviceKind kind,
-        ref RenderFrameSnapshot? retained, ref bool suspended, ref int consecutiveLosses)
+        ref RenderFrame? retained, ref bool suspended, ref int consecutiveLosses)
     {
             using var device = new D3D11RenderDevice(kind);
             try
@@ -298,11 +297,11 @@ public sealed class D3D11RenderWorker
                         if (!timed) Interlocked.Increment(ref skippedGpuTimingSamples);
                         long submissionStarted = System.Diagnostics.Stopwatch.GetTimestamp();
                         var uploadBefore = renderer.UploadStatistics;
-                        renderer.Render(packet);
+                        renderer.Render(packet.Display);
                         cpuCompositionTiming.Record(System.Diagnostics.Stopwatch.GetElapsedTime(submissionStarted).TotalMilliseconds);
                         if (timed) gpuTimer.MarkCompositionFinished();
                         long presentationStarted = System.Diagnostics.Stopwatch.GetTimestamp();
-                        var presentationResult = presenter.Present(renderer, packet.Identity, gate, timed ? gpuTimer : null);
+                        var presentationResult = presenter.Present(renderer, packet, gate, timed ? gpuTimer : null);
                         cpuPresentationTiming.Record(System.Diagnostics.Stopwatch.GetElapsedTime(presentationStarted).TotalMilliseconds);
                         var uploadAfter = renderer.UploadStatistics;
                         cpuUploadTiming.Record(uploadAfter.CpuMilliseconds - uploadBefore.CpuMilliseconds);

@@ -1,17 +1,12 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.FallingSparks.Artwork;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Projectiles;
 
 namespace SuperMetroid.Core.Enemies.FallingSparks;
 
 /// <summary>Falling spark's typed animation.</summary>
-internal sealed class FallingSparkAnimation(FallingSparkProgram program)
-    : EnemyProjectileProgramAnimation<FallingSparkProgram, FallingSparkFrame, EnemyProjectileCommonCue>(program)
+internal sealed class FallingSparkAnimation(FallingSparkSegment segment)
+    : EnemyProjectileFrameAnimation<FallingSparkSegment, EnemyProjectileCommonCue>(segment, FallingSparkAnimations.StartingAt[segment], EnemyProjectileCueRunners.Common<FallingSparkSegment>())
 {
     /// <inheritdoc/>
-    private protected override AnimationProgramSet<FallingSparkProgram, FallingSparkFrame, EnemyProjectileCommonCue> Programs => FallingSparkAnimations.Programs;
-
-    /// <inheritdoc/>
-    private protected override EnemyProjectileFrameId Present(FallingSparkFrame frame) =>
-        FallingSparkFrameDefinitions.ShownProjectileFrames[frame];
+    private protected override AnimationSegments<FallingSparkSegment, EnemyProjectileFrameId, EnemyProjectileCommonCue> Segments => FallingSparkAnimations.Segments;
 }

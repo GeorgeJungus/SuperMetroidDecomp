@@ -1,55 +1,49 @@
-﻿namespace SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Fx;
+using SuperMetroid.Core.Progression;
+
+namespace SuperMetroid.Core.Enemies;
 
 /// <summary>
-/// Room-wide enemy publications read by the runtime: kill count, boss identity, Japanese text, Fireflea
-/// darkness, the enemy door-transition flag.
+/// Room-wide enemy publications read by the runtime: kill count, boss identity, Japanese text and Fireflea
+/// darkness.
 /// </summary>
 internal sealed class EnemyRoomStatus
 {
     /// <summary>Binds the room's status to the session that holds the language flag.</summary>
-    /// <param name="session">The enemy words that outlive each room.</param>
+    /// <param name="session">The enemy state that outlives each room.</param>
     internal EnemyRoomStatus(EnemySession session) => _session = Ensure.NotNull(session);
 
-    /// <summary>The enemy words that outlive each room.</summary>
+    /// <summary>The enemy state that outlives each room.</summary>
     private readonly EnemySession _session;
 
     /// <summary>
-    /// WRAM $0797, door_transition_flag_enemies. Ridley's shared A35B wait
-    /// remains active while destination enemy visuals run during the room fade.
-    /// This is distinct from the elevator/Zebetite gate at $0795.
+    /// The room's kill count, zero or more: reset as the room loads and raised by each kill <see cref="RecordKill"/>
+    /// records, so it counts kills rather than the enemies left or defeated. Its readers compare it with the room's kill
+    /// quota on every room-object update; once it meets the quota the grey door has opened and the cleared event is set for
+    /// good.
     /// </summary>
-    public bool EnemyDoorTransitionActive { get; set; }
+    public int EnemiesKilled { get; private set => field = Ensure.AtLeastZero(value); }
     /// <summary>
-    /// The room's kill count, 0 through 65535: reset at load and incremented by death paths through
-    /// <see cref="RecordKill"/>; it counts their publications rather than enumerating remaining or uniquely defeated
-    /// slots. The count returns to zero after 65535, as the cartridge's does.
+    /// The boss of the loaded encounter, or null: reset on room load and published by a boss definition in the
+    /// population or by boss initialization. Not an area boss-defeated flag.
     /// </summary>
-    public int EnemiesKilled { get; internal set => field = Ensure.BetweenInclusive(0, KillCountPeriod - 1, value); }
-
-    /// <summary>How many kills the count records before it returns to zero.</summary>
-    private const int KillCountPeriod = 65536;
+    public AreaBoss? Boss { get; internal set; }
     /// <summary>
-    /// Native BossID ($179C) for the loaded encounter, 0 through 65535: reset to zero on room load and published by
-    /// nonzero definition IDs or boss initialization; only compared for equality. Not an area boss-defeated flag.
+    /// The darkness the Firefleas killed in the room bring (#2367, #2432): none as the room loads, one step deeper for each
+    /// Fireflea death <see cref="RecordFirefleaDeath"/> records.
     /// </summary>
-    public int BossId { get; internal set; }
-    /// <summary>
-    /// Fireflea darkness progression, 0 through <see cref="MaximumFirefleaDarknessLevel"/>: reset on room load and
-    /// advanced by two per Fireflea death, where the advance rejects the step to 14. No producer wraps it, so the
-    /// setter rejects any value outside that range.
-    /// </summary>
-    public int FirefleaDarknessLevel { get; internal set => field = Ensure.BetweenInclusive(0, MaximumFirefleaDarknessLevel, value); }
+    public FirefleaDarkness FirefleaDarkness { get; internal set; }
 
-    /// <summary>The darkest level a Fireflea death can reach; the next step to 14 is rejected.</summary>
-    public const int MaximumFirefleaDarknessLevel = 12;
+    /// <summary>Counts one more enemy death in the room's kill count.</summary>
+    internal void RecordKill() => EnemiesKilled++;
 
-    /// <summary>Counts one more enemy death in the room's kill count, which wraps from 65535 to zero.</summary>
-    internal void RecordKill() => EnemiesKilled = (EnemiesKilled + 1) % KillCountPeriod;
+    /// <summary>Deepens the room's Fireflea darkness by one more Fireflea death (<see cref="FirefleaDarkness.Deeper"/>).</summary>
+    internal void RecordFirefleaDeath() => FirefleaDarkness = FirefleaDarkness.Deeper;
 
-    /// <summary>Language flag sampled by $A6:C0D9 when the warning-text phase begins and by Mother Brain's alternate escape-text selection.</summary>
-    public bool JapaneseText
+    /// <summary>Text language sampled when the Ceres warning-text phase begins and by Mother Brain's alternate escape-text selection.</summary>
+    public TextLanguage Language
     {
-        get => _session.JapaneseText;
-        set => _session.JapaneseText = value;
+        get => _session.Language;
+        set => _session.Language = value;
     }
 }

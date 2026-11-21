@@ -1,337 +1,272 @@
-﻿using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Boulder.Artwork;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Enemies.Boulder;
 
-/// <summary>The Boulder species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>The Boulder species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class BoulderBehavior : IEnemySpecies, IEnemyEntityFactory
+internal sealed class BoulderBehavior : IEnemySpecies, IEnemySpawnFactory<BoulderSpawnSettings>
 {
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Boulder];
 
     /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new BoulderEntity(this, slot, common);
+    public EnemyOccupant Create(RoomEnemyOccupant occupant, BoulderSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) => EnemyOccupant.Running(new BoulderEntity(this, occupant, place, common, settings));
 
     /// <summary>Moves the actor through room collision during fall and roll phases.</summary>
     private readonly EnemyTerrain _terrain;
     /// <summary>Creates the dust explosion when a rolling or brittle boulder breaks.</summary>
     private readonly EnemyProjectileEngine _projectiles;
 
+    /// <summary>Receives the species' sound requests, each queued as the species makes it.</summary>
+    private readonly EnemyAudioQueue _audio;
+
     /// <summary>Connects terrain collision and the shared projectile engine for Boulder AI.</summary>
-    internal BoulderBehavior(EnemyTerrain terrain, EnemyProjectileEngine projectiles)
+    internal BoulderBehavior(EnemyTerrain terrain, EnemyProjectileEngine projectiles, EnemyAudioQueue audio)
     {
+        _audio = audio;
         _terrain = terrain;
         _projectiles = projectiles;
     }
 
-    /// <summary>Room-graphics dust animation selected by terminal impacts.</summary>
-    private const MiscDustAnimation BoulderDustAnimationIndex = MiscDustAnimation.RockParticles;
-
-    /// <summary>The library-two sound queued when a falling or rolling boulder hits terrain.</summary>
-    private static readonly SoundEffectId BoulderImpactSound =
-        SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, EnemySoundEffectDefinitions.BoulderImpactSound);
-
-    /// <summary>The library-two sound that replaces the impact sound when the boulder breaks into dust.</summary>
-    private static readonly SoundEffectId BoulderBreakSound =
-        SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, EnemySoundEffectDefinitions.BoulderBreakSound);
-
-    /// <summary>Bounce-clock value the first rebound starts from: quadratic-speed record 32.</summary>
-    private const int FirstReboundBounceSpeed = 8192;
-
-    /// <summary>Change in the bounce clock per falling or rebounding update: one quadratic-speed record.</summary>
-    private const int BounceSpeedStep = 256;
-
-    /// <summary>Largest clock the initial fall, and the travel clock while bouncing, reach: quadratic-speed record 80.</summary>
-    private const int MaximumBouncingSpeed = 20480;
-
-    /// <summary>Change in the travel clock per bouncing update, an eighth of a record.</summary>
-    private const int BouncingTravelSpeedStep = 32;
-
-    /// <summary>Change in the travel clock per rolling update, a quarter of a record.</summary>
-    private const int RollingTravelSpeedStep = 64;
-
-    /// <summary>Largest travel clock while rolling: quadratic-speed record 64.</summary>
-    private const int MaximumRollingTravelSpeed = 16384;
-
-    /// <summary>Most recent library-two sound emitted by a landing or terminal impact.</summary>
-    public SoundEffectId? LastBoulderSoundEffect { get; private set; }
-
-    /// <summary>Interprets both spawn parameters as direction, trigger windows, vertical compensation, and initial height; a zero offset starts rolling without bounces.</summary>
-    internal static void InitializeBoulder(RoomEnemySlot slot)
+    /// <summary>Reads the spawn settings as direction, trigger windows and how it starts.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static BoulderEnemyState InitializeBoulder(BoulderSpawnSettings settings, RoomEnemyPlace place)
     {
-        var state = new BoulderEnemyState();
-        slot.SetSpeciesState(state, state.ClearWithRecord);
+        var state = new BoulderEnemyState(BoulderAction.WaitingForSamus);
 
-        state.BounceSpeedAccumulator = 0;
-        state.TravelSpeedAccumulator = 0;
-        state.BounceCounter = NativeCountdown.Start(2);
-        state.Function = BoulderAiFunction.WaitingForSamus;
-        state.InitialPosition = slot.Position.Whole;
-        state.PreviousY = slot.Position.Y;
-
-        byte initialYOffset = SnesLittleEndian.HighByte(slot.Spawn.Population.Parameter2);
-        if (initialYOffset == 0)
+        state.RestingY = place.Position.Whole.Y;
+        state.PreviousY = place.Position.Y;
+        int initialYOffset;
+        switch (settings.Start)
         {
-            // A zero high byte is not “no offset.” Native substitutes one pixel and sets
-            // var07 so the trigger jumps directly to rolling instead of the bounce chain.
-            initialYOffset = 1;
-            state.StartsRollingWithoutBounce = true;
+            case BoulderStart.FallsFrom fall:
+                initialYOffset = fall.Drop;
+                break;
+            case BoulderStart.RollsAtOnce:
+                // A Boulder that rolls at once still hangs a pixel above its resting place, and its trigger starts it
+                // rolling instead of falling.
+                initialYOffset = BoulderMotionDefinitions.RollingStartLift;
+                break;
+            default:
+                throw new InvalidOperationException($"Undefined {nameof(BoulderStart)} {settings.Start}.");
         }
-        slot.Position = slot.Position.WithWholeY(unchecked((ushort)(state.InitialPosition.Y - initialYOffset)));
+        place.Position = place.Position.WithWholeY(state.RestingY - initialYOffset);
 
-        state.HorizontalTriggerLimit = unchecked((short)-(byte)slot.Spawn.Population.Parameter2);
-
-        // The population record's initialization parameter was copied to current_instruction
-        // before init AI ran. Boulder consumes only its low byte as the strict Samus-Y
-        // trigger threshold, then starts the real rolling animation in its place.
-        state.VerticalTriggerLimit = unchecked((byte)slot.CurrentInstruction);
-        state.DirectionSelector = SnesLittleEndian.HighByte(slot.Spawn.Population.Parameter1);
-        if (state.DirectionSelector == 0)
+        switch (settings.Roll)
         {
-            state.HorizontalTriggerLimit = unchecked((short)-state.HorizontalTriggerLimit);
-            state.Program = AnimationProgramCursor<BoulderProgram>.Start(BoulderProgram.Right);
+            case HorizontalDirection.Right:
+                state.Playback = new(BoulderAnimations.StartingWith(BoulderSegment.Right), AnimationPlace.StartOfAnimation);
+                break;
+            case HorizontalDirection.Left:
+                state.Playback = new(BoulderAnimations.StartingWith(BoulderSegment.Left), AnimationPlace.StartOfAnimation);
+                break;
+            default:
+                throw new InvalidOperationException($"Undefined {nameof(HorizontalDirection)} {settings.Roll}.");
         }
-        else
-        {
-            state.Program = AnimationProgramCursor<BoulderProgram>.Start(BoulderProgram.Left);
-        }
-
-        state.VerticalCompensation = new Offset16<RoomPixels>(0, (byte)slot.Spawn.Population.Parameter1 == 0 ? (short)2 : (short)5);
+        state.VerticalCompensation = BoulderMotionDefinitions.RollingGroundReach;
+        return state;
     }
 
-    /// <summary>Dispatches wait, fall, rebound, roll, and inert phases with required Samus and terrain state.</summary>
-    private void RunBoulderMain(RoomEnemySlot slot, BoulderEnemyState state, SamusState? samus, RoomLevelData? level)
+    /// <summary>Runs the wait, fall, rebound, roll or inert phase with required Samus and terrain state.</summary>
+    private void RunBoulderMain(BoulderSpawnSettings boulderSpawnSettings, RoomEnemyPlace place, BoulderEnemyState state, SamusState samus, RoomLevelData level)
     {
-        if (samus is null)
-            throw new InvalidOperationException("Boulder AI requires the active Samus actor.");
-        if (level is null)
-            throw new InvalidOperationException("Boulder AI requires active room collision data.");
-
-        switch (state.Function)
+        switch (state.Action)
         {
-            case BoulderAiFunction.WaitingForSamus:
-                RunBoulderWaiting(slot, state, samus);
+            case BoulderAction.WaitingForSamus:
+                RunBoulderWaiting(boulderSpawnSettings, place, state, samus);
                 break;
-            case BoulderAiFunction.InitialFall:
-                RunBoulderInitialFall(slot, state);
+            case BoulderAction.InitialFall:
+                RunBoulderInitialFall(place, state);
                 break;
-            case BoulderAiFunction.Rebound:
-                RunBoulderRebound(slot, state);
+            case BoulderAction.Rebound:
+                RunBoulderRebound(boulderSpawnSettings, place, state);
                 break;
-            case BoulderAiFunction.Falling:
-                RunBoulderFalling(slot, state, level);
+            case BoulderAction.Falling:
+                RunBoulderFalling(boulderSpawnSettings, place, state, level);
                 break;
-            case BoulderAiFunction.Rolling:
-                RunBoulderRolling(slot, state, level);
+            case BoulderAction.Rolling:
+                RunBoulderRolling(boulderSpawnSettings, place, state, level);
                 break;
-            case BoulderAiFunction.Inert:
+            case BoulderAction.Inert:
                 break;
             default:
                 throw new InvalidDataException(
-                    $"Boulder function {state.Function?.ToString() ?? "none"} is not translated.");
+                    $"Boulder has no behaviour for action {state.Action}.");
         }
-    }
-
-    /// <summary>Starts the bounce chain or direct roll only when Samus enters the direction-specific X window below the boulder.</summary>
-    private static void RunBoulderWaiting(RoomEnemySlot slot, BoulderEnemyState state, SamusState samus)
-    {
-        short deltaY = unchecked((short)(samus.Position.Y.Whole - slot.Position.Y.Whole));
-        if (deltaY < 0 || unchecked((short)(deltaY - state.VerticalTriggerLimit)) >= 0)
-            return;
-
-        short deltaX = unchecked((short)(samus.Position.X.Whole - slot.Position.X.Whole));
-        bool enteredHorizontalWindow = state.DirectionSelector != 0
-            ? deltaX < 0 && unchecked((short)(deltaX - state.HorizontalTriggerLimit)) >= 0
-            : deltaX >= 0 && unchecked((short)(deltaX - state.HorizontalTriggerLimit)) < 0;
-        if (!enteredHorizontalWindow)
-            return;
-
-        state.Function = state.StartsRollingWithoutBounce
-            ? BoulderAiFunction.Rolling
-            : BoulderAiFunction.InitialFall;
-    }
-
-    /// <summary>Accelerates down toward the recorded spawn height, then clamps and starts the first rebound.</summary>
-    private static void RunBoulderInitialFall(RoomEnemySlot slot, BoulderEnemyState state)
-    {
-        AddBoulderVerticalVelocity(slot, state.BounceSpeedAccumulator, direction: VerticalDirection.Down);
-        if (unchecked((short)(slot.Position.Y.Whole - state.InitialPosition.Y)) < 0)
-        {
-            state.BounceSpeedAccumulator = AddAndCap(
-                state.BounceSpeedAccumulator,
-                BounceSpeedStep,
-                MaximumBouncingSpeed);
-            return;
-        }
-
-        slot.Position = slot.Position.WithWholeY(state.InitialPosition.Y);
-        state.Function = BoulderAiFunction.Rebound;
-        state.BounceSpeedAccumulator = FirstReboundBounceSpeed;
-    }
-
-    /// <summary>Applies upward quadratic motion while reducing bounce speed, adding sideways travel, then returns to falling.</summary>
-    private static void RunBoulderRebound(RoomEnemySlot slot, BoulderEnemyState state)
-    {
-        AddBoulderVerticalVelocity(slot, state.BounceSpeedAccumulator, direction: VerticalDirection.Up);
-
-        // The cartridge subtracts one record and branches on the sign of the result, storing zero in place of a
-        // result below zero, so the clock never keeps a value below zero past this update.
-        int slowed = state.BounceSpeedAccumulator - BounceSpeedStep;
-        if (slowed < 0)
-        {
-            state.BounceSpeedAccumulator = 0;
-            state.Function = BoulderAiFunction.Falling;
-            return;
-        }
-        state.BounceSpeedAccumulator = slowed;
-
-        AddBoulderHorizontalVelocity(slot, state);
-        state.TravelSpeedAccumulator = AddAndCap(
-            state.TravelSpeedAccumulator,
-            BouncingTravelSpeedStep,
-            MaximumBouncingSpeed);
-    }
-
-    /// <summary>Accelerates through terrain contact; ordinary impacts consume bounce indexes while selector two breaks immediately.</summary>
-    internal void RunBoulderFalling(RoomEnemySlot slot, BoulderEnemyState state, RoomLevelData level)
-    {
-        int verticalDisplacement = EnemyMath.ReadQuadraticEnemySpeed(
-            unchecked((byte)(SnesEightEight.WholeOf(state.BounceSpeedAccumulator))),
-            negative: false);
-        if (_terrain.MoveEnemyVertically(level, slot, verticalDisplacement))
-        {
-            LastBoulderSoundEffect = BoulderImpactSound;
-            if (state.DirectionSelector == 2)
-            {
-                slot.Properties = slot.Properties.With(EnemyProperties.Deleted);
-                _projectiles.SpawnRoomGraphicsDustExplosion(
-                    slot.Position.Whole,
-                    BoulderDustAnimationIndex);
-                LastBoulderSoundEffect = BoulderBreakSound;
-                return;
-            }
-
-            state.Function = BoulderAiFunction.Rebound;
-
-            // The third impact still installs the leading zero sample before the counter
-            // underflows. Preserve that write even though this impact enters rolling.
-            state.BounceSpeedAccumulator = BoulderBounceDefinitions.SpeedIndex(state.BounceCounter.RawValue);
-            state.BounceCounter = state.BounceCounter.Decrement().Remaining;
-            if (state.BounceCounter.IsNegative)
-            {
-                state.PreviousY = slot.Position.Y;
-                state.Function = BoulderAiFunction.Rolling;
-            }
-            return;
-        }
-
-        // The falling clock is not capped: its next read selects the following quadratic record, and the table
-        // rejects record 95 before the clock could approach the word limit.
-        state.BounceSpeedAccumulator += BounceSpeedStep;
-        AddBoulderHorizontalVelocity(slot, state);
-        state.TravelSpeedAccumulator = AddAndCap(
-            state.TravelSpeedAccumulator,
-            BouncingTravelSpeedStep,
-            MaximumBouncingSpeed);
-    }
-
-    /// <summary>Tracks the floor with vertical compensation and advances horizontally until a wall hides/deletes the actor and spawns dust.</summary>
-    private void RunBoulderRolling(RoomEnemySlot slot, BoulderEnemyState state, RoomLevelData level)
-    {
-        int verticalDisplacement = unchecked(
-            EnemyMath.ReadQuadraticEnemySpeed(
-                unchecked((byte)(SnesEightEight.WholeOf(state.TravelSpeedAccumulator))),
-                negative: false) +
-            SnesSixteenSixteen.FromWhole(state.VerticalCompensation.Y));
-        _terrain.MoveEnemyVertically(level, slot, verticalDisplacement);
-        slot.Position = slot.Position.WithWhole(slot.Position.Whole - state.VerticalCompensation);
-
-        int horizontalDisplacement = ReadBoulderHorizontalDisplacement(state);
-        if (_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, slot, horizontalDisplacement))
-        {
-            // Native ORA #$0300 both hides and deletes the record. The inert function is
-            // still written before DetermineWhichEnemiesToProcess clears it next frame.
-            slot.Properties = slot.Properties.With(
-                EnemyProperties.Invisible | EnemyProperties.Deleted);
-            state.Function = BoulderAiFunction.Inert;
-            LastBoulderSoundEffect = BoulderImpactSound;
-            _projectiles.SpawnRoomGraphicsDustExplosion(
-                slot.Position.Whole,
-                BoulderDustAnimationIndex);
-            LastBoulderSoundEffect = BoulderBreakSound;
-        }
-        else
-        {
-            state.TravelSpeedAccumulator = AddAndCap(
-                state.TravelSpeedAccumulator,
-                RollingTravelSpeedStep,
-                MaximumRollingTravelSpeed);
-            if (slot.Position.Y == state.PreviousY)
-                state.VerticalCompensation = Offset16<RoomPixels>.Zero;
-        }
-
-        state.PreviousY = slot.Position.Y;
-    }
-
-    /// <summary>Adds the signed quadratic travel displacement to the actor's wrapped 16.16 X position.</summary>
-    private static void AddBoulderHorizontalVelocity(RoomEnemySlot slot, BoulderEnemyState state)
-    {
-        int displacement = ReadBoulderHorizontalDisplacement(state);
-        uint position = slot.Position.X.RawValue;
-        position = unchecked(position + (uint)displacement);
-        slot.Position = slot.Position.WithX(SnesFixedPosition.FromRaw(unchecked(position)));
-    }
-
-    /// <summary>Reads the quadratic speed sample and signs it according to the spawn direction selector.</summary>
-    private static int ReadBoulderHorizontalDisplacement(BoulderEnemyState state) =>
-        EnemyMath.ReadQuadraticEnemySpeed(
-            unchecked((byte)(SnesEightEight.WholeOf(state.TravelSpeedAccumulator))),
-            negative: state.DirectionSelector != 0);
-
-    /// <summary>Adds or subtracts a quadratic table sample from the actor's wrapped 16.16 Y position.</summary>
-    private static void AddBoulderVerticalVelocity(RoomEnemySlot slot, int accumulator, VerticalDirection direction)
-    {
-        int displacement = EnemyMath.ReadQuadraticEnemySpeed(
-            unchecked((byte)(SnesEightEight.WholeOf(accumulator))),
-            direction == VerticalDirection.Up);
-        uint position = slot.Position.Y.RawValue;
-        position = unchecked(position + (uint)displacement);
-        slot.Position = slot.Position.WithY(SnesFixedPosition.FromRaw(unchecked(position)));
     }
 
     /// <summary>
-    /// Advances an acceleration clock and caps it. The cartridge compares the sum with the cap by the sign of their
-    /// word difference; both stay within 0 through 24576 here, so that is the ordinary comparison.
+    /// Starts the bounce chain or direct roll only when Samus stands nearer below the boulder than its spawn settings'
+    /// trigger height and within their reach toward its roll (#2432): up to the reach to the left of one that rolls left,
+    /// nearer than the reach to the right of one that rolls right. One that rolls at once, which hangs a pixel above its
+    /// resting place, bypasses the falling and bounce sequence.
     /// </summary>
-    private static int AddAndCap(int value, int increment, int maximum) => Math.Min(value + increment, maximum);
+    private static void RunBoulderWaiting(BoulderSpawnSettings settings, RoomEnemyPlace place, BoulderEnemyState state, SamusState samus)
+    {
+        int deltaY = samus.Position.Y.Whole - place.Position.Y.Whole;
+        if (deltaY < 0 || deltaY >= settings.TriggerHeight)
+            return;
+
+        int deltaX = samus.Position.X.Whole - place.Position.X.Whole;
+        bool enteredHorizontalWindow = settings.Roll == HorizontalDirection.Left
+            ? deltaX < 0 && -deltaX <= settings.TriggerReach
+            : deltaX >= 0 && deltaX < settings.TriggerReach;
+        if (!enteredHorizontalWindow)
+            return;
+
+        state.Action = settings.Start is BoulderStart.RollsAtOnce
+            ? BoulderAction.Rolling
+            : BoulderAction.InitialFall;
+    }
+
+    /// <summary>Accelerates down toward the recorded spawn height, then clamps and starts the first rebound.</summary>
+    private static void RunBoulderInitialFall(RoomEnemyPlace place, BoulderEnemyState state)
+    {
+        AddBoulderVerticalVelocity(place, state.BounceCurvePlace, direction: VerticalDirection.Down);
+        if (place.Position.Y.Whole < state.RestingY)
+        {
+            state.BounceCurvePlace = AddAndCap(
+                state.BounceCurvePlace,
+                BoulderMotionDefinitions.BounceSpeedStep,
+                BoulderMotionDefinitions.MaximumBouncingSpeed);
+            return;
+        }
+
+        place.Position = place.Position.WithWholeY(state.RestingY);
+        state.Action = BoulderAction.Rebound;
+        state.BounceCurvePlace = BoulderMotionDefinitions.FirstReboundBounceSpeed;
+    }
+
+    /// <summary>Applies upward quadratic motion while reducing bounce speed, adding sideways travel, then returns to falling.</summary>
+    private static void RunBoulderRebound(BoulderSpawnSettings boulderSpawnSettings, RoomEnemyPlace place, BoulderEnemyState state)
+    {
+        AddBoulderVerticalVelocity(place, state.BounceCurvePlace, direction: VerticalDirection.Up);
+
+        // Slowing the rebound by one mark past the curve's start ends it: the boulder falls from the curve's start.
+        QuadraticSpeedCurvePlace slowed = state.BounceCurvePlace - BoulderMotionDefinitions.BounceSpeedStep;
+        if (slowed.IsNegative)
+        {
+            state.BounceCurvePlace = QuadraticSpeedCurvePlace.Start;
+            state.Action = BoulderAction.Falling;
+            return;
+        }
+        state.BounceCurvePlace = slowed;
+
+        AddBoulderHorizontalVelocity(boulderSpawnSettings, place, state);
+        state.TravelCurvePlace = AddAndCap(
+            state.TravelCurvePlace,
+            BoulderMotionDefinitions.BouncingTravelSpeedStep,
+            BoulderMotionDefinitions.MaximumBouncingSpeed);
+    }
+
+    /// <summary>Accelerates through terrain contact; ordinary impacts consume bounces while a boulder that breaks on impact breaks at the first.</summary>
+    private void RunBoulderFalling(BoulderSpawnSettings boulderSpawnSettings, RoomEnemyPlace place, BoulderEnemyState state, RoomLevelData level)
+    {
+        SignedSixteenSixteen verticalDisplacement = state.BounceCurvePlace.Speed.Positive;
+        if (_terrain.MoveEnemyVertically(level, place, verticalDisplacement))
+        {
+            _audio.QueueEnemySound(EnemySoundEffectDefinitions.BoulderImpactSound, priority: SoundRequestPriority.Normal);
+            if (boulderSpawnSettings.FirstImpact == BoulderImpact.Breaks)
+            {
+                place.Presence = place.Presence.With(EnemyPresence.Deleted);
+                _projectiles.SpawnDustOrExplosion(
+                    place.Position.Whole,
+                    BoulderMotionDefinitions.BreakDust);
+                _audio.QueueEnemySound(EnemySoundEffectDefinitions.BoulderBreakSound, priority: SoundRequestPriority.Normal);
+                return;
+            }
+
+            state.Action = BoulderAction.Rebound;
+
+            // The last impact still restarts the bounce clock, at the curve's start, even though it enters rolling.
+            state.BounceCurvePlace = BoulderBounces.RestartPlace(state.ImpactsSoFar);
+            if (++state.ImpactsSoFar == BoulderBounces.ImpactCount)
+            {
+                state.PreviousY = place.Position.Y;
+                state.Action = BoulderAction.Rolling;
+            }
+            return;
+        }
+
+        // The fall's place on the curve is not capped: its next update reads the following mark, and the curve
+        // rejects a place past its last mark.
+        state.BounceCurvePlace += BoulderMotionDefinitions.BounceSpeedStep;
+        AddBoulderHorizontalVelocity(boulderSpawnSettings, place, state);
+        state.TravelCurvePlace = AddAndCap(
+            state.TravelCurvePlace,
+            BoulderMotionDefinitions.BouncingTravelSpeedStep,
+            BoulderMotionDefinitions.MaximumBouncingSpeed);
+    }
+
+    /// <summary>Tracks the floor with vertical compensation and advances horizontally until a wall hides/deletes the actor and spawns dust.</summary>
+    private void RunBoulderRolling(BoulderSpawnSettings boulderSpawnSettings, RoomEnemyPlace place, BoulderEnemyState state, RoomLevelData level)
+    {
+        SignedSixteenSixteen verticalDisplacement =
+            state.TravelCurvePlace.Speed.Positive +
+            SignedSixteenSixteen.FromWholePixels(state.VerticalCompensation);
+        _terrain.MoveEnemyVertically(level, place, verticalDisplacement);
+        place.Position = place.Position.WithWhole(place.Position.Whole - new Offset16<RoomPixels>(0, state.VerticalCompensation));
+
+        SignedSixteenSixteen horizontalDisplacement = ReadBoulderHorizontalDisplacement(boulderSpawnSettings, state);
+        if (_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, place, horizontalDisplacement))
+        {
+            // The boulder breaks: hidden and gone, it does nothing more.
+            place.Presence = place.Presence.With(EnemyPresence.Hidden | EnemyPresence.Deleted);
+            state.Action = BoulderAction.Inert;
+            _audio.QueueEnemySound(EnemySoundEffectDefinitions.BoulderImpactSound, priority: SoundRequestPriority.Normal);
+            _projectiles.SpawnDustOrExplosion(
+                place.Position.Whole,
+                BoulderMotionDefinitions.BreakDust);
+            _audio.QueueEnemySound(EnemySoundEffectDefinitions.BoulderBreakSound, priority: SoundRequestPriority.Normal);
+        }
+        else
+        {
+            state.TravelCurvePlace = AddAndCap(
+                state.TravelCurvePlace,
+                BoulderMotionDefinitions.RollingTravelSpeedStep,
+                BoulderMotionDefinitions.MaximumRollingTravelSpeed);
+            if (place.Position.Y == state.PreviousY)
+                state.VerticalCompensation = 0;
+        }
+
+        state.PreviousY = place.Position.Y;
+    }
+
+    /// <summary>Moves the boulder horizontally by its travel speed on the quadratic speed curve, toward its roll.</summary>
+    private static void AddBoulderHorizontalVelocity(BoulderSpawnSettings boulderSpawnSettings, RoomEnemyPlace place, BoulderEnemyState state) =>
+        place.Position = place.Position.WithX(place.Position.X.MovedBy(ReadBoulderHorizontalDisplacement(boulderSpawnSettings, state)));
+
+    /// <summary>Reads the quadratic speed sample and signs it toward the roll its spawn settings name.</summary>
+    private static SignedSixteenSixteen ReadBoulderHorizontalDisplacement(BoulderSpawnSettings boulderSpawnSettings, BoulderEnemyState state) =>
+        state.TravelCurvePlace.Speed.Toward(boulderSpawnSettings.Roll);
+
+    /// <summary>Moves the boulder vertically by its place's speed on the quadratic speed curve, toward <paramref name="direction"/>.</summary>
+    private static void AddBoulderVerticalVelocity(RoomEnemyPlace place, QuadraticSpeedCurvePlace accumulator, VerticalDirection direction)
+    {
+        SignedSixteenSixteen displacement = accumulator.Speed.Toward(direction);
+        place.Position = place.Position.WithY(place.Position.Y.MovedBy(displacement));
+    }
+
+    /// <summary>
+    /// Advances a place on the speed curve by <paramref name="increment"/>, holding it at <paramref name="maximum"/>.
+    /// </summary>
+    private static QuadraticSpeedCurvePlace AddAndCap(
+        QuadraticSpeedCurvePlace value, QuadraticSpeedCurvePlace increment, QuadraticSpeedCurvePlace maximum) =>
+        QuadraticSpeedCurvePlace.Min(value + increment, maximum);
 
     /// <summary>Advances Boulder's typed animation.</summary>
-    internal static void AdvanceBoulderTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
-        EnemyProgramAnimation.Advance(slot, BoulderAnimations.Programs, BoulderFrameDefinitions.ShownFrames.Of,
-            static (BoulderEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor);
+    internal static void AdvanceBoulderTypedAnimation(RoomEnemyPlace place, BoulderEnemyState boulderEnemyState) =>
+        EnemyAnimationPlayback.Advance(place, boulderEnemyState, BoulderAnimations.Segments,
+            static (BoulderEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback,
+            static (_, cue) => throw new InvalidOperationException($"A cue-free Boulder animation raised {cue}."));
 
-    /// <summary>Ports Boulder's main AI.</summary>
-    internal void RunBoulderMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
+    /// <summary>Runs Boulder's main AI.</summary>
+    internal void RunBoulderMainAi(BoulderSpawnSettings boulderSpawnSettings, RoomEnemyPlace place, BoulderEnemyState boulderEnemyState, IEnemyAiFrame frame)
     {
-        RunBoulderMain(slot, slot.RequireSpeciesState<BoulderEnemyState>(), frame.Samus, frame.Level);
-    }
-
-    /// <inheritdoc/>
-    public void BeginEnemyFrame(RoomEnemyFrame frame)
-    {
-        LastBoulderSoundEffect = null;
-    }
-
-    /// <summary>Queues this frame's published sound effects through the shared enemy audio queue, in the retail queue limits.</summary>
-    internal void QueueLegacySounds(EnemyAudioQueue audio)
-    {
-        if (LastBoulderSoundEffect is SoundEffectId sound)
-            audio.QueueEnemySound(sound, maximumQueued: 6);
+        RunBoulderMain(boulderSpawnSettings, place, boulderEnemyState, frame.Samus, frame.Level);
     }
 }

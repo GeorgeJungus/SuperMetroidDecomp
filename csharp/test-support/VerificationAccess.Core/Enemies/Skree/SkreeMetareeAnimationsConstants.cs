@@ -1,5 +1,6 @@
-﻿using SuperMetroid.Core.Programs;
+﻿using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Skree.Artwork;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Skree;
 
@@ -7,8 +8,8 @@ namespace SuperMetroid.Core.Enemies.Skree;
 internal static class SkreeMetareeAnimationsConstants
 {
     /// <summary>The spritemaps <paramref name="programs"/> show, in authored order with repeats.</summary>
-    internal static IEnumerable<ushort> Spritemaps(params SkreeMetareeProgram[] programs) =>
-        programs.SelectMany(program => SkreeMetareeAnimations.Programs.Steps(program))
-            .OfType<AnimationProgramStep<SkreeMetareeProgram, SkreeMetareeFrame, SkreeMetareeCue>.ShowStep>()
-            .Select(step => SkreeMetareeFrameToolingDefinitions.Spritemap(step.Frame));
+    internal static IEnumerable<ushort> Spritemaps(params SkreeMetareeSegment[] programs) =>
+        programs.SelectMany(program => SkreeMetareeAnimations.Segments.Beats(program))
+            .OfType<AnimationBeat<EnemyFrameId, SkreeMetareeCue>.Frame>()
+            .Select(frame => SkreeMetareeFrameToolingDefinitions.Spritemap(frame.Shown));
 }

@@ -1,46 +1,44 @@
+using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Animation;
+
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
 /// <summary>
-/// The state of one of Mother Brain's falling tubes. Its function, floor, fall speed and smoke cadence are values the
-/// cartridge keeps in the enemy's common record, so they are emptied with the record when the tube is killed
-/// (<see cref="ClearWithRecord"/>).
+/// The state of one of Mother Brain's falling tubes: where it falls and its animation, which its setup starts afresh
+/// for each tube (#1476, #2319).
 /// </summary>
 internal sealed class MotherBrainFallingTubeState
 {
-    /// <summary>The bank-$A9 tube function; none once a kill has emptied the record.</summary>
-    public MotherBrainTubeFunction? Function { get; internal set; }
+    /// <summary>The falling tube's animation and where it stands (#641, #1600).</summary>
+    public AnimationPlayback<MotherBrainTubePiece> Playback { get; internal set; }
+
+    /// <summary>Starts <paramref name="piece"/>'s tube in <paramref name="action"/>, playing its own animation (#2319).</summary>
+    /// <param name="piece">The tube piece, whose animation the tube plays.</param>
+    /// <param name="action">What the tube does first.</param>
+    internal MotherBrainFallingTubeState(MotherBrainTubePiece piece, MotherBrainTubeAction action)
+    {
+        Playback = MotherBrainTubeAnimations.Starting(piece);
+        Action = action;
+    }
+
+    /// <summary>The tube action.</summary>
+    public MotherBrainTubeAction Action { get; internal set; }
 
     /// <summary>The room Y, in pixels, at which a non-main tube explodes.</summary>
-    public int FloorY
-    {
-        get;
-        internal set => field = Ensure.BetweenInclusive(0, ushort.MaxValue, value);
-    }
+    public int FloorY { get; internal set; }
 
-    /// <summary>The signed 8.8 fall speed per update, increased by six 256ths each update.</summary>
-    public SnesSignedEightEight FallSpeed { get; internal set; }
+    /// <summary>The fall speed per update, increased by the tube's gravity each update.</summary>
+    public SignedEightEight FallSpeed { get; internal set; }
 
-    /// <summary>The updates before the next smoke puff, counted down past zero.</summary>
-    public NativeCountdown SmokeDelay { get; internal set; }
+    /// <summary>The wait before the next smoke puff (<see cref="BossCountdown"/>).</summary>
+    public BossCountdown SmokeDelay { get; } = new();
 
-    /// <summary>The smoke puff's horizontal position, cycling through the four authored offsets.</summary>
-    public int SmokePositionIndex
-    {
-        get;
-        internal set => field = Ensure.BetweenInclusive(0, 3, value);
-    }
+    /// <summary>
+    /// The last smoke puff's offset among <see cref="MotherBrainTubeCollapseDefinitions.SmokeXOffsets"/>: each puff shows
+    /// at the next, the first again after the last, so the first puff shows at the second.
+    /// </summary>
+    public ListStep<int> SmokePuff { get; internal set; } = ListStep<int>.FirstOf(MotherBrainTubeCollapseDefinitions.SmokeXOffsets);
 
-    /// <summary>The main tube's wait before it falls (parameter two), counted down past zero.</summary>
-    public NativeCountdown FallDelay { get; internal set; }
-
-    /// <summary>Empties the values the cartridge keeps in the enemy's common record.</summary>
-    internal void ClearWithRecord()
-    {
-        FallDelay = NativeCountdown.Start(0);
-        Function = null;
-        FloorY = 0;
-        FallSpeed = default;
-        SmokeDelay = NativeCountdown.Start(0);
-        SmokePositionIndex = 0;
-    }
+    /// <summary>The main tube's wait before it falls (<see cref="BossCountdown"/>).</summary>
+    public BossCountdown FallDelay { get; } = new();
 }

@@ -1,16 +1,12 @@
 namespace SuperMetroid.Core.Runtime.Attract;
 
-/// <summary>Native bank-$82 post-room-load demo callbacks.</summary>
-public enum AttractDemoRoomSetup : ushort
+/// <summary>What a demo scene does to its room once the room has loaded; a scene that leaves its room as loaded has none.</summary>
+public enum AttractDemoRoomSetup
 {
-    /// <summary>$82:891A, DemoRoom_ChargeBeamRoomScroll21: scroll cell $21 becomes red.</summary>
-    ChargeBeamScroll = 0x891a,
-    /// <summary>$82:8924, nullsub_291: RTS.</summary>
-    NoOp = 0x8924,
-    /// <summary>$82:8925, DemoRoom_SetBG2TilemapBase: Landing Site BG2SC=$4A.</summary>
-    LandingSiteSky = 0x8925,
-    /// <summary>$82:892B, DemoRoom_SetKraidFunctionTimer: body variable F becomes sixty.</summary>
-    KraidTimer = 0x892b,
-    /// <summary>$82:8932, DemoRoom_SetBrinstarBossBits: Brinstar boss byte becomes one.</summary>
-    DefeatedKraid = 0x8932,
+    /// <summary>The Charge Beam demo closes one screen to the camera.</summary>
+    ChargeBeamScroll,
+    /// <summary>Kraid's body waits before its next action.</summary>
+    KraidTimer,
+    /// <summary>Brinstar's area boss counts as defeated.</summary>
+    DefeatedKraid,
 }

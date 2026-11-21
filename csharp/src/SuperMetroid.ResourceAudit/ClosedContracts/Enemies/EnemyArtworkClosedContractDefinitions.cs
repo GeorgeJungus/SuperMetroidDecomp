@@ -1,31 +1,33 @@
 namespace SuperMetroid.ResourceAudit.ClosedContracts.Enemies;
 
-/// <summary>Complete ordinary sheet/palette admission and owned enemy DMA sources.</summary>
+/// <summary>Complete ordinary sheet/palette admission.</summary>
 internal static class EnemyArtworkClosedContractDefinitions
 {
-    /// <summary>Constrains ordinary enemy sheets, palettes, and DMA routing to the installed catalog and its reviewed source owners.</summary>
+    /// <summary>Constrains ordinary enemy sheets and palettes to the installed catalog and its reviewed source owners.</summary>
     internal static readonly ClosedPresentationContract[] All =
     [
-        new("SuperMetroid.Core.Enemies.Artwork.EnemyTileArtworkCatalog", "installed-enemy-sheets-palettes-and-dma", ["LoadTo", "LoadPaletteTo", "TryResolve"],
-            [new("csharp/src/SuperMetroid.Core/Enemies/Artwork/EnemyTileArtworkCatalog.cs"),
-             new("csharp/src/SuperMetroid.Core/Enemies/Artwork/EnemyTileSourceDefinitions.cs"),
-             new("csharp/src/SuperMetroid.Core/Enemies/RoomEnemyGraphicsSetDefinitions.cs"),
+        new("SuperMetroid.AssetExtraction.Enemies.EnemyTileSourceArtwork", "installed-enemy-sheets-and-palettes", ["TryGetPalette", "PaletteOf"],
+            [new("csharp/src/SuperMetroid.AssetExtraction/Enemies/EnemyTileSourceArtwork.cs"),
+             new("csharp/src/SuperMetroid.AssetExtraction/Enemies/Artwork/EnemyTileSourceDefinitions.cs"),
+             new("csharp/src/SuperMetroid.AssetExtraction/Enemies/Artwork/EnemyTileSources.cs"),
+             new("csharp/src/SuperMetroid.AssetExtraction/Enemies/RoomEnemyGraphicsSetDefinitions.cs"),
+             new("csharp/src/SuperMetroid.AssetExtraction/Enemies/RoomEnemyGraphicsSets.cs"),
              new("csharp/src/SuperMetroid.Core/Enemies/RoomEnemyDefinitionCatalog.cs"),
+             new("csharp/src/SuperMetroid.Core/Enemies/RoomEnemyDefinitionLookup.cs"),
              new("csharp/src/SuperMetroid.Core/Enemies/RoomEnemyDefinition.cs"),
-             new("csharp/src/SuperMetroid.Core/Enemies/RoomEnemyPopulationRecord.cs"),
-             new("csharp/src/SuperMetroid.Core/Enemies/RoomEnemyGraphicsSetEntry.cs"),
-             new("csharp/src/SuperMetroid.Core/Enemies/RoomEnemySpawnSnapshot.cs"),
-             new("csharp/src/SuperMetroid.Core/Enemies/RoomEnemySlot.cs"),
+             new("csharp/src/SuperMetroid.Core/Enemies/RoomEnemyPlacement.cs"),
+             new("csharp/src/SuperMetroid.AssetExtraction/Enemies/RoomEnemyGraphicsSetMember.cs"),
+             new("csharp/src/SuperMetroid.Core/Enemies/RoomEnemyOccupant.cs"),
+             new("csharp/src/SuperMetroid.Core/Enemies/RoomEnemyPlace.cs"),
              new("csharp/src/SuperMetroid.Core/Enemies/Gunship/GunshipFrameEvent.cs"),
              new("csharp/src/SuperMetroid.Core/Enemies/Gunship/GunshipLoadScenario.cs"),
-             new("csharp/src/SuperMetroid.Core/Rooms/Artwork/RoomCharacterAtlas.cs"),
-             new("csharp/src/SuperMetroid.Core/Enemies/Artwork/EnemyPaletteSheet.cs"),
-             new("csharp/src/SuperMetroid.Core/Areas/Ceres/Artwork/CeresEscapeTileArtwork.cs"),
-             new("csharp/src/SuperMetroid.Core/Areas/Ceres/Artwork/CeresEscapeTileRomData.cs"),
-             new("csharp/src/SuperMetroid.Core/Areas/Ceres/Artwork/CeresEscapeOverlayTilemapCatalog.cs"),
-             new("csharp/src/SuperMetroid.Core/Bosses/Torizo/Artwork/TorizoInstructionVramArtwork.cs"),
-             new("csharp/src/SuperMetroid.Core/Bosses/Torizo/Artwork/TorizoInstructionTileRomData.cs"),
-             new("csharp/src/SuperMetroid.Core/Areas/Ceres/CeresEscapeVramTransferDefinitions.cs"),
-             new("csharp/src/SuperMetroid.Core/Areas/Ceres/CeresRidleyPaletteRomData.cs")]),
+             new("csharp/src/SuperMetroid.AssetExtraction/Rooms/Artwork/RoomCharacterAtlas.cs"),
+             new("csharp/src/SuperMetroid.AssetExtraction/Enemies/Artwork/EnemyPaletteSheet.cs"),
+             new("csharp/src/SuperMetroid.AssetExtraction/Areas/Ceres/Artwork/CeresEscapeTileArtwork.cs"),
+             new("csharp/src/SuperMetroid.AssetExtraction/Areas/Ceres/Artwork/CeresEscapeTileArtworkDefinitions.cs"),
+             new("csharp/src/SuperMetroid.AssetExtraction/Areas/Ceres/CeresEscapeOverlays.cs"),
+             new("csharp/src/SuperMetroid.AssetExtraction/Bosses/Torizo/TorizoSwapArtwork.cs"),
+             new("csharp/src/SuperMetroid.AssetExtraction/Bosses/Torizo/TorizoSwapArtworkDefinitions.cs"),
+             new("csharp/src/SuperMetroid.Core/Bosses/Ridley/CeresRidleyShadeDefinitions.cs")]),
     ];
 }

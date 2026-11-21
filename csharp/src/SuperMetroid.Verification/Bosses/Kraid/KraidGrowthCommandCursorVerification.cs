@@ -1,17 +1,20 @@
-using SuperMetroid.Core.Bosses.Artwork;
+using SuperMetroid.TestSupport.MovieReplay;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Enemies.EnemyContentIdentityFixtureVerification;
 using static SuperMetroid.Verification.Bosses.Kraid.KraidHeadInstructionsVerification;
 using SuperMetroid.Core.Bosses.Kraid;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Enemies.Artwork;
-using SuperMetroid.Core.Bosses.Kraid.Artwork;
-using SuperMetroid.Core.Rooms.Artwork;
+using SuperMetroid.AssetExtraction.Bosses;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.AssetExtraction.Enemies;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Bosses.Kraid;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
+using SuperMetroid.AssetExtraction.Rooms.Artwork;
+using SuperMetroid.AssetExtraction.Enemies.Artwork;
 
 /// <summary>Checks Kraid's growth transition when a head command is interrupted by a foot lunge.</summary>
 internal static class KraidGrowthCommandCursorVerification
@@ -20,38 +23,36 @@ internal static class KraidGrowthCommandCursorVerification
     internal static void VerifyKraidGrowthCommandCursor()
     {
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        var native = new KraidHeadNativeCursors(CartridgeImportSource.Require(rom));
+        var native = new KraidHeadNativeCursors(rom);
         var guard = new KraidHeadProgramReadGuard(rom);
         var referenceArt = new EnemyIdentityFixture().Build().Bosses.KraidBackground;
-        var head = KraidHeadTilemapAtlas.Load(new MemoryStream(KraidHeadTilemapAtlas.Encode(
-            new byte[KraidBackgroundRomData.HeadTilemapWords * 2])));
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance)
-        {
-            TileArtwork = EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>() }), BossArtwork = new BossArtworkCatalog { KraidBackground = new KraidBackgroundArtwork((referenceArt ?? throw new InvalidOperationException("Verification requires referenceArt.")).Upper, referenceArt.Lower,
-                    new Dictionary<ushort, KraidHeadTilemapAtlas> { [0x9dc8] = head }, referenceArt.RoomBackgroundTiles) },
-        };
-        var state = new KraidEnemyState();
-        enemies.Presentation.BindVram(BgArtworkFixtures.For(new SnesVram()));
-        enemies.KraidBehavior.Access.Kraid = state;
-        Func<RoomEnemySlot, KraidEnemyState, ushort> execute = enemies.KraidBehavior.Head.ExecuteKraidHeadInstruction;
-        Action<RoomEnemySlot, ushort> footMain = enemies.KraidBehavior.Limbs.RunKraidFootMain;
-        var body = enemies.SlotTable.Slots[0];
-        var foot = enemies.SlotTable.Slots[5];
-        body.Bind(EnemyDefinitionId.Kraid, body.Definition);
+        var head = KraidHeadTilemapAtlas.Load(new MemoryStream(KraidHeadTilemapFiles.Encode(
+            new byte[KraidWorkingMapDefinitions.HeadImageCells * 2])));
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledFrames(EnemyTileSourceArtwork.FromArtworkForVerification(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.EnemyArtworkParts with { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>() })), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, installedBosses: SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.BossArtwork with { KraidBackground = new KraidBackgroundArtwork((referenceArt ?? throw new InvalidOperationException("Verification requires referenceArt.")).Upper, referenceArt.Lower,
+                    new Dictionary<KraidHeadFrame, KraidHeadTilemapAtlas> { [KraidHeadTilemapFormat.HeadsByMouthStage[2]] = head }, referenceArt.RoomBackgroundTiles) });
+        enemies.Presentation.BindBackgrounds(BgArtworkFixtures.For(new SnesVram()));
+        enemies.Places.BindKraidPartsInRoomOrder();
+        KraidEnemyState state = enemies.KraidBehavior.BeginEncounterInRoomOrder(enemies.Places);
+        Func<KraidEnemyState, KraidHeadAnimationResult> execute = enemies.KraidBehavior.Head.RunKraidHeadAnimationStep;
+        Action<RoomEnemyPlace, ushort> footMain = (foot, cameraY) => enemies.KraidBehavior.Limbs.RunKraidFootMain(foot, state.FootState, cameraY);
+        var body = enemies.Places.InUpdateOrder[0];
+        var foot = enemies.Places.InUpdateOrder[5];
+        body.Bind(EnemyDefinitionId.Kraid, body.KeptDefinition);
         state.InitialHealth = 1000;
         body.Health = 874;
-        state.HeadProgram = native.CursorAt(0x96e2);
-        execute(body, state);
-        AssertEqual(native.CursorAt(0x96ea), state.HeadProgram, "head interpreter leaves the next cursor on the roar command");
+        state.HeadPlayback = native.PlaybackAt(0x96e2);
+        execute(state);
+        AssertEqual(native.PlaybackAt(0x96ea), state.HeadPlayback, "head interpreter leaves the next cursor on the roar command");
         KraidHeadFrame? displayed = state.DisplayedHeadFrame;
-        state.Parts[5].Function = KraidAiFunction.FootPrepareFirstPhaseLunge;
+        state.FootState.Phase = KraidFootPhase.PrepareFirstPhaseLunge;
         footMain(foot, 0);
-        AssertEqual(native.CursorAt(0x96f4), state.HeadProgram, "native command-cursor growth resumes at the closing-mouth frame");
-        AssertEqual(64, state.Parts[0].HeadTimer, "native quick-kill growth delay is preserved");
+        AssertEqual(native.PlaybackAt(0x96f4), state.HeadPlayback, "native command-cursor growth resumes at the closing-mouth frame");
+        AssertEqual(64, state.HeadHold.UpdatesLeft, "native quick-kill growth delay is preserved");
         AssertEqual(displayed, state.DisplayedHeadFrame, "growth selection does not advance the displayed head");
-        AssertEqual(KraidAiFunction.GrowReleaseCamera, state.Parts[0].NextFunction, "growth schedules camera release");
-        AssertEqual(180, state.Parts[0].FunctionTimer, "growth function timer");
-        AssertEqual(KraidAiFunction.NoOperation, state.Parts[5].Function, "growth stops the foot lunge");
+        // The growth's wait names its own continuation, the camera's release (#2208).
+        AssertEqual(KraidFightPhase.HeadAnimationBeforeGrowth, state.BodyState.FightPhase, "growth runs the head animation before releasing the camera");
+        AssertEqual(180, state.BodyState.PhaseWait.UpdatesLeft, "growth's head animation lasts 180 updates");
+        AssertEqual(KraidFootPhase.Resting, state.FootState.Phase, "growth rests the foot from its lunge");
         AssertEqual(0, guard.ForbiddenReadAttempts, "growth selection does not read compiled cartridge programs");
 
         // Confirm the growth resume for every cursor form, including cries and list ends adjacent to the next list:
@@ -59,19 +60,18 @@ internal static class KraidGrowthCommandCursorVerification
         foreach (KraidHeadNativeRecord record in native.Records)
         {
             int address = 0xa70000 | (record.Pointer + 2);
-            ushort word = SnesLittleEndian.Word(KraidGrowthCommandCursorRomByte(rom, address), KraidGrowthCommandCursorRomByte(rom, address + 1));
+            ushort word = LittleEndianBytes.Word(KraidGrowthCommandCursorRomByte(rom, address), KraidGrowthCommandCursorRomByte(rom, address + 1));
             (ushort pointer, ushort timer) = KraidContourCaseMappingsVerification.NativeKraidGrowthResume(rom, word);
-            KraidHeadGrowthResume resume = KraidHeadAnimations.ReadsAt(record.Cursor).Growth;
-            AssertEqual(native.CursorAt(pointer), KraidHeadAnimations.GrowthResumeCursor(resume),
-                $"native growth resume cursor from ${record.Pointer:X4}");
-            AssertEqual(timer, KraidHeadAnimations.GrowthResumeDelay(resume), $"native growth resume delay from ${record.Pointer:X4}");
+            KraidHeadGrowthResume resume = KraidHeadAnimations.ReadsAt(record.Playback).Growth;
+            KraidHeadEntry resumed = KraidHeadAnimations.GrowthResume(resume);
+            AssertEqual(pointer, native.PointerAt(resumed.Playback), $"native growth resume cursor from ${record.Pointer:X4}");
+            AssertEqual(timer, resumed.Delay, $"native growth resume delay from ${record.Pointer:X4}");
         }
         Console.WriteLine("Kraid growth command cursor: reported foot-lunge transition, native 64-frame delay, retained display, and the growth resume of every native cursor pass.");
     }
 
     /// <summary>Reads one native command byte as an independent growth-selection oracle.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Kraid growth command cursor")]
-    private static byte KraidGrowthCommandCursorRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
+    private static byte KraidGrowthCommandCursorRomByte(CartridgeImportAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
 
     /// <summary>Runs the Kraid growth command-cursor regression.</summary>
     [VerificationCommand("--kraid-growth-command-cursor")]

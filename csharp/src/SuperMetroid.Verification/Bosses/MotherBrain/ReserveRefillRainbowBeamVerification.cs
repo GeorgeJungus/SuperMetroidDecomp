@@ -1,3 +1,4 @@
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Samus.Drawing;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Samus;
@@ -17,7 +18,7 @@ internal static class ReserveRefillRainbowBeamVerification
     /// </summary>
     internal static void VerifyReserveRefillRainbowBeam()
     {
-        var samus = new SamusState
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
         {
             Pose = SamusPoseId.FacingLeftNormalPose, Position = FixedPosition<RoomPixels>.FromWhole(new(0x00eb, 0x007d)),
             Health = 0, MaxHealth = 99, ReserveEnergy = 3, MaxReserveEnergy = 100, ReserveTankMode = ReserveTankMode.Auto,
@@ -25,15 +26,15 @@ internal static class ReserveRefillRainbowBeamVerification
         SamusPoseMetadata.RefreshCollisionRadii(samus);
         SamusPresentation.InitializeAnimation(samus);
         samus.Drained.SetupForRainbowBeam(samus);
-        AssertTrue(samus.Control.Mode.Beta == SamusBetaHandler.RainbowBeam, "the rainbow beam holds Samus");
+        AssertTrue(samus.Control.Mode.Movement == SamusMovementMode.RainbowBeam, "the rainbow beam holds Samus");
 
         var recovery = new SamusReserveAutoRecoveryState();
         recovery.Begin(samus);
-        AssertTrue(samus.Control.Mode.Beta != SamusBetaHandler.ScriptLocked, "command $1B leaves the rainbow-beam pair in place");
+        AssertTrue(samus.Control.Mode.Movement != SamusMovementMode.ScriptLocked, "command $1B leaves the rainbow-beam pair in place");
         ushort frame = 0;
-        while (!recovery.StepAfterNmi(samus, frame++).Completed) { }
+        while (!recovery.StepAfterFrame(samus, frame++).Completed) { }
 
-        AssertTrue(samus.Control.Mode.Beta == SamusBetaHandler.RainbowBeam, "command $10 leaves the rainbow beam holding Samus");
+        AssertTrue(samus.Control.Mode.Movement == SamusMovementMode.RainbowBeam, "command $10 leaves the rainbow beam holding Samus");
         Console.WriteLine("  Reserve refill under the rainbow beam: the beam's lock survives the refill.");
     }
 

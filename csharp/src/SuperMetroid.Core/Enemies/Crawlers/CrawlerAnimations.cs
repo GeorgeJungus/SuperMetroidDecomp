@@ -1,300 +1,144 @@
-using SuperMetroid.Core.Programs;
-using K = SuperMetroid.Core.Enemies.Crawlers.CrawlerCueKind;
-using P = SuperMetroid.Core.Enemies.Crawlers.CrawlerProgram;
-using SuperMetroid.Core.Enemies.Crawlers.Artwork;
+using SuperMetroid.Core.Animation;
+using P = SuperMetroid.Core.Enemies.Crawlers.CrawlerSegment;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Crawlers;
 
 /// <summary>
-/// The Sciser, Zero, Viola, orange Zoomer and shared Zoomer/Zeela/Sova surface animations as typed programs (#641), in place of their bank-$A3 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="CrawlerFrame"/> pose and each callback becomes a <see cref="CrawlerCue"/> with its typed operands.
+/// The Sciser, Zero, Viola, orange Zoomer and shared Zoomer/Zeela/Sova surface animations (#641): each family's crawl on
+/// each of its four surfaces, and the Viola's one crawl on every surface (#2061). Each frame shows a
+/// <see cref="EnemyFrameId"/> and no beat raises a cue: the surface a crawler shows sets its crawl.
 /// </summary>
 internal static class CrawlerAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<CrawlerProgram, CrawlerFrame, CrawlerCue> Programs { get; } = new(
-        new Dictionary<CrawlerProgram, AnimationProgramStep<CrawlerProgram, CrawlerFrame, CrawlerCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<CrawlerSegment, EnemyFrameId, NoAnimationCue> Segments { get; } = new(
+        new Dictionary<CrawlerSegment, AnimationBeat<EnemyFrameId, NoAnimationCue>[]>
     {
-        [P.SciserUpsideRight] =
+        [P.SciserOnLeftWall] =
         [
-            Cue(new(K.SetFunction, Function: CrawlerEnemyFunction.CrawlingVertically)),
-            FallInto(P.SciserUpsideRightLoop),
+            Show(EnemyFrameId.SciserOnLeftWallLegsTucked, 8),
+            Show(EnemyFrameId.SciserOnLeftWallLegsMid, 8),
+            Show(EnemyFrameId.SciserOnLeftWallLegsOut, 8),
+            Show(EnemyFrameId.SciserOnLeftWallLegsMid, 8),
         ],
-        [P.SciserUpsideRightLoop] =
+        [P.SciserOnRightWall] =
         [
-            Show(3, 8),
-            Show(4, 8),
-            Show(5, 8),
-            Show(4, 8),
-            GoTo(P.SciserUpsideRightLoop),
+            Show(EnemyFrameId.SciserOnRightWallLegsTucked, 8),
+            Show(EnemyFrameId.SciserOnRightWallLegsMid, 8),
+            Show(EnemyFrameId.SciserOnRightWallLegsOut, 8),
+            Show(EnemyFrameId.SciserOnRightWallLegsMid, 8),
         ],
-        [P.SciserUpsideLeft] =
+        [P.SciserOnCeiling] =
         [
-            Cue(new(K.SetFunction, Function: CrawlerEnemyFunction.CrawlingVertically)),
-            FallInto(P.SciserUpsideLeftLoop),
+            Show(EnemyFrameId.SciserOnCeilingLegsTucked, 8),
+            Show(EnemyFrameId.SciserOnCeilingLegsMid, 8),
+            Show(EnemyFrameId.SciserOnCeilingLegsOut, 8),
+            Show(EnemyFrameId.SciserOnCeilingLegsMid, 8),
         ],
-        [P.SciserUpsideLeftLoop] =
+        [P.SciserOnFloor] =
         [
-            Show(9, 8),
-            Show(10, 8),
-            Show(11, 8),
-            Show(10, 8),
-            GoTo(P.SciserUpsideLeftLoop),
+            Show(EnemyFrameId.SciserOnFloorLegsTucked, 8),
+            Show(EnemyFrameId.SciserOnFloorLegsMid, 8),
+            Show(EnemyFrameId.SciserOnFloorLegsOut, 8),
+            Show(EnemyFrameId.SciserOnFloorLegsMid, 8),
         ],
-        [P.SciserUpsideDown] =
+        [P.ZeroOnLeftWall] =
         [
-            Cue(new(K.SetFunction, Function: CrawlerEnemyFunction.CrawlingHorizontally)),
-            FallInto(P.SciserUpsideDownLoop),
+            Show(EnemyFrameId.ZeroOnLeftWallContracted, 4),
+            Show(EnemyFrameId.ZeroOnLeftWallStretching, 4),
+            Show(EnemyFrameId.ZeroOnLeftWallStretched, 4),
+            Show(EnemyFrameId.ZeroOnLeftWallFullyStretched, 4),
+            Show(EnemyFrameId.ZeroOnLeftWallStretched, 4),
+            Show(EnemyFrameId.ZeroOnLeftWallStretching, 4),
         ],
-        [P.SciserUpsideDownLoop] =
+        [P.ZeroOnRightWall] =
         [
-            Show(6, 8),
-            Show(7, 8),
-            Show(8, 8),
-            Show(7, 8),
-            GoTo(P.SciserUpsideDownLoop),
+            Show(EnemyFrameId.ZeroOnRightWallContracted, 4),
+            Show(EnemyFrameId.ZeroOnRightWallStretching, 4),
+            Show(EnemyFrameId.ZeroOnRightWallStretched, 4),
+            Show(EnemyFrameId.ZeroOnRightWallFullyStretched, 4),
+            Show(EnemyFrameId.ZeroOnRightWallStretched, 4),
+            Show(EnemyFrameId.ZeroOnRightWallStretching, 4),
         ],
-        [P.SciserUpsideUp] =
+        [P.ZeroOnCeiling] =
         [
-            Cue(new(K.SetFunction, Function: CrawlerEnemyFunction.CrawlingHorizontally)),
-            FallInto(P.SciserUpsideUpLoop),
+            Show(EnemyFrameId.ZeroOnCeilingContracted, 4),
+            Show(EnemyFrameId.ZeroOnCeilingStretching, 4),
+            Show(EnemyFrameId.ZeroOnCeilingStretched, 4),
+            Show(EnemyFrameId.ZeroOnCeilingFullyStretched, 4),
+            Show(EnemyFrameId.ZeroOnCeilingStretched, 4),
+            Show(EnemyFrameId.ZeroOnCeilingStretching, 4),
         ],
-        [P.SciserUpsideUpLoop] =
+        [P.ZeroOnFloor] =
         [
-            Show(0, 8),
-            Show(1, 8),
-            Show(2, 8),
-            Show(1, 8),
-            GoTo(P.SciserUpsideUpLoop),
+            Show(EnemyFrameId.ZeroOnFloorContracted, 4),
+            Show(EnemyFrameId.ZeroOnFloorStretching, 4),
+            Show(EnemyFrameId.ZeroOnFloorStretched, 4),
+            Show(EnemyFrameId.ZeroOnFloorFullyStretched, 4),
+            Show(EnemyFrameId.ZeroOnFloorStretched, 4),
+            Show(EnemyFrameId.ZeroOnFloorStretching, 4),
         ],
-        [P.ZeroUpsideRight] =
+        [P.ViolaIdle] =
         [
-            Cue(new(K.SetFunction, Function: CrawlerEnemyFunction.CrawlingVertically)),
-            FallInto(P.ZeroUpsideRightLoop),
+            Show(EnemyFrameId.ViolaPlain, 10),
+            Show(EnemyFrameId.ViolaFaceFaint, 10),
+            Show(EnemyFrameId.ViolaFaceForming, 10),
+            Show(EnemyFrameId.ViolaFaceDim, 10),
+            Show(EnemyFrameId.ViolaFaceLit, 10),
+            Show(EnemyFrameId.ViolaFaceBright, 10),
+            Show(EnemyFrameId.ViolaFaceBrighter, 10),
+            Show(EnemyFrameId.ViolaFaceBrightest, 10),
+            Show(EnemyFrameId.ViolaFaceBrighter, 10),
+            Show(EnemyFrameId.ViolaFaceBright, 10),
+            Show(EnemyFrameId.ViolaFaceLit, 10),
+            Show(EnemyFrameId.ViolaFaceDim, 10),
+            Show(EnemyFrameId.ViolaFaceForming, 10),
+            Show(EnemyFrameId.ViolaFaceFaint, 10),
         ],
-        [P.ZeroUpsideRightLoop] =
+        [P.SpinyCrawlerOnLeftWall] =
         [
-            Show(24, 4),
-            Show(25, 4),
-            Show(26, 4),
-            Show(27, 4),
-            Show(26, 4),
-            Show(25, 4),
-            GoTo(P.ZeroUpsideRightLoop),
+            Show(EnemyFrameId.SpinyCrawlerOnLeftWallSpinesTurned0, 3),
+            Show(EnemyFrameId.SpinyCrawlerOnLeftWallSpinesTurned12, 3),
+            Show(EnemyFrameId.SpinyCrawlerOnLeftWallSpinesTurned24, 3),
+            Show(EnemyFrameId.SpinyCrawlerOnLeftWallSpinesTurned36, 3),
+            Show(EnemyFrameId.SpinyCrawlerOnLeftWallSpinesTurned48, 3),
         ],
-        [P.ZeroUpsideLeft] =
+        [P.SpinyCrawlerOnRightWall] =
         [
-            Cue(new(K.SetFunction, Function: CrawlerEnemyFunction.CrawlingVertically)),
-            FallInto(P.ZeroUpsideLeftLoop),
+            Show(EnemyFrameId.SpinyCrawlerOnRightWallSpinesTurned0, 3),
+            Show(EnemyFrameId.SpinyCrawlerOnRightWallSpinesTurned12, 3),
+            Show(EnemyFrameId.SpinyCrawlerOnRightWallSpinesTurned24, 3),
+            Show(EnemyFrameId.SpinyCrawlerOnRightWallSpinesTurned36, 3),
+            Show(EnemyFrameId.SpinyCrawlerOnRightWallSpinesTurned48, 3),
         ],
-        [P.ZeroUpsideLeftLoop] =
+        [P.SpinyCrawlerOnCeiling] =
         [
-            Show(16, 4),
-            Show(17, 4),
-            Show(18, 4),
-            Show(19, 4),
-            Show(18, 4),
-            Show(17, 4),
-            GoTo(P.ZeroUpsideLeftLoop),
+            Show(EnemyFrameId.SpinyCrawlerOnCeilingSpinesTurned0, 3),
+            Show(EnemyFrameId.SpinyCrawlerOnCeilingSpinesTurned12, 3),
+            Show(EnemyFrameId.SpinyCrawlerOnCeilingSpinesTurned24, 3),
+            Show(EnemyFrameId.SpinyCrawlerOnCeilingSpinesTurned36, 3),
+            Show(EnemyFrameId.SpinyCrawlerOnCeilingSpinesTurned48, 3),
         ],
-        [P.ZeroUpsideDown] =
+        [P.SpinyCrawlerOnFloor] =
         [
-            Cue(new(K.SetFunction, Function: CrawlerEnemyFunction.CrawlingHorizontally)),
-            FallInto(P.ZeroUpsideDownLoop),
-        ],
-        [P.ZeroUpsideDownLoop] =
-        [
-            Show(20, 4),
-            Show(21, 4),
-            Show(22, 4),
-            Show(23, 4),
-            Show(22, 4),
-            Show(21, 4),
-            GoTo(P.ZeroUpsideDownLoop),
-        ],
-        [P.ZeroUpsideUp] =
-        [
-            Cue(new(K.SetFunction, Function: CrawlerEnemyFunction.CrawlingHorizontally)),
-            FallInto(P.ZeroUpsideUpLoop),
-        ],
-        [P.ZeroUpsideUpLoop] =
-        [
-            Show(12, 4),
-            Show(13, 4),
-            Show(14, 4),
-            Show(15, 4),
-            Show(14, 4),
-            Show(13, 4),
-            GoTo(P.ZeroUpsideUpLoop),
-        ],
-        [P.ViolaUpsideDown] =
-        [
-            Cue(new(K.SetFunction, Function: CrawlerEnemyFunction.CrawlingHorizontally)),
-            GoTo(P.ViolaNormal),
-        ],
-        [P.ViolaUpsideUp] =
-        [
-            Cue(new(K.SetFunction, Function: CrawlerEnemyFunction.CrawlingHorizontally)),
-            GoTo(P.ViolaNormal),
-        ],
-        [P.ViolaUpsideRight] =
-        [
-            Cue(new(K.SetFunction, Function: CrawlerEnemyFunction.CrawlingVertically)),
-            GoTo(P.ViolaNormal),
-        ],
-        [P.ViolaUpsideLeft] =
-        [
-            Cue(new(K.SetFunction, Function: CrawlerEnemyFunction.CrawlingVertically)),
-            FallInto(P.ViolaNormal),
-        ],
-        [P.ViolaNormal] =
-        [
-            Show(28, 10),
-            Show(29, 10),
-            Show(30, 10),
-            Show(31, 10),
-            Show(32, 10),
-            Show(33, 10),
-            Show(34, 10),
-            Show(35, 10),
-            Show(34, 10),
-            Show(33, 10),
-            Show(32, 10),
-            Show(31, 10),
-            Show(30, 10),
-            Show(29, 10),
-            GoTo(P.ViolaNormal),
-        ],
-        [P.HZoomerUpsideRight] =
-        [
-            Cue(new(K.SetFunction, Function: CrawlerEnemyFunction.HZoomerCrawlingVertically)),
-            FallInto(P.HZoomerUpsideRightLoop),
-        ],
-        [P.HZoomerUpsideRightLoop] =
-        [
-            Show(51, 3),
-            Show(52, 3),
-            Show(53, 3),
-            Show(54, 3),
-            Show(55, 3),
-            GoTo(P.HZoomerUpsideRightLoop),
-        ],
-        [P.HZoomerUpsideLeft] =
-        [
-            Cue(new(K.SetFunction, Function: CrawlerEnemyFunction.HZoomerCrawlingVertically)),
-            FallInto(P.HZoomerUpsideLeftLoop),
-        ],
-        [P.HZoomerUpsideLeftLoop] =
-        [
-            Show(41, 3),
-            Show(42, 3),
-            Show(43, 3),
-            Show(44, 3),
-            Show(45, 3),
-            GoTo(P.HZoomerUpsideLeftLoop),
-        ],
-        [P.HZoomerUpsideDown] =
-        [
-            Cue(new(K.SetFunction, Function: CrawlerEnemyFunction.HZoomerCrawlingHorizontally)),
-            FallInto(P.HZoomerUpsideDownLoop),
-        ],
-        [P.HZoomerUpsideDownLoop] =
-        [
-            Show(46, 3),
-            Show(47, 3),
-            Show(48, 3),
-            Show(49, 3),
-            Show(50, 3),
-            GoTo(P.HZoomerUpsideDownLoop),
-        ],
-        [P.HZoomerUpsideUp] =
-        [
-            Cue(new(K.SetFunction, Function: CrawlerEnemyFunction.HZoomerCrawlingHorizontally)),
-            FallInto(P.HZoomerUpsideUpLoop),
-        ],
-        [P.HZoomerUpsideUpLoop] =
-        [
-            Show(36, 3),
-            Show(37, 3),
-            Show(38, 3),
-            Show(39, 3),
-            Show(40, 3),
-            GoTo(P.HZoomerUpsideUpLoop),
-        ],
-        [P.SharedUpsideRight] =
-        [
-            Cue(new(K.SetFunction, Function: CrawlerEnemyFunction.CrawlingVertically)),
-            FallInto(P.SharedUpsideRightLoop),
-        ],
-        [P.SharedUpsideRightLoop] =
-        [
-            Show(51, 3),
-            Show(52, 3),
-            Show(53, 3),
-            Show(54, 3),
-            Show(55, 3),
-            GoTo(P.SharedUpsideRightLoop),
-        ],
-        [P.SharedUpsideLeft] =
-        [
-            Cue(new(K.SetFunction, Function: CrawlerEnemyFunction.CrawlingVertically)),
-            FallInto(P.SharedUpsideLeftLoop),
-        ],
-        [P.SharedUpsideLeftLoop] =
-        [
-            Show(41, 3),
-            Show(42, 3),
-            Show(43, 3),
-            Show(44, 3),
-            Show(45, 3),
-            GoTo(P.SharedUpsideLeftLoop),
-        ],
-        [P.SharedUpsideDown] =
-        [
-            Cue(new(K.SetFunction, Function: CrawlerEnemyFunction.CrawlingHorizontally)),
-            FallInto(P.SharedUpsideDownLoop),
-        ],
-        [P.SharedUpsideDownLoop] =
-        [
-            Show(46, 3),
-            Show(47, 3),
-            Show(48, 3),
-            Show(49, 3),
-            Show(50, 3),
-            GoTo(P.SharedUpsideDownLoop),
-        ],
-        [P.SharedUpsideUp] =
-        [
-            Cue(new(K.SetFunction, Function: CrawlerEnemyFunction.CrawlingHorizontally)),
-            FallInto(P.SharedUpsideUpLoop),
-        ],
-        [P.SharedUpsideUpLoop] =
-        [
-            Show(36, 3),
-            Show(37, 3),
-            Show(38, 3),
-            Show(39, 3),
-            Show(40, 3),
-            GoTo(P.SharedUpsideUpLoop),
+            Show(EnemyFrameId.SpinyCrawlerOnFloorSpinesTurned0, 3),
+            Show(EnemyFrameId.SpinyCrawlerOnFloorSpinesTurned12, 3),
+            Show(EnemyFrameId.SpinyCrawlerOnFloorSpinesTurned24, 3),
+            Show(EnemyFrameId.SpinyCrawlerOnFloorSpinesTurned36, 3),
+            Show(EnemyFrameId.SpinyCrawlerOnFloorSpinesTurned48, 3),
         ],
     });
 
-    /// <summary>The spritemaps <paramref name="programs"/> show, in authored order with repeats.</summary>
-    internal static IEnumerable<ushort> Spritemaps(params CrawlerProgram[] programs) =>
-        programs.SelectMany(program => Programs.Steps(program))
-            .OfType<AnimationProgramStep<P, CrawlerFrame, CrawlerCue>.ShowStep>()
-            .Select(step => CrawlerFrameDefinitions.Spritemap(step.Frame));
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    private static Dictionary<CrawlerSegment, Animation<CrawlerSegment>> StartingAt { get; } = Segments.EachLooping(
+        P.SciserOnLeftWall, P.SciserOnRightWall, P.SciserOnCeiling, P.SciserOnFloor, P.ZeroOnLeftWall,
+        P.ZeroOnRightWall, P.ZeroOnCeiling, P.ZeroOnFloor, P.ViolaIdle, P.SpinyCrawlerOnLeftWall,
+        P.SpinyCrawlerOnRightWall, P.SpinyCrawlerOnCeiling, P.SpinyCrawlerOnFloor);
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<CrawlerProgram, CrawlerFrame, CrawlerCue> Show(int pose, int duration) => AnimationProgramStep<CrawlerProgram, CrawlerFrame, CrawlerCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<CrawlerSegment> StartingWith(CrawlerSegment segment) => StartingAt[segment];
 
-    /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<CrawlerProgram, CrawlerFrame, CrawlerCue> Cue(CrawlerCue cue) => AnimationProgramStep<CrawlerProgram, CrawlerFrame, CrawlerCue>.Publish(cue);
-
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<CrawlerProgram, CrawlerFrame, CrawlerCue> GoTo(CrawlerProgram program) => AnimationProgramStep<CrawlerProgram, CrawlerFrame, CrawlerCue>.GoTo(program);
-
-    /// <summary>Runs on into <paramref name="program"/>, authored next.</summary>
-    private static AnimationProgramStep<CrawlerProgram, CrawlerFrame, CrawlerCue> FallInto(CrawlerProgram program) => AnimationProgramStep<CrawlerProgram, CrawlerFrame, CrawlerCue>.FallInto(program);
-
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, NoAnimationCue>.Frame(frame, duration);
 }

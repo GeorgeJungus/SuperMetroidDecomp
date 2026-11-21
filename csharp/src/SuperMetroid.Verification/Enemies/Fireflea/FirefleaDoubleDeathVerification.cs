@@ -19,20 +19,20 @@ internal static class FirefleaDoubleDeathVerification
     {
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var runtime = CreateRetailRuntimeFixture();
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.LNFireflea);
-        var samus = runtime.Player.IntroducedSamus;
-        RoomEnemySlot fireflea = runtime.Enemies.SlotTable.Slots.First(slot =>
-            slot.EnemyDefinitionPointer == EnemyDefinitionId.Fireflea);
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.LowerNorfairFireflea);
+        var samus = runtime.Player.Samus;
+        RoomEnemyPlace fireflea = runtime.Enemies.Places.InUpdateOrder.First(place =>
+            place.Holds(EnemyDefinitionId.Fireflea));
         ushort x = fireflea.Position.X.Whole, y = fireflea.Position.Y.Whole;
-        // Screw attack contact ($0A6E = 3) kills through CommonA3_NormalEnemyTouchAI.
-        samus.HorizontalSpeed.ContactDamageIndex = SamusContactDamageIndex.ScrewAttack;
+        // Screw attack contact ($0A6E = 3) kills through CommonA3_OrdinaryTouchAI.
+        samus.HorizontalSpeed.BodyAttack = SamusBodyAttack.ScrewAttack;
         samus.EquippedItems = SamusEquipmentFlags.ScrewAttack;
         int killsBefore = runtime.Enemies.RoomStatus.EnemiesKilled;
 
-        runtime.Enemies.FirefleaBehavior.ResolveFirefleaTouch(fireflea, samus);
+        runtime.Enemies.FirefleaBehavior.ResolveFirefleaTouch(fireflea.HeldOccupant(), samus, RoomEnemyFrameFixtures.StandalonePseudoScrew());
 
         var explosions = runtime.Enemies.Projectiles.EnemyProjectiles
             .Where(p => p.Kind == RoomEnemyProjectileKind.EnemyDeathExplosion).ToArray();
@@ -41,8 +41,8 @@ internal static class FirefleaDoubleDeathVerification
         var cleared = explosions.Single(p => p != real);
         AssertEqual((ushort)0, cleared.Position.X.Whole, "the second explosion reads the cleared X position");
         AssertEqual((ushort)0, cleared.Position.Y.Whole, "the second explosion reads the cleared Y position");
-        AssertEqual(EnemyDefinitionId.None, cleared.EnemyHeaderPointer, "the second explosion carries header zero");
-        AssertEqual(EnemyDeathProjectileProgram.SmallExplosion, ProgramOf(cleared),
+        AssertTrue(runtime.Enemies.DeathsAndDrops.Explosions.Of(cleared).Dropper is null, "the second explosion carries header zero");
+        AssertEqual(EnemyDeathAndDropSegment.SmallExplosion, ProgramOf(cleared),
             "EnemyDeath's returned A selects the small explosion");
         AssertEqual(killsBefore + 2, runtime.Enemies.RoomStatus.EnemiesKilled, "both deaths count a kill");
         Console.WriteLine("Fireflea double death: a killing touch also spawns the cleared-slot small explosion.");

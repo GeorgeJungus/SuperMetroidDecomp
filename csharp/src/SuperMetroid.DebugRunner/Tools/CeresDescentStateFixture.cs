@@ -1,7 +1,7 @@
 using SuperMetroid.Core.Frontend.CeresCinematics;
 namespace SuperMetroid.DebugRunner.Tools;
-using SuperMetroid.Diagnostics.Android;
-using SuperMetroid.Core.Progression;
+
+using SuperMetroid.Diagnostics.Sessions;
 
 /// <summary>Creates a private, portable cinematic seed without changing any player's saves.</summary>
 internal static class CeresDescentStateFixture
@@ -17,15 +17,16 @@ internal static class CeresDescentStateFixture
         if (Directory.Exists(root))
             throw new IOException($"Refusing to overwrite an existing fixture directory: {root}");
         Directory.CreateDirectory(root);
-        using var data = new AndroidSessionData(root, Path.GetFullPath("Super Metroid.smc"),
+        using var data = new InstalledGameSession(root, Path.GetFullPath("Super Metroid.smc"),
             Path.GetFullPath("standalone-assets/audio"));
         data.Game.Session.SetupSelectedGame();
-        data.Game.GameState = SuperMetroidGameState.CeresGoesBoom;
+        data.Game.Session.BeginCeresDestruction(CeresDestructionOutcome.SamusEscaped,
+            data.Game.Session.Runtime ?? throw new InvalidOperationException("The selected game loaded no gameplay."));
         for (long frame = 1; frame <= 2500; frame++)
         {
             data.Record(0);
-            data.Game.StepCaptured(0, frame, data.Generation);
-            if (data.Game.Session.ScreenAs<CeresDestructionCinematicState>()?.Phase != CeresDestructionPhase.FlyingTowardZebesA) continue;
+            data.Game.StepCaptured(0);
+            if (data.Game.Session.ScreenAs<CeresDestructionCinematicState>()?.Phase != CeresDestructionPhase.FlyingTowardZebes) continue;
             Console.WriteLine(data.SaveSlot(9));
             Console.WriteLine($"Ceres descent seed: {root}");
             return 0;

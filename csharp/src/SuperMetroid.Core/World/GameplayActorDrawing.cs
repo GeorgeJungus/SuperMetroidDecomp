@@ -1,15 +1,17 @@
+using SuperMetroid.Core.Samus.Death;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Bosses.Draygon;
+using SuperMetroid.Core.Enemies.Elevator;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.Core.Samus.Grapple;
-using SuperMetroid.Core.Samus.Palettes;
+using SuperMetroid.Core.Samus.Colours;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Gameplay;
+using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.World;
 
@@ -19,445 +21,325 @@ namespace SuperMetroid.Core.World;
 /// </summary>
 internal sealed class GameplayActorDrawing
 {
-    /// <summary>Supplies installed spritemaps, projectile compositions, and suit palette artwork.</summary>
+    /// <summary>Supplies installed frames, projectile compositions, and suit colours artwork.</summary>
     private readonly RuntimeArtwork _artwork;
     /// <summary>Provides the attract-demo state that can alter ordinary Samus presentation.</summary>
     private readonly IAttractDemoState _attractSession;
-    /// <summary>Receives the palette writes that the software PPU will read for this frame.</summary>
-    private readonly SnesCgram _cgram;
-    /// <summary>Supplies the current input state used by presentation handlers.</summary>
-    private readonly ControllerInputState _controller1;
+    /// <summary>Supplies the current input state used by Samus's presentation.</summary>
+    private readonly GameplayActionInput _playerActions;
     /// <summary>Controls gameplay display modes that can suppress ordinary Samus drawing.</summary>
     private readonly GameplayDisplayState _display;
     /// <summary>Determines whether time-dependent enemy projectile drawing is suspended.</summary>
     private readonly GameplayTimeFreeze _freeze;
-    /// <summary>Provides accepted-NMI cadence for blinking and drawing branches.</summary>
+    /// <summary>The update count that paces Samus's blinking and the alternate-update drawing of the elevator and the
+    /// crash's echoes.</summary>
     private readonly FrameClock _clock;
 
-    /// <summary>The gameplay OBJ character page enemy-format sprites draw from, as the table's bindings show it.</summary>
-    private SpriteArtwork ObjectPage => _artwork.GameplayObjectPage(_enemySession.ObjCharacters);
-
-    /// <summary>The session's OBJ character table, which the gameplay object page binds.</summary>
-    private readonly EnemySession _enemySession;
-    /// <summary>Receives Samus's whole-frame draws in the same order as the OAM sprites around them.</summary>
+    /// <summary>Receives Samus's whole-frame draws in the same order as the sprites around them.</summary>
     private readonly SpriteFrameBuffer _sprites;
-    /// <summary>Supplies Samus pose, palettes, grapple state, and movement effects.</summary>
+    /// <summary>Supplies Samus pose, colours, grapple state, and movement effects.</summary>
     private readonly SamusFrameState _player;
-    /// <summary>Provides the camera and Ceres arrival actors for this draw pass.</summary>
-    private readonly ActiveRoomState _room;
 
     /// <summary>Binds the shared runtime owners whose state determines each actor drawing pass.</summary>
     internal GameplayActorDrawing(GameplayActorDrawingDependencies dependencies)
     {
         _artwork = dependencies.Artwork;
         _attractSession = dependencies.AttractSession;
-        _cgram = dependencies.Cgram;
-        _controller1 = dependencies.Controller1;
+        _playerActions = dependencies.PlayerActions;
         _display = dependencies.Display;
-        _enemySession = dependencies.EnemySession;
         _freeze = dependencies.Freeze;
         _clock = dependencies.Clock;
         _sprites = dependencies.Sprites;
         _player = dependencies.Player;
-        _room = dependencies.Room;
     }
 
-    /// <summary>What Samus's projectile, bomb, flare and trail draws bind: compositions and the page of the beam last loaded.</summary>
-    private ProjectileDrawArtwork ProjectileArtwork => new(_artwork.ProjectileCompositions, _artwork.ProjectileObjects,
-        _artwork.LoadedBeams);
-    /// <summary>Shared enemy-layer/Samus/projectile drawing, independently of movement.</summary>
-    internal void DrawGameplayActors(RoomScope room, SamusDrawOwner owner, SamusPaletteEffects paletteEffects = SamusPaletteEffects.Advance)
+    /// <summary>What Samus's projectile, bomb, flare and trail draws show: each the sheet of its own beams (#1586).</summary>
+    private ProjectileDrawArtwork ProjectileArtwork => new(_artwork.ProjectileSheets);
+    /// <summary>
+    /// Shared enemy-layer/Samus/projectile drawing, independently of movement. <paramref name="deathStep"/> is the frame's
+    /// death-sequence step, which a frame the death sequence owns draws.
+    /// </summary>
+    internal void DrawGameplayActors(RoomScope room, SamusState samus, SamusDrawOwner owner, SamusColourEffects colourEffects,
+        SamusDeathSequenceStepResult? deathStep)
     {
         bool deathOwnsSamus = owner == SamusDrawOwner.DeathSequence;
-        if (_player.Samus is null || _room.Camera is null) return;
-        _artwork.BindGrapplePresentation();
-        // $A0:884D draws bomb/projectile explosions before reaching the enemy-layer
-        // phase that calls DrawSamusAndProjectiles. Preserve that OAM ordering.
+        // The frame draws bomb/projectile explosions before reaching the enemy-layer
+        // phase that draws Samus and her projectiles, so the explosions lie beneath them.
         if (!deathOwnsSamus)
         {
-            room.BombProjectiles.Draw(_sprites, _room.Camera.PixelPosition, ProjectileArtwork);
-            room.Projectiles.DrawExplosions(_sprites, _room.Camera.PixelPosition, ProjectileArtwork);
+            room.BombProjectiles.Draw(_sprites, room.Camera.PixelPosition, ProjectileArtwork);
+            room.Projectiles.DrawExplosions(_sprites, room.Camera.PixelPosition, ProjectileArtwork);
         }
 
-        // `$A0:885D` calls `$86:8390` after bomb/projectile explosions and before the
-        // layer loop reaches Samus at layer three. Room-specific actors may supply this
-        // pass without teaching the reusable Landing Site runtime how to own enemies.
-        if (!deathOwnsSamus && !_player.Samus.Xray.AreEnemyProjectilesSuspended)
+        // Enemy projectiles in front of Samus, and the room's own actors that stand in front of her, follow the bomb and
+        // projectile explosions and precede Samus's draw.
+        if (!deathOwnsSamus && !samus.Xray.AreEnemyProjectilesSuspended)
         {
-            // Both Ceres elevator definitions carry properties $3000, including bit
-            // $1000 selected by Draw_HighPriority_EnemyProjectile at `$86:8390`.
-            // That named pass occurs here, before enemy layers zero through two and
-            // Samus; lower OAM indices retain their native same-priority overlap win.
-            _room.CeresElevatorArrival?.Draw(_sprites, ObjectPage, _room.Camera.PixelPosition);
-            if (room.Enemies.IsLoaded)
-            {
-                room.Enemies.Projectiles.DrawHighPriorityEnemyProjectiles(
-                    _sprites, ObjectPage,
-                    _room.Camera.PixelPosition, _freeze.TimeIsFrozen);
-            }
+            // The Ceres elevator is drawn in front of Samus, as both its definitions are. Projectiles in front of
+            // Samus are drawn here, before Samus.
+            foreach (IActorInFrontOfSamus actor in room.ActorsInFrontOfSamus)
+                actor.DrawInFrontOfSamus(_sprites, room.Enemies.Presentation, room.Camera.PixelPosition);
+            // A hit burst among the effect actors is one of Samus's weapon effects: it shows the sheet of the beams she
+            // has equipped as it is drawn, as her charge flare does (#1713).
+            room.Enemies.Projectiles.DrawEnemyProjectilesInFrontOfSamus(
+                _sprites,
+                room.Camera.PixelPosition,
+                new SamusHitBurstArtwork(ProjectileArtwork, SamusBeamCombinations.Of(samus.EquippedBeams)),
+                _freeze.TimeIsFrozen);
         }
 
-        // The global layer loop emits layers zero through two before its phase-three
-        // call to DrawSamusAndProjectiles. Landing Site's gunship definition selects
-        // layer two, so its hull correctly precedes (and can sit behind) Samus OAM.
-        if (!deathOwnsSamus && room.Enemies.IsLoaded)
-        {
-            room.Enemies.Drawing.AdvanceLayers(_room.Camera.PixelPosition, 0, 2);
-            room.Enemies.Drawing.DrawLayers(_sprites, ObjectPage, _room.Camera.PixelPosition, 0, 2);
-        }
-
-        if (paletteEffects == SamusPaletteEffects.Advance)
-        {
-            // `$91:D6F7` updates Samus's palette buffer during gameplay. The software PPU
-            // reads CGRAM directly, so perform the literal ROM pointer/table copy immediately
-            // before the matching draw phase. This covers dry-room Speed Booster stage four
-            // and the normal-suit restoration requested by `$91:DE53` cancellation.
-            // A negative super-special flag is the first branch of `$91:D6F7` and returns
-            // immediately after the drained/rainbow handler. Its one-shot normal restore
-            // also models the direct palette loads in controller zero and command `$17`.
-            // Native cancellation/pose initialization copies the normal suit during
-            // movement, before this dispatch. Flush that deferred write first so charge
-            // and drained palettes retain their native same-frame priority.
-            if (!deathOwnsSamus)
-                _player.Samus.HorizontalSpeed.ApplyPendingNormalSuitPaletteRestore(
-                    _cgram, _player.Samus.EquippedItems, _artwork.MapPresentation?.SamusSuitColors);
-            bool drainedOwnsSamusPalette = !deathOwnsSamus &&
-                _player.Samus.Drained.UpdatePalette(_cgram, _player.Samus.EquippedItems,
-                    _artwork.MapPresentation?.SamusSuitColors);
-            LastVisorPaletteStep = default;
-            bool chargeGlowRestoredNormalPalette = false;
-            if (!deathOwnsSamus && !drainedOwnsSamusPalette)
-            {
-                // `$91:D708` always runs charge/post-shot handling before dispatching the
-                // selected special Samus palette. Ordinary charged shots paint colors 1-15
-                // white for three calls and restore the ROM suit on call four; Hyper shots
-                // step ten complete bank-$9B palettes on alternating calls before restore.
-                LastBeamChargePaletteStep = room.Projectiles.UpdateBeamChargePalette(
-                    _cgram,
-                    _player.Samus,
-                    _display.LayerBlendingDefaultConfig);
-                LastVisorPaletteStep = room.Projectiles.LastVisorPaletteStep;
-                // Native carry from HandleBeamChargePalettes bypasses the entire special
-                // dispatcher on glow expiry. In particular, stored shine must not tick
-                // or overwrite the restored suit on this frame.
-                chargeGlowRestoredNormalPalette =
-                    LastBeamChargePaletteStep.Action == SamusBeamChargePaletteAction.RestoredNormalSuit;
-
-                if (!chargeGlowRestoredNormalPalette)
-                    _player.Samus.HorizontalSpeed.UpdateSpeedBoosterPalette(_cgram, new SpeedBoosterPaletteFrame { MovementType = SamusPoseMetadata.ReadMovementType(_player.Samus), AnimationFrame = _player.Samus.AnimationFrame, EquippedItems = _player.Samus.EquippedItems, SuppressActiveSpeedBoosterPalette = _player.Samus.Shinespark.PaletteType != SamusSpecialPaletteType.None ||
-                        _player.Samus.CrystalFlash.SpecialPaletteKind ==
-                            SamusSpecialPaletteType.CrystalFlash ||
-                        _player.Samus.Xray.SpecialPaletteKind == SamusSpecialPaletteType.Xray, BottomBoundarySubmerged = _player.Samus.LiquidPhysics.IsBottomBoundarySubmerged(_player.Samus) }, suitColors: _artwork.MapPresentation?.SamusSuitColors, cycleColors: _artwork.MapPresentation?.SamusFullBodyCycleColors,
-                        overreads: _artwork.SamusOverreads);
-            }
-            // Palette handlers one and six run at the same `$91:D6F7` dispatch point. They
-            // execute only when charge handling returned carry clear.
-            if (!deathOwnsSamus && !drainedOwnsSamusPalette && !chargeGlowRestoredNormalPalette)
-            {
-                _player.Samus.Shinespark.UpdatePalette(
-                    _cgram,
-                    _player.Samus.EquippedItems,
-                    _artwork.MapPresentation?.SamusSuitColors,
-                    _artwork.MapPresentation?.SamusFullBodyCycleColors);
-            }
-            // Handler seven owns all sixteen colors of sprite palette six during Crystal
-            // Flash. It is mutually exclusive with shinespark/X-ray special handlers but
-            // intentionally runs at the same `$91:D6F7` dispatch point.
-            if (!deathOwnsSamus && !drainedOwnsSamusPalette && !chargeGlowRestoredNormalPalette)
-            {
-                _player.Samus.CrystalFlash.UpdatePalette(
-                    _cgram,
-                    _player.Samus,
-                    _artwork.BeamArtwork?.Palettes,
-                    _artwork.MapPresentation?.CrystalFlashColors);
-            }
-            // Handler eight changes only visor color four while active; `$FFFF` teardown
-            // restores the complete ROM-selected Power/Varia/Gravity suit palette once.
-            if (!deathOwnsSamus && !drainedOwnsSamusPalette && !chargeGlowRestoredNormalPalette)
-            {
-                _player.Samus.Xray.UpdatePalette(
-                    _cgram,
-                    _player.Samus.EquippedItems,
-                    _artwork.MapPresentation?.SamusSuitColors);
-            }
-            // `$91:D8A5` runs after every charge and special-palette family. A Metroid's
-            // nonnegative super-special flag takes the alternating boost/normal branch and
-            // returns before ordinary hurt flash, just as drained rainbow's negative flag
-            // took the routine's earlier branch.
-            bool metroidOwnsSamusPalette = !deathOwnsSamus &&
-                !drainedOwnsSamusPalette &&
-                SamusSpecialSuperPalette.Update(_cgram, _player.Samus);
-            if (!deathOwnsSamus && !drainedOwnsSamusPalette && !metroidOwnsSamusPalette)
-            {
-                SamusHurtFlashPalette.Update(
-                    _cgram,
-                    _player.Samus,
-                    _controller1.Current,
-                    _artwork.MapPresentation?.SamusHurtColors);
-            }
-
-        }
+        // The death sequence owns her colours while it owns her; otherwise the colour step runs.
+        if (colourEffects == SamusColourEffects.Advance && !deathOwnsSamus)
+            AdvanceSamusColours(room, samus);
 
         if (deathOwnsSamus)
         {
-            if (_player.LastDeathSequenceStep is { DrawPose: true })
-            {
-                _player.Samus.Presentation.Draw(_player.Samus, 
-                    _sprites,
-                    _room.Camera.PixelPosition,
-                    mode7Transform: _display.ActiveSamusMode7Transform);
-            }
-            else if (_player.LastDeathSequenceStep is { DrawExplosion: true })
-                _player.Samus.DeathSequence.DrawExplosion(_sprites, _artwork.SamusBodyArt?.Spritemaps, _artwork.SamusBodyArt?.DeathTiles);
+            if (deathStep is { } step)
+                samus.DeathSequence.Draw(step.Draws, samus, _sprites, room.Camera.PixelPosition, _display.ActiveTurningFloor);
         }
         else
         {
-            // `DrawSamusSprites` begins with `$90:C5C4` before dispatching the default
-            // drawing handler. HUD-selection stability, cover transition, and the
+            // Drawing Samus begins with the arm-cannon cover update before the default
+            // drawing. HUD-selection stability, cover transition, and the
             // pose-authored before/after-body mode must therefore settle before charge
-            // flare, atmospheric, or body OAM is appended.
-            _player.Samus.ArmCannon.Update(_player.Samus);
+            // flare, atmospheric, or body sprites are appended.
+            samus.ArmCannon.Update(samus);
+            // The departing speed echoes close on Samus every update she is shown, whichever way she is drawn (#2573).
+            samus.HorizontalSpeed.AdvanceDepartingSpeedEchoes(samus.Position.Whole);
 
-            // `$90:EB86` replaces the ordinary `$90:EB52` display handler while an
-            // elevator owns a front-facing body. It still arrives after `$90:C5C4`, so
-            // the arm-cannon cover state above advances every frame. Odd NMIs return
-            // immediately. Even NMIs call the fatal/no-animation body renderer, which
-            // deliberately bypasses ordinary invincibility flicker and every auxiliary
-            // Samus layer: atmosphere, charge flare, cannon OBJ, speed/shinespark
-            // echoes, and grapple graphics. Projectile drawing remains in the shared
-            // tail below, exactly as `DrawSamusAndProjectiles` does after this handler.
+            // The elevator's drawing replaces Samus's ordinary drawing while an
+            // elevator owns a front-facing body. It still arrives after the cover update, so
+            // the arm-cannon cover state above advances every frame. Odd frames draw nothing
+            // more. Even frames draw her body alone, as her death does: no invincibility flicker and none of her
+            // other pictures (atmosphere, charge flare, arm cannon, speed and shinespark echoes, grapple). The projectiles
+            // are drawn below, after this drawing, as for every other way she is drawn.
             bool elevatorOwnsSamusDrawing =
-                room.Enemies.Elevator.ElevatorStatus != 0 && SamusPoseMetadata.IsForwardFacingPose(_player.Samus.Pose);
+                room.Enemies.Elevator.ElevatorStatus != ElevatorActorStatus.Inactive && SamusPoseMetadata.IsForwardFacingPose(samus.Pose);
             if (elevatorOwnsSamusDrawing)
             {
-                if (RoomMainRoutines.ShouldDrawSamusOnElevator(_clock.Counter))
+                if (SamusCadenceDefinitions.ElevatorRideDrawn.IsDue(_clock.Counter))
                 {
-                    // Omitting the live counter intentionally selects `Draw`'s default
-                    // even value. Native `$90:EB86` calls `$90:85D2`, below `$85E2`'s
-                    // ordinary invincibility test, so this path cannot flicker twice.
-                    _player.Samus.Presentation.Draw(_player.Samus, 
+                    // The elevator ride draws the body without the ordinary invincibility
+                    // flicker, so this path cannot flicker twice.
+                    samus.Presentation.DrawWithoutFlicker(samus,
                         _sprites,
-                        _room.Camera.PixelPosition,
-                        mode7Transform: _display.ActiveSamusMode7Transform);
+                        room.Camera.PixelPosition,
+                        _display.ActiveTurningFloor);
                 }
             }
-            else if (_player.Samus.Shinespark.Phase is
-                     ShinesparkPhase.Crash or ShinesparkPhase.CrashEchoCircle)
+            else if (samus.Shinespark.Phase is
+                     ShinesparkPhase.Crash or ShinesparkPhase.CrashHold)
             {
-                // `$90:EBF3` is installed by `$90:D2BA` at the instant an active
-                // shinespark crashes. Unlike the default handler, it intentionally
-                // omits charging flare/audio, atmosphere, both arm-cannon priority
-                // paths, ordinary departing speed echoes, and grapple graphics. It
-                // draws the live body first, then crash slot one before slot zero on
-                // odd NMIs. The shared projectile/trail tail below still follows.
-                _player.Samus.Presentation.Draw(_player.Samus, 
+                // The shinespark crash's drawing takes over the instant an active shinespark crashes: it shows no
+                // charging flare or sound, atmosphere, arm cannon, departing speed echoes or grapple. It draws the body
+                // first, then the crash's second echo before its first on odd updates. The projectiles and trails below
+                // are still drawn after it.
+                samus.Presentation.Draw(samus, 
                     _sprites,
-                    _room.Camera.PixelPosition,
+                    room.Camera.PixelPosition,
                     _clock.Counter,
-                    _display.ActiveSamusMode7Transform);
-                _player.Samus.Presentation.DrawShinesparkCrashEchoes(_player.Samus, 
+                    _display.ActiveTurningFloor);
+                samus.Presentation.DrawShinesparkCrashEchoes(samus, 
                     _sprites,
-                    _room.Camera.PixelPosition,
+                    room.Camera.PixelPosition,
                     _clock.Counter);
             }
             else
             {
-                bool grappleHandlerInstalled =
-                    SamusGrappleBeamDrawing.UsesGrappleDrawingHandler(_player.Samus.Grapple.Phase);
-                bool grappleBeamSpecificPath = grappleHandlerInstalled &&
-                    SamusGrappleBeamDrawing.UsesBeamSpecificDrawingPath(_player.Samus.Grapple.Phase);
+                SamusGrappleDrawing grappleDrawing = SamusGrappleBeamDrawing.DrawingFor(samus.Grapple.Phase);
 
-                if (grappleBeamSpecificPath)
+                if (grappleDrawing == SamusGrappleDrawing.Beam)
                 {
-                    // Active `$90:EB86` begins with `$9B:C036`. Firing also refreshes
-                    // its hand origins here from Samus's post-movement position. This
-                    // flare is a different animation owner from the charge flare below.
+                    // A firing beam's rope start and flare follow Samus's final position, after every move this update
+                    // made, while its flare shows (#2573).
+                    SamusGrappleMovement.SettleFiringOrigins(samus);
+                    // The active grapple's drawing begins with the grapple flare. This flare is a different animation
+                    // owner from the charge flare below.
                     SamusGrappleBeamDrawing.DrawFlareBeforeSamus(
-                        _player.Samus,
+                        samus,
                         _sprites,
-                        _room.Camera.PixelPosition,
-                        _artwork.ChargeFlareCompositions,
-                        _artwork.StandardObjects);
+                        room.Camera.PixelPosition,
+                        ProjectileArtwork);
                 }
-                else if (!grappleHandlerInstalled)
+                else if (grappleDrawing == SamusGrappleDrawing.Ordinary)
                 {
-                    // `$90:EB52` advances/emits the ordinary charge flare before it
-                    // falls through to `$90:EB55`. Grapple's handler never calls this,
+                    // Samus's ordinary drawing advances/emits the ordinary charge flare before the rest of her
+                    // drawing. The grapple's drawing never does this,
                     // including its cancel/release fallback frames.
                     // The flare animates as a simulation phase, then shows what it advanced to.
-                    ChargeFlareComponents flare = room.Projectiles.AdvanceChargeFlare(_player.Samus);
+                    ChargeFlareComponents flare = room.Projectiles.AdvanceChargeFlare(samus);
+                    // Drawing any flare component sets the value a Puyo's ceiling strike reads.
+                    if (flare.ShowsAny)
+                        room.Enemies.PuyoCeilingTurn.ChargeFlareDrawn();
                     room.Projectiles.DrawChargeFlare(
                         _sprites,
-                        _player.Samus,
-                        _room.Camera.PixelPosition,
+                        samus,
+                        room.Camera.PixelPosition,
                         flare,
-                        _display.ActiveSamusMode7Transform,
+                        _display.ActiveTurningFloor,
                         new ChargeFlareArtwork
                         {
                             Placement = _artwork.ChargeFlarePlacement,
-                            Compositions = _artwork.ChargeFlareCompositions,
-                            Objects = ProjectileArtwork,
+                            Sheets = ProjectileArtwork,
                         });
                 }
 
-                // `$90:EB55` begins here for all three routes: ordinary, active grapple,
-                // and grapple teardown. Reverse atmospheric-slot order is therefore
-                // earlier in OAM than cannon/body, but later than either applicable
-                // flare. This exact overlap order is visible through transparent pixels.
-                _player.Samus.LiquidPhysics.AtmosphericEffects.UpdateAndDraw(
+                // The drawing all three routes share begins here: ordinary, active grapple,
+                // and grapple teardown. Samus's effects animate here, so this is where the waits her breath bubbles
+                // and lava spray keep count one update, and where her particles update and draw: earlier in the sprite
+                // list than cannon/body, but later than either applicable flare.
+                samus.LiquidPhysics.EffectWaits.Advance();
+                samus.Presentation.Particles.UpdateAndDraw(
                     _sprites,
-                    _room.Camera.PixelPosition,
-                    checked((ushort)_player.Samus.LiquidPhysics.FxYPosition),
-                    _artwork.SamusBodyArt?.Spritemaps,
-                    _artwork.SamusBodyArt?.Atmosphere,
-                    _artwork.StandardObjects);
+                    room.Camera.PixelPosition,
+                    samus.LiquidPhysics.UntestedWaterSurfaceLine,
+                    samus.Artwork.Sheets);
 
-                // Drawing modes one and two differ only in OAM priority: one appends the
-                // cannon before the body, while two appends it after. Mode zero suppresses
-                // the independent object even if a HUD-driven cover frame remains nonzero.
-                if (_player.Samus.ArmCannon.DrawOrder == SamusArmCannonDrawOrder.BeforeBody)
+                // BeforeBody draws the arm cannon behind her body and AfterBody in front of it. Hidden draws no arm
+                // cannon, even while the HUD's selection holds its cover open.
+                if (samus.ArmCannon.DrawOrder == SamusArmCannonDrawOrder.BeforeBody)
                 {
-                    _player.Samus.ArmCannon.Draw(
+                    samus.ArmCannon.Draw(
                         _sprites,
-                        _player.Samus,
-                        _room.Camera.PixelPosition,
+                        samus,
+                        room.Camera.PixelPosition,
                         _clock.Counter);
                 }
-                _player.Samus.Presentation.Draw(_player.Samus, 
+                samus.Presentation.Draw(samus, 
                     _sprites,
-                    _room.Camera.PixelPosition,
+                    room.Camera.PixelPosition,
                     _clock.Counter,
-                    _display.ActiveSamusMode7Transform);
-                if (_player.Samus.ArmCannon.DrawOrder == SamusArmCannonDrawOrder.AfterBody)
+                    _display.ActiveTurningFloor);
+                if (samus.ArmCannon.DrawOrder == SamusArmCannonDrawOrder.AfterBody)
                 {
-                    _player.Samus.ArmCannon.Draw(
+                    samus.ArmCannon.Draw(
                         _sprites,
-                        _player.Samus,
-                        _room.Camera.PixelPosition,
+                        samus,
+                        room.Camera.PixelPosition,
                         _clock.Counter);
                 }
 
-                if (grappleBeamSpecificPath)
+                if (grappleDrawing == SamusGrappleDrawing.Beam)
                 {
-                    // Active `$90:EB86` deliberately omits `Samus_DrawEchoes`. It updates
-                    // endpoint/segment tiles after Samus, increments flare time, and only
-                    // then emits rope pieces when length is nonzero.
+                    // The active grapple's drawing deliberately omits drawing Samus's speed echoes. It advances
+                    // the endpoint's animation after Samus, moves the flare on, and only
+                    // then draws the rope and endpoint when length is nonzero.
                     SamusGrappleBeamDrawing.DrawConnectedBeam(
-                        _player.Samus.Grapple,
+                        samus.Grapple,
                         _sprites,
-                        _room.Camera.PixelPosition,
-                        _artwork.GrappleArtwork,
-                        _player.Samus.Pose,
-                        _artwork.StandardObjects);
+                        room.Camera.PixelPosition,
+                        samus.Artwork.Sheets.Get(SpriteSheetId.Grapple));
                 }
                 else
                 {
-                    // Ordinary `$90:EB55` and grapple's signed-range fallback share this
-                    // exact echo tail. The latter still suppresses charge flare and rope
-                    // because `$90:EB52` and the active half of `$90:EB86` were bypassed.
-                    _player.Samus.Presentation.DrawSpeedBoosterEchoes(_player.Samus, 
+                    // The ordinary drawing and the grapple's teardown frame both end with Samus's echoes. The teardown
+                    // frame shows no charge flare and no rope: it draws neither the ordinary flare nor the grapple's beam.
+                    samus.Presentation.DrawSpeedBoosterEchoes(samus, 
                         _sprites,
-                        _room.Camera.PixelPosition);
-                    _player.Samus.Presentation.DrawReleasedShinesparkCrashEchoes(_player.Samus, 
+                        room.Camera.PixelPosition);
+                    samus.Presentation.DrawReleasedShinesparkCrashEchoes(samus, 
                         _sprites,
-                        _room.Camera.PixelPosition,
+                        room.Camera.PixelPosition,
                         _clock.Counter);
                 }
             }
 
-            // `$90:EB3B` draws Samus first and immediately calls `$93:8254`. This is
-            // deliberately after the grapple beam too in the translated composite pass;
-            // all live beam art still receives later OAM indices than Samus's body.
+            // Samus's projectiles draw straight after her, after the grapple beam too, so every live beam picture
+            // lies in front of her body.
             room.Projectiles.DrawLiveProjectiles(
                 _sprites,
-                _room.Camera.PixelPosition,
-                _clock.Counter, ProjectileArtwork);
-            // `$93:82F7` immediately follows the ordinary projectile draw with bank
-            // `$90:B6A9`. Trails are detached world-space objects, so they must keep
+                room.Camera.PixelPosition,
+                ProjectileArtwork);
+            // The ordinary projectile draw is immediately followed by the projectile
+            // trails. Trails are detached world-space objects, so they must keep
             // animating after their source beam has collided or left the viewport.
             // Trails animate as a simulation phase, under time freeze too, then show where they are.
-            room.Projectiles.AdvanceTrails(_freeze.TimeIsFrozen, _artwork.TrailArtwork);
-            room.Projectiles.DrawTrails(_sprites, _room.Camera.PixelPosition, _artwork.TrailArtwork, ProjectileArtwork);
+            room.Projectiles.AdvanceTrails(_freeze.TimeIsFrozen);
+            room.Projectiles.DrawTrails(_sprites, room.Camera.PixelPosition, ProjectileArtwork);
 
-            // The native post-draw input snapshot survives the next alpha pass. In
+            // The post-draw input snapshot survives the next input phase. In
             // particular, Fire can first cancel a spin and then start Grapple without
             // requiring another physical press after the prospective pose is applied.
-            _player.Samus.InputSnapshot.SnapshotDrawInput(_controller1.Current, _controller1.NewlyPressed);
-            SamusInputSnapshot.UpdateHurtFlashFromHealthLoss(_player.Samus);
-            // $91:F1EC never replaces the demo input handler with auto-jump.
-            if (_attractSession.IsAttractDemo) _player.Samus.InputSnapshot.AutoJumpInputPending = false;
+            samus.InputSnapshot.SnapshotDrawInput(_playerActions.Current, _playerActions.NewlyPressed);
+            SamusInputSnapshot.UpdateHurtFlashFromHealthLoss(samus);
+            // The demo's input is never replaced with auto-jump.
+            if (_attractSession.IsAttractDemo) samus.InputSnapshot.AutoJump.Reinstate();
 
-            // `$90:F576` follows DrawSamusAndProjectiles. A counter-forty hurt update
-            // may have armed this latch above; consuming it here preserves both the
-            // same-frame charging sound and native ordering after projectile drawing.
+            // The charging sound starts after Samus and her shots are drawn, on the update the hurt flash's recovery
+            // allows it.
             SamusPostDrawAudio.Step(
-                _player.Samus,
+                samus,
                 _player.PreviousMovementTypeForXray,
-                _controller1.Current);
+                _playerActions.Current);
         }
 
-        if (!deathOwnsSamus && room.Enemies.IsLoaded)
+        if (!deathOwnsSamus)
         {
-            // At phase three Samus/room.Projectiles are emitted before enemy layer three;
-            // ordinary enemy layers four and five follow without another insertion.
-            room.Enemies.Drawing.AdvanceLayers(_room.Camera.PixelPosition, 3, 5);
-            room.Enemies.Drawing.DrawLayers(_sprites, ObjectPage, _room.Camera.PixelPosition, 3, 5);
+            // The enemies draw after Samus and her projectiles, each at its frame's depth.
+            IReadOnlyList<EnemyDrawList.PreparedEnemyDraw> prepared = room.Enemies.Drawing.Advance(room.Camera.PixelPosition);
+            room.Enemies.Drawing.Draw(prepared, _sprites, room.Camera.PixelPosition, samus);
         }
 
-        if (!deathOwnsSamus && room.Enemies.IsLoaded &&
-            !_player.Samus.Xray.AreEnemyProjectilesSuspended)
+        if (!deathOwnsSamus && !samus.Xray.AreEnemyProjectilesSuspended)
         {
-            room.Enemies.Projectiles.DrawLowPriorityEnemyProjectiles(
-                _sprites, ObjectPage,
-                _room.Camera.PixelPosition, _freeze.TimeIsFrozen);
-        }
-
-        if (!deathOwnsSamus && room.Enemies.IsLoaded)
-        {
-            room.Enemies.Drawing.AdvanceLayers(_room.Camera.PixelPosition, 6, 7);
-            room.Enemies.Drawing.DrawLayers(_sprites, ObjectPage, _room.Camera.PixelPosition, 6, 7);
-        }
-
-        if (!deathOwnsSamus && room.Enemies.IsLoaded && room.Enemies.DisplaySources.Draygon is { } draygon)
-        {
-            // Native $A5:9342 runs AFTER drawing enemies. Camera scrolling has already
-            // run, so the body must use the same final camera as the appendage OAM above.
-            // Placing it during enemy AI instead detaches the torso whenever scrolling
-            // changes the camera between AI and drawing (especially during a grab). The
-            // placement is Draygon's own published body position (#1354), not BG2's registers.
-            draygon.BodyBg2Scroll = new Position16<Bg2Pixels>(
-                unchecked((ushort)(draygon.BodyGraphicsDisplacement.X + _room.Camera.PixelPosition.X -
-                    draygon.Body.Position.X.Whole - DraygonBackgroundData.HorizontalOrigin)),
-                unchecked((ushort)(draygon.BodyGraphicsDisplacement.Y + _room.Camera.PixelPosition.Y -
-                    draygon.Body.Position.Y.Whole - DraygonBackgroundData.VerticalOrigin)));
-        }
-
-        if (!deathOwnsSamus && room.Enemies.IsLoaded)
-        {
-            // CeresRidley_Main installs $A6:A2F2 as EnemyGraphicsDrawnHook. It runs
-            // after every ordinary enemy layer and is the only producer of the Baby
-            // Metroid OBJ (plus the arena-door overlay). Keeping this after layer seven
-            // preserves the hook's actual OAM position instead of inventing a Baby slot.
-            room.Enemies.Ceres.DrawCeresRidleyPostEnemyHook(
+            room.Enemies.Projectiles.DrawEnemyProjectilesBehindSamus(
                 _sprites,
-                ObjectPage,
-                _room.Camera.PixelPosition);
+                room.Camera.PixelPosition, _freeze.TimeIsFrozen);
+        }
+
+        if (!deathOwnsSamus)
+        {
+            // An encounter's scene whose animation runs after the actors' drawing steps (Ceres Ridley's Baby, once his
+            // animation starts) steps now, then shows its pictures once, each at its own place (#2573).
+            foreach (IEnemyPassScene scene in room.Enemies.PassScenes)
+            {
+                scene.StepAfterActors();
+                scene.Publish(_sprites, room.Camera.PixelPosition);
+            }
         }
     }
 
     /// <summary>
-    /// Most recent beam-charge/post-shot body-palette branch from `$91:D743`. This remains
-    /// distinct from the global Hyper Beam projectile palette object above: it owns Samus's
-    /// OBJ palette four rather than projectile OBJ palette six.
+    /// Runs Samus's colour step for an update the death sequence does not own (#2560). Its families run in the game's order,
+    /// and each that takes her colours ends the families after it: the drained or rainbow colouring takes them all, a charge
+    /// glow restoring her suit takes the Speed Booster glow, the shinespark's, Crystal Flash's and X-ray's colourings, and a
+    /// Metroid holding her takes the hurt flash.
     /// </summary>
-    public SamusBeamChargePaletteStepResult LastBeamChargePaletteStep { get; internal set; }
-
-    /// <summary>Most recent ordinary `$91:D83F` visor color-cycle step.</summary>
-    public SamusVisorPaletteStepResult LastVisorPaletteStep { get; internal set; }
-
-
-
-
-
-
+    private void AdvanceSamusColours(RoomScope room, SamusState samus)
+    {
+        // Samus's colours update during gameplay, just before she is drawn, so the picture drawn after this step
+        // shows every colour it sets: the full-boost glow out of liquid and the normal suit a cancelled move asks for.
+        // The drained or rainbow colouring comes first in the colour update, and nothing else in it runs after it.
+        // Its one-shot suit restore also stands for the suit shade
+        // shown at once when the drained Samus falls and when her rainbow stops.
+        // A cancelled move or a new pose asks for the normal suit during movement, before this colour step. That
+        // shade shows first, so the charge and drained colourings of the same update show over it.
+        samus.HorizontalSpeed.ShowDueSuitShade(_player.Colours, samus.EquippedItems);
+        // The drained or rainbow colouring comes first in the colour update, and nothing else in it runs after it.
+        if (samus.Drained.UpdateColouring(_player.Colours, samus.EquippedItems))
+            return;
+        // The colour update always runs charge/post-shot handling before running the selected special Samus colouring.
+        // Ordinary charged shots paint all of Samus's visible colours white for the flash's updates and restore the suit on
+        // the next; Hyper shots step through their complete shades before restore. A restored suit from the beam-charge
+        // colour step bypasses the entire special colour step on glow expiry. In particular, stored shine must not tick or
+        // overwrite the restored suit on this frame.
+        if (!room.Projectiles.UpdateBeamChargeGlow(_player.Colours, samus, room.FxOverlay.VisorAnimation))
+        {
+            samus.HorizontalSpeed.UpdateSpeedBoosterGlow(_player.Colours, new SpeedBoosterGlowFrame { MovementType = SamusPoseMetadata.ReadMovementType(samus), SpinPlace = SpeedBoosterGlowFrame.SpinPlaceOf(samus, SamusPoseMetadata.ReadMovementType(samus)), EquippedItems = samus.EquippedItems, SuppressActiveSpeedBoosterGlow = samus.SpecialColouring.Holder != SamusSpecialColouringKind.None, BottomBoundarySubmerged = samus.LiquidPhysics.IsBottomBoundarySubmerged(samus) });
+            // The shinespark colouring runs at the same point of the colour step.
+            samus.Shinespark.UpdateColouring(_player.Colours, samus.EquippedItems);
+            // The Crystal Flash colouring owns the colours of Samus's shots and bombs during Crystal Flash. It is mutually
+            // exclusive with the shinespark and X-ray colouring but intentionally runs at the same point of the colour step.
+            samus.CrystalFlash.UpdateColouring(_player.Colours, samus);
+            // The X-ray colouring changes only one of the visor's colours while active; its teardown restores the complete
+            // Power/Varia/Gravity suit colours once.
+            samus.Xray.UpdateColouring(_player.Colours, samus.EquippedItems);
+        }
+        // The Metroid-drain colour step runs after every charge and special-colouring family. A Metroid holding Samus makes
+        // her alternate between the boost glow and the normal suit, and the ordinary hurt flash does not run, just as it
+        // does not under the drained or rainbow colouring.
+        if (SamusMetroidAttachmentFlash.Update(_player.Colours, samus))
+            return;
+        SamusHurtFlash.Update(_player.Colours, samus, _playerActions.Current);
+    }
 }

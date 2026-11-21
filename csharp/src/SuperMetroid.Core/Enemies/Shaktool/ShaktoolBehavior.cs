@@ -1,597 +1,494 @@
-﻿using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Shaktool.Artwork;
-using SuperMetroid.Core.Enemies.Projectiles;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Enemies.Shaktool;
 
-/// <summary>The Shaktool species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>The Shaktool species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class ShaktoolBehavior : IEnemySpecies, IEnemyEntityFactory
+internal sealed class ShaktoolBehavior : IEnemySpecies, IEnemySpawnFactory<ShaktoolSpawnSettings>
 {
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Shaktool];
 
-    /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new ShaktoolEntity(this, slot, common);
+    /// <summary>
+    /// A chain's leading saw, which starts its chain and offers the segments its room lists after it the creation that
+    /// builds each of them in that chain (#2452, #2554); a later segment no leading saw was listed before is refused.
+    /// </summary>
+    /// <exception cref="InvalidDataException">
+    /// A segment other than a leading saw is listed with no leading saw before it, or the chain does not start where its
+    /// death deletes it.
+    /// </exception>
+    public EnemyOccupant Create(RoomEnemyOccupant occupant, ShaktoolSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common)
+    {
+        if (Ensure.NotNull(settings).Segment != ShaktoolSegmentDefinitions.LeadingSaw)
+            throw new InvalidDataException($"A Shaktool {settings.Segment} in enemy place {Ensure.NotNull(place).Ordinal} is listed with no leading saw before it.");
+        // The chain's death deletes the enemies the room lists first (ShaktoolDeathDeletesFirstListed), so the chain must
+        // be listed first.
+        if (!ShaktoolDeathDeletesFirstListed.DeletesOwnChain(_places.InUpdateOrder, place))
+        {
+            throw new InvalidDataException(
+                $"Shaktool's chain starts at {place}; its death deletes the first seven places, where both Shaktool room states place it.");
+        }
+        ShaktoolChain chain = StartShaktoolChain(place, settings.Motion);
+        _partOffers.Offer<ShaktoolSpawnSettings>(EnemyDefinitionId.Shaktool, (later, laterSettings, laterPlace, laterCommon) =>
+            laterSettings.Segment == ShaktoolSegmentDefinitions.LeadingSaw
+                ? Create(later, laterSettings, laterPlace, laterCommon)
+                : EnemyOccupant.Running(new ShaktoolEntity(this, later, laterPlace, laterCommon, laterSettings, JoinShaktoolChain(chain, laterPlace, laterSettings))));
+        return EnemyOccupant.Running(new ShaktoolEntity(this, occupant, place, common, settings, chain));
+    }
+
+    /// <summary>Where a leading saw offers the segments listed after it the creation that builds each in its chain.</summary>
+    private readonly EnemyPartOffers _partOffers;
 
     /// <summary>Checks terrain collisions along each segment's orbit and attack path.</summary>
     private readonly EnemyTerrain _terrain;
-    /// <summary>Allocates the linked Shaktool attack circles.</summary>
-    private readonly EnemyProjectileEngine _projectiles;
-    /// <summary>Physical enemy slots containing the seven-segment chain.</summary>
-    private readonly EnemySlotTable _slotTable;
+    /// <summary>The room's enemy places, where each segment finds its chain when it is placed.</summary>
+    private readonly EnemyPlaces _places;
     /// <summary>Runs common contact behavior for the segment hitboxes.</summary>
     private readonly EnemyCollision _collision;
 
-    /// <summary>Binds collision, projectile, and slot owners for a room's Shaktool chain.</summary>
-    internal ShaktoolBehavior(EnemyTerrain terrain, EnemyProjectileEngine projectiles, EnemySlotTable slotTable, EnemyCollision collision)
+    /// <summary>Binds collision and place owners for a room's Shaktool chain.</summary>
+    internal ShaktoolBehavior(EnemyTerrain terrain, EnemyPlaces places, EnemyCollision collision, EnemyPartOffers partOffers)
     {
+        _partOffers = partOffers;
         _terrain = terrain;
-        _projectiles = projectiles;
-        _slotTable = slotTable;
+        _places = places;
         _collision = collision;
     }
 
-    /// <summary>Head, five middle segments, and tail occupy consecutive enemy slots.</summary>
-    private const int ShaktoolSegmentCount = 7;
+    /// <summary>The whole step half a turn from <paramref name="angle"/>, its fraction cleared.</summary>
+    private static RotationAngle OppositeOrbitStep(RotationAngle angle) =>
+        (angle + RotationAngle.HalfTurn).WholeStep;
 
-    /// <summary>The whole table step half a turn from <paramref name="angle"/>, its fraction cleared.</summary>
-    private static SnesAngle OppositeOrbitStep(SnesAngle angle) =>
-        SnesAngle.FromTableIndex(angle.AddRaw(SnesAngle.HalfTurn.RawValue).TableIndex);
-
-    /// <summary>Ports <c>Shaktool_Init</c> at <c>$AA:DE43</c>, establishing the segment's orbit and owner-slot offset.</summary>
-    internal void InitializeShaktool(RoomEnemySlot slot)
+    /// <summary>Initializes the Shaktool, establishing the segment's orbit in <paramref name="chain"/>, the chain it is in.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static ShaktoolSegmentState InitializeShaktool(ShaktoolSpawnSettings settings, RoomEnemyPlace place, ShaktoolChain chain)
     {
-        if ((slot.Spawn.Population.Parameter2 & 1) != 0 || slot.Spawn.Population.Parameter2 > 12)
-        {
-            throw new InvalidDataException(
-                $"Shaktool parameter two ${slot.Spawn.Population.Parameter2:X4} is not an even index 0..12.");
-        }
+        ShaktoolSegmentDefinition definition = settings.Segment;
+        ShaktoolSegmentState state = chain.StateOf(definition);
 
-        int segmentIndex = slot.Spawn.Population.Parameter2 >> 1;
-        ShaktoolSegmentDefinition definition = ShaktoolSegmentDefinitions.ForIndex(segmentIndex);
-        var state = new ShaktoolSegmentState();
-        slot.SetSpeciesState(state, state.ClearWithRecord);
-
-        // The population's first parameter holds the chain's initial motion flags; the chain then writes its flags
-        // to every segment together.
-        state.MotionFlags = (ShaktoolMotionFlags)slot.Spawn.Population.Parameter1;
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-        state.TargetAngle = SnesAngle.Zero;
+        place.AnimationClock.Restart();
         state.ResetOrientation();
-        slot.Properties = slot.Properties.With(definition.PropertyMask);
-        state.OwnerSlotIndex = slot.SlotIndex - definition.OwnerNativeOffset / EnemySlotTable.NativeSlotSize;
-        state.PreInstruction = definition.PreInstruction;
-        // Native initialization subtracts the parallel all-zero table; synchronization
-        // uses the same authored velocity directly.
+        place.Processing = place.Processing.With(ShaktoolSegmentDefinitions.Processing);
+        place.Contact = place.Contact.With(definition.Contact);
+        state.Motion = definition.Motion;
+        // Initialization and synchronization both take the segment's authored angular velocity unchanged.
         state.AngularVelocity = definition.AngularVelocity;
         state.OrbitAngle = definition.InitialOrbitAngle;
 
-        // The second half of $DEB1 is a parallel list-pointer table. Parameter two is
-        // already a byte offset, so +14+p2 selects exactly entries seven through thirteen;
-        // the definition names the animation each selects.
-        state.Program = AnimationProgramCursor<ShaktoolProgram>.Start(definition.InitialProgram);
-        slot.Layer = definition.Layer;
+        // The segment's definition names the animation it starts.
+        state.Playback = new(ShaktoolAnimations.StartingWith(definition.InitialAnimation), AnimationPlace.StartOfAnimation);
 
-        // Slot zero is the fixed head/anchor. Every later segment's curious drawing-queue
-        // read aliases the preceding enemy record's X/sub-X/Y/sub-Y words in WRAM. Express
-        // that alias structurally instead of treating queue scratch as an unrelated center.
-        if (segmentIndex != 0)
-            PositionShaktoolAroundPreviousSegment(slot, state);
+        // The leading saw is the chain's fixed anchor. Every later segment centers on the preceding segment's
+        // position, fractions of a pixel included. Express that link structurally instead of treating a value the game left behind as an
+        // unrelated center.
+        if (!definition.AnchorsChain)
+            PositionShaktoolAroundPreviousSegment(place, state, chain.Before(definition));
+        return state;
     }
 
-    /// <summary>Ports <c>Shaktool_Hurt</c>/<c>Shaktool_Main</c> at <c>$AA:DCA3</c>.</summary>
-    private void RunShaktoolMain(
-        RoomEnemySlot slot,
+    /// <summary>
+    /// How the segment in <paramref name="place"/> moves while its motion runs, as its definition names it (#2452): the
+    /// leading saw is the chain's fixed anchor; every later segment orbits the one its chain lists before it, the centre
+    /// facing the one listed after it and the trailing saw driving the chain through the terrain.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The definition names a motion Shaktool has no behaviour for.</exception>
+    internal Action<ShaktoolSegmentState, RoomLevelData> CourseOf(RoomEnemyPlace place, ShaktoolSegmentDefinition definition, ShaktoolChain chain) =>
+        definition.Motion switch
+        {
+            ShaktoolSegmentMotion.Idle => static (_, _) => { },
+            ShaktoolSegmentMotion.OrbitPreviousSegment => Orbiting(place, chain.Before(definition), chain),
+            ShaktoolSegmentMotion.OrbitAndOrientCenter => OrientingCenter(place, chain.Before(definition), chain.After(definition), chain),
+            ShaktoolSegmentMotion.DriveTailAndReverseAtWalls => DrivingTail(place, chain.Before(definition), chain),
+            _ => throw new InvalidDataException($"Shaktool has no motion {definition.Motion}."),
+        };
+
+    /// <summary>The course of a segment orbiting <paramref name="previous"/>.</summary>
+    private static Action<ShaktoolSegmentState, RoomLevelData> Orbiting(RoomEnemyPlace place, RoomEnemyPlace previous, ShaktoolChain chain) =>
+        (state, _) => AdvanceShaktoolOrbit(place, state, previous, chain);
+
+    /// <summary>The course of the centre, orbiting <paramref name="previous"/> and facing toward <paramref name="next"/>.</summary>
+    private static Action<ShaktoolSegmentState, RoomLevelData> OrientingCenter(RoomEnemyPlace place, RoomEnemyPlace previous, ShaktoolChainSegment next, ShaktoolChain chain) =>
+        (state, _) => AdvanceAndOrientShaktoolCenter(place, state, previous, next, chain);
+
+    /// <summary>The course of the trailing saw, orbiting <paramref name="previous"/> through the terrain.</summary>
+    private Action<ShaktoolSegmentState, RoomLevelData> DrivingTail(RoomEnemyPlace place, RoomEnemyPlace previous, ShaktoolChain chain) =>
+        (state, level) => DriveShaktoolTail(place, state, level, previous, chain);
+
+    /// <summary>
+    /// Starts the chain <paramref name="leadingSaw"/> leads (#2452): its places hold its segments in chain order, leading
+    /// saw first, each with the state its setup initializes (#2554), and the leading saw's placement names how the chain
+    /// starts moving, with no target yet.
+    /// </summary>
+    private ShaktoolChain StartShaktoolChain(RoomEnemyPlace leadingSaw, ShaktoolChainMotion motion)
+    {
+        return new ShaktoolChain(
+            [.. ShaktoolSegmentDefinitions.Segments.Select(part => new ShaktoolChainSegment(
+                part == ShaktoolSegmentDefinitions.LeadingSaw
+                    ? leadingSaw
+                    : _places.Member(leadingSaw, ShaktoolSegmentDefinitions.Chain, ShaktoolSegmentDefinitions.LeadingSaw, part),
+                part, new ShaktoolSegmentState()))],
+            motion);
+    }
+
+    /// <summary>
+    /// The chain the segment placed in <paramref name="place"/> with <paramref name="settings"/> joins as it is placed
+    /// (#2452), which its leading saw offered it. Every segment of one chain is listed from the leading saw on in its
+    /// order, naming the same starting motion, since the chain moves as one.
+    /// </summary>
+    /// <exception cref="InvalidDataException">
+    /// The segment is listed elsewhere than its chain lists it, or its placement names another starting motion than its
+    /// leading saw's.
+    /// </exception>
+    private ShaktoolChain JoinShaktoolChain(ShaktoolChain chain, RoomEnemyPlace place, ShaktoolSpawnSettings settings)
+    {
+        RoomEnemyPlace leadingSaw = _places.Member(place, ShaktoolSegmentDefinitions.Chain, settings.Segment, ShaktoolSegmentDefinitions.LeadingSaw);
+        if (leadingSaw != chain.LeadingSaw)
+        {
+            throw new InvalidDataException(
+                $"A Shaktool {settings.Segment} in enemy place {place.Ordinal} is listed apart from its chain's leading saw in enemy place {chain.LeadingSaw.Ordinal}.");
+        }
+        return chain.Motion == settings.Motion
+            ? chain
+            : throw new InvalidDataException(
+                $"A Shaktool segment is placed moving {settings.Motion}, but its chain's leading saw in enemy place {leadingSaw.Ordinal} moving {chain.Motion}.");
+    }
+
+    /// <summary>Runs Shaktool's main behaviour: the segment's course, while its motion runs.</summary>
+    private static void RunShaktoolMain(
         ShaktoolSegmentState state,
-        RoomLevelData? level)
-    {
-        switch (state.PreInstruction)
-        {
-            case ShaktoolPreInstruction.IdleAfterAttack:
-            case ShaktoolPreInstruction.IdleHead:
-                return;
-
-            case ShaktoolPreInstruction.OrbitPreviousSegment:
-                AdvanceShaktoolOrbit(slot, state);
-                return;
-
-            case ShaktoolPreInstruction.OrbitAndOrientCenter:
-                AdvanceAndOrientShaktoolCenter(slot, state);
-                return;
-
-            case ShaktoolPreInstruction.DriveTailAndReverseAtWalls:
-                if (level is null)
-                {
-                    throw new InvalidOperationException(
-                        "Shaktool tail collision requires the active room level.");
-                }
-                DriveShaktoolTail(slot, state, level);
-                return;
-
-            default:
-                throw new InvalidDataException(
-                    $"Shaktool pre-instruction {state.PreInstruction?.ToString() ?? "none"} " +
-                    "is not translated.");
-        }
-    }
-
-    /// <summary>Ports the linked-segment placement helper at <c>$AA:DC2A</c>.</summary>
-    internal void PositionShaktoolAroundPreviousSegment(
-        RoomEnemySlot slot,
-        ShaktoolSegmentState state)
-    {
-        if (slot.SlotIndex == 0)
-            throw new InvalidOperationException("Shaktool's anchor has no preceding segment.");
-
-        RoomEnemySlot previous = _slotTable.Slots[slot.SlotIndex - 1];
-        // $AA:DC42/$DC4A/$DC60/$DC68 read the preceding physical record, without
-        // testing its header. A lethal shot clears the head and marks the group
-        // deleted, but EnemyMain still visits later entries in this frame's
-        // prebuilt active list. Their final orbit uses the cleared coordinates.
-
-        slot.Position = previous.Position.Advance(ShaktoolOrbitTables.Displacement(state.OrbitAngle.ToByteAngle()));
-    }
-
-    /// <summary>Ports the common orbit step at <c>$AA:DCAC</c>.</summary>
-    private void AdvanceShaktoolOrbit(RoomEnemySlot slot, ShaktoolSegmentState state)
-    {
-        PositionShaktoolAroundPreviousSegment(slot, state);
-        ShaktoolMotionFlags flags = state.MotionFlags;
-        int increment;
-        if ((flags & ShaktoolMotionFlags.Straightening) != 0)
-        {
-            state.TargetAngle = state.TargetAngle.AddRaw(ShaktoolOrbitDefinitions.TableStep);
-            increment = ShaktoolOrbitDefinitions.TableStep;
-        }
-        else
-        {
-            increment = state.AngularVelocity;
-        }
-
-        state.OrbitAngle = (flags & ShaktoolMotionFlags.Clockwise) != 0
-            ? state.OrbitAngle.AddRaw(-increment)
-            : state.OrbitAngle.AddRaw(increment);
-    }
-
-    /// <summary>Ports middle-segment orientation selection at <c>$AA:DCD7</c>.</summary>
-    internal void AdvanceAndOrientShaktoolCenter(
-        RoomEnemySlot slot,
-        ShaktoolSegmentState state)
-    {
-        AdvanceShaktoolOrbit(slot, state);
-        RoomEnemySlot nextSlot = GetNextShaktoolSegment(slot);
-        ShaktoolSegmentState next = RequireShaktoolState(nextSlot);
-
-        ushort oppositeAngle = unchecked((ushort)(state.OrbitAngle.RawValue ^ SnesAngle.HalfTurn.RawValue));
-        ushort midpoint = unchecked((ushort)(oppositeAngle +
-            (unchecked((ushort)(next.OrbitAngle.RawValue - oppositeAngle)) >> 1)));
-        if (state.OrientationReversed)
-            midpoint ^= SnesAngle.HalfTurn.RawValue;
-
-        ushort directionBucket = unchecked((ushort)(((SnesLittleEndian.HighByte(midpoint)) + 8) & ShaktoolOrbitDefinitions.DirectionBucketMask));
-        state.OrientationBucket = directionBucket;
-        state.Program = AnimationProgramCursor<ShaktoolProgram>.Start(
-            ShaktoolInstructionDefinitions.ForOrientationBucket(directionBucket));
-        slot.InstructionTimer = NativeCountdown.Start(1);
-    }
-
-    /// <summary>Ports the last segment's collision/reversal controller at <c>$AA:DD25</c>.</summary>
-    private void DriveShaktoolTail(
-        RoomEnemySlot slot,
-        ShaktoolSegmentState state,
+        Action<ShaktoolSegmentState, RoomLevelData> course,
         RoomLevelData level)
     {
-        Position16<RoomPixels> previous = slot.Position.Whole;
-        AdvanceShaktoolOrbit(slot, state);
-        Position16<RoomPixels> candidate = slot.Position.Whole;
+        // A segment stands idle while its chain bobs its head at a wall, and otherwise takes the course its definition
+        // names (CourseOf), which its motion holds again once the bob ends.
+        if (state.Motion == ShaktoolSegmentMotion.Idle)
+            return;
+        course(state, level);
+    }
+
+    /// <summary>Places the segment on its orbit around <paramref name="previous"/>, the segment before it in the chain.</summary>
+    private static void PositionShaktoolAroundPreviousSegment(
+        RoomEnemyPlace place,
+        ShaktoolSegmentState state,
+        RoomEnemyPlace previous)
+    {
+        // The segment placement reads the preceding segment's place without testing it. A lethal shot clears the
+        // struck segment and deletes the chain, but the later segments still run this update; their final orbit uses
+        // the cleared coordinates.
+        place.Position = previous.Position.Advance(OrbitDisplacement(state.OrbitAngle.ToTrigonometryAngle()));
+    }
+
+    /// <summary>
+    /// A segment's place from the one before it at <paramref name="angle"/>: the orbit's sine
+    /// (<see cref="ShaktoolOrbitDefinitions.OrbitSine"/>) at the angle across, and at the angle a quarter turn behind down.
+    /// </summary>
+    private static FixedVector<RoomPixels> OrbitDisplacement(TrigonometryAngle angle) => new(
+        ShaktoolOrbitDefinitions.OrbitSine.At(angle), ShaktoolOrbitDefinitions.OrbitSine.At(angle - TrigonometryAngle.QuarterTurn));
+
+    /// <summary>
+    /// Places the segment on its orbit and turns the orbit on its chain's way round, by the segment's own angular speed, or
+    /// by the straightening turn while the chain straightens.
+    /// </summary>
+    private static void AdvanceShaktoolOrbit(RoomEnemyPlace place, ShaktoolSegmentState state, RoomEnemyPlace previous, ShaktoolChain chain)
+    {
+        PositionShaktoolAroundPreviousSegment(place, state, previous);
+        ShaktoolChainMotion motion = chain.Motion;
+        RotationAngle increment = motion.Phase == ShaktoolChainPhase.Straightening ? ShaktoolOrbitDefinitions.StraighteningTurn : state.AngularVelocity;
+        state.OrbitAngle = motion.OrbitDirection == RotationDirection.Clockwise
+            ? state.OrbitAngle + increment
+            : state.OrbitAngle - increment;
+    }
+
+    /// <summary>
+    /// Orbits the chain's centre segment and turns it to face halfway between the segments either side of it, showing the
+    /// head's picture for that facing (#2284, #2452).
+    /// </summary>
+    private static void AdvanceAndOrientShaktoolCenter(
+        RoomEnemyPlace place,
+        ShaktoolSegmentState state,
+        RoomEnemyPlace previous,
+        ShaktoolChainSegment nextSegment,
+        ShaktoolChain chain)
+    {
+        AdvanceShaktoolOrbit(place, state, previous, chain);
+        ShaktoolSegmentState next = nextSegment.Reached;
+
+        // The heading lies halfway along the turn from the angle opposite this segment's on to the next segment's.
+        RotationAngle oppositeAngle = state.OrbitAngle + RotationAngle.HalfTurn;
+        RotationAngle midpoint = oppositeAngle + (next.OrbitAngle - oppositeAngle).DividedBy(2);
+        if (state.OrientationReversed)
+            midpoint += RotationAngle.HalfTurn;
+
+        state.Orientation = ShaktoolOrbitDefinitions.Orientations.At(midpoint);
+        // The head shows the picture its facing chooses in place of its animation, which takes no further step until a
+        // wall's head bob starts it again.
+        place.Frame = ShaktoolHeadPictures.Aiming(state.Orientation);
+        place.AnimationClock.Stop();
+    }
+
+    /// <summary>
+    /// Moves the chain's last segment along its orbit through the room's terrain: striking terrain reverses the chain;
+    /// otherwise the segment curls the chain toward its target until it straightens.
+    /// </summary>
+    private void DriveShaktoolTail(
+        RoomEnemyPlace place,
+        ShaktoolSegmentState state,
+        RoomLevelData level,
+        RoomEnemyPlace previousSegment,
+        ShaktoolChain chain)
+    {
+        Position16<RoomPixels> previous = place.Position.Whole;
+        AdvanceShaktoolOrbit(place, state, previousSegment, chain);
+        Position16<RoomPixels> candidate = place.Position.Whole;
         Offset16<RoomPixels> step = candidate - previous;
 
-        // The native helper restores only whole-pixel words before collision. Subpositions
-        // remain those produced by DC2A, a subtle asymmetry that affects wall alignment.
-        slot.Position = slot.Position.WithWhole(previous);
-        int xDisplacement = SnesSixteenSixteen.FromWhole(step.X);
+        // Only the whole pixels go back before the terrain move; the fractions stay where the
+        // orbit left them, a subtle asymmetry that affects how the segment meets a wall.
+        place.Position = place.Position.WithWhole(previous);
+        SignedSixteenSixteen xDisplacement = SignedSixteenSixteen.FromWholePixels(step.X);
         bool collided = _terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(
             level,
-            slot,
+            place,
             xDisplacement);
         if (!collided)
         {
-            slot.Position = slot.Position.WithWholeY(previous.Y);
-            int yDisplacement = SnesSixteenSixteen.FromWhole(step.Y);
-            collided = _terrain.MoveEnemyVertically(level, slot, yDisplacement);
+            place.Position = place.Position.WithWholeY(previous.Y);
+            SignedSixteenSixteen yDisplacement = SignedSixteenSixteen.FromWholePixels(step.Y);
+            collided = _terrain.MoveEnemyVertically(level, place, yDisplacement);
         }
 
         if (collided)
         {
-            ReverseShaktoolAfterCollision(slot, state, previous);
+            ReverseShaktoolAfterCollision(place, state, previous, chain);
             return;
         }
 
-        slot.Position = slot.Position.WithWhole(candidate);
-        ShaktoolMotionFlags flags = state.MotionFlags;
-        if ((flags & ShaktoolMotionFlags.Straightening) != 0)
-        {
-            // DD25 deliberately adds a second $0100 after DCAC's first increment.
-            state.TargetAngle = state.TargetAngle.AddRaw(ShaktoolOrbitDefinitions.TableStep);
+        place.Position = place.Position.WithWhole(candidate);
+        if (chain.Motion.Phase == ShaktoolChainPhase.Straightening)
             return;
-        }
 
-        if (state.TargetAngle.TableIndex == state.OrbitAngle.TableIndex)
+        if (chain.TargetAngle.WholeStep == state.OrbitAngle.WholeStep)
         {
-            SynchronizeShaktoolOrbitTargets(slot, state.TargetAngle);
-            // The cartridge keeps only the high byte of the restarted progress, which is already whole.
+            SynchronizeShaktoolOrbitTargets(chain, chain.TargetAngle);
             state.CurlProgress = ShaktoolOrbitDefinitions.StraighteningStart;
-            SetShaktoolGroupMotionFlags(
-                slot,
-                state.MotionFlags & ~ShaktoolMotionFlags.ReversedOnce);
+            chain.Motion = chain.Motion with { NextWall = ShaktoolWallResponse.TurnEndForEnd };
         }
 
         // Accumulation stops once the chain straightens, at most one increment past the threshold.
         state.CurlProgress += state.AngularVelocity;
         if (state.CurlProgress >= ShaktoolOrbitDefinitions.StraighteningThreshold)
-        {
-            SetShaktoolGroupMotionFlags(
-                slot,
-                state.MotionFlags | ShaktoolMotionFlags.Straightening);
-        }
+            chain.Motion = chain.Motion with { Phase = ShaktoolChainPhase.Straightening };
     }
 
-    /// <summary>Reverses chain direction at terrain contact, including the first-hit endpoint swap and synchronized flags.</summary>
-    internal void ReverseShaktoolAfterCollision(
-        RoomEnemySlot slot,
+    /// <summary>
+    /// Reverses the chain at terrain contact as its next wall response says: it turns end for end, or its orbit turns the
+    /// other way round; either way it curls again and turns toward a new target.
+    /// </summary>
+    private static void ReverseShaktoolAfterCollision(
+        RoomEnemyPlace place,
         ShaktoolSegmentState state,
-        Position16<RoomPixels> previous)
+        Position16<RoomPixels> previous,
+        ShaktoolChain chain)
     {
-        ShaktoolMotionFlags flags = state.MotionFlags;
-        if ((flags & ShaktoolMotionFlags.ReversedOnce) != 0)
+        ShaktoolChainMotion motion = chain.Motion;
+        switch (motion.NextWall)
         {
-            SetShaktoolGroupMotionFlags(
-                slot,
-                (flags ^ ShaktoolMotionFlags.Clockwise) &
-                ShaktoolOrbitDefinitions.SecondReversalKeptFlags);
-        }
-        else
-        {
-            slot.Position = slot.Position.WithWhole(previous);
-            ReverseShaktoolChainEndpoints(slot);
+            case ShaktoolWallResponse.ReverseOrbit:
+                chain.Motion = new(ShaktoolChainPhase.Curling, ShaktoolWallResponse.TurnEndForEnd, motion.OrbitDirection.Reversed());
+                break;
 
-            // DB0E is called twice. The second call reads the parameter word just written
-            // by the first, leaving $2000 set while clearing the $4000 straightening bit.
-            SetShaktoolGroupMotionFlags(slot, flags | ShaktoolMotionFlags.ReversedOnce);
-            SetShaktoolGroupMotionFlags(
-                slot,
-                state.MotionFlags & ~ShaktoolMotionFlags.Straightening);
+            case ShaktoolWallResponse.TurnEndForEnd:
+                place.Position = place.Position.WithWhole(previous);
+                ReverseShaktoolChainEndpoints(chain);
+                // The chain curls again, and the next wall reverses its orbit (#2284).
+                chain.Motion = motion with { Phase = ShaktoolChainPhase.Curling, NextWall = ShaktoolWallResponse.ReverseOrbit };
+                break;
+
+            default:
+                throw new InvalidOperationException($"Undefined {nameof(ShaktoolWallResponse)} {motion.NextWall}.");
         }
 
         state.ResetOrientation();
-        RoomEnemySlot owner = OwnerSlot(state);
-        SnesAngle target = EnemyMath.CalculateCartridgeAngle(
-            new(unchecked((short)(slot.Position.X.Whole - owner.Position.X.Whole)), unchecked((short)(slot.Position.Y.Whole - owner.Position.Y.Whole)))).ReinterpretAsTableAngle().ToAngle();
-        target = (state.MotionFlags & ShaktoolMotionFlags.Clockwise) != 0
-            ? target.AddRaw(-SnesAngle.QuarterTurn.RawValue)
-            : target.AddRaw(SnesAngle.QuarterTurn.RawValue);
-        SetShaktoolGroupTargetAngle(slot, target);
+        RoomEnemyPlace owner = chain.LeadingSaw;
+        // The chain measures its orbit clockwise from straight up, as its orbit's sine across reads it.
+        RotationAngle bearing = (TrigonometryAngle.QuarterTurn - EnemyMath.CalculateAimAngle(
+            new(place.Position.X.Whole - owner.Position.X.Whole, place.Position.Y.Whole - owner.Position.Y.Whole))).ToAngle();
+        chain.TargetAngle = chain.Motion.OrbitDirection == RotationDirection.Clockwise
+            ? bearing + RotationAngle.QuarterTurn
+            : bearing - RotationAngle.QuarterTurn;
 
-        RoomEnemySlot[] group = GetShaktoolGroup(slot);
-        for (int index = ShaktoolSegmentCount - 1; index >= 0; index--)
+        // From the trailing saw back to the leading one, each segment stops and plays its head bob.
+        foreach (ShaktoolChainSegment segment in chain.Segments.Reverse())
         {
-            RoomEnemySlot segment = group[index];
-            ShaktoolSegmentState segmentState = RequireShaktoolState(segment);
-            CalculateShaktoolAngularVelocity(segmentState);
-            segmentState.PreInstruction = ShaktoolPreInstruction.IdleAfterAttack;
-            segmentState.Program = AnimationProgramCursor<ShaktoolProgram>.Start(
-                ShaktoolInstructionDefinitions.CollisionForSegment(index));
-            segment.InstructionTimer = NativeCountdown.Start(1);
+            ShaktoolSegmentState segmentState = segment.Reached;
+            CalculateShaktoolAngularVelocity(chain, segmentState);
+            segmentState.Motion = ShaktoolSegmentMotion.Idle;
+            segmentState.Playback = new(ShaktoolAnimations.StartingWith(
+                segment.Definition.CollisionAnimation), AnimationPlace.StartOfAnimation);
+            segment.Place.AnimationClock.StepOnNextUpdate();
         }
     }
 
-    /// <summary>Ports the endpoint/angle reversal helper at <c>$AA:DB59</c>.</summary>
-    private void ReverseShaktoolChainEndpoints(RoomEnemySlot anySegment)
+    /// <summary>
+    /// Turns the chain end for end: the head's facing reverses, the segments mirrored across the chain trade orbit angles
+    /// and the two saws trade places.
+    /// </summary>
+    private static void ReverseShaktoolChainEndpoints(ShaktoolChain chain)
     {
-        RoomEnemySlot[] group = GetShaktoolGroup(anySegment);
-        ShaktoolSegmentState center = RequireShaktoolState(group[3]);
+        IReadOnlyList<ShaktoolChainSegment> group = chain.Segments;
+        ShaktoolChainSegment At(ShaktoolSegmentDefinition segment) => chain.Segment(segment);
+        ShaktoolSegmentState center = At(ShaktoolSegmentDefinitions.Head).Reached;
         center.OrientationReversed = !center.OrientationReversed;
 
-        SwapMirroredShaktoolAngles(group[6], group[1]);
-        SwapMirroredShaktoolAngles(group[5], group[2]);
-        SwapMirroredShaktoolAngles(group[4], group[3]);
+        // Each segment's orbit angle trades places with the one mirrored across the chain, the head's with the inner
+        // arm that trails it.
+        SwapMirroredShaktoolAngles(At(ShaktoolSegmentDefinitions.TrailingSaw), At(ShaktoolSegmentDefinitions.LeadingOuterArm));
+        SwapMirroredShaktoolAngles(At(ShaktoolSegmentDefinitions.TrailingOuterArm), At(ShaktoolSegmentDefinitions.LeadingInnerArm));
+        SwapMirroredShaktoolAngles(At(ShaktoolSegmentDefinitions.TrailingInnerArm), At(ShaktoolSegmentDefinitions.Head));
 
-        RoomEnemySlot head = group[0];
-        RoomEnemySlot tail = group[6];
-        {
-            var held0 = head.Position;
-            var held1 = tail.Position;
-            tail.Position = held0;
-            head.Position = held1;
-        }
+        RoomEnemyPlace leadingSaw = At(ShaktoolSegmentDefinitions.LeadingSaw).Place;
+        RoomEnemyPlace trailingSaw = At(ShaktoolSegmentDefinitions.TrailingSaw).Place;
+        FixedPosition<RoomPixels> leadingSawPosition = leadingSaw.Position;
+        leadingSaw.Position = trailingSaw.Position;
+        trailingSaw.Position = leadingSawPosition;
 
-        for (int index = 1; index < ShaktoolSegmentCount - 1; index++)
+        // Every segment between the two saws takes the swap's fractions of a pixel.
+        foreach (ShaktoolChainSegment segment in group)
         {
-            group[index].Position = group[index].Position.WithFractionX(ShaktoolOrbitDefinitions.SwapFraction).WithFractionY(ShaktoolOrbitDefinitions.SwapFraction);
+            if (segment.Definition.IsSaw)
+                continue;
+            segment.Place.Position = segment.Place.Position.WithFractionX(ShaktoolOrbitDefinitions.SwapFraction).WithFractionY(ShaktoolOrbitDefinitions.SwapFraction);
         }
     }
 
     /// <summary>Swaps two segment orbit angles after rotating each by half a turn.</summary>
-    private static void SwapMirroredShaktoolAngles(RoomEnemySlot left, RoomEnemySlot right)
+    private static void SwapMirroredShaktoolAngles(ShaktoolChainSegment left, ShaktoolChainSegment right)
     {
-        ShaktoolSegmentState leftState = RequireShaktoolState(left);
-        ShaktoolSegmentState rightState = RequireShaktoolState(right);
-        SnesAngle saved = leftState.OrbitAngle;
+        ShaktoolSegmentState leftState = left.Reached;
+        ShaktoolSegmentState rightState = right.Reached;
+        RotationAngle saved = leftState.OrbitAngle;
         leftState.OrbitAngle = OppositeOrbitStep(rightState.OrbitAngle);
         rightState.OrbitAngle = OppositeOrbitStep(saved);
     }
 
-    /// <summary>Ports the per-segment convergence speed calculation at <c>$AA:DC07</c>: four raw angle units per whole table step left to the target in the orbit direction.</summary>
-    private static void CalculateShaktoolAngularVelocity(ShaktoolSegmentState state)
+    /// <summary>
+    /// Sets the speed the segment turns toward its chain's target at: a share of the whole steps left to the target its
+    /// chain's way round (<see cref="ShaktoolOrbitDefinitions.ConvergenceShares"/>).
+    /// </summary>
+    private static void CalculateShaktoolAngularVelocity(ShaktoolChain chain, ShaktoolSegmentState state)
     {
-        ushort difference = (state.MotionFlags & ShaktoolMotionFlags.Clockwise) != 0
-            ? unchecked((ushort)(state.OrbitAngle.RawValue - state.TargetAngle.RawValue))
-            : unchecked((ushort)(state.TargetAngle.RawValue - state.OrbitAngle.RawValue));
-        state.AngularVelocity = 4 * SnesLittleEndian.HighByte(difference);
+        RotationAngle turnLeft = chain.Motion.OrbitDirection == RotationDirection.Clockwise
+            ? chain.TargetAngle - state.OrbitAngle
+            : state.OrbitAngle - chain.TargetAngle;
+        state.AngularVelocity = turnLeft.WholeStep.DividedBy(ShaktoolOrbitDefinitions.ConvergenceShares);
     }
 
-    /// <summary>Ports group synchronization at <c>$AA:DC6F</c>.</summary>
-    private void SynchronizeShaktoolOrbitTargets(RoomEnemySlot anySegment, SnesAngle target)
+    /// <summary>Puts every segment of the chain at the target angle, each turning at its own angular speed.</summary>
+    private static void SynchronizeShaktoolOrbitTargets(ShaktoolChain chain, RotationAngle target)
     {
-        RoomEnemySlot[] group = GetShaktoolGroup(anySegment);
-        for (int index = 0; index < ShaktoolSegmentCount; index++)
+        foreach (ShaktoolChainSegment segment in chain.Segments)
         {
-            ShaktoolSegmentState state = RequireShaktoolState(group[index]);
+            ShaktoolSegmentState state = segment.Reached;
             state.OrbitAngle = target;
-            state.AngularVelocity = ShaktoolSegmentDefinitions.ForIndex(index).AngularVelocity;
+            state.AngularVelocity = segment.Definition.AngularVelocity;
         }
     }
 
-    /// <summary>Publishes a shared convergence target to all seven initialized segments.</summary>
-    private void SetShaktoolGroupTargetAngle(RoomEnemySlot anySegment, SnesAngle target)
-    {
-        foreach (RoomEnemySlot segment in GetShaktoolGroup(anySegment))
-            RequireShaktoolState(segment).TargetAngle = target;
-    }
-
-    /// <summary>Writes the motion flags to the entire chain.</summary>
-    private void SetShaktoolGroupMotionFlags(
-        RoomEnemySlot anySegment,
-        ShaktoolMotionFlags flags)
-    {
-        foreach (RoomEnemySlot segment in GetShaktoolGroup(anySegment))
-            RequireShaktoolState(segment).MotionFlags = flags;
-    }
-
-    /// <summary>The slot of the chain's first segment, which must be one of the room's enemy slots.</summary>
-    private RoomEnemySlot OwnerSlot(ShaktoolSegmentState state)
-    {
-        if (state.OwnerSlotIndex is < 0 or >= EnemySlotTable.MaximumEnemyCount)
-            throw new ArgumentOutOfRangeException(nameof(state), $"Shaktool owner slot {state.OwnerSlotIndex} is not an enemy slot.");
-        return _slotTable.Slots[state.OwnerSlotIndex];
-    }
-
-    /// <summary>Resolves and validates seven consecutive slots from a segment's owner slot.</summary>
-    private RoomEnemySlot[] GetShaktoolGroup(RoomEnemySlot anySegment)
-    {
-        ShaktoolSegmentState state = RequireShaktoolState(anySegment);
-        int ownerSlotIndex = state.OwnerSlotIndex;
-        if (ownerSlotIndex < 0 ||
-            ownerSlotIndex + ShaktoolSegmentCount > _slotTable.Slots.Count)
-        {
-            throw new InvalidDataException(
-                $"Shaktool owner slot {ownerSlotIndex} is invalid.");
-        }
-
-        var group = new RoomEnemySlot[ShaktoolSegmentCount];
-        for (int index = 0; index < group.Length; index++)
-        {
-            RoomEnemySlot segment = _slotTable.Slots[ownerSlotIndex + index];
-            // Group helpers also run during the remainder of the lethal frame.
-            // The segment's state survives common-slot clearing with its record
-            // values emptied; a cleared header is not a missing record.
-            if (segment.SpeciesState<ShaktoolSegmentState>() is null)
-            {
-                throw new InvalidDataException(
-                    $"Shaktool group rooted at slot {ownerSlotIndex} is missing segment {index}.");
-            }
-            group[index] = segment;
-        }
-        return group;
-    }
-
-    /// <summary>Requires a following physical slot for a linked segment center.</summary>
-    private RoomEnemySlot GetNextShaktoolSegment(RoomEnemySlot slot)
-    {
-        if (slot.SlotIndex + 1 >= _slotTable.Slots.Count)
-        {
-            throw new InvalidDataException(
-                $"Shaktool center slot {slot.SlotIndex} has no following segment.");
-        }
-        return _slotTable.Slots[slot.SlotIndex + 1];
-    }
-
-    /// <summary>Requires an initialized extension for the given physical segment slot.</summary>
-    private static ShaktoolSegmentState RequireShaktoolState(RoomEnemySlot slot) =>
-        slot.SpeciesState<ShaktoolSegmentState>() is { } state
-            ? state
-            : throw new InvalidOperationException(
-                $"Enemy slot {slot.SlotIndex} has no initialized Shaktool state.");
-
-    /// <summary>Carries out one cue of a Shaktool segment's animation (native callbacks <c>$AA:D931-$D9BA</c>).</summary>
-    internal ShaktoolProgram? ApplyShaktoolCue(RoomEnemySlot slot, ShaktoolSegmentState state, ShaktoolCue cue)
+    /// <summary>Carries out one cue of a Shaktool segment's animation.</summary>
+    private static void ApplyShaktoolCue(RoomEnemyPlace place, ShaktoolChain chain, ShaktoolCue cue)
     {
         switch (cue.Kind)
         {
-            case ShaktoolCueKind.LowerAwayFromCenter:
-            case ShaktoolCueKind.RaiseTowardCenter:
-            {
-                RoomEnemySlot[] group = GetShaktoolGroup(slot);
-                byte centerDirection = checked((byte)RequireShaktoolState(group[3])
-                    .OrientationBucket);
-                MoveShaktoolSegmentForAnimation(
-                    slot,
-                    new SnesByteAngle(cue.Kind == ShaktoolCueKind.LowerAwayFromCenter
-                        ? unchecked((byte)(centerDirection ^ EnemyByteAngleDefinitions.HalfTurn))
-                        : centerDirection));
-                break;
-            }
-
             case ShaktoolCueKind.Lower:
             case ShaktoolCueKind.Raise:
             {
-                byte targetDirection = state.TargetAngle.TableIndex;
+                TrigonometryAngle targetDirection = chain.TargetAngle.ToTrigonometryAngle();
                 MoveShaktoolSegmentForAnimation(
-                    slot,
-                    new SnesByteAngle(cue.Kind == ShaktoolCueKind.Lower
-                        ? unchecked((byte)(targetDirection ^ EnemyByteAngleDefinitions.HalfTurn))
-                        : targetDirection));
+                    place,
+                    cue.Kind == ShaktoolCueKind.Lower
+                        ? targetDirection + TrigonometryAngle.HalfTurn
+                        : targetDirection);
                 break;
             }
 
-            case ShaktoolCueKind.Nothing:
-                // Explicit RTL stub used between the two long attack pauses.
-                break;
-
-            case ShaktoolCueKind.ResetFunctions:
+            case ShaktoolCueKind.ResumeMotion:
             {
-                RoomEnemySlot[] group = GetShaktoolGroup(slot);
-                for (int index = 0; index < ShaktoolSegmentCount; index++)
-                {
-                    RequireShaktoolState(group[index]).PreInstruction =
-                        ShaktoolSegmentDefinitions.ForIndex(index).PreInstruction;
-                }
+                foreach (ShaktoolChainSegment segment in chain.Segments)
+                    segment.Reached.Motion = segment.Definition.Motion;
                 break;
             }
 
             default:
                 throw new InvalidOperationException($"Undefined {nameof(ShaktoolCueKind)} {cue.Kind}.");
         }
-
-        return null;
     }
 
-    /// <summary>Ports the one-frame sine movement helper at <c>$AA:D956</c>.</summary>
-    private static void MoveShaktoolSegmentForAnimation(RoomEnemySlot slot, SnesByteAngle angle)
+    /// <summary>Moves the segment one update along <paramref name="angle"/>, a pixel at most, as its cue raises or lowers it.</summary>
+    private static void MoveShaktoolSegmentForAnimation(RoomEnemyPlace place, TrigonometryAngle angle)
     {
-        // The decompilation names a 320-word view whose indices 64..319 are the cartridge's
-        // 256-word table at $A0:B443. Convert those full-view indices explicitly: X reads
-        // full[angle+64], while Y reads full[angle]. A naïve +64 on the ROM table rotates
-        // both components by a quarter turn.
-        ushort xVelocity = ReadShaktoolCommonSineSample(angle.RawValue + 64);
-        ushort yVelocity = ReadShaktoolCommonSineSample(angle.RawValue);
-        slot.Position = slot.Position.Advance(new(new SnesSignedEightEight(xVelocity).ToSixteenSixteenDelta(), new SnesSignedEightEight(yVelocity).ToSixteenSixteenDelta()));
+        // X reads the shared signed sine at the angle and Y the sine a quarter turn behind it, the negative cosine.
+        SignedEightEight xVelocity = SineVelocity(angle);
+        SignedEightEight yVelocity = SineVelocity(angle.TurnedBy(TrigonometryAngle.HalfTurn).TurnedBy(TrigonometryAngle.QuarterTurn));
+        place.Position = place.Position.Advance(new(xVelocity.ToSixteenSixteenDelta(), yVelocity.ToSixteenSixteenDelta()));
     }
 
-    /// <summary>Maps the Shaktool orbit index into the shared signed enemy sine table.</summary>
-    internal static ushort ReadShaktoolCommonSineSample(int fullTableIndex) =>
-        unchecked((ushort)EnemyTrigonometryTables.SignedSine(new SnesByteAngle((byte)(fullTableIndex - 64))));
+    /// <summary>The shared enemy sine velocity at <paramref name="angle"/>: one pixel per update at its peak.</summary>
+    private static SignedEightEight SineVelocity(TrigonometryAngle angle) =>
+        EnemyMath.SineVelocity(angle, 1);
 
     /// <summary>
-    /// Implements Shaktool's fatal-shot tail at <c>$AA:DF34</c>, including its read
-    /// of the owner index after common death has cleared the struck enemy's RAM.
+    /// Ends Shaktool after a fatal shot: a hit that kills one segment deletes the enemies the room lists first
+    /// (<see cref="ShaktoolDeathDeletesFirstListed"/>), which initialization requires to be the chain's own segments.
     /// </summary>
-    private void ResolveShaktoolShotAfterCommon(RoomEnemySlot struckSegment)
+    private void ResolveShaktoolShotAfterCommon(RoomEnemyPlace struckSegment)
     {
         if (struckSegment.Health != 0)
             return;
-        // $A0:A3AF clears the entire common slot, which empties the segment's owner. $AA:DF40
-        // reads that now-zero owner and writes properties without checking headers.
-        // Do not recover the old group from before the kill: native also targets slots
-        // 0..6 when Shaktool was placed later in a constructed population.
-        int ownerSlotIndex = RequireShaktoolState(struckSegment).OwnerSlotIndex;
-        if (ownerSlotIndex < 0 ||
-            ownerSlotIndex + ShaktoolSegmentCount > _slotTable.Slots.Count)
-            throw new InvalidDataException($"Shaktool post-shot owner slot {ownerSlotIndex} is invalid.");
-        for (int index = 0; index < ShaktoolSegmentCount; index++)
-            _slotTable.Slots[ownerSlotIndex + index].Properties = new EnemyPropertyWord(EnemyProperties.Deleted);
-    }
-
-    /// <summary>Runs the native post-common lethal-shot tail for bomb hits.</summary>
-    internal void RegisterShaktoolBombReactions(EnemySharedReactions table)
-    {
-        table.AddBombCommon(new EnemyBombReaction(c => c.Enemy.EnemyDefinitionPointer == EnemyDefinitionId.Shaktool &&
-                                                       c.SelectedShotAi == EnemyInteractionCallback.ShaktoolShot)
+        foreach (RoomEnemyPlace segment in ShaktoolDeathDeletesFirstListed.Deleted(_places.InUpdateOrder, ShaktoolSegmentDefinitions.Segments.Length))
         {
-            AfterCommon = c => ResolveShaktoolShotAfterCommon(c.Enemy),
-        });
-    }
-
-    /// <summary>Registers front and linked attack-circle movement callbacks.</summary>
-    internal void RegisterShaktoolProjectiles(EnemyProjectileHandlerTable table)
-    {
-        table.RegisterPreInstruction(context =>
-        {
-            RunShaktoolFrontCirclePreInstruction(context.Projectile, context.Level);
-        }, EnemyProjectilePreInstruction.ShaktoolsAttack_Front);
-
-        table.RegisterPreInstruction(context =>
-        {
-            RunShaktoolLinkedCirclePreInstruction(context.Projectile, context.Level);
-        }, EnemyProjectilePreInstruction.ShaktoolsAttack_MiddleBack_Moving);
-    }
-
-    /// <summary>Ports Shaktool's main AI.</summary>
-    internal void RunShaktoolMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
-    {
-        RunShaktoolMain(slot, RequireShaktoolState(slot), frame.Level);
-    }
-
-    /// <summary>Advances Shaktool's typed animation.</summary>
-    internal void AdvanceShaktoolTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
-    {
-        if (!EnemyProgramAnimation.Expire(slot))
-            return;
-        var state = RequireShaktoolState(slot);
-        AnimationProgramCursor<ShaktoolProgram> cursor = state.Program;
-        EnemyProgramAnimation.Run(slot, ShaktoolAnimations.Programs, ref cursor, ShaktoolFrameDefinitions.ShownFrames.Of,
-                (cue, _) => ApplyShaktoolCue(slot, state, cue));
-        state.Program = cursor;
-    }
-
-    /// <summary>`$AA:DF2F`: Shaktool contact is the common normal-enemy touch, death animation included.</summary>
-    internal void RegisterShaktoolTouch(EnemySharedReactions table)
-    {
-        table.AddTouch(slot => slot.EnemyDefinitionPointer == EnemyDefinitionId.Shaktool &&
-                               EnemyCollision.TouchAi(slot) == EnemyInteractionCallback.ShaktoolTouch,
-            context => _collision.ResolveNormalEnemyTouch(context.Slot, context.Samus));
-    }
-
-    /// <summary>Runs the native post-common lethal-shot tail for regular projectile hits.</summary>
-    internal void RegisterShaktoolShotReactions(EnemySharedReactions table)
-    {
-        table.AddShot(new EnemyShotReaction(enemy => enemy.EnemyDefinitionPointer == EnemyDefinitionId.Shaktool &&
-                                                     EnemyCollision.ShotAi(enemy) == EnemyInteractionCallback.ShaktoolShot)
-        {
-            AfterCommon = c => ResolveShaktoolShotAfterCommon(c.Enemy),
-        });
-    }
-    /// <summary>Ports front-circle pre-instruction <c>$86:BE03</c>.</summary>
-    internal static void RunShaktoolFrontCirclePreInstruction(
-        RoomEnemyProjectileSlot projectile,
-        RoomLevelData level)
-    {
-        if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Horizontal) ||
-            EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Vertical))
-        {
-            projectile.Clear();
+            segment.Contact = EnemyContact.None;
+            segment.Processing = EnemyProcessing.None;
+            segment.Presence = EnemyPresence.Deleted;
         }
     }
 
-    /// <summary>Ports middle/back linked-circle pre-instruction <c>$86:BE12</c>.</summary>
-    internal void RunShaktoolLinkedCirclePreInstruction(
-        RoomEnemyProjectileSlot projectile,
-        RoomLevelData level)
+    /// <summary>Shaktool's reaction to a bomb: after the common damage, a lethal hit ends the whole Shaktool.</summary>
+    internal EnemyBombReaction ShaktoolBombReaction => field ??= new()
     {
-        ushort ownerNativeIndex = checked((ushort)projectile.Variable0);
-        if ((ownerNativeIndex & 1) != 0 ||
-            ownerNativeIndex >= _projectiles.EnemyProjectiles.Count * 2 ||
-            !_projectiles.EnemyProjectiles[ownerNativeIndex >> 1].IsActive)
-        {
-            projectile.Clear();
-            return;
-        }
+        AfterCommon = c => ResolveShaktoolShotAfterCommon(c.Enemy),
+    };
 
-        _ = EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Horizontal);
-        _ = EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Vertical);
+    /// <summary>Runs Shaktool's main AI: the segment's <paramref name="course"/>, while its motion runs.</summary>
+    internal static void RunShaktoolMainAi(ShaktoolSegmentState state, Action<ShaktoolSegmentState, RoomLevelData> course, IEnemyAiFrame frame) =>
+        RunShaktoolMain(state, course, frame.Level);
+
+    /// <summary>
+    /// Advances Shaktool's typed animation. The head's clock stays stopped while its chain orients it, so its animation
+    /// takes no step and the picture its facing chose stays shown.
+    /// </summary>
+    internal static void AdvanceShaktoolTypedAnimation(RoomEnemyPlace place, ShaktoolSegmentState state, ShaktoolChain chain)
+    {
+        if (!place.AnimationClock.Expire())
+            return;
+        AnimationPlayback<ShaktoolSegment> playback = state.Playback;
+        EnemyAnimationPlayback.Play(place, ShaktoolAnimations.Segments, ref playback,
+            cue =>
+            {
+                ApplyShaktoolCue(place, chain, cue);
+                return null;
+            });
+        state.Playback = playback;
     }
+
+    /// <summary>Shaktool contact is the common normal-enemy touch, death animation included.</summary>
+    internal void ReactToShaktoolTouch(EnemyTouchContext context) =>
+        _collision.ResolveOrdinaryTouch(context);
+
+    /// <summary>Shaktool's reaction to a shot: after the common damage, a lethal hit ends the whole Shaktool.</summary>
+    internal EnemyShotReaction ShaktoolShotReaction => field ??= new()
+    {
+        AfterCommon = c => ResolveShaktoolShotAfterCommon(c.Enemy),
+    };
 }

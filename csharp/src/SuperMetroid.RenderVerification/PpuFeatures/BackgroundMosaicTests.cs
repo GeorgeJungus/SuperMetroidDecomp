@@ -1,73 +1,56 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.Rendering.Direct3D11.Device;
 using SuperMetroid.Rendering.Direct3D11.Frames;
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.AssetExtraction.Frontend;
+using SuperMetroid.AssetExtraction.Artwork;
 namespace SuperMetroid.RenderVerification.PpuFeatures;
 
 using SuperMetroid.TestSupport.FrameCapture;
-using SuperMetroid.Core.Rooms.Backgrounds;
+using SuperMetroid.TestSupport.FrameRendering;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 
 /// <summary>Checks BG2 mosaic sampling against an independent pixel oracle and the Direct3D renderer.</summary>
 internal static class BackgroundMosaicTests
 {
-    /// <summary>Tests every mosaic size with normal, subscreen, additive, and BG1 modes while preserving OBJ pixels.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots, native OAM tables, native PPU geometry, native VRAM words")]
-    internal static void Run(D3D11RenderDevice device, D3D11FrameRenderer renderer)
+    /// <summary>
+    /// Tests the pixelation the game draws (#2563): a pixelated pictured plane. The gameplay scene's own background is never
+    /// pixelated, so only its pictured planes and a boss's body carry a pixelation.
+    /// </summary>
+    internal static void Run(D3D11RenderDevice device, D3D11FrameRenderer renderer) => RunPicturedPlane(device, renderer);
+
+    /// <summary>
+    /// Checks a pixelated pictured plane (#1774), as the Zebes reveal draws its planet picture: at every block width, each
+    /// square block of the screen shows what the unpixelated plane shows at the block's top-left pixel, a clear pixel there
+    /// leaving the whole block to the backdrop; the device draws the same pixels as WARP.
+    /// </summary>
+    private static void RunPicturedPlane(D3D11RenderDevice device, D3D11FrameRenderer renderer)
     {
-        var vram = new SnesVram();
-        var cgram = new SnesCgram();
-        for (int color = 1; color <= 15; color++) cgram.SetColor(color, new Bgr555(color, 15 - color, 0));
-        // A repeating asymmetric pixel pattern makes both sampling axes observable.
-        byte[] character = new byte[32];
-        for (int y = 0; y < 8; y++)
-        for (int x = 0; x < 8; x++)
-        {
-            int color = 1 + (x + 2 * y) % 15;
-            for (int plane = 0; plane < 4; plane++)
-                character[(plane / 2) * 16 + y * 2 + plane % 2] |= (byte)(((color >> plane) & 1) << (7 - x));
-        }
-        vram.LoadBytes(0, character);
-        for (int row = 0; row < 8; row++) vram.LoadBytes(32 + row * 2, new byte[] { 255, 0 });
-        cgram.SetColor(241, new Bgr555(0, 0, 31));
-        var oam = new byte[SnesPpuLayoutConstants.OamUploadByteCount];
-        oam[0] = 96; oam[1] = 64; oam[2] = 1; oam[3] = 0x3e;
-        var memory = PpuMemorySnapshot.FromOam(vram.Bytes, cgram.Colors, oam, 1, 0);
-        ushort[] horizontal = Enumerable.Range(0, 192).Select(y => (ushort)(y * 3 + 7)).ToArray();
-        ushort[] vertical = Enumerable.Range(0, 192).Select(y => (ushort)(65530 + y)).ToArray();
-        int cases = 0;
+        var random = new Random(1774);
+        byte[] bytes = new byte[SnesVram.ByteCount];
+        random.NextBytes(bytes);
+        RgbColor[] palette = [.. Enumerable.Range(0, SnesCgram.ColorCount).Select(_ => RgbColor.FromWord((ushort)random.Next(32768)))];
+        var paint = FramePaint.FromNative(palette, []);
+        // The reveal's layout: a 32-by-32 tilemap at word $5C00 over sixteen-colour characters at word $6000.
+        PicturedPlane plane = VramPictureFixtures.Plane(bytes, palette, 0x5c00, 0x6000, TileInkDepth.SixteenColours, new Extent16<CharacterCells>(32, 32));
+        var unpixelated = new LayeredScene(paint, [new PicturedPlaneLayer(plane, Offset16<PlanePixels>.Zero)], DisplayBrightness.Full);
+        RgbaPixel[] clear = DisplayRendering.Render(unpixelated);
+        RgbaPixel backdrop = DisplayRendering.Render(new LayeredScene(paint, [], DisplayBrightness.Full))[0];
+        if (!clear.Contains(backdrop) || clear.All(pixel => pixel == backdrop))
+            throw new InvalidDataException("The pixelated plane fixture must show both picture pixels and clear pixels.");
         foreach (int size in Enumerable.Range(1, 16))
-        foreach (int mode in Enumerable.Range(0, 4))
         {
-            var registers = new OrdinaryGameplayRegisters(new Position16<RoomPixels>(0, 0), new Position16<Bg2Pixels>(0, 0), new Extent16<TilemapCells>(64, 32),
-                GameplayVramLayout.Bg2TilemapWord, 0, 0, GameplayVramLayout.HudCharacterWord,
-                SnesMainScreenLayers.Obj | (mode == 2 ? SnesMainScreenLayers.None : SnesMainScreenLayers.Bg2) |
-                    (mode == 3 ? SnesMainScreenLayers.Bg1 : SnesMainScreenLayers.None),
-                Bg2Mosaic: new(size));
-            var ordinary = new OrdinaryGameplayRenderLayer(registers, RoomBackgroundsFixtures.Blank(), new Bg2HdmaScrollTables(horizontal, vertical));
-            RenderLayer layer = mode is 0 or 3 ? ordinary : new GameplayColorMathRenderLayer(ordinary, Enumerable.Repeat(new XrayWindowLine(255, 0), 224).ToArray(), false, new ColorMathRegisters { ColorMath = mode == 2 ? SnesColorMathControl.Backdrop : SnesColorMathControl.None, AddSubscreen = mode == 2, FixedRed = 0, FixedGreen = 0, FixedBlue = 0 }, subscreenUsesBg2: mode == 2);
-            var scene = new LayeredRenderSnapshot(memory, [layer], 0, 15);
-            var packet = new RenderFrameSnapshot(new(++cases, 1, 0), scene);
-            var actual = SoftwareLayeredSnapshotRenderer.Render(scene);
+            var packet = new DisplayPacket(0, new LayeredScene(paint,
+                [new PicturedPlaneLayer(plane, Offset16<PlanePixels>.Zero) { Pixelation = new(size) }], DisplayBrightness.Full));
+            var expected = new RgbaPixel[clear.Length];
             for (int y = 0; y < 224; y++)
             for (int x = 0; x < 256; x++)
-            {
-                int expectedColor = 0;
-                if (y >= 32)
-                {
-                    // Independent scalar oracle: choose the screen block, then
-                    // current-row scroll, wrap within the authored 8x8 pattern.
-                    int sx = (x / size * size + horizontal[y - 32]) & 7;
-                    int sy = (y / size * size + 1 + vertical[y - 32]) & 7;
-                    if (mode == 3) { sx = x & 7; sy = (y + 1) & 7; }
-                    expectedColor = 1 + (sx + 2 * sy) % 15;
-                }
-                if (x is >= 96 and < 104 && y is >= 64 and < 72) expectedColor = 241;
-                if (actual[y * 256 + x] != cgram.GetRgba(expectedColor))
-                    throw new InvalidDataException($"Mosaic size {size}, mode {mode}: wrong pixel ({x},{y}).");
-            }
-            PixelComparison.Verify(packet, actual, SoftwareFrameSnapshotRenderer.Render(packet), "mosaic software rendering");
-            PixelComparison.Verify(packet, actual, renderer.RenderForReadback(packet), $"{device.Kind}: mosaic size {size}, mode {mode}");
+                expected[y * 256 + x] = clear[y / size * size * 256 + x / size * size];
+            RgbaPixel[] reference = DisplayRendering.Render(packet);
+            PixelComparison.Verify(packet, expected, reference, $"pixelated plane size {size}: WARP against block sampling");
+            PixelComparison.Verify(packet, reference, renderer.RenderForReadback(packet), $"{device.Kind}: pixelated plane size {size}");
         }
-        Console.WriteLine($"{device.Kind}: {cases} mosaic frames match independent pixels (ordinary, main BG2, additive BG2; HUD/OBJ/BG1 unaffected).");
+        Console.WriteLine($"{device.Kind}: 16 pixelated pictured-plane frames match block sampling and WARP.");
     }
 }

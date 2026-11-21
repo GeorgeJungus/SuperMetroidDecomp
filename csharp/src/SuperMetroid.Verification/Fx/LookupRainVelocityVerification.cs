@@ -1,29 +1,23 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Cartridge;
 using static SuperMetroid.Verification.Rooms.Doors.DoorDefinitionsVerification;
 using SuperMetroid.Core.Fx;
 
 namespace SuperMetroid.Verification.Fx;
 
-/// <summary>Compares compiled rain velocities with the four retail words and their full random-selection domain.</summary>
+/// <summary>Compares the rain winds with the four retail velocity words and their full random-selection domain.</summary>
 internal static class LookupRainVelocityVerification
 {
-    /// <summary>Checks all four entries, 65,536 native RNG selectors, and out-of-range rejection.</summary>
-    internal static void VerifyRainHorizontalVelocity(SuperMetroidAddressSpace rom)
+    /// <summary>Checks the wind every one of the 65,536 random numbers chooses against the word the original reads for it.</summary>
+    internal static void VerifyRainHorizontalVelocity(CartridgeImportAddressSpace rom)
     {
-        for (int selection = 0; selection < 4; selection++)
-            AssertEqual(ReadVerificationWord(rom, 0x88d992 + 2 * selection),
-                RoomFxRomData.Rain.HorizontalVelocity(selection), "Rain signed 8.8 velocity");
         for (int random = 0; random <= ushort.MaxValue; random++)
         {
             // Native LSR / AND 0006 produces a byte offset, independently of the
-            // caller's word-index expression. Read the original word, not a formula.
+            // production choice. Read the original word, not a formula.
             int nativeOffset = (random >> 1) & 6;
-            ushort expected = ReadVerificationWord(rom, 0x88d992 + nativeOffset);
-            ushort actual = RoomFxRomData.Rain.HorizontalVelocity((random >> 2) & 3);
+            int expected = unchecked((short)ReadVerificationWord(rom, 0x88d992 + nativeOffset));
+            int actual = AtmosphereDrift.RainHorizontalVelocity(AtmosphereDriftDefinitions.RainWindDraw.Choose(random)).InTwoHundredFiftySixthsOfPixel;
             AssertEqual(expected, actual, "Rain complete RNG selection domain");
         }
-        foreach (int invalid in new[] { int.MinValue, -1, 4, int.MaxValue })
-            AssertThrows<ArgumentOutOfRangeException>(() => RoomFxRomData.Rain.HorizontalVelocity(invalid),
-                "Rain rejects selectors outside original four-word span");
     }
 }

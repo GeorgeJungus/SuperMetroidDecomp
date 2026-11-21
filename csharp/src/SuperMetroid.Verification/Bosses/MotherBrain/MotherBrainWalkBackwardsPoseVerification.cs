@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Bosses;
 using SuperMetroid.Core.Bosses.MotherBrain;
 namespace SuperMetroid.Verification.Bosses.MotherBrain;
 using SuperMetroid.Verification.Harness;
@@ -14,25 +15,26 @@ internal static class MotherBrainWalkBackwardsPoseVerification
 
         MotherBrainRainbowBeamAttackSequence Walking(ushort x, MotherBrainBodyPose pose)
         {
-            var sequence = new MotherBrainRainbowBeamAttackSequence();
-            sequence.DrainedByBaby.PainfulWalkingForward = false;
-            sequence.DrainedByBaby.PainfulWalkingAnimationDelay = 0x0002;
-            sequence.State.Body.Position = sequence.State.Body.Position.WithX(x);
-            sequence.State.Body.Pose = pose;
+            var sequence = MotherBrainLateFightFixtures.NewSequence();
+            // The stagger walks back in its second stage, at its fastest.
+            global::SuperMetroid.Core.PrivateState.Set(sequence.DrainedByBaby, "PainfulWalkingStage", SuperMetroid.Core.Bosses.ListStep<MotherBrainStaggerStage>.At(MotherBrainPainfulWalkingDefinitions.Stages, 1));
+            global::SuperMetroid.Core.PrivateState.Set(sequence.DrainedByBaby, "PainfulWalkingSpeed", MotherBrainWalkSpeed.ReallyFast);
+            sequence.Encounter.Body.Position = sequence.Encounter.Body.Position.WithWholeX(x);
+            sequence.Encounter.Pose = pose;
             return sequence;
         }
 
         MotherBrainRainbowBeamAttackSequence midStep = Walking(0x0029, pose: MotherBrainBodyPose.Walking);
         midStep.DrainedByBaby.StepPainfulWalking();
-        AssertEqual((ushort)0, midStep.DrainedByBaby.PainfulWalkingFunctionTimer.RawValue, "a mid-step body short of the target has not arrived");
+        AssertTrue(midStep.DrainedByBaby.PainfulWalkingPause is null, "a mid-step body short of the target has not arrived");
 
         MotherBrainRainbowBeamAttackSequence standing = Walking(0x0029, pose: MotherBrainBodyPose.Standing);
         standing.DrainedByBaby.StepPainfulWalking();
-        AssertEqual((ushort)0x0010, standing.DrainedByBaby.PainfulWalkingFunctionTimer.RawValue, "a standing body inside the $30 limit has arrived");
+        AssertEqual(0x0010 - 1, standing.DrainedByBaby.PainfulWalkingPause?.CartridgeCount, "a standing body inside the $30 limit has arrived");
 
         MotherBrainRainbowBeamAttackSequence arrived = Walking(0x0026, pose: MotherBrainBodyPose.Walking);
         arrived.DrainedByBaby.StepPainfulWalking();
-        AssertEqual((ushort)0x0010, arrived.DrainedByBaby.PainfulWalkingFunctionTimer.RawValue, "a mid-step body at the target has arrived");
+        AssertEqual(0x0010 - 1, arrived.DrainedByBaby.PainfulWalkingPause?.CartridgeCount, "a mid-step body at the target has arrived");
         Console.WriteLine("Mother Brain walk backwards: pose gates the $30 limit, not the target.");
     }
 

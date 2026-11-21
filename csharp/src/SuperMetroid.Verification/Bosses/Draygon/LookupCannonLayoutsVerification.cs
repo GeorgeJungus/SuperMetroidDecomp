@@ -1,107 +1,43 @@
-using SuperMetroid.Core.Hardware;
-using static SuperMetroid.Verification.Rooms.Plms.SamusEaterPlmDefinitionsVerification;
+using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.Rooms;
 using SuperMetroid.Core.Bosses.Draygon;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Rooms.RoomObjects;
+using SuperMetroid.Verification.Areas.Escape;
+using static SuperMetroid.Verification.Rooms.RoomObjects.InstalledFramePictureAssertions;
 
 namespace SuperMetroid.Verification.Bosses.Draygon;
 
-/// <summary>Checks Draygon cannon draw layouts against their native geometry and cell words.</summary>
+/// <summary>Checks Draygon cannon draw geometry and collision against the cartridge's draw lists; their pictures are installed (#1557).</summary>
 internal static class LookupCannonLayoutsVerification
 {
-    /// <summary>Checks the twelve compiled cannon layouts, native run offsets, and visual ID order.</summary>
-    internal static void VerifyCannonLayoutGeometry(SuperMetroidAddressSpace rom) => VerifyCannonLayoutDrawField(rom, 0);
-    /// <summary>Compares the collision nibble of every shield and damaged-layout cell to the cartridge.</summary>
-    internal static void VerifyCannonLayoutCollision(SuperMetroidAddressSpace rom) => VerifyCannonLayoutDrawField(rom, 1);
-    /// <summary>Compares the visual tile bits of every shield and damaged-layout cell to the cartridge.</summary>
-    internal static void VerifyCannonLayoutVisuals(SuperMetroidAddressSpace rom) => VerifyCannonLayoutDrawField(rom, 2);
+    /// <summary>The twelve reachable cannon frames' draw-list addresses and published names.</summary>
+    private static readonly LookupEscapeGateStockFrame[] Frames = [new(0x9fcd, "right-shield"), new(0x9fdd, "right-shield-flash"),
+        new(0xa02d, "right-sparks-flaring"), new(0xa03d, "right-sparks-spreading"), new(0xa04d, "right-sparks-receding"), new(0xa05d, "right-sparks-flat"),
+        new(0xa0ed, "left-shield"), new(0xa101, "left-shield-flash"), new(0xa165, "left-sparks-flaring"), new(0xa179, "left-sparks-spreading"),
+        new(0xa18d, "left-sparks-receding"), new(0xa1a1, "left-sparks-flat")];
 
-    /// <summary>Walks the native draw lists and selects shape, collision, or visual assertions by field.</summary>
-    private static void VerifyCannonLayoutDrawField(SuperMetroidAddressSpace rom, int field)
+    /// <summary>Checks which draws are the cannon's, each frame's runs and continuations against the cartridge, and that each shape covers its frame's four cells only.</summary>
+    internal static void VerifyCannonLayoutGeometry(CartridgeImportAddressSpace rom)
     {
-        ushort[] pointers = [0x9fcd,0x9fdd,0xa02d,0xa03d,0xa04d,0xa05d,0xa0ed,0xa101,0xa165,0xa179,0xa18d,0xa1a1];
-        string[] ids = ["right-shield-a","right-shield-b","right-damaged-a","right-damaged-b","right-damaged-c","right-damaged-d","left-shield-a","left-shield-b","left-damaged-a","left-damaged-b","left-damaged-c","left-damaged-d"];
-        var exported = DraygonCannonPlmDrawDefinitions.All.ToArray();
-        AssertEqual(12, exported.Length, "Cannon layout export count");
-        if (field == 0)
+        for (int raw = 0; raw <= ushort.MaxValue; raw++)
         {
-            for (int raw = 0; raw <= ushort.MaxValue; raw++)
-            {
-                ushort pointer = (ushort)raw;
-                bool owned = pointers.Contains(pointer);
-                AssertEqual(owned, DraygonCannonPlmDrawDefinitions.TryDescribe(pointer, out var shape), "Cannon layout shape domain");
-                AssertEqual(owned, DraygonCannonPlmDrawDefinitions.TryGet(pointer, out var dto), "Cannon layout DTO domain");
-                if (!owned)
-                {
-                    AssertEqual(default(DraygonCannonPlmDrawDefinitions.Draw), shape, "Cannon layout missing shape");
-                    AssertEqual(default(RoomPlmShotBlockDrawDefinitions.DrawList), dto, "Cannon layout missing DTO");
-                    AssertThrows<InvalidDataException>(() => DraygonCannonPlmDrawDefinitions.VisualId(pointer), "Cannon layout missing ID");
-                }
-            }
-            foreach (string id in new[] { "RIGHT-SHIELD-A", "broken", "", "unknown" })
-            {
-                AssertTrue(!DraygonCannonPlmDrawDefinitions.TryGetByVisualId(id, out var missing), "Cannon layout ordinal ID domain");
-                AssertEqual(default(RoomPlmShotBlockDrawDefinitions.DrawList), missing, "Cannon layout rejected ID output");
-            }
+            bool owned = Frames.Any(frame => frame.Pointer == raw);
+            AssertEqual(owned, RoomObjectDrawIdentity.TryShape(DraygonCannonDraws.Family, NativeObjectDraws.At<DraygonCannonDraw>(raw), out RoomBlockShape? shape), "Cannon layout shape domain");
+            if (!owned) AssertTrue(shape is null, "Cannon layout missing shape");
         }
-        int cells = 0;
-        for (int index = 0; index < pointers.Length; index++)
+        AssertLayoutsAsNative(rom, RoomObjectDraygonCannonVisualFiles.Family, Frames, collision: false);
+        foreach (LookupEscapeGateStockFrame frame in Frames)
         {
-            ushort pointer = pointers[index];
-            DraygonCannonPlmDrawDefinitions.TryDescribe(pointer, out var shape);
-            DraygonCannonPlmDrawDefinitions.TryGet(pointer, out var dto);
-            DraygonCannonPlmDrawDefinitions.TryGetByVisualId(ids[index], out var byId);
-            if (field == 0)
-            {
-                AssertEqual(pointer, exported[index].Pointer, "Cannon layout original export order");
-                AssertEqual(ids[index], DraygonCannonPlmDrawDefinitions.VisualId(pointer), "Cannon layout published ID");
-                AssertEqual(pointer, byId.Pointer, "Cannon layout reverse ID");
-                foreach (int invalid in new[] {int.MinValue,-1,shape.RunCount,int.MaxValue})
-                {
-                    AssertThrows<ArgumentOutOfRangeException>(() => shape.WordCount(invalid), "Cannon layout run bounds");
-                    AssertThrows<ArgumentOutOfRangeException>(() => shape.NextY(invalid), "Cannon layout offset bounds");
-                    AssertThrows<ArgumentOutOfRangeException>(() => shape.WordAt(invalid, 0), "Cannon layout word run bounds");
-                }
-            }
-            int cursor = 0x840000 | pointer;
-            int run = 0;
-            while (true)
-            {
-                ushort header = ReadSamusEaterPlmWord(rom, cursor);
-                int count = header & 0x7fff;
-                ushort offset = ReadSamusEaterPlmWord(rom, cursor + 2 + count * 2);
-                if (field == 0)
-                {
-                    AssertEqual((ushort)count, header, "Cannon layout native direction");
-                    AssertEqual(count, shape.WordCount(run), "Cannon layout native calculated count");
-                    AssertEqual(SnesLittleEndian.Word((byte)shape.NextX(run), (byte)shape.NextY(run)), offset, "Cannon layout native calculated continuation");
-                    foreach (var frame in new[] {dto,exported[index],byId})
-                    {
-                        var part = frame.Runs.Span[run];
-                        AssertEqual(header, part.DirectionAndCount, "Cannon layout native DTO geometry");
-                        AssertEqual(count, part.LevelWords.Length, "Cannon layout native DTO count");
-                        AssertEqual(offset, SnesLittleEndian.Word((byte)part.Next.X, (byte)part.Next.Y), "Cannon layout native DTO offset");
-                    }
-                    int selectedRun = run;
-                    foreach (int invalid in new[] {int.MinValue,-1,count,int.MaxValue})
-                        AssertThrows<ArgumentOutOfRangeException>(() => shape.WordAt(selectedRun, invalid), "Cannon layout cell bounds");
-                }
-                else for (int cell = 0; cell < count; cell++)
-                {
-                    int mask = field == 1 ? 0xf000 : 0xfff;
-                    int expected = ReadSamusEaterPlmWord(rom, cursor + 2 + cell * 2) & mask;
-                    AssertEqual(expected, shape.WordAt(run, cell) & mask, "Cannon layout original calculated field");
-                    foreach (var frame in new[] {dto,exported[index],byId})
-                        AssertEqual(expected, frame.Runs.Span[run].LevelWords.Span[cell] & mask, "Cannon layout original DTO field");
-                }
-                cells += count;
-                run++;
-                cursor += 4 + count * 2;
-                if (offset == 0) break;
-                AssertTrue(run < 5, "Cannon layout native run termination");
-            }
-            AssertEqual(run, shape.RunCount, "Cannon layout native run count");
-            AssertEqual(run, dto.Runs.Length, "Cannon layout native DTO run count");
+            if (!RoomObjectDrawIdentity.TryShape(DraygonCannonDraws.Family, NativeObjectDraws.At<DraygonCannonDraw>(frame.Pointer), out RoomBlockShape? shape))
+                throw new InvalidOperationException($"Cannon frame {frame.Id} has no shape.");
+            RoomBlockShape described = shape;
+            AssertEqual(4, described.Cells.Count, "Cannon shape covers its 2x2 frame");
+            foreach (Offset16<RoomBlocks> outside in new Offset16<RoomBlocks>[] { new(0, -1), new(2, 0), new(-2, 0), new(0, 2) })
+                AssertThrows<ArgumentOutOfRangeException>(() => described.CollisionAt(outside), "Cannon shape covers only its cells");
         }
-        AssertEqual(48, cells, "Cannon layout independent physical cell count");
     }
+
+    /// <summary>Compares how every shield and damaged-frame cell collides with the cartridge.</summary>
+    internal static void VerifyCannonLayoutCollision(CartridgeImportAddressSpace rom) =>
+        AssertLayoutsAsNative(rom, RoomObjectDraygonCannonVisualFiles.Family, Frames, collision: true);
 }

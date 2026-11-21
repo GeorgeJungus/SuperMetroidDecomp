@@ -1,18 +1,15 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Rooms.Doors;
-using SuperMetroid.Core.Enemies.EyeDoor.Artwork;
 
 namespace SuperMetroid.Core.Enemies.EyeDoor;
 
 /// <summary>The eye-door sweat drop's typed animation.</summary>
-internal sealed class EyeDoorSweatAnimation(EyeDoorSweatProgram program)
-    : EnemyProjectileProgramAnimation<EyeDoorSweatProgram, EyeDoorSweatFrame, EnemyProjectileCommonCue>(program)
+/// <param name="owner">The family's cue owner, which carries out the events the animation raises (#2571).</param>
+/// <param name="segment">Where the animation starts.</param>
+internal sealed class EyeDoorSweatAnimation(IEnemyProjectileCues<EyeDoorProjectileCue> owner, EyeDoorSweatSegment segment)
+    : EnemyProjectileFrameAnimation<EyeDoorSweatSegment, EyeDoorProjectileCue>(segment, EyeDoorSweatAnimations.StartingAt[segment], EnemyProjectileCueRunner<EyeDoorSweatSegment, EyeDoorProjectileCue>.By(owner))
 {
     /// <inheritdoc/>
-    private protected override AnimationProgramSet<EyeDoorSweatProgram, EyeDoorSweatFrame, EnemyProjectileCommonCue> Programs => EyeDoorSweatAnimations.Programs;
-
-    /// <inheritdoc/>
-    private protected override EnemyProjectileFrameId Present(EyeDoorSweatFrame frame) =>
-        EyeDoorSweatFrameDefinitions.ShownProjectileFrames[frame];
+    private protected override AnimationSegments<EyeDoorSweatSegment, EnemyProjectileFrameId, EyeDoorProjectileCue> Segments => EyeDoorSweatAnimations.Segments;
 }

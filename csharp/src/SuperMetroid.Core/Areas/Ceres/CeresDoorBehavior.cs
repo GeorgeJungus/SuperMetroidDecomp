@@ -1,348 +1,206 @@
-﻿using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Enemies.Projectiles;
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Fx;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Enemies.Projectiles;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Areas.Ceres.Artwork;
-using SuperMetroid.Core.Enemies.Drawing;
-using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Areas.Ceres;
 
-/// <summary>The Ceres door species owner: its per-room state, AI routines and the interactions it registers.</summary>
-internal sealed class CeresDoorBehavior : IEnemySpecies, IEnemyEntityFactory
+/// <summary>
+/// The room's owner of the Ceres station's doors and walls (#1953, #1989, #2426): it lends every door and wall the
+/// animations they share, the station's escape quake and the room's services. Each is placed as its own actor, each its own
+/// definition and sheet: an ordinary door, the door of Ridley's room, the elevator room's wall and a wall of Ridley's
+/// getaway chamber by <see cref="CeresDoorFactory"/>, and the elevator room's blocked door, which a room with a turning
+/// floor places, by <see cref="CeresElevatorDoorFactory"/>.
+/// </summary>
+[RoomLifetime]
+internal sealed class CeresDoorBehavior : IEnemySpecies, IGameplayShadingSource
 {
-    /// <inheritdoc/>
-    public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.CeresDoor];
 
-    /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new CeresDoorEntity(this, slot, common);
-
-    /// <summary>Provides Ceres room artwork, boss status, and the gameplay RNG.</summary>
-    private readonly EnemyRoomBinding _room;
-    /// <summary>Receives the quake type and duration selected during the escape.</summary>
-    private readonly RoomEarthquake _earthquake;
-    /// <summary>Queues the door's opening and destruction sounds.</summary>
-    private readonly EnemyAudioQueue _audio;
-    /// <summary>Provides slot zero's frame counter for the shared palette cycle.</summary>
-    private readonly EnemySlotTable _slotTable;
-    /// <summary>Owns VRAM and CGRAM destinations for Ceres door artwork.</summary>
-    private readonly EnemyPresentation _presentation;
-    /// <summary>Spawns smoke or explosion effects around the shaking door.</summary>
-    private readonly EnemyProjectileEngine _projectiles;
-    /// <summary>Supplies Ridley's escape status and receives the completed-escape marker.</summary>
-    private readonly ICeresEscapeStatus _ridleyEncounter;
-    /// <summary>The session's installed area artwork.</summary>
-    private readonly AreaArtworkBinding _areaArtwork;
-
-
-    /// <summary>Captures the room systems used by the Ceres door's variants and escape sequence.</summary>
+    /// <summary>Captures the room systems the Ceres doors and walls use.</summary>
     internal CeresDoorBehavior(CeresDoorBehaviorDependencies dependencies)
     {
-        _room = dependencies.Room;
+        Ensure.NotNull(dependencies);
+        Room = dependencies.Room;
+        Audio = dependencies.Audio;
+        Presentation = dependencies.Presentation;
+        Projectiles = dependencies.Projectiles;
+        Escape = dependencies.CeresEscape;
         _earthquake = dependencies.Earthquake;
-        _audio = dependencies.Audio;
-        _slotTable = dependencies.SlotTable;
-        _presentation = dependencies.Presentation;
-        _projectiles = dependencies.Projectiles;
-        _ridleyEncounter = dependencies.CeresEscape;
-        _areaArtwork = dependencies.AreaArtwork;
+        EscapeQuake = new CeresEscapeQuake(dependencies.Room, dependencies.Earthquake, dependencies.CeresEscape);
     }
 
-    /// <summary>Each door slot's typed program cursor in the loaded room.</summary>
-    internal readonly Dictionary<int, AnimationProgramCursor<CeresDoorProgram>> DoorPrograms = [];
+    /// <summary>The room's quake, which shakes the overlay of Ridley's room's door sideways.</summary>
+    private readonly RoomEarthquake _earthquake;
 
-    /// <summary>Runs a door's typed program where the enemy instruction interpreter would.</summary>
-    private void AdvanceCeresDoorAnimation(RoomEnemySlot slot, SamusState? samus)
+    /// <summary>The door of Ceres Ridley's room and the animation holding its look, once it has initialized; null in any other room.</summary>
+    private CeresRidleyRoomDoor? _ridleyRoomDoor;
+
+    /// <summary>Attaches <paramref name="door"/>, whose animation <paramref name="state"/> holds its look, as the door of Ceres Ridley's room as it initializes.</summary>
+    internal void AttachRidleyRoomDoor(RoomEnemyPlace door, CeresDoorAnimationState state) =>
+        _ridleyRoomDoor = new CeresRidleyRoomDoor(Ensure.NotNull(door), Ensure.NotNull(state));
+
+    /// <summary>
+    /// Shows the door of Ridley's room as its fixed overlay picture while its look is the overlay (#2573): hidden as an
+    /// actor, the door shows the overlay at its place, shaken sideways by the room's quake, in the overlay's own standard
+    /// colours, which the door actor's looks never reach (#1512).
+    /// </summary>
+    internal void PublishRidleyRoomDoorOverlay(SpriteFrameBuffer sprites, Position16<RoomPixels> camera)
     {
-        if (!EnemyProgramAnimation.Expire(slot))
+        Ensure.NotNull(sprites);
+        if (_ridleyRoomDoor is not { } ridleyRoomDoor || ridleyRoomDoor.Door.Look != CeresRidleyRoomDoorLook.Overlay)
             return;
-        AnimationProgramCursor<CeresDoorProgram> cursor = DoorPrograms[slot.SlotIndex];
-        EnemyProgramAnimation.Run(slot, CeresDoorAnimations.Programs, ref cursor, CeresDoorFrameDefinitions.ShownFrames.Of,
-            (cue, _) => ApplyCeresDoorCue(slot, samus, cue));
-        DoorPrograms[slot.SlotIndex] = cursor;
+        RoomEnemyPlace door = ridleyRoomDoor.Place;
+        int quakeXOffset = CeresDoorQuake.XOffset(_earthquake.RemainingFrames);
+        Presentation.PublishEncounterFrame(sprites, new SpriteSource(SpriteSourceKind.CeresDoorOverlay), CeresDoorFrameDefinitions.RidleyRoomDoorOverlay,
+            (door.Position.Whole + new Offset16<RoomPixels>(quakeXOffset, 0)).RelativeToCamera(camera), PictureShading.Standard);
     }
 
-    /// <summary>Carries out one cue of a door's program, returning the program a branch continues at, or null to run on.</summary>
-    private CeresDoorProgram? ApplyCeresDoorCue(RoomEnemySlot slot, SamusState? samus, CeresDoorCue cue)
+    /// <summary>Provides Ceres room artwork, boss status and the gameplay RNG.</summary>
+    internal EnemyRoomBinding Room { get; }
+
+    /// <summary>Queues the doors' opening sound and the elevator door's explosions.</summary>
+    internal EnemyAudioQueue Audio { get; }
+
+    /// <summary>Shows the elevator door's own look over the doors' ordinary artwork.</summary>
+    internal EnemyPresentation Presentation { get; }
+
+    /// <summary>Spawns the elevator door's smoke and explosions.</summary>
+    internal EnemyProjectileEngine Projectiles { get; }
+
+    /// <summary>Supplies Ridley's escape status and receives the elevator door's destruction.</summary>
+    internal ICeresEscapeStatus Escape { get; }
+
+    /// <summary>The quake every door and the elevator room's wall keeps up while the station self-destructs.</summary>
+    internal CeresEscapeQuake EscapeQuake { get; }
+
+    /// <summary>
+    /// The step of the elevator room's glow the elevator door cycles, which the room's pictures show as
+    /// <see cref="CeresDoorShades.ElevatorRoomGlow"/> (#1512); null before the door first cycles it.
+    /// </summary>
+    internal int? ElevatorRoomGlowStep { private get; set; }
+
+    /// <summary>Lays the elevator room's glow step, once the door has cycled one, over the room's pictures (#1512).</summary>
+    public void ShadeGameplay(GameplayShadingBuilder frame)
+    {
+        Ensure.NotNull(frame);
+        if (ElevatorRoomGlowStep is int step)
+            frame.Shade(GameplayPictures.Room, CeresDoorShades.ElevatorRoomGlow(step));
+    }
+
+    /// <summary>
+    /// Starts <paramref name="place"/>'s door or wall in <paramref name="animation"/>, in the colours of the escape's stage:
+    /// the animation's first step, on the next update, shows its own first picture (#2424).
+    /// </summary>
+    /// <returns>The animation the door holds from its setup.</returns>
+    internal CeresDoorAnimationState Start(RoomEnemyPlace place, HorizontalDirection facing, CeresDoorSegment animation)
+    {
+        Ensure.NotNull(place);
+        place.AnimationClock.Restart();
+        var state = new CeresDoorAnimationState
+        {
+            Facing = facing,
+            Playback = new AnimationPlayback<CeresDoorSegment>(CeresDoorAnimations.StartingWith(facing, animation), AnimationPlace.StartOfAnimation),
+        };
+
+        // A door shows the escaping colours once Ridley has escaped, otherwise the normal ones, each as its fade ends
+        // (#1512).
+        place.Shading = Escape.CeresStatus != CeresEscapeStatus.RidleyNotEscaped
+            ? CeresDoorShades.InEscapingColours
+            : CeresDoorShades.InNormalColours;
+        return state;
+    }
+
+    /// <summary>Plays a door's or wall's typed animation in place of the shared enemy animation.</summary>
+    /// <param name="place">The door's place.</param>
+    /// <param name="state">The door's animation, which holds the look its cues switch.</param>
+    /// <param name="samus">Samus, whom the door's cues read.</param>
+    internal void AdvanceAnimation(RoomEnemyPlace place, CeresDoorAnimationState state, SamusState samus)
+    {
+        Ensure.NotNull(place);
+        if (!place.AnimationClock.Expire())
+            return;
+        AnimationPlayback<CeresDoorSegment> playback = state.Playback;
+        EnemyAnimationPlayback.Play(place, CeresDoorAnimations.Segments(state.Facing), ref playback,
+            cue => ApplyCue(place, state, samus, cue) is { } started
+                ? new AnimationContinuation<CeresDoorSegment>(CeresDoorAnimations.StartingWith(state.Facing, started), AnimationPlace.StartOfAnimation)
+                : null);
+        state.Playback = playback;
+    }
+
+    /// <summary>The animation a door starts, standing closed, when it appears with Samus away (#2189), facing as it does.</summary>
+    private const CeresDoorSegment DoorClosedAnimation = CeresDoorSegment.Closed;
+
+    /// <summary>The animation an open door starts, closing, once Samus is away (#2189), facing as it does.</summary>
+    private const CeresDoorSegment DoorClosingAnimation = CeresDoorSegment.Close;
+
+    /// <summary>The animation a closed door starts again, waiting closed, while Samus is away (#2189), facing as it does.</summary>
+    private const CeresDoorSegment DoorWaitingAnimation = CeresDoorSegment.ClosedWait;
+
+    /// <summary>The animation the door of Ridley's room starts again while the area boss is alive (#2189).</summary>
+    private const CeresDoorSegment RidleyRoomDoorWaitingAnimation = CeresDoorSegment.RidleyRoomDoorWait;
+
+    /// <summary>The animation the elevator room's wall starts, as the left-facing door it stands as, until Ceres Ridley has escaped (#2189).</summary>
+    private const CeresDoorSegment ElevatorRoomWallDoorAnimation = CeresDoorSegment.Door;
+
+    /// <summary>
+    /// Carries out one cue of a door's or wall's animation, returning the segment whose animation the owner starts on a waiting
+    /// door's or wall's event, or null to run on.
+    /// </summary>
+    private CeresDoorSegment? ApplyCue(RoomEnemyPlace place, CeresDoorAnimationState state, SamusState samus, CeresDoorCue cue)
     {
         switch (cue.Kind)
         {
-            case CeresDoorCueKind.GoToIfSamusDistant:
-            {
-                if (samus is null)
-                {
-                    throw new InvalidOperationException(
-                        "Ceres door proximity instruction requires the active Samus actor.");
-                }
-
-                // `$A6:F63E` subtracts the two unsigned position words, interprets the
-                // wrapped result as signed, then takes its absolute value independently
-                // on each axis. If either distance is at least 48 pixels, the door branches.
-                int xDistance = Math.Abs(unchecked((short)(slot.Position.X.Whole - samus.Position.X.Whole)));
-                int yDistance = Math.Abs(unchecked((short)(slot.Position.Y.Whole - samus.Position.Y.Whole)));
-                return xDistance >= 48 || yDistance >= 48 ? cue.Target : null;
-            }
-            case CeresDoorCueKind.GoToIfAreaBossAlive:
-                // `$A6:F66A-$F676` samples bit zero of the current area's SRAM-mirror
-                // boss byte. Ceres begins with that bit clear, so the facing-right door
-                // loops as a tangible actor during Ridley's fight. `$A6:C117` publishes
-                // the boss bit together with status two; the next pass must then run on
-                // past the branch to `$F68B`'s intangible setup.
-                // Hardcoding the early-game branch stranded the invisible 8x32 actor at
-                // X=$0008 and clipped Samus at X=$001D after the getaway cutscene.
-                return _room.Services.Bosses.IsDefeated(BossBits.AreaBoss) ? null : cue.Target;
-            case CeresDoorCueKind.GoToIfRidleyNotEscaped:
-                return _ridleyEncounter.CeresStatus != CeresEscapeStatus.RidleyNotEscaped ? null : cue.Target;
+            case CeresDoorCueKind.DoorAppears:
+                return IsSamusAway(place, samus) ? DoorClosedAnimation : null;
+            case CeresDoorCueKind.DoorStandsOpen:
+                return IsSamusAway(place, samus) ? DoorClosingAnimation : null;
+            case CeresDoorCueKind.DoorStandsClosed:
+                return IsSamusAway(place, samus) ? DoorWaitingAnimation : null;
+            case CeresDoorCueKind.RidleyRoomDoorWaits:
+                // The door of Ridley's room waits while the area's boss is undefeated, as he is when Ceres begins, so it
+                // loops as a tangible actor during Ridley's fight. Ridley's escape records the boss's defeat together with
+                // Ceres's escape status; the next pass then runs on past the wait and makes the door intangible.
+                return Room.Services.Bosses.IsDefeated(DefeatedBosses.AreaBoss) ? null : RidleyRoomDoorWaitingAnimation;
+            case CeresDoorCueKind.ElevatorRoomWallAppears:
+                return Escape.CeresStatus != CeresEscapeStatus.RidleyNotEscaped ? null : ElevatorRoomWallDoorAnimation;
             case CeresDoorCueKind.MakeIntangible:
-                slot.Properties = slot.Properties.With(EnemyProperties.IgnoreSamusCollision);
+                place.Contact = place.Contact.With(EnemyContact.IgnoresSamus);
                 return null;
             case CeresDoorCueKind.MakeTangible:
-                slot.Properties = slot.Properties.Without(EnemyProperties.IgnoreSamusCollision);
+                place.Contact = place.Contact.Without(EnemyContact.IgnoresSamus);
                 return null;
-            case CeresDoorCueKind.HandDrawingToRidley:
-                slot.RequireSpeciesState<CeresDoorEnemyState>().HandsDrawingToRidley = true;
+            case CeresDoorCueKind.ShowOverlay:
+                state.Look = CeresRidleyRoomDoorLook.Overlay;
                 return null;
             case CeresDoorCueKind.MakeInvisible:
-                slot.Properties = slot.Properties.With(EnemyProperties.Invisible);
+                place.Presence = place.Presence.With(EnemyPresence.Hidden);
                 return null;
-            case CeresDoorCueKind.MakeVisibleAndTakeDrawingBack:
-                slot.RequireSpeciesState<CeresDoorEnemyState>().HandsDrawingToRidley = false;
-                slot.Properties = slot.Properties.Without(EnemyProperties.Invisible);
+            case CeresDoorCueKind.MakeVisibleAndShowActor:
+                state.Look = CeresRidleyRoomDoorLook.Actor;
+                place.Presence = place.Presence.Without(EnemyPresence.Hidden);
                 return null;
             case CeresDoorCueKind.MakeVisible:
-                slot.Properties = slot.Properties.Without(EnemyProperties.Invisible);
+                place.Presence = place.Presence.Without(EnemyPresence.Hidden);
                 return null;
             case CeresDoorCueKind.PlayOpeningSound:
-                _audio.QueueEnemySound(SoundEffectLibrary3Sounds.CeresDoorOpening, maximumQueued: 6);
+                Audio.QueueEnemySound(RoomSound.CeresDoorOpening, priority: SoundRequestPriority.Normal);
                 return null;
             default:
                 throw new InvalidOperationException($"Undefined {nameof(CeresDoorCueKind)} {cue.Kind}.");
         }
     }
 
-    /// <summary>Initial countdown whose underflow ends the 49-update destruction sequence.</summary>
-    private const ushort CeresDoorRumbleDuration = 48;
-    /// <summary>Reload value for the interval between destruction effects.</summary>
-    private const ushort CeresDoorRumbleInterval = 4;
-    /// <summary>Room graphics animation selected for the smoke outcome.</summary>
-    private const MiscDustAnimation CeresDoorSmokeAnimation = MiscDustAnimation.SmallExplosion;
-    /// <summary>Room graphics animation selected for the explosion outcome.</summary>
-    private const MiscDustAnimation CeresDoorExplosionAnimation = MiscDustAnimation.Smoke;
-
-    /// <summary>
-    /// Most recent library-two sound queued by Ceres-door destruction during this enemy frame.
-    /// The view keeps its exact cadence observable to ROM-backed audits; active playback
-    /// consumes the lossless <see cref="EnemyAudioQueue.SoundRequests"/> list.
-    /// </summary>
-    public SoundEffectId? LastCeresDoorSoundEffect { get; private set; }
-
-    /// <summary>Gets the installed Ceres door artwork required by initialization and animation.</summary>
-    private CeresDoorVisualCatalog SelectedCeresDoorVisual =>
-        _areaArtwork.Artwork?.CeresDoorVisual ?? throw new InvalidOperationException(
-            "Ceres door requires installed visual artwork.");
-
-    /// <summary>Ports <c>CeresDoor_Init</c> at $A6:F6C5 for every retail population variant.</summary>
-    internal void InitializeCeresDoor(RoomEnemySlot slot)
+    /// <summary>Whether Samus is away from the door: distant from it along either axis.</summary>
+    /// <remarks>Ceres's rooms are a few screens across, so Samus and a door are never more than a room apart.</remarks>
+    private static bool IsSamusAway(RoomEnemyPlace place, SamusState samus)
     {
-        // Native Enemy.init0 ($0FB4) is populated from the record's parameter-one word and
-        // remains mutable after load. RoomEnemySlot.Spawn.Population.Parameter1 is that exact WRAM field.
-        // The earlier population "init" word seeds Enemy.instList before initialization;
-        // it is not the variant despite its host-side historical name.
-        ushort variant = checked((ushort)slot.Spawn.Population.Parameter1);
-
-        CeresDoorInitializationDefinition initialization =
-            CeresDoorInitializationDefinitions.For(variant);
-
-        slot.Frame = EnemyFrameId.CeresDoorInitial;
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-        slot.VramTilesIndex = 0;
-        slot.PaletteIndex = EnemyPaletteBits.Palette2;
-        var state = new CeresDoorEnemyState { Function = initialization.MainFunction };
-        slot.SetSpeciesState(state, state.ClearWithRecord);
-        DoorPrograms[slot.SlotIndex] = AnimationProgramCursor<CeresDoorProgram>.Start(initialization.Program);
-
-        // CeresDoor_Func_1 performs this extra direct transfer only for variant two. The
-        // source/destination are the literal reconstructed DMA record at $A6:F739.
-        if (variant == 2)
-        {
-            // The source register used bank $B0 with a 16-bit address that increments
-            // independently of the bank byte. Materialize that exact DMA source slice,
-            // then use SnesVram's range-checked consecutive transfer primitive.
-            SelectedCeresDoorVisual.LoadTiles(_presentation.Vram);
-        }
-
-        if (_ridleyEncounter.CeresStatus == CeresEscapeStatus.RidleyNotEscaped && variant == 3)
-        {
-            // The native destination $142 is a byte offset into target_palettes: colors
-            // 161..175. This runtime exposes the final fade target directly in CGRAM.
-            SelectedCeresDoorVisual.LoadNormalColors(_presentation.Cgram, CeresDoorVisualRomData.NormalTargetColor);
-            return;
-        }
-
-        slot.PaletteIndex = EnemyPaletteBits.Palette7;
-        if (_ridleyEncounter.CeresStatus != CeresEscapeStatus.RidleyNotEscaped)
-            SelectedCeresDoorVisual.LoadEscapeColors(_presentation.Cgram, CeresDoorVisualRomData.ActiveTargetColor);
-        else
-            SelectedCeresDoorVisual.LoadNormalColors(_presentation.Cgram, CeresDoorVisualRomData.ActiveTargetColor);
+        int xDistance = Math.Abs(place.Position.X.Whole - samus.Position.X.Whole);
+        int yDistance = Math.Abs(place.Position.Y.Whole - samus.Position.Y.Whole);
+        return xDistance >= CeresDoorApproachDefinitions.DistantPixels || yDistance >= CeresDoorApproachDefinitions.DistantPixels;
     }
-
-    /// <summary>Dispatches the door's main-AI function.</summary>
-    internal void RunCeresDoorMain(RoomEnemySlot slot)
-    {
-        CeresDoorEnemyState state = slot.RequireSpeciesState<CeresDoorEnemyState>();
-        CeresDoorFunction function = state.Function
-            ?? throw new InvalidDataException("A Ceres door has no main function.");
-        switch (function)
-        {
-            case CeresDoorFunction.HandleEarthquakeDuringEscape:
-                RunCeresDoorEarthquake(baseEarthquakeType: 20);
-                return;
-            case CeresDoorFunction.HandleEarthquakeDuringEscapeInRidleysRoom:
-                RunCeresDoorEarthquake(baseEarthquakeType: 29);
-                return;
-
-            case CeresDoorFunction.RidleyEscapeMode7Wall:
-                // Ridley's room overlay begins hidden. Ridley's escape reveals it and swap
-                // to enemy palette seven; the actor remains present so later Mode-7 drawing
-                // can retain the native priority relationship with Samus and Ridley.
-                slot.Properties = slot.Properties.With(EnemyProperties.Invisible);
-                if (_ridleyEncounter.CeresStatus == CeresEscapeStatus.RidleyEscaped)
-                {
-                    slot.PaletteIndex = EnemyPaletteBits.Palette7;
-                    slot.Properties = slot.Properties.Without(EnemyProperties.Invisible);
-                }
-                return;
-
-            case CeresDoorFunction.RotatingElevatorRoomDefault:
-                RunCeresDoorPaletteAnimation();
-                if (_ridleyEncounter.CeresStatus is CeresEscapeStatus.SelfDestructStarted or CeresEscapeStatus.ElevatorDoorDestroyed)
-                {
-                    // $A6:F7BD installs the destruction function and initializes all three
-                    // actor-owned counters, but deliberately does not execute $F7DC until
-                    // the following enemy frame.
-                    state.Function = CeresDoorFunction.RotatingElevatorRumble;
-                    state.RumbleCallsLeft = CeresDoorRumbleDuration;
-                    state.ExplosionIntervalLeft = 0;
-                    state.ExplosionPositionIndex = 0;
-                }
-                return;
-
-            case CeresDoorFunction.RotatingElevatorRumble:
-                RunCeresDoorRumbleAndExplosions(slot);
-                return;
-
-            case CeresDoorFunction.ElevatorAnimation:
-                RunCeresDoorPaletteAnimation();
-                return;
-
-            default:
-                throw new InvalidOperationException($"Undefined CeresDoorFunction {function}.");
-        }
-    }
-
-    /// <summary>Ports the two entry points at $A6:F76B/$F770 without advancing the RNG.</summary>
-    private void RunCeresDoorEarthquake(ushort baseEarthquakeType)
-    {
-        // The door cannot start a second quake while the shared timer is active. A separate
-        // engine stage decrements that timer; this actor only chooses the next type/duration.
-        if (_ridleyEncounter.CeresStatus is CeresEscapeStatus.RidleyNotEscaped or CeresEscapeStatus.RidleyEscaped || !_earthquake.EarthquakeTimer.IsZero)
-            return;
-
-        Func<int> readRandomNumber = _room.Random.Read;
-        // One random word in 32 (its low twelve bits below 128) picks the stronger quake.
-        ushort lowTwelveBits = unchecked((ushort)(readRandomNumber() % 4096));
-        if (lowTwelveBits < 128)
-        {
-            // Rarely select the stronger sibling quake six entries after the base type.
-            _earthquake.EarthquakeTimer = NativeCountdown.Start(4);
-            _earthquake.EarthquakeType = unchecked((ushort)(baseEarthquakeType + 6));
-            return;
-        }
-
-        _earthquake.EarthquakeTimer = NativeCountdown.Start(2);
-        _earthquake.EarthquakeType = baseEarthquakeType;
-    }
-
-    /// <summary>Ports the 49-call destruction state at $A6:F7DC exactly.</summary>
-    internal void RunCeresDoorRumbleAndExplosions(RoomEnemySlot slot)
-    {
-        CeresDoorEnemyState state = slot.RequireSpeciesState<CeresDoorEnemyState>();
-        NativeWordCounterStep rumble = NativeWordCounter.Decrement(checked((ushort)state.RumbleCallsLeft));
-        state.RumbleCallsLeft = rumble.Value;
-        if (rumble.IsNegative)
-        {
-            // The 49th call underflows $0000 to $FFFF. Native code hides the door, returns
-            // it to the perpetual elevator-animation function, and publishes its destruction so the
-            // room's Mode-7 controller begins the rotation after Ridley's escape.
-            slot.Properties = slot.Properties.With(EnemyProperties.Invisible);
-            state.Function = CeresDoorFunction.ElevatorAnimation;
-            if (_ridleyEncounter.CeresStatus != CeresEscapeStatus.RidleyNotEscaped)
-                _ridleyEncounter.CeresStatus = CeresEscapeStatus.ElevatorDoorDestroyed;
-            return;
-        }
-
-        NativeWordCounterStep interval = NativeWordCounter.Decrement(checked((ushort)state.ExplosionIntervalLeft));
-        state.ExplosionIntervalLeft = interval.Value;
-        if (!interval.IsNegative)
-            return;
-
-        state.ExplosionIntervalLeft = CeresDoorRumbleInterval;
-        NativeWordCounterStep burst = NativeWordCounter.Decrement(checked((ushort)state.ExplosionPositionIndex));
-        state.ExplosionPositionIndex = burst.IsNegative ? CeresDoorRumbleGeometryDefinitions.Count - 1 : burst.Value;
-
-        (short xOffset, short yOffset) = CeresDoorRumbleGeometryDefinitions.Offset(state.ExplosionPositionIndex);
-        ushort explosionX = unchecked((ushort)(slot.Position.X.Whole + xOffset));
-        ushort explosionY = unchecked((ushort)(slot.Position.Y.Whole + yOffset));
-
-        // GenerateRandomNumber is called exactly once per explosion. Values below $4000
-        // select animation $0C; all other values select animation three (smoke).
-        int randomNumber = _room.Random.Generate();
-        MiscDustAnimation animation = randomNumber < 16384
-            ? CeresDoorExplosionAnimation
-            : CeresDoorSmokeAnimation;
-        _projectiles.SpawnRoomGraphicsDustExplosion(new(explosionX, explosionY), animation);
-
-        // QueueSound_Lib2_Max6 runs even if the finite enemy-projectile pool was full and
-        // could not allocate the visual effect, so publish the request unconditionally.
-        // The request list carries the sound to the audio queue; this property is its debugger and test view.
-        LastCeresDoorSoundEffect = SoundEffectLibrary2Sounds.CeresDoorExplosion;
-        _audio.QueueEnemySound(SoundEffectLibrary2Sounds.CeresDoorExplosion, maximumQueued: 6);
-    }
-
-    /// <summary>Cycles door colors and the room's Mode-7 elevator frame from slot zero's frame counter.</summary>
-    internal void RunCeresDoorPaletteAnimation()
-    {
-        // $A6:F850 selects six colors by NMI counter bits 3..5. Enemy FrameCounter advances
-        // at the same accepted-frame cadence in this runtime, so slot zero is the shared
-        // timebase for the room-owned palette cycle.
-        int frame = _slotTable.Slots[0].FrameCounter;
-
-        // AnimateCeresElevatorPlatform at $A6:F8F1 does not belong to either arrival
-        // projectile. It survives their touchdown deletion because the rotating-room door
-        // actor keeps alternating these four Mode-7 tilemap bytes forever. Omitting this
-        // queue made the moving OBJ pad flash correctly, then left the landed tile platform
-        // frozen on whichever frame happened to be present at deletion.
-        _room.Services.DrawMode7Map(CeresDoorVisualRomData.Mode7DestinationWord, SelectedCeresDoorVisual.Mode7DoorFrame((frame & 2) >> 1));
-
-        // Bits 3..5 of the frame counter: a new row of six colors every eight frames.
-        int colorRow = (frame >> 3) % 8;
-        SelectedCeresDoorVisual.LoadAnimationColors(_presentation.Cgram, colorRow);
-    }
-
-    /// <summary>Advances CeresDoor's typed animation.</summary>
-    internal void AdvanceCeresDoorTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext context)
-    {
-        AdvanceCeresDoorAnimation(slot, context.Samus);
-    }
-
-    /// <inheritdoc/>
-    public void BeginEnemyFrame(RoomEnemyFrame frame)
-    {
-        LastCeresDoorSoundEffect = null;
-    }
-
 }

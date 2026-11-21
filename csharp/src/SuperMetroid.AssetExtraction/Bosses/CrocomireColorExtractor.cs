@@ -1,14 +1,15 @@
-using SuperMetroid.Core;
+using SuperMetroid.AssetExtraction.Video;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Bosses.Crocomire;
-using SuperMetroid.Core.Bosses.Crocomire.Artwork;
+using SuperMetroid.Core;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.AssetExtraction.Bosses.Crocomire.Artwork;
+using SuperMetroid.AssetExtraction.Bosses.Crocomire;
 
 namespace SuperMetroid.AssetExtraction.Bosses;
 
 /// <summary>Extracts Crocomire's five native RGB5 transfer images, including boundary words.</summary>
-[CpuBusBoundary("codec: ROM Crocomire RGB5 transfer images → CrocomireColorCatalog")]
 public static class CrocomireColorExtractor
 {
     /// <summary>Exports Crocomire's fight-body restoration, initial wall/projectile transfers, skeleton-arm palette, and wall-spike palette with their exact native extents.</summary>
@@ -21,19 +22,19 @@ public static class CrocomireColorExtractor
     public static byte[] Extract(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        return CrocomireColorCatalog.Write(new CrocomireColorDocument
+        return CrocomireColorFile.Write(new CrocomireColorDocument
         {
             Version = CrocomireColorFormat.Version,
-            FightBody = Read(CrocomirePaletteRomData.FightBodySource,
-                CrocomirePaletteRomData.FightBodyCount),
-            InitialWall = Read(CrocomirePaletteRomData.InitialWallSource,
-                CrocomirePaletteRomData.InitialWallCount),
-            InitialProjectile = Read(CrocomirePaletteRomData.InitialProjectileSource,
-                CrocomirePaletteRomData.InitialProjectileCount),
-            SkeletonArm = Read(CrocomirePaletteRomData.SkeletonArmSource,
-                CrocomirePaletteRomData.SkeletonArmCount),
-            WallSpikes = Read(CrocomirePaletteRomData.WallSpikesSource,
-                CrocomirePaletteRomData.WallSpikesCount),
+            FightBody = Read(CrocomireSourceDefinitions.FightBodyColors,
+                CrocomireColorDefinitions.FightBodyCount),
+            InitialWall = Read(CrocomireSourceDefinitions.InitialWallColors,
+                CrocomireColorDefinitions.InitialWallCount),
+            InitialProjectile = Read(CrocomireSourceDefinitions.InitialProjectileColors,
+                CrocomireColorDefinitions.InitialProjectileCount),
+            SkeletonArm = Read(CrocomireSourceDefinitions.SkeletonArmColors,
+                CrocomireColorDefinitions.SkeletonArmCount),
+            WallSpikes = Read(CrocomireSourceDefinitions.WallSpikesColors,
+                CrocomireColorDefinitions.WallSpikesCount),
         });
 
         PaletteRgb5[] Read(int source, int count)
@@ -42,16 +43,11 @@ public static class CrocomireColorExtractor
             for (int index = 0; index < count; index++)
             {
                 int address = source + index * sizeof(ushort);
-                ushort native = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), address);
-                if (!Bgr555.IsColorWord(native))
+                int native = RomDataReader.ReadWordFixedBank(bus, address);
+                if (!RgbColor.IsColorWord(checked((ushort)native)))
                     throw new InvalidDataException(
                         $"Crocomire color ${address:X6} has an unrepresentable high bit.");
-                colors[index] = new PaletteRgb5
-                {
-                    Red = native & 31,
-                    Green = native >> 5 & 31,
-                    Blue = native >> 10 & 31,
-                };
+                colors[index] = PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(native));
             }
             return colors;
         }

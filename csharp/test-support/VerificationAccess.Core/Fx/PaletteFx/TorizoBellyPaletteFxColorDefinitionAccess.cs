@@ -1,4 +1,6 @@
-﻿namespace SuperMetroid.Core.Fx.PaletteFx;
+﻿using SuperMetroid.AssetExtraction.Fx.PaletteFx;
+
+namespace SuperMetroid.Core.Fx.ColourEffects;
 
 /// <summary>Verification access to <see cref="TorizoBellyPaletteFxColorDefinition"/> members production does not use.</summary>
 internal static class TorizoBellyPaletteFxColorDefinitionAccess
@@ -7,6 +9,6 @@ internal static class TorizoBellyPaletteFxColorDefinitionAccess
     extension(TorizoBellyPaletteFxColorDefinition self)
     {
         /// <summary>Colour <paramref name="color"/> of record <paramref name="frame"/>.</summary>
-        public PaletteFxColorKey Color(int frame, int color) => self.Rows.Color(frame, color);
+        public PaletteFxColorKey Color(int frame, int color) => self.ColorFrames.Color(frame, color);
     }
 }

@@ -1,12 +1,13 @@
-using SuperMetroid.Verification.Enemies.Projectiles;
+using SuperMetroid.TestSupport.MovieReplay;
 using SuperMetroid.Core.Enemies.Projectiles;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.Core.World;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Verification.Harness;
 
 namespace SuperMetroid.Verification.Bosses.MotherBrain;
 
@@ -14,47 +15,47 @@ namespace SuperMetroid.Verification.Bosses.MotherBrain;
 internal static class MotherBrainDeathExplosionDefinitionsVerification
 {
     /// <summary>Compares bank $86 selector words and body-relative projectile placement without runtime table reads.</summary>
-    internal static void VerifyMotherBrainDeathExplosionDefinitions(SuperMetroidAddressSpace rom)
+    internal static void VerifyMotherBrainDeathExplosionDefinitions(CartridgeImportAddressSpace rom)
     {
         for (ushort parameter = 0; parameter < 3; parameter++)
         {
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((0x86c929 + parameter * 2)),
-                MiscDustProjectileNativeListAddresses.Entry(MotherBrainDeathExplosionDefinitions.Program(parameter)),
+            AssertEqual(rom.ReadCartridgeWord((0x86c929 + parameter * 2)),
+                DustExplosionProjectileNativeListAddresses.Entry(MotherBrainDeathExplosionNativeSelectors.Animations[parameter]),
                 $"Mother Brain death explosion instruction {parameter}");
         }
 
         var guarded = NewMotherBrainDeathExplosionReadGuard(rom);
         for (ushort parameter = 0; parameter < 3; parameter++)
         {
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-            var body = new RoomEnemySlot(0, EnemySlotFixtures.Registry) { Position = FixedPosition<RoomPixels>.FromWhole(new(0x0100, 0x0200))};
-            enemies.MotherBrainEncounter.MotherBrain = new MotherBrainEnemyState(body);
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+            var body = new RoomEnemyPlace(0, StandaloneFixtureSpecies.Registry.Common, new RemovedEnemyLeftovers<IEnemyEntity>()) { Position = FixedPosition<RoomPixels>.FromWhole(new(0x0100, 0x0200))};
+            MotherBrainEnemyState motherBrain = enemies.MotherBrainEncounter.BeginAsSetUp(new MotherBrainEnemyState(body.BoundFor(EnemyDefinitionId.MotherBrainBody), new RoomEnemyPlace(1, EnemyPlaceFixtures.Registry.Common, new RemovedEnemyLeftovers<IEnemyEntity>()), new MotherBrainWalkCounter(), new MotherBrainBurstCycle(), new MotherBrainBrainAnimation(), RoomWarningFixtures.Zebes()));
             var request = new MotherBrainDeathExplosionRequest(
                 Offset: new(-7, 9),
-                ProjectileParameter: parameter,
+                Animation: MotherBrainDeathExplosionNativeSelectors.Animations[parameter],
                 SoundEffect: MotherBrainSoundDefinitions.Explosion);
-            enemies.MotherBrainBehavior.RainbowAndDeath.SpawnMotherBrainDeathExplosion(request);
+            enemies.MotherBrainBehavior.RainbowAndDeath.SpawnMotherBrainDeathExplosion(motherBrain, request);
 
-            RoomEnemyProjectileSlot projectile =
+            EnemyProjectile projectile =
                 enemies.Projectiles.EnemyProjectiles.Single(candidate => candidate.IsActive);
             AssertEqual(RoomEnemyProjectileKind.MotherBrainDeathExplosion, projectile.Kind,
                 $"production Mother Brain death explosion kind {parameter}");
-            AssertTrue(projectile.Animation is MiscDustProjectileAnimation started &&
-                    started.Cursor.Program == MotherBrainDeathExplosionDefinitions.Program(parameter),
+            AssertTrue(projectile.Animation is DustExplosionProjectileAnimation started &&
+                    started.PlayingSegment == MotherBrainDeathExplosionNativeSelectors.Animations[parameter],
                 $"production Mother Brain death explosion instruction {parameter}");
             AssertEqual(0x00f9, projectile.Position.X.Whole,
                 $"production Mother Brain death explosion X {parameter}");
             AssertEqual(0x0209, projectile.Position.Y.Whole,
                 $"production Mother Brain death explosion Y {parameter}");
+            AssertEqual(new Offset16<RoomPixels>(-7, 9), enemies.MotherBrainBehavior.Projectiles.Projectile.BodyExplosions.Of(projectile).Offset,
+                $"production Mother Brain death explosion offset {parameter}");
+            // The place's velocity words hold the offset, which the place's next occupant inherits.
             AssertEqual(unchecked((ushort)-7), projectile.Velocity.X.RawValue,
-                $"production Mother Brain death explosion X offset {parameter}");
+                $"production Mother Brain death explosion left X velocity {parameter}");
             AssertEqual(9, projectile.Velocity.Y.RawValue,
-                $"production Mother Brain death explosion Y offset {parameter}");
+                $"production Mother Brain death explosion left Y velocity {parameter}");
         }
 
-        AssertThrows<ArgumentOutOfRangeException>(
-            () => MotherBrainDeathExplosionDefinitions.Program(3),
-            "Mother Brain death explosion parameter past table");
         Console.WriteLine(
             "Mother Brain death explosions: three native program selectors and all three real body-relative spawns pass with the selector table forbidden.");
     }

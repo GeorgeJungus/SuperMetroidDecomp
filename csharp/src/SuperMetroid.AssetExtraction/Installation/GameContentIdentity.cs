@@ -1,13 +1,12 @@
+using SuperMetroid.Core.Frontend.Artwork;
 using SuperMetroid.Core;
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
-using SuperMetroid.Core.Audio;
-using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Runtime;
-using SuperMetroid.Core.Frontend.Map.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Samus;
+using SuperMetroid.AssetExtraction.Audio;
 
 namespace SuperMetroid.AssetExtraction.Installation;
 
@@ -49,8 +48,8 @@ public sealed record GameContentIdentity(
 
     /// <summary>Builds an identity from validated audio, map, projectile, and further selected catalogs.</summary>
     public static GameContentIdentity Create(
-        ClipAudioCatalog audio,
-        AreaMapPresentationCatalog maps,
+        InstalledClipAudioLibrary audio,
+        InstalledScreenContent maps,
         InstalledProjectilePresentation projectiles,
         IEnumerable<KeyValuePair<string, string>>? additionalContentSha256 = null)
     {
@@ -60,7 +59,7 @@ public sealed record GameContentIdentity(
         return Create(
             audio.ContentIdentity,
             maps.ContentIdentity,
-            projectiles.SelectedSha256,
+            projectiles.ContentSha256,
             typeof(SuperMetroidRuntime).Module.ModuleVersionId,
             additionalContentSha256);
     }
@@ -69,7 +68,7 @@ public sealed record GameContentIdentity(
     /// Builds the same identity from validated component digests. This is also the narrow test
     /// seam for proving that each independently replaceable domain invalidates the aggregate.
     /// </summary>
-    public static GameContentIdentity Create(
+    private static GameContentIdentity Create(
         string audioContentSha256,
         string mapContentSha256,
         string projectileContentSha256,

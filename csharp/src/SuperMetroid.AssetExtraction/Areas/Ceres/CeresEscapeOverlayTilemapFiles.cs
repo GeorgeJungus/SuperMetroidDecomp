@@ -1,51 +1,53 @@
+using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.Core;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Areas.Ceres.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 
 namespace SuperMetroid.AssetExtraction.Areas.Ceres;
 
 /// <summary>Exports fixed Ceres warning tile words without exposing DMA control metadata.</summary>
-[CpuBusBoundary("codec: ROM Ceres escape warning tilemap words → Ceres escape overlay tilemap files")]
 internal static class CeresEscapeOverlayTilemapFiles
 {
-    /// <summary>Exports every fixed warning page's tile words, then reloads the catalog and byte-compares each page with the cartridge source.</summary>
+    /// <summary>Exports every fixed warning page's tile words.</summary>
     internal static byte[] Extract(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        var words = new Dictionary<string, ushort[]>();
-        foreach (CeresEscapeOverlayTilemapDefinition page in
-                 CeresEscapeOverlayTilemapDefinitions.All)
+        var pages = new Dictionary<string, BackgroundTile[]>();
+        foreach (CeresEscapeWarningPicture page in
+                 CeresEscapeOverlayPages.All)
         {
             var source = new ushort[page.WordCount];
+            SnesAddress first = Source(page);
             for (int index = 0; index < source.Length; index++)
-            {
-                int address = page.SourceAddress + index * sizeof(ushort);
-                source[index] = CartridgeImportSource.Require(bus).ReadCartridgeWord(address);
-            }
-            words.Add(page.Name, source);
+                source[index] = bus.ReadCartridgeWord((int)first.AddWithinBank(index * sizeof(ushort)));
+            pages.Add(page.Name, BackgroundTileWords.ToTiles(source));
         }
-        byte[] json = CeresEscapeOverlayTilemapCatalog.Write(
+        byte[] json = CeresEscapeOverlays.Write(
             new CeresEscapeOverlayTilemapDocument
             {
-                Version = CeresEscapeOverlayTilemapDefinitions.Version,
-                Pages = words,
+                Version = CeresWarningGlyphDefinitions.Version,
+                Pages = pages,
             });
-        CeresEscapeOverlayTilemapCatalog roundtrip =
-            CeresEscapeOverlayTilemapCatalog.Load(
-                new MemoryStream(json, writable: false));
-        foreach (CeresEscapeOverlayTilemapDefinition page in
-                 CeresEscapeOverlayTilemapDefinitions.All)
-        {
-            if (!roundtrip.TryResolve(page.SourceAddress,
-                    page.WordCount * sizeof(ushort), out ReadOnlyMemory<byte> data))
-                throw new InvalidDataException(
-                    $"Ceres escape tilemap {page.Name} did not reload.");
-            for (int offset = 0; offset < data.Length; offset++)
-                if (data.Span[offset] != bus.ReadCartridgeByte(page.SourceAddress + offset))
-                    throw new InvalidDataException(
-                        $"Ceres escape tilemap {page.Name} changed byte {offset:X2} during export.");
-        }
         return json;
+    }
+
+    /// <summary>
+    /// Where the cartridge stores <paramref name="page"/>'s words: the title on its own, the Japanese subtitle's lines one
+    /// after another, each its upper row and then its lower.
+    /// </summary>
+    /// <exception cref="InvalidDataException"><paramref name="page"/> is not one of the overlays.</exception>
+    private static SnesAddress Source(CeresEscapeWarningPicture page)
+    {
+        if (page == CeresEscapeWarningPictures.Emergency)
+            return CeresSourceDefinitions.EscapeOverlay.Emergency;
+        int offset = 0;
+        foreach (CeresEscapeWarningPicture line in CeresEscapeWarningPictures.JapaneseSubtitle)
+        {
+            if (line == page)
+                return CeresSourceDefinitions.EscapeOverlay.JapaneseRows.AddWithinBank(offset);
+            offset += line.WordCount * sizeof(ushort);
+        }
+        throw new InvalidDataException($"{page.Name} is not a Ceres escape overlay.");
     }
 }

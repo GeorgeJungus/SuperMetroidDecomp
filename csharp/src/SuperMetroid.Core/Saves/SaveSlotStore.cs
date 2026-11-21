@@ -3,168 +3,167 @@ using SuperMetroid.Core.Map;
 namespace SuperMetroid.Core.Saves;
 
 /// <summary>
-/// The session's battery-backed saves as owned state (#1322): three slots (null is empty or invalid), the menu's
-/// selected slot and game completion. Gameplay, menus, checkpoints and JSON read and write it directly; SRAM is only
-/// <see cref="SaveRamCodec"/>'s import and export format.
+/// The session's saves as owned state (#1322): the three slots A, B and C (an absent save is an empty or invalid slot),
+/// the menu's selected slot and the save file's history of the game as a whole (<see cref="SaveFileHistory"/>).
+/// Gameplay, menus, checkpoints and JSON read and write it directly by <see cref="SaveSlot"/>; a slot's number and the
+/// raw save image are only the save files' formats (#2083, #2140).
 /// </summary>
 public sealed class SaveSlotStore
 {
-    /// <summary>The retail format's fixed number of save slots.</summary>
-    public const int SlotCount = SaveRamLayout.SlotCount;
-
-    /// <summary>Each slot's decoded record; null is an empty or invalid slot.</summary>
-    internal readonly SuperMetroidSaveSlot?[] slots = new SuperMetroidSaveSlot?[SlotCount];
+    /// <summary>Each saved slot's decoded record; a slot with no entry is empty or invalid.</summary>
+    private readonly Dictionary<SaveSlot, SuperMetroidSaveSlot> slots = [];
 
     /// <summary>The file-select menu's persistent selection.</summary>
-    private int selectedSlot;
-
-    /// <summary>
-    /// The marker comparison's carry for the marker field of the SRAM image this store was decoded from, which depends
-    /// on its raw words; null once the marker is rewritten, or when the store was never decoded. Saving, copying or
-    /// clearing a slot leaves the field, as SRAM does.
-    /// </summary>
-    private bool? decodedMarkerCarry;
+    private SaveSlot selectedSlot;
 
     /// <summary>Installed stock map rules that pack and unpack explored maps; the host binds them with its artwork.</summary>
-    [NonSerialized] private IAreaMapSource? mapPresentation;
+    private IAreaMapSource maps;
 
-    /// <summary>Creates an empty store: no saved slot, slot A selected, the game not completed.</summary>
-    /// <param name="mapPresentation">Installed stock map rules; saving a slot requires them.</param>
-    public SaveSlotStore(IAreaMapSource? mapPresentation = null) => this.mapPresentation = mapPresentation;
+    /// <summary>Creates an empty store: no saved slot, slot A selected, no history.</summary>
+    /// <param name="maps">Installed stock map rules, which decide what a saved slot keeps of the explored maps.</param>
+    public SaveSlotStore(IAreaMapSource maps) => this.maps = Ensure.NotNull(maps);
 
-    /// <summary>The store <see cref="SaveRamCodec.Decode"/> produces from an SRAM image.</summary>
-    [IndependentFlag("Game completion, the corrupt marker and the marker carry are separate facts decoded from save RAM.")]
-    internal static SaveSlotStore Decoded(SuperMetroidSaveSlot?[] slots, int selectedSlot, bool gameCompleted,
-        bool corruptMarkerWritten, bool markerCarry, IAreaMapSource maps)
+    /// <summary>A store imported from a save file a host decoded: its slots, the menu's selection and the file's history.</summary>
+    /// <param name="saved">The slots holding a save, each in the slot it names; a slot not among them is empty or invalid.</param>
+    /// <param name="selectedSlot">The menu's selected slot.</param>
+    /// <param name="history">The save file's history of the game as a whole.</param>
+    /// <param name="maps">Installed stock map rules that saving a slot requires.</param>
+    /// <exception cref="ArgumentException">Two saves name the same slot.</exception>
+    public static SaveSlotStore Imported(IEnumerable<SuperMetroidSaveSlot> saved, SaveSlot selectedSlot, SaveFileHistory history,
+        IAreaMapSource maps)
     {
-        Ensure.LengthEqual(slots, SlotCount);
+        Ensure.NotNull(saved);
+        RequireSlot(selectedSlot);
         var store = new SaveSlotStore(maps)
         {
             selectedSlot = selectedSlot,
-            HasCompletedGame = gameCompleted,
-            CorruptMarkerWritten = corruptMarkerWritten,
-            decodedMarkerCarry = markerCarry,
+            History = RequireHistory(history),
         };
-        slots.CopyTo(store.slots, 0);
+        foreach (SuperMetroidSaveSlot save in saved)
+        {
+            RequireSlot(Ensure.NotNull(save).Slot);
+            if (!store.slots.TryAdd(save.Slot, save))
+                throw new ArgumentException($"Two imported saves name slot {save.Slot}.", nameof(saved));
+        }
         return store;
     }
 
-    /// <summary>Whether the marker field holds the corrupt-SRAM signature boot writes when every slot is invalid.</summary>
-    internal bool CorruptMarkerWritten { get; private set; }
+    /// <summary>The save file's history of the game as a whole: a completed game, a power-on that found no valid save, or neither.</summary>
+    public SaveFileHistory History { get; private set; }
 
-    /// <summary>Installs map rules after a host binds artwork, or after restoring a store that did not serialize them.</summary>
-    internal void BindMapPresentation(IAreaMapSource? maps) => mapPresentation = maps;
+    /// <summary>Installs map rules when the host binds artwork.</summary>
+    internal void BindMaps(IAreaMapSource maps) => this.maps = Ensure.NotNull(maps);
 
     /// <summary>A detached copy of the save in <paramref name="slot"/>, or null when it is empty or invalid.</summary>
-    public SuperMetroidSaveSlot? ReadSlot(int slot)
+    public SuperMetroidSaveSlot? ReadSlot(SaveSlot slot)
     {
-        SaveRamCodec.ValidateSlot(slot);
-        return slots[slot] is { } saved ? Detached(saved, slot) : null;
+        RequireSlot(slot);
+        return slots.TryGetValue(slot, out SuperMetroidSaveSlot? saved) ? Detached(saved, slot) : null;
     }
 
     /// <summary>
-    /// Ports <c>SaveToSRAM</c>: stores the slot the cartridge would read back, so fields SRAM does not keep (explored
-    /// bytes no stock tile occupies, Boolean words other than 0 and 1) read back as SRAM would return them.
+    /// A detached copy of the save in <paramref name="slot"/>, which the running game was chosen from or has just written
+    /// (#2554): the file select's existing save, the copy it made, or the save a continue resumes.
     /// </summary>
-    public void SaveSlot(int slot, SuperMetroidSaveSnapshot snapshot)
+    /// <param name="slot">A slot holding a valid save.</param>
+    /// <exception cref="InvalidDataException">The slot holds no valid save.</exception>
+    public SuperMetroidSaveSlot ReadSavedSlot(SaveSlot slot)
     {
-        SaveRamCodec.ValidateSlot(slot);
-        slots[slot] = SaveRamCodec.DecodePayload(SaveRamCodec.EncodePayload(snapshot, mapPresentation), slot, mapPresentation);
+        RequireSlot(slot);
+        return slots.TryGetValue(slot, out SuperMetroidSaveSlot? saved) ? Detached(saved, slot)
+            : throw new InvalidDataException($"Save slot {slot} holds no valid save.");
     }
 
-    /// <summary>File-copy menu index 13 at <c>$81:9A2C</c>: the destination receives the source's save.</summary>
-    public void CopySlot(int sourceSlot, int destinationSlot)
+    /// <summary>
+    /// Saves a slot: stores the slot as the game would read it back, so what a save does not keep (exploration
+    /// of map runs no stock cell occupies, Ceres's exploration) is gone when the slot is read back.
+    /// </summary>
+    public void SaveSlot(SaveSlot slot, SuperMetroidSaveSnapshot snapshot)
     {
-        SaveRamCodec.ValidateSlot(sourceSlot);
-        SaveRamCodec.ValidateSlot(destinationSlot);
+        RequireSlot(slot);
+        slots[slot] = SaveSlotRetention.Retain(snapshot, slot, maps);
+    }
+
+    /// <summary>Copies a save as the file-select menu's data copy does: the destination receives the source's save.</summary>
+    public void CopySlot(SaveSlot sourceSlot, SaveSlot destinationSlot)
+    {
+        RequireSlot(sourceSlot);
+        RequireSlot(destinationSlot);
         if (sourceSlot == destinationSlot)
-            throw new ArgumentException("File copy requires two different SRAM slots.");
-        SuperMetroidSaveSlot source = slots[sourceSlot] ??
+            throw new ArgumentException("File copy requires two different save slots.");
+        if (!slots.TryGetValue(sourceSlot, out SuperMetroidSaveSlot? source))
             throw new InvalidOperationException($"Cannot copy empty save slot {sourceSlot}.");
         slots[destinationSlot] = Detached(source, destinationSlot);
     }
 
-    /// <summary>File-clear menu index 25 at <c>$81:9C9E</c>: the slot becomes empty.</summary>
-    public void ClearSlot(int slot)
+    /// <summary>Clears a save as the file-select menu's data clear does: the slot becomes empty.</summary>
+    public void ClearSlot(SaveSlot slot)
     {
-        SaveRamCodec.ValidateSlot(slot);
-        slots[slot] = null;
+        RequireSlot(slot);
+        slots.Remove(slot);
     }
 
     /// <summary>Stores the menu's selected slot.</summary>
-    public void SelectSlot(int slot)
+    public void SelectSlot(SaveSlot slot)
     {
-        SaveRamCodec.ValidateSlot(slot);
+        RequireSlot(slot);
         selectedSlot = slot;
     }
 
     /// <summary>The menu's selected slot.</summary>
-    public int ReadSelectedSlot() => selectedSlot;
+    public SaveSlot ReadSelectedSlot() => selectedSlot;
 
-    /// <summary>True for the completed-game signature.</summary>
-    public bool HasCompletedGame { get; private set; }
+    /// <summary>Whether the save file's history holds a completed game, which unlocks the completion demo set.</summary>
+    private bool HasCompletedGame => History == SaveFileHistory.GameCompleted;
 
-    /// <summary>Sets or clears the completed-game signature.</summary>
-    public void SetGameCompleted(bool completed)
-    {
-        HasCompletedGame = completed;
-        CorruptMarkerWritten = false;
-        MarkerRewritten();
-    }
+    /// <summary>The ending completes the game; the save file's history keeps it until a power-on finds no valid save.</summary>
+    public void CompleteGame() => History = SaveFileHistory.GameCompleted;
 
-    /// <summary>
-    /// The carry <c>DetermineNumberOfDemoSets</c> ($80:8261) returns at boot: set when no slot is valid, otherwise the
-    /// marker comparison's carry. Until the marker is rewritten, a store decoded from SRAM compares that image's raw
-    /// marker words; otherwise the marker the codec would encode.
-    /// </summary>
-    public bool DetermineBootMainLoopCarry()
-    {
-        if (!AnySlotValid)
-            return true;
-        if (decodedMarkerCarry is { } decoded)
-            return decoded;
-        ReadOnlySpan<byte> marker = HasCompletedGame ? SaveRamLayout.CompletionMarker
-            : CorruptMarkerWritten ? SaveRamLayout.CorruptSramMarker
-            : new byte[SaveRamLayout.CompletionMarker.Length];
-        return SaveRamCodec.MarkerCarry(marker);
-    }
+    /// <summary>Restores the history a save file kept, as its host reads it back.</summary>
+    /// <param name="history">The save file's history of the game as a whole.</param>
+    public void RestoreHistory(SaveFileHistory history) => History = RequireHistory(history);
 
     /// <summary>
-    /// Boot's <c>DetermineNumberOfDemoSets</c> ($80:8261), called once from $80:8564. When all three slots are invalid
-    /// it overwrites the completion marker with <see cref="SaveRamLayout.CorruptSramMarker"/> ($80:8283-8290) and
-    /// enables three demo sets; otherwise the completion signature enables the fourth. The cartridge never re-evaluates
-    /// the count before reset.
+    /// The frame this save file adds at power-on to every earthquake rumble's delay, which
+    /// <see cref="PowerOnEarthquakeSoundDelay"/> derives from whether a slot is valid and from the file's history.
     /// </summary>
-    /// <returns>The attract-demo set count fixed for the session.</returns>
-    public int DetermineNumberOfDemoSets()
+    public PowerOnEarthquakeSoundDelay EarthquakeSoundDelayAtPowerOn() => PowerOnEarthquakeSoundDelay.FoundAtPowerOn(
+        AnySlotValid, historyKept: History != SaveFileHistory.None);
+
+    /// <summary>
+    /// Decides at boot, once, whether the title's attract demos include the completion set. When every save slot is
+    /// invalid the file's history becomes a power-on that found no valid save, replacing a completed game, and the
+    /// completion set stays out; otherwise a completed game unlocks it. The game never decides again before reset.
+    /// </summary>
+    /// <returns>Whether the completion demo set plays for the session.</returns>
+    public bool DetermineCompletionDemoSetUnlocked()
     {
         if (!AnySlotValid)
         {
-            HasCompletedGame = false;
-            CorruptMarkerWritten = true;
-            MarkerRewritten();
-            return DemoSetUnlockRomData.DefaultSetCount;
+            History = SaveFileHistory.PowerOnFoundNoValidSave;
+            return false;
         }
-        return HasCompletedGame ? DemoSetUnlockRomData.SetCount : DemoSetUnlockRomData.DefaultSetCount;
+        return HasCompletedGame;
+    }
+    /// <summary>Rejects a value that names none of the slots A, B and C.</summary>
+    private static void RequireSlot(SaveSlot slot)
+    {
+        if (!Enum.IsDefined(slot))
+            throw new ArgumentOutOfRangeException(nameof(slot), slot, "Save slot must be A, B, or C.");
     }
 
     /// <summary>Whether any slot holds a save.</summary>
-    private bool AnySlotValid => slots.Any(slot => slot is not null);
+    private bool AnySlotValid => slots.Count > 0;
 
-    /// <summary>The marker field no longer holds the decoded image's words.</summary>
-    private void MarkerRewritten() => decodedMarkerCarry = null;
+    /// <summary>Rejects a value that names no save-file history.</summary>
+    private static SaveFileHistory RequireHistory(SaveFileHistory history) => Enum.IsDefined(history)
+        ? history
+        : throw new ArgumentOutOfRangeException(nameof(history), history, "Undefined save-file history.");
 
     /// <summary>A copy of <paramref name="saved"/> as slot <paramref name="slot"/>, sharing no array with it.</summary>
-    private static SuperMetroidSaveSlot Detached(SuperMetroidSaveSlot saved, int slot) => saved with
+    private static SuperMetroidSaveSlot Detached(SuperMetroidSaveSlot saved, SaveSlot slot) => saved with
     {
         Slot = slot,
-        EventBytes = saved.EventBytes.ToArray(),
-        BossBytes = saved.BossBytes.ToArray(),
-        RoomChozoBytes = saved.RoomChozoBytes.ToArray(),
-        CollectedItemBytes = saved.CollectedItemBytes.ToArray(),
-        OpenedDoorBytes = saved.OpenedDoorBytes.ToArray(),
-        UsedSaveStationBytes = saved.UsedSaveStationBytes.ToArray(),
-        MapStationBytes = saved.MapStationBytes.ToArray(),
-        ExploredMapBytes = saved.ExploredMapBytes.ToArray(),
+        Progression = saved.Progression.Copy(),
     };
 }

@@ -1,5 +1,5 @@
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
@@ -16,26 +16,26 @@ internal static class EnemyInstructionRunner
 {
     /// <summary>Processes the slot's instruction list for one frame.</summary>
     internal static void Process(object?[] arguments) =>
-        EnemyInstructionInterpreter.ProcessInstructions(
-            arguments[0] as RoomEnemySlot ?? throw new ArgumentException("Element 0 must be the enemy slot.", nameof(arguments)),
-            Optional<SamusState>(arguments, 1),
-            Optional<RoomLevelData>(arguments, 2),
+        EnemyAnimationPlayer.AdvanceAnimation(
+            arguments[0] as RoomEnemyPlace ?? throw new ArgumentException("Element 0 must be the enemy slot.", nameof(arguments)),
+            Optional<SamusState>(arguments, 1) ?? RoomEnemyFrameFixtures.StandaloneSamus(),
+            Optional<RoomLevelData>(arguments, 2) ?? RoomEnemyFrameFixtures.OpenRoom(new(64, 64)),
             Value<Position16<RoomPixels>>(arguments, 3),
-            Value<SnesButton>(arguments, 4));
+            Value<GameplayAction>(arguments, 4));
 
     /// <summary>
-    /// Processes <paramref name="slot"/>'s animation for <paramref name="updates"/> updates with no Samus, level, camera or
+    /// Processes <paramref name="place"/>'s animation for <paramref name="updates"/> updates with no Samus, level, camera or
     /// input, and lists each newly shown frame as <c>update:spritemap</c> (hexadecimal), comma-separated.
     /// </summary>
-    internal static string ShownFrames(RoomEnemySlot slot, int updates)
+    internal static string ShownFrames(RoomEnemyPlace place, int updates)
     {
-        object?[] arguments = [slot, null, null, Position16<RoomPixels>.Zero, SnesButton.None];
+        object?[] arguments = [place, null, null, Position16<RoomPixels>.Zero, default(GameplayAction)];
         var shown = new List<string>();
         for (int update = 0; update < updates; update++)
         {
             Process(arguments);
-            if (slot.ExtraProperties.HasAny(EnemyExtraProperties.NewInstructionFrame))
-                shown.Add($"{update}:{slot.SpritemapPointer:X4}");
+            if (place.AnimationClock.ShowsNewFrame)
+                shown.Add($"{update}:{place.SpritemapPointer:X4}");
         }
         return string.Join(",", shown);
     }
@@ -61,27 +61,58 @@ internal static class EnemyInstructionRunner
     }
 
     /// <summary>
-    /// The <see cref="ShownFrames"/> listing of one pass through <paramref name="program"/>, a loop of shows that ends by
-    /// going back to its start, followed by its first frame again; the generated ROM oracle ties the program itself to
-    /// the cartridge, so this states only how the runtime must execute it.
+    /// The frames a looping segment's animation shows (#1600): one pass over <paramref name="segment"/>'s frames, then
+    /// the first of the next pass.
     /// </summary>
-    internal static string ExpectedLoop<TProgram, TFrame, TCue>(AnimationProgramSet<TProgram, TFrame, TCue> programs,
-        TProgram program, Func<TFrame, ushort> spritemap)
-        where TProgram : struct, Enum
+    internal static string ExpectedLoop<TSegment, TFrame, TEvent>(AnimationSegments<TSegment, TFrame, TEvent> segments,
+        TSegment segment, Func<TFrame, ushort> spritemap)
+        where TSegment : struct, Enum
         where TFrame : struct
-        where TCue : notnull
+        where TEvent : notnull
     {
-        var shows = programs.Steps(program).OfType<AnimationProgramStep<TProgram, TFrame, TCue>.ShowStep>().ToArray();
-        return ExpectedFrames([.. shows.Select(step => spritemap(step.Frame)), spritemap(shows[0].Frame)],
-            [.. shows.Select(step => step.Duration), shows[0].Duration]);
+        var frames = segments.Beats(segment).OfType<AnimationBeat<TFrame, TEvent>.Frame>().ToArray();
+        return ExpectedFrames([.. frames.Select(frame => spritemap(frame.Shown)), spritemap(frames[0].Shown)],
+            [.. frames.Select(frame => frame.Duration), frames[0].Duration]);
     }
 
-    /// <summary>The update count <see cref="ExpectedLoop"/> covers: one pass plus the first update of the next.</summary>
-    internal static int LoopUpdates<TProgram, TFrame, TCue>(AnimationProgramSet<TProgram, TFrame, TCue> programs, TProgram program)
-        where TProgram : struct, Enum
+    /// <summary>The update count the typed <see cref="ExpectedLoop{TSegment, TFrame, TEvent}(AnimationSegments{TSegment, TFrame, TEvent}, TSegment, Func{TFrame, ushort})"/> covers: one pass plus the first update of the next.</summary>
+    internal static int LoopUpdates<TSegment, TFrame, TEvent>(AnimationSegments<TSegment, TFrame, TEvent> segments, TSegment segment)
+        where TSegment : struct, Enum
         where TFrame : struct
-        where TCue : notnull =>
-        programs.Steps(program).OfType<AnimationProgramStep<TProgram, TFrame, TCue>.ShowStep>().Sum(step => step.Duration) + 1;
+        where TEvent : notnull =>
+        segments.Beats(segment).OfType<AnimationBeat<TFrame, TEvent>.Frame>().Sum(frame => frame.Duration) + 1;
+
+    /// <summary>
+    /// The frames a looping animation shows (#2337): one pass over its phases, each played as many times as it plays, then
+    /// the first frame of the next pass.
+    /// </summary>
+    internal static string ExpectedAnimationLoop<TSegment, TFrame, TEvent>(AnimationSegments<TSegment, TFrame, TEvent> segments,
+        Animation<TSegment> animation, Func<TFrame, ushort> spritemap)
+        where TSegment : struct, Enum
+        where TFrame : struct
+        where TEvent : notnull
+    {
+        AnimationBeat<TFrame, TEvent>.Frame[] frames = PassFrames(segments, animation);
+        return ExpectedFrames([.. frames.Select(frame => spritemap(frame.Shown)), spritemap(frames[0].Shown)],
+            [.. frames.Select(frame => frame.Duration), frames[0].Duration]);
+    }
+
+    /// <summary>The update count <see cref="ExpectedAnimationLoop"/> covers: one pass plus the first update of the next.</summary>
+    internal static int AnimationLoopUpdates<TSegment, TFrame, TEvent>(AnimationSegments<TSegment, TFrame, TEvent> segments, Animation<TSegment> animation)
+        where TSegment : struct, Enum
+        where TFrame : struct
+        where TEvent : notnull =>
+        PassFrames(segments, animation).Sum(frame => frame.Duration) + 1;
+
+    /// <summary>The timed frames one pass of <paramref name="animation"/> shows, in order, each phase as many times as it plays.</summary>
+    private static AnimationBeat<TFrame, TEvent>.Frame[] PassFrames<TSegment, TFrame, TEvent>(AnimationSegments<TSegment, TFrame, TEvent> segments,
+        Animation<TSegment> animation)
+        where TSegment : struct, Enum
+        where TFrame : struct
+        where TEvent : notnull =>
+        [.. animation.Phases.SelectMany(phase => Enumerable.Repeat(segments.Beats(phase.Segment).Skip(phase.FirstBeat).Take(phase.BeatCount), phase.Plays)
+            .SelectMany(beats => beats))
+            .OfType<AnimationBeat<TFrame, TEvent>.Frame>()];
 
     /// <summary>Accepts a nullable fixture reference at an argument index and reports mismatched runtime types.</summary>
     private static T? Optional<T>(object?[] arguments, int index) where T : class => arguments[index] switch

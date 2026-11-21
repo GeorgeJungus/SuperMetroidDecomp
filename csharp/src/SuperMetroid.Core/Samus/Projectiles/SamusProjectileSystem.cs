@@ -4,7 +4,8 @@ using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.Core.Samus.Grapple;
 using SuperMetroid.Core.Samus.Movement;
-using SuperMetroid.Core.Samus.Palettes;
+using SuperMetroid.Core.Samus.Colours;
+using SuperMetroid.Core.Samus.Artwork;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Samus.Hud;
@@ -14,45 +15,41 @@ using SuperMetroid.Core.Progression;
 namespace SuperMetroid.Core.Samus.Projectiles;
 
 /// <summary>
-/// The five ordinary Samus-projectile slots at WRAM byte indices <c>$00-$08</c>.
+/// Samus's ordinary shots in their places (see <see cref="SamusShotPool"/> for the place order).
 /// </summary>
-/// <remarks>
-/// This class is deliberately a field-for-field translation rather than a desktop particle
-/// effect. Firing comes from bank $90, damage and animation records come from bank $93,
-/// and terrain movement comes from bank $94. Keeping those seams visible makes every value
-/// inspectable in a C# debugger and prevents a convenient host sprite from replacing the
-/// actual cartridge projectile lifecycle.
-///
-/// The implemented producer covers ordinary and charged plain power beams. The shared slot
-/// model and bank-$93 interpreter are intentionally general enough for the remaining beam
-/// and missile families, but unsupported producers are rejected before allocating a slot.
-/// </remarks>
+/// <remarks>Firing, damage and animation, and terrain movement each keep their own seam.</remarks>
 [RoomLifetime]
 public sealed class SamusProjectileSystem
 {
-    /// <summary>Tracks held charge, flare components, and charge palette state across room transitions.</summary>
+    /// <summary>Tracks held charge, flare components, and charge glow state across room transitions.</summary>
     internal BeamChargeState Charge { get; }
 
-    /// <summary>Holds the five ordinary projectile slots and eighteen two-sided trail slots.</summary>
-    internal ProjectileSlotTable SlotTable { get; }
+    /// <summary>Holds the five shot places and the shot count.</summary>
+    internal SamusShotPool Pool { get; }
 
     /// <summary>Collects impact-driven earthquake requests from projectile and terrain reactions.</summary>
     internal ProjectileEarthquakes Earthquakes { get; }
 
-    /// <summary>Manages the special beam window that alters projectile handling.</summary>
-    internal ChainsawWindow Chainsaw { get; }
+    /// <summary>The Power Bomb fuse the Chainsaw shot runs over itself.</summary>
+    internal ChainsawFuse Chainsaw { get; }
 
     /// <summary>Queues the sound selected for projectile contact with terrain or enemies.</summary>
     internal ProjectileImpactAudio ImpactAudio { get; }
 
+    /// <summary>
+    /// The update's audio requests the projectiles' firing, combination and impact sounds join as they are made: the
+    /// runtime's, or a cinematic's (#2057).
+    /// </summary>
+    internal GameplaySoundRequests AudioRequests { get; }
+
     /// <summary>Owns the projectile visuals emitted by Shinespark echoes.</summary>
     internal ShinesparkEchoProjectile Shinespark { get; }
 
-    /// <summary>Advances special beam combinations that share ordinary projectile storage.</summary>
+    /// <summary>Starts and runs the special beam attacks, whose particles take Samus's first shot places.</summary>
     internal BeamCombos Combos { get; }
 
-    /// <summary>Interprets bank-$93 projectile records and draws their sprite compositions.</summary>
-    internal ProjectileAnimation Animation { get; }
+    /// <summary>Plays the shots' animations and draws their pictures.</summary>
+    private ProjectileAnimation Animation { get; }
 
     /// <summary>Applies HUD, cooldown, equipment, and charge rules when allocating a shot.</summary>
     internal BeamFiring Firing { get; }
@@ -61,712 +58,447 @@ public sealed class SamusProjectileSystem
     internal ProjectileMotion Motion { get; }
 
     /// <summary>Resolves projectile impact with blocks and breakable terrain.</summary>
-    internal ProjectileTerrainCollision TerrainCollision { get; }
+    private ProjectileTerrainCollision TerrainCollision { get; }
 
-    /// <summary>Routes ordinary shots into enemy collision and damage callbacks.</summary>
+    /// <summary>Routes ordinary shots into enemy collision and damage reactions.</summary>
     internal ProjectileEnemyImpacts EnemyImpacts { get; }
 
-    /// <summary>Allocates and advances the two-sided trail records left by moving projectiles.</summary>
-    internal ProjectileTrails Trails { get; }
+    /// <summary>The trails moving projectiles leave, which run and show until both their sparkles end.</summary>
+    private ProjectileTrails Trails { get; }
 
     /// <summary>
-    /// The installed cartridge bytes the trail, HUD-admission and SpaceTime glitch paths read; null until the host binds
-    /// the installation.
+    /// Whether the posture-transition admission admits weapons for a pose outside its table, which the beam producer and
+    /// the Grapple admission consult.
     /// </summary>
-    [field: NonSerialized]
-    internal SamusOverreadCatalog? Overreads
-    {
-        get;
-        set
-        {
-            field = value;
-            Trails.Overreads = value;
-        }
-    }
+    internal PostureAdmissionBeyondTransitions<SamusPoseId> PostureAdmission { get; }
 
-    /// <summary>Creates one room's five projectile slots, eighteen trail slots and the owners that run them.</summary>
-    /// <param name="charge">The held beam charge, flare and charge palette, which outlive each room's projectiles.</param>
-    /// <param name="residue">The words the previous room's projectile slots leave behind.</param>
-    internal SamusProjectileSystem(BeamChargeState charge, SamusProjectileResidue residue)
+    /// <summary>The angles a Shinespark crash finishing in a drained pose releases its echoes into these places at.</summary>
+    internal DrainedCrashEchoDepartures<SamusPoseId, ShinesparkDepartureAngles> DrainedCrashDepartures { get; }
+
+    /// <summary>Creates one room's five projectile places, its trails and the owners that run them.</summary>
+    /// <param name="audioRequests">The update's audio requests the projectiles' sounds join.</param>
+    /// <param name="charge">The held beam charge, flare and charge glow, which outlive each room's projectiles.</param>
+    /// <param name="samusOverreads">The installed services reproducing Samus's glitch reads; the projectiles consult their own group of them.</param>
+    /// <param name="leftBeamStart">
+    /// What each of the room's shot places keeps for its next projectile's horizontal fraction of a pixel, created by the
+    /// room's builder with the room's shot pool.
+    /// </param>
+    /// <param name="shotCount">How many shots Samus has out as firing counts them, created by the room's builder with the room's shot pool.</param>
+    /// <param name="artwork">The Samus artwork whose projectile frames the shots draw, rebound with the host's artwork.</param>
+    /// <param name="earthquake">The room's earthquake, which a Super Missile's impact starts, composed with the room's enemies.</param>
+    internal SamusProjectileSystem(GameplaySoundRequests audioRequests, BeamChargeState charge, SamusOverreadServices samusOverreads,
+        LeftBeamStartFromLastShot leftBeamStart, SamusShotCount shotCount, SamusArtworkBinding artwork, RoomEarthquake earthquake)
     {
+        AudioRequests = Ensure.NotNull(audioRequests);
+        SamusProjectileOverreads overreads = Ensure.NotNull(samusOverreads).Projectiles;
         Charge = Ensure.NotNull(charge);
-        SlotTable = new ProjectileSlotTable();
-        Earthquakes = new ProjectileEarthquakes();
-        ImpactAudio = new ProjectileImpactAudio();
-        Animation = new ProjectileAnimation(Charge, SlotTable);
-        TerrainCollision = new ProjectileTerrainCollision(Animation, Earthquakes, ImpactAudio);
-        EnemyImpacts = new ProjectileEnemyImpacts(Animation, Earthquakes, SlotTable, TerrainCollision);
-        Trails = new ProjectileTrails(SlotTable);
-        Chainsaw = new ChainsawWindow(Animation);
-        Shinespark = new ShinesparkEchoProjectile(Animation, SlotTable);
-        Combos = new BeamCombos(Animation, Charge, SlotTable, Trails);
-        Firing = new BeamFiring(Animation, Charge, Combos, SlotTable, TerrainCollision);
-        Motion = new ProjectileMotion(Animation, SlotTable, TerrainCollision, Trails);
-        Ensure.NotNull(residue).ApplyTo(SlotTable.Slots);
+        PostureAdmission = overreads.PostureAdmission;
+        DrainedCrashDepartures = overreads.DrainedCrashDepartures;
+        Pool = new SamusShotPool(leftBeamStart, shotCount);
+        Earthquakes = new ProjectileEarthquakes(earthquake);
+        ImpactAudio = new ProjectileImpactAudio(AudioRequests);
+        Animation = new ProjectileAnimation(Charge, Pool, Ensure.NotNull(artwork));
+        TerrainCollision = new ProjectileTerrainCollision(Animation, Earthquakes, ImpactAudio, samusOverreads.StraddledTerrain);
+        EnemyImpacts = new ProjectileEnemyImpacts(Animation, Earthquakes, Pool, TerrainCollision, overreads.UnauthoredBeamFiring);
+        Trails = new ProjectileTrails();
+        Chainsaw = new ChainsawFuse(Animation, overreads.ChainsawFuseShift);
+        Shinespark = new ShinesparkEchoProjectile(Animation, Pool);
+        Combos = new BeamCombos(Animation, Charge, Pool, Trails, overreads.SpaceTimeOverwrite);
+        Firing = new BeamFiring(Charge, Combos, Pool, TerrainCollision, overreads.UnauthoredBeamFiring);
+        Motion = new ProjectileMotion(Animation, Pool, TerrainCollision, Trails);
     }
-    /// <summary>Native ordinary-projectile capacity; bombs occupy the other five slots.</summary>
-    public const int SlotCount = 5;
 
     /// <summary>
-    /// WRAM allocates byte indices <c>$00-$22</c>, inclusive, for projectile trails.
-    /// Because every parallel array is word-indexed, that is eighteen independent slots.
+    /// Starts each shot place keeping the horizontal fraction of a pixel the room this one replaces left
+    /// (<see cref="RoomHandOver"/>, <see cref="LeftBeamStartFromLastShot"/>), before any shot is fired.
     /// </summary>
-    public const int TrailSlotCount = 18;
-
-    /// <summary>The slots in native low-to-high byte-index order: $00, $02, ... $08.</summary>
-    public IReadOnlyList<SamusProjectileSlot> Slots => SlotTable.Slots;
-
-    /// <summary>The most recent `$91:D743` charged-shot palette sub-handler result.</summary>
-    public SamusBeamChargePaletteStepResult LastBeamChargePaletteStep
-    {
-        get => Charge.LastBeamChargePaletteStep;
-        private set => Charge.LastBeamChargePaletteStep = value;
-    }
-
-    /// <summary>Nested `$91:D83F` result when inactive charging falls through to visor handling.</summary>
-    public SamusVisorPaletteStepResult LastVisorPaletteStep
-    {
-        get => Charge.LastVisorPaletteStep;
-        private set => Charge.LastVisorPaletteStep = value;
-    }
-
-    /// <summary>The last alpha-pass result, retained for debugger watches and verification.</summary>
-    public SamusProjectileFrameResult LastFrameResult { get; private set; }
+    internal void TakeOverFrom(RoomHandOver handOver) => Pool.LeftBeamStart.TakeOverFrom(handOver);
 
     /// <summary>
-    /// Executes the palette half of <c>Update_Beam_Tiles_and_Palette</c> at $90:AC8D for the equipped beam: sixteen
-    /// words into sprite palette six, CGRAM colors $E0-$EF. Its characters are not copied: the projectile OBJ
-    /// pages bind the equipped beam's characters (<see cref="SuperMetroid.Core.Samus.Artwork.ProjectileObjectPages"/>).
+    /// Leaves for the room that replaces this one the horizontal fraction of a pixel each shot place keeps as the room's
+    /// load clears Samus's shots (<see cref="RoomHandOver"/>, <see cref="LeftBeamStartFromLastShot"/>).
     /// </summary>
-    public static void LoadBeamPalette(
-        IPaletteColors cgram,
-        SuperMetroid.Core.Progression.SamusBeamFlags equippedBeams,
-        SuperMetroid.Core.Samus.Artwork.BeamPaletteCatalog? palettes)
-    {
-        Ensure.NotNull(cgram);
-        LoadSelectedBeamPalette(cgram, SelectedCombination(equippedBeams), palettes);
-    }
+    internal void HandOverTo(RoomHandOver handOver) =>
+        Pool.LeftBeamStart.HandOverTo(handOver, [.. Pool.Shots.Select(shot => shot.IsOccupied ? shot.Position.X.FractionOfPixel : (PixelFraction?)null)]);
+
+    /// <summary>How many places Samus's shot pool has: how many ordinary shots she can have out at once; bombs have their own places.</summary>
+    public const int PlaceCount = 5;
+
+    /// <summary>Each shot place's projectile, in place order: the live one, or the last one that ended there.</summary>
+    public IReadOnlyList<SamusProjectile> Shots => Pool.Shots;
 
     /// <summary>
-    /// $90:AC8D/$90:ACCD index their tables by the equipped-beam word's low twelve bits; an
-    /// index above $F (unknown bits 4-11 set) selects no beam combination.
+    /// Shows the equipped beams' colours: the beams show the shade of the combination they select (#1512). No pictures
+    /// change: each projectile shows the sheet of the beams it is pictured with (#1586), and the installed sheets are
+    /// pre-coloured in every combination's shade.
     /// </summary>
-    private static SamusBeamCombination SelectedCombination(SuperMetroid.Core.Progression.SamusBeamFlags equippedBeams) =>
-        new SamusBeamLoadoutWord(equippedBeams).Combination ?? throw new ArgumentOutOfRangeException(
-            nameof(equippedBeams), equippedBeams, "Equipped-beam index is outside the beam-combination tables.");
+    public static void ShowBeamShade(SamusColours colours, SuperMetroid.Core.Progression.SamusBeamFlags equippedBeams) =>
+        ShowBeamShade(colours, SamusBeamCombinations.Of(equippedBeams));
 
-    /// <summary>Loads a selected beam's final CGRAM palette from installed art or the special beam definitions.</summary>
-    private static void LoadSelectedBeamPalette(IPaletteColors cgram,
-        SamusBeamCombination selection, SuperMetroid.Core.Samus.Artwork.BeamPaletteCatalog? palettes)
-    {
-        switch (selection)
-        {
-            case ChainsawBeamGraphicsDefinitions.Selection:
-                LoadChainsawPalette(cgram);
-                break;
-            case SpacetimeBeamGraphicsDefinitions.Selection:
-                SpacetimeBeamGraphicsDefinitions.LoadPalette(cgram);
-                break;
-            case SamusBeamCombination.Power or SamusBeamCombination.Wave or SamusBeamCombination.Ice or
-                SamusBeamCombination.IceWave or SamusBeamCombination.Spazer or SamusBeamCombination.SpazerWave or
-                SamusBeamCombination.SpazerIce or SamusBeamCombination.SpazerIceWave or SamusBeamCombination.Plasma or
-                SamusBeamCombination.PlasmaWave or SamusBeamCombination.PlasmaIce or SamusBeamCombination.PlasmaIceWave:
-                (palettes ?? throw new InvalidOperationException("Beam palette requires installed artwork.")).LoadTo(cgram, selection);
-                break;
-            case SamusBeamCombination.SpazerPlasma or SamusBeamCombination.SpazerPlasmaIceWave:
-                throw new ArgumentOutOfRangeException(nameof(selection), selection, "Beam combination has no translated palette.");
-            default:
-                throw new ArgumentOutOfRangeException(nameof(selection), selection, "Undefined beam combination.");
-        }
-    }
-
-    /// <summary>Writes the glitched Chainsaw beam palette's sixteen colours into the beam palette.</summary>
-    private static void LoadChainsawPalette(IPaletteColors cgram)
-    {
-        var beam = new SamusPalettes(cgram).Beam;
-        for (int color = 0; color < ChainsawBeamGraphicsDefinitions.Palette.Count; color++)
-            beam.Write(color, ChainsawBeamGraphicsDefinitions.Palette[color]);
-    }
     /// <summary>
-    /// Runs <c>HandleBeamChargePalettes</c> at <c>$91:D743-$D7D4</c> against the
-    /// modeled Samus CGRAM palette.
+    /// Shows a beam combination's shade as the beams' colours: a combination's, the glitched Chainsaw beam's, which
+    /// is Plasma and Wave's (#1736), or the Spacetime beam's (#1512).
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The combination has no shade the game can show.</exception>
+    private static void ShowBeamShade(SamusColours colours, SamusBeamCombination selection)
+    {
+        Ensure.NotNull(colours);
+        if (!SamusBeamGraphicsDefinitions.ShownShades.ContainsKey(selection))
+            throw new ArgumentOutOfRangeException(nameof(selection), selection, "Beam combination has no beam shade.");
+        colours.ShowBeams(SamusShades.Beam(selection));
+    }
+
+    /// <summary>
+    /// Runs the beam charge colours on
+    /// Samus's suit shade.
     /// </summary>
     /// <remarks>
-    /// This belongs to the Samus palette handler, not charge-flare drawing. On hardware the
-    /// main thread edits palette-buffer colors 192-207 and a later NMI uploads them. The
-    /// software PPU exposes CGRAM directly, so the same words are written at this phase.
-    /// The runtime executes special Speed Booster/Screw/Shinespark/Crystal Flash/X-ray
-    /// handlers afterward unless glow expiry returns the normal-suit restoration action.
-    /// That action models carry set at `$91:D70B`, bypassing special handlers for one frame.
+    /// This belongs to Samus's suit colouring, not charge-flare drawing: the charge colours are written at this phase of
+    /// the update, and the next displayed frame shows them.
+    /// The runtime shows the special Speed Booster, Screw Attack, Shinespark, Crystal Flash and X-ray colouring afterward,
+    /// except on the update the glow ends and restores the suit: that update shows no special colouring.
     /// </remarks>
-    public SamusBeamChargePaletteStepResult UpdateBeamChargePalette(
-        IPaletteColors cgram,
+    /// <param name="colours">Samus's shown colours.</param>
+    /// <param name="samus">Samus.</param>
+    /// <param name="roomVisorAnimation">Whether the room animates Samus's visor (<see cref="RoomFxOverlayState.VisorAnimation"/>).</param>
+    /// <returns>
+    /// Whether a charged shot's glow ended this update and restored the suit's shade, which keeps Samus's special
+    /// colourings from running this update.
+    /// </returns>
+    public bool UpdateBeamChargeGlow(
+        SamusColours colours,
         SamusState samus,
-        LayerBlendingConfiguration layerBlendingDefaultConfig =
-            LayerBlendingConfiguration.NormalGameplay)
+        RoomVisorAnimation roomVisorAnimation)
     {
-        Ensure.NotNull(cgram);
+        Ensure.NotNull(colours);
         Ensure.NotNull(samus);
-        LastVisorPaletteStep = default;
 
-        ushort timerBefore = Charge.ChargedShotGlowTimer.RawValue;
-        if (timerBefore == 0)
+        if (Charge.ChargedShotGlow is not { } glow)
         {
-            // `$91:D748-$D793` admits the continuously cycling charge palette only while
-            // grapple's function pointer is exactly inactive and the flare counter has
-            // reached 60. The 65816 BMI is a signed subtraction test, retained literally
-            // so Hyper's `$8000` sentinel follows cartridge behavior too.
-            bool chargePaletteActive =
+            // The charge glow admits the continuously cycling charge glow only while
+            // grapple is inactive and the charge, a count that never passes its clamp or the Hyper Beam's
+            // flare, has reached a full charge (BeamChargeDefinitions.FullyChargedCounter).
+            bool chargeGlowActive =
                 samus.Grapple.Phase == GrapplePhase.Inactive &&
-                Charge.FlareCounter != 0 &&
-                unchecked((short)(Charge.FlareCounter - 60)) >= 0;
-            if (chargePaletteActive)
+                Charge.HasCharged(BeamChargeDefinitions.FullyChargedCounter);
+            if (chargeGlowActive)
             {
-                bool pseudoScrew = samus.HorizontalSpeed.ContactDamageIndex == SamusContactDamageIndex.PseudoScrew;
-                ushort suitOffset = ProjectileAnimation.GetSuitPaletteOffset(samus.EquippedItems);
-
-                // The installed path compiles the two pointer levels for bounded native
-                // offsets. Restored non-catalog offsets still execute both indirect reads.
-                bool catalogued = samus.Presentation.ChargeColors is not null &&
-                    (pseudoScrew
-                        ? SamusChargePaletteDefinitions.TryPseudoScrew(
-                            suitOffset, checked((ushort)Charge.SamusChargePaletteIndex), out _)
-                        : SamusChargePaletteDefinitions.TryChargedBeam(
-                            suitOffset, checked((ushort)Charge.SamusChargePaletteIndex), out _));
-                if (!catalogued)
-                    throw new InvalidDataException(
-                        $"Charge palette offset {Charge.SamusChargePaletteIndex} is not compiled.");
-                int paletteIndex = Charge.SamusChargePaletteIndex / 2;
-                (samus.Presentation.ChargeColors ?? throw new InvalidOperationException(
-                    "Charge palette requires installed colors."))
-                    .ApplyCharge(cgram, pseudoScrew, suitOffset / 2, paletteIndex);
-
-                Charge.SamusChargePaletteIndex = Charge.SamusChargePaletteIndex >= 10
-                    ? 0
-                    : unchecked((ushort)(Charge.SamusChargePaletteIndex + 2));
-                LastBeamChargePaletteStep = new(
-                    pseudoScrew
-                        ? SamusBeamChargePaletteAction.PseudoScrewCycle
-                        : SamusBeamChargePaletteAction.ChargeCycle);
-                return LastBeamChargePaletteStep;
+                bool pseudoScrew = samus.HorizontalSpeed.BodyAttack == SamusBodyAttack.PseudoScrew;
+                colours.ShowSuit(Charge.PlayChargePulse(
+                    pseudoScrew ? SamusChargeKind.PseudoScrew : SamusChargeKind.ChargedBeam,
+                    samus.EquippedItems.ShownSuit()));
+                return false;
             }
 
-            // `$91:D7B0` resets the sequence whenever charge is below threshold or grapple
-            // owns its function pointer. This guarantees the next eligible call starts at
-            // palette zero rather than resuming a partially completed cycle.
-            Charge.SamusChargePaletteIndex = 0;
-            LastVisorPaletteStep = samus.VisorPalette.Update(
-                cgram,
-                samus.Xray.SpecialPaletteKind,
-                layerBlendingDefaultConfig);
-            LastBeamChargePaletteStep = new(
-                SamusBeamChargePaletteAction.Inactive);
-            return LastBeamChargePaletteStep;
+            // The charge glow restarts its pulse whenever charge is below threshold or grapple
+            // beam is in use. This guarantees the next eligible update starts at
+            // the pulse's first shade rather than resuming a partially completed pulse.
+            Charge.RestartChargePulse();
+            samus.VisorShades.Update(
+                colours,
+                samus.SpecialColouring.Holder,
+                roomVisorAnimation);
+            return false;
         }
 
-        if (!samus.HyperBeamEnabled)
+        // A charged shot's glow plays its sequence, painting each shade as it shows it: an ordinary shot's flash paints the
+        // yellow glow on each of its updates; the Hyper Beam shot's glow shows each frame for its hold.
+        // On the update after its last shade the glow ends and the suit's own shade returns.
+        PictureShade? shown = glow.PlayUpdate();
+        if (glow.HasEnded)
         {
-            // `$91:D799` decrements before its BEQ. Starting at four therefore produces
-            // white on timers 3, 2, and 1. Timer 1 -> 0 takes carry-set `$D7AE`, causing
-            // outer `$D717` to restore the complete suit palette on the fourth call.
-            Charge.ChargedShotGlowTimer = Charge.ChargedShotGlowTimer.Decrement().Remaining;
-            if (Charge.ChargedShotGlowTimer.IsZero)
-            {
-                ProjectileAnimation.LoadNormalSuitPalette(cgram, samus);
-                LastBeamChargePaletteStep = new(
-                    SamusBeamChargePaletteAction.RestoredNormalSuit);
-                return LastBeamChargePaletteStep;
-            }
-
-            // Native starts at `Palettes_SpriteP4C1 + $1C` and walks backward by words.
-            // That is exactly colors 15..1: transparent color zero is intentionally left
-            // untouched while every visible Samus color becomes yellow `$03FF`.
-            for (int color = 1; color < 16; color++)
-                new SamusPalettes(cgram).Suit.Write(color, new Bgr555(31, 31, 0));
-
-            LastBeamChargePaletteStep = new(
-                SamusBeamChargePaletteAction.OrdinaryWhite);
-            return LastBeamChargePaletteStep;
+            Charge.ChargedShotGlow = null;
+            SamusSuitShade.Show(colours, samus.EquippedItems);
+            return true;
         }
-
-        // Hyper's sign bit selects this branch but is not part of the table index. Odd
-        // values are pure hold calls; even low-five-bit values 20..2 select palette 0..9.
-        // Each selected ROM palette consequently remains visible for exactly two calls.
-        if ((Charge.ChargedShotGlowTimer.RawValue & 1) != 0)
-        {
-            Charge.ChargedShotGlowTimer = Charge.ChargedShotGlowTimer.Decrement().Remaining;
-            LastBeamChargePaletteStep = new(
-                SamusBeamChargePaletteAction.HyperHold);
-            return LastBeamChargePaletteStep;
-        }
-
-        ushort tableOffset = unchecked((ushort)(Charge.ChargedShotGlowTimer.RawValue & 30));
-        if (tableOffset == 0)
-        {
-            // `$91:D7C1` branches before DEC at `$D7CB`. Native explicitly zeroes the
-            // already-`$8000` timer and returns carry so `$D717` performs the suit copy.
-            Charge.ChargedShotGlowTimer = NativeCountdown.Start(0);
-            ProjectileAnimation.LoadNormalSuitPalette(cgram, samus);
-            LastBeamChargePaletteStep = new(
-                SamusBeamChargePaletteAction.RestoredNormalSuit);
-            return LastBeamChargePaletteStep;
-        }
-
-        bool cataloguedHyper = samus.Presentation.ChargeColors is not null &&
-            SamusChargePaletteDefinitions.TryHyperShot(tableOffset, out _);
-        if (!cataloguedHyper)
-            throw new InvalidDataException($"Hyper Beam palette offset {tableOffset} is not compiled.");
-        int hyperPaletteIndex = (20 - tableOffset) / 2;
-        (samus.Presentation.ChargeColors ?? throw new InvalidOperationException(
-            "Hyper Beam palette requires installed colors."))
-            .ApplyHyper(cgram, hyperPaletteIndex);
-        Charge.ChargedShotGlowTimer = Charge.ChargedShotGlowTimer.Decrement().Remaining;
-        LastBeamChargePaletteStep = new(
-            SamusBeamChargePaletteAction.HyperPalette);
-        return LastBeamChargePaletteStep;
+        if (shown is { } shade)
+            colours.ShowSuit(shade);
+        return false;
     }
 
     /// <summary>
-    /// Runs the power-beam HUD producer and then handles all allocated ordinary slots.
+    /// Runs the power-beam HUD producer and then handles every shot: <see cref="FireFromHud"/>, then
+    /// <see cref="HandleShots"/>.
     /// </summary>
-    /// <param name="terrain">SamusTerrain</param>
+    /// <param name="terrain">The room terrain the shots collide with and react to.</param>
     /// <param name="samus">Mutable player owner supplying pose, equipment, charge, and HUD selection.</param>
-    /// <param name="buttons">The controller words Samus's projectile producer reads: held buttons, this frame's new presses, and the previous frame's new presses (#633).</param>
-    /// <param name="layer1">Horizontal and vertical camera origin in whole room pixels, used by projectile offscreen handling.</param>
-    /// <param name="sharedProjectiles">
-    /// Bomb-slot owner carrying shared WRAM cooldown <c>$0CCC</c>. The runtime steps that
+    /// <param name="buttons">The actions Samus's projectile producer reads: held actions, this frame's new presses, and the previous frame's new presses (#633).</param>
+    /// <param name="cameraPosition">Horizontal and vertical camera origin in whole room pixels, used by projectile offscreen handling.</param>
+    /// <param name="samusBombs">
+    /// Samus's bombs, carrying the shared projectile cooldown. The runtime steps that
     /// clock once, immediately before calling this method; this method may replace it after
-    /// a successful shot just as bank $90 does.
+    /// a successful shot just as the game does.
     /// </param>
-    /// <param name="projectileProducerEnabled">Whether to admit the HUD weapon producer; existing ordinary slots still run when this is false, subject to live X-ray freeze.</param>
-    /// <param name="producerSoundSuppressed">Optional captured sound-suppression decision at production; null uses the shared Power Bomb owner's current active state.</param>
-    public SamusProjectileFrameResult StepFrame(SamusTerrain terrain, SamusState samus, ProjectileButtonInput buttons, Position16<RoomPixels> layer1, SamusBombProjectileSystem sharedProjectiles, bool projectileProducerEnabled = true, bool? producerSoundSuppressed = null)
+    /// <param name="progression">The progression a Spacetime shot's overwrite turns on and off.</param>
+    internal void StepFrame(SamusTerrain terrain, SamusState samus, ProjectileButtonInput buttons, Position16<RoomPixels> cameraPosition, SamusBombProjectileSystem samusBombs, SharedGameState progression)
     {
+        FireFromHud(terrain, samus, buttons, samusBombs, projectileProducerEnabled: true);
+        HandleShots(terrain, samus, cameraPosition, samusBombs, progression);
+    }
 
+    /// <summary>
+    /// Runs the power-beam HUD producer, the beam and missile share of Samus's HUD item step, which the game runs before it
+    /// handles any projectile: the producer fires and queues its firing sound as it fires (#1620), so the sound is tested
+    /// against the power bomb as it stood before the update's bombs ran.
+    /// </summary>
+    /// <param name="terrain">The room terrain the shots collide with and react to.</param>
+    /// <param name="samus">Mutable player owner supplying pose, equipment, charge, and HUD selection.</param>
+    /// <param name="buttons">The actions Samus's projectile producer reads: held actions, this frame's new presses, and the previous frame's new presses (#633).</param>
+    /// <param name="samusBombs">Samus's bombs, carrying the shared projectile cooldown, which a successful shot replaces.</param>
+    /// <param name="projectileProducerEnabled">Whether to admit the HUD weapon producer; the shots are handled whether or not it runs.</param>
+    internal void FireFromHud(SamusTerrain terrain, SamusState samus, ProjectileButtonInput buttons, SamusBombProjectileSystem samusBombs, bool projectileProducerEnabled)
+    {
         Ensure.NotNull(terrain.Level);
         Ensure.NotNull(samus);
-        Ensure.NotNull(sharedProjectiles);
+        Ensure.NotNull(samusBombs);
 
-        int? firedSlot = null;
-        SoundEffectId? queuedSound = null;
-        int queuedSoundMaximum = 0;
-        bool soundSuppressedAtProduction = producerSoundSuppressed ?? sharedProjectiles.PowerBombExplosion.IsActive;
+        BeamFiringResult? queuedSound = null;
 
-        // Humanoid projectile dispatch is selected by the live HUD item. Indices zero/three
-        // share `$90:B80D`; index one reaches `$90:BE62`'s missile producer. Ball poses still
-        // dispatch to the companion bomb owner, and the debug grapple route disables this
-        // producer explicitly while it owns Shoot.
-        // $90:DCE0-DCE8 branches straight to Handle_Projectiles for either
-        // forward-facing pose. In particular an elevator may keep accepting physical
-        // controller samples without allowing them to charge or fire a weapon.
-        // Spin, wall-jump, hurt and special entries dispatch HudSelectionHandler_JumpEtc, not
-        // the normal beam producer. With grapple inactive that handler does
-        // nothing: held/released Shoot must leave the charge word untouched.
+        // Her standing form's producer is selected by the live HUD item. The beam and Power Bombs
+        // share the beam producer; Missiles and Super Missiles reach the missile producer. Ball poses still
+        // go to the bombs instead, and while her input is locked no producer runs.
+        // A forward-facing pose fires nothing and goes straight on to the shots already out. In particular an elevator
+        // may keep accepting physical controller samples without allowing them to charge or fire a weapon.
+        // Spin, wall-jump, hurt and special movement use the jumping HUD selection mode, not
+        // the normal beam producer. With grapple inactive that mode does
+        // nothing: held/released Shoot must leave the charge untouched.
         // Existing projectiles still advance below. Pose input can leave spin
-        // first, making the normal producer eligible on the following alpha.
-        SamusHudHandler hudHandler = SamusHudDefinitions.MovementHandler(SamusPoseMetadata.ReadMovementType(samus));
-        bool preservesJumpHandlerCharge = samus.Grapple.Phase == GrapplePhase.Inactive &&
-            hudHandler == SamusHudHandler.Jump;
-        // Turning HUD dispatch waits for an explicit pose-initializer muzzle handoff.
+        // first, making the normal producer eligible on the following input phase.
+        SamusHudSelectionMode hudMode = SamusHudObservations.SelectionMode(SamusPoseMetadata.ReadMovementType(samus));
+        bool preservesJumpCharge = samus.Grapple.Phase == GrapplePhase.Inactive &&
+            hudMode == SamusHudSelectionMode.Jump;
+        // The turning HUD step waits for an explicit pose-setup muzzle handoff.
         // With no handoff it neither increments charge nor releases it on a Shoot edge.
-        bool preservesTurnCharge = hudHandler == SamusHudHandler.Turning &&
-            samus.PoseTransitionShotDirection == 0;
-        // Posture-transition dispatch preserves the carried charge during morph art;
-        // ordinary crouch/stand transitions still run their native beam producer.
-        bool preservesPostureCharge = hudHandler == SamusHudHandler.Transition &&
+        bool preservesTurnCharge = hudMode == SamusHudSelectionMode.Turning &&
+            samus.TransitionShot.Handed is null;
+        // The posture-transition HUD step preserves the carried charge during morph art;
+        // ordinary crouch/stand transitions still run their beam producer.
+        bool preservesPostureCharge = hudMode == SamusHudSelectionMode.Transition &&
             !SamusHudInput.PostureTransitionAdmitsWeapons(samus.Pose,
-                grappleActive: samus.Grapple.Phase != GrapplePhase.Inactive, Overreads);
-        if (projectileProducerEnabled && !preservesJumpHandlerCharge && !preservesTurnCharge && !preservesPostureCharge && !SamusPoseMetadata.IsForwardFacingPose(samus.Pose) &&
+                grappleActive: samus.Grapple.Phase != GrapplePhase.Inactive, PostureAdmission);
+        if (projectileProducerEnabled && !preservesJumpCharge && !preservesTurnCharge && !preservesPostureCharge && !SamusPoseMetadata.IsForwardFacingPose(samus.Pose) &&
             !SamusPoseMetadata.IsStableBallPose(samus.Pose))
         {
-            // $90:DDC8 calls the normal beam handler when selected X-ray's Run
-            // action is released. Holding Run owns this dispatch even if setup is
-            // rejected; selection alone must not consume Shoot. Inputs are normalized
-            // by the runtime, so the canonical Run bit also honors remapped bindings.
+            // The X-ray HUD item fires the normal beam when selected X-ray's Run
+            // action is released. Holding Run owns this step even if setup is
+            // rejected; selection alone must not consume Shoot. The bindings are read as actions
+            // at the latch, so Dash honors remapped bindings.
             bool xrayBeamFallback = samus.SelectedHudItem == HudItem.XRay &&
-                (buttons.ControllerInput & SnesButton.B) == 0;
+                (buttons.ControllerInput & GameplayAction.Dash) == GameplayAction.None;
             if (samus.SelectedHudItem is HudItem.Beam or HudItem.PowerBomb || xrayBeamFallback)
             {
-                (firedSlot, queuedSound, queuedSoundMaximum) = Firing.HandleBeamInput(
+                queuedSound = Firing.HandleBeamInput(
                     terrain.Level,
                     samus,
                     buttons.ControllerInput,
-                    // FireUnchargedBeam tests both current and prior new-input latches.
+                    // Uncharged firing tests both current and prior new-input latches.
                     buttons.ControllerNewInput | buttons.ControllerPreviousNewInput,
-                    sharedProjectiles,
-                    terrain.Plms);
+                    samusBombs,
+                    terrain.RoomObjects);
             }
             else if (samus.SelectedHudItem is HudItem.Missile or HudItem.SuperMissile)
             {
-                (firedSlot, queuedSound) = Firing.TryFireMissile(
+                queuedSound = BeamFiringResult.Of(Firing.TryFireMissile(
                     samus,
                     buttons.ControllerNewInput,
                     buttons.ControllerPreviousNewInput,
-                    sharedProjectiles);
-                if (queuedSound is not null)
-                    queuedSoundMaximum = 6;
+                    samusBombs)?.Sound, SoundRequestPriority.Normal);
             }
         }
-
-        // FireUnchargedBeam/FireChargedBeam perform one zero-speed block dispatch before
-        // installing ordinary movement. A muzzle born against a solid door can therefore
-        // already be an explosion before the descending alpha-pass loop begins below.
-        bool collisionStartedExplosion = firedSlot is { } initialCollisionSlot &&
-            SlotTable.Slots[initialCollisionSlot].PackedType.IsFamily(
-                SamusProjectileFamily.BeamExplosion);
-        bool projectileDeleted = false;
-        List<SoundRequest>? comboSounds = null;
-
-        // `$90:AECE` walks the complete ten-slot arrays from byte index $12 down to zero.
-        // Bombs were handled by the companion class first; preserve the ordinary half's
-        // descending $08->$00 order here because instruction deletion changes the counter.
-        // The HUD producer can activate X-ray during this alpha pass. Native checks
-        // the newly published freeze flag before HandleProjectile, not only at entry.
-        for (int slotIndex = SlotCount - 1; !samus.Xray.TimeIsFrozen && slotIndex >= 0; slotIndex--)
-        {
-            SamusProjectileSlot slot = SlotTable.Slots[slotIndex];
-            if (slot.Cursor is null)
-                continue;
-
-            if (slot.PreInstruction == SamusProjectilePreInstruction.ShinesparkEcho)
-            {
-                Shinespark.StepShinesparkEcho(samus, slot, layer1);
-                projectileDeleted |= !slot.IsActive;
-            }
-            else if (slot.PreInstruction is SamusProjectilePreInstruction.IceCombo or
-                SamusProjectilePreInstruction.IceComboOutward or SamusProjectilePreInstruction.WaveCombo or
-                SamusProjectilePreInstruction.SpazerCombo or SamusProjectilePreInstruction.SpazerComboFalling or
-                SamusProjectilePreInstruction.PlasmaCombo)
-            {
-                ushort comboSound = 0;
-                if (slot.PreInstruction is SamusProjectilePreInstruction.IceCombo or SamusProjectilePreInstruction.IceComboOutward)
-                    comboSound = Combos.StepIceCombo(samus, slot, sharedProjectiles, layer1);
-                else if (slot.PreInstruction == SamusProjectilePreInstruction.WaveCombo)
-                    comboSound = Combos.StepWaveCombo(samus, slot, sharedProjectiles);
-                else if (slot.PreInstruction == SamusProjectilePreInstruction.PlasmaCombo)
-                    Combos.StepPlasmaCombo(samus, slot, sharedProjectiles, layer1);
-                else comboSound = Combos.StepSpazerCombo(samus, slot, sharedProjectiles, layer1.Y);
-                projectileDeleted |= !slot.IsActive;
-                if (comboSound != 0)
-                    (comboSounds ??= []).Add(new SoundRequest(
-                        SoundEffectId.FromCartridge(SoundEffectLibrary.Library1, comboSound), 6,
-                        SoundSuppressed: sharedProjectiles.PowerBombExplosion.IsActive));
-            }
-            else if (slot.PreInstruction == SamusProjectilePreInstruction.NoWaveBeam)
-            {
-                collisionStartedExplosion |= Motion.RunNoWaveBeamPreInstruction(
-                    terrain.Level,
-                    slot,
-                    layer1,
-                    terrain.Plms,
-                    sharedProjectiles.PowerBombExplosion);
-            }
-            else if (slot.PreInstruction is
-                SamusProjectilePreInstruction.WaveBeamThreeFrameTrail or
-                SamusProjectilePreInstruction.WaveBeamFourFrameTrail)
-            {
-                Motion.RunWaveBeamPreInstruction(terrain.Level, slot, layer1, terrain.Plms);
-            }
-            else if (slot.PreInstruction == SamusProjectilePreInstruction.HyperBeam)
-            {
-                Motion.RunHyperBeamPreInstruction(terrain.Level, slot, layer1, terrain.Plms);
-            }
-            else if (slot.PreInstruction == SamusProjectilePreInstruction.Missile)
-            {
-                collisionStartedExplosion |= Motion.RunMissilePreInstruction(
-                    terrain.Level,
-                    samus,
-                    slot,
-                    layer1,
-                    sharedProjectiles,
-                    terrain.Plms);
-            }
-            else if (slot.PreInstruction == SamusProjectilePreInstruction.SuperMissile)
-            {
-                collisionStartedExplosion |= Motion.RunSuperMissilePreInstruction(
-                    terrain.Level,
-                    samus,
-                    slot,
-                    layer1,
-                    sharedProjectiles,
-                    terrain.Plms);
-            }
-            else if (slot.PreInstruction == SamusProjectilePreInstruction.SuperMissileLink)
-            {
-                Motion.RunSuperMissileLinkPreInstruction(slot);
-            }
-            else if (slot.PreInstruction == SamusProjectilePreInstruction.SpacetimePaletteCopyTail)
-            {
-                BeamCombos.RunSpacetimePaletteCopyTail(terrain.Progression, Overreads, slot);
-            }
-            else if (slot.PreInstruction == SamusProjectilePreInstruction.ChainsawWindowStoreThenPowerBomb)
-            {
-                Chainsaw.RunChainsawWindowStoreThenPowerBombPreInstruction(
-                    terrain.Level,
-                    samus,
-                    slot,
-                    sharedProjectiles,
-                    terrain.Plms);
-                projectileDeleted |= !slot.IsActive;
-            }
-            else if (slot.PreInstruction ==
-                SamusProjectilePreInstruction.ChargedChainsawLowWramExecution)
-            {
-                // Charged combination thirteen does not point at ROM code. Its table
-                // overrun stores $0A0A, so native JSR enters the low-WRAM mirror and begins
-                // decoding the cached previous-Super-Missile word as opcodes. This semantic
-                // port cannot execute arbitrary mutable data as 65C816 code; fail at the
-                // same callback-dispatch seam instead of silently substituting Wave motion.
-                throw new NotSupportedException(
-                    "Charged Chainsaw callback $90:0A0A enters mutable low WRAM at " +
-                    "$7E:0A0A; arbitrary data-as-65C816 execution is not translated.");
-            }
-            else if (slot.PreInstruction ==
-                SamusProjectilePreInstruction.MurderBeamMisalignedExecution)
-            {
-                // Safe left-facing Murder Beam has instruction pointer zero and never
-                // enters HandleProjectile. Other directions retain an instruction list;
-                // the overread callback then jumps into unrelated bank-$90 code and the
-                // cartridge stops making forward progress. Keep that unsafe execution
-                // explicit instead of silently substituting ordinary beam motion.
-                throw new NotSupportedException(
-                    "Unsafe Murder Beam callback $90:A4AA enters unrelated bank-$90 " +
-                    "execution; only the cartridge-safe left-facing zero-list shot is translated.");
-            }
-
-            // Kill_Projectile replaces rather than clears a live beam. Consequently the
-            // explosion's first bank-$93 record is selected in this same handler pass.
-            if (slot.Cursor is not null)
-                projectileDeleted |= Animation.RunProjectileInstructionHandler(slot);
-        }
-
-        LastFrameResult = new SamusProjectileFrameResult(
-            queuedSound,
-            queuedSoundMaximum,
-            comboSounds?.ToArray(),
-            soundSuppressedAtProduction);
-        return LastFrameResult;
+        // Firing queues its sound as it fires, before any projectile moves.
+        if (queuedSound is { } firingSound)
+            AudioRequests.QueueSound(firingSound.Sound, firingSound.Priority);
     }
 
     /// <summary>
-    /// Advances <c>$90:BAFC</c>'s three charge-flare animation components as a simulation phase and reports which
-    /// components this frame shows, in native order. Nothing here depends on the display.
+    /// Runs every shot Samus has in flight, in update order, after the bombs (<see cref="SamusBombProjectileSystem.HandleBombs"/>):
+    /// the shots' share of the game's projectile handling.
+    /// </summary>
+    /// <param name="terrain">The room terrain the shots collide with and react to.</param>
+    /// <param name="samus">Mutable player owner supplying pose, equipment and the X-ray freeze.</param>
+    /// <param name="cameraPosition">Horizontal and vertical camera origin in whole room pixels, used by projectile offscreen handling.</param>
+    /// <param name="samusBombs">Samus's bombs, carrying the shared cooldown and the power bomb the shots read.</param>
+    /// <param name="progression">The progression a Spacetime shot's overwrite turns on and off.</param>
+    internal void HandleShots(SamusTerrain terrain, SamusState samus, Position16<RoomPixels> cameraPosition, SamusBombProjectileSystem samusBombs, SharedGameState progression)
+    {
+        Ensure.NotNull(terrain.Level);
+        Ensure.NotNull(samus);
+        Ensure.NotNull(samusBombs);
+        Ensure.NotNull(progression);
+
+        // Bombs were handled by the companion class first; the shots run in update order here because a delete cue
+        // changes the counter. The HUD producer can activate X-ray during this pass, so the freeze is checked
+        // before each shot, not only at entry. A shot with no animation is never updated, so its behaviour never runs;
+        // an explosion has no behaviour and only plays its animation.
+        foreach (SamusProjectile shot in Pool.InUpdateOrder)
+        {
+            if (samus.Xray.TimeIsFrozen)
+                break;
+            if (shot.Playback is null)
+                continue;
+
+            // A projectile is given its behaviour only once it holds its place (SamusProjectile.Install).
+            if (shot.Behavior is { } behavior && shot.Occupant is { } held)
+                behavior.Run(new SamusShotUpdate(held, this, terrain, samus, cameraPosition, samusBombs, progression));
+
+            // Killing a projectile replaces rather than clears a live beam. Consequently the
+            // explosion's first frame is selected in this same projectile pass, in the animation the behaviour left. A
+            // behaviour that deleted its projectile leaves none: the game still steps its cleared place's animation, whose
+            // cleared wait runs on past its end, so it shows nothing more.
+            if (shot.Occupant is { Animation: { } animation } playing)
+                Animation.AdvanceProjectileAnimation(playing, animation);
+        }
+    }
+
+    /// <summary>
+    /// Advances the flare draw's three charge-flare animation components as a simulation phase and reports which
+    /// components this frame shows, in order. Nothing here depends on the display.
     /// </summary>
     public ChargeFlareComponents AdvanceChargeFlare(SamusState samus)
     {
         Ensure.NotNull(samus);
 
-        if (Charge.FlareCounter == 0)
-            return default;
+        if (!Charge.IsCharging)
+            return ChargeFlareComponents.None;
 
         if (samus.HyperBeamEnabled)
         {
-            // Hyper Beam replaces the ordinary count-up flare with `$90:BAFC`'s descending
-            // three-component program. Native iteration is fast spark -> slow spark -> main
-            // flare (WRAM offsets four, two, zero), so preserve that reverse OAM order.
-            for (int component = 2; component >= 0; component--)
+            // Hyper Beam replaces the ordinary flare's animations with a backward count through the components'
+            // pictures, fast sparks first, then slow sparks, then the main flare. The fast sparks reaching their first
+            // picture end the whole flare.
+            ChargeFlareComponents hyper = ChargeFlareComponents.HyperBeamFlare;
+            foreach (ChargeFlareComponent component in hyper.DrawOrder)
             {
-                NativeWordCounterStep timer = Charge.DecrementFlareTimer(component);
-                if (timer.IsZeroOrNegative)
-                {
-                    bool finalFrame = Charge.FlareFrame(component) == 1;
-                    Charge.SetFlareFrame(component, NativeWordCounter.Decrement(Charge.FlareFrame(component)).Value);
-                    if (finalFrame)
-                    {
-                        // The fast-spark component at native offset four owns the global
-                        // completion signal. Other zero frames merely stop rearming.
-                        if (component == 2)
-                            Charge.FlareCounter = 0;
-                    }
-                    else
-                    {
-                        Charge.StartFlareTimer(component, 3);
-                    }
-                }
+                if (Charge.Flare(component).PlayBackward() && component == ChargeFlareComponent.FastSparks)
+                    Charge.ClearCount();
             }
             // Every component is shown, the fast spark first, even on the frame that ends the flare.
-            return new ChargeFlareComponents(3, Descending: true);
+            return hyper;
         }
 
-        // Calls 1..14 initialize/retain the hidden animation state. Call 15 begins drawing
-        // the central flare; calls 30+ additionally draw both orbiting spark components.
-        if (Charge.FlareCounter == 1)
+        // Updates before the main flare shows start or keep its hidden animation; from then the central
+        // flare is drawn, and from the sparks' count both orbiting spark components too. The Hyper Beam's flare counts
+        // no updates, so without the Hyper Beam equipped it shows nothing here.
+        if (Charge.UpdatesHeld == 1)
         {
             Charge.StartChargeFlare();
         }
-        if (Charge.FlareCounter < 15)
-            return default;
+        if (Charge.UpdatesHeld < ChargeFlareAnimationDefinitions.MainFlareShownFrom)
+            return ChargeFlareComponents.None;
 
-        int componentCount = Charge.FlareCounter < 30 ? 1 : 3;
-        for (int component = 0; component < componentCount; component++)
+        ChargeFlareComponents shown = Charge.UpdatesHeld < ChargeFlareAnimationDefinitions.SparksShownFrom ? ChargeFlareComponents.MainFlareOnly : ChargeFlareComponents.FlareAndSparks;
+        foreach (ChargeFlareComponent component in shown.DrawOrder)
             Animation.AdvanceFlareComponent(component);
-        return new ChargeFlareComponents(componentCount, Descending: false);
+        return shown;
     }
 
     /// <summary>Publishes the charge-flare components <see cref="AdvanceChargeFlare"/> reported, before Samus.</summary>
     public void DrawChargeFlare(
         SpriteFrameBuffer sprites,
         SamusState samus,
-        Position16<RoomPixels> layer1,
+        Position16<RoomPixels> cameraPosition,
         ChargeFlareComponents components,
-        SamusMode7Transform? mode7Transform,
+        TurningFloorTransform? turningFloor,
         ChargeFlareArtwork artwork)
     {
         Ensure.NotNull(sprites);
         Ensure.NotNull(samus);
-        foreach (int component in components.DrawOrder)
-            Animation.DrawFlareComponent(sprites, samus, layer1, component, mode7Transform, artwork);
+        foreach (ChargeFlareComponent component in components.DrawOrder)
+            Animation.DrawFlareComponent(sprites, samus, cameraPosition, component, turningFloor, artwork);
     }
 
-    /// <summary>Draws `$93:8254`'s live ordinary-projectile subset after Samus.</summary>
+    /// <summary>
+    /// Draws the live ordinary-projectile subset after Samus, every live shot on every update, uncharged beams included
+    /// (#1683).
+    /// </summary>
     public void DrawLiveProjectiles(
         SpriteFrameBuffer sprites,
-        Position16<RoomPixels> layer1,
-        int nmiFrameCounter,
+        Position16<RoomPixels> cameraPosition,
         ProjectileDrawArtwork artwork)
     {
         Ensure.NotNull(sprites);
 
-        for (int slotIndex = SlotCount - 1; slotIndex >= 0; slotIndex--)
+        foreach (SamusProjectile shot in Pool.InUpdateOrder)
         {
-            SamusProjectileSlot slot = SlotTable.Slots[slotIndex];
-            if (!slot.IsActive ||
-                slot.PackedType.FamilyValue >= (ushort)SamusProjectileFamily.PowerBomb)
+            if (!shot.IsActive ||
+                shot.Occupant is not { } held ||
+                held.Type.Family.IsBombOrExplosion)
                 continue;
 
-            // `$93:8268` first exempts every charged/projectile-family word selected by
-            // mask `$0F10`. Only an ordinary uncharged beam reaches the flicker branches;
-            // a charged beam must remain visible on every NMI parity.
-            if ((slot.Type & (SamusProjectileTypeWord.FamilyMask | SamusProjectileTypeWord.ChargedBeamMarker)) == 0)
-            {
-                // Native X is the even byte index `$00,$02,...,$08`, so native `X & 2`
-                // is exactly the parity of this host slot index. Spazer/plasma combinations
-                // (low mask `$0C`) use NMI bit one and the opposite phase from power/ice/
-                // wave, which use NMI bit zero. Keeping these branches separate is what
-                // prevents the wider beam art from disappearing on the wrong video field.
-                bool oddNativeSlot = (slotIndex & 1) != 0;
-                bool skip = slot.PackedType.HasAnyBeam(SamusBeamFlags.Spazer | SamusBeamFlags.Plasma)
-                    ? oddNativeSlot != ((nmiFrameCounter & 2) != 0)
-                    : oddNativeSlot == ((nmiFrameCounter & 1) != 0);
-                if (skip)
-                    continue;
-            }
-
-            // Unlike the bomb/explosion pass, native live projectile drawing does not
-            // cull by world X. OAM retains the nine-bit X and lets the PPU clip it.
-            // This also preserves sprite ordering/capacity when a combo orbits offscreen.
-            if (unchecked((short)slot.SpritemapPointer) < 0)
-                ProjectileAnimation.DrawSlot(sprites, new SpriteSource(SpriteSourceKind.SamusProjectile, slotIndex),
-                    slot, layer1, horizontalMargin: null, artwork);
+            // Unlike a bomb or an explosion, a live shot is drawn wherever it lies, offscreen included; the display clips it.
+            if (shot.Sprite is not null)
+                ProjectileAnimation.DrawShot(sprites, new SpriteSource(SpriteSourceKind.SamusProjectile),
+                    shot, cameraPosition, artwork);
         }
     }
 
     /// <summary>
-    /// Advances <c>$90:B6A9</c>'s eighteen projectile-trail slots as a simulation phase, after the ordinary
-    /// projectile pass. Each side owns its own timer, instruction pointer and position.
+    /// Advances every trail one update, after the ordinary projectile pass, and removes the trails that have ended. Each
+    /// side owns its own timer, animation position and position.
     /// </summary>
     /// <param name="timeIsFrozen">
-    /// WRAM <c>$0A78</c>. Frozen trails retain their current record and are still drawn;
-    /// their timers and embedded position commands do not advance.
+    /// Whether time is frozen. Frozen trails keep their current picture and are still drawn;
+    /// their timers and position steps do not advance.
     /// </param>
-    /// <param name="artwork">Installed trail frame artwork; required by a trail side when it resolves a timed display record.</param>
-    public void AdvanceTrails(
-        bool timeIsFrozen,
-        SuperMetroid.Core.Samus.Artwork.ProjectileTrailCatalog? artwork = null)
-    {
+    public void AdvanceTrails(bool timeIsFrozen) => Trails.Advance(timeIsFrozen);
 
-        // Native Y starts at byte index $22, so the most recently preferred allocation slot
-        // is also handled first, left side before right.
-        for (int slotIndex = TrailSlotCount - 1; slotIndex >= 0; slotIndex--)
-        {
-            SamusProjectileTrailSlot slot = SlotTable.TrailSlots[slotIndex];
-            ProjectileTrails.AdvanceTrailSide(slot, timeIsFrozen, direction: HorizontalDirection.Left, artwork);
-            ProjectileTrails.AdvanceTrailSide(slot, timeIsFrozen, direction: HorizontalDirection.Right, artwork);
-        }
-    }
-
-    /// <summary>Publishes every live trail side, in the advance's slot and side order.</summary>
+    /// <summary>Publishes every live trail side, the newest trail first.</summary>
     /// <param name="sprites">The frame's sprite description.</param>
-    /// <param name="layer1">Whole-pixel room camera origin subtracted from trail coordinates.</param>
-    /// <param name="artwork">Installed trail frame artwork.</param>
-    /// <param name="objects">The projectile OBJ page the trail characters are bound in.</param>
+    /// <param name="cameraPosition">Whole-pixel room camera origin subtracted from trail coordinates.</param>
+    /// <param name="sheets">The projectile sheets the trail poses are drawn from.</param>
     public void DrawTrails(
         SpriteFrameBuffer sprites,
-        Position16<RoomPixels> layer1,
-        SuperMetroid.Core.Samus.Artwork.ProjectileTrailCatalog? artwork,
-        ProjectileDrawArtwork objects)
-    {
-        Ensure.NotNull(sprites);
-        for (int slotIndex = TrailSlotCount - 1; slotIndex >= 0; slotIndex--)
-        {
-            SamusProjectileTrailSlot slot = SlotTable.TrailSlots[slotIndex];
-            ProjectileTrails.DrawTrailSide(sprites, slot, slotIndex, layer1, direction: HorizontalDirection.Left, artwork, objects);
-            ProjectileTrails.DrawTrailSide(sprites, slot, slotIndex, layer1, direction: HorizontalDirection.Right, artwork, objects);
-        }
-    }
+        Position16<RoomPixels> cameraPosition,
+        ProjectileDrawArtwork sheets) => Trails.Draw(sprites, cameraPosition, sheets);
 
     /// <summary>
-    /// Draws beam explosions in bank-$A0's earlier bomb/explosion phase.
+    /// Draws beam explosions in enemy collision's earlier bomb/explosion phase.
     /// </summary>
     public void DrawExplosions(
         SpriteFrameBuffer sprites,
-        Position16<RoomPixels> layer1,
+        Position16<RoomPixels> cameraPosition,
         ProjectileDrawArtwork artwork)
     {
         Ensure.NotNull(sprites);
 
-        for (int slotIndex = SlotCount - 1; slotIndex >= 0; slotIndex--)
+        foreach (SamusProjectile shot in Pool.InUpdateOrder)
         {
-            SamusProjectileSlot slot = SlotTable.Slots[slotIndex];
-            SamusProjectileFamily family = slot.PackedType.Family;
-            if (!slot.IsActive || family is not (
+            if (!shot.IsActive || shot.Occupant is not { } held || held.Type.Family is not (
                     SamusProjectileFamily.BeamExplosion or
                     SamusProjectileFamily.MissileExplosion))
                 continue;
+            _ = held.Type.Family;
 
-            ProjectileAnimation.DrawSlot(sprites, new SpriteSource(SpriteSourceKind.SamusProjectile, slotIndex),
-                slot, layer1, horizontalMargin: 48, artwork);
+            ProjectileAnimation.DrawShot(sprites, new SpriteSource(SpriteSourceKind.SamusProjectile),
+                shot, cameraPosition, artwork);
         }
     }
 
     /// <summary>
-    /// Fully clears projectile storage and held-charge presentation for forced owners such as
+    /// Clears every shot, trail and the held charge's flare and glow for forced owners such as
     /// elevator boarding and the intro flashback. A room's load builds a new system instead,
     /// whose held charge is the session's.
     /// </summary>
-    public void Reset(SamusState? samus = null)
+    public void Reset()
     {
-        ClearProjectileData(samus);
-        Charge.FlareCounter = 0;
-        Charge.PreviousBeamChargeCounter = 0;
-        Charge.ChargedShotGlowTimer = NativeCountdown.Start(0);
+        ClearProjectileData();
+        Charge.ClearCount();
+        Charge.PreviousCharge = BeamChargeLevel.None;
+        Charge.ChargedShotGlow = null;
         Charge.ClearFlare();
-        LastBeamChargePaletteStep = default;
-        LastVisorPaletteStep = default;
-        Charge.SamusChargePaletteIndex = 0;
+        Charge.RestartChargePulse();
     }
 
     /// <summary>
-    /// Native ResetProjectileData ($90:AD22): clears projectile storage without the flare
-    /// counter, flare animation words or charge palette state, which <see cref="Reset"/> clears after it.
+    /// Clears every shot and trail, without the flare
+    /// counter, flare animation state or charge glow state, which <see cref="Reset"/> clears after it.
     /// </summary>
-    private void ClearProjectileData(SamusState? samus)
+    private void ClearProjectileData()
     {
-        if (samus is not null)
-        {
-            samus.HorizontalSpeed.ResetSpeedEchoPositionsForRoomTransition();
-            samus.Shinespark.ResetProjectileEchoStorage();
-        }
-        Combos.ComboState = 0;
-        foreach (SamusProjectileSlot slot in SlotTable.Slots)
-            slot.ClearForProjectileDataReset();
-        foreach (SamusProjectileTrailSlot trail in SlotTable.TrailSlots)
-            trail.ClearFields();
-        SlotTable.ProjectileCounter = 0;
-        Firing.ProjectileInvincibilityTimer = NativeCountdown.Start(0);
-        Earthquakes.EarthquakeType = 0;
-        Earthquakes.EarthquakeTimer = 0;
-        LastFrameResult = default;
+        Pool.ClearAll();
+        Trails.Clear();
+        Pool.ShotCount.Clear();
+        Firing.InteractionImmunity = UpdateCountdown.Ended();
     }
 
 }

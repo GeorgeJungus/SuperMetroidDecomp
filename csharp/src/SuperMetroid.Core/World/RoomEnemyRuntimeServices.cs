@@ -1,7 +1,6 @@
 using SuperMetroid.Core.Rooms;
-using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Progression;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Rooms.RoomObjects;
 using SuperMetroid.Core.Rooms.Scrolling;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Gameplay;
@@ -10,87 +9,74 @@ using SuperMetroid.Core.Enemies;
 namespace SuperMetroid.Core.World;
 
 /// <summary>
-/// The runtime's cartridge state as the services one room's enemy AI calls (#633): the shared
-/// RNG, event and boss bits, the room's scroll zones, Samus's control lock, Mother Brain's room
-/// effects and the active PLM population. Boss bits address the room's area.
+/// The runtime's state as the services one room's enemy AI calls (#633): the shared
+/// RNG, events and defeated bosses, the room's scroll zones, Samus's control lock, Mother Brain's room
+/// effects and the room's room-object population. Defeated bosses belong to the room's area; the scroll zones are those of
+/// the room the services are built for (#2486), and the control lock acts on the introduced Samus.
 /// </summary>
 [RoomLifetime]
 internal sealed class RoomEnemyRuntimeServices(
-    Bank80SystemState system,
-    ActiveRoomState room,
+    SharedGameState system,
+    RoomScrollGrid scrolls,
     SamusFrameState player,
-    RoomPlmSystem plms,
+    RoomObjectsReachedByEnemies roomObjects,
     GameplayDisplayState display,
     RoomAreaProgress progress) : IRoomEnemyServices,
     IEnemyRandomNumbers, IRoomScrollZoneAccess, ISamusControlLock,
-    IMotherBrainRoomEffects, IRoomPlmPresence
+    IMotherBrainRoomEffects, IRoomObjectPresence
 {
     /// <summary>Exposes the system-owned RNG to enemy AI without a raw system-state dependency.</summary>
     public IEnemyRandomNumbers Random => this;
-    /// <summary>Exposes persistent global event bits to enemy AI.</summary>
-    public IGlobalEventFlags Events => progress;
-    /// <summary>Exposes boss bits for the active room's area.</summary>
-    public IAreaBossFlags Bosses => progress;
-    /// <summary>Exposes active PLM-header presence to enemy AI.</summary>
-    public IRoomPlmPresence Plms => this;
-    /// <summary>Exposes the room camera's scroll-zone storage.</summary>
+    /// <summary>The story events that have happened, which the enemies read and mark.</summary>
+    public IStoryEvents Events => progress;
+    /// <summary>Exposes the persistent Zebetite count to the Zebetites.</summary>
+    public IZebetiteProgress ZebetiteProgress => progress;
+    /// <summary>Exposes defeated bosses for the active room's area.</summary>
+    public IDefeatedBossesRecorder Bosses => progress;
+    /// <summary>Exposes active room-object presence to enemy AI.</summary>
+    public IRoomObjectPresence RoomObjects => this;
+    /// <summary>Exposes how the camera may scroll over each of the room's screens, which enemies read and change.</summary>
     public IRoomScrollZoneAccess RoomScroll => this;
-    /// <summary>Exposes Samus's script control lock to enemy commands.</summary>
+    /// <summary>Exposes Samus's script control lock to enemy AI.</summary>
     public ISamusControlLock SamusControls => this;
-    /// <summary>Exposes Mother Brain's glass, blending, and BG2 room effects.</summary>
+    /// <summary>Exposes Mother Brain's glass, blending, and the background room effects.</summary>
     public IMotherBrainRoomEffects MotherBrain => this;
 
     /// <summary>Advances the shared system RNG once for an enemy request.</summary>
     public int Generate() => system.NextRandom();
 
-    /// <summary>Observes the current RNG word without advancing it.</summary>
+    /// <summary>Advances the shared system RNG once for an enemy draw whose value decides nothing.</summary>
+    public void Advance() => system.Random.Advance();
+
+    /// <summary>Reads the current random number without drawing a new one.</summary>
     public int Read() => system.RandomNumber;
 
-    /// <summary>Installs an enemy-supplied seed into the shared system RNG.</summary>
-    public void Seed(int value) => system.SetRandomNumber(value);
+    /// <summary>Overwrites the shared random numbers with a species' seed.</summary>
+    public void Reseed(SpeciesRandomReseed reseed) => system.Random.Reseed(reseed);
 
-    /// <summary>Reads a camera scroll-zone cell without mutating its storage.</summary>
-    RoomScrollState IRoomScrollZoneAccess.Read(int index) => room.LoadedCamera.Scrolls.ReadState(index);
+    /// <inheritdoc/>
+    RoomScrollState IRoomScrollZoneAccess.Read(Position16<RoomScreens> screen) => scrolls.ReadScreen(screen);
 
-    /// <summary>Writes one camera scroll-zone cell through the room's storage owner.</summary>
-    public void Write(int index, RoomScrollState state) => room.LoadedCamera.Scrolls.SetStorage(index, state);
+    /// <inheritdoc/>
+    public void Write(Position16<RoomScreens> screen, RoomScrollState state) => scrolls.SetRoomScreen(screen, state);
 
     /// <summary>Releases Samus's stationary script lock and reopens the player's grounded-movement gate.</summary>
     public void EnableControls()
     {
-        ControlledSamus.Control.Unlock();
+        player.Samus.Control.Unlock();
         player.GroundedSamusMovementEnabled = true;
     }
 
     /// <summary>Locks Samus stationary and closes the player's grounded-movement gate.</summary>
     public void DisableControls()
     {
-        ControlledSamus.Control.LockStationary();
+        player.Samus.Control.LockStationary();
         player.GroundedSamusMovementEnabled = false;
     }
 
-    /// <summary>The Samus actor a Chozo control command acts on.</summary>
-    private SamusState ControlledSamus => player.Samus ?? throw new InvalidOperationException(
-        "Chozo control command requires an active Samus actor.");
+    /// <inheritdoc/>
+    public void CountHeadShotOnGlass() => roomObjects.MotherBrainGlass.CountHeadShotOnGlass();
 
-    /// <summary>Advances the Mother Brain glass PLM argument after an enemy-driven phase event.</summary>
-    public void IncrementGlassRoomArgument() => plms.MotherBrainGlass.IncrementMotherBrainGlassRoomArgument();
-
-    /// <summary>Installs Mother Brain's requested default layer-blending configuration.</summary>
-    public void SetLayerBlendingDefault(LayerBlendingConfiguration configuration) =>
-        display.LayerBlendingDefaultConfig = configuration;
-
-    /// <summary>Writes tilemap words over the loaded room's BG1.</summary>
-    public void DrawBg1Overlay(int firstWord, ReadOnlySpan<ushort> words) => room.LoadedScope.DrawBg1Overlay(firstWord, words);
-
-    /// <inheritdoc />
-    public void DrawBg2Overlay(int firstWord, ReadOnlySpan<ushort> words) => room.LoadedScope.DrawBg2Overlay(firstWord, words);
-
-    /// <inheritdoc />
-    public void DrawMode7Map(int firstCell, ReadOnlySpan<byte> tiles) =>
-        (room.LoadedScope.Mode7Map ?? throw new InvalidOperationException("Only a Ceres room has a Mode 7 map to write."))
-            .Write(firstCell, tiles);
-
-    /// <summary>Checks whether a requested Bomb Torizo hand PLM header remains active.</summary>
-    public bool HasActiveHeader(PlmHeaderId header) => plms.BombTorizoHand.HasActiveHeader(header);
+    /// <summary>Checks whether a requested Bomb Torizo hand room object remains active.</summary>
+    public bool BombTorizoHandRemains => roomObjects.BombTorizoHand.HandRemains;
 }

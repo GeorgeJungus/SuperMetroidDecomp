@@ -1,51 +1,66 @@
-using SuperMetroid.Core.Hud.Artwork;
 using SuperMetroid.Core.Escape.Artwork;
+using SuperMetroid.Core.Enemies.BossBodies;
 using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
 using SuperMetroid.Core.Bosses.Ridley.Artwork;
-using SuperMetroid.Core.Rooms.Artwork;
+using SuperMetroid.Core.Bosses.Kraid;
 
 namespace SuperMetroid.Core.Bosses.Artwork;
 
 /// <summary>
 /// The boss artwork the host has installed, rebound when it reloads artwork (#1395). The runtime owns one for the
-/// session; each room's bosses read through it, so a rebinding reaches bosses already in the room.
+/// session; each room's bosses read through it, so a rebinding reaches bosses already in the room. Every member is
+/// installed from the start and rebound only to other installed artwork (#2246, #2269).
 /// </summary>
-[ArchitectureReview("context-bag", "The session\'s installed boss artwork and presentation catalogs; its members are data the host binds, not services.")]
-public sealed class BossArtworkBinding
+/// <param name="ceresRidleyGetawayBoostDelays">The installed delays Ceres Ridley's getaway wing frames leave behind.</param>
+/// <param name="escapeTypewriterPresentation">The escape typewriters' installed text.</param>
+/// <param name="motherBrainRainbowColors">Mother Brain's installed rainbow-beam colours.</param>
+/// <param name="kraidEyes">Kraid's installed eye colours.</param>
+/// <param name="bodySheets">Every boss's installed body sheet.</param>
+public sealed class BossArtworkBinding(CeresRidleyGetawayBoostDelays ceresRidleyGetawayBoostDelays,
+    EscapeTypewriterPresentation escapeTypewriterPresentation, MotherBrainRainbowBeamColours motherBrainRainbowColors,
+    KraidEyeColours kraidEyes, BossBodySheets bodySheets)
 {
-    /// <summary>The installed boss artwork, or null before any is installed.</summary>
-    public BossArtworkCatalog? Artwork { get; set; }
+    /// <summary>
+    /// Kraid's installed eye colours, which his eye glow reads back (#1512), rebound with the bosses' artwork; the rest of
+    /// the bosses' installed artwork is pre-coloured into their sheets by the import (#1583).
+    /// </summary>
+    public KraidEyeColours KraidEyes
+    {
+        get;
+        set => field = Ensure.NotNull(value);
+    } = Ensure.NotNull(kraidEyes);
 
-    /// <summary>Mother Brain's installed health colors, bound with the map presentation.</summary>
-    public MotherBrainHealthPalettePresentation? MotherBrainHealthColors { get; set; }
+    /// <summary>Mother Brain's installed rainbow-beam colours, rebound with the map presentation.</summary>
+    public MotherBrainRainbowBeamColours MotherBrainRainbowColors
+    {
+        get;
+        set => field = Ensure.NotNull(value);
+    } = Ensure.NotNull(motherBrainRainbowColors);
 
-    /// <summary>Mother Brain's installed rainbow-beam colors, bound with the map presentation.</summary>
-    public MotherBrainRainbowPalettePresentation? MotherBrainRainbowColors { get; set; }
+    /// <summary>
+    /// The Speed Booster delays Ceres Ridley's getaway wing frames leave behind, installed from the start and rebound with
+    /// the map presentation.
+    /// </summary>
+    public CeresRidleyGetawayBoostDelays CeresRidleyGetawayBoostDelays
+    {
+        get;
+        set => field = Ensure.NotNull(value);
+    } = Ensure.NotNull(ceresRidleyGetawayBoostDelays);
 
-    /// <summary>Mother Brain's installed room colors, bound with the map presentation.</summary>
-    public MotherBrainRoomColorPresentation? MotherBrainRoomColors { get; set; }
+    /// <summary>The escape typewriters' installed text, installed from the start and rebound with the map presentation.</summary>
+    public EscapeTypewriterPresentation EscapeTypewriterPresentation
+    {
+        get;
+        set => field = Ensure.NotNull(value);
+    } = Ensure.NotNull(escapeTypewriterPresentation);
 
-    /// <summary>Ceres Ridley's installed colors, bound with the map presentation.</summary>
-    public CeresRidleyColorCatalog? CeresRidleyColors { get; set; }
+    /// <summary>Every boss's installed body sheet (#1466), rebound with the bosses' artwork.</summary>
+    public BossBodySheets BodySheets
+    {
+        private get;
+        set => field = Ensure.NotNull(value);
+    } = Ensure.NotNull(bodySheets);
 
-    /// <summary>Ceres Ridley's installed Mode 7 colors, bound with the map presentation.</summary>
-    public CeresRidleyMode7ColorCatalog? CeresRidleyMode7Colors { get; set; }
-
-    /// <summary>The escape timer's installed tiles, bound with the map presentation.</summary>
-    public EscapeTimerTileAtlas? EscapeTimerArtwork { get; set; }
-
-    /// <summary>The escape typewriters' installed text, bound with the map presentation.</summary>
-    public EscapeTypewriterPresentation? EscapeTypewriterPresentation { get; set; }
-
-    /// <summary>The installed standard BG3 characters Kraid's death restores, bound with the map presentation.</summary>
-    public HudTileAtlas? HudTileArtwork { get; set; }
-
-    /// <summary>The installed boss artwork; a boss that needs it fails when none is installed.</summary>
-    internal BossArtworkCatalog Installed =>
-        Artwork ?? throw new InvalidOperationException("No boss artwork is installed.");
-
-    /// <summary>The installed Mother Brain corpse tiles; the bound artwork must provide them.</summary>
-    internal RoomCharacterAtlas MotherBrainCorpse =>
-        Artwork?.MotherBrainCorpse ?? throw new InvalidDataException(
-            "Installed boss artwork is missing mother-brain-corpse-tiles.png.");
+    /// <summary><paramref name="owner"/>'s installed body sheet.</summary>
+    internal BossBodySheet Body(BossBodyOwner owner) => BodySheets.Of(owner);
 }

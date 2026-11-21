@@ -7,73 +7,71 @@ using SuperMetroid.Verification.Harness;
 namespace SuperMetroid.Verification.Samus.Movement;
 
 /// <summary>
-/// Checks the Speed Booster counter, speed echo index, speed divisor and deceleration multiplier now that they are
-/// stored as ordinary integers: each keeps the sixteen-bit (or eight-bit) range and wrap the cartridge's words had,
-/// driven through the production operations.
+/// Checks the Speed Booster counter's stage borrow and range, and the speed echo index and speed divisor now that they are
+/// stored as ordinary integers, driven through the production operations.
 /// </summary>
 internal static class SpeedBoosterWordRangeVerification
 {
-    /// <summary>Counter value for stage <paramref name="stage"/> with the given cadence countdown.</summary>
-    private static int Counter(int stage, int cadence) => stage * 256 + cadence;
+    /// <summary>The echo request of a run that reaches no full stage, which requests no echo (#2057).</summary>
+    private static SoundQueueAdmission NoEcho() =>
+        throw new InvalidOperationException("Verification failed: a run below the full stage requested the echo.");
 
-    /// <summary>Exercises the cadence borrow, the counter's range, the crash residue in the echo index and the two widened quantities' ranges.</summary>
+    /// <summary>Exercises the cadence borrow, the counter's range, the echo index's alternation and departure, and the slowdown level's range.</summary>
     internal static void VerifySpeedBoosterWordRange()
     {
-        // A cadence countdown at zero borrows from the stage, exactly as the cartridge's
-        // sixteen-bit decrement does: stage two, cadence zero becomes stage one, cadence 255,
-        // which is not a stage advance. Zero wraps to the largest counter.
-        foreach ((int before, int expected) in new[]
+        // A cadence countdown at zero borrows from the stage: stage two, cadence zero becomes stage one, cadence 255,
+        // which is not a stage advance.
+        foreach ((SamusSpeedBoostCounter before, SamusSpeedBoostCounter expected) in new[]
         {
-            new VerifySpeedBoosterWordRangeCase(Counter(2, 0), Counter(1, 255)),
-            new VerifySpeedBoosterWordRangeCase(0, ushort.MaxValue),
-            new VerifySpeedBoosterWordRangeCase(Counter(4, 0), Counter(3, 255)),
+            new VerifySpeedBoosterWordRangeCase(new SamusSpeedBoostCounter(2, 0), new SamusSpeedBoostCounter(1, 255)),
+            new VerifySpeedBoosterWordRangeCase(new SamusSpeedBoostCounter(4, 0), new SamusSpeedBoostCounter(3, 255)),
         })
         {
-            var speed = new SamusHorizontalSpeedState { HasRunningMomentum = true, SpeedBoostCounter = new SamusSpeedBoostCounter(before) };
-            ushort frame = 7;
-            bool advanced = speed.TryAdvanceSpeedBoosterAnimationStage(null, SamusMovementType.Running, SnesButton.B,
-                animationFrameBuffer: 0, ref frame, out _);
-            AssertTrue(!advanced, $"counter {before}: a borrowing decrement leaves a nonzero cadence, so no stage advances");
-            AssertEqual(expected, speed.SpeedBoostCounter.RawValue, $"counter {before}: the decrement wraps across the sixteen-bit counter");
+            var speed = new SamusHorizontalSpeedState(SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus()) { HasRunningMomentum = true, SpeedBoostCounter = before };
+            bool advanced = speed.TryAdvanceSpeedBoosterAnimationStage(new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SamusMovementType.Running, GameplayAction.Dash,
+                extraAnimationDelay: 0, out _, requestEchoSound: NoEcho);
+            AssertTrue(!advanced, $"counter {before}: a borrowing countdown leaves a nonzero cadence, so no stage advances");
+            AssertEqual(expected, speed.SpeedBoostCounter, $"counter {before}: the countdown borrows a stage");
         }
 
+        // Stage zero with no cadence has no stage to borrow from.
+        var empty = new SamusHorizontalSpeedState(SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus()) { HasRunningMomentum = true, SpeedBoostCounter = new SamusSpeedBoostCounter(0, 0) };
+        AssertThrows<InvalidOperationException>(() => empty.TryAdvanceSpeedBoosterAnimationStage(new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SamusMovementType.Running,
+            GameplayAction.Dash, extraAnimationDelay: 0, out _, requestEchoSound: NoEcho), "a stage-zero counter with no cadence cannot borrow");
+
         // A cadence of one reaching zero advances the stage and reloads the cadence.
-        var advancing = new SamusHorizontalSpeedState { HasRunningMomentum = true, SpeedBoostCounter = new SamusSpeedBoostCounter(Counter(1, 1)) };
-        ushort advancingFrame = 7;
-        AssertTrue(advancing.TryAdvanceSpeedBoosterAnimationStage(null, SamusMovementType.Running, SnesButton.B,
-            animationFrameBuffer: 0, ref advancingFrame, out _), "cadence one expires and advances the stage");
-        AssertEqual(Counter(2, SamusRunningCadenceDefinitions.ReadResetWord(2)), advancing.SpeedBoostCounter.RawValue,
+        var advancing = new SamusHorizontalSpeedState(SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus()) { HasRunningMomentum = true, SpeedBoostCounter = new SamusSpeedBoostCounter(1, 1) };
+        AssertTrue(advancing.TryAdvanceSpeedBoosterAnimationStage(new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SamusMovementType.Running, GameplayAction.Dash,
+            extraAnimationDelay: 0, out _, requestEchoSound: NoEcho), "cadence one expires and advances the stage");
+        AssertEqual(new SamusSpeedBoostCounter(2, SamusRunningCadences.SpeedBoostCadence(2).CountdownAfterAdvance), advancing.SpeedBoostCounter,
             "stage two with its reloaded cadence");
 
-        var range = new SamusHorizontalSpeedState();
-        AssertThrows<ArgumentOutOfRangeException>(() => range.SpeedBoostCounter = new SamusSpeedBoostCounter(ushort.MaxValue + 1),
-            "the counter never holds more than sixteen bits");
-        AssertThrows<ArgumentOutOfRangeException>(() => range.SpeedBoostCounter = new SamusSpeedBoostCounter(-1), "the counter is never negative");
-        AssertThrows<ArgumentOutOfRangeException>(() => range.SpeedDivisor = ushort.MaxValue + 1,
-            "the divisor never holds more than sixteen bits");
-        AssertThrows<ArgumentOutOfRangeException>(() => range.DecelerationMultiplier = byte.MaxValue + 1,
-            "the multiplier never holds more than eight bits");
+        var range = new SamusHorizontalSpeedState(SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus());
+        AssertThrows<ArgumentOutOfRangeException>(() => range.SpeedBoostCounter = new SamusSpeedBoostCounter(SamusSpeedBoostCounter.FullStage + 1, 0),
+            "no stage lies past full boost");
+        AssertThrows<ArgumentOutOfRangeException>(() => range.SpeedBoostCounter = new SamusSpeedBoostCounter(0, byte.MaxValue + 1),
+            "the cadence never exceeds 255");
+        AssertThrows<ArgumentOutOfRangeException>(() => range.SpeedBoostCounter = new SamusSpeedBoostCounter(-1, 0), "the stage is never negative");
+        AssertThrows<ArgumentOutOfRangeException>(() => range.SlowdownLevel = SamusHorizontalSpeedState.LargestSlowdownLevel + 1,
+            "no more goop sticks to Samus than five");
 
-        // The crash leaves its orbit radius plus 256 times its orbit stage in the echo index. The
-        // next boost capture sees a nonzero index, writes the second slot first, and the step past
-        // slot two returns the index to zero, as the cartridge's signed comparison does.
-        const int crashResidue = 16 + 2 * 256;
-        var boosted = new SamusHorizontalSpeedState
+        // A full boost captures into the first slot, then the second, and the step past it returns the cursor to the first.
+        var boosted = new SamusHorizontalSpeedState(SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus())
         {
-            SpeedBoostCounter = new SamusSpeedBoostCounter(SamusSpeedBoostCounterFixtures.ActiveStageWord),
+            SpeedBoostCounter = SamusSpeedBoostCounter.AtFullStage,
         };
-        boosted.SetShinesparkCrashEchoState(crashResidue, Position16<RoomPixels>.Zero, Position16<RoomPixels>.Zero);
-        AssertTrue(!boosted.SpeedEchoesDeparting, "the crash residue is not the departure state");
+        AssertTrue(!boosted.SpeedEchoesDeparting, "a Samus who has not boosted is not departing");
         AssertTrue(boosted.CaptureSpeedEchoPosition(0, new(40, 50)), "a full boost captures on a fourth frame");
-        AssertEqual(new Position16<RoomPixels>(40, 50), boosted.SecondSpeedEchoPosition,
-            "a nonzero residue captures into the second slot");
-        AssertEqual(Position16<RoomPixels>.Zero, boosted.FirstSpeedEchoPosition, "the first slot is untouched");
-        AssertEqual(0, boosted.SpeedEchoIndex, "stepping past the second slot returns the index to zero");
+        AssertEqual(new Position16<RoomPixels>(40, 50), boosted.SpeedEchoes[SuperMetroid.Core.Samus.Movement.SpeedEcho.First].Position, "the first capture fills the first slot");
+        AssertEqual(SpeedEchoPhase.CapturingSecond, boosted.SpeedEchoPhase, "the first capture moves the cursor to the second slot");
+        AssertTrue(boosted.CaptureSpeedEchoPosition(4, new(44, 50)), "the next fourth frame captures again");
+        AssertEqual(new Position16<RoomPixels>(44, 50), boosted.SpeedEchoes[SuperMetroid.Core.Samus.Movement.SpeedEcho.Second].Position, "the second capture fills the second slot");
+        AssertEqual(SpeedEchoPhase.CapturingFirst, boosted.SpeedEchoPhase, "stepping past the second slot returns the cursor to the first");
 
         // Cancellation publishes the departure index, which stops capture.
         boosted.CancelRunningMomentum(SamusFacingDirection.Right);
-        AssertEqual(ushort.MaxValue, boosted.SpeedEchoIndex, "cancellation publishes the largest index");
-        AssertTrue(boosted.SpeedEchoesDeparting, "the largest index is the departure state");
+        AssertEqual(SpeedEchoPhase.Departing, boosted.SpeedEchoPhase, "cancellation sends the echoes departing");
+        AssertTrue(boosted.SpeedEchoesDeparting, "the departing cursor is the departure state");
         AssertTrue(!boosted.CaptureSpeedEchoPosition(4, new(60, 70)), "departing echoes are not recaptured");
     }
 

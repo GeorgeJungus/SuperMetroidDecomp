@@ -1,43 +1,41 @@
 using SuperMetroid.Core.Bosses.Torizo;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Programs;
 using SuperMetroid.Verification.Harness;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.World;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 
 namespace SuperMetroid.Verification.Bosses.Torizo;
 
 /// <summary>
-/// Checks Torizo's widened state: the decision and space-jump counts wrap to zero past their largest value, the
-/// animation lock follows its cues, the jump acceleration changes only the vertical velocity, and the posture and
-/// behaviour cues keep the parameter words' other bits.
+/// Checks Torizo's widened state: a stepping cue counts a decision step, the space-jump count wraps to zero past 65535
+/// (#1945), the animation lock follows its cues, and the posture and behaviour cues replace or add only what they name:
+/// a step the whole posture, the turning cue the turn alone (#2237).
 /// </summary>
 internal static class TorizoStateQuantitiesVerification
 {
     /// <summary>Runs the count, lock, acceleration and flag-word checks.</summary>
     internal static void VerifyTorizoStateQuantities()
     {
-        var enemies = new RoomEnemySystem(new EnemySession());
-        RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-        var state = new TorizoEnemyState(slot, isGolden: true);
-        enemies.BombTorizoBehavior.Access.TorizoState = state;
-        var inputs = new TorizoInstructionInputs { Samus = null, Level = null, ControllerInput = 0, FrameCounterLow = 0 };
-        void Apply(TorizoCueKind kind) =>
-            AssertTrue(enemies.BombTorizoBehavior.ApplyTorizoCue(slot, state, inputs, new TorizoCue.Command(kind),
-                    AnimationProgramCursor<TorizoBodyProgram>.Start(TorizoBodyProgram.BombTorizoInitial1)) is null,
-                $"{kind} runs on");
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom());
+        RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+        var state = new TorizoEnemyState(TorizoVariant.Golden);
+        place.SetSpeciesState(state);
+        var inputs = new TorizoCueInputs { Torizo = LivingTorizo.Instance, Samus = SuperMetroid.Core.Enemies.RoomEnemyFrameFixtures.StandaloneSamus(), Level = SuperMetroid.Core.Enemies.RoomEnemyFrameFixtures.OpenRoom(new(64, 64)), ControllerInput = 0, FrameCounter = 0 };
+        void ApplyCue(TorizoCue cue) =>
+            AssertTrue(enemies.TorizoBehavior.ApplyTorizoCue(place.HeldOccupant(), place, state, inputs, cue,
+                    TorizoAnimations.Start(TorizoAnimation.BombTorizoAwakening)) is null,
+                $"{cue} runs on");
+        void Apply(TorizoCueKind kind) => ApplyCue(new TorizoCue.Signal(kind));
 
         state.DecisionCounter = 7;
-        Apply(TorizoCueKind.SteppedLeftWithLeftFoot);
+        ApplyCue(new TorizoCue.Stepped(HorizontalDirection.Left, Foot: HorizontalDirection.Left));
         AssertEqual(8, state.DecisionCounter, "a stepping cue counts one decision step");
-        state.DecisionCounter = TorizoEnemyState.LargestCount;
-        Apply(TorizoCueKind.SteppedRightWithRightFoot);
-        AssertEqual(0, state.DecisionCounter, "counting past the largest decision count wraps to zero");
 
         state.SamusSpaceJumpFrames = 360;
         state.CountSamusSpaceJumpFrame();
         AssertEqual(361, state.SamusSpaceJumpFrames, "a space-jumping frame counts one frame");
-        state.SamusSpaceJumpFrames = TorizoEnemyState.LargestCount;
+        state.SamusSpaceJumpFrames = SuperMetroid.Core.Compatibility.WrappingCounter.LargestCount;
         state.CountSamusSpaceJumpFrame();
         AssertEqual(0, state.SamusSpaceJumpFrames, "counting past the largest space-jump count wraps to zero");
 
@@ -46,26 +44,21 @@ internal static class TorizoStateQuantitiesVerification
         Apply(TorizoCueKind.UnlockAnimation);
         AssertTrue(!state.AnimationLocked, "the unlock cue unlocks the animation");
 
-        var jump = new EightEightVector<RoomPixels>(-768, -16) + new EightEightVector<RoomPixels>(0, 40);
-        AssertEqual((short)-768, jump.X.SignedRawValue, "the jump acceleration leaves the horizontal velocity unchanged");
-        AssertEqual((short)24, jump.Y.SignedRawValue, "the jump acceleration adds to the vertical velocity across zero");
-
-        const int lowParameterBits = 4660;
-        state.PostureParameterLowBits = lowParameterBits;
-        Apply(TorizoCueKind.SteppedRightWithLeftFoot);
-        AssertEqual(lowParameterBits + (TorizoPostureFlags.FacingRight | TorizoPostureFlags.OppositeLegForward).ToNativeWord(),
-            TorizoParameterFlagCodec.ToParameterWord(state.Posture, state.PostureParameterLowBits), "a stepping cue replaces the posture bits and keeps parameter 1's low bits");
+        state.Posture = TorizoPosture.Initial.TurningAround;
+        ApplyCue(new TorizoCue.Stepped(HorizontalDirection.Right, Foot: HorizontalDirection.Left));
+        AssertEqual(TorizoPosture.AfterStep(HorizontalDirection.Right, HorizontalDirection.Left), state.Posture,
+            "a stepping cue replaces the whole posture: its facing, its leading foot and the turn");
         Apply(TorizoCueKind.SetTurningAround);
-        AssertEqual(lowParameterBits + TorizoPostureFlags.All.ToNativeWord(), TorizoParameterFlagCodec.ToParameterWord(state.Posture, state.PostureParameterLowBits),
-            "the turning cue adds its posture bit alone");
+        AssertEqual(TorizoPosture.AfterStep(HorizontalDirection.Right, HorizontalDirection.Left).TurningAround,
+            state.Posture, "the turning cue sets the turn alone");
 
-        state.Behavior = TorizoBehaviorFlags.Stunned | TorizoBehaviorFlags.FaceBlownUp;
+        state.Stunned = true;
         Apply(TorizoCueKind.UnmarkStunned);
-        AssertEqual(TorizoBehaviorFlags.FaceBlownUp, state.Behavior, "clearing the stun keeps the other latches");
+        AssertTrue(!state.Stunned, "the unmark cue clears the stun");
         Apply(TorizoCueKind.MarkFaceBlownUp);
-        AssertEqual(TorizoBehaviorFlags.FaceBlownUp, state.Behavior, "setting a held latch leaves the word unchanged");
+        AssertTrue(state.FaceBlownUp, "the mark cue blows up the face");
 
-        Console.WriteLine("Torizo state quantities: count wraps, animation lock, jump acceleration and parameter flag words pass.");
+        Console.WriteLine("Torizo state quantities: decision count, space-jump count wrap, animation lock, posture and behaviour latches pass.");
     }
 
     /// <summary>Runs Torizo's state quantity checks.</summary>

@@ -1,5 +1,6 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Frontend;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Runtime;
@@ -7,7 +8,6 @@ using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Gameplay;
-using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.World.RoomStates;
 
 namespace SuperMetroid.Verification.Samus.Projectiles;
@@ -23,66 +23,60 @@ internal static class PowerBombRuntimeIntegrationVerification
     internal static void VerifyPowerBombRuntimeRendererIntegration()
     {
         string romPath = Path.GetFullPath("Super Metroid.smc");
-        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
-        CartridgeRoomHeader room = SuperMetroid.TestSupport.RoomHeaderImport.CartridgeRoomHeaderImporter.Load(
+        CartridgeImportAddressSpace bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
+        SelectedRoom room = SuperMetroid.TestSupport.RoomHeaderImport.CartridgeRoomHeaderImporter.Load(
             bus,
-            RoomHeaderDefinitions.AlphaPowerBomb.Pointer);
+            RoomDefinitions.AlphaPowerBomb.Pointer);
         AssertEqual(
-            new RoomIdentity(AreaId.Brinstar, 0x26),
-            room.Identity,
+            RoomDefinitions.AlphaPowerBomb,
+            room.Definition,
             "Power Bomb renderer integration retail room");
 
         var runtime = CreateRetailRuntimeFixture();
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
-        runtime.FrameBoundary.BeginAcceptedFrame(controller1Input: 0);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
+        runtime.FrameBoundary.BeginAcceptedFrame(playerInput: 0);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
         runtime.LoadCartridgeRoomForDebug(
-            RoomHeaderDefinitions.AlphaPowerBomb,
+            RoomDefinitions.AlphaPowerBomb,
             camera: new Position16<RoomPixels>(0, 0));
-        runtime.FrameBoundary.BeginAcceptedFrame(controller1Input: 0);
+        runtime.FrameBoundary.BeginAcceptedFrame(playerInput: 0);
 
-        Rgba32[] baseline = FrontendScenePixelsAccess.Pixels(runtime.PublishDisplayFrame()).ToArray();
+        RgbaPixel[] baseline = FrontendScenePixelsAccess.Pixels(runtime.PublishDisplayFrame()).ToArray();
         SamusPowerBombExplosionState explosion = runtime.BombProjectiles.PowerBombExplosion;
         explosion.Arm();
         explosion.Spawn(
             new(PowerBombRuntimeVerificationDefinitions.ScreenCenterX, PowerBombRuntimeVerificationDefinitions.ScreenCenterY));
-        explosion.StepFrame();
-        AssertEqual(PowerBombExplosionPhase.Inactive, explosion.RenderedPhase,
+        explosion.StepFrame(runtime.Artwork.SamusArtwork.PowerBombGlowColors);
+        AssertEqual(PowerBombExplosionPhase.Inactive, explosion.Blast.RenderedPhase,
             "HDMA allocation setup does not draw the first flash prematurely");
-        explosion.StepFrame();
+        explosion.StepFrame(runtime.Artwork.SamusArtwork.PowerBombGlowColors);
         // The window table is read during display, but the pre-instruction's COLDATA
         // write reaches the PPU only with the following accepted NMI (#1307).
-        runtime.FrameBoundary.BeginAcceptedFrame(controller1Input: 0);
+        runtime.FrameBoundary.BeginAcceptedFrame(playerInput: 0);
 
-        GameplayPpuRenderSnapshot ppu = runtime.Display.DisplayedGameplayPpu;
-        Rgba32[] expected = baseline.ToArray();
-        SnesGameplayFrameRendererConstants.ApplyPowerBombColorMath(
-            expected,
-            PowerBombRenderSnapshot.Capture(explosion),
-            ppu.Layer1Position);
-        Rgba32[] actual = FrontendScenePixelsAccess.Pixels(runtime.PublishDisplayFrame());
-
-        int expectedChangedPixels = CountPowerBombFrameDifferences(baseline, expected);
-        AssertTrue(expectedChangedPixels > 0,
-            "Power Bomb fixture produces a visible first-flash window");
-        AssertEqual(
-            expectedChangedPixels,
-            CountPowerBombFrameDifferences(baseline, actual),
-            "shared runtime renderer changes every expected Power Bomb pixel");
-        AssertEqual(
-            0,
-            CountPowerBombFrameDifferences(expected, actual),
-            "shared runtime renderer matches the bank-$88 Power Bomb compositor");
+        GameplayRenderSnapshot ppu = runtime.Display.DisplayedGameplayScrolls;
+        ColourAddWindowLayer expected = GameplayEffectCapture.CapturePowerBombGlow(
+                PowerBombRenderSnapshot.Capture(explosion), ppu.ForegroundPosition)
+            ?? throw new InvalidOperationException("The active Power Bomb captured no window.");
+        AssertTrue(!expected.Window.IsClosed,
+            "Power Bomb fixture produces a visible first-flash oval");
+        LayeredScene published = GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame());
+        ColourAddWindowLayer window = published.LayersOf<ColourAddWindowLayer>().Single();
+        AssertEqual(expected.Window, window.Window,
+            "the published gameplay frame carries the Power Bomb's oval");
+        RgbaPixel[] actual = FrontendScenePixelsAccess.Pixels(published);
+        AssertTrue(CountPowerBombFrameDifferences(baseline, actual) > 0,
+            "shared runtime rendering shows the Power Bomb window");
 
         Console.WriteLine(
             "  Power Bomb runtime: shared desktop rendering includes the active bank-$88 window.");
     }
 
-    /// <summary>Counts pixels changed between equal-size rendered frames for the window comparison.</summary>
+    /// <summary>Counts pixels changed between equal-size rendered frames.</summary>
     private static int CountPowerBombFrameDifferences(
-        ReadOnlySpan<Rgba32> first,
-        ReadOnlySpan<Rgba32> second)
+        ReadOnlySpan<RgbaPixel> first,
+        ReadOnlySpan<RgbaPixel> second)
     {
         AssertEqual(first.Length, second.Length, "Power Bomb comparison frame lengths");
         int count = 0;

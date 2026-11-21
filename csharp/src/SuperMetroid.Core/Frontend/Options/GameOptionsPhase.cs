@@ -5,28 +5,25 @@ public enum GameOptionsPhase
 {
     /// <summary>Increase screen brightness to the menu maximum.</summary>
     FadeIn,
-    /// <summary>Handle the primary options-page selection.</summary>
-    Main,
+    /// <summary>The page the menu shows takes input: the primary page's selection, the controller page's bindings or the special page's settings (#2560).</summary>
+    Browsing,
     /// <summary>Fade the current page to black before changing pages.</summary>
     DissolveOut,
     /// <summary>Fade the newly loaded page in from black.</summary>
     DissolveIn,
-    /// <summary>Handle controller-binding rows and commands.</summary>
-    ControllerSettings,
-    /// <summary>Handle icon-cancel and moonwalk settings.</summary>
-    SpecialSettings,
     /// <summary>Scroll the controller page toward its lower rows.</summary>
     ScrollControllerDown,
     /// <summary>Scroll the controller page toward its upper rows.</summary>
     ScrollControllerUp,
-    /// <summary>Fade to forced blank before starting the opening sequence.</summary>
+    /// <summary>Fade to black before starting the opening sequence.</summary>
     FadeOutToIntro,
-    /// <summary>Fade to forced blank before returning to file select.</summary>
+    /// <summary>Fade to black before returning to file select.</summary>
     FadeOutToFileSelect,
     /// <summary>Publish the opening-sequence request after the preceding fade completes.</summary>
     StartGame,
-    /// <summary>Native index zero: finish the previous menu's fade-out at forced blank.</summary>
-    FinishFadingOut,
-    /// <summary>Native index one: load the menu pages and spawn the selection missile.</summary>
-    LoadingMenu,
+    /// <summary>
+    /// Hold the black screen the previous menu's fade-out leaves (<see cref="GameOptionsDefinitions.BlackHoldUpdates"/>);
+    /// the selection missile animates from the hold's second update on.
+    /// </summary>
+    BlackHold,
 }

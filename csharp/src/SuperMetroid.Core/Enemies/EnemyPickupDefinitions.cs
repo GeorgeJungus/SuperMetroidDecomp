@@ -2,28 +2,45 @@ using SuperMetroid.Core.Enemies.Deaths;
 
 namespace SuperMetroid.Core.Enemies;
 
-/// <summary>Compiled fixed program selectors for enemy drops.</summary>
+/// <summary>
+/// What enemy drops are: each pickup's animation, what it restores (#2156), how long it lasts and how near a grapple
+/// collects it.
+/// </summary>
 internal static class EnemyPickupDefinitions
 {
     /// <summary>
-    /// The none, small energy, big energy, Power Bomb, missile and Super Missile entries of the pickup table at
-    /// <c>$86:EF04-$86:EF0F</c>: each kind's table offset and drop program. <see cref="EnemyPickupKind.None"/> has no
-    /// program, and <see cref="EnemyPickupKind.NoDrop"/> is not part of the table; the dormant pickup path handles both.
+    /// Each pickup kind's drop animation. A roll that drops nothing shows none; the dormant pickup path handles it.
     /// </summary>
-    internal static EnemyPickupAnimationDefinition Animation(EnemyPickupKind kind)
+    internal static readonly Dictionary<EnemyPickupKind, EnemyPickupAnimationDefinition> Animations = new()
     {
-        int index = (int)kind;
-        EnemyDeathProjectileProgram? program = kind switch
-        {
-            EnemyPickupKind.None => null,
-            EnemyPickupKind.SmallEnergy => EnemyDeathProjectileProgram.SmallEnergy,
-            EnemyPickupKind.BigEnergy => EnemyDeathProjectileProgram.BigEnergy,
-            EnemyPickupKind.PowerBomb => EnemyDeathProjectileProgram.PowerBombs,
-            EnemyPickupKind.Missile => EnemyDeathProjectileProgram.Missiles,
-            EnemyPickupKind.SuperMissile => EnemyDeathProjectileProgram.SuperMissiles,
-            EnemyPickupKind.NoDrop => throw new InvalidDataException($"Enemy pickup kind ${index:X4} has no animation-table entry."),
-            _ => throw new InvalidDataException($"Enemy pickup kind ${index:X4} has no animation-table entry."),
-        };
-        return new EnemyPickupAnimationDefinition(checked((ushort)(index * 2)), program);
-    }
+        [EnemyPickupKind.SmallEnergy] = new(EnemyDeathAndDropSegment.SmallEnergy),
+        [EnemyPickupKind.BigEnergy] = new(EnemyDeathAndDropSegment.BigEnergy),
+        [EnemyPickupKind.PowerBomb] = new(EnemyDeathAndDropSegment.PowerBombs),
+        [EnemyPickupKind.Missile] = new(EnemyDeathAndDropSegment.Missiles),
+        [EnemyPickupKind.SuperMissile] = new(EnemyDeathAndDropSegment.SuperMissiles),
+    };
+
+    /// <summary>How long a new pickup stays to be collected, in updates.</summary>
+    internal const int Lifetime = 400;
+
+    /// <summary>How long a new pickup ignores the grapple's end, in updates.</summary>
+    internal const int GrappleDelay = 16;
+
+    /// <summary>How close on each axis the grapple's end comes, in pixels and exclusive, to collect a pickup.</summary>
+    internal const int GrappleReach = 16;
+
+    /// <summary>The energy a small energy pickup restores.</summary>
+    internal const int SmallEnergyAmount = 5;
+
+    /// <summary>The energy a big energy pickup restores.</summary>
+    internal const int BigEnergyAmount = 20;
+
+    /// <summary>The Power Bombs a Power Bomb pickup restores.</summary>
+    internal const int PowerBombAmount = 1;
+
+    /// <summary>The missiles a missile pickup restores.</summary>
+    internal const int MissileAmount = 2;
+
+    /// <summary>The Super Missiles a Super Missile pickup restores.</summary>
+    internal const int SuperMissileAmount = 1;
 }

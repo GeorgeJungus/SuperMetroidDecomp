@@ -1,14 +1,14 @@
-using SuperMetroid.Core;
+using SuperMetroid.AssetExtraction.Video;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Bosses.SporeSpawn;
-using SuperMetroid.Core.Bosses.SporeSpawn.Artwork;
+using SuperMetroid.Core;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.AssetExtraction.Bosses.SporeSpawn.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Bosses;
 
 /// <summary>Extracts Spore Spawn's initial, health, and death RGB5 images.</summary>
-[CpuBusBoundary("codec: ROM Spore Spawn initial, health and death colors → SporeSpawnColorCatalog")]
 public static class SporeSpawnColorExtractor
 {
     /// <summary>Exports the independent spore palette, four health-dependent body images, and separate sprite/level/background death-color sequences.</summary>
@@ -21,44 +21,39 @@ public static class SporeSpawnColorExtractor
     public static byte[] Extract(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        return SporeSpawnColorCatalog.Write(new SporeSpawnColorDocument
+        return SporeSpawnColorFile.Write(new SporeSpawnColorDocument
         {
             Version = SporeSpawnColorFormat.Version,
-            Spores = Read(SporeSpawnColorRomData.SporeSource),
-            Health = ReadFrames(SporeSpawnColorRomData.HealthSource,
-                SporeSpawnColorRomData.HealthFrameCount),
-            DeathSprite = ReadFrames(SporeSpawnColorRomData.DeathSpriteSource,
-                SporeSpawnColorRomData.DeathSpriteFrameCount),
-            DeathLevel = ReadFrames(SporeSpawnColorRomData.DeathLevelSource,
-                SporeSpawnColorRomData.DeathSceneFrameCount),
-            DeathBackground = ReadFrames(SporeSpawnColorRomData.DeathBackgroundSource,
-                SporeSpawnColorRomData.DeathSceneFrameCount),
+            Spores = Read(SporeSpawnSourceDefinitions.SporeColors),
+            Health = Rgb5Rows.KeyedInTableOrder(SporeSpawnSourceDefinitions.HealthTableOrder, band => band.Key,
+                row => Read(SporeSpawnSourceDefinitions.HealthColors + row * SporeSpawnSourceDefinitions.ImageBytes)),
+            DeathSprite = ReadFrames(SporeSpawnSourceDefinitions.DeathSpriteColors,
+                SporeSpawnColorFormat.DeathSpriteFrameCount),
+            DeathLevel = ReadFrames(SporeSpawnSourceDefinitions.DeathLevelColors,
+                SporeSpawnColorFormat.DeathSceneFrameCount),
+            DeathBackground = ReadFrames(SporeSpawnSourceDefinitions.DeathBackgroundColors,
+                SporeSpawnColorFormat.DeathSceneFrameCount),
         });
 
         PaletteRgb5[][] ReadFrames(int source, int count)
         {
             var frames = new PaletteRgb5[count][];
             for (int frame = 0; frame < count; frame++)
-                frames[frame] = Read(source + frame * SporeSpawnColorRomData.FrameByteCount);
+                frames[frame] = Read(source + frame * SporeSpawnSourceDefinitions.ImageBytes);
             return frames;
         }
 
         PaletteRgb5[] Read(int source)
         {
-            var colors = new PaletteRgb5[SporeSpawnColorRomData.ColorsPerFrame];
+            var colors = new PaletteRgb5[SporeSpawnColorFormat.ColorsPerFrame];
             for (int color = 0; color < colors.Length; color++)
             {
-                int address = source + color * sizeof(ushort);
-                ushort native = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), address);
-                if (!Bgr555.IsColorWord(native))
+                int address = source + color * SporeSpawnSourceDefinitions.ColorWordBytes;
+                int native = RomDataReader.ReadWordFixedBank(bus, address);
+                if (!RgbColor.IsColorWord(checked((ushort)native)))
                     throw new InvalidDataException(
                         $"Spore Spawn color ${address:X6} has an unrepresentable high bit.");
-                colors[color] = new PaletteRgb5
-                {
-                    Red = native & 31,
-                    Green = native >> 5 & 31,
-                    Blue = native >> 10 & 31,
-                };
+                colors[color] = PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(native));
             }
             return colors;
         }

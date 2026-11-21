@@ -1,64 +1,48 @@
-using P = SuperMetroid.Core.Enemies.Atomic.AtomicProgram;
-using SuperMetroid.Core.Programs;
+using P = SuperMetroid.Core.Enemies.Atomic.AtomicSegment;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.Artwork;
+using Beats = SuperMetroid.Core.Animation.AnimationBeats<SuperMetroid.Core.Enemies.Artwork.EnemyFrameId, SuperMetroid.Core.Animation.NoAnimationCue>;
 
 namespace SuperMetroid.Core.Enemies.Atomic;
 
 /// <summary>
-/// Atomic's four spinning animations as typed programs (#641), in place of their bank-$A8 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="AtomicFrame"/> pose and its lists use no owner callbacks.
+/// Atomic's four spinning animations (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and no beat raises a cue for its owner.
 /// </summary>
 internal static class AtomicAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<AtomicProgram, AtomicFrame, NoAnimationCue> Programs { get; } = new(
-        new Dictionary<AtomicProgram, AnimationProgramStep<AtomicProgram, AtomicFrame, NoAnimationCue>[]>
+    /// <summary>The updates each of Atomic's turning frames shows for.</summary>
+    private const int TurnUpdates = 8;
+
+    /// <summary>Atomic turning while it faces up and right, a sixth of a turn a frame.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue>[] UpRightTurn { get; } = Beats.Steady(TurnUpdates,
+        EnemyFrameId.AtomicFacingUpRightTurned0, EnemyFrameId.AtomicFacingUpRightTurned60, EnemyFrameId.AtomicFacingUpRightTurned120,
+        EnemyFrameId.AtomicFacingUpRightTurned180, EnemyFrameId.AtomicFacingUpRightTurned240, EnemyFrameId.AtomicFacingUpRightTurned300);
+
+    /// <summary>Atomic turning while it faces up and left, a sixth of a turn a frame.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue>[] UpLeftTurn { get; } = Beats.Steady(TurnUpdates,
+        EnemyFrameId.AtomicFacingUpLeftTurned0, EnemyFrameId.AtomicFacingUpLeftTurned60, EnemyFrameId.AtomicFacingUpLeftTurned120,
+        EnemyFrameId.AtomicFacingUpLeftTurned180, EnemyFrameId.AtomicFacingUpLeftTurned240, EnemyFrameId.AtomicFacingUpLeftTurned300);
+
+    /// <summary>Every segment's beats: each turn, and each turn played back the other way.</summary>
+    internal static AnimationSegments<AtomicSegment, EnemyFrameId, NoAnimationCue> Segments { get; } = new(
+        new Dictionary<AtomicSegment, AnimationBeat<EnemyFrameId, NoAnimationCue>[]>
     {
-        [P.UpRight] =
-        [
-            Show(0, 8),
-            Show(1, 8),
-            Show(2, 8),
-            Show(3, 8),
-            Show(4, 8),
-            Show(5, 8),
-            GoTo(P.UpRight),
-        ],
-        [P.UpLeft] =
-        [
-            Show(6, 8),
-            Show(7, 8),
-            Show(8, 8),
-            Show(9, 8),
-            Show(10, 8),
-            Show(11, 8),
-            GoTo(P.UpLeft),
-        ],
-        [P.DownLeft] =
-        [
-            Show(5, 8),
-            Show(4, 8),
-            Show(3, 8),
-            Show(2, 8),
-            Show(1, 8),
-            Show(0, 8),
-            GoTo(P.DownLeft),
-        ],
-        [P.DownRight] =
-        [
-            Show(11, 8),
-            Show(10, 8),
-            Show(9, 8),
-            Show(8, 8),
-            Show(7, 8),
-            Show(6, 8),
-            GoTo(P.DownRight),
-        ],
+        [P.UpRightTurning] = UpRightTurn,
+        [P.UpLeftTurning] = UpLeftTurn,
+        [P.UpRightTurningBack] = Beats.Backwards(UpRightTurn),
+        [P.UpLeftTurningBack] = Beats.Backwards(UpLeftTurn),
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<AtomicProgram, AtomicFrame, NoAnimationCue> Show(int pose, int duration) => AnimationProgramStep<AtomicProgram, AtomicFrame, NoAnimationCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    private static Dictionary<AtomicSegment, Animation<AtomicSegment>> StartingAt { get; } = new Dictionary<AtomicSegment, Animation<AtomicSegment>>
+    {
+        [P.UpRightTurning] = Animation<AtomicSegment>.Looping([Segments.Whole(P.UpRightTurning)]),
+        [P.UpLeftTurning] = Animation<AtomicSegment>.Looping([Segments.Whole(P.UpLeftTurning)]),
+        [P.UpRightTurningBack] = Animation<AtomicSegment>.Looping([Segments.Whole(P.UpRightTurningBack)]),
+        [P.UpLeftTurningBack] = Animation<AtomicSegment>.Looping([Segments.Whole(P.UpLeftTurningBack)]),
+    };
 
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<AtomicProgram, AtomicFrame, NoAnimationCue> GoTo(AtomicProgram program) => AnimationProgramStep<AtomicProgram, AtomicFrame, NoAnimationCue>.GoTo(program);
-
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<AtomicSegment> StartingWith(AtomicSegment segment) => StartingAt[segment];
 }

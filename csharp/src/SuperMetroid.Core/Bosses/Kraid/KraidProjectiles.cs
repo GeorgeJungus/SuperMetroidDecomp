@@ -1,10 +1,10 @@
-﻿using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Enemies.Drawing;
 
 namespace SuperMetroid.Core.Bosses.Kraid;
 
@@ -12,531 +12,387 @@ namespace SuperMetroid.Core.Bosses.Kraid;
 [RoomLifetime]
 internal sealed class KraidProjectiles
 {
-    /// <summary>Room scratch memory, services, and tilemap state used throughout the Kraid fight.</summary>
+    /// <summary>Room services used throughout the Kraid fight.</summary>
     private readonly EnemyRoomBinding _room;
     /// <summary>Resolves nail and foot movement against room terrain.</summary>
     private readonly EnemyTerrain _terrain;
-    /// <summary>Provides the native body and seven part slots.</summary>
-    private readonly EnemySlotTable _slotTable;
     /// <summary>Checks mouth, body, and part collisions against Samus and shots.</summary>
     private readonly EnemyCollision _collision;
     /// <summary>Applies contact damage, death state, and resulting drops.</summary>
     private readonly EnemyDeathsAndDrops _deathsAndDrops;
-    /// <summary>Kraid's state and part lookups, part programs, function timer, random numbers and the sound he last requested.</summary>
+    /// <summary>Kraid's part animations and states, random numbers and his sound and music requests.</summary>
     private readonly KraidEncounterAccess _access;
 
     /// <summary>Builds the component from the collaborators it uses.</summary>
-    internal KraidProjectiles(EnemyRoomBinding room, EnemyTerrain terrain, EnemySlotTable slotTable, EnemyCollision collision, EnemyDeathsAndDrops deathsAndDrops, KraidEncounterAccess access)
+    internal KraidProjectiles(EnemyRoomBinding room, EnemyTerrain terrain, EnemyCollision collision, EnemyDeathsAndDrops deathsAndDrops, KraidEncounterAccess access)
     {
         _room = room;
         _terrain = terrain;
-        _slotTable = slotTable;
         _collision = collision;
         _deathsAndDrops = deathsAndDrops;
         _access = access;
     }
 
-    /// <summary>Initializes one lint part and verifies its expected physical slot.</summary>
-    private void InitializeKraidLint(RoomEnemySlot lint, int expectedSlot)
+    /// <summary>Initializes one lint part.</summary>
+    /// <returns>The encounter the lint joins, which it holds from its setup.</returns>
+    internal KraidEnemyState InitializeKraidLint(RoomEnemyPlace lint, KraidLintPart expected, KraidEnemyState state)
     {
-        KraidEnemyState state = _access.RequireKraidState(lint);
-        if (_room.Services.Bosses.IsDefeated(BossBits.AreaBoss))
+        // The lint joins the encounter its body began, which it holds from here (#2218).
+        Ensure.NotNull(state);
+        if (_room.Services.Bosses.IsDefeated(DefeatedBosses.AreaBoss))
         {
             KraidEncounterAccess.MarkKraidPartDead(lint);
-            return;
+            return state;
         }
-        KraidEncounterAccess.EnsureKraidSlot(lint, expectedSlot, "lint");
-        KraidEncounterAccess.RegisterKraidPart(lint, state);
-        lint.PaletteIndex = _slotTable.Slots[0].PaletteIndex;
-        lint.InstructionTimer = NativeCountdown.Start(KraidBehavior.KraidStillPartTimer);
-        _access.SetKraidPartProgram(lint, KraidPartProgram.LintInitial);
-        lint.Frame = EnemyFrameId.KraidLint00;
-        state.Parts[lint.SlotIndex].Function = KraidAiFunction.LintInactive;
-        state.Parts[lint.SlotIndex].LintXOffset = expectedSlot == 2 ? (ushort)0 : unchecked((ushort)-16);
+        KraidLintState part = state.Lint(expected);
+        lint.Shading = state.Parts.Body.Shading;
+        part.ShowPose(KraidPartSegment.LintInitial);
+        part.Phase = KraidLintPhase.Inactive;
+        part.Emergence = KraidArenaDefinitions.LintEmergences[expected];
+        return state;
     }
 
     /// <summary>
-    /// Ports <c>InitAI_KraidNail_Common</c> ($A7:BCF2). Unlike the other parts it has no
+    /// Sets a fingernail up when the room spawns it. Unlike the other parts it has no
     /// dead-room branch: in a defeated Kraid's room the fingernails initialize and run,
-    /// deleting themselves only once slot zero's health reads below one ($A7:BD34).
+    /// deleting themselves only once his body's health reads below one.
     /// </summary>
-    internal void InitializeKraidNail(RoomEnemySlot nail, int expectedSlot)
+    /// <returns>The encounter the fingernail joins, which it holds from its setup.</returns>
+    internal static KraidEnemyState InitializeKraidNail(RoomEnemyPlace nail, KraidNailPart expected, KraidEnemyState state)
     {
-        KraidEnemyState state = _access.RequireKraidState(nail);
-        KraidEncounterAccess.EnsureKraidSlot(nail, expectedSlot, "fingernail");
-        KraidEncounterAccess.RegisterKraidPart(nail, state);
-        nail.PaletteIndex = _slotTable.Slots[0].PaletteIndex;
-        KraidPartState nailPart = state.Parts[nail.SlotIndex];
-        nailPart.NailVelocity = nailPart.NailVelocity.WithX(nailPart.NailVelocity.X.WithFraction(40));
-        nail.Properties = nail.Properties.With(EnemyProperties.Invisible);
-        nail.InstructionTimer = NativeCountdown.Start(KraidBehavior.KraidStillPartTimer);
-        _access.SetKraidPartProgram(nail, KraidPartProgram.NailLoop);
-        nail.Frame = EnemyFrameId.KraidNail0;
-        state.Parts[nail.SlotIndex].NextFunction = KraidAiFunction.FingernailInitialize;
-        state.Parts[nail.SlotIndex].Function = KraidAiFunction.HandleFunctionTimer;
-        state.Parts[nail.SlotIndex].FunctionTimer = 64;
+        // The fingernail joins the encounter its body began, which it holds from here (#2218).
+        Ensure.NotNull(state);
+        KraidNailState nailPart = state.Nail(expected);
+        nail.Shading = state.Parts.Body.Shading;
+        // A fingernail is set up at rest, so its sibling's launch reads it as stopped, as it reads a killed one.
+        nailPart.NailVelocity = FixedVector<RoomPixels>.Zero;
+        // A fingernail set up, at the room's first setup or a respawn, has taken no alternate spawn, as a killed one has not.
+        nailPart.LaunchSide = KraidNailLaunchSide.BodySide;
+        nail.Presence = nail.Presence.With(EnemyPresence.Hidden);
+        // The nail shows its spin's first pose, and the spin waits until its flight starts it from its beginning.
+        _ = nailPart.ShowFirstPose(KraidPartSegment.NailLoop);
+        nailPart.Phase = KraidNailPhase.WaitBeforeLaunch;
+        nailPart.PhaseWait.LastFor(KraidArenaDefinitions.NailLaunchDelayUpdates);
+        return state;
     }
 
-    /// <summary>Registers the rock projectile initializers and per-frame handlers.</summary>
-    internal static void RegisterKraidProjectiles(EnemyProjectileHandlerTable table)
+    /// <summary>The rocks Kraid's rise throws up and the ceiling rocks his roar shakes down (#1760): their spawners start their animations.</summary>
+    internal RockBehavior Rocks { get; } = new();
+
+    /// <summary>
+    /// A rock Kraid spits (#1760): its spawner starts its animation, and a shot one runs its typed burst, the animation its
+    /// definition names.
+    /// </summary>
+    internal RockBehavior SpitRock { get; } = new(KraidRockSegment.SpitRockShot);
+
+    /// <summary>
+    /// One of Kraid's rocks: a rock's flight with room collision, drag and gravity, a ceiling rock's fall, and the rock
+    /// animations' cues.
+    /// </summary>
+    /// <param name="shot">Where the animation a destroying shot starts begins, or null for the shared delete animation.</param>
+    internal sealed class RockBehavior(KraidRockSegment? shot = null)
+        : EnemyProjectileMotionBehavior<KraidRockMotion>(StartingMotions), IEnemyProjectileCues<KraidRockCue>
     {
-        table.RegisterPreInstruction(context =>
+        /// <inheritdoc/>
+        internal override EnemyProjectileAnimation ShotAnimation() =>
+            shot is { } segment ? new KraidRockAnimation(this, segment) : base.ShotAnimation();
+
+        /// <summary>A spat or rising rock flies, and a ceiling rock falls, from its spawn.</summary>
+        private static readonly Dictionary<RoomEnemyProjectileKind, KraidRockMotion?> StartingMotions = new()
         {
-            RunKraidRockPreInstruction(context.Projectile, context.Level);
-        }, EnemyProjectilePreInstruction.KraidRocks);
+            [RoomEnemyProjectileKind.KraidSpitRock] = KraidRockMotion.Flying,
+            [RoomEnemyProjectileKind.KraidRisingRock] = KraidRockMotion.Flying,
+            [RoomEnemyProjectileKind.KraidCeilingRock] = KraidRockMotion.CeilingRockFalling,
+        };
 
-        table.RegisterPreInstruction(context =>
+        /// <inheritdoc/>
+        internal override void Move(EnemyProjectileMotionContext context, KraidRockMotion motion)
         {
-            RunKraidCeilingRockPreInstruction(context.Projectile, context.Level);
-        }, EnemyProjectilePreInstruction.KraidCeilingRocks);
-    }
+            switch (motion)
+            {
+                case KraidRockMotion.Flying:
+                    FlyKraidRock(context.Projectile, context.Level);
+                    break;
+                case KraidRockMotion.CeilingRockFalling:
+                    DropKraidCeilingRock(context.Projectile, context.Level);
+                    break;
+                default:
+                    throw new InvalidOperationException($"Undefined {nameof(KraidRockMotion)} {motion}.");
+            }
+        }
 
-    /// <summary>Ports KraidLintTop's initialization AI.</summary>
-    internal void RunKraidLintTopInitializationAi(RoomEnemySlot slot)
-    {
-        InitializeKraidLint(slot, expectedSlot: 2);
-    }
-
-    /// <summary>Ports KraidLintMiddle's initialization AI.</summary>
-    internal void RunKraidLintMiddleInitializationAi(RoomEnemySlot slot)
-    {
-        InitializeKraidLint(slot, expectedSlot: 3);
-    }
-
-    /// <summary>Ports KraidLintBottom's initialization AI.</summary>
-    internal void RunKraidLintBottomInitializationAi(RoomEnemySlot slot)
-    {
-        InitializeKraidLint(slot, expectedSlot: 4);
-    }
-
-    /// <summary>Ports KraidNail's initialization AI.</summary>
-    internal void RunKraidNailInitializationAi(RoomEnemySlot slot)
-    {
-        InitializeKraidNail(slot, expectedSlot: 6);
-    }
-
-    /// <summary>Ports KraidNailBad's initialization AI.</summary>
-    internal void RunKraidNailBadInitializationAi(RoomEnemySlot slot)
-    {
-        InitializeKraidNail(slot, expectedSlot: 7);
-    }
-
-    /// <summary>Registers the spat rock's typed burst and the rock programs' cues.</summary>
-    internal static void RegisterKraidRockAnimations(EnemyProjectileHandlerTable table)
-    {
-        table.RegisterShotAnimation(RoomEnemyProjectileKind.KraidSpitRock,
-            () => new KraidRockAnimation(KraidRockProgram.SpitRockShot));
-        table.RegisterCue<KraidRockCue>((context, cue) =>
+        /// <summary>Carries out a rock animation's cue: stopping its flight from the next pass.</summary>
+        public void RunCue(EnemyProjectileCueContext context, KraidRockCue cue)
         {
-            RoomEnemyProjectileSlot projectile = context.Projectile;
+            EnemyProjectile projectile = context.Projectile;
             switch (cue)
             {
-                case KraidRockCue.UsePaletteZero:
-                    projectile.PreInstruction = EnemyProjectilePreInstruction.KraidRockSpit_UsePalette0;
-                    return;
-                case KraidRockCue.Delete:
-                    projectile.Clear();
+                case KraidRockCue.StopFlyingFromNextPass:
+                    projectile.HoldStill();
                     return;
                 default:
                     throw new InvalidOperationException($"Undefined {nameof(KraidRockCue)} {cue}.");
             }
-        });
+        }
     }
 
     /// <summary>Checks lint contact against Samus without altering the body phase.</summary>
-    private void ResolveKraidLintContact(RoomEnemySlot lint, SamusState samus)
+    private void ResolveKraidLintContact(RoomEnemyOccupant lintOccupant, SamusState samus, PseudoScrewCharge pseudoScrew)
     {
-        if (lint.Properties.HasAny(EnemyProperties.IgnoreSamusCollision) || !samus.InvincibilityTimer.IsZero)
+        RoomEnemyPlace lint = lintOccupant.Place;
+        if (lint.Contact.HasAny(EnemyContact.IgnoresSamus) || !samus.InvincibilityTimer.IsZero)
             return;
-        ushort edge = unchecked((ushort)(lint.Position.X.Whole + KraidContactDefinitions.LintLeadingEdge));
-        if (unchecked((short)(samus.Position.X.Whole + samus.Kinematics.Radius.X - edge)) < 0 ||
-            unchecked((short)(samus.Position.X.Whole - samus.Kinematics.Radius.X - edge)) >= 0 ||
-            unchecked((short)(samus.Position.Y.Whole + samus.Kinematics.Radius.Y -
-                lint.Position.Y.Whole - KraidContactDefinitions.LintTop)) < 0 ||
-            unchecked((short)(samus.Position.Y.Whole - samus.Kinematics.Radius.Y -
-                lint.Position.Y.Whole - KraidContactDefinitions.LintBottom)) >= 0)
+        int edge = lint.Position.X.Whole + KraidContactDefinitions.LintLeadingEdge;
+        if (samus.Position.X.Whole + samus.Kinematics.Radius.X < edge ||
+            samus.Position.X.Whole - samus.Kinematics.Radius.X >= edge ||
+            samus.Position.Y.Whole + samus.Kinematics.Radius.Y -
+                lint.Position.Y.Whole < KraidContactDefinitions.LintTop ||
+            samus.Position.Y.Whole - samus.Kinematics.Radius.Y -
+                lint.Position.Y.Whole >= KraidContactDefinitions.LintBottom)
             return;
-        ushort push = unchecked((ushort)(~(samus.Kinematics.Radius.X + KraidContactDefinitions.LintPush) +
-            samus.Kinematics.ExtraDisplacement.X.WholePixels));
-        samus.Kinematics.ExtraDisplacement = samus.Kinematics.ExtraDisplacement.WithWholeX(unchecked((short)(
-            unchecked((short)(push - KraidContactDefinitions.LintPush)) < 0 ? push : KraidContactDefinitions.LintPush)));
-        _collision.ResolveNormalEnemyTouch(lint, samus);
-        lint.Properties = lint.Properties.With(EnemyProperties.IgnoreSamusCollision);
+        // The lint pushes Samus left until her body clears its edge by its push distance and one pixel more.
+        int push = -(samus.Kinematics.Radius.X + KraidContactDefinitions.LintPush + KraidContactDefinitions.LintPushClearancePixels) +
+            samus.Kinematics.ExtraDisplacement.X.WholePixels;
+        samus.Kinematics.ExtraDisplacement = samus.Kinematics.ExtraDisplacement.WithWholeX(
+            Math.Min(push, KraidContactDefinitions.LintPush));
+        _collision.ResolveOrdinaryTouch(lintOccupant, samus, pseudoScrew);
+        lint.Contact = lint.Contact.With(EnemyContact.IgnoresSamus);
     }
 
-    /// <summary>Dispatches a nail's active flight or rebound function.</summary>
-    internal void RunKraidNailMain(RoomEnemySlot nail, RoomLevelData? level)
+    /// <summary>Runs a nail's active flight or rebound phase.</summary>
+    internal void RunKraidNailMain(RoomEnemyPlace nail, KraidNailState part, RoomLevelData level)
     {
-        KraidEnemyState state = _access.RequireKraidState(nail);
-        if (_slotTable.Slots[0].Health == 0)
+        if (part.Kraid.Parts.Body.Health == 0)
         {
-            nail.Properties = nail.Properties.With(
-                EnemyProperties.Deleted | EnemyProperties.Invisible);
+            nail.Presence = nail.Presence.With(EnemyPresence.Deleted | EnemyPresence.Hidden);
             return;
         }
 
-        KraidPartState part = state.Parts[nail.SlotIndex];
-        switch (state.Parts[nail.SlotIndex].Function)
+        switch (part.Phase)
         {
-            case KraidAiFunction.HandleFunctionTimer:
-                KraidEncounterAccess.TickKraidFunctionTimer(part);
+            case KraidNailPhase.WaitBeforeLaunch:
+                if (part.PhaseWait.StepRunsOut())
+                    part.Phase = KraidNailPhase.Initialize;
                 return;
 
-            case KraidAiFunction.FingernailInitialize:
+            case KraidNailPhase.Initialize:
                 InitializeKraidNailFlight(nail, part);
                 return;
 
-            case KraidAiFunction.FingernailWaitForLint:
-                if (unchecked((short)(_slotTable.Slots[2].Position.X.Whole - 256)) >= 0)
+            case KraidNailPhase.WaitForLint:
+                if (part.Kraid.Parts.TopLint.Position.X.Whole >= KraidArenaDefinitions.SecondScreenX)
                 {
-                    state.Parts[nail.SlotIndex].Function = part.NextFunction;
-                    nail.Properties = nail.Properties.Without(
-                        EnemyProperties.IgnoreSamusCollision | EnemyProperties.Invisible);
+                    part.Phase = KraidNailPhase.Fire;
+                    nail.Contact = nail.Contact.Without(EnemyContact.IgnoresSamus);
+                    nail.Presence = nail.Presence.Without(EnemyPresence.Hidden);
                 }
                 return;
 
-            case KraidAiFunction.FingernailFire:
-                if (level is null)
-                {
-                    throw new InvalidOperationException(
-                        "Active Kraid fingernail movement requires room collision data.");
-                }
-                TickKraidNailFlight(nail, level);
+            case KraidNailPhase.Fire:
+                TickKraidNailFlight(nail, part, level);
                 return;
 
-            case KraidAiFunction.NoOperation:
-            case KraidAiFunction.GrowBreakCeilingPlatforms:
-            case KraidAiFunction.GrowSetBg2Priority:
-            case KraidAiFunction.GrowFinishBg2Update:
-            case KraidAiFunction.GrowDrawRoomBackground:
-            case KraidAiFunction.GrowFadeInRoomBackground:
-            case KraidAiFunction.MainloopThinking:
-            case KraidAiFunction.SecondPhaseThinking:
-            case KraidAiFunction.MouthOpenReaction:
-            case KraidAiFunction.InitializeEyeGlow:
-            case KraidAiFunction.GlowEye:
-            case KraidAiFunction.UnglowEye:
-            case KraidAiFunction.LintInactive:
-            case KraidAiFunction.LintProduce:
-            case KraidAiFunction.LintCharge:
-            case KraidAiFunction.LintFire:
-            case KraidAiFunction.AlignPartToKraid:
-            case KraidAiFunction.DecrementFunctionTimerAndStartWalk:
-            case KraidAiFunction.FootFirstPhaseThinking:
-            case KraidAiFunction.ProcessHeadInstructionAndTimer:
-            case KraidAiFunction.FootSecondPhaseThinking:
-            case KraidAiFunction.FootSecondPhaseWalkingRight:
-            case KraidAiFunction.FootSecondPhaseWalkToStart:
-            case KraidAiFunction.FootSecondPhaseInitialize:
-            case KraidAiFunction.FootSecondPhaseWalkingLeft:
-            case KraidAiFunction.MainAttackWithMouthOpen:
-            case KraidAiFunction.FootPrepareFirstPhaseLunge:
-            case KraidAiFunction.FootFirstPhaseLunge:
-            case KraidAiFunction.FootFirstPhaseRetreat:
-            case KraidAiFunction.GrowReleaseCamera:
-            case KraidAiFunction.DeathInitialize:
-            case KraidAiFunction.DeathFadeOut:
-            case KraidAiFunction.DeathUpdateTopTilemap:
-            case KraidAiFunction.DeathUpdateBottomTilemap:
-            case KraidAiFunction.DeathSink:
-            case KraidAiFunction.DeathClearTopTilemap:
-            case KraidAiFunction.DeathClearBottomTilemap:
-            case KraidAiFunction.DeathLoadBg3Quarter1:
-            case KraidAiFunction.DeathLoadBg3Quarter2:
-            case KraidAiFunction.DeathLoadBg3Quarter3:
-            case KraidAiFunction.DeathLoadBg3Quarter4:
-            case KraidAiFunction.DeathFadeInBackground:
-            case KraidAiFunction.DeathFinishedWasAlive:
-            case KraidAiFunction.DeathFinishedWasDead:
-            case KraidAiFunction.RestrictSamusToFirstScreen:
-            case KraidAiFunction.RaiseKraidThroughFloor:
-            case KraidAiFunction.RaiseLoadBottomTilemap:
-            case KraidAiFunction.RaiseRocksEvery16Frames:
-            case KraidAiFunction.RaiseRocksEvery8Frames:
-            case KraidAiFunction.RaiseBody:
             default:
-                throw new InvalidDataException(
-                    $"Kraid fingernail function {state.Parts[nail.SlotIndex].Function} is not translated.");
+                throw new InvalidDataException($"Undefined {nameof(KraidNailPhase)} {part.Phase}.");
         }
     }
 
-    /// <summary>Seeds a released nail's velocity, instruction list, and collision state.</summary>
-    internal void InitializeKraidNailFlight(RoomEnemySlot nail, KraidPartState part)
+    /// <summary>Seeds a released nail's velocity, animation, and collision state.</summary>
+    private void InitializeKraidNailFlight(RoomEnemyPlace nail, KraidNailState part)
     {
         // The pair coordinates its next launch through the other actor's previous
         // velocity and spawn flag. Read that actor before overwriting this one's state.
-        int siblingIndex = nail.SlotIndex == 6 ? 7 : 6;
-        KraidPartState siblingPart = _access.RequireKraidState(nail).Parts[siblingIndex];
+        // The sibling is read in its place whatever the place holds (RoomEnemyPlace.FoundEntity): a sibling killed since it
+        // was set up has a cleared place, which reads as a nail at rest that took no alternate spawn, so the launch goes up.
+        KraidNailState? siblingPart = part.SiblingPlace.FoundEntity is KraidNailEntity sibling ? sibling.Part : null;
         int random = _room.Random.Read();
-        part.NailVelocity = KraidNailLaunchDefinitions.FromSiblingVelocity(siblingPart.NailVelocity.Y.WholeWord);
-        part.NailLaunched = true;
-        nail.Properties = nail.Properties.Without(
-            EnemyProperties.IgnoreSamusCollision | EnemyProperties.Invisible);
-        nail.InstructionTimer = NativeCountdown.Start(1);
-        _access.SetKraidPartProgram(nail, KraidPartProgram.NailLoop);
-        part.Function = KraidAiFunction.FingernailFire;
+        part.NailVelocity = KraidNailLaunch.FromSiblingVelocity((siblingPart?.NailVelocity ?? FixedVector<RoomPixels>.Zero).Y);
+        nail.Contact = nail.Contact.Without(EnemyContact.IgnoresSamus);
+        nail.Presence = nail.Presence.Without(EnemyPresence.Hidden);
+        nail.AnimationClock.StepOnNextUpdate();
+        part.SetAnimation(KraidPartSegment.NailLoop);
+        part.Phase = KraidNailPhase.Fire;
 
-        if ((random & 1) == 0 || siblingPart.AlternateSpawn)
+        if (!KraidRandomDefinitions.NailWaitsForLint.IsTakenBy(random) || siblingPart is { LaunchSide: KraidNailLaunchSide.FixedLeft })
         {
-            part.AlternateSpawn = false;
-            RoomEnemySlot body = _slotTable.Slots[0];
-            nail.Position = nail.Position.WithWhole(new(unchecked((ushort)(
-                (body.Position.X.Whole - body.Radius.X - nail.Radius.X) & ~15)), unchecked((ushort)(_slotTable.Slots[1].Position.Y.Whole + 128))));
+            part.LaunchSide = KraidNailLaunchSide.BodySide;
+            RoomEnemyPlace body = part.Kraid.Parts.Body;
+            nail.Position = nail.Position.WithWhole(new(RoomGridConversions.BlockStart(
+                body.Position.X.Whole - body.Radius.X - nail.Radius.X), part.Kraid.Parts.Arm.Position.Y.Whole + KraidArenaDefinitions.NailLaunchBelowArm));
             return;
         }
 
-        part.AlternateSpawn = true;
-        nail.Position = nail.Position.WithWhole(new(50, 240));
-        part.NailVelocity = FixedVector<RoomPixels>.FromWords(1, 0, 0, 0);
-        part.Function = KraidAiFunction.FingernailWaitForLint;
-        part.NextFunction = KraidAiFunction.FingernailFire;
-        nail.Properties = nail.Properties.With(
-            EnemyProperties.IgnoreSamusCollision | EnemyProperties.Invisible);
+        part.LaunchSide = KraidNailLaunchSide.FixedLeft;
+        nail.Position = nail.Position.WithWhole(KraidArenaDefinitions.AlternateNailStart);
+        part.NailVelocity = KraidNailLaunchDefinitions.Parked;
+        part.Phase = KraidNailPhase.WaitForLint;
+        nail.Contact = nail.Contact.With(EnemyContact.IgnoresSamus);
+        nail.Presence = nail.Presence.With(EnemyPresence.Hidden);
     }
 
     /// <summary>Advances nail position and terrain response for one enemy update.</summary>
-    internal void TickKraidNailFlight(RoomEnemySlot nail, RoomLevelData level)
+    private void TickKraidNailFlight(RoomEnemyPlace nail, KraidNailState part, RoomLevelData level)
     {
-        KraidPartState part = _access.Part(nail);
-        if (_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, nail, part.NailVelocity.X.RawValue))
+        if (_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, nail, part.NailVelocity.X))
             part.NailVelocity = part.NailVelocity.WithX(ReflectKraidNailHorizontalVelocity(part.NailVelocity.X));
-        else if (KraidBodyContourReflectsNail(nail))
+        else if (KraidBodyContourReflectsNail(nail, part))
             part.NailVelocity = part.NailVelocity.WithX(ReflectKraidNailHorizontalVelocity(part.NailVelocity.X));
 
-        if (_terrain.MoveEnemyVertically(level, nail, part.NailVelocity.Y.RawValue))
-            part.NailVelocity = part.NailVelocity.WithY(SnesSignedSixteenSixteen.FromRaw(unchecked(-part.NailVelocity.Y.RawValue)));
+        if (_terrain.MoveEnemyVertically(level, nail, part.NailVelocity.Y))
+            part.NailVelocity = part.NailVelocity.WithY(SignedSixteenSixteen.Zero - part.NailVelocity.Y);
     }
 
     /// <summary>Checks whether a nail crosses the body contour that reverses its flight.</summary>
-    internal bool KraidBodyContourReflectsNail(RoomEnemySlot nail)
+    private bool KraidBodyContourReflectsNail(RoomEnemyPlace nail, KraidNailState part)
     {
-        RoomEnemySlot body = _slotTable.Slots[0];
-        ushort contourX = unchecked((ushort)(
-            body.Position.X.Whole + KraidNailContourDefinitions.LeftOffset(
-                unchecked((ushort)(nail.Position.Y.Whole - body.Position.Y.Whole)))));
-        return unchecked((short)(nail.Position.X.Whole + nail.Radius.X - contourX)) >= 0 &&
-            _access.Part(nail).NailVelocity.X.WholePixels >= 0;
+        RoomEnemyPlace body = part.Kraid.Parts.Body;
+        int relativeY = nail.Position.Y.Whole - body.Position.Y.Whole;
+        // A nail above every ledge is pushed back where KraidNailPastLedges places it.
+        int leftOffset = KraidNailContour.LedgeLeftOffset(relativeY) ??
+            _room.Session.BossOverreads.KraidNailPastLedges.LeftOffset(relativeY);
+        int contourX = body.Position.X.Whole + leftOffset;
+        return nail.Position.X.Whole + nail.Radius.X >= contourX &&
+            part.NailVelocity.X.WholePixels >= 0;
     }
 
     /// <summary>
-    /// Native horizontal wall/contour reflections at $A7:BE9E and BEE2 negate
-    /// each word independently. Do not propagate fractional borrow as a normal
-    /// fixed-point negation would; the resulting nonzero-fraction quirk is native.
+    /// A wall or Kraid's contour reverses a flying nail's horizontal speed. A flying nail moves in whole pixels: its launch
+    /// and its wait for the lint set speeds with no fraction (<see cref="KraidNailLaunchDefinitions"/>), and a reversal
+    /// keeps a speed with no fraction one, so the reversal is the plain opposite speed (#1620).
     /// </summary>
-    private static SnesSignedSixteenSixteen ReflectKraidNailHorizontalVelocity(SnesSignedSixteenSixteen velocity) =>
-        SnesSignedSixteenSixteen.FromParts(unchecked((short)-velocity.WholeWord), unchecked((ushort)-velocity.Fraction));
+    private static SignedSixteenSixteen ReflectKraidNailHorizontalVelocity(SignedSixteenSixteen velocity) => -velocity;
 
     /// <summary>Advances a lint part through idle, charge, fire, and reattachment states.</summary>
-    internal void RunKraidLintMain(RoomEnemySlot lint, SamusState? samus)
+    internal void RunKraidLintMain(RoomEnemyOccupant lintOccupant, KraidLintState part, SamusState samus, PseudoScrewCharge pseudoScrew)
     {
-        KraidEnemyState state = _access.RequireKraidState(lint);
-        if (samus is not null)
-            ResolveKraidLintContact(lint, samus);
-        lint.InstructionTimer = NativeCountdown.Start(KraidBehavior.KraidStillPartTimer);
-        KraidPartState part = state.Parts[lint.SlotIndex];
-        switch (state.Parts[lint.SlotIndex].Function)
+        RoomEnemyPlace lint = lintOccupant.Place;
+        ResolveKraidLintContact(lintOccupant, samus, pseudoScrew);
+        switch (part.Phase)
         {
-            case KraidAiFunction.LintInactive:
+            case KraidLintPhase.Inactive:
                 return;
-            case KraidAiFunction.AlignPartToKraid:
-                AlignKraidPart(lint, part);
+            case KraidLintPhase.AlignToKraidBeforeProducing:
+                AlignKraidLint(lint, part);
                 return;
-            case KraidAiFunction.LintProduce:
-                ProduceKraidLint(lint);
+            case KraidLintPhase.Produce:
+                ProduceKraidLint(lint, part);
                 return;
-            case KraidAiFunction.LintCharge:
-                ChargeKraidLint(lint);
+            case KraidLintPhase.Charge:
+                ChargeKraidLint(lint, part);
                 return;
-            case KraidAiFunction.LintFire:
+            case KraidLintPhase.Fire:
                 FireKraidLint(lint, part, samus);
                 return;
-            case KraidAiFunction.NoOperation:
-            case KraidAiFunction.GrowBreakCeilingPlatforms:
-            case KraidAiFunction.GrowSetBg2Priority:
-            case KraidAiFunction.GrowFinishBg2Update:
-            case KraidAiFunction.GrowDrawRoomBackground:
-            case KraidAiFunction.GrowFadeInRoomBackground:
-            case KraidAiFunction.MainloopThinking:
-            case KraidAiFunction.SecondPhaseThinking:
-            case KraidAiFunction.MouthOpenReaction:
-            case KraidAiFunction.InitializeEyeGlow:
-            case KraidAiFunction.GlowEye:
-            case KraidAiFunction.UnglowEye:
-            case KraidAiFunction.FingernailWaitForLint:
-            case KraidAiFunction.HandleFunctionTimer:
-            case KraidAiFunction.DecrementFunctionTimerAndStartWalk:
-            case KraidAiFunction.FootFirstPhaseThinking:
-            case KraidAiFunction.ProcessHeadInstructionAndTimer:
-            case KraidAiFunction.FootSecondPhaseThinking:
-            case KraidAiFunction.FootSecondPhaseWalkingRight:
-            case KraidAiFunction.FootSecondPhaseWalkToStart:
-            case KraidAiFunction.FootSecondPhaseInitialize:
-            case KraidAiFunction.FootSecondPhaseWalkingLeft:
-            case KraidAiFunction.MainAttackWithMouthOpen:
-            case KraidAiFunction.FingernailInitialize:
-            case KraidAiFunction.FingernailFire:
-            case KraidAiFunction.FootPrepareFirstPhaseLunge:
-            case KraidAiFunction.FootFirstPhaseLunge:
-            case KraidAiFunction.FootFirstPhaseRetreat:
-            case KraidAiFunction.GrowReleaseCamera:
-            case KraidAiFunction.DeathInitialize:
-            case KraidAiFunction.DeathFadeOut:
-            case KraidAiFunction.DeathUpdateTopTilemap:
-            case KraidAiFunction.DeathUpdateBottomTilemap:
-            case KraidAiFunction.DeathSink:
-            case KraidAiFunction.DeathClearTopTilemap:
-            case KraidAiFunction.DeathClearBottomTilemap:
-            case KraidAiFunction.DeathLoadBg3Quarter1:
-            case KraidAiFunction.DeathLoadBg3Quarter2:
-            case KraidAiFunction.DeathLoadBg3Quarter3:
-            case KraidAiFunction.DeathLoadBg3Quarter4:
-            case KraidAiFunction.DeathFadeInBackground:
-            case KraidAiFunction.DeathFinishedWasAlive:
-            case KraidAiFunction.DeathFinishedWasDead:
-            case KraidAiFunction.RestrictSamusToFirstScreen:
-            case KraidAiFunction.RaiseKraidThroughFloor:
-            case KraidAiFunction.RaiseLoadBottomTilemap:
-            case KraidAiFunction.RaiseRocksEvery16Frames:
-            case KraidAiFunction.RaiseRocksEvery8Frames:
-            case KraidAiFunction.RaiseBody:
             default:
-                throw new InvalidDataException(
-                    $"Kraid lint slot {lint.SlotIndex} function {state.Parts[lint.SlotIndex].Function} " +
-                    "is not translated.");
+                throw new InvalidDataException($"Undefined {nameof(KraidLintPhase)} {part.Phase} for Kraid lint place {lint.Ordinal}.");
         }
     }
 
-    /// <summary>Places a physical part at its body-relative offset.</summary>
-    internal void AlignKraidPart(RoomEnemySlot partSlot, KraidPartState part)
+    /// <summary>Places a lint at its body-relative offset while its phase wait runs, and produces it on the wait's last update.</summary>
+    private static void AlignKraidLint(RoomEnemyPlace lint, KraidLintState part)
     {
-        partSlot.Position = partSlot.Position.WithWholeX(unchecked((ushort)(_slotTable.Slots[0].Position.X.Whole - partSlot.Radius.X)));
-        KraidEncounterAccess.TickKraidFunctionTimer(part);
+        lint.Position = lint.Position.WithWholeX(part.Kraid.Parts.Body.Position.X.Whole - lint.Radius.X);
+        if (part.PhaseWait.StepRunsOut())
+            part.Phase = KraidLintPhase.Produce;
     }
 
+    /// <summary>Where a lint stands as it emerges from his belly (#2557): its offset from his body, less how far it has come.</summary>
+    private static int EmergedLintX(KraidLintState part) => part.LintXOffset + part.Kraid.Parts.Body.Position.X.Whole - part.LintTravel;
+
     /// <summary>Starts a lint projectile from the attached part.</summary>
-    private void ProduceKraidLint(RoomEnemySlot lint)
+    private static void ProduceKraidLint(RoomEnemyPlace lint, KraidLintState part)
     {
-        lint.Properties = lint.Properties.Without(
-            EnemyProperties.IgnoreSamusCollision | EnemyProperties.Invisible);
-        lint.Position = lint.Position.WithWholeX(unchecked((ushort)(
-            _access.Part(lint).LintXOffset + _slotTable.Slots[0].Position.X.Whole - _access.Part(lint).LintTravel)));
-        _access.Part(lint).LintTravel = unchecked((ushort)(_access.Part(lint).LintTravel + 1));
-        if (unchecked((short)(_access.Part(lint).LintTravel - 32)) >= 0)
+        lint.Contact = lint.Contact.Without(EnemyContact.IgnoresSamus);
+        lint.Presence = lint.Presence.Without(EnemyPresence.Hidden);
+        lint.Position = lint.Position.WithWholeX(EmergedLintX(part));
+        part.LintTravel++;
+        if (part.LintTravel >= KraidArenaDefinitions.LintEmergePixels)
         {
-            _access.Part(lint).Function = KraidAiFunction.LintCharge;
-            _access.Part(lint).FunctionTimer = 30;
+            part.Phase = KraidLintPhase.Charge;
+            part.PhaseWait.LastFor(KraidArenaDefinitions.LintChargeUpdates);
         }
     }
 
     /// <summary>Advances the visible lint charge before firing.</summary>
-    private void ChargeKraidLint(RoomEnemySlot lint)
+    private void ChargeKraidLint(RoomEnemyPlace lint, KraidLintState part)
     {
-        lint.PaletteIndex = (_access.Part(lint).FunctionTimer & 1) != 0 ? (ushort)3584 : (ushort)0;
-        lint.Position = lint.Position.WithWholeX(unchecked((ushort)(
-            _access.Part(lint).LintXOffset + _slotTable.Slots[0].Position.X.Whole - _access.Part(lint).LintTravel)));
-        NativeWordCounterStep charge = NativeCountdown.FromRaw(checked((ushort)_access.Part(lint).FunctionTimer)).Decrement();
-        _access.Part(lint).FunctionTimer = charge.Remaining.RawValue;
-        if (charge.IsZero)
+        lint.Shading = KraidCadenceDefinitions.LintChargeShowsOwnColours.IsInSecondHalfAt(part.PhaseWait.UpdatesLeft)
+            ? part.Kraid.Colours.Parts
+            : EnemyShades.HurtFlashLook;
+        lint.Position = lint.Position.WithWholeX(EmergedLintX(part));
+        if (part.PhaseWait.StepRunsOut())
         {
-            _access.Part(lint).Function = KraidAiFunction.LintFire;
-            _access.LastKraidSoundEffect = new KraidSoundRequest(KraidSoundDefinitions.LintFire);
+            part.Phase = KraidLintPhase.Fire;
+            _access.RequestKraidSound(KraidSoundDefinitions.LintFire);
         }
     }
 
     /// <summary>Launches a lint projectile toward Samus from the part's position.</summary>
-    private static void FireKraidLint(RoomEnemySlot lint, KraidPartState part, SamusState? samus)
+    private static void FireKraidLint(RoomEnemyPlace lint, KraidLintState part, SamusState samus)
     {
-        AddSignedKraidHorizontalDisplacement(lint, KraidPlatformMovement.FiringDisplacement);
-        if (unchecked((short)(lint.Position.X.Whole - 56)) < 0)
-            lint.Properties = lint.Properties.With(EnemyProperties.IgnoreSamusCollision);
-        if (unchecked((short)(lint.Position.X.Whole - 32)) < 0)
+        lint.Position = lint.Position.AdvanceX(KraidPlatformMovement.FiringDisplacement);
+        if (lint.Position.X.Whole < KraidArenaDefinitions.LintIntangibleX)
+            lint.Contact = lint.Contact.With(EnemyContact.IgnoresSamus);
+        if (lint.Position.X.Whole < KraidArenaDefinitions.LintReturnX)
         {
-            lint.Properties = lint.Properties.With(EnemyProperties.Invisible);
-            part.Function = KraidAiFunction.AlignPartToKraid;
-            part.FunctionTimer = 300;
-            part.NextFunction = KraidAiFunction.LintProduce;
+            lint.Presence = lint.Presence.With(EnemyPresence.Hidden);
+            part.Phase = KraidLintPhase.AlignToKraidBeforeProducing;
+            part.PhaseWait.LastFor(KraidArenaDefinitions.LintReloadUpdates);
             part.LintTravel = 0;
         }
 
-        // Native checks support after moving and even on the frame that hides the lint.
-        // Publish carry for Samus's later movement dispatcher, rather than teleporting
-        // her here. The clamp changes only the whole word; retain the fractional borrow.
-        if (samus is not null && EnemyCollision.IsEnemyTouchingSamusFromBelow(lint, samus))
+        // Checks support after moving and even on the frame that hides the lint.
+        // Publish carry for Samus's later movement step, rather than teleporting
+        // her here. The clamp changes only the whole pixels; the fraction of a pixel keeps what the subtraction left.
+        if (EnemyCollision.IsSamusStandingOn(lint, samus))
         {
-            SnesSignedSixteenSixteen carry = samus.Kinematics.ExtraDisplacement.X +
-                SnesSignedSixteenSixteen.FromRaw(KraidPlatformMovement.FiringDisplacement);
-            short whole = carry.WholePixels;
-            samus.Kinematics.ExtraDisplacement = samus.Kinematics.ExtraDisplacement.WithX(carry.WithWholePixels(
-                unchecked((short)(whole - KraidPlatformMovement.MinimumCarryWholePixels)) < 0
-                    ? (short)KraidPlatformMovement.MinimumCarryWholePixels : whole));
+            SignedSixteenSixteen carry = samus.Kinematics.ExtraDisplacement.X + KraidPlatformMovement.FiringDisplacement;
+            samus.Kinematics.ExtraDisplacement = samus.Kinematics.ExtraDisplacement.WithX(
+                carry.WithWholePixelsAtLeast(KraidPlatformMovement.MinimumCarryWholePixels));
         }
     }
 
-    /// <summary>Adds native signed horizontal motion to the body position with word wraparound.</summary>
-    private static void AddSignedKraidHorizontalDisplacement(
-        RoomEnemySlot slot,
-        int displacement)
-    {
-        uint position = slot.Position.X.RawValue;
-        position = unchecked(position + (uint)displacement);
-        slot.Position = slot.Position.WithX(SnesFixedPosition.FromRaw(unchecked(position)));
-    }
-
-    /// <summary>Updates a spit rock's flight and removes it at its native boundary.</summary>
-    internal static void RunKraidRockPreInstruction(
-        RoomEnemyProjectileSlot rock,
+    /// <summary>Updates a spit rock's flight and removes it at its boundary.</summary>
+    internal static void FlyKraidRock(
+        EnemyProjectile rock,
         RoomLevelData level)
     {
         if (EnemyProjectileEngine.MoveProjectileAxis(rock, level, axis: Axis.Horizontal) ||
             EnemyProjectileEngine.MoveProjectileAxis(rock, level, axis: Axis.Vertical))
         {
-            rock.Clear();
+            rock.Delete();
             return;
         }
 
-        short horizontal = unchecked((short)(rock.Velocity.X.RawValue + 8));
-        if (horizontal >= 256)
-            horizontal = -256;
-        rock.Velocity = rock.Velocity.WithX(new SnesSignedEightEight(unchecked((ushort)horizontal)));
-        rock.Velocity = rock.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(rock.Velocity.Y.RawValue + 64))));
+        SignedEightEight horizontal = rock.Velocity.X + KraidRockLaunchDefinitions.RockDrift;
+        if (horizontal >= KraidRockLaunchDefinitions.RockDriftRestart)
+            horizontal = -KraidRockLaunchDefinitions.RockDriftRestart;
+        rock.Velocity = rock.Velocity.WithX(horizontal);
+        rock.Velocity = rock.Velocity.WithY(rock.Velocity.Y + KraidRockLaunchDefinitions.RockGravity);
     }
 
     /// <summary>Updates a falling ceiling rock and its contact with room terrain.</summary>
-    internal static void RunKraidCeilingRockPreInstruction(
-        RoomEnemyProjectileSlot rock,
+    internal static void DropKraidCeilingRock(
+        EnemyProjectile rock,
         RoomLevelData level)
     {
         if (EnemyProjectileEngine.MoveProjectileAxis(rock, level, axis: Axis.Vertical))
         {
-            rock.Clear();
+            rock.Delete();
             return;
         }
-        rock.Velocity = rock.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)((rock.Velocity.Y.RawValue + 24) & 16383))));
+        rock.Velocity = rock.Velocity.WithY(rock.Velocity.Y + KraidRockLaunchDefinitions.CeilingRockGravity);
     }
 
-    /// <summary>Binds nail touch callbacks and their shared contact-damage path.</summary>
-    internal void RegisterKraidNailTouch(EnemySharedReactions table)
+    /// <summary>Runs a nail's touch: the shared contact damage, then the nail's death.</summary>
+    internal void ReactToKraidNailTouch(EnemyTouchContext context)
     {
-        table.AddTouch(slot => slot.EnemyDefinitionPointer == EnemyDefinitionId.KraidNail &&
-                               EnemyCollision.TouchAi(slot) == EnemyInteractionCallback.KraidNailTouch ||
-                               slot.EnemyDefinitionPointer == EnemyDefinitionId.KraidNailBad &&
-                               EnemyCollision.TouchAi(slot) == EnemyInteractionCallback.KraidBadNailTouch,
-            context =>
-            {
-                _collision.ResolveNormalEnemyTouch(context.Slot, context.Samus);
-                // The callback passes the common routine's remaining-health accumulator
-                // to EnemyDeath; its bounded animation selector normalizes values >= 5.
-                if (context.Slot.EnemyDefinitionPointer != 0)
-                    _deathsAndDrops.StartGenericEnemyDeath(context.Slot, checked((ushort)context.Slot.Health));
-            });
+        _collision.ResolveOrdinaryTouch(context);
+        // A fingernail the touch left in its place dies in the explosion the health the touch left names
+        // (LeftoverNumberDeathExplosion).
+        if (!context.Place.IsFree)
+            _deathsAndDrops.StartGenericEnemyDeath(context.Occupant,
+                EnemyDeathExplosionDefinitions.LeftoverNumbered.Named(context.Place.Health), context.Samus);
     }
 
-    /// <summary>Registers the shared pre-instruction used by spit rocks.</summary>
-    internal static void RegisterKraidRockSpitPreInstruction(EnemyProjectileHandlerTable table)
-    {
-        table.RegisterPreInstruction(context =>
-        {
-            context.Projectile.GraphicsIndex = 0;
-        }, EnemyProjectilePreInstruction.KraidRockSpit_UsePalette0);
-    }
 }

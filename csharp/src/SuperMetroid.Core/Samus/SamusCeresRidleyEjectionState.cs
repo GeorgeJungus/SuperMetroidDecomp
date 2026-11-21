@@ -6,145 +6,163 @@ using SuperMetroid.Core.Samus.Poses;
 namespace SuperMetroid.Core.Samus;
 
 /// <summary>
-/// The two-stage Samus handler installed by Ceres Ridley's Mode-7 getaway at
-/// <c>$90:E119-$E21B</c>.
+/// The two-stage shove Ceres Ridley's turning-floor getaway gives Samus, which holds her movement
+/// (<see cref="SamusMovementOwner.CeresRidleyEjection"/>).
 /// </summary>
 /// <remarks>
-/// The native request is made from room-main code, after Samus has already moved for that
-/// frame, so the installed handler first runs on the following gameplay frame.
+/// The request is made from room-main code, after Samus has already moved for that
+/// frame, so the shove first moves her on the following gameplay frame.
 /// </remarks>
 public sealed class SamusCeresRidleyEjectionState
 {
-    /// <summary>Native signed whole-pixel downward speed threshold during Ridley's shove.</summary>
-    private const ushort TerminalDownwardSpeed = 5;
+    /// <summary>True while the shove holds Samus's movement.</summary>
+    public bool IsActive => stage is not ShoveStage.Idle;
 
-    /// <summary>True while `$90:E12E/$E1C8` owns Samus movement.</summary>
-    public bool IsActive { get; private set; }
+    /// <summary>True until the first shove update installs pose and velocity.</summary>
+    public bool IsStarting => stage is ShoveStage.Starting;
 
-    /// <summary>True until the first `$90:E12E` call installs pose and velocity.</summary>
-    public bool InitializationPending { get; private set; }
+    /// <summary>Where the shove stands (#2554): not shoving, starting, or carrying Samus toward the wall its start chose.</summary>
+    private ShoveStage stage = ShoveStage.Idle.Instance;
+
+    /// <summary>The stages of the shove, each holding what it needs.</summary>
+    private abstract record ShoveStage
+    {
+        /// <summary>No shove holds Samus.</summary>
+        internal sealed record Idle : ShoveStage
+        {
+            /// <summary>The one idle stage.</summary>
+            internal static Idle Instance { get; } = new();
+        }
+
+        /// <summary>The shove was requested; its first update installs her pose and velocity and chooses its wall.</summary>
+        internal sealed record Starting : ShoveStage
+        {
+            /// <summary>The one starting stage.</summary>
+            internal static Starting Instance { get; } = new();
+        }
+
+        /// <summary>The shove carries Samus toward <paramref name="Toward"/> until she meets it.</summary>
+        /// <param name="Toward">The wall the shove carries her toward.</param>
+        internal sealed record Pushing(HorizontalDirection Toward) : ShoveStage;
+    }
 
     /// <summary>
-    /// The wall the shove carries Samus toward (native <c>samus_var62</c>); <see cref="CeresRidleyShoveDirection.None"/>
-    /// until initialization chooses a side and again once wall contact ends the shove.
-    /// </summary>
-    public CeresRidleyShoveDirection PushDirection { get; private set; }
-
-    /// <summary>
-    /// <c>SetSamusToBePushedOutOfCeresRidleysWay</c> ($90:E119): installs the handlers
-    /// that the following gameplay frame executes.
+    /// Sets Samus to be pushed out of Ceres Ridley's way: the shove takes her movement
+    /// from the following gameplay frame.
     /// </summary>
     public void Request(SamusState samus)
     {
         Ensure.NotNull(samus);
-        IsActive = true;
-        InitializationPending = true;
+        stage = ShoveStage.Starting.Instance;
 
-        // `$90:E119` writes `$E90E` into the one physical movement-handler word. An
-        // uncrashed ordinary spark consequently retains its boost words as Blue Suit. If
-        // the overwritten pointer was Crystal Flash's raise/drain/finish routine, its
-        // independent palette handler and RTS pose-input pointer survive instead. Neither
+        // The shove takes Samus's movement. An
+        // uncrashed ordinary spark consequently keeps its boost as Blue Suit. If
+        // Crystal Flash's raise/drain/finish held her, its
+        // independent suit colouring and its lock on her pose input survive instead. Neither
         // displaced movement owner can resume after Ridley's shove ends.
-        samus.Shinespark.RelinquishMovementHandler();
-        samus.CrystalFlash.RelinquishMovementHandler();
+        SamusMovementHandOver.To(samus, SamusMovementOwner.CeresRidleyEjection);
 
-        // `$90:E119` replaces only MovementHandler. The ordinary pose-input handler stays
-        // installed: held controller chords are still matched, projectile/HUD input still
-        // runs, and `$90:E1C8` specifically discards a prospective `$4F/$50` damage boost
-        // while the shove remains active. Runtime owns that narrow prospective-pose clear.
-        // Do not install a locked handler pair here; doing so changes controller
-        // semantics and made this cutscene indistinguishable from an elevator/message lock.
+        // The shove takes only her movement; her control stays unlocked. Her held chords still choose poses and her
+        // weapons and HUD still answer, and while the shove lasts the runtime discards any damage boost she would take.
     }
 
-    /// <summary>Executes one `$90:E12E` or `$90:E1C8` handler call.</summary>
-    public CeresRidleyEjectionResult Step(
-
+    /// <summary>Runs one update of the shove.</summary>
+    internal void Step(
         RoomLevelData level,
+        ISamusRoomObjects roomObjects,
         SamusState samus,
-        ushort layer1X,
-        int nmiFrameCounter)
+        int cameraX,
+        int frameCounter)
     {
-
         Ensure.NotNull(level);
         Ensure.NotNull(samus);
-        if (!IsActive)
+        if (stage is ShoveStage.Idle)
             throw new InvalidOperationException("Ceres Ridley ejection is not active.");
 
-        if (InitializationPending)
+        if (stage is not ShoveStage.Pushing pushing)
         {
-            InitializationPending = false;
-
-            // `$90:E12E` selects the ordinary hurt pose from the PREVIOUS pose direction and
-            // refreshes the animation. InitializeSamusPose_1 does not publish the hurt pose's
-            // radius, so the `21 - radius` alignment uses the source pose's live radius; the
-            // ordinary pose epilogue publishes radius 21 on the following frame.
-            bool facingLeft = SamusPoseMetadata.ReadPoseXDirection(samus) == 4;
+            // The ejection selects the ordinary hurt pose from the PREVIOUS pose direction and
+            // refreshes the animation. The pose setup does not publish the hurt pose's
+            // radius, so the alignment from the source pose's live radius to the hurt pose's uses that live radius; the
+            // ordinary pose change publishes the hurt pose's radius on the following frame.
+            bool facingLeft = SamusPoseMetadata.ReadFacingDirection(samus) == SamusFacingDirection.Left;
             samus.Pose = facingLeft
                 ? SamusPoseId.KnockbackLeftPose
                 : SamusPoseId.KnockbackRightPose;
             SamusPresentation.InitializeAnimation(samus);
-            // The gamma initialization owns this shift. Request/BeginFrame must
-            // not publish it early, and subsequent shove frames must not repeat it.
+            // The shove's first update shifts her pose history, once. Moving her centre by the hurt pose's radius less
+            // her live one keeps her in Ceres Ridley's room, whose top row is solid: her top lies at least a block below
+            // the room's, and the move is at most 14 pixels either way.
             samus.CommitPoseHistory();
-            samus.Position = samus.Position.WithWholeY(unchecked((ushort)(
-                samus.Position.Y.Whole - (21 - samus.Kinematics.Radius.Y))));
+            samus.Position = samus.Position.WithWholeY(
+                samus.Position.Y.Whole - (SamusPoseMetadata.ReadPoseYRadius(samus.Pose) - samus.Kinematics.Radius.Y));
 
-            // The side is selected from screen X, not world X. Exact center belongs to the
-            // rightward branch because the native BMI tests a signed `(screenX - 128)`.
-            ushort screenX = unchecked((ushort)(samus.Position.X.Whole - layer1X));
-            PushDirection = unchecked((short)(screenX - 128)) < 0
-                ? CeresRidleyShoveDirection.Left
-                : CeresRidleyShoveDirection.Right;
-            samus.Kinematics.YSpeed = new SnesUnsignedSixteenSixteen(TerminalDownwardSpeed, 0);
+            // The side is selected from Samus's place on the screen, not in the room. The exact centre belongs to the
+            // rightward shove.
+            int screenX = samus.Position.X.Whole - cameraX;
+            stage = new ShoveStage.Pushing(screenX < ScreenGeometry.ScreenWidthPixels / 2
+                ? HorizontalDirection.Left
+                : HorizontalDirection.Right);
+            samus.Kinematics.VerticalVelocity = samus.Kinematics.VerticalVelocity.WithSpeed(SamusVerticalMotionDefinitions.CeresRidleyShoveFallingSpeed);
 
-            // `$90:E12E` initializes only handler state on this call. `$90:E1C8` does not
+            // Only the shove's state is set up on this update. The shove does not
             // perform the first collision/movement pass until the following frame.
-            return new CeresRidleyEjectionResult();
+            return;
         }
 
-        // `Samus_BombJumpFallingXMovement_` deliberately uses the current pose's movement
-        // type ($0A for $53/$54) and the persistent base/extra-run words. Direction comes
-        // from samus_var62 instead of pose facing, so Ridley always throws toward a wall.
+        // The shove moves her across at the base speed of her pose's movement type (the knockback poses' knockback) with
+        // her kept run speeds, toward the shove's own side rather than her facing, so Ridley always throws her toward a
+        // wall.
         SamusHorizontalSpeedState horizontalSpeed = samus.HorizontalSpeed;
-        horizontalSpeed.SelectEnvironmentSpeedTable(
+        horizontalSpeed.SelectSpeedsFor(
             samus.LiquidPhysics.DetermineMovementMedium(samus));
-        uint baseSpeed = horizontalSpeed.CalculateBaseSpeed(
+        UnsignedSixteenSixteen baseSpeed = horizontalSpeed.CalculateBaseSpeed(
             SamusPoseMetadata.ReadMovementType(samus));
-        var requestedX = SamusHorizontalDisplacement.Toward(PushDirection == CeresRidleyShoveDirection.Left, samus, baseSpeed);
-        BlockMoveResult horizontal = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level }, samus.Kinematics, samus, new HorizontalBlockMove { Displacement = requestedX.Displacement, CollisionMovementDirection = requestedX.CollisionDirection });
+        var requestedX = SamusHorizontalDisplacement.Toward(
+            pushing.Toward, samus, baseSpeed);
+        BlockMoveResult horizontal = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, RoomObjects = roomObjects }, samus.Kinematics, samus, samus.Pose, new HorizontalBlockMove { Displacement = requestedX.Displacement, CollisionMovementDirection = requestedX.CollisionDirection });
 
         if (horizontal.Collided)
         {
-            // MoveSamus_Left/Right end in Kill_SamusXSpeed_IfCollisionDetected ($90:E5CE),
-            // which cancels speed boosting and clears the extra-run words as well.
+            // Moving left or right ends by killing X speed when a collision is detected,
+            // which cancels speed boosting and clears the extra-run speed as well.
             samus.HorizontalSpeed.ClearHorizontalMomentum(SamusPoseMetadata.ReadFacingDirection(samus));
-            // `$90:E1FD/$E21C` restore the ordinary handlers, then
-            // HandleKnockbackVerticalCollision ($90:DF6E) sees the still-set collision flag,
-            // clears the movement words and aligns the feet to the previous pose. The push
-            // never sets knockback direction `$0A52`, so `$90:DDE9` does not convert the
-            // hurt pose; `$53/$54` remains for the ordinary movement handler.
-            IsActive = false;
-            PushDirection = CeresRidleyShoveDirection.None;
-            samus.Kinematics.YSpeed = default;
-            samus.Kinematics.YDirection = SamusVerticalDirection.None;
+            // Return her movement to her pose: the knockback lands her and aligns her feet to her earlier pose. The
+            // push gives no knockback direction, so her hurt pose is kept, and the knockback pose stays for her pose's
+            // own movement.
+            stage = ShoveStage.Idle.Instance;
+            samus.Kinematics.VerticalVelocity = SamusVerticalVelocity.Still;
             samus.AlignBottomAfterPoseChange(
                 SamusPoseMetadata.ReadPoseYRadius(samus.PoseHistory.PreviousPose),
                 SamusPoseMetadata.ReadPoseYRadius(samus.Pose));
-            return new CeresRidleyEjectionResult();
+            return;
         }
 
-        // `$90:8F5A` accelerates only while the signed whole speed is below five. The
-        // resulting 16.16 word is passed directly to MoveDown; unlike the common falling
-        // wrapper, this path adds no extra one-pixel downward bias.
-        if (unchecked((short)(samus.Kinematics.YSpeed.Whole - TerminalDownwardSpeed)) < 0)
-        {
-            uint accelerated = unchecked(
-                samus.Kinematics.VerticalSpeedFixed +
-                (samus.Kinematics.YAcceleration.RawValue));
-            samus.Kinematics.YSpeed = SnesUnsignedSixteenSixteen.FromRaw(accelerated);
-        }
-        SamusBlockCollision.MoveVertical(new SamusTerrain { Level = level }, samus.Kinematics, samus, new VerticalBlockMove { Displacement = unchecked((int)samus.Kinematics.VerticalSpeedFixed), ScanLeftToRight = (nmiFrameCounter & 1) == 0 });
-
-        return new CeresRidleyEjectionResult();
+        // Her fall speeds up only while its whole pixels are below the shove's falling speed, and she falls by that speed alone, whichever way
+        // her velocity heads and without the extra pixel an ordinary fall adds.
+        UnsignedSixteenSixteen fallSpeed = samus.Kinematics.VerticalVelocity.Speed;
+        if (fallSpeed.IsSlowerThan(SamusVerticalMotionDefinitions.CeresRidleyShoveFallingSpeed))
+            samus.Kinematics.VerticalVelocity = samus.Kinematics.VerticalVelocity.WithSpeed(fallSpeed + samus.Kinematics.YAcceleration);
+        SamusBlockCollision.MoveVertical(new SamusTerrain { Level = level, RoomObjects = roomObjects }, samus.Kinematics, samus, samus.Pose, new VerticalBlockMove { Displacement = SamusVerticalVelocity.Falling(samus.Kinematics.VerticalVelocity.Speed).Displacement, ScanLeftToRight = SamusCadenceDefinitions.BlockScansLeftToRight.IsDue(frameCounter) });
     }
+
+    /// <summary>Where Ceres Ridley's shove stands: inactive, starting, or pushing toward its side.</summary>
+    private abstract record Shove
+    {
+        /// <summary>No shove holds her.</summary>
+        internal static Shove Inactive { get; } = new InactiveShove();
+
+        /// <summary>The shove has been requested and starts on its next update.</summary>
+        internal static Shove Starting { get; } = new StartingShove();
+
+        /// <summary>No shove holds her.</summary>
+        private sealed record InactiveShove : Shove;
+
+        /// <summary>The shove starts on its next update.</summary>
+        private sealed record StartingShove : Shove;
+    }
+
+    /// <summary>The shove pushes her toward <paramref name="Side"/>.</summary>
+    /// <param name="Side">The side it pushes her toward.</param>
+    private sealed record Pushing(HorizontalDirection Side) : Shove;
 }

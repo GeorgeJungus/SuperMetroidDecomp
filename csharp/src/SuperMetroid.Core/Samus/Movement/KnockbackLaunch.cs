@@ -6,27 +6,24 @@ public sealed record KnockbackLaunch
     /// <summary>The direction the knockback carries Samus horizontally.</summary>
     public required KnockbackHorizontalDirection KnockbackXDirection { get; init; }
 
-    /// <summary>Nonzero producer-owned hurt countdown in gameplay updates; normal contact supplies five, while scripted intro Rinka contact supplies eleven.</summary>
-    public NativeCountdown KnockbackTimer { get; init; } = NativeCountdown.Start(5);
+    /// <summary>
+    /// The hurt countdown in gameplay updates, which the producer of the hit owns: an enemy's touch supplies
+    /// <see cref="Enemies.EnemyCollisionDefinitions.SamusTouchKnockbackUpdates"/>, the intro Rinka's strike its own.
+    /// </summary>
+    public required int KnockbackTimer { get; init; }
 
     /// <summary>
-    /// The launch a damage producer left pending on Samus: the direction its contact published and the hurt
-    /// countdown still running. Samus still stores the direction as the cartridge's left/right word, zero
-    /// for left and one for right; any other word is corrupt state.
+    /// The launch Samus's hurt state gives: the knockback direction the hit's contact set on her, and the hurt countdown
+    /// still running. Both are her state from the hit until her knockback ends, which the knockback's movement reads as it
+    /// runs; the start reads them as they stand.
     /// </summary>
-    internal static KnockbackLaunch FromPendingHit(SamusState samus)
+    internal static KnockbackLaunch FromHurtState(SamusState samus)
     {
         Ensure.NotNull(samus);
         return new KnockbackLaunch
         {
-            KnockbackXDirection = samus.KnockbackXDirection switch
-            {
-                KnockbackHorizontalDirection.Left => KnockbackHorizontalDirection.Left,
-                KnockbackHorizontalDirection.Right => KnockbackHorizontalDirection.Right,
-                _ => throw new InvalidDataException(
-                    $"Pending knockback horizontal direction {samus.KnockbackXDirection} is neither left nor right."),
-            },
-            KnockbackTimer = samus.KnockbackTimer,
+            KnockbackXDirection = samus.KnockbackXDirection,
+            KnockbackTimer = samus.KnockbackHold.UpdatesLeft,
         };
     }
 }

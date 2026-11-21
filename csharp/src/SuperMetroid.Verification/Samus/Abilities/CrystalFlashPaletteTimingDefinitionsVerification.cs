@@ -1,46 +1,40 @@
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Core.Samus.Colours;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Hardware;
-using static SuperMetroid.Verification.Harness.RetailPresentationFixtureVerification;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Assets;
 namespace SuperMetroid.Verification.Samus.Abilities;
 using SuperMetroid.Verification.Harness;
 
 /// <summary>Checks Crystal Flash body-palette durations and the full production color cycle.</summary>
 internal static class CrystalFlashPaletteTimingDefinitionsVerification
 {
-    /// <summary>Compares ten native timer words and checks 100 palette updates without runtime timer reads.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Crystal Flash palette timing definitions")]
+    /// <summary>
+    /// Compares ten native timer words with the body pulse's beats (#2387) and checks 100 palette updates without runtime
+    /// timer reads.
+    /// </summary>
     internal static void VerifyCrystalFlashPaletteTimingDefinitions(
-        SuperMetroidAddressSpace rom)
+        CartridgeImportAddressSpace rom)
     {
-        for (ushort record = 0;
-             record < CrystalFlashPaletteTimingDefinitions.RecordCount;
-             record++)
+        IReadOnlyList<AnimationBeat<PictureShade, NoAnimationCue>> pulse =
+            SamusGlowAnimationDefinitions.Segments.Beats(SamusGlowSegment.Of(SamusGlow.CrystalFlashBody));
+        AssertEqual(CrystalFlashPaletteTimingDefinitionsConstants.RecordCount, pulse.Count, "the body pulse has one shade per native record");
+        for (int record = 0; record < CrystalFlashPaletteTimingDefinitionsConstants.RecordCount; record++)
         {
-            int address = CrystalFlashPaletteTimingDefinitions.NativeFirstTimerAddress +
-                record * CrystalFlashPaletteTimingDefinitions.RecordByteCount;
-            ushort nativeDuration = CartridgeImportSource.Require(rom).ReadCartridgeWord(address);
-            ushort byteOffset = unchecked((ushort)(
-                record * CrystalFlashPaletteTimingDefinitions.RecordByteCount));
-            AssertEqual(nativeDuration,
-                CrystalFlashPaletteTimingDefinitions.DurationForByteOffset(byteOffset),
-                $"Crystal Flash body-palette duration {record}");
+            int address = CrystalFlashPaletteTimingDefinitionsConstants.NativeFirstTimerAddress +
+                record * CrystalFlashPaletteTimingDefinitionsConstants.RecordByteCount;
+            ushort nativeDuration = rom.ReadCartridgeWord(address);
+            var beat = (AnimationBeat<PictureShade, NoAnimationCue>.Frame)pulse[record];
+            AssertEqual(nativeDuration, beat.Duration, $"Crystal Flash body-palette duration {record}");
+            AssertEqual(SamusShades.CrystalFlashBody[record], beat.Shown, $"Crystal Flash body pulse shade {record}");
         }
 
-        AssertThrows<InvalidDataException>(
-            () => CrystalFlashPaletteTimingDefinitions.DurationForByteOffset(1),
-            "Crystal Flash timing rejects an unaligned restored offset");
-        AssertThrows<InvalidDataException>(
-            () => CrystalFlashPaletteTimingDefinitions.DurationForByteOffset(
-                CrystalFlashPaletteTimingDefinitions.RecordCount *
-                    CrystalFlashPaletteTimingDefinitions.RecordByteCount),
-            "Crystal Flash timing rejects an offset beyond the authored cycle");
-
-        var samus = new SamusState
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
         {
             Pose = SamusPoseId.FacingRightNormalPose,
             Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128)),
@@ -51,33 +45,23 @@ internal static class CrystalFlashPaletteTimingDefinitionsVerification
             PowerBombs = 10,
         };
         SamusPoseMetadata.RefreshCollisionRadii(samus);
-        samus.HorizontalSpeed.SpecialPaletteTimer = NativeCountdown.Start(0);
         AssertTrue(
-            samus.CrystalFlash.TryBegin(
-                samus, controllerInput: 0, inputCheck: CrystalFlashInputCheck.Skipped),
+            samus.CrystalFlash.TryBegin(samus, SamusCrystalFlashState.RequiredInput),
             "Crystal Flash timing production fixture begins");
 
         var guard = NewCrystalFlashPaletteTimingReadGuard(rom);
-        var cgram = new SnesCgram();
-        var colors = RetailPresentationFixture().CrystalFlashColors;
-        int callCount = CrystalFlashPaletteTimingDefinitions.RecordCount *
-            CrystalFlashPaletteTimingDefinitions.AuthoredDuration;
+        var samusColours = new SamusColours();
+        const int shadeUpdates = 10;
+        int callCount = CrystalFlashPaletteTimingDefinitionsConstants.RecordCount * shadeUpdates;
         for (int call = 0; call < callCount; call++)
         {
-            AssertTrue(samus.CrystalFlash.UpdatePalette(cgram, samus, colors: colors),
+            AssertTrue(samus.CrystalFlash.UpdateColouring(samusColours, samus),
                 $"Crystal Flash timing call {call} retains palette ownership");
 
-            ushort expectedTimer = unchecked((ushort)(
-                CrystalFlashPaletteTimingDefinitions.AuthoredDuration -
-                call % CrystalFlashPaletteTimingDefinitions.AuthoredDuration));
-            int loadedRecord = call / CrystalFlashPaletteTimingDefinitions.AuthoredDuration;
-            ushort expectedOffset = unchecked((ushort)(
-                (loadedRecord + 1) % CrystalFlashPaletteTimingDefinitions.RecordCount *
-                CrystalFlashPaletteTimingDefinitions.RecordByteCount));
-            AssertEqual(expectedTimer, samus.CrystalFlash.CrystalPaletteTimer.RawValue,
+            AssertEqual(shadeUpdates - call % shadeUpdates, samus.CrystalFlash.BodyPulse.UpdatesLeft,
                 $"production Crystal Flash body timer call {call}");
-            AssertEqual(expectedOffset, samus.CrystalFlash.BodyPaletteRecordOffset,
-                $"production Crystal Flash body record call {call}");
+            AssertEqual(SamusShades.CrystalFlashBody[call / shadeUpdates], samus.CrystalFlash.BodyPulse.Shown,
+                $"production Crystal Flash body shade call {call}");
         }
 
         AssertEqual(0, guard.ForbiddenReadAttempts,
@@ -92,11 +76,11 @@ internal static class CrystalFlashPaletteTimingDefinitionsVerification
         new CartridgeReadGuard(source).Forbid(address =>
             {
                 int relative = address -
-                    CrystalFlashPaletteTimingDefinitions.NativeFirstTimerAddress;
+                    CrystalFlashPaletteTimingDefinitionsConstants.NativeFirstTimerAddress;
                 return relative >= 0 &&
-                    relative < CrystalFlashPaletteTimingDefinitions.RecordCount *
-                        CrystalFlashPaletteTimingDefinitions.RecordByteCount &&
-                    relative % CrystalFlashPaletteTimingDefinitions.RecordByteCount < 2;
+                    relative < CrystalFlashPaletteTimingDefinitionsConstants.RecordCount *
+                        CrystalFlashPaletteTimingDefinitionsConstants.RecordByteCount &&
+                    relative % CrystalFlashPaletteTimingDefinitionsConstants.RecordByteCount < 2;
             },
             address => $"Crystal Flash palette handler attempted timer read ${address:X6}.");
 

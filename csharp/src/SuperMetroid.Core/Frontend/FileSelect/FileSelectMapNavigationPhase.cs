@@ -1,6 +1,6 @@
 namespace SuperMetroid.Core.Frontend.FileSelect;
 
-/// <summary>Exclusive navigation phases; these names are not cartridge dispatcher addresses.</summary>
+/// <summary>The steps of moving between the area map and the room map.</summary>
 public enum FileSelectMapNavigationPhase
 {
     /// <summary>Accepts area-map confirm or cancel edges.</summary>

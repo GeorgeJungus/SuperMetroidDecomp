@@ -1,47 +1,45 @@
-using P = SuperMetroid.Core.Enemies.Nuclear.NuclearWaffleProgram;
-using SuperMetroid.Core.Enemies.Nuclear.Artwork;
-using SuperMetroid.Core.Programs;
+using P = SuperMetroid.Core.Enemies.Nuclear.NuclearWaffleSegment;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Nuclear;
 
 /// <summary>
-/// Puromi/Nuclear Waffle's body animation as a typed program (#641), in place of their bank-$A6 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="NuclearWaffleFrame"/> pose and its lists use no owner callbacks.
+/// The Nuclear Waffle's body animation (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and no beat raises a cue for its owner.
 /// </summary>
 internal static class NuclearWaffleAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<NuclearWaffleProgram, NuclearWaffleFrame, NoAnimationCue> Programs { get; } = new(
-        new Dictionary<NuclearWaffleProgram, AnimationProgramStep<NuclearWaffleProgram, NuclearWaffleFrame, NoAnimationCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<NuclearWaffleSegment, EnemyFrameId, NoAnimationCue> Segments { get; } = new(
+        new Dictionary<NuclearWaffleSegment, AnimationBeat<EnemyFrameId, NoAnimationCue>[]>
     {
         [P.BodyLoop] =
         [
-            Show(0, 3),
-            Show(1, 3),
-            Show(4, 3),
-            Show(2, 3),
-            Show(3, 3),
-            Show(5, 3),
-            Show(0, 3),
-            Show(1, 3),
-            Show(6, 3),
-            Show(2, 3),
-            Show(3, 3),
-            Show(7, 3),
-            GoTo(P.BodyLoop),
+            Show(EnemyFrameId.NuclearWaffleBodyTurned0, 3),
+            Show(EnemyFrameId.NuclearWaffleBodyTurned45, 3),
+            Show(EnemyFrameId.NuclearWaffleBodyTurned90, 3),
+            Show(EnemyFrameId.NuclearWaffleBodyTurned135, 3),
+            Show(EnemyFrameId.NuclearWaffleBodyTurned180, 3),
+            Show(EnemyFrameId.NuclearWaffleBodyTurned225, 3),
+            Show(EnemyFrameId.NuclearWaffleBodyTurned0, 3),
+            Show(EnemyFrameId.NuclearWaffleBodyTurned45, 3),
+            Show(EnemyFrameId.NuclearWaffleBodyTurned270, 3),
+            Show(EnemyFrameId.NuclearWaffleBodyTurned135, 3),
+            Show(EnemyFrameId.NuclearWaffleBodyTurned180, 3),
+            Show(EnemyFrameId.NuclearWaffleBodyTurned315, 3),
         ],
     });
 
-    /// <summary>The spritemaps <paramref name="programs"/> show, in authored order with repeats.</summary>
-    internal static IEnumerable<ushort> Spritemaps(params NuclearWaffleProgram[] programs) =>
-        programs.SelectMany(program => Programs.Steps(program))
-            .OfType<AnimationProgramStep<P, NuclearWaffleFrame, NoAnimationCue>.ShowStep>()
-            .Select(step => NuclearWaffleFrameDefinitions.Spritemap(step.Frame));
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    private static Dictionary<NuclearWaffleSegment, Animation<NuclearWaffleSegment>> StartingAt { get; } = new Dictionary<NuclearWaffleSegment, Animation<NuclearWaffleSegment>>
+    {
+        [P.BodyLoop] = Animation<NuclearWaffleSegment>.Looping([Segments.Whole(P.BodyLoop)]),
+    };
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<NuclearWaffleProgram, NuclearWaffleFrame, NoAnimationCue> Show(int pose, int duration) => AnimationProgramStep<NuclearWaffleProgram, NuclearWaffleFrame, NoAnimationCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<NuclearWaffleSegment> StartingWith(NuclearWaffleSegment segment) => StartingAt[segment];
 
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<NuclearWaffleProgram, NuclearWaffleFrame, NoAnimationCue> GoTo(NuclearWaffleProgram program) => AnimationProgramStep<NuclearWaffleProgram, NuclearWaffleFrame, NoAnimationCue>.GoTo(program);
-
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, NoAnimationCue>.Frame(frame, duration);
 }

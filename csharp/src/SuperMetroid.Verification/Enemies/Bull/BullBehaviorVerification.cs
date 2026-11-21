@@ -1,14 +1,16 @@
-using SuperMetroid.Core.Programs;
-using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core;
+using SuperMetroid.Core.Animation;
+using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Bull;
 using SuperMetroid.Core.Enemies.Bull.Artwork;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies.Bull;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
+using SuperMetroid.Core.Samus.Projectiles;
+using SuperMetroid.Core.Progression;
 
 /// <summary>Checks Bull's normal loop and its immune-shot reaction animation.</summary>
 internal static class BullBehaviorVerification
@@ -19,65 +21,103 @@ internal static class BullBehaviorVerification
     /// </summary>
     internal static void VerifyBullBehavior()
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-        slot.Bind(EnemyDefinitionId.Bull, slot.Definition);
-        slot.Bind(slot.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = BullFrameToolingDefinitions.Bank });
-        enemies.BullBehavior.InitializeBull(slot);
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+        place.Bind(EnemyDefinitionId.Bull, place.KeptDefinition);
+        place.Bind(place.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
+        place.SetSpawnWords(EnemyDefinitionId.Bull, words => words);
+        enemies.BullBehavior.InitializeBull(place.HeldOccupant().SpawnSettings<BullSpawnSettings>(), place);
         BullEnemyState state = enemies.BullStates[0] ?? throw new InvalidDataException("Bull initializer did not publish typed state.");
-        AssertEqual(AnimationProgramCursor<BullProgram>.Start(BullProgram.Normal), state.Program, "Bull initializer animation");
-        AssertEqual(EnemyInstructionRunner.ExpectedLoop(BullAnimations.Programs, BullProgram.Normal, BullFrameToolingDefinitions.Spritemap),
-            EnemyInstructionRunner.ShownFrames(slot, EnemyInstructionRunner.LoopUpdates(BullAnimations.Programs, BullProgram.Normal)),
+        AssertEqual(new AnimationPlayback<BullSegment>(BullAnimations.StartingWith(BullSegment.Idle), AnimationPlace.StartOfAnimation), state.Playback, "Bull initializer animation");
+        AssertEqual(EnemyInstructionRunner.ExpectedLoop(BullAnimations.Segments, BullSegment.Idle, BullFrameToolingDefinitions.Spritemap),
+            EnemyInstructionRunner.ShownFrames(place, EnemyInstructionRunner.LoopUpdates(BullAnimations.Segments, BullSegment.Idle)),
             "Bull normal loop");
 
-        BullBehavior.ResolveBullImmuneShot(slot, state, 2);
-        AssertEqual(AnimationProgramCursor<BullProgram>.Start(BullProgram.Shot), state.Program, "Bull immune-shot animation");
-        ushort[] shot = BullAnimationsConstants.Spritemaps(BullProgram.ShotLoop).ToArray();
-        ushort[] expected = [.. Enumerable.Repeat(shot, 5).SelectMany(frames => frames), BullAnimationsConstants.Spritemaps(BullProgram.Normal).First()];
+        BullBehavior.ResolveBullImmuneShot(place, state, BullMovementDefinitions.ShotAngles.For(SamusProjectileDirection.Right));
+        AssertEqual(new AnimationPlayback<BullSegment>(BullAnimations.Shot, AnimationPlace.StartOfAnimation), state.Playback, "Bull immune-shot animation");
+        ushort[] shot = BullAnimationsConstants.Spritemaps(BullSegment.Shot).ToArray();
+        ushort[] expected = [.. Enumerable.Repeat(shot, 5).SelectMany(frames => frames), BullAnimationsConstants.Spritemaps(BullSegment.Idle).First()];
         AssertEqual(EnemyInstructionRunner.ExpectedFrames(expected, Enumerable.Repeat(3, expected.Length)),
-            EnemyInstructionRunner.ShownFrames(slot, 61), "Bull shot program repeats five times and returns to normal");
-        AssertEqual((ushort)0, slot.Timer.RawValue, "Bull shot loop exhausts its native repeat timer");
-        Console.WriteLine("  Bull behavior: the normal loop and the five-repeat immune-shot reaction run as the cartridge does.");
+            EnemyInstructionRunner.ShownFrames(place, 61), "Bull shot program repeats five times and returns to normal");
+
+        // #2350: a bomb that leaves the Bull unhurt kicks it as the original's shot table kicks a shot fired up facing
+        // right, the direction the original reads for every bomb.
+        RoomEnemyPlace bombed = enemies.Places.InUpdateOrder[1];
+        bombed.Bind(EnemyDefinitionId.Bull, bombed.KeptDefinition);
+        bombed.SetSpawnWords(EnemyDefinitionId.Bull, words => words);
+        enemies.BullBehavior.InitializeBull(bombed.HeldOccupant().SpawnSettings<BullSpawnSettings>(), bombed);
+        var bomb = new SamusBomb(0);
+        bomb.OccupyAsPlaced(SamusProjectileType.Of(SamusProjectileFamily.Bomb));
+        var context = new EnemyBombContext(bombed.HeldOccupant(), bomb.HeldBomb(), InstalledFixtures.CreateProjectileSystem(), RoomEnemyFrameFixtures.StandaloneSamus(),
+            SelectedShot: SuperMetroid.Core.Enemies.Bull.BullReactions.Shot, UsesFrameHitboxes: false, new Position16<RoomPixels>(0, 0));
+        (BullBehavior.BombReaction(bombed.RequireSpeciesState<BullEnemyState>()).AfterCommon ?? throw new InvalidOperationException("The Bull has no bomb recoil."))(
+            new EnemyBombHitContext(context, bombed.Health));
+        AssertEqual(BullMovementDefinitions.ShotAngles.For(SamusProjectileDirection.UpFacingRight), bombed.RequireSpeciesState<BullEnemyState>().Angle,
+            "an unhurting bomb kicks the Bull straight up");
+        Console.WriteLine("  Bull behavior: the normal loop, the five-repeat immune-shot reaction and the bomb's upward kick run as the cartridge does.");
     }
 
     /// <summary>
-    /// A deceleration that overshoots: speed 10 shrinks by the acceleration 24 to the wrapped word 65522, which the slot
-    /// variable keeps; the next decelerating update reads that word as below zero and stops the flight, clearing speed,
-    /// acceleration and its delta and returning to the movement delay. Both updates run the production main AI.
+    /// #2065: a Bull's speed stays within 0 through 2880 256ths of a pixel an update, so its moves read it as an ordinary
+    /// speed. A flight from rest under the fastest cap, 2815 256ths, accelerates while below it and overshoots once, to
+    /// 2880; braking runs the acceleration out with 360 256ths left. An immune shot's kick (six pixels an update, braked
+    /// from a pixel) runs the acceleration below zero with 304 256ths left; the same kick while the Bull waits, with no
+    /// braking change, brakes onto exactly zero. The speed is never below zero before a decelerating update stops the
+    /// flight.
     /// </summary>
-    internal static void VerifyBullDecelerationOvershoot()
+    internal static void VerifyBullSpeedStaysInFlightRange()
     {
-        var enemies = new RoomEnemySystem(new EnemySession());
-        RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-        slot.Bind(EnemyDefinitionId.Bull, slot.Definition);
-        enemies.BullBehavior.InitializeBull(slot);
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom());
+        RoomEnemyPlace slot = enemies.Places.InUpdateOrder[0];
+        slot.Bind(EnemyDefinitionId.Bull, slot.KeptDefinition);
+        slot.SetSpawnWords(EnemyDefinitionId.Bull, words => words);
+        enemies.BullBehavior.InitializeBull(slot.HeldOccupant().SpawnSettings<BullSpawnSettings>(), slot);
         BullEnemyState state = slot.RequireSpeciesState<BullEnemyState>();
-        state.Function = BullEnemyFunction.Decelerating;
-        state.Speed = 10;
-        state.Acceleration = 48;
-        state.AccelerationDelta = 24;
-        state.AccelerationIntervalTimer = NativeCountdown.Start(1);
+        SignedEightEight brakingStep = SignedEightEight.FromTwoHundredFiftySixthsOfPixel(24);
 
-        BullBehavior.RunBullMain(slot, state, samus: null);
-        AssertEqual(24, state.Acceleration, "the expiring interval shrinks the acceleration by its delta");
-        AssertEqual(65522, state.Speed, "the overshooting deceleration leaves the wrapped speed word");
-        AssertEqual(BullEnemyFunction.Decelerating, state.Function, "the overshoot is read on the following update");
+        SignedEightEight fastestCap = SignedEightEight.FromTwoHundredFiftySixthsOfPixel(2815);
+        state.AccelerationDelta = brakingStep;
+        int accelerations = 0;
+        while (state.IsBelow(fastestCap))
+        {
+            state.Accelerate();
+            accelerations++;
+        }
+        AssertEqual(15, accelerations, "a flight under the fastest cap accelerates fifteen times");
+        AssertEqual(2880, state.Speed.InTwoHundredFiftySixthsOfPixel, "the last acceleration overshoots the fastest cap to 2880 256ths");
+        int Brake()
+        {
+            while (!state.HasStopped)
+            {
+                AssertTrue(state.Speed > SignedEightEight.Zero, "a braking Bull flies at a speed above zero");
+                state.Decelerate();
+            }
+            AssertTrue(state.Speed >= SignedEightEight.Zero, "a Bull stops at a speed of zero or more");
+            return state.Speed.InTwoHundredFiftySixthsOfPixel;
+        }
+        AssertEqual(360, Brake(), "braking a flight runs its acceleration out with 360 256ths left");
+        AssertTrue(global::SuperMetroid.Core.PrivateState.Get<global::SuperMetroid.Core.Enemies.Bull.BullEnemyState, global::SuperMetroid.Core.Spatial.SignedEightEight>(state, "Acceleration").IsZero, "braking a flight runs its acceleration out exactly");
 
-        BullBehavior.RunBullMain(slot, state, samus: null);
-        AssertEqual(BullEnemyFunction.MovementDelay, state.Function, "a speed below zero stops the flight");
-        AssertEqual(0, state.Speed, "stopping clears the speed");
-        AssertEqual(0, state.Acceleration, "stopping clears the acceleration");
-        AssertEqual(0, state.AccelerationDelta, "stopping clears the acceleration delta");
-        Console.WriteLine("  Bull deceleration: an overshoot keeps the wrapped speed word and stops the flight on the next update.");
+        BullBehavior.ResolveBullImmuneShot(slot, state, BullMovementDefinitions.ShotAngles.For(SamusProjectileDirection.Right));
+        AssertEqual(1536, state.Speed.InTwoHundredFiftySixthsOfPixel, "a kick throws the Bull at six pixels an update");
+        state.AccelerationDelta = brakingStep;
+        AssertEqual(304, Brake(), "a braked kick runs its acceleration below zero with 304 256ths left");
+        AssertEqual(-8, global::SuperMetroid.Core.PrivateState.Get<global::SuperMetroid.Core.Enemies.Bull.BullEnemyState, global::SuperMetroid.Core.Spatial.SignedEightEight>(state, "Acceleration").InTwoHundredFiftySixthsOfPixel, "a braked kick's acceleration ends below zero");
+
+        state.ShotReactionDisableTimer = UpdateCountdown.Ended();
+        BullBehavior.ResolveBullImmuneShot(slot, state, BullMovementDefinitions.ShotAngles.For(SamusProjectileDirection.Right));
+        state.AccelerationDelta = SignedEightEight.Zero;
+        AssertEqual(0, Brake(), "a kick while the Bull waits brakes a pixel an interval onto exactly zero");
+        Console.WriteLine("  Bull speed: flights and kicks keep the speed within 0 through 2880 256ths of a pixel an update.");
     }
 
     /// <summary>Runs the Bull behavior check and program oracle against the local retail cartridge.</summary>
     [VerificationCommand("--bull-instruction-mechanics")]
     internal static int BullInstructionMechanicsCommand()
     {
-        SuperMetroidAddressSpace rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        CartridgeImportAddressSpace rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         Suite(nameof(VerifyBullBehavior), () => VerifyBullBehavior());
-        Suite(nameof(VerifyBullDecelerationOvershoot), () => VerifyBullDecelerationOvershoot());
+        Suite(nameof(VerifyBullSpeedStaysInFlightRange), () => VerifyBullSpeedStaysInFlightRange());
         Suite(nameof(BullAnimationsVerification.VerifyBullAnimations), () => BullAnimationsVerification.VerifyBullAnimations(rom));
         return 0;
     }

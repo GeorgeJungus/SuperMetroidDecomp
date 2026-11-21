@@ -1,145 +1,115 @@
-﻿using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Bosses.Ridley.Artwork;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Bosses.Ridley;
 
-/// <summary>Runs Ridley's body and breakup programs and applies their cues.</summary>
+/// <summary>Runs both Ridleys' body animation and his breakup pieces' animations, and applies their cues (#2229).</summary>
 [RoomLifetime]
 internal sealed class RidleyBodyAnimation
 {
-    /// <summary>Queues roars, tail impacts, and other enemy-bank sounds.</summary>
+    /// <summary>Queues roars, tail impacts, and other enemy sounds.</summary>
     private readonly EnemyAudioQueue _audio;
-    /// <summary>Owns fight state shared with cutscenes and room transitions.</summary>
-    private readonly RidleyEncounter _ridleyEncounter;
     /// <summary>Coordinates Ridley's dedicated projectile effects.</summary>
     private readonly RidleyProjectiles _ridleyProjectiles;
 
     /// <summary>Builds the component from the collaborators it uses.</summary>
-    internal RidleyBodyAnimation(EnemyAudioQueue audio, RidleyEncounter ridleyEncounter, RidleyProjectiles ridleyProjectiles)
+    internal RidleyBodyAnimation(EnemyAudioQueue audio, RidleyProjectiles ridleyProjectiles)
     {
         _audio = audio;
-        _ridleyEncounter = ridleyEncounter;
         _ridleyProjectiles = ridleyProjectiles;
     }
 
     /// <summary>
-    /// Runs Ridley's body program where the enemy instruction interpreter would: the frame expires on the update its
-    /// native timer would, and a newly shown frame raises the new-frame flag.
+    /// Plays Ridley's body animation where the shared enemy animation runs: the frame expires on the update its
+    /// timer would, and the clock notes each newly shown frame.
     /// </summary>
-    internal void AdvanceRidleyBodyAnimation(RoomEnemySlot slot, SamusState? samus)
+    /// <param name="place">Ridley's body.</param>
+    /// <param name="ridley">Ridley's encounter.</param>
+    /// <param name="samus">Samus.</param>
+    /// <param name="owner">The encounter that owns the body, which handles the cues left to it (#2230).</param>
+    internal void Advance(RoomEnemyPlace place, RidleyEncounterState ridley, SamusState samus, IRidleyBodyOwner owner)
     {
-        if (!EnemyProgramAnimation.Expire(slot))
+        if (!place.AnimationClock.Expire())
             return;
-        RidleyEnemyState state = _ridleyEncounter.RequireRidley(slot);
-        AnimationProgramCursor<RidleyBodyProgram> cursor = state.BodyProgram;
-        // Ridley's body lists load no loop counter.
-        EnemyProgramAnimation.Run(slot, RidleyAnimations.Programs, ref cursor, RidleyBodyFrameDefinitions.ShownFrames.Of,
-            (cue, continuation) => ApplyRidleyBodyCue(slot, state, samus, cue));
-        state.BodyProgram = cursor;
+        AnimationPlayback<RidleyBodySegment> playback = ridley.Flight.BodyPlayback;
+        EnemyAnimationPlayback.Play(place, RidleyAnimations.Segments, ref playback,
+            cue => ApplyCue(place, ridley, samus, cue, owner) is { } target
+                ? new AnimationContinuation<RidleyBodySegment>(RidleyAnimations.StartingWith(target), AnimationPlace.StartOfAnimation)
+                : null);
+        ridley.Flight.BodyPlayback = playback;
     }
 
-    /// <summary>Carries out one cue of Ridley's body program, returning the program a goto cue continues at.</summary>
-    internal RidleyBodyProgram? ApplyRidleyBodyCue(RoomEnemySlot slot, RidleyEnemyState state, SamusState? samus, RidleyBodyCue cue)
+    /// <summary>Carries out one cue of Ridley's body animation, returning the segment whose animation a continue-at cue continues in.</summary>
+    /// <param name="place">Ridley's body.</param>
+    /// <param name="ridley">Ridley's encounter.</param>
+    /// <param name="samus">Samus.</param>
+    /// <param name="cue">The cue.</param>
+    /// <param name="owner">The encounter that owns the body, which handles the lift-off and the fireball cut (#2230).</param>
+    private RidleyBodySegment? ApplyCue(RoomEnemyPlace place, RidleyEncounterState ridley, SamusState samus, RidleyBodyCue cue, IRidleyBodyOwner owner)
     {
+        RidleyFlightState flight = ridley.Flight;
         switch (cue)
         {
-            case RidleyBodyCue.GoToUnlessFacingLeft goToUnlessFacingLeft:
-                return state.FacingDirection != RidleyFacing.Left ? goToUnlessFacingLeft.Target : null;
-            case RidleyBodyCue.GoToIfCeresAndSamusLowEnergy goToIfCeresAndSamusLowEnergy:
-                if (slot.EnemyDefinitionPointer == EnemyDefinitionId.Ridley)
-                    return null;
-                if (samus is null)
-                {
-                    throw new InvalidOperationException(
-                        "Ceres Ridley fireball branch requires the active Samus actor.");
-                }
-                if (samus.Health >= 30)
-                    return null;
-                // $A6:E4E2 stores 8 to the Ridley timer at $7E:7800 before the goto,
-                // cutting the fireball hover short.
-                state.FunctionTimer = NativeCountdown.Start(8);
-                return goToIfCeresAndSamusLowEnergy.Target;
-            case RidleyBodyCue.Command { Kind: RidleyBodyCueKind.Roar }:
-                state.Roaring = true;
-                _audio.QueueEnemySound(SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, RidleySoundDefinitions.Roar), maximumQueued: 6);
+            case RidleyBodyCue.Signal { Kind: RidleyBodyCueKind.MayCutFireballingShort }:
+                return owner.CutFireballingShort(samus);
+            case RidleyBodyCue.Signal { Kind: RidleyBodyCueKind.Roar }:
+                flight.Roaring = true;
+                _audio.QueueEnemySound(RidleySoundDefinitions.Roar, priority: SoundRequestPriority.Normal);
                 return null;
-            case RidleyBodyCue.Command { Kind: RidleyBodyCueKind.ClearRoaringFlag }:
-                state.Roaring = false;
+            case RidleyBodyCue.Signal { Kind: RidleyBodyCueKind.StopRoaring }:
+                flight.Roaring = false;
                 return null;
-            case RidleyBodyCue.SetFeetDistance setFeetDistance:
-                state.FeetDistanceIndex = setFeetDistance.FeetDistanceIndex;
+            case RidleyBodyCue.SetClawHeight setClawHeight:
+                flight.ClawHeight = setClawHeight.Height;
                 return null;
             case RidleyBodyCue.Move move:
-                slot.Position = slot.Position.WithWholeX(unchecked((ushort)(slot.Position.X.Whole + move.Displacement.X)));
-                slot.Position = slot.Position.WithWholeY(unchecked((ushort)(slot.Position.Y.Whole + move.Displacement.Y)));
+                place.Position += move.Displacement;
                 return null;
-            case RidleyBodyCue.Command { Kind: RidleyBodyCueKind.FaceForward }:
-                state.FacingDirection = RidleyFacing.Turning;
+            case RidleyBodyCue.Signal { Kind: RidleyBodyCueKind.FaceForward }:
+                flight.FacingDirection = RidleyFacing.Turning;
                 return null;
-            case RidleyBodyCue.Command { Kind: RidleyBodyCueKind.FlipLeft }:
-                RidleyTail.MirrorRidleyTail(state);
-                state.FacingDirection = RidleyFacing.Left;
+            case RidleyBodyCue.Flip flip:
+                RidleyTail.MirrorRidleyTail(ridley.Tail);
+                flight.FacingDirection = flip.Facing == HorizontalDirection.Left ? RidleyFacing.Left : RidleyFacing.Right;
                 return null;
-            case RidleyBodyCue.Command { Kind: RidleyBodyCueKind.FlipRight }:
-                RidleyTail.MirrorRidleyTail(state);
-                state.FacingDirection = RidleyFacing.Right;
+            case RidleyBodyCue.Signal { Kind: RidleyBodyCueKind.AimFireball }:
+                RidleyProjectiles.CalculateRidleyFireballVelocity(place, flight, samus);
                 return null;
-            case RidleyBodyCue.Command { Kind: RidleyBodyCueKind.AimFireball }:
-                if (samus is null)
-                {
-                    throw new InvalidOperationException(
-                        "Ceres Ridley fireball aim requires the active Samus actor.");
-                }
-                _ridleyProjectiles.CalculateRidleyFireballVelocity(slot, samus);
+            case RidleyBodyCue.Signal { Kind: RidleyBodyCueKind.SpawnFireballWithAfterburn }:
+                _ridleyProjectiles.SpawnRidleyFireball(place, flight, afterburns: RidleyFireballDefinitions.AfterburnStages);
                 return null;
-            case RidleyBodyCue.Command { Kind: RidleyBodyCueKind.SpawnFireballWithAfterburn }:
-                _ridleyProjectiles.SpawnRidleyFireball(slot, afterburns: 3);
+            case RidleyBodyCue.Signal { Kind: RidleyBodyCueKind.SpawnFireballWithoutAfterburn }:
+                _ridleyProjectiles.SpawnRidleyFireball(place, flight, afterburns: 0);
                 return null;
-            case RidleyBodyCue.Command { Kind: RidleyBodyCueKind.SpawnFireballWithoutAfterburn }:
-                _ridleyProjectiles.SpawnRidleyFireball(slot, afterburns: 0);
+            case RidleyBodyCue.Signal { Kind: RidleyBodyCueKind.LiftOff }:
+                // The take-off hands control to the encounter's flight and starts his rise in the same update.
+                owner.LiftOff();
+                flight.Velocity = flight.Velocity.WithY(RidleyFlightDefinitions.LiftoffRise);
                 return null;
-            case RidleyBodyCue.Command { Kind: RidleyBodyCueKind.CeresStartLiftoff }:
-            {
-                RidleyEnemyState liftoff = _ridleyEncounter.RequireCeresRidley(slot);
-                liftoff.Function = RidleyAiFunction.CeresLiftoffAccelerating;
-                liftoff.Velocity = liftoff.Velocity.WithY(SnesSignedEightEight.FromSignedRaw(-352));
-                return null;
-            }
-            case RidleyBodyCue.Command { Kind: RidleyBodyCueKind.StartLiftoff }:
-            {
-                // The shared roar/liftoff list hands control to the real fight at
-                // $B2F3 and supplies the initial upward 8.8 velocity in the same tick.
-                RidleyEnemyState norfairLiftoff = _ridleyEncounter.RequireNorfairRidley(slot);
-                norfairLiftoff.Function = RidleyAiFunction.NorfairEnterArena;
-                norfairLiftoff.Velocity = norfairLiftoff.Velocity.WithY(SnesSignedEightEight.FromSignedRaw(-352));
-                return null;
-            }
             default:
                 throw new InvalidOperationException($"Undefined {nameof(RidleyBodyCueKind)} {cue}.");
         }
     }
 
-    /// <summary>Runs Ceres and Lower Norfair Ridley's body as typed programs in place of their bank-$A6 lists (#641).</summary>
-    internal void AdvanceRidleyBodyTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext context) =>
-        AdvanceRidleyBodyAnimation(slot, context.Samus);
-
     /// <summary>
-    /// Runs a breakup fragment's program where the enemy instruction interpreter would: its pose shows for one update
-    /// and then holds, raising the new-frame flag when shown.
+    /// Shows a breakup fragment's picture where the shared enemy animation runs (#2235): a still picture, which the
+    /// fragment shows on the update its clock first runs out, for
+    /// <see cref="RidleyBreakupFrameDefinitions.PictureShowingUpdates"/>; it then rests on it, its clock stopped (#2454).
     /// </summary>
-    internal void AdvanceRidleyBreakupAnimation(RoomEnemySlot fragment)
+    internal static void AdvanceRidleyBreakupAnimation(RoomEnemyPlace fragment, RidleyExplosionFragmentState state)
     {
-        if (!EnemyProgramAnimation.Expire(fragment))
+        if (!fragment.AnimationClock.Expire())
             return;
-        RidleyEnemyState state = _ridleyEncounter.Ridley ?? throw new InvalidOperationException(
-            $"Ridley breakup fragment in slot {fragment.SlotIndex} requires Ridley's encounter state.");
-        if (!state.BreakupPrograms.TryGetValue(fragment.SlotIndex, out AnimationProgramCursor<RidleyBreakupFrame> cursor))
-            throw new InvalidOperationException($"Ridley breakup fragment in slot {fragment.SlotIndex} has no program.");
-        EnemyProgramAnimation.Run(fragment, RidleyBreakupAnimations.Programs, ref cursor, RidleyBreakupFrameDefinitions.ShownFrames.Of,
-            (cue, continuation) => throw new InvalidOperationException("Ridley's breakup programs publish no cues."));
-        state.BreakupPrograms[fragment.SlotIndex] = cursor;
+        if (state.ShowsPicture)
+        {
+            fragment.AnimationClock.Stop();
+            return;
+        }
+        fragment.Frame = state.Picture;
+        fragment.AnimationClock.Show(RidleyBreakupFrameDefinitions.PictureShowingUpdates);
+        state.ShowsPicture = true;
     }
 }

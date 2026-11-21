@@ -1,179 +1,120 @@
+using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Rendering;
-using SuperMetroid.Core.Frontend.Menus;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Frontend.CeresCinematics;
 using SuperMetroid.Core.Frontend.CeresCinematics.Artwork;
 using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Frontend.Intro.Artwork;
+using SuperMetroid.Core.Fx;
+using SuperMetroid.Core.Fx.ColourEffects;
+using SuperMetroid.Core.Rooms;
+using System.Diagnostics.CodeAnalysis;
 
 namespace SuperMetroid.Core.Frontend.Intro;
 
-/// <summary>Initial native Mode 7 leg of Samus's flight toward Ceres station.</summary>
+/// <summary>Initial turning-floor leg of Samus's flight toward Ceres station.</summary>
+[RoomScopeBoundary("A cinematic scene that owns its own colour effects for the scene's lifetime; no gameplay room is loaded.")]
 internal sealed class IntroCeresFlightState
 {
     /// <summary>Holds the music queue whose drain gates the initial display.</summary>
-    internal readonly CartridgeAudioState audio;
-    /// <summary>The flight's colors, loaded from the installed palette (#1358).</summary>
-    internal readonly ScreenPalette palette = new();
-    /// <summary>The front-star or rear-view actors' sprite entries over the flight OBJ page (#1358).</summary>
-    internal readonly ScreenSprites objects;
-    /// <summary>Installed flight artwork the captured image is composed from, rebound after debugger restoration.</summary>
-    [NonSerialized] private CeresFlightArtworkCatalog? artwork;
-    /// <summary>The composed Mode 7 view and OBJ characters of the bound artwork, until the view or the artwork changes.</summary>
-    [NonSerialized] private byte[]? viewImage;
-    /// <summary>Whether <see cref="viewImage"/> shows the rear-view map.</summary>
-    [NonSerialized] private bool viewImageIsRear;
-    /// <summary>Installed sprite compositions, rebound without restarting the scene.</summary>
-    [NonSerialized] private CeresFlightSpritePresentation? spriteArtwork;
-    /// <summary>Optional edited rear-view actor positions.</summary>
-    [NonSerialized] private CeresFlightActorLayout? actorLayout;
-    /// <summary>Mode 1 caption tiles progressively written during the SPACE COLONY title.</summary>
-    private readonly ushort[] spaceColonyTilemap = new ushort[32 * 32];
-    /// <summary>Front-view star actor whose timer also drives the diagonal background rush.</summary>
-    private readonly IntroDiscoverySprite stars =
-        CreateActor(CeresFlightActorDefinitions.FrontStars);
+    private readonly AudioQueues audio;
+    /// <summary>The colour the flight shows behind every layer, the installed flight's backdrop (#1512).</summary>
+    internal RgbColor Backdrop { get; private set; }
+    /// <summary>The front-star or rear-view actors' sprites over the flight sprite page (#1358).</summary>
+    internal readonly ScreenSprites screenSprites;
+    /// <summary>The installed Ceres flight sheet the stars and rear-view actors draw from, rebound without restarting the scene.</summary>
+    private SpriteSheet flightSprites;
+    /// <summary>
+    /// The flight's colour effects (#1733): the scene's setup clears them, and the rear view's setup starts the gunship
+    /// engine's flicker and the station's navigation lights.
+    /// </summary>
+    private ColourEffectSystem ColourEffects { get; } = ColourEffectSystem.ForScreen();
+    /// <summary>The rear view's actors' installed starting places (#1596).</summary>
+    private CeresFlightActorPlacements actorLayout;
+    /// <summary>Front-view star actor, whose rush also drives the diagonal background rush.</summary>
+    private readonly CinematicActor<CeresAnimation, CinematicSpritePose, CeresCue> stars =
+        CreateActor(CeresFlightActorDefinitions.FrontStars, CeresFlightActorDefinitions.FrontStarsStart);
 
-    /// <summary>Mode 7 scroll position advanced with the star actor or rear-view drift.</summary>
-    private FixedPosition<Mode7Pixels> background = new(new(unchecked((ushort)-72), 0), new(unchecked((ushort)-104), 0));
-    /// <summary>
-    /// Mode 7 scale in 8.8 fixed point: 512 at the start, shrunk by 16 per update while at least 32 (ending at 16)
-    /// for the front approach, then grown by 16 below 3072 and by 32 below 8192 for the rear view, ending at 8192.
-    /// </summary>
-    private int zoom = 512;
-    /// <summary>Mode 7 rotation index used to derive the four matrix entries.</summary>
-    private SnesAngle angle = SnesAngle.FromTableIndex(224);
-    /// <summary>
-    /// Master brightness from zero (black) to fifteen (full): held at zero until music is ready, set to fifteen, and
-    /// lowered one level every other update in the final fade, stopping at zero.
-    /// </summary>
-    private int brightness;
-    /// <summary>Five station and asteroid sprites created when the camera switches to rear view.</summary>
-    internal IntroDiscoverySprite[] RearViewActors { get; private set; } = [];
-    /// <summary>
-    /// The intensity of the rear-view flash's fixed color, from zero to 31: set to 31 when the rear view starts and
-    /// lowered by one per update, stopping at zero. The native COLDATA writes select red, green and blue separately
-    /// but always give them this same intensity.
-    /// </summary>
-    private int flashIntensity;
-    /// <summary>Next caption glyph to add to the title tilemap.</summary>
-    private int spaceColonyLetterIndex;
-    /// <summary>Sixteen-frame glyph cadence and final $80-frame caption hold.</summary>
-    private int spaceColonyTimer;
-    /// <summary>Distinguishes the completed caption's final hold from its glyph-writing phase.</summary>
-    private bool spaceColonyHoldStarted;
-    /// <summary>Tracks the optional one-frame katakana caption record.</summary>
-    private bool spaceColonyJapaneseCaptionDrawn;
-    /// <summary>Selects the cartridge's alternate Japanese caption record.</summary>
-    private readonly bool japaneseText;
-    /// <summary>Gates one brightness decrement every other frame in the closing fade.</summary>
-    private int fadeDelay;
+    /// <summary>The front stars' speed on each axis, which the background rush shares.</summary>
+    private SignedEightEight starsVelocity = CeresFlightActorDefinitions.FrontStars.InitialVelocity;
 
-    /// <summary>Loads installed flight art into PPU memory and leaves the scene in forced blank for the setup dispatch.</summary>
-    /// <param name="audio">The shared music queue that $8B:BDE4 waits on.</param>
-    /// <param name="artwork">Installed cinematic artwork; the approach cannot start without it.</param>
-    /// <param name="japaneseText">Native <c>AltText</c>, which adds the katakana SPACE COLONY caption.</param>
-    public IntroCeresFlightState(CartridgeAudioState audio,
-        CeresFlightArtworkCatalog? artwork = null, bool japaneseText = false)
+    /// <summary>The floor point the scene places at the screen's top-left, advanced with the star actor or rear-view drift.</summary>
+    private FixedVector<FloorPixels> background = new(
+        SignedSixteenSixteen.FromWholePixels(CeresFlightSceneDefinitions.FrontInitialFloorScrollX),
+        SignedSixteenSixteen.FromWholePixels(CeresFlightSceneDefinitions.FrontInitialFloorScrollY));
+    /// <summary>
+    /// The floor's zoom: its front zoom at the start, narrowed by the slow step per update to its narrowest for the front
+    /// approach, then widened by the slow step and then the fast step for the rear view, to its widest
+    /// (<see cref="CeresFlightRenderDefinitions"/>).
+    /// </summary>
+    private FloorZoom zoom = CeresFlightRenderDefinitions.FrontInitialZoom;
+    /// <summary>How far the scene has turned its floor clockwise.</summary>
+    private RotationAngle angle = CeresFlightSceneDefinitions.FrontInitialAngle;
+    /// <summary>
+    /// The screen's brightness: held black until music is ready, then fully lit, and lowered a level at the fade-out's pace
+    /// in the final fade, stopping at black.
+    /// </summary>
+    private readonly ScreenFade fade = new(DisplayBrightness.Black);
+    /// <summary>The rear view's five station, asteroid, vortex and star actors, in spawn order, created when the camera switches to it.</summary>
+    internal IReadOnlyList<CeresRearViewActor> RearViewActors { get; private set; } = [];
+    /// <summary>Whether the Japanese text is selected, which shows the katakana caption.</summary>
+    private readonly TextLanguage language;
+
+    /// <summary>Loads installed flight art and leaves the scene black for the setup update.</summary>
+    /// <param name="audio">The shared music queue the approach waits on.</param>
+    /// <param name="artwork">Installed cinematic artwork.</param>
+    /// <param name="sheets">The installed sheets: the Ceres flight sheet the stars and rear-view actors draw from, and the caption's pictures.</param>
+    /// <param name="language">The text language; Japanese adds the katakana SPACE COLONY caption.</param>
+    public IntroCeresFlightState(AudioQueues audio, CeresFlightArtwork artwork, InstalledSpriteSheets sheets,
+        TextLanguage language)
     {
-        this.japaneseText = japaneseText;
+        this.language = language;
         this.audio = Ensure.NotNull(audio);
-        spriteArtwork = artwork?.Sprites;
-        actorLayout = artwork?.Actors;
+        BindSheets(sheets);
+        CeresFlightArtwork content = Ensure.NotNull(artwork);
+        actorLayout = content.Actors;
 
-        CeresFlightArtworkCatalog content = artwork ?? throw new InvalidOperationException(
-            "Ceres approach requires installed cinematic artwork.");
-        RequireMinimum(content.Mode7Characters.Length, CeresFlightRomData.Vram.Mode7CharacterByteCount,
-            "gunship/Ceres Mode 7 characters");
-        RequireMinimum(content.Mode7Maps.Length, CeresFlightRomData.Vram.Mode7MapByteCount,
-            "gunship front/rear Mode 7 tilemaps");
-        RequireMinimum(content.ObjectCharacters.Length, CeresFlightRomData.Vram.ObjectCharacterByteCount,
-            "space/Ceres OBJ characters");
-        this.artwork = content;
-
-        // $BCCD uploads the Mode 7 characters, the blank-filled front-view map and the OBJ characters;
-        // the scene binds that artwork and its capture composes them.
-        objects = new ScreenSprites(content.ObjectPage, ObjectSelectionCodec.Sizes(MenuRenderDefinitions.ObjectSelection));
-        content.Palette.LoadTo(palette);
-        // The PPU loads above are invisible: the screen stays in forced blank until $8B:BDE4.
-        // $8B:BCA0 itself runs as the next dispatch's cinematic function.
-        Phase = IntroCeresFlightPhase.Initial;
+        // Setup loads the floor's front view and the actors' artwork; the scene shows the front view's installed floor (#1467).
+        screenSprites = new ScreenSprites();
+        Backdrop = content.Backdrop;
+        // The loads above are invisible: the screen stays black until the music queue drains.
+        // The display setup itself runs as the next update's cinematic phase.
     }
 
-    /// <summary>Reapplies current external art and palette without resetting the live flight phase.</summary>
-    public void BindArtwork(CeresFlightArtworkCatalog? artwork)
+    /// <summary>Rebinds the installed sheets: the Ceres flight sheet the stars and rear-view actors draw from, and the caption's pictures.</summary>
+    [MemberNotNull(nameof(flightSprites), nameof(floorSheets))]
+    public void BindSheets(InstalledSpriteSheets sheets)
     {
-        spriteArtwork = artwork?.Sprites;
-        actorLayout = artwork?.Actors;
-        this.artwork = artwork;
-        viewImage = null;
-        if (artwork is null) return;
-        objects.BindArtwork(artwork.ObjectPage);
-        artwork.Palette.LoadTo(palette);
+        floorSheets = Ensure.NotNull(sheets);
+        flightSprites = sheets.Get(SpriteSheetId.CeresFlightSprites);
     }
 
-    /// <summary>Current native cinematic dispatch phase, including the final handoff to Ceres gameplay.</summary>
-    public IntroCeresFlightPhase Phase { get; private set; }
+    /// <summary>The installed sheets the floor's views and the caption are pictured in (#1467); artwork, never saved.</summary>
+    private InstalledSpriteSheets floorSheets;
 
-    /// <summary>True after the native SPACE COLONY hold and final fade reach forced blank.</summary>
+    /// <summary>Reapplies current external art and backdrop without resetting the live flight phase.</summary>
+    public void BindArtwork(CeresFlightArtwork artwork)
+    {
+        actorLayout = Ensure.NotNull(artwork).Actors;
+        Backdrop = artwork.Backdrop;
+    }
+
+    /// <summary>Current cinematic phase, including the final handoff to Ceres gameplay: the one its stage is.</summary>
+    private IntroCeresFlightPhase Phase => stage.Phase;
+
+    /// <summary>
+    /// The flight's stage, holding what it shows: the rear view's flash while the gunship flies toward Ceres, and the SPACE
+    /// COLONY caption from the title's setup to the flight's end.
+    /// </summary>
+    private FlightStage stage = InitialStage.Instance;
+
+    /// <summary>True after the SPACE COLONY hold and final fade reach black.</summary>
     public bool Finished => Phase == IntroCeresFlightPhase.Finished;
 
-    /// <summary>Advances the music gate, camera, rear-view actors, title cadence, or final fade for one dispatch.</summary>
+    /// <summary>Advances the music gate, camera, rear-view actors, title cadence, or final fade for one update.</summary>
     public void Step()
     {
-        switch (Phase)
-        {
-            case IntroCeresFlightPhase.Initial:
-                // $8B:BDD2-$BDDF: the flight's music data, then its track, on the shared queue.
-                audio.QueueMusicDelayed8(MusicCommand.LoadData(CeresFlightRomData.Music.DataIndex));
-                audio.QueueMusicDelayed(
-                    MusicCommand.SelectTrack(CeresFlightRomData.Music.Track),
-                    MusicCommandDelay.FromDelayedYArgument(CeresFlightRomData.Music.TrackDelayArgument));
-                Phase = IntroCeresFlightPhase.WaitForMusicQueue;
-                break;
-
-            case IntroCeresFlightPhase.WaitForMusicQueue:
-                // $8B:BDE4 enables the display once CheckIfMusicIsQueued reports an empty queue.
-                if (!audio.HasQueuedMusic)
-                {
-                    brightness = 15;
-                    Phase = IntroCeresFlightPhase.FlyingIntoCamera;
-                }
-                break;
-
-            case IntroCeresFlightPhase.FlyingIntoCamera:
-                if (zoom >= 32)
-                {
-                    zoom -= 16;
-                }
-                else
-                {
-                    SetupRearView();
-                }
-                break;
-
-            case IntroCeresFlightPhase.FlyingTowardCeres:
-                StepFlyingTowardCeres();
-                break;
-
-            case IntroCeresFlightPhase.SpaceColonyTitle:
-                StepSpaceColonyTitle();
-                break;
-
-            case IntroCeresFlightPhase.FadeOut:
-                StepFadeOut();
-                break;
-
-            case IntroCeresFlightPhase.StartGameAtCeres:
-                // $8B:C100 runs as the dispatch after forced blank; it hands control to state
-                // $1F, whose owner also performs this function's area-six checkpoint save.
-                Phase = IntroCeresFlightPhase.Finished;
-                break;
-
-            case IntroCeresFlightPhase.Finished:
-                // The flight has ended; its owner moves to state $1F.
-                break;
-
-            default:
-                throw new InvalidOperationException($"Undefined Ceres flight phase {Phase}.");
-        }
+        stage.Step(this);
 
         if (Phase == IntroCeresFlightPhase.FlyingIntoCamera)
             StepStarsAndBackground();
@@ -184,276 +125,357 @@ internal sealed class IntroCeresFlightState
             StepRearViewActors();
         else if (Phase is not (IntroCeresFlightPhase.StartGameAtCeres or IntroCeresFlightPhase.Finished))
             stars.Step();
-    }
 
-    /// <summary>Captures matrix, ordered layers and rear-view fixed-color registers without rasterizing.</summary>
-    public LayeredRenderSnapshot CaptureRenderSnapshot()
-    {
-        PrepareRenderSprites();
-        var layers = new List<RenderLayer> { new ObjPriorityRenderLayer(0) };
-        if (Phase is IntroCeresFlightPhase.SpaceColonyTitle or IntroCeresFlightPhase.FadeOut or
-            IntroCeresFlightPhase.StartGameAtCeres or IntroCeresFlightPhase.Finished)
-        {
-            var caption = new Bg4BppRenderLayer(CeresFlightRomData.Layers.SpaceColonyTilemapWord,
-                CeresFlightRomData.Layers.SpaceColonyCharacterWord, new Position16<BgPlanePixels>(0, 0), new Extent16<TilemapCells>(32, 32), false);
-            layers.Add(caption);
-            layers.Add(new ObjPriorityRenderLayer(1));
-            layers.Add(caption with { Priority = true });
-        }
-        else
-        {
-            var (a, b, c, d) = Mode7RotationMatrix.Calculate(angle, zoom);
-            layers.Add(new Mode7RenderLayer(new(a, b, c, d,
-                new Offset16<Mode7Pixels>(CeresFlightRenderDefinitions.CenterX, CeresFlightRenderDefinitions.CenterY),
-                background.Whole.AsSignedRegister())));
-            layers.Add(new ObjPriorityRenderLayer(1));
-        }
-        layers.Add(new ObjPriorityRenderLayer(2));
-        layers.Add(new ObjPriorityRenderLayer(3));
-        if (Phase == IntroCeresFlightPhase.FlyingTowardCeres)
-        {
-            byte flash = checked((byte)flashIntensity);
-            layers.Add(new FixedColorAddRenderLayer(flash, flash, flash));
-        }
-        return new(new PpuMemorySnapshot(Image(), palette.Colors, objects.Draws), layers.ToArray(),
-            MenuRenderDefinitions.ObjectSelection, checked((byte)brightness));
-    }
-
-    /// <summary>Places the front stars or surviving rear-view actors as this frame's sprite entries.</summary>
-    private void PrepareRenderSprites()
-    {
-        objects.BeginFrame();
-        if (Phase is IntroCeresFlightPhase.FlyingTowardCeres or IntroCeresFlightPhase.SpaceColonyTitle or IntroCeresFlightPhase.FadeOut)
-            foreach (IntroDiscoverySprite actor in RearViewActors)
-                actor.Draw(objects, installedArt: spriteArtwork);
-        else stars.Draw(objects, installedArt: spriteArtwork);
-        objects.FinishFrame();
+        // The cinematic's game state runs the colour effects after its actors, including on the update that
+        // starts one; their frames are shades the import pre-colours the flight's sheet in (#1733).
+        ColourEffects.StepScreen();
     }
 
     /// <summary>
-    /// The memory image the scene shows: the bound artwork's view (the rear-view map once $BE22 has queued it) with the
-    /// SPACE COLONY caption tilemap over it.
+    /// Captures the flight's ordered layers without rasterizing (#1514): the scene's sprites, then the gunship's turning
+    /// floor in front of them, or, once the caption is typed, the sprites with the caption over them; and the rear view's
+    /// white flash over everything.
     /// </summary>
-    private byte[] Image()
+    public LayeredScene ComposeScene()
     {
-        CeresFlightArtworkCatalog content = artwork ?? throw new InvalidOperationException(
-            "Ceres approach rendering requires installed cinematic artwork.");
-        bool rear = Phase is not (IntroCeresFlightPhase.Initial or IntroCeresFlightPhase.WaitForMusicQueue or
-            IntroCeresFlightPhase.FlyingIntoCamera);
-        if (viewImage is null || viewImageIsRear != rear)
+        PrepareRenderSprites();
+        // The stars, the station, its asteroids and the vortex lie beyond the gunship: they are drawn behind its floor,
+        // each whole.
+        var sprites = new SpritesLayer(screenSprites.Draws);
+        var layers = new List<DisplayLayer> { sprites };
+        if (stage is CaptionedStage captioned)
         {
-            viewImage = CeresFlightScreenImage.View(content, rear);
-            viewImageIsRear = rear;
+            // The caption shows the pictures of the letters typed so far and, once drawn, the katakana caption (#1467),
+            // over the station it names.
+            SpaceColonyCaptionTyping? shown = captioned.Caption.Shown;
+            layers.Add(new PicturedPlaneLayer(CeresCinematicPictures.Caption(floorSheets, shown), Offset16<PlanePixels>.Zero));
         }
-        return CeresFlightScreenImage.WithCaption(viewImage, spaceColonyTilemap);
+        else
+        {
+            layers.Add(new TurningFloorLayer(FloorView.Turned(angle, zoom,
+                CeresFlightRenderDefinitions.FloorCenter, background.Whole),
+                CeresFloors.Of(floorSheets,
+                    ShowsRearView ? CeresFloorShot.FlightRear : CeresFloorShot.FlightFront).Shaded(FloorShading)));
+        }
+        if (stage is RearViewStage rearView)
+        {
+            layers.Add(rearView.Flash.Layer);
+        }
+        return new(new FramePaint(Backdrop), layers.ToArray(), fade.Level);
     }
 
-    /// <summary>Loads the rear map, places five actors, and primes the white fixed-color flash.</summary>
+    /// <summary>
+    /// The shading of the turning floor (#1733): the shade of the frame the gunship engine's flicker shows once the rear
+    /// view has started it, or the floor's standard colours before; the floor fades with the display's brightness (#1512).
+    /// </summary>
+    private PictureShading FloorShading => ColourEffects.FrameOf(CeresFlightSceneDefinitions.EngineColours) is { } frame
+        ? PictureShading.Standard.With(ColourEffectShades.Of(CeresFlightSceneDefinitions.EngineColours, frame))
+        : PictureShading.Standard;
+
+    /// <summary>Places the front stars or surviving rear-view actors as this frame's sprites.</summary>
+    private void PrepareRenderSprites()
+    {
+        screenSprites.BeginFrame();
+        var spriteArtwork = new CinematicSpriteSheet(flightSprites, CinematicSpriteFamily.CeresFlight, ActorShading);
+        if (Phase is IntroCeresFlightPhase.FlyingTowardCeres or IntroCeresFlightPhase.SpaceColonyTitle or IntroCeresFlightPhase.FadeOut)
+            foreach (CeresRearViewActor actor in RearViewActors)
+                actor.Sprite.Draw(screenSprites, installedArt: spriteArtwork);
+        else stars.Draw(screenSprites, installedArt: spriteArtwork);
+        screenSprites.FinishFrame();
+    }
+
+    /// <summary>
+    /// An actor's shading (#1733): <paramref name="drawn"/>, with the frame a colour effect animating its colouring last
+    /// showed laid over it: the station's navigation lights over the station's colours.
+    /// </summary>
+    private PictureShading ActorShading(PictureShade drawn)
+    {
+        PictureShading shading = PictureShading.Shaded(drawn);
+        if (CeresFlightSceneDefinitions.LitColours.Where(pair => CeresShades.Drawn(pair.Key) == drawn)
+                .Select(pair => (ColourEffectColours?)pair.Value).SingleOrDefault() is { } colours &&
+            ColourEffects.FrameOf(colours) is { } frame)
+            shading = shading.With(ColourEffectShades.Of(colours, frame));
+        return shading;
+    }
+
+    /// <summary>Whether the scene shows its rear view: once the camera has switched to it.</summary>
+    private bool ShowsRearView => Phase is not (IntroCeresFlightPhase.Initial or IntroCeresFlightPhase.WaitForMusicQueue or
+        IntroCeresFlightPhase.FlyingIntoCamera);
+
+    /// <summary>Switches the floor to the rear view, places five actors, and starts the white flash.</summary>
     private void SetupRearView()
     {
-        // $BE22 queues the second $300-byte map immediately behind the front view in the
-        // same decompressed stream; the rear view's phase selects it in the composed image.
-        background = new(new(unchecked((ushort)-32), 0), new(unchecked((ushort)-128), 0));
-        angle = SnesAngle.FromTableIndex(32);
+        // The rear view's map loads; the rear view's phase selects its installed floor (#1467).
+        background = new(SignedSixteenSixteen.FromWholePixels(CeresFlightSceneDefinitions.RearViewFloorScrollX),
+            SignedSixteenSixteen.FromWholePixels(CeresFlightSceneDefinitions.RearViewFloorScrollY));
+        angle = CeresFlightSceneDefinitions.RearViewAngle;
 
-        // These five slots are the exact $BE3B-$BE5C spawn order. Their visual lists
-        // remain cartridge streams; the compiled definitions supply callback identity,
-        // initializer results and the physical motion applied by StepRearViewActors.
-        RearViewActors = Enumerable.Range(0, CeresFlightActorDefinitions.RearViewActorCount)
-            .Select(index =>
-            {
-                CeresFlightActorDefinition definition =
-                    CeresFlightActorDefinitions.RearViewActor(index);
-                if (actorLayout is { } layout)
-                {
-                    CeresFlightActorPlacement placement = layout[index];
-                    definition = definition with { Position = placement.Position };
-                }
-                return CreateActor(definition);
-            })
-            .ToArray();
+        // The actors spawn, update and draw in their spawn order. Their visual animations
+        // remain authored scripts; the flight's definitions supply behaviour identity,
+        // each actor's start and the physical motion applied by StepRearViewActors.
+        // Each actor starts at its role's installed placement (#1596).
+        CeresFlightActorPlacements layout = actorLayout;
+        RearViewActors = [.. CeresFlightActorDefinitions.RearViewSpawnOrder
+            .Select(role => new CeresRearViewActor(role, CreateActor(CeresFlightActors.RearViewActor(role), layout[role].Place)))];
 
-        // CGADSUB=$31 adds the fixed colour to BG1, OBJ, and backdrop. $BE09 begins at
-        // white and $BFDA removes one five-bit component step per frame until black.
-        flashIntensity = 31;
-        Phase = IntroCeresFlightPhase.FlyingTowardCeres;
+        // The flash washes the rear view, sprites and backdrop toward white. It begins fully white and takes one step
+        // off the wash per frame, from the next, until none is left.
+        stage = new RearViewStage(WhiteWash.FullWhite(CeresFlightSceneDefinitions.RearViewFlashUpdatesPerStep,
+            CeresFlightSceneDefinitions.RearViewFlashFirstStepUpdate));
+        // The rear view's setup starts the gunship engine's flicker, then the station's blinking navigation lights (#1733).
+        ColourEffects.StartScreen(CeresFlightSceneDefinitions.GunshipEngineFlicker);
+        ColourEffects.StartScreen(CeresFlightSceneDefinitions.NavigationLights);
     }
 
-    /// <summary>Creates one cinematic actor with its authored timing and active pre-instruction.</summary>
-    private static IntroDiscoverySprite CreateActor(CeresFlightActorDefinition definition)
+    /// <summary>Creates one cinematic actor at <paramref name="start"/> with its authored colouring and animation.</summary>
+    private static CinematicActor<CeresAnimation, CinematicSpritePose, CeresCue> CreateActor(CeresFlightActorDefinition definition, Offset16<ScreenPixels> start)
     {
-        var actor = new IntroDiscoverySprite(
-            definition.Position,
-            definition.Attributes,
-            definition.Program)
+        var actor = new CinematicActor<CeresAnimation, CinematicSpritePose, CeresCue>(
+            start,
+            CeresShades.Drawn(definition.Colouring),
+            CeresAnimations.Scenes,
+            definition.Animation)
         {
-            GeneralTimer = definition.InitialTimer,
+            DriftLoopWidth = definition.DriftsRoundLoop ? CeresDestructionSceneDefinitions.DriftLoopWidth : null,
         };
-        actor.InstallPreInstruction(definition.ActivePreInstruction);
         return actor;
     }
 
-    /// <summary>Fades fixed color and enlarges the rear-view Mode 7 image until the title begins.</summary>
-    private void StepFlyingTowardCeres()
+    /// <summary>Fades the white flash and enlarges the rear-view turning image until the title begins.</summary>
+    /// <param name="flash">The rear view's flash, fading as the gunship flies.</param>
+    private void StepFlyingTowardCeres(WhiteWash flash)
     {
-        // The fixed-colour flash fades by one SNES component step per frame, clamped at zero
-        // (the selector-only register values $20/$40/$80).
-        flashIntensity = Math.Max(0, flashIntensity - 1);
+        // The white flash fades by one step per frame, stopping at none.
+        flash.Fade();
 
-        // $BFDA drifts BG1 left by an eighth of a pixel and grows the rear-of-gunship Mode 7
-        // image in two native bands: +16 until 3072, then +32 until 8192.
-        background = background.WithX(IntroCinematicMotion.AddSignedSixteenSixteen(background.X, -SnesSixteenSixteen.FromWhole(1) / 8));
-        if (zoom < 3072)
-            zoom += 16;
-        else if (zoom < 8192)
-            zoom += 32;
+        // The rear view drifts left by its drift and grows the rear-of-gunship turning
+        // image in two bands: the slow step and then the fast step, to the rear view's widest zoom.
+        background = background.WithX(background.X - CeresFlightRenderDefinitions.RearViewDrift);
+        if (zoom < CeresFlightRenderDefinitions.RearSlowWideningLimit)
+            zoom = zoom.Widened(CeresFlightRenderDefinitions.SlowZoomStep);
+        else if (zoom < CeresFlightRenderDefinitions.RearFastWideningLimit)
+            zoom = zoom.Widened(CeresFlightRenderDefinitions.FastZoomStep);
         else
             SetupSpaceColonyTitle();
     }
 
-    /// <summary>Switches to the Mode 1 caption and writes its first glyph.</summary>
+    /// <summary>Switches to the caption page and starts typing the caption, its first glyph shown at once.</summary>
     private void SetupSpaceColonyTitle()
     {
-        // `$8B:C03E` switches from Mode 7 to Mode 1, assigns BG1SC=$5C/BG1NBA=$06,
-        // and starts BG object list `$8C:D629`. The rear-view cinematic actors are not
-        // deleted, so Ceres and both asteroid layers remain behind the title text.
-        Array.Clear(spaceColonyTilemap);
-        spaceColonyLetterIndex = 0;
-        spaceColonyHoldStarted = false;
-        spaceColonyJapaneseCaptionDrawn = false;
-        WriteNextSpaceColonyLetter();
-        spaceColonyTimer = 16;
-        Phase = IntroCeresFlightPhase.SpaceColonyTitle;
+        // The title shows the caption over the scene and starts typing it; the rear view's actors stay, so Ceres and
+        // both asteroid layers remain behind the title text. English text shows no katakana caption; Japanese text
+        // shows it for one frame before the hold.
+        // English text shows no katakana caption.
+        stage = new TitleStage(AnimationPlayer<SpaceColonyCaptionText, SpaceColonyCaptionTyping, SpaceColonyCaptionCue>.StartShowing(
+            SpaceColonyCaptionAnimations.Segments,
+            SpaceColonyCaptionAnimations.Typing(language == TextLanguage.Japanese ? SpaceColonyCaptionText.WithKatakana : SpaceColonyCaptionText.English)));
     }
 
-    /// <summary>Writes title letters every sixteen frames, optionally adds katakana, then holds before fading.</summary>
-    private void StepSpaceColonyTitle()
+    /// <summary>
+    /// Types the title's letters at the title's typing pace, optionally adds katakana, then holds the completed caption
+    /// before the fade step hands over to the ordinary fade owner.
+    /// </summary>
+    /// <param name="caption">The caption the title types.</param>
+    private void StepSpaceColonyTitle(AnimationPlayer<SpaceColonyCaptionText, SpaceColonyCaptionTyping, SpaceColonyCaptionCue> caption) =>
+        caption.Step(cue => CarryOut(cue, caption));
+
+    /// <summary>Carries out <paramref name="cue"/> of the caption's typing.</summary>
+    /// <param name="cue">The cue the caption raised.</param>
+    /// <param name="caption">The caption raising it, which stays shown through the fade.</param>
+    /// <exception cref="InvalidOperationException">The cue is not one the caption's typing raises.</exception>
+    private void CarryOut(SpaceColonyCaptionCue cue, AnimationPlayer<SpaceColonyCaptionText, SpaceColonyCaptionTyping, SpaceColonyCaptionCue> caption)
     {
-        if (--spaceColonyTimer > 0)
-            return;
-
-        if (spaceColonyLetterIndex < SpaceColonyCaptionDefinitions.LetterCount)
-        {
-            WriteNextSpaceColonyLetter();
-            spaceColonyTimer = 16;
-            return;
-        }
-
-        // $8B:C096 skips the Japanese caption record for English text. Japanese text draws
-        // it on a one-frame record before the hold.
-        if (japaneseText && !spaceColonyJapaneseCaptionDrawn)
-        {
-            spaceColonyJapaneseCaptionDrawn = true;
-            WriteSpaceColonyJapaneseCaption();
-            spaceColonyTimer = 1;
-            return;
-        }
-
-        // The list's final record holds the completed caption for $80 frames before
-        // `$8B:C0A2` installs the ordinary fade owner.
-        if (!spaceColonyHoldStarted)
-        {
-            spaceColonyHoldStarted = true;
-            spaceColonyTimer = 128;
-            return;
-        }
-
-        fadeDelay = 1;
-        Phase = IntroCeresFlightPhase.FadeOut;
+        if (cue != SpaceColonyCaptionCue.StartFadeOut)
+            throw new InvalidOperationException($"Undefined SPACE COLONY caption cue {cue}.");
+        fade.StepEvery(CeresFlightSceneDefinitions.FadeOutUpdatesPerStep);
+        stage = new FadeOutStage(caption);
     }
 
-    /// <summary>Writes one authored title glyph to the caption tilemap.</summary>
-    private void WriteNextSpaceColonyLetter()
+    /// <summary>Lowers brightness every other update until the black screen permits the Ceres handoff.</summary>
+    /// <param name="caption">The caption shown through the fade.</param>
+    private void StepFadeOut(AnimationPlayer<SpaceColonyCaptionText, SpaceColonyCaptionTyping, SpaceColonyCaptionCue> caption)
     {
-        (int column, int tile) = SpaceColonyCaptionDefinitions.Letter(spaceColonyLetterIndex++);
-        const int CaptionRow = 24;
-        spaceColonyTilemap[CaptionRow * 32 + column] = checked((ushort)tile);
+        // The fade-out removes a brightness level at its pace and ends with the screen black.
+        if (fade.Darken())
+            stage = new StartGameStage(caption);
     }
 
-    /// <summary>Writes the alternate Japanese caption below the English title.</summary>
-    private void WriteSpaceColonyJapaneseCaption()
-    {
-        ReadOnlySpan<ushort> tiles = SpaceColonyCaptionDefinitions.JapaneseTiles;
-        for (int index = 0; index < tiles.Length; index++)
-            spaceColonyTilemap[(SpaceColonyCaptionDefinitions.JapaneseRow + index / SpaceColonyCaptionDefinitions.JapaneseWidth) * 32 +
-                SpaceColonyCaptionDefinitions.JapaneseColumn + index % SpaceColonyCaptionDefinitions.JapaneseWidth] = tiles[index];
-    }
-
-    /// <summary>Lowers brightness every other dispatch until forced blank permits the Ceres handoff.</summary>
-    private void StepFadeOut()
-    {
-        // `$C0A2` seeds both fade words with one. `$8B:C0C5` calls HandleFadingOut, which
-        // therefore removes one INIDISP level every other frame and ends at forced blank.
-        if (fadeDelay-- > 0)
-            return;
-        fadeDelay = 1;
-        brightness = Math.Max(0, brightness - 1);
-        if (brightness == 0)
-            Phase = IntroCeresFlightPhase.StartGameAtCeres;
-    }
-
-    /// <summary>Moves each rear-view actor according to its compiled motion before stepping its sprite list.</summary>
+    /// <summary>Moves each rear-view actor according to its defined motion before stepping its sprite animation.</summary>
     private void StepRearViewActors()
     {
-        for (int index = 0; index < RearViewActors.Length; index++)
+        foreach ((CeresRearViewActorRole role, CinematicActor<CeresAnimation, CinematicSpritePose, CeresCue> actor) in RearViewActors)
         {
-            IntroDiscoverySprite actor = RearViewActors[index];
-            CeresFlightActorDefinition definition =
-                CeresFlightActorDefinitions.RearViewActor(index);
-            if (actor.PreInstruction != definition.ActivePreInstruction)
-            {
-                throw new InvalidDataException(
-                    $"Ceres flight actor {index} names invalid pre-instruction " +
-                    $"{actor.PreInstruction}.");
-            }
-            if (definition.WrapX)
-                AddWrappedX(actor, unchecked((ushort)definition.HorizontalDelta));
-            else
-                AddSignedX(actor, definition.HorizontalDelta);
+            CeresFlightActorDefinition definition = CeresFlightActors.RearViewActor(role);
+            // A looping actor's own loop carries it round (CinematicActor.Drift).
+            actor.Drift(definition.HorizontalDelta);
             actor.Step();
         }
     }
 
-    /// <summary>Adds a fractional X delta and wraps the actor within the native 512-pixel span.</summary>
-    private static void AddWrappedX(IntroDiscoverySprite actor, ushort fractionalDelta)
-    {
-        SnesFixedPosition x = IntroCinematicMotion.AddSixteenSixteen(actor.Position.X, 0, fractionalDelta);
-        actor.Position = actor.Position.WithX(x.WithWhole((ushort)(x.Whole % 512)));
-    }
-
-    /// <summary>Applies signed 16.16 horizontal motion without the front-star wrap.</summary>
-    private static void AddSignedX(IntroDiscoverySprite actor, int fixedDelta)
-    {
-        actor.Position = actor.Position.WithX(IntroCinematicMotion.AddSignedSixteenSixteen(actor.Position.X, fixedDelta));
-    }
-
-    /// <summary>Accelerates the front stars and both Mode 7 scroll offsets along the same diagonal.</summary>
+    /// <summary>Accelerates the front stars and both turning-floor scroll offsets along the same diagonal.</summary>
     private void StepStarsAndBackground()
     {
-        // BEBE adds $0080 to a signed 8.8 speed, then applies that same growing delta to
-        // the star actor and both Mode 7 offsets. This is why the ship rush feels diagonal.
-        if (stars.PreInstruction !=
-            CeresFlightActorDefinitions.FrontStars.ActivePreInstruction)
-        {
-            throw new InvalidDataException(
-                $"Ceres front stars name invalid pre-instruction " +
-                $"{stars.PreInstruction}.");
-        }
-        stars.GeneralTimer = unchecked((ushort)(stars.GeneralTimer +
-            CeresFlightActorDefinitions.FrontStarAcceleration));
-        var velocity = new SnesSignedEightEight(checked((ushort)stars.GeneralTimer));
-        stars.Position = new(
-            IntroCinematicMotion.AddEightEight(stars.Position.X, velocity),
-            IntroCinematicMotion.AddEightEight(stars.Position.Y, velocity));
-        background = new(
-            IntroCinematicMotion.AddEightEight(background.X, velocity),
-            IntroCinematicMotion.AddEightEight(background.Y, velocity));
+        // The star field's speed grows by its acceleration each update, and that same growing distance moves the star
+        // actor and both turning-floor offsets, so the ship's rush looks diagonal.
+        // The rush lasts while the zoom falls to its narrowest, so the speed reverses and grows only a few pixels an update
+        // the other way.
+        starsVelocity += CeresFlightActorDefinitions.FrontStarAcceleration;
+        SignedSixteenSixteen rush = starsVelocity.ToSixteenSixteenDelta();
+        stars.Position = new(stars.Position.X + rush, stars.Position.Y + rush);
+        background = new(background.X + rush, background.Y + rush);
     }
 
-    /// <summary>Rejects installed art streams shorter than the native transfer size.</summary>
-    private static void RequireMinimum(int length, int minimum, string name)
+    /// <summary>A stage of the flight, named by the phase it is.</summary>
+    private abstract class FlightStage
     {
-        if (length < minimum)
-            throw new InvalidDataException($"The {name} stream expanded to ${length:X}, expected ${minimum:X}.");
+        /// <summary>The phase the stage is.</summary>
+        internal abstract IntroCeresFlightPhase Phase { get; }
+
+        /// <summary>Runs one update of the stage.</summary>
+        /// <param name="flight">The flight the stage is of.</param>
+        internal abstract void Step(IntroCeresFlightState flight);
+    }
+
+    /// <summary>The flight's first update, which queues its music.</summary>
+    private sealed class InitialStage : FlightStage
+    {
+        /// <summary>The stage's only value.</summary>
+        internal static InitialStage Instance { get; } = new();
+
+        /// <inheritdoc/>
+        internal override IntroCeresFlightPhase Phase => IntroCeresFlightPhase.Initial;
+
+        /// <inheritdoc/>
+        internal override void Step(IntroCeresFlightState flight)
+        {
+            // The flight's music data, then its track, on the shared queue.
+            flight.audio.QueueMusic(MusicRequest.LoadDataSet(MusicDataSet.Ceres));
+            flight.audio.ScheduleMusic(
+                MusicRequest.SelectTrack(CeresFlightSceneDefinitions.FlightSong),
+                CeresFlightSceneDefinitions.MusicDelay);
+            flight.stage = WaitingForMusicStage.Instance;
+        }
+    }
+
+    /// <summary>The wait for the music queue to empty, before the display shows.</summary>
+    private sealed class WaitingForMusicStage : FlightStage
+    {
+        /// <summary>The stage's only value.</summary>
+        internal static WaitingForMusicStage Instance { get; } = new();
+
+        /// <inheritdoc/>
+        internal override IntroCeresFlightPhase Phase => IntroCeresFlightPhase.WaitForMusicQueue;
+
+        /// <inheritdoc/>
+        internal override void Step(IntroCeresFlightState flight)
+        {
+            // The approach enables the display once the music queue is empty.
+            if (flight.audio.HasQueuedMusic)
+                return;
+            flight.fade.Show(DisplayBrightness.Full);
+            flight.stage = FlyingIntoCameraStage.Instance;
+        }
+    }
+
+    /// <summary>The gunship's rush into the camera, the front stars streaming past.</summary>
+    private sealed class FlyingIntoCameraStage : FlightStage
+    {
+        /// <summary>The stage's only value.</summary>
+        internal static FlyingIntoCameraStage Instance { get; } = new();
+
+        /// <inheritdoc/>
+        internal override IntroCeresFlightPhase Phase => IntroCeresFlightPhase.FlyingIntoCamera;
+
+        /// <inheritdoc/>
+        internal override void Step(IntroCeresFlightState flight)
+        {
+            if (flight.zoom >= CeresFlightRenderDefinitions.FrontNarrowingFloor)
+                flight.zoom = flight.zoom.Narrowed(CeresFlightRenderDefinitions.SlowZoomStep);
+            else
+                flight.SetupRearView();
+        }
+    }
+
+    /// <summary>
+    /// The rear view's flight toward Ceres under its flash.
+    /// </summary>
+    /// <param name="flash">
+    /// The rear-view flash's white wash (<see cref="WhiteWash"/>): full white when the rear view starts, one step fewer each
+    /// update, stopping at none.
+    /// </param>
+    private sealed class RearViewStage(WhiteWash flash) : FlightStage
+    {
+        /// <summary>The rear-view flash's white wash, fading a step each update.</summary>
+        internal WhiteWash Flash { get; } = flash;
+
+        /// <inheritdoc/>
+        internal override IntroCeresFlightPhase Phase => IntroCeresFlightPhase.FlyingTowardCeres;
+
+        /// <inheritdoc/>
+        internal override void Step(IntroCeresFlightState flight) => flight.StepFlyingTowardCeres(Flash);
+    }
+
+    /// <summary>
+    /// A stage showing the SPACE COLONY caption (#2488), from the title's setup to the flight's end.
+    /// </summary>
+    /// <param name="caption">
+    /// The caption's typing, played by the shared player: its letters, with Japanese text its katakana caption, its hold and
+    /// the fade-out cue.
+    /// </param>
+    private abstract class CaptionedStage(AnimationPlayer<SpaceColonyCaptionText, SpaceColonyCaptionTyping, SpaceColonyCaptionCue> caption) : FlightStage
+    {
+        /// <summary>The caption's typing.</summary>
+        internal AnimationPlayer<SpaceColonyCaptionText, SpaceColonyCaptionTyping, SpaceColonyCaptionCue> Caption { get; } = caption;
+    }
+
+    /// <summary>The title, typing the caption and holding it.</summary>
+    /// <param name="caption">The caption the title types.</param>
+    private sealed class TitleStage(AnimationPlayer<SpaceColonyCaptionText, SpaceColonyCaptionTyping, SpaceColonyCaptionCue> caption) : CaptionedStage(caption)
+    {
+        /// <inheritdoc/>
+        internal override IntroCeresFlightPhase Phase => IntroCeresFlightPhase.SpaceColonyTitle;
+
+        /// <inheritdoc/>
+        internal override void Step(IntroCeresFlightState flight) => flight.StepSpaceColonyTitle(Caption);
+    }
+
+    /// <summary>The fade to black under the caption.</summary>
+    /// <param name="caption">The caption shown.</param>
+    private sealed class FadeOutStage(AnimationPlayer<SpaceColonyCaptionText, SpaceColonyCaptionTyping, SpaceColonyCaptionCue> caption) : CaptionedStage(caption)
+    {
+        /// <inheritdoc/>
+        internal override IntroCeresFlightPhase Phase => IntroCeresFlightPhase.FadeOut;
+
+        /// <inheritdoc/>
+        internal override void Step(IntroCeresFlightState flight) => flight.StepFadeOut(Caption);
+    }
+
+    /// <summary>The update after the screen goes black, which hands over to Ceres.</summary>
+    /// <param name="caption">The caption shown.</param>
+    private sealed class StartGameStage(AnimationPlayer<SpaceColonyCaptionText, SpaceColonyCaptionTyping, SpaceColonyCaptionCue> caption) : CaptionedStage(caption)
+    {
+        /// <inheritdoc/>
+        internal override IntroCeresFlightPhase Phase => IntroCeresFlightPhase.StartGameAtCeres;
+
+        /// <inheritdoc/>
+        /// <remarks>
+        /// The handoff runs as the update after the screen goes black; it hands control to the new-game setup state, whose
+        /// owner also performs this phase's Ceres checkpoint save.
+        /// </remarks>
+        internal override void Step(IntroCeresFlightState flight) => flight.stage = new FinishedStage(Caption);
+    }
+
+    /// <summary>The flight has ended.</summary>
+    /// <param name="caption">The caption shown.</param>
+    private sealed class FinishedStage(AnimationPlayer<SpaceColonyCaptionText, SpaceColonyCaptionTyping, SpaceColonyCaptionCue> caption) : CaptionedStage(caption)
+    {
+        /// <inheritdoc/>
+        internal override IntroCeresFlightPhase Phase => IntroCeresFlightPhase.Finished;
+
+        /// <inheritdoc/>
+        /// <remarks>The flight has ended; its owner moves to the new-game setup state.</remarks>
+        internal override void Step(IntroCeresFlightState flight)
+        {
+        }
     }
 }

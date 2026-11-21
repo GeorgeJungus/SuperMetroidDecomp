@@ -1,81 +1,58 @@
 using SuperMetroid.Core.Bosses.Artwork;
-using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Enemies.Artwork;
-using SuperMetroid.Core.Bosses.Phantoon.Artwork;
 using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Enemies.BossBodies;
 
 namespace SuperMetroid.Core.Bosses.Phantoon;
 
-/// <summary>One Phantoon occupant: its own AI handlers, with the shared reactions.</summary>
+/// <summary>
+/// One of Phantoon's occupants: his body (<see cref="PhantoonBodyEntity"/>), or his eye
+/// (<see cref="PhantoonEyeEntity"/>), tentacles (<see cref="PhantoonTentaclesEntity"/>) or mouth
+/// (<see cref="PhantoonMouthEntity"/>), drawing parts that play their own animations. Every part answers his hitboxes
+/// and shows its frames as placed pictures; the drawing parts take the shared reactions their definitions name.
+/// </summary>
 /// <param name="species">The Phantoon species owner.</param>
-/// <param name="slot">The slot the enemy occupies.</param>
+/// <param name="occupant">The occupant the entity is created for, which carries its identity.</param>
+/// <param name="place">The place the part occupies.</param>
 /// <param name="common">The shared participation.</param>
 /// <param name="bossArtwork">The session's installed boss artwork.</param>
-internal sealed class PhantoonEntity(PhantoonBehavior species, RoomEnemySlot slot, EnemyCommonParticipation common, BossArtworkBinding bossArtwork)
-    : CommonParticipationEnemyEntity(slot, common), IEnemyInitialization, IEnemyMainAi, IEnemyTypedAnimation, IEnemyExtendedHitboxes, IEnemyBg2Frames, IEnemyContactHooks, IEnemyPrivateShotCallback
+/// <param name="part">The part's own part of the encounter, which its setup made as the entity was built (#2554).</param>
+internal abstract class PhantoonEntity(PhantoonBehavior species, RoomEnemyOccupant occupant, RoomEnemyPlace place, EnemyCommonParticipation common, BossArtworkBinding bossArtwork, PhantoonPart part)
+    : CommonParticipationEnemyEntity(occupant, place, common), IEnemyAi, IEnemyTypedAnimation, IEnemyFrameHitboxes, IBossBodyFrames
 {
-    /// <summary>The session's installed boss artwork.</summary>
-    private readonly BossArtworkBinding _bossArtwork = bossArtwork;
-    /// <inheritdoc/>
-    public EnemyInitializationAiHandler? FindInitialization() => PhantoonPartDefinitions.Parts[Slot.EnemyDefinitionPointer] switch
-    {
-        PhantoonPart.Body => species.InitializePhantoonBody,
-        PhantoonPart.Eye or PhantoonPart.Tentacles or PhantoonPart.Mouth => species.InitializePhantoonPart,
-        _ => throw new InvalidOperationException($"Phantoon entity bound to {Slot.EnemyDefinitionPointer}."),
-    };
+    /// <summary>The Phantoon species owner.</summary>
+    protected PhantoonBehavior Species => species;
 
     /// <inheritdoc/>
-    public EnemyMainAiHandler? FindMain() => PhantoonPartDefinitions.Parts[Slot.EnemyDefinitionPointer] switch
-    {
-        PhantoonPart.Body => species.RunPhantoonBodyMainAi,
-        // The eye's main is the literal RTL at the start of bank $A7; the body positions it and its own list animates it.
-        PhantoonPart.Eye => EnemyNoOpAi.Main,
-        // $A7:E011 is a literal RTL; these drawing parts animate through their own bank-$A7 lists.
-        PhantoonPart.Tentacles or PhantoonPart.Mouth => EnemyNoOpAi.Main,
-        _ => throw new InvalidOperationException($"Phantoon entity bound to {Slot.EnemyDefinitionPointer}."),
-    };
+    public abstract void RunMainAi(IEnemyAiFrame frame);
 
     /// <inheritdoc/>
-    public Action<RoomEnemySlot, EnemyInstructionContext>? FindTypedAnimation() => (enemy, _) => species.AdvancePhantoonPartAnimation(enemy);
+    public void AdvanceTypedAnimation(EnemyAnimationCueContext context) => Species.AdvancePhantoonPartAnimation(Part);
 
-    /// <inheritdoc/>
-    public bool? FindHitboxCallback(EnemyHitboxProbe probe, out EnemyInteractionCallback? callback) => PhantoonCombat.FindPhantoonHitboxCallback(Slot, probe, out callback);
+    /// <summary>The part's own part of the encounter, its playback included, which it holds from its setup (#2252).</summary>
+    internal PhantoonPart Part { get; } = part;
 
-    /// <inheritdoc/>
-    public EnemyBg2FrameLookup? FindBg2Frame(ushort selected, EnemyRoomBinding room)
-    {
-        if (Slot.Definition.Bank != PhantoonBg2FrameDefinitions.Bank || !PhantoonBg2FrameDefinitions.IsFrame(selected))
-            return null;
-        ReadOnlyMemory<EnemyBg2TilemapWrite> writes = default;
-        bool found = _bossArtwork.Installed.PhantoonBg2Frames?.TryGet(selected, out writes) == true;
-        return new("Phantoon", found, writes);
-    }
+    /// <summary>The encounter the part is part of, which it holds from its setup (#2252).</summary>
+    internal PhantoonEnemyState Encounter => Part.Phantoon;
+
+    /// <summary>The encounter <paramref name="part"/> is part of, which the part's own entity holds.</summary>
+    /// <param name="part">A place holding one of Phantoon's parts.</param>
+    /// <exception cref="InvalidOperationException">The place holds none of his parts.</exception>
+    internal static PhantoonEnemyState EncounterOf(RoomEnemyPlace part) =>
+        Ensure.NotNull(part).Entity is PhantoonEntity entity
+            ? entity.Encounter
+            : throw new InvalidOperationException($"Enemy place {part.Ordinal} holds no part of Phantoon.");
 
     /// <summary>
-    /// Phantoon's body resolves its projectile hits before the ordinary passes: a retained Plasma hit must publish its hurt
-    /// clock before this frame ticks it.
+    /// The part's hitboxes, which its frame's components hold, his body's picture those of the hit area his fight has live:
+    /// every one of his parts finds its own (#2301).
     /// </summary>
-    public void ResolveBeforeOrdinaryHits(RoomEnemyFrame frame)
-    {
-        if (Slot.EnemyDefinitionPointer == EnemyDefinitionId.PhantoonBody &&
-            frame.SamusProjectiles is not null && frame.SharedProjectiles is not null)
-            _ = species.Combat.ResolvePhantoonProjectileHits(frame.SamusProjectiles, frame.SharedProjectiles);
-    }
+    public EnemyHitboxContact FindHitboxReaction(EnemyHitboxProbe probe) => PhantoonCombat.FindPhantoonHitboxReaction(Place, Encounter.BodyHitArea, probe);
 
     /// <inheritdoc/>
-    public bool OwnsSamusTouch => false;
+    public BossBodyParts BodyParts => Encounter.BodyParts;
 
     /// <inheritdoc/>
-    public void ResolveAfterSamusContact(SamusState samus)
-    {
-    }
-
-    /// <summary>Only the body's Samus contact enters the extended-spritemap walker; its weapon collision is the encounter's own resolver.</summary>
-    public override EnemyCapabilities Capabilities =>
-        Slot.EnemyDefinitionPointer == EnemyDefinitionId.PhantoonBody ? EnemyCapabilities.ExtendedSamusHitboxes : EnemyCapabilities.None;
-
-    /// <summary>The body's shot callback, which normal bombs dispatch like the common one.</summary>
-    /// <param name="callback">The named callback the selected pointer decodes to, or null.</param>
-    public bool OwnsPrivateShotCallback(EnemyInteractionCallback? callback) =>
-        Slot.EnemyDefinitionPointer == EnemyDefinitionId.PhantoonBody && callback == EnemyInteractionCallback.PhantoonShot;
+    public BossBodyFrame? FindBodyFrame(EnemyFrameId selected) =>
+        bossArtwork.Body(BossBodyOwner.Phantoon).Find(selected);
 }

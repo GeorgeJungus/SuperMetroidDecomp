@@ -8,7 +8,7 @@ using SuperMetroid.Core.Runtime;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Rooms.RoomObjects;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Rendering.Direct3D11.Device;
 using SuperMetroid.Rendering.Direct3D11.Frames;
@@ -18,6 +18,7 @@ using SuperMetroid.Core;
 using SuperMetroid.TestSupport.FrameCapture;
 using SuperMetroid.TestSupport.RepositoryInstallation;
 using SuperMetroid.Core.Spatial;
+using SuperMetroid.TestSupport.FrameRendering;
 
 /// <summary>Checks every captured frame of a retail save station cycle, including electricity and control release.</summary>
 internal static class RetailSaveCaptureTests
@@ -27,19 +28,19 @@ internal static class RetailSaveCaptureTests
     {
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var runtime = RepositoryInstallation.CreateRuntime();
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug); runtime.FrameBoundary.BeginAcceptedFrame(0);
-        runtime.RoomLoader.InitializeStartingCeresRoom(); runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.CrateriaSave, new Position16<RoomPixels>(0, 0));
-        var station = runtime.Plms.StationSnapshots.Single(s => s.Kind == StationKind.Save);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame); runtime.FrameBoundary.BeginAcceptedFrame(0);
+        runtime.RoomLoader.InitializeStartingCeresRoom(); runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.CrateriaSave, new Position16<RoomPixels>(0, 0));
+        var station = runtime.RoomObjects.StationSnapshots.Single(s => s.IsSaveStation);
         var level = runtime.Room.LoadedLevelData;
-        var samus = runtime.Player.IntroducedSamus;
+        var samus = runtime.Player.Samus;
         samus.Pose = SamusPoseId.FacingRightNormalPose;
-        samus.AnimationFrame = 0;
+        samus.AnimationFrame = SamusAnimationDelays.AnimationForPose(samus.Pose).Start;
         SamusPoseMetadata.RefreshCollisionRadii(samus); SamusPresentation.InitializeAnimation(samus);
-        samus.Position = samus.Position.WithWhole(new((ushort)(station.BlockIndex % level.Size.X * 16 + 13), (ushort)(station.BlockIndex / level.Size.X * 16 - samus.Kinematics.Radius.Y)));
-        samus.Control.Unlock(); samus.Presentation.PrimeGraphics(samus);
-        if (!runtime.Plms.Stations.TryNotifyStationCollision(station.BlockIndex, new RoomBlockBehavior((byte)StationAccessBehavior.SaveFloor),
-            samus.Pose.ForRoomCollision(), Axis.Vertical, movingPositive: true, roomWidthInBlocks: level.Size.X))
+        samus.Position = samus.Position.WithWhole(new((ushort)(station.Block.X * 16 + 13), (ushort)(station.Block.Y * 16 - samus.Kinematics.Radius.Y)));
+        samus.Control.Unlock();
+        if (!runtime.RoomObjects.Stations.TryNotifyStationCollision(level, station.Block, RoomBlockBehavior.Reacting(SpecialBlockReaction.SaveStationFloor),
+            samus.Pose.ForRoomCollision(), Axis.Vertical, movingPositive: true))
             throw new InvalidOperationException("Save fixture could not trigger resident station.");
         bool confirmation = false, electricity = false, completion = false, finished = false;
         bool pressedLastFrame = false;
@@ -49,10 +50,10 @@ internal static class RetailSaveCaptureTests
             // Rising edges acknowledge only the actual message input phase. All PLM,
             // projectile animation, OAM and NMI publication work remains production code.
             bool press = runtime.MessageBox.Phase == GameplayMessageBoxPhase.AwaitingInput && !pressedLastFrame;
-            runtime.StepFrame(press ? SnesButton.A : 0);
+            runtime.StepFrame(press ? ControllerButton.A : 0);
             pressedLastFrame = press;
-            confirmation |= runtime.MessageBox.IsActive && runtime.MessageBox.MessageId == GameplayMessageIds.SaveConfirmation;
-            completion |= runtime.MessageBox.IsActive && runtime.MessageBox.MessageId == GameplayMessageIds.SaveCompleted;
+            confirmation |= runtime.MessageBox.IsActive && runtime.MessageBox.MessageId == GameplayMessageId.SaveConfirmation;
+            completion |= runtime.MessageBox.IsActive && runtime.MessageBox.MessageId == GameplayMessageId.SaveCompleted;
             if (!electricity && runtime.Enemies.Projectiles.EnemyProjectiles.Any(p => p.IsActive && p.Kind == RoomEnemyProjectileKind.SaveStationElectricity))
             {
                 if (runtime.Enemies.Projectiles.EnemyProjectiles.Any(p => p.IsActive && p.Kind != RoomEnemyProjectileKind.SaveStationElectricity))
@@ -60,14 +61,14 @@ internal static class RetailSaveCaptureTests
                 var oam = new OamBuffer(); oam.BeginFrame();
                 runtime.Enemies.DrawEnemyProjectiles(oam, runtime.Room.LoadedCamera.PixelPosition);
                 oam.FinalizeFrame();
-                electricity = SnesObjRenderer.RenderResolved(oam, runtime.Vram, runtime.Cgram,
-                    GameplayRenderDefinitions.ObjectSelection).Pixels.Any(p => p.A != 0 && (p.R != 0 || p.G != 0 || p.B != 0));
+                // The electricity shows when it places sprites on screen; the frame comparison below checks how they draw.
+                electricity = oam.LastFinalizedSpriteCount > 0;
             }
             var expected = FrontendScenePixelsAccess.Pixels(runtime.PublishDisplayFrame());
-            var packet = new RenderFrameSnapshot(new(frames + 1, 1, (ushort)frames), GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame()));
+            var packet = new DisplayPacket((ushort)frames, GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame()));
             PixelComparison.Verify(packet, expected, renderer.RenderForReadback(packet), $"{device.Kind}: save animation frame {frames}");
-            var current = runtime.Plms.StationSnapshots.Single(s => s.Kind == StationKind.Save);
-            if (completion && current.SaveStationLockedOut && current.SavePhase == SaveStationPhase.Idle && !samus.Control.AlphaLocked)
+            var current = runtime.RoomObjects.StationSnapshots.Single(s => s.IsSaveStation);
+            if (completion && current.SaveStationLockedOut && current.SavePhase == SaveStationPhase.Idle && !samus.Control.InputLocked)
             { finished = true; break; }
         }
         if (!finished || !confirmation || !electricity || !completion)

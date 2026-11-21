@@ -1,57 +1,27 @@
-using SuperMetroid.Core.Enemies;
-
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
-/// <summary>Fixed generation, health-tier, and respawn definitions for Tourian's Zebetites.</summary>
+/// <summary>Fixed generation and respawn definitions for Tourian's Zebetites.</summary>
 internal static class ZebetiteDefinitions
 {
-    /// <summary>Eight two-color pulse records at $A6:FD87..FDA6.</summary>
-    public const int PaletteSource = 0xa6fd87;
-
-    /// <summary>Sprite palette two colors C..D, selected by $A6:FD7C.</summary>
-    public const int PaletteDestinationColor = 0x0158 / sizeof(ushort);
-
-    /// <summary>Native palette-cycle index mask applied to physical enemy slot zero.</summary>
-    public const ushort PaletteCycleMask = 7;
-
-    /// <summary>Embedded primary spawn record at <c>$A6:FCE1-$A6:FCF0</c>.</summary>
-    private static readonly RoomEnemyPopulationRecord PrimarySpawn =
-        new(EnemyDefinitionId.Zebetite, new(0, 0), 0, new EnemyPropertyWord(EnemyProperties.ProcessInstructions), new EnemyExtraPropertyWord(EnemyExtraProperties.None), 0, 0);
-
-    /// <summary>Embedded linked-half spawn record at <c>$A6:FCF9-$A6:FD08</c>.</summary>
-    private static readonly RoomEnemyPopulationRecord LinkedSpawn =
-        new(EnemyDefinitionId.Zebetite, new(0, 0), 0, new EnemyPropertyWord(EnemyProperties.ProcessInstructions), new EnemyExtraPropertyWord(EnemyExtraProperties.None), 2, 0);
-
     /// <summary>
-    /// $A6:FC03-FC32: four alternating large/split barriers, spaced twelve tiles
-    /// leftward from X=824. Large barriers have half-height24 at Y=111; split
-    /// halves have half-height8 at equal forty-pixel offsets from that center.
+    /// The four barrier generations, indexed by how many Zebetites have been destroyed (#2012): large barriers and split
+    /// pairs alternate twelve blocks apart from the right, all on one centre line.
     /// </summary>
-    internal static ZebetiteGenerationDefinition Generation(int generation)
-    {
-        if ((uint)generation >= 4)
-        {
-            throw new InvalidDataException(
-                $"Zebetite generation {generation} exceeds its four active records.");
-        }
+    internal static IReadOnlyList<ZebetiteGenerationDefinition> Generations { get; } =
+    [
+        new(ZebetiteBarrierForm.Single, X: 824, CentreY: 111, HalfHeight: 24),
+        new(ZebetiteBarrierForm.SplitPair, X: 632, CentreY: 111, HalfHeight: 8),
+        new(ZebetiteBarrierForm.Single, X: 440, CentreY: 111, HalfHeight: 24),
+        new(ZebetiteBarrierForm.SplitPair, X: 248, CentreY: 111, HalfHeight: 8),
+    ];
 
-        // Alternating single barriers and split pairs share a horizontal centerline.
-        bool linkedPair = (generation & 1) != 0;
-        int separation = linkedPair ? 40 : 0;
-        return new(
-            linkedPair ? ZebetiteGenerationFlags.LinkedPair : ZebetiteGenerationFlags.None,
-            linkedPair ? (ushort)8 : (ushort)24,
-            ZebetiteAnimations.HealthProgram(linkedPair, 1000),
-            (ushort)(824 - generation * 192),
-            (ushort)(111 - separation),
-            (ushort)(111 + separation));
-    }
+    /// <summary>How far each half of a split pair stands from its generation's centre line: the primary above, the linked below.</summary>
+    internal const int SplitHalfOffset = 40;
 
-    /// <summary>Returns the exact embedded primary or linked-half enemy population record.</summary>
-    internal static RoomEnemyPopulationRecord SpawnPopulation(ZebetiteHalf half) => half switch
-    {
-        ZebetiteHalf.Primary => PrimarySpawn,
-        ZebetiteHalf.Linked => LinkedSpawn,
-        _ => throw new InvalidOperationException($"Undefined {nameof(ZebetiteHalf)} {half}."),
-    };
+    /// <summary>The health an active Zebetite regenerates up to, one each update, and starts its picture from.</summary>
+    internal const int MaximumHealth = 1000;
+
+    /// <summary>The sound a Zebetite makes when a shot hits it.</summary>
+    internal static readonly SoundEffectId ShotSound = RoomSound.MissileDoorHit;
+
 }

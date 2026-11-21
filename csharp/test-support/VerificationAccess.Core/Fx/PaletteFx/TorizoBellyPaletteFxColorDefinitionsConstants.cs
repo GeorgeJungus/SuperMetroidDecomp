@@ -1,5 +1,7 @@
 
-namespace SuperMetroid.Core.Fx.PaletteFx;
+using SuperMetroid.AssetExtraction.Fx.PaletteFx;
+
+namespace SuperMetroid.Core.Fx.ColourEffects;
 
 /// <summary>Cartridge values of <see cref="TorizoBellyPaletteFxColorDefinitions"/> that only verification reads.</summary>
 internal static class TorizoBellyPaletteFxColorDefinitionsConstants
@@ -13,8 +15,6 @@ internal static class TorizoBellyPaletteFxColorDefinitionsConstants
         /// <inheritdoc cref="TorizoBellyPaletteFxColorDefinitionsConstants.CycleFrames"/>
         internal static int CycleFrames => TorizoBellyPaletteFxColorDefinitionsConstants.CycleFrames;
     }
-    /// <summary>The byte index of the first Torizo belly color in CGRAM.</summary>
-    public const ushort ColorByteIndex = 0x0132;
     /// <summary>Six timed records form one complete belly-color cycle.</summary>
-    public static int FrameCount => TorizoBellyPaletteFxColorDefinitions.All[0].Rows.FrameCount;
+    public static int FrameCount => TorizoBellyPaletteFxColorDefinitions.All[0].ColorFrames.FrameCount;
 }

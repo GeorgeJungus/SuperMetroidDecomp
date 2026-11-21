@@ -1,4 +1,5 @@
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
+using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
 using static SuperMetroid.Verification.Bosses.Phantoon.PhantoonAnimationsVerification;
 using SuperMetroid.Core.Bosses.Phantoon;
 using SuperMetroid.Core.Enemies;
@@ -13,28 +14,25 @@ internal static class PhantoonFlameSoundVerification
     internal static void VerifyPhantoonFlameSound()
     {
         var enemies = CreatePhantoonSystem();
-        Action<RoomEnemySlot, PhantoonPartCue> callback = enemies.PhantoonBehavior.ApplyPhantoonPartCue;
+        Action<PhantoonEnemyState, PhantoonPartCue> callback = enemies.PhantoonBehavior.ApplyPhantoonPartCue;
+        PhantoonEnemyState phantoon = enemies.BossEncounters.Phantoon ?? throw new InvalidOperationException("Verification requires Phantoon's state.");
         var begin = new Action(enemies.BeginEnemySoundRequestFrame);
-        var collect = new Action(enemies.CollectLegacyEnemyAudioRequests);
         begin();
-        callback(enemies.SlotTable.Slots[3], PhantoonPartCue.SpawnCasualFlame);
-        collect();
+        callback(phantoon, PhantoonPartCue.SpawnCasualFlame);
         AssertEqual(1, enemies.Audio.SoundRequests.Count, "casual flame emits one sound request");
-        var flameSound = new SoundRequest(SoundEffectId.FromCartridge(SoundEffectLibrary.Library3, 0x1d), 6);
+        var flameSound = new SoundRequest(RoomSound.PhantoonFlame, SoundRequestPriority.Normal);
         AssertEqual(flameSound, enemies.Audio.SoundRequests[0], "native A7:CF68/CF6B queues library three sound 1D with Max6");
         AssertEqual(1, enemies.Projectiles.EnemyProjectiles.Count(item => item.Kind == RoomEnemyProjectileKind.PhantoonDestroyableFlame),
             "sound accompanies the actual casual-flame spawn");
 
         begin();
-        callback(enemies.SlotTable.Slots[0], PhantoonPartCue.PlayMaterializationSound);
-        callback(enemies.SlotTable.Slots[3], PhantoonPartCue.SpawnCasualFlame);
-        callback(enemies.SlotTable.Slots[3], PhantoonPartCue.SpawnCasualFlame);
-        collect();
-        AssertEqual(2, enemies.Audio.SoundRequests.Count(request => request == flameSound),
-            "distinct flame callbacks retain their separate native queue calls");
-        AssertTrue(enemies.Audio.SoundRequests.Contains(new SoundRequest(
-            SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, 0x79), 6)),
-            "flame audio does not overwrite the independent materialization sound");
+        callback(phantoon, PhantoonPartCue.PlayMaterializationSound);
+        callback(phantoon, PhantoonPartCue.SpawnCasualFlame);
+        callback(phantoon, PhantoonPartCue.SpawnCasualFlame);
+        AssertSequenceEqual(
+            new[] { new SoundRequest(EnemySound.PhantoonAppearsMiddle, SoundRequestPriority.Normal), flameSound, flameSound },
+            enemies.Audio.SoundRequests,
+            "the materialization sound and both flame callbacks are each queued, in the order they run");
         Console.WriteLine("Phantoon casual flame: actual spawn emits library 3 / 1D / Max6; materialization audio remains independent.");
     }
 

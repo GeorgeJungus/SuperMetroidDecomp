@@ -1,364 +1,304 @@
-﻿using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Nuclear.Artwork;
+using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Projectiles;
-using SuperMetroid.Core.Rooms.SpriteObjects;
-using SuperMetroid.Core.Enemies.SpriteObjects;
+using SuperMetroid.Core.Enemies.EffectActors;
 
 namespace SuperMetroid.Core.Enemies.Nuclear;
 
-/// <summary>The nuclear waffle species owner: its per-room state, AI routines and the interactions it registers.</summary>
-internal sealed class NuclearWaffleBehavior : IEnemySpecies, IEnemyEntityFactory
+/// <summary>The nuclear waffle species owner: its per-room state, behaviour and the interactions it registers.</summary>
+[RoomLifetime]
+internal sealed class NuclearWaffleBehavior : IEnemySpecies, IEnemySpawnFactory<NuclearWaffleSpawnSettings>
 {
     /// <inheritdoc/>
-    public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Puromi];
+    public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.NuclearWaffle];
 
     /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new NuclearWaffleEntity(this, slot, common);
+    public EnemyOccupant Create(RoomEnemyOccupant occupant, NuclearWaffleSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) => EnemyOccupant.Running(new NuclearWaffleEntity(this, occupant, place, common, settings));
 
-    /// <summary>Allocates the four collidable links in the articulated body.</summary>
+    /// <summary>Allocates the collidable links in the articulated body.</summary>
     private readonly EnemyProjectileEngine _projectiles;
     /// <summary>Allocates visual body links and turn overlays.</summary>
-    private readonly RoomSpriteObjectPool _spriteObjects;
+    private readonly RoomEffectActors _effectActors;
 
-    /// <summary>Captures the projectile and sprite pools used for body links.</summary>
-    internal NuclearWaffleBehavior(EnemyProjectileEngine projectiles, RoomSpriteObjectPool spriteObjects)
+    /// <summary>Receives the species' sound requests, each queued as the species makes it.</summary>
+    private readonly EnemyAudioQueue _audio;
+
+    /// <summary>Captures the enemy projectiles and effect actors used for body links.</summary>
+    internal NuclearWaffleBehavior(EnemyProjectileEngine projectiles, RoomEffectActors effectActors, EnemyAudioQueue audio)
     {
+        _audio = audio;
         _projectiles = projectiles;
-        _spriteObjects = spriteObjects;
+        _effectActors = effectActors;
     }
 
-    /// <summary>Last library-two sound requested by a joint turn during this enemy frame.</summary>
-    public SoundEffectId? LastNuclearWaffleSoundEffect { get; private set; }
-
-    /// <summary>Ports <c>NuclearWaffle_Init</c> at <c>$A6:94C4</c>.</summary>
-    internal void InitializeNuclearWaffle(RoomEnemySlot slot)
+    /// <summary>Initializes the Nuclear Waffle.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal NuclearWaffleEnemyState InitializeNuclearWaffle(RoomEnemyOccupant occupant, NuclearWaffleSpawnSettings settings, RoomEnemyPlace place)
     {
-        var state = new NuclearWaffleEnemyState();
-        slot.SetSpeciesState(state, state.ClearWithRecord);
+        NuclearWaffleSweepDefinition sweep = settings.Sweep;
 
-        state.Program = AnimationProgramCursor<NuclearWaffleProgram>.Start(NuclearWaffleProgram.BodyLoop);
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
+        // The head starts on the orbit at the sweep's start angle around the placement, and every link spawns there.
+        Position16<RoomPixels> origin = place.Position.Whole;
+        place.Position = place.Position.WithWhole(NuclearWaffleOrbitPoint(origin, settings.OrbitRadius, sweep.StartAngle));
+        Position16<RoomPixels> initialHead = place.Position.Whole;
+        SpriteGraphics graphics = SpriteGraphics.SpawnedBy(occupant, place.Shading);
 
-        int angularSpeedIndex = SnesLittleEndian.LowByte(slot.Spawn.Population.Parameter1);
-        state.OrbitRadius = SnesLittleEndian.HighByte(slot.Spawn.Population.Parameter1);
-        byte direction = SnesLittleEndian.LowByte(slot.Spawn.Population.Parameter2);
-        state.WaitingTimerReset = SnesLittleEndian.HighByte(slot.Spawn.Population.Parameter2);
-        state.WaitingTimer = NativeCountdown.Start(state.WaitingTimerReset);
-        state.Function = NuclearWaffleEnemyFunction.Waiting;
-
-        // The sweep table holds only directions zero and one, so the definition rejects any other selector.
-        NuclearWaffleSweepDefinition sweep = NuclearWaffleDefinitions.Sweep(direction);
-        state.SweepsForward = direction != 0;
-        state.SweepStartAngle = sweep.StartAngle;
-        state.SweepAngle = SnesSignedSixteenSixteen.FromParts(checked((short)sweep.StartAngle), 0);
-        state.SweepEndAngle = sweep.EndAngle;
-        state.SegmentSpacing = sweep.SegmentSpacing;
-        state.InterleavedSegmentOffset = sweep.InterleavedSegmentOffset;
-        state.SecondTurnThreshold = sweep.SecondTurnThreshold;
-        state.FirstTurnThreshold = sweep.FirstTurnThreshold;
-
-        // Speed parameter N selects the N-pixel positive 16.16 record. Reverse direction
-        // adds four bytes to select its ROM-stored negative half rather than host-negating.
-        int speedByteOffset = angularSpeedIndex * EnemyLinearSpeedDefinitions.RecordSize + (state.SweepsForward ? 0 : 4);
-        SnesSignedSixteenSixteen speed = EnemyMath.ReadLinearEnemySpeed(checked((ushort)speedByteOffset));
-        state.AngularSpeed = speed;
-
-        state.Origin = slot.Position.Whole;
-        PositionNuclearWaffleHead(slot, state, state.SweepStartAngle);
-        state.InitialHead = slot.Position.Whole;
-        state.GraphicsAttributes = new SnesObjAttributeWord(unchecked((ushort)(slot.VramTilesIndex | slot.PaletteIndex)));
-
-        SpawnNuclearWaffleProjectileSegments(slot, state);
-        SpawnNuclearWaffleSpriteSegments(slot, state);
-    }
-
-    /// <summary>Ports <c>NuclearWaffle_Main</c> at <c>$A6:960E</c>.</summary>
-    private void RunNuclearWaffleMain(RoomEnemySlot slot, NuclearWaffleEnemyState state)
-    {
-        switch (state.Function)
+        var state = new NuclearWaffleEnemyState(NuclearWaffleAction.Waiting)
         {
-            case NuclearWaffleEnemyFunction.Waiting:
-                RunNuclearWaffleWaiting(slot, state);
+            ProjectileLinks = SpawnNuclearWaffleProjectileLinks(place, initialHead, graphics),
+            SpriteLinks = SpawnNuclearWaffleSpriteLinks(place, graphics),
+            WaitingTimer = UpdateCountdown.For(settings.WaitTime + EnemyWaitDefinitions.RunOutUpdate),
+            SweepAngle = sweep.StartAngle,
+            Origin = origin,
+            Graphics = graphics,
+        };
+        state.Playback = EnemyAnimationPlayback.Start(place, NuclearWaffleAnimations.StartingWith(NuclearWaffleSegment.BodyLoop));
+        return state;
+    }
+
+    /// <summary>Runs the Nuclear Waffle's main AI.</summary>
+    private void RunNuclearWaffleMain(NuclearWaffleSpawnSettings nuclearWaffleSpawnSettings, RoomEnemyPlace place, NuclearWaffleEnemyState state)
+    {
+        switch (state.Action)
+        {
+            case NuclearWaffleAction.Waiting:
+                RunNuclearWaffleWaiting(nuclearWaffleSpawnSettings, place, state);
                 return;
 
-            case NuclearWaffleEnemyFunction.Sweeping:
-                RunNuclearWaffleSweep(slot, state);
+            case NuclearWaffleAction.Sweeping:
+                RunNuclearWaffleSweep(nuclearWaffleSpawnSettings, place, state);
                 return;
 
             default:
                 throw new InvalidDataException(
-                    $"Nuclear Waffle function {state.Function?.ToString() ?? "none"} is not translated.");
+                    $"Nuclear Waffle has no behaviour for action {state.Action}.");
         }
     }
 
-    /// <summary>Ports <c>NuclearWaffle_Func_1</c> at <c>$A6:9615</c>.</summary>
+    /// <summary>Waits before a sweep.</summary>
     private static void RunNuclearWaffleWaiting(
-        RoomEnemySlot slot,
+        NuclearWaffleSpawnSettings settings, RoomEnemyPlace place,
         NuclearWaffleEnemyState state)
     {
-        NativeWordCounterStep step = state.WaitingTimer.Decrement();
-        state.WaitingTimer = step.Remaining;
-        if (!step.IsNegative)
+        if (!state.WaitingTimer.Step())
             return;
-
-        state.WaitingTimer = NativeCountdown.Start(state.WaitingTimerReset);
-        state.SweepAngle = SnesSignedSixteenSixteen.FromParts(checked((short)state.SweepStartAngle), 0);
-        state.Function = NuclearWaffleEnemyFunction.Sweeping;
-        state.HeadOrientationState = NuclearWaffleTurnState.BeforeTurns;
-        Array.Clear(state.ProjectileOrientationStates);
-        Array.Clear(state.SpriteOrientationStates);
-        slot.Properties = slot.Properties.With(EnemyProperties.ProcessOffScreen);
+        state.WaitingTimer = UpdateCountdown.For(settings.WaitTime + EnemyWaitDefinitions.RunOutUpdate);
+        state.SweepAngle = settings.Sweep.StartAngle;
+        state.Action = NuclearWaffleAction.Sweeping;
+        state.RestartTurns();
+        place.Processing = place.Processing.With(EnemyProcessing.OffScreen);
     }
 
-    /// <summary>Ports <c>NuclearWaffle_Func_2</c> at <c>$A6:9682</c>.</summary>
-    private void RunNuclearWaffleSweep(RoomEnemySlot slot, NuclearWaffleEnemyState state)
+    /// <summary>Runs a sweep: the head and every link stand on the orbit of the spawn settings' radius.</summary>
+    private void RunNuclearWaffleSweep(NuclearWaffleSpawnSettings settings, RoomEnemyPlace place, NuclearWaffleEnemyState state)
     {
         NuclearWaffleOrientation headOrientation = GetNuclearWaffleOrientation(
-            state,
+            settings,
             state.CurrentAngle);
         if (headOrientation.State != state.HeadOrientationState)
         {
-            SpawnNuclearWaffleTurnObjects(
-                slot.Position.Whole,
-                state.GraphicsAttributes,
+            SpawnNuclearWaffleTurnEffects(
+                place.Position.Whole,
+                state.Graphics,
                 headOrientation);
             state.HeadOrientationState = headOrientation.State;
         }
 
-        (int clampedHeadAngle, _) = ClampNuclearWaffleAngle(state, state.CurrentAngle);
-        PositionNuclearWaffleHead(slot, state, clampedHeadAngle);
+        (NuclearWaffleSweepAngle clampedHeadAngle, _) = ClampNuclearWaffleAngle(settings, state.CurrentAngle);
+        place.Position = place.Position.WithWhole(NuclearWaffleOrbitPoint(state.Origin, settings.OrbitRadius, clampedHeadAngle));
 
-        bool sweepFinished = PositionNuclearWaffleProjectileSegments(state);
-        PositionNuclearWaffleSpriteSegments(state);
-        AddNuclearWaffleAngularSpeed(state);
+        bool sweepFinished = PositionNuclearWaffleProjectileSegments(state, settings);
+        PositionNuclearWaffleSpriteSegments(state, settings);
+        // The sweep turns at the placement's angular speed the way it runs.
+        state.SweepAngle = state.SweepAngle.TurnedOn(settings.AngularSpeed, settings.Direction);
         if (!sweepFinished)
             return;
 
-        state.Function = NuclearWaffleEnemyFunction.Waiting;
-        slot.Properties = slot.Properties.Without(EnemyProperties.ProcessOffScreen);
+        state.Action = NuclearWaffleAction.Waiting;
+        place.Processing = place.Processing.Without(EnemyProcessing.OffScreen);
     }
 
-    /// <summary>Allocates the four damaging projectile links in native association order.</summary>
-    private void SpawnNuclearWaffleProjectileSegments(
-        RoomEnemySlot owner,
-        NuclearWaffleEnemyState state)
+    /// <summary>Allocates the damaging projectile links in association order, each at the head's starting point.</summary>
+    private NuclearWaffleLink<EnemyProjectile>[] SpawnNuclearWaffleProjectileLinks(
+        RoomEnemyPlace owner,
+        Position16<RoomPixels> initialHead,
+        SpriteGraphics graphics)
     {
-        // Native init parameters $08,$06,$04,$02 select four extra-RAM association words.
-        // Keep array order identical to the later descending update loop.
-        for (int segmentIndex = 0; segmentIndex < state.ProjectileSegments.Length; segmentIndex++)
+        // Each link is spawned for its own place along the waffle's arm, in the order the update later
+        // walks them from the last.
+        // A link the pool has no place for is not spawned, and the arm goes on without it.
+        var links = new List<NuclearWaffleLink<EnemyProjectile>>(NuclearWaffleDefinitions.ProjectileLinks);
+        for (int segmentIndex = 0; segmentIndex < NuclearWaffleDefinitions.ProjectileLinks; segmentIndex++)
         {
-            RoomEnemyProjectileSlot? segment = _projectiles.AllocateEnemyProjectile();
-            if (segment is null)
-                throw new InvalidOperationException("Nuclear Waffle exhausted the enemy-projectile pool during room load.");
+            if (_projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.NuclearWaffleBody,
+                    EnemyProjectileBehavior.Still, graphics) is not { } segment)
+                continue;
 
-            // SpawnEnemyProjectileY_ParameterA_XGraphics installs definition $BBC7 before
-            // initializer $BB92 runs. That record owns the twelve-map animation, $BBC6
-            // pre-instruction, 8x8 radii, $C040 interaction flags, and 64 damage. The
-            // initializer below only copies the live owner coordinates, associates this
-            // physical slot with one articulated link, and selects collision option one.
-            EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
-                segment,
-                RoomEnemyProjectileKind.NuclearWaffleBody,
-                state.GraphicsAttributes.Raw);
-            segment.Position = owner.Position.WithWhole(state.InitialHead);
-            // Initializer $BB92 writes collision option one for these four links. Property
-            // $8000 admits the beam overlap; this independent flag selects the persistent
-            // dud response rather than the definition's delete-on-shot instruction list.
+            // The link starts as its definition has it: its animation, size and damage. It then starts at the head
+            // as one link of the body, which shots cannot destroy.
+            segment.StartAnimation(new NuclearWaffleProjectileAnimation(NuclearWaffleProjectileSegment.Churning));
+            segment.Position = owner.Position.WithWhole(initialHead);
+            // The links stop shots without being destroyed: a beam that strikes one is a dud, and the link
+            // stays rather than playing its definition's destruction.
             segment.CollisionOption = EnemyProjectileCollisionOption.IndestructibleDud;
-            state.ProjectileSegments[segmentIndex] = segment;
+            links.Add(new NuclearWaffleLink<EnemyProjectile>(segment));
         }
+        return [.. links];
     }
 
-    /// <summary>Allocates the noncolliding sprite links that interleave with projectile links.</summary>
-    private void SpawnNuclearWaffleSpriteSegments(
-        RoomEnemySlot slot,
-        NuclearWaffleEnemyState state)
+    /// <summary>Allocates the noncolliding sprite links that interleave with projectile links, each at the head.</summary>
+    private NuclearWaffleLink<RoomEffectActor>[] SpawnNuclearWaffleSpriteLinks(
+        RoomEnemyPlace place,
+        SpriteGraphics graphics)
     {
-        for (int segmentIndex = 0; segmentIndex < state.SpriteSegments.Length; segmentIndex++)
+        var links = new NuclearWaffleLink<RoomEffectActor>[NuclearWaffleDefinitions.SpriteLinks];
+        for (int segmentIndex = 0; segmentIndex < links.Length; segmentIndex++)
         {
-            RoomSpriteObjectSlot? segment = _spriteObjects.SpawnRoomSpriteObject(
-                slot.Position.Whole,
-                RoomSpriteObjectKind.NuclearWaffleBody,
-                state.GraphicsAttributes.Raw);
-            if (segment is null)
-                throw new InvalidOperationException("Nuclear Waffle exhausted the sprite-object pool during room load.");
-            state.SpriteSegments[segmentIndex] = segment;
+            links[segmentIndex] = new NuclearWaffleLink<RoomEffectActor>(_effectActors.SpawnRoomEffectActor(
+                place.Position.Whole,
+                RoomEffectActorKind.NuclearWaffleBody,
+                graphics));
         }
+        return links;
     }
 
-    /// <summary>Ports the projectile-link loop at <c>$A6:9721</c>.</summary>
-    private bool PositionNuclearWaffleProjectileSegments(NuclearWaffleEnemyState state)
+    /// <summary>Places each damaging link along the sweep behind the head, and reports whether the last has reached the sweep's end.</summary>
+    private bool PositionNuclearWaffleProjectileSegments(NuclearWaffleEnemyState state, NuclearWaffleSpawnSettings settings)
     {
-        int angle = state.CurrentAngle + state.InterleavedSegmentOffset;
+        NuclearWaffleSweepAngle angle = state.CurrentAngle.TurnedAhead(settings.Sweep.InterleavedSegmentOffset, settings.Direction);
         bool finished = false;
-        for (int index = 0; index < state.ProjectileSegments.Length; index++)
+        foreach (NuclearWaffleLink<EnemyProjectile> link in state.ProjectileLinks)
         {
-            angle -= state.SegmentSpacing;
-            RoomEnemyProjectileSlot segment = state.ProjectileSegments[index]
-                ?? throw new InvalidOperationException("Nuclear Waffle projectile link was not allocated.");
-            NuclearWaffleOrientation orientation = GetNuclearWaffleOrientation(state, angle);
-            if (orientation.State != state.ProjectileOrientationStates[index])
+            angle = angle.TurnedBehind(settings.Sweep.SegmentSpacing, settings.Direction);
+            EnemyProjectile segment = link.Actor;
+            NuclearWaffleOrientation orientation = GetNuclearWaffleOrientation(settings, angle);
+            if (orientation.State != link.TurnState)
             {
-                SpawnNuclearWaffleTurnObjects(
+                SpawnNuclearWaffleTurnEffects(
                     segment.Position.Whole,
-                    state.GraphicsAttributes,
+                    state.Graphics,
                     orientation);
-                state.ProjectileOrientationStates[index] = orientation.State;
+                link.TurnState = orientation.State;
             }
 
-            (int clampedAngle, bool linkFinished) = ClampNuclearWaffleAngle(state, angle);
-            segment.Position = segment.Position.WithWhole(NuclearWaffleOrbitPoint(state, clampedAngle));
-            // `$A6:97C8` tests the flag left by the final link's second clamp call. It is
-            // deliberately not an OR across the chain: the head and leading links can sit
-            // at the endpoint while the final projectile link is still unfurling.
+            (NuclearWaffleSweepAngle clampedAngle, bool linkFinished) = ClampNuclearWaffleAngle(settings, angle);
+            segment.Position = segment.Position.WithWhole(NuclearWaffleOrbitPoint(state.Origin, settings.OrbitRadius, clampedAngle));
+            // The sweep ends when its last damaging link reaches the sweep's end, not when any link does: the head
+            // and the leading links can rest at the end while the last link is still unfurling.
             finished = linkFinished;
         }
 
         return finished;
     }
 
-    /// <summary>Ports the sprite-object-link loop at <c>$A6:97E9</c>.</summary>
-    private void PositionNuclearWaffleSpriteSegments(NuclearWaffleEnemyState state)
+    /// <summary>Places each cosmetic link along the sweep behind the head.</summary>
+    private void PositionNuclearWaffleSpriteSegments(NuclearWaffleEnemyState state, NuclearWaffleSpawnSettings settings)
     {
-        int angle = state.CurrentAngle;
-        for (int index = 0; index < state.SpriteSegments.Length; index++)
+        NuclearWaffleSweepAngle angle = state.CurrentAngle;
+        foreach (NuclearWaffleLink<RoomEffectActor> link in state.SpriteLinks)
         {
-            angle -= state.SegmentSpacing;
-            RoomSpriteObjectSlot segment = state.SpriteSegments[index]
-                ?? throw new InvalidOperationException("Nuclear Waffle sprite-object link was not allocated.");
-            NuclearWaffleOrientation orientation = GetNuclearWaffleOrientation(state, angle);
-            if (orientation.State != state.SpriteOrientationStates[index])
+            angle = angle.TurnedBehind(settings.Sweep.SegmentSpacing, settings.Direction);
+            RoomEffectActor segment = link.Actor;
+            NuclearWaffleOrientation orientation = GetNuclearWaffleOrientation(settings, angle);
+            if (orientation.State != link.TurnState)
             {
-                SpawnNuclearWaffleTurnObjects(
+                SpawnNuclearWaffleTurnEffects(
                     segment.Position.Whole,
-                    state.GraphicsAttributes,
+                    state.Graphics,
                     orientation);
-                state.SpriteOrientationStates[index] = orientation.State;
+                link.TurnState = orientation.State;
             }
 
-            (int clampedAngle, _) = ClampNuclearWaffleAngle(state, angle);
-            segment.Position = segment.Position.WithWhole(NuclearWaffleOrbitPoint(state, clampedAngle));
+            (NuclearWaffleSweepAngle clampedAngle, _) = ClampNuclearWaffleAngle(settings, angle);
+            segment.Position = segment.Position.WithWhole(NuclearWaffleOrbitPoint(state.Origin, settings.OrbitRadius, clampedAngle));
         }
     }
 
     /// <summary>
-    /// Ports clamp/finished helper <c>$A6:98AD</c>. Every angle the sweep produces stays far inside a signed word, so
-    /// the native signed differences are ordinary comparisons.
+    /// Clamps a link angle and reports whether the sweep finished: a link that has reached the sweep's end stands there and
+    /// finishes it, and one not yet past its start stands at the start. The sweep's angles count on past the full turn, so
+    /// they compare in order along it.
     /// </summary>
     private static NuclearWaffleAngleClamp ClampNuclearWaffleAngle(
-        NuclearWaffleEnemyState state,
-        int angle)
+        NuclearWaffleSpawnSettings settings,
+        NuclearWaffleSweepAngle angle)
     {
-        if (!state.SweepsForward)
-        {
-            if (angle >= state.SweepEndAngle)
-            {
-                return angle < state.SweepStartAngle
-                    ? new NuclearWaffleAngleClamp(angle, false)
-                    : new NuclearWaffleAngleClamp(state.SweepStartAngle, false);
-            }
-            return new NuclearWaffleAngleClamp(state.SweepEndAngle, true);
-        }
-
-        if (angle >= state.SweepEndAngle)
-            return new NuclearWaffleAngleClamp(state.SweepEndAngle, true);
-        return angle < state.SweepStartAngle
-            ? new NuclearWaffleAngleClamp(state.SweepStartAngle, false)
-            : new NuclearWaffleAngleClamp(angle, false);
+        NuclearWaffleSweepDefinition sweep = settings.Sweep;
+        if (angle.HasReached(sweep.EndAngle, settings.Direction))
+            return new NuclearWaffleAngleClamp(sweep.EndAngle, true);
+        return angle.HasReached(sweep.StartAngle, settings.Direction)
+            ? new NuclearWaffleAngleClamp(angle, false)
+            : new NuclearWaffleAngleClamp(sweep.StartAngle, false);
     }
 
-    /// <summary>Ports orientation helper <c>$A6:98E7</c>.</summary>
+    /// <summary>
+    /// Chooses a link's orientation: past the falling threshold it turns against its rising turn, past the rising
+    /// threshold it makes its rising turn, and before both it has turned clockwise, either way the sweep runs.
+    /// </summary>
     private static NuclearWaffleOrientation GetNuclearWaffleOrientation(
-        NuclearWaffleEnemyState state,
-        int angle)
+        NuclearWaffleSpawnSettings settings,
+        NuclearWaffleSweepAngle angle)
     {
-        if (state.SweepsForward)
-        {
-            if (angle >= state.FirstTurnThreshold)
-                return new NuclearWaffleOrientation(RotationDirection.Counterclockwise, NuclearWaffleTurnState.PastFallingThreshold);
-            if (angle >= state.SecondTurnThreshold)
-                return new NuclearWaffleOrientation(RotationDirection.Clockwise, NuclearWaffleTurnState.PastRisingThreshold);
-            return new NuclearWaffleOrientation(RotationDirection.Clockwise, NuclearWaffleTurnState.BeforeTurns);
-        }
-
-        if (angle < state.FirstTurnThreshold)
-            return new NuclearWaffleOrientation(RotationDirection.Clockwise, NuclearWaffleTurnState.PastFallingThreshold);
-        if (angle < state.SecondTurnThreshold)
-            return new NuclearWaffleOrientation(RotationDirection.Counterclockwise, NuclearWaffleTurnState.PastRisingThreshold);
+        NuclearWaffleSweepDefinition sweep = settings.Sweep;
+        RotationDirection risingTurn = RisingTurn(settings.Direction);
+        if (angle.HasReached(sweep.FallingTurnThreshold, settings.Direction))
+            return new NuclearWaffleOrientation(risingTurn.Reversed(), NuclearWaffleTurnState.PastFallingThreshold);
+        if (angle.HasReached(sweep.RisingTurnThreshold, settings.Direction))
+            return new NuclearWaffleOrientation(risingTurn, NuclearWaffleTurnState.PastRisingThreshold);
         return new NuclearWaffleOrientation(RotationDirection.Clockwise, NuclearWaffleTurnState.BeforeTurns);
     }
 
+    /// <summary>The way a link turns at the rising threshold: clockwise sweeping forward, counterclockwise sweeping backward.</summary>
+    private static RotationDirection RisingTurn(NuclearWaffleSweepDirection direction) => direction switch
+    {
+        NuclearWaffleSweepDirection.Forward => RotationDirection.Clockwise,
+        NuclearWaffleSweepDirection.Backward => RotationDirection.Counterclockwise,
+        _ => throw new ArgumentOutOfRangeException(nameof(direction), direction, "Undefined Nuclear Waffle sweep direction."),
+    };
+
     /// <summary>Emits a turn overlay and direction sprite, queuing sound on the rising turn.</summary>
-    private void SpawnNuclearWaffleTurnObjects(
+    private void SpawnNuclearWaffleTurnEffects(
         Position16<RoomPixels> position,
-        SnesObjAttributeWord graphicsAttributes,
+        SpriteGraphics graphics,
         NuclearWaffleOrientation orientation)
     {
-        _ = _spriteObjects.SpawnRoomSpriteObject(
+        _ = _effectActors.SpawnRoomEffectActor(
             position,
-            RoomSpriteObjectKind.NuclearWaffleTurnOverlay,
-            graphicsAttributes.Raw);
-        _ = _spriteObjects.SpawnRoomSpriteObject(
+            RoomEffectActorKind.NuclearWaffleSplash,
+            graphics);
+        _ = _effectActors.SpawnRoomEffectActor(
             position,
             orientation.Turn == RotationDirection.Counterclockwise
-                ? RoomSpriteObjectKind.NuclearWaffleTurnCounterClockwise
-                : RoomSpriteObjectKind.NuclearWaffleTurnClockwise,
-            graphicsAttributes.Raw);
+                ? RoomEffectActorKind.NuclearWaffleLeftExplosion
+                : RoomEffectActorKind.NuclearWaffleRightExplosion,
+            graphics);
 
         // The falling turn is the silent second half-turn; every other change queues the turn sound.
         if (orientation.State != NuclearWaffleTurnState.PastFallingThreshold)
-            LastNuclearWaffleSoundEffect = NuclearWaffleDefinitions.TurnSoundEffect;
-    }
-
-    /// <summary>Places the head at the requested angle around its captured room origin.</summary>
-    private static void PositionNuclearWaffleHead(
-        RoomEnemySlot slot,
-        NuclearWaffleEnemyState state,
-        int angle)
-    {
-        slot.Position = slot.Position.WithWhole(NuclearWaffleOrbitPoint(state, angle));
+            _audio.QueueEnemySound(NuclearWaffleDefinitions.TurnSoundEffect, priority: SoundRequestPriority.Normal);
     }
 
     /// <summary>
-    /// The whole-pixel point on the orbit at <paramref name="angle"/>, wrapping at sixteen bits. The orbit lookup reads
-    /// only the angle's position within one turn.
+    /// The whole-pixel point at <paramref name="angle"/> on the orbit of <paramref name="radius"/> around
+    /// <paramref name="origin"/>.
     /// </summary>
-    private static Position16<RoomPixels> NuclearWaffleOrbitPoint(NuclearWaffleEnemyState state, int angle) =>
-        state.Origin + EnemyMath.CircleOffset(new SnesByteAngle(unchecked((byte)angle)), checked((ushort)state.OrbitRadius));
+    private static Position16<RoomPixels> NuclearWaffleOrbitPoint(Position16<RoomPixels> origin, int radius, NuclearWaffleSweepAngle angle) =>
+        origin + EnemyMath.CircleOffset(angle.ToRotationAngle().ToTrigonometryAngle(), radius);
 
-    /// <summary>Advances the signed 16.16 sweep angle by the angular speed, carrying from its fraction.</summary>
-    private static void AddNuclearWaffleAngularSpeed(NuclearWaffleEnemyState state) =>
-        state.SweepAngle += state.AngularSpeed;
-
-    /// <summary>Advances NuclearWaffle's typed animation.</summary>
-    internal static void AdvanceNuclearWaffleTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
+    /// <summary>Advances the Nuclear Waffle's typed animation.</summary>
+    internal static void AdvanceNuclearWaffleTypedAnimation(RoomEnemyPlace place, NuclearWaffleEnemyState state)
     {
-        if (!EnemyProgramAnimation.Expire(slot))
+        if (!place.AnimationClock.Expire())
             return;
-        NuclearWaffleEnemyState state = slot.SpeciesState<NuclearWaffleEnemyState>() ?? throw new InvalidOperationException(
-            $"Enemy slot {slot.SlotIndex} has no initialized Nuclear Waffle state.");
-        AnimationProgramCursor<NuclearWaffleProgram> cursor = state.Program;
-        EnemyProgramAnimation.Run(slot, NuclearWaffleAnimations.Programs, ref cursor, NuclearWaffleFrameDefinitions.ShownFrames.Of);
-        state.Program = cursor;
+        AnimationPlayback<NuclearWaffleSegment> playback = state.Playback;
+        EnemyAnimationPlayback.Play(place, NuclearWaffleAnimations.Segments, ref playback,
+            static cue => throw new InvalidOperationException($"Nuclear Waffle's cue-free animation raised {cue}."));
+        state.Playback = playback;
     }
 
-    /// <summary>Ports NuclearWaffle's main AI.</summary>
-    internal void RunNuclearWaffleMainAi(RoomEnemySlot slot, IEnemyAiFrame _)
+    /// <summary>Runs the Nuclear Waffle's main AI.</summary>
+    internal void RunNuclearWaffleMainAi(NuclearWaffleSpawnSettings nuclearWaffleSpawnSettings, RoomEnemyPlace place, NuclearWaffleEnemyState nuclearWaffleEnemyState)
     {
-        RunNuclearWaffleMain(slot, slot.RequireSpeciesState<NuclearWaffleEnemyState>());
-    }
-
-    /// <inheritdoc/>
-    public void BeginEnemyFrame(RoomEnemyFrame frame)
-    {
-        LastNuclearWaffleSoundEffect = null;
-    }
-
-    /// <summary>Queues this frame's published sound effects through the shared enemy audio queue, in the retail queue limits.</summary>
-    internal void QueueLegacySounds(EnemyAudioQueue audio)
-    {
-        if (LastNuclearWaffleSoundEffect is { } sound)
-            audio.QueueEnemySound(sound, maximumQueued: 6);
+        RunNuclearWaffleMain(nuclearWaffleSpawnSettings, place, nuclearWaffleEnemyState);
     }
 }

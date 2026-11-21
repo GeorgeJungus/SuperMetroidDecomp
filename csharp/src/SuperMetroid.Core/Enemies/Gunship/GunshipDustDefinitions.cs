@@ -1,24 +1,23 @@
 namespace SuperMetroid.Core.Enemies.Gunship;
 
-/// <summary>Six authored spawn records used by gunship liftoff dust.</summary>
+/// <summary>The gunship's liftoff dust clouds.</summary>
 public static class GunshipDustDefinitions
 {
-    /// <summary>$86:A2C4, InitAI_EnemyProjectile_GunshipLiftoffDustClouds: dust is eighty pixels below Samus.</summary>
-    public const ushort YOffset = 0x50;
+    /// <summary>Dust is eighty pixels below Samus.</summary>
+    public const int YOffset = 80;
 
     /// <summary>
-    /// $86:A2D6..A2ED, .Xoffsets and .InstListPointers in
-    /// InitAI_EnemyProjectile_GunshipLiftoffDustClouds. Even parameters 0/2/4 select
-    /// right-side clouds; 6/8/A select left-side clouds, each starting its typed program (#641).
+    /// The six dust clouds the gunship raises as its engines fire, in the order it spawns them: the inner, middle and
+    /// outer clouds right of Samus, then the same three on her left, each with its horizontal offset from Samus and the
+    /// typed animation (#641) it starts.
     /// </summary>
-    internal static GunshipDustPlacement ForParameter(ushort parameter) => parameter switch
-    {
-        0 => new GunshipDustPlacement(64, GunshipDustProgram.RightInner),
-        2 => new GunshipDustPlacement(72, GunshipDustProgram.RightMiddle),
-        4 => new GunshipDustPlacement(80, GunshipDustProgram.RightOuter),
-        6 => new GunshipDustPlacement(-64, GunshipDustProgram.LeftInner),
-        8 => new GunshipDustPlacement(-72, GunshipDustProgram.LeftMiddle),
-        10 => new GunshipDustPlacement(-80, GunshipDustProgram.LeftOuter),
-        _ => throw new ArgumentOutOfRangeException(nameof(parameter), parameter, "Gunship dust parameter must be 0,2,4,6,8,A."),
-    };
+    internal static IReadOnlyList<GunshipDustPlacement> LiftoffClouds { get; } =
+    [
+        new GunshipDustPlacement(64, GunshipDustSegment.RightInner),
+        new GunshipDustPlacement(72, GunshipDustSegment.RightMiddle),
+        new GunshipDustPlacement(80, GunshipDustSegment.RightOuter),
+        new GunshipDustPlacement(-64, GunshipDustSegment.LeftInner),
+        new GunshipDustPlacement(-72, GunshipDustSegment.LeftMiddle),
+        new GunshipDustPlacement(-80, GunshipDustSegment.LeftOuter),
+    ];
 }

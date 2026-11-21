@@ -1,89 +1,41 @@
-﻿using SuperMetroid.Core.Samus.Projectiles;
 namespace SuperMetroid.Core.Enemies;
 
 /// <summary>
-/// The enemy frame's bank-$80 sound and music queue calls, in publication order, plus the room-load
-/// initialization music hand-off. Sounds published while a power bomb explodes carry the native guard.
+/// How the enemies queue their sound and music requests, plus the music the room's enemies start when the room loads.
 /// </summary>
+/// <remarks>
+/// Every enemy, boss, enemy projectile and drop queues its sound or music the moment it makes the request, as the game
+/// does: the request joins the update's <see cref="GameplayAudioRequests"/> after every request made before it, by an
+/// enemy or by any other system, so the enemies' requests arrive in the order the enemies run, and two requests of one
+/// enemy or species in the same update are both queued. Nothing is held for the end of the enemy pass or merged with
+/// another request. The sound queues admit requests by how full they already are, so this order decides which requests a
+/// full queue drops.
+/// </remarks>
 internal sealed class EnemyAudioQueue
 {
-    /// <summary>Append-only per-frame sound calls so multiple enemy actors retain publication order.</summary>
-    private readonly List<SoundRequest> _soundRequests = [];
-    /// <summary>Append-only per-frame music calls from enemy AI.</summary>
-    private readonly List<DelayedMusicRequest> _musicRequests = [];
+    /// <summary>Creates the room's enemy audio, whose requests join <paramref name="requests"/>, the runtime's update's (#2057).</summary>
+    internal EnemyAudioQueue(GameplayAudioRequests requests) => Requests = Ensure.NotNull(requests);
+
+    /// <summary>The update's audio requests the enemies' requests join: the runtime's.</summary>
+    private GameplayAudioRequests Requests { get; }
+
+    /// <summary>The music the room's enemies start as it loads, in request order (#2562).</summary>
+    private readonly List<MusicRequest> _roomStartMusic = [];
 
     /// <summary>
-    /// The power-bomb explosion bound for the current enemy frame. Runtime frame bindings are not duplicate
-    /// serialized cartridge owners: EnemyMain refreshes this before AI; later draw and room-main requests
-    /// sample the same owner.
+    /// The music the room's enemies start as it loads, in request order: a fact of the loaded room, which the frontend
+    /// queues once, after the room's own music, with the shortest music delay, dropping what a full music queue refuses
+    /// (#2562).
     /// </summary>
-    [field: NonSerialized]
-    internal SamusPowerBombExplosionState? PowerBomb { get; set; }
+    internal IReadOnlyList<MusicRequest> RoomStartMusic => _roomStartMusic;
 
-    /// <summary>Begins the native EnemyMain publication window: the previous frame's calls are discarded.</summary>
-    internal void BeginFrame()
-    {
-        _soundRequests.Clear();
-        _musicRequests.Clear();
-    }
+    /// <summary>Starts <paramref name="request"/> as the room loads, as an enemy's initialization does (<see cref="RoomStartMusic"/>).</summary>
+    internal void RequestRoomEnemyStartMusic(MusicRequest request) => _roomStartMusic.Add(request);
 
-    /// <summary>Records one enemy-owned <c>QueueMusic_Delayed*</c> call.</summary>
-    internal void QueueMusic(DelayedMusicRequest request) => _musicRequests.Add(request);
+    /// <summary>Queues <paramref name="soundEffect"/> now, after the update's earlier sound requests.</summary>
+    internal void QueueEnemySound(SoundEffectId soundEffect, SoundRequestPriority priority) =>
+        Requests.QueueSound(soundEffect, priority);
 
-    /// <summary>
-    /// Exact bank-$A0/$A6/$A9 sound-queue calls published by the current enemy frame.
-    /// The frontend drains these only after all enemy AI and draw instructions have run.
-    /// </summary>
-    public IReadOnlyList<SoundRequest> SoundRequests => _soundRequests;
-
-    /// <summary>Exact music-queue calls published by the current enemy frame.</summary>
-    public IReadOnlyList<DelayedMusicRequest> MusicRequests => _musicRequests;
-
-    /// <summary>Transient room-load music calls consumed in the same update outside EnemyMain's frame window.</summary>
-    /// <remarks>The requests do not survive an update boundary or enter debugger snapshots.</remarks>
-    [NonSerialized] private List<MusicCommand>? _initializationMusicDelayed8;
-
-    /// <summary>
-    /// Records an enemy initialization's <c>QueueMusicDataOrTrack_8FrameDelay</c> ($80:8FC1)
-    /// call, which room loading performs after queuing the room's own music data.
-    /// </summary>
-    internal void QueueInitializationMusicDelayed8(MusicCommand command) =>
-        (_initializationMusicDelayed8 ??= []).Add(command);
-
-    /// <summary>Returns and clears the initialization music calls of the room just loaded.</summary>
-    internal IReadOnlyList<MusicCommand> ConsumeInitializationMusicDelayed8()
-    {
-        if (_initializationMusicDelayed8 is not { Count: > 0 } pending)
-            return [];
-        MusicCommand[] commands = [.. pending];
-        pending.Clear();
-        return commands;
-    }
-
-    /// <summary>
-    /// Records an already-decoded cartridge queue call without assigning host-side meaning
-    /// to its numeric sound ID. The bank-$80 queue remains the sole owner of arbitration.
-    /// </summary>
-    internal void QueueEnemySound(SoundEffectId soundEffect, int maximumQueued)
-    {
-        if (maximumQueued == 0)
-            throw new ArgumentOutOfRangeException(nameof(maximumQueued), maximumQueued, "Queue capacity must be nonzero.");
-
-        _soundRequests.Add(new SoundRequest(soundEffect, maximumQueued,
-            SoundSuppressed: PowerBomb?.IsActive == true));
-    }
-
-    /// <summary>Queues <paramref name="soundEffect"/> when an actor produced one this update.</summary>
-    internal void QueueEnemySoundIfAny(SoundEffectId? soundEffect, int maximumQueued)
-    {
-        if (soundEffect is SoundEffectId value)
-            QueueEnemySound(value, maximumQueued);
-    }
-
-    /// <summary>Retains a legacy music request only when both command and native delay are present.</summary>
-    internal void QueueLegacyMusic(MusicCommand? command, MusicCommandDelay? delay)
-    {
-        if (command is MusicCommand value && delay is MusicCommandDelay wait)
-            _musicRequests.Add(new DelayedMusicRequest(value, wait));
-    }
+    /// <summary>Queues <paramref name="request"/> now, after the update's earlier music requests.</summary>
+    internal void QueueEnemyMusic(DelayedMusicRequest request) => Requests.ScheduleMusic(request);
 }

@@ -1,8 +1,9 @@
+using SuperMetroid.Core;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Samus.Drawing;
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Rooms.RoomObjects;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.Core.Samus.Movement;
@@ -18,30 +19,30 @@ internal static class BombJumpWallVerification
     internal static void VerifyBombJumpWallContact()
     {
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        var words = new ushort[16 * 16];
-        for (int row = 0; row < 10; row++) words[row * 16 + 4] = 0x8000;
-        var level = new RoomLevelData(new Extent16<RoomBlocks>(16, 16), new RoomLevelPlanes(words, new byte[words.Length], new ushort[words.Length]), new byte[8]);
-        var samus = new SamusState { Pose = SamusPoseId.MorphBallGroundRightPose, Position = new(new(59, 0), new(80, 0))};
+        var words = new RoomTerrainBlock[16 * 16];
+        for (int row = 0; row < 10; row++) words[row * 16 + 4] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.SolidBlock);
+        var level = new RoomLevelData(new Extent16<RoomBlocks>(16, 16), new RoomLevelPlanes(words, new RoomBlockBehavior[words.Length], new RoomBlockAppearance[words.Length]), RoomLevelData.NothingBeyondGrid(), []);
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Pose = SamusPoseId.MorphBallGroundRightPose, Position = new(new(59, 0), new(80, 0))};
         SamusPoseMetadata.RefreshCollisionRadii(samus);
         SamusPresentation.InitializeAnimation(samus);
         samus.Kinematics.Position = samus.Kinematics.Position.WithFractionX(0xF000);
         samus.Kinematics.YAcceleration = samus.Kinematics.YAcceleration.WithFraction(0x4000);
-        samus.RequestMorphedBombJump(3);
+        samus.RequestMorphedBombJump(SamusBombJumpDirection.Right);
         SamusBombJumpMovement.Start(samus);
-        var result = SamusBombJumpMovement.Step(level, samus, 0, PlmFixtures.Unbound());
+        var result = SamusBombJumpMovement.Step(level, samus, 0, RoomObjectFixtures.Unbound());
         // Only the X mover's wall hit clears the base speed the bomb-jump calculator just accelerated.
-        AssertTrue(samus.HorizontalSpeed.BaseFixed == 0, $"diagonal bomb jump hits the shaft wall (X={samus.Kinematics.Position.X.RawValue:X8}, radius={samus.Kinematics.Radius.X})");
+        AssertTrue(samus.HorizontalSpeed.BaseSpeed.RawValue == 0, $"diagonal bomb jump hits the shaft wall (X={samus.Kinematics.Position.X.Whole:X4}{samus.Kinematics.Position.X.Fraction:X4}, radius={samus.Kinematics.Radius.X})");
         AssertTrue(result.Vertical is { Collided: false }, "shaft wall leaves vertical travel clear");
         // Original $90:E032 bytes: GrapplePoseAudit bomb-wall. A horizontal collision
         // must not end the special handler; the native branch tests the later Y result.
-        AssertTrue(samus.BombJumpActive, "wall-only collision retains native bomb-jump handler");
-        AssertEqual(0u, samus.HorizontalSpeed.BaseFixed, "bomb-jump wall hit clears horizontal momentum without cancelling ascent");
-        AssertEqual(0x0803, samus.BombJumpDirection, "native bomb-wall direction remains armed");
+        AssertTrue(samus.BombJumpPhase == SamusBombJumpPhase.Rising, "wall-only collision retains native bomb-jump handler");
+        AssertEqual(0u, samus.HorizontalSpeed.BaseSpeed.RawValue, "bomb-jump wall hit clears horizontal momentum without cancelling ascent");
+        AssertEqual(SamusBombJump.FromBlast(SamusBombJumpDirection.Right).Arm(), samus.BombJump, "the bomb-wall request remains accepted");
         AssertEqual(59, samus.Position.X.Whole, "native bomb-wall X endpoint");
         AssertEqual(77, samus.Position.Y.Whole, "native bomb-wall Y endpoint");
         AssertEqual(0x4000, samus.Kinematics.Position.Y.Fraction, "native bomb-wall Y fraction");
-        AssertEqual(2, samus.Kinematics.YSpeed.Whole, "native bomb-wall next speed");
-        AssertEqual(0x8000, samus.Kinematics.YSpeed.Fraction, "native bomb-wall next subspeed");
+        AssertEqual(2, samus.Kinematics.VerticalVelocity.Speed.Whole, "native bomb-wall next speed");
+        AssertEqual(0x8000, samus.Kinematics.VerticalVelocity.Speed.Fraction, "native bomb-wall next subspeed");
         Console.WriteLine("  Bomb jump: wall-only collision preserves native ascent and handler lifetime.");
         Suite(nameof(VerifyCarriedMorphCeiling), () => VerifyCarriedMorphCeiling());
     }
@@ -49,43 +50,43 @@ internal static class BombJumpWallVerification
     /// <summary>Checks upward platform carry, deferred ceiling pose response, and hurt interruption of bomb input.</summary>
     private static void VerifyCarriedMorphCeiling()
     {
-        var words = new ushort[32 * 16];
-        words[3 * 32 + 23] = 0x8000;
-        var level = new RoomLevelData(new Extent16<RoomBlocks>(32, 16), new RoomLevelPlanes(words, new byte[words.Length], new ushort[words.Length]), new byte[8]);
-        var samus = new SamusState { Pose = SamusPoseId.MorphBallGroundLeftPose, Position = new(new(371, 0), new(71, 0))};
+        var words = new RoomTerrainBlock[32 * 16];
+        words[3 * 32 + 23] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.SolidBlock);
+        var level = new RoomLevelData(new Extent16<RoomBlocks>(32, 16), new RoomLevelPlanes(words, new RoomBlockBehavior[words.Length], new RoomBlockAppearance[words.Length]), RoomLevelData.NothingBeyondGrid(), []);
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Pose = SamusPoseId.MorphBallGroundLeftPose, Position = new(new(371, 0), new(71, 0))};
         SamusPoseMetadata.RefreshCollisionRadii(samus);
         SamusPresentation.InitializeAnimation(samus);
         samus.Kinematics.ExtraDisplacement = samus.Kinematics.ExtraDisplacement.WithWholeY(-1);
-        var hit = SamusMorphBallMovement.StepGrounded(level, samus, 0, PlmFixtures.Unbound());
+        var hit = SamusMorphBallMovement.StepGrounded(level, samus, 0, RoomObjectFixtures.Unbound());
         AssertTrue(hit.Vertical.Collided && hit.HitCeiling, "upward platform carry publishes a ceiling collision, not a floor contact");
-        AssertEqual(SamusVerticalDirection.None, samus.Kinematics.YDirection, "movement leaves ceiling response deferred until pose priority is resolved");
+        AssertEqual(SamusVerticalDirection.None, samus.Kinematics.VerticalVelocity.Direction, "movement leaves ceiling response deferred until pose priority is resolved");
         SamusPosturePoseTransitions.ApplySolidCeilingCollision(samus);
-        AssertEqual(SamusVerticalDirection.Down, samus.Kinematics.YDirection, "native ceiling pose command selects down even from grounded carry");
+        AssertEqual(SamusVerticalDirection.Down, samus.Kinematics.VerticalVelocity.Direction, "native ceiling pose command selects down even from grounded carry");
         AssertEqual(71, samus.Position.Y.Whole, "carried Morph Ball remains at the ceiling boundary");
         samus.Kinematics.ExtraDisplacement = samus.Kinematics.ExtraDisplacement.WithWholeY(0);
         samus.Kinematics.YAcceleration = samus.Kinematics.YAcceleration.WithFraction(0x1C00);
-        SamusMorphBallMovement.StepGrounded(level, samus, 1, PlmFixtures.Unbound());
+        SamusMorphBallMovement.StepGrounded(level, samus, 1, RoomObjectFixtures.Unbound());
         AssertEqual(71, samus.Position.Y.Whole, "following frame moves by old zero speed, not a one-pixel grounding probe");
-        AssertEqual(0x1C00, samus.Kinematics.YSpeed.Fraction, "following frame stores normal gravity for its successor");
+        AssertEqual(0x1C00, samus.Kinematics.VerticalVelocity.Speed.Fraction, "following frame stores normal gravity for its successor");
 
         // The native rising helper restores pose input below one whole pixel/frame,
         // using the speed BEFORE this frame's gravity subtraction, not at the apex.
-        var hurt = new SamusState { Pose = SamusPoseId.KnockbackRightPose, Position = FixedPosition<RoomPixels>.FromWhole(new(32, 120)) };
+        var hurt = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Pose = SamusPoseId.KnockbackRightPose, Position = FixedPosition<RoomPixels>.FromWhole(new(32, 120)) };
         SamusPoseMetadata.RefreshCollisionRadii(hurt);
         SamusPresentation.InitializeAnimation(hurt);
-        SamusPoseMetadata.PublishBombJumpDirection(hurt, 2);
-        AssertTrue(SamusPoseMetadata.TrySetupPublishedBombJump(hurt, level, false, 0, controllerNewInput: 0), "hurt pose admits bomb start");
+        SamusPoseMetadata.PublishBombJumpDirection(hurt, SamusBombJumpDirection.Straight);
+        AssertTrue(SamusPoseMetadata.TrySetupPublishedBombJump(hurt, level, false, 0, controllerNewInput: 0, roomObjects: SamusRoomObjectFixtures.Uninstalled), "hurt pose admits bomb start");
         SamusBombJumpMovement.Start(hurt);
-        hurt.Kinematics.YSpeed = new SnesUnsignedSixteenSixteen(1, 0);
+        hurt.Kinematics.VerticalVelocity = hurt.Kinematics.VerticalVelocity.WithSpeed(new UnsignedSixteenSixteen(1, 0));
         hurt.Kinematics.YAcceleration = hurt.Kinematics.YAcceleration.WithFraction(0x4000);
-        SamusBombJumpMovement.Step(level, hurt, 0, PlmFixtures.Unbound());
+        SamusBombJumpMovement.Step(level, hurt, 0, RoomObjectFixtures.Unbound());
         AssertTrue(hurt.BombJumpPoseInputLocked, "one-pixel speed keeps input locked despite crossing threshold this frame");
-        SamusBombJumpMovement.Step(level, hurt, 1, PlmFixtures.Unbound());
+        SamusBombJumpMovement.Step(level, hurt, 1, RoomObjectFixtures.Unbound());
         AssertTrue(!hurt.BombJumpPoseInputLocked, "fractional upward speed restores next frame's input");
-        AssertTrue(hurt.BombJumpActive, "restoring input does not prematurely end upward movement");
+        AssertTrue(hurt.BombJumpPhase == SamusBombJumpPhase.Rising, "restoring input does not prematurely end upward movement");
         AssertEqual(SamusPoseId.KnockbackRightPose, hurt.Pose, "restoring input retains damaged pose until an actual transition");
-        SamusPoseMetadata.PublishBombJumpDirection(hurt, 2);
-        AssertTrue(SamusPoseMetadata.TrySetupPublishedBombJump(hurt, level, false, 0, controllerNewInput: 0), "fresh bomb command rearms retained hurt pose");
+        SamusPoseMetadata.PublishBombJumpDirection(hurt, SamusBombJumpDirection.Straight);
+        AssertTrue(SamusPoseMetadata.TrySetupPublishedBombJump(hurt, level, false, 0, controllerNewInput: 0, roomObjects: SamusRoomObjectFixtures.Uninstalled), "fresh bomb command rearms retained hurt pose");
         AssertTrue(hurt.BombJumpPoseInputLocked, "fresh bomb command locks input again");
 
         // Damage may interrupt a humanoid bomb start before its first moving frame.
@@ -93,10 +94,10 @@ internal static class BombJumpWallVerification
         // until the common hurt-expiry command restores both.
         hurt.Pose = SamusPoseId.NormalJumpForwardRightPose;
         SamusPoseMetadata.RefreshCollisionRadii(hurt);
-        AssertTrue(SamusKnockbackMovement.Start(hurt, 0, new KnockbackLaunch { KnockbackXDirection = KnockbackHorizontalDirection.Left }), "normal hurt interrupts humanoid bomb start");
-        AssertTrue(!hurt.BombJumpStarting && !hurt.BombJumpActive, "hurt replaces the bomb movement owner immediately");
+        AssertTrue(SamusKnockbackMovement.Start(hurt, 0, new KnockbackLaunch { KnockbackXDirection = KnockbackHorizontalDirection.Left, KnockbackTimer = SuperMetroid.Core.Enemies.EnemyCollisionDefinitions.SamusTouchKnockbackUpdates }, poseCollision: null), "normal hurt interrupts humanoid bomb start");
+        AssertTrue(hurt.BombJumpPhase == SamusBombJumpPhase.None, "hurt replaces the bomb movement owner immediately");
         AssertTrue(hurt.BombJumpPoseInputLocked, "hurt admission preserves independent bomb input lock");
-        hurt.KnockbackTimer = NativeCountdown.Start(0);
+        hurt.KnockbackHold = UpdateCountdown.Ended();
         AssertTrue(SamusKnockbackMovement.TryFinishExpiredHitInterruption(hurt), "hurt expiry consumes its transitional command");
         AssertTrue(!hurt.BombJumpPoseInputLocked, "hurt expiry restores normal pose input");
     }

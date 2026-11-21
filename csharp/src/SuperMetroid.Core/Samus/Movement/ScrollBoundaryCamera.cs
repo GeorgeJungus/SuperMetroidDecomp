@@ -5,58 +5,58 @@ using SuperMetroid.Core.Rooms.Scrolling;
 namespace SuperMetroid.Core.Samus.Movement;
 
 /// <summary>
-/// Layer-1 camera position constrained by Super Metroid's directional scroll-zone handlers.
+/// The camera position constrained by Super Metroid's directional scroll-zone checks.
 /// </summary>
 /// <remarks>
-/// The four private handlers are direct ports of <c>$80:A641</c>, <c>$80:A6BB</c>,
-/// <c>$80:A893</c>, and <c>$80:A936</c>. The public directional methods are host/debug
-/// stimuli: genuine Samus tracking at <c>$90:95A0</c> will eventually supply the same
-/// proposed position, ideal position, and fixed-point camera speed fields.
+/// Each direction's travel stops at a closed screen or the room's edge; Samus's horizontal and vertical tracking supply
+/// the proposed position, ideal position and camera speed they read.
 /// </remarks>
 [RoomLifetime]
 public sealed class ScrollBoundaryCamera
 {
-    /// <summary>Half a 256-pixel screen: the camera's centre.</summary>
-    private const int HalfScreen = 128;
-
-
     /// <summary>Creates a camera constrained by the supplied mutable room scroll grid.</summary>
-    /// <param name="scrolls">Room-sized grid of native directional scroll states.</param>
+    /// <param name="scrolls">Room-sized grid of directional scroll states.</param>
     public ScrollBoundaryCamera(RoomScrollGrid scrolls)
     {
         Scrolls = Ensure.NotNull(scrolls);
     }
 
     /// <summary>
-    /// Gets the layer-one 16.16 position: the integer words <c>$0911/$0915</c> and the fraction
-    /// words <c>$090F/$0913</c>.
+    /// Gets the camera's position: whole pixels and fraction.
     /// </summary>
-    public FixedPosition<RoomPixels> Position { get; internal set; }
+    public FixedPosition<RoomPixels> Position { get; private set; }
 
-    /// <summary>Gets the layer-one integer position (the camera's top-left room pixel).</summary>
+    /// <summary>Gets the camera's integer position (its top-left room pixel).</summary>
     public Position16<RoomPixels> PixelPosition => Position.Whole;
 
     /// <summary>
     /// Gets the camera target calculated from Samus's position: horizontally from her facing
-    /// context, vertically from the scroller offsets (<c>$0939/$093B</c>).
+    /// context, vertically from the room's falling and rising camera offsets.
     /// </summary>
-    public Position16<RoomPixels> IdealPosition { get; internal set; }
+    private Position16<RoomPixels> IdealPosition { get; set; }
 
     /// <summary>
-    /// Gets the most recently calculated 16.16 camera speed on each axis (<c>$0DA0-$0DA6</c>):
-    /// Samus's unsigned distance moved plus one pixel, held as its native word pattern.
+    /// Gets the most recently calculated camera speed on each axis:
+    /// the distance Samus moved, either way, plus one pixel.
     /// </summary>
-    public FixedVector<RoomPixels> Speed { get; internal set; }
+    public FixedVector<RoomPixels> Speed { get; private set; }
 
     /// <summary>
-    /// Samus's four previous-position words written at the end of $90:94EC.
-    /// Room-main movement occurs later and must remain visible to the next scroll call.
-    /// Null represents a newly constructed camera without an accepted scrolling pass.
+    /// Samus's previous position written at the end of scrolling, or that the camera has been placed since its last
+    /// scrolling pass (<see cref="SamusScrollCheckpoint.SincePlacement"/>). Room-main movement occurs later and must
+    /// remain visible to the next scroll update.
     /// </summary>
-    public FixedPosition<RoomPixels>? PreviousSamusPoint { get; private set; }
+    public SamusScrollCheckpoint PreviousSamusPoint { get; private set; } = SamusScrollCheckpoint.SincePlacement;
 
-    /// <summary>Publishes the native previous-position checkpoint after both axes and the scrolling hook.</summary>
-    public void FinishSamusScrolling(FixedPosition<RoomPixels> current) => PreviousSamusPoint = current;
+    /// <summary>Publishes the previous-position checkpoint after both axes and the room's camera floor.</summary>
+    public void FinishSamusScrolling(FixedPosition<RoomPixels> current) => PreviousSamusPoint = SamusScrollCheckpoint.At(current);
+
+    /// <summary>
+    /// The point a door's write starts from: the checkpoint's, or, for a camera placed since its last scroll, the room
+    /// origin with no fraction of a pixel.
+    /// </summary>
+    private FixedPosition<RoomPixels> PointBeforeDoorWrite =>
+        PreviousSamusPoint is SamusScrolledCheckpoint { Point: var point } ? point : FixedPosition<RoomPixels>.Zero;
 
     /// <summary>Door room replacement retains the global scrolling history and targets.</summary>
     internal void InheritTrackingState(ScrollBoundaryCamera previous)
@@ -66,23 +66,26 @@ public sealed class ScrollBoundaryCamera
         PreviousSamusPoint = previous.PreviousSamusPoint;
     }
 
-    /// <summary>Door placement writes both whole previous-position words, retaining fractions.</summary>
+    /// <summary>Door placement writes both whole previous-position coordinates, retaining fractions.</summary>
     internal void PublishDoorSamusPosition(Position16<RoomPixels> samus) =>
-        PreviousSamusPoint = (PreviousSamusPoint ?? default).WithWhole(samus);
+        PreviousSamusPoint = SamusScrollCheckpoint.At(PointBeforeDoorWrite.WithWhole(samus));
 
     /// <summary>
-    /// The door IRQ writes only the travel axis's whole previous-position word, retaining the
+    /// The door-transition scroll writes only the travel axis's whole previous position, retaining the
     /// other axis and both fractions.
     /// </summary>
-    internal void PublishDoorSamusTravelAxis(bool vertical, Position16<RoomPixels> samus)
+    internal void PublishDoorSamusTravelAxis(Axis travel, Position16<RoomPixels> samus)
     {
-        FixedPosition<RoomPixels> previous = PreviousSamusPoint ?? default;
-        PreviousSamusPoint = vertical
-            ? previous.WithY(previous.Y.WithWhole(samus.Y))
-            : previous.WithX(previous.X.WithWhole(samus.X));
+        FixedPosition<RoomPixels> previous = PointBeforeDoorWrite;
+        PreviousSamusPoint = SamusScrollCheckpoint.At(travel switch
+        {
+            Axis.Vertical => previous.WithY(previous.Y.WithWhole(samus.Y)),
+            Axis.Horizontal => previous.WithX(previous.X.WithWhole(samus.X)),
+            _ => throw new ArgumentOutOfRangeException(nameof(travel), travel, "Undefined door travel axis."),
+        });
     }
 
-    /// <summary>The mutable 50-byte scroll table consulted by this camera.</summary>
+    /// <summary>The room's scroll grid this camera consults.</summary>
     public RoomScrollGrid Scrolls { get; }
 
     /// <summary>
@@ -91,135 +94,144 @@ public sealed class ScrollBoundaryCamera
     /// </summary>
     public void SetPosition(Position16<RoomPixels> requested)
     {
-        PreviousSamusPoint = null;
+        PreviousSamusPoint = SamusScrollCheckpoint.SincePlacement;
         int maxX = RoomGridConversions.ScreenToPixels(Scrolls.Size.X - 1);
 
-        // The vertical maximum depends on blue/green scroll alignment. Starting with the
-        // room-wide conservative +$1F allowance matches $80:A731's largest legal result;
-        // the first vertical movement applies the cell-specific exact maximum.
-        int maxY = (RoomGridConversions.ScreenToPixels(Scrolls.Size.Y - 1)) + 31;
+        // The vertical maximum depends on whether the screen aligns the camera to its top. Starting with the
+        // room-wide conservative lower-alignment allowance matches the boundary check's largest legal result;
+        // the first vertical movement applies the screen-specific exact maximum.
+        int maxY = (RoomGridConversions.ScreenToPixels(Scrolls.Size.Y - 1)) + SamusCameraDefinitions.LowerAlignment;
         var clamped = new Position16<RoomPixels>(
-            (ushort)Math.Clamp(requested.X, 0, maxX),
-            (ushort)Math.Clamp(requested.Y, 0, maxY));
+            Math.Clamp(requested.X, 0, maxX),
+            Math.Clamp(requested.Y, 0, maxY));
         Position = FixedPosition<RoomPixels>.FromWhole(clamped);
         IdealPosition = clamped;
     }
 
     /// <summary>
-    /// Keeps the layer-one fraction words ($090F/$0913) of the camera this one replaces.
-    /// Room and game loads write only the integer positions (e.g. <c>$80:C470</c>), so the
-    /// previous room's fractions remain in RAM.
+    /// Keeps the fractions of the camera this one replaces.
+    /// Room and game loads write only the integer positions, so the
+    /// previous room's fractions remain.
     /// </summary>
-    public void RetainSubpositions(ScrollBoundaryCamera previous) =>
-        RetainSubpositions(previous.Position);
+    public void RetainFractions(ScrollBoundaryCamera previous) =>
+        RetainFractions(previous.Position);
 
     /// <summary>
-    /// Keeps the layer-one fraction words of <paramref name="retained"/>, such as those that
-    /// survived a released gameplay owner; the integer words are unchanged.
+    /// Keeps the fractions of <paramref name="retained"/>, such as those that
+    /// survived a released gameplay owner; the whole pixels are unchanged.
     /// </summary>
-    public void RetainSubpositions(FixedPosition<RoomPixels> retained) =>
+    public void RetainFractions(FixedPosition<RoomPixels> retained) =>
         Position = Position.WithFractionsOf(retained);
 
     /// <summary>
-    /// Publishes the raw modular layer-one words owned by the door-opening IRQ.
+    /// Publishes the camera position the door-transition scroll owns, which may lie outside the room.
     /// </summary>
     /// <remarks>
-    /// The vertical transition routines deliberately begin outside the destination room:
-    /// down starts at destination Y minus <c>$E0</c> (often <c>$FF20</c>) and up starts at
-    /// destination Y plus <c>$FB</c>. These are valid 65C816 coordinates, not entry
-    /// positions to clamp. Keeping this operation separate from <see cref="SetPosition"/>
-    /// prevents ordinary loaders and debug callers from bypassing room-edge validation.
+    /// The vertical transitions begin a screen beyond the destination, outside the room: down starts a screen's height
+    /// above the destination, wrapping as <see cref="CoordinateAxis"/> states, and up starts just below it. Every other
+    /// placement of the camera is <see cref="SetPosition"/>'s, which keeps it within the room's edges.
     /// </remarks>
     public void SetDoorTransitionPosition(Position16<RoomPixels> position) =>
-        // Door IRQ/setup writes integer layer-one positions, leaving both fractions intact.
+        // The door-transition setup and scroll write whole camera positions, leaving both fractions intact.
         Position = Position.WithWhole(position);
 
     /// <summary>
-    /// Transfers the retained native camera fractions when loading a door's new scroll grid:
-    /// the integer words come from <paramref name="position"/>, the fractions from
+    /// Carries the retained camera fractions over when loading a door's new scroll grid:
+    /// the whole pixels come from <paramref name="position"/>, the fractions from
     /// <paramref name="retainedFractions"/>.
     /// </summary>
     public void SetDoorTransitionPosition(Position16<RoomPixels> position, FixedPosition<RoomPixels> retainedFractions) =>
         Position = retainedFractions.WithWhole(position);
 
     /// <summary>
-    /// Applies the direct <c>layer1_x_pos</c> write used by bank-$A9 Shitroid AI. Unlike
-    /// entry placement, the cartridge does not clear subposition or replace either ideal
+    /// Moves the camera across to where the Baby Metroid's AI places it. Unlike
+    /// entry placement, the game does not clear the camera's fraction of a pixel or replace either ideal
     /// camera coordinate at this point in the gameplay frame.
     /// </summary>
-    public void SetLayerOneXFromEnemyAi(ushort xPosition) => SetWholeX(xPosition);
+    public void SetCameraXFromEnemyAi(int xPosition) => SetWholeX(xPosition);
 
     /// <summary>
-    /// Applies a direct layer-one Y write made by a room-installed scrolling-finished
-    /// hook. The cartridge changes only <c>Layer1YPosition</c> at this point: fractional
-    /// and ideal-camera words retain the values produced by ordinary scrolling.
+    /// Moves the camera <paramref name="pixels"/> whole pixels right, as a room's main does (#2293): the fraction, the
+    /// vertical axis and the ideal position keep what Samus's tracking left, and her next tracking starts from here.
     /// </summary>
-    public void SetLayerOneYFromScrollingFinishedHook(ushort yPosition) =>
-        SetWholeY(yPosition);
+    /// <param name="pixels">How far right the camera moves, in whole pixels.</param>
+    internal void NudgeRight(int pixels) => SetWholeX(CameraPastRoomEdge.At(Position.X.Whole + pixels));
 
     /// <summary>
-    /// Ports horizontal Samus tracking at <c>$90:95A0</c> plus camera-speed calculation
-    /// <c>$90:96C0</c>. Integer movement follows the facing-dependent camera target;
-    /// an unchanged integer position dispatches to <c>$80:A528</c> autoscrolling exactly
-    /// as the original routine does (subpixel-only Samus movement still affects speed).
+    /// Raises the camera to <paramref name="floor"/>'s lowest Y when it has tracked Samus above it, after both axes have
+    /// tracked her and before her previous position is published. Only the whole Y changes: its fraction and the ideal
+    /// position keep what the tracking left.
+    /// </summary>
+    /// <exception cref="ArgumentNullException"><paramref name="floor"/> is null.</exception>
+    public void ApplyFloor(RoomCameraFloor floor)
+    {
+        Ensure.NotNull(floor);
+        if (floor.LowestY is not { } lowestY || lowestY <= PixelPosition.Y)
+            return;
+        SetWholeY(lowestY);
+    }
+
+    /// <summary>
+    /// Runs horizontal Samus tracking plus camera-speed calculation.
+    /// Integer movement follows the facing-dependent camera target; an unchanged integer position goes on to
+    /// autoscrolling (Samus moving within her pixel still affects speed).
     /// </summary>
     public void TrackMovedSamusHorizontally(
         FixedPosition<RoomPixels> previous,
         FixedPosition<RoomPixels> current,
         HorizontalCameraContext context,
-        bool timeIsFrozen = false)
+        bool timeIsFrozen)
     {
-        if (!Enum.IsDefined(context.CameraDistanceIndex))
-            throw new ArgumentOutOfRangeException(nameof(context), "Camera distance index must be byte offset 0, 2, 4, or 6.");
+        if (!Enum.IsDefined(context.CameraDistance))
+            throw new ArgumentOutOfRangeException(nameof(context), $"Undefined camera distance {context.CameraDistance}.");
 
         Speed = Speed.WithX(CalculateDistanceMovedPlusOne(previous.X, current.X));
 
-        // $90:95A8 compares the integer words only. This is intentionally after speed
-        // calculation: even when those words match, differing fractional samples can make
-        // the integer X speed used by $80:A528 zero, one, or (on wrap) much larger.
+        // The camera compares the whole pixels only. This is intentionally after speed
+        // calculation: even when they match, differing fractional samples can make
+        // the integer X speed used by autoscrolling zero, one, or (on wrap) much larger.
         if (previous.X.Whole == current.X.Whole)
         {
             HandleHorizontalAutoscrolling(timeIsFrozen);
             return;
         }
 
-        // This XOR is a compact but exact projection of $90:95B7-$90:95E5. Knockback,
-        // moonwalking, or a turn that keeps the old momentum reverses which facing target
+        // Knockback, moonwalking, or a turn that keeps the old momentum reverses which facing target
         // applies; every facing but left selects the right-facing target.
         bool backwards = context.KnockedBack
             || context.MovementType == SamusMovementType.Moonwalking
             || context.TurningAgainstMomentum;
-        bool useFacingRightTarget = backwards ^ !context.FacesLeft;
-        ushort targetOffset = HorizontalCameraTargetDefinitions.Offset(context.CameraDistanceIndex, useFacingRightTarget);
-        IdealPosition = IdealPosition.WithX(unchecked((ushort)(current.X.Whole - targetOffset)));
+        HorizontalDirection targetFacing = backwards ^ !context.FacesLeft ? HorizontalDirection.Right : HorizontalDirection.Left;
+        int targetOffset = HorizontalCameraTargets.Offset(context.CameraDistance, targetFacing);
+        IdealPosition = IdealPosition.WithX(CameraPastRoomEdge.At(current.X.Whole - targetOffset));
 
         if (IdealPosition.X == Position.X.Whole)
             return;
 
-        if (SignedDifference(IdealPosition.X, Position.X.Whole) < 0)
+        if (CameraPastRoomEdge.LiesBefore(IdealPosition.X, Position.X.Whole))
         {
-            Position = Position.WithX((SnesSignedSixteenSixteen.Zero - Speed.X).AddTo(Position.X.Whole, Position.X.Fraction));
+            Position = Position.AdvanceX(-Speed.X);
             HandleScrollingLeft();
         }
         else
         {
-            Position = Position.WithX(Speed.X.AddTo(Position.X.Whole, Position.X.Fraction));
+            Position = Position.AdvanceX(Speed.X);
             HandleScrollingRight();
         }
     }
 
     /// <summary>
-    /// The fast-swing branch of <c>Main_Scrolling_Routine</c> ($90:94F7-$9555): layer 1
-    /// steps three pixels toward a dead zone around Samus, then both autoscrollers run.
-    /// The camera speed words are not recalculated. A negative Samus X skips both axes.
+    /// The camera's scrolling during a fast grapple swing: the camera
+    /// steps toward a dead zone around Samus by its slow-scroll step, then both autoscrollers run.
+    /// The camera's scroll speeds are not recalculated. A negative Samus X skips both axes.
     /// </summary>
-    public void TrackGrappleSlowScrolling(Position16<RoomPixels> samus, bool timeIsFrozen = false)
+    public void TrackGrappleSlowScrolling(Position16<RoomPixels> samus, bool timeIsFrozen)
     {
-        if (unchecked((short)samus.X) >= 0)
+        if (!CameraPastRoomEdge.LiesBeforeRoom(samus.X))
         {
             SetWholeX(StepTowardDeadZone(Position.X.Whole, samus.X,
                 GrappleSlowScrollDefinitions.LeftEdgeX, GrappleSlowScrollDefinitions.RightEdgeX));
-            if (unchecked((short)samus.Y) >= 0)
+            if (!CameraPastRoomEdge.LiesBeforeRoom(samus.Y))
             {
                 SetWholeY(StepTowardDeadZone(Position.Y.Whole, samus.Y,
                     GrappleSlowScrollDefinitions.TopEdgeY, GrappleSlowScrollDefinitions.BottomEdgeY));
@@ -230,29 +242,29 @@ public sealed class ScrollBoundaryCamera
     }
 
     /// <summary>Moves the camera toward Samus until she lies within the grapple dead zone.</summary>
-    /// <remarks>The subtraction is unsigned: Samus left of or above the camera borrows and scrolls back, as do screen
-    /// offsets below the near edge; offsets at the far edge advance.</remarks>
-    private static ushort StepTowardDeadZone(ushort camera, ushort samus, ushort nearEdge, ushort farEdge)
+    /// <remarks>Samus left of or above the camera scrolls it back, as do screen offsets below the near edge; offsets at
+    /// the far edge advance it.</remarks>
+    private static int StepTowardDeadZone(int camera, int samus, int nearEdge, int farEdge)
     {
         if (samus < camera)
-            return unchecked((ushort)(camera - GrappleSlowScrollDefinitions.Step));
-        ushort onScreen = unchecked((ushort)(samus - camera));
+            return CameraPastRoomEdge.At(camera - GrappleSlowScrollDefinitions.Step);
+        int onScreen = CameraPastRoomEdge.At(samus - camera);
         if (onScreen >= farEdge)
-            return unchecked((ushort)(camera + GrappleSlowScrollDefinitions.Step));
+            return CameraPastRoomEdge.At(camera + GrappleSlowScrollDefinitions.Step);
         if (onScreen < nearEdge)
-            return unchecked((ushort)(camera - GrappleSlowScrollDefinitions.Step));
+            return CameraPastRoomEdge.At(camera - GrappleSlowScrollDefinitions.Step);
         return camera;
     }
 
     /// <summary>
-    /// Ports vertical Samus tracking at <c>$90:964F</c> plus distance calculation
-    /// <c>$90:96FF</c>. An unchanged integer Y position runs <c>$80:A731</c>.
+    /// Runs vertical Samus tracking plus distance calculation.
+    /// An unchanged integer Y position runs the boundary check alone.
     /// </summary>
     public void TrackMovedSamusVertically(
         FixedPosition<RoomPixels> previous,
         FixedPosition<RoomPixels> current,
         VerticalCameraContext context,
-        bool timeIsFrozen = false)
+        bool timeIsFrozen)
     {
         Speed = Speed.WithY(CalculateDistanceMovedPlusOne(previous.Y, current.Y));
 
@@ -262,340 +274,382 @@ public sealed class ScrollBoundaryCamera
             return;
         }
 
-        // Samus Y direction one means upward. The apparently reversed scroller choice is
-        // literal $90:9666-$90:9681: upward motion subtracts down_scroller, all else
-        // subtracts up_scroller.
-        int targetOffset = context.YDirection == SamusVerticalDirection.Up ? context.DownScroller : context.UpScroller;
-        IdealPosition = IdealPosition.WithY(unchecked((ushort)(current.Y.Whole - targetOffset)));
+        // Moving up aims by the rising offset; moving any other way, by the falling one.
+        int targetOffset = context.YDirection == SamusVerticalDirection.Up ? context.RisingCameraOffset : context.FallingCameraOffset;
+        IdealPosition = IdealPosition.WithY(CameraPastRoomEdge.At(current.Y.Whole - targetOffset));
 
         if (IdealPosition.Y == Position.Y.Whole)
             return;
 
-        if (SignedDifference(IdealPosition.Y, Position.Y.Whole) < 0)
+        if (CameraPastRoomEdge.LiesBefore(IdealPosition.Y, Position.Y.Whole))
         {
-            Position = Position.WithY((SnesSignedSixteenSixteen.Zero - Speed.Y).AddTo(Position.Y.Whole, Position.Y.Fraction));
+            Position = Position.AdvanceY(-Speed.Y);
             HandleScrollingUp();
         }
         else
         {
-            Position = Position.WithY(Speed.Y.AddTo(Position.Y.Whole, Position.Y.Fraction));
+            Position = Position.AdvanceY(Speed.Y);
             HandleScrollingDown();
         }
     }
 
     /// <summary>
-    /// Direct port of horizontal scroll-zone autoscrolling at <c>$80:A528-$80:A640</c>.
+    /// Horizontal scroll-zone autoscrolling.
     /// </summary>
     /// <remarks>
-    /// This routine does not chase Samus. It gently pushes a camera that is sitting inside
-    /// a red (zero) scroll cell toward a legal adjacent cell, or back from a red cell on its
-    /// right. The extra two pixels are present in the ROM and are not a host smoothing rule.
+    /// This step does not chase Samus. It gently pushes a camera that is sitting inside
+    /// a closed scroll screen toward an open adjacent screen, or back from a closed screen on its
+    /// right, by the camera's speed plus the closed screen's drift (<see cref="SamusCameraDefinitions.ClosedScreenDrift"/>).
     /// </remarks>
     private void HandleHorizontalAutoscrolling(bool timeIsFrozen)
     {
-        // The original reads both bytes of $0A78 while the accumulator is eight-bit and
-        // returns if either is nonzero. Keep this gate local to the two autoscrollers;
-        // the directional moved-Samus handlers themselves have no freeze check.
+        // Frozen time stops autoscrolling. Keep this gate local to the two autoscrollers;
+        // the directional moved-Samus checks themselves have no freeze check.
         if (timeIsFrozen)
             return;
 
-        // $0939 captures the pre-clamp position. Every proposed movement below starts from
-        // this original word, even if the live position is first clamped to a room edge.
-        ushort proposed = Position.X.Whole;
+        // The scroll records the pre-clamp position. Every proposed movement below starts from
+        // this starting position, even if the live position is first clamped to a room edge.
+        int proposed = Position.X.Whole;
 
-        if ((short)Position.X.Whole < 0)
+        if (CameraPastRoomEdge.LiesBeforeRoom(Position.X.Whole))
             SetWholeX(0);
 
-        ushort roomMaximum = (ushort)(RoomGridConversions.ScreenToPixels(Scrolls.Size.X - 1));
+        int roomMaximum = RoomGridConversions.ScreenToPixels(Scrolls.Size.X - 1);
         if (Position.X.Whole > roomMaximum)
             SetWholeX(roomMaximum);
 
-        int row = (SnesEightEight.WholeOf((ushort)(Position.Y.Whole + HalfScreen))) * Scrolls.Size.X;
-        int currentCell = row + (SnesEightEight.WholeOf(Position.X.Whole));
+        Position16<RoomScreens> current = HorizontalCheckScreen();
 
-        if (Scrolls.ReadNativeState(currentCell) == RoomScrollState.RedBoundary)
+        if (Scrolls.ReadCameraState(current) == RoomScrollState.Closed)
         {
-            // In a red current cell, drift right by camera speed + 2 toward its right edge.
-            // If the next cell is also red, discard the fractional screen position and stay
-            // on this cell's left edge instead of allowing the viewport to enter it.
-            ushort rightBoundary = NextScreenStart(Position.X.Whole);
-            ushort candidate = unchecked((ushort)(proposed + Speed.X.WholeWord + 2));
-            if (candidate >= rightBoundary)
-            {
-                SetWholeX(rightBoundary);
-                return;
-            }
-
-            proposed = candidate;
-            int candidateRightCell = row + (SnesLittleEndian.HighByte(proposed)) + 1;
-            SetWholeX(Scrolls.ReadNativeState(candidateRightCell) != RoomScrollState.RedBoundary
-                ? proposed
-                : ScreenStart(proposed));
+            // In a closed current screen, drift right by the camera's speed plus the closed screen's drift toward its right edge.
+            // If the screen right of the candidate is also closed, discard the fractional screen position and stay
+            // on the candidate screen's left edge instead of allowing the viewport to enter it.
+            DriftThroughClosedScreen(Axis.Horizontal, proposed, current);
             return;
         }
 
-        if (Scrolls.ReadNativeState(currentCell + 1) != RoomScrollState.RedBoundary)
+        if (Scrolls.ReadCameraState(RightOf(current)) != RoomScrollState.Closed)
             return;
 
-        // A legal current cell with a red cell to its right is the mirror case: drift left
-        // toward the current cell's left edge. If the candidate itself lands in red, round
-        // up to the next screen boundary. Signed comparison reproduces BMI at $80:A5F9.
-        ushort leftBoundary = ScreenStart(Position.X.Whole);
-        ushort leftCandidate = unchecked((ushort)(proposed - Speed.X.WholeWord - 2));
-        if (SignedDifference(leftCandidate, leftBoundary) < 0)
-        {
-            SetWholeX(leftBoundary);
-            return;
-        }
-
-        proposed = leftCandidate;
-        int candidateCell = row + (SnesLittleEndian.HighByte(proposed));
-        SetWholeX(Scrolls.ReadNativeState(candidateCell) != RoomScrollState.RedBoundary
-            ? proposed
-            : NextScreenStart(proposed));
+        // An open current screen with a closed screen to its right is the mirror case: drift left toward the current
+        // screen's left edge. If the candidate itself lands in a closed screen, round up to the next screen boundary;
+        // which way the distance lies (CoordinateAxis.Difference) decides the drift.
+        DriftBackFromClosedScreenBeyond(Axis.Horizontal, proposed, current, ScreenStart(Position.X.Whole));
     }
 
     /// <summary>
-    /// Direct port of vertical scroll-zone autoscrolling at <c>$80:A731-$80:A892</c>.
+    /// Vertical scroll-zone autoscrolling.
     /// </summary>
     private void HandleVerticalAutoscrolling(bool timeIsFrozen)
     {
         if (timeIsFrozen)
             return;
 
-        int centeredXScreen = SnesEightEight.WholeOf((ushort)(Position.X.Whole + HalfScreen));
-        int preClampCell = (SnesEightEight.WholeOf(Position.Y.Whole)) * Scrolls.Size.X + centeredXScreen;
+        Position16<RoomScreens> preClamp = VerticalCheckScreen();
 
-        // Blue scroll cells align the 224-line gameplay viewport to the top of the screen;
-        // red and green cells permit the ROM's $1F-pixel lower alignment. Crucially, the
-        // alignment is selected before Y is clamped and remains fixed for this invocation.
-        ushort verticalAlignment = Scrolls.ReadNativeState(preClampCell) == RoomScrollState.Blue
-            ? (ushort)0
-            : (ushort)31;
-        ushort proposed = Position.Y.Whole;
+        // Screens open with the camera aligned to the top align the gameplay viewport to
+        // the top of the screen; closed and open ones permit the game's lower alignment. Crucially, the
+        // alignment is selected before Y is clamped and remains fixed for this update.
+        int verticalAlignment = Scrolls.ReadCameraState(preClamp) == RoomScrollState.OpenAlignedToTop
+            ? 0
+            : SamusCameraDefinitions.LowerAlignment;
+        int proposed = Position.Y.Whole;
 
-        if ((short)Position.Y.Whole < 0)
+        if (CameraPastRoomEdge.LiesBeforeRoom(Position.Y.Whole))
             SetWholeY(0);
 
-        ushort roomMaximum = unchecked((ushort)((RoomGridConversions.ScreenToPixels(Scrolls.Size.Y - 1)) + verticalAlignment));
+        int roomMaximum = RoomGridConversions.ScreenToPixels(Scrolls.Size.Y - 1) + verticalAlignment;
         if (Position.Y.Whole > roomMaximum)
             SetWholeY(roomMaximum);
 
-        int currentCell = (SnesEightEight.WholeOf(Position.Y.Whole)) * Scrolls.Size.X + centeredXScreen;
-        if (Scrolls.ReadNativeState(currentCell) == RoomScrollState.RedBoundary)
+        // Clamping moves the camera vertically only, so the column through its horizontal centre is unchanged.
+        Position16<RoomScreens> current = VerticalCheckScreen();
+        if (Scrolls.ReadCameraState(current) == RoomScrollState.Closed)
         {
-            // A red current cell pushes downward toward its bottom boundary. As in the X
-            // routine, a second red cell beyond the candidate causes screen-edge rounding.
-            ushort bottomBoundary = NextScreenStart(Position.Y.Whole);
-            ushort candidate = unchecked((ushort)(proposed + Speed.Y.WholeWord + 2));
-            if (candidate >= bottomBoundary)
-            {
-                SetWholeY(bottomBoundary);
-                return;
-            }
-
-            proposed = candidate;
-            int belowCandidate = ((SnesLittleEndian.HighByte(candidate)) + 1) * Scrolls.Size.X + centeredXScreen;
-            SetWholeY(Scrolls.ReadNativeState(belowCandidate) != RoomScrollState.RedBoundary
-                ? proposed
-                : ScreenStart(proposed));
+            // A closed current screen pushes downward toward its bottom boundary. As in the X
+            // step, a second closed screen beyond the candidate causes screen-edge rounding.
+            DriftThroughClosedScreen(Axis.Vertical, proposed, current);
             return;
         }
 
-        if (Scrolls.ReadNativeState(currentCell + Scrolls.Size.X) !=
-            RoomScrollState.RedBoundary)
+        if (Scrolls.ReadCameraState(Below(current)) != RoomScrollState.Closed)
             return;
 
-        ushort topBoundary = unchecked((ushort)(ScreenStart(Position.Y.Whole) + verticalAlignment));
+        int topBoundary = CameraPastRoomEdge.At(ScreenStart(Position.Y.Whole) + verticalAlignment);
 
-        // CMP/BCC at $80:A82D only pulls the camera upward when it is strictly below the
+        // The comparison only pulls the camera upward when it is strictly below the
         // aligned boundary. Equality intentionally does nothing.
         if (topBoundary >= Position.Y.Whole)
             return;
 
-        ushort upwardCandidate = unchecked((ushort)(proposed - Speed.Y.WholeWord - 2));
-        if (SignedDifference(upwardCandidate, topBoundary) < 0)
-        {
-            SetWholeY(topBoundary);
-            return;
-        }
-
-        proposed = upwardCandidate;
-        int candidateCell = (SnesLittleEndian.HighByte(upwardCandidate)) * Scrolls.Size.X + centeredXScreen;
-        SetWholeY(Scrolls.ReadNativeState(candidateCell) != RoomScrollState.RedBoundary
-            ? proposed
-            : NextScreenStart(proposed));
+        DriftBackFromClosedScreenBeyond(Axis.Vertical, proposed, current, topBoundary);
     }
 
-    /// <summary>Stops rightward travel at the ideal point, room edge, or red cell to the right.</summary>
-    internal void HandleScrollingRight()
+    /// <summary>Stops rightward travel at the ideal point, room edge, or closed screen to the right.</summary>
+    private void HandleScrollingRight()
     {
-        ushort proposed = Position.X.Whole;
+        int proposed = Position.X.Whole;
 
-        // CMP ideal,current / BPL in $80:A651: if movement overshot the ideal in signed
-        // 16-bit space, snap to it and discard the fractional camera position.
-        if (SignedDifference(IdealPosition.X, Position.X.Whole) < 0)
-        {
-            // Overshoot snaps to the ideal word and discards the fractional camera position.
-            Position = Position.WithX(new SnesFixedPosition(IdealPosition.X, 0));
-        }
+        // If the camera has moved past its ideal, which way the distance lies deciding it, it snaps to the ideal and
+        // drops its fraction.
+        if (CameraPastRoomEdge.LiesBefore(IdealPosition.X, Position.X.Whole))
+            SnapToIdeal(Axis.Horizontal);
 
-        ushort roomMaximum = (ushort)(RoomGridConversions.ScreenToPixels(Scrolls.Size.X - 1));
+        int roomMaximum = RoomGridConversions.ScreenToPixels(Scrolls.Size.X - 1);
         if (Position.X.Whole > roomMaximum)
         {
             SetWholeX(roomMaximum);
             return;
         }
 
-        // The horizontal routines sample the row containing the screen's vertical center
-        // (Y+$80), then the screen immediately to the right of the camera's high X byte.
-        int row = (SnesEightEight.WholeOf((ushort)(Position.Y.Whole + HalfScreen))) * Scrolls.Size.X;
-        int rightCell = row + (SnesEightEight.WholeOf(Position.X.Whole)) + 1;
-        if (Scrolls.ReadNativeState(rightCell) != RoomScrollState.RedBoundary)
+        // The check reads the screen immediately to the right of the camera's screen column.
+        if (Scrolls.ReadCameraState(RightOf(HorizontalCheckScreen())) != RoomScrollState.Closed)
             return;
 
-        ushort boundary = ScreenStart(Position.X.Whole);
-        ushort candidate = unchecked((ushort)(proposed - Speed.X.WholeWord - 2));
-        if (SignedDifference(candidate, boundary) < 0)
-            candidate = boundary;
-        SetWholeX(candidate);
+        DriftBack(Axis.Horizontal, proposed, ScreenStart(Position.X.Whole));
     }
 
-    /// <summary>Stops leftward travel at the ideal point, room edge, or current red cell.</summary>
-    internal void HandleScrollingLeft()
+    /// <summary>Stops leftward travel at the ideal point, room edge, or current closed screen.</summary>
+    private void HandleScrollingLeft() => StopBackwardTravel(Axis.Horizontal);
+
+    /// <summary>Applies the top-aligned versus closed/open vertical alignment and blocks downward travel at room or scroll limits.</summary>
+    private void HandleScrollingDown()
     {
-        ushort proposed = Position.X.Whole;
-        if (SignedDifference(Position.X.Whole, IdealPosition.X) < 0)
-        {
-            // Overshoot snaps to the ideal word and discards the fractional camera position.
-            Position = Position.WithX(new SnesFixedPosition(IdealPosition.X, 0));
-        }
+        int proposed = Position.Y.Whole;
+        Position16<RoomScreens> current = VerticalCheckScreen();
 
-        if ((short)Position.X.Whole < 0)
-        {
-            SetWholeX(0);
-            return;
-        }
+        // Top-aligned screens align the playfield with no allowance; closed and open ones allow the lower alignment.
+        int verticalAlignment = Scrolls.ReadCameraState(current) == RoomScrollState.OpenAlignedToTop
+            ? 0
+            : SamusCameraDefinitions.LowerAlignment;
 
-        int row = (SnesEightEight.WholeOf((ushort)(Position.Y.Whole + HalfScreen))) * Scrolls.Size.X;
-        int currentCell = row + (SnesEightEight.WholeOf(Position.X.Whole));
-        if (Scrolls.ReadNativeState(currentCell) != RoomScrollState.RedBoundary)
-            return;
+        if (CameraPastRoomEdge.LiesBefore(IdealPosition.Y, Position.Y.Whole))
+            SnapToIdeal(Axis.Vertical);
 
-        ushort boundary = NextScreenStart(Position.X.Whole);
-        ushort candidate = unchecked((ushort)(proposed + Speed.X.WholeWord + 2));
-        if (candidate >= boundary)
-            candidate = boundary;
-        SetWholeX(candidate);
-    }
-
-    /// <summary>Applies blue versus red/green vertical alignment and blocks downward travel at room or scroll limits.</summary>
-    internal void HandleScrollingDown()
-    {
-        ushort proposed = Position.Y.Whole;
-        int currentCell = VerticalCellIndex();
-
-        // Blue scrolls align the 224-line playfield at +0; red/green scrolls use +$1F.
-        // This is the LDY #0 / CMP #1 / LDY #$1F sequence at $80:A8A8-$80:A8C8.
-        ushort verticalAlignment = Scrolls.ReadNativeState(currentCell) == RoomScrollState.Blue
-            ? (ushort)0
-            : (ushort)31;
-
-        if (SignedDifference(IdealPosition.Y, Position.Y.Whole) < 0)
-        {
-            // Overshoot snaps to the ideal word and discards the fractional camera position.
-            Position = Position.WithY(new SnesFixedPosition(IdealPosition.Y, 0));
-        }
-
-        ushort boundary = unchecked((ushort)((RoomGridConversions.ScreenToPixels(Scrolls.Size.Y - 1)) + verticalAlignment));
+        int boundary = RoomGridConversions.ScreenToPixels(Scrolls.Size.Y - 1) + verticalAlignment;
         bool beyondRoomBottom = boundary < Position.Y.Whole;
         bool blockedBelow = false;
         if (!beyondRoomBottom)
         {
-            // Preserve the assembly branch order: if the physical room maximum was already
-            // exceeded, $80:A8F2 branches before reading the cell below. This also prevents
-            // a legitimate bottom-row/right-edge camera from indexing beyond $7E:CD51.
-            blockedBelow = Scrolls.ReadNativeState(currentCell + Scrolls.Size.X) ==
-                RoomScrollState.RedBoundary;
+            // A camera already past the room's bottom is not blocked by the screen below, which is not read, so a camera
+            // on the bottom row or right edge never reads below the room's screens.
+            blockedBelow = Scrolls.ReadCameraState(Below(current)) == RoomScrollState.Closed;
             if (blockedBelow)
             {
-                boundary = unchecked((ushort)(ScreenStart(Position.Y.Whole) + verticalAlignment));
+                boundary = CameraPastRoomEdge.At(ScreenStart(Position.Y.Whole) + verticalAlignment);
                 blockedBelow = boundary < Position.Y.Whole;
             }
         }
 
         if (beyondRoomBottom || blockedBelow)
-        {
-            ushort candidate = unchecked((ushort)(proposed - Speed.Y.WholeWord - 2));
-            if (SignedDifference(candidate, boundary) < 0)
-                candidate = boundary;
-            SetWholeY(candidate);
-        }
+            DriftBack(Axis.Vertical, proposed, boundary);
     }
 
-    /// <summary>Stops upward travel at the ideal point, room top, or current red cell.</summary>
-    internal void HandleScrollingUp()
-    {
-        ushort proposed = Position.Y.Whole;
-        if (SignedDifference(Position.Y.Whole, IdealPosition.Y) < 0)
-        {
-            // Overshoot snaps to the ideal word and discards the fractional camera position.
-            Position = Position.WithY(new SnesFixedPosition(IdealPosition.Y, 0));
-        }
-
-        if ((short)Position.Y.Whole < 0)
-        {
-            SetWholeY(0);
-            return;
-        }
-
-        int currentCell = VerticalCellIndex();
-        if (Scrolls.ReadNativeState(currentCell) != RoomScrollState.RedBoundary)
-            return;
-
-        ushort boundary = NextScreenStart(Position.Y.Whole);
-        ushort candidate = unchecked((ushort)(proposed + Speed.Y.WholeWord + 2));
-        if (candidate >= boundary)
-            candidate = boundary;
-        SetWholeY(candidate);
-    }
-
-    /// <summary>Samples the scroll cell at the camera's horizontal midpoint for vertical boundaries.</summary>
-    private int VerticalCellIndex()
-    {
-        int xScreenAtCenter = SnesEightEight.WholeOf((ushort)(Position.X.Whole + HalfScreen));
-        int yScreen = SnesEightEight.WholeOf(Position.Y.Whole);
-        return yScreen * Scrolls.Size.X + xScreenAtCenter;
-    }
-
-    /// <summary>Interprets modular coordinate subtraction with the cartridge's signed 16-bit comparison.</summary>
-    private static int SignedDifference(ushort left, ushort right) => unchecked((short)(left - right));
-
-    /// <summary>The first pixel of the 256-pixel scroll screen holding <paramref name="pixel"/> (the AND #$FF00 alignment).</summary>
-    private static ushort ScreenStart(ushort pixel) => (ushort)(SnesLittleEndian.HighByteInPlace(pixel));
-
-    /// <summary>The first pixel of the following scroll screen, wrapping at sixteen bits.</summary>
-    private static ushort NextScreenStart(ushort pixel) => unchecked((ushort)(ScreenStart(pixel) + 2 * HalfScreen));
+    /// <summary>Stops upward travel at the ideal point, room top, or current closed screen.</summary>
+    private void HandleScrollingUp() => StopBackwardTravel(Axis.Vertical);
 
     /// <summary>
-    /// $90:96C3/$90:9702: compares only the integer words as signed 16-bit values, then
-    /// subtracts the complete 16.16 pair in the selected direction and adds exactly
-    /// $0001:0000. Modular arithmetic keeps the routine's noted subpixel corner case, where
-    /// the result can still be less than 1.0.
+    /// Stops travel back along <paramref name="axis"/> (leftward or upward) at the ideal point, the room's first edge, or a
+    /// closed current screen (#2557): an overshoot snaps to the ideal position and drops its fraction, a camera before the
+    /// room stands on its edge, and in a closed screen the camera drifts forward by its speed plus the closed screen's drift
+    /// from where it began the update, no further than the next screen's start.
     /// </summary>
-    private static SnesSignedSixteenSixteen CalculateDistanceMovedPlusOne(
-        SnesFixedPosition previous,
-        SnesFixedPosition current)
+    private void StopBackwardTravel(Axis axis)
     {
-        uint distance = SignedDifference(current.Whole, previous.Whole) >= 0
-            ? unchecked(current.RawValue - previous.RawValue + 65536u)
-            : unchecked(previous.RawValue - current.RawValue + 65536u);
-        return SnesSignedSixteenSixteen.FromRaw(unchecked((int)distance));
+        int proposed = WholeAlong(axis);
+        if (CameraPastRoomEdge.LiesBefore(WholeAlong(axis), IdealAlong(axis)))
+            SnapToIdeal(axis);
+
+        if (CameraPastRoomEdge.LiesBeforeRoom(WholeAlong(axis)))
+        {
+            SetWholeAlong(axis, 0);
+            return;
+        }
+
+        if (Scrolls.ReadCameraState(CheckScreen(axis)) != RoomScrollState.Closed)
+            return;
+
+        int boundary = NextScreenStart(WholeAlong(axis));
+        int candidate = CameraPastRoomEdge.At(proposed + SpeedAlong(axis) + SamusCameraDefinitions.ClosedScreenDrift);
+        SetWholeAlong(axis, candidate >= boundary ? boundary : candidate);
     }
 
-    /// <summary>Writes only the horizontal integer camera word, preserving its fraction and vertical axis.</summary>
-    private void SetWholeX(ushort x) => Position = Position.WithX(Position.X.WithWhole(x));
+    /// <summary>
+    /// Drifts the camera back along <paramref name="axis"/> by its speed plus the closed screen's drift from
+    /// <paramref name="proposed"/>, where it began the update, no further back than <paramref name="boundary"/>, which way
+    /// the distance lies deciding it.
+    /// </summary>
+    private void DriftBack(Axis axis, int proposed, int boundary)
+    {
+        int candidate = CameraPastRoomEdge.At(proposed - SpeedAlong(axis) - SamusCameraDefinitions.ClosedScreenDrift);
+        SetWholeAlong(axis, CameraPastRoomEdge.LiesBefore(candidate, boundary) ? boundary : candidate);
+    }
 
-    /// <summary>Writes only the vertical integer camera word, preserving its fraction and horizontal axis.</summary>
-    private void SetWholeY(ushort y) => Position = Position.WithY(Position.Y.WithWhole(y));
+    /// <summary>
+    /// Autoscrolls a camera in the closed <paramref name="current"/> screen forward along <paramref name="axis"/> toward the
+    /// screen's far edge by its speed plus the closed screen's drift from <paramref name="proposed"/> (#2557). It stops on the
+    /// next screen's start; and if the screen beyond the one it lands in is also closed, it drops its place in that screen
+    /// and stands on the screen's start instead of entering the closed one.
+    /// </summary>
+    private void DriftThroughClosedScreen(Axis axis, int proposed, Position16<RoomScreens> current)
+    {
+        int boundary = NextScreenStart(WholeAlong(axis));
+        int candidate = CameraPastRoomEdge.At(proposed + SpeedAlong(axis) + SamusCameraDefinitions.ClosedScreenDrift);
+        if (candidate >= boundary)
+        {
+            SetWholeAlong(axis, boundary);
+            return;
+        }
+
+        SetWholeAlong(axis, Scrolls.ReadCameraState(Beyond(axis, ScreenAt(axis, current, candidate))) != RoomScrollState.Closed
+            ? candidate
+            : ScreenStart(candidate));
+    }
+
+    /// <summary>
+    /// Autoscrolls a camera in an open <paramref name="current"/> screen with a closed screen beyond it back along
+    /// <paramref name="axis"/> toward <paramref name="boundary"/> by its speed plus the closed screen's drift from
+    /// <paramref name="proposed"/> (#2557): it stops on the boundary, and one that lands in a closed screen rounds up to the
+    /// next screen's start.
+    /// </summary>
+    private void DriftBackFromClosedScreenBeyond(Axis axis, int proposed, Position16<RoomScreens> current, int boundary)
+    {
+        int candidate = CameraPastRoomEdge.At(proposed - SpeedAlong(axis) - SamusCameraDefinitions.ClosedScreenDrift);
+        if (CameraPastRoomEdge.LiesBefore(candidate, boundary))
+        {
+            SetWholeAlong(axis, boundary);
+            return;
+        }
+
+        SetWholeAlong(axis, Scrolls.ReadCameraState(ScreenAt(axis, current, candidate)) != RoomScrollState.Closed
+            ? candidate
+            : NextScreenStart(candidate));
+    }
+
+    /// <summary>The camera's whole position along <paramref name="axis"/>.</summary>
+    private int WholeAlong(Axis axis) => axis switch
+    {
+        Axis.Horizontal => Position.X.Whole,
+        Axis.Vertical => Position.Y.Whole,
+        _ => throw new ArgumentOutOfRangeException(nameof(axis), axis, null),
+    };
+
+    /// <summary>Writes only the camera's whole position along <paramref name="axis"/>, preserving its fraction and other axis.</summary>
+    private void SetWholeAlong(Axis axis, int whole)
+    {
+        switch (axis)
+        {
+            case Axis.Horizontal:
+                SetWholeX(whole);
+                return;
+            case Axis.Vertical:
+                SetWholeY(whole);
+                return;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(axis), axis, null);
+        }
+    }
+
+    /// <summary>The camera's speed along <paramref name="axis"/>, in whole pixels.</summary>
+    private int SpeedAlong(Axis axis) => axis switch
+    {
+        Axis.Horizontal => Speed.X.WholePixels,
+        Axis.Vertical => Speed.Y.WholePixels,
+        _ => throw new ArgumentOutOfRangeException(nameof(axis), axis, null),
+    };
+
+    /// <summary>The camera's ideal position along <paramref name="axis"/>.</summary>
+    private int IdealAlong(Axis axis) => axis switch
+    {
+        Axis.Horizontal => IdealPosition.X,
+        Axis.Vertical => IdealPosition.Y,
+        _ => throw new ArgumentOutOfRangeException(nameof(axis), axis, null),
+    };
+
+    /// <summary>Snaps an overshoot along <paramref name="axis"/> to the ideal position, discarding the fractional camera position.</summary>
+    private void SnapToIdeal(Axis axis) => Position = axis switch
+    {
+        Axis.Horizontal => Position.WithX(FixedCoordinate.FromWhole(IdealPosition.X)),
+        Axis.Vertical => Position.WithY(FixedCoordinate.FromWhole(IdealPosition.Y)),
+        _ => throw new ArgumentOutOfRangeException(nameof(axis), axis, null),
+    };
+
+    /// <summary>The screen the checks along <paramref name="axis"/> read.</summary>
+    private Position16<RoomScreens> CheckScreen(Axis axis) => axis switch
+    {
+        Axis.Horizontal => HorizontalCheckScreen(),
+        Axis.Vertical => VerticalCheckScreen(),
+        _ => throw new ArgumentOutOfRangeException(nameof(axis), axis, null),
+    };
+
+    /// <summary>The screen beyond <paramref name="screen"/> along <paramref name="axis"/>: to its right, or below it.</summary>
+    private static Position16<RoomScreens> Beyond(Axis axis, Position16<RoomScreens> screen) => axis switch
+    {
+        Axis.Horizontal => RightOf(screen),
+        Axis.Vertical => Below(screen),
+        _ => throw new ArgumentOutOfRangeException(nameof(axis), axis, null),
+    };
+
+    /// <summary>The screen in <paramref name="screen"/>'s row or column that holds <paramref name="pixel"/> along <paramref name="axis"/>.</summary>
+    private static Position16<RoomScreens> ScreenAt(Axis axis, Position16<RoomScreens> screen, int pixel) => axis switch
+    {
+        Axis.Horizontal => screen.WithX(RoomGridConversions.PixelToScreen(pixel)),
+        Axis.Vertical => screen.WithY(RoomGridConversions.PixelToScreen(pixel)),
+        _ => throw new ArgumentOutOfRangeException(nameof(axis), axis, null),
+    };
+
+    /// <summary>
+    /// The screen the horizontal checks read: the camera's screen column, on the row through the camera's vertical
+    /// centre (its top plus half a screen).
+    /// </summary>
+    private Position16<RoomScreens> HorizontalCheckScreen() => new(
+        RoomGridConversions.PixelToScreen(Position.X.Whole),
+        RoomGridConversions.PixelToScreen(CameraPastRoomEdge.At(Position.Y.Whole + SamusCameraDefinitions.HalfScreen)));
+
+    /// <summary>
+    /// The screen the vertical checks read: the camera's screen row, in the column through the camera's horizontal
+    /// centre (its left edge plus half a screen).
+    /// </summary>
+    private Position16<RoomScreens> VerticalCheckScreen() => new(
+        RoomGridConversions.PixelToScreen(CameraPastRoomEdge.At(Position.X.Whole + SamusCameraDefinitions.HalfScreen)),
+        RoomGridConversions.PixelToScreen(Position.Y.Whole));
+
+    /// <summary>
+    /// The screen to the right of <paramref name="screen"/>. Right of the room's last column the grid reads on into
+    /// its next row's first screen, as the camera's checks do.
+    /// </summary>
+    private static Position16<RoomScreens> RightOf(Position16<RoomScreens> screen) => screen.WithX(screen.X + 1);
+
+    /// <summary>The screen below <paramref name="screen"/>.</summary>
+    private static Position16<RoomScreens> Below(Position16<RoomScreens> screen) => screen.WithY(screen.Y + 1);
+
+    /// <summary>The first pixel of the 256-pixel scroll screen holding <paramref name="pixel"/> (the 256-pixel alignment).</summary>
+    private static int ScreenStart(int pixel) => RoomGridConversions.ScreenStart(pixel);
+
+    /// <summary>The first pixel of the following scroll screen, wrapping as <see cref="CoordinateAxis"/>
+    /// states.</summary>
+    private static int NextScreenStart(int pixel) => CameraPastRoomEdge.At(ScreenStart(pixel) + 2 * SamusCameraDefinitions.HalfScreen);
+
+    /// <summary>
+    /// The distance the camera moved from <paramref name="previous"/> to <paramref name="current"/>, in whichever
+    /// direction the whole pixels moved (<see cref="CameraPastRoomEdge.LiesBefore"/>), plus one whole pixel. When the whole
+    /// pixels match and the fraction moved back, the sum is less than one pixel.
+    /// </summary>
+    private static SignedSixteenSixteen CalculateDistanceMovedPlusOne(
+        FixedCoordinate previous,
+        FixedCoordinate current)
+    {
+        SignedSixteenSixteen distance = !CameraPastRoomEdge.LiesBefore(current.Whole, previous.Whole)
+            ? current - previous
+            : previous - current;
+        return distance + SignedSixteenSixteen.OnePixel;
+    }
+
+    /// <summary>Writes only the horizontal whole camera position, preserving its fraction and vertical axis.</summary>
+    private void SetWholeX(int x) => Position = Position.WithX(Position.X.WithWhole(x));
+
+    /// <summary>Writes only the vertical whole camera position, preserving its fraction and horizontal axis.</summary>
+    private void SetWholeY(int y) => Position = Position.WithY(Position.Y.WithWhole(y));
 }

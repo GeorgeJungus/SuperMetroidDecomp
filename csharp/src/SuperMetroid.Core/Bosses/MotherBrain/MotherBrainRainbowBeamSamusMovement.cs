@@ -3,211 +3,181 @@ using SuperMetroid.Core.Samus;
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
 /// <summary>
-/// Literal translation of the four Samus-position helpers at <c>$A9:BBB5-$BC75</c>
-/// used by Mother Brain's phase-two rainbow beam.
+/// The four ways Mother Brain's phase-two rainbow beam moves Samus: toward the wall, toward the middle of the wall, the
+/// start of her fall and the fall itself.
 /// </summary>
 /// <remarks>
-/// This state belongs to Mother Brain, not to Samus's movement-type dispatcher. Pose type
-/// <c>$1B</c> deliberately returns without moving at <c>$90:A7DA</c>; the enemy AI calls
-/// these helpers separately after it has locked Samus. Keeping that ownership explicit
-/// prevents a future runtime from accidentally applying both ordinary and forced movement.
+/// This movement belongs to Mother Brain, not to Samus's own movement: while the beam locks her, her own movement does
+/// not move her, and Mother Brain's attack moves her instead.
 ///
-/// The native helpers use a peculiar 8.8 velocity against only byte <c>+1</c> of Samus's
-/// 16-bit subposition. The low subposition byte is untouched, the 8-bit addition's carry
-/// enters the whole-pixel addition, and both current and previous positions are overwritten
-/// with the result. This implementation spells out those byte operations instead of using
-/// floating point or the ordinary 16.16 movement helpers.
+/// Each move pushes Samus by its speed: a fraction past a whole pixel carries into the whole pixels, and her current
+/// and previous positions both take the result.
 /// </remarks>
 public sealed class MotherBrainRainbowBeamSamusMovement
 {
-    /// <summary>Mother Brain body extra words <c>$0FB2/$0FB4</c>: Samus's forced signed 8.8 velocity.</summary>
-    public EightEightVector<RoomPixels> CustomVelocity { get; private set; }
+    /// <summary>The velocity the beam forces on Samus.</summary>
+    private PixelVelocity<RoomPixels> CustomVelocity { get; set; }
 
     /// <summary>
-    /// The low-byte beam angle stored by <c>$A9:BBA8-$BBAB</c>; zero points down and the
-    /// positive direction is anti-clockwise, matching the shared bank-$86 trig routines.
+    /// The beam angle the aim step sets; zero points down and the
+    /// positive direction is anti-clockwise, matching the shared trigonometry.
     /// </summary>
-    public SnesAngle RainbowBeamAngle { get; set; }
+    public RotationAngle RainbowBeamAngle { get; set; }
 
     /// <summary>
-    /// Ports <c>$A9:BBB5</c>: move right at <c>$10.00</c> pixels per call and, until the
-    /// hardcoded wall is reached, derive the vertical component from the live beam angle.
+    /// Moves Samus toward the wall: right at the beam's push speed and, until she reaches the arena's wall, up or down
+    /// along the beam's current angle.
     /// </summary>
+    /// <param name="samus">Samus, pinned by the beam.</param>
     public MotherBrainForcedSamusMovementResult MoveTowardWall(
         SamusState samus)
     {
         Ensure.NotNull(samus);
 
         FixedPosition<RoomPixels> before = Capture(samus);
-        bool reachedWall = MoveHorizontallyTowardWall(samus, velocity: 4096);
-        ushort yVelocity;
+        bool reachedWall = MoveHorizontallyTowardWall(samus, MotherBrainRainbowBeamPushDefinitions.PushSpeed);
 
         if (!reachedWall)
         {
-            // `$86:C272` adds $40 before indexing the sine table. Its multiplication returns
-            // product bits 8..23, i.e. a signed 8.8 component for the supplied 8.8 speed.
-            yVelocity = CalculateYVelocity(speed: 4096, RainbowBeamAngle);
-            MoveVerticallyTowardCeilingOrFloor(samus, yVelocity);
+            // The vertical part is the push's speed along the beam's angle.
+            MoveVerticallyTowardCeilingOrFloor(samus, CalculateYVelocity(speed: MotherBrainRainbowBeamPushDefinitions.PushSpeed, RainbowBeamAngle));
 
-            // `$A9:BBCD` unconditionally clears carry after the vertical helper. The caller
-            // can therefore observe only the wall result; keep the clamp witness separately
-            // for debugging without pretending it controls the native state transition.
+            // The wall step reports only whether Samus reached the wall; the vertical clamp
+            // is reported separately and does not end the forced movement.
         }
 
         return CreateResult(
             before,
-            nativeCarry: reachedWall);
+            reachedBoundary: reachedWall);
     }
 
     /// <summary>
-    /// Ports <c>$A9:BBCF</c>: move down by <c>$00.40</c> below/equal to Y <c>$7C</c>, or
-    /// up by <c>-$00.40</c> above it. Native does not snap to the target and can oscillate.
+    /// Moves Samus toward the middle of the wall: down at the middle's speed at or above its height, or
+    /// up below it. Does not snap to the target and can oscillate.
     /// </summary>
+    /// <param name="samus">Samus, pinned by the beam.</param>
     public static MotherBrainForcedSamusMovementResult MoveTowardMiddleOfWall(SamusState samus)
     {
         Ensure.NotNull(samus);
 
         FixedPosition<RoomPixels> before = Capture(samus);
 
-        // `CPY SamusYPosition / BPL` tests signed(YTarget-currentY). For the fight's normal
-        // coordinate range this is exactly currentY <= $7C, but preserve the 16-bit branch
-        // semantics instead of introducing a host integer comparison with different wraps.
-        ushort difference = unchecked((ushort)(124 - samus.Position.Y.Whole));
-        ushort yVelocity = unchecked((short)difference >= 0 ? (ushort)64 : (ushort)-64);
-        bool reachedVerticalBoundary = MoveVerticallyTowardCeilingOrFloor(samus, yVelocity);
+        bool reachedVerticalBoundary = MoveVerticallyTowardCeilingOrFloor(
+            samus,
+            MotherBrainRainbowBeamPushDefinitions.MiddleOfWallSpeed.Toward(
+                samus.Position.Y.Whole <= MotherBrainRainbowBeamPushDefinitions.MiddleOfWallY ? VerticalDirection.Down : VerticalDirection.Up));
 
         return CreateResult(
             before,
-            nativeCarry: reachedVerticalBoundary);
+            reachedBoundary: reachedVerticalBoundary);
     }
 
     /// <summary>
-    /// Ports <c>$A9:BA82-$BA88</c>, executed when the rainbow beam has narrowed below its
-    /// finishing threshold: initial left speed <c>-$01.00</c>, zero vertical speed.
+    /// Begins Samus's fall, executed when the rainbow beam has narrowed below its
+    /// finishing threshold: an initial leftward speed, zero vertical speed.
     /// </summary>
     public void BeginFallingAfterRainbowBeam()
     {
-        CustomVelocity = new(-256, 0);
+        CustomVelocity = new(MotherBrainRainbowBeamPushDefinitions.FallStartSpeed, SignedEightEight.Zero);
     }
 
     /// <summary>
-    /// Ports <c>$A9:BBE1</c>: ease horizontal speed toward zero by <c>$00.02</c>, add
-    /// <c>$00.18</c> vertical speed, then move through the two hardcoded arena clamps.
+    /// Steps Samus's fall: her horizontal speed eases toward rest and her fall speeds up, as the fall's definitions
+    /// give, and she moves within the arena's bounds.
     /// </summary>
+    /// <param name="samus">Samus, falling from the beam.</param>
     public MotherBrainForcedSamusMovementResult StepFallingAfterRainbowBeam(SamusState samus)
     {
         Ensure.NotNull(samus);
 
         FixedPosition<RoomPixels> before = Capture(samus);
 
-        // Native ADC wraps to 16 bits and BMI examines the resulting sign bit. As soon as
-        // the negative speed crosses into $0000..$7FFF it is clamped to exact zero.
-        short acceleratedX = unchecked((short)(CustomVelocity.X.SignedRawValue + 2));
-        CustomVelocity = CustomVelocity.WithX(SnesSignedEightEight.FromSignedRaw(acceleratedX < 0 ? acceleratedX : (short)0));
-        MoveHorizontallyTowardWall(samus, unchecked((ushort)CustomVelocity.X.SignedRawValue));
+        // The leftward speed slows each update; as soon as it reaches zero or above it is
+        // clamped to exact zero.
+        CustomVelocity = CustomVelocity.WithX(SignedEightEight.Min(CustomVelocity.X + MotherBrainRainbowBeamPushDefinitions.FallingPushSlowing, SignedEightEight.Zero));
+        MoveHorizontallyTowardWall(samus, CustomVelocity.X);
 
-        CustomVelocity += new EightEightVector<RoomPixels>(0, 24);
+        CustomVelocity += MotherBrainRainbowBeamPushDefinitions.FallGravity;
         bool reachedVerticalBoundary =
-            MoveVerticallyTowardCeilingOrFloor(samus, unchecked((ushort)CustomVelocity.Y.SignedRawValue));
+            MoveVerticallyTowardCeilingOrFloor(samus, CustomVelocity.Y);
 
-        // `$A9:BAD1` branches on the carry returned by the vertical helper. Horizontal wall
-        // carry is intentionally discarded by the following LDA/ADC sequence.
+        // The wait step ends when the vertical move reaches the ceiling or floor. Whether the
+        // horizontal move met a wall is intentionally ignored.
         return CreateResult(
             before,
-            nativeCarry: reachedVerticalBoundary);
+            reachedBoundary: reachedVerticalBoundary);
     }
 
-    /// <summary>Projects an 8.8 beam speed onto the vertical axis using the native quarter-turn sine lookup.</summary>
-    internal static ushort CalculateYVelocity(
-        ushort speed,
-        SnesAngle angle)
+    /// <summary>The beam's speed along its angle, vertically.</summary>
+    /// <param name="speed">The beam's speed, whose size the sine scales.</param>
+    /// <param name="angle">The live beam angle.</param>
+    private static SignedEightEight CalculateYVelocity(
+        SignedEightEight speed,
+        RotationAngle angle)
     {
-        // `$86:C27A` multiplies unsigned speed by the magnitude, selects product bits 8..23,
-        // then reapplies the table entry's sign with 16-bit two's-complement negation.
-        return EnemyTrigonometryTables.MultiplySignedSine(
-            speed, angle.AddRaw(SnesAngle.QuarterTurn.RawValue).ToByteAngle());
+        // The vertical speed is the push's speed along the beam's angle.
+        return SpeedAlongAngle.Along(
+            speed, (angle + RotationAngle.QuarterTurn).ToTrigonometryAngle());
     }
 
-    /// <summary>Applies native 8.8 Y movement, mirrors previous-position words, and clamps to arena Y=$30..$C0.</summary>
+    /// <summary>Applies the vertical movement, copies the result into the previous position, and clamps between the arena's ceiling and floor.</summary>
     private static bool MoveVerticallyTowardCeilingOrFloor(
         SamusState samus,
-        ushort velocity)
+        SignedEightEight velocity)
     {
-        ushort candidate = AddNativeEightEightVelocity(
-            samus.Position.Y.Whole,
-            samus.Kinematics.Position.Y.Fraction,
-            velocity,
-            out ushort newSubposition);
-        samus.Kinematics.Position = samus.Kinematics.Position.WithFractionY(newSubposition);
-        // `$A9:BC06` stores the same fraction byte into SamusPreviousYSubPosition+1, and every
-        // exit stores the new Y into SamusPreviousYPosition: the camera sees no movement.
-        samus.WritePreviousYSubposition(SnesLittleEndian.Word(0, byte.MaxValue), newSubposition);
+        FixedCoordinate moved = MoveByPushVelocity(samus.Position.Y, velocity);
+        // The push hides the coarse part of its movement within a pixel from the camera, and every
+        // exit records the new whole Y as where Samus was: the camera sees no whole-pixel movement.
+        samus.PreviousPositionCorrections.RainbowPush.HideCoarseVerticalMovement(moved.FractionOfPixel);
 
-        // BMI/BPL are signed tests of the subtraction result, not unsigned C# comparisons.
-        // This distinction is observable if a malformed/debug position wraps around zero.
-        ushort? boundary = unchecked((short)(candidate - 48)) < 0 ? 48
-            : unchecked((short)(candidate - 192)) >= 0 ? 192
-            : null;
-        if (boundary is ushort clamped)
+        // The push moves her a pixel or two an update between the ceiling and the floor, so she meets either bound long
+        // before the room's top.
+        bool aboveCeiling = moved.Whole < MotherBrainRainbowBeamPushDefinitions.Ceiling;
+        if (aboveCeiling || moved.Whole >= MotherBrainRainbowBeamPushDefinitions.Floor)
         {
-            samus.Position = samus.Position.WithWholeY(clamped);
-            samus.Kinematics.Position = samus.Kinematics.Position.WithFractionY(0);
-            samus.WritePreviousYPosition(clamped);
-            samus.WritePreviousYSubposition(ushort.MaxValue, 0);
+            int boundary = aboveCeiling ? MotherBrainRainbowBeamPushDefinitions.Ceiling : MotherBrainRainbowBeamPushDefinitions.Floor;
+            samus.Position = samus.Position.WithY(FixedCoordinate.FromWhole(boundary));
+            samus.WritePreviousYPosition(boundary);
+            samus.PreviousPositionCorrections.RainbowPush.HideVerticalMovement(PixelFraction.None);
             return true;
         }
 
-        samus.Position = samus.Position.WithWholeY(candidate);
-        samus.WritePreviousYPosition(candidate);
+        samus.Position = samus.Position.WithY(moved);
+        samus.WritePreviousYPosition(moved.Whole);
         return false;
     }
 
-    /// <summary>Applies native 8.8 X movement, mirrors previous-position words, and clamps at the right wall X=$EB.</summary>
-    private static bool MoveHorizontallyTowardWall(SamusState samus, ushort velocity)
+    /// <summary>Applies the sideways movement, copies the result into the previous position, and clamps at the right wall.</summary>
+    private static bool MoveHorizontallyTowardWall(SamusState samus, SignedEightEight velocity)
     {
-        ushort candidate = AddNativeEightEightVelocity(
-            samus.Position.X.Whole,
-            samus.Kinematics.Position.X.Fraction,
-            velocity,
-            out ushort newSubposition);
-        samus.Kinematics.Position = samus.Kinematics.Position.WithFractionX(newSubposition);
-        // `$A9:BC48/$BC61/$BC6B/$BC71` mirror every store into the previous-X words.
-        samus.WritePreviousXSubposition(SnesLittleEndian.Word(0, byte.MaxValue), newSubposition);
+        FixedCoordinate moved = MoveByPushVelocity(samus.Position.X, velocity);
+        // The push's movement is hidden from the camera.
+        samus.PreviousPositionCorrections.RainbowPush.HideCoarseHorizontalMovement(moved.FractionOfPixel);
 
-        if (unchecked((short)(candidate - 235)) >= 0)
+        if (moved.Whole >= MotherBrainRainbowBeamPushDefinitions.WallX)
         {
-            samus.Position = samus.Position.WithWholeX(235);
-            samus.Kinematics.Position = samus.Kinematics.Position.WithFractionX(0);
-            samus.WritePreviousXPosition(235);
-            samus.WritePreviousXSubposition(ushort.MaxValue, 0);
+            samus.Position = samus.Position.WithX(FixedCoordinate.FromWhole(MotherBrainRainbowBeamPushDefinitions.WallX));
+            samus.WritePreviousXPosition(MotherBrainRainbowBeamPushDefinitions.WallX);
+            samus.PreviousPositionCorrections.RainbowPush.HideHorizontalMovement(PixelFraction.None);
             return true;
         }
 
-        samus.Position = samus.Position.WithWholeX(candidate);
-        samus.WritePreviousXPosition(candidate);
+        samus.Position = samus.Position.WithX(moved);
+        samus.WritePreviousXPosition(moved.Whole);
         return false;
     }
 
-    /// <summary>Adds velocity to only the high subposition byte and carries into the whole pixel word, retaining the low byte.</summary>
-    private static ushort AddNativeEightEightVelocity(
-        ushort wholePosition,
-        ushort subposition,
-        ushort velocity,
-        out ushort newSubposition)
-    {
-        // `$A9:BBFD/BC3F` add only to WRAM subposition byte +1; byte +0 is never read or written.
-        SnesFixedPosition moved = new SnesFixedPosition(wholePosition, subposition).AddEightEightToHighFraction(velocity);
-        newSubposition = moved.Fraction;
-        return moved.Whole;
-    }
+    /// <summary>Moves the position by the velocity.</summary>
+    private static FixedCoordinate MoveByPushVelocity(FixedCoordinate position, SignedEightEight velocity) =>
+        position.MovedBy(velocity);
 
-    /// <summary>Records Samus's position before a forced movement helper mutates it.</summary>
+    /// <summary>Records Samus's position before a forced move changes it.</summary>
     private static FixedPosition<RoomPixels> Capture(SamusState samus) => samus.Position;
 
-    /// <summary>Packages the previous position with the native carry returned by the active arena clamp.</summary>
+    /// <summary>Packages the previous position with whether the active arena clamp reached its boundary.</summary>
     private static MotherBrainForcedSamusMovementResult CreateResult(
         FixedPosition<RoomPixels> before,
-        bool nativeCarry) => new(
+        bool reachedBoundary) => new(
             before,
-            nativeCarry);
+            reachedBoundary);
 }

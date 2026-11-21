@@ -1,3 +1,4 @@
+using SuperMetroid.Core;
 using SuperMetroid.Core.Input;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Rooms;
@@ -14,6 +15,7 @@ namespace SuperMetroid.Verification.Rooms.Doors;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Frontend;
+using SuperMetroid.Core.Rooms.LevelData;
 
 /// <summary>Checks that a station notice delays dispatch of a door transition discovered in the same gameplay update.</summary>
 internal static class DoorWaitsForMessageBoxVerification
@@ -27,24 +29,24 @@ internal static class DoorWaitsForMessageBoxVerification
     internal static void VerifyDoorWaitsForMessageBox()
     {
         var bus = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        var random = new CartridgeRandom();
-        SuperMetroidRuntime runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true, random: random);
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        var random = new SharedRandom();
+        var game = CreateRetailGameFixture(new SuperMetroid.Core.Saves.SaveSlotStore(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps), renderGameplayFrames: false, random: random);
+        SuperMetroidRuntime runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true, random: random, audio: game.AudioForVerification);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.LandingSite);
-        runtime.Player.IntroducedSamus.Control.Unlock();
-        CartridgeDoorHeader door = RetailDoorHeaderCatalog.EnumeratePointers()
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.LandingSite);
+        runtime.Player.Samus.Control.Unlock();
+        DoorDefinition door = RetailDoorHeaderCatalog.EnumeratePointers()
             .Select(pointer => CartridgeDoorHeaderImporter.Load(bus, pointer))
             .First();
-        var game = CreateRetailGameFixture(new SuperMetroid.Core.Saves.SaveSlotStore(), renderGameplayFrames: false, random: random);
         game.AdoptRuntime(runtime);
-        game.Session.LastAudioRoomState = runtime.Room.LoadedRoom.State;
-        game.GameState = SuperMetroidGameState.MainGameplay;
+        global::SuperMetroid.Core.PrivateState.Set(game.Session, "LastAudioRoomState", (global::SuperMetroid.Core.World.RoomStates.RoomStateSettings?)(runtime.Room.LoadedRoom.State));
+        game.Session.Enter(SuperMetroidGameState.MainGameplay);
 
         // The gameplay call's movement published the door; its PLM handler opened the notice.
-        (runtime.Room.LoadedLevelData).PendingDoorTransition = door;
-        runtime.MessageBox.Begin(GameplayMessageId.MissileRechargeCompleted, 0);
+        runtime.DoorContacts.Meet(DoorContact.Of(DoorBlockExit.Physical(door), SamusCollisionPose.StandingNormal));
+        runtime.MessageBox.Begin(GameplayMessageId.MissileRechargeCompleted, 0, SuperMetroid.Core.Input.ControllerBindings.Default);
         game.Step(0);
         AssertEqual(SuperMetroidGameState.MainGameplay, game.GameState, "the open box holds the door's state");
 
@@ -53,11 +55,11 @@ internal static class DoorWaitsForMessageBoxVerification
         {
             AssertEqual(SuperMetroidGameState.MainGameplay, game.GameState, "the box keeps every frame until it closes");
             // Any held button acknowledges the station notice once its ten-frame wait ends.
-            game.Step(SnesButton.X);
+            game.Step(ControllerButton.X);
             if (++frames > 200)
                 throw new InvalidOperationException("The station notice did not close.");
         }
-        AssertEqual(SuperMetroidGameState.HitDoorBlock, game.GameState, "the box's final frame publishes the door");
+        AssertTrue(game.IsAt(DoorTransitionStep.EnteringDoor), "the box's final frame publishes the door");
         Console.WriteLine("  Door waits for message box: state $09 follows the station notice.");
     }
 

@@ -1,55 +1,50 @@
-using P = SuperMetroid.Core.Enemies.Bull.BullProgram;
-using SuperMetroid.Core.Programs;
+using P = SuperMetroid.Core.Enemies.Bull.BullSegment;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Bull;
 
 /// <summary>
-/// Bull's normal and immune-shot animations as typed programs (#641), in place of their bank-$A8 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="BullFrame"/> pose and its lists use no owner callbacks.
+/// Bull's idle and immune-shot animations (#641, #2477). Each
+/// frame shows a <see cref="EnemyFrameId"/> and no beat raises a cue for its owner.
 /// </summary>
 internal static class BullAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<BullProgram, BullFrame, NoAnimationCue> Programs { get; } = new(
-        new Dictionary<BullProgram, AnimationProgramStep<BullProgram, BullFrame, NoAnimationCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<BullSegment, EnemyFrameId, NoAnimationCue> Segments { get; } = new(
+        new Dictionary<BullSegment, AnimationBeat<EnemyFrameId, NoAnimationCue>[]>
     {
-        [P.Normal] =
-        [
-            Show(0, 10),
-            Show(1, 10),
-            Show(0, 10),
-            Show(2, 10),
-            GoTo(P.Normal),
-        ],
-        [P.Shot] =
-        [
-            SetCounter(5),
-            FallInto(P.ShotLoop),
-        ],
-        [P.ShotLoop] =
-        [
-            Show(0, 3),
-            Show(1, 3),
-            Show(0, 3),
-            Show(2, 3),
-            RepeatWhileCounting(P.ShotLoop),
-            GoTo(P.Normal),
-        ],
+        [P.Idle] = Sway(10),
+        [P.Shot] = Sway(3),
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<BullProgram, BullFrame, NoAnimationCue> Show(int pose, int duration) => AnimationProgramStep<BullProgram, BullFrame, NoAnimationCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    private static Dictionary<BullSegment, Animation<BullSegment>> StartingAt { get; } = new Dictionary<BullSegment, Animation<BullSegment>>
+    {
+        [P.Idle] = Animation<BullSegment>.Looping([Segments.Whole(P.Idle)]),
+    };
 
-    /// <summary>Loads the loop counter with <paramref name="count"/>.</summary>
-    private static AnimationProgramStep<BullProgram, BullFrame, NoAnimationCue> SetCounter(int count) => AnimationProgramStep<BullProgram, BullFrame, NoAnimationCue>.SetCounter(count);
+    /// <summary>How many quick cycles of its poses an immune shot sets off before its idle sway resumes.</summary>
+    private const int ShotCycles = 5;
 
-    /// <summary>Repeats from <paramref name="program"/> while the loop counter counts down.</summary>
-    private static AnimationProgramStep<BullProgram, BullFrame, NoAnimationCue> RepeatWhileCounting(BullProgram program) => AnimationProgramStep<BullProgram, BullFrame, NoAnimationCue>.RepeatWhileCounting(program);
+    /// <summary>The reaction to an immune shot (#2061): quick cycles of its poses (<see cref="ShotCycles"/>), then its idle sway for good.</summary>
+    internal static Animation<BullSegment> Shot { get; } = Animation<BullSegment>.LeadingInto([Segments.Repeated(P.Shot, ShotCycles)], [Segments.Whole(P.Idle)]);
 
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<BullProgram, BullFrame, NoAnimationCue> GoTo(BullProgram program) => AnimationProgramStep<BullProgram, BullFrame, NoAnimationCue>.GoTo(program);
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<BullSegment> StartingWith(BullSegment segment) => StartingAt[segment];
 
-    /// <summary>Runs on into <paramref name="program"/>, authored next.</summary>
-    private static AnimationProgramStep<BullProgram, BullFrame, NoAnimationCue> FallInto(BullProgram program) => AnimationProgramStep<BullProgram, BullFrame, NoAnimationCue>.FallInto(program);
+    /// <summary>
+    /// One sway of its tentacles (#2477), each pose shown for <paramref name="updates"/> updates: upright, tilted, upright and
+    /// tilted further. Its idle sway and an immune shot's quick cycles are the same sway at two paces.
+    /// </summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue>[] Sway(int updates) =>
+    [
+        Show(EnemyFrameId.BullTentaclesUpright, updates),
+        Show(EnemyFrameId.BullTentaclesTilted, updates),
+        Show(EnemyFrameId.BullTentaclesUpright, updates),
+        Show(EnemyFrameId.BullTentaclesTiltedFurther, updates),
+    ];
 
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, NoAnimationCue>.Frame(frame, duration);
 }

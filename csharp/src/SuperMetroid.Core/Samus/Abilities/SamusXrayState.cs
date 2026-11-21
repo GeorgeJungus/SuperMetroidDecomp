@@ -1,175 +1,163 @@
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Samus.Drawing;
+using SuperMetroid.Core.Samus.Hud;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Samus.Movement;
-using SuperMetroid.Core.Samus.Palettes;
+using SuperMetroid.Core.Samus.Colours;
 using SuperMetroid.Core.Samus.Poses;
-using SuperMetroid.Core.Samus.Artwork;
+using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Samus.Abilities;
 
 /// <summary>
-/// Debugger-visible translation of X-ray's Samus-side setup, dedicated pose-input handler,
-/// movement handler, beam-angle state, visor palette, and teardown.
+/// X-ray's Samus-side setup, its own pose input and its hold on her movement
+/// (<see cref="SamusMovementOwner.Xray"/>), beam-angle state, visor shade, and teardown.
 /// </summary>
 /// <remarks>
-/// The retail feature crosses three banks: `$91:E16D` admits and installs the four X-ray
-/// poses, `$91:FCAF` and `$90:E94F` own turning and angle-selected body art, and
-/// `$88:86EF-$8AA3` widens/aims/deactivates the window beam. Keeping those words in one
-/// explicit state prevents `$D5/$D6/$D9/$DA` from silently inheriting ordinary standing or
-/// crouching input. The desktop compositor now consumes these exact angle/width words to
-/// reproduce the moving ROM-tangent window; building the revealed-block BG2 tilemap remains
-/// separate presentation work and no fake hidden tiles are generated here.
+/// The scope crosses three parts of the game: X-ray setup admits and installs the four X-ray
+/// poses, X-ray's own pose input and movement own turning and angle-selected body art, and
+/// the cone effect widens, aims and ends the beam. Keeping that state in one
+/// explicit state prevents the standing and crouching X-ray poses from silently inheriting ordinary standing or
+/// crouching input. The cone's angle and width reach the display through <see cref="SamusXrayDisplaySnapshot"/>, from
+/// which the display draws the cone and the blocks it reveals.
 /// </remarks>
 public sealed class SamusXrayState
 {
-    /// <summary>Host-owned visor colors, excluded from debugger-state serialization.</summary>
-    [field: NonSerialized]
-    public SamusVisorColorCatalog? PresentationColors { get; set; }
+    /// <summary>The special suit colouring holding Samus's suit, which the X-ray visor takes.</summary>
+    private readonly SamusSpecialColouring _colouring;
 
-    /// <summary>True while the dedicated bank-$91 X-ray input/movement handlers are installed.</summary>
-    public bool IsActive { get; private set; }
+    /// <summary>Creates an X-ray owner whose visor colours take Samus's special suit colouring.</summary>
+    /// <param name="colouring">Samus's special suit colouring, which the visor takes.</param>
+    internal SamusXrayState(SamusSpecialColouring colouring) => _colouring = Ensure.NotNull(colouring);
+
+    /// <summary>Where the scope stands: off, or live with whether it holds Samus and whether time is frozen (#2560).</summary>
+    public XrayScopeMode Mode { get; private set; }
+
+    /// <summary>True while the X-ray scope is live: from its activation until its teardown, including Reserve Mode.</summary>
+    public bool IsActive => Mode != XrayScopeMode.Off;
 
     /// <summary>
-    /// True while X-Ray owns Samus's bank-$91 input and bank-$90 movement handlers.
-    /// The HDMA object can remain active after automatic Reserve recovery restores the
-    /// normal handler pair; that cartridge state is the persistent greyout glitch.
+    /// True while X-Ray owns Samus's pose input and her movement.
+    /// The cone effect can remain active after automatic Reserve recovery restores the
+    /// normal input and movement modes; that game state is the persistent greyout glitch.
     /// </summary>
-    public bool OwnsSamusControl { get; private set; }
+    public bool OwnsSamusControl => Mode is XrayScopeMode.HoldsSamus or XrayScopeMode.HoldsSamusTimeRunning;
 
     /// <summary>
-    /// True when Reserve recovery cleared the shared freeze word underneath X-Ray's
-    /// still-live phase-five HDMA object. The object deliberately cannot clean itself up.
+    /// True when Reserve recovery let time run under X-Ray's still-live finishing beam, which then cannot end itself.
     /// </summary>
-    public bool IsReserveMode => IsActive && !OwnsSamusControl && !TimeIsFrozen;
+    private bool IsReserveMode => Mode == XrayScopeMode.ReserveMode;
 
     /// <summary>
-    /// The four independent native enable words disabled by X-Ray setup. Unlike shared
+    /// The four independent subsystems X-Ray setup disables. Unlike shared
     /// time freeze, automatic Reserve completion and a room transition do not restore
-    /// these words; that mismatch is the cartridge's direct/indirect G-Mode state.
+    /// these subsystems; that mismatch is the game's direct/indirect G-Mode state.
     /// </summary>
-    public XraySuspendedSubsystems SuspendedSubsystems { get; internal set; }
+    private XraySuspendedSubsystems SuspendedSubsystems { get; set; }
 
     /// <summary>Whether X-ray's independent enemy-projectile disable remains set; gates projectile updates and drawing even if Reserve recovery has cleared shared time freeze.</summary>
     public bool AreEnemyProjectilesSuspended =>
-        (SuspendedSubsystems & XraySuspendedSubsystems.EnemyProjectiles) != 0;
+        (SuspendedSubsystems & XraySuspendedSubsystems.EnemyProjectiles) != XraySuspendedSubsystems.None;
 
-    /// <summary>Whether X-ray's independent PLM disable remains set, suppressing room-object instruction processing separately from shared time freeze.</summary>
-    public bool ArePlmsSuspended =>
-        (SuspendedSubsystems & XraySuspendedSubsystems.Plms) != 0;
+    /// <summary>Whether X-ray's independent room-object disable remains set, suppressing room-object animation processing separately from shared time freeze.</summary>
+    public bool AreObjectsSuspended =>
+        (SuspendedSubsystems & XraySuspendedSubsystems.RoomObjects) != XraySuspendedSubsystems.None;
 
-    /// <summary>Whether X-ray's independent animated-tile disable remains set, preventing animated-tile object advancement even after shared time resumes.</summary>
-    public bool AreAnimatedTilesSuspended =>
-        (SuspendedSubsystems & XraySuspendedSubsystems.AnimatedTiles) != 0;
+    /// <summary>Whether X-ray's independent block-animation disable remains set, preventing block animations from advancing even after shared time resumes.</summary>
+    public bool AreBlockAnimationsSuspended =>
+        (SuspendedSubsystems & XraySuspendedSubsystems.BlockAnimations) != XraySuspendedSubsystems.None;
 
-    /// <summary>Whether X-ray's independent palette-FX disable remains set; this suspends room palette effects, not Samus's separate visor palette handler.</summary>
-    public bool ArePaletteFxSuspended =>
-        (SuspendedSubsystems & XraySuspendedSubsystems.PaletteFx) != 0;
+    /// <summary>Whether X-ray's independent colour effect disable remains set; this suspends the room's colour effects, not the separate colouring of Samus's visor.</summary>
+    public bool AreColourEffectsSuspended =>
+        (SuspendedSubsystems & XraySuspendedSubsystems.ColourEffects) != XraySuspendedSubsystems.None;
 
-    /// <summary>Interrupted pose published by alpha, awaiting bank-$91 pose commit in beta.</summary>
-    public SamusPoseId? PendingActivationPose { get; private set; }
-
-    /// <summary>WRAM `$0A78`; X-ray freezes enemy/projectile/PLM/animated-tile time.</summary>
-    public bool TimeIsFrozen { get; private set; }
+    /// <summary>X-ray freezes enemy/projectile/room-object/block-animation time.</summary>
+    public bool TimeIsFrozen => Mode is XrayScopeMode.BeamFreezesTime or XrayScopeMode.HoldsSamus;
 
     /// <summary>
-    /// The eight setup calls in `$91:D22E-$D26F` which prepare/transfer the two BG2 screens
-    /// before the bank-$88 main pre-instruction begins changing the beam state.
+    /// The beam's warm-up: the updates of frozen time it spends after X-ray starts before its own step begins changing
+    /// the beam's phase; over whenever no beam is warming up.
     /// </summary>
-    public XraySetupStage SetupStage { get; internal set; }
+    public XrayWarmUp WarmUp { get; private set; }
 
-    /// <summary>WRAM `$0A7A`; values zero through five index `$88:8726`.</summary>
+    /// <summary>The beam's phase once its warm-up is over.</summary>
     public XrayBeamPhase BeamPhase { get; private set; }
 
-    /// <summary>WRAM `$0A7E`; right-facing angles occupy `$00-$7F`, left `$80-$FF`.</summary>
-    public SnesAngle Angle { get; private set; }
+    /// <summary>
+    /// The beam's closing: the updates of frozen time it spends after Run's release before its last step releases Samus;
+    /// over whenever the beam is not closing.
+    /// </summary>
+    public XrayClosing Closing { get; private set; }
+
+    /// <summary>Right-facing aims lie in the turn's first half and left-facing ones in its second
+    /// (<see cref="RotationAngle.HalfTurn"/>).</summary>
+    public RotationAngle Angle { get; private set; }
 
     /// <summary>
-    /// The beam's half-width as a 16.16 value in 256-per-turn angle units: zero at admission, grown by
-    /// <see cref="AngularWideningSpeed"/> on each widening call, and clamped to exactly ten when its whole part
-    /// would reach eleven. The widening adds carry the fraction into the whole part exactly as the cartridge does.
+    /// The angle from the beam's centre to each of its edges, with its fraction of a step: zero at admission, grown by
+    /// <see cref="AngularWideningSpeed"/> on each widening update, and clamped to exactly
+    /// <see cref="XrayScopeDefinitions.Cone.WidestHalfWidth"/> once it would reach a step beyond.
     /// </summary>
-    public SnesSignedSixteenSixteen AngularHalfWidth { get; private set; }
+    private RotationAngle AngularHalfWidth { get; set; }
 
-    /// <summary>The whole angle units of <see cref="AngularHalfWidth"/>, 0 through 10, which aim clamps and the window read.</summary>
-    public int AngularWidth => AngularHalfWidth.WholePixels;
+    /// <summary>The whole steps of <see cref="AngularHalfWidth"/>, up to <see cref="XrayScopeDefinitions.Cone.WidestHalfWidth"/>, which aim clamps and the cone read.</summary>
+    public TrigonometryAngle AngularWidth => AngularHalfWidth.ToTrigonometryAngle();
 
     /// <summary>
-    /// The 16.16 widening speed in angle units per call: zero at admission and raised by the fixed widening step
-    /// before each widening call adds it to <see cref="AngularHalfWidth"/>.
+    /// The widening speed, the turn the half-width grows by each update: zero at admission and raised by the fixed
+    /// widening step before each widening update adds it to <see cref="AngularHalfWidth"/>.
     /// </summary>
-    public SnesSignedSixteenSixteen AngularWideningSpeed { get; private set; }
+    private RotationAngle AngularWideningSpeed { get; set; }
 
     /// <summary>
-    /// The visor-colour sequence the palette handler runs: widening at admission, full beam once the palette
-    /// handler sees the full-beam phase, and a request to restore the normal suit palette after teardown.
+    /// The sequence of colours X-ray's suit colouring shows on the visor: widening at admission, full beam once the colouring
+    /// sees the full-beam phase, and a request to restore the normal suit colours after teardown.
     /// </summary>
-    public XrayVisorPaletteMode VisorPaletteMode { get; private set; }
+    private XrayVisorShadeMode VisorShadeMode { get; set; }
 
     /// <summary>
-    /// The special-palette handler this owner holds: X-ray once the visor command installs it, none after
-    /// teardown restores the suit palette or another handler replaces it.
+    /// The visor's shade sequence for <see cref="VisorShadeMode"/> (#2285, #2387), each shade shown for the same colouring
+    /// updates: widening shows the widening glow's shades and rests on its widest, showing it again each time it runs out;
+    /// the full beam cycles the steady visor cycle's. Its first shade shows on the colouring update after it starts.
     /// </summary>
-    public SamusSpecialPaletteType SpecialPaletteKind { get; private set; }
+    private AnimationPlayer<SamusGlowSegment, PictureShade, NoAnimationCue> Visor { get; } =
+        SamusGlowPlay.Starting(SamusGlowSegment.Of(SamusGlow.XrayVisorWidening));
 
-    /// <summary>
-    /// Byte offset of the visor colour shown next, an even value from 0 through 10: widening shows 0, 2 and 4 and
-    /// holds 4; the full beam cycles 6, 8 and 10. Every advance is bounded by those comparisons.
+/// <summary>
+    /// Runs the admission tests and pose selection of the X-ray setup.
+    /// The X-ray scope is already the selected and equipped HUD item; item ownership is
+    /// checked by the HUD selector one layer above this. An admitted beam begins at once; its pose and Samus's control
+    /// wait for <see cref="CommitActivation"/>, which the frame's pose update calls with the pose this setup returns once
+    /// higher-priority transitions have had their turn (#2562).
     /// </summary>
-    public int SpecialPaletteFrame { get; private set; }
-
-    /// <summary>WRAM `$0AD0`, the shared five-frame palette cadence timer.</summary>
-    public NativeCountdown CommonPaletteTimer { get; private set; }
-
-    /// <summary>Set by command five when sound-library-one effect nine would be queued.</summary>
-    public bool ActivationSoundRequested { get; private set; }
-
-    /// <summary>Set by state five when sound-library-one effect ten would be queued.</summary>
-    public bool DeactivationSoundRequested { get; private set; }
-
-    /// <summary>Consumes visor startup's native <c>QueueSfx1_Max6($09)</c> call.</summary>
-    public bool ConsumeActivationSoundRequest()
-    {
-        bool requested = ActivationSoundRequested;
-        ActivationSoundRequested = false;
-        return requested;
-    }
-
-    /// <summary>Consumes HDMA teardown's native <c>QueueSfx1_Max6($0A)</c> call.</summary>
-    public bool ConsumeDeactivationSoundRequest()
-    {
-        bool requested = DeactivationSoundRequested;
-        DeactivationSoundRequested = false;
-        return requested;
-    }
-
-    /// <summary>
-    /// Ports the admission tests and pose selection in <c>XraySetup</c> at `$91:E16D`.
-    /// The caller represents the already selected/equipped HUD item; item ownership is
-    /// checked by the HUD selector one layer above this native routine.
-    /// </summary>
-    public bool TryBegin(SamusState samus, SamusMovementType previousMovementType, XrayBeginConditions conditions, XrayActivation activation = XrayActivation.Immediate)
+    /// <param name="samus">Samus.</param>
+    /// <param name="previousMovementType">The movement type of her previous update.</param>
+    /// <param name="conditions">What else the setup reads of the update.</param>
+    /// <param name="activationPose">
+    /// The pose the admitted setup installs as it activates, which the frame's pose update commits; null when the setup
+    /// refuses, or when it ends a stranded beam at once.
+    /// </param>
+    public bool TryBegin(SamusState samus, SamusMovementType previousMovementType, XrayBeginConditions conditions,
+        out SamusPoseId? activationPose)
     {
         Ensure.NotNull(samus);
+        activationPose = null;
 
         bool cancellingDirectGMode = IsReserveMode;
-        if ((IsActive && !cancellingDirectGMode) || PendingActivationPose is not null)
+        if (IsActive && !cancellingDirectGMode)
             return false;
 
-        // `$91:E173-$E189` contains a very specific five-bomb/cooldown/divisor rejection.
-        // Preserve the three-way conjunction; rejecting every nonzero cooldown would erase
-        // a retail quirk, while ignoring it would permit the exact forbidden state.
-        if (conditions.ProjectileCooldownTimer.RawValue == 7 && conditions.BombCounter == 5 && samus.XSpeedDivisor == 2)
+        if (XrayRefusedAsDrained.Refuses(conditions.ProjectileCooldownTimer, conditions.BombCounter, samus.SlowdownLevel))
             return false;
 
-        // Landing art `$A4-$A7/$E0-$E7` is explicitly excluded even though its movement
-        // type is otherwise standing. The range comparisons are unsigned 16-bit compares.
-        if (samus.Pose is >= SamusPoseId.NormalLandingRightPose and
-            <= SamusPoseId.SpinLandingLeftPose or
-            >= SamusPoseId.LandingAimUpRightPose and <= SamusPoseId.FiringLandingLeftPose)
+        // Landing art (the normal and spin landings and the aimed and firing landings) is explicitly
+        // excluded even though its movement type is otherwise standing.
+        if (SamusPoseMetadata.IsLandingPose(samus.Pose))
             return false;
 
-        if (conditions.GameState != SuperMetroid.Core.Progression.SuperMetroidGameState.MainGameplay || conditions.PowerBombExplosionActive ||
-            samus.Kinematics.YSpeed.Whole != 0 || samus.Kinematics.YSpeed.Fraction != 0)
+        if (conditions.GameState != SuperMetroidGameState.MainGameplay || conditions.PowerBombExplosionActive ||
+            samus.Kinematics.VerticalVelocity.IsMoving)
         {
             return false;
         }
@@ -187,34 +175,27 @@ public sealed class SamusXrayState
             ? facingLeft ? SamusPoseId.XrayingCrouchingLeftPose : SamusPoseId.XrayingCrouchingRightPose
             : facingLeft ? SamusPoseId.XrayingStandingLeftPose : SamusPoseId.XrayingStandingRightPose;
 
-        // A second X-Ray setup under direct G-Mode makes the stranded phase-five object
-        // observe a nonzero freeze word. Its `$88:8A08 -> $91:E2AD` cleanup immediately
-        // restores the four subsystem-enable words. Represent the two native HDMA objects
-        // at their shared observable boundary instead of inventing gate-specific state.
+        // A second X-Ray setup under direct G-Mode makes the stranded finishing beam find time frozen, and its last step
+        // at once restores the four suspended subsystems: on this update time freezes and the beam finishes together.
         if (cancellingDirectGMode)
         {
-            TimeIsFrozen = true;
+            Mode = XrayScopeMode.BeamFreezesTime;
             Finish(samus);
             return true;
         }
-        if (activation == XrayActivation.Deferred)
-        {
-            BeginAdmittedBeam(facingLeft);
-            PendingActivationPose = targetPose;
-            return true;
-        }
         BeginAdmittedBeam(facingLeft);
-        InstallSamusControl(samus, targetPose);
+        activationPose = targetPose;
         return true;
     }
 
-    /// <summary>Commits the setup after movement/animation; higher-priority poses can supersede it.</summary>
-    public bool CommitPendingActivation(SamusState samus, bool superseded)
+    /// <summary>
+    /// Commits the setup's <paramref name="activationPose"/> after movement and animation; a higher-priority pose
+    /// supersedes it.
+    /// </summary>
+    public bool CommitActivation(SamusState samus, SamusPoseId activationPose, bool superseded)
     {
-        if (PendingActivationPose is not { } targetPose) return false;
-        PendingActivationPose = null;
         if (superseded) return false;
-        InstallSamusControl(samus, targetPose);
+        InstallSamusControl(samus, activationPose);
         return true;
     }
 
@@ -224,125 +205,127 @@ public sealed class SamusXrayState
     /// </summary>
     private void BeginAdmittedBeam(bool facingLeft)
     {
-        // `$91:E217-$E28A` runs inside XraySetup itself, before UpdateSamusPose
-        // arbitrates the special command that installs X-Ray's Samus handlers. If a
-        // same-frame hurt expiry wins that later arbitration, the beam HDMA lifecycle,
-        // frozen-time word, and four subsystem disables still remain live: X-Mode.
-        Angle = facingLeft ? SnesAngle.ThreeQuarterTurn : SnesAngle.QuarterTurn;
-        AngularHalfWidth = SnesSignedSixteenSixteen.Zero;
-        AngularWideningSpeed = SnesSignedSixteenSixteen.Zero;
-        VisorPaletteMode = XrayVisorPaletteMode.Widening;
-        SetupStage = XraySetupStage.FreezeTimeBackupBg2Registers;
+        // The cone setup runs inside the X-ray setup itself, before Samus's pose update
+        // arbitrates X-ray's activation, which gives X-Ray Samus's pose input and movement. If a
+        // same-frame hurt expiry wins that later arbitration, the beam effect's lifecycle,
+        // frozen-time flag, and four subsystem disables still remain live: X-Mode.
+        Angle = facingLeft ? RotationAngle.ThreeQuarterTurn : RotationAngle.QuarterTurn;
+        AngularHalfWidth = RotationAngle.Zero;
+        AngularWideningSpeed = RotationAngle.Zero;
+        VisorShadeMode = XrayVisorShadeMode.Widening;
+        WarmUp = XrayWarmUp.Started;
         BeamPhase = XrayBeamPhase.NoBeam;
-        TimeIsFrozen = true;
+        Closing = XrayClosing.Over;
         SuspendedSubsystems = XraySuspendedSubsystems.All;
-        IsActive = true;
-        OwnsSamusControl = false;
-        ActivationSoundRequested = false;
-        DeactivationSoundRequested = false;
+        Mode = XrayScopeMode.BeamFreezesTime;
     }
 
     /// <summary>
-    /// Installs the X-Ray pose and animation, replaces competing movement and palette owners,
+    /// Gives Samus the X-Ray pose and animation, replaces competing movement and colouring owners,
     /// and requests the visor activation sound.
     /// </summary>
     private void InstallSamusControl(SamusState samus, SamusPoseId targetPose)
     {
         samus.Pose = targetPose;
         SamusPoseMetadata.RefreshCollisionRadii(samus);
-        SamusPresentation.InitializeAnimation(samus, initialFrame: 0);
+        SamusPresentation.InitializeAnimation(samus);
 
-        // Special prospective-pose command five immediately overrides the freshly selected
-        // delay with frame two/timer `$3F`, installs the dedicated handler pair, starts the
-        // visor palette, clears beam-flare state, and queues activation sound nine.
-        SamusPresentation.SetAnimationFrameFromSpecialHandler(samus, frame: 2, timer: 63);
-        SpecialPaletteKind = SamusSpecialPaletteType.Xray;
-        samus.Shinespark.RelinquishPaletteToXray();
-        samus.Shinespark.RelinquishMovementHandler();
-        // `$91:EEA6` installs both X-Ray handler pointers, so an interrupted Flash's RTS
-        // pose-input pointer is gone as well as its movement pointer. Keeping the host lock
+        // X-ray's activation pose immediately overrides the freshly selected
+        // delay with its level aim and the activation's hold, takes her pose input and movement, starts the
+        // visor shade, clears beam-flare state, and plays the X-ray's starting sound.
+        SamusPresentation.SetAnimationFrameFromMovementOwner(samus, SamusAnimationFrames.XrayActivation, timer: XrayScopeDefinitions.Holds.Activation);
+        _colouring.Take(SamusSpecialColouringKind.Xray);
+        samus.Shinespark.RelinquishColoursToXray();
+        // X-ray's activation takes both Samus's pose input and her movement, so an interrupted Flash's
+        // lock on her pose input is gone as well as its hold on her movement. Keeping the Crystal Flash input lock
         // would make Samus immobile again when X-Ray teardown restores ordinary input.
+        SamusMovementHandOver.To(samus, SamusMovementOwner.Xray);
         samus.InputSnapshot.CrystalFlashPoseInputLocked = false;
-        // The same routine replaces the shared movement/palette handlers and clears
-        // `$0A68` even when an interrupted Flash, not a normal charge, owns it.
-        samus.CrystalFlash.RelinquishMovementHandler();
-        samus.CrystalFlash.RelinquishPaletteHandler();
-        SpecialPaletteFrame = 0;
-        CommonPaletteTimer = NativeCountdown.Start(1);
-        ActivationSoundRequested = true;
-        OwnsSamusControl = true;
+        // The same step takes over Samus's suit colouring and clears
+        // the special colouring timer even when an interrupted Flash, not a normal charge, owns it.
+        samus.CrystalFlash.RelinquishSuitColouring();
+        SamusGlowPlay.Restart(Visor, SamusGlowSegment.Of(SamusGlow.XrayVisorWidening));
+        samus.AudioRequests.QueueSound(SamusSound.XrayStart, SoundRequestPriority.Normal);
+        Mode = Mode switch
+        {
+            XrayScopeMode.BeamFreezesTime or XrayScopeMode.HoldsSamus => XrayScopeMode.HoldsSamus,
+            XrayScopeMode.ReserveMode or XrayScopeMode.HoldsSamusTimeRunning => XrayScopeMode.HoldsSamusTimeRunning,
+            XrayScopeMode.Off => throw new InvalidOperationException("X-ray takes Samus while its scope is live, not while it is off."),
+            _ => throw new InvalidOperationException($"Undefined {nameof(XrayScopeMode)} {Mode}."),
+        };
     }
 
     /// <summary>
-    /// Models Samus command <c>$1B</c> replacing the X-Ray handler pair when automatic
-    /// Reserve recovery begins. The independent HDMA object and shared freeze word remain.
+    /// Automatic reserve recovery takes Samus's pose input and movement from X-Ray; the cone and the frozen time stay.
     /// </summary>
-    internal void RelinquishSamusControlForReserveRecovery()
+    internal void RelinquishSamusControlForReserveRecovery() => Mode = Mode switch
     {
-        if (IsActive)
-            OwnsSamusControl = false;
-    }
+        XrayScopeMode.HoldsSamus => XrayScopeMode.BeamFreezesTime,
+        XrayScopeMode.HoldsSamusTimeRunning => XrayScopeMode.ReserveMode,
+        XrayScopeMode.Off or XrayScopeMode.BeamFreezesTime or XrayScopeMode.ReserveMode => Mode,
+        _ => throw new InvalidOperationException($"Undefined {nameof(XrayScopeMode)} {Mode}."),
+    };
 
     /// <summary>
-    /// Models <c>$82:DB77</c> setting the shared <c>$0A78</c> freeze word when automatic
-    /// Reserve recovery begins. A stranded phase-five X-Ray object from Reserve Mode sees
-    /// this second trigger and can execute its forced-stand cleanup on the following frame.
+    /// Automatic reserve recovery freezes time, which lets a stranded finishing X-Ray beam from Reserve Mode finish its
+    /// forced stand on the next update.
     /// </summary>
-    internal void FreezeSharedTimeForReserveRecovery()
+    internal void FreezeSharedTimeForReserveRecovery() => Mode = Mode switch
     {
-        if (IsActive)
-            TimeIsFrozen = true;
-    }
+        XrayScopeMode.ReserveMode => XrayScopeMode.BeamFreezesTime,
+        XrayScopeMode.HoldsSamusTimeRunning => XrayScopeMode.HoldsSamus,
+        XrayScopeMode.Off or XrayScopeMode.BeamFreezesTime or XrayScopeMode.HoldsSamus => Mode,
+        _ => throw new InvalidOperationException($"Undefined {nameof(XrayScopeMode)} {Mode}."),
+    };
 
     /// <summary>
-    /// Models state <c>$1B</c> clearing shared WRAM <c>$0A78</c> before restoring ordinary
-    /// Samus handlers. X-Ray phase five observes zero and therefore leaves its HDMA object
-    /// installed, producing Reserve Mode/greyout rather than normal X-Ray teardown.
+    /// Reserve recovery lets time run again before returning Samus's pose input and movement to her pose; a finishing
+    /// X-Ray beam then finds time running and leaves its cone in place, so Reserve Mode greys the screen rather than
+    /// X-Ray ending.
     /// </summary>
-    internal void ClearSharedFreezeForReserveMode()
+    internal void ClearSharedFreezeForReserveMode() => Mode = Mode switch
     {
-        if (IsActive)
-            TimeIsFrozen = false;
-    }
+        XrayScopeMode.BeamFreezesTime => XrayScopeMode.ReserveMode,
+        XrayScopeMode.HoldsSamus => XrayScopeMode.HoldsSamusTimeRunning,
+        XrayScopeMode.Off or XrayScopeMode.ReserveMode or XrayScopeMode.HoldsSamusTimeRunning => Mode,
+        _ => throw new InvalidOperationException($"Undefined {nameof(XrayScopeMode)} {Mode}."),
+    };
 
     /// <summary>
-    /// Models the door-transition cleanup which removes direct G-Mode's stranded X-Ray
-    /// HDMA object without restoring any of the four independent subsystem-enable words.
+    /// A door transition removes direct G-Mode's stranded X-Ray cone without restoring any of the four suspended
+    /// subsystems.
     /// </summary>
     internal void TransitionDirectGModeToIndirect()
     {
         if (!IsReserveMode)
             return;
 
-        IsActive = false;
-        OwnsSamusControl = false;
-        SetupStage = XraySetupStage.Complete;
+        Mode = XrayScopeMode.Off;
+        WarmUp = XrayWarmUp.Over;
         BeamPhase = XrayBeamPhase.NoBeam;
-        Angle = SnesAngle.Zero;
-        AngularHalfWidth = SnesSignedSixteenSixteen.Zero;
-        AngularWideningSpeed = SnesSignedSixteenSixteen.Zero;
-        VisorPaletteMode = XrayVisorPaletteMode.Widening;
-        SpecialPaletteKind = SamusSpecialPaletteType.None;
-        SpecialPaletteFrame = 0;
-        CommonPaletteTimer = NativeCountdown.Start(0);
+        Closing = XrayClosing.Over;
+        Angle = RotationAngle.Zero;
+        AngularHalfWidth = RotationAngle.Zero;
+        AngularWideningSpeed = RotationAngle.Zero;
+        VisorShadeMode = XrayVisorShadeMode.Widening;
+        _colouring.Release(SamusSpecialColouringKind.Xray);
+        SamusGlowPlay.Restart(Visor, SamusGlowSegment.Of(SamusGlow.XrayVisorWidening));
     }
 
-    /// <summary>Another special-palette handler replaces shared WRAM <c>$0A68/$0ACE/$0AD0</c>.</summary>
-    internal void RelinquishPaletteHandler()
+    /// <summary>Another special suit colouring takes over from X-ray's.</summary>
+    internal void RelinquishSuitColouring()
     {
-        SpecialPaletteKind = SamusSpecialPaletteType.None;
-        SpecialPaletteFrame = 0;
-        CommonPaletteTimer = NativeCountdown.Start(0);
-        VisorPaletteMode = XrayVisorPaletteMode.Widening;
+        SamusGlowPlay.Restart(Visor, SamusGlowSegment.Of(SamusGlow.XrayVisorWidening));
+        VisorShadeMode = XrayVisorShadeMode.Widening;
     }
 
     /// <summary>
-    /// Executes <c>XraySamusPoseInputHandler</c> at `$91:FCAF`, including the exact
-    /// standing/crouching turn bodies and the frame-two/timer-one completion gate.
+    /// Runs X-ray's own pose input, including the exact standing and crouching turns and their completion on the
+    /// update the turn's last frame has one update left to show.
     /// </summary>
-    public XrayPoseInputResult HandlePoseInput(
+    public void HandlePoseInput(
         SamusState samus,
-        SnesButton controllerInput)
+        GameplayAction controllerInput)
     {
         Ensure.NotNull(samus);
         EnsureActive();
@@ -351,28 +334,27 @@ public sealed class SamusXrayState
         if (movementType != SamusMovementType.TurningOnGround)
         {
             bool facingLeft = SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Left);
-            SnesButton turnBinding = facingLeft
-                ? SnesButton.Right
-                : SnesButton.Left;
-            if ((controllerInput & turnBinding) == 0)
-                return default;
+            GameplayAction turnBinding = facingLeft
+                ? GameplayAction.Right
+                : GameplayAction.Left;
+            if ((controllerInput & turnBinding) == GameplayAction.None)
+                return;
 
-            // Mirroring through `$0100 - angle` turns right-space `$00-$7F` into its exact
-            // left-space counterpart and vice versa. This happens before selecting turn art.
-            Angle = SnesAngle.NormalizeRaw(-Angle.RawValue);
+            // The turn mirrors the aim across the vertical, before the turn's picture is chosen.
+            Angle = RotationAngle.Zero - Angle;
             bool crouching = movementType == SamusMovementType.Crouching;
             SamusPoseId targetPose = facingLeft
                 ? crouching ? SamusPoseId.TurningLeftToRightCrouchingPose : SamusPoseId.TurningLeftToRightPose
                 : crouching ? SamusPoseId.TurningRightToLeftCrouchingPose : SamusPoseId.TurningRightToLeftPose;
             ApplyXrayPoseChange(samus, targetPose);
-            return new XrayPoseInputResult();
+            return;
         }
 
-        // Native waits until the final visible turning frame has exactly one tick left.
-        // Its beta movement handler is RTS for type `$0E`, so generic animation owns this
+        // The game waits until the final visible turning frame has exactly one tick left.
+        // Its movement does nothing for a grounded turn, so generic animation owns this
         // countdown without X-ray's usual per-frame timer reset.
-        if (samus.AnimationFrame != 2 || samus.AnimationFrameTimer.RawValue != 1)
-            return default;
+        if (!samus.AnimationIsAt(SamusAnimationFrames.TurnEnd) || !samus.AnimationFrameTimer.IsAt(1))
+            return;
 
         bool nowFacingLeft = SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Left);
         SamusPoseId completedPose = nowFacingLeft
@@ -383,81 +365,72 @@ public sealed class SamusXrayState
                 ? SamusPoseId.XrayingStandingRightPose
                 : SamusPoseId.XrayingCrouchingRightPose;
         ApplyXrayPoseChange(samus, completedPose);
-        return new XrayPoseInputResult();
     }
 
     /// <summary>
-    /// Executes <c>SamusMovementHandler_Xray</c> at `$90:E94F`: turning is an RTS, while
-    /// stable X-ray poses force timer fifteen and one of five angle-selected art frames.
+    /// Executes the X-ray scope's movement: turning does nothing, while
+    /// stable X-ray poses force the aim's hold and one of the five aims the angle selects.
     /// </summary>
-    public ushort? StepMovement(SamusState samus)
+    internal void StepMovement(SamusState samus)
     {
         Ensure.NotNull(samus);
         EnsureActive();
 
         if (SamusPoseMetadata.ReadMovementType(samus) == SamusMovementType.TurningOnGround)
-            return null;
+            return;
 
-        bool facingLeft = SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Left);
-        ushort frame = facingLeft
-            ? Angle.TableIndex < SamusXrayRomData.AnimationAngles.LeftFrameFour ? (ushort)4 :
-              Angle.TableIndex < SamusXrayRomData.AnimationAngles.LeftFrameThree ? (ushort)3 :
-              Angle.TableIndex < SamusXrayRomData.AnimationAngles.LeftFrameTwo ? (ushort)2 :
-              Angle.TableIndex < SamusXrayRomData.AnimationAngles.LeftFrameOne ? (ushort)1 : (ushort)0
-            : Angle.TableIndex < SamusXrayRomData.AnimationAngles.RightFrameOne ? (ushort)0 :
-              Angle.TableIndex < SamusXrayRomData.AnimationAngles.RightFrameTwo ? (ushort)1 :
-              Angle.TableIndex < SamusXrayRomData.AnimationAngles.RightFrameThree ? (ushort)2 :
-              Angle.TableIndex < SamusXrayRomData.AnimationAngles.RightFrameFour ? (ushort)3 : (ushort)4;
-        SamusPresentation.SetAnimationFrameFromSpecialHandler(samus, frame, timer: 15);
-        return frame;
+        // Any pose not facing left aims as a right-facing scope does.
+        SamusFacingDirection facing = SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Left) ? SamusFacingDirection.Left : SamusFacingDirection.Right;
+        SamusAnimationFrame aim = XrayScopeDefinitions.AimBands[facing].AimAt(Angle);
+        SamusPresentation.SetAnimationFrameFromMovementOwner(samus, aim, timer: XrayScopeDefinitions.Holds.Aim);
     }
 
     /// <summary>
-    /// Advances one bank-$88 HDMA-object call. The setup-stage count represents the eight
-    /// real cartridge functions. Actual BG2 copies remain intentionally outside this movement
-    /// state; the renderer consumes its angle/width only after setup has completed.
+    /// Advances the cone effect by one update: an update of the beam's warm-up, until that is over, and then the beam's own
+    /// step. The reveal itself remains outside this movement state; the display reads the beam's angle and width only
+    /// once the warm-up is over.
     /// </summary>
     public XrayBeamStepResult StepBeam(
         SamusState samus,
-        SnesButton controllerInput,
-        SnesButton dashBinding = SnesButton.B)
+        GameplayAction controllerInput)
     {
         Ensure.NotNull(samus);
         EnsureActive();
 
         XrayBeamPhase phaseAtStart = BeamPhase;
 
-        if (SetupStage != XraySetupStage.Complete)
+        if (!WarmUp.IsOver)
         {
-            // The eight calls execute in order. After the eighth the instruction list
-            // installs `$88:86EF`; beam state zero itself first runs on the following call.
-            SetupStage = SetupStage.Advance();
+            // The warm-up's last update hands over to the beam's own step, whose no-beam phase first runs on the
+            // following update.
+            WarmUp = WarmUp.Spend();
             return SnapshotBeamStep(phaseAtStart, completed: false);
         }
 
-        bool holdingDash = (controllerInput & dashBinding) != 0;
+        bool holdingDash = (controllerInput & GameplayAction.Dash) != GameplayAction.None;
         switch (BeamPhase)
         {
             case XrayBeamPhase.NoBeam:
-                BeamPhase = holdingDash ? XrayBeamPhase.Widening : XrayBeamPhase.RestoreFirstHalf;
+                if (holdingDash)
+                    BeamPhase = XrayBeamPhase.Widening;
+                else
+                    StartClosing();
                 break;
 
             case XrayBeamPhase.Widening:
                 if (!holdingDash)
                 {
-                    BeamPhase = XrayBeamPhase.RestoreFirstHalf;
+                    StartClosing();
                     break;
                 }
 
-                // The 16.16 adds reproduce the cartridge's carry propagation exactly: the widening
-                // speed gains the fixed fractional step per call, and both speed and width can
-                // carry into their whole parts before the ten-unit clamp.
-                AngularWideningSpeed += SnesSignedSixteenSixteen.FromRaw(
-                    checked((int)SamusXrayRomData.Window.WideningStep));
+                // The widening speed grows each update, and the width grows by it until it passes the widest
+                // half-width, where it is clamped.
+                AngularWideningSpeed += XrayScopeDefinitions.Cone.WideningStep;
                 AngularHalfWidth += AngularWideningSpeed;
-                if (AngularHalfWidth.WholePixels >= 11)
+                if (AngularHalfWidth.WholeStep > XrayScopeDefinitions.Cone.WidestHalfWidth)
                 {
-                    AngularHalfWidth = SnesSignedSixteenSixteen.FromParts(10, 0);
+                    AngularHalfWidth = XrayScopeDefinitions.Cone.WidestHalfWidth;
                     BeamPhase = XrayBeamPhase.Full;
                 }
                 break;
@@ -465,31 +438,28 @@ public sealed class SamusXrayState
             case XrayBeamPhase.Full:
                 if (!holdingDash)
                 {
-                    BeamPhase = XrayBeamPhase.RestoreFirstHalf;
+                    StartClosing();
                     break;
                 }
 
-                // `$88:87C8` gives Up priority when opposite directions are both held.
-                if ((controllerInput & SnesButton.Up) != 0)
-                    MoveAngleUp();
-                else if ((controllerInput & SnesButton.Down) != 0)
-                    MoveAngleDown();
+                // Aiming gives Up priority when opposite directions are both held, turning the beam one angle unit
+                // while keeping its edge within the facing-dependent limit.
+                if ((controllerInput & GameplayAction.Up) != GameplayAction.None)
+                    Angle = AimedUp(Angle, AngularWidth);
+                else if ((controllerInput & GameplayAction.Down) != GameplayAction.None)
+                    Angle = AimedDown(Angle, AngularWidth);
                 break;
 
-            case XrayBeamPhase.RestoreFirstHalf:
-                // Native states three/four would wait while the seven-byte VRAM queue lacks room; the managed queue
-                // always has room for these BG2 transfers, so each restore half completes in one call.
-                BeamPhase = XrayBeamPhase.RestoreSecondHalf;
-                break;
-
-            case XrayBeamPhase.RestoreSecondHalf:
-                BeamPhase = XrayBeamPhase.Finish;
+            case XrayBeamPhase.Closing:
+                // Each closing update keeps time frozen and Samus held; the update after the last releases her.
+                Closing = Closing.Spend();
+                if (Closing.IsOver)
+                    BeamPhase = XrayBeamPhase.Finish;
                 break;
 
             case XrayBeamPhase.Finish:
-                // `$88:8A08` performs every cleanup write only while the shared freeze
-                // word is nonzero. Automatic Reserve completion clears that word first;
-                // phase five then remains installed forever and produces greyout mode.
+                // The beam's last step ends the scope only while time is frozen. Automatic Reserve completion lets time
+                // run first, so the finishing beam then stays forever and the screen greys out.
                 if (TimeIsFrozen)
                     Finish(samus);
                 break;
@@ -503,244 +473,194 @@ public sealed class SamusXrayState
             completed: !IsActive);
     }
 
-    /// <summary>Runs `$91:DCB4-$DD30` and writes only visor color four until restoration.</summary>
-    public bool UpdatePalette(
-        IPaletteColors cgram,
-        SuperMetroid.Core.Progression.SamusEquipmentFlags equippedItems,
-        SamusSuitColorCatalog? suitColors = null)
+    /// <summary>Runs the X-ray visor's colouring, which changes only the visor's shade until restoration.</summary>
+    public bool UpdateColouring(
+        SamusColours colours,
+        SamusEquipmentFlags equippedItems)
     {
-        Ensure.NotNull(cgram);
+        Ensure.NotNull(colours);
 
-        if (VisorPaletteMode == XrayVisorPaletteMode.RestoreSuitPalette)
+        if (VisorShadeMode == XrayVisorShadeMode.TornDown)
         {
-            // Carry clear from the native handler asks the outer dispatcher to load the
-            // complete normal suit palette, then clears every X-ray palette word.
-            SamusNormalSuitPalette.Load(cgram, equippedItems, suitColors);
-            SpecialPaletteKind = SamusSpecialPaletteType.None;
-            SpecialPaletteFrame = 0;
-            CommonPaletteTimer = NativeCountdown.Start(0);
-            VisorPaletteMode = XrayVisorPaletteMode.Widening;
+            // The first colouring update after X-ray ends shows Samus's complete normal suit shade again and clears
+            // every X-ray shade value; the visor's glow restarts at its widening for the next X-ray.
+            SamusSuitShade.Show(colours, equippedItems);
+            _colouring.Release(SamusSpecialColouringKind.Xray);
+            SamusGlowPlay.Restart(Visor, SamusGlowSegment.Of(SamusGlow.XrayVisorWidening));
+            VisorShadeMode = XrayVisorShadeMode.Widening;
             return true;
         }
 
-        if (SpecialPaletteKind != SamusSpecialPaletteType.Xray)
+        if (!_colouring.Holds(SamusSpecialColouringKind.Xray))
             return false;
 
-        if (VisorPaletteMode == XrayVisorPaletteMode.Widening && (ushort)BeamPhase >= (ushort)XrayBeamPhase.Full)
+        if (VisorShadeMode == XrayVisorShadeMode.Widening && BeamPhase is not (XrayBeamPhase.NoBeam or XrayBeamPhase.Widening))
         {
-            // `$91:DCEA` enters the full-beam three-color loop at byte offset six.
-            SpecialPaletteFrame = SamusXrayRomData.Palette.FullCycleFirstWordOffset;
-            CommonPaletteTimer = NativeCountdown.Start(1);
-            VisorPaletteMode = XrayVisorPaletteMode.FullBeam;
+            // The visor enters the steady cycle, whose first shade shows on this update.
+            SamusGlowPlay.Restart(Visor, SamusGlowSegment.Of(SamusGlow.VisorCycle));
+            VisorShadeMode = XrayVisorShadeMode.FullBeam;
         }
 
-        NativeWordCounterStep timer = CommonPaletteTimer.Decrement();
-        CommonPaletteTimer = timer.Remaining;
-        if (!timer.IsZero && timer.IsNonNegative)
+        if (Visor.StepToNewFrame() is not { } shade)
             return false;
-
-        CommonPaletteTimer = NativeCountdown.Start(SamusXrayRomData.Palette.FrameDelay);
-        // Keep the cartridge read for non-catalog offsets reachable through externally
-        // edited debugger state; ordinary widening/cycling uses installed artwork.
-        if (PresentationColors is null ||
-            !PresentationColors.TryResolveByteOffset(SpecialPaletteFrame, out Bgr555 visorColor))
-            throw new InvalidDataException(
-                $"X-ray visor offset {SpecialPaletteFrame} has no installed color.");
-        new SamusPalettes(cgram).Visor.Write(0, visorColor);
-
-        if (VisorPaletteMode == XrayVisorPaletteMode.Widening)
-        {
-            // Widening uses offsets 0,2,4 and then pins four until state two is observed.
-            if (SpecialPaletteFrame < SamusXrayRomData.Palette.WideningFinalWordOffset)
-                SpecialPaletteFrame += sizeof(ushort);
-        }
-        else
-        {
-            // Full beam cycles offsets 6,8,10,6... with the comparison after increment.
-            int next = SpecialPaletteFrame + sizeof(ushort);
-            SpecialPaletteFrame = next < SamusXrayRomData.Palette.FullCycleEndWordOffset
-                ? next
-                : SamusXrayRomData.Palette.FullCycleFirstWordOffset;
-        }
-
+        colours.ShowVisor(shade);
         return true;
     }
 
-    /// <summary>Rotates the beam upward one angle unit while keeping its edge within the facing-dependent limit.</summary>
-    private void MoveAngleUp()
+    /// <summary>
+    /// The beam's centre after one update of aiming up from <paramref name="center"/> with edges
+    /// <paramref name="halfWidth"/> steps either side. Facing right (a centre before the half turn), up turns back
+    /// toward the angle zero, which the earlier edge may not cross; facing left, up turns on toward the full turn,
+    /// which the later edge may not cross.
+    /// </summary>
+    /// <param name="center">The beam's centre.</param>
+    /// <param name="halfWidth">The whole steps from the centre to each edge.</param>
+    private static RotationAngle AimedUp(RotationAngle center, TrigonometryAngle halfWidth) => center < RotationAngle.HalfTurn
+        ? TurnedBackToEarlierEdgeLimit(center, halfWidth, RotationAngle.Zero)
+        : TurnedOnToLaterEdgeLimit(center, halfWidth, RotationAngle.Zero);
+
+    /// <summary>
+    /// The beam's centre after one update of aiming down from <paramref name="center"/> with edges
+    /// <paramref name="halfWidth"/> steps either side. Facing right, down turns on toward straight down, which the
+    /// later edge may not cross; facing left, down turns back toward straight down, which the earlier edge may not cross.
+    /// </summary>
+    /// <param name="center">The beam's centre.</param>
+    /// <param name="halfWidth">The whole steps from the centre to each edge.</param>
+    private static RotationAngle AimedDown(RotationAngle center, TrigonometryAngle halfWidth) => center < RotationAngle.HalfTurn
+        ? TurnedOnToLaterEdgeLimit(center, halfWidth, RotationAngle.HalfTurn)
+        : TurnedBackToEarlierEdgeLimit(center, halfWidth, RotationAngle.HalfTurn);
+
+    /// <summary>
+    /// Turns <paramref name="center"/> back one step unless its earlier edge already rests on <paramref name="limit"/>;
+    /// an edge that lies, or would lie, beyond the limit is clamped exactly onto it.
+    /// </summary>
+    private static RotationAngle TurnedBackToEarlierEdgeLimit(RotationAngle center, TrigonometryAngle halfWidth, RotationAngle limit)
     {
-        if (Angle.RawValue < SnesAngle.HalfTurn.RawValue)
-        {
-            // Right-facing upper limit is `angle - width >= 0`. Equality returns without
-            // movement; crossing clamps the center to exactly the current half-width.
-            int candidate = Angle.TableIndex - AngularWidth;
-            if (candidate == 0)
-                return;
-            if (candidate < 0)
-            {
-                Angle = SnesAngle.FromTableIndex(checked((byte)AngularWidth));
-                return;
-            }
+        int edge = EarlierEdgeStepsFrom(center, halfWidth, limit);
+        if (edge == 0)
+            return center;
+        if (edge < 0)
+            return limit + halfWidth.ToAngle();
 
-            Angle = Angle.AddTableUnits(-1);
-            if (Angle.TableIndex - AngularWidth < 0)
-                Angle = SnesAngle.FromTableIndex(checked((byte)AngularWidth));
-            return;
-        }
-
-        // Left-facing up rotates toward `$100`; clamp the upper beam edge at exactly 256.
-        int leftEdge = Angle.TableIndex + AngularWidth;
-        if (leftEdge == SnesAngle.TableUnitsPerTurn)
-            return;
-        if (leftEdge > SnesAngle.TableUnitsPerTurn)
-        {
-            Angle = SnesAngle.NormalizeTableIndex(SnesAngle.TableUnitsPerTurn - AngularWidth);
-            return;
-        }
-
-        Angle = Angle.AddTableUnits(1);
-        if (Angle.TableIndex + AngularWidth > SnesAngle.TableUnitsPerTurn)
-            Angle = SnesAngle.NormalizeTableIndex(SnesAngle.TableUnitsPerTurn - AngularWidth);
+        RotationAngle turned = center.TurnedBySteps(-1);
+        return EarlierEdgeStepsFrom(turned, halfWidth, limit) < 0 ? limit + halfWidth.ToAngle() : turned;
     }
 
-    /// <summary>Rotates the beam downward one angle unit while keeping its edge on the correct side of $80.</summary>
-    private void MoveAngleDown()
+    /// <summary>
+    /// Turns <paramref name="center"/> on one step unless its later edge already rests on <paramref name="limit"/>; an
+    /// edge that lies, or would lie, beyond the limit is clamped exactly onto it.
+    /// </summary>
+    private static RotationAngle TurnedOnToLaterEdgeLimit(RotationAngle center, TrigonometryAngle halfWidth, RotationAngle limit)
     {
-        if (Angle.RawValue < SnesAngle.HalfTurn.RawValue)
-        {
-            // Right-facing down rotates toward `$80`; keep the lower edge at or below it.
-            int lowerEdge = Angle.TableIndex + AngularWidth;
-            if (lowerEdge == SnesAngle.HalfTurn.TableIndex)
-                return;
-            if (lowerEdge > SnesAngle.HalfTurn.TableIndex)
-            {
-                Angle = SnesAngle.NormalizeTableIndex(
-                    SnesAngle.HalfTurn.TableIndex - AngularWidth);
-                return;
-            }
+        int edge = LaterEdgeStepsFrom(center, halfWidth, limit);
+        if (edge == 0)
+            return center;
+        if (edge > 0)
+            return limit - halfWidth.ToAngle();
 
-            Angle = Angle.AddTableUnits(1);
-            if (Angle.TableIndex + AngularWidth > SnesAngle.HalfTurn.TableIndex)
-                Angle = SnesAngle.NormalizeTableIndex(
-                    SnesAngle.HalfTurn.TableIndex - AngularWidth);
-            return;
-        }
-
-        // Left-facing down rotates toward `$80` from above and clamps its upper edge.
-        int upperEdge = Angle.TableIndex - AngularWidth;
-        if (upperEdge == SnesAngle.HalfTurn.TableIndex)
-            return;
-        if (upperEdge < SnesAngle.HalfTurn.TableIndex)
-        {
-            Angle = SnesAngle.NormalizeTableIndex(
-                SnesAngle.HalfTurn.TableIndex + AngularWidth);
-            return;
-        }
-
-        Angle = Angle.AddTableUnits(-1);
-        if (Angle.TableIndex - AngularWidth < SnesAngle.HalfTurn.TableIndex)
-            Angle = SnesAngle.NormalizeTableIndex(
-                SnesAngle.HalfTurn.TableIndex + AngularWidth);
+        RotationAngle turned = center.TurnedBySteps(1);
+        return LaterEdgeStepsFrom(turned, halfWidth, limit) > 0 ? limit - halfWidth.ToAngle() : turned;
     }
 
-    /// <summary>Restores Samus' normal pose and handlers, subsystem enables, palette request, and beam state.</summary>
+    /// <summary>
+    /// How far the edge <paramref name="halfWidth"/> steps earlier in the turn than <paramref name="center"/> lies on
+    /// from <paramref name="limit"/>, the shorter way round: negative once it has crossed back over the limit. The centre
+    /// stays on the limit's side of the turn and the half-width is at most the cone's widest, so the edge never lies further than
+    /// that behind the limit.
+    /// </summary>
+    private static int EarlierEdgeStepsFrom(RotationAngle center, TrigonometryAngle halfWidth, RotationAngle limit) =>
+        (center.ToTrigonometryAngle() - halfWidth).StepsFrom(limit.ToTrigonometryAngle());
+
+    /// <summary>
+    /// How far the edge <paramref name="halfWidth"/> steps later in the turn than <paramref name="center"/> lies on from
+    /// <paramref name="limit"/>, the shorter way round: positive once it has crossed over the limit, which it never lies
+    /// further than the cone's widest half-width beyond.
+    /// </summary>
+    private static int LaterEdgeStepsFrom(RotationAngle center, TrigonometryAngle halfWidth, RotationAngle limit) =>
+        (center.ToTrigonometryAngle() + halfWidth).StepsFrom(limit.ToTrigonometryAngle());
+
+    /// <summary>Restores Samus' normal pose and input and movement modes, subsystem enables, suit shade request and beam state, and ends an auto-cancelled selection.</summary>
     private void Finish(SamusState samus)
     {
-        // `$91:E2AD` intentionally classifies turning type `$0E` as standing. Releasing
-        // X-ray during a crouched turn therefore stands Samus up—the documented retail
+        // The X-ray teardown intentionally classifies a grounded turn as standing. Releasing
+        // X-ray during a crouched turn therefore stands Samus up—the game's
         // X-ray stand-up glitch—and the radius difference moves her center upward.
         SamusMovementType movementType = SamusPoseMetadata.ReadMovementType(samus);
         bool crouching = movementType == SamusMovementType.Crouching;
         bool facingLeft = SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Left);
-        ushort oldRadius = samus.Kinematics.Radius.Y;
+        int oldRadius = samus.Kinematics.Radius.Y;
         SamusPoseId targetPose = crouching
             ? facingLeft ? SamusPoseId.CrouchingLeftPose : SamusPoseId.CrouchingRightPose
             : facingLeft ? SamusPoseId.FacingLeftNormalPose : SamusPoseId.FacingRightNormalPose;
 
         samus.Pose = targetPose;
         SamusPoseMetadata.RefreshCollisionRadii(samus);
-        SamusPresentation.InitializeAnimation(samus, initialFrame: 0);
+        SamusPresentation.InitializeAnimation(samus);
         int radiusDifference = samus.Kinematics.Radius.Y - oldRadius;
-        // Teardown owns a direct native history shift, including the crouched-
-        // turn stand-up glitch. It does not consume an ordinary input slot.
+        // Teardown owns a direct history shift, including the crouched-
+        // turn stand-up glitch. It does not consume an ordinary input transition.
         samus.CommitPoseHistory();
         if (radiusDifference >= 0)
-            samus.Position -= new Offset16<RoomPixels>(0, unchecked((short)radiusDifference));
+            samus.Position -= new Offset16<RoomPixels>(0, radiusDifference);
 
-        // `$91:E2AD` restores both normal Samus handler pointers. X-Mode can arrange for
-        // an active spark to own the movement word while the old visor HDMA reaches this
-        // teardown; replacing that spark while retaining `$0B3E` is the Blue Suit result.
-        samus.Shinespark.RelinquishMovementHandler();
+        // The teardown returns both Samus's pose input and her movement to her pose. X-Mode can arrange for
+        // an active spark to hold her movement while the old visor effect reaches this
+        // teardown; ending that spark while retaining the spark's colouring timer is the Blue Suit result.
+        SamusMovementHandOver.BackToPose(samus, SamusMovementOwner.Xray);
         samus.InputSnapshot.ShinesparkPoseInputLocked = false;
-        TimeIsFrozen = false;
         SuspendedSubsystems = XraySuspendedSubsystems.None;
-        IsActive = false;
-        OwnsSamusControl = false;
-        SetupStage = XraySetupStage.Complete;
+        Mode = XrayScopeMode.Off;
+        WarmUp = XrayWarmUp.Over;
         BeamPhase = XrayBeamPhase.NoBeam;
-        Angle = SnesAngle.Zero;
-        AngularHalfWidth = SnesSignedSixteenSixteen.Zero;
-        AngularWideningSpeed = SnesSignedSixteenSixteen.Zero;
-        VisorPaletteMode = XrayVisorPaletteMode.RestoreSuitPalette;
-        DeactivationSoundRequested = true;
+        Closing = XrayClosing.Over;
+        Angle = RotationAngle.Zero;
+        AngularHalfWidth = RotationAngle.Zero;
+        AngularWideningSpeed = RotationAngle.Zero;
+        VisorShadeMode = XrayVisorShadeMode.TornDown;
+        samus.AudioRequests.QueueSound(SamusSound.XrayEnd, SoundRequestPriority.Normal);
+        SamusHudSelection.ReturnAutoCancelledItem(samus);
     }
 
-    /// <summary>Commits a frozen X-ray turn pose with refreshed radii, animation, and native history.</summary>
+    /// <summary>Commits a frozen X-ray turn pose with refreshed radii, animation, and history.</summary>
     private static void ApplyXrayPoseChange(
         SamusState samus,
         SamusPoseId targetPose)
     {
         samus.Pose = targetPose;
         SamusPoseMetadata.RefreshCollisionRadii(samus);
-        SamusPresentation.InitializeAnimation(samus, initialFrame: 0);
-        // Both branches of the frozen X-ray input handler publish history after
-        // initializing their pose; ordinary gameplay transition dispatch is bypassed.
+        SamusPresentation.InitializeAnimation(samus);
+        // X-ray's frozen-time pose input, turning or aiming, shifts her pose history after setting up her pose; the
+        // ordinary pose transitions do not run.
         samus.CommitPoseHistory();
     }
 
-    /// <summary>Admits standing-like and crouching movement types to different visor poses.</summary>
-    private static XrayPosture ClassifyAllowedMovement(SamusMovementType movementType) => movementType switch
-    {
-        SamusMovementType.Standing or
-            SamusMovementType.Running or
-            SamusMovementType.RanIntoWall => XrayPosture.Standing,
-        SamusMovementType.Crouching => XrayPosture.Crouching,
-        SamusMovementType.NormalJumping or SamusMovementType.SpinJumping or
-            SamusMovementType.MorphBallGround or SamusMovementType.Falling or
-            SamusMovementType.UnusedGlitchBall or SamusMovementType.MorphBallFalling or
-            SamusMovementType.UnusedGlitchBallAlternate or SamusMovementType.Knockback or
-            SamusMovementType.Unused0B or SamusMovementType.Unused0C or SamusMovementType.Unused0D or
-            SamusMovementType.TurningOnGround or SamusMovementType.PostureTransition or
-            SamusMovementType.Moonwalking or SamusMovementType.SpringBallGround or
-            SamusMovementType.SpringBallInAir or SamusMovementType.SpringBallFalling or
-            SamusMovementType.WallJumping or SamusMovementType.Grappling or
-            SamusMovementType.TurningWhileJumping or SamusMovementType.TurningWhileFalling or
-            SamusMovementType.DamageBoost or SamusMovementType.DraygonHeld or SamusMovementType.Special => XrayPosture.Disallowed,
-        _ => throw new InvalidOperationException($"Undefined SamusMovementType {movementType}."),
-    };
+    /// <summary>
+    /// The visor pose <paramref name="movementType"/> admits (<see cref="SamusMovementTypeDefinitions"/>): standing-like
+    /// and crouching movement types take different visor poses.
+    /// </summary>
+    private static XrayPosture ClassifyAllowedMovement(SamusMovementType movementType) =>
+        SamusMovementTypeDefinitions.Movements.TryGetValue(movementType, out SamusMovementTypeDefinition? definition)
+            ? definition.Xray
+            : throw new InvalidOperationException($"Undefined SamusMovementType {movementType}.");
 
-    /// <summary>Records the starting HDMA phase separately from whether this call removed the object.</summary>
+    /// <summary>Starts the beam's closing on the update its step reads Run released.</summary>
+    private void StartClosing()
+    {
+        BeamPhase = XrayBeamPhase.Closing;
+        Closing = XrayClosing.Started;
+    }
+
+    /// <summary>Records the starting beam phase separately from whether this update removed the effect.</summary>
     private static XrayBeamStepResult SnapshotBeamStep(
         XrayBeamPhase phaseAtStart,
         bool completed) => new(
             phaseAtStart,
             completed);
 
-    /// <summary>Rejects movement or pose input after the X-ray handler has been removed.</summary>
+    /// <summary>Rejects movement or pose input after the X-ray scope has closed.</summary>
     private void EnsureActive()
     {
         if (!IsActive)
-            throw new InvalidOperationException("X-ray has no installed Samus handler.");
-    }
-
-    /// <summary>Posture categories used by visor admission and pose choice.</summary>
-    private enum XrayPosture
-    {
-        /// <summary>Movement type outside the visor's standing and crouching entry paths.</summary>
-        Disallowed,
-        /// <summary>Uses the standing right or left visor pose.</summary>
-        Standing,
-        /// <summary>Uses the crouching right or left visor pose.</summary>
-        Crouching,
+            throw new InvalidOperationException("X-ray is not active, so it neither moves Samus nor reads her pose input.");
     }
 }

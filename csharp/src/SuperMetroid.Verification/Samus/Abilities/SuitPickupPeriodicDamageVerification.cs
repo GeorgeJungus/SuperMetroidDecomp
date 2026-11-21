@@ -1,11 +1,13 @@
+using SuperMetroid.Core.Rooms.RoomObjects;
+using SuperMetroid.Core;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Runtime;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Fx.PaletteFx;
+using SuperMetroid.Core.Fx.ColourEffects;
 using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Samus.Abilities;
 namespace SuperMetroid.Verification.Samus.Abilities;
 
 using SuperMetroid.Verification.Harness;
@@ -28,65 +30,62 @@ internal static class SuitPickupPeriodicDamageVerification
     internal static void VerifySuitPickupPeriodicDamage()
     {
         SuperMetroidRuntime runtime = CreateRetailRuntimeFixture();
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.LandingSite);
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.LandingSite);
         runtime.Room.LoadedCamera.SetPosition(new Position16<RoomPixels>(400, 350));
 
-        SamusState samus = runtime.Player.IntroducedSamus;
+        SamusState samus = runtime.Player.Samus;
         samus.MaxHealth = 299;
         samus.Health = 299;
-        samus.SubunitHealth = 0;
+        PrivateState.Set(samus, "EnergyFraction", PeriodicDamageEnergyFraction.None);
         // `$84:88F3` equips the suit before the message box and the pickup routine.
         samus.EquippedItems = SamusEquipmentFlags.VariaSuit;
-        samus.LiquidPhysics.PeriodicSubDamage = 0;
-        samus.LiquidPhysics.PeriodicDamage = 0;
         runtime.SuitPickup.Begin(samus, runtime.Room.LoadedCamera.PixelPosition, SamusSuitPickupKind.Varia);
 
         // Reference ledger: the same producer calls, consumed once by the $90:E9CE port
         // after the transformation.
-        var reference = new SamusState
+        var reference = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
         {
             MaxHealth = samus.MaxHealth,
             Health = samus.Health,
-            SubunitHealth = samus.SubunitHealth,
             EquippedItems = samus.EquippedItems,
         };
         int pickupFrames = 0;
         while (runtime.SuitPickup.IsActive)
         {
             AssertTrue(pickupFrames < 4096, "the suit transformation finishes");
-            samus.LiquidPhysics.AccumulatePeriodicDamage(PaletteFxHeatData.SubdamagePerFrame, wholeDamage: 0);
-            reference.LiquidPhysics.AccumulatePeriodicDamage(PaletteFxHeatData.SubdamagePerFrame, wholeDamage: 0);
+            samus.PeriodicDamage.Accumulate(ColourEffectHeatData.DamagePerUpdate);
+            reference.PeriodicDamage.Accumulate(ColourEffectHeatData.DamagePerUpdate);
             int healthBefore = samus.Health;
-            int subunitBefore = samus.SubunitHealth;
+            int fractionBefore = samus.EnergyFraction.Parts;
             runtime.StepFrame(0);
             if (!runtime.SuitPickup.IsActive)
                 break;
             pickupFrames++;
             AssertEqual(healthBefore, samus.Health,
                 $"the empty suit beta skips $90:E9CE on pickup frame {pickupFrames}");
-            AssertEqual(subunitBefore, samus.SubunitHealth,
+            AssertEqual(fractionBefore, samus.EnergyFraction.Parts,
                 $"no sub-unit damage lands on pickup frame {pickupFrames}");
-            AssertEqual(reference.LiquidPhysics.PeriodicSubDamage, samus.LiquidPhysics.PeriodicSubDamage,
+            AssertEqual(reference.PeriodicDamage.Pending.Fraction, samus.PeriodicDamage.Pending.Fraction,
                 $"fractional periodic damage stays pending on pickup frame {pickupFrames}");
-            AssertEqual(reference.LiquidPhysics.PeriodicDamage, samus.LiquidPhysics.PeriodicDamage,
+            AssertEqual(reference.PeriodicDamage.Pending.Whole, samus.PeriodicDamage.Pending.Whole,
                 $"whole periodic damage stays pending on pickup frame {pickupFrames}");
         }
 
         AssertTrue(pickupFrames > 0, "the transformation spans gameplay frames");
-        AssertTrue(reference.LiquidPhysics.PeriodicDamage > 0, "the pickup accumulated whole units of damage");
+        AssertTrue(reference.PeriodicDamage.Pending.Whole > 0, "the pickup accumulated whole units of damage");
         // The frame whose HDMA pass restores the normal handlers runs ordinary beta, which
         // applies everything pending at once, halved for the now-equipped Varia Suit.
-        reference.LiquidPhysics.ApplyPeriodicDamage(reference, timeIsFrozen: false);
+        reference.PeriodicDamage.Apply(reference, timeIsFrozen: false);
         AssertTrue(reference.Health < samus.MaxHealth, "the deferred damage costs energy");
         AssertEqual(reference.Health, samus.Health,
             "the first ordinary beta applies all pickup-time damage, halved by Varia");
-        AssertEqual(reference.SubunitHealth, samus.SubunitHealth,
+        AssertEqual(reference.EnergyFraction.Parts, samus.EnergyFraction.Parts,
             "the first ordinary beta applies the halved fractional damage");
-        AssertEqual(0, samus.LiquidPhysics.PeriodicSubDamage, "$90:E9CE clears the fractional word");
-        AssertEqual(0, samus.LiquidPhysics.PeriodicDamage, "$90:E9CE clears the whole word");
+        AssertEqual(0, samus.PeriodicDamage.Pending.Fraction, "$90:E9CE clears the fractional word");
+        AssertEqual(0, samus.PeriodicDamage.Pending.Whole, "$90:E9CE clears the whole word");
         Console.WriteLine($"  Suit pickup periodic damage: {pickupFrames} pickup frames keep energy; the deferred damage lands afterwards.");
     }
 

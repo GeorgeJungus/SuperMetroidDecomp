@@ -1,17 +1,12 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Alcoon.Artwork;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Projectiles;
 
 namespace SuperMetroid.Core.Enemies.Alcoon;
 
 /// <summary>Alcoon fireball's typed animation.</summary>
-internal sealed class AlcoonFireballAnimation(AlcoonFireballProgram program)
-    : EnemyProjectileProgramAnimation<AlcoonFireballProgram, AlcoonFireballFrame, EnemyProjectileCommonCue>(program)
+internal sealed class AlcoonFireballAnimation(AlcoonFireballSegment segment)
+    : EnemyProjectileFrameAnimation<AlcoonFireballSegment, EnemyProjectileCommonCue>(segment, AlcoonFireballAnimations.StartingAt[segment], EnemyProjectileCueRunners.Common<AlcoonFireballSegment>())
 {
     /// <inheritdoc/>
-    private protected override AnimationProgramSet<AlcoonFireballProgram, AlcoonFireballFrame, EnemyProjectileCommonCue> Programs => AlcoonFireballAnimations.Programs;
-
-    /// <inheritdoc/>
-    private protected override EnemyProjectileFrameId Present(AlcoonFireballFrame frame) =>
-        AlcoonFireballFrameDefinitions.ShownProjectileFrames[frame];
+    private protected override AnimationSegments<AlcoonFireballSegment, EnemyProjectileFrameId, EnemyProjectileCommonCue> Segments => AlcoonFireballAnimations.Segments;
 }

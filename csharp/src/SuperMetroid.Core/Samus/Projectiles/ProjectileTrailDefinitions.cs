@@ -1,136 +1,66 @@
 using SuperMetroid.Core.Progression;
+using static SuperMetroid.Core.Samus.Projectiles.ProjectileTrailSegment;
 
 namespace SuperMetroid.Core.Samus.Projectiles;
 
-/// <summary>Compiled $90:B5BB/B609 trail-list selection, including every reachable adjacent-code observation.</summary>
+/// <summary>The trail animations the trail spawner selects for each projectile that leaves a trail.</summary>
 public static class ProjectileTrailDefinitions
 {
-    /// <summary>$90:B4C9, InstList_BeamTrail_Empty: immediate trail termination.</summary>
-    public const ushort Empty = 0xb4c9;
-    /// <summary>$90:B4CB, InstList_LeftBeamTrail_IceBeams_ChargedPowerBeam.</summary>
-    public const ushort LeftIce = 0xb4cb;
-    /// <summary>$90:B52D, InstList_RightBeamTrail_SomeIceBeams.</summary>
-    public const ushort RightIce = 0xb52d;
-    /// <summary>$90:B58F, InstList_BeamTrail_WaveBeam, shared by both sides.</summary>
-    public const ushort Wave = 0xb58f;
-    /// <summary>$90:B5A1, InstList_BeamTrail_SuperMissile, also used by ordinary missiles.</summary>
-    public const ushort Missile = 0xb5a1;
+    /// <summary>The trail a missile or Super Missile leaves: the missile animation on the left, none on the right.</summary>
+    internal static readonly ProjectileTrailAnimations MissileTrail = new(Missile, EndsWithoutSparkle);
 
-    /// <summary>The five trail instruction lists, in address order.</summary>
-    private enum TrailList
-    {
-        /// <summary>$90:B4C9 ends a trail without drawing another frame.</summary>
-        Empty,
-        /// <summary>$90:B4CB draws the left ice or charged-power beam trail.</summary>
-        LeftIce,
-        /// <summary>$90:B52D draws the right-side ice sparkle trail.</summary>
-        RightIce,
-        /// <summary>$90:B58F supplies the wave-beam trail for either side.</summary>
-        Wave,
-        /// <summary>$90:B5A1 is shared by ordinary and super-missile trail selection.</summary>
-        Missile,
-    }
-
-    /// <summary>All five defined trail lists used to recognize a first-record cursor.</summary>
-    private static readonly TrailList[] TrailLists = Enum.GetValues<TrailList>();
-
-    /// <summary>Returns the native entry pointer for one defined trail list.</summary>
-    private static ushort StartOf(TrailList list) => list switch
-    {
-        TrailList.Empty => Empty,
-        TrailList.LeftIce => LeftIce,
-        TrailList.RightIce => RightIce,
-        TrailList.Wave => Wave,
-        TrailList.Missile => Missile,
-        _ => throw new InvalidOperationException($"Undefined {nameof(TrailList)} {(int)list}."),
-    };
-
-    /// <summary>True when a trail cursor still sits on a list's first record, before any record is consumed.</summary>
-    public static bool IsListStart(ushort cursor)
-    {
-        foreach (TrailList list in TrailLists)
-            if (StartOf(list) == cursor) return true;
-        return false;
-    }
-
-    /// <summary>The non-beam trail selections with a trail list; every other one draws none.</summary>
-    private enum SpecialSelection
-    {
-        /// <summary>$90:B5FB/B5FD: native missile trail selection index.</summary>
-        Missile = 0x20,
-        /// <summary>$90:B5FD: super-missile selector after native family-to-index conversion.</summary>
-        SuperMissile = 0x21,
-        /// <summary>$90:B603/$B651: first of the three Spazer SBA trail selections.</summary>
-        SpazerSbaFirst = 0x24,
-        /// <summary>$90:B605/$B653: middle Spazer SBA selector uses distinct left/right ice trails.</summary>
-        SpazerSbaMiddle = 0x25,
-        /// <summary>$90:B607/$B655: final Spazer SBA selector shares the left ice trail on both sides.</summary>
-        SpazerSbaLast = 0x26,
-    }
+    /// <summary>The trail the Spazer special attack's trailing pair leaves: the left ice animation on both sides.</summary>
+    internal static readonly ProjectileTrailAnimations SpazerAttackTrail = new(LeftIce, LeftIce);
 
     /// <summary>
-    /// Returns the complete bounded native selector window, including left-table overlap and adjacent observations.
-    /// The right selector's low-six-bit index can reach past its thirty-nine entries into the trail spawner's code at
-    /// $90:B657-$B688; those words are cartridge observations, which <paramref name="overreads"/> holds.
+    /// The trail an uncharged beam shot of each combination leaves: Wave's own on the left of Wave alone; Ice's sparkle on
+    /// the left wherever Ice is fired without both Spazer and Plasma, and on the right too with Spazer, or with Plasma and
+    /// Wave.
     /// </summary>
-    public static ushort ReadSelector(int address, SamusOverreadCatalog? overreads)
-    {
-        int offset = address - SamusProjectileRomData.Trails.LeftInstructionPointers;
-        if ((uint)offset >= 103 * sizeof(ushort) || (offset & 1) != 0)
-            throw new InvalidDataException($"Projectile trail selector ${address:X6} is outside the bounded low-six-bit observation window.");
-        int index = offset / sizeof(ushort);
-        if (index >= 78)
-            return (overreads ?? throw new InvalidOperationException(
-                "A trail selector reading past its entries needs the installed Samus overread catalog."))
-                .TrailSelectorAdjacentWord(index - 78);
-        return Select(index % 39, right: index >= 39);
-    }
-
-    /// <summary>Chooses a left or right trail list from beam effects and special projectile selectors.</summary>
-    private static ushort Select(int selection, bool right)
-    {
-        if (selection >= (int)SpecialSelection.Missile)
+    internal static readonly IReadOnlyDictionary<SamusBeamCombination, ProjectileTrailAnimations> UnchargedBeamTrails =
+        new Dictionary<SamusBeamCombination, ProjectileTrailAnimations>
         {
-            var special = (SpecialSelection)selection;
-            if (!Enum.IsDefined(special))
-                return Empty;
-            return special switch
-            {
-                SpecialSelection.Missile or SpecialSelection.SuperMissile => right ? Empty : Missile,
-                SpecialSelection.SpazerSbaFirst or SpecialSelection.SpazerSbaLast => LeftIce,
-                SpecialSelection.SpazerSbaMiddle => right ? RightIce : LeftIce,
-                _ => throw new InvalidOperationException($"Undefined SpecialSelection {special}."),
-            };
-        }
-        var type = new SamusProjectileTypeWord((ushort)selection);
-        bool charged = type.IsChargedBeam;
-        // Ice draws its sparkle unless Spazer and Plasma are both present.
-        return right
-            ? type.BeamCombination switch
-            {
-                SamusBeamCombination.Wave => charged ? Wave : Empty,
-                SamusBeamCombination.IceWave => charged ? RightIce : Empty,
-                SamusBeamCombination.SpazerIce or SamusBeamCombination.SpazerIceWave or
-                    SamusBeamCombination.PlasmaIceWave => RightIce,
-                SamusBeamCombination.Power or SamusBeamCombination.Ice or SamusBeamCombination.Spazer or
-                    SamusBeamCombination.SpazerWave or SamusBeamCombination.Plasma or
-                    SamusBeamCombination.PlasmaWave or SamusBeamCombination.PlasmaIce or
-                    SamusBeamCombination.SpazerPlasma or SamusBeamCombination.SpazerPlasmaWave or
-                    SamusBeamCombination.SpazerPlasmaIce or SamusBeamCombination.SpazerPlasmaIceWave => Empty,
-                _ => throw new ArgumentOutOfRangeException(nameof(selection), selection, "Undefined beam combination."),
-            }
-            : type.BeamCombination switch
-            {
-                SamusBeamCombination.Wave => Wave,
-                SamusBeamCombination.Power => charged ? LeftIce : Empty,
-                SamusBeamCombination.Ice or SamusBeamCombination.IceWave or SamusBeamCombination.SpazerIce or
-                    SamusBeamCombination.SpazerIceWave or SamusBeamCombination.PlasmaIce or
-                    SamusBeamCombination.PlasmaIceWave => LeftIce,
-                SamusBeamCombination.Spazer or SamusBeamCombination.SpazerWave or SamusBeamCombination.Plasma or
-                    SamusBeamCombination.PlasmaWave or SamusBeamCombination.SpazerPlasma or
-                    SamusBeamCombination.SpazerPlasmaWave or SamusBeamCombination.SpazerPlasmaIce or
-                    SamusBeamCombination.SpazerPlasmaIceWave => Empty,
-                _ => throw new ArgumentOutOfRangeException(nameof(selection), selection, "Undefined beam combination."),
-            };
-    }
+            [SamusBeamCombination.Power] = new(EndsWithoutSparkle, EndsWithoutSparkle),
+            [SamusBeamCombination.Wave] = new(Wave, EndsWithoutSparkle),
+            [SamusBeamCombination.Ice] = new(LeftIce, EndsWithoutSparkle),
+            [SamusBeamCombination.IceWave] = new(LeftIce, EndsWithoutSparkle),
+            [SamusBeamCombination.Spazer] = new(EndsWithoutSparkle, EndsWithoutSparkle),
+            [SamusBeamCombination.SpazerWave] = new(EndsWithoutSparkle, EndsWithoutSparkle),
+            [SamusBeamCombination.SpazerIce] = new(LeftIce, RightIce),
+            [SamusBeamCombination.SpazerIceWave] = new(LeftIce, RightIce),
+            [SamusBeamCombination.Plasma] = new(EndsWithoutSparkle, EndsWithoutSparkle),
+            [SamusBeamCombination.PlasmaWave] = new(EndsWithoutSparkle, EndsWithoutSparkle),
+            [SamusBeamCombination.PlasmaIce] = new(LeftIce, EndsWithoutSparkle),
+            [SamusBeamCombination.PlasmaIceWave] = new(LeftIce, RightIce),
+            [SamusBeamCombination.SpazerPlasma] = new(EndsWithoutSparkle, EndsWithoutSparkle),
+            [SamusBeamCombination.SpazerPlasmaWave] = new(EndsWithoutSparkle, EndsWithoutSparkle),
+            [SamusBeamCombination.SpazerPlasmaIce] = new(EndsWithoutSparkle, EndsWithoutSparkle),
+            [SamusBeamCombination.SpazerPlasmaIceWave] = new(EndsWithoutSparkle, EndsWithoutSparkle),
+        };
+
+    /// <summary>
+    /// The trail a charged beam shot of each combination leaves: as the uncharged shot's, except that a charged Power
+    /// shot draws Ice's sparkle on the left, a charged Wave shot Wave's trail on both sides, and a charged Ice-Wave shot
+    /// Ice's sparkle on both.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<SamusBeamCombination, ProjectileTrailAnimations> ChargedBeamTrails =
+        new Dictionary<SamusBeamCombination, ProjectileTrailAnimations>
+        {
+            [SamusBeamCombination.Power] = new(LeftIce, EndsWithoutSparkle),
+            [SamusBeamCombination.Wave] = new(Wave, Wave),
+            [SamusBeamCombination.Ice] = new(LeftIce, EndsWithoutSparkle),
+            [SamusBeamCombination.IceWave] = new(LeftIce, RightIce),
+            [SamusBeamCombination.Spazer] = new(EndsWithoutSparkle, EndsWithoutSparkle),
+            [SamusBeamCombination.SpazerWave] = new(EndsWithoutSparkle, EndsWithoutSparkle),
+            [SamusBeamCombination.SpazerIce] = new(LeftIce, RightIce),
+            [SamusBeamCombination.SpazerIceWave] = new(LeftIce, RightIce),
+            [SamusBeamCombination.Plasma] = new(EndsWithoutSparkle, EndsWithoutSparkle),
+            [SamusBeamCombination.PlasmaWave] = new(EndsWithoutSparkle, EndsWithoutSparkle),
+            [SamusBeamCombination.PlasmaIce] = new(LeftIce, EndsWithoutSparkle),
+            [SamusBeamCombination.PlasmaIceWave] = new(LeftIce, RightIce),
+            [SamusBeamCombination.SpazerPlasma] = new(EndsWithoutSparkle, EndsWithoutSparkle),
+            [SamusBeamCombination.SpazerPlasmaWave] = new(EndsWithoutSparkle, EndsWithoutSparkle),
+            [SamusBeamCombination.SpazerPlasmaIce] = new(EndsWithoutSparkle, EndsWithoutSparkle),
+            [SamusBeamCombination.SpazerPlasmaIceWave] = new(EndsWithoutSparkle, EndsWithoutSparkle),
+        };
 }

@@ -1,5 +1,8 @@
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Core.Progression;
+using SuperMetroid.TestSupport.MovieReplay;
+using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.Core.Bosses.MotherBrain;
-using SuperMetroid.Core.Hardware;
 namespace SuperMetroid.Verification.Bosses.MotherBrain;
 using SuperMetroid.Verification.Harness;
 
@@ -25,6 +28,7 @@ internal static class MotherBrainEncodingDomainsVerification
         VerifyHitboxPartsCodec();
         VerifyNeckAngleWrapThroughDispatcher();
         VerifySnapshotDecodesRejectUndefinedWords();
+        VerifySnapshotPlacesBodyArea();
         Console.WriteLine(
             "Mother Brain encoding domains: walk-credit wrap and signed spending, shot reactions, hitbox-parts codec, neck-angle wrap and snapshot decodes match native arithmetic.");
     }
@@ -46,7 +50,7 @@ internal static class MotherBrainEncodingDomainsVerification
         {
             MotherBrainWalkCredit credit = MotherBrainWalkCreditConstants.FromNativeWord(checked((ushort)start)).AddCredit(earned);
             int expected = NativeAdd(start, earned);
-            AssertEqual(expected, credit.Word, $"walk credit {start} plus {earned} wraps like the native add");
+            AssertEqual(expected, credit.Credit, $"walk credit {start} plus {earned} wraps like the native add");
             AssertEqual(expected < MotherBrainWalkCredit.StepCredit, credit.BelowStep,
                 $"walk credit {start} plus {earned} compares unsigned against one step");
             AssertEqual(expected == 0, credit.IsEmpty, $"walk credit {start} plus {earned} emptiness");
@@ -62,7 +66,7 @@ internal static class MotherBrainEncodingDomainsVerification
             foreach (int cost in new[] { MotherBrainWalkCredit.StepCredit, MotherBrainWalkCredit.HyperBeamShotCost })
             {
                 int expected = NativeSignedSpend(start, cost);
-                AssertEqual(expected, credit.SpendForShot(cost).Word, $"walk credit {start} less shot cost {cost}");
+                AssertEqual(expected, credit.SpendForShot(cost).Credit, $"walk credit {start} less shot cost {cost}");
                 int remainder = ((start - cost) % WordRange + WordRange) % WordRange;
                 AssertEqual(remainder < SignedWordLimit, credit.CoversShot(cost),
                     $"walk credit {start} covers shot cost {cost} exactly when the signed remainder is non-negative");
@@ -83,25 +87,25 @@ internal static class MotherBrainEncodingDomainsVerification
             MotherBrainWalkCredit credit = MotherBrainWalkCreditConstants.FromNativeWord(checked((ushort)start));
 
             MotherBrainShotReactionResult hyper = MotherBrainShotReaction.Resolve(
-                MotherBrainForm.ThirdPhase, MotherBrainProjectileType.Beam, credit);
+                MotherBrainForm.ThirdPhase, SamusProjectileFamily.Beam, credit);
             int hyperRemainder = ((start - MotherBrainWalkCredit.HyperBeamShotCost) % WordRange + WordRange) % WordRange;
             bool overdrawn = hyperRemainder >= SignedWordLimit;
-            AssertEqual(overdrawn ? 0 : hyperRemainder, hyper.WalkCredit.Word, $"final-phase beam from credit {start}");
+            AssertEqual(overdrawn ? 0 : hyperRemainder, hyper.WalkCredit.Credit, $"final-phase beam from credit {start}");
             AssertEqual(overdrawn, hyper.HyperBeamRecoil, $"final-phase beam from credit {start} recoils only on overdraw");
 
             MotherBrainShotReactionResult beam = MotherBrainShotReaction.Resolve(
-                MotherBrainForm.SecondPhase, MotherBrainProjectileType.Beam, credit);
-            AssertEqual(NativeSignedSpend(start, MotherBrainWalkCredit.StepCredit), beam.WalkCredit.Word,
+                MotherBrainForm.SecondPhase, SamusProjectileFamily.Beam, credit);
+            AssertEqual(NativeSignedSpend(start, MotherBrainWalkCredit.StepCredit), beam.WalkCredit.Credit,
                 $"second-phase beam from credit {start}");
             AssertEqual(false, beam.HyperBeamRecoil, $"second-phase beam from credit {start} never recoils");
 
             MotherBrainShotReactionResult missile = MotherBrainShotReaction.Resolve(
-                MotherBrainForm.ThirdPhase, MotherBrainProjectileType.Missile, credit);
+                MotherBrainForm.ThirdPhase, SamusProjectileFamily.Missile, credit);
             AssertEqual(MotherBrainWalkCredit.Empty, missile.WalkCredit, $"missile from credit {start} empties the credit");
 
             MotherBrainShotReactionResult powerBomb = MotherBrainShotReaction.Resolve(
-                MotherBrainForm.SecondPhase, MotherBrainProjectileType.PowerBomb, credit);
-            AssertEqual(NativeSignedSpend(start, MotherBrainWalkCredit.StepCredit), powerBomb.WalkCredit.Word,
+                MotherBrainForm.SecondPhase, SamusProjectileFamily.PowerBomb, credit);
+            AssertEqual(NativeSignedSpend(start, MotherBrainWalkCredit.StepCredit), powerBomb.WalkCredit.Credit,
                 $"power bomb from credit {start} takes the wrapped reaction-zero branch");
         }
     }
@@ -136,24 +140,24 @@ internal static class MotherBrainEncodingDomainsVerification
     private static void VerifyNeckAngleWrapThroughDispatcher()
     {
         // Bobbing down from just above zero wraps past a full turn, which compares above the floor, so it keeps going.
-        SnesAngle lower = SnesAngle.FromRaw(100);
-        SnesAngle upper = SnesAngle.FromRaw(20480);
+        RotationAngle lower = RotationAngleConstants.FromRaw(100);
+        RotationAngle upper = RotationAngleConstants.FromRaw(20480);
         MotherBrainNeckMovement lowerMovement = MotherBrainNeckMovement.BobDown;
         MotherBrainNeckMovement upperMovement = MotherBrainNeckMovement.None;
         MotherBrainNeckKinematics.StepAngles(ref lower, ref upper, ref lowerMovement, ref upperMovement,
-            angleDelta: 1280, brainY: 100, samusY: 100);
+            turn: RotationAngleConstants.FromRaw(1280), brainY: 100, samusY: 100);
         AssertEqual(((100 - 1280) % WordRange + WordRange) % WordRange, lower.RawValue,
             "lower neck bobbing down wraps through a full turn");
         AssertEqual(MotherBrainNeckMovement.BobDown, lowerMovement, "a wrapped lower angle is above the bob floor");
         AssertEqual(20480, upper.RawValue, "an idle upper neck does not move");
 
         // The upper neck's raised limit leads the lower angle; near a full turn that target wraps below the candidate.
-        lower = SnesAngle.FromRaw(64000);
-        upper = SnesAngle.FromRaw(65000);
+        lower = RotationAngleConstants.FromRaw(64000);
+        upper = RotationAngleConstants.FromRaw(65000);
         lowerMovement = MotherBrainNeckMovement.None;
         upperMovement = MotherBrainNeckMovement.BobUp;
         MotherBrainNeckKinematics.StepAngles(ref lower, ref upper, ref lowerMovement, ref upperMovement,
-            angleDelta: 1000, brainY: 100, samusY: 100);
+            turn: RotationAngleConstants.FromRaw(1000), brainY: 100, samusY: 100);
         int target = NativeAdd(64000, 2048);
         int candidate = NativeAdd(65000, 1000);
         AssertEqual(candidate >= target ? target : candidate, upper.RawValue,
@@ -166,38 +170,81 @@ internal static class MotherBrainEncodingDomainsVerification
     /// <summary>The snapshot import accepts every defined word and rejects words outside each domain.</summary>
     private static void VerifySnapshotDecodesRejectUndefinedWords()
     {
-        foreach (MotherBrainForm form in Enum.GetValues<MotherBrainForm>())
-            AssertEqual(form, NativeSnapshotImportMotherBrainVerification.DecodeForm((ushort)form), $"form {form} decodes");
-        AssertThrows<InvalidDataException>(() => NativeSnapshotImportMotherBrainVerification.DecodeForm(5),
+        MotherBrainForm[] forms = [MotherBrainForm.Glass, MotherBrainForm.FakeDeath, MotherBrainForm.SecondPhase,
+            MotherBrainForm.DrainedByBabyMetroid, MotherBrainForm.ThirdPhase];
+        AssertTrue(forms.Order().SequenceEqual(Enum.GetValues<MotherBrainForm>().Order()), "every form has a snapshot word");
+        for (ushort word = 0; word < forms.Length; word++)
+            AssertEqual(forms[word], NativeSnapshotMotherBrainImport.DecodeForm(word), $"form word {word} decodes");
+        AssertThrows<InvalidDataException>(() => NativeSnapshotMotherBrainImport.DecodeForm(5),
             "a form word past the final phase is rejected");
 
-        foreach (MotherBrainPhase2CorpseState corpse in Enum.GetValues<MotherBrainPhase2CorpseState>())
-        {
-            AssertEqual(corpse, NativeSnapshotImportMotherBrainVerification.DecodePhase2CorpseState((ushort)corpse),
-                $"corpse state {corpse} decodes");
-        }
-        AssertThrows<InvalidDataException>(() => NativeSnapshotImportMotherBrainVerification.DecodePhase2CorpseState(3),
+        MotherBrainPhase2CorpseState[] corpses = [MotherBrainPhase2CorpseState.Living, MotherBrainPhase2CorpseState.Corpse,
+            MotherBrainPhase2CorpseState.Revived];
+        AssertTrue(corpses.Order().SequenceEqual(Enum.GetValues<MotherBrainPhase2CorpseState>().Order()), "every corpse state has a snapshot word");
+        for (ushort word = 0; word < corpses.Length; word++)
+            AssertEqual(corpses[word], NativeSnapshotMotherBrainImport.DecodePhase2CorpseState(word), $"corpse word {word} decodes");
+        AssertThrows<InvalidDataException>(() => NativeSnapshotMotherBrainImport.DecodePhase2CorpseState(3),
             "a corpse-handshake word past revived is rejected");
 
-        AssertEqual(0, NativeSnapshotImportMotherBrainVerification.DecodeLegTilePage(0),
+        AssertEqual(0, NativeSnapshotMotherBrainImport.DecodeLegTilePage(0),
             "a leg-transfer list that is not running starts from the first page");
-        for (int page = 0; page < MotherBrainLegTileTransferDefinitions.PageCount; page++)
+        for (int page = 0; page < MotherBrainLegLoadListConstants.RecordCount; page++)
         {
-            ushort pointer = checked((ushort)(MotherBrainLegTileTransferDefinitionsConstants.NativeListPointer +
-                page * MotherBrainLegTileTransferDefinitionsConstants.RecordByteCount));
-            AssertEqual(page, NativeSnapshotImportMotherBrainVerification.DecodeLegTilePage(pointer),
+            ushort pointer = checked((ushort)(MotherBrainLegLoadListConstants.NativeListPointer +
+                page * MotherBrainLegLoadListConstants.RecordByteCount));
+            AssertEqual(page, NativeSnapshotMotherBrainImport.DecodeLegTilePage(pointer),
                 $"leg-transfer record {page} decodes to its page");
         }
-        AssertThrows<InvalidDataException>(() => NativeSnapshotImportMotherBrainVerification.DecodeLegTilePage(
-                checked(MotherBrainLegTileTransferDefinitionsConstants.NativeListPointer +
-                    MotherBrainLegTileTransferDefinitions.PageCount * MotherBrainLegTileTransferDefinitionsConstants.RecordByteCount)),
+        AssertThrows<InvalidDataException>(() => NativeSnapshotMotherBrainImport.DecodeLegTilePage(
+                checked(MotherBrainLegLoadListConstants.NativeListPointer +
+                    MotherBrainLegLoadListConstants.RecordCount * MotherBrainLegLoadListConstants.RecordByteCount)),
             "the leg-transfer terminator is not a page");
 
-        AssertEqual(SnesObjPalettes.Palette(7), SnesObjAttributeWord.FromPaletteBits(SnesObjPalettes.Palette(7).PaletteBits),
+        SnesObjAttributeWord rowSeven = SnesObjAttributeWord.Create(tileNumber: 0, paletteIndex: 7, priority: 0);
+        AssertEqual(rowSeven, SnesObjAttributeWordConstants.FromPaletteBits(rowSeven.PaletteBits),
             "a palette-only word decodes to its palette selection");
         AssertThrows<ArgumentOutOfRangeException>(
-            () => SnesObjAttributeWord.FromPaletteBits(checked((ushort)(SnesObjPalettes.Palette(1).PaletteBits + 1))),
+            () => SnesObjAttributeWordConstants.FromPaletteBits(checked((ushort)(SnesObjAttributeWord.Create(tileNumber: 0, paletteIndex: 1, priority: 0).PaletteBits + 1))),
             "a palette word carrying tile bits is rejected");
+    }
+
+    /// <summary>
+    /// The snapshot import places her body's area as the port's rise and escape start do (#1991): unplaced in the glass and
+    /// before her rise, with her from the rise on (so an isolated mid-phase-two snapshot shows her body where she stands),
+    /// and at the room's corner once her escape's start has shown the warning there.
+    /// </summary>
+    private static void VerifySnapshotPlacesBodyArea()
+    {
+        static MotherBrainEnemyState At(MotherBrainForm form) => new(
+            SuperMetroid.Core.Enemies.RoomEnemyPlaceOccupantAccess.BoundFor(new SuperMetroid.Core.Enemies.RoomEnemyPlace(0, SuperMetroid.Core.Enemies.StandaloneFixtureSpecies.Registry.Common,
+                new SuperMetroid.Core.Compatibility.RemovedEnemyLeftovers<SuperMetroid.Core.Enemies.IEnemyEntity>()), SuperMetroid.Core.Enemies.EnemyDefinitionId.MotherBrainBody),
+            new SuperMetroid.Core.Enemies.RoomEnemyPlace(1, SuperMetroid.Core.Enemies.EnemyPlaceFixtures.Registry.Common,
+                new SuperMetroid.Core.Compatibility.RemovedEnemyLeftovers<SuperMetroid.Core.Enemies.IEnemyEntity>()),
+            new MotherBrainWalkCounter(), new MotherBrainBurstCycle(), new MotherBrainBrainAnimation(), RoomWarningFixtures.Zebes()) { Form = form };
+        MotherBrainEnemyState glass = At(MotherBrainForm.Glass);
+        glass.AscentPhase = MotherBrainAscentPhase.ContinuePausing;
+        AssertEqual(MotherBrainBodyPlacement.Unplaced, NativeSnapshotMotherBrainImport.BodyPlacementOf(glass),
+            "her glass form leaves her body's area unplaced");
+        MotherBrainEnemyState pausing = At(MotherBrainForm.FakeDeath);
+        pausing.AscentPhase = MotherBrainAscentPhase.ContinuePausing;
+        AssertEqual(MotherBrainBodyPlacement.Unplaced, NativeSnapshotMotherBrainImport.BodyPlacementOf(pausing),
+            "the pause before her rise leaves her body's area unplaced");
+        MotherBrainEnemyState rising = At(MotherBrainForm.FakeDeath);
+        rising.AscentPhase = MotherBrainAscentPhase.RaiseMotherBrain;
+        AssertEqual(MotherBrainBodyPlacement.FollowsBody, NativeSnapshotMotherBrainImport.BodyPlacementOf(rising),
+            "her rise places her body's area with her");
+        MotherBrainEnemyState phaseTwo = At(MotherBrainForm.SecondPhase);
+        phaseTwo.RainbowPhase = MotherBrainRainbowPhase.ExtendNeck;
+        AssertEqual(MotherBrainBodyPlacement.FollowsBody, NativeSnapshotMotherBrainImport.BodyPlacementOf(phaseTwo),
+            "a mid-phase-two snapshot places her body's area with her");
+        MotherBrainEnemyState escaping = At(MotherBrainForm.ThirdPhase);
+        escaping.DeathPhase = MotherBrainDeathPhase.StartEscape;
+        AssertEqual(MotherBrainBodyPlacement.FollowsBody, NativeSnapshotMotherBrainImport.BodyPlacementOf(escaping),
+            "her body's area stays with her until her escape's start shows the warning");
+        MotherBrainEnemyState typing = At(MotherBrainForm.ThirdPhase);
+        typing.DeathPhase = MotherBrainDeathPhase.TypeOutZebesEscapeText;
+        AssertEqual(MotherBrainBodyPlacement.AtRoomCorner, NativeSnapshotMotherBrainImport.BodyPlacementOf(typing),
+            "the escape warning's typing lies at the room's corner");
     }
 
     /// <summary>Runs the focused Mother Brain typed-domain checks.</summary>

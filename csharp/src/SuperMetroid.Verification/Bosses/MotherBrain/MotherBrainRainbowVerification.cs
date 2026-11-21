@@ -1,4 +1,6 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Bosses;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.AssetExtraction.Cartridge;
 using static SuperMetroid.Verification.Hardware.SignedSineFixtureVerification;
 using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.Core.Samus;
@@ -23,10 +25,10 @@ internal static void VerifyMotherBrainRainbowBeamSamusMovement()
     // The helpers add a signed 8.8 velocity to the whole Y word and only the high
     // subposition byte, so the applied vertical velocity is the delta of that 8.8 view.
     static ushort YEightEight(SamusState state) =>
-        unchecked((ushort)((SnesEightEight.FromWhole(state.Position.Y.Whole)) | SnesLittleEndian.HighByte(state.Kinematics.Position.Y.Fraction)));
+        unchecked((ushort)((EightEightOracle.FromWhole(state.Position.Y.Whole)) | LittleEndianBytes.HighByte(state.Kinematics.Position.Y.Fraction)));
 
     var movement = new MotherBrainRainbowBeamSamusMovement();
-    var samus = new SamusState
+    var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Position = FixedPosition<RoomPixels>.FromWhole(new(100, 100)),
     };
@@ -38,7 +40,7 @@ internal static void VerifyMotherBrainRainbowBeamSamusMovement()
     movement.BeginFallingAfterRainbowBeam();
     MotherBrainForcedSamusMovementResult first =
         movement.StepFallingAfterRainbowBeam(samus);
-    AssertEqual(new EightEightVector<RoomPixels>(unchecked((short)0xff02), 0x0018), movement.CustomVelocity,
+    AssertEqual(new PixelVelocity<RoomPixels>(SignedEightEight.FromTwoHundredFiftySixthsOfPixel(-254), SignedEightEight.FromTwoHundredFiftySixthsOfPixel(24)), movement.CustomVelocity,
         "rainbow fall first eased X and accelerated Y velocity");
     AssertEqual(100, samus.Position.X.Whole, "rainbow fall signed X plus fractional carry");
     AssertEqual(0x01aa, samus.Kinematics.Position.X.Fraction, "rainbow fall preserves X low sub-byte");
@@ -51,9 +53,9 @@ internal static void VerifyMotherBrainRainbowBeamSamusMovement()
     // there instead of allowing a positive recoil; subsequent calls must remain zero.
     for (int call = 1; call < 128; call++)
         movement.StepFallingAfterRainbowBeam(samus);
-    AssertEqual(0, movement.CustomVelocity.X.SignedRawValue, "rainbow fall X easing clamps at zero");
+    AssertEqual(0, movement.CustomVelocity.X.InTwoHundredFiftySixthsOfPixel, "rainbow fall X easing clamps at zero");
     movement.StepFallingAfterRainbowBeam(samus);
-    AssertEqual(0, movement.CustomVelocity.X.SignedRawValue, "rainbow fall X easing stays zero");
+    AssertEqual(0, movement.CustomVelocity.X.InTwoHundredFiftySixthsOfPixel, "rainbow fall X easing stays zero");
     AssertEqual(0x00c0, samus.Position.Y.Whole, "rainbow fall clamps at arena floor Y $C0");
     AssertEqual(0, samus.Kinematics.Position.Y.Fraction, "arena floor clamp clears Y subposition");
 
@@ -82,7 +84,7 @@ internal static void VerifyMotherBrainRainbowBeamSamusMovement()
     samus.Kinematics.Position = samus.Kinematics.Position.WithFractionX(0x0022);
     samus.Position = samus.Position.WithWholeY(100);
     samus.Kinematics.Position = samus.Kinematics.Position.WithFractionY(0x0033);
-    movement.RainbowBeamAngle = SnesAngle.Zero;
+    movement.RainbowBeamAngle = RotationAngle.Zero;
     ushort beamBefore = YEightEight(samus);
     MotherBrainForcedSamusMovementResult beam = movement.MoveTowardWall(samus);
     AssertEqual(0x1000, unchecked((ushort)(YEightEight(samus) - beamBefore)),
@@ -107,7 +109,7 @@ internal static void VerifyMotherBrainRainbowBeamSamusMovement()
     samus.Kinematics.Position = samus.Kinematics.Position.WithFractionX(0);
     samus.Position = samus.Position.WithWholeY(0x0030);
     samus.Kinematics.Position = samus.Kinematics.Position.WithFractionY(0x9999);
-    movement.RainbowBeamAngle = SnesAngle.HalfTurn;
+    movement.RainbowBeamAngle = RotationAngle.HalfTurn;
     MotherBrainForcedSamusMovementResult ceiling = movement.MoveTowardWall(samus);
     AssertTrue(samus.Position.Y.Whole == 0x0030 && samus.Kinematics.Position.Y.Fraction == 0 && !ceiling.ReachedVerticalBoundary,
         "rainbow ceiling clamp is hidden from caller carry");
@@ -131,6 +133,18 @@ internal static void VerifyMotherBrainRainbowBeamSamusMovement()
     AssertEqual(samus.Position, checkpoint,
         "the forced move leaves the camera checkpoint at Samus's new position");
 
+    // #1470: a push inside the arena hides only its coarse sub-pixel movement. The camera's record keeps its own fine
+    // sub-pixel, so fine movement Samus made since the record was taken still reaches the camera's speed.
+    samus.Position = samus.Position.WithWholeY(0x007c);
+    samus.Kinematics.Position = samus.Kinematics.Position.WithFractionY(0xd055);
+    FixedPosition<RoomPixels> recorded = samus.Position.WithFractionY(0xd0aa);
+    MotherBrainRainbowBeamSamusMovement.MoveTowardMiddleOfWall(samus);
+    AssertEqual(0x1055, samus.Kinematics.Position.Y.Fraction, "the push moves Samus's coarse sub-pixel");
+    AssertEqual(recorded.WithWholeY(0x007d).WithFractionY(0x10aa),
+        samus.ApplyPreviousPositionWrites(recorded),
+        "the camera's record takes the push's whole pixel and coarse sub-pixel and keeps its own fine sub-pixel");
+    AssertEqual(recorded, samus.ApplyPreviousPositionWrites(recorded), "the hidden push is consumed once");
+
     Console.WriteLine("  Mother Brain: rainbow-beam forced 8.8 movement and arena clamps agree.");
 }
 
@@ -141,8 +155,7 @@ internal static void VerifyMotherBrainRainbowBeamSamusMovement()
 /// </summary>
 internal static void VerifyMotherBrainRainbowBeamAttackSequence()
 {
-
-    var samus = new SamusState
+    var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Health = 999,
         Missiles = 80,
@@ -150,51 +163,57 @@ internal static void VerifyMotherBrainRainbowBeamAttackSequence()
         PowerBombs = 400,
         Position = FixedPosition<RoomPixels>.FromWhole(new(220, 124)),
     };
-    var attack = new MotherBrainRainbowBeamAttackSequence
-    {
-        State = { BrainPosition = new(64, 96) },
-    };
-    attack.State.Body.Position = new(64, 100);
+    var attack = MotherBrainLateFightFixtures.NewSequence();
+    attack.State.MoveBrainTo(new(64, 96));
+    attack.Encounter.Body.Position = FixedPosition<RoomPixels>.FromWhole(new(64, 100));
 
     attack.RainbowAttack.StartActiveBeam(samus);
-    AssertEqual(MotherBrainBodyFunction.SecondPhaseRainbowMoveSamusTowardWall, attack.State.Phase,
+    AssertEqual(MotherBrainRainbowPhase.MoveSamusTowardWall, attack.Encounter.RainbowPhase,
         "active rainbow start installs wall-motion function");
     AssertEqual(SamusPoseId.KnockbackLeftPose, samus.Pose,
         "active rainbow start runs native drained setup command");
-    AssertEqual(DrainedGetUpHandler.AbleToStand, samus.Drained.GetUpHandler,
+    AssertEqual(DrainedGetUpCheck.AbleToStand, samus.Drained.GetUpCheck,
         "energy 999 selects command five able handler");
-    AssertTrue(samus.Control.AlphaLocked, "rainbow start locks Samus input handlers");
-    AssertTrue(attack.RainbowAttack.HdmaActive, "rainbow start requests active HDMA beam");
-    AssertEqual(0x0200, attack.RainbowAttack.AngularWidth, "rainbow start width");
+    AssertTrue(samus.Control.InputLocked, "rainbow start locks Samus input handlers");
+    AssertTrue(attack.RainbowAttack.BeamActive, "rainbow start shows the beam");
+    AssertEqual(RotationAngle.FromSteps(2), attack.RainbowAttack.AngularWidth, "rainbow start width");
 
-    MotherBrainRainbowBeamAttackStepResult wall = attack.Step(samus, new RainbowBeamAttackFrame { EnemyFrameCounter = 2, MainEnemyExecutionCounter = 1 });
+    MotherBrainRainbowBeamAttackStepResult wall = attack.Step(samus, MotherBrainLateFightFixtures.QuietFrame(2, 1));
     AssertEqual(0x00eb, samus.Position.X.Whole, "actor sequence moves Samus to hardcoded wall");
-    AssertEqual(MotherBrainBodyFunction.SecondPhaseRainbowOneFrameDelay, attack.State.Phase,
+    AssertEqual(MotherBrainRainbowPhase.PinSamusToWall, attack.Encounter.RainbowPhase,
         "wall carry installs one-frame-delay function");
-    AssertTrue(wall.SoundQueued && wall.PaletteRequested,
+    AssertTrue(wall.Starts(MotherBrainStepEffect.RainbowBeamSound) && wall.Starts(MotherBrainStepEffect.RainbowColours),
         "wall function runs sound and bit-one palette cadence");
-    AssertEqual(0x0380, attack.RainbowAttack.AngularWidth, "wall function widens before aiming");
+    AssertEqual(RotationAngle.FromSteps(3, 128), attack.RainbowAttack.AngularWidth, "wall function widens before aiming");
     AssertTrue(wall.Explosion is { Offset: { X: 6, Y: 2 } },
         "zero explosion timer increments to literal offset record one");
 
-    MotherBrainRainbowBeamAttackStepResult delay = attack.Step(samus, new RainbowBeamAttackFrame { EnemyFrameCounter = 0, MainEnemyExecutionCounter = 2 });
-    AssertEqual(MotherBrainBodyFunction.SecondPhaseRainbowStartDrainingSamus, attack.State.Phase,
+    MotherBrainRainbowBeamAttackStepResult delay = attack.Step(samus, MotherBrainLateFightFixtures.QuietFrame(0, 2));
+    AssertEqual(MotherBrainRainbowPhase.StartDrainingSamus, attack.Encounter.RainbowPhase,
         "zero delay timer underflows and schedules drain initializer");
-    AssertEqual(8, attack.State.EarthquakeType, "delay underflow selects earthquake type eight");
-    AssertEqual(NativeCountdown.Start(8), attack.State.EarthquakeTimer, "delay underflow seeds eight-frame earthquake");
+    AssertEqual<MotherBrainEarthquakeRequest?>(new(MotherBrainDeathDefinitions.RainbowBeamEarthquake, new MotherBrainEarthquakeLength.Lasting(8)), delay.Earthquake,
+        "delay underflow starts the rainbow beam's strong diagonal foreground earthquake for eight frames");
 
     int drainCalls = 0;
-    int queuedBeamSounds = (wall.SoundQueued ? 1 : 0) + (delay.SoundQueued ? 1 : 0);
+    int queuedBeamSounds = (wall.Starts(MotherBrainStepEffect.RainbowBeamSound) ? 1 : 0) + (delay.Starts(MotherBrainStepEffect.RainbowBeamSound) ? 1 : 0);
+    // The beam's explosions burst at the cartridge's offsets from its second on, wrapping to its first after its last (#2258).
+    Offset16<RoomPixels>[] cartridgeOffsets = [new(-8, -7), new(6, 2), new(-4, 5), new(2, -4), new(3, 6), new(-6, -2), new(8, -6), new(0, 7)];
+    var burstOffsets = new List<Offset16<RoomPixels>>();
+    if (wall.Explosion is { } firstExplosion)
+        burstOffsets.Add(firstExplosion.Offset);
     int explosions = wall.Explosion is null ? 0 : 1;
-    while (attack.State.Phase is MotherBrainBodyFunction.SecondPhaseRainbowStartDrainingSamus or
-           MotherBrainBodyFunction.SecondPhaseRainbowDrainingSamus)
+    while (attack.Encounter.RainbowPhase is MotherBrainRainbowPhase.StartDrainingSamus or
+           MotherBrainRainbowPhase.DrainingSamus)
     {
-        MotherBrainRainbowBeamAttackStepResult drain = attack.Step(samus, new RainbowBeamAttackFrame { EnemyFrameCounter = unchecked((ushort)drainCalls), MainEnemyExecutionCounter = unchecked((ushort)drainCalls) });
+        MotherBrainRainbowBeamAttackStepResult drain = attack.Step(samus, MotherBrainLateFightFixtures.QuietFrame(unchecked((ushort)drainCalls), unchecked((ushort)drainCalls)));
         drainCalls++;
-        if (drain.SoundQueued)
+        if (drain.Starts(MotherBrainStepEffect.RainbowBeamSound))
             queuedBeamSounds++;
-        if (drain.Explosion is not null)
+        if (drain.Explosion is { } explosion)
+        {
             explosions++;
+            burstOffsets.Add(explosion.Offset);
+        }
     }
 
     AssertEqual(300, drainCalls, "$012B drain timer includes fallthrough call and expires after 300");
@@ -204,82 +223,83 @@ internal static void VerifyMotherBrainRainbowBeamAttackSequence()
     AssertEqual(100, samus.PowerBombs, "power bombs decrement every drain call");
     AssertEqual(7, queuedBeamSounds, "count six queues seven rainbow beam sound attempts");
     AssertTrue(explosions > 1, "explosion timer continues across wall and drain phases");
-    AssertEqual(0x0c00, attack.RainbowAttack.AngularWidth, "drain widening clamps at $0C00");
-    AssertEqual(MotherBrainBodyFunction.SecondPhaseRainbowFinishFiring, attack.State.Phase,
+    AssertTrue(burstOffsets.Count > cartridgeOffsets.Length, "the beam's explosions run past the last offset");
+    for (int burst = 0; burst < burstOffsets.Count; burst++)
+        AssertEqual(cartridgeOffsets[(burst + 1) % cartridgeOffsets.Length], burstOffsets[burst], $"beam explosion {burst} bursts at the cartridge's next offset");
+    AssertEqual(RotationAngle.FromSteps(12), attack.RainbowAttack.AngularWidth, "drain widening clamps at twelve steps");
+    AssertEqual(MotherBrainRainbowPhase.FinishFiring, attack.Encounter.RainbowPhase,
         "drain timer underflow installs finish-firing function");
 
     int narrowingCalls = 0;
-    bool lockedBeforeNarrowing = samus.Control.AlphaLocked;
-    while (attack.State.Phase == MotherBrainBodyFunction.SecondPhaseRainbowFinishFiring)
+    bool lockedBeforeNarrowing = samus.Control.InputLocked;
+    while ((attack.Encounter.Stage == MotherBrainBodyStage.RainbowBeam && attack.Encounter.RainbowPhase == MotherBrainRainbowPhase.FinishFiring))
     {
-        attack.Step(samus, new RainbowBeamAttackFrame { EnemyFrameCounter = 0, MainEnemyExecutionCounter = 0 });
+        attack.Step(samus, MotherBrainLateFightFixtures.QuietFrame(0, 0));
         narrowingCalls++;
     }
     AssertEqual(7, narrowingCalls, "$0C00 beam narrows below $0200 in seven calls");
-    AssertEqual(0x0200, attack.RainbowAttack.AngularWidth, "beam shutdown pins angular width floor");
-    AssertTrue(lockedBeforeNarrowing && !samus.Control.AlphaLocked, "beam shutdown runs Samus command one");
-    AssertTrue(!attack.RainbowAttack.HdmaActive, "beam shutdown disables its HDMA channel");
-    AssertEqual(NativeCountdown.Start(8), attack.RainbowAttack.SamusProjectileCooldownTimer,
-        "beam shutdown reloads Samus projectile cooldown");
+    AssertEqual(RotationAngle.FromSteps(2), attack.RainbowAttack.AngularWidth, "beam shutdown pins angular width floor");
+    AssertTrue(lockedBeforeNarrowing && !samus.Control.InputLocked, "beam shutdown runs Samus command one");
+    AssertTrue(!attack.RainbowAttack.BeamActive, "beam shutdown hides the beam");
 
     int fallingCalls = 0;
-    while (attack.State.Phase is MotherBrainBodyFunction.SecondPhaseRainbowLetSamusFall or
-           MotherBrainBodyFunction.SecondPhaseRainbowWaitForSamusToLand)
+    while (attack.Encounter.RainbowPhase is MotherBrainRainbowPhase.LetSamusFall or
+           MotherBrainRainbowPhase.WaitForSamusToLand)
     {
-        MotherBrainRainbowBeamAttackStepResult falling = attack.Step(samus, new RainbowBeamAttackFrame { EnemyFrameCounter = 0, MainEnemyExecutionCounter = 0 });
+        MotherBrainRainbowBeamAttackStepResult falling = attack.Step(samus, MotherBrainLateFightFixtures.QuietFrame(0, 0));
         fallingCalls++;
         AssertTrue(falling.Movement is not null,
             $"custom post-beam fall call {fallingCalls} owns Samus coordinates");
     }
-    AssertEqual(MotherBrainBodyFunction.SecondPhaseRainbowLowerHead, attack.State.Phase,
+    AssertEqual(MotherBrainRainbowPhase.LowerHead, attack.Encounter.RainbowPhase,
         "custom falling carry installs lower-head function");
     AssertEqual(0x00c0, samus.Position.Y.Whole, "custom falling reaches hardcoded floor $C0");
     AssertEqual(SamusPoseId.DrainedCrouchingLeftPose, samus.Pose,
         "let-fall controller selects left drained pose from forced $54 direction");
 
-    attack.Step(samus, new RainbowBeamAttackFrame { EnemyFrameCounter = 0, MainEnemyExecutionCounter = 0 });
-    AssertEqual(MotherBrainBodyFunction.SecondPhaseRainbowDecideNextAction, attack.State.Phase,
+    attack.Step(samus, MotherBrainLateFightFixtures.QuietFrame(0, 0));
+    AssertEqual(MotherBrainRainbowPhase.DecideNextAction, attack.Encounter.RainbowPhase,
         "lower-head function installs decision timer");
-    AssertEqual(0x0080, attack.State.FunctionTimer.RawValue, "lower-head function seeds $80 timer");
+    AssertEqual(0x0080, attack.Encounter.PhaseTimer.CartridgeCount, "lower-head function seeds $80 timer");
 
     int decisionCalls = 0;
-    while (attack.State.Phase == MotherBrainBodyFunction.SecondPhaseRainbowDecideNextAction)
+    while ((attack.Encounter.Stage == MotherBrainBodyStage.RainbowBeam && attack.Encounter.RainbowPhase == MotherBrainRainbowPhase.DecideNextAction))
     {
-        attack.Step(samus, new RainbowBeamAttackFrame { EnemyFrameCounter = 0, MainEnemyExecutionCounter = 0 });
+        attack.Step(samus, MotherBrainLateFightFixtures.QuietFrame(0, 0));
         decisionCalls++;
     }
     AssertEqual(129, decisionCalls, "$80 decision timer expires on 129th DEC/BPL call");
-    AssertEqual(MotherBrainBodyFunction.SecondPhaseFinishSamusOff, attack.State.Phase,
+    AssertEqual(MotherBrainFinishOffPhase.AttackUntilSamusIsLow, attack.Encounter.FinishOffPhase,
         "post-drain health below $190 chooses finish-Samus chain");
-    AssertEqual(MotherBrainBodyProgram.WalkForwardReallySlow, attack.State.Body.Program,
+    AssertEqual<MotherBrainBodySegment?>(MotherBrainBodySegment.WalkForwardReallySlow, attack.Encounter.BodyPlayback?.PlayingSegment,
         "low-health decision immediately requests the native forward body walk");
-    MotherBrainHeadProgram? headBeforeFinishThreshold = attack.State.HeadProgram;
-    MotherBrainRainbowBeamAttackStepResult finishThreshold = attack.Step(samus, new RainbowBeamAttackFrame { EnemyFrameCounter = 0, MainEnemyExecutionCounter = 0 });
-    AssertEqual(MotherBrainBodyFunction.SecondPhaseFinishSamusOff, finishThreshold.PhaseAfter,
+    SuperMetroid.Core.Animation.AnimationPlayback<MotherBrainHeadSegment>? headBeforeFinishThreshold = attack.Encounter.Brain.Playback;
+        _ = attack.Step(samus, MotherBrainLateFightFixtures.QuietFrame(0, 0));
+        AssertEqual(MotherBrainFinishOffPhase.AttackUntilSamusIsLow, attack.Encounter.FinishOffPhase,
         "399 energy remains above no-suit finish threshold 340");
-    AssertEqual(headBeforeFinishThreshold, attack.State.HeadProgram,
+    AssertTrue(headBeforeFinishThreshold == attack.Encounter.Brain.Playback,
         "RNG zero takes finish-off no-attack branch");
 
     // Boundary 700 uses command five; 699 uses `$18`. The second fixture also proves that
     // `$A9:C4E8` loads literal zero even when a different HUD item made the prior CMP fail.
-    var low = new SamusState
+    var low = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Health = 699,
         Missiles = 1,
         SuperMissiles = 1,
         PowerBombs = 1,
         SelectedHudItem = HudItem.SuperMissile,
-        AutoCancelHudItemIndex = HudItem.XRay,
+        AutoCancelledItem = HudItem.XRay,
         Position = FixedPosition<RoomPixels>.FromWhole(new(220, 124)),
     };
-    var lowAttack = new MotherBrainRainbowBeamAttackSequence();
+    var lowAttack = MotherBrainLateFightFixtures.NewSequence();
     lowAttack.RainbowAttack.StartActiveBeam(low);
-    AssertEqual(DrainedGetUpHandler.UnableToStand, low.Drained.GetUpHandler,
+    AssertEqual(DrainedGetUpCheck.UnableToStand, low.Drained.GetUpCheck,
         "energy 699 selects command $18 unable handler");
-    lowAttack.Step(low, new RainbowBeamAttackFrame { EnemyFrameCounter = 0, MainEnemyExecutionCounter = 1 });
-    lowAttack.Step(low, new RainbowBeamAttackFrame { EnemyFrameCounter = 0, MainEnemyExecutionCounter = 2 });
-    MotherBrainRainbowBeamAttackStepResult firstDrain = lowAttack.Step(low, new RainbowBeamAttackFrame { EnemyFrameCounter = 0, MainEnemyExecutionCounter = 0 });
-    AssertEqual(MotherBrainBodyFunction.SecondPhaseRainbowDrainingSamus, firstDrain.PhaseAfter,
+    lowAttack.Step(low, MotherBrainLateFightFixtures.QuietFrame(0, 1));
+    lowAttack.Step(low, MotherBrainLateFightFixtures.QuietFrame(0, 2));
+        _ = lowAttack.Step(low, MotherBrainLateFightFixtures.QuietFrame(0, 0));
+        AssertEqual(MotherBrainRainbowPhase.DrainingSamus, lowAttack.Encounter.RainbowPhase,
         "drain initializer falls through into first resource tick");
     AssertEqual(0, low.Missiles,
         "depleted missiles clear even when a different HUD item is selected");
@@ -288,7 +308,7 @@ internal static void VerifyMotherBrainRainbowBeamAttackSequence()
     AssertEqual(0, low.PowerBombs,
         "power bombs reach the shared literal-zero reset regardless of HUD selection");
     AssertEqual(HudItem.Beam, low.SelectedHudItem, "selected depleted item clears HUD selection");
-    AssertEqual(HudItem.Beam, low.AutoCancelHudItemIndex, "ammo depletion resets auto-cancel index");
+    AssertEqual<HudItem?>(null, low.AutoCancelledItem, "ammo depletion resets auto-cancel index");
 
     Console.WriteLine("  Mother Brain actor: rainbow drain, ammo depletion and HUD selection agree.");
 }

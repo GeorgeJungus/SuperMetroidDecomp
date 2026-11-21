@@ -9,7 +9,9 @@ namespace SuperMetroid.AssetExtraction.Cartridge;
 internal sealed class PooledFileBytes : IDisposable
 {
     /// <summary>Rented backing array returned to the shared pool when this read is disposed.</summary>
-    private byte[]? buffer;
+    private readonly byte[] buffer;
+    /// <summary>Whether the buffer has gone back to the pool, after which this wrapper rejects every access.</summary>
+    private bool returned;
     /// <summary>Actual file length; the rented array may have greater capacity.</summary>
     private readonly int length;
 
@@ -38,20 +40,24 @@ internal sealed class PooledFileBytes : IDisposable
         return new PooledFileBytes(buffer, length);
     }
 
-    /// <summary>Limits parser access to the file's bytes rather than the rented array's spare capacity.</summary>
-    public ReadOnlySpan<byte> Span => Buffer.AsSpan(0, length);
-
     /// <summary>A read-only view whose buffer a JSON reader may parse in place.</summary>
     public MemoryStream OpenRead() => new(Buffer, 0, length, writable: false, publiclyVisible: true);
 
     /// <summary>Rejects access after the buffer has been returned to the pool.</summary>
-    private byte[] Buffer => buffer ?? throw new ObjectDisposedException(nameof(PooledFileBytes));
+    private byte[] Buffer
+    {
+        get
+        {
+            ObjectDisposedException.ThrowIf(returned, this);
+            return buffer;
+        }
+    }
 
     /// <summary>Returns the rented array once and rejects later accesses through this wrapper.</summary>
     public void Dispose()
     {
-        if (buffer is null) return;
+        if (returned) return;
+        returned = true;
         ArrayPool<byte>.Shared.Return(buffer);
-        buffer = null;
     }
 }

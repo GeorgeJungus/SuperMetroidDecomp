@@ -1,40 +1,38 @@
+using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.Core;
 using System.Buffers.Binary;
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Rooms.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>Exports CRE and distinct area block tables as visual composition, never collision.</summary>
-[CpuBusBoundary("codec: ROM compressed CRE and area metatile tables → visual block definitions")]
 public static class RoomMetatileExtractor
 {
     /// <summary>Imports shared CRE and distinct room graphics-set metatile tables as visual block compositions.</summary>
     /// <param name="bus">Non-null cartridge import address space supplying the compressed native block-definition tables.</param>
     /// <returns>A new filename-keyed collection of UTF-8 JSON byte arrays containing each 16x16 block's four ordered 8x8 tile references and BG attributes.</returns>
-    /// <remarks>Shared sources are exported once and each document is recompiled for exact native-byte equality. Collision and block-behavior data are not included; files are not written.</remarks>
+    /// <remarks>Shared sources are exported once. Collision and block-behavior data are not included; files are not written.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
-    /// <exception cref="InvalidDataException">Decompression, block-count validation, or the visual document's native-byte roundtrip fails.</exception>
+    /// <exception cref="InvalidDataException">Decompression or block-count validation fails.</exception>
     public static IReadOnlyDictionary<string, byte[]> Extract(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         var files = new Dictionary<string, byte[]>();
+        RoomTilesetSourceMap sources = RoomTilesetSources.Read(bus);
         Add(RoomMetatileFormat.CreFileName,
-            RoomAssetRomData.Tilesets.CreBlockDefinitionsAddress);
-        for (byte graphicsSet = 0; graphicsSet < RoomTilesetDefinitions.Count; graphicsSet++)
+            RoomTilesetSourceDefinitions.CreBlocks);
+        foreach (TilesetDefinition tileset in RoomTilesets.All)
         {
-            int source = RoomTilesetDefinitions.Get(graphicsSet).BlockDefinitionsAddress;
-            string name = RoomMetatileFormat.SourceFileName(source);
-            if (!files.ContainsKey(name)) Add(name, source);
+            RoomBlockSet set = tileset.Blocks;
+            string name = RoomMetatileFormat.FileName(set);
+            if (!files.ContainsKey(name)) Add(name, sources.Blocks[set]);
         }
         return files;
 
-        void Add(string name, int source)
+        void Add(string name, SnesAddress source)
         {
-            byte[] native = RomDataReader.Decompress(CartridgeImportSource.Require(bus), source);
+            byte[] native = RomDataReader.Decompress(bus, source);
             int count = RoomMetatileFormat.ValidateBlockCount(native.Length);
             var blocks = new RoomMetatileDefinition[count];
             for (int index = 0; index < count; index++)
@@ -48,15 +46,8 @@ public static class RoomMetatileExtractor
             }
             using var json = new MemoryStream();
             RoomMetatileAtlas.Write(json,
-                new RoomMetatileDocument { Version = RoomMetatileFormat.Version, Blocks = blocks },
-                native.Length);
-            byte[] serialized = json.ToArray();
-            RoomMetatileAtlas compiled = RoomMetatileAtlas.Load(
-                new MemoryStream(serialized, writable: false), native.Length);
-            if (!compiled.Transfer.Span.SequenceEqual(native))
-                throw new InvalidDataException(
-                    $"Room metatile JSON {name} changed source ${source:X6} block bytes.");
-            files.Add(name, serialized);
+                new RoomMetatileDocument { Version = RoomMetatileFormat.Version, Blocks = blocks });
+            files.Add(name, json.ToArray());
         }
     }
 

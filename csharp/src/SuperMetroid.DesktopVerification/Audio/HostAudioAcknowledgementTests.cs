@@ -1,6 +1,6 @@
 using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Rendering;
+using SuperMetroid.Diagnostics.Configuration;
 using static SuperMetroid.DesktopVerification.Harness.DesktopVerificationSupport;
 namespace SuperMetroid.DesktopVerification.Audio;
 using SuperMetroid.Core;
@@ -23,7 +23,7 @@ internal static class HostAudioAcknowledgementTests
         string directory = directoryScratch.Root;
         Directory.CreateDirectory(directory);
         string rom = PlaceInstalledRom(directory);
-        var options = new SuperMetroidGameOptions { AudioEnabled = false, Renderer = RendererSelection.Software };
+        var options = new HostOptions { AudioEnabled = false };
         using var form = new Form { ClientSize = new(900, 760), ShowInTaskbar = false };
         using var control = DesktopAccess.CreateGameControl(rom, options);
         form.Controls.Add(control);
@@ -36,28 +36,27 @@ internal static class HostAudioAcknowledgementTests
             await control.InitializeRendererAsync();
             Check(control.audioDevice is null, "an audio-disabled host opens no device");
             // The host has run its reset frame from the same saves; replay that frame in Core over a copy of them.
-            var bus = DesktopAccess.InstallationFor(rom).OpenRuntimeAddressSpace();
-            var savesCopy = SuperMetroid.Core.Saves.SaveRamCodec.Decode(SuperMetroid.Core.Saves.SaveRamCodec.Encode(control.game.Saves, InstalledFixtures.Maps), InstalledFixtures.Maps);
-            SuperMetroidGame reference = InstalledFixtures.CreateGame(savesCopy, options);
+            var savesCopy = SuperMetroid.Diagnostics.Saves.SaveRamCodec.Decode(SuperMetroid.Diagnostics.Saves.SaveRamCodec.Encode(control.game.Saves, InstalledFixtures.Maps), InstalledFixtures.Maps);
+            SuperMetroidGame reference = InstalledFixtures.CreateGame(savesCopy, options.Game.ToAssists());
             reference.Step(0);
             AssertSameAudio(control.game, reference, "reset frame");
 
             int moves = 0;
             for (int tick = 0; tick < 2000 && moves < FileSelectCursorMoves; tick++)
             {
-                SnesButton input = 0;
-                if (reference.GameState != SuperMetroidGameState.FileSelectMenus)
-                    input = tick % 47 == 0 ? SnesButton.Start : SnesButton.None;
+                ControllerButton input = 0;
+                if (!reference.IsAt(FileSelectStep.SaveSlots))
+                    input = tick % 47 == 0 ? ControllerButton.Start : ControllerButton.None;
                 else if (tick % 20 == 0)
                 {
-                    input = SnesButton.Down;
+                    input = ControllerButton.Down;
                     moves++;
                 }
                 control.StepFrame(input);
                 FrontendFrame frame = reference.Step(input);
-                cursorRequests += reference.AudioEventsForVerification.Count(audioEvent =>
+                cursorRequests += frame.Audio.Events.Count(audioEvent =>
                     audioEvent is AudioEvent.StartSoundEffect started &&
-                    started.SoundEffect == SoundEffectLibrary1Sounds.MenuCursor);
+                    started.SoundEffect == SamusSound.MenuCursor);
                 AssertSameAudio(control.game, reference, $"update {tick}");
             }
             Check(moves == FileSelectCursorMoves, "the fixture reaches the file-select cursor");
@@ -72,13 +71,13 @@ internal static class HostAudioAcknowledgementTests
     {
         Check(host.FrameNumber == reference.FrameNumber && host.GameState == reference.GameState,
             $"host and Core cadence diverged at {context}");
-        Check(host.AudioAcknowledgementsForVerification == reference.AudioAcknowledgementsForVerification,
+        Check(host.AudioAcknowledgementsForVerification.Equals(reference.AudioAcknowledgementsForVerification),
             $"host acknowledgements diverged at {context}");
         Check(host.AudioForVerification.HasQueuedSounds == reference.AudioForVerification.HasQueuedSounds,
             $"host queued-sound state diverged at {context}");
-        for (int library = 0; library < 3; library++)
+        foreach (SoundEffectLibrary library in SoundEffectLibraries.InQueueOrder)
             Check(host.AudioForVerification.SoundQueueForVerification(library) ==
                 reference.AudioForVerification.SoundQueueForVerification(library),
-                $"host library {library + 1} dispatcher diverged at {context}");
+                $"host {library} library dispatcher diverged at {context}");
     }
 }

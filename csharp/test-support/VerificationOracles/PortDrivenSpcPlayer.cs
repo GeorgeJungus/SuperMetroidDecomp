@@ -1,43 +1,52 @@
+using SuperMetroid.AssetExtraction.Audio;
 using SuperMetroid.AssetExtraction.Audio.Synthesis;
 namespace SuperMetroid.TestSupport.VerificationOracles;
 
 /// <summary>
-/// Drives a bare <see cref="ManagedSpcPlayer"/> by raw APU port writes for driver-level
-/// fixtures (#1304): the player's own <see cref="SpcCommandPorts"/> owns the input latches,
-/// sound-effect acknowledgements and driver timer, exactly as the game session's port model does.
+/// Drives a bare <see cref="ManagedSpcPlayer"/> by raw music-port writes and library requests for driver-level
+/// fixtures (#1304): the player's own <see cref="SoundAcceptanceClock{TLibrary, TSound}"/> decides when each library
+/// accepts and acknowledges a request, exactly as the game session's clock does.
 /// </summary>
 internal sealed class PortDrivenSpcPlayer
 {
-    /// <summary>The port model that schedules this player's ticks and polls.</summary>
-    private readonly SpcCommandPorts ports = new();
+    /// <summary>The clock that schedules this player's ticks and request checks: the game's libraries in queue order, library one reporting a music load.</summary>
+    private readonly SoundAcceptanceClock<SoundEffectLibrary, byte> clock =
+        new(SoundEffectLibraries.InQueueOrder, SoundEffectLibrary.Samus);
+
+    /// <summary>The byte the original library-one port held while new music loaded.</summary>
+    private const byte MusicLoadByte = 187;
 
     /// <summary>The emulated driver under test.</summary>
     internal ManagedSpcPlayer Player { get; } = new();
 
-    /// <summary>Writes one CPU-to-SPC port; the music port also reaches the sequencer's latch.</summary>
-    internal void WritePort(ApuPort port, byte value)
-    {
-        ports.WritePort(port, value);
-        if (port == ApuPort.Music)
-            Player.WriteMusicPort(value);
-    }
+    /// <summary>Writes the driver's music port, reaching the sequencer's latch.</summary>
+    internal void WriteMusicPort(byte value) => Player.WriteMusicPort(value);
 
-    /// <summary>Applies an upload stream to the player and its port half to the port model.</summary>
+    /// <summary>Records the raw request number to the library at the driver's zero-based <paramref name="library"/>; zero requests nothing.</summary>
+    internal void RequestSound(int library, byte value) =>
+        clock.Request(SoundLibraryNumbers.FromDriverIndex(library), value == 0 ? null : new RequestedSound<byte>(value));
+
+    /// <summary>Applies an upload stream to the player and the music load to the clock.</summary>
     internal void Upload(ReadOnlySpan<byte> stream)
     {
         Player.Uploads.Upload(stream);
-        ports.ResetForUpload();
+        clock.PauseForMusicLoad();
     }
 
-    /// <summary>Runs one update: the port model walks the timer, then the player follows its schedule.</summary>
+    /// <summary>Runs one update: the clock walks its steps, then the player follows its schedule.</summary>
     internal void GenerateFrame(Span<short> pcm)
     {
-        Span<SpcDriverTick> schedule = stackalloc SpcDriverTick[SpcCommandPorts.MaximumTicksPerFrame];
-        int ticks = ports.AdvanceFrame(schedule);
-        Player.GenerateFrame(schedule[..ticks], pcm);
+        var schedule = new SoundClockStep<SoundEffectLibrary, byte>[SoundClockTiming.MaximumStepsPerUpdate];
+        int ticks = clock.Advance(schedule);
+        Player.GenerateFrame(schedule.AsSpan(0, ticks), pcm);
     }
 
-    /// <summary>Reads one SPC-to-CPU port: the sequencer's music echo or a sound-effect acknowledgement.</summary>
-    internal byte ReadPort(ApuPort port) =>
-        port == ApuPort.Music ? checked((byte)Player.Music.musicPortToSnes) : ports.ReadSoundEffectPort(port);
+    /// <summary>The acknowledgement the library at the driver's zero-based <paramref name="library"/> reports.</summary>
+    /// <remarks>Zero stands for nothing acknowledged, and the original port's byte for a music load.</remarks>
+    internal byte Acknowledgement(int library) => clock.Acknowledgements[SoundLibraryNumbers.FromDriverIndex(library)] switch
+    {
+        { IsMusicLoading: true } => MusicLoadByte,
+        { Request: { } request } => request.Sound,
+        _ => 0,
+    };
 }

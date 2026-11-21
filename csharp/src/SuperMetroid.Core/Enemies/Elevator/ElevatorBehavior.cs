@@ -1,113 +1,101 @@
+using SuperMetroid.Core.Rooms.Doors;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Elevator.Artwork;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Enemies.Artwork;
+using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Enemies.Elevator;
 
-/// <summary>The Elevator species owner: its per-room state, AI routines and the interactions it registers.</summary>
-internal sealed class ElevatorBehavior : IEnemySpecies, IEnemyEntityFactory, IElevatorJourney
+/// <summary>The Elevator species owner: its per-room state, behaviour and the interactions it registers.</summary>
+[RoomLifetime]
+internal sealed class ElevatorBehavior : IEnemySpecies, IEnemyLoadedFactory<ElevatorSpawnSettings>, IElevatorJourney
 {
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Elevator];
 
     /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new ElevatorEntity(this, slot, common);
+    public EnemyOccupant CreateLoaded(RoomEnemyOccupant occupant, ElevatorSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common,
+        EnemyPopulationSurroundings surroundings) => EnemyOccupant.Running(new ElevatorEntity(this, occupant, place, common, surroundings, settings));
 
-    /// <summary>Provides the active room bus used when departure sets up Samus's elevator pose.</summary>
+    /// <summary>The loaded room's bindings, whose game-state services set up Samus's elevator pose when the elevator departs.</summary>
     private readonly EnemyRoomBinding _room;
-    /// <summary>Queues the separate library-one and library-three departure sounds.</summary>
+    /// <summary>Queues the separate Samus-library and room-library departure sounds.</summary>
     private readonly EnemyAudioQueue _audio;
 
     /// <summary>The enemy pass's results, which the elevator writes.</summary>
-    private readonly EnemyFrameResultBuilder _frameResults;
+    private readonly EnemyPassEvents _passEvents;
 
-    /// <summary>Binds elevator movement to the room, audio queue, and encounter state.</summary>
-    internal ElevatorBehavior(EnemyRoomBinding room, EnemyAudioQueue audio, EnemyFrameResultBuilder frameResults)
+    /// <summary>Samus's passage through a door, during which the elevator holds still.</summary>
+    private readonly DoorPassage _doorPassage;
+
+    /// <summary>Binds elevator movement to the room, audio queue, encounter state and Samus's passage through a door.</summary>
+    internal ElevatorBehavior(EnemyRoomBinding room, EnemyAudioQueue audio, EnemyPassEvents passEvents, DoorPassage doorPassage)
     {
-        _frameResults = frameResults;
+        _passEvents = passEvents;
+        _doorPassage = doorPassage;
         _room = room;
         _audio = audio;
     }
 
-    /// <summary>Native elevator travel advances one and a half pixels per enemy update.</summary>
-    private const int ElevatorSpeedFixed = 98304;
-
     /// <summary>What has armed the elevator's pseudo-door: nothing, a collision with it, or an elevator door load.</summary>
-    public ElevatorJourneyFlag ElevatorFlags
+    public ElevatorArming DoorArming
     {
-        get => _room.Session.Elevator.Flags;
-        internal set => _room.Session.Elevator.Flags = value;
+        get => _room.Session.Elevator.DoorArming;
+        internal set => _room.Session.Elevator.DoorArming = value;
     }
 
-    /// <summary>WRAM $0E18, shared across the departure and destination room actors.</summary>
+    /// <summary>The elevator status, shared across the departure and destination room actors.</summary>
     public ElevatorActorStatus ElevatorStatus
     {
         get => _room.Session.Elevator.Status;
         internal set => _room.Session.Elevator.Status = value;
     }
 
-    /// <summary>Whether the active elevator is travelling upward; otherwise it travels downward.</summary>
-    public bool ElevatorTravelsUpward
+    /// <summary>The way the active elevator travels (#2277).</summary>
+    public VerticalDirection ElevatorTravel
     {
-        get => _room.Session.Elevator.TravelsUpward;
-        private set => _room.Session.Elevator.TravelsUpward = value;
+        get => _room.Session.Elevator.Travel;
+        private set => _room.Session.Elevator.Travel = value;
     }
 
     /// <summary>
-    /// Command seven installs the moving Samus beta handler on departure. At $82:E6A2,
-    /// downward arrivals reinstall it, but upward arrivals retain command zero's no-op.
-    /// The test reads the upward travel direction.
+    /// The elevator setup hands Samus's movement to the elevator on departure. On arrival,
+    /// downward arrivals hand it back, but on upward arrivals her movement stays locked, doing nothing.
+    /// The test reads the travel direction.
     /// </summary>
     public bool ElevatorRunsSamusMovement =>
         ElevatorStatus == ElevatorActorStatus.Departing ||
-        (ElevatorStatus != ElevatorActorStatus.Inactive && !ElevatorTravelsUpward);
+        (ElevatorStatus != ElevatorActorStatus.Inactive && ElevatorTravel == VerticalDirection.Down);
 
     /// <summary>
-    /// WRAM $0795. Door-transition code owns this gate; nonzero suppresses actor movement
-    /// while room loading/fading is already manipulating the same global coordinates.
+    /// The elevator whose setup placed Samus on it as the room loaded for an arriving ride, while that arrival is still
+    /// beginning, before the elevator's first update starts its return (#2562); null in any other room or once it has
+    /// started. The door loader asks for it on the room's loading update.
     /// </summary>
-    public bool ElevatorDoorTransitionActive { get; set; }
-
-    /// <summary>Arrival slot whose initializer placed Samus; consumed by the door loader this update.</summary>
-    [NonSerialized]
-    private int? _arrivalPlacementSlot;
+    public RoomEnemyPlace? ArrivalElevator { get => ElevatorStatus == ElevatorActorStatus.BeginArrivalReturn ? field : null; private set; }
 
     /// <summary>
-    /// Returns and clears the slot of the arriving elevator whose <c>Elevator_Init</c>
-    /// ($A3:9526) placed Samus during the room load just performed.
+    /// Publishes the elevator's pseudo-door collision before the next enemy pass.
+    /// Repeated collision scans may set the same status again; the waiting AI clears it when
+    /// the direction is not newly pressed, exactly like the elevator's waiting step.
     /// </summary>
-    public int? ConsumeElevatorArrivalPlacementSlot()
+    public void PublishElevatorDoorContact() => DoorArming = ElevatorArming.DoorContact;
+
+    /// <summary>
+    /// Gameplay resumes from the pause, which disarms the pseudo-door (<see cref="UnpauseDisarmsElevator"/>): reaching it
+    /// mid-ride starts the door at once, without the down-elevator wait.
+    /// </summary>
+    public void ResumeFromPause() => DoorArming = UnpauseDisarmsElevator.ArmingAfterResume(ElevatorArming.None);
+
+    /// <summary>
+    /// Marks the ride as passing through the elevator's door, so the destination elevator's setup sees an arrival
+    /// beginning and starts at its arrival height.
+    /// </summary>
+    public void PrepareElevatorArrival()
     {
-        int? slot = _arrivalPlacementSlot;
-        _arrivalPlacementSlot = null;
-        return slot;
-    }
-
-    /// <summary>
-    /// Publishes bank-$94's type-$9 pseudo-door collision before the next EnemyMain pass.
-    /// Repeated collision scans may set the same word again; the waiting AI clears it when
-    /// the direction button is not newly pressed, exactly like <c>Elevator_Func_1</c>.
-    /// </summary>
-    public void PublishElevatorDoorContact() => ElevatorFlags = ElevatorJourneyFlag.DoorContact;
-
-    /// <summary>
-    /// <c>ResumeGameplay</c> ($80:A149) reloads the tiles through <c>$82:E78C</c>, whose first
-    /// write clears $0E16. Unpausing mid-ride therefore leaves the elevator's pseudo-door
-    /// unarmed: reaching it starts the door at once, without the 48-frame down-elevator wait.
-    /// </summary>
-    public void ClearElevatorFlagsOnGameplayResume() => ElevatorFlags = ElevatorJourneyFlag.None;
-
-    /// <summary>
-    /// Establishes the globals carried through an elevator door load. The destination
-    /// actor's initializer recognizes status two and starts at its parameter-2 Y position.
-    /// </summary>
-    public void PrepareElevatorArrival(ElevatorJourneyFlag doorFlags = ElevatorJourneyFlag.DoorLoad)
-    {
-        ElevatorFlags = doorFlags;
+        DoorArming = ElevatorArming.DoorLoad;
         ElevatorStatus = ElevatorActorStatus.BeginArrivalReturn;
     }
 
@@ -115,201 +103,178 @@ internal sealed class ElevatorBehavior : IEnemySpecies, IEnemyEntityFactory, IEl
     public void ResetStatus()
     {
         ElevatorStatus = ElevatorActorStatus.Inactive;
-        ElevatorFlags = ElevatorJourneyFlag.None;
+        DoorArming = ElevatorArming.None;
     }
 
-    /// <summary>Ports <c>Elevator_Init</c> at $A3:94E6.</summary>
-    internal void InitializeElevator(RoomEnemySlot slot, SamusState? samus)
+    /// <summary>Initializes the Elevator.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal ElevatorEnemyState InitializeElevator(ElevatorSpawnSettings elevatorSpawnSettings, RoomEnemyPlace place, SamusState samus)
     {
         var state = new ElevatorEnemyState();
-        slot.SetSpeciesState(state, state.ClearWithRecord);
 
-        slot.Frame = EnemyFrameId.Empty;
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-        state.Program = AnimationProgramCursor<ElevatorProgram>.Start(ElevatorProgram.Loop);
-        state.DirectionTableByteOffset = unchecked((ushort)(slot.Spawn.Population.Parameter1 * 2));
-        state.RestingHeight = new Position16<RoomPixels>(0, slot.Position.Y.Whole);
+        place.Frame = EnemyFrameId.PointAtOrigin;
+        state.Playback = EnemyAnimationPlayback.Start(place, ElevatorAnimations.StartingWith(ElevatorSegment.Idle));
+        state.RestingY = place.Position.Y.Whole;
 
+        // An elevator in a room the ride is not arriving in rests idle with its journey cleared; one in the room a ride
+        // is arriving in starts at its arrival height with Samus on it.
         if (ElevatorStatus != ElevatorActorStatus.BeginArrivalReturn)
         {
-            ElevatorFlags = ElevatorJourneyFlag.None;
+            DoorArming = ElevatorArming.None;
             ElevatorStatus = ElevatorActorStatus.Inactive;
+            return state;
         }
 
-        // The native 32-bit OR test is true for status two even if a malformed caller lost
-        // the door flag. Preserve that behavior and reject only the impossible missing Samus.
-        if (ElevatorStatus != ElevatorActorStatus.Inactive || ElevatorFlags != ElevatorJourneyFlag.None)
-        {
-            if (samus is null)
-                throw new InvalidOperationException("Arriving elevator initialization requires Samus state.");
-            slot.Position = slot.Position.WithWholeY(checked((ushort)slot.Spawn.Population.Parameter2));
-            PinSamusToElevator(slot, samus);
-            _arrivalPlacementSlot = slot.SlotIndex;
-        }
+        place.Position = place.Position.WithWholeY(elevatorSpawnSettings.ArrivalY);
+        PinSamusToElevator(place, samus);
+        ArrivalElevator = place;
+        return state;
     }
 
-    /// <summary>Ports <c>Elevator_Frozen</c> and its four-entry dispatcher at $A3:952A.</summary>
+    /// <summary>Runs the elevator's main behaviour and its four phases.</summary>
     private void RunElevatorMain(
-        RoomEnemySlot slot,
+        ElevatorSpawnSettings elevatorSpawnSettings, RoomEnemyPlace place,
         ElevatorEnemyState state,
-        SamusState? samus,
-        SnesButton newlyPressedControllerInput,
-        SamusProjectileSystem? samusProjectiles)
+        SamusState samus,
+        GameplayAction newlyPressedControllerInput,
+        SamusProjectileSystem samusProjectiles)
     {
-        if (ElevatorDoorTransitionActive ||
-            (ElevatorStatus == ElevatorActorStatus.Inactive && ElevatorFlags == ElevatorJourneyFlag.None))
+        if (_doorPassage.IsUnderWay ||
+            (ElevatorStatus == ElevatorActorStatus.Inactive && DoorArming == ElevatorArming.None))
         {
             return;
         }
-        if (samus is null)
-            throw new InvalidOperationException("Active elevator AI requires Samus state.");
 
         switch (ElevatorStatus)
         {
             case ElevatorActorStatus.Inactive:
                 WaitForElevatorDirectionInput(
-                    slot,
-                    state,
+                    elevatorSpawnSettings, place,
                     samus,
                     newlyPressedControllerInput,
                     samusProjectiles);
                 return;
 
             case ElevatorActorStatus.Departing:
-                MoveDepartingElevator(slot, state, samus);
+                MoveDepartingElevator(place, samus);
                 return;
 
             case ElevatorActorStatus.BeginArrivalReturn:
                 ElevatorStatus = ElevatorActorStatus.ReturningToRest;
-                _frameResults.Elevator = ElevatorFrameEvent.ArrivalReturnStarted;
-                MoveElevatorBackToRest(slot, state, samus);
+                _passEvents.Publish(new ElevatorEvent(ElevatorFrameEvent.ArrivalReturnStarted));
+                MoveElevatorBackToRest(elevatorSpawnSettings, place, state, samus);
                 return;
 
             case ElevatorActorStatus.ReturningToRest:
-                MoveElevatorBackToRest(slot, state, samus);
+                MoveElevatorBackToRest(elevatorSpawnSettings, place, state, samus);
                 return;
 
             default:
                 throw new InvalidDataException(
-                    $"Elevator status {(ushort)ElevatorStatus} is outside $A3:9540's dispatcher.");
+                    $"Elevator status {ElevatorStatus} is outside the elevator's phases.");
         }
     }
 
-    /// <summary>Ports <c>Elevator_Func_1</c> at $A3:9548.</summary>
-    internal void WaitForElevatorDirectionInput(
-        RoomEnemySlot slot,
-        ElevatorEnemyState state,
+    /// <summary>Waits for the travel direction input.</summary>
+    private void WaitForElevatorDirectionInput(
+        ElevatorSpawnSettings elevatorSpawnSettings, RoomEnemyPlace place,
         SamusState samus,
-        SnesButton newlyPressedControllerInput,
-        SamusProjectileSystem? samusProjectiles)
+        GameplayAction newlyPressedControllerInput,
+        SamusProjectileSystem samusProjectiles)
     {
-        SnesButton requiredInput =
-            ElevatorActorDefinitions.RequiredDirectionInput(state.DirectionTableByteOffset);
-        if ((newlyPressedControllerInput & requiredInput) == 0)
+        VerticalDirection direction = elevatorSpawnSettings.Direction;
+        GameplayAction requiredInput = ElevatorActorDefinitions.RequiredDirectionInputs[direction];
+        if (!newlyPressedControllerInput.HasAny(requiredInput))
         {
-            ElevatorFlags = ElevatorJourneyFlag.None;
+            DoorArming = ElevatorArming.None;
             return;
         }
 
-        // $A3:9548 issues both calls in this order before changing Samus's pose. Keeping
-        // them as two requests matters because each library owns an independent SPC port.
-        _audio.QueueEnemySound(SoundEffectId.FromCartridge(SoundEffectLibrary.Library3, EnemySoundEffectDefinitions.ElevatorDepartureSoundLibrary3), maximumQueued: 6);
-        _audio.QueueEnemySound(SoundEffectId.FromCartridge(SoundEffectLibrary.Library1, EnemySoundEffectDefinitions.ElevatorDepartureSoundLibrary1), maximumQueued: 6);
+        // Leaving the room queues the departure sound and then the spin-end sound before Samus's pose changes; they
+        // stay two requests because each sound library plays independently.
+        _audio.QueueEnemySound(EnemySoundEffectDefinitions.ElevatorDepartureSound, priority: SoundRequestPriority.Normal);
+        _audio.QueueEnemySound(EnemySoundEffectDefinitions.ElevatorDepartureSpinEndSound, priority: SoundRequestPriority.Normal);
         SamusPoseMetadata.SetupForElevator(samus);
-        samusProjectiles?.Reset();
-        _frameResults.ElevatorClearedProjectileData = true;
-        PinSamusToElevator(slot, samus);
+        samusProjectiles.Reset();
+        PinSamusToElevator(place, samus);
+        // The ride travels its elevator's way from its departure to its arrival in the destination room (#2531).
+        ElevatorTravel = direction;
         ElevatorStatus = ElevatorActorStatus.Departing;
-        _frameResults.Elevator = ElevatorFrameEvent.DepartureStarted;
+        _passEvents.Publish(new ElevatorEvent(ElevatorFrameEvent.DepartureStarted));
     }
 
-    /// <summary>Ports <c>Elevator_Func_2</c> at $A3:9579.</summary>
+    /// <summary>Moves the departing elevator the way its ride travels.</summary>
     private void MoveDepartingElevator(
-        RoomEnemySlot slot,
-        ElevatorEnemyState state,
+        RoomEnemyPlace place,
         SamusState samus)
     {
-        if (state.DirectionTableByteOffset != 0)
-        {
-            ElevatorTravelsUpward = true;
-            AddElevatorYVelocity(slot, -ElevatorSpeedFixed);
-        }
-        else
-        {
-            ElevatorTravelsUpward = false;
-            AddElevatorYVelocity(slot, ElevatorSpeedFixed);
-        }
-        PinSamusToElevator(slot, samus);
+        AddElevatorYVelocity(place, ElevatorActorDefinitions.TravelSpeed.Toward(ElevatorTravel));
+        PinSamusToElevator(place, samus);
     }
 
-    /// <summary>Ports <c>Elevator_Func_3</c>/<c>Func3b</c> at $A3:95B9/$95BC.</summary>
+    /// <summary>Moves the arriving elevator back to rest.</summary>
     private void MoveElevatorBackToRest(
-        RoomEnemySlot slot,
+        ElevatorSpawnSettings elevatorSpawnSettings, RoomEnemyPlace place,
         ElevatorEnemyState state,
         SamusState samus)
     {
         bool stillReturning;
-        if (state.DirectionTableByteOffset != 0)
+        if (elevatorSpawnSettings.Direction is VerticalDirection.Up)
         {
-            AddElevatorYVelocity(slot, ElevatorSpeedFixed);
-            stillReturning = slot.Position.Y.Whole < state.RestingHeight.Y;
+            AddElevatorYVelocity(place, ElevatorActorDefinitions.TravelSpeed);
+            stillReturning = place.Position.Y.Whole < state.RestingY;
         }
         else
         {
-            AddElevatorYVelocity(slot, -ElevatorSpeedFixed);
-            stillReturning = slot.Position.Y.Whole >= state.RestingHeight.Y;
+            AddElevatorYVelocity(place, -ElevatorActorDefinitions.TravelSpeed);
+            stillReturning = place.Position.Y.Whole >= state.RestingY;
         }
 
         if (stillReturning)
         {
-            PinSamusToElevator(slot, samus);
+            PinSamusToElevator(place, samus);
             return;
         }
 
         ElevatorStatus = ElevatorActorStatus.Inactive;
-        ElevatorFlags = ElevatorJourneyFlag.None;
-        _audio.QueueEnemySound(SoundEffectId.FromCartridge(SoundEffectLibrary.Library3, EnemySoundEffectDefinitions.ElevatorArrivalSoundLibrary3), maximumQueued: 6);
-        slot.Position = slot.Position.WithWholeY(state.RestingHeight.Y);
+        DoorArming = ElevatorArming.None;
+        _audio.QueueEnemySound(EnemySoundEffectDefinitions.ElevatorSoundStop, priority: SoundRequestPriority.Normal);
+        place.Position = place.Position.WithWholeY(state.RestingY);
         samus.Control.Unlock();
-        PinSamusToElevator(slot, samus);
-        _frameResults.Elevator = ElevatorFrameEvent.ArrivalCompleted;
+        PinSamusToElevator(place, samus);
+        _passEvents.Publish(new ElevatorEvent(ElevatorFrameEvent.ArrivalCompleted));
     }
 
-    /// <summary>Ports the direct 16.16 <c>AddToHiLo</c> used by both travel directions.</summary>
-    private static void AddElevatorYVelocity(RoomEnemySlot slot, int signedVelocity)
+    /// <summary>Moves the elevator vertically by <paramref name="velocity"/>, as it travels either way.</summary>
+    private static void AddElevatorYVelocity(RoomEnemyPlace place, SignedSixteenSixteen velocity)
     {
-        uint fixedPosition = slot.Position.Y.RawValue;
-        fixedPosition = unchecked(fixedPosition + (uint)signedVelocity);
-        slot.Position = slot.Position.WithY(SnesFixedPosition.FromRaw(unchecked(fixedPosition)));
+        place.Position = place.Position.WithY(place.Position.Y.MovedBy(velocity));
     }
 
-    /// <summary>Ports <c>Elevator_Func_4</c> at $A3:9612.</summary>
-    private static void PinSamusToElevator(RoomEnemySlot slot, SamusState samus)
+    /// <summary>Pins Samus to the elevator.</summary>
+    private static void PinSamusToElevator(RoomEnemyPlace place, SamusState samus)
     {
-        samus.Position = samus.Position.WithWholeY(unchecked((ushort)(slot.Position.Y.Whole - ElevatorActorDefinitions.SamusYOffset)));
-        samus.Kinematics.Position = samus.Kinematics.Position.WithFractionY(0);
-        samus.Position = samus.Position.WithWholeX(slot.Position.X.Whole);
-        samus.Kinematics.YSpeed = default;
+        // A departing up-elevator leaves through the door blocks in the room's top row, which only the ride's one-pixel
+        // downward probe meets: Samus's feet reach the top row once her centre has risen above the room's top, so her
+        // height wraps for the last updates before the door.
+        samus.Position = OffRoomPlaces.WithWholeY(samus.Position, place.Position.Y.Whole - ElevatorActorDefinitions.SamusYOffset);
+        samus.Kinematics.Position = samus.Kinematics.Position.WithFractionY(PixelFraction.None);
+        samus.Position = samus.Position.WithWholeX(place.Position.X.Whole);
+        samus.Kinematics.VerticalVelocity = samus.Kinematics.VerticalVelocity.Stopped();
     }
 
     /// <summary>Advances Elevator's typed animation.</summary>
-    internal static void AdvanceElevatorTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
-        EnemyProgramAnimation.Advance(slot, ElevatorAnimations.Programs, ElevatorFrameDefinitions.ShownFrames.Of,
-            static (ElevatorEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor);
+    internal static void AdvanceElevatorTypedAnimation(RoomEnemyPlace place, ElevatorEnemyState elevatorEnemyState) =>
+        EnemyAnimationPlayback.Advance(place, elevatorEnemyState, ElevatorAnimations.Segments,
+            static (ElevatorEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback,
+            static (_, cue) => throw new InvalidOperationException($"A cue-free Elevator animation raised {cue}."));
 
-    /// <summary>Ports Elevator's initialization AI.</summary>
-    internal void RunElevatorInitializationAi(RoomEnemySlot slot, EnemySpawnSurroundings surroundings)
-    {
-        InitializeElevator(slot, surroundings.Samus);
-    }
-
-    /// <summary>Ports Elevator's main AI.</summary>
-    internal void RunElevatorMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
+    /// <summary>Runs Elevator's main AI.</summary>
+    internal void RunElevatorMainAi(ElevatorSpawnSettings elevatorSpawnSettings, RoomEnemyPlace place, ElevatorEnemyState elevatorEnemyState, IEnemyAiFrame frame)
     {
         RunElevatorMain(
-            slot,
-            slot.RequireSpeciesState<ElevatorEnemyState>(),
+            elevatorSpawnSettings, place,
+            elevatorEnemyState,
             frame.Samus,
             frame.NewlyPressedControllerInput,
             frame.SamusProjectiles);

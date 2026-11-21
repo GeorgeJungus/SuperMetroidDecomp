@@ -5,13 +5,13 @@ namespace SuperMetroid.Core.Frontend;
 /// <summary>
 /// Creates the session's gameplay runtimes. Lifetime: a runtime lives from a selected-game, attract or saved-Ceres start
 /// until title, game over or soft reset; the immutable artwork it binds is host-owned and shared, and the frame clock and
-/// Mode 7 residue it counts on belong to the session.
+/// unauthored Speed Booster cadence it counts on belong to the session.
 /// </summary>
 internal static class GameplayRuntimeFactory
 {
     /// <summary>
-    /// Constructs a runtime over the session's random-number word and performs the start handoff in the cartridge's
-    /// order: the boot carry, the menu's layer-1 position, then the artwork, then a selected game's menu choices.
+    /// Constructs a runtime over the session's random number generator and performs the start handoff in the game's
+    /// order: the artwork, then a selected game's menu choices.
     /// </summary>
     /// <param name="start">The handoff; a selected game must carry its options and an attract demo must not.</param>
     /// <returns>The bound runtime, with no room selected.</returns>
@@ -21,14 +21,10 @@ internal static class GameplayRuntimeFactory
         if ((start.Purpose == GameplayRuntimePurpose.SelectedGame) != (start.Selected is not null))
             throw new ArgumentException($"A {start.Purpose} runtime start {(start.Selected is null ? "requires" : "takes no")} selected-game options.", nameof(start));
 
-        var runtime = new SuperMetroidRuntime(start.Overrides, start.Artwork, start.Clock, start.Mode7QueueResidue,
-            start.Random);
-        runtime.System.MainGameLoopCarry = start.MainGameLoopCarry;
-        start.Layer1.PublishTo(runtime);
-        runtime.BindArtwork(start.Artwork, previous: null);
+        var runtime = new SuperMetroidRuntime(start.Assists, start.Artwork.Gameplay, start.Carryover);
         if (start.Selected is { } selected)
         {
-            runtime.JapaneseText = selected.JapaneseText;
+            runtime.Language = selected.Language;
             runtime.Options.ControllerBindings = selected.ControllerBindings;
             runtime.Options.MoonwalkEnabled = selected.MoonwalkEnabled;
             runtime.Options.IconCancelEnabled = selected.IconCancelEnabled;

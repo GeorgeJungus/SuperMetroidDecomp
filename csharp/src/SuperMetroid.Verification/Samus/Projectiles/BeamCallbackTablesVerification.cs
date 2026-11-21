@@ -1,3 +1,5 @@
+using SuperMetroid.AssetExtraction.Samus;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Input;
 using static SuperMetroid.Verification.Samus.Projectiles.BeamSpeedRowsVerification;
@@ -22,42 +24,42 @@ internal static class BeamCallbackTablesVerification
         foreach (bool charged in new[] { false, true })
         {
             int table = charged
-                ? SamusBeamPreInstructionCodes.ChargedTable
-                : SamusBeamPreInstructionCodes.UnchargedTable;
+                ? SamusBeamFrameBehaviorCodes.ChargedTable
+                : SamusBeamFrameBehaviorCodes.UnchargedTable;
             for (int combination = 0; combination < Enum.GetValues<SamusBeamCombination>().Length; combination++)
             {
                 AssertEqual(
-                    CartridgeImportSource.Require(retail).ReadCartridgeWord((table + combination * sizeof(ushort))),
-                    SamusBeamCallbackDefinitions.Resolve(charged, SamusBeamCombinations.FromTableIndex(combination)).NativePointer,
+                    retail.ReadCartridgeWord((table + combination * sizeof(ushort))),
+                    SamusBeamShotBehaviors.Resolve(charged, SamusBeamCombinationTableOrderConstants.FromTableIndex(combination)).NativePointer,
                     $"charged={charged} callback {combination:X1} matches cartridge");
 
             }
         }
 
         AssertThrows<ArgumentOutOfRangeException>(
-            () => SamusBeamCallbackDefinitions.Resolve(false, SamusBeamCombinations.FromTableIndex(16)),
+            () => SamusBeamShotBehaviors.Resolve(false, SamusBeamCombinationTableOrderConstants.FromTableIndex(16)),
             "beam combination rejects index beyond low nibble");
 
-        var room = new RoomLevelData(new Extent16<RoomBlocks>(16, 16), new RoomLevelPlanes(new ushort[256], new byte[256], new ushort[256]), new byte[8]);
+        var room = new RoomLevelData(new Extent16<RoomBlocks>(16, 16), new RoomLevelPlanes(new RoomTerrainBlock[256], new RoomBlockBehavior[256], new RoomBlockAppearance[256]), RoomLevelData.NothingBeyondGrid(), []);
         foreach (bool charged in new[] { false, true })
         foreach (int beamType in Enumerable.Range(0, 12))
         {
             var bus = new BeamSpeedRowAddressSpace(retail);
-            var samus = new SamusState
+            var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
             {
                 Pose = SamusPoseId.FacingRightNormalPose,
                 Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128)),
-                EquippedBeams = unchecked((SamusBeamFlags)((ushort)(beamType | (charged ? 0x1000 : 0)))),
+                EquippedBeams = SamusEquipmentWordCodec.FromBeamWord(checked((ushort)beamType)) | (charged ? SamusBeamFlags.Charge : SamusBeamFlags.None),
             };
             var projectiles = CreateProjectileFixture();
             var shared = CreateBombFixture();
             if (initializeOnly)
             {
-                projectiles.Firing.TryFireBeam(room, samus, SnesButton.X, shared, null, charged);
-                AssertTrue(projectiles.Slots[0].Type != 0 || projectiles.Slots[0].InstructionPointer != 0,
+                projectiles.Firing.TryFireBeam(room, samus, GameplayAction.Shoot, shared, SamusRoomObjectFixtures.Uninstalled, charged);
+                AssertTrue(projectiles.Shots[0].IsOccupied || projectiles.Shots[0].InstructionPointer != 0,
                     $"charged={charged} beam {beamType:X1} initializes");
-                AssertEqual((SamusBeamCallbackDefinitions.Resolve(charged, SamusBeamCombinations.FromTableIndex(beamType)).Translated ?? throw new InvalidOperationException("Verification requires SamusBeamCallbackDefinitions.Resolve(charged, SamusBeamCombinations.FromTableIndex(beam....")),
-                    projectiles.Slots[0].PreInstruction,
+                AssertEqual(SamusBeamShotBehaviors.Resolve(charged, SamusBeamCombinationTableOrderConstants.FromTableIndex(beamType)),
+                    projectiles.Shots[0].Behavior,
                     $"charged={charged} beam {beamType:X1} initializer installs compiled callback");
                 continue;
             }
@@ -65,26 +67,33 @@ internal static class BeamCallbackTablesVerification
             {
                 for (int frame = 0; frame < 60; frame++)
                 {
-                    shared.StepFrame(new SamusTerrain { Level = room }, samus, 0, 0);
-                    projectiles.StepFrame(new SamusTerrain { Level = room }, samus, new ProjectileButtonInput { ControllerInput = SnesButton.X, ControllerNewInput = frame == 0 ? SnesButton.X : 0 }, new(0, 0), shared);
+                    shared.StepFrame(new SamusTerrain { Level = room, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, samus, 0, 0);
+                    projectiles.StepFrame(new SamusTerrain { Level = room, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, samus, new ProjectileButtonInput { ControllerInput = GameplayAction.Shoot, ControllerNewInput = frame == 0 ? GameplayAction.Shoot : 0, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), shared, new SharedGameState(new SharedRandom()));
                 }
             }
-            projectiles.StepFrame(new SamusTerrain { Level = room }, samus, new ProjectileButtonInput { ControllerInput = charged ? 0 : SnesButton.X, ControllerNewInput = charged ? 0 : SnesButton.X }, new(0, 0), shared);
-            AssertTrue(projectiles.LastFrameResult.QueuedSoundEffect is not null,
+            SoundRequest? firingSound = projectiles.StepFrameFiringSound(new SamusTerrain { Level = room, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, samus, new ProjectileButtonInput { ControllerInput = charged ? 0 : GameplayAction.Shoot, ControllerNewInput = charged ? 0 : GameplayAction.Shoot, ControllerPreviousNewInput = GameplayAction.None }, new(0, 0), shared, new SharedGameState(new SharedRandom()));
+            AssertTrue(firingSound is not null,
                 $"charged={charged} beam {beamType:X1} fires");
             // The fixture starts with every ordinary slot empty, so the fired shot is the
             // lowest live slot after the release frame.
-            SamusProjectileSlot fired = projectiles.Slots.First(slot => slot.IsActive);
-            SamusBeamCallbackDefinition expected =
-                SamusBeamCallbackDefinitions.Resolve(charged, SamusBeamCombinations.FromTableIndex(beamType));
+            SamusProjectile fired = projectiles.Shots.First(slot => slot.IsActive);
+            SamusShotBehavior expected =
+                SamusBeamShotBehaviors.Resolve(charged, SamusBeamCombinationTableOrderConstants.FromTableIndex(beamType));
             AssertEqual(
-                (expected.Translated ?? throw new InvalidOperationException("Verification requires expected.Translated.")),
-                fired.PreInstruction,
+                expected,
+                fired.Behavior,
                 $"charged={charged} beam {beamType:X1} installs compiled callback");
         }
         Console.WriteLine(
             "Beam callback definitions: all 32 low-nibble words and 24 production firing paths pass with both source ranges forbidden.");
     }
+
+    /// <summary>
+    /// Compares the callback tables with the cartridge, then checks that each beam's initializer installs its compiled
+    /// callback without firing it: the stream-one oracle's beam check, its own suite since the stream-one group was split
+    /// into its suites (#1757).
+    /// </summary>
+    internal static void VerifyBeamCallbackInitializers() => VerifyBeamCallbackTables(initializeOnly: true);
 
     /// <summary>Runs the beam callback table and firing-path verification.</summary>
     [VerificationCommand("--beam-callback-tables")]

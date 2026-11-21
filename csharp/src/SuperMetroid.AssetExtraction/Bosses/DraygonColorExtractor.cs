@@ -1,14 +1,15 @@
-using SuperMetroid.Core;
+using SuperMetroid.AssetExtraction.Video;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Bosses.Draygon;
-using SuperMetroid.Core.Bosses.Draygon.Artwork;
+using SuperMetroid.Core;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.AssetExtraction.Bosses.Draygon.Artwork;
+using SuperMetroid.AssetExtraction.Bosses.Draygon;
 
 namespace SuperMetroid.AssetExtraction.Bosses;
 
 /// <summary>Extracts Draygon's four transfer images and eight health-band color records.</summary>
-[CpuBusBoundary("codec: ROM Draygon transfer images and health-band colors → DraygonColorCatalog")]
 public static class DraygonColorExtractor
 {
     /// <summary>Imports Draygon's intro, background, sprite, and white-flash palettes and eight ordered health-band color records.</summary>
@@ -20,22 +21,19 @@ public static class DraygonColorExtractor
     public static byte[] Extract(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        var bands = new PaletteRgb5[DraygonColorRomData.HealthBandCount][];
-        for (int band = 0; band < bands.Length; band++)
-            bands[band] = Read(DraygonColorRomData.HealthBandsSource +
-                band * DraygonColorRomData.HealthBandColorCount * sizeof(ushort),
-                DraygonColorRomData.HealthBandColorCount);
-        return DraygonColorCatalog.Write(new DraygonColorDocument
+        return DraygonColorFile.Write(new DraygonColorDocument
         {
             Version = DraygonColorFormat.Version,
-            Intro = Read(DraygonColorRomData.IntroSource, DraygonColorRomData.IntroCount),
-            Background = Read(DraygonColorRomData.BackgroundSource,
-                DraygonColorRomData.BackgroundCount),
-            Sprite = Read(DraygonColorRomData.SpriteSource,
-                DraygonColorRomData.SpriteCount),
-            WhiteFlash = Read(DraygonColorRomData.WhiteFlashSource,
-                DraygonColorRomData.WhiteFlashCount),
-            HealthBands = bands,
+            Intro = Read(DraygonSourceDefinitions.IntroColors, DraygonColorDefinitions.IntroCount),
+            Background = Read(DraygonSourceDefinitions.BackgroundColors,
+                DraygonColorDefinitions.BackgroundCount),
+            Sprite = Read(DraygonSourceDefinitions.SpriteColors,
+                DraygonColorDefinitions.SpriteCount),
+            WhiteFlash = Read(DraygonSourceDefinitions.WhiteFlashColors,
+                DraygonColorDefinitions.WhiteFlashCount),
+            HealthBands = Rgb5Rows.KeyedInTableOrder(DraygonSourceDefinitions.HealthTableOrder, band => band.Key,
+                row => Read(DraygonSourceDefinitions.HealthBandColors + row * DraygonColorDefinitions.HealthBandColorCount * sizeof(ushort),
+                    DraygonColorDefinitions.HealthBandColorCount)),
         });
 
         PaletteRgb5[] Read(int source, int count)
@@ -44,16 +42,11 @@ public static class DraygonColorExtractor
             for (int index = 0; index < count; index++)
             {
                 int address = source + index * sizeof(ushort);
-                ushort native = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), address);
-                if (!Bgr555.IsColorWord(native))
+                int native = RomDataReader.ReadWordFixedBank(bus, address);
+                if (!RgbColor.IsColorWord(checked((ushort)native)))
                     throw new InvalidDataException(
                         $"Draygon color ${address:X6} has an unrepresentable high bit.");
-                colors[index] = new PaletteRgb5
-                {
-                    Red = native & 31,
-                    Green = native >> 5 & 31,
-                    Blue = native >> 10 & 31,
-                };
+                colors[index] = PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(native));
             }
             return colors;
         }

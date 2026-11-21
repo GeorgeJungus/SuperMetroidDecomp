@@ -1,196 +1,133 @@
-using P = SuperMetroid.Core.Enemies.Animals.EtecoonProgram;
-using SuperMetroid.Core.Enemies.Animals.Artwork;
-using SuperMetroid.Core.Programs;
+using P = SuperMetroid.Core.Enemies.Animals.EtecoonSegment;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Animals;
 
 /// <summary>
-/// The Etecoon's look, run, wall-jump, hop and flex animations as typed programs (#641), in place of their bank-$A7 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="EtecoonFrame"/> pose and its lists use no owner callbacks.
+/// The Etecoon's look, run, wall-jump, hop and flex animations (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and no beat raises a cue for its owner.
 /// </summary>
 internal static class EtecoonAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<EtecoonProgram, EtecoonFrame, NoAnimationCue> Programs { get; } = new(
-        new Dictionary<EtecoonProgram, AnimationProgramStep<EtecoonProgram, EtecoonFrame, NoAnimationCue>[]>
+    /// <summary>
+    /// A hop's arm poses in the order it shows them, facing as its poses do: <paramref name="raising"/>, <paramref name="up"/>,
+    /// <paramref name="flung"/>, then back through <paramref name="up"/> and <paramref name="raising"/>.
+    /// </summary>
+    private static EnemyFrameId[] HopArms(EnemyFrameId raising, EnemyFrameId up, EnemyFrameId flung) => [raising, up, flung, up, raising];
+
+    /// <summary>A hop's arm poses, <paramref name="raising"/>, <paramref name="up"/> and <paramref name="flung"/>, each shown for its own pace: the fling quickest.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue>[] Hop(EnemyFrameId raising, EnemyFrameId up, EnemyFrameId flung) =>
+        [Show(raising, 12), Show(up, 12), Show(flung, 6), Show(up, 12), Show(raising, 12)];
+
+    /// <summary>A hop's arm poses facing right, which the flex also plays at its own pace.</summary>
+    private static readonly EnemyFrameId[] HopArmsFacingRight =
+        HopArms(EnemyFrameId.EtecoonHopArmsRaisingFacingRight, EnemyFrameId.EtecoonHopArmsUpFacingRight, EnemyFrameId.EtecoonHopArmsFlungFacingRight);
+
+    /// <summary>A jump's spin over a facing's four quarter turns, <paramref name="turned0"/> to <paramref name="turned270"/>, three updates each.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue>[] Spin(EnemyFrameId turned0, EnemyFrameId turned90, EnemyFrameId turned180, EnemyFrameId turned270) =>
+        [.. ((EnemyFrameId[])[turned0, turned90, turned180, turned270]).Select(pose => Show(pose, 3))];
+
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<EtecoonSegment, EnemyFrameId, NoAnimationCue> Segments { get; } = new(
+        new Dictionary<EtecoonSegment, AnimationBeat<EnemyFrameId, NoAnimationCue>[]>
     {
         [P.LookRightAtSamusAndRunLeft] =
         [
-            Show(12, 5),
-            Hold,
+            Show(EnemyFrameId.EtecoonLookingRight, 5),
         ],
         [P.BeginRunningLeft] =
         [
-            Show(13, 1),
-            FallInto(P.RunningLeft),
+            Show(EnemyFrameId.EtecoonTurningLeft, 1),
         ],
-        [P.RunningLeft] =
-        [
-            Show(0, 5),
-            Show(1, 5),
-            Show(2, 5),
-            Show(1, 5),
-            GoTo(P.RunningLeft),
-        ],
+        [P.RunningLeft] = Stride(EtecoonStride.Left, 5),
         [P.WallJumpLeft] =
         [
-            Show(7, 8),
-            FallInto(P.WallJumpLeftLoop),
+            Show(EnemyFrameId.EtecoonLeapingLeft, 8),
         ],
-        [P.WallJumpLeftLoop] =
-        [
-            Show(3, 3),
-            Show(4, 3),
-            Show(5, 3),
-            Show(6, 3),
-            GoTo(P.WallJumpLeftLoop),
-        ],
-        [P.HoppingFacingLeft] =
-        [
-            Show(8, 1),
-            Hold,
-        ],
-        [P.ContinueHoppingFacingLeft] =
-        [
-            Show(9, 12),
-            Show(10, 12),
-            FallInto(P.HitCeiling),
-        ],
-        [P.HitCeiling] =
-        [
-            Show(11, 6),
-            Show(10, 12),
-            Show(9, 12),
-            Hold,
-        ],
-        [P.WallJumpLeftEligible] =
-        [
-            Show(14, 1),
-            Hold,
-        ],
+        [P.JumpingLeft] = Spin(EnemyFrameId.EtecoonSpinningLeftTurned0, EnemyFrameId.EtecoonSpinningLeftTurned90,
+            EnemyFrameId.EtecoonSpinningLeftTurned180, EnemyFrameId.EtecoonSpinningLeftTurned270),
+        [P.HoppingFacingLeft] = [Hold(EnemyFrameId.EtecoonHopCrouchFacingLeft)],
+        [P.ContinueHoppingFacingLeft] = Hop(EnemyFrameId.EtecoonHopArmsRaisingFacingLeft, EnemyFrameId.EtecoonHopArmsUpFacingLeft,
+            EnemyFrameId.EtecoonHopArmsFlungFacingLeft),
+        [P.WallJumpLeftEligible] = [Hold(EnemyFrameId.EtecoonClingingFacingLeft)],
         [P.LookLeftAtSamusAndRunRight] =
         [
-            Show(29, 5),
-            Hold,
+            Show(EnemyFrameId.EtecoonLookingLeft, 5),
         ],
         [P.BeginRunningRight] =
         [
-            Show(28, 1),
-            FallInto(P.RunningRight),
+            Show(EnemyFrameId.EtecoonTurningRight, 1),
         ],
-        [P.RunningRight] =
-        [
-            Show(15, 5),
-            Show(16, 5),
-            Show(17, 5),
-            Show(16, 5),
-            GoTo(P.RunningRight),
-        ],
+        [P.RunningRight] = Stride(EtecoonStride.Right, 5),
         [P.WallJumpRight] =
         [
-            Show(22, 8),
-            FallInto(P.JumpingRight),
+            Show(EnemyFrameId.EtecoonLeapingRight, 8),
         ],
-        [P.JumpingRight] =
+        [P.JumpingRight] = Spin(EnemyFrameId.EtecoonSpinningRightTurned0, EnemyFrameId.EtecoonSpinningRightTurned90,
+            EnemyFrameId.EtecoonSpinningRightTurned180, EnemyFrameId.EtecoonSpinningRightTurned270),
+        [P.HoppingFacingRight] = [Hold(EnemyFrameId.EtecoonHopCrouchFacingRight)],
+        [P.ContinueHoppingFacingRight] = Hop(EnemyFrameId.EtecoonHopArmsRaisingFacingRight, EnemyFrameId.EtecoonHopArmsUpFacingRight,
+            EnemyFrameId.EtecoonHopArmsFlungFacingRight),
+        [P.WallJumpRightEligible] = [Hold(EnemyFrameId.EtecoonClingingFacingRight)],
+        [P.StartingCrouch] = [Hold(EnemyFrameId.EtecoonHopCrouchFacingRight)],
+        [P.Flexing] = [.. ((EnemyFrameId[])[EnemyFrameId.EtecoonHopCrouchFacingRight, .. HopArmsFacingRight]).Select(pose => Show(pose, FlexPoseUpdates))],
+        [P.FlexEnd] =
         [
-            Show(18, 3),
-            Show(19, 3),
-            Show(20, 3),
-            Show(21, 3),
-            GoTo(P.JumpingRight),
-        ],
-        [P.HoppingFacingRight] =
-        [
-            Show(23, 1),
-            Hold,
-        ],
-        [P.ContinueHoppingFacingRight] =
-        [
-            Show(24, 12),
-            Show(25, 12),
-            Show(26, 6),
-            Show(25, 12),
-            Show(24, 12),
-            Hold,
-        ],
-        [P.WallJumpRightEligible] =
-        [
-            Show(30, 1),
-            Hold,
-        ],
-        [P.Initial] =
-        [
-            Show(23, 8),
-            GoTo(P.Initial),
-        ],
-        [P.Flexing] =
-        [
-            SetCounter(4),
-            FallInto(P.FlexingLoop),
-        ],
-        [P.FlexingLoop] =
-        [
-            Show(23, 8),
-            Show(24, 8),
-            Show(25, 8),
-            Show(26, 8),
-            Show(25, 8),
-            Show(24, 8),
-            RepeatWhileCounting(P.FlexingLoop),
-            Show(27, 32),
-            Show(29, 32),
-            Hold,
+            Show(EnemyFrameId.EtecoonFacingViewer, 32),
+            Show(EnemyFrameId.EtecoonLookingLeft, 32),
         ],
     });
 
-    /// <summary>The spritemaps <paramref name="programs"/> show, in authored order with repeats.</summary>
-    internal static IEnumerable<ushort> Spritemaps(params EtecoonProgram[] programs) =>
-        programs.SelectMany(program => Programs.Steps(program))
-            .OfType<AnimationProgramStep<P, EtecoonFrame, NoAnimationCue>.ShowStep>()
-            .Select(step => EtecoonFrameDefinitions.Spritemap(step.Frame));
+    /// <summary>How long each pose of a woken Etecoon's flex shows.</summary>
+    private const int FlexPoseUpdates = 8;
 
-    /// <summary>The program a sleeping list resumes into when its owner steps the list past the sleep.</summary>
-    internal static EtecoonProgram AfterSleep(EtecoonProgram program) => program switch
+    /// <summary>How many times a woken Etecoon's flex plays its six hop poses.</summary>
+    private const int FlexRuns = 4;
+
+    /// <summary>
+    /// The animation that starts at each segment an owner can start or restart at (#2275): a crouch, a cling and the
+    /// placed Etecoon's crouch are still pictures, and a wall jump either way leaps and then spins for good.
+    /// </summary>
+    private static Dictionary<EtecoonSegment, Animation<EtecoonSegment>> StartingAt { get; } = new Dictionary<EtecoonSegment, Animation<EtecoonSegment>>
     {
-        P.LookRightAtSamusAndRunLeft
-            or P.HoppingFacingLeft
-            or P.HitCeiling
-            or P.WallJumpLeftEligible
-            or P.LookLeftAtSamusAndRunRight
-            or P.HoppingFacingRight
-            or P.ContinueHoppingFacingRight
-            or P.WallJumpRightEligible => EnumOrder.Next(program),
-        P.BeginRunningLeft or
-            P.RunningLeft or
-            P.WallJumpLeft or
-            P.WallJumpLeftLoop or
-            P.ContinueHoppingFacingLeft or
-            P.BeginRunningRight or
-            P.RunningRight or
-            P.WallJumpRight or
-            P.JumpingRight or
-            P.Initial or
-            P.Flexing or
-            P.FlexingLoop => throw new ArgumentOutOfRangeException(nameof(program), program, "The program does not sleep before authored code."),
-        _ => throw new ArgumentOutOfRangeException(nameof(program), program, "The program does not sleep before authored code."),
+        [P.LookRightAtSamusAndRunLeft] = new([Segments.Whole(P.LookRightAtSamusAndRunLeft)], AnimationEnd.Holds),
+        [P.BeginRunningLeft] = Animation<EtecoonSegment>.LeadingInto([Segments.Whole(P.BeginRunningLeft)], [Segments.Whole(P.RunningLeft)]),
+        [P.RunningLeft] = Animation<EtecoonSegment>.Looping([Segments.Whole(P.RunningLeft)]),
+        [P.WallJumpLeft] = Animation<EtecoonSegment>.LeadingInto([Segments.Whole(P.WallJumpLeft)], [Segments.Whole(P.JumpingLeft)]),
+        [P.HoppingFacingLeft] = new([Segments.Whole(P.HoppingFacingLeft)], AnimationEnd.Holds),
+        [P.ContinueHoppingFacingLeft] = new([Segments.Whole(P.ContinueHoppingFacingLeft)], AnimationEnd.Holds),
+        [P.WallJumpLeftEligible] = new([Segments.Whole(P.WallJumpLeftEligible)], AnimationEnd.Holds),
+        [P.LookLeftAtSamusAndRunRight] = new([Segments.Whole(P.LookLeftAtSamusAndRunRight)], AnimationEnd.Holds),
+        [P.BeginRunningRight] = Animation<EtecoonSegment>.LeadingInto([Segments.Whole(P.BeginRunningRight)], [Segments.Whole(P.RunningRight)]),
+        [P.RunningRight] = Animation<EtecoonSegment>.Looping([Segments.Whole(P.RunningRight)]),
+        [P.WallJumpRight] = Animation<EtecoonSegment>.LeadingInto([Segments.Whole(P.WallJumpRight)], [Segments.Whole(P.JumpingRight)]),
+        [P.JumpingRight] = Animation<EtecoonSegment>.Looping([Segments.Whole(P.JumpingRight)]),
+        [P.HoppingFacingRight] = new([Segments.Whole(P.HoppingFacingRight)], AnimationEnd.Holds),
+        [P.ContinueHoppingFacingRight] = new([Segments.Whole(P.ContinueHoppingFacingRight)], AnimationEnd.Holds),
+        [P.WallJumpRightEligible] = new([Segments.Whole(P.WallJumpRightEligible)], AnimationEnd.Holds),
+        [P.StartingCrouch] = new([Segments.Whole(P.StartingCrouch)], AnimationEnd.Holds),
     };
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<EtecoonProgram, EtecoonFrame, NoAnimationCue> Show(int pose, int duration) => AnimationProgramStep<EtecoonProgram, EtecoonFrame, NoAnimationCue>.Show(new(pose), duration);
+    /// <summary>The flex its wake starts (#2061): its hop poses played over (<see cref="FlexRuns"/>), then its closing poses, held.</summary>
+    internal static Animation<EtecoonSegment> Flexing { get; } = new([Segments.Repeated(P.Flexing, FlexRuns), Segments.Whole(P.FlexEnd)], AnimationEnd.Holds);
 
-    /// <summary>Loads the loop counter with <paramref name="count"/>.</summary>
-    private static AnimationProgramStep<EtecoonProgram, EtecoonFrame, NoAnimationCue> SetCounter(int count) => AnimationProgramStep<EtecoonProgram, EtecoonFrame, NoAnimationCue>.SetCounter(count);
+    /// <summary>
+    /// The left hop entered at its crest (#2061), as hitting a ceiling enters it: the crest, then the way down.
+    /// </summary>
+    internal static AnimationPlayback<EtecoonSegment> LeftHopFromCrest { get; } = new(StartingAt[P.ContinueHoppingFacingLeft],
+        Segments.PlaceOfFrame(StartingAt[P.ContinueHoppingFacingLeft], P.ContinueHoppingFacingLeft, EnemyFrameId.EtecoonHopArmsFlungFacingLeft));
 
-    /// <summary>Repeats from <paramref name="program"/> while the loop counter counts down.</summary>
-    private static AnimationProgramStep<EtecoonProgram, EtecoonFrame, NoAnimationCue> RepeatWhileCounting(EtecoonProgram program) => AnimationProgramStep<EtecoonProgram, EtecoonFrame, NoAnimationCue>.RepeatWhileCounting(program);
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<EtecoonSegment> StartingWith(EtecoonSegment segment) => StartingAt[segment];
 
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<EtecoonProgram, EtecoonFrame, NoAnimationCue> GoTo(EtecoonProgram program) => AnimationProgramStep<EtecoonProgram, EtecoonFrame, NoAnimationCue>.GoTo(program);
+    /// <summary>One <paramref name="stride"/> (#2477), each of its poses shown for <paramref name="updates"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue>[] Stride(EtecoonStride stride, int updates) =>
+        [.. stride.Poses.Select(pose => Show(pose, updates))];
 
-    /// <summary>Runs on into <paramref name="program"/>, authored next.</summary>
-    private static AnimationProgramStep<EtecoonProgram, EtecoonFrame, NoAnimationCue> FallInto(EtecoonProgram program) => AnimationProgramStep<EtecoonProgram, EtecoonFrame, NoAnimationCue>.FallInto(program);
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, NoAnimationCue>.Frame(frame, duration);
 
-    /// <summary>Holds the last frame, as the native sleep does.</summary>
-    private static AnimationProgramStep<EtecoonProgram, EtecoonFrame, NoAnimationCue> Hold => AnimationProgramStep<EtecoonProgram, EtecoonFrame, NoAnimationCue>.Hold;
-
+    /// <summary>A still picture (#2275): <paramref name="frame"/>, held from the update it shows.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue> Hold(EnemyFrameId frame) => new AnimationBeat<EnemyFrameId, NoAnimationCue>.HeldFrame(frame);
 }

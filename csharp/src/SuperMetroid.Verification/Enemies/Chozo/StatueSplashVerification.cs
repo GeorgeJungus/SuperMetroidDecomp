@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Assets;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Hardware.ImportedSpritemapsVerification;
@@ -5,6 +6,9 @@ using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Rendering;
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.Core.Enemies.Drawing;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies.Chozo;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -21,16 +25,15 @@ internal static class StatueSplashVerification
         int splashes = 0;
         for (ushort random = 0; random < 64; random++)
         {
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new StandaloneRoomEnemyServices(() => random)) { TileArtwork = FixtureEnemyTileArtwork() };
-            enemies.Load(new RoomEnemyLoadRequest(room.State.EnemyPopulation, room.State.EnemyGraphicsSet, BgArtworkFixtures.For(new SnesVram()), new SnesCgram()));
-            foreach (var actor in enemies.Projectiles.EnemyProjectiles) actor.Kind = 0;
-            enemies.TourianUnlockBehavior.TourianStatueWaterSurface = new(0, 216);
-            enemies.TourianUnlockBehavior.SpawnTourianEyeGlow(0);
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(FixtureEnemyTileArtwork()), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new StandaloneRoomEnemyServices(() => random), statueRoom: new SuperMetroid.Core.World.TourianStatueRoom(new SuperMetroid.Core.Fx.RoomLiquidSurfaceLine(216)));
+            enemies.Load(RoomEnemyFrameFixtures.StandaloneLoad(room.State.EnemyPopulation, BgArtworkFixtures.For(new SnesVram()), RoomEnemyFrameFixtures.OpenRoom(new(64, 64)), RoomEnemyFrameFixtures.StandaloneSamus()));
+            foreach (var actor in enemies.Projectiles.EnemyProjectiles) actor.Delete();
+            EnemySystemFixtures.UnlockEffects(enemies).SpawnTourianEyeGlow(SuperMetroid.Core.Areas.Tourian.TourianStatueNativeWords.Eye(0));
             var eye = enemies.Projectiles.EnemyProjectiles.Single(p => p.IsActive);
-            RoomEnemyProjectileSlot? particle = null;
+            EnemyProjectile? particle = null;
             for (int frame = 0; frame < 200 && particle is null; frame++)
             {
-                enemies.StepEnemyProjectiles(assets.LevelData, null);
+                enemies.StepEnemyProjectiles(assets.LevelData, RoomEnemyFrameFixtures.StandaloneSamus());
                 particle = enemies.Projectiles.EnemyProjectiles.FirstOrDefault(p => p.IsActive && p.Kind == RoomEnemyProjectileKind.TourianStatueParticle);
             }
             AssertTrue(particle is not null, "retail eye instruction spawned a particle");
@@ -41,35 +44,35 @@ internal static class StatueSplashVerification
             AssertEqual(nativeY, particle.Velocity.Y.RawValue, $"native launch gravity for random {random}");
             // Children run later in the same descending pool pass, so seed the
             // subsequent integration from the already-advanced production position.
-            int x = (SnesSixteenSixteen.FromWhole(particle.Position.X.Whole)) | particle.Position.X.Fraction;
-            int y = (SnesSixteenSixteen.FromWhole(particle.Position.Y.Whole)) | particle.Position.Y.Fraction;
+            int x = (SixteenSixteenConstants2.FromWhole(particle.Position.X.Whole)) | particle.Position.X.Fraction;
+            int y = (SixteenSixteenConstants2.FromWhole(particle.Position.Y.Whole)) | particle.Position.Y.Fraction;
             short vy = unchecked((short)particle.Velocity.Y.RawValue);
             bool crossed = false;
             for (int frame = 0; frame < 200 && particle.IsActive; frame++)
             {
-                int previousY = unchecked((ushort)SnesSixteenSixteen.WholeOf(y));
-                x = unchecked(x + SnesSixteenSixteen.FromEightEight(unchecked((short)nativeX)));
-                y = unchecked(y + SnesSixteenSixteen.FromEightEight(vy));
-                bool crosses = (((216 - previousY) ^ (216 - unchecked((ushort)SnesSixteenSixteen.WholeOf(y)))) & 0x8000) != 0;
-                enemies.StepEnemyProjectiles(assets.LevelData, null);
+                int previousY = unchecked((ushort)SixteenSixteenConstants.WholeOf(y));
+                x = unchecked(x + EightEightOracle.ToSixteenSixteen(unchecked((short)nativeX)));
+                y = unchecked(y + EightEightOracle.ToSixteenSixteen(vy));
+                bool crosses = (((216 - previousY) ^ (216 - unchecked((ushort)SixteenSixteenConstants.WholeOf(y)))) & 0x8000) != 0;
+                enemies.StepEnemyProjectiles(assets.LevelData, RoomEnemyFrameFixtures.StandaloneSamus());
                 if (crosses)
                 {
                     var splash = enemies.Projectiles.EnemyProjectiles.FirstOrDefault(p => p.IsActive && p.Kind == RoomEnemyProjectileKind.TourianStatueSplash);
                     AssertTrue(splash is not null, "surface crossing spawned splash");
-                    AssertEqual(SnesFixedPosition.WholeOf(x), (splash ?? throw new InvalidOperationException("Verification requires splash.")).Position.X.Whole, "splash X follows native particle trajectory");
+                    AssertEqual((ushort)SixteenSixteenWords.WholeOf(unchecked((uint)x)), (splash ?? throw new InvalidOperationException("Verification requires splash.")).Position.X.Whole, "splash X follows native particle trajectory");
                     AssertEqual(212, splash.Position.Y.Whole, "splash is four pixels above water surface");
                     // Isolate the spawned actor after the real crossing so every
                     // emitted sprite can be compared against its native screen origin.
                     foreach (var other in enemies.Projectiles.EnemyProjectiles)
-                        if (other != splash) other.Kind = 0;
+                        if (other != splash) other.Delete();
                     int visibleFrames = 0;
-                    ushort splashX = SnesFixedPosition.WholeOf(x);
+                    ushort splashX = (ushort)SixteenSixteenWords.WholeOf(unchecked((uint)x));
                     for (int age = 0; age < 64 && splash.IsActive; age++)
                     {
                         var expectedOam = new OamBuffer();
                         expectedOam.BeginFrame();
                         DrawImportedEnemyProjectileSpritemap(bus, expectedOam, NativeEnemyProjectileSpritemap(bus, splash),
-                            new(unchecked((ushort)(splashX - 32)), 164), checked((ushort)splash.GraphicsIndex), true);
+                            new(unchecked((ushort)(splashX - 32)), 164), NativeSpriteGraphicsWords.GraphicsWord(splash.Graphics, enemies, splash.Graphics.PaletteRowIn(enemies)), true);
                         expectedOam.FinalizeFrame();
                         var actualOam = new OamBuffer();
                         actualOam.BeginFrame();
@@ -77,7 +80,7 @@ internal static class StatueSplashVerification
                         actualOam.FinalizeFrame();
                         AssertTrue(actualOam.ImageEquals(expectedOam), "splash OAM stays attached to native surface after camera subtraction");
                         if (actualOam.LastFinalizedSpriteCount != 0) visibleFrames++;
-                        enemies.StepEnemyProjectiles(assets.LevelData, null);
+                        enemies.StepEnemyProjectiles(assets.LevelData, RoomEnemyFrameFixtures.StandaloneSamus());
                     }
                     AssertTrue(visibleFrames > 0 && !splash.IsActive, "splash displays and expires through retail animation");
                     crossed = true;
@@ -92,9 +95,8 @@ internal static class StatueSplashVerification
     }
 
     /// <summary>Reads one native launch-table word for the independent trajectory reference.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for the $A0:B3C3 statue-particle launch table")]
     private static ushort ReadNativeStatueParticleWord(ISnesAddressSpace bus, int index) =>
-        RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), 0xa0b3c3 + index * 2);
+        RomDataReader.ReadWordFixedBank(bus, 0xa0b3c3 + index * 2);
 
     /// <summary>Runs the retail Tourian statue particle and splash check.</summary>
     [VerificationCommand("--statue-splash")]

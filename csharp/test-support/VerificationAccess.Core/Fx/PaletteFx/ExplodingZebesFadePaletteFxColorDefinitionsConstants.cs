@@ -1,5 +1,7 @@
 
-namespace SuperMetroid.Core.Fx.PaletteFx;
+using SuperMetroid.AssetExtraction.Fx.PaletteFx;
+
+namespace SuperMetroid.Core.Fx.ColourEffects;
 
 /// <summary>Cartridge values of <see cref="ExplodingZebesFadePaletteFxColorDefinitions"/> that only verification reads.</summary>
 internal static class ExplodingZebesFadePaletteFxColorDefinitionsConstants
@@ -17,10 +19,8 @@ internal static class ExplodingZebesFadePaletteFxColorDefinitionsConstants
         /// <inheritdoc cref="ExplodingZebesFadePaletteFxColorDefinitionsConstants.DefinitionPointer"/>
         internal static ushort DefinitionPointer => ExplodingZebesFadePaletteFxColorDefinitionsConstants.DefinitionPointer;
     }
-    /// <summary>The fade writes CGRAM from byte index <c>$01E0</c>.</summary>
-    public const ushort ColorByteIndex = 0x01e0;
     /// <summary>Colour <paramref name="color"/> of record <paramref name="frame"/>.</summary>
-    public static PaletteFxColorKey Color(int frame, int color) => ExplodingZebesFadePaletteFxColorDefinitions.Rows.Color(frame, color);
+    public static PaletteFxColorKey Color(int frame, int color) => ExplodingZebesFadePaletteFxColorDefinitions.ColorFrames.Color(frame, color);
     /// <summary>The one-shot fade contains seven timed records.</summary>
-    public static int FrameCount => ExplodingZebesFadePaletteFxColorDefinitions.Rows.FrameCount;
+    public static int FrameCount => ExplodingZebesFadePaletteFxColorDefinitions.ColorFrames.FrameCount;
 }

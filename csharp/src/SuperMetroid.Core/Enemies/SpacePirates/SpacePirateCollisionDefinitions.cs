@@ -1,310 +1,233 @@
 using SuperMetroid.Core.Enemies.Artwork;
-using S = SuperMetroid.Core.Enemies.SpacePirates.SpacePirateHitboxShot;
-using T = SuperMetroid.Core.Enemies.SpacePirates.SpacePirateHitboxTouch;
 
 namespace SuperMetroid.Core.Enemies.SpacePirates;
 
-/// <summary>Fixed walking/wall/ninja-Pirate collision data, separate from editable OAM art.</summary>
+/// <summary>Fixed walking/wall/ninja-Pirate collision data, separate from editable sprite art.</summary>
 /// <remarks>
-/// Reviewed for #1165. The 132 frame records lie in 8 contiguous runs, so every frame address derives from its run
-/// start and the preceding record sizes. Each component references its hitbox list directly; where the 147 lists lie
-/// in the cartridge is known only to the verification oracle. Component placements and list rectangles are authored
-/// per drawing and retained: no hitbox list is a facing mirror of another, and the 105 lists that repeat another
-/// list's rectangles stay separate records.
+/// Each of the Pirates' frames lists its own hitboxes, placed from the Pirate's origin and drawn per frame: no frame's
+/// hitboxes mirror another's facing, and frames that show the same hitboxes name one shared list (#2557). A Pirate's touch and shots
+/// take the reaction of the first hitbox they overlap, in each frame's listed order.
 /// </remarks>
 internal static class SpacePirateCollisionDefinitions
 {
-    /// <summary>
-    /// The 147 authored hitbox lists in native record order; components reference them directly, and the
-    /// verification oracle owns where each list lies in the cartridge. Lists that repeat another list's
-    /// rectangles stay separate records, as authored.
-    /// </summary>
-    internal static readonly SpacePirateCollisionHitbox[][] HitboxLists =
+    /// <summary>How long a Pirate that reflects a shot stays invincible, in updates.</summary>
+    internal const int ReflectInvincibility = 10;
+
+    /// <summary>A Pirate's touch: Samus takes contact damage.</summary>
+    private static readonly EnemyReaction Touch = SpacePirateReactions.Touch;
+    /// <summary>A shot that hurts a walking or wall Pirate, or a silver ninja.</summary>
+    private static readonly EnemyReaction Shot = SpacePirateReactions.Shot;
+    /// <summary>A shot at a gold ninja where it can be hurt.</summary>
+    private static readonly EnemyReaction GoldVulnerableShot = SpacePirateReactions.GoldNinjaVulnerableHitboxShot;
+    /// <summary>A shot at a gold ninja where it cannot be hurt.</summary>
+    private static readonly EnemyReaction GoldInvincibleShot = SpacePirateReactions.GoldNinjaInvincibleHitboxShot;
+
+    /// <summary>The one hitbox a ninja shows in every frame of its spin.</summary>
+    private static readonly EnemyCollisionHitbox[] SpinHitboxes = [new(-11, -13, 10, 10, Touch, GoldInvincibleShot)];
+
+    /// <summary>The one hitbox a ninja shows in every frame of its ready stance.</summary>
+    private static readonly EnemyCollisionHitbox[] ReadyStanceHitboxes = [new(-7, -16, 6, 33, Touch, GoldInvincibleShot)];
+
+    /// <summary>The one hitbox a ninja shows tucked in its jump, in either facing.</summary>
+    private static readonly EnemyCollisionHitbox[] TuckedJumpHitboxes = [new(-7, -19, 6, 16, Touch, Shot)];
+
+    /// <summary>The hitboxes a Pirate facing left shows while a leg passes the other: head and legs.</summary>
+    private static readonly EnemyCollisionHitbox[] LeftLegPassingHitboxes =
     [
-        [new(0, 0, 0, 0, T.Ordinary, S.Ordinary)],
-        [new(-18, -19, 6, 0, T.Pirate, S.Pirate)],
-        [new(-18, -19, 6, 0, T.Pirate, S.Pirate)],
-        [new(-18, -19, 6, 0, T.Pirate, S.Pirate)],
-        [new(-18, -19, 6, 0, T.Pirate, S.Pirate)],
-        [new(-18, -19, 6, 0, T.Pirate, S.Pirate)],
-        [new(-14, 0, 4, 30, T.Pirate, S.Pirate)],
-        [new(-15, 0, -1, 30, T.Pirate, S.Pirate)],
-        [new(-15, -6, 0, 23, T.Pirate, S.Pirate)],
-        [new(-16, -5, -1, 25, T.Pirate, S.Pirate)],
-        [new(-17, -8, 0, 30, T.Pirate, S.Pirate)],
-        [new(-13, -19, 10, 30, T.Pirate, S.Pirate)],
-        [new(-15, -19, 14, 6, T.Pirate, S.Pirate)],
-        [new(-16, -19, 14, 3, T.Pirate, S.Pirate)],
-        [new(-10, -21, 19, 22, T.Pirate, S.Pirate)],
-        [new(-8, -19, 18, 16, T.Pirate, S.Pirate)],
-        [new(-9, -23, 17, 0, T.Pirate, S.Pirate)],
-        [new(-9, -19, 16, 0, T.Pirate, S.Pirate)],
-        [new(-9, -19, 17, 0, T.Pirate, S.Pirate)],
-        [new(-9, -19, 16, 0, T.Pirate, S.Pirate)],
-        [new(-9, -19, 17, 0, T.Pirate, S.Pirate)],
-        [new(-7, 0, 15, 30, T.Pirate, S.Pirate)],
-        [new(-2, 0, 15, 30, T.Pirate, S.Pirate)],
-        [new(-2, 0, 15, 23, T.Pirate, S.Pirate)],
-        [new(0, 0, 15, 25, T.Pirate, S.Pirate)],
-        [new(-1, 0, 15, 30, T.Pirate, S.Pirate)],
-        [new(-15, -19, 15, 0, T.Pirate, S.Pirate)],
-        [new(-15, -19, 14, 3, T.Pirate, S.Pirate)],
-        [new(-20, -19, 10, 25, T.Pirate, S.Pirate)],
-        [new(-20, -19, 6, 16, T.Pirate, S.Pirate)],
-        [new(-11, 0, 8, 30, T.Pirate, S.Pirate)],
-        [new(-11, 0, 8, 30, T.Pirate, S.Pirate)],
-        [new(-7, 0, 6, 30, T.Pirate, S.Pirate)],
-        [new(-7, 0, 6, 30, T.Pirate, S.Pirate)],
-        [new(-7, 0, 6, 30, T.Pirate, S.Pirate)],
-        [new(-7, 0, 6, 30, T.Pirate, S.Pirate)],
-        [new(-7, 0, 6, 30, T.Pirate, S.Pirate)],
-        [new(-7, 0, 6, 30, T.Pirate, S.Pirate)],
-        [new(-7, 0, 6, 30, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-7, 0, 6, 30, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-7, -19, 6, 0, T.Pirate, S.Pirate)],
-        [new(-7, -19, 6, 0, T.Pirate, S.Pirate)],
-        [new(-7, 0, 6, 30, T.Pirate, S.Pirate)],
-        [new(-7, 0, 6, 30, T.Pirate, S.Pirate)],
-        [new(-7, 0, 6, 30, T.Pirate, S.Pirate)],
-        [new(-7, 0, 6, 30, T.Pirate, S.Pirate)],
-        [new(-7, -1, 6, 30, T.Pirate, S.Pirate)],
-        [new(-7, 0, 6, 30, T.Pirate, S.Pirate)],
-        [new(-7, 0, 6, 30, T.Pirate, S.Pirate)],
-        [new(-7, 0, 6, 30, T.Pirate, S.Pirate)],
-        [new(-7, 0, 6, 30, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-7, 0, 6, 30, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-7, -19, 6, 0, T.Pirate, S.Pirate)],
-        [new(-7, -19, 6, 0, T.Pirate, S.Pirate)],
-        [new(-7, -19, 6, 0, T.Pirate, S.Pirate)],
-        [new(-7, -19, 6, 0, T.Pirate, S.Pirate)],
-        [new(-7, -19, 6, 0, T.Pirate, S.Pirate)],
-        [new(-7, -19, 6, 0, T.Pirate, S.Pirate)],
-        [new(-7, -19, 6, 0, T.Pirate, S.Pirate)],
-        [new(-7, -19, 6, 0, T.Pirate, S.Pirate)],
-        [new(-7, -19, 6, 0, T.Pirate, S.Pirate)],
-        [new(-7, -19, 6, 0, T.Pirate, S.Pirate)],
-        [new(-7, -19, 6, 0, T.Pirate, S.Pirate)],
-        [new(-7, -19, 6, 0, T.Pirate, S.Pirate)],
-        [new(-7, 0, 6, 30, T.Pirate, S.Pirate)],
-        [new(-7, 0, 6, 30, T.Pirate, S.Pirate)],
-        [new(-7, 0, 6, 30, T.Pirate, S.Pirate)],
-        [new(-7, 0, 6, 30, T.Pirate, S.Pirate)],
-        [new(-7, 0, 6, 30, T.Pirate, S.Pirate)],
-        [new(-7, 0, 6, 30, T.Pirate, S.Pirate)],
-        [new(-7, 0, 6, 30, T.Pirate, S.Pirate)],
-        [new(-7, 0, 6, 30, T.Pirate, S.Pirate)],
-        [new(-7, -19, 6, 0, T.Pirate, S.GoldNinjaVulnerable)],
-        [new(-7, -19, 6, 0, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-7, -19, 6, 0, T.Pirate, S.Pirate)],
-        [new(-7, -19, 6, 0, T.Pirate, S.Pirate)],
-        [new(-7, -19, 6, 0, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-7, -19, 6, 0, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-7, -19, 6, 0, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-7, -19, 6, 0, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-7, -19, 6, 0, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-7, -19, 6, 30, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-7, -19, 6, 30, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-7, -19, 6, 30, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-7, -19, 6, 0, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-7, -19, 6, 23, T.Pirate, S.Pirate), new(-18, -18, -7, 2, T.Pirate, S.GoldNinjaVulnerable)],
-        [new(-7, -19, 6, 23, T.Pirate, S.GoldNinjaInvincible), new(-18, -18, -7, 2, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-7, 0, 6, 30, T.Pirate, S.Pirate)],
-        [new(-7, 0, 6, 30, T.Pirate, S.Pirate)],
-        [new(-7, 0, 6, 30, T.Pirate, S.Pirate)],
-        [new(-7, 0, 6, 30, T.Pirate, S.Pirate)],
-        [new(-7, 0, 6, 30, T.Pirate, S.Pirate)],
-        [new(-7, 0, 6, 30, T.Pirate, S.Pirate)],
-        [new(-7, 0, 6, 30, T.Pirate, S.Pirate)],
-        [new(-7, 0, 6, 30, T.Pirate, S.Pirate)],
-        [new(-7, -19, 6, 0, T.Pirate, S.GoldNinjaVulnerable)],
-        [new(-7, -19, 6, 0, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-7, -19, 6, 0, T.Pirate, S.GoldNinjaVulnerable)],
-        [new(-7, -19, 6, 0, T.Pirate, S.GoldNinjaVulnerable)],
-        [new(-7, -19, 6, 0, T.Pirate, S.GoldNinjaVulnerable)],
-        [new(-7, -19, 6, 0, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-7, -19, 6, 0, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-7, -19, 6, 0, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-7, -19, 6, 0, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-7, -19, 6, 30, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-7, -19, 6, 30, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-7, -19, 6, 30, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-7, -19, 6, 0, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-7, -19, 6, 23, T.Pirate, S.Pirate), new(6, -19, 17, 1, T.Pirate, S.GoldNinjaVulnerable)],
-        [new(-7, -19, 6, 23, T.Pirate, S.GoldNinjaInvincible), new(6, -19, 17, 1, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-11, -13, 10, 10, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-11, -13, 10, 10, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-11, -13, 10, 10, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-11, -13, 10, 10, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-11, -13, 10, 10, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-11, -13, 10, 10, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-11, -13, 10, 10, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-11, -13, 10, 10, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-11, -13, 10, 10, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-11, -13, 10, 10, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-11, -13, 10, 10, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-11, -13, 10, 10, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-11, -13, 10, 10, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-11, -13, 10, 10, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-11, -13, 10, 10, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-11, -13, 10, 10, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-7, -19, 6, 30, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-7, 0, 6, 30, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-7, 0, 6, 30, T.Pirate, S.Pirate)],
-        [new(-7, -19, 6, 0, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-7, -19, 6, 0, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-7, 0, 6, 30, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-7, 0, 6, 30, T.Pirate, S.Pirate)],
-        [new(-7, -19, 6, 0, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-7, -19, 6, 0, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-7, -19, 6, 0, T.Pirate, S.Pirate)],
-        [new(-7, -19, 6, 16, T.Pirate, S.Pirate)],
-        [new(-7, -19, 6, 30, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-7, -19, 6, 30, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-7, -19, 6, 30, T.Pirate, S.GoldNinjaInvincible), new(-34, -5, 3, 30, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-7, -19, 6, 16, T.Pirate, S.Pirate), new(-33, 3, -7, 16, T.Pirate, S.Pirate)],
-        [new(-7, -19, 6, 0, T.Pirate, S.Pirate)],
-        [new(-7, -19, 6, 16, T.Pirate, S.Pirate)],
-        [new(-7, -19, 6, 30, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-7, -19, 6, 30, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-7, -19, 6, 30, T.Pirate, S.GoldNinjaInvincible), new(6, -6, 32, 30, T.Pirate, S.GoldNinjaInvincible)],
-        [new(-7, -19, 6, 16, T.Pirate, S.Pirate), new(6, 3, 31, 16, T.Pirate, S.Pirate)],
+        new(-12, -16, 1, 3, Touch, Shot), new(-7, 0, 6, 30, Touch, Shot),
     ];
 
-    /// <summary>The walking, wall and ninja frames' authored component placements, and the common empty frame's.</summary>
-    internal static EnemyFrameCollision<SpacePirateCollisionComponent> Frames { get; } = new()
-    {
-        { EnemyFrameId.EmptyExtended, [new(new(0, 0), HitboxLists[0])] },
-        { EnemyFrameId.WallPirateClimbLeft0, [new(new(0, 0), HitboxLists[10]), new(new(0, 0), HitboxLists[1])] },
-        { EnemyFrameId.WallPirateClimbLeft1, [new(new(0, 0), HitboxLists[9]), new(new(0, 0), HitboxLists[2])] },
-        { EnemyFrameId.WallPirateClimbLeft2, [new(new(0, 0), HitboxLists[8]), new(new(0, 0), HitboxLists[3])] },
-        { EnemyFrameId.WallPirateClimbLeft3, [new(new(0, 0), HitboxLists[4]), new(new(0, 0), HitboxLists[7])] },
-        { EnemyFrameId.WallPirateClimbLeft4, [new(new(0, 0), HitboxLists[5]), new(new(0, 0), HitboxLists[6])] },
-        { EnemyFrameId.WallPirateFireJumpRight0, [new(new(0, -2), HitboxLists[12]), new(new(0, 0), HitboxLists[10])] },
-        { EnemyFrameId.WallPirateFireJumpRight1, [new(new(1, -2), HitboxLists[13]), new(new(0, 0), HitboxLists[6])] },
-        { EnemyFrameId.WallPirateFireJumpRight2, [new(new(0, 0), HitboxLists[14])] },
-        { EnemyFrameId.WallPirateFireJumpRight3, [new(new(0, 0), HitboxLists[15])] },
-        { EnemyFrameId.WallPirateClimbRight0, [new(new(0, 0), HitboxLists[25]), new(new(0, 0), HitboxLists[16])] },
-        { EnemyFrameId.WallPirateClimbRight1, [new(new(0, 0), HitboxLists[24]), new(new(0, 0), HitboxLists[17])] },
-        { EnemyFrameId.WallPirateClimbRight2, [new(new(0, 0), HitboxLists[23]), new(new(0, 0), HitboxLists[18])] },
-        { EnemyFrameId.WallPirateClimbRight3, [new(new(0, 0), HitboxLists[19]), new(new(0, 0), HitboxLists[22])] },
-        { EnemyFrameId.WallPirateClimbRight4, [new(new(0, 0), HitboxLists[20]), new(new(0, 0), HitboxLists[21])] },
-        { EnemyFrameId.WallPirateFireJumpLeft0, [new(new(0, 0), HitboxLists[26]), new(new(0, 2), HitboxLists[21])] },
-        { EnemyFrameId.WallPirateFireJumpLeft1, [new(new(0, 0), HitboxLists[27]), new(new(0, 2), HitboxLists[21])] },
-        { EnemyFrameId.WallPirateFireJumpLeft2, [new(new(0, 0), HitboxLists[28])] },
-        { EnemyFrameId.WallPirateFireJumpLeft3, [new(new(0, 0), HitboxLists[29])] },
-        { EnemyFrameId.WalkingPirateWalkLeft0, [new(new(-5, 3), HitboxLists[72]), new(new(0, 0), HitboxLists[30])] },
-        { EnemyFrameId.WalkingPirateWalkLeft1, [new(new(-5, 3), HitboxLists[74]), new(new(0, 0), HitboxLists[31])] },
-        { EnemyFrameId.WalkingPirateWalkLeft2, [new(new(-5, 3), HitboxLists[75]), new(new(0, 0), HitboxLists[32])] },
-        { EnemyFrameId.WalkingPirateWalkLeft3, [new(new(-5, 3), HitboxLists[76]), new(new(2, 0), HitboxLists[33])] },
-        { EnemyFrameId.WalkingPirateWalkLeft4, [new(new(-5, 3), HitboxLists[76]), new(new(2, 0), HitboxLists[34])] },
-        { EnemyFrameId.WalkingPirateWalkLeft5, [new(new(-5, 3), HitboxLists[75]), new(new(2, 0), HitboxLists[35])] },
-        { EnemyFrameId.WalkingPirateWalkLeft6, [new(new(-5, 3), HitboxLists[74]), new(new(0, 0), HitboxLists[36])] },
-        { EnemyFrameId.WalkingPirateWalkLeft7, [new(new(-5, 3), HitboxLists[72]), new(new(0, 0), HitboxLists[37])] },
-        { EnemyFrameId.NinjaPirate8A54, [new(new(0, 5), HitboxLists[73]), new(new(0, 3), HitboxLists[39])] },
-        { EnemyFrameId.NinjaPirate8A66, [new(new(0, 5), HitboxLists[77]), new(new(0, 3), HitboxLists[38])] },
-        { EnemyFrameId.NinjaPirate8A78, [new(new(0, 5), HitboxLists[78]), new(new(0, 3), HitboxLists[38])] },
-        { EnemyFrameId.NinjaPirate8A8A, [new(new(0, 4), HitboxLists[79]), new(new(0, 3), HitboxLists[38])] },
-        { EnemyFrameId.NinjaPirate8A9C, [new(new(0, 3), HitboxLists[80]), new(new(0, 3), HitboxLists[38])] },
-        { EnemyFrameId.NinjaPirate8AAE, [new(new(0, 5), HitboxLists[79]), new(new(0, 3), HitboxLists[38])] },
-        { EnemyFrameId.NinjaPirate8AC0, [new(new(0, 5), HitboxLists[77]), new(new(0, 3), HitboxLists[38])] },
-        { EnemyFrameId.NinjaPirate8AD2, [new(new(0, 6), HitboxLists[76]), new(new(0, 3), HitboxLists[38])] },
-        { EnemyFrameId.NinjaPirate8AE4, [new(new(0, 7), HitboxLists[84]), new(new(0, 3), HitboxLists[39])] },
-        { EnemyFrameId.WalkingPirateWalkRight0, [new(new(5, 3), HitboxLists[95]), new(new(0, 0), HitboxLists[42])] },
-        { EnemyFrameId.WalkingPirateWalkRight1, [new(new(5, 3), HitboxLists[97]), new(new(0, 0), HitboxLists[43])] },
-        { EnemyFrameId.WalkingPirateWalkRight2, [new(new(5, 3), HitboxLists[98]), new(new(0, 0), HitboxLists[44])] },
-        { EnemyFrameId.WalkingPirateWalkRight3, [new(new(5, 3), HitboxLists[99]), new(new(0, 0), HitboxLists[45])] },
-        { EnemyFrameId.WalkingPirateWalkRight4, [new(new(5, 3), HitboxLists[99]), new(new(-1, 0), HitboxLists[46])] },
-        { EnemyFrameId.WalkingPirateWalkRight5, [new(new(5, 3), HitboxLists[98]), new(new(0, 0), HitboxLists[47])] },
-        { EnemyFrameId.WalkingPirateWalkRight6, [new(new(5, 3), HitboxLists[97]), new(new(1, 0), HitboxLists[48])] },
-        { EnemyFrameId.WalkingPirateWalkRight7, [new(new(5, 3), HitboxLists[95]), new(new(1, 0), HitboxLists[49])] },
-        { EnemyFrameId.NinjaPirate8B86, [new(new(0, 5), HitboxLists[96]), new(new(0, 3), HitboxLists[51])] },
-        { EnemyFrameId.NinjaPirate8B98, [new(new(0, 5), HitboxLists[100]), new(new(0, 3), HitboxLists[50])] },
-        { EnemyFrameId.NinjaPirate8BAA, [new(new(0, 5), HitboxLists[101]), new(new(0, 3), HitboxLists[50])] },
-        { EnemyFrameId.NinjaPirate8BBC, [new(new(0, 4), HitboxLists[102]), new(new(0, 3), HitboxLists[50])] },
-        { EnemyFrameId.NinjaPirate8BCE, [new(new(0, 3), HitboxLists[103]), new(new(0, 3), HitboxLists[50])] },
-        { EnemyFrameId.NinjaPirate8BE0, [new(new(0, 5), HitboxLists[102]), new(new(0, 3), HitboxLists[50])] },
-        { EnemyFrameId.NinjaPirate8BF2, [new(new(0, 5), HitboxLists[99]), new(new(0, 3), HitboxLists[50])] },
-        { EnemyFrameId.NinjaPirate8C16, [new(new(0, 7), HitboxLists[107]), new(new(0, 3), HitboxLists[51])] },
-        { EnemyFrameId.WalkingPirateFireLeft0, [new(new(0, 3), HitboxLists[52]), new(new(0, 3), HitboxLists[38])] },
-        { EnemyFrameId.WalkingPirateFireLeft1, [new(new(0, 3), HitboxLists[53]), new(new(0, 3), HitboxLists[38])] },
-        { EnemyFrameId.WalkingPirateFireLeft2, [new(new(0, 3), HitboxLists[54]), new(new(0, 3), HitboxLists[38])] },
-        { EnemyFrameId.WalkingPirateFireLeft3, [new(new(0, 3), HitboxLists[55]), new(new(0, 3), HitboxLists[38])] },
-        { EnemyFrameId.WalkingPirateFireLeft4, [new(new(-1, 4), HitboxLists[56]), new(new(0, 3), HitboxLists[38])] },
-        { EnemyFrameId.WalkingPirateFireLeft5, [new(new(-2, 6), HitboxLists[57]), new(new(0, 3), HitboxLists[39])] },
-        { EnemyFrameId.WalkingPirateFireRight0, [new(new(0, 3), HitboxLists[58]), new(new(0, 3), HitboxLists[50])] },
-        { EnemyFrameId.WalkingPirateFireRight1, [new(new(0, 3), HitboxLists[59]), new(new(0, 3), HitboxLists[50])] },
-        { EnemyFrameId.WalkingPirateFireRight2, [new(new(0, 3), HitboxLists[60]), new(new(0, 3), HitboxLists[50])] },
-        { EnemyFrameId.WalkingPirateFireRight3, [new(new(0, 3), HitboxLists[61]), new(new(0, 3), HitboxLists[50])] },
-        { EnemyFrameId.WalkingPirateFireRight4, [new(new(1, 4), HitboxLists[62]), new(new(0, 3), HitboxLists[50])] },
-        { EnemyFrameId.WalkingPirateFireRight5, [new(new(2, 6), HitboxLists[63]), new(new(0, 3), HitboxLists[51])] },
-        { EnemyFrameId.WalkingPirateLookLeft0, [new(new(-5, -12), HitboxLists[52]), new(new(0, 3), HitboxLists[40]), new(new(0, 3), HitboxLists[38])] },
-        { EnemyFrameId.WalkingPirateLookLeft1, [new(new(0, 3), HitboxLists[52]), new(new(0, 3), HitboxLists[38])] },
-        { EnemyFrameId.WalkingPirateLookLeft2, [new(new(-5, -11), HitboxLists[52]), new(new(0, 3), HitboxLists[40]), new(new(0, 3), HitboxLists[38])] },
-        { EnemyFrameId.WalkingPirateLookRight0, [new(new(5, -12), HitboxLists[52]), new(new(0, 3), HitboxLists[41]), new(new(0, 3), HitboxLists[50])] },
-        { EnemyFrameId.WalkingPirateLookRight1, [new(new(0, 3), HitboxLists[58]), new(new(0, 3), HitboxLists[50])] },
-        { EnemyFrameId.WalkingPirateLookRight2, [new(new(5, -11), HitboxLists[52]), new(new(0, 3), HitboxLists[41]), new(new(0, 3), HitboxLists[50])] },
-        { EnemyFrameId.WalkingPirateLookShared, [new(new(0, 1), HitboxLists[11])] },
-        { EnemyFrameId.NinjaPirate8D96, [new(new(0, 0), HitboxLists[110])] },
-        { EnemyFrameId.NinjaPirate8DA0, [new(new(0, 0), HitboxLists[111])] },
-        { EnemyFrameId.NinjaPirate8DAA, [new(new(0, 0), HitboxLists[112])] },
-        { EnemyFrameId.NinjaPirate8DB4, [new(new(0, 0), HitboxLists[113])] },
-        { EnemyFrameId.NinjaPirate8DBE, [new(new(0, 0), HitboxLists[114])] },
-        { EnemyFrameId.NinjaPirate8DC8, [new(new(0, 0), HitboxLists[115])] },
-        { EnemyFrameId.NinjaPirate8DD2, [new(new(0, 0), HitboxLists[116])] },
-        { EnemyFrameId.NinjaPirate8DDC, [new(new(0, 0), HitboxLists[117])] },
-        { EnemyFrameId.NinjaPirate8DE6, [new(new(0, 0), HitboxLists[118])] },
-        { EnemyFrameId.NinjaPirate8DF0, [new(new(0, 0), HitboxLists[119])] },
-        { EnemyFrameId.NinjaPirate8DFA, [new(new(0, 0), HitboxLists[120])] },
-        { EnemyFrameId.NinjaPirate8E04, [new(new(0, 0), HitboxLists[121])] },
-        { EnemyFrameId.NinjaPirate8E0E, [new(new(0, 0), HitboxLists[122])] },
-        { EnemyFrameId.NinjaPirate8E18, [new(new(0, 0), HitboxLists[123])] },
-        { EnemyFrameId.NinjaPirate8E22, [new(new(0, 0), HitboxLists[124])] },
-        { EnemyFrameId.NinjaPirate8E2C, [new(new(0, 0), HitboxLists[125])] },
-        { EnemyFrameId.NinjaPirate8E36, [new(new(-5, 1), HitboxLists[72]), new(new(0, -2), HitboxLists[64])] },
-        { EnemyFrameId.NinjaPirate8E48, [new(new(-5, 3), HitboxLists[74]), new(new(-1, 0), HitboxLists[65])] },
-        { EnemyFrameId.NinjaPirate8E5A, [new(new(-5, 4), HitboxLists[75]), new(new(0, 0), HitboxLists[66])] },
-        { EnemyFrameId.NinjaPirate8E6C, [new(new(-5, 2), HitboxLists[76]), new(new(-1, 0), HitboxLists[67])] },
-        { EnemyFrameId.NinjaPirate8E7E, [new(new(-5, 1), HitboxLists[76]), new(new(2, -2), HitboxLists[68])] },
-        { EnemyFrameId.NinjaPirate8E90, [new(new(-5, 3), HitboxLists[75]), new(new(2, 0), HitboxLists[69])] },
-        { EnemyFrameId.NinjaPirate8EA2, [new(new(-5, 3), HitboxLists[74]), new(new(0, 0), HitboxLists[70])] },
-        { EnemyFrameId.NinjaPirate8EB4, [new(new(-5, 1), HitboxLists[72]), new(new(0, 0), HitboxLists[71])] },
-        { EnemyFrameId.NinjaPirate8EC6, [new(new(5, 1), HitboxLists[95]), new(new(0, -2), HitboxLists[87])] },
-        { EnemyFrameId.NinjaPirate8ED8, [new(new(5, 3), HitboxLists[97]), new(new(0, 0), HitboxLists[88])] },
-        { EnemyFrameId.NinjaPirate8EEA, [new(new(5, 4), HitboxLists[98]), new(new(0, 0), HitboxLists[89])] },
-        { EnemyFrameId.NinjaPirate8EFC, [new(new(5, 2), HitboxLists[99]), new(new(0, 0), HitboxLists[90])] },
-        { EnemyFrameId.NinjaPirate8F0E, [new(new(5, 1), HitboxLists[99]), new(new(-1, -1), HitboxLists[91])] },
-        { EnemyFrameId.NinjaPirate8F20, [new(new(5, 3), HitboxLists[98]), new(new(0, 0), HitboxLists[92])] },
-        { EnemyFrameId.NinjaPirate8F32, [new(new(5, 3), HitboxLists[97]), new(new(1, 0), HitboxLists[93])] },
-        { EnemyFrameId.NinjaPirate8F44, [new(new(5, 1), HitboxLists[95]), new(new(1, 0), HitboxLists[94])] },
-        { EnemyFrameId.NinjaPirate8F56, [new(new(0, 3), HitboxLists[81])] },
-        { EnemyFrameId.NinjaPirate8F60, [new(new(0, 3), HitboxLists[82])] },
-        { EnemyFrameId.NinjaPirate8F6A, [new(new(0, 3), HitboxLists[83])] },
-        { EnemyFrameId.NinjaPirate8F74, [new(new(0, 3), HitboxLists[104])] },
-        { EnemyFrameId.NinjaPirate8F7E, [new(new(0, 3), HitboxLists[105])] },
-        { EnemyFrameId.NinjaPirate8F88, [new(new(0, 3), HitboxLists[106])] },
-        { EnemyFrameId.WalkingPirateFlinchLeft, [new(new(0, 8), HitboxLists[85])] },
-        { EnemyFrameId.NinjaPirate8F9C, [new(new(0, 8), HitboxLists[86])] },
-        { EnemyFrameId.WalkingPirateFlinchRight, [new(new(0, 8), HitboxLists[108])] },
-        { EnemyFrameId.NinjaPirate8FB0, [new(new(0, 8), HitboxLists[109])] },
-        { EnemyFrameId.NinjaPirate900A, [new(new(0, 0), HitboxLists[136])] },
-        { EnemyFrameId.NinjaPirate9014, [new(new(0, 0), HitboxLists[140])] },
-        { EnemyFrameId.NinjaPirate901E, [new(new(0, 0), HitboxLists[142])] },
-        { EnemyFrameId.NinjaPirate9028, [new(new(0, 0), HitboxLists[146])] },
-        { EnemyFrameId.NinjaPirate9032, [new(new(5, 0), HitboxLists[138])] },
-        { EnemyFrameId.NinjaPirate903C, [new(new(-5, 1), HitboxLists[139])] },
-        { EnemyFrameId.NinjaPirate9046, [new(new(-5, 0), HitboxLists[144])] },
-        { EnemyFrameId.NinjaPirate9050, [new(new(5, 1), HitboxLists[145])] },
-        { EnemyFrameId.NinjaPirate90FE, [new(new(0, 5), HitboxLists[135]), new(new(0, 3), HitboxLists[128])] },
-        { EnemyFrameId.NinjaPirate9280, [new(new(0, 5), HitboxLists[141]), new(new(0, 3), HitboxLists[132])] },
-        { EnemyFrameId.NinjaPirate9372, [new(new(2, 0), HitboxLists[137])] },
-        { EnemyFrameId.NinjaPirate937C, [new(new(-2, 0), HitboxLists[143])] },
-        { EnemyFrameId.NinjaPirate93EA, [new(new(-5, -12), HitboxLists[133]), new(new(0, 3), HitboxLists[129]), new(new(0, 3), HitboxLists[127])] },
-        { EnemyFrameId.NinjaPirate9404, [new(new(0, 3), HitboxLists[133]), new(new(0, 3), HitboxLists[127])] },
-        { EnemyFrameId.NinjaPirate9416, [new(new(-5, -11), HitboxLists[133]), new(new(0, 3), HitboxLists[129]), new(new(0, 3), HitboxLists[127])] },
-        { EnemyFrameId.NinjaPirate9430, [new(new(5, -12), HitboxLists[133]), new(new(0, 3), HitboxLists[130]), new(new(0, 3), HitboxLists[131])] },
-        { EnemyFrameId.NinjaPirate944A, [new(new(0, 3), HitboxLists[134]), new(new(0, 3), HitboxLists[131])] },
-        { EnemyFrameId.NinjaPirate945C, [new(new(5, -11), HitboxLists[133]), new(new(0, 3), HitboxLists[130]), new(new(0, 3), HitboxLists[131])] },
-        { EnemyFrameId.NinjaPirate9476, [new(new(0, 1), HitboxLists[126])] },
-    };
+    /// <summary>The hitboxes a walking Pirate facing left shows while planting its far leg or swinging its near leg back.</summary>
+    private static readonly EnemyCollisionHitbox[] LeftLegPlantingHitboxes =
+    [
+        new(-12, -16, 1, 3, Touch, GoldInvincibleShot), new(-5, 0, 8, 30, Touch, Shot),
+    ];
 
+    /// <summary>The hitboxes a Pirate facing left shows while lifting its near leg.</summary>
+    private static readonly EnemyCollisionHitbox[] LeftLegLiftingHitboxes =
+    [
+        new(-12, -16, 1, 3, Touch, Shot), new(-5, 0, 8, 30, Touch, Shot),
+    ];
+
+    /// <summary>The hitboxes a ninja shows crouched or with its claws low, in either facing.</summary>
+    private static readonly EnemyCollisionHitbox[] CrouchHitboxes =
+    [
+        new(-7, -14, 6, 5, Touch, GoldInvincibleShot), new(-7, 3, 6, 33, Touch, GoldInvincibleShot),
+    ];
+
+    /// <summary>The hitboxes a ninja shows with a claw raised high, in either facing.</summary>
+    private static readonly EnemyCollisionHitbox[] ClawRaisedHighHitboxes =
+    [
+        new(-7, -15, 6, 4, Touch, GoldInvincibleShot), new(-7, 3, 6, 33, Touch, GoldInvincibleShot),
+    ];
+
+    /// <summary>The hitboxes a ninja shows with a claw overhead or standing, in either facing.</summary>
+    private static readonly EnemyCollisionHitbox[] ClawOverheadHitboxes =
+    [
+        new(-7, -16, 6, 3, Touch, GoldInvincibleShot), new(-7, 3, 6, 33, Touch, GoldInvincibleShot),
+    ];
+
+    /// <summary>The hitboxes a ninja shows upright with its claws lowered, in either facing.</summary>
+    private static readonly EnemyCollisionHitbox[] UprightClawsLoweredHitboxes =
+    [
+        new(-7, -12, 6, 7, Touch, GoldInvincibleShot), new(-7, 3, 6, 33, Touch, GoldInvincibleShot),
+    ];
+
+    /// <summary>The hitboxes a Pirate facing right shows through most of its stride.</summary>
+    private static readonly EnemyCollisionHitbox[] RightStrideHitboxes =
+    [
+        new(-2, -16, 11, 3, Touch, GoldVulnerableShot), new(-7, 0, 6, 30, Touch, Shot),
+    ];
+
+    /// <summary>The hitboxes a Pirate facing right shows while its near leg passes the other.</summary>
+    private static readonly EnemyCollisionHitbox[] RightLegPassingHitboxes =
+    [
+        new(-2, -16, 11, 3, Touch, GoldVulnerableShot), new(-6, 0, 7, 30, Touch, Shot),
+    ];
+
+    /// <summary>The hitboxes a walking Pirate shows standing or with its claws raised, in either facing.</summary>
+    private static readonly EnemyCollisionHitbox[] ClawsUpHitboxes =
+    [
+        new(-7, -16, 6, 3, Touch, Shot), new(-7, 3, 6, 33, Touch, GoldInvincibleShot),
+    ];
+
+    /// <summary>The hitboxes a ninja shows crouched to leap, in either facing.</summary>
+    private static readonly EnemyCollisionHitbox[] LeapCrouchHitboxes =
+    [
+        new(-7, -14, 6, 5, Touch, Shot), new(-7, 3, 6, 33, Touch, Shot),
+    ];
+
+    /// <summary>The walking, wall and ninja frames' hitboxes, and the common empty frame's point hitbox.</summary>
+    internal static EnemyFrameCollision<EnemyCollisionHitbox> Frames { get; } = new()
+    {
+        { EnemyFrameId.PointAtOrigin, [new(0, 0, 0, 0, EnemyReaction.OrdinaryTouch, EnemyReaction.OrdinaryShot)] },
+        { EnemyFrameId.WallPirateOnLeftWallLegsHanging, [new(-17, -8, 0, 30, Touch, Shot), new(-18, -19, 6, 0, Touch, Shot)] },
+        { EnemyFrameId.WallPirateOnLeftWallKneesBending, [new(-16, -5, -1, 25, Touch, Shot), new(-18, -19, 6, 0, Touch, Shot)] },
+        { EnemyFrameId.WallPirateOnLeftWallKneesTucked, [new(-15, -6, 0, 23, Touch, Shot), new(-18, -19, 6, 0, Touch, Shot)] },
+        { EnemyFrameId.WallPirateOnLeftWallLegsPushing, [new(-18, -19, 6, 0, Touch, Shot), new(-15, 0, -1, 30, Touch, Shot)] },
+        { EnemyFrameId.WallPirateOnLeftWallLegsStretched, [new(-18, -19, 6, 0, Touch, Shot), new(-14, 0, 4, 30, Touch, Shot)] },
+        { EnemyFrameId.WallPirateOnLeftWallClawsTogether, [new(-15, -21, 14, 4, Touch, Shot), new(-17, -8, 0, 30, Touch, Shot)] },
+        { EnemyFrameId.WallPirateOnLeftWallClawsSpread, [new(-15, -21, 15, 1, Touch, Shot), new(-14, 0, 4, 30, Touch, Shot)] },
+        { EnemyFrameId.WallPirateReachingForRightWall, [new(-10, -21, 19, 22, Touch, Shot)] },
+        { EnemyFrameId.WallPirateCurledLeapingRight, [new(-8, -19, 18, 16, Touch, Shot)] },
+        { EnemyFrameId.WallPirateOnRightWallLegsHanging, [new(-1, 0, 15, 30, Touch, Shot), new(-9, -23, 17, 0, Touch, Shot)] },
+        { EnemyFrameId.WallPirateOnRightWallKneesBending, [new(0, 0, 15, 25, Touch, Shot), new(-9, -19, 16, 0, Touch, Shot)] },
+        { EnemyFrameId.WallPirateOnRightWallKneesTucked, [new(-2, 0, 15, 23, Touch, Shot), new(-9, -19, 17, 0, Touch, Shot)] },
+        { EnemyFrameId.WallPirateOnRightWallLegsPushing, [new(-9, -19, 16, 0, Touch, Shot), new(-2, 0, 15, 30, Touch, Shot)] },
+        { EnemyFrameId.WallPirateOnRightWallLegsStretched, [new(-9, -19, 17, 0, Touch, Shot), new(-7, 0, 15, 30, Touch, Shot)] },
+        { EnemyFrameId.WallPirateOnRightWallClawsTogether, [new(-15, -19, 15, 0, Touch, Shot), new(-7, 2, 15, 32, Touch, Shot)] },
+        { EnemyFrameId.WallPirateOnRightWallClawsSpread, [new(-15, -19, 14, 3, Touch, Shot), new(-7, 2, 15, 32, Touch, Shot)] },
+        { EnemyFrameId.WallPirateReachingForLeftWall, [new(-20, -19, 10, 25, Touch, Shot)] },
+        { EnemyFrameId.WallPirateCurledLeapingLeft, [new(-20, -19, 6, 16, Touch, Shot)] },
+        { EnemyFrameId.WalkingPirateWalkingLeftFarLegBack, [new(-12, -16, 1, 3, Touch, GoldVulnerableShot), new(-11, 0, 8, 30, Touch, Shot)] },
+        { EnemyFrameId.WalkingPirateWalkingLeftFarLegLifting, [new(-12, -16, 1, 3, Touch, Shot), new(-11, 0, 8, 30, Touch, Shot)] },
+        { EnemyFrameId.WalkingPirateWalkingLeftFarLegPassing, LeftLegPassingHitboxes },
+        { EnemyFrameId.WalkingPirateWalkingLeftFarLegPlanting, LeftLegPlantingHitboxes },
+        { EnemyFrameId.WalkingPirateWalkingLeftNearLegBack, LeftLegPlantingHitboxes },
+        { EnemyFrameId.WalkingPirateWalkingLeftNearLegLifting, LeftLegLiftingHitboxes },
+        { EnemyFrameId.WalkingPirateWalkingLeftNearLegPassing, LeftLegPassingHitboxes },
+        { EnemyFrameId.WalkingPirateWalkingLeftNearLegPlanting, [new(-12, -16, 1, 3, Touch, GoldVulnerableShot), new(-7, 0, 6, 30, Touch, Shot)] },
+        { EnemyFrameId.NinjaPirateCrouchFacingLeft, CrouchHitboxes },
+        { EnemyFrameId.NinjaPirateClawsReadyFacingLeft, CrouchHitboxes },
+        { EnemyFrameId.NinjaPirateClawDrawnBackFacingLeft, CrouchHitboxes },
+        { EnemyFrameId.NinjaPirateClawRaisedHighFacingLeft, ClawRaisedHighHitboxes },
+        { EnemyFrameId.NinjaPirateClawRaisedOverheadFacingLeft, ClawOverheadHitboxes },
+        { EnemyFrameId.NinjaPirateClawSwungForwardFacingLeft, CrouchHitboxes },
+        { EnemyFrameId.NinjaPirateClawsSweptDownFacingLeft, [new(-7, -13, 6, 6, Touch, GoldInvincibleShot), new(-7, 3, 6, 33, Touch, GoldInvincibleShot)] },
+        { EnemyFrameId.NinjaPirateUprightClawsLoweredFacingLeft, UprightClawsLoweredHitboxes },
+        { EnemyFrameId.WalkingPirateWalkingRightFarLegBack, RightStrideHitboxes },
+        { EnemyFrameId.WalkingPirateWalkingRightFarLegLifting, RightStrideHitboxes },
+        { EnemyFrameId.WalkingPirateWalkingRightFarLegPassing, RightStrideHitboxes },
+        { EnemyFrameId.WalkingPirateWalkingRightFarLegPlanting, RightStrideHitboxes },
+        { EnemyFrameId.WalkingPirateWalkingRightNearLegBack, [new(-2, -16, 11, 3, Touch, GoldVulnerableShot), new(-8, -1, 5, 30, Touch, Shot)] },
+        { EnemyFrameId.WalkingPirateWalkingRightNearLegLifting, RightStrideHitboxes },
+        { EnemyFrameId.WalkingPirateWalkingRightNearLegPassing, RightLegPassingHitboxes },
+        { EnemyFrameId.WalkingPirateWalkingRightNearLegPlanting, RightLegPassingHitboxes },
+        { EnemyFrameId.NinjaPirateCrouchFacingRight, CrouchHitboxes },
+        { EnemyFrameId.NinjaPirateClawsReadyFacingRight, CrouchHitboxes },
+        { EnemyFrameId.NinjaPirateClawDrawnBackFacingRight, CrouchHitboxes },
+        { EnemyFrameId.NinjaPirateClawRaisedHighFacingRight, ClawRaisedHighHitboxes },
+        { EnemyFrameId.NinjaPirateClawRaisedOverheadFacingRight, ClawOverheadHitboxes },
+        { EnemyFrameId.NinjaPirateClawSwungForwardFacingRight, CrouchHitboxes },
+        { EnemyFrameId.NinjaPirateClawsSweptDownFacingRight, [new(-7, -14, 6, 5, Touch, GoldVulnerableShot), new(-7, 3, 6, 33, Touch, GoldInvincibleShot)] },
+        { EnemyFrameId.NinjaPirateUprightClawsLoweredFacingRight, UprightClawsLoweredHitboxes },
+        { EnemyFrameId.WalkingPirateStandingFacingLeft, ClawsUpHitboxes },
+        { EnemyFrameId.WalkingPirateClawsLiftingFacingLeft, ClawsUpHitboxes },
+        { EnemyFrameId.WalkingPirateClawsForwardFacingLeft, ClawsUpHitboxes },
+        { EnemyFrameId.WalkingPirateClawsRaisedFacingLeft, ClawsUpHitboxes },
+        { EnemyFrameId.WalkingPirateClawsRaisedLeaningFacingLeft, [new(-8, -15, 5, 4, Touch, Shot), new(-7, 3, 6, 33, Touch, GoldInvincibleShot)] },
+        { EnemyFrameId.WalkingPirateFiringFacingLeft, [new(-9, -13, 4, 6, Touch, Shot), new(-7, 3, 6, 33, Touch, GoldInvincibleShot)] },
+        { EnemyFrameId.WalkingPirateStandingFacingRight, ClawsUpHitboxes },
+        { EnemyFrameId.WalkingPirateClawsLiftingFacingRight, ClawsUpHitboxes },
+        { EnemyFrameId.WalkingPirateClawsForwardFacingRight, ClawsUpHitboxes },
+        { EnemyFrameId.WalkingPirateClawsRaisedFacingRight, ClawsUpHitboxes },
+        { EnemyFrameId.WalkingPirateClawsRaisedLeaningFacingRight, [new(-6, -15, 7, 4, Touch, Shot), new(-7, 3, 6, 33, Touch, GoldInvincibleShot)] },
+        { EnemyFrameId.WalkingPirateFiringFacingRight, [new(-5, -13, 8, 6, Touch, Shot), new(-7, 3, 6, 33, Touch, GoldInvincibleShot)] },
+        { EnemyFrameId.WalkingPirateLookingAtViewerFacingLeft, [new(-12, -31, 1, -12, Touch, Shot), new(-7, -16, 6, 3, Touch, Shot), new(-7, 3, 6, 33, Touch, GoldInvincibleShot)] },
+        { EnemyFrameId.WalkingPirateLookingAwayFacingLeft, [new(-12, -30, 1, -11, Touch, Shot), new(-7, -16, 6, 3, Touch, Shot), new(-7, 3, 6, 33, Touch, GoldInvincibleShot)] },
+        { EnemyFrameId.WalkingPirateLookingAtViewerFacingRight, [new(-2, -31, 11, -12, Touch, Shot), new(-7, -16, 6, 3, Touch, Shot), new(-7, 3, 6, 33, Touch, GoldInvincibleShot)] },
+        { EnemyFrameId.WalkingPirateLookingAwayFacingRight, [new(-2, -30, 11, -11, Touch, Shot), new(-7, -16, 6, 3, Touch, Shot), new(-7, 3, 6, 33, Touch, GoldInvincibleShot)] },
+        { EnemyFrameId.WalkingPirateFacingViewer, [new(-13, -18, 10, 31, Touch, Shot)] },
+        { EnemyFrameId.NinjaPirateSpinningFacingLeftTurned0, SpinHitboxes },
+        { EnemyFrameId.NinjaPirateSpinningFacingLeftTurned45, SpinHitboxes },
+        { EnemyFrameId.NinjaPirateSpinningFacingLeftTurned90, SpinHitboxes },
+        { EnemyFrameId.NinjaPirateSpinningFacingLeftTurned135, SpinHitboxes },
+        { EnemyFrameId.NinjaPirateSpinningFacingLeftTurned180, SpinHitboxes },
+        { EnemyFrameId.NinjaPirateSpinningFacingLeftTurned225, SpinHitboxes },
+        { EnemyFrameId.NinjaPirateSpinningFacingLeftTurned270, SpinHitboxes },
+        { EnemyFrameId.NinjaPirateSpinningFacingLeftTurned315, SpinHitboxes },
+        { EnemyFrameId.NinjaPirateSpinningFacingRightTurned0, SpinHitboxes },
+        { EnemyFrameId.NinjaPirateSpinningFacingRightTurned45, SpinHitboxes },
+        { EnemyFrameId.NinjaPirateSpinningFacingRightTurned90, SpinHitboxes },
+        { EnemyFrameId.NinjaPirateSpinningFacingRightTurned135, SpinHitboxes },
+        { EnemyFrameId.NinjaPirateSpinningFacingRightTurned180, SpinHitboxes },
+        { EnemyFrameId.NinjaPirateSpinningFacingRightTurned225, SpinHitboxes },
+        { EnemyFrameId.NinjaPirateSpinningFacingRightTurned270, SpinHitboxes },
+        { EnemyFrameId.NinjaPirateSpinningFacingRightTurned315, SpinHitboxes },
+        { EnemyFrameId.NinjaPirateRunningLeftFarLegBack, [new(-12, -18, 1, 1, Touch, GoldVulnerableShot), new(-7, -2, 6, 28, Touch, Shot)] },
+        { EnemyFrameId.NinjaPirateRunningLeftFarLegLifting, [new(-12, -16, 1, 3, Touch, Shot), new(-8, 0, 5, 30, Touch, Shot)] },
+        { EnemyFrameId.NinjaPirateRunningLeftFarLegPassing, [new(-12, -15, 1, 4, Touch, Shot), new(-7, 0, 6, 30, Touch, Shot)] },
+        { EnemyFrameId.NinjaPirateRunningLeftFarLegPlanting, [new(-12, -17, 1, 2, Touch, GoldInvincibleShot), new(-8, 0, 5, 30, Touch, Shot)] },
+        { EnemyFrameId.NinjaPirateRunningLeftNearLegBack, [new(-12, -18, 1, 1, Touch, GoldInvincibleShot), new(-5, -2, 8, 28, Touch, Shot)] },
+        { EnemyFrameId.NinjaPirateRunningLeftNearLegLifting, LeftLegLiftingHitboxes },
+        { EnemyFrameId.NinjaPirateRunningLeftNearLegPassing, LeftLegPassingHitboxes },
+        { EnemyFrameId.NinjaPirateRunningLeftNearLegPlanting, [new(-12, -18, 1, 1, Touch, GoldVulnerableShot), new(-7, 0, 6, 30, Touch, Shot)] },
+        { EnemyFrameId.NinjaPirateRunningRightFarLegBack, [new(-2, -18, 11, 1, Touch, GoldVulnerableShot), new(-7, -2, 6, 28, Touch, Shot)] },
+        { EnemyFrameId.NinjaPirateRunningRightFarLegLifting, RightStrideHitboxes },
+        { EnemyFrameId.NinjaPirateRunningRightFarLegPassing, [new(-2, -15, 11, 4, Touch, GoldVulnerableShot), new(-7, 0, 6, 30, Touch, Shot)] },
+        { EnemyFrameId.NinjaPirateRunningRightFarLegPlanting, [new(-2, -17, 11, 2, Touch, GoldVulnerableShot), new(-7, 0, 6, 30, Touch, Shot)] },
+        { EnemyFrameId.NinjaPirateRunningRightNearLegBack, [new(-2, -18, 11, 1, Touch, GoldVulnerableShot), new(-8, -1, 5, 29, Touch, Shot)] },
+        { EnemyFrameId.NinjaPirateRunningRightNearLegLifting, RightStrideHitboxes },
+        { EnemyFrameId.NinjaPirateRunningRightNearLegPassing, RightLegPassingHitboxes },
+        { EnemyFrameId.NinjaPirateRunningRightNearLegPlanting, [new(-2, -18, 11, 1, Touch, GoldVulnerableShot), new(-6, 0, 7, 30, Touch, Shot)] },
+        { EnemyFrameId.NinjaPirateReadyFacingLeftFeetClose, ReadyStanceHitboxes },
+        { EnemyFrameId.NinjaPirateReadyFacingLeftFeetApart, ReadyStanceHitboxes },
+        { EnemyFrameId.NinjaPirateReadyFacingLeftFeetWide, ReadyStanceHitboxes },
+        { EnemyFrameId.NinjaPirateReadyFacingRightFeetClose, ReadyStanceHitboxes },
+        { EnemyFrameId.NinjaPirateReadyFacingRightFeetApart, ReadyStanceHitboxes },
+        { EnemyFrameId.NinjaPirateReadyFacingRightFeetWide, ReadyStanceHitboxes },
+        { EnemyFrameId.WalkingPirateFlinchLeft, [new(-7, -11, 6, 31, Touch, Shot), new(-18, -10, -7, 10, Touch, GoldVulnerableShot)] },
+        { EnemyFrameId.NinjaPirateFlinchFacingLeft, [new(-7, -11, 6, 31, Touch, GoldInvincibleShot), new(-18, -10, -7, 10, Touch, GoldInvincibleShot)] },
+        { EnemyFrameId.WalkingPirateFlinchRight, [new(-7, -11, 6, 31, Touch, Shot), new(6, -11, 17, 9, Touch, GoldVulnerableShot)] },
+        { EnemyFrameId.NinjaPirateFlinchFacingRight, [new(-7, -11, 6, 31, Touch, GoldInvincibleShot), new(6, -11, 17, 9, Touch, GoldInvincibleShot)] },
+        { EnemyFrameId.NinjaPirateTuckedJumpFacingLeft, TuckedJumpHitboxes },
+        { EnemyFrameId.NinjaPirateDiveKickFacingLeft, [new(-7, -19, 6, 16, Touch, Shot), new(-33, 3, -7, 16, Touch, Shot)] },
+        { EnemyFrameId.NinjaPirateTuckedJumpFacingRight, TuckedJumpHitboxes },
+        { EnemyFrameId.NinjaPirateDiveKickFacingRight, [new(-7, -19, 6, 16, Touch, Shot), new(6, 3, 31, 16, Touch, Shot)] },
+        { EnemyFrameId.NinjaPirateKickChamberedFacingLeft, [new(-2, -19, 11, 30, Touch, GoldInvincibleShot)] },
+        { EnemyFrameId.NinjaPirateKickExtendedFacingLeft, [new(-12, -18, 1, 31, Touch, GoldInvincibleShot), new(-39, -4, -2, 31, Touch, GoldInvincibleShot)] },
+        { EnemyFrameId.NinjaPirateKickChamberedFacingRight, [new(-12, -19, 1, 30, Touch, GoldInvincibleShot)] },
+        { EnemyFrameId.NinjaPirateKickExtendedFacingRight, [new(-2, -18, 11, 31, Touch, GoldInvincibleShot), new(11, -5, 37, 31, Touch, GoldInvincibleShot)] },
+        { EnemyFrameId.NinjaPirateLeapCrouchFacingLeft, LeapCrouchHitboxes },
+        { EnemyFrameId.NinjaPirateLeapCrouchFacingRight, LeapCrouchHitboxes },
+        { EnemyFrameId.NinjaPirateKickExtendingFacingLeft, [new(-5, -19, 8, 30, Touch, GoldInvincibleShot)] },
+        { EnemyFrameId.NinjaPirateKickExtendingFacingRight, [new(-9, -19, 4, 30, Touch, GoldInvincibleShot)] },
+        { EnemyFrameId.NinjaPirateLookingAtViewerFacingLeft, [new(-12, -31, 1, -12, Touch, GoldInvincibleShot), new(-7, -16, 6, 3, Touch, GoldInvincibleShot), new(-7, 3, 6, 33, Touch, GoldInvincibleShot)] },
+        { EnemyFrameId.NinjaPirateStandingFacingLeft, ClawOverheadHitboxes },
+        { EnemyFrameId.NinjaPirateLookingAwayFacingLeft, [new(-12, -30, 1, -11, Touch, GoldInvincibleShot), new(-7, -16, 6, 3, Touch, GoldInvincibleShot), new(-7, 3, 6, 33, Touch, GoldInvincibleShot)] },
+        { EnemyFrameId.NinjaPirateLookingAtViewerFacingRight, [new(-2, -31, 11, -12, Touch, GoldInvincibleShot), new(-7, -16, 6, 3, Touch, GoldInvincibleShot), new(-7, 3, 6, 33, Touch, GoldInvincibleShot)] },
+        { EnemyFrameId.NinjaPirateStandingFacingRight, ClawOverheadHitboxes },
+        { EnemyFrameId.NinjaPirateLookingAwayFacingRight, [new(-2, -30, 11, -11, Touch, GoldInvincibleShot), new(-7, -16, 6, 3, Touch, GoldInvincibleShot), new(-7, 3, 6, 33, Touch, GoldInvincibleShot)] },
+        { EnemyFrameId.NinjaPirateFacingViewer, [new(-7, -18, 6, 31, Touch, GoldInvincibleShot)] },
+    };
 }

@@ -3,6 +3,8 @@ using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.Diagnostics.SaveStates;
 namespace SuperMetroid.Verification.Samus.Abilities;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.AssetExtraction.Audio;
+using SuperMetroid.Core.Audio;
 
 /// <summary>Checks the low-health warning latch and sound-queue threshold edges.</summary>
 internal static class HealthWarningVerification
@@ -11,36 +13,43 @@ internal static class HealthWarningVerification
     internal static void VerifyHealthWarning()
     {
         var warning = new SamusHealthWarningState();
-        var audio = new CartridgeAudioState();
-        byte[] positions = audio.SoundWritePositions;
-        byte[,] queues = audio.SoundQueues;
+        var soundState = new CheckGameplaySoundState();
+        var audio = AudioQueues.Standalone(soundState);
+        var requests = GameplayAudioRequests.Reaching(audio);
+        // The standalone queues are never advanced, so the room library's queue keeps every request since each reset.
+        IReadOnlyList<SoundEffectId> roomRequests = audio.WaitingSounds(SoundEffectLibrary.Room);
         foreach (var sample in new[] { new VerifyHealthWarningCase(99, 0), new VerifyHealthWarningCase(30, 2), new VerifyHealthWarningCase(0, 0), new VerifyHealthWarningCase(30, 0), new VerifyHealthWarningCase(31, 1), new VerifyHealthWarningCase(32, 0), new VerifyHealthWarningCase(30, 2), new VerifyHealthWarningCase(31, 1) })
         {
             audio.Reset();
-            warning.Update((ushort)sample.First, audio);
-            AssertEqual(sample.Second == 0 ? 0 : 1, positions[2], "warning queues only threshold transitions");
-            if (sample.Second != 0) AssertEqual(sample.Second, queues[2, 0], "warning native start/stop ID");
+            warning.Update((ushort)sample.First, requests);
+            AssertEqual(sample.Second == 0 ? 0 : 1, roomRequests.Count, "warning queues only threshold transitions");
+            if (sample.Second != 0) AssertEqual(SoundEffectCommands.Decode(SoundEffectLibrary.Room, sample.Second), roomRequests[0], "warning native start/stop ID");
         }
         foreach (bool suppressed in new[] { false, true })
         {
             audio.Reset();
-            if (!suppressed) for (int i = 0; i < 6; i++) audio.QueueSound(SoundEffectLibrary3Sounds.CancelAll, 6);
-            warning.Update(30, audio, suppressed);
+            if (!suppressed) for (int i = 0; i < 6; i++) audio.QueueSound(RoomSound.Silence, SoundRequestPriority.Normal);
+            // An exploding power bomb turns the start away in the queue's own test.
+            soundState.PowerBombExploding = suppressed;
+            warning.Update(30, requests);
+            soundState.PowerBombExploding = false;
             AssertTrue(warning.IsActive, "rejected start still sets native latch");
-            AssertEqual(suppressed ? 0 : 6, positions[2], "rejected start does not add a command");
-            audio.Reset(); warning.Update(30, audio);
-            AssertEqual(0, positions[2], "lost start is not retried at unchanged critical health");
-            warning.Update(31, audio, soundSuppressed: true);
+            AssertEqual(suppressed ? 0 : 6, roomRequests.Count, "rejected start does not add a command");
+            audio.Reset(); warning.Update(30, requests);
+            AssertEqual(0, roomRequests.Count, "lost start is not retried at unchanged critical health");
+            soundState.PowerBombExploding = true;
+            warning.Update(31, requests);
+            soundState.PowerBombExploding = false;
             AssertTrue(!warning.IsActive, "suppressed stop still clears latch");
-            warning.Update(31, audio);
-            AssertEqual(0, positions[2], "lost stop is not retried");
+            warning.Update(31, requests);
+            AssertEqual(0, roomRequests.Count, "lost stop is not retried");
         }
-        warning.Update(30, audio);
+        warning.Update(30, requests);
         using var saved = new MemoryStream();
         DebuggerObjectGraphSerializer.Serialize(saved, warning); saved.Position = 0;
         var restored = DebuggerObjectGraphSerializer.Deserialize<SamusHealthWarningState>(saved);
-        audio.Reset(); restored.Update(30, audio);
-        AssertTrue(restored.IsActive && positions[2] == 0, "saved active latch does not restart warning");
+        audio.Reset(); restored.Update(30, requests);
+        AssertTrue(restored.IsActive && roomRequests.Count == 0, "saved active latch does not restart warning");
         Console.WriteLine("Low-health warning owner: threshold edges, native commands, rejection/suppression latch and serialization pass; frontend integration pending.");
     }
 

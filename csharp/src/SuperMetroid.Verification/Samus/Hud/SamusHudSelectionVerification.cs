@@ -1,7 +1,9 @@
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Samus.Hud;
+using SuperMetroid.Core.Samus.Drawing;
 
 namespace SuperMetroid.Verification.Samus.Hud;
 
@@ -9,10 +11,10 @@ namespace SuperMetroid.Verification.Samus.Hud;
 internal static class SamusHudSelectionVerification
 {
     /// <summary>Runs one selector frame; true when it moved the selected index.</summary>
-    internal static bool SelectionChanged(SamusState samus, SnesButton controllerInput, SnesButton controllerNewInput)
+    internal static bool SelectionChanged(SamusState samus, GameplayAction controllerInput, GameplayAction controllerNewInput)
     {
         HudItem before = samus.SelectedHudItem;
-        samus.HudSelection.HandleHudSelection(samus, controllerInput, controllerNewInput);
+        SamusHudSelection.HandleHudSelection(samus, controllerInput, controllerNewInput);
         return samus.SelectedHudItem != before;
     }
 
@@ -22,15 +24,21 @@ internal static class SamusHudSelectionVerification
     /// </summary>
     internal static void VerifySamusHudSelection()
     {
-        const SnesButton select = SnesButton.Select;
-        const SnesButton cancel = SnesButton.Y;
+        const GameplayAction select = GameplayAction.ItemSelect;
+        const GameplayAction cancel = GameplayAction.ItemCancel;
 
-        var samus = new SamusState();
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
+        {
+            Pose = SuperMetroid.Core.Samus.Poses.SamusPoseId.FacingRightNormalPose,
+        };
+        // The selection's stability is the arm cannon's, which its update counts after the frame's selection.
+        samus.Artwork.ArmCannon = InstalledFixtures.SamusBody.ArmCannon.Gameplay;
         AssertTrue(!SelectionChanged(samus, select, select),
             "Select with no available HUD item wraps to Nothing");
         AssertEqual(HudItem.Beam, samus.SelectedHudItem,
             "unavailable six-entry cycle retains Nothing");
-        AssertEqual(1, samus.HudSelection.HudItemChangedThisFrame,
+        samus.ArmCannon.Update(samus);
+        AssertEqual(1, samus.ArmCannon.StableSelectionUpdates,
             "unchanged first selector frame advances stabilization counter");
 
         samus.Missiles = 5;
@@ -38,11 +46,13 @@ internal static class SamusHudSelectionVerification
             "Select chooses available Missiles");
         AssertEqual(HudItem.Missile, samus.SelectedHudItem,
             "Missiles occupy cartridge HUD index one");
-        AssertEqual(1, samus.HudSelection.HudItemChangedThisFrame,
+        samus.ArmCannon.Update(samus);
+        AssertEqual(1, samus.ArmCannon.StableSelectionUpdates,
             "selection change resets native cover-animation counter");
         AssertTrue(!SelectionChanged(samus, 0, 0),
             "stable HUD selection reports no change");
-        AssertEqual(2, samus.HudSelection.HudItemChangedThisFrame,
+        samus.ArmCannon.Update(samus);
+        AssertEqual(2, samus.ArmCannon.StableSelectionUpdates,
             "stable selection saturates cover-animation counter at two");
 
         samus.SuperMissiles = 5;
@@ -77,22 +87,22 @@ internal static class SamusHudSelectionVerification
             "held item-cancel records Select auto-cancel target");
         AssertEqual(HudItem.Missile, samus.SelectedHudItem,
             "held-cancel Select still equips Missiles");
-        AssertEqual(HudItem.Missile, samus.AutoCancelHudItemIndex,
+        AssertEqual(HudItem.Missile, samus.AutoCancelledItem,
             "held-cancel Select stores equipped index");
         AssertTrue(SelectionChanged(samus, cancel, cancel),
             "new item-cancel edge deselects current item");
         AssertEqual(HudItem.Beam, samus.SelectedHudItem,
             "item-cancel returns to Nothing");
-        AssertEqual(HudItem.Beam, samus.AutoCancelHudItemIndex,
+        AssertEqual<HudItem?>(null, samus.AutoCancelledItem,
             "item-cancel clears auto-cancel index");
 
         // $90:C4C7 runs the Nothing handler for any new Y edge, so a cancel with nothing
         // selected changes no index but still clears the charge.
         HudItem beforeIdleCancel = samus.SelectedHudItem;
-        HudSelectionOutcome idleCancel = samus.HudSelection.HandleHudSelection(samus, cancel, cancel);
-        AssertTrue(samus.SelectedHudItem == beforeIdleCancel && idleCancel.ItemHandlerAccepted,
+        HudSelectionOutcome idleCancel = SamusHudSelection.HandleHudSelection(samus, cancel, cancel);
+        AssertTrue(samus.SelectedHudItem == beforeIdleCancel && idleCancel.ItemSelectionTookEffect,
             "item-cancel with nothing selected runs the Nothing handler");
-        AssertTrue(!samus.HudSelection.HandleHudSelection(samus, cancel, 0).ItemHandlerAccepted,
+        AssertTrue(!SamusHudSelection.HandleHudSelection(samus, cancel, 0).ItemSelectionTookEffect,
             "held item-cancel without a new edge runs no handler");
 
         Console.WriteLine(

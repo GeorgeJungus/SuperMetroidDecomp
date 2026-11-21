@@ -1,9 +1,10 @@
 using SuperMetroid.Core;
+using System.Collections.Immutable;
 using System.Text.Json;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core.Assets;
+using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.AssetExtraction.Rooms;
 
 namespace SuperMetroid.AssetExtraction.Enemies;
 
@@ -12,62 +13,66 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 /// tilemap writes enter JSON; component hitbox pointers remain cartridge-derived
 /// engine data and must never be interpreted as appearance overrides.
 /// </summary>
-[CpuBusBoundary("codec: ROM extended-enemy $FFFE BG2 tilemap streams → enemy BG2 frame files")]
 internal static class EnemyBg2FrameFiles
 {
     /// <summary>JSON options: Camel-case property names, indented output.</summary>
     private static readonly JsonSerializerOptions CamelCaseIndentedJson = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase, WriteIndented = true };
 
-    /// <summary>Extracts ordered BG2 tile writes from each extended frame, skipping mixed OAM components when allowed.</summary>
-    internal static byte[] Extract(ISnesAddressSpace bus, byte bank,
-        EnemyBg2FrameDefinitionSequence definitions, int version,
+    /// <summary>
+    /// Extracts ordered BG2 tile writes from each extended frame, skipping mixed OAM components when allowed; each
+    /// cartridge tilemap entry is decoded once into the editable cell of the tile it places.
+    /// </summary>
+    internal static byte[] Extract(ISnesAddressSpace bus,
+        ImmutableArray<EnemyFrameName> definitions, int version,
         int maximumComponents, string family, bool allowMixedOam = false)
     {
         Ensure.NotNull(bus);
         var frames = new Dictionary<string, EnemyBg2WriteDocument[]>(StringComparer.Ordinal);
-        foreach (SpritemapFrameDefinition frame in definitions)
+        foreach (EnemyFrameName frame in definitions)
         {
-            int root = ((int)new SnesAddress(bank, frame.Pointer));
+            SnesAddress location = EnemyFrameCartridgeLookup.Of(frame.Frame);
+            int bank = location.Bank;
+            int root = (int)location;
             int componentCount = bus.ReadCartridgeByte(root);
             if (componentCount < 1 ||
                 componentCount > maximumComponents ||
                 componentCount > EnemyBg2FrameLayout.MaximumComponents ||
                 bus.ReadCartridgeByte(root + 1) != 0)
                 throw new InvalidDataException(
-                    $"{family} frame ${bank:X2}:{frame.Pointer:X4} has an invalid extended header.");
+                    $"{family} frame {frame.Frame} at {location} has an invalid extended header.");
             var writes = new List<EnemyBg2WriteDocument>();
             for (int component = 0; component < componentCount; component++)
             {
                 int record = root + 2 + component * 8;
-                ushort stream = CartridgeImportSource.Require(bus).ReadCartridgeWord((record + 4));
-                if (CartridgeImportSource.Require(bus).ReadCartridgeWord((((int)new SnesAddress(bank, stream)))) !=
-                    EnemyBg2FrameLayout.StreamMarker)
+                int stream = bus.ReadCartridgeWord((record + 4));
+                if (bus.ReadCartridgeWord((((int)SnesAddress.InBank(bank, stream)))) !=
+                    EnemySourceDefinitions.Bg2StreamMarker)
                 {
                     if (allowMixedOam)
                         continue;
                     throw new InvalidDataException(
-                        $"{family} frame ${bank:X2}:{frame.Pointer:X4} component {component} is not a BG2 stream.");
+                        $"{family} frame {frame.Frame} at {location} component {component} is not a BG2 stream.");
                 }
                 // Mixed body roots store OAM-style offsets even on BG2
                 // components. ProcessExtendedTilemap ignores both fields.
                 if (!allowMixedOam &&
-                    (CartridgeImportSource.Require(bus).ReadCartridgeWord(record) != 0 || CartridgeImportSource.Require(bus).ReadCartridgeWord((record + 2)) != 0))
+                    (bus.ReadCartridgeWord(record) != 0 || bus.ReadCartridgeWord((record + 2)) != 0))
                     throw new InvalidDataException(
-                        $"{family} frame ${bank:X2}:{frame.Pointer:X4} uses an unexpected BG2 component offset.");
-                ushort cursor = unchecked((ushort)(stream + 2));
+                        $"{family} frame {frame.Frame} at {location} uses an unexpected BG2 component offset.");
+                int cursor = unchecked((ushort)(stream + 2));
                 bool terminated = false;
                 for (int command = 0;
                      command < EnemyBg2FrameLayout.MaximumCommandsPerStream; command++)
                 {
-                    int address = ((int)new SnesAddress(bank, cursor));
-                    ushort destination = CartridgeImportSource.Require(bus).ReadCartridgeWord(address);
+                    int address = ((int)SnesAddress.InBank(bank, cursor));
+                    int destination = bus.ReadCartridgeWord(address);
                     if (destination == CartridgeFormatDefinitions.ListTerminator)
                     {
                         terminated = true;
                         break;
                     }
-                    int count = CartridgeImportSource.Require(bus).ReadCartridgeWord((address + 2));
-                    int relative = destination - EnemyBg2FrameLayout.WorkingRamBase;
+                    int count = bus.ReadCartridgeWord((address + 2));
+                    int relative = destination - EnemySourceDefinitions.Bg2WorkingTilemap;
                     if (relative < 0 || (relative & 1) != 0 ||
                         count is < 1 or > EnemyBg2FrameLayout.TilemapWidth)
                         throw new InvalidDataException(
@@ -79,9 +84,9 @@ internal static class EnemyBg2FrameFiles
                         x + count > EnemyBg2FrameLayout.TilemapWidth)
                         throw new InvalidDataException(
                             $"{family} BG2 stream ${bank:X2}:{stream:X4} crosses its tilemap row.");
-                    var tiles = new int[count];
+                    var tiles = new RoomBackgroundTilemapCell[count];
                     for (int tile = 0; tile < count; tile++)
-                        tiles[tile] = CartridgeImportSource.Require(bus).ReadCartridgeWord((address + 4 + tile * 2));
+                        tiles[tile] = RoomBackgroundTilemapCell.Of(bus.ReadCartridgeWord((address + 4 + tile * 2)));
                     writes.Add(new EnemyBg2WriteDocument
                     {
                         X = x,
@@ -102,8 +107,6 @@ internal static class EnemyBg2FrameFiles
             Version = version,
             Frames = frames,
         }, CamelCaseIndentedJson);
-        _ = EnemyBg2FrameCatalog.Load(new MemoryStream(json, writable: false),
-            definitions, version, family);
         return json;
     }
 }

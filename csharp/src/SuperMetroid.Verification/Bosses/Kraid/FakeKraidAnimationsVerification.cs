@@ -1,27 +1,29 @@
+using SuperMetroid.TestSupport.MovieReplay;
 using static SuperMetroid.Verification.Bosses.Kraid.FakeKraidNativeListAddresses;
 using SuperMetroid.Core.Bosses.Kraid;
 using SuperMetroid.Core.Bosses.Kraid.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Verification.Enemies;
 
 namespace SuperMetroid.Verification.Bosses.Kraid;
 
-/// <summary>#641: Mini-Kraid's typed programs, each matched step by step to its native bank-$A6 list.</summary>
+/// <summary>#641: Fake Kraid's typed programs, each matched step by step to its native bank-$A6 list.</summary>
 internal static class FakeKraidAnimationsVerification
 {
-    /// <summary>Every program matches its native list.</summary>
-    internal static void VerifyFakeKraidAnimations(SuperMetroidAddressSpace rom)
+    /// <summary>Every segment matches its native list and every animation the lists' control flow.</summary>
+    internal static void VerifyFakeKraidAnimations(CartridgeImportAddressSpace rom)
     {
-        int steps = NativeEnemyProgramOracle.CompareAll(CartridgeImportSource.Require(rom), Bank, Entries, FakeKraidAnimations.Programs,
+        int beats = NativeEnemyAnimationOracle.CompareAll(rom, Bank, Entries, FakeKraidAnimations.Segments, FakeKraidAnimations.StartingAt,
             FakeKraidFrameToolingDefinitions.Spritemap,
-            word => Instructions.TryGetValue(word, out var instruction) ? instruction.Operands.Length : null,
-            (word, operands, cue, at) =>
+            new NativeEnemyCueRules<FakeKraidCue>(word => Instructions.TryGetValue(word, out var instruction) ? instruction.Operands.Length : null, (word, operands, cue, at) =>
             {
                 var instruction = Instructions[word];
-                AssertEqual(instruction.Kind, cue.Kind, $"{at}: cue");
+                AssertEqual(instruction.Cue, cue, $"{at}: cue");
                 AssertEqual(0, operands.Length, $"{at}: operands");
-            });
-        Console.WriteLine($"  Mini-Kraid programs: {Entries.Length} programs ({steps} steps) match bank $A6.");
+            },
+            // #2214: the choice always continues at the step or spit it picks, so the step loop each choice list runs on
+            // into never plays.
+            EndsList: cue => cue is FakeKraidCue.ChooseAction),
+            onlyRunOnInto: new HashSet<FakeKraidSegment> { FakeKraidSegment.ChooseAction });
+        Console.WriteLine($"  Fake Kraid animations: {Entries.Length} native lists ({beats} beats) match bank $A6.");
     }
 }

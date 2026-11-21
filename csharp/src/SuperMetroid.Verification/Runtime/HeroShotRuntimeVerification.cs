@@ -1,3 +1,5 @@
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rooms;
@@ -9,6 +11,7 @@ using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Poses;
+using SuperMetroid.AssetExtraction.Samus;
 namespace SuperMetroid.Verification.Runtime;
 
 using SuperMetroid.Verification.Harness;
@@ -32,10 +35,10 @@ internal static class HeroShotRuntimeVerification
         {
             var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
             var runtime = CreateRetailRuntimeFixture();
-            runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+            runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
             runtime.RoomLoader.InitializeStartingCeresRoom();
-            runtime.RoomLoader.InitializeCeresStartSamus();
-            runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.LandingSite);
+            runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+            runtime.LoadCartridgeRoomForDebug(RoomDefinitions.LandingSite);
             var level = runtime.Room.LoadedLevelData;
             // Construct a finite corridor within the loaded room. Do not alter
             // camera/scroll policies or projectile processing to make a shot live.
@@ -43,11 +46,11 @@ internal static class HeroShotRuntimeVerification
             for (int x = 16; x < 64; x++)
             {
                 int index = y * level.Size.X + x;
-                level.SetForegroundEntry(index, RoomLevelWord.Create(0, 0,
-                    y >= 32 || x == 54 ? RoomCollisionType.SolidBlock : RoomCollisionType.Air).Raw);
-                level.SetBehavior(index, 0);
+                level.SetTerrain(index, RoomTerrainBlock.Of(0, BlockMirroring.None,
+                    y >= 32 || x == 54 ? RoomCollisionType.SolidBlock : RoomCollisionType.Air));
+                level.SetBehavior(index, RoomBlockBehavior.None);
             }
-            var samus = runtime.Player.IntroducedSamus;
+            var samus = runtime.Player.Samus;
             samus.Control.Unlock();
             samus.Pose = SamusPoseId.FacingRightNormalPose;
             samus.Position = samus.Position.WithWhole(new(512, 490));
@@ -63,15 +66,20 @@ internal static class HeroShotRuntimeVerification
             int impact = -1, deleted = -1;
             void CompareNative(int frame)
             {
-                var shot = runtime.Projectiles.Slots[0];
+                var shot = runtime.Projectiles.Shots[0];
                 if (native is not null)
                 {
+                    var expected = native[new HeroShotRuntimeNative(walkAfterShot ? 1 : 0, frame)];
+                    // The recorded type word is compared as the projectile it decodes to: the column agrees when the
+                    // shot is that projectile.
+                    const int TypeColumn = 13;
+                    ushort type = SuperMetroid.AssetExtraction.Samus.SamusProjectileWordCodec.DecodeType(expected[TypeColumn]) == shot.RecordedType
+                        ? expected[TypeColumn] : unchecked((ushort)~expected[TypeColumn]);
                     ushort[] actual = [samus.Position.X.Whole, samus.Kinematics.Position.X.Fraction,
-                        samus.Position.Y.Whole, samus.Kinematics.Position.Y.Fraction, (ushort)samus.Pose,
+                        samus.Position.Y.Whole, samus.Kinematics.Position.Y.Fraction, (SamusPoseNumbers.Number(samus.Pose)),
                         runtime.Room.LoadedCamera.PixelPosition.X, runtime.Room.LoadedCamera.PixelPosition.Y,
                         shot.Position.X.Whole, shot.Position.X.Fraction, shot.Position.Y.Whole, shot.Position.Y.Fraction,
-                        unchecked((ushort)shot.Velocity.X.SignedRawValue), unchecked((ushort)shot.Velocity.Y.SignedRawValue), shot.PackedType.Raw, checked((ushort)shot.InstructionPointer)];
-                    var expected = native[new HeroShotRuntimeNative(walkAfterShot ? 1 : 0, frame)];
+                        unchecked((ushort)shot.Velocity.X.InTwoHundredFiftySixthsOfPixel), unchecked((ushort)shot.Velocity.Y.InTwoHundredFiftySixthsOfPixel), type, checked((ushort)shot.InstructionPointer)];
                     if (!actual.SequenceEqual(expected))
                     {
                         mismatches++;
@@ -85,16 +93,16 @@ internal static class HeroShotRuntimeVerification
             }
             for (int frame = 0; frame < 100; frame++)
             {
-                SnesButton input = frame == 0 ? runtime.Options.ControllerBindings.Shoot
-                    : walkAfterShot ? SnesButton.Right : 0;
+                ControllerButton input = frame == 0 ? runtime.Options.ControllerBindings[SuperMetroid.Core.Input.ControllerAction.Shoot]
+                    : walkAfterShot ? ControllerButton.Right : 0;
                 runtime.StepFrame(input);
-                var shot = runtime.Projectiles.Slots[0];
+                var shot = runtime.Projectiles.Shots[0];
                 CompareNative(frame);
                 if (frame == 0)
                 {
                     AssertTrue(shot.IsActive, "Runtime Hero fixture fires from normal gameplay input");
                 }
-                if (shot.PackedType.Family == SamusProjectileFamily.BeamExplosion)
+                if (shot.RecordedType.Family == SamusProjectileFamily.BeamExplosion)
                 {
                     impact = frame;
                     AssertTrue(shot.Position.X.Whole is >= 856 and <= 880,
@@ -127,27 +135,25 @@ internal static class HeroShotRuntimeVerification
     /// <summary>Checks that landing pose correction changes previous Y once without disturbing camera X or fractions.</summary>
     private static void VerifyPoseCollisionCameraCheckpoint()
     {
-        var blocks = new ushort[16 * 32];
-        for (int x = 0; x < 16; x++) blocks[31 * 16 + x] = 0x8000;
-        var level = CreateRoom(new(16, 32), blocks, new byte[blocks.Length]);
-        var samus = new SamusState { Pose = SamusPoseId.FallingRightPose, Position = FixedPosition<RoomPixels>.FromWhole(new(128, 477)) };
+        var blocks = new RoomTerrainBlock[16 * 32];
+        for (int x = 0; x < 16; x++) blocks[31 * 16 + x] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.SolidBlock);
+        var level = CreateRoom(new(16, 32), blocks, new RoomBlockBehavior[blocks.Length]);
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Pose = SamusPoseId.FallingRightPose, Position = FixedPosition<RoomPixels>.FromWhole(new(128, 477)) };
         SamusPoseMetadata.RefreshCollisionRadii(samus);
-        AssertTrue(SamusPoseTransitions.TryApplyAerialLanding(samus, level, false, 0, 0),
-            "Constructed landing reaches actual larger-pose collision correction");
+        SamusPoseTransitions.ApplyAerialLandingInRoom(samus, level, false, 0, 0, roomObjects: SamusRoomObjectFixtures.Uninstalled);
         AssertEqual((ushort)475, samus.Position.Y.Whole, "Landing correction preserves the old bottom boundary");
         AssertEqual(19, samus.Kinematics.Radius.Y, "landing commit retains falling radius");
         SamusPoseMetadata.RefreshCollisionRadii(samus);
         AssertEqual(21, samus.Kinematics.Radius.Y, "next alpha publishes landing radius");
         AssertEqual(475, samus.Position.Y.Whole, "alpha does not repeat landing correction");
-        var previous = FixedPosition<RoomPixels>.FromWords(120, 0x1234, 477, 0xabcd);
+        var previous = FixedPosition<RoomPixels>.FromStoredParts(120, 0x1234, 477, 0xabcd);
         AssertEqual(previous.WithY(previous.Y.WithWhole(475)), samus.ApplyPreviousPositionWrites(previous),
             "Native pose correction changes only previous Y, preserving both X words and previous Y fraction");
         AssertEqual(previous, samus.ApplyPreviousPositionWrites(previous),
             "Checkpoint event is consumed once before normal scrolling replaces it");
-        var unobstructed = new SamusState { Pose = SamusPoseId.FallingRightPose, Position = FixedPosition<RoomPixels>.FromWhole(new(128, 400)) };
+        var unobstructed = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Pose = SamusPoseId.FallingRightPose, Position = FixedPosition<RoomPixels>.FromWhole(new(128, 400)) };
         SamusPoseMetadata.RefreshCollisionRadii(unobstructed);
-        AssertTrue(SamusPoseTransitions.TryApplyAerialLanding(unobstructed, level, false, 0, 0),
-            "Unobstructed pose expansion takes the no-correction branch");
+        SamusPoseTransitions.ApplyAerialLandingInRoom(unobstructed, level, false, 0, 0, roomObjects: SamusRoomObjectFixtures.Uninstalled);
         AssertEqual(previous, unobstructed.ApplyPreviousPositionWrites(previous),
             "No-collision pose expansion leaves the existing camera checkpoint untouched");
     }

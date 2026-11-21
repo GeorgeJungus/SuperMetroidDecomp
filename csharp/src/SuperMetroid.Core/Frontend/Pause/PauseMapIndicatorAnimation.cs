@@ -1,33 +1,33 @@
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Frontend.Map;
 
 namespace SuperMetroid.Core.Frontend.Pause;
 
-/// <summary>Shared four-phase pulse for pause and file-select map markers at $82:B9FC.</summary>
+/// <summary>
+/// The pulse the pause and file-select map markers share (#1825, #2359): the marker grows from its smallest picture through
+/// its middle one to its largest and shrinks back through the middle one, then starts again. The smallest and largest
+/// pictures hold longer than the middle one.
+/// </summary>
 internal static class PauseMapIndicatorAnimation
 {
-    /// <summary>$82:BA06 wraps at byte offset8: four word-indexed phases.</summary>
-    public const int FrameCount = 4;
+    /// <summary>The pulse's one segment: each picture for its hold, then the moment the pulse completes.</summary>
+    internal static AnimationSegments<MapIndicatorSegment, MapSpriteId, MapIndicatorCue> Segments { get; } = new(
+        new Dictionary<MapIndicatorSegment, AnimationBeat<MapSpriteId, MapIndicatorCue>[]>
+        {
+            [MapIndicatorSegment.Pulse] =
+            [
+                Show(MapSpriteId.IndicatorSmall, 8),
+                Show(MapSpriteId.IndicatorMiddle, 4),
+                Show(MapSpriteId.IndicatorLarge, 8),
+                Show(MapSpriteId.IndicatorMiddle, 4),
+                new AnimationBeat<MapSpriteId, MapIndicatorCue>.Event(MapIndicatorCue.PulseCompleted),
+            ],
+        });
 
-    /// <summary>Calculates the triangular sprite pulse at $82:BA2D, phase0..3.</summary>
-    /// <remarks>Independently reviewed for #1165: start at5F, rise twice, then fall.
-    /// The bounded triangle is2-abs(2-phase). Invalid indices throw
-    /// ArgumentOutOfRangeException; timer advancement remains caller-owned.</remarks>
-    public static MapSpriteId SpritemapId(int frame) => frame switch
-    {
-        0 => MapSpriteId.IndicatorFrame0,
-        1 => MapSpriteId.IndicatorFrame1,
-        2 => MapSpriteId.IndicatorFrame2,
-        3 => MapSpriteId.IndicatorFrame1,
-        _ => throw new ArgumentOutOfRangeException(nameof(frame)),
-    };
+    /// <summary>The pulse played over and over.</summary>
+    internal static Animation<MapIndicatorSegment> Pulsing { get; } = Animation<MapIndicatorSegment>.Looping([Segments.Whole(MapIndicatorSegment.Pulse)]);
 
-    /// <summary>Calculates the alternating endpoint/midpoint dwell at $82:BA25.</summary>
-    /// <remarks>Independently reviewed for #1165: phases0/2 hold an endpoint for8
-    /// ticks; phases1/3 traverse the middle image for4. Native consumers advance
-    /// before loading this delay and decrement on that same tick.</remarks>
-    public static int FrameDelay(int frame)
-    {
-        if ((uint)frame >= FrameCount) throw new ArgumentOutOfRangeException(nameof(frame));
-        return 8 - 4 * (frame & 1);
-    }
+    /// <summary>Shows <paramref name="picture"/> for <paramref name="duration"/> menu updates.</summary>
+    private static AnimationBeat<MapSpriteId, MapIndicatorCue> Show(MapSpriteId picture, int duration) =>
+        new AnimationBeat<MapSpriteId, MapIndicatorCue>.Frame(picture, duration);
 }

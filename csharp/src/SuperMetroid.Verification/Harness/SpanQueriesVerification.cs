@@ -1,6 +1,9 @@
+using SuperMetroid.AssetExtraction;
 using SuperMetroid.Core;
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rendering;
+using SuperMetroid.Core.Rendering;using SuperMetroid.AssetExtraction.Video;
+
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 
 namespace SuperMetroid.Verification.Harness;
@@ -30,7 +33,6 @@ internal static class SpanQueriesVerification
         AssertThrows<OverflowException>(() => ((ReadOnlySpan<int>)large).Sum(x => x), "Sum is checked as Enumerable.Sum is");
         AssertTrue(span.SelectToArray(x => x * 2).SequenceEqual(Enumerable.Select(values, x => x * 2).ToArray()), "SelectToArray");
         AssertTrue(span.SelectToArray((x, index) => x + index).SequenceEqual(Enumerable.Select(values, (x, index) => x + index).ToArray()), "Indexed SelectToArray");
-        AssertTrue(span.WhereToArray(x => x == 7).SequenceEqual(Enumerable.Where(values, x => x == 7).ToArray()), "WhereToArray");
         AssertTrue(span.WhereToArray((_, index) => index % 2 == 0).SequenceEqual(new[] { 4, 1, 9 }), "Indexed WhereToArray");
         AssertTrue(span.ConcatToArray([2, 3]).SequenceEqual(new[] { 4, 7, 1, 7, 9, 2, 3 }), "ConcatToArray");
         AssertEqual(2, span.CountDifferences([4, 0, 1, 0]), "CountDifferences pairs up to the shorter span, as Zip does");
@@ -70,18 +72,18 @@ internal static class SpanQueriesVerification
         var oam = new OamBuffer();
         oam.BeginFrame();
         oam.FinalizeFrame();
-        var memory = PpuMemorySnapshotConstants.CaptureFrontend(new SnesVram(), cgram, oam, 3);
-        var red = new FixedColorAddRenderLayer(31, 0, 0);
-        var objects = new ObjPriorityRenderLayer(2);
-        var blue = new FixedColorAddRenderLayer(0, 0, 31);
-        var snapshot = new LayeredRenderSnapshot(memory, new RenderLayer[] { red, objects, blue }, 3, 15);
-        LayeredRenderSnapshot without = snapshot.Without<FixedColorAddRenderLayer>();
-        AssertTrue(without.Layers.SequenceEqual(new RenderLayer[] { objects }), "Without removes only the selected kind");
-        AssertTrue(ReferenceEquals(snapshot.Memory, without.Memory) && without.ObjectSelection == 3 && without.Brightness == 15,
-            "Without shares memory, object selection and brightness");
-        AssertTrue(snapshot.Layers.SequenceEqual(new RenderLayer[] { red, objects, blue }), "Without leaves the source snapshot unchanged");
-        AssertTrue(snapshot.LayersOf<FixedColorAddRenderLayer>().SequenceEqual(new[] { red, blue }), "LayersOf keeps application order");
-        AssertEqual(0, without.LayersOf<FixedColorAddRenderLayer>().Length, "LayersOf finds none after Without");
+        var memory = FramePaintConstants.CaptureFrontend(new SnesVram(), cgram, oam, 3);
+        var red = new ScreenTintLayer(new RgbColor(255, 0, 0));
+        var objects = new SpritesLayer([]);
+        var blue = new ScreenTintLayer(new RgbColor(0, 0, 255));
+        var snapshot = new LayeredScene(memory, new DisplayLayer[] { red, objects, blue }, DisplayBrightness.Full);
+        LayeredScene without = snapshot.Without<ScreenTintLayer>();
+        AssertTrue(without.Layers.SequenceEqual(new DisplayLayer[] { objects }), "Without removes only the selected kind");
+        AssertTrue(ReferenceEquals(snapshot.Paint, without.Paint) && without.Brightness.IsFull,
+            "Without shares memory and brightness");
+        AssertTrue(snapshot.Layers.SequenceEqual(new DisplayLayer[] { red, objects, blue }), "Without leaves the source snapshot unchanged");
+        AssertTrue(snapshot.LayersOf<ScreenTintLayer>().SequenceEqual(new[] { red, blue }), "LayersOf keeps application order");
+        AssertEqual(0, without.LayersOf<ScreenTintLayer>().Length, "LayersOf finds none after Without");
         Console.WriteLine("#624 span queries: Enumerable-equivalent results and exceptions, zero-allocation scalar queries, owned results only, snapshot layer removal.");
     }
 

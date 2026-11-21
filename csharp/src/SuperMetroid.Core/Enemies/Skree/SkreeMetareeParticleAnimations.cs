@@ -1,34 +1,36 @@
-using SuperMetroid.Core.Programs;
-using P = SuperMetroid.Core.Enemies.Skree.SkreeMetareeParticleProgram;
+using SuperMetroid.Core.Animation;
+using P = SuperMetroid.Core.Enemies.Skree.SkreeMetareeParticleSegment;
 using SuperMetroid.Core.Enemies.Projectiles;
 
 namespace SuperMetroid.Core.Enemies.Skree;
 
 /// <summary>
-/// The Skree's and Metaree's death-particle programs (#641), in place of their bank-$86 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="SkreeMetareeParticleFrame"/> pose and each command becomes a <see cref="EnemyProjectileCommonCue"/> with its typed operands.
+/// The Skree's and Metaree's death-particle animations (#641). Each
+/// frame shows a <see cref="EnemyProjectileFrameId"/> and each cue is a <see cref="EnemyProjectileCommonCue"/> with the values it acts on.
 /// </summary>
 internal static class SkreeMetareeParticleAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<SkreeMetareeParticleProgram, SkreeMetareeParticleFrame, EnemyProjectileCommonCue> Programs { get; } = new(
-        new Dictionary<SkreeMetareeParticleProgram, AnimationProgramStep<SkreeMetareeParticleProgram, SkreeMetareeParticleFrame, EnemyProjectileCommonCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<SkreeMetareeParticleSegment, EnemyProjectileFrameId, EnemyProjectileCommonCue> Segments { get; } = new(
+        new Dictionary<SkreeMetareeParticleSegment, AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue>[]>
     {
         [P.Skree] =
         [
-            Show(0, 16),
-            GoTo(P.Skree),
+            Hold(EnemyProjectileFrameId.SkreeDebris),
         ],
         [P.Metaree] =
         [
-            Show(1, 16),
-            GoTo(P.Metaree),
+            Hold(EnemyProjectileFrameId.MetareeDebris),
         ],
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<SkreeMetareeParticleProgram, SkreeMetareeParticleFrame, EnemyProjectileCommonCue> Show(int pose, int duration) => AnimationProgramStep<SkreeMetareeParticleProgram, SkreeMetareeParticleFrame, EnemyProjectileCommonCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    internal static IReadOnlyDictionary<SkreeMetareeParticleSegment, Animation<SkreeMetareeParticleSegment>> StartingAt { get; } = new Dictionary<SkreeMetareeParticleSegment, Animation<SkreeMetareeParticleSegment>>
+    {
+        [P.Skree] = new([Segments.Whole(P.Skree)], AnimationEnd.Holds),
+        [P.Metaree] = new([Segments.Whole(P.Metaree)], AnimationEnd.Holds),
+    };
 
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<SkreeMetareeParticleProgram, SkreeMetareeParticleFrame, EnemyProjectileCommonCue> GoTo(SkreeMetareeParticleProgram program) => AnimationProgramStep<SkreeMetareeParticleProgram, SkreeMetareeParticleFrame, EnemyProjectileCommonCue>.GoTo(program);
+    /// <summary>Shows <paramref name="frame"/> for good (#2276): a still picture rests on it until its owner plays another.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue> Hold(EnemyProjectileFrameId frame) => new AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue>.HeldFrame(frame);
 }

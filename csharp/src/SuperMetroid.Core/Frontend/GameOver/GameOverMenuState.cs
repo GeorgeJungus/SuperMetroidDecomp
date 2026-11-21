@@ -1,207 +1,194 @@
+using SuperMetroid.Core.Frontend.Artwork;
+using System.Diagnostics.CodeAnalysis;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Frontend.Menus;
 using SuperMetroid.Core.Frontend.GameOver.Artwork;
-using SuperMetroid.Core.Frontend.Map.Artwork;
-using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Frontend.GameOver;
 
-/// <summary>Retail game-over prompt at <c>$81:90AE-$81:93F7</c>.</summary>
-public sealed class GameOverMenuState : IFrontendScreen
+/// <summary>The game-over prompt.</summary>
+public sealed class GameOverMenuState : IMenuFrontendScreen, IComposedFrontendScene<LayeredScene>
 {
     /// <inheritdoc/>
-    void IFrontendScreen.BindArtwork(GameArtwork previous, GameArtwork artwork, SuperMetroidGameState state)
+    [MemberNotNull(nameof(spriteSheets))]
+    public void BindSpriteSheets(InstalledSpriteSheets sheets)
     {
-        Ensure.NotNull(previous);
-        Ensure.NotNull(artwork);
-        if (!ReferenceEquals(previous.MapPresentation, artwork.MapPresentation))
-            BindMapPresentation(artwork.MapPresentation);
+        spriteSheets = Ensure.NotNull(sheets);
+        screen.BindScreenPictures(sheets);
     }
 
+    /// <summary>The installed sprite sheets the Baby, egg and cursor draw from; artwork, never saved.</summary>
+    private InstalledSpriteSheets spriteSheets;
+
     /// <summary>Shared music and sound queue advanced by the menu scene.</summary>
-    private readonly CartridgeAudioState audio;
-    /// <summary>The menu screen game over draws: its artwork, tilemaps, palette and sprite entries.</summary>
-    internal readonly MenuScreen screen;
-    /// <summary>Accumulates Baby, egg, and cursor sprites for each rendered frame.</summary>
+    private readonly AudioQueues audio;
+    /// <summary>The menu screen game over draws: its artwork, pictures, colours and sprites.</summary>
+    private readonly MenuScreen screen;
     /// <summary>Detects newly pressed answer-navigation and confirmation buttons.</summary>
     private readonly ControllerInputState controller = new();
-    /// <summary>Native master brightness stepped once per fade update.</summary>
-    private int brightness;
+    /// <summary>The screen's brightness, stepped one level on every fade update; the menu opens black.</summary>
+    private readonly ScreenFade fade = new(DisplayBrightness.Black);
     /// <summary>The selection missile's frame cycle, shared by the Yes and No positions.</summary>
-    internal readonly MenuMissileAnimation missile = new();
-    /// <summary>Current step of the Baby pose program, or null before the first animation update of this visit.</summary>
-    internal int? BabyStep { get; private set; }
-    /// <summary>Remaining duration of the current Baby pose or accepted-answer hold.</summary>
-    internal NativeCountdown BabyInstructionTimer { get; private set; }
+    private readonly MenuMissileAnimation missile;
+    /// <summary>
+    /// The Baby Metroid's animation (#2488), played by the shared player: it shows nothing of its own before the menu's
+    /// set-up starts it, and holds its look once an answer is accepted.
+    /// </summary>
+    private readonly AnimationPlayer<GameOverBabySegment, GameOverBabyLook, GameOverBabySound> baby =
+        AnimationPlayer<GameOverBabySegment, GameOverBabyLook, GameOverBabySound>.Starting(GameOverBabyAnimation.Segments, GameOverBabyAnimation.Playing);
+    /// <summary>The pose and colours the Baby shows: its animation's look, or its resting look before the animation starts.</summary>
+    private GameOverBabyLook BabyLook => baby.Shown ?? GameOverBabyAnimation.Resting;
     /// <summary>Routes Yes directly to the Ceres loader for the saved arrival state.</summary>
     private readonly bool continueLoadsCeresArrival;
-    /// <summary>Installed artwork rebound after debugger restoration without changing menu timing.</summary>
-    [NonSerialized] private AreaMapPresentationCatalog? mapPresentation;
-    /// <summary>The installed map presentation the game-over screen draws from.</summary>
-    private AreaMapPresentationCatalog MapPresentation => mapPresentation ??
-        throw new InvalidOperationException("No map presentation is installed for the game-over screen.");
+    /// <summary>Installed artwork rebound whenever the game is bound to its installed content without changing menu timing.</summary>
+    private InstalledScreenContent screenContent;
 
-    /// <summary>Creates the game-over scene with installed artwork and its BG1 tilemap, leaving music, animation, and fade initialization for the first update.</summary>
-    /// <param name="audio">Shared cartridge-style music and sound queue used by menu updates.</param>
-    /// <param name="mapPresentation">Required installed presentation bundle, despite the compatibility default of null.</param>
+    /// <summary>Creates the game-over scene with installed artwork, leaving music, animation, and fade initialization for the first update.</summary>
+    /// <param name="audio">Shared music and sound queue used by menu updates.</param>
+    /// <param name="screenContent">Required installed screen content, whose game-over part the screen draws.</param>
+    /// <param name="spriteSheets">Required installed sprite sheets, which the Baby, egg and cursor draw from.</param>
     /// <exception cref="ArgumentNullException"><paramref name="audio"/> is null.</exception>
-    /// <exception cref="InvalidOperationException">No installed presentation bundle is supplied.</exception>
+    /// <exception cref="InvalidOperationException">No installed screen content or sprite sheets are supplied.</exception>
     /// <param name="continueLoadsCeresArrival">
-    /// True when <c>SRAMMirror_LoadingGameState</c> is <c>$1F</c>: <c>$81:915D</c> then answers Yes by
+    /// True when the save resumes at the Ceres elevator: the menu then answers Yes by
     /// publishing the Ceres loader immediately instead of fading into the area map.
     /// </param>
     public GameOverMenuState(
-        CartridgeAudioState audio,
-        AreaMapPresentationCatalog? mapPresentation = null,
-        bool continueLoadsCeresArrival = false)
+        AudioQueues audio,
+        InstalledScreenContent screenContent,
+        InstalledSpriteSheets spriteSheets,
+        bool continueLoadsCeresArrival)
     {
         this.continueLoadsCeresArrival = continueLoadsCeresArrival;
         this.audio = Ensure.NotNull(audio);
-        this.mapPresentation = mapPresentation ?? throw new InvalidOperationException(
-            "Game-over screen requires installed presentation assets.");
-        screen = new MenuScreen(mapPresentation.Tiles, mapPresentation.Palettes,
-            mapPresentation.WorldArtwork, mapPresentation.Sprites);
-        LoadGameOverTilemap(mapPresentation.GameOver);
-        Phase = GameOverMenuPhase.ConfigureGraphics;
+        this.screenContent = Ensure.NotNull(screenContent);
+        missile = new MenuMissileAnimation(screenContent.GameOver.CursorFrameDuration);
+        screen = new MenuScreen(screenContent.Backdrops.Menus, Ensure.NotNull(spriteSheets));
+        BindSpriteSheets(spriteSheets);
+        Phase = GameOverMenuPhase.BlackHold;
     }
 
-    /// <summary>Zero selects Yes; one selects No, matching <c>file_select_map_area_index</c>.</summary>
-    public YesNoChoice SelectedItem { get; private set; }
+    /// <summary>The selected answer, Yes or No.</summary>
+    private YesNoChoice SelectedItem { get; set; }
 
-    /// <summary>Current native menu index; these enum ordinals are not native menu-index words.</summary>
-    public GameOverMenuPhase Phase { get; internal set; }
-
-    /// <summary>
-    /// True when the current menu index stopped at its own NMI wait (<c>$81:8D1D</c> or
-    /// <c>$81:9260</c>); the next update finishes that index instead of entering MainGameLoop.
-    /// </summary>
-    public bool ResumesAfterNmiWait { get; internal set; }
-
-    /// <summary>Sticky request raised when the accepted Yes answer has faded fully to black; the outer dispatcher opens file-select map view rather than reloading the save inside this scene.</summary>
-    public bool ContinueRequested { get; private set; }
+    /// <summary>Current menu step.</summary>
+    private GameOverMenuPhase Phase { get; set; }
 
     /// <summary>
-    /// Sticky request raised on the frame Yes is accepted while the save resumes at the Ceres
-    /// elevator: <c>$81:9171</c> stores game state <c>$1F</c> and reloads SRAM without fading.
+    /// True while the current menu step waits out a frame of the display (after blanking or unblanking): the next update
+    /// finishes that step instead of starting a new update of the menu (<see cref="DisplayFrameWaitContinuation"/>).
     /// </summary>
-    public bool CeresArrivalRequested { get; private set; }
-
-    /// <summary>Sticky request raised when the accepted No answer has faded fully to black; the outer dispatcher enters its soft-reset path toward the title.</summary>
-    public bool TitleRequested { get; private set; }
+    public bool IsWaitingOutDisplayFrame { get; private set; }
 
     /// <summary>
-    /// Reattaches host-owned presentation after debugger restoration and refreshes only
-    /// presentation-owned PPU state. Animation phase, answer selection and fade remain live.
+    /// How the menu hands off to the outer game-state loop (#2562), kept once it reaches one; absent while the menu runs,
+    /// before it has reached one (#2587).
     /// </summary>
-    public void BindMapPresentation(AreaMapPresentationCatalog? catalog)
+    public GameOverMenuOutcome? Outcome { get; private set; }
+
+    /// <summary>
+    /// Binds the installed map artwork when the game is bound to its installed content and refreshes only
+    /// presentation-owned display state. Animation phase, answer selection and fade remain live.
+    /// </summary>
+    public void BindScreenContent(InstalledScreenContent catalog)
     {
-        string? previousIdentity = mapPresentation?.ContentIdentity;
-        mapPresentation = catalog ?? throw new InvalidOperationException(
-            "Game-over screen requires installed presentation assets.");
+        string previousIdentity = screenContent.ContentIdentity;
+        screenContent = Ensure.NotNull(catalog);
+        missile.Rebind(catalog.GameOver.CursorFrameDuration);
         if (string.Equals(previousIdentity, catalog.ContentIdentity, StringComparison.Ordinal))
             return;
-
-        screen.BindMapTiles(catalog.Tiles);
-        screen.BindMapSprites(catalog.Sprites);
-        screen.BindMapPalettes(catalog.Palettes);
-        LoadGameOverTilemap(catalog.GameOver);
-        if (BabyStep is int step)
-        {
-            GameOverBabyInstruction instruction = GameOverBabyAnimation.Get(step);
-            catalog.GameOver.ApplyBabyPalette(screen.Palette, instruction.Palette);
-        }
+        screen.Backdrop = catalog.Backdrops.Menus;
     }
 
     /// <summary>Advances one menu update, latching input edges, animating the cursor and Baby, and progressing the music wait and one-level-per-update brightness fades.</summary>
-    /// <param name="controllerInput">Current held-button word in native <see cref="SnesButton"/> bit layout; only newly pressed buttons affect the interactive menu.</param>
-    /// <remarks>Select, Up, or Down toggles the answer and takes priority over A confirmation in the same update. Accepting either answer holds the current Baby frame for 180 updates while fading out.</remarks>
-    public void Step(SnesButton controllerInput)
+    /// <param name="controllerInput">Currently held buttons; only newly pressed buttons affect the interactive menu.</param>
+    /// <remarks>Select, Up, or Down toggles the answer and takes priority over A confirmation in the same update. Accepting either answer holds the current Baby frame (<see cref="GameOverMenuDefinitions.AcceptedAnswerHoldDuration"/>) while fading out.</remarks>
+    public void Step(ControllerButton controllerInput)
     {
         controller.Latch(controllerInput);
-        if (ResumesAfterNmiWait)
+        if (IsWaitingOutDisplayFrame)
         {
-            // Both waits are the last call of their index; the remainder only configures
-            // presentation and advances the index.
-            ResumesAfterNmiWait = false;
+            // Each wait ends its step: what follows it only finishes setting up the screen and
+            // moves the menu on to its next step.
+            IsWaitingOutDisplayFrame = false;
             Phase = Phase switch
             {
-                GameOverMenuPhase.ConfigureGraphics => GameOverMenuPhase.Initialize,
+                GameOverMenuPhase.BlackHold => GameOverMenuPhase.Initialize,
                 GameOverMenuPhase.Initialize => GameOverMenuPhase.WaitForInitialMusic,
                 GameOverMenuPhase.WaitForInitialMusic or
                     GameOverMenuPhase.FadeIn or
                     GameOverMenuPhase.Main or
                     GameOverMenuPhase.FadeOutToContinue or
-                    GameOverMenuPhase.FadeOutToTitle => throw new InvalidOperationException($"Game-over phase {Phase} has no NMI wait."),
-                _ => throw new InvalidOperationException($"Game-over phase {Phase} has no NMI wait."),
+                    GameOverMenuPhase.FadeOutToTitle => throw new InvalidOperationException($"Game-over phase {Phase} has no frame wait."),
+                _ => throw new InvalidOperationException($"Game-over phase {Phase} has no frame wait."),
             };
             return;
         }
 
-        SnesButton pressed = controller.NewlyPressed;
-        // Only indexes three, four, five and seven draw the selection missile.
+        ControllerButton pressed = controller.NewlyPressed;
+        // Only the fade-in, the interaction and the two fade-outs draw the selection missile.
         if (Phase is GameOverMenuPhase.FadeIn or GameOverMenuPhase.Main or
             GameOverMenuPhase.FadeOutToContinue or GameOverMenuPhase.FadeOutToTitle)
-            missile.Step(mapPresentation?.GameOver.CursorFrameDuration);
+            missile.Step();
 
         switch (Phase)
         {
-            case GameOverMenuPhase.ConfigureGraphics:
-                // State $19 hands over at brightness zero, so HandleFadingOut leaves the screen
-                // black and $81:8D1D blanks it and waits for NMI before configuring the menu.
-                if (brightness != 0)
+            case GameOverMenuPhase.BlackHold:
+                // The death black-out hands over at brightness zero, so the screen is black; the menu
+                // silences the room's sounds and holds the black screen while it waits out one update.
+                if (!fade.IsBlack)
                     throw new InvalidOperationException("Game-over menu must begin from a black screen.");
-                audio.QueueSound(SoundEffectLibrary3Sounds.CancelAll, maximumQueued: GameOverRomData.MaximumQueuedSounds);
-                ResumesAfterNmiWait = true;
+                audio.QueueSound(RoomSound.Silence, priority: GameOverMenuDefinitions.SoundPriority);
+                IsWaitingOutDisplayFrame = true;
                 break;
 
             case GameOverMenuPhase.Initialize:
-                audio.QueueMusicDelayed8(MusicCommand.Stop);
-                audio.QueueMusicDelayed8(MusicCommand.LoadData(GameOverRomData.Music.DataIndex));
-                BabyStep = null;
-                BabyInstructionTimer = NativeCountdown.Start(0);
+                audio.QueueMusic(MusicRequest.Stop);
+                audio.QueueMusic(MusicRequest.LoadDataSet(MusicDataSet.TitleSequence));
+                // The set-up starts the Baby on its first look, and this update counts as the first of that look's updates.
+                baby.Show(GameOverBabyAnimation.Playing);
                 StepBabyMetroid();
                 SelectedItem = YesNoChoice.Yes;
-                brightness = 0;
-                // $81:9260 unblanks and waits for NMI before advancing the index.
-                ResumesAfterNmiWait = true;
+                fade.Show(DisplayBrightness.Black);
+                // Unblank, then wait out one update before advancing the step.
+                IsWaitingOutDisplayFrame = true;
                 break;
 
             case GameOverMenuPhase.WaitForInitialMusic:
-                // $81:93E8 only polls the music queue; it neither animates the Baby nor draws the missile.
+                // The music gate only polls the music queue; it neither animates the Baby nor draws the missile.
                 if (!audio.HasQueuedMusic)
                 {
-                    audio.QueueMusicDelayed8(
-                        MusicCommand.SelectTrack(GameOverRomData.Music.TrackIndex));
+                    audio.QueueMusic(
+                        MusicRequest.SelectTrack(GameOverMenuDefinitions.MenuSong));
                     Phase = GameOverMenuPhase.FadeIn;
                 }
                 break;
 
             case GameOverMenuPhase.FadeIn:
                 StepBabyMetroid();
-                brightness = Math.Min(GameOverRomData.MaximumBrightness, brightness + 1);
-                if (brightness == GameOverRomData.MaximumBrightness)
+                if (fade.Brighten())
                     Phase = GameOverMenuPhase.Main;
                 break;
 
             case GameOverMenuPhase.Main:
                 StepBabyMetroid();
-                if ((pressed & (SnesButton.Select | SnesButton.Up | SnesButton.Down)) != 0)
+                if ((pressed & (ControllerButton.Select | ControllerButton.Up | ControllerButton.Down)) != ControllerButton.None)
                 {
                     audio.QueueSound(
-                        SoundEffectLibrary1Sounds.MenuCursor,
-                        maximumQueued: GameOverRomData.MaximumQueuedSounds);
+                        SamusSound.MenuCursor,
+                        priority: GameOverMenuDefinitions.SoundPriority);
                     SelectedItem = SelectedItem == YesNoChoice.Yes ? YesNoChoice.No : YesNoChoice.Yes;
                 }
-                else if ((pressed & SnesButton.A) != 0)
+                else if ((pressed & ControllerButton.A) != ControllerButton.None)
                 {
-                    // `$81:914B` holds the current Baby frame for 180 ticks once either
-                    // answer is accepted, while the selected fade owner continues drawing.
-                    BabyInstructionTimer =
-                        NativeCountdown.Start(GameOverRomData.BabyAnimation.AcceptedAnswerHoldDuration);
+                    // The game holds the current Baby look once either answer is accepted, while the selected
+                    // fade owner continues drawing.
+                    baby.HoldShownFrameFor(GameOverMenuDefinitions.AcceptedAnswerHoldDuration);
                     if (SelectedItem == YesNoChoice.Yes && continueLoadsCeresArrival)
-                        CeresArrivalRequested = true;
+                        Outcome = GameOverMenuOutcome.CeresArrival;
                     else
                         Phase = SelectedItem == YesNoChoice.Yes
                             ? GameOverMenuPhase.FadeOutToContinue
@@ -211,16 +198,14 @@ public sealed class GameOverMenuState : IFrontendScreen
 
             case GameOverMenuPhase.FadeOutToContinue:
                 StepBabyMetroid();
-                brightness = Math.Max(0, brightness - 1);
-                if (brightness == 0)
-                    ContinueRequested = true;
+                if (fade.Darken())
+                    Outcome = GameOverMenuOutcome.Continue;
                 break;
 
             case GameOverMenuPhase.FadeOutToTitle:
                 StepBabyMetroid();
-                brightness = Math.Max(0, brightness - 1);
-                if (brightness == 0)
-                    TitleRequested = true;
+                if (fade.Darken())
+                    Outcome = GameOverMenuOutcome.Title;
                 break;
 
             default:
@@ -228,76 +213,46 @@ public sealed class GameOverMenuState : IFrontendScreen
         }
     }
 
-    /// <summary>Copies installed BG1 game-over cells into the menu's BG1 tilemap.</summary>
-    private void LoadGameOverTilemap(GameOverPresentation presentation) =>
-        presentation.LoadTilemapTo(screen.Tilemaps.Bg1);
-
-    /// <summary>Captures BG1/OBJ only; the game-over PPU does not enable BG2.</summary>
-    [PpuLayoutBoundary("codec: game-over render packet layers")]
-    public LayeredRenderSnapshot CaptureRenderSnapshot()
+    /// <summary>Captures the page and the sprites over it; the game-over screen shows no backdrop page.</summary>
+    public LayeredScene ComposeScene()
     {
         PrepareRenderSprites();
-        RenderLayer[] layers = [new Bg4BppRenderLayer(MenuVramLayout.Bg1TilemapWord, 0,
-            new Position16<BgPlanePixels>(0, 0), new Extent16<TilemapCells>(GameOverRomData.TilemapWidth, GameOverRomData.TilemapHeight), null), new ObjRenderLayer()];
-        return new(MenuScreenImage.Capture(screen), layers, MenuRenderDefinitions.ObjectSelection, checked((byte)brightness));
+        // The page is one installed picture of the whole game-over page (#1467).
+        DisplayLayer[] layers = [new PicturedPlaneLayer(screen.PagePictures(GameOverPresentationDefinitions.PageFrame), Offset16<PlanePixels>.Zero), screen.SpriteLayer()];
+        return new(screen.Paint(), layers, fade.Level);
     }
 
-    /// <summary>Builds the scene's Baby, egg, and selected-answer cursor sprite entries from installed art.</summary>
+    /// <summary>Builds the scene's Baby, egg, and selected-answer cursor sprites from installed art.</summary>
     private void PrepareRenderSprites()
     {
-        ScreenSprites sprites = screen.Objects;
+        ScreenSprites sprites = screen.Sprites;
         sprites.BeginFrame();
-        var content = mapPresentation ?? throw new InvalidOperationException(
-            "Game-over screen requires installed presentation assets.");
-        GameOverBabyInstruction instruction = GameOverBabyAnimation.Get(BabyStep ?? 0);
-        content.GameOver.DrawBaby(sprites, instruction.Frame);
-        content.GameOver.DrawEgg(sprites);
-        content.GameOver.DrawCursor(sprites, missile.Frame, SelectedItem != YesNoChoice.Yes);
+        var content = screenContent;
+        SpriteSheet sheet = spriteSheets.Get(SpriteSheetId.GameOver);
+        content.GameOver.DrawBaby(sprites, sheet, BabyLook.Frame, BabyLook.Colours);
+        content.GameOver.DrawEgg(sprites, sheet);
+        content.GameOver.DrawCursor(sprites, sheet, missile.Frame, SelectedItem);
         sprites.FinishFrame();
     }
 
-    /// <summary>Ports <c>HandleGameOverBabyMetroid</c>'s six/eight-byte instruction stream.</summary>
-    private void StepBabyMetroid()
+    /// <summary>
+    /// Runs the game-over Baby Metroid's animation one update: when a look's updates run out it plays on to the next,
+    /// queueing the cries it passes.
+    /// </summary>
+    private void StepBabyMetroid() => baby.Step(QueueCry);
+
+    /// <summary>Queues one of the Baby's cries at the menu's sound priority.</summary>
+    private void QueueCry(GameOverBabySound sound) =>
+        audio.QueueSound(CrySound(sound), priority: GameOverMenuDefinitions.SoundPriority);
+
+    /// <summary>The sound of one of the Baby's cries.</summary>
+    /// <exception cref="InvalidDataException">The cry is not one of the Baby's.</exception>
+    private static SoundEffectId CrySound(GameOverBabySound sound) => sound switch
     {
-        StepCompiledBabyMetroid();
-    }
-
-    /// <summary>Advances the compiled Baby pose stream and applies its palette and sound effects.</summary>
-    private void StepCompiledBabyMetroid()
-    {
-        if (BabyInstructionTimer.IsZero)
-        {
-            BabyStep = 0;
-            BabyInstructionTimer = NativeCountdown.Start(GameOverBabyAnimation.Get(0).Duration);
-        }
-
-        BabyInstructionTimer = BabyInstructionTimer.Decrement().Remaining;
-        GameOverBabyInstruction current = GameOverBabyAnimation.Get(BabyStep ??
-            throw new InvalidOperationException("The game-over Baby program is held before its first step."));
-        if (BabyInstructionTimer.IsZero)
-        {
-            if (current.SoundAfter != GameOverBabySound.None)
-                QueueCompiledBabySound(current.SoundAfter);
-            current = GameOverBabyAnimation.Get(current.NextStep);
-            BabyStep = current.Step;
-            BabyInstructionTimer = NativeCountdown.Start(current.Duration);
-        }
-
-        MapPresentation.GameOver.ApplyBabyPalette(screen.Palette, current.Palette);
-    }
-
-    /// <summary>Maps a Baby animation sound marker onto the retail sound queue.</summary>
-    private void QueueCompiledBabySound(GameOverBabySound sound)
-    {
-        SoundEffectId effect = sound switch
-        {
-            GameOverBabySound.Cry23 => GameOverRomData.BabyAnimation.Cry23,
-            GameOverBabySound.Cry26 => GameOverRomData.BabyAnimation.Cry26,
-            GameOverBabySound.Cry27 => GameOverRomData.BabyAnimation.Cry27,
-            GameOverBabySound.None => throw new InvalidDataException($"Unknown compiled game-over Baby sound {sound}."),
-            _ => throw new InvalidDataException($"Unknown compiled game-over Baby sound {sound}."),
-        };
-        audio.QueueSound(effect, maximumQueued: GameOverRomData.MaximumQueuedSounds);
-    }
+        GameOverBabySound.HighCry => GameOverMenuDefinitions.HighCry,
+        GameOverBabySound.HitchedCry => GameOverMenuDefinitions.HitchedCry,
+        GameOverBabySound.LowCry => GameOverMenuDefinitions.LowCry,
+        _ => throw new InvalidDataException($"Unknown game-over Baby sound {sound}."),
+    };
 
 }

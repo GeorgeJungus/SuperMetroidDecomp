@@ -1,4 +1,3 @@
-﻿using SuperMetroid.Core.Bosses.Artwork;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Fx;
@@ -11,12 +10,12 @@ namespace SuperMetroid.Core.Bosses.MotherBrain;
 internal sealed record MotherBrainFakeDeathDependencies
 {
     /// <summary>The enemy pass's results, which this behavior writes.</summary>
-    public required BossFrameResultBuilder FrameResults { get; init; }
+    public required EnemyPassEvents PassEvents { get; init; }
 
-    /// <summary>Routes Mother Brain's AI and projectile handlers through the room dispatch tables.</summary>
-    public required IEnemyDispatch Dispatch { get; init; }
+    /// <summary>Spawns the enemies the fake death releases into the room.</summary>
+    public required IEnemyLifecycle Lifecycle { get; init; }
 
-    /// <summary>Provides room scratch memory, tiles, palette state, and effects used by the encounter.</summary>
+    /// <summary>Provides room services, pictures, colour state, and effects used by the encounter.</summary>
     public required EnemyRoomBinding Room { get; init; }
 
     /// <summary>Owns the bombs, glass, beams, turrets, and other encounter projectiles.</summary>
@@ -25,18 +24,16 @@ internal sealed record MotherBrainFakeDeathDependencies
     /// <summary>Publishes screen shake during the encounter's collapse and attacks.</summary>
     public required RoomEarthquake Earthquake { get; init; }
 
-    /// <summary>Draws encounter artwork and applies installed palette data.</summary>
-    public required EnemyPresentation Presentation { get; init; }
-
     /// <summary>Holds the shared body/head state for the current Mother Brain room.</summary>
     public required MotherBrainEncounter MotherBrainEncounter { get; init; }
 
-    /// <summary>The words each physical slot keeps across MotherBrain occupants and rooms.</summary>
-    public required MotherBrainExtensionWords[] Extensions { get; init; }
 
-    /// <summary>Mother Brain's state lookups, body and brain program setters, timers and PLM requests.</summary>
+    /// <summary>Mother Brain's state lookups, body and brain animation setters, timers and room-object requests.</summary>
     public required MotherBrainEncounterAccess Access { get; init; }
 
-    /// <summary>The session's installed boss artwork.</summary>
-    public required BossArtworkBinding BossArtwork { get; init; }
+    /// <summary>Mother Brain's projectiles, whose ceiling tubes the collapse drops.</summary>
+    public required MotherBrainProjectiles ProjectileAttacks { get; init; }
+
+    /// <summary>Builds the falling tubes, which join the encounter whose fake death drops them (#2218, #2554).</summary>
+    public required IEnemyJoiningFactory<MotherBrainEnemyState, MotherBrainTubeSpawnSettings> Tubes { get; init; }
 }

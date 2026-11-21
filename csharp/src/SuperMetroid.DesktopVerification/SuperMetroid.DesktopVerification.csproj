@@ -17,9 +17,17 @@
   <Import Project="../../test-support/VerificationAccess.Tooling.projitems" />
   <Import Project="../../test-support/VerificationAccess.Desktop.projitems" />
   <Import Project="../../test-support/VerificationAccess.Rendering.Direct3D11.projitems" />
+  <Import Project="../../test-support/FrameCapture.projitems" />
+  <Import Project="../../test-support/FrameRendering.projitems" />
   <Import Project="../../test-support/SaveMapFixtures.projitems" />
+  <Import Project="../../test-support/SamusNativeCodecs.projitems" />
+  <Import Project="../../test-support/VerificationImporters.projitems" />
+  <Import Project="../../test-support/Assertions.projitems" />
+  <Import Project="../../test-support/MovieReplay.projitems" />
   <ItemGroup>
     <Using Include="SuperMetroid.Core.Audio" />
+    <Using Include="SuperMetroid.Core.Compatibility" />
     <Using Include="SuperMetroid.Core.Spatial" />
   </ItemGroup>
+  <Import Project="../../test-support/RunTimeLimit.projitems" />
 </Project>

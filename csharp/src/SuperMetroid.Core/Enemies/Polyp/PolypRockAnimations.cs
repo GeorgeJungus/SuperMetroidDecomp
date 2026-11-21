@@ -1,29 +1,31 @@
-using SuperMetroid.Core.Programs;
-using P = SuperMetroid.Core.Enemies.Polyp.PolypRockProgram;
+using SuperMetroid.Core.Animation;
+using P = SuperMetroid.Core.Enemies.Polyp.PolypRockSegment;
 using SuperMetroid.Core.Enemies.Projectiles;
 
 namespace SuperMetroid.Core.Enemies.Polyp;
 
 /// <summary>
-/// The Polyp's lava-rock program (#641), in place of their bank-$86 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="PolypRockFrame"/> pose and each command becomes a <see cref="EnemyProjectileCommonCue"/> with its typed operands.
+/// The Polyp's lava-rock animation (#641). Each
+/// frame shows a <see cref="EnemyProjectileFrameId"/> and each cue is a <see cref="EnemyProjectileCommonCue"/> with the values it acts on.
 /// </summary>
 internal static class PolypRockAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<PolypRockProgram, PolypRockFrame, EnemyProjectileCommonCue> Programs { get; } = new(
-        new Dictionary<PolypRockProgram, AnimationProgramStep<PolypRockProgram, PolypRockFrame, EnemyProjectileCommonCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<PolypRockSegment, EnemyProjectileFrameId, EnemyProjectileCommonCue> Segments { get; } = new(
+        new Dictionary<PolypRockSegment, AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue>[]>
     {
-        [P.Initial] =
+        [P.LavaRock] =
         [
-            Show(0, 1),
-            Hold,
+            Hold(EnemyProjectileFrameId.PolypRock),
         ],
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<PolypRockProgram, PolypRockFrame, EnemyProjectileCommonCue> Show(int pose, int duration) => AnimationProgramStep<PolypRockProgram, PolypRockFrame, EnemyProjectileCommonCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    internal static IReadOnlyDictionary<PolypRockSegment, Animation<PolypRockSegment>> StartingAt { get; } = new Dictionary<PolypRockSegment, Animation<PolypRockSegment>>
+    {
+        [P.LavaRock] = new([Segments.Whole(P.LavaRock)], AnimationEnd.Holds),
+    };
 
-    /// <summary>Holds the last frame, as the native sleep does.</summary>
-    private static AnimationProgramStep<PolypRockProgram, PolypRockFrame, EnemyProjectileCommonCue> Hold => AnimationProgramStep<PolypRockProgram, PolypRockFrame, EnemyProjectileCommonCue>.Hold;
+    /// <summary>Shows <paramref name="frame"/> for good (#2276): a still picture rests on it until its owner plays another.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue> Hold(EnemyProjectileFrameId frame) => new AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue>.HeldFrame(frame);
 }

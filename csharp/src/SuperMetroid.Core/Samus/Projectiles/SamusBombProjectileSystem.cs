@@ -1,156 +1,204 @@
-using SuperMetroid.Core.Samus.Abilities;
+using SuperMetroid.Core.Samus.Colours;
+using SuperMetroid.Core.Samus.Artwork;
 using SuperMetroid.Core.Assets;
-using static SuperMetroid.Core.Hardware.SnesAddressMath;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rooms;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Progression;
-using SuperMetroid.Core.Rooms.Plms;
 
 namespace SuperMetroid.Core.Samus.Projectiles;
 
 /// <summary>
-/// The five bomb slots shared by bank-$90 projectile logic, bank-$93 instruction lists,
-/// bank-$94 block reactions, and bank-$A0 Samus/projectile overlap handling.
+/// Samus's bombs, which projectile logic, animations, block reactions and Samus/projectile overlap handling share.
 /// </summary>
 /// <remarks>
-/// The cartridge does not have a tidy C-style <c>Bomb</c> structure. Bomb slots are the
-/// upper five indices of several ten-word projectile arrays. Consequently, for example,
-/// <c>projectile_variables[5]</c> at WRAM $0C86 is also named <c>bomb_timers[0]</c> by
-/// routines that index from the bomb half of the allocation. This port gives each slot
-/// semantic fields, but the comments below retain every important alias and source seam.
+/// Place order: Samus has <see cref="PlaceCount"/> bomb places. A placed bomb takes the lowest free place, a bomb spread
+/// fills every place from the first, and the bomb update and drawing run in update order, from the last place down. The
+/// bomb-jump scan alone runs from the first place up, so the last overlapping bomb in place order decides Samus's launch.
 /// </remarks>
 [RoomLifetime]
 public sealed class SamusBombProjectileSystem
 {
-    /// <summary>Shared installed timed-frame sprite choices for the bomb half of the projectile pool.</summary>
-    [field: NonSerialized]
-    public SuperMetroid.Core.Samus.Artwork.ProjectileFrameBindingCatalog? FrameBindings { get; set; }
-    /// <summary>Number of physical bomb slots at projectile byte indices $0A-$12.</summary>
-    public const int SlotCount = SamusBombSpreadRomData.SlotCount;
+    /// <summary>The Samus artwork whose installed projectile frames each bomb's frames draw.</summary>
+    private readonly SamusArtworkBinding _artwork;
 
-    /// <summary>Normal-bomb projectile type written by $90:BF9D.</summary>
-    public const ushort NormalBombType = SamusBombSpreadRomData.NormalBombType;
+    /// <summary>How many bombs Samus can have out at once.</summary>
+    public const int PlaceCount = MorphBallBombDefinitions.PlaceCount;
 
-    /// <summary>Power-bomb projectile type formed from HUD item index three.</summary>
-    public const ushort PowerBombType = SamusBombSpreadRomData.PowerBombType;
+    /// <summary>A placed Morph Ball bomb.</summary>
+    public static SamusProjectileType NormalBombType => SamusProjectileType.Of(SamusProjectileFamily.Bomb);
 
-    /// <summary>Semantic views of native projectile indices five through nine, in their scan order.</summary>
-    private readonly SamusBombProjectileSlot[] _slots =
-        Enumerable.Range(0, SlotCount).Select(index => new SamusBombProjectileSlot(index)).ToArray();
+    /// <summary>A placed Power Bomb.</summary>
+    private static SamusProjectileType PowerBombType => SamusProjectileType.Of(SamusProjectileFamily.PowerBomb);
 
-    /// <summary>The five slots in the same low-to-high order as WRAM $0C86-$0C8E.</summary>
-    public IReadOnlyList<SamusBombProjectileSlot> Slots => _slots;
+    /// <summary>Each bomb place's bomb, live or the last one that ended there, in place order.</summary>
+    private readonly SamusBomb[] _bombs =
+        Enumerable.Range(0, PlaceCount).Select(place => new SamusBomb(place)).ToArray();
 
-    /// <summary>Bank-$88 owner of the flash, damaging radius, and armed flag.</summary>
-    public SamusPowerBombExplosionState PowerBombExplosion { get; } = new();
+    /// <summary>Each bomb place's bomb, live or the last one that ended there, in place order.</summary>
+    public IReadOnlyList<SamusBomb> Bombs => _bombs;
 
-    /// <summary>WRAM $0CD2, maintained independently from slot scans by the original.</summary>
+    /// <summary>Creates the new bomb of place <paramref name="place"/>, ending the one there.</summary>
+    /// <param name="place">The bomb place, from zero.</param>
+    /// <returns>The new bomb, at rest at the room's origin with nothing set.</returns>
+    private SamusBomb Occupy(int place)
+    {
+        _bombs[place].End();
+        var bomb = new SamusBomb(place);
+        _bombs[place] = bomb;
+        return bomb;
+    }
+
+    /// <summary>
+    /// Samus's first bomb: the bomb in the first place, which a bomb placed while none is out takes and a bomb
+    /// spread fills first. Kraid's shot passes, which count one past Samus's shots, reach it (<see cref="KraidShotPassReach"/>).
+    /// </summary>
+    public SamusBomb FirstBomb => _bombs[0];
+
+    /// <summary>The bombs in update order, from the last place to the first.</summary>
+    private IEnumerable<SamusBomb> InUpdateOrder
+    {
+        get
+        {
+            for (int place = _bombs.Length - 1; place >= 0; place--)
+                yield return _bombs[place];
+        }
+    }
+
+    /// <summary>Owner of the flash, damaging radius, and armed flag.</summary>
+    public SamusPowerBombExplosionState PowerBombExplosion { get; }
+
+
+    /// <summary>
+    /// How many bombs Samus has out by the placing count, 0 through the bomb places' count (#1627); kept separately from the
+    /// free-place search. A placement counts one only below the place count, a spread sets the count whole, the Baby
+    /// Metroid's drain holds it whole and clears it (<see cref="DrainHoldsBombCount"/>), and a bomb that ends takes one
+    /// away, staying at zero when the count was already cleared.
+    /// </summary>
     public int BombCounter
     {
         get;
-        internal set => field = Ensure.BetweenInclusive(0, ushort.MaxValue, value);
+        private set => field = Ensure.BetweenInclusive(0, PlaceCount, value);
     }
 
-    /// <summary>WRAM $0CCC. Its low byte gates another bomb while one is active.</summary>
-    public NativeCountdown CooldownTimer { get; private set; }
+    /// <summary>Holds the bomb count full for one update of the Baby Metroid's drain (<see cref="DrainHoldsBombCount"/>).</summary>
+    internal void HoldCountForDrain() => BombCounter = DrainHoldsBombCount.Held;
+
+    /// <summary>Clears the bomb count as the Baby Metroid's drain lets Samus go (<see cref="DrainHoldsBombCount"/>).</summary>
+    internal void ReleaseCountAfterDrain() => BombCounter = DrainHoldsBombCount.Released;
 
     /// <summary>
-    /// Replaces WRAM <c>$0CCC</c> from another Samus-projectile producer.
+    /// The cooldown shared by every Samus projectile: every shot, bomb and boss starts it, a bomb's reservation lengthens
+    /// it (<see cref="MorphBallBombDefinitions.ReservationCooldownUpdates"/>), X-ray holds it, and it is counted once each
+    /// update and stops once over, so whether it has run out gates another shot and, while a bomb is out, another bomb.
+    /// </summary>
+    private readonly UpdateCountdown _cooldown = UpdateCountdown.Ended();
+
+    /// <summary>The updates left on the shared projectile cooldown, none once it has run out.</summary>
+    public int CooldownTimer => _cooldown.UpdatesLeft;
+
+    /// <summary>
+    /// Replaces the shared projectile cooldown from another Samus-projectile producer.
     /// </summary>
     /// <remarks>
-    /// Beams, missiles, power bombs, and normal bombs do not own separate cooldowns in the
-    /// cartridge. They all read and write the same word. Ordinary projectiles live in a
-    /// separate translated class because the native slot arrays split cleanly at byte index
-    /// <c>$0A</c>, but that host boundary must not accidentally create a second clock.
+    /// Beams, missiles, power bombs and normal bombs do not own separate cooldowns; they all read and write the same
+    /// one. Ordinary projectiles live in a separate class, but that boundary must not create a second clock.
     /// </remarks>
-    internal void SetSharedCooldown(ushort value) => CooldownTimer = NativeCountdown.FromRaw(value);
+    /// <param name="value">The cooldown's updates, zero or more.</param>
+    internal void SetSharedCooldown(int value) => _cooldown.Restart(value);
 
     /// <summary>
-    /// Replaces WRAM <c>$0CD2</c> from an enemy-owned Samus interaction. Shitroid writes
-    /// five while it drains Samus to suppress projectile allocation, then clears the word
-    /// at the terminal one-energy transition without disturbing the shared cooldown.
+    /// Creates one room's bombs, whose sounds join <paramref name="audioRequests"/> (#2057) and whose Power Bomb blasts glow
+    /// in <paramref name="artwork"/>'s glow colours (#2049, #2397).
     /// </summary>
-    internal void SetSharedBombCounter(ushort value) => BombCounter = value;
+    /// <param name="audioRequests">The update's audio requests the bombs' sounds join: the runtime's, or a cinematic's.</param>
+    /// <param name="artwork">
+    /// The Samus artwork whose projectile frames the bombs draw and whose glow colours their blasts show, rebound with the
+    /// host's artwork.
+    /// </param>
+    internal SamusBombProjectileSystem(GameplaySoundRequests audioRequests, SamusArtworkBinding artwork)
+    {
+        AudioRequests = Ensure.NotNull(audioRequests);
+        _artwork = Ensure.NotNull(artwork);
+        PowerBombExplosion = new SamusPowerBombExplosionState();
+    }
 
-    /// <summary>Observable result of the most recent translated alpha/interaction pass.</summary>
-    public BombProjectileFrameResult LastFrameResult { get; private set; }
+    /// <summary>The update's audio requests the bombs' sounds join as they are made.</summary>
+    private GameplaySoundRequests AudioRequests { get; }
 
     /// <summary>
-    /// Sound guard after the HDMA update but before bomb pre-instructions. Native
-    /// humanoid weapon production precedes those instructions; the split projectile
-    /// owners must retain this earlier value when a bomb activates later in alpha.
+    /// Advances the Power Bomb explosion's shape independently of Samus's input phase.
+    /// Scripted carries suppress the input phase but do not stop the blast, which advances right after the liquid wave
+    /// and statue descent.
     /// </summary>
-    public bool SoundSuppressedBeforeProjectileHandling { get; private set; }
-
-    /// <summary>
-    /// Advances bank-$88 blast HDMA independently of Samus's alpha/input handler.
-    /// Scripted carries suppress alpha but do not stop the outer HDMA object pass.
-    /// </summary>
-    public void AdvancePowerBombHdma(
+    public void AdvancePowerBombExplosion(
         SamusState samus,
-        SnesButton controllerInput,
-        SuperMetroid.Core.Progression.SuperMetroidGameState gameState = SuperMetroid.Core.Progression.SuperMetroidGameState.MainGameplay)
+        GameplayAction controllerInput,
+        SuperMetroidGameState gameState = SuperMetroidGameState.MainGameplay)
     {
         Ensure.NotNull(samus);
-        // RunOneFrameOfGame invokes HdmaObjectHandler before GameState_8 reaches Samus's
-        // frame handler. A power bomb spawned later by alpha consequently receives
+        // Each update advances the blast with the liquid wave and statue descent, before gameplay reaches Samus's
+        // frame. A power bomb spawned later in her input phase consequently receives
         // its first radius update on the next frame, not on its fuse-expiration frame.
-        bool crystalFlashWindowWasActive = PowerBombExplosion.Phase is
+        bool crystalFlashBlastWasRunning = PowerBombExplosion.Blast.Phase is
             PowerBombExplosionPhase.CrystalFlashExplosion or
             PowerBombExplosionPhase.CrystalFlashAfterglow;
-        bool powerBombCleanup = PowerBombExplosion.StepFrame();
-        if (powerBombCleanup && !crystalFlashWindowWasActive)
+        bool powerBombCleanup = PowerBombExplosion.StepFrame(_artwork.PowerBombGlowColors);
+        if (powerBombCleanup && !crystalFlashBlastWasRunning)
         {
-            // $88:8B4E offers Crystal Flash only if Samus has remained on the exact bomb
-            // origin. Failure (including moving one pixel) releases $0CEA immediately.
+            // The explosion offers Crystal Flash only if Samus has remained on the exact bomb
+            // origin. Failure (including moving one pixel) releases the power-bomb lock immediately.
             bool crystalFlashStarted =
                 samus.Position.X.Whole == PowerBombExplosion.Position.X &&
                 samus.Position.Y.Whole == PowerBombExplosion.Position.Y &&
-                samus.CrystalFlash.TryBegin(
-                    samus,
-                    controllerInput,
-                    SnesButton.X,
-                    inputCheck: CrystalFlashInputCheck.Required);
+                samus.CrystalFlash.TryBegin(samus, controllerInput);
             if (!crystalFlashStarted)
-                PowerBombExplosion.ReleaseFlag();
+                PowerBombExplosion.ReleasePowerBombLock();
         }
-        // $88:8B78 runs Samus command $1E at the end of every cleanup, including the
-        // Crystal Flash window's own.
+        // The explosion resumes Samus's sounds at the end of every cleanup, including the
+        // Crystal Flash blast's own.
         if (powerBombCleanup)
             ResumeSoundsAfterPowerBombExplosion(samus, gameState);
-
-        SoundSuppressedBeforeProjectileHandling = PowerBombExplosion.IsActive;
     }
 
     /// <summary>
-    /// Runs the bomb-owned portion of Samus frame-handler alpha, followed by the bank-$A0
-    /// overlap pass that the main gameplay loop invokes before movement-handler beta.
+    /// Runs the bomb-owned portion of the input phase, followed by the enemy
+    /// overlap pass that the main gameplay loop invokes before the movement phase: <see cref="TickCooldownAndPlaceBombs"/>,
+    /// then <see cref="HandleBombs"/>.
     /// </summary>
-    public BombProjectileFrameResult StepFrame(SamusTerrain terrain, SamusState samus, SnesButton controllerInput, SnesButton controllerNewInput, BombJumpOverlapPublication overlap = BombJumpOverlapPublication.Immediate, PowerBombHdmaStep powerBombHdma = PowerBombHdmaStep.Advance)
+    internal void StepFrame(SamusTerrain terrain, SamusState samus, GameplayAction controllerInput, GameplayAction controllerNewInput, BombJumpOverlapPublication overlap = BombJumpOverlapPublication.Immediate, PowerBombExplosionStep explosion = PowerBombExplosionStep.Advance)
     {
-
         Ensure.NotNull(terrain.Level);
         Ensure.NotNull(samus);
 
-        if (powerBombHdma == PowerBombHdmaStep.Advance)
-            AdvancePowerBombHdma(samus, controllerInput);
+        if (explosion == PowerBombExplosionStep.Advance)
+            AdvancePowerBombExplosion(samus, controllerInput);
+        _ = TickCooldownAndPlaceBombs(samus, controllerInput, controllerNewInput);
+        HandleBombs(terrain, samus, overlap);
+    }
 
-        // $90:AC1C runs before the movement-type-specific HUD handler. A value of one
+    /// <summary>
+    /// Runs the bombs' share of Samus's HUD item step, which the game runs before it handles any projectile: the shared
+    /// cooldown, then the morph ball's bomb producer.
+    /// </summary>
+    /// <returns>Whether the producer consumed the beam charge.</returns>
+    public bool TickCooldownAndPlaceBombs(SamusState samus, GameplayAction controllerInput, GameplayAction controllerNewInput)
+    {
+        Ensure.NotNull(samus);
+
+        // The cooldown runs before the movement type's own HUD step. A value of one
         // therefore reaches zero in time for a new Shoot edge during this same frame.
-        // The forward-facing branch at $90:DCE3/$90:DCE8 skips this call as well
-        // as the HUD producer, but must still run the existing projectile slots below.
-        // Command-zero alpha calls HandleProjectile directly, skipping the HUD
-        // dispatcher that owns cooldown and new bomb placement.
-        if (samus.Control.Mode.Beta != SamusBetaHandler.ScriptLocked && !SamusPoseMetadata.IsForwardFacingPose(samus.Pose))
+        // A forward-facing pose skips the cooldown and the placing of bombs, but the bombs already out still run below.
+        // The stationary lock's input mode runs the projectile update directly, skipping the HUD
+        // step that owns cooldown and new bomb placement.
+        if (samus.Control.Mode.Movement != SamusMovementMode.ScriptLocked && !SamusPoseMetadata.IsForwardFacingPose(samus.Pose))
             StepCooldown(samus.Xray.TimeIsFrozen);
 
         bool beamChargeConsumed = false;
-        var soundRequests = new List<SoundRequest>();
-        if (samus.Control.Mode.Beta != SamusBetaHandler.ScriptLocked && SamusPoseMetadata.IsStableBallPose(samus.Pose))
+        if (samus.Control.Mode.Movement != SamusMovementMode.ScriptLocked && SamusPoseMetadata.IsStableBallPose(samus.Pose))
         {
             BombSpreadAdmission spread = HandleBombSpreadInput(samus, controllerInput);
             beamChargeConsumed = spread is
@@ -165,313 +213,265 @@ public sealed class SamusBombProjectileSystem
                 beamChargeConsumed |= rejectedPlacementClearedCharge;
             }
             if (beamChargeConsumed)
-            {
-                soundRequests.Add(new SoundRequest(
-                    SoundEffectLibrary1Sounds.CancelAll,
-                    MaximumQueued: 9,
-                    SoundSuppressed: PowerBombExplosion.IsActive));
-            }
+                AudioRequests.QueueSound(SamusSound.Silence, SoundRequestPriority.High);
         }
-
-        bool explosionStarted = false;
-        bool projectileDeleted = false;
-        var blockReactions = new List<BombBlockReaction>();
-
-        // HandleProjectile starts at projectile byte index $12 and walks downward. Those
-        // are bomb slots four through zero after removing the ordinary-projectile half.
-        // X-ray may have frozen time in this same HUD pass. Cooldown above still
-        // runs, but native skips HandleProjectile for all ten slots after admission.
-        for (int slotIndex = SlotCount - 1; !samus.Xray.TimeIsFrozen && slotIndex >= 0; slotIndex--)
-        {
-            SamusBombProjectileSlot slot = _slots[slotIndex];
-            if (slot.Cursor is null)
-                continue;
-
-            bool wasNormalBomb = slot.PackedType.Family == SamusProjectileFamily.Bomb;
-            // Spawn queues its startup cue before setting the active bit. Preserve
-            // that earlier guard separately from sounds produced after the pre-instruction.
-            bool soundSuppressedBeforePreInstruction = PowerBombExplosion.IsActive;
-            bool slotExplosionStarted = RunBombPreInstruction(
-                terrain.Level,
-                slot,
-                blockReactions,
-                terrain.Plms,
-                samus.LiquidPhysics.AreaIndex,
-                samus.Kinematics);
-            explosionStarted |= slotExplosionStarted;
-            if (slotExplosionStarted && wasNormalBomb)
-            {
-                // `$90:C128` publishes this exact Max6 request for every normal bomb
-                // whose fuse expires. Keep the append-only shape because several spread
-                // bombs can expire during one Samus projectile pass.
-                soundRequests.Add(new SoundRequest(
-                    SoundEffectLibrary2Sounds.BombExplosion,
-                    MaximumQueued: 6,
-                    SoundSuppressed: PowerBombExplosion.IsActive));
-            }
-            else if (slotExplosionStarted)
-            {
-                // `$88:8AA9-$8AAC` queues library-one sound one through the ordinary
-                // Max15 entry immediately before setting explosion status `$8000` and
-                // allocating the two HDMA objects. Publish it from the same frame that
-                // Spawn installs the semantic bank-$88 owner.
-                soundRequests.Add(new SoundRequest(
-                    SoundEffectLibrary1Sounds.PowerBombExplosion,
-                    MaximumQueued: 15,
-                    SoundSuppressed: soundSuppressedBeforePreInstruction));
-            }
-
-            // The native loop still calls $93:81E9 after a pre-instruction clears a slot.
-            // Its cleared timer underflows and returns without reading pointer zero. An
-            // inactive host slot has the same externally visible result, so skip the
-            // otherwise meaningless decrement rather than pretending bank $93:0000 ran.
-            if (!slot.IsActive)
-            {
-                projectileDeleted = true;
-                continue;
-            }
-
-            projectileDeleted |= RunProjectileInstructionHandler(slot);
-        }
-
-        // GameState_8 invokes $A0:9785 after frame-handler alpha (which placed/updated the
-        // bombs) and before beta moves Samus. Store only the low direction byte here. The
-        // same frame's hit-interruption phase can arm the bomb movement handler.
-        // Runtime defers this until the humanoid shot producer has also run: a
-        // shot this frame may suppress overlap before the bomb direction is stored.
-        SamusBombJumpDirection publishedDirection = overlap == BombJumpOverlapPublication.Deferred ? SamusBombJumpDirection.None : PublishBombJumpOverlap(samus);
-
-        LastFrameResult = new BombProjectileFrameResult(
-            publishedDirection,
-            beamChargeConsumed,
-            soundRequests.ToArray());
-        return LastFrameResult;
-    }
-
-    /// <summary>Runs the bomb subset of the post-alpha Samus/projectile interaction pass.</summary>
-    public void ResolveSamusOverlap(SamusState samus, ushort projectileInvincibilityTimer)
-    {
-        Ensure.NotNull(samus);
-        SamusBombJumpDirection direction = projectileInvincibilityTimer == 0 && samus.HorizontalSpeed.ContactDamageIndex == SamusContactDamageIndex.None
-            ? PublishBombJumpOverlap(samus) : SamusBombJumpDirection.None;
-        LastFrameResult = LastFrameResult with { PublishedBombJumpDirection = direction };
+        return beamChargeConsumed;
     }
 
     /// <summary>
-    /// Draws $93:834D's bomb-slot subset in descending physical-slot order.
+    /// Handles the bombs in update order, the bombs' share of the game's projectile handling, which runs after
+    /// every HUD producer and before the shots (<see cref="SamusProjectileSystem.HandleShots"/>).
+    /// </summary>
+    internal void HandleBombs(SamusTerrain terrain, SamusState samus, BombJumpOverlapPublication overlap)
+    {
+        Ensure.NotNull(terrain.Level);
+        Ensure.NotNull(samus);
+
+        // Bombs run in update order. X-ray may have frozen time in this same HUD pass: the cooldown above still runs, but
+        // no projectile is handled after admission.
+        foreach (SamusBomb bomb in InUpdateOrder)
+        {
+            if (samus.Xray.TimeIsFrozen)
+                break;
+            if (bomb.Animation is not { } fused || bomb.Occupant is not { } placed)
+                continue;
+
+            bool wasNormalBomb = placed.Type.Family == SamusProjectileFamily.Bomb;
+            bool bombExplosionStarted = AdvanceBomb(
+                terrain.Level,
+                placed,
+                fused,
+                terrain.RoomObjects,
+                samus.Kinematics);
+            if (bombExplosionStarted && wasNormalBomb)
+            {
+                // The fuse requests this sound at normal priority for every normal bomb
+                // whose fuse expires. Keep the append-only shape because several spread
+                // bombs can expire during one Samus projectile pass.
+                AudioRequests.QueueSound(EnemySound.BombExplosion, SoundRequestPriority.Normal);
+            }
+
+            // The bomb plays the animation its update left: its fuse's, or the explosion the fuse started. A bomb its own
+            // update ended this pass has none: the game still steps its cleared place's animation, whose cleared wait runs
+            // on past its end, so it shows nothing more.
+            if (bomb.Occupant is not { Animation: { } playing } live)
+                continue;
+
+            AdvanceProjectileAnimation(live, playing);
+        }
+
+        // Main gameplay runs the bomb overlap check after the input phase (which placed/updated the
+        // bombs) and before the movement phase moves Samus. Store only the direction here. The
+        // same frame's hit-interruption phase can arm the bomb jump's movement.
+        // Runtime defers this until the humanoid shot producer has also run: a
+        // shot this frame may suppress overlap before the bomb direction is stored.
+        if (overlap == BombJumpOverlapPublication.Immediate)
+            PublishBombJumpOverlap(samus);
+    }
+
+    /// <summary>Runs the bomb subset of the post-input-phase Samus/projectile interaction pass.</summary>
+    /// <param name="samus">Samus, whom a bomb's blast may launch.</param>
+    /// <param name="shotsSuppressInteraction">Whether a shot just fired keeps Samus from interacting with her own projectiles.</param>
+    public void ResolveSamusOverlap(SamusState samus, bool shotsSuppressInteraction)
+    {
+        Ensure.NotNull(samus);
+        if (!shotsSuppressInteraction && samus.HorizontalSpeed.BodyAttack == SamusBodyAttack.None)
+            PublishBombJumpOverlap(samus);
+    }
+
+    /// <summary>
+    /// Draws the placed bombs and Power Bombs, in update order.
     /// </summary>
     public void Draw(
         SpriteFrameBuffer sprites,
-        Position16<RoomPixels> layer1,
+        Position16<RoomPixels> cameraPosition,
         ProjectileDrawArtwork artwork)
     {
         Ensure.NotNull(sprites);
 
-        for (int slotIndex = SlotCount - 1; slotIndex >= 0; slotIndex--)
+        foreach (SamusBomb bomb in InUpdateOrder)
         {
-            SamusBombProjectileSlot slot = _slots[slotIndex];
-            // Type $0300 power bombs and type $0500 normal bombs both use the same bank-$93
-            // timed-spritemap interpreter. The large power-bomb flash itself is an HDMA
-            // color-math window and is composed separately from OAM.
-            SamusProjectileFamily family = slot.PackedType.Family;
-            if (slot.Cursor is null ||
-                family is not (SamusProjectileFamily.PowerBomb or SamusProjectileFamily.Bomb))
+            // Bombs and Power Bombs show their animations' pictures; a Power Bomb's large flash is its blast's glowing
+            // oval, drawn apart from them.
+            if (bomb.Animation is null || bomb.Occupant is not { } placed ||
+                placed.Type.Family is not (SamusProjectileFamily.PowerBomb or SamusProjectileFamily.Bomb))
+                continue;
+            SamusProjectileFamily family = placed.Type.Family;
+
+            // A Power Bomb's own picture disappears on the update its fuse runs out, as its blast begins; a bomb's
+            // explosion goes on showing its pictures after its fuse has run out.
+            if (family == SamusProjectileFamily.PowerBomb && bomb.HasBurnedOut)
                 continue;
 
-            // `$93:835F-$8364` suppresses family `$0300` as soon as its shared
-            // projectile-variable word reaches zero. `$90:C157` publishes that zero on
-            // the detonation frame, so the small placed-bomb OBJ must disappear exactly
-            // when bank $88 begins the large HDMA explosion. Normal bomb explosions keep
-            // drawing their bank-$93 spritemaps with a zero BombTimer and are unaffected.
-            if (family == SamusProjectileFamily.PowerBomb && slot.BombTimer.IsZero)
-                continue;
+            // The bomb is published wherever it lies; the display clips it to the view (#1541).
+            Offset16<ScreenPixels> place = bomb.Position.Whole.RelativeToCamera(cameraPosition);
 
-            // $93:837F admits X in [-48,304). Y is admitted only when the high byte of
-            // the wrapped room-relative word is zero, i.e. [0,255]. OAM itself clips the
-            // bottom 32 scanlines outside this runtime's 224-line rendered viewport.
-            short screenX = unchecked((short)(slot.Position.X.Whole - layer1.X));
-            ushort screenY = unchecked((ushort)(slot.Position.Y.Whole - layer1.Y));
-            if (screenX < -48 || screenX >= 304 || (SnesLittleEndian.HighByteInPlace(screenY)) != 0)
+            // A frame showing no composition draws nothing (#2558), and so does a composition the sheet of the beams the bomb
+            // is pictured with holds as showing nothing (#1513, #1586).
+            if (bomb.Sprite is not { } sprite)
                 continue;
-
-            sprites.Add(new SpriteDraw(new SpriteSource(SpriteSourceKind.SamusBomb, slotIndex),
-                artwork.Sprites.Frame(checked((ushort)slot.SpritemapPointer)), artwork.Page,
-                new Position16<ScreenPixels>(unchecked((ushort)screenX), screenY), default, 0, 0));
+            SpriteSheet sheet = artwork.SheetOf(bomb.PicturedBeams);
+            string frame = ProjectileSheetFrames.ProjectileFrame(sprite);
+            if (sheet.ShowsNothing(frame))
+                continue;
+            SpriteSheetFrame image = sheet.Frame(frame);
+            sprites.Add(new SamusColouredDraw(new SpriteSource(SpriteSourceKind.SamusBomb), image, place));
         }
     }
 
-    /// <summary>Clears the five bomb slots and their two aggregate counters.</summary>
+    /// <summary>Ends Samus's bombs and clears their two aggregate counters.</summary>
     public void Reset()
     {
-        foreach (SamusBombProjectileSlot slot in _slots)
-            slot.ClearFields();
+        foreach (SamusBomb bomb in _bombs)
+            bomb.End();
         BombCounter = 0;
-        CooldownTimer = NativeCountdown.Start(0);
+        _cooldown.End();
         PowerBombExplosion.Reset();
-        LastFrameResult = default;
     }
 
     /// <summary>
-    /// Samus command $1E ($90:F4A2). In main gameplay a spinning Samus re-queues her spin
-    /// sound through command $1C; otherwise a flare of at least $10 resumes the charge loop.
+    /// Resumes Samus's sounds. In main gameplay a spinning Samus re-queues her spin
+    /// sound through the spin sound's selection; otherwise a flare that has started the charging sound
+    /// (<see cref="BeamChargeDefinitions.ChargeSoundStartCounter"/>) resumes the charge loop.
     /// </summary>
     private static void ResumeSoundsAfterPowerBombExplosion(
         SamusState samus,
-        SuperMetroid.Core.Progression.SuperMetroidGameState gameState)
+        SuperMetroidGameState gameState)
     {
-        if (gameState != SuperMetroid.Core.Progression.SuperMetroidGameState.MainGameplay)
+        if (gameState != SuperMetroidGameState.MainGameplay)
             return;
         if (SamusPoseMetadata.ReadMovementType(samus) is SamusMovementType.SpinJumping or SamusMovementType.WallJumping)
         {
-            if (SamusSpinSoundCommand.Select(samus) is { } spinSound)
-                samus.LiquidPhysics.QueueMovementSound(spinSound, maximumQueued: 9);
+            if (SamusSpinSound.Select(samus) is { } spinSound)
+                samus.AudioRequests.QueueSound(spinSound, priority: SoundRequestPriority.High);
             return;
         }
-        if (samus.ProjectileFlareCounter >= ChargeSoundFlareThreshold)
-            samus.LiquidPhysics.QueueMovementSound(SoundEffectLibrary1Sounds.ResumeChargingBeam, maximumQueued: 9);
+        if (samus.BeamCharge.HasCharged(BeamChargeDefinitions.ChargeSoundStartCounter))
+            samus.AudioRequests.QueueSound(SamusSound.ResumeChargingBeam, priority: SoundRequestPriority.High);
     }
 
-    /// <summary>$90:F4C2: the flare count from which a charging beam's loop is audible.</summary>
-    private const ushort ChargeSoundFlareThreshold = 16;
-
-    /// <summary>Ticks the shared shot cooldown, or holds it at $20 during X-Ray time freeze.</summary>
+    /// <summary>
+    /// Ticks the shared shot cooldown, or holds it at <see cref="SamusProjectileCooldownDefinitions.FrozenTime"/> during
+    /// X-Ray time freeze.
+    /// </summary>
     private void StepCooldown(bool timeIsFrozen)
     {
-        // $90:AC32: while time is frozen the cooldown is held at $20 instead of counting
+        // While time is frozen the cooldown is held instead of counting
         // down, so the first shot after X-ray waits out the full delay.
         if (timeIsFrozen)
         {
-            CooldownTimer = NativeCountdown.Start(SamusProjectileCooldownDefinitions.FrozenTime);
+            _cooldown.Restart(SamusProjectileCooldownDefinitions.FrozenTime);
             return;
         }
 
-        if (CooldownTimer.IsZero)
-            return;
-
-        // $90:AC1C also clamps already-negative/crossed-negative values to zero. Normal
-        // bomb cooldowns are small positive words, but retaining the signed edge keeps a
-        // debugger mutation from producing a permanently locked firing state.
-        if (CooldownTimer.IsNegative)
-        {
-            CooldownTimer = NativeCountdown.Start(0);
-            return;
-        }
-
-        CooldownTimer = CooldownTimer.Decrement().Remaining;
-        if (CooldownTimer.IsNegative)
-            CooldownTimer = NativeCountdown.Start(0);
+        _cooldown.Step();
     }
 
-    /// <summary>Applies held/new Shoot admission, ammo and equipment gates, then initializes a normal or power bomb in a native slot.</summary>
-    internal int? TryPlaceBomb(
+    /// <summary>Applies held/new Shoot admission, ammo and equipment gates, then initializes a normal or power bomb in the lowest free bomb place.</summary>
+    internal void TryPlaceBomb(
         SamusState samus,
-        SnesButton controllerInput,
-        SnesButton controllerNewInput,
+        GameplayAction controllerInput,
+        GameplayAction controllerNewInput,
         out bool rejectedPlacementClearedCharge)
     {
         rejectedPlacementClearedCharge = false;
-        // The outer $90:BF9D test uses held Shoot. Both item branches eventually call
-        // helper two, which separately insists on the newly-pressed bit.
-        const SnesButton shoot = SnesButton.X;
-        if ((controllerInput & shoot) == 0)
-            return null;
+        // Placement starts while Shoot is held; reserving the bomb, for either kind, then
+        // also needs Shoot newly pressed.
+        const GameplayAction shoot = GameplayAction.Shoot;
+        if ((controllerInput & shoot) == GameplayAction.None)
+            return;
 
         bool placingPowerBomb = samus.SelectedHudItem == HudItem.PowerBomb;
         if (placingPowerBomb && PowerBombExplosion.IsArmed)
-            return null;
+            return;
 
-        // Normal bombs require the Bomb item. The selected-power-bomb branch in the ROM
-        // deliberately bypasses this equipment check and calls helper two directly.
+        // Normal bombs require the Bomb item. A selected Power Bomb skips this equipment
+        // check and goes straight to the reservation.
         if (!placingPowerBomb && !samus.EquippedItems.HasAny(SamusEquipmentFlags.Bombs))
-            return null;
+            return;
 
-        if (!TryReserveBombSlot(controllerNewInput, shoot))
+        if (!TryReserveBomb(controllerNewInput, shoot))
         {
-            // Helper two also owns charge cancellation when it rejects placement
-            // (no new Shoot edge, active-slot limit or cooldown). Merely returning
-            // no bomb leaves a carried partial charge alive beyond its native lifetime.
-            // Earlier equipment/power-bomb guards do not execute helper two and must
-            // preserve charge. Publish through the existing runtime palette/SFX bridge.
-            rejectedPlacementClearedCharge = samus.ProjectileFlareCounter != 0;
-            return null;
+            // A rejected reservation (no new Shoot press, every bomb place in use, or the
+            // cooldown running) also cancels the beam charge, so a partial charge carried
+            // into the ball does not outlive it. The equipment and armed-Power-Bomb checks
+            // reject before the reservation and keep the charge. The runtime publishes the
+            // cancellation's shade and sound.
+            rejectedPlacementClearedCharge = samus.BeamCharge.IsCharging;
+            return;
         }
 
-        // Retail HUD selection cannot normally point at an empty ammo class. Preserve the
-        // native ordering nonetheless: helper two has already incremented the aggregate
-        // counter if a debugger forces selected item three with zero power bombs.
+        // HUD selection cannot normally point at an empty ammo class. The game's ordering
+        // still holds: the reservation has already counted the bomb when
+        // Power Bombs are selected with none left.
         if (placingPowerBomb && samus.PowerBombs == 0)
-            return null;
+            return;
 
         if (placingPowerBomb)
         {
-            samus.PowerBombs = SamusQuantity.DecrementWord(samus.PowerBombs);
+            // A count Crystal Flash drained below zero still places Power Bombs, each taking it further below; only the
+            // 32768th from below zero wraps it to the largest count (CountsRunBelowZero), a wrap play can reach.
+            samus.PowerBombs = CountsRunBelowZero.DecrementWrapping(samus.PowerBombs);
             PowerBombExplosion.Arm();
         }
 
-        int slotIndex = FindFreeBombSlot();
-        SamusBombProjectileSlot slot = _slots[slotIndex];
-        slot.ClearFields();
-        slot.Type = placingPowerBomb ? PowerBombType : NormalBombType;
-        slot.Direction = 0;
-        slot.Position = slot.Position.WithWhole(samus.Position.Whole);
-        slot.BombTimer = NativeCountdown.Start(SamusBombSpreadRomData.InitialBombTimer);
-        InitializeBombFromRom(slot);
-        CooldownTimer = NativeCountdown.FromRaw(placingPowerBomb
-            ? SamusBombSpreadRomData.PowerBombCooldown
-            : SamusBombSpreadRomData.NormalBombCooldown);
+        SamusBomb bomb = Occupy(FindFreePlace());
+        SamusBombOccupant placed = Place(bomb, placingPowerBomb ? PowerBombType : NormalBombType);
+        placed.PicturedBeams = SamusBeamCombinations.Of(samus.EquippedBeams);
+        placed.Position = placed.Position.WithWhole(samus.Position.Whole);
+        placed.Fuse = UpdateCountdown.Lasting(MorphBallBombDefinitions.InitialBombTimer);
+        InitializeBomb(placed);
+        _cooldown.Restart(placingPowerBomb
+            ? MorphBallBombDefinitions.PowerBombCooldown
+            : MorphBallBombDefinitions.NormalBombCooldown);
 
         if (placingPowerBomb)
         {
             // The auto-cancel flag always wins. Otherwise consuming the last round clears
-            // item index three so the next Shoot edge returns to the beam/normal-bomb path.
-            if (samus.AutoCancelHudItemIndex != HudItem.Beam)
+            // the Power Bomb selection so the next Shoot edge returns to the beam/normal-bomb path.
+            if (samus.AutoCancelledItem is not null)
             {
                 samus.SelectedHudItem = HudItem.Beam;
-                samus.AutoCancelHudItemIndex = HudItem.Beam;
+                samus.AutoCancelledItem = null;
             }
             else if (samus.PowerBombs == 0)
             {
                 samus.SelectedHudItem = HudItem.Beam;
             }
         }
-
-        return slotIndex;
     }
 
     /// <summary>Consumes Morph Ball charge input and either continues its Down hold or emits all five spread bombs.</summary>
     private BombSpreadAdmission HandleBombSpreadInput(
         SamusState samus,
-        SnesButton controllerInput)
+        GameplayAction controllerInput)
     {
-        bool shootHeld = (controllerInput & SnesButton.X) != 0;
+        bool shootHeld = (controllerInput & GameplayAction.Shoot) != GameplayAction.None;
         if (!shootHeld)
         {
-            // The outer Morph-Ball handler cancels charge before testing HUD selection
-            // ($90:BFA0-$BFC4). Releasing Shoot must also cancel with Power Bombs selected;
-            // only held Shoot reaches their branch. Runtime consumes the palette/SFX bridge.
-            return samus.ProjectileFlareCounter != 0
+            // The Morph Ball step cancels a charge before it reads the HUD selection: releasing Shoot cancels it even
+            // with Power Bombs selected, and only with Shoot held do the Power Bombs come into it. The Morph Ball update
+            // applies the cancelled charge's shade and sound.
+            return samus.BeamCharge.IsCharging
                 ? BombSpreadAdmission.ChargeCancelled
                 : BombSpreadAdmission.NotApplicable;
         }
 
-        // Held Shoot with Power Bomb selected bypasses the ordinary spread helper.
+        // Held Shoot with Power Bomb selected bypasses the ordinary bomb spread.
         if (samus.SelectedHudItem == HudItem.PowerBomb)
             return BombSpreadAdmission.NotApplicable;
 
         if (!samus.EquippedItems.HasAny(SamusEquipmentFlags.Bombs) ||
-            samus.ProjectileFlareCounter < SamusBombSpreadRomData.RequiredChargeFrames ||
+            !samus.BeamCharge.HasCharged(BeamChargeDefinitions.FullyChargedCounter) ||
             BombCounter != 0)
         {
             return BombSpreadAdmission.NotApplicable;
         }
 
-        if ((controllerInput & SnesButton.Down) != 0 &&
-            (samus.BombSpreadChargeTimeoutCounter &
-                SamusBombSpreadRomData.DownChargeTimeoutMask) <
-                SamusBombSpreadRomData.DownChargeTimeoutMask)
+        if ((controllerInput & GameplayAction.Down) != GameplayAction.None &&
+            samus.BombSpreadCharge.IsRunning)
         {
-            samus.BombSpreadChargeTimeoutCounter =
-                unchecked((ushort)(samus.BombSpreadChargeTimeoutCounter + 1));
+            samus.BombSpreadCharge.Count();
             return BombSpreadAdmission.Charging;
         }
 
@@ -479,193 +479,187 @@ public sealed class SamusBombProjectileSystem
         return BombSpreadAdmission.Spawned;
     }
 
-    /// <summary>Installs five bank-$93 projectiles with slot-specific launch values and clears Samus's stored charge.</summary>
-    internal void SpawnBombSpread(SamusState samus)
+    /// <summary>Installs five bombs with each place's own launch and clears Samus's stored charge.</summary>
+    private void SpawnBombSpread(SamusState samus)
     {
-        int verticalModifier =
-            (samus.BombSpreadChargeTimeoutCounter >> 6) & 3;
-        for (int index = 0; index < SlotCount; index++)
+        // One bomb for each authored launch, from the spread's leftmost place to its rightmost.
+        int place = 0;
+        foreach (BombSpreadLaunchDefinition launch in SamusBombSpreadLaunchDefinitions.LeftToRight)
         {
-            SamusBombProjectileSlot slot = _slots[index];
-            slot.ClearFields();
-            slot.Type = SamusBombSpreadRomData.BombSpreadType;
-            slot.IsBombSpread = true;
-            slot.Position = slot.Position.WithWhole(samus.Position.Whole);
-            InitializeBombFromRom(slot);
-
-            BombSpreadLaunchDefinition launch = SamusBombSpreadLaunchDefinitions.ForSlot(index);
-            slot.BombTimer = NativeCountdown.FromRaw(launch.FuseTimer);
-            slot.BombSpreadHorizontal = BombSpreadHorizontalVelocity.FromLaunchWord(launch.XVelocity);
-            // The held charge adds up to three whole pixels of upward launch speed; the negated whole word
-            // wraps exactly as the cartridge's sixteen-bit subtraction from zero does.
-            slot.BombSpreadLaunchVelocity = SnesSignedSixteenSixteen.FromParts(
-                unchecked((short)-(launch.YSpeed.Whole + verticalModifier)), launch.YSpeed.Fraction);
-            slot.BombSpreadVerticalVelocity = slot.BombSpreadLaunchVelocity;
+            SamusBomb bomb = Occupy(place++);
+            SamusBombOccupant placed = Place(bomb, NormalBombType);
+            placed.PicturedBeams = SamusBeamCombinations.Of(samus.EquippedBeams);
+            placed.SpreadFlight = SamusBombSpreadLaunches.Launch(launch, samus.BombSpreadCharge.Age);
+            placed.Position = placed.Position.WithWhole(samus.Position.Whole);
+            InitializeBomb(placed);
+            placed.Fuse = UpdateCountdown.For(launch.FuseTimer);
         }
 
-        BombCounter = SlotCount;
-        CooldownTimer = NativeCountdown.Start(SamusBombSpreadRomData.NormalBombCooldown);
-        samus.BombSpreadChargeTimeoutCounter = 0;
-        samus.ProjectileFlareCounter = 0;
+        BombCounter = PlaceCount;
+        _cooldown.Restart(MorphBallBombDefinitions.NormalBombCooldown);
+        samus.BombSpreadCharge = UpdateCountdown.Lasting(MorphBallBombDefinitions.DownChargeTimeoutUpdates);
+        samus.BeamCharge.ClearCount();
     }
 
-    /// <summary>Requires a fresh Shoot edge and available bomb capacity, testing only the cooldown's low byte after the first bomb.</summary>
-    private bool TryReserveBombSlot(SnesButton controllerNewInput, SnesButton shoot)
+    /// <summary>Requires a fresh Shoot edge and available bomb capacity, testing the cooldown after the first bomb.</summary>
+    private bool TryReserveBomb(GameplayAction controllerNewInput, GameplayAction shoot)
     {
-        if ((controllerNewInput & shoot) == 0)
+        if ((controllerNewInput & shoot) == GameplayAction.None)
             return false;
 
-        // $90:C0E7 allows the first bomb regardless of cooldown. With any active bomb,
-        // five slots or a nonzero LOW cooldown byte reject the edge. The high byte is not
-        // part of this test; that oddity is intentional 65C816 SEP-width behavior.
+        // The first bomb is allowed regardless of cooldown. With any active bomb,
+        // five bombs out or a running cooldown reject the edge.
         if (BombCounter != 0 &&
-            (BombCounter >= SlotCount || (SnesLittleEndian.LowByte(CooldownTimer.RawValue)) != 0))
+            (BombCounter >= PlaceCount || _cooldown.IsRunning))
         {
             return false;
         }
 
-        // Helper two increments both values before the caller searches for storage. The
-        // caller immediately replaces cooldown with table entry five ($10) after init.
-        CooldownTimer = NativeCountdown.FromRaw(unchecked((ushort)(CooldownTimer.RawValue + 1)));
-        BombCounter = unchecked((ushort)(BombCounter + 1));
+        // Reserving a bomb counts it and lengthens the cooldown by one update before a free
+        // place is chosen; once the bomb starts, placement replaces the cooldown with the
+        // bomb's own.
+        _cooldown.Lengthen(MorphBallBombDefinitions.ReservationCooldownUpdates);
+        BombCounter++;
 
         return true;
     }
 
-    /// <summary>Finds the first zero-type physical bomb slot, retaining the native last-slot fallback for inconsistent counters.</summary>
-    private int FindFreeBombSlot()
+    /// <summary>The lowest place no bomb holds.</summary>
+    /// <exception cref="InvalidOperationException">
+    /// Every place holds a bomb. The placing count admits a bomb only below the place count and counts every bomb until it
+    /// ends; only the drain's release clears it while bombs may be out (<see cref="DrainHoldsBombCount"/>), and none is
+    /// then. A full set of places therefore means the count fell out of step with the bombs, where the game would reuse
+    /// the last place.
+    /// </exception>
+    private int FindFreePlace()
     {
-        int slotIndex = 0;
-        while (_slots[slotIndex].Type != 0)
+        for (int place = 0; place < PlaceCount; place++)
         {
-            slotIndex++;
-            if (slotIndex >= SlotCount)
-            {
-                // This is the assembly's defensive/corrupt-state fallback: decrement X
-                // once and reuse the last slot. Consistent BombCounter state never needs it.
-                slotIndex = SlotCount - 1;
-                break;
-            }
+            if (!_bombs[place].IsOccupied)
+                return place;
         }
-        return slotIndex;
+
+        throw new InvalidOperationException(
+            $"A bomb was admitted with all {PlaceCount} places held: the placing count ({BombCounter}) is out of step with the bombs out.");
     }
 
-    /// <summary>Loads damage and starting instruction pointer from the compiled non-beam projectile data for the slot's family.</summary>
-    internal static void InitializeBombFromRom(
-        SamusBombProjectileSlot slot)
+    /// <summary>Takes <paramref name="bomb"/>'s place with a bomb of <paramref name="type"/> and the damage its family's bomb definition gives.</summary>
+    private static SamusBombOccupant Place(SamusBomb bomb, SamusProjectileType type) =>
+        bomb.Occupy(type, SamusProjectileDamage.Read(SamusProjectileSelection.NonBeam(type.Family)));
+
+    /// <summary>Starts a bomb's animation, from the bomb definition of its family.</summary>
+    private static void InitializeBomb(
+        SamusBombOccupant placed)
     {
-        // $93:80A6 reads the HIGH byte of type, masks its low nibble, and indexes the
-        // non-beam pointer table. Type $0500 therefore selects word five -> $8675.
-        int projectileTypeIndex = SamusProjectileFamilies.IndexOf(slot.PackedType.Raw);
-        ushort dataPointer = SamusProjectileSelectionDefinitions.ReadWord(
-            AddWithinBank(SamusProjectileRomData.NonBeam.DataPointers, projectileTypeIndex * 2));
-        int dataAddress = SamusProjectileRomData.Banks.Projectile | dataPointer;
-
-        slot.Damage = SamusProjectileDamageDefinitions.Read(dataAddress);
-        if (unchecked((short)slot.Damage) < 0)
-            throw new InvalidDataException($"Bomb data at $93:{dataPointer:X4} has crash-marker damage ${slot.Damage:X4}.");
-
-        slot.Cursor = SamusProjectilePrograms.Start(SamusProjectileHeaderDefinitions.Program(dataPointer, 0));
-        slot.InstructionTimer = NativeCountdown.Start(1);
+        SamusProjectileKind kind = SamusProjectileSelection.NonBeam(placed.Type.Family);
+        placed.Animation = SamusProjectilePlayback.Start(SamusProjectileKinds.SoleAnimation(kind));
     }
 
-    /// <summary>Advances one bomb fuse or spread trajectory, starts explosions and visits terrain on the native trigger frame.</summary>
-    private bool RunBombPreInstruction(
+    /// <summary>
+    /// Starts the power bomb's explosion at <paramref name="position"/>: the explosion requests its sound at essential
+    /// priority immediately before it marks itself active, so the sound passes the queues' power-bomb test before the
+    /// explosion it announces turns later sounds away. A Power Bomb's fuse and the Chainsaw beam's borrowed fuse both
+    /// start it here.
+    /// </summary>
+    internal void SpawnPowerBombExplosion(Position16<RoomPixels> position)
+    {
+        AudioRequests.QueueSound(SamusSound.PowerBombExplosion, SoundRequestPriority.Essential);
+        PowerBombExplosion.Spawn(position);
+    }
+
+    /// <summary>Advances one bomb fuse or spread trajectory, starts explosions and visits terrain on the trigger frame.</summary>
+    /// <param name="level">The room terrain the bomb's spread flight and explosion reach.</param>
+    /// <param name="placed">The bomb holding its place.</param>
+    /// <param name="fused">The animation the bomb plays as its update starts, which its fuse can switch to its fast speed.</param>
+    /// <param name="roomObjects">The room objects the bomb's explosion spawns block reactions in.</param>
+    /// <param name="samusKinematics">Samus's motion, which a spread bomb's flight reads.</param>
+    private bool AdvanceBomb(
         RoomLevelData level,
-        SamusBombProjectileSlot slot,
-        List<BombBlockReaction> blockReactions,
-        ISamusRoomPlms? roomPlms,
-        AreaId areaIndex,
+        SamusBombOccupant placed,
+        AnimationPlayer<SamusProjectileSegment, SamusProjectileFrameId, NoAnimationCue> fused,
+        ISamusRoomObjects roomObjects,
         SamusKinematicsState samusKinematics)
     {
-        // Direction high nibble is a generic projectile kill request. Normal placed bombs
-        // leave direction zero for their lifetime, but debugger state can exercise it.
-        if ((slot.Direction & SamusProjectileDirectionWord.LifecycleBits) != 0)
+        SamusBomb bomb = placed.Bomb;
+        // A bomb that struck an enemy is cleared before its fuse runs.
+        if (bomb.IsSpent)
         {
-            ClearProjectile(slot);
+            ClearProjectile(bomb);
             return false;
         }
 
-        SamusProjectileFamily typeFamily = slot.PackedType.Family;
+        SamusProjectileFamily typeFamily = placed.Type.Family;
         if (typeFamily is not (SamusProjectileFamily.Bomb or SamusProjectileFamily.PowerBomb))
         {
-            // This class owns only physical projectile slots five through nine after
-            // $90:BF9D/$C157 have selected normal- or Power-Bomb pre-instructions. No
-            // retail producer installs another family in these semantic slots; seeing
-            // one means the host-side slot model was mutated inconsistently.
+            // Bombs are only normal bombs and Power Bombs. No producer places another family;
+            // seeing one means a bomb was mutated inconsistently.
             throw new InvalidDataException(
-                $"Bomb slot {slot.Index} has invalid projectile family ${(ushort)typeFamily:X4}.");
+                $"The bomb in place {bomb.Place} has invalid projectile family {typeFamily}.");
         }
 
         bool explosionStarted = false;
+        bool powerBombBoundaryReacts = false;
         if (typeFamily == SamusProjectileFamily.PowerBomb)
         {
-            PowerBombFuseStep fuse = SamusPowerBombFuse.Step(slot.BombTimer, PowerBombExplosion.IsArmed);
-            slot.BombTimer = fuse.Timer;
+            PowerBombFuseStep fuse = SamusPowerBombFuse.Step(bomb.Fuse, PowerBombExplosion.IsArmed);
+            powerBombBoundaryReacts = fuse.BoundaryReacts;
             if (fuse.FastAnimation)
-                slot.Cursor = SamusPowerBombFuse.FastAnimation(slot.Cursor);
+                SamusPowerBombFuse.SwitchToFastAnimation(fused);
             if (fuse.DeleteProjectile)
             {
-                ClearProjectile(slot);
+                ClearProjectile(bomb);
                 return false;
             }
             if (fuse.SpawnExplosion)
             {
-                PowerBombExplosion.Spawn(slot.Position.Whole);
+                SpawnPowerBombExplosion(bomb.Position.Whole);
                 explosionStarted = true;
             }
         }
-        else if (!slot.BombTimer.IsZero)
+        else if (!bomb.HasBurnedOut)
         {
-            slot.BombTimer = slot.BombTimer.Decrement().Remaining;
-            if (slot.BombTimer.RawValue == 15)
+            bool burnedOut = bomb.Fuse.Count();
+            if (bomb.Fuse.UpdatesLeft == SamusPowerBombFuseData.FastAnimationTimer)
             {
-                // The slow and fast lists have identical four-frame layouts and differ by
-                // $1C bytes. Adding to the live next-instruction pointer preserves phase.
-                slot.Cursor = SamusPowerBombFuse.FastAnimation(slot.Cursor);
+                // The fuse switches the bomb to the same frame of its fast animation, so its
+                // four-frame cycle keeps its place.
+                SamusPowerBombFuse.SwitchToFastAnimation(fused);
             }
-            else if (slot.BombTimer.IsZero)
+            else if (burnedOut)
             {
-                // $93:814E reads the pointer word embedded in the bomb-explosion data
-                // record at $93:8683 and resets the instruction timer to one.
-                slot.Cursor = SamusProjectilePrograms.Start(SamusProjectileProgram.BombExplosion);
-                slot.InstructionTimer = NativeCountdown.Start(1);
+                // The fuse running out starts the bomb's explosion animation, which shows its first picture next.
+                placed.Animation = SamusProjectilePlayback.Start(SamusProjectileSegment.BombExplosion);
                 explosionStarted = true;
             }
         }
 
-        if (slot.IsBombSpread && !slot.BombTimer.IsZero)
-            MoveBombSpread(level, slot, samusKinematics);
+        // A burned-out spread bomb flies no further and never turns, even with its centre in a solid block (#2466): the
+        // game still runs the spread's collision test on it, but with the fuse out that test sets off the explosion's
+        // cross below and reports no collision, so the wall turn never moves it.
+        if (bomb.SpreadFlight is { } flight && !bomb.HasBurnedOut)
+            MoveBombSpread(level, placed, flight, samusKinematics);
 
         if (typeFamily == SamusProjectileFamily.Bomb &&
-            slot.BombTimer.IsZero &&
-            (slot.Type & 1) == 0)
+            bomb.HasBurnedOut &&
+            !bomb.HasReactedToTerrain)
         {
-            // Normal bomb type five maps through $94:9C73 to collision mode two. As soon
-            // as timer zero is visible, $94:9CF4 sets type bit zero and reacts to a
-            // five-block cross exactly once.
-            slot.Type |= 1;
-            CollectBlockExplosionReactions(level, slot, blockReactions, roomPlms, areaIndex);
+            // As soon as a normal bomb's fuse reads zero its explosion reacts with the
+            // five-block cross around it, exactly once.
+            placed.HasReactedToTerrain = true;
+            ReactToBombExplosionCross(level, placed, roomObjects);
         }
         else if (typeFamily == SamusProjectileFamily.PowerBomb)
         {
-            // Collision mode three first turns the fuse-expiration sentinel $FFFF into
-            // zero without touching terrain. Every later frame scans the newly reached
-            // rectangle border using the high bytes of bank-$88's shared radii.
-            if (slot.BombTimer.IsNegative)
+            // The update the explosion starts on touches no terrain (PowerBombFuseStep.BoundaryReacts). Every later frame
+            // scans the newly reached rectangle border using the explosion's shared radii in whole pixels.
+            if (powerBombBoundaryReacts && PowerBombExplosion.IsArmed)
             {
-                slot.BombTimer = NativeCountdown.Start(0);
-            }
-            else if (slot.BombTimer.IsZero && PowerBombExplosion.IsArmed)
-            {
-                CollectPowerBombBoundaryReactions(
+                ReactToPowerBombBoundary(
                     level,
                     PowerBombExplosion.Position,
-                    PowerBombExplosion.ExplosionRadius,
-                    blockReactions,
-                    roomPlms,
-                    areaIndex,
-                    slot.PackedType.Raw);
+                    PowerBombExplosion.Blast.ExplosionRadius,
+                    roomObjects,
+                    placed.Type);
             }
 
         }
@@ -673,455 +667,430 @@ public sealed class SamusBombProjectileSystem
         return explosionStarted;
     }
 
-    /// <summary>Applies Samus gravity to a spread bomb, reversing horizontal travel at walls and restoring launch speed on a floor bounce.</summary>
+    /// <summary>
+    /// Flies a spread bomb one update: Samus's gravity accelerates it, a ceiling stops its rise, a floor bounces it back
+    /// up at its launch velocity and a wall reverses its horizontal travel. A bomb that meets a ceiling or floor moves no
+    /// further that update.
+    /// </summary>
     private static void MoveBombSpread(
         RoomLevelData level,
-        SamusBombProjectileSlot slot,
+        SamusBombOccupant bomb,
+        BombSpreadFlight flight,
         SamusKinematicsState samus)
     {
-        // Gravity adds with the fraction carrying into the whole word and the whole word wrapping at sixteen bits,
-        // which is the signed 16.16 value's wrapping addition.
-        slot.BombSpreadVerticalVelocity += SnesSignedSixteenSixteen.FromParts(
-            unchecked((short)samus.YAcceleration.Whole), samus.YAcceleration.Fraction);
+        flight.Accelerate(samus.YAcceleration.AsDisplacement());
 
-        ushort previousY = slot.Position.Y.Whole;
-        ushort previousYSub = slot.Position.Y.Fraction;
-        slot.Position = slot.Position.AdvanceY(slot.BombSpreadVerticalVelocity);
-        if (BombSpreadCollides(level, slot))
+        FixedPosition<RoomPixels> beforeVertical = bomb.Position;
+        bomb.Position = bomb.Position.AdvanceY(flight.VerticalVelocity);
+        if (BombSpreadCollides(level, bomb.Bomb))
         {
-            slot.Position = slot.Position.WithWholeY(previousY).WithFractionY(previousYSub);
-            if (slot.BombSpreadVerticalVelocity.WholePixels < 0)
+            bomb.Position = beforeVertical;
+            if (flight.VerticalVelocity.IsNegative)
             {
-                // A ceiling clears only the whole word; the fraction keeps accumulating gravity.
-                slot.BombSpreadVerticalVelocity = slot.BombSpreadVerticalVelocity.WithWholePixels(0);
-                slot.Radius = slot.Radius.WithY(0);
+                // A ceiling also takes the bomb's vertical extent away for its later collisions.
+                flight.StopRiseAtCeiling();
+                bomb.Radius = bomb.Radius.WithY(0);
             }
             else
             {
-                slot.BombSpreadVerticalVelocity = slot.BombSpreadLaunchVelocity;
+                flight.BounceOffFloor();
             }
             return;
         }
 
-        ushort previousX = slot.Position.X.Whole;
-        ushort previousXSub = slot.Position.X.Fraction;
-        // Rightward travel adds the speed with the fraction carrying into the whole word; leftward travel subtracts it
-        // with the borrow. Both wrap at sixteen whole bits, the signed 16.16 value's wrapping addition.
-        slot.Position = slot.Position.AdvanceX(slot.BombSpreadHorizontal.Displacement);
-        if (!BombSpreadCollides(level, slot))
+        FixedPosition<RoomPixels> beforeHorizontal = bomb.Position;
+        // The velocity moves the bomb, its fraction passing into the whole pixels in either direction.
+        bomb.Position = bomb.Position.AdvanceX(flight.HorizontalVelocity);
+        if (!BombSpreadCollides(level, bomb.Bomb))
             return;
 
-        slot.Position = slot.Position.WithWholeX(previousX).WithFractionX(previousXSub);
-        slot.BombSpreadHorizontal = slot.BombSpreadHorizontal.Reversed();
+        bomb.Position = beforeHorizontal;
+        flight.ReverseAtWall();
     }
 
-    /// <summary>Tests the bomb center against room bounds, extension parents, solid tiles and the cartridge's non-square slope heights.</summary>
-    internal static bool BombSpreadCollides(
+    /// <summary>
+    /// Tests the bomb center against room bounds, the block its cell stands for (<see cref="ContinuedBlocks"/>), solid blocks
+    /// and the game's non-square slope heights.
+    /// </summary>
+    private static bool BombSpreadCollides(
         RoomLevelData level,
-        SamusBombProjectileSlot slot)
+        SamusBomb bomb)
     {
-        int blockX = slot.Position.X.Whole >> 4;
-        int blockY = slot.Position.Y.Whole >> 4;
-        if ((uint)blockX >= level.Size.X ||
-            (uint)blockY >= level.Size.Y)
-        {
+        int blockX = RoomGridConversions.PixelToBlock(bomb.Position.X.Whole);
+        int blockY = RoomGridConversions.PixelToBlock(bomb.Position.Y.Whole);
+        if (blockX >= level.Size.X || blockY >= level.Size.Y)
             return true;
-        }
 
-        RoomCollisionBlock block = level.GetCollisionBlock(new(unchecked((ushort)blockX), unchecked((ushort)blockY)));
-        if (!SamusBlockCollision.TryResolveExtension(level, ref block))
+        RoomCollisionBlock block = level.GetCollisionBlock(new(blockX, blockY));
+        if (!level.TryReachBlockStoodFor(ref block, out _))
             return false;
 
         if (block.CollisionType != RoomCollisionType.Slope)
         {
-            return block.CollisionType is not (
-                RoomCollisionType.Air or
-                RoomCollisionType.SpikeAir or
-                RoomCollisionType.SpecialAir or
-                RoomCollisionType.UnusedAir or
-                RoomCollisionType.BombableAir);
+            return !RoomCollisionTypes.Of(block.CollisionType).BombsPass;
         }
 
-        if (!block.Bts.IsNonSquareSlope)
+        if (!block.Behavior.Slope.IsNonSquare)
             return true;
 
-        // `$94:A58F` mirrors X before indexing the slope-height row, then compares the
-        // resulting height with Y within the block. Equality counts as collision.
-        int xWithinBlock = (block.Bts.SlopeFlipsHorizontally
-            ? slot.Position.X.Whole ^ 15
-            : slot.Position.X.Whole) & 15;
-        int yWithinBlock = slot.Position.Y.Whole & 15;
-        if (block.Bts.SlopeFlipsVertically)
-            yWithinBlock ^= 15;
-        int height = SlopeHeightDefinitions.Read(block.Bts.SlopeShape, xWithinBlock);
+        // The bomb collides where it lies at or below the slope's surface, the surface mirrored with the slope.
+        int xWithinBlock = RoomGridConversions.OffsetWithinBlock(bomb.Position.X.Whole, mirrored: block.Behavior.Slope.FlipsHorizontally);
+        int yWithinBlock = RoomGridConversions.OffsetWithinBlock(bomb.Position.Y.Whole, mirrored: block.Behavior.Slope.FlipsVertically);
+        int height = block.Behavior.Slope.Shape.HeightAt(xWithinBlock);
         return height <= yWithinBlock;
     }
 
     /// <summary>
-    /// $94:A06A boundary traversal, shared by every callback that dispatches to it.
-    /// Coordinates and radius belong to the global explosion, not the calling slot.
+    /// The power-bomb boundary's reactions, shared by every bomb's update that runs them: each block of the boundary
+    /// (<see cref="PowerBombBoundaryBlocks"/>) reacts in turn. Coordinates and radius belong to the global explosion, not
+    /// the calling bomb.
     /// </summary>
-    internal static void CollectPowerBombBoundaryReactions(
+    internal static void ReactToPowerBombBoundary(
         RoomLevelData level,
         Position16<RoomPixels> explosion,
         PowerBombRadius explosionRadius,
-        List<BombBlockReaction> reactions,
-        ISamusRoomPlms? roomPlms,
-        AreaId areaIndex,
-        ushort projectileType)
+        ISamusRoomObjects roomObjects,
+        SamusProjectileType projectileType)
     {
-        int horizontalRadius = explosionRadius.WholePixels;
-        int verticalRadius = (3 * horizontalRadius) >> 2;
-
-        int left = Math.Max(0, explosion.X - horizontalRadius) >> 4;
-        int right = Math.Min(
-            level.Size.X - 1,
-            (explosion.X + horizontalRadius) >> 4);
-        int top = Math.Max(0, explosion.Y - verticalRadius) >> 4;
-        int bottom = Math.Min(
-            level.Size.Y - 1,
-            (explosion.Y + verticalRadius) >> 4);
-
-        // $94:A0F4/$A11A visit all four inclusive edges in this exact order. Corners are
-        // intentionally visited twice; synchronous PLM terrain mutation means the second
-        // visit can observe a different collision type than the first.
-        for (int x = left; x <= right; x++)
-            CollectSingleBombedBlockReaction(level, new Position16<RoomBlocks>(checked((ushort)x), checked((ushort)top)), reactions, roomPlms, areaIndex, projectileType);
-        for (int y = top; y <= bottom; y++)
-            CollectSingleBombedBlockReaction(level, new Position16<RoomBlocks>(checked((ushort)left), checked((ushort)y)), reactions, roomPlms, areaIndex, projectileType);
-        for (int x = left; x <= right; x++)
-            CollectSingleBombedBlockReaction(level, new Position16<RoomBlocks>(checked((ushort)x), checked((ushort)bottom)), reactions, roomPlms, areaIndex, projectileType);
-        for (int y = top; y <= bottom; y++)
-            CollectSingleBombedBlockReaction(level, new Position16<RoomBlocks>(checked((ushort)right), checked((ushort)y)), reactions, roomPlms, areaIndex, projectileType);
+        foreach (Position16<RoomBlocks> block in PowerBombBoundaryBlocks(level, explosion, explosionRadius))
+            ReactToBombedBlock(level, block, roomObjects, projectileType);
     }
 
-    /// <summary>Visits the normal bomb's five-block cross in native order when its fuse reaches zero.</summary>
-    private static void CollectBlockExplosionReactions(
+    /// <summary>
+    /// The blocks a Power Bomb blast's boundary reaches this update, in the order they react: the top edge left to right,
+    /// the left edge top to bottom, the bottom edge left to right and the right edge top to bottom, each inclusive, so
+    /// every corner is reached twice. The edges are those of the blast's reach clipped to the room, fixed before the first
+    /// block reacts.
+    /// </summary>
+    private static List<Position16<RoomBlocks>> PowerBombBoundaryBlocks(
         RoomLevelData level,
-        SamusBombProjectileSlot slot,
-        List<BombBlockReaction> reactions,
-        ISamusRoomPlms? roomPlms,
-        AreaId areaIndex)
+        Position16<RoomPixels> explosion,
+        PowerBombRadius explosionRadius)
     {
-        int centerX = slot.Position.X.Whole >> 4;
-        int centerY = slot.Position.Y.Whole >> 4;
-        // The centre, then above, right, left and below, in the native reaction order.
-        Offset16<RoomBlocks>[] cross = [new(0, 0), new(0, -1), new(1, 0), new(-1, 0), new(0, 1)];
+        int horizontalRadius = explosionRadius.WholePixels;
+        int verticalRadius = PowerBombBlastOval.VerticalRadius(horizontalRadius);
 
-        foreach (Offset16<RoomBlocks> member in cross)
+        // The blast's reach is clipped to the room: before its first pixel and after its last block. A blast just left
+        // of or above the room reaches past the room's edge (CoordinateAxis states the wrap), so its far edge is first
+        // held to the last room coordinate a block can be read at; the room's own clip then leaves that edge before the
+        // near one. A blast both left of and above the room so visits no edge at all.
+        int left = RoomGridConversions.PixelToBlock(Math.Max(0, explosion.X - horizontalRadius));
+        int right = Math.Min(
+            level.Size.X - 1,
+            RoomGridConversions.PixelToBlock(Math.Min(RoomGridConversions.LastPixel, explosion.X + horizontalRadius)));
+        int top = RoomGridConversions.PixelToBlock(Math.Max(0, explosion.Y - verticalRadius));
+        int bottom = Math.Min(
+            level.Size.Y - 1,
+            RoomGridConversions.PixelToBlock(Math.Min(RoomGridConversions.LastPixel, explosion.Y + verticalRadius)));
+
+        // The traversal visits all four inclusive edges in this exact order. Corners are
+        // intentionally visited twice; synchronous room-object terrain mutation means the second
+        // visit can observe a different collision type than the first.
+        var blocks = new List<Position16<RoomBlocks>>();
+        for (int x = left; x <= right; x++)
+            blocks.Add(new Position16<RoomBlocks>(x, top));
+        for (int y = top; y <= bottom; y++)
+            blocks.Add(new Position16<RoomBlocks>(left, y));
+        for (int x = left; x <= right; x++)
+            blocks.Add(new Position16<RoomBlocks>(x, bottom));
+        for (int y = top; y <= bottom; y++)
+            blocks.Add(new Position16<RoomBlocks>(right, y));
+        return blocks;
+    }
+
+    /// <summary>Visits the normal bomb's five-block cross in order when its fuse reaches zero.</summary>
+    private static void ReactToBombExplosionCross(
+        RoomLevelData level,
+        SamusBombOccupant placed,
+        ISamusRoomObjects roomObjects)
+    {
+        SamusBomb bomb = placed.Bomb;
+        int centerX = RoomGridConversions.PixelToBlock(bomb.Position.X.Whole);
+        int centerY = RoomGridConversions.PixelToBlock(bomb.Position.Y.Whole);
+        foreach (Offset16<RoomBlocks> member in MorphBallBombDefinitions.ExplosionCross)
         {
             int x = centerX + member.X;
             int y = centerY + member.Y;
-            if ((uint)x >= level.Size.X || (uint)y >= level.Size.Y)
+            if (x < 0 || x >= level.Size.X || y < 0 || y >= level.Size.Y)
             {
-                // $94:9CAC first admits the bomb centre through the room's scroll bounds,
+                // The bomb collision first admits the bomb centre through the room's scroll bounds,
                 // and valid rooms surround reachable bomb centres with an edge wall. An
-                // out-of-range cross member therefore identifies malformed room/caller
-                // state rather than another bomb reaction routine.
+                // out-of-range cross member therefore identifies malformed room or bomb
+                // state rather than another bomb reaction.
                 throw new InvalidDataException(
                     $"Bomb explosion cross reaches outside room storage at block ({x},{y}).");
             }
 
-            CollectSingleBombedBlockReaction(
+            ReactToBombedBlock(
                 level,
-                new Position16<RoomBlocks>(checked((ushort)x), checked((ushort)y)),
-                reactions,
-                roomPlms,
-                areaIndex,
-                slot.PackedType.Raw);
+                new Position16<RoomBlocks>(x, y),
+                roomObjects,
+                placed.Type);
         }
     }
 
-    /// <summary>Resolves a bombed tile through extension, item, door and special-block dispatch, including synchronous PLM changes.</summary>
-    internal static void CollectSingleBombedBlockReaction(
+    /// <summary>
+    /// Reacts to the block a bombed cell stands for (<see cref="ContinuedBlocks"/>): its item, door, special-block or ordinary
+    /// reaction, including synchronous room-object changes.
+    /// </summary>
+    private static void ReactToBombedBlock(
         RoomLevelData level,
         Position16<RoomBlocks> bombedBlock,
-        List<BombBlockReaction> reactions,
-        ISamusRoomPlms? roomPlms,
-        AreaId areaIndex,
-        ushort projectileType)
+        ISamusRoomObjects roomObjects,
+        SamusProjectileType projectileType)
     {
-        int x = bombedBlock.X;
-        int y = bombedBlock.Y;
-        RoomCollisionBlock visitedBlock = level.GetCollisionBlock(bombedBlock);
-        reactions.Add(new BombBlockReaction());
-
-        // `$94:9411/$9447` do not react to an extension block directly. A nonzero signed
-        // BTS redirects CurrentBlockIndex horizontally (type $5) or by whole room rows
-        // (type $D), then rewinds the dispatcher return address so the resolved parent
-        // is dispatched again. A zero-BTS extension is simply air for this reaction.
-        RoomCollisionBlock block = visitedBlock;
-        if (!SamusBlockCollision.TryResolveExtension(level, ref block))
+        // A bombed cell reacts as the block it stands for, at that block; one that stands for nothing is air.
+        RoomCollisionBlock block = level.GetCollisionBlock(bombedBlock);
+        if (!level.TryReachBlockStoodFor(ref block, out RoomBlockKind.Whole? kind))
             return;
-
-        // Item collision BTS $45 routes to the already-loaded item object rather than
-        // indexing the ordinary bomb/special-block tables. Visible type-$B frames need no
-        // additional response; concealed type-$C/orb frames publish the generic trigger.
-        if (block.Bts == RoomBlockBehaviorValues.CollectibleTrigger &&
-            block.CollisionType is RoomCollisionType.SpecialBlock or RoomCollisionType.ShootableBlock)
-        {
-            _ = roomPlms?.CollectiblePlms.TryNotifyCollectibleProjectileHit(block.Index);
-            return;
-        }
-
-        // `$94:9F2E` selects temporary PLM $C83E for both type-$8 special collision and
-        // type-$C shootable collision with BTS $44. Setup $84:C7E2 deletes that temporary
-        // slot, finds the resident actor at the same block, and publishes this projectile
-        // word. The n00b tube begins as type $8 but its intact draw changes the live origin
-        // to type $C, so narrowing this seam to colored doors strands the progression PLM.
-        if (block.CollisionType is RoomCollisionType.SolidBlock or RoomCollisionType.ShootableBlock &&
-            block.Bts == RoomBlockBehaviorValues.ResidentPlmProjectileTrigger)
-        {
-            if (roomPlms is null ||
-                !roomPlms.ProjectileTriggers.TryNotifyResidentProjectileHit(block.Index, projectileType))
-            {
-                throw new InvalidOperationException(
-                    $"Bombed resident-trigger block {block.Index} has no active PLM owner.");
-            }
-            return;
-        }
-
-        // `$94:9EA6[40..43]` routes the four ordinary blue-door cap orientations to
-        // Setup_BlueDoor regardless of whether the collision came from the shot or bomb
-        // dispatcher. Normal bombs use projectile family `$0500` and are accepted; Power
-        // Bomb family `$0300` is rejected inside the shared bank-$84 setup. Treating these
-        // private door BTS bytes as ordinary table indices both crashed on `$41` and lost
-        // the cartridge behavior that allows a bomb placed beside a blue door to open it.
-        if (block.CollisionType == RoomCollisionType.ShootableBlock &&
-            block.Bts.TryGetBlueDoorOrientation(out _))
-        {
-            if (roomPlms is null)
-            {
-                throw new InvalidOperationException(
-                    $"Bombed blue-door cap at ({x},{y}) requires a room PLM owner.");
-            }
-            roomPlms.DoorPlms.TrySpawnBlueDoorOpening(
-                level,
-                block.Index,
-                block.Bts,
-                projectileType);
-            return;
-        }
-
-        // $94:A052 dispatches these types to immediate clear/set-carry routines. They
-        // spawn no PLM and do not alter the level/BTS arrays, so recording the visit is
-        // the complete observable effect for this runtime.
-        if (block.CollisionType is
-            RoomCollisionType.Air or
-            RoomCollisionType.Slope or
-            RoomCollisionType.SpikeAir or
-            RoomCollisionType.SpecialAir or
-            RoomCollisionType.UnusedAir or
-            RoomCollisionType.SolidBlock or
-            RoomCollisionType.DoorBlock or
-            RoomCollisionType.SpikeBlock or
-            RoomCollisionType.GrappleBlock)
-            return;
-
-        if (block.CollisionType is RoomCollisionType.BombableAir or RoomCollisionType.BombableBlock)
-        {
-            // Both bombable-air and bombable-solid handlers use `$94:A012`. Negative
-            // BTS takes the native duplicate/area-dependent early return and therefore
-            // neither allocates a PLM nor mutates terrain.
-            if (block.Bts.UsesAreaReactionTable)
-                return;
-            if (!block.Bts.IsNormalReactionIndex(16))
-            {
-                // $94:A012 is a literal sixteen-word table. Retail room data must keep a
-                // nonnegative bombable BTS within that table; a larger value would make
-                // the 65C816 read unrelated following ROM as a PLM header.
-                throw new InvalidDataException(
-                    $"Bombable block {block.Index} has BTS ${block.Bts.Value:X2} outside " +
-                    "the native $94:A012 reaction table.");
-            }
-            if (roomPlms is null)
-            {
-                // Gameplay always owns the room's PLM pool. Null is supported only for
-                // nonreactive synthetic fixtures, so reaching a producer without it is a
-                // caller-composition error rather than untranslated cartridge behavior.
-                throw new InvalidOperationException(
-                    $"Bombed block reaction type ${(int)block.CollisionType:X1}/BTS ${block.Bts.Value:X2} " +
-                    $"at ({x},{y}) requires a room PLM owner.");
-            }
-
-            // Spawn is synchronous: accepted BTS 0..7 applies CEDA's temporary type-$8
-            // or type-$0 word before the caller proceeds to its next border/cross member.
-            roomPlms.BlockReactions.TrySpawnBombReactionBlock(
-                level,
-                block.Index,
-                block.Bts,
-                projectileType);
-            return;
-        }
-
-        if (block.CollisionType is RoomCollisionType.ShootableAir or RoomCollisionType.ShootableBlock)
-        {
-            // Gate shot blocks reuse shootable collision with private BTS $46-$4D. They
-            // select temporary trigger PLMs rather than the ordinary 0..F bomb table.
-            if (block.CollisionType == RoomCollisionType.ShootableBlock &&
-                block.Bts.TryGetDownwardGateTrigger(out _))
-            {
-                if (roomPlms is null)
-                {
-                    throw new InvalidOperationException(
-                        $"Bombed downward gate trigger at ({x},{y}) requires a room PLM owner.");
-                }
-                roomPlms.Gates.TrySpawnDownwardGateTrigger(
-                    level,
-                    block.Index,
-                    block.Bts,
-                    projectileType);
-                return;
-            }
-
-            // Type-$4 shootable air treats negative BTS as a duplicate and returns.
-            // Type-$C instead indexes one of eight area tables; every retail entry is
-            // PLMEntries_nothing, but Spawn_PLM still consumes a slot for one pass.
-            if (block.CollisionType == RoomCollisionType.ShootableAir &&
-                block.Bts.UsesAreaReactionTable)
-                return;
-            if (!block.Bts.UsesAreaReactionTable &&
-                block.Bts.Value != EscapeAnimalPlmRomData.ReactionBts &&
-                !block.Bts.IsNormalReactionIndex(16) &&
-                !block.Bts.IsShootableCollisionProbe)
-            {
-                throw new InvalidDataException(
-                    $"Shootable block {block.Index} has BTS ${block.Bts.Value:X2} outside " +
-                    "the translated native bomb-reaction table range.");
-            }
-            if (block.Bts.UsesAreaReactionTable &&
-                !block.Bts.IsAreaReactionIndex(8))
-            {
-                throw new InvalidDataException(
-                    $"Area-dependent shootable block {block.Index} has BTS " +
-                    $"${block.Bts.Value:X2} outside its eight-entry native table.");
-            }
-            if (roomPlms is null)
-            {
-                throw new InvalidOperationException(
-                    $"Bombed shootable type ${(int)block.CollisionType:X1}/BTS ${block.Bts.Value:X2} " +
-                    $"at ({x},{y}) requires a room PLM owner.");
-            }
-
-            roomPlms.BlockReactions.TrySpawnProjectileShotBlock(
-                level,
-                block.Index,
-                block.Bts,
-                projectileType,
-                solidBlock: block.CollisionType == RoomCollisionType.ShootableBlock);
-            return;
-        }
-
-        if (block.CollisionType == RoomCollisionType.SpecialBlock)
-        {
-            if (roomPlms is null)
-            {
-                throw new InvalidOperationException(
-                    $"Bombed special block BTS ${block.Bts.Value:X2} at ({x},{y}) " +
-                    "requires a room PLM owner.");
-            }
-
-            roomPlms.BlockReactions.TrySpawnBombedSpecialBlock(
-                level,
-                block.Index,
-                block.Bts,
-                areaIndex,
-                projectileType);
-            return;
-        }
-
-        // Collision types are a four-bit field and every value 0..15 is handled above;
-        // type 5/D either resolves to its parent or returned before this dispatcher. Keep
-        // the guard for corrupted packed words, but do not label it missing behavior.
-        throw new InvalidDataException(
-            $"Bombed block reaction reached impossible type ${(int)block.CollisionType:X1}/" +
-            $"BTS ${block.Bts.Value:X2} at ({x},{y}).");
+        _ = kind.Read(new BombedBlockReader(level, roomObjects, projectileType, block));
     }
 
-    /// <summary>Ticks the bank-$93 bomb instruction list, including timed maps, delete and goto opcodes.</summary>
-    internal bool RunProjectileInstructionHandler(
-        SamusBombProjectileSlot slot)
+    /// <summary>
+    /// What a bomb's blast does to the whole block it reaches (#2554): each kind answers whether the blast set off a
+    /// reaction there, setting it off as it answers. Air, slopes, spike, special and unrevealed air, solid, door, spike and
+    /// grapple blocks only report pass or stop to the bomb reaction: they spawn no room object and do not alter the room's
+    /// terrain or behaviours, so the bomb's visit is recorded and nothing else happens.
+    /// </summary>
+    /// <param name="level">The room's terrain.</param>
+    /// <param name="roomObjects">The room's objects the blast's reactions wake or spawn.</param>
+    /// <param name="projectileType">The bomb's projectile type, which the reactions accept or reject.</param>
+    /// <param name="block">The block reached, where a reaction to it takes place.</param>
+    private sealed class BombedBlockReader(
+        RoomLevelData level,
+        ISamusRoomObjects roomObjects,
+        SamusProjectileType projectileType,
+        RoomCollisionBlock block) : IWholeBlockReader<bool>
     {
-        // $93:81F2 is a wrapping 16-bit DEC. A legitimate initialized timer is always at
-        // least one, but preserving wrap gives corrupt-state inspection the same behavior.
-        slot.InstructionTimer = slot.InstructionTimer.Decrement().Remaining;
-        if (!slot.InstructionTimer.IsZero)
-            return false;
+        /// <inheritdoc/>
+        public bool Air() => false;
 
-        AnimationProgramCursor<SamusProjectileProgram> cursor = slot.Cursor
-            ?? throw new InvalidOperationException("An inactive bomb has no list to run.");
-        if (SamusProjectilePrograms.RunToNextRecord(ref cursor, out int duration) is not { } record)
+        /// <inheritdoc/>
+        public bool Slope() => false;
+
+        /// <inheritdoc/>
+        public bool SpikeAir(SpikeReaction reaction) => false;
+
+        /// <inheritdoc/>
+        public bool SpecialAir(SpecialAirReaction reaction) => false;
+
+        /// <inheritdoc/>
+        public bool UnrevealedAir() => false;
+
+        /// <inheritdoc/>
+        public bool DoorBlock() => false;
+
+        /// <inheritdoc/>
+        public bool SpikeBlock(SpikeReaction reaction) => false;
+
+        /// <inheritdoc/>
+        public bool GrappleBlock(GrappleReaction reaction) => false;
+
+        /// <inheritdoc/>
+        public bool SolidBlock() => block.Behavior.Shootable == ShootableReaction.ResidentObjectTrigger && NotifyResidentTrigger();
+
+        /// <inheritdoc/>
+        public bool BombableAir(BombableReaction reaction) => SpawnBombReaction(reaction);
+
+        /// <inheritdoc/>
+        public bool BombableBlock(BombableReaction reaction) => SpawnBombReaction(reaction);
+
+        /// <inheritdoc/>
+        public bool ShootableAir(ShootableReaction reaction)
         {
-            ClearProjectile(slot);
+            // Shootable air passes a bomb by when its reaction sets off only in a shootable block. A
+            // shootable block with that reaction still spawns the empty room object, which takes a
+            // room-object place for one pass.
+            if (reaction.SetsOffOnlyInSolidBlocks)
+                return false;
+            RequireBombedShotReaction(block, reaction);
+            roomObjects.BlockReactions.TrySpawnProjectileShotBlock(
+                level, block.At, block.Behavior, BlockStrike.By(projectileType), solidBlock: false);
             return true;
         }
-        if (duration == 0)
-            throw new InvalidDataException($"Bomb record $93:{record.Address:X4} has zero duration.");
-        slot.InstructionTimer = NativeCountdown.FromRaw((ushort)duration);
-        slot.SpritemapPointer = FrameBindings?.Resolve(checked((ushort)record.Address)) ?? record.Spritemap;
-        slot.Radius = record.Radius;
-        slot.Cursor = cursor;
-        return false;
+
+        /// <inheritdoc/>
+        public bool ShootableBlock(ShootableReaction reaction)
+        {
+            // A bombed item block tells the item room object at it of the hit, and no other reaction runs.
+            if (reaction == ShootableReaction.CollectibleTrigger)
+                return NotifyCollectible();
+            if (block.Behavior.Shootable == ShootableReaction.ResidentObjectTrigger)
+                return NotifyResidentTrigger();
+
+            // The four ordinary blue-door cap orientations lead to the blue door setup whether the collision came from the
+            // shot or the bomb step. Normal bombs use the bomb projectile family and are accepted, so a bomb placed beside a
+            // blue door opens it; the Power Bomb family is rejected inside the shared setup.
+            if (block.Behavior.TryGetBlueDoorOrientation(out _))
+            {
+                roomObjects.DoorObjects.SpawnBlueDoorOpening(
+                    level,
+                    block.At,
+                    block.Behavior,
+                    BlockStrike.By(projectileType));
+                return true;
+            }
+
+            // Gate shot blocks reuse shootable collision with the private gate-trigger behaviours. They
+            // select temporary trigger room objects rather than the ordinary bomb reactions.
+            if (block.Behavior.TryGetDownwardGateTrigger(out _))
+            {
+                roomObjects.Gates.SpawnDownwardGateTrigger(
+                    level,
+                    block.At,
+                    block.Behavior,
+                    BlockStrike.By(projectileType));
+                return true;
+            }
+
+            RequireBombedShotReaction(block, reaction);
+            roomObjects.BlockReactions.TrySpawnProjectileShotBlock(
+                level, block.At, block.Behavior, BlockStrike.By(projectileType), solidBlock: true);
+            return true;
+        }
+
+        /// <inheritdoc/>
+        public bool SpecialBlock(SpecialBlockReaction reaction)
+        {
+            // A bombed item block tells the item room object at it of the hit, and no other reaction runs.
+            if (reaction == SpecialBlockReaction.CollectibleTrigger)
+                return NotifyCollectible();
+            roomObjects.BlockReactions.SpawnBombedSpecialBlock(
+                level,
+                block.At,
+                reaction,
+                projectileType);
+            return true;
+        }
+
+        /// <summary>Tells the item room object at the bombed item block of the hit.</summary>
+        private bool NotifyCollectible()
+        {
+            roomObjects.CollectibleObjects.NotifyCollectibleProjectileHit(block.At);
+            return true;
+        }
+
+        /// <summary>
+        /// Tells the resident room object whose trigger a bombed solid or shootable block holds of the projectile's type.
+        /// Coloured doors are such blocks, and so is the intact n00b tube, a solid block its intact picture makes shootable. A
+        /// block no object holds any more (the already-broken n00b tube's origin) takes the bomb and nothing happens.
+        /// </summary>
+        private bool NotifyResidentTrigger()
+        {
+            roomObjects.ProjectileTriggers.NotifyResidentProjectileHit(block.At, BlockStrike.By(projectileType));
+            return true;
+        }
+
+        /// <summary>
+        /// Both bombable-air and bombable-solid reactions use the bomb-block reactions; an inert block neither spawns a room
+        /// object nor changes the terrain. Spawn is synchronous: an accepted bomb-block reaction applies its temporary
+        /// solid-block or air collision before the bomb proceeds to its next border or cross member.
+        /// </summary>
+        /// <param name="reaction">The bombable reaction the block carries.</param>
+        private bool SpawnBombReaction(BombableReaction reaction)
+        {
+            if (reaction == BombableReaction.Inert)
+                return false;
+            roomObjects.BlockReactions.SpawnBombReactionBlock(level, block.At, reaction, projectileType);
+            return true;
+        }
     }
 
-    /// <summary>Scans bombs in ascending slot order and publishes the last overlapping bomb's Samus launch direction.</summary>
-    private SamusBombJumpDirection PublishBombJumpOverlap(SamusState samus)
+    /// <summary>Refuses a bombed shootable block or shootable air whose reaction is none a bomb sets off.</summary>
+    /// <param name="block">The bombed block.</param>
+    /// <param name="reaction">Its shootable reaction.</param>
+    /// <exception cref="InvalidDataException">The reaction is none a bomb sets off.</exception>
+    private static void RequireBombedShotReaction(RoomCollisionBlock block, ShootableReaction reaction)
     {
-        SamusBombJumpDirection publishedDirection = SamusBombJumpDirection.None;
-
-        // $A0:97BF scans ascending projectile indices. Only damage-bearing, unreflected,
-        // pre-explosion projectile types below $0700 reach the geometric test.
-        for (int slotIndex = 0; slotIndex < SlotCount; slotIndex++)
+        if (reaction is not (ShootableReaction.NothingWhenSolid or ShootableReaction.AnimalEscape or
+                ShootableReaction.CollisionProbe) &&
+            !ShotBlockReactions.IsWeaponReaction(reaction))
         {
-            SamusBombProjectileSlot slot = _slots[slotIndex];
-            if (slot.Damage == 0 ||
-                (slot.Type & SamusProjectileTypeWord.LiveMarker) != 0 ||
-                slot.PackedType.FamilyValue >= (ushort)SamusProjectileFamily.BeamExplosion ||
-                (slot.Direction & SamusProjectileDirectionMasks.Spent) != 0)
+            throw new InvalidDataException(
+                $"Shootable block {block.Position} has behaviour ({block.Behavior}) with no " +
+                "reaction a bomb sets off.");
+        }
+    }
+
+    /// <summary>
+    /// Plays the bomb's animation one update on: each frame it shows anew publishes its picture and radius, and an animation
+    /// that ends deletes the bomb.
+    /// </summary>
+    /// <param name="bomb">The bomb whose animation plays.</param>
+    /// <param name="animation">The animation the bomb is playing.</param>
+    /// <exception cref="InvalidDataException">The animation shows a still picture, which no bomb animation does.</exception>
+    private void AdvanceProjectileAnimation(
+        SamusBombOccupant bomb,
+        AnimationPlayer<SamusProjectileSegment, SamusProjectileFrameId, NoAnimationCue> animation)
+    {
+        if (SamusProjectilePlayback.StepToNewFrame(animation) is { } frame)
+        {
+            // A bomb's animations show no still picture: every frame lasts its updates.
+            if (animation.IsResting)
+                throw new InvalidDataException($"Bomb frame {frame} is a still picture.");
+            bomb.Sprite = _artwork.ProjectileFrames.Resolve(frame);
+            bomb.Radius = SamusProjectileFrameDefinitions.Radius(frame);
+            return;
+        }
+        if (animation.HasStopped)
+            ClearProjectile(bomb.Bomb);
+    }
+
+    /// <summary>Scans bombs from the first place up and publishes the last overlapping bomb's Samus launch direction.</summary>
+    private void PublishBombJumpOverlap(SamusState samus)
+    {
+        // The bomb-jump scan runs from the first place up. Only live placed bombs that have not
+        // struck an enemy reach the geometric test; spread bombs never launch Samus.
+        for (int place = 0; place < PlaceCount; place++)
+        {
+            SamusBomb bomb = _bombs[place];
+            if (!bomb.IsActive ||
+                bomb.Occupant is not { } placed ||
+                bomb.IsBombSpread ||
+                placed.Type.Family.IsExplosion ||
+                bomb.IsSpent)
             {
                 continue;
             }
 
-            int xDistance = Math.Abs((short)(slot.Position.X.Whole - samus.Position.X.Whole));
-            int yDistance = Math.Abs((short)(slot.Position.Y.Whole - samus.Position.Y.Whole));
-            if (xDistance >= slot.Radius.X + samus.Kinematics.Radius.X ||
-                yDistance >= slot.Radius.Y + samus.Kinematics.Radius.Y)
+            // A placed bomb stays where Samus laid it, at her place in the room, and departing on an elevator clears the
+            // bombs, so she and the bomb both lie in the room and their distance is plain.
+            int xDistance = Math.Abs(bomb.Position.X.Whole - samus.Position.X.Whole);
+            int yDistance = Math.Abs(bomb.Position.Y.Whole - samus.Position.Y.Whole);
+            if (xDistance >= bomb.Radius.X + samus.Kinematics.Radius.X ||
+                yDistance >= bomb.Radius.Y + samus.Kinematics.Radius.Y)
             {
                 continue;
             }
 
-            SamusProjectileFamily typeFamily = slot.PackedType.Family;
+            SamusProjectileFamily typeFamily = placed.Type.Family;
             if (typeFamily is not (
                     SamusProjectileFamily.PowerBomb or SamusProjectileFamily.Bomb) ||
-                slot.BombTimer.RawValue != 8)
+                bomb.Fuse.UpdatesLeft != MorphBallBombDefinitions.BombJumpExplosionCount)
                 continue;
 
-            // CMP SamusX,bombX: equal is straight; Samus left of the bomb launches left;
-            // Samus right of the bomb launches right. Later overlapping slots overwrite
-            // earlier ones exactly as the ascending assembly loop does.
-            publishedDirection = samus.Position.X.Whole == slot.Position.X.Whole
+            // Samus's X against the bomb's: equal is straight; Samus left of the bomb launches left;
+            // Samus right of the bomb launches right. Later overlapping bombs, in place order, overwrite
+            // earlier ones.
+            SamusBombJumpDirection publishedDirection = samus.Position.X.Whole == bomb.Position.X.Whole
                 ? SamusBombJumpDirection.Straight
-                : unchecked((short)(samus.Position.X.Whole - slot.Position.X.Whole)) < 0
+                : samus.Position.X.Whole < bomb.Position.X.Whole
                     ? SamusBombJumpDirection.Left
                     : SamusBombJumpDirection.Right;
             SamusPoseMetadata.PublishBombJumpDirection(samus, publishedDirection);
         }
-
-        return publishedDirection;
     }
 
-    /// <summary>Clears a physical bomb slot and decrements the native aggregate counter with its signed-underflow clamp.</summary>
-    private void ClearProjectile(SamusBombProjectileSlot slot)
+    /// <summary>Deletes a bomb, ending it, and decrements the bomb count, clamping a count below zero to zero.</summary>
+    private void ClearProjectile(SamusBomb bomb)
     {
-        bool wasActive = slot.IsActive;
-        slot.ClearFields();
+        bool wasActive = bomb.IsActive;
+        bomb.End();
         if (!wasActive)
             return;
 
-        // ClearProjectile decrements the aggregate for byte indices >= $0A and clamps a
-        // signed underflow to zero. Consistent state cannot underflow, but the clamp is real.
-        NativeWordCounterStep remaining = NativeWordCounter.Decrement(BombCounter);
-        BombCounter = remaining.IsNegative ? (ushort)0 : remaining.Value;
+        // A count the drain's release cleared while bombs were out stays at zero as they end (DrainHoldsBombCount).
+        BombCounter = Math.Max(0, BombCounter - 1);
     }
 
 }

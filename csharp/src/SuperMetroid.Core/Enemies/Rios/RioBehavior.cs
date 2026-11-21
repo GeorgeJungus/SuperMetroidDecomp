@@ -1,284 +1,233 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Rios.Artwork;
-using System.Diagnostics.CodeAnalysis;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Enemies.Rios;
 
-/// <summary>The Rio species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>The Rio species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class RioBehavior : IEnemySpecies, IEnemyEntityFactory
+internal sealed class RioBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawnSettings>
 {
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Rio];
 
     /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new RioEntity(this, slot, common);
+    public EnemyOccupant Create(RoomEnemyOccupant occupant, EnemySpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) => EnemyOccupant.Running(new RioEntity(this, occupant, place, common));
 
-    /// <summary>Supplies the global enemy RNG word consumed on every Rio AI frame.</summary>
+    /// <summary>Supplies the shared enemy random number consumed on every Rio AI frame.</summary>
     private readonly EnemyRoomBinding _room;
     /// <summary>Resolves Rio's horizontal and vertical flight against current room terrain.</summary>
     private readonly EnemyTerrain _terrain;
 
+    /// <summary>Receives the species' sound requests, each queued as the species makes it.</summary>
+    private readonly EnemyAudioQueue _audio;
+
     /// <summary>Binds Rio AI to shared room RNG and enemy terrain collision.</summary>
-    internal RioBehavior(EnemyRoomBinding room, EnemyTerrain terrain)
+    internal RioBehavior(EnemyRoomBinding room, EnemyTerrain terrain, EnemyAudioQueue audio)
     {
+        _audio = audio;
         _room = room;
         _terrain = terrain;
     }
 
-    /// <summary>Strict horizontal Samus proximity threshold that starts a dive.</summary>
-    private const ushort RioTriggerDistance = 160;
-    /// <summary>8.8 vertical velocity decrement applied during dive and rebound.</summary>
-    private const ushort RioGravityStep = 24;
-
-    /// <summary>Most recent library-two sound request produced by Rio during this frame.</summary>
-    public SoundEffectId? LastRioSoundEffect { get; private set; }
-
-    /// <summary>Ports <c>Rio_Init</c> at $A2:BBCD.</summary>
-    internal static void InitializeRio(RoomEnemySlot slot)
+    /// <summary>Initializes the Rio.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static RioEnemyState InitializeRio(RoomEnemyPlace place)
     {
-        var state = new RioEnemyState
-        {
-            AnimationFinished = false,
-            InstalledProgram = null,
-            Function = RioEnemyFunction.WaitingForSamus,
-        };
-        slot.SetSpeciesState(state, state.ClearWithRecord);
+        var state = new RioEnemyState(RioAction.WaitingForSamus);
 
-        // Rio_Init writes the list directly rather than calling Rio_6. The installed animation must
-        // therefore remain none until the first behavioral transition installs a new list.
-        state.Program = AnimationProgramCursor<RioProgram>.Start(RioProgram.Idle);
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
+        // The Rio rests in its idle animation until its first swoop starts another.
+        state.Playback = EnemyAnimationPlayback.Start(place, RioAnimations.StartingWith(RioSegment.TuckedWingbeat));
+        return state;
     }
 
-    /// <summary>Ports <c>Rio_Main</c> and Rio_1..Rio_5 at $A2:BBE3-$BD53.</summary>
+    /// <summary>Runs the Rio's main AI and its five actions.</summary>
     private void RunRioMain(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         RioEnemyState state,
-        SamusState? samus,
-        RoomLevelData? level,
+        SamusState samus,
+        RoomLevelData level,
         Position16<RoomPixels> camera)
     {
-        // Rio_Main advances the global enemy RNG even though this particular family never
-        // consumes the returned word. Omitting that apparently-useless call changes every
+        // The Rio's main behaviour advances the global enemy RNG even though this particular family never
+        // consumes the returned number. That draw changes every
         // later random enemy in the room, so it is part of Rio's observable behavior.
         _room.Random.Generate();
 
-        switch (state.Function)
+        switch (state.Action)
         {
-            case RioEnemyFunction.WaitingForSamus:
-                if (samus is null || !EnemyMath.IsWithinStrictModularDistance(
-                        samus.Position.X.Whole,
-                        slot.Position.X.Whole,
-                        RioTriggerDistance))
+            case RioAction.WaitingForSamus:
+                if (Math.Abs(samus.Position.X.Whole - place.Position.X.Whole) >= RioLaunchDefinitions.RioTriggerDistance)
                 {
                     return;
                 }
 
-                state.Velocity = new EightEightVector<RoomPixels>(
-                    new SnesSignedEightEight(RioLaunchDefinitions.RioXVelocity),
-                    new SnesSignedEightEight(RioLaunchDefinitions.RioYVelocity));
-                if (unchecked((short)(samus.Position.X.Whole - slot.Position.X.Whole)) < 0)
-                    state.Velocity = state.Velocity.WithX(new SnesSignedEightEight(unchecked((ushort)-state.Velocity.X.SignedRawValue)));
-                InstallRioInstructionList(
-                    slot,
+                state.Velocity = new PixelVelocity<RoomPixels>(
+                    RioLaunchDefinitions.RioXVelocity.Toward(RioLaunches.SideOfSamus(place, samus)),
+                    RioLaunchDefinitions.RioYVelocity);
+                StartRioAnimation(
+                    place,
                     state,
-                    RioProgram.SwoopingPart1);
-                state.Function = RioEnemyFunction.Diving;
+                    RioSegment.SwoopOpening);
+                state.Action = RioAction.Diving;
 
-                // CheckIfEnemyIsOnScreen returns zero for an on-screen origin. The native
-                // branch consequently queues sound $65 only for the visible attack start.
-                if (!EnemyProcessingWindow.EnemyWithNormalSpritesIsOffScreen(slot, camera))
-                    LastRioSoundEffect = EnemySoundEffectDefinitions.RioDiveSound;
+                // The cry plays only when the attack starts on screen:
+                // it is queued only for the visible attack start.
+                if (EnemyProcessingWindow.IsWithinProcessingWindow(place, camera))
+                    _audio.QueueEnemySound(EnemySoundEffectDefinitions.RioDiveSound, priority: SoundRequestPriority.Normal);
                 return;
 
-            case RioEnemyFunction.WaitingForLandingAnimation:
-                if (!state.AnimationFinished)
+            case RioAction.WaitingForLandingAnimation:
+                if (!state.Finish.Take())
                     return;
-                state.AnimationFinished = false;
-                InstallRioInstructionList(
-                    slot,
-                    state,
-                    RioProgram.PostSwoopIdle);
-                state.Function = RioEnemyFunction.WaitingForSamus;
+                state.Playback = EnemyAnimationPlayback.StartUnlessPlaying(place, state.Playback, RioAnimations.PostSwoopHover);
+                state.Action = RioAction.WaitingForSamus;
                 return;
 
-            case RioEnemyFunction.Diving:
-                RequireRioLevel(level);
+            case RioAction.Diving:
                 if (_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(
                         level,
-                        slot,
-                        EnemyMath.ToEightBitVelocityDisplacement(state.Velocity.X.RawValue)))
+                        place,
+                        state.Velocity.X.ToSixteenSixteenDelta()))
                 {
-                    state.Velocity = state.Velocity.WithX(new SnesSignedEightEight(unchecked((ushort)-state.Velocity.X.SignedRawValue)));
+                    state.Velocity = state.Velocity.ReversedX();
                     ReverseRioVerticalVelocityAndBounce(state);
                     return;
                 }
                 if (_terrain.MoveEnemyVertically(
                         level,
-                        slot,
-                        EnemyMath.ToEightBitVelocityDisplacement(state.Velocity.Y.RawValue)))
+                        place,
+                        state.Velocity.Y.ToSixteenSixteenDelta()))
                 {
                     ReverseRioVerticalVelocityAndBounce(state);
                     return;
                 }
 
-                state.Velocity = state.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(state.Velocity.Y.RawValue - RioGravityStep))));
-                if (state.Velocity.Y.SignedRawValue < 0)
+                state.Velocity = state.Velocity.WithY(state.Velocity.Y - RioLaunchDefinitions.RioGravity);
+                if (state.Velocity.Y.IsNegative)
                 {
                     state.SavedHorizontalVelocity = state.Velocity.X;
-                    state.Velocity = new EightEightVector<RoomPixels>(0, 0);
-                    state.Function = RioEnemyFunction.HoveringTowardSamus;
+                    state.Velocity = new PixelVelocity<RoomPixels>(SignedEightEight.Zero, SignedEightEight.Zero);
+                    state.Action = RioAction.HoveringTowardSamus;
                 }
-                else if (state.AnimationFinished)
+                else if (state.Finish.Take())
                 {
-                    state.AnimationFinished = false;
-                    InstallRioInstructionList(
-                        slot,
+                    StartRioAnimation(
+                        place,
                         state,
-                        RioProgram.SwoopingPart2);
+                        RioSegment.SwoopLoop);
                 }
                 return;
 
-            case RioEnemyFunction.BouncingBackToPerch:
-                RequireRioLevel(level);
+            case RioAction.BouncingBackToPerch:
                 if (_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(
                         level,
-                        slot,
-                        EnemyMath.ToEightBitVelocityDisplacement(state.Velocity.X.RawValue)))
+                        place,
+                        state.Velocity.X.ToSixteenSixteenDelta()))
                 {
-                    state.Velocity = state.Velocity.WithX(new SnesSignedEightEight(unchecked((ushort)-state.Velocity.X.SignedRawValue)));
+                    state.Velocity = state.Velocity.ReversedX();
                 }
                 if (_terrain.MoveEnemyVertically(
                         level,
-                        slot,
-                        EnemyMath.ToEightBitVelocityDisplacement(state.Velocity.Y.RawValue)))
+                        place,
+                        state.Velocity.Y.ToSixteenSixteenDelta()))
                 {
-                    InstallRioInstructionList(
-                        slot,
+                    StartRioAnimation(
+                        place,
                         state,
-                        RioProgram.SwoopCooldown);
-                    state.Function = RioEnemyFunction.WaitingForLandingAnimation;
+                        RioSegment.SwoopCooldown);
+                    state.Action = RioAction.WaitingForLandingAnimation;
                 }
                 else
                 {
-                    state.Velocity = state.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(state.Velocity.Y.RawValue - RioGravityStep))));
+                    state.Velocity = state.Velocity.WithY(state.Velocity.Y - RioLaunchDefinitions.RioGravity);
                 }
                 return;
 
-            case RioEnemyFunction.HoveringTowardSamus:
-                if (samus is null)
-                    throw new InvalidOperationException("Rio homing requires the active Samus actor.");
-                RequireRioLevel(level);
-
-                // Once Rio reaches Samus's Y coordinate from above, it restores the saved
-                // horizontal dive speed and starts the upward/bounce phase at -1/256 px.
-                if (unchecked((short)(slot.Position.Y.Whole - samus.Position.Y.Whole)) >= 0)
+            case RioAction.HoveringTowardSamus:
+                // Once Rio reaches Samus's height from above, it takes back its saved sideways dive speed and starts
+                // its climb back to its perch at its return speed.
+                if (place.Position.Y.Whole >= samus.Position.Y.Whole)
                 {
-                    state.Velocity = new EightEightVector<RoomPixels>(
+                    state.Velocity = new PixelVelocity<RoomPixels>(
                         state.SavedHorizontalVelocity,
-                        new SnesSignedEightEight(unchecked((ushort)-1)));
-                    state.Function = RioEnemyFunction.BouncingBackToPerch;
+                        RioLaunchDefinitions.ReturnYVelocity);
+                    state.Action = RioAction.BouncingBackToPerch;
                     return;
                 }
 
-                byte angle = EnemyMath.CalculateCartridgeAngle(
-                    new(unchecked((short)(samus.Position.X.Whole - slot.Position.X.Whole)), unchecked((short)(samus.Position.Y.Whole - slot.Position.Y.Whole)))).ReinterpretAsTableAngle().RawValue;
-                state.Velocity = state.Velocity.WithX(new SnesSignedEightEight(ReadRioSignedSineCosineSample(
-                    unchecked(new SnesByteAngle((byte)(angle + EnemyByteAngleDefinitions.QuarterTurn))))));
-                state.Velocity = state.Velocity.WithY(new SnesSignedEightEight(ReadRioSignedSineCosineSample(new SnesByteAngle(angle))));
+                TrigonometryAngle angle = EnemyMath.CalculateAimAngle(
+                    new(samus.Position.X.Whole - place.Position.X.Whole, samus.Position.Y.Whole - place.Position.Y.Whole));
+                state.Velocity = state.Velocity.WithX(HoverVelocity(angle));
+                state.Velocity = state.Velocity.WithY(HoverVelocity(angle + TrigonometryAngle.QuarterTurn));
                 _terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(
                     level,
-                    slot,
-                    EnemyMath.ToEightBitVelocityDisplacement(state.Velocity.X.RawValue));
+                    place,
+                    state.Velocity.X.ToSixteenSixteenDelta());
                 _terrain.MoveEnemyVertically(
                     level,
-                    slot,
-                    EnemyMath.ToEightBitVelocityDisplacement(state.Velocity.Y.RawValue));
+                    place,
+                    state.Velocity.Y.ToSixteenSixteenDelta());
                 return;
 
             default:
                 throw new InvalidDataException(
-                    $"Rio function {state.Function?.ToString() ?? "none"} is not translated.");
+                    $"Rio has no behaviour for action {state.Action}.");
         }
     }
 
     /// <summary>Carries out one cue of the Rio's animations: telling main AI the animation has finished.</summary>
-    private static RioProgram? ApplyRioCue(RioEnemyState state, RioCue cue)
+    private static void ApplyRioCue(RioEnemyState state, RioCue cue)
     {
         switch (cue.Kind)
         {
             case RioCueKind.AnimationFinished:
-                state.AnimationFinished = true;
+                state.Finish.Raise();
                 break;
             default:
                 throw new InvalidOperationException($"Undefined {nameof(RioCueKind)} {cue.Kind}.");
         }
-        return null;
     }
 
-    /// <summary>Ports Rio_6: install an animation only when it actually changes.</summary>
-    private static void InstallRioInstructionList(
-        RoomEnemySlot slot,
+    /// <summary>Starts an animation only when it differs from the one playing (#2145).</summary>
+    private static void StartRioAnimation(
+        RoomEnemyPlace place,
         RioEnemyState state,
-        RioProgram program) =>
-        EnemyProgramAnimation.InstallOnce(slot, state.InstalledProgram, program, installed =>
-        {
-            state.InstalledProgram = installed;
-            state.Program = AnimationProgramCursor<RioProgram>.Start(installed);
-        });
+        RioSegment segment) =>
+        state.Playback = EnemyAnimationPlayback.StartUnlessPlaying(place, state.Playback, RioAnimations.StartingWith(segment));
 
     /// <summary>Reverses vertical velocity after collision and enters the rebound phase.</summary>
     private static void ReverseRioVerticalVelocityAndBounce(RioEnemyState state)
     {
-        state.Velocity = state.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)-state.Velocity.Y.SignedRawValue)));
-        state.Function = RioEnemyFunction.BouncingBackToPerch;
+        state.Velocity = state.Velocity.ReversedY();
+        state.Action = RioAction.BouncingBackToPerch;
     }
 
     /// <summary>
-    /// Reads one sign-extended entry from kSinCosTable8bit_Sext at $A0:B443. Rio consumes
-    /// the raw table sample as an 8.8 velocity; unlike Rinka, it performs no speed multiply.
+    /// The Rio's hover velocity along <paramref name="angle"/>'s sine: one pixel per update at its peak, the sine itself
+    /// with no speed of its own, unlike Rinka's.
     /// </summary>
-    internal static ushort ReadRioSignedSineCosineSample(SnesByteAngle angle) =>
-        unchecked((ushort)EnemyTrigonometryTables.SignedSine(angle));
+    private static SignedEightEight HoverVelocity(TrigonometryAngle angle) =>
+        EnemyMath.SineVelocity(angle, 1);
 
-    /// <summary>Rejects movement dispatch without active room collision data.</summary>
-    private static void RequireRioLevel([NotNull] RoomLevelData? level)
-    {
-        if (level is null)
-            throw new InvalidOperationException("Rio movement requires the current room level data.");
-    }
-
-    /// <summary>Ports Rio's main AI.</summary>
-    internal void RunRioMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
+    /// <summary>Runs Rio's main AI.</summary>
+    internal void RunRioMainAi(RoomEnemyPlace place, RioEnemyState rioEnemyState, IEnemyAiFrame frame)
     {
         RunRioMain(
-            slot,
-            slot.RequireSpeciesState<RioEnemyState>(),
+            place,
+            rioEnemyState,
             frame.Samus,
             frame.Level,
             frame.Camera);
     }
 
     /// <summary>Advances Rio's typed animation.</summary>
-    internal static void AdvanceRioTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
-        EnemyProgramAnimation.Advance(slot, RioAnimations.Programs, RioFrameDefinitions.ShownFrames.Of,
-            static (RioEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor,
-            (state, cue, _) => ApplyRioCue(state, cue));
-
-    /// <inheritdoc/>
-    public void BeginEnemyFrame(RoomEnemyFrame frame)
-    {
-        LastRioSoundEffect = null;
-    }
-
-    /// <summary>Queues this frame's published sound effects through the shared enemy audio queue, in the retail queue limits.</summary>
-    internal void QueueLegacySounds(EnemyAudioQueue audio)
-    {
-        audio.QueueEnemySoundIfAny(LastRioSoundEffect, maximumQueued: 6);
-    }
+    internal static void AdvanceRioTypedAnimation(RoomEnemyPlace place, RioEnemyState rioEnemyState) =>
+        EnemyAnimationPlayback.Advance(place, rioEnemyState, RioAnimations.Segments,
+            static (RioEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback,
+            (state, cue) =>
+            {
+                ApplyRioCue(state, cue);
+                return null;
+            });
 }

@@ -1,6 +1,6 @@
-﻿using SuperMetroid.Core.Audio;
+using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Audio;
 
 namespace SuperMetroid.AssetExtraction.Audio.Synthesis;
 
@@ -8,16 +8,14 @@ namespace SuperMetroid.AssetExtraction.Audio.Synthesis;
 internal sealed class SpcDefinitionUploads
 {
     /// <summary>Owned 64-KiB APU RAM shared by the driver views and DSP sample decoder.</summary>
-    [SpcMemoryAccess]
-    private readonly byte[] ram;
+    private readonly SpcRam ram;
     /// <summary>The SPC driver's music sequencer: track commands, effects, notes and the pan, sweep, vibrato and tremolo it ticks.</summary>
     private readonly SpcMusicSequencer _music;
     /// <summary>What music and sound effects share on the DSP: instruments, pitch and volume writes, the key-on, key-off, noise and echo flags, and memory reads.</summary>
     private readonly SpcVoices _voices;
 
     /// <summary>Builds the component from the collaborators it uses.</summary>
-    [SpcMemoryBoundary("implementation: shares the APU RAM the player owns")]
-    internal SpcDefinitionUploads(byte[] ram, SpcMusicSequencer music, SpcVoices voices)
+    internal SpcDefinitionUploads(SpcRam ram, SpcMusicSequencer music, SpcVoices voices)
     {
         this.ram = ram;
         _music = music;
@@ -25,29 +23,26 @@ internal sealed class SpcDefinitionUploads
     }
 
     /// <summary>Stores an instrument record at <paramref name="address"/> in the native byte order.</summary>
-    [SpcMemoryBoundary("driver-memory view: instrument records")]
-    internal void WriteInstrument(int address, SpcInstrumentRecord record)
+    private void WriteInstrument(int address, SpcInstrumentRecord record)
     {
-        ushort pitchBase = checked((ushort)record.PitchBase);
+        int pitchBase = checked((ushort)record.PitchBase);
         ram[address] = checked((byte)record.SourceOrNoiseRate);
         ram[address + 1] = checked((byte)record.Adsr1);
         ram[address + 2] = checked((byte)record.Adsr2);
         ram[address + 3] = checked((byte)record.Gain);
-        ram[address + 4] = SnesLittleEndian.HighByte(pitchBase);
-        ram[address + 5] = SnesLittleEndian.LowByte(pitchBase);
+        ram[address + 4] = LittleEndianBytes.HighByte(pitchBase);
+        ram[address + 5] = LittleEndianBytes.LowByte(pitchBase);
     }
 
     /// <summary>Copies <paramref name="bytes"/> to APU RAM at <paramref name="address"/>, wrapping at 16 bits.</summary>
-    [SpcMemoryBoundary("codec: upload and compiled-definition bytes")]
     private void WriteBytes(int address, ReadOnlySpan<byte> bytes)
     {
         for (int index = 0; index < bytes.Length; index++)
             ram[unchecked((ushort)(address + index))] = bytes[index];
     }
 
-    /// <summary>Stores one compiled-definition byte at <paramref name="address"/>.</summary>
-    [SpcMemoryBoundary("codec: compiled-definition bytes")]
-    private void WriteByte(int address, byte value) => ram[address] = value;
+    /// <summary>Stores one compiled-definition byte at <paramref name="address"/>; a value outside a byte is a codec defect.</summary>
+    private void WriteByte(int address, int value) => ram[address] = checked((byte)value);
 
     /// <summary>
     /// Installs the manifest-owned source/noise selector, ADSR, gain, and pitch-base words
@@ -75,7 +70,7 @@ internal sealed class SpcDefinitionUploads
                     $"Instrument bank index {index} contains identity {instrument.Instrument}.");
             }
             if (instrument.UsesNoise !=
-                ((instrument.SourceOrNoiseRate & SpcDriverDefinitions.Instruments.NoiseMarker) != 0))
+                (SpcDriverBytes.UsesNoise(instrument.SourceOrNoiseRate)))
             {
                 throw new InvalidDataException(
                     $"Instrument {index} has inconsistent usesNoise and sourceOrNoiseRate fields.");
@@ -89,70 +84,55 @@ internal sealed class SpcDefinitionUploads
     }
 
     /// <summary>
-    /// Recompiles decoded authored SFX programs into their fixed resident slots. Program
+    /// Writes the catalog's encoded SFX programs into their fixed resident slots. Program
     /// routing and voice allocation remain compiled mechanics and must still match the
     /// uploaded driver's pointer tables exactly.
     /// </summary>
-    public void ApplySoundEffectDefinitions(
-        IReadOnlyList<AudioSoundProgramMetadata> programs,
-        IReadOnlyList<AudioSoundLibraryMetadata> libraries)
+    /// <param name="image">The programs' bytes and routes, encoded once when the catalog loaded.</param>
+    public void ApplySoundEffectDefinitions(SpcSoundEffectImage image)
     {
-        Ensure.NotNull(programs);
-        Ensure.NotNull(libraries);
-        Dictionary<string, AudioSoundProgramMetadata> byId = new(StringComparer.Ordinal);
-        foreach (AudioSoundProgramMetadata program in programs)
-        {
-            if (!byId.TryAdd(program.Id, program))
-                throw new InvalidDataException($"Decoded SFX programs repeat stable ID '{program.Id}'.");
-            byte[] encoded = SpcSoundEffectProgramCodec.Encode(program);
-            WriteBytes(program.Address, encoded);
-        }
+        Ensure.NotNull(image);
+        foreach (SpcSoundEffectImage.EncodedProgram program in image.Programs)
+            WriteBytes(program.Program.Address, program.Bytes.Span);
 
-        foreach (AudioSoundLibraryMetadata library in libraries)
+        foreach (SpcSoundEffectImage.Route route in image.Routes)
         {
-            foreach (AudioSoundEffectMetadata effect in library.Effects)
+            int uploadedPointer = _voices.ReadPointerEntry(route.Effect.StreamPointer, route.Channel);
+            if (uploadedPointer != route.Program.Address)
             {
-                for (int channel = 0; channel < effect.ChannelPrograms.Count; channel++)
-                {
-                    if (!byId.TryGetValue(effect.ChannelPrograms[channel], out AudioSoundProgramMetadata? program))
-                    {
-                        throw new InvalidDataException(
-                            $"SFX effect '{effect.Id}' references unknown program " +
-                            $"'{effect.ChannelPrograms[channel]}'.");
-                    }
-                    ushort uploadedPointer = _voices.ReadPointerEntry(effect.StreamPointer, channel);
-                    if (uploadedPointer != program.Address)
-                    {
-                        throw new InvalidDataException(
-                            $"SFX effect '{effect.Id}' channel {channel} routes to uploaded " +
-                            $"${uploadedPointer:X4}, not decoded program '{program.Id}' at ${program.Address:X4}.");
-                    }
-                }
+                throw new InvalidDataException(
+                    $"SFX effect '{route.Effect.Id}' channel {route.Channel} routes to uploaded " +
+                    $"${uploadedPointer:X4}, not decoded program '{route.Program.Id}' at ${route.Program.Address:X4}.");
             }
         }
     }
 
     /// <summary>
-    /// Recompiles decoded track flow, phrase routing, and channel programs into their fixed
+    /// Writes a bank's compiled track flow, phrase routing, and channel programs into their fixed
     /// authored slots. The driver interpreter and lookup tables remain ordinary managed code.
     /// </summary>
-    public void ApplyMusicDefinitions(AudioBankMetadata bank)
+    /// <param name="bank">The bank's decoded definitions, whose track routing must match the upload.</param>
+    /// <param name="dataSet">The music data set the bank uploads, which numbers its songs; none for the driver's own upload.</param>
+    /// <param name="compiled">The bank's compiled bytes by APU RAM address, compiled once when the catalog loaded.</param>
+    public void ApplyMusicDefinitions(AudioBankMetadata bank, MusicDataSet? dataSet, IReadOnlyDictionary<int, byte> compiled)
     {
         Ensure.NotNull(bank);
-        for (int track = 0; track < bank.MusicTracks.Count; track++)
+        Ensure.NotNull(compiled);
+        foreach (AudioMusicTrackMetadata definition in bank.MusicTracks)
         {
-            int pointerAddress = SpcDriverDefinitions.Ram.DefaultMusicPointer + track * 2;
-            ushort uploadedPointer = _voices.ReadWord(pointerAddress);
-            AudioMusicTrackMetadata definition = bank.MusicTracks[track];
-            if (uploadedPointer != definition.Address || bank.TrackPointers[track] != definition.Address)
+            int slot = MusicTrackNumbers.Number(dataSet, definition.Song);
+            int pointerAddress = SpcDriverDefinitions.Ram.DefaultMusicPointer + slot * 2;
+            int uploadedPointer = _voices.ReadWord(pointerAddress);
+            // The catalog checked, when it loaded, that the bank's own track table routes each track to its address.
+            if (uploadedPointer != definition.Address)
             {
                 throw new InvalidDataException(
-                    $"Music track '{definition.Id}' routes to uploaded ${uploadedPointer:X4}, " +
+                    $"Music track '{definition.Song}' routes to uploaded ${uploadedPointer:X4}, " +
                     $"not decoded address ${definition.Address:X4}.");
             }
         }
-        foreach ((int address, byte value) in SpcMusicDefinitionCodec.CompileBank(bank))
-            WriteByte(address, value);
+        foreach (KeyValuePair<int, byte> write in compiled)
+            WriteByte(write.Key, write.Value);
     }
 
     /// <summary>
@@ -170,13 +150,13 @@ internal sealed class SpcDefinitionUploads
         {
             if (offset > stream.Length - 2)
                 throw new InvalidDataException("SPC upload stream ended before its record length.");
-            ushort length = unchecked(SnesLittleEndian.Word(stream[offset], stream[offset + 1]));
+            int length = unchecked(LittleEndianBytes.Word(stream[offset], stream[offset + 1]));
             offset += 2;
             if (length == 0)
                 break;
             if (offset > stream.Length - 2)
                 throw new InvalidDataException("SPC upload stream ended before its destination word.");
-            ushort target = unchecked(SnesLittleEndian.Word(stream[offset], stream[offset + 1]));
+            int target = unchecked(LittleEndianBytes.Word(stream[offset], stream[offset + 1]));
             offset += 2;
             if (length > stream.Length - offset)
                 throw new InvalidDataException(
@@ -187,7 +167,7 @@ internal sealed class SpcDefinitionUploads
 
         _music.musicPortToSnes = 0;
         // The music latch reads empty after an upload; the port model resets the sound-effect latches.
-        _music.musicInputLatch = (byte)MusicPortCommand.None;
+        _music.musicInputLatch = MusicPortCommands.Encode(MusicPortCommand.None);
         _music.musicTopLevelPointer = _voices.ReadWord(SpcDriverDefinitions.Ram.DefaultMusicPointer);
         _music.counter = SpcDriverDefinitions.Music.TrackStartupTicks;
         _voices.keyOff = _voices.keyOff | unchecked((byte)~_voices.channelOnMask);

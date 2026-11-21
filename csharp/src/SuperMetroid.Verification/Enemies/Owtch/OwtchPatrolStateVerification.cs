@@ -1,6 +1,8 @@
+using SuperMetroid.Core;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Owtch;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies.Owtch;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -12,71 +14,66 @@ internal static class OwtchPatrolStateVerification
     /// Runs the production main AI. A rightward speed of one and a half pixels carries its fraction into the whole
     /// pixel, and a leftward speed of minus one and a half pixels wraps its whole word, exactly as the cartridge's paired
     /// additions do. Sinking counts the depth up to sixteen and then goes underground. Rising from depth one reaches
-    /// zero and walks again, while an Owtch that starts rising unburied wraps its depth to 65535 and keeps rising.
+    /// zero and walks again.
     /// </summary>
     internal static void VerifyOwtchPatrolState()
     {
-        var frame = new ClockedEnemyAiFrame(
-            new RoomEnemyFrame { Camera = Position16<RoomPixels>.Zero, TimeIsFrozen = false },
-            new FrameCounters(0));
+        _ = new ClockedEnemyAiFrame(
+            RoomEnemyFrameFixtures.Standalone(RoomEnemyFrameFixtures.OpenRoom(new(64, 64)), 0) with { Camera = Position16<RoomPixels>.Zero, TimeIsFrozen = false },
+            new FrameCounters(SuperMetroid.Core.Compatibility.ShortFrameCount.Zero));
+        (RoomEnemySystem enemies, RoomEnemyPlace place, _) = NewOwtch(OwtchBehaviorState.MovingRight);
+        // The Owtch walks at its placement's speed (#2439).
+        place.SetSpawnSettings(place.HeldOccupant().SpawnSettings<OwtchSpawnSettings>() with { Speed = SignedSixteenSixteen.FromParts(1, 32768) });
+        place.Position = FixedPosition<RoomPixels>.FromWhole(new(100, 64)).WithFractionX(49152);
+        enemies.OwtchBehavior.RunOwtchMainAi(place.HeldOccupant().SpawnSettings<OwtchSpawnSettings>(), place, place.RequireSpeciesState<OwtchEnemyState>());
+        AssertEqual((ushort)102, place.Position.X.Whole, "Owtch rightward speed carries its fraction into the whole pixel");
+        AssertEqual((ushort)16384, place.Position.X.Fraction, "Owtch rightward fraction after the carry");
 
-        (RoomEnemySystem enemies, RoomEnemySlot slot, OwtchEnemyState state) = NewOwtch(OwtchBehaviorState.MovingRight);
-        state.RightVelocity = SnesSignedSixteenSixteen.FromParts(1, 32768);
-        slot.Position = FixedPosition<RoomPixels>.FromWhole(new(100, 64)).WithFractionX(49152);
-        enemies.OwtchBehavior.RunOwtchMainAi(slot, frame);
-        AssertEqual((ushort)102, slot.Position.X.Whole, "Owtch rightward speed carries its fraction into the whole pixel");
-        AssertEqual((ushort)16384, slot.Position.X.Fraction, "Owtch rightward fraction after the carry");
-
-        (enemies, slot, state) = NewOwtch(OwtchBehaviorState.MovingLeft);
-        state.LeftVelocity = SnesSignedSixteenSixteen.FromParts(-2, 32768);
-        slot.Position = FixedPosition<RoomPixels>.FromWhole(new(100, 64)).WithFractionX(16384);
-        enemies.OwtchBehavior.RunOwtchMainAi(slot, frame);
-        AssertEqual((ushort)98, slot.Position.X.Whole, "Owtch leftward speed wraps its whole word");
-        AssertEqual((ushort)49152, slot.Position.X.Fraction, "Owtch leftward fraction without a carry");
-
+        (enemies, place, _) = NewOwtch(OwtchBehaviorState.MovingLeft);
+        place.SetSpawnSettings(place.HeldOccupant().SpawnSettings<OwtchSpawnSettings>() with { Speed = SignedSixteenSixteen.FromParts(1, 32768) });
+        place.Position = FixedPosition<RoomPixels>.FromWhole(new(100, 64)).WithFractionX(16384);
+        enemies.OwtchBehavior.RunOwtchMainAi(place.HeldOccupant().SpawnSettings<OwtchSpawnSettings>(), place, place.RequireSpeciesState<OwtchEnemyState>());
+        AssertEqual((ushort)98, place.Position.X.Whole, "Owtch leftward speed wraps its whole word");
+        AssertEqual((ushort)49152, place.Position.X.Fraction, "Owtch leftward fraction without a carry");
+        OwtchEnemyState state;
         foreach ((int depth, int expectedDepth, OwtchBehaviorState expectedBehavior) in new VerifyOwtchPatrolStateCase[]
-                 {
+                         {
                      new VerifyOwtchPatrolStateCase(14, 15, OwtchBehaviorState.Sinking),
                      new VerifyOwtchPatrolStateCase(15, 16, OwtchBehaviorState.Underground),
-                 })
+                         })
         {
-            (enemies, slot, state) = NewOwtch(OwtchBehaviorState.Sinking);
-            state.BurialDepth = depth;
-            enemies.OwtchBehavior.RunOwtchMainAi(slot, frame);
-            AssertEqual(expectedDepth, state.BurialDepth, $"Owtch sinking from {depth}");
+            (enemies, place, state) = NewOwtch(OwtchBehaviorState.Sinking);
+            state.Sink = UpdateCountdownAccess.AtAge(OwtchMovementDefinitions.MaximumBurialDepth, depth);
+            enemies.OwtchBehavior.RunOwtchMainAi(place.HeldOccupant().SpawnSettings<OwtchSpawnSettings>(), place, place.RequireSpeciesState<OwtchEnemyState>());
+            AssertEqual(expectedDepth, state.Sink.Age, $"Owtch sinking from {depth}");
             AssertEqual(expectedBehavior, state.Behavior, $"Owtch sinking from {depth}: behavior");
         }
 
-        (enemies, slot, state) = NewOwtch(OwtchBehaviorState.Rising);
-        state.BurialDepth = 1;
-        enemies.OwtchBehavior.RunOwtchMainAi(slot, frame);
-        AssertEqual(0, state.BurialDepth, "Owtch rising from depth one surfaces");
+        // An Owtch rises only out of a burial (#2474): one placed buried whose wait has run out rises.
+        (enemies, place, state) = NewOwtch(OwtchBehaviorState.Underground);
+        state.Behavior = OwtchBehaviorState.Rising;
+        state.Rise = UpdateCountdown.Lasting(1);
+        enemies.OwtchBehavior.RunOwtchMainAi(place.HeldOccupant().SpawnSettings<OwtchSpawnSettings>(), place, place.RequireSpeciesState<OwtchEnemyState>());
+        AssertTrue(state.Rise.IsOver, "Owtch rising from depth one surfaces");
         AssertTrue(state.Behavior is OwtchBehaviorState.MovingLeft or OwtchBehaviorState.MovingRight, "Owtch walks again once surfaced");
 
-        (enemies, slot, state) = NewOwtch(OwtchBehaviorState.Rising);
-        AssertEqual(0, state.BurialDepth, "Owtch spawned rising starts unburied");
-        enemies.OwtchBehavior.RunOwtchMainAi(slot, frame);
-        AssertEqual(ushort.MaxValue, state.BurialDepth, "Owtch rising from depth zero wraps its depth");
-        AssertEqual(OwtchBehaviorState.Rising, state.Behavior, "Owtch keeps rising after the wrap");
-        AssertEqual((ushort)63, slot.Position.Y.Whole, "Owtch rose one pixel");
-
-        Console.WriteLine("  Owtch patrol state: speeds carry and wrap, sinking stops at sixteen and rising wraps from zero.");
+        Console.WriteLine("  Owtch patrol state: speeds carry and wrap, sinking stops at sixteen and rising surfaces at zero.");
     }
 
     /// <summary>An initialized Owtch at room position (100, 64) in <paramref name="behavior"/>, with the first travel distance and speed.</summary>
     private static NewOwtchResult NewOwtch(OwtchBehaviorState behavior)
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
         // A walk rolls the sink chance each update; a high roll keeps the Owtch walking.
         enemies.VerificationServices().NextRandom = () => 0x80;
         enemies.VerificationServices().ReadRandom = () => 0x80;
-        RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-        slot.Bind(EnemyDefinitionId.Owtch, slot.Definition);
-        slot.SetSpawnParameter1((ushort)behavior);
-        slot.SetSpawnParameter2(0);
-        slot.Position = FixedPosition<RoomPixels>.FromWhole(new(100, 64));
-        OwtchBehavior.InitializeOwtch(slot);
-        return new NewOwtchResult(enemies, slot, slot.RequireSpeciesState<OwtchEnemyState>());
+        RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+        place.Bind(EnemyDefinitionId.Owtch, place.KeptDefinition);
+        place.SetSpawnParameter1(EnemyDefinitionId.Owtch, OwtchNativeWords.Behaviors.Word(behavior));
+        place.SetSpawnParameter2(EnemyDefinitionId.Owtch, 0);
+        place.Position = FixedPosition<RoomPixels>.FromWhole(new(100, 64));
+        OwtchBehavior.InitializeOwtch(place.HeldOccupant().SpawnSettings<OwtchSpawnSettings>(), place);
+        return new NewOwtchResult(enemies, place, place.RequireSpeciesState<OwtchEnemyState>());
     }
 
     /// <summary>Runs the Owtch patrol-state check.</summary>

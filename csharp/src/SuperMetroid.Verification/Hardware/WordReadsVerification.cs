@@ -2,6 +2,8 @@ using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.AssetExtraction.Artwork;
 
 namespace SuperMetroid.Verification.Hardware;
 
@@ -46,7 +48,7 @@ internal static class WordReadsVerification
         AssertEqual((ushort)0x5678, bytes.ReadCartridgeWord(0x8f8000), "cartridge word: low byte first");
         AssertSequenceEqual(CartridgeWordReads, bytes.Reads, "cartridge word: low then high, once each");
 
-        AssertEqual((ushort)0xbeef, SnesLittleEndian.Word(0xef, 0xbe), "named composition: low then high");
+        AssertEqual((ushort)0xbeef, LittleEndianBytes.Word(0xef, 0xbe), "named composition: low then high");
     }
 
     /// <summary>Distinguishes linear cross-bank reads from fixed-bank wrapping at $FFFF.</summary>
@@ -86,23 +88,22 @@ internal static class WordReadsVerification
     }
 
     /// <summary>Checks BG screen-block geometry, planar pixel decoding, and VRAM word wrapping.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks the PPU tilemap, character and VRAM word formats")]
     private static void VerifyBackgroundFormatModel()
     {
         // BGSC screen blocks run top-left, top-right, bottom-left, bottom-right, $400 words each.
-        var wide = new BgTilemapGeometry(new Extent16<TilemapCells>(64, 32));
-        var tall = new BgTilemapGeometry(new Extent16<TilemapCells>(32, 64));
-        var four = new BgTilemapGeometry(new Extent16<TilemapCells>(64, 64));
-        AssertEqual(0x5000 + 0x0400 + 3 * 32 + 1, wide.EntryWordAddress(0x5000, new Position16<TilemapCells>(33, 3)), "64x32: right screen");
-        AssertEqual(0x5000 + 0x0400 + 2 * 32 + 5, tall.EntryWordAddress(0x5000, new Position16<TilemapCells>(5, 34)), "32x64: lower screen");
-        AssertEqual(0x4000 + 3 * 0x0400 + 31 * 32 + 31, four.EntryWordAddress(0x4000, new Position16<TilemapCells>(63, 63)), "64x64: bottom-right");
-        AssertEqual(0x0000 + 2, wide.EntryWordAddress(0x7ffe, new Position16<TilemapCells>(4, 0)), "entry addresses wrap on the 15-bit VRAM bus");
+        var wide = new BgTilemapGeometry(new Extent16<CharacterCells>(64, 32));
+        var tall = new BgTilemapGeometry(new Extent16<CharacterCells>(32, 64));
+        var four = new BgTilemapGeometry(new Extent16<CharacterCells>(64, 64));
+        AssertEqual(0x5000 + 0x0400 + 3 * 32 + 1, wide.EntryWordAddress(0x5000, new Position16<CharacterCells>(33, 3)), "64x32: right screen");
+        AssertEqual(0x5000 + 0x0400 + 2 * 32 + 5, tall.EntryWordAddress(0x5000, new Position16<CharacterCells>(5, 34)), "32x64: lower screen");
+        AssertEqual(0x4000 + 3 * 0x0400 + 31 * 32 + 31, four.EntryWordAddress(0x4000, new Position16<CharacterCells>(63, 63)), "64x64: bottom-right");
+        AssertEqual(0x0000 + 2, wide.EntryWordAddress(0x7ffe, new Position16<CharacterCells>(4, 0)), "entry addresses wrap on the 15-bit VRAM bus");
         AssertEqual(5, wide.WrapX(512 + 5), "64-wide map wraps at 512 pixels");
         AssertEqual(255, wide.WrapY(-1), "32-tall map wraps below zero to its last line");
-        AssertThrows<ArgumentOutOfRangeException>(() => new BgTilemapGeometry(new Extent16<TilemapCells>(48, 32)), "tilemaps are one or two screens");
+        AssertThrows<ArgumentOutOfRangeException>(() => new BgTilemapGeometry(new Extent16<CharacterCells>(48, 32)), "tilemaps are one or two screens");
 
         // One 4-bpp character row with each plane drawing a different column: pixel n's color is 2^plane.
-        var vram = new byte[SnesPpuLayout.VramWordCount * SnesVramAddressing.BytesPerWord];
+        var vram = new byte[SnesVram.WordCount * SnesVramAddressingConstants.BytesPerWord];
         BgCharacterFormat four4 = BgCharacterFormat.FourBitsPerPixel;
         int row = four4.RowByteOffset(characterBaseWord: 0x1000, character: 2, row: 3);
         AssertEqual((0x1000 + 2 * 16) * 2 + 3 * 2, row, "4-bpp row offset: 16 words per character, one word per row");
@@ -112,10 +113,10 @@ internal static class WordReadsVerification
         vram[row + 17] = 0b0001_0001;
         AssertSequenceEqual(FourBppRowColorIndices,
             Enumerable.Range(0, 8).Select(column => four4.ColorIndexAt(vram, row, column)).ToArray(), "4-bpp planes 0-3 weight 1, 2, 4, 8");
-        AssertEqual(7, BgCharacterGrid.SourcePixel(0, flipped: true), "flip mirrors within the character");
+        AssertEqual(7, BgCharacterGridConstants.SourcePixel(0, flipped: true), "flip mirrors within the character");
         AssertEqual(3 * 16 + 9, four4.CgramColor(3, 9), "4-bpp palettes hold sixteen colors");
 
-        BgCharacterFormat two = BgCharacterFormat.TwoBitsPerPixel;
+        BgCharacterFormat two = BgCharacterFormatConstants.TwoBitsPerPixel;
         int twoRow = two.RowByteOffset(characterBaseWord: 0x4000, character: 1, row: 0);
         AssertEqual((0x4000 + 8) * 2, twoRow, "2-bpp row offset: 8 words per character");
         vram[twoRow] = 0b1100_0000;
@@ -136,7 +137,6 @@ internal static class WordReadsVerification
     }
 
     /// <summary>A byte store that records every read and fails at unmapped addresses.</summary>
-    [CpuBusBoundary("exact bus test: recording byte source for the canonical word reads' order, boundary and failure contract")]
     internal sealed class RecordingByteSource(Dictionary<int, byte> bytes) : ISnesMutableMemory, IImportCartridgeSource
     {
         /// <summary>Every CPU address requested, in the order the word helper read it.</summary>

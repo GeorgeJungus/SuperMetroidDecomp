@@ -1,17 +1,17 @@
 namespace SuperMetroid.Core.Bosses.Kraid;
 
-/// <summary>Cartridge movement data used by Kraid's belly-platform firing routine.</summary>
+/// <summary>Movement data used by Kraid's belly-platform firing.</summary>
 internal static class KraidPlatformMovement
 {
     /// <summary>
-    /// Negative 16.16 displacement from KraidLint_XSubSpeed / KraidLint_XSpeed
-    /// at $A7:A926/A928, subtracted by $A7:B89B and the riding branch at $A7:B8EB.
+    /// The lint's horizontal displacement each firing update, three and a half pixels leftward, which also carries Samus
+    /// while she rides it.
     /// </summary>
-    public const int FiringDisplacement = -229376;
+    public static SignedSixteenSixteen FiringDisplacement { get; } = SignedSixteenSixteen.FromPixelFraction(-7, 2);
 
     /// <summary>
-    /// Minimum whole-pixel extra Samus X displacement at $A7:B8FB-B903. Native
-    /// clamps the whole word to -16 without changing the fractional word.
+    /// Minimum whole-pixel extra Samus X displacement. The game
+    /// clamps the whole pixels to -16 without changing the fraction of a pixel.
     /// </summary>
     public const int MinimumCarryWholePixels = -16;
 }

@@ -1,26 +1,15 @@
 namespace SuperMetroid.Core.Bosses.Kraid;
 
-/// <summary>Compiled staircase used by Kraid's private body/projectile collision path.</summary>
+/// <summary>The staircase outline of Kraid's body that his body and projectile collision test against.</summary>
 public static class KraidBodyContour
 {
-    /// <summary>$A7:B161, first bottom boundary of HitboxDefinitionTable_KraidBody.</summary>
-    private const short FirstBottomBoundary = 1023;
-
     /// <summary>
-    /// $A7:B163/B165, HitboxDefinitionTable_KraidBody: each left edge is paired
-    /// with the next record's top boundary. The final signed minimum terminates
-    /// the contour for every signed relative Y coordinate.
+    /// The left edge of Kraid's body at <paramref name="relativeY"/>: each ledge of the staircase holds its edge from
+    /// its top down to the next ledge, and everything at or below his origin takes the lowest ledge's edge.
     /// </summary>
-    /// <remarks>
-    /// Independently reviewed for #1165 against the complete native table and both
-    /// CMP/BPL comparisons at $A7:B24B/B250. The first bottom comparison wraps to
-    /// nonnegative for Y=-32768..-31746, selecting -48 before the ordinary staircase.
-    /// Remaining inputs select the first inclusive top boundary. Preserve this
-    /// wrapped-sign test, rather than replacing it with ordered signed comparison.
-    /// </remarks>
-    public static short LeftEdge(short relativeY) => relativeY switch
+    /// <param name="relativeY">The vertical distance from Kraid's body to the probe, in pixels; negative is above him.</param>
+    public static int LeftEdge(int relativeY) => relativeY switch
     {
-        <= short.MinValue + FirstBottomBoundary - 1 => -48,
         >= 0 => -48,
         >= -32 => -32,
         >= -48 => -24,

@@ -1,6 +1,8 @@
-﻿namespace SuperMetroid.Core.Enemies.SpacePirates;
+﻿using SuperMetroid.Core.Assets;
 
-/// <summary>One cue of the ninja Space Pirates' programs, with the operands its native instruction carries.</summary>
+namespace SuperMetroid.Core.Enemies.SpacePirates;
+
+/// <summary>One cue of the ninja Space Pirates' animations: what it does, with the values it acts on.</summary>
 internal abstract record NinjaSpacePirateCue
 {
     /// <summary>Closes the hierarchy to the cues declared here.</summary>
@@ -8,25 +10,36 @@ internal abstract record NinjaSpacePirateCue
     {
     }
 
-    /// <summary>Plays the operand's library-two sound (<c>Instruction_PirateNinja_QueueSoundInY_Lib2_Max6</c>, $B2:F546).</summary>
-    /// <param name="Sound">For a sound cue: the library-two sound it plays.</param>
-    internal sealed record PlaySound(SoundEffectId? Sound) : NinjaSpacePirateCue;
+    /// <summary>Plays the cue's enemy-library sound.</summary>
+    /// <param name="Sound">The enemy-library sound it plays.</param>
+    internal sealed record PlaySound(SoundEffectId Sound) : NinjaSpacePirateCue;
 
-    /// <summary>Sets the function main AI runs next (<c>Instruction_PirateWall_FunctionInY</c>, $B2:EF83).</summary>
-    /// <param name="Function">The cue's Function operand.</param>
-    internal sealed record SetFunction(NinjaSpacePirateFunction Function) : NinjaSpacePirateCue;
+    /// <summary>Sets the look the Pirate draws in.</summary>
+    /// <param name="Shading">The shading the Pirate is drawn in from then on (#1512).</param>
+    internal sealed record SetShading(PictureShading Shading) : NinjaSpacePirateCue;
 
-    /// <summary>Sets the palette index to the operand (<c>Instruction_PirateNinja_PaletteIndexInY</c>, $B2:F536).</summary>
-    /// <param name="Palette">For a palette cue: the sprite palette the Pirate is drawn with from then on.</param>
-    internal sealed record SetPalette(SnesObjAttributeWord? Palette) : NinjaSpacePirateCue;
-
-    /// <summary>Throws a claw in the operand's direction from the given offset (<c>Instruction_PirateNinja_SpawnClawProjWithThrowDirSpawnOffset</c>, $B2:F564).</summary>
+    /// <summary>Throws a claw in the cue's direction from the given offset.</summary>
     /// <param name="Throw">For a claw cue: the way the claw flies.</param>
-    /// <param name="Offset">The cue's signed pixel offset.</param>
-    /// <param name="OffsetY">The cue's second, vertical signed pixel offset.</param>
-    internal sealed record ThrowClaw(HorizontalDirection Throw, short Offset, short OffsetY) : NinjaSpacePirateCue;
+    /// <param name="Offset">The cue's signed pixel offset, horizontal and vertical.</param>
+    internal sealed record ThrowClaw(HorizontalDirection Throw, Offset16<RoomPixels> Offset) : NinjaSpacePirateCue;
 
-    /// <summary>A cue that carries no operand.</summary>
+    /// <summary>
+    /// Begins the move the Pirate's main AI then runs, from the next update, as the animation runs on (#2151): a stand
+    /// while the animation poses it, the wait at its post, the stance that chooses an attack, a spin jump, a divekick's
+    /// steps or the walk back to its post.
+    /// </summary>
+    /// <param name="Action">The action main AI then runs.</param>
+    internal sealed record Begin(NinjaSpacePirateAction Action) : NinjaSpacePirateCue;
+
+    /// <summary>
+    /// Begins the spin jump, divekick step or walk back to its post the Pirate's main AI then runs the cue's way, from the
+    /// next update, as the animation runs on (#2165).
+    /// </summary>
+    /// <param name="Action">The action main AI then runs.</param>
+    /// <param name="Heading">The way the action goes.</param>
+    internal sealed record BeginHeading(NinjaSpacePirateAction Action, HorizontalDirection Heading) : NinjaSpacePirateCue;
+
+    /// <summary>A cue that signals what it does and carries nothing else.</summary>
     /// <param name="Kind">What the cue does.</param>
-    internal sealed record Command(NinjaSpacePirateCueKind Kind) : NinjaSpacePirateCue;
+    internal sealed record Signal(NinjaSpacePirateCueKind Kind) : NinjaSpacePirateCue;
 }

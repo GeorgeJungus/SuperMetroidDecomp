@@ -2,28 +2,18 @@ namespace SuperMetroid.Core.Audio;
 
 /// <summary>
 /// One sound library's clip playback (#1305): the sound it plays, from which frame, whether it
-/// still holds the library (before its logical end), the library's priority and low-health mode,
-/// and which layers an upload has silenced until their next key-on.
+/// still holds the library (before its logical end), and the library's priority and low-health mode.
 /// </summary>
 internal sealed class ClipLibraryState
 {
-    /// <summary>The playing sound, or null.</summary>
-    internal SoundEffectClipEntry? Sound { get; private set; }
-
-    /// <summary>Absolute frame of the sound's frame zero (the accepting poll).</summary>
-    internal long Start { get; private set; }
-
-    /// <summary>Whether the sound still holds the library: it has not reached its logical end.</summary>
-    internal bool Active { get; private set; }
+    /// <summary>The sound the library plays and whether it still holds the library, or null while it plays none (#2560).</summary>
+    internal ClipLibraryPlayback? Playback { get; private set; }
 
     /// <summary>Whether the library holds a high-priority sound, which admits only requests exempt from priority; otherwise any request replaces the sound.</summary>
-    internal bool HighPriority { get; private set; }
+    private bool HighPriority { get; set; }
 
-    /// <summary>Whether library 3 is in low-health mode, which rejects every request except those exempt from it.</summary>
-    internal bool InLowHealthMode { get; private set; }
-
-    /// <summary>Per layer, the clip frame before which an upload has silenced it; zero when audible.</summary>
-    internal long[] SilencedUntil { get; private set; } = [];
+    /// <summary>Whether the room library is in low-health mode, which rejects every request except those exempt from it.</summary>
+    private bool InLowHealthMode { get; set; }
 
     /// <summary>Whether the library's priority or low-health mode turns away a request under <paramref name="policy"/>.</summary>
     internal bool Rejects(SoundEffectClipPolicy policy) =>
@@ -36,12 +26,9 @@ internal sealed class ClipLibraryState
     /// </summary>
     internal void Play(SoundEffectClipEntry sound, long now, SoundEffectClipPolicy policy)
     {
-        if (Sound is not null && Active)
+        if (Playback is HoldingClipPlayback)
             HighPriority = false;
-        Sound = sound;
-        Start = now;
-        Active = true;
-        SilencedUntil = new long[sound.Layers.Count];
+        Playback = new HoldingClipPlayback(sound, now);
         HighPriority = policy.Priority switch
         {
             SoundEffectPriorityEffect.Low => false,
@@ -58,26 +45,14 @@ internal sealed class ClipLibraryState
         };
     }
 
-    /// <summary>Ends the sound at a poll after its logical end, releasing the library and its priority.</summary>
+    /// <summary>Ends the sound at a request check after its logical end, releasing the library and its priority.</summary>
     internal void EndIfFinished(long now)
     {
-        if (Active && Sound?.ActiveFrames is long active && now - Start > active)
+        if (Playback is HoldingClipPlayback { Sound.Shape: OneShotSoundEffectClip { ActiveFrames: long active } } holding &&
+            now - holding.Start > active)
         {
-            Active = false;
+            Playback = new EndedClipPlayback(holding.Sound, holding.Start);
             HighPriority = false;
         }
-    }
-
-    /// <summary>Drops the sound, which an upload does once the sound has passed its logical end.</summary>
-    internal void Clear() => Sound = null;
-
-    /// <summary>
-    /// Continues the sound as <paramref name="continued"/> from the new bank context, each layer
-    /// silent until <paramref name="silencedUntil"/>, which an upload does while the sound still holds the library.
-    /// </summary>
-    internal void Continue(SoundEffectClipEntry continued, long[] silencedUntil)
-    {
-        Sound = continued;
-        SilencedUntil = silencedUntil;
     }
 }

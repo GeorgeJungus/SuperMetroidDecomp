@@ -1,106 +1,55 @@
 using static SuperMetroid.Verification.Harness.RepositoryInputsVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using System.Text.Json;
 using SuperMetroid.AssetExtraction;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Runtime;
-using static SuperMetroid.Verification.Frontend.FrontendRomFreeVerification;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core;
+using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.TestSupport.RepositoryInstallation;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Gameplay;
+using SuperMetroid.AssetExtraction.Video;
 namespace SuperMetroid.Verification.Runtime;
 
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.AssetExtraction.Assets;
+using SuperMetroid.AssetExtraction.Installation;
 
-/// <summary>Checks installed gameplay CGRAM base colors, room-entry sprite restoration, and palette edits.</summary>
+/// <summary>Checks installed gameplay CGRAM base colors and room-entry sprite restoration.</summary>
 internal static class GameplayBasePalettesVerification
 {
-    /// <summary>Compares cartridge colors and exercises ROM-free runtime construction and override validation.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
+    /// <summary>Compares cartridge colors and exercises ROM-free runtime construction.</summary>
     internal static void VerifyGameplayBasePalettes(string sourceRom)
     {
-        using var directoryScratch = new TestScratchDirectory("gameplay-base-palettes");
-        string directory = directoryScratch.Root;
-        string stock = Path.Combine(directory, "stock");
-        string overrides = Path.Combine(directory, "overrides");
+        // Only the import reads the base palette (#1544), from its import data (#1637); the check reads it where the import does.
+        string importData = CartridgeImportContent.ImportData(GameInstallationLayout.GameplayBasePaletteDirectoryName);
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(sourceRom);
-        try
-        {
-            GameplayBasePaletteFiles.Extract(bus, stock, SupportedCartridge.Sha256);
-            GameplayBasePaletteCatalog baseline = GameplayBasePaletteFiles.Load(stock, overrides);
-            for (int color = 0; color < SnesCgram.ColorCount; color++)
-                AssertEqual(ReadWord(bus, GameplayBasePaletteFormat.InitialSourceAddress + color * 2),
-                    baseline.Initial[color], $"installed starting CGRAM color {color}");
-            for (int color = 0; color < GameplayBasePaletteFormat.SpriteColorCount; color++)
-                AssertEqual(ReadWord(bus, GameplayBasePaletteFormat.CommonSpriteSourceAddress + color * 2),
-                    baseline.CommonSprites[color], $"installed shared OBJ color {color}");
+        GameplayBasePalette baseline = GameplayBasePaletteFiles.LoadForImport(importData);
+        AssertTrue(!Directory.Exists(Path.Combine(RepositoryInstallation.Installation.ContentDirectory, GameInstallationLayout.GameplayBasePaletteDirectoryName)),
+            "the installation holds no gameplay base palette");
+        // The starting image holds the background colours, which checks decode, then the sprite colours, in the cartridge's order.
+        RgbColor[] background = GameplayStartingColoursAccess.BackgroundColours(importData);
+        for (int color = 0; color < SnesCgram.ColorCount; color++)
+            AssertEqual(ReadWord(bus, GameplayBasePaletteSourceDefinitions.InitialPalette + color * 2),
+                color < background.Length ? background[color] : baseline.Starting.SpriteColours[color - background.Length],
+                $"installed starting colour {color}");
+        for (int color = 0; color < GameplayBasePaletteFormat.SpriteColorCount; color++)
+            AssertEqual(ReadWord(bus, GameplayBasePaletteSourceDefinitions.CommonSpritePalette + color * 2),
+                baseline.CommonSprites[color], $"installed shared OBJ color {color}");
 
-            var guarded = NewFrontendCartridgeReadGuard(
-                SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(sourceRom));
-            var runtime = SuperMetroid.Core.Runtime.SuperMetroidRuntime.Create(HostGameplayOverrides.None, initialPaletteArt: baseline);
-            AssertTrue(runtime.Cgram.Colors.SequenceEqual(baseline.Initial.ToArray()),
-                "runtime construction consumes installed starting colors without cartridge reads");
-            runtime.Cgram.SetColor(128, new Bgr555(0, 0, 0));
-            runtime.Cgram.SetColor(208, new Bgr555(0, 0, 0));
-            // Exercise the production room-load restore, not just the catalog helpers.
-            runtime.RoomLoader.LoadGameplaySpritePalettes();
-            for (int color = 0; color < GameplayBasePaletteFormat.SpriteColorCount; color++)
-            {
-                AssertEqual(baseline.CommonSprites[color], runtime.Cgram.Colors[128 + color],
-                    $"room-entry shared OBJ color {color}");
-                AssertEqual(baseline.Initial[208 + color], runtime.Cgram.Colors[208 + color],
-                    $"room-entry enemy-projectile OBJ color {color}");
-            }
+        // Runtime construction reads no cartridge and binds no base palette: only the import reads it (#1512).
+        _ = SuperMetroid.Core.Runtime.SuperMetroidRuntime.Create(GameplayAssists.None, InstalledFixtures.GameArtwork.Gameplay);
 
-            var document = JsonSerializer.Deserialize<GameplayBasePaletteDocument>(
-                File.ReadAllBytes(Path.Combine(stock, GameplayBasePaletteFormat.ArtworkFileName)),
-                GameplayBasePaletteFormat.JsonOptions) ?? throw new InvalidDataException(
-                    "Stock gameplay base palette document is null.");
-            document.Initial[1] = document.Initial[1] with { Red =
-                document.Initial[1].Red == 31 ? 30 : 31 };
-            document.CommonSprites[1] = document.CommonSprites[1] with { Blue =
-                document.CommonSprites[1].Blue == 31 ? 30 : 31 };
-            Directory.CreateDirectory(overrides);
-            string overridePath = Path.Combine(overrides, GameplayBasePaletteFormat.ArtworkFileName);
-            File.WriteAllBytes(overridePath, GameplayBasePaletteCatalog.Write(document));
-            GameplayBasePaletteCatalog edited = GameplayBasePaletteFiles.Load(stock, overrides);
-            var editedRuntime = SuperMetroid.Core.Runtime.SuperMetroidRuntime.Create(HostGameplayOverrides.None, initialPaletteArt: edited);
-            AssertEqual(edited.Initial[1], editedRuntime.Cgram.Colors[1],
-                "edited starting color reaches live CGRAM");
-            AssertTrue(editedRuntime.Cgram.Colors[1] != runtime.Cgram.Colors[1],
-                "edited starting color differs from stock");
-            editedRuntime.RoomLoader.LoadGameplaySpritePalettes();
-            AssertEqual(edited.CommonSprites[1], editedRuntime.Cgram.Colors[129],
-                "edited shared sprite color reaches room-entry CGRAM");
-
-            document.Initial[1] = document.Initial[1] with { Red = 32 };
-            File.WriteAllBytes(overridePath, JsonSerializer.SerializeToUtf8Bytes(document,
-                GameplayBasePaletteFormat.JsonOptions));
-            AssertThrows<InvalidDataException>(() => GameplayBasePaletteFiles.Load(stock, overrides),
-                "invalid RGB5 override fails loudly");
-            File.Delete(overridePath);
-            GameplayBasePaletteCatalog restored = GameplayBasePaletteFiles.Load(stock, overrides);
-            AssertTrue(restored.Initial.SequenceEqual(baseline.Initial) &&
-                restored.CommonSprites.SequenceEqual(baseline.CommonSprites),
-                "removing override restores stock palette");
-            Console.WriteLine("Gameplay base palettes: 256+16 cartridge colors, guarded runtime construction, room-entry restores, override and malformed data pass.");
-        }
-        finally
-        {
-            if (Directory.Exists(directory)) Directory.Delete(directory, recursive: true);
-        }
+        Console.WriteLine("Gameplay base palettes: 256+16 cartridge colors and guarded runtime construction pass.");
 
         static ushort ReadWord(ISnesAddressSpace addressSpace, int address) =>
-            SnesLittleEndian.Word(GameplayBasePalettesRomByte(addressSpace, address), GameplayBasePalettesRomByte(addressSpace, address + 1));
+            LittleEndianBytes.Word(GameplayBasePalettesRomByte(addressSpace, address), GameplayBasePalettesRomByte(addressSpace, address + 1));
     }
 
     /// <summary>Reads native palette bytes for the installed-color comparison.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for gameplay base palettes")]
     private static byte GameplayBasePalettesRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
 
-    /// <summary>Runs the gameplay base palette installation and override check.</summary>
+    /// <summary>Runs the gameplay base palette installation check.</summary>
     [VerificationCommand("--gameplay-base-palettes")]
     internal static int GameplayBasePalettesCommand()
     {

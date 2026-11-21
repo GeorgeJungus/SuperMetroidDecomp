@@ -1,4 +1,5 @@
-﻿using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
@@ -12,833 +13,828 @@ internal sealed class TorizoAttacks
 {
     /// <summary>Supplies the live room services, boss flag, random state, and artwork for both statue variants.</summary>
     private readonly EnemyRoomBinding _room;
-    /// <summary>Owns the eighteen-slot enemy projectile pool used by Torizo attacks.</summary>
+    /// <summary>Owns the room's enemy projectiles, which Torizo's attacks spawn.</summary>
     private readonly EnemyProjectileEngine _projectiles;
     /// <summary>Queues the statue-break sound with the enemy audio limits.</summary>
     private readonly EnemyAudioQueue _audio;
     /// <summary>Spawns the orb drops and the death scatter after the authored sequences.</summary>
     private readonly EnemyDeathsAndDrops _deathsAndDrops;
-    /// <summary>Drop requests published by the Chozo-orb projectile instruction.</summary>
-    internal readonly List<TorizoOrbDropRequest> TorizoOrbDropRequests = new();
-    /// <summary>Bomb and Golden Torizo's state lookups, facing, posture and the function word their branches test.</summary>
-    private readonly TorizoEncounterAccess _access;
 
     /// <summary>Builds the component from the collaborators it uses.</summary>
-    internal TorizoAttacks(EnemyRoomBinding room, EnemyProjectileEngine projectiles, EnemyAudioQueue audio, EnemyDeathsAndDrops deathsAndDrops, TorizoEncounterAccess access)
+    internal TorizoAttacks(EnemyRoomBinding room, EnemyProjectileEngine projectiles, EnemyAudioQueue audio, EnemyDeathsAndDrops deathsAndDrops)
     {
         _room = room;
         _projectiles = projectiles;
         _audio = audio;
         _deathsAndDrops = deathsAndDrops;
-        _access = access;
-    }
-
-    /// <summary>Golden Torizo's state while definition $EF7F owns slot zero.</summary>
-    public TorizoEnemyState? GoldenTorizo =>
-        _access.TorizoState is { IsGolden: true } ? _access.TorizoState : null;
-
-    /// <summary>Installs movement handlers and typed program cues for statue fragments, orbs, attacks, and reflected missiles.</summary>
-    internal void RegisterBombTorizoProjectiles(EnemyProjectileHandlerTable table)
-    {
-        table.RegisterPreInstruction(context =>
-        {
-            RunBombTorizoStatueBreakingPreInstruction(context.Projectile, context.Level);
-        }, EnemyProjectilePreInstruction.BombTorizoChozoBreaking_Falling);
-
-        table.RegisterPreInstruction(context =>
-        {
-            RunBombTorizoChozoOrbPreInstruction(context.Projectile, context.Level);
-        }, EnemyProjectilePreInstruction.BombTorizosChozoOrbs);
-
-        table.RegisterPreInstruction(context =>
-        {
-            RunGoldenTorizoChozoOrbPreInstruction(context.Projectile, context.Level);
-        }, EnemyProjectilePreInstruction.GoldenTorizosChozoOrbs);
-
-        table.RegisterPreInstruction(context =>
-        {
-            RunBombTorizoSonicBoomPreInstruction(context.Projectile, context.Level);
-        }, EnemyProjectilePreInstruction.TorizoSonicBoom);
-
-        table.RegisterPreInstruction(context =>
-        {
-            RunBombTorizoDroolPreInstruction(context.Projectile, context.Level);
-        }, EnemyProjectilePreInstruction.BombTorizoLowHealthDrool_Falling);
-
-        table.RegisterPreInstruction(context =>
-        {
-            RunGoldenTorizoEggPreInstruction(context.Projectile, context.Level);
-        }, EnemyProjectilePreInstruction.GoldenTorizoEgg_Bouncing);
-
-        table.RegisterPreInstruction(context =>
-        {
-            RunGoldenTorizoEggHorizontalCharge(context.Projectile, context.Level);
-        }, EnemyProjectilePreInstruction.GoldenTorizoEgg_Hatched);
-
-        table.RegisterPreInstruction(context =>
-        {
-            RunGoldenTorizoEggFall(context.Projectile, context.Level);
-        }, EnemyProjectilePreInstruction.GoldenTorizoEgg_HitWall);
-
-        table.RegisterPreInstruction(context =>
-        {
-            RunGoldenTorizoSuperMissilePreInstruction(context.Projectile);
-        }, EnemyProjectilePreInstruction.GoldenTorizoSuperMissile_Held);
-
-        table.RegisterPreInstruction(context =>
-        {
-            RunGoldenTorizoSuperMissileFlight(context.Projectile, context.Level);
-        }, EnemyProjectilePreInstruction.GoldenTorizoSuperMissile_Thrown);
-
-        table.RegisterPreInstruction(context =>
-        {
-            RunGoldenTorizoEyeBeamPreInstruction(context.Projectile, context.Level);
-        }, EnemyProjectilePreInstruction.GoldenTorizoEyeBeam);
-
-        table.RegisterBranchingCue<TorizoProjectileProgram, TorizoProjectileCue>((context, cue) => ApplyTorizoProjectileCue(context.Projectile, context.Samus, cue));
-        table.RegisterShotAnimation(RoomEnemyProjectileKind.BombTorizoChozoOrb, () => new TorizoProjectileAnimation(TorizoProjectileProgram.ChozoOrbShot));
-        table.RegisterShotAnimation(RoomEnemyProjectileKind.GoldenTorizoChozoOrb, () => new TorizoProjectileAnimation(TorizoProjectileProgram.ChozoOrbShot));
-        // The egg's definition names the Chozo orb's wall-impact list as its shot list.
-        table.RegisterShotAnimation(RoomEnemyProjectileKind.GoldenTorizoEgg, () => new TorizoProjectileAnimation(TorizoProjectileProgram.ChozoOrbWallImpact));
-        table.RegisterShotAnimation(RoomEnemyProjectileKind.GoldenTorizoSuperMissile, () => new TorizoProjectileAnimation(TorizoProjectileProgram.SuperMissileImpact));
     }
 
     /// <summary>
-    /// Carries out one cue of a Torizo projectile's program, returning the program a conditional cue continues at, or
-    /// null to run on.
+    /// Torizo's drool, swipes, explosions, sonic booms, eye beam, landing dust and statue fragments (#1760): their
+    /// spawners start their animations, and a shot one runs the shared delete animation.
     /// </summary>
-    internal TorizoProjectileProgram? ApplyTorizoProjectileCue(RoomEnemyProjectileSlot projectile, SamusState? samus, TorizoProjectileCue cue)
-    {
-        switch (cue)
-        {
-            case TorizoProjectileCue.Command { Kind: TorizoProjectileCueKind.ClearPreInstruction }:
-                projectile.PreInstruction = EnemyProjectilePreInstruction.RTS_868170;
-                return null;
-            case TorizoProjectileCue.SetPreInstruction setPreInstruction:
-                projectile.PreInstruction = setPreInstruction.PreInstruction;
-                return null;
-            case TorizoProjectileCue.SetProperties setProperties:
-                EnemyProjectileEngine.SetPropertyFlags(projectile, setProperties.Properties);
-                return null;
-            case TorizoProjectileCue.ClearProperties clearProperties:
-                EnemyProjectileEngine.ClearPropertyFlags(projectile, clearProperties.Properties);
-                return null;
-            case TorizoProjectileCue.PlaySound playSound:
-                _audio.QueueEnemySound(playSound.Sound, playSound.MaximumQueued);
-                return null;
-            case TorizoProjectileCue.Command { Kind: TorizoProjectileCueKind.Delete }:
-                projectile.Clear();
-                return null;
-            case TorizoProjectileCue.Command { Kind: TorizoProjectileCueKind.Hatch }:
-                // Variable 0 holds the launching Torizo's facing word, negative when it faces right.
-                return unchecked((short)projectile.Variable0) < 0 ? TorizoProjectileProgram.EggHatchedRight : TorizoProjectileProgram.EggHatchedLeft;
-            case TorizoProjectileCue.GoToIfEyeBeamExplosionsDisabled goToIfEyeBeamExplosionsDisabled:
-            {
-                TorizoEnemyState state = GoldenTorizo ??
-                    throw new InvalidOperationException("Golden Torizo's eye beam has no owning Torizo state.");
-                return state.EyeBeamExplosionsEnabled ? null : goToIfEyeBeamExplosionsDisabled.Target;
-            }
-            case TorizoProjectileCue.GoToSometimes goToSometimes:
-                return _projectiles.TakeOneInFourBranch() ? goToSometimes.Target : null;
-            case TorizoProjectileCue.Command { Kind: TorizoProjectileCueKind.AimSuperMissileTowardSamus } or TorizoProjectileCue.Command { Kind: TorizoProjectileCueKind.AimSuperMissileAwayFromSamus }:
-                SetGoldenTorizoSuperMissileVelocity(
-                    projectile,
-                    samus ?? throw new InvalidOperationException("Golden Torizo super-missile aiming requires the active Samus actor."),
-                    awayFromSamus: cue is TorizoProjectileCue.Command { Kind: TorizoProjectileCueKind.AimSuperMissileAwayFromSamus });
-                return null;
-            case TorizoProjectileCue.SetRadius setRadius:
-                projectile.Radius = setRadius.Radius;
-                return null;
-            case TorizoProjectileCue.Command { Kind: TorizoProjectileCueKind.SpawnOrbDrops }:
-                RequestTorizoChozoOrbDrop(projectile);
-                return null;
-            case TorizoProjectileCue.Scatter scatter:
-                _projectiles.Scatter(projectile, scatter.Spread);
-                return null;
-            case TorizoProjectileCue.Command { Kind: TorizoProjectileCueKind.ReturnToOrigin }:
-                projectile.Position = projectile.Position.WithWhole(new(checked((ushort)projectile.Variable0), checked((ushort)projectile.Variable1)));
-                return null;
-            case TorizoProjectileCue.Command { Kind: TorizoProjectileCueKind.RaiseDust }:
-                projectile.Position = projectile.Position.WithWholeY(unchecked((ushort)(projectile.Position.Y.Whole - 4)));
-                return null;
-            case TorizoProjectileCue.Command { Kind: TorizoProjectileCueKind.StopBlockingShots }:
-                projectile.BlocksSamusProjectiles = false;
-                return null;
-            case TorizoProjectileCue.Command { Kind: TorizoProjectileCueKind.StopHarmingSamus }:
-                projectile.CanDamageSamus = false;
-                return null;
-            case TorizoProjectileCue.Command { Kind: TorizoProjectileCueKind.DrawInFront }:
-                projectile.DrawPriority = EnemyProjectileDrawPriority.High;
-                return null;
-            case TorizoProjectileCue.Command { Kind: TorizoProjectileCueKind.NoOperation }:
-                return null;
-            default:
-                throw new InvalidOperationException($"Undefined {nameof(TorizoProjectileCueKind)} {cue}.");
-        }
-    }
+    private TorizoProjectileBehavior TorizoProjectiles => field ??= new TorizoProjectileBehavior(_room, _projectiles, _audio, _deathsAndDrops);
 
-    /// <summary>The program a Torizo projectile's typed animation is running.</summary>
-    private static TorizoProjectileProgram RunningTorizoProjectileProgram(RoomEnemyProjectileSlot projectile) =>
-        projectile.Animation is TorizoProjectileAnimation animation
-            ? animation.Cursor.Program
-            : throw new InvalidOperationException($"Enemy projectile {projectile.Kind} is not running a Torizo program.");
+    /// <summary>A Chozo orb, Bomb or Golden Torizo's (#1760): a shot one runs its typed shot animation.</summary>
+    private TorizoProjectileBehavior ChozoOrb => field ??= new TorizoProjectileBehavior(_room, _projectiles, _audio, _deathsAndDrops, TorizoProjectileSegment.ChozoOrbShot);
 
-    /// <summary>Requests the recurring hurt-state drool variant with randomized flight.</summary>
-    internal void SpawnBombTorizoLowHealthDrool(RoomEnemySlot torizo) =>
-        SpawnBombTorizoDrool(torizo, RoomEnemyProjectileKind.BombTorizoLowHealthDrool);
+    /// <summary>A Golden Torizo egg (#1760): its definition names the Chozo orb's wall-impact animation as its shot animation.</summary>
+    private TorizoProjectileBehavior Egg => field ??= new TorizoProjectileBehavior(_room, _projectiles, _audio, _deathsAndDrops, TorizoProjectileSegment.ChozoOrbWallImpact);
 
-    /// <summary>Allocates either drool program and consumes room RNG in the native variant-specific order.</summary>
-    internal void SpawnBombTorizoDrool(
-        RoomEnemySlot torizo,
-        RoomEnemyProjectileKind kind)
-    {
-        RoomEnemyProjectileSlot? projectile = _projectiles.AllocateEnemyProjectile();
-        if (projectile is null)
-            return;
-
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
-            projectile,
-            kind,
-            unchecked((ushort)(torizo.VramTilesIndex | torizo.PaletteIndex)));
-        projectile.StartAnimation(new TorizoProjectileAnimation(TorizoProjectileProgram.DroolNoDelay));
-
-        int random;
-        if (kind == RoomEnemyProjectileKind.BombTorizoLowHealthDrool)
-        {
-            projectile.StartAnimation(new TorizoProjectileAnimation(SelectLowHealthDroolProgram(_room.Random.Generate())));
-            random = _room.Random.Generate();
-        }
-        else
-        {
-            random = _room.Random.Generate();
-        }
-        if (kind == RoomEnemyProjectileKind.BombTorizoInitialDrool)
-        {
-            // $86:A66D-$A683 chain the carry: CLC; ADC Y; ADC #$FFFB, then the Y velocity's
-            // ADC #$0030 adds that second addition's carry (set whenever Y + jitter >= 5).
-            int jitteredY = (random & 3) + torizo.Position.Y.Whole;
-            int yWithOffset = jitteredY + TorizoMotionDefinitions.InitialDroolLift;
-            projectile.Position = projectile.Position.WithWholeY(unchecked((ushort)yWithOffset));
-            projectile.Velocity = projectile.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)((random & TorizoRandomDefinitions.DroolFallJitterMask) + 48 + SnesCarry.OutOfWord(yWithOffset)))));
-            // $86:A68D-$A6C3: the X offset's ADC carries out of CLC; ADC X. Every branch
-            // stores a zero X velocity.
-            int jitteredX = (_room.Random.Generate() & 3) + torizo.Position.X.Whole;
-            int carry = SnesCarry.OutOfWord(jitteredX);
-            projectile.Position = projectile.Position.WithWholeX(_access.Posture(torizo).HasFlag(TorizoPostureFlags.TurningAround)
-                ? unchecked((ushort)jitteredX)
-                : _access.FacesRight(torizo)
-                    ? unchecked((ushort)(jitteredX + 8 + carry))
-                    : unchecked((ushort)(jitteredX + TorizoMotionDefinitions.InitialDroolLeftOffset + carry)));
-            projectile.Velocity = projectile.Velocity.WithX(new SnesSignedEightEight(0));
-            return;
-        }
-        projectile.Position = projectile.Position.WithWholeY(unchecked((ushort)(torizo.Position.Y.Whole - 5)));
-
-        // The recurring low-health drool chooses a random direction ($86:A5F9-$A62C). The
-        // turning branch's word index is random & $1FE; the X velocity is the sign-extended
-        // sine and the Y velocity the negative cosine of that angle.
-        int angle;
-        if (_access.Posture(torizo).HasFlag(TorizoPostureFlags.TurningAround))
-        {
-            angle = (random & TorizoRandomDefinitions.DroolTurningAngleMask) >> 1;
-        }
-        else
-        {
-            int baseAngle = _access.FacesRight(torizo) ? 32 : 224;
-            angle = unchecked((byte)(baseAngle + (random & TorizoRandomDefinitions.DroolFacingAngleMask) - 8));
-        }
-        projectile.Velocity = projectile.Velocity.WithX(new SnesSignedEightEight(unchecked((ushort)
-            EnemyTrigonometryTables.SignedSine(unchecked(new SnesByteAngle((byte)angle))))));
-        projectile.Velocity = projectile.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)
-            EnemyTrigonometryTables.SignedNegativeCosineWord(angle))));
-        projectile.Position = projectile.Position.WithWholeX(_access.FacesRight(torizo)
-            ? unchecked((ushort)(torizo.Position.X.Whole + 8))
-            : unchecked((ushort)(torizo.Position.X.Whole - 8)));
-    }
+    /// <summary>A super missile Golden Torizo catches and throws (#1760): a shot one runs its typed impact.</summary>
+    private TorizoProjectileBehavior SuperMissile => field ??= new TorizoProjectileBehavior(_room, _projectiles, _audio, _deathsAndDrops, TorizoProjectileSegment.SuperMissileImpact);
 
     /// <summary>
-    /// Applies the native <c>LSR / AND #$000E</c> index into the eight-entry <c>$86:A64D</c> low-health-drool list table,
-    /// whose entries repeat the no-delay, two-frame and four-frame lists.
+    /// One of the Torizos' projectiles: every motion of the statue fragments, orbs, sonic booms, drool, eggs,
+    /// super missiles and eye beam, and the Torizo projectile animations' cues, which may continue an animation elsewhere.
     /// </summary>
-    internal static TorizoProjectileProgram SelectLowHealthDroolProgram(int random) =>
-        (((random >> 2) & 7) % 3) switch
+    /// <param name="room">The loaded room, whose random numbers the projectiles draw.</param>
+    /// <param name="projectiles">The enemy projectiles: their first place, the one-in-four chance of death smoke and the scatter.</param>
+    /// <param name="audio">The enemy sound queue the projectiles' sounds join.</param>
+    /// <param name="deathsAndDrops">The drops a shot Chozo orb leaves.</param>
+    /// <param name="shot">Where the animation a destroying shot starts begins, or null for the shared delete animation.</param>
+    internal sealed class TorizoProjectileBehavior(
+        EnemyRoomBinding room,
+        EnemyProjectileEngine projectiles,
+        EnemyAudioQueue audio,
+        EnemyDeathsAndDrops deathsAndDrops,
+        TorizoProjectileSegment? shot = null)
+        : EnemyProjectileMotionBehavior<TorizoProjectileMotion>(StartingMotions), IEnemyProjectileBranchingCues<TorizoProjectileSegment, TorizoProjectileCue>
+    {
+        /// <summary>The drop chances each Chozo orb rolls, given as its Torizo throws it.</summary>
+        internal EnemyProjectileStates<TorizoChozoOrbState> Orbs { get; } = new();
+
+        /// <summary>The side each Golden Torizo egg was laid facing, its facing as it rolls and its hatch timer.</summary>
+        internal EnemyProjectileStates<GoldenTorizoEggState> Eggs { get; } = new();
+
+        /// <summary>The Golden Torizo that holds or fires each super missile and eye beam.</summary>
+        internal EnemyProjectileStates<TorizoOwnedProjectileState> Held { get; } = new();
+
+        /// <summary>The fall acceleration of each breaking Bomb Torizo statue fragment.</summary>
+        internal EnemyProjectileStates<BombTorizoStatueFragmentState> StatueFragments { get; } = new();
+
+        /// <inheritdoc/>
+        internal override EnemyProjectileAnimation ShotAnimation() =>
+            shot is { } segment ? new TorizoProjectileAnimation(this, segment) : base.ShotAnimation();
+
+        /// <summary>The sonic booms, eye beam, orbs, eggs and held super missile move from their spawn; the rest hold still until their animations start them.</summary>
+        private static readonly Dictionary<RoomEnemyProjectileKind, TorizoProjectileMotion?> StartingMotions = new()
         {
-            0 => TorizoProjectileProgram.DroolNoDelay,
-            1 => TorizoProjectileProgram.DroolTwoFrameDelay,
-            _ => TorizoProjectileProgram.DroolFourFrameDelay,
+            [RoomEnemyProjectileKind.BombTorizoSonicBoom] = TorizoProjectileMotion.SonicBoomFlying,
+            [RoomEnemyProjectileKind.GoldenTorizoSonicBoom] = TorizoProjectileMotion.SonicBoomFlying,
+            [RoomEnemyProjectileKind.GoldenTorizoEyeBeam] = TorizoProjectileMotion.EyeBeamFlying,
+            [RoomEnemyProjectileKind.BombTorizoChozoOrb] = TorizoProjectileMotion.BombOrbFalling,
+            [RoomEnemyProjectileKind.GoldenTorizoChozoOrb] = TorizoProjectileMotion.GoldenOrbBouncing,
+            [RoomEnemyProjectileKind.GoldenTorizoEgg] = TorizoProjectileMotion.EggBouncing,
+            [RoomEnemyProjectileKind.GoldenTorizoSuperMissile] = TorizoProjectileMotion.SuperMissileHeld,
+            [RoomEnemyProjectileKind.BombTorizoLowHealthDrool] = null,
+            [RoomEnemyProjectileKind.TorizoInitialDrool] = null,
+            [RoomEnemyProjectileKind.BombTorizoExplosiveSwipe] = null,
+            [RoomEnemyProjectileKind.BombTorizoLowHealthExplosion] = null,
+            [RoomEnemyProjectileKind.TorizoDeathExplosion] = null,
+            [RoomEnemyProjectileKind.BombTorizoStatueBreaking] = null,
+            [RoomEnemyProjectileKind.TorizoLandingDust] = null,
         };
 
-    /// <summary>Places a swipe explosion at the attack-table hand offset, mirroring it for right-facing Torizo.</summary>
-    internal void SpawnBombTorizoExplosiveSwipe(RoomEnemySlot torizo, int parameter)
-    {
-        Offset16<RoomPixels> placement = BombTorizoAttackDefinitions.Swipe(parameter);
+        /// <inheritdoc/>
+        internal override void Move(EnemyProjectileMotionContext context, TorizoProjectileMotion motion)
+        {
+            EnemyProjectile projectile = context.Projectile;
+            switch (motion)
+            {
+                case TorizoProjectileMotion.StatueFragmentFalling:
+                    DropStatueFragment(projectile, context.Level);
+                    break;
+                case TorizoProjectileMotion.BombOrbFalling:
+                    DropBombOrb(this, projectile, context.Level);
+                    break;
+                case TorizoProjectileMotion.GoldenOrbBouncing:
+                    BounceGoldenOrb(this, projectile, context.Level);
+                    break;
+                case TorizoProjectileMotion.SonicBoomFlying:
+                    FlySonicBoom(this, projectile, context.Level);
+                    break;
+                case TorizoProjectileMotion.DroolFalling:
+                    DropDrool(this, projectile, context.Level);
+                    break;
+                case TorizoProjectileMotion.EggBouncing:
+                    BounceEgg(this, projectile, context.Level);
+                    break;
+                case TorizoProjectileMotion.EggCharging:
+                    RunGoldenTorizoEggHorizontalCharge(this, projectile, context.Level);
+                    break;
+                case TorizoProjectileMotion.EggDropping:
+                    RunGoldenTorizoEggFall(this, projectile, context.Level);
+                    break;
+                case TorizoProjectileMotion.SuperMissileHeld:
+                    HoldSuperMissile(projectile);
+                    break;
+                case TorizoProjectileMotion.SuperMissileThrown:
+                    RunGoldenTorizoSuperMissileFlight(this, projectile, context.Level);
+                    break;
+                case TorizoProjectileMotion.EyeBeamFlying:
+                    FlyEyeBeam(this, projectile, context.Level);
+                    break;
+                default:
+                    throw new InvalidOperationException($"Undefined {nameof(TorizoProjectileMotion)} {motion}.");
+            }
+        }
 
-        RoomEnemyProjectileSlot? projectile = _projectiles.AllocateEnemyProjectile();
+        /// <inheritdoc/>
+        public AnimationContinuation<TorizoProjectileSegment>? RunCue(EnemyProjectileCueContext context, TorizoProjectileCue cue,
+            AnimationPlayback<TorizoProjectileSegment> pastCue) =>
+            ApplyTorizoProjectileCue(context.Projectile, context.Samus, cue);
+
+        /// <summary>
+        /// Carries out one cue of a Torizo projectile's animation, returning the animation a cue continues the play in, or null
+        /// to run on.
+        /// </summary>
+        private AnimationContinuation<TorizoProjectileSegment>? ApplyTorizoProjectileCue(EnemyProjectile projectile, SamusState samus, TorizoProjectileCue cue)
+        {
+            switch (cue)
+            {
+                case TorizoProjectileCue.Signal { Kind: TorizoProjectileCueKind.StopMoving }:
+                    projectile.HoldStill();
+                    return null;
+                case TorizoProjectileCue.Signal { Kind: TorizoProjectileCueKind.StartDroolFall }:
+                    projectile.StartMotion(this, TorizoProjectileMotion.DroolFalling);
+                    return null;
+                case TorizoProjectileCue.Signal { Kind: TorizoProjectileCueKind.StartFragmentFall }:
+                    projectile.StartMotion(this, TorizoProjectileMotion.StatueFragmentFalling);
+                    return null;
+                case TorizoProjectileCue.Signal { Kind: TorizoProjectileCueKind.StartEggCharge }:
+                    projectile.StartMotion(this, TorizoProjectileMotion.EggCharging);
+                    return null;
+                case TorizoProjectileCue.Signal { Kind: TorizoProjectileCueKind.ThrowSuperMissile }:
+                    projectile.StartMotion(this, TorizoProjectileMotion.SuperMissileThrown);
+                    return null;
+                case TorizoProjectileCue.Signal { Kind: TorizoProjectileCueKind.DrawBehindSamus }:
+                    projectile.Depth = EnemyProjectileDepth.BehindSamus;
+                    return null;
+                case TorizoProjectileCue.Signal { Kind: TorizoProjectileCueKind.StopHarmingSamusAndDrawInFront }:
+                    projectile.CanDamageSamus = false;
+                    projectile.Depth = EnemyProjectileDepth.InFrontOfSamus;
+                    return null;
+                case TorizoProjectileCue.Signal { Kind: TorizoProjectileCueKind.PersistOnContactAndDrawInFront }:
+                    projectile.PersistsOnSamusContact = true;
+                    projectile.Depth = EnemyProjectileDepth.InFrontOfSamus;
+                    return null;
+                case TorizoProjectileCue.Signal { Kind: TorizoProjectileCueKind.TurnHarmful }:
+                    projectile.CanDamageSamus = true;
+                    return null;
+                case TorizoProjectileCue.Signal { Kind: TorizoProjectileCueKind.TurnHarmfulAndStopBlockingShots }:
+                    projectile.CanDamageSamus = true;
+                    projectile.BlocksSamusProjectiles = false;
+                    return null;
+                case TorizoProjectileCue.Signal { Kind: TorizoProjectileCueKind.BlockShots }:
+                    projectile.BlocksSamusProjectiles = true;
+                    return null;
+                case TorizoProjectileCue.PlaySound playSound:
+                    audio.QueueEnemySound(playSound.Sound, playSound.Priority);
+                    return null;
+                case TorizoProjectileCue.Signal { Kind: TorizoProjectileCueKind.Delete }:
+                    projectile.Delete();
+                    return null;
+                case TorizoProjectileCue.Signal { Kind: TorizoProjectileCueKind.Hatch }:
+                    return TorizoProjectileAnimations.ContinueWith(
+                        Eggs.Of(projectile).Facing == HorizontalDirection.Right ? TorizoProjectileSegment.EggHatchedRight : TorizoProjectileSegment.EggHatchedLeft);
+                case TorizoProjectileCue.Signal { Kind: TorizoProjectileCueKind.FloorImpactWaited }:
+                {
+                    // The floor impact waits while Golden Torizo's eye-beam explosions are disabled; once they are enabled,
+                    // it bursts into flames.
+                    TorizoEnemyState state = Held.Of(projectile).OwnerState;
+                    return state.EyeBeamExplosionsEnabled ? TorizoProjectileAnimations.ContinueWith(TorizoProjectileSegment.EyeBeamFloorFlames) : null;
+                }
+                case TorizoProjectileCue.Signal { Kind: TorizoProjectileCueKind.MayTurnToSmoke }:
+                    return projectiles.TakeRandomAnimationChange() ? TorizoProjectileAnimations.ContinueWith(TorizoProjectileSegment.DeathSmoke) : null;
+                case TorizoProjectileCue.Signal { Kind: TorizoProjectileCueKind.AimSuperMissileTowardSamus } or TorizoProjectileCue.Signal { Kind: TorizoProjectileCueKind.AimSuperMissileAwayFromSamus }:
+                    SetGoldenTorizoSuperMissileVelocity(
+                        projectile,
+                        samus,
+                        turn: cue is TorizoProjectileCue.Signal { Kind: TorizoProjectileCueKind.AimSuperMissileAwayFromSamus }
+                            ? HorizontalDirection.Left : HorizontalDirection.Right);
+                    return null;
+                case TorizoProjectileCue.SetRadius setRadius:
+                    projectile.Radius = setRadius.Radius;
+                    return null;
+                case TorizoProjectileCue.Signal { Kind: TorizoProjectileCueKind.SpawnOrbDrops }:
+                    RequestTorizoChozoOrbDrop(projectile, samus);
+                    return null;
+                case TorizoProjectileCue.Scatter scatter:
+                    projectiles.Scatter(projectile, scatter.Spread);
+                    return null;
+                case TorizoProjectileCue.Signal { Kind: TorizoProjectileCueKind.ReturnToOrigin }:
+                    projectile.Position = projectile.Position.WithWhole(projectile.Anchor);
+                    return null;
+                case TorizoProjectileCue.Signal { Kind: TorizoProjectileCueKind.RaiseDust }:
+                    projectile.Position = projectile.Position.WithWhole(projectile.Position.Whole + TorizoProjectilePlacementDefinitions.DustRise);
+                    return null;
+                case TorizoProjectileCue.Signal { Kind: TorizoProjectileCueKind.StopBlockingShots }:
+                    projectile.BlocksSamusProjectiles = false;
+                    return null;
+                case TorizoProjectileCue.Signal { Kind: TorizoProjectileCueKind.StopHarmingSamus }:
+                    projectile.CanDamageSamus = false;
+                    return null;
+                case TorizoProjectileCue.Signal { Kind: TorizoProjectileCueKind.DrawInFront }:
+                    projectile.Depth = EnemyProjectileDepth.InFrontOfSamus;
+                    return null;
+                default:
+                    throw new InvalidOperationException($"Undefined {nameof(TorizoProjectileCueKind)} {cue}.");
+            }
+        }
+
+        /// <summary>Keeps the held super missile beside the hand of the Golden Torizo that caught it.</summary>
+        private void HoldSuperMissile(EnemyProjectile projectile)
+        {
+            TorizoOwnedProjectileState owned = Held.Of(projectile);
+            RoomEnemyPlace torizo = owned.Owner;
+            Offset16<RoomPixels> held = TorizoProjectilePlacementDefinitions.HeldSuperMissile;
+            projectile.Position = projectile.Position.WithWhole(torizo.Position.Whole + (TorizoFacing.FacesRight(owned.OwnerState) ? held : held.MirroredX()));
+        }
+
+        /// <summary>
+        /// Runs the orb's drop step: the orb rolls the drop chances of the Torizo that threw it, Bomb or Golden Torizo's (#2030,
+        /// #2332, #2410).
+        /// </summary>
+        private void RequestTorizoChozoOrbDrop(EnemyProjectile projectile, SamusState samus) =>
+            deathsAndDrops.SpawnEnemyDropFromChanceTable(
+                projectile.Position.Whole,
+                Orbs.Of(projectile).DropChances,
+                samus);
+
+        /// <summary>
+        /// Drops the statue fragment: a rising or still-airborne piece accelerates by
+        /// <see cref="FirstPlaceFallAcceleration"/>.
+        /// </summary>
+        private void DropStatueFragment(
+            EnemyProjectile projectile,
+            RoomLevelData level)
+        {
+            bool collided = EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Vertical);
+            if (projectile.Velocity.Y.IsNegative || !collided)
+            {
+                SignedEightEight acceleration = FirstPlaceFallAcceleration.Of(projectiles.LatestInFirstPlace switch
+                {
+                    { IsActive: true, Kind: RoomEnemyProjectileKind.BombTorizoStatueBreaking } piece =>
+                        new FirstPlaceHolding.StatuePiece(StatueFragments.Of(piece).Acceleration),
+                    { IsActive: true } => new FirstPlaceHolding.OtherProjectile(),
+                    _ => new FirstPlaceHolding.Free(),
+                });
+                // A piece's fall speed is capped at the runaway speed.
+                projectile.Velocity = projectile.Velocity.WithY(projectile.Velocity.Y + acceleration);
+                if (IsRunaway(projectile.Velocity.Y))
+                    projectile.Velocity = projectile.Velocity.WithY(TorizoMotionDefinitions.RunawaySpeed);
+                return;
+            }
+
+            projectile.HoldStill();
+        }
+    }
+
+    /// <summary>
+    /// Spawns the recurring low-health drool (#2410): its delay drawn at random, then a second random number that aims its
+    /// launch.
+    /// </summary>
+    internal void SpawnBombTorizoLowHealthDrool(RoomEnemyOccupant occupant, RoomEnemyPlace torizo, TorizoEnemyState torizoEnemyState)
+    {
+        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.BombTorizoLowHealthDrool, TorizoProjectiles, SpriteGraphics.SpawnedBy(occupant, torizo.Shading));
         if (projectile is null)
             return;
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
-            projectile,
-            RoomEnemyProjectileKind.BombTorizoExplosiveSwipe,
-            graphicsIndex: 0);
-        projectile.StartAnimation(new TorizoProjectileAnimation(TorizoProjectileProgram.SwipeInitial));
+        projectile.StartAnimation(new TorizoProjectileAnimation(TorizoProjectiles, TorizoRandomDefinitions.LowHealthDroolForm.Choose(_room.Random.Generate())));
+        int random = _room.Random.Generate();
+        Offset16<RoomPixels> drool = TorizoProjectilePlacementDefinitions.LowHealthDrool;
+        projectile.Position = projectile.Position.WithWhole(torizo.Position.Whole + (TorizoFacing.FacesRight(torizoEnemyState) ? drool : drool.MirroredX()));
+
+        // The recurring low-health drool launches in a random direction: a turning Torizo's any of the turn's, a facing
+        // one's spread about its facing's heading.
+        TrigonometryAngle heading = TorizoFacing.Posture(torizoEnemyState).IsTurning
+            ? new(TorizoRandomRolls.DroolTurningAngle.Of(random))
+            : DroolHeading(TorizoFacing.Posture(torizoEnemyState).Facing, TorizoRandomDefinitions.DroolFacingSpread.Of(random));
+        projectile.Velocity = VelocityAlong(TorizoMotionDefinitions.DroolLaunchSpeed, heading);
+    }
+
+    /// <summary>
+    /// Spawns the drool a Torizo drips as it wakes and while its health is low (#2410): one random number jitters its
+    /// height and fall speed, a second its side.
+    /// </summary>
+    internal void SpawnTorizoInitialDrool(RoomEnemyOccupant occupant, RoomEnemyPlace torizo, TorizoEnemyState torizoEnemyState)
+    {
+        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.TorizoInitialDrool, TorizoProjectiles, SpriteGraphics.SpawnedBy(occupant, torizo.Shading));
+        if (projectile is null)
+            return;
+        projectile.StartAnimation(new TorizoProjectileAnimation(TorizoProjectiles, TorizoProjectileSegment.DroolNoDelay));
+        int random = _room.Random.Generate();
+        // Every vertical and horizontal move of a Torizo is tested against the room's terrain, solid past its edges,
+        // so a Torizo's centre lies at least its half-height below the room's top and its half-width
+        // inside either side: the lifted drool lies inside the room and its side offset never leaves it.
+        int jitteredY = TorizoRandomDefinitions.InitialDroolYJitter.Of(random) + torizo.Position.Y.Whole;
+        projectile.Position = projectile.Position.WithWholeY(jitteredY - TorizoMotionDefinitions.InitialDroolLift);
+        // The jitter quickens the fall from its slowest (TorizoMotionDefinitions.InitialDroolSlowestFall) by a random
+        // amount (TorizoRandomDefinitions.InitialDroolFall).
+        projectile.Velocity = projectile.Velocity.WithY(TorizoRandomDefinitions.InitialDroolFall.Of(random));
+        // The drool has no sideways speed.
+        int jitteredX = _room.Random.Next(TorizoRandomDefinitions.InitialDroolXJitter) + torizo.Position.X.Whole;
+        projectile.Position = projectile.Position.WithWholeX(TorizoFacing.Posture(torizoEnemyState).IsTurning
+            ? jitteredX
+            : TorizoFacing.FacesRight(torizoEnemyState)
+                ? jitteredX + TorizoMotionDefinitions.InitialDroolSideOffset
+                : jitteredX - TorizoMotionDefinitions.InitialDroolSideOffset);
+        projectile.Velocity = projectile.Velocity.WithX(SignedEightEight.Zero);
+    }
+
+    /// <summary>
+    /// A facing Torizo's drool heading: its facing's heading turned by <paramref name="spread"/>, 0 through 15 steps, less
+    /// the spread's centre, which keeps either facing's heading on the turn.
+    /// </summary>
+    private static TrigonometryAngle DroolHeading(HorizontalDirection facing, int spread) =>
+        (facing == HorizontalDirection.Right ? TorizoMotionDefinitions.DroolHeadingFacingRight : TorizoMotionDefinitions.DroolHeadingFacingLeft)
+            .TurnedBySteps(spread - TorizoMotionDefinitions.DroolSpreadCentre);
+
+    /// <summary>
+    /// Golden Torizo's eye-beam heading: its facing's heading turned by <paramref name="spread"/>, 0 through 15 steps, less
+    /// the spread's centre; the sum never leaves the turn.
+    /// </summary>
+    private static TrigonometryAngle EyeBeamHeading(HorizontalDirection facing, int spread) =>
+        (facing == HorizontalDirection.Right ? TorizoMotionDefinitions.EyeBeamHeadingFacingRight : TorizoMotionDefinitions.EyeBeamHeadingFacingLeft)
+            .TurnedBySteps(spread - TorizoMotionDefinitions.EyeBeamSpreadCentre);
+
+    /// <summary>
+    /// The velocity of <paramref name="speed"/> along <paramref name="heading"/>, which points up at zero: the speed
+    /// split between the horizontal and the vertical, never exceeding it.
+    /// </summary>
+    private static PixelVelocity<RoomPixels> VelocityAlong(SignedEightEight speed, TrigonometryAngle heading) =>
+        new(SpeedAlongAngle.Along(speed, heading),
+            SpeedAlongAngle.Along(speed, heading - TrigonometryAngle.QuarterTurn));
+
+    /// <summary>Places a swipe explosion at the left-facing hand placement <paramref name="placement"/>, mirroring it for right-facing Torizo.</summary>
+    internal void SpawnBombTorizoExplosiveSwipe(RoomEnemyPlace torizo, TorizoEnemyState torizoEnemyState, Offset16<RoomPixels> placement)
+    {
+        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.BombTorizoExplosiveSwipe, TorizoProjectiles, graphics: SpriteGraphics.SharedStandard);
+        if (projectile is null)
+            return;
+        projectile.StartAnimation(new TorizoProjectileAnimation(TorizoProjectiles, TorizoProjectileSegment.ExplosiveSwipe));
 
         // A right-facing Torizo mirrors the left-facing hand placement horizontally.
         projectile.Position = projectile.Position.WithWhole(torizo.Position.Whole +
-            (_access.FacesRight(torizo) ? placement.MirroredX() : placement));
+            (TorizoFacing.FacesRight(torizoEnemyState) ? placement.MirroredX() : placement));
     }
 
-    /// <summary>Places a body-break explosion at the facing-adjusted table offset and records its impact coordinates.</summary>
-    internal void SpawnBombTorizoLowHealthExplosion(RoomEnemySlot torizo, int parameter)
+    /// <summary>Places a body-break explosion at the gut or face for Torizo's facing and records its impact coordinates.</summary>
+    internal void SpawnBombTorizoLowHealthExplosion(RoomEnemyPlace torizo, TorizoEnemyState torizoEnemyState, BombTorizoExplosionSite site)
     {
         Offset16<RoomPixels> placement =
-            BombTorizoAttackDefinitions.LowHealthExplosion(
-                parameter,
-                facingRight: _access.FacesRight(torizo));
+            BombTorizoAttacks.LowHealthExplosion(
+                site,
+                facing: TorizoFacing.Posture(torizoEnemyState).Facing);
 
-        RoomEnemyProjectileSlot? projectile = _projectiles.AllocateEnemyProjectile();
+        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.BombTorizoLowHealthExplosion, TorizoProjectiles, graphics: SpriteGraphics.SharedStandard);
         if (projectile is null)
             return;
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
-            projectile,
-            RoomEnemyProjectileKind.BombTorizoLowHealthExplosion,
-            graphicsIndex: 0);
-        projectile.StartAnimation(new TorizoProjectileAnimation(TorizoProjectileProgram.ExplosionLowHealthInitial));
+        projectile.StartAnimation(new TorizoProjectileAnimation(TorizoProjectiles, TorizoProjectileSegment.LowHealthExplosion));
         projectile.Position = projectile.Position.WithWhole(torizo.Position.Whole + placement);
-        projectile.Variable0 = projectile.Position.X.Whole;
-        projectile.Variable1 = projectile.Position.Y.Whole;
+        projectile.Anchor = projectile.Position.Whole;
     }
 
-    /// <summary>Starts a death explosion at the statue center and stores that center for its later instruction frames.</summary>
-    internal void SpawnBombTorizoDeathExplosion(RoomEnemySlot torizo)
+    /// <summary>Starts a death explosion at the statue center and stores that center for its later animation frames.</summary>
+    internal void SpawnDeathExplosion(RoomEnemyPlace torizo)
     {
-        RoomEnemyProjectileSlot? projectile = _projectiles.AllocateEnemyProjectile();
+        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.TorizoDeathExplosion, TorizoProjectiles, graphics: SpriteGraphics.SharedStandard);
         if (projectile is null)
             return;
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
-            projectile,
-            RoomEnemyProjectileKind.BombTorizoDeathExplosion,
-            graphicsIndex: 0);
-        projectile.StartAnimation(new TorizoProjectileAnimation(TorizoProjectileProgram.ExplosionDeathInitial));
+        projectile.StartAnimation(new TorizoProjectileAnimation(TorizoProjectiles, TorizoProjectileSegment.DeathExplosion));
         projectile.Position = projectile.Position.WithWhole(torizo.Position.Whole);
-        projectile.Variable0 = torizo.Position.X.Whole;
-        projectile.Variable1 = torizo.Position.Y.Whole;
+        projectile.Anchor = torizo.Position.Whole;
     }
 
     /// <summary>Allocates Bomb Torizo's Chozo orb with facing-dependent placement and randomized velocity.</summary>
-    internal void SpawnBombTorizoChozoOrb(RoomEnemySlot torizo)
+    internal void SpawnBombTorizoChozoOrb(RoomEnemyOccupant occupant, RoomEnemyPlace torizo, TorizoEnemyState torizoEnemyState)
     {
-        RoomEnemyProjectileSlot? projectile = _projectiles.AllocateEnemyProjectile();
+        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.BombTorizoChozoOrb, ChozoOrb, SpriteGraphics.SpawnedBy(occupant, torizo.Shading));
         if (projectile is null)
             return;
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
-            projectile,
-            RoomEnemyProjectileKind.BombTorizoChozoOrb,
-            unchecked((ushort)(torizo.VramTilesIndex | torizo.PaletteIndex)));
+        ChozoOrb.Orbs.Start(projectile, new TorizoChozoOrbState(TorizoChozoOrbDefinitions.BombTorizoOrbDropChances));
 
         InitializeTorizoRandomizedProjectile(
+            ChozoOrb,
             projectile,
             torizo,
-            TorizoRandomizedProjectileDefinitions.BombChozoOrb(
-                facingRight: _access.FacesRight(torizo)));
+            TorizoRandomizedProjectileDefinitions.BombChozoOrb.Toward(TorizoFacing.Posture(torizoEnemyState).Facing));
     }
 
-    /// <summary>Starts Bomb Torizo's sonic-boom program at one of two randomized body heights.</summary>
-    internal void SpawnBombTorizoSonicBoom(RoomEnemySlot torizo, int parameter)
+    /// <summary>Starts Bomb Torizo's sonic-boom animation at one of two randomized body heights.</summary>
+    internal void SpawnBombTorizoSonicBoom(RoomEnemyOccupant occupant, RoomEnemyPlace torizo, TorizoEnemyState torizoEnemyState)
         => SpawnTorizoSonicBoom(
-            torizo,
-            parameter,
+            occupant, torizo, torizoEnemyState,
             RoomEnemyProjectileKind.BombTorizoSonicBoom);
 
     /// <summary>Starts Golden Torizo's sonic-boom variant with the shared directional flight setup.</summary>
-    internal void SpawnGoldenTorizoSonicBoom(RoomEnemySlot torizo, int parameter)
+    internal void SpawnGoldenTorizoSonicBoom(RoomEnemyOccupant occupant, RoomEnemyPlace torizo, TorizoEnemyState torizoEnemyState)
         => SpawnTorizoSonicBoom(
-            torizo,
-            parameter,
+            occupant, torizo, torizoEnemyState,
             RoomEnemyProjectileKind.GoldenTorizoSonicBoom);
 
-    /// <summary>Places a sonic boom 32 pixels ahead and selects the fired-left or fired-right list.</summary>
+    /// <summary>Places a sonic boom ahead of the Torizo and selects the fired-left or fired-right animation.</summary>
     private void SpawnTorizoSonicBoom(
-        RoomEnemySlot torizo,
-        int parameter,
+        RoomEnemyOccupant occupant, RoomEnemyPlace torizo, TorizoEnemyState torizoEnemyState,
         RoomEnemyProjectileKind kind)
     {
-        RoomEnemyProjectileSlot? projectile = _projectiles.AllocateEnemyProjectile();
+        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(kind, TorizoProjectiles, SpriteGraphics.SpawnedBy(occupant, torizo.Shading));
         if (projectile is null)
             return;
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
-            projectile,
-            kind,
-            unchecked((ushort)(torizo.VramTilesIndex | torizo.PaletteIndex)));
 
-        projectile.DirectionParameter = checked((ushort)parameter);
-        projectile.Position = projectile.Position.WithWholeY(unchecked((ushort)(
-            torizo.Position.Y.Whole + ((_room.Random.Generate() & 1) != 0 ? -12 : 20))));
-        if (_access.FacesRight(torizo))
+        Offset16<RoomPixels> placement = TorizoRandomDefinitions.SonicBoomFliesHigh.IsTakenBy(_room.Random.Generate())
+            ? TorizoProjectilePlacementDefinitions.HighSonicBoom
+            : TorizoProjectilePlacementDefinitions.LowSonicBoom;
+        if (TorizoFacing.FacesRight(torizoEnemyState))
         {
-            projectile.Position = projectile.Position.WithWholeX(unchecked((ushort)(torizo.Position.X.Whole + 32)));
-            projectile.Velocity = projectile.Velocity.WithX(new SnesSignedEightEight(624));
-            projectile.StartAnimation(new TorizoProjectileAnimation(TorizoProjectileProgram.SonicBoomFiredRight));
+            projectile.Position = projectile.Position.WithWhole(torizo.Position.Whole + placement);
+            projectile.Velocity = projectile.Velocity.WithX(TorizoMotionDefinitions.SonicBoomLaunchSpeed);
+            projectile.StartAnimation(new TorizoProjectileAnimation(TorizoProjectiles, TorizoProjectileSegment.SonicBoomFiredRight));
         }
         else
         {
-            projectile.Position = projectile.Position.WithWholeX(unchecked((ushort)(torizo.Position.X.Whole - 32)));
-            projectile.Velocity = projectile.Velocity.WithX(new SnesSignedEightEight(unchecked((ushort)-624)));
-            projectile.StartAnimation(new TorizoProjectileAnimation(TorizoProjectileProgram.SonicBoomFiredLeft));
+            projectile.Position = projectile.Position.WithWhole(torizo.Position.Whole + placement.MirroredX());
+            projectile.Velocity = projectile.Velocity.WithX(-TorizoMotionDefinitions.SonicBoomLaunchSpeed);
+            projectile.StartAnimation(new TorizoProjectileAnimation(TorizoProjectiles, TorizoProjectileSegment.SonicBoomFiredLeft));
         }
     }
 
     /// <summary>Allocates Golden Torizo's orb using the variant's facing-specific offset and randomized speed.</summary>
-    internal void SpawnGoldenTorizoChozoOrb(RoomEnemySlot torizo)
+    internal void SpawnGoldenTorizoChozoOrb(RoomEnemyOccupant occupant, RoomEnemyPlace torizo, TorizoEnemyState torizoEnemyState)
     {
-        RoomEnemyProjectileSlot? projectile = _projectiles.AllocateEnemyProjectile();
+        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.GoldenTorizoChozoOrb, ChozoOrb, SpriteGraphics.SpawnedBy(occupant, torizo.Shading));
         if (projectile is null)
             return;
 
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
-            projectile,
-            RoomEnemyProjectileKind.GoldenTorizoChozoOrb,
-            unchecked((ushort)(torizo.VramTilesIndex | torizo.PaletteIndex)));
+        ChozoOrb.Orbs.Start(projectile, new TorizoChozoOrbState(TorizoChozoOrbDefinitions.GoldenTorizoOrbDropChances));
         InitializeTorizoRandomizedProjectile(
+            ChozoOrb,
             projectile,
             torizo,
-            TorizoRandomizedProjectileDefinitions.GoldenChozoOrb(
-                facingRight: _access.FacesRight(torizo)));
+            TorizoRandomizedProjectileDefinitions.GoldenChozoOrb.Toward(TorizoFacing.Posture(torizoEnemyState).Facing));
     }
 
-    /// <summary>Starts a Golden egg with the cartridge's fixed 66-frame hatch timer and randomized launch speed.</summary>
-    internal void SpawnGoldenTorizoEgg(RoomEnemySlot torizo)
+    /// <summary>Starts a Golden egg with the game's fixed hatch timer and randomized launch speed.</summary>
+    internal void SpawnGoldenTorizoEgg(RoomEnemyOccupant occupant, RoomEnemyPlace torizo, TorizoEnemyState state)
     {
-        RoomEnemyProjectileSlot? projectile = _projectiles.AllocateEnemyProjectile();
+        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.GoldenTorizoEgg, Egg, SpriteGraphics.SpawnedBy(occupant, torizo.Shading));
         if (projectile is null)
             return;
-
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
-            projectile,
-            RoomEnemyProjectileKind.GoldenTorizoEgg,
-            unchecked((ushort)(torizo.VramTilesIndex | torizo.PaletteIndex)));
-
-        projectile.Variable1 = TorizoMotionDefinitions.EggHatchTimer;
-        TorizoEnemyState state = _access.RequireBombTorizoState(torizo);
-        projectile.Variable0 = TorizoParameterFlagCodec.ToParameterWord(state.Posture, state.PostureParameterLowBits);
+        Egg.Eggs.Start(projectile, new GoldenTorizoEggState(laidFacing: state.Posture.Facing));
+        state.LaidEggs.Add(projectile);
         InitializeTorizoRandomizedProjectile(
+            Egg,
             projectile,
             torizo,
-            TorizoRandomizedProjectileDefinitions.GoldenEgg(
-                movingRight: state.Posture.HasFlag(TorizoPostureFlags.FacingRight)));
+            TorizoRandomizedProjectileDefinitions.GoldenEgg.Toward(state.Posture.Facing));
     }
 
-    /// <summary>Attaches a caught super missile above the active hand and selects its facing-dependent program.</summary>
-    internal void SpawnGoldenTorizoSuperMissile(RoomEnemySlot torizo)
+    /// <summary>Attaches a caught super missile above the active hand and selects its facing-dependent animation.</summary>
+    internal void SpawnGoldenTorizoSuperMissile(RoomEnemyOccupant occupant, RoomEnemyPlace torizo, TorizoEnemyState torizoEnemyState)
     {
-        RoomEnemyProjectileSlot? projectile = _projectiles.AllocateEnemyProjectile();
+        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.GoldenTorizoSuperMissile, SuperMissile, SpriteGraphics.SpawnedBy(occupant, torizo.Shading));
         if (projectile is null)
             return;
 
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
-            projectile,
-            RoomEnemyProjectileKind.GoldenTorizoSuperMissile,
-            unchecked((ushort)(torizo.VramTilesIndex | torizo.PaletteIndex)));
-        bool facingRight = _access.FacesRight(torizo);
-        projectile.Variable0 = unchecked((ushort)(torizo.SlotIndex * 2));
-        projectile.Position = projectile.Position.WithWhole(new(unchecked((ushort)(torizo.Position.X.Whole + (facingRight ? 30 : -30))), unchecked((ushort)(torizo.Position.Y.Whole - 52))));
-        projectile.StartAnimation(new TorizoProjectileAnimation(facingRight ? TorizoProjectileProgram.SuperMissileRightInitial : TorizoProjectileProgram.SuperMissileLeftInitial));
+        SuperMissile.Held.Start(projectile, new TorizoOwnedProjectileState(torizo, torizoEnemyState));
+        bool facingRight = TorizoFacing.FacesRight(torizoEnemyState);
+        Offset16<RoomPixels> caught = TorizoProjectilePlacementDefinitions.CaughtSuperMissile;
+        projectile.Position = projectile.Position.WithWhole(torizo.Position.Whole + (facingRight ? caught : caught.MirroredX()));
+        projectile.StartAnimation(new TorizoProjectileAnimation(SuperMissile, facingRight ? TorizoProjectileSegment.SuperMissileRight : TorizoProjectileSegment.SuperMissileLeft));
     }
 
     /// <summary>Fires an eye beam from the facing-specific offset with room-RNG angular spread.</summary>
-    internal void SpawnGoldenTorizoEyeBeam(RoomEnemySlot torizo, int parameter)
+    internal void SpawnGoldenTorizoEyeBeam(RoomEnemyOccupant occupant, RoomEnemyPlace torizo, TorizoEnemyState torizoEnemyState)
     {
-        RoomEnemyProjectileSlot? projectile = _projectiles.AllocateEnemyProjectile();
+        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.GoldenTorizoEyeBeam, TorizoProjectiles, SpriteGraphics.SpawnedBy(occupant, torizo.Shading));
         if (projectile is null)
             return;
 
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
-            projectile,
-            RoomEnemyProjectileKind.GoldenTorizoEyeBeam,
-            unchecked((ushort)(torizo.VramTilesIndex | torizo.PaletteIndex)));
-        projectile.DirectionParameter = checked((ushort)parameter);
-        bool facingRight = _access.FacesRight(torizo);
-        InitializeTorizoRandomizedProjectile(
-            projectile,
-            torizo,
-            TorizoRandomizedProjectileDefinitions.GoldenEyeBeam(facingRight));
+        TorizoProjectiles.Held.Start(projectile, new TorizoOwnedProjectileState(torizo, torizoEnemyState));
+        HorizontalDirection facing = TorizoFacing.Posture(torizoEnemyState).Facing;
+        projectile.StartAnimation(new TorizoProjectileAnimation(TorizoProjectiles, TorizoProjectileSegment.EyeBeam));
+        Offset16<RoomPixels> muzzle = TorizoProjectilePlacementDefinitions.EyeBeamMuzzle;
+        projectile.Position = projectile.Position.WithWhole(torizo.Position.Whole + (facing == HorizontalDirection.Right ? muzzle : muzzle.MirroredX()));
+        // The beam's launch draws the velocity jitter every randomized launch draws; its aimed heading then sets its
+        // velocity, so the jitter only advances the room's random numbers (#1945, #2335).
+        SkipVelocityJitter();
 
-        int angle = ((_room.Random.Generate() & TorizoRandomDefinitions.EyeBeamSpreadMask) - 16 + 192 + (facingRight ? 0 : 128)) & TorizoRandomDefinitions.EyeBeamAngleMask;
-        int sineIndex = angle >> 1;
-        // The native combined table starts at negative cosine, not sine. Its
-        // quarter-turn offset selects sine for X; the unshifted sample gives Y.
-        projectile.Velocity = projectile.Velocity.WithX(new SnesSignedEightEight(unchecked((ushort)(8 *
-            EnemyTrigonometryTables.SignedNegativeCosineWord(sineIndex + 64)))));
-        projectile.Velocity = projectile.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(8 *
-            EnemyTrigonometryTables.SignedNegativeCosineWord(sineIndex)))));
+        // The beam's heading is its facing's, spread either way by its random spread.
+        TrigonometryAngle heading = EyeBeamHeading(facing, _room.Random.Next(TorizoRandomRolls.EyeBeamSpread));
+        projectile.Velocity = VelocityAlong(TorizoMotionDefinitions.EyeBeamSpeed, heading);
     }
 
     /// <summary>Applies the projectile definition and draws horizontal jitter before vertical jitter.</summary>
-    internal void InitializeTorizoRandomizedProjectile(
-        RoomEnemyProjectileSlot projectile,
-        RoomEnemySlot torizo,
+    private void InitializeTorizoRandomizedProjectile(
+        TorizoProjectileBehavior owner,
+        EnemyProjectile projectile,
+        RoomEnemyPlace torizo,
         TorizoRandomizedProjectileDefinition definition)
     {
-        projectile.StartAnimation(new TorizoProjectileAnimation(definition.Program));
+        projectile.StartAnimation(new TorizoProjectileAnimation(owner, definition.Animation));
         projectile.Position = projectile.Position.WithWhole(torizo.Position.Whole + definition.Offset);
-        // The native initializer draws the X jitter before the Y jitter.
-        short xVelocity = unchecked((short)(
-            definition.BaseVelocity.X.SignedRawValue + unchecked((byte)_room.Random.Generate()) - 128));
-        short yVelocity = unchecked((short)(
-            definition.BaseVelocity.Y.SignedRawValue + unchecked((byte)_room.Random.Generate()) - 128));
-        projectile.Velocity = new EightEightVector<RoomPixels>(xVelocity, yVelocity);
+        projectile.Velocity = definition.BaseVelocity + DrawVelocityJitter();
     }
 
-    /// <summary>Places a foot-specific dust effect 48 pixels below the statue after a landing step.</summary>
-    internal void SpawnBombTorizoLandingDust(RoomEnemySlot torizo, HorizontalDirection foot)
+    /// <summary>A randomized launch's velocity jitter (#2335): its X drawn from the room's random numbers before its Y.</summary>
+    private PixelVelocity<RoomPixels> DrawVelocityJitter()
     {
-        RoomEnemyProjectileSlot? projectile = _projectiles.AllocateEnemyProjectile();
-        if (projectile is null)
-            return;
-        RoomEnemyProjectileKind kind = foot == HorizontalDirection.Right
-            ? RoomEnemyProjectileKind.BombTorizoRightFootDust
-            : RoomEnemyProjectileKind.BombTorizoLeftFootDust;
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(projectile, kind, graphicsIndex: 0);
-        projectile.StartAnimation(new TorizoProjectileAnimation(foot == HorizontalDirection.Right ? TorizoProjectileProgram.LandingDustRightFoot : TorizoProjectileProgram.LandingDustLeftFoot));
-        projectile.Position = projectile.Position.WithWhole(new(unchecked((ushort)(torizo.Position.X.Whole + (foot == HorizontalDirection.Right ? 24 : -24))), unchecked((ushort)(torizo.Position.Y.Whole + 48))));
-    }
-
-    /// <summary>Moves Bomb Torizo's orb through walls and floor, disabling damage on impact and adding gravity in flight.</summary>
-    internal static void RunBombTorizoChozoOrbPreInstruction(
-        RoomEnemyProjectileSlot projectile,
-        RoomLevelData level)
-    {
-        if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Horizontal))
-        {
-            projectile.StartAnimation(new TorizoProjectileAnimation(TorizoProjectileProgram.ChozoOrbWallImpact));
-            projectile.CanDamageSamus = false;
-            return;
-        }
-
-        bool verticalCollision = EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Vertical);
-        if (unchecked((short)projectile.Velocity.Y.RawValue) >= 0 && verticalCollision)
-        {
-            projectile.Position = projectile.Position.WithWholeY(unchecked((ushort)(
-                (projectile.Position.Y.Whole & TorizoMotionDefinitions.BlockMask) + 6)));
-            projectile.StartAnimation(new TorizoProjectileAnimation(TorizoProjectileProgram.ChozoOrbFloorImpact));
-            projectile.CanDamageSamus = false;
-            return;
-        }
-
-        projectile.Velocity = projectile.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(projectile.Velocity.Y.RawValue + 18))));
-        if (TorizoMotionDefinitions.IsRunaway(projectile.Velocity.Y))
-            projectile.Clear();
-    }
-
-    /// <summary>Accelerates the sonic boom horizontally and switches to its non-damaging wall-impact program.</summary>
-    internal static void RunBombTorizoSonicBoomPreInstruction(
-        RoomEnemyProjectileSlot projectile,
-        RoomLevelData level)
-    {
-        if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Horizontal))
-        {
-            projectile.StartAnimation(new TorizoProjectileAnimation(TorizoProjectileProgram.SonicBoomWallImpact));
-            projectile.Variable0 = projectile.Position.X.Whole;
-            projectile.Variable1 = projectile.Position.Y.Whole;
-            projectile.CanDamageSamus = false;
-            return;
-        }
-
-        projectile.Velocity = projectile.Velocity.WithX(new SnesSignedEightEight(unchecked((ushort)(projectile.Velocity.X.RawValue +
-            (unchecked((short)projectile.Velocity.X.RawValue) < 0 ? -16 : 16)))));
-        if (TorizoMotionDefinitions.IsRunaway(projectile.Velocity.X))
-            projectile.Clear();
+        SignedEightEight x = VelocityJitter(_room.Random.Generate());
+        return new PixelVelocity<RoomPixels>(x, VelocityJitter(_room.Random.Generate()));
     }
 
     /// <summary>
-    /// Ports <c>$86:A887</c>, shared by Bomb Torizo's six gut-break droplets and its
-    /// low-health initial drool. The peculiar positive-three clamp is authentic: both the
-    /// negative and nonnegative drag branches load <c>$0003</c> when they cross zero.
+    /// Advances the room's random numbers past a randomized launch's velocity jitter, its X draw and then its Y, for a
+    /// launch whose velocity the jitter does not set.
     /// </summary>
-    internal static void RunBombTorizoDroolPreInstruction(
-        RoomEnemyProjectileSlot projectile,
+    private void SkipVelocityJitter()
+    {
+        _room.Random.Advance();
+        _room.Random.Advance();
+    }
+
+    /// <summary>A small random speed either way on one axis (TorizoRandomDefinitions.VelocityJitter).</summary>
+    private static SignedEightEight VelocityJitter(int random) => TorizoRandomDefinitions.VelocityJitter.Of(random);
+
+    /// <summary>Places a foot-specific dust effect below the statue after a landing step.</summary>
+    internal void SpawnLandingDust(RoomEnemyPlace torizo, HorizontalDirection foot)
+    {
+        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.TorizoLandingDust, TorizoProjectiles, graphics: SpriteGraphics.SharedStandard);
+        if (projectile is null)
+            return;
+        projectile.StartAnimation(new TorizoProjectileAnimation(TorizoProjectiles, foot == HorizontalDirection.Right ? TorizoProjectileSegment.LandingDustRightFoot : TorizoProjectileSegment.LandingDustLeftFoot));
+        Offset16<RoomPixels> dust = TorizoProjectilePlacementDefinitions.RightFootDust;
+        projectile.Position = projectile.Position.WithWhole(torizo.Position.Whole + (foot == HorizontalDirection.Right ? dust : dust.MirroredX()));
+    }
+
+    /// <summary>Moves Bomb Torizo's orb through walls and floor, disabling damage on impact and adding gravity in flight.</summary>
+    internal static void DropBombOrb(
+        TorizoProjectileBehavior owner,
+        EnemyProjectile projectile,
         RoomLevelData level)
     {
         if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Horizontal))
         {
-            projectile.StartAnimation(new TorizoProjectileAnimation(TorizoProjectileProgram.DroolWallImpact));
+            projectile.StartAnimation(new TorizoProjectileAnimation(owner, TorizoProjectileSegment.ChozoOrbWallImpact));
+            projectile.CanDamageSamus = false;
             return;
-        }
-
-        short xVelocity = unchecked((short)projectile.Velocity.X.RawValue);
-        if (xVelocity < 0)
-        {
-            int dragged = xVelocity + 4;
-            projectile.Velocity = projectile.Velocity.WithX(new SnesSignedEightEight(unchecked((ushort)(short)(dragged < 0 ? dragged : 3))));
-        }
-        else
-        {
-            int dragged = xVelocity - 4;
-            projectile.Velocity = projectile.Velocity.WithX(new SnesSignedEightEight(unchecked((ushort)(short)(dragged >= 0 ? dragged : 3))));
         }
 
         bool verticalCollision = EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Vertical);
-        if (unchecked((short)projectile.Velocity.Y.RawValue) >= 0 && verticalCollision)
+        if (!projectile.Velocity.Y.IsNegative && verticalCollision)
         {
-            projectile.Position = projectile.Position.WithWholeY(unchecked((ushort)(projectile.Position.Y.Whole - 3)));
-            projectile.StartAnimation(new TorizoProjectileAnimation(TorizoProjectileProgram.DroolFloorImpact));
+            projectile.Position = projectile.Position.WithWholeY(FloorBurstY(projectile));
+            projectile.StartAnimation(new TorizoProjectileAnimation(owner, TorizoProjectileSegment.ChozoOrbFloorImpact));
+            projectile.CanDamageSamus = false;
             return;
         }
 
-        projectile.Velocity = projectile.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(projectile.Velocity.Y.RawValue + 16))));
-        if (TorizoMotionDefinitions.IsRunaway(projectile.Velocity.Y))
-            projectile.Clear();
+        projectile.Velocity = projectile.Velocity.WithY(projectile.Velocity.Y + TorizoMotionDefinitions.BombOrbGravity);
+        if (IsRunaway(projectile.Velocity.Y))
+            projectile.Delete();
+    }
+
+    /// <summary>Accelerates the sonic boom horizontally and switches to its non-damaging wall-impact animation.</summary>
+    internal static void FlySonicBoom(
+        TorizoProjectileBehavior owner,
+        EnemyProjectile projectile,
+        RoomLevelData level)
+    {
+        if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Horizontal))
+        {
+            projectile.StartAnimation(new TorizoProjectileAnimation(owner, TorizoProjectileSegment.SonicBoomWallImpact));
+            projectile.Anchor = projectile.Position.Whole;
+            projectile.CanDamageSamus = false;
+            return;
+        }
+
+        projectile.Velocity = projectile.Velocity.WithX(projectile.Velocity.X.SpedUpBy(TorizoMotionDefinitions.SonicBoomAcceleration));
+        if (IsRunaway(projectile.Velocity.X))
+            projectile.Delete();
+    }
+
+    /// <summary>
+    /// Drops the drool: Bomb Torizo's six gut-break droplets and its
+    /// low-health initial drool alike. A drool that its drag slows past zero is left drifting at <see cref="TorizoMotionDefinitions.DroolPastRestDrift"/>, whichever way
+    /// it was moving.
+    /// </summary>
+    internal static void DropDrool(
+        TorizoProjectileBehavior owner,
+        EnemyProjectile projectile,
+        RoomLevelData level)
+    {
+        if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Horizontal))
+        {
+            projectile.StartAnimation(new TorizoProjectileAnimation(owner, TorizoProjectileSegment.DroolWallImpact));
+            return;
+        }
+
+        // The drag slows the drool toward rest; a step that would carry it past rest leaves it drifting right instead.
+        SignedEightEight xVelocity = projectile.Velocity.X;
+        SignedEightEight dragged = xVelocity.DraggedBy(TorizoMotionDefinitions.DroolDrag);
+        projectile.Velocity = projectile.Velocity.WithX(dragged.IsNegative == xVelocity.IsNegative
+            ? dragged
+            : TorizoMotionDefinitions.DroolPastRestDrift);
+
+        bool verticalCollision = EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Vertical);
+        if (!projectile.Velocity.Y.IsNegative && verticalCollision)
+        {
+            projectile.Position = projectile.Position.WithWhole(projectile.Position.Whole + TorizoProjectilePlacementDefinitions.DroolSplashLift);
+            projectile.StartAnimation(new TorizoProjectileAnimation(owner, TorizoProjectileSegment.DroolFloorImpact));
+            return;
+        }
+
+        projectile.Velocity = projectile.Velocity.WithY(projectile.Velocity.Y + TorizoMotionDefinitions.DroolAndMissileGravity);
+        if (IsRunaway(projectile.Velocity.Y))
+            projectile.Delete();
     }
 
     /// <summary>Bounces Golden Torizo's orb off walls and the floor, slowing horizontal motion until floor impact.</summary>
-    internal static void RunGoldenTorizoChozoOrbPreInstruction(
-        RoomEnemyProjectileSlot projectile,
+    internal static void BounceGoldenOrb(
+        TorizoProjectileBehavior owner,
+        EnemyProjectile projectile,
         RoomLevelData level)
     {
         if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Horizontal))
-            projectile.Velocity = projectile.Velocity.WithX(new SnesSignedEightEight(unchecked((ushort)-unchecked((short)projectile.Velocity.X.RawValue))));
+            projectile.Velocity = projectile.Velocity.WithX(-projectile.Velocity.X);
 
         bool verticalCollision = EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Vertical);
-        if (verticalCollision && unchecked((short)projectile.Velocity.Y.RawValue) >= 0)
+        if (verticalCollision && !projectile.Velocity.Y.IsNegative)
         {
-            short xVelocity = unchecked((short)projectile.Velocity.X.RawValue);
-            projectile.Velocity = projectile.Velocity.WithX(new SnesSignedEightEight(unchecked((ushort)(xVelocity >= 0
-                ? xVelocity - 64
-                : xVelocity + 64))));
-            projectile.Velocity = projectile.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)-(projectile.Velocity.Y.RawValue >> 1))));
-            if (TorizoMotionDefinitions.HasSettled(projectile.Velocity.Y))
+            projectile.Velocity = projectile.Velocity.WithX(projectile.Velocity.X.DraggedBy(TorizoMotionDefinitions.GoldenOrbBounceDrag));
+            // The orb is falling here, so it bounces back up at half its fall speed
+            // (SignedEightEight.DividedRoundingDown).
+            projectile.Velocity = projectile.Velocity.WithY(-projectile.Velocity.Y.DividedRoundingDown(2));
+            if (HasSettled(projectile.Velocity.Y))
             {
-                projectile.Position = projectile.Position.WithWholeY(unchecked((ushort)(
-                    (projectile.Position.Y.Whole & TorizoMotionDefinitions.BlockMask) + 6)));
-                projectile.StartAnimation(new TorizoProjectileAnimation(TorizoProjectileProgram.ChozoOrbFloorImpact));
+                projectile.Position = projectile.Position.WithWholeY(FloorBurstY(projectile));
+                projectile.StartAnimation(new TorizoProjectileAnimation(owner, TorizoProjectileSegment.ChozoOrbFloorImpact));
                 projectile.CanDamageSamus = false;
                 return;
             }
         }
 
-        projectile.Velocity = projectile.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(projectile.Velocity.Y.RawValue + 24))));
+        projectile.Velocity = projectile.Velocity.WithY(projectile.Velocity.Y + TorizoMotionDefinitions.GoldenOrbGravity);
     }
 
-    /// <summary>Counts down the egg's hatch timer while bouncing it off terrain with horizontal drag and gravity.</summary>
-    internal static void RunGoldenTorizoEggPreInstruction(
-        RoomEnemyProjectileSlot projectile,
+    /// <summary>Steps the egg's hatch timer while bouncing it off terrain with horizontal drag and gravity; it hatches as the timer runs out.</summary>
+    private static void BounceEgg(
+        TorizoProjectileBehavior owner,
+        EnemyProjectile projectile,
         RoomLevelData level)
     {
-        NativeWordCounterStep hatch = NativeCountdown.FromRaw(checked((ushort)projectile.Variable1)).Decrement();
-        projectile.Variable1 = hatch.Value;
-        if (hatch.IsNegative)
+        GoldenTorizoEggState egg = owner.Eggs.Of(projectile);
+        if (egg.HatchTimer.StepRunsOut())
         {
-            // The hatch timer steps the sleeping list past its sleep.
-            projectile.StartAnimation(new TorizoProjectileAnimation(TorizoProjectileAnimations.AfterSleep(RunningTorizoProjectileProgram(projectile))));
-            projectile.Velocity = projectile.Velocity.WithX(new SnesSignedEightEight(((TorizoPostureFlags)projectile.Variable0).HasFlag(TorizoPostureFlags.FacingRight)
-                ? (ushort)256
-                : unchecked((ushort)-256)));
+            // The rolling egg holds its picture until it hatches, showing the side it was laid facing.
+            projectile.StartAnimation(new TorizoProjectileAnimation(owner, egg.LaidFacing == HorizontalDirection.Right
+                ? TorizoProjectileSegment.EggHatchingRight
+                : TorizoProjectileSegment.EggHatchingLeft));
+            projectile.Velocity = projectile.Velocity.WithX(TorizoMotionDefinitions.EggHatchingSpeed.Toward(egg.Facing));
             return;
         }
 
         if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Horizontal))
         {
-            projectile.Velocity = projectile.Velocity.WithX(new SnesSignedEightEight(unchecked((ushort)-unchecked((short)projectile.Velocity.X.RawValue))));
-            projectile.Variable0 = ((TorizoPostureFlags)projectile.Variable0 ^ TorizoPostureFlags.FacingRight).ToNativeWord();
+            projectile.Velocity = projectile.Velocity.WithX(-projectile.Velocity.X);
+            egg.Facing = egg.Facing.Reversed();
         }
 
         if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Vertical) &&
-            unchecked((short)projectile.Velocity.Y.RawValue) >= 0)
+            !projectile.Velocity.Y.IsNegative)
         {
-            short xVelocity = unchecked((short)projectile.Velocity.X.RawValue);
-            projectile.Velocity = projectile.Velocity.WithX(new SnesSignedEightEight(unchecked((ushort)(xVelocity + (xVelocity < 0 ? 32 : -32)))));
-            projectile.Velocity = projectile.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)-unchecked((short)projectile.Velocity.Y.RawValue))));
+            projectile.Velocity = projectile.Velocity.WithX(projectile.Velocity.X.DraggedBy(TorizoMotionDefinitions.EggBounceDrag));
+            projectile.Velocity = projectile.Velocity.WithY(-projectile.Velocity.Y);
         }
 
-        projectile.Velocity = projectile.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(projectile.Velocity.Y.RawValue + 48))));
-        if (TorizoMotionDefinitions.IsRunaway(projectile.Velocity.Y))
-            projectile.Clear();
+        projectile.Velocity = projectile.Velocity.WithY(projectile.Velocity.Y + TorizoMotionDefinitions.EggAcceleration);
+        if (IsRunaway(projectile.Velocity.Y))
+            projectile.Delete();
     }
 
     /// <summary>Accelerates the hatched egg sideways and changes to its fall phase when it hits a wall.</summary>
     internal static void RunGoldenTorizoEggHorizontalCharge(
-        RoomEnemyProjectileSlot projectile,
+        TorizoProjectileBehavior owner,
+        EnemyProjectile projectile,
         RoomLevelData level)
     {
         if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Horizontal))
         {
-            projectile.PreInstruction =
-                EnemyProjectilePreInstruction.GoldenTorizoEgg_HitWall;
-            projectile.Velocity = projectile.Velocity.WithY(new SnesSignedEightEight(0));
+            projectile.StartMotion(owner, TorizoProjectileMotion.EggDropping);
+            projectile.Velocity = projectile.Velocity.WithY(SignedEightEight.Zero);
             return;
         }
 
-        projectile.Velocity = projectile.Velocity.WithX(new SnesSignedEightEight(unchecked((ushort)(projectile.Velocity.X.RawValue +
-            (((TorizoPostureFlags)projectile.Variable0).HasFlag(TorizoPostureFlags.FacingRight) ? 48 : -48)))));
+        projectile.Velocity = projectile.Velocity.WithX(owner.Eggs.Of(projectile).Facing == HorizontalDirection.Right
+            ? projectile.Velocity.X + TorizoMotionDefinitions.EggAcceleration
+            : projectile.Velocity.X - TorizoMotionDefinitions.EggAcceleration);
     }
 
-    /// <summary>Accelerates the egg downward until floor contact selects the facing-specific break program.</summary>
+    /// <summary>Accelerates the egg downward until floor contact selects the facing-specific break animation.</summary>
     internal static void RunGoldenTorizoEggFall(
-        RoomEnemyProjectileSlot projectile,
+        TorizoProjectileBehavior owner,
+        EnemyProjectile projectile,
         RoomLevelData level)
     {
         if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Vertical))
         {
-            projectile.StartAnimation(new TorizoProjectileAnimation(((TorizoPostureFlags)projectile.Variable0).HasFlag(TorizoPostureFlags.FacingRight) ? TorizoProjectileProgram.EggBreakRight : TorizoProjectileProgram.EggBreakLeft));
+            projectile.StartAnimation(new TorizoProjectileAnimation(owner, owner.Eggs.Of(projectile).Facing == HorizontalDirection.Right ? TorizoProjectileSegment.EggBreakRight : TorizoProjectileSegment.EggBreakLeft));
             return;
         }
 
-        projectile.Velocity = projectile.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(projectile.Velocity.Y.RawValue + 48))));
-    }
-
-    /// <summary>Keeps the held super missile beside Golden Torizo's hand, clearing it if its owner is gone.</summary>
-    internal void RunGoldenTorizoSuperMissilePreInstruction(RoomEnemyProjectileSlot projectile)
-    {
-        TorizoEnemyState? state = GoldenTorizo;
-        if (state is null)
-        {
-            projectile.Clear();
-            return;
-        }
-
-        RoomEnemySlot torizo = state.Slot;
-        projectile.Position = projectile.Position.WithWhole(new(unchecked((ushort)(torizo.Position.X.Whole +
-            (_access.FacesRight(torizo) ? 32 : -32))), unchecked((ushort)(torizo.Position.Y.Whole - 52))));
+        projectile.Velocity = projectile.Velocity.WithY(projectile.Velocity.Y + TorizoMotionDefinitions.EggAcceleration);
     }
 
     /// <summary>Moves the thrown super missile until wall or downward floor impact, applying gravity in flight.</summary>
     internal static void RunGoldenTorizoSuperMissileFlight(
-        RoomEnemyProjectileSlot projectile,
+        TorizoProjectileBehavior owner,
+        EnemyProjectile projectile,
         RoomLevelData level)
     {
         bool impact = EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Horizontal);
         if (!impact)
         {
             bool verticalCollision = EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Vertical);
-            impact = verticalCollision && unchecked((short)projectile.Velocity.Y.RawValue) >= 0;
+            impact = verticalCollision && !projectile.Velocity.Y.IsNegative;
         }
 
         if (impact)
         {
-            projectile.StartAnimation(new TorizoProjectileAnimation(TorizoProjectileProgram.SuperMissileImpact));
+            projectile.StartAnimation(new TorizoProjectileAnimation(owner, TorizoProjectileSegment.SuperMissileImpact));
             return;
         }
 
-        projectile.Velocity = projectile.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(projectile.Velocity.Y.RawValue + 16))));
-        if (TorizoMotionDefinitions.IsRunaway(projectile.Velocity.Y))
-            projectile.Clear();
+        projectile.Velocity = projectile.Velocity.WithY(projectile.Velocity.Y + TorizoMotionDefinitions.DroolAndMissileGravity);
+        if (IsRunaway(projectile.Velocity.Y))
+            projectile.Delete();
     }
 
-    /// <summary>Aims the thrown missile toward or away from Samus using the native up-zero angle convention.</summary>
+    /// <summary>Throws the missile toward or away from Samus.</summary>
     internal static void SetGoldenTorizoSuperMissileVelocity(
-        RoomEnemyProjectileSlot projectile,
+        EnemyProjectile projectile,
         SamusState samus,
-        bool awayFromSamus)
+        HorizontalDirection turn)
     {
-        byte angle = EnemyMath.CalculateCartridgeAngle(
-            new(unchecked((short)(samus.Position.X.Whole - projectile.Position.X.Whole)), unchecked((short)(samus.Position.Y.Whole - projectile.Position.Y.Whole)))).ReinterpretAsTableAngle().RawValue;
-        angle = awayFromSamus
-            ? unchecked((byte)(angle | TorizoMotionDefinitions.AwayHalfTurn))
-            : unchecked((byte)(angle & TorizoMotionDefinitions.TowardHalfTurn));
+        TrigonometryAngle aim = EnemyMath.CalculateAimAngle(samus.Position.Whole - projectile.Position.Whole);
+        TrigonometryAngle angle = aim.InHalfTurnToward(turn);
 
-        // Preserve the native up-zero angle convention: X is sine, Y is
-        // negative cosine. Starting both reads at sine rotates the shot.
-        projectile.Velocity = projectile.Velocity.WithX(new SnesSignedEightEight(unchecked((ushort)(4 *
-            EnemyTrigonometryTables.SignedNegativeCosineWord(angle + 64)))));
-        projectile.Velocity = projectile.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(4 *
-            EnemyTrigonometryTables.SignedNegativeCosineWord(angle)))));
+        // The missile's X speed follows the angle's cosine and its Y speed its negative sine.
+        projectile.Velocity = new(
+            SpeedAlongAngle.Along(TorizoMotionDefinitions.ThrownSuperMissileSpeed, angle + TrigonometryAngle.QuarterTurn),
+            SpeedAlongAngle.Along(TorizoMotionDefinitions.ThrownSuperMissileSpeed, angle + TrigonometryAngle.HalfTurn));
     }
 
     /// <summary>Selects wall or floor impact artwork when the eye beam strikes terrain.</summary>
-    internal static void RunGoldenTorizoEyeBeamPreInstruction(
-        RoomEnemyProjectileSlot projectile,
+    internal static void FlyEyeBeam(
+        TorizoProjectileBehavior owner,
+        EnemyProjectile projectile,
         RoomLevelData level)
     {
         if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Horizontal))
         {
-            projectile.StartAnimation(new TorizoProjectileAnimation(TorizoProjectileProgram.EyeBeamWallImpact));
+            projectile.StartAnimation(new TorizoProjectileAnimation(owner, TorizoProjectileSegment.EyeBeamWallImpact));
             return;
         }
 
         if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Vertical))
         {
-            projectile.Position = projectile.Position.WithWholeY(unchecked((ushort)(
-                (projectile.Position.Y.Whole & TorizoMotionDefinitions.BlockMask) + 6)));
-            projectile.StartAnimation(new TorizoProjectileAnimation(TorizoProjectileProgram.EyeBeamFloorImpact));
+            projectile.Position = projectile.Position.WithWholeY(FloorBurstY(projectile));
+            projectile.StartAnimation(new TorizoProjectileAnimation(owner, TorizoProjectileSegment.EyeBeamFloorImpact));
         }
     }
 
     /// <summary>
-    /// Ports instruction <c>$86:AB8A</c>. Its two inline header operands are Bomb Torizo's area-zero orb and Golden
-    /// Torizo's nonzero-area orb, which the cue carries as its typed meaning. This runtime already identifies the
-    /// concrete loaded variant, which is the exact room-scoped equivalent of consulting the global area byte.
+    /// Spawns the piece of Bomb Torizo's breaking statue hand that the hand asks for, placed from the hand's block and
+    /// falling as its definition says; nothing spawns when the room has no place left for an enemy projectile.
     /// </summary>
-    internal void RequestTorizoChozoOrbDrop(RoomEnemyProjectileSlot projectile)
-    {
-        if (projectile.Kind is not (
-                RoomEnemyProjectileKind.BombTorizoChozoOrb or
-                RoomEnemyProjectileKind.GoldenTorizoChozoOrb))
-        {
-            throw new InvalidOperationException(
-                $"Projectile {projectile.Kind} reached the Torizo-orb drop.");
-        }
-
-        EnemyDefinitionId header = GoldenTorizo is not null
-            ? EnemyDefinitionId.GoldenTorizoOrb
-            : EnemyDefinitionId.BombTorizoOrb;
-
-        RoomEnemyDefinition definition = _room.LoadedDefinitions.ReadEnemyDefinition(header);
-        TorizoOrbDropRequests.Add(new TorizoOrbDropRequest());
-        _deathsAndDrops.SpawnEnemyDropFromChanceTable(
-            projectile.Position.Whole,
-            definition.ItemDropChancesPointer);
-    }
-
-    /// <summary>
-    /// Allocates the room-graphics enemy projectile requested by PLM instruction
-    /// <c>$84:D357</c>, then runs initializer <c>$86:A764</c> against the publishing PLM's
-    /// block coordinates.
-    /// </summary>
-    public RoomEnemyProjectileSlot? SpawnBombTorizoStatueBreakingProjectile(
+    public void SpawnBombTorizoStatueBreakingProjectile(
         BombTorizoStatueProjectileRequest request)
     {
-        _room.EnsureLoaded();
-        BombTorizoStatueFragmentDefinition definition =
-            BombTorizoStatueFragmentDefinitions.ForFragment(request.Fragment);
+        BombTorizoStatueFragmentDefinition definition = BombTorizoStatueFragmentDefinitions.Fragments[request.Fragment];
 
-        RoomEnemyProjectileSlot? projectile = _projectiles.AllocateEnemyProjectile();
+        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.BombTorizoStatueBreaking, TorizoProjectiles, graphics: SpriteGraphics.SharedStandard);
         if (projectile is null)
-            return null; // SpawnEprojInner silently drops work when all eighteen slots fill.
+            return; // Nothing spawns when the room has no place left for an enemy projectile.
 
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
-            projectile,
-            RoomEnemyProjectileKind.BombTorizoStatueBreaking,
-            graphicsIndex: 0);
 
-        projectile.StartAnimation(new TorizoProjectileAnimation(definition.Program));
-        projectile.Position = projectile.Position.WithWhole(request.PlmBlock.ToRoomPixels() + definition.Offset);
-        projectile.Velocity = projectile.Velocity.WithY(new SnesSignedEightEight(definition.YVelocity));
-        projectile.Variable1 = definition.Acceleration;
-        return projectile;
+        projectile.StartAnimation(new TorizoProjectileAnimation(TorizoProjectiles, definition.Animation));
+        projectile.Position = projectile.Position.WithWhole(request.RoomObjectBlock.ToRoomPixels() + definition.Offset);
+        projectile.Velocity = projectile.Velocity.WithY(BombTorizoStatueFragmentDefinitions.InitialFallSpeed);
+        TorizoProjectiles.StatueFragments.Start(projectile, new BombTorizoStatueFragmentState(BombTorizoStatueFragmentDefinitions.Acceleration));
     }
+
+    /// <summary>Whether a projectile has run away: it moves at least <see cref="TorizoMotionDefinitions.RunawaySpeed"/>.</summary>
+    private static bool IsRunaway(SignedEightEight speed) => speed >= TorizoMotionDefinitions.RunawaySpeed;
 
     /// <summary>
-    /// Ports pre-instruction <c>$86:A8EF</c>, including its authentic unindexed read from
-    /// physical slot zero's variable-F word when applying acceleration.
+    /// Whether a bounced Chozo orb's rebound has settled: an upward speed under <see cref="TorizoMotionDefinitions.SettledBounceSpeed"/>.
     /// </summary>
-    internal void RunBombTorizoStatueBreakingPreInstruction(
-        RoomEnemyProjectileSlot projectile,
-        RoomLevelData level)
-    {
-        bool collided = EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Vertical);
-        if (unchecked((short)projectile.Velocity.Y.RawValue) < 0 || !collided)
-        {
-            // The initializer writes $0010 to every fragment's own F word, but A8EF's ROM
-            // instruction omits X and reads `$1B23` (physical slot zero) literally. The
-            // retail quirk normally leaves these first eight actors at constant speed;
-            // retaining it matters if another projectile already occupies slot zero.
-            projectile.Velocity = projectile.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(
-                projectile.Velocity.Y.RawValue + _projectiles.EnemyProjectiles[0].Variable1))));
-            if (TorizoMotionDefinitions.IsRunaway(projectile.Velocity.Y))
-                projectile.Velocity = projectile.Velocity.WithY(new SnesSignedEightEight(TorizoMotionDefinitions.RunawaySpeed));
-            return;
-        }
+    private static bool HasSettled(SignedEightEight speed) =>
+        speed.IsNegative && speed >= -TorizoMotionDefinitions.SettledBounceSpeed;
 
-        projectile.PreInstruction =
-            EnemyProjectilePreInstruction.BombTorizoStatueFragment_Stopped;
-    }
+    /// <summary>
+    /// Where a projectile that struck a floor bursts: a little below the top of the block it lies in.
+    /// </summary>
+    private static int FloorBurstY(EnemyProjectile projectile) =>
+        RoomGridConversions.BlockStart(projectile.Position.Y.Whole) + TorizoProjectilePlacementDefinitions.FloorBurstDepth;
 }

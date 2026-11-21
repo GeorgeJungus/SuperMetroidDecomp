@@ -1,84 +1,75 @@
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Frontend.Intro.Artwork;
 using SuperMetroid.Core.Assets;
 
 namespace SuperMetroid.Core.Frontend.Intro;
 
-/// <summary>One of four Baby-Metroid slime drops created by $8B:BA73.</summary>
+/// <summary>One of four Baby-Metroid slime drops created when the confused baby first cries.</summary>
 internal sealed class IntroEggSlimeDrop
 {
-    /// <summary>Discovery sprite owning this drop's position, timer, and impact instruction list.</summary>
-    internal readonly IntroDiscoverySprite sprite;
-    /// <summary>Stops velocity integration when the drop reaches the puddle-animation height.</summary>
-    private bool motionEnabled = true;
+    /// <summary>Discovery sprite owning this drop's position and impact animation.</summary>
+    private readonly CinematicActor<IntroEggEffectAnimation, CinematicSpritePose, NoAnimationCue> sprite;
+    /// <summary>How the drop flies: its sideways drift and its vertical speed for each update it has flown.</summary>
+    private readonly IntroEggSlimeLaunch launch;
+    /// <summary>
+    /// The updates the drop has fallen (#1781): its age is its place along its fall's curve. Every drop reaches the
+    /// puddle height within its curve.
+    /// </summary>
+    private readonly UpdateCountdown fall;
+    /// <summary>Whether the drop still flies, or splashes where it reached the puddle-animation height.</summary>
+    private IntroEggSlimeDropPhase phase;
 
-    /// <summary>Starts one of four drops at the confused Baby's position, using its index as trajectory selector.</summary>
-    public IntroEggSlimeDrop(Position16<ScreenPixels> babyPosition, byte index)
+    /// <summary>Starts a drop at the confused Baby's position, flying as <paramref name="launch"/> says.</summary>
+    public IntroEggSlimeDrop(Offset16<ScreenPixels> babyPosition, IntroEggSlimeLaunch launch)
     {
-        if (index >= IntroEggEffectDefinitions.SlimeDropCount)
-            throw new ArgumentOutOfRangeException(nameof(index));
+        CinematicActorDefinition<IntroEggEffectAnimation> definition = IntroEggEffectDefinitions.SlimeDrop;
+        this.launch = launch;
+        fall = UpdateCountdown.Lasting(launch.Fall.Updates);
 
-        CinematicActorDefinition definition = IntroEggEffectDefinitions.SlimeDrop;
-
-        // $AA9A copies the confused baby's slot coordinates rather than using a separate
-        // literal position table. Its low timer byte remains the horizontal trajectory ID.
-        sprite = new IntroDiscoverySprite(
-            babyPosition,
-            paletteBits: IntroCinematicRomData.Objects.DiscoveryPalette.Raw,
-            program: definition.Program)
-        {
-            GeneralTimer = index,
-        };
-        sprite.InstallPreInstruction(definition.PreInstruction);
+        // Every drop starts where the confused Baby is.
+        sprite = new(babyPosition, IntroShades.Drawn(IntroSpriteColouring.DiscoveryActors), IntroEggEffectAnimations.Effects,
+            definition.Animation);
     }
 
-    /// <summary>Applies index-specific horizontal motion and parity-specific gravity until Y $A8, then runs the puddle list in place.</summary>
+    /// <summary>
+    /// Flies the drop by its launch until it reaches <see cref="IntroEggEffectDefinitions.SlimeDropLandingY"/>, then plays
+    /// the puddle animation in place.
+    /// </summary>
     public void Step()
     {
         if (!sprite.IsActive)
             return;
 
-        if (motionEnabled)
+        if (phase == IntroEggSlimeDropPhase.Falling)
         {
-            if (sprite.PreInstruction != IntroEggEffectDefinitions.SlimeDrop.PreInstruction)
-            {
-                throw new InvalidDataException(
-                    $"Intro egg slime names invalid pre-instruction {sprite.PreInstruction}.");
-            }
-            AddVelocity(axis: Axis.Horizontal, IntroEggMotionDefinitions.SlimeX(SnesLittleEndian.LowByte(sprite.GeneralTimer)));
+            AddVelocity(axis: Axis.Horizontal, launch.Drift);
+            AddVelocity(axis: Axis.Vertical, launch.Fall.Speed(fall.Age));
 
-            // BIT #1 selects two different gravity curves. This is the parameter's parity,
-            // not an animation-frame toggle: odd drops begin at -2 px/frame, evens at -3.
-            AddVelocity(axis: Axis.Vertical, IntroEggMotionDefinitions.SlimeY(
-                SnesLittleEndian.HighByte(sprite.GeneralTimer), odd: (sprite.GeneralTimer & 1) != 0));
-
-            if (unchecked((short)(sprite.WholePosition.Y - 168)) >= 0)
+            if (sprite.ScreenPlace.Y >= IntroEggEffectDefinitions.SlimeDropLandingY)
             {
-                // $AAB3 changes both list and pre-instruction, freezing the impact point
-                // while CD71 plays four ten-frame puddle frames and deletes the actor.
-                sprite.Start(CinematicSpriteProgram.MetroidEggParticleHitGround);
-                sprite.InstallPreInstruction(
-                    CinematicSpritePreInstruction.NoOp);
-                motionEnabled = false;
+                // Landing changes the animation and stops the drop, freezing the impact point
+                // while the puddle animation plays and deletes the actor.
+                sprite.Start(IntroEggEffectAnimation.SlimeImpact);
+                phase = IntroEggSlimeDropPhase.Splashing;
             }
             else
             {
-                sprite.GeneralTimer = unchecked((ushort)(sprite.GeneralTimer + 256));
+                fall.Count();
             }
         }
 
         sprite.Step();
     }
 
-    /// <summary>Draws the drop's current frame with installed egg-effect artwork when provided.</summary>
-    public void Draw(ScreenSprites objects,
-        IntroEggEffectSpritePresentation? installedArt = null) =>
-        sprite.Draw(objects, installedArt: installedArt);
+    /// <summary>Draws the drop's current frame with the installed egg-effect artwork.</summary>
+    public void Draw(ScreenSprites screenSprites, IIntroCinematicSpritePresentation installedArt) =>
+        sprite.Draw(screenSprites, installedArt: installedArt);
 
-    /// <summary>Adds native 16.16 motion to one screen coordinate while preserving its fractional part.</summary>
-    private void AddVelocity(Axis axis, SnesSignedSixteenSixteen velocity)
+    /// <summary>Moves one screen coordinate by a velocity, carrying its fraction of a pixel.</summary>
+    private void AddVelocity(Axis axis, SignedSixteenSixteen velocity)
     {
         sprite.Position = axis == Axis.Horizontal
-            ? sprite.Position.WithX(IntroCinematicMotion.AddSixteenSixteen(sprite.Position.X, velocity.WholeWord, velocity.Fraction))
-            : sprite.Position.WithY(IntroCinematicMotion.AddSixteenSixteen(sprite.Position.Y, velocity.WholeWord, velocity.Fraction));
+            ? sprite.Position.WithX(sprite.Position.X + velocity)
+            : sprite.Position.WithY(sprite.Position.Y + velocity);
     }
 }

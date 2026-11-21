@@ -21,11 +21,11 @@ internal static class BoostFloorScrollVerification
     internal static void VerifyBoostFloorScroll()
     {
         var runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true);
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.Dachora, camera: new Position16<RoomPixels>(1024, 0));
-        var samus = runtime.Player.IntroducedSamus;
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.Dachora, camera: new Position16<RoomPixels>(1024, 0));
+        var samus = runtime.Player.Samus;
         samus.Control.Unlock();
         samus.PoseId = SamusPoseId.MovingRightNormalPose;
         samus.EquippedItems = SamusEquipmentFlags.SpeedBooster;
@@ -37,13 +37,13 @@ internal static class BoostFloorScrollVerification
         samus.HorizontalSpeed.HasRunningMomentum = true;
         samus.HorizontalSpeed.BaseSpeed = samus.HorizontalSpeed.BaseSpeed.WithWhole(2);
         samus.HorizontalSpeed.ExtraRunSpeed = samus.HorizontalSpeed.ExtraRunSpeed.WithWhole(7);
-        samus.HorizontalSpeed.SpeedBoostCounter = new SamusSpeedBoostCounter(SamusSpeedBoostCounterFixtures.ActiveStageWord | 1);
+        samus.HorizontalSpeed.SpeedBoostCounter = new SamusSpeedBoostCounter(4, 1);
         for (int tick = 0; tick < 420; tick++)
         {
-            runtime.StepFrame((SnesButton.Right | runtime.Options.ControllerBindings.Dash | runtime.Options.ControllerBindings.Shoot));
+            runtime.StepFrame((ControllerButton.Right | runtime.Options.ControllerBindings[SuperMetroid.Core.Input.ControllerAction.Dash] | runtime.Options.ControllerBindings[SuperMetroid.Core.Input.ControllerAction.Shoot]));
             if (tick >= 40)
             {
-                AssertEqual(RoomScrollState.Green, runtime.Room.LoadedCamera.Scrolls.ReadNativeState(11),
+                AssertEqual(RoomScrollState.Open, runtime.Room.LoadedCamera.Scrolls.ReadScreen(new(4, 1)),
                     "lower trigger keeps shaft unlocked after torso leaves upper trigger");
                 int screenY = samus.Position.Y.Whole - runtime.Room.LoadedCamera.PixelPosition.Y;
                 AssertTrue(screenY is >= 32 and < 224, "falling Samus remains within the viewport without byte wrapping");

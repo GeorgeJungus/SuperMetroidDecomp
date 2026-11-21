@@ -1,73 +1,76 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using K = SuperMetroid.Core.Enemies.Kago.KagoBugProjectileCueKind;
-using P = SuperMetroid.Core.Enemies.Kago.KagoBugProjectileProgram;
+using P = SuperMetroid.Core.Enemies.Kago.KagoBugProjectileSegment;
+using SuperMetroid.Core.Enemies.Projectiles;
 
 namespace SuperMetroid.Core.Enemies.Kago;
 
 /// <summary>
-/// The Kago bugs' landing, falling, jumping and shot programs (#641), in place of their bank-$86 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="KagoBugProjectileFrame"/> pose and each command becomes a <see cref="KagoBugProjectileCue"/> with its typed operands.
+/// The Kago bugs' landing, falling, jumping and shot animations (#641). Each
+/// frame shows a <see cref="EnemyProjectileFrameId"/> and each cue is a <see cref="KagoBugProjectileCue"/> naming what it does.
 /// </summary>
 internal static class KagoBugProjectileAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<KagoBugProjectileProgram, KagoBugProjectileFrame, KagoBugProjectileCue> Programs { get; } = new(
-        new Dictionary<KagoBugProjectileProgram, AnimationProgramStep<KagoBugProjectileProgram, KagoBugProjectileFrame, KagoBugProjectileCue>[]>
+    /// <summary>
+    /// How long a landed bug idles, 32767 updates (just over nine minutes), before its animation starts the landing again
+    /// (#1607), kept exact (#1627): when it runs out the landing replays and raises its idle cue again, which gameplay sees.
+    /// The falling and jumping poses are held instead: their animations show the same pose again, so they rest on it for good.
+    /// </summary>
+    private const int LandedIdleDuration = 32767;
+
+    /// <summary>A shot bug's flare burst pictures (#2557).</summary>
+    private static FlareBurst Burst { get; } = new(EnemyProjectileFrameId.KagoBugSpark, EnemyProjectileFrameId.KagoBugFlareBall, EnemyProjectileFrameId.KagoBugFlareRingCored,
+        EnemyProjectileFrameId.KagoBugFlareRing, EnemyProjectileFrameId.KagoBugFlareRingFading);
+
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<KagoBugProjectileSegment, EnemyProjectileFrameId, KagoBugProjectileCue> Segments { get; } = new(
+        new Dictionary<KagoBugProjectileSegment, AnimationBeat<EnemyProjectileFrameId, KagoBugProjectileCue>[]>
     {
-        [P.SharedDelete] =
-        [
-            Cue(new(K.Delete)),
-            Hold,
-        ],
         [P.Landed] =
         [
-            Show(0, 5),
+            Show(EnemyProjectileFrameId.KagoBugCrouched, 5),
             Cue(new(K.StartIdle)),
-            Show(1, 32767),
-            GoTo(P.Landed),
+            Show(EnemyProjectileFrameId.KagoBugStanding, LandedIdleDuration),
         ],
         [P.Falling] =
         [
-            Show(2, 32767),
-            GoTo(P.Falling),
+            Hold(EnemyProjectileFrameId.KagoBugStanding),
         ],
         [P.JumpStart] =
         [
-            Show(3, 16),
-            Show(4, 5),
+            Show(EnemyProjectileFrameId.KagoBugCrouched, 16),
+            Show(EnemyProjectileFrameId.KagoBugStanding, 5),
             Cue(new(K.StartJump)),
-            FallInto(P.JumpLoop),
-        ],
-        [P.JumpLoop] =
-        [
-            Show(5, 32767),
-            GoTo(P.JumpLoop),
+            Hold(EnemyProjectileFrameId.KagoBugLeaping),
         ],
         [P.Shot] =
         [
-            Cue(new(K.UsePaletteZero)),
-            Show(6, 4),
-            Show(7, 4),
-            Show(8, 4),
-            Show(9, 4),
-            Show(10, 4),
+            .. FlareBurst.Steady<KagoBugProjectileCue>(Burst, 4),
             Cue(new(K.SpawnDrop)),
-            GoTo(P.SharedDelete),
+            Cue(new(K.Delete)),
+        ],
+        [P.Waiting] =
+        [
+            Hold(EnemyProjectileFrameId.KagoBugCurledUp),
         ],
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<KagoBugProjectileProgram, KagoBugProjectileFrame, KagoBugProjectileCue> Show(int pose, int duration) => AnimationProgramStep<KagoBugProjectileProgram, KagoBugProjectileFrame, KagoBugProjectileCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    internal static IReadOnlyDictionary<KagoBugProjectileSegment, Animation<KagoBugProjectileSegment>> StartingAt { get; } = new Dictionary<KagoBugProjectileSegment, Animation<KagoBugProjectileSegment>>
+    {
+        [P.Landed] = Animation<KagoBugProjectileSegment>.Looping([Segments.Whole(P.Landed)]),
+        [P.Falling] = new([Segments.Whole(P.Falling)], AnimationEnd.Holds),
+        [P.JumpStart] = new([Segments.Whole(P.JumpStart)], AnimationEnd.Holds),
+        [P.Shot] = new([Segments.Whole(P.Shot)], AnimationEnd.Holds),
+        [P.Waiting] = new([Segments.Whole(P.Waiting)], AnimationEnd.Holds),
+    };
+
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, KagoBugProjectileCue> Show(EnemyProjectileFrameId frame, int duration) => new AnimationBeat<EnemyProjectileFrameId, KagoBugProjectileCue>.Frame(frame, duration);
+
+    /// <summary>Shows <paramref name="frame"/> for good: the animation rests on it until its owner plays another (#1607).</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, KagoBugProjectileCue> Hold(EnemyProjectileFrameId frame) => new AnimationBeat<EnemyProjectileFrameId, KagoBugProjectileCue>.HeldFrame(frame);
 
     /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<KagoBugProjectileProgram, KagoBugProjectileFrame, KagoBugProjectileCue> Cue(KagoBugProjectileCue cue) => AnimationProgramStep<KagoBugProjectileProgram, KagoBugProjectileFrame, KagoBugProjectileCue>.Publish(cue);
-
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<KagoBugProjectileProgram, KagoBugProjectileFrame, KagoBugProjectileCue> GoTo(KagoBugProjectileProgram program) => AnimationProgramStep<KagoBugProjectileProgram, KagoBugProjectileFrame, KagoBugProjectileCue>.GoTo(program);
-
-    /// <summary>Runs on into <paramref name="program"/>, authored next.</summary>
-    private static AnimationProgramStep<KagoBugProjectileProgram, KagoBugProjectileFrame, KagoBugProjectileCue> FallInto(KagoBugProjectileProgram program) => AnimationProgramStep<KagoBugProjectileProgram, KagoBugProjectileFrame, KagoBugProjectileCue>.FallInto(program);
-
-    /// <summary>Holds the last frame, as the native sleep does.</summary>
-    private static AnimationProgramStep<KagoBugProjectileProgram, KagoBugProjectileFrame, KagoBugProjectileCue> Hold => AnimationProgramStep<KagoBugProjectileProgram, KagoBugProjectileFrame, KagoBugProjectileCue>.Hold;
+    private static AnimationBeat<EnemyProjectileFrameId, KagoBugProjectileCue> Cue(KagoBugProjectileCue cue) => new AnimationBeat<EnemyProjectileFrameId, KagoBugProjectileCue>.Event(cue);
 }

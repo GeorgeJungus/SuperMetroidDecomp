@@ -1,7 +1,7 @@
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Bosses.Phantoon;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Bosses.Phantoon;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -12,24 +12,25 @@ internal static class PhantoonTimersVerification
 {
     /// <summary>Compares all twenty-four timer words, full-word RNG masking,
     /// first-round NMI selection, and RNG call counts without a runtime bus.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Phantoon timers")]
-    internal static void VerifyCompiledPhantoonTimers(SuperMetroidAddressSpace rom)
+    internal static void VerifyCompiledPhantoonTimers(CartridgeImportAddressSpace rom)
     {
         for (int i = 0; i < 8; i++)
         {
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((0xa7cd41 + i * 2)), PhantoonTimerDefinitions.VulnerableWindow[i], "Native vulnerable timer");
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((0xa7cd53 + i * 2)), PhantoonTimerDefinitions.EyeClosed[i], "Native eye-closed timer");
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((0xa7cd63 + i * 2)), PhantoonTimerDefinitions.RainHiding[i], "Native rain timer");
+            AssertEqual(rom.ReadCartridgeWord((0xa7cd41 + i * 2)), PhantoonTimerDefinitions.VulnerableWindow.ChosenOn(new SuperMetroid.Core.UpdateCycle(8, 1), i), "Native vulnerable timer");
+            AssertEqual(rom.ReadCartridgeWord((0xa7cd53 + i * 2)), PhantoonTimerDefinitions.EyeClosed.ChosenOn(new SuperMetroid.Core.UpdateCycle(8, 1), i), "Native eye-closed timer");
+            AssertEqual(rom.ReadCartridgeWord((0xa7cd63 + i * 2)), PhantoonTimerDefinitions.RainHiding.ChosenOn(new SuperMetroid.Core.UpdateCycle(8, 1), i), "Native rain timer");
         }
-        var enemies = new RoomEnemySystem(new EnemySession(), services: new VerificationRoomEnemyServices(null));
-        var body = enemies.SlotTable.Slots[0];
-        var eye = enemies.SlotTable.Slots[1];
-        var state = new PhantoonEnemyState(body) { Eye = eye, Tentacles = enemies.SlotTable.Slots[2], Mouth = enemies.SlotTable.Slots[3] };
-        enemies.PhantoonBehavior.Combat.Phantoon = state;
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), services: new VerificationRoomEnemyServices(null));
+        var body = enemies.Places.InUpdateOrder[0];
+        var eye = enemies.Places.InUpdateOrder[1];
+        var state = new PhantoonEnemyState(body.BoundFor(EnemyDefinitionId.PhantoonBody), body, eye, enemies.Places.InUpdateOrder[2], enemies.Places.InUpdateOrder[3]);
+        enemies.BeginPhantoonAsSetUp(state);
+        // His initialization shows his body black before any pattern fades it (#1512).
+        state.Colours.Show(PhantoonBodyLook.Black);
         var open = new Action<PhantoonEnemyState>(enemies.PhantoonBehavior.BeginPhantoonEyeTracking);
         var second = new Action<PhantoonEnemyState>(enemies.PhantoonBehavior.Patterns.PickPhantoonSecondRoundPattern);
-        var first = new Action<RoomEnemySlot, PhantoonEnemyState>(enemies.PhantoonBehavior.Patterns.RunPhantoonPickFirstRoundPattern);
-        var rain = new Action<RoomEnemySlot, PhantoonEnemyState>(enemies.PhantoonBehavior.Patterns.RunPhantoonFlameRainFadeOut);
+        var first = new Action<PhantoonEnemyState>(enemies.PhantoonBehavior.Patterns.RunPhantoonPickFirstRoundPattern);
+        var rain = new Action<PhantoonEnemyState>(enemies.PhantoonBehavior.Patterns.RunPhantoonFlameRainFadeOut);
         ushort randomValue = 0;
         int calls = 0;
         enemies.VerificationServices().NextRandom = () => { calls++; return randomValue; };
@@ -39,24 +40,24 @@ internal static class PhantoonTimersVerification
             randomValue = (ushort)raw;
             int priorCalls = calls;
             open(state);
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((0xa7cd41 + (raw & 7) * 2)), state.Parts[body.SlotIndex].FunctionTimer, "Real open-window timer masks full RNG word");
-            AssertEqual(PhantoonAiFunction.EyeTracksSamus, state.Parts[body.SlotIndex].Function, "Open-window phase handoff");
+            AssertEqual(rom.ReadCartridgeWord((0xa7cd41 + (raw & 7) * 2)), state.PhaseWait.UpdatesLeft, "Real open-window timer masks full RNG word");
+            AssertEqual(PhantoonPhase.EyeTracksSamus, state.Phase, "Open-window phase handoff");
             second(state);
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((0xa7cd53 + (raw & 7) * 2)), state.Parts[eye.SlotIndex].ClosedTimer, "Real second-round timer masks full RNG word");
-            state.Parts[eye.SlotIndex].FadeComplete = true; // Completed fade; retain the actual fade-to-rain transition.
-            rain(body, state);
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((0xa7cd63 + (raw & 7) * 2)), state.Parts[body.SlotIndex].FunctionTimer, "Real rain hiding timer masks full RNG word");
-            AssertEqual(PhantoonAiFunction.SpawnFlameRain, state.Parts[body.SlotIndex].Function, "Rain timer phase handoff");
+            AssertEqual(rom.ReadCartridgeWord((0xa7cd53 + (raw & 7) * 2)), state.Round.EyeClosedWait.UpdatesLeft, "Real second-round timer masks full RNG word");
+            SuperMetroid.Core.PrivateState.Set(state.BodyFade, nameof(PhantoonFadeProgress.IsFinished), true); // Completed fade; retain the actual fade-to-rain transition.
+            rain(state);
+            AssertEqual(rom.ReadCartridgeWord((0xa7cd63 + (raw & 7) * 2)), state.PhaseWait.UpdatesLeft, "Real rain hiding timer masks full RNG word");
+            AssertEqual(PhantoonPhase.SpawnFlameRain, state.Phase, "Rain timer phase handoff");
             AssertEqual(priorCalls + 3, calls, "Each selection consumes exactly one RNG call");
         }
         // $A7:D5A6 indexes the eye-closed timers with the 16-bit NMI_FrameCounter.
         for (int nmi = 0; nmi < 256; nmi++)
         {
-            state.Parts[body.SlotIndex].FunctionTimer = 1;
+            state.PhaseWait.LastFor(1);
             int priorCalls = calls;
-            enemies.FrameContext.SeedNmiFrameCounter((ushort)nmi);
-            first(body, state);
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((0xa7cd53 + ((nmi >> 1) & 3) * 2)), state.Parts[eye.SlotIndex].ClosedTimer, "Real first-round NMI selector uses four entries");
+            enemies.FrameContext.SeedFrame((ushort)nmi);
+            first(state);
+            AssertEqual(rom.ReadCartridgeWord((0xa7cd53 + ((nmi >> 1) & 3) * 2)), state.Round.EyeClosedWait.UpdatesLeft, "Real first-round NMI selector uses four entries");
             AssertEqual(priorCalls + 1, calls, "First-round direction preserves RNG consumption");
         }
         Console.WriteLine("Phantoon timers: 24 native words, 196608 random-selector calls and all 256 first-round NMI values match without a bus.");

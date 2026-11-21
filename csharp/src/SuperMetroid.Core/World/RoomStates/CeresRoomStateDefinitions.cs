@@ -1,68 +1,68 @@
-﻿using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Rooms.LevelData;
+using SuperMetroid.Core.Rooms.Scrolling;
 
 namespace SuperMetroid.Core.World.RoomStates;
 
-/// <summary>The initialization settings of each Ceres room state, named by the disassembly's RoomState_ labels.</summary>
-[NumberedIdentities("Each numbered state is one state of its room, chosen by its own event condition; the number tells the states apart and no caller indexes them.")]
+/// <summary>The initialization settings of each Ceres room state, named for their rooms.</summary>
 public static class CeresRoomStateDefinitions
 {
 
-    /// <summary>The disassembly's RoomState_CeresElev_0.</summary>
-    public static CartridgeRoomState CeresElev0 { get; } =
-        new(nameof(CeresElev0), 0xCDB846, 0x11, 0x2D, 0x06, SuperMetroid.Core.Fx.RoomFxDefinitions.CeresElevState01, Enemies.RoomEnemyPopulationDefinitions.CeresElev0, Enemies.RoomEnemyGraphicsSetDefinitions.CeresElev0, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x00, 0x00), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.CeresElevatorShaft, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.CeresElevState01, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.CeresElevatorState01, RoomSetupCallback.SpawnCeresHaze);
+    /// <summary>The Ceres Elevator room's default state.</summary>
+    public static RoomStateSettings CeresElevatorDefault { get; } =
+        new("CeresElevatorDefault", RoomLevelDefinitions.CeresElevator, RoomGraphicsSet.BlueCeresElevator, new RoomMusic(MusicDataSet.Ceres, RoomMusicTrack.Plays(MusicTrack.CeresStation)), SuperMetroid.Core.Fx.RoomFxDefinitions.CeresElevator, RoomEnemyPopulationDefinitions.CeresElevatorDefault, new BackgroundScrollModes(BackgroundAxisScroll.FollowsForeground, BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.CeresElevatorShaft, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.CeresElevator, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.Cleared, RoomSetupBehavior.SpawnCeresHaze) { TurningFloor = RoomTurningFloor.ElevatorShaft };
 
 
-    /// <summary>The disassembly's RoomState_CeresElev_1.</summary>
-    public static CartridgeRoomState CeresElev1 { get; } =
-        new(nameof(CeresElev1), 0xCDB846, 0x12, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.CeresElevState01, Enemies.RoomEnemyPopulationDefinitions.CeresElev1, Enemies.RoomEnemyGraphicsSetDefinitions.CeresElev1, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x00, 0x00), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.CeresElevatorShaft, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.CeresElevState01, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.CeresElevatorState01, RoomSetupCallback.TurnCeresDoorToSolidBlocksAndSpawnHaze);
+    /// <summary>The Ceres Elevator room's state once the area's boss is dead.</summary>
+    public static RoomStateSettings CeresElevatorWhenAreaBossDead { get; } =
+        new("CeresElevatorWhenAreaBossDead", RoomLevelDefinitions.CeresElevator, RoomGraphicsSet.WhiteCeresElevator, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.CeresElevator, RoomEnemyPopulationDefinitions.CeresElevatorWhenAreaBossDead, new BackgroundScrollModes(BackgroundAxisScroll.FollowsForeground, BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.CeresElevatorShaft, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.CeresElevator, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.Cleared, RoomSetupBehavior.SealCeresElevatorDoorAndSpawnHaze) { TurningFloor = RoomTurningFloor.ElevatorShaft };
 
 
-    /// <summary>The disassembly's RoomState_FallingTile_0.</summary>
-    public static CartridgeRoomState FallingTile0 { get; } =
-        new(nameof(FallingTile0), 0xCDBBFE, 0x0F, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.FallingTileState0, Enemies.RoomEnemyPopulationDefinitions.FallingTile0, Enemies.RoomEnemyGraphicsSetDefinitions.FallingTile0, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0x01), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.SpawnCeresPreElevatorHallFallingDebris, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.FallingTileState01, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.TourianDEStatueHall, RoomSetupCallback.SpawnCeresHaze);
+    /// <summary>The Falling Tile room's default state.</summary>
+    public static RoomStateSettings FallingTileDefault { get; } =
+        new("FallingTileDefault", RoomLevelDefinitions.FallingTile, RoomGraphicsSet.BlueCeres, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.FallingTileDefault, RoomEnemyPopulationDefinitions.FallingTileDefault, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.Fixed, RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.SpawnCeresPreElevatorHallFallingDebris, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.FallingTile, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.CeresCapsuleHall, RoomSetupBehavior.SpawnCeresHaze);
 
 
-    /// <summary>The disassembly's RoomState_FallingTile_1.</summary>
-    public static CartridgeRoomState FallingTile1 { get; } =
-        new(nameof(FallingTile1), 0xCDBBFE, 0x10, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.FallingTileState1, Enemies.RoomEnemyPopulationDefinitions.FallingTile1, Enemies.RoomEnemyGraphicsSetDefinitions.FallingTile1, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0x01), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.SpawnCeresPreElevatorHallFallingDebris, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.FallingTileState01, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.TourianDEStatueHall, RoomSetupCallback.SpawnCeresHaze);
+    /// <summary>The Falling Tile room's state once the area's boss is dead.</summary>
+    public static RoomStateSettings FallingTileWhenAreaBossDead { get; } =
+        new("FallingTileWhenAreaBossDead", RoomLevelDefinitions.FallingTile, RoomGraphicsSet.WhiteCeres, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.FallingTileWhenAreaBossDead, RoomEnemyPopulationDefinitions.FallingTileWhenAreaBossDead, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.Fixed, RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.SpawnCeresPreElevatorHallFallingDebris, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.FallingTile, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.CeresCapsuleHall, RoomSetupBehavior.SpawnCeresHaze);
 
 
-    /// <summary>The disassembly's RoomState_MagnetStairs_0.</summary>
-    public static CartridgeRoomState MagnetStairs0 { get; } =
-        new(nameof(MagnetStairs0), 0xCDBD78, 0x0F, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.MagnetStairsState0, Enemies.RoomEnemyPopulationDefinitions.MagnetStairs0, Enemies.RoomEnemyGraphicsSetDefinitions.MagnetStairs0, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x01, 0x41), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.Return, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.MagnetStairsState01, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.TourianDEStatueHall, RoomSetupCallback.SpawnCeresHaze);
+    /// <summary>The Magnet Stairs room's default state.</summary>
+    public static RoomStateSettings MagnetStairsDefault { get; } =
+        new("MagnetStairsDefault", RoomLevelDefinitions.MagnetStairs, RoomGraphicsSet.BlueCeres, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.MagnetStairsDefault, RoomEnemyPopulationDefinitions.MagnetStairsDefault, new BackgroundScrollModes(BackgroundAxisScroll.Fixed, BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(1, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.MagnetStairs, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.CeresCapsuleHall, RoomSetupBehavior.SpawnCeresHaze);
 
 
-    /// <summary>The disassembly's RoomState_MagnetStairs_1.</summary>
-    public static CartridgeRoomState MagnetStairs1 { get; } =
-        new(nameof(MagnetStairs1), 0xCDBD78, 0x10, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.MagnetStairsState1, Enemies.RoomEnemyPopulationDefinitions.MagnetStairs1, Enemies.RoomEnemyGraphicsSetDefinitions.MagnetStairs1, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x01, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.Return, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.MagnetStairsState01, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.TourianDEStatueHall, RoomSetupCallback.SpawnCeresHaze);
+    /// <summary>The Magnet Stairs room's state once the area's boss is dead.</summary>
+    public static RoomStateSettings MagnetStairsWhenAreaBossDead { get; } =
+        new("MagnetStairsWhenAreaBossDead", RoomLevelDefinitions.MagnetStairs, RoomGraphicsSet.WhiteCeres, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.MagnetStairsWhenAreaBossDead, RoomEnemyPopulationDefinitions.MagnetStairsWhenAreaBossDead, new BackgroundScrollModes(BackgroundAxisScroll.Fixed, BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.MagnetStairs, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.CeresCapsuleHall, RoomSetupBehavior.SpawnCeresHaze);
 
 
-    /// <summary>The disassembly's RoomState_DeadScientist_0.</summary>
-    public static CartridgeRoomState DeadScientist0 { get; } =
-        new(nameof(DeadScientist0), 0xCDBFC9, 0x0F, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.DeadScientistState0, Enemies.RoomEnemyPopulationDefinitions.DeadScientist0, Enemies.RoomEnemyGraphicsSetDefinitions.DeadScientist0, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC0, 0x00), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.Return, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.DeadScientistState01, null, RoomSetupCallback.SpawnCeresHaze);
+    /// <summary>The Dead Scientist room's default state.</summary>
+    public static RoomStateSettings DeadScientistDefault { get; } =
+        new("DeadScientistDefault", RoomLevelDefinitions.DeadScientist, RoomGraphicsSet.BlueCeres, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.DeadScientistDefault, RoomEnemyPopulationDefinitions.DeadScientistDefault, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.DeadScientist, null, RoomSetupBehavior.SpawnCeresHaze);
 
 
-    /// <summary>The disassembly's RoomState_DeadScientist_1.</summary>
-    public static CartridgeRoomState DeadScientist1 { get; } =
-        new(nameof(DeadScientist1), 0xCDBFC9, 0x10, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.DeadScientistState1, Enemies.RoomEnemyPopulationDefinitions.DeadScientist1, Enemies.RoomEnemyGraphicsSetDefinitions.DeadScientist1, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC0, 0x00), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.Return, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.DeadScientistState01, null, RoomSetupCallback.SpawnCeresHaze);
+    /// <summary>The Dead Scientist room's state once the area's boss is dead.</summary>
+    public static RoomStateSettings DeadScientistWhenAreaBossDead { get; } =
+        new("DeadScientistWhenAreaBossDead", RoomLevelDefinitions.DeadScientist, RoomGraphicsSet.WhiteCeres, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.DeadScientistWhenAreaBossDead, RoomEnemyPopulationDefinitions.DeadScientistWhenAreaBossDead, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.DeadScientist, null, RoomSetupBehavior.SpawnCeresHaze);
 
 
-    /// <summary>The disassembly's RoomState_58Escape_0.</summary>
-    public static CartridgeRoomState Room58Escape0 { get; } =
-        new(nameof(Room58Escape0), 0xCDC330, 0x0F, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.Room58EscapeState0, Enemies.RoomEnemyPopulationDefinitions.Room58Escape0, Enemies.RoomEnemyGraphicsSetDefinitions.Room58Escape0, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0x01), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.Return, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.Room58EscapeState01, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.TourianDEStatueHall, RoomSetupCallback.SpawnCeresHaze);
+    /// <summary>The Ceres Ridley Hallway room's default state.</summary>
+    public static RoomStateSettings CeresRidleyHallwayDefault { get; } =
+        new("CeresRidleyHallwayDefault", RoomLevelDefinitions.CeresRidleyHallway, RoomGraphicsSet.BlueCeres, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.CeresRidleyHallwayDefault, RoomEnemyPopulationDefinitions.CeresRidleyHallwayDefault, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.Fixed, RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.CeresRidleyHallway, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.CeresCapsuleHall, RoomSetupBehavior.SpawnCeresHaze);
 
 
-    /// <summary>The disassembly's RoomState_58Escape_1.</summary>
-    public static CartridgeRoomState Room58Escape1 { get; } =
-        new(nameof(Room58Escape1), 0xCDC330, 0x10, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.Room58EscapeState1, Enemies.RoomEnemyPopulationDefinitions.Room58Escape1, Enemies.RoomEnemyGraphicsSetDefinitions.Room58Escape1, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0x01), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.Return, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.Room58EscapeState01, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.TourianDEStatueHall, RoomSetupCallback.SpawnCeresHaze);
+    /// <summary>The Ceres Ridley Hallway room's state once the area's boss is dead.</summary>
+    public static RoomStateSettings CeresRidleyHallwayWhenAreaBossDead { get; } =
+        new("CeresRidleyHallwayWhenAreaBossDead", RoomLevelDefinitions.CeresRidleyHallway, RoomGraphicsSet.WhiteCeres, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.CeresRidleyHallwayWhenAreaBossDead, RoomEnemyPopulationDefinitions.CeresRidleyHallwayWhenAreaBossDead, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.Fixed, RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.CeresRidleyHallway, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.CeresCapsuleHall, RoomSetupBehavior.SpawnCeresHaze);
 
 
-    /// <summary>The disassembly's RoomState_CeresRidley_0.</summary>
-    public static CartridgeRoomState CeresRidley0 { get; } =
-        new(nameof(CeresRidley0), 0xCDC43F, 0x13, 0x24, 0x80, SuperMetroid.Core.Fx.RoomFxDefinitions.CeresRidleyState0, Enemies.RoomEnemyPopulationDefinitions.CeresRidley0, Enemies.RoomEnemyGraphicsSetDefinitions.CeresRidley0, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x00, 0x00), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.HandleCeresRidleyGetawayCutscene, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.CeresRidleyState01, null, RoomSetupCallback.SetCeresRidleyBgCharacterBaseAndSpawnHaze);
+    /// <summary>The Ceres Ridley room's default state.</summary>
+    public static RoomStateSettings CeresRidleyDefault { get; } =
+        new("CeresRidleyDefault", RoomLevelDefinitions.CeresRidley, RoomGraphicsSet.BlueCeresRidley, new RoomMusic(MusicDataSet.RidleyAndDraygonBattles, RoomMusicTrack.Silenced), SuperMetroid.Core.Fx.RoomFxDefinitions.CeresRidleyDefault, RoomEnemyPopulationDefinitions.CeresRidleyDefault, new BackgroundScrollModes(BackgroundAxisScroll.FollowsForeground, BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.CeresRidleyGetaway, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.CeresRidley, null, RoomSetupBehavior.SpawnCeresHaze) { TurningFloor = RoomTurningFloor.RidleyGetaway };
 
 
-    /// <summary>The disassembly's RoomState_CeresRidley_1.</summary>
-    public static CartridgeRoomState CeresRidley1 { get; } =
-        new(nameof(CeresRidley1), 0xCDC43F, 0x14, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.CeresRidleyState1, Enemies.RoomEnemyPopulationDefinitions.CeresRidley1, Enemies.RoomEnemyGraphicsSetDefinitions.CeresRidley1, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x00, 0x00), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.HandleCeresRidleyGetawayCutscene, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.CeresRidleyState01, null, RoomSetupCallback.SetCeresRidleyBgCharacterBaseAndSpawnHaze);
+    /// <summary>The Ceres Ridley room's state once the area's boss is dead.</summary>
+    public static RoomStateSettings CeresRidleyWhenAreaBossDead { get; } =
+        new("CeresRidleyWhenAreaBossDead", RoomLevelDefinitions.CeresRidley, RoomGraphicsSet.WhiteCeresRidley, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.CeresRidleyWhenAreaBossDead, RoomEnemyPopulationDefinitions.CeresRidleyWhenAreaBossDead, new BackgroundScrollModes(BackgroundAxisScroll.FollowsForeground, BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.CeresRidleyGetaway, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.CeresRidley, null, RoomSetupBehavior.SpawnCeresHaze);
 }

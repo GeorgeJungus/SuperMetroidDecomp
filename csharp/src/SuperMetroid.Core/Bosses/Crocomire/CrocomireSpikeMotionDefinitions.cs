@@ -1,53 +1,46 @@
 namespace SuperMetroid.Core.Bosses.Crocomire;
 
-/// <summary>Physical-slot motion profiles for Crocomire's falling spike wall.</summary>
+/// <summary>The pieces of Crocomire's falling spike wall and how they fall.</summary>
 internal static class CrocomireSpikeMotionDefinitions
 {
-    /// <summary>
-    /// Native $86:91C3 accelerationDelta, in 1/65536 pixels/frame cubed.
-    /// Slots 0 and 1 are stationary; slots 2..9 and 10..17 repeat a descending
-    /// eight-step ramp of $0220, saturated at $0FF0. The peak is deliberately
-    /// capped rather than extrapolated to $1100. All eighteen words agree with
-    /// the pinned NTSC J/U v1.0 definition.
-    /// </summary>
-    internal static ushort AccelerationDelta(int slot)
-    {
-        ValidateSlot(slot);
-        if (slot < 2)
-            return 0;
-        int remainingSteps = 8 - ((slot - 2) % 8);
-        return (ushort)Math.Min(0x0ff0, remainingSteps * 0x0220);
-    }
+    /// <summary>The row a falling piece lands on and crumbles, inclusive (#2182).</summary>
+    internal const int LandingY = 168;
+
+    /// <summary>The speed a falling piece gains downward each update: three sixteenths of a pixel per update.</summary>
+    internal static readonly SignedSixteenSixteen PieceGravity = SignedSixteenSixteen.FromPixelFraction(3, 16);
 
     /// <summary>
-    /// Native $86:91E7 maxAcceleration, in 1/65536 pixels/frame squared.
-    /// Each of the eighteen limits is sixteen times its acceleration increment;
-    /// the saturated increment keeps the largest limit at $FF00 without wrap.
+    /// Each piece's greatest sideways acceleration is this many times its acceleration's growth. The top piece's held
+    /// growth keeps the largest just under a pixel per update per update.
     /// </summary>
-    internal static ushort MaximumAcceleration(int slot) =>
-        (ushort)(AccelerationDelta(slot) << 4);
+    internal const int MaximumAccelerationPerIncrement = 16;
 
     /// <summary>
-    /// Native $86:920B maxVelocity low-byte view, selected by physical slot 0..17.
-    /// Slots 0..1 are stationary. Each eight-slot group descends one unit per
-    /// pair; the second group's first four slots use the larger single-slot
-    /// ramp 6,5,4,3. Equivalently that group takes the maximum of the two ramps.
-    /// Native $86:913F/$9144 reads only the low byte; no high-byte view is used.
+    /// The step by which the pieces' acceleration growth rises from one piece to the piece above it, from the bottom piece,
+    /// which grows by one step (#2181).
     /// </summary>
-    internal static byte MaximumVelocity(int slot)
-    {
-        ValidateSlot(slot);
-        if (slot < 2)
-            return 0;
-        int groupSlot = (slot - 2) % 8;
-        int pairedRamp = 4 - groupSlot / 2;
-        return (byte)(slot < 10 ? pairedRamp : Math.Max(pairedRamp, 6 - groupSlot));
-    }
+    private static readonly SignedSixteenSixteen GrowthStep = SignedSixteenSixteen.FromPixelFraction(17, 2048);
 
-    /// <summary>Rejects positions outside the eighteen physical spike slots shared by the motion tables.</summary>
-    private static void ValidateSlot(int slot)
-    {
-        if ((uint)slot >= 18)
-            throw new ArgumentOutOfRangeException(nameof(slot), slot, "Crocomire spike physical slot must be zero through seventeen.");
-    }
+    /// <summary>
+    /// The wall's eight pieces, the top piece first, each a spacing of a block below the piece above it (#2539). Their
+    /// acceleration growth ramps by <see cref="GrowthStep"/> from the bottom piece up, the top piece's held just below a
+    /// sixteenth of a pixel instead of taking the ramp's next step; their fastest speeds descend one pixel a piece from six
+    /// for the top four and one a pair for the bottom four; and every other piece, the top piece first, crumbles audibly as
+    /// it lands, so the wall's landings queue four crumbles.
+    /// </summary>
+    internal static IReadOnlyList<CrocomireSpikeWallPiece> Pieces { get; } =
+    [
+        new(SignedSixteenSixteen.FromPixelFraction(255, 4096), FastestSpeed: 6, Depth: 0, CrumbleSound: CrocomireSoundDefinitions.Crumble),
+        new(GrowthStep * 7, FastestSpeed: 5, Depth: 16, CrumbleSound: null),
+        new(GrowthStep * 6, FastestSpeed: 4, Depth: 32, CrumbleSound: CrocomireSoundDefinitions.Crumble),
+        new(GrowthStep * 5, FastestSpeed: 3, Depth: 48, CrumbleSound: null),
+        new(GrowthStep * 4, FastestSpeed: 2, Depth: 64, CrumbleSound: CrocomireSoundDefinitions.Crumble),
+        new(GrowthStep * 3, FastestSpeed: 2, Depth: 80, CrumbleSound: null),
+        new(GrowthStep * 2, FastestSpeed: 1, Depth: 96, CrumbleSound: CrocomireSoundDefinitions.Crumble),
+        new(GrowthStep * 1, FastestSpeed: 1, Depth: 112, CrumbleSound: null),
+    ];
+
+
+    /// <summary>A spiked wall piece's starting vertical speed: four and fifteen thirty-seconds pixels per update upward (#1936, #2181).</summary>
+    internal static readonly SignedSixteenSixteen WallPieceLaunchSpeed = SignedSixteenSixteen.FromPixelFraction(-143, 32);
 }

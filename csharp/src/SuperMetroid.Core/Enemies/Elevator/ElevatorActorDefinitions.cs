@@ -2,21 +2,19 @@ using SuperMetroid.Core.Input;
 
 namespace SuperMetroid.Core.Enemies.Elevator;
 
-/// <summary>Cartridge definitions shared by the elevator actor and its room audit.</summary>
+/// <summary>Authored definitions of the elevator actor.</summary>
 public static class ElevatorActorDefinitions
 {
-    /// <summary>$A3:9612, Elevator_Func_4: Samus's center is 26 pixels above the platform.</summary>
-    public const ushort SamusYOffset = 26;
+    /// <summary>How far above the platform Samus's center rides.</summary>
+    public const int SamusYOffset = 26;
 
-    /// <summary>
-    /// $A3:94E2, ElevatorInputMaskTable: newly pressed inputs that begin downward
-    /// and upward elevator travel, indexed by the actor's doubled parameter one.
-    /// </summary>
-    internal static SnesButton RequiredDirectionInput(int tableByteOffset) => tableByteOffset switch
+    /// <summary>How far a travelling elevator moves each update: one and a half pixels.</summary>
+    internal static readonly SignedSixteenSixteen TravelSpeed = SignedSixteenSixteen.FromPixelFraction(3, 2);
+
+    /// <summary>The newly pressed input that begins each direction's travel.</summary>
+    internal static readonly Dictionary<VerticalDirection, GameplayAction> RequiredDirectionInputs = new()
     {
-        0 => SnesButton.Down,
-        2 => SnesButton.Up,
-        _ => throw new InvalidDataException(
-            $"Elevator direction offset ${tableByteOffset:X4} is outside the two native input masks."),
+        [VerticalDirection.Down] = GameplayAction.Down,
+        [VerticalDirection.Up] = GameplayAction.Up,
     };
 }

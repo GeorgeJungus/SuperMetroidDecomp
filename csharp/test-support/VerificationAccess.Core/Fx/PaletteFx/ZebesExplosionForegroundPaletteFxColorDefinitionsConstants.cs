@@ -1,5 +1,7 @@
 
-namespace SuperMetroid.Core.Fx.PaletteFx;
+using SuperMetroid.AssetExtraction.Fx.PaletteFx;
+
+namespace SuperMetroid.Core.Fx.ColourEffects;
 
 /// <summary>Cartridge values of <see cref="ZebesExplosionForegroundPaletteFxColorDefinitions"/> that only verification reads.</summary>
 internal static class ZebesExplosionForegroundPaletteFxColorDefinitionsConstants
@@ -15,8 +17,6 @@ internal static class ZebesExplosionForegroundPaletteFxColorDefinitionsConstants
     }
     /// <summary>The terminal <c>delete</c> command at <c>$8D:CD60</c>.</summary>
     internal static ushort DeleteInstructionPointer => checked((ushort)(ZebesExplosionForegroundPaletteFxColorDefinitions.FirstFramePointer + ZebesExplosionForegroundPaletteFxColorDefinitionsConstants.FrameCount * ZebesExplosionForegroundPaletteFxColorDefinitionsConstants.FrameByteCount));
-    /// <summary>The foreground explosion writes CGRAM from byte index <c>$0002</c>.</summary>
-    public const ushort ColorByteIndex = 0x0002;
     /// <summary>The complete one-shot foreground explosion lasts 144 frames, the ending's $8B:EB71 right-star exposure.</summary>
     public const int CycleFrames = 144;
     /// <summary>$8D:CB40-CBA5: three initial prefix-reveal records; authored reveal-to-hold boundary.</summary>
@@ -35,9 +35,9 @@ internal static class ZebesExplosionForegroundPaletteFxColorDefinitionsConstants
         return frame < InitialRevealRecords ? RevealTicks : frame == InitialRevealRecords ? CrestTicks : ExpansionTicks;
     }
     /// <summary>Bytes from one duration through its terminal wait command.</summary>
-    public const int FrameByteCount = (ZebesExplosionForegroundPaletteFxColorDefinitions.ColorsPerFrame + 2) * sizeof(ushort);
+    public static readonly int FrameByteCount = (ZebesExplosionForegroundPaletteFxColorDefinitions.ColorsPerFrame + 2) * sizeof(ushort);
     /// <summary>Colour <paramref name="color"/> of record <paramref name="frame"/>.</summary>
-    public static PaletteFxColorKey Color(int frame, int color) => ZebesExplosionForegroundPaletteFxColorDefinitions.Rows.Color(frame, color);
+    public static PaletteFxColorKey Color(int frame, int color) => ZebesExplosionForegroundPaletteFxColorDefinitions.ColorFrames.Color(frame, color);
     /// <summary>The one-shot foreground explosion contains sixteen timed records.</summary>
-    public static int FrameCount => ZebesExplosionForegroundPaletteFxColorDefinitions.Rows.FrameCount;
+    public static int FrameCount => ZebesExplosionForegroundPaletteFxColorDefinitions.ColorFrames.FrameCount;
 }

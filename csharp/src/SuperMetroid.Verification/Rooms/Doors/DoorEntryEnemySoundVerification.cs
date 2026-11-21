@@ -1,6 +1,5 @@
 using SuperMetroid.Core.Samus.Drawing;
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Runtime;
 using static SuperMetroid.Verification.Harness.RetailGameFixtureVerification;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
@@ -16,8 +15,8 @@ namespace SuperMetroid.Verification.Rooms.Doors;
 
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Rooms;
-using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Frontend;
+using SuperMetroid.Core.Rooms.Doors;
 
 /// <summary>Reproduces enemy sound ordering on the first door-entry update.</summary>
 internal static class DoorEntryEnemySoundVerification
@@ -30,29 +29,29 @@ internal static class DoorEntryEnemySoundVerification
     internal static void VerifyDoorEntryEnemySound()
     {
         var bus = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        var random = new CartridgeRandom();
-        var runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true, random: random);
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        var random = new SharedRandom();
+        var game = CreateRetailGameFixture(new SuperMetroid.Core.Saves.SaveSlotStore(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps), renderGameplayFrames: false, random: random);
+        var runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true, random: random, audio: game.AudioForVerification);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.CrateriaKihunter);
-        var samus = runtime.Player.IntroducedSamus;
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.CrateriaKihunter);
+        var samus = runtime.Player.Samus;
         samus.PoseId = SamusPoseId.FacingRightNormalPose;
         samus.Position = samus.Position.WithWhole(new(64, 128));
-        samus.Control.LockHandlers();
+        samus.Control.LockOutPlayer();
         SamusPoseMetadata.RefreshCollisionRadii(samus);
         SamusPresentation.InitializeAnimation(samus);
-        var body = runtime.Enemies.SlotTable.Slots.First(slot => slot.EnemyDefinitionPointer == EnemyDefinitionId.KihunterGreen);
-        var state = runtime.Enemies.KiHunterStates[body.NativeIndex / 64];
+        var body = runtime.Enemies.Places.InUpdateOrder.First(place => place.Holds(EnemyDefinitionId.KihunterGreen));
+        var state = runtime.Enemies.KiHunterBodyStates[body.Ordinal];
         body.Position = body.Position.WithWhole(new(128, 128));
-        (state ?? throw new InvalidOperationException("Verification requires state.")).Function = KiHunterEnemyFunction.NoOp;
+        (state ?? throw new InvalidOperationException("Verification requires state.")).Action = KiHunterAction.AnimatingOnGround;
         // The real spit opcode (library two $4C) executes during the entry frame's enemy pass.
         // The spit cue, four poses into the right spit animation.
-        state.Program = new AnimationProgramCursor<KiHunterProgram>(KiHunterProgram.SpitRight, 4);
-        body.InstructionTimer = NativeCountdown.Start(1);
-        var game = CreateRetailGameFixture(new SuperMetroid.Core.Saves.SaveSlotStore(), renderGameplayFrames: false, random: random);
+        state.Playback = new(KiHunterAnimations.StartingWith(KiHunterSegment.SpitRight), new AnimationPlace(0, 4));
+        body.AnimationClock.StepOnNextUpdate();
         game.AdoptRuntime(runtime);
-        game.Session.LastAudioRoomState = runtime.Room.LoadedRoom.State;
+        global::SuperMetroid.Core.PrivateState.Set(game.Session, "LastAudioRoomState", (global::SuperMetroid.Core.World.RoomStates.RoomStateSettings?)(runtime.Room.LoadedRoom.State));
         var level = runtime.Room.LoadedLevelData;
         bool selected = false;
         for (int y = 0; y < level.Size.Y && !selected; y++)
@@ -60,18 +59,20 @@ internal static class DoorEntryEnemySoundVerification
         {
             var block = level.GetCollisionBlock(new(checked((ushort)x), checked((ushort)y)));
             if (block.CollisionType != RoomCollisionType.DoorBlock) continue;
-            level.ResolveDoorCollision(block.Bts.Value, samus.Pose.ForRoomCollision(), true);
+            runtime.MeetDoorBlock(block, samus.Pose.ForRoomCollision());
             selected = true;
         }
         AssertTrue(selected, "the Ki Hunter room has an exit");
         var audio = game.AudioForVerification;
-        byte start = audio.SoundQueueForVerification(1).Next;
-        game.GameState = SuperMetroidGameState.HitDoorBlock;
+        SoundRequestsMark start = audio.MarkSoundRequestsForVerification(SoundEffectLibrary.Enemies);
+        game.Session.Enter(DoorTransitionStep.EnteringDoor);
         game.Step(0);
 
-        AssertEqual((byte)0x4c, audio.SoundQueueEntryForVerification(1, start),
+        IReadOnlyList<SoundEffectId> queued = audio.SoundsQueuedSinceForVerification(start);
+        AssertTrue(queued.Count >= 2, "the entry frame queues at least the enemy sound and the door's cancel");
+        AssertEqual<SoundEffectId>(EnemySound.AcidSpit, queued[0],
             "the entry frame's enemy pass queues the spit first");
-        AssertEqual((byte)0x71, audio.SoundQueueEntryForVerification(1, (start + 1) & 0x0f),
+        AssertEqual<SoundEffectId>(EnemySound.Silence, queued[1],
             "the door's library-two cancel follows the enemy sound");
         Console.WriteLine("Door entry enemy sound: the entry frame's enemy sounds precede the door's cancel and DisableSounds.");
     }

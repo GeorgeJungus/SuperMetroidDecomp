@@ -1,121 +1,96 @@
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Frontend.Intro.Artwork;
 using SuperMetroid.Core.Assets;
 
 namespace SuperMetroid.Core.Frontend.Intro;
 
 /// <summary>
-/// The eight cinematic sprite objects spawned by Mother Brain's fourth intro missile hit.
+/// The eight cinematic actors spawned by Mother Brain's fourth intro missile hit.
 /// </summary>
 /// <remarks>
-/// Definitions $CF15 and $CF1B: initializer tables place each object and delay its first frame, and each runs its own
-/// typed program (#641). Every object keeps its own timer and program, which is what creates the staggered blast
-/// pattern.
+/// The large and small explosions: each explosion's authored placement sets where it stands and delays its first frame,
+/// and each keeps its own delay and animation (#641), which staggers the blast.
 /// </remarks>
 internal sealed class IntroMotherBrainExplosionSystem
 {
-    /// <summary>Three small and five big actors retained in native spawn and OAM order.</summary>
-    internal readonly List<ExplosionActor> actors = [];
+    /// <summary>Three small and five big actors retained in spawn and drawing order.</summary>
+    private readonly List<ExplosionActor> actors = [];
 
     /// <summary>
-    /// Replays the eight spawn calls at $8B:B7C6-$B80B in their original order.
+    /// Spawns the eight explosions of the fourth hit on Mother Brain, in the order they appear.
     /// </summary>
     public void SpawnFourthHitExplosions()
     {
         if (actors.Count != 0)
             throw new InvalidOperationException("The intro Mother Brain explosions were already spawned.");
 
-        // Despite their adjacent definition addresses, the retail routine explicitly
-        // spawns three small actors first and five big actors second. Each initializer uses
-        // its parameter as an index into independent position and start-delay tables.
-        for (ushort parameter = 0; parameter < IntroMotherBrainDefinitions.SmallExplosionCount; parameter++)
-            actors.Add(ExplosionActor.CreateSmall(parameter));
-        for (ushort parameter = 0; parameter < IntroMotherBrainDefinitions.BigExplosionCount; parameter++)
-            actors.Add(ExplosionActor.CreateBig(parameter));
+        // The three small explosions spawn first and the five big ones second, each at its own placement.
+        foreach (IntroMotherBrainExplosionPlacement placement in IntroMotherBrainDefinitions.SmallExplosions)
+            actors.Add(ExplosionActor.Create(placement, IntroMotherBrainDefinitions.SmallExplosionActor.Animation));
+        foreach (IntroMotherBrainExplosionPlacement placement in IntroMotherBrainDefinitions.BigExplosions)
+            actors.Add(ExplosionActor.Create(placement, IntroMotherBrainDefinitions.BigExplosionActor.Animation));
     }
 
-    /// <summary>Advances every allocated object through the exact bank-$8B list format.</summary>
-    public void Step(ushort introCrossfadeTimer)
+    /// <summary>Advances every explosion; page two's crossfade reaching its final update (#1980) ends them.</summary>
+    public void Step(bool crossfadeFinishing)
     {
         foreach (ExplosionActor actor in actors)
-            actor.Step(introCrossfadeTimer);
+            actor.Step(crossfadeFinishing);
     }
 
-    /// <summary>Adds each visible spritemap in native actor order to cinematic OAM.</summary>
-    public void Draw(ScreenSprites objects, IntroMotherBrainExplosionSpritePresentation installedArt)
+    /// <summary>Adds each visible frame in actor order to the cinematic sprites.</summary>
+    internal void Draw(ScreenSprites screenSprites, CinematicSpriteSheet installedArt)
     {
-        Ensure.NotNull(objects);
+        Ensure.NotNull(screenSprites);
         Ensure.NotNull(installedArt);
         foreach (ExplosionActor actor in actors)
         {
+            // The blank pose draws nothing.
             if (!actor.IsActive || actor.Pose is not { } pose)
                 continue;
-            // The blank pose's spritemap draws nothing.
-            ushort spritemap = CinematicSpritePoseDefinitions.Spritemap(pose);
-            if (spritemap == 0)
-                continue;
 
-            installedArt.Draw(spritemap, objects, actor.Position.ToOam(), IntroCinematicRomData.Objects.ExplosionPalette.Raw);
+            installedArt.Draw(pose, screenSprites, actor.Position, IntroShades.Drawn(IntroSpriteColouring.Explosions));
         }
     }
 
-    /// <summary>One bank-$8B cinematic object's delayed program and visible frame.</summary>
+    /// <summary>One cinematic actor's delayed animation and visible frame.</summary>
     internal sealed class ExplosionActor
     {
-        /// <summary>The cinematic sprite object running the explosion's program.</summary>
-        private readonly IntroDiscoverySprite sprite;
+        /// <summary>The cinematic actor running the explosion's animation.</summary>
+        private readonly CinematicActor<IntroMotherBrainExplosionAnimation, CinematicSpritePose, NoAnimationCue> sprite;
 
         /// <summary>Starts one explosion at its authored offset and independent launch delay.</summary>
         private ExplosionActor(
-            Position16<ScreenPixels> position,
-            CinematicSpriteProgram program,
+            Offset16<ScreenPixels> position,
+            IntroMotherBrainExplosionAnimation animation,
             int startDelay)
         {
-            sprite = new IntroDiscoverySprite(position, IntroCinematicRomData.Objects.ExplosionPalette.Raw, program);
-            sprite.DelayFirstInstruction(startDelay);
+            sprite = new(position, IntroShades.Drawn(IntroSpriteColouring.Explosions), IntroMotherBrainAnimations.Explosions, animation);
+            sprite.DelayFirstStep(startDelay);
         }
 
         /// <summary>Fixed cinematic screen origin selected by the small or big placement table.</summary>
-        public Position16<ScreenPixels> Position => sprite.WholePosition;
+        public Offset16<ScreenPixels> Position => sprite.ScreenPlace;
 
-        /// <summary>The pose the explosion's program shows; null before its first frame and after deletion.</summary>
-        public CinematicSpritePose? Pose => sprite.Pose;
+        /// <summary>The pose the explosion's animation shows; null before its first frame and after deletion.</summary>
+        public CinematicSpritePose? Pose => sprite.Shown;
 
-        /// <summary>Cleared by the program's delete after the later crossfade or list completion.</summary>
+        /// <summary>Cleared by the animation's delete after the later crossfade or animation completion.</summary>
         public bool IsActive => sprite.IsActive;
 
-        /// <summary>Starts a big explosion from its five-entry position and delay table.</summary>
-        public static ExplosionActor CreateBig(ushort parameter)
-        {
-            IntroMotherBrainExplosionPlacement placement =
-                IntroMotherBrainDefinitions.BigExplosion(parameter);
-            return new ExplosionActor(
-                IntroMotherBrainDefinitions.MotherBrainOrigin + placement.Offset,
-                IntroMotherBrainDefinitions.BigExplosionActor.Program,
-                placement.StartDelayFrames);
-        }
+        /// <summary>Starts an explosion running <paramref name="animation"/> at <paramref name="placement"/>.</summary>
+        public static ExplosionActor Create(IntroMotherBrainExplosionPlacement placement, IntroMotherBrainExplosionAnimation animation) =>
+            new(IntroMotherBrainDefinitions.MotherBrainOrigin + placement.Offset, animation, placement.StartDelayFrames);
 
-        /// <summary>Starts a small explosion from its three-entry position and delay table.</summary>
-        public static ExplosionActor CreateSmall(ushort parameter)
-        {
-            IntroMotherBrainExplosionPlacement placement =
-                IntroMotherBrainDefinitions.SmallExplosion(parameter);
-            return new ExplosionActor(
-                IntroMotherBrainDefinitions.MotherBrainOrigin + placement.Offset,
-                IntroMotherBrainDefinitions.SmallExplosionActor.Program,
-                placement.StartDelayFrames);
-        }
-
-        /// <summary>Consumes one cinematic handler call.</summary>
-        public void Step(ushort introCrossfadeTimer)
+        /// <summary>Runs one cinematic update of the explosion.</summary>
+        public void Step(bool crossfadeFinishing)
         {
             if (!IsActive)
                 return;
 
-            // $8B:BA0F deletes these actors only when the later page-two crossfade timer
-            // reaches zero. Starting the delete before the generic decrement makes deletion
-            // occur in this same handler call.
-            if (introCrossfadeTimer == 0)
-                sprite.Start(CinematicSpriteProgram.Delete);
+            // The explosions are gone from the update page two's crossfade reaches its final update.
+            if (crossfadeFinishing)
+                sprite.Delete();
             sprite.Step();
         }
     }

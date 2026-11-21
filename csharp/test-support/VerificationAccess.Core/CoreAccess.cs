@@ -1,10 +1,9 @@
 using SuperMetroid.Core.Input;
+using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Runtime;
-using SuperMetroid.Core;
 using System.Runtime.CompilerServices;
 using SuperMetroid.Core.Areas.Ceres;
 using SuperMetroid.Core.Bosses.Kraid;
@@ -15,19 +14,19 @@ using SuperMetroid.Core.Frontend.Ending;
 using SuperMetroid.Core.Frontend.Intro;
 using SuperMetroid.Core.Frontend.Pause;
 using SuperMetroid.Core.Fx;
-using SuperMetroid.Core.Fx.PaletteFx;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Fx.ColourEffects;
+using SuperMetroid.Core.Rooms.RoomObjects;
 using SuperMetroid.Core.Rooms.Scrolling;
 using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.Core.Samus.Grapple;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Frontend.CeresCinematics;
-using SuperMetroid.Core.Map;
 using SuperMetroid.AssetExtraction.Audio.Synthesis;
 using SuperMetroid.Core.World;
 using SuperMetroid.Core.Progression;
+using SuperMetroid.Core.Map;
+using SuperMetroid.AssetExtraction.Fx.PaletteFx;
 
 namespace SuperMetroid.Core;
 
@@ -38,10 +37,10 @@ namespace SuperMetroid.Core;
 internal static class CoreAccess
 {
     /// <summary>Kraid's mouth hitbox test: the production collision-scratch load followed by its mouth overlap.</summary>
-    internal static bool KraidMouthHitboxOverlapsShot(RoomEnemySlot body, ushort hitboxPointer, SamusProjectileSlot shot)
+    internal static bool KraidMouthHitboxOverlapsShot(RoomEnemyPlace body, ushort hitboxPointer, SamusProjectile shot)
     {
-        KraidBehavior.KraidCollisionScratch scratch = KraidBehaviorConstants.LoadKraidCollisionScratch(body, hitboxPointer);
-        return scratch.OverlapsMouth(new KraidBehavior.KraidCollisionShot(shot.Position.Whole, shot.Radius, shot.PackedType.Raw, shot.Damage));
+        KraidPassBounds bounds = KraidBehaviorConstants.PlaceKraidPassBounds(body, hitboxPointer);
+        return KraidCombat.OverlapsKraidMouth(bounds, new KraidBehavior.KraidCollisionShot(shot.Position.Whole, shot.Radius, shot.HeldShot().Type, shot.HeldShot().Damage, IsPlacedBomb: false));
     }
 
     /// <summary>Exposes frontend-owned gameplay runtime, attract timing, audio, and Samus observations for verification.</summary>
@@ -52,15 +51,13 @@ internal static class CoreAccess
         /// <summary>The gameplay runtime a test requires: the frontend must be in a loaded game.</summary>
         internal SuperMetroidRuntime GameplayRuntimeForVerification => game.Session.GameplayRuntime;
         /// <summary>Remaining authored hold frames before the attract demo advances.</summary>
-        internal int AttractDemoHoldFramesRemaining => game.Session.Demo.HoldFramesRemaining;
+        internal int AttractDemoHoldFramesRemaining => game.Session.Demo.Hold.UpdatesLeft;
         /// <summary>Whether the current runtime permits ordinary grounded Samus movement.</summary>
         internal bool GameplayMovementEnabled => game.RuntimeForVerification?.Player.GroundedSamusMovementEnabled ?? false;
         /// <summary>Reads the frontend audio queue owner across gameplay and menus.</summary>
-        internal CartridgeAudioState AudioForVerification => game.Session.audio;
+        internal AudioQueues AudioForVerification => game.Session.audio;
         /// <summary>The acknowledgements the session's SPC port model published for the next update.</summary>
-        internal CartridgeAudioAcknowledgements AudioAcknowledgementsForVerification => game.Session.audioSession.Acknowledgements;
-        /// <summary>The most recent update's ordered semantic audio events.</summary>
-        internal IReadOnlyList<AudioEvent> AudioEventsForVerification => game.Session.LastAudioEvents;
+        internal SoundAcknowledgements<SoundEffectLibrary, SoundEffectId> AudioAcknowledgementsForVerification => game.Session.audioSession.Acknowledgements;
         /// <summary>Reads the session frame clock's 16-bit counter, which the frontend advances while no runtime exists.</summary>
         internal int MenuNmiFrameCounterForVerification => game.Session.frameClock.Counter;
         /// <summary>Reads the active Ceres destruction cinematic, if that phase owns the frontend.</summary>
@@ -72,13 +69,13 @@ internal static class CoreAccess
         /// upload, which the lag-free port does not spend as an update. Only that proven wait
         /// is accepted; replays of any other hardware stall must establish their own contract.
         /// </summary>
-        internal void AcceptDoorMusicWaitControllerRead(SnesButton controllerInput)
+        internal void AcceptDoorMusicWaitControllerRead(ControllerButton controllerInput)
         {
             SuperMetroidRuntime? runtime = game.RuntimeForVerification;
-            if (game.GameState != SuperMetroidGameState.LoadingNextRoomB || runtime is null)
+            if (!game.IsAt(DoorTransitionStep.Transitioning) || runtime is null)
                 throw new InvalidOperationException(
                     $"A door music-wait controller read arrived in game state {game.GameState}.");
-            runtime.Controller1.Latch(runtime.Options.ControllerBindings.Normalize(controllerInput));
+            runtime.PlayerActions.Latch(runtime.Options.ControllerBindings.ToActions(controllerInput));
         }
         /// <summary>Live Samus pose in gameplay, or zero before a runtime is available.</summary>
         internal SamusPoseId GameplaySamusPose => game.RuntimeForVerification?.Player.Samus?.Pose ?? 0;
@@ -93,79 +90,63 @@ internal static class CoreAccess
     {
         /// <summary>Native projectile counter for the intro flashback's private shot system.</summary>
         internal int ActiveFlashbackProjectileCount =>
-            intro.flashbackProjectiles.SlotTable.ProjectileCounter;
+            intro.flashbackProjectiles.Pool.ShotCount.Count;
         /// <summary>Flashback Samus's whole-pixel X coordinate when that actor exists.</summary>
         internal ushort FlashbackSamusX => intro.CurrentFlashbackSamus?.Position.X.Whole ?? 0;
         /// <summary>Flashback Samus's whole-pixel Y coordinate when that actor exists.</summary>
         internal ushort FlashbackSamusY => intro.CurrentFlashbackSamus?.Position.Y.Whole ?? 0;
         /// <summary>Hits recorded by the intro's flashback Mother Brain sprite.</summary>
         internal int MotherBrainHitCount =>
-            intro.CurrentFlashbackMotherBrain?.HitCount ?? 0;
+            intro.CurrentFlashbackMotherBrain is { } motherBrain ? PrivateState.Field<IntroMotherBrainSpriteState, int>(motherBrain, "hitCount") : 0;
     }
 
     /// <summary>Observes credits brightness, cinematic frame, and vertical crawl position.</summary>
     extension(EndingCreditsState ending)
     {
         /// <summary>Current credits fade brightness, 0 (black) through 15 (full), from the private cinematic state.</summary>
-        internal int Brightness => ending.Stage.Brightness;
+        internal int Brightness => ending.Stage.Brightness.StepsAboveBlack;
         /// <summary>Cinematic calls the ending has made so far.</summary>
-        internal int CinematicFrame => ending.Flyaway.CinematicFrame;
-        /// <summary>Whole-pixel vertical credits scroll position, or zero before credits exist.</summary>
-        internal int CreditsVerticalScroll => ending.InstalledArtwork.CurrentCredits?.ScrollPosition.Y ?? 0;
+        internal int CinematicFrame => PrivateState.Field<EndingCreditsState, int>(ending, "cinematicFrame");
+        /// <summary>Whole-pixel vertical credits scroll position while the staff credits show, or zero in every other scene.</summary>
+        internal int CreditsVerticalScroll => ending.Scene is EndingCreditsRollScene { Scroll: var scroll } ? scroll.ScrolledPixels : 0;
     }
 
-    /// <summary>Exposes pause indicator placement, page transition, and displayed map tile state.</summary>
+    /// <summary>Exposes pause page transition, map scroll, and displayed map cell state.</summary>
     extension(PauseMenuState pause)
     {
-        /// <summary>Last OAM origin used for the pause menu's selection indicator.</summary>
-        internal Position16<OamPixels> LastIndicatorOrigin => pause.LastIndicatorOrigin;
         /// <summary>True while an L/R page switch is fading out, loading or fading in.</summary>
-        internal bool PageTransitionActive => pause.Transition != PauseMenuTransition.None;
+        internal bool PageTransitionActive => pause.Transition is not null;
         /// <summary>Map-space scroll point currently displayed by the pause menu.</summary>
-        internal Position16<MapPixels> MapScroll => pause.MapScrollPosition;
+        internal Offset16<MapPixels> MapScroll => pause.MapScrollPosition;
 
-        /// <summary>Reads the displayed BG1 map tile word of the pause screen.</summary>
-        internal MapTileWord ReadDisplayedMapTile(Position16<MapTiles> cell) =>
-            new(pause.screen.Tilemaps.Bg1[AreaMapLayout.GetTilemapWordIndex(cell)]);
+        /// <summary>The map cell the pause screen's map shows at <paramref name="cell"/>, in the shade it shows it in (#1513).</summary>
+        internal ShownMapCell ReadDisplayedMapCell(Position16<MapTiles> cell) =>
+            pause.ShownMap.Cells[cell.Y * AreaMapSize.WidthInMapTiles + cell.X];
     }
 
     /// <summary>Reads the shooting-star array in its native update order.</summary>
     extension(EndingShootingStars shootingStars)
     {
-        /// <summary>Current private star array in its native update order.</summary>
-        internal ReadOnlySpan<EndingShootingStar> Stars => shootingStars.stars;
+        /// <summary>Current private star array in its native update order, which a check may place a star in.</summary>
+        internal Span<EndingShootingStar> Stars => PrivateState.Field<EndingShootingStars, EndingShootingStar[]>(shootingStars, "stars");
     }
 
     /// <summary>Observes canonical sample totals and source mappings after audio extraction.</summary>
     extension(ExtractedAudioAssetCatalog catalog)
     {
         /// <summary>Number of unique samples retained after canonicalization.</summary>
-        internal int CanonicalSampleCount => catalog.canonicalSampleCount;
+        internal int CanonicalSampleCount => catalog.sampleBanks.Values
+            .SelectMany(bank => bank.Samples.Values).Distinct(ReferenceEqualityComparer.Instance).Count();
         /// <summary>Total source-sample mappings across installed audio banks.</summary>
         internal int SourceMappingCount => catalog.sampleBanks
             .Values.Sum(bank => bank.Samples.Count);
     }
 
-    /// <summary>Reads the installed initial gameplay palette for exact color comparisons.</summary>
-    extension(GameplayBasePaletteCatalog palettes)
-    {
-        /// <summary>Initial gameplay CGRAM colors retained by the loaded palette catalog.</summary>
-        internal ReadOnlySpan<Bgr555> Initial => palettes.initial;
-    }
-
-
-    /// <summary>Extracts the high-bit flip flags from a rendered map tile word.</summary>
-    extension(MapTileWord tile)
-    {
-        /// <summary>Horizontal and vertical flip bits encoded in a map tile word.</summary>
-        internal SnesTileFlipFlags FlipFlags => (SnesTileFlipFlags)(tile.Raw & 0xc000);
-    }
 
     /// <summary>Builds the exact OAM upload byte payload from a prepared sprite buffer.</summary>
     extension(OamBuffer oam)
     {
         /// <summary>Concatenates OAM low and high tables into the native DMA upload order.</summary>
-        [PpuLayoutBoundary("codec: OAM low/high-table DMA upload payload")]
         internal byte[] CreateUploadPayload()
         {
             var payload = new byte[OamBufferConstants.UploadByteCount];
@@ -175,24 +156,11 @@ internal static class CoreAccess
         }
     }
 
-    /// <summary>Resets render publication counters to a baseline for frame-path verification.</summary>
-    extension(RenderPublicationProfile profile)
+    /// <summary>Counts the room's running colour effects.</summary>
+    extension(ColourEffectSystem fx)
     {
-        /// <summary>Validates the profile owner and clears ticks, allocations, and publications.</summary>
-        internal void Reset()
-        {
-            profile.VerifyOwner();
-            profile.Ticks = 0L;
-            profile.AllocatedBytes = 0L;
-            profile.Publications = (int)0L;
-        }
-    }
-
-    /// <summary>Counts occupied room palette-FX slots in the private effect pool.</summary>
-    extension(RoomPaletteFxSystem fx)
-    {
-        /// <summary>Counts palette FX slots whose native ID word is nonzero.</summary>
-        internal int ActiveCount => fx.slots.Count(slot => slot.Id != 0);
+        /// <summary>The colour effects running.</summary>
+        internal int ActiveCount => fx.RunningEffects.Count;
     }
 
 
@@ -200,97 +168,91 @@ internal static class CoreAccess
     /// <summary>Invokes the internal accepted-grapple connection path with its anchor-owner arguments.</summary>
     extension(SamusGrappleMovement)
     {
-        /// <summary>Accepted grapple firing with its connection pose applied immediately, as ordinary firing does.</summary>
+        /// <summary>
+        /// Accepted grapple firing followed by the commit of the connection pose it leaves pending, as a frame whose pose
+        /// update nothing outranks commits it.
+        /// </summary>
         internal static GrappleMovementResult ConnectAcceptedFiring(SamusState samus,
             SamusGrappleState grapple, Position16<RoomPixels> previousPosition,
-            GrappleAnchorKind anchor = GrappleAnchorKind.Block) =>
-            SamusGrappleMovement.ConnectAcceptedFiringCore(samus, grapple, previousPosition, anchor, GrapplePoseChange.Immediate);
-    }
-
-    /// <summary>Observes per-priority enemy draw queues before OAM construction.</summary>
-    extension(EnemyDrawList drawing)
-    {
-        /// <summary>The per-layer native draw queues the last enemy pass built, in layer order.</summary>
-        internal IReadOnlyList<List<int>> QueuesForVerification => drawing.DrawQueues;
+            GrappleAnchorKind anchor = GrappleAnchorKind.Block)
+        {
+            GrappleMovementResult connection = SamusGrappleMovement.ConnectAcceptedFiringCore(samus, grapple, previousPosition, anchor);
+            if (connection.PendingConnection is { } pending)
+                SamusGrappleMovement.ApplyPendingConnectionPose(samus, pending);
+            return connection;
+        }
     }
 
     /// <summary>Rebinds enemy fixtures and inspects Kraid collision, statue requests, and pirate slot state.</summary>
     extension(RoomEnemySystem enemies)
     {
-        /// <summary>Room PLM requests emitted by Chozo statue AI in their publication order.</summary>
-        internal IReadOnlyList<ChozoStatuePlmRequest> ChozoStatuePlmRequests =>
-            enemies.ChozoStatueBehavior.ChozoStatuePlmRequests;
+        /// <summary>The room objects the Chozo statue has asked for since the pass or the load began, in the order it asked (#2562).</summary>
+        internal IReadOnlyList<RoomObjectSpawnRequest<ChozoStatueRoomObject>> ChozoStatueObjectRequests =>
+            [.. enemies.PassEvents.Published.OfType<ChozoStatueObjectAsked>().Select(asked => asked.Request)];
         /// <summary>Per-slot Chozo statue states, including unused physical enemy slots.</summary>
         internal IReadOnlyList<ChozoStatueState?> ChozoStatueStates =>
-            [.. enemies.SlotTable.Slots.Select(slot => slot.SpeciesState<ChozoStatueState>())];
+            [.. enemies.Places.InUpdateOrder.Select(place => place.SpeciesState<ChozoStatueState>())];
         /// <summary>Per-slot ninja pirate states for native slot-index verification.</summary>
         internal IReadOnlyList<NinjaSpacePirateEnemyState?> NinjaSpacePirateStates =>
-            [.. enemies.SlotTable.Slots.Select(slot => slot.EntityState<NinjaSpacePirateEntity, NinjaSpacePirateEnemyState>())];
+            [.. enemies.Places.InUpdateOrder.Select(place => place.EntityState<NinjaSpacePirateEntity, NinjaSpacePirateEnemyState>())];
     }
 
     /// <summary>Reads Ceres pad and concealer positions and their projectile-slot activity.</summary>
     extension(CeresElevatorArrivalState arrival)
     {
+        /// <summary>The moving pad's actor, which lowers Samus.</summary>
+        internal CeresElevatorArrivalState.CeresElevatorArrivalActor Pad =>
+            PrivateState.Field<CeresElevatorArrivalState, CeresElevatorArrivalState.CeresElevatorPad>(arrival, "pad").Actor;
+        /// <summary>The stationary platform behind the pad.</summary>
+        internal CeresElevatorArrivalState.CeresElevatorArrivalActor Platform =>
+            PrivateState.Field<CeresElevatorArrivalState, CeresElevatorArrivalState.CeresElevatorArrivalActor>(arrival, "platform");
         /// <summary>Whole room position of the moving pad; its X is the X word both projectiles copy from Samus at $86:A313.</summary>
-        internal Position16<RoomPixels> PadPosition => arrival.pad.Position;
+        internal Position16<RoomPixels> PadPosition => arrival.Pad.Position;
         /// <summary>Whole room position of the Ceres elevator's level-data platform.</summary>
-        internal Position16<RoomPixels> PlatformPosition => arrival.platform.Position;
+        internal Position16<RoomPixels> PlatformPosition => arrival.Platform.Position;
         /// <summary>True while the moving pad occupies native enemy-projectile slot $22.</summary>
-        internal bool PadActive => arrival.pad.Active;
+        internal bool PadActive => arrival.Pad.Active;
         /// <summary>True while the level-data concealer occupies native enemy-projectile slot $20.</summary>
-        internal bool PlatformActive => arrival.platform.Active;
+        internal bool PlatformActive => arrival.Platform.Active;
     }
 
     /// <summary>Observes Samus's room-load appearance timer before ordinary movement resumes.</summary>
     extension(SuperMetroidRuntime runtime)
     {
         /// <summary>Remaining frames of Samus's room-load appearance state.</summary>
-        internal ushort SamusLoadAppearanceFramesRemaining => runtime.Player.LoadAppearanceFramesRemaining.RawValue;
+        internal ushort SamusLoadAppearanceFramesRemaining => checked((ushort)runtime.Player.LoadAppearance.UpdatesLeft);
         /// <summary>Whether the room-load appearance timer still owns Samus.</summary>
         internal bool SamusLoadAppearanceActive => runtime.SamusLoadAppearanceFramesRemaining != 0;
     }
 
-    /// <summary>Finds a unique population PLM and snapshots active save stations in descending native slot order.</summary>
-    extension(RoomPlmSystem plms)
+    /// <summary>Snapshots active stations in processing order.</summary>
+    extension(RoomObjectSystem roomObjects)
     {
 
-        /// <summary>The one active slot running <paramref name="headerPointer"/>; throws unless exactly one does.</summary>
-        internal RoomPlmSlotSnapshot SinglePopulationSlot(PlmHeaderId headerPointer)
-        {
-            RoomPlmSlotSnapshot[] matches = plms.PopulationSlots
-                .Where(slot => slot.HeaderPointer == headerPointer).ToArray();
-            return matches.Length switch
-            {
-                1 => matches[0],
-                0 => throw new InvalidOperationException($"No active PLM uses header ${(ushort)headerPointer:X4}."),
-                _ => throw new InvalidOperationException($"More than one active PLM uses header ${(ushort)headerPointer:X4}."),
-            };
-        }
-
-        /// <summary>Active station PLMs, highest native slot first.</summary>
-        internal IReadOnlyList<StationPlmSnapshot> StationSnapshots
+        /// <summary>Active station PLMs, in processing order.</summary>
+        internal IReadOnlyList<StationObjectSnapshot> StationSnapshots
         {
             get
             {
-                bool lockedOut = plms.Stations.SaveStationLockedOut;
-                return PlmSlots(plms)
-                    .Select((slot, index) => new IndexedPlmSlot(slot, index))
-                    .Where(entry => entry.Slot.Active)
-                    .OrderByDescending(entry => entry.Index)
-                    .SelectMany(entry => entry.Slot.Family is StationPlms.StationPlmState station
-                        ? [new StationPlmSnapshot(entry.Index, entry.Slot.BlockIndex, checked((ushort)entry.Slot.RoomArgument),
-                            station.Kind, station.Triggered, station.SavePhase, lockedOut)]
-                        : Array.Empty<StationPlmSnapshot>())
+                bool lockedOut = roomObjects.Stations.SaveStationLockedOut;
+                return roomObjects.Places.InUpdateOrder
+                    .Select((place, position) => new IndexedObjectPlace(place, position))
+                    .Where(entry => entry.Place.Active)
+                    .SelectMany(entry => entry.Place.Behaviour switch
+                    {
+                        SaveStationObject save => [new StationObjectSnapshot(entry.Index, entry.Place.Block, entry.Place.NativeRoomArgument,
+                            Kind: null, save.SavePhase == SaveStationPhase.Touched, save.SavePhase, lockedOut)],
+                        AccessStationObject station => [new StationObjectSnapshot(entry.Index, entry.Place.Block, entry.Place.NativeRoomArgument,
+                            station.Kind, station.OperationPhase is StationOperationPhase.TouchAccepted, SaveStationPhase.Idle, lockedOut)],
+                        _ => Array.Empty<StationObjectSnapshot>(),
+                    })
                     .ToArray();
             }
         }
     }
 
-    /// <summary>Exposes physical PLM slots to the station snapshot reader.</summary>
-    private static PlmSlot[] PlmSlots(RoomPlmSystem plms) => [.. plms.SlotTable.Slots];
-
     /// <summary>Every room-FX record the compiled catalog defines, in pointer order.</summary>
-    internal static IEnumerable<RoomFxRecordDefinition> AllRoomFxRecords()
+    internal static IEnumerable<RoomEffectDefinition> AllRoomFxRecords()
     {
         return RoomFxDefinitions.AllRecords;
     }
@@ -357,7 +319,7 @@ internal static class CoreAccess
                         "ordinary projectiles; no prior frame exists to attribute their allocation.");
                 _firedSlot = null;
             }
-            else if (game.FrameNumber != NativeWordCounter.IncrementWord(_frameNumber))
+            else if (game.FrameNumber != _frameNumber + 1)
             {
                 throw new InvalidOperationException(
                     $"Projectile observation skipped from frame {_frameNumber} to {game.FrameNumber}; " +
@@ -376,23 +338,21 @@ internal static class CoreAccess
     }
 
     /// <summary>Reads the contact latch of the unique live scroll PLM at a room block.</summary>
-    extension(RoomPlmSystem plms)
+    extension(RoomObjectSystem roomObjects)
     {
         /// <summary>
-        /// Native PLM_Vars bit fifteen of the live resident scroll trigger at
-        /// <paramref name="blockIndex"/>: set by `$84:B393` contact, cleared when the
-        /// bank-$8F program returns the object to sleep. Throws unless exactly one live
-        /// scroll PLM owns that block.
+        /// Whether the live scroll trigger at <paramref name="block"/> has been touched and has its writes still to
+        /// run. Throws unless exactly one live scroll trigger owns that block.
         /// </summary>
-        internal bool ScrollPlmTriggered(int blockIndex)
+        internal bool ScrollObjectTriggered(Position16<RoomBlocks> block)
         {
-            ScrollPlms.ScrollPlmState[] owners = [.. plms.SlotTable.Slots
-                .Where(slot => slot.Active && slot.BlockIndex == blockIndex)
-                .Select(slot => slot.Family as ScrollPlms.ScrollPlmState)
-                .OfType<ScrollPlms.ScrollPlmState>()];
+            ScrollTriggerObject[] owners = [.. roomObjects.Places.InUpdateOrder
+                .Where(place => place.Active && place.Block == block)
+                .Select(place => place.Behaviour)
+                .OfType<ScrollTriggerObject>()];
             if (owners.Length != 1)
                 throw new InvalidOperationException(
-                    $"Expected one live scroll PLM at block {blockIndex}; found {owners.Length}.");
+                    $"Expected one live scroll PLM at block {block}; found {owners.Length}.");
             return owners[0].Triggered;
         }
     }
@@ -411,92 +371,34 @@ internal static class CoreAccess
         ];
     }
 
-    /// <summary>Observes the two released crash echoes' travel angles and first echo radius.</summary>
-    extension(SamusShinesparkState self)
-    {
-        /// <summary>Angular-travel word of departing crash-echo projectile slot three.</summary>
-        internal SnesAngle FirstReleasedCrashEchoAngle =>
-            self.FirstReleasedCrashEchoSlot.Angle;
-
-        /// <summary>Angular-travel word of departing crash-echo projectile slot four.</summary>
-        internal SnesAngle SecondReleasedCrashEchoAngle =>
-            self.SecondReleasedCrashEchoSlot.Angle;
-
-        /// <summary>Departing radius (projectile X velocity) of crash-echo projectile slot three.</summary>
-        internal int FirstReleasedCrashEchoRadius =>
-            self.FirstReleasedCrashEchoSlot.Radius;
-    }
-
     /// <summary>Lists active PLM block positions and collectible phases and artwork in slot order.</summary>
-    extension(RoomPlmSystem self)
+    extension(RoomObjectSystem self)
     {
-        /// <summary>Block index of every active PLM, in native slot order.</summary>
-        internal IReadOnlyList<int> ActivePlmBlockIndices =>
+        /// <summary>The room block of every active PLM, by place ordinal.</summary>
+        internal IReadOnlyList<Position16<RoomBlocks>> ActiveObjectBlocks =>
         [
-            .. Group4ActivePlmSlots(self).Select(slot => slot.BlockIndex),
+            .. Group4ActiveObjectPlaces(self).Select(place => place.Block),
         ];
 
-        /// <summary>Phase of every permanent-item PLM, in the same order as <see cref="CollectiblePlms.Collectibles"/>.</summary>
+        /// <summary>Phase of every permanent-item PLM, in the same order as <see cref="CollectibleObjects.Collectibles"/>.</summary>
         internal IReadOnlyList<CollectiblePhase> CollectiblePhases =>
         [
             .. Group4CollectibleItems(self).Select(item => item.Phase),
         ];
 
-        /// <summary>Presentation of every permanent-item PLM, in the same order as <see cref="CollectiblePlms.Collectibles"/>.</summary>
+        /// <summary>Presentation of every permanent-item PLM, in the same order as <see cref="CollectibleObjects.Collectibles"/>.</summary>
         internal IReadOnlyList<CollectiblePresentation> CollectiblePresentations =>
         [
             .. Group4CollectibleItems(self).Select(item => item.Presentation),
         ];
     }
 
-    /// <summary>Snapshots mailbox publication counters and pending-frame state under its synchronization lock.</summary>
-    extension(LatestRenderFrameMailbox self)
-    {
-        /// <summary>Reads every private counter under the mailbox's own lock.</summary>
-        internal RenderMailboxCounterView VerificationCounters
-        {
-            get
-            {
-                lock (self.sync)
-                {
-                    return new RenderMailboxCounterView(
-                        self.Generation,
-                        self.Published,
-                        self.Taken,
-                        self.Replaced,
-                        self.Invalidated,
-                        self.Pending is not null);
-                }
-            }
-        }
-    }
 
-    /// <summary>Reads the gameplay window cache's last accepted TS subscreen byte.</summary>
-    extension(SuperMetroidRuntime self)
-    {
-        /// <summary>Cached gameplay TS byte the last accepted NMI uploaded with the window registers.</summary>
-        [PpuLayoutBoundary("exact hardware test: reads the cached TS register byte")]
-        internal byte CachedGameplaySubscreen =>
-            (self.GameplayWindows.Cache
-                ?? throw new InvalidOperationException("Runtime has no gameplay window register cache."))
-            .ReadByte(GameplayWindowRegisterAddresses.Subscreen);
-    }
-
-    /// <summary>Visits active physical PLM slots in native slot order.</summary>
-    private static IEnumerable<PlmSlot> Group4ActivePlmSlots(RoomPlmSystem plms) =>
-        plms.SlotTable.Slots.Where(slot => slot.Active);
+    /// <summary>The room's occupied places, the last in update order first, as the checks have always listed them.</summary>
+    private static IEnumerable<RoomObjectPlace> Group4ActiveObjectPlaces(RoomObjectSystem roomObjects) =>
+        roomObjects.Places.FromLastPlace.Where(place => place.Active);
 
     /// <summary>Extracts live collectible state from the active PLM slots.</summary>
-    private static IEnumerable<CollectiblePlms.CollectiblePlmState> Group4CollectibleItems(RoomPlmSystem plms) =>
-        Group4ActivePlmSlots(plms).Select(slot => slot.Family).OfType<CollectiblePlms.CollectiblePlmState>();
-
-    /// <summary>Reads the mailbox generation used to reject stale frame publications.</summary>
-    extension(LatestRenderFrameMailbox mailbox)
-    {
-        /// <summary>
-        /// The mailbox's current load/reset generation: publications must carry it, and a
-        /// consumer-held packet is current only while its identity matches it.
-        /// </summary>
-        internal long Generation => mailbox.Generation;
-    }
+    private static IEnumerable<CollectibleObject> Group4CollectibleItems(RoomObjectSystem roomObjects) =>
+        Group4ActiveObjectPlaces(roomObjects).Select(place => place.Behaviour).OfType<CollectibleObject>();
 }

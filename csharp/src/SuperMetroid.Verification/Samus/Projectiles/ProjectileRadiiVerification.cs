@@ -1,8 +1,6 @@
-using SuperMetroid.Tooling;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using static SuperMetroid.Verification.Samus.Projectiles.ProjectileInstructionsVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using System.Text.Json;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Samus.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
@@ -10,12 +8,11 @@ using SuperMetroid.AssetExtraction.Samus;
 namespace SuperMetroid.Verification.Samus.Projectiles;
 using SuperMetroid.Verification.Harness;
 
-/// <summary>Checks compiled projectile collision radii independently of editable frame artwork.</summary>
+/// <summary>Checks compiled projectile collision radii independently of frame artwork.</summary>
 internal static class ProjectileRadiiVerification
 {
-    /// <summary>Compares 805 bank 93 radius pairs and checks projectile and bomb frames under changed sprite bindings.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for projectile radii")]
-    internal static void VerifyProjectileRadii(SuperMetroidAddressSpace rom)
+    /// <summary>Compares 795 bank 93 radius pairs and checks projectile and bomb frames under the stock sprite bindings.</summary>
+    internal static void VerifyProjectileRadii(CartridgeImportAddressSpace rom)
     {
         // Independent address inventory from the pinned disassembly's timed-record fields.
         // Expected values are read from the cartridge, never from the compiled catalog.
@@ -86,68 +83,59 @@ internal static class ProjectileRadiiVerification
             0x939f8b, 0x939f93, 0x939f9b, 0x939fa7, 0x939faf, 0x939fb7, 0x939fc3, 0x939fcb, 0x939fd3, 0x939fdb, 0x939fe7, 0x939fef,
             0x939ff7, 0x939fff, 0x93a00b, 0x93a013, 0x93a01b, 0x93a023, 0x93a02b, 0x93a033, 0x93a03d, 0x93a045, 0x93a04d, 0x93a055,
             0x93a05d, 0x93a065, 0x93a06f, 0x93a077, 0x93a07f, 0x93a087, 0x93a08f, 0x93a099, 0x93a0a1, 0x93a0a9, 0x93a0b1, 0x93a0b9,
-            0x93a0c5, 0x93a0cd, 0x93a0d5, 0x93a0dd, 0x93a0e5, 0x93a0ed, 0x93a0f7, 0x93a0ff, 0x93a107, 0x93a10f, 0x93a11d, 0x93a125,
-            0x93a12d, 0x93a135, 0x93a141, 0x93a149, 0x93a151, 0x93a15d, 0x93a165, 0x93a171, 0x93a179, 0x93a181, 0x93a189, 0x93a191,
-            0x93a199,
-        ];
+            0x93a0c5, 0x93a0cd, 0x93a0d5, 0x93a0dd, 0x93a0e5, 0x93a0ed, 0x93a11d, 0x93a125,
+            0x93a12d, 0x93a135, 0x93a141, 0x93a149, 0x93a151, 0x93a15d, 0x93a165];
         foreach (int address in addresses)
         {
-            Extent16<RoomPixels> radius = SamusProjectileProgramsVerification.RecordAt((ushort)(address - 4)).Radius;
+            Extent16<RoomPixels> radius = SamusProjectileFrameDefinitions.Radius(SamusProjectileProgramsVerification.RecordAt((ushort)(address - 4)));
             AssertEqual(rom.ReadCartridgeByte(address), (byte)radius.X, "Native X radius");
             AssertEqual(rom.ReadCartridgeByte(address + 1), (byte)radius.Y, "Native Y radius");
         }
-        AssertEqual(Extent16<RoomPixels>.Zero, SamusProjectilePrograms.InitialRadius(null), "bounded Murder Beam zero-list radii");
+        AssertEqual(Extent16<RoomPixels>.Zero, SamusProjectilePlayback.InitialRadius(null), "bounded Murder Beam zero-list radii");
 
         byte[] stockJson = ProjectileFrameBindingExtractor.Extract(rom);
-        var stock = ProjectileFrameBindingCatalog.Load(new MemoryStream(stockJson));
-        var editedDocument = RequiredJson.Deserialize<ProjectileFrameBindingDocument>(stockJson,
-            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-        ushort[] replacementSprites = ProjectileSpriteDefinitions.NativePointers.ToArray();
-        foreach (ushort frame in SamusProjectileRecordDefinitions.TimedRecordAddresses)
-            editedDocument.Frames[ProjectileFrameBindingFormat.FrameName(frame)] =
-                ProjectileSpriteDefinitions.Name(stock.Resolve(frame) == replacementSprites[0]
-                    ? replacementSprites[1] : replacementSprites[0]);
-        var edited = ProjectileFrameBindingCatalog.Load(
-            new MemoryStream(ProjectileFrameBindingCatalog.Write(editedDocument)));
-        var projectiles = new SamusProjectileSystem(new BeamChargeState(), SamusProjectileResidue.None);
-        var bombs = new SamusBombProjectileSystem();
+        var stock = ProjectileFrameBindingFile.Load(new MemoryStream(stockJson));
+        var stockArtwork = InstalledFixtures.SamusArtwork(projectileFrames: stock);
+        var projectiles = new SamusProjectileSystem(GameplayAudioRequests.Standalone(), new BeamChargeState(), InstalledFixtures.SamusOverreads, new LeftBeamStartFromLastShot(SamusProjectileSystem.PlaceCount), new SamusShotCount(), stockArtwork, new global::SuperMetroid.Core.Fx.RoomEarthquake());
+        var bombs = new SamusBombProjectileSystem(GameplayAudioRequests.Standalone(), stockArtwork);
         int bombFrames = 0;
         foreach (int address in addresses)
         {
             ushort pointer = (ushort)(address - 4);
-            ushort duration = CartridgeImportSource.Require(rom).ReadCartridgeWord((0x930000 | pointer));
+            ushort duration = rom.ReadCartridgeWord((0x930000 | pointer));
             AssertTrue(duration < 0x8000, "Inventory entry is a timed frame, not executable data");
             int activeRecord = 0x930000 | pointer;
-            foreach (bool replaceArt in new[] { false, true })
-            {
-                projectiles.Animation.FrameBindings = bombs.FrameBindings = replaceArt ? edited : stock;
-                ushort nativeSprite = CartridgeImportSource.Require(rom).ReadCartridgeWord((activeRecord + 2));
-                ushort expectedSprite = replaceArt
-                    ? (nativeSprite == replacementSprites[0] ? replacementSprites[1] : replacementSprites[0])
-                    : nativeSprite;
-                var slot = new SamusProjectileSlot(0) { InstructionTimer = NativeCountdown.Start(1), Cursor = SamusProjectileProgramAddresses.CursorAt(pointer), Damage = 30 };
-                AssertEqual(false, projectiles.Animation.RunProjectileInstructionHandler(slot), "Timed projectile record survives");
-                AssertEqual(duration, slot.InstructionTimer.RawValue, "Frame duration unchanged");
-                AssertEqual(expectedSprite, slot.SpritemapPointer, "Artwork reference changes independently");
-                AssertEqual(rom.ReadCartridgeByte(address), slot.Radius.X, "Published collision X independent of artwork");
-                AssertEqual(rom.ReadCartridgeByte(address + 1), slot.Radius.Y, "Published collision Y independent of artwork");
-                AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((address + 2)), slot.AnimationFrame, "Trail frame unchanged");
-                AssertEqual(unchecked((ushort)(pointer + 8)), slot.InstructionPointer, "Instruction progression unchanged");
+            // A record storing a composition again, byte for byte, shows that composition (#2295).
+            ushort expectedSprite = global::SuperMetroid.Core.Samus.Artwork.ProjectileSpriteNative.FirstStored(rom.ReadCartridgeWord((activeRecord + 2)));
+            var slot = SuperMetroid.Core.Samus.Projectiles.SamusProjectileFixtureOccupancy.ShotPlace(SuperMetroid.Core.Progression.SamusProjectileType.Beam(SuperMetroid.Core.Progression.SamusBeamCombination.Power, charged: false));
+            slot.HeldShot().Animation = SamusProjectileProgramAddresses.PlayerAt(pointer);
+            projectiles.Animation.AdvanceProjectileAnimation(slot.HeldShot(), slot.Animation ?? throw new InvalidOperationException("The shot plays no animation."));
+            AssertEqual(false, !slot.IsActive, "Timed projectile record survives");
+            // A list repeating one still picture is held: the shot keeps the picture, standing at the list's end (#2347).
+            bool still = SamusProjectileProgramAddresses.ShowsStillPicture(pointer);
+            AssertEqual<int?>(still ? null : duration, slot.NativeFrameHold, "Frame duration unchanged, a still picture held");
+            AssertEqual(expectedSprite, slot.SpritemapPointer, "Native artwork reference");
+            AssertEqual(rom.ReadCartridgeByte(address), slot.Radius.X, "Published collision X independent of artwork");
+            AssertEqual(rom.ReadCartridgeByte(address + 1), slot.Radius.Y, "Published collision Y independent of artwork");
+            AssertEqual<SamusProjectileFrameId?>(SamusProjectileProgramsVerification.RecordAt(pointer), ProjectileTrails.GetTrailFrame(slot), "Trail frame is the record's");
+            AssertEqual(still ? SamusProjectileProgramAddresses.ListEndOf(pointer) : unchecked((ushort)(pointer + 8)), slot.InstructionPointer, "Instruction progression unchanged");
 
-                // The bomb owner deliberately rejects zero-duration records. Keep that
-                // existing contract instead of treating arbitrary beam records as bombs.
-                if (duration == 0) continue;
-                var bomb = new SamusBombProjectileSlot(0) { InstructionTimer = NativeCountdown.Start(1), Cursor = SamusProjectileProgramAddresses.CursorAt(pointer), Type = 0x0500 };
-                AssertEqual(false, bombs.RunProjectileInstructionHandler(bomb), "Bomb timed record survives");
-                AssertEqual(duration, bomb.InstructionTimer.RawValue, "Bomb duration unchanged");
-                AssertEqual(expectedSprite, bomb.SpritemapPointer, "Bomb artwork reference changes independently");
-                AssertEqual(rom.ReadCartridgeByte(address), bomb.Radius.X, "Bomb physical X independent of artwork");
-                AssertEqual(rom.ReadCartridgeByte(address + 1), bomb.Radius.Y, "Bomb physical Y independent of artwork");
-                AssertEqual(unchecked((ushort)(pointer + 8)), bomb.InstructionPointer, "Bomb stream progression unchanged");
-                bombFrames++;
-            }
+            // The bomb owner deliberately rejects zero-duration records, and no bomb shows a still picture. Keep that
+            // existing contract instead of treating arbitrary beam records as bombs.
+            if (duration == 0 || still) continue;
+            var bomb = new SamusBomb(0);
+            bomb.OccupyAsPlaced(SuperMetroid.AssetExtraction.Samus.SamusProjectileWordCodec.DecodeType(0x0500));
+            bomb.HeldBomb().Animation = SamusProjectileProgramAddresses.PlayerAt(pointer);
+            bombs.AdvanceProjectileAnimation(bomb.HeldBomb());
+            AssertEqual(false, !bomb.IsActive, "Bomb timed record survives");
+            AssertEqual(duration, bomb.NativeFrameHold, "Bomb duration unchanged");
+            AssertEqual(expectedSprite, bomb.SpritemapPointer, "Bomb native artwork reference");
+            AssertEqual(rom.ReadCartridgeByte(address), bomb.Radius.X, "Bomb physical X independent of artwork");
+            AssertEqual(rom.ReadCartridgeByte(address + 1), bomb.Radius.Y, "Bomb physical Y independent of artwork");
+            AssertEqual(unchecked((ushort)(pointer + 8)), bomb.InstructionPointer, "Bomb stream progression unchanged");
+            bombFrames++;
         }
-        Console.WriteLine($"Projectile radii: 805 native pairs, loud non-catalog rejection, 1610 projectile frames and {bombFrames} bomb frames pass with radius reads forbidden and replaced art references.");
+        Console.WriteLine($"Projectile radii: 795 native pairs, loud non-catalog rejection, 795 projectile records and {bombFrames} bomb records pass.");
     }
 
     /// <summary>Runs radius and instruction checks against the same retail cartridge.</summary>

@@ -1,13 +1,12 @@
 using SuperMetroid.Core;
-using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Samus.Artwork;
+using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Fx;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.Samus.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>Reads only the authored Hyper Beam palette-FX color words from the validated cartridge.</summary>
-[CpuBusBoundary("codec: ROM Hyper Beam palette-FX color words → Hyper Beam FX colors")]
 public static class HyperBeamFxColorExtractor
 {
     /// <summary>Exports the ten eight-color payloads of Hyper Beam palette-FX program $8D:D900, skipping each duration and terminator word.</summary>
@@ -18,7 +17,7 @@ public static class HyperBeamFxColorExtractor
     public static byte[] Extract(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        PaletteRgb5[][] frames = PaletteFxColorExtraction.ReadFrames(bus, HyperBeamPaletteFxColorDefinitions.Rows);
-        return HyperBeamFxColorCatalog.Write(new() { Version = HyperBeamFxColorFormat.Version, Frames = frames });
+        PaletteRgb5[][] frames = PaletteFxColorExtraction.ReadFrames(bus, HyperBeamPaletteFxColorDefinitions.ColorFrames);
+        return HyperBeamFxColorFile.Write(new() { Version = HyperBeamFxColorFormat.Version, Frames = frames });
     }
 }

@@ -56,11 +56,11 @@ public interface IRoomSamus
     /// <summary>Items collected.</summary>
     SamusEquipmentFlags CollectedItems { get; set; }
 
-    /// <summary>The charge flare's frame counter, which an item pickup clears.</summary>
-    int ProjectileFlareCounter { get; set; }
+    /// <summary>Clears the beam's charge count, as a Varia or Gravity Suit's pickup does (#1577).</summary>
+    void ClearBeamCharge();
 
     /// <summary>The remaining invincibility frames.</summary>
-    NativeCountdown InvincibilityTimer { get; set; }
+    WrappingCountdown InvincibilityTimer { get; set; }
 
     /// <summary>The controls stations lock and release.</summary>
     IRoomSamusControl Control { get; }
@@ -74,6 +74,7 @@ public interface IRoomSamus
     /// <summary>Turns Samus to face forward, as a save station centres her.</summary>
     void FaceForward();
 
-    /// <summary>Takes periodic damage, as a chewing plant or a heated room deals it, through the 16.16 periodic-damage path.</summary>
-    void TakePeriodicDamage(ushort subDamage, ushort wholeDamage);
+    /// <summary>Takes periodic damage, as a chewing plant or a heated room deals it, through the fractional periodic-damage path.</summary>
+    /// <param name="damage">The energy the damage takes, in whole energy and a fraction of one.</param>
+    void TakePeriodicDamage(EnergyAmount damage);
 }

@@ -1,45 +1,49 @@
-using SuperMetroid.Core.Programs;
-using System.Text.Json;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Animation;
+using System.Text.Json;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Bosses.SporeSpawn;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Bosses.SporeSpawn.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+
 namespace SuperMetroid.Verification.Enemies.Artwork;
 
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
+using SuperMetroid.AssetExtraction.Bosses;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 
+using SuperMetroid.AssetExtraction.Bosses.SporeSpawn.Artwork;
+using SuperMetroid.AssetExtraction.Bosses.SporeSpawn;
+using SuperMetroid.Core.Bosses.SporeSpawn;
+using SuperMetroid.Core.Bosses.SporeSpawn.Artwork;
 /// <summary>Checks installed Spore Spawn spore, health, and death colors against ROM and live current and target palettes.</summary>
 internal static class EnemyTileArtworkSporeSpawnColorsVerification
 {
     /// <summary>JSON options: Case-insensitive property matching.</summary>
     private static readonly JsonSerializerOptions CaseInsensitiveJson = new() { PropertyNameCaseInsensitive = true };
 
-    /// <summary>Compares 432 native RGB5 words, edits one color per palette family, and checks production CGRAM and fade targets without source reads.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
-    [CpuBusBoundary("exact bus test: retail ROM oracle for installed Spore Spawn colors")]
+    /// <summary>Compares 432 native RGB5 words and checks production shades and fade targets without source reads.</summary>
     internal static void VerifyInstalledSporeSpawnColors(
-        ISnesAddressSpace rom, string stockDirectory, InstalledEnemyArtwork stock)
+        ISnesAddressSpace rom, string stockDirectory, ImportEnemyArtwork stock)
     {
         SporeSpawnColorCatalog native = stock.Bosses.SporeSpawnColors ??
             throw new InvalidDataException("Installed enemy art has no Spore Spawn colors.");
-        Suite(nameof(VerifyFrame), () => VerifyFrame(SporeSpawnColorRomData.SporeSource, native.ResolveSpore,
+        Suite(nameof(VerifyFrame), () => VerifyFrame(SporeSpawnSourceDefinitions.SporeColors, native.ResolveSpore,
             "spore initialization"));
-        Suite(nameof(VerifyFrames), () => VerifyFrames(SporeSpawnColorRomData.HealthSource,
-            SporeSpawnColorRomData.HealthFrameCount, native.ResolveHealth, "health"));
-        Suite(nameof(VerifyFrames), () => VerifyFrames(SporeSpawnColorRomData.DeathSpriteSource,
-            SporeSpawnColorRomData.DeathSpriteFrameCount, native.ResolveDeathSprite,
+        Suite(nameof(VerifyFrames), () => VerifyFrames(SporeSpawnSourceDefinitions.HealthColors,
+            SporeSpawnColorFormat.HealthFrameCount, (band, colour) => native.ResolveHealth(SuperMetroid.Core.Bosses.SporeSpawn.SporeSpawnHealthBandDefinitions.HighestFirst[band], colour), "health"));
+        Suite(nameof(VerifyFrames), () => VerifyFrames(SporeSpawnSourceDefinitions.DeathSpriteColors,
+            SporeSpawnColorFormat.DeathSpriteFrameCount, native.ResolveDeathSprite,
             "death sprite"));
-        Suite(nameof(VerifyFrames), () => VerifyFrames(SporeSpawnColorRomData.DeathLevelSource,
-            SporeSpawnColorRomData.DeathSceneFrameCount, native.ResolveDeathLevel,
+        Suite(nameof(VerifyFrames), () => VerifyFrames(SporeSpawnSourceDefinitions.DeathLevelColors,
+            SporeSpawnColorFormat.DeathSceneFrameCount, native.ResolveDeathLevel,
             "death level"));
-        Suite(nameof(VerifyFrames), () => VerifyFrames(SporeSpawnColorRomData.DeathBackgroundSource,
-            SporeSpawnColorRomData.DeathSceneFrameCount, native.ResolveDeathBackground,
+        Suite(nameof(VerifyFrames), () => VerifyFrames(SporeSpawnSourceDefinitions.DeathBackgroundColors,
+            SporeSpawnColorFormat.DeathSceneFrameCount, native.ResolveDeathBackground,
             "death background"));
 
         string file = Path.Combine(stockDirectory, SporeSpawnColorFormat.FileName);
@@ -48,160 +52,89 @@ internal static class EnemyTileArtworkSporeSpawnColorsVerification
             JsonSerializer.Deserialize<SporeSpawnColorDocument>(stockJson,
                 CaseInsensitiveJson) ??
             throw new InvalidDataException("Stock Spore Spawn color JSON is null.");
-        visual.Spores[5] = ChangeRed(visual.Spores[5]);
-        foreach (PaletteRgb5[] frame in visual.Health)
-            frame[5] = ChangeRed(frame[5]);
-        foreach (PaletteRgb5[] frame in visual.DeathSprite)
-            frame[5] = ChangeRed(frame[5]);
-        foreach (PaletteRgb5[] frame in visual.DeathLevel)
-            frame[5] = ChangeRed(frame[5]);
-        foreach (PaletteRgb5[] frame in visual.DeathBackground)
-            frame[5] = ChangeRed(frame[5]);
-        string overrides = Path.Combine(stockDirectory, "spore-spawn-color-overrides");
-        Directory.CreateDirectory(overrides);
-        string overrideFile = Path.Combine(overrides, SporeSpawnColorFormat.FileName);
-        File.WriteAllBytes(overrideFile, SporeSpawnColorCatalog.Write(visual));
-        InstalledEnemyArtwork edited = EnemyTileArtworkFiles.Load(stockDirectory, overrides);
-        SporeSpawnColorCatalog colors = edited.Bosses.SporeSpawnColors ??
-            throw new InvalidDataException("Edited enemy art has no Spore Spawn colors.");
-        AssertTrue(native.ResolveSpore(5) != colors.ResolveSpore(5),
-            "Spore Spawn initial spore edit changes its selected color");
-        AssertEqual(native.ResolveSpore(4), colors.ResolveSpore(4),
-            "Spore Spawn spore edit leaves adjacent color unchanged");
-        for (int frame = 0; frame < SporeSpawnColorRomData.HealthFrameCount; frame++)
-            CheckEditedFrame(native.ResolveHealth, colors.ResolveHealth, frame, "health");
-        for (int frame = 0; frame < SporeSpawnColorRomData.DeathSpriteFrameCount; frame++)
-            CheckEditedFrame(native.ResolveDeathSprite, colors.ResolveDeathSprite,
-                frame, "death sprite");
-        for (int frame = 0; frame < SporeSpawnColorRomData.DeathSceneFrameCount; frame++)
-        {
-            CheckEditedFrame(native.ResolveDeathLevel, colors.ResolveDeathLevel,
-                frame, "death level");
-            CheckEditedFrame(native.ResolveDeathBackground, colors.ResolveDeathBackground,
-                frame, "death background");
-        }
-        AssertEqual(colors.ResolveDeathSprite(6, 5),
-            (EnemyTileArtworkFiles.Load(stockDirectory, overrides)
-                .Bosses.SporeSpawnColors ?? throw new InvalidOperationException("Verification requires EnemyTileArtworkFiles.Load(stockDirectory, overrides) .SporeSpawnColors.")).ResolveDeathSprite(6, 5),
-            "Spore Spawn override survives catalog reload");
+        SporeSpawnColorCatalog colors = native;
 
         CartridgeReadGuard guarded = new CartridgeReadGuard(rom).Forbid(
-            address => address is >= SporeSpawnColorRomData.SporeSource and
-                < (SporeSpawnColorRomData.DeathBackgroundSource +
-                    SporeSpawnColorRomData.DeathSceneFrameCount *
-                    SporeSpawnColorRomData.FrameByteCount),
+            address => address is >= SporeSpawnSourceDefinitions.SporeColors and
+                < (SporeSpawnSourceDefinitions.DeathBackgroundColors +
+                    SporeSpawnColorFormat.DeathSceneFrameCount *
+                    SporeSpawnSourceDefinitions.ImageBytes),
             address => $"Live Spore Spawn read migrated color ROM ${address:X6}.");
-        var cgram = new SnesCgram();
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null)) { TileArtwork = edited.Enemies, BossArtwork = edited.Bosses, AreaArtwork = edited.Areas };
-        Type type = typeof(RoomEnemySystem);
-        enemies.Presentation.BindCgram(cgram);
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(stock.Enemies), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null), installedBosses: stock.Bosses);
         enemies.VerificationServices().IsAreaMiniBossDefeated = () => false;
-        RoomEnemySlot body = enemies.SlotTable.Slots[0];
-        body.Bind(EnemyDefinitionId.SporeSpawn, body.Definition);
-        body.Bind(body.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = 0xa5 });
+        RoomEnemyPlace body = enemies.Places.InUpdateOrder[0];
+        body.Bind(EnemyDefinitionId.SporeSpawn, body.KeptDefinition);
+        body.Bind(body.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
         body.Position = body.Position.WithWhole(new(128, 624));
         body.Health = 960;
-        enemies.SporeSpawnBehavior.InitializeSporeSpawn(body);
-        SporeSpawnEnemyState state = enemies.SporeSpawn ??
-            throw new InvalidDataException("Live Spore Spawn initializer did not install state.");
-        for (int color = 0; color < SporeSpawnColorRomData.ColorsPerFrame; color++)
-        {
-            int slot = SporeSpawnColorRomData.SporeDestination + color;
-            AssertEqual(colors.ResolveSpore(color), cgram.Colors[slot],
-                $"live spore CGRAM color {color}");
-            AssertEqual(colors.ResolveSpore(color), state.TargetPalette.AsSpan()[slot],
-                $"live spore target color {color}");
-        }
-        AssertEqual(AnimationProgramCursor<SporeSpawnBodyProgram>.Start(SporeSpawnBodyProgram.InitialAlive),
-            state.BodyProgram, "Spore Spawn starts its living program");
+        enemies.SporeSpawnBehavior.InitializeSporeSpawn(body.HeldOccupant(), body);
+        SporeSpawnEnemyState state = body.RequireSpeciesState<SporeSpawnEnemyState>();
+        // His live colour handlers name shades of his sprites and room (#1512); the import pre-colours each from the
+        // installed colours.
+        IReadOnlyList<SheetShade> sprites = SporeSpawnSheetShades.Sprites(stock.Bosses);
+        IReadOnlyList<SheetShade> room = SporeSpawnSheetShades.Room(stock.Bosses);
+        AssertEqual(PictureShading.Shaded(SporeSpawnShades.Spores), body.Shading, "live Spore Spawn starts in his spores' colours");
+        AssertShade(sprites, SporeSpawnShades.Spores, colors.ResolveSpore, "live spore colours");
+        AssertEqual(new AnimationPlayback<SporeSpawnBodySegment>(SporeSpawnAnimations.StartingWith(SporeSpawnBodySegment.AwaitingDescent), AnimationPlace.StartOfAnimation),
+            state.BodyPlayback, "Spore Spawn starts its living animation");
 
-        for (int frame = 0; frame < SporeSpawnColorRomData.HealthFrameCount; frame++)
+        // His installed health colours hold his bands highest first.
+        for (int frame = 0; frame < SporeSpawnHealthBandDefinitions.HighestFirst.Count; frame++)
         {
-            enemies.SporeSpawnBehavior.LoadSporeSpawnHealthPalette((ushort)(frame * SporeSpawnColorRomData.FrameByteCount));
-            for (int color = 0; color < SporeSpawnColorRomData.ColorsPerFrame; color++)
-                AssertEqual(colors.ResolveHealth(frame, color),
-                    cgram.Colors[SporeSpawnColorRomData.SpriteDestination + color],
-                    $"live Spore Spawn health frame {frame} color {color}");
+            int shown = frame;
+            SporeSpawnHealthBand band = SporeSpawnHealthBandDefinitions.HighestFirst[frame];
+            SporeSpawnBehavior.ShowSporeSpawnHealthShade(body, state, band);
+            AssertEqual(PictureShading.Shaded(SporeSpawnShades.Spores).With(SporeSpawnShades.Health(band)), body.Shading,
+                $"live Spore Spawn health band {band}");
+            AssertShade(sprites, SporeSpawnShades.Health(band), colour => colors.ResolveHealth(SuperMetroid.Core.Bosses.SporeSpawn.SporeSpawnHealthBandDefinitions.HighestFirst[shown], colour), $"live Spore Spawn health band {band}");
         }
 
-        for (int frame = 0; frame < SporeSpawnColorRomData.DeathSceneFrameCount; frame++)
+        foreach (SporeSpawnDeathFadeStep step in SporeSpawnDeathFadeStep.All)
         {
-            ushort offset = (ushort)(frame * SporeSpawnColorRomData.FrameByteCount);
-            enemies.SporeSpawnBehavior.LoadSporeSpawnDeathPalette(offset, SporeSpawnPaletteCopy.TargetOnly);
-            CheckDeath(frame, targetOnly: true);
-            enemies.SporeSpawnBehavior.LoadSporeSpawnDeathPalette(offset, SporeSpawnPaletteCopy.CurrentAndTarget);
-            CheckDeath(frame, targetOnly: false);
+            int frame = step.Step;
+            SporeSpawnBehavior.ShowSporeSpawnDeathShade(body, state, step);
+            AssertEqual(PictureShading.Shaded(SporeSpawnShades.Spores).With(SporeSpawnShades.DeathSprite(step)), body.Shading,
+                $"live Spore Spawn death frame {frame}");
+            AssertShade(sprites, SporeSpawnShades.DeathSprite(step), colour => colors.ResolveDeath(SporeSpawnDeathPaletteLayer.Sprite, frame, colour),
+                $"live Spore Spawn Sprite death frame {frame}");
+            AssertShade(room, SporeSpawnShades.DeathLevel(step), colour => colors.ResolveDeath(SporeSpawnDeathPaletteLayer.Level, frame, colour),
+                $"live Spore Spawn Level death frame {frame}");
+            AssertShade(room, SporeSpawnShades.DeathBackground(step), colour => colors.ResolveDeath(SporeSpawnDeathPaletteLayer.Background, frame, colour),
+                $"live Spore Spawn Background death frame {frame}");
         }
         AssertEqual(0, guarded.ForbiddenReadAttempts,
             "live Spore Spawn palette consumers avoid all migrated ROM colors");
 
-        File.WriteAllBytes(overrideFile, [0]);
-        AssertThrows<InvalidDataException>(
-            () => EnemyTileArtworkFiles.Load(stockDirectory, overrides),
-            "invalid Spore Spawn override fails loudly");
-        File.WriteAllBytes(overrideFile,
-            "{\"version\":1,\"version\":1}"u8.ToArray());
-        AssertThrows<InvalidDataException>(
-            () => EnemyTileArtworkFiles.Load(stockDirectory, overrides),
-            "duplicate Spore Spawn color property fails loudly");
-        visual.Health[0][5] = visual.Health[0][5] with { Green = 32 };
-        AssertThrows<InvalidDataException>(() => SporeSpawnColorCatalog.Write(visual),
-            "Spore Spawn RGB5 channel outside five-bit precision is rejected");
-        File.Delete(overrideFile);
-        File.WriteAllBytes(file, [0]);
-        AssertThrows<InvalidDataException>(() => EnemyTileArtworkFiles.Load(stockDirectory, null),
-            "corrupt stock Spore Spawn colors fail manifest hash validation");
-        File.WriteAllBytes(file, stockJson);
-        Console.WriteLine("  Spore Spawn colors: 432 native RGB5 words, initial/health/seven death frames, current and target palette edits, ROM guard and strict failures pass.");
+        visual.Health.Values.First()[5] = visual.Health.Values.First()[5] with { Green = 32 };
+        AssertThrows<InvalidDataException>(() => SporeSpawnColorFile.Read(new MemoryStream(SporeSpawnColorFile.Write(visual), writable: false)),
+            "reading Spore Spawn colors rejects an RGB5 channel outside five-bit precision");
+        Console.WriteLine("  Spore Spawn colors: 432 native RGB5 words, initial/health/seven death frames, ROM guard and strict failures pass.");
 
-        void VerifyFrame(int source, Func<int, Bgr555> resolve, string name)
+        void VerifyFrame(int source, Func<int, RgbColor> resolve, string name)
         {
-            for (int color = 0; color < SporeSpawnColorRomData.ColorsPerFrame; color++)
-                AssertEqual(RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(rom),
-                    source + color * sizeof(ushort)), resolve(color),
+            for (int color = 0; color < SporeSpawnColorFormat.ColorsPerFrame; color++)
+                AssertEqual(RomDataReader.ReadWordFixedBank(rom,
+                    source + color * SporeSpawnSourceDefinitions.ColorWordBytes), resolve(color),
                     $"installed {name} color {color} matches cartridge");
         }
 
-        void VerifyFrames(int source, int count, Func<int, int, Bgr555> resolve, string name)
+        void VerifyFrames(int source, int count, Func<int, int, RgbColor> resolve, string name)
         {
             for (int frame = 0; frame < count; frame++)
-                VerifyFrame(source + frame * SporeSpawnColorRomData.FrameByteCount,
+                VerifyFrame(source + frame * SporeSpawnSourceDefinitions.ImageBytes,
                     color => resolve(frame, color), $"{name} frame {frame}");
         }
+    }
 
-        void CheckDeath(int frame, bool targetOnly)
+    /// <summary>Asserts that the import's <paramref name="shade"/> among <paramref name="made"/> shows <paramref name="expected"/>'s colours.</summary>
+    private static void AssertShade(IReadOnlyList<SheetShade> made, PictureShade shade, Func<int, RgbColor> expected, string label)
+    {
+        SheetShade found = made.Single(candidate => candidate.Shade == shade);
+        int colour = 0;
+        foreach (RgbColor shown in found.Colours)
         {
-            CheckLayer(SporeSpawnDeathPaletteLayer.Sprite);
-            CheckLayer(SporeSpawnDeathPaletteLayer.Level);
-            CheckLayer(SporeSpawnDeathPaletteLayer.Background);
-
-            void CheckLayer(SporeSpawnDeathPaletteLayer layer)
-            {
-                int destination = SporeSpawnColorRomData.DeathDestination(layer);
-                for (int color = 0; color < SporeSpawnColorRomData.ColorsPerFrame; color++)
-                {
-                    Bgr555 actual = targetOnly
-                        ? state.TargetPalette.AsSpan()[destination + color]
-                        : cgram.Colors[destination + color];
-                    AssertEqual(colors.ResolveDeath(layer, frame, color), actual,
-                        $"live Spore Spawn {(targetOnly ? "target" : "current")} " +
-                        $"{layer} frame {frame} color {color}");
-                }
-            }
-        }
-
-        static PaletteRgb5 ChangeRed(PaletteRgb5 rgb) => rgb with
-        {
-            Red = rgb.Red == 31 ? 30 : rgb.Red + 1,
-        };
-
-        static void CheckEditedFrame(Func<int, int, Bgr555> original,
-            Func<int, int, Bgr555> changed, int frame, string name)
-        {
-            AssertTrue(original(frame, 5) != changed(frame, 5),
-                $"{name} frame {frame} edit changes selected RGB5 word");
-            AssertEqual(original(frame, 4), changed(frame, 4),
-                $"{name} frame {frame} edit leaves adjacent color unchanged");
+            AssertEqual(expected(colour), shown, $"{label} colour {colour}");
+            colour++;
         }
     }
 }

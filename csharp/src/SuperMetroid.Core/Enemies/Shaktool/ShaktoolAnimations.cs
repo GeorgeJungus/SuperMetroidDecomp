@@ -1,79 +1,46 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using K = SuperMetroid.Core.Enemies.Shaktool.ShaktoolCueKind;
-using P = SuperMetroid.Core.Enemies.Shaktool.ShaktoolProgram;
+using P = SuperMetroid.Core.Enemies.Shaktool.ShaktoolSegment;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Shaktool;
 
 /// <summary>
-/// The Shaktool's saw-hand, arm and head animations as typed programs (#641), in place of their bank-$AA lists. Generated from the verified native lists: each
-/// frame shows a <see cref="ShaktoolFrame"/> pose and each callback becomes a <see cref="ShaktoolCue"/> with its typed operands.
+/// The Shaktool's saw-hand, arm and head animations (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and each cue is a <see cref="ShaktoolCue"/> naming what it does.
 /// </summary>
 internal static class ShaktoolAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<ShaktoolProgram, ShaktoolFrame, ShaktoolCue> Programs { get; } = new(
-        new Dictionary<ShaktoolProgram, AnimationProgramStep<ShaktoolProgram, ShaktoolFrame, ShaktoolCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<ShaktoolSegment, EnemyFrameId, ShaktoolCue> Segments { get; } = new(
+        new Dictionary<ShaktoolSegment, AnimationBeat<EnemyFrameId, ShaktoolCue>[]>
     {
-        [P.SawHandAttackPrimaryPiece] =
-        [
-            Wait(576),
-            GoTo(P.SawHandPrimaryPiece),
-        ],
-        [P.SawHandAttackFinalPiece] =
-        [
-            Wait(576),
-            Cue(new(K.ResetFunctions)),
-            GoTo(P.SawHandFinalPiece),
-        ],
         [P.SawHandHeadBobPrimaryPiece] =
         [
             Wait(20),
-            GoTo(P.SawHandPrimaryPiece),
         ],
         [P.SawHandHeadBobFinalPiece] =
         [
             Wait(20),
-            Cue(new(K.ResetFunctions)),
-            GoTo(P.SawHandFinalPiece),
+            Cue(new(K.ResumeMotion)),
         ],
         [P.SawHandPrimaryPiece] =
         [
-            Show(12, 10),
-            Show(13, 10),
-            Show(14, 10),
-            GoTo(P.SawHandPrimaryPiece),
+            Show(EnemyFrameId.ShaktoolSawHandPrimaryPieceTurned0, 10),
+            Show(EnemyFrameId.ShaktoolSawHandPrimaryPieceTurned30, 10),
+            Show(EnemyFrameId.ShaktoolSawHandPrimaryPieceTurned60, 10),
         ],
         [P.SawHandFinalPiece] =
         [
-            Show(0, 3),
-            Show(1, 3),
-            Show(2, 3),
-            GoTo(P.SawHandFinalPiece),
-        ],
-        [P.ArmPieceAttackBack] =
-        [
-            Wait(192),
-            Cue(new(K.LowerAwayFromCenter)),
-            Wait(128),
-            Cue(new(K.RaiseTowardCenter)),
-            Wait(256),
-            GoTo(P.ArmPieceNormal),
-        ],
-        [P.ArmPieceAttackFront] =
-        [
-            Wait(256),
-            Cue(new(K.LowerAwayFromCenter)),
-            Wait(128),
-            Cue(new(K.RaiseTowardCenter)),
-            Wait(192),
-            GoTo(P.ArmPieceNormal),
+            Show(EnemyFrameId.ShaktoolSawHandFinalPieceTurned0, 3),
+            Show(EnemyFrameId.ShaktoolSawHandFinalPieceTurned30, 3),
+            Show(EnemyFrameId.ShaktoolSawHandFinalPieceTurned60, 3),
         ],
         [P.ArmPieceHeadBobBack] =
         [
             Cue(new(K.Lower)),
             Wait(20),
             Cue(new(K.Raise)),
-            GoTo(P.ArmPieceNormal),
         ],
         [P.ArmPieceHeadBobFront] =
         [
@@ -82,23 +49,10 @@ internal static class ShaktoolAnimations
             Wait(12),
             Cue(new(K.Raise)),
             Wait(4),
-            FallInto(P.ArmPieceNormal),
         ],
         [P.ArmPieceNormal] =
         [
-            Show(3, 119),
-            GoTo(P.ArmPieceNormal),
-        ],
-        [P.HeadAttack] =
-        [
-            Wait(128),
-            Cue(new(K.LowerAwayFromCenter)),
-            Cue(new(K.Nothing)),
-            Wait(128),
-            Cue(new(K.RaiseTowardCenter)),
-            Wait(320),
-            Wait(1),
-            FallInto(P.HeadHeadBob),
+            Hold(EnemyFrameId.ShaktoolArm),
         ],
         [P.HeadHeadBob] =
         [
@@ -106,65 +60,49 @@ internal static class ShaktoolAnimations
             Cue(new(K.Lower)),
             Wait(4),
             Cue(new(K.Raise)),
-            Wait(8),
-            Wait(1),
-            FallInto(P.HeadAimingLeft),
+            Wait(9),
         ],
         [P.HeadAimingLeft] =
         [
-            Show(4, 1908),
-            GoTo(P.HeadAimingLeft),
-        ],
-        [P.HeadAimingUpLeft] =
-        [
-            Show(5, 1909),
-            GoTo(P.HeadAimingUpLeft),
-        ],
-        [P.HeadAimingUp] =
-        [
-            Show(6, 1910),
-            GoTo(P.HeadAimingUp),
-        ],
-        [P.HeadAimingUpRight] =
-        [
-            Show(7, 1911),
-            GoTo(P.HeadAimingUpRight),
-        ],
-        [P.HeadAimingRight] =
-        [
-            Show(8, 1912),
-            GoTo(P.HeadAimingRight),
-        ],
-        [P.HeadAimingDownRight] =
-        [
-            Show(9, 1913),
-            GoTo(P.HeadAimingDownRight),
+            Hold(EnemyFrameId.ShaktoolHeadLeft),
         ],
         [P.HeadAimingDown] =
         [
-            Show(10, 1914),
-            GoTo(P.HeadAimingDown),
-        ],
-        [P.HeadAimingDownLeft] =
-        [
-            Show(11, 1915),
-            GoTo(P.HeadAimingDownLeft),
+            Hold(EnemyFrameId.ShaktoolHeadDown),
         ],
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<ShaktoolProgram, ShaktoolFrame, ShaktoolCue> Show(int pose, int duration) => AnimationProgramStep<ShaktoolProgram, ShaktoolFrame, ShaktoolCue>.Show(new(pose), duration);
+    /// <summary>
+    /// The animation that starts at each segment an owner can start or restart at; the final piece's spin only runs on from
+    /// its head bob (#2166).
+    /// </summary>
+    private static Dictionary<ShaktoolSegment, Animation<ShaktoolSegment>> StartingAt { get; } = new Dictionary<ShaktoolSegment, Animation<ShaktoolSegment>>
+    {
+        [P.SawHandHeadBobPrimaryPiece] = Animation<ShaktoolSegment>.LeadingInto([Segments.Whole(P.SawHandHeadBobPrimaryPiece)], [Segments.Whole(P.SawHandPrimaryPiece)]),
+        [P.SawHandHeadBobFinalPiece] = Animation<ShaktoolSegment>.LeadingInto([Segments.Whole(P.SawHandHeadBobFinalPiece)], [Segments.Whole(P.SawHandFinalPiece)]),
+        [P.SawHandPrimaryPiece] = Animation<ShaktoolSegment>.Looping([Segments.Whole(P.SawHandPrimaryPiece)]),
+        [P.ArmPieceHeadBobBack] = new([Segments.Whole(P.ArmPieceHeadBobBack), Segments.Whole(P.ArmPieceNormal)], AnimationEnd.Holds),
+        [P.ArmPieceHeadBobFront] = new([Segments.Whole(P.ArmPieceHeadBobFront), Segments.Whole(P.ArmPieceNormal)], AnimationEnd.Holds),
+        [P.ArmPieceNormal] = new([Segments.Whole(P.ArmPieceNormal)], AnimationEnd.Holds),
+        [P.HeadHeadBob] = new([Segments.Whole(P.HeadHeadBob), Segments.Whole(P.HeadAimingLeft)], AnimationEnd.Holds),
+        [P.HeadAimingLeft] = new([Segments.Whole(P.HeadAimingLeft)], AnimationEnd.Holds),
+        [P.HeadAimingDown] = new([Segments.Whole(P.HeadAimingDown)], AnimationEnd.Holds),
+    };
+
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<ShaktoolSegment> StartingWith(ShaktoolSegment segment) => StartingAt[segment];
+
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, ShaktoolCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, ShaktoolCue>.Frame(frame, duration);
+
+    /// <summary>
+    /// Shows <paramref name="frame"/> for good (#2068): the arm and the head's first pose and head bob rest on their pose.
+    /// </summary>
+    private static AnimationBeat<EnemyFrameId, ShaktoolCue> Hold(EnemyFrameId frame) => new AnimationBeat<EnemyFrameId, ShaktoolCue>.HeldFrame(frame);
 
     /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<ShaktoolProgram, ShaktoolFrame, ShaktoolCue> Cue(ShaktoolCue cue) => AnimationProgramStep<ShaktoolProgram, ShaktoolFrame, ShaktoolCue>.Publish(cue);
+    private static AnimationBeat<EnemyFrameId, ShaktoolCue> Cue(ShaktoolCue cue) => new AnimationBeat<EnemyFrameId, ShaktoolCue>.Event(cue);
 
     /// <summary>Waits <paramref name="updates"/> updates on the current frame.</summary>
-    private static AnimationProgramStep<ShaktoolProgram, ShaktoolFrame, ShaktoolCue> Wait(int updates) => AnimationProgramStep<ShaktoolProgram, ShaktoolFrame, ShaktoolCue>.Wait(updates);
-
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<ShaktoolProgram, ShaktoolFrame, ShaktoolCue> GoTo(ShaktoolProgram program) => AnimationProgramStep<ShaktoolProgram, ShaktoolFrame, ShaktoolCue>.GoTo(program);
-
-    /// <summary>Runs on into <paramref name="program"/>, authored next.</summary>
-    private static AnimationProgramStep<ShaktoolProgram, ShaktoolFrame, ShaktoolCue> FallInto(ShaktoolProgram program) => AnimationProgramStep<ShaktoolProgram, ShaktoolFrame, ShaktoolCue>.FallInto(program);
-
+    private static AnimationBeat<EnemyFrameId, ShaktoolCue> Wait(int updates) => new AnimationBeat<EnemyFrameId, ShaktoolCue>.Pause(updates);
 }

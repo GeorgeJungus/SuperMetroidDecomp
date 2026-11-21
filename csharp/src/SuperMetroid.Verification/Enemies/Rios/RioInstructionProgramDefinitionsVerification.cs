@@ -1,11 +1,10 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Animation;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Rios;
 using SuperMetroid.Core.Enemies.Rios.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies.Rios;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -25,43 +24,44 @@ internal static class RioInstructionProgramDefinitionsVerification
     /// both one-shot swoop programs end by telling main AI the animation has finished; the second swoop phase loops; the
     /// program oracle matches bank $A2.
     /// </summary>
-    internal static void VerifyRioInstructionProgramDefinitions(SuperMetroidAddressSpace rom)
+    internal static void VerifyRioInstructionProgramDefinitions(CartridgeImportAddressSpace rom)
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        RoomEnemySlot rio = enemies.SlotTable.Slots[0];
-        rio.Bind(EnemyDefinitionId.Rio, rio.Definition);
-        rio.Bind(rio.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = RioFrameToolingDefinitions.Bank });
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        RoomEnemyPlace rio = enemies.Places.InUpdateOrder[0];
+        rio.Bind(EnemyDefinitionId.Rio, rio.KeptDefinition);
+        rio.Bind(rio.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
         // The room spawn primes the instruction timer before the species initializer runs.
-        rio.InstructionTimer = NativeCountdown.Start(1);
+        rio.AnimationClock.StepOnNextUpdate();
         RioBehavior.InitializeRio(rio);
         RioEnemyState state = enemies.RioStates[0] ?? throw new InvalidOperationException("The Rio has no state.");
-        AssertEqual(AnimationProgramCursor<RioProgram>.Start(RioProgram.Idle), state.Program, "real Rio initializer starts idling");
-        AssertEqual(null, state.InstalledProgram, "real Rio initializer leaves nothing installed");
+        AssertEqual(new AnimationPlayback<RioSegment>(RioAnimations.StartingWith(RioSegment.TuckedWingbeat), AnimationPlace.StartOfAnimation), state.Playback, "real Rio initializer starts idling");
 
-        // Idle shows its two poses, then runs into the ten-pose post-swoop idle, which returns to idle.
-        IEnumerable<ushort> idlePass = RioAnimationsConstants.Spritemaps(RioProgram.Idle, RioProgram.PostSwoopIdle);
-        AssertEqual(EnemyInstructionRunner.ExpectedFrames([.. idlePass, RioAnimationsConstants.Spritemaps(RioProgram.Idle).First()], Enumerable.Repeat(4, 13)),
+        // Idle shows its tucked wingbeat, then runs into the post-swoop hover's tucked wingbeat three times and its hanging
+        // wingbeat twice, which return to idle (#2451, #2512).
+        IEnumerable<ushort> idlePass = RioAnimationsConstants.Spritemaps(RioSegment.TuckedWingbeat,
+            RioSegment.TuckedWingbeat, RioSegment.TuckedWingbeat, RioSegment.TuckedWingbeat, RioSegment.HangingWingbeat, RioSegment.HangingWingbeat);
+        AssertEqual(EnemyInstructionRunner.ExpectedFrames([.. idlePass, RioAnimationsConstants.Spritemaps(RioSegment.TuckedWingbeat).First()], Enumerable.Repeat(4, 13)),
             EnemyInstructionRunner.ShownFrames(rio, 12 * 4 + 1),
             "idle runs into the post-swoop idle and returns");
 
-        foreach (RioProgram swoop in new[] { RioProgram.SwoopingPart1, RioProgram.SwoopCooldown })
+        foreach (RioSegment swoop in new[] { RioSegment.SwoopOpening, RioSegment.SwoopCooldown })
         {
-            state.AnimationFinished = false;
-            state.Program = AnimationProgramCursor<RioProgram>.Start(swoop);
-            rio.InstructionTimer = NativeCountdown.Start(1);
+            state.Finish.Forget();
+            state.Playback = new(RioAnimations.StartingWith(swoop), AnimationPlace.StartOfAnimation);
+            rio.AnimationClock.StepOnNextUpdate();
             AssertEqual(EnemyInstructionRunner.ExpectedFrames(RioAnimationsConstants.Spritemaps(swoop), Enumerable.Repeat(3, 5)),
                 EnemyInstructionRunner.ShownFrames(rio, 5 * 3),
                 $"Rio {swoop} shows its five poses");
-            AssertTrue(!state.AnimationFinished, $"Rio {swoop} is still showing its last pose");
+            AssertTrue(!state.Finish.IsRaised, $"Rio {swoop} is still showing its last pose");
             // The finished cue runs when the last pose's time runs out, on the next update.
             _ = EnemyInstructionRunner.ShownFrames(rio, 1);
-            AssertTrue(state.AnimationFinished, $"Rio {swoop} tells main AI it has finished");
+            AssertTrue(state.Finish.IsRaised, $"Rio {swoop} tells main AI it has finished");
         }
 
-        state.Program = AnimationProgramCursor<RioProgram>.Start(RioProgram.SwoopingPart2);
-        rio.InstructionTimer = NativeCountdown.Start(1);
-        AssertEqual(EnemyInstructionRunner.ExpectedLoop(RioAnimations.Programs, RioProgram.SwoopingPart2, RioFrameToolingDefinitions.Spritemap),
-            EnemyInstructionRunner.ShownFrames(rio, EnemyInstructionRunner.LoopUpdates(RioAnimations.Programs, RioProgram.SwoopingPart2)),
+        state.Playback = new(RioAnimations.StartingWith(RioSegment.SwoopLoop), AnimationPlace.StartOfAnimation);
+        rio.AnimationClock.StepOnNextUpdate();
+        AssertEqual(EnemyInstructionRunner.ExpectedLoop(RioAnimations.Segments, RioSegment.SwoopLoop, RioFrameToolingDefinitions.Spritemap),
+            EnemyInstructionRunner.ShownFrames(rio, EnemyInstructionRunner.LoopUpdates(RioAnimations.Segments, RioSegment.SwoopLoop)),
             "second swoop phase loops");
 
         Suite(nameof(RioAnimationsVerification.VerifyRioAnimations), () => RioAnimationsVerification.VerifyRioAnimations(rom));

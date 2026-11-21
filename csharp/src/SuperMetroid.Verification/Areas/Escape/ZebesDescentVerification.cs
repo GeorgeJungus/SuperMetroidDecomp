@@ -1,4 +1,3 @@
-using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Frontend.Map.MapSpritesVerification;
 using static SuperMetroid.Verification.Harness.RetailGameFixtureVerification;
@@ -16,21 +15,22 @@ internal static class ZebesDescentVerification
     {
         Suite(nameof(VerifyOffScreenCinematicOam), () => VerifyOffScreenCinematicOam());
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        var scene = CreateRetailDestructionFixture();
-        int previousBottom = FrontendFrame.Height;
+        var audio = AudioQueues.Standalone();
+        var scene = CreateRetailDestructionFixture(audio);
+        int previousBottom = SuperMetroid.Core.Spatial.ScreenGeometry.ScreenHeightPixels;
         int visibleFrames = 0, slideFrames = 0;
         for (int frame = 0; frame < 2500 && !scene.Finished; frame++)
         {
-            scene.Step();
+            { scene.Step(); audio.AdvanceFrame(default); }
             if (scene.Phase != CeresDestructionPhase.SlideZebesSceneAway) continue;
             var pixels = scene.Render();
             int bottom = -1;
-            for (int y = 0; y < FrontendFrame.Height; y++)
+            for (int y = 0; y < SuperMetroid.Core.Spatial.ScreenGeometry.ScreenHeightPixels; y++)
             {
                 int planetPixels = 0;
-                for (int x = 0; x < FrontendFrame.Width; x++)
+                for (int x = 0; x < SuperMetroid.Core.Spatial.ScreenGeometry.ScreenWidthPixels; x++)
                 {
-                    var p = pixels[y * FrontendFrame.Width + x];
+                    var p = pixels[y * SuperMetroid.Core.Spatial.ScreenGeometry.ScreenWidthPixels + x];
                     if (p.R > p.G && p.G > 30 && p.B < p.G / 2) planetPixels++;
                 }
                 // A row of planet gold, rather than isolated stars. Keeping the
@@ -50,7 +50,6 @@ internal static class ZebesDescentVerification
     }
 
     /// <summary>Compares all origin and offset byte pairs with the native off-screen OAM parking branches.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native OAM tables")]
     private static void VerifyOffScreenCinematicOam()
     {
         var bus = new TestAddressSpace();
@@ -77,7 +76,6 @@ internal static class ZebesDescentVerification
     }
 
     /// <summary>Seeds a one-component, zero-X-offset cinematic spritemap at `$8C:8000`.</summary>
-    [CpuBusBoundary("exact bus test: synthetic cartridge fixture for the off-screen cinematic spritemap")]
     private static void SeedOffScreenCinematicSpritemap(TestAddressSpace bus)
     {
         WriteTestWord(bus, 0x8c8000, 1);
@@ -86,7 +84,6 @@ internal static class ZebesDescentVerification
     }
 
     /// <summary>Replaces the signed Y offset byte of the off-screen cinematic spritemap's component.</summary>
-    [CpuBusBoundary("exact bus test: synthetic cartridge fixture for the off-screen cinematic spritemap")]
     private static void WriteOffScreenCinematicSpritemapYOffset(TestAddressSpace bus, byte offset) =>
         WriteTestByte(bus, 0x8c8004, offset);
 }

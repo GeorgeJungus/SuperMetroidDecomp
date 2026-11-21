@@ -1,42 +1,40 @@
-using SuperMetroid.Core.Programs;
-using P = SuperMetroid.Core.Enemies.WorkRobots.WorkRobotLaserProgram;
+using SuperMetroid.Core.Animation;
+using P = SuperMetroid.Core.Enemies.WorkRobots.WorkRobotLaserSegment;
 using SuperMetroid.Core.Enemies.Projectiles;
 
 namespace SuperMetroid.Core.Enemies.WorkRobots;
 
 /// <summary>
-/// The Work Robot's laser programs (#641), in place of their bank-$86 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="WorkRobotLaserFrame"/> pose and each command becomes a <see cref="EnemyProjectileCommonCue"/> with its typed operands.
+/// The Work Robot's laser animations (#641). Each
+/// frame shows a <see cref="EnemyProjectileFrameId"/> and each cue is a <see cref="EnemyProjectileCommonCue"/> with the values it acts on.
 /// </summary>
 internal static class WorkRobotLaserAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<WorkRobotLaserProgram, WorkRobotLaserFrame, EnemyProjectileCommonCue> Programs { get; } = new(
-        new Dictionary<WorkRobotLaserProgram, AnimationProgramStep<WorkRobotLaserProgram, WorkRobotLaserFrame, EnemyProjectileCommonCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<WorkRobotLaserSegment, EnemyProjectileFrameId, EnemyProjectileCommonCue> Segments { get; } = new(
+        new Dictionary<WorkRobotLaserSegment, AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue>[]>
     {
-        [P.Initial] =
+        [P.Flare] =
         [
-            Show(0, 4),
-            Show(1, 4),
-            Show(2, 4),
-            FallInto(P.Loop),
+            Show(EnemyProjectileFrameId.WorkRobotLaserFlareGlint, 4),
+            Show(EnemyProjectileFrameId.WorkRobotLaserFlareGlow, 4),
+            Show(EnemyProjectileFrameId.WorkRobotLaserFlareBall, 4),
         ],
-        [P.Loop] =
+        [P.Ring] =
         [
-            Show(3, 4),
-            Show(4, 4),
-            Show(5, 4),
-            Show(6, 4),
-            GoTo(P.Loop),
+            Show(EnemyProjectileFrameId.WorkRobotLaserFlareRingCored, 4),
+            Show(EnemyProjectileFrameId.WorkRobotLaserFlareRing, 4),
+            Show(EnemyProjectileFrameId.WorkRobotLaserFlareRingFading, 4),
+            Show(EnemyProjectileFrameId.WorkRobotLaserFlareRing, 4),
         ],
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<WorkRobotLaserProgram, WorkRobotLaserFrame, EnemyProjectileCommonCue> Show(int pose, int duration) => AnimationProgramStep<WorkRobotLaserProgram, WorkRobotLaserFrame, EnemyProjectileCommonCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at each segment an owner can start or restart at: the flare once, then the ring looping (#2276).</summary>
+    internal static IReadOnlyDictionary<WorkRobotLaserSegment, Animation<WorkRobotLaserSegment>> StartingAt { get; } = new Dictionary<WorkRobotLaserSegment, Animation<WorkRobotLaserSegment>>
+    {
+        [P.Flare] = Animation<WorkRobotLaserSegment>.LeadingInto([Segments.Whole(P.Flare)], [Segments.Whole(P.Ring)]),
+    };
 
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<WorkRobotLaserProgram, WorkRobotLaserFrame, EnemyProjectileCommonCue> GoTo(WorkRobotLaserProgram program) => AnimationProgramStep<WorkRobotLaserProgram, WorkRobotLaserFrame, EnemyProjectileCommonCue>.GoTo(program);
-
-    /// <summary>Runs on into <paramref name="program"/>, authored next.</summary>
-    private static AnimationProgramStep<WorkRobotLaserProgram, WorkRobotLaserFrame, EnemyProjectileCommonCue> FallInto(WorkRobotLaserProgram program) => AnimationProgramStep<WorkRobotLaserProgram, WorkRobotLaserFrame, EnemyProjectileCommonCue>.FallInto(program);
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue> Show(EnemyProjectileFrameId frame, int duration) => new AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue>.Frame(frame, duration);
 }

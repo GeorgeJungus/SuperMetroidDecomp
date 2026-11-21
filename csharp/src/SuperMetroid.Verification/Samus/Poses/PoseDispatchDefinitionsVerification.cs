@@ -1,48 +1,47 @@
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.TestSupport.VerificationImporters;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 using static SuperMetroid.Verification.Samus.Poses.PoseCollisionDefinitionsVerification;
 using static SuperMetroid.Verification.Samus.Poses.PoseProjectileOriginVerification;
 using static SuperMetroid.Verification.Samus.Hud.SamusHudDefinitionsVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Rooms.LevelData.SharedSlopeHeightsVerification;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.Samus;
 namespace SuperMetroid.Verification.Samus.Poses;
 using SuperMetroid.Verification.Harness;
 
 /// <summary>Checks compiled Samus pose dispatch words and allocation-free live lookups.</summary>
 internal static class PoseDispatchDefinitionsVerification
 {
-    /// <summary>Compares all 256 pose records with the ROM while forbidding live pose-table reads.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for pose dispatch definitions")]
-    internal static void VerifyPoseDispatchDefinitions(SuperMetroidAddressSpace rom)
+    /// <summary>Compares every pose's record with the ROM while forbidding live pose-table reads.</summary>
+    internal static void VerifyPoseDispatchDefinitions(CartridgeImportAddressSpace rom)
     {
         var forbidden = NewSlopeHeightNoReadBus();
-        var samus = new SamusState();
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork());
         Action<SamusState, ISnesAddressSpace> commit = (state, memory) => state.CommitPoseHistory();
         for (int pose = 0; pose <= byte.MaxValue; pose++)
         {
-            int address = SamusMovementRomData.Poses.Definitions + pose * SamusMovementRomData.Poses.DefinitionByteCount;
+            if (!SamusPoseNumbering.NamesPose(pose)) continue;
+            int address = SamusSourceDefinitions.PoseDefinitions.Value + pose * SamusSourceDefinitions.PoseDefinitionByteCount;
             byte facing = rom.ReadCartridgeByte(address), movement = rom.ReadCartridgeByte(address + 1), fallback = rom.ReadCartridgeByte(address + 2);
             ISnesAddressSpace source = forbidden;
-            samus.Pose = (SamusPoseId)pose;
+            samus.Pose = SamusPoseNumbering.FromNumber(pose);
             byte aim = rom.ReadCartridgeByte(address + 3);
-            AssertEqual(aim, SamusPoseMetadata.ReadShotDirection(samus), "Live aim and restrictions retain the full native byte without authored ROM reads");
-            AssertEqual(aim, SamusPoseMetadata.ReadShotDirection((SamusPoseId)pose), "Prospective aim retains native byte and adjacent indexes");
-            AssertEqual(facing, SamusPoseMetadata.ReadPoseXDirection(samus), "Live pose facing retains native value");
-            AssertEqual(facing, SamusPoseMetadata.ReadPoseXDirection((SamusPoseId)pose), "Prospective pose facing retains native value");
-            AssertEqual(fallback, (byte)SamusPoseMetadata.ReadNoInputFallbackPose(samus), "No-input fallback retains native pose or sentinel");
-            if (movement <= (byte)SamusMovementType.Special)
-            {
-                AssertEqual(movement, (byte)SamusPoseMetadata.ReadMovementType(samus), "Live movement discriminator matches native");
-                AssertEqual(movement, (byte)SamusPoseMetadata.ReadMovementType((SamusPoseId)pose), "Prospective movement discriminator matches native");
-                commit(samus, source);
-                AssertEqual(SnesLittleEndian.Word(facing, movement), samus.PoseHistory.PreviousDirectionAndMovement,
-                    "Actual history publisher retains native facing/movement word");
-            }
-            else
-                AssertThrows<InvalidDataException>(() => SamusPoseMetadata.ReadMovementType(samus), "Adjacent invalid movement remains a loud error");
+            AssertEqual(SamusPoseRecordDecoding.DecodeAim(aim), SamusPoseMetadata.ReadAim(samus), "Live aim answers what the native aim byte reads as, restrictions included, without authored ROM reads");
+            AssertEqual(SamusPoseRecordDecoding.DecodeAim(aim), SamusPoseMetadata.ReadAim(SamusPoseNumbering.FromNumber(pose)), "Prospective aim answers what the native aim byte reads as");
+            AssertEqual(SamusPoseRecordDecoding.DecodeFacing(facing), SamusPoseMetadata.ReadFacingDirection(samus), "Live pose facing answers what the native facing byte reads as");
+            AssertEqual(SamusPoseRecordDecoding.DecodeFacing(facing), SamusPoseMetadata.ReadFacingDirection(SamusPoseNumbering.FromNumber(pose)), "Prospective pose facing answers what the native facing byte reads as");
+            AssertEqual(facing, SamusPoseRecordCodecTooling.FacingByte(SamusPoseNumbering.FromNumber(pose)), "Pose-record codec writes the native facing byte");
+            AssertEqual(fallback, SamusNoInputPoseNumbers.Number(SamusPoseMetadata.ReadNoInputPose(samus)), "No-input fallback retains native pose or sentinel");
+            AssertEqual(movement, SamusMovementTypeNativeWords.Byte(SamusPoseMetadata.ReadMovementType(samus)), "Live movement discriminator matches native");
+            AssertEqual(movement, SamusMovementTypeNativeWords.Byte(SamusPoseMetadata.ReadMovementType(SamusPoseNumbering.FromNumber(pose))), "Prospective movement discriminator matches native");
+            commit(samus, source);
+            AssertEqual(SamusSnapshotWords.DecodeHistoryMovement(LittleEndianBytes.Word(facing, movement)), samus.PoseHistory.PreviousMovement,
+                "Actual history publisher retains native facing/movement word");
         }
 
         // These three compiled tables are queried by ordinary movement, rendering, and
@@ -56,7 +55,7 @@ internal static class PoseDispatchDefinitionsVerification
         AssertEqual(0L, allocated,
             "Warmed pose-dispatch lookups allocate no per-frame table storage");
 
-        Console.WriteLine("Pose dispatch: all 256 facing/movement/fallback/aim byte indexes match native with all ROM reads forbidden, including three adjacent-code records; warmed production lookups allocate nothing.");
+        Console.WriteLine("Pose dispatch: every pose's facing, movement, fallback and aim answer what their native bytes read as with all ROM reads forbidden; warmed production lookups allocate nothing.");
     }
     /// <summary>Measures allocations across warmed facing, movement, and fallback lookups.</summary>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
@@ -66,10 +65,11 @@ internal static class PoseDispatchDefinitionsVerification
         long before = GC.GetAllocatedBytesForCurrentThread();
         for (int index = 0; index < 65536; index++)
         {
-            SamusPoseId pose = unchecked((SamusPoseId)(index % 253));
-            checksum += SamusPoseMetadata.ReadPoseXDirection(pose);
-            checksum += (byte)SamusPoseMetadata.ReadMovementType(pose);
-            checksum += (int)SamusPoseDispatchDefinitions.ReadNoInputPose(pose);
+            if (!SamusPoseNumbering.NamesPose(index % 253)) continue;
+            SamusPoseId pose = SamusPoseNumbering.FromNumber(index % 253);
+            checksum += SamusPoseMetadata.IsFacingLeft(pose) ? 1 : 0;
+            checksum += SamusMovementTypeNativeWords.Byte(SamusPoseMetadata.ReadMovementType(pose));
+            checksum += SamusNoInputPoseNumbers.Number(SamusPoseTraits.Of(pose).NoInput);
         }
         return GC.GetAllocatedBytesForCurrentThread() - before;
     }

@@ -1,8 +1,10 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Samus;
+using SuperMetroid.AssetExtraction.Cartridge;
 using static SuperMetroid.Verification.Samus.Projectiles.SamusProjectileRomDataVerification;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.Core.Progression;
+using SuperMetroid.AssetExtraction.Audio;
 
 namespace SuperMetroid.Verification.Samus.Projectiles;
 
@@ -11,22 +13,22 @@ internal static class ProjectileSoundRoutingVerification
 {
     /// <summary>Compares all four-bit beam combinations and rejects selectors outside the table.</summary>
     internal static void VerifyProjectileSoundRoutingDefinitions(
-        SuperMetroidAddressSpace retail)
+        CartridgeImportAddressSpace retail)
     {
         int observations = 0;
         foreach (bool charged in new[] { false, true })
         {
             int table = charged
-                ? SamusProjectileRomData.Beams.ChargedSounds
-                : SamusProjectileRomData.Beams.UnchargedSounds;
+                ? SamusProjectileBeamTables.ChargedSounds
+                : SamusProjectileBeamTables.UnchargedSounds;
             for (int selector = 0;
                  selector < Enum.GetValues<SamusBeamCombination>().Length;
                  selector++)
             {
                 ushort expected = ReadProjectileWord(retail, table + selector * 2);
                 AssertEqual(
-                    expected,
-                    SamusProjectileSoundRoutingDefinitions.Resolve(charged, SamusBeamCombinations.FromTableIndex(selector)),
+                    SoundEffectCommands.DecodeOptional(SoundEffectLibrary.Samus, expected),
+                    SamusProjectileSoundRouting.Resolve(charged, SamusBeamCombinationTableOrderConstants.FromTableIndex(selector)),
                     $"{(charged ? "charged" : "uncharged")} beam sound selector {selector:X}");
                 observations++;
             }
@@ -37,7 +39,7 @@ internal static class ProjectileSoundRoutingVerification
         foreach (int invalid in new[] { -1, 16, 17, int.MaxValue })
         {
             AssertThrows<ArgumentOutOfRangeException>(
-                () => SamusProjectileSoundRoutingDefinitions.Resolve(false, SamusBeamCombinations.FromTableIndex(invalid)),
+                () => SamusProjectileSoundRouting.Resolve(false, SamusBeamCombinationTableOrderConstants.FromTableIndex(invalid)),
                 $"projectile sound selector {invalid} fails outside four-bit domain");
         }
 

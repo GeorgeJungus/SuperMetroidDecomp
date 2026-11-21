@@ -3,30 +3,43 @@ using SuperMetroid.Core.Map;
 
 namespace SuperMetroid.Core.Saves;
 
-/// <summary>Named bit-index lists retain every persistent progression plane without Base64.</summary>
+/// <summary>A save slot's persistent progress, each set listed by its own identities (schema three, #1475).</summary>
 public sealed record SaveProgressionJsonDocument
 {
-    /// <summary>Canonical names of set global event bits; unknown numeric bits are rejected by the JSON codec.</summary>
+    /// <summary>
+    /// The story events that have happened, by name (schema six, #1553), written in the order the save lists them and read
+    /// in any order (#2543).
+    /// </summary>
+    [InstalledKey]
     public required string[] Events { get; init; }
 
-    /// <summary>One composable boss-state byte for each native area index.</summary>
-    public required BossBits[] BossFlagsByAreaIndex { get; init; }
+    /// <summary>How many Zebetites have been destroyed, up to <see cref="PersistentProgress.ZebetiteCount"/> (schema five, #1527).</summary>
+    public required int ZebetitesDestroyed { get; init; }
 
-    /// <summary>Set bit indices in the 64-byte room Chozo-orb persistence plane.</summary>
-    public required int[] RoomChozoBits { get; init; }
+    /// <summary>Each area's defeated bosses, one entry per area in area order.</summary>
+    public required SaveAreaBossesJsonDocument[] DefeatedBosses { get; init; }
 
-    /// <summary>Set bit indices in the 64-byte collected-item persistence plane.</summary>
-    public required int[] CollectedItemBits { get; init; }
+    /// <summary>
+    /// The item locations collected, by name, written in the order <see cref="ItemLocationDefinitions.All"/> lists them
+    /// (schema six, #1553) and read in any order (#2543).
+    /// </summary>
+    public required string[] CollectedItems { get; init; }
 
-    /// <summary>Set bit indices in the 64-byte opened-door persistence plane.</summary>
-    public required int[] OpenedDoorBits { get; init; }
+    /// <summary>
+    /// The doors opened for good, by name, written in the order <see cref="LockedDoorDefinitions.All"/> lists them
+    /// (schema six, #1553) and read in any order (#2543).
+    /// </summary>
+    public required string[] OpenedDoors { get; init; }
 
-    /// <summary>Set bit indices in the 16-byte save-station and elevator persistence plane.</summary>
-    public required int[] UsedSaveStationBits { get; init; }
+    /// <summary>
+    /// The save stations and elevators used, by name, written in the order <see cref="LoadStationDefinitions.Usable"/>
+    /// lists them (schema nine, #1723) and read in any order (#2543).
+    /// </summary>
+    public required string[] UsedStations { get; init; }
 
-    /// <summary>Set bit indices in the 12-byte acquired-map-station persistence plane.</summary>
-    public required int[] AcquiredMapStationBits { get; init; }
+    /// <summary>The areas whose map has been acquired, in area order.</summary>
+    public required AreaId[] AcquiredMaps { get; init; }
 
-    /// <summary>Explored map cells grouped by the six persisted Zebes areas.</summary>
+    /// <summary>Explored map cells, one entry per area in area order.</summary>
     public required ExploredAreaJsonDocument[] ExploredAreas { get; init; }
 }

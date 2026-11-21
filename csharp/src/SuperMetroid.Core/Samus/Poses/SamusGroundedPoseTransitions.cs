@@ -1,98 +1,80 @@
-﻿using SuperMetroid.Core.Input;
+using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus.Movement;
-using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Samus.Drawing;
+using SuperMetroid.Core.Samus.Projectiles;
 
 namespace SuperMetroid.Core.Samus.Poses;
 
 /// <summary>Samus's grounded pose transitions: turns, aim, running and stopping, running into a wall, moonwalk and knockback pose collision.</summary>
 internal static class SamusGroundedPoseTransitions
 {
-
     /// <summary>
-    /// Installs the lookup-failure pose of an aimed crouching turn when every input is
-    /// released ($91:81DB -> $91:82D9). Definition byte two is `$28` for all six records,
+    /// Installs the fallback pose of an aimed crouching turn when every input is
+    /// released. The definition's fallback is left-facing crouching for all six poses,
     /// so the turn is abandoned for left-facing crouch art regardless of its direction.
-    /// Because the pose changes, $91:EBEE skips command two; only $91:F404 runs.
+    /// Because the pose changes, the prospective pose's step skips the stop; only the pose setup runs.
     /// </summary>
-    public static void ApplyAimedCrouchingTurnInputFallback(SamusState samus, SamusPoseId targetPose)
+    public static void TurnAimedCrouchingForNoTransition(SamusState samus, SamusPoseId targetPose)
     {
         if (!SamusPoseMetadata.IsAimedCrouchingTurnPose(samus.Pose))
-            throw new InvalidOperationException($"Aimed crouching turn fallback requires a type-$17 crouching turn, not ${(int)samus.Pose:X2}.");
+            throw new InvalidOperationException($"Aimed crouching turn fallback requires a turning-while-jumping crouching turn, not {samus.Pose}.");
         if (!SamusPoseMetadata.IsRightFacingCrouchingPose(targetPose) && !SamusPoseMetadata.IsLeftFacingCrouchingPose(targetPose))
-            throw new InvalidDataException($"Aimed crouching turn ${(int)samus.Pose:X2} names non-crouching fallback ${(int)targetPose:X2}.");
+            throw new InvalidDataException($"Aimed crouching turn {samus.Pose} names non-crouching fallback {targetPose}.");
         ApplySimpleGroundedPoseChange(samus, samus.Pose, targetPose, "Aimed crouching turn release");
     }
 
-
     /// <summary>
-    /// Applies prospective pose change command two ($91:ECD0) when a turn's input lookup
-    /// fails and the pose definition retains the current pose. Movement types $0E, $17 and
-    /// $18 all select command two in $91:8332. This stops reverse acceleration without
-    /// restarting the unfinished turn animation or erasing velocity words.
+    /// Stops Samus's momentum when her input chooses no new pose
+    /// from a turn and the pose definition retains the current pose. The three turning movement types
+    /// all stop her when her input chooses none. This stops reverse acceleration without
+    /// restarting the unfinished turn animation or erasing velocity.
     /// </summary>
-    public static void ApplyTurnInputFallback(SamusState samus, SamusMovementType movementType)
+    public static void TurnForNoTransition(SamusState samus, SamusMovementType movementType)
     {
         if (movementType is not (SamusMovementType.TurningOnGround or
-            SamusMovementType.TurningWhileJumping or SamusMovementType.TurningWhileFalling))
-            throw new InvalidOperationException($"Turn fallback requires a turning movement type, not ${(byte)movementType:X2}.");
+            SamusMovementType.TurningRisingOrAimedCrouched or SamusMovementType.TurningWhileFalling))
+            throw new InvalidOperationException($"Turn fallback requires a turning movement type, not {movementType}.");
         samus.HorizontalSpeed.AccelerationMode = SamusAccelerationMode.Accelerating;
         samus.HorizontalSpeed.CancelRunningMomentum(SamusPoseMetadata.ReadFacingDirection(samus));
     }
 
-
     /// <summary>
-    /// Exact 16.16 ADC equivalent shared by bank-$91's grounded, aerial, and spin-turn
-    /// initializers. It deliberately permits word overflow, matching the 65816 registers.
+    /// Folds the extra run speed into the base speed and starts the turn, for the grounded, aerial and spin-turn
+    /// setups. Both speeds stay a few pixels an update, so their sum is a plain add, its fraction carrying into the
+    /// whole pixels.
     /// </summary>
     internal static void FoldExtraRunSpeedIntoBaseAndStartTurn(SamusState samus)
     {
         SamusHorizontalSpeedState speed = samus.HorizontalSpeed;
-        uint combinedSpeed = unchecked(speed.BaseFixed +
-            speed.ExtraRunSpeed.RawValue);
-        speed.BaseSpeed = new SnesUnsignedSixteenSixteen(unchecked((ushort)(SnesSixteenSixteen.WholeOf(combinedSpeed))), unchecked((ushort)combinedSpeed));
+        speed.BaseSpeed += speed.ExtraRunSpeed;
         speed.ExtraRunSpeed = default;
         speed.AccelerationMode = SamusAccelerationMode.Turning;
     }
 
-
     /// <summary>
-    /// Applies a same-facing arm-body transition within the movement-type-zero standing
-    /// family and movement-type-one running family. Besides aimed bodies, this includes the
-    /// real `$0B/$0C` horizontal-fire records.
+    /// Applies a same-facing arm-body transition within the standing
+    /// family and the running family. Besides aimed bodies, this includes the
+    /// real gun-extended running horizontal-fire poses.
     /// </summary>
     /// <remarks>
-    /// All admitted records have radius 21. If both endpoints are running, `$91:F50C` writes
-    /// `$8000` to the new-frame word and `$91:FB5C` preserves the current frame and timer;
-    /// this matters when firing midway through the ten-frame run cycle. A transition between
+    /// All admitted poses have the standing radius. If both endpoints are running, the transition keeps the running animation's
+    /// current frame and timer; this matters when firing midway through the run cycle. A transition between
     /// movement types initializes frame zero normally. Movement type changes take effect on
     /// the following frame because pose transitions occur after movement.
     /// </remarks>
     public static void ApplyGroundedAimTransition(SamusState samus, SamusPoseId targetPose)
     {
-        bool sourceRight = SamusPoseMetadata.IsRightFacingStandingPose(samus.Pose) || SamusPoseMetadata.IsRightFacingRunningPose(samus.Pose) ||
-            SamusPoseMetadata.IsRightFacingRanIntoWallPose(samus.Pose) ||
-            SamusPoseMetadata.IsRightFacingLandingPose(samus.Pose);
-        bool targetRight = SamusPoseMetadata.IsRightFacingStandingPose(targetPose) || SamusPoseMetadata.IsRightFacingRunningPose(targetPose) ||
-            SamusPoseMetadata.IsRightFacingRanIntoWallPose(targetPose);
-        bool sourceLeft = SamusPoseMetadata.IsLeftFacingStandingPose(samus.Pose) || SamusPoseMetadata.IsLeftFacingRunningPose(samus.Pose) ||
-            SamusPoseMetadata.IsLeftFacingRanIntoWallPose(samus.Pose) ||
-            SamusPoseMetadata.IsLeftFacingLandingPose(samus.Pose);
-        bool targetLeft = SamusPoseMetadata.IsLeftFacingStandingPose(targetPose) || SamusPoseMetadata.IsLeftFacingRunningPose(targetPose) ||
-            SamusPoseMetadata.IsLeftFacingRanIntoWallPose(targetPose);
-        bool sameRightFamily = sourceRight && targetRight;
-        bool sameLeftFamily = sourceLeft && targetLeft;
-        bool sameRightCrouch = SamusPoseMetadata.IsRightFacingCrouchingPose(samus.Pose) &&
-            SamusPoseMetadata.IsRightFacingCrouchingPose(targetPose);
-        bool sameLeftCrouch = SamusPoseMetadata.IsLeftFacingCrouchingPose(samus.Pose) &&
-            SamusPoseMetadata.IsLeftFacingCrouchingPose(targetPose);
-        if (!sameRightFamily && !sameLeftFamily && !sameRightCrouch && !sameLeftCrouch)
+        // A landing source takes its standing pose's arm transitions; a target is never a landing.
+        HorizontalDirection? sourceUpright = FacingInAny(samus.Pose, StandingFacing, RunningFacing, RanIntoWallFacing, LandingFacing);
+        HorizontalDirection? targetUpright = FacingInAny(targetPose, StandingFacing, RunningFacing, RanIntoWallFacing);
+        if (!SamusPoseMetadata.SameFacing(sourceUpright, targetUpright) &&
+            !SamusPoseMetadata.SameFacing(CrouchingFacing(samus.Pose), CrouchingFacing(targetPose)))
         {
-            // The native input tables never feed a facing reversal through this arm-only
+            // The input transitions never feed a facing reversal through this arm-only
             // transition seam; reversal has its own turn-pose initialization path.
             throw new InvalidOperationException(
-                $"Grounded aim transition ${(int)samus.Pose:X2} -> ${(int)targetPose:X2} is outside this same-facing pose family.");
+                $"Grounded aim transition {samus.Pose} -> {targetPose} is outside this same-facing pose family.");
         }
         if (!SamusPoseMetadata.IsGroundedAimPose(samus.Pose) && !SamusPoseMetadata.IsGroundedAimPose(targetPose) &&
             !SamusPoseMetadata.IsGunExtendedPose(samus.Pose) && !SamusPoseMetadata.IsGunExtendedPose(targetPose))
@@ -102,530 +84,374 @@ internal static class SamusGroundedPoseTransitions
         }
 
         SamusPoseId sourcePose = samus.Pose;
-        bool preservesRunningAnimation =
-            (SamusPoseMetadata.IsRightFacingRunningPose(sourcePose) && SamusPoseMetadata.IsRightFacingRunningPose(targetPose)) ||
-            (SamusPoseMetadata.IsLeftFacingRunningPose(sourcePose) && SamusPoseMetadata.IsLeftFacingRunningPose(targetPose));
+        bool preservesRunningAnimation = SamusPoseMetadata.SameFacing(RunningFacing(sourcePose), RunningFacing(targetPose));
         if (!preservesRunningAnimation)
         {
-            // This is `$91:F404/$91:FB08`'s ordinary target installation. Replacing Pose
-            // directly would omit radius refresh, delay-list selection, and command cleanup.
+            // This is the pose setup's ordinary target installation. Replacing Pose
+            // directly would omit the radius refresh and the new animation's start.
             ApplySimpleGroundedPoseChange(samus, sourcePose, targetPose, "Grounded arm");
             return;
         }
 
-        // `$91:F50C-$F51A` sees previous movement type one and publishes `$8000`. The BMI
-        // at `$91:FB5C` exits before touching frame, timer, or delay-buffer state. Every live
-        // running arm pose points to the same `$91:B20A` list, so the cached list address is
-        // already exact and must not be rebound or reset here.
-        ushort oldRadius = samus.Kinematics.Radius.Y;
+        // From a running pose to a running pose the animation keeps its frame, timer and delays: every live running arm
+        // pose plays the same animation, so the current one is already exact and must not be rebound or reset here.
+        int oldRadius = samus.Kinematics.Radius.Y;
         samus.Pose = targetPose;
         SamusPoseMetadata.RefreshCollisionRadii(samus);
         if (samus.Kinematics.Radius.Y != oldRadius)
         {
             throw new InvalidDataException(
-                $"Running arm pose ${(int)targetPose:X2} unexpectedly changed radius {oldRadius} -> {samus.Kinematics.Radius.Y}.");
+                $"Running arm pose {targetPose} unexpectedly changed radius {oldRadius} -> {samus.Kinematics.Radius.Y}.");
         }
     }
 
-
     /// <summary>
-    /// Implements `$91:EB56-$91:EB87`'s ten-entry shot-direction selector. The input pose
+    /// Chooses the wall-stop pose by the direction Samus aims, of her ten. The input pose
     /// may be the current running pose after a killed-X-speed collision or the prospective
     /// running pose tested by the one-pixel arm-pump probe.
     /// </summary>
-    public static SamusPoseId SelectRanIntoWallPose(SamusPoseId sourcePose)
+    private static SamusPoseId SelectRanIntoWallPose(SamusPoseId sourcePose)
     {
-        byte shotDirection = SamusPoseMetadata.ReadShotDirection(sourcePose);
-        return shotDirection switch
-        {
-            0 => SamusPoseId.StandingAimUpRightPose,
-            1 => SamusPoseId.RanIntoWallAimUpRightPose,
-            2 or 4 => SamusPoseId.RanIntoWallRightPose,
-            3 => SamusPoseId.RanIntoWallAimDownRightPose,
-            5 or 7 => SamusPoseId.RanIntoWallLeftPose,
-            6 => SamusPoseId.RanIntoWallAimDownLeftPose,
-            8 => SamusPoseId.RanIntoWallAimUpLeftPose,
-            9 => SamusPoseId.StandingAimUpLeftPose,
-            _ => throw new InvalidDataException(
-                $"Pose ${(int)sourcePose:X2} has invalid shot-direction byte ${shotDirection:X2}."),
-        };
+        return SamusPoseMetadata.ReadAim(sourcePose) is SamusPoseAim.Aiming { Direction: var direction } &&
+            SamusAimedPoseChoiceDefinitions.WallStops.TryGetValue(direction, out SamusPoseId wallStop)
+            ? wallStop
+            : throw new InvalidDataException(
+                $"Pose {sourcePose} aims in no shot direction ({SamusPoseMetadata.ReadAim(sourcePose)}).");
     }
 
-
     /// <summary>
-    /// Ports <c>CheckIfProspectivePoseRunsIntoAWall</c> at <c>$91:EADE</c>.
+    /// Checks whether the prospective pose runs into a wall.
     /// </summary>
     /// <remarks>
-    /// A current type-one collision maps the current pose immediately. Otherwise, only a
-    /// prospective type-one pose is interesting: native first probes solid enemies one pixel
+    /// A current running collision maps the current pose immediately. Otherwise, only a
+    /// prospective running pose is interesting: the game first probes solid enemies one pixel
     /// ahead in the CURRENT pose direction and maps the prospective pose without moving when
     /// one is hit. Otherwise it moves Samus that pixel, retains the move when clear, and maps
     /// the prospective pose's shot direction when a block stops it. The retained move is the
-    /// retail arm-pump bug.
+    /// game's arm pump.
     /// </remarks>
-    public static SamusPoseId? CheckProspectiveRunningPoseForWall(SamusState samus, 
-
+    public static SamusPoseId? CheckProspectiveRunningPoseForWall(
+        SamusState samus,
         RoomLevelData level,
         SamusPoseId? prospectivePose,
         bool currentXSpeedKilledByBlock,
-        out BlockMoveResult? onePixelProbe,
-        ISamusRoomPlms? plms = null)
+        ISamusRoomObjects roomObjects)
     {
-
         Ensure.NotNull(level);
-        onePixelProbe = null;
 
-        if (currentXSpeedKilledByBlock && SamusPoseMetadata.ReadMovementKind(samus) == SamusMovementType.Running)
+        if (currentXSpeedKilledByBlock && SamusPoseMetadata.ReadMovementType(samus) == SamusMovementType.Running)
             return SelectRanIntoWallPose(samus.Pose);
 
         if (prospectivePose is not { } target ||
-            SamusPoseMetadata.ReadMovementKind(target) != SamusMovementType.Running)
+            SamusPoseMetadata.ReadMovementType(target) != SamusMovementType.Running)
             return null;
 
         bool facingLeft = SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Left);
         if (samus.Kinematics.InteractiveEnemies.Count != 0)
         {
-            // $91:EB05-$EB3C: Samus_vs_SolidEnemy_CollisionDetection with $12.$14 = 1.0000
-            // and the facing direction stored as the collision movement direction.
+            // Samus's solid-enemy collision probes one whole pixel ahead,
+            // moving in her facing direction.
             SamusCollisionDirection direction = facingLeft
                 ? SamusCollisionDirection.Left
                 : SamusCollisionDirection.Right;
             SolidEnemyCollisionResult enemyProbe = SamusSolidEnemyCollision.Probe(
-                samus.Kinematics, samus.Kinematics.InteractiveEnemies, direction, distance: 1, distanceSubposition: 0);
-            samus.Kinematics.RecordSolidEnemyCollision(direction, enemyProbe.EnemyIndex);
+                samus.Kinematics, samus.Kinematics.InteractiveEnemies, direction, UnsignedSixteenSixteen.OnePixel);
+            samus.Kinematics.RecordSolidEnemyCollision(direction, enemyProbe.Enemy);
             if (enemyProbe.Collided)
                 return SelectRanIntoWallPose(target);
         }
 
-        int onePixelForward = facingLeft
-            ? -(1 << 16)
-            : 1 << 16;
-        onePixelProbe = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, Plms = plms }, samus.Kinematics, samus, new HorizontalBlockMove { Displacement = onePixelForward, AlignToSlopeAfterMovement = false });
-        return onePixelProbe.Value.Collided
+        SignedSixteenSixteen onePixelForward = SignedSixteenSixteen.OnePixel.Toward(facingLeft ? HorizontalDirection.Left : HorizontalDirection.Right);
+        BlockMoveResult onePixelProbe = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, RoomObjects = roomObjects }, samus.Kinematics, samus, samus.Pose, new HorizontalBlockMove { Displacement = onePixelForward, AlignToSlopeAfterMovement = false });
+        return onePixelProbe.Collided
             ? SelectRanIntoWallPose(target)
             : null;
     }
 
-
     /// <summary>
-    /// Installs the pose selected when `$91:EADE` finds a block wall. This deliberately
+    /// Installs the pose selected when the wall check finds a block wall. This deliberately
     /// accepts standing/running/landing sources as well as an existing wall-stop source:
-    /// `$91:EADE` can test a prospective run before that run is installed, and changing aim
+    /// the check can test a proposed run before that run is installed, and changing aim
     /// while still pressing into the wall proposes another running pose for the same probe.
-    /// A moonwalk that proposes a run is probed too: `$91:EB05` moves one pixel along the
-    /// moonwalk pose's facing, but `$91:EB4E` picks the wall pose from the proposed run's
+    /// A moonwalk that proposes a run is probed too: the probe moves one pixel along the
+    /// moonwalk pose's facing, but the wall pose is picked from the proposed run's
     /// direction, so a moonwalk facing right can stop in the left-facing wall pose.
     /// </summary>
     public static void ApplyRanIntoWallPoseChange(SamusState samus, SamusPoseId targetPose)
     {
-        bool moonwalking = SamusPoseMetadata.IsMoonwalkingPose(samus.Pose);
-        bool rightSource = SamusPoseMetadata.IsRightFacingStandingPose(samus.Pose) || SamusPoseMetadata.IsRightFacingRunningPose(samus.Pose) ||
-            SamusPoseMetadata.IsRightFacingRanIntoWallPose(samus.Pose) || SamusPoseMetadata.IsRightFacingLandingPose(samus.Pose) || moonwalking;
-        bool leftSource = SamusPoseMetadata.IsLeftFacingStandingPose(samus.Pose) || SamusPoseMetadata.IsLeftFacingRunningPose(samus.Pose) ||
-            SamusPoseMetadata.IsLeftFacingRanIntoWallPose(samus.Pose) || SamusPoseMetadata.IsLeftFacingLandingPose(samus.Pose) || moonwalking;
-        bool rightRoute = rightSource &&
-            (SamusPoseMetadata.IsRightFacingRanIntoWallPose(targetPose) || targetPose == SamusPoseId.StandingAimUpRightPose);
-        bool leftRoute = leftSource &&
-            (SamusPoseMetadata.IsLeftFacingRanIntoWallPose(targetPose) || targetPose == SamusPoseId.StandingAimUpLeftPose);
-        if (!rightRoute && !leftRoute)
+        // A moonwalk stops in either wall pose; any other source stops only in the one it faces.
+        HorizontalDirection? route = SamusPoseMetadata.FacingIn(targetPose,
+            pose => SamusPoseMetadata.IsRightFacingRanIntoWallPose(pose) || IsWallStopFacing(pose, SamusFacingDirection.Right),
+            pose => SamusPoseMetadata.IsLeftFacingRanIntoWallPose(pose) || IsWallStopFacing(pose, SamusFacingDirection.Left));
+        bool admitted = route is { } facing && (SamusPoseMetadata.IsMoonwalkingPose(samus.Pose) ||
+            FacingInAny(samus.Pose, StandingFacing, RunningFacing, RanIntoWallFacing, LandingFacing) == facing);
+        if (!admitted)
         {
-            // Only block-backed ran-into-wall records call this exact initializer. Treat a
+            // Only block-backed ran-into-wall poses call this exact setup. Treat a
             // different source/target pair as misuse of the specialized operation.
             throw new InvalidOperationException(
-                $"Ran-into-wall pose change ${(int)samus.Pose:X2} -> ${(int)targetPose:X2} is not a block-backed retail route.");
+                $"Ran-into-wall pose change {samus.Pose} -> {targetPose} is not a block-backed route.");
         }
 
         ApplySimpleGroundedPoseChange(samus, samus.Pose, targetPose, "Ran into wall");
     }
 
-
-    /// <summary>Applies `$89/$8A/$CF-$D2`'s same-facing exit to a type-one running pose.</summary>
-    public static void ApplyRanIntoWallToRunning(SamusState samus, SamusPoseId targetPose)
-    {
-        bool rightRoute = SamusPoseMetadata.IsRightFacingRanIntoWallPose(samus.Pose) &&
-            SamusPoseMetadata.IsRightFacingRunningPose(targetPose);
-        bool leftRoute = SamusPoseMetadata.IsLeftFacingRanIntoWallPose(samus.Pose) &&
-            SamusPoseMetadata.IsLeftFacingRunningPose(targetPose);
-        if (!rightRoute && !leftRoute)
-        {
-            // Running exits are a strict same-facing subset of the ran-into-wall table.
-            throw new InvalidOperationException(
-                $"Ran-into-wall running exit ${(int)samus.Pose:X2} -> ${(int)targetPose:X2} is not a retail route.");
-        }
-
-        ApplySimpleGroundedPoseChange(samus, samus.Pose, targetPose, "Ran into wall to running");
-    }
-
-
     /// <summary>
-    /// Applies the movement-type-$10 option gate and stable-pose changes surrounding
-    /// <c>InitializeSamusPose_Moonwalking</c> at <c>$91:F88C</c>.
+    /// Applies the moonwalk option gate and stable-pose changes surrounding
+    /// the moonwalking pose setup.
     /// </summary>
     /// <remarks>
-    /// Standing transition tables always publish a moonwalk candidate when Shoot and the
-    /// backward direction are held. The native settings word decides what that candidate
-    /// means: enabled retains `$49/$4A/$75-$78`; disabled substitutes ordinary `$25/$26`
+    /// Standing input transitions always publish a moonwalk candidate when Shoot and the
+    /// backward direction are held. The settings value decides what that candidate
+    /// means: enabled retains the moonwalk pose; disabled substitutes the ordinary standing
     /// turn art. Once active, aim changes and the direct return to forward running are
     /// ordinary radius-21 pose installations with no invented velocity adjustment.
     /// </remarks>
-    public static void ApplyMoonwalkPoseChange(SamusState samus, 
+    public static void ApplyMoonwalkPoseChange(
+        SamusState samus,
         SamusPoseId targetPose,
         bool moonwalkEnabled)
     {
-
-        bool sourceStandingRight = SamusPoseMetadata.IsRightFacingStandingPose(samus.Pose) ||
-            SamusPoseMetadata.IsRightFacingRanIntoWallPose(samus.Pose) ||
-            SamusPoseMetadata.IsRightFacingLandingPose(samus.Pose);
-        bool sourceStandingLeft = SamusPoseMetadata.IsLeftFacingStandingPose(samus.Pose) ||
-            SamusPoseMetadata.IsLeftFacingRanIntoWallPose(samus.Pose) ||
-            SamusPoseMetadata.IsLeftFacingLandingPose(samus.Pose);
-        bool targetVisualRight = SamusPoseMetadata.IsMoonwalkingFacingRightPose(targetPose);
-        bool targetVisualLeft = SamusPoseMetadata.IsMoonwalkingFacingLeftPose(targetPose);
-        bool entering =
-            (sourceStandingRight && targetVisualRight) ||
-            (sourceStandingLeft && targetVisualLeft);
+        HorizontalDirection? targetVisual = MoonwalkFacing(targetPose);
+        bool entering = SamusPoseMetadata.SameFacing(
+            FacingInAny(samus.Pose, StandingFacing, RanIntoWallFacing, LandingFacing), targetVisual);
 
         if (entering && !moonwalkEnabled)
         {
-            // Normal landing `$A4/$A5` points at the same grounded input records as
-            // ordinary standing. Consequently a backward direction can nominate the
-            // corresponding Moonwalk pose before the option gate runs. The initializer
-            // does not special-case the old landing movement type: with Moonwalk off it
-            // substitutes the same ordinary `$25/$26` turn used from `$01/$02`.
-            // `$91:F893-$F8A9` tests the candidate pose-X byte. `$4A/$76/$78` store four
-            // and become right-to-left `$25`; `$49/$75/$77` store eight and become `$26`.
-            ApplyGroundedTurn(samus, 
-                targetVisualRight ? SamusPoseId.TurningRightToLeftPose : SamusPoseId.TurningLeftToRightPose);
+            // A landing takes the standing pose's input transitions, so a backward direction can choose the Moonwalk
+            // pose before the option is tested; with Moonwalk off, the landing turns as standing does. The way the
+            // candidate pose faces decides: the right-facing moonwalk poses travel left and become the right-to-left
+            // turn; the left-facing ones travel right and become left-to-right.
+            ApplyGroundedTurn(samus,
+                targetVisual == HorizontalDirection.Right ? SamusPoseId.TurningRightToLeftPose : SamusPoseId.TurningLeftToRightPose);
             return;
         }
 
-        bool sameVisualFamily =
-            (SamusPoseMetadata.IsMoonwalkingFacingRightPose(samus.Pose) && targetVisualRight) ||
-            (SamusPoseMetadata.IsMoonwalkingFacingLeftPose(samus.Pose) && targetVisualLeft);
-        bool exitsToForwardRun =
-            (SamusPoseMetadata.IsMoonwalkingFacingRightPose(samus.Pose) && targetPose == SamusPoseId.MovingRightNormalPose) ||
-            (SamusPoseMetadata.IsMoonwalkingFacingLeftPose(samus.Pose) && targetPose == SamusPoseId.MovingLeftNormalPose);
-        bool exitsToStandingFallback =
-            (SamusPoseMetadata.IsMoonwalkingFacingRightPose(samus.Pose) && SamusPoseMetadata.IsRightFacingStandingPose(targetPose)) ||
-            (SamusPoseMetadata.IsMoonwalkingFacingLeftPose(samus.Pose) && SamusPoseMetadata.IsLeftFacingStandingPose(targetPose));
+        HorizontalDirection? sourceVisual = MoonwalkFacing(samus.Pose);
+        bool sameVisualFamily = SamusPoseMetadata.SameFacing(sourceVisual, targetVisual);
+        bool exitsToForwardRun = sourceVisual is { } facing && IsNormalRunFacing(targetPose, FacingOf(facing));
+        bool exitsToStandingFallback = SamusPoseMetadata.SameFacing(sourceVisual, StandingFacing(targetPose));
         if ((!entering || !moonwalkEnabled) && !sameVisualFamily &&
             !exitsToForwardRun && !exitsToStandingFallback)
         {
-            // The complete stable moonwalk table is represented by the predicates above;
-            // reaching this branch means the caller selected the wrong pose-change API.
+            // The predicates above cover every stable moonwalk route;
+            // any other route means the request chose the wrong pose change.
             throw new InvalidOperationException(
-                $"Moonwalk pose change ${(int)samus.Pose:X2} -> ${(int)targetPose:X2} is not a stable retail route.");
+                $"Moonwalk pose change {samus.Pose} -> {targetPose} is not a stable route.");
         }
 
         ApplySimpleGroundedPoseChange(samus, samus.Pose, targetPose, "Moonwalk");
     }
 
-
     /// <summary>
-    /// Applies `$91:F8D3-$91:F950` when a stable moonwalk pose reverses while Jump is held.
-    /// The six requested `$BF-$C4` records are not airborne yet: they retain the grounded
-    /// turn movement handler while their three visible frames play.
+    /// Applies the moonwalk turn when a stable moonwalk pose reverses while Jump is held.
+    /// The six requested moonwalk turn-jump poses are not airborne yet: they retain the grounded
+    /// turn movement while their three visible frames play.
     /// </summary>
-    public static void ApplyMoonwalkTurnJump(SamusState samus, SamusPoseId targetPose)
+    public static void ApplyMoonwalkTurnToSpinJump(SamusState samus, SamusPoseId targetPose)
     {
-
-        SamusPoseId expectedTarget = SamusPoseMetadata.ReadShotDirection(samus) switch
+        // A moonwalk aims only level or diagonally; any other aim means the pose state is inconsistent.
+        SamusPoseId expectedTarget = SamusPoseMetadata.ReadAimDirection(samus) is { } direction &&
+            SamusAimedPoseChoiceDefinitions.MoonwalkTurnToSpinJumps.TryGetValue(direction, out SamusPoseId turnJump)
+            ? turnJump
+            : throw new InvalidDataException(
+                $"Moonwalk aim {SamusPoseMetadata.ReadAim(samus)} is invalid for a stable moonwalk pose.");
+        SamusPoseId inputTransitionTarget = SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Left)
+            ? SamusPoseId.MoonwalkTurnToSpinJumpLeftPose : SamusPoseId.MoonwalkTurnToSpinJumpRightPose;
+        if (!SamusPoseMetadata.IsMoonwalkingPose(samus.Pose) || targetPose != expectedTarget && targetPose != inputTransitionTarget)
         {
-            1 => SamusPoseId.MoonwalkTurnJumpAimUpLeftPose,
-            2 => SamusPoseId.MoonwalkTurnJumpLeftPose,
-            3 => SamusPoseId.MoonwalkTurnJumpAimDownLeftPose,
-            6 => SamusPoseId.MoonwalkTurnJumpAimDownRightPose,
-            7 => SamusPoseId.MoonwalkTurnJumpRightPose,
-            8 => SamusPoseId.MoonwalkTurnJumpAimUpRightPose,
-            // Stable moonwalk poses publish only the six directions enumerated above.
-            // Another value means WRAM/pose metadata is inconsistent, not missing logic.
-            _ => throw new InvalidDataException(
-                $"Moonwalk shot direction ${SamusPoseMetadata.ReadShotDirection(samus):X2} is invalid for a stable moonwalk pose."),
-        };
-        SamusPoseId inputTableTarget = SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Left)
-            ? SamusPoseId.MoonwalkTurnJumpLeftPose : SamusPoseId.MoonwalkTurnJumpRightPose;
-        if (!SamusPoseMetadata.IsMoonwalkingPose(samus.Pose) || targetPose != expectedTarget && targetPose != inputTableTarget)
-        {
-            // Input requests the un-aimed turn; the pose initializer then substitutes
-            // the old muzzle's aimed turn. Already-resolved diagnostic callers are valid too.
+            // Input requests the un-aimed turn; the pose setup then substitutes
+            // the old muzzle's aimed turn, which is as valid a request.
             throw new InvalidOperationException(
-                $"Moonwalk turn/jump ${(int)samus.Pose:X2} -> ${(int)targetPose:X2} is not a retail route.");
+                $"Moonwalk turn/jump {samus.Pose} -> {targetPose} is not one of the game's routes.");
         }
 
-        // Preserve the old muzzle direction before installing turn art. The next alpha
-        // uses the tag to admit the turning HUD producer and forcibly release charge.
-        byte sourceShotDirection = SamusPoseMetadata.ReadShotDirection(samus);
+        // Keep the old muzzle direction before starting the turn's pose. The next input phase
+        // uses the handed shot to admit the turning HUD producer and forcibly release charge.
+        SamusTransitionShot? sourceShot = SamusTransitionShot.FromPose(samus);
         FoldExtraRunSpeedIntoBaseAndStartTurn(samus);
         ApplySimpleGroundedPoseChange(samus, samus.Pose, expectedTarget, "Moonwalk turn/jump");
-        samus.PoseTransitionShotDirection = unchecked((ushort)(SamusProjectileRomData.MoonwalkPoseHandoffTag | sourceShotDirection));
+        if (sourceShot is { } shot)
+            samus.TransitionShot.Hand(shot);
     }
-
 
     /// <summary>
-    /// Applies the verified ordinary transition from standing-right pose $01 to running-
-    /// right pose $09 at the end-of-frame bank-$91 transition seam.
+    /// Applies the ordinary grounded start-moving transition from the normal standing pose,
+    /// <see cref="SamusPoseId.FacingRightNormalPose"/> or <see cref="SamusPoseId.FacingLeftNormalPose"/>, to running the
+    /// same way.
     /// </summary>
-    /// <remarks>
-    /// This is intentionally not a general pose setter. For this transition, momentum
-    /// routine index zero is a no-op, both poses have radius 21, and pose $09 uses the
-    /// already-supported default render/tile paths. Other transitions can change momentum,
-    /// align radii, invoke collision, or run specialized handlers and remain rejected.
-    /// </remarks>
-    public static void ApplyStandingRightToRunningRight(SamusState samus)
-    {
-        if (samus.Pose != SamusPoseId.FacingRightNormalPose)
-        {
-            throw new InvalidOperationException(
-                $"Standing-right to running-right transition requires pose $01, not ${(int)samus.Pose:X2}.");
-        }
-
-        samus.Pose = SamusPoseId.MovingRightNormalPose;
-        SamusPoseMetadata.RefreshCollisionRadii(samus);
-
-        // $91:F404 -> $91:FB08 resets animation frame zero and loads pose $09's first
-        // delay byte after SamusFunc_F433 refreshes pose direction/movement metadata.
-        SamusPresentation.InitializeAnimation(samus, initialFrame: 0);
-    }
-
+    public static void ApplyStandingToRunning(SamusState samus) =>
+        ApplySimpleGroundedPoseChange(samus, FacingHerWay(samus, SamusPoseId.FacingRightNormalPose),
+            FacingHerWay(samus, SamusPoseId.MovingRightNormalPose), "Standing to running");
 
     /// <summary>
-    /// Applies the verified no-button fallback from running-right pose $09 to standing-right
-    /// pose $01 after ordinary running momentum has decelerated to zero.
+    /// Applies the no-button fallback from the normal running pose, <see cref="SamusPoseId.MovingRightNormalPose"/> or
+    /// <see cref="SamusPoseId.MovingLeftNormalPose"/>, to standing the same way, after ordinary running momentum has
+    /// decelerated to zero.
     /// </summary>
-    public static void ApplyRunningRightToStandingRight(SamusState samus)
+    public static void ApplyRunningToStanding(SamusState samus)
     {
-        if (samus.Pose != SamusPoseId.MovingRightNormalPose)
-        {
-            throw new InvalidOperationException(
-                $"Running-right to standing-right transition requires pose $09, not ${(int)samus.Pose:X2}.");
-        }
+        ApplySimpleGroundedPoseChange(samus, FacingHerWay(samus, SamusPoseId.MovingRightNormalPose),
+            FacingHerWay(samus, SamusPoseId.FacingRightNormalPose), "Running to standing");
 
-        samus.Pose = SamusPoseId.FacingRightNormalPose;
-        SamusPoseMetadata.RefreshCollisionRadii(samus);
-
-        // Pose $09's new-pose-unless-buttons byte is $01. Once Samus_Pose_Func2 selects
-        // momentum index two, `$91:ECD0` cancels `$0B3C/$0B3E` but deliberately leaves the
-        // numeric extra pair intact. The following standing movement pass consumes that
-        // final no-base-speed displacement before clearing every X-motion word.
-        samus.HorizontalSpeed.CancelRunningMomentum(SamusPoseMetadata.ReadFacingDirection(samus));
-        SamusPresentation.InitializeAnimation(samus, initialFrame: 0);
-    }
-
-
-    /// <summary>Applies the ordinary grounded $02 -> $0A start-moving-left transition.</summary>
-    public static void ApplyStandingLeftToRunningLeft(SamusState samus) =>
-        ApplySimpleGroundedPoseChange(samus, 
-            SamusPoseId.FacingLeftNormalPose,
-            SamusPoseId.MovingLeftNormalPose,
-            "Standing-left to running-left");
-
-
-    /// <summary>Applies the no-button grounded $0A -> $02 fallback.</summary>
-    public static void ApplyRunningLeftToStandingLeft(SamusState samus)
-    {
-        ApplySimpleGroundedPoseChange(samus, 
-            SamusPoseId.MovingLeftNormalPose,
-            SamusPoseId.FacingLeftNormalPose,
-            "Running-left to standing-left");
-
-        // This is the mirrored `$91:ECD0` momentum-index-two route used by `$09 -> $01`.
-        // ExtraRunSpeed/Subspeed remain available to standing's ordered movement/clear pass.
+        // The stop response (SamusMomentumResponse.Stop) cancels the running momentum, which ends the boost but leaves her
+        // extra run speed intact: the following standing movement pass consumes that final no-base-speed displacement
+        // before clearing every X-motion value.
         samus.HorizontalSpeed.CancelRunningMomentum(SamusPoseMetadata.ReadFacingDirection(samus));
     }
 
+    /// <summary>The right-facing pose <paramref name="rightFacing"/>, mirrored when Samus faces left.</summary>
+    private static SamusPoseId FacingHerWay(SamusState samus, SamusPoseId rightFacing) =>
+        SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Left) ? SamusPoseMirror.Of(rightFacing) : rightFacing;
 
     /// <summary>
-    /// Applies the shared standing/landing transition-table route from any right-facing
-    /// landing (including firing `$E6`) to running right `$09`, or from the mirrored left
-    /// family (including `$E7`) to `$0A`. Landing movement has already cleared momentum in
-    /// this frame; the new running pose begins accelerating on the next frame.
+    /// Starts Samus running the way she faces from standing, a landing or a wall stop, whatever her aim or firing: the
+    /// running pose's ordinary installation, which starts its animation. A landing's movement has already cleared her
+    /// momentum this update; the run begins accelerating on the next.
     /// </summary>
-    public static void ApplyLandingToRunning(SamusState samus, SamusPoseId targetPose)
+    public static void StartRunning(SamusState samus, SamusPoseId targetPose)
     {
-        bool right = SamusPoseMetadata.IsRightFacingLandingPose(samus.Pose) &&
-            targetPose == SamusPoseId.MovingRightNormalPose;
-        bool left = SamusPoseMetadata.IsLeftFacingLandingPose(samus.Pose) &&
-            targetPose == SamusPoseId.MovingLeftNormalPose;
-        if (!right && !left)
+        if (FacingInAny(samus.Pose, StandingFacing, LandingFacing, RanIntoWallFacing) is not { } facing ||
+            !IsNormalRunFacing(targetPose, FacingOf(facing)))
         {
             throw new InvalidOperationException(
-                $"Landing-to-run transition ${(int)samus.Pose:X2} -> ${(int)targetPose:X2} is not verified.");
+                $"Running start {samus.Pose} -> {targetPose} is not one the game makes.");
         }
 
-        ApplySimpleGroundedPoseChange(samus, samus.Pose, targetPose, "Landing-to-run");
+        ApplySimpleGroundedPoseChange(samus, samus.Pose, targetPose, "Running start");
     }
 
-
     /// <summary>
-    /// Applies bank-$91's grounded turn initialization at <c>$91:F8D3</c>. Input tables
-    /// first publish generic `$25/$26`; the initializer indexes the previous pose's shot
-    /// direction through `$91:F9C2` and may replace it with `$8B-$8E/$9C/$9D`.
+    /// Applies the grounded turn initialization. Input transitions
+    /// first publish the generic standing turn; the setup reads the previous pose's aim
+    /// (<see cref="SamusAimedPoseChoiceDefinitions.StandingTurns"/>) and may replace it with an aimed standing turn.
     /// </summary>
-    public static void ApplyGroundedTurn(SamusState samus, SamusPoseId targetPose, SnesButton controllerInput = SnesButton.None)
+    public static void ApplyGroundedTurn(SamusState samus, SamusPoseId targetPose, GameplayAction controllerInput = GameplayAction.None)
     {
-
-        // `$91:F8D3-$F8DB` gives the two front-view poses a deliberately unusual route.
-        // Their pose-X direction is zero, so they cannot honestly be classified as either
-        // a right-facing or left-facing source. Native code instead skips the shot-direction
-        // lookup entirely when the previous pose is `$00/$9B`, retaining the generic
-        // `$25/$26` selected by that front-view pose's input transition table.
+        // The two front-view poses take an unusual route.
+        // They face neither way, so they cannot honestly be classified as either
+        // a right-facing or left-facing source. The game instead skips the shot-direction
+        // lookup entirely when the previous pose is forward-facing, retaining the generic
+        // standing turn selected by that front-view pose's input transitions.
         bool wasForwardFacing = SamusPoseMetadata.IsForwardFacingPose(samus.Pose);
 
-        // Crouching transition tables publish `$43/$44` directly, whereas every admitted
-        // standing/running/landing table publishes `$25/$26`. The initializer still uses
-        // previous movement type five to choose the full crouched aim-preserving table.
+        // Crouching input transitions publish the crouching turn directly, whereas every admitted
+        // standing, running and landing pose's transitions publish the standing turn. The setup still uses
+        // the previous SamusMovementType.Crouching to choose the crouched turn that keeps her aim.
         SamusMovementType sourceMovementType = SamusPoseMetadata.ReadMovementType(samus);
         bool wasCrouching = sourceMovementType == SamusMovementType.Crouching;
         bool wasMoonwalking = sourceMovementType == SamusMovementType.Moonwalking;
 
-        // `$91:F8F3-$F903` reads the PREVIOUS moonwalk pose, not the selected turn pose.
-        // Preserve the complete source byte now so the low-nibble projectile direction is
-        // still available after ApplySimpleGroundedPoseChange replaces `Pose` below.
-        byte moonwalkSourceShotDirection = wasMoonwalking
-            ? SamusPoseMetadata.ReadShotDirection(samus)
-            : (byte)0;
+        // The shot reads the PREVIOUS moonwalk pose, not the selected turn pose.
+        // The source aim is kept now so its projectile direction is still available after
+        // ApplySimpleGroundedPoseChange replaces `Pose` below.
+        SamusTransitionShot? moonwalkSourceShot = wasMoonwalking
+            ? SamusTransitionShot.FromPose(samus)
+            : null;
 
-        bool rightSource = SamusPoseMetadata.IsRightFacingStandingPose(samus.Pose) || SamusPoseMetadata.IsRightFacingRunningPose(samus.Pose) ||
-            SamusPoseMetadata.IsMoonwalkingFacingRightPose(samus.Pose) ||
-            SamusPoseMetadata.IsRightFacingRanIntoWallPose(samus.Pose) ||
-            SamusPoseMetadata.IsRightFacingCrouchingPose(samus.Pose) ||
-            SamusPoseMetadata.IsRightFacingLandingPose(samus.Pose);
-        bool leftSource = SamusPoseMetadata.IsLeftFacingStandingPose(samus.Pose) || SamusPoseMetadata.IsLeftFacingRunningPose(samus.Pose) ||
-            SamusPoseMetadata.IsMoonwalkingFacingLeftPose(samus.Pose) ||
-            SamusPoseMetadata.IsLeftFacingRanIntoWallPose(samus.Pose) ||
-            SamusPoseMetadata.IsLeftFacingCrouchingPose(samus.Pose) ||
-            SamusPoseMetadata.IsLeftFacingLandingPose(samus.Pose);
-        bool turnsLeft = targetPose == (wasCrouching
-            ? SamusPoseId.TurningRightToLeftCrouchingPose
-            : SamusPoseId.TurningRightToLeftPose) && rightSource;
-        bool turnsRight = targetPose == (wasCrouching
-            ? SamusPoseId.TurningLeftToRightCrouchingPose
-            : SamusPoseId.TurningLeftToRightPose) && leftSource;
-        bool leavesForwardView = wasForwardFacing &&
-            targetPose is SamusPoseId.TurningRightToLeftPose or SamusPoseId.TurningLeftToRightPose;
-        if (!turnsLeft && !turnsRight && !leavesForwardView)
+        // The way the turn turns her: from the way an admitted source faces, by the plain turn the target names.
+        HorizontalDirection? source = FacingInAny(samus.Pose, StandingFacing, RunningFacing, MoonwalkFacing, RanIntoWallFacing,
+            CrouchingFacing, LandingFacing);
+        bool plainTurn = SamusPoseTraits.IsIn(targetPose, wasCrouching ? SamusPoseFamily.PlainCrouchingTurn : SamusPoseFamily.PlainGroundTurn);
+        HorizontalDirection? turnsTo = source switch
+        {
+            HorizontalDirection.Right when plainTurn && SamusPoseMetadata.IsRightToLeftGroundTurnPose(targetPose) => HorizontalDirection.Left,
+            HorizontalDirection.Left when plainTurn && SamusPoseMetadata.IsLeftToRightGroundTurnPose(targetPose) => HorizontalDirection.Right,
+            _ => null,
+        };
+        bool leavesForwardView = wasForwardFacing && SamusPoseTraits.IsIn(targetPose, SamusPoseFamily.PlainGroundTurn);
+        if (turnsTo is null && !leavesForwardView)
         {
             throw new InvalidOperationException(
-                $"Grounded turn ${(int)samus.Pose:X2} -> ${(int)targetPose:X2} is not a verified transition.");
+                $"Grounded turn {samus.Pose} -> {targetPose} is not one the game makes.");
         }
 
-        // F8F9 checks held Jump, not a fresh press. Releasing Shoot from a buffered
-        // Moonwalk selects a generic turn in the input table, then reaches this same
-        // turn/jump initializer without a new Jump edge.
-        if (wasMoonwalking && (controllerInput & SnesButton.A) != 0)
+        // The turn's jump check reads held Jump, not a fresh press. Releasing Shoot from a buffered
+        // Moonwalk selects a generic turn in the input transitions, then reaches this same
+        // turn/jump setup without a new Jump edge.
+        if (wasMoonwalking && (controllerInput & GameplayAction.Jump) != GameplayAction.None)
         {
-            ApplyMoonwalkTurnJump(samus, turnsLeft
-                ? SamusPoseId.MoonwalkTurnJumpLeftPose : SamusPoseId.MoonwalkTurnJumpRightPose);
+            ApplyMoonwalkTurnToSpinJump(samus, turnsTo == HorizontalDirection.Left
+                ? SamusPoseId.MoonwalkTurnToSpinJumpLeftPose : SamusPoseId.MoonwalkTurnToSpinJumpRightPose);
             return;
         }
 
-        // `$91:F8D3` reads the PREVIOUS pose record before it installs the final turn art.
-        // Previous movement type five selects `$91:F9CC`; every other admitted source uses
-        // `$91:F9C2`. Both tables have ten entries, but shot directions four/five belong to
-        // the compact straight-down family that remains untranslated.
+        // The turn reads the PREVIOUS pose before it starts the final turn's pose.
+        // A previous crouching movement selects the crouched turns by aim; every other admitted source selects
+        // the standing ones. Both cover Samus's ten aims, but her two straight-down aims belong to
+        // the compact straight-down family, which this transition does not handle.
         SamusPoseId selectedTurnPose;
         if (wasForwardFacing)
         {
-            // This is the literal early branch to `$91:F931`: keep the transition-table
-            // result. Reading byte three from `$00/$9B` here would manufacture an aim/facing
-            // direction that the cartridge explicitly declines to inspect.
+            // A forward-facing Samus keeps the generic turn the input transitions chose.
             selectedTurnPose = targetPose;
         }
         else
         {
-            byte shotDirection = SamusPoseMetadata.ReadShotDirection(samus);
-            selectedTurnPose = wasCrouching
-                ? shotDirection switch
-                {
-                    0 => SamusPoseId.TurningRightToLeftCrouchingAimUpPose,
-                    1 => SamusPoseId.TurningRightToLeftCrouchingAimDiagonalUpPose,
-                    2 => SamusPoseId.TurningRightToLeftCrouchingPose,
-                    3 => SamusPoseId.TurningRightToLeftCrouchingAimDiagonalDownPose,
-                    6 => SamusPoseId.TurningLeftToRightCrouchingAimDiagonalDownPose,
-                    7 => SamusPoseId.TurningLeftToRightCrouchingPose,
-                    8 => SamusPoseId.TurningLeftToRightCrouchingAimDiagonalUpPose,
-                    9 => SamusPoseId.TurningLeftToRightCrouchingAimUpPose,
-                    // Grounded/crouched pose metadata cannot publish the compact-aerial
-                    // directions 4/5 (or any value outside the native eight-entry set).
-                    _ => throw new InvalidDataException(
-                        $"Crouched turn shot direction ${shotDirection:X2} is invalid."),
-                }
-                : shotDirection switch
-                {
-                    0 => SamusPoseId.TurningRightToLeftAimUpPose,
-                    1 => SamusPoseId.TurningRightToLeftAimDiagonalUpPose,
-                    2 => SamusPoseId.TurningRightToLeftPose,
-                    3 => SamusPoseId.TurningRightToLeftAimDiagonalDownPose,
-                    6 => SamusPoseId.TurningLeftToRightAimDiagonalDownPose,
-                    7 => SamusPoseId.TurningLeftToRightPose,
-                    8 => SamusPoseId.TurningLeftToRightAimDiagonalUpPose,
-                    9 => SamusPoseId.TurningLeftToRightAimUpPose,
-                    _ => throw new InvalidDataException(
-                        $"Grounded turn shot direction ${shotDirection:X2} is invalid."),
-                };
+            SamusPoseAim aim = SamusPoseMetadata.ReadAim(samus);
+            IReadOnlyDictionary<SamusProjectileDirection, SamusPoseId> turns = wasCrouching
+                ? SamusAimedPoseChoiceDefinitions.CrouchingTurns
+                : SamusAimedPoseChoiceDefinitions.StandingTurns;
+            // Grounded and crouched poses never aim straight down, nor outside their eight aims.
+            selectedTurnPose = aim is SamusPoseAim.Aiming { Direction: var direction } && turns.TryGetValue(direction, out SamusPoseId turn)
+                ? turn
+                : throw new InvalidDataException($"{(wasCrouching ? "Crouched" : "Grounded")} turn aim {aim} is invalid.");
         }
 
         if (!wasForwardFacing &&
-            ((turnsLeft && !SamusPoseMetadata.IsRightToLeftGroundTurnPose(selectedTurnPose)) ||
-             (turnsRight && !SamusPoseMetadata.IsLeftToRightGroundTurnPose(selectedTurnPose))))
+            ((turnsTo == HorizontalDirection.Left && !SamusPoseMetadata.IsRightToLeftGroundTurnPose(selectedTurnPose)) ||
+             (turnsTo == HorizontalDirection.Right && !SamusPoseMetadata.IsLeftToRightGroundTurnPose(selectedTurnPose))))
         {
             throw new InvalidOperationException(
-                $"Grounded turn source ${(int)samus.Pose:X2} has direction metadata inconsistent with target ${(int)targetPose:X2}.");
+                $"Grounded turn source {samus.Pose} has direction metadata inconsistent with target {targetPose}.");
         }
 
-        SamusHorizontalSpeedState speed = samus.HorizontalSpeed;
-
-        // $91:F931-$91:F941 folds the run-button/speed-booster component into base speed
-        // with two independent 16-bit ADCs and their carry. Use one wrapping 16.16 add to
-        // preserve exactly that pair of operations, including overflow at the high word.
-        uint combinedSpeed = unchecked(speed.BaseFixed +
-            speed.ExtraRunSpeed.RawValue);
-        speed.BaseSpeed = new SnesUnsignedSixteenSixteen(unchecked((ushort)(SnesSixteenSixteen.WholeOf(combinedSpeed))), unchecked((ushort)combinedSpeed));
-
-        // The native handler consumes the extra component and selects acceleration mode
-        // one. $90:8EA9 interprets that mode as “move opposite the NEW facing direction”
-        // while $90:9A7E decelerates, which is how reversal preserves old momentum.
-        speed.ExtraRunSpeed = default;
-        speed.AccelerationMode = SamusAccelerationMode.Turning;
+        // The turn consumes the extra run speed and selects SamusAccelerationMode.Turning. The direction selector reads
+        // that mode as “move opposite the NEW facing direction” while the speed calculation decelerates, which is how
+        // reversal preserves old momentum.
+        FoldExtraRunSpeedIntoBaseAndStartTurn(samus);
 
         ApplySimpleGroundedPoseChange(samus, samus.Pose, selectedTurnPose, "Grounded turn");
 
         if (wasMoonwalking)
         {
-            // The `$0100` tag makes HUD handler `$90:DD74` treat the one-frame turning
-            // state as shooting. `$90:BA5F` later masks it away and consumes only this
-            // source pose's direction byte when a beam slot can actually be initialized.
-            samus.PoseTransitionShotDirection = unchecked((ushort)(SamusProjectileRomData.MoonwalkPoseHandoffTag | moonwalkSourceShotDirection));
+            // The handed shot makes the turning HUD step treat the one-frame turning
+            // state as shooting. The beam producer later fires it in this source pose's
+            // direction once Samus's shot count leaves room for another shot.
+            samus.TransitionShot.Hand(moonwalkSourceShot);
         }
     }
 
     /// <summary>
-    /// Runs UpdateSamusPose's shared expansion check before the interrupted hurt
+    /// Runs the pose update's shared expansion check before the interrupted hurt
     /// pose is installed. Crouch-to-hurt must keep the larger body above its floor.
     /// </summary>
-    internal static bool TryResolveKnockbackPoseCollision(SamusState samus, 
-RoomLevelData level, SamusPoseId targetPose,
-        int nmiFrameCounter, ISamusRoomPlms? plms)
+    internal static bool TryResolveKnockbackPoseCollision(
+        SamusState samus,
+        RoomLevelData level,
+        SamusPoseId targetPose,
+        int frameCounter,
+        ISamusRoomObjects roomObjects)
     {
         SamusPoseId sourcePose = samus.Pose;
         LargerPoseCollisionOutcome outcome = samus.ResolveLargerPoseCollision(
-level, targetPose, nmiFrameCounter, plms, out int adjustment);
+            level, targetPose, frameCounter, roomObjects, out int adjustment);
         if (outcome != LargerPoseCollisionOutcome.Allowed)
         {
             if (outcome == LargerPoseCollisionOutcome.CrouchFallback)
                 samus.ApplyPoseChangeCollisionCrouchFallback(sourcePose);
             return false;
         }
-        samus.Kinematics.Position += new Offset16<RoomPixels>(0, unchecked((short)adjustment));
+        samus.Kinematics.Position += new Offset16<RoomPixels>(0, adjustment);
         return true;
     }
 
-
     /// <summary>
-    /// Installs one already-validated grounded pose and runs the common $91:F404/$91:FB08
+    /// Installs one already-validated grounded pose and runs the common pose setup's
     /// metadata/radius work, initializing frame zero only for a changed pose.
     /// </summary>
-    internal static void ApplySimpleGroundedPoseChange(SamusState samus, 
+    internal static void ApplySimpleGroundedPoseChange(
+        SamusState samus,
         SamusPoseId expectedPose,
         SamusPoseId targetPose,
         string transitionName,
@@ -634,18 +460,66 @@ level, targetPose, nmiFrameCounter, plms, out int adjustment);
         if (samus.Pose != expectedPose)
         {
             throw new InvalidOperationException(
-                $"{transitionName} requires pose ${(int)expectedPose:X2}, not ${(int)samus.Pose:X2}.");
+                $"{transitionName} requires pose {expectedPose}, not {samus.Pose}.");
         }
 
         samus.Pose = targetPose;
-        // Aerial turn completion runs F433 without SetRadius; its source body
-        // remains active until next alpha, including compact down-aim targets.
+        // Aerial turn completion runs the pose change without the radius update; its source body
+        // remains active until the next input phase, including compact down-aim targets.
         if (refreshRadius)
             SamusPoseMetadata.RefreshCollisionRadii(samus);
-        // $91:FB64-$FB67 retains the frame/timer when the ordinary pose is
+        // The animation keeps its frame and timer when the ordinary pose is
         // unchanged. A prospective run rejected by the wall probe can resolve
         // back to the current wall-stop pose on every held-input frame.
         if (expectedPose != targetPose)
-            SamusPresentation.InitializeAnimation(samus, initialFrame: SamusPoseTransitions.StandingPoseInitialFrame(expectedPose, targetPose));
+            SamusPresentation.InitializeAnimation(samus, SamusPoseTransitions.StandingPoseInitialFrame(expectedPose, targetPose));
     }
+
+    /// <summary>The way <paramref name="pose"/> faces as a standing pose; none for a pose that is not one.</summary>
+    private static HorizontalDirection? StandingFacing(SamusPoseId pose) => SamusPoseMetadata.FacingIn(pose,
+        SamusPoseMetadata.IsRightFacingStandingPose, SamusPoseMetadata.IsLeftFacingStandingPose);
+
+    /// <summary>The way <paramref name="pose"/> faces as a running pose; none for a pose that is not one.</summary>
+    private static HorizontalDirection? RunningFacing(SamusPoseId pose) => SamusPoseMetadata.FacingIn(pose,
+        SamusPoseMetadata.IsRightFacingRunningPose, SamusPoseMetadata.IsLeftFacingRunningPose);
+
+    /// <summary>The way <paramref name="pose"/> faces as a ran-into-wall pose; none for a pose that is not one.</summary>
+    private static HorizontalDirection? RanIntoWallFacing(SamusPoseId pose) => SamusPoseMetadata.FacingIn(pose,
+        SamusPoseMetadata.IsRightFacingRanIntoWallPose, SamusPoseMetadata.IsLeftFacingRanIntoWallPose);
+
+    /// <summary>The way <paramref name="pose"/> faces as a landing; none for a pose that is not one.</summary>
+    private static HorizontalDirection? LandingFacing(SamusPoseId pose) => SamusPoseMetadata.FacingIn(pose,
+        SamusPoseMetadata.IsRightFacingLandingPose, SamusPoseMetadata.IsLeftFacingLandingPose);
+
+    /// <summary>The way <paramref name="pose"/> faces as a crouching pose; none for a pose that is not one.</summary>
+    private static HorizontalDirection? CrouchingFacing(SamusPoseId pose) => SamusPoseMetadata.FacingIn(pose,
+        SamusPoseMetadata.IsRightFacingCrouchingPose, SamusPoseMetadata.IsLeftFacingCrouchingPose);
+
+    /// <summary>The way <paramref name="pose"/> faces as a moonwalking pose; none for a pose that is not one.</summary>
+    private static HorizontalDirection? MoonwalkFacing(SamusPoseId pose) => SamusPoseMetadata.FacingIn(pose,
+        SamusPoseMetadata.IsMoonwalkingFacingRightPose, SamusPoseMetadata.IsMoonwalkingFacingLeftPose);
+
+    /// <summary>The way <paramref name="pose"/> faces as a member of the first of <paramref name="families"/> it belongs to.</summary>
+    private static HorizontalDirection? FacingInAny(SamusPoseId pose, params Func<SamusPoseId, HorizontalDirection?>[] families)
+    {
+        foreach (Func<SamusPoseId, HorizontalDirection?> family in families)
+        {
+            if (family(pose) is { } facing)
+                return facing;
+        }
+        return null;
+    }
+
+    /// <summary>The pose facing <paramref name="facing"/>.</summary>
+    private static SamusFacingDirection FacingOf(HorizontalDirection facing) => facing == HorizontalDirection.Right
+        ? SamusFacingDirection.Right
+        : SamusFacingDirection.Left;
+
+    /// <summary>Whether <paramref name="pose"/> is the aim-up wall stop facing <paramref name="facing"/>.</summary>
+    private static bool IsWallStopFacing(SamusPoseId pose, SamusFacingDirection facing) =>
+        SamusPoseTraits.IsIn(pose, SamusPoseFamily.AimUpWallStop) && SamusPoseMetadata.ReadFacingDirection(pose) == facing;
+
+    /// <summary>Whether <paramref name="pose"/> is the normal run facing <paramref name="facing"/>.</summary>
+    private static bool IsNormalRunFacing(SamusPoseId pose, SamusFacingDirection facing) =>
+        SamusPoseTraits.IsIn(pose, SamusPoseFamily.NormalRun) && SamusPoseMetadata.ReadFacingDirection(pose) == facing;
 }

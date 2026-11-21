@@ -1,110 +1,164 @@
 using SuperMetroid.Core.Frontend.Intro;
 using SuperMetroid.Core.Frontend.Ending.Artwork;
+using SuperMetroid.Core.Frontend.Intro.Artwork;
 using SuperMetroid.Core.Assets;
 
 namespace SuperMetroid.Core.Frontend.Ending;
 
-/// <summary>Native logo actors followed by E58A's sixteen palette transfers.</summary>
+/// <summary>
+/// The ending's assembling logo, followed by its colour loads (<see cref="EndingLogoDefinitions.CrossfadeSteps"/>): its two S halves move into place while its two
+/// circles draw in (#1979).
+/// </summary>
 internal sealed class EndingLogo
 {
-    /// <summary>Scene callback fired when the top logo half reaches its landing point.</summary>
-    private readonly Action landed;
-    /// <summary>Two moving halves and two supporting logo sprites.</summary>
-    private readonly IntroDiscoverySprite[] actors = new IntroDiscoverySprite[4];
-    /// <summary>Accelerating per-frame speeds of the two moving halves.</summary>
-    private readonly int[] speeds = [EndingLogoDefinitions.InitialSpeed, EndingLogoDefinitions.InitialSpeed];
-    /// <summary>Stops each half at its respective landing point.</summary>
-    private readonly bool[] settled = new bool[2];
-    /// <summary>Selected palette source rebound after scene-state restoration.</summary>
-    [NonSerialized] private EndingPaletteCatalog? paletteArtwork;
-    /// <summary>Becomes true when the grey-out instruction begins paired background and OBJ transfers.</summary>
-    public bool CrossfadeStarted { get; internal set; }
-    /// <summary>Number of paired palette transfers already applied.</summary>
-    public int PaletteStep { get; internal set; }
-    /// <summary>The logo hands off to percentage text after its sixteenth palette step.</summary>
-    public bool Completed => PaletteStep == EndingLogoDefinitions.PaletteSteps;
+    /// <summary>The upper S half, which signals the scene as it lands.</summary>
+    private readonly MovingHalf upperS;
+    /// <summary>The lower S half.</summary>
+    private readonly MovingHalf lowerS;
+    /// <summary>The upper circle.</summary>
+    private readonly CinematicActor<EndingLogoAnimation, CinematicSpritePose, EndingLogoCue> upperCircle;
+    /// <summary>The lower circle.</summary>
+    private readonly CinematicActor<EndingLogoAnimation, CinematicSpritePose, EndingLogoCue> lowerCircle;
+    /// <summary>Where the logo stands (#2560): assembling, its crossfade requested or showing a step, or handed off.</summary>
+    private Progress progress = new Progress.Assembling();
 
-    /// <summary>Creates four logo actors and loads the initial artwork palette into CGRAM.</summary>
-    public EndingLogo(IPaletteColors cgram, Action landed,
-        EndingPaletteCatalog? paletteArtwork = null)
+    /// <summary>Whether the grey-out cue has begun the paired background and sprite changes.</summary>
+    public bool CrossfadeStarted => progress is not Progress.Assembling;
+
+    /// <summary>Whether the logo has shown its crossfade's last step and hands off to the percentage text.</summary>
+    public bool Completed => progress is Progress.HandedOff;
+
+    /// <summary>Creates the four logo actors, blacks out the logo's background colours and shows the assembling logo's first colours (#1512).</summary>
+    /// <param name="stage">The stage whose colours the logo shows.</param>
+    /// <param name="landed">Called once the upper S half lands.</param>
+    public EndingLogo(EndingStage stage, Action landed)
     {
-        this.landed = landed;
-        this.paletteArtwork = paletteArtwork;
-        for (int i = 0; i < actors.Length; i++)
-        {
-            CinematicActorDefinition definition = EndingLogoDefinitions.Actor(i);
-            actors[i] = new IntroDiscoverySprite(
-                EndingLogoDefinitions.Origin(i),
-                SnesObjPalettes.Palette(7).Raw,
-                definition.Program);
-            actors[i].InstallPreInstruction(definition.PreInstruction);
-        }
-        new FrontendPalettes(cgram).EndingLogoBackground.Fill(Bgr555.Black);
-        (paletteArtwork ?? throw new InvalidOperationException(
-            "Ending logo requires installed palette artwork."))
-            [EndingPaletteId.LogoInitial].LoadTo(cgram, 0, 16, 240);
+        Ensure.NotNull(landed);
+        upperS = new MovingHalf(Create(EndingLogoDefinitions.UpperS), EndingLogoDefinitions.TopLanding, HorizontalDirection.Left, landed);
+        lowerS = new MovingHalf(Create(EndingLogoDefinitions.LowerS), EndingLogoDefinitions.BottomLanding, HorizontalDirection.Right, Landed: null);
+        upperCircle = Create(EndingLogoDefinitions.UpperCircle);
+        lowerCircle = Create(EndingLogoDefinitions.LowerCircle);
+        Ensure.NotNull(stage).Colours.Flash(EndingFlash.LogoBackground, null);
+        stage.LoadColours(EndingColourLoad.LogoInitial);
     }
 
-    /// <summary>Restored scene state keeps its current CGRAM; only future transfers change.</summary>
-    public void BindPaletteArtwork(EndingPaletteCatalog? value) => paletteArtwork = value;
+    /// <summary>The actors in the order they spawned, which is the order they step and draw in.</summary>
+    private IEnumerable<CinematicActor<EndingLogoAnimation, CinematicSpritePose, EndingLogoCue>> Actors => [upperS.Actor, lowerS.Actor, upperCircle, lowerCircle];
 
-    /// <summary>Applies the pending crossfade pair before moving actors and interpreting their next instructions.</summary>
-    public void Step(IPaletteColors cgram)
+    /// <summary>Shows the pending crossfade step before moving actors and running their next cues.</summary>
+    /// <param name="colours">The ending's colours, which show the crossfade's step.</param>
+    public void Step(EndingColours colours)
     {
-        if (Completed) throw new InvalidOperationException("Completed logo must hand off to percentage text.");
-        // The cinematic function runs before sprite instructions, so the first palette
-        // pair is copied on the call after F25E, not during the call that requests it.
-        if (CrossfadeStarted)
+        // The crossfade's first step shows on the update after the grey-out cue, not on the update that requests it.
+        EndingLogoCrossfadeStep? step = progress switch
         {
-            for (int palette = 0; palette < 2; palette++)
+            Progress.Assembling => null,
+            Progress.CrossfadeRequested => EndingLogoCrossfadeStep.First,
+            Progress.Crossfading crossfading => crossfading.Next,
+            Progress.HandedOff => throw new InvalidOperationException("Completed logo must hand off to percentage text."),
+            _ => throw new InvalidOperationException($"Undefined logo progress {progress}."),
+        };
+        if (step is { } shown)
+        {
+            Ensure.NotNull(colours).LogoCrossfade(shown);
+            if (shown.Following is not { } next)
             {
-                for (int i = 15; i >= 0; i--)
-                    (palette == 0 ? new FrontendPalettes(cgram).EndingLogoBackground : new FrontendPalettes(cgram).EndingLogoObjects).Write(i,
-                        (paletteArtwork ?? throw new InvalidOperationException(
-                            "Ending logo requires installed palette artwork."))
-                            [EndingPaletteId.LogoCrossfade].Color((PaletteStep * 2 + palette) * 16 + i));
+                progress = new Progress.HandedOff();
+                return;
             }
-            if (++PaletteStep == EndingLogoDefinitions.PaletteSteps) return;
+            progress = new Progress.Crossfading(next);
         }
-        for (int i = 0; i < actors.Length; i++)
-        {
-            if (i < 2 && !settled[i]) MoveHalf(i);
-            actors[i].Step(HandleCue);
-        }
-    }
-
-    /// <summary>Accelerates one logo half toward its landing point and signals arrival for the top half.</summary>
-    private void MoveHalf(int index)
-    {
-        var actor = actors[index];
-        int direction = index == 0 ? -1 : 1;
-        Position16<ScreenPixels> moved = actor.WholePosition +
-            new Offset16<ScreenPixels>(unchecked((short)(direction * speeds[index])), unchecked((short)(-direction * speeds[index])));
-        actor.WholePosition = moved;
-        var target = index == 0 ? EndingLogoDefinitions.TopLanding : EndingLogoDefinitions.BottomLanding;
-        if (index == 0 ? (short)(moved.X - target.X - 1) < 0 : (short)(moved.X - target.X) >= 0)
-        {
-            actor.WholePosition = target;
-            settled[index] = true;
-            if (index == 0) landed();
-        }
-        else speeds[index] += EndingLogoDefinitions.Acceleration;
+        // Each S half moves just before its own animation steps.
+        upperS.Move();
+        upperS.Actor.Step(HandleCue);
+        lowerS.Move();
+        lowerS.Actor.Step(HandleCue);
+        upperCircle.Step(HandleCue);
+        lowerCircle.Step(HandleCue);
     }
 
     /// <summary>Starts the crossfade on the step after the grey-out cue.</summary>
-    private void HandleCue(CinematicSpriteCueKind cue)
+    private void HandleCue(EndingLogoCue cue)
     {
-        if (cue != CinematicSpriteCueKind.GreyOut)
-            throw new InvalidOperationException($"The logo programs publish no {cue} cue.");
-        CrossfadeStarted = true;
+        switch (cue)
+        {
+            case EndingLogoCue.GreyOut:
+                progress = new Progress.CrossfadeRequested();
+                return;
+            default:
+                throw new InvalidOperationException($"Undefined {nameof(EndingLogoCue)} {cue}.");
+        }
     }
 
-    /// <summary>Places active logo actors as the supplied sprite entries.</summary>
-    public void Draw(ScreenSprites destination, EndingLogoSpritePresentation? installedArt)
+    /// <summary>Draws the logo's actors among the screen's sprites until the logo completes.</summary>
+    public void Draw(ScreenSprites destination, IIntroCinematicSpritePresentation installedArt)
     {
         Ensure.NotNull(destination);
         if (!Completed)
-            foreach (var actor in actors)
-                actor.Draw(destination, EndingLogoDefinitions.Camera, installedArt);
+            foreach (CinematicActor<EndingLogoAnimation, CinematicSpritePose, EndingLogoCue> actor in Actors)
+                actor.Draw(destination, installedArt);
+    }
+
+    /// <summary>Creates the actor <paramref name="definition"/> describes, in the logo's colouring.</summary>
+    private static CinematicActor<EndingLogoAnimation, CinematicSpritePose, EndingLogoCue> Create(EndingLogoActorDefinition definition) =>
+        new(definition.Origin, EndingShades.Drawn(EndingLogoDefinitions.Colouring), EndingLogoAnimations.Logo, definition.Animation);
+
+    /// <summary>Where the logo stands (#2560), one value: each case carries only its own data.</summary>
+    private abstract record Progress
+    {
+        /// <summary>The halves move and the circles draw in; the grey-out cue has not run.</summary>
+        internal sealed record Assembling : Progress;
+
+        /// <summary>The grey-out cue has run; the crossfade shows its first step on the next update.</summary>
+        internal sealed record CrossfadeRequested : Progress;
+
+        /// <summary>The crossfade under way, with the step it shows next: every step but its last has one after it.</summary>
+        /// <param name="Next">The step the crossfade shows on its next update.</param>
+        internal sealed record Crossfading(EndingLogoCrossfadeStep Next) : Progress;
+
+        /// <summary>The logo has shown its crossfade's last step and hands off to the percentage text.</summary>
+        internal sealed record HandedOff : Progress;
+    }
+
+    /// <summary>
+    /// An S half accelerating diagonally toward its landing point: the upper half down and left, the lower half up and
+    /// right, each stopping where it reaches or passes its landing point's X.
+    /// </summary>
+    /// <param name="Actor">The half's actor.</param>
+    /// <param name="Landing">Where the half comes to rest.</param>
+    /// <param name="Direction">The way the half moves across: left, which also moves it down, or right, which also moves it up.</param>
+    /// <param name="Landed">Called as the half lands, or null for none.</param>
+    private sealed record MovingHalf(CinematicActor<EndingLogoAnimation, CinematicSpritePose, EndingLogoCue> Actor, Offset16<ScreenPixels> Landing,
+        HorizontalDirection Direction, Action? Landed)
+    {
+        /// <summary>The half's speed on each axis, in pixels per update.</summary>
+        private int speed = EndingLogoDefinitions.InitialSpeed;
+
+        /// <summary>Whether the half has landed and moves no more.</summary>
+        private bool settled;
+
+        /// <summary>Moves the half one update toward its landing point, landing it there once it reaches or passes it.</summary>
+        internal void Move()
+        {
+            if (settled)
+                return;
+            int across = Direction switch
+            {
+                HorizontalDirection.Left => -speed,
+                HorizontalDirection.Right => speed,
+                _ => throw new InvalidOperationException($"Undefined {nameof(HorizontalDirection)} {Direction}."),
+            };
+            Offset16<ScreenPixels> moved = Actor.ScreenPlace + new Offset16<ScreenPixels>(across, -across);
+            Actor.ScreenPlace = moved;
+            // The half lands once it reaches or passes its landing point's X in its own direction.
+            bool reached = Direction == HorizontalDirection.Left ? moved.X <= Landing.X : moved.X >= Landing.X;
+            if (reached)
+            {
+                Actor.ScreenPlace = Landing;
+                settled = true;
+                Landed?.Invoke();
+            }
+            else speed += EndingLogoDefinitions.Acceleration;
+        }
     }
 }

@@ -1,54 +1,30 @@
+using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.Core;
-using System.Security.Cryptography;
-using System.Text.Json;
-using System.Text.Json.Serialization;
-using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Spatial;
-using SuperMetroid.Core.Samus.Abilities;
-using SuperMetroid.Core.Samus.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 
 namespace SuperMetroid.AssetExtraction.Samus;
 
-/// <summary>Exports the five native death graphics transfers into one indexed PNG.</summary>
-[CpuBusBoundary("codec: ROM Samus death graphics transfers → death tile PNG")]
+/// <summary>Exports Samus's death-explosion characters into one indexed PNG.</summary>
 public static class SamusDeathTileArtworkFiles
 {
-    /// <summary>Current provenance manifest revision for the five death-tile transfers.</summary>
-    private const int FormatVersion = 1;
-    /// <summary>Reads strict camel-case manifest JSON and rejects unknown fields.</summary>
-    private static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        PropertyNameCaseInsensitive = true,
-        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
-        RespectRequiredConstructorParameters = true,
-        WriteIndented = true,
-    };
-
-    /// <summary>Exports the five $0400-byte death-explosion character transfers as a 64-by-160 indexed PNG and validates the written stock installation.</summary>
-    /// <param name="bus">Cartridge source for bank-$9B pages $8400, $8800, $8C00, $9000, and $8000 in native queue order.</param>
-    /// <param name="directory">Artwork directory, created if absent; existing PNG and companion manifest are overwritten.</param>
-    /// <param name="sourceCartridgeSha256">Caller-supplied provenance recorded verbatim; post-write loading requires the supported cartridge hash.</param>
-    /// <remarks>Pixel indices represent four-bit OBJ pens, not runtime colors. Writes are separate, with no rollback if later file/stock validation fails; animation timing and OAM placement are not exported.</remarks>
+    /// <summary>Exports the five 32-character death-explosion pages as a 64-by-160 indexed PNG, with no manifest (#1693).</summary>
+    /// <param name="bus">Cartridge source for the bank-$9B explosion characters, written in the atlas's page order.</param>
+    /// <param name="importData">The import-data directory receiving the page (#1636), which only the import reads.</param>
+    /// <remarks>Pixel indices represent four-bit OBJ pens, not runtime colors; animation timing and OAM placement are not exported.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
     /// <exception cref="ArgumentException">The directory is null, empty, or whitespace.</exception>
-    /// <exception cref="InvalidDataException">Transfer coverage, provenance, or generated indexed artwork is incompatible.</exception>
-    /// <exception cref="IOException">Filesystem output or post-write input fails.</exception>
-    public static void Extract(ISnesAddressSpace bus, string directory, string sourceCartridgeSha256)
+    /// <exception cref="IOException">Filesystem output fails.</exception>
+    public static void Extract(ISnesAddressSpace bus, string importData)
     {
         Ensure.NotNull(bus);
-        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
-        Directory.CreateDirectory(directory);
+        ArgumentException.ThrowIfNullOrWhiteSpace(importData);
+        Directory.CreateDirectory(importData);
         var planar = new byte[SamusDeathTileAtlasFormat.TotalByteCount];
-        var segments = SamusSpecialSequenceRomData.Death.TileSegments;
-        if (segments.Length != SamusDeathTileAtlasFormat.SegmentCount)
-            throw new InvalidDataException("Samus death atlas does not cover every native tile transfer.");
-        for (int segment = 0; segment < segments.Length; segment++)
-            for (int offset = 0; offset < SamusSpecialSequenceRomData.Death.TileSegmentByteCount; offset++)
-                planar[segment * SamusSpecialSequenceRomData.Death.TileSegmentByteCount + offset] =
-                    bus.ReadCartridgeByte(segments[segment].SourceAddress + offset);
+        for (int index = 0; index < planar.Length; index++)
+            planar[index] = bus.ReadCartridgeByte(SamusSourceDefinitions.DeathExplosionCharacters.Value +
+                SamusDeathTileAtlasFormat.ExplosionByte(index));
         byte[] pixels = SnesGraphics.DecodePlanarTiles(planar,
             SamusDeathTileAtlasFormat.BitsPerPixel, SamusDeathTileAtlasFormat.Width / 8,
             out Extent16<ImagePixels> size);
@@ -56,39 +32,19 @@ public static class SamusDeathTileArtworkFiles
         IndexedPng.Write(output, size, pixels,
             SnesGraphics.DiagnosticPalette(1 << SamusDeathTileAtlasFormat.BitsPerPixel));
         byte[] png = output.ToArray();
-        File.WriteAllBytes(Path.Combine(directory, SamusDeathTileAtlasFormat.ArtworkFileName), png);
-        File.WriteAllBytes(Path.Combine(directory, SamusDeathTileAtlasFormat.ManifestFileName),
-            JsonSerializer.SerializeToUtf8Bytes(new ArtworkManifest(FormatVersion,
-                sourceCartridgeSha256, Convert.ToHexString(SHA256.HashData(png))), JsonOptions));
-        _ = Load(directory, null);
+        File.WriteAllBytes(Path.Combine(importData, SamusDeathTileAtlasFormat.ArtworkFileName), png);
     }
 
-    /// <summary>Checks stock death-explosion provenance, hash, and PNG admission before selecting an optional replacement atlas.</summary>
-    /// <param name="stockDirectory">Artwork directory containing the required death-explosion PNG and version-one manifest.</param>
-    /// <param name="overrideDirectory">Optional artwork directory; null or an absent replacement PNG selects validated stock.</param>
-    /// <returns>A ROM-independent atlas for all five fixed transfers, retaining selected character pixels without changing destinations, palettes, or sequence timing.</returns>
-    /// <remarks>Overrides need no manifest but must decode as the same 64-by-160 four-bit character sheet. Required stock is validated even when replaced.</remarks>
-    /// <exception cref="InvalidDataException">Manifest provenance/version, stock hash, or selected PNG dimensions/indices are invalid; admission errors include the source filename.</exception>
-    /// <exception cref="IOException">A required stock or selected override file cannot be read.</exception>
-    public static SamusDeathTileAtlas Load(string stockDirectory, string? overrideDirectory)
+    /// <summary>Loads the import's death-explosion atlas (#1636).</summary>
+    /// <param name="importData">The component's import-data directory, holding the death-explosion page.</param>
+    /// <returns>A ROM-independent atlas of the explosion characters, retaining the character pixels without changing palettes or sequence timing.</returns>
+    /// <remarks>The PNG must decode as the 64-by-160 four-bit character sheet.</remarks>
+    /// <exception cref="InvalidDataException">The PNG's dimensions or indices are invalid; admission errors include the source filename.</exception>
+    /// <exception cref="IOException">The page cannot be read.</exception>
+    public static SamusDeathTileAtlas LoadForImport(string importData)
     {
-        SamusArtworkFile manifestFile = SamusArtworkFile.Read(Path.Combine(stockDirectory, SamusDeathTileAtlasFormat.ManifestFileName));
-        ArtworkManifest manifest = manifestFile.Json<ArtworkManifest>(JsonOptions);
-        return manifestFile.WithContext(() => LoadArtwork());
-
-        SamusDeathTileAtlas LoadArtwork()
-        {
-            if (manifest.Version != FormatVersion ||
-                !string.Equals(manifest.SourceCartridgeSha256, SupportedCartridge.Sha256,
-                    StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException("Samus death-tile manifest does not match the pinned cartridge.");
-            SamusArtworkFile stock = SamusArtworkFile.Stock(Path.Combine(stockDirectory,
-                SamusDeathTileAtlasFormat.ArtworkFileName), manifest.ArtworkSha256);
-            _ = stock.Compile(SamusDeathTileAtlas.Load);
-            return stock.Select(overrideDirectory).Compile(SamusDeathTileAtlas.Load);
-        }
+        ArgumentException.ThrowIfNullOrWhiteSpace(importData);
+        return SamusArtworkFile.Read(Path.Combine(importData, SamusDeathTileAtlasFormat.ArtworkFileName))
+            .Compile(SamusDeathTileAtlas.Load);
     }
-
-    /// <summary>Binds the extracted PNG hash to its source cartridge and manifest revision.</summary>
-    private sealed record ArtworkManifest(int Version, string SourceCartridgeSha256, string ArtworkSha256);
 }

@@ -1,9 +1,9 @@
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Cartridge;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
 using SuperMetroid.DebugRunner.Assets;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
-using SuperMetroid.Core.Map;
+using SuperMetroid.AssetExtraction.Frontend.Map;
 namespace SuperMetroid.Verification.Frontend.Map;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Progression;
@@ -20,14 +20,14 @@ internal static class AreaMapAssetsVerification
         using var scratch = new TestScratchDirectory("area-map-export");
         string root = scratch.Root;
         string romPath = Path.GetFullPath("Super Metroid.smc");
-        AssertEqual(AreaIds.RetailCount, MapAssetExtractor.Extract(romPath, root), "exported area-map count");
-        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
-        foreach (AreaId area in Enum.GetValues<AreaId>())
+        AssertEqual(AreaIds.All.Count, MapAssetExtractor.Extract(romPath, root), "exported area-map count");
+        CartridgeImportAddressSpace bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
+        foreach (AreaId area in AreaIds.All)
         {
-            int index = AreaIds.ToIndex(area);
-            AreaMapCartridgeData map = SuperMetroid.AssetExtraction.Frontend.Map.AreaMapImporter.Load(bus, area);
+            int index = SuperMetroid.AssetExtraction.Progression.AreaNumberCodec.Encode(area);
+            ImportedAreaMap map = SuperMetroid.AssetExtraction.Frontend.Map.AreaMapImporter.Load(bus, area);
             AssertEqual(AreaMapAssetVerificationDefinitions.TilemapAddresses[index],
-                map.TilemapAddress,
+                map.TilemapSource,
                 $"{area} tilemap address");
 
             string stem = Path.Combine(root, "areas", MapAssetExtractor.FileStem(area));
@@ -41,9 +41,9 @@ internal static class AreaMapAssetsVerification
 
             int publicCount = 0;
             int secretCount = 0;
-            for (int y = 0; y < AreaMapLayout.HeightInTiles; y++)
+            for (int y = 0; y < AreaMapSize.HeightInMapTiles; y++)
             {
-                for (int x = 0; x < AreaMapLayout.WidthInTiles; x++)
+                for (int x = 0; x < AreaMapSize.WidthInMapTiles; x++)
                 {
                     bool discoverable = map.IsDiscoverable(new(checked((ushort)x), checked((ushort)y)));
                     bool stationVisible = map.IsRevealedByMapStation(new(checked((ushort)x), checked((ushort)y)));
@@ -61,7 +61,7 @@ internal static class AreaMapAssetsVerification
                 $"{area} secret-only cell count");
         }
 
-        AreaMapCartridgeData brinstar = SuperMetroid.AssetExtraction.Frontend.Map.AreaMapImporter.Load(bus, AreaId.Brinstar);
+        ImportedAreaMap brinstar = SuperMetroid.AssetExtraction.Frontend.Map.AreaMapImporter.Load(bus, AreaId.Brinstar);
         AssertTrue(brinstar.IsRevealedByMapStation(new(9, 1)),
             "representative Brinstar public map cell");
         AssertTrue(brinstar.IsDiscoverable(new(23, 2)) &&

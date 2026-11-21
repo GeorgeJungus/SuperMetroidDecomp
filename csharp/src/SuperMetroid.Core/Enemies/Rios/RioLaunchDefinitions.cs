@@ -1,22 +1,63 @@
 namespace SuperMetroid.Core.Enemies.Rios;
 
-/// <summary>Fixed NTSC launch magnitudes for the three separately dispatched Rio families.</summary>
-public static class RioLaunchDefinitions
+/// <summary>
+/// Fixed launch magnitudes for the three Rio families, each with its own behaviour, how near Samus brings each to dive
+/// and how its dive slows (#2156).
+/// </summary>
+internal static class RioLaunchDefinitions
 {
-    /// <summary>$A2:BBBB, Rio initial downward velocity, in 8.8 pixels/frame.</summary>
-    public const ushort RioYVelocity = 0x580;
-    /// <summary>$A2:BBBF, Rio initial horizontal magnitude; caller supplies direction.</summary>
-    public const ushort RioXVelocity = 0x180;
-    /// <summary>$A2:C1C5, Norfair Rio horizontal magnitude.</summary>
-    public const ushort NorfairXVelocity = 0x100;
-    /// <summary>$A2:C6CA, lower Norfair Rio initial downward velocity.</summary>
-    public const ushort LowerNorfairYVelocity = 0x700;
-    /// <summary>$A2:C6CE, lower Norfair Rio horizontal magnitude.</summary>
-    public const ushort LowerNorfairXVelocity = 0x100;
+    /// <summary>Rio initial downward velocity, five and a half pixels per update.</summary>
+    internal static SignedEightEight RioYVelocity { get; } = SignedEightEight.FromPixelFraction(11, 2);
+    /// <summary>Rio initial horizontal speed, one and a half pixels per update, toward the side its launch chooses.</summary>
+    internal static SignedEightEight RioXVelocity { get; } = SignedEightEight.FromPixelFraction(3, 2);
+    /// <summary>Norfair Rio horizontal speed, one pixel per update.</summary>
+    internal static SignedEightEight NorfairXVelocity { get; } = SignedEightEight.FromPixels(1);
+    /// <summary>Lower Norfair Rio initial downward velocity, seven pixels per update.</summary>
+    internal static SignedEightEight LowerNorfairYVelocity { get; } = SignedEightEight.FromPixels(7);
+    /// <summary>How far below a live Lower Norfair Rio its flames follow, in pixels.</summary>
+    internal const int LowerNorfairFlameDrop = 12;
 
-    /// <summary>$A2:C1C1: RNG bit two selects one of two adjacent downward velocities.</summary>
-    public static ushort NorfairYVelocity(int random) => (random & 4) == 0 ? (ushort)0x700 : (ushort)0x5c0;
+    /// <summary>Lower Norfair Rio horizontal speed, one pixel per update.</summary>
+    internal static SignedEightEight LowerNorfairXVelocity { get; } = SignedEightEight.FromPixels(1);
 
-    /// <summary>The two random bits ($0101) of which at least one must be set for a Norfair or Lower Norfair Rio to attack.</summary>
-    internal const ushort AttackRandomBits = 0x0101;
+    /// <summary>The faster of the Norfair Rio's two downward launch velocities, seven pixels per update, chosen when <see cref="SlowLaunch"/> is not taken.</summary>
+    internal static SignedEightEight NorfairFastYVelocity { get; } = SignedEightEight.FromPixels(7);
+    /// <summary>The slower Norfair Rio downward launch velocity, five and three quarter pixels per update, chosen when <see cref="SlowLaunch"/> is taken.</summary>
+    internal static SignedEightEight NorfairSlowYVelocity { get; } = SignedEightEight.FromPixelFraction(23, 4);
+
+    /// <summary>
+    /// The chance, taken by half the random numbers, that sends a diving Norfair Rio down at its slower launch velocity; the
+    /// random number that let it attack decides it.
+    /// </summary>
+    internal static readonly RandomChance SlowLaunch = RandomChance.Highest(1, EnemyRandomRolls.RioSlowDive);
+
+    /// <summary>
+    /// The chance, taken by one random number in four, that a Norfair or Lower Norfair Rio waiting for Samus holds back from
+    /// attacking on its update, however near she is.
+    /// </summary>
+    internal static readonly RandomClearBitsChance AttackHeldBack = RandomClearBitsChance.WhenAllClear(RandomSampleField.OneOf(2), RandomSampleField.SecondOf(2));
+
+    /// <summary>How close horizontally Samus comes, in pixels and exclusive, before a Rio dives.</summary>
+    internal const int RioTriggerDistance = 160;
+
+    /// <summary>How much a Rio's vertical speed falls each update of its dive and rebound.</summary>
+    internal static SignedEightEight RioGravity { get; } = SignedEightEight.FromPixelFraction(3, 32);
+
+    /// <summary>How close horizontally Samus comes, in pixels and exclusive, before a Norfair Rio may dive.</summary>
+    internal const int NorfairTriggerDistance = 192;
+
+    /// <summary>How much a Norfair Rio's vertical speed falls each update of its dive and return, an eighth of a pixel.</summary>
+    internal static SignedEightEight NorfairGravity { get; } = SignedEightEight.FromPixelFraction(1, 8);
+
+    /// <summary>How close horizontally Samus comes, in pixels and exclusive, before a Lower Norfair Rio may swoop.</summary>
+    internal const int LowerNorfairTriggerDistance = 112;
+
+    /// <summary>How much a Lower Norfair Rio's vertical speed falls each update of its flight, an eighth of a pixel.</summary>
+    internal static SignedEightEight LowerNorfairGravity { get; } = SignedEightEight.FromPixelFraction(1, 8);
+
+    /// <summary>
+    /// The vertical speed every Rio family starts back up to its perch at, the slowest rise there is: a Rio as it
+    /// stops homing on Samus, a Norfair or Lower Norfair Rio as its dive ends.
+    /// </summary>
+    internal static SignedEightEight ReturnYVelocity { get; } = -SignedEightEight.FromPixelFraction(1, 256);
 }

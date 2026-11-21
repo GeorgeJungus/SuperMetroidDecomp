@@ -1,36 +1,35 @@
 ﻿namespace SuperMetroid.Core.Rooms.Doors;
 
-/// <summary>The Ceres rooms' doors, named by the room they lead from.</summary>
-[NumberedIdentities("Each numbered door is one door of its room, named by its place in that room's door list; every door has its own destination and is used by name, never iterated or indexed.")]
+/// <summary>The Ceres rooms' doors, each named for the room it leads from and the room it leads to.</summary>
 public static class CeresDoorDefinitions
 {
-    /// <summary>The <c>Door_CeresElev_0</c> door.</summary>
-    public static CartridgeDoorHeader CeresElev0 { get; } = DoorDefinitions.Find(nameof(CeresElev0));
+    /// <summary>The door from the Ceres Elevator room to the Falling Tile room.</summary>
+    public static DoorDefinition CeresElevatorToFallingTile { get; } = new("CeresElevatorToFallingTile", RoomDefinitions.FallingTile, new(DoorDirection.Right, DoorClosingBehavior.None), null, new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.FallingTileEndsTurningFloor);
 
-    /// <summary>The <c>Door_FallingTile_0</c> door.</summary>
-    public static CartridgeDoorHeader FallingTile0 { get; } = DoorDefinitions.Find(nameof(FallingTile0));
+    /// <summary>The door from the Falling Tile room to the Ceres Elevator room.</summary>
+    public static DoorDefinition FallingTileToCeresElevator { get; } = new("FallingTileToCeresElevator", RoomDefinitions.CeresElevator, new(DoorDirection.Left, DoorClosingBehavior.None), null, new(0, 2), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.CeresElevatorShowsTurningFloor);
 
-    /// <summary>The <c>Door_FallingTile_1</c> door.</summary>
-    public static CartridgeDoorHeader FallingTile1 { get; } = DoorDefinitions.Find(nameof(FallingTile1));
+    /// <summary>The door from the Falling Tile room to the Magnet Stairs room.</summary>
+    public static DoorDefinition FallingTileToMagnetStairs { get; } = new("FallingTileToMagnetStairs", RoomDefinitions.MagnetStairs, new(DoorDirection.Right, DoorClosingBehavior.None), null, new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_MagnetStairs_0</c> door.</summary>
-    public static CartridgeDoorHeader MagnetStairs0 { get; } = DoorDefinitions.Find(nameof(MagnetStairs0));
+    /// <summary>The door from the Magnet Stairs room to the Falling Tile room.</summary>
+    public static DoorDefinition MagnetStairsToFallingTile { get; } = new("MagnetStairsToFallingTile", RoomDefinitions.FallingTile, new(DoorDirection.Left, DoorClosingBehavior.None), null, new(1, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_MagnetStairs_1</c> door.</summary>
-    public static CartridgeDoorHeader MagnetStairs1 { get; } = DoorDefinitions.Find(nameof(MagnetStairs1));
+    /// <summary>The door from the Magnet Stairs room to the Dead Scientist room.</summary>
+    public static DoorDefinition MagnetStairsToDeadScientist { get; } = new("MagnetStairsToDeadScientist", RoomDefinitions.DeadScientist, new(DoorDirection.Right, DoorClosingBehavior.None), null, new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_DeadScientist_0</c> door.</summary>
-    public static CartridgeDoorHeader DeadScientist0 { get; } = DoorDefinitions.Find(nameof(DeadScientist0));
+    /// <summary>The door from the Dead Scientist room to the Magnet Stairs room.</summary>
+    public static DoorDefinition DeadScientistToMagnetStairs { get; } = new("DeadScientistToMagnetStairs", RoomDefinitions.MagnetStairs, new(DoorDirection.Left, DoorClosingBehavior.None), null, new(0, 1), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_DeadScientist_1</c> door.</summary>
-    public static CartridgeDoorHeader DeadScientist1 { get; } = DoorDefinitions.Find(nameof(DeadScientist1));
+    /// <summary>The door from the Dead Scientist room to the Ceres Ridley Hallway room.</summary>
+    public static DoorDefinition DeadScientistToCeresRidleyHallway { get; } = new("DeadScientistToCeresRidleyHallway", RoomDefinitions.CeresRidleyHallway, new(DoorDirection.Right, DoorClosingBehavior.None), null, new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_58Escape_0</c> door.</summary>
-    public static CartridgeDoorHeader Room58Escape0 { get; } = DoorDefinitions.Find(nameof(Room58Escape0));
+    /// <summary>The door from the Ceres Ridley Hallway room to the Dead Scientist room.</summary>
+    public static DoorDefinition CeresRidleyHallwayToDeadScientist { get; } = new("CeresRidleyHallwayToDeadScientist", RoomDefinitions.DeadScientist, new(DoorDirection.Left, DoorClosingBehavior.None), null, new(1, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_58Escape_1</c> door.</summary>
-    public static CartridgeDoorHeader Room58Escape1 { get; } = DoorDefinitions.Find(nameof(Room58Escape1));
+    /// <summary>The door from the Ceres Ridley Hallway room to the Ceres Ridley room.</summary>
+    public static DoorDefinition CeresRidleyHallwayToCeresRidley { get; } = new("CeresRidleyHallwayToCeresRidley", RoomDefinitions.CeresRidley, new(DoorDirection.Right, DoorClosingBehavior.None), null, new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_CeresRidley</c> door.</summary>
-    public static CartridgeDoorHeader CeresRidley { get; } = DoorDefinitions.Find(nameof(CeresRidley));
+    /// <summary>The Ceres Ridley room's door.</summary>
+    public static DoorDefinition CeresRidley { get; } = new("CeresRidley", RoomDefinitions.CeresRidleyHallway, new(DoorDirection.Left, DoorClosingBehavior.None), null, new(1, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 }

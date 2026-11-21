@@ -1,17 +1,19 @@
+using SuperMetroid.Core;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.AssetExtraction.Enemies;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Beetom;
+using SuperMetroid.Core.Enemies.Beetom.Artwork;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core;
 namespace SuperMetroid.Verification.Enemies.Beetom;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
-using SuperMetroid.Core.World.Artwork;
+using SuperMetroid.AssetExtraction.World.Artwork;
 
 /// <summary>Checks the Beetom's typed crawl, hop and drain animations and its distant-action choice.</summary>
 internal static class BeetomInstructionProgramDefinitionsVerification
@@ -29,54 +31,54 @@ internal static class BeetomInstructionProgramDefinitionsVerification
     /// exactly the installed Beetom frames, with optional installed artwork; the program oracle matches bank $A8.
     /// </summary>
     internal static void VerifyBeetomInstructionProgramDefinitions(
-        SuperMetroidAddressSpace rom, InstalledEnemyArtwork? artwork = null)
+        CartridgeImportAddressSpace rom, ImportEnemyArtwork? artwork = null)
     {
         Suite(nameof(VerifyBeetomNativeMaps), () => VerifyBeetomNativeMaps(rom));
         Suite(nameof(VerifyBeetomDistantActionMapping), () => VerifyBeetomDistantActionMapping(rom));
         Suite(nameof(VerifyBeetomDistantDirectionMapping), () => VerifyBeetomDistantDirectionMapping());
 
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null)) { TileArtwork = artwork?.Enemies, BossArtwork = artwork?.Bosses, AreaArtwork = artwork?.Areas };
+        var enemies = EnemySystemFixtures.New((artwork is null ? EnemySessionFixtures.WithInstalledServices() : EnemySessionFixtures.WithInstalledServices(artwork.Enemies)), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null), installedBosses: artwork?.Bosses);
         enemies.VerificationServices().SeedRandom = _ => { };
-        RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-        slot.Bind(EnemyDefinitionId.Beetom, slot.Definition);
-        slot.Bind(slot.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = 0xa8 });
-        slot.Position = slot.Position.WithWholeX(0x0200);
-        var samus = new SamusState { Position = FixedPosition<RoomPixels>.FromWhole(new(0x0100, 0)) };
-        enemies.BeetomBehavior.InitializeBeetom(slot, samus, 0);
+        RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+        place.Bind(EnemyDefinitionId.Beetom, place.KeptDefinition);
+        place.Bind(place.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
+        place.Position = place.Position.WithWholeX(0x0200);
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Position = FixedPosition<RoomPixels>.FromWhole(new(0x0100, 0)) };
+        enemies.BeetomBehavior.InitializeBeetom(place, samus, 0);
         BeetomEnemyState state = enemies.BeetomStates[0] ?? throw new InvalidOperationException("Verification requires enemies.BeetomStates[0].");
-        object?[] processArguments = [slot, null, null, Position16<RoomPixels>.Zero, SnesButton.None];
+        object?[] processArguments = [place, null, null, Position16<RoomPixels>.Zero, default(GameplayAction)];
 
-        AssertEqual(AnimationProgramCursor<BeetomProgram>.Start(BeetomProgram.CrawlingLeft), state.Program,
+        AssertEqual(new AnimationPlayback<BeetomSegment>(BeetomAnimations.StartingWith(BeetomSegment.CrawlingLeft), AnimationPlace.StartOfAnimation), state.Playback,
             "real Beetom initializer installs the left crawl");
-        RunBeetomLoop(processArguments, slot, state, BeetomProgram.CrawlingLeftLoop, callsThroughGoto: 5);
-        AssertTrue(!slot.Properties.HasAny(EnemyProperties.ProcessOffScreen), "left crawl stops off-screen processing");
+        RunBeetomLoop(processArguments, place, state, BeetomSegment.CrawlingLeft, callsThroughGoto: 5);
+        AssertTrue(!place.Processing.HasAny(EnemyProcessing.OffScreen), "left crawl stops off-screen processing");
 
-        BeetomBehavior.StartBeetomCrawling(slot, state, HorizontalDirection.Right);
-        AssertEqual(AnimationProgramCursor<BeetomProgram>.Start(BeetomProgram.CrawlingRight), state.Program, "right crawl is installed");
-        RunBeetomLoop(processArguments, slot, state, BeetomProgram.CrawlingRightLoop, callsThroughGoto: 5);
-        AssertTrue(!slot.Properties.HasAny(EnemyProperties.ProcessOffScreen), "right crawl stops off-screen processing");
+        BeetomBehavior.StartBeetomCrawling(place, state, HorizontalDirection.Right);
+        AssertEqual(new AnimationPlayback<BeetomSegment>(BeetomAnimations.StartingWith(BeetomSegment.CrawlingRight), AnimationPlace.StartOfAnimation), state.Playback, "right crawl is installed");
+        RunBeetomLoop(processArguments, place, state, BeetomSegment.CrawlingRight, callsThroughGoto: 5);
+        AssertTrue(!place.Processing.HasAny(EnemyProcessing.OffScreen), "right crawl stops off-screen processing");
 
-        foreach ((bool left, BeetomProgram hop) in new[] { new BeetomInstructionProgramDefinitionsVerifyBeetomInstructionProgramDefinitionsCase(true, BeetomProgram.HopLeft), new BeetomInstructionProgramDefinitionsVerifyBeetomInstructionProgramDefinitionsCase(false, BeetomProgram.HopRight) })
+        foreach ((bool left, BeetomSegment hop) in new[] { new BeetomInstructionProgramDefinitionsVerifyBeetomInstructionProgramDefinitionsCase(true, BeetomSegment.HopLeft), new BeetomInstructionProgramDefinitionsVerifyBeetomInstructionProgramDefinitionsCase(false, BeetomSegment.HopRight) })
         {
-            BeetomBehavior.StartBeetomHop(slot, state, 0, left ? HorizontalDirection.Left : HorizontalDirection.Right, BeetomHopLength.Short);
-            AssertEqual(AnimationProgramCursor<BeetomProgram>.Start(hop), state.Program, $"{hop} is installed");
-            RunBeetomCalls(processArguments, slot, 5);
-            AnimationProgramCursor<BeetomProgram> held = state.Program;
-            RunBeetomCalls(processArguments, slot, 2);
-            AssertEqual(held, state.Program, $"{hop} holds its last pose");
-            AssertEqual(BeetomAnimationsConstants.Spritemaps(hop).Last(), slot.SpritemapPointer, $"{hop} ends on its last pose");
-            AssertTrue(slot.Properties.HasAny(EnemyProperties.ProcessOffScreen), $"{hop} starts off-screen processing");
+            BeetomBehavior.StartBeetomHop(place, state, left ? HorizontalDirection.Left : HorizontalDirection.Right, BeetomHopLength.Short);
+            AssertEqual(new AnimationPlayback<BeetomSegment>(BeetomAnimations.StartingWith(hop), AnimationPlace.StartOfAnimation), state.Playback, $"{hop} is installed");
+            RunBeetomCalls(processArguments, place, 5);
+            AnimationPlayback<BeetomSegment> held = state.Playback;
+            RunBeetomCalls(processArguments, place, 2);
+            AssertEqual(held, state.Playback, $"{hop} holds its last pose");
+            AssertEqual(BeetomAnimationsConstants.Spritemaps(hop).Last(), place.SpritemapPointer, $"{hop} ends on its last pose");
+            AssertTrue(place.Processing.HasAny(EnemyProcessing.OffScreen), $"{hop} starts off-screen processing");
         }
 
-        foreach ((bool left, BeetomProgram drain, BeetomProgram loop) in new[]
-                 { new VerifyBeetomInstructionProgramDefinitionsCase(true, BeetomProgram.DrainingLeft, BeetomProgram.DrainingLeftLoop), new VerifyBeetomInstructionProgramDefinitionsCase(false, BeetomProgram.DrainingRight, BeetomProgram.DrainingRightLoop) })
+        foreach ((bool left, BeetomSegment drain) in new[]
+                 { new VerifyBeetomInstructionProgramDefinitionsCase(true, BeetomSegment.DrainingLeft), new VerifyBeetomInstructionProgramDefinitionsCase(false, BeetomSegment.DrainingRight) })
         {
-            BeetomBehavior.StartBeetomDrain(slot, state, left ? HorizontalDirection.Left : HorizontalDirection.Right);
-            AssertEqual(AnimationProgramCursor<BeetomProgram>.Start(drain), state.Program, $"{drain} is installed");
-            RunBeetomLoop(processArguments, slot, state, loop, callsThroughGoto: 9);
+            BeetomBehavior.StartBeetomDrain(place, state, left ? HorizontalDirection.Left : HorizontalDirection.Right);
+            AssertEqual(new AnimationPlayback<BeetomSegment>(BeetomAnimations.StartingWith(drain), AnimationPlace.StartOfAnimation), state.Playback, $"{drain} is installed");
+            RunBeetomLoop(processArguments, place, state, drain, callsThroughGoto: 9);
         }
 
-        AssertTrue(BeetomAnimationsConstants.Spritemaps(Enum.GetValues<BeetomProgram>()).ToHashSet().SetEquals(
+        AssertTrue(BeetomAnimationsConstants.Spritemaps(Enum.GetValues<BeetomSegment>()).ToHashSet().SetEquals(
                 EnemySpritemapDefinitions.Frames.Where(frame => frame.Name.StartsWith("beetom_", StringComparison.Ordinal)).Select(frame => frame.Pointer)),
             "the Beetom's programs show exactly its installed frames");
         Suite(nameof(BeetomAnimationsVerification.VerifyBeetomAnimations), () => BeetomAnimationsVerification.VerifyBeetomAnimations(rom));
@@ -91,19 +93,20 @@ internal static class BeetomInstructionProgramDefinitionsVerification
     private static CreateBeetomDistantSelectionFixtureResult
         CreateBeetomDistantSelectionFixture(Func<ushort> nextRandom)
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), services: new VerificationRoomEnemyServices(null));
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), services: new VerificationRoomEnemyServices(null));
         enemies.VerificationServices().SeedRandom = _ => { };
         enemies.VerificationServices().NextRandom = nextRandom;
-        Action<RoomEnemySlot, SamusState, SnesButton> initialize = enemies.BeetomBehavior.InitializeBeetom;
-        RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-        slot.Bind(EnemyDefinitionId.Beetom, slot.Definition);
-        initialize(slot, new SamusState(), 0);
+        void initialize(RoomEnemyPlace beetom, SamusState samus, GameplayAction input) =>
+            beetom.SetSpeciesState(enemies.BeetomBehavior.InitializeBeetom(beetom, samus, input));
+        RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+        place.Bind(EnemyDefinitionId.Beetom, place.KeptDefinition);
+        initialize(place, new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()), 0);
         Action<BeetomEnemyState> choose = enemies.BeetomBehavior.ChooseDistantBeetomAction;
         return new CreateBeetomDistantSelectionFixtureResult(enemies, (enemies.BeetomStates[0] ?? throw new InvalidOperationException("Verification requires the initialized Beetom state.")), choose);
     }
 
     /// <summary>Checks every RNG word against the native eight-pointer action table and verifies one random consumption per choice.</summary>
-    private static void VerifyBeetomDistantActionMapping(SuperMetroidAddressSpace rom)
+    private static void VerifyBeetomDistantActionMapping(CartridgeImportAddressSpace rom)
     {
         ushort random = 0;
         int randomCalls = 0;
@@ -113,14 +116,14 @@ internal static class BeetomInstructionProgramDefinitionsVerification
         for (int value = 0; value <= ushort.MaxValue; value++)
         {
             random = (ushort)value;
-            fixture.State.Function = BeetomEnemyFunction.DecideActionSamusNotInProximity;
-            fixture.State.FunctionTimer = NativeCountdown.Start(0x1234);
-            AnimationProgramCursor<BeetomProgram> program = fixture.State.Program;
+            fixture.State.Action = BeetomAction.ChooseIdleCrawlOrHop;
+            fixture.State.ActionTimer = UpdateCountdown.For(0x1234);
+            AnimationPlayback<BeetomSegment> program = fixture.State.Playback;
             fixture.Choose(fixture.State);
             ushort expected = ReadBeetomInstructionWord(rom, (ushort)(0xb74e + 2 * (value & 7)));
-            AssertEqual(expected, (ushort)fixture.State.Function, "Beetom distant action matches native pointer for every RNG word");
-            AssertEqual((ushort)0x1234, fixture.State.FunctionTimer.RawValue, "Beetom choice preserves timer until setup runs");
-            AssertEqual(program, fixture.State.Program, "Beetom choice preserves program until setup runs");
+            AssertEqual(expected, BeetomNativeWords.ActionWord(fixture.State), "Beetom distant action matches native pointer for every RNG word");
+            AssertEqual(0x1234, fixture.State.ActionTimer.UpdatesLeft, "Beetom choice preserves timer until setup runs");
+            AssertEqual(program, fixture.State.Playback, "Beetom choice preserves program until setup runs");
             AssertEqual(value + 1, randomCalls, "Beetom consumes exactly one random value per choice");
         }
     }
@@ -134,14 +137,14 @@ internal static class BeetomInstructionProgramDefinitionsVerification
         for (int value = 0; value <= ushort.MaxValue; value++)
         {
             random = (ushort)value;
-            bool expectedFacingRight = value % 2 == 1;
-            fixture.State.FacingRight = !expectedFacingRight;
+            HorizontalDirection expectedFacing = value % 2 == 1 ? HorizontalDirection.Right : HorizontalDirection.Left;
+            fixture.State.Facing = expectedFacing == HorizontalDirection.Right ? HorizontalDirection.Left : HorizontalDirection.Right;
             fixture.Choose(fixture.State);
-            AssertEqual(expectedFacingRight, fixture.State.FacingRight, "Beetom facing preserves native low-bit mapping independently of selected action");
+            AssertEqual(expectedFacing, fixture.State.Facing, "Beetom facing preserves native low-bit mapping independently of selected action");
         }
     }
     /// <summary>Checks the native entry counts of the Beetom's five- and six-entry maps.</summary>
-    private static void VerifyBeetomNativeMaps(SuperMetroidAddressSpace rom)
+    private static void VerifyBeetomNativeMaps(CartridgeImportAddressSpace rom)
     {
         foreach (ushort pointer in new ushort[] {0xbed3,0xbeee,0xbf09,0xbf24,0xbf3f,0xbf5a,0xbf75,0xbf90,
             0xc00b,0xc026,0xc041,0xc05c,0xc077,0xc092,0xc0ad,0xc0c8})
@@ -151,34 +154,37 @@ internal static class BeetomInstructionProgramDefinitionsVerification
     }
 
     /// <summary>Forces the requested number of animation updates.</summary>
-    private static void RunBeetomCalls(object?[] arguments, RoomEnemySlot slot, int calls)
+    private static void RunBeetomCalls(object?[] arguments, RoomEnemyPlace place, int calls)
     {
         for (int call = 0; call < calls; call++)
         {
-            slot.InstructionTimer = NativeCountdown.Start(1);
+            place.AnimationClock.StepOnNextUpdate();
             EnemyInstructionRunner.Process(arguments);
         }
     }
 
     /// <summary>Advances a crawl or drain program through its loop's restart and checks it shows the loop's first pose again.</summary>
     private static void RunBeetomLoop(object?[] arguments,
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         BeetomEnemyState state,
-        BeetomProgram loop,
+        BeetomSegment animation,
         int callsThroughGoto)
     {
-        RunBeetomCalls(arguments, slot, callsThroughGoto);
-        AssertEqual(new AnimationProgramCursor<BeetomProgram>(loop, 1), state.Program,
-            $"Beetom {loop} restarts and shows its first pose");
-        AssertEqual(BeetomAnimationsConstants.Spritemaps(loop).First(), slot.SpritemapPointer, $"Beetom {loop} first pose");
+        RunBeetomCalls(arguments, place, callsThroughGoto);
+        AnimationPlayback<BeetomSegment> playback = state.Playback;
+        int cycle = playback.Animation.CyclePhase;
+        AnimationPhase<BeetomSegment> loop = playback.Animation.Phases[cycle];
+        AssertTrue(playback.Place.Phase == cycle && playback.Place.Beat == 1 && ReferenceEquals(playback.Animation, BeetomAnimations.StartingWith(animation)),
+            $"Beetom {animation} loops back and shows its loop's first pose");
+        var first = AssertIs<AnimationBeat<EnemyFrameId, BeetomCue>.Frame>(BeetomAnimations.Segments.Beats(loop.Segment)[loop.FirstBeat], $"Beetom {animation} loop's first beat");
+        AssertEqual(BeetomFrameToolingDefinitions.Spritemap(first.Shown), place.SpritemapPointer, $"Beetom {animation} loop's first pose");
     }
 
     /// <summary>Reads a native Beetom instruction word from bank A8 solely for comparison with compiled definitions.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Beetom instruction words")]
     internal static ushort ReadBeetomInstructionWord(
-        SuperMetroidAddressSpace source,
+        CartridgeImportAddressSpace source,
         ushort address) =>
-        CartridgeImportSource.Require(source).ReadCartridgeWordFixedBank(0xa80000 | address);
+        source.ReadCartridgeWordFixedBank(0xa80000 | address);
 
     /// <summary>Runs the retail Beetom instruction suite from the verification command line.</summary>
     [VerificationCommand("--beetom-instruction-mechanics")]

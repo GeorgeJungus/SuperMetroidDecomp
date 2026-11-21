@@ -1,16 +1,19 @@
+using SuperMetroid.Core.Assets;
 namespace SuperMetroid.Core.Rendering;
 
-/// <summary>Native X-ray eye position and fixed-point raster units.</summary>
+/// <summary>Where the X-ray beam starts relative to Samus, its tint and the backdrop it shows.</summary>
 public static class XrayWindowRenderDefinitions
 {
-    /// <summary>$88:8709-$8716 sets each COLDATA component to seven for revealable rooms.</summary>
-    public const int FixedColorComponent = 7;
-    /// <summary>$88:88B8-$88F3 places the eye three pixels toward Samus's facing direction.</summary>
+    /// <summary>The grey tint the X-ray blends a revealable room with.</summary>
+    public static FadeLevelColour RevealTint { get; } = new(7, 7, 7);
+    /// <summary>The tint of a room the X-ray does not tint: black, which neither brightens nor darkens.</summary>
+    public static FadeLevelColour NoTint { get; } = new(0, 0, 0);
+    /// <summary>The dark grey backdrop shown while the X-ray beam is out.</summary>
+    public static RgbColor ActiveBackdrop { get; } = new(24, 24, 24);
+    /// <summary>The beam starts three pixels ahead of Samus in the direction she faces.</summary>
     public const int EyeHorizontalOffset = 3;
-    /// <summary>$88:88B8-$88F3 standing/turning eye height above Samus's center.</summary>
+    /// <summary>How far above Samus's centre the beam starts while she stands or turns.</summary>
     public const int StandingEyeHeight = 16;
-    /// <summary>$88:88B8-$88F3 stable crouching eye height above Samus's center.</summary>
+    /// <summary>How far above Samus's centre the beam starts while she crouches.</summary>
     public const int CrouchingEyeHeight = 12;
-    /// <summary>$91:C901 discards the fractional byte of the 8.8 scanline accumulator.</summary>
-    public const int SubpixelTolerance = 0xFF;
 }

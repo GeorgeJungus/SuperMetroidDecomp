@@ -1,28 +1,26 @@
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
-/// <summary>Compiled physical definitions for Mother Brain's eight escape-door fragments.</summary>
+/// <summary>The physical definitions of Mother Brain's eight escape-door fragments.</summary>
 internal static class MotherBrainDoorFragmentDefinitions
 {
-    /// <summary>Eight authored fragments are selected by the projectile's zero-based spawn parameter.</summary>
-    internal const int Count = 8;
-
-    /// <summary>$86:C9B2-$86:C9D1, interleaved with the X velocity: the fragments' authored scatter speeds.</summary>
-    private static ReadOnlySpan<short> YVelocities => [-512, -256, -256, -128, -128, 128, -256, 512];
-
     /// <summary>
-    /// Returns the fragment selected by enemy-projectile parameter zero through seven. The
-    /// interleaved offsets at <c>$86:C992-$86:C9B1</c> are a zero X and a Y that steps eight
-    /// pixels from 32 above the door; every fragment flies right at $0500.
+    /// The eight fragments the exploding escape door throws, in the order they spawn: each starts on the door's centre
+    /// line, eight pixels below the one before from 32 above the door, and flies right five pixels an update at its own
+    /// vertical scatter speed.
     /// </summary>
-    internal static MotherBrainDoorFragmentDefinition ForParameter(int parameter)
-    {
-        if (parameter >= Count)
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(parameter), parameter, "Mother Brain door fragment parameter must be zero through seven.");
-        }
+    internal static IReadOnlyList<MotherBrainDoorFragmentDefinition> Fragments { get; } =
+    [
+        Fragment(-32, SignedEightEight.FromPixels(-2)),
+        Fragment(-24, SignedEightEight.FromPixels(-1)),
+        Fragment(-16, SignedEightEight.FromPixels(-1)),
+        Fragment(-8, SignedEightEight.FromPixelFraction(-1, 2)),
+        Fragment(0, SignedEightEight.FromPixelFraction(-1, 2)),
+        Fragment(8, SignedEightEight.FromPixelFraction(1, 2)),
+        Fragment(16, SignedEightEight.FromPixels(-1)),
+        Fragment(24, SignedEightEight.FromPixels(2)),
+    ];
 
-        return new(new Offset16<RoomPixels>(0, (short)(-32 + 8 * parameter)),
-            new EightEightVector<RoomPixels>(1280, YVelocities[parameter]));
-    }
+    /// <summary>A fragment starting <paramref name="y"/> pixels below the door that flies right at <paramref name="ySpeed"/>.</summary>
+    private static MotherBrainDoorFragmentDefinition Fragment(int y, SignedEightEight ySpeed) =>
+        new(new Offset16<RoomPixels>(0, y), new PixelVelocity<RoomPixels>(SignedEightEight.FromPixels(5), ySpeed));
 }

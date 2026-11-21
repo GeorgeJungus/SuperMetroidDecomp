@@ -1,684 +1,457 @@
-using SuperMetroid.Tooling;
-using System.Text.Json.Nodes;
+using SuperMetroid.AssetExtraction;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.TestSupport.RepositoryInstallation;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
-using static SuperMetroid.Verification.Frontend.FrontendRomFreeVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.Core.Samus.Artwork;
-using SuperMetroid.Core.Samus.Movement;
-using SuperMetroid.Core.Samus.Palettes;
+using SuperMetroid.Core.Samus.Colours;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Samus.Death;
 using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.AssetExtraction.Installation;
 using SuperMetroid.AssetExtraction.Samus;
-using SuperMetroid.Core;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.TestSupport.VerificationImporters;
 using SuperMetroid.Core.Progression;
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.AssetExtraction.Samus.Artwork;
 namespace SuperMetroid.Verification.Samus.Artwork;
 /// <summary>Checks installed Samus body, death, and arm-cannon artwork against retail selectors and rendering transfers.</summary>
 internal static class SamusBodyArtworkVerification
 {
-    /// <summary>Checks every extracted selector and split character transfer against retail.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots, native OAM tables, native VRAM words")]
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Samus body artwork")]
-    internal static void VerifySamusBodyArtwork(ISnesAddressSpace bus, GameInstallation installation)
+    /// <summary>Checks every extracted selector and split character transfer of the repository installation against retail.</summary>
+    internal static void VerifySamusBodyArtwork(ISnesAddressSpace bus)
     {
-        SamusBodyArtworkCatalog stock = installation.LoadSamusBodyArt();
+        // The installation's body characters and death tiles are the shared Samus sheet inputs, loaded once per process
+        // with the sheets they compose (#1532).
+        SamusBodyCharacterArtwork stockCharacters = SamusBodySheetFixtures.Inputs.SamusBody;
+        SamusBodySources stock = stockCharacters.Body;
+        // Her death colours are import data (#1637); the installation holds only the death steps the game reads.
+        InstalledSamusDeathPalettes stockDeathPalettes = SamusDeathPaletteArtworkFiles.LoadForImport(
+            SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.SamusBodyDirectoryName));
+        AssertTrue(!File.Exists(Path.Combine(RepositoryInstallation.Installation.SamusBodyDirectory, SamusDeathPaletteArtworkFiles.ArtworkFileName)),
+            "the installation holds none of Samus's death colours");
+        SuperMetroid.Core.Samus.Death.SamusDeathSteps installedSteps = SamusDeathPaletteArtworkFiles.LoadSteps(RepositoryInstallation.Installation.SamusBodyDirectory);
+        AssertEqual(stockDeathPalettes.Steps.ContentIdentity, installedSteps.ContentIdentity,
+            "the installed death steps are the death palettes' explosion steps and whiteout colours");
+        SamusDeathTileAtlas stockDeathTiles = SamusBodySheetFixtures.Inputs.DeathTiles;
         Suite(nameof(VerifySamusArmCannonArtwork), () => VerifySamusArmCannonArtwork(bus, stock));
-        int definitions = 0;
-        for (int pose = 0; pose < SamusBodyArtworkCatalog.PoseCount; pose++)
+        // The import decodes the cartridge's body tables once into what each pose's picture frames show (#2556); each decoded
+        // frame's half pictures, placement and compositions are the ones the cartridge's tables select for that frame.
+        Dictionary<SamusPoseId, SamusBodyPosePlacement> expectedPlacements = SamusBodyPlacementDecoding.Decode(
+            Enumerable.Range(0, SamusBodyTableDecoding.PoseCount).Select(pose => (int)unchecked((sbyte)bus.ReadCartridgeByte(
+                SamusSourceDefinitions.PoseDefinitions.Value + pose * SamusSourceDefinitions.PoseDefinitionByteCount + 4))).ToArray(),
+            Enumerable.Range(0, SamusBodyPlacementSourceDefinitions.LandingByteCount).Select(i =>
+                (int)bus.ReadCartridgeByte(SamusSourceDefinitions.LandingVerticalOffsets.Value + i)).ToArray(),
+            Enumerable.Range(0, SamusBodyPlacementSourceDefinitions.PostureByteCount).Select(i =>
+                (int)unchecked((sbyte)bus.ReadCartridgeByte(SamusSourceDefinitions.PostureTransitionVerticalOffsets.Value + i))).ToArray(),
+            Enumerable.Range(0, SamusBodyPlacementSourceDefinitions.DrainedByteCount).Select(i =>
+                (int)unchecked((sbyte)bus.ReadCartridgeByte(SamusSourceDefinitions.DrainedVerticalOffsets.Value + i))).ToArray());
+        IImportCartridgeSource cartridge = bus;
+        SamusSpritemapSources sprites = stock.Spritemaps;
+        SamusShownFrames shownFrames = InstalledFixtures.SamusShownFrameAnalysis.Installed();
+        int decodedFrames = 0, drawnHalves = 0;
+        // Each half picture and composition is compared with the cartridge once, at the first frame that shows it; every
+        // later frame showing it must select the same definition record or spritemap.
+        var pictureRecords = new Dictionary<SamusBodyPicture, int>();
+        var compositionPointers = new Dictionary<ushort, SamusSpritemapDefinition?>();
+        for (int pose = 0; pose < SamusBodyTableDecoding.PoseCount; pose++)
         {
-            int address = 0x92D94E + pose * 2;
-            ushort native = CartridgeImportSource.Require(bus).ReadCartridgeWord(address);
-            AssertEqual(native, stock.PosePointers[pose], $"Samus body pose pointer {pose:X2}");
-            int graphicsAddress = SamusMovementRomData.Poses.Definitions +
-                pose * SamusMovementRomData.Poses.DefinitionByteCount + 4;
-            AssertEqual(unchecked((sbyte)bus.ReadCartridgeByte(graphicsAddress)),
-                stock.GraphicsYOffset((SamusPoseId)pose), $"Samus pose {pose:X2} visual Y origin");
-        }
-        for (int index = 0; index < SamusBodyArtworkCatalog.FrameCount; index++)
-        {
-            int address = SamusBodyArtworkCatalog.FirstFrameAddress + index * 4;
-            SamusBodyFrameSelection frame = stock.Frames[index];
-            AssertEqual(bus.ReadCartridgeByte(address), frame.TopSet, $"Samus frame {index} upper set");
-            AssertEqual(bus.ReadCartridgeByte(address + 1), frame.TopPosition, $"Samus frame {index} upper position");
-            AssertEqual(bus.ReadCartridgeByte(address + 2), frame.BottomSet, $"Samus frame {index} lower set");
-            AssertEqual(bus.ReadCartridgeByte(address + 3), frame.BottomPosition, $"Samus frame {index} lower position");
-        }
-        for (int half = 0; half < 2; half++)
-        {
-            bool upper = half == 0;
-            int setCount = upper ? SamusBodyArtworkCatalog.TopSetCount : SamusBodyArtworkCatalog.BottomSetCount;
-            int pointerTable = upper ? 0x92D91E : 0x92D938;
-            for (int set = 0; set < setCount; set++)
+            if (!SamusPoseNumbering.NamesPose(pose)) continue;
+            SamusPoseId named = SamusPoseNumbering.FromNumber(pose);
+            int graphicsAddress = SamusSourceDefinitions.PoseDefinitions.Value + pose * SamusSourceDefinitions.PoseDefinitionByteCount + 4;
+            AssertEqual(unchecked((sbyte)bus.ReadCartridgeByte(graphicsAddress)), stock.Gameplay.ArtOrigin(named), $"Samus pose {pose:X2} visual Y origin");
+            int frameList = (cartridge.ReadCartridgeWord(SamusSourceDefinitions.AnimationDefinitionListPointers.Value + pose * 2) - SamusSourceDefinitions.FirstBodyFrame) / 4;
+            SamusPoseAnimation animation = SamusAnimationDelays.AnimationForPose(named);
+            IEnumerable<int> pictured = shownFrames.PictureFrames.ContainsKey(named)
+                ? shownFrames.Pictures(named).Select(frame => SamusAnimationLayout.Offset(animation, frame)) : [];
+            AssertTrue(stock.Frames[named].Keys.All(pictured.Contains), $"Samus pose {pose:X2} decodes only the frames its animation pictures");
+            foreach ((int frame, SamusBodyDecodedFrame decoded) in stock.Frames[named])
             {
-                ushort nativePointer = CartridgeImportSource.Require(bus).ReadCartridgeWord(pointerTable + set * 2);
-                AssertEqual(nativePointer,
-                    upper ? stock.TopSetPointers[set] : stock.BottomSetPointers[set],
-                    $"Samus {(upper ? "top" : "bottom")} set {set} pointer");
-                IReadOnlyList<SamusBodyTileDefinition> entries = upper ? stock.TopSet(set) : stock.BottomSet(set);
-                for (int position = 0; position < entries.Count; position++)
+                int selector = SamusSourceDefinitions.BodyFrames.Value + (frameList + frame) * 4;
+                void Picture(int groups, int set, int position, SamusBodyPicture picture, string what)
                 {
-                    SamusBodyTileDefinition entry = entries[position];
-                    int definitionAddress = stock.DefinitionAddress(upper ? SamusBodyHalf.Top : SamusBodyHalf.Bottom, (byte)set, (byte)position);
-                    int source = (CartridgeImportSource.Require(bus).ReadCartridgeLong(definitionAddress));
-                    ushort first = CartridgeImportSource.Require(bus).ReadCartridgeWord(definitionAddress + 3);
-                    ushort second = CartridgeImportSource.Require(bus).ReadCartridgeWord(definitionAddress + 5);
-                    AssertEqual(source, entry.SourceAddress, $"Samus definition {definitionAddress:X6} source");
-                    AssertEqual(first, entry.FirstSize, $"Samus definition {definitionAddress:X6} first size");
-                    AssertEqual(second, entry.SecondSize, $"Samus definition {definitionAddress:X6} second size");
-                    for (int i = 0; i < entry.Planar.Length; i++)
-                        AssertEqual(bus.ReadCartridgeByte(source + i), entry.Planar.Span[i],
-                            $"Samus definition {definitionAddress:X6} tile byte {i:X3}");
-                    definitions++;
+                    int record = cartridge.ReadCartridgeWord(groups + set * 2) + position * SamusSourceDefinitions.BodyDefinitionBytes;
+                    if (pictureRecords.TryAdd(picture, record))
+                        AssertTransfer(bus, record, stockCharacters.Transfer(picture), what);
+                    else
+                        AssertEqual(pictureRecords[picture], record, $"{what} is the definition its picture names");
                 }
+                Picture(SamusSourceDefinitions.TopDefinitionListPointers.Value, bus.ReadCartridgeByte(selector), bus.ReadCartridgeByte(selector + 1),
+                    decoded.Pictures.Top, $"Samus pose {pose:X2} frame {frame} top picture");
+                int bottomSet = bus.ReadCartridgeByte(selector + 2);
+                AssertEqual(bottomSet != byte.MaxValue, decoded.Pictures.Bottom is not null, $"Samus pose {pose:X2} frame {frame} names a bottom picture as its selector does");
+                if (decoded.Pictures.Bottom is { } bottomPicture)
+                    Picture(SamusSourceDefinitions.BottomDefinitionListPointers.Value, bottomSet, bus.ReadCartridgeByte(selector + 3),
+                        bottomPicture, $"Samus pose {pose:X2} frame {frame} bottom picture");
+                AssertTrue(expectedPlacements[named].TryFrameRise(frame, out int rise) && rise == decoded.OriginRise,
+                    $"Samus pose {pose:X2} frame {frame} carries its native placement");
+                foreach (SamusBodyHalf half in new[] { SamusBodyHalf.Top, SamusBodyHalf.Bottom })
+                {
+                    if (half == SamusBodyHalf.Bottom && !SamusBodyCompositions.ShowsBottomHalf(named, frame))
+                        continue;
+                    var halfFrame = new SamusBodyHalfFrame(named, half, frame);
+                    int index = SamusSpritemapNative.Index(halfFrame);
+                    ushort pointer = cartridge.ReadCartridgeWord(SamusSourceDefinitions.SpritemapPointers.Value + index * 2);
+                    SamusSpritemapDefinition? definition = sprites.Definition(halfFrame);
+                    if (!compositionPointers.TryAdd(pointer, definition))
+                    {
+                        AssertTrue(ReferenceEquals(compositionPointers[pointer], definition), $"Samus {halfFrame} shows the composition its spritemap names");
+                        continue;
+                    }
+                    AssertComposition(bus, pointer, definition, $"Samus {halfFrame}");
+                    var nativeOam = new OamBuffer();
+                    nativeOam.BeginFrame();
+                    if (pointer != 0)
+                        DrawImportedSamusSpritemap(bus, nativeOam, (ushort)index, new(127, 131));
+                    OamBuffer installedOam = SamusSpritemapDrawsAccess.SamusSpritemapOam(
+                        sprites.TryGetFrame(halfFrame, out SpriteFrame? shownHalf) ? shownHalf : null,
+                        new Position16<ScreenPixels>(127, 131), SpriteFrameTestArtwork.Spritemaps(sprites), new SpriteSource(SpriteSourceKind.Samus));
+                    AssertTrue(nativeOam.ImageEquals(installedOam) && nativeOam.NextByteOffset == installedOam.LastFinalizedSpriteCount * 4,
+                        $"Samus {halfFrame} installed/native staging parity");
+                    drawnHalves++;
+                }
+                decodedFrames++;
             }
         }
-        AssertEqual(435, definitions, "complete Samus body DMA definition count");
-
-        SamusSpritemapArtworkCatalog sprites = stock.Spritemaps;
-        for (int pose = 0; pose < SamusBodyArtworkCatalog.PoseCount; pose++)
+        foreach (HorizontalDirection facing in SamusDeathSheetComposer.Facings)
+        foreach (SamusDeathExplosionFrame frame in SamusDeathSheetDefinitions.Explosion)
         {
-            int topAddress = SamusSpritemapArtworkCatalog.TopBaseAddress + pose * 2;
-            int bottomAddress = SamusSpritemapArtworkCatalog.BottomBaseAddress + pose * 2;
-            AssertEqual(CartridgeImportSource.Require(bus).ReadCartridgeWord(topAddress),
-                sprites.TopBase((SamusPoseId)pose), $"Samus pose {pose:X2} top OAM base");
-            AssertEqual(CartridgeImportSource.Require(bus).ReadCartridgeWord(bottomAddress),
-                sprites.BottomBase((SamusPoseId)pose), $"Samus pose {pose:X2} bottom OAM base");
+            string name = SamusDeathSheetDefinitions.ExplosionFrame(facing, frame);
+            AssertComposition(bus, cartridge.ReadCartridgeWord(SamusSourceDefinitions.SpritemapPointers.Value +
+                SamusDeathSheetComposerConstants.ExplosionSpritemap(facing, frame) * 2), sprites.ExplosionDefinition(name), name);
         }
-        var spritemapGuard = NewFrontendCartridgeReadGuard(bus);
-        int nonzeroSpritemaps = 0;
-        for (int index = 0; index < SamusSpritemapArtworkCatalog.PointerCount; index++)
+        void AtmosphereEntries(IReadOnlyList<SamusAtmosphereFrame> effect, int first)
         {
-            int tableAddress = SamusSpritemapArtworkCatalog.PointerTableAddress + index * 2;
-            ushort pointer = CartridgeImportSource.Require(bus).ReadCartridgeWord(tableAddress);
-            AssertEqual(pointer, sprites.Pointers[index], $"Samus OAM pointer index {index}");
-            if (!sprites.TryGet((ushort)index, out SamusSpritemapDefinition? record))
+            for (int frame = 0; frame < effect.Count; frame++)
             {
-                AssertEqual((ushort)0, pointer, $"Samus OAM index {index} mutable-memory pointer");
-                continue;
+                string name = SamusAtmosphereSheetDefinitions.FrameName(effect[frame]);
+                AssertComposition(bus, cartridge.ReadCartridgeWord(SamusSourceDefinitions.SpritemapPointers.Value + (first + frame) * 2),
+                    sprites.AtmosphereDefinition(name), name);
             }
-            nonzeroSpritemaps++;
-            AssertEqual(pointer, record.Pointer, $"Samus OAM index {index} record identity");
-            int address = 0x920000 | pointer;
-            AssertEqual(CartridgeImportSource.Require(bus).ReadCartridgeWord(address),
-                (ushort)record.Parts.Length, $"Samus OAM record ${pointer:X4} part count");
-            for (int part = 0; part < record.Parts.Length; part++)
-            {
-                int at = address + 2 + part * 5;
-                AssertEqual(CartridgeImportSource.Require(bus).ReadCartridgeWord(at),
-                    record.Parts[part].X.Raw, $"Samus OAM ${pointer:X4} part {part} X/size");
-                AssertEqual(bus.ReadCartridgeByte(at + 2), record.Parts[part].Y.Raw,
-                    $"Samus OAM ${pointer:X4} part {part} Y");
-                AssertEqual(CartridgeImportSource.Require(bus).ReadCartridgeWord(at + 3),
-                    record.Parts[part].Attributes.Raw,
-                    $"Samus OAM ${pointer:X4} part {part} attributes");
-            }
-            var nativeOam = new OamBuffer();
-            nativeOam.BeginFrame();
-            DrawImportedSamusSpritemap(bus, nativeOam, (ushort)index, new(127, 131));
-            OamBuffer installedOam = SpriteFrameBuffer.DrawnOam(frame => frame.AddSamusSpritemap((ushort)index,
-                new Position16<ScreenPixels>(127, 131), SpriteFrameTestArtwork.Spritemaps(sprites), new SpriteSource(SpriteSourceKind.Samus)));
-            AssertTrue(nativeOam.ImageEquals(installedOam) &&
-                nativeOam.NextByteOffset == installedOam.LastFinalizedSpriteCount * 4,
-                $"Samus OAM index {index} installed/native staging parity");
         }
-        AssertEqual(1913, nonzeroSpritemaps, "all nonzero Samus OAM pointer entries");
-        int zeroIndex = Array.FindIndex(sprites.Pointers.ToArray(), pointer => pointer == 0);
-        AssertTrue(zeroIndex >= 0, "retail Samus pointer table contains a zero entry");
-        // Owner decision on #1318 row 11: a zero entry draws nothing instead of reading direct-page scratch.
-        OamBuffer zeroOam = SpriteFrameBuffer.DrawnOam(frame => frame.AddSamusSpritemap((ushort)zeroIndex,
-            new Position16<ScreenPixels>(127, 131), SpriteFrameTestArtwork.Spritemaps(sprites), new SpriteSource(SpriteSourceKind.Samus)));
-        AssertEqual(0, zeroOam.LastFinalizedSpriteCount, "zero Samus pointer draws nothing");
-        for (int i = 0; i < stock.LandingYOffsets.Length; i++)
-            AssertEqual(bus.ReadCartridgeByte(SamusRenderingRomData.Body.LandingVerticalOffsets + i),
-                stock.LandingYOffsets[i], $"Samus landing visual byte {i}");
-        for (int i = 0; i < stock.PostureYOffsets.Length; i++)
-            AssertEqual(unchecked((sbyte)bus.ReadCartridgeByte(
-                SamusRenderingRomData.Body.PostureTransitionVerticalOffsets + i)),
-                stock.PostureYOffsets[i], $"Samus posture visual byte {i}");
-        for (int i = 0; i < stock.DrainedYOffsets.Length; i++)
-            AssertEqual(unchecked((sbyte)bus.ReadCartridgeByte(
-                SamusRenderingRomData.Body.DrainedVerticalOffsets + i)),
-                stock.DrainedYOffsets[i], $"Samus drained visual byte {i}");
+        // $92:808D entries $18F and $186: the diving splash's and bubbles' first compositions; their later frames follow.
+        AtmosphereEntries(SamusAtmosphereSheetDefinitions.DivingSplash, 399);
+        AtmosphereEntries(SamusAtmosphereSheetDefinitions.Bubbles, 390);
 
         // The installed selector and both VRAM halves must take the production path
         // without even reading one cartridge byte. This covers every authored pose's
         // initial frame, including all flashback/normal-gameplay pose identities.
-        var guardedBus = NewFrontendCartridgeReadGuard(bus);
         // These two production owners call the same indexed bank-$92 OAM routine as
         // Samus's body, but do not call Samus.Draw. Exercise both rather than inferring
         // their binding from the generic catalog's all-index byte-parity test.
+        static SamusParticles OneParticle(int type, int step)
+        {
+            var particles = new SamusParticles();
+            particles.Add(SamusParticle.AtStep(SamusAtmosphericEffectWordCodec.KindNumbered(type)
+                ?? throw new InvalidDataException($"Effect number {type} names no particle."), step,
+                SamusParticleStart.Shown(2), new(128, 128), Offset16<RoomPixels>.Zero));
+            return particles;
+        }
         foreach (byte type in new byte[] { 3, 5 })
         {
-            var nativeEffects = new SamusAtmosphericEffectsState();
-            var installedEffects = new SamusAtmosphericEffectsState();
-            nativeEffects.SetSlot(0, type, 0, 2, new(128, 128));
-            installedEffects.SetSlot(0, type, 0, 2, new(128, 128));
+            SamusParticles nativeEffects = OneParticle(type, 0);
+            SamusParticles installedEffects = OneParticle(type, 0);
             OamBuffer nativeEffectOam = SpriteFrameBuffer.DrawnOam(frame => nativeEffects.UpdateAndDraw(frame, new(0, 0), 128,
-                stock.Spritemaps, standardObjects: SpriteFrameTestArtwork.StandardObjects));
+                SamusBodySheetFixtures.ForAtmosphere(stock.Spritemaps)));
             OamBuffer installedEffectOam = SpriteFrameBuffer.DrawnOam(frame => installedEffects.UpdateAndDraw(frame, new(0, 0), 128,
-                stock.Spritemaps, standardObjects: SpriteFrameTestArtwork.StandardObjects));
+                SamusBodySheetFixtures.ForAtmosphere(stock.Spritemaps)));
             AssertTrue(nativeEffectOam.LastFinalizedSpriteCount > 0 &&
                 nativeEffectOam.ImageEquals(installedEffectOam),
                 $"atmospheric type {type} uses installed Samus OAM art with native parity");
         }
         foreach (byte type in new byte[] { 1, 4, 6, 7 })
-        for (byte frame = 0; frame < SamusMovementRomData.Environment.DirectAtmosphericFrameCount; frame++)
+        for (byte frame = 0; frame < SamusAtmosphericArtworkDefinitions.DirectAtmosphericFrameCount; frame++)
         {
             ushort pointer = type == 1
-                ? SamusMovementRomData.Environment.TypeOneAtmosphericAttributes
-                : SamusMovementRomData.Environment.SharedAtmosphericAttributes;
-            int source = SamusMovementRomData.Banks.Movement | (pointer + frame * sizeof(ushort));
-            ushort expectedAttributes = CartridgeImportSource.Require(bus).ReadCartridgeWord(source);
-            AssertTrue(stock.Atmosphere.TryResolve(type, frame, out ushort installedAttributes),
+                ? SamusSourceDefinitions.TypeOneAtmosphericAttributes
+                : SamusSourceDefinitions.SharedAtmosphericAttributes;
+            int source = SamusSourceDefinitions.MovementBank.Value | (pointer + frame * sizeof(ushort));
+            // The cartridge's attribute word is decoded by the import codec into the single piece it describes.
+            SpritePart expectedAttributes = new SnesObjAttributeWord(bus.ReadCartridgeWord(source)).ToSinglePart();
+            AssertTrue(SamusAtmosphericTypeCodec.TryDecode(type, out SamusAtmosphericPictures pictures), $"atmospheric type {type} draws single-piece pictures");
+            AssertTrue(stock.Atmosphere.TryResolve(pictures, frame, out SpritePart installedAttributes),
                 $"atmospheric type {type} frame {frame} has installed artwork");
             AssertEqual(expectedAttributes, installedAttributes,
-                $"atmospheric type {type} frame {frame} imported exact native attributes");
-            var nativeEffects = new SamusAtmosphericEffectsState();
-            var installedEffects = new SamusAtmosphericEffectsState();
-            nativeEffects.SetSlot(0, type, frame, 2, new(128, 128));
-            installedEffects.SetSlot(0, type, frame, 2, new(128, 128));
+                $"atmospheric type {type} frame {frame} imported the native character, palette row, priority and flips");
+            SamusParticles nativeEffects = OneParticle(type, frame);
+            SamusParticles installedEffects = OneParticle(type, frame);
             OamBuffer nativeEffectOam = SpriteFrameBuffer.DrawnOam(frame => nativeEffects.UpdateAndDraw(frame, new(0, 0), 128,
-                directArtwork: stock.Atmosphere, standardObjects: SpriteFrameTestArtwork.StandardObjects));
+                SamusBodySheetFixtures.ForAtmosphere(atmosphere: stock.Atmosphere)));
             OamBuffer installedEffectOam = SpriteFrameBuffer.DrawnOam(frame => installedEffects.UpdateAndDraw(frame,
-                Position16<RoomPixels>.Zero, 128, stock.Spritemaps, stock.Atmosphere, SpriteFrameTestArtwork.StandardObjects));
+                Position16<RoomPixels>.Zero, 128, SamusBodySheetFixtures.ForAtmosphere(stock.Spritemaps, stock.Atmosphere)));
             AssertTrue(nativeEffectOam.LastFinalizedSpriteCount > 0 &&
                 nativeEffectOam.ImageEquals(installedEffectOam) &&
-                nativeEffects.Slots[0].FrameAndType == installedEffects.Slots[0].FrameAndType &&
-                nativeEffects.Slots[0].AnimationTimer.RawValue == installedEffects.Slots[0].AnimationTimer.RawValue,
+                nativeEffects.All[0].Kind == installedEffects.All[0].Kind &&
+                nativeEffects.All[0].AnimationStep == installedEffects.All[0].AnimationStep &&
+                nativeEffects.All[0].StepUpdatesLeft == installedEffects.All[0].StepUpdatesLeft,
                 $"direct atmospheric type {type} frame {frame} installed/native OAM and timing parity");
         }
-        AssertTrue(!stock.Atmosphere.TryResolve(2, 0, out _),
+        AssertTrue(!SamusAtmosphericTypeCodec.TryDecode(2, out _),
             "atmospheric type two retains its retail pointer-zero address-space path");
-        var deathSamus = new SamusState
+        var deathSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
         {
             Pose = SamusPoseId.FacingRightNormalPose, Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128)),
         };
-        deathSamus.DeathSequence.Begin(deathSamus, layer1: new(0, 0));
-        var deathCgram = new SnesCgram();
+        deathSamus.DeathSequence.Begin(deathSamus, cameraPosition: new(0, 0));
+        var deathCgram = new SamusColours();
         for (int frame = 0; deathSamus.DeathSequence.Phase != SamusDeathSequencePhase.SuitExplosion;
             frame++)
         {
             AssertTrue(frame < 200, "retail Samus death reaches the explosion draw phase");
-            deathSamus.DeathSequence.Step(deathSamus, deathCgram, stock.DeathPalettes);
+            deathSamus.DeathSequence.Step(deathSamus, deathCgram, stock.Gameplay.DeathSteps);
         }
         OamBuffer nativeDeathOam = SpriteFrameBuffer.DrawnOam(frame =>
-            deathSamus.DeathSequence.DrawExplosion(frame, stock.Spritemaps, stock.DeathTiles));
+            deathSamus.DeathSequence.DrawExplosion(frame, SamusBodySheetFixtures.For(stock)));
         OamBuffer installedDeathOam = SpriteFrameBuffer.DrawnOam(frame =>
-            deathSamus.DeathSequence.DrawExplosion(frame, stock.Spritemaps, stock.DeathTiles));
+            deathSamus.DeathSequence.DrawExplosion(frame, SamusBodySheetFixtures.For(stock)));
         AssertTrue(nativeDeathOam.LastFinalizedSpriteCount > 0 &&
             nativeDeathOam.ImageEquals(installedDeathOam),
             "death explosion uses installed Samus OAM art with native parity");
-        foreach (SamusDeathTileSegment segment in SamusSpecialSequenceRomData.Death.TileSegments)
+        // $9B:8000: the explosion's characters, in the order its spritemaps name them.
+        ReadOnlySpan<byte> deathCharacters = stockDeathTiles.Explosion.Characters;
+        for (int offset = 0; offset < deathCharacters.Length; offset++)
+            AssertEqual(bus.ReadCartridgeByte(0x9b8000 + offset), deathCharacters[offset],
+                $"death explosion character byte {offset:X4} is the native character byte");
+        for (int suit = 0; suit < InstalledSamusDeathPalettes.SuitCount; suit++)
+        for (int palette = 0; palette < SamusShadeDefinitions.Death.ExplosionShadeCount; palette++)
         {
-            AssertTrue(stock.DeathTiles.TryResolve(segment.SourceAddress,
-                SamusSpecialSequenceRomData.Death.TileSegmentByteCount,
-                out ReadOnlyMemory<byte> installedSegment),
-                $"death tile segment ${segment.SourceAddress:X6} is installed");
-            for (int offset = 0; offset < installedSegment.Length; offset++)
-                AssertEqual(bus.ReadCartridgeByte(segment.SourceAddress + offset), installedSegment.Span[offset],
-                    $"death tile segment ${segment.SourceAddress:X6} byte {offset:X3}");
-            var installedQueue = new VramWriteQueue();
-            installedQueue.Enqueue(SamusSpecialSequenceRomData.Death.TileSegmentByteCount,
-                segment.SourceAddress, segment.Destination);
-            var nativeDeathVram = new SnesVram();
-            var installedDeathVram = new SnesVram();
-            nativeDeathVram.ExecuteQueuedAssetWrite(
-                Enumerable.Range(0, SamusSpecialSequenceRomData.Death.TileSegmentByteCount)
-                    .Select(offset => bus.ReadCartridgeByte(segment.SourceAddress + offset)).ToArray(),
-                segment.Destination.Encoded);
-            installedQueue.DrainTo(installedDeathVram, new DeathTileAssetProvider(stock.DeathTiles), null, BgArtworkFixtures.For(installedDeathVram));
-            AssertTrue(nativeDeathVram.ImageEquals(installedDeathVram),
-                $"death tile segment ${segment.SourceAddress:X6} NMI transfer parity");
-            int firstCharacter = (segment.Destination.Encoded - GameplayVramLayout.ObjectCharacters.Offset) /
-                (SpriteArtwork.CharacterByteCount / sizeof(ushort));
-            AssertTrue(stock.DeathTiles.Explosion.Characters.Slice(firstCharacter * SpriteArtwork.CharacterByteCount,
-                    SamusSpecialSequenceRomData.Death.TileSegmentByteCount).SequenceEqual(installedSegment.Span),
-                $"death tile segment ${segment.SourceAddress:X6} sits at its native characters in the explosion artwork");
-        }
-        for (int suit = 0; suit < SamusDeathPaletteArtworkCatalog.SuitCount; suit++)
-        for (int palette = 0; palette < SamusPaletteRomData.Death.PaletteCount; palette++)
-        {
-            int pointerAt = SamusPaletteRomData.Death.SuitPointers +
-                (suit * SamusPaletteRomData.Death.PaletteCount + palette) * sizeof(ushort);
-            ushort suitPointer = CartridgeImportSource.Require(bus).ReadCartridgeWord(pointerAt);
-            int suitlessAt = SamusPaletteRomData.Death.SuitlessPointers + palette * sizeof(ushort);
-            ushort suitlessPointer = CartridgeImportSource.Require(bus).ReadCartridgeWord(suitlessAt);
-            for (int color = 0; color < SamusDeathPaletteArtworkCatalog.ColorCount; color++)
+            int pointerAt = SamusSourceDefinitions.SuitPointers.Value +
+                (suit * SamusShadeDefinitions.Death.ExplosionShadeCount + palette) * sizeof(ushort);
+            ushort suitPointer = bus.ReadCartridgeWord(pointerAt);
+            int suitlessAt = SamusSourceDefinitions.SuitlessPointers.Value + palette * sizeof(ushort);
+            ushort suitlessPointer = bus.ReadCartridgeWord(suitlessAt);
+            for (int color = 0; color < InstalledSamusDeathPalettes.ColorCount; color++)
             {
-                int suitedAt = SamusPaletteRomData.Banks.Palette | suitPointer + color * 2;
-                int suitlessColorAt = SamusPaletteRomData.Banks.Palette | suitlessPointer + color * 2;
-                AssertEqual(CartridgeImportSource.Require(bus).ReadCartridgeWord(suitedAt),
-                    stock.DeathPalettes.SuitedColor(suit, palette, color),
+                int suitedAt = SamusSourceDefinitions.PaletteBank.Value | suitPointer + color * 2;
+                int suitlessColorAt = SamusSourceDefinitions.PaletteBank.Value | suitlessPointer + color * 2;
+                AssertEqual(bus.ReadCartridgeWord(suitedAt),
+                    stockDeathPalettes.SuitedColor(SuperMetroid.AssetExtraction.Samus.SamusSuitListLayout.Order[suit], palette, color),
                     $"death suit {suit} palette {palette} color {color}");
-                AssertEqual(CartridgeImportSource.Require(bus).ReadCartridgeWord(suitlessColorAt),
-                    stock.DeathPalettes.SuitlessColor(palette, color),
+                AssertEqual(bus.ReadCartridgeWord(suitlessColorAt),
+                    stockDeathPalettes.SuitlessColor(palette, color),
                     $"death suitless palette {palette} color {color}");
             }
         }
-        for (int shade = 0; shade < SamusPaletteRomData.Death.WhiteoutShadeCount; shade++)
+        for (int shade = 0; shade < SamusShadeDefinitions.Death.WhiteoutShadeCount; shade++)
         {
-            int at = SamusPaletteRomData.Death.WhiteoutShades + shade * sizeof(ushort);
-            AssertEqual(CartridgeImportSource.Require(bus).ReadCartridgeWord(at),
-                stock.DeathPalettes.WhiteoutColor(shade), $"death whiteout shade {shade}");
+            int at = SamusSourceDefinitions.DeathWhiteoutShades.Value + shade * sizeof(ushort);
+            AssertEqual(bus.ReadCartridgeWord(at),
+                stockDeathPalettes.WhiteoutColor(shade), $"death whiteout shade {shade}");
         }
-        for (int frame = 0; frame < SamusDeathExplosionTimingDefinitions.RecordCount; frame++)
-            AssertEqual(bus.ReadCartridgeByte(SamusPaletteRomData.Death.ExplosionTimingAndPaletteIndices +
-                frame * 2 + 1), stock.DeathPalettes.ExplosionPaletteIndex(frame),
+        for (int frame = 0; frame < SuperMetroid.Core.Samus.Death.SamusDeathExplosionTimingDefinitionsConstants.RecordCount; frame++)
+            AssertEqual(bus.ReadCartridgeByte(SamusSourceDefinitions.DeathExplosionTimingAndPaletteIndices.Value +
+                frame * 2 + 1), stockDeathPalettes.ExplosionPaletteIndex(frame),
                 $"death explosion frame {frame} visual palette selector");
-        for (int suit = 0; suit < SamusDeathPaletteArtworkCatalog.SuitCount; suit++)
+        for (int suit = 0; suit < InstalledSamusDeathPalettes.SuitCount; suit++)
         {
             ushort equipment = suit switch
             {
-                1 => SamusEquipmentFlags.VariaSuit.ToNativeWord(),
-                2 => SamusEquipmentFlags.GravitySuit.ToNativeWord(),
+                1 => SamusEquipmentFlags.VariaSuit.ToEquipmentWord(),
+                2 => SamusEquipmentFlags.GravitySuit.ToEquipmentWord(),
                 _ => 0,
             };
-            var nativeSamus = new SamusState
+            var nativeSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
             {
-                Pose = SamusPoseId.FacingRightNormalPose, Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128)), EquippedItems = (SamusEquipmentFlags)equipment,
+                Pose = SamusPoseId.FacingRightNormalPose, Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128)), EquippedItems = SamusEquipmentWordCodec.FromEquipmentWord(equipment),
             };
-            var installedSamus = new SamusState
+            var installedSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
             {
-                Pose = SamusPoseId.FacingRightNormalPose, Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128)), EquippedItems = (SamusEquipmentFlags)equipment,
+                Pose = SamusPoseId.FacingRightNormalPose, Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128)), EquippedItems = SamusEquipmentWordCodec.FromEquipmentWord(equipment),
             };
             nativeSamus.DeathSequence.Begin(nativeSamus, Position16<RoomPixels>.Zero);
             installedSamus.DeathSequence.Begin(installedSamus, Position16<RoomPixels>.Zero);
-            var nativeColors = new SnesCgram();
-            var installedColors = new SnesCgram();
+            var nativeColors = new SamusColours();
+            var installedColors = new SamusColours();
             // Preflash still animates Samus's death pose. Begin comparison when
             // palette ownership passes to the independent bank-$9B sequence.
             for (int frame = 0; frame < 16; frame++)
             {
-                nativeSamus.DeathSequence.Step(nativeSamus, nativeColors, stock.DeathPalettes);
-                installedSamus.DeathSequence.Step(installedSamus, installedColors, stock.DeathPalettes);
+                nativeSamus.DeathSequence.Step(nativeSamus, nativeColors, stock.Gameplay.DeathSteps);
+                installedSamus.DeathSequence.Step(installedSamus, installedColors, stock.Gameplay.DeathSteps);
             }
+            int pairFrames = 0;
             for (int frame = 0; frame < 240; frame++)
             {
                 SamusDeathSequenceStepResult nativeStep = nativeSamus.DeathSequence.Step(
-                    nativeSamus, nativeColors, stock.DeathPalettes);
+                    nativeSamus, nativeColors, stock.Gameplay.DeathSteps);
                 SamusDeathSequenceStepResult installedStep = installedSamus.DeathSequence.Step(
-                    installedSamus, installedColors, stock.DeathPalettes);
-                AssertTrue(new CgramPalettes(nativeColors).ImageEquals(new CgramPalettes(installedColors)) &&
-                    nativeStep.PhaseAfterStep == installedStep.PhaseAfterStep &&
-                    nativeSamus.DeathSequence.AnimationTimer.RawValue ==
-                        installedSamus.DeathSequence.AnimationTimer.RawValue &&
-                    nativeSamus.DeathSequence.AnimationCounter ==
-                        installedSamus.DeathSequence.AnimationCounter,
+                    installedSamus, installedColors, stock.Gameplay.DeathSteps);
+                // Samus's death colours are her shades and the whiteout a colour the display shows (#1512): each frame
+                // her shown suit and suitless colours are one of the cartridge's death palette pairs for her suit, and the
+                // whiteout one of the cartridge's whiteout shades.
+                RgbColor[] shownSuit = installedColors.ShownSuit(InstalledFixtures.SamusShadeSources);
+                RgbColor[] shownSuitless = installedColors.ShownSuitless(InstalledFixtures.SamusShadeSources);
+                ushort[] suitWords = [.. shownSuit.Select(colour => colour.ToWord())];
+                ushort[] suitlessWords = [.. shownSuitless.Select(colour => colour.ToWord())];
+                int[] suitMatches = [.. Enumerable.Range(0, SamusShadeDefinitions.Death.ExplosionShadeCount).Where(palette => CartridgeDeathColours(bus,
+                    SamusSourceDefinitions.SuitPointers.Value + (suit * SamusShadeDefinitions.Death.ExplosionShadeCount + palette) * sizeof(ushort)).SequenceEqual(suitWords))];
+                int[] suitlessMatches = [.. Enumerable.Range(0, SamusShadeDefinitions.Death.ExplosionShadeCount).Where(palette => CartridgeDeathColours(bus,
+                    SamusSourceDefinitions.SuitlessPointers.Value + palette * sizeof(ushort)).SequenceEqual(suitlessWords))];
+                // Until the sequence writes its first pair, her colours are the ones she had, as the cartridge's CGRAM is.
+                bool pairWritten = installedColors.Shading.Shades.Any(shade => shade.Effect == SamusShades.DeathSuitless(SuperMetroid.Core.Samus.Death.SamusDeathShade.First).Effect);
+                if (pairWritten)
+                    pairFrames++;
+                bool pair = !pairWritten || suitMatches.Intersect(suitlessMatches).Any();
+                AssertTrue(pair, pair ? "death colours are a cartridge pair"
+                    : $"death suit {suit} frame {frame} shows one of the cartridge's death palette pairs (suit {Hex(suitWords)}; suitless "
+                      + $"{Hex(suitlessWords)}; suit matches {string.Join(',', suitMatches)}; suitless matches {string.Join(',', suitlessMatches)})");
+                AssertTrue(installedSamus.DeathSequence.Whiteout is not { } whiteout ||
+                    Enumerable.Range(0, SamusShadeDefinitions.Death.WhiteoutShadeCount).Any(shade =>
+                        bus.ReadCartridgeWord(SamusSourceDefinitions.DeathWhiteoutShades.Value + shade * sizeof(ushort))
+                            == whiteout.ToWord()),
+                    $"death suit {suit} frame {frame} whiteout is one of the cartridge's whiteout shades");
+                AssertTrue(nativeSamus.DeathSequence.Whiteout == installedSamus.DeathSequence.Whiteout &&
+                    nativeSamus.DeathSequence.Phase == installedSamus.DeathSequence.Phase &&
+                    nativeSamus.DeathSequence.Flash.UpdatesLeft == installedSamus.DeathSequence.Flash.UpdatesLeft &&
+                    nativeSamus.DeathSequence.Flash.Shown == installedSamus.DeathSequence.Flash.Shown &&
+                    nativeSamus.DeathSequence.Flashing.Age == installedSamus.DeathSequence.Flashing.Age &&
+                    nativeSamus.DeathSequence.Explosion?.UpdatesLeft == installedSamus.DeathSequence.Explosion?.UpdatesLeft &&
+                    nativeSamus.DeathSequence.ExplosionFrame == installedSamus.DeathSequence.ExplosionFrame &&
+                    nativeColors.Beams == installedColors.Beams,
                     $"death suit {suit} frame {frame} native/installed colors and timing");
                 if (nativeStep.Completed)
                     break;
                 AssertTrue(frame < 239, $"death suit {suit} terminates within 240 frames");
             }
+            AssertTrue(pairFrames > 0, $"death suit {suit} shows the cartridge's death palette pairs");
         }
-        for (int pose = 0; pose < SamusBodyArtworkCatalog.PoseCount; pose++)
-        {
-            var nativeTransfer = new SamusTileTransferState();
-            var installedTransfer = new SamusTileTransferState();
-            nativeTransfer.BindArtwork(stock);
-            installedTransfer.BindArtwork(stock);
-            nativeTransfer.SelectForPoseFrame((SamusPoseId)pose, 0);
-            installedTransfer.SelectForPoseFrame((SamusPoseId)pose, 0);
-            AssertEqual(nativeTransfer.TopDefinitionAddress, installedTransfer.TopDefinitionAddress,
-                $"Samus pose {pose:X2} upper transfer pointer");
-            AssertEqual(nativeTransfer.BottomDefinitionAddress, installedTransfer.BottomDefinitionAddress,
-                $"Samus pose {pose:X2} lower transfer pointer");
-            var nativeVram = new SnesVram();
-            var installedVram = new SnesVram();
-            nativeTransfer.TransferToVram(nativeVram);
-            installedTransfer.TransferToVram(installedVram);
-            AssertTrue(nativeVram.ImageEquals(installedVram),
-                $"Samus pose {pose:X2} complete split VRAM transfer parity");
-        }
+        Console.WriteLine($"Samus body art: {decodedFrames} decoded pose frames and {drawnHalves} distinct compositions, the explosion and atmosphere compositions and special draw offsets match retail.");
+    }
 
-        // An override changes pixels and selector data without changing animation timing.
-        Directory.CreateDirectory(installation.SamusBodyOverrideDirectory);
-        string stockPng = Path.Combine(installation.SamusBodyDirectory, "top-00.png");
-        string overridePng = Path.Combine(installation.SamusBodyOverrideDirectory, "top-00.png");
-        byte[] original = File.ReadAllBytes(stockPng);
-        IndexedPngImage image = IndexedPng.Read(new MemoryStream(original, false), new(64, checked((ushort)(stock.TopSet(0).Count * 16))));
-        byte[] pixels = (byte[])image.Pixels.Clone();
-        pixels[0] = (byte)((pixels[0] + 1) & 15);
-        using (var output = File.Create(overridePng))
-            IndexedPng.Write(output, new(image.Size.X, image.Size.Y), pixels, image.Palette);
-        string selectedManifest = Path.Combine(installation.SamusBodyOverrideDirectory,
-            SamusBodyArtworkFiles.ManifestFileName);
-        JsonNode document = RequiredJson.Parse(File.ReadAllText(Path.Combine(
-            installation.SamusBodyDirectory, SamusBodyArtworkFiles.ManifestFileName)));
-        byte originalPosition = (byte)document.Required("frames").Required(0).Required("topPosition").GetValue<int>();
-        document.Required("frames").Required(0)["topPosition"] = originalPosition == 0 ? 1 : 0;
-        sbyte originalYOffset = (sbyte)document.Required("graphicsYOffsets").Required(1).GetValue<int>();
-        document.Required("graphicsYOffsets")[1] = originalYOffset + 1;
-        ushort poseOnePointer = stock.Spritemaps.Pointers[stock.Spritemaps.TopBase(SamusPoseId.FacingRightNormalPose)];
-        JsonNode poseOneRecord = document.Required("spritemaps").AsArray().RequiredElements().First(entry =>
-            entry.Required("pointer").GetValue<int>() == poseOnePointer);
-        int originalPartX = poseOneRecord.Required("parts").Required(0).Required("x").GetValue<int>();
-        poseOneRecord.Required("parts").Required(0)["x"] = originalPartX + 1;
-        foreach (ushort ownerPointer in new ushort[]
+    /// <summary>
+    /// Requires <paramref name="transfer"/> to be the body definition at bank-$92 <paramref name="record"/>: its two transfer
+    /// sizes and characters.
+    /// </summary>
+    private static void AssertTransfer(ISnesAddressSpace bus, int record, SamusBodyTileTransfer transfer, string what)
+    {
+        IImportCartridgeSource cartridge = bus;
+        int definitionAddress = 0x920000 | record;
+        int source = cartridge.ReadCartridgeLong(definitionAddress);
+        AssertEqual(cartridge.ReadCartridgeWord(definitionAddress + 3), (ushort)transfer.FirstSize, $"{what} first size");
+        AssertEqual(cartridge.ReadCartridgeWord(definitionAddress + 5), (ushort)transfer.SecondSize, $"{what} second size");
+        ReadOnlySpan<byte> planar = transfer.Planar.Span;
+        for (int i = 0; i < planar.Length; i++)
+            AssertEqual(bus.ReadCartridgeByte(source + i), planar[i], $"{what} tile byte {i:X3}");
+    }
+
+    /// <summary>
+    /// Requires <paramref name="record"/> to be the composition the cartridge's spritemap at bank-$92
+    /// <paramref name="pointer"/> describes, or none for a zero pointer, which draws nothing (owner decision on #1318).
+    /// </summary>
+    private static void AssertComposition(ISnesAddressSpace bus, ushort pointer, SamusSpritemapDefinition? record, string what)
+    {
+        if (pointer == 0)
         {
-            stock.Spritemaps.Pointers[0x018F],
-            stock.Spritemaps.Pointers[(deathSamus.DeathSequence.ExplosionSpritemapIndex ?? throw new InvalidOperationException("Verification requires deathSamus.DeathSequence.ExplosionSpritemapIndex."))],
-        })
-        {
-            JsonNode ownerRecord = document.Required("spritemaps").AsArray().RequiredElements().First(entry =>
-                entry.Required("pointer").GetValue<int>() == ownerPointer);
-            ownerRecord.Required("parts").Required(0)["x"] =
-                ownerRecord.Required("parts").Required(0).Required("x").GetValue<int>() + 1;
+            AssertTrue(record is null, $"{what} shows no composition for a zero pointer");
+            return;
         }
-        byte originalLandingYOffset = (byte)document.Required("landingYOffsets").Required(0).GetValue<int>();
-        document.Required("landingYOffsets")[0] = originalLandingYOffset + 1;
-        File.WriteAllText(selectedManifest, document.ToJsonString());
-        string atmosphereOverride = Path.Combine(installation.SamusBodyOverrideDirectory,
-            SamusAtmosphericArtworkFiles.ArtworkFileName);
-        JsonNode atmosphereDocument = RequiredJson.Parse(File.ReadAllText(Path.Combine(
-            installation.SamusBodyDirectory, SamusAtmosphericArtworkFiles.ArtworkFileName)));
-        int originalAttribute = atmosphereDocument.Required("typeOne").Required(0).GetValue<int>();
-        atmosphereDocument.Required("typeOne")[0] = originalAttribute + 1;
-        File.WriteAllText(atmosphereOverride, atmosphereDocument.ToJsonString());
-        string deathOverride = Path.Combine(installation.SamusBodyOverrideDirectory,
-            SamusDeathPaletteArtworkFiles.ArtworkFileName);
-        JsonNode deathDocument = RequiredJson.Parse(File.ReadAllText(Path.Combine(
-            installation.SamusBodyDirectory, SamusDeathPaletteArtworkFiles.ArtworkFileName)));
-        int originalDeathColor = deathDocument.Required("suited").Required(0).Required(0).Required(0).GetValue<int>();
-        deathDocument.Required("suited").Required(0).Required(0)[0] = originalDeathColor + 1;
-        File.WriteAllText(deathOverride, deathDocument.ToJsonString());
-        string deathTileOverride = Path.Combine(installation.SamusBodyOverrideDirectory,
-            SamusDeathTileAtlasFormat.ArtworkFileName);
-        IndexedPngImage deathTileImage = IndexedPng.Read(new MemoryStream(File.ReadAllBytes(
-            Path.Combine(installation.SamusBodyDirectory,
-                SamusDeathTileAtlasFormat.ArtworkFileName)), writable: false),
-            new(SamusDeathTileAtlasFormat.Width, SamusDeathTileAtlasFormat.Height));
-        byte[] editedDeathPixels = (byte[])deathTileImage.Pixels.Clone();
-        editedDeathPixels[0] = (byte)((editedDeathPixels[0] + 1) & 15);
-        using (var output = File.Create(deathTileOverride))
-            IndexedPng.Write(output, new(deathTileImage.Size.X, deathTileImage.Size.Y),
-                editedDeathPixels, deathTileImage.Palette);
-        string armJsonOverride = Path.Combine(installation.SamusBodyOverrideDirectory,
-            SamusArmCannonArtworkFormat.JsonFileName);
-        JsonNode armDocument = RequiredJson.Parse(File.ReadAllText(Path.Combine(
-            installation.SamusBodyDirectory, SamusArmCannonArtworkFormat.JsonFileName)));
-        ushort armPosePointer = stock.ArmCannon.PoseDrawingData((int)SamusPoseId.FacingRightNormalPose);
-        byte armSelector = stock.ArmCannon.ReadDrawingByte(armPosePointer);
-        ushort armXAddress = unchecked((ushort)(armPosePointer +
-            ((armSelector & 0x80) != 0 ? 4 : 2)));
-        int armXIndex = armXAddress - SamusArmCannonArtworkFormat.DrawingDataStart;
-        int stockArmX = armDocument.Required("drawingData").Required(armXIndex).GetValue<int>();
-        armDocument.Required("drawingData")[armXIndex] = unchecked((byte)(stockArmX + 1));
-        File.WriteAllText(armJsonOverride, armDocument.ToJsonString());
-        string armPngOverride = Path.Combine(installation.SamusBodyOverrideDirectory,
-            SamusArmCannonArtworkFormat.TileFileName);
-        IndexedPngImage armImage = IndexedPng.Read(new MemoryStream(File.ReadAllBytes(
-            Path.Combine(installation.SamusBodyDirectory,
-                SamusArmCannonArtworkFormat.TileFileName)), writable: false),
-            new(checked((ushort)(SamusArmCannonArtworkFormat.TileSourcePointers.Length * 8)), 8));
-        ushort selectedArmTileSource = stock.ArmCannon.TileSource(armSelector & 0x7f, 3);
-        int selectedArmTileIndex = SamusArmCannonArtworkFormat.TileSourcePointers.IndexOf(selectedArmTileSource);
-        AssertTrue(selectedArmTileIndex >= 0,
-            "standing Samus's fully open cover selects an extracted tile");
-        byte[] armPixels = (byte[])armImage.Pixels.Clone();
-        int selectedArmPixel = selectedArmTileIndex * 8;
-        armPixels[selectedArmPixel] = (byte)((armPixels[selectedArmPixel] + 1) & 15);
-        using (var output = File.Create(armPngOverride))
-            IndexedPng.Write(output, new(armImage.Size.X, armImage.Size.Y), armPixels,
-                armImage.Palette);
-        SamusBodyArtworkCatalog replacement = installation.LoadSamusBodyArt();
-        AssertTrue(stock.ArmCannon.ReadDrawingByte(armXAddress) !=
-                replacement.ArmCannon.ReadDrawingByte(armXAddress),
-            "edited arm-cannon JSON changes a pose OAM X offset");
-        ReadOnlyMemory<byte> editedArmTile = default;
-        AssertTrue(stock.ArmCannon.TryResolveTile(
-                SamusRenderingRomData.Banks.CharacterData |
-                    selectedArmTileSource, 32,
-                out var stockArmTile) &&
-            replacement.ArmCannon.TryResolveTile(
-                SamusRenderingRomData.Banks.CharacterData |
-                    selectedArmTileSource, 32,
-                out editedArmTile) &&
-            !stockArmTile.Span.SequenceEqual(editedArmTile.Span),
-            "edited arm-cannon indexed PNG changes the production DMA character");
-        var originalArmSamus = new SamusState
+        if (record is null)
+            throw new InvalidOperationException($"{what} shows no composition, but the cartridge's pointer is ${pointer:X4}.");
+        IImportCartridgeSource cartridge = bus;
+        int address = 0x920000 | pointer;
+        AssertEqual(cartridge.ReadCartridgeWord(address), (ushort)record.Parts.Length, $"{what} part count");
+        for (int part = 0; part < record.Parts.Length; part++)
         {
-            Pose = SamusPoseId.FacingRightNormalPose,
-            Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128)), SelectedHudItem = HudItem.Missile,
-        };
-        var editedArmSamus = new SamusState
-        {
-            Pose = originalArmSamus.Pose, Position = FixedPosition<RoomPixels>.FromWhole(originalArmSamus.Position.Whole), SelectedHudItem = originalArmSamus.SelectedHudItem,
-        };
-        originalArmSamus.Presentation.TileTransfers.BindArtwork(stock);
-        editedArmSamus.Presentation.TileTransfers.BindArtwork(replacement);
-        originalArmSamus.ArmCannon.Artwork = stock.ArmCannon;
-        editedArmSamus.ArmCannon.Artwork = replacement.ArmCannon;
-        for (int frame = 0; frame < 4; frame++)
-        {
-            originalArmSamus.ArmCannon.Update(originalArmSamus);
-            editedArmSamus.ArmCannon.Update(editedArmSamus);
+            int at = address + 2 + part * 5;
+            // The decoded piece holds what the cartridge's five-byte record describes: the import codec decodes the record,
+            // and its offset, size, character, palette row, priority and mirroring are compared.
+            SpritePart expectedPart = new SpritemapPart(new SnesSpritemapXWord(cartridge.ReadCartridgeWord(at)),
+                new SnesSpritemapYByte(bus.ReadCartridgeByte(at + 2)), new SnesObjAttributeWord(cartridge.ReadCartridgeWord(at + 3))).ToPart();
+            AssertEqual(expectedPart, record.Parts[part], $"{what} part {part} offset, size, character, palette, priority and flips");
         }
-        var originalArmFrame = new SpriteFrameBuffer();
-        var editedArmFrame = new SpriteFrameBuffer();
-        originalArmFrame.BeginFrame();
-        editedArmFrame.BeginFrame();
-        originalArmSamus.ArmCannon.Draw(
-            originalArmFrame, originalArmSamus, Position16<RoomPixels>.Zero, 0);
-        editedArmSamus.ArmCannon.Draw(
-            editedArmFrame, editedArmSamus, Position16<RoomPixels>.Zero, 0);
-        OamBuffer originalArmOam = originalArmFrame.FinalizeAsOam();
-        OamBuffer editedArmOam = editedArmFrame.FinalizeAsOam();
-        AssertTrue(originalArmOam.LastFinalizedSpriteCount == 1 && editedArmOam.LastFinalizedSpriteCount == 1,
-            "stock and edited covers both emit a visible OBJ");
-        int originalSignedX = unchecked((sbyte)stockArmX);
-        int editedSignedX = unchecked((sbyte)(unchecked((byte)(stockArmX + 1))));
-        AssertEqual(originalArmOam.GetEntry(0).Position.X + editedSignedX - originalSignedX,
-            editedArmOam.GetEntry(0).Position.X,
-            "edited arm-cannon pose offset moves the production OAM entry on screen");
-        AssertEqual(SamusArmCannonArtworkFormat.TileSourcePointers.IndexOf(unchecked(selectedArmTileSource)),
-            editedArmFrame.Draws[0].Artwork.Id.Variant,
-            "edited cannon PNG belongs to the displayed cover frame");
-        AssertEqual(originalArmFrame.Draws[0].Artwork.Id, editedArmFrame.Draws[0].Artwork.Id,
-            "cosmetic cover edits keep the displayed cover frame's identity");
-        AssertTrue(!replacement.TopSet(0)[0].Planar.Span.SequenceEqual(stock.TopSet(0)[0].Planar.Span),
-            "Samus body PNG override changes compiled tile bytes");
-        AssertTrue(replacement.Frames[0].TopPosition != stock.Frames[0].TopPosition,
-            "Samus body JSON override changes a visual frame selector");
-        ushort poseOneIndex = stock.Spritemaps.TopBase(SamusPoseId.FacingRightNormalPose);
-        OamBuffer stockSpritemapOam = SpriteFrameBuffer.DrawnOam(frame => frame.AddSamusSpritemap(poseOneIndex,
-            new Position16<ScreenPixels>(128, 128), SpriteFrameTestArtwork.Spritemaps(stock.Spritemaps), new SpriteSource(SpriteSourceKind.Samus)));
-        OamBuffer editedSpritemapOam = SpriteFrameBuffer.DrawnOam(frame => frame.AddSamusSpritemap(poseOneIndex,
-            new Position16<ScreenPixels>(128, 128), SpriteFrameTestArtwork.Spritemaps(replacement.Spritemaps), new SpriteSource(SpriteSourceKind.Samus)));
-        AssertEqual(unchecked((byte)(stockSpritemapOam.LowTable[0] + 1)),
-            editedSpritemapOam.LowTable[0],
-            "edited Samus spritemap part changes production OAM X by one pixel");
-        var stockSplash = new SamusAtmosphericEffectsState();
-        var editedSplash = new SamusAtmosphericEffectsState();
-        stockSplash.SetSlot(0, 3, 0, 2, new(128, 128));
-        editedSplash.SetSlot(0, 3, 0, 2, new(128, 128));
-        OamBuffer stockSplashOam = SpriteFrameBuffer.DrawnOam(frame => stockSplash.UpdateAndDraw(frame, new(0, 0), 128,
-            stock.Spritemaps, standardObjects: SpriteFrameTestArtwork.StandardObjects));
-        OamBuffer editedSplashOam = SpriteFrameBuffer.DrawnOam(frame => editedSplash.UpdateAndDraw(frame, new(0, 0), 128,
-            replacement.Spritemaps, standardObjects: SpriteFrameTestArtwork.StandardObjects));
-        AssertEqual(unchecked((byte)(stockSplashOam.LowTable[0] + 1)),
-            editedSplashOam.LowTable[0],
-            "edited water-entry spritemap reaches the production atmospheric owner");
-        var stockDirect = new SamusAtmosphericEffectsState();
-        var editedDirect = new SamusAtmosphericEffectsState();
-        stockDirect.SetSlot(0, 1, 0, 2, new(128, 128));
-        editedDirect.SetSlot(0, 1, 0, 2, new(128, 128));
-        OamBuffer stockDirectOam = SpriteFrameBuffer.DrawnOam(frame => stockDirect.UpdateAndDraw(frame,
-            Position16<RoomPixels>.Zero, 128, stock.Spritemaps, stock.Atmosphere, SpriteFrameTestArtwork.StandardObjects));
-        OamBuffer editedDirectOam = SpriteFrameBuffer.DrawnOam(frame => editedDirect.UpdateAndDraw(frame,
-            Position16<RoomPixels>.Zero, 128, replacement.Spritemaps, replacement.Atmosphere, SpriteFrameTestArtwork.StandardObjects));
-        AssertEqual(unchecked((byte)(stockDirectOam.LowTable[2] + 1)),
-            editedDirectOam.LowTable[2],
-            "edited atmospheric small-OBJ attribute reaches the production OAM byte");
-        var editedDeathSamus = new SamusState
-        {
-            Pose = SamusPoseId.FacingRightNormalPose, Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128)),
-        };
-        editedDeathSamus.DeathSequence.Begin(editedDeathSamus, Position16<RoomPixels>.Zero);
-        var editedDeathColors = new SnesCgram();
-        for (int frame = 0; frame < 16; frame++)
-            editedDeathSamus.DeathSequence.Step(editedDeathSamus,
-                editedDeathColors, replacement.DeathPalettes);
-        for (int frame = 0; frame < 60; frame++)
-            editedDeathSamus.DeathSequence.Step(editedDeathSamus,
-                editedDeathColors, replacement.DeathPalettes);
-        AssertEqual((ushort)(originalDeathColor + 1),
-            editedDeathColors.Colors[SamusPaletteRomData.Common.SamusObjPaletteStart],
-            "edited death suit color reaches the production CGRAM write");
-        SamusDeathTileSegment firstDeathSegment = SamusSpecialSequenceRomData.Death.TileSegments[0];
-        var stockDeathTransfer = new VramWriteQueue();
-        var editedDeathTransfer = new VramWriteQueue();
-        stockDeathTransfer.Enqueue(SamusSpecialSequenceRomData.Death.TileSegmentByteCount,
-            firstDeathSegment.SourceAddress, firstDeathSegment.Destination);
-        editedDeathTransfer.Enqueue(SamusSpecialSequenceRomData.Death.TileSegmentByteCount,
-            firstDeathSegment.SourceAddress, firstDeathSegment.Destination);
-        var stockDeathTilesVram = new SnesVram();
-        var editedDeathTilesVram = new SnesVram();
-        stockDeathTransfer.DrainTo(stockDeathTilesVram, new DeathTileAssetProvider(stock.DeathTiles), null, BgArtworkFixtures.For(stockDeathTilesVram));
-        editedDeathTransfer.DrainTo(editedDeathTilesVram, new DeathTileAssetProvider(replacement.DeathTiles), null, BgArtworkFixtures.For(editedDeathTilesVram));
-        AssertTrue(!stockDeathTilesVram.ImageEquals(editedDeathTilesVram),
-            "edited death explosion PNG reaches the queued production VRAM transfer");
-        OamBuffer stockDeathOam = SpriteFrameBuffer.DrawnOam(frame =>
-            deathSamus.DeathSequence.DrawExplosion(frame, stock.Spritemaps, stock.DeathTiles));
-        OamBuffer editedDeathOam = SpriteFrameBuffer.DrawnOam(frame =>
-            deathSamus.DeathSequence.DrawExplosion(frame, replacement.Spritemaps, replacement.DeathTiles));
-        AssertEqual(unchecked((byte)(stockDeathOam.LowTable[0] + 1)),
-            editedDeathOam.LowTable[0],
-            "edited death explosion spritemap reaches the production sequence owner");
-        var stockLandingSamus = new SamusState
-        {
-            Pose = SamusPoseId.NormalLandingRightPose, Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128)),
-        };
-        var editedLandingSamus = new SamusState
-        {
-            Pose = SamusPoseId.NormalLandingRightPose, Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128)),
-        };
-        stockLandingSamus.Presentation.TileTransfers.BindArtwork(stock);
-        editedLandingSamus.Presentation.TileTransfers.BindArtwork(replacement);
-        stockLandingSamus.Presentation.Draw(stockLandingSamus, new SpriteFrameBuffer(), layer1: new(0, 0));
-        editedLandingSamus.Presentation.Draw(editedLandingSamus, new SpriteFrameBuffer(), layer1: new(0, 0));
-        AssertEqual(unchecked((ushort)(stockLandingSamus.Presentation.SpritemapPosition.Y - 1)),
-            editedLandingSamus.Presentation.SpritemapPosition.Y,
-            "edited landing visual offset changes production OAM origin without a ROM read");
-        var editedSamus = new SamusState { Pose = SamusPoseId.FacingRightNormalPose };
-        editedSamus.Presentation.TileTransfers.BindArtwork(replacement);
-        AssertEqual((sbyte)(originalYOffset + 1),
-            SamusPoseMetadata.ReadGraphicsYOffset(editedSamus),
-            "edited Samus visual Y offset is used without a cartridge read");
-        var stockSamus = new SamusState { Pose = SamusPoseId.FacingRightNormalPose, Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128)) };
-        stockSamus.Presentation.TileTransfers.BindArtwork(stock);
-        editedSamus.Position = editedSamus.Position.WithWhole(stockSamus.Position.Whole);
-        stockSamus.Presentation.Draw(stockSamus, new SpriteFrameBuffer(), layer1: new(0, 0));
-        editedSamus.Presentation.Draw(editedSamus, new SpriteFrameBuffer(), layer1: new(0, 0));
-        AssertEqual(unchecked((ushort)(stockSamus.Presentation.SpritemapPosition.Y - 1)),
-            editedSamus.Presentation.SpritemapPosition.Y,
-            "edited pose graphics Y offset shifts the actual Samus OAM origin one pixel");
-        AssertEqual(unchecked((byte)originalYOffset),
-            SamusPoseProjectileOriginDefinitions.ReadYOffset(SamusPoseId.FacingRightNormalPose),
-            "editing Samus art never changes the compiled projectile collision correction");
-        var originalSelector = new SamusTileTransferState();
-        var editedSelector = new SamusTileTransferState();
-        originalSelector.BindArtwork(stock);
-        editedSelector.BindArtwork(replacement);
-        originalSelector.SelectForPoseFrame(pose: SamusPoseId.FacingRightNormalPose, animationFrame: 0);
-        editedSelector.SelectForPoseFrame(pose: SamusPoseId.FacingRightNormalPose, animationFrame: 0);
-        AssertTrue(originalSelector.TopDefinitionAddress != editedSelector.TopDefinitionAddress,
-            "edited Samus body JSON changes the production pose-$01 frame selector");
-        var stockTransfer = new SamusTileTransferState();
-        var editedTransfer = new SamusTileTransferState();
-        stockTransfer.BindArtwork(stock);
-        editedTransfer.BindArtwork(replacement);
-        stockTransfer.SelectForPoseFrame(pose: SamusPoseId.MovingRightNormalPose, animationFrame: 0);
-        editedTransfer.SelectForPoseFrame(pose: SamusPoseId.MovingRightNormalPose, animationFrame: 0);
-        var stockPixels = new SnesVram();
-        var editedPixels = new SnesVram();
-        stockTransfer.TransferToVram(stockPixels);
-        editedTransfer.TransferToVram(editedPixels);
-        AssertTrue(!stockPixels.ImageEquals(editedPixels),
-            "edited Samus body PNG changes the production VRAM transfer for pose $09");
-        document.Required("topPointers")[0] = 0x8000;
-        File.WriteAllText(selectedManifest, document.ToJsonString());
-        AssertThrows<InvalidDataException>(() => installation.LoadSamusBodyArt(),
-            "Samus body override cannot change native set-pointer identity");
-        document.Required("topPointers")[0] = stock.TopSetPointers[0];
-        File.WriteAllText(selectedManifest, document.ToJsonString());
-        // Installation repair must replace only the damaged stock copy. Player artwork
-        // lives outside the atomically replaced content directory and must remain selected.
-        string stockArmPath = Path.Combine(installation.SamusBodyDirectory,
-            SamusArmCannonArtworkFormat.TileFileName);
-        byte[] originalArmStock = File.ReadAllBytes(stockArmPath);
-        File.WriteAllBytes(stockArmPath, [0]);
-        GameInstallation repaired = GameAssetInstaller.EnsureInstalled(installation.Root)
-            ?? throw new InvalidOperationException("Samus test installation disappeared during repair.");
-        AssertTrue(File.ReadAllBytes(stockArmPath).SequenceEqual(originalArmStock),
-            "repair restores the hash-checked stock arm-cannon PNG");
-        SamusArmCannonArtworkCatalog reboundArm = repaired.LoadSamusBodyArt().ArmCannon;
-        AssertTrue(reboundArm.ReadDrawingByte(armXAddress) != stock.ArmCannon.ReadDrawingByte(armXAddress),
-            "repair preserves edited arm-cannon placement JSON");
-        AssertTrue(reboundArm.TryResolveTile(SamusRenderingRomData.Banks.CharacterData |
-                selectedArmTileSource, 32, out var reboundArmTile) &&
-            reboundArmTile.Span.SequenceEqual(editedArmTile.Span),
-            "repair preserves edited arm-cannon PNG pixels");
-        Console.WriteLine("Samus body art: 253 poses, 1143 frames, 435 split DMAs, 1913 nonzero OAM indices and special draw offsets match retail; PNG/JSON overrides load.");
+    }
+
+    /// <summary>The sixteen colour words of the cartridge's death palette whose pointer lies at <paramref name="pointerAt"/>.</summary>
+    private static ushort[] CartridgeDeathColours(ISnesAddressSpace bus, int pointerAt)
+    {
+        ushort pointer = bus.ReadCartridgeWord(pointerAt);
+        return [.. Enumerable.Range(0, InstalledSamusDeathPalettes.ColorCount).Select(colour =>
+            bus.ReadCartridgeWord(SamusSourceDefinitions.PaletteBank.Value | pointer + colour * 2))];
     }
 
     /// <summary>Compares arm-cannon pose records and tiles to ROM, then checks guarded cover OAM and DMA output.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native OAM tables")]
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Samus arm cannon artwork")]
     private static void VerifySamusArmCannonArtwork(ISnesAddressSpace bus,
-        SamusBodyArtworkCatalog body)
+        SamusBodySources body)
     {
-        SamusArmCannonArtworkCatalog armCannon = body.ArmCannon;
-        for (int pose = 0; pose < SamusBodyArtworkCatalog.PoseCount; pose++)
+        SamusArmCannonSourceArtwork armCannon = body.ArmCannon;
+        for (int pose = 0; pose < SamusBodyTableDecoding.PoseCount; pose++)
         {
-            int source = SamusRenderingRomData.ArmCannon.PoseDrawingDataPointers + pose * 2;
-            ushort native = CartridgeImportSource.Require(bus).ReadCartridgeWord(source);
-            AssertEqual(native, armCannon.PoseDrawingData(pose),
+            if (!SamusPoseNumbering.NamesPose(pose)) continue;
+            int source = SamusSourceDefinitions.PoseDrawingDataPointers.Value + pose * 2;
+            ushort native = bus.ReadCartridgeWord(source);
+            AssertEqual(native, armCannon.PoseDrawingData(SamusPoseNumbering.FromNumber(pose)),
                 $"arm-cannon pose {pose:X2} drawing pointer");
         }
         for (int offset = 0; offset < SamusArmCannonArtworkFormat.DrawingDataByteCount; offset++)
-            AssertEqual(bus.ReadCartridgeByte(SamusRenderingRomData.Banks.Movement |
-                    (SamusArmCannonArtworkFormat.DrawingDataStart + offset)),
-                armCannon.ReadDrawingByte((ushort)(SamusArmCannonArtworkFormat.DrawingDataStart + offset)),
+            AssertEqual(bus.ReadCartridgeByte(SamusSourceDefinitions.MovementBank.Value |
+                    (SamusSourceDefinitions.ArmCannonDrawingData + offset)),
+                armCannon.ReadDrawingByteAt((ushort)(SamusSourceDefinitions.ArmCannonDrawingData + offset)),
                 $"arm-cannon drawing byte {offset:X3}");
-        for (int direction = 0; direction < SamusRenderingRomData.ArmCannon.DirectionCount; direction++)
+        for (int direction = 0; direction < SamusProjectileDirectionCodec.Count; direction++)
         {
-            int attrAddress = SamusRenderingRomData.ArmCannon.SpriteAttributes + direction * 2;
-            AssertEqual(CartridgeImportSource.Require(bus).ReadCartridgeWord(attrAddress),
-                armCannon.SpriteAttributes(direction), $"arm-cannon direction {direction} OAM");
-            int listAddress = SamusRenderingRomData.ArmCannon.TileListPointers + direction * 2;
-            int list = CartridgeImportSource.Require(bus).ReadCartridgeWord(listAddress);
-            for (int frame = 0; frame < SamusArmCannonArtworkFormat.FramesPerDirection; frame++)
+            int attrAddress = SamusSourceDefinitions.ArmCannonSpriteAttributes.Value + direction * 2;
+            AssertEqual(new SnesObjAttributeWord(bus.ReadCartridgeWord(attrAddress)).ToSinglePart(),
+                armCannon.CoverAppearance(SuperMetroid.AssetExtraction.Samus.SamusProjectileDirectionCodec.FromAimIndex(direction)), $"arm-cannon direction {direction} cover character, palette row, priority and flips");
+            int listAddress = SamusSourceDefinitions.TileListPointers.Value + direction * 2;
+            int list = bus.ReadCartridgeWord(listAddress);
+            for (int frame = 0; frame < SamusArmCannonArtworkFormatConstants.FramesPerDirection; frame++)
             {
-                int word = SamusRenderingRomData.Banks.Movement | (list + frame * 2);
-                AssertEqual(CartridgeImportSource.Require(bus).ReadCartridgeWord(word),
+                int word = SamusSourceDefinitions.MovementBank.Value | (list + frame * 2);
+                AssertEqual(bus.ReadCartridgeWord(word),
                     armCannon.TileSource(direction, frame),
                     $"arm-cannon direction {direction} frame {frame} tile source");
             }
         }
+        int drawingWindowEnd = SamusSourceDefinitions.MovementBank.Value |
+            (SamusSourceDefinitions.ArmCannonDrawingData + SamusArmCannonArtworkFormat.DrawingDataByteCount);
+        for (int pose = 0; pose < SamusBodyTableDecoding.PoseCount; pose++)
+        {
+            // The typed placement gameplay reads holds what the pose's native descriptor does (#1463): its drawing mode,
+            // its direction at frame zero and, when the direction byte's top bit is set, after it, then one signed X/Y
+            // displacement per animation frame up to the end of the drawing window.
+            int descriptor = SamusSourceDefinitions.MovementBank.Value |
+                bus.ReadCartridgeWord(SamusSourceDefinitions.PoseDrawingDataPointers.Value + pose * 2);
+            int direction = bus.ReadCartridgeByte(descriptor);
+            bool frameDependent = (direction & 0x80) != 0;
+            if (!SamusPoseNumbering.NamesPose(pose)) continue;
+            SamusArmCannonPlacement placement = body.ArmCannon.Gameplay.Placement(SamusPoseNumbering.FromNumber(pose));
+            AssertEqual(SuperMetroid.AssetExtraction.Samus.SamusArmCannonDrawOrderCodec.FromDrawingMode(bus.ReadCartridgeByte(descriptor + 1)),
+                placement.DrawOrder, $"arm-cannon pose {pose:X2} drawing mode");
+            AssertEqual(SuperMetroid.AssetExtraction.Samus.SamusProjectileDirectionCodec.FromAimIndex(direction & 0x7f),
+                placement.FirstDirection, $"arm-cannon pose {pose:X2} first direction");
+            AssertEqual(frameDependent
+                    ? SuperMetroid.AssetExtraction.Samus.SamusProjectileDirectionCodec.FromAimIndex(bus.ReadCartridgeByte(descriptor + 2) & 0x7f)
+                    : null, placement.LaterDirection,
+                $"arm-cannon pose {pose:X2} later direction");
+            int displacements = descriptor + (frameDependent ? 4 : 2);
+            AssertEqual((drawingWindowEnd - displacements) / 2, placement.FrameCount, $"arm-cannon pose {pose:X2} placed frames");
+            for (int frame = 0; frame < placement.FrameCount; frame++)
+                AssertEqual(Offset16<RoomPixels>.Of(unchecked((sbyte)bus.ReadCartridgeByte(displacements + frame * 2)),
+                        unchecked((sbyte)bus.ReadCartridgeByte(displacements + frame * 2 + 1))), placement.OffsetNumbered(SamusPoseNumbering.FromNumber(pose), frame),
+                    $"arm-cannon pose {pose:X2} frame {frame} displacement");
+        }
         foreach (ushort pointer in SamusArmCannonArtworkFormat.TileSourcePointers)
         {
-            int source = SamusRenderingRomData.Banks.CharacterData | pointer;
-            AssertTrue(armCannon.TryResolveTile(source,
-                SamusRenderingRomData.ArmCannon.TileUploadByteCount, out var tile),
-                $"arm-cannon character ${source:X6} installed");
+            int source = SamusSourceDefinitions.CharacterDataBank.Value | pointer;
+            AssertTrue(InstalledFixtures.SamusArmCannonCover.TryResolveTile(source,
+                SamusArmCannonArtworkFormat.CoverTileByteCount, out var tile),
+                $"arm-cannon character ${source:X6} extracted");
             for (int offset = 0; offset < tile.Length; offset++)
                 AssertEqual(bus.ReadCartridgeByte(source + offset), tile.Span[offset],
                     $"arm-cannon character ${source:X6} byte {offset:X2}");
         }
 
-        var nativeSamus = new SamusState
+        var nativeSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
         {
             Pose = SamusPoseId.FacingRightNormalPose,
-            AnimationFrame = 0, Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128)), SelectedHudItem = HudItem.Missile,
+            AnimationNumber = 0, Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128)), SelectedHudItem = HudItem.Missile,
         };
-        var installedSamus = new SamusState
+        var installedSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
         {
             Pose = nativeSamus.Pose, AnimationFrame = nativeSamus.AnimationFrame,
             Position = FixedPosition<RoomPixels>.FromWhole(nativeSamus.Position.Whole),
@@ -686,16 +459,18 @@ internal static class SamusBodyArtworkVerification
         };
         // The imported bytes above are the independent stock oracle. Both runtime
         // owners must now receive the installed catalog; no ROM fallback remains.
-        nativeSamus.ArmCannon.Artwork = armCannon;
-        installedSamus.ArmCannon.Artwork = armCannon;
-        nativeSamus.Presentation.TileTransfers.BindArtwork(body);
-        installedSamus.Presentation.TileTransfers.BindArtwork(body);
+        nativeSamus.BindBodyFixture(body);
+        installedSamus.BindBodyFixture(body);
+        nativeSamus.BindArmCannonFixture(armCannon);
+        installedSamus.BindArmCannonFixture(armCannon);
         for (int frame = 0; frame < 4; frame++)
         {
-            SamusArmCannonUpdateResult native = nativeSamus.ArmCannon.Update(nativeSamus);
-            SamusArmCannonUpdateResult installed = installedSamus.ArmCannon.Update(
-                installedSamus);
-            AssertEqual(native, installed, $"installed arm-cannon update frame {frame}");
+            nativeSamus.ArmCannon.Update(nativeSamus);
+            installedSamus.ArmCannon.Update(installedSamus);
+            AssertEqual(
+                (nativeSamus.ArmCannon.Frame, nativeSamus.ArmCannon.DrawOrder),
+                (installedSamus.ArmCannon.Frame, installedSamus.ArmCannon.DrawOrder),
+                $"installed arm-cannon update frame {frame}");
         }
         var nativeFrame = new SpriteFrameBuffer();
         var installedFrame = new SpriteFrameBuffer();
@@ -706,39 +481,41 @@ internal static class SamusBodyArtworkVerification
             installedFrame, installedSamus, Position16<RoomPixels>.Zero, 0);
         AssertTrue(nativeFrame.FinalizeAsOam().LowTable.SequenceEqual(installedFrame.FinalizeAsOam().LowTable),
             "installed arm-cannon cover draws identical visible OAM");
-        AssertEqual(nativeFrame.Draws[0].Artwork.Id, installedFrame.Draws[0].Artwork.Id,
-            "installed arm-cannon cover binds the native cover character");
-        Console.WriteLine("Arm-cannon artwork: 253 pose pointers, drawing bytes, ten direction selectors and twelve PNG tiles match retail; guarded cover draw and binding parity pass.");
+        AssertEqual(SheetFrameSources.CharacterDraw(nativeFrame.Draws[0]).Artwork.Id,
+            SheetFrameSources.CharacterDraw(installedFrame.Draws[0]).Artwork.Id,
+            "installed arm-cannon cover shows the frame composed over the native cover character");
+        Console.WriteLine("Arm-cannon artwork: 253 pose pointers, drawing bytes, typed pose placements, ten direction selectors and twelve PNG tiles match retail; guarded cover draw and binding parity pass.");
     }
 
     /// <summary>Import-only oracle for Samus's bank-$92 OAM record format.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle drawing a Samus spritemap record straight from bank $92")]
     private static void DrawImportedSamusSpritemap(ISnesAddressSpace bus, OamBuffer oam,
-        ushort index, Position16<OamPixels> origin)
+        ushort index, Position16<ScreenPixels> origin)
     {
-        int pointerAddress = SamusSpritemapArtworkCatalog.PointerTableAddress + index * 2;
-        int recordAddress = 0x920000 | CartridgeImportSource.Require(bus).ReadCartridgeWordFixedBank(pointerAddress);
-        ushort partCount = CartridgeImportSource.Require(bus).ReadCartridgeWordFixedBank(recordAddress);
+        int pointerAddress = SamusSourceDefinitions.SpritemapPointers.Value + index * 2;
+        int recordAddress = 0x920000 | bus.ReadCartridgeWordFixedBank(pointerAddress);
+        ushort partCount = bus.ReadCartridgeWordFixedBank(recordAddress);
         int partAddress = SnesAddressMath.AddWithinBank(recordAddress, 2);
         for (int part = 0; part < partCount; part++)
         {
-            oam.AddProjectileSpritePart(new SnesSpritemapXWord(CartridgeImportSource.Require(bus).ReadCartridgeWordFixedBank(partAddress)),
+            oam.AddProjectileSpritePart(new SnesSpritemapXWord(bus.ReadCartridgeWordFixedBank(partAddress)),
                 bus.ReadCartridgeByte(SnesAddressMath.AddWithinBank(partAddress, 2)),
-                CartridgeImportSource.Require(bus).ReadCartridgeWordFixedBank(SnesAddressMath.AddWithinBank(partAddress, 3)), origin);
+                bus.ReadCartridgeWordFixedBank(SnesAddressMath.AddWithinBank(partAddress, 3)), origin);
             partAddress = SnesAddressMath.AddWithinBank(partAddress, 5);
         }
     }
 
-    /// <summary>Supplies installed death-animation tiles to the fixture's VRAM transfer path.</summary>
-    internal sealed class DeathTileAssetProvider(SamusDeathTileAtlas tiles) :
-        IVramAssetProvider, IInstalledArtworkTransferSource
-    {
-        /// <summary>Finds a death tile span by its native source address and transfer size.</summary>
-        public bool TryResolve(int sourceAddress, int byteCount, out ReadOnlyMemory<byte> data) =>
-            tiles.TryResolve(sourceAddress, byteCount, out data);
+    /// <summary>Colour words as four-digit hexadecimal, for a failure message.</summary>
+    private static string Hex(ushort[] words) => string.Join(' ', words.Select(word => word.ToString("X4", System.Globalization.CultureInfo.InvariantCulture)));
 
-        /// <summary>Rejects typed assets because this fixture queues only native-address death tiles.</summary>
-        public ReadOnlyMemory<byte> Resolve(VramAssetId asset) =>
-            throw new InvalidOperationException($"Death-tile fixture did not queue typed asset {asset}.");
+    /// <summary>Runs the Samus body artwork checks against the repository installation.</summary>
+    private static void VerifyInstalledSamusBodyArtwork() =>
+        VerifySamusBodyArtwork(SuperMetroid.Verification.Harness.RepositoryInputsVerification.LoadRepositoryRom());
+
+    /// <summary>Runs the Samus body artwork checks.</summary>
+    [SuperMetroid.Verification.Harness.VerificationCommand("--samus-body-artwork")]
+    internal static int SamusBodyArtworkCommand()
+    {
+        Suite(nameof(VerifySamusBodyArtwork), VerifyInstalledSamusBodyArtwork);
+        return 0;
     }
 }

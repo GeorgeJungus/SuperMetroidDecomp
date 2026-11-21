@@ -1,17 +1,12 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Powamp.Artwork;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Projectiles;
 
 namespace SuperMetroid.Core.Enemies.Powamp;
 
 /// <summary>Powamp spike's typed animation.</summary>
-internal sealed class PowampSpikeAnimation(PowampSpikeProgram program)
-    : EnemyProjectileProgramAnimation<PowampSpikeProgram, PowampSpikeFrame, EnemyProjectileCommonCue>(program)
+internal sealed class PowampSpikeAnimation(PowampSpikeSegment segment)
+    : EnemyProjectileFrameAnimation<PowampSpikeSegment, EnemyProjectileCommonCue>(segment, PowampSpikeAnimations.StartingAt[segment], EnemyProjectileCueRunners.Common<PowampSpikeSegment>())
 {
     /// <inheritdoc/>
-    private protected override AnimationProgramSet<PowampSpikeProgram, PowampSpikeFrame, EnemyProjectileCommonCue> Programs => PowampSpikeAnimations.Programs;
-
-    /// <inheritdoc/>
-    private protected override EnemyProjectileFrameId Present(PowampSpikeFrame frame) =>
-        PowampSpikeFrameDefinitions.ShownProjectileFrames[frame];
+    private protected override AnimationSegments<PowampSpikeSegment, EnemyProjectileFrameId, EnemyProjectileCommonCue> Segments => PowampSpikeAnimations.Segments;
 }

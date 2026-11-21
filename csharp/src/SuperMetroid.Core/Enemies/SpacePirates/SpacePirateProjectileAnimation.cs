@@ -1,18 +1,14 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Projectiles;
-using SuperMetroid.Core.Enemies.SpacePirates.Artwork;
 
 namespace SuperMetroid.Core.Enemies.SpacePirates;
 
 /// <summary>A Pirate/Mother Brain laser's or Ninja Pirate claw's typed animation.</summary>
-internal sealed class SpacePirateProjectileAnimation(SpacePirateProjectileProgram program)
-    : EnemyProjectileProgramAnimation<SpacePirateProjectileProgram, SpacePirateProjectileFrame, SpacePirateProjectileCue>(program)
+/// <param name="owner">The family's cue owner, which carries out the events the animation raises (#2571).</param>
+/// <param name="segment">Where the animation starts.</param>
+internal sealed class SpacePirateProjectileAnimation(IEnemyProjectileCues<SpacePirateProjectileCue> owner, SpacePirateProjectileSegment segment)
+    : EnemyProjectileFrameAnimation<SpacePirateProjectileSegment, SpacePirateProjectileCue>(segment, SpacePirateProjectileAnimations.StartingAt[segment], EnemyProjectileCueRunner<SpacePirateProjectileSegment, SpacePirateProjectileCue>.By(owner))
 {
     /// <inheritdoc/>
-    private protected override AnimationProgramSet<SpacePirateProjectileProgram, SpacePirateProjectileFrame, SpacePirateProjectileCue> Programs =>
-        SpacePirateProjectileAnimations.Programs;
-
-    /// <inheritdoc/>
-    private protected override EnemyProjectileFrameId Present(SpacePirateProjectileFrame frame) =>
-        SpacePirateProjectileFrameDefinitions.ShownProjectileFrames[frame];
+    private protected override AnimationSegments<SpacePirateProjectileSegment, EnemyProjectileFrameId, SpacePirateProjectileCue> Segments => SpacePirateProjectileAnimations.Segments;
 }

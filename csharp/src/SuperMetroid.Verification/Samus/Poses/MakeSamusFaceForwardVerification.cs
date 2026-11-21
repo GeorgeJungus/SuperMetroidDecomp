@@ -1,3 +1,4 @@
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Poses;
 namespace SuperMetroid.Verification.Samus.Poses;
@@ -12,7 +13,7 @@ internal static class MakeSamusFaceForwardVerification
     /// </summary>
     internal static void VerifyMakeSamusFaceForward()
     {
-        var samus = new SamusState { Pose = SamusPoseId.StandingAimUpRightPose, Position = FixedPosition<RoomPixels>.FromWhole(new(0x7b, 0x8b)) };
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Pose = SamusPoseId.StandingAimUpRightPose, Position = FixedPosition<RoomPixels>.FromWhole(new(0x7b, 0x8b)) };
         samus.Kinematics.Position = samus.Kinematics.Position.WithFractionY(0xffff);
         SamusPoseMetadata.RefreshCollisionRadii(samus);
         ushort boardingRadius = samus.Kinematics.Radius.Y;
@@ -22,7 +23,7 @@ internal static class MakeSamusFaceForwardVerification
         AssertEqual(SamusPoseId.ForwardFacingPowerSuitPose, samus.Pose, "power suit faces forward");
         AssertEqual(boardingRadius, samus.Kinematics.Radius.Y, "face-forward does not write SamusYRadius");
         AssertEqual((ushort)0x88, samus.Position.Y.Whole, "non-front radius lifts Samus three pixels");
-        var previous = FixedPosition<RoomPixels>.FromWords(0x7b, 0, 0x8b, 0xffff);
+        var previous = FixedPosition<RoomPixels>.FromStoredParts(0x7b, 0, 0x8b, 0xffff);
         AssertEqual(previous.WithY(previous.Y.WithWhole(0x88)), samus.ApplyPreviousPositionWrites(previous),
             "the lift also writes SamusPreviousYPosition");
 

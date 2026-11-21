@@ -1,13 +1,9 @@
-using SuperMetroid.Core.World.Artwork;
+using SuperMetroid.AssetExtraction.World.Artwork;
 using SuperMetroid.Core;
 using System.Text.Json;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Enemies.Artwork;
-using SuperMetroid.Core.Bosses.Draygon.Artwork;
-using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
-using SuperMetroid.Core.Bosses.Phantoon.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core.Areas.Ceres;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 
 namespace SuperMetroid.AssetExtraction.Enemies;
 
@@ -15,7 +11,6 @@ namespace SuperMetroid.AssetExtraction.Enemies;
 /// Extracts supported extended enemy visual components without exporting their
 /// native hitbox pointers or any instruction/callback words.
 /// </summary>
-[CpuBusBoundary("codec: ROM extended enemy spritemap component records → enemy extended frame files")]
 internal static class EnemyExtendedFrameFiles
 {
     /// <summary>JSON options: Camel-case property names, indented output.</summary>
@@ -27,7 +22,7 @@ internal static class EnemyExtendedFrameFiles
         Ensure.NotNull(bus);
         var frames = new Dictionary<string, EnemyExtendedVisualComponent[]>(
             StringComparer.Ordinal);
-        foreach (EnemySpritemapDefinition definition in
+        foreach (EnemyFrameName definition in
                  EnemyExtendedFrameDefinitions.Frames)
         {
             if (!frames.TryAdd(definition.Name, ExtractComponents(bus, definition)))
@@ -36,58 +31,47 @@ internal static class EnemyExtendedFrameFiles
         byte[] json = JsonSerializer.SerializeToUtf8Bytes(
             new EnemyExtendedFrameDocument
             {
-                Version = (int)EnemyExtendedFrameSchema.Current,
+                Version = EnemyExtendedFrameSchema.Revision,
                 Frames = frames,
-                DisplayFrames = EnemyExtendedFrameDefinitions.Frames
-                    .ToDictionary(frame => frame.Name, frame => frame.Name,
-                        StringComparer.Ordinal),
+                DisplayFrames = EnemyFrameBindingRules.Identity(EnemyExtendedFrameDefinitions.Frames),
             }, CamelCaseIndentedJson);
-        _ = EnemyExtendedFrameDocuments.Load(new MemoryStream(json, writable: false));
         return json;
     }
 
     /// <summary>Decodes one declared visual root without importing its gameplay-owned hitboxes.</summary>
     internal static EnemyExtendedVisualComponent[] ExtractComponents(
-        ISnesAddressSpace bus, EnemySpritemapDefinition definition)
+        ISnesAddressSpace bus, EnemyFrameName definition)
     {
         Ensure.NotNull(bus);
-        byte bank = definition.Bank;
-        ushort pointer = definition.Pointer;
-        int baseAddress = ((int)new SnesAddress(bank, pointer));
+        SnesAddress location = EnemyFrameCartridgeLookup.Of(definition.Frame);
+        int bank = location.Bank;
+        int pointer = location.Offset;
+        int baseAddress = ((int)SnesAddress.InBank(bank, pointer));
         int count = bus.ReadCartridgeByte(baseAddress);
-        byte padding = bus.ReadCartridgeByte(((int)new SnesAddress(bank, unchecked((ushort)(pointer + 1)))));
-        // Ceres steam's header is $1001: the generic drawing/collision
-        // walkers consume its low byte as one component and retain the
-        // high byte as native presentation metadata.
-        byte expectedPadding = definition.Name.StartsWith("ceres_steam_oam_",
-            StringComparison.Ordinal) ? CeresSteamDefinitions.OamPadding : (byte)0;
-        bool motherBrainMixed = bank == MotherBrainBodyVisualDefinitions.Bank &&
-            MotherBrainBodyVisualDefinitions.HasBg2(pointer);
-        bool bg2Only = EnemyExtendedFrameDefinitions.IsBg2Only(definition);
-        int maximumNativeComponents = motherBrainMixed
-            ? MotherBrainBodyVisualDefinitions.MaximumNativeComponents
-            : bg2Only ? bank == PhantoonBg2FrameDefinitions.Bank
-                ? PhantoonBg2FrameDefinitions.MaximumComponents : DraygonBg2FrameDefinitions.MaximumComponents
-                : EnemyExtendedFrameDefinitions.MaximumOamComponents(definition);
-        if (count < 1 || count > maximumNativeComponents ||
-            padding != expectedPadding)
+        int padding = bus.ReadCartridgeByte(((int)SnesAddress.InBank(bank, unchecked((ushort)(pointer + 1)))));
+        // A header's byte after the component count is drawing metadata its run states (Ceres steam's header is $1001):
+        // the generic drawing/collision walkers consume its low byte as one component and retain the high byte.
+        EnemyExtendedFrameRun run = EnemyExtendedFrameFamilies.RunOf(definition.Frame);
+        bool bg2Only = run.Layers == EnemyExtendedFrameLayers.Bg2Only;
+        bool besideBg2 = run.Layers == EnemyExtendedFrameLayers.SpritesBesideBg2;
+        if (count < 1 || count > run.MaximumComponents ||
+            padding != run.HeaderHighByte)
             throw new InvalidDataException(
                 $"Extended frame ${bank:X2}:{pointer:X4} has invalid component header.");
         var components = new List<EnemyExtendedVisualComponent>(count);
         for (int index = 0; index < count; index++)
         {
-            ushort record = unchecked((ushort)(pointer + 2 + index * 8));
-            short x = unchecked((short)CartridgeImportSource.Require(bus).ReadCartridgeWordFixedBank(((int)new SnesAddress(bank, record))));
-            short y = unchecked((short)CartridgeImportSource.Require(bus).ReadCartridgeWordFixedBank(((int)new SnesAddress(bank, unchecked((ushort)(record + 2))))));
-            ushort spritePointer = CartridgeImportSource.Require(bus).ReadCartridgeWordFixedBank(((int)new SnesAddress(bank, unchecked((ushort)(record + 4)))));
-            if (CartridgeImportSource.Require(bus).ReadCartridgeWordFixedBank(((int)new SnesAddress(bank, spritePointer))) ==
-                EnemyBg2FrameLayout.StreamMarker)
+            int record = unchecked((ushort)(pointer + 2 + index * 8));
+            int x = unchecked((short)bus.ReadCartridgeWordFixedBank(((int)SnesAddress.InBank(bank, record))));
+            int y = unchecked((short)bus.ReadCartridgeWordFixedBank(((int)SnesAddress.InBank(bank, unchecked((ushort)(record + 2))))));
+            int spritePointer = bus.ReadCartridgeWordFixedBank(((int)SnesAddress.InBank(bank, unchecked((ushort)(record + 4)))));
+            if (bus.ReadCartridgeWordFixedBank(((int)SnesAddress.InBank(bank, spritePointer))) ==
+                EnemySourceDefinitions.Bg2StreamMarker)
             {
                 // Multipart bodies combine ordinary OAM with BG2 streams
                 // in one native extended root. Its BG2 half is extracted
                 // separately, never misrepresented as sprite artwork.
-                if (bg2Only || motherBrainMixed || definition.Name.StartsWith("crocomire_body_oam_",
-                        StringComparison.Ordinal))
+                if (bg2Only || besideBg2)
                     continue;
                 throw new InvalidDataException(
                     $"Extended frame ${bank:X2}:{pointer:X4} contains a BG2 command, not OAM.");

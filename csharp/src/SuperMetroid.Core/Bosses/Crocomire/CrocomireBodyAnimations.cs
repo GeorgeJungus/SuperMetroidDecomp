@@ -1,586 +1,474 @@
-using SuperMetroid.Core.Programs;
+using F = SuperMetroid.Core.Enemies.Artwork.EnemyFrameId;
+using SuperMetroid.Core.Enemies.Artwork;
+using SuperMetroid.Core.Animation;
+using A = SuperMetroid.Core.Bosses.Crocomire.CrocomireBodyAnimation;
 using K = SuperMetroid.Core.Bosses.Crocomire.CrocomireBodyCueKind;
-using P = SuperMetroid.Core.Bosses.Crocomire.CrocomireBodyProgram;
+using P = SuperMetroid.Core.Bosses.Crocomire.CrocomireBodySegment;
 
 namespace SuperMetroid.Core.Bosses.Crocomire;
 
-/// <summary>Crocomire's typed body programs (#641), in place of its bank-$A4 instruction lists.</summary>
+/// <summary>
+/// Crocomire's typed body animations (#641, #1600): each body, melting and skeleton segment's beats, and each animation his
+/// fight and death start, which plays its segments whole or repeated (#2296, #2399): a run several animations show is one
+/// segment each plays, and a run shown again and again is one segment played that often. Where he shows one picture
+/// twice in a row (his damage wait's open mouth) the showings stay two beats: an uncharged beam on his mouth holds the
+/// frame shown for a fixed count, after which the next beat still plays its own duration, and his body shows the
+/// picture as each beat begins.
+/// </summary>
 internal static class CrocomireBodyAnimations
 {
-    /// <summary>Every body, melting and skeleton program.</summary>
-    internal static AnimationProgramSet<CrocomireBodyProgram, CrocomireBodyFrame, CrocomireBodyCue> Programs { get; } = new(
-        new Dictionary<CrocomireBodyProgram, AnimationProgramStep<CrocomireBodyProgram, CrocomireBodyFrame, CrocomireBodyCue>[]>
+    /// <summary>Every body, melting and skeleton segment's beats.</summary>
+    internal static AnimationSegments<CrocomireBodySegment, EnemyFrameId, CrocomireBodyCue> Segments { get; } = new(
+        new Dictionary<CrocomireBodySegment, AnimationBeat<EnemyFrameId, CrocomireBodyCue>[]>
     {
-        [P.Initial] =
+        [P.IdleSway] =
         [
-            Show(Body(12), 1),
+            Show(F.CrocomireBodyArmUprightMouthOpen, 1),
             Cue(K.FightAi),
-            GoTo(P.Initial),
         ],
-        [P.UnusedChargeForwardOneStep] =
+        [P.ClawSwing] = [.. ClawSwing(16, 0), .. ClawSwing(-32, -16), .. ClawSwing(0, 40), Dust(-16)],
+        [P.ProjectileAttackOpenMouth] =
         [
-            Show(Body(0), 8),
-            Cue(K.ShakeScreen),
-            Cue(K.MoveLeftWithDust),
-            Show(Body(1), 8),
-            Cue(K.MoveLeft),
-            Show(Body(2), 8),
-            Cue(K.MoveLeft),
-            Show(Body(3), 8),
-            Cue(K.MoveLeftWithDust),
-            Show(Body(4), 8),
-            Cue(K.MoveLeft),
-            Show(Body(5), 8),
-            Cue(K.MoveLeft),
-            Show(Body(6), 8),
-            Cue(K.ShakeScreen),
-            Cue(K.MoveLeftWithDust),
-            Show(Body(7), 8),
-            Cue(K.MoveLeft),
-            Show(Body(8), 8),
-            Cue(K.MoveLeft),
-            Show(Body(9), 8),
-            Cue(K.MoveLeftWithDust),
-            Show(Body(10), 8),
-            Cue(K.MoveLeft),
-            Show(Body(11), 8),
-            Cue(K.FightAi),
-            FallInto(P.ProjectileAttack),
-        ],
-        [P.ProjectileAttack] =
-        [
-            Dust(16),
-            Show(Body(19), 5),
-            Show(Body(20), 5),
-            Dust(0),
-            Show(Body(21), 5),
-            Show(Body(22), 5),
-            Show(Body(23), 5),
-            Cue(K.BigExplosionSound),
-            Dust(-32),
-            Show(Body(19), 5),
-            Show(Body(20), 5),
-            Dust(-16),
-            Show(Body(21), 5),
-            Show(Body(22), 5),
-            Show(Body(23), 5),
-            Cue(K.BigExplosionSound),
-            Dust(0),
-            Show(Body(19), 5),
-            Show(Body(20), 5),
-            Dust(40),
-            Show(Body(21), 5),
-            Show(Body(22), 5),
-            Show(Body(23), 5),
-            Cue(K.BigExplosionSound),
-            Dust(-16),
-            Show(Body(24), 5),
+            Show(F.CrocomireBodyFarFootForwardArmUprightMouthShut, 5),
             Cue(K.Cry),
-            Show(Body(25), 5),
-            Show(Body(26), 5),
-            FallInto(P.ProjectileAttackLoop),
+            Show(F.CrocomireBodyFarFootForwardArmUprightMouthParted, 5),
+            Show(F.CrocomireBodyFarFootForwardArmUprightMouthGaping, 5),
         ],
-        [P.ProjectileAttackLoop] =
+        [P.ProjectileAttackSpitting] =
         [
             Cue(K.FightAi),
-            Show(Body(37), 8),
-            Show(Body(38), 7),
-            Show(Body(39), 7),
-            Show(Body(40), 7),
-            Show(Body(41), 7),
-            GoTo(P.ProjectileAttackLoop),
+            Show(F.CrocomireBodyLungingArmBent, 8),
+            Show(F.CrocomireBodyLungingArmRaised, 7),
+            Show(F.CrocomireBodyLungingArmOutstretched, 7),
+            Show(F.CrocomireBodyLungingArmLowering, 7),
+            Show(F.CrocomireBodyLungingArmReturning, 7),
         ],
         [P.StepForwardAfterDelay] =
         [
-            Show(Body(27), 180),
-            FallInto(P.StepForward),
+            Show(F.CrocomireBodyNearFootForwardArmBentMouthShut, 180),
         ],
         [P.StepForward] =
         [
             Cue(K.MaybeStartProjectileAttack),
-            Show(Body(24), 5),
+            Show(F.CrocomireBodyFarFootForwardArmUprightMouthShut, 5),
             Cue(K.FightAi),
-            Show(Body(25), 5),
+            Show(F.CrocomireBodyFarFootForwardArmUprightMouthParted, 5),
             Cue(K.Cry),
             Cue(K.FightAi),
-            Show(Body(26), 5),
+            Show(F.CrocomireBodyFarFootForwardArmUprightMouthGaping, 5),
             Cue(K.FightAi),
-            Show(Body(28), 16),
-            Cue(K.MoveLeftWithDust),
+            Show(F.CrocomireBodyNearFootForwardArmSweepingMouthGaping, 16),
+            Step(CrocomireStepDefinitions.AdvanceRaisingDust),
             Cue(K.FightAi),
-            Show(Body(29), 4),
-            Cue(K.MoveLeft),
+            Show(F.CrocomireBodyNearFootForwardArmLiftingMouthGaping, 4),
+            Step(CrocomireStepDefinitions.Advance),
             Cue(K.FightAi),
-            Show(Body(30), 4),
-            Cue(K.MoveLeft),
+            Show(F.CrocomireBodyNearFootForwardArmUprightMouthGaping, 4),
+            Step(CrocomireStepDefinitions.Advance),
             Cue(K.FightAi),
-            Show(Body(31), 4),
+            Show(F.CrocomireBodyFarFootForwardArmBentMouthGaping, 4),
             Cue(K.ShakeScreen),
-            Cue(K.MoveLeftWithDust),
+            Step(CrocomireStepDefinitions.AdvanceRaisingDust),
             Cue(K.FightAi),
-            Show(Body(32), 4),
-            Cue(K.MoveLeft),
+            Show(F.CrocomireBodyFarFootForwardArmSquareMouthGaping, 4),
+            Step(CrocomireStepDefinitions.Advance),
             Cue(K.FightAi),
-            Show(Body(33), 4),
-            Cue(K.MoveLeft),
+            Show(F.CrocomireBodyFarFootForwardArmReachingMouthGaping, 4),
+            Step(CrocomireStepDefinitions.Advance),
             Cue(K.FightAi),
-            Show(Body(34), 4),
-            Cue(K.MoveLeftWithDust),
+            Show(F.CrocomireBodyFarFootForwardArmSweepingMouthGaping, 4),
+            Step(CrocomireStepDefinitions.AdvanceRaisingDust),
             Cue(K.FightAi),
-            Show(Body(35), 4),
-            Cue(K.MoveLeft),
+            Show(F.CrocomireBodyFarFootForwardArmLiftingMouthParted, 4),
+            Step(CrocomireStepDefinitions.Advance),
             Cue(K.FightAi),
-            Show(Body(36), 4),
+            Show(F.CrocomireBodyFarFootForwardArmUprightMouthShutting, 4),
             Cue(K.FightAi),
-            GoTo(P.StepForward),
         ],
         [P.StepBack] =
         [
-            Show(Body(25), 2),
-            FallInto(P.SteppingBack),
+            Show(F.CrocomireBodyFarFootForwardArmUprightMouthParted, 2),
         ],
-        [P.SteppingBack] =
+        [P.SteppingBack] = Retreat(CrocomireStepDefinitions.StepBack, CrocomireStepDefinitions.StepBackRaisingDust),
+        [P.AwaitingHit] =
         [
-            Show(Body(11), 8),
-            Cue(K.MoveRightIfOnScreenWithDust),
-            Show(Body(10), 8),
-            Cue(K.MoveRightIfOnScreen),
-            Show(Body(9), 8),
-            Cue(K.MoveRightIfOnScreen),
-            Show(Body(8), 8),
-            Cue(K.MoveRightIfOnScreenWithDust),
-            Show(Body(7), 8),
-            Cue(K.ShakeScreen),
-            Cue(K.MoveRightIfOnScreen),
+            Show(F.CrocomireBodyArmUprightMouthShut, 34),
+            .. MouthOpening(2),
+            Show(F.CrocomireBodyArmUprightMouthOpen, 16),
+            .. MouthClosing(1),
+            Show(F.CrocomireBodyArmUprightMouthShut, 16),
+            .. MouthOpening(1),
+            .. MouthClosing(1),
+            Show(F.CrocomireBodyArmUprightMouthShut, 1),
+            .. MouthOpening(1),
             Cue(K.FightAi),
-            FallInto(P.WaitForFirstSecondDamage),
         ],
-        [P.WaitForFirstSecondDamage] =
+        [P.ClawSwingFightCue] =
         [
-            Show(Body(18), 34),
-            Show(Body(17), 2),
-            Show(Body(16), 2),
-            Show(Body(15), 2),
-            Show(Body(14), 2),
-            Show(Body(13), 2),
-            Show(Body(12), 2),
-            Show(Body(12), 16),
-            Show(Body(13), 1),
-            Show(Body(14), 1),
-            Show(Body(15), 1),
-            Show(Body(16), 1),
-            Show(Body(17), 1),
-            Show(Body(18), 16),
-            Show(Body(17), 1),
-            Show(Body(16), 1),
-            Show(Body(15), 1),
-            Show(Body(14), 1),
-            Show(Body(13), 1),
-            Show(Body(12), 1),
-            Show(Body(13), 1),
-            Show(Body(14), 1),
-            Show(Body(15), 1),
-            Show(Body(16), 1),
-            Show(Body(17), 1),
-            Show(Body(18), 1),
-            Show(Body(17), 1),
-            Show(Body(16), 1),
-            Show(Body(15), 1),
-            Show(Body(14), 1),
-            Show(Body(13), 1),
-            Show(Body(12), 1),
             Cue(K.FightAi),
-            FallInto(P.MovingClaws),
         ],
-        [P.MovingClaws] =
+        [P.RoarOpenMouth] =
         [
-            Dust(16),
-            Show(Body(19), 5),
-            Show(Body(20), 5),
-            Dust(0),
-            Show(Body(21), 5),
-            Show(Body(22), 5),
-            Show(Body(23), 5),
-            Cue(K.BigExplosionSound),
-            Dust(-32),
-            Show(Body(19), 5),
-            Show(Body(20), 5),
-            Dust(-16),
-            Show(Body(21), 5),
-            Show(Body(22), 5),
-            Show(Body(23), 5),
-            Cue(K.BigExplosionSound),
-            Dust(0),
-            Show(Body(19), 5),
-            Show(Body(20), 5),
-            Dust(40),
-            Show(Body(21), 5),
-            Show(Body(22), 5),
-            Show(Body(23), 5),
-            Cue(K.BigExplosionSound),
-            Dust(-16),
-            Cue(K.FightAi),
-            FallInto(P.Roar),
-        ],
-        [P.Roar] =
-        [
-            Show(Body(24), 48),
+            Show(F.CrocomireBodyFarFootForwardArmUprightMouthShut, 48),
             Cue(K.Cry),
-            Show(Body(25), 5),
-            Show(Body(26), 2),
+            Show(F.CrocomireBodyFarFootForwardArmUprightMouthParted, 5),
+        ],
+        [P.Gaping] =
+        [
+            Show(F.CrocomireBodyFarFootForwardArmUprightMouthGaping, 2),
             Cue(K.FightAi),
-            Show(Body(26), 2),
+        ],
+        [P.RoarGapingHold] =
+        [
+            Show(F.CrocomireBodyFarFootForwardArmUprightMouthGaping, 32),
             Cue(K.FightAi),
-            Show(Body(26), 2),
+            Show(F.CrocomireBodyFarFootForwardArmUprightMouthGaping, 1),
             Cue(K.FightAi),
-            Show(Body(26), 2),
-            Cue(K.FightAi),
-            Show(Body(26), 2),
-            Cue(K.FightAi),
-            Show(Body(26), 2),
-            Cue(K.FightAi),
-            Show(Body(26), 2),
-            Cue(K.FightAi),
-            Show(Body(26), 2),
-            Cue(K.FightAi),
-            Show(Body(26), 2),
-            Cue(K.FightAi),
-            Show(Body(26), 2),
-            Cue(K.FightAi),
-            Show(Body(26), 2),
-            Cue(K.FightAi),
-            Show(Body(26), 2),
-            Cue(K.FightAi),
-            Show(Body(26), 2),
-            Cue(K.FightAi),
-            Show(Body(26), 32),
-            Cue(K.FightAi),
-            Show(Body(26), 1),
-            Cue(K.FightAi),
-            FallInto(P.RoarCloseMouth),
         ],
         [P.RoarCloseMouth] =
         [
-            Show(Body(26), 32),
+            Show(F.CrocomireBodyFarFootForwardArmUprightMouthGaping, 32),
             Cue(K.FightAi),
-            Show(Body(25), 5),
+            Show(F.CrocomireBodyFarFootForwardArmUprightMouthParted, 5),
             Cue(K.FightAi),
-            Show(Body(25), 8),
-            Show(Body(24), 2),
-            FallInto(P.RoarCloseMouthLoop),
+            Show(F.CrocomireBodyFarFootForwardArmUprightMouthParted, 8),
+            Show(F.CrocomireBodyFarFootForwardArmUprightMouthShut, 2),
         ],
         [P.RoarCloseMouthLoop] =
         [
-            Show(Body(24), 1),
+            Show(F.CrocomireBodyFarFootForwardArmUprightMouthShut, 1),
             Cue(K.FightAi),
-            Show(Body(24), 1),
-            Cue(K.FightAi),
-            FallInto(P.PowerBombReactionMouthFullyOpen),
         ],
         [P.PowerBombReactionMouthFullyOpen] =
         [
-            Show(Body(25), 2),
-            FallInto(P.PowerBombReactionMouthPartiallyOpen),
+            Show(F.CrocomireBodyFarFootForwardArmUprightMouthParted, 2),
         ],
         [P.PowerBombReactionMouthPartiallyOpen] =
         [
-            Show(Body(24), 2),
-            FallInto(P.PowerBombReactionMouthNotOpen),
+            Show(F.CrocomireBodyFarFootForwardArmUprightMouthShut, 2),
         ],
-        [P.PowerBombReactionMouthNotOpen] =
+        [P.PowerBombReactionCharge] = ChargeWalk(4, Step(CrocomireStepDefinitions.Advance)),
+        [P.NearSpikeWallChargeOpenMouth] =
         [
-            Dust(16),
-            Show(Body(19), 5),
-            Show(Body(20), 5),
-            Dust(0),
-            Show(Body(21), 5),
-            Show(Body(22), 5),
-            Show(Body(23), 5),
-            Cue(K.BigExplosionSound),
-            Dust(-32),
-            Show(Body(19), 5),
-            Show(Body(20), 5),
-            Dust(-16),
-            Show(Body(21), 5),
-            Show(Body(22), 5),
-            Show(Body(23), 5),
-            Cue(K.BigExplosionSound),
-            Dust(0),
-            Show(Body(19), 5),
-            Show(Body(20), 5),
-            Dust(40),
-            Show(Body(21), 5),
-            Show(Body(22), 5),
-            Show(Body(23), 5),
-            Cue(K.BigExplosionSound),
-            Dust(-16),
-            FallInto(P.PowerBombReactionMouthNotOpenLoop),
-        ],
-        [P.PowerBombReactionMouthNotOpenLoop] =
-        [
-            Show(Body(0), 4),
-            Cue(K.ShakeScreen),
-            Cue(K.MoveLeftWithDust),
-            Show(Body(1), 4),
-            Cue(K.MoveLeft),
-            Show(Body(2), 4),
-            Cue(K.MoveLeft),
-            Show(Body(3), 4),
-            Cue(K.MoveLeftWithDust),
-            Show(Body(4), 4),
-            Cue(K.MoveLeft),
-            Show(Body(5), 4),
-            Cue(K.MoveLeft),
-            Show(Body(6), 4),
-            Cue(K.ShakeScreen),
-            Cue(K.MoveLeftWithDust),
-            Show(Body(7), 4),
-            Cue(K.MoveLeft),
-            Show(Body(8), 4),
-            Cue(K.MoveLeft),
-            Show(Body(9), 4),
-            Cue(K.MoveLeftWithDust),
-            Show(Body(10), 4),
-            Cue(K.MoveLeft),
-            Show(Body(11), 4),
-            Cue(K.FightAi),
-            GoTo(P.PowerBombReactionMouthNotOpenLoop),
-        ],
-        [P.NearSpikeWallCharge] =
-        [
-            Show(Body(24), 5),
+            Show(F.CrocomireBodyFarFootForwardArmUprightMouthShut, 5),
             Cue(K.Cry),
             Cue(K.FightAi),
-            Show(Body(25), 5),
+            Show(F.CrocomireBodyFarFootForwardArmUprightMouthParted, 5),
             Cue(K.FightAi),
-            Show(Body(26), 2),
-            Cue(K.FightAi),
-            Show(Body(26), 2),
-            Cue(K.FightAi),
-            Show(Body(26), 2),
-            Cue(K.FightAi),
-            Show(Body(26), 2),
-            Cue(K.FightAi),
-            Show(Body(26), 2),
-            Cue(K.FightAi),
-            Show(Body(26), 2),
-            Cue(K.FightAi),
-            Show(Body(26), 2),
-            Cue(K.FightAi),
-            Show(Body(26), 2),
-            Cue(K.FightAi),
-            Show(Body(26), 2),
-            Cue(K.FightAi),
-            Show(Body(26), 2),
-            Cue(K.FightAi),
-            Show(Body(26), 2),
-            Cue(K.FightAi),
-            Show(Body(26), 2),
-            Cue(K.FightAi),
-            Show(Body(26), 2),
-            Cue(K.FightAi),
-            Show(Body(25), 5),
-            Cue(K.FightAi),
-            Show(Body(25), 8),
-            Cue(K.FightAi),
-            Show(Body(24), 2),
-            Cue(K.FightAi),
-            FallInto(P.NearSpikeWallChargeLoop),
         ],
-        [P.NearSpikeWallChargeLoop] =
+        [P.NearSpikeWallChargeCloseMouth] =
         [
-            Show(Body(0), 3),
-            Cue(K.ShakeScreen),
-            Cue(K.MoveLeftWithDust),
-            Show(Body(1), 3),
-            Cue(K.MoveLeftTowardSpikeWall),
-            Show(Body(2), 3),
-            Cue(K.MoveLeftTowardSpikeWall),
-            Show(Body(3), 3),
-            Cue(K.MoveLeftWithDust),
-            Show(Body(4), 3),
-            Cue(K.MoveLeftTowardSpikeWall),
-            Show(Body(5), 3),
-            Cue(K.MoveLeftTowardSpikeWall),
-            Show(Body(6), 3),
-            Cue(K.ShakeScreen),
-            Cue(K.MoveLeftWithDust),
-            Show(Body(7), 3),
-            Cue(K.MoveLeftTowardSpikeWall),
-            Show(Body(8), 3),
-            Cue(K.MoveLeftTowardSpikeWall),
-            Show(Body(9), 3),
-            Cue(K.MoveLeftWithDust),
-            Show(Body(10), 3),
-            Cue(K.MoveLeftTowardSpikeWall),
-            Show(Body(11), 3),
+            Show(F.CrocomireBodyFarFootForwardArmUprightMouthParted, 5),
             Cue(K.FightAi),
-            GoTo(P.NearSpikeWallChargeLoop),
-        ],
-        [P.BackOffFromSpikeWall] =
-        [
-            Show(Body(11), 8),
-            Cue(K.MoveRightWithDust),
-            Show(Body(10), 8),
-            Cue(K.MoveRight),
-            Show(Body(9), 8),
-            Cue(K.MoveRight),
-            Show(Body(8), 8),
-            Cue(K.MoveRightWithDust),
-            Show(Body(7), 8),
-            Cue(K.ShakeScreen),
-            Cue(K.MoveRight),
+            Show(F.CrocomireBodyFarFootForwardArmUprightMouthParted, 8),
             Cue(K.FightAi),
-            GoTo(P.BackOffFromSpikeWall),
+            Show(F.CrocomireBodyFarFootForwardArmUprightMouthShut, 2),
+            Cue(K.FightAi),
         ],
-        [P.MeltingOneTopRow] =
+        [P.NearSpikeWallChargeSteps] = ChargeWalk(3, Cue(K.StepTowardSpikeWall)),
+        [P.BackOffFromSpikeWall] = Retreat(CrocomireStepDefinitions.BackOff, CrocomireStepDefinitions.BackOffRaisingDust),
+        [P.MeltingFleshTopRow] =
         [
-            Show(Body(42), 32767),
-            GoTo(P.MeltingOneTopRow),
+            Hold(F.CrocomireBodyMeltingFleshTopRow),
         ],
-        [P.MeltingOneTopTwoRows] =
+        [P.MeltingFleshTopTwoRows] =
         [
-            Show(Body(43), 32767),
-            Hold,
+            Hold(F.CrocomireBodyMeltingFleshTopTwoRows),
         ],
-        [P.MeltingOneTopThreeRows] =
+        [P.MeltingFleshTopThreeRows] =
         [
-            Show(Body(44), 32767),
-            Hold,
+            Hold(F.CrocomireBodyMeltingFleshTopThreeRows),
         ],
-        [P.MeltingOneTopFourRows] =
+        [P.MeltingFleshTopFourRows] =
         [
-            Show(Body(45), 32767),
-            Hold,
+            Hold(F.CrocomireBodyMeltingFleshTopFourRows),
         ],
-        [P.MeltingTwoTopRow] =
+        [P.MeltingBareSkullTopRow] =
         [
-            Show(Body(46), 32767),
-            GoTo(P.MeltingTwoTopRow),
+            Hold(F.CrocomireBodyMeltingBareSkullTopRow),
         ],
-        [P.MeltingTwoTopTwoRows] =
+        [P.MeltingBareSkullTopTwoRows] =
         [
-            Show(Body(47), 32767),
-            Hold,
+            Hold(F.CrocomireBodyMeltingBareSkullTopTwoRows),
         ],
-        [P.MeltingTwoTopThreeRows] =
+        [P.MeltingBareSkullTopThreeRows] =
         [
-            Show(Body(48), 32767),
-            Hold,
+            Hold(F.CrocomireBodyMeltingBareSkullTopThreeRows),
         ],
-        [P.MeltingTwoTopFourRows] =
+        [P.MeltingBareSkullTopFourRows] =
         [
-            Show(Body(49), 32767),
-            Hold,
+            Hold(F.CrocomireBodyMeltingBareSkullTopFourRows),
         ],
         [P.BridgeCollapsed] =
         [
-            Show(Body(25), 5),
-            Show(Body(24), 5),
+            Show(F.CrocomireBodyFarFootForwardArmUprightMouthParted, 5),
+            Show(F.CrocomireBodyFarFootForwardArmUprightMouthShut, 5),
             Cue(K.Cry),
-            Show(Body(25), 5),
-            Show(Body(26), 5),
-            Hold,
+            Show(F.CrocomireBodyFarFootForwardArmUprightMouthParted, 5),
+            Show(F.CrocomireBodyFarFootForwardArmUprightMouthGaping, 5),
         ],
         [P.SkeletonFalling] =
         [
-            Show(Skeleton(0), 10),
-            Show(Skeleton(1), 10),
-            Show(Skeleton(2), 10),
-            Hold,
+            Show(F.CrocomireBodySkeletonToppling, 10),
+            Show(F.CrocomireBodySkeletonLeaning, 10),
+            Show(F.CrocomireBodySkeletonTipping, 10),
         ],
         [P.SkeletonFallsApart] =
         [
-            Show(Skeleton(3), 10),
+            Show(F.CrocomireBodySkeletonArmHeldLevel, 10),
             Dust(-32),
-            Show(Skeleton(4), 5),
+            Show(F.CrocomireBodySkeletonArmDropping, 5),
             Dust(0),
-            Show(Skeleton(4), 5),
+            Show(F.CrocomireBodySkeletonArmDropping, 5),
             Dust(-16),
-            Show(Skeleton(5), 5),
+            Show(F.CrocomireBodySkeletonArmLowered, 5),
             Dust(16),
-            Show(Skeleton(5), 5),
-            Show(Skeleton(6), 10),
-            Show(Skeleton(7), 32),
-            Show(Skeleton(8), 16),
+            Show(F.CrocomireBodySkeletonArmLowered, 5),
+            Show(F.CrocomireBodySkeletonArmPlanted, 10),
+            Show(F.CrocomireBodySkeletonBodySettling, 32),
+            Show(F.CrocomireBodySkeletonArmSplaying, 16),
             Cue(K.SkeletonCollapseSound),
-            Show(Skeleton(9), 10),
-            Show(Skeleton(10), 9),
-            Show(Skeleton(11), 9),
+            Show(F.CrocomireBodySkeletonArmFlat, 10),
+            Show(F.CrocomireBodySkeletonRibsSagging, 9),
+            Show(F.CrocomireBodySkeletonRibsSlumped, 9),
             Dust(0),
-            Show(Skeleton(12), 8),
+            Show(F.CrocomireBodySkeletonArmFallenOff, 8),
             Dust(8),
-            Show(Skeleton(13), 8),
+            Show(F.CrocomireBodySkeletonTailScattering, 8),
             Dust(16),
-            Show(Skeleton(14), 7),
+            Show(F.CrocomireBodySkeletonSpineFallingApart, 7),
             Dust(24),
-            Show(Skeleton(15), 7),
+            Show(F.CrocomireBodySkeletonRibsSplaying, 7),
             Dust(32),
-            Show(Skeleton(16), 6),
+            Show(F.CrocomireBodySkeletonRibsFlattened, 6),
             Dust(40),
-            Show(Skeleton(17), 6),
+            Show(F.CrocomireBodySkeletonBonesGathering, 6),
             Dust(48),
-            Show(Skeleton(18), 6),
+            Show(F.CrocomireBodySkeletonBonesHuddled, 6),
             Dust(56),
-            Show(Skeleton(19), 5),
+            Show(F.CrocomireBodySkeletonRibsBesideSkull, 5),
             Dust(64),
             Cue(K.BigExplosionSound),
-            Show(Skeleton(20), 5),
-            FallInto(P.SkeletonStable),
+            Mark(K.SkeletonCollapsed),
+            Show(F.CrocomireBodySkeletonLastBones, 5),
         ],
         [P.SkeletonStable] =
         [
-            Show(Skeleton(21), 32767),
-            Hold,
+            Hold(F.CrocomireBodySkeletonStable),
         ],
         [P.Dead] =
         [
-            Show(Skeleton(22), 32767),
-            Hold,
+            Hold(F.CrocomireBodyDead),
         ],
         [P.SkeletonFlowingDownRiver] =
         [
-            Show(Skeleton(23), 4),
-            Show(Skeleton(24), 4),
-            Show(Skeleton(25), 4),
-            Show(Skeleton(26), 4),
-            Show(Skeleton(27), 4),
-            Show(Skeleton(28), 4),
-            Show(Skeleton(29), 4),
-            Show(Skeleton(30), 4),
-            Show(Skeleton(31), 4),
-            Show(Skeleton(32), 20),
-            GoTo(P.SkeletonFlowingDownRiver),
+            Show(F.CrocomireBubblesForming, 4),
+            Show(F.CrocomireBubblesWelling, 4),
+            Show(F.CrocomireBubblesSpreading, 4),
+            Show(F.CrocomireBubblesBursting, 4),
+            Show(F.CrocomireBubblesSpraying, 4),
+            Show(F.CrocomireBubblesScattered, 4),
+            Show(F.CrocomireBubblesThinning, 4),
+            Show(F.CrocomireBubblesFading, 4),
+            Show(F.CrocomireBubblesVanishing, 4),
+            Show(F.CrocomireBubblesAdrift, 20),
         ],
     });
 
-    /// <summary>A fight-body or melting frame.</summary>
-    private static CrocomireBodyFrame Body(int index) => new(CrocomireBodyFrameSet.Body, index);
+    /// <summary>How many times his roar shows his gaping mouth, each time with its fight cue, before its long gaping hold.</summary>
+    private const int RoarGapings = 13;
 
-    /// <summary>A skeleton frame.</summary>
-    private static CrocomireBodyFrame Skeleton(int index) => new(CrocomireBodyFrameSet.Skeleton, index);
+    /// <summary>How many times his charge near the spike wall shows his gaping mouth, each time with its fight cue, before closing it.</summary>
+    private const int NearSpikeWallChargeGapings = 13;
+
+    /// <summary>
+    /// His roar while he waits for a hit (#2180): it opens his mouth, gapes, holds it gaping and closes it; once the roar has
+    /// closed his mouth he shows it closed for an update, and after that update's fight cue, which steps him back on a hit,
+    /// he roars again. The wait never runs on into the Power Bomb reaction authored after it.
+    /// </summary>
+    private static AnimationPhase<CrocomireBodySegment>[] Roaring { get; } =
+    [
+        Segments.Whole(P.RoarOpenMouth),
+        Segments.Repeated(P.Gaping, RoarGapings),
+        Segments.Whole(P.RoarGapingHold),
+        Segments.Whole(P.RoarCloseMouth),
+        Segments.Whole(P.RoarCloseMouthLoop),
+    ];
+
+    /// <summary>
+    /// Each animation his fight and death can start or restart, each listing only its own segments (#1938, #2399). The step
+    /// back and the damage wait lead into his roar, which plays again and again until he is hit.
+    /// </summary>
+    private static Dictionary<CrocomireBodyAnimation, Animation<CrocomireBodySegment>> StartingAt { get; } = new Dictionary<CrocomireBodyAnimation, Animation<CrocomireBodySegment>>
+    {
+        [A.IdleSway] = Animation<CrocomireBodySegment>.Looping([Segments.Whole(P.IdleSway)]),
+        [A.ProjectileAttack] = Animation<CrocomireBodySegment>.LeadingInto(
+            [Segments.Whole(P.ClawSwing), Segments.Whole(P.ProjectileAttackOpenMouth)], [Segments.Whole(P.ProjectileAttackSpitting)]),
+        [A.StepForwardAfterDelay] = Animation<CrocomireBodySegment>.LeadingInto([Segments.Whole(P.StepForwardAfterDelay)], [Segments.Whole(P.StepForward)]),
+        [A.StepForward] = Animation<CrocomireBodySegment>.Looping([Segments.Whole(P.StepForward)]),
+        [A.StepBack] = Animation<CrocomireBodySegment>.LeadingInto(
+            [Segments.Whole(P.StepBack), Segments.Whole(P.SteppingBack), Segments.Whole(P.AwaitingHit), Segments.Whole(P.ClawSwing), Segments.Whole(P.ClawSwingFightCue)],
+            Roaring),
+        [A.SteppingBack] = Animation<CrocomireBodySegment>.LeadingInto(
+            [Segments.Whole(P.SteppingBack), Segments.Whole(P.AwaitingHit), Segments.Whole(P.ClawSwing), Segments.Whole(P.ClawSwingFightCue)], Roaring),
+        [A.AwaitingHit] = Animation<CrocomireBodySegment>.LeadingInto(
+            [Segments.Whole(P.AwaitingHit), Segments.Whole(P.ClawSwing), Segments.Whole(P.ClawSwingFightCue)], Roaring),
+        [A.MovingClaws] = Animation<CrocomireBodySegment>.LeadingInto([Segments.Whole(P.ClawSwing), Segments.Whole(P.ClawSwingFightCue)], Roaring),
+        [A.Roar] = Animation<CrocomireBodySegment>.Looping(Roaring),
+        [A.RoarCloseMouth] = Animation<CrocomireBodySegment>.LeadingInto([Segments.Whole(P.RoarCloseMouth), Segments.Whole(P.RoarCloseMouthLoop)], Roaring),
+        [A.PowerBombReactionMouthFullyOpen] = Animation<CrocomireBodySegment>.LeadingInto(
+            [Segments.Whole(P.PowerBombReactionMouthFullyOpen), Segments.Whole(P.PowerBombReactionMouthPartiallyOpen), Segments.Whole(P.ClawSwing)],
+            [Segments.Whole(P.PowerBombReactionCharge)]),
+        [A.PowerBombReactionMouthPartiallyOpen] = Animation<CrocomireBodySegment>.LeadingInto(
+            [Segments.Whole(P.PowerBombReactionMouthPartiallyOpen), Segments.Whole(P.ClawSwing)], [Segments.Whole(P.PowerBombReactionCharge)]),
+        [A.PowerBombReactionMouthNotOpen] = Animation<CrocomireBodySegment>.LeadingInto([Segments.Whole(P.ClawSwing)], [Segments.Whole(P.PowerBombReactionCharge)]),
+        [A.NearSpikeWallCharge] = Animation<CrocomireBodySegment>.LeadingInto(
+            [Segments.Whole(P.NearSpikeWallChargeOpenMouth), Segments.Repeated(P.Gaping, NearSpikeWallChargeGapings), Segments.Whole(P.NearSpikeWallChargeCloseMouth)],
+            [Segments.Whole(P.NearSpikeWallChargeSteps)]),
+        [A.BackOffFromSpikeWall] = Animation<CrocomireBodySegment>.Looping([Segments.Whole(P.BackOffFromSpikeWall)]),
+        [A.MeltingFleshTopRow] = new([Segments.Whole(P.MeltingFleshTopRow)], AnimationEnd.Holds),
+        [A.MeltingFleshTopTwoRows] = new([Segments.Whole(P.MeltingFleshTopTwoRows)], AnimationEnd.Holds),
+        [A.MeltingFleshTopThreeRows] = new([Segments.Whole(P.MeltingFleshTopThreeRows)], AnimationEnd.Holds),
+        [A.MeltingFleshTopFourRows] = new([Segments.Whole(P.MeltingFleshTopFourRows)], AnimationEnd.Holds),
+        [A.MeltingBareSkullTopRow] = new([Segments.Whole(P.MeltingBareSkullTopRow)], AnimationEnd.Holds),
+        [A.MeltingBareSkullTopTwoRows] = new([Segments.Whole(P.MeltingBareSkullTopTwoRows)], AnimationEnd.Holds),
+        [A.MeltingBareSkullTopThreeRows] = new([Segments.Whole(P.MeltingBareSkullTopThreeRows)], AnimationEnd.Holds),
+        [A.MeltingBareSkullTopFourRows] = new([Segments.Whole(P.MeltingBareSkullTopFourRows)], AnimationEnd.Holds),
+        [A.BridgeCollapsed] = new([Segments.Whole(P.BridgeCollapsed)], AnimationEnd.Holds),
+        [A.SkeletonFalling] = new([Segments.Whole(P.SkeletonFalling)], AnimationEnd.Holds),
+        [A.SkeletonFallsApart] = new([Segments.Whole(P.SkeletonFallsApart), Segments.Whole(P.SkeletonStable)], AnimationEnd.Holds),
+        [A.SkeletonStable] = new([Segments.Whole(P.SkeletonStable)], AnimationEnd.Holds),
+        [A.Dead] = new([Segments.Whole(P.Dead)], AnimationEnd.Holds),
+        [A.SkeletonFlowingDownRiver] = Animation<CrocomireBodySegment>.Looping([Segments.Whole(P.SkeletonFlowingDownRiver)]),
+    };
+
+    /// <summary>The animation <paramref name="animation"/> names.</summary>
+    internal static Animation<CrocomireBodySegment> StartingWith(CrocomireBodyAnimation animation) => StartingAt[animation];
+
+    /// <summary>
+    /// Shows <paramref name="frame"/> for good (#1627): the body rests on it until its owner starts another animation. A shot
+    /// that adds to or resets the body's frame timer only moves the update the rest is reached again, which plays nothing.
+    /// </summary>
+    private static AnimationBeat<EnemyFrameId, CrocomireBodyCue> Hold(EnemyFrameId frame) =>
+        new AnimationBeat<EnemyFrameId, CrocomireBodyCue>.HeldFrame(frame);
+
+    /// <summary>
+    /// His mouth opening as he waits for damage, his arm upright (#2465): from nearly shut through closing and opening less
+    /// to open, each picture for <paramref name="updates"/>.
+    /// </summary>
+    private static AnimationBeat<EnemyFrameId, CrocomireBodyCue>[] MouthOpening(int updates) =>
+    [
+        Show(F.CrocomireBodyArmUprightMouthNearlyShut, updates),
+        Show(F.CrocomireBodyArmUprightMouthMostlyClosed, updates),
+        Show(F.CrocomireBodyArmUprightMouthHalfClosed, updates),
+        Show(F.CrocomireBodyArmUprightMouthClosing, updates),
+        Show(F.CrocomireBodyArmUprightMouthOpenLess, updates),
+        Show(F.CrocomireBodyArmUprightMouthOpen, updates),
+    ];
+
+    /// <summary>
+    /// His mouth closing as he waits for damage, his arm upright (#2465): from opening less back to nearly shut, each
+    /// picture for <paramref name="updates"/>; the shut mouth that follows is held as long as the wait says.
+    /// </summary>
+    private static AnimationBeat<EnemyFrameId, CrocomireBodyCue>[] MouthClosing(int updates) =>
+    [
+        Show(F.CrocomireBodyArmUprightMouthOpenLess, updates),
+        Show(F.CrocomireBodyArmUprightMouthClosing, updates),
+        Show(F.CrocomireBodyArmUprightMouthHalfClosed, updates),
+        Show(F.CrocomireBodyArmUprightMouthMostlyClosed, updates),
+        Show(F.CrocomireBodyArmUprightMouthNearlyShut, updates),
+    ];
 
     /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<CrocomireBodyProgram, CrocomireBodyFrame, CrocomireBodyCue> Show(CrocomireBodyFrame frame, int duration) =>
-        AnimationProgramStep<CrocomireBodyProgram, CrocomireBodyFrame, CrocomireBodyCue>.Show(frame, duration);
+    private static AnimationBeat<EnemyFrameId, CrocomireBodyCue> Show(EnemyFrameId frame, int duration) =>
+        new AnimationBeat<EnemyFrameId, CrocomireBodyCue>.Frame(frame, duration);
 
-    /// <summary>Publishes a cue of <paramref name="kind"/>.</summary>
-    private static AnimationProgramStep<CrocomireBodyProgram, CrocomireBodyFrame, CrocomireBodyCue> Cue(CrocomireBodyCueKind kind) =>
-        AnimationProgramStep<CrocomireBodyProgram, CrocomireBodyFrame, CrocomireBodyCue>.Publish(new(kind, 0));
+    /// <summary>Publishes a signalling cue of <paramref name="kind"/>.</summary>
+    private static AnimationBeat<EnemyFrameId, CrocomireBodyCue> Cue(CrocomireBodyCueKind kind) =>
+        new AnimationBeat<EnemyFrameId, CrocomireBodyCue>.Event(new CrocomireBodyCue.Signal(kind));
+
+    /// <summary>Marks the moment <paramref name="kind"/> names (#2301), which his state notes and which plays nothing.</summary>
+    private static AnimationBeat<EnemyFrameId, CrocomireBodyCue> Mark(CrocomireBodyCueKind kind) =>
+        new AnimationBeat<EnemyFrameId, CrocomireBodyCue>.Marker(new CrocomireBodyCue.Signal(kind));
 
     /// <summary>Publishes a big dust cloud <paramref name="offset"/> pixels from the body.</summary>
-    private static AnimationProgramStep<CrocomireBodyProgram, CrocomireBodyFrame, CrocomireBodyCue> Dust(int offset) =>
-        AnimationProgramStep<CrocomireBodyProgram, CrocomireBodyFrame, CrocomireBodyCue>.Publish(new(CrocomireBodyCueKind.Dust, offset));
+    private static AnimationBeat<EnemyFrameId, CrocomireBodyCue> Dust(int offset) =>
+        new AnimationBeat<EnemyFrameId, CrocomireBodyCue>.Event(new CrocomireBodyCue.Dust(offset));
 
-    /// <summary>Continues at the start of <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<CrocomireBodyProgram, CrocomireBodyFrame, CrocomireBodyCue> GoTo(CrocomireBodyProgram program) =>
-        AnimationProgramStep<CrocomireBodyProgram, CrocomireBodyFrame, CrocomireBodyCue>.GoTo(program);
+    /// <summary>
+    /// One swing of his claw (#2557): the arm bent and raised, then outstretched, lowering and returning, five updates each,
+    /// with the big explosion sound; dust rises at <paramref name="startDust"/> as it starts and at
+    /// <paramref name="reachDust"/> as it reaches out.
+    /// </summary>
+    private static AnimationBeat<EnemyFrameId, CrocomireBodyCue>[] ClawSwing(int startDust, int reachDust) =>
+    [
+        Dust(startDust),
+        Show(F.CrocomireBodySwingingArmBent, 5),
+        Show(F.CrocomireBodySwingingArmRaised, 5),
+        Dust(reachDust),
+        Show(F.CrocomireBodySwingingArmOutstretched, 5),
+        Show(F.CrocomireBodySwingingArmLowering, 5),
+        Show(F.CrocomireBodySwingingArmReturning, 5),
+        Cue(K.BigExplosionSound),
+    ];
 
-    /// <summary>Runs on into <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<CrocomireBodyProgram, CrocomireBodyFrame, CrocomireBodyCue> FallInto(CrocomireBodyProgram program) =>
-        AnimationProgramStep<CrocomireBodyProgram, CrocomireBodyFrame, CrocomireBodyCue>.FallInto(program);
+    /// <summary>
+    /// His retreat (#2557): the far-foot poses from upright back to square, eight updates each, taking
+    /// <paramref name="raisingDust"/> on the first and fourth and <paramref name="plain"/> otherwise, shaking the screen on
+    /// the last, then his fight's next choice.
+    /// </summary>
+    private static AnimationBeat<EnemyFrameId, CrocomireBodyCue>[] Retreat(CrocomireStep plain, CrocomireStep raisingDust) =>
+    [
+        Show(F.CrocomireBodyFarFootForwardArmUpright, 8),
+        Step(raisingDust),
+        Show(F.CrocomireBodyFarFootForwardArmLifting, 8),
+        Step(plain),
+        Show(F.CrocomireBodyFarFootForwardArmSweeping, 8),
+        Step(plain),
+        Show(F.CrocomireBodyFarFootForwardArmReaching, 8),
+        Step(raisingDust),
+        Show(F.CrocomireBodyFarFootForwardArmSquare, 8),
+        Cue(K.ShakeScreen),
+        Step(plain),
+        Cue(K.FightAi),
+    ];
 
-    /// <summary>Holds the last frame: the native sleep.</summary>
-    private static AnimationProgramStep<CrocomireBodyProgram, CrocomireBodyFrame, CrocomireBodyCue> Hold =>
-        AnimationProgramStep<CrocomireBodyProgram, CrocomireBodyFrame, CrocomireBodyCue>.Hold;
+    /// <summary>
+    /// His charge (#2557): a stride on the near foot, <paramref name="plainStep"/>, a stride on the far foot, then his
+    /// fight's next choice; each pose shows for <paramref name="updates"/>.
+    /// </summary>
+    private static AnimationBeat<EnemyFrameId, CrocomireBodyCue>[] ChargeWalk(int updates, AnimationBeat<EnemyFrameId, CrocomireBodyCue> plainStep) =>
+    [
+        .. ChargeStride([F.CrocomireBodyNearFootForwardArmBent, F.CrocomireBodyNearFootForwardArmSquare, F.CrocomireBodyNearFootForwardArmReaching,
+            F.CrocomireBodyNearFootForwardArmSweeping, F.CrocomireBodyNearFootForwardArmLifting, F.CrocomireBodyNearFootForwardArmUpright], updates, plainStep),
+        plainStep,
+        .. ChargeStride([F.CrocomireBodyFarFootForwardArmBent, F.CrocomireBodyFarFootForwardArmSquare, F.CrocomireBodyFarFootForwardArmReaching,
+            F.CrocomireBodyFarFootForwardArmSweeping, F.CrocomireBodyFarFootForwardArmLifting, F.CrocomireBodyFarFootForwardArmUpright], updates, plainStep),
+        Cue(K.FightAi),
+    ];
+
+    /// <summary>
+    /// One foot's stride of his charge: its six poses from bent to upright, shaking the screen and raising dust as it lands
+    /// and raising dust again on the fourth pose, taking <paramref name="plainStep"/> after the others but the last.
+    /// </summary>
+    private static AnimationBeat<EnemyFrameId, CrocomireBodyCue>[] ChargeStride(
+        F[] poses, int updates, AnimationBeat<EnemyFrameId, CrocomireBodyCue> plainStep) =>
+    [
+        Show(poses[0], updates),
+        Cue(K.ShakeScreen),
+        Step(CrocomireStepDefinitions.AdvanceRaisingDust),
+        Show(poses[1], updates),
+        plainStep,
+        Show(poses[2], updates),
+        plainStep,
+        Show(poses[3], updates),
+        Step(CrocomireStepDefinitions.AdvanceRaisingDust),
+        Show(poses[4], updates),
+        plainStep,
+        Show(poses[5], updates),
+    ];
+
+    /// <summary>Publishes a walk cue taking <paramref name="step"/>.</summary>
+    private static AnimationBeat<EnemyFrameId, CrocomireBodyCue> Step(CrocomireStep step) =>
+        new AnimationBeat<EnemyFrameId, CrocomireBodyCue>.Event(new CrocomireBodyCue.Step(step));
 }

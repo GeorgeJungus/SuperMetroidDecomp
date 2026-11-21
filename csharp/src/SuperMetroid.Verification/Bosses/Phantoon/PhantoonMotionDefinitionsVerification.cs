@@ -1,4 +1,4 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Bosses.Phantoon;
 using SuperMetroid.AssetExtraction.Cartridge;
 
@@ -7,44 +7,67 @@ namespace SuperMetroid.Verification.Bosses.Phantoon;
 /// <summary>Checks Phantoon figure-eight speed constants and phase transitions against the cartridge.</summary>
 internal static class PhantoonMotionDefinitionsVerification
 {
-    /// <summary>Compares fourteen native words and exercises both real speed adjusters across fractional, whole, and phase boundary values.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Phantoon motion")]
-    internal static void VerifyCompiledPhantoonMotion(SuperMetroidAddressSpace rom)
+    /// <summary>Compares fourteen native words and exercises both real speed adjusters across fractional, reachable whole, and phase boundary values.</summary>
+    internal static void VerifyCompiledPhantoonMotion(CartridgeImportAddressSpace rom)
     {
-        ushort[] definitions = [PhantoonMotionDefinitions.SlowFraction, PhantoonMotionDefinitions.SlowWhole,
-            PhantoonMotionDefinitions.FastFraction, PhantoonMotionDefinitions.FastWhole,
+        // Each definition is the signed value the cartridge's word holds; every unsigned one is below $8000.
+        // The cartridge keeps each speed change as its fraction's word and its whole word, once for each direction (#1936).
+        PhantoonPathSpeed slow = PhantoonMotionDefinitions.SlowSpeedChange, fast = PhantoonMotionDefinitions.FastSpeedChange;
+        int[] definitions = [slow.Fraction, slow.WholePixels,
+            fast.Fraction, fast.WholePixels,
             PhantoonMotionDefinitions.ForwardSlowCap, PhantoonMotionDefinitions.ForwardFastCap,
-            PhantoonMotionDefinitions.ForwardMinimum, PhantoonMotionDefinitions.SlowFraction,
-            PhantoonMotionDefinitions.SlowWhole, PhantoonMotionDefinitions.FastFraction,
-            PhantoonMotionDefinitions.FastWhole, PhantoonMotionDefinitions.ReverseSlowCap,
+            PhantoonMotionDefinitions.ForwardMinimum, slow.Fraction,
+            slow.WholePixels, fast.Fraction,
+            fast.WholePixels, PhantoonMotionDefinitions.ReverseSlowCap,
             PhantoonMotionDefinitions.ReverseFastCap, PhantoonMotionDefinitions.ReverseMaximum];
         var native = new ushort[14];
         for (int i = 0; i < native.Length; i++)
         {
             int address = 0xa7cd73 + i * 2;
-            native[i] = CartridgeImportSource.Require(rom).ReadCartridgeWord(address);
-            AssertEqual(native[i], definitions[i], "Phantoon compiled motion native word");
+            native[i] = rom.ReadCartridgeWord(address);
+            AssertEqual(unchecked((short)native[i]), definitions[i], "Phantoon compiled motion value");
         }
-        Action<PhantoonPartState> forward = PhantoonPatterns.AdjustPhantoonForwardFigureEightSpeed;
-        Action<PhantoonPartState> reverse = PhantoonPatterns.AdjustPhantoonReverseFigureEightSpeed;
-        var words = new PhantoonPartState();
-        ushort[] phases = [0, 1, 2, 3, 0xffff];
+        Action<PhantoonFigureEightState> forward = PhantoonPatterns.AdjustPhantoonForwardFigureEightSpeed;
+        Action<PhantoonFigureEightState> reverse = PhantoonPatterns.AdjustPhantoonReverseFigureEightSpeed;
+        // The phase words the cartridge writes: the slow start, the surge and settling (PhantoonFigureEightStageWords).
+        ushort[] phases = [0, 1, 2];
         ushort[] fractions = [0, 1, 0x5ff, 0x600, 0xefff, 0xf000, 0xf9ff, 0xfa00, 0xffff];
-        foreach (bool backwards in new[] { false, true })
-        foreach (ushort phase in phases)
-        foreach (ushort fraction in fractions)
-        for (int whole = 0; whole <= ushort.MaxValue; whole++)
+        PhantoonMotionCase[] cases = [.. new[] { false, true }.SelectMany(backwards => phases.SelectMany(phase =>
+            fractions.Select(fraction => new PhantoonMotionCase(backwards, phase, fraction))))];
+        // Each direction, phase and fraction sweeps every whole speed on one worker, adjusting a state of its own; the
+        // adjustments change only the state they are given.
+        ParallelSweep.For(0, cases.Length, index =>
         {
-            words.SpeedFraction = fraction;
-            words.SpeedWhole = (ushort)whole;
-            words.SpeedPhase = phase;
-            (ushort low, ushort high, ushort next) = Expected(fraction, (ushort)whole, phase, backwards);
-            (backwards ? reverse : forward)(words);
-            AssertEqual(low, words.SpeedFraction, "Phantoon real fractional speed after adjustment");
-            AssertEqual(high, words.SpeedWhole, "Phantoon real signed whole speed after adjustment");
-            AssertEqual(next, words.SpeedPhase, "Phantoon real acceleration phase transition");
+            (bool backwards, ushort phase, ushort fraction) = cases[index];
+            var words = new PhantoonFigureEightState();
+            // Every whole speed the figure-eight reaches, with a margin: its caps keep it within seven entries of rest.
+            for (int whole = -16; whole <= 16; whole++)
+            {
+                words.Speed = global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Bosses.Phantoon.PhantoonPathSpeed>([typeof(global::SuperMetroid.Core.Spatial.SignedSixteenSixteen)], new object?[] { SignedSixteenSixteen.FromParts(whole, fraction) });
+                words.Stage = SuperMetroid.TestSupport.MovieReplay.PhantoonFigureEightStageWords.Decode(phase);
+                (ushort low, ushort high, ushort next) = Expected(fraction, unchecked((ushort)whole), phase, backwards);
+                (backwards ? reverse : forward)(words);
+                AssertEqual(low, words.Speed.Fraction, "Phantoon real fractional speed after adjustment");
+                AssertEqual(high, words.Speed.UnsignedWholePixels, "Phantoon real signed whole speed after adjustment");
+                AssertEqual(SuperMetroid.TestSupport.MovieReplay.PhantoonFigureEightStageWords.Decode(next), words.Stage, "Phantoon real acceleration phase transition");
+            }
+        });
+        Console.WriteLine("Phantoon motion: 14 native words and 1,782 real speed/stage adjustments match without a bus.");
+        foreach (bool backwards in new[] { false, true })
+        {
+            // A pass from rest runs the stages in their order and returns to its start, as the cartridge's phase word does.
+            var body = new PhantoonFigureEightState { Speed = PhantoonPathSpeed.FromPlaces(backwards ? 0 : 1) };
+            var stages = new List<PhantoonFigureEightStage> { body.Stage };
+            while (stages.Count < 4)
+            {
+                (backwards ? reverse : forward)(body);
+                if (body.Stage != stages[^1])
+                    stages.Add(body.Stage);
+            }
+            AssertTrue(stages.SequenceEqual([PhantoonFigureEightStage.EasingIn, PhantoonFigureEightStage.Surging,
+                PhantoonFigureEightStage.Settling, PhantoonFigureEightStage.EasingIn]),
+                $"a figure-eight's {(backwards ? "returning" : "forward")} pass eases in, surges, settles and eases in again");
         }
-        Console.WriteLine("Phantoon motion: 14 native words and 5,898,240 real speed/phase adjustments match without a bus.");
 
         // Use the ROM records, wide arithmetic and explicit word extraction independently
         // of the production add/sub helpers. Signed comparisons intentionally wrap at 16 bits.

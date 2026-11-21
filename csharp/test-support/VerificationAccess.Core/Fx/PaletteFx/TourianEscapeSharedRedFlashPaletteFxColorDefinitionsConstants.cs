@@ -1,5 +1,7 @@
 
-namespace SuperMetroid.Core.Fx.PaletteFx;
+using SuperMetroid.AssetExtraction.Fx.PaletteFx;
+
+namespace SuperMetroid.Core.Fx.ColourEffects;
 
 /// <summary>Cartridge values of <see cref="TourianEscapeSharedRedFlashPaletteFxColorDefinitions"/> that only verification reads.</summary>
 internal static class TourianEscapeSharedRedFlashPaletteFxColorDefinitionsConstants
@@ -14,7 +16,7 @@ internal static class TourianEscapeSharedRedFlashPaletteFxColorDefinitionsConsta
         internal static int CycleFrames => TourianEscapeSharedRedFlashPaletteFxColorDefinitionsConstants.CycleFrames;
     }
     /// <summary>Colour <paramref name="color"/> of record <paramref name="frame"/>.</summary>
-    public static PaletteFxColorKey Color(int frame, int color) => TourianEscapeSharedRedFlashPaletteFxColorDefinitions.Rows.Color(frame, color);
+    public static PaletteFxColorKey Color(int frame, int color) => TourianEscapeSharedRedFlashPaletteFxColorDefinitions.ColorFrames.Color(frame, color);
     /// <summary>The shared loop contains fourteen records.</summary>
-    public static int FrameCount => TourianEscapeSharedRedFlashPaletteFxColorDefinitions.Rows.FrameCount;
+    public static int FrameCount => TourianEscapeSharedRedFlashPaletteFxColorDefinitions.ColorFrames.FrameCount;
 }

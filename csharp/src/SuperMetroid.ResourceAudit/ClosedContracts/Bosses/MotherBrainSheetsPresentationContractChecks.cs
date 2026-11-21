@@ -1,13 +1,14 @@
+using SuperMetroid.Core.Assets;
+using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.Tooling;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
-using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
-using SuperMetroid.Core.Rooms.Artwork;
 using SuperMetroid.ResourceAudit.Reports;
 using SuperMetroid.ResourceAudit.Resources;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Rooms;
+using SuperMetroid.AssetExtraction.Rooms.Artwork;
+using SuperMetroid.AssetExtraction.Bosses.MotherBrain.Artwork;
 
 namespace SuperMetroid.ResourceAudit.ClosedContracts.Bosses;
 
@@ -24,14 +25,14 @@ internal static class MotherBrainSheetsPresentationContractChecks
             int rows = (tiles + columns - 1) / columns;
             using var png = new MemoryStream();
             IndexedPng.Write(png, new(checked((ushort)(columns * 8)), checked((ushort)(rows * 8))), new byte[columns * rows * 64],
-                Enumerable.Range(0, 16).Select(_ => new Rgba32(0, 0, 0, 255)).ToArray());
+                Enumerable.Range(0, 16).Select(_ => new RgbaPixel(0, 0, 0, 255)).ToArray());
             png.Position = 0;
-            return RoomCharacterAtlas.Load(png, count);
+            return RoomCharacterAtlasPng.Read(png, count);
         }
-        var sheets = MotherBrainSpecialSpriteArtworkDefinitions.All.ToDictionary(sheet => sheet.SourceAddress,
+        var sheets = MotherBrainSpecialSpriteSheetDefinitions.All.ToDictionary(sheet => sheet.Sheet,
             sheet => Sheet(sheet.ByteCount));
-        int first = MotherBrainSpecialSpriteArtworkDefinitions.Legs.SourceAddress;
-        var malformed = new Dictionary<int, RoomCharacterAtlas>(sheets);
+        MotherBrainSpriteSheet first = MotherBrainSpecialSpriteSheetDefinitions.Legs.Sheet;
+        var malformed = new Dictionary<MotherBrainSpriteSheet, RoomCharacterAtlas>(sheets);
         malformed[first] = Sheet(RoomCharacterAtlasFormat.BytesPerTile);
         bool rejected = false;
         try { _ = new MotherBrainSpecialSpriteArtworkCatalog(malformed); }
@@ -39,27 +40,29 @@ internal static class MotherBrainSheetsPresentationContractChecks
         Require(rejected, "a required sheet with incomplete transfer pages must fail at construction");
         var catalog = new MotherBrainSpecialSpriteArtworkCatalog(sheets);
         sheets.Remove(first);
-        Require(catalog.Get(first).Transfer.Length ==
-            MotherBrainSpecialSpriteArtworkDefinitions.Legs.ByteCount, "catalog keys must be independent of the input dictionary");
+        Require(catalog.Get(first).Characters.Length ==
+            MotherBrainSpecialSpriteSheetDefinitions.Legs.ByteCount, "catalog keys must be independent of the input dictionary");
 
         var trees = MotherBrainSheetsClosedContractDefinitions.All.SelectMany(contract => contract.Sources)
             .DistinctBy(source => source.Path).Select(source => CSharpSyntaxTree.ParseText(
                 File.ReadAllText(source.Path), path: source.Path)).ToList<SyntaxTree>();
         trees.Add(CoreGlobalUsings.Tree());
         SyntaxTree calls = CSharpSyntaxTree.ParseText($$"""
-            using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
+            using SuperMetroid.AssetExtraction.Bosses.MotherBrain.Artwork;
+
             class SheetConsumer {
-                void Inspect(MotherBrainSpecialSpriteArtworkCatalog sheets, int selected) {
-                    sheets.Get({{first}});
+                void Inspect(MotherBrainSpecialSpriteArtworkCatalog sheets, MotherBrainSpriteSheet selected) {
+                    sheets.Get(MotherBrainSpriteSheet.{{first}});
                     sheets.Get(selected);
-                    sheets.Get(0);
+                    sheets.Get(MotherBrainSpriteSheet.Corpse);
                 }
             }
             """, path: "fixture-mb-sheets-consumer.cs");
         trees.Add(calls);
         string[] platforms = RequiredReflection.TrustedPlatformAssemblies();
         CSharpCompilation Compile(IEnumerable<SyntaxTree> sources) => CSharpCompilation.Create("MotherBrainSheetsFixture", sources,
-            platforms.Append(typeof(MotherBrainSpecialSpriteArtworkCatalog).Assembly.Location).Distinct()
+            platforms.Append(typeof(MotherBrainSpecialSpriteArtworkCatalog).Assembly.Location)
+                .Append(typeof(SuperMetroid.Core.Ensure).Assembly.Location).Distinct()
                 .Select(path => MetadataReference.CreateFromFile(path)),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         AuditReport Inspect(CSharpCompilation compilation, bool adapted)

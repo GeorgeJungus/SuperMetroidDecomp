@@ -1,23 +1,22 @@
-using SuperMetroid.Core.World.Artwork;
 using SuperMetroid.Core.Enemies;
 
 namespace SuperMetroid.Core.Bosses.Crocomire;
 
-/// <summary>Verification's native view of <see cref="CrocomireBodyCollisionDefinitions"/>: frames by bank-$A4 address.</summary>
+/// <summary>Verification's native view of <see cref="CrocomireBodyCollision"/>: frames by bank-$A4 address.</summary>
 internal static class CrocomireBodyCollisionDefinitionsAccess
 {
     /// <summary>Native views of the catalog.</summary>
-    extension(CrocomireBodyCollisionDefinitions)
+    extension(CrocomireBodyCollision)
     {
+        /// <summary>Native bank containing Crocomire's body frames and hitboxes.</summary>
+        internal static byte Bank => 0xa4;
+
         /// <summary>Whether the living or defeated body frame at native address <paramref name="frame"/> has compiled collision.</summary>
-        internal static bool HasFrame(ushort frame) => RoomEnemySlotFrameAccess.Shows(CrocomireBodyCollisionDefinitions.Bank, frame)
-            ? CrocomireBodyCollisionDefinitions.HasFrame(EnemyFrames.Installed, RoomEnemySlotFrameAccess.FrameAt(CrocomireBodyCollisionDefinitions.Bank, frame))
-            : CrocomireCorpseCollisionDefinitions.HasFrame(frame);
+        internal static bool HasFrame(ushort frame) =>
+            CrocomireBodyCollision.HasFrame(RoomEnemyPlaceFrameAccess.TryFrameAt(CrocomireBodyCollision.Bank, frame));
 
         /// <summary>The components of the living or defeated body frame at native address <paramref name="frame"/>.</summary>
-        internal static ReadOnlySpan<CrocomireBodyCollisionComponent> ComponentsAt(ushort frame) =>
-            RoomEnemySlotFrameAccess.Shows(CrocomireBodyCollisionDefinitions.Bank, frame)
-                ? CrocomireBodyCollisionDefinitions.ComponentsAt(EnemyFrames.Installed, RoomEnemySlotFrameAccess.FrameAt(CrocomireBodyCollisionDefinitions.Bank, frame))
-                : CrocomireCorpseCollisionDefinitions.ComponentsAt(frame);
+        internal static ReadOnlySpan<EnemyCollisionComponent> ComponentsAt(ushort frame) =>
+            CrocomireBodyCollision.ComponentsAt(RoomEnemyPlaceFrameAccess.TryFrameAt(CrocomireBodyCollision.Bank, frame));
     }
 }

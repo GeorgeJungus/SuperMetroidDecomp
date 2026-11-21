@@ -1,122 +1,166 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Fx.PaletteFx;
 
 namespace SuperMetroid.Core.Bosses.Torizo;
 
 /// <summary>
-/// Debugger-visible state that extends Bomb Torizo's ordinary $40-byte enemy slot. The
-/// original actor aliases the bank-$AA boss variable arrays at $7800-$781F; spelling those
-/// words out here keeps the state inspectable without pretending unrelated common slot
-/// fields have the same meaning.
+/// Torizo's state beyond what every enemy has. The Torizo's entity owns it as its species state (#2030).
 /// </summary>
 public sealed class TorizoEnemyState
 {
-    /// <summary>Attaches variant-specific boss variables to the existing physical enemy slot.</summary>
-    internal TorizoEnemyState(RoomEnemySlot slot, bool isGolden)
+    /// <summary>Creates the state of a Torizo of <paramref name="variant"/>, Bomb or Golden Torizo.</summary>
+    internal TorizoEnemyState(TorizoVariant variant)
     {
-        Slot = slot;
-        IsGolden = isGolden;
+        Variant = Ensure.NotNull(variant);
     }
 
-    /// <summary>The owning room enemy body slot, whose common position, health, properties, and instruction state this extension supplements.</summary>
-    public RoomEnemySlot Slot { get; }
+    /// <summary>Which way Torizo faces, which foot leads and whether it is turning around (#2237).</summary>
+    internal TorizoPosture Posture { get; set; }
 
-    /// <summary>Which way Torizo faces, which leg is forward and whether it is turning around.</summary>
-    internal TorizoPostureFlags Posture { get; set; }
+    /// <summary>Whether Golden Torizo has caught a Super Missile; later shots bypass the catch and stun him.</summary>
+    internal bool CaughtSuperMissile { get; set; }
 
     /// <summary>
-    /// The authored low thirteen bits of parameter one, kept beside the posture: a launched egg carries them with the
-    /// posture.
+    /// Whether Golden Torizo is stunned: a Super Missile hit or another family's shot stuns him, his stun-health interrupt
+    /// reads it, and his stun animation's unmark cue clears it.
     /// </summary>
-    internal int PostureParameterLowBits
-    {
-        get;
-        set => field = Ensure.BetweenInclusive(0, TorizoParameterFlagCodec.PostureLowBitsMask, value);
-    }
+    internal bool Stunned { get; set; }
 
-    /// <summary>The behaviour latches: a caught Super Missile, a stun, and Bomb Torizo's blown-up face and gut.</summary>
-    internal TorizoBehaviorFlags Behavior { get; set; }
-    /// <summary>Whether the owning definition is Golden Torizo ($EF7F), rather than Bomb Torizo ($EEFF); fixed at initialization.</summary>
-    public bool IsGolden { get; }
-
-    /// <summary>Persistent target colors and numerator shared by awakening and death fades.</summary>
-    internal CartridgePaletteTransition? PaletteTransition { get; set; }
-
-    /// <summary>The body program's cursor, in place of the native instruction pointer.</summary>
-    internal AnimationProgramCursor<TorizoBodyProgram> BodyProgram { get; set; }
-
-    /// <summary>Native <c>toriz_var_00</c>: the body program's return/landing point.</summary>
-    internal AnimationProgramCursor<TorizoBodyProgram> ReturnCursor { get; set; }
-
-    /// <summary>Native <c>toriz_var_01</c>: the body program the gut explosion interrupted, restored afterwards.</summary>
-    internal AnimationProgramCursor<TorizoBodyProgram> InterruptedCursor { get; set; }
-
-    /// <summary>Native <c>toriz_var_03</c>: delayed in-air transition counter.</summary>
-    public NativeCountdown AirTransitionTimer { get; internal set; }
+    /// <summary>Whether Bomb Torizo's face is blown up; its faceless animations walk on from here, and its death sets it.</summary>
+    internal bool FaceBlownUp => Breakage == TorizoBreakage.GutAndFaceBlownUp;
 
     /// <summary>
-    /// Native <c>toriz_var_04</c>, held as whether the body's animation is locked: the awakening list locks it and
+    /// How the Torizo walks as it now is (#2472): its own walk with its face, and Bomb Torizo's faceless walk once its face
+    /// is blown up. Its turn toward a Samus behind it is this walk's turn about.
+    /// </summary>
+    internal TorizoWalker Walker => FaceBlownUp ? TorizoWalkerDefinitions.FacelessBombTorizo : Variant.Walker;
+
+    /// <summary>Whether Bomb Torizo's gut is blown up, which its first low-health interruption sets, and its death too.</summary>
+    internal bool GutBlownUp => Breakage != TorizoBreakage.Intact;
+
+    /// <summary>How far Bomb Torizo's body has broken (#2560): intact, his gut blown up, then his face too.</summary>
+    internal TorizoBreakage Breakage { get; set; }
+    /// <summary>Which Torizo this is, Bomb or Golden Torizo, whose values its fight reads (#1931, #2410); fixed at initialization.</summary>
+    internal TorizoVariant Variant { get; }
+
+    /// <summary>His colours: the colouring shown, the fade his awakening or death runs toward it and his belly's glow (#2236).</summary>
+    internal TorizoColours Colours { get; } = new();
+
+    /// <summary>The body animation playing and where it stands in it (#1600).</summary>
+    internal AnimationPlayback<TorizoBodySegment> BodyPlayback { get; set; }
+
+    /// <summary>
+    /// The animation the Torizo's jump or fall continues in, as the jump or fall names it (#2028, #2411): a jump's fall, which
+    /// its rise ends in, or a fall's landing. Every jump and fall names it as it starts to leap, before its leap moves it.
+    /// </summary>
+    internal TorizoAnimation Landing { get; set; }
+
+    /// <summary>
+    /// Where an attack or a stagger interrupted the Torizo's walk, which resumes there when it ends (#2028): only an attack
+    /// that interrupted the walk resumes it.
+    /// </summary>
+    internal AnimationPlayback<TorizoBodySegment> InterruptedWalk { get; set; }
+
+    /// <summary>Where the gut explosion interrupted the body's play, resumed afterwards.</summary>
+    internal AnimationPlayback<TorizoBodySegment> InterruptedPlayback { get; set; }
+
+    /// <summary>
+    /// The wait before the walking Torizo turns toward Samus, or null while no turn is due (#1931, #2410): a walking step
+    /// loads it when Samus is behind the Torizo, a wall in its way clears it, and its walking motion steps it.
+    /// </summary>
+    public BossCountdown? TurnTowardSamus { get; internal set; }
+
+    /// <summary>
+    /// Whether the body's animation is locked: the awakening animation locks it and
     /// later unlocks it. While it is locked Bomb Torizo rejects shots before common damage, and Golden Torizo sends
-    /// them to common damage without its catches or its stun. The cartridge marks the lock with a nonzero word that
-    /// nothing reads; every test is locked versus unlocked.
+    /// them to common damage without its catches or its stun. Every test is locked versus unlocked.
     /// </summary>
     public bool AnimationLocked { get; internal set; }
 
     /// <summary>
-    /// Native <c>toriz_var_09</c>: stepping cues counted since a decision last reset it, from zero to
-    /// <see cref="LargestCount"/>. Golden Torizo's repeated-jump branch fires once it reaches eight.
+    /// Stepping cues counted since a decision last reset it. Golden Torizo's repeated-jump decision fires once it
+    /// reaches <see cref="TorizoDecisionDefinitions.RepeatedJumpSteps"/> and resets it, and that decision follows every
+    /// one of its stepping cues; Bomb Torizo never reads it (#1945).
     /// </summary>
     public int DecisionCounter { get; internal set; }
 
-    /// <summary>Whether Golden Torizo's eye beams explode on impact; its eye-beam list enables them.</summary>
+    /// <summary>
+    /// The eggs Golden Torizo has laid that may remain (#2332): its egg-laying run repeats while any of them is still an
+    /// egg. An egg that hatches into nothing or breaks leaves its place, which another projectile may take.
+    /// </summary>
+    internal List<EnemyProjectile> LaidEggs { get; } = [];
+
+    /// <summary>
+    /// Whether any egg Golden Torizo laid remains, each egg answering by its own life: it remains while it holds its place,
+    /// and an egg that has gone is forgotten. The laying keeps each laid egg's place, so a place another egg has since taken
+    /// still counts while that egg holds it (#2332); every such egg is one Golden Torizo laid, which answers for itself here.
+    /// </summary>
+    internal bool EggsRemain()
+    {
+        LaidEggs.RemoveAll(egg => !egg.IsActive);
+        return LaidEggs.Count > 0;
+    }
+
+    /// <summary>Whether Golden Torizo's eye beams explode on impact; its eye-beam animation enables them.</summary>
     public bool EyeBeamExplosionsEnabled { get; internal set; }
 
     /// <summary>
-    /// Native <c>toriz_var_07</c>: consecutive frames Samus has space-jumped, from zero to <see cref="LargestCount"/>.
-    /// Past 360 it lets Golden Torizo's forward leap fire without its input and random gates.
+    /// Consecutive frames Samus has space-jumped, 0 through 65535 (<see cref="WrappingCounter"/>). Past
+    /// <see cref="TorizoDecisionDefinitions.SpaceJumpLeapFrames"/> it lets Golden Torizo's forward leap fire without its
+    /// input and random gates. The wrap is gameplay (#1945): once the count passes its largest it starts again from zero,
+    /// and the leap waits for its gates again until the count passes the leap's frames once more.
     /// </summary>
     public int SamusSpaceJumpFrames { get; internal set; }
 
     /// <summary>
-    /// Signed 8.8 jump velocity words. The walking instructions reuse the native X word for a
-    /// signed whole-pixel walk delta, which they read as whole pixels.
+    /// The velocity of the Torizo's jumps and falls, in pixels per update. A walking step moves the Torizo by its own whole pixels and
+    /// leaves its sideways velocity at <see cref="TorizoWalkLeftVelocity"/>. Any change to its vertical speed ends the
+    /// resting fall (<see cref="FallsAtRestingSpeed"/>).
     /// </summary>
-    public EightEightVector<RoomPixels> Velocity { get; internal set; }
+    public PixelVelocity<RoomPixels> Velocity
+    {
+        get;
+        internal set
+        {
+            if (value.Y != field.Y)
+                FallsAtRestingSpeed = false;
+            field = value;
+        }
+    }
 
     /// <summary>
-    /// Signed 8.8 acceleration a jump adds to <see cref="Velocity"/> every frame until it lands. Only the Y axis is
-    /// meaningful; X stays zero, so adding the whole vector leaves the horizontal velocity unchanged.
+    /// Whether the Torizo falls at <see cref="TorizoMotionDefinitions.RestingFallSpeed"/>, as its setup, a landing and a
+    /// walk off a ledge leave it, its vertical speed unchanged since (#1945): a Torizo that meets the ground falling so
+    /// lands without a quake. Only that fall moves at that speed exactly: gravity and the leaps add their gravity each update
+    /// to a rest or to a leap's rise, neither of which comes back to it.
     /// </summary>
-    public EightEightVector<RoomPixels> JumpAcceleration { get; internal set; }
+    internal bool FallsAtRestingSpeed { get; private set; }
 
-    /// <summary>Native <c>toriz_var_E</c> main-function dispatcher pointer.</summary>
-    public TorizoFunction Function { get; internal set; }
+    /// <summary>
+    /// The downward acceleration a jump adds to <see cref="Velocity"/>'s vertical speed every frame until it
+    /// lands (#2235): one axis, since a jump never changes its sideways speed.
+    /// </summary>
+    public SignedEightEight JumpAcceleration { get; internal set; }
 
-    /// <summary>Native <c>toriz_var_F</c> active-state pre-instruction pointer.</summary>
-    public TorizoPreInstruction PreInstruction { get; internal set; }
+    /// <summary>The main phase the Torizo runs each frame; it starts settling under gravity as it wakes.</summary>
+    public TorizoPhase Phase { get; internal set; } = TorizoPhase.Falling;
 
-    /// <summary>Host lifecycle latch set when $AA:C6C6 observes the $D6EA hand-trigger PLM gone and resumes Bomb Torizo's awakening instruction list.</summary>
-    public bool AwakeningReleased { get; internal set; }
-    /// <summary>Host latch preventing repeat entry into death list $AA:B1C8 after lethal damage; remains set for this state instance.</summary>
+    /// <summary>How the body moves itself each update while it fights (#1931).</summary>
+    internal TorizoBodyMotion Motion { get; set; }
+
+    /// <summary>Whether the Torizo has started dying: lethal damage starts its death once, and it stays dying while it lasts.</summary>
     public bool DeathStarted { get; internal set; }
-    /// <summary>Whether the area's Torizo defeat bit ($04) was already set at initialization or was set by the translated $AA:B24D death instruction.</summary>
-    public bool BossBitSet { get; internal set; }
-    /// <summary>Host latch recording the death instruction's 16-pickup scatter request in the variant's arena; does not mean those pickups were collected.</summary>
-    public bool ItemDropRequested { get; internal set; }
 
-    /// <summary>
-    /// The largest value <see cref="DecisionCounter"/> and <see cref="SamusSpaceJumpFrames"/> reach: counting one more
-    /// wraps either to zero, as the cartridge's counters do.
-    /// </summary>
-    internal const int LargestCount = 65535;
+    /// <summary>Counts one stepping cue.</summary>
+    internal void CountDecisionStep() => DecisionCounter++;
 
-    /// <summary>Counts one stepping cue, wrapping from <see cref="LargestCount"/> to zero.</summary>
-    internal void CountDecisionStep() => DecisionCounter = NextCount(DecisionCounter);
+    /// <summary>Counts one more consecutive space-jumping frame, wrapping from 65535 to zero.</summary>
+    internal void CountSamusSpaceJumpFrame() => SamusSpaceJumpFrames = WrappingCounter.IncrementCount(SamusSpaceJumpFrames);
 
-    /// <summary>Counts one more consecutive space-jumping frame, wrapping from <see cref="LargestCount"/> to zero.</summary>
-    internal void CountSamusSpaceJumpFrame() => SamusSpaceJumpFrames = NextCount(SamusSpaceJumpFrames);
-
-    /// <summary>The count after <paramref name="count"/>, wrapping from <see cref="LargestCount"/> to zero.</summary>
-    private static int NextCount(int count) => count == LargestCount ? 0 : count + 1;
+    /// <summary>Sets the Torizo falling at <see cref="TorizoMotionDefinitions.RestingFallSpeed"/>: it rests until its vertical speed next changes.</summary>
+    internal void FallAtRestingSpeed()
+    {
+        Velocity = Velocity.WithY(TorizoMotionDefinitions.RestingFallSpeed);
+        FallsAtRestingSpeed = true;
+    }
 }

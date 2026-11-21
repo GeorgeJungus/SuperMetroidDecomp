@@ -1,5 +1,5 @@
+using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Samus.Grapple.GrappleFiringDefinitionsVerification;
 using static SuperMetroid.Verification.Rooms.LevelData.SharedSlopeHeightsVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
@@ -9,10 +9,12 @@ using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Grapple;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
+using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.AssetExtraction.Samus;
 
 namespace SuperMetroid.Verification.Samus.Grapple;
 
@@ -24,35 +26,25 @@ internal static class GrappleConnectionDefinitionsVerification
         SamusGrappleState grapple, Position16<RoomPixels> previous, out GrappleMovementResult result);
 
     /// <summary>Checks authored connection words and exact address ownership, then exercises normal, special-angle, cancellation, and drop dispatch.</summary>
-    internal static void VerifyGrappleConnectionDefinitions(SuperMetroidAddressSpace rom)
+    internal static void VerifyGrappleConnectionDefinitions(CartridgeImportAddressSpace rom)
     {
         // Combine two adjacent retail bytes into a bank-$9B reference word.
-        ushort Word(int address) => SnesLittleEndian.Word(GrappleConnectionDefinitionsRomByte(rom, address), GrappleConnectionDefinitionsRomByte(rom, address + 1));
+        ushort Word(int address) => LittleEndianBytes.Word(GrappleConnectionDefinitionsRomByte(rom, address), GrappleConnectionDefinitionsRomByte(rom, address + 1));
         var guard = NewGrappleConnectionReadGuard(rom);
-        // All three table bases and every serialized direction byte, including native
-        // reads into the next authored table. Other addresses fail explicitly.
+        // Each policy's ten-row table, one row per firing direction at its aim index; firing admits only these ten
+        // directions, so no connection reads another policy's rows.
         int compiled = 0;
-        foreach (int table in new[] { 0x9bc3c6, 0x9bc3ee, 0x9bc416 })
-        for (int direction = 0; direction <= byte.MaxValue; direction++)
-        for (int alignment = 0; alignment < 4; alignment++)
+        foreach ((GrappleConnectionPolicy kind, int table) in new[] { (GrappleConnectionPolicy.Default, 0x9bc3c6),
+                     (GrappleConnectionPolicy.MovingVertically, 0x9bc3ee), (GrappleConnectionPolicy.Crouching, 0x9bc416) })
+        foreach (SamusProjectileDirection direction in Enum.GetValues<SamusProjectileDirection>())
         {
-            int address = table + direction * 4 + alignment;
-            bool authored = address < 0x9bc43e && alignment == 0;
-            if (authored)
-            {
-                var connection = GrappleConnectionDefinitions.ResolveConnection(address);
-                AssertEqual(new VerifyGrappleConnectionDefinitionsCase(Word(address), Word(address + 2)), new VerifyGrappleConnectionDefinitionsCase((ushort)connection.Function, (ushort)connection.Handler),
-                    "Both native connection words");
-                compiled++;
-            }
-            else
-            {
-                AssertThrows<InvalidDataException>(
-                    () => GrappleConnectionDefinitions.ResolveConnection(address),
-                    "Unknown or unaligned connection address fails instead of reading adjacent ROM");
-            }
+            int address = table + direction.ToAimIndex() * 4;
+            var connection = GrappleConnections.ResolveConnection(kind, direction);
+            AssertEqual(new VerifyGrappleConnectionDefinitionsCase(Word(address), Word(address + 2)), new VerifyGrappleConnectionDefinitionsCase(SamusGrappleConnectionNative.Kinds.Word(connection.Kind), SamusGrappleConnectionNative.Poses.Word(connection.Pose)),
+                "Both native connection words");
+            compiled++;
         }
-        AssertEqual(60, compiled, "Default 30 + vertical 20 + crouching 10 authored reads");
+        AssertEqual(30, compiled, "Ten rows in each of the three policies");
         Suite(nameof(VerifyGrappleConnectionDispatch), () => VerifyGrappleConnectionDispatch(rom));
         Suite(nameof(VerifyGrappleSpecialConnections), () => VerifyGrappleSpecialConnections(rom));
         Suite(nameof(VerifyGrappleCancellationAndDrop), () => VerifyGrappleCancellationAndDrop(rom));
@@ -60,41 +52,40 @@ internal static class GrappleConnectionDefinitionsVerification
     }
 
     /// <summary>Reads one cartridge byte only for comparison with compiled grapple connection entries.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for grapple connection definitions")]
-    private static byte GrappleConnectionDefinitionsRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
+    private static byte GrappleConnectionDefinitionsRomByte(CartridgeImportAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
 
     /// <summary>Checks accepted grapple connections across authored movement, aim, vertical-speed, and anchor-owner states with compiled reads forbidden.</summary>
-    private static void VerifyGrappleConnectionDispatch(SuperMetroidAddressSpace rom)
+    private static void VerifyGrappleConnectionDispatch(CartridgeImportAddressSpace rom)
     {
         // Read the native function, handler, or pose word used as a dispatch oracle.
-        ushort Word(int address) => SnesLittleEndian.Word(GrappleConnectionDispatchRomByte(rom, address), GrappleConnectionDispatchRomByte(rom, address + 1));
+        ushort Word(int address) => LittleEndianBytes.Word(GrappleConnectionDispatchRomByte(rom, address), GrappleConnectionDispatchRomByte(rom, address + 1));
         Func<SamusState, SamusGrappleState, Position16<RoomPixels>, GrappleAnchorKind, GrappleMovementResult> connect =
             SamusGrappleMovement.ConnectAcceptedFiring;
         SamusPoseId metadataPose = SamusPoseId.FacingRightNormalPose;
         var metadata = NewGrappleFiringReadGuard(rom, () => metadataPose);
         var guard = NewGrappleConnectionReadGuard(metadata);
-        var samus = new SamusState();
-        samus.Grapple.FlarePlacement = SuperMetroid.Core.Samus.Artwork.ChargeFlarePlacementCatalog.Load(
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork());
+        samus.Artwork.GrappleFlarePlacement = SuperMetroid.AssetExtraction.Samus.ChargeFlarePlacementFile.LoadGrapple(
             new MemoryStream(SuperMetroid.AssetExtraction.Samus.GrappleFlarePlacementExtractor.Extract(rom)));
-        samus.Grapple.SwingFrames = SuperMetroid.Core.Samus.Artwork.GrappleSwingFrameCatalog.Load(
+        samus.Artwork.GrappleSwingFrames = SuperMetroid.AssetExtraction.Samus.GrappleSwingFrameFile.Load(
             new MemoryStream(SuperMetroid.AssetExtraction.Samus.GrappleSwingFrameExtractor.Extract(rom)));
         for (byte movement = 0; movement < 28; movement++)
         for (byte direction = 0; direction < 10; direction++)
         for (int vertical = 0; vertical < 3; vertical++)
         foreach (bool enemy in new[] { false, true })
         {
-            int sourcePose = Enumerable.Range(0, 253).FirstOrDefault(pose =>
-                GrappleConnectionDispatchRomByte(rom, SamusMovementRomData.Poses.Definitions + pose * 8 + 1) == movement, -1);
+            int sourcePose = Enumerable.Range(0, 253).Where(SamusPoseNumbering.NamesPose).FirstOrDefault(pose =>
+                GrappleConnectionDispatchRomByte(rom, SamusSourceDefinitions.PoseDefinitions.Value + pose * 8 + 1) == movement, -1);
             if (sourcePose < 0) continue; // Native unused movement $0C has no authored pose.
-            metadataPose = samus.Pose = (SamusPoseId)sourcePose;
+            metadataPose = samus.Pose = SamusPoseNumbering.FromNumber(sourcePose);
             samus.Position = samus.Position.WithWhole(new(512, 512));
-            samus.Kinematics.YSpeed = new SnesUnsignedSixteenSixteen(vertical == 1 ? (ushort)1 : (ushort)0, vertical == 2 ? (ushort)1 : (ushort)0);
+            samus.Kinematics.VerticalVelocity = samus.Kinematics.VerticalVelocity.WithSpeed(new UnsignedSixteenSixteen(vertical == 1 ? (ushort)1 : (ushort)0, vertical == 2 ? (ushort)1 : (ushort)0));
             var g = samus.Grapple;
             g.FireDirection = (SuperMetroid.Core.Samus.Projectiles.SamusProjectileDirection)direction; g.Anchor = g.Anchor.WithX(536); g.Anchor = g.Anchor.WithY(520); g.RopeLength = 32;
             samus.LiquidPhysics.BeginFrameSoundRequests();
             var result = connect(samus, g, new(512, 512), enemy ? GrappleAnchorKind.Enemy : GrappleAnchorKind.Block);
-            AssertEqual(!enemy, g.ValidateAnchorBlock, "Connection preserves block owner");
-            AssertEqual(enemy, g.ValidateAnchorEnemy, "Connection preserves enemy owner");
+            AssertEqual<GrappleAnchorKind?>(enemy ? GrappleAnchorKind.Enemy : GrappleAnchorKind.Block, g.ValidatedAnchor,
+                "Connection preserves the anchor's owner");
             AssertEqual(-8, g.RopeLengthDelta, "Connection caller begins native retraction");
             if (movement == 26)
             {
@@ -106,47 +97,48 @@ internal static class GrappleConnectionDefinitionsVerification
             int table = vertical != 0 ? 0x9bc3ee : movement == 5 ? 0x9bc416 : 0x9bc3c6;
             ushort function = Word(table + direction * 4), handler = Word(table + direction * 4 + 2);
             AssertEqual(0xa9, GrappleConnectionDispatchRomByte(rom, 0x9b0000 | handler), "Pinned handler begins LDA immediate pose");
-            SamusPoseId pose = (SamusPoseId)Word((0x9b0000 | handler) + 1);
+            SamusPoseId pose = SamusPoseNumbering.FromNumber(Word((0x9b0000 | handler) + 1));
             AssertEqual(pose, samus.Pose, "Actual native connection pose");
             bool locked = function == 0xc77e;
             AssertEqual(locked ? GrapplePhase.ConnectedLocked : GrapplePhase.ConnectedSwinging, g.Phase, "Actual next connection phase");
             AssertEqual(locked, g.Phase == GrapplePhase.ConnectedLocked, "Connection locks Samus in place");
-            AssertEqual(0, samus.Kinematics.YSpeed.Whole, "Connection clears Y whole speed");
-            AssertEqual(0, samus.Kinematics.YSpeed.Fraction, "Connection clears Y fractional speed");
+            AssertEqual(0, samus.Kinematics.VerticalVelocity.Speed.Whole, "Connection clears Y whole speed");
+            AssertEqual(0, samus.Kinematics.VerticalVelocity.Speed.Fraction, "Connection clears Y fractional speed");
         }
     }
 
     /// <summary>Reads a retail dispatch or pose byte for comparison with production connection results.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for grapple connection dispatch")]
-    private static byte GrappleConnectionDispatchRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
+    private static byte GrappleConnectionDispatchRomByte(CartridgeImportAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
 
     /// <summary>Checks eight native special-angle rows, exact 16-bit angle matches, wrapped body offsets, phase changes, and camera clamps.</summary>
-    private static void VerifyGrappleSpecialConnections(SuperMetroidAddressSpace rom)
+    private static void VerifyGrappleSpecialConnections(CartridgeImportAddressSpace rom)
     {
         // Read one native special-angle record word from two cartridge bytes.
-        ushort Word(int address) => SnesLittleEndian.Word(GrappleSpecialConnectionsRomByte(rom, address), GrappleSpecialConnectionsRomByte(rom, address + 1));
+        ushort Word(int address) => LittleEndianBytes.Word(GrappleSpecialConnectionsRomByte(rom, address), GrappleSpecialConnectionsRomByte(rom, address + 1));
         var special = new SpecialGrappleHandler(SamusGrappleMovement.TryHandleSpecialAngle);
         var native = Enumerable.Range(0, 8).Select(i =>
         {
             int address = 0x9bc43e + i * 10;
             AssertEqual(0, Word(address + 2) >> 8, "Native special pose word has no discarded high byte");
-            return new GrappleConnectionDefinitions.SpecialConnection(SnesAngle.FromRaw(checked(Word(address))), (SamusPoseId)Word(address + 2),
+            return new GrappleConnectionDefinitions.SpecialConnection(RotationAngleConstants.FromRaw(checked(Word(address))), SamusPoseNumbering.FromNumber(Word(address + 2)),
                 new Offset16<RoomPixels>(unchecked((short)Word(address + 4)), unchecked((short)Word(address + 6))),
-                (GrappleConnectionFunction)Word(address + 8));
+                SamusGrappleConnectionNative.Kinds.Decode(Word(address + 8), "grapple connection function"));
         }).ToArray();
-        AssertEqual(native.Length, GrappleConnectionDefinitions.SpecialAngleCount, "Native special-angle record count");
+        // The native records alternate an authored stop and its reflection; the typed list holds each stop then its reflection.
+        AssertEqual(native.Length, GrappleConnections.SpecialConnections.Count, "Native special-angle record count");
         for (int record = 0; record < native.Length; record++)
-            AssertEqual(native[record], GrappleConnectionDefinitions.SpecialAngle(record), $"Native special-angle record {record}");
-        AssertThrows<ArgumentOutOfRangeException>(() => GrappleConnectionDefinitions.SpecialAngle(native.Length), "Special-angle bound");
-        var samus = new SamusState();
-        samus.Grapple.FlarePlacement = SuperMetroid.Core.Samus.Artwork.ChargeFlarePlacementCatalog.Load(
+            AssertEqual(native[record], GrappleConnections.SpecialConnections[record], $"Native special-angle record {record}");
+        for (int stop = 0; stop < GrappleConnectionDefinitions.AuthoredStops.Length; stop++)
+            AssertEqual(native[stop * 2 + 1], GrappleConnections.Reflection(GrappleConnectionDefinitions.AuthoredStops[stop]), $"Native reflection of authored stop {stop}");
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork());
+        samus.Artwork.GrappleFlarePlacement = SuperMetroid.AssetExtraction.Samus.ChargeFlarePlacementFile.LoadGrapple(
             new MemoryStream(SuperMetroid.AssetExtraction.Samus.GrappleFlarePlacementExtractor.Extract(rom)));
         var g = samus.Grapple;
         for (int angle = 0; angle <= ushort.MaxValue; angle++)
         {
             samus.Pose = SamusPoseId.FacingRightNormalPose; samus.Position = samus.Position.WithWhole(new(100, 200));
             g.Phase = GrapplePhase.ConnectedSwinging; g.Anchor = g.Anchor.WithY(512).WithX(512);
-            g.Angle = SnesAngle.FromRaw((ushort)angle);
+            g.Angle = RotationAngleConstants.FromRaw((ushort)angle);
             int index = Array.FindLastIndex(native, row => row.Angle.RawValue == angle);
             AssertEqual(index >= 0, special(samus, g, new(100, 200), out _), "Exact native special angle, no tolerance");
             if (index < 0)
@@ -156,94 +148,102 @@ internal static class GrappleConnectionDefinitionsVerification
                 AssertEqual(GrapplePhase.ConnectedSwinging, g.Phase, "Non-match retains phase");
             }
         }
-        // Every anchor word and signed camera-displacement word for each native record.
+        // Anchors across the room for each native record, the body's pre-snap position in the middle of their range, so the
+        // camera's previous position is limited both ways and kept where the snap is short. A stop's anchor lies far enough
+        // inside the room for the body line it last swept clear, so the body it places lies in the room too.
+        var preSnap = new Position16<RoomPixels>(SnapAnchorMiddle, SnapAnchorMiddle);
         foreach (var row in native)
-        for (int coordinate = 0; coordinate <= ushort.MaxValue; coordinate++)
+        for (int coordinate = SnapAnchorFirst; coordinate <= SnapAnchorLast; coordinate++)
         {
-            g.Anchor = g.Anchor.WithX((ushort)coordinate); g.Anchor = g.Anchor.WithY(unchecked((ushort)~coordinate));
-            g.Angle = row.Angle; g.WallJumpTimer = NativeCountdown.Start(77);
-            AssertTrue(special(samus, g, new(0, ushort.MaxValue), out var result), "Native special record dispatch");
-            ushort x = unchecked((ushort)(g.Anchor.X + row.SamusOffset.X)), y = unchecked((ushort)(g.Anchor.Y + row.SamusOffset.Y));
-            AssertEqual(x, samus.Position.X.Whole, "Special wrapped body X");
-            AssertEqual(y, samus.Position.Y.Whole, "Special wrapped body Y");
+            g.Anchor = g.Anchor.WithX(coordinate); g.Anchor = g.Anchor.WithY(SnapAnchorFirst + SnapAnchorLast - coordinate);
+            g.Angle = row.Angle; g.WallJumpTimer = UpdateCountdown.For(77);
+            AssertTrue(special(samus, g, preSnap, out var result), "Native special record dispatch");
+            int x = g.Anchor.X + row.SamusOffset.X, y = g.Anchor.Y + row.SamusOffset.Y;
+            AssertEqual(x, samus.Position.X.Whole, "Special body X");
+            AssertEqual(y, samus.Position.Y.Whole, "Special body Y");
             AssertEqual(row.Pose, samus.Pose, "Special body pose");
-            AssertEqual(row.Function == GrappleConnectionFunction.LockedInPlace ? GrapplePhase.ConnectedLocked : GrapplePhase.WallGrab, g.Phase, "Special next phase");
-            AssertEqual(0, g.WallJumpTimer.RawValue, "Special resets wall-jump timer");
-            AssertEqual(Clamp(x, 0), (result.CameraPrevious ?? throw new InvalidOperationException("Verification requires result.CameraPrevious.")).X, "Special previous-camera X clamp");
-            AssertEqual(Clamp(y, ushort.MaxValue), result.CameraPrevious.Value.Y, "Special previous-camera Y clamp");
+            AssertEqual(row.Kind == GrappleConnectionKind.LockedInPlace ? GrapplePhase.ConnectedLocked : GrapplePhase.WallGrab, g.Phase, "Special next phase");
+            AssertEqual(0, g.WallJumpTimer.UpdatesLeft, "Special resets wall-jump timer");
+            AssertEqual(Clamp(x, preSnap.X), (result.CameraPrevious ?? throw new InvalidOperationException("Verification requires result.CameraPrevious.")).X, "Special previous-camera X clamp");
+            AssertEqual(Clamp(y, preSnap.Y), result.CameraPrevious.Value.Y, "Special previous-camera Y clamp");
         }
-        // Limit wrapped camera movement to twelve pixels toward the new body coordinate.
-        static ushort Clamp(ushort current, ushort previous)
+        // Limit camera movement to twelve pixels toward the new body coordinate.
+        static int Clamp(int current, int previous)
         {
-            int delta = unchecked((short)(current - previous));
-            return delta > 12 ? unchecked((ushort)(current - 12)) : delta < -12 ? unchecked((ushort)(current + 12)) : previous;
+            int delta = current - previous;
+            return delta > 12 ? current - 12 : delta < -12 ? current + 12 : previous;
         }
     }
 
     /// <summary>Reads retail special-angle bytes only to construct the comparison records.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for grapple special connections")]
-    private static byte GrappleSpecialConnectionsRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
+    private static byte GrappleSpecialConnectionsRomByte(CartridgeImportAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
+
+    /// <summary>The first anchor coordinate the special stops are swept from: a screen inside the room's top and left edges.</summary>
+    private const int SnapAnchorFirst = 256;
+
+    /// <summary>The last anchor coordinate the special stops are swept to, four screens further.</summary>
+    private const int SnapAnchorLast = 1279;
+
+    /// <summary>Where the body stood before the snap, on both axes: the middle of the anchors swept.</summary>
+    private const int SnapAnchorMiddle = 768;
 
     /// <summary>Checks firing cancellation and directional drop pose choices against native policy bytes for reachable poses and radius boundaries.</summary>
-    private static void VerifyGrappleCancellationAndDrop(SuperMetroidAddressSpace rom)
+    private static void VerifyGrappleCancellationAndDrop(CartridgeImportAddressSpace rom)
     {
-        var cancel = new Func<RoomLevelData, SamusState, SnesButton, GrappleMovementResult?>(SamusGrappleMovement.HandleFiringPoseChange);
-        var drop = (ISnesAddressSpace memory, SamusState player) => (byte)SamusGrappleMovement.SelectDroppedPose(player);
+        var cancel = new Func<RoomLevelData, SamusState, GameplayAction, GrappleMovementResult?>(SamusGrappleMovement.HandleFiringPoseChange);
+        var drop = (ISnesAddressSpace memory, SamusState player) => SamusPoseNumbers.Number(SamusGrappleMovement.SelectDroppedPose(player));
         // Exercise only combinations owned by actual pose records. Older coverage routed
         // invented movement/aim pairs through pose $FD and rewrote the adjacent executable
         // bytes in a fake bus; that did not represent a cartridge-reachable state.
         var guard = NewGrappleConnectionReadGuard(rom);
-        var empty = CreateRoom(new(64, 64), new ushort[4096], new byte[4096]);
-        var samus = new SamusState { Pose = SamusPoseId.FacingRightNormalPose, Position = FixedPosition<RoomPixels>.FromWhole(new(512, 512)) };
-        using var artworkDirectory = new TestScratchDirectory("map-catalog");
-        SuperMetroid.AssetExtraction.Samus.SamusBodyArtworkFiles.Extract(rom, artworkDirectory.Root,
-            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(Path.GetFullPath("Super Metroid.smc")))));
-        samus.Presentation.TileTransfers.BindArtwork(SuperMetroid.AssetExtraction.Samus.SamusBodyArtworkFiles.Load(artworkDirectory.Root, null));
-        samus.Grapple.FlarePlacement = SuperMetroid.Core.Samus.Artwork.ChargeFlarePlacementCatalog.Load(
+        var empty = CreateRoom(new(64, 64), new RoomTerrainBlock[4096], new RoomBlockBehavior[4096]);
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Pose = SamusPoseId.FacingRightNormalPose, Position = FixedPosition<RoomPixels>.FromWhole(new(512, 512)) };
+        samus.BindBodyFixture(InstalledFixtures.SamusBody);
+        samus.Artwork.GrappleFlarePlacement = SuperMetroid.AssetExtraction.Samus.ChargeFlarePlacementFile.LoadGrapple(
             new MemoryStream(SuperMetroid.AssetExtraction.Samus.GrappleFlarePlacementExtractor.Extract(rom)));
-        for (byte movement = 0; movement < 28; movement++)
+        foreach (int movement in SamusMovementTypeNumbers.Named)
         {
             bool banned = GrappleCancellationAndDropRomByte(rom, 0x9bb8b8 + movement) != 0;
-            AssertEqual(banned, GrappleConnectionDefinitions.CancelsFiring((SamusMovementType)movement), "Every native cancellation byte");
+            AssertEqual(banned, GrappleConnections.CancelsFiring(SamusMovementTypeNumbers.Of(movement)), "Every native cancellation byte");
         }
 
         for (byte movement = 0; movement < 28; movement++)
-        foreach (int sourcePose in Enumerable.Range(0, 253).Where(pose =>
-            GrappleCancellationAndDropRomByte(rom, SamusMovementRomData.Poses.Definitions + pose * 8 + 1) == movement))
+        foreach (int sourcePose in Enumerable.Range(0, 253).Where(SamusPoseNumbering.NamesPose).Where(pose =>
+            GrappleCancellationAndDropRomByte(rom, SamusSourceDefinitions.PoseDefinitions.Value + pose * 8 + 1) == movement))
         foreach (ushort timer in new ushort[] { 0, 1, 2, 9, 10, ushort.MaxValue })
         {
             bool banned = GrappleCancellationAndDropRomByte(rom, 0x9bb8b8 + movement) != 0;
             byte direction = GrappleCancellationAndDropRomByte(rom,
-                SamusMovementRomData.Poses.Definitions + sourcePose * 8 + 3);
-            samus.Pose = (SamusPoseId)sourcePose;
+                SamusSourceDefinitions.PoseDefinitions.Value + sourcePose * 8 + 3);
+            samus.Pose = SamusPoseNumbering.FromNumber(sourcePose);
             samus.Grapple.Phase = GrapplePhase.Firing; samus.Grapple.FireDirection = SuperMetroid.Core.Samus.Projectiles.SamusProjectileDirection.Right;
-            samus.Grapple.PoseChangeAutoFireTimer = NativeCountdown.FromRaw(timer);
+            samus.Grapple.PoseChangeAutoFireTimer = UpdateCountdown.For(timer);
             samus.LiquidPhysics.BeginFrameSoundRequests();
             var result = cancel(empty, samus, 0);
             bool invalidDirection = (direction & 0xf0) != 0;
             bool cancelled = banned || invalidDirection || (direction != 2 && timer <= 1);
             AssertEqual(cancelled ? GrapplePhase.Inactive : GrapplePhase.Firing, samus.Grapple.Phase, "Actual cancellation/refire phase");
             AssertEqual(!cancelled && direction == 2, !result.HasValue, "Unchanged aim retains current dispatch");
-            AssertEqual(cancelled ? 0 : direction != 2 ? 10 : Math.Max(0, timer - 1), samus.Grapple.PoseChangeAutoFireTimer.RawValue, "Cancellation/refire timer ordering");
+            AssertEqual(cancelled ? 0 : direction != 2 ? 10 : Math.Max(0, timer - 1), samus.Grapple.PoseChangeAutoFireTimer.UpdatesLeft, "Cancellation/refire timer ordering");
         }
         for (byte direction = 0; direction < 10; direction++)
         for (int radius = 0; radius <= ushort.MaxValue; radius++)
         {
-            int sourcePose = Enumerable.Range(0, 253).First(pose =>
-                GrappleCancellationAndDropRomByte(rom, SamusMovementRomData.Poses.Definitions + pose * 8 + 3) == direction &&
-                pose is not ((int)SamusPoseId.GrappleSwingRightPose or (int)SamusPoseId.GrappleSwingLeftPose));
-            samus.Pose = (SamusPoseId)sourcePose;
+            int sourcePose = Enumerable.Range(0, 253).Where(SamusPoseNumbering.NamesPose).First(pose =>
+                GrappleCancellationAndDropRomByte(rom, SamusSourceDefinitions.PoseDefinitions.Value + pose * 8 + 3) == direction &&
+                SamusPoseNumbering.FromNumber(pose) is not (SamusPoseId.GrappleSwingRightPose or SamusPoseId.GrappleSwingLeftPose));
+            samus.Pose = SamusPoseNumbering.FromNumber(sourcePose);
             samus.Kinematics.Radius = samus.Kinematics.Radius.WithY((ushort)radius);
             AssertEqual(GrappleCancellationAndDropRomByte(rom, (radius < 17 ? 0x9bc9c4 : 0x9bc9ba) + direction), drop(guard, samus), "Actual directional drop at every radius");
         }
-        foreach (int sourcePose in Enumerable.Range(0, 253).Where(pose =>
-            GrappleCancellationAndDropRomByte(rom, SamusMovementRomData.Poses.Definitions + pose * 8 + 3) >= 10 &&
-            pose is not ((int)SamusPoseId.GrappleSwingRightPose or (int)SamusPoseId.GrappleSwingLeftPose)))
+        foreach (int sourcePose in Enumerable.Range(0, 253).Where(SamusPoseNumbering.NamesPose).Where(pose =>
+            GrappleCancellationAndDropRomByte(rom, SamusSourceDefinitions.PoseDefinitions.Value + pose * 8 + 3) >= 10 &&
+            SamusPoseNumbering.FromNumber(pose) is not (SamusPoseId.GrappleSwingRightPose or SamusPoseId.GrappleSwingLeftPose)))
         foreach (ushort radius in new ushort[] { 0, 16, 17, ushort.MaxValue })
         {
-            samus.Pose = (SamusPoseId)sourcePose;
+            samus.Pose = SamusPoseNumbering.FromNumber(sourcePose);
             samus.Kinematics.Radius = samus.Kinematics.Radius.WithY(radius);
-            bool left = SamusPoseMetadata.IsFacingLeft((SamusPoseId)sourcePose);
+            bool left = SamusPoseMetadata.IsFacingLeft(SamusPoseNumbering.FromNumber(sourcePose));
             int expected = radius < 17 ? (left ? 0x28 : 0x27) : (left ? 2 : 1);
             AssertEqual(expected, drop(guard, samus), "Non-fireable drop direction retains facing fallback");
         }
@@ -257,8 +257,7 @@ internal static class GrappleConnectionDefinitionsVerification
     }
 
     /// <summary>Reads retail policy and pose metadata bytes used as the cancellation/drop oracle.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for grapple cancellation and drop")]
-    private static byte GrappleCancellationAndDropRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
+    private static byte GrappleCancellationAndDropRomByte(CartridgeImportAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
 
     /// <summary>Forbids runtime reads of the compiled firing-cancel, connection, special-angle, and drop-pose ranges in bank $9B.</summary>
     private static CartridgeReadGuard NewGrappleConnectionReadGuard(ISnesAddressSpace source) =>

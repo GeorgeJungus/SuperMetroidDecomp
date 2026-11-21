@@ -1,4 +1,4 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Enemies;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
 using SuperMetroid.Core.Enemies;
 
@@ -15,53 +15,54 @@ internal static class SyntheticEnemyCartridgeFixturesVerification
     /// record as its native sixteen little-endian bytes, then the <c>$FFFF</c> terminator and
     /// the room's death-quota byte.
     /// </summary>
-    [CpuBusBoundary("exact bus test: synthetic cartridge fixture for a terminated bank-$A1 room enemy population")]
     internal static void SeedRoomEnemyPopulation(
-        TestAddressSpace bus, ushort population, byte deathQuota, params ReadOnlySpan<RoomEnemyPopulationRecord> records)
+        TestAddressSpace bus, ushort population, byte deathQuota, params ReadOnlySpan<RoomEnemyPlacement> records)
     {
         int address = 0xa10000 | population;
-        foreach (RoomEnemyPopulationRecord record in records)
+        foreach (RoomEnemyPlacement record in records)
         {
+            SuperMetroid.AssetExtraction.Enemies.PopulationEntryWords words =
+                SuperMetroid.AssetExtraction.Enemies.RoomEnemyPopulationRecordCodec.Encode(record);
             WriteTestWords(bus, address,
-                (ushort)record.DefinitionPointer, record.Position.X, record.Position.Y,
-                checked((ushort)record.InitializationParameter), record.Properties.ToNativeWord(), record.ExtraProperties.ToNativeWord(),
-                checked((ushort)record.Parameter1), checked((ushort)record.Parameter2));
+                TestAddressSpace.FixtureHeaderPointer(record.DefinitionId), checked((ushort)words.X), checked((ushort)words.Y),
+                checked((ushort)words.Initialization), checked((ushort)words.Properties), checked((ushort)words.ExtraProperties),
+                checked((ushort)words.Parameter1), checked((ushort)words.Parameter2));
             address += 16;
         }
         WriteTestWord(bus, address, 0xffff);
         WriteTestByte(bus, address + 2, deathQuota);
     }
 
+    /// <summary>The palette row seeded records name; gameplay reads no row, so every fixture record names the first enemy row (#1512).</summary>
+    internal const int FixturePaletteRow = 1;
+
     /// <summary>
     /// Seeds a terminated bank-$B4 enemy graphics set at <paramref name="tileset"/>: each
     /// record's definition pointer and packed VRAM/palette word, then the <c>$FFFF</c> terminator.
     /// </summary>
-    [CpuBusBoundary("exact bus test: synthetic cartridge fixture for a terminated bank-$B4 enemy graphics set")]
     internal static void SeedRoomEnemyGraphicsSet(
-        TestAddressSpace bus, ushort tileset, params ReadOnlySpan<RoomEnemyGraphicsSetHeader> records)
+        TestAddressSpace bus, ushort tileset, params ReadOnlySpan<RoomEnemyGraphicsSetMember> records)
     {
         int address = 0xb40000 | tileset;
-        foreach (RoomEnemyGraphicsSetHeader record in records)
+        foreach (RoomEnemyGraphicsSetMember record in records)
         {
-            WriteTestWords(bus, address, (ushort)record.DefinitionPointer, record.NativePlacement);
+            WriteTestWords(bus, address, TestAddressSpace.FixtureHeaderPointer(record), RoomEnemyGraphicsSetMember.NativePlacement(record.PaletteRow,
+                record.FixedBlock ?? 0));
             address += 4;
         }
         WriteTestWord(bus, address, 0xffff);
     }
 
     /// <summary>Overwrites one little-endian word field of the synthetic bank-$A0 enemy definition.</summary>
-    [CpuBusBoundary("exact bus test: synthetic cartridge fixture for one bank-$A0 enemy definition word field")]
     internal static void SeedEnemyDefinitionWord(TestAddressSpace bus, EnemyDefinitionId definition, int fieldOffset, ushort value) =>
-        WriteTestWord(bus, 0xa00000 | ((ushort)definition + fieldOffset), value);
+        WriteTestWord(bus, 0xa00000 | (TestAddressSpace.FixtureHeaderPointer(definition) + fieldOffset), value);
 
     /// <summary>Overwrites one little-endian word field of the synthetic bank-$86 enemy-projectile definition.</summary>
-    [CpuBusBoundary("exact bus test: synthetic cartridge fixture for one bank-$86 enemy-projectile definition word field")]
     internal static void SeedEnemyProjectileDefinitionWord(
         TestAddressSpace bus, RoomEnemyProjectileKind kind, int fieldOffset, ushort value) =>
-        WriteTestWord(bus, 0x860000 | unchecked((ushort)((ushort)kind + fieldOffset)), value);
+        WriteTestWord(bus, 0x860000 | unchecked((ushort)(EnemyProjectileNativeWords.Kinds.Word(kind) + fieldOffset)), value);
 
     /// <summary>Overwrites one byte field of the synthetic bank-$A0 enemy definition.</summary>
-    [CpuBusBoundary("exact bus test: synthetic cartridge fixture for one bank-$A0 enemy definition byte field")]
     internal static void SeedEnemyDefinitionByte(TestAddressSpace bus, EnemyDefinitionId definition, int fieldOffset, byte value) =>
-        WriteTestByte(bus, 0xa00000 | ((ushort)definition + fieldOffset), value);
+        WriteTestByte(bus, 0xa00000 | (TestAddressSpace.FixtureHeaderPointer(definition) + fieldOffset), value);
 }

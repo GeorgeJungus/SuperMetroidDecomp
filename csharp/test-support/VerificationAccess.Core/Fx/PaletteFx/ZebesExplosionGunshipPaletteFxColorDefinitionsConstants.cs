@@ -1,5 +1,6 @@
+using SuperMetroid.AssetExtraction.Fx.PaletteFx;
 
-namespace SuperMetroid.Core.Fx.PaletteFx;
+namespace SuperMetroid.Core.Fx.ColourEffects;
 
 /// <summary>Cartridge values of <see cref="ZebesExplosionGunshipPaletteFxColorDefinitions"/> that only verification reads.</summary>
 internal static class ZebesExplosionGunshipPaletteFxColorDefinitionsConstants
@@ -13,12 +14,12 @@ internal static class ZebesExplosionGunshipPaletteFxColorDefinitionsConstants
     extension(ZebesExplosionGunshipPaletteFxColorDefinitions)
     {
         /// <summary>The complete gunship reveal lasts 384 frames.</summary>
-        internal static int CycleFrames => ZebesExplosionGunshipPaletteFxColorDefinitions.FrameCount * ZebesExplosionGunshipPaletteFxColorDefinitionsConstants.FrameDuration;
+        internal static int CycleFrames => ZebesExplosionGunshipPaletteFxColorDefinitions.ColorFrames.FrameCount * ZebesExplosionGunshipPaletteFxColorDefinitionsConstants.FrameDuration;
         /// <inheritdoc cref="ZebesExplosionGunshipPaletteFxColorDefinitionsConstants.DefinitionPointer"/>
         internal static ushort DefinitionPointer => ZebesExplosionGunshipPaletteFxColorDefinitionsConstants.DefinitionPointer;
     }
     /// <summary>The instruction-list entry at <c>$8D:D6BA</c>.</summary>
     public const ushort ProgramStart = 0xd6ba;
-    /// <summary>The reveal writes CGRAM from byte index <c>$00A0</c>.</summary>
-    public const ushort ColorByteIndex = 0x00a0;
+    /// <summary>Colour <paramref name="color"/> of record <paramref name="frame"/>.</summary>
+    public static PaletteFxColorKey Color(int frame, int color) => ZebesExplosionGunshipPaletteFxColorDefinitions.ColorFrames.Color(frame, color);
 }

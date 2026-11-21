@@ -1,29 +1,34 @@
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
-/// <summary>Paired forward/backward stages of Mother Brain's drained stagger.</summary>
+/// <summary>The stages of Mother Brain's drained stagger, forward and back in turn, each pair sharing its timing.</summary>
 internal static class MotherBrainPainfulWalkingDefinitions
 {
-    /// <summary>$A9:BEEE/$BEFE/$C049 each describe eight stages, paired by walking direction.</summary>
-    internal const int StageCount = 8;
+    /// <summary>Her fastest stagger forward: the neck turns five steps an update, then she pauses, the shortest of her pauses.</summary>
+    private static readonly MotherBrainStaggerStage FastestForward = new(MotherBrainWalkSpeed.ReallyFast, RotationAngle.FromSteps(5), 16, MotherBrainStaggerDirection.Forward);
 
-    /// <summary>$A9:BEEE: the first pair is fastest; subsequent pairs add two animation ticks.</summary>
-    internal static ushort AnimationDelay(int stage)
-    {
-        int pair = Pair(stage);
-        return (ushort)(pair == 0 ? 2 : 4 + pair * 2);
-    }
+    /// <summary>Her fastest stagger back, timed as the stagger forward.</summary>
+    private static readonly MotherBrainStaggerStage FastestBack = new(MotherBrainWalkSpeed.ReallyFast, RotationAngle.FromSteps(5), 16, MotherBrainStaggerDirection.Back);
 
-    /// <summary>$A9:BEFE: each pair halves angular scale while its gain decreases from five to two.</summary>
-    internal static ushort NeckAngleDelta(int stage)
-    {
-        int pair = Pair(stage);
-        return (ushort)(((5 - pair) << 8) >> pair);
-    }
+    /// <summary>Her middling stagger forward: the neck turns two steps an update, then she pauses longer.</summary>
+    private static readonly MotherBrainStaggerStage MiddlingForward = new(MotherBrainWalkSpeed.Medium, RotationAngle.FromSteps(2), 32, MotherBrainStaggerDirection.Forward);
 
-    /// <summary>$A9:C049: each successive forward/backward pair adds sixteen pause ticks.</summary>
-    internal static ushort FunctionTimer(int stage) => (ushort)((Pair(stage) + 1) * 16);
+    /// <summary>Her middling stagger back, timed as the stagger forward.</summary>
+    private static readonly MotherBrainStaggerStage MiddlingBack = new(MotherBrainWalkSpeed.Medium, RotationAngle.FromSteps(2), 32, MotherBrainStaggerDirection.Back);
 
-    /// <summary>Maps each forward/backward stagger stage to its shared timing pair, rejecting stages outside the eight-entry sequence.</summary>
-    private static int Pair(int stage) => (uint)stage < StageCount
-        ? stage / 2 : throw new ArgumentOutOfRangeException(nameof(stage));
+    /// <summary>Her slow stagger forward: the neck turns three quarters of a step an update, then she pauses longer still.</summary>
+    private static readonly MotherBrainStaggerStage SlowForward = new(MotherBrainWalkSpeed.Slow, RotationAngle.FromStepFraction(3, 4), 48, MotherBrainStaggerDirection.Forward);
+
+    /// <summary>Her slow stagger back, timed as the stagger forward.</summary>
+    private static readonly MotherBrainStaggerStage SlowBack = new(MotherBrainWalkSpeed.Slow, RotationAngle.FromStepFraction(3, 4), 48, MotherBrainStaggerDirection.Back);
+
+    /// <summary>Her slowest stagger back, the last.</summary>
+    private static readonly MotherBrainStaggerStage SlowestBack = new(MotherBrainWalkSpeed.ReallySlow, RotationAngle.FromStepFraction(1, 4), 64, MotherBrainStaggerDirection.Back);
+
+    /// <summary>The stage her rainbow beam runs out as she begins: her slowest stagger forward.</summary>
+    private static MotherBrainStaggerStage BeamRunsOut { get; } = new(MotherBrainWalkSpeed.ReallySlow, RotationAngle.FromStepFraction(1, 4), 64, MotherBrainStaggerDirection.Forward,
+        beamRunsOut: true);
+
+    /// <summary>The stagger's stages in the order she walks them, forward and back in turn.</summary>
+    internal static IReadOnlyList<MotherBrainStaggerStage> Stages { get; } =
+        [FastestForward, FastestBack, MiddlingForward, MiddlingBack, SlowForward, SlowBack, BeamRunsOut, SlowestBack];
 }

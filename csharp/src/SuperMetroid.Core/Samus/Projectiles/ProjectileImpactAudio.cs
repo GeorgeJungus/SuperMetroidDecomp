@@ -1,35 +1,27 @@
-﻿namespace SuperMetroid.Core.Samus.Projectiles;
+namespace SuperMetroid.Core.Samus.Projectiles;
 
-/// <summary>Beam and missile impact sound requests for the frame.</summary>
+/// <summary>Beam and missile impact sound requests, each queued as the impact happens.</summary>
 internal sealed class ProjectileImpactAudio
 {
-    /// <summary>Transient requests for the current published frame; enemy collision and projectile movement can both append impacts.</summary>
-    [NonSerialized] private List<SoundRequest>? _impactSoundRequests;
-    /// <summary>Frame-local gate that omits missile impact requests during a cinematic.</summary>
-    [NonSerialized] private bool _cinematicImpactAudioSuppressed;
+    /// <summary>Whose frame the impacts belong to; a cinematic's omits missile impact sounds.</summary>
+    private ImpactAudioContext _frame;
 
-    /// <summary>Borrowed current-owner-frame missile impact requests for library two with queue limit six; reading the list does not consume or play them.</summary>
-    /// <remarks>The backing list is cleared by <see cref="ProjectileImpactAudio.BeginImpactAudioFrame"/> and is not a snapshot. Cinematic suppression omits requests; an active Power Bomb is recorded in each request's sound-suppression flag for native queue handling.</remarks>
-    public IReadOnlyList<SoundRequest> ImpactSoundRequests =>
-        _impactSoundRequests is { } requests ? requests : Array.Empty<SoundRequest>();
+    /// <summary>Creates the impact sounds of a projectile system whose requests join <paramref name="requests"/>.</summary>
+    internal ProjectileImpactAudio(GameplaySoundRequests requests) => Requests = Ensure.NotNull(requests);
 
-    /// <summary>Starts an owner frame; cinematic_function suppresses missile impact SFX in $93:80CF.</summary>
-    public void BeginImpactAudioFrame(ImpactAudioContext context)
+    /// <summary>The update's audio requests the impacts' sounds join, the same as their projectile system's.</summary>
+    internal GameplaySoundRequests Requests { get; }
+
+    /// <summary>Marks whose frame the impacts belong to: a cinematic's suppresses missile impact sounds.</summary>
+    public void BeginImpactAudioFrame(ImpactAudioContext context) => _frame = context;
+
+    /// <summary>Queues enemy-library beam impact audio now.</summary>
+    internal void RequestBeamImpactSound() => Requests.QueueSound(EnemySound.BeamImpact, SoundRequestPriority.Normal);
+
+    /// <summary>Queues missile impact audio now unless the current cinematic frame omits it.</summary>
+    internal void RequestMissileImpactSound()
     {
-        _impactSoundRequests?.Clear();
-        _cinematicImpactAudioSuppressed = context == ImpactAudioContext.Cinematic;
-    }
-
-    /// <summary>Queues library-two beam impact audio, marking it suppressed when a Power Bomb is active.</summary>
-    internal void RequestBeamImpactSound(SamusPowerBombExplosionState powerBomb) =>
-        (_impactSoundRequests ??= []).Add(new(SoundEffectLibrary2Sounds.BeamImpact, 6,
-            SoundSuppressed: powerBomb.IsActive));
-
-    /// <summary>Queues missile impact audio unless the current cinematic frame suppresses it; an active Power Bomb marks the request suppressed.</summary>
-    internal void RequestMissileImpactSound(SamusPowerBombExplosionState powerBomb)
-    {
-        if (!_cinematicImpactAudioSuppressed)
-            (_impactSoundRequests ??= []).Add(new(SoundEffectLibrary2Sounds.MissileImpact, 6,
-                SoundSuppressed: powerBomb.IsActive));
+        if (_frame != ImpactAudioContext.Cinematic)
+            Requests.QueueSound(EnemySound.MissileImpact, SoundRequestPriority.Normal);
     }
 }

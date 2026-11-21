@@ -1,16 +1,14 @@
 namespace SuperMetroid.Core.Enemies.Metroids;
 
 /// <summary>
-/// The one-frame movement selector stored in Mochtroid variable F. Main AI clears this word
-/// before dispatch, so touch collision must republish <see cref="TouchingSamus"/> every frame
+/// How the Mochtroid moves this frame. Main AI clears it
+/// before it moves, so touch collision must republish <see cref="TouchingSamus"/> every frame
 /// for the creature to remain latched on.
 /// </summary>
-public enum MochtroidMovementMode : ushort
+public enum MochtroidMovementMode
 {
     /// <summary>Uses proportional free flight toward Samus.</summary>
-    NotTouchingSamus = 0,
-    /// <summary>Moves one pixel per axis toward Samus while contact is republished.</summary>
-    TouchingSamus = 1,
-    /// <summary>Runs the shipped but unreferenced four-direction shake routine.</summary>
-    Shaking = 2,
+    NotTouchingSamus,
+    /// <summary>Moves toward Samus at <see cref="MochtroidBehaviorDefinitions.AttachedSpeed"/> on each axis while contact is republished.</summary>
+    TouchingSamus,
 }

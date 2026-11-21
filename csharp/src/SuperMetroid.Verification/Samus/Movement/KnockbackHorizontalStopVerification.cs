@@ -1,3 +1,4 @@
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
@@ -11,26 +12,26 @@ internal static class KnockbackHorizontalStopVerification
     /// <summary>Exercises both directions against a nearby solid enemy, then checks the next clear step moves 1.5 pixels.</summary>
     internal static void VerifyKnockbackHorizontalStop()
     {
-        var level = CreateRoom(new(16, 16), new ushort[256], new byte[256]);
+        var level = CreateRoom(new(16, 16), new RoomTerrainBlock[256], new RoomBlockBehavior[256]);
         foreach (bool right in new[] { false, true })
         {
-            var samus = new SamusState { Pose = SamusPoseId.FacingLeftNormalPose, Position = FixedPosition<RoomPixels>.FromWhole(new(100, 100)) };
+            var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Pose = SamusPoseId.FacingLeftNormalPose, Position = FixedPosition<RoomPixels>.FromWhole(new(100, 100)) };
             SamusPoseMetadata.RefreshCollisionRadii(samus);
-            SamusKnockbackMovement.Start(samus, 0, new KnockbackLaunch { KnockbackXDirection = right ? KnockbackHorizontalDirection.Right : KnockbackHorizontalDirection.Left }, level: level);
+            SamusKnockbackMovement.Start(samus, 0, new KnockbackLaunch { KnockbackXDirection = right ? KnockbackHorizontalDirection.Right : KnockbackHorizontalDirection.Left, KnockbackTimer = SuperMetroid.Core.Enemies.EnemyCollisionDefinitions.SamusTouchKnockbackUpdates }, poseCollision: new KnockbackPoseCollision(new SamusTerrain { Level = level, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, 0));
             SamusPoseMetadata.RefreshCollisionRadii(samus);
             samus.Kinematics.InteractiveEnemies =
-            [new SolidEnemyCollisionBody(0, 0, new((ushort)(right ? 111 : 89), 100), new(5, 8), Solid: true)];
-            uint clippedBefore = samus.Kinematics.Position.X.RawValue;
-            SamusKnockbackMovement.Step(level, samus, 0);
-            AssertTrue(Math.Abs(unchecked((int)(samus.Kinematics.Position.X.RawValue - clippedBefore))) < 98304,
+            [new SolidEnemyCollisionBody(new SolidEnemyFixture(), new((ushort)(right ? 111 : 89), 100), new(5, 8), Solid: true)];
+            FixedCoordinate clippedBefore = samus.Kinematics.Position.X;
+            SamusKnockbackMovement.Step(level, samus, 0, roomObjects: SamusRoomObjectFixtures.Uninstalled);
+            AssertTrue(Math.Abs((samus.Kinematics.Position.X - clippedBefore).RawValue) < 98304,
                 "knockback encounters nearby solid enemy and is clipped short of its 1.5-pixel move");
-            AssertEqual(0u, samus.HorizontalSpeed.BaseFixed, "clipped knockback clears base momentum immediately");
+            AssertEqual(0u, samus.HorizontalSpeed.BaseSpeed.RawValue, "clipped knockback clears base momentum immediately");
             AssertEqual(0, samus.HorizontalSpeed.ExtraRunSpeed.Whole, "clipped knockback clears extra whole momentum");
             AssertEqual(0, samus.HorizontalSpeed.ExtraRunSpeed.Fraction, "clipped knockback clears extra fractional momentum");
             samus.Kinematics.InteractiveEnemies = [];
-            uint before = samus.Kinematics.Position.X.RawValue;
-            SamusKnockbackMovement.Step(level, samus, 1);
-            AssertEqual(right ? 98304 : -98304, unchecked((int)(samus.Kinematics.Position.X.RawValue - before)),
+            FixedCoordinate before = samus.Kinematics.Position.X;
+            SamusKnockbackMovement.Step(level, samus, 1, roomObjects: SamusRoomObjectFixtures.Uninstalled);
+            AssertEqual(SixteenSixteenWords.ToDisplacement(right ? 98304 : -98304), samus.Kinematics.Position.X - before,
                 "next clear knockback frame moves by the reset native 1.5 pixels instead of retaining clipped acceleration");
         }
     }

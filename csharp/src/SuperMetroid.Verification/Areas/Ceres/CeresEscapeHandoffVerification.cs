@@ -1,6 +1,5 @@
+using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.Core.Samus.Drawing;
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rooms;
 using static SuperMetroid.Verification.Areas.Ceres.CeresShaftRotationVerification;
 using static SuperMetroid.Verification.Samus.Artwork.SamusRenderingVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
@@ -12,6 +11,7 @@ using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Frontend.CeresCinematics;
+using SuperMetroid.AssetExtraction.Samus;
 namespace SuperMetroid.Verification.Areas.Ceres;
 using SuperMetroid.Verification.Harness;
 
@@ -45,37 +45,31 @@ internal static class CeresEscapeHandoffVerification
         SamusPresentation.InitializeAnimation(samus);
         RoomLevelData emptyRoom = CreateEmptyRoom(new(32, 32));
 
-        samus.PoseHistory.PreviousPose = SamusPoseId.FacingRightNormalPose;
-        samus.PoseHistory.PreviousDirectionAndMovement = 8;
-        samus.PoseHistory.LastDifferentPose = SamusPoseId.SpinJumpLeftPose;
-        samus.PoseHistory.LastDifferentDirectionAndMovement = 0x0304;
+        samus.PoseHistory.Restore(SamusPoseId.FacingRightNormalPose, SamusMovementType.Standing, SamusMovementType.SpinJumping);
         samus.CeresRidleyEjection.Request(samus);
-        AssertEqual(SamusPoseId.SpinJumpLeftPose, samus.PoseHistory.LastDifferentPose,
-            "installing the ejection handler does not publish pose history early");
         AssertEqual(SamusPoseId.FacingRightNormalPose, samus.Pose, "request does not execute gamma early");
         AssertTrue(samus.CeresRidleyEjection.IsActive, "room-main request installs Ridley ejection");
-        AssertTrue(!samus.Control.AlphaLocked, "installed ejection replaces movement but not pose input");
+        AssertTrue(!samus.Control.InputLocked, "installed ejection replaces movement but not pose input");
 
-        bool initializationWasPending = samus.CeresRidleyEjection.InitializationPending;
-        uint xBeforeInitialization = samus.Kinematics.Position.X.RawValue;
-        uint yBeforeInitialization = samus.Kinematics.Position.Y.RawValue;
+        bool initializationWasPending = samus.CeresRidleyEjection.IsStarting;
+        FixedCoordinate xBeforeInitialization = samus.Kinematics.Position.X;
+        FixedCoordinate yBeforeInitialization = samus.Kinematics.Position.Y;
         samus.CeresRidleyEjection.Step(
-
             emptyRoom,
+            SamusRoomObjectFixtures.Uninstalled,
             samus,
-            layer1X: 0,
-            nmiFrameCounter: 0);
-        AssertTrue(initializationWasPending && !samus.CeresRidleyEjection.InitializationPending,
+            cameraX: 0,
+            frameCounter: 0);
+        AssertTrue(initializationWasPending && !samus.CeresRidleyEjection.IsStarting,
             "first ejection gamma initializes state");
-        AssertEqual(SamusPoseId.FacingRightNormalPose, samus.PoseHistory.LastDifferentPose, "ejection initialization shifts prior pose");
-        AssertEqual(8, samus.PoseHistory.LastDifferentDirectionAndMovement, "ejection initialization shifts prior metadata");
+        AssertEqual(SamusMovementType.Standing, samus.PoseHistory.MovementBeforePrevious, "ejection initialization shifts prior metadata");
         AssertEqual(SamusPoseId.KnockbackRightPose, samus.PoseHistory.PreviousPose, "ejection initialization publishes hurt pose");
-        AssertEqual(0x0a08, samus.PoseHistory.PreviousDirectionAndMovement, "ejection initialization publishes hurt metadata");
-        AssertEqual(xBeforeInitialization, samus.Kinematics.Position.X.RawValue, "first gamma performs no horizontal movement");
-        AssertEqual(yBeforeInitialization, samus.Kinematics.Position.Y.RawValue, "first gamma performs no vertical movement");
+        AssertEqual(SamusMovementType.Knockback, samus.PoseHistory.PreviousMovement, "ejection initialization publishes hurt metadata");
+        AssertEqual(xBeforeInitialization, samus.Kinematics.Position.X, "first gamma performs no horizontal movement");
+        AssertEqual(yBeforeInitialization, samus.Kinematics.Position.Y, "first gamma performs no vertical movement");
         AssertEqual(SamusPoseId.KnockbackRightPose, samus.Pose, "ejection selects pose from old facing");
-        AssertEqual(CeresRidleyShoveDirection.Left, samus.CeresRidleyEjection.PushDirection, "left-half Samus is pushed left");
-        AssertEqual(5, samus.Kinematics.YSpeed.Whole, "ejection installs terminal downward speed");
+        AssertEqual(HorizontalDirection.Left, samus.CeresRidleyEjection.PushDirection, "left-half Samus is pushed left");
+        AssertEqual(5, samus.Kinematics.VerticalVelocity.Speed.Whole, "ejection installs terminal downward speed");
         AssertSamusPosition(new(100, 100), samus, "first ejection gamma leaves world position unchanged");
 
         // The type-$0A air record supplies one pixel/frame after the first acceleration.
@@ -84,26 +78,26 @@ internal static class CeresEscapeHandoffVerification
         SeedCeresEjectionAirSpeedRecord(bus);
         samus.Kinematics.Position = samus.Kinematics.Position.WithWholeX(samus.Kinematics.Radius.X);
         // Leftover extra-run speed from before the shove (retail 100% movie: `.4000`).
-        samus.HorizontalSpeed.ExtraRunSpeed = new SnesUnsignedSixteenSixteen(samus.HorizontalSpeed.ExtraRunSpeed.Whole, 0x4000);
+        samus.HorizontalSpeed.ExtraRunSpeed = new UnsignedSixteenSixteen(samus.HorizontalSpeed.ExtraRunSpeed.Whole, 0x4000);
         samus.CeresRidleyEjection.Step(
-
             emptyRoom,
+            SamusRoomObjectFixtures.Uninstalled,
             samus,
-            layer1X: 0,
-            nmiFrameCounter: 1);
-        AssertEqual(CeresRidleyShoveDirection.None, samus.CeresRidleyEjection.PushDirection, "room-wall contact terminates Ceres ejection");
+            cameraX: 0,
+            frameCounter: 1);
+        AssertEqual(null, samus.CeresRidleyEjection.PushDirection, "room-wall contact terminates Ceres ejection");
         AssertTrue(!samus.CeresRidleyEjection.IsActive, "wall contact restores normal movement");
-        AssertTrue(!samus.Control.AlphaLocked, "wall contact leaves ordinary pose input available");
+        AssertTrue(!samus.Control.InputLocked, "wall contact leaves ordinary pose input available");
         // The push never sets knockback direction `$0A52`, so `$90:DDE9` has no knockback
         // to finish: the hurt pose remains for the ordinary movement handler (retail 100%
         // movie: `$53` on the wall frame, then landing `$A4`).
         AssertEqual(SamusPoseId.KnockbackRightPose, samus.Pose,
             "wall handoff keeps the hurt pose for ordinary movement");
         AssertEqual(SuperMetroid.Core.Samus.Movement.SamusKnockbackDirection.None, samus.KnockbackDirection, "Ceres push never publishes knockback direction");
-        AssertEqual(0, samus.Kinematics.YSpeed.Whole, "$90:DF85 clears Y speed");
+        AssertEqual(0, samus.Kinematics.VerticalVelocity.Speed.Whole, "$90:DF85 clears Y speed");
         AssertEqual(0, samus.HorizontalSpeed.ExtraRunSpeed.Fraction,
             "Kill_SamusXSpeed_IfCollisionDetected clears extra-run speed at the wall");
-        AssertEqual(SamusVerticalDirection.None, samus.Kinematics.YDirection, "$90:DF88 clears Y direction");
+        AssertEqual(SamusVerticalDirection.None, samus.Kinematics.VerticalVelocity.Direction, "$90:DF88 clears Y direction");
         AssertEqual(100, samus.Kinematics.Position.Y.Whole,
             "bottom alignment against the previous hurt pose leaves Y unchanged");
 
@@ -113,14 +107,14 @@ internal static class CeresEscapeHandoffVerification
         SamusState airborne = CreateSamus(SamusPoseId.FallingRightPose, position: new(100, 100));
         SamusPoseMetadata.RefreshCollisionRadii(airborne);
         SamusPresentation.InitializeAnimation(airborne);
-        airborne.PoseHistory.PreviousPose = SamusPoseId.FallingRightPose;
+        airborne.PoseHistory.Restore(SamusPoseId.FallingRightPose, airborne.PoseHistory.PreviousMovement, airborne.PoseHistory.MovementBeforePrevious);
         airborne.CeresRidleyEjection.Request(airborne);
-        airborne.CeresRidleyEjection.Step(emptyRoom, airborne, layer1X: 0, nmiFrameCounter: 0);
+        airborne.CeresRidleyEjection.Step(emptyRoom, SamusRoomObjectFixtures.Uninstalled, airborne, cameraX: 0, frameCounter: 0);
         AssertEqual(98, airborne.Kinematics.Position.Y.Whole, "ejection alignment uses the interrupted pose's live radius");
         AssertEqual(0x13, airborne.Kinematics.Radius.Y, "ejection initialization leaves the live radius for the pose epilogue");
     }
 
-    /// <summary>Checks the shaft's 60-call rotation delay, forward/reverse matrix indexing, gameplay-gated trigger, and one-frame departure request.</summary>
+    /// <summary>Checks the shaft's 60-call rotation delay, forward/reverse step indexing, gameplay-gated trigger, and one-frame departure request.</summary>
     private static void VerifyCeresElevatorShaftRoomMain()
     {
         var bus = new TestAddressSpace();
@@ -129,59 +123,60 @@ internal static class CeresEscapeHandoffVerification
         // No rotation bytes are installed in this address space. The live matrix
         // lifecycle consumes application-owned records, not synthetic ROM artwork.
 
-        var scratch = new RoomMainScratchState();
-        var state = new CeresElevatorShaftRoomMainState(active: true, scratch);
+        var carryover = new RoomMainHandOvers().ShaftTurnToDebris;
+        var state = new CeresElevatorShaftRoomMainState(carryover);
         SamusState outsideTrigger = CreateSamus(
             SamusPoseId.FacingRightNormalPose,
             position: new(32, 100));
 
-        StepFrames(60, _ => state.Step(outsideTrigger, elevatorDoorDestroyed: true, allowDeparture: true, scratch));
-        AssertEqual(0, state.RotationTimer.RawValue, "shaft door delay retains zero for one room-main call");
-        AssertEqual(
-            CeresElevatorShaftRoomMainState.InitialRotationIndex,
-            scratch.Var1,
-            "shaft index waits through first 60 calls");
-
-        CeresElevatorShaftRoomMainResult firstMatrix =
-            state.Step(outsideTrigger, elevatorDoorDestroyed: true, allowDeparture: true, scratch);
-        AssertTrue(firstMatrix.MatrixChanged, "61st shaft call underflows and consumes first matrix record");
-        AssertEqual(35, scratch.Var1, "shaft index advances after record 34");
-        AssertEqual(0x0100, state.Transform.MatrixA, "shaft cosine comes from record 34");
-        AssertEqual(0, state.Transform.MatrixB, "shaft sine comes from record 34");
+        StepFrames(60, _ => state.Step(outsideTrigger, elevatorDoorDestroyed: true, allowDeparture: true));
+        AssertEqual(0, state.Hold.UpdatesLeft, "shaft door delay retains zero for one room-main call");
         AssertEqual(
             0,
-            state.Transform.MatrixC,
-            "shaft C matrix is native negated sine");
+            state.Tilt.StepsFromLevel,
+            "shaft index waits through first 60 calls");
 
-        // Consume records 35..67. The final forward phase is encoded as $8044 rather
-        // than 68; one more call proves the wrapped multiplication selects record 68.
+        CeresElevatorShaftRoomMainResult firstTilt =
+            state.Step(outsideTrigger, elevatorDoorDestroyed: true, allowDeparture: true);
+        AssertTrue(firstTilt.TiltChanged, "61st shaft call underflows and consumes the first rotation step");
+        AssertEqual(1, state.Tilt.StepsFromLevel, "shaft tilt advances clockwise from level");
+        AssertEqual(0.0, state.Transform.Angle, "step 34 leaves the shaft level");
+
+        // Consume records 35..67. The sweep then reverses at step 68, and one more call proves step 68 reads record 68.
+        // The following room inherits the backward steps with the native phase word's sign bit.
         for (int i = 0; i < 33; i++)
-            StepFrames(state.RotationTimer.RawValue + 1, _ => state.Step(outsideTrigger, elevatorDoorDestroyed: true, allowDeparture: true, scratch));
-        AssertEqual(0x8044, scratch.Var1, "shaft forward sweep enters encoded reverse phase");
-        StepFrames(state.RotationTimer.RawValue + 1, _ => state.Step(outsideTrigger, elevatorDoorDestroyed: true, allowDeparture: true, scratch));
-        AssertEqual(0x8043, scratch.Var1, "shaft encoded reverse phase decrements");
-        AssertEqual(0x00fe, state.Transform.MatrixA, "encoded phase maps to record 68");
-        AssertEqual(34, state.Transform.MatrixB, "reverse endpoint sine");
+            StepFrames(state.Hold.UpdatesLeft + 1, _ => state.Step(outsideTrigger, elevatorDoorDestroyed: true, allowDeparture: true));
+        AssertEqual(CeresShaftRotationDefinitions.FullTiltSteps, state.Tilt.StepsFromLevel, "shaft forward sweep enters the reverse sweep at the full clockwise tilt");
+        AssertEqual(CeresShaftSweep.Backward, state.Sweep, "shaft forward sweep reverses after step 67");
+        AssertEqual(0x8044, carryover.FirstDebrisWait.RawValue, "the following room inherits the reverse step as phase $8044");
+        StepFrames(state.Hold.UpdatesLeft + 1, _ => state.Step(outsideTrigger, elevatorDoorDestroyed: true, allowDeparture: true));
+        AssertEqual(CeresShaftRotationDefinitions.FullTiltSteps - 1, state.Tilt.StepsFromLevel, "shaft reverse sweep turns back");
+        AssertEqual(0x8043, carryover.FirstDebrisWait.RawValue, "the following room inherits the next reverse step as phase $8043");
+        AssertEqual(34 / CeresShaftRotationDefinitions.StepsPerRadian, state.Transform.Angle,
+            "reverse step 68 reads record 68, the shaft's furthest clockwise tilt");
         Suite(nameof(VerifyCeresShaftCompiledRotation), () => VerifyCeresShaftCompiledRotation());
 
         // State $20/$21 still run room main but fail its explicit game-state-eight gate.
-        var triggerScratch = new RoomMainScratchState();
-        var trigger = new CeresElevatorShaftRoomMainState(active: true, triggerScratch);
+        var triggerCarryover = new RoomMainHandOvers().ShaftTurnToDebris;
+        var trigger = new CeresElevatorShaftRoomMainState(triggerCarryover);
         SamusState samus = CreateSamus(
             SamusPoseId.FacingRightNormalPose,
             position: new(113, 75));
-        trigger.Step(samus, elevatorDoorDestroyed: true, allowDeparture: false, triggerScratch);
-        AssertTrue(!trigger.DepartureRequested, "non-gameplay dispatcher cannot trigger departure");
+        CeresElevatorShaftRoomMainResult refused =
+            trigger.Step(samus, elevatorDoorDestroyed: true, allowDeparture: false);
+        AssertTrue(refused.Outcome == CeresShaftOutcome.Nothing, "non-gameplay dispatcher cannot trigger departure");
+        AssertTrue(!samus.Control.InputLocked, "a refused departure leaves Samus free");
 
         CeresElevatorShaftRoomMainResult requested =
-            trigger.Step(samus, elevatorDoorDestroyed: true, allowDeparture: true, triggerScratch);
-        AssertTrue(requested.DepartureRequestedThisFrame, "inclusive lower Y/exclusive lower X trigger admits Samus");
-        AssertTrue(samus.Control.AlphaLocked, "departure trigger installs SamusCode_00 lock");
+            trigger.Step(samus, elevatorDoorDestroyed: true, allowDeparture: true);
+        AssertTrue(requested.Outcome == CeresShaftOutcome.ElevatorTookSamus, "inclusive lower Y/exclusive lower X trigger admits Samus");
+        AssertTrue(samus.Control.InputLocked, "departure trigger installs SamusCode_00 lock");
         AssertEqual(SamusPoseId.FacingRightNormalPose, samus.Pose, "departure keeps right-facing standing pose");
 
-        CeresElevatorShaftRoomMainResult repeated =
-            trigger.Step(samus, elevatorDoorDestroyed: true, allowDeparture: true, triggerScratch);
-        AssertTrue(!repeated.DepartureRequestedThisFrame, "departure request is a one-frame publication");
+        // The update that took Samus moved the game to the departure, whose own updates leave main gameplay (#2545).
+        CeresElevatorShaftRoomMainResult departing =
+            trigger.Step(samus, elevatorDoorDestroyed: true, allowDeparture: false);
+        AssertTrue(departing.Outcome == CeresShaftOutcome.Nothing, "the departure's own updates do not take Samus again");
     }
 
     /// <summary>Checks the exact 60-call departure hold and 15 visible fade steps before forced blank renders black.</summary>
@@ -189,27 +184,22 @@ internal static class CeresEscapeHandoffVerification
     {
         var departure = new CeresDepartureState();
         departure.Begin();
-        AssertEqual(60, departure.HoldFramesRemaining.RawValue, "Ceres state 20 starts at 60");
+        AssertEqual(60, departure.Hold.UpdatesLeft, "Ceres state 20 starts at 60");
 
         StepFrames(59, _ =>
             AssertTrue(!departure.StepHoldAfterGameplay(), "first 59 state-20 calls retain hold"));
-        AssertEqual(1, departure.HoldFramesRemaining.RawValue, "state 20 has one call remaining");
+        AssertEqual(1, departure.Hold.UpdatesLeft, "state 20 has one call remaining");
         AssertTrue(departure.StepHoldAfterGameplay(), "60th state-20 call enters blackout");
         AssertEqual(CeresDeparturePhase.FadingToBlack, departure.Phase, "state 21 is active");
 
         StepFrames(14, _ =>
             AssertTrue(!departure.StepFadeAfterGameplay(), "first 14 fade calls are visible"));
-        AssertEqual(1, departure.Brightness, "14 fade calls leave brightness one");
+        AssertEqual(1, departure.Brightness.StepsAboveBlack, "14 fade calls leave brightness one");
         AssertTrue(departure.StepFadeAfterGameplay(), "15th fade call reaches forced blank");
         AssertEqual(CeresDeparturePhase.Complete, departure.Phase, "Ceres blackout completes");
-
-        Rgba32[] pixel = [new Rgba32(255, 120, 60, 255)];
-        departure.ApplyBrightness(pixel);
-        AssertEqual(new Rgba32(0, 0, 0, 255), pixel[0], "forced blank produces black software output");
     }
 
     /// <summary>Synthetic cartridge with the knockback and falling poses the Ridley ejection handler installs.</summary>
-    [CpuBusBoundary("exact bus test: synthetic cartridge fixture for the Ceres Ridley ejection poses")]
     private static TestAddressSpace CreateCeresRidleyEjectionCartridge()
     {
         var bus = new TestAddressSpace();
@@ -219,7 +209,7 @@ internal static class CeresEscapeHandoffVerification
         // definition and first delay byte are consumed by this focused handler fixture.
         WritePoseDefinition(
             bus,
-            (int)SamusPoseId.KnockbackRightPose,
+            SamusPoseNumbers.Number(SamusPoseId.KnockbackRightPose),
             [0x08, 0x0a, 0xff, 0xff, 0x00, 0x00, 0x15, 0x00]);
         SeedSyntheticAnimationDelay(bus, SamusPoseId.KnockbackRightPose, 0xc000, 4);
 
@@ -228,24 +218,23 @@ internal static class CeresEscapeHandoffVerification
         // observable part of the shared knockback-finish path rather than just a pose ID.
         WritePoseDefinition(
             bus,
-            (int)SamusPoseId.FallingRightPose,
+            SamusPoseNumbers.Number(SamusPoseId.FallingRightPose),
             [0x08, 0x06, 0xff, 0x02, 0x08, 0x00, 0x13, 0x00]);
         WriteTestWord(
             bus,
-            0x91b010 + (int)SamusPoseId.FallingRightPose * sizeof(ushort),
+            0x91b010 + SamusPoseNumbers.Number(SamusPoseId.FallingRightPose) * sizeof(ushort),
             0xc010);
         bus.WriteBytes(0x91c010, [0x01, 0xff]);
         return bus;
     }
 
     /// <summary>Seeds the type-$0A normal-air speed entry used when ejected Samus meets the left room wall.</summary>
-    [CpuBusBoundary("exact bus test: synthetic cartridge fixture for the Ceres ejection type-$0A air speed record")]
     private static void SeedCeresEjectionAirSpeedRecord(TestAddressSpace bus)
     {
         WriteTestWords(
             bus,
-            SamusMovementRomData.Banks.Movement |
-                (SamusMovementRomData.HorizontalMotion.NormalAirSpeedTable +
+            SamusSourceDefinitions.MovementBank.Value |
+                (SamusMovementDefinitions.HorizontalMotion.NormalAirSpeedTable +
                 0x0a * SpeedTableEntryConstants.ByteCount),
             1, 0, 1, 0, 0, 0);
     }

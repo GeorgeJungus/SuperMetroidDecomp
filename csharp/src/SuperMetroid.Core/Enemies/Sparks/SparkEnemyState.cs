@@ -1,32 +1,26 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 namespace SuperMetroid.Core.Enemies.Sparks;
 
-/// <summary>
-/// The state of one Spark. The function, base time and countdown are values the cartridge keeps in the enemy's
-/// common record, so they are emptied with that record when the enemy is killed (<see cref="ClearWithRecord"/>).
-/// </summary>
+/// <summary>The state of one Spark.</summary>
 public sealed class SparkEnemyState
 {
-    /// <summary>Where the typed animation (#641) resumes; none when the selected list word is not an animation.</summary>
-    internal AnimationProgramCursor<SparkProgram>? Program { get; set; }
+    /// <summary>Starts the state in <paramref name="action"/>, playing <paramref name="playback"/>.</summary>
+    internal SparkEnemyState(SparkAction action, AnimationPlayback<SparkSegment> playback)
+    {
+        Action = action;
+        Playback = playback;
+    }
 
-    /// <summary>The always-active, intermittent or falling-spark behaviour; none once a kill has emptied the record.</summary>
-    public SparkEnemyFunction? Function { get; internal set; }
+    /// <summary>The animation the Spark plays and where it stands in it (#1600), which its initialization starts.</summary>
+    internal AnimationPlayback<SparkSegment> Playback { get; set; }
+
+    /// <summary>The always-active, intermittent or falling-spark behaviour.</summary>
+    public SparkAction Action { get; internal set; }
+
 
     /// <summary>
-    /// Population parameter two (0 through 65535): the base delay, or, when its word's sign bit is set, a request for a
-    /// randomized delay. The delay it gives wraps at the word boundary when an extra delay is added.
+    /// The wait for the Spark's next action, lasting its base time: the update it ends on expires it. Only an always-active
+    /// Spark has a base time of zero, and it never counts its wait (#1846).
     /// </summary>
-    public int BaseFunctionTime { get; internal set; }
-
-    /// <summary>The countdown decremented with the cartridge's <c>DEC; BEQ</c>: reaching zero expires it, and one that starts from zero wraps instead.</summary>
-    public NativeCountdown FunctionTimer { get; internal set; }
-
-    /// <summary>Empties every value, when a kill empties the enemy's common record.</summary>
-    internal void ClearWithRecord()
-    {
-        Function = null;
-        BaseFunctionTime = 0;
-        FunctionTimer = NativeCountdown.Start(0);
-    }
+    public UpdateCountdown ActionTimer { get; internal set; } = UpdateCountdown.Ended();
 }

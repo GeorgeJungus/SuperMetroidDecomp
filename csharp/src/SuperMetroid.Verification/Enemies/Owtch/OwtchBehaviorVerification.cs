@@ -1,10 +1,10 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Owtch;
 using SuperMetroid.Core.Enemies.Owtch.Artwork;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies.Owtch;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -18,25 +18,25 @@ internal static class OwtchBehaviorVerification
     /// </summary>
     internal static void VerifyOwtchBehavior()
     {
-        foreach ((OwtchBehaviorState initial, OwtchProgram program, OwtchProgram loop, OwtchBehaviorState walking) in new[]
+        foreach ((OwtchBehaviorState initial, OwtchSegment program, OwtchSegment crawl, OwtchBehaviorState walking) in new[]
                  {
-                     new VerifyOwtchBehaviorCase(OwtchBehaviorState.MovingRight, OwtchProgram.MovingLeft, OwtchProgram.MovingLeftLoop, OwtchBehaviorState.MovingLeft),
-                     new VerifyOwtchBehaviorCase(OwtchBehaviorState.MovingLeft, OwtchProgram.MovingRight, OwtchProgram.MovingRightLoop, OwtchBehaviorState.MovingRight),
+                     new VerifyOwtchBehaviorCase(OwtchBehaviorState.MovingRight, OwtchSegment.MovingLeft, OwtchSegment.CrawlingLeft, OwtchBehaviorState.MovingLeft),
+                     new VerifyOwtchBehaviorCase(OwtchBehaviorState.MovingLeft, OwtchSegment.MovingRight, OwtchSegment.CrawlingRight, OwtchBehaviorState.MovingRight),
                  })
         {
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-            RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-            slot.Bind(EnemyDefinitionId.Owtch, slot.Definition);
-            slot.Bind(slot.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = OwtchFrameToolingDefinitions.Bank });
-            slot.SetSpawnParameter1((ushort)initial);
-            OwtchBehavior.InitializeOwtch(slot);
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+            RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+            place.Bind(EnemyDefinitionId.Owtch, place.KeptDefinition);
+            place.Bind(place.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
+            place.SetSpawnParameter1(EnemyDefinitionId.Owtch, OwtchNativeWords.Behaviors.Word(initial));
+            OwtchBehavior.InitializeOwtch(place.HeldOccupant().SpawnSettings<OwtchSpawnSettings>(), place);
             OwtchEnemyState state = enemies.OwtchStates[0] ?? throw new InvalidOperationException("Owtch has no state.");
-            OwtchProgram started = initial == OwtchBehaviorState.MovingLeft ? OwtchProgram.MovingLeft : OwtchProgram.MovingRight;
-            AssertEqual(AnimationProgramCursor<OwtchProgram>.Start(started), state.Program, $"Owtch state {initial} starts {started}");
+            OwtchSegment started = initial == OwtchBehaviorState.MovingLeft ? OwtchSegment.MovingLeft : OwtchSegment.MovingRight;
+            AssertEqual(new AnimationPlayback<OwtchSegment>(OwtchAnimations.StartingWith(started), AnimationPlace.StartOfAnimation), state.Playback, $"Owtch state {initial} starts {started}");
 
-            state.Program = AnimationProgramCursor<OwtchProgram>.Start(program);
-            AssertEqual(EnemyInstructionRunner.ExpectedLoop(OwtchAnimations.Programs, loop, OwtchFrameToolingDefinitions.Spritemap),
-                EnemyInstructionRunner.ShownFrames(slot, EnemyInstructionRunner.LoopUpdates(OwtchAnimations.Programs, loop)), $"Owtch {program} loop");
+            state.Playback = new(OwtchAnimations.StartingWith(program), AnimationPlace.StartOfAnimation);
+            AssertEqual(EnemyInstructionRunner.ExpectedLoop(OwtchAnimations.Segments, crawl, OwtchFrameToolingDefinitions.Spritemap),
+                EnemyInstructionRunner.ShownFrames(place, EnemyInstructionRunner.LoopUpdates(OwtchAnimations.Segments, crawl)), $"Owtch {program} loop");
             AssertEqual(walking, state.Behavior, $"Owtch {program} cue sets main AI's direction");
         }
         Console.WriteLine("  Owtch behavior: the initializer picks each facing, the cues set the walking direction and the loops run on time.");
@@ -46,7 +46,7 @@ internal static class OwtchBehaviorVerification
     [VerificationCommand("--owtch-instruction-mechanics")]
     internal static int OwtchBehaviorCommand()
     {
-        SuperMetroidAddressSpace rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        CartridgeImportAddressSpace rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         Suite(nameof(VerifyOwtchBehavior), () => VerifyOwtchBehavior());
         Suite(nameof(OwtchAnimationsVerification.VerifyOwtchAnimations), () => OwtchAnimationsVerification.VerifyOwtchAnimations(rom));
         return 0;

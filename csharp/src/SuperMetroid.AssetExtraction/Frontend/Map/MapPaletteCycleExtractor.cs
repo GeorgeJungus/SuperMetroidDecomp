@@ -1,39 +1,41 @@
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Frontend.Map;
-using SuperMetroid.Core.Frontend.Map.Artwork;
+using SuperMetroid.AssetExtraction.Video;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.AssetExtraction.Frontend.Map.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Frontend.Map;
 
-/// <summary>Decodes the native map highlight sequence into colors/durations, not an executable palette program.</summary>
-[CpuBusBoundary("codec: ROM map highlight palette sequence → map palette cycle colors and durations")]
+/// <summary>Decodes the native map highlight sequence into each frame's hold and highlight colour, not an executable palette program or palette rows (#1637).</summary>
 internal static class MapPaletteCycleExtractor
 {
-    /// <summary>Reads timed RGB5 map-highlight frames until the native $FF duration
-    /// terminator and writes the bounded editable palette-cycle document.</summary>
+    /// <summary>Reads timed map-highlight frames until the native $FF duration terminator and writes the bounded editable
+    /// cycle document, each frame's look as the colour its highlight shows.</summary>
+    /// <exception cref="InvalidDataException">The cycle has no terminator, or a frame's highlight colours differ.</exception>
     public static byte[] Extract(ISnesAddressSpace bus)
     {
         var frames = new List<MapPaletteCycleFrame>();
-        for (int frame = 0; frame <= MapPaletteCycleFormat.MaximumFrames; frame++)
+        for (int frame = 0; frame <= MapPaletteCycleFile.MaximumFrames; frame++)
         {
-            byte duration = bus.ReadCartridgeByte(MapAnimationRomData.PaletteTiming + frame * MapAnimationRomData.PaletteTimingStride);
+            int duration = bus.ReadCartridgeByte(MapSourceDefinitions.Animation.PaletteTiming + frame * MapSourceDefinitions.Animation.PaletteTimingStride);
             if (duration == byte.MaxValue)
             {
                 using var json = new MemoryStream();
-                MapPaletteCycle.Write(json, new() { Version = MapPaletteCycleFormat.Version, Frames = frames.ToArray() });
+                MapPaletteCycleFile.Write(json, new() { Version = MapPaletteCycleFile.Version, Frames = frames.ToArray() });
                 return json.ToArray();
             }
-            if (frame == MapPaletteCycleFormat.MaximumFrames)
+            if (frame == MapPaletteCycleFile.MaximumFrames)
                 break;
-            var colors = new PaletteRgb5[MapPaletteCycleFormat.ColorCount];
-            for (int color = 0; color < colors.Length; color++)
+            PaletteRgb5[] highlight = [.. MapPaletteCycleFormat.HighlightInks.Select(ink =>
             {
-                ushort word = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus),
-                    MapAnimationRomData.PaletteColors + (frame * colors.Length + color) * sizeof(ushort));
-                colors[color] = new() { Red = word & 31, Green = (word >> 5) & 31, Blue = (word >> 10) & 31 };
-            }
-            frames.Add(new() { DurationTicks = duration, Colors = colors });
+                int word = RomDataReader.ReadWordFixedBank(bus,
+                    MapSourceDefinitions.Animation.PaletteColors + (frame * MapPaletteCycleFormat.ColorCount + ink) * sizeof(ushort));
+                return PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(word));
+            })];
+            if (highlight.Distinct().Count() != 1)
+                throw new InvalidDataException($"Map highlight frame {frame}'s highlight colours differ.");
+            frames.Add(new() { DurationTicks = duration, Highlight = highlight[0] });
         }
         throw new InvalidDataException("Map highlight cycle has no terminator within its byte-sized frame range.");
     }

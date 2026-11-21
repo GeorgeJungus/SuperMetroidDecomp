@@ -1,14 +1,15 @@
-using SuperMetroid.Core;
-using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Enemies.Magdollite;
-using SuperMetroid.Core.Enemies.Artwork;
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.Core.Assets;
+using SuperMetroid.Core;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.AssetExtraction.Enemies.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Enemies;
 
 /// <summary>Extracts only the four colors that the Magdollite draw hook actually cycles.</summary>
-[CpuBusBoundary("codec: ROM Magdollite cycled palette colors → Magdollite palette cycle")]
 public static class MagdollitePaletteCycleExtractor
 {
     /// <summary>Exports OBJ-row colors nine through twelve from each of the four Magdollite palette rows at $A8:AC1C.</summary>
@@ -21,28 +22,23 @@ public static class MagdollitePaletteCycleExtractor
     public static byte[] Extract(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        var frames = new PaletteRgb5[MagdollitePaletteRomData.FrameCount][];
+        var frames = new PaletteRgb5[MagdolliteGlowAnimations.Cycle.Count][];
         for (int frame = 0; frame < frames.Length; frame++)
         {
-            frames[frame] = new PaletteRgb5[MagdollitePaletteRomData.AnimatedColorCount];
+            frames[frame] = new PaletteRgb5[MagdollitePaletteCycle.AnimatedColorCount];
             for (int color = 0; color < frames[frame].Length; color++)
             {
-                int source = MagdollitePaletteRomData.Source +
-                    (frame * MagdollitePaletteRomData.SourceColorsPerFrame +
-                     MagdollitePaletteRomData.FirstAnimatedColor + color) * sizeof(ushort);
-                ushort native = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), source);
-                if (!Bgr555.IsColorWord(native))
+                int source = EnemySpeciesSourceDefinitions.Magdollite.CycleColors +
+                    (frame * EnemySpeciesSourceDefinitions.Magdollite.RowColors +
+                     MagdollitePaletteCycle.FirstAnimatedColor + color) * EnemySpeciesSourceDefinitions.ColorWordBytes;
+                int native = RomDataReader.ReadWordFixedBank(bus, source);
+                if (!RgbColor.IsColorWord(checked((ushort)native)))
                     throw new InvalidDataException(
                         $"Magdollite color ${source:X6} has an unrepresentable high bit.");
-                frames[frame][color] = new PaletteRgb5
-                {
-                    Red = native & 31,
-                    Green = native >> 5 & 31,
-                    Blue = native >> 10 & 31,
-                };
+                frames[frame][color] = PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(native));
             }
         }
-        return MagdollitePaletteCycle.Write(new MagdollitePaletteCycleDocument
+        return MagdollitePaletteCycleFile.Write(new MagdollitePaletteCycleDocument
         {
             Version = MagdollitePaletteCycleFormat.Version,
             Frames = frames,

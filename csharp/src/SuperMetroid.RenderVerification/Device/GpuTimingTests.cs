@@ -4,12 +4,13 @@ using SuperMetroid.Rendering.Direct3D11.Frames;
 using SuperMetroid.Rendering.Direct3D11.Telemetry;
 namespace SuperMetroid.RenderVerification.Device;
 using SuperMetroid.TestSupport.FrameCapture;
+using SuperMetroid.TestSupport.FrameRendering;
 
 /// <summary>Checks bounded GPU timestamp capture and the rolling render timing window.</summary>
 internal static class GpuTimingTests
 {
-    /// <summary>Checks FIFO timestamps and frame identity while comparing the timed render with software output.</summary>
-    internal static void Run(D3D11RenderDevice device, D3D11FrameRenderer renderer, RenderFrameSnapshot frame)
+    /// <summary>Checks FIFO timestamps and frame identity while comparing the timed render with the WARP reference.</summary>
+    internal static void Run(D3D11RenderDevice device, D3D11FrameRenderer renderer, DisplayPacket frame)
     {
         VerifyTimingWindow();
         using var timer = new D3D11GpuTimer(device, capacity: 2);
@@ -19,15 +20,16 @@ internal static class GpuTimingTests
         {
             for (int i = 0; i < 2; i++)
             {
-                if (!timer.TryBegin(new(batch * 2 + i + 1, 1, 0))) throw new InvalidOperationException("Free timer slot refused.");
+                if (!timer.TryBegin(new(batch * 2 + i + 1, 1))) throw new InvalidOperationException("Free timer slot refused.");
                 renderer.Render(frame);
                 timer.End();
             }
-            if (timer.TryBegin(new(100, 1, 0)) || timer.PendingSamples != 2 || timer.SkippedSamples != batch + 1)
-                throw new InvalidOperationException("Full timestamp ring did not bound/record skipped telemetry.");
+            // A full ring refuses the interval, which its caller counts as skipped, and keeps its pending samples.
+            if (timer.TryBegin(new(100, 1)) || timer.PendingSamples != 2)
+                throw new InvalidOperationException("Full timestamp ring did not refuse the interval and keep its pending samples.");
             // Only this diagnostic waits via readback. Production TryRead uses DoNotFlush
             // and returns immediately if the GPU has not finished the oldest sample.
-            PixelComparison.Verify(frame, SoftwareFrameSnapshotRenderer.Render(frame), renderer.Readback(), "timed GPU composition");
+            PixelComparison.Verify(frame, DisplayRendering.Render(frame), renderer.Readback(), "timed GPU composition");
             for (int i = 0; i < 2; i++)
             {
                 // The oldest pending slot (the ring tail) is the one TryRead consumes.

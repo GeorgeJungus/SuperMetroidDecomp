@@ -1,10 +1,13 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Enemies;
+using SuperMetroid.TestSupport.MovieReplay;
+using SuperMetroid.Core.Animation;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Shaktool;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.World;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Verification.Harness;
 
 namespace SuperMetroid.Verification.Enemies.Shaktool;
 
@@ -12,123 +15,117 @@ namespace SuperMetroid.Verification.Enemies.Shaktool;
 internal static class ShaktoolSegmentDefinitionsVerification
 {
     /// <summary>Exercises each segment's properties, orbit, layer, instruction, and group callback reset with ROM reads forbidden.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Shaktool segment definitions")]
-    internal static void VerifyShaktoolSegmentDefinitions(SuperMetroidAddressSpace rom)
+    internal static void VerifyShaktoolSegmentDefinitions(CartridgeImportAddressSpace rom)
     {
         Suite(nameof(VerifyShaktoolPropertySelection), () => VerifyShaktoolPropertySelection(rom));
         Suite(nameof(VerifyShaktoolOwnerOffsetAlgorithm), () => VerifyShaktoolOwnerOffsetAlgorithm(rom));
         Suite(nameof(VerifyShaktoolInitialInstructionSelection), () => VerifyShaktoolInitialInstructionSelection(rom));
-        Suite(nameof(VerifyShaktoolLayerSelection), () => VerifyShaktoolLayerSelection(rom));
         Suite(nameof(VerifyShaktoolCallbackSelection), () => VerifyShaktoolCallbackSelection(rom));
         Suite(nameof(VerifyShaktoolInitialAngleAlgorithm), () => VerifyShaktoolInitialAngleAlgorithm(rom));
         var definitions = new ShaktoolSegmentDefinition[7];
         for (int index = 0; index < definitions.Length; index++)
         {
-            ShaktoolSegmentDefinition definition = ShaktoolSegmentDefinitions.ForIndex(index);
+            ShaktoolSegmentDefinition definition = ShaktoolSegmentDefinitions.Segments[index];
             definitions[index] = definition;
-            AssertEqual((ushort)0, CartridgeImportSource.Require(rom).ReadCartridgeWord((0xaadef7 + index * 2)),
+            AssertEqual((ushort)0, rom.ReadCartridgeWord((0xaadef7 + index * 2)),
                 $"Shaktool segment {index} initialization subtrahend");
         }
 
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        Action<RoomEnemySlot> initialize = enemies.ShaktoolBehavior.InitializeShaktool;
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        Action<RoomEnemyPlace> initialize = fixturePlace => fixturePlace.SetUpAsPlaced();
         for (int index = 0; index < definitions.Length; index++)
         {
             ShaktoolSegmentDefinition definition = definitions[index];
-            RoomEnemySlot slot = enemies.SlotTable.Slots[index];
-            slot.Bind(EnemyDefinitionId.Shaktool, slot.Definition);
-            slot.SetSpawnParameter2(unchecked((ushort)(index * 2)));
-            slot.Properties = EnemyPropertyWord.FromNativeWord(0x0010);
-            slot.Position = slot.Position.WithWhole(new(unchecked((ushort)(0x0100 + index * 16)), 0x0200));
-            initialize(slot);
+            RoomEnemyPlace place = enemies.Places.InUpdateOrder[index];
+            place.Bind(EnemyDefinitionId.Shaktool, place.KeptDefinition);
+            place.SetSpawnParameter2(EnemyDefinitionId.Shaktool, unchecked((ushort)(index * 2)));
+            place.Contact = EnemyContact.BlocksPlasmaBeam;
+            place.Processing = EnemyProcessing.None;
+            place.Presence = EnemyPresence.None;
+            place.Position = place.Position.WithWhole(new(unchecked((ushort)(0x0100 + index * 16)), 0x0200));
+            initialize(place);
 
             ShaktoolSegmentState state = (enemies.ShaktoolSegments[index] ?? throw new InvalidOperationException("Verification requires enemies.ShaktoolSegments[index]."));
-            AssertEqual((ushort)(0x0010 | (ushort)definition.PropertyMask),
-                slot.Properties.ToNativeWord(), $"Shaktool production properties {index}");
-            AssertEqual(0, state.OwnerSlotIndex,
-                $"Shaktool production owner {index}");
-            AssertEqual(definition.PreInstruction, state.PreInstruction,
+            AssertEqual(EnemyContact.BlocksPlasmaBeam | definition.Contact,
+                place.Contact, $"Shaktool production contact {index}");
+            AssertEqual(ShaktoolSegmentDefinitions.Processing,
+                place.Processing, $"Shaktool production processing {index}");
+            AssertEqual(EnemyPresence.None,
+                place.Presence, $"Shaktool production presence {index}");
+            AssertEqual(definition.Motion, state.Motion,
                 $"Shaktool production callback {index}");
             AssertEqual(definition.AngularVelocity, state.AngularVelocity,
                 $"Shaktool production angular velocity {index}");
             AssertEqual(definition.InitialOrbitAngle, state.OrbitAngle,
                 $"Shaktool production orbit angle {index}");
-            AssertEqual(AnimationProgramCursor<ShaktoolProgram>.Start(definition.InitialProgram), state.Program,
+            AssertEqual(new AnimationPlayback<ShaktoolSegment>(ShaktoolAnimations.StartingWith(definition.InitialAnimation), AnimationPlace.StartOfAnimation), state.Playback,
                 $"Shaktool production initial list {index}");
-            AssertEqual(definition.Layer, slot.Layer,
-                $"Shaktool production layer {index}");
-            AssertEqual((ushort)1, slot.InstructionTimer.RawValue,
+            AssertEqual(1, place.AnimationClock.Hold,
                 $"Shaktool production instruction timer {index}");
         }
 
         foreach (ShaktoolSegmentState? state in enemies.ShaktoolSegments.Take(7))
-            (state ?? throw new InvalidOperationException("Verification requires state.")).PreInstruction = ShaktoolPreInstruction.IdleAfterAttack;
-        AssertEqual(null, enemies.ShaktoolBehavior.ApplyShaktoolCue(
-                enemies.SlotTable.Slots[0], enemies.ShaktoolSegments[0] ?? throw new InvalidOperationException("Verification requires enemies.ShaktoolSegments[0]."),
-                new ShaktoolCue(ShaktoolCueKind.ResetFunctions)),
-            "Shaktool production reset cue runs on");
+            (state ?? throw new InvalidOperationException("Verification requires state.")).Motion = ShaktoolSegmentMotion.Idle;
+        // The reset cue carries out its reaction and the animation plays on: a cue's reaction continues nowhere else.
+        enemies.ShaktoolBehavior.ApplyShaktoolCue(enemies.Places.InUpdateOrder[0], new ShaktoolCue(ShaktoolCueKind.ResumeMotion));
         for (int index = 0; index < definitions.Length; index++)
         {
-            AssertEqual(definitions[index].PreInstruction,
-                (enemies.ShaktoolSegments[index] ?? throw new InvalidOperationException("Verification requires enemies.ShaktoolSegments[index].")).PreInstruction,
+            AssertEqual(definitions[index].Motion,
+                (enemies.ShaktoolSegments[index] ?? throw new InvalidOperationException("Verification requires enemies.ShaktoolSegments[index].")).Motion,
                 $"Shaktool production reset callback {index}");
         }
 
-        AssertThrows<InvalidDataException>(
-            () => ShaktoolSegmentDefinitions.ForIndex(-1),
-            "negative Shaktool segment definition");
-        AssertThrows<InvalidDataException>(
-            () => ShaktoolSegmentDefinitions.ForIndex(7),
-            "Shaktool segment definition past table");
         Console.WriteLine(
             "Shaktool segment definitions: 56 native words, all seven real initializers and the group callback reset pass with source tables forbidden.");
     }
 
     /// <summary>Matches each segment's added property bits with the native lookup table.</summary>
-    private static void VerifyShaktoolPropertySelection(SuperMetroidAddressSpace rom) =>
+    private static void VerifyShaktoolPropertySelection(CartridgeImportAddressSpace rom) =>
         Suite(nameof(VerifyShaktoolDefinitionField), () => VerifyShaktoolDefinitionField(rom, ShaktoolSegmentDefinitions.NativePropertiesAddress,
-            definition => (ushort)definition.PropertyMask, "property selection"));
+            definition => checked((ushort)EnemyPropertyWordCodec.EncodePropertyWord(new EnemyPropertyState(
+                definition.Contact, ShaktoolSegmentDefinitions.Processing, EnemyPresence.None, CollidesByFrameHitboxes: false, NewInstructionFrame: false))),
+            "property selection"));
 
     /// <summary>Checks the initial orbit angle selected for all seven body segments.</summary>
-    internal static void VerifyShaktoolInitialAngleAlgorithm(SuperMetroidAddressSpace rom) =>
+    internal static void VerifyShaktoolInitialAngleAlgorithm(CartridgeImportAddressSpace rom) =>
         Suite(nameof(VerifyShaktoolDefinitionField), () => VerifyShaktoolDefinitionField(rom, ShaktoolSegmentDefinitions.NativeInitialAngleAddress,
             definition => definition.InitialOrbitAngle.RawValue, "initial angle algorithm"));
 
-    /// <summary>Checks each segment's offset back to the controlling Shaktool slot.</summary>
-    private static void VerifyShaktoolOwnerOffsetAlgorithm(SuperMetroidAddressSpace rom) =>
+    /// <summary>
+    /// Checks each segment's offset back to the controlling Shaktool slot is its place in the chain's listing
+    /// (<see cref="ShaktoolSegmentDefinitions.Chain"/>), which the segments find each other by.
+    /// </summary>
+    private static void VerifyShaktoolOwnerOffsetAlgorithm(CartridgeImportAddressSpace rom) =>
         Suite(nameof(VerifyShaktoolDefinitionField), () => VerifyShaktoolDefinitionField(rom, ShaktoolSegmentDefinitions.NativeOwnerOffsetAddress,
-            definition => definition.OwnerNativeOffset, "owner offset"));
+            definition => checked((ushort)(Array.IndexOf(ShaktoolSegmentDefinitions.Segments, definition) * SuperMetroid.AssetExtraction.Enemies.EnemySlotOffsets.RecordSize)), "owner offset"));
 
     /// <summary>Checks the first animation instruction list selected for each segment.</summary>
-    private static void VerifyShaktoolInitialInstructionSelection(SuperMetroidAddressSpace rom) =>
+    private static void VerifyShaktoolInitialInstructionSelection(CartridgeImportAddressSpace rom) =>
         Suite(nameof(VerifyShaktoolDefinitionField), () => VerifyShaktoolDefinitionField(rom, ShaktoolSegmentDefinitions.NativeInstructionAddress,
-            definition => NativeEnemyProgramOracle.EntryOf(ShaktoolNativeListAddresses.Entries, definition.InitialProgram), "initial instruction selection"));
+            definition => NativeEnemyAnimationOracle.EntryOf(ShaktoolNativeListAddresses.Entries, definition.InitialAnimation), "initial instruction selection"));
 
-    /// <summary>Checks the rendering layer assigned to each segment at initialization.</summary>
-    private static void VerifyShaktoolLayerSelection(SuperMetroidAddressSpace rom) =>
-        Suite(nameof(VerifyShaktoolDefinitionField), () => VerifyShaktoolDefinitionField(rom, ShaktoolSegmentDefinitions.NativeLayerAddress,
-            definition => definition.Layer, "layer selection"));
+    /// <summary>Checks that each segment's initial pre-instruction is the one its cartridge callback word stands for.</summary>
+    private static void VerifyShaktoolCallbackSelection(CartridgeImportAddressSpace rom)
+    {
+        for (int index = 0; index < 7; index++)
+        {
+            ushort word = rom.ReadCartridgeWord(ShaktoolSegmentDefinitions.NativeCallbackAddress + 2 * index);
+            AssertEqual(ShaktoolNativeWords.DecodeMotion(word, "Shaktool segment callback"), ShaktoolSegmentDefinitions.Segments[index].Motion,
+                $"Shaktool callback selection {index}");
+        }
+    }
 
-    /// <summary>Checks the initial per-segment pre-instruction callback selection.</summary>
-    private static void VerifyShaktoolCallbackSelection(SuperMetroidAddressSpace rom) =>
-        Suite(nameof(VerifyShaktoolDefinitionField), () => VerifyShaktoolDefinitionField(rom, ShaktoolSegmentDefinitions.NativeCallbackAddress,
-            definition => (ushort)definition.PreInstruction, "callback selection"));
-
-    /// <summary>Compares one seven-word native table with its compiled definition and rejects out-of-range segment indices.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Shaktool definition field")]
-    private static void VerifyShaktoolDefinitionField(SuperMetroidAddressSpace rom,
-        int nativeAddress, Func<ShaktoolSegmentDefinition, ushort> select, string label)
+    /// <summary>Compares one seven-word native table, in chain order, with the chain's compiled definitions.</summary>
+    private static void VerifyShaktoolDefinitionField(CartridgeImportAddressSpace rom,
+        int nativeAddress, Func<ShaktoolSegmentDefinition, int> select, string label)
     {
         for (int index = 0; index < 7; index++)
         {
             int address = nativeAddress + 2 * index;
-            ushort expected = CartridgeImportSource.Require(rom).ReadCartridgeWord(address);
-            AssertEqual(expected, select(ShaktoolSegmentDefinitions.ForIndex(index)),
+            ushort expected = rom.ReadCartridgeWord(address);
+            AssertEqual(expected, select(ShaktoolSegmentDefinitions.Segments[index]),
                 $"Shaktool {label} original word {index}");
         }
-        foreach (int invalid in new[] { -1, 7, int.MinValue, int.MaxValue })
-            AssertThrows<InvalidDataException>(() => select(ShaktoolSegmentDefinitions.ForIndex(invalid)),
-                $"Shaktool {label} rejects {invalid}");
     }
 
 }

@@ -1,4 +1,7 @@
-namespace SuperMetroid.Core.Fx.PaletteFx;
+using SuperMetroid.AssetExtraction.Fx.PaletteFx;
+using SuperMetroid.AssetExtraction.Frontend.Title.Artwork;
+
+namespace SuperMetroid.Core.Fx.ColourEffects;
 
 /// <summary>A native timed record as the ROM oracles read it: its timer word and the colour words that follow.</summary>
 /// <param name="InstructionPointer">The bank-$8D address of the record's timer word.</param>
@@ -21,34 +24,39 @@ internal readonly record struct PaletteFxRecordView(ushort InstructionPointer, i
 /// </summary>
 internal static class PaletteFxProgramLayoutAccess
 {
-    /// <summary>The records of <paramref name="rows"/> as native views.</summary>
-    internal static IReadOnlyList<PaletteFxRecordView> Records(PaletteFxColorRows rows) =>
-        [.. Enumerable.Range(0, rows.FrameCount).Select(frame => new PaletteFxRecordView(
-            PaletteFxColorLayoutAccess.RecordAddress(rows.Frame(frame)), rows.ColorsPerFrame))];
+    /// <summary>The records of <paramref name="colorFrames"/> as native views.</summary>
+    internal static IReadOnlyList<PaletteFxRecordView> Records(PaletteFxColorFrames colorFrames) =>
+        [.. Enumerable.Range(0, colorFrames.FrameCount).Select(frame => new PaletteFxRecordView(
+            PaletteFxColorLayoutAccess.RecordAddress(colorFrames.Frame(frame)), colorFrames.ColorsPerFrame))];
 
     /// <summary>Heat programs' native records.</summary>
     extension(PaletteFxHeatProgramDefinition self)
     {
         /// <summary>The sixteen phase records.</summary>
-        internal IReadOnlyList<PaletteFxRecordView> Frames => Records(self.Rows);
+        internal IReadOnlyList<PaletteFxRecordView> Frames => Records(self.ColorFrames);
     }
 
     /// <summary>Heat program selection by address.</summary>
-    extension(PaletteFxHeatInstructionListDefinitions)
+    extension(PaletteFxHeatAnimationScriptDefinitions)
     {
         /// <summary>The bank-$8D record <paramref name="suit"/>'s program shows at <paramref name="phase"/>.</summary>
-        internal static ushort Resolve(PaletteFxHeatSuit suit, ushort phase) =>
-            PaletteFxColorLayoutAccess.RecordAddress(SuperMetroid.Core.Fx.Artwork.HeatPaletteColorDefinitions.Rows(suit).Frame(phase));
+        /// <exception cref="ArgumentOutOfRangeException"><paramref name="suit"/> names no heat program's suit, or <paramref name="phase"/> no phase.</exception>
+        internal static ushort Resolve(ColourEffectHeatSuit suit, ushort phase)
+        {
+            PaletteFxHeatProgramDefinition program = PaletteFxHeatPulseColorDefinitions.All.SingleOrDefault(item => item.Suit == suit)
+                ?? throw new ArgumentOutOfRangeException(nameof(suit), suit, "No heat program belongs to this suit.");
+            return PaletteFxColorLayoutAccess.RecordAddress(program.ColorFrames.Frame(phase));
+        }
     }
 
     /// <summary>Crateria lightning's native list structure.</summary>
     extension(CrateriaLightningPaletteFxColorDefinition self)
     {
         /// <summary>The program's timed records.</summary>
-        internal IReadOnlyList<PaletteFxRecordView> Frames => Records(self.Rows);
+        internal IReadOnlyList<PaletteFxRecordView> Frames => Records(self.ColorFrames);
 
-        /// <summary>The list entry: <c>$8D:EB3B</c> for surface lightning, <c>$8D:EC6E</c> for dark lightning.</summary>
-        internal ushort ProgramStart => self.Owner == CrateriaLightningPaletteOwner.SurfaceLightning ? (ushort)0xeb3b : (ushort)0xec6e;
+        /// <summary>The list entry: <c>$8D:EB3B</c>.</summary>
+        internal static ushort ProgramStart => 0xeb3b;
 
         /// <summary>The first loop's timer instruction after the opening neutral record.</summary>
         internal ushort TimerTwoPointer => checked((ushort)(self.FirstFramePointer + 2 * (self.ColorsPerFrame + 2)));
@@ -60,7 +68,7 @@ internal static class PaletteFxProgramLayoutAccess
             {
                 int frameBytes = 2 * (self.ColorsPerFrame + 2);
                 int neutral = self.TimerTwoPointer + 3 + 7 * frameBytes + 4;
-                return checked((ushort)(neutral + self.NeutralCount * frameBytes));
+                return checked((ushort)(neutral + CrateriaLightningPaletteFxColorDefinitionAccess.NeutralCount * frameBytes));
             }
         }
     }
@@ -69,26 +77,29 @@ internal static class PaletteFxProgramLayoutAccess
     extension(NorfairEnvironmentalPaletteFxColorDefinition self)
     {
         /// <summary>The list entry: <c>$8D:F08E</c> for the heat phase, then 264-byte palette programs from <c>$8D:F1D1</c>.</summary>
-        internal ushort ProgramStart => self.Owner == NorfairEnvironmentalPaletteOwner.ForegroundAndHeatPhase
+        internal ushort ProgramStart => self.Effect == ColourEffectId.NorfairForegroundAndHeatPhase
             ? (ushort)0xf08e
-            : checked((ushort)(0xf1d1 + ((int)self.Owner - (int)NorfairEnvironmentalPaletteOwner.ForegroundPalette4) * 264));
+            : checked((ushort)(0xf1d1 + (NorfairEnvironmentalPaletteFxColorDefinitions.All.ToList().IndexOf(self) - NorfairEnvironmentalPaletteFxColorDefinitions.All.ToList().IndexOf(NorfairEnvironmentalPaletteFxColorDefinitions.NorfairGreenForegroundHeatGlow)) * 264));
+
+        /// <summary>The first record's first command, which the loop returns to: the heat publication in the heat-phase program.</summary>
+        internal ushort FirstRecordPointer => checked((ushort)(self.FirstFramePointer - self.HeatPublicationByteCount));
 
         /// <summary>The loop command after the sixteen records.</summary>
-        internal ushort LoopInstructionPointer => checked((ushort)(self.FirstFramePointer + NorfairEnvironmentalPaletteFxColorDefinitionsConstants.FrameCount * self.FrameByteCount));
+        internal ushort LoopInstructionPointer => checked((ushort)(self.FirstRecordPointer + NorfairEnvironmentalPaletteFxColorDefinitionsConstants.FrameCount * self.FrameByteCount));
     }
 
     /// <summary>The old Tourian accents' native list entries.</summary>
     extension(OldTourianEscapeAccentPaletteFxColorDefinition self)
     {
         /// <summary><c>$8D:FBC1</c> for the railings, <c>$8D:FC5F</c> for the panels.</summary>
-        internal ushort ProgramStart => self.Owner == OldTourianEscapeAccentPaletteOwner.OrangeRailings ? (ushort)0xfbc1 : (ushort)0xfc5f;
+        internal ushort ProgramStart => self.Effect == ColourEffectId.OldTourianBackgroundRailingsFlashYellow ? (ushort)0xfbc1 : (ushort)0xfc5f;
     }
 
     /// <summary>PLANET ZEBES text's native list entries.</summary>
     extension(PlanetZebesTextPaletteFxColorDefinition self)
     {
         /// <summary><c>$8D:C90E</c> for the fade-in, <c>$8D:C964</c> for the fade-out.</summary>
-        internal ushort ProgramStart => self.Owner == PlanetZebesTextPaletteFxProgramOwner.FadeIn ? (ushort)0xc90e : (ushort)0xc964;
+        internal ushort ProgramStart => self.Effect == ColourEffectId.FadeInPlanetZebesText ? (ushort)0xc90e : (ushort)0xc964;
     }
 
     /// <summary>Maridia's native list structure: three programs in a row, each entry four bytes before its first record.</summary>
@@ -115,7 +126,7 @@ internal static class PaletteFxProgramLayoutAccess
     extension(CinematicGlowPaletteFxColorDefinition self)
     {
         /// <summary><c>$8D:C9BA</c> for the old Mother Brain lights, <c>$8D:CA4E</c> for the gunship.</summary>
-        internal ushort ProgramStart => self.Owner == CinematicGlowPaletteFxProgramOwner.OldMotherBrainBackgroundLights ? (ushort)0xc9ba : (ushort)0xca4e;
+        internal ushort ProgramStart => self.Effect == ColourEffectId.OldMotherBrainFightBackgroundLights ? (ushort)0xc9ba : (ushort)0xca4e;
     }
 }
 
@@ -130,22 +141,22 @@ internal static class CeresCinematicLightPaletteFxColorDefinitionsLayoutAccess
 
         /// <summary>The bank-$8D address of gunship engine record <paramref name="frame"/>.</summary>
         internal static ushort GunshipEngineFramePointer(int frame) =>
-            PaletteFxColorLayoutAccess.RecordAddress(CeresCinematicLightPaletteFxColorDefinitions.GunshipEngineRows.Frame(frame));
+            PaletteFxColorLayoutAccess.RecordAddress(CeresCinematicLightPaletteFxColorDefinitions.GunshipEngineFrames.Frame(frame));
 
         /// <summary>The bank-$8D address of gunship engine colour <paramref name="color"/> of record <paramref name="frame"/>.</summary>
         internal static ushort GunshipEngineColorPointer(int frame, int color) =>
-            PaletteFxColorLayoutAccess.ColorAddress(CeresCinematicLightPaletteFxColorDefinitions.GunshipEngineRows.Color(frame, color));
+            PaletteFxColorLayoutAccess.ColorAddress(CeresCinematicLightPaletteFxColorDefinitions.GunshipEngineFrames.Color(frame, color));
 
         /// <summary>The bank-$8D address of the navigation lights' first record.</summary>
         internal static ushort NavigationLightsFirstFramePointer => NavigationLightsFramePointer(0);
 
         /// <summary>The bank-$8D address of navigation lights record <paramref name="frame"/>.</summary>
         internal static ushort NavigationLightsFramePointer(int frame) =>
-            PaletteFxColorLayoutAccess.RecordAddress(CeresCinematicLightPaletteFxColorDefinitions.NavigationLightsRows.Frame(frame));
+            PaletteFxColorLayoutAccess.RecordAddress(CeresCinematicLightPaletteFxColorDefinitions.NavigationLightsFrames.Frame(frame));
 
         /// <summary>The bank-$8D address of navigation lights colour <paramref name="color"/> of record <paramref name="frame"/>.</summary>
         internal static ushort NavigationLightsColorPointer(int frame, int color) =>
-            PaletteFxColorLayoutAccess.ColorAddress(CeresCinematicLightPaletteFxColorDefinitions.NavigationLightsRows.Color(frame, color));
+            PaletteFxColorLayoutAccess.ColorAddress(CeresCinematicLightPaletteFxColorDefinitions.NavigationLightsFrames.Color(frame, color));
     }
 }
 

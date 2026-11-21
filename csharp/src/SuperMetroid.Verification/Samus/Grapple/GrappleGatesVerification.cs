@@ -1,17 +1,18 @@
-using static SuperMetroid.Verification.Bosses.Draygon.DraygonTilemapProductionVerification;
+using SuperMetroid.Core.World.RoomStates;
+using SuperMetroid.Core.Assets;
 using static SuperMetroid.Verification.Samus.Grapple.GrappleEnemyDeathVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
-using static SuperMetroid.Verification.Rooms.Plms.DownwardGatePlmsVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.DownwardGateObjectsVerification;
 using static SuperMetroid.Verification.Samus.Grapple.GrappleDoorsVerification;
-using static SuperMetroid.Verification.Harness.SyntheticRoomCartridgeFixturesVerification;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Rooms.RoomObjects;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Grapple;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.AssetExtraction.Video;
 namespace SuperMetroid.Verification.Samus.Grapple;
 
 using SuperMetroid.Verification.Harness;
@@ -22,27 +23,27 @@ using SuperMetroid.Core.World;
 internal static class GrappleGatesVerification
 {
     /// <summary>Compares gate OAM across twelve frames around each rejected Grapple impact and checks the dud sound.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native OAM tables")]
     internal static void VerifyGrappleGreenGateVisibility()
     {
         var retail = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        foreach (var trigger in new[] { DownwardGateTriggerBehavior.GreenLeft, DownwardGateTriggerBehavior.GreenRight })
+        foreach (var trigger in new[] { new DownwardGateTrigger(DownwardGateTriggerColor.Green, HorizontalDirection.Left), new DownwardGateTrigger(DownwardGateTriggerColor.Green, HorizontalDirection.Right) })
         {
-            var (bus, level, plms, gateIndex) = CreateDownwardGateFixture(trigger);
+            var (bus, level, roomObjects, gateIndex) = CreateDownwardGateFixture(trigger);
             // Use the cartridge's actual gate sprite maps for the observable OAM check.
             SeedRetailGateSpriteMaps(bus, retail);
-            SeedEmptyRoomEnemyPopulation(bus, 0x9600);
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: bus, services: new StandaloneRoomEnemyServices(() => 0)) { TileArtwork = InstalledFixtures.EnemyTiles, BossArtwork = InstalledFixtures.BossArtwork, AreaArtwork = InstalledFixtures.AreaArtwork };
-            enemies.Load(new RoomEnemyLoadRequest(bus.ReadEnemyPopulation(0x9600), TestAddressSpace.UnusedGraphicsSet, BgArtworkFixtures.For(new SnesVram()), new SnesCgram()) { Level = level, Samus = new SamusState() });
-            enemies.DownwardGateBehavior.ApplyDownwardGateProjectileRequest(plms.Gates.TakeDownwardGateProjectileRequests().Single(), level.Size.X);
-            enemies.StepEnemyProjectiles(level, null);
-            enemies.StepEnemyProjectiles(level, null);
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(InstalledFixtures.EnemyTiles), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: bus, services: new StandaloneRoomEnemyServices(() => 0) { ReadRandom = () => 0, SeedRandom = _ => { } }, installedBosses: InstalledFixtures.BossArtwork);
+            // The gate draws from the sheets of the set its room loads; Green Hill Zone, the room this fixture models, loads
+            // its set with its own population (an empty population would keep the session's standard sprites).
+            enemies.Load(RoomEnemyFrameFixtures.StandaloneLoad(RoomEnemyPopulationDefinitions.GreenHillZone, BgArtworkFixtures.For(new SnesVram()), level, new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())));
+            enemies.DownwardGateBehavior.ApplyDownwardGateProjectileRequest(roomObjects.Gates.TakeDownwardGateProjectileRequests().Single());
+            enemies.StepEnemyProjectiles(level, RoomEnemyFrameFixtures.StandaloneSamus());
+            enemies.StepEnemyProjectiles(level, RoomEnemyFrameFixtures.StandaloneSamus());
             var oam = new OamBuffer();
             enemies.DrawEnemyProjectiles(oam, Position16<RoomPixels>.Zero);
             AssertTrue(oam.NextByteOffset > 0, "closed gate has visible OAM before grapple impact");
             byte[] expected = oam.LowTable[..oam.NextByteOffset].ToArray();
-            int hitIndex = gateIndex + (trigger == DownwardGateTriggerBehavior.GreenLeft ? -1 : 1);
-            var samus = new SamusState
+            int hitIndex = gateIndex + (trigger == new DownwardGateTrigger(DownwardGateTriggerColor.Green, HorizontalDirection.Left) ? -1 : 1);
+            var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
             {
                 Position = new(new((ushort)(hitIndex % level.Size.X * 16 + 8), 0), new((ushort)(hitIndex / level.Size.X * 16 + 8), 0)),
             };
@@ -54,29 +55,26 @@ internal static class GrappleGatesVerification
                 if (frame == 2)
                 {
                     SeedStationaryGrappleCollisionProbe(samus);
-                    var result = SamusGrappleMovement.StepFiring(level, samus, SnesButton.X, plms);
+                    var result = SamusGrappleMovement.StepFiringAndCommit(level, samus, GameplayAction.Shoot, roomObjects, enemyCollision: GrappleEnemyFixtures.NoEnemy);
                     AssertEqual(GrapplePhase.CancelPending, result.Phase, "green gate rejects grapple attachment");
                 }
-                StepDownwardGatePlm(plms, level);
-                AssertEqual(0, plms.Gates.TakeDownwardGateProjectileRequests().Count, "rejected grapple does not wake or replace gate actor");
-                enemies.StepEnemyProjectiles(level, null);
+                StepDownwardGateObject(roomObjects, level);
+                AssertEqual(0, roomObjects.Gates.TakeDownwardGateProjectileRequests().Count, "rejected grapple does not wake or replace gate actor");
+                enemies.StepEnemyProjectiles(level, RoomEnemyFrameFixtures.StandaloneSamus());
                 enemies.DrawEnemyProjectiles(oam, Position16<RoomPixels>.Zero);
                 AssertTrue(oam.LowTable[..oam.NextByteOffset].SequenceEqual(expected),
                     $"green gate OAM remains visible and identical on {trigger} frame {frame}");
                 if (frame == 2)
-                    AssertTrue(plms.Sounds.SoundRequests.Any(r => r.SoundEffect == SoundEffectId.FromCartridge(
-                        SoundEffectLibrary.Library2, DownwardGatePlmRomData.RejectedShotSound)), "rejected grapple emits gate dud sound");
+                    AssertTrue(roomObjects.Sounds.SoundRequests.Any(r => r.SoundEffect == DownwardGateDefinitions.RejectedShotSound), "rejected grapple emits gate dud sound");
             }
         }
         Console.WriteLine("  Grapple green gates: both sides retain exact gate OAM before, during and after impact.");
     }
 
     /// <summary>Reads a retail gate sprite-map byte for the fixture's exact OAM comparison.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for grapple green gate visibility")]
     private static byte GrappleGreenGateVisibilityRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
 
     /// <summary>Copies the retail bank-$8D sprite maps into the gate fixture for the observable OAM check.</summary>
-    [CpuBusBoundary("exact bus test: synthetic cartridge fixture copying retail bank $8D sprite maps for green-gate visibility")]
     private static void SeedRetailGateSpriteMaps(TestAddressSpace bus, ISnesAddressSpace retail)
     {
         var maps = new byte[0x8000];
@@ -88,7 +86,7 @@ internal static class GrappleGatesVerification
     [VerificationCommand("--enemy-art-fixtures")]
     internal static int EnemyArtFixturesCommand()
     {
-     VerifyGrappleGreenGateVisibility(); VerifyGrappleEnemyDeath(); VerifyDraygonTilemapProduction(); return 0; 
+     VerifyGrappleGreenGateVisibility(); VerifyGrappleEnemyDeath(); return 0; 
     }
 
     /// <summary>Runs only the green-gate Grapple visibility verification suite.</summary>

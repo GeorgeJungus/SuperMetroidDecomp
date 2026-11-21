@@ -1,52 +1,26 @@
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Frontend.FileSelect;
-using SuperMetroid.Core.Frontend.Map.Artwork;
 namespace SuperMetroid.Verification.Frontend.FileSelect;
 using SuperMetroid.Verification.Harness;
-using SuperMetroid.Core.Progression;
 
-/// <summary>Checks the file-select map entry's palette fade, transfer boundaries, and opening window.</summary>
+/// <summary>Checks the file-select map entry's black hold and opening window.</summary>
 internal static class FileSelectMapEntryVerification
 {
-    /// <summary>Verifies two CGRAM cells fade in sixteen steps before the exact twenty-eight-update reveal rectangle.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
+    /// <summary>
+    /// Verifies the entry holds the screen black for twenty updates (#2415), the game's seventeen-update fade of colours
+    /// that are never shown (#1512) and its three setup updates, before the exact twenty-eight-update reveal rectangle.
+    /// </summary>
     internal static void VerifyFileSelectMapEntry()
     {
-        var white = Enumerable.Repeat(new PaletteRgb5 { Red = 31, Green = 31, Blue = 31 },
-            SnesCgram.ColorCount).ToArray();
-        var document = new MapStaticPalettesDocument
+        var entry = new FileSelectMapEntry();
+        AssertEqual(FileSelectMapEntryPhase.BlackHold, entry.Phase, "entry starts on its black hold");
+        for (int tick = 1; tick < 20; tick++)
         {
-            Version = MapStaticPalettesFormat.Version,
-            Pause = white,
-            FileSelect = white,
-            World = Enum.GetValues<AreaId>().Where(area => area != AreaId.Ceres)
-                .ToDictionary(area => area.ToString(), _ => white),
-        };
-        using var json = new MemoryStream();
-        MapStaticPalettes.Write(json, document);
-        json.Position = 0;
-        MapStaticPalettes palettes = MapStaticPalettes.Load(json);
-        var entry = new FileSelectMapEntry(palettes);
-        AssertEqual(0x7fff, entry.Palette.Colors[14], "entry setup does not prematurely fade palette");
-        AssertEqual(FileSelectMapEntryPhase.PaletteFade, entry.Phase, "entry starts in its forced-black palette fade");
+            entry.Step();
+            AssertEqual(FileSelectMapEntryPhase.BlackHold, entry.Phase, $"update {tick} keeps the screen black");
+        }
         entry.Step();
-        AssertEqual(0x739c, entry.Palette.Colors[14], "gradual palette begins at step one, not global-fade no-op");
-        AssertEqual(0x739c, entry.Palette.Colors[30], "both blank-cell palette entries fade together");
-        for (int tick = 2; tick <= 16; tick++) entry.Step();
-        AssertEqual(0, entry.Palette.Colors[14], "sixteenth gradual step reaches exact black");
-        AssertEqual(FileSelectMapEntryPhase.PaletteFade, entry.Phase, "palette endpoint retains native completion boundary");
-        entry.Step();
-        AssertEqual(FileSelectMapEntryPhase.LoadForeground, entry.Phase, "seventeenth call completes gradual palette fade");
-        for (int color = 0; color < 256; color++)
-            AssertEqual(color is 14 or 30 ? 0 : 0x7fff, entry.Palette.Colors[color], "entry changes only the two target colors");
-        entry.Step();
-        AssertEqual(FileSelectMapEntryPhase.LoadBackground, entry.Phase, "foreground transfer has its own entry boundary");
-        entry.Step();
-        AssertEqual(FileSelectMapEntryPhase.SetupWindow, entry.Phase, "background transfer has its own entry boundary");
-        entry.Step();
-        AssertEqual(FileSelectMapEntryPhase.Revealing, entry.Phase, "window setup precedes first expansion update");
+        AssertEqual(FileSelectMapEntryPhase.Revealing, entry.Phase, "the twentieth update ends the black hold");
         for (int tick = 0; tick <= 27; tick++)
         {
             int left = 127 - 4 * tick, right = 129 + 4 * tick;

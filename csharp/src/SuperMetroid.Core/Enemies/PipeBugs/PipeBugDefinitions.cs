@@ -1,50 +1,63 @@
 namespace SuperMetroid.Core.Enemies.PipeBugs;
 
-/// <summary>Fixed cartridge definitions shared by the three Pipe Bug families.</summary>
+/// <summary>
+/// The Norfair Pipe Bug formation's roles (#1840). Each member departs when its formation count reaches its target,
+/// centred on the leader's (<see cref="LeaderRole"/>), each place above or below it a fixed number of updates later or sooner. Also the Brinstar Pipe Bug's flight speed
+/// (#2076), and when and how each kind of bug emerges and flies (#2156).
+/// </summary>
 internal static class PipeBugDefinitions
 {
-    /// <summary>
-    /// $B3:8C64-8C86 assigns NTSC formation release counters centered on104,
-    /// eight ticks per vertical rank. Physical slot order is center, upper-near,
-    /// upper-far, lower-near, lower-far; PAL shifts the same sequence down32 ticks.
-    /// </summary>
-    internal static ushort NorfairStaggerTarget(int member)
-    {
-        if ((uint)member >= 5) throw new ArgumentOutOfRangeException(nameof(member));
-        int rank = member <= 2 ? -member : member - 2;
-        return (ushort)(104 + 8 * rank);
-    }
+    /// <summary>How far a Brinstar Pipe Bug flies sideways each update, in pixels.</summary>
+    internal const int BrinstarFlightStep = 2;
+
+    /// <summary>The leader: it holds its height after rising and departs at 104.</summary>
+    internal static readonly NorfairPipeBugRole LeaderRole = new NorfairPipeBugRole.Leader(104);
+
+    /// <summary>The member just above the leader: it rises 16 pixels further and departs at 96.</summary>
+    private static readonly NorfairPipeBugRole UpperNearRole = new NorfairPipeBugRole.Follower(96, new NorfairPipeBugStagger(VerticalDirection.Up, 16));
+
+    /// <summary>The member farthest above the leader: it rises 32 pixels further and departs at 88.</summary>
+    private static readonly NorfairPipeBugRole UpperFarRole = new NorfairPipeBugRole.Follower(88, new NorfairPipeBugStagger(VerticalDirection.Up, 32));
+
+    /// <summary>The member just below the leader: it sinks 16 pixels back and departs at 112.</summary>
+    private static readonly NorfairPipeBugRole LowerNearRole = new NorfairPipeBugRole.Follower(112, new NorfairPipeBugStagger(VerticalDirection.Down, 16));
+
+    /// <summary>The member farthest below the leader: it sinks 32 pixels back and departs at 120.</summary>
+    private static readonly NorfairPipeBugRole LowerFarRole = new NorfairPipeBugRole.Follower(120, new NorfairPipeBugStagger(VerticalDirection.Down, 32));
 
     /// <summary>
-    /// $B3:8C87-8CA4 assigns each formation slot its center/upper/lower movement
-    /// function. These are semantic native role branches, not ordinal addresses.
+    /// How the room lists a formation (#2556): the leader, then the near and far members above it, then the near and far
+    /// members below it.
     /// </summary>
-    internal static PipeBugEnemyFunction NorfairPostRiseFunction(int member) => member switch
-    {
-        0 => PipeBugEnemyFunction.NorfairLeaderStagger,
-        1 => PipeBugEnemyFunction.NorfairUpperNearStagger,
-        2 => PipeBugEnemyFunction.NorfairUpperFarStagger,
-        3 => PipeBugEnemyFunction.NorfairLowerNearStagger,
-        4 => PipeBugEnemyFunction.NorfairLowerFarStagger,
-        _ => throw new ArgumentOutOfRangeException(nameof(member)),
-    };
+    internal static readonly EnemyComposite<NorfairPipeBugRole> Formation = new([LeaderRole, UpperNearRole, UpperFarRole, LowerNearRole, LowerFarRole]);
 
-    /// <summary>
-    /// $B3:882B/$8833 dispatch normal/strong rising/shooting programs by the native
-    /// facing and shooting flags. Every value names its actual behavior and species.
-    /// </summary>
-    internal static PipeBugProgram BrinstarProgram(bool strong, PipeBugAnimationSelector selector) =>
-        new PipeBugProgramKey(strong, selector) switch
-        {
-            (false, PipeBugAnimationSelector.None) => PipeBugProgram.ZebRisingLeft,
-            (false, PipeBugAnimationSelector.Shooting) => PipeBugProgram.ZebShootingLeft,
-            (false, PipeBugAnimationSelector.FacingRight) => PipeBugProgram.ZebRisingRight,
-            (false, PipeBugAnimationSelector.FacingRight | PipeBugAnimationSelector.Shooting) => PipeBugProgram.ZebShootingRight,
-            (true, PipeBugAnimationSelector.None) => PipeBugProgram.ZebboRisingLeft,
-            (true, PipeBugAnimationSelector.Shooting) => PipeBugProgram.ZebboShootingLeft,
-            (true, PipeBugAnimationSelector.FacingRight) => PipeBugProgram.ZebboRisingRight,
-            (true, PipeBugAnimationSelector.FacingRight | PipeBugAnimationSelector.Shooting) => PipeBugProgram.ZebboShootingRight,
-            _ => throw new InvalidDataException(
-                $"Pipe Bug animation selector ${(ushort)selector:X4} exceeds its four-entry table."),
-        };
+    /// <summary>How far a Brinstar Pipe Bug rises above where it spawned before it flies, in pixels.</summary>
+    internal const int BrinstarEmergenceHeight = 16;
+
+    /// <summary>How close horizontally Samus comes, in pixels and exclusive, to wake a hidden Brinstar Pipe Bug.</summary>
+    internal const int BrinstarTriggerWidth = 64;
+
+    /// <summary>How far above a hidden Brinstar Pipe Bug Samus may be, in pixels, and still wake it.</summary>
+    internal const int BrinstarTriggerTop = 96;
+
+    /// <summary>How long a Brinstar Pipe Bug that left the screen waits before it may emerge again, in updates.</summary>
+    internal const int BrinstarRespawnWait = 48;
+
+    /// <summary>How far ahead horizontally Samus comes, in pixels, to wake a yellow Pipe Bug.</summary>
+    internal const int YellowTriggerDistance = 192;
+
+    /// <summary>How close vertically Samus comes, in pixels and exclusive, to wake a yellow Pipe Bug.</summary>
+    internal const int YellowTriggerHeight = 48;
+
+    /// <summary>How long a yellow Pipe Bug shows before it starts its straight flight, in updates.</summary>
+    internal const int YellowEmergenceDelay = 24;
+
+    /// <summary>How far past Samus a yellow Pipe Bug flies, in pixels, before it begins its one arc.</summary>
+    internal const int YellowArcTriggerDistance = 48;
+
+    /// <summary>The place along the quadratic speed curve, mark 40, a yellow Pipe Bug's vertical arc starts from.</summary>
+    internal static QuadraticSpeedCurvePlace YellowArcStart { get; } = QuadraticSpeedCurvePlace.FromMarks(40);
+
+    /// <summary>The speed a Norfair Pipe Bug rises and staggers at, one pixel an update.</summary>
+    internal static SignedSixteenSixteen NorfairRiseSpeed { get; } = SignedSixteenSixteen.FromWholePixels(1);
 }

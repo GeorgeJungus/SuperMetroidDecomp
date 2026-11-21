@@ -1,18 +1,26 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Bosses.Torizo.Artwork;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Projectiles;
 
 namespace SuperMetroid.Core.Bosses.Torizo;
 
-/// <summary>A Torizo projectile's typed animation.</summary>
-internal sealed class TorizoProjectileAnimation(TorizoProjectileProgram program)
-    : EnemyProjectileProgramAnimation<TorizoProjectileProgram, TorizoProjectileFrame, TorizoProjectileCue>(program)
+/// <summary>
+/// A Torizo projectile's typed animation: one starting at a segment, or one its owner starts by its own name, as a forming
+/// drool's (#2411).
+/// </summary>
+/// <param name="animation">The animation the projectile plays from its start.</param>
+/// <param name="owner">The family's cue owner, which carries out the events the animation raises (#2571).</param>
+internal sealed class TorizoProjectileAnimation(IEnemyProjectileBranchingCues<TorizoProjectileSegment, TorizoProjectileCue> owner, Animation<TorizoProjectileSegment> animation)
+    : EnemyProjectileFrameAnimation<TorizoProjectileSegment, TorizoProjectileCue>(animation.Phases[0].Segment, animation, EnemyProjectileCueRunner<TorizoProjectileSegment, TorizoProjectileCue>.By(owner))
 {
-    /// <inheritdoc/>
-    private protected override AnimationProgramSet<TorizoProjectileProgram, TorizoProjectileFrame, TorizoProjectileCue> Programs =>
-        TorizoProjectileAnimations.Programs;
+    /// <summary>A projectile animation starting at <paramref name="segment"/>.</summary>
+    /// <param name="owner">The family's cue owner.</param>
+    /// <param name="segment">The segment the animation starts at.</param>
+    internal TorizoProjectileAnimation(IEnemyProjectileBranchingCues<TorizoProjectileSegment, TorizoProjectileCue> owner, TorizoProjectileSegment segment)
+        : this(owner, TorizoProjectileAnimations.StartingAt[segment])
+    {
+    }
 
     /// <inheritdoc/>
-    private protected override EnemyProjectileFrameId Present(TorizoProjectileFrame frame) =>
-        TorizoProjectileVisualDefinitions.ShownProjectileFrames[frame];
+    private protected override AnimationSegments<TorizoProjectileSegment, EnemyProjectileFrameId, TorizoProjectileCue> Segments => TorizoProjectileAnimations.Segments;
+
 }

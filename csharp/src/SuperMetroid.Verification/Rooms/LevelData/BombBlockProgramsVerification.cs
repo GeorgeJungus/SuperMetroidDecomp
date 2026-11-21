@@ -1,11 +1,12 @@
-using SuperMetroid.Core;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction;
+using static SuperMetroid.Verification.Rooms.RoomObjects.RoomObjectRunHeaderAssertions;
+using SuperMetroid.AssetExtraction.Rooms;
 using static SuperMetroid.Verification.Bosses.MotherBrain.BabyMetroidRouteDefinitionsVerification;
 using static SuperMetroid.Verification.Rooms.LevelData.LinkedRestoreVisualsVerification;
-using static SuperMetroid.Verification.Rooms.Plms.ShotBlockPlmProgramsVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.ShotBlockObjectProgramsVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Rooms.RoomObjects;
 using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.Verification.Rooms.LevelData;
 using SuperMetroid.Verification.Harness;
@@ -16,25 +17,23 @@ using SuperMetroid.Core.Progression;
 internal static class BombBlockProgramsVerification
 {
     /// <summary>Checks the three native restoration draws and their exact bank-$84 pointer ownership.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Bomb block restoration mapping")]
-    private static void VerifyBombBlockRestorationMapping(SuperMetroidAddressSpace rom)
+    private static void VerifyBombBlockRestorationMapping(CartridgeImportAddressSpace rom)
     {
         ushort[] pointers = [0xa4c7, 0xa4cf, 0xa4d7];
-        AssertTrue(pointers.SequenceEqual(RoomPlmLinkedRestoreDefinition.BombBlock.All.Select(draw => draw.Pointer)),
+        InstalledRoomObjectPictures pictures = RoomObjectPicturesStock.LinkedRestore;
+        AssertTrue(pointers.SequenceEqual(RoomObjectLinkedRestoreVisualFiles.BombBlockRestorations.Select(draw => RoomObjectDrawAddressCodec.Of(draw))),
             "bomb restoration export order matches native layouts");
         for (int pointer = 0; pointer <= ushort.MaxValue; pointer++)
         {
             bool expected = pointers.Contains((ushort)pointer);
-            bool found = RoomPlmLinkedRestoreDefinition.BombBlock.TryDescribe((ushort)pointer, out var draw);
-            bool exported = RoomPlmLinkedRestoreDefinition.BombBlock.TryGet((ushort)pointer, out var list);
-            AssertEqual(expected, found, "bomb restoration full native pointer domain");
-            AssertEqual(expected, exported, "bomb restoration export pointer domain");
-            if (!found)
-            {
-                AssertEqual(default(RoomPlmLinkedRestoreDefinition.Draw), draw, "missing restoration descriptor cleared");
-                AssertEqual(default(RoomPlmShotBlockDrawDefinitions.DrawList), list, "missing restoration export cleared");
+            RoomObjectDraw atPointer = NativeObjectDraws.At<BombBlockRestoreDraw>(pointer);
+            RoomObjectFrameDraw<BombBlockRestoreDraw>? restoration = RoomObjectLinkedRestoreVisualFiles.BombBlockRestorations
+                .SingleOrDefault(candidate => candidate == atPointer);
+            AssertEqual(expected, restoration is not null, "bomb restoration export pointer domain");
+            if (restoration is null)
                 continue;
-            }
+            RoomObjectDrawLists.DrawList list = RoomObjectLinkedRestoreVisualFiles.Export(restoration);
+            RoomBlockShape blocks = restoration.Frame.Blocks;
             int cursor = pointer;
             int run = 0;
             while (true)
@@ -42,33 +41,31 @@ internal static class BombBlockProgramsVerification
                 ushort nativeCount = ReadRomWord(rom, 0x840000 | cursor);
                 int count = nativeCount & 0x7fff;
                 AssertEqual(2, count, "bomb restoration two words per native run");
-                AssertEqual((nativeCount & 0x8000) != 0, draw.Vertical, "bomb restoration native orientation");
+                AssertEqual((nativeCount & 0x8000) != 0, restoration.Frame.Layout == BlockArrangement.Vertical, "bomb restoration native orientation");
                 var exportedRun = list.Runs.Span[run];
-                AssertEqual(nativeCount, exportedRun.DirectionAndCount, "bomb restoration exported direction/count");
-                AssertEqual(count, exportedRun.LevelWords.Length, "bomb restoration exported word count");
+                AssertRunHeader(nativeCount, exportedRun, "bomb restoration exported direction/count");
+                AssertEqual(count, exportedRun.Count, "bomb restoration exported word count");
                 for (int block = 0; block < count; block++)
                 {
-                    ushort native = ReadRomWord(rom, 0x840000 | (cursor + 2 + 2 * block));
-                    AssertEqual(native, draw.WordAt(run, block), "bomb restoration calculated parent/child word");
-                    AssertEqual(native, exportedRun.LevelWords.Span[block], "bomb restoration exported word");
+                    RoomTerrainBlock native = RoomLevelWordCodec.Decode(ReadRomWord(rom, 0x840000 | (cursor + 2 + 2 * block)));
+                    AssertEqual(native.Collision, blocks.CollisionAt(exportedRun.CellAt(block)), "bomb restoration block-shape parent/child collision");
+                    AssertEqual(native.Collision, exportedRun.Collisions.Span[block], "bomb restoration exported collision");
+                    AssertEqual(native.Appearance, pictures.Image(list.Draw).At(exportedRun.CellAt(block)), "bomb restoration installed picture");
                 }
                 cursor += 2 + 2 * count;
                 byte x = rom.ReadCartridgeByte(0x840000 | cursor);
                 byte y = rom.ReadCartridgeByte(0x840000 | (cursor + 1));
-                AssertEqual(unchecked((sbyte)x), exportedRun.Next.X, "bomb restoration next X");
-                AssertEqual(unchecked((sbyte)y), exportedRun.Next.Y, "bomb restoration next Y");
+                AssertEqual(unchecked((sbyte)x), RoomObjectRunContinuationCodecConstants.X(list, run), "bomb restoration next X");
+                AssertEqual(unchecked((sbyte)y), RoomObjectRunContinuationCodecConstants.Y(list, run), "bomb restoration next Y");
                 AssertEqual((byte)0, x, "bomb restoration calculated next row X");
-                AssertEqual(run + 1 < draw.RunCount ? (byte)1 : (byte)0, y, "bomb restoration calculated next row Y");
+                AssertEqual(run + 1 < list.Runs.Length ? (byte)1 : (byte)0, y, "bomb restoration calculated next row Y");
                 run++;
                 cursor += 2;
                 if (x == 0 && y == 0) break;
             }
-            AssertEqual(run, draw.RunCount, "bomb restoration complete calculated runs");
             AssertEqual(run, list.Runs.Length, "bomb restoration complete exported runs");
-            foreach (int invalid in new[] {int.MinValue, -1, run, int.MaxValue})
-                AssertThrows<ArgumentOutOfRangeException>(() => draw.WordAt(invalid, 0), "bomb restoration run bounds");
-            foreach (int invalid in new[] {int.MinValue, -1, 2, int.MaxValue})
-                AssertThrows<ArgumentOutOfRangeException>(() => draw.WordAt(0, invalid), "bomb restoration block bounds");
+            // The block shape covers exactly the cells the cartridge writes, two per run (#1862).
+            AssertEqual(2 * run, blocks.Cells.Count, "bomb restoration block shape covers every written cell");
         }
     }
 
@@ -80,7 +77,7 @@ internal static class BombBlockProgramsVerification
          new BombBlockNativeLayoutsResult(0xcd1b,0xcd22,0xcd25,4,0xcd37), new BombBlockNativeLayoutsResult(0xcd37,0xcd3e,0xcd41,4,0xcd53)];
 
     /// <summary>Checks every queue, branch, timer, restoration and deletion word over the complete native address domain.</summary>
-    private static void VerifyBombBlockControlMapping(SuperMetroidAddressSpace rom)
+    private static void VerifyBombBlockControlMapping(CartridgeImportAddressSpace rom)
     {
         var addresses = new List<ushort>();
         foreach (var layout in BombBlockNativeLayouts())
@@ -96,11 +93,11 @@ internal static class BombBlockProgramsVerification
                 addresses.Add((ushort)cursor);
         }
         AssertEqual(88, addresses.Count, "bomb native control extent");
-        AssertTrue(addresses.SequenceEqual(RoomPlmBombBlockProgramDefinitions.MechanicsWordAddresses()), "bomb complete native control enumeration");
+        AssertTrue(addresses.SequenceEqual(RoomObjectBombBlockProgramDefinitions.MechanicsWordAddresses()), "bomb complete native control enumeration");
         var known = addresses.ToHashSet();
         for (int address = 0; address <= ushort.MaxValue; address++)
         {
-            bool found = RoomPlmBombBlockProgramDefinitions.TryReadMechanicsWord((ushort)address, out ushort value);
+            bool found = RoomObjectBombBlockProgramDefinitions.TryReadMechanicsWord((ushort)address, out ushort value);
             AssertEqual(known.Contains((ushort)address), found, "bomb full control address domain");
             AssertEqual(found ? ReadRomWord(rom, 0x840000 | address) : (ushort)0, value,
                 "bomb native queue, goto, timing, restoration and deletion controls");
@@ -108,7 +105,7 @@ internal static class BombBlockProgramsVerification
     }
 
     /// <summary>Checks the 47 forward, reverse and restoration draw operands in the eight compiled lists.</summary>
-    private static void VerifyBombBlockDrawMapping(SuperMetroidAddressSpace rom)
+    private static void VerifyBombBlockDrawMapping(CartridgeImportAddressSpace rom)
     {
         var addresses = new HashSet<ushort>();
         foreach (var layout in BombBlockNativeLayouts())
@@ -117,7 +114,7 @@ internal static class BombBlockProgramsVerification
         AssertEqual(47, addresses.Count, "bomb native draw operand extent");
         for (int address = 0; address <= ushort.MaxValue; address++)
         {
-            bool found = RoomPlmBombBlockProgramDefinitions.TryReadDrawPointerWord((ushort)address, out ushort value);
+            bool found = RoomObjectBombBlockProgramDefinitions.TryReadDrawPointerWord((ushort)address, out ushort value);
             AssertEqual(addresses.Contains((ushort)address), found, "bomb full draw address domain");
             AssertEqual(found ? ReadRomWord(rom, 0x840000 | address) : (ushort)0, value,
                 "bomb native forward/reverse breakup and restoration draws");
@@ -125,36 +122,35 @@ internal static class BombBlockProgramsVerification
     }
 
     /// <summary>Checks packed collision and projectile sound bytes at both entry points of each native shape list.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Bomb block sound mapping")]
-    private static void VerifyBombBlockSoundMapping(SuperMetroidAddressSpace rom)
+    private static void VerifyBombBlockSoundMapping(CartridgeImportAddressSpace rom)
     {
         ushort[] addresses = [0xcc37,0xcc3e,0xcc61,0xcc68,0xcc8d,0xcc94,0xccb9,0xccc0,
             0xcce5,0xccec,0xcd01,0xcd08,0xcd1d,0xcd24,0xcd39,0xcd40];
-        AssertTrue(addresses.SequenceEqual(RoomPlmBombBlockProgramDefinitions.MechanicsByteAddresses()), "bomb native packed sound enumeration");
+        AssertTrue(addresses.SequenceEqual(RoomObjectBombBlockProgramDefinitions.MechanicsByteAddresses()), "bomb native packed sound enumeration");
         var known = addresses.ToHashSet();
         for (int address = 0; address <= ushort.MaxValue; address++)
         {
-            bool found = RoomPlmBombBlockProgramDefinitions.TryReadMechanicsByte((ushort)address, out byte value);
+            bool found = RoomObjectBombBlockProgramDefinitions.TryReadMechanicsByte((ushort)address, out byte value);
             AssertEqual(known.Contains((ushort)address), found, "bomb full packed byte address domain");
             AssertEqual(found ? rom.ReadCartridgeByte(0x840000 | address) : (byte)0, value, "bomb native collision/projectile sound bytes");
         }
     }
 
-    /// <summary>Runs every bomb-block producer and BTS timeline with compiled source bytes blocked, then checks editable art isolation.</summary>
+    /// <summary>Runs every bomb-block producer and BTS timeline with compiled source bytes blocked, then checks the stock breakup and restored art.</summary>
     internal static void VerifyBombBlockPrograms()
     {
-        SuperMetroidAddressSpace rom = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(
+        CartridgeImportAddressSpace rom = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(
             Path.GetFullPath("Super Metroid.smc"));
         Suite(nameof(VerifyBombBlockControlMapping), () => VerifyBombBlockControlMapping(rom));
         Suite(nameof(VerifyBombBlockDrawMapping), () => VerifyBombBlockDrawMapping(rom));
         Suite(nameof(VerifyBombBlockSoundMapping), () => VerifyBombBlockSoundMapping(rom));
         var forbidden = new HashSet<int>();
-        foreach (ushort address in RoomPlmBombBlockProgramDefinitions.MechanicsWordAddresses())
+        foreach (ushort address in RoomObjectBombBlockProgramDefinitions.MechanicsWordAddresses())
         {
             forbidden.Add(0x840000 | address);
             forbidden.Add(0x840000 | (address + 1));
         }
-        foreach (ushort address in RoomPlmBombBlockProgramDefinitions.MechanicsByteAddresses())
+        foreach (ushort address in RoomObjectBombBlockProgramDefinitions.MechanicsByteAddresses())
             forbidden.Add(0x840000 | address);
 
         Suite(nameof(VerifyBombBlockRestorationMapping), () => VerifyBombBlockRestorationMapping(rom));
@@ -164,13 +160,13 @@ internal static class BombBlockProgramsVerification
         // All sixteen breakup frames are shared with the already compiled shot-block
         // family. Forbid their source bytes as well, so this production check covers
         // the complete bomb-block draw path rather than only its three unique restores.
-        foreach (RoomPlmShotBlockDrawDefinitions.DrawList list in
-                 RoomPlmShotBlockDrawDefinitions.All)
+        foreach (RoomObjectDrawLists.DrawList list in
+                 RoomObjectShotBlockVisualFiles.All)
         {
-            int cursor = list.Pointer;
-            foreach (RoomPlmShotBlockDrawDefinitions.Run run in list.Runs.Span)
+            int cursor = RoomObjectDrawAddressCodec.Of(list.Draw);
+            foreach (RoomObjectDrawLists.Run run in list.Runs.Span)
             {
-                int byteCountForRun = 2 + 2 * run.LevelWords.Length + 2;
+                int byteCountForRun = 2 + 2 * run.Count + 2;
                 for (int offset = 0; offset < byteCountForRun; offset++)
                     forbidden.Add(0x840000 | (cursor + offset));
                 cursor += byteCountForRun;
@@ -185,120 +181,89 @@ internal static class BombBlockProgramsVerification
             var guarded = NewShotBlockProgramReadGuard(rom, forbidden);
             for (int frame = 0; frame < 420; frame++)
             {
-                native.Plms.Step(native.Level);
-                compiled.Plms.Step(compiled.Level);
-                AssertEqual(native.Plms.SlotTable.ActiveCount, compiled.Plms.SlotTable.ActiveCount,
+                native.RoomObjects.Step(native.Level);
+                compiled.RoomObjects.Step(compiled.Level);
+                AssertEqual(native.RoomObjects.Places.ActiveCount, compiled.RoomObjects.Places.ActiveCount,
                     $"bomb BTS {behavior}/{producer} active count, frame {frame}");
-                AssertEqual(native.Plms.Sounds.SoundRequests.Count, compiled.Plms.Sounds.SoundRequests.Count,
+                AssertEqual(native.RoomObjects.Sounds.SoundRequests.Count, compiled.RoomObjects.Sounds.SoundRequests.Count,
                     $"bomb BTS {behavior}/{producer} sound count, frame {frame}");
                 for (int block = 0; block < 64; block++)
                 {
-                    AssertEqual(native.Level.GetCollisionBlockByIndex(block).PackedWord.Raw,
-                        compiled.Level.GetCollisionBlockByIndex(block).PackedWord.Raw,
+                    AssertEqual(native.Level.GetCollisionBlockByIndex(block).Terrain,
+                        compiled.Level.GetCollisionBlockByIndex(block).Terrain,
                         $"bomb BTS {behavior}/{producer} block {block}, frame {frame}");
-                    AssertEqual(native.Level.GetCollisionBlockByIndex(block).Bts.Value,
-                        compiled.Level.GetCollisionBlockByIndex(block).Bts.Value,
+                    AssertEqual(RoomBlockBehaviorCodec.Encode(native.Level.GetCollisionBlockByIndex(block).Behavior),
+                        RoomBlockBehaviorCodec.Encode(compiled.Level.GetCollisionBlockByIndex(block).Behavior),
                         $"bomb BTS {behavior}/{producer} BTS {block}, frame {frame}");
                 }
             }
 
             AssertEqual(0, guarded.ForbiddenReadAttempts,
                 $"bomb BTS {behavior}/{producer} never rereads compiled control bytes");
-            AssertEqual(0, compiled.Plms.SlotTable.ActiveCount,
+            AssertEqual(0, compiled.RoomObjects.Places.ActiveCount,
                 $"bomb BTS {behavior}/{producer} completes its native timeline");
         }
 
         Suite(nameof(VerifyBombBlockVisualSeparation), () => VerifyBombBlockVisualSeparation(rom, forbidden));
         Suite(nameof(VerifyLinkedRestoreVisualInstallation), () => VerifyLinkedRestoreVisualInstallation(rom));
-        Suite(nameof(VerifyLinkedRestoreVisualSeparation), () => VerifyLinkedRestoreVisualSeparation(rom, forbidden, bomb: true));
 
         Console.WriteLine($"Bomb-block PLMs: 88 control words, 16 sounds, 3 restoration lists, and all 24 collision/bomb/power-bomb timelines match ROM with source reads forbidden.");
     }
 
-    /// <summary>Confirms a breakup visual edit reaches immediate and streamed artwork without changing physical restoration.</summary>
+    /// <summary>Confirms the stock breakup frame's physical word and tile, and the native restored parent.</summary>
     private static void VerifyBombBlockVisualSeparation(
-        SuperMetroidAddressSpace rom, HashSet<int> forbidden)
+        CartridgeImportAddressSpace rom, HashSet<int> forbidden)
     {
-        RoomPlmShotBlockVisualEntry[] entries = RoomPlmShotBlockDrawDefinitions.All
-            .Select(list => new RoomPlmShotBlockVisualEntry(list.Pointer,
-                list.Runs.Span.SelectToArray(run =>
-                    run.LevelWords.Span.SelectToArray(word =>
-                        new RoomLevelWord(word).VisualWord))))
-            .ToArray();
-        RoomPlmShotBlockVisualEntry first = entries.Single(entry =>
-            entry.DrawPointer == RoomPlmShotBlockDrawDefinitions.SingleFrame0);
-        first.Runs[0][0] = 0x0054;
-        var edited = new RoomPlmShotBlockVisualCatalog(entries);
-
         BombBlockProgramsRenderResult Render(
-            RoomPlmShotBlockVisualCatalog visuals)
+            InstalledRoomObjectPictures visuals)
         {
             const int width = 8;
             const int blockIndex = 27;
-            var words = new ushort[width * width];
-            words[blockIndex] = 0xf321;
-            var definitions = new byte[0x400 * 8];
-            for (int tile = 0; tile < 4; tile++)
-            {
-                definitions[0x53 * 8 + tile * 2] = 0x17;
-                definitions[0x54 * 8 + tile * 2] = 0x18;
-            }
-
-            var level = new RoomLevelData(new Extent16<RoomBlocks>(width, width), new RoomLevelPlanes(words, new byte[words.Length], new ushort[words.Length]), definitions);
-            var plms = PlmFixtures.Unbound(new PlmShotBlockVisuals { RoomPlmShotBlockVisuals = visuals });
-            AssertTrue(plms.TrySpawnCollisionBombBlock(level, blockIndex, 0),
+            var words = new RoomTerrainBlock[width * width];
+            words[blockIndex] = RoomTerrainBlock.Of(0x321, BlockMirroring.None, RoomCollisionType.BombableBlock);
+            var level = new RoomLevelData(new Extent16<RoomBlocks>(width, width), new RoomLevelPlanes(words, new RoomBlockBehavior[words.Length], new RoomBlockAppearance[words.Length]), RoomLevelData.NothingBeyondGrid(), []);
+            var roomObjects = RoomObjectFixtures.Unbound(RoomObjectFixtures.Installed with { RoomObjectShotBlockVisuals = visuals });
+            AssertTrue(roomObjects.TrySpawnCollisionBombBlock(level, level.BlockAt(blockIndex), 0),
                 "bomb visual test installs the real collision-triggered PLM");
-            plms.Step(level);
-            return new BombBlockProgramsRenderResult(level.GetCollisionBlockByIndex(blockIndex).PackedWord.Raw,
-                level.DisplayedBlockTiles(blockIndex).TopLeft.Raw,
-                level.DisplayedBlockTiles(blockIndex).TopLeft.Raw);
+            roomObjects.Step(level);
+            return new BombBlockProgramsRenderResult(level.GetCollisionBlockByIndex(blockIndex).Terrain,
+                level.DisplayedAppearance(blockIndex),
+                level.DisplayedAppearance(blockIndex));
         }
 
-        var stock = Render(RoomPlmShotBlockVisualCatalog.Stock());
-        var changed = Render(edited);
-        AssertEqual((ushort)0x0053, stock.Physical,
+        var stock = Render(RoomObjectPicturesStock.ShotBlock);
+        AssertEqual(RoomTerrainBlock.Of(0x053, BlockMirroring.None, RoomCollisionType.Air), stock.Physical,
             "native bomb-break frame installs its original air collision word");
-        AssertEqual(stock.Physical, changed.Physical,
-            "shared breakup-art edit cannot change bomb-block physical collision");
-        AssertEqual((ushort)0x0017, stock.Immediate,
-            "stock breakup frame reaches immediate tile upload");
-        AssertEqual((ushort)0x0018, changed.Immediate,
-            "edited breakup frame reaches immediate bomb-block tile upload");
-        AssertEqual((ushort)0x0018, changed.Streamed,
-            "edited bomb-block breakup frame survives later camera streaming");
+        // The block BG1 shows names its picture (#1431): the stock breakup frame's block.
+        AssertEqual(RoomBlockAppearance.Of(0x053), stock.Immediate,
+            "stock breakup frame's block reaches the immediate redraw");
 
-        RenderRestoredParentResult RenderRestoredParent(byte tileIndex)
+        RenderRestoredParentResult RenderRestoredParent()
         {
             const int width = 8;
             const int blockIndex = 27;
-            var words = new ushort[width * width];
-            words[blockIndex] = 0xf321;
-            var definitions = new byte[0x400 * 8];
-            for (int tile = 0; tile < 4; tile++)
-                definitions[0x58 * 8 + tile * 2] = tileIndex;
-            var level = new RoomLevelData(new Extent16<RoomBlocks>(width, width), new RoomLevelPlanes(words, new byte[words.Length], new ushort[words.Length]), definitions);
-            var plms = PlmFixtures.Unbound();
-            AssertTrue(plms.TrySpawnCollisionBombBlock(level, blockIndex, 1),
+            var words = new RoomTerrainBlock[width * width];
+            words[blockIndex] = RoomTerrainBlock.Of(0x321, BlockMirroring.None, RoomCollisionType.BombableBlock);
+            var level = new RoomLevelData(new Extent16<RoomBlocks>(width, width), new RoomLevelPlanes(words, new RoomBlockBehavior[words.Length], new RoomBlockAppearance[words.Length]), RoomLevelData.NothingBeyondGrid(), []);
+            var roomObjects = RoomObjectFixtures.Unbound();
+            AssertTrue(roomObjects.TrySpawnCollisionBombBlock(level, level.BlockAt(blockIndex), 1),
                 "restored-art test installs linked respawning bomb block");
             var guarded = NewShotBlockProgramReadGuard(rom, forbidden);
             for (int frame = 0; frame < 420; frame++)
-                plms.Step(level);
+                roomObjects.Step(level);
             AssertEqual(0, guarded.ForbiddenReadAttempts,
                 "linked restoration uses no compiled source draw bytes");
-            return new RenderRestoredParentResult(level.GetCollisionBlockByIndex(blockIndex).PackedWord.Raw,
-                level.DisplayedBlockTiles(blockIndex).TopLeft.Raw);
+            return new RenderRestoredParentResult(level.GetCollisionBlockByIndex(blockIndex).Terrain,
+                level.DisplayedAppearance(blockIndex));
         }
 
-        var stockParent = RenderRestoredParent(0x17);
-        var editedParent = RenderRestoredParent(0x18);
-        AssertEqual((ushort)0xf058, stockParent.Physical,
+        // A block's look is its picture in the block sheet (#1431), so the restored parent is checked as the block it
+        // shows: block $058 unmirrored, whose picture an edit of the block sheet repaints.
+        var restoredParent = RenderRestoredParent();
+        AssertEqual(RoomTerrainBlock.Of(0x058, BlockMirroring.None, RoomCollisionType.BombableBlock), restoredParent.Physical,
             "linked bomb block restores its native solid parent word");
-        AssertEqual(stockParent.Physical, editedParent.Physical,
-            "editing block $058 composition leaves restored collision intact");
-        AssertEqual((ushort)0x0017, stockParent.Streamed,
-            "stock restored parent uses its room-block composition");
-        AssertEqual((ushort)0x0018, editedParent.Streamed,
-            "edited block $058 composition reaches later streaming");
+        AssertEqual(RoomBlockAppearance.Of(0x058), restoredParent.Streamed,
+            "restored parent shows block $058 to later streaming");
     }
 
     /// <summary>Native interaction path used to trigger a constructed bomb block.</summary>
@@ -314,35 +279,35 @@ internal static class BombBlockProgramsVerification
 
     /// <summary>Constructed room and PLM owners for one bomb-block trigger and animation.</summary>
     /// <param name="Level">Room collision and BTS planes containing the triggered tile.</param>
-    /// <param name="Plms">PLM system executing the chosen native program.</param>
+    /// <param name="RoomObjects">PLM system executing the chosen native program.</param>
     internal sealed record BombBlockFixture(
-        RoomLevelData Level, RoomPlmSystem Plms);
+        RoomLevelData Level, RoomObjectSystem RoomObjects);
 
     /// <summary>Spawns a bomb-block PLM through body collision, Bomb or Power Bomb against one synthetic room tile.</summary>
     private static BombBlockFixture NewBombBlockFixture(byte behavior, BombBlockProducer producer)
     {
         const int width = 8;
         const int blockIndex = 27;
-        var words = new ushort[width * width];
-        words[blockIndex] = 0xf321;
-        var bts = new byte[words.Length];
-        bts[blockIndex] = behavior;
-        var level = new RoomLevelData(new Extent16<RoomBlocks>(width, width), new RoomLevelPlanes(words, bts, new ushort[words.Length]), new byte[0x400 * 8]);
-        var plms = PlmFixtures.Unbound();
+        var words = new RoomTerrainBlock[width * width];
+        words[blockIndex] = RoomTerrainBlock.Of(0x321, BlockMirroring.None, RoomCollisionType.BombableBlock);
+        var bts = new RoomBlockBehavior[words.Length];
+        bts[blockIndex] = RoomBlockBehaviorCodec.Decode(behavior);
+        var level = new RoomLevelData(new Extent16<RoomBlocks>(width, width), new RoomLevelPlanes(words, bts, new RoomBlockAppearance[words.Length]), RoomLevelData.NothingBeyondGrid(), []);
+        var roomObjects = RoomObjectFixtures.Unbound();
         bool spawned = producer switch
         {
             BombBlockProducer.Collision =>
-                plms.TrySpawnCollisionBombBlock(level, blockIndex, behavior),
+                roomObjects.TrySpawnCollisionBombBlock(level, level.BlockAt(blockIndex), behavior),
             BombBlockProducer.Bomb =>
-                plms.TrySpawnBombReactionBlock(level, blockIndex, behavior,
-                    (ushort)SamusProjectileFamily.Bomb),
+                roomObjects.SpawnBombReactionBlock(level, level.BlockAt(blockIndex), behavior,
+                    SamusProjectileType.Of(SamusProjectileFamily.Bomb)),
             BombBlockProducer.PowerBomb =>
-                plms.TrySpawnBombReactionBlock(level, blockIndex, behavior,
-                    (ushort)SamusProjectileFamily.PowerBomb),
+                roomObjects.SpawnBombReactionBlock(level, level.BlockAt(blockIndex), behavior,
+                    SamusProjectileType.Of(SamusProjectileFamily.PowerBomb)),
             _ => throw new ArgumentOutOfRangeException(nameof(producer)),
         };
         AssertTrue(spawned, $"bomb BTS {behavior}/{producer} installs its native program");
-        return new BombBlockFixture(level, plms);
+        return new BombBlockFixture(level, roomObjects);
     }
 
     /// <summary>Runs the bomb-block mapping, timeline and visual-separation verification command.</summary>

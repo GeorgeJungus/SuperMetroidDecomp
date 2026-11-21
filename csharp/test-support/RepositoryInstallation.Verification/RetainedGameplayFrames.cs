@@ -1,5 +1,6 @@
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Runtime;
+using SuperMetroid.Core.World;
 
 namespace SuperMetroid.Core.Frontend;
 
@@ -18,5 +19,5 @@ internal sealed class RetainedGameplayFrames : IGameplayFramePublication
     }
 
     /// <inheritdoc />
-    public RenderFrameSnapshot Publish(SuperMetroidRuntime runtime, RenderFrameSnapshot current, Func<RenderFrameIdentity> nextIdentity) => current;
+    public DisplayPacket Publish(SuperMetroidRuntime runtime, RoomScope loaded, DisplayPacket current, int frameNumber) => current;
 }

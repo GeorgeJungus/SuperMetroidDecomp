@@ -1,3 +1,5 @@
+using SuperMetroid.Core.Bosses;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Input;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Bosses.Ridley;
@@ -15,96 +17,93 @@ internal static class RidleyMissedLungeVerification
     /// <summary>Checks native height and pass thresholds, room-boundary handoff, tenth death miss, and Power Bomb dodge.</summary>
     internal static void VerifyRidleyMissedLunge()
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        Action<RoomEnemySlot, RidleyEnemyState, SamusState?, SnesButton, RoomLevelData?> run = enemies.RidleyBehavior.RunNorfairRidleyFunction;
-        Action<RoomEnemySlot, RidleyEnemyState, RidleyWallImpact> move = enemies.CeresRidleyBehavior.Flight.IntegrateRidleyMovement;
-        var slot = enemies.SlotTable.Slots[0];
-        slot.Health = 1000;
-        slot.Position = slot.Position.WithWhole(new(160, 400));
-        var samus = new SamusState { Position = FixedPosition<RoomPixels>.FromWhole(new(100, 420)) };
-        var state = new RidleyEnemyState
-        {
-            Function = RidleyAiFunction.NorfairGrabApproach,
-            FacingDirection = RidleyFacing.Left, FightMode = RidleyFightMode.Fighting,
-            MovementMinimum = new Position16<RoomPixels>(32, 64), MovementMaximum = new Position16<RoomPixels>(224, 416),
-        };
-        run(slot, state, samus, 0, null);
-        AssertEqual(RidleyAiFunction.NorfairHoverSetup, state.Function,
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        // The power bomb explosion of the pass's bombs, which a missed lunge dodges while it is armed.
+        var bomb = new SamusPowerBombExplosionState();
+        Action<RoomEnemyPlace, NorfairRidleyState, SamusState, GameplayAction, RoomLevelData> run = (ridley, ridleyState, target, input, level) =>
+            enemies.NorfairRidleyBehavior.RunNorfairRidleyPhase(ridley, ridleyState, target, input, level, bomb);
+        Action<RoomEnemyPlace, RidleyFlightState, RidleyWallImpact> move = enemies.RidleyBody.Flight.IntegrateMovement;
+        var place = enemies.Places.InUpdateOrder[0];
+        place.Health = 1000;
+        place.Position = place.Position.WithWhole(new(160, 400));
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Position = FixedPosition<RoomPixels>.FromWhole(new(100, 420)) };
+        var state = new NorfairRidleyState { Phase = NorfairRidleyPhase.GrabApproach, FightMode = RidleyFightMode.Fighting, Flight = { FacingDirection = RidleyFacing.Left, MovementMinimum = new Offset16<RoomPixels>(32, 64) } };
+        global::SuperMetroid.Core.PrivateState.Set(state.Flight, "MovementMaximum", new Offset16<RoomPixels>(224, 416));
+        run(place, state, samus, 0, SuperMetroid.Core.Enemies.RoomEnemyFrameFixtures.OpenRoom(new(64, 64)));
+        AssertEqual(NorfairRidleyPhase.HoverSetup, state.Phase,
             "low missed lunge exits immediately when Ridley Y + 35 reaches Samus Y");
-        AssertEqual(1, state.TailWhipRequest, "missed lunge requests native tail whip");
-        ushort lowY = slot.Position.Y.Whole;
+        AssertTrue(state.Tail.Whip.IsWaiting, "missed lunge requests native tail whip");
+        ushort lowY = place.Position.Y.Whole;
         for (int frame = 0; frame < 32; frame++)
         {
-            run(slot, state, samus, 0, null);
-            move(slot, state, RidleyWallImpact.None);
+            run(place, state, samus, 0, SuperMetroid.Core.Enemies.RoomEnemyFrameFixtures.OpenRoom(new(64, 64)));
+            move(place, state.Flight, RidleyWallImpact.None);
         }
-        AssertTrue(slot.Position.Y.Whole < lowY, "missed lunge retreats upward instead of chasing Samus at floor level");
+        AssertTrue(place.Position.Y.Whole < lowY, "missed lunge retreats upward instead of chasing Samus at floor level");
         AssertEqual(RidleyGrabState.Released, state.GrabState, "retreat never falsely grabs Samus");
         void ResetLunge(ushort x, ushort y, RidleyFacing facing = RidleyFacing.Left)
         {
-            slot.Position = FixedPosition<RoomPixels>.FromWhole(new(x, y));
-            slot.Health = 1000;
-            state.Function = RidleyAiFunction.NorfairGrabApproach;
-            state.FacingDirection = facing;
-            state.Velocity = new EightEightVector<RoomPixels>(new SnesSignedEightEight(0), new SnesSignedEightEight(0));
-            state.HitRoomBoundary = false;
+            place.Position = FixedPosition<RoomPixels>.FromWhole(new(x, y));
+            place.Health = 1000;
+            state.Phase = NorfairRidleyPhase.GrabApproach;
+            state.Flight.FacingDirection = facing;
+            state.Flight.Velocity = new PixelVelocity<RoomPixels>(new SignedEightEight(0), new SignedEightEight(0));
+            state.Flight.HitRoomBoundary = false;
             state.ZeroHealthLungeCount = 0;
             state.FightMode = RidleyFightMode.Fighting;
-            state.TailWhipRequest = 0;
+            _ = state.Tail.Whip.Take();
         }
         // The native Y comparison is >=, and applies even when the claw's X misses.
         ResetLunge(160, 384);
-        run(slot, state, samus, 0, null);
-        AssertEqual(RidleyAiFunction.NorfairGrabApproach, state.Function, "one pixel above vertical cutoff continues lunge");
+        run(place, state, samus, 0, SuperMetroid.Core.Enemies.RoomEnemyFrameFixtures.OpenRoom(new(64, 64)));
+        AssertEqual(NorfairRidleyPhase.GrabApproach, state.Phase, "one pixel above vertical cutoff continues lunge");
         ResetLunge(160, 385);
-        run(slot, state, samus, 0, null);
-        AssertEqual(RidleyAiFunction.NorfairHoverSetup, state.Function, "exact vertical cutoff abandons lunge");
+        run(place, state, samus, 0, SuperMetroid.Core.Enemies.RoomEnemyFrameFixtures.OpenRoom(new(64, 64)));
+        AssertEqual(NorfairRidleyPhase.HoverSetup, state.Phase, "exact vertical cutoff abandons lunge");
         foreach (RidleyFacing facing in new[] { RidleyFacing.Left, RidleyFacing.Right })
         {
             int direction = facing == RidleyFacing.Left ? -1 : 1;
             ResetLunge((ushort)(samus.Position.X.Whole + direction * 31), 300, facing);
-            run(slot, state, samus, 0, null);
-            AssertEqual(RidleyAiFunction.NorfairGrabApproach, state.Function, "31 pixels past Samus remains within native pass allowance");
+            run(place, state, samus, 0, SuperMetroid.Core.Enemies.RoomEnemyFrameFixtures.OpenRoom(new(64, 64)));
+            AssertEqual(NorfairRidleyPhase.GrabApproach, state.Phase, "31 pixels past Samus remains within native pass allowance");
             ResetLunge((ushort)(samus.Position.X.Whole + direction * 32), 300, facing);
-            run(slot, state, samus, 0, null);
-            AssertEqual(RidleyAiFunction.NorfairHoverSetup, state.Function, "32 pixels past Samus abandons lunge for either facing");
+            run(place, state, samus, 0, SuperMetroid.Core.Enemies.RoomEnemyFrameFixtures.OpenRoom(new(64, 64)));
+            AssertEqual(NorfairRidleyPhase.HoverSetup, state.Phase, "32 pixels past Samus abandons lunge for either facing");
         }
         // Exercise real integration, not a manually supplied boundary flag.
         ResetLunge(223, 300);
-        state.Velocity = state.Velocity.WithX(new SnesSignedEightEight(0x100));
-        move(slot, state, RidleyWallImpact.None);
-        AssertTrue(state.HitRoomBoundary, "exact maximum X counts as a native boundary hit");
-        run(slot, state, samus, 0, null);
-        AssertEqual(RidleyAiFunction.NorfairHoverSetup, state.Function, "movement boundary result exits the next lunge call");
-        state.Velocity = state.Velocity.WithX(new SnesSignedEightEight(unchecked((ushort)-0x100)));
-        move(slot, state, RidleyWallImpact.None);
-        AssertTrue(!state.HitRoomBoundary, "moving back inside clears the boundary result");
+        state.Flight.Velocity = state.Flight.Velocity.WithX(new SignedEightEight(0x100));
+        move(place, state.Flight, RidleyWallImpact.None);
+        AssertTrue(state.Flight.HitRoomBoundary, "exact maximum X counts as a native boundary hit");
+        run(place, state, samus, 0, SuperMetroid.Core.Enemies.RoomEnemyFrameFixtures.OpenRoom(new(64, 64)));
+        AssertEqual(NorfairRidleyPhase.HoverSetup, state.Phase, "movement boundary result exits the next lunge call");
+        state.Flight.Velocity = state.Flight.Velocity.WithX(new SignedEightEight(unchecked((ushort)-0x100)));
+        move(place, state.Flight, RidleyWallImpact.None);
+        AssertTrue(!state.Flight.HitRoomBoundary, "moving back inside clears the boundary result");
 
         ResetLunge(160, 400);
-        slot.Health = 0;
+        place.Health = 0;
         state.ZeroHealthLungeCount = 9;
-        run(slot, state, samus, 0, null);
-        AssertEqual(RidleyAiFunction.NorfairHoverSetup, state.Function, "ninth zero-health miss still retreats");
-        state.Function = RidleyAiFunction.NorfairGrabApproach;
+        run(place, state, samus, 0, SuperMetroid.Core.Enemies.RoomEnemyFrameFixtures.OpenRoom(new(64, 64)));
+        AssertEqual(NorfairRidleyPhase.HoverSetup, state.Phase, "ninth zero-health miss still retreats");
+        state.Phase = NorfairRidleyPhase.GrabApproach;
         state.ZeroHealthLungeCount = 10;
-        run(slot, state, samus, 0, null);
-        AssertEqual(RidleyAiFunction.NorfairDeathExplosions, state.Function, "tenth miss immediately executes death-roar setup");
+        run(place, state, samus, 0, SuperMetroid.Core.Enemies.RoomEnemyFrameFixtures.OpenRoom(new(64, 64)));
+        AssertEqual(NorfairRidleyPhase.DeathRoar, state.Phase, "tenth miss immediately executes death-roar setup");
         AssertEqual(RidleyFightMode.Dying, state.FightMode, "tenth miss enters death mode without requiring a grab");
-        AssertEqual((ushort)32, state.FunctionTimer.RawValue, "native death-roar timer is armed");
+        AssertEqual(32, state.PhaseTimer.CartridgeCount, "native death-roar timer is armed");
 
-        var bomb = new SamusPowerBombExplosionState();
         bomb.Arm();
         bomb.Spawn(new(200, 400));
-        enemies.Audio.PowerBomb = bomb;
         ResetLunge(160, 400);
-        run(slot, state, samus, 0, null);
-        AssertEqual(RidleyAiFunction.NorfairReturnToArena, state.Function, "bomb selects native dodge instead of ordinary retreat");
+        run(place, state, samus, 0, SuperMetroid.Core.Enemies.RoomEnemyFrameFixtures.OpenRoom(new(64, 64)));
+        AssertEqual(NorfairRidleyPhase.PowerBombDodge, state.Phase, "bomb selects native dodge instead of ordinary retreat");
         AssertEqual(RidleyFightMode.PowerBombDodge, state.FightMode, "dodge suppresses repeated combat interruption");
-        AssertTrue((short)state.Velocity.X.RawValue < 0 && (short)state.Velocity.Y.RawValue < 0,
+        AssertTrue((short)state.Flight.Velocity.X.RawValue < 0 && (short)state.Flight.Velocity.Y.RawValue < 0,
             "low right-side bomb immediately accelerates Ridley toward upper-left target");
-        bomb.ReleaseFlag();
-        run(slot, state, samus, 0, null);
-        AssertEqual(RidleyAiFunction.NorfairSelectAttack, state.Function, "ending bomb resumes attack selection");
+        bomb.ReleasePowerBombLock();
+        run(place, state, samus, 0, SuperMetroid.Core.Enemies.RoomEnemyFrameFixtures.OpenRoom(new(64, 64)));
+        AssertEqual(NorfairRidleyPhase.SelectAttack, state.Phase, "ending bomb resumes attack selection");
         AssertEqual(RidleyFightMode.Fighting, state.FightMode, "ending dodge restores ordinary fight mode");
         Console.WriteLine("Ridley missed low lunge: native exit, tail request and upward retreat confirmed.");
         Console.WriteLine("Native pass/height thresholds, movement boundary handoff, tenth death lunge and bomb recovery confirmed.");

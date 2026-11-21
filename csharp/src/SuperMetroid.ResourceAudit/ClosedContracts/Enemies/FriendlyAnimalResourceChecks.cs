@@ -1,41 +1,35 @@
 using SuperMetroid.Core.Enemies.Animals;
 using SuperMetroid.Core.Enemies.Artwork;
-using SuperMetroid.Core.World.Artwork;
 
 namespace SuperMetroid.ResourceAudit.ClosedContracts.Enemies;
 
 /// <summary>Confirms each specifically identified friendly-animal artwork omission.</summary>
 internal static class FriendlyAnimalResourceChecks
 {
-    /// <summary>Selects each friendly-animal family's bank, the poses its typed programs show (#641), and appended schema range for composition checks.</summary>
+    /// <summary>Selects each friendly-animal family's bank and the poses its typed programs show (#641) for composition checks.</summary>
     public static void Run(string family)
     {
-        int previousCount = EnemySpritemapDefinitions.PreFriendlyAnimalFrameCount;
-        int previousVersion = (int)EnemySpritemapSchema.PreFriendlyAnimal;
-        int escapeStart = previousCount + FriendlyAnimalVisualDefinitions.EtecoonFrameCount + FriendlyAnimalVisualDefinitions.DachoraFrameCount;
         switch (family)
         {
             case "Etecoon":
                 EnemyCompositionResourceChecks.RunSpritemaps(family, FriendlyAnimalVisualDefinitions.NormalBank,
-                    EtecoonAnimations.Spritemaps(Enum.GetValues<EtecoonProgram>()),
-                    FriendlyAnimalVisualDefinitions.EtecoonFrameCount, previousVersion, previousCount, previousCount);
+                    EtecoonAnimationsTooling.Spritemaps(Enum.GetValues<EtecoonSegment>()),
+                    FriendlyAnimalVisualDefinitions.EtecoonFrameCount);
                 return;
             case "Dachora":
                 EnemyCompositionResourceChecks.RunSpritemaps(family, FriendlyAnimalVisualDefinitions.NormalBank,
-                    DachoraAnimations.Spritemaps(Enum.GetValues<DachoraProgram>()),
-                    FriendlyAnimalVisualDefinitions.DachoraFrameCount, previousVersion, previousCount,
-                    previousCount + FriendlyAnimalVisualDefinitions.EtecoonFrameCount);
+                    DachoraAnimationsTooling.Spritemaps(Enum.GetValues<DachoraSegment>()),
+                    FriendlyAnimalVisualDefinitions.DachoraFrameCount);
                 return;
             case "EscapeEtecoon":
                 EnemyCompositionResourceChecks.RunSpritemaps(family, FriendlyAnimalVisualDefinitions.EscapeBank,
-                    EscapeEtecoonAnimations.Spritemaps(Enum.GetValues<EscapeEtecoonProgram>()),
-                    FriendlyAnimalVisualDefinitions.EscapeEtecoonFrameCount, previousVersion, previousCount, escapeStart);
+                    EscapeEtecoonAnimationsTooling.Spritemaps(Enum.GetValues<EscapeEtecoonSegment>()),
+                    FriendlyAnimalVisualDefinitions.EscapeEtecoonFrameCount);
                 return;
             case "EscapeDachora":
                 EnemyCompositionResourceChecks.RunSpritemaps(family, FriendlyAnimalVisualDefinitions.EscapeBank,
-                    EscapeDachoraAnimations.Spritemaps(Enum.GetValues<EscapeDachoraProgram>()),
-                    FriendlyAnimalVisualDefinitions.EscapeDachoraFrameCount, previousVersion, previousCount,
-                    escapeStart + FriendlyAnimalVisualDefinitions.EscapeEtecoonFrameCount);
+                    EscapeDachoraAnimationsTooling.Spritemaps(Enum.GetValues<EscapeDachoraSegment>()),
+                    FriendlyAnimalVisualDefinitions.EscapeDachoraFrameCount);
                 return;
             default:
                 throw new ArgumentException("Expected Etecoon, Dachora, EscapeEtecoon or EscapeDachora.", nameof(family));

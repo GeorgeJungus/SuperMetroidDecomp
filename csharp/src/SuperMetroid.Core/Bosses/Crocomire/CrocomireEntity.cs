@@ -1,76 +1,65 @@
-using SuperMetroid.Core.Bosses.Artwork;
-using SuperMetroid.Core.Bosses.Crocomire.Artwork;
-using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Enemies;
 
 namespace SuperMetroid.Core.Bosses.Crocomire;
 
-/// <summary>One Crocomire occupant: its own AI handlers, with the shared reactions.</summary>
+/// <summary>
+/// One of Crocomire's occupants, his body (<see cref="CrocomireBodyEntity"/>) or his tongue
+/// (<see cref="CrocomireTongueEntity"/>): both meet Samus and her shots by their frames' hitboxes, route the touch and
+/// shot their definitions lead to through Crocomire's component contact, and own his hitboxes' shot reactions.
+/// </summary>
 /// <param name="species">The Crocomire species owner.</param>
-/// <param name="slot">The slot the enemy occupies.</param>
+/// <param name="occupant">The occupant the entity is created for, which carries its identity.</param>
+/// <param name="place">The place the enemy occupies.</param>
 /// <param name="common">The shared participation.</param>
-/// <param name="bossArtwork">The session's installed boss artwork.</param>
-internal sealed class CrocomireEntity(CrocomireBehavior species, RoomEnemySlot slot, EnemyCommonParticipation common, BossArtworkBinding bossArtwork)
-    : CommonParticipationEnemyEntity(slot, common), IEnemyInitialization, IEnemyMainAi, IEnemyTypedAnimation, IEnemyExtendedHitboxes, IEnemyNormalBombAdmission, IEnemyBg2Frames, IEnemyPrivateShotCallback
+internal abstract class CrocomireEntity(CrocomireBehavior species, RoomEnemyOccupant occupant, RoomEnemyPlace place, EnemyCommonParticipation common)
+    : CommonParticipationEnemyEntity(occupant, place, common), IEnemyAi, IEnemyTypedAnimation, IEnemyFrameHitboxes, IEnemyPrivateShotReaction
 {
-    /// <summary>The session's installed boss artwork.</summary>
-    private readonly BossArtworkBinding _bossArtwork = bossArtwork;
-    /// <inheritdoc/>
-    public EnemyInitializationAiHandler? FindInitialization() => CrocomirePartDefinitions.Parts[Slot.EnemyDefinitionPointer] switch
-    {
-        CrocomirePart.Crocomire => species.Fight.InitializeCrocomire,
-        CrocomirePart.Tongue => species.Fight.InitializeCrocomireTongue,
-        _ => throw new InvalidOperationException($"Crocomire entity bound to {Slot.EnemyDefinitionPointer}."),
-    };
+    /// <summary>The Crocomire species owner.</summary>
+    protected CrocomireBehavior Species => species;
+
+    /// <summary>The encounter the part is part of, which it holds from its setup (#2177) and its own reactions act on (#2420).</summary>
+    internal abstract CrocomireEnemyState Encounter { get; }
+
+    /// <summary>The shot reaction that routes the part's hitboxes' reactions to its encounter.</summary>
+    private EnemyShotReaction OwnShotReaction => field ??= Species.Combat.CrocomireShotReactionOf(this);
+
 
     /// <inheritdoc/>
-    public EnemyMainAiHandler? FindMain() => CrocomirePartDefinitions.Parts[Slot.EnemyDefinitionPointer] switch
-    {
-        CrocomirePart.Crocomire => species.RunCrocomireMainAi,
-        // $A4:F6BB is a literal RTL; the tongue follows the body through its instruction list and extended map.
-        CrocomirePart.Tongue => EnemyNoOpAi.Main,
-        _ => throw new InvalidOperationException($"Crocomire entity bound to {Slot.EnemyDefinitionPointer}."),
-    };
+    public abstract void RunMainAi(IEnemyAiFrame frame);
 
     /// <inheritdoc/>
-    public Action<RoomEnemySlot, EnemyInstructionContext>? FindTypedAnimation() => CrocomirePartDefinitions.Parts[Slot.EnemyDefinitionPointer] switch
-    {
-        CrocomirePart.Crocomire => species.AdvanceCrocomireTypedAnimation,
-        CrocomirePart.Tongue => (enemy, _) => species.Fight.AdvanceCrocomireTongueAnimation(enemy),
-        _ => throw new InvalidOperationException($"Crocomire entity bound to {Slot.EnemyDefinitionPointer}."),
-    };
+    public abstract void AdvanceTypedAnimation(EnemyAnimationCueContext context);
 
     /// <inheritdoc/>
-    public bool? FindHitboxCallback(EnemyHitboxProbe probe, out EnemyInteractionCallback? callback)
+    public abstract EnemyHitboxContact FindHitboxReaction(EnemyHitboxProbe probe);
+
+    /// <summary>Whether the touch the part's definition names leads to Crocomire's component contact, which his frames' hitboxes decide.</summary>
+    protected abstract bool OwnsTouch { get; }
+
+    /// <summary>Whether the shot the part's definition names leads to Crocomire's hitboxes' reactions.</summary>
+    protected abstract bool OwnsShot { get; }
+
+    /// <summary>Whether Crocomire's component contact or a shared touch applies.</summary>
+    public override bool ReactsToTouch => OwnsTouch || base.ReactsToTouch;
+
+    /// <summary>Runs Crocomire's component contact, or the shared touch.</summary>
+    /// <param name="context">The touch.</param>
+    public override void ReactToTouch(EnemyTouchContext context)
     {
-        callback = null;
-        return CrocomireCombat.FindCrocomireBodyHitboxCallback(Slot, probe, out callback) ??
-            CrocomireCombat.FindCrocomireTongueHitboxCallback(Slot, probe, out callback);
+        if (OwnsTouch)
+            Species.Combat.ReactToCrocomireTouch(context);
+        else
+            base.ReactToTouch(context);
     }
 
-    /// <summary>The Crocomire body takes normal bombs on its extended frames although its header names no shot callback.</summary>
-    public bool AdmitsNormalBombs(bool usesExtendedHitboxes) =>
-        Slot.EnemyDefinitionPointer == EnemyDefinitionId.Crocomire && Slot.Definition.ShotAiPointer == 0 && usesExtendedHitboxes;
+    /// <summary>The shot reaction that routes the part's hitboxes' reactions where its definition leads to them, or the shared one.</summary>
+    public override EnemyShotReaction ShotReaction => OwnsShot ? OwnShotReaction : base.ShotReaction;
 
-    /// <inheritdoc/>
-    public EnemyBg2FrameLookup? FindBg2Frame(ushort selected, EnemyRoomBinding room)
-    {
-        if (Slot.EnemyDefinitionPointer != EnemyDefinitionId.Crocomire ||
-            Slot.Definition.Bank != CrocomireBodyVisualDefinitions.Bank || !CrocomireBodyVisualDefinitions.HasBg2(selected))
-            return null;
-        ReadOnlyMemory<EnemyBg2TilemapWrite> writes = default;
-        bool found = _bossArtwork.Installed.CrocomireBg2Frames?.TryGet(selected, out writes) == true;
-        return new("Crocomire body", found, writes);
-    }
-
-    /// <summary>The body's and tongue's contact and shots both enter the extended-spritemap walker over their own hitboxes.</summary>
+    /// <summary>The body's and tongue's contact and shots both meet their own frames' hitboxes.</summary>
     public override EnemyCapabilities Capabilities =>
-        EnemyCapabilities.ExtendedSamusHitboxes | EnemyCapabilities.ExtendedProjectileHitboxes;
+        EnemyCapabilities.SamusFrameHitboxes | EnemyCapabilities.ProjectileFrameHitboxes;
 
-    /// <summary>Crocomire's hitbox shot callbacks, including the records that point at the body header's return.</summary>
-    /// <param name="callback">The named callback the header or hitbox selects, or null.</param>
-    public bool OwnsPrivateShotCallback(EnemyInteractionCallback? callback) =>
-        callback is EnemyInteractionCallback.CrocomireNoOpHitboxShot or EnemyInteractionCallback.CrocomireDustHitboxShot or
-            EnemyInteractionCallback.CrocomireMouthShot or EnemyInteractionCallback.CrocomireAlternateDustHitboxShot or
-            EnemyInteractionCallback.CrocomireHeaderTouch;
+    /// <summary>Crocomire's own hitbox shot reactions.</summary>
+    /// <param name="reaction">The reaction the species definition or the selected hitbox names.</param>
+    public bool OwnsPrivateShotReaction(EnemyReaction reaction) => CrocomireReactions.OwnShots.Contains(reaction);
 }

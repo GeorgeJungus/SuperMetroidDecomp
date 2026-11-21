@@ -2,97 +2,78 @@ using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Samus.Projectiles;
 
-/// <summary>Native projectile damage headers, independent of their adjacent animation pointers.</summary>
+/// <summary>Projectile damage by kind, independent of the kinds' direction animations.</summary>
 internal static class SamusProjectileDamageDefinitions
 {
-    /// <summary>$93:8431 ProjectileDataTable_Uncharged_Power, first beam header.</summary>
-    internal const int BeamHeaderStart = 0x938431;
-    /// <summary>Each beam header occupies one damage word and ten direction-pointer words.</summary>
-    internal const int BeamHeaderStride = 22;
+    /// <summary>The damage a Shinespark echo starts with.</summary>
+    internal const int ShinesparkEchoDamage = 4096;
+
+    /// <summary>The damage a Hyper Beam shot deals.</summary>
+    internal const int HyperBeamDamage = 1000;
+
+    /// <summary>The damage a beam's or missile's explosion deals while it plays.</summary>
+    internal const int ExplosionDamage = 8;
+
+    /// <summary>A charged beam shot deals its beams' uncharged damage this many times over.</summary>
+    internal const int ChargedBeamDamageMultiplier = 3;
+
+    /// <summary>The damage an uncharged beam shot of each combination deals.</summary>
+    internal static readonly IReadOnlyDictionary<SamusBeamCombination, int> UnchargedBeamDamage = new Dictionary<SamusBeamCombination, int>
+    {
+        [SamusBeamCombination.Power] = 20,
+        [SamusBeamCombination.Ice] = 30,
+        [SamusBeamCombination.Wave] = 50,
+        [SamusBeamCombination.IceWave] = 60,
+        [SamusBeamCombination.Spazer] = 40,
+        [SamusBeamCombination.SpazerIce] = 60,
+        [SamusBeamCombination.SpazerWave] = 70,
+        [SamusBeamCombination.SpazerIceWave] = 100,
+        [SamusBeamCombination.Plasma] = 150,
+        [SamusBeamCombination.PlasmaIce] = 200,
+        [SamusBeamCombination.PlasmaWave] = 250,
+        [SamusBeamCombination.PlasmaIceWave] = 300,
+    };
 
     /// <summary>
-    /// Resolves damage at an exact beam or non-beam header address; adjacent animation words remain outside this compiled table.
+    /// What each projectile kind starts its projectile with: an uncharged or charged beam shot its beams' damage, and every
+    /// other kind its own.
     /// </summary>
-    internal static ushort Read(int address)
-    {
-        int offset = address - BeamHeaderStart;
-        if (offset >= 0 && offset % BeamHeaderStride == 0 && offset / BeamHeaderStride < 24)
-            return BeamDamage(offset / BeamHeaderStride);
-
-        // Match exact headers, not arbitrary bytes in this mixed mechanics/art region.
-        // Unaligned, null and out-of-table addresses retain the original bus behavior.
-        var header = (SamusProjectileHeader)address;
-        if (!Enum.IsDefined(header))
-            throw new InvalidDataException(
-                $"Projectile damage header ${address:X6} is outside the compiled cartridge definitions.");
-        return header switch
+    internal static readonly IReadOnlyDictionary<SamusProjectileKind, SamusProjectileStartingDamage> StartingDamage =
+        new Dictionary<SamusProjectileKind, SamusProjectileStartingDamage>
         {
-            SamusProjectileHeader.Missile => 100,
-            SamusProjectileHeader.SuperMissile or SamusProjectileHeader.SuperMissileLink => 300,
-            SamusProjectileHeader.PowerBomb => 200,
-            SamusProjectileHeader.Bomb => 30,
-            SamusProjectileHeader.BeamExplosion or SamusProjectileHeader.MissileExplosion or
-                SamusProjectileHeader.SuperMissileExplosion => 8,
-            SamusProjectileHeader.BombExplosion or SamusProjectileHeader.Projectile27 => 0,
-            SamusProjectileHeader.PlasmaSBA or SamusProjectileHeader.WaveSBA or SamusProjectileHeader.SpazerSBA or
-                SamusProjectileHeader.SpazerSBATrail => 300,
-            SamusProjectileHeader.Projectile25 => 0xf000,
-            SamusProjectileHeader.ShinesparkEcho => 0x1000,
-            _ => throw new InvalidOperationException($"Undefined SamusProjectileHeader {header}."),
+            [SamusProjectileKind.UnchargedPower] = new SamusProjectileStartingDamage.BeamShot(SamusBeamCombination.Power, Charged: false),
+            [SamusProjectileKind.UnchargedSpazer] = new SamusProjectileStartingDamage.BeamShot(SamusBeamCombination.Spazer, Charged: false),
+            [SamusProjectileKind.UnchargedSpazerIce] = new SamusProjectileStartingDamage.BeamShot(SamusBeamCombination.SpazerIce, Charged: false),
+            [SamusProjectileKind.UnchargedSpazerIceWave] = new SamusProjectileStartingDamage.BeamShot(SamusBeamCombination.SpazerIceWave, Charged: false),
+            [SamusProjectileKind.UnchargedPlasmaIceWave] = new SamusProjectileStartingDamage.BeamShot(SamusBeamCombination.PlasmaIceWave, Charged: false),
+            [SamusProjectileKind.UnchargedIce] = new SamusProjectileStartingDamage.BeamShot(SamusBeamCombination.Ice, Charged: false),
+            [SamusProjectileKind.UnchargedWave] = new SamusProjectileStartingDamage.BeamShot(SamusBeamCombination.Wave, Charged: false),
+            [SamusProjectileKind.UnchargedPlasma] = new SamusProjectileStartingDamage.BeamShot(SamusBeamCombination.Plasma, Charged: false),
+            [SamusProjectileKind.UnchargedIceWave] = new SamusProjectileStartingDamage.BeamShot(SamusBeamCombination.IceWave, Charged: false),
+            [SamusProjectileKind.UnchargedSpazerWave] = new SamusProjectileStartingDamage.BeamShot(SamusBeamCombination.SpazerWave, Charged: false),
+            [SamusProjectileKind.UnchargedPlasmaWave] = new SamusProjectileStartingDamage.BeamShot(SamusBeamCombination.PlasmaWave, Charged: false),
+            [SamusProjectileKind.UnchargedPlasmaIce] = new SamusProjectileStartingDamage.BeamShot(SamusBeamCombination.PlasmaIce, Charged: false),
+            [SamusProjectileKind.ChargedPower] = new SamusProjectileStartingDamage.BeamShot(SamusBeamCombination.Power, Charged: true),
+            [SamusProjectileKind.ChargedSpazer] = new SamusProjectileStartingDamage.BeamShot(SamusBeamCombination.Spazer, Charged: true),
+            [SamusProjectileKind.ChargedSpazerIce] = new SamusProjectileStartingDamage.BeamShot(SamusBeamCombination.SpazerIce, Charged: true),
+            [SamusProjectileKind.ChargedSpazerIceWave] = new SamusProjectileStartingDamage.BeamShot(SamusBeamCombination.SpazerIceWave, Charged: true),
+            [SamusProjectileKind.ChargedPlasmaIceWave] = new SamusProjectileStartingDamage.BeamShot(SamusBeamCombination.PlasmaIceWave, Charged: true),
+            [SamusProjectileKind.ChargedIce] = new SamusProjectileStartingDamage.BeamShot(SamusBeamCombination.Ice, Charged: true),
+            [SamusProjectileKind.ChargedPlasma] = new SamusProjectileStartingDamage.BeamShot(SamusBeamCombination.Plasma, Charged: true),
+            [SamusProjectileKind.ChargedWave] = new SamusProjectileStartingDamage.BeamShot(SamusBeamCombination.Wave, Charged: true),
+            [SamusProjectileKind.ChargedIceWave] = new SamusProjectileStartingDamage.BeamShot(SamusBeamCombination.IceWave, Charged: true),
+            [SamusProjectileKind.ChargedSpazerWave] = new SamusProjectileStartingDamage.BeamShot(SamusBeamCombination.SpazerWave, Charged: true),
+            [SamusProjectileKind.ChargedPlasmaIce] = new SamusProjectileStartingDamage.BeamShot(SamusBeamCombination.PlasmaIce, Charged: true),
+            [SamusProjectileKind.ChargedPlasmaWave] = new SamusProjectileStartingDamage.BeamShot(SamusBeamCombination.PlasmaWave, Charged: true),
+            [SamusProjectileKind.Missile] = new SamusProjectileStartingDamage.Own(100),
+            [SamusProjectileKind.SuperMissile] = new SamusProjectileStartingDamage.Own(300),
+            [SamusProjectileKind.SuperMissileLink] = new SamusProjectileStartingDamage.Own(300),
+            [SamusProjectileKind.PowerBomb] = new SamusProjectileStartingDamage.Own(200),
+            [SamusProjectileKind.Bomb] = new SamusProjectileStartingDamage.Own(30),
+            [SamusProjectileKind.PlasmaSpecialAttack] = new SamusProjectileStartingDamage.Own(300),
+            [SamusProjectileKind.WaveSpecialAttack] = new SamusProjectileStartingDamage.Own(300),
+            [SamusProjectileKind.SpazerSpecialAttack] = new SamusProjectileStartingDamage.Own(300),
+            [SamusProjectileKind.SpazerSpecialAttackTrail] = new SamusProjectileStartingDamage.Own(300),
+            [SamusProjectileKind.ShinesparkEcho] = new SamusProjectileStartingDamage.Own(ShinesparkEchoDamage),
         };
-    }
-    /// <summary>
-    /// $93:8431..8640 ProjectileDataTable_Uncharged_* / Charged_*: twelve
-    /// weapon headers per charge state, each followed by ten direction pointers.
-    /// The charged half swaps Wave/Plasma and Plasma-Wave/Plasma-Ice order.
-    /// </summary>
-    internal static SamusBeamIdentity BeamIdentity(int header)
-    {
-        if ((uint)header >= 24)
-            throw new ArgumentOutOfRangeException(nameof(header), header, "There are twenty-four beam headers.");
-        bool charged = header >= 12;
-        SamusBeamCombination beam = (header % 12) switch
-        {
-            0 => SamusBeamCombination.Power,
-            1 => SamusBeamCombination.Spazer,
-            2 => SamusBeamCombination.SpazerIce,
-            3 => SamusBeamCombination.SpazerIceWave,
-            4 => SamusBeamCombination.PlasmaIceWave,
-            5 => SamusBeamCombination.Ice,
-            6 => charged ? SamusBeamCombination.Plasma : SamusBeamCombination.Wave,
-            7 => charged ? SamusBeamCombination.Wave : SamusBeamCombination.Plasma,
-            8 => SamusBeamCombination.IceWave,
-            9 => SamusBeamCombination.SpazerWave,
-            10 => charged ? SamusBeamCombination.PlasmaIce : SamusBeamCombination.PlasmaWave,
-            11 => charged ? SamusBeamCombination.PlasmaWave : SamusBeamCombination.PlasmaIce,
-            var row => throw new InvalidOperationException($"Beam header row {row} is outside twelve."),
-        };
-        return new SamusBeamIdentity(charged, beam);
-    }
-
-    /// <summary>Maps a beam header to its native base damage and triples charged shots.</summary>
-    private static ushort BeamDamage(int header)
-    {
-        var (charged, beam) = BeamIdentity(header);
-        int damage = beam switch
-        {
-            SamusBeamCombination.Power => 20,
-            SamusBeamCombination.Ice => 30,
-            SamusBeamCombination.Wave => 50,
-            SamusBeamCombination.IceWave => 60,
-            SamusBeamCombination.Spazer => 40,
-            SamusBeamCombination.SpazerIce => 60,
-            SamusBeamCombination.SpazerWave => 70,
-            SamusBeamCombination.SpazerIceWave => 100,
-            SamusBeamCombination.Plasma => 150,
-            SamusBeamCombination.PlasmaIce => 200,
-            SamusBeamCombination.PlasmaWave => 250,
-            SamusBeamCombination.PlasmaIceWave => 300,
-            SamusBeamCombination.SpazerPlasma or SamusBeamCombination.SpazerPlasmaWave or
-                SamusBeamCombination.SpazerPlasmaIce or SamusBeamCombination.SpazerPlasmaIceWave =>
-                throw new InvalidOperationException($"{beam} has no beam header."),
-            _ => throw new ArgumentOutOfRangeException(nameof(header), beam, "Undefined beam combination."),
-        };
-        return (ushort)(damage * (charged ? 3 : 1));
-    }
 }

@@ -1,34 +1,27 @@
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Polyp;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies.Polyp;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
 
-/// <summary>Checks the Polyp state the species owns: its initial behaviour and the cleared record.</summary>
+/// <summary>Checks the Polyp state the species owns: its initial behaviour.</summary>
 internal static class PolypOwnedStateVerification
 {
     /// <summary>
-    /// Initializes a Polyp and confirms it starts waiting for Samus with no cooldown, then confirms a kill empties the
-    /// behaviour and the cooldown kept in the common record.
+    /// Initializes a Polyp and confirms it starts waiting for Samus with no cooldown.
     /// </summary>
     internal static void VerifyPolypOwnedState()
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
         enemies.VerificationServices().SeedRandom = _ => { };
-        RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-        slot.Bind(EnemyDefinitionId.LavaRocks, slot.Definition);
-        enemies.PolypBehavior.InitializePolyp(slot);
-        PolypEnemyState state = slot.RequireSpeciesState<PolypEnemyState>();
-        AssertEqual<PolypEnemyFunction?>(PolypEnemyFunction.WaitingForSamus, state.Function, "a new Polyp waits for Samus");
-        AssertEqual(NativeCountdown.Start(0), state.CooldownTimer, "a new Polyp has no cooldown");
-
-        state.Function = PolypEnemyFunction.Cooldown;
-        state.CooldownTimer = NativeCountdown.Start(5);
-        slot.Clear();
-        AssertEqual<PolypEnemyFunction?>(null, state.Function, "a kill empties the behaviour");
-        AssertEqual(NativeCountdown.Start(0), state.CooldownTimer, "a kill empties the cooldown");
-        Console.WriteLine("Polyp owned state: the initial behaviour and the cleared record match.");
+        RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+        place.Bind(EnemyDefinitionId.Polyp, place.KeptDefinition);
+        enemies.PolypBehavior.InitializePolyp(place);
+        PolypEnemyState state = place.RequireSpeciesState<PolypEnemyState>();
+        AssertEqual<PolypAction?>(PolypAction.WaitingForSamus, state.Action, "a new Polyp waits for Samus");
+        AssertEqual(0, state.CooldownTimer.UpdatesLeft, "a new Polyp has no cooldown");
+        Console.WriteLine("Polyp owned state: the initial behaviour matches.");
     }
 
     /// <summary>Runs the focused Polyp owned-state check.</summary>

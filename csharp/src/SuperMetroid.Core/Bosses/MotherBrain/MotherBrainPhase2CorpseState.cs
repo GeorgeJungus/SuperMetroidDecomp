@@ -1,19 +1,18 @@
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
 /// <summary>
-/// The corpse handshake between Mother Brain and the Baby Metroid at the end of the second phase. The Baby stops
-/// draining once Mother Brain is a corpse, and the health palette resumes only once she has revived and walked back
-/// to her target. The backing values are the snapshot word the import decodes through
-/// <see cref="Programs.ClosedNativeWords"/>.
+/// Whether Mother Brain lies as a corpse at the end of the second phase, which the Baby Metroid watches for. The Baby stops
+/// draining once Mother Brain is a corpse, and the health colours resume only once she has revived and walked back
+/// to her target.
 /// </summary>
-public enum MotherBrainPhase2CorpseState : ushort
+public enum MotherBrainPhase2CorpseState
 {
     /// <summary>Mother Brain has not yet greyed out into a corpse; the Baby keeps draining her.</summary>
-    Living = 0,
+    Living,
 
     /// <summary>The grey fade has finished and her brain health has been restored; the Baby stops draining.</summary>
-    Corpse = 1,
+    Corpse,
 
-    /// <summary>She has revived and reached her walk target; health-based palette handling resumes.</summary>
-    Revived = 2,
+    /// <summary>She has revived and reached her walk target; health-based colour handling resumes.</summary>
+    Revived,
 }

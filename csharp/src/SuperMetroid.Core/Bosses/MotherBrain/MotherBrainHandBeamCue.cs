@@ -1,10 +1,10 @@
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
-/// <summary>Gameplay cues of the hand beam's program.</summary>
+/// <summary>Gameplay cues of the hand beam's animation.</summary>
 internal enum MotherBrainHandBeamCue
 {
-    /// <summary><c>Spawn_MotherBrainRedBeam_Fired</c> ($86:C7FB): spawns the next fired beam along the aim.</summary>
+    /// <summary>Spawns the next fired beam along the aim.</summary>
     SpawnNextBeam,
-    /// <summary>Deletes the beam after its third stage.</summary>
+    /// <summary>Deletes the beam after its last stage.</summary>
     Delete,
 }

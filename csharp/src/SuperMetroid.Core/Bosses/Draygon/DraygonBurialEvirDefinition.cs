@@ -1,21 +1,16 @@
-using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Enemies.EffectActors;
 
 namespace SuperMetroid.Core.Bosses.Draygon;
 
-/// <summary>One compiled Draygon death/burial Evir position and movement record.</summary>
-/// <param name="SubspeedMagnitude">The <c>$A5:A1AF</c> per-axis subpixel speeds: unsigned magnitudes with zero whole words.</param>
-/// <param name="Initial">The <c>$A5:A1C7</c> spawn position.</param>
-/// <param name="Angle">The <c>$A5:A1DF</c> angle word that selects each axis's movement sign.</param>
+/// <summary>One of Draygon's burial Evirs: where it spawns, the heading it drifts back along and which way it faces.</summary>
+/// <param name="Start">
+/// Where it spawns, measured from the room's top-left corner; an Evir left of that corner starts off the room's left edge.
+/// </param>
+/// <param name="Heading">
+/// Its heading from the arc's centre, counted up from the right: it drifts back along it toward the centre.
+/// </param>
+/// <param name="Kind">The sprite it is drawn as: facing right on the left of the arc, facing left on the right.</param>
 internal readonly record struct DraygonBurialEvirDefinition(
-    FixedVector<RoomPixels> SubspeedMagnitude,
-    Position16<RoomPixels> Initial,
-    SnesByteAngle Angle)
-{
-    /// <summary>
-    /// The signed per-frame displacement: X moves right when angle+$40 has bit 7 set and Y moves
-    /// down when angle+$80 has bit 7 set; otherwise each magnitude is subtracted.
-    /// </summary>
-    internal FixedVector<RoomPixels> Velocity => new(
-        EnemyMath.CosineIsNegative(Angle) ? SubspeedMagnitude.X : SnesSignedSixteenSixteen.Zero - SubspeedMagnitude.X,
-        EnemyMath.SineIsNegative(Angle) ? SubspeedMagnitude.Y : SnesSignedSixteenSixteen.Zero - SubspeedMagnitude.Y);
-}
+    Offset16<RoomPixels> Start,
+    TrigonometryAngle Heading,
+    RoomEffectActorKind Kind);

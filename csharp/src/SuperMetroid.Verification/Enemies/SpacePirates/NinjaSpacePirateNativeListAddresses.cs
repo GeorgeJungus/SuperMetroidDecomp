@@ -1,4 +1,4 @@
-using SuperMetroid.Verification.Bosses.MotherBrain;
+using SuperMetroid.TestSupport.MovieReplay;
 using SuperMetroid.Core.Enemies.SpacePirates;
 
 namespace SuperMetroid.Verification.Enemies.SpacePirates;
@@ -14,52 +14,71 @@ internal static class NinjaSpacePirateNativeListAddresses
     internal const byte Bank = 0xb2;
 
     /// <summary>Each typed program's native entry point, in authored order.</summary>
-    internal static readonly NativeProgramEntry<NinjaSpacePirateProgram>[] Entries =
+    internal static readonly NativeProgramEntry<NinjaSpacePirateSegment>[] Entries =
     [
-        new NativeProgramEntry<NinjaSpacePirateProgram>(NinjaSpacePirateProgram.ClawAttackLeft, 0xf15c),
-        new NativeProgramEntry<NinjaSpacePirateProgram>(NinjaSpacePirateProgram.SpinJumpLeft, 0xf1c4),
-        new NativeProgramEntry<NinjaSpacePirateProgram>(NinjaSpacePirateProgram.SpinJumpLeftLoop, 0xf206),
-        new NativeProgramEntry<NinjaSpacePirateProgram>(NinjaSpacePirateProgram.ActiveFacingLeft, 0xf22e),
-        new NativeProgramEntry<NinjaSpacePirateProgram>(NinjaSpacePirateProgram.ActiveFacingLeftLoop, 0xf232),
-        new NativeProgramEntry<NinjaSpacePirateProgram>(NinjaSpacePirateProgram.FlinchFacingLeft, 0xf270),
-        new NativeProgramEntry<NinjaSpacePirateProgram>(NinjaSpacePirateProgram.DivekickLeftJump, 0xf27c),
-        new NativeProgramEntry<NinjaSpacePirateProgram>(NinjaSpacePirateProgram.DivekickLeftJumpLoop, 0xf28a),
-        new NativeProgramEntry<NinjaSpacePirateProgram>(NinjaSpacePirateProgram.DivekickLeftDive, 0xf2a0),
-        new NativeProgramEntry<NinjaSpacePirateProgram>(NinjaSpacePirateProgram.WalkToLeftPost, 0xf2b2),
-        new NativeProgramEntry<NinjaSpacePirateProgram>(NinjaSpacePirateProgram.WalkToLeftPostLoop, 0xf2b6),
-        new NativeProgramEntry<NinjaSpacePirateProgram>(NinjaSpacePirateProgram.InitialFacingLeft, 0xf2da),
-        new NativeProgramEntry<NinjaSpacePirateProgram>(NinjaSpacePirateProgram.InitialFacingLeftLoop, 0xf2de),
-        new NativeProgramEntry<NinjaSpacePirateProgram>(NinjaSpacePirateProgram.LandFacingLeft, 0xf2f8),
-        new NativeProgramEntry<NinjaSpacePirateProgram>(NinjaSpacePirateProgram.LandFacingLeftLoop, 0xf314),
-        new NativeProgramEntry<NinjaSpacePirateProgram>(NinjaSpacePirateProgram.KickFacingLeft, 0xf32e),
-        new NativeProgramEntry<NinjaSpacePirateProgram>(NinjaSpacePirateProgram.ClawAttackRight, 0xf34a),
-        new NativeProgramEntry<NinjaSpacePirateProgram>(NinjaSpacePirateProgram.SpinJumpRight, 0xf3b2),
-        new NativeProgramEntry<NinjaSpacePirateProgram>(NinjaSpacePirateProgram.SpinJumpRightLoop, 0xf3f4),
-        new NativeProgramEntry<NinjaSpacePirateProgram>(NinjaSpacePirateProgram.ActiveFacingRight, 0xf420),
-        new NativeProgramEntry<NinjaSpacePirateProgram>(NinjaSpacePirateProgram.ActiveFacingRightLoop, 0xf424),
-        new NativeProgramEntry<NinjaSpacePirateProgram>(NinjaSpacePirateProgram.FlinchFacingRight, 0xf462),
-        new NativeProgramEntry<NinjaSpacePirateProgram>(NinjaSpacePirateProgram.DivekickRightJump, 0xf46e),
-        new NativeProgramEntry<NinjaSpacePirateProgram>(NinjaSpacePirateProgram.DivekickRightJumpLoop, 0xf47c),
-        new NativeProgramEntry<NinjaSpacePirateProgram>(NinjaSpacePirateProgram.DivekickRightDive, 0xf492),
-        new NativeProgramEntry<NinjaSpacePirateProgram>(NinjaSpacePirateProgram.WalkToRightPost, 0xf4a4),
-        new NativeProgramEntry<NinjaSpacePirateProgram>(NinjaSpacePirateProgram.WalkToRightPostLoop, 0xf4a8),
-        new NativeProgramEntry<NinjaSpacePirateProgram>(NinjaSpacePirateProgram.InitialFacingRight, 0xf4cc),
-        new NativeProgramEntry<NinjaSpacePirateProgram>(NinjaSpacePirateProgram.InitialFacingRightLoop, 0xf4d0),
-        new NativeProgramEntry<NinjaSpacePirateProgram>(NinjaSpacePirateProgram.LandFacingRight, 0xf4ea),
-        new NativeProgramEntry<NinjaSpacePirateProgram>(NinjaSpacePirateProgram.LandFacingRightLoop, 0xf506),
-        new NativeProgramEntry<NinjaSpacePirateProgram>(NinjaSpacePirateProgram.KickFacingRight, 0xf51a),
+        new NativeProgramEntry<NinjaSpacePirateSegment>(NinjaSpacePirateSegment.ClawAttackLeft, 0xf15c),
+        new NativeProgramEntry<NinjaSpacePirateSegment>(NinjaSpacePirateSegment.SpinJumpLeft, 0xf1c4),
+        new NativeProgramEntry<NinjaSpacePirateSegment>(NinjaSpacePirateSegment.SpinJumpLeftSpinning, 0xf206),
+        new NativeProgramEntry<NinjaSpacePirateSegment>(NinjaSpacePirateSegment.ActiveFacingLeft, 0xf22e),
+        new NativeProgramEntry<NinjaSpacePirateSegment>(NinjaSpacePirateSegment.ActiveFacingLeftStance, 0xf232),
+        new NativeProgramEntry<NinjaSpacePirateSegment>(NinjaSpacePirateSegment.FlinchFacingLeft, 0xf270),
+        new NativeProgramEntry<NinjaSpacePirateSegment>(NinjaSpacePirateSegment.DivekickLeftJump, 0xf27c),
+        new NativeProgramEntry<NinjaSpacePirateSegment>(NinjaSpacePirateSegment.DivekickLeftJumpFlash, 0xf28a),
+        new NativeProgramEntry<NinjaSpacePirateSegment>(NinjaSpacePirateSegment.DivekickLeftDive, 0xf2a0),
+        new NativeProgramEntry<NinjaSpacePirateSegment>(NinjaSpacePirateSegment.WalkToLeftPost, 0xf2b2),
+        new NativeProgramEntry<NinjaSpacePirateSegment>(NinjaSpacePirateSegment.RunningToLeftPost, 0xf2b6),
+        new NativeProgramEntry<NinjaSpacePirateSegment>(NinjaSpacePirateSegment.AwaitingSamusFacingLeft, 0xf2da),
+        new NativeProgramEntry<NinjaSpacePirateSegment>(NinjaSpacePirateSegment.LookingAroundFacingLeft, 0xf2de),
+        new NativeProgramEntry<NinjaSpacePirateSegment>(NinjaSpacePirateSegment.LandFacingLeft, 0xf2f8),
+        new NativeProgramEntry<NinjaSpacePirateSegment>(NinjaSpacePirateSegment.LandFacingLeftReady, 0xf314),
+        new NativeProgramEntry<NinjaSpacePirateSegment>(NinjaSpacePirateSegment.KickFacingLeft, 0xf32e),
+        new NativeProgramEntry<NinjaSpacePirateSegment>(NinjaSpacePirateSegment.ClawAttackRight, 0xf34a),
+        new NativeProgramEntry<NinjaSpacePirateSegment>(NinjaSpacePirateSegment.SpinJumpRight, 0xf3b2),
+        new NativeProgramEntry<NinjaSpacePirateSegment>(NinjaSpacePirateSegment.SpinJumpRightSpinning, 0xf3f4),
+        new NativeProgramEntry<NinjaSpacePirateSegment>(NinjaSpacePirateSegment.ActiveFacingRight, 0xf420),
+        new NativeProgramEntry<NinjaSpacePirateSegment>(NinjaSpacePirateSegment.ActiveFacingRightStance, 0xf424),
+        new NativeProgramEntry<NinjaSpacePirateSegment>(NinjaSpacePirateSegment.FlinchFacingRight, 0xf462),
+        new NativeProgramEntry<NinjaSpacePirateSegment>(NinjaSpacePirateSegment.DivekickRightJump, 0xf46e),
+        new NativeProgramEntry<NinjaSpacePirateSegment>(NinjaSpacePirateSegment.DivekickRightJumpFlash, 0xf47c),
+        new NativeProgramEntry<NinjaSpacePirateSegment>(NinjaSpacePirateSegment.DivekickRightDive, 0xf492),
+        new NativeProgramEntry<NinjaSpacePirateSegment>(NinjaSpacePirateSegment.WalkToRightPost, 0xf4a4),
+        new NativeProgramEntry<NinjaSpacePirateSegment>(NinjaSpacePirateSegment.RunningToRightPost, 0xf4a8),
+        new NativeProgramEntry<NinjaSpacePirateSegment>(NinjaSpacePirateSegment.AwaitingSamusFacingRight, 0xf4cc),
+        new NativeProgramEntry<NinjaSpacePirateSegment>(NinjaSpacePirateSegment.LookingAroundFacingRight, 0xf4d0),
+        new NativeProgramEntry<NinjaSpacePirateSegment>(NinjaSpacePirateSegment.LandFacingRight, 0xf4ea),
+        new NativeProgramEntry<NinjaSpacePirateSegment>(NinjaSpacePirateSegment.LandFacingRightReady, 0xf506),
+        new NativeProgramEntry<NinjaSpacePirateSegment>(NinjaSpacePirateSegment.KickFacingRight, 0xf51a),
     ];
+
+    /// <summary>The loops the animations only run on into, after their entries (#2276).</summary>
+    internal static readonly IReadOnlySet<NinjaSpacePirateSegment> OnlyRunOnInto = new HashSet<NinjaSpacePirateSegment>
+    {
+        NinjaSpacePirateSegment.SpinJumpLeftSpinning,
+        NinjaSpacePirateSegment.ActiveFacingLeftStance,
+        NinjaSpacePirateSegment.DivekickLeftJumpFlash,
+        NinjaSpacePirateSegment.RunningToLeftPost,
+        NinjaSpacePirateSegment.LookingAroundFacingLeft,
+        NinjaSpacePirateSegment.LandFacingLeftReady,
+        NinjaSpacePirateSegment.SpinJumpRightSpinning,
+        NinjaSpacePirateSegment.ActiveFacingRightStance,
+        NinjaSpacePirateSegment.DivekickRightJumpFlash,
+        NinjaSpacePirateSegment.RunningToRightPost,
+        NinjaSpacePirateSegment.LookingAroundFacingRight,
+        NinjaSpacePirateSegment.LandFacingRightReady,
+    };
 
     /// <summary>Each owner instruction the lists use, keyed by its native routine: its cue and operand roles.</summary>
     internal static readonly Dictionary<ushort, NativeCueShape<NinjaSpacePirateCue>> Instructions = new()
     {
-        [0xef83] = NativeCueShape<NinjaSpacePirateCue>.Of<NinjaSpacePirateCue.SetFunction>("E"),
-        [0xf536] = NativeCueShape<NinjaSpacePirateCue>.Of<NinjaSpacePirateCue.SetPalette>("V"),
+        // The routine setter begins an action, one that goes one way with its heading (#2165).
+        [0xef83] = new NativeCueShape<NinjaSpacePirateCue>(nameof(NinjaSpacePirateCue.Begin),
+            cue => cue is NinjaSpacePirateCue.Begin or NinjaSpacePirateCue.BeginHeading, "E"),
+        [0xf536] = NativeCueShape<NinjaSpacePirateCue>.Of<NinjaSpacePirateCue.SetShading>("V"),
         [0xf546] = NativeCueShape<NinjaSpacePirateCue>.Of<NinjaSpacePirateCue.PlaySound>("V"),
         [0xf564] = NativeCueShape<NinjaSpacePirateCue>.Of<NinjaSpacePirateCue.ThrowClaw>("VSY"),
-        [0xf590] = NativeCueShape<NinjaSpacePirateCue>.Exactly(new NinjaSpacePirateCue.Command(NinjaSpacePirateCueKind.StartActive)),
-        [0xf5d6] = NativeCueShape<NinjaSpacePirateCue>.Exactly(new NinjaSpacePirateCue.Command(NinjaSpacePirateCueKind.ResetSpeed)),
-        [0xf969] = NativeCueShape<NinjaSpacePirateCue>.Exactly(new NinjaSpacePirateCue.Command(NinjaSpacePirateCueKind.StartLeftDivekick)),
-        [0xfa3d] = NativeCueShape<NinjaSpacePirateCue>.Exactly(new NinjaSpacePirateCue.Command(NinjaSpacePirateCueKind.StartRightDivekick)),
+        [0xf590] = NativeCueShape<NinjaSpacePirateCue>.Exactly(new NinjaSpacePirateCue.Signal(NinjaSpacePirateCueKind.StartActive)),
+        [0xf5d6] = NativeCueShape<NinjaSpacePirateCue>.Exactly(new NinjaSpacePirateCue.Signal(NinjaSpacePirateCueKind.ResetSpinSpeed)),
+        [0xf969] = NativeCueShape<NinjaSpacePirateCue>.Exactly(new NinjaSpacePirateCue.Signal(NinjaSpacePirateCueKind.StartDivekick)),
+        [0xfa3d] = NativeCueShape<NinjaSpacePirateCue>.Exactly(new NinjaSpacePirateCue.Signal(NinjaSpacePirateCueKind.StartDivekick)),
     };
 }

@@ -1,176 +1,167 @@
-using P = SuperMetroid.Core.Enemies.PipeBugs.PipeBugProgram;
-using SuperMetroid.Core.Programs;
+using P = SuperMetroid.Core.Enemies.PipeBugs.PipeBugSegment;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.PipeBugs;
 
 /// <summary>
-/// The Zeb, Zebbo, Gamet and Geega Pipe Bugs' rising, shooting, flying and arcing loops as typed programs (#641), in place of their bank-$B3 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="PipeBugFrame"/> pose and its lists use no owner callbacks.
+/// The Zeb, Zebbo, Gamet and Geega Pipe Bugs' rising, shooting, flying and arcing loops (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and no beat raises a cue for its owner.
 /// </summary>
 internal static class PipeBugAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<PipeBugProgram, PipeBugFrame, NoAnimationCue> Programs { get; } = new(
-        new Dictionary<PipeBugProgram, AnimationProgramStep<PipeBugProgram, PipeBugFrame, NoAnimationCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<PipeBugSegment, EnemyFrameId, NoAnimationCue> Segments { get; } = new(
+        new Dictionary<PipeBugSegment, AnimationBeat<EnemyFrameId, NoAnimationCue>[]>
     {
         [P.ZebRisingLeft] =
         [
-            Show(0, 2),
-            Show(1, 2),
-            Show(2, 2),
-            Show(3, 2),
-            Show(4, 2),
-            Show(3, 2),
-            Show(2, 2),
-            Show(1, 2),
-            GoTo(P.ZebRisingLeft),
+            Show(EnemyFrameId.ZebFacingLeftWingsUp, 2),
+            Show(EnemyFrameId.ZebFacingLeftWingsRaised, 2),
+            Show(EnemyFrameId.ZebFacingLeftWingsLevel, 2),
+            Show(EnemyFrameId.ZebFacingLeftWingsLowered, 2),
+            Show(EnemyFrameId.ZebFacingLeftWingsDown, 2),
+            Show(EnemyFrameId.ZebFacingLeftWingsLowered, 2),
+            Show(EnemyFrameId.ZebFacingLeftWingsLevel, 2),
+            Show(EnemyFrameId.ZebFacingLeftWingsRaised, 2),
         ],
         [P.ZebShootingLeft] =
         [
-            Show(0, 1),
-            Show(1, 1),
-            Show(3, 1),
-            Show(4, 1),
-            Show(3, 1),
-            Show(1, 1),
-            GoTo(P.ZebShootingLeft),
+            Show(EnemyFrameId.ZebFacingLeftWingsUp, 1),
+            Show(EnemyFrameId.ZebFacingLeftWingsRaised, 1),
+            Show(EnemyFrameId.ZebFacingLeftWingsLowered, 1),
+            Show(EnemyFrameId.ZebFacingLeftWingsDown, 1),
+            Show(EnemyFrameId.ZebFacingLeftWingsLowered, 1),
+            Show(EnemyFrameId.ZebFacingLeftWingsRaised, 1),
         ],
         [P.ZebRisingRight] =
         [
-            Show(5, 2),
-            Show(6, 2),
-            Show(7, 2),
-            Show(8, 2),
-            Show(9, 2),
-            Show(8, 2),
-            Show(7, 2),
-            Show(6, 2),
-            GoTo(P.ZebRisingRight),
+            Show(EnemyFrameId.ZebFacingRightWingsUp, 2),
+            Show(EnemyFrameId.ZebFacingRightWingsRaised, 2),
+            Show(EnemyFrameId.ZebFacingRightWingsLevel, 2),
+            Show(EnemyFrameId.ZebFacingRightWingsLowered, 2),
+            Show(EnemyFrameId.ZebFacingRightWingsDown, 2),
+            Show(EnemyFrameId.ZebFacingRightWingsLowered, 2),
+            Show(EnemyFrameId.ZebFacingRightWingsLevel, 2),
+            Show(EnemyFrameId.ZebFacingRightWingsRaised, 2),
         ],
         [P.ZebShootingRight] =
         [
-            Show(5, 1),
-            Show(6, 1),
-            Show(8, 1),
-            Show(9, 1),
-            Show(8, 1),
-            Show(6, 1),
-            GoTo(P.ZebShootingRight),
+            Show(EnemyFrameId.ZebFacingRightWingsUp, 1),
+            Show(EnemyFrameId.ZebFacingRightWingsRaised, 1),
+            Show(EnemyFrameId.ZebFacingRightWingsLowered, 1),
+            Show(EnemyFrameId.ZebFacingRightWingsDown, 1),
+            Show(EnemyFrameId.ZebFacingRightWingsLowered, 1),
+            Show(EnemyFrameId.ZebFacingRightWingsRaised, 1),
         ],
         [P.ZebboRisingLeft] =
         [
-            Show(13, 2),
-            Show(14, 1),
-            Show(15, 2),
-            Show(14, 1),
-            GoTo(P.ZebboRisingLeft),
+            Show(EnemyFrameId.ZebboRisingFacingLeftWingsUp, 2),
+            Show(EnemyFrameId.ZebboRisingFacingLeftWingsLevel, 1),
+            Show(EnemyFrameId.ZebboRisingFacingLeftWingsDown, 2),
+            Show(EnemyFrameId.ZebboRisingFacingLeftWingsLevel, 1),
         ],
         [P.ZebboShootingLeft] =
         [
-            Show(10, 3),
-            Show(11, 3),
-            Show(12, 3),
-            Show(11, 3),
-            GoTo(P.ZebboShootingLeft),
+            Show(EnemyFrameId.ZebboDartingFacingLeftWingsUp, 3),
+            Show(EnemyFrameId.ZebboDartingFacingLeftWingsLevel, 3),
+            Show(EnemyFrameId.ZebboDartingFacingLeftWingsDown, 3),
+            Show(EnemyFrameId.ZebboDartingFacingLeftWingsLevel, 3),
         ],
         [P.ZebboRisingRight] =
         [
-            Show(19, 2),
-            Show(20, 1),
-            Show(21, 2),
-            Show(20, 1),
-            GoTo(P.ZebboRisingRight),
+            Show(EnemyFrameId.ZebboRisingFacingRightWingsUp, 2),
+            Show(EnemyFrameId.ZebboRisingFacingRightWingsLevel, 1),
+            Show(EnemyFrameId.ZebboRisingFacingRightWingsDown, 2),
+            Show(EnemyFrameId.ZebboRisingFacingRightWingsLevel, 1),
         ],
         [P.ZebboShootingRight] =
         [
-            Show(16, 3),
-            Show(17, 3),
-            Show(18, 3),
-            Show(17, 3),
-            GoTo(P.ZebboShootingRight),
+            Show(EnemyFrameId.ZebboDartingFacingRightWingsUp, 3),
+            Show(EnemyFrameId.ZebboDartingFacingRightWingsLevel, 3),
+            Show(EnemyFrameId.ZebboDartingFacingRightWingsDown, 3),
+            Show(EnemyFrameId.ZebboDartingFacingRightWingsLevel, 3),
         ],
         [P.GametRisingLeft] =
         [
-            Show(22, 2),
-            Show(23, 2),
-            Show(24, 2),
-            Show(25, 2),
-            Show(26, 2),
-            Show(25, 2),
-            Show(24, 2),
-            Show(23, 2),
-            GoTo(P.GametRisingLeft),
+            Show(EnemyFrameId.GametFacingLeftWingsUp, 2),
+            Show(EnemyFrameId.GametFacingLeftWingsRaised, 2),
+            Show(EnemyFrameId.GametFacingLeftWingsLevel, 2),
+            Show(EnemyFrameId.GametFacingLeftWingsLowered, 2),
+            Show(EnemyFrameId.GametFacingLeftWingsDown, 2),
+            Show(EnemyFrameId.GametFacingLeftWingsLowered, 2),
+            Show(EnemyFrameId.GametFacingLeftWingsLevel, 2),
+            Show(EnemyFrameId.GametFacingLeftWingsRaised, 2),
         ],
         [P.GametFlyingLeft] =
         [
-            Show(22, 1),
-            Show(23, 1),
-            Show(25, 1),
-            Show(26, 1),
-            Show(25, 1),
-            Show(23, 1),
-            GoTo(P.GametFlyingLeft),
+            Show(EnemyFrameId.GametFacingLeftWingsUp, 1),
+            Show(EnemyFrameId.GametFacingLeftWingsRaised, 1),
+            Show(EnemyFrameId.GametFacingLeftWingsLowered, 1),
+            Show(EnemyFrameId.GametFacingLeftWingsDown, 1),
+            Show(EnemyFrameId.GametFacingLeftWingsLowered, 1),
+            Show(EnemyFrameId.GametFacingLeftWingsRaised, 1),
         ],
         [P.GametRisingRight] =
         [
-            Show(27, 2),
-            Show(28, 2),
-            Show(29, 2),
-            Show(30, 2),
-            Show(31, 2),
-            Show(30, 2),
-            Show(29, 2),
-            Show(28, 2),
-            GoTo(P.GametRisingRight),
+            Show(EnemyFrameId.GametFacingRightWingsUp, 2),
+            Show(EnemyFrameId.GametFacingRightWingsRaised, 2),
+            Show(EnemyFrameId.GametFacingRightWingsLevel, 2),
+            Show(EnemyFrameId.GametFacingRightWingsLowered, 2),
+            Show(EnemyFrameId.GametFacingRightWingsDown, 2),
+            Show(EnemyFrameId.GametFacingRightWingsLowered, 2),
+            Show(EnemyFrameId.GametFacingRightWingsLevel, 2),
+            Show(EnemyFrameId.GametFacingRightWingsRaised, 2),
         ],
         [P.GametFlyingRight] =
         [
-            Show(27, 1),
-            Show(28, 1),
-            Show(30, 1),
-            Show(31, 1),
-            Show(30, 1),
-            Show(28, 1),
-            GoTo(P.GametFlyingRight),
+            Show(EnemyFrameId.GametFacingRightWingsUp, 1),
+            Show(EnemyFrameId.GametFacingRightWingsRaised, 1),
+            Show(EnemyFrameId.GametFacingRightWingsLowered, 1),
+            Show(EnemyFrameId.GametFacingRightWingsDown, 1),
+            Show(EnemyFrameId.GametFacingRightWingsLowered, 1),
+            Show(EnemyFrameId.GametFacingRightWingsRaised, 1),
         ],
         [P.GeegaFlyingLeft] =
         [
-            Show(32, 4),
-            Show(33, 4),
-            Show(34, 4),
-            Show(33, 4),
-            GoTo(P.GeegaFlyingLeft),
+            Show(EnemyFrameId.GeegaLevelFacingLeftWingsUp, 4),
+            Show(EnemyFrameId.GeegaLevelFacingLeftWingsLevel, 4),
+            Show(EnemyFrameId.GeegaLevelFacingLeftWingsDown, 4),
+            Show(EnemyFrameId.GeegaLevelFacingLeftWingsLevel, 4),
         ],
         [P.GeegaArcingLeft] =
         [
-            Show(35, 1),
-            Show(36, 1),
-            Show(37, 1),
-            Show(36, 1),
-            GoTo(P.GeegaArcingLeft),
+            Show(EnemyFrameId.GeegaTiltedFacingLeftWingsUp, 1),
+            Show(EnemyFrameId.GeegaTiltedFacingLeftWingsLevel, 1),
+            Show(EnemyFrameId.GeegaTiltedFacingLeftWingsDown, 1),
+            Show(EnemyFrameId.GeegaTiltedFacingLeftWingsLevel, 1),
         ],
         [P.GeegaFlyingRight] =
         [
-            Show(38, 4),
-            Show(39, 4),
-            Show(40, 4),
-            Show(39, 4),
-            GoTo(P.GeegaFlyingRight),
+            Show(EnemyFrameId.GeegaLevelFacingRightWingsUp, 4),
+            Show(EnemyFrameId.GeegaLevelFacingRightWingsLevel, 4),
+            Show(EnemyFrameId.GeegaLevelFacingRightWingsDown, 4),
+            Show(EnemyFrameId.GeegaLevelFacingRightWingsLevel, 4),
         ],
         [P.GeegaArcingRight] =
         [
-            Show(41, 1),
-            Show(42, 1),
-            Show(43, 1),
-            Show(42, 1),
-            GoTo(P.GeegaArcingRight),
+            Show(EnemyFrameId.GeegaTiltedFacingRightWingsUp, 1),
+            Show(EnemyFrameId.GeegaTiltedFacingRightWingsLevel, 1),
+            Show(EnemyFrameId.GeegaTiltedFacingRightWingsDown, 1),
+            Show(EnemyFrameId.GeegaTiltedFacingRightWingsLevel, 1),
         ],
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<PipeBugProgram, PipeBugFrame, NoAnimationCue> Show(int pose, int duration) => AnimationProgramStep<PipeBugProgram, PipeBugFrame, NoAnimationCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    private static Dictionary<PipeBugSegment, Animation<PipeBugSegment>> StartingAt { get; } = Segments.EachLooping(
+        P.ZebRisingLeft, P.ZebShootingLeft, P.ZebRisingRight, P.ZebShootingRight, P.ZebboRisingLeft,
+        P.ZebboShootingLeft, P.ZebboRisingRight, P.ZebboShootingRight, P.GametRisingLeft, P.GametFlyingLeft,
+        P.GametRisingRight, P.GametFlyingRight, P.GeegaFlyingLeft, P.GeegaArcingLeft, P.GeegaFlyingRight,
+        P.GeegaArcingRight);
 
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<PipeBugProgram, PipeBugFrame, NoAnimationCue> GoTo(PipeBugProgram program) => AnimationProgramStep<PipeBugProgram, PipeBugFrame, NoAnimationCue>.GoTo(program);
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<PipeBugSegment> StartingWith(PipeBugSegment segment) => StartingAt[segment];
 
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, NoAnimationCue>.Frame(frame, duration);
 }

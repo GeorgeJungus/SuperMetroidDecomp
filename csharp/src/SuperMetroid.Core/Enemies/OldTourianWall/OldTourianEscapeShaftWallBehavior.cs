@@ -1,77 +1,76 @@
-﻿using SuperMetroid.Core.Enemies.Projectiles;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Enemies.Projectiles;
+using SuperMetroid.Core.Rooms.RoomObjects;
 
 namespace SuperMetroid.Core.Enemies.OldTourianWall;
 
-/// <summary>The old Tourian escape-shaft wall species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>The old Tourian escape shaft's fake wall: the explosion that goes off as it breaks.</summary>
+[RoomLifetime]
 internal sealed class OldTourianEscapeShaftWallBehavior
 {
-    /// <summary>Loaded-room dependency required before the wall controller can spawn its explosion.</summary>
-    private readonly EnemyRoomBinding _room;
-    /// <summary>Native-equivalent eighteen-slot enemy projectile allocator for the wall explosion.</summary>
+    /// <summary>The room's enemy projectiles, which the wall's explosion spawns.</summary>
     private readonly EnemyProjectileEngine _projectiles;
 
-    /// <summary>Enemy sound queue used by the wall explosion's bank-$86 instruction.</summary>
+    /// <summary>Enemy sound queue used by the wall explosion's cue.</summary>
     private readonly EnemyAudioQueue _audio;
 
-    /// <summary>Binds room, projectile, and audio owners needed by the old Tourian fake-wall controller.</summary>
-    internal OldTourianEscapeShaftWallBehavior(EnemyRoomBinding room, EnemyProjectileEngine projectiles, EnemyAudioQueue audio)
+    /// <summary>Binds room, projectile, and audio owners needed by the old Tourian fake wall.</summary>
+    internal OldTourianEscapeShaftWallBehavior(EnemyProjectileEngine projectiles, EnemyAudioQueue audio)
     {
         _audio = audio;
-        _room = room;
         _projectiles = projectiles;
     }
 
     /// <summary>
-    /// Spawns enemy projectile $86:B4B1 for PLM pre-instruction $84:B927. Its initializer
-    /// ($86:B49D) ignores the spawn parameter and places the explosion on the middle of the
-    /// breaking wall, saving that point in Var0/Var1.
+    /// Spawns the fake wall's explosion, on the middle of the breaking wall.
     /// </summary>
     public void SpawnOldTourianEscapeShaftWallExplosion()
     {
-        _room.EnsureLoaded();
-        RoomEnemyProjectileSlot? projectile = _projectiles.AllocateEnemyProjectile();
+        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.OldTourianEscapeShaftFakeWallExplosion, WallExplosion, graphics: SpriteGraphics.SharedStandard);
         if (projectile is null)
-            return; // Native SpawnEproj returns carry set when all eighteen slots are live.
+            return; // Spawning fails when the room has no place left for an enemy projectile.
 
-        // SpawnEnemyProjectileY_ParameterA_RoomGraphics uses graphics index zero.
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
-            projectile,
-            RoomEnemyProjectileKind.OldTourianEscapeShaftFakeWallExplosion,
-            graphicsIndex: 0);
-        projectile.StartAnimation(new OldTourianWallExplosionAnimation(OldTourianWallExplosionProgram.Start));
-        projectile.Position = projectile.Position.WithWholeX(OldTourianEscapeShaftWallExplosionInstructionProgramDefinitions.XPosition);
-        projectile.Variable0 = OldTourianEscapeShaftWallExplosionInstructionProgramDefinitions.XPosition;
-        projectile.Position = projectile.Position.WithWholeY(OldTourianEscapeShaftWallExplosionInstructionProgramDefinitions.YPosition);
-        projectile.Variable1 = OldTourianEscapeShaftWallExplosionInstructionProgramDefinitions.YPosition;
+        // The wall's projectile draws from the room's own graphics.
+        projectile.StartAnimation(new OldTourianWallExplosionAnimation(WallExplosion, OldTourianWallExplosionSegment.Start));
+        projectile.Position = projectile.Position.WithWholeX(OldTourianEscapeShaftWallExplosionAnimationDefinitions.XPosition);
+        projectile.Position = projectile.Position.WithWholeY(OldTourianEscapeShaftWallExplosionAnimationDefinitions.YPosition);
     }
 
+    /// <summary>The fake wall's explosion (#1760): it holds still while its spawner's animation plays.</summary>
+    private WallExplosionBehavior WallExplosion => field ??= new WallExplosionBehavior(_projectiles, _audio);
 
-    /// <summary>Registers the handler that carries out the wall explosion program's commands.</summary>
-    internal void RegisterWallExplosionCues(EnemyProjectileHandlerTable table) =>
-        table.RegisterCue<OldTourianWallExplosionCue>((context, cue) => ApplyWallExplosionCue(context.Projectile, cue));
-
-    /// <summary>Carries out one command of the wall explosion's program.</summary>
-    private void ApplyWallExplosionCue(RoomEnemyProjectileSlot projectile, OldTourianWallExplosionCue cue)
+    /// <summary>
+    /// The fake wall's explosion, which carries out its animation's cues: it scatters through the projectile engine and
+    /// makes its sound through the enemy sound queue.
+    /// </summary>
+    /// <param name="projectiles">The enemy projectiles, which scatter the explosion.</param>
+    /// <param name="audio">The enemy sound queue the explosion's sound joins.</param>
+    internal sealed class WallExplosionBehavior(EnemyProjectileEngine projectiles, EnemyAudioQueue audio)
+        : EnemyProjectileBehavior, IEnemyProjectileCues<OldTourianWallExplosionCue>
     {
-        switch (cue)
+        /// <summary>Carries out one cue of the wall explosion's animation.</summary>
+        public void RunCue(EnemyProjectileCueContext context, OldTourianWallExplosionCue cue)
         {
-            case OldTourianWallExplosionCue.ClearPreInstruction:
-                projectile.PreInstruction = EnemyProjectilePreInstruction.RTS_868170;
-                break;
-            case OldTourianWallExplosionCue.Scatter:
-                _projectiles.Scatter(projectile, OldTourianEscapeShaftWallExplosionInstructionProgramDefinitions.Scatter);
-                break;
-            case OldTourianWallExplosionCue.ExplosionSound:
-                _audio.QueueEnemySound(
-                    OldTourianEscapeShaftWallExplosionInstructionProgramDefinitions.ExplosionSound,
-                    OldTourianEscapeShaftWallExplosionInstructionProgramDefinitions.ExplosionSoundMaximum);
-                break;
-            case OldTourianWallExplosionCue.Delete:
-                projectile.Clear();
-                break;
-            default:
-                throw new InvalidOperationException($"Undefined {nameof(OldTourianWallExplosionCue)} {cue}.");
+            EnemyProjectile projectile = context.Projectile;
+            switch (cue)
+            {
+                case OldTourianWallExplosionCue.StopMoving:
+                    projectile.HoldStill();
+                    break;
+                case OldTourianWallExplosionCue.Scatter:
+                    projectiles.Scatter(projectile, OldTourianEscapeShaftWallExplosionAnimationDefinitions.Scatter);
+                    break;
+                case OldTourianWallExplosionCue.ExplosionSound:
+                    audio.QueueEnemySound(
+                        OldTourianEscapeShaftWallExplosionAnimationDefinitions.ExplosionSound,
+                        OldTourianEscapeShaftWallExplosionAnimationDefinitions.ExplosionSoundPriority);
+                    break;
+                case OldTourianWallExplosionCue.Delete:
+                    projectile.Delete();
+                    break;
+                default:
+                    throw new InvalidOperationException($"Undefined {nameof(OldTourianWallExplosionCue)} {cue}.");
+            }
         }
     }
 }

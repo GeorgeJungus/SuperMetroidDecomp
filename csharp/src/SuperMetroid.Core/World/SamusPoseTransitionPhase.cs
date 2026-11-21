@@ -9,1127 +9,446 @@ using SuperMetroid.Core.Samus;
 namespace SuperMetroid.Core.World;
 
 /// <summary>
-/// UpdateSamusPose after normal beta's animation: animation command three, the interruptions, the collision
-/// transitions, the input transition alpha selected or its lookup-failure command, and the pose-history commit
-/// ($91:EB88).
+/// The pose update after the normal movement phase's animation: the pose the animation's pose-transition cue left pending, the
+/// interruptions, the collision transitions, the input transition the input phase selected or the momentum response
+/// chosen when her input chooses no new pose, and the pose-history commit.
 /// </summary>
 internal sealed class SamusPoseTransitionPhase
 {
 
-    /// <summary>Supplies held and newly pressed controller bits to Samus phase handlers.</summary>
-    private readonly ControllerInputState _controller1;
+    /// <summary>Supplies the held and newly pressed controller buttons to Samus's frame phases.</summary>
+    private readonly GameplayActionInput _playerActions;
     /// <summary>Gates movement and animation branches during gameplay time freeze.</summary>
     private readonly GameplayTimeFreeze _freeze;
-    /// <summary>Provides accepted-NMI cadence for movement and animation behavior.</summary>
+    /// <summary>Provides frame-counter cadence for movement and animation behavior.</summary>
     private readonly FrameClock _clock;
     /// <summary>Supplies player options such as configured movement controls.</summary>
     private readonly GameplayOptions _options;
-    /// <summary>Owns the live Samus state and phase-specific handler selection.</summary>
+    /// <summary>Owns the live Samus state and the selection of her input and movement modes.</summary>
     private readonly SamusFrameState _player;
-    /// <summary>Provides active level data, camera, and room state for movement scans.</summary>
-    private readonly ActiveRoomState _room;
+    /// <summary>The steps the pose setups and the responses to no new pose run.</summary>
+    private readonly SamusPoseSetupSteps _setups;
 
     /// <summary>Creates the phase over the frame phases' collaborators.</summary>
     internal SamusPoseTransitionPhase(SamusPoseTransitionPhaseDependencies dependencies)
     {
-
-        _controller1 = dependencies.Controller1;
+        _playerActions = dependencies.PlayerActions;
         _freeze = dependencies.Freeze;
         _clock = dependencies.Clock;
         _options = dependencies.Options;
         _player = dependencies.Player;
-        _room = dependencies.Room;
+        _setups = new SamusPoseSetupSteps(_playerActions, _clock, () => _options.MoonwalkEnabled);
     }
 
-    /// <summary>Applies post-movement pose and animation transitions after the frame's selected Samus handler.</summary>
-    internal void Apply(SamusHandlerFrame frame, SamusState samus, ISamusRoomPlms plms)
+    /// <summary>Applies post-movement pose and animation transitions after the frame's selected movement mode.</summary>
+    internal void Apply(SamusControlFrame frame, SamusState samus, SamusTerrain terrain)
     {
         if (!_player.GroundedSamusMovementEnabled ||
-            frame.Mode.Beta is SamusBetaHandler.Fatal or SamusBetaHandler.SuitPickup or SamusBetaHandler.ScriptLocked)
+            !frame.Mode.Movement.AdmitsPoseUpdate)
             return;
 
-        // Hit interruption observes the old movement type before UpdateSamusPose.
-        // Its carry-clear bomb rejection still occurs when an animation transition
-        // wins pose selection; otherwise a stale request survives unmorph/morph.
-        if (samus.KnockbackTimer.IsZero && samus.KnockbackDirection == SuperMetroid.Core.Samus.Movement.SamusKnockbackDirection.None)
+        // The hit interruption sees the old movement type before the pose update, and its bomb rejection comes before
+        // every pose transition, an animation's included.
+        if (samus.HasNoKnockback)
             SamusPoseMetadata.RejectUnsupportedPublishedBombJump(samus, _freeze.TimeIsFrozen);
 
-        // Command $F8's command-three “super-special” transition wins at this seam.
-        // F8 publishes a turn-completion pose only if alpha did not select one
-        // of its four jump exceptions. When published, it still wins here.
-        // `$90:DDE9` samples hurt expiry before bank $91 applies a queued
-        // animation command. Preserve that decision even if Shinespark setup
-        // clears the live knockback direction while installing `$C7/$C8`.
+        // The pose the animation's pose-transition cue left pending outranks every other transition at this seam.
+        // The turn's cue leaves a turn-completion pose only if the input phase did not select one
+        // of its four jump exceptions. When left pending, it still wins here.
+        // The hurt-expiry check reads hurt expiry before the pose update takes the animation's pending pose. That
+        // decision stands even if the Shinespark's setup clears the live knockback direction while it sets up the
+        // shinespark windup poses.
         bool hitInterruptionExpiryPending =
             SamusKnockbackMovement.IsExpiredHitInterruptionPending(samus);
-        bool animationTransitionApplied =
-            SamusPoseTransitions.ApplyPendingVerifiedAnimationTransition(samus);
+        bool transitionApplied =
+            SamusPoseTransitions.ApplyPendingAnimationTransition(samus);
 
-        animationTransitionApplied = ApplyInterruptionTransitions(frame, samus, animationTransitionApplied,
-            hitInterruptionExpiryPending, plms);
-        animationTransitionApplied = ApplyCollisionTransitions(frame, samus, animationTransitionApplied, plms);
+        transitionApplied = ApplyInterruptionTransitions(frame, samus, transitionApplied,
+            hitInterruptionExpiryPending, terrain);
+        transitionApplied = ApplyCollisionTransitions(frame, samus, transitionApplied, terrain);
 
-        if (!animationTransitionApplied && _player.ProspectiveSamusPose is { } inputTransition)
-            ApplyInputTransition(frame, samus, inputTransition, plms);
-        else if (!animationTransitionApplied)
-            ApplyLookupFailureCommand(frame, samus);
+        if (!transitionApplied && _player.ProspectiveSamusPose is { } inputTransition)
+            ApplyInputTransition(frame, samus, inputTransition, terrain);
+        else if (!transitionApplied)
+            ApplyNoTransitionResponse(frame, samus);
 
-        // Crouching selects command two only on lookup failure. A matched
+        // Crouching stops Samus's momentum only when her input chooses no new pose. A matched
         // angle-held pose must retain boost even though movement zeroed X speed.
-        if (!animationTransitionApplied && frame.UsePoseDefinitionFallback &&
+        if (!transitionApplied && frame.InputChoseNoPose &&
             _player.ProspectiveSamusPose is null &&
             frame.MovementTypeAtFrameStart == SamusMovementType.Crouching &&
             SamusPoseMetadata.ReadMovementType(samus) == SamusMovementType.Crouching)
-            samus.HorizontalSpeed.ApplyStoppedInputFallback(SamusPoseMetadata.ReadFacingDirection(samus));
+            samus.HorizontalSpeed.StopForNoTransition(SamusPoseMetadata.ReadFacingDirection(samus));
 
-        // Windup still runs the ordinary type-$1B input lookup. Its unmatched
-        // chord selects command two at $91:8304, just like crouching. Skipping
-        // this loses the one-frame momentum cancellation before a delayed
-        // midair launch. A selected launch or timeout must win instead.
-        if (!animationTransitionApplied && frame.UsePoseDefinitionFallback &&
+        // The windup still looks its input up as any special movement does: input none of its transitions matches stops
+        // Samus's momentum on this update, as crouching does, unless a launch or the timeout comes first.
+        if (!transitionApplied && frame.InputChoseNoPose &&
             _player.ProspectiveSamusPose is null &&
-            frame.PoseAtFrameStart is SamusPoseId.ShinesparkWindupRightPose or SamusPoseId.ShinesparkWindupLeftPose &&
+            SamusPoseTraits.IsIn(frame.PoseAtFrameStart, SamusPoseFamily.ShinesparkWindup) &&
             samus.Shinespark.Phase == ShinesparkPhase.Windup)
-            samus.HorizontalSpeed.ApplyStoppedInputFallback(SamusPoseMetadata.ReadFacingDirection(samus));
+            samus.HorizontalSpeed.StopForNoTransition(SamusPoseMetadata.ReadFacingDirection(samus));
 
-        // Falling's lookup-failure command still runs when its definition
+        // Falling's no-transition momentum response still runs when its definition
         // retains the current pose. It follows pose initialization, and must
         // not run when a higher-priority collision or interruption won.
-        if (!animationTransitionApplied && frame.UsePoseDefinitionFallback &&
+        if (!transitionApplied && frame.InputChoseNoPose &&
             _player.ProspectiveSamusPose is null &&
             frame.MovementTypeAtFrameStart == SamusMovementType.Falling &&
             SamusPoseMetadata.ReadMovementType(samus) == SamusMovementType.Falling)
-            SamusAerialPoseTransitions.ApplyFallingInputFallback(samus);
+            SamusAerialPoseTransitions.StopRunWhenFallingWithoutTransition(samus);
 
-        // F433's normal-jump initializer publishes the fresh Shoot direction
+        // The normal-jump setup publishes the fresh Shoot direction
         // for every accepted route, including aim changes within a jump. The
-        // earlier projectile epilogue cleared the previous update's handoff.
+        // projectile step earlier in this update cleared the previous update's handoff.
         if (samus.Pose != samus.PoseHistory.PreviousPose)
-            SamusAerialPoseTransitions.PublishNormalJumpPoseShotDirection(samus, _controller1.NewlyPressed);
+            SamusAerialPoseTransitions.ArmNormalJumpTransitionShot(samus, _playerActions.NewlyPressed);
 
-        // $91:EB88 shifts history after consuming any transition slot,
-        // including a self-transition. A frame with no selected transition
-        // does not shift it. Keep this after final collision/pose selection.
-        // The translated grapple launch applies its $9B:C9CE transitional
-        // slot early and clears ordinary alpha input. It still reaches this
-        // same native history epilogue, once, after the forced launch pose.
-        // X-ray setup applies interrupted-slot command five early and clears
-        // ordinary alpha targets. Preserve its final history commit here.
-        if (animationTransitionApplied || frame.XrayActivatedThisFrame || _player.LastGrappleMovement is { WallJumpStarted: true } ||
+        // The pose history moves on after any chosen pose transition takes effect,
+        // including a transition to the same pose. An update that chose no transition
+        // does not move it. It moves on after the update's final collision and pose choice.
+        // The grapple launch applies its transition pose early and clears the ordinary
+        // input phase's input. It still reaches this same history step, once, after the
+        // forced launch pose.
+        // X-ray's activation installs its pose and movement early and clears
+        // the ordinary input phase's targets. Its final history commit happens here.
+        if (transitionApplied || frame.XrayActivatedThisFrame || frame.GrappleMovement is { WallJumpStarted: true } ||
             _player.ProspectiveSamusPose is not null ||
             _player.ProspectiveSamusFallbackPose is not null)
             samus.CommitPoseHistory();
     }
 
     /// <summary>
-    /// Applies the queued transitional poses and interruptions that outrank alpha's input in priority order: grapple's
+    /// Applies the queued transitional poses and interruptions that outrank the input phase's input in priority order: grapple's
     /// drop and release poses, the finished Shinespark crash, hurt expiry and a pending hit, a published bomb jump, the
     /// windup's launch pose, X-ray's activation and grapple's connection. Returns whether a transition has been applied.
     /// </summary>
-    [IndependentFlag("An earlier transition this frame and a pending hit expiry are independent pose-handler states.")]
-    private bool ApplyInterruptionTransitions(SamusHandlerFrame frame, SamusState samus, bool alreadyApplied,
-        bool hitInterruptionExpiryPending, ISamusRoomPlms plms)
+    [IndependentFlag("An earlier transition this frame and a pending hit expiry are independent pose-update states.")]
+    private bool ApplyInterruptionTransitions(SamusControlFrame frame, SamusState samus, bool alreadyApplied,
+        bool hitInterruptionExpiryPending, SamusTerrain terrain)
     {
-        bool animationTransitionApplied = alreadyApplied;
-        // C8C5 queues a transitional pose rather than replacing beta movement.
+        bool transitionApplied = alreadyApplied;
+        // The animation's transition queues a transitional pose rather than replacing movement.
         // Commit after animation, suppressing the lower-priority input/grounding
-        // pose. Its speed clears already happened before movement in bank $9B.
-        if (!animationTransitionApplied && _player.LastGrappleMovement is { PendingDropPose: SamusPoseId dropPose })
+        // pose. Its speed clears already happened before movement.
+        if (!transitionApplied && frame.GrappleMovement is { PendingDropPose: SamusPoseId dropPose })
         {
-            SamusAerialPoseTransitions.ApplyGrappleDropTransition(samus, 
-                _room.LevelData ?? throw new InvalidOperationException("Grapple drop requires room geometry."),
-                dropPose, _clock.Counter, plms, speed: GrappleDropSpeed.Kept);
-            _player.ProspectiveSamusPose = null;
-            _player.ProspectiveSamusFallbackPose = null;
-            _player.ProspectiveSamusWallCollisionPose = null;
-            animationTransitionApplied = true;
+            SamusAerialPoseTransitions.ApplyGrappleDropTransition(samus,
+                terrain.Level,
+                dropPose, _clock.Counter, terrain.RoomObjects);
+            transitionApplied = TakeInterruption();
         }
 
-        // $9B:CB8B queues its release pose the same way, so the hit interruption
+        // The grapple release queues its release pose the same way, so the hit interruption
         // earlier this frame still saw the grappling movement type.
-        if (!animationTransitionApplied && _player.LastGrappleMovement is { PendingReleasePose: SamusPoseId releasePose })
+        if (!transitionApplied && frame.GrappleMovement is { PendingReleasePose: SamusPoseId releasePose })
         {
             SamusGrappleMovement.ApplyReleasePose(samus, releasePose);
-            _player.ProspectiveSamusPose = null;
-            _player.ProspectiveSamusFallbackPose = null;
-            _player.ProspectiveSamusWallCollisionPose = null;
-            animationTransitionApplied = true;
+            transitionApplied = TakeInterruption();
         }
 
         // Crash movement queues a transitional pose; it must not replace the
-        // body seen by AnimateSamus earlier in this frame. Command-three
-        // animation transitions retain their higher cartridge priority.
-        if (!animationTransitionApplied && _player.LastShinesparkMovement is { CrashSequenceFinished: true })
+        // body Samus's animation saw earlier in this frame. The animation's
+        // pending transition pose retains its higher priority.
+        if (!transitionApplied && frame.ShinesparkMovement is { CrashSequenceFinished: true })
         {
             SamusShinesparkState.ApplyCrashFinishPose(samus);
-            _player.ProspectiveSamusPose = null;
-            _player.ProspectiveSamusFallbackPose = null;
-            _player.ProspectiveSamusWallCollisionPose = null;
-            animationTransitionApplied = true;
+            transitionApplied = TakeInterruption();
         }
 
         // Expiry still permits this frame's movement and animation. Its
-        // transitional slot wins over the ordinary input selected in alpha,
+        // transition pose wins over the ordinary input chosen in the input phase,
         // even when a damage boost has already restored normal movement.
-        // With an animation command three already pending, native changes it
-        // to command eight: keep the animation pose and ALSO clear hurt state.
+        // With the animation's transition pose already installed, finishing
+        // the hit keeps that pose and ALSO clears the hurt state.
         if (hitInterruptionExpiryPending)
         {
             SamusKnockbackMovement.FinishExpiredHitInterruption(samus);
-            _player.ProspectiveSamusPose = null;
-            _player.ProspectiveSamusFallbackPose = null;
-            _player.ProspectiveSamusWallCollisionPose = null;
-            animationTransitionApplied = true;
+            transitionApplied = TakeInterruption();
         }
 
-        // `$90:DDE9` runs after AnimateSamus and before UpdateSamusPose. Terrain
-        // spike reactions only publish `$18A8/$18AA/$0A54`; this common interruption
-        // converts that request into the same hurt pose and special movement handler
-        // used by every cartridge damage producer. Animation command three retains
-        // its higher UpdateSamusPose priority and therefore suppresses this branch.
-        if (!animationTransitionApplied &&
+        // The pose interruption runs after Samus's animation and before the pose update. Terrain
+        // spike reactions only publish their damage request; this common interruption
+        // converts that request into the same hurt pose and knockback movement owner
+        // used by every damage producer. The animation's pending transition pose retains
+        // its higher pose-update priority and therefore suppresses this interruption.
+        if (!transitionApplied &&
             SamusKnockbackMovement.TryStartPendingHitInterruption(
-
                 samus,
-                _controller1.Current,
+                _playerActions.Current,
                 _freeze.TimeIsFrozen,
-                _room.LevelData,
-                _clock.Counter,
-                plms))
+                new KnockbackPoseCollision(terrain, _clock.Counter)))
         {
-            _player.ProspectiveSamusPose = null;
-            _player.ProspectiveSamusFallbackPose = null;
-            _player.ProspectiveSamusWallCollisionPose = null;
-            animationTransitionApplied = true;
+            transitionApplied = TakeInterruption();
         }
 
-        // Bomb overlap is published between alpha and beta, but the native
-        // interruption dispatcher considers it only AFTER movement/animation.
-        // Active hurt words retain the request without arming or rejecting it;
-        // expiry owns this frame even after clearing those words. This permits
+        // Bomb overlap is published between the input and movement phases, but the game's
+        // interruption step considers it only AFTER movement/animation.
+        // Active hurt values retain the request without arming or rejecting it;
+        // expiry owns this frame even after clearing those values. This permits
         // a later bomb launch to retain the damaged pose, with input locked by
-        // special command three rather than an early speculative pose change.
-        if (!animationTransitionApplied && samus.KnockbackTimer.IsZero &&
-            samus.KnockbackDirection == SuperMetroid.Core.Samus.Movement.SamusKnockbackDirection.None &&
-            SamusPoseMetadata.TrySetupPublishedBombJump(samus, 
-
-                _room.LevelData ?? throw new InvalidOperationException(
-                    "A published bomb-jump direction requires active room level data."),
+        // the armed bomb jump rather than an early speculative pose change.
+        if (!transitionApplied && samus.HasNoKnockback &&
+            SamusPoseMetadata.TrySetupPublishedBombJump(samus,
+                terrain.Level,
                 _freeze.TimeIsFrozen,
                 _clock.Counter,
-                _controller1.NewlyPressed,
-                plms))
+                _playerActions.NewlyPressed,
+                terrain.RoomObjects))
         {
-            _player.ProspectiveSamusPose = null;
-            _player.ProspectiveSamusFallbackPose = null;
-            _player.ProspectiveSamusWallCollisionPose = null;
-            animationTransitionApplied = true;
+            transitionApplied = TakeInterruption();
         }
 
-        // Windup expiry installs vertical movement immediately, but publishes
-        // an interrupted pose for this later phase. AnimateSamus must still see
-        // the windup body; otherwise the launch animation loses its first tick.
-        if (!animationTransitionApplied &&
-            _player.LastShinesparkMovement is { PendingLaunchPose: SamusPoseId launchPose })
+        // The windup's end starts her vertical movement at once; Samus's animation sees the windup body on this update,
+        // and the launch pose is installed afterwards.
+        if (!transitionApplied &&
+            frame.ShinesparkMovement is { PendingLaunchPose: SamusPoseId launchPose })
         {
             SamusShinesparkState.ApplyDirectionalLaunchPose(samus, launchPose);
-            _player.ProspectiveSamusPose = null;
-            _player.ProspectiveSamusFallbackPose = null;
-            _player.ProspectiveSamusWallCollisionPose = null;
-            animationTransitionApplied = true;
+            transitionApplied = TakeInterruption();
         }
 
-        if (samus.Xray.CommitPendingActivation(samus, animationTransitionApplied))
+        if (frame.XrayActivation is { Pose: { } xrayPose } && samus.Xray.CommitActivation(samus, xrayPose, transitionApplied))
         {
-            _player.ProspectiveSamusPose = null;
-            _player.ProspectiveSamusFallbackPose = null;
-            _player.ProspectiveSamusWallCollisionPose = null;
-            animationTransitionApplied = true;
+            transitionApplied = TakeInterruption();
         }
 
-        // Grapple connection publishes a bank-$91 special prospective command.
-        // Super-special animation/hurt owners above can suppress it without
-        // undoing the already-installed bank-$9B beam function. This is the
-        // cartridge ordering used by bounded Grapple momentum-retention setups.
-        if (!animationTransitionApplied &&
-            _player.LastGrappleMovement is { PendingConnection: { } pendingConnection })
+        // Grapple connection publishes a pending connection pose.
+        // The animation and hurt transitions above can suppress it without
+        // undoing the beam phase already entered.
+        if (!transitionApplied &&
+            frame.GrappleMovement is { PendingConnection: { } pendingConnection })
         {
             Position16<RoomPixels> grapplePrevious =
                 SamusGrappleMovement.ApplyPendingConnectionPose(
                     samus,
                     pendingConnection);
             frame.SnapCameraPoint(grapplePrevious);
-            _player.ProspectiveSamusPose = null;
-            _player.ProspectiveSamusFallbackPose = null;
-            _player.ProspectiveSamusWallCollisionPose = null;
-            animationTransitionApplied = true;
+            transitionApplied = TakeInterruption();
         }
 
-        return animationTransitionApplied;
+        return transitionApplied;
     }
 
     /// <summary>
-    /// Applies the collision results that replace alpha's input target: ceilings, the bomb arc's fall, running into a
+    /// Takes an interruption's transition (#2557): the input phase's prospective poses and the wall-collision pose are
+    /// dropped, as every interruption that wins drops them, and the transition counts as applied.
+    /// </summary>
+    private bool TakeInterruption()
+    {
+        _player.ClearProspectivePoses();
+        _player.ProspectiveSamusWallCollisionPose = null;
+        return true;
+    }
+
+    /// <summary>
+    /// Applies the collision results that replace the input phase's input target: ceilings, the bomb arc's fall, running into a
     /// wall, Morph Ball, wall-jump and Spring Ball landings, ordinary landings and walking off a floor. Returns whether
     /// a transition has been applied.
     /// </summary>
-    private bool ApplyCollisionTransitions(SamusHandlerFrame frame, SamusState samus, bool alreadyApplied, ISamusRoomPlms plms)
+    private bool ApplyCollisionTransitions(SamusControlFrame frame, SamusState samus, bool alreadyApplied, SamusTerrain terrain)
     {
-        bool animationTransitionApplied = alreadyApplied;
-        // $91:E8E5 replaces the ordinary input target with the current pose
-        // on ceiling collision. Apply the ball's deferred EFDF vertical
+        bool transitionApplied = alreadyApplied;
+        // The ceiling collision replaces the ordinary input target with the current pose
+        // on ceiling collision. Apply the ball's deferred vertical
         // stop and consume this same-pose transition so history still shifts
-        // and an alpha aim/turn selection cannot override it. Higher-priority
-        // animation and hurt interruptions above retain their native priority.
+        // and an input-phase aim/turn selection cannot override it. Higher-priority
+        // animation and hurt interruptions above retain their priority.
         // Ball movement can resume before the bomb arc reaches a ceiling;
         // its collision must also outrank the stop-rolling input fallback.
-        if (!animationTransitionApplied &&
-            (_player.LastAerialSamusMovement is { HitCeiling: true } ||
-             _player.LastMorphBallMovement is { HitCeiling: true } ||
-             _player.LastBombJumpMovement is { Vertical.Collided: true }))
+        if (!transitionApplied &&
+            (frame.AerialMovement is { HitCeiling: true } ||
+             frame.MorphBallMovement is { HitCeiling: true } ||
+             frame.BombJumpMovement is { Vertical.Collided: true }))
         {
-            if (_player.LastMorphBallMovement is { HitCeiling: true })
+            if (frame.MorphBallMovement is { HitCeiling: true })
                 SamusPosturePoseTransitions.ApplySolidCeilingCollision(samus);
-            _player.ProspectiveSamusPose = null;
-            _player.ProspectiveSamusFallbackPose = null;
-            animationTransitionApplied = true;
+            _player.ClearProspectivePoses();
+            transitionApplied = true;
         }
 
-        // $91:E8F2 overrides the input target when the bomb arc moved down through
+        // The bomb-arc check overrides the input target when the bomb arc moved down through
         // its apex with no floor below; the airborne pose is installed this frame.
-        if (!animationTransitionApplied &&
-            _player.LastBombJumpMovement is { FellWithoutFloor: true })
+        if (!transitionApplied &&
+            frame.BombJumpMovement is { FellWithoutFloor: true })
         {
             SamusPosturePoseTransitions.ApplyBombJumpFallingPose(samus);
-            _player.ProspectiveSamusPose = null;
-            _player.ProspectiveSamusFallbackPose = null;
-            animationTransitionApplied = true;
+            _player.ClearProspectivePoses();
+            transitionApplied = true;
         }
 
-        // `$91:EADE` runs inside UpdateSamusPose after beta movement/animation and
-        // only when no super-special animation command has already won. Its first
-        // branch consumes the X-speed-killed flag produced by CURRENT type-one
-        // running movement. This creates a wall-stop pose even with no input match.
+        // The wall-stop check runs inside the pose update after movement/animation and
+        // only when no animation or interruption transition has already won. It first
+        // reads whether this update's running movement stopped her speed against a wall. This creates a wall-stop pose
+        // even with no input match.
         // An unobstructed upward platform carry leaves the prospective input
-        // pose intact too. Requiring a vertical collision here wrongly skipped
-        // the native one-pixel run check while a Kamer was carrying Samus upward.
-        // A special movement pointer can also retain a standing/running pose
-        // (suit-interrupted windup). EADE does not require normal grounded beta.
-        if (!animationTransitionApplied &&
-            _player.LastGroundedSamusMovement is not
+        // pose intact too, so the one-pixel run check runs while a Kamer carries Samus upward.
+        // A special movement owner can also retain a standing/running pose
+        // (suit-interrupted windup). The wall-stop check does not require the normal grounded movement phase.
+        if (!transitionApplied &&
+            frame.GroundedMovement is not
                 { Vertical.IsUnobstructedDownwardMovement: true })
         {
             bool currentRunHitWall =
                 (SamusPoseMetadata.IsRightFacingRunningPose(frame.PoseAtFrameStart) ||
                  SamusPoseMetadata.IsLeftFacingRunningPose(frame.PoseAtFrameStart)) &&
-                _player.LastGroundedSamusMovement is { Horizontal.Collided: true };
+                frame.GroundedMovement is { Horizontal.Collided: true };
             SamusPoseId? prospectiveRunningPose =
                 _player.ProspectiveSamusPose is { } prospective
                     ? prospective.ProspectivePose
-                    // Native alpha writes the same prospective-pose slot for a
-                    // table match and a no-input fallback. A decelerating run
-                    // retains its running pose and must still take EADE's real
-                    // one-pixel forward move; omitting it shortens release drift.
+                    // The input phase chooses the same prospective pose for a
+                    // matched input transition and a no-input fallback. A decelerating run
+                    // retains its running pose and still takes the running wall check's one-pixel forward move, which
+                    // carries on its drift after release.
                     : _player.ProspectiveSamusFallbackPose;
             _player.ProspectiveSamusWallCollisionPose =
-                SamusGroundedPoseTransitions.CheckProspectiveRunningPoseForWall(samus, 
-
-                    _room.LevelData ?? throw new InvalidOperationException(
-                        "Ran-into-wall probe requires active room level data."),
+                SamusGroundedPoseTransitions.CheckProspectiveRunningPoseForWall(samus,
+                    terrain.Level,
                     prospectiveRunningPose,
                     currentRunHitWall,
-                    out _,
-                    plms);
+                    terrain.RoomObjects);
         }
 
-        if (!animationTransitionApplied &&
+        if (!transitionApplied &&
             _player.ProspectiveSamusWallCollisionPose is { } wallCollisionPose)
         {
-            // The selector result replaces the ordinary input target. Applying it
-            // here also covers the no-input “running speed was killed” branch.
+            // The wall-stop pose replaces the input transition, including when no input was held and the run's speed
+            // was stopped.
             SamusGroundedPoseTransitions.ApplyRanIntoWallPoseChange(samus, wallCollisionPose);
-            animationTransitionApplied = true;
-            // `$91:EADE` replaces only ProspectivePose. When alpha's table lookup
-            // failed, UpdateSamusPose ($91:EBF0) still runs the command `$91:8304`
+            transitionApplied = true;
+            // The wall-stop check replaces only ProspectivePose. When the input phase matched no input
+            // transition, the pose update still runs the momentum response
             // selected for the pre-wall movement type.
             if (_player.ProspectiveSamusPose is null && _player.ProspectiveSamusFallbackPose is not null)
             {
-                SamusProspectivePoseChangeCommand command = SamusPoseChangeCommandDefinitions.ForLookupFailure(
+                SamusMomentumResponse response = SamusMomentumResponses.ForNoTransition(
                     SamusPoseMetadata.ReadMovementType(frame.PoseAtFrameStart));
-                if (command is not (SamusProspectivePoseChangeCommand.Decelerate or SamusProspectivePoseChangeCommand.Stop))
-                    throw new InvalidDataException(
-                        $"Ran-into-wall source ${(int)frame.PoseAtFrameStart:X2} selected unexpected lookup-failure command {command}.");
-                samus.HorizontalSpeed.ApplyDeceleratingInputFallback(
-                    command == SamusProspectivePoseChangeCommand.Decelerate && frame.DeceleratingFallbackHasMomentum,
+                samus.HorizontalSpeed.DecelerateForNoTransition(
+                    response == SamusMomentumResponse.Decelerate && frame.DeceleratingFallbackHasMomentum
+                        ? SamusMomentumResponse.Decelerate : SamusMomentumResponse.Stop,
                     SamusPoseMetadata.ReadFacingDirection(samus));
             }
         }
 
-        // Morph landing has its own prospective-pose and collision tables. A hard
-        // impact retains `$31/$32` and launches bounce one; the next collision
-        // launches bounce two; only a gentle/second-bounce collision installs
-        // grounded `$1D/$41`. Treat every branch as a consumed transition so input
-        // selected before collision cannot override the cartridge's bounce result.
-        // The ROM collision table ignores ground-family type four, even if hurt
-        // movement left that pose with nonzero Y speed. Do not infer an airborne
-        // landing dispatcher from velocity alone.
-        if (!animationTransitionApplied &&
-            _player.LastMorphBallMovement is { Landed: true } &&
+        // A Morph Ball landing has its own poses and landing transitions. A hard
+        // impact retains the falling morph ball poses and launches the first bounce; the next collision
+        // launches the second bounce; only a gentle or second-bounce collision installs
+        // the grounded morph ball poses. Every one of these outcomes consumes the transition, so input
+        // selected before collision cannot override the game's bounce result.
+        // The landing transitions ignore the ground family's SamusMovementType.MorphBallGround, even if hurt
+        // movement left that pose with Y speed.
+        if (!transitionApplied &&
+            frame.MorphBallMovement is { Landed: true } &&
             SamusPoseMetadata.IsAirborneMorphBallPose(frame.PoseAtFrameStart))
         {
             SamusPosturePoseTransitions.ApplyMorphBallLanding(samus);
-            animationTransitionApplied = true;
+            transitionApplied = true;
         }
 
-        // `$90:9D35` publishes solid-vertical collision result five and returns
-        // carry set, preventing vertical motion. The matching bank-$91 command
-        // installs `$83/$84`, clears old momentum, and launches from ROM constants.
-        if (!animationTransitionApplied &&
-            _player.LastAerialSamusMovement is { WallJumpTriggered: true })
+        // The wall-jump check publishes its wall-jump collision result and reports
+        // a collision, preventing vertical motion. The wall-jump trigger
+        // installs the wall-jump pose, clears old momentum, and launches from fixed constants.
+        if (!transitionApplied &&
+            frame.AerialMovement is { WallJumpTriggered: true })
         {
-            SamusAerialPoseTransitions.ApplyWallJumpTrigger(samus, _room.LevelData, _clock.Counter, plms);
-            animationTransitionApplied = true;
+            SamusAerialPoseTransitions.ApplyWallJumpTrigger(samus, terrain.Level, _clock.Counter, terrain.RoomObjects);
+            transitionApplied = true;
         }
 
-        // Spring Ball's three movement families share collision result three, but
-        // `$91:F25E` makes held Jump an immediate relaunch and stores `$0601/$0602`
-        // during automatic rebounds. Keep it distinct from ordinary-ball state.
-        // Ground-family type $11 likewise has the table's no-transition entry.
-        if (!animationTransitionApplied &&
-            _player.LastMorphBallMovement is { Landed: true } &&
+        // Spring Ball's three movement families share one collision transition, but
+        // Spring Ball's movement makes held Jump an immediate relaunch and stores the jump intent
+        // during automatic rebounds, unlike the ordinary ball.
+        // The grounded Spring Ball movement type likewise lands with no transition.
+        if (!transitionApplied &&
+            frame.MorphBallMovement is { Landed: true } &&
             SamusPoseMetadata.IsAirborneSpringBallPose(frame.PoseAtFrameStart))
         {
-            SamusPosturePoseTransitions.ApplySpringBallLanding(samus, _controller1.Current);
-            animationTransitionApplied = true;
+            SamusPosturePoseTransitions.ApplySpringBallLanding(samus, _playerActions.Current);
+            transitionApplied = true;
         }
 
-        // A downward collision publishes result one. $91:E95D chooses normal or
-        // spin landing from the movement type that executed this frame, then pose
-        // command five clears both velocity axes. This ordinary prospective pose
-        // is lower priority than an animation command-three transition above.
-        if (!animationTransitionApplied &&
-            _player.LastAerialSamusMovement is { Landed: true } &&
+        // A downward collision publishes a landing. The landing check chooses normal or
+        // spin landing from the movement type that executed this frame, then settling
+        // the accepted landing clears both velocity axes. This ordinary prospective pose
+        // is lower priority than the animation's pending transition pose above.
+        if (!transitionApplied &&
+            frame.AerialMovement is { Landed: true } &&
             !SamusPoseMetadata.IsAerialTurnPose(frame.PoseAtFrameStart))
         {
             if (SamusPoseMetadata.IsCompactAerialPose(frame.PoseAtFrameStart))
             {
-                SamusPoseTransitions.TryApplyCompactAerialLanding(samus, 
-
-                    _room.LevelData ?? throw new InvalidOperationException(
-                        "Compact landing requires active room level data."),
+                SamusPoseTransitions.ApplyCompactAerialLanding(samus,
+                    terrain.Level,
                     _clock.Counter,
-                    plms);
+                    terrain.RoomObjects);
             }
             else
             {
                 bool wasSpinning = SamusPoseMetadata.IsSpinJumpPose(frame.PoseAtFrameStart) ||
                     SamusPoseMetadata.IsWallJumpPose(frame.PoseAtFrameStart);
-                SamusPoseTransitions.TryApplyAerialLanding(samus, 
-
-                    _room.LevelData ?? throw new InvalidOperationException(
-                        "Aerial landing requires active room level data."),
+                SamusPoseTransitions.ApplyAerialLandingInRoom(samus,
+                    terrain.Level,
                     wasSpinning,
-                    _controller1.Current,
+                    _playerActions.Current,
                     _clock.Counter,
-                    plms);
+                    terrain.RoomObjects);
             }
-            animationTransitionApplied = true;
+            transitionApplied = true;
         }
 
-        // An unobstructed DOWNWARD grounding probe publishes result two. An
-        // unobstructed upward platform carry publishes result zero at `$90:E606`
-        // and must leave the pose alone; treating every non-collision as result two
-        // made rising Kamers repeatedly alternate falling and landing. For admitted
+        // An unobstructed DOWNWARD grounding probe publishes SamusVerticalCollisionResult.Falling. An
+        // unobstructed upward platform carry publishes SamusVerticalCollisionResult.None
+        // and leaves the pose alone, so Samus rising on a Kamer does not fall and land over and over. For admitted
         // standing (including landing art), running, and stable crouching types,
-        // data zero at `$90:E65A`
-        // selects airborne family zero and `$91:E8F2` chooses falling art.
-        // Turn types `$0E/$17` contain `$04` (no pose change) in that literal table;
-        // they finish `$F8`, then the destination pose detects the missing floor.
-        if (!animationTransitionApplied &&
-            _player.LastGroundedSamusMovement is
+        // losing the floor selects the first airborne family and the falling check chooses falling art.
+        // The ground and jumping turns change no pose when they lose the floor;
+        // they finish their turn transition, then the destination pose detects the missing floor.
+        if (!transitionApplied &&
+            frame.GroundedMovement is
                 { Vertical.IsUnobstructedDownwardMovement: true } &&
-            (SamusPoseMetadata.IsRightFacingStandingPose(frame.PoseAtBetaMovement) ||
-             SamusPoseMetadata.IsLeftFacingStandingPose(frame.PoseAtBetaMovement) ||
-             SamusPoseMetadata.IsRightFacingLandingPose(frame.PoseAtBetaMovement) ||
-             SamusPoseMetadata.IsLeftFacingLandingPose(frame.PoseAtBetaMovement) ||
-             SamusPoseMetadata.IsRightFacingRunningPose(frame.PoseAtBetaMovement) ||
-             SamusPoseMetadata.IsLeftFacingRunningPose(frame.PoseAtBetaMovement) ||
-             SamusPoseMetadata.IsMoonwalkingPose(frame.PoseAtBetaMovement) ||
-             frame.PoseAtBetaMovement is SamusPoseId.KnockbackRightPose or SamusPoseId.KnockbackLeftPose ||
-             SamusPoseMetadata.IsRanIntoWallPose(frame.PoseAtBetaMovement) ||
-             SamusPoseMetadata.IsRightFacingCrouchingPose(frame.PoseAtBetaMovement) ||
-             SamusPoseMetadata.IsLeftFacingCrouchingPose(frame.PoseAtBetaMovement)))
+            SamusPoseMetadata.WalksOffFloor(frame.PoseAtMovement))
         {
             SamusPoseId fallingPose = SamusPoseTransitions.SelectFallingPoseForCurrentAim(samus);
-            SamusPoseTransitions.ApplyWalkedOffFloorTransition(samus, 
-                _room.LevelData ?? throw new InvalidOperationException("Walk-off requires room collision data."),
-                fallingPose, _clock.Counter, plms);
-            animationTransitionApplied = true;
+            SamusPoseTransitions.ApplyWalkedOffFloorTransition(samus,
+                terrain.Level,
+                fallingPose, _clock.Counter, terrain.RoomObjects);
+            transitionApplied = true;
         }
 
-        // Movement type four publishes ordinary airborne `$31/$32` when its
+        // SamusMovementType.MorphBallGround movement publishes the ordinary airborne morph ball poses when its
         // no-speed grounding probe finds no floor. The shared rolling animation is
-        // preserved, while Y speed starts at zero/down exactly like `$91:E8F2`.
-        if (!animationTransitionApplied &&
-            _player.LastMorphBallMovement is
+        // preserved, while Y speed starts at zero/down exactly like the falling check.
+        if (!transitionApplied &&
+            frame.MorphBallMovement is
                 { Vertical.IsUnobstructedDownwardMovement: true } &&
             (SamusPoseMetadata.IsGroundedMorphBallPose(frame.PoseAtFrameStart) ||
              SamusPoseMetadata.IsGroundedSpringBallPose(frame.PoseAtFrameStart)))
         {
             SamusPosturePoseTransitions.ApplyMorphBallWalkOff(samus);
-            animationTransitionApplied = true;
+            transitionApplied = true;
         }
 
-        return animationTransitionApplied;
+        return transitionApplied;
     }
 
     /// <summary>
-    /// Applies the input transition alpha selected from the pose table, through the family initializer that owns the
-    /// source and target pair. Self-transitions in the turn tables mean "remain in this animation".
+    /// Applies the input transition the input phase selected from the pose's input transitions, through the setup the
+    /// transition names. A transition that keeps her pose means "remain in this animation", so nothing is set up.
     /// </summary>
-    private void ApplyInputTransition(SamusHandlerFrame frame, SamusState samus, SamusPoseTransition inputTransition, ISamusRoomPlms plms)
+    private void ApplyInputTransition(SamusControlFrame frame, SamusState samus, SamusPoseTransition inputTransition, SamusTerrain terrain)
     {
-        SamusPoseId targetPose = unchecked(inputTransition.ProspectivePose);
-
-        // Reinitializing frame zero would prevent $F8 from ever being reached.
-        if (targetPose == frame.PoseAtFrameStart)
-            return;
-        if (!TryApplySpecialBodyTransition(frame, samus, targetPose, plms) && !TryApplyAimRunOrTurnTransition(frame, samus, targetPose))
-            ApplyJumpCrouchOrPostureTransition(frame, samus, targetPose, plms);
+        SamusPoseId targetPose = inputTransition.ProspectivePose;
+        inputTransition.Setup.Apply(_setups, frame, samus, targetPose, terrain);
     }
 
     /// <summary>
-    /// Applies a Draygon-grab, moonwalk, damage-boost, aerial-turn, spin, Morph Ball or compact aerial transition.
-    /// Returns false when the pair belongs to a later family.
+    /// Applies the setup Samus's frame-start pose, or else the movement her last pose setup left her in, names for the input
+    /// phase when her input chose no new pose and no transition won (<see cref="SamusNoTransitionSetups"/>), from the
+    /// fallback pose the input phase chose.
     /// </summary>
-    private bool TryApplySpecialBodyTransition(SamusHandlerFrame frame, SamusState samus, SamusPoseId targetPose, ISamusRoomPlms plms)
+    private void ApplyNoTransitionResponse(SamusControlFrame frame, SamusState samus)
     {
-        switch (new SamusPoseChange(frame.PoseAtFrameStart, targetPose))
-        {
-            case var (source, target)
-                when SamusPoseMetadata.IsDraygonGrabbedPose(source) &&
-                     SamusPoseMetadata.IsDraygonGrabbedPose(target):
-                // Both ROM tables stay within one facing. The helper makes
-                // that invariant explicit and initializes the target's real
-                // `$91:B2B4/$B53C` animation list.
-                SamusPoseMetadata.ApplyDraygonGrabbedPoseChange(samus, 
-                    targetPose);
-                return true;
-            case var (source, target)
-                when (((SamusPoseMetadata.IsRightFacingStandingPose(source) ||
-                        SamusPoseMetadata.IsRightFacingRanIntoWallPose(source) ||
-                        SamusPoseMetadata.IsRightFacingLandingPose(source)) &&
-                       SamusPoseMetadata.IsMoonwalkingFacingRightPose(target)) ||
-                      ((SamusPoseMetadata.IsLeftFacingStandingPose(source) ||
-                        SamusPoseMetadata.IsLeftFacingRanIntoWallPose(source) ||
-                        SamusPoseMetadata.IsLeftFacingLandingPose(source)) &&
-                       SamusPoseMetadata.IsMoonwalkingFacingLeftPose(target)) ||
-                      (SamusPoseMetadata.IsMoonwalkingPose(source) &&
-                       (SamusPoseMetadata.IsMoonwalkingPose(target) ||
-                        target is SamusPoseId.MovingRightNormalPose or
-                            SamusPoseId.MovingLeftNormalPose))):
-                SamusGroundedPoseTransitions.ApplyMoonwalkPoseChange(samus, 
-                    targetPose,
-                    _options.MoonwalkEnabled);
-                return true;
-            case var (source, target)
-                when SamusPoseMetadata.IsMoonwalkingPose(source) &&
-                     SamusPoseMetadata.IsMoonwalkTurnJumpPose(target):
-                // The stable `$49/$4A/$75-$78` table publishes a generic
-                // reversal target. `$91:F8D3` validates it against the old
-                // shot direction, folds momentum, and leaves `$BF-$C4`
-                // grounded until either its input table or `$F8` starts jump.
-                SamusGroundedPoseTransitions.ApplyMoonwalkTurnJump(samus, targetPose);
-                return true;
-            case var (source, target)
-                when SamusPoseMetadata.IsMoonwalkTurnJumpLeftPose(source) &&
-                         target is SamusPoseId.SpinJumpLeftPose or
-                             SamusPoseId.NeutralJumpTransitionLeftPose ||
-                     SamusPoseMetadata.IsMoonwalkTurnJumpRightPose(source) &&
-                         target is SamusPoseId.SpinJumpRightPose or
-                             SamusPoseId.NeutralJumpTransitionRightPose:
-                SamusAerialPoseTransitions.ApplyOrdinaryJumpTransition(samus, 
-                    targetPose,
-                    _controller1.NewlyPressed);
-                return true;
-            case (SamusPoseId.KnockbackRightPose, SamusPoseId.DamageBoostRightPose):
-            case (SamusPoseId.KnockbackLeftPose, SamusPoseId.DamageBoostLeftPose):
-                // The accepted pose restores normal movement while
-                // preserving the hurt arc and remaining timer.
-                SamusKnockbackMovement.ApplyDamageBoostTransition(
-                    samus,
-                    frame.PoseAtFrameStart,
-                    targetPose);
-                return true;
-            case (SamusPoseId.DamageBoostRightPose,
-                  SamusPoseId.NeutralJumpRightPose or SamusPoseId.NormalJumpForwardRightPose):
-            case (SamusPoseId.DamageBoostLeftPose,
-                  SamusPoseId.NeutralJumpLeftPose or SamusPoseId.NormalJumpForwardLeftPose):
-                SamusKnockbackMovement.ApplyDamageBoostPoseTransition(
-                    samus,
-                    targetPose,
-                    _controller1.NewlyPressed);
-                return true;
-            case var (source, target)
-                when ((SamusPoseMetadata.IsRightFacingNormalJumpPose(source) &&
-                       target == SamusPoseId.TurningRightToLeftJumpPose) ||
-                      (SamusPoseMetadata.IsLeftFacingNormalJumpPose(source) &&
-                       target == SamusPoseId.TurningLeftToRightJumpPose) ||
-                      (SamusPoseMetadata.IsRightFacingFallingPose(source) &&
-                       target == SamusPoseId.TurningRightToLeftFallingPose) ||
-                      (SamusPoseMetadata.IsLeftFacingFallingPose(source) &&
-                       target == SamusPoseId.TurningLeftToRightFallingPose)):
-                // `$2F/$30/$87/$88` are generic table outputs. The helper
-                // reads the source shot-direction record, chooses the exact
-                // `$8F-$A1` art when needed, folds momentum, and runs compact
-                // pose-expansion collision before committing the turn.
-                SamusAerialPoseTransitions.TryApplyAerialTurn(samus, 
-
-                    _room.LevelData ?? throw new InvalidOperationException(
-                        "Aerial turn requires active room level data."),
-                    target,
-                    _clock.Counter,
-                    plms);
-                return true;
-            case var (source, target)
-                when (SamusPoseMetadata.IsSpinJumpPose(source) ||
-                      SamusPoseMetadata.IsWallJumpPose(source)) &&
-                     SamusPoseMetadata.IsSpinJumpPose(target):
-                SamusAerialPoseTransitions.ApplySpinJumpDirectionTransition(samus, targetPose);
-                return true;
-            case var (source, target)
-                when SamusPoseMetadata.IsStableBallPose(source) &&
-                     SamusPoseMetadata.IsStableBallPose(target) &&
-                     !(SamusPoseMetadata.IsGroundedSpringBallPose(source) &&
-                       target is SamusPoseId.SpringBallJumpRightPose or
-                           SamusPoseId.SpringBallJumpLeftPose):
-                // `$1D/$1E/$1F/$31/$32/$41` all share delay list `$B378`.
-                // The initializer preserves frame/timer and applies mode-one
-                // reversal momentum only when direction actually changes.
-                SamusPosturePoseTransitions.ApplyMorphBallPoseChange(samus, target);
-                return true;
-            case var (source, target)
-                when SamusPoseMetadata.IsGroundedSpringBallPose(source) &&
-                     target is SamusPoseId.SpringBallJumpRightPose or
-                         SamusPoseId.SpringBallJumpLeftPose:
-                SamusPosturePoseTransitions.ApplySpringBallJump(samus, target);
-                return true;
-            case var (source, target)
-                when ((SamusPoseMetadata.ReadPoseXDirection(source) == 8 &&
-                       target == SamusPoseId.MorphingTransitionRightPose) ||
-                      (SamusPoseMetadata.ReadPoseXDirection(source) == 4 &&
-                       target == SamusPoseId.MorphingTransitionLeftPose) ||
-                      (SamusPoseMetadata.IsStableBallPose(source) &&
-                       target is SamusPoseId.UnmorphingTransitionRightPose or
-                           SamusPoseId.UnmorphingTransitionLeftPose)):
-                SamusPosturePoseTransitions.TryApplyMorphTransition(samus, 
-
-                    _room.LevelData ?? throw new InvalidOperationException(
-                        "Morph transition requires active room level data."),
-                    targetPose,
-                    _clock.Counter,
-                    plms);
-                return true;
-            case var (source, target)
-                when (SamusPoseMetadata.IsCompactAerialPose(source) ||
-                      SamusPoseMetadata.IsCompactAerialPose(target)) &&
-                     ((SamusPoseMetadata.IsRightFacingNormalJumpPose(source) &&
-                       SamusPoseMetadata.IsRightFacingNormalJumpPose(target)) ||
-                      (SamusPoseMetadata.IsLeftFacingNormalJumpPose(source) &&
-                       SamusPoseMetadata.IsLeftFacingNormalJumpPose(target)) ||
-                      (SamusPoseMetadata.IsRightFacingFallingPose(source) &&
-                       SamusPoseMetadata.IsRightFacingFallingPose(target)) ||
-                      (SamusPoseMetadata.IsLeftFacingFallingPose(source) &&
-                       SamusPoseMetadata.IsLeftFacingFallingPose(target))):
-                SamusAerialPoseTransitions.TryApplyCompactAerialTransition(samus, 
-
-                    _room.LevelData ?? throw new InvalidOperationException(
-                        "Compact aerial transition requires active room level data."),
-                    targetPose,
-                    _clock.Counter,
-                    plms);
-                return true;
-            default:
-                return false;
-        }
-    }
-
-    /// <summary>
-    /// Applies a grounded or aerial aim change, a standing or wall-to-running start, or a grounded turn. Returns false
-    /// when the pair belongs to a later family.
-    /// </summary>
-    private bool TryApplyAimRunOrTurnTransition(SamusHandlerFrame frame, SamusState samus, SamusPoseId targetPose)
-    {
-        switch (new SamusPoseChange(frame.PoseAtFrameStart, targetPose))
-        {
-            case var (source, target)
-                when (SamusPoseMetadata.IsGroundedAimPose(source) ||
-                      SamusPoseMetadata.IsGroundedAimPose(target) ||
-                      SamusPoseMetadata.IsGunExtendedPose(source) ||
-                      SamusPoseMetadata.IsGunExtendedPose(target)) &&
-                     (((SamusPoseMetadata.IsRightFacingStandingPose(source) ||
-                        SamusPoseMetadata.IsRightFacingRunningPose(source) ||
-                        SamusPoseMetadata.IsRightFacingRanIntoWallPose(source) ||
-                        SamusPoseMetadata.IsRightFacingLandingPose(source)) &&
-                       (SamusPoseMetadata.IsRightFacingStandingPose(target) ||
-                        SamusPoseMetadata.IsRightFacingRunningPose(target) ||
-                        SamusPoseMetadata.IsRightFacingRanIntoWallPose(target))) ||
-                      ((SamusPoseMetadata.IsLeftFacingStandingPose(source) ||
-                        SamusPoseMetadata.IsLeftFacingRunningPose(source) ||
-                        SamusPoseMetadata.IsLeftFacingRanIntoWallPose(source) ||
-                        SamusPoseMetadata.IsLeftFacingLandingPose(source)) &&
-                       (SamusPoseMetadata.IsLeftFacingStandingPose(target) ||
-                        SamusPoseMetadata.IsLeftFacingRunningPose(target) ||
-                        SamusPoseMetadata.IsLeftFacingRanIntoWallPose(target))) ||
-                      (SamusPoseMetadata.IsRightFacingCrouchingPose(source) &&
-                       SamusPoseMetadata.IsRightFacingCrouchingPose(target)) ||
-                      (SamusPoseMetadata.IsLeftFacingCrouchingPose(source) &&
-                       SamusPoseMetadata.IsLeftFacingCrouchingPose(target))):
-                SamusGroundedPoseTransitions.ApplyGroundedAimTransition(samus, targetPose);
-                return true;
-            case var (source, target)
-                when SamusPoseMetadata.IsSameFacingAerialAimFireOrForwardTransition(
-                    source,
-                    target):
-                SamusAerialPoseTransitions.ApplyAerialAimTransition(samus, targetPose);
-                return true;
-            case (SamusPoseId.FacingRightNormalPose, SamusPoseId.MovingRightNormalPose):
-                SamusGroundedPoseTransitions.ApplyStandingRightToRunningRight(samus);
-                return true;
-            case (SamusPoseId.FacingLeftNormalPose, SamusPoseId.MovingLeftNormalPose):
-                SamusGroundedPoseTransitions.ApplyStandingLeftToRunningLeft(samus);
-                return true;
-            case var (source, target)
-                when SamusPoseMetadata.IsRanIntoWallPose(source) &&
-                     (SamusPoseMetadata.IsRightFacingRunningPose(target) ||
-                      SamusPoseMetadata.IsLeftFacingRunningPose(target)):
-                SamusGroundedPoseTransitions.ApplyRanIntoWallToRunning(samus, target);
-                return true;
-            case var (forwardSource, forwardTarget)
-                when SamusPoseMetadata.IsForwardFacingPose(forwardSource) &&
-                     forwardTarget is
-                         SamusPoseId.TurningRightToLeftPose or
-                         SamusPoseId.TurningLeftToRightPose:
-                // Ceres releases controls while `$00` is still active.
-                // Its own ROM transition table maps Left/Right to generic
-                // `$25/$26`; `$91:F8D3` recognizes old pose `$00/$9B` and
-                // preserves that target without inventing a source facing.
-                SamusGroundedPoseTransitions.ApplyGroundedTurn(samus, targetPose, _controller1.Current);
-                return true;
-            case var (rightSource, rightTarget)
-                when rightTarget is
-                         SamusPoseId.TurningRightToLeftPose or
-                         SamusPoseId.TurningRightToLeftCrouchingPose &&
-                     (SamusPoseMetadata.IsRightFacingStandingPose(rightSource) ||
-                      SamusPoseMetadata.IsRightFacingRunningPose(rightSource) ||
-                      SamusPoseMetadata.IsMoonwalkingFacingRightPose(rightSource) ||
-                      SamusPoseMetadata.IsRightFacingRanIntoWallPose(rightSource) ||
-                      SamusPoseMetadata.IsRightFacingCrouchingPose(rightSource) ||
-                      SamusPoseMetadata.IsRightFacingLandingPose(rightSource)):
-            case var (leftSource, leftTarget)
-                when leftTarget is
-                         SamusPoseId.TurningLeftToRightPose or
-                         SamusPoseId.TurningLeftToRightCrouchingPose &&
-                     (SamusPoseMetadata.IsLeftFacingStandingPose(leftSource) ||
-                      SamusPoseMetadata.IsLeftFacingRunningPose(leftSource) ||
-                      SamusPoseMetadata.IsMoonwalkingFacingLeftPose(leftSource) ||
-                      SamusPoseMetadata.IsLeftFacingRanIntoWallPose(leftSource) ||
-                      SamusPoseMetadata.IsLeftFacingCrouchingPose(leftSource) ||
-                      SamusPoseMetadata.IsLeftFacingLandingPose(leftSource)):
-                SamusGroundedPoseTransitions.ApplyGroundedTurn(samus, targetPose, _controller1.Current);
-                return true;
-            default:
-                return false;
-        }
-    }
-
-    /// <summary>
-    /// Applies a jump, crouch, unmorph, landing, posture or Shinespark direction transition. Every active retail pair
-    /// is owned by this or an earlier family; any other pair means the pose table or state is corrupt.
-    /// </summary>
-    private void ApplyJumpCrouchOrPostureTransition(SamusHandlerFrame frame, SamusState samus, SamusPoseId targetPose, ISamusRoomPlms plms)
-    {
-        switch (new SamusPoseChange(frame.PoseAtFrameStart, targetPose))
-        {
-            case var (source, target)
-                when ((SamusPoseMetadata.IsRightFacingStandingPose(source) ||
-                       SamusPoseMetadata.IsRightFacingRanIntoWallPose(source)) &&
-                      SamusPoseMetadata.IsRightFacingNormalJumpPose(target) &&
-                      target is
-                          SamusPoseId.NeutralJumpTransitionRightPose or
-                          SamusPoseId.NormalJumpTransitionAimUpRightPose or
-                          SamusPoseId.NormalJumpTransitionAimDiagonalUpRightPose or
-                          SamusPoseId.NormalJumpTransitionAimDiagonalDownRightPose) ||
-                     ((SamusPoseMetadata.IsLeftFacingStandingPose(source) ||
-                       SamusPoseMetadata.IsLeftFacingRanIntoWallPose(source)) &&
-                      SamusPoseMetadata.IsLeftFacingNormalJumpPose(target) &&
-                      target is
-                          SamusPoseId.NeutralJumpTransitionLeftPose or
-                          SamusPoseId.NormalJumpTransitionAimUpLeftPose or
-                          SamusPoseId.NormalJumpTransitionAimDiagonalUpLeftPose or
-                          SamusPoseId.NormalJumpTransitionAimDiagonalDownLeftPose) ||
-                     SamusPoseMetadata.IsLandingToNormalJumpTransition(source, target):
-                // All `$A4-$A7/$E0-$E7` landing records expose the same
-                // standing input table while their brief streams are active.
-                // A fresh Jump edge can therefore preserve any authored
-                // normal-jump aim target, even from horizontal-fire `$E6/$E7`
-                // before `$F8` fallback.
-            case (SamusPoseId.MovingRightNormalPose,
-                  SamusPoseId.SpinJumpRightPose):
-            case (SamusPoseId.MovingRightGunExtendedPose,
-                  SamusPoseId.SpinJumpRightPose):
-            case (SamusPoseId.RunningAimUpRightPose or
-                  SamusPoseId.RunningAimDiagonalUpRightPose or
-                  SamusPoseId.RunningAimDiagonalDownRightPose,
-                  SamusPoseId.SpinJumpRightPose):
-            case (SamusPoseId.MovingLeftNormalPose,
-                  SamusPoseId.SpinJumpLeftPose):
-            case (SamusPoseId.MovingLeftGunExtendedPose,
-                  SamusPoseId.SpinJumpLeftPose):
-            case (SamusPoseId.RunningAimUpLeftPose or
-                  SamusPoseId.RunningAimDiagonalUpLeftPose or
-                  SamusPoseId.RunningAimDiagonalDownLeftPose,
-                  SamusPoseId.SpinJumpLeftPose):
-            case var (turnSourcePose, turnTargetPose)
-                when SamusPoseMetadata.IsStandingGroundTurnToJumpTransition(
-                    turnSourcePose,
-                    turnTargetPose):
-                // Every standing `$0E` turn—including the aimed `$8B-$8E`
-                // and `$9C/$9D` records—continues consulting `$91:8142`.
-                // That table can interrupt the art with either same-facing
-                // spin or neutral jump. Preserve newly pressed Shoot as well:
-                // the normal-jump initializer owns the simultaneous
-                // Jump+Fire bridge when the selected body is type two.
-                SamusAerialPoseTransitions.ApplyOrdinaryJumpTransition(samus, 
-                    targetPose,
-                    _controller1.NewlyPressed);
-                break;
-            case var (source, target)
-                when ((SamusPoseMetadata.IsRightFacingCrouchingPose(source) &&
-                       target == SamusPoseId.NeutralJumpTransitionRightPose) ||
-                      (SamusPoseMetadata.IsLeftFacingCrouchingPose(source) &&
-                       target == SamusPoseId.NeutralJumpTransitionLeftPose)):
-                // `$91:A66C/$91:A6BC` use the ordinary `$4B/$4C` transition
-                // art for every crouched aim direction. The helper preserves
-                // `$91:FC7D`'s literal `$27/$28`-only ten-pixel adjustment.
-                SamusPosturePoseTransitions.TryApplyCrouchJumpTransition(samus, 
-
-                    _room.LevelData ?? throw new InvalidOperationException(
-                        "Crouch jump requires active room level data."),
-                    targetPose,
-                    _clock.Counter,
-                    plms);
-                break;
-            case var (source, target)
-                when (SamusPoseMetadata.IsSpinJumpPose(source) ||
-                      SamusPoseMetadata.IsWallJumpPose(source)) &&
-                     (SamusPoseMetadata.IsRightFacingNormalJumpPose(target) ||
-                      SamusPoseMetadata.IsLeftFacingNormalJumpPose(target)):
-                // Aim and Fire cancel both compact spin and `$83/$84` wall-
-                // jump bodies through the same normal-jump initializer without
-                // restarting the jump arc. `$91:A9EC`, for example, maps Shot
-                // directly from `$83` to `$13`. The shared helper performs
-                // changed-pose collision for every radius expansion; a rejected
-                // body leaves the compact source pose installed.
-                SamusAerialPoseTransitions.TryApplySpinOrWallJumpToNormalJumpTransition(samus, 
-
-                    _room.LevelData ?? throw new InvalidOperationException(
-                        "Spin-to-normal-jump transition requires active room level data."),
-                    targetPose,
-                    _clock.Counter,
-                    _controller1.NewlyPressed,
-                    plms);
-                break;
-            case var (source, target)
-                when (source == SamusPoseId.UnmorphingTransitionRightPose &&
-                      SamusPoseMetadata.IsRightFacingFallingPose(target)) ||
-                     (source == SamusPoseId.UnmorphingTransitionLeftPose &&
-                      SamusPoseMetadata.IsLeftFacingFallingPose(target)):
-                // Route an animation/collision-selected falling body through
-                // ordinary expansion collision while preserving the fall.
-                // Posture transitions do not poll controller pose tables:
-                // the type-$0F input handler returns before lookup.
-                SamusPosturePoseTransitions.TryApplyUnmorphToFallingTransition(samus, 
-
-                    _room.LevelData ?? throw new InvalidOperationException(
-                        "Unmorph-to-falling transition requires active room level data."),
-                    targetPose,
-                    _clock.Counter,
-                    plms);
-                break;
-            case var (source, target)
-                when ((SamusPoseMetadata.IsRightFacingCrouchingPose(source) &&
-                       target == SamusPoseId.FacingRightNormalPose) ||
-                      (SamusPoseMetadata.IsLeftFacingCrouchingPose(source) &&
-                       target == SamusPoseId.FacingLeftNormalPose)):
-                // These direct `$01/$02` records bypass the animated
-                // `$F7-$FC` stand-up family, but still run pose-expansion
-                // collision before installing the final standing body.
-                SamusPosturePoseTransitions.TryApplyDirectCrouchToStandingTransition(samus, 
-
-                    _room.LevelData ?? throw new InvalidOperationException(
-                        "Direct crouch exit requires active room level data."),
-                    targetPose,
-                    _clock.Counter,
-                    plms);
-                break;
-            case var (landingSource, landingTarget)
-                when (landingTarget == SamusPoseId.MovingRightNormalPose &&
-                      SamusPoseMetadata.IsRightFacingLandingPose(landingSource)) ||
-                     (landingTarget == SamusPoseId.MovingLeftNormalPose &&
-                      SamusPoseMetadata.IsLeftFacingLandingPose(landingSource)):
-                SamusGroundedPoseTransitions.ApplyLandingToRunning(samus, targetPose);
-                break;
-            case var (source, postureTarget)
-                when SamusPoseMetadata.IsCrouchStandTransitionPose(postureTarget) &&
-                     (SamusPoseMetadata.IsRightFacingStandingPose(source) ||
-                      SamusPoseMetadata.IsLeftFacingStandingPose(source) ||
-                      SamusPoseMetadata.IsRightFacingRunningPose(source) ||
-                      SamusPoseMetadata.IsLeftFacingRunningPose(source) ||
-                      SamusPoseMetadata.IsMoonwalkingPose(source) ||
-                      SamusPoseMetadata.IsRanIntoWallPose(source) ||
-                      SamusPoseMetadata.IsRightFacingLandingPose(source) ||
-                      SamusPoseMetadata.IsLeftFacingLandingPose(source) ||
-                      SamusPoseMetadata.IsRightFacingCrouchingPose(source) ||
-                      SamusPoseMetadata.IsLeftFacingCrouchingPose(source)):
-                SamusPosturePoseTransitions.TryApplyPostureTransition(samus, 
-
-                    _room.LevelData ?? throw new InvalidOperationException(
-                        "Posture transition requires active room level data."),
-                    targetPose,
-                    _clock.Counter,
-                    plms);
-                break;
-            case var (source, sparkTarget)
-                when source is
-                         SamusPoseId.ShinesparkWindupRightPose or
-                         SamusPoseId.ShinesparkWindupLeftPose &&
-                     sparkTarget is
-                         SamusPoseId.ShinesparkHorizontalRightPose or
-                         SamusPoseId.ShinesparkHorizontalLeftPose or
-                         SamusPoseId.ShinesparkVerticalRightPose or
-                         SamusPoseId.ShinesparkVerticalLeftPose or
-                         SamusPoseId.ShinesparkDiagonalRightPose or
-                         SamusPoseId.ShinesparkDiagonalLeftPose:
-                // `$91:AD6C/$AD80` are ordinary held/new input records, but
-                // `$91:F80F` installs a special movement pointer instead of
-                // invoking a normal movement-type initializer.
-                SamusAerialPoseTransitions.ApplyShinesparkDirectionTransition(samus, 
-                    targetPose);
-                break;
-            default:
-                // MOVEMENT_COVERAGE exhaustively audits every active retail
-                // transition pair entering this dispatcher. A ROM match not
-                // owned by one of the explicit families above means the pose
-                // table or state was mixed from an incompatible revision.
-                throw new InvalidDataException(
-                    $"Grounded input transition ${(int)frame.PoseAtFrameStart:X2} -> " +
-                    $"${(int)targetPose:X2} escaped the exhaustive retail dispatcher.");
-        }
-    }
-
-    /// <summary>
-    /// Applies the command alpha's lookup failure selected ($91:82D9 and $91:8304) when no transition won: hurt and
-    /// boost releases, grabbed, wall-jump and ball fallbacks, running deceleration and stops, and the aim, turn and
-    /// aerial definition fallbacks.
-    /// </summary>
-    private void ApplyLookupFailureCommand(SamusHandlerFrame frame, SamusState samus)
-    {
-        if (frame.PoseAtFrameStart is SamusPoseId.KnockbackRightPose or SamusPoseId.KnockbackLeftPose &&
-                 _player.ProspectiveSamusFallbackPose == frame.PoseAtFrameStart)
-        {
-            // The retained hurt pose still executes prospective command two.
-            // Reset deceleration and cancel the momentum flag after movement.
-            // Extra speed survives this command, but the next normal mover
-            // consumes the cancellation through HandleExtraRunSpeed.
-            samus.HorizontalSpeed.AccelerationMode = SamusAccelerationMode.Accelerating;
-            samus.HorizontalSpeed.CancelRunningMomentum(SamusPoseMetadata.ReadFacingDirection(samus));
-        }
-        else if (frame.PoseAtFrameStart is SamusPoseId.DamageBoostRightPose or SamusPoseId.DamageBoostLeftPose &&
-                 _player.ProspectiveSamusFallbackPose is { } boostFallback &&
-                 boostFallback != frame.PoseAtFrameStart)
-        {
-            // Releasing every boost chord reaches definition byte two, `$4D/$4E`:
-            // the same initializer as the table's held-Jump exit.
-            SamusKnockbackMovement.ApplyDamageBoostPoseTransition(
-                samus,
-                unchecked(boostFallback),
-                _controller1.NewlyPressed);
-        }
-        else if (SamusPoseMetadata.IsDraygonGrabbedPose(frame.PoseAtFrameStart) &&
-                 _player.ProspectiveSamusFallbackPose is { } draygonFallback)
-        {
-            // Zero input uses pose-definition byte two, returning aimed/firing/
-            // struggling art to neutral `$BA/$EC` without touching owner placement.
-            SamusPoseMetadata.ApplyDraygonGrabbedPoseChange(samus, 
-                unchecked(draygonFallback));
-        }
-        else if (SamusPoseMetadata.IsWallJumpPose(frame.PoseAtFrameStart) &&
-                 _player.ProspectiveSamusFallbackPose is
-                     SamusPoseId.SpinJumpRightPose or SamusPoseId.SpinJumpLeftPose)
-        {
-            // Definition byte two leaves the launch animation for ordinary spin
-            // art. Type $14 selects command six in $91:8304. HandleSamusPoseChange
-            // ($91:F426) sets carry only when InitializeSamusPose itself replaces the
-            // installed pose; then UpdateSamusPose ($91:EBEE) skips the command. So
-            // a spin jump keeps its launch speed only when initialization promotes it
-            // to Space Jump or Screw Attack; otherwise EC85 clears base/extra speed.
-            SamusPoseId spinFallback = unchecked(_player.ProspectiveSamusFallbackPose.Value);
-            SamusAerialPoseTransitions.ApplySpinJumpDirectionTransition(samus, spinFallback);
-            if (samus.Pose == spinFallback)
-                samus.HorizontalSpeed.ClearHorizontalMomentum(SamusPoseMetadata.ReadFacingDirection(samus));
-        }
-        else if (frame.PoseAtFrameStart is SamusPoseId.MorphBallFallingRightPose or SamusPoseId.MorphBallFallingLeftPose &&
-                 _player.ProspectiveSamusFallbackPose == frame.PoseAtFrameStart)
-        {
-            samus.HorizontalSpeed.ApplyDeceleratingInputFallback(
-                frame.DeceleratingFallbackHasMomentum, SamusPoseMetadata.ReadFacingDirection(samus));
-        }
-        else if (frame.PoseAtFrameStart is SamusPoseId.SpringBallJumpRightPose or SamusPoseId.SpringBallJumpLeftPose or
-                     SamusPoseId.SpringBallFallingRightPose or SamusPoseId.SpringBallFallingLeftPose &&
-                 _player.ProspectiveSamusFallbackPose == frame.PoseAtFrameStart)
-        {
-            // Spring Ball in air/falling (types $12/$13) select command six in
-            // $91:8304. After this frame's movement, $91:EC85 clears mode and base
-            // speed and falls through to $91:EC8E's boost/extra-speed cancel.
-            samus.HorizontalSpeed.ClearHorizontalMomentum(SamusPoseMetadata.ReadFacingDirection(samus));
-        }
-        else if (frame.PoseAtFrameStart is SamusPoseId.MorphBallGroundRightPose or SamusPoseId.MorphBallGroundLeftPose or
-                     SamusPoseId.SpringBallGroundRightPose or SamusPoseId.SpringBallGroundLeftPose &&
-                 _player.ProspectiveSamusFallbackPose == frame.PoseAtFrameStart)
-        {
-            // $91:EC85 clears base/mode, then cancels extra running momentum.
-            // Consume the same-pose command after this frame's movement.
-            samus.HorizontalSpeed.ClearHorizontalMomentum(SamusPoseMetadata.ReadFacingDirection(samus));
-        }
-        else if ((frame.PoseAtFrameStart is SamusPoseId.MorphBallMovingRightPose or
-                     SamusPoseId.MorphBallMovingLeftPose or
-                     SamusPoseId.SpringBallMovingRightPose or
-                     SamusPoseId.SpringBallMovingLeftPose) &&
-                 _player.ProspectiveSamusFallbackPose == frame.PoseAtFrameStart)
-        {
-            // Prospective command one rechecks the post-movement base words. A
-            // residue selects mode two deceleration; exact zero falls through to
-            // command two's stopped mode and definition fallback on the next frame.
-            samus.HorizontalSpeed.AccelerationMode =
-                samus.HorizontalSpeed.BaseFixed != 0 ? SamusAccelerationMode.Decelerating : SamusAccelerationMode.Accelerating;
-        }
-        else if ((frame.PoseAtFrameStart is SamusPoseId.MorphBallMovingRightPose or
-                     SamusPoseId.MorphBallMovingLeftPose or
-                     SamusPoseId.SpringBallMovingRightPose or
-                     SamusPoseId.SpringBallMovingLeftPose) &&
-                 _player.ProspectiveSamusFallbackPose is
-                     SamusPoseId.MorphBallGroundRightPose or SamusPoseId.MorphBallGroundLeftPose or
-                     SamusPoseId.SpringBallGroundRightPose or SamusPoseId.SpringBallGroundLeftPose)
-        {
-            // $91:EC85 command six clears base and extra momentum after the
-            // current movement frame for both grounded ball movement types.
-            samus.HorizontalSpeed.ClearHorizontalMomentum(SamusPoseMetadata.ReadFacingDirection(samus));
-            SamusPosturePoseTransitions.ApplyMorphBallPoseChange(samus, 
-                unchecked(_player.ProspectiveSamusFallbackPose.Value));
-        }
-        else if ((SamusPoseMetadata.IsRightFacingRunningPose(frame.PoseAtFrameStart) ||
-                  SamusPoseMetadata.IsLeftFacingRunningPose(frame.PoseAtFrameStart)) &&
-                 _player.ProspectiveSamusFallbackPose == frame.PoseAtFrameStart)
-        {
-            // Retaining the running fallback selected command one in alpha.
-            // After movement, fold extra dash speed into base and cancel boost
-            // before decelerating; changing only the mode leaves stale dash
-            // speed alive and changes the subsequent stopping trajectory.
-            samus.HorizontalSpeed.ApplyDeceleratingInputFallback(
-                selectedMomentumCommand: true, SamusPoseMetadata.ReadFacingDirection(samus));
-        }
-        else if (SamusPoseMetadata.IsRightFacingRunningPose(frame.PoseAtFrameStart) &&
-                 _player.ProspectiveSamusFallbackPose == SamusPoseId.FacingRightNormalPose)
-        {
-            samus.HorizontalSpeed.AccelerationMode = SamusAccelerationMode.Accelerating;
-            if (frame.PoseAtFrameStart == SamusPoseId.MovingRightNormalPose)
-                SamusGroundedPoseTransitions.ApplyRunningRightToStandingRight(samus);
-            else
-                SamusGroundedPoseTransitions.ApplyGroundedAimTransition(samus, SamusPoseId.FacingRightNormalPose);
-        }
-        else if (SamusPoseMetadata.IsLeftFacingRunningPose(frame.PoseAtFrameStart) &&
-                 _player.ProspectiveSamusFallbackPose == SamusPoseId.FacingLeftNormalPose)
-        {
-            samus.HorizontalSpeed.AccelerationMode = SamusAccelerationMode.Accelerating;
-            if (frame.PoseAtFrameStart == SamusPoseId.MovingLeftNormalPose)
-                SamusGroundedPoseTransitions.ApplyRunningLeftToStandingLeft(samus);
-            else
-                SamusGroundedPoseTransitions.ApplyGroundedAimTransition(samus, SamusPoseId.FacingLeftNormalPose);
-        }
-        else if (SamusPoseMetadata.IsMoonwalkingPose(frame.PoseAtFrameStart) &&
-                 _player.ProspectiveSamusFallbackPose is { } moonwalkFallback)
-        {
-            // Command two selected the literal standing/aim fallback during alpha.
-            // Applying it after movement preserves the native one-last-step timing.
-            SamusGroundedPoseTransitions.ApplyMoonwalkPoseChange(samus, 
-                unchecked(moonwalkFallback),
-                _options.MoonwalkEnabled);
-        }
-        else if (SamusPoseMetadata.IsAimedRanIntoWallPose(frame.PoseAtFrameStart) &&
-                 _player.ProspectiveSamusFallbackPose is { } wallFallback)
-        {
-            // `$CF-$D2` store `$89/$8A` in pose-definition byte two. The stable
-            // target shares radius, animation list, and type-$15 cleanup physics.
-            SamusGroundedPoseTransitions.ApplyGroundedAimTransition(samus, 
-                unchecked(wallFallback));
-        }
-        else if ((frame.PoseAtFrameStart is
-                      SamusPoseId.StandingAimUpRightPose or
-                      SamusPoseId.StandingAimUpLeftPose or
-                      SamusPoseId.StandingAimDiagonalUpRightPose or
-                      SamusPoseId.StandingAimDiagonalUpLeftPose or
-                      SamusPoseId.StandingAimDiagonalDownRightPose or
-                      SamusPoseId.StandingAimDiagonalDownLeftPose ||
-                  SamusPoseMetadata.IsAimedCrouchingPose(frame.PoseAtFrameStart)) &&
-                 _player.ProspectiveSamusFallbackPose is { } aimFallback)
-        {
-            // Only `$91:82D9`'s explicit fallback path above populates this value.
-            // Validate and apply it through the same radius/animation seam as
-            // held-input aim changes; never assign the ROM byte directly to Pose.
-            SamusGroundedPoseTransitions.ApplyGroundedAimTransition(samus, 
-                unchecked(aimFallback));
-        }
-        else if (frame.UsePoseDefinitionFallback && _player.ProspectiveSamusPose is null &&
-                 samus.Pose == frame.PoseAtFrameStart &&
-                 SamusPoseMetadata.IsAimedCrouchingTurnPose(frame.PoseAtFrameStart) &&
-                 _player.ProspectiveSamusFallbackPose is { } crouchingTurnFallback)
-        {
-            SamusGroundedPoseTransitions.ApplyAimedCrouchingTurnInputFallback(samus, 
-                unchecked(crouchingTurnFallback));
-        }
-        else if (frame.UsePoseDefinitionFallback && _player.ProspectiveSamusPose is null &&
-                 samus.Pose == frame.PoseAtFrameStart &&
-                 (SamusPoseMetadata.IsAerialTurnPose(frame.PoseAtFrameStart) ||
-                  frame.MovementTypeAtFrameStart == SamusMovementType.TurningOnGround))
-        {
-            // A $FF definition fallback retains the animation, not the momentum
-            // command. Native command two still cancels reverse acceleration,
-            // for ground turns ($0E) exactly as for aerial ones ($17/$18).
-            SamusGroundedPoseTransitions.ApplyTurnInputFallback(samus, frame.MovementTypeAtFrameStart);
-        }
-        else if (frame.MovementTypeAtFrameStart == SamusMovementType.NormalJumping &&
-                 _player.ProspectiveSamusFallbackPose is { } jumpFallback)
-        {
-            // An unchanged prospective pose must not reset animation or invoke
-            // compact-radius expansion. Command one still folds momentum after
-            // beta movement and rechecks the remaining base speed there.
-            if (jumpFallback != samus.Pose)
-                SamusAerialPoseTransitions.ApplyAerialAimTransition(samus, unchecked(jumpFallback));
-            samus.HorizontalSpeed.ApplyDeceleratingInputFallback(
-                frame.DeceleratingFallbackHasMomentum, SamusPoseMetadata.ReadFacingDirection(samus));
-        }
-        else if (SamusPoseMetadata.IsAimedAerialPose(frame.PoseAtFrameStart) &&
-                 _player.ProspectiveSamusFallbackPose is { } aerialFallback)
-        {
-            // Install the fallback's pose metadata and native initializer first.
-            // Falling command eight below then clears only the extra component;
-            // it must not be folded into base speed like running deceleration.
-            // A retained compact pose selects history/momentum work only;
-            // native pose initialization and animation restart require a change.
-            if (aerialFallback != samus.Pose)
-                SamusAerialPoseTransitions.ApplyAerialAimTransition(samus, 
-                    unchecked(aerialFallback));
-        }
+        SamusPoseId source = frame.PoseAtFrameStart;
+        SamusPoseId? fallback = _player.ProspectiveSamusFallbackPose;
+        SamusNoTransitionSetups.For(source, frame.MovementTypeAtFrameStart).Apply(_setups, frame, samus, source, fallback);
     }
 }

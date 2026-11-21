@@ -1,19 +1,21 @@
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Samus.Drawing;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
 using static SuperMetroid.Verification.Harness.SyntheticSamusCartridgeVerification;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
+using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.Core.Samus.Movement;
-using SuperMetroid.Core.Samus.Palettes;
+using SuperMetroid.Core.Samus.Colours;
 using SuperMetroid.Core.Samus.Poses;
-using SuperMetroid.Core.Samus.Artwork;
 namespace SuperMetroid.Verification.Samus;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Progression;
+using SuperMetroid.AssetExtraction.Samus;
+using SuperMetroid.AssetExtraction.Samus.Artwork;
 
 /// <summary>Checks Samus pose-input matching, horizontal speed, and external displacement arithmetic.</summary>
 internal static class SamusMotionCoreVerification
@@ -28,47 +30,45 @@ internal static void VerifySamusPoseTransitionMatching()
     // matching: Jump+Up outranks plain Up, which outranks Right because the matcher stops
     // at the first record whose complete required masks are present.
 
-    SamusPoseTransition jumpUp = (SamusPoseTransitionTable.Find(
+    SamusPoseTransition jumpUp = (SamusPoseInputTransitions.Find(
         currentPose: fixturePose,
-        canonicalHeldInput: SnesButton.Up | SnesButton.Right | SnesButton.A,
-        canonicalNewInput: SnesButton.A) ?? throw new InvalidOperationException("Verification requires SamusPoseTransitionTable.Find( bus, currentPose: fixturePose, canonicalHeldInput: 0x098...."));
-    AssertEqual(0x55, (byte)jumpUp.ProspectivePose, "Samus transition required-new plus held chord");
-    AssertTrue(SamusPoseInputDefinitions.TryGetPointer(fixturePose, out _),
-        "Samus transition fixture pose has an authored table");
+        heldActions: GameplayAction.Up | GameplayAction.Right | GameplayAction.Jump,
+        newlyPressedActions: GameplayAction.Jump) ?? throw new InvalidOperationException("Verification requires SamusPoseInputTransitions.Find( bus, currentPose: fixturePose, heldActions: 0x098...."));
+    AssertEqual(0x55, SamusPoseNumbers.Number(jumpUp.ProspectivePose), "Samus transition required-new plus held chord");
 
-    SamusPoseTransition up = (SamusPoseTransitionTable.Find(
+    SamusPoseTransition up = (SamusPoseInputTransitions.Find(
         currentPose: fixturePose,
-        canonicalHeldInput: (SnesButton.Up | SnesButton.Y),
-        canonicalNewInput: 0) ?? throw new InvalidOperationException("Verification requires SamusPoseTransitionTable.Find( bus, currentPose: fixturePose, canonicalHeldInput: (usho...."));
-    AssertEqual(0x03, (byte)up.ProspectivePose, "Samus transition permits extra held action");
+        heldActions: (GameplayAction.Up | GameplayAction.ItemCancel),
+        newlyPressedActions: 0) ?? throw new InvalidOperationException("Verification requires SamusPoseInputTransitions.Find( bus, currentPose: fixturePose, heldActions: (usho...."));
+    AssertEqual(0x03, SamusPoseNumbers.Number(up.ProspectivePose), "Samus transition permits extra held action");
 
-    SamusPoseTransition right = (SamusPoseTransitionTable.Find(
+    SamusPoseTransition right = (SamusPoseInputTransitions.Find(
         currentPose: fixturePose,
-        canonicalHeldInput: SnesButton.Right,
-        canonicalNewInput: 0) ?? throw new InvalidOperationException("Verification requires SamusPoseTransitionTable.Find( bus, currentPose: fixturePose, canonicalHeldInput: 0x010...."));
-    AssertEqual(0x09, (byte)right.ProspectivePose, "Samus standing Right proposes running pose");
+        heldActions: GameplayAction.Right,
+        newlyPressedActions: 0) ?? throw new InvalidOperationException("Verification requires SamusPoseInputTransitions.Find( bus, currentPose: fixturePose, heldActions: 0x010...."));
+    AssertEqual(0x09, SamusPoseNumbers.Number(right.ProspectivePose), "Samus standing Right proposes running pose");
 
     AssertEqual<SamusPoseTransition?>(null,
-        SamusPoseTransitionTable.Find(fixturePose, canonicalHeldInput: 0, canonicalNewInput: 0),
+        SamusPoseInputTransitions.Find(fixturePose, heldActions: 0, newlyPressedActions: 0),
         "Samus zero input bypasses transition table");
     AssertEqual<SamusPoseTransition?>(null,
-        SamusPoseTransitionTable.Find(
+        SamusPoseInputTransitions.Find(
             SamusPoseId.MovingRightGunExtendedPose,
-            canonicalHeldInput: (SnesButton.Right | SnesButton.X),
-            canonicalNewInput: 0),
+            heldActions: (GameplayAction.Right | GameplayAction.Shoot),
+            newlyPressedActions: 0),
         "Samus same-pose transition is suppressed");
     AssertEqual<SamusPoseTransition?>(null,
-        SamusPoseTransitionTable.Find(fixturePose, canonicalHeldInput: SnesButton.Down, canonicalNewInput: 0),
+        SamusPoseInputTransitions.Find(fixturePose, heldActions: GameplayAction.Down, newlyPressedActions: 0),
         "Samus transition terminator returns no match");
 
-    SamusPoseTransitionLookup zeroInput = SamusPoseTransitionTable.Lookup(
-        fixturePose, canonicalHeldInput: 0, canonicalNewInput: 0);
-    SamusPoseTransitionLookup samePose = SamusPoseTransitionTable.Lookup(
+    SamusPoseTransitionLookup zeroInput = SamusPoseInputTransitions.Lookup(
+        fixturePose, heldActions: 0, newlyPressedActions: 0);
+    SamusPoseTransitionLookup samePose = SamusPoseInputTransitions.Lookup(
         SamusPoseId.MovingRightGunExtendedPose,
-        canonicalHeldInput: (SnesButton.Right | SnesButton.X),
-        canonicalNewInput: 0);
-    SamusPoseTransitionLookup terminator = SamusPoseTransitionTable.Lookup(
-        fixturePose, canonicalHeldInput: SnesButton.Down, canonicalNewInput: 0);
+        heldActions: (GameplayAction.Right | GameplayAction.Shoot),
+        newlyPressedActions: 0);
+    SamusPoseTransitionLookup terminator = SamusPoseInputTransitions.Lookup(
+        fixturePose, heldActions: GameplayAction.Down, newlyPressedActions: 0);
     AssertTrue(zeroInput.UsesPoseDefinitionFallback,
         "Samus zero input enters pose-definition fallback");
     AssertTrue(!samePose.UsesPoseDefinitionFallback,
@@ -79,9 +79,9 @@ internal static void VerifySamusPoseTransitionMatching()
     // Pose $2F uses the authored empty list at $91:A0DC. Its immediate terminator is a
     // direct return for held input, unlike exhaustion after at least one unmatched record.
     const SamusPoseId emptyListPose = SamusPoseId.TurningRightToLeftJumpPose;
-    AssertTrue(!SamusPoseTransitionTable.Lookup(emptyListPose, SnesButton.A, 0).UsesPoseDefinitionFallback,
+    AssertTrue(!SamusPoseInputTransitions.Lookup(emptyListPose, GameplayAction.Jump, 0).UsesPoseDefinitionFallback,
         "empty pose table preserves turn momentum while Jump remains held");
-    AssertTrue(SamusPoseTransitionTable.Lookup(emptyListPose, 0, 0).UsesPoseDefinitionFallback,
+    AssertTrue(SamusPoseInputTransitions.Lookup(emptyListPose, 0, 0).UsesPoseDefinitionFallback,
         "releasing all input still invokes fallback before reading an empty table");
 
     Console.WriteLine(
@@ -94,15 +94,14 @@ internal static void VerifySamusPoseTransitionMatching()
 /// Synthetic bus bytes are the retail running entry at $90:9F61, so these assertions stay
 /// deterministic while the DebugRunner independently reads the user's cartridge.
 /// </summary>
-[PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
 internal static void VerifySamusHorizontalSpeed()
 {
     var bus = new TestAddressSpace();
-    SamusFullBodyCycleColorCatalog CycleColors() =>
-        SamusFullBodyCycleColorCatalog.Load(new MemoryStream(
-            SuperMetroid.AssetExtraction.Samus.SamusFullBodyCycleColorExtractor.Extract(bus)));
-    SamusSuitColorCatalog SuitColors() =>
-        SamusSuitColorCatalog.Load(new MemoryStream(
+    SamusFullBodyCycleColours CycleColors() =>
+        SamusFullBodyCycleColorFile.Read(new MemoryStream(
+            SuperMetroid.AssetExtraction.Samus.SamusFullBodyCycleColorExtractor.Extract(bus))).ToColours();
+    InstalledSamusSuitColors SuitColors() =>
+        SamusSuitColorFile.Read(new MemoryStream(
             SuperMetroid.AssetExtraction.Samus.SamusSuitColorExtractor.Extract(bus)));
 
     // Normal air stores $9F55. Running movement type one advances by one more 12-byte
@@ -113,30 +112,30 @@ internal static void VerifySamusHorizontalSpeed()
         0x00, 0x00, 0x00, 0x80,
     ]);
 
-    var speed = new SamusHorizontalSpeedState();
-    speed.SelectNormalAirSpeedTable();
+    var speed = new SamusHorizontalSpeedState(SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus());
+    speed.SelectAirSpeeds();
     AssertEqual(0x909f61, speed.ResolveEntryAddress(movementType: SamusMovementType.Running), "running speed entry pointer chain");
 
-    SpeedTableEntry entry = speed.ReadEntry(movementType: SamusMovementType.Running);
-    AssertEqual(SnesSignedSixteenSixteen.FromParts(0, 0x3000), entry.Acceleration,
+    SamusHorizontalSpeeds entry = speed.Speeds(movementType: SamusMovementType.Running);
+    AssertEqual(new UnsignedSixteenSixteen(0, 0x3000), entry.Acceleration,
         "running accelerates by three sixteenths of a pixel per frame");
-    AssertEqual(SnesSignedSixteenSixteen.FromParts(2, 0xc000), entry.MaximumSpeed,
+    AssertEqual(new UnsignedSixteenSixteen(2, 0xc000), entry.MaximumSpeed,
         "running caps at two and three quarter pixels per frame");
-    AssertEqual(SnesSignedSixteenSixteen.FromParts(0, 0x8000), entry.Deceleration,
+    AssertEqual(new UnsignedSixteenSixteen(0, 0x8000), entry.Deceleration,
         "running decelerates by half a pixel per frame");
 
     // Four acceleration calls produce 0.C000 exactly. Fifteen calls would reach 2.D000,
     // so the native quirked comparison clamps that result down to the table's 2.C000 cap.
     StepFrames(4, _ => speed.CalculateBaseSpeed(movementType: SamusMovementType.Running));
-    AssertEqual(0x0000c000u, speed.BaseFixed, "running acceleration after four calls");
+    AssertEqual(0x0000c000u, speed.BaseSpeed.RawValue, "running acceleration after four calls");
     StepFrames(11, _ => speed.CalculateBaseSpeed(movementType: SamusMovementType.Running));
-    AssertEqual(0x0002c000u, speed.BaseFixed, "running acceleration clamps at 2.C000");
+    AssertEqual(0x0002c000u, speed.BaseSpeed.RawValue, "running acceleration clamps at 2.C000");
 
     // Deceleration subtracts 0.8000 per call. Crossing below zero makes the signed high
     // word negative, clearing both halves and restoring acceleration mode zero.
     speed.AccelerationMode = SamusAccelerationMode.Decelerating;
     StepFrames(6, _ => speed.CalculateBaseSpeed(movementType: SamusMovementType.Running));
-    AssertEqual(0u, speed.BaseFixed, "running deceleration underflow clears speed");
+    AssertEqual(0u, speed.BaseSpeed.RawValue, "running deceleration underflow clears speed");
     AssertEqual(SamusAccelerationMode.Accelerating, speed.AccelerationMode, "running deceleration restores acceleration mode");
 
     // `$90:973E` adds the literal no-booster 0.1000 pair once per running+B frame. The
@@ -145,13 +144,13 @@ internal static void VerifySamusHorizontalSpeed()
     StepFrames(32, _ =>
         speed.HandleExtraRunSpeed(
             movementType: SamusMovementType.Running,
-            controllerInput: SnesButton.B,
+            controllerInput: GameplayAction.Dash,
             speedBoosterEquipped: false));
     AssertTrue(speed.HasRunningMomentum, "ordinary Dash establishes native momentum flag");
-    AssertEqual(0, speed.SpeedBoostCounter.RawValue, "ordinary Dash leaves booster stage zero");
+    AssertEqual(new SamusSpeedBoostCounter(0, 0), speed.SpeedBoostCounter, "ordinary Dash leaves booster stage zero");
     AssertEqual(2, speed.ExtraRunSpeed.Whole, "ordinary Dash whole-speed cap");
     AssertEqual(0, speed.ExtraRunSpeed.Fraction, "ordinary Dash fractional-speed cap");
-    speed.HandleExtraRunSpeed(SamusMovementType.Running, SnesButton.B, speedBoosterEquipped: false);
+    speed.HandleExtraRunSpeed(SamusMovementType.Running, GameplayAction.Dash, speedBoosterEquipped: false);
     AssertEqual(2, speed.ExtraRunSpeed.Whole, "ordinary Dash remains clamped on next call");
 
     // B release and an airborne movement type both take `$90:9808`; a set momentum flag
@@ -168,68 +167,73 @@ internal static void VerifySamusHorizontalSpeed()
     // Ordinary Dash uses the compiled native ten-frame, two-tick cadence. Do not
     // rewrite the cartridge pointer/delay ROM in the fake bus: gameplay now reads
     // those immutable definitions from SamusRunningCadenceDefinitions.
-    var dashAnimation = new SamusState { Pose = SamusPoseId.MovingRightNormalPose };
+    var dashAnimation = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
+    {
+        Pose = SamusPoseId.MovingRightNormalPose,
+        // She runs in a room, whose footsteps her stride's foot contacts raise: a dry one, the Landing Site without its rain.
+        Ground = RoomDefinitions.LandingSite.Ground,
+    };
     SamusPresentation.InitializeAnimation(dashAnimation);
     dashAnimation.HorizontalSpeed.HandleExtraRunSpeed(
         movementType: SamusMovementType.Running,
-        controllerInput: SnesButton.B,
+        controllerInput: GameplayAction.Dash,
         speedBoosterEquipped: false);
     for (int tick = 0; tick < 2; tick++)
-        SamusPresentation.AnimateNoFx(dashAnimation, new SamusAnimationStep { Random = new CartridgeRandom(), ControllerInput = SnesButton.B });
-    AssertEqual(1, dashAnimation.AnimationFrame, "Dash advances into running frame one");
+        SamusPresentation.Animate(dashAnimation, new SamusAnimationStep { Ground = dashAnimation.Ground, Random = new SharedRandom(), ControllerInput = GameplayAction.Dash });
+    AssertEqual(1, dashAnimation.AnimationNumber, "Dash advances into running frame one");
     AssertEqual(2, dashAnimation.AnimationFrameTimer.RawValue, "Dash selects native frame-one delay");
     for (int tick = 0; tick < 18; tick++)
-        SamusPresentation.AnimateNoFx(dashAnimation, new SamusAnimationStep { Random = new CartridgeRandom(), ControllerInput = SnesButton.B });
-    AssertEqual(0, dashAnimation.AnimationFrame, "Dash command interception restarts frame zero");
+        SamusPresentation.Animate(dashAnimation, new SamusAnimationStep { Ground = dashAnimation.Ground, Random = new SharedRandom(), ControllerInput = GameplayAction.Dash });
+    AssertEqual(0, dashAnimation.AnimationNumber, "Dash command interception restarts frame zero");
     AssertEqual(2, dashAnimation.AnimationFrameTimer.RawValue, "Dash restart uses shared frame-zero delay");
 
     // Native stages zero through three last one command loop; stage four lasts two.
     // Their compiled cadence still publishes the native echo/contact-damage events.
 
-    var booster = new SamusHorizontalSpeedState();
+    var booster = new SamusHorizontalSpeedState(SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus());
     booster.HandleExtraRunSpeed(
         movementType: SamusMovementType.Running,
-        controllerInput: SnesButton.B,
+        controllerInput: GameplayAction.Dash,
         speedBoosterEquipped: true);
     AssertTrue(booster.HasRunningMomentum, "Speed Booster establishes momentum");
-    AssertEqual(1, booster.SpeedBoostCounter.RawValue, "Speed Booster seeds native stage-zero countdown");
-    AssertEqual(1, booster.SpecialPaletteTimer.RawValue, "Speed Booster seeds special-palette timer");
+    AssertEqual(new SamusSpeedBoostCounter(0, 1), booster.SpeedBoostCounter, "Speed Booster seeds native stage-zero countdown");
+    AssertEqual(1, booster.CycleShadeTimer, "Speed Booster seeds special-palette timer");
 
     // Hexadecimal `.1000` is one sixteenth, so 112 movement calls reach 7.0000 exactly.
     for (int frame = 1; frame < 112; frame++)
     {
         booster.HandleExtraRunSpeed(
             movementType: SamusMovementType.Running,
-            controllerInput: SnesButton.B,
+            controllerInput: GameplayAction.Dash,
             speedBoosterEquipped: true);
     }
     AssertEqual(7, booster.ExtraRunSpeed.Whole, "Speed Booster reaches exact 7.0000 cap");
     AssertEqual(0, booster.ExtraRunSpeed.Fraction, "Speed Booster cap has zero fraction");
 
-    ushort boostFrame = 1;
+    int echoRequests = 0;
     for (int command = 0; command < 4; command++)
     {
         bool intercepted = booster.TryAdvanceSpeedBoosterAnimationStage(
-            null,
+            new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(),
             movementType: SamusMovementType.Running,
-            controllerInput: SnesButton.B,
-            animationFrameBuffer: 0,
-            ref boostFrame,
-            out ushort boostTimer);
+            controllerInput: GameplayAction.Dash,
+            extraAnimationDelay: 0,
+            out int boostTimer,
+            requestEchoSound: () =>
+            {
+                echoRequests++;
+                // The echo is admitted behind as many requests as the boost's full stage, which restarts on that stage's cadence.
+                return SuperMetroid.Core.Compatibility.SoundQueueAdmission.Admitted(SamusSpeedBoostCounter.FullStage);
+            });
         if (command == 0)
         {
-            AssertTrue(intercepted, "first stage-zero command advances Speed Booster");
-            AssertEqual(0, boostFrame, "Speed Booster stage change restarts animation");
+            AssertTrue(intercepted, "first stage-zero command advances Speed Booster and restarts the run");
             AssertEqual(2, boostTimer, "stage-one delay matches native cadence");
         }
     }
-    AssertEqual(0x0402, booster.SpeedBoostCounter.RawValue, "Speed Booster reaches stage four countdown");
-    AssertTrue(booster.EchoSoundRequested, "stage four publishes speed-echo sound event");
-    AssertTrue(booster.ConsumeEchoSoundRequest(),
-        "frontend can consume the speed-echo publication exactly once");
-    AssertTrue(!booster.ConsumeEchoSoundRequest(),
-        "consumed speed-echo publication cannot replay on a later frame");
-    AssertEqual(SamusContactDamageIndex.None, booster.ContactDamageIndex, "stage four animation waits for movement to publish contact damage");
+    AssertEqual(new SamusSpeedBoostCounter(4, 2), booster.SpeedBoostCounter, "Speed Booster reaches stage four countdown");
+    AssertEqual(1, echoRequests, "reaching stage four requests the speed-echo sound once, as the stage advances");
+    AssertEqual(SamusBodyAttack.None, booster.BodyAttack, "stage four animation waits for movement to publish contact damage");
 
     // $90:9813 is a common epilogue, including the released/airborne/liquid
     // branches. Beta clears contact damage each frame; retained blue speed
@@ -238,214 +242,212 @@ internal static void VerifySamusHorizontalSpeed()
     foreach (bool liquid in new[] { false, true })
     foreach (bool activeStage in new[] { false, true })
     {
-        var retainedBoost = new SamusHorizontalSpeedState
+        var retainedBoost = new SamusHorizontalSpeedState(SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus())
         {
             HasRunningMomentum = true,
-            ExtraRunSpeed = new SnesUnsignedSixteenSixteen(7, 0),
-            SpeedBoostCounter = new SamusSpeedBoostCounter(activeStage ? (ushort)0x0401 : (ushort)0x0301),
-            ContactDamageIndex = SamusContactDamageIndex.None,
+            ExtraRunSpeed = new UnsignedSixteenSixteen(7, 0),
+            SpeedBoostCounter = activeStage ? new SamusSpeedBoostCounter(4, 1) : new SamusSpeedBoostCounter(3, 1),
+            BodyAttack = SamusBodyAttack.None,
         };
         retainedBoost.HandleExtraRunSpeed(movement, 0, true, liquidImpeded: liquid);
-        AssertEqual(activeStage ? SamusContactDamageIndex.SpeedBooster : SamusContactDamageIndex.None, retainedBoost.ContactDamageIndex,
+        AssertEqual(activeStage ? SamusBodyAttack.SpeedBooster : SamusBodyAttack.None, retainedBoost.BodyAttack,
             "retained boost publishes contact protection only in active stage");
         AssertEqual(7, retainedBoost.ExtraRunSpeed.Whole, "released boost retains numeric speed");
     }
 
     // The active suit/phase pointer lists are compiled. Distinct first/second
     // colors at their actual targets prove the one-then-four timer progression.
-    AssertTrue(SamusPaletteRomData.FullBodyCycles.TryActiveSpeedBoosterPalettePointer(
+    AssertTrue(SamusShadeDefinitions.FullBodyCycles.TryActiveSpeedBoosterPalettePointer(
         0, 0, out ushort powerBoostFirst), "compiled first Power boost phase exists");
-    AssertTrue(SamusPaletteRomData.FullBodyCycles.TryActiveSpeedBoosterPalettePointer(
+    AssertTrue(SamusShadeDefinitions.FullBodyCycles.TryActiveSpeedBoosterPalettePointer(
         0, 2, out ushort powerBoostSecond), "compiled second Power boost phase exists");
     SyntheticSamusCartridge.WriteSamusPaletteColors(bus, powerBoostFirst, 0x1234);
     SyntheticSamusCartridge.WriteSamusPaletteColors(bus, powerBoostSecond, 0x4567);
     SyntheticSamusCartridge.WriteSamusPaletteColors(
-        bus, SamusPaletteRomData.Common.NormalSuitPalettePointer(0), 0x0321);
+        bus, SamusPaletteNative.NormalSuitPalettePointer(0), 0x0321);
 
-    var boostCgram = new SnesCgram();
-    AssertTrue(booster.UpdateSpeedBoosterPalette(boostCgram, new SpeedBoosterPaletteFrame { MovementType = SamusMovementType.Running, AnimationFrame = 0, EquippedItems = (SamusEquipmentFlags)0x2000 }, suitColors: SuitColors(), cycleColors: CycleColors()),
-        "stage-four palette timer one copies immediately");
-    AssertEqual(0x1234, boostCgram.Colors[192], "first Speed Booster palette comes from bank $9B");
-    AssertEqual(2, booster.SpecialPaletteFrame, "Speed Booster palette advances to pointer offset two");
-    AssertEqual(4, booster.SpecialPaletteTimer.RawValue, "Speed Booster palette reloads four-frame timer");
+    var boostColours = new SamusColours();
+    booster.UpdateSpeedBoosterGlow(boostColours, new SpeedBoosterGlowFrame { MovementType = SamusMovementType.Running, SpinPlace = SpinGlowPlace.NotSpinning, EquippedItems = SamusEquipmentFlags.SpeedBooster, SuppressActiveSpeedBoosterGlow = false, BottomBoundarySubmerged = false });
+    AssertEqual(0x1234, boostColours.ShownSuit((InstalledFixtures.SamusShadeSources with { Suits = SuitColors(), FullBodyCycles = CycleColors() }))[0], "first Speed Booster palette comes from bank $9B");
+    AssertEqual(1, booster.CycleShadeStep, "Speed Booster palette advances to its second step");
+    AssertEqual(4, booster.CycleShadeTimer, "Speed Booster palette reloads four-frame timer");
     for (int paletteTick = 0; paletteTick < 3; paletteTick++)
     {
-        AssertTrue(!booster.UpdateSpeedBoosterPalette(boostCgram, new SpeedBoosterPaletteFrame { MovementType = SamusMovementType.Running, AnimationFrame = 0, EquippedItems = (SamusEquipmentFlags)0x2000 }),
-            "Speed Booster palette waits during positive timer");
+        booster.UpdateSpeedBoosterGlow(boostColours, new SpeedBoosterGlowFrame { MovementType = SamusMovementType.Running, SpinPlace = SpinGlowPlace.NotSpinning, EquippedItems = SamusEquipmentFlags.SpeedBooster, SuppressActiveSpeedBoosterGlow = false, BottomBoundarySubmerged = false });
     }
-    AssertTrue(booster.UpdateSpeedBoosterPalette(boostCgram, new SpeedBoosterPaletteFrame { MovementType = SamusMovementType.Running, AnimationFrame = 0, EquippedItems = (SamusEquipmentFlags)0x2000 }, suitColors: SuitColors(), cycleColors: CycleColors()),
-        "fourth Speed Booster palette tick copies next frame");
-    AssertEqual(0x4567, boostCgram.Colors[192], "second Speed Booster palette pointer");
+    booster.UpdateSpeedBoosterGlow(boostColours, new SpeedBoosterGlowFrame { MovementType = SamusMovementType.Running, SpinPlace = SpinGlowPlace.NotSpinning, EquippedItems = SamusEquipmentFlags.SpeedBooster, SuppressActiveSpeedBoosterGlow = false, BottomBoundarySubmerged = false });
+    AssertEqual(0x4567, boostColours.ShownSuit((InstalledFixtures.SamusShadeSources with { Suits = SuitColors(), FullBodyCycles = CycleColors() }))[0], "second Speed Booster palette pointer");
 
     // `$91:D9B2-$D9D8` performs its bottom-boundary liquid gate before either the Screw
     // Attack or active Speed Booster branches. A submerged Power/Varia body returns with
     // carry set: neither CGRAM nor the shared timer/index words may move. Gravity Suit's
     // palette-index bit two bypasses that exact gate and must still follow the ROM pointer.
-    AssertTrue(SamusPaletteRomData.FullBodyCycles.TryActiveSpeedBoosterPalettePointer(
+    AssertTrue(SamusShadeDefinitions.FullBodyCycles.TryActiveSpeedBoosterPalettePointer(
         4, 0, out ushort gravityBoostFirst), "compiled first Gravity boost phase exists");
     SyntheticSamusCartridge.WriteSamusPaletteColors(bus, gravityBoostFirst, 0x6a5a);
-    var submergedBoost = new SamusHorizontalSpeedState { SpeedBoostCounter = new SamusSpeedBoostCounter(0x0401) };
-    var submergedBoostCgram = new SnesCgram();
-    submergedBoostCgram.SetColor(192, Bgr555.FromWord(0x7777));
-    AssertTrue(!submergedBoost.UpdateSpeedBoosterPalette(submergedBoostCgram, new SpeedBoosterPaletteFrame { MovementType = SamusMovementType.Running, AnimationFrame = 0, EquippedItems = (SamusEquipmentFlags)0x2000, BottomBoundarySubmerged = true }),
-        "submerged Power Suit suppresses active Speed Booster palette copy");
-    AssertTrue(!submergedBoost.UpdateSpeedBoosterPalette(submergedBoostCgram, new SpeedBoosterPaletteFrame { MovementType = SamusMovementType.Running, AnimationFrame = 0, EquippedItems = (SamusEquipmentFlags)0x2001, BottomBoundarySubmerged = true }),
-        "submerged Varia Suit suppresses active Speed Booster palette copy");
-    AssertEqual(0x7777, submergedBoostCgram.Colors[192],
+    var submergedBoost = new SamusHorizontalSpeedState(SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus()) { SpeedBoostCounter = new SamusSpeedBoostCounter(4, 1) };
+    var submergedBoostColours = new SamusColours();
+    // A sentinel shade shows whether the handler changed the suit's (#1512).
+    submergedBoostColours.ShowSuit(SamusShades.ChargedShotGlow);
+    submergedBoost.UpdateSpeedBoosterGlow(submergedBoostColours, new SpeedBoosterGlowFrame { MovementType = SamusMovementType.Running, SpinPlace = SpinGlowPlace.NotSpinning, EquippedItems = SamusEquipmentFlags.SpeedBooster, BottomBoundarySubmerged = true, SuppressActiveSpeedBoosterGlow = false });
+    submergedBoost.UpdateSpeedBoosterGlow(submergedBoostColours, new SpeedBoosterGlowFrame { MovementType = SamusMovementType.Running, SpinPlace = SpinGlowPlace.NotSpinning, EquippedItems = (SamusEquipmentFlags.VariaSuit | SamusEquipmentFlags.SpeedBooster), BottomBoundarySubmerged = true, SuppressActiveSpeedBoosterGlow = false });
+    AssertEqual(SamusShades.ChargedShotGlow, submergedBoostColours.Suit,
         "submerged Speed Booster leaves live Samus palette untouched");
-    AssertEqual(0, submergedBoost.SpecialPaletteTimer.RawValue,
+    // A glow not yet started holds one update: its next boosted update moves it on (#2447).
+    AssertEqual(1, submergedBoost.CycleShadeTimer,
         "submerged Speed Booster freezes common palette timer");
-    AssertEqual(0, submergedBoost.SpecialPaletteFrame,
+    AssertEqual(0, submergedBoost.CycleShadeStep,
         "submerged Speed Booster freezes palette-list offset");
-    AssertTrue(submergedBoost.UpdateSpeedBoosterPalette(submergedBoostCgram, new SpeedBoosterPaletteFrame { MovementType = SamusMovementType.Running, AnimationFrame = 0, EquippedItems = (SamusEquipmentFlags.GravitySuit | SamusEquipmentFlags.SpeedBooster), BottomBoundarySubmerged = true }, suitColors: SuitColors(), cycleColors: CycleColors()),
-        "submerged Gravity Suit bypasses Speed Booster palette suppression");
-    AssertEqual(0x6a5a, submergedBoostCgram.Colors[192],
+    submergedBoost.UpdateSpeedBoosterGlow(submergedBoostColours, new SpeedBoosterGlowFrame { MovementType = SamusMovementType.Running, SpinPlace = SpinGlowPlace.NotSpinning, EquippedItems = (SamusEquipmentFlags.GravitySuit | SamusEquipmentFlags.SpeedBooster), BottomBoundarySubmerged = true, SuppressActiveSpeedBoosterGlow = false });
+    AssertEqual(0x6a5a, submergedBoostColours.ShownSuit((InstalledFixtures.SamusShadeSources with { Suits = SuitColors(), FullBodyCycles = CycleColors() }))[0],
         "submerged Gravity Suit Speed Booster palette remains ROM-authored");
 
     // The same early return surrounds Screw Attack. Exercise it independently so a future
     // refactor cannot fix running boost while accidentally leaving the spin palette active.
-    AssertTrue(SamusPaletteRomData.FullBodyCycles.TryScrewAttackPalettePointer(
+    AssertTrue(SamusShadeDefinitions.FullBodyCycles.TryScrewAttackPalettePointer(
         4, 0, out ushort gravityScrewFirst), "compiled first Gravity Screw phase exists");
     SyntheticSamusCartridge.WriteSamusPaletteColors(bus, gravityScrewFirst, 0x5b4b);
-    var submergedScrew = new SamusHorizontalSpeedState();
-    var submergedScrewCgram = new SnesCgram();
-    submergedScrewCgram.SetColor(192, Bgr555.FromWord(0x2222));
-    AssertTrue(!submergedScrew.UpdateSpeedBoosterPalette(submergedScrewCgram, new SpeedBoosterPaletteFrame { MovementType = SamusMovementType.SpinJumping, AnimationFrame = 26, EquippedItems = (SamusEquipmentFlags)0x0008, BottomBoundarySubmerged = true }),
-        "submerged Power Suit suppresses active Screw Attack palette copy");
-    AssertEqual(0x2222, submergedScrewCgram.Colors[192],
+    var submergedScrew = new SamusHorizontalSpeedState(SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus());
+    var submergedScrewColours = new SamusColours();
+    submergedScrewColours.ShowSuit(SamusShades.ChargedShotGlow);
+    submergedScrew.UpdateSpeedBoosterGlow(submergedScrewColours, new SpeedBoosterGlowFrame { MovementType = SamusMovementType.SpinJumping, SpinPlace = SpinGlowPlace.Glowing, EquippedItems = SamusEquipmentFlags.ScrewAttack, BottomBoundarySubmerged = true, SuppressActiveSpeedBoosterGlow = false });
+    AssertEqual(SamusShades.ChargedShotGlow, submergedScrewColours.Suit,
         "submerged Screw Attack retains the current suit colors");
-    AssertEqual(0, submergedScrew.SpecialPaletteFrame,
+    AssertEqual(0, submergedScrew.CycleShadeStep,
         "submerged Screw Attack freezes palette-list offset");
-    AssertTrue(submergedScrew.UpdateSpeedBoosterPalette(submergedScrewCgram, new SpeedBoosterPaletteFrame { MovementType = SamusMovementType.SpinJumping, AnimationFrame = 26, EquippedItems = (SamusEquipmentFlags.GravitySuit | SamusEquipmentFlags.ScrewAttack), BottomBoundarySubmerged = true }, suitColors: SuitColors(), cycleColors: CycleColors()),
-        "submerged Gravity Suit bypasses Screw Attack palette suppression");
-    AssertEqual(0x5b4b, submergedScrewCgram.Colors[192],
+    submergedScrew.UpdateSpeedBoosterGlow(submergedScrewColours, new SpeedBoosterGlowFrame { MovementType = SamusMovementType.SpinJumping, SpinPlace = SpinGlowPlace.Glowing, EquippedItems = (SamusEquipmentFlags.GravitySuit | SamusEquipmentFlags.ScrewAttack), BottomBoundarySubmerged = true, SuppressActiveSpeedBoosterGlow = false });
+    AssertEqual(0x5b4b, submergedScrewColours.ShownSuit((InstalledFixtures.SamusShadeSources with { Suits = SuitColors(), FullBodyCycles = CycleColors() }))[0],
         "submerged Gravity Screw palette remains ROM-authored");
 
     SyntheticSamusCartridge.WriteSamusPaletteColors(
-        bus, SamusPaletteRomData.Common.NormalSuitPalettePointer(4), 0x3a2a);
-    AssertTrue(submergedScrew.UpdateSpeedBoosterPalette(submergedScrewCgram, new SpeedBoosterPaletteFrame { MovementType = SamusMovementType.SpinJumping, AnimationFrame = 27, EquippedItems = (SamusEquipmentFlags.GravitySuit | SamusEquipmentFlags.ScrewAttack), BottomBoundarySubmerged = true }, suitColors: SuitColors(), cycleColors: CycleColors()),
-        "Gravity Screw frame 27 restores normal suit colors underwater");
-    AssertEqual(0x3a2a, submergedScrewCgram.Colors[192],
+        bus, SamusPaletteNative.NormalSuitPalettePointer(4), 0x3a2a);
+    submergedScrew.UpdateSpeedBoosterGlow(submergedScrewColours, new SpeedBoosterGlowFrame { MovementType = SamusMovementType.SpinJumping, SpinPlace = SpinGlowPlace.ShowsNormalColours, EquippedItems = (SamusEquipmentFlags.GravitySuit | SamusEquipmentFlags.ScrewAttack), BottomBoundarySubmerged = true, SuppressActiveSpeedBoosterGlow = false });
+    AssertEqual(0x3a2a, submergedScrewColours.ShownSuit((InstalledFixtures.SamusShadeSources with { Suits = SuitColors(), FullBodyCycles = CycleColors() }))[0],
         "late Gravity Screw uses the fixture's normal suit palette");
     // `$90:EEE7` samples post-movement positions only on game-time multiples of four and
     // alternates native word offsets zero/two. These become the two trailing bodies drawn
     // by `$90:87BD`; capture itself deliberately contains no interpolation.
     AssertTrue(!booster.CaptureSpeedEchoPosition(3, new(100, 80)), "speed echo skips non-fourth frame");
-    AssertTrue(booster.CaptureSpeedEchoPosition(4, new(101, 81)), "speed echo captures slot zero");
-    AssertEqual(2, booster.SpeedEchoIndex, "speed echo advances to slot one");
-    AssertTrue(booster.CaptureSpeedEchoPosition(8, new(105, 82)), "speed echo captures slot one");
-    AssertEqual(0, booster.SpeedEchoIndex, "speed echo alternation wraps after slot one");
-    AssertEqual(101, booster.FirstSpeedEchoPosition.X, "first speed echo X snapshot");
-    AssertEqual(105, booster.SecondSpeedEchoPosition.X, "second speed echo X snapshot");
+    AssertTrue(booster.CaptureSpeedEchoPosition(4, new(101, 81)), "speed echo captures the first echo");
+    AssertEqual(SpeedEchoPhase.CapturingSecond, booster.SpeedEchoPhase, "speed echo advances to the second echo");
+    AssertTrue(booster.CaptureSpeedEchoPosition(8, new(105, 82)), "speed echo captures the second echo");
+    AssertEqual(SpeedEchoPhase.CapturingFirst, booster.SpeedEchoPhase, "speed echo alternation wraps after the second echo");
+    AssertEqual(101, booster.SpeedEchoes[SuperMetroid.Core.Samus.Movement.SpeedEcho.First].Position!.Value.X, "first speed echo X snapshot");
+    AssertEqual(105, booster.SpeedEchoes[SuperMetroid.Core.Samus.Movement.SpeedEcho.Second].Position!.Value.X, "second speed echo X snapshot");
 
     booster.CancelRunningMomentum(SamusFacingDirection.Right);
-    AssertTrue(booster.NormalSuitPaletteRestoreRequested,
+    AssertTrue(booster.SuitShade.IsDue,
         "CancelSpeedBoost publishes normal-suit palette restoration");
-    AssertEqual(0xffff, booster.SpeedEchoIndex,
+    AssertEqual(SpeedEchoPhase.Departing, booster.SpeedEchoPhase,
         "right-facing cancellation enters high-bit echo departure");
-    AssertEqual(new Offset16<RoomPixels>(8, 0), booster.FirstSpeedEchoVelocity,
+    AssertEqual(8, booster.SpeedEchoes[SuperMetroid.Core.Samus.Movement.SpeedEcho.First].DepartureSpeed,
         "right-facing first departure speed is positive eight");
-    AssertEqual(new Offset16<RoomPixels>(8, 0), booster.SecondSpeedEchoVelocity,
+    AssertEqual(8, booster.SpeedEchoes[SuperMetroid.Core.Samus.Movement.SpeedEcho.Second].DepartureSpeed,
         "right-facing second departure speed is positive eight");
 
-    // `$90:87D3-$90:884B` advances slot one, then slot zero as an actual draw side effect.
+    // `$90:87D3-$90:884B` advances the second echo, then the first echo as an actual draw side effect.
     // Both stored bodies trail a rightward-running Samus, so +8 approaches X=120 while Y
-    // independently approaches 90 by two. Crossing clears a slot before it can emit OAM.
-    AssertTrue(booster.AdvanceDepartingSpeedEcho(1, new(120, 90)),
-        "right departure slot one remains before crossing");
-    AssertEqual(113, booster.SecondSpeedEchoPosition.X,
-        "right departure slot one advances positive eight");
-    AssertEqual(84, booster.SecondSpeedEchoPosition.Y,
-        "right departure slot one approaches Samus Y by two");
-    AssertTrue(booster.AdvanceDepartingSpeedEcho(0, new(120, 90)),
-        "right departure slot zero remains before crossing");
-    AssertEqual(109, booster.FirstSpeedEchoPosition.X,
-        "right departure slot zero advances positive eight");
-    AssertEqual(83, booster.FirstSpeedEchoPosition.Y,
-        "right departure slot zero approaches Samus Y by two");
+    // independently approaches 90 by two. Crossing clears an echo before it can emit OAM.
+    booster.AdvanceDepartingSpeedEcho(SpeedEcho.Second, new(120, 90));
+    AssertTrue(booster.SpeedEchoes[SuperMetroid.Core.Samus.Movement.SpeedEcho.Second].Position is not null,
+        "right departure the second echo remains before crossing");
+    AssertEqual(113, booster.SpeedEchoes[SuperMetroid.Core.Samus.Movement.SpeedEcho.Second].Position!.Value.X,
+        "right departure the second echo advances positive eight");
+    AssertEqual(84, booster.SpeedEchoes[SuperMetroid.Core.Samus.Movement.SpeedEcho.Second].Position!.Value.Y,
+        "right departure the second echo approaches Samus Y by two");
+    booster.AdvanceDepartingSpeedEcho(SpeedEcho.First, new(120, 90));
+    AssertTrue(booster.SpeedEchoes[SuperMetroid.Core.Samus.Movement.SpeedEcho.First].Position is not null,
+        "right departure the first echo remains before crossing");
+    AssertEqual(109, booster.SpeedEchoes[SuperMetroid.Core.Samus.Movement.SpeedEcho.First].Position!.Value.X,
+        "right departure the first echo advances positive eight");
+    AssertEqual(83, booster.SpeedEchoes[SuperMetroid.Core.Samus.Movement.SpeedEcho.First].Position!.Value.Y,
+        "right departure the first echo approaches Samus Y by two");
     booster.FinishDepartingSpeedEchoFrame();
-    AssertEqual(0xffff, booster.SpeedEchoIndex,
+    AssertEqual(SpeedEchoPhase.Departing, booster.SpeedEchoPhase,
         "departure index survives while either echo remains");
 
     // Samus_CancelSpeedBoost is called every applicable standing/turn frame. Its BMI guard
     // must preserve an already-running departure even if the new pose faces the other way.
     booster.CancelRunningMomentum(SamusFacingDirection.Left);
-    AssertEqual(new Offset16<RoomPixels>(8, 0), booster.FirstSpeedEchoVelocity,
+    AssertEqual(8, booster.SpeedEchoes[SuperMetroid.Core.Samus.Movement.SpeedEcho.First].DepartureSpeed,
         "repeated cancellation cannot reverse an active departure");
-    AssertTrue(!booster.AdvanceDepartingSpeedEcho(1, new(120, 90)),
-        "right departure slot one clears on crossing");
-    AssertEqual(0, booster.SecondSpeedEchoPosition.X,
-        "crossed slot one publishes empty sentinel");
-    AssertTrue(booster.AdvanceDepartingSpeedEcho(0, new(120, 90)),
-        "right departure slot zero remains one more frame");
+    booster.AdvanceDepartingSpeedEcho(SpeedEcho.Second, new(120, 90));
+    AssertTrue(booster.SpeedEchoes[SuperMetroid.Core.Samus.Movement.SpeedEcho.Second].Position is null,
+        "right departure the second echo clears on crossing");
+    AssertTrue(booster.SpeedEchoes[SuperMetroid.Core.Samus.Movement.SpeedEcho.Second].Position is null,
+        "crossed the second echo holds no echo");
+    booster.AdvanceDepartingSpeedEcho(SpeedEcho.First, new(120, 90));
+    AssertTrue(booster.SpeedEchoes[SuperMetroid.Core.Samus.Movement.SpeedEcho.First].Position is not null,
+        "right departure the first echo remains one more frame");
     booster.FinishDepartingSpeedEchoFrame();
-    AssertEqual(0xffff, booster.SpeedEchoIndex,
+    AssertEqual(SpeedEchoPhase.Departing, booster.SpeedEchoPhase,
         "one surviving departure keeps high-bit index");
-    AssertTrue(!booster.AdvanceDepartingSpeedEcho(0, new(120, 90)),
-        "right departure slot zero eventually crosses");
+    booster.AdvanceDepartingSpeedEcho(SpeedEcho.First, new(120, 90));
+    AssertTrue(booster.SpeedEchoes[SuperMetroid.Core.Samus.Movement.SpeedEcho.First].Position is null,
+        "right departure the first echo eventually crosses");
     booster.FinishDepartingSpeedEchoFrame();
-    AssertEqual(0, booster.SpeedEchoIndex,
+    AssertEqual(SpeedEchoPhase.CapturingFirst, booster.SpeedEchoPhase,
         "last crossed departure restores ordinary echo index");
 
-    // Mirror the same signed-word comparison for a left-facing cancellation. This uses the
-    // shared position-word publisher because those words really are overloaded by active
-    // boost, departure, and shinespark-crash state in WRAM.
-    var leftDeparture = new SamusHorizontalSpeedState();
-    leftDeparture.SetShinesparkCrashEchoState(
-        encodedIndex: 0,
-        first: new(150, 90),
-        second: new(154, 94));
+    // Mirror the same signed-word comparison for a left-facing cancellation, with both echoes
+    // captured by an ordinary full boost.
+    var leftDeparture = new SamusHorizontalSpeedState(SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus()) { SpeedBoostCounter = SamusSpeedBoostCounter.AtFullStage };
+    AssertTrue(leftDeparture.CaptureSpeedEchoPosition(0, new(150, 90)), "left departure captures its first echo");
+    AssertTrue(leftDeparture.CaptureSpeedEchoPosition(4, new(154, 94)), "left departure captures its second echo");
     leftDeparture.CancelRunningMomentum(SamusFacingDirection.Left);
-    AssertEqual(new Offset16<RoomPixels>(-8, 0), leftDeparture.FirstSpeedEchoVelocity,
+    AssertEqual(-8, leftDeparture.SpeedEchoes[SuperMetroid.Core.Samus.Movement.SpeedEcho.First].DepartureSpeed,
         "left-facing first departure speed is negative eight");
-    AssertEqual(new Offset16<RoomPixels>(-8, 0), leftDeparture.SecondSpeedEchoVelocity,
+    AssertEqual(-8, leftDeparture.SpeedEchoes[SuperMetroid.Core.Samus.Movement.SpeedEcho.Second].DepartureSpeed,
         "left-facing second departure speed is negative eight");
-    AssertTrue(leftDeparture.AdvanceDepartingSpeedEcho(1, new(140, 100)),
-        "left departure slot one remains before crossing");
-    AssertEqual(146, leftDeparture.SecondSpeedEchoPosition.X,
-        "left departure slot one advances negative eight");
-    AssertEqual(96, leftDeparture.SecondSpeedEchoPosition.Y,
-        "left departure slot one approaches Samus Y by two");
-    AssertTrue(leftDeparture.AdvanceDepartingSpeedEcho(0, new(140, 100)),
-        "left departure slot zero remains before crossing");
-    AssertEqual(142, leftDeparture.FirstSpeedEchoPosition.X,
-        "left departure slot zero advances negative eight");
-    AssertTrue(!leftDeparture.AdvanceDepartingSpeedEcho(1, new(140, 100)),
-        "left departure slot one clears after passing Samus");
-    AssertTrue(!leftDeparture.AdvanceDepartingSpeedEcho(0, new(140, 100)),
-        "left departure slot zero clears after passing Samus");
+    leftDeparture.AdvanceDepartingSpeedEcho(SpeedEcho.Second, new(140, 100));
+    AssertTrue(leftDeparture.SpeedEchoes[SuperMetroid.Core.Samus.Movement.SpeedEcho.Second].Position is not null,
+        "left departure the second echo remains before crossing");
+    AssertEqual(146, leftDeparture.SpeedEchoes[SuperMetroid.Core.Samus.Movement.SpeedEcho.Second].Position!.Value.X,
+        "left departure the second echo advances negative eight");
+    AssertEqual(96, leftDeparture.SpeedEchoes[SuperMetroid.Core.Samus.Movement.SpeedEcho.Second].Position!.Value.Y,
+        "left departure the second echo approaches Samus Y by two");
+    leftDeparture.AdvanceDepartingSpeedEcho(SpeedEcho.First, new(140, 100));
+    AssertTrue(leftDeparture.SpeedEchoes[SuperMetroid.Core.Samus.Movement.SpeedEcho.First].Position is not null,
+        "left departure the first echo remains before crossing");
+    AssertEqual(142, leftDeparture.SpeedEchoes[SuperMetroid.Core.Samus.Movement.SpeedEcho.First].Position!.Value.X,
+        "left departure the first echo advances negative eight");
+    leftDeparture.AdvanceDepartingSpeedEcho(SpeedEcho.Second, new(140, 100));
+    AssertTrue(leftDeparture.SpeedEchoes[SuperMetroid.Core.Samus.Movement.SpeedEcho.Second].Position is null,
+        "left departure the second echo clears after passing Samus");
+    leftDeparture.AdvanceDepartingSpeedEcho(SpeedEcho.First, new(140, 100));
+    AssertTrue(leftDeparture.SpeedEchoes[SuperMetroid.Core.Samus.Movement.SpeedEcho.First].Position is null,
+        "left departure the first echo clears after passing Samus");
     leftDeparture.FinishDepartingSpeedEchoFrame();
-    AssertEqual(0, leftDeparture.SpeedEchoIndex,
+    AssertEqual(SpeedEchoPhase.CapturingFirst, leftDeparture.SpeedEchoPhase,
         "left departure clears shared index after both slots cross");
 
-    AssertTrue(booster.UpdateSpeedBoosterPalette(boostCgram, new SpeedBoosterPaletteFrame { MovementType = SamusMovementType.Standing, AnimationFrame = 0, EquippedItems = (SamusEquipmentFlags)0x2000 }, suitColors: SuitColors()),
-        "cancel copies normal suit palette through runtime seam");
-    AssertEqual(0x0321, boostCgram.Colors[192], "cancel restores ROM-authored Power Suit palette");
-    AssertTrue(!booster.NormalSuitPaletteRestoreRequested, "normal-suit palette request is one-shot");
+    booster.UpdateSpeedBoosterGlow(boostColours, new SpeedBoosterGlowFrame { MovementType = SamusMovementType.Standing, SpinPlace = SpinGlowPlace.NotSpinning, EquippedItems = SamusEquipmentFlags.SpeedBooster, SuppressActiveSpeedBoosterGlow = false, BottomBoundarySubmerged = false });
+    AssertEqual(0x0321, boostColours.ShownSuit((InstalledFixtures.SamusShadeSources with { Suits = SuitColors(), FullBodyCycles = CycleColors() }))[0], "cancel restores ROM-authored Power Suit palette");
+    AssertTrue(!booster.SuitShade.IsDue, "normal-suit palette request is one-shot");
 
-    var boostedJump = new SamusState { EquippedItems = (SamusEquipmentFlags)0x2000 };
-    boostedJump.Kinematics.YSpeed = new SnesUnsignedSixteenSixteen(4, 0xe000);
-    boostedJump.HorizontalSpeed.ExtraRunSpeed = new SnesUnsignedSixteenSixteen(3, 0x4000);
+    var boostedJump = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { EquippedItems = SamusEquipmentFlags.SpeedBooster };
+    boostedJump.Kinematics.VerticalVelocity = boostedJump.Kinematics.VerticalVelocity.WithSpeed(new UnsignedSixteenSixteen(4, 0xe000));
+    boostedJump.HorizontalSpeed.ExtraRunSpeed = new UnsignedSixteenSixteen(3, 0x4000);
     SamusAerialMovement.ApplyEquippedSpeedBoosterJumpBonus(boostedJump);
-    AssertEqual(5, boostedJump.Kinematics.YSpeed.Whole, "boosted jump adds half whole extra speed");
-    AssertEqual(0x2000, boostedJump.Kinematics.YSpeed.Fraction,
+    AssertEqual(5, boostedJump.Kinematics.VerticalVelocity.Speed.Whole, "boosted jump adds half whole extra speed");
+    AssertEqual(0x2000, boostedJump.Kinematics.VerticalVelocity.Speed.Fraction,
         "boosted jump wraps fractional addition without carrying");
 
-    // $90:E4E6 caps a nonsensically large divisor at four. Extra run speed is added before
-    // that shift; 2.0 + 2.0 therefore becomes 0.4000 when divisor $1234 is stored.
-    speed.ExtraRunSpeed = new SnesUnsignedSixteenSixteen(2, 0);
-    speed.SpeedDivisor = 0x1234;
-    AssertEqual(0x00004000u, speed.CalculateTotalSpeed(0x00020000), "total speed divisor caps at four");
+    // $90:E4E6 caps the divisor at four halvings. Extra run speed is added before
+    // that shift; 2.0 + 2.0 therefore becomes 0.4000 when the largest divisor, five, is stored.
+    speed.ExtraRunSpeed = new UnsignedSixteenSixteen(2, 0);
+    speed.SlowdownLevel = SamusHorizontalSpeedState.LargestSlowdownLevel;
+    AssertEqual(0x00004000u, speed.CalculateTotalSpeed(UnsignedSixteenSixteen.FromRaw(0x00020000)).RawValue, "total speed divisor caps at four");
     AssertEqual(0x4000, speed.TotalSpeed.Fraction, "total subspeed publication");
 
     // The displacement clamp replaces only the signed whole word and preserves the low
     // fraction. These deliberately oversized values catch a tempting floating-point clamp.
     speed.ExtraRunSpeed = speed.ExtraRunSpeed.WithWhole(0);
-    speed.SpeedDivisor = 0;
-    AssertEqual(0x000f1234, speed.CalculateRightDisplacement(0x00101234), "right displacement +15 clamp");
+    speed.SlowdownLevel = 0;
+    AssertEqual(0x000f1234, speed.CalculateDisplacement(HorizontalDirection.Right, UnsignedSixteenSixteen.FromRaw(0x00101234), extraDisplacement: default).RawValue, "right displacement +15 clamp");
     // Negation happens before clamping, so 0 - $0010:1234 is $FFEF:EDCC. The clamp
     // replaces only its high word, producing $FFF1:EDCC rather than mirroring $1234.
-    AssertEqual(unchecked((int)0xfff1edcc), speed.CalculateLeftDisplacement(0x00101234), "left displacement -15 clamp");
+    AssertEqual(unchecked((int)0xfff1edcc), speed.CalculateDisplacement(HorizontalDirection.Left, UnsignedSixteenSixteen.FromRaw(0x00101234), extraDisplacement: default).RawValue, "left displacement -15 clamp");
 
     Console.WriteLine("  Samus speed: acceleration, deceleration, submerged palette gate, boost departure echoes, divisor, and clamp agree.");
 }
@@ -465,7 +467,7 @@ internal static void VerifySamusExtraDisplacement()
     WritePoseDefinition(bus, 0x01, [0x08, 0x00, 0xff, 0x02, 0x06, 0x00, 0x15, 0x00]); // $01
     WritePoseDefinition(
         bus,
-        (int)SamusPoseId.MorphBallFallingRightPose,
+        SamusPoseNumbers.Number(SamusPoseId.MorphBallFallingRightPose),
         [0x08, 0x08, 0xff, 0xff, 0x00, 0x00, 0x07, 0x00]); // $31
     WritePoseDefinition(bus, 0x4B, [0x08, 0x02, 0xff, 0x02, 0x03, 0x00, 0x13, 0x00]); // $4B
     WritePoseDefinition(bus, 0x4D, [0x08, 0x02, 0xff, 0x02, 0x08, 0x00, 0x13, 0x00]); // $4D
@@ -482,29 +484,29 @@ internal static void VerifySamusExtraDisplacement()
     const int height = 16;
     RoomLevelData level = CreateEmptyRoom(new(width, height));
 
-    var standing = new SamusState
+    var standing = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Pose = SamusPoseId.FacingRightNormalPose,
         Position = FixedPosition<RoomPixels>.FromWhole(new(64, 64)),
     };
     standing.Kinematics.Radius = new(5, 21);
-    standing.Kinematics.ExtraDisplacement = FixedVector<RoomPixels>.FromWords(1, 0x8000, 2, 0x4000);
+    standing.Kinematics.ExtraDisplacement = FixedVector<RoomPixels>.FromStoredParts(1, 0x8000, 2, 0x4000);
     GroundedMovementResult positive = SamusGroundedMovement.StepStanding(
 
         level,
         standing,
-        nmiFrameCounter: 0,
-        controllerInput: 0);
-    AssertEqual(0x00018000, positive.Horizontal.AcceptedDisplacement,
+        frameCounter: 0,
+        controllerInput: 0, roomObjects: SamusRoomObjectFixtures.Uninstalled);
+    AssertEqual(0x00018000, positive.Horizontal.AcceptedDisplacement.RawValue,
         "standing external +X bypasses zero base speed");
-    AssertEqual(0x00034000, positive.Vertical.AcceptedDisplacement,
+    AssertEqual(0x00034000, positive.Vertical.AcceptedDisplacement.RawValue,
         "positive no-speed external Y gains one whole pixel");
     AssertEqual(1, standing.Kinematics.ExtraDisplacement.X.WholePixels,
         "movement does not consume persistent external X producer word");
     AssertEqual(2, standing.Kinematics.ExtraDisplacement.Y.WholePixels,
         "movement does not consume persistent external Y producer word");
 
-    var negative = new SamusState
+    var negative = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Pose = SamusPoseId.FacingRightNormalPose,
         Position = FixedPosition<RoomPixels>.FromWhole(new(64, 64)),
@@ -515,76 +517,74 @@ internal static void VerifySamusExtraDisplacement()
 
         level,
         negative,
-        nmiFrameCounter: 1,
-        controllerInput: 0);
-    AssertEqual(unchecked((int)0xfffe8000), upward.Vertical.AcceptedDisplacement,
+        frameCounter: 1,
+        controllerInput: 0, roomObjects: SamusRoomObjectFixtures.Uninstalled);
+    AssertEqual(unchecked((int)0xfffe8000), upward.Vertical.AcceptedDisplacement.RawValue,
         "negative no-speed external Y has no downward bias");
 
-    var transition = new SamusState
+    var transition = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Pose = SamusPoseId.NeutralJumpTransitionRightPose,
         Position = FixedPosition<RoomPixels>.FromWhole(new(64, 64)),
     };
     transition.Kinematics.Radius = new(5, 19);
-    transition.Kinematics.ExtraDisplacement = FixedVector<RoomPixels>.FromWords(0xffff, 0x8000, 0, 0x4000); // -0.8000 // +0.4000
-    uint transitionXBefore = transition.Kinematics.Position.X.RawValue;
-    uint transitionYBefore = transition.Kinematics.Position.Y.RawValue;
+    transition.Kinematics.ExtraDisplacement = FixedVector<RoomPixels>.FromStoredParts(0xffff, 0x8000, 0, 0x4000); // -0.8000 // +0.4000
+    FixedCoordinate transitionXBefore = transition.Kinematics.Position.X;
+    FixedCoordinate transitionYBefore = transition.Kinematics.Position.Y;
     SamusAerialMovement.StepNormalJump(
 
         level,
         transition,
-        SnesButton.A,
-        nmiFrameCounter: 0);
-    AssertEqual(unchecked((int)0xffff8000), unchecked((int)(transition.Kinematics.Position.X.RawValue - transitionXBefore)),
+        GameplayAction.Jump,
+        frameCounter: 0, roomObjects: SamusRoomObjectFixtures.Uninstalled);
+    AssertEqual(SixteenSixteenWords.ToDisplacement(unchecked((int)0xffff8000)), transition.Kinematics.Position.X - transitionXBefore,
         "jump transition applies signed external X with zero base speed");
-    AssertEqual(0x00014000, unchecked((int)(transition.Kinematics.Position.Y.RawValue - transitionYBefore)),
+    AssertEqual(SixteenSixteenWords.ToDisplacement(0x00014000), transition.Kinematics.Position.Y - transitionYBefore,
         "jump transition applies extra-only Y with positive bias");
 
-    var rising = new SamusState
+    var rising = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Pose = SamusPoseId.NeutralJumpRightPose,
         Position = FixedPosition<RoomPixels>.FromWhole(new(64, 64)),
     };
     rising.Kinematics.Radius = new(5, 19);
-    rising.Kinematics.YDirection = SamusVerticalDirection.Up;
-    rising.Kinematics.YSpeed = new SnesUnsignedSixteenSixteen(1, 0);
+    rising.Kinematics.VerticalVelocity = SamusVerticalVelocityConstants.Of(new UnsignedSixteenSixteen(1, 0), SamusVerticalDirection.Up);
     rising.Kinematics.ExtraDisplacement = rising.Kinematics.ExtraDisplacement.WithWholeY(1).WithFractionY(0x8000);
-    uint risingYBefore = rising.Kinematics.Position.Y.RawValue;
+    FixedCoordinate risingYBefore = rising.Kinematics.Position.Y;
     SamusAerialMovement.StepNormalJump(
 
         level,
         rising,
-        SnesButton.A,
-        nmiFrameCounter: 0);
-    AssertEqual(0x00008000, unchecked((int)(rising.Kinematics.Position.Y.RawValue - risingYBefore)),
+        GameplayAction.Jump,
+        frameCounter: 0, roomObjects: SamusRoomObjectFixtures.Uninstalled);
+    AssertEqual(SixteenSixteenWords.ToDisplacement(0x00008000), rising.Kinematics.Position.Y - risingYBefore,
         "gravity path adds external Y directly and may reverse actual direction");
-    AssertEqual(SamusVerticalDirection.Up, rising.Kinematics.YDirection,
+    AssertEqual(SamusVerticalDirection.Up, rising.Kinematics.VerticalVelocity.Direction,
         "external reversal does not rewrite native velocity-direction word");
 
-    var bouncingBall = new SamusState
+    var bouncingBall = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Pose = SamusPoseId.MorphBallFallingRightPose,
         Position = FixedPosition<RoomPixels>.FromWhole(new(64, 64)),
-        MorphBallBounceState = SamusBallBounceState.FirstRebound,
-        KnockbackDirection = 0,
+        MorphBallBounceState = SamusBallBounce.MorphBallFirst,
+        Knockback = SamusKnockback.None,
     };
     bouncingBall.Kinematics.Radius = new(5, 7);
-    bouncingBall.Kinematics.YDirection = SamusVerticalDirection.Up;
-    bouncingBall.Kinematics.YSpeed = new SnesUnsignedSixteenSixteen(3, 0x4000);
+    bouncingBall.Kinematics.VerticalVelocity = SamusVerticalVelocityConstants.Of(new UnsignedSixteenSixteen(3, 0x4000), SamusVerticalDirection.Up);
     bouncingBall.Kinematics.ExtraDisplacement = bouncingBall.Kinematics.ExtraDisplacement.WithWholeY(-1).WithFractionY(0x8000); // -0.8000
     MorphBallMovementResult displacedBounce = SamusMorphBallMovement.StepFalling(
 
         level,
         bouncingBall,
         controllerInput: 0,
-        nmiFrameCounter: 0);
-    AssertEqual(unchecked((int)0xffff8000), displacedBounce.Vertical.AcceptedDisplacement,
+        frameCounter: 0, roomObjects: SamusRoomObjectFixtures.Uninstalled);
+    AssertEqual(unchecked((int)0xffff8000), displacedBounce.Vertical.AcceptedDisplacement.RawValue,
         "external Y replaces an active Morph Ball rebound rather than joining gravity");
-    AssertEqual(0, bouncingBall.Kinematics.YSpeed.Whole,
+    AssertEqual(0, bouncingBall.Kinematics.VerticalVelocity.Speed.Whole,
         "external Morph Ball bounce override clears whole rebound speed");
-    AssertEqual(0, bouncingBall.Kinematics.YSpeed.Fraction,
+    AssertEqual(0, bouncingBall.Kinematics.VerticalVelocity.Speed.Fraction,
         "external Morph Ball bounce override clears fractional rebound speed");
-    AssertEqual(SamusVerticalDirection.Down, bouncingBall.Kinematics.YDirection,
+    AssertEqual(SamusVerticalDirection.Down, bouncingBall.Kinematics.VerticalVelocity.Direction,
         "external Morph Ball bounce override forces native direction word two");
     AssertTrue(!displacedBounce.HitCeiling && !displacedBounce.Landed,
         "unobstructed signed-negative Morph Ball producer moves without a false collision");

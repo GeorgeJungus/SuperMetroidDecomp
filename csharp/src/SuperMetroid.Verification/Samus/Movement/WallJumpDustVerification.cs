@@ -1,5 +1,6 @@
+using SuperMetroid.Core;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Samus.Drawing;
-using SuperMetroid.Core.Fx;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using static SuperMetroid.Verification.Samus.Movement.WallJumpExpansionVerification;
 using SuperMetroid.Core.Samus;
@@ -10,7 +11,7 @@ using SuperMetroid.Verification.Harness;
 /// <summary>Checks the atmospheric dust produced by normal and grapple wall jumps.</summary>
 internal static class WallJumpDustVerification
 {
-    /// <summary>Compares facing, liquid suppression, timer, position, and slot preservation with native output.</summary>
+    /// <summary>Compares facing, liquid suppression, timer and position with native output, and checks the dust holds nothing up.</summary>
     internal static void VerifyWallJumpDust()
     {
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
@@ -19,7 +20,7 @@ internal static class WallJumpDustVerification
         foreach (bool facingRight in new[] { false, true })
         for (int medium = 0; medium < 5; medium++)
         {
-            var samus = new SamusState { Position = FixedPosition<RoomPixels>.FromWhole(new(128, 96)) };
+            var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Position = FixedPosition<RoomPixels>.FromWhole(new(128, 96)) };
             // Grapple contact faces the wall; its accepted wall jump reverses that pose.
             samus.Pose = grapple
                 ? facingRight ? SamusPoseId.GrappleWallContactRightPose : SamusPoseId.GrappleWallContactLeftPose
@@ -27,26 +28,36 @@ internal static class WallJumpDustVerification
             SamusPoseMetadata.RefreshCollisionRadii(samus);
             SamusPresentation.InitializeAnimation(samus);
             var liquid = samus.LiquidPhysics;
-            liquid.FxYPosition = medium is 1 or 3 ? (ushort)100 : medium == 4 ? (ushort)114 : ushort.MaxValue;
-            liquid.LavaAcidYPosition = medium == 2 ? (ushort)100 : ushort.MaxValue;
-            liquid.LiquidOptions = medium == 3 ? RoomLiquidOptions.WaterPhysicsDisabledOrHorizontalHeatWave : RoomLiquidOptions.None;
-            liquid.AtmosphericEffects.SetSlot(3, 1, 2, 7, new(33, 44));
-            liquid.AtmosphericEffects.SetSlot(2, 1, 1, 9, new(55, 66));
+            global::SuperMetroid.Core.PrivateState.Set(liquid, "Surface", medium switch
+            {
+                1 or 3 => new global::SuperMetroid.Core.Samus.Movement.SamusLiquidSurface.Water(100, IgnoredUntilEnabled: medium == 3),
+                4 => new global::SuperMetroid.Core.Samus.Movement.SamusLiquidSurface.Water(114, IgnoredUntilEnabled: false),
+                2 => new global::SuperMetroid.Core.Samus.Movement.SamusLiquidSurface.LavaOrAcid(100),
+                _ => global::SuperMetroid.Core.Samus.Movement.SamusLiquidSurface.None,
+            });
+            var earlier = SamusParticle.AtStep(SamusParticleKind.SurfaceSplash, 1, SamusParticleStart.Shown(9), new(55, 66), Offset16<RoomPixels>.Zero);
+            samus.Presentation.Particles.Add(earlier);
             if (grapple) SamusAerialPoseTransitions.ApplyGrappleWallJump(samus);
-            else SamusAerialPoseTransitions.ApplyWallJumpTrigger(samus);
+            else SamusAerialPoseTransitions.ApplyWallJumpTrigger(samus, SuperMetroid.Verification.Harness.VerificationHelpersVerification.CreateEmptyRoom(new(64, 64)), 0, SamusRoomObjectFixtures.Uninstalled);
 
             bool suppressed = medium is 1 or 2;
-            var dust = liquid.AtmosphericEffects.Slots[3];
+            IReadOnlyList<SamusParticle> particles = samus.Presentation.Particles.All;
             string context = $"wall dust grapple={grapple} right={facingRight} medium={medium}";
-            // These exact four native output words are independently checked by the
+            AssertEqual(suppressed ? 1 : 2, particles.Count, context + " particles");
+            AssertTrue(ReferenceEquals(earlier, particles[0]) && earlier.AnimationStep == 1, context + " leaves the earlier particle");
+            AssertTrue(liquid.EffectWaits.BubbleCanForm && liquid.EffectWaits.SprayCanStart, context + " holds nothing up");
+            if (suppressed)
+                continue;
+            // These exact native outputs are independently checked by the
             // cartridge-byte fixture: GrapplePoseAudit audit.exe ROM wall-jump-dust.
-            AssertEqual(suppressed ? 0x0102 : 0x0600, dust.FrameAndType, context + " type/frame");
-            AssertEqual(suppressed ? 7 : 3, dust.AnimationTimer.RawValue, context + " timer");
-            AssertEqual(suppressed ? 33 : facingRight ? 122 : 134, dust.Position.X, context + " X");
-            AssertEqual(suppressed ? 44 : 114, dust.Position.Y, context + " Y");
-            AssertEqual(0x0101, liquid.AtmosphericEffects.Slots[2].FrameAndType, context + " preserves other slot");
+            SamusParticle dust = particles[1];
+            AssertEqual(SamusParticleKind.Dust, dust.Kind, context + " kind");
+            AssertEqual(0, dust.AnimationStep, context + " frame");
+            AssertEqual(3, dust.StepUpdatesLeft, context + " timer");
+            AssertEqual(facingRight ? 122 : 134, dust.Position.X, context + " X");
+            AssertEqual(114, dust.Position.Y, context + " Y");
         }
-        Console.WriteLine("Wall-jump dust: both launch paths match native facing, liquid boundary, timer and slot-preservation outputs.");
+        Console.WriteLine("Wall-jump dust: both launch paths match native facing, liquid boundary, timer and position outputs.");
     }
 
     /// <summary>Runs the focused wall-jump dust regression.</summary>

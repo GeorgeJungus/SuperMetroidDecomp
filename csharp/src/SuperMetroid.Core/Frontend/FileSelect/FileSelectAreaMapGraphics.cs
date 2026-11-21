@@ -1,182 +1,150 @@
-using System.Diagnostics.CodeAnalysis;
 using SuperMetroid.Core.Rendering;
+using SuperMetroid.Core.Frontend.Artwork;
 using SuperMetroid.Core.Frontend.Map;
 using SuperMetroid.Core.Frontend.Menus;
 using SuperMetroid.Core.Frontend.Map.Artwork;
-using SuperMetroid.Core.Map.Artwork;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Frontend.FileSelect;
 
 /// <summary>
-/// Tile and palette owners for the saved-game world map, from $81:A37C-$81:A58A.
-/// Labels and transition windows are separate owners; this renders the unmasked BGs.
+/// Picture and backdrop owners for the saved-game world map: each area's pictures are pre-coloured in its world-map colours
+/// by the import (#1512). Labels and transition windows are separate owners; this renders the unmasked map layers.
 /// </summary>
 public sealed class FileSelectAreaMapGraphics
 {
-    /// <summary>The map's menu screen: its artwork, tilemaps, palette and sprite entries.</summary>
-    internal readonly MenuScreen screen;
-    /// <summary>The installed area-map world colors, rebound when presentation content changes.</summary>
-    [field: NonSerialized]
-    [AllowNull]
-    private MapStaticPalettes Palettes { get => field ?? throw new InvalidOperationException("No area-map world colors are installed."); set; }
-    /// <summary>Installed world-label positions used when building OAM.</summary>
-    [NonSerialized] private WorldMapLabelLayout? labels;
-    /// <summary>Installed foreground and per-area background tilemaps.</summary>
-    [NonSerialized] private MapScreenPresentation? screens;
-    /// <summary>Installed OBJ art for the title and area labels.</summary>
-    [NonSerialized] private MapSpriteCatalog? sprites;
-    /// <summary>Replaces label positions without changing the selected area or PPU state.</summary>
-    internal void BindLabels(WorldMapLabelLayout? content) => labels = content;
+    /// <summary>The map's menu screen: its artwork, backdrop and sprites.</summary>
+    private readonly MenuScreen screen;
+    /// <summary>The installed world-map backdrops, rebound when presentation content changes.</summary>
+    private MenuBackdrops backdrops;
+    /// <summary>Installed world-label positions used when placing the screen's sprites.</summary>
+    private WorldMapLabelPositions labels;
+    /// <summary>The installed sheets the world map's foreground and each area's background are pictured in (#1467).</summary>
+    private InstalledSpriteSheets worldSheets;
+    /// <summary>The installed map sprite sheet the title and area labels draw from.</summary>
+    private SpriteSheet mapSheet;
+    /// <summary>Replaces label positions without changing the selected area or display state.</summary>
+    internal void BindLabels(WorldMapLabelPositions content) => labels = Ensure.NotNull(content);
 
-    /// <summary>Area-map graphics bound to every installed resource the file-select map draws.</summary>
-    public static FileSelectAreaMapGraphics FromPresentation(int selectedArea,
-        AreaMapPresentationCatalog presentation)
+    /// <summary>
+    /// Initializes the unmasked world-map picture, backdrop and label owners from the installed screen content and sheets
+    /// the file-select map draws, and selects the requested Zebes area.
+    /// </summary>
+    /// <param name="selectedArea">One of the six Zebes areas.</param>
+    /// <param name="presentation">The installed screen content: the menu backdrops, each area's world-map backdrop included, and the world-map labels' positions.</param>
+    /// <param name="sheets">The installed sprite sheets: the map sprites the title and labels draw from, and the background pictures.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The selected area is not one of the six Zebes areas.</exception>
+    public FileSelectAreaMapGraphics(AreaId selectedArea, InstalledScreenContent presentation, InstalledSpriteSheets sheets)
     {
         Ensure.NotNull(presentation);
-        var graphics = new FileSelectAreaMapGraphics(selectedArea, presentation.Tiles, presentation.Palettes,
-            presentation.Screens, presentation.WorldArtwork, presentation.Sprites);
-        graphics.BindLabels(presentation.Labels);
-        return graphics;
-    }
-
-    /// <summary>Initializes the unmasked world-map BG/palette owners from installed artwork and selects the requested Zebes area; labels must be bound separately or through <see cref="FromPresentation"/>.</summary>
-    /// <param name="selectedArea">Game-area identity 0..5, not the file-select label display-order ordinal.</param>
-    /// <param name="mapTiles">Required installed map-character atlas.</param>
-    /// <param name="mapPalettes">Required world-map palettes, including area-specific selections.</param>
-    /// <param name="mapScreens">Required foreground and per-area background tilemap resources.</param>
-    /// <param name="worldArtwork">Required world-map character artwork.</param>
-    /// <param name="mapSprites">Required map-label OBJ artwork.</param>
-    /// <exception cref="InvalidOperationException">Any required presentation resource is absent despite its optional parameter default.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">The selected area is outside the six Zebes identities.</exception>
-    public FileSelectAreaMapGraphics(int selectedArea, MapTileAtlas? mapTiles = null, MapStaticPalettes? mapPalettes = null,
-        MapScreenPresentation? mapScreens = null, WorldMapArtwork? worldArtwork = null, MapSpriteCatalog? mapSprites = null)
-    {
-        if (mapTiles is null || mapPalettes is null || mapScreens is null ||
-            worldArtwork is null || mapSprites is null)
-            throw new InvalidOperationException("Area-map graphics require installed presentation assets.");
-        Palettes = mapPalettes;
-        screens = mapScreens;
-        sprites = mapSprites;
-        screen = new MenuScreen(mapTiles, mapPalettes, worldArtwork, mapSprites);
-        LoadForeground();
-        // State one completes its first-two-palette fade with these entries black.
-        new FrontendPalettes(screen.Palette).FileSelectEntryBlackFirst.Write(0, Bgr555.Black);
-        new FrontendPalettes(screen.Palette).FileSelectEntryBlackSecond.Write(0, Bgr555.Black);
+        Ensure.NotNull(sheets);
+        backdrops = presentation.Backdrops;
+        labels = presentation.Maps.Labels;
+        worldSheets = sheets;
+        mapSheet = sheets.Get(SpriteSheetId.MapSprites);
+        screen = new MenuScreen(backdrops.Menus, sheets);
         SelectArea(selectedArea);
     }
 
-    /// <summary>Selected game-area identity 0..5 controlling the background, palette, and label highlight; this does not select a gameplay load station.</summary>
-    public int SelectedArea { get; private set; }
+    /// <summary>The selected Zebes area, controlling the background, backdrop, and label highlight; this does not select a gameplay load station.</summary>
+    private AreaId SelectedArea { get; set; }
 
-    /// <summary>Loads the installed area's world-map palette and background before publishing its selection, without advancing menu input, windows, or transition timers.</summary>
-    /// <param name="selectedArea">Game-area identity 0..5.</param>
-    /// <exception cref="ArgumentOutOfRangeException">The area is outside the supported Zebes identities.</exception>
-    public void SelectArea(int selectedArea)
+    /// <summary>Shows the installed area's world-map backdrop before publishing its selection, without advancing menu input, windows, or transition timers.</summary>
+    /// <param name="selectedArea">One of the six Zebes areas.</param>
+    /// <exception cref="ArgumentOutOfRangeException">The area is not one of the six Zebes areas.</exception>
+    private void SelectArea(AreaId selectedArea)
     {
-        if ((uint)selectedArea >= FileSelectMapRomData.AreaCount)
-            throw new ArgumentOutOfRangeException(nameof(selectedArea));
-        var area = (AreaId)selectedArea;
-        LoadInstalledPalette(area);
-        LoadBackground(area);
+        if (!AreaIds.IsZebes(selectedArea))
+            throw new ArgumentOutOfRangeException(nameof(selectedArea), selectedArea, "Only the six Zebes areas have world-map selections.");
+        screen.Backdrop = backdrops.World(selectedArea);
         SelectedArea = selectedArea;
     }
 
-    /// <summary>Copies the installed world foreground into menu BG1 tilemap VRAM.</summary>
-    private void LoadForeground()
-    {
-        (screens ?? throw new InvalidOperationException("World map requires installed screen assets."))
-            .LoadTo(screen.Tilemaps.Bg1, MapScreenDefinitions.WorldForeground);
-    }
-
-    /// <summary>Copies the selected area's installed background into menu BG3 tilemap VRAM.</summary>
-    private void LoadBackground(AreaId selectedArea)
-    {
-        (screens ?? throw new InvalidOperationException("World map requires installed screen assets."))
-            .LoadTo(screen.Tilemaps.AreaBackground, MapScreenDefinitions.WorldBackground(selectedArea));
-    }
-
     /// <summary>
-    /// Rebinds every installed resource the area map draws, after a content change or debugger restoration, without
-    /// selecting another area or restarting its palette fade.
+    /// Binds every installed resource the area map draws, when the game is bound to its installed content, without
+    /// selecting another area.
     /// </summary>
-    internal void BindMapPresentation(AreaMapPresentationCatalog? catalog)
+    internal void BindScreenContent(InstalledScreenContent catalog)
     {
-        BindLabels(catalog?.Labels);
-        BindPalettes(catalog?.Palettes);
-        BindScreens(catalog?.Screens, catalog?.WorldArtwork);
-        screen.BindMapTiles(catalog?.Tiles);
-        BindSprites(catalog?.Sprites);
+        Ensure.NotNull(catalog);
+        BindLabels(catalog.Maps.Labels);
+        BindBackdrops(catalog.Backdrops);
     }
 
-    /// <summary>Refresh current layer artwork without selecting another area or restarting its palette fade.</summary>
-    private void BindScreens(MapScreenPresentation? content, WorldMapArtwork? artwork)
+    /// <summary>Replaces the installed backdrops and shows the current selection's.</summary>
+    private void BindBackdrops(MenuBackdrops content)
     {
-        screens = content;
-        screen.BindWorldArtwork(artwork);
-        LoadForeground();
-        LoadBackground((AreaId)SelectedArea);
+        backdrops = Ensure.NotNull(content);
+        screen.Backdrop = content.World(SelectedArea);
     }
 
-    /// <summary>Replaces installed area palettes and refreshes CGRAM for the current selection.</summary>
-    private void BindPalettes(MapStaticPalettes? content)
+    /// <summary>Rebinds the installed sheets: the map sprites the title and labels draw from, and the background pictures.</summary>
+    internal void BindSheets(InstalledSpriteSheets sheets)
     {
-        Palettes = content;
-        if (content is not null) LoadInstalledPalette((AreaId)SelectedArea);
-    }
-    /// <summary>Rebinds label OBJ art in both this owner and its menu screen.</summary>
-    private void BindSprites(MapSpriteCatalog? content) { sprites = content; screen.BindMapSprites(content); }
-
-    /// <summary>Loads the selected area's installed world colors into menu CGRAM.</summary>
-    private void LoadInstalledPalette(AreaId selectedArea)
-    {
-        var colors = Palettes.World(selectedArea);
-        new CgramPalettes(screen.Palette).LoadImage(colors);
+        Ensure.NotNull(sheets);
+        mapSheet = sheets.Get(SpriteSheetId.MapSprites);
+        worldSheets = sheets;
+        screen.BindScreenPictures(sheets);
     }
 
     /// <summary>Builds title and valid used-station labels in display order, highlighting the selected area.</summary>
-    private void PrepareLabels(ReadOnlySpan<ushort> usedStationMasks)
+    private void PrepareLabels(PersistentProgress progress)
     {
-        if (usedStationMasks.Length < FileSelectMapRomData.AreaCount)
-            throw new ArgumentException("Area labels require six used-station masks.", nameof(usedStationMasks));
-        ScreenSprites entries = screen.Objects;
+        Ensure.NotNull(progress);
+        ScreenSprites entries = screen.Sprites;
         entries.BeginFrame();
-        if (labels is null || sprites is null)
-            throw new InvalidOperationException("World-map labels require installed layout and sprite assets.");
-        Draw(MapSpriteId.WorldTitle, new(128, 16), 0);
-        for (int displayArea = 0; displayArea < FileSelectMapRomData.AreaCount; displayArea++)
+        Draw(MapSpriteId.WorldTitle, FileSelectMapDefinitions.WorldTitlePosition, MapSpriteColouring.Labels);
+        foreach (AreaId area in FileSelectMapAreaOrder.Labels)
         {
-            ushort area = (ushort)FileSelectMapAreaOrder.Get(displayArea);
-            if (area >= FileSelectMapRomData.AreaCount)
-                throw new InvalidDataException("File-select map display table contains an invalid area.");
-            if (MapSaveMarkerDefinitions.HasUsedMarker((AreaId)area, usedStationMasks[area]))
+            if (MapSaveMarkers.HasUsedMarker(area, progress.UsedStations))
                 DrawArea(area);
         }
         entries.FinishFrame();
 
-        void DrawArea(ushort area)
+        void DrawArea(AreaId shown)
         {
-            Draw(MapSpriteDefinitions.WorldLabel((AreaId)area), labels.Get(area),
-                area == SelectedArea ? (ushort)0 : SnesObjPalettes.Palette(1).PaletteBits);
+            Draw(Ensure.Listed(MapSpriteDefinitions.WorldLabels, shown), labels.Get(shown),
+                shown == SelectedArea ? MapSpriteColouring.Labels : MapSpriteColouring.DimLabels);
         }
 
-        void Draw(MapSpriteId id, Position16<OamPixels> origin, ushort palette)
+        void Draw(MapSpriteId id, Offset16<ScreenPixels> origin, MapSpriteColouring colouring)
         {
-            sprites.Draw(id, entries, origin, palette);
+            MapSpriteSheet.Draw(mapSheet, id, entries, origin, MapSpriteScreen.FileSelect, colouring);
         }
     }
 
-    /// <summary>Captures BG1/subscreen math followed by labels, preserving OBJ exclusion from color addition.</summary>
-    [PpuLayoutBoundary("codec: file-select area-map render packet layers")]
-    public LayeredRenderSnapshot CaptureRenderSnapshot(ReadOnlySpan<ushort> usedStationMasks, AreaMapColorMath colorMath = AreaMapColorMath.WithBackdrop)
+    /// <summary>Captures the area map's foreground and its glowing background, then the labels drawn over both, unlit by the glow (#1514).</summary>
+    public LayeredScene ComposeScene(PersistentProgress progress, AreaMapBackgroundGlow glow = AreaMapBackgroundGlow.WholeScreen)
     {
-        PrepareLabels(usedStationMasks);
-        var foreground = new Bg4BppRenderLayer(MenuVramLayout.Bg1TilemapWord, 0, new Position16<BgPlanePixels>(0, 0), new Extent16<TilemapCells>(32, 32), null);
-        return new(MenuScreenImage.Capture(screen), new RenderLayer[] {
-            foreground,
-            new BgSubscreenAddRenderLayer(FileSelectMapRomData.AreaBackgroundVram,
-                FileSelectMapRomData.AreaBackgroundCharacters, colorMath == AreaMapColorMath.WithBackdrop ? null : foreground),
-            new ObjRenderLayer() }, FileSelectMapRomData.ObjectSelection, SnesPpuLayout.MaximumMasterBrightness);
+        PrepareLabels(progress);
+        LayeredScene backgrounds = CaptureBackgrounds(glow);
+        return new(backgrounds.Paint, [.. backgrounds.Layers, screen.SpriteLayer()], DisplayBrightness.Full);
     }
+
+    /// <summary>The area map's foreground with its background glowing over it, without the labels (#1514).</summary>
+    /// <param name="glow">Where the background glows: over the whole screen, or only over the foreground.</param>
+    private LayeredScene CaptureBackgrounds(AreaMapBackgroundGlow glow)
+    {
+        // The foreground and the area's background are their pictures in the area's world-map colours (#1467, #1512).
+        InstalledSpriteSheets sheets = worldSheets;
+        AreaId area = SelectedArea;
+        var foreground = new PicturedPlaneLayer(new PicturedPlane(
+            [new PlacedPlanePicture(sheets.Get(ScreenPictureSheetDefinitions.AreaMapForegrounds[area]).Frame(AreaMapPictures.WorldForegroundFrame), Offset16<PlanePixels>.Zero, PictureShading.Standard)]),
+            Offset16<PlanePixels>.Zero);
+        var background = new PicturedPlane(
+            [new PlacedPlanePicture(sheets.Get(ScreenPictureSheetDefinitions.AreaMapBackgrounds[area]).Frame(AreaMapPictures.WorldBackgroundFrame), Offset16<PlanePixels>.Zero, PictureShading.Standard)]);
+        return new(screen.Paint(), new DisplayLayer[] {
+            foreground,
+            new AddedPicturedPlaneLayer(background, GlowsOver(glow, foreground)) }, DisplayBrightness.Full);
+    }
+
+    /// <summary>The plane <paramref name="glow"/> limits the background's glow to: none over the whole screen, or the foreground.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="glow"/> is undefined.</exception>
+    private static PicturedPlaneLayer? GlowsOver(AreaMapBackgroundGlow glow, PicturedPlaneLayer foreground) => glow switch
+    {
+        AreaMapBackgroundGlow.WholeScreen => null,
+        AreaMapBackgroundGlow.ForegroundOnly => foreground,
+        _ => throw new ArgumentOutOfRangeException(nameof(glow), glow, "Undefined area map glow."),
+    };
 }

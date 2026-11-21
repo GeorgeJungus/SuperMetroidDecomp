@@ -1,39 +1,42 @@
 using SuperMetroid.Core.Enemies.Projectiles;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 
 namespace SuperMetroid.Core.Bosses.Kraid;
 
-/// <summary>A Fake Kraid spit or spike's typed program: it shows its pose, then holds as the native sleep does.</summary>
+/// <summary>A Fake Kraid spit or spike's typed animation: it shows its pose and holds it for good.</summary>
 /// <param name="pose">The pose to show.</param>
 internal sealed class FakeKraidProjectileAnimation(FakeKraidProjectilePose pose)
-    : EnemyProjectileProgramAnimation<FakeKraidProjectilePose, FakeKraidProjectilePose, NoAnimationCue>(pose)
+    : EnemyProjectileSilentAnimation<FakeKraidProjectilePose, FakeKraidProjectilePose>(pose, PoseAnimations[pose])
 {
 
     /// <inheritdoc/>
-    private protected override AnimationProgramSet<FakeKraidProjectilePose, FakeKraidProjectilePose, NoAnimationCue> Programs => PosePrograms;
+    private protected override AnimationSegments<FakeKraidProjectilePose, FakeKraidProjectilePose, NoAnimationCue> Segments => PoseSegments;
 
     /// <inheritdoc/>
     private protected override EnemyProjectileFrameId Present(FakeKraidProjectilePose frame) =>
         ShownProjectileFrames[frame];
 
     /// <summary>
-    /// Each pose's program: <c>InstList_EnemyProjectile_MiniKraidSpit</c> and <c>InstList_EnemyProjectile_MiniKraidSpikes_Left</c>
-    /// and <c>_Right</c> each show their pose for the authored duration, then sleep.
+    /// Each pose's segment: the spit and the left and right spikes each hold their pose for good (#1627), until a shot
+    /// deletes the projectile.
     /// </summary>
-    private static AnimationProgramSet<FakeKraidProjectilePose, FakeKraidProjectilePose, NoAnimationCue> PosePrograms { get; } = new(
-        Enum.GetValues<FakeKraidProjectilePose>().ToDictionary(pose => pose, pose => new[]
+    private static AnimationSegments<FakeKraidProjectilePose, FakeKraidProjectilePose, NoAnimationCue> PoseSegments { get; } = new(
+        Enum.GetValues<FakeKraidProjectilePose>().ToDictionary(pose => pose, pose => new AnimationBeat<FakeKraidProjectilePose, NoAnimationCue>[]
         {
-            AnimationProgramStep<FakeKraidProjectilePose, FakeKraidProjectilePose, NoAnimationCue>.Show(
-                pose, FakeKraidProjectileInstructionProgramDefinitions.PoseDuration),
-            AnimationProgramStep<FakeKraidProjectilePose, FakeKraidProjectilePose, NoAnimationCue>.Hold,
+            new AnimationBeat<FakeKraidProjectilePose, NoAnimationCue>.HeldFrame(pose),
         }));
+
+    /// <summary>Each pose's animation: its segment once, then a hold.</summary>
+    private static Dictionary<FakeKraidProjectilePose, Animation<FakeKraidProjectilePose>> PoseAnimations { get; } =
+        Enum.GetValues<FakeKraidProjectilePose>().ToDictionary(pose => pose,
+            pose => new Animation<FakeKraidProjectilePose>([PoseSegments.Whole(pose)], AnimationEnd.Holds));
 
     /// <summary>The projectile frame each frame of the family shows.</summary>
     internal static IReadOnlyDictionary<FakeKraidProjectilePose, EnemyProjectileFrameId> ShownProjectileFrames { get; } =
         new Dictionary<FakeKraidProjectilePose, EnemyProjectileFrameId>
         {
-            [FakeKraidProjectilePose.Spit] = EnemyProjectileFrameId.FakeKraidFrame00,
-            [FakeKraidProjectilePose.SpikeLeft] = EnemyProjectileFrameId.FakeKraidFrame01,
-            [FakeKraidProjectilePose.SpikeRight] = EnemyProjectileFrameId.FakeKraidFrame02,
+            [FakeKraidProjectilePose.Spit] = EnemyProjectileFrameId.FakeKraidSpit,
+            [FakeKraidProjectilePose.SpikeLeft] = EnemyProjectileFrameId.FakeKraidSpikeLeft,
+            [FakeKraidProjectilePose.SpikeRight] = EnemyProjectileFrameId.FakeKraidSpikeRight,
         };
 }

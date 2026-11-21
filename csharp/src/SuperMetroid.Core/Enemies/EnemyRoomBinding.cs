@@ -1,66 +1,45 @@
-using SuperMetroid.Core.Enemies.Artwork;
+using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.World;
 
 namespace SuperMetroid.Core.Enemies;
 
 /// <summary>
 /// The loaded room's bindings that <see cref="RoomEnemySystem"/> shares with the owners it composes: the room's
-/// enemy definition source, the cartridge-state services its AI calls (including the enemy random source), and the
-/// host-installed enemy artwork.
+/// area, its enemy definition source and the game-state services its AI calls (including the enemy random source).
 /// </summary>
 internal sealed class EnemyRoomBinding
 {
-    /// <summary>Binds the room to its enemy definitions and services and to the session whose enemy words outlive it.</summary>
-    /// <param name="session">The enemy words and installed artwork that outlive each room.</param>
-    /// <param name="definitions">The room's enemy definition source, or null for an enemy system with no population.</param>
-    /// <param name="services">The cartridge-state services the room's AI calls, or null when none is supplied.</param>
-    /// <param name="frames">The installed word each enemy frame identity shows.</param>
-    internal EnemyRoomBinding(EnemySession session, IRoomEnemyDefinitionSource? definitions, IRoomEnemyServices? services, IEnemyFrameWords frames)
+    /// <summary>Binds the room to its enemy definitions and services and to the session whose enemy state outlives it.</summary>
+    /// <param name="session">The enemy state and installed artwork that outlive each room.</param>
+    /// <param name="definitions">The room's enemy definition source.</param>
+    /// <param name="services">The game-state services the room's AI calls.</param>
+    /// <param name="area">The area the room is in.</param>
+    internal EnemyRoomBinding(EnemySession session, IRoomEnemyDefinitionSource definitions, IRoomEnemyServices services, AreaId area)
     {
-        Frames = Ensure.NotNull(frames);
+        Area = area;
         Session = Ensure.NotNull(session);
-        Definitions = definitions;
-        InstalledServices = services;
+        Definitions = Ensure.NotNull(definitions);
+        Services = Ensure.NotNull(services);
     }
 
-    /// <summary>The enemy words and installed artwork that outlive each room.</summary>
+    /// <summary>The enemy state and installed artwork that outlive each room.</summary>
     internal EnemySession Session { get; }
 
-    /// <summary>The installed word each enemy frame identity shows.</summary>
-    internal IEnemyFrameWords Frames { get; }
+    /// <summary>
+    /// The area the room is in, which decides how long a shot's freeze lasts and how much Ridley's fireballs hurt.
+    /// </summary>
+    internal AreaId Area { get; }
 
-    /// <summary>The room's enemy definition source; null for an enemy system built without one.</summary>
-    internal IRoomEnemyDefinitionSource? Definitions { get; }
-
-    /// <summary>Whether a room population (or a verification fixture source) is bound.</summary>
-    internal bool IsLoaded => Definitions is not null;
+    /// <summary>The room's enemy definition source.</summary>
+    internal IRoomEnemyDefinitionSource Definitions { get; }
 
     /// <summary>
-    /// The cartridge-state services the room's AI calls, which the room's enemy system was built with. A host without
+    /// The game-state services the room's AI calls, which the room's enemy system was built with. A host without
     /// a service supplies one that fails at the exact dependency.
     /// </summary>
-    internal IRoomEnemyServices Services => InstalledServices ?? throw new InvalidOperationException(
-        "Room enemy AI ran in an enemy system built without services.");
+    internal IRoomEnemyServices Services { get; }
 
-    /// <summary>The services <see cref="Services"/> returns; null for an enemy system built without them.</summary>
-    internal IRoomEnemyServices? InstalledServices { get; }
-
-    /// <summary>The cartridge random source of the current room's services.</summary>
+    /// <summary>The game random source of the current room's services.</summary>
     internal IEnemyRandomNumbers Random => Services.Random;
 
-    /// <summary>The session's installed enemy presentation; drawing and named artwork transfers require it.</summary>
-    internal EnemyTileArtworkCatalog? Artwork => Session.TileArtwork;
-
-    /// <summary>The session's enemy staging surfaces; they outlive each room, as the cartridge's WRAM does.</summary>
-    internal EnemyStagingSurfaces Staging => Session.Staging;
-
-    /// <summary>The session's Mode 7 transfer queue residue, which Ceres Ridley's getaway writes.</summary>
-    internal SuperMetroid.Core.Hardware.Mode7TransferQueueResidue? Mode7QueueResidue => Session.Mode7QueueResidue;
-
-    /// <summary>The bound enemy definition source; enemy work requires a loaded room population.</summary>
-    internal IRoomEnemyDefinitionSource LoadedDefinitions =>
-        Definitions ?? throw new InvalidOperationException("A room enemy population must be loaded first.");
-
-    /// <summary>Rejects enemy work before a population is bound.</summary>
-    internal void EnsureLoaded() => _ = LoadedDefinitions;
 }

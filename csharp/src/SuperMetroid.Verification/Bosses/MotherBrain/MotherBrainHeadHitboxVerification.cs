@@ -1,6 +1,5 @@
+using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Verification.Samus.Projectiles;
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Runtime;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using SuperMetroid.Core.Bosses.MotherBrain;
@@ -10,6 +9,8 @@ namespace SuperMetroid.Verification.Bosses.MotherBrain;
 
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Progression;
+using SuperMetroid.Core.Samus.Projectiles;
 
 /// <summary>Checks Mother Brain's persistent head collision frame separately from her drawn brain animation.</summary>
 internal static class MotherBrainHeadHitboxVerification
@@ -21,17 +22,19 @@ internal static class MotherBrainHeadHitboxVerification
     internal static void VerifyMotherBrainHeadHitbox()
     {
         var runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true);
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.MotherBrain);
-        MotherBrainEnemyState state = runtime.Enemies.MotherBrainEncounter.MotherBrain
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.MotherBrain);
+        MotherBrainEnemyState state = runtime.Enemies.BossEncounters.MotherBrain
             ?? throw new InvalidOperationException("Mother Brain's room has no encounter state.");
-        RoomEnemySlot head = state.Head;
-        AssertEqual(AnimationProgramCursor<MotherBrainHeadProgram>.Start(MotherBrainHeadProgram.Initial), state.BrainCursor,
+        RoomEnemyPlace head = state.Head;
+        AssertEqual<MotherBrainHeadSegment?>(MotherBrainHeadSegment.WholeHeadMouthClosed, state.Brain.Playback?.PlayingSegment,
             "the brain program starts at InstList_MotherBrainHead_Initial");
+        AssertEqual<EnemyFrameId?>(EnemyFrameId.MotherBrainHeadEyeShut, state.Brain.ShownFrame,
+            "the brain's initial animation shows its closed eye from its start");
 
-        EnemyInstructionInterpreter.ProcessInstructions(head, null, null, Position16<RoomPixels>.Zero, 0);
+        EnemyAnimationPlayer.AdvanceAnimation(head, RoomEnemyFrameFixtures.StandaloneSamus(), RoomEnemyFrameFixtures.OpenRoom(new(64, 64)), Position16<RoomPixels>.Zero, 0);
         AssertEqual((ushort)0xa320, head.SpritemapPointer, "the head enemy carries the dummy list's hitbox frame");
 
         // The movie's frame: second form, head at ($7C,$58) when the beam at ($9E,$81) reaches
@@ -39,13 +42,13 @@ internal static class MotherBrainHeadHitboxVerification
         state.Form = MotherBrainForm.SecondPhase;
         head.Health = 18000;
         head.Position = head.Position.WithWhole(new(0x007c, 0x0058));
-        head.InvincibilityTimer = NativeCountdown.Start(0);
-        runtime.Enemies.ProcessingWindow.PrepareEnemyProcessingList(new(0x0000, 0x0000));
-        var shot = runtime.Projectiles.Slots[0];
-        shot.Type = 0x901b; shot.Damage = 900; shot.Direction = 8;
-        shot.Position = shot.Position.WithWhole(new(0x009e, 0x0081)); shot.Radius = new(24, 24);
-        shot.Cursor = ProjectileFixtureCursors.Active; shot.InstructionTimer = NativeCountdown.Start(1);
-        runtime.Enemies.Collision.ResolveOrdinaryProjectileHits(runtime.Projectiles, runtime.BombProjectiles, runtime.Player.Samus);
+        head.Invincibility.End();
+        runtime.Enemies.PrepareEnemyProcessingList(new(0x0000, 0x0000));
+        var shot = runtime.Projectiles.Shots[0];
+        shot.Occupy(SamusProjectileType.Beam(SamusBeamCombination.PlasmaIceWave, charged: true), 900); shot.HeldShot().Direction = SamusProjectileDirection.UpLeft;
+        shot.HeldShot().Position = shot.Position.WithWhole(new(0x009e, 0x0081)); shot.HeldShot().Radius = new(24, 24);
+        shot.HeldShot().Animation = ProjectileFixturePlaybacks.Active();
+        runtime.Enemies.ResolveShotsOnInteractiveEnemies(runtime.Projectiles, runtime.BombProjectiles, runtime.Room.LoadedRoom.Area, runtime.Player.Samus);
         AssertEqual(17100, head.Health, "the charged beam lands on the head's native hitbox");
         Console.WriteLine("Mother Brain head hitbox: the head enemy keeps $A320; the brain list runs separately.");
     }

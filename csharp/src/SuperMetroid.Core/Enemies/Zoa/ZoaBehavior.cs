@@ -1,182 +1,148 @@
-﻿using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Zoa.Artwork;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Samus;
+using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Enemies.Zoa;
 
-/// <summary>The Zoa species owner: its per-room state, AI routines and the interactions it registers.</summary>
-internal sealed class ZoaBehavior : IEnemySpecies, IEnemyEntityFactory
+/// <summary>The Zoa species owner: its per-room state, behaviour and the interactions it registers.</summary>
+[RoomLifetime]
+internal sealed class ZoaBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawnSettings>
 {
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Zoa];
 
     /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new ZoaEntity(slot, common);
+    public EnemyOccupant Create(RoomEnemyOccupant occupant, EnemySpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) => EnemyOccupant.Running(new ZoaEntity(occupant, place, common));
 
-    /// <summary>Advances Zoa's typed animation (#641) where the interpreter would run its native list.</summary>
-    internal static void AdvanceZoaAnimation(RoomEnemySlot slot)
+    /// <summary>Advances Zoa's typed animation (#641) in place of the shared enemy animation.</summary>
+    internal static void AdvanceZoaAnimation(RoomEnemyPlace place, ZoaEnemyState state)
     {
-        if (!EnemyProgramAnimation.Expire(slot))
+        if (!place.AnimationClock.Expire())
             return;
-        ZoaEnemyState state = slot.RequireSpeciesState<ZoaEnemyState>();
-        AnimationProgramCursor<ZoaProgram> cursor = state.Program;
-        EnemyProgramAnimation.Run(slot, ZoaAnimations.Programs, ref cursor, ZoaFrameDefinitions.ShownFrames.Of,
-            (cue, _) => ApplyZoaCue(state, cue));
-        state.Program = cursor;
+        AnimationPlayback<ZoaSegment> playback = state.Playback;
+        EnemyAnimationPlayback.Play(place, ZoaAnimations.Segments, ref playback,
+            cue =>
+            {
+                ApplyZoaCue(state, cue);
+                return null;
+            });
+        state.Playback = playback;
     }
 
-    /// <summary>Carries out one cue of Zoa's animation: each selects the horizontal shot speed.</summary>
-    private static ZoaProgram? ApplyZoaCue(ZoaEnemyState state, ZoaCue cue)
+    /// <summary>Carries out one cue of Zoa's animation: it selects the launch's speed.</summary>
+    private static void ApplyZoaCue(ZoaEnemyState state, ZoaCue cue) => state.LaunchSpeed = cue.LaunchSpeed;
+
+    /// <summary>Initializes the Zoa, saving the population coordinate and hiding the idle actor.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static ZoaEnemyState InitializeZoa(RoomEnemyPlace place)
     {
-        state.XSpeedTableIndex = cue.Kind switch
+        var state = new ZoaEnemyState(ZoaAction.WaitForSamus)
         {
-            ZoaCueKind.SetSpeedIndex4 => 4,
-            ZoaCueKind.SetSpeedIndex8 => 8,
-            ZoaCueKind.SetSpeedIndex12 => 12,
-            _ => throw new InvalidOperationException($"Undefined {nameof(ZoaCueKind)} {cue.Kind}."),
+            Facing = HorizontalDirection.Left,
+            LaunchSpeed = SignedSixteenSixteen.Zero,
+            SpawnPosition = place.Position.Whole,
         };
-        return null;
+
+        // A resting Zoa holds the left-facing shooting animation it starts with, so asking for it again at rest starts
+        // nothing.
+        state.Playback = new(ZoaAnimations.StartingWith(ZoaSegment.FacingLeftShooting), AnimationPlace.StartOfAnimation);
+        place.Presence = place.Presence.With(EnemyPresence.Hidden);
+        return state;
     }
 
-    /// <summary>Samus must be within 128 horizontal pixels before a hidden Zoa rises.</summary>
-    private const int ZoaActivationColumnDistance = 128;
-    /// <summary>NTSC upward travel of half a pixel per gameplay frame.</summary>
-    private const int ZoaRisingSubpixelSpeed = 32768;
-
-    /// <summary>Ports <c>InitAI_Zoa</c> at $A3:B44A, saving the population coordinate and hiding the idle actor.</summary>
-    internal static void InitializeZoa(RoomEnemySlot slot)
-    {
-        var state = new ZoaEnemyState
-        {
-            Function = ZoaEnemyFunction.WaitForSamus,
-            InstructionListTableIndex = ZoaAnimationSelector.None,
-            PreviousInstructionListTableIndex = ZoaAnimationSelector.None,
-            XSpeedTableIndex = 0,
-            SpawnPosition = slot.Position.Whole,
-        };
-        slot.SetSpeciesState(state, state.ClearWithRecord);
-
-        // The initializer installs list zero directly while also setting “previous” to
-        // zero. Consequently the later change detector is deliberately a no-op at rest.
-        state.Program = AnimationProgramCursor<ZoaProgram>.Start(ZoaAnimationDefinitions.Program(ZoaAnimationSelector.None));
-        slot.Properties = slot.Properties.With(EnemyProperties.Invisible);
-    }
-
-    /// <summary>Ports <c>MainAI_Zoa</c>, dispatching proximity wait, rise, or horizontal shot from the room state.</summary>
+    /// <summary>Runs a Zoa for one update: its proximity wait, rise or horizontal shot, from the room state.</summary>
     private static void RunZoaMain(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         ZoaEnemyState state,
-        SamusState? samus,
+        SamusState samus,
         Position16<RoomPixels> camera)
     {
-        if (samus is null)
-            throw new InvalidOperationException("Zoa AI requires the active Samus actor.");
-
-        switch (state.Function)
+        switch (state.Action)
         {
-            case ZoaEnemyFunction.WaitForSamus:
-                RunZoaWait(slot, state, samus);
+            case ZoaAction.WaitForSamus:
+                RunZoaWait(place, state, samus);
                 return;
-            case ZoaEnemyFunction.Rising:
-                RunZoaRising(slot, state, samus);
+            case ZoaAction.Rising:
+                RunZoaRising(place, state, samus);
                 return;
-            case ZoaEnemyFunction.Shooting:
-                RunZoaShooting(slot, state, camera);
+            case ZoaAction.Shooting:
+                RunZoaShooting(place, state, camera);
                 return;
             default:
                 throw new InvalidDataException(
-                    $"Zoa function {state.Function?.ToString() ?? "none"} is not translated.");
+                    $"Zoa has no behaviour for action {state.Action}.");
         }
     }
 
-    /// <summary>Wakes when Samus enters the 128-pixel column and selects a rising pose from the wrapped horizontal direction.</summary>
-    internal static void RunZoaWait(
-        RoomEnemySlot slot,
+    /// <summary>Wakes when Samus comes within its activation distance across and rises facing her.</summary>
+    private static void RunZoaWait(
+        RoomEnemyPlace place,
         ZoaEnemyState state,
         SamusState samus)
     {
-        ushort signedDistance = unchecked((ushort)(samus.Position.X.Whole - slot.Position.X.Whole));
-        ushort absoluteDistance = unchecked((short)signedDistance) < 0
-            ? unchecked((ushort)-signedDistance)
-            : signedDistance;
-        if (absoluteDistance >= ZoaActivationColumnDistance)
+        if (Math.Abs(samus.Position.X.Whole - place.Position.X.Whole) >= ZoaSpeedDefinitions.ActivationDistance)
             return;
 
-        // Odd indexes are rising lists: one faces left and three faces right. The sign test
-        // uses the same wrapped Samus-minus-enemy word as the common bank-$A0 helper.
-        state.InstructionListTableIndex = ZoaAnimationSelector.Rising |
-            (unchecked((short)signedDistance) < 0
-                ? ZoaAnimationSelector.None
-                : ZoaAnimationSelector.FacingRight);
-        SetZoaProgram(slot, state);
-        state.Function = ZoaEnemyFunction.Rising;
+        // A waiting Zoa stands at its spawn, inside the room, and rises facing Samus.
+        state.Facing = samus.Position.X.Whole < place.Position.X.Whole
+            ? HorizontalDirection.Left
+            : HorizontalDirection.Right;
+        SetZoaAnimation(place, state, ZoaAnimationChoices.Rising(state.Facing));
+        state.Action = ZoaAction.Rising;
     }
 
-    /// <summary>Reveals Zoa and rises until it reaches Samus's height, then starts its shooting list and clears loop scratch.</summary>
-    internal static void RunZoaRising(
-        RoomEnemySlot slot,
+    /// <summary>Reveals Zoa and rises until it reaches Samus's height, then starts its shooting animation.</summary>
+    private static void RunZoaRising(
+        RoomEnemyPlace place,
         ZoaEnemyState state,
         SamusState samus)
     {
-        slot.Properties = slot.Properties.Without(EnemyProperties.Invisible);
-        if (unchecked((short)(samus.Position.Y.Whole - slot.Position.Y.Whole)) < 0)
+        place.Presence = place.Presence.Without(EnemyPresence.Hidden);
+        if (samus.Position.Y.Whole < place.Position.Y.Whole)
         {
-            // NTSC subtracts exactly 0.5 px/frame. The PAL regional constant is 0.625;
-            // this project targets the user's Japan/USA retail ROM and reads NTSC data.
-            slot.Position = slot.Position.AdvanceY(SnesSignedSixteenSixteen.FromRaw(-ZoaRisingSubpixelSpeed));
+            // The Zoa rises by its rising speed each update.
+            place.Position = place.Position.AdvanceY(-ZoaSpeedDefinitions.RisingSpeed);
             return;
         }
 
-        state.InstructionListTableIndex &= ZoaAnimationSelector.FacingRight;
-        SetZoaProgram(slot, state);
-        state.Function = ZoaEnemyFunction.Shooting;
+        SetZoaAnimation(place, state, ZoaAnimationChoices.Shooting(state.Facing));
+        state.Action = ZoaAction.Shooting;
     }
 
     /// <summary>Travels in the selected facing direction and resets whole-pixel position when its center exits the camera square.</summary>
-    internal static void RunZoaShooting(
-        RoomEnemySlot slot,
+    private static void RunZoaShooting(
+        RoomEnemyPlace place,
         ZoaEnemyState state,
         Position16<RoomPixels> camera)
     {
-        int unsignedDisplacement = ZoaSpeedDefinitions.Displacement(state.XSpeedTableIndex);
+        SignedSixteenSixteen speed = state.LaunchSpeed;
 
-        // Shooting list zero travels left by subtraction; list two travels right by
-        // addition. The instruction bytecode changes speed at 64-, 8-, and 48-frame marks.
-        int xDisplacement = state.InstructionListTableIndex == ZoaAnimationSelector.None
-            ? -unsignedDisplacement
-            : unsignedDisplacement;
-        slot.Position = slot.Position.AdvanceX(SnesSignedSixteenSixteen.FromRaw(xDisplacement));
-        if (EnemyProcessingWindow.EnemyCenterIsOnScreen(slot, camera))
+        // The shot travels the way the Zoa faces. The shooting animation's cues set the speed as it starts and at its later
+        // beats.
+        SignedSixteenSixteen xDisplacement = speed.Toward(state.Facing);
+        place.Position = place.Position.AdvanceX(xDisplacement);
+        if (EnemyProcessingWindow.EnemyCenterIsOnScreen(place, camera))
         {
-            SetZoaProgram(slot, state);
+            SetZoaAnimation(place, state, ZoaAnimationChoices.Shooting(state.Facing));
             return;
         }
 
-        // Once its center leaves the inclusive 256x256 camera square, Zoa teleports to the
+        // Once its center leaves the camera's inclusive view, Zoa teleports to the
         // saved population coordinate and becomes invisible until the next proximity wake.
-        // `$A3:B51E-$B527` stores only the whole words: the subpixel fractions left by the
-        // rise and the shot carry into the next flight.
-        slot.Properties = slot.Properties.With(EnemyProperties.Invisible);
-        slot.Position = slot.Position.WithWhole(state.SpawnPosition);
-        state.InstructionListTableIndex = ZoaAnimationSelector.None;
-        SetZoaProgram(slot, state);
-        state.Function = ZoaEnemyFunction.WaitForSamus;
+        place.Presence = place.Presence.With(EnemyPresence.Hidden);
+        place.Position = place.Position.WithWhole(state.SpawnPosition);
+        state.Facing = HorizontalDirection.Left;
+        SetZoaAnimation(place, state, ZoaAnimationChoices.Shooting(state.Facing));
+        state.Action = ZoaAction.WaitForSamus;
     }
 
-    /// <summary>Starts the selected animation, restarting its timers, only when it differs from the previous one.</summary>
-    internal static void SetZoaProgram(RoomEnemySlot slot, ZoaEnemyState state)
-    {
-        if (state.InstructionListTableIndex == state.PreviousInstructionListTableIndex)
-            return;
-        state.PreviousInstructionListTableIndex = state.InstructionListTableIndex;
-        state.Program = AnimationProgramCursor<ZoaProgram>.Start(ZoaAnimationDefinitions.Program(state.InstructionListTableIndex));
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-    }
+    /// <summary>Starts <paramref name="segment"/>'s animation, restarting its timers, only when it differs from the one playing (#2145).</summary>
+    private static void SetZoaAnimation(RoomEnemyPlace place, ZoaEnemyState state, ZoaSegment segment) =>
+        state.Playback = EnemyAnimationPlayback.StartUnlessPlaying(place, state.Playback, ZoaAnimations.StartingWith(segment));
 
-    /// <summary>Ports Zoa's main AI.</summary>
-    internal static void RunZoaMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
+    /// <summary>Runs Zoa's main AI.</summary>
+    internal static void RunZoaMainAi(RoomEnemyPlace place, ZoaEnemyState zoaEnemyState, IEnemyAiFrame frame)
     {
-        RunZoaMain(slot, slot.RequireSpeciesState<ZoaEnemyState>(), frame.Samus, frame.Camera);
+        RunZoaMain(place, zoaEnemyState, frame.Samus, frame.Camera);
     }
 }

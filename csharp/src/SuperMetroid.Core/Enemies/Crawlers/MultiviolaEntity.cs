@@ -1,18 +1,23 @@
 namespace SuperMetroid.Core.Enemies.Crawlers;
 
-/// <summary>One Multiviola occupant: its own AI handlers, with the shared reactions.</summary>
+/// <summary>One Multiviola occupant: its own AI, with the shared reactions.</summary>
 /// <param name="species">The Multiviola species owner.</param>
-/// <param name="slot">The slot the enemy occupies.</param>
+/// <param name="occupant">The occupant the entity is created for, which carries its identity.</param>
+/// <param name="place">The place the enemy occupies.</param>
 /// <param name="common">The shared participation.</param>
-internal sealed class MultiviolaEntity(MultiviolaBehavior species, RoomEnemySlot slot, EnemyCommonParticipation common)
-    : CommonParticipationEnemyEntity(slot, common), IEnemyInitialization, IEnemyMainAi, IEnemyTypedAnimation
+/// <param name="settings">What the enemy's population entry tells its species.</param>
+internal sealed class MultiviolaEntity(MultiviolaBehavior species, RoomEnemyOccupant occupant, RoomEnemyPlace place, EnemyCommonParticipation common, MultiviolaSpawnSettings settings)
+    : CommonParticipationEnemyEntity(occupant, place, common), IEnemyAi, IEnemyTypedAnimation
 {
-    /// <inheritdoc/>
-    public EnemyInitializationAiHandler? FindInitialization() => MultiviolaBehavior.InitializeMultiviola;
+    /// <summary>What the enemy's population entry tells its species, which its factory checked as it built the enemy.</summary>
+    internal MultiviolaSpawnSettings Settings { get; } = settings;
+
+    /// <summary>The enemy's state, which its setup builds as the enemy is built (#2554).</summary>
+    internal MultiviolaEnemyState State { get; } = MultiviolaBehavior.InitializeMultiviola(settings);
 
     /// <inheritdoc/>
-    public EnemyMainAiHandler? FindMain() => species.RunMultiviolaMainAi;
+    public void RunMainAi(IEnemyAiFrame frame) => species.RunMultiviolaMainAi(Settings, Place, State, frame);
 
     /// <inheritdoc/>
-    public Action<RoomEnemySlot, EnemyInstructionContext>? FindTypedAnimation() => MultiviolaBehavior.AdvanceMultiviolaTypedAnimation;
+    public void AdvanceTypedAnimation(EnemyAnimationCueContext context) => MultiviolaBehavior.AdvanceMultiviolaTypedAnimation(Place, State);
 }

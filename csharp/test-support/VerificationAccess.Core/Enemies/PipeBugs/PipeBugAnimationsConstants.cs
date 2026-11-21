@@ -1,5 +1,6 @@
 ﻿using SuperMetroid.Core.Enemies.PipeBugs.Artwork;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.PipeBugs;
 
@@ -7,8 +8,8 @@ namespace SuperMetroid.Core.Enemies.PipeBugs;
 internal static class PipeBugAnimationsConstants
 {
     /// <summary>The spritemaps <paramref name="programs"/> show, in authored order with repeats.</summary>
-    internal static IEnumerable<ushort> Spritemaps(params PipeBugProgram[] programs) =>
-        programs.SelectMany(program => PipeBugAnimations.Programs.Steps(program))
-            .OfType<AnimationProgramStep<PipeBugProgram, PipeBugFrame, NoAnimationCue>.ShowStep>()
-            .Select(step => PipeBugFrameToolingDefinitions.Spritemap(step.Frame));
+    internal static IEnumerable<ushort> Spritemaps(params PipeBugSegment[] programs) =>
+        programs.SelectMany(program => PipeBugAnimations.Segments.Beats(program))
+            .OfType<AnimationBeat<EnemyFrameId, NoAnimationCue>.Frame>()
+            .Select(frame => PipeBugFrameToolingDefinitions.Spritemap(frame.Shown));
 }

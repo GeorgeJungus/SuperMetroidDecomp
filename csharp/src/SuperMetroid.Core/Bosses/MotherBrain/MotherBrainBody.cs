@@ -1,277 +1,204 @@
-﻿using SuperMetroid.Core.Bosses.Artwork;
-using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Enemies.BossBodies;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Fx;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Progression;
-using SuperMetroid.Core.Rooms.Plms;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Movement;
-using SuperMetroid.Core.Samus.Projectiles;
-using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Rooms.Backgrounds;
+using SuperMetroid.Core.Rooms.RoomObjects;
+using SuperMetroid.Core.Enemies.Drawing;
 
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
-/// <summary>Mother Brain's body and tank: their setup, programs, movement, footsteps and the first phase.</summary>
+/// <summary>Mother Brain's body and tank: their setup, animations, movement, footsteps and the first phase.</summary>
 [RoomLifetime]
 internal sealed class MotherBrainBody
 {
     /// <summary>The enemy pass's results, which this behavior writes.</summary>
-    private readonly BossFrameResultBuilder _frameResults;
-    /// <summary>Provides room scratch memory, tiles, palette state, and effects used by the encounter.</summary>
+    private readonly EnemyPassEvents _passEvents;
+    /// <summary>Provides room services, pictures, colour state, and effects used by the encounter.</summary>
     private readonly EnemyRoomBinding _room;
     /// <summary>Owns the bombs, glass, beams, turrets, and other encounter projectiles.</summary>
     private readonly EnemyProjectileEngine _projectiles;
     /// <summary>Publishes screen shake during the encounter's collapse and attacks.</summary>
     private readonly RoomEarthquake _earthquake;
-    /// <summary>Draws encounter artwork and applies installed palette data.</summary>
-    private readonly EnemyPresentation _presentation;
     /// <summary>Holds the shared body/head state for the current Mother Brain room.</summary>
     private readonly MotherBrainEncounter _motherBrainEncounter;
     /// <summary>The other actors in the room: the Baby, the Rinkas, the Pirate laser and the afterburn.</summary>
     private readonly IMotherBrainRoomActors _roomActors;
-    /// <summary>The words each physical slot keeps across MotherBrain occupants and rooms.</summary>
-    /// <summary>The words each physical slot keeps across MotherBrain occupants and rooms.</summary>
-    private readonly MotherBrainExtensionWords[] _extensions;
+
     /// <summary>Mother Brain's projectiles: bombs, onion rings, drool, lasers, hand beams, turret shots and the tank's glass.</summary>
     private readonly MotherBrainProjectiles _projectileAttacks;
-    /// <summary>Mother Brain's state lookups, body and brain program setters, timers and PLM requests.</summary>
+    /// <summary>Mother Brain's state lookups, body and brain animation setters, timers and room-object requests.</summary>
     private readonly MotherBrainEncounterAccess _access;
-    /// <summary>The session's installed boss artwork.</summary>
-    private readonly BossArtworkBinding _bossArtwork;
+    /// <summary>Holds the body her body frames show on.</summary>
+    private readonly EnemyPresentation _presentation;
+    /// <summary>The room's enemy places, which list her head right after her body (#2298).</summary>
+    private readonly EnemyPlaces _places;
 
 
     /// <summary>Builds the component from the collaborators it uses.</summary>
     internal MotherBrainBody(MotherBrainBodyDependencies dependencies)
     {
-        _bossArtwork = dependencies.BossArtwork;
-        _frameResults = dependencies.FrameResults;
+        _presentation = dependencies.Presentation;
+        _places = dependencies.Places;
+        _passEvents = dependencies.PassEvents;
         _room = dependencies.Room;
         _projectiles = dependencies.Projectiles;
         _earthquake = dependencies.Earthquake;
-        _presentation = dependencies.Presentation;
         _motherBrainEncounter = dependencies.MotherBrainEncounter;
         _roomActors = dependencies.RoomActors;
-        _extensions = dependencies.Extensions;
+
         _projectileAttacks = dependencies.ProjectileAttacks;
         _access = dependencies.Access;
     }
 
     /// <summary>
-    /// Runs a falling tube's program where the enemy instruction interpreter would: its pose shows on the update the
-    /// native timer expires, raising the new-frame flag, and the native sleep then keeps it.
+    /// Runs a falling tube's animation where the shared enemy animation runs: its still picture shows on the update the
+    /// timer expires, and the animation then holds it.
     /// </summary>
-    internal void AdvanceMotherBrainTubeAnimation(RoomEnemySlot tube)
+    internal static void AdvanceMotherBrainTubeAnimation(RoomEnemyPlace tube, MotherBrainFallingTubeState tubeState)
     {
-        ushort oldTimer = tube.InstructionTimer.RawValue;
-        tube.InstructionTimer = NativeCountdown.FromRaw(unchecked((ushort)(oldTimer - 1)));
-        if (oldTimer != 1)
-        {
-            tube.ExtraProperties = tube.ExtraProperties.Without(EnemyExtraProperties.NewInstructionFrame);
+        if (!tube.AnimationClock.Expire())
             return;
-        }
-
-        AnimationProgramCursor<MotherBrainTubePiece> cursor = _extensions[tube.SlotIndex].FallingTubeCursor;
-        NativeCountdown counter = tube.Timer;
-        AnimationProgramAdvance<MotherBrainTubeFrame> advance = MotherBrainTubeAnimations.Programs.Advance(ref cursor, ref counter,
-            (cue, continuation) => throw new InvalidOperationException($"Falling-tube programs publish no cue {cue}."));
-        tube.Timer = counter;
-        _extensions[tube.SlotIndex].FallingTubeCursor = cursor;
-        switch (advance)
-        {
-            case AnimationProgramAdvance<MotherBrainTubeFrame>.Show shown:
-                tube.InstructionTimer = NativeCountdown.FromRaw((ushort)shown.Duration);
-                tube.Frame = MotherBrainVisualDefinitions.TubeFrames.Of(shown.Frame);
-                tube.ExtraProperties = tube.ExtraProperties.With(EnemyExtraProperties.NewInstructionFrame);
-                return;
-            case AnimationProgramAdvance<MotherBrainTubeFrame>.Hold:
-                // The native sleep: the timer wraps from zero and the pose stays.
-                return;
-            default:
-                throw new InvalidOperationException($"Falling-tube programs have no {advance} step.");
-        }
+        AnimationPlayback<MotherBrainTubePiece> playback = tubeState.Playback;
+        EnemyAnimationPlayback.Play(tube, MotherBrainTubeAnimations.Segments, ref playback,
+            cue => throw new InvalidOperationException($"Falling-tube animations raise no event {cue}."));
+        tubeState.Playback = playback;
     }
 
-    /// <summary>Ports <c>InitAI_MotherBrainBody</c> at <c>$A9:8687</c>.</summary>
-    internal void InitializeMotherBrainBody(RoomEnemySlot body)
+    /// <summary>Sets Mother Brain's body up when the room spawns it.</summary>
+    /// <param name="occupant">Her body.</param>
+    /// <param name="zebesWarning">The room's background warning, which her death types Zebes's warning on.</param>
+    /// <returns>The encounter the body begins, which it holds from its setup.</returns>
+    internal MotherBrainEnemyState InitializeMotherBrainBody(RoomEnemyOccupant occupant, RoomWarning zebesWarning)
     {
-        if (body.SlotIndex != 0)
-        {
-            throw new InvalidDataException(
-                $"Mother Brain's body requires native slot zero, not slot {body.SlotIndex}.");
-        }
+        RoomEnemyPlace body = occupant.Place;
+        body.AnimationClock.StepOnNextUpdate();
+        body.Contact = body.Contact.With(EnemyContact.BlocksPlasmaBeam | EnemyContact.IgnoresSamus);
+        body.Presence = body.Presence.With(EnemyPresence.Hidden);
+        body.Shading = EnemyShades.HurtFlashLook;
 
-        // Prepare the future body image without replacing the visible pipe background.
-        // The phase-two transition owns the first transfer from staging into VRAM.
-        StagingWordView bg2 = _room.Staging.EnemyBg2Tilemap;
-        for (int index = 0; index < MotherBrainBg2Definitions.ClearWordCount; index++)
-            bg2[index] = MotherBrainBg2Definitions.BlankTile;
-
-        body.InstructionTimer = NativeCountdown.Start(1);
-        body.VramTilesIndex = 0;
-        body.Properties = body.Properties.With(
-            EnemyProperties.BlocksPlasmaBeam |
-            EnemyProperties.IgnoreSamusCollision |
-            EnemyProperties.Invisible);
-        body.PaletteIndex = 0;
-
-        // Both source labels include transparent color zero. `$A9:86B3/$86C0` deliberately
-        // begin at +2 and copy only colors 1..15 into the otherwise unrelated room palette
-        // ranges used by glass shards and tube projectiles.
-        LoadMotherBrainRoomEntryColors();
-
-        _motherBrainEncounter.MotherBrain = new MotherBrainEnemyState(body)
+        // The encounter's setup creates the walk credit, the burst cycle and the brain animation the encounter and its later
+        // sequence share.
+        // The body begins the encounter, which it holds from here and her head joins (#2218).
+        MotherBrainEnemyState state = _motherBrainEncounter.Begin(new MotherBrainEnemyState(occupant, _places.Member(body, MotherBrainFightDefinitions.Listing, EnemyDefinitionId.MotherBrainBody, EnemyDefinitionId.MotherBrainHead),
+            new MotherBrainWalkCounter(), new MotherBrainBurstCycle(), new MotherBrainBrainAnimation(), zebesWarning)
         {
             Form = MotherBrainForm.Glass,
-            EnableUnpauseHook = false,
             HitboxesEnabled = MotherBrainHitboxParts.Brain,
-            BrainFunction = MotherBrainBrainFunction.SetupBrainToBeDrawn,
-            Function = MotherBrainBodyFunction.FirstPhase,
-            BackgroundTilemapPrepared = true,
-            EnemyBg2TilemapSize = MotherBrainBg2Definitions.InitialTransferByteCount,
-        };
-        _motherBrainEncounter.MotherBrain.RecordInitialTurretRequests();
-        // The first LoadFxEntry, which the room loader applies after enemy initialization.
-        _frameResults.MotherBrainFxEntry = 1;
-        SpawnMotherBrainInitialTurrets();
-    }
-
-    /// <summary>Applies the installed room-entry palette for glass and tube artwork.</summary>
-    internal void LoadMotherBrainRoomEntryColors()
-    {
-        (_bossArtwork.MotherBrainRoomColors ?? throw new InvalidOperationException(
-            "Mother Brain room requires installed color artwork."))
-            .ApplyRoomEntry(_presentation.Cgram);
+            BrainAction = MotherBrainBrainAction.ShowsBrainAlone,
+        });
+        // Her body frames show on her body from here, which her room does not show over the pipe background until her
+        // phase-two transition reveals it (#1356, #1515).
+        _presentation.AttachBossBody(state.BodyParts);
+        // Her glass shards and tube projectiles show their own colours, MotherBrainColours.GlassAndTubes (#1544).
+        // Her room's acid rises, which the room loader applies after enemy initialization.
+        _passEvents.Publish(new MotherBrainAcidChange(MotherBrainRoomFxDefinitions.AcidRises));
+        SpawnMotherBrainInitialTurrets(state);
+        return state;
     }
 
     /// <summary>Updates the glass-bound first phase and advances its scripted reaction to Samus.</summary>
-    internal void RunMotherBrainFirstPhase(MotherBrainEnemyState state, SamusState? samus)
+    internal void RunMotherBrainFirstPhase(MotherBrainEnemyState state, SamusState samus)
     {
-        // Before PLM `$D6DE` finishes the nineteen missile increments and its 48-frame tail,
-        // event two is clear and `$A9:87E1` performs no phase mutation. Head-vs-Samus and
+        // Until the glass has taken its missile hits and finished shattering, the first phase
+        // changes nothing. Head-vs-Samus and
         // projectile interactions are separate collision passes and remain outside this
-        // body-function dispatcher.
-        bool glassDestroyed = _room.Services.Events.Has(EventNumber.MotherBrainGlassDestroyed);
+        // body phase.
+        bool glassDestroyed = _room.Services.Events.Has(StoryEvent.MotherBrainGlassDestroyed);
         if (glassDestroyed)
         {
-            state.BrainMainShakeTimer = NativeCountdown.FromRaw(_earthquake.EarthquakeTimer.RawValue);
-            if (samus is not null && samus.Position.X.Whole < 236 && state.Head.Health == 0)
+            state.BrainShake.ShakeFor(_earthquake.RemainingFrames);
+            if (samus.Position.X.Whole < MotherBrainFightDefinitions.FirstPhaseExitSamusX && state.Head.Health == 0)
             {
-                // This is the exact first-phase exit at `$A9:87FE-$8814`. The following
-                // function remains represented by its native pointer so the next frame
+                // This is the exact first-phase exit. The following
+                // step remains a phase of its own so the next frame
                 // enters the real timed descent rather than jumping to standing form.
                 state.DeleteTurretsAndRinkas = true;
-                // Mother Brain and Rinka alias native slot-zero variable $1D. Publish the
-                // shared word before later enemy slots can keep drawing replaced tile art.
+                // Mother Brain and the Rinkas share this request. Publish it before later
+                // enemy places can keep drawing replaced pictures.
                 _roomActors.TerminateRinkas();
                 state.Form = MotherBrainForm.FakeDeath;
-                state.RequestMusic(MusicCommand.SelectTrack(6), MusicCommandDelay.EightFrames);
+                _motherBrainEncounter.RequestMusic(MusicRequest.SelectTrack(MusicTrack.SilentSong), MusicQueueDelay.Shortest);
 
-                // MotherBrain_SealWall at `$AD:E396` creates both dust puffs before its
-                // two identical hardcoded PLMs. Requests remain ordered because the bank
-                // $84 allocator searches the same descending pool for each call.
-                _projectiles.SpawnRoomGraphicsDustExplosion(new(248, 72), MiscDustAnimation.SmallDustCloud);
-                _projectiles.SpawnRoomGraphicsDustExplosion(new(248, 152), MiscDustAnimation.SmallDustCloud);
-                _access.RequestMotherBrainPlm(new(15, 4), PlmHeaderId.FillMotherBrainsWall);
-                _access.RequestMotherBrainPlm(new(15, 9), PlmHeaderId.FillMotherBrainsWall);
-                state.Function = MotherBrainBodyFunction.FakeDeathDescentInitialPause;
+                // Sealing the wall creates both dust puffs before its two identical room objects, each taking the
+                // room's next free place in turn, so they keep their order.
+                foreach (Position16<RoomPixels> dust in MotherBrainFightDefinitions.SealedWallDust)
+                    _projectiles.SpawnDustOrExplosion(dust, DustExplosionAnimation.SmallDustCloud);
+                foreach (RoomObjectSpawnRequest<MotherBrainRoomMutation> wall in MotherBrainFightDefinitions.SealedWall)
+                    _access.RequestMotherBrainObject(wall.Block, wall.RoomObject);
+                state.DescentPhase = MotherBrainDescentPhase.InitialPause;
             }
         }
 
-        // `$A9:87E1` always falls through to the encounter's custom rectangle walker,
-        // including the frame that arms fake death. This collision is not represented by
-        // either enemy header's ordinary radius and must stay in the body dispatcher.
-        if (samus is not null)
-            ResolveMotherBrainSamusCollision(state, samus);
+        // The first phase always tests Samus against the encounter's own rectangles, including on the frame that
+        // arms fake death. This collision is not represented by
+        // either enemy definition's ordinary radius and must stay in the body's own phases.
+        ResolveMotherBrainSamusCollision(state, samus);
     }
 
     /// <summary>
-    /// Runs the body's program, or the head slot's dummy, where the enemy instruction interpreter would: the frame
-    /// expires on the update its native timer would, and a newly shown frame raises the new-frame flag.
+    /// Plays the body's animation where the shared enemy animation runs: the frame expires on the update its timer would,
+    /// and the clock notes each newly shown frame. A held animation rests: the last frame stays and the clock stops.
+    /// Before its first animation the body shows her brain's hit area for good (#2220).
     /// </summary>
-    internal void AdvanceMotherBrainSlotAnimation(RoomEnemySlot slot, SamusState? samus)
+    internal void AdvanceMotherBrainBodyAnimation(MotherBrainEnemyState state, SamusState samus)
     {
-        MotherBrainEnemyState state = _access.RequireCompleteMotherBrainState(slot);
-        bool body = ReferenceEquals(slot, state.Body);
-        ushort oldTimer = slot.InstructionTimer.RawValue;
-        slot.InstructionTimer = NativeCountdown.FromRaw(unchecked((ushort)(oldTimer - 1)));
-        if (oldTimer != 1)
+        RoomEnemyPlace body = state.Body;
+        if (!body.AnimationClock.Expire())
+            return;
+        if (state.BodyPlayback is not { } playback)
         {
-            slot.ExtraProperties = slot.ExtraProperties.Without(EnemyExtraProperties.NewInstructionFrame);
+            MotherBrainHead.ShowBrainHitArea(body);
             return;
         }
-
-        AnimationProgramCursor<MotherBrainBodyProgram> cursor = body ? state.BodyCursor : state.HeadSlotCursor;
-        NativeCountdown counter = slot.Timer;
-        AnimationProgramAdvance<MotherBrainBodyFrame> advance = MotherBrainAnimations.Body.Advance(ref cursor, ref counter,
-            (cue, continuation) =>
+        EnemyAnimationPlayback.Play(body, MotherBrainAnimations.BodySegments, ref playback,
+            cue =>
             {
                 ApplyMotherBrainBodyCue(state, samus, cue);
                 return null;
             });
-        slot.Timer = counter;
-        if (body)
-            state.BodyCursor = cursor;
-        else
-            state.HeadSlotCursor = cursor;
-        switch (advance)
-        {
-            case AnimationProgramAdvance<MotherBrainBodyFrame>.Show shown:
-                slot.InstructionTimer = NativeCountdown.FromRaw((ushort)shown.Duration);
-                slot.Frame = MotherBrainBodyVisualDefinitions.ShownFrames.Of(shown.Frame);
-                slot.ExtraProperties = slot.ExtraProperties.With(EnemyExtraProperties.NewInstructionFrame);
-                return;
-            case AnimationProgramAdvance<MotherBrainBodyFrame>.Hold:
-                // The native sleep: the timer wraps from zero and the last frame stays.
-                return;
-            default:
-                throw new InvalidOperationException($"Mother Brain's body programs have no {advance} step.");
-        }
+        state.BodyPlayback = playback;
     }
 
-    /// <summary>Carries out one cue of a body program.</summary>
-    private void ApplyMotherBrainBodyCue(MotherBrainEnemyState state, SamusState? samus, MotherBrainBodyCue cue)
+    /// <summary>Carries out one cue of a body animation.</summary>
+    private void ApplyMotherBrainBodyCue(MotherBrainEnemyState state, SamusState samus, MotherBrainBodyCue cue)
     {
         switch (cue)
         {
-            // Pose is shared encounter state, not a property of the displayed map. Body AI
-            // waits on these exact values while the program continues independently.
+            // Pose is shared encounter state, not a property of the displayed frame. Body AI
+            // waits on these exact values while the animation continues independently.
             case MotherBrainBodyCue.SetPose setPose:
                 state.Pose = setPose.Pose;
                 return;
-            // The walk-cycle comments in the historical disassembly describe visual
-            // motion and are occasionally opposite the literal signed Y operand. The
-            // programs keep the actual additions performed by `$9579`, not the labels.
+            // The walking steps' visible motion is occasionally opposite their signed Y
+            // addition. The animations keep the additions the walking steps perform; the posture
+            // changes move her vertically only.
             case MotherBrainBodyCue.Move move:
-                MoveMotherBrainBody(move.Offset);
+                MoveMotherBrainBody(state, move.Offset);
                 return;
             case MotherBrainBodyCue.StepAndMove stepAndMove:
-                RunMotherBrainFootstep();
-                MoveMotherBrainBody(stepAndMove.Offset);
-                return;
-            // `$95B6-$95F2` are the six posture-transition displacements. Each moves the body
-            // vertically, counter-scrolls BG2 by the opposite amount, and derives BG2 X from
-            // the body's new origin plus its authored horizontal bias.
-            case MotherBrainBodyCue.MoveWithScrollBias moveWithScrollBias:
-                MoveMotherBrainBodyWithScrollBias(moveWithScrollBias.Y, moveWithScrollBias.ScrollBias);
+                RunMotherBrainFootstep(state);
+                MoveMotherBrainBody(state, stepAndMove.Offset);
                 return;
             case MotherBrainBodyCue.SpawnHandDust spawnHandDust:
-                _projectiles.SpawnRoomGraphicsDustExplosion(
-                    new(unchecked((ushort)(state.Body.Position.X.Whole + spawnHandDust.Offset.X)), unchecked((ushort)(state.Body.Position.Y.Whole + spawnHandDust.Offset.Y))),
+                _projectiles.SpawnDustOrExplosion(
+                    new(state.Body.Position.X.Whole + spawnHandDust.Offset.X, state.Body.Position.Y.Whole + spawnHandDust.Offset.Y),
                     spawnHandDust.Dust);
                 return;
-            case MotherBrainBodyCue.Command { Kind: MotherBrainBodyCueKind.FireHandBeam }:
+            case MotherBrainBodyCue.Signal { Kind: MotherBrainBodyCueKind.FireHandBeam }:
             {
-                SamusState target = samus ?? throw new InvalidOperationException(
-                    "Mother Brain hand-beam aiming requires the active Samus actor.");
-                state.LastSoundEffect = MotherBrainSoundDefinitions.HandBeam;
-                SpawnMotherBrainHandBeamCharging(state, target);
+                _motherBrainEncounter.RequestBodySound(MotherBrainSoundDefinitions.HandBeam);
+                SpawnMotherBrainHandBeamCharging(state, samus);
                 return;
             }
-            case MotherBrainBodyCue.Command { Kind: MotherBrainBodyCueKind.AdvanceHandBeamPhase }:
-                state.HandBeamPhase = MotherBrainHandBeamPhases.Next(state.HandBeamPhase);
+            case MotherBrainBodyCue.Signal { Kind: MotherBrainBodyCueKind.AdvanceHandBeamPhase }:
+                // The hand beam's hold has elapsed: the hand beam finishes (#2471).
+                state.HandBeamPhase = MotherBrainHandBeamPhase.Finish;
                 return;
             default:
                 throw new InvalidOperationException($"Undefined {nameof(MotherBrainBodyCueKind)} {cue}.");
@@ -279,57 +206,53 @@ internal sealed class MotherBrainBody
     }
 
     /// <summary>
-    /// Ports <c>$A9:B3B6-$B454</c>. Mother Brain owns a bit-selected set of asymmetric
-    /// rectangles whose side extents are interpreted relative to Samus, rather than an
+    /// Resolves Mother Brain's contact with Samus. Mother Brain owns a flag-selected set of asymmetric
+    /// rectangles whose side extents are measured relative to Samus, rather than an
     /// ordinary enemy radius. Phase one enables only the brain list; later phases also
     /// admit the body and three independently positioned neck segments.
     /// </summary>
-    internal static bool ResolveMotherBrainSamusCollision(
+    internal static void ResolveMotherBrainSamusCollision(
         MotherBrainEnemyState state,
         SamusState samus)
     {
         MotherBrainHitboxParts enabled = state.HitboxesEnabled;
-        if ((enabled & MotherBrainHitboxParts.Body) != 0 && ResolveMotherBrainSamusCollisionPart(
+        if ((enabled & MotherBrainHitboxParts.Body) != MotherBrainHitboxParts.None && ResolveMotherBrainSamusCollisionPart(
                 state,
                 samus,
                 MotherBrainContactPart.Body,
                 state.Body.Position.Whole))
         {
-            return true;
+            return;
         }
 
-        RoomEnemySlot head = state.Head;
-        if ((enabled & MotherBrainHitboxParts.Brain) != 0 && ResolveMotherBrainSamusCollisionPart(
+        RoomEnemyPlace head = state.Head;
+        if ((enabled & MotherBrainHitboxParts.Brain) != MotherBrainHitboxParts.None && ResolveMotherBrainSamusCollisionPart(
                 state,
                 samus,
                 MotherBrainContactPart.Brain,
                 head.Position.Whole))
         {
-            return true;
+            return;
         }
 
-        if ((enabled & MotherBrainHitboxParts.Neck) != 0)
+        if ((enabled & MotherBrainHitboxParts.Neck) != MotherBrainHitboxParts.None)
         {
-            // Native tests only middle joints one, two, and three. Joint zero is buried in
-            // the body and joint four is already covered by the separate brain rectangles.
-            Position16<RoomPixels>[] collisionSegments = state.NeckJoints[MotherBrainNeckJointDefinitions.CollisionJoints];
-            foreach (Position16<RoomPixels> segment in collisionSegments)
+            foreach (MotherBrainNeckJoint joint in state.Neck.ExposedJoints)
             {
                 if (ResolveMotherBrainSamusCollisionPart(
                         state,
                         samus,
                         MotherBrainContactPart.Neck,
-                        segment))
+                        joint.Position))
                 {
-                    return true;
+                    return;
                 }
             }
         }
-        return false;
     }
 
     /// <summary>Checks a single head or body contact region and applies the phase-specific collision response.</summary>
-    internal static bool ResolveMotherBrainSamusCollisionPart(
+    private static bool ResolveMotherBrainSamusCollisionPart(
         MotherBrainEnemyState state,
         SamusState samus,
         MotherBrainContactPart contactPart,
@@ -337,186 +260,112 @@ internal sealed class MotherBrainBody
     {
         Offset16<RoomPixels> fromOrigin = samus.Position.Whole - origin;
         foreach (EnemyHitboxRectangle hitbox in
-            MotherBrainContactHitboxDefinitions.Get(contactPart))
+            MotherBrainContacts.Get(contactPart))
         {
             bool belowOrigin = fromOrigin.Y >= 0;
             int yDistance = Math.Abs(fromOrigin.Y);
-            short yExtent = belowOrigin ? hitbox.Bottom : hitbox.Top;
-            int yOverlap = samus.Kinematics.Radius.Y + Math.Abs((int)yExtent) - yDistance;
+            int yExtent = belowOrigin ? hitbox.Bottom : hitbox.Top;
+            int yOverlap = samus.Kinematics.Radius.Y + Math.Abs(yExtent) - yDistance;
             if (yOverlap < 0)
                 continue;
 
             bool rightOfOrigin = fromOrigin.X >= 0;
             int xDistance = Math.Abs(fromOrigin.X);
-            short xExtent = rightOfOrigin ? hitbox.Right : hitbox.Left;
-            int xOverlap = samus.Kinematics.Radius.X + Math.Abs((int)xExtent) - xDistance;
+            int xExtent = rightOfOrigin ? hitbox.Right : hitbox.Left;
+            int xOverlap = samus.Kinematics.Radius.X + Math.Abs(xExtent) - xDistance;
             if (xOverlap < 0)
                 continue;
 
-            // Native clamps shallow contact UP to four pixels. The resulting words are
+            // Clamps shallow contact up to the push's least distance. The resulting displacement is
             // consumed by Samus movement later in the frame, so overwrite rather than add.
-            samus.Kinematics.ExtraDisplacement = FixedVector<RoomPixels>.FromWholePixels(new(unchecked((short)Math.Max(xOverlap, 4)), 4));
-            samus.InvincibilityTimer = NativeCountdown.Start(96);
-            samus.KnockbackTimer = NativeCountdown.Start(5);
-            samus.KnockbackXDirection = KnockbackHorizontalDirection.Right;
-            if (unchecked((short)(samus.Position.Y.Whole - 192)) < 0)
-                samus.Kinematics.YDirection = SamusVerticalDirection.Down;
+            samus.Kinematics.ExtraDisplacement = FixedVector<RoomPixels>.FromWholePixels(new(Math.Max(xOverlap, MotherBrainFightDefinitions.BodyPush.X), MotherBrainFightDefinitions.BodyPush.Y));
+            samus.RequestKnockback(EnemyCollisionDefinitions.SamusTouchInvincibilityUpdates,
+                EnemyCollisionDefinitions.SamusTouchKnockbackUpdates, KnockbackHorizontalDirection.Right);
+            if (samus.Position.Y.Whole < MotherBrainFightDefinitions.BodyPushDownAboveY)
+                samus.Kinematics.VerticalVelocity = samus.Kinematics.VerticalVelocity.TurnedDownward();
 
-            // Only contact to the right of body X+24 calls MotherBrain_HurtSamus. Contact
+            // Only contact to the right of the hurting touch's edge hurts Samus. Contact
             // elsewhere still installs the displacement and timers above without damage.
-            if (unchecked((short)(state.Body.Position.X.Whole + 24 - samus.Position.X.Whole)) < 0)
-                DamageSamusFromMotherBrainBody(state.Body, samus);
+            if (state.Body.Position.X.Whole + MotherBrainFightDefinitions.HurtingTouchRightOfBody < samus.Position.X.Whole)
+            {
+                // The hurting touch is an ordinary enemy touch: suit-divided damage, the hit's invincibility, and
+                // knockback away from her body.
+                EnemyCollision.ApplyOrdinaryTouchDamage(samus, state.BodyOccupant.Definition.Damage, state.Body.Position.X.Whole);
+            }
             return true;
         }
         return false;
     }
 
-    /// <summary>Applies body contact damage while preserving Samus's invulnerability timing.</summary>
-    private static void DamageSamusFromMotherBrainBody(RoomEnemySlot body, SamusState samus)
-    {
-        ushort damage = samus.EquippedItems.HasAny(SamusEquipmentFlags.GravitySuit)
-            ? unchecked((ushort)(body.Definition.Damage >> 2))
-            : samus.EquippedItems.HasAny(SamusEquipmentFlags.VariaSuit)
-                ? unchecked((ushort)(body.Definition.Damage >> 1))
-                : body.Definition.Damage;
-        samus.Health = samus.Health <= damage
-            ? 0
-            : samus.Health - damage;
-        samus.InvincibilityTimer = NativeCountdown.Start(96);
-        samus.KnockbackTimer = NativeCountdown.Start(5);
-        samus.KnockbackXDirection = samus.Position.X.Whole >= body.Position.X.Whole ? KnockbackHorizontalDirection.Right : KnockbackHorizontalDirection.Left;
-    }
-
     /// <summary>
-    /// Ports charging initializer <c>$86:C605</c>. The body record—not the articulated
-    /// head—is the source: its extended map puts the hand at (+$40,-$30).
+    /// Runs the hand beam's charging setup. The body—not the articulated
+    /// head—is the source: its frame puts the hand at its hand offset.
     /// </summary>
-    internal void SpawnMotherBrainHandBeamCharging(
+    private void SpawnMotherBrainHandBeamCharging(
         MotherBrainEnemyState state,
         SamusState samus)
     {
-        RoomEnemyProjectileSlot? beam = _projectiles.AllocateEnemyProjectile();
+        EnemyProjectile? beam = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.MotherBrainHandBeamCharging, _projectileAttacks.Projectile, graphics: SpriteGraphics.SharedIn(state.Colours.OwnShading));
         if (beam is null)
             return;
 
-        MotherBrainProjectileStarts.Initialize(
-            beam,
-            RoomEnemyProjectileKind.MotherBrainHandBeamCharging,
-            graphicsIndex: 64);
-        beam.Variable0 = 0;
-        beam.Variable1 = 0;
-        beam.Velocity = new(new SnesSignedEightEight(0), new SnesSignedEightEight(0));
-        beam.Position = beam.Position.WithFractionX(0).WithFractionY(0);
-        beam.GraphicsIndex = 1024;
-        beam.Position = beam.Position.WithWhole(new(unchecked((ushort)(state.Body.Position.X.Whole + 64)), unchecked((ushort)(state.Body.Position.Y.Whole - 48))));
+        beam.Velocity = PixelVelocity<RoomPixels>.Zero;
+        beam.Position = beam.Position.WithoutFractions();
+        beam.Position = beam.Position.WithWhole(state.Body.Position.Whole + MotherBrainFightDefinitions.HandOffset);
 
         state.HandBeamNextPosition = FixedPosition<RoomPixels>.FromWhole(beam.Position.Whole);
 
-        SnesByteAngle angle = EnemyMath.CalculateCartridgeAngle(samus.Position.Whole - beam.Position.Whole)
-            .ToTableAngle().AddTableUnits(SnesByteAngle.QuarterTurn.RawValue);
-        state.HandBeamNextAngle = angle.RawValue;
-        state.HandBeamNextVelocity = new EightEightVector<RoomPixels>(
-            new SnesSignedEightEight(EnemyMath.MultiplyCartridgeSinCos(3072, angle)),
-            new SnesSignedEightEight(EnemyMath.MultiplyCartridgeSinCos(3072, angle.AddTableUnits(SnesByteAngle.QuarterTurn.RawValue))));
+        TrigonometryAngle angle = EnemyMath.CalculateAimAngle(samus.Position.Whole - beam.Position.Whole)
+            .TurnedBy(TrigonometryAngle.QuarterTurn);
+        state.HandBeamNextAngle = angle;
+        state.HandBeamNextVelocity = new PixelVelocity<RoomPixels>(
+            EnemyMath.SineSpeed(MotherBrainHandBeamDefinitions.Speed, angle),
+            EnemyMath.SineSpeed(MotherBrainHandBeamDefinitions.Speed, angle.TurnedBy(TrigonometryAngle.QuarterTurn)));
 
-        beam.StartAnimation(new MotherBrainHandBeamAnimation());
+        _projectileAttacks.Projectile.MotherBrains.Start(beam, new MotherBrainProjectileState(state));
+        beam.StartAnimation(new MotherBrainHandBeamAnimation(_projectileAttacks.Projectile));
     }
 
     /// <summary>
-    /// Literal body/BG2 movement helper at <c>$A9:9579</c>. The signed Y operand is added
-    /// to the actor and subtracted from the background, keeping the large BG2 body art
-    /// rigidly attached to its small OBJ hitbox record. X movement happens before this call
-    /// in the cartridge, so the derived scroll must sample the already-updated body X.
+    /// Body movement: moves her, and her body's pictures with her (#1949, #2031).
     /// </summary>
-    private void MoveMotherBrainBody(Offset16<RoomPixels> displacement)
-    {
-        MotherBrainEnemyState state = _motherBrainEncounter.MotherBrain ?? throw new InvalidOperationException(
-            "Mother Brain body bytecode ran without its multipart encounter state.");
+    private static void MoveMotherBrainBody(MotherBrainEnemyState state, Offset16<RoomPixels> displacement) =>
         state.Body.Position += displacement;
-        PublishMotherBrainBg2Scroll(state, new(
-            unchecked((ushort)(34 - state.Body.Position.X.Whole)),
-            unchecked((ushort)(state.Bg2Scroll.Y - displacement.Y))));
+
+    /// <summary>Starts the shake each planted walking frame produces.</summary>
+    private void RunMotherBrainFootstep(MotherBrainEnemyState state)
+    {
+        _earthquake.Start(MotherBrainFightDefinitions.FootstepShake, MotherBrainFightDefinitions.FootstepShakeUpdates);
+
+        // Only while the Baby drains her does a footstep also make its sound.
+        if (state.Form == MotherBrainForm.DrainedByBabyMetroid)
+            _motherBrainEncounter.RequestCueSound(RoomSound.MotherBrainFootstep);
     }
 
     /// <summary>
-    /// Posture-transition variant at <c>$A9:9552</c>. Its X register is a scroll bias, not
-    /// actor displacement; only Y changes the physical body coordinate.
+    /// Makes the turret spawns the body's setup requests (<see cref="MotherBrainTurretDefinitions.Turrets"/>). Each turret takes the highest free place, so the first
+    /// takes the highest place and each later one the next place below.
     /// </summary>
-    private void MoveMotherBrainBodyWithScrollBias(
-        short yDisplacement,
-        short horizontalScrollBias)
+    private void SpawnMotherBrainInitialTurrets(MotherBrainEnemyState state)
     {
-        MotherBrainEnemyState state = _motherBrainEncounter.MotherBrain ?? throw new InvalidOperationException(
-            "Mother Brain posture bytecode ran without its multipart encounter state.");
-        state.Body.Position = state.Body.Position.WithWholeY(unchecked((ushort)(state.Body.Position.Y.Whole + yDisplacement)));
-        PublishMotherBrainBg2Scroll(state, new(
-            unchecked((ushort)(34 + horizontalScrollBias - state.Body.Position.X.Whole)),
-            unchecked((ushort)(state.Bg2Scroll.Y - yDisplacement))));
+        foreach (MotherBrainTurretDefinition turret in MotherBrainTurretDefinitions.Turrets)
+            SpawnMotherBrainTurret(state, turret);
     }
 
-    /// <summary>Shared four-frame earthquake produced by each planted walking frame.</summary>
-    private void RunMotherBrainFootstep()
+    /// <summary>Spawns one of Mother Brain's turrets, <paramref name="definition"/>.</summary>
+    private void SpawnMotherBrainTurret(MotherBrainEnemyState state, MotherBrainTurretDefinition definition)
     {
-        _earthquake.EarthquakeType = 1;
-        _earthquake.EarthquakeTimer = NativeCountdown.Start(4);
-
-        // Form three additionally queues library-three sound $16. Phase two normally never
-        // reaches that branch, but retaining it here makes the shared gait opcode complete.
-        if (_motherBrainEncounter.MotherBrain?.Form == MotherBrainForm.DrainedByBabyMetroid)
-            _motherBrainEncounter.MotherBrain.LastSoundEffectLibrary3 = SoundEffectLibrary3Sounds.MotherBrainFormThreeFootstep;
-    }
-
-    /// <summary>Sets the BG2 offset placing her body for the current motion; the NMI publishes it with her body (#1356).</summary>
-    internal static void PublishMotherBrainBg2Scroll(
-        MotherBrainEnemyState state,
-        Position16<Bg2Pixels> scroll)
-    {
-        state.Bg2Scroll = scroll;
-        state.HasBg2ScrollOverride = true;
-    }
-
-    /// <summary>
-    /// Ports the twelve calls to <c>SpawnEprojWithRoomGfx($C17E, A=0..$B)</c> made by
-    /// <c>InitAI_MotherBrainBody</c>. Allocation scans from native index $22 down, so request
-    /// zero lands in host slot 17 and request $B lands in slot 6.
-    /// </summary>
-    private void SpawnMotherBrainInitialTurrets()
-    {
-        for (ushort parameter = 0; parameter < 12; parameter++)
-            SpawnMotherBrainTurret(parameter);
-    }
-
-    /// <summary>Ports <c>InitAI_EnemyProjectile_MotherBrainsTurrets</c> at $86:BE4F.</summary>
-    internal void SpawnMotherBrainTurret(ushort parameter)
-    {
-        if (parameter >= 12)
-            throw new ArgumentOutOfRangeException(nameof(parameter));
-
-        RoomEnemyProjectileSlot? turret = _projectiles.AllocateEnemyProjectile();
+        EnemyProjectile? turret = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.MotherBrainRoomTurret, _projectileAttacks.Projectile, MotherBrainTurretDefinitions.Graphics);
         if (turret is null)
             return;
 
-        MotherBrainProjectileStarts.Initialize(
-            turret,
-            RoomEnemyProjectileKind.MotherBrainRoomTurret,
-            MotherBrainTurretDefinitions.GraphicsIndex);
 
-        MotherBrainTurretDefinition definition =
-            MotherBrainTurretDefinitions.ForTurret(parameter);
-        MotherBrainTurretDirection direction = definition.InitialDirection;
-        turret.DirectionParameter = parameter;
         turret.Position = turret.Position.WithWhole(definition.Position);
+        _projectileAttacks.Projectile.Turrets.Start(turret, new MotherBrainTurretState(state, definition));
+        turret.StartAnimation(new MotherBrainTurretAnimation(_projectileAttacks.Projectile, MotherBrainTurretPose.Turret(definition.InitialDirection)));
 
-        // The turret is stationary, so the initializer intentionally repurposes both
-        // subposition words. X-subposition is a bank-$86 pointer to this turret's allowed
-        // direction bytes. Y-subposition packs direction in the low byte and signed
-        // rotation delta (+1 initially) in the high byte.
-        turret.Position = turret.Position.WithFractionX(definition.AllowedRotationPointer).WithFractionY(SnesLittleEndian.Word((byte)direction, 1));
-        turret.StartAnimation(new MotherBrainTurretAnimation(MotherBrainTurretProgram.TurretPose, direction));
-
-        // X/Y velocity are likewise timers for a stationary turret. Each initializer makes
-        // two independent calls to the cartridge RNG and clamps their low bytes upward.
-        _projectileAttacks.ResetMotherBrainTurretRotationTimer(turret);
-        _projectileAttacks.ResetMotherBrainTurretCooldown(turret);
+        // A new turret draws a random number for each of its two waits, its turning wait first.
+        _projectileAttacks.Projectile.ResetMotherBrainTurretRotationTimer(turret);
+        _projectileAttacks.Projectile.ResetMotherBrainTurretCooldown(turret);
     }
 }

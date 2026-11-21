@@ -1,3 +1,5 @@
+using SuperMetroid.Core.Enemies;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.AssetExtraction.Enemies;
 using static SuperMetroid.Verification.Harness.RepositoryInputsVerification;
 using SuperMetroid.Core.Hardware;
@@ -6,19 +8,18 @@ using static SuperMetroid.Verification.Hardware.HardwareVerification;
 using static SuperMetroid.Verification.Hardware.QueuedVramAssetsVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Bosses.Kraid;
-using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Fx;
-using SuperMetroid.Core.Frontend.Map.Artwork;
 using SuperMetroid.AssetExtraction.Installation;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Rendering;
-using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.TestSupport.RepositoryInstallation;
 using SuperMetroid.TestSupport.VerificationOracles;
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Hardware;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
 
-/// <summary>Checks installed artwork ownership for Kraid background and death-sequence DMA transfers.</summary>
+/// <summary>Checks installed artwork ownership for Kraid's background DMA transfer.</summary>
 internal static class DmaArtworkBoundaryVerification
 {
     /// <summary>
@@ -30,68 +31,23 @@ internal static class DmaArtworkBoundaryVerification
         Suite(nameof(VerifyVramWriteQueue), () => VerifyVramWriteQueue());
         Suite(nameof(VerifyDmaSourceRouting), () => VerifyDmaSourceRouting());
         Suite(nameof(VerifyQueuedVramAssets), () => VerifyQueuedVramAssets());
-        using var temporary = new TestScratchDirectory("map-catalog");
-        GameInstallation installation = GameAssetInstaller.Install(sourceRom, temporary.Root);
+        GameInstallation installation = RepositoryInstallation.Installation;
         var reference = CartridgeImportAddressSpaceTooling.LoadRetailRom(sourceRom);
-        AreaMapPresentationCatalog maps = installation.LoadMaps();
-        InstalledEnemyArtwork art = installation.LoadEnemyTiles();
-        var memory = SuperMetroidAddressSpace.CreateWithoutCartridge();
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = art.Enemies, BossArtwork = art.Bosses, AreaArtwork = art.Areas, BossArtworkBinding = { HudTileArtwork = maps.HudTiles } };
+        ImportEnemyArtwork art = InstalledFixtures.EnemyArtwork;
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(art.Enemies), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, installedBosses: art.Bosses);
         var background = new SnesVram();
-        enemies.Presentation.BindVram(BgArtworkFixtures.For(background));
-        Action upload = new Action(enemies.KraidBehavior.Rise.UploadKraidRoomBackgroundTiles);
-        upload();
+        enemies.Presentation.BindBackgrounds(BgArtworkFixtures.For(background));
+        enemies.KraidBehavior.Rise.ShowKraidRoomBackdrop();
         var expected = new SnesVram();
         ImportedVramOracle.ExecuteQueued(expected, reference,
-            KraidBackgroundRomData.RoomBackgroundTileAddress,
-            KraidBackgroundRomData.RoomBackgroundTileBytes,
-            KraidBackgroundRomData.RoomBackgroundTileVramWord);
-        AssertTrue(BgArtworkFixtures.ComposedVram(background).ImageEquals(expected),
+            KraidSourceDefinitions.RoomBackgroundTiles,
+            KraidSourceDefinitions.RoomBackgroundTileBytes,
+            KraidBackgroundDefinitions.RoomBackgroundTileVramWord);
+        AssertTrue(BgArtworkFixtures.ComposedVram(background, new BgArtworkBytes().WithKraidBackground(art.Bosses.KraidBackground
+                ?? throw new InvalidOperationException("Verification requires installed Kraid background characters."))).ImageEquals(expected),
             "Kraid background characters use installed art with exact native VRAM placement");
-        enemies.BossArtwork = null;
-        AssertThrows<InvalidDataException>(upload,
-            "missing Kraid background artwork is not a cartridge fallback");
-        enemies.BossArtwork = art.Bosses;
 
-        Action<RoomEnemySlot, KraidEnemyState, int, KraidAiFunction, VramWriteQueue?> transfer = enemies.KraidBehavior.Death.AdvanceKraidDeathBg3Transfer;
-        foreach (bool queued in new[] { false, true })
-        {
-            var actual = new SnesVram(); expected = new SnesVram();
-            enemies.Presentation.BindVram(BgArtworkFixtures.For(actual));
-            var state = new KraidEnemyState(); var writes = new VramWriteQueue();
-            enemies.KraidBehavior.Access.Kraid = state;
-            RoomEnemySlot body = enemies.SlotTable.Slots[0];
-            for (int quarter = 0; quarter < KraidBackgroundRomData.StandardBg3TransferCount; quarter++)
-            {
-                transfer(body, state, quarter, KraidAiFunction.DeathFadeInBackground, queued ? writes : null);
-                if (queued)
-                {
-                    AssertEqual(1, writes.Entries.Count, "Kraid quarter produces one NMI record");
-                    AssertEqual(KraidBackgroundRomData.StandardBg3AssetForQuarter(quarter),
-                        writes.Entries[0].AssetId, "Kraid restoration queues a typed installed resource");
-                    writes.DrainTo(actual, maps, null, BgArtworkFixtures.For(actual));
-                }
-                ImportedVramOracle.ExecuteQueued(expected, reference,
-                    KraidBackgroundRomData.StandardBg3TilesAddress + quarter * KraidBackgroundRomData.StandardBg3TransferBytes,
-                    KraidBackgroundRomData.StandardBg3TransferBytes,
-                    (ushort)(KraidBackgroundRomData.StandardBg3VramWord + quarter * KraidBackgroundRomData.StandardBg3TransferBytes / 2));
-                AssertTrue(BgArtworkFixtures.ComposedVram(actual).ImageEquals(expected),
-                    $"Kraid BG3 quarter {quarter} matches the native reference, queued={queued}");
-                AssertEqual(quarter + 1, state.DeathBg3TransferCount, "Kraid retains the four-frame restoration cadence");
-                AssertEqual(KraidAiFunction.DeathFadeInBackground, state.Parts[0].Function,
-                    "artwork transfer preserves the death coroutine successor");
-            }
-        }
-        enemies.BossArtworkBinding.HudTileArtwork = null;
-        AssertThrows<InvalidDataException>(() => transfer(enemies.SlotTable.Slots[0], new KraidEnemyState(),
-            0, KraidAiFunction.DeathFadeInBackground, new VramWriteQueue()),
-            "Kraid death restoration requires installed HUD art even when queued");
-
-        var animation = new RoomFxAnimatedTilesState();
-        animation.LoadDefinition(AnimatedTileObject.Lava);
-        AssertThrows<InvalidOperationException>(() => animation.Step(BgArtworkFixtures.For(new SnesVram())),
-            "direct animated characters require installed art, not a bus reader");
-        Console.WriteLine("DMA artwork boundary: typed memory/asset ports, mixed queues, Kraid background, eight BG3 transfer cases and missing-artwork rejection pass.");
+        Console.WriteLine("DMA artwork boundary: typed memory/asset ports, mixed queues and Kraid background pass.");
     }
 
     /// <summary>Runs direct DMA artwork-owner checks with the repository cartridge.</summary>

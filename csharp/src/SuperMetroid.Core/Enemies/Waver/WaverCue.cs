@@ -1,5 +1,5 @@
 namespace SuperMetroid.Core.Enemies.Waver;
 
-/// <summary>One cue of Waver's programs, with the operands its native instruction carries.</summary>
+/// <summary>One cue of Waver's animations: what it does.</summary>
 /// <param name="Kind">What the cue does.</param>
 internal readonly record struct WaverCue(WaverCueKind Kind);

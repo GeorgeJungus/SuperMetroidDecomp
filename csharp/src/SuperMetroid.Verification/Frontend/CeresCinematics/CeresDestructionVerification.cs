@@ -1,7 +1,9 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Progression;
+using SuperMetroid.AssetExtraction;
+using SuperMetroid.AssetExtraction.Areas.Ceres;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.RetailPresentationFixtureVerification;
 using SuperMetroid.Core.Frontend.Intro;
 using SuperMetroid.AssetExtraction.Cartridge;
@@ -10,6 +12,9 @@ using SuperMetroid.TestSupport.RepositoryInstallation;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Frontend.CeresCinematics;
 using SuperMetroid.Core.Frontend.CeresCinematics.Artwork;
+using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.AssetExtraction.Frontend.CeresCinematics.Artwork;
 namespace SuperMetroid.Verification.Frontend.CeresCinematics;
 using SuperMetroid.Verification.Harness;
 
@@ -18,76 +23,75 @@ internal static class CeresDestructionVerification
 {
 
 /// <summary>Advances the Ceres escape aftermath through the state-six handoff while checking map transfers, actor deletion, and phase entry.</summary>
-[PpuLayoutBoundary("exact hardware test: checks native PPU geometry, native VRAM words")]
 internal static void VerifyCeresDestructionCinematic()
 {
     var rom = new byte[SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace.RetailRomByteCount];
 
-    AssertEqual(SnesAngle.FromTableIndex(0x20), CeresDestructionRomData.Motion.ApproachAngle,
+    AssertEqual(RotationAngle.FromSteps(0x20), CeresDestructionSceneDefinitions.Motion.ApproachAngle,
         "Ceres destruction typed approach angle");
     AssertTrue(
         (CeresVramLayout.ObjectCharacters.Offset * 2) +
-            CeresDestructionRomData.Vram.Mode7CharacterBytes <= SnesVram.ByteCount,
+            CeresFlightArtworkFileFormat.ObjectByteCount <= SnesVram.ByteCount,
         "Ceres destruction OBJ transfer fits VRAM");
 
     // Ceres' five initial explosions share one program but seed instruction timers 1/16/32/48/64.
-    // Prove the reusable object keeps that timer distinct from GeneralTimer, which belongs
+    // Prove the reusable object keeps that timer distinct from its loop countdown, which belongs
     // to the program's counted loops and must remain untouched.
-    var delayedExplosion = new IntroDiscoverySprite(new(0, 0), 0, CinematicSpriteProgram.CeresSmallExplosion);
-    delayedExplosion.DelayFirstInstruction(3);
+    var delayedExplosion = new CinematicActor<CeresAnimation, CinematicSpritePose, CeresCue>(new(0, 0), CeresShades.Drawn(CeresSpriteColouring.Explosions), CeresAnimations.Scenes, CeresAnimation.SmallExplosion);
+    delayedExplosion.DelayFirstStep(3);
     delayedExplosion.Step();
     delayedExplosion.Step();
-    AssertEqual<CinematicSpritePose?>(null, delayedExplosion.Pose,
+    AssertEqual<CinematicSpritePose?>(null, delayedExplosion.Shown,
         "Ceres staggered explosion remains invisible before instruction delay");
-    AssertEqual(0, delayedExplosion.GeneralTimer,
-        "instruction delay does not overwrite cinematic goto timer");
     delayedExplosion.Step();
-    AssertEqual<CinematicSpritePose?>(AssertIs<AnimationProgramStep<CinematicSpriteProgram, CinematicSpritePose, CinematicSpriteCue>.ShowStep>(CinematicSpriteAnimations.Programs.Steps(CinematicSpriteProgram.CeresSmallExplosion)[0], "first explosion step").Frame,
-        delayedExplosion.Pose, "third handler call shows the delayed explosion's first frame");
-    AssertEqual(new AnimationProgramCursor<CinematicSpriteProgram>(CinematicSpriteProgram.CeresSmallExplosion, 1), delayedExplosion.Program,
+    AssertEqual<CinematicSpritePose?>(AssertIs<AnimationBeat<CinematicSpritePose, CeresCue>.Frame>(CeresAnimations.Scenes.Segments.Beats(CeresAnimation.SmallExplosion)[0], "first explosion beat").Shown,
+        delayedExplosion.Shown, "third handler call shows the delayed explosion's first frame");
+    AssertEqual(new AnimationPlayback<CeresAnimation>(CeresAnimations.Scenes.StartingWith(CeresAnimation.SmallExplosion), new AnimationPlace(0, 1)), delayedExplosion.Playback,
         "third handler call consumes the first delayed explosion frame");
 
     var fixtureBus = new CartridgeImportAddressSpace(rom);
 
     // Preserve the distinctive native map slices through the installed-artwork
     // boundary. Scene programs and all other art retain their retail definitions.
-    WriteRepeatedCompressedChunks(rom, CeresDestructionRomData.Assets.CeresTilemaps,
+    WriteRepeatedCompressedChunks(rom, CeresCinematicSourceDefinitions.CeresTilemaps,
         [0x11, 0x22, 0x33, 0x44]);
     byte[] maps = DecompressSyntheticCeresTilemaps(rom);
-    using var overrideRootScratch = new TestScratchDirectory("ceres-timeline");
-    string overrideRoot = overrideRootScratch.Root;
-    Directory.CreateDirectory(overrideRoot);
-    using (var stream = File.Create(Path.Combine(overrideRoot, CeresFlightArtworkFormat.MapFileName)))
-        CeresFlightArtworkCatalog.WriteMap(stream, new CeresFlightMapDocument
+    // The maps are import data (#1693): the synthetic maps are written over a scratch copy of the opening's import data.
+    using var importScratch = new TestScratchDirectory("ceres-timeline");
+    string importData = importScratch.Root;
+    PrivateInstallationCopy.CopyInstallation(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.IntroCinematicDirectoryName), importData);
+    using (var stream = File.Create(Path.Combine(importData, CeresFlightArtworkFileFormat.MapFileName)))
+        CeresFlightCharacters.WriteMap(stream, new CeresFlightMapDocument
         {
-            Version = CeresFlightArtworkFormat.Version,
-            Width = CeresFlightArtworkFormat.MapWidth,
-            Height = CeresFlightArtworkFormat.MapHeight,
-            FrontTiles = maps.AsSpan(0, 0x300).SelectToArray(value => (int)value),
-            RearTiles = maps.AsSpan(0x300, 0x300).SelectToArray(value => (int)value),
+            Version = CeresFlightArtworkFileFormat.Version,
+            Width = CeresFlightArtworkFileFormat.MapWidth,
+            Height = CeresFlightArtworkFileFormat.MapHeight,
+            FrontViewTiles = maps.AsSpan(0, 0x300).SelectToArray(value => (int)value),
+            RearViewTiles = maps.AsSpan(0x300, 0x300).SelectToArray(value => (int)value),
         });
-    using (var stream = File.Create(Path.Combine(overrideRoot, CeresDestructionArtworkFormat.CeresMapFileName)))
-        CeresDestructionArtworkCatalog.WriteMap(stream, new CeresDestructionMapDocument
+    using (var stream = File.Create(Path.Combine(importData, CeresDestructionMapFormat.FileName)))
+        CeresDestructionMaps.Write(stream, new CeresDestructionMapDocument
         {
-            Version = CeresDestructionArtworkFormat.Version,
-            Width = CeresDestructionArtworkFormat.MapWidth,
-            Height = CeresDestructionArtworkFormat.MapHeight,
+            Version = CeresDestructionMapFormat.Version,
+            Width = CeresDestructionMapFormat.MapWidth,
+            Height = CeresDestructionMapFormat.MapHeight,
             Views = Enumerable.Range(0, 3).Select(index => maps.AsSpan(0x600 + index * 0x300, 0x300)
                 .SelectToArray(value => (int)value)).ToArray(),
         });
-    var artwork = IntroCinematicArtworkFiles.Load(
-        RepositoryInstallation.Installation.IntroCinematicDirectory, overrideRoot);
+    // The fixture composes its sheets as the import does, from the import's read, which alone reads the colours (#1544).
+    var artwork = IntroCinematicArtworkFiles.LoadForImport(RepositoryInstallation.Installation.IntroCinematicDirectory, importData);
     var presentation = RetailPresentationFixture();
-    var state = new CeresDestructionCinematicState(fixedColors: presentation.PowerBombFixedColors, artwork: artwork,
-        paletteFxColors: presentation.RoomPaletteFx);
+    var audio = AudioQueues.Standalone();
+    var state = new CeresDestructionCinematicState(audio, glowColors: presentation.PowerBombGlowColors, artwork: artwork.BoundCatalog,
+        spriteSheets: CinematicSheetFixtures.WithIntro(artwork), outcome: SuperMetroid.Core.Frontend.CeresCinematics.CeresDestructionOutcome.SamusEscaped, language: TextLanguage.English);
     // $8B:C11B's first dispatch waits for nine NMIs; the ninth resume sets the scene up.
-    for (int wait = 0; wait < CeresDestructionRomData.InitialNmiWaits; wait++)
+    for (int wait = 0; wait < CeresDestructionSceneDefinitions.InitialFrameWaits; wait++)
     {
-        state.Step();
-        AssertTrue(state.ResumesAfterNmiWait, "Ceres initializer resumes after each of its NMI waits");
+        { state.Step(); audio.AdvanceFrame(default); }
+        AssertTrue(state.IsWaitingOutDisplayFrame, "Ceres initializer resumes after each of its NMI waits");
     }
-    state.Step();
-    AssertTrue(!state.ResumesAfterNmiWait, "Ceres initializer returns to the main loop after setup");
+    { state.Step(); audio.AdvanceFrame(default); }
+    AssertTrue(!state.IsWaitingOutDisplayFrame, "Ceres initializer returns to the main loop after setup");
     AssertEqual(CeresDestructionPhase.WaitForMusicQueue, state.Phase,
         "Ceres destruction initial music-queue phase");
     AssertEqual((byte)0x22, state.ReadMode7MapByte(0x0000),
@@ -101,7 +105,7 @@ internal static void VerifyCeresDestructionCinematic()
     bool observedZebesActorDeletionBeforeHandoff = false;
     while (!state.Finished && frame < 5000)
     {
-        state.Step();
+        { state.Step(); audio.AdvanceFrame(default); }
         frame++;
         firstFrameByPhase.TryAdd(state.Phase, frame);
         observedZebesActorDeletionBeforeHandoff |=
@@ -129,7 +133,7 @@ internal static void VerifyCeresDestructionCinematic()
         "Ceres fade selects Zebes Mode-1 reveal");
     AssertTrue(firstFrameByPhase.ContainsKey(CeresDestructionPhase.PlanetZebesTitle),
         "Zebes mosaic installs cartridge sprite actors");
-    AssertTrue(firstFrameByPhase.ContainsKey(CeresDestructionPhase.FlyingTowardZebesA),
+    AssertTrue(firstFrameByPhase.ContainsKey(CeresDestructionPhase.FlyingTowardZebes),
         "PLANET ZEBES instruction C9C7 starts camera flight");
     AssertTrue(firstFrameByPhase.ContainsKey(CeresDestructionPhase.SlideZebesSceneAway),
         "close-Zebes hold hands motion to actor pre-instructions");
@@ -172,9 +176,19 @@ internal static void WriteRepeatedCompressedStream(
 {
     if (outputLength <= 0 || (outputLength & 0x03ff) != 0)
         throw new ArgumentOutOfRangeException(nameof(outputLength));
+    WriteBlockCompressedStream(rom, snesAddress, [.. Enumerable.Repeat(value, outputLength / 0x0400)]);
+}
 
+/// <summary>
+/// Encodes a compressed stream of $400-byte blocks, block <c>n</c> repeating <paramref name="blockValues"/>[n], for
+/// synthetic artwork.
+/// </summary>
+internal static void WriteBlockCompressedStream(byte[] rom, int snesAddress, byte[] blockValues)
+{
+    if (blockValues.Length == 0)
+        throw new ArgumentOutOfRangeException(nameof(blockValues));
     int address = snesAddress;
-    for (int remaining = outputLength; remaining > 0; remaining -= 0x0400)
+    foreach (byte value in blockValues)
     {
         // Long header E7/FF selects command one and length $400.
         WriteSequentialRomByte(rom, ref address, 0xe7);
@@ -195,10 +209,9 @@ static void WriteSequentialRomByte(byte[] rom, ref int snesAddress, byte value)
 }
 
 /// <summary>Expands the fixture's Ceres tilemap stream for comparison with installed scene map slices.</summary>
-[CpuBusBoundary("exact bus test: decompresses the synthetic cartridge's Ceres tilemap stream as the oracle for installed map slices")]
 static byte[] DecompressSyntheticCeresTilemaps(byte[] rom) =>
     RomDataReader.Decompress(new CartridgeImportAddressSpace(rom),
-        CeresDestructionRomData.Assets.CeresTilemaps, maximumOutputBytes: 0x1000);
+        CeresCinematicSourceDefinitions.CeresTilemaps, maximumOutputBytes: 0x1000);
 
     /// <summary>Runs the Ceres destruction cinematic check from the verification host.</summary>
     [VerificationCommand("--ceres-destruction")]

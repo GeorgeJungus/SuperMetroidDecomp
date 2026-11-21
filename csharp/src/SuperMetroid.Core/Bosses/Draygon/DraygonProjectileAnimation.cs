@@ -1,18 +1,15 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Projectiles;
-using SuperMetroid.Core.Bosses.Draygon.Artwork;
 
 namespace SuperMetroid.Core.Bosses.Draygon;
 
 /// <summary>A Draygon goop's or wall-turret shot's typed animation.</summary>
-internal sealed class DraygonProjectileAnimation(DraygonProjectileProgram program)
-    : EnemyProjectileProgramAnimation<DraygonProjectileProgram, DraygonProjectileFrame, DraygonProjectileCue>(program)
+/// <param name="owner">The family's cue owner, which carries out the events the animation raises (#2571).</param>
+/// <param name="segment">Where the animation starts.</param>
+internal sealed class DraygonProjectileAnimation(IEnemyProjectileCues<DraygonProjectileCue> owner, DraygonProjectileSegment segment)
+    : EnemyProjectileFrameAnimation<DraygonProjectileSegment, DraygonProjectileCue>(segment, DraygonProjectileAnimations.StartingAt[segment], EnemyProjectileCueRunner<DraygonProjectileSegment, DraygonProjectileCue>.By(owner))
 {
     /// <inheritdoc/>
-    private protected override AnimationProgramSet<DraygonProjectileProgram, DraygonProjectileFrame, DraygonProjectileCue> Programs =>
-        DraygonProjectileAnimations.Programs;
-
-    /// <inheritdoc/>
-    private protected override EnemyProjectileFrameId Present(DraygonProjectileFrame frame) =>
-        DraygonProjectileVisualDefinitions.ShownProjectileFrames[frame];
+    private protected override AnimationSegments<DraygonProjectileSegment, EnemyProjectileFrameId, DraygonProjectileCue> Segments =>
+        DraygonProjectileAnimations.Segments;
 }

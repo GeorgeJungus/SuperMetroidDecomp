@@ -1,7 +1,8 @@
+using SuperMetroid.Core;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.WreckedShip;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Samus;
 namespace SuperMetroid.Verification.Enemies.WreckedShip;
 using SuperMetroid.Verification.Harness;
@@ -19,8 +20,8 @@ internal static class WreckedShipGhostBobbingVerification
     internal static void VerifyWreckedShipGhostBobbing()
     {
         var frame = new ClockedEnemyAiFrame(
-            new RoomEnemyFrame { Camera = Position16<RoomPixels>.Zero, TimeIsFrozen = false, Samus = new SamusState() },
-            new FrameCounters(0));
+            RoomEnemyFrameFixtures.Standalone(RoomEnemyFrameFixtures.OpenRoom(new(64, 64)), 0) with { Camera = Position16<RoomPixels>.Zero, TimeIsFrozen = false, Samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) },
+            new FrameCounters(SuperMetroid.Core.Compatibility.ShortFrameCount.Zero));
         foreach ((string context, ushort y, ushort originY, short whole, ushort expectedY, int expectedVelocity) in
                  new VerifyWreckedShipGhostBobbingCase[]
                  {
@@ -29,24 +30,24 @@ internal static class WreckedShipGhostBobbingVerification
                      new VerifyWreckedShipGhostBobbingCase("below an origin wrapped past the top edge", 0, 65535, 1, 1, 65536 - 6144),
                  })
         {
-            var enemies = new RoomEnemySystem(new EnemySession());
-            RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-            slot.Bind(EnemyDefinitionId.Coven, slot.Definition);
-            slot.Position = FixedPosition<RoomPixels>.FromWhole(new(64, y));
-            var state = new WreckedShipGhostEnemyState
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom());
+            RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+            place.Bind(EnemyDefinitionId.Coven, place.KeptDefinition);
+            place.Position = FixedPosition<RoomPixels>.FromWhole(new(64, y));
+            var state = new WreckedShipGhostEnemyState(WreckedShipGhostAction.InitialInvisibleDelay)
             {
-                Function = WreckedShipGhostAiFunction.BobbingWhileVisible,
-                PhaseTimer = NativeCountdown.Start(120),
-                BobbingOrigin = new(0, originY),
-                VerticalVelocity = SnesSignedSixteenSixteen.FromParts(whole, 0),
+                Action = WreckedShipGhostAction.BobbingWhileVisible,
+                VisibleTimer = UpdateCountdown.For(120),
+                BobbingOriginY = originY,
+                VerticalVelocity = SignedSixteenSixteen.FromParts(whole, 0),
             };
-            slot.SetSpeciesState(state, state.ClearWithRecord);
+            place.SetSpeciesState(state);
 
-            enemies.WreckedShipGhostBehavior.RunWreckedShipGhostMainAi(slot, frame);
+            WreckedShipGhostBehavior.RunWreckedShipGhostMainAi(place, place.RequireSpeciesState<WreckedShipGhostEnemyState>(), frame);
 
-            AssertEqual(expectedY, slot.Position.Y.Whole, $"Ghost {context}: position");
-            AssertEqual((ushort)0, slot.Position.Y.Fraction, $"Ghost {context}: subposition");
-            AssertEqual(SnesSignedSixteenSixteen.FromRaw(expectedVelocity), state.VerticalVelocity, $"Ghost {context}: speed");
+            AssertEqual(expectedY, place.Position.Y.Whole, $"Ghost {context}: position");
+            AssertEqual((ushort)0, place.Position.Y.Fraction, $"Ghost {context}: subposition");
+            AssertEqual(SixteenSixteenWords.ToDisplacement(expectedVelocity), state.VerticalVelocity, $"Ghost {context}: speed");
         }
         Console.WriteLine("  Wrecked Ship ghost bobbing: speed carries and the origin compares by the wrapped difference.");
     }

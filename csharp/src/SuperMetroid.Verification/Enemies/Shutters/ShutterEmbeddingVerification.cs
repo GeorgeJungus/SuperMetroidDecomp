@@ -8,6 +8,7 @@ using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Shutters;
 using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Samus.Poses;
+using SuperMetroid.AssetExtraction.Samus;
 namespace SuperMetroid.Verification.Enemies.Shutters;
 
 using SuperMetroid.Verification.Harness;
@@ -27,14 +28,14 @@ internal static class ShutterEmbeddingVerification
         foreach (int stopAt in new[] { 8, 12, 16, 20, 40, 60, 90 })
         {
             int offset = slot == 0 ? 32 : -32;
-            SnesButton direction = slot == 0 ? SnesButton.Left : SnesButton.Right;
+            ControllerButton direction = slot == 0 ? ControllerButton.Left : ControllerButton.Right;
             var runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true);
-            runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+            runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
             runtime.RoomLoader.InitializeStartingCeresRoom();
-            runtime.RoomLoader.InitializeCeresStartSamus();
-            runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.XrayScope, new Position16<RoomPixels>(0, 0));
-            var samus = runtime.Player.IntroducedSamus;
-            var platform = runtime.Enemies.SlotTable.Slots[slot];
+            runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+            runtime.LoadCartridgeRoomForDebug(RoomDefinitions.XrayScope, new Position16<RoomPixels>(0, 0));
+            var samus = runtime.Player.Samus;
+            var platform = runtime.Enemies.Places.InUpdateOrder[slot];
             samus.Pose = SamusPoseId.MorphBallGroundRightPose;
             samus.Control.Unlock();
             samus.EquippedItems |= SamusEquipmentFlags.Bombs;
@@ -46,17 +47,17 @@ internal static class ShutterEmbeddingVerification
             bool carried = false;
             for (int frame = 0; frame < 220; frame++)
             {
-                SnesButton input = frame < stopAt ? direction : SnesButton.None;
-                if (frame == bombAt || frame == bombAt + 20) input |= runtime.Options.ControllerBindings.Shoot;
+                ControllerButton input = frame < stopAt ? direction : ControllerButton.None;
+                if (frame == bombAt || frame == bombAt + 20) input |= runtime.Options.ControllerBindings[SuperMetroid.Core.Input.ControllerAction.Shoot];
                 runtime.StepFrame(input);
-                activated |= (runtime.Enemies.VerticalShutterStates[slot] ?? throw new InvalidOperationException("Verification requires runtime.Enemies.VerticalShutterStates[slot].")).Function == VerticalShutterFunction.MovingUp;
+                activated |= (runtime.Enemies.VerticalShutterStates[slot] ?? throw new InvalidOperationException("Verification requires runtime.Enemies.VerticalShutterStates[slot].")).Action == VerticalShutterAction.MovingUp;
                 carried |= samus.Kinematics.ExtraDisplacement.Y.RawValue < 0;
                 int gap = platform.Position.Y.Whole - platform.Radius.Y - samus.Position.Y.Whole - samus.Kinematics.Radius.Y;
                 if (Math.Abs(samus.Position.X.Whole-platform.Position.X.Whole) < platform.Radius.X+samus.Kinematics.Radius.X &&
                     samus.Position.Y.Whole < platform.Position.Y.Whole && gap < minimumGap)
                 {
                     minimumGap = gap;
-                    Console.WriteLine($"Overlap candidate: slot={slot} offset={offset} bomb={bombAt} stop={stopAt}/{direction} frame={frame} gap={gap} Samus={samus.Position.X.Whole},{samus.Position.Y.Whole}/{(int)samus.Pose:X2} platformY={platform.Position.Y.Whole}");
+                    Console.WriteLine($"Overlap candidate: slot={slot} offset={offset} bomb={bombAt} stop={stopAt}/{direction} frame={frame} gap={gap} Samus={samus.Position.X.Whole},{samus.Position.Y.Whole}/{(int)SamusPoseNumbers.Number(samus.Pose):X2} platformY={platform.Position.Y.Whole}");
                 }
             }
             if (activated) activatedCases++;

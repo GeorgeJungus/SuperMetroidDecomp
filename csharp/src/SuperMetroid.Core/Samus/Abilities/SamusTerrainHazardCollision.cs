@@ -6,19 +6,19 @@ using SuperMetroid.Core.Progression;
 namespace SuperMetroid.Core.Samus.Abilities;
 
 /// <summary>
-/// Cartridge-faithful damage side effects owned by bank-$94 terrain collision.
+/// The damage spike terrain deals Samus.
 /// </summary>
 /// <remarks>
-/// Solid spike blocks are handled synchronously by the directional movement dispatcher.
-/// Spike-air is deliberately different: `$94:9B60` samples Samus's bottom, center, and
-/// top points during frame-handler alpha, before beta movement. Keeping both entry points
+/// Solid spike blocks are handled synchronously by the directional movement step.
+/// Spike-air is deliberately different: the inside-block reaction samples Samus's bottom, center, and
+/// top points during the input phase, before movement. Keeping both checks
 /// here prevents their similar damage values from erasing that timing distinction.
 /// </remarks>
 public static class SamusTerrainHazardCollision
 {
     /// <summary>
-    /// Runs the damaging subset of <c>BlockInsideDetection</c> at <c>$94:9B60</c> and
-    /// publishes the room-dependent spike-block BTS-zero gate used later during movement.
+    /// Runs the damaging subset of Samus's inside-block detection and
+    /// samples the room's heavy-spike gate (<see cref="RoomLevelData.HeavySpikesDamage"/>) her movement reads later.
     /// </summary>
     public static void PrepareFrame(
         RoomLevelData level,
@@ -29,79 +29,78 @@ public static class SamusTerrainHazardCollision
         Ensure.NotNull(level);
         Ensure.NotNull(samus);
 
-        // `$94:8E83` makes Wrecked Ship's BTS-zero spike blocks harmless until Phantoon's
-        // area-boss bit is set. Every other area admits that table entry unconditionally.
-        samus.OrdinarySpikeBlockBtsZeroDamageEnabled =
-            area != AreaId.WreckedShip || areaBossDefeated;
+        // The spike reaction makes an unpowered area's heavy spike blocks harmless, as the Wrecked Ship's are until Phantoon is
+        // defeated. Every other area admits that reaction unconditionally.
+        level.HeavySpikesDamage = AreaIds.HasPower(area, areaBossDefeated);
 
         SamusInsideBlockSamplePoints.Visit(samus.Position.Y.Whole, samus.Kinematics.Radius.Y, (y, _) =>
-            VisitInsidePoint(level, samus, new(samus.Position.X.Whole, y)));
+            VisitInsidePoint(level, samus, Position16<RoomPixels>.Of(samus.Position.X.Whole, y)));
     }
 
-    /// <summary>Applies `$94:8E83/$8ECF/$8F0A` after a solid spike block is contacted.</summary>
+    /// <summary>Applies the solid spike reactions after a solid spike block of <paramref name="level"/> is contacted.</summary>
+    /// <param name="level">The room's level, whose heavy spikes may be harmless.</param>
+    /// <param name="samus">Samus, whom a damaging spike hurts.</param>
+    /// <param name="spike">The reaction the contacted spike block carries.</param>
     internal static void ApplySolidSpikeCollision(
+        RoomLevelData level,
         SamusState samus,
-        RoomCollisionBlock block)
+        SpikeReaction spike)
     {
         if (!samus.InvincibilityTimer.IsZero)
             return;
 
-        // Every other spike-block BTS value selects a harmless reaction.
-        var behavior = (SpikeBlockBehavior)block.Bts.Value;
-        if (!Enum.IsDefined(behavior))
+        // Every other spike-block reaction is harmless.
+        if (!SpikeHazardDefinitions.DamagingSpikeBlocks.TryGetValue(spike, out SpikeBlockBehavior behavior))
             return;
-        ushort damage = behavior switch
+        // Heavy spikes are harmless in a level whose heavy spikes do no damage.
+        if (behavior == SpikeBlockBehavior.Heavy && !level.HeavySpikesDamage)
+            return;
+        int damage = behavior switch
         {
-            SpikeBlockBehavior.Heavy => samus.OrdinarySpikeBlockBtsZeroDamageEnabled
-                ? SamusTerrainHazardRomData.HeavySpikeDamage
-                : (ushort)0,
-            SpikeBlockBehavior.Light or SpikeBlockBehavior.AlternateLight =>
-                SamusTerrainHazardRomData.LightSpikeDamage,
+            SpikeBlockBehavior.Heavy => SpikeHazardDefinitions.HeavySpikeDamage,
+            SpikeBlockBehavior.Light =>
+                SpikeHazardDefinitions.LightSpikeDamage,
             _ => throw new InvalidOperationException($"Undefined SpikeBlockBehavior {behavior}."),
         };
-        if (damage == 0)
-            return;
 
         PublishDamage(samus, damage);
     }
 
-    /// <summary>Tests one alpha-phase body sample for damaging spike-air, restoring normal-air speed selection before the invincibility and contact-damage gates.</summary>
+    /// <summary>Tests one input-phase body sample for damaging spike-air, restoring normal-air speed selection before the invincibility and contact-damage gates.</summary>
     private static void VisitInsidePoint(
         RoomLevelData level,
         SamusState samus,
         Position16<RoomPixels> point)
     {
-        RoomCollisionBlock block = level.GetCollisionBlockOrPrefilledSolid(new(unchecked((ushort)(point.X >> 4)), unchecked((ushort)(point.Y >> 4))));
-        if (block.Index < 0 || !SamusBlockCollision.TryResolveExtension(level, ref block))
+        RoomCollisionBlock block = level.GetCollisionBlockOrEdgeSolid(point.ToRoomBlock());
+        if (block.Position is null || !level.TryReachBlockStoodFor(ref block, out _))
             return;
         if (block.CollisionType != RoomCollisionType.SpikeAir ||
-            block.Bts.Value != SamusTerrainHazardRomData.DamagingSpikeAirBehavior)
+            block.Behavior != SpikeHazardDefinitions.DamagingSpikeAirBehavior)
         {
             return;
         }
 
-        // `$94:9866` is disabled during shinespark/Screw-Attack/contact-damage bodies and
-        // while the common invincibility timer is nonzero. It also restores the normal-air
-        // horizontal table before returning, independently of whether damage was admitted.
-        samus.HorizontalSpeed.SelectNormalAirSpeedTable();
-        if (samus.HorizontalSpeed.ContactDamageIndex != SamusContactDamageIndex.None || !samus.InvincibilityTimer.IsZero)
+        // The spike-air reaction is disabled during shinespark/Screw-Attack/contact-damage bodies and
+        // while Samus is invincible. It also restores the ordinary air speeds before returning, whether or not damage
+        // was admitted.
+        samus.HorizontalSpeed.SelectAirSpeeds();
+        if (samus.HorizontalSpeed.BodyAttack != SamusBodyAttack.None || !samus.InvincibilityTimer.IsZero)
             return;
 
-        PublishDamage(samus, SamusTerrainHazardRomData.LightSpikeDamage);
+        PublishDamage(samus, SpikeHazardDefinitions.LightSpikeDamage);
     }
 
-    /// <summary>Applies spike damage and the native invincibility, knockback duration, and facing-dependent direction side effects.</summary>
+    /// <summary>Applies spike damage and the invincibility, knockback duration, and facing-dependent direction side effects.</summary>
     private static void PublishDamage(
         SamusState samus,
-        ushort wholeDamage)
+        int wholeDamage)
     {
-        samus.LiquidPhysics.AccumulatePeriodicDamage(subDamage: 0, wholeDamage);
-        samus.InvincibilityTimer = NativeCountdown.Start(SamusTerrainHazardRomData.InvincibilityFrames);
-        samus.KnockbackTimer = NativeCountdown.Start(SamusTerrainHazardRomData.KnockbackFrames);
+        samus.PeriodicDamage.Accumulate(EnergyAmount.FromEnergy(wholeDamage));
+        samus.InvincibilityTimer = WrappingCountdown.Start(SpikeHazardDefinitions.InvincibilityFrames);
+        samus.KnockbackHold = UpdateCountdown.For(SpikeHazardDefinitions.KnockbackFrames);
 
-        // The native expression `((pose_x_dir ^ $0C) & $08) != 0` maps right-facing
-        // records to leftward knockback and both left/front-special records to the other
-        // direction. A switch over the proven pose discriminator states that intent.
+        // A right-facing pose is knocked left, and every other pose, front-facing ones included, is knocked right.
         samus.KnockbackXDirection = SamusPoseMetadata.ReadFacingDirection(samus) == SamusFacingDirection.Right
             ? KnockbackHorizontalDirection.Left
             : KnockbackHorizontalDirection.Right;

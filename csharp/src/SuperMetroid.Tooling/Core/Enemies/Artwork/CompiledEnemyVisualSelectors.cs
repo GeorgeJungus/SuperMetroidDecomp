@@ -1,10 +1,8 @@
 using SuperMetroid.Core.Enemies.Polyp.Artwork;
 using SuperMetroid.Core.Enemies.FuneNamihe.Artwork;
 using SuperMetroid.Core.Enemies.Alcoon.Artwork;
-using SuperMetroid.Core.Enemies.Alcoon;
-using SuperMetroid.Core.Enemies.FuneNamihe;
-using SuperMetroid.Core.Enemies.Polyp;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.Core.Enemies.Projectiles;
 
 namespace SuperMetroid.Core.Enemies.Artwork;
 
@@ -16,7 +14,9 @@ namespace SuperMetroid.Core.Enemies.Artwork;
 /// <remarks>
 /// The per-bank definition declarations were generated from the pinned cartridge by the retired
 /// --generate-enemy-visual-selectors and are frozen (#1367); --verify-enemy-visual-selectors checks every entry
-/// against the cartridge.
+/// against the cartridge. With no generator to rerun, the frozen tables follow the game by deletion only: no bank-$B4
+/// selector names a frame that only the sprite-object lists no spawned object reaches show, the frames #1623 deleted
+/// (#1732).
 /// </remarks>
 internal static partial class CompiledEnemyVisualSelectors
 {
@@ -42,13 +42,13 @@ internal static partial class CompiledEnemyVisualSelectors
         Enum.IsDefined((EnemyInstructionBank)SnesAddressMath.BankNumber(address)) &&
         (EnemyInstructionBank)SnesAddressMath.BankNumber(address) switch
     {
-        EnemyInstructionBank.Bank86 => AlcoonFireballFrameDefinitions.TryFrame((ushort)address, out _) || FuneNamiheFireballFrameToolingDefinitions.TryFrame((ushort)address, out _),
+        EnemyInstructionBank.Bank86 => AlcoonFireballFrameToolingDefinitions.TryFrame((ushort)address, out _) || FuneNamiheFireballFrameToolingDefinitions.TryFrame((ushort)address, out _),
         _ => throw new InvalidOperationException($"Undefined enemy instruction bank ${SnesAddressMath.BankNumber(address):X2}."),
     };
     /// <summary>Resolves special and calculated sprite operands, then searches literal bank entries.</summary>
     internal static bool TryGet(byte bank, ushort operandAddress, out ushort pointer)
     {
-        if ((EnemyInstructionBank)bank == EnemyInstructionBank.Bank86 && PolypRockFrameToolingDefinitions.TryFrame(operandAddress, out PolypRockFrame rock))
+        if ((EnemyInstructionBank)bank == EnemyInstructionBank.Bank86 && PolypRockFrameToolingDefinitions.TryFrame(operandAddress, out EnemyProjectileFrameId rock))
         {
             pointer = PolypRockFrameToolingDefinitions.Spritemap(rock);
             return true;
@@ -58,9 +58,9 @@ internal static partial class CompiledEnemyVisualSelectors
         {
             pointer = (EnemyInstructionBank)bank switch
             {
-                EnemyInstructionBank.Bank86 => AlcoonFireballFrameDefinitions.TryFrame(operandAddress, out AlcoonFireballFrame fireball)
+                EnemyInstructionBank.Bank86 => AlcoonFireballFrameToolingDefinitions.TryFrame(operandAddress, out EnemyProjectileFrameId fireball)
                     ? AlcoonFireballFrameToolingDefinitions.Spritemap(fireball)
-                    : FuneNamiheFireballFrameToolingDefinitions.TryFrame(operandAddress, out FuneNamiheFireballFrame fune)
+                    : FuneNamiheFireballFrameToolingDefinitions.TryFrame(operandAddress, out EnemyProjectileFrameId fune)
                         ? FuneNamiheFireballFrameToolingDefinitions.Spritemap(fune)
                         : throw new InvalidDataException($"Calculated selector $86:{operandAddress:X4} names no fireball frame."),
                 _ => throw new InvalidOperationException($"Undefined enemy instruction bank ${bank:X2}."),

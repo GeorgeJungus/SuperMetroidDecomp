@@ -1,11 +1,11 @@
 namespace SuperMetroid.Core.Enemies.Hoppers;
 
-/// <summary>The library-two sounds the Sidehoppers' programs queue.</summary>
+/// <summary>The enemy-library sounds the Sidehoppers' animations queue.</summary>
 internal static class HopperSoundDefinitions
 {
-    /// <summary>The hop sound $5D, queued as a Sidehopper's jumping program starts.</summary>
-    internal static readonly SoundEffectId Hop = new(SoundEffectLibrary.Library2, 93);
+    /// <summary>The hop sound, queued as a Sidehopper's jumping animation starts.</summary>
+    internal static readonly SoundEffectId Hop = EnemySound.SidehopperJump;
 
-    /// <summary>The landing sound $5E, queued as a Sidehopper's landed program starts.</summary>
-    internal static readonly SoundEffectId Land = new(SoundEffectLibrary.Library2, 94);
+    /// <summary>The landing sound, queued as a Sidehopper's landed animation starts.</summary>
+    internal static readonly SoundEffectId Land = EnemySound.LowThud;
 }

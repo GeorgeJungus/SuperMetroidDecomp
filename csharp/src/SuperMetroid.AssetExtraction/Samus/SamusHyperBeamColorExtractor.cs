@@ -1,14 +1,13 @@
-using SuperMetroid.Core;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Samus.Palettes;
-using SuperMetroid.Core.Samus.Artwork;
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.Core;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>Exports the ten authored Hyper Beam palettes without exposing phase logic.</summary>
-[CpuBusBoundary("codec: ROM Hyper Beam Samus palettes → Hyper Beam colors")]
 public static class SamusHyperBeamColorExtractor
 {
     /// <summary>Exports the ten full-body Hyper Beam palette images in the compiled frame-selection order.</summary>
@@ -23,22 +22,17 @@ public static class SamusHyperBeamColorExtractor
         var frames = new PaletteRgb5[SamusHyperBeamColorFormat.FrameCount][];
         for (int frame = 0; frame < frames.Length; frame++)
         {
-            int address = SamusPaletteRomData.FullBodyCycles.HyperBeamPaletteSource(frame);
-            byte[] source = RomDataReader.ReadFixedBank(CartridgeImportSource.Require(bus), address,
+            int address = SamusSourceDefinitions.HyperBeamPalettes.Value - frame * SamusSourceDefinitions.HyperBeamPaletteStride;
+            byte[] source = RomDataReader.ReadFixedBank(bus, address,
                 SamusHyperBeamColorFormat.ColorsPerFrame * sizeof(ushort));
             frames[frame] = new PaletteRgb5[SamusHyperBeamColorFormat.ColorsPerFrame];
             for (int index = 0; index < frames[frame].Length; index++)
             {
-                ushort word = unchecked(SnesLittleEndian.Word(source[index * 2], source[index * 2 + 1]));
-                frames[frame][index] = new PaletteRgb5
-                {
-                    Red = word & 31,
-                    Green = (word >> 5) & 31,
-                    Blue = (word >> 10) & 31,
-                };
+                int word = unchecked(LittleEndianBytes.Word(source[index * 2], source[index * 2 + 1]));
+                frames[frame][index] = PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(word));
             }
         }
-        return SamusHyperBeamColorCatalog.Write(new SamusHyperBeamColorDocument
+        return SamusHyperBeamColorFile.Write(new SamusHyperBeamColorDocument
         {
             Version = SamusHyperBeamColorFormat.Version,
             Frames = frames,

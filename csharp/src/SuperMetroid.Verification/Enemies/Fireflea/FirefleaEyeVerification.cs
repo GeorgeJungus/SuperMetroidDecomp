@@ -1,6 +1,5 @@
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Runtime;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
@@ -11,6 +10,8 @@ namespace SuperMetroid.Verification.Enemies.Fireflea;
 
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.TestSupport.FrameRendering;
+using SuperMetroid.Core.Compatibility;
 
 /// <summary>Checks Lower Norfair Fireflea darkness around a retail Fune eye sprite.</summary>
 internal static class FirefleaEyeVerification
@@ -20,41 +21,42 @@ internal static class FirefleaEyeVerification
     {
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true);
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.LNFireflea);
-        AssertEqual(RoomFxType.Fireflea, runtime.RoomLayer3Fx.Type, "reported room uses Fireflea darkness");
-        var eye = runtime.Enemies.SlotTable.Slots[0];
-        AssertEqual(EnemyDefinitionId.Fune, eye.EnemyDefinitionPointer, "reported rock eye is retail Fune/Namihe family");
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.LowerNorfairFireflea);
+        AssertEqual(RoomFxType.Fireflea, runtime.RoomFxOverlay.Type, "reported room uses Fireflea darkness");
+        var eye = runtime.Enemies.Places.InUpdateOrder[0];
+        AssertEqual(EnemyDefinitionId.Fune, eye.Occupant?.DefinitionId, "reported rock eye is retail Fune/Namihe family");
         ushort cameraX = 368, cameraY = 608;
-        runtime.Enemies.StepFrame(new RoomEnemyFrame { Camera = new(cameraX, cameraY), TimeIsFrozen = false, Samus = runtime.Player.Samus, Level = runtime.Room.LevelData });
+        runtime.Enemies.StepStandaloneFrame(runtime.Enemies.StandaloneFrame(runtime.Room.LoadedLevelData) with { Camera = new(cameraX, cameraY), TimeIsFrozen = false, Samus = runtime.Player.Samus });
         // The display reads the state the NMI latches (#1307); latch the loaded room's darkness once, as its first frame would.
         runtime.FrameBoundary.BeginAcceptedFrame(0);
         var sprites = new SpriteFrameBuffer();
         sprites.BeginFrame();
-        runtime.Enemies.Drawing.AdvanceLayers(new(cameraX, cameraY), 0, 7);
-        runtime.Enemies.Drawing.DrawLayers(sprites, runtime.Artwork.GameplayObjectPage(runtime.EnemySession.ObjCharacters),
-            new(cameraX, cameraY), 0, 7);
+        runtime.Enemies.Drawing.Advance(new(cameraX, cameraY));
+        runtime.Enemies.Drawing.Draw(runtime.Enemies.Drawing.Advance(new(cameraX, cameraY)), sprites, new(cameraX, cameraY), runtime.Player.Samus);
         sprites.FinalizeFrame();
         AssertTrue(sprites.Draws.Length > 0, "retail rock eye emits sprites");
-        var memory = PpuMemorySnapshotConstants.Capture(runtime.Vram, runtime.Cgram, sprites);
-        var source = GameplayDisplayCapture.CaptureOrdinaryBase(runtime.PublishDisplayFrame());
-        var actualDarkness = (GameplayColorMathRenderLayer)GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame()).Layers[0];
-        AssertEqual((byte)0xa2, (byte)actualDarkness.ColorMath, "reported room captures the native OBJ-excluding blend mask");
-        var baseLayer = (OrdinaryGameplayRenderLayer)source.Layers[0];
+        // The eye shows its own picture's colours under the shading its draw publishes (#1512, #1544). The gameplay colour
+        // image verification composes holds the room's, the HUD's and Samus's colours only, so an enemy's draw painted from
+        // it would show black: its colours are its own, not a row of that image.
+        var memory = runtime.PublishDisplayFrame().Paint.WithShownDraws(sprites.Draws);
+        var source = runtime.PublishDisplayFrame().OrdinaryBaseScene;
+        var actualDarkness = (GameplayBlendLayer)GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame()).Layers[0];
+        AssertTrue(actualDarkness.Blend is FirefleaDarknessBlend,
+            "reported room shows Fireflea's darkness, which darkens the background and backdrop, not the sprites");
+        var baseLayer = (GameplaySceneLayer)source.Layers[0];
         // Isolate the actual room OBJ pixels on a black backdrop, retaining the
         // retail graphics/palette and the production source-aware color-math kernel.
-        var palette = memory.Cgram.ToArray();
-        palette[0] = Bgr555.Black;
-        memory = new(memory.Vram, palette, memory.SpriteDraws);
-        var objects = new OrdinaryGameplayRenderLayer(baseLayer.Registers with { MainScreenLayers = SnesMainScreenLayers.Obj }, baseLayer.Rooms);
-        Rgba32[]? bright = null;
+        memory = memory.WithBackdrop(RgbColor.Black);
+        var objects = new GameplaySceneLayer(baseLayer.View with { ShownLayers = ScreenLayers.Sprites }, baseLayer.Rooms);
+        RgbaPixel[]? bright = null;
         foreach (byte darkness in new byte[] { 0, 6, 12, 18, 24, 25, 31 })
         {
-            var closed = Enumerable.Repeat(new XrayWindowLine(255, 0), 224).ToArray();
-            var layer = new GameplayColorMathRenderLayer(objects, closed, false, new ColorMathRegisters { ColorMath = actualDarkness.ColorMath, AddSubscreen = false, FixedRed = darkness, FixedGreen = darkness, FixedBlue = darkness });
-            var pixels = SoftwareLayeredSnapshotRenderer.Render(new(memory, new RenderLayer[] { layer }, source.ObjectSelection, source.Brightness));
+            var closed = ScreenWindow.Closed;
+            var layer = new GameplayBlendLayer(objects, closed, false, new FirefleaDarknessBlend(new FadeLevelColour(darkness, darkness, darkness).ToColour()));
+            var pixels = DisplayRendering.Render(new LayeredScene(memory, new DisplayLayer[] { layer }, source.Brightness));
             bright ??= pixels;
             AssertTrue(pixels.SequenceEqual(bright), "native A2 darkness leaves retail eye OBJ colors unchanged");
             AssertTrue(pixels.Any(pixel => pixel.R != 0 || pixel.G != 0 || pixel.B != 0),

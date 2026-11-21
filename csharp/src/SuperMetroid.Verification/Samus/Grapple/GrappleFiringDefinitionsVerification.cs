@@ -1,88 +1,75 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Rooms.LevelData;
+using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Input;
-using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using static SuperMetroid.Verification.Samus.Artwork.SamusRenderingFixtureVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
 using static SuperMetroid.Verification.Hardware.WordSamplesVerification;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Grapple;
-using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
-using SuperMetroid.Core.Samus.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
+using SuperMetroid.AssetExtraction.Samus;
 namespace SuperMetroid.Verification.Samus.Grapple;
 using SuperMetroid.Verification.Harness;
 
 /// <summary>Checks compiled Grapple launch, origin, and movement data through production firing and connection paths.</summary>
 internal static class GrappleFiringDefinitionsVerification
 {
-    /// <summary>Both running states of a charge-flare placement key.</summary>
-    private static readonly bool[] RunningStates =
-        [false, true];
-
     /// <summary>Compares launch and draw origins across authored poses, input directions, wrap boundaries, and trajectory frames.</summary>
-    internal static void VerifyGrappleFiringDefinitions(SuperMetroidAddressSpace rom)
+    internal static void VerifyGrappleFiringDefinitions(CartridgeImportAddressSpace rom)
     {
         Suite(nameof(VerifyGrappleLaunchXSelection), () => VerifyGrappleLaunchXSelection(rom));
         Suite(nameof(VerifyGrappleLaunchYSelection), () => VerifyGrappleLaunchYSelection(rom));
         Suite(nameof(VerifyGrappleLaunchAngleAlgorithm), () => VerifyGrappleLaunchAngleAlgorithm(rom));
-        short Word(int address) => unchecked((short)(SnesLittleEndian.Word(GrappleFiringDefinitionsRomByte(rom, address), GrappleFiringDefinitionsRomByte(rom, address + 1))));
-        var refresh = new Action<SamusState, SamusGrappleState>(SamusGrappleBeamDrawing.RefreshFiringDrawOrigins);
+        short Word(int address) => unchecked((short)(LittleEndianBytes.Word(GrappleFiringDefinitionsRomByte(rom, address), GrappleFiringDefinitionsRomByte(rom, address + 1))));
+        var refresh = new Action<SamusState, SamusGrappleState>(SamusGrappleMovement.RefreshFiringOrigins);
         Func<SamusState, SamusGrappleState, Position16<RoomPixels>, GrappleAnchorKind, GrappleMovementResult> connect = SamusGrappleMovement.ConnectAcceptedFiring;
         SamusPoseId sourcePose = SamusPoseId.FacingRightNormalPose;
         var bus = NewGrappleFiringReadGuard(rom, () => sourcePose);
-        var samus = PrepareRetailSamusFixture(new SamusState { Pose = SamusPoseId.FacingRightNormalPose });
+        var samus = (new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Pose = SamusPoseId.FacingRightNormalPose });
         var grapple = samus.Grapple;
-        var stockFlare = grapple.FlarePlacement;
-        var editedFlare = ChargeFlarePlacementCatalog.Load(new MemoryStream(
-            ChargeFlarePlacementCatalog.Write(new()
-            {
-                Version = ChargeFlarePlacementDefinitions.Version,
-                Offsets = RunningStates.SelectMany(running => Enumerable.Range(0, 16)
-                    .Select(direction => new EditedFlare(running, direction))).ToDictionary(
-                        entry => ChargeFlarePlacementDefinitions.Key(entry.Running, entry.Direction),
-                        _ => new ChargeFlareOffset { X = 0x55aa, Y = 0x55aa }),
-            })));
         // Exercise each compiled movement family with a real pose instead of rewriting
         // the immutable movement byte of standing pose $01.
-        SamusPoseId[] movementPoses = Enumerable.Range(0, 253).GroupBy(pose =>
-            GrappleFiringDefinitionsRomByte(rom, SamusMovementRomData.Poses.Definitions + pose * 8 + 1))
-            .OrderBy(group => group.Key).Select(group => (SamusPoseId)group.First()).ToArray();
+        SamusPoseId[] movementPoses = Enumerable.Range(0, 253).Where(SamusPoseNumbering.NamesPose).GroupBy(pose =>
+            GrappleFiringDefinitionsRomByte(rom, SamusSourceDefinitions.PoseDefinitions.Value + pose * 8 + 1))
+            .OrderBy(group => group.Key).Select(group => SamusPoseNumbering.FromNumber(group.First())).ToArray();
         // The graphics-Y byte only enters the flare as a signed offset, so the signed byte
-        // classes cover it; each needs one full artwork fixture.
+        // classes cover it; each needs one full artwork fixture. Only the body's tables are bound: nothing here draws, so
+        // composing each class's body sheets would be work no assertion reads.
         ushort[] positions = [0x0000, 0x0001, 0x7fff, 0x8000, 0xfffe, 0xffff];
         for (byte direction = 0; direction < 10; direction++)
         {
-            SamusPoseId[] aimingPoses = Enumerable.Range(0, 253).Where(pose =>
-                GrappleFiringDefinitionsRomByte(rom, SamusMovementRomData.Poses.Definitions + pose * 8 + 3) == direction &&
-                pose is not ((int)SamusPoseId.DraygonGrabbedMovingLeftPose or (int)SamusPoseId.DraygonGrabbedMovingRightPose))
-                .Select(pose => (SamusPoseId)pose).ToArray();
+            SamusPoseId[] aimingPoses = Enumerable.Range(0, 253).Where(SamusPoseNumbering.NamesPose).Where(pose =>
+                GrappleFiringDefinitionsRomByte(rom, SamusSourceDefinitions.PoseDefinitions.Value + pose * 8 + 3) == direction &&
+                SamusPoseNumbering.FromNumber(pose) is not (SamusPoseId.DraygonGrabbedMovingLeftPose or SamusPoseId.DraygonGrabbedMovingRightPose))
+                .Select(pose => SamusPoseNumbering.FromNumber(pose)).ToArray();
             int offset = direction * 2;
             short vx = Word(0x9bc0db + offset), vy = Word(0x9bc0ef + offset);
             ushort angle = unchecked((ushort)Word(0x9bc104 + offset));
             foreach (byte graphicsY in SignedByteClasses)
             {
-            samus.Presentation.TileTransfers.BindArtwork(SamusGraphicsOffsetFixture(unchecked((sbyte)graphicsY)));
+            samus.Artwork.Body = SamusGraphicsOffsetFixture(unchecked((sbyte)graphicsY)).Gameplay;
             foreach (SamusPoseId pose in aimingPoses)
             foreach (ushort raw in positions)
             {
                 // Every authored aim/movement pose for the direction, each signed graphics-Y
                 // class and the X/Y position wrap boundaries.
                 samus.Pose = sourcePose = pose;
-                byte movement = GrappleFiringDefinitionsRomByte(rom, SamusMovementRomData.Poses.Definitions + (int)samus.Pose * 8 + 1);
+                byte movement = GrappleFiringDefinitionsRomByte(rom, SamusSourceDefinitions.PoseDefinitions.Value + SamusPoseNumbers.Number(samus.Pose) * 8 + 1);
                 bool running = movement == 1;
                 short x = Word((running ? 0x9bc172 : 0x9bc122) + offset);
                 short y = Word((running ? 0x9bc186 : 0x9bc136) + offset);
-                int correctedY = y - GrappleFiringDefinitionsRomByte(rom, 0x91b629 + (int)samus.Pose * 8 + 4);
+                int correctedY = y - GrappleFiringDefinitionsRomByte(rom, 0x91b629 + SamusPoseNumbers.Number(samus.Pose) * 8 + 4);
                 samus.Position = samus.Position.WithWhole(new(raw, unchecked((ushort)~raw)));
                 grapple.Phase = GrapplePhase.Inactive;
                 samus.LiquidPhysics.BeginFrameSoundRequests();
-                SamusGrappleMovement.BeginFiring(samus);
-                AssertEqual(vx, grapple.ExtensionVelocity.X.SignedRawValue, "Actual launch X velocity");
-                AssertEqual(vy, grapple.ExtensionVelocity.Y.SignedRawValue, "Actual launch Y velocity");
+                SamusGrappleMovement.BeginFiring(samus, SuperMetroid.Core.Input.GameplayAction.None);
+                AssertEqual(vx, grapple.ExtensionVelocity.X.InTwoHundredFiftySixthsOfPixel, "Actual launch X velocity");
+                AssertEqual(vy, grapple.ExtensionVelocity.Y.InTwoHundredFiftySixthsOfPixel, "Actual launch Y velocity");
                 AssertEqual(angle, grapple.Angle.RawValue, "Actual launch angle");
                 AssertEqual(angle, grapple.MirroredAngle.RawValue, "Actual mirrored angle");
                 AssertEqual(x, grapple.OriginOffset.X, "Actual physical origin X");
@@ -101,69 +88,64 @@ internal static class GrappleFiringDefinitionsVerification
                 AssertEqual(anchorY, grapple.Anchor.Y, "Late draw retains endpoint Y");
                 short flareX = Word((running ? 0x9bc19a : 0x9bc14a) + offset);
                 short flareY = Word((running ? 0x9bc1ae : 0x9bc15e) + offset);
-                AssertEqual(unchecked((ushort)(samus.Position.X.Whole + flareX)), grapple.BeamStart.X, "Flare X remains separate");
-                AssertEqual(unchecked((ushort)(samus.Position.Y.Whole + flareY - unchecked((sbyte)graphicsY))), grapple.BeamStart.Y, "Flare Y remains separate");
+                AssertEqual(unchecked((ushort)(samus.Position.X.Whole + flareX)), grapple.FlareOrigin.X, "Flare X remains separate");
+                AssertEqual(unchecked((ushort)(samus.Position.Y.Whole + flareY - unchecked((sbyte)graphicsY))), grapple.FlareOrigin.Y, "Flare Y remains separate");
             }
             }
         }
         // Run the real four-substep extension path in empty terrain, not just its setup.
-        // Presentation overrides must change Flare without changing trajectory or Start.
-        var empty = CreateRoom(new(64, 64), new ushort[4096], new byte[4096]);
-        foreach (bool replaceFlare in new[] { false, true })
+        var empty = CreateRoom(new(64, 64), new RoomTerrainBlock[4096], new RoomBlockBehavior[4096]);
         for (byte direction = 0; direction < 10; direction++)
         {
-            grapple.FlarePlacement = replaceFlare ? editedFlare : stockFlare;
-            samus.Pose = sourcePose = (SamusPoseId)Enumerable.Range(0, 253).First(pose =>
-                GrappleFiringDefinitionsRomByte(rom, SamusMovementRomData.Poses.Definitions + pose * 8 + 3) == direction &&
-                GrappleFiringDefinitionsRomByte(rom, SamusMovementRomData.Poses.Definitions + pose * 8 + 1) != 1);
-            samus.Presentation.TileTransfers.BindArtwork(SamusGraphicsOffsetFixture(0));
+            samus.Pose = sourcePose = SamusPoseNumbering.FromNumber(Enumerable.Range(0, 253).Where(SamusPoseNumbering.NamesPose).First(pose =>
+                GrappleFiringDefinitionsRomByte(rom, SamusSourceDefinitions.PoseDefinitions.Value + pose * 8 + 3) == direction &&
+                GrappleFiringDefinitionsRomByte(rom, SamusSourceDefinitions.PoseDefinitions.Value + pose * 8 + 1) != 1));
+            samus.Artwork.Body = SamusGraphicsOffsetFixture(0).Gameplay;
             samus.Position = samus.Position.WithWhole(new(512, 512));
             grapple.Phase = GrapplePhase.Inactive;
             samus.LiquidPhysics.BeginFrameSoundRequests();
-            SamusGrappleMovement.BeginFiring(samus);
-            if (replaceFlare)
-                AssertEqual(0x55aa, grapple.FlareOffset.X, "Presentation override is actually consumed");
+            SamusGrappleMovement.BeginFiring(samus, SuperMetroid.Core.Input.GameplayAction.None);
             for (int frame = 1; frame <= 10; frame++)
             {
-                SamusGrappleMovement.StepFiring(empty, samus, SnesButton.X);
+                SamusGrappleMovement.StepFiringAndCommit(empty, samus, GameplayAction.Shoot, roomObjects: SamusRoomObjectFixtures.Uninstalled, enemyCollision: GrappleEnemyFixtures.NoEnemy);
                 int dx = Word(0x9bc0db + direction * 2) * 256 * frame;
                 int dy = Word(0x9bc0ef + direction * 2) * 256 * frame;
                 AssertEqual(dx, grapple.EndpointOffset.X.RawValue, "Native extension X trajectory");
                 AssertEqual(dy, grapple.EndpointOffset.Y.RawValue, "Native extension Y trajectory");
                 AssertEqual(unchecked((ushort)(512 + Word(0x9bc122 + direction * 2) + (dx >> 16))), grapple.Anchor.X, "Native endpoint X");
-                AssertEqual(unchecked((ushort)(512 + Word(0x9bc136 + direction * 2) - GrappleFiringDefinitionsRomByte(rom, SamusMovementRomData.Poses.Definitions + (int)samus.Pose * 8 + 4) + (dy >> 16))), grapple.Anchor.Y, "Native endpoint Y with authored physical correction");
+                AssertEqual(unchecked((ushort)(512 + Word(0x9bc136 + direction * 2) - GrappleFiringDefinitionsRomByte(rom, SamusSourceDefinitions.PoseDefinitions.Value + SamusPoseNumbers.Number(samus.Pose) * 8 + 4) + (dy >> 16))), grapple.Anchor.Y, "Native endpoint Y with authored physical correction");
             }
         }
-        grapple.FlarePlacement = stockFlare;
         // Moving Draygon-held poses use controller-derived direction and a fixed six-
-        // pixel correction. Only the four direction bits select the aim, so exercise all
-        // sixteen combinations with the other buttons clear, all set, and mixed.
-        int directionBits = (int)(SnesButton.Left | SnesButton.Right | SnesButton.Up | SnesButton.Down);
-        var heldInputs = new List<int>();
+        // pixel correction. Only the four directions select the aim, so exercise all
+        // sixteen combinations with the other actions clear, all set, and mixed.
+        var heldInputs = new List<GameplayAction>();
+        GameplayAction allActions = ControllerBindings.Default.ToActions(ControllerButtons.All);
         for (int combination = 0; combination < 16; combination++)
         {
-            int bits = 0;
-            if ((combination & 1) != 0) bits |= (int)SnesButton.Left;
-            if ((combination & 2) != 0) bits |= (int)SnesButton.Right;
-            if ((combination & 4) != 0) bits |= (int)SnesButton.Up;
-            if ((combination & 8) != 0) bits |= (int)SnesButton.Down;
-            foreach (int others in new[] { 0, 0xffff & ~directionBits, 0x5555 & ~directionBits })
-                heldInputs.Add(bits | others);
+            GameplayAction directions = GameplayAction.None;
+            if ((combination & 1) != 0) directions |= GameplayAction.Left;
+            if ((combination & 2) != 0) directions |= GameplayAction.Right;
+            if ((combination & 4) != 0) directions |= GameplayAction.Up;
+            if ((combination & 8) != 0) directions |= GameplayAction.Down;
+            foreach (GameplayAction others in new[] { GameplayAction.None, allActions & ~GameplayActions.Directions,
+                         GameplayAction.AimUp | GameplayAction.Shoot | GameplayAction.Start | GameplayAction.ItemCancel })
+                heldInputs.Add(directions | others);
         }
         foreach (bool left in new[] { false, true })
-        foreach (int input in heldInputs)
+        foreach (GameplayAction input in heldInputs)
         {
             samus.Pose = left ? SamusPoseId.DraygonGrabbedMovingLeftPose : SamusPoseId.DraygonGrabbedMovingRightPose;
             samus.Position = samus.Position.WithWhole(new(512, 512));
-            bool outward = (input & (int)(left ? SnesButton.Left : SnesButton.Right)) != 0;
-            int direction = outward && (input & (int)SnesButton.Down) != 0 ? (left ? 6 : 3) :
-                outward && (input & (int)SnesButton.Up) != 0 ? (left ? 8 : 1) : (left ? 7 : 2);
+            bool outward = input.HasAny(left ? GameplayAction.Left : GameplayAction.Right);
+            int direction = outward && input.HasAny(GameplayAction.Down) ? (left ? 6 : 3) :
+                outward && input.HasAny(GameplayAction.Up) ? (left ? 8 : 1) : (left ? 7 : 2);
             grapple.Phase = GrapplePhase.Inactive;
             samus.LiquidPhysics.BeginFrameSoundRequests();
-            SamusGrappleMovement.BeginFiring(samus, (SnesButton)input);
+            SamusGrappleMovement.BeginFiring(samus, input);
             AssertEqual((SuperMetroid.Core.Samus.Projectiles.SamusProjectileDirection)direction, grapple.FireDirection, "Held aim selection");
-            AssertEqual(Word(0x9bc0db + direction * 2), grapple.ExtensionVelocity.X.SignedRawValue, "Held launch X");
-            AssertEqual(Word(0x9bc0ef + direction * 2), grapple.ExtensionVelocity.Y.SignedRawValue, "Held launch Y");
+            AssertEqual(Word(0x9bc0db + direction * 2), grapple.ExtensionVelocity.X.InTwoHundredFiftySixthsOfPixel, "Held launch X");
+            AssertEqual(Word(0x9bc0ef + direction * 2), grapple.ExtensionVelocity.Y.InTwoHundredFiftySixthsOfPixel, "Held launch Y");
             AssertEqual(unchecked((ushort)Word(0x9bc104 + direction * 2)), grapple.Angle.RawValue, "Held launch angle");
             AssertEqual(512 + Word(0x9bc122 + direction * 2), grapple.Anchor.X, "Held anchor X");
             AssertEqual(506 + Word(0x9bc136 + direction * 2), grapple.Anchor.Y, "Held anchor Y correction");
@@ -176,9 +158,9 @@ internal static class GrappleFiringDefinitionsVerification
         foreach (ushort coordinate in new ushort[] { 0, 512, ushort.MaxValue })
         {
             samus.Pose = sourcePose = movementPoses[movement];
-            samus.Presentation.TileTransfers.BindArtwork(SamusGraphicsOffsetFixture(127));
+            samus.Artwork.Body = SamusGraphicsOffsetFixture(127).Gameplay;
             samus.Position = samus.Position.WithWhole(new(coordinate, coordinate));
-            samus.Kinematics.YSpeed = default;
+            samus.Kinematics.VerticalVelocity = samus.Kinematics.VerticalVelocity.Stopped();
             grapple.FireDirection = (SuperMetroid.Core.Samus.Projectiles.SamusProjectileDirection)direction;
             grapple.Anchor = grapple.Anchor.WithX(unchecked((ushort)(coordinate + 24)));
             grapple.Anchor = grapple.Anchor.WithY(unchecked((ushort)(coordinate + 8)));
@@ -194,15 +176,14 @@ internal static class GrappleFiringDefinitionsVerification
         Suite(nameof(VerifyGrappleOriginXSelection), () => VerifyGrappleOriginXSelection(rom));
         Suite(nameof(VerifyGrappleOriginDefaultYSelection), () => VerifyGrappleOriginDefaultYSelection(rom));
         Suite(nameof(VerifyGrappleOriginRunningYSelection), () => VerifyGrappleOriginRunningYSelection(rom));
-        Console.WriteLine("Grapple firing definitions: 70 native words, loud non-catalog origin rejection, every direction and aiming pose with every signed graphics-Y class and position wrap boundary, every held direction combination, 200 trajectory frames with flare overrides and 54 locked snaps pass; authored mechanics reads forbidden.");
+        Console.WriteLine("Grapple firing definitions: 70 native words, loud non-catalog origin rejection, every direction and aiming pose with every signed graphics-Y class and position wrap boundary, every held direction combination, 100 trajectory frames and 54 locked snaps pass; authored mechanics reads forbidden.");
     }
 
     /// <summary>Reads a native grapple definition byte solely for comparison with compiled data.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for grapple firing definitions")]
-    private static byte GrappleFiringDefinitionsRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
+    private static byte GrappleFiringDefinitionsRomByte(CartridgeImportAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
 
     /// <summary>Checks normal and running X-origin aliases across all ten directions.</summary>
-    internal static void VerifyGrappleOriginXSelection(SuperMetroidAddressSpace rom)
+    internal static void VerifyGrappleOriginXSelection(CartridgeImportAddressSpace rom)
     {
         Suite(nameof(VerifyGrappleOriginField), () => VerifyGrappleOriginField(rom, GrappleFiringDefinitions.OriginXReferenceAddress,
             false, origin => origin.X, "default X alias"));
@@ -211,71 +192,64 @@ internal static class GrappleFiringDefinitionsVerification
     }
 
     /// <summary>Checks the ordinary Y-origin table across all Grapple directions.</summary>
-    internal static void VerifyGrappleOriginDefaultYSelection(SuperMetroidAddressSpace rom) =>
+    internal static void VerifyGrappleOriginDefaultYSelection(CartridgeImportAddressSpace rom) =>
         Suite(nameof(VerifyGrappleOriginField), () => VerifyGrappleOriginField(rom, GrappleFiringDefinitions.OriginYReferenceAddress,
             false, origin => origin.Y, "default Y"));
 
     /// <summary>Checks the running Y-origin table across all Grapple directions.</summary>
-    internal static void VerifyGrappleOriginRunningYSelection(SuperMetroidAddressSpace rom) =>
+    internal static void VerifyGrappleOriginRunningYSelection(CartridgeImportAddressSpace rom) =>
         Suite(nameof(VerifyGrappleOriginField), () => VerifyGrappleOriginField(rom, GrappleFiringDefinitions.RunningOriginYReferenceAddress,
             true, origin => origin.Y, "running Y"));
 
-    /// <summary>Compares one origin component with native words and rejects unsupported directions.</summary>
-    private static void VerifyGrappleOriginField(SuperMetroidAddressSpace rom, int address,
+    /// <summary>Compares one origin component with native words for every direction.</summary>
+    private static void VerifyGrappleOriginField(CartridgeImportAddressSpace rom, int address,
         bool running, Func<Offset16<RoomPixels>, short> select, string label)
     {
         for (byte direction = 0; direction < 10; direction++)
         {
             int source = address + 2 * direction;
-            short expected = unchecked((short)(SnesLittleEndian.Word(GrappleOriginFieldRomByte(rom, source), GrappleOriginFieldRomByte(rom, source + 1))));
-            AssertEqual(expected, select(GrappleFiringDefinitions.Origin(direction, running)),
+            short expected = unchecked((short)(LittleEndianBytes.Word(GrappleOriginFieldRomByte(rom, source), GrappleOriginFieldRomByte(rom, source + 1))));
+            AssertEqual(expected, select(GrappleFiring.Origin(SamusProjectileDirectionCodec.FromAimIndex(direction), running)),
                 $"Grapple origin {label} direction {direction}");
         }
-        foreach (byte direction in new byte[] { 10, byte.MaxValue })
-            AssertThrows<InvalidDataException>(() => GrappleFiringDefinitions.Origin(direction, running),
-                $"Grapple origin {label} bounds");
     }
 
     /// <summary>Reads a native Grapple origin byte for the comparison oracle.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for grapple origin field")]
-    private static byte GrappleOriginFieldRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
+    private static byte GrappleOriginFieldRomByte(CartridgeImportAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
     /// <summary>Checks launch X velocity for every direction.</summary>
-    internal static void VerifyGrappleLaunchXSelection(SuperMetroidAddressSpace rom) =>
+    internal static void VerifyGrappleLaunchXSelection(CartridgeImportAddressSpace rom) =>
         Suite(nameof(VerifyGrappleLaunchField), () => VerifyGrappleLaunchField(rom, GrappleFiringDefinitions.XVelocityReferenceAddress,
-            direction => GrappleFiringDefinitions.Launch(direction).Velocity.X.RawValue, "X velocity"));
+            direction => GrappleFiring.Launch(SamusProjectileDirectionCodec.FromAimIndex(direction)).Velocity.X.RawValue, "X velocity"));
 
     /// <summary>Checks launch Y velocity for every direction.</summary>
-    internal static void VerifyGrappleLaunchYSelection(SuperMetroidAddressSpace rom) =>
+    internal static void VerifyGrappleLaunchYSelection(CartridgeImportAddressSpace rom) =>
         Suite(nameof(VerifyGrappleLaunchField), () => VerifyGrappleLaunchField(rom, GrappleFiringDefinitions.YVelocityReferenceAddress,
-            direction => GrappleFiringDefinitions.Launch(direction).Velocity.Y.RawValue, "Y velocity"));
+            direction => GrappleFiring.Launch(SamusProjectileDirectionCodec.FromAimIndex(direction)).Velocity.Y.RawValue, "Y velocity"));
 
     /// <summary>Checks initial Grapple angle for every direction.</summary>
-    internal static void VerifyGrappleLaunchAngleAlgorithm(SuperMetroidAddressSpace rom) =>
+    internal static void VerifyGrappleLaunchAngleAlgorithm(CartridgeImportAddressSpace rom) =>
         Suite(nameof(VerifyGrappleLaunchField), () => VerifyGrappleLaunchField(rom, GrappleFiringDefinitions.AngleReferenceAddress,
-            direction => GrappleFiringDefinitions.Launch(direction).Angle.RawValue, "angle"));
+            direction => GrappleFiring.Launch(SamusProjectileDirectionCodec.FromAimIndex(direction)).Angle.RawValue, "angle"));
 
-    /// <summary>Compares one launch field with all native table entries and checks selector bounds.</summary>
-    private static void VerifyGrappleLaunchField(SuperMetroidAddressSpace rom, int source,
+    /// <summary>Compares one launch field with all native table entries.</summary>
+    private static void VerifyGrappleLaunchField(CartridgeImportAddressSpace rom, int source,
         Func<byte, ushort> select, string label)
     {
         for (byte direction = 0; direction < 10; direction++)
         {
             int address = source + 2 * direction;
-            ushort original = SnesLittleEndian.Word(GrappleLaunchFieldRomByte(rom, address), GrappleLaunchFieldRomByte(rom, address + 1));
+            ushort original = LittleEndianBytes.Word(GrappleLaunchFieldRomByte(rom, address), GrappleLaunchFieldRomByte(rom, address + 1));
             AssertEqual(original, select(direction), $"Original grapple {label}, direction {direction}");
         }
-        AssertThrows<ArgumentOutOfRangeException>(() => select(10), $"Grapple {label} upper bound");
-        AssertThrows<ArgumentOutOfRangeException>(() => select(byte.MaxValue), $"Grapple {label} invalid maximum");
     }
 
     /// <summary>Reads a native Grapple launch byte for the comparison oracle.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for grapple launch field")]
-    private static byte GrappleLaunchFieldRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
+    private static byte GrappleLaunchFieldRomByte(CartridgeImportAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
     /// <summary>Forbids the selected source pose's compiled movement and graphics-offset bytes and every migrated Grapple firing table.</summary>
     internal static MutableCartridgeReadGuard NewGrappleFiringReadGuard(ISnesAddressSpace source,
         Func<SamusPoseId> sourcePose)
     {
-        int PoseRecord() => SamusMovementRomData.Poses.Definitions + (int)sourcePose() * 8;
+        int PoseRecord() => SamusSourceDefinitions.PoseDefinitions.Value + SamusPoseNumbers.Number(sourcePose()) * 8;
         var guard = new MutableCartridgeReadGuard(source);
         guard.Forbid(address => address == PoseRecord() + 1, _ => "Compiled pose movement read ROM.")
             .Forbid(address => address == PoseRecord() + 4, _ => "Installed graphics offset read ROM.")

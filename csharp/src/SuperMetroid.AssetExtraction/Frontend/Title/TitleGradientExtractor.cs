@@ -1,41 +1,34 @@
+using SuperMetroid.AssetExtraction.Frontend.Title.Artwork;
 using SuperMetroid.Core;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Frontend.Title.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Rendering;
 
 namespace SuperMetroid.AssetExtraction.Frontend.Title;
 
-/// <summary>Expands title HDMA streams into editable RGB5/control scanline records.</summary>
+/// <summary>Turns the title HDMA streams into the editable gradient stops (#1468).</summary>
 internal static class TitleGradientExtractor
 {
-    /// <summary>Decodes the title HDMA gradient for every zoom high nibble and
-    /// writes per-scanline RGB5 and color-math controls as presentation data.</summary>
+    /// <summary>Decodes the title HDMA gradient for every zoom range and
+    /// writes each gradient's stops as presentation data.</summary>
     public static byte[] Extract(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
         var variants = new TitleGradientVariant[TitleGradientFormat.VariantCount];
         for (int variant = 0; variant < variants.Length; variant++)
         {
-            TitleGradientLine[] decoded = TitleGradientDecoder.Decode(
-                CartridgeImportSource.Require(bus), checked((ushort)(variant << 4)));
+            ScreenGradient decoded = TitleGradientDecoder.Decode(
+                bus, checked((ushort)(variant * TitleGradientFormat.ZoomRangeWidth.TwoHundredFiftySixths)));
             variants[variant] = new TitleGradientVariant
             {
-                ZoomHighNibble = variant,
-                Lines = decoded.Select(line => new TitleGradientScanline
-                {
-                    Red = line.Red,
-                    Green = line.Green,
-                    Blue = line.Blue,
-                    ColorMathControl = line.Control.ToNativeByte(),
-                }).ToArray(),
+                Stops = [.. decoded.Stops.Select(TitleGradientFile.Author)],
             };
         }
 
         using var json = new MemoryStream();
-        TitleGradientPresentation.Write(json, new TitleGradientDocument
+        TitleGradientFile.Write(json, new TitleGradientDocument
         {
-            Version = TitleGradientFormat.Version,
+            Version = TitleGradientFile.Version,
             Variants = variants,
         });
         return json.ToArray();

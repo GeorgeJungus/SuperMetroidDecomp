@@ -1,11 +1,11 @@
 namespace SuperMetroid.Core.Enemies.Chozo;
 
-/// <summary>NTSC bank-$AA acid-motion operands used by the Lower Norfair statue.</summary>
+/// <summary>The acid-motion values used by the Lower Norfair statue.</summary>
 internal static class ChozoStatueFxData
 {
-    /// <summary>$AA:E429, Instruction_Chozo_StartLoweringAcid: delay before motion.</summary>
-    public const ushort LoweringDelay = 32;
+    /// <summary>The updates the acid waits, once the statue's cue starts it, before it lowers.</summary>
+    public const int LoweringDelay = 32;
 
-    /// <summary>$AA:E42F, Instruction_Chozo_StartLoweringAcid: downward 8.8 velocity.</summary>
-    public const ushort LoweringVelocity = 64;
+    /// <summary>The acid's downward speed while the statue lowers it: a quarter pixel an update.</summary>
+    public static readonly SignedEightEight LoweringVelocity = SignedEightEight.FromPixelFraction(1, 4);
 }

@@ -1,18 +1,18 @@
-﻿using SuperMetroid.Core.Enemies.Projectiles;
+using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Rooms.Doors;
 
 namespace SuperMetroid.Core.Enemies.EyeDoor;
 
-/// <summary>The eye door species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>The eye doors' projectiles: the shots the eye fires, the sweat it drips and the smoke it leaves.</summary>
+[RoomLifetime]
 internal sealed class EyeDoorBehavior
 {
     /// <summary>Provides the loaded room and random seed for smoke placement.</summary>
     private readonly EnemyRoomBinding _room;
-    /// <summary>Allocates eye-door projectile, sweat, and smoke slots.</summary>
+    /// <summary>Spawns the eye door's projectiles, sweat and smoke.</summary>
     private readonly EnemyProjectileEngine _projectiles;
 
     /// <summary>Binds eye-door effects to a room and its enemy projectile pool.</summary>
@@ -22,324 +22,243 @@ internal sealed class EyeDoorBehavior
         _projectiles = projectiles;
     }
 
-    /// <summary>Door-bit owner captured when a live eye projectile is spawned.</summary>
-    private Bank80SystemState? _eyeDoorProjectileSystem;
-
     /// <summary>
-    /// Replays <c>SpawnEprojWithRoomGfx</c> and the definition-specific initializer selected
-    /// by the eye-door PLM instruction. The PLM block index and room argument are retained
-    /// because the cartridge initializers read both directly from their spawning PLM slot.
+    /// Spawns the projectile the eye-door room object's animation chooses,
+    /// with the room's graphics. The projectile keeps the room object's block and room
+    /// because its setup reads both.
     /// </summary>
-    public void SpawnEyeDoorProjectile(
-        EyeDoorProjectileRequest request,
-        int roomWidthInBlocks,
-        Bank80SystemState system)
+    public void SpawnEyeDoorProjectile(EyeDoorProjectileRequest request)
     {
-        _room.EnsureLoaded();
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(roomWidthInBlocks);
-        Ensure.NotNull(system);
-
-        RoomEnemyProjectileKind kind = request.DefinitionPointer switch
+        RoomEnemyProjectileKind kind = request.Definition switch
         {
-            EyeDoorProjectileDefinition.Projectile =>
-                RoomEnemyProjectileKind.EyeDoorProjectile,
             EyeDoorProjectileDefinition.Sweat =>
                 RoomEnemyProjectileKind.EyeDoorSweat,
-            EyeDoorProjectileDefinition.Smoke =>
+            EyeDoorProjectileDefinition.ScatteredSmoke or EyeDoorProjectileDefinition.CenteredSmoke =>
                 RoomEnemyProjectileKind.EyeDoorSmoke,
             _ => throw new InvalidOperationException(
-                $"Undefined {nameof(EyeDoorProjectileDefinition)} {(int)request.DefinitionPointer:X4}."),
+                $"Undefined {nameof(EyeDoorProjectileDefinition)} {request.Definition}."),
         };
 
-        RoomEnemyProjectileSlot? projectile = _projectiles.AllocateEnemyProjectile();
+        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(kind,
+            request.Definition == EyeDoorProjectileDefinition.Sweat ? Sweat : EnemyProjectileBehavior.Still, graphics: SpriteGraphics.SharedStandard);
         if (projectile is null)
-            return; // Native SpawnEproj returns carry set when all eighteen slots are live.
+            return; // Spawning fails when the room has no place left for an enemy projectile.
 
-        _eyeDoorProjectileSystem = system;
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(projectile, kind, graphicsIndex: 0);
-
-        var block = new Position16<RoomBlocks>(
-            checked((ushort)(request.PlmBlockIndex % roomWidthInBlocks)),
-            checked((ushort)(request.PlmBlockIndex / roomWidthInBlocks)));
-        switch (kind)
+        Position16<RoomBlocks> block = request.RoomObjectBlock;
+        switch (request.Definition)
         {
-            case RoomEnemyProjectileKind.EyeDoorProjectile:
-                InitializeEyeDoorProjectile(projectile, request, block);
+            case EyeDoorProjectileDefinition.Sweat:
+                projectile.StartAnimation(new EyeDoorSweatAnimation(Sweat, EyeDoorSweatSegment.Falling));
+                InitializeEyeDoorSweat(projectile, request.Facing, block);
                 return;
 
-            case RoomEnemyProjectileKind.EyeDoorSweat:
-                InitializeEyeDoorSweat(projectile, request.Parameter, block);
+            case EyeDoorProjectileDefinition.ScatteredSmoke:
+                InitializeEyeDoorSmoke(projectile, EyeDoorEffectDefinitions.ScatteredSmokeAnimation,
+                    EyeDoorEffectDefinitions.ScatteredSmokePlacement, block);
                 return;
 
-            case RoomEnemyProjectileKind.EyeDoorSmoke:
-                InitializeEyeDoorSmoke(projectile, request.Parameter, block);
+            case EyeDoorProjectileDefinition.CenteredSmoke:
+                InitializeEyeDoorSmoke(projectile, EyeDoorEffectDefinitions.CenteredSmokeAnimation,
+                    EyeDoorEffectDefinitions.CenteredSmokePlacement, block);
                 return;
 
-            case RoomEnemyProjectileKind.None:
-            case RoomEnemyProjectileKind.PrePhantoonRoom:
-            case RoomEnemyProjectileKind.YappingMawBody:
-            case RoomEnemyProjectileKind.SkreeParticleDownRight:
-            case RoomEnemyProjectileKind.SkreeParticleUpRight:
-            case RoomEnemyProjectileKind.SkreeParticleDownLeft:
-            case RoomEnemyProjectileKind.SkreeParticleUpLeft:
-            case RoomEnemyProjectileKind.MetareeParticleDownRight:
-            case RoomEnemyProjectileKind.MetareeParticleUpRight:
-            case RoomEnemyProjectileKind.MetareeParticleDownLeft:
-            case RoomEnemyProjectileKind.MetareeParticleUpLeft:
-            case RoomEnemyProjectileKind.CrocomireProjectile:
-            case RoomEnemyProjectileKind.CrocomireBridgeCrumbling:
-            case RoomEnemyProjectileKind.CrocomireSpikeWallPieces:
-            case RoomEnemyProjectileKind.KraidSpitRock:
-            case RoomEnemyProjectileKind.KraidCeilingRock:
-            case RoomEnemyProjectileKind.KraidRisingRockLeft:
-            case RoomEnemyProjectileKind.KraidRisingRockRight:
-            case RoomEnemyProjectileKind.PhantoonDestroyableFlame:
-            case RoomEnemyProjectileKind.PhantoonStartingFlame:
-            case RoomEnemyProjectileKind.DraygonGoop:
-            case RoomEnemyProjectileKind.DraygonWallTurret:
-            case RoomEnemyProjectileKind.MotherBrainRoomTurret:
-            case RoomEnemyProjectileKind.MotherBrainRoomTurretBullet:
-            case RoomEnemyProjectileKind.MotherBrainGlassShard:
-            case RoomEnemyProjectileKind.MotherBrainGlassSparkle:
-            case RoomEnemyProjectileKind.MotherBrainOnionRing:
-            case RoomEnemyProjectileKind.OldTourianEscapeShaftFakeWallExplosion:
-            case RoomEnemyProjectileKind.MotherBrainBomb:
-            case RoomEnemyProjectileKind.MotherBrainHandBeamCharging:
-            case RoomEnemyProjectileKind.MotherBrainHandBeamFired:
-            case RoomEnemyProjectileKind.MotherBrainRainbowBeamCharging:
-            case RoomEnemyProjectileKind.MotherBrainPurpleBreathBig:
-            case RoomEnemyProjectileKind.MotherBrainPurpleBreathSmall:
-            case RoomEnemyProjectileKind.MotherBrainDrool:
-            case RoomEnemyProjectileKind.MotherBrainDyingDrool:
-            case RoomEnemyProjectileKind.MotherBrainRainbowBeamExplosion:
-            case RoomEnemyProjectileKind.MotherBrainDeathExplosion:
-            case RoomEnemyProjectileKind.MotherBrainEscapeDoorFragment:
-            case RoomEnemyProjectileKind.MotherBrainEscapeSubtitle:
-            case RoomEnemyProjectileKind.MotherBrainTopRightTube:
-            case RoomEnemyProjectileKind.MotherBrainTopLeftTube:
-            case RoomEnemyProjectileKind.MotherBrainTopMiddleLeftTube:
-            case RoomEnemyProjectileKind.MotherBrainTopMiddleRightTube:
-            case RoomEnemyProjectileKind.CeresRidleyFireball:
-            case RoomEnemyProjectileKind.CeresRidleyHorizontalAfterburnCenter:
-            case RoomEnemyProjectileKind.CeresRidleyVerticalAfterburnCenter:
-            case RoomEnemyProjectileKind.CeresRidleyHorizontalAfterburnRight:
-            case RoomEnemyProjectileKind.CeresRidleyHorizontalAfterburnLeft:
-            case RoomEnemyProjectileKind.CeresRidleyVerticalAfterburnUp:
-            case RoomEnemyProjectileKind.CeresRidleyVerticalAfterburnDown:
-            case RoomEnemyProjectileKind.CeresFallingDebrisLight:
-            case RoomEnemyProjectileKind.CeresFallingDebrisDark:
-            case RoomEnemyProjectileKind.GunshipLiftoffDustCloud:
-            case RoomEnemyProjectileKind.AlcoonFireball:
-            case RoomEnemyProjectileKind.PowampSpike:
-            case RoomEnemyProjectileKind.WorkRobotLaserUpLeft:
-            case RoomEnemyProjectileKind.WorkRobotLaserHorizontal:
-            case RoomEnemyProjectileKind.WorkRobotLaserDownLeft:
-            case RoomEnemyProjectileKind.WorkRobotLaserUpRight:
-            case RoomEnemyProjectileKind.WorkRobotLaserDownRight:
-            case RoomEnemyProjectileKind.FallingSpark:
-            case RoomEnemyProjectileKind.NuclearWaffleBody:
-            case RoomEnemyProjectileKind.FakeKraidSpit:
-            case RoomEnemyProjectileKind.FakeKraidSpikeLeft:
-            case RoomEnemyProjectileKind.FakeKraidSpikeRight:
-            case RoomEnemyProjectileKind.KiHunterAcidSpitLeft:
-            case RoomEnemyProjectileKind.KiHunterAcidSpitRight:
-            case RoomEnemyProjectileKind.PirateMotherBrainLaser:
-            case RoomEnemyProjectileKind.PirateClaw:
-            case RoomEnemyProjectileKind.PolypRock:
-            case RoomEnemyProjectileKind.CacatacSpike:
-            case RoomEnemyProjectileKind.StokeProjectile:
-            case RoomEnemyProjectileKind.NamiheFireball:
-            case RoomEnemyProjectileKind.FuneFireball:
-            case RoomEnemyProjectileKind.LavaThrownByMagdollite:
-            case RoomEnemyProjectileKind.DragonFireball:
-            case RoomEnemyProjectileKind.MiscDustExplosion:
-            case RoomEnemyProjectileKind.EnemyDeathPickup:
-            case RoomEnemyProjectileKind.EnemyDeathExplosion:
-            case RoomEnemyProjectileKind.KagoBug:
-            case RoomEnemyProjectileKind.BotwoonBody:
-            case RoomEnemyProjectileKind.BotwoonSpit:
-            case RoomEnemyProjectileKind.BombTorizoLowHealthDrool:
-            case RoomEnemyProjectileKind.BombTorizoInitialDrool:
-            case RoomEnemyProjectileKind.BombTorizoExplosiveSwipe:
-            case RoomEnemyProjectileKind.BombTorizoLowHealthExplosion:
-            case RoomEnemyProjectileKind.BombTorizoDeathExplosion:
-            case RoomEnemyProjectileKind.BombTorizoStatueBreaking:
-            case RoomEnemyProjectileKind.BombTorizoChozoOrb:
-            case RoomEnemyProjectileKind.BombTorizoSonicBoom:
-            case RoomEnemyProjectileKind.GoldenTorizoChozoOrb:
-            case RoomEnemyProjectileKind.GoldenTorizoSonicBoom:
-            case RoomEnemyProjectileKind.BombTorizoRightFootDust:
-            case RoomEnemyProjectileKind.BombTorizoLeftFootDust:
-            case RoomEnemyProjectileKind.GoldenTorizoEgg:
-            case RoomEnemyProjectileKind.GoldenTorizoSuperMissile:
-            case RoomEnemyProjectileKind.GoldenTorizoEyeBeam:
-            case RoomEnemyProjectileKind.TourianStatueSplash:
-            case RoomEnemyProjectileKind.TourianStatueEyeGlow:
-            case RoomEnemyProjectileKind.TourianStatueParticle:
-            case RoomEnemyProjectileKind.TourianStatueTail:
-            case RoomEnemyProjectileKind.TourianStatueSoul:
-            case RoomEnemyProjectileKind.TourianStatueRidley:
-            case RoomEnemyProjectileKind.TourianStatuePhantoon:
-            case RoomEnemyProjectileKind.TourianStatueBaseDecoration:
-            case RoomEnemyProjectileKind.WreckedShipChozoSpikeFootstep:
-            case RoomEnemyProjectileKind.WreckedShipChozoSpikeFootstepAlternate:
-            case RoomEnemyProjectileKind.TourianStatueDescentDust:
-            case RoomEnemyProjectileKind.ShaktoolAttackFrontCircle:
-            case RoomEnemyProjectileKind.ShaktoolAttackMiddleCircle:
-            case RoomEnemyProjectileKind.ShaktoolAttackBackCircle:
-            case RoomEnemyProjectileKind.SporeSpawnStalk:
-            case RoomEnemyProjectileKind.SporeSpawnSpore:
-            case RoomEnemyProjectileKind.SporeSpawnSpawner:
-            case RoomEnemyProjectileKind.SaveStationElectricity:
-            case RoomEnemyProjectileKind.DownwardGateMoving:
-            case RoomEnemyProjectileKind.DownwardGateClosed:
-            case RoomEnemyProjectileKind.NoobTubeCrack:
-            case RoomEnemyProjectileKind.NoobTubeShard:
-            case RoomEnemyProjectileKind.NoobTubeReleasedAirBubble:
             default:
                 throw new InvalidOperationException(
-                    $"Eye-door projectile kind {kind} escaped its initializer dispatcher.");
+                    $"Eye-door projectile definition {request.Definition} escaped its setup step.");
         }
     }
 
-    /// <summary>Positions the eye shot from its native block-relative origin pair and retains its door bit.</summary>
+    /// <summary>
+    /// Spawns the eye's attack with room graphics, placed on the side the eye faces and keeping the eye's door, which
+    /// <paramref name="system"/> records opened.
+    /// </summary>
+    public void SpawnEyeDoorAttack(EyeDoorAttackRequest request, SharedGameState system)
+    {
+        Ensure.NotNull(system);
+        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.EyeDoorProjectile, Shot, graphics: SpriteGraphics.SharedStandard);
+        if (projectile is null)
+            return; // Spawning fails when the room has no place left for an enemy projectile.
+
+        projectile.StartAnimation(new EyeDoorProjectileAnimation(Shot, EyeDoorProjectileSegment.Fired));
+        InitializeEyeDoorProjectile(Shot, projectile, request, system);
+    }
+
+    /// <summary>
+    /// The eye's shot (#1760): it flies until it strikes the room or its door opens; a shot one runs its typed shot
+    /// animation, the animation its definition names.
+    /// </summary>
+    private EyeDoorProjectileBehavior Shot => field ??= new EyeDoorProjectileBehavior(
+        initial: null, shot: EyeDoorProjectileSegment.Shot);
+
+    /// <summary>A sweat drop (#1760): it falls from its spawn and splashes on the floor.</summary>
+    private EyeDoorProjectileBehavior Sweat => field ??= new EyeDoorProjectileBehavior(EyeDoorProjectileMotion.SweatFalling);
+
+    /// <summary>
+    /// An eye door's shot or sweat: the shot's flight, which its animation starts, the sweat's fall, which its spawn starts,
+    /// and their animations' cues.
+    /// </summary>
+    /// <param name="initial">The motion the projectile starts with: the sweat's fall, or none for the shot.</param>
+    /// <param name="shot">Where the animation a destroying shot starts begins, or null for the shared delete animation.</param>
+    internal sealed class EyeDoorProjectileBehavior(EyeDoorProjectileMotion? initial, EyeDoorProjectileSegment? shot = null)
+        : EnemyProjectileMotionBehavior<EyeDoorProjectileMotion>(initial), IEnemyProjectileCues<EyeDoorProjectileCue>
+    {
+        /// <summary>Each shot's door, the game state that records its opening and its heading, given as its eye fires it.</summary>
+        internal EnemyProjectileStates<EyeDoorShotState> Shots { get; } = new();
+
+        /// <inheritdoc/>
+        internal override EnemyProjectileAnimation ShotAnimation() =>
+            shot is { } segment ? new EyeDoorProjectileAnimation(this, segment) : base.ShotAnimation();
+
+        /// <inheritdoc/>
+        internal override void Move(EnemyProjectileMotionContext context, EyeDoorProjectileMotion motion)
+        {
+            switch (motion)
+            {
+                case EyeDoorProjectileMotion.ShotFlying:
+                    FlyEyeDoorProjectile(this, context.Projectile, context.Level);
+                    break;
+                case EyeDoorProjectileMotion.SweatFalling:
+                    DripEyeDoorSweat(this, context.Projectile, context.Level);
+                    break;
+                default:
+                    throw new InvalidOperationException($"Undefined {nameof(EyeDoorProjectileMotion)} {motion}.");
+            }
+        }
+
+        /// <inheritdoc/>
+        public void RunCue(EnemyProjectileCueContext context, EyeDoorProjectileCue cue) =>
+            ApplyEyeDoorProjectileCue(this, context.Projectile, context.Samus.RoomView, cue);
+    }
+
+    /// <summary>
+    /// Places the eye's shot on the side the eye faces and retains its door and the game state that records that door's
+    /// opening.
+    /// </summary>
     private static void InitializeEyeDoorProjectile(
-        RoomEnemyProjectileSlot projectile,
-        EyeDoorProjectileRequest request,
-        Position16<RoomBlocks> block)
+        EyeDoorProjectileBehavior owner,
+        EnemyProjectile projectile,
+        EyeDoorAttackRequest request,
+        SharedGameState doors)
     {
-        int offsetWord = request.Parameter >> 1;
-        if ((request.Parameter & 1) != 0 || offsetWord + 1 >= EyeDoorEnemyProjectileRomData.ProjectileOriginWordCount)
+        Offset16<RoomPixels> origin = request.Facing switch
         {
-            throw new InvalidDataException(
-                $"Eye-door projectile parameter ${request.Parameter:X4} is outside " +
-                "the cartridge origin-pair table.");
-        }
-
-        projectile.Variable1 = request.DoorBit;
-        projectile.Position = projectile.Position.WithWhole(block.ToRoomPixels() + new Offset16<RoomPixels>(
-            unchecked((short)(8 + EyeDoorEnemyProjectileRomData.ProjectileOriginWord(offsetWord))),
-            EyeDoorEnemyProjectileRomData.ProjectileOriginWord(offsetWord + 1)));
+            EyeDoorOrientation.Left => EyeDoorEffectDefinitions.LeftShotOrigin,
+            EyeDoorOrientation.Right => EyeDoorEffectDefinitions.RightShotOrigin,
+            _ => throw new InvalidOperationException($"Undefined {nameof(EyeDoorOrientation)} {request.Facing}."),
+        };
+        owner.Shots.Start(projectile, new EyeDoorShotState(request.Door, doors));
+        projectile.Position = projectile.Position.WithWhole(request.RoomObjectBlock.ToRoomPixels() + origin);
     }
 
-    /// <summary>Places sweat below the eye block and loads its native initial velocity pair.</summary>
+    /// <summary>Places sweat below the eye block and launches it toward the side the eye faces.</summary>
     private static void InitializeEyeDoorSweat(
-        RoomEnemyProjectileSlot projectile,
-        int parameter,
+        EnemyProjectile projectile,
+        EyeDoorOrientation facing,
         Position16<RoomBlocks> block)
     {
-        int velocityWord = parameter >> 1;
-        if ((parameter & 1) != 0 || velocityWord + 1 >= EyeDoorEnemyProjectileRomData.SweatVelocityWordCount)
+        projectile.Position = projectile.Position.WithWhole(block.ToRoomPixels() + EyeDoorEffectDefinitions.SweatOrigin);
+        projectile.Velocity = facing switch
         {
-            throw new InvalidDataException(
-                $"Eye-door sweat parameter ${parameter:X4} is outside " +
-                "the cartridge velocity-pair table.");
-        }
-
-        // The sweat starts eight pixels left of the eye block, at the top of the block below it.
-        projectile.Position = projectile.Position.WithWhole(
-            block.ToRoomPixels() + new Offset16<RoomPixels>(-8, EyeDoorEnemyProjectileRomData.PixelsPerRoomBlock));
-        projectile.Velocity = new EightEightVector<RoomPixels>(
-            EyeDoorEnemyProjectileRomData.SweatVelocityWord(velocityWord),
-            EyeDoorEnemyProjectileRomData.SweatVelocityWord(velocityWord + 1));
+            EyeDoorOrientation.Left => EyeDoorEffectDefinitions.LeftSweatLaunch,
+            EyeDoorOrientation.Right => EyeDoorEffectDefinitions.RightSweatLaunch,
+            _ => throw new InvalidOperationException($"Undefined {nameof(EyeDoorOrientation)} {facing}."),
+        };
     }
 
-    /// <summary>Uses one shared random sample for both smoke offsets, then advances the seed.</summary>
-    internal void InitializeEyeDoorSmoke(
-        RoomEnemyProjectileSlot projectile,
-        int parameter,
+    /// <summary>
+    /// Starts smoke showing <paramref name="animation"/> scattered across <paramref name="placement"/>: one random number
+    /// places the smoke on both axes, then the smoke draws one more random number of its own.
+    /// </summary>
+    private void InitializeEyeDoorSmoke(
+        EnemyProjectile projectile,
+        DustExplosionAnimation animation,
+        DustExplosionPlacement placement,
         Position16<RoomBlocks> block)
     {
-        byte listOffset = unchecked((byte)parameter);
-        MiscDustProjectileProgram program = MiscDustProjectileDefinitions.Program((MiscDustAnimation)listOffset);
-        MiscDustPlacementDefinition placement =
-            MiscDustProjectileDefinitions.SmokePlacement(SnesLittleEndian.HighByte(checked((ushort)parameter)));
-
         int random = _room.Random.Read();
-        // Native stores only the list pointer, keeping the definition's one-update timer.
-        projectile.InstallAnimation(new MiscDustProjectileAnimation(program));
+        // Stores only the animation, keeping the definition's one-update timer.
+        projectile.InstallAnimation(new DustExplosionProjectileAnimation(animation));
 
-        projectile.Position = projectile.Position.WithWhole(block.ToRoomPixels() + new Offset16<RoomPixels>(
-            unchecked((short)(8 + placement.Base.X + (random & placement.RandomMask.X))),
-            unchecked((short)(8 + placement.Base.Y + ((SnesLittleEndian.HighByte(random)) & placement.RandomMask.Y)))));
+        projectile.Position = projectile.Position.WithWhole(block.ToRoomPixels() + EyeDoorEffectDefinitions.SmokeCentre + new Offset16<RoomPixels>(
+            placement.Base.X + placement.XScatter.Of(random),
+            placement.Base.Y + placement.YScatter.Of(random)));
 
-        // $E4FA advances the global seed after sampling it for both coordinates.
+        // The smoke draws the next random number once both axes have read the current one.
         _room.Random.Generate();
     }
 
     /// <summary>Moves the eye shot, accelerates along its angle, and switches to impact on collision or door opening.</summary>
-    internal void RunEyeDoorProjectilePreInstruction(
-        RoomEnemyProjectileSlot projectile,
+    internal static void FlyEyeDoorProjectile(
+        EyeDoorProjectileBehavior owner,
+        EnemyProjectile projectile,
         RoomLevelData level)
     {
-        if (MoveEyeDoorEffectHorizontally(projectile, level) ||
-            MoveEyeDoorEffectVertically(projectile, level))
+        if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, Axis.Horizontal, EyeDoorEffectCollision.Rule) ||
+            EnemyProjectileEngine.MoveProjectileAxis(projectile, level, Axis.Vertical, EyeDoorEffectCollision.Rule))
         {
-            StartEyeDoorProjectileImpact(projectile);
+            StartEyeDoorProjectileImpact(owner, projectile);
             return;
         }
 
-        int angle = projectile.Variable0 >> 1;
-        projectile.Velocity = projectile.Velocity.WithX(new SnesSignedEightEight(unchecked((ushort)(projectile.Velocity.X.RawValue +
-            ReadEyeDoorAcceleration(angle)))));
-        projectile.Velocity = projectile.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(projectile.Velocity.Y.RawValue +
-            ReadEyeDoorAcceleration(angle - 64)))));
+        EyeDoorShotState shot = owner.Shots.Of(projectile);
+        projectile.Velocity = projectile.Velocity.WithX(projectile.Velocity.X + ReadEyeDoorAcceleration(shot.Heading + TrigonometryAngle.QuarterTurn));
+        projectile.Velocity = projectile.Velocity.WithY(projectile.Velocity.Y +
+            ReadEyeDoorAcceleration(shot.Heading + TrigonometryAngle.HalfTurn));
 
-        Bank80SystemState system = _eyeDoorProjectileSystem ??
-            throw new InvalidOperationException("A live eye-door projectile has no door-bit owner.");
-        if (system.HasOpenedDoorBit(projectile.Variable1))
-            StartEyeDoorProjectileImpact(projectile);
+        if (shot.Doors.HasOpenedDoor(shot.Door))
+            StartEyeDoorProjectileImpact(owner, projectile);
     }
 
-    /// <summary>Applies sweat gravity and enters the impact list on a downward vertical collision.</summary>
-    internal static void RunEyeDoorSweatPreInstruction(
-        RoomEnemyProjectileSlot projectile,
+    /// <summary>Applies sweat gravity and starts the impact animation on a downward vertical collision.</summary>
+    private static void DripEyeDoorSweat(
+        EyeDoorProjectileBehavior owner,
+        EnemyProjectile projectile,
         RoomLevelData level)
     {
-        MoveEyeDoorEffectHorizontally(projectile, level);
-        bool collidedVertically = MoveEyeDoorEffectVertically(projectile, level);
-        if (unchecked((short)projectile.Velocity.Y.RawValue) >= 0 && collidedVertically)
+        EnemyProjectileEngine.MoveProjectileAxis(projectile, level, Axis.Horizontal, EyeDoorEffectCollision.Rule);
+        bool collidedVertically = EnemyProjectileEngine.MoveProjectileAxis(projectile, level, Axis.Vertical, EyeDoorEffectCollision.Rule);
+        if (!projectile.Velocity.Y.IsNegative && collidedVertically)
         {
-            projectile.Position = projectile.Position.WithWholeY(unchecked((ushort)(projectile.Position.Y.Whole - 4)));
-            // The floor splash stops the drop's movement, as the native list switch does.
-            projectile.PreInstruction = EnemyProjectilePreInstruction.EyeDoorSmokeInertPreInstruction;
-            projectile.StartAnimation(new EyeDoorSweatAnimation(EyeDoorSweatProgram.HitFloor));
+            projectile.Position = projectile.Position.WithWholeY(projectile.Position.Y.Whole - EyeDoorEffectDefinitions.SweatSplashRise);
+            // The floor splash stops the drop's movement, as the animation switch does.
+            projectile.HoldStill();
+            projectile.StartAnimation(new EyeDoorSweatAnimation(owner, EyeDoorSweatSegment.HitFloor));
             return;
         }
 
-        projectile.Velocity = projectile.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(projectile.Velocity.Y.RawValue + 12))));
+        projectile.Velocity = projectile.Velocity.WithY(projectile.Velocity.Y + EyeDoorEffectDefinitions.SweatGravity);
     }
 
-    /// <summary>Scales one signed sine-table sample to the eye shot's per-frame acceleration.</summary>
-    internal static short ReadEyeDoorAcceleration(int tableIndex)
+    /// <summary>
+    /// The eye shot's per-update acceleration along <paramref name="angle"/>'s sine: a sixteenth of the one-pixel sine
+    /// velocity, rounded toward decreasing coordinates, so a small negative sine still accelerates the shot back.
+    /// </summary>
+    private static SignedEightEight ReadEyeDoorAcceleration(TrigonometryAngle angle) =>
+        EnemyMath.SineVelocity(angle, 1).DividedRoundingDown(16);
+
+    /// <summary>Sends an eye-door shot into its typed impact animation, stopping its movement as the animation switch does.</summary>
+    private static void StartEyeDoorProjectileImpact(EyeDoorProjectileBehavior owner, EnemyProjectile projectile)
     {
-        short sample = EnemyTrigonometryTables.SignedSine(unchecked(new SnesByteAngle((byte)tableIndex)));
-        return unchecked((short)(sample >> 4));
+        projectile.HoldStill();
+        projectile.StartAnimation(new EyeDoorProjectileAnimation(owner, EyeDoorProjectileSegment.Impact));
     }
 
-    /// <summary>Sends an eye-door shot into its typed impact program, stopping its movement as the native list switch does.</summary>
-    private static void StartEyeDoorProjectileImpact(RoomEnemyProjectileSlot projectile)
-    {
-        projectile.PreInstruction = EnemyProjectilePreInstruction.EyeDoorSmokeInertPreInstruction;
-        projectile.StartAnimation(new EyeDoorProjectileAnimation(EyeDoorProjectileProgram.Impact));
-    }
-
-    /// <summary>Carries out one cue of the eye-door shot's programs.</summary>
-    private static void ApplyEyeDoorProjectileCue(RoomEnemyProjectileSlot projectile, IRoomSamus? samus, EyeDoorProjectileCue cue)
+    /// <summary>Carries out one cue of the eye-door shot's animations.</summary>
+    private static void ApplyEyeDoorProjectileCue(EyeDoorProjectileBehavior owner, EnemyProjectile projectile, IRoomSamus samus, EyeDoorProjectileCue cue)
     {
         switch (cue.Kind)
         {
             case EyeDoorProjectileCueKind.AimAtSamus:
-                AimEyeDoorProjectileAtSamus(projectile, samus ?? throw new InvalidOperationException("The eye-door shot's aim requires Samus."));
+                AimEyeDoorProjectileAtSamus(owner, projectile, samus);
                 break;
-            case EyeDoorProjectileCueKind.SetPreInstruction:
-                projectile.PreInstruction = cue.PreInstruction;
+            case EyeDoorProjectileCueKind.StartFlight:
+                projectile.StartMotion(owner, EyeDoorProjectileMotion.ShotFlying);
                 break;
-            case EyeDoorProjectileCueKind.ClearPreInstruction:
-                projectile.PreInstruction = EnemyProjectilePreInstruction.RTS_868170;
+            case EyeDoorProjectileCueKind.StopMoving:
+                projectile.HoldStill();
                 break;
             case EyeDoorProjectileCueKind.Delete:
-                projectile.Clear();
+                projectile.Delete();
                 break;
             default:
                 throw new InvalidOperationException($"Undefined {nameof(EyeDoorProjectileCueKind)} {cue.Kind}.");
@@ -347,154 +266,15 @@ internal sealed class EyeDoorBehavior
     }
 
     /// <summary>
-    /// Ports <c>Instruction_EnemyProjectile_CalculateDirectionTowardsSamus</c> ($86:82A5): stores the doubled angle to
+    /// Aims the projectile at Samus: keeps the angle to
     /// Samus and launches the shot along it at unit speed.
     /// </summary>
-    private static void AimEyeDoorProjectileAtSamus(RoomEnemyProjectileSlot projectile, IRoomSamus samus)
+    private static void AimEyeDoorProjectileAtSamus(EyeDoorProjectileBehavior owner, EnemyProjectile projectile, IRoomSamus samus)
     {
-        projectile.Variable0 = unchecked((ushort)(2 * EnemyMath.CalculateCartridgeAngle(
-            new(unchecked((short)(samus.Position.X.Whole - projectile.Position.X.Whole)), unchecked((short)(samus.Position.Y.Whole - projectile.Position.Y.Whole)))).RawValue));
-        int angle = projectile.Variable0 >> 1;
-        projectile.Velocity = projectile.Velocity.WithX(new SnesSignedEightEight(unchecked((ushort)EnemyTrigonometryTables.SignedSine(new SnesByteAngle((byte)angle)))));
-        projectile.Velocity = projectile.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)EnemyTrigonometryTables.SignedSine(new SnesByteAngle((byte)(angle - 64))))));
-    }
-
-    /// <summary>Advances horizontal subpixels or snaps to the first solid leading edge.</summary>
-    private static bool MoveEyeDoorEffectHorizontally(
-        RoomEnemyProjectileSlot projectile,
-        RoomLevelData level)
-    {
-        SnesFixedPosition moved = projectile.Position.AdvanceX(projectile.Velocity.X.ToSixteenSixteenDelta()).X;
-        int edge = unchecked((short)projectile.Velocity.X.RawValue) < 0
-            ? unchecked((ushort)(moved.Whole - projectile.Radius.X))
-            : unchecked((ushort)(moved.Whole + projectile.Radius.X - 1));
-        if (EyeDoorEffectEdgeIsSolid(
-            level,
-            edge,
-            unchecked((ushort)(projectile.Position.Y.Whole - projectile.Radius.Y)),
-            unchecked((ushort)(projectile.Position.Y.Whole + projectile.Radius.Y - 1)),
-            edge: Axis.Horizontal))
-        {
-            projectile.Position = projectile.Position.WithFractionX(0);
-            projectile.Position = projectile.Position.WithWholeX(SnapEnemyProjectileAxis(projectile.Position.X.Whole, edge, projectile.Radius.X,
-                movingBack: unchecked((short)projectile.Velocity.X.RawValue) < 0));
-            return true;
-        }
-
-        projectile.Position = projectile.Position.WithX(moved);
-        return false;
-    }
-
-    /// <summary>
-    /// The collision snap of $86:894F/$86:8A0D: against the blocking block's face, but only
-    /// toward the move. Moving forward it never pulls the projectile back, and moving back it
-    /// never pushes it forward, so a projectile that starts inside a block keeps its position.
-    /// </summary>
-    private static ushort SnapEnemyProjectileAxis(ushort current, int edge, ushort radius, bool movingBack)
-    {
-        if (movingBack)
-        {
-            // The far face of the blocking block: the last pixel of its sixteen, plus one.
-            ushort face = unchecked((ushort)((edge | 15) + 1 + radius));
-            return face <= current ? face : current;
-        }
-        // The near face of the blocking block: its first pixel.
-        ushort near = unchecked((ushort)((edge & ~15) - radius));
-        return near >= current ? near : current;
-    }
-
-    /// <summary>Advances vertical subpixels or snaps to the first solid leading edge.</summary>
-    private static bool MoveEyeDoorEffectVertically(
-        RoomEnemyProjectileSlot projectile,
-        RoomLevelData level)
-    {
-        SnesFixedPosition moved = projectile.Position.AdvanceY(projectile.Velocity.Y.ToSixteenSixteenDelta()).Y;
-        int edge = unchecked((short)projectile.Velocity.Y.RawValue) < 0
-            ? unchecked((ushort)(moved.Whole - projectile.Radius.Y))
-            : unchecked((ushort)(moved.Whole + projectile.Radius.Y - 1));
-        if (EyeDoorEffectEdgeIsSolid(
-            level,
-            edge,
-            unchecked((ushort)(projectile.Position.X.Whole - projectile.Radius.X)),
-            unchecked((ushort)(projectile.Position.X.Whole + projectile.Radius.X - 1)),
-            edge: Axis.Vertical))
-        {
-            projectile.Position = projectile.Position.WithFractionY(0);
-            projectile.Position = projectile.Position.WithWholeY(SnapEnemyProjectileAxis(projectile.Position.Y.Whole, edge, projectile.Radius.Y,
-                movingBack: unchecked((short)projectile.Velocity.Y.RawValue) < 0));
-            return true;
-        }
-
-        projectile.Position = projectile.Position.WithY(moved);
-        return false;
-    }
-
-    /// <summary>Scans every touched room block along one projectile collision edge.</summary>
-    /// <remarks>
-    /// $86:88B6/$86:897B count the blocks to test as ((end) - (start &amp; $FFF0)) &gt;&gt; 4 in 16 bits
-    /// and test one more than that, stepping the level index by a row (horizontal edge) or a
-    /// block (vertical edge). A zero radius on a block boundary makes the count underflow to
-    /// $0FFF, so the scan runs on through the room until it meets a solid block.
-    /// </remarks>
-    private static bool EyeDoorEffectEdgeIsSolid(
-        RoomLevelData level,
-        int fixedAxisPixel,
-        int spanStartPixel,
-        int spanEndPixel,
-        Axis edge)
-    {
-        int fixedBlock = unchecked((ushort)fixedAxisPixel) >> 4;
-        int startBlock = unchecked((ushort)spanStartPixel) >> 4;
-        int extraBlocks = unchecked((ushort)(spanEndPixel - (spanStartPixel & ~15))) >> 4;
-        int width = level.Size.X;
-        int linear = edge == Axis.Vertical ? fixedBlock * width + startBlock : startBlock * width + fixedBlock;
-        int step = edge == Axis.Vertical ? 1 : width;
-        for (int tested = 0; tested <= extraBlocks; tested++, linear += step)
-        {
-            if (tested > 0 && linear >= width * level.Size.Y)
-            {
-                throw new InvalidDataException(
-                    "Enemy projectile block scan ran past the room's level data into other WRAM.");
-            }
-            int blockX = tested == 0 ? (edge == Axis.Vertical ? startBlock : fixedBlock) : linear % width;
-            int blockY = tested == 0 ? (edge == Axis.Vertical ? fixedBlock : startBlock) : linear / width;
-            int blockIndex = EnemyTerrain.ResolveEnemyCollisionBlockIndex(level, new(unchecked((ushort)(blockX)), unchecked((ushort)(blockY))));
-            if (blockIndex < 0)
-                return true;
-
-            RoomCollisionBlock block = level.GetCollisionBlockByIndex(blockIndex);
-            if (block.CollisionType is not (
-                RoomCollisionType.Air or
-                RoomCollisionType.SpikeAir or
-                RoomCollisionType.SpecialAir or
-                RoomCollisionType.ShootableAir or
-                RoomCollisionType.UnusedAir or
-                RoomCollisionType.BombableAir or
-                RoomCollisionType.HorizontalExtension or
-                RoomCollisionType.VerticalExtension or
-                RoomCollisionType.GrappleBlock))
-            {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /// <summary>Routes live eye shots and sweat through their distinct movement routines.</summary>
-    internal void RegisterEyeDoorProjectiles(EnemyProjectileHandlerTable table)
-    {
-        table.RegisterCue<EyeDoorProjectileCue>((context, cue) => ApplyEyeDoorProjectileCue(context.Projectile, context.Samus?.RoomView, cue));
-        // A shot eye-door projectile runs its typed shot program, the list its definition names.
-        table.RegisterShotAnimation(RoomEnemyProjectileKind.EyeDoorProjectile, () => new EyeDoorProjectileAnimation(EyeDoorProjectileProgram.Shot));
-
-        table.RegisterPreInstruction(context =>
-        {
-            RunEyeDoorProjectilePreInstruction(context.Projectile, context.Level);
-        }, EnemyProjectilePreInstruction.EyeDoorProjectilePreInstruction);
-
-        table.RegisterPreInstruction(context =>
-        {
-            RunEyeDoorSweatPreInstruction(context.Projectile, context.Level);
-        }, EnemyProjectilePreInstruction.EyeDoorSweatPreInstruction);
+        EyeDoorShotState shot = owner.Shots.Of(projectile);
+        shot.Heading = EnemyMath.CalculateAimAngle(
+            new(samus.Position.X.Whole - projectile.Position.X.Whole, samus.Position.Y.Whole - projectile.Position.Y.Whole));
+        projectile.Velocity = projectile.Velocity.WithX(EnemyMath.SineVelocity(shot.Heading + TrigonometryAngle.QuarterTurn, 1));
+        projectile.Velocity = projectile.Velocity.WithY(EnemyMath.SineVelocity(shot.Heading + TrigonometryAngle.HalfTurn, 1));
     }
 }

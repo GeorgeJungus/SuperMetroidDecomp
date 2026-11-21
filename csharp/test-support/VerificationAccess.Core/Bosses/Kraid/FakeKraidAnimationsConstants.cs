@@ -1,5 +1,6 @@
-﻿using SuperMetroid.Core.Programs;
+﻿using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Bosses.Kraid.Artwork;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Bosses.Kraid;
 
@@ -7,8 +8,8 @@ namespace SuperMetroid.Core.Bosses.Kraid;
 internal static class FakeKraidAnimationsConstants
 {
     /// <summary>The spritemaps <paramref name="programs"/> show, in authored order with repeats.</summary>
-    internal static IEnumerable<ushort> Spritemaps(params FakeKraidProgram[] programs) =>
-        programs.SelectMany(program => FakeKraidAnimations.Programs.Steps(program))
-            .OfType<AnimationProgramStep<FakeKraidProgram, FakeKraidFrame, FakeKraidCue>.ShowStep>()
-            .Select(step => FakeKraidFrameToolingDefinitions.Spritemap(step.Frame));
+    internal static IEnumerable<ushort> Spritemaps(params FakeKraidSegment[] programs) =>
+        programs.SelectMany(program => FakeKraidAnimations.Segments.Beats(program))
+            .OfType<AnimationBeat<EnemyFrameId, FakeKraidCue>.Frame>()
+            .Select(frame => FakeKraidFrameToolingDefinitions.Spritemap(frame.Shown));
 }

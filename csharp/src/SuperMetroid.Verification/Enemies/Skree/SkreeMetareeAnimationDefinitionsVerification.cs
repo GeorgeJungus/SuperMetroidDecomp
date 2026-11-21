@@ -1,5 +1,6 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.TestSupport.MovieReplay;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Core.Animation;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Metaree;
@@ -7,6 +8,7 @@ using SuperMetroid.Core.Enemies.Skree;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.World;
+using SuperMetroid.Verification.Harness;
 
 namespace SuperMetroid.Verification.Enemies.Skree;
 
@@ -14,70 +16,66 @@ namespace SuperMetroid.Verification.Enemies.Skree;
 internal static class SkreeMetareeAnimationDefinitionsVerification
 {
     /// <summary>Compares both compiled phase tables with ROM and exercises all install and attack transitions with table reads forbidden.</summary>
-    internal static void VerifySkreeMetareeAnimationDefinitions(SuperMetroidAddressSpace rom)
+    internal static void VerifySkreeMetareeAnimationDefinitions(CartridgeImportAddressSpace rom)
     {
-        for (int index = 0; index < 4; index++)
+        // The tables' fourth entry is the stop animation the AI never selects, which the port does not keep (#1838).
+        // Each phase number names the animation in its species' phase table, which Core holds directly (#1810).
+        for (int index = 0; index < 3; index++)
         {
-            var phase = (SkreeMetareeAnimationPhase)index;
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((0xa3894e + index * 2)),
-                NativeEnemyProgramOracle.EntryOf(SkreeMetareeNativeListAddresses.Entries, SkreeMetareeAnimationDefinitions.MetareeProgram(phase)),
-                $"Metaree animation phase {phase}");
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((0xa3c69c + index * 2)),
-                NativeEnemyProgramOracle.EntryOf(SkreeMetareeNativeListAddresses.Entries, SkreeMetareeAnimationDefinitions.SkreeProgram(phase)),
-                $"Skree animation phase {phase}");
+            SkreeMetareeSegment metaree = SkreeNativeWords.MetareeAnimationPhases.Decode(index, "Metaree animation phase");
+            AssertEqual(rom.ReadCartridgeWord((0xa3894e + index * 2)),
+                NativeEnemyAnimationOracle.EntryOf(SkreeMetareeNativeListAddresses.Entries, metaree),
+                $"Metaree animation phase {index}");
+            SkreeMetareeSegment skree = SkreeNativeWords.SkreeAnimationPhases.Decode(index, "Skree animation phase");
+            AssertEqual(rom.ReadCartridgeWord((0xa3c69c + index * 2)),
+                NativeEnemyAnimationOracle.EntryOf(SkreeMetareeNativeListAddresses.Entries, skree),
+                $"Skree animation phase {index}");
         }
 
         Suite(nameof(VerifyAllSkreeMetareeInstallHandoffs), () => VerifyAllSkreeMetareeInstallHandoffs());
         Suite(nameof(VerifyLiveMetareeAnimationHandoffs), () => VerifyLiveMetareeAnimationHandoffs());
         Suite(nameof(VerifyLiveSkreeAnimationHandoffs), () => VerifyLiveSkreeAnimationHandoffs());
 
-        var invalid = (SkreeMetareeAnimationPhase)4;
         AssertThrows<InvalidDataException>(
-            () => SkreeMetareeAnimationDefinitions.MetareeProgram(invalid),
-            "Metaree animation phase past table");
-        AssertThrows<InvalidDataException>(
-            () => SkreeMetareeAnimationDefinitions.SkreeProgram(invalid),
+            () => SkreeNativeWords.SkreeAnimationPhases.Decode(3, "Skree animation phase"),
             "Skree animation phase past table");
+        AssertThrows<InvalidDataException>(
+            () => SkreeNativeWords.MetareeAnimationPhases.Decode(3, "Metaree animation phase"),
+            "Metaree animation phase past table");
         Console.WriteLine(
-            "Skree/Metaree animation definitions: eight native selectors, all eight install handoffs, and both live attack transitions per family pass with pointer tables forbidden.");
+            "Skree/Metaree animation definitions: six native selectors, all eight install handoffs, and both live attack transitions per family pass with pointer tables forbidden.");
     }
 
-    /// <summary>Installs every requested phase from a different prior phase and checks each slot's pointer and timer reset.</summary>
+    /// <summary>
+    /// Starts every animation the AI starts from a different playing one and checks each slot's animation and timer
+    /// reset; asking for the playing animation again leaves it playing (#2145).
+    /// </summary>
     private static void VerifyAllSkreeMetareeInstallHandoffs()
     {
-
-        for (int index = 0; index < 4; index++)
+        SkreeMetareeSegment[] metareeAnimations = [SkreeMetareeSegment.MetareeIdling, SkreeMetareeSegment.MetareePreparingAttack, SkreeMetareeSegment.MetareeDiving];
+        foreach (SkreeMetareeSegment animation in metareeAnimations)
         {
-            var phase = (SkreeMetareeAnimationPhase)index;
-            var metareeSlot = NewSkreeMetareeAnimationSlot();
-            var metareeState = new MetareeEnemyState
-            {
-                RequestedInstructionListIndex = phase,
-                InstalledInstructionListIndex = DifferentSkreeMetareePhase(phase),
-            };
-            MetareeBehavior.InstallRequestedMetareeInstruction(metareeSlot, metareeState);
-            AssertSkreeMetareeHandoff(
-                metareeSlot,
-                metareeState.InstalledInstructionListIndex,
-                phase,
-                metareeState.Program,
-                SkreeMetareeAnimationDefinitions.MetareeProgram(phase),
-                $"Metaree {phase}");
+            var metareePlace = NewSkreeMetareeAnimationPlace();
+            var metareeState = new MetareeEnemyState(MetareeAction.Idling) { Playback = new(SkreeMetareeAnimations.StartingWith(Different(metareeAnimations, animation)), AnimationPlace.StartOfAnimation) };
+            MetareeBehavior.StartMetareeAnimation(metareePlace, metareeState, animation);
+            AssertSkreeMetareeHandoff(metareePlace, animation, metareeState.Playback, $"Metaree {animation}");
 
-            var skreeSlot = NewSkreeMetareeAnimationSlot();
-            var skreeState = new SkreeEnemyState()
-            {
-                RequestedInstructionIndex = phase,
-                InstalledInstructionIndex = DifferentSkreeMetareePhase(phase),
-            };
-            SkreeBehavior.InstallRequestedSkreeInstruction(skreeSlot, skreeState);
-            AssertSkreeMetareeHandoff(
-                skreeSlot,
-                skreeState.InstalledInstructionIndex,
-                phase,
-                skreeState.Program,
-                SkreeMetareeAnimationDefinitions.SkreeProgram(phase),
-                $"Skree {phase}");
+            AnimationPlayback<SkreeMetareeSegment> playing = metareeState.Playback;
+            MetareeBehavior.StartMetareeAnimation(metareePlace, metareeState, animation);
+            AssertEqual(playing, metareeState.Playback, $"Metaree {animation} asked for again keeps playing");
+        }
+
+        SkreeMetareeSegment[] skreeAnimations = [SkreeMetareeSegment.SkreeIdling, SkreeMetareeSegment.SkreePreparingAttack, SkreeMetareeSegment.SkreeDiving];
+        foreach (SkreeMetareeSegment animation in skreeAnimations)
+        {
+            var skreePlace = NewSkreeMetareeAnimationPlace();
+            var skreeState = new SkreeEnemyState(SkreeAction.Idling) { Playback = new(SkreeMetareeAnimations.StartingWith(Different(skreeAnimations, animation)), AnimationPlace.StartOfAnimation) };
+            SkreeBehavior.StartSkreeAnimation(skreePlace, skreeState, animation);
+            AssertSkreeMetareeHandoff(skreePlace, animation, skreeState.Playback, $"Skree {animation}");
+
+            AnimationPlayback<SkreeMetareeSegment> playing = skreeState.Playback;
+            SkreeBehavior.StartSkreeAnimation(skreePlace, skreeState, animation);
+            AssertEqual(playing, skreeState.Playback, $"Skree {animation} asked for again keeps playing");
         }
     }
 
@@ -85,107 +83,74 @@ internal static class SkreeMetareeAnimationDefinitionsVerification
     private static void VerifyLiveMetareeAnimationHandoffs()
     {
         var enemies = NewSkreeMetareeGuardedSystem();
-        RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-        slot.Position = slot.Position.WithWhole(new(0x0100, 0x0080));
+        RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+        place.Position = place.Position.WithWhole(new(0x0100, 0x0080));
 
-        slot.Bind(EnemyDefinitionId.Metaree, slot.Definition);
-        MetareeBehavior.InitializeMetaree(slot);
+        place.Bind(EnemyDefinitionId.Metaree, place.KeptDefinition);
+        MetareeBehavior.InitializeMetaree();
         MetareeEnemyState state = (enemies.MetareeStates[0] ?? throw new InvalidOperationException("Verification requires enemies.MetareeStates[0]."));
-        var samus = new SamusState
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
         {
-            Position = FixedPosition<RoomPixels>.FromWhole(new(slot.Position.X.Whole, unchecked((ushort)(slot.Position.Y.Whole + 0x60)))),
+            Position = FixedPosition<RoomPixels>.FromWhole(new(place.Position.X.Whole, unchecked((ushort)(place.Position.Y.Whole + 0x60)))),
         };
 
-        MetareeBehavior.RunMetareeIdle(slot, (state), samus);
-        AssertSkreeMetareeHandoff(
-                slot,
-                state.InstalledInstructionListIndex,
-                SkreeMetareeAnimationPhase.PreparingAttack,
-                state.Program,
-                SkreeMetareeAnimationDefinitions.MetareeProgram(SkreeMetareeAnimationPhase.PreparingAttack),
-            "live Metaree preparation");
+        MetareeBehavior.RunMetareeIdle(place, (state), samus);
+        AssertSkreeMetareeHandoff(place, SkreeMetareeSegment.MetareePreparingAttack, state.Playback, "live Metaree preparation");
 
-        state.AttackReady = true;
-        enemies.MetareeBehavior.RunMetareePreparation(slot, state);
-        AssertSkreeMetareeHandoff(
-                slot,
-                state.InstalledInstructionListIndex,
-                SkreeMetareeAnimationPhase.Diving,
-                state.Program,
-                SkreeMetareeAnimationDefinitions.MetareeProgram(SkreeMetareeAnimationPhase.Diving),
-            "live Metaree dive");
+        state.Action = MetareeAction.AttackReady;
+        enemies.MetareeBehavior.LaunchMetareeAttack(place, state);
+        AssertSkreeMetareeHandoff(place, SkreeMetareeSegment.MetareeDiving, state.Playback, "live Metaree dive");
     }
 
     /// <summary>Drives a live Skree from idle through attack preparation into its diving animation.</summary>
     private static void VerifyLiveSkreeAnimationHandoffs()
     {
         var enemies = NewSkreeMetareeGuardedSystem();
-        RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-        slot.Position = slot.Position.WithWhole(new(0x0100, 0x0080));
+        RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+        place.Position = place.Position.WithWhole(new(0x0100, 0x0080));
 
-        slot.Bind(EnemyDefinitionId.Skree, slot.Definition);
-        SkreeBehavior.InitializeSkree(slot);
+        place.Bind(EnemyDefinitionId.Skree, place.KeptDefinition);
+        SkreeBehavior.InitializeSkree();
         SkreeEnemyState state = (enemies.SkreeStates[0] ?? throw new InvalidOperationException("Verification requires enemies.SkreeStates[0]."));
-        var samus = new SamusState
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
         {
-            Position = FixedPosition<RoomPixels>.FromWhole(new(slot.Position.X.Whole, unchecked((ushort)(slot.Position.Y.Whole + 0x60)))),
+            Position = FixedPosition<RoomPixels>.FromWhole(new(place.Position.X.Whole, unchecked((ushort)(place.Position.Y.Whole + 0x60)))),
         };
 
-        enemies.SkreeBehavior.RunSkreeMain(slot, samus, null);
-        AssertSkreeMetareeHandoff(
-                slot,
-                state.InstalledInstructionIndex,
-                SkreeMetareeAnimationPhase.PreparingAttack,
-                state.Program,
-                SkreeMetareeAnimationDefinitions.SkreeProgram(SkreeMetareeAnimationPhase.PreparingAttack),
-            "live Skree preparation");
+        enemies.SkreeBehavior.RunSkreeMain(place.HeldOccupant(), place, samus, RoomEnemyFrameFixtures.OpenRoom(new(64, 64)));
+        AssertSkreeMetareeHandoff(place, SkreeMetareeSegment.SkreePreparingAttack, state.Playback, "live Skree preparation");
 
-        state.AttackReady = true;
-        enemies.SkreeBehavior.RunSkreeMain(slot, samus, null);
-        AssertSkreeMetareeHandoff(
-                slot,
-                state.InstalledInstructionIndex,
-                SkreeMetareeAnimationPhase.Diving,
-                state.Program,
-                SkreeMetareeAnimationDefinitions.SkreeProgram(SkreeMetareeAnimationPhase.Diving),
-            "live Skree dive");
+        state.Action = SkreeAction.AttackReady;
+        enemies.SkreeBehavior.RunSkreeMain(place.HeldOccupant(), place, samus, RoomEnemyFrameFixtures.OpenRoom(new(64, 64)));
+        AssertSkreeMetareeHandoff(place, SkreeMetareeSegment.SkreeDiving, state.Playback, "live Skree dive");
     }
 
     /// <summary>Creates an enemy system that rejects reads from the two migrated animation selector tables.</summary>
     private static RoomEnemySystem NewSkreeMetareeGuardedSystem(
 )
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
         return enemies;
     }
 
     /// <summary>Seeds nondefault instruction and timer values so installation must visibly replace them.</summary>
-    private static RoomEnemySlot NewSkreeMetareeAnimationSlot() => new(0, EnemySlotFixtures.Registry)
-    {
-        InstructionTimer = NativeCountdown.Start(0x2222),
-        Timer = NativeCountdown.Start(0x3333),
-    };
+    private static RoomEnemyPlace NewSkreeMetareeAnimationPlace() =>
+        new RoomEnemyPlace(0, EnemyPlaceFixtures.Registry.Common, new RemovedEnemyLeftovers<IEnemyEntity>()).WithAnimationClock(hold: 0x2222);
 
-    /// <summary>Chooses an installed phase distinct from the requested one for each handoff fixture.</summary>
-    private static SkreeMetareeAnimationPhase DifferentSkreeMetareePhase(
-        SkreeMetareeAnimationPhase phase) =>
-        phase == SkreeMetareeAnimationPhase.Idling
-            ? SkreeMetareeAnimationPhase.PreparingAttack
-            : SkreeMetareeAnimationPhase.Idling;
+    /// <summary>One of <paramref name="animations"/> other than <paramref name="animation"/>, playing before each handoff.</summary>
+    private static SkreeMetareeSegment Different(SkreeMetareeSegment[] animations, SkreeMetareeSegment animation) =>
+        animations.First(candidate => candidate != animation);
 
-    /// <summary>Checks the installed phase and the freshly started animation plus both timer resets.</summary>
+    /// <summary>Checks the freshly started animation and its timer reset.</summary>
     private static void AssertSkreeMetareeHandoff(
-        RoomEnemySlot slot,
-        SkreeMetareeAnimationPhase installed,
-        SkreeMetareeAnimationPhase expectedPhase,
-        AnimationProgramCursor<SkreeMetareeProgram> program,
-        SkreeMetareeProgram expectedProgram,
+        RoomEnemyPlace place,
+        SkreeMetareeSegment expected,
+        AnimationPlayback<SkreeMetareeSegment> playback,
         string context)
     {
-        AssertEqual(expectedPhase, installed, $"{context} installed phase");
-        AssertEqual(AnimationProgramCursor<SkreeMetareeProgram>.Start(expectedProgram), program, $"{context} animation");
-        AssertEqual(1, slot.InstructionTimer.RawValue, $"{context} instruction timer");
-        AssertEqual(0, slot.Timer.RawValue, $"{context} loop timer");
+        AssertTrue(ReferenceEquals(SkreeMetareeAnimations.StartingWith(expected), playback.Animation) &&
+            playback.Place == AnimationPlace.StartOfAnimation, $"{context} animation");
+        AssertEqual(1, place.AnimationClock.Hold, $"{context} instruction timer");
     }
 
 }

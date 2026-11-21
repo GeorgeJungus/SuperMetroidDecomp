@@ -1,62 +1,34 @@
+using SuperMetroid.AssetExtraction.Enemies;
+using SuperMetroid.Core.Enemies;
 
 namespace SuperMetroid.Core.Bosses.Torizo;
 
-/// <summary>Verification access to <see cref="TorizoCollisionDefinitions"/> members production does not use.</summary>
+/// <summary>Verification's native view of <see cref="TorizoCollisionDefinitions"/>: frames by their bank-$AA address.</summary>
 internal static class TorizoCollisionDefinitionsAccess
 {
-    /// <summary>Enumerates Torizo's empty, facing, awakening, and jump-back collision frames.</summary>
+    /// <summary>Bank $AA, holding the Torizos' frames.</summary>
+    private const byte NativeBank = 0xaa;
+
+    /// <summary>The Torizo frames by their native addresses.</summary>
     extension(TorizoCollisionDefinitions)
     {
-        /// <summary>Empty, mirrored facing, and jump-back frame totals.</summary>
-        internal static int FrameCount => 2 + TorizoCollisionDefinitions.MirroredCount * 2 + TorizoCollisionDefinitions.JumpBackFrames.Length;
+        /// <summary>Bank $AA, holding the Torizos' frames.</summary>
+        internal static byte Bank => NativeBank;
 
-        /// <summary>Every frame pointer, derived from the four runs.</summary>
-        internal static IEnumerable<ushort> FramePointers
-        {
-            get
-            {
-                foreach (TorizoCollisionDefinitions.EmptyFrame emptyFrame in Enum.GetValues<TorizoCollisionDefinitions.EmptyFrame>())
-                    yield return (ushort)emptyFrame;
-                ushort cursor = TorizoCollisionDefinitions.LeftStart;
-                foreach (GoldenTorizoCollisionComponent[] frame in TorizoCollisionDefinitions.LeftFrames)
-                {
-                    yield return cursor;
-                    cursor = TorizoCollisionDefinitions.Next(cursor, frame.Length);
-                }
-                cursor = TorizoCollisionDefinitions.AwakeningStart;
-                foreach (GoldenTorizoCollisionComponent[] frame in TorizoCollisionDefinitions.AwakeningFrames)
-                {
-                    yield return cursor;
-                    cursor = TorizoCollisionDefinitions.Next(cursor, frame.Length);
-                }
-                cursor = TorizoCollisionDefinitions.RightStart;
-                for (int index = 0; index < TorizoCollisionDefinitions.MirroredCount; index++)
-                {
-                    yield return cursor;
-                    cursor = TorizoCollisionDefinitions.Next(cursor, TorizoCollisionDefinitions.LeftFacing(index).Length);
-                }
-                foreach (GoldenTorizoCollisionComponent[] frame in TorizoCollisionDefinitions.JumpBackFrames)
-                {
-                    yield return cursor;
-                    cursor = TorizoCollisionDefinitions.Next(cursor, frame.Length);
-                }
-            }
-        }
+        /// <summary>The number of Torizo frames with compiled hitboxes.</summary>
+        internal static int FrameCount => TorizoCollisionDefinitions.FrameHitboxes.Count;
 
-        /// <summary>Checks membership in the compiled Torizo component-frame set.</summary>
-        internal static bool HasFrame(ushort frame) => TorizoCollisionDefinitions.TryGetComponents(frame, out _);
+        /// <summary>The bank-$AA address of every compiled Torizo frame.</summary>
+        internal static IEnumerable<ushort> FramePointers =>
+            TorizoCollisionDefinitions.FrameHitboxes.Keys.Select(frame => EnemyFrameCartridgeLookupTooling.Word(frame));
+    }
 
-        /// <summary>Finds components only after a pointer matches a compiled native frame root.</summary>
-        internal static bool TryGetComponents(ushort frame, out ReadOnlySpan<GoldenTorizoCollisionComponent> components)
-        {
-            foreach (ushort pointer in TorizoCollisionDefinitions.FramePointers)
-            {
-                if (pointer != frame) continue;
-                components = TorizoCollisionDefinitions.ComponentsAt(frame);
-                return true;
-            }
-            components = default;
-            return false;
-        }
+    /// <summary>Reads Torizo collision by native address.</summary>
+    extension(TorizoCollision)
+    {
+        /// <summary>The body hitboxes of the frame at native address <paramref name="frame"/>.</summary>
+        internal static TorizoHitboxList HitboxesAt(ushort frame) =>
+            TorizoCollision.HitboxesAt(RoomEnemyPlaceFrameAccess.TryFrameAt(NativeBank, frame)
+                ?? throw new ArgumentOutOfRangeException(nameof(frame), frame, "No installed Torizo frame lies at this word."));
     }
 }

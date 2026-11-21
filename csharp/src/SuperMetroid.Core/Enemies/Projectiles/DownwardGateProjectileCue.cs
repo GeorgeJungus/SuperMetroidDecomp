@@ -1,8 +1,8 @@
-﻿using SuperMetroid.Core.Rooms.Plms;
+﻿using SuperMetroid.Core.Rooms.RoomObjects;
 
 namespace SuperMetroid.Core.Enemies.Projectiles;
 
-/// <summary>One cue of the downward shot gate's programs, with the operands its native command carries.</summary>
+/// <summary>One cue of the downward shot gate's animations: what it does, with the values it acts on.</summary>
 internal abstract record DownwardGateProjectileCue
 {
     /// <summary>Closes the hierarchy to the cues declared here.</summary>
@@ -10,15 +10,11 @@ internal abstract record DownwardGateProjectileCue
     {
     }
 
-    /// <summary>Installs a movement routine (<c>Instruction_EnemyProjectile_PreInstructionInY</c>, $86:8161).</summary>
-    /// <param name="PreInstruction">The movement routine the cue installs.</param>
-    internal sealed record SetPreInstruction(EnemyProjectilePreInstruction PreInstruction) : DownwardGateProjectileCue;
-
-    /// <summary>Sets the gate's signed 8.8 Y velocity (<c>Instruction_EnemyProjectile_ShotGate_EnemyVelocityInY</c>, $86:E533).</summary>
+    /// <summary>Sets the gate's vertical velocity.</summary>
     /// <param name="YVelocity">The vertical velocity a <see cref="SetYVelocity"/> cue installs.</param>
-    internal sealed record SetYVelocity(SnesSignedEightEight YVelocity) : DownwardGateProjectileCue;
+    internal sealed record SetYVelocity(SignedEightEight YVelocity) : DownwardGateProjectileCue;
 
-    /// <summary>A cue that carries no operand.</summary>
+    /// <summary>A cue that signals what it does and carries nothing else.</summary>
     /// <param name="Kind">What the cue does.</param>
-    internal sealed record Command(DownwardGateProjectileCueKind Kind) : DownwardGateProjectileCue;
+    internal sealed record Signal(DownwardGateProjectileCueKind Kind) : DownwardGateProjectileCue;
 }

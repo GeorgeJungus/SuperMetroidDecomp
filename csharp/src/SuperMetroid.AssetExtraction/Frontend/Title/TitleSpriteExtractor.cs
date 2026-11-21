@@ -1,60 +1,68 @@
+using SuperMetroid.Core.Animation;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.Core;
-using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Frontend.Title;
-using SuperMetroid.Core.Frontend.Title.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.Frontend.Title.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Frontend.Title;
 
 /// <summary>
 /// Decodes the title compositions from the bank-$8C spritemaps the four native title text lists select. This codec is
-/// the only place that knows which cartridge spritemap holds each <see cref="TitleSprite"/>.
+/// the only place that knows which cartridge spritemap holds each <see cref="TitleSprite"/> and each card's typing step.
 /// </summary>
-[CpuBusBoundary("codec: ROM bank-$8C title spritemap parts → title sprites")]
+[EncodingOwner("cartridge title sprite instruction words")]
 internal static class TitleSpriteExtractor
 {
-    /// <summary>Decodes every title composition's ordered OAM parts, keyed by its semantic name.</summary>
+    /// <summary>Decodes the logo's and the copyright's ordered OAM parts, keyed by their semantic names.</summary>
     public static TitleSpriteFrame[] Extract(ISnesAddressSpace bus)
     {
-        IReadOnlyDictionary<TitleSprite, ushort> spritemaps = MapSprites(bus);
-        return TitleSpriteDefinitions.All.Select(sprite => new TitleSpriteFrame
+        TitleSpritemaps spritemaps = MapSprites(bus);
+        return TitleGraphicsFormat.Sprites.Select(sprite => new TitleSpriteFrame
         {
             Sprite = sprite,
-            Parts = ReadParts(bus, spritemaps[sprite]),
+            Parts = ReadParts(bus, spritemaps.Sprites[sprite]),
+        }).ToArray();
+    }
+
+    /// <summary>Decodes each card typing step's ordered OAM parts, keyed by its card and the letters it has typed (#1979).</summary>
+    public static TitleCardFrame[] ExtractCards(ISnesAddressSpace bus)
+    {
+        TitleSpritemaps spritemaps = MapSprites(bus);
+        return TitleGraphicsFormat.Typings.Select(typed => new TitleCardFrame
+        {
+            Card = typed.Card,
+            Letters = typed.Letters,
+            Parts = ReadParts(bus, spritemaps.Cards[typed]),
         }).ToArray();
     }
 
     /// <summary>
-    /// Maps each title composition to the bank-$8C spritemap that stores it. Each card's native list is walked beside
-    /// its typed steps: timed entry N shows the composition of typed step N, a blank typed frame must select no
-    /// spritemap, and the list must end with a command where the typed card does. The logo comes from the title's
+    /// Maps each title composition and each card typing step to the bank-$8C spritemap that stores it. Each card's native
+    /// list is walked beside its typed steps: timed entry N shows what typed step N shows, a blank typed frame must select
+    /// no spritemap, and the list must end with a command where the typed card does. The logo comes from the title's
     /// logo pointer and the copyright from its fixed spritemap.
     /// </summary>
     /// <exception cref="InvalidDataException">A native list disagrees with its typed card, or two compositions share a spritemap.</exception>
-    internal static IReadOnlyDictionary<TitleSprite, ushort> MapSprites(ISnesAddressSpace bus)
+    private static TitleSpritemaps MapSprites(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        IImportCartridgeSource cartridge = CartridgeImportSource.Require(bus);
-        var spritemaps = new Dictionary<TitleSprite, ushort>
+        IImportCartridgeSource cartridge = bus;
+        var cards = new Dictionary<TitleCardTyping, int>();
+        var spritemaps = new Dictionary<TitleSprite, int>
         {
-            [TitleSprite.SuperMetroidLogo] = RomDataReader.ReadWordFixedBank(cartridge, TitleSequenceRomData.Sprites.LogoPointerAddress),
-            [TitleSprite.NintendoCopyright] = TitleSequenceRomData.Sprites.NintendoCopyright,
+            [TitleSprite.SuperMetroidLogo] = RomDataReader.ReadWordFixedBank(cartridge, FrontendSourceDefinitions.TitleLogoSpritemapOperand),
+            [TitleSprite.NintendoCopyright] = FrontendSourceDefinitions.TitleCopyrightSpritemap,
         };
-        foreach (TitleTextSequenceDefinition sequence in new[]
-                 {
-                     TitleSequenceRomData.TextSequences.Year,
-                     TitleSequenceRomData.TextSequences.Nintendo,
-                     TitleSequenceRomData.TextSequences.Presents,
-                     TitleSequenceRomData.TextSequences.MetroidThree,
-                 })
+        foreach (TitleTextSequenceDefinition sequence in TitleSequenceDefinitions.TextSequences.All)
         {
-            int entry = sequence.InstructionAddress;
-            foreach (TitleCardStep step in TitleCards.Steps(sequence.Phase))
+            int entry = TitleSourceDefinitions.TextLists[sequence.Phase];
+            foreach (AnimationBeat<TitleCardTyping, TitleCardCue> beat in TitleCards.Segments.Beats(sequence.Card.Card))
             {
-                ushort durationOrCommand = RomDataReader.ReadWordFixedBank(cartridge, entry);
-                bool nativeCommand = (durationOrCommand & TitleSequenceRomData.TextSequences.CommandBit) != 0;
-                if (step.Command is not null)
+                int durationOrCommand = RomDataReader.ReadWordFixedBank(cartridge, entry);
+                bool nativeCommand = (durationOrCommand & TitleSourceDefinitions.CommandBit) != 0;
+                if (beat is AnimationBeat<TitleCardTyping, TitleCardCue>.Event)
                 {
                     if (!nativeCommand)
                         throw new InvalidDataException($"Title card {sequence.Phase} continues where its typed steps run a command.");
@@ -62,42 +70,43 @@ internal static class TitleSpriteExtractor
                 }
                 if (nativeCommand)
                     throw new InvalidDataException($"Title card {sequence.Phase} ends before its typed steps do.");
-                ushort spritemap = RomDataReader.ReadWordFixedBank(cartridge, entry + sizeof(ushort));
-                if (step.Sprite is not { } sprite)
+                int spritemap = RomDataReader.ReadWordFixedBank(cartridge, entry + sizeof(ushort));
+                if (beat.ShownFrame is not { } typed)
                 {
-                    if (spritemap != TitleSequenceRomData.Sprites.Blank)
+                    if (spritemap != FrontendSourceDefinitions.TitleBlankSpritemap)
                         throw new InvalidDataException($"Title card {sequence.Phase} shows art where its typed step is blank.");
                 }
-                else if (!spritemaps.TryAdd(sprite, spritemap))
+                else if (!cards.TryAdd(typed, spritemap))
                 {
-                    throw new InvalidDataException($"Title composition {sprite} appears twice in the title cards.");
+                    throw new InvalidDataException($"Title card typing {typed} appears twice in the title cards.");
                 }
-                entry += TitleSequenceRomData.TextSequences.TimedEntryByteCount;
-                if (SnesAddressMath.OffsetInBank(entry) >= SnesAddressMath.OffsetInBank(TitleSequenceRomData.Sprites.LogoPointerAddress))
+                entry += TitleSourceDefinitions.TimedEntryByteCount;
+                if (SnesAddressMath.OffsetInBank(entry) >= FrontendSourceDefinitions.TitleLogoSpritemapOperand.Offset)
                     throw new InvalidDataException("Title text list did not terminate before the logo pointer.");
             }
         }
 
-        if (spritemaps.Count != TitleSpriteDefinitions.All.Count ||
-            spritemaps.Values.Distinct().Count() != spritemaps.Count)
+        var mapped = new TitleSpritemaps(spritemaps, cards);
+        if (spritemaps.Count != TitleGraphicsFormat.Sprites.Count || cards.Count != TitleGraphicsFormat.Typings.Count ||
+            !mapped.AllDistinct)
             throw new InvalidDataException(
-                "Imported title spritemaps do not give every title composition its own spritemap.");
-        return spritemaps;
+                "Imported title spritemaps do not give every title composition and card typing its own spritemap.");
+        return mapped;
     }
 
     /// <summary>Decodes one bank-$8C title spritemap into bounded offsets, tile positions, and flip attributes.</summary>
-    private static SpriteVisualPart[] ReadParts(ISnesAddressSpace bus, ushort pointer)
+    private static SpriteVisualPart[] ReadParts(ISnesAddressSpace bus, int pointer)
     {
-        int address = ((int)new SnesAddress(TitleSequenceRomData.Sprites.Bank, pointer));
-        int count = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), address);
+        int address = ((int)SnesAddress.InBank(FrontendSourceDefinitions.TitleSpritemapBank, pointer));
+        int count = RomDataReader.ReadWordFixedBank(bus, address);
         if (count > TitleGraphicsFormat.MaximumSpriteParts)
             throw new InvalidDataException($"Title sprite $8C:{pointer:X4} exceeds OAM capacity.");
         var parts = new SpriteVisualPart[count];
         for (int index = 0; index < count; index++)
         {
             int source = address + 2 + index * 5;
-            var x = new SnesSpritemapXWord(RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), source));
-            var attributes = new SnesObjAttributeWord(RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), source + 3));
+            var x = new SnesSpritemapXWord(RomDataReader.ReadWordFixedBank(bus, source));
+            var attributes = new SnesObjAttributeWord(RomDataReader.ReadWordFixedBank(bus, source + 3));
             parts[index] = new SpriteVisualPart
             {
                 OffsetX = x.SignedOffset,
@@ -105,7 +114,7 @@ internal static class TitleSpriteExtractor
                 TileColumn = attributes.TileNumber % TitleGraphicsFormat.ObjectTileColumns,
                 TileRow = attributes.TileNumber / TitleGraphicsFormat.ObjectTileColumns,
                 Size = x.IsLarge ? 16 : 8,
-                Priority = attributes.Priority,
+                Depth = attributes.Depth,
                 Palette = null,
                 FlipX = attributes.FlipHorizontally,
                 FlipY = attributes.FlipVertically,

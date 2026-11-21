@@ -1,40 +1,42 @@
-using SuperMetroid.Core.Programs;
-using P = SuperMetroid.Core.Enemies.Nuclear.NuclearWaffleProjectileProgram;
+using SuperMetroid.Core.Animation;
+using P = SuperMetroid.Core.Enemies.Nuclear.NuclearWaffleProjectileSegment;
 using SuperMetroid.Core.Enemies.Projectiles;
 
 namespace SuperMetroid.Core.Enemies.Nuclear;
 
 /// <summary>
-/// The Nuclear Waffle's body program (#641), in place of their bank-$86 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="NuclearWaffleProjectileFrame"/> pose and each command becomes a <see cref="EnemyProjectileCommonCue"/> with its typed operands.
+/// The Nuclear Waffle's body animation (#641). Each
+/// frame shows a <see cref="EnemyProjectileFrameId"/> and each cue is a <see cref="EnemyProjectileCommonCue"/> with the values it acts on.
 /// </summary>
 internal static class NuclearWaffleProjectileAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<NuclearWaffleProjectileProgram, NuclearWaffleProjectileFrame, EnemyProjectileCommonCue> Programs { get; } = new(
-        new Dictionary<NuclearWaffleProjectileProgram, AnimationProgramStep<NuclearWaffleProjectileProgram, NuclearWaffleProjectileFrame, EnemyProjectileCommonCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<NuclearWaffleProjectileSegment, EnemyProjectileFrameId, EnemyProjectileCommonCue> Segments { get; } = new(
+        new Dictionary<NuclearWaffleProjectileSegment, AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue>[]>
     {
-        [P.Initial] =
+        [P.Churning] =
         [
-            Show(0, 3),
-            Show(1, 3),
-            Show(2, 3),
-            Show(3, 3),
-            Show(4, 3),
-            Show(5, 3),
-            Show(6, 3),
-            Show(7, 3),
-            Show(8, 3),
-            Show(9, 3),
-            Show(10, 3),
-            Show(11, 3),
-            GoTo(P.Initial),
+            Show(EnemyProjectileFrameId.NuclearWaffleFireballSwirl, 3),
+            Show(EnemyProjectileFrameId.NuclearWaffleFireballBlazing, 3),
+            Show(EnemyProjectileFrameId.NuclearWaffleFireballMottled, 3),
+            Show(EnemyProjectileFrameId.NuclearWaffleFireballSwirlTurned, 3),
+            Show(EnemyProjectileFrameId.NuclearWaffleFireballBlazingRinged, 3),
+            Show(EnemyProjectileFrameId.NuclearWaffleFireballMottledDense, 3),
+            Show(EnemyProjectileFrameId.NuclearWaffleFireballSwirl, 3),
+            Show(EnemyProjectileFrameId.NuclearWaffleFireballBlazing, 3),
+            Show(EnemyProjectileFrameId.NuclearWaffleFireballMottledTurned, 3),
+            Show(EnemyProjectileFrameId.NuclearWaffleFireballSwirlTurned, 3),
+            Show(EnemyProjectileFrameId.NuclearWaffleFireballBlazingRinged, 3),
+            Show(EnemyProjectileFrameId.NuclearWaffleFireballMottledSparse, 3),
         ],
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<NuclearWaffleProjectileProgram, NuclearWaffleProjectileFrame, EnemyProjectileCommonCue> Show(int pose, int duration) => AnimationProgramStep<NuclearWaffleProjectileProgram, NuclearWaffleProjectileFrame, EnemyProjectileCommonCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    internal static IReadOnlyDictionary<NuclearWaffleProjectileSegment, Animation<NuclearWaffleProjectileSegment>> StartingAt { get; } = new Dictionary<NuclearWaffleProjectileSegment, Animation<NuclearWaffleProjectileSegment>>
+    {
+        [P.Churning] = Animation<NuclearWaffleProjectileSegment>.Looping([Segments.Whole(P.Churning)]),
+    };
 
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<NuclearWaffleProjectileProgram, NuclearWaffleProjectileFrame, EnemyProjectileCommonCue> GoTo(NuclearWaffleProjectileProgram program) => AnimationProgramStep<NuclearWaffleProjectileProgram, NuclearWaffleProjectileFrame, EnemyProjectileCommonCue>.GoTo(program);
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue> Show(EnemyProjectileFrameId frame, int duration) => new AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue>.Frame(frame, duration);
 }

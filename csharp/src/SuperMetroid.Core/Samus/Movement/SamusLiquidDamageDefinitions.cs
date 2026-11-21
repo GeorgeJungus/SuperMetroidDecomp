@@ -1,11 +1,14 @@
 namespace SuperMetroid.Core.Samus.Movement;
 
-/// <summary>Compiled liquid-damage rates from Samus's fixed bank-$90 physics constants.</summary>
+/// <summary>Samus's liquid-damage rates.</summary>
 internal static class SamusLiquidDamageDefinitions
 {
-    /// <summary>Lava rate at <c>$90:9E8B-$9E8E</c>: one half energy per frame.</summary>
-    internal static readonly SamusLiquidDamageRate Lava = new(0x8000, 0x0000);
+    /// <summary>Lava rate: one half energy per frame.</summary>
+    internal static readonly EnergyAmount Lava = EnergyAmount.FromEnergyFraction(1, 2);
 
-    /// <summary>Acid rate at <c>$90:9E8F-$9E92</c>: one and one-half energy per frame.</summary>
-    internal static readonly SamusLiquidDamageRate Acid = new(0x8000, 0x0001);
+    /// <summary>Acid rate: one and one-half energy per frame.</summary>
+    internal static readonly EnergyAmount Acid = EnergyAmount.FromEnergyFraction(3, 2);
+
+    /// <summary>The least energy at which lava or acid damage plays its periodic sound; below it the damage is silent.</summary>
+    internal const int DamageSoundLeastEnergy = 71;
 }

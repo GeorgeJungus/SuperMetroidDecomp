@@ -1,35 +1,25 @@
+using SuperMetroid.Core.Enemies.EffectActors;
+
 namespace SuperMetroid.Core.Bosses.Draygon;
 
-/// <summary>Calculated radial approach for Draygon's six death/burial Evir actors.</summary>
+/// <summary>
+/// The six Evirs that close in on Draygon as he is buried: each starts on an arc above him and drifts back toward its
+/// centre, under one pixel per update on each axis, every one of them downward.
+/// </summary>
 internal static class DraygonBurialEvirDefinitions
 {
-    /// <summary>$A5:A1DF DraygonDeathSequenceEvirAngles: first actor starts at angle $68, followed by sixteenth-turn steps.</summary>
-    private const int FirstAngle = 0x68;
-    /// <summary>$A5:A1C7 DraygonDeathSequenceEvirSpawnPositions: circle centered at room X256, Y512.</summary>
-    private const int CenterX = 256, CenterY = 512;
-    /// <summary>Radius of the six original spawn positions in pixels, four pixels inside the 512-pixel extent.</summary>
-    private const int Radius = 508;
-
     /// <summary>
-    /// $A5:A1AF subspeeds are the absolute unit-circle components scaled by $FFFF
-    /// and truncated. $A5:A1C7 positions use the same six angles on the radius508
-    /// circle, floor to pixels, then wrap signed X into the native word. The angle
-    /// at $A5:A1DF selects the movement signs; its unused zero padding is not state.
+    /// The burial Evirs in the order Draygon's death spawns them: three on the right of the arc, drawn as the intro Evir
+    /// facing left and drifting left, then three on its left facing right and drifting right, a sixteenth of a turn apart
+    /// from the lowest on the right to the lowest on the left. The two leftmost start off the room's left edge.
     /// </summary>
-    internal static DraygonBurialEvirDefinition ForEntry(int entry)
-    {
-        if ((uint)entry >= 6)
-            throw new InvalidDataException($"Draygon burial Evir entry {entry} exceeds its six-record table.");
-        int angle = FirstAngle - 0x10 * entry;
-        double radians = angle * Math.PI / 128;
-        double x = Math.Cos(radians), y = Math.Sin(radians);
-        return new(
-            FixedVector<RoomPixels>.FromWords(
-                0, (ushort)Math.Floor(ushort.MaxValue * Math.Abs(x)),
-                0, (ushort)Math.Floor(ushort.MaxValue * y)),
-            new Position16<RoomPixels>(
-                unchecked((ushort)(int)Math.Floor(CenterX + Radius * x)),
-                (ushort)Math.Floor(CenterY - Radius * y)),
-            new SnesByteAngle(unchecked((byte)((ushort)angle))));
-    }
+    internal static IReadOnlyList<DraygonBurialEvirDefinition> InSpawnOrder { get; } =
+    [
+        new(new(678, 229), new(24), RoomEffectActorKind.EvirFacingLeft),
+        new(new(538, 89), new(40), RoomEffectActorKind.EvirFacingLeft),
+        new(new(355, 13), new(56), RoomEffectActorKind.EvirFacingLeft),
+        new(new(156, 13), new(72), RoomEffectActorKind.EvirFacingRight),
+        new(new(-27, 89), new(88), RoomEffectActorKind.EvirFacingRight),
+        new(new(-167, 229), new(104), RoomEffectActorKind.EvirFacingRight),
+    ];
 }

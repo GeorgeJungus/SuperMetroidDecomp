@@ -1,9 +1,12 @@
+using SuperMetroid.AssetExtraction.Video;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Rooms.Doors.DoorDefinitionsVerification;
-using static SuperMetroid.Verification.Fx.LookupFxPairColorsVerification;
-using SuperMetroid.Core.Fx.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.Fx;
+
+using SuperMetroid.Core.Fx;
+using SuperMetroid.AssetExtraction.Fx.Artwork;
 
 namespace SuperMetroid.Verification.Fx;
 
@@ -17,13 +20,16 @@ internal static class LookupFxBlendSelectorsVerification
     internal static void VerifyFxBlendSelectorIdentities()
     {
         byte[] original = OriginalFxBlendIds();
-        AssertTrue(original.SequenceEqual(RoomFxPaletteBlendDefinitions.Ids.Select(id => (byte)id)), "Original blend selector order/domain");
+        // #1740: each installed key names the tint, in the selectors' original order, not the colour-table offset.
+        string[] tintKeys =
+            ["lava", "landing-site-rain", "indigo-maridia-water", "water-and-acid", "fog", "teal-maridia-water", "green-maridia-water", "purple-maridia-water"];
+        AssertTrue(original.SequenceEqual(RoomFxPaletteBlendDocumentRules.Ids.Select(id => (byte)SuperMetroid.AssetExtraction.CartridgeTables.RoomFxRecordWords.PaletteBlends.Word(id))), "Original blend selector order/domain");
         for (int value = 0; value <= byte.MaxValue; value++)
         {
             byte id = (byte)value;
             if (original.Contains(id))
-                AssertEqual($"blend-{id:X2}", RoomFxPaletteBlendDefinitions.Key((RoomFxPaletteBlend)id), "Original document key");
-            else AssertThrows<InvalidDataException>(() => RoomFxPaletteBlendDefinitions.Key((RoomFxPaletteBlend)id), "Unknown selector key rejects");
+                AssertEqual(tintKeys[Array.IndexOf(original, id)], RoomFxPaletteBlendDocumentRules.Key(FxNativeWords.PaletteBlend(id)), "Document key names the blend's tint");
+            else AssertThrows<InvalidDataException>(() => RoomFxPaletteBlendDocumentRules.Key(FxNativeWords.PaletteBlend(id)), "Unknown selector key rejects");
         }
     }
 
@@ -31,77 +37,58 @@ internal static class LookupFxBlendSelectorsVerification
     internal static void VerifyFxBlendSourceAddresses(ISnesAddressSpace rom)
     {
         // Original LDA.l operand at89:AB5F supplies the color-one base.
-        int nativeBase = (int)new SnesAddress(FxBlendSourceAddressesRomByte(rom, 0x89ab61), SnesLittleEndian.Word(FxBlendSourceAddressesRomByte(rom, 0x89ab5f), FxBlendSourceAddressesRomByte(rom, 0x89ab60)));
+        int nativeBase = (int)new SnesAddress(FxBlendSourceAddressesRomByte(rom, 0x89ab61), LittleEndianBytes.Word(FxBlendSourceAddressesRomByte(rom, 0x89ab5f), FxBlendSourceAddressesRomByte(rom, 0x89ab60)));
         AssertEqual(0x89aa02, nativeBase, "Pinned native blend load operand");
         foreach (int value in Enumerable.Range(0, 256))
         {
             byte id = (byte)value;
             if (OriginalFxBlendIds().Contains(id))
-                AssertEqual(nativeBase + id, RoomFxPaletteBlendDefinitions.SourceAddress((RoomFxPaletteBlend)id), "Original indexed color address");
-            else AssertThrows<InvalidDataException>(() => RoomFxPaletteBlendDefinitions.SourceAddress((RoomFxPaletteBlend)id), "Noncatalogued source rejects");
+                AssertEqual(nativeBase + id, RoomFxLayer3TilemapSources.PaletteBlend(FxNativeWords.PaletteBlend(id)).Value, "Original indexed color address");
+            else AssertThrows<InvalidDataException>(() => RoomFxLayer3TilemapSources.PaletteBlend(FxNativeWords.PaletteBlend(id)).Value, "Noncatalogued source rejects");
         }
     }
 
     /// <summary>Reads one retail operand byte for the native blend-source address comparison.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for FX blend source addresses")]
     private static byte FxBlendSourceAddressesRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
 
-    /// <summary>Checks stock and edited three-color blends in CGRAM, including selector zero and malformed documents.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
-    internal static void VerifyFxBlendPageDispatch(ISnesAddressSpace rom, RoomFxPaletteBlendCatalog stock)
+    /// <summary>Checks stock three-color blends in CGRAM, including selector zero and malformed documents.</summary>
+    internal static void VerifyFxBlendPageDispatch(ISnesAddressSpace rom, RoomFxBlendInks stock)
     {
-        var document = new RoomFxPaletteBlendDocument { Version = 1, Blends = new() };
+        var document = new RoomFxPaletteBlendDocument
+        {
+            Version = RoomFxPaletteBlendDefinitions.Version,
+            Blends = new(),
+        };
         byte[] ids = OriginalFxBlendIds();
         for (int index = 0; index < ids.Length; index++)
-            document.Blends.Add($"blend-{ids[index]:X2}", Enumerable.Range(0, 3)
+            document.Blends.Add(RoomFxPaletteBlendDocumentRules.Key(FxNativeWords.PaletteBlend(ids[index])), Enumerable.Range(0, 3)
                 .Select(color => new PaletteRgb5 { Red = index, Green = color, Blue = 31 - index }).ToArray());
-        var edited = RoomFxPaletteBlendCatalog.Load(new MemoryStream(RoomFxPaletteBlendCatalog.Write(document)));
-        foreach (bool useEdited in new[] { false, true })
+        for (int value = 0; value <= byte.MaxValue; value++)
         {
-            var catalog = useEdited ? edited : stock;
-            for (int value = 0; value <= byte.MaxValue; value++)
+            byte id = (byte)value;
+            if (ids.Contains(id))
             {
-                byte id = (byte)value;
-                int selectionIndex = Array.IndexOf(ids, id);
-                var cgram = new SnesCgram();
-                cgram.SetColor(25, Bgr555.FromWord(0x1234)); cgram.SetColor(26, Bgr555.FromWord(0x2345)); cgram.SetColor(27, Bgr555.FromWord(0x3456));
-                if (selectionIndex >= 0)
-                {
-                    var colors = catalog.Resolve((RoomFxPaletteBlend)id);
-                    AssertEqual(3, colors.Length, "Exactly three loaded colors");
-                    catalog.Apply(cgram, (RoomFxPaletteBlend)id);
-                    for (int color = 0; color < 3; color++)
-                    {
-                        // Calculated stock black components have their own native proofs.
-                        if (!useEdited && color == 2 && id is not (0x22 or 0x62)) continue;
-                        ushort expected = useEdited ? (ushort)(selectionIndex | color << 5 | (31 - selectionIndex) << 10)
-                            : ReadVerificationWord(rom, 0x89aa02 + id + 2 * color);
-                        int mask = useEdited ? 0x7fff : color < 2 ? 0x7fff & ~OriginalFxPairCalculatedMask(id, color) : 0x001f;
-                        AssertEqual(expected & mask, colors[color].ToWord() & mask, "Native or independently edited selector content" );
-                        AssertEqual(expected & mask, cgram.Colors[25 + color].ToWord() & mask, "Apply uses selected colors");
-                    }
-                }
-                else
-                {
-                    AssertThrows<InvalidDataException>(() => { _ = catalog.Resolve((RoomFxPaletteBlend)id); }, "Unknown resolve selector rejects including zero");
-                    if (id == 0)
-                    {
-                        catalog.Apply(cgram, (RoomFxPaletteBlend)id);
-                        AssertEqual(0x1234, cgram.Colors[25], "Zero preserves color25");
-                        AssertEqual(0x2345, cgram.Colors[26], "Zero preserves color26");
-                        AssertEqual(0, cgram.Colors[27], "Zero clears color27 only");
-                    }
-                    else AssertThrows<InvalidDataException>(() => catalog.Apply(cgram, (RoomFxPaletteBlend)id), "Unknown apply selector rejects");
-                }
+                IReadOnlyList<RgbColor> inks = stock.Inks(FxNativeWords.PaletteBlend(id));
+                AssertEqual(3, inks.Count, "The selection loads all three layer-3 blend inks");
+                for (int color = 0; color < 3; color++)
+                    AssertEqual(ReadVerificationWord(rom, 0x89aa02 + id + 2 * color), inks[color].ToWord(),
+                        "Layer 3's blend inks show the selection's installed native colors");
             }
+            else if (id == 0)
+            {
+                IReadOnlyList<RgbColor> inks = stock.Inks(FxNativeWords.PaletteBlend(id));
+                AssertEqual(1, inks.Count, "Zero loads only the third blend ink, leaving the first two as they were");
+                AssertEqual(RgbColor.Black, inks[0], "Zero clears the third blend ink to black");
+            }
+            else AssertThrows<InvalidDataException>(() => { _ = stock.Inks(FxNativeWords.PaletteBlend(id)); }, "Unknown ink selector rejects");
         }
         foreach (byte id in ids)
         {
-            string key = $"blend-{id:X2}";
+            string key = RoomFxPaletteBlendDocumentRules.Key(FxNativeWords.PaletteBlend(id));
             var colors = document.Blends[key];
             document.Blends.Remove(key);
             document.Blends.Add("unknown", colors);
-            AssertThrows<InvalidDataException>(() => RoomFxPaletteBlendCatalog.Write(document), "Each required name is independently validated");
+            AssertThrows<InvalidDataException>(() => RoomFxPaletteBlendFile.Read(new MemoryStream(RoomFxPaletteBlendFile.Write(document), writable: false)), "Reading rejects each missing required name independently");
             document.Blends.Remove("unknown");
             document.Blends.Add(key, colors);
         }

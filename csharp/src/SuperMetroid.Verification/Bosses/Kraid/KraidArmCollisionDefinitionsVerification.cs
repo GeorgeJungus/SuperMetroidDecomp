@@ -1,10 +1,10 @@
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Bosses.Kraid.KraidArmCallbackMappingsVerification;
 using static SuperMetroid.Verification.Bosses.Kraid.KraidArmComponentHitboxesVerification;
 using static SuperMetroid.Verification.Bosses.Kraid.KraidArmPhysicalFrameMappingsVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Bosses.Kraid;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.Core.Enemies;
 
 namespace SuperMetroid.Verification.Bosses.Kraid;
 
@@ -13,7 +13,7 @@ internal static class KraidArmCollisionDefinitionsVerification
 {
     /// <summary>Runs callback, frame-selection, and hitbox-list comparisons for the selected Kraid arm records.</summary>
     internal static void VerifyKraidArmCollisionDefinitions(
-        SuperMetroidAddressSpace rom)
+        CartridgeImportAddressSpace rom)
     {
         Suite(nameof(VerifyKraidArmComponentHitboxes), () => VerifyKraidArmComponentHitboxes(rom));
         Suite(nameof(VerifyKraidArmTouchCallbacks), () => VerifyKraidArmTouchCallbacks(rom));
@@ -30,7 +30,7 @@ internal static class KraidArmCollisionDefinitionsVerification
     }
 
     /// <summary>Compares all sixteen selected arm lists and twenty-four rectangles while rejecting other pointer identities.</summary>
-    internal static void VerifyKraidArmHitboxListSelection(SuperMetroidAddressSpace rom)
+    internal static void VerifyKraidArmHitboxListSelection(CartridgeImportAddressSpace rom)
     {
         // Native arm-list identities, independently transcribed from bank_A7.asm.
         // Counts, ordering and selected geometry are checked against the ROM;
@@ -43,19 +43,19 @@ internal static class KraidArmCollisionDefinitionsVerification
         {
             ushort candidate = (ushort)pointer;
             if (!selected.Contains(candidate))
-                AssertThrows<InvalidDataException>(() => KraidArmCollisionDefinitions.HitboxesAt(candidate),
+                AssertThrows<InvalidDataException>(() => KraidArmCollision.HitboxesAt(candidate),
                     $"Non-arm-list identity {candidate:X4} is rejected");
         }
         int hitboxCount = 0;
         foreach (ushort pointer in original)
         {
-            System.Collections.Immutable.ImmutableArray<KraidCollisionHitbox> compiled =
-                KraidArmCollisionDefinitions.HitboxesAt(pointer);
+            System.Collections.Immutable.ImmutableArray<EnemyCollisionHitbox> compiled =
+                KraidArmCollision.HitboxesAt(pointer);
             AssertEqual(ReadKraidArmInstructionWord(rom, pointer), compiled.Length,
                 $"Kraid arm hitbox count $A7:{pointer:X4}");
             for (int index = 0; index < compiled.Length; index++)
             {
-                KraidCollisionHitbox hitbox = compiled[index];
+                EnemyCollisionHitbox hitbox = compiled[index];
                 ushort record = unchecked((ushort)(pointer + 2 + index * 12));
                 AssertEqual(unchecked((short)ReadKraidArmInstructionWord(rom, record)),
                     hitbox.Left, $"Kraid arm hitbox left $A7:{record:X4}");
@@ -79,9 +79,8 @@ internal static class KraidArmCollisionDefinitionsVerification
     }
 
     /// <summary>Reads a bank-$A7 arm word from the retail cartridge for selector comparisons.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Kraid arm instruction words")]
     internal static ushort ReadKraidArmInstructionWord(
-        SuperMetroidAddressSpace source,
+        CartridgeImportAddressSpace source,
         ushort address) =>
-        CartridgeImportSource.Require(source).ReadCartridgeWordFixedBank(0xa70000 | address);
+        source.ReadCartridgeWordFixedBank(0xa70000 | address);
 }

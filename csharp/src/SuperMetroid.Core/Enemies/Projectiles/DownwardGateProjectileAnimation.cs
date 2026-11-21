@@ -1,17 +1,14 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Rooms.Plms;
-using SuperMetroid.Core.Enemies.Projectiles.Artwork;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Rooms.RoomObjects;
 
 namespace SuperMetroid.Core.Enemies.Projectiles;
 
 /// <summary>Downward gate's typed animation.</summary>
-internal sealed class DownwardGateProjectileAnimation(DownwardGateProjectileProgram program)
-    : EnemyProjectileProgramAnimation<DownwardGateProjectileProgram, DownwardGateProjectileFrame, DownwardGateProjectileCue>(program)
+/// <param name="owner">The family's cue owner, which carries out the events the animation raises (#2571).</param>
+/// <param name="segment">Where the animation starts.</param>
+internal sealed class DownwardGateProjectileAnimation(IEnemyProjectileCues<DownwardGateProjectileCue> owner, DownwardGateProjectileSegment segment)
+    : EnemyProjectileFrameAnimation<DownwardGateProjectileSegment, DownwardGateProjectileCue>(segment, DownwardGateProjectileAnimations.StartingAt[segment], EnemyProjectileCueRunner<DownwardGateProjectileSegment, DownwardGateProjectileCue>.By(owner))
 {
     /// <inheritdoc/>
-    private protected override AnimationProgramSet<DownwardGateProjectileProgram, DownwardGateProjectileFrame, DownwardGateProjectileCue> Programs => DownwardGateProjectileAnimations.Programs;
-
-    /// <inheritdoc/>
-    private protected override EnemyProjectileFrameId Present(DownwardGateProjectileFrame frame) =>
-        DownwardGateProjectileFrameDefinitions.ShownProjectileFrames[frame];
+    private protected override AnimationSegments<DownwardGateProjectileSegment, EnemyProjectileFrameId, DownwardGateProjectileCue> Segments => DownwardGateProjectileAnimations.Segments;
 }

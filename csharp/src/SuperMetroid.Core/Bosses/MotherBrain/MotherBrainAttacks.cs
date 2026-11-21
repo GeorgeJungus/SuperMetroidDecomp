@@ -1,9 +1,7 @@
-﻿using SuperMetroid.Core.Bosses.Artwork;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Movement;
-using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Bosses.MotherBrain;
@@ -12,274 +10,215 @@ namespace SuperMetroid.Core.Bosses.MotherBrain;
 [RoomLifetime]
 internal sealed class MotherBrainAttacks
 {
-    /// <summary>Provides room scratch memory, tiles, palette state, and effects used by the encounter.</summary>
+    /// <summary>Provides room services, pictures, colour state, and effects used by the encounter.</summary>
     private readonly EnemyRoomBinding _room;
-    /// <summary>Mother Brain's rainbow beam, its palette, and her death.</summary>
-    private readonly MotherBrainRainbowAndDeath _rainbowAndDeath;
-    /// <summary>The session's installed boss artwork.</summary>
-    private readonly BossArtworkBinding _bossArtwork;
+
 
 
     /// <summary>Builds the component from the collaborators it uses.</summary>
-    internal MotherBrainAttacks(EnemyRoomBinding room, MotherBrainRainbowAndDeath rainbowAndDeath, BossArtworkBinding bossArtwork)
+    internal MotherBrainAttacks(EnemyRoomBinding room)
     {
-        _bossArtwork = bossArtwork;
         _room = room;
-        _rainbowAndDeath = rainbowAndDeath;
     }
 
-    /// <summary>Ports the four-entry body dispatcher at <c>$A9:B87D-B8EA</c>.</summary>
+    /// <summary>Runs the body's current phase, one of four.</summary>
     internal static void RunMotherBrainHandBeamAttack(MotherBrainEnemyState state)
     {
         switch (state.HandBeamPhase)
         {
             case MotherBrainHandBeamPhase.BackUp:
-                if (!TryWalkMotherBrainBackwardsForHandBeam(state))
+                // She backs up slowly toward the back of the room; the walk's back limit can report her there first.
+                if (!MotherBrainWalks.Backwards(state, MotherBrainFightDefinitions.BackOfRoomX, MotherBrainWalkSpeed.Slow))
                     return;
-                state.LowerNeckMovementIndex = MotherBrainNeckMovement.Raise;
-                state.UpperNeckMovementIndex = MotherBrainNeckMovement.Lower;
+                state.LowerNeckMovement = MotherBrainNeckMovement.Raise;
+                state.UpperNeckMovement = MotherBrainNeckMovement.Lower;
                 state.HandBeamPhase = MotherBrainHandBeamPhase.WaitForBombs;
                 return;
 
             case MotherBrainHandBeamPhase.WaitForBombs:
-                // Bombs occupy the same eighteen-slot projectile pool. Native waits for
+                // Bombs share the room's places for enemy projectiles. Waits for
                 // every active shell before starting the visually dense recursive beam.
                 if (state.BombCounter != 0)
                     return;
-                MotherBrainEncounterAccess.SetMotherBrainBodyProgram(state, MotherBrainBodyProgram.HandBeam);
+                MotherBrainEncounterAccess.SetMotherBrainBodyAnimation(state, MotherBrainBodySegment.HandBeam);
                 state.HandBeamPhase = MotherBrainHandBeamPhase.Firing;
                 return;
 
             case MotherBrainHandBeamPhase.Firing:
-                // `$A9:B8C8` is intentionally just RTS. Body bytecode at $9A42 owns the
-                // charge effects, projectile emission, 240-frame hold, and phase advance.
+                // The charge-beam phase is intentionally empty. The body animation owns the
+                // charge effects, projectile emission, the beam's hold, and phase advance.
                 return;
 
             case MotherBrainHandBeamPhase.Finish:
-                MotherBrainEncounterAccess.SetMotherBrainBrainProgram(state, MotherBrainHeadProgram.NeutralPhase2);
-                state.LowerNeckMovementIndex = MotherBrainNeckMovement.BobDown;
-                state.UpperNeckMovementIndex = MotherBrainNeckMovement.BobUp;
+                MotherBrainEncounterAccess.SetMotherBrainBrainAnimation(state, MotherBrainHeadSegment.NeutralPhase2);
+                state.LowerNeckMovement = MotherBrainNeckMovement.BobDown;
+                state.UpperNeckMovement = MotherBrainNeckMovement.BobUp;
                 state.HandBeamPhase = MotherBrainHandBeamPhase.BackUp;
-                state.Function = MotherBrainBodyFunction.SecondPhaseThinking;
+                state.Phase2FightPhase = MotherBrainPhase2FightPhase.Thinking;
                 return;
 
             default:
                 throw new InvalidDataException(
-                    $"Mother Brain hand-beam phase {(ushort)state.HandBeamPhase} is " +
-                    "outside the four-entry cartridge dispatcher.");
+                    $"Mother Brain hand-beam phase {state.HandBeamPhase} is " +
+                    "outside the four hand-beam phases.");
         }
     }
 
-    /// <summary>
-    /// Literal <c>MakeMotherBrainWalkBackwards($28, $08)</c>. Offset eight selects the slow
-    /// authored gait; the helper's hard floor at X=$30 can report arrival before target $28.
-    /// </summary>
-    private static bool TryWalkMotherBrainBackwardsForHandBeam(
-        MotherBrainEnemyState state)
-    {
-        ushort targetMinusBody = unchecked((ushort)(40 - state.Body.Position.X.Whole));
-        if (unchecked((short)targetMinusBody) >= 0)
-            return true;
-        if (state.Pose != MotherBrainBodyPose.Standing)
-            return false;
-        if (unchecked((short)(state.Body.Position.X.Whole - 48)) < 0)
-            return true;
-
-        MotherBrainEncounterAccess.SetMotherBrainBodyProgram(state, MotherBrainBodyProgram.WalkBackwardSlow);
-        return false;
-    }
-
     /// <summary>Advances the between-attacks delay and chooses when another attack may start.</summary>
-    internal void RunMotherBrainSecondPhaseThinking(
-        MotherBrainEnemyState state,
-        SamusState? samus,
-        SamusBombProjectileSystem? sharedProjectiles = null)
+    internal void RunMotherBrainSecondPhaseThinking(MotherBrainEnemyState state)
     {
         if (state.Head.Health == 0)
         {
-            StartLiveMotherBrainRainbowBeam(
-                state,
-                RequireMotherBrainCombatSamus(samus),
-                sharedProjectiles);
+            StartLiveMotherBrainRainbowBeam(state);
             return;
         }
         if (state.Pose != MotherBrainBodyPose.Standing)
             return;
 
         int random = _room.Random.Read();
-        if (state.Head.Health >= 4500)
+        if (state.Head.Health >= MotherBrainFightDefinitions.FullStrengthHealth)
         {
-            if (random < 4096)
+            if (MotherBrainRandomDefinitions.AttacksAtFullStrength.IsTakenBy(random))
             {
-                // `$B605` installs the attack dispatcher and returns. It does not execute
-                // phase zero until the body's next enemy-AI call.
-                state.Function = MotherBrainBodyFunction.SecondPhaseTryAttack;
+                // Choosing an attack only sets it up; the attack's first step runs on her next update.
+                state.Phase2FightPhase = MotherBrainPhase2FightPhase.TryAttack;
                 return;
             }
             HandleMotherBrainWalking(state);
             return;
         }
 
-        if (random < 8192)
+        if (MotherBrainRandomDefinitions.WalksWhenWounded.IsTakenBy(random))
         {
             HandleMotherBrainWalking(state);
             return;
         }
-        if (random >= 40960)
+        if (MotherBrainRandomDefinitions.AttacksWhenWounded.IsTakenBy(random))
         {
-            state.Function = MotherBrainBodyFunction.SecondPhaseTryAttack;
+            state.Phase2FightPhase = MotherBrainPhase2FightPhase.TryAttack;
             return;
         }
-        // `$B644` installs the ordinary red hand-beam dispatcher. It does not execute phase
-        // zero until the next body AI call; `$B8F1` belongs to the separate rainbow beam
-        // entered only when health reaches zero.
-        state.Function = MotherBrainBodyFunction.SecondPhaseHandBeam;
+        // Choosing the hand beam only sets it up; its first step runs on her next update. The rainbow beam is a
+        // separate attack she starts only when her health reaches zero.
+        state.Phase2FightPhase = MotherBrainPhase2FightPhase.HandBeam;
     }
 
     /// <summary>
-    /// Ports the three-entry body dispatcher at <c>$A9:B64B-B780</c>. The selected head
-    /// list is ordinary enemy bytecode, so attacks remain synchronized with native map
-    /// durations instead of being represented by host timers.
+    /// Runs the body's choice among its three attacks. The selected head
+    /// animation is an ordinary enemy animation, so attacks remain synchronized with its frame
+    /// durations instead of running on separate timers.
     /// </summary>
     internal void RunMotherBrainSecondPhaseTryAttack(
         MotherBrainEnemyState state,
-        SamusState? samus)
+        SamusState samus)
     {
         switch (state.AttackPhase)
         {
             case MotherBrainAttackPhase.ChooseAttack:
-                ChooseMotherBrainSecondPhaseAttack(state, RequireMotherBrainCombatSamus(samus));
+                ChooseMotherBrainSecondPhaseAttack(state, samus);
                 return;
 
             case MotherBrainAttackPhase.Cooldown:
-                // `$B764` decrements before testing. The phase-zero initializer always
-                // writes $40, but unchecked arithmetic retains the native zero-underflow
-                // behavior if a debugger edits this word while stopped here.
-                state.AttackCooldown = state.AttackCooldown.Decrement().Remaining;
-                if (state.AttackCooldown.IsZero)
+                if (state.AttackCooldown.StepRunsOut())
                     state.AttackPhase = MotherBrainAttackPhase.EndAttack;
                 return;
 
             case MotherBrainAttackPhase.EndAttack:
                 state.AttackPhase = MotherBrainAttackPhase.ChooseAttack;
-                state.Function = MotherBrainBodyFunction.SecondPhaseThinking;
+                state.Phase2FightPhase = MotherBrainPhase2FightPhase.Thinking;
                 return;
 
             default:
                 throw new InvalidDataException(
-                    $"Mother Brain attack phase {(ushort)state.AttackPhase} is outside the " +
-                    "three-entry cartridge dispatcher.");
+                    $"Mother Brain attack phase {state.AttackPhase} is outside the " +
+                    "three attack phases.");
         }
     }
 
-    /// <summary>Ports <c>$A9:B65A-B72B</c>, including its unusual stack-return strategy.</summary>
+    /// <summary>Chooses Mother Brain's second-phase attack, whose airborne branches end the whole choice at once.</summary>
     private void ChooseMotherBrainSecondPhaseAttack(
         MotherBrainEnemyState state,
         SamusState samus)
     {
-        state.AttackCooldown = NativeCountdown.Start(64);
+        state.AttackCooldown.LastFor(MotherBrainWaitDefinitions.AttackCooldownUpdates);
         state.AttackPhase = MotherBrainAttackPhase.Cooldown;
 
-        byte randomLow = unchecked((byte)_room.Random.Read());
+        int random = _room.Random.Read();
         SamusMovementType movementType = SamusPoseMetadata.ReadMovementType(samus);
-        if ((byte)movementType >= 28)
-        {
-            throw new InvalidDataException(
-                $"Mother Brain attack strategy cannot index Samus movement type ${(byte)movementType:X2}.");
-        }
 
         if (IsMotherBrainAirAttackMovement(movementType))
         {
-            // The native helper removes its caller's return address: every airborne route
+            // An airborne Samus ends the choice here: every airborne route
             // commits immediately and skips the proximity/fallback thresholds entirely.
-            if (randomLow >= 128)
+            if (MotherBrainRandomDefinitions.AttackPresses.IsTakenBy(random))
             {
-                MotherBrainEncounterAccess.SetMotherBrainBrainProgram(state, MotherBrainHeadProgram.FourOnionRingsPhase2);
+                MotherBrainEncounterAccess.SetMotherBrainBrainAnimation(state, MotherBrainHeadSegment.FourOnionRingsPhase2);
                 return;
             }
 
-            // `$B702` discards the strategy helper's return address, then installs and
-            // jumps to `$B80E`. Calling the first body state here reproduces that same-frame
-            // tail call rather than introducing an otherwise visible idle frame.
-            state.Function = MotherBrainBodyFunction.SecondPhaseLaserPositionHeadQuickly;
+            // A laser choice ends the attack choice, and the quick laser aim starts on the same update.
+            state.Phase2FightPhase = MotherBrainPhase2FightPhase.LaserPositionHeadQuickly;
             PositionMotherBrainHeadQuicklyForLaser(state, samus);
             return;
         }
 
-        // Grounded movement types attempt a bomb on the upper half of the current random
-        // byte. An already-live bomb falls back to the normal threshold table.
-        if (randomLow >= 128 && state.BombCounter < 1)
+        // Grounded movement types attempt a bomb on the pressing half of the attack roll. An already-live bomb falls back
+        // to the attack Samus's distance chooses.
+        if (MotherBrainRandomDefinitions.AttackPresses.IsTakenBy(random) && state.BombCounter < 1)
         {
-            state.Function = MotherBrainBodyFunction.SecondPhaseBombDecideWalking;
+            state.Phase2FightPhase = MotherBrainPhase2FightPhase.BombDecideWalking;
             DecideMotherBrainBombWalking(state);
             return;
         }
 
-        ushort verticalDistance = EnemyMath.WrappedMagnitude(unchecked((ushort)(
-            state.Head.Position.Y.Whole + 4 - samus.Position.Y.Whole)));
-        ReadOnlySpan<byte> thresholds = verticalDistance < 32
-            ? [16, 32, 208]
-            : [64, 128, 192];
-        int choice = randomLow < thresholds[0]
-            ? 0
-            : randomLow < thresholds[1]
-                ? 1
-                : randomLow < thresholds[2]
-                    ? 2
-                    : 3;
-
-        switch (choice)
+        int verticalDistance = Math.Abs(state.Head.Position.Y.Whole + MotherBrainFightDefinitions.AttackMeasureBelowHead - samus.Position.Y.Whole);
+        WeightedRandomChoice<MotherBrainSecondPhaseAttack> attacks = verticalDistance < MotherBrainFightDefinitions.NearAttackHeight
+            ? MotherBrainRandomDefinitions.NearAttack
+            : MotherBrainRandomDefinitions.FarAttack;
+        MotherBrainSecondPhaseAttack attack = attacks.Choose(random);
+        switch (attack)
         {
-            case 0:
-                MotherBrainEncounterAccess.SetMotherBrainBrainProgram(state, MotherBrainHeadProgram.NeutralPhase2);
+            case MotherBrainSecondPhaseAttack.Neutral:
+                MotherBrainEncounterAccess.SetMotherBrainBrainAnimation(state, MotherBrainHeadSegment.NeutralPhase2);
                 return;
-            case 1:
-                MotherBrainEncounterAccess.SetMotherBrainBrainProgram(state, MotherBrainHeadProgram.FourOnionRingsPhase2);
+            case MotherBrainSecondPhaseAttack.FourOnionRings:
+                MotherBrainEncounterAccess.SetMotherBrainBrainAnimation(state, MotherBrainHeadSegment.FourOnionRingsPhase2);
                 return;
-            case 2:
-                state.Function = MotherBrainBodyFunction.SecondPhaseLaserPositionHeadQuickly;
+            case MotherBrainSecondPhaseAttack.Laser:
+                state.Phase2FightPhase = MotherBrainPhase2FightPhase.LaserPositionHeadQuickly;
                 PositionMotherBrainHeadQuicklyForLaser(state, samus);
                 return;
-            case 3 when state.BombCounter >= 1:
-                // `$B6B9` returns without changing the current head list when one bomb is
-                // already alive. The body still spends the full cooldown in phase one.
+            case MotherBrainSecondPhaseAttack.Bomb when state.BombCounter >= 1:
+                // A bomb attack with a bomb already alive does nothing, leaving the head's animation as it is. The body
+                // still waits out MotherBrainAttackPhase.Cooldown in phase one.
                 return;
-            default:
-                state.Function = MotherBrainBodyFunction.SecondPhaseBombDecideWalking;
+            case MotherBrainSecondPhaseAttack.Bomb:
+                state.Phase2FightPhase = MotherBrainPhase2FightPhase.BombDecideWalking;
                 DecideMotherBrainBombWalking(state);
                 return;
+            default:
+                throw new InvalidOperationException($"Mother Brain's attack roll chose the undefined attack {attack}.");
         }
     }
 
     /// <summary>Identifies Samus movement types considered airborne by the attack chooser.</summary>
     private static bool IsMotherBrainAirAttackMovement(SamusMovementType movementType) =>
-        movementType is
-            SamusMovementType.NormalJumping or
-            SamusMovementType.SpinJumping or
-            SamusMovementType.Falling or
-            SamusMovementType.MorphBallFalling or
-            SamusMovementType.UnusedGlitchBallAlternate or
-            SamusMovementType.Unused0B or
-            SamusMovementType.Unused0C or
-            SamusMovementType.Unused0D or
-            SamusMovementType.SpringBallInAir or
-            SamusMovementType.SpringBallFalling or
-            SamusMovementType.WallJumping;
+        MotherBrainAttackDefinitions.AirborneMovements.Contains(movementType);
 
-    /// <summary>Ports <c>$A9:B781-B7AB</c>, including its immediate posture decision.</summary>
+    /// <summary>Decides bomb walking, including its immediate posture decision.</summary>
     internal void DecideMotherBrainBombWalking(MotherBrainEnemyState state)
     {
         int random = _room.Random.Read();
-        if (random < 65408)
+        if (!MotherBrainRandomDefinitions.BombWalkStaysPut.IsTakenBy(random))
         {
-            ushort targetX = random >= 24576 ? (ushort)64 : (ushort)96;
-            ushort targetMinusBody = unchecked((ushort)(targetX - state.Body.Position.X.Whole));
-            if (unchecked((short)targetMinusBody) < 0)
+            int targetX = MotherBrainRandomDefinitions.BombWalkShortRetreat.IsTakenBy(random) ? MotherBrainFightDefinitions.BombWalkShortRetreatX : MotherBrainFightDefinitions.BombWalkLongRetreatX;
+            int targetMinusBody = targetX - state.Body.Position.X.Whole;
+            if (targetMinusBody < 0)
             {
                 state.BodyTargetXPosition = targetX;
-                if (!TryWalkMotherBrainBackwards(state, targetX))
+                if (!MotherBrainWalks.Backwards(state, targetX, MotherBrainWalkSpeed.Medium))
                 {
-                    state.Function = MotherBrainBodyFunction.SecondPhaseBombWalkingBackwards;
+                    state.Phase2FightPhase = MotherBrainPhase2FightPhase.BombWalkingBackwards;
                     return;
                 }
             }
@@ -288,50 +227,48 @@ internal sealed class MotherBrainAttacks
         DecideWhetherMotherBrainCrouchesForBomb(state);
     }
 
-    /// <summary>Ports stored body state <c>$A9:B7AC</c>.</summary>
+    /// <summary>Continues the bomb walk.</summary>
     internal void ContinueMotherBrainBombWalk(MotherBrainEnemyState state)
     {
-        if (TryWalkMotherBrainBackwards(state, state.BodyTargetXPosition))
+        if (MotherBrainWalks.Backwards(state, state.BodyTargetXPosition, MotherBrainWalkSpeed.Medium))
             DecideWhetherMotherBrainCrouchesForBomb(state);
     }
 
     /// <summary>
-    /// Ports the fallthrough at <c>$A9:B7B7</c>. This routine advances the global RNG—unlike
-    /// attack selection—and fires immediately on the lower half; the upper half enters the
-    /// ordinary slow-crouch body list before firing.
+    /// Decides whether Mother Brain crouches before her bomb. Unlike the attack's choice, this advances the room's random
+    /// numbers: a number in the lower half fires at once, one in the upper half crouches slowly first.
     /// </summary>
     private void DecideWhetherMotherBrainCrouchesForBomb(MotherBrainEnemyState state)
     {
-        if (_room.Random.Generate() < 32768)
+        if (BossRandomRolls.InLowerHalf(_room.Random.Generate()))
         {
             FireMotherBrainBomb(state);
             return;
         }
 
-        state.Function = MotherBrainBodyFunction.SecondPhaseBombCrouch;
+        state.Phase2FightPhase = MotherBrainPhase2FightPhase.BombCrouch;
         CrouchMotherBrainForBomb(state);
     }
 
-    /// <summary>Ports stored body state <c>$A9:B7C6</c>.</summary>
+    /// <summary>Crouches for the bomb.</summary>
     internal static void CrouchMotherBrainForBomb(MotherBrainEnemyState state)
     {
         if (TryMakeMotherBrainCrouch(state))
             FireMotherBrainBomb(state);
     }
 
-    /// <summary>Ports the unstored firing tail at <c>$A9:B7CB</c>.</summary>
+    /// <summary>Fires the bomb from her mouth and starts the wait after it.</summary>
     private static void FireMotherBrainBomb(MotherBrainEnemyState state)
     {
-        MotherBrainEncounterAccess.SetMotherBrainBrainProgram(state, MotherBrainHeadProgram.BombPhase2);
-        state.Function = MotherBrainBodyFunction.SecondPhaseBombFired;
-        state.FunctionTimer = NativeCountdown.Start(44);
+        MotherBrainEncounterAccess.SetMotherBrainBrainAnimation(state, MotherBrainHeadSegment.BombPhase2);
+        state.Phase2FightPhase = MotherBrainPhase2FightPhase.BombFired;
+        state.PhaseTimer.LastFor(MotherBrainFightDefinitions.AfterBombUpdates);
     }
 
-    /// <summary>Ports stored body state <c>$A9:B7E8</c> and its stand-up fallthrough.</summary>
+    /// <summary>Waits after the bomb, then stands her up in the update the wait ends.</summary>
     internal static void WaitAfterMotherBrainBomb(MotherBrainEnemyState state)
     {
-        state.FunctionTimer = state.FunctionTimer.Decrement().Remaining;
-        if (!state.FunctionTimer.IsNegative)
+        if (state.PhaseTimer.StepKeepsRunning())
             return;
 
         if (TryMakeMotherBrainStand(state))
@@ -340,15 +277,14 @@ internal sealed class MotherBrainAttacks
             return;
         }
 
-        state.Function = MotherBrainBodyFunction.SecondPhaseBombStandUp;
+        state.Phase2FightPhase = MotherBrainPhase2FightPhase.BombStandUp;
 
-        // `$B7F2` falls directly into `$B7F8`, so a crouched body calls the helper twice on
-        // this frame. Reinstalling the same list/timer is observable to a debugger and must
-        // not be collapsed into a host-only transition delay.
+        // The stand-up runs on the wait's last update, so a crouched body starts standing twice on this update; both
+        // starts restart the same animation and timer.
         StandMotherBrainAfterBomb(state);
     }
 
-    /// <summary>Ports stored body state <c>$A9:B7F8</c>.</summary>
+    /// <summary>Stands after the bomb.</summary>
     internal static void StandMotherBrainAfterBomb(MotherBrainEnemyState state)
     {
         if (TryMakeMotherBrainStand(state))
@@ -357,38 +293,21 @@ internal sealed class MotherBrainAttacks
 
     /// <summary>Returns the body and head to their neutral thinking phase after a bomb.</summary>
     private static void FinishMotherBrainBombAttack(MotherBrainEnemyState state) =>
-        state.Function = MotherBrainBodyFunction.SecondPhaseThinking;
+        state.Phase2FightPhase = MotherBrainPhase2FightPhase.Thinking;
 
-    /// <summary>Literal target/pose/list behavior of <c>$A9:C647</c> at delay-table offset six.</summary>
-    private static bool TryWalkMotherBrainBackwards(
-        MotherBrainEnemyState state,
-        int targetX)
-    {
-        ushort targetMinusBody = unchecked((ushort)(targetX - state.Body.Position.X.Whole));
-        if (unchecked((short)targetMinusBody) >= 0)
-            return true;
-        if (state.Pose != MotherBrainBodyPose.Standing)
-            return false;
-        if (unchecked((short)(state.Body.Position.X.Whole - 48)) < 0)
-            return true;
-
-        MotherBrainEncounterAccess.SetMotherBrainBodyProgram(state, MotherBrainBodyProgram.WalkBackwardMedium);
-        return false;
-    }
-
-    /// <summary>Literal pose/list behavior of <c>$A9:C68E</c>.</summary>
+    /// <summary>Whether Mother Brain is crouched; a standing Mother Brain starts crouching slowly.</summary>
     private static bool TryMakeMotherBrainCrouch(MotherBrainEnemyState state)
     {
         if (state.Pose == MotherBrainBodyPose.Crouched)
             return true;
         if (state.Pose == MotherBrainBodyPose.Standing)
-            // The static crouched list is only appropriate during ascent initialization.
+            // The static crouched animation is only appropriate during ascent initialization.
             // Combat must first lower the body so the subsequent stand reverses that move.
-            MotherBrainEncounterAccess.SetMotherBrainBodyProgram(state, MotherBrainBodyProgram.CrouchSlow);
+            MotherBrainEncounterAccess.SetMotherBrainBodyAnimation(state, MotherBrainBodySegment.CrouchSlow);
         return false;
     }
 
-    /// <summary>Literal pose/list behavior of <c>$A9:C670</c>.</summary>
+    /// <summary>Whether Mother Brain is standing; a crouched or leaning Mother Brain starts standing up.</summary>
     private static bool TryMakeMotherBrainStand(MotherBrainEnemyState state)
     {
         switch (state.Pose)
@@ -396,10 +315,10 @@ internal sealed class MotherBrainAttacks
             case MotherBrainBodyPose.Standing:
                 return true;
             case MotherBrainBodyPose.Crouched:
-                MotherBrainEncounterAccess.SetMotherBrainBodyProgram(state, MotherBrainBodyProgram.StandAfterCrouchFast);
+                MotherBrainEncounterAccess.SetMotherBrainBodyAnimation(state, MotherBrainBodySegment.StandAfterCrouchFast);
                 return false;
             case MotherBrainBodyPose.LeaningDown:
-                MotherBrainEncounterAccess.SetMotherBrainBodyProgram(state, MotherBrainBodyProgram.StandAfterLeaning);
+                MotherBrainEncounterAccess.SetMotherBrainBodyAnimation(state, MotherBrainBodySegment.StandAfterLeaning);
                 return false;
             case MotherBrainBodyPose.Walking:
             case MotherBrainBodyPose.CrouchingTransition:
@@ -410,139 +329,105 @@ internal sealed class MotherBrainAttacks
         }
     }
 
-    /// <summary>Requires a live Samus state for combat-only phase logic.</summary>
-    internal static SamusState RequireMotherBrainCombatSamus(SamusState? samus) =>
-        samus ?? throw new InvalidOperationException(
-            "Mother Brain phase-two attack selection requires the active Samus actor.");
-
     /// <summary>
-    /// Ports body state <c>$A9:B80E</c>. Both neck joints initially turn by two angle units
-    /// per frame toward one of two authored target indices chosen from the head/Samus Y
-    /// ordering; the head instruction list itself is deliberately left untouched here.
+    /// Positions the head quickly for the laser. Both neck joints initially turn at the quick neck turn
+    /// (<see cref="MotherBrainNeckTurnDefinitions.Quick"/>) toward one of two authored target angles chosen from the head/Samus Y
+    /// ordering; the head animation itself is deliberately left untouched here.
     /// </summary>
     internal static void PositionMotherBrainHeadQuicklyForLaser(
         MotherBrainEnemyState state,
         SamusState samus)
     {
-        RoomEnemySlot head = state.Head;
+        RoomEnemyPlace head = state.Head;
 
-        // CMP/BPL tests the sign bit of the wrapped 16-bit subtraction. Normal arena
-        // coordinates cannot overflow signed range, but expressing the native flag test
-        // explicitly keeps debugger-edited/wrapped coordinates cartridge-faithful too.
-        ushort headMinusSamus = unchecked((ushort)(head.Position.Y.Whole - samus.Position.Y.Whole));
-        MotherBrainNeckMovement targetIndex = unchecked((short)headMinusSamus) >= 0
+        MotherBrainNeckMovement targetMovement = head.Position.Y.Whole >= samus.Position.Y.Whole
             ? MotherBrainNeckMovement.Raise
             : MotherBrainNeckMovement.Lower;
-        state.LowerNeckMovementIndex = targetIndex;
-        state.UpperNeckMovementIndex = targetIndex;
-        state.NeckAngleDelta = 512;
-        state.Function = MotherBrainBodyFunction.SecondPhaseLaserPositionHeadSlowlyAndFire;
-        state.FunctionTimer = NativeCountdown.Start(4);
+        state.LowerNeckMovement = targetMovement;
+        state.UpperNeckMovement = targetMovement;
+        state.NeckTurnPerUpdate = MotherBrainNeckTurnDefinitions.Quick;
+        state.Phase2FightPhase = MotherBrainPhase2FightPhase.LaserPositionHeadSlowlyAndFire;
+        state.PhaseTimer.LastFor(MotherBrainWaitDefinitions.LaserQuickAimUpdates);
     }
 
     /// <summary>
-    /// Ports <c>$A9:B839</c>. Its unsigned timer expires only after decrementing through
-    /// zero to <c>$FFFF</c>, at which point neck rotation slows and ordinary head bytecode
+    /// Positions the head slowly and fires the laser. As its timer runs out, neck rotation slows and the ordinary head animation
     /// owns the muzzle animation and projectile spawn.
     /// </summary>
     internal static void PositionMotherBrainHeadSlowlyAndFireLaser(
         MotherBrainEnemyState state)
     {
-        if (!MotherBrainEncounterAccess.DecrementMotherBrainTimerPastZero(state))
+        if (!state.PhaseTimer.StepRunsOut())
             return;
 
-        state.NeckAngleDelta = state.NeckAngleDelta >= 0 ? 256 : -256;
-        MotherBrainEncounterAccess.SetMotherBrainBrainProgram(state, MotherBrainHeadProgram.Laser);
-        state.Function = MotherBrainBodyFunction.SecondPhaseLaserFinishAttack;
-        state.FunctionTimer = NativeCountdown.Start(16);
+        state.NeckTurnPerUpdate = MotherBrainNeckTurnDefinitions.Steady;
+        MotherBrainEncounterAccess.SetMotherBrainBrainAnimation(state, MotherBrainHeadSegment.Laser);
+        state.Phase2FightPhase = MotherBrainPhase2FightPhase.LaserFinishAttack;
+        state.PhaseTimer.LastFor(MotherBrainWaitDefinitions.LaserRecoveryUpdates);
     }
 
     /// <summary>
-    /// Ports <c>$A9:B863</c>, including its same-frame jump back into thinking. The attack
-    /// phase/cooldown words intentionally remain as selected: the laser body state replaces
-    /// `$B64B`, so the native chain does not pass through that dispatcher's end phase.
+    /// Finishes the laser attack: thinking runs on the laser's last update, and the attack steps are left as chosen.
     /// </summary>
-    internal void FinishMotherBrainLaserAttack(
-        MotherBrainEnemyState state,
-        SamusState? samus)
+    internal void FinishMotherBrainLaserAttack(MotherBrainEnemyState state)
     {
-        if (!MotherBrainEncounterAccess.DecrementMotherBrainTimerPastZero(state))
+        if (!state.PhaseTimer.StepRunsOut())
             return;
 
-        state.LowerNeckMovementIndex = MotherBrainNeckMovement.BobUp;
-        state.UpperNeckMovementIndex = MotherBrainNeckMovement.BobUp;
-        state.Function = MotherBrainBodyFunction.SecondPhaseThinking;
-        RunMotherBrainSecondPhaseThinking(state, samus);
+        state.LowerNeckMovement = MotherBrainNeckMovement.BobUp;
+        state.UpperNeckMovement = MotherBrainNeckMovement.BobUp;
+        state.Phase2FightPhase = MotherBrainPhase2FightPhase.Thinking;
+        RunMotherBrainSecondPhaseThinking(state);
     }
 
     /// <summary>Advances the chosen walk direction, animation, and footstep cadence.</summary>
     private void HandleMotherBrainWalking(MotherBrainEnemyState state)
     {
-        // `$A9:C6B8` alters only the walk accumulator and installs a ROM-authored body list;
-        // actual displacement remains bytecode-owned, which also keeps BG2 scroll aligned.
+        // The backward walk alters only the walk credit and starts an authored body animation;
+        // the body animation moves her, and her body's pictures follow her.
         if (state.Pose != MotherBrainBodyPose.Standing)
             return;
         if (state.WalkCounter.IsEmpty)
         {
-            state.WalkCounter = MotherBrainWalkCredit.Of(1);
-            if (state.Body.Position.X.Whole >= 48)
+            state.WalkCounter = MotherBrainWalkCredit.Of(MotherBrainFightDefinitions.SecondPhaseStartingCredit);
+            if (state.Body.Position.X.Whole >= MotherBrainFightDefinitions.BackLimitX)
             {
-                MotherBrainEncounterAccess.SetMotherBrainBodyProgram(state, MotherBrainBodyProgram.WalkBackwardFast);
+                MotherBrainEncounterAccess.SetMotherBrainBodyAnimation(state, MotherBrainBodySegment.WalkBackwardFast);
                 return;
             }
         }
         else
         {
-            state.WalkCounter = state.WalkCounter.AddCredit(6);
+            state.WalkCounter = state.WalkCounter.AddCredit(MotherBrainFightDefinitions.SecondPhaseCreditPerTurn);
             if (!state.WalkCounter.BelowStep)
             {
                 StartMotherBrainForwardWalk(state);
                 return;
             }
-            if (state.Body.Position.X.Whole >= 48)
+            if (state.Body.Position.X.Whole >= MotherBrainFightDefinitions.BackLimitX)
                 return;
         }
 
-        // The cartridge samples the current RNG word; it does not advance the generator.
-        if ((_room.Random.Read() & MotherBrainForwardWalkDefinitions.ForwardWalkRandomMask) >=
-            MotherBrainForwardWalkDefinitions.ForwardWalkRandomThreshold)
+        // The choice reads the current random number; it does not draw a new one.
+        if (MotherBrainForwardWalkDefinitions.ForwardWalk.IsTakenBy(_room.Random.Read()))
             StartMotherBrainForwardWalk(state);
     }
 
     /// <summary>Starts the body animation and state for a forward step.</summary>
     private static void StartMotherBrainForwardWalk(MotherBrainEnemyState state)
     {
-        state.WalkCounter = MotherBrainWalkCredit.Of(128);
-        if (state.Body.Position.X.Whole < 128)
-            MotherBrainEncounterAccess.SetMotherBrainBodyProgram(state, MotherBrainBodyProgram.WalkForwardMedium);
+        state.WalkCounter = MotherBrainWalkCredit.Of(MotherBrainFightDefinitions.AfterStepCredit);
+        if (state.Body.Position.X.Whole < MotherBrainFightDefinitions.FrontLimitX)
+            MotherBrainEncounterAccess.SetMotherBrainBodyAnimation(state, MotherBrainBodySegment.WalkForwardMedium);
     }
 
     /// <summary>
-    /// Executes `$A9:B605-$B610`'s zero-health tail call into `$B8EB`. Setup happens on the
-    /// same body-AI call, but the freshly installed `$B91A` timer is not decremented until
-    /// Mother Brain's next enemy turn.
+    /// Goes straight on from the attack setup, at zero health, into the rainbow beam's setup in the same update; the
+    /// beam's timer first counts down on her next update.
     /// </summary>
-    internal void StartLiveMotherBrainRainbowBeam(
-        MotherBrainEnemyState state,
-        SamusState samus,
-        SamusBombProjectileSystem? sharedProjectiles)
+    private static void StartLiveMotherBrainRainbowBeam(MotherBrainEnemyState state)
     {
-        var sequence = new MotherBrainRainbowBeamAttackSequence(_bossArtwork.MotherBrainCorpse, _room.Staging);
-        MotherBrainRainbowAndDeath.SynchronizeLiveMotherBrainRainbowActor(state, sequence);
-        // Word $0FF2 keeps the fake-death ascent dust's last value; the death explosions
-        // start from it. Word $0FF0 then holds a bank-$A9 sub-function pointer, always
-        // negative, so its first DEC takes the same immediate branch as the sequence's zero.
-        sequence.InheritDeathAndEscapeExplosionIndex(state.BodySubFunctionTimer.RawValue);
-        sequence.StartAttackCycle();
-        state.RainbowBeamSequence = sequence;
-        state.RainbowPaletteCursor = 0;
-        state.RainbowAppliedHeadProgram = null;
-        state.RainbowAppliedSmallPurpleBreathWrites = 0;
-        _rainbowAndDeath.ApplyLiveMotherBrainRainbowState(
-            state,
-            sequence,
-            step: null,
-            samus,
-            sharedProjectiles);
+        state.BeginLateFight().StartAttackCycle();
+        state.NextRainbowImage = MotherBrainRainbowImage.CycleStart;
     }
 }

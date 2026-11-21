@@ -1,7 +1,8 @@
+using SuperMetroid.Core.Samus.Colours;
 using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.Core.Samus.Drawing;
-using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Cartridge;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
@@ -11,7 +12,9 @@ using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.TestSupport.RepositoryInstallation;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.AssetExtraction.Video;
 namespace SuperMetroid.Verification.Enemies.Alcoon;
+
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
 using SuperMetroid.Core.World.RoomStates;
@@ -31,29 +34,27 @@ internal static class AlcoonInstructionProgramDefinitionsVerification
 
     /// <summary>Runs a real Alcoon room until reachable frames and both fire directions execute without source reads.</summary>
     internal static void VerifyAlcoonInstructionProgramDefinitions(
-        SuperMetroidAddressSpace rom, InstalledEnemyArtwork? installedArt = null)
+        CartridgeImportAddressSpace rom, ImportEnemyArtwork? installedArt = null)
     {
-        CartridgeRoomHeader room = SuperMetroid.TestSupport.RoomHeaderImport.CartridgeRoomHeaderImporter.Load(rom, AlcoonInstructionAuditRoom);
+        SelectedRoom room = SuperMetroid.TestSupport.RoomHeaderImport.CartridgeRoomHeaderImporter.Load(rom, AlcoonInstructionAuditRoom);
         var installation = RepositoryInstallation.Installation;
-        CartridgeRoomAssets assets = LoadFixtureRoomAssets(room,
-            installation.LoadRoomCharacters(), installation.LoadRoomPalettes(),
-            installation.LoadRoomMetatiles(), installation.LoadRoomVisualLayouts());
+        LoadedRoomAssets assets = LoadFixtureRoomAssets(room, installation.LoadRoomVisualLayouts());
         var vram = new SnesVram();
-        var cgram = new SnesCgram();
-        assets.LoadGraphics(BgArtworkFixtures.For(vram), cgram);
-        var random = new Bank80SystemState();
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new StandaloneRoomEnemyServices(random.NextRandom) { ReadRandom = () => random.RandomNumber, SeedRandom = random.SetRandomNumber }) { TileArtwork = (installedArt ?? InstalledFixtures.EnemyArtwork).Enemies, BossArtwork = (installedArt ?? InstalledFixtures.EnemyArtwork).Bosses, AreaArtwork = (installedArt ?? InstalledFixtures.EnemyArtwork).Areas };
-        enemies.Load(new RoomEnemyLoadRequest(room.State.EnemyPopulation, room.State.EnemyGraphicsSet, BgArtworkFixtures.For(vram), cgram) { Level = assets.LevelData });
+        var samusColours = new SamusColours();
+        assets.LoadGraphics(BgArtworkFixtures.For(vram));
+        var random = new SharedGameState(new SharedRandom());
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices((installedArt ?? InstalledFixtures.EnemyArtwork).Enemies), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new StandaloneRoomEnemyServices(random.NextRandom) { ReadRandom = () => random.RandomNumber, SeedRandom = random.SetRandomNumber }, installedBosses: (installedArt ?? InstalledFixtures.EnemyArtwork).Bosses);
+        enemies.Load(RoomEnemyFrameFixtures.StandaloneLoad(room.State.EnemyPopulation, BgArtworkFixtures.For(vram), assets.LevelData, RoomEnemyFrameFixtures.StandaloneSamus()));
 
-        RoomEnemySlot actor = enemies.SlotTable.Slots[0];
+        RoomEnemyPlace actor = enemies.Places.InUpdateOrder[0];
         AlcoonEnemyState state = enemies.AlcoonStates[0] ??
             throw new InvalidDataException("Real Alcoon initializer omitted slot-zero state.");
-        var samus = new SamusState
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
         {
             Health = 999,
             MaxHealth = 999,
             Pose = SamusPoseId.FacingRightNormalPose,
-            Position = FixedPosition<RoomPixels>.FromWhole(new(unchecked((ushort)(actor.Position.X.Whole + 1)), state.LandingPosition.Y)),
+            Position = FixedPosition<RoomPixels>.FromWhole(new(unchecked((ushort)(actor.Position.X.Whole + 1)), state.LandingY)),
         };
         SamusPoseMetadata.RefreshCollisionRadii(samus);
         SamusPresentation.InitializeAnimation(samus);
@@ -67,43 +68,42 @@ internal static class AlcoonInstructionProgramDefinitionsVerification
         {
             int maximumX = Math.Max(0, room.Size.X * 256 - 256);
             ushort cameraX = unchecked((ushort)Math.Clamp(actor.Position.X.Whole - 128, 0, maximumX));
-            enemies.StepFrame(new RoomEnemyFrame { Camera = new(cameraX, 0), TimeIsFrozen = false, Samus = samus, Level = assets.LevelData });
-            foreach (RoomEnemySlot slot in enemies.SlotTable.Slots)
+            enemies.StepStandaloneFrame(enemies.StandaloneFrame(assets.LevelData) with { Camera = new(cameraX, 0), TimeIsFrozen = false, Samus = samus });
+            foreach (RoomEnemyPlace place in enemies.Places.InUpdateOrder)
             {
-                // A cursor that has just passed a pose step is showing that pose.
-                if (slot.EnemyDefinitionPointer == EnemyDefinitionId.Alcoon &&
-                    enemies.AlcoonStates[slot.SlotIndex] is { Program: { Position: > 0 } cursor } &&
-                    AlcoonAnimations.Programs.Steps(cursor.Program)[cursor.Position - 1] is AnimationProgramStep<AlcoonProgram, AlcoonFrame, AlcoonCue>.ShowStep)
-                    reachedPoses.Add(new ReachedPose(cursor.Program, cursor.Position - 1));
+                // A playback that has just passed a frame beat is showing that pose; one resting on a held frame stands past
+                // its phase's last beat, the held frame.
+                if (place.Holds(EnemyDefinitionId.Alcoon) &&
+                    enemies.AlcoonStates[place.Ordinal] is { Playback: { Place.Beat: > 0 } playback } &&
+                    playback.Animation.Phases[playback.Place.Phase] is var phase &&
+                    phase.FirstBeat + Math.Min(playback.Place.Beat, phase.BeatCount) - 1 is var shownBeat &&
+                    AlcoonAnimations.Segments.Beats(phase.Segment)[shownBeat].ShownFrame is not null)
+                    reachedPoses.Add(new ReachedPose(phase.Segment, shownBeat));
             }
 
             samus.Position = samus.Position.WithWhole(new(unchecked((ushort)(actor.Position.X.Whole +
-                (state.Velocity.X.WholePixels < 0 ? -32 : 32))), state.LandingPosition.Y));
-            foreach (RoomEnemyProjectileSlot projectile in enemies.Projectiles.EnemyProjectiles.Where(
+                (state.WalkingDirection == AlcoonWalk.Left ? -32 : 32))), state.LandingY));
+            foreach (EnemyProjectile projectile in enemies.Projectiles.EnemyProjectiles.Where(
                          projectile => projectile.Kind == RoomEnemyProjectileKind.AlcoonFireball))
             {
                 sawLeftFireball |= unchecked((short)projectile.Velocity.X.RawValue) < 0;
                 sawRightFireball |= unchecked((short)projectile.Velocity.X.RawValue) > 0;
             }
-            enemies.StepEnemyProjectiles(assets.LevelData, samus: null, camera: Position16<RoomPixels>.Zero);
+            enemies.StepEnemyProjectiles(assets.LevelData, samus: RoomEnemyFrameFixtures.StandaloneSamus(), camera: Position16<RoomPixels>.Zero);
         }
 
         AssertTrue(sawLeftFireball && sawRightFireball,
             "real Alcoon programs execute fire callbacks in both facings");
-        var poses = Enum.GetValues<AlcoonProgram>()
-            .SelectMany(program => AlcoonAnimations.Programs.Steps(program)
-                .Select((step, index) => new AlcoonInstructionProgramDefinitionsPose(Program:program, Step:index, Shows:step is AnimationProgramStep<AlcoonProgram, AlcoonFrame, AlcoonCue>.ShowStep)))
+        var poses = Enum.GetValues<AlcoonSegment>()
+            .SelectMany(program => AlcoonAnimations.Segments.Beats(program)
+                .Select((beat, index) => new AlcoonInstructionProgramDefinitionsPose(Program:program, Step:index, Shows:beat.ShownFrame is not null)))
             .Where(step => step.Shows)
             .Select(step => new ReachedPose(step.Program, step.Step))
             .ToHashSet();
         string missed = string.Join(", ", poses.Where(pose => !reachedPoses.Contains(pose)).Select(pose => $"{pose.Program}[{pose.Step}]"));
-        AssertEqual(44, poses.Count, "the Alcoon's programs author 44 poses");
-        AssertEqual(42, reachedPoses.Count, $"real Alcoon reaches every reachable pose; missing={missed}");
-        AssertTrue(poses.Except(reachedPoses).All(pose =>
-                pose.Program is AlcoonProgram.FireLeft or AlcoonProgram.FireRight &&
-                AlcoonAnimations.Programs.Steps(pose.Program)[pose.Step - 1] is AnimationProgramStep<AlcoonProgram, AlcoonFrame, AlcoonCue>.CueStep cue &&
-                cue.Cue.Kind == AlcoonCueKind.StartWalking),
-            "native start-walking cues skip the two trailing unreachable poses");
+        // The fire animations end at their start-walking cue (#2061): every authored pose is reachable.
+        AssertEqual(42, poses.Count, "the Alcoon's programs author 42 poses");
+        AssertTrue(poses.SetEquals(reachedPoses), $"real Alcoon reaches every authored pose; missing={missed}");
         Suite(nameof(AlcoonAnimationsVerification.VerifyAlcoonAnimations), () => AlcoonAnimationsVerification.VerifyAlcoonAnimations(rom));
 
         Console.WriteLine(installedArt is null

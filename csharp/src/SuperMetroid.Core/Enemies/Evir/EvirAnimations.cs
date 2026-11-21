@@ -1,123 +1,107 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using K = SuperMetroid.Core.Enemies.Evir.EvirCueKind;
-using P = SuperMetroid.Core.Enemies.Evir.EvirProgram;
+using P = SuperMetroid.Core.Enemies.Evir.EvirSegment;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Evir;
 
 /// <summary>
-/// The Evir body's and arms' facing loops and its projectile's spit and regeneration animations as typed programs (#641), in place of their bank-$A8 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="EvirFrame"/> pose and each callback becomes a <see cref="EvirCue"/> with its typed operands.
+/// The Evir body's and arms' facing loops and its projectile's spit and regeneration animations (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and each cue is a <see cref="EvirCue"/> naming what it does.
 /// </summary>
 internal static class EvirAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<EvirProgram, EvirFrame, EvirCue> Programs { get; } = new(
-        new Dictionary<EvirProgram, AnimationProgramStep<EvirProgram, EvirFrame, EvirCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<EvirSegment, EnemyFrameId, EvirCue> Segments { get; } = new(
+        new Dictionary<EvirSegment, AnimationBeat<EnemyFrameId, EvirCue>[]>
     {
         [P.BodyFacingLeft] =
         [
-            Show(0, 10),
-            Show(1, 10),
-            Show(2, 10),
-            Show(3, 10),
-            Show(4, 10),
-            Show(5, 10),
-            GoTo(P.BodyFacingLeft),
+            Show(EnemyFrameId.EvirBodyFacingLeftLegsTucked, 10),
+            Show(EnemyFrameId.EvirBodyFacingLeftLegsCurling, 10),
+            Show(EnemyFrameId.EvirBodyFacingLeftLegsLowering, 10),
+            Show(EnemyFrameId.EvirBodyFacingLeftLegsHanging, 10),
+            Show(EnemyFrameId.EvirBodyFacingLeftLegsStretched, 10),
+            Show(EnemyFrameId.EvirBodyFacingLeftLegsLifting, 10),
         ],
         [P.ArmsFacingLeft] =
         [
-            Show(6, 10),
-            Show(7, 10),
-            Show(8, 10),
-            Show(9, 10),
-            Show(6, 10),
-            Show(7, 10),
-            Show(8, 10),
-            Show(9, 10),
-            Show(6, 10),
-            Show(7, 10),
-            Show(8, 10),
-            Show(9, 10),
-            Show(6, 10),
-            Show(7, 10),
-            Show(8, 10),
-            Show(9, 10),
-            Show(10, 48),
-            GoTo(P.ArmsFacingLeft),
+            Show(EnemyFrameId.EvirArmsFacingLeftReaching, 10),
+            Show(EnemyFrameId.EvirArmsFacingLeftCurling, 10),
+            Show(EnemyFrameId.EvirArmsFacingLeftFolding, 10),
+            Show(EnemyFrameId.EvirArmsFacingLeftSpreading, 10),
+        ],
+        [P.ArmsFoldedFacingLeft] =
+        [
+            Show(EnemyFrameId.EvirArmsFacingLeftFolded, 48),
         ],
         [P.BodyFacingRight] =
         [
-            Show(13, 10),
-            Show(14, 10),
-            Show(15, 10),
-            Show(16, 10),
-            Show(17, 10),
-            Show(18, 10),
-            GoTo(P.BodyFacingRight),
+            Show(EnemyFrameId.EvirBodyFacingRightLegsTucked, 10),
+            Show(EnemyFrameId.EvirBodyFacingRightLegsCurling, 10),
+            Show(EnemyFrameId.EvirBodyFacingRightLegsLowering, 10),
+            Show(EnemyFrameId.EvirBodyFacingRightLegsHanging, 10),
+            Show(EnemyFrameId.EvirBodyFacingRightLegsStretched, 10),
+            Show(EnemyFrameId.EvirBodyFacingRightLegsLifting, 10),
         ],
         [P.ArmsFacingRight] =
         [
-            Show(19, 10),
-            Show(20, 10),
-            Show(21, 10),
-            Show(22, 10),
-            Show(19, 10),
-            Show(20, 10),
-            Show(21, 10),
-            Show(22, 10),
-            Show(19, 10),
-            Show(20, 10),
-            Show(21, 10),
-            Show(22, 10),
-            Show(19, 10),
-            Show(20, 10),
-            Show(21, 10),
-            Show(22, 10),
-            Show(23, 48),
-            GoTo(P.ArmsFacingRight),
+            Show(EnemyFrameId.EvirArmsFacingRightReaching, 10),
+            Show(EnemyFrameId.EvirArmsFacingRightCurling, 10),
+            Show(EnemyFrameId.EvirArmsFacingRightFolding, 10),
+            Show(EnemyFrameId.EvirArmsFacingRightSpreading, 10),
         ],
-        [P.ProjectileNormal] =
+        [P.ArmsFoldedFacingRight] =
         [
-            Show(12, 1),
-            Hold,
+            Show(EnemyFrameId.EvirArmsFacingRightFolded, 48),
         ],
+        [P.ProjectileIdle] = [new AnimationBeat<EnemyFrameId, EvirCue>.HeldFrame(EnemyFrameId.EvirSpineBall)],
         [P.ProjectileRegenerating] =
         [
             Cue(new(K.SetInitialRegenerationOffset)),
-            SetCounter(8),
             Cue(new(K.PlaySpitSound)),
-            FallInto(P.ProjectileRegenerationLoop),
         ],
-        [P.ProjectileRegenerationLoop] =
+        [P.ProjectileRegrowing] =
         [
-            Show(11, 8),
+            Show(EnemyFrameId.EvirSpineBallRegrowing, 8),
             Cue(new(K.AdvanceRegenerationOffset)),
-            RepeatWhileCounting(P.ProjectileRegenerationLoop),
-            Show(12, 16),
+        ],
+        [P.ProjectileRegrown] =
+        [
+            Show(EnemyFrameId.EvirSpineBall, 16),
             Cue(new(K.FinishRegeneration)),
-            Hold,
         ],
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<EvirProgram, EvirFrame, EvirCue> Show(int pose, int duration) => AnimationProgramStep<EvirProgram, EvirFrame, EvirCue>.Show(new(pose), duration);
+    /// <summary>How many times the arms wave before they rest folded.</summary>
+    private const int ArmWaves = 4;
+
+    /// <summary>How many times a regenerating spit regrows a step out from the mouth.</summary>
+    private const int RegrowthSteps = 8;
+
+    /// <summary>
+    /// The animation that starts at each segment an owner can start or restart at (#2275, #2369): the arms wave (<see cref="ArmWaves"/>)
+    /// and rest folded, the spit is a still picture,
+    /// and a regenerating spit starts its own regrowth, sounds, regrows its steps out from the mouth (<see cref="RegrowthSteps"/>) and is whole again.
+    /// </summary>
+    private static Dictionary<EvirSegment, Animation<EvirSegment>> StartingAt { get; } = new Dictionary<EvirSegment, Animation<EvirSegment>>
+    {
+        [P.BodyFacingLeft] = Animation<EvirSegment>.Looping([Segments.Whole(P.BodyFacingLeft)]),
+        [P.ArmsFacingLeft] = Animation<EvirSegment>.Looping([Segments.Repeated(P.ArmsFacingLeft, ArmWaves), Segments.Whole(P.ArmsFoldedFacingLeft)]),
+        [P.BodyFacingRight] = Animation<EvirSegment>.Looping([Segments.Whole(P.BodyFacingRight)]),
+        [P.ArmsFacingRight] = Animation<EvirSegment>.Looping([Segments.Repeated(P.ArmsFacingRight, ArmWaves), Segments.Whole(P.ArmsFoldedFacingRight)]),
+        [P.ProjectileIdle] = new([Segments.Whole(P.ProjectileIdle)], AnimationEnd.Holds),
+        [P.ProjectileRegenerating] = new(
+            [Segments.Whole(P.ProjectileRegenerating), Segments.Repeated(P.ProjectileRegrowing, RegrowthSteps), Segments.Whole(P.ProjectileRegrown)],
+            AnimationEnd.Holds),
+    };
+
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<EvirSegment> StartingWith(EvirSegment segment) => StartingAt[segment];
+
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, EvirCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, EvirCue>.Frame(frame, duration);
 
     /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<EvirProgram, EvirFrame, EvirCue> Cue(EvirCue cue) => AnimationProgramStep<EvirProgram, EvirFrame, EvirCue>.Publish(cue);
-
-    /// <summary>Loads the loop counter with <paramref name="count"/>.</summary>
-    private static AnimationProgramStep<EvirProgram, EvirFrame, EvirCue> SetCounter(int count) => AnimationProgramStep<EvirProgram, EvirFrame, EvirCue>.SetCounter(count);
-
-    /// <summary>Repeats from <paramref name="program"/> while the loop counter counts down.</summary>
-    private static AnimationProgramStep<EvirProgram, EvirFrame, EvirCue> RepeatWhileCounting(EvirProgram program) => AnimationProgramStep<EvirProgram, EvirFrame, EvirCue>.RepeatWhileCounting(program);
-
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<EvirProgram, EvirFrame, EvirCue> GoTo(EvirProgram program) => AnimationProgramStep<EvirProgram, EvirFrame, EvirCue>.GoTo(program);
-
-    /// <summary>Runs on into <paramref name="program"/>, authored next.</summary>
-    private static AnimationProgramStep<EvirProgram, EvirFrame, EvirCue> FallInto(EvirProgram program) => AnimationProgramStep<EvirProgram, EvirFrame, EvirCue>.FallInto(program);
-
-    /// <summary>Holds the last frame, as the native sleep does.</summary>
-    private static AnimationProgramStep<EvirProgram, EvirFrame, EvirCue> Hold => AnimationProgramStep<EvirProgram, EvirFrame, EvirCue>.Hold;
-
+    private static AnimationBeat<EnemyFrameId, EvirCue> Cue(EvirCue cue) => new AnimationBeat<EnemyFrameId, EvirCue>.Event(cue);
 }

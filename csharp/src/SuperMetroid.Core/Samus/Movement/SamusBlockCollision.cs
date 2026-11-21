@@ -1,76 +1,76 @@
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Rooms.Doors;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Rooms.RoomObjects;
 using SuperMetroid.Core.Samus.Abilities;
 
 namespace SuperMetroid.Core.Samus.Movement;
 
 /// <summary>
-/// Incremental port of Samus's room-block movement scans in bank $94.
+/// Samus's room-block movement scans.
 /// </summary>
 /// <remarks>
-/// Supported dispatcher categories are deliberately explicit: type 0 air, type 1
-/// non-square slopes, and ordinary solid-family types $8/$C/$E. Other types have PLM,
-/// damage, door, extension, or square-slope behavior and throw instead of being flattened
-/// to “air” or “solid.”
+/// Every kind of block reacts in its own way: Samus passes air, spike, shootable and unrevealed air, sets off bombable
+/// air and reacts to special air; slopes scale or stop her; solid, shootable, grapple and spike blocks stop her, a spike
+/// hurting her; a door block leads through its door; and special and bomb blocks start their room objects, which
+/// decide whether she passes. An extension block stands for the block it extends.
 /// </remarks>
 public static class SamusBlockCollision
 {
     /// <summary>
-    /// Ports the block-only observation made by <c>WallJumpBlockCollisionDetection</c> at
-    /// <c>$94:967F</c>. The native routine publishes available distance in `$12` but does
-    /// not commit Samus's whole-pixel probe position. Collision still writes subpixels.
+    /// Runs the block-only observation of the wall-jump block collision check.
+    /// The check reports the available distance but does
+    /// not commit Samus's whole-pixel probe position. Collision still writes her fractions of a pixel.
     /// </summary>
     internal static BlockMoveResult ProbeWallHorizontal(
-
         RoomLevelData level,
         SamusKinematicsState state,
         SamusState? owner,
-        int signedDistance,
-        ISamusRoomPlms? plms = null)
+        SamusPoseId? pose,
+        SignedSixteenSixteen signedDistance,
+        ISamusRoomObjects roomObjects)
     {
         Ensure.NotNull(state);
         SamusKinematicsState probe = state.CreateCollisionProbe();
 
-        // Reusing the translated horizontal dispatcher also preserves square-slope and
-        // unsupported-block behavior. Any post-scan slope alignment touches only `probe`,
-        // but bank-$94 collision side effects are not observational: touching a scroll
-        // trigger still wakes its bank-$84 owner. Pass that shared owner through rather
-        // than treating an extension-resolved trigger as an orphan during wall-jump checks.
-        BlockMoveResult result = MoveHorizontal(new SamusTerrain { Level = level, Plms = plms }, probe, owner, new HorizontalBlockMove { Displacement = signedDistance, BlockReactionDirection = SamusCollisionDirection.NonDirectionalProbe });
-        // Submerging sand writes these real motion words even through wall observation.
-        state.YSpeed = probe.YSpeed;
+        // The probe moves as her horizontal step does, with the same square-slope and unsupported-block reactions. A
+        // slope's alignment after the scan moves only the probe, but what the probe touches still reacts: a scroll
+        // trigger it reaches, through an extension block too, wakes its owner during the wall-jump check.
+        BlockMoveResult result = MoveHorizontal(new SamusTerrain { Level = level, RoomObjects = roomObjects }, probe, owner, pose, new HorizontalBlockMove { Displacement = signedDistance, Observes = true });
+        // Submerging sand writes these real motion values even through wall observation.
+        state.VerticalVelocity = state.VerticalVelocity.WithSpeed(probe.VerticalVelocity.Speed);
         state.YAcceleration = probe.YAcceleration;
 
-        // $94:8F49 (and square-slope clipping) writes Samus's real X subposition
-        // even through the observational $94:967F entry point. The probe's accepted
-        // displacement is whole pixels on a block hit, so its final fractional word
-        // retains that write. Keep the live integer X unchanged. Dropping this write
-        // let away movement accumulate fractional speed during the wall-check pose.
+        // A block hit (and square-slope clipping) writes Samus's real X fraction of a pixel even through the wall-jump probe. The
+        // probe's accepted displacement is whole pixels on a block hit, so its final fraction keeps that write, and her
+        // whole X is unchanged; without it, movement away from the wall would gather fractional speed during the
+        // wall-check pose.
         if (result.Collided && result.EnemyCollision is null)
-            state.Position = state.Position.WithFractionX(probe.Position.X.Fraction);
+            state.Position = state.Position.WithFractionX(probe.Position.X.FractionOfPixel);
 
-        // The bank-$A0 routine preceding the block scan has a separate
-        // real side effect: its touching path executes STZ SamusYSubPosition. Copy that single
-        // native write back without committing the probe's X movement or slope alignment.
+        // The step preceding the block scan has a separate
+        // real side effect: its touching path clears Samus's vertical fraction of a pixel. Copy that single
+        // write back without committing the probe's X movement or slope alignment.
         if (result.EnemyCollision is { WasTouching: true })
-            state.Position = state.Position.WithFractionY(0);
+            state.Position = state.Position.WithFractionY(PixelFraction.None);
 
         return result;
     }
 
     /// <summary>
-    /// Ports <c>BlockColl_Handle_Horiz</c> at <c>$94:9543</c>, the position addition in
-    /// <c>Samus_MoveRight_NoSolidColl</c>, and the subsequent non-square slope alignment.
+    /// Runs horizontal block collision, the position addition of a move
+    /// without solid-enemy collision, and the subsequent non-square slope alignment.
     /// </summary>
-    /// <param name="terrain">SamusTerrain</param>
-    /// <param name="state">Live or probe kinematics whose position, subposition, and collision-related motion words are updated.</param>
+    /// <param name="terrain">The room terrain the move collides with and reacts to.</param>
+    /// <param name="state">Live or probe kinematics whose position, to a fraction of a pixel, and collision-related motion values are updated.</param>
     /// <param name="owner">The Samus whose collision reactions (spikes, boost blocks, bomb blocks) act, or null for an ownerless probe.</param>
+    /// <param name="pose">
+    /// The pose Samus moves in, which the elevator's pseudo-doors, the stations and the Chozo statue's hand admit by, or
+    /// null for a probe with no pose, which none of them admits.
+    /// </param>
     /// <param name="move">One horizontal block move: the displacement and which collision side effects it publishes (#633).</param>
-    public static BlockMoveResult MoveHorizontal(SamusTerrain terrain, SamusKinematicsState state, SamusState? owner, HorizontalBlockMove move)
+    internal static BlockMoveResult MoveHorizontal(SamusTerrain terrain, SamusKinematicsState state, SamusState? owner, SamusPoseId? pose, HorizontalBlockMove move)
     {
-
         Ensure.NotNull(terrain.Level);
         Ensure.NotNull(state);
 
@@ -78,302 +78,95 @@ public static class SamusBlockCollision
             storedDirection is not (SamusCollisionDirection.Left or SamusCollisionDirection.Right))
             throw new ArgumentOutOfRangeException(nameof(move.CollisionMovementDirection));
 
-        int acceptedDisplacement = move.Displacement;
+        SignedSixteenSixteen acceptedDisplacement = move.Displacement;
         bool collided = false;
         SolidEnemyCollisionResult? enemyCollision = null;
-        RoomCollisionBlock? collisionBlock = null;
         RoomCollisionBlock? brokenBombBlock = null;
 
-        if ((acceptedDisplacement != 0 || move.CollisionMovementDirection.HasValue) && state.InteractiveEnemies.Count != 0)
+        if ((!acceptedDisplacement.IsZero || move.CollisionMovementDirection.HasValue) && state.InteractiveEnemies.Count != 0)
         {
-            // `$90:9350/$93B1` presents bank $A0 with an unsigned magnitude even though the
-            // managed block mover receives signed 16.16 displacement. Preserve both halves:
-            // enemy clipping clears the fractional half only when it actually collides.
-            uint magnitude = acceptedDisplacement < 0
-                ? unchecked((uint)(-acceptedDisplacement))
-                : unchecked((uint)acceptedDisplacement);
-            // `LDA $12 : BMI` selects the entry: zero is not negative and enters right.
-            // The probe itself reads the calculator's stored direction, so a zero move
+            // Enemy collision measures the move's distance without its direction, which the collision direction carries.
+            // Both the whole pixels and the fraction are kept: enemy clipping clears the fraction only when it actually
+            // collides.
+            UnsignedSixteenSixteen magnitude = move.Displacement.Magnitude();
+            // The sign of the requested distance selects the direction: zero is not negative and moves right.
+            // The probe itself reads the side the displacement was calculated toward, so a zero move
             // still detects tangency (and clears fractional Y) in the facing direction.
-            bool entersLeft = acceptedDisplacement < 0;
+            bool entersLeft = move.Displacement.IsNegative;
             SamusCollisionDirection direction = move.CollisionMovementDirection ??
                 (entersLeft ? SamusCollisionDirection.Left : SamusCollisionDirection.Right);
             SolidEnemyCollisionResult probe = SamusSolidEnemyCollision.Probe(
                 state,
                 state.InteractiveEnemies,
                 direction,
-                SnesFixedPosition.WholeOf(unchecked((int)magnitude)),
-                unchecked((ushort)magnitude));
-            state.RecordSolidEnemyCollision(direction, probe.EnemyIndex);
+                magnitude);
+            state.RecordSolidEnemyCollision(direction, probe.Enemy);
 
             if (probe.Collided)
             {
-                // On enemy collision the bank-$90 wrapper skips bank-$94 block detection and
-                // invokes the corresponding no-collision position adder with `$12.0000`.
-                int clippedMagnitude = SnesSixteenSixteen.FromWhole(probe.Distance);
-                acceptedDisplacement = entersLeft
-                    ? -clippedMagnitude
-                    : clippedMagnitude;
+                // On enemy collision the movement skips block detection and moves Samus by the clipped whole distance
+                // alone. The accepted gap is never negative: the probe ignores an enemy Samus is already embedded in.
+                SignedSixteenSixteen clippedMagnitude = SignedSixteenSixteen.FromWholePixels(probe.Distance);
+                acceptedDisplacement = move.Displacement.Along(clippedMagnitude);
                 collided = true;
                 enemyCollision = probe;
             }
         }
 
-        if (!collided && acceptedDisplacement != 0)
+        if (!collided && !acceptedDisplacement.IsZero)
         {
             // The target center and leading boundary are calculated once, before a slope
-            // handler is allowed to scale ci_r18_r20. This slightly surprising ordering is
-            // exactly how $94:9543 initializes its collision-info scratch words.
-            ushort targetCenter = unchecked((ushort)(
-                SnesSixteenSixteen.WholeOf(state.Position.X.RawValue + (uint)acceptedDisplacement)));
-            ushort leadingBoundary = acceptedDisplacement >= 0
-                ? unchecked((ushort)(state.Radius.X + targetCenter - 1))
-                : unchecked((ushort)(targetCenter - state.Radius.X));
+            // is allowed to scale the move's distance. This slightly surprising ordering is
+            // exactly how the horizontal block collision sets up its collision probe.
+            int targetCenter = state.Position.X.MovedBy(acceptedDisplacement).Whole;
+            int leadingBoundary = !acceptedDisplacement.IsNegative
+                ? TerrainScanEdges.Edge(state.Radius.X + targetCenter - 1)
+                : TerrainScanEdges.Edge(targetCenter - state.Radius.X);
 
-            int topBlockY = unchecked((ushort)(state.Position.Y.Whole - state.Radius.Y)) >> 4;
+            int topBlockY = RoomGridConversions.PixelToBlock(TerrainScanEdges.Edge(state.Position.Y.Whole - state.Radius.Y));
             int verticalSpan = GetVerticalBlockSpan(state);
-            int blockX = leadingBoundary >> 4;
+            int blockX = RoomGridConversions.PixelToBlock(leadingBoundary);
 
             for (int rowOffset = 0; rowOffset <= verticalSpan; rowOffset++)
             {
-                RoomCollisionBlock block = terrain.Level.GetCollisionBlockOrPrefilledSolid(
-                    new(unchecked((ushort)blockX), unchecked((ushort)(topBlockY + rowOffset))));
-                if (!TryResolveExtension(terrain.Level, ref block))
+                RoomCollisionBlock block = terrain.Level.GetCollisionBlockOrEdgeSolid(
+                    new(TerrainScanEdges.Block(blockX), TerrainScanEdges.Block(topBlockY + rowOffset)));
+                if (!terrain.Level.TryReachBlockStoodFor(ref block, out RoomBlockKind.Whole? kind))
                     continue;
-                switch (block.CollisionType)
-                {
-                    case RoomCollisionType.Air:
-                        break;
-
-                    case RoomCollisionType.Slope:
-                        if (!block.Bts.IsNonSquareSlope)
-                        {
-                            bool squareCollision = ReactHorizontalSquareSlope(
-                                state,
-                                block,
-                                acceptedDisplacement,
-                                leadingBoundary,
-                                remainingRows: verticalSpan - rowOffset,
-                                totalRows: verticalSpan,
-                                out int clippedDisplacement);
-                            if (squareCollision)
-                            {
-                                acceptedDisplacement = clippedDisplacement;
-                                collided = true;
-                                collisionBlock = block;
-                            }
-                            break;
-                        }
-
-                        acceptedDisplacement = SamusSlopePhysics.ScaleGroundedHorizontalDisplacement(
-                            block.Bts.Value,
-                            acceptedDisplacement,
-                            state.VerticalSpeedFixed);
-                        break;
-
-                    case RoomCollisionType.SolidBlock:
-                    case RoomCollisionType.ShootableBlock:
-                    case RoomCollisionType.GrappleBlock:
-                        acceptedDisplacement = ClipHorizontalToSolid(
-                            state,
-                            acceptedDisplacement,
-                            leadingBoundary);
-                        collided = true;
-                        collisionBlock = block;
-                        break;
-
-                    case RoomCollisionType.DoorBlock:
-                        // `$94:938B` resolves BTS through the current room's bank-$8F door
-                        // list. A normal bank-$8F destination publishes `door_def_ptr`, sets
-                        // game state $09, and returns carry clear, so this scan must allow
-                        // Samus into the doorway. Elevator pseudo-destinations have bit 15
-                        // clear and fall through to the ordinary solid clipping routine.
-                        DoorListEntry horizontalDoor = terrain.Level.ResolveDoorCollision(
-                            block.Bts.Value,
-                            state.CollisionPose.ForRoomCollision(),
-                            move.PublishDoorSideEffects);
-                        if (horizontalDoor.IsElevatorPseudoDoor)
-                        {
-                            acceptedDisplacement = ClipHorizontalToSolid(
-                                state,
-                                acceptedDisplacement,
-                                leadingBoundary);
-                            collided = true;
-                            collisionBlock = block;
-                        }
-                        break;
-
-                    case RoomCollisionType.SpikeAir:
-                    case RoomCollisionType.ShootableAir:
-                    case RoomCollisionType.UnusedAir:
-                        // Horizontal table entries 2/4/6 are literal clear-carry stubs.
-                        break;
-                    case RoomCollisionType.BombableAir:
-                        ActivateCollisionBombableAir(terrain.Level, block, owner, move.CanBreakBombBlocks, terrain.Plms);
-                        break;
-
-                    case RoomCollisionType.SpecialAir:
-                        // Sand's submerging callback clears vertical speed/gravity even
-                        // when reached through the horizontal dispatcher.
-                        collided = SamusInsideBlockReactions.ReactCollision(new(state, state.CollisionContactDamageIndex(owner)), block, Axis.Horizontal,
-                            ref acceptedDisplacement, out _, move.BlockReactionDirection, terrain.Plms);
-                        if (collided) collisionBlock = block;
-                        if (block.Bts == RoomBlockBehaviorValues.ScrollTrigger &&
-                            (terrain.Plms is null || !terrain.Plms.Scrolls.TryNotifyScrollTouch(block.Index)))
-                        {
-                            throw new InvalidOperationException(
-                                $"Scroll trigger block {block.Index} has no active $B703 PLM owner; " +
-                                $"live=[{string.Join(',', terrain.Plms?.Scrolls.Snapshots.Select(scroll => scroll.BlockIndex) ?? [])}].");
-                        }
-                        break;
-
-                    case RoomCollisionType.SpikeBlock:
-                        if (owner is { } horizontalSamus)
-                        {
-                            SamusTerrainHazardCollision.ApplySolidSpikeCollision(
-                                horizontalSamus,
-                                block);
-                        }
-                        acceptedDisplacement = ClipHorizontalToSolid(
-                            state,
-                            acceptedDisplacement,
-                            leadingBoundary);
-                        collided = true;
-                        collisionBlock = block;
-                        break;
-
-                    case RoomCollisionType.SpecialBlock when
-                        block.Bts == RoomBlockBehaviorValues.CollectibleTrigger:
-                        // Visible item frames are type-$B/BTS-$45. Bank $94 spawns the
-                        // shared $EED3 detector, whose setup triggers the item at this
-                        // origin and returns carry clear; Samus therefore passes through
-                        // rather than clipping against the item's visual block.
-                        if (terrain.Plms is null || !terrain.Plms.CollectiblePlms.TryNotifyCollectibleTouch(block.Index))
-                        {
-                            throw new InvalidOperationException(
-                                $"Collectible block {block.Index} has no active item PLM owner.");
-                        }
-                        break;
-
-                    case RoomCollisionType.SpecialBlock:
-                        // Both special-solid dispatchers enter Spawn_PLM with clear carry.
-                        // A full pool returns without running setup, so even a block whose
-                        // setup would normally reject contact falls through as air.
-                        if (terrain.Plms?.Quicksand.IsAllocationFull == true)
-                            break;
-                        // `$94:90CB` dispatches the speed-block entries through setup
-                        // `$84:CDEA`. A stage-four boost or directional shinespark clears
-                        // collision synchronously, so this same horizontal scan continues
-                        // through the newly non-solid cell.
-                        if (owner is { } speedBoostingSamus &&
-                            terrain.Plms is not null &&
-                            terrain.Plms.BlockReactions.TrySpawnSamusSpeedBoosterBlock(
-                                terrain.Level,
-                                block.Index,
-                                block.Bts,
-                                speedBoostingSamus.RoomView))
-                        {
-                            break;
-                        }
-                        // Native station setups reject direction $F before finding their
-                        // parent. An observational scan still clips against the access
-                        // tile, but must not activate the station or demand an owner.
-                        if (move.BlockReactionDirection != SamusCollisionDirection.NonDirectionalProbe &&
-                            block.Bts.TryGetStationAccess(out _) &&
-                            (terrain.Plms is null ||
-                             !terrain.Plms.Stations.TryNotifyStationCollision(
-                                 block.Index,
-                                 block.Bts,
-                                 state.CollisionPose.ForRoomCollision(),
-                                 Axis.Horizontal,
-                                 movingPositive: acceptedDisplacement > 0,
-                                 roomWidthInBlocks: terrain.Level.Size.X)))
-                        {
-                            throw new InvalidOperationException(
-                                $"Station access block {block.Index} BTS ${block.Bts.Value:X2} " +
-                                "has no active map/resource/save-station PLM owner.");
-                        }
-                        acceptedDisplacement = ClipHorizontalToSolid(
-                            state,
-                            acceptedDisplacement,
-                            leadingBoundary);
-                        collided = true;
-                        collisionBlock = block;
-                        break;
-
-                    case RoomCollisionType.BombableBlock:
-                        // `$94:932D` indexes the collision-bomb-block PLM table with BTS
-                        // 0..7. Its setup at `$84:CE83` returns carry (solid) unless Samus
-                        // is speed boosting, screw attacking, or in pose `$C9-$CE`. On an
-                        // accepted break it installs the air-type bomb-parent visual and
-                        // returns carry clear, so this scan continues through the new air.
-                        if (terrain.Plms?.Quicksand.IsAllocationFull == true)
-                            break;
-                        if (block.Bts.UsesAreaReactionTable || !CanBreakCollisionBombBlock(owner, move.CanBreakBombBlocks))
-                        {
-                            acceptedDisplacement = ClipHorizontalToSolid(
-                                state,
-                                acceptedDisplacement,
-                                leadingBoundary);
-                            collided = true;
-                            collisionBlock = block;
-                            break;
-                        }
-                        if (!block.Bts.IsNormalReactionIndex(8))
-                        {
-                            throw new InvalidDataException(
-                                $"Collision bomb block {block.Index} has invalid BTS ${block.Bts.Value:X2}.");
-                        }
-                        // Production movement supplies the active room PLM owner, matching
-                        // `$94:933F`'s immediate long call into Spawn_PLM. Keeping the null
-                        // fallback preserves this low-level collision routine as a usable
-                        // setup-only unit seam: it performs CE83's synchronous clear, while
-                        // explicitly omitting the later independent animation lifecycle.
-                        bool spawned = terrain.Plms is null
-                            ? ClearCollisionTypeWithoutLifecycle(terrain.Level, block.Index)
-                            : terrain.Plms.BlockReactions.TrySpawnCollisionBombBlock(terrain.Level, block.Index, block.Bts);
-                        if (spawned)
-                            brokenBombBlock ??= block;
-                        break;
-
-                    case RoomCollisionType.HorizontalExtension:
-                    case RoomCollisionType.VerticalExtension:
-                    default:
-                        throw new InvalidDataException(
-                            $"Block {block.Index} type ${(int)block.CollisionType:X1} escaped the " +
-                            "complete horizontal collision dispatcher.");
-                }
+                var reader = new HorizontalScanReader(new HorizontalScan(terrain, state, owner, pose, move, leadingBoundary, verticalSpan),
+                    rowOffset, block, acceptedDisplacement, brokenBombBlock);
+                collided = kind.Read(reader);
+                acceptedDisplacement = reader.AcceptedDisplacement;
+                brokenBombBlock = reader.BrokenBombBlock;
 
                 if (collided)
                     break;
             }
         }
 
-        state.Position = state.Position.AdvanceX(SnesSignedSixteenSixteen.FromRaw(acceptedDisplacement));
+        state.Position = state.Position.AdvanceX(acceptedDisplacement);
 
-        // Only the live bank-$90 movement wrapper publishes inheritance. Copies used
+        // Only the live movement publishes inheritance. Copies used
         // for prospective poses and wall probes must not replace the preceding move.
         if (owner is { } mover && ReferenceEquals(mover.Kinematics, state) &&
-            move.BlockReactionDirection != SamusCollisionDirection.NonDirectionalProbe &&
+            !move.Observes &&
             move.AlignToSlopeAfterMovement)
             mover.ProjectileInheritance.Record(
-                move.Displacement < 0 ? SamusCollisionDirection.Left : SamusCollisionDirection.Right,
+                move.Displacement.IsNegative ? HorizontalDirection.Left : HorizontalDirection.Right,
                 acceptedDisplacement);
 
-        // $90:9350/$90:93B1 call $94:87F4 after both collision and non-collision paths.
-        // Direct bank-$94 callers (notably the prospective-running-pose probe)
-        // omit that wrapper step and must retain the unaligned whole-pixel Y.
+        // Every move that asks for slope alignment gets it, whether it collides or not, and leaves Samus on whole
+        // pixels; a direct probe (the prospective running pose's) keeps its own whole-pixel height (#1682).
         SlopeAlignmentResult alignment = SamusSlopePhysics.AlignYPosition(
             terrain.Level,
             state.Position.Whole,
             state.Radius.Y,
-            horizontalSlopeCollisionEnabled: move.AlignToSlopeAfterMovement &&
-                (state.HorizontalSlopeCollisionEnable & 2) != 0);
+            horizontalSlopeCollisionEnabled: move.AlignToSlopeAfterMovement);
         state.Position = state.Position.WithWholeY(alignment.Position.Y);
-        // $94:87F4 only sets this latch; it does not clear a square-floor contact
-        // published by the previous vertical pass. $90:923F consumes it before
-        // $94:9763 clears it on entry to the next nonzero terrain Y move.
-        state.PositionAdjustedBySlope |= alignment.Adjusted;
+        // Slope alignment marks Samus as on a slope and keeps a square floor she already stands on; the next vertical
+        // move reads the mark, and a terrain move of some distance after it clears it.
+        if (alignment.Adjusted)
+            state.RestOnSlope();
 
         return new BlockMoveResult(
             acceptedDisplacement,
@@ -382,80 +175,338 @@ public static class SamusBlockCollision
     }
 
     /// <summary>
-    /// Ports the left-to-right/right-to-left vertical scans at <c>$94:959E/$94:95F5</c>
-    /// plus <c>Samus_MoveDown_NoSolidColl</c>'s final fixed-point position addition.
+    /// What the whole block a horizontal scan reaches does to Samus's move (#2554): each kind answers whether the block
+    /// stops the scan, clipping the accepted displacement and setting off the block's reactions as it does.
     /// </summary>
-    public static BlockMoveResult MoveVertical(SamusTerrain terrain, SamusKinematicsState state, SamusState? owner, VerticalBlockMove move)
+    /// <param name="scan">The scan: what moves, how, and the rows it reads.</param>
+    /// <param name="rowOffset">Which row of the scan the block lies in.</param>
+    /// <param name="block">The block reached, where a reaction to it takes place.</param>
+    /// <param name="acceptedDisplacement">The scan's accepted displacement before the block reacts.</param>
+    /// <param name="brokenBombBlock">The bomb block the move has broken before this block, if any.</param>
+    private sealed class HorizontalScanReader(
+        HorizontalScan scan,
+        int rowOffset,
+        RoomCollisionBlock block,
+        SignedSixteenSixteen acceptedDisplacement,
+        RoomCollisionBlock? brokenBombBlock) : IWholeBlockReader<bool>
     {
+        /// <summary>The scan's accepted displacement once the block has reacted.</summary>
+        internal SignedSixteenSixteen AcceptedDisplacement => acceptedDisplacement;
 
+        /// <summary>The bomb block the move has broken, this block included, if any.</summary>
+        internal RoomCollisionBlock? BrokenBombBlock => brokenBombBlock;
+
+        /// <inheritdoc/>
+        public bool Air() => false;
+
+        /// <inheritdoc/>
+        public bool Slope()
+        {
+            bool collided = false;
+            if (!block.Behavior.Slope.IsNonSquare)
+            {
+                bool squareCollision = ReactHorizontalSquareSlope(
+                    scan.State,
+                    block,
+                    acceptedDisplacement,
+                    scan.LeadingBoundary,
+                    remainingRows: scan.VerticalSpan - rowOffset,
+                    totalRows: scan.VerticalSpan,
+                    out SignedSixteenSixteen clippedDisplacement);
+                if (squareCollision)
+                {
+                    acceptedDisplacement = clippedDisplacement;
+                    collided = true;
+                }
+                return collided;
+            }
+
+            acceptedDisplacement = SamusSlopePhysics.ScaleGroundedHorizontalDisplacement(
+                block.Behavior,
+                acceptedDisplacement,
+                scan.State.VerticalVelocity.Speed);
+            return collided;
+        }
+
+        /// <inheritdoc/>
+        public bool UnrevealedAir()
+        {
+            // Spike, shootable and unrevealed air let Samus pass with no reaction.
+            return false;
+        }
+
+        /// <inheritdoc/>
+        public bool SolidBlock()
+        {
+            acceptedDisplacement = ClipHorizontalToSolid(
+                scan.State,
+                acceptedDisplacement,
+                scan.LeadingBoundary);
+            return true;
+        }
+
+        /// <inheritdoc/>
+        public bool DoorBlock()
+        {
+            bool collided = false;
+            // A door block leads somewhere. Samus enters a door it leads through, which reports no
+            // collision, so this scan allows her into the doorway. The elevator's door is not a door
+            // and clips her as an ordinary solid block does.
+            if (MeetDoorBlock(scan.Terrain, block, scan.Pose, DoorBlockMeeting.Contacts))
+            {
+                acceptedDisplacement = ClipHorizontalToSolid(
+                    scan.State,
+                    acceptedDisplacement,
+                    scan.LeadingBoundary);
+                collided = true;
+            }
+            return collided;
+        }
+
+        /// <inheritdoc/>
+        public bool SpikeAir(SpikeReaction reaction)
+        {
+            // Spike, shootable and unrevealed air let Samus pass with no reaction.
+            return false;
+        }
+
+        /// <inheritdoc/>
+        public bool SpikeBlock(SpikeReaction reaction)
+        {
+            if (scan.Owner is { } horizontalSamus)
+            {
+                SamusTerrainHazardCollision.ApplySolidSpikeCollision(
+                    scan.Terrain.Level,
+                    horizontalSamus,
+                    reaction);
+            }
+            acceptedDisplacement = ClipHorizontalToSolid(
+                scan.State,
+                acceptedDisplacement,
+                scan.LeadingBoundary);
+            return true;
+        }
+
+        /// <inheritdoc/>
+        public bool SpecialAir(SpecialAirReaction reaction)
+        {
+            // Sand's submerging reaction clears vertical speed/gravity even
+            // when reached through the horizontal step.
+            bool collided = SamusInsideBlockReactions.ReactCollision(new(scan.State, BodyAttackOf(scan.Owner)), scan.Terrain, new(block, reaction),
+                Axis.Horizontal, ref acceptedDisplacement, scan.Move.Observes) == SpecialAirCollisionOutcome.Blocks;
+            if (reaction == SpecialAirReaction.ScrollTrigger &&
+                !scan.Terrain.RoomObjects.Scrolls.TryNotifyScrollTouch(block.At))
+            {
+                throw new InvalidOperationException(
+                    $"Scroll trigger block {block.Position} has no active scroll room-object scan.Owner; " +
+                    $"live=[{string.Join(',', scan.Terrain.RoomObjects.Scrolls.TriggerBlocks)}].");
+            }
+            return collided;
+        }
+
+        /// <inheritdoc/>
+        public bool SpecialBlock(SpecialBlockReaction reaction)
+        {
+            if (reaction == SpecialBlockReaction.CollectibleTrigger)
+            {
+                // Visible item frames are special blocks that collect an item. Block collision spawns the
+                // shared item detector, whose setup triggers the item at this
+                // origin and reports no collision; Samus therefore passes through
+                // rather than clipping against the item's visual block.
+                if (!scan.Terrain.RoomObjects.CollectibleObjects.TryNotifyCollectibleTouch(block.At))
+                {
+                    throw new InvalidOperationException(
+                        $"Collectible block {block.Position} has no active item room-object scan.Owner.");
+                }
+                return false;
+            }
+
+            // Both special-block reactions spawn the room object and let Samus pass unless its setup stops her.
+            // A full pool returns without running setup, so even a block whose
+            // setup would normally reject contact falls through as air.
+            if (scan.Terrain.RoomObjects.EveryPlaceHeld)
+                return false;
+            // A Speed Booster block breaks at once under a full-stage boost or a directional
+            // shinespark, so this same horizontal scan continues through the block it leaves.
+            if (scan.Owner is { } speedBoostingSamus &&
+                    scan.Terrain.RoomObjects.BlockReactions.TrySpawnSamusSpeedBoosterBlock(
+                    scan.Terrain.Level,
+                    block.At,
+                    block.Behavior,
+                    speedBoostingSamus.RoomView))
+            {
+                return false;
+            }
+            // Station setups reject the both-ways direction before finding their
+            // parent. An observational scan still clips against the access
+            // block, but must not activate the station or demand an owner.
+            if (!scan.Move.Observes &&
+                block.Behavior.IsStationTrigger &&
+                !scan.Terrain.RoomObjects.Stations.TryNotifyStationCollision(
+                     scan.Terrain.Level,
+                     block.At,
+                     block.Behavior,
+                     scan.Pose.ForRoomCollision(),
+                     Axis.Horizontal,
+                     movingPositive: acceptedDisplacement.IsPositive))
+            {
+                throw new InvalidOperationException(
+                    $"Station access block {block.Position} behaviour ({block.Behavior}) " +
+                    "has no active map/resource/save-station room-object scan.Owner.");
+            }
+            acceptedDisplacement = ClipHorizontalToSolid(
+                scan.State,
+                acceptedDisplacement,
+                scan.LeadingBoundary);
+            return true;
+        }
+
+        /// <inheritdoc/>
+        public bool ShootableAir(ShootableReaction reaction)
+        {
+            // Spike, shootable and unrevealed air let Samus pass with no reaction.
+            return false;
+        }
+
+        /// <inheritdoc/>
+        public bool ShootableBlock(ShootableReaction reaction)
+        {
+            acceptedDisplacement = ClipHorizontalToSolid(
+                scan.State,
+                acceptedDisplacement,
+                scan.LeadingBoundary);
+            return true;
+        }
+
+        /// <inheritdoc/>
+        public bool BombableAir(BombableReaction reaction)
+        {
+            ActivateCollisionBombableAir(scan.Terrain, block, reaction, scan.Owner, scan.Move.CanBreakBombBlocks);
+            return false;
+        }
+
+        /// <inheritdoc/>
+        public bool BombableBlock(BombableReaction reaction)
+        {
+            // A bomb block spawns its room object for the block's reaction.
+            // Its setup reports the block solid unless Samus
+            // is speed boosting, screw attacking, or in a shinespark pose. On an
+            // accepted break it installs the air-type bomb-parent visual and
+            // reports no collision, so this scan continues through the new air. An inert block is solid before any room
+            // object is spawned, so it stops Samus even when every room-object place is held.
+            if (reaction == BombableReaction.Inert)
+            {
+                acceptedDisplacement = ClipHorizontalToSolid(
+                    scan.State,
+                    acceptedDisplacement,
+                    scan.LeadingBoundary);
+                return true;
+            }
+            if (scan.Terrain.RoomObjects.EveryPlaceHeld)
+                return false;
+            // A reaction that breaks nothing sets off a room object with no setup, which reports no collision whatever
+            // Samus's pose (#2554), so the scan continues through the block.
+            if (!BlockReactionChanges.TryCollisionBomb(reaction, out BlockReactionChange? change))
+                return false;
+            if (!CanBreakCollisionBombBlock(scan.Owner, scan.Move.CanBreakBombBlocks))
+            {
+                acceptedDisplacement = ClipHorizontalToSolid(
+                    scan.State,
+                    acceptedDisplacement,
+                    scan.LeadingBoundary);
+                return true;
+            }
+            // Every contact that breaks a bomb block starts its block reaction, which runs the breakup
+            // and grows the block back (#1582).
+            bool spawned = scan.Terrain.RoomObjects.BlockReactions
+                .TrySpawnCollisionBombBlock(scan.Terrain.Level, block.At, change);
+            if (spawned)
+                brokenBombBlock ??= block;
+            return false;
+        }
+
+        /// <inheritdoc/>
+        public bool GrappleBlock(GrappleReaction reaction)
+        {
+            acceptedDisplacement = ClipHorizontalToSolid(
+                scan.State,
+                acceptedDisplacement,
+                scan.LeadingBoundary);
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Moves Samus vertically against the blocks, scanning them left to right or right to left, then adds the final
+    /// step to her position, to a fraction of a pixel, when nothing solid stops her.
+    /// </summary>
+    /// <param name="terrain">The room terrain the move collides with and reacts to.</param>
+    /// <param name="state">Live or probe kinematics whose position, to a fraction of a pixel, and collision-related motion values are updated.</param>
+    /// <param name="owner">The Samus whose collision reactions act, or null for an ownerless probe.</param>
+    /// <param name="pose">The pose Samus moves in, which pose-gated block reactions admit by, or null for a probe with no pose.</param>
+    /// <param name="move">One vertical block move: the displacement and which collision side effects it publishes.</param>
+    internal static BlockMoveResult MoveVertical(SamusTerrain terrain, SamusKinematicsState state, SamusState? owner, SamusPoseId? pose, VerticalBlockMove move)
+    {
         Ensure.NotNull(terrain.Level);
         Ensure.NotNull(state);
 
-        int acceptedDisplacement = move.Displacement;
+        SignedSixteenSixteen acceptedDisplacement = move.Displacement;
         bool collided = false;
         bool sandContact = false;
         SolidEnemyCollisionResult? enemyCollision = null;
 
-        // Most bank-$90 callers enter through MoveSamus_Up/Down and therefore probe the
-        // native solid-enemy list before dispatching bank-$94 terrain. A few callers use
-        // the explicitly named `$94:9763` *NoSolidEnemyCollision* entry instead. Keep that
-        // distinction as an argument at the shared collision seam; clearing the caller's
-        // enemy snapshot would mutate unrelated gameplay state and would make the omission
-        // impossible to verify.
+        // Most of Samus's moves probe the solid enemies before reacting to terrain. A few moves skip
+        // solid-enemy collision instead, which the move states; the move's list of enemies stays as it is, since
+        // other gameplay reads it.
         // A zero-speed bounce apex still enters the downward solid-enemy probe.
         // Exact platform tangency can therefore finish the bounce this frame;
-        // only the later terrain dispatcher skips a zero displacement.
+        // only the later terrain check skips a zero displacement.
         if (move.IncludeSolidEnemies && state.InteractiveEnemies.Count != 0)
         {
-            // `$90:93EC/$9440` uses the same unsigned `$12.$14` magnitude contract as X.
-            uint magnitude = acceptedDisplacement < 0
-                ? unchecked((uint)(-acceptedDisplacement))
-                : unchecked((uint)acceptedDisplacement);
-            SamusCollisionDirection direction = acceptedDisplacement < 0
+            // As for a horizontal move, enemy collision measures the distance without its direction.
+            UnsignedSixteenSixteen magnitude = move.Displacement.Magnitude();
+            SamusCollisionDirection direction = move.Displacement.IsNegative
                 ? SamusCollisionDirection.Up
                 : SamusCollisionDirection.Down;
             SolidEnemyCollisionResult probe = SamusSolidEnemyCollision.Probe(
                 state,
                 state.InteractiveEnemies,
                 direction,
-                SnesFixedPosition.WholeOf(unchecked((int)magnitude)),
-                unchecked((ushort)magnitude));
-            state.RecordSolidEnemyCollision(direction, probe.EnemyIndex);
+                magnitude);
+            state.RecordSolidEnemyCollision(direction, probe.Enemy);
 
             if (probe.Collided)
             {
-                // Solid-enemy success bypasses the block dispatcher and moves only to the
-                // current enemy boundary. This is also how native vertical-collision flags
-                // distinguish an enemy stop from an unobstructed terrain move.
-                int clippedMagnitude = SnesSixteenSixteen.FromWhole(probe.Distance);
-                acceptedDisplacement = acceptedDisplacement < 0
-                    ? -clippedMagnitude
-                    : clippedMagnitude;
+                // Solid-enemy success bypasses the block check and moves only to the
+                // An enemy stop moves Samus only to the enemy's edge, which tells it from a free terrain move. The gap
+                // is never negative: an enemy Samus is already inside does not stop her.
+                SignedSixteenSixteen clippedMagnitude = SignedSixteenSixteen.FromWholePixels(probe.Distance);
+                acceptedDisplacement = acceptedDisplacement.Along(clippedMagnitude);
                 collided = true;
                 enemyCollision = probe;
             }
         }
 
-        if (!collided && acceptedDisplacement != 0)
+        if (!collided && !acceptedDisplacement.IsZero)
         {
-            // Only the nonzero terrain entry $94:9763 clears this latch. A solid-enemy
-            // stop bypasses that entry, and a zero movement does not clear it either.
-            state.PositionAdjustedBySlope = false;
-            VerticalTerrainScan scan = ScanVerticalTerrain(terrain, state, owner, new VerticalTerrainProbe { Displacement = acceptedDisplacement, ScanLeftToRight = move.ScanLeftToRight, CanBreakBombBlocks = move.CanBreakBombBlocks, PublishDoorSideEffects = move.PublishDoorSideEffects, BlockReactionDirection = move.BlockReactionDirection });
+            // Slope support stops counting after a terrain move of some distance; an enemy stop or no movement keeps
+            // it.
+            state.LeaveSlope();
+            VerticalTerrainScan scan = ScanVerticalTerrain(terrain, state, owner, pose, new VerticalTerrainProbe { Displacement = acceptedDisplacement, ScanLeftToRight = move.ScanLeftToRight, CanBreakBombBlocks = move.CanBreakBombBlocks, DoorBlocks = move.DoorBlocks, Observes = move.Observes });
             acceptedDisplacement = scan.AcceptedDisplacement;
             collided = scan.Collided;
             sandContact = scan.SandContact;
         }
 
-        state.Position = state.Position.AdvanceY(SnesSignedSixteenSixteen.FromRaw(acceptedDisplacement));
+        state.Position = state.Position.AdvanceY(acceptedDisplacement);
         if (owner is { } mover && ReferenceEquals(mover.Kinematics, state) &&
-            move.BlockReactionDirection != SamusCollisionDirection.NonDirectionalProbe)
+            !move.Observes)
             mover.ProjectileInheritance.Record(
-                move.Displacement < 0 ? SamusCollisionDirection.Up : SamusCollisionDirection.Down,
+                move.Displacement.IsNegative ? VerticalDirection.Up : VerticalDirection.Down,
                 acceptedDisplacement);
-        // $94:9763 publishes sand contact after either signed movement direction.
-        // Pose probes instead consume only the block handler's carry result.
-        if (move.PublishQuicksandGrounding && sandContact)
+        // Sand contact counts as a collision whether Samus moved up or down. A changed pose's probe
+        // (ProbeChangedPoseVertical) instead consumes only the block reaction's collision result.
+        if (sandContact)
             collided = true;
         return new BlockMoveResult(
             acceptedDisplacement,
@@ -463,269 +514,63 @@ public static class SamusBlockCollision
             EnemyCollision: enemyCollision);
     }
 
+    /// <summary>What one horizontal block scan reads with: what moves, how, its leading edge and the rows it reads (#2554).</summary>
+    /// <param name="Terrain">The room's terrain and objects.</param>
+    /// <param name="State">The kinematics the scan moves.</param>
+    /// <param name="Owner">The Samus whose collision reactions act, or null for an ownerless probe.</param>
+    /// <param name="Pose">The pose Samus moves in, or null for a probe with no pose.</param>
+    /// <param name="Move">The horizontal move.</param>
+    /// <param name="LeadingBoundary">The scan's leading edge.</param>
+    /// <param name="VerticalSpan">How many rows past the first the scan reads.</param>
+    private readonly record struct HorizontalScan(SamusTerrain Terrain, SamusKinematicsState State, SamusState? Owner, SamusPoseId? Pose,
+        HorizontalBlockMove Move, int LeadingBoundary, int VerticalSpan);
+
+    /// <summary>What one vertical block scan reads with: what moves, how, its leading edge and its target centre (#2554).</summary>
+    /// <param name="Terrain">The room's terrain and objects.</param>
+    /// <param name="State">The kinematics the scan moves.</param>
+    /// <param name="Owner">The Samus whose collision reactions act, or null for an ownerless probe.</param>
+    /// <param name="Pose">The pose Samus moves in, or null for a probe with no pose.</param>
+    /// <param name="Move">The vertical probe.</param>
+    /// <param name="LeadingBoundary">The scan's leading edge.</param>
+    /// <param name="TargetCenter">The scan's target centre.</param>
+    private readonly record struct VerticalScan(SamusTerrain Terrain, SamusKinematicsState State, SamusState? Owner, SamusPoseId? Pose,
+        VerticalTerrainProbe Move, int LeadingBoundary, int TargetCenter);
+
     /// <summary>Vertical scan result including sand contact, which can affect motion without blocking travel.</summary>
     [IndependentFlag("independent scan facts: a collision, and sand contact")]
-    private readonly record struct VerticalTerrainScan(int AcceptedDisplacement, bool Collided, bool SandContact);
+    private readonly record struct VerticalTerrainScan(SignedSixteenSixteen AcceptedDisplacement, bool Collided, bool SandContact);
 
     /// <summary>
-    /// The vertical block scans at <c>$94:959E</c> (left to right) and <c>$94:95F5</c>
-    /// (right to left): every block under the leading boundary, dispatched by collision type.
+    /// The vertical block scans (left to right) and the mirrored scan
+    /// (right to left): every block under the leading boundary, each reacting by its collision type.
     /// A zero displacement scans downward from the current bottom boundary.
     /// </summary>
-    private static VerticalTerrainScan ScanVerticalTerrain(SamusTerrain terrain, SamusKinematicsState state, SamusState? owner, VerticalTerrainProbe move)
+    private static VerticalTerrainScan ScanVerticalTerrain(SamusTerrain terrain, SamusKinematicsState state, SamusState? owner, SamusPoseId? pose, VerticalTerrainProbe move)
     {
-        int acceptedDisplacement = move.Displacement;
+        SignedSixteenSixteen acceptedDisplacement = move.Displacement;
         bool collided = false;
         bool sandContact = false;
-        ushort targetCenter = unchecked((ushort)(
-            SnesSixteenSixteen.WholeOf(state.Position.Y.RawValue + (uint)acceptedDisplacement)));
-        ushort leadingBoundary = acceptedDisplacement >= 0
-            ? unchecked((ushort)(state.Radius.Y + targetCenter - 1))
-            : unchecked((ushort)(targetCenter - state.Radius.Y));
-        int blockY = leadingBoundary >> 4;
+        int targetCenter = state.Position.Y.MovedBy(acceptedDisplacement).Whole;
+        int leadingBoundary = !acceptedDisplacement.IsNegative
+            ? TerrainScanEdges.Edge(state.Radius.Y + targetCenter - 1)
+            : TerrainScanEdges.Edge(targetCenter - state.Radius.Y);
+        int blockY = RoomGridConversions.PixelToBlock(leadingBoundary);
         int horizontalSpan = GetHorizontalBlockSpan(state);
         int firstBlockX = move.ScanLeftToRight
-            ? unchecked((ushort)(state.Position.X.Whole - state.Radius.X)) >> 4
-            : unchecked((ushort)(state.Position.X.Whole + state.Radius.X - 1)) >> 4;
+            ? RoomGridConversions.PixelToBlock(TerrainScanEdges.Edge(state.Position.X.Whole - state.Radius.X))
+            : RoomGridConversions.PixelToBlock(TerrainScanEdges.Edge(state.Position.X.Whole + state.Radius.X - 1));
 
         for (int offset = 0; offset <= horizontalSpan; offset++)
         {
             int blockX = move.ScanLeftToRight ? firstBlockX + offset : firstBlockX - offset;
-            RoomCollisionBlock block = terrain.Level.GetCollisionBlockOrPrefilledSolid(new(unchecked((ushort)blockX), unchecked((ushort)blockY)));
-            if (!TryResolveExtension(terrain.Level, ref block))
+            RoomCollisionBlock block = terrain.Level.GetCollisionBlockOrEdgeSolid(new(TerrainScanEdges.Block(blockX), TerrainScanEdges.Block(blockY)));
+            if (!terrain.Level.TryReachBlockStoodFor(ref block, out RoomBlockKind.Whole? kind))
                 continue;
-            switch (block.CollisionType)
-            {
-                case RoomCollisionType.Air:
-                    break;
-
-                case RoomCollisionType.Slope:
-                    if (!block.Bts.IsNonSquareSlope)
-                    {
-                        bool squareCollision = ReactVerticalSquareSlope(
-                            state,
-                            block,
-                            acceptedDisplacement,
-                            leadingBoundary,
-                            // $94:959E initializes $1A to the span and decrements it
-                            // while scanning left-to-right. $94:95F5 initializes it to
-                            // zero and increments while scanning right-to-left. Passing
-                            // the traversal offset directly made the physical left/right
-                            // edge tests alternate every NMI beside a square-slope wall.
-                            blocksLeftToCheck: move.ScanLeftToRight
-                                ? horizontalSpan - offset
-                                : offset,
-                            totalColumns: horizontalSpan,
-                            out int clippedDisplacement);
-                        if (squareCollision)
-                        {
-                            acceptedDisplacement = clippedDisplacement;
-                            collided = true;
-                        }
-                        break;
-                    }
-
-                    // $94:86FE selects its floor or ceiling test from bit 0 of
-                    // CollisionMovementDirection, not the distance's sign. The changed-
-                    // pose probe's direction $F therefore tests both ways as a floor.
-                    (acceptedDisplacement, collided) = ClipVerticalToNonSquareSlope(
-                        state,
-                        block,
-                        blockX,
-                        acceptedDisplacement,
-                        targetCenter,
-                        reactsDownward: move.BlockReactionDirection is { } reactionDirection
-                            ? ((ushort)reactionDirection & 1) != 0
-                            : acceptedDisplacement >= 0);
-                    break;
-
-                case RoomCollisionType.SolidBlock:
-                case RoomCollisionType.ShootableBlock:
-                case RoomCollisionType.GrappleBlock:
-                    acceptedDisplacement = ClipVerticalToSolid(
-                        state,
-                        acceptedDisplacement,
-                        leadingBoundary);
-                    collided = true;
-                    break;
-
-                case RoomCollisionType.DoorBlock:
-                    // `$94:93CE` is the vertical twin of the handler above. Preserve
-                    // its carry result here; the room-level owner publishes the same
-                    // native door pointer for the frontend dispatcher to consume.
-                    DoorListEntry verticalDoor = terrain.Level.ResolveDoorCollision(
-                        block.Bts.Value,
-                        state.CollisionPose.ForRoomCollision(),
-                        move.PublishDoorSideEffects);
-                    if (verticalDoor.IsElevatorPseudoDoor)
-                    {
-                        acceptedDisplacement = ClipVerticalToSolid(
-                            state,
-                            acceptedDisplacement,
-                            leadingBoundary);
-                        collided = true;
-                    }
-                    break;
-
-                case RoomCollisionType.SpikeAir:
-                case RoomCollisionType.SpecialAir:
-                    if (block.CollisionType == RoomCollisionType.SpecialAir)
-                    {
-                        collided = SamusInsideBlockReactions.ReactCollision(new(state, state.CollisionContactDamageIndex(owner)), block, Axis.Vertical,
-                            ref acceptedDisplacement, out bool touchedSand, move.BlockReactionDirection, terrain.Plms);
-                        sandContact |= touchedSand;
-                    }
-                    if (block.CollisionType == RoomCollisionType.SpecialAir &&
-                        block.Bts == RoomBlockBehaviorValues.ScrollTrigger &&
-                        (terrain.Plms is null || !terrain.Plms.Scrolls.TryNotifyScrollTouch(block.Index)))
-                    {
-                        throw new InvalidOperationException(
-                            $"Scroll trigger block {block.Index} has no active $B703 PLM owner; " +
-                            $"live=[{string.Join(',', terrain.Plms?.Scrolls.Snapshots.Select(scroll => scroll.BlockIndex) ?? [])}].");
-                    }
-                    // Scroll wake-up itself remains carry-clear; sand has a separate
-                    // carry/contact contract handled above.
-                    break;
-                case RoomCollisionType.ShootableAir:
-                case RoomCollisionType.UnusedAir:
-                    // These air entries return clear carry without PLM setup.
-                    break;
-                case RoomCollisionType.BombableAir:
-                    ActivateCollisionBombableAir(terrain.Level, block, owner, move.CanBreakBombBlocks, terrain.Plms);
-                    break;
-
-                case RoomCollisionType.SpikeBlock:
-                    if (owner is { } verticalSamus)
-                    {
-                        SamusTerrainHazardCollision.ApplySolidSpikeCollision(
-                            verticalSamus,
-                            block);
-                    }
-                    acceptedDisplacement = ClipVerticalToSolid(
-                        state,
-                        acceptedDisplacement,
-                        leadingBoundary);
-                    collided = true;
-                    break;
-
-                case RoomCollisionType.SpecialBlock when
-                    block.Bts == RoomBlockBehaviorValues.CollectibleTrigger:
-                    if (terrain.Plms is null || !terrain.Plms.CollectiblePlms.TryNotifyCollectibleTouch(block.Index))
-                    {
-                        throw new InvalidOperationException(
-                            $"Collectible block {block.Index} has no active item PLM owner.");
-                    }
-                    break;
-
-                case RoomCollisionType.SpecialBlock:
-                    // Spawn_PLM preserves bank $94's clear carry when all forty slots
-                    // are occupied. No setup runs, so the unchanged special block is
-                    // treated as air for this collision probe.
-                    if (terrain.Plms?.Quicksand.IsAllocationFull == true)
-                        break;
-                    // Hand reactions change state but return unconditional collision:
-                    // even an admitted morph contact is clipped by this same scan.
-                    if (owner is { } chozoSamus)
-                        terrain.Plms?.ChozoStatueHand.NotifyChozoStatueHandCollision(terrain.Level, block, chozoSamus,
-                            state.CollisionPose, movingDown: acceptedDisplacement > 0 &&
-                                (move.BlockReactionDirection ?? SamusCollisionDirection.Down) == SamusCollisionDirection.Down);
-                    // The vertical special-solid dispatcher shares setup `$84:CDEA`
-                    // with horizontal collision. Accepted boost contact becomes air
-                    // before clipping; rejected/non-speed special blocks remain solid.
-                    if (owner is { } speedBoostingSamus &&
-                        terrain.Plms is not null &&
-                        terrain.Plms.BlockReactions.TrySpawnSamusSpeedBoosterBlock(
-                            terrain.Level,
-                            block.Index,
-                            block.Bts,
-                            speedBoostingSamus.RoomView))
-                    {
-                        break;
-                    }
-                    if (!block.Bts.UsesAreaReactionTable &&
-                        block.Bts.IsNormalReactionIndex(8) &&
-                        acceptedDisplacement > 0 &&
-                        // CE37 checks the native direction nibble, not the sign of
-                        // the tested clearance. Pose probes use F and delete the PLM.
-                        (move.BlockReactionDirection ?? SamusCollisionDirection.Down) == SamusCollisionDirection.Down)
-                    {
-                        if (terrain.Plms is null)
-                        {
-                            throw new InvalidOperationException(
-                                $"Contact crumble block {block.Index} BTS " +
-                                $"${block.Bts.Value:X2} requires an active room PLM owner.");
-                        }
-
-                        // `$94:9102` always returns carry set for CE37. Setup removes
-                        // the special collision nibble immediately (leaving the block
-                        // type-eight solid), and this downward scan remains clipped.
-                        if (!terrain.Plms.BlockReactions.TrySpawnSamusContactCrumbleBlock(
-                                terrain.Level,
-                                block.Index,
-                                block.Bts))
-                            break;
-                    }
-                    // Pose expansion carries native direction $F, not a downward
-                    // landing. Keep solidity without waking the save-station owner.
-                    if (move.BlockReactionDirection != SamusCollisionDirection.NonDirectionalProbe &&
-                        block.Bts.TryGetStationAccess(out _) &&
-                        (terrain.Plms is null ||
-                         !terrain.Plms.Stations.TryNotifyStationCollision(
-                             block.Index,
-                             block.Bts,
-                             state.CollisionPose.ForRoomCollision(),
-                             Axis.Vertical,
-                             movingPositive: acceptedDisplacement > 0,
-                             roomWidthInBlocks: terrain.Level.Size.X)))
-                    {
-                        throw new InvalidOperationException(
-                            $"Station access block {block.Index} BTS ${block.Bts.Value:X2} " +
-                            "has no active map/resource/save-station PLM owner.");
-                    }
-                    acceptedDisplacement = ClipVerticalToSolid(
-                        state,
-                        acceptedDisplacement,
-                        leadingBoundary);
-                    collided = true;
-                    break;
-
-                case RoomCollisionType.BombableBlock:
-                    // Vertical dispatch is `$94:934C` and shares the exact bank-$84
-                    // setup/carry contract documented in the horizontal branch above.
-                    if (terrain.Plms?.Quicksand.IsAllocationFull == true)
-                    {
-                        // The full native pool prevents rejection setup from setting
-                        // carry. Bank $94 therefore keeps its pre-call clear carry and
-                        // treats an untouched bomb block as air.
-                        break;
-                    }
-                    if (block.Bts.UsesAreaReactionTable || !CanBreakCollisionBombBlock(owner, move.CanBreakBombBlocks))
-                    {
-                        acceptedDisplacement = ClipVerticalToSolid(
-                            state,
-                            acceptedDisplacement,
-                            leadingBoundary);
-                        collided = true;
-                        break;
-                    }
-                    if (!block.Bts.IsNormalReactionIndex(8))
-                    {
-                        throw new InvalidDataException(
-                            $"Collision bomb block {block.Index} has invalid BTS ${block.Bts.Value:X2}.");
-                    }
-                    if (terrain.Plms is null)
-                        ClearCollisionTypeWithoutLifecycle(terrain.Level, block.Index);
-                    else
-                        terrain.Plms.BlockReactions.TrySpawnCollisionBombBlock(terrain.Level, block.Index, block.Bts);
-                    break;
-
-                case RoomCollisionType.HorizontalExtension:
-                case RoomCollisionType.VerticalExtension:
-                default:
-                    throw new InvalidDataException(
-                        $"Block {block.Index} type ${(int)block.CollisionType:X1} escaped the " +
-                        "complete vertical collision dispatcher.");
-            }
+            var reader = new VerticalScanReader(new VerticalScan(terrain, state, owner, pose, move, leadingBoundary, targetCenter),
+                horizontalSpan, offset, blockX, block, acceptedDisplacement, sandContact);
+            collided = kind.Read(reader);
+            acceptedDisplacement = reader.AcceptedDisplacement;
+            sandContact = reader.SandContact;
 
             if (collided)
                 break;
@@ -734,68 +579,388 @@ public static class SamusBlockCollision
     }
 
     /// <summary>
-    /// Ports <c>BlockCollisionDetectionDueToChangeOfPose_SingleBlock</c> at <c>$94:96E3</c>:
-    /// the terrain scan alone, with native direction $F, then the probe's position addition.
-    /// Unlike <c>$94:9763</c> it has no zero-distance exit, so a zero probe still tests the
+    /// What the whole block a vertical scan reaches does to Samus's move (#2554): each kind answers whether the block stops
+    /// the scan, clipping the accepted displacement and setting off the block's reactions as it does.
+    /// </summary>
+    /// <param name="scan">The scan: what moves, how, and where it reads.</param>
+    /// <param name="horizontalSpan">How many columns past the first the scan reads.</param>
+    /// <param name="offset">Which column of the scan the block lies in.</param>
+    /// <param name="blockX">The block's column.</param>
+    /// <param name="block">The block reached, where a reaction to it takes place.</param>
+    /// <param name="acceptedDisplacement">The scan's accepted displacement before the block reacts.</param>
+    /// <param name="sandContact">Whether the scan has touched the quicksand surface before this block.</param>
+    private sealed class VerticalScanReader(
+        VerticalScan scan,
+        int horizontalSpan,
+        int offset,
+        int blockX,
+        RoomCollisionBlock block,
+        SignedSixteenSixteen acceptedDisplacement,
+        bool sandContact) : IWholeBlockReader<bool>
+    {
+        /// <summary>The scan's accepted displacement once the block has reacted.</summary>
+        internal SignedSixteenSixteen AcceptedDisplacement => acceptedDisplacement;
+
+        /// <summary>Whether the scan has touched the quicksand surface, this block included.</summary>
+        internal bool SandContact => sandContact;
+
+        /// <inheritdoc/>
+        public bool Air() => false;
+
+        /// <inheritdoc/>
+        public bool Slope()
+        {
+            bool collided = false;
+            if (!block.Behavior.Slope.IsNonSquare)
+            {
+                bool squareCollision = ReactVerticalSquareSlope(
+                    scan.State,
+                    block,
+                    acceptedDisplacement,
+                    scan.LeadingBoundary,
+                    // The blocks-left count starts at the span and counts down while the
+                    // scan runs left-to-right; the mirrored scan starts it at zero and counts
+                    // up while scanning right-to-left. Either way the count names the same
+                    // physical block, so the left and right edge tests beside a square-slope
+                    // wall do not alternate with the scan order.
+                    blocksLeftToCheck: scan.Move.ScanLeftToRight
+                        ? horizontalSpan - offset
+                        : offset,
+                    totalColumns: horizontalSpan,
+                    out SignedSixteenSixteen clippedDisplacement);
+                if (squareCollision)
+                {
+                    acceptedDisplacement = clippedDisplacement;
+                    collided = true;
+                }
+                return collided;
+            }
+
+            // A non-square slope's floor or ceiling test follows the collision movement direction, not the distance's sign. The
+            // changed-pose probe's both-ways direction therefore tests both ways as a floor.
+            (acceptedDisplacement, collided) = ClipVerticalToNonSquareSlope(
+                scan.State,
+                block,
+                blockX,
+                acceptedDisplacement,
+                scan.TargetCenter,
+                // An observing probe and a move down react as a floor, a move up as a ceiling.
+                reactsDownward: scan.Move.Observes || !acceptedDisplacement.IsNegative);
+            return collided;
+        }
+
+        /// <inheritdoc/>
+        public bool UnrevealedAir()
+        {
+            // These air blocks let Samus pass without room-object setup.
+            return false;
+        }
+
+        /// <inheritdoc/>
+        public bool SolidBlock()
+        {
+            acceptedDisplacement = ClipVerticalToSolid(
+                scan.State,
+                acceptedDisplacement,
+                scan.LeadingBoundary);
+            return true;
+        }
+
+        /// <inheritdoc/>
+        public bool DoorBlock()
+        {
+            bool collided = false;
+            // A door block reacts to a vertical move as it does to a horizontal one.
+            if (MeetDoorBlock(scan.Terrain, block, scan.Pose, scan.Move.DoorBlocks))
+            {
+                acceptedDisplacement = ClipVerticalToSolid(
+                    scan.State,
+                    acceptedDisplacement,
+                    scan.LeadingBoundary);
+                collided = true;
+            }
+            return collided;
+        }
+
+        /// <inheritdoc/>
+        public bool SpikeAir(SpikeReaction reaction)
+        {
+            // Spike air lets Samus's vertical movement pass with no reaction.
+            return false;
+        }
+
+        /// <inheritdoc/>
+        public bool SpikeBlock(SpikeReaction reaction)
+        {
+            if (scan.Owner is { } verticalSamus)
+            {
+                SamusTerrainHazardCollision.ApplySolidSpikeCollision(
+                    scan.Terrain.Level,
+                    verticalSamus,
+                    reaction);
+            }
+            acceptedDisplacement = ClipVerticalToSolid(
+                scan.State,
+                acceptedDisplacement,
+                scan.LeadingBoundary);
+            return true;
+        }
+
+        /// <inheritdoc/>
+        public bool SpecialAir(SpecialAirReaction reaction)
+        {
+            SpecialAirCollisionOutcome outcome = SamusInsideBlockReactions.ReactCollision(new(scan.State, BodyAttackOf(scan.Owner)),
+                scan.Terrain, new(block, reaction), Axis.Vertical, ref acceptedDisplacement, scan.Move.Observes);
+            bool collided = outcome == SpecialAirCollisionOutcome.Blocks;
+            sandContact |= outcome == SpecialAirCollisionOutcome.LandsOnSurface;
+            if (reaction == SpecialAirReaction.ScrollTrigger &&
+                !scan.Terrain.RoomObjects.Scrolls.TryNotifyScrollTouch(block.At))
+            {
+                throw new InvalidOperationException(
+                    $"Scroll trigger block {block.Position} has no active scroll room-object scan.Owner; " +
+                    $"live=[{string.Join(',', scan.Terrain.RoomObjects.Scrolls.TriggerBlocks)}].");
+            }
+            // Scroll wake-up itself lets Samus pass; sand has a separate
+            // collision and contact contract handled above.
+            return collided;
+        }
+
+        /// <inheritdoc/>
+        public bool SpecialBlock(SpecialBlockReaction reaction)
+        {
+            if (reaction == SpecialBlockReaction.CollectibleTrigger)
+            {
+                if (!scan.Terrain.RoomObjects.CollectibleObjects.TryNotifyCollectibleTouch(block.At))
+                {
+                    throw new InvalidOperationException(
+                        $"Collectible block {block.Position} has no active item room-object scan.Owner.");
+                }
+                return false;
+            }
+
+            // When the room has no place left for the block's room object, no setup runs, so the
+            // unchanged special block is treated as air for this collision probe.
+            if (scan.Terrain.RoomObjects.EveryPlaceHeld)
+                return false;
+            // Hand reactions change state but return unconditional collision:
+            // even an admitted morph contact is clipped by this same scan.
+            if (scan.Owner is { } chozoSamus)
+                scan.Terrain.RoomObjects.ChozoStatueHand.NotifyChozoStatueHandCollision(scan.Terrain.Level,
+                    block.At, chozoSamus,
+                    chozoSamus.Pose, movingDown: acceptedDisplacement.IsPositive &&
+                        !scan.Move.Observes);
+            // The vertical special-solid check shares the speed-block setup
+            // with horizontal collision. Accepted boost contact becomes air
+            // before clipping; rejected/non-speed special blocks remain solid.
+            if (scan.Owner is { } speedBoostingSamus &&
+                scan.Terrain.RoomObjects.BlockReactions.TrySpawnSamusSpeedBoosterBlock(
+                    scan.Terrain.Level,
+                    block.At,
+                    block.Behavior,
+                    speedBoostingSamus.RoomView))
+            {
+                return false;
+            }
+            if (block.Behavior.TryGetContactCrumble(out ContactCrumbleBlock crumble) &&
+                acceptedDisplacement.IsPositive &&
+                // The contact crumble checks the collision direction, not the sign of
+                // the tested clearance. Observing probes move in no direction and delete the room object.
+                !scan.Move.Observes)
+            {
+                // The contact crumble always reports the block solid. Setup removes
+                // the special collision kind immediately (leaving the block
+                // solid), and this downward scan remains clipped.
+                if (!scan.Terrain.RoomObjects.BlockReactions.TrySpawnSamusContactCrumbleBlock(
+                        scan.Terrain.Level,
+                        block.At,
+                        crumble))
+                    return false;
+            }
+            // Pose expansion carries the both-ways direction, not a downward
+            // landing. Keep solidity without waking the save-station owner.
+            if (!scan.Move.Observes &&
+                block.Behavior.IsStationTrigger &&
+                !scan.Terrain.RoomObjects.Stations.TryNotifyStationCollision(
+                     scan.Terrain.Level,
+                     block.At,
+                     block.Behavior,
+                     scan.Pose.ForRoomCollision(),
+                     Axis.Vertical,
+                     movingPositive: acceptedDisplacement.IsPositive))
+            {
+                throw new InvalidOperationException(
+                    $"Station access block {block.Position} behaviour ({block.Behavior}) " +
+                    "has no active map/resource/save-station room-object scan.Owner.");
+            }
+            acceptedDisplacement = ClipVerticalToSolid(
+                scan.State,
+                acceptedDisplacement,
+                scan.LeadingBoundary);
+            return true;
+        }
+
+        /// <inheritdoc/>
+        public bool ShootableAir(ShootableReaction reaction)
+        {
+            // These air blocks let Samus pass without room-object setup.
+            return false;
+        }
+
+        /// <inheritdoc/>
+        public bool ShootableBlock(ShootableReaction reaction)
+        {
+            acceptedDisplacement = ClipVerticalToSolid(
+                scan.State,
+                acceptedDisplacement,
+                scan.LeadingBoundary);
+            return true;
+        }
+
+        /// <inheritdoc/>
+        public bool BombableAir(BombableReaction reaction)
+        {
+            ActivateCollisionBombableAir(scan.Terrain, block, reaction, scan.Owner, scan.Move.CanBreakBombBlocks);
+            return false;
+        }
+
+        /// <inheritdoc/>
+        public bool BombableBlock(BombableReaction reaction)
+        {
+            // The vertical reaction shares the exact room-object
+            // setup and collision contract documented in the horizontal branch above.
+            // An inert block is solid before any room object is spawned, whatever the room-object places hold.
+            if (reaction == BombableReaction.Inert)
+            {
+                acceptedDisplacement = ClipVerticalToSolid(
+                    scan.State,
+                    acceptedDisplacement,
+                    scan.LeadingBoundary);
+                return true;
+            }
+            if (scan.Terrain.RoomObjects.EveryPlaceHeld)
+            {
+                // The full room-object pool prevents rejection setup from stopping
+                // Samus. Block collision therefore lets her pass and
+                // treats an untouched bomb block as air.
+                return false;
+            }
+            // A reaction that breaks nothing reports no collision whatever Samus's pose, as in the horizontal branch.
+            if (!BlockReactionChanges.TryCollisionBomb(reaction, out BlockReactionChange? change))
+                return false;
+            if (!CanBreakCollisionBombBlock(scan.Owner, scan.Move.CanBreakBombBlocks))
+            {
+                acceptedDisplacement = ClipVerticalToSolid(
+                    scan.State,
+                    acceptedDisplacement,
+                    scan.LeadingBoundary);
+                return true;
+            }
+            scan.Terrain.RoomObjects.BlockReactions
+                .TrySpawnCollisionBombBlock(scan.Terrain.Level, block.At, change);
+            return false;
+        }
+
+        /// <inheritdoc/>
+        public bool GrappleBlock(GrappleReaction reaction)
+        {
+            acceptedDisplacement = ClipVerticalToSolid(
+                scan.State,
+                acceptedDisplacement,
+                scan.LeadingBoundary);
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// The single-block collision check after a change of pose:
+    /// the terrain scan alone, in the downward direction, then the probe's move by the accepted distance.
+    /// Unlike an ordinary vertical move it tests the blocks even for no distance, so a zero probe still tests the
     /// blocks under the current bottom boundary. It checks no solid enemies.
     /// </summary>
     /// <param name="level">The room's collision blocks.</param>
     /// <param name="state">A collision probe copy; its position receives the accepted distance.</param>
     /// <param name="owner">The Samus whose collision reactions act, or null for an ownerless probe.</param>
-    /// <param name="displacement">Signed 16.16 distance to test; zero tests the current bottom boundary.</param>
-    /// <param name="scanLeftToRight">Scan order chosen by the NMI frame counter's parity.</param>
-    /// <param name="plms">The room's PLM owner for special and bombable blocks.</param>
+    /// <param name="pose">
+    /// The pose being installed, which the elevator ride's standing-pose gate tests: the game writes it to Samus's
+    /// pose before the larger-radius check.
+    /// </param>
+    /// <param name="displacement">The distance to test, negative upward; zero tests the current bottom boundary.</param>
+    /// <param name="scanLeftToRight">Scan order chosen by the frame counter's parity.</param>
+    /// <param name="roomObjects">The room's room-object owner for special and bombable blocks.</param>
     internal static BlockMoveResult ProbeChangedPoseVertical(
-
         RoomLevelData level,
         SamusKinematicsState state,
         SamusState? owner,
-        int displacement,
+        SamusPoseId pose,
+        SignedSixteenSixteen displacement,
         bool scanLeftToRight,
-        ISamusRoomPlms? plms)
+        ISamusRoomObjects roomObjects)
     {
-
         Ensure.NotNull(level);
         Ensure.NotNull(state);
-        VerticalTerrainScan scan = ScanVerticalTerrain(new SamusTerrain { Level = level, Plms = plms }, state, owner, new VerticalTerrainProbe { Displacement = displacement, ScanLeftToRight = scanLeftToRight, CanBreakBombBlocks = false, PublishDoorSideEffects = true, BlockReactionDirection = SamusCollisionDirection.NonDirectionalProbe });
-        state.Position = state.Position.AdvanceY(SnesSignedSixteenSixteen.FromRaw(scan.AcceptedDisplacement));
+        VerticalTerrainScan scan = ScanVerticalTerrain(new SamusTerrain { Level = level, RoomObjects = roomObjects }, state, owner, pose, new VerticalTerrainProbe { Displacement = displacement, ScanLeftToRight = scanLeftToRight, CanBreakBombBlocks = false, DoorBlocks = DoorBlockMeeting.Contacts, Observes = true });
+        state.Position = state.Position.AdvanceY(scan.AcceptedDisplacement);
         return new BlockMoveResult(scan.AcceptedDisplacement, scan.Collided);
     }
 
     /// <summary>
-    /// Executes collision-bomb setup without installing its independent PLM handler.
+    /// Samus's collision meeting a door block (#2545): the contact she makes with it, which the room's door contacts act
+    /// on unless an elevator carries her past it; returns whether the block stops her as a solid block does.
     /// </summary>
-    /// <remarks>
-    /// This narrowly retained fallback is for direct collision tests and embedders that do
-    /// not own a room runtime. The playable runtime always passes <see cref="ISamusRoomPlms"/>
-    /// and therefore never takes this incomplete branch.
-    /// </remarks>
-    private static bool ClearCollisionTypeWithoutLifecycle(RoomLevelData level, int blockIndex)
+    /// <param name="terrain">The room's level, where the block leads, and its door contacts.</param>
+    /// <param name="block">The door block she met.</param>
+    /// <param name="pose">Her pose, which decides whether the elevator's door arms the elevator.</param>
+    /// <param name="meeting">Whether the move contacts door blocks or is carried past them.</param>
+    private static bool MeetDoorBlock(SamusTerrain terrain, RoomCollisionBlock block, SamusPoseId? pose, DoorBlockMeeting meeting)
     {
-        level.SetForegroundEntry(blockIndex, RoomPlmVisualBlockDefinitions.CollisionBombParent);
-        return true;
+        DoorContact contact = DoorContact.Of(terrain.Level.DoorExitAt(block), pose.ForRoomCollision());
+        switch (meeting)
+        {
+            case DoorBlockMeeting.Contacts:
+                terrain.RoomObjects.DoorContacts.Meet(contact);
+                break;
+            case DoorBlockMeeting.CarriedPastByElevator:
+                break;
+            default:
+                throw new InvalidOperationException($"Undefined {nameof(DoorBlockMeeting)} {meeting}.");
+        }
+        return contact.Blocks;
     }
 
     /// <summary>
-    /// Runs the shared bomb-block setup for non-solid cells without consuming carry.
+    /// Runs the shared bomb-block setup for non-solid cells without consuming its collision result.
     /// </summary>
-    private static void ActivateCollisionBombableAir(RoomLevelData level, RoomCollisionBlock block,
-        SamusState? owner, bool explicitAdmission, ISamusRoomPlms? plms)
+    /// <param name="terrain">The room's level and room objects.</param>
+    /// <param name="block">The bombable air block Samus met.</param>
+    /// <param name="reaction">The block's bombable reaction.</param>
+    /// <param name="owner">The Samus whose collision reactions act, or null for an ownerless probe.</param>
+    /// <param name="explicitAdmission">Whether the probe admits the break whatever Samus's pose.</param>
+    private static void ActivateCollisionBombableAir(
+        SamusTerrain terrain,
+        RoomCollisionBlock block,
+        BombableReaction reaction,
+        SamusState? owner,
+        bool explicitAdmission)
     {
-        // Native horizontal/vertical air dispatch invokes the same setup as solid
-        // bomb blocks, but ignores its carry. Rejection or exhausted actor slots
-        // must never turn this non-solid cell into a movement obstruction.
-        if (block.Bts.UsesAreaReactionTable || !CanBreakCollisionBombBlock(owner, explicitAdmission))
+        // The game's horizontal and vertical air reactions invoke the same setup as solid
+        // bomb blocks, but ignores its collision result. A refused break, or one with no room left for its
+        // effect, must never turn this non-solid cell into a movement obstruction.
+        if (!BlockReactionChanges.TryCollisionBomb(reaction, out BlockReactionChange? change)
+            || !CanBreakCollisionBombBlock(owner, explicitAdmission))
             return;
-        if (plms is not null)
-            plms.BlockReactions.TrySpawnCollisionBombBlock(level, block.Index, block.Bts);
-        else
-            ClearCollisionTypeWithoutLifecycle(level, block.Index);
+        terrain.RoomObjects.BlockReactions.TrySpawnCollisionBombBlock(terrain.Level, block.At, change);
     }
 
     /// <summary>
-    /// Setup $84:CE83 reads the live boost stage and pose for every scan that reaches it,
-    /// independently of the movement handler; this includes the observational wall-jump
+    /// The contact attack a move makes as it meets the blocks Samus lies in (#2558): <paramref name="owner"/>'s live one, or
+    /// none for a move with no Samus, which carries no attack of its own.
+    /// </summary>
+    private static SamusBodyAttack BodyAttackOf(SamusState? owner) =>
+        owner is null ? SamusBodyAttack.None : owner.HorizontalSpeed.BodyAttack;
+
+    /// <summary>
+    /// The bomb-block setup reads the live boost stage and pose for every scan that reaches it,
+    /// independently of the movement owner; this includes the observational wall-jump
     /// probe. Explicit admissions remain for ownerless probes.
     /// </summary>
     private static bool CanBreakCollisionBombBlock(SamusState? owner, bool explicitAdmission) =>
@@ -803,106 +968,96 @@ public static class SamusBlockCollision
 
     /// <summary>
     /// Resolves a non-square slope against Samus's leading vertical boundary and retains
-    /// the clipped 16.16 distance when the slope intercepts the requested travel.
+    /// the clipped distance when the slope intercepts the requested travel.
     /// </summary>
     private static SlopeClip ClipVerticalToNonSquareSlope(
         SamusKinematicsState state,
         RoomCollisionBlock block,
         int blockX,
-        int displacement,
-        ushort targetCenter,
+        SignedSixteenSixteen displacement,
+        int targetCenter,
         bool reactsDownward)
     {
         bool movingDown = reactsDownward;
 
         // Non-square slopes react vertically only under Samus's center column. The broader
-        // X-radius scan still visits neighboring blocks, but $94:86FE rejects them here.
-        if ((state.Position.X.Whole >> 4) != blockX)
+        // X-radius scan still visits neighboring blocks, but the slope reaction rejects them here.
+        if (RoomGridConversions.PixelToBlock(state.Position.X.Whole) != blockX)
             return new SlopeClip(displacement, false);
 
         if (movingDown)
         {
-            if (block.Bts.SlopeFlipsVertically)
+            if (block.Behavior.Slope.FlipsVertically)
                 return new SlopeClip(displacement, false);
 
-            int height = SamusSlopePhysics.ReadAlignmentHeight(block.Bts, state.Position.X.Whole);
-            int bottomNibble = unchecked((ushort)(state.Radius.Y + targetCenter - 1)) & 15;
-            short correction = unchecked((short)(height - bottomNibble - 1));
+            int height = SamusSlopePhysics.ReadAlignmentHeight(block.Behavior, state.Position.X.Whole);
+            int bottomDepth = RoomGridConversions.OffsetWithinBlock(state.Radius.Y + targetCenter - 1);
+            int correction = height - bottomDepth - 1;
             if (correction > 0)
                 return new SlopeClip(displacement, false);
 
-            int whole = unchecked((short)(SnesSixteenSixteen.WholeOf(displacement))) + correction;
-            if (whole < 0)
-                whole = 0;
-            return new SlopeClip(SnesSixteenSixteen.FromWhole(whole), true);
+            return new SlopeClip(ClippedToSlope(displacement, correction), true);
         }
         else
         {
-            if (!block.Bts.SlopeFlipsVertically)
+            if (!block.Behavior.Slope.FlipsVertically)
                 return new SlopeClip(displacement, false);
 
-            int height = SamusSlopePhysics.ReadAlignmentHeight(block.Bts, state.Position.X.Whole);
-            int invertedTopNibble = ((targetCenter - state.Radius.Y) & 15) ^ 15;
-            short correction = unchecked((short)(height - invertedTopNibble - 1));
+            int height = SamusSlopePhysics.ReadAlignmentHeight(block.Behavior, state.Position.X.Whole);
+            int topDepth = RoomGridConversions.OffsetFromBlockEnd(targetCenter - state.Radius.Y);
+            int correction = height - topDepth - 1;
             if (correction > 0)
                 return new SlopeClip(displacement, false);
 
-            int whole = unchecked((short)(SnesSixteenSixteen.WholeOf(displacement))) + correction;
-            if (whole < 0)
-                whole = 0;
-            return new SlopeClip(SnesSixteenSixteen.FromWhole(whole), true);
+            return new SlopeClip(ClippedToSlope(displacement, correction), true);
         }
+
+        // The clipped travel is the displacement's whole pixels moved back by the slope's correction, never below
+        // zero, the fraction dropped. The correction is zero or negative, so the slope never lengthens the travel.
+        static SignedSixteenSixteen ClippedToSlope(SignedSixteenSixteen displacement, int correction) =>
+            SignedSixteenSixteen.FromWholePixels(Math.Max(0, displacement.WholePixels + correction));
     }
 
     /// <summary>
-    /// Ports <c>BlockColl_Horiz_Slope_Square</c> at <c>$94:8D2B</c>.
+    /// Reacts to a square slope during horizontal block collision.
     /// </summary>
     private static bool ReactHorizontalSquareSlope(
         SamusKinematicsState state,
         RoomCollisionBlock block,
-        int displacement,
-        ushort leadingBoundary,
+        SignedSixteenSixteen displacement,
+        int leadingBoundary,
         int remainingRows,
         int totalRows,
-        out int clippedDisplacement)
+        out SignedSixteenSixteen clippedDisplacement)
     {
-        int shape = block.Bts.SlopeShape;
-        int orientation = block.Bts.SlopeOrientation;
-
-        // ci_r32 is the leading X boundary. Its bit three selects the left/right 8-pixel
-        // half; BTS orientation occupies the same two-bit quadrant coordinate. XOR is
-        // literal native indexing, not a geometric simplification.
-        int quadrant = 4 * shape + (orientation ^ ((leadingBoundary & 8) >> 3));
-        bool selectedSolid = SquareSlopeDefinitions.ReadSamusQuadrant(quadrant) != 0;
+        // The leading X boundary's eight-pixel half selects the column; the scan starts in the top row and then
+        // tests the row below it.
+        SquareSlopeShape shape = SquareSlopes.ShapeOf(block.Behavior);
+        SquareSlopeQuadrant quadrant = SquareSlopeQuadrant.Showing(block.Behavior, SquareSlopeQuadrant.ColumnFor(leadingBoundary), SquareSlopeRowHalf.Top);
+        bool selectedSolid = SquareSlopes.IsSolid(shape, quadrant);
         bool collide;
 
         if (remainingRows == 0)
         {
             // On the bottom scanned block, the body's bottom half can accept the selected
-            // quadrant directly. Otherwise the routine falls through to the opposite
+            // quadrant directly. Otherwise the test goes on to the opposite
             // vertical quadrant test below.
-            if (((state.Radius.Y + state.Position.Y.Whole - 1) & 8) == 0 && !selectedSolid)
+            if (!RoomGridConversions.InSecondHalfOfBlock(state.Radius.Y + state.Position.Y.Whole - 1) && !selectedSolid)
             {
                 clippedDisplacement = displacement;
                 return false;
             }
 
-            collide = selectedSolid || SquareSlopeDefinitions.ReadSamusQuadrant(quadrant ^ 2) != 0;
+            collide = selectedSolid || SquareSlopes.IsSolid(shape, quadrant.OtherRow);
         }
         else
         {
-            // The first scanned row is remainingRows==totalRows; intermediate rows always
-            // test the selected quadrant. The top-body bit supplies the native exception on
-            // that first row before the opposite vertical quadrant is consulted.
-            if (remainingRows != totalRows || ((state.Position.Y.Whole - state.Radius.Y) & 8) == 0)
-            {
-                if (selectedSolid)
-                {
-                    goto Clip;
-                }
-            }
-
-            collide = SquareSlopeDefinitions.ReadSamusQuadrant(quadrant ^ 2) != 0;
+            // Every row after the first tests the selected quadrant. On the first row, Samus's
+            // top lying in a block's lower half is the exception; a selected quadrant that is not tested or not solid
+            // leaves the opposite vertical quadrant to decide.
+            bool selectedTested = remainingRows != totalRows ||
+                !RoomGridConversions.InSecondHalfOfBlock(state.Position.Y.Whole - state.Radius.Y);
+            collide = (selectedTested && selectedSolid) || SquareSlopes.IsSolid(shape, quadrant.OtherRow);
         }
 
         if (!collide)
@@ -911,7 +1066,6 @@ public static class SamusBlockCollision
             return false;
         }
 
-    Clip:
         clippedDisplacement = ClipHorizontalToSquareSlope(
             state,
             displacement,
@@ -920,52 +1074,44 @@ public static class SamusBlockCollision
     }
 
     /// <summary>
-    /// Ports <c>BlockColl_Vert_Slope_Square</c> at <c>$94:8DBD</c>.
+    /// Reacts to a square slope during vertical block collision.
     /// </summary>
     private static bool ReactVerticalSquareSlope(
         SamusKinematicsState state,
         RoomCollisionBlock block,
-        int displacement,
-        ushort leadingBoundary,
+        SignedSixteenSixteen displacement,
+        int leadingBoundary,
         int blocksLeftToCheck,
         int totalColumns,
-        out int clippedDisplacement)
+        out SignedSixteenSixteen clippedDisplacement)
     {
-        int shape = block.Bts.SlopeShape;
-        int orientation = block.Bts.SlopeOrientation;
-
-        // Vertical collision uses leading Y bit three as the high quadrant-coordinate bit,
-        // hence >>2 yields zero or two. The horizontal counter is the native number of
-        // physical blocks left: LTR counts span..0 while RTL counts 0..span.
-        int quadrant = 4 * shape + (orientation ^ ((leadingBoundary & 8) >> 2));
-        bool selectedSolid = SquareSlopeDefinitions.ReadSamusQuadrant(quadrant) != 0;
+        // Vertical collision takes the row from the leading Y boundary's eight-pixel half. The horizontal counter is
+        // the number of physical blocks left: left-to-right counts span..0 while right-to-left counts 0..span.
+        SquareSlopeShape shape = SquareSlopes.ShapeOf(block.Behavior);
+        SquareSlopeQuadrant quadrant = SquareSlopeQuadrant.Showing(block.Behavior, SquareSlopeColumnHalf.Left, SquareSlopeQuadrant.RowFor(leadingBoundary));
+        bool selectedSolid = SquareSlopes.IsSolid(shape, quadrant);
         bool collide;
 
-        // $1A=0 always denotes the physical rightmost block, independent of which of the
-        // two alternating scan routines reached it. $1A=$1C denotes the physical leftmost
+        // A blocks-left count of zero always denotes the physical rightmost block, independent of
+        // which of the two alternating scans reached it. A count equal to the span denotes the physical leftmost
         // block. Interior blocks necessarily test both eight-pixel halves.
         if (blocksLeftToCheck == 0)
         {
-            if (((state.Radius.X + state.Position.X.Whole - 1) & 8) == 0 && !selectedSolid)
+            if (!RoomGridConversions.InSecondHalfOfBlock(state.Radius.X + state.Position.X.Whole - 1) && !selectedSolid)
             {
                 clippedDisplacement = displacement;
                 return false;
             }
 
-            collide = selectedSolid || SquareSlopeDefinitions.ReadSamusQuadrant(quadrant ^ 1) != 0;
+            collide = selectedSolid || SquareSlopes.IsSolid(shape, quadrant.OtherColumn);
         }
         else
         {
-            if (blocksLeftToCheck != totalColumns ||
-                ((state.Position.X.Whole - state.Radius.X) & 8) == 0)
-            {
-                if (selectedSolid)
-                {
-                    goto Clip;
-                }
-            }
-
-            collide = SquareSlopeDefinitions.ReadSamusQuadrant(quadrant ^ 1) != 0;
+            // The physical leftmost block skips the selected quadrant when Samus's left edge lies in its right half; a
+            // selected quadrant that is not tested or not solid leaves the opposite horizontal quadrant to decide.
+            bool selectedTested = blocksLeftToCheck != totalColumns ||
+                !RoomGridConversions.InSecondHalfOfBlock(state.Position.X.Whole - state.Radius.X);
+            collide = (selectedTested && selectedSolid) || SquareSlopes.IsSolid(shape, quadrant.OtherColumn);
         }
 
         if (!collide)
@@ -974,246 +1120,198 @@ public static class SamusBlockCollision
             return false;
         }
 
-    Clip:
         clippedDisplacement = ClipVerticalToSquareSlope(
             state,
             displacement,
             leadingBoundary);
-        // $94:8E43 publishes support on a downward square-slope hit. Without this
-        // latch, fast running probes farther than the eight-pixel floor thickness
-        // on the next frame and can embed Samus below its surface.
-        if (displacement >= 0) state.PositionAdjustedBySlope = true;
+        // A downward square-slope hit counts as standing on the slope, so a fast run's next probe meets its surface.
+        if (!displacement.IsNegative) state.RestOnSlope();
         return true;
     }
 
-    /// <summary>Clips horizontal travel at a solid block and writes the native X fraction for the hit side.</summary>
-    private static int ClipHorizontalToSolid(
+    /// <summary>Clips horizontal travel at a solid block and writes the X fraction for the hit side.</summary>
+    private static SignedSixteenSixteen ClipHorizontalToSolid(
         SamusKinematicsState state,
-        int displacement,
-        ushort leadingBoundary)
+        SignedSixteenSixteen displacement,
+        int leadingBoundary)
     {
-        if (displacement < 0)
+        if (displacement.IsNegative)
         {
-            short whole = unchecked((short)(state.Radius.X + (leadingBoundary | 15) + 1 - state.Position.X.Whole));
+            int whole = TerrainScanEdges.Approach(state.Radius.X + RoomGridConversions.BlockEnd(leadingBoundary) + 1, state.Position.X.Whole);
             if (whole >= 0)
                 whole = 0;
-            state.Position = state.Position.WithFractionX(0);
-            return SnesSixteenSixteen.FromWhole(whole);
+            state.Position = state.Position.WithFractionX(PixelFraction.None);
+            return SignedSixteenSixteen.FromWholePixels(whole);
         }
         else
         {
-            short whole = unchecked((short)((leadingBoundary & ~15) - state.Radius.X - state.Position.X.Whole));
+            int whole = TerrainScanEdges.Approach(RoomGridConversions.BlockStart(leadingBoundary) - state.Radius.X, state.Position.X.Whole);
             if (whole < 0)
                 whole = 0;
-            state.Position = state.Position.WithFractionX(ushort.MaxValue);
-            return SnesSixteenSixteen.FromWhole(whole);
+            state.Position = state.Position.WithFractionX(PixelFraction.Last);
+            return SignedSixteenSixteen.FromWholePixels(whole);
         }
     }
 
-    /// <summary>Clips horizontal travel at the occupied half of a square slope tile.</summary>
-    private static int ClipHorizontalToSquareSlope(
+    /// <summary>Clips horizontal travel at the occupied half of a square slope block.</summary>
+    private static SignedSixteenSixteen ClipHorizontalToSquareSlope(
         SamusKinematicsState state,
-        int displacement,
-        ushort leadingBoundary)
+        SignedSixteenSixteen displacement,
+        int leadingBoundary)
     {
-        if (displacement < 0)
+        if (displacement.IsNegative)
         {
-            short whole = unchecked((short)(
-                state.Radius.X + (leadingBoundary | 7) + 1 - state.Position.X.Whole));
+            int whole = TerrainScanEdges.Approach(
+                state.Radius.X + RoomGridConversions.HalfBlockEnd(leadingBoundary) + 1, state.Position.X.Whole);
             if (whole >= 0)
                 whole = 0;
-            state.Position = state.Position.WithFractionX(0);
-            return SnesSixteenSixteen.FromWhole(whole);
+            state.Position = state.Position.WithFractionX(PixelFraction.None);
+            return SignedSixteenSixteen.FromWholePixels(whole);
         }
 
-        short rightWhole = unchecked((short)(
-            (leadingBoundary & ~7) - state.Radius.X - state.Position.X.Whole));
+        int rightWhole = TerrainScanEdges.Approach(
+            RoomGridConversions.HalfBlockStart(leadingBoundary) - state.Radius.X, state.Position.X.Whole);
         if (rightWhole < 0)
             rightWhole = 0;
-        state.Position = state.Position.WithFractionX(ushort.MaxValue);
-        return SnesSixteenSixteen.FromWhole(rightWhole);
+        state.Position = state.Position.WithFractionX(PixelFraction.Last);
+        return SignedSixteenSixteen.FromWholePixels(rightWhole);
     }
 
-    /// <summary>Clips vertical travel at a solid block and writes the native Y fraction for the hit side.</summary>
-    private static int ClipVerticalToSolid(
+    /// <summary>Clips vertical travel at a solid block and writes the Y fraction for the hit side.</summary>
+    private static SignedSixteenSixteen ClipVerticalToSolid(
         SamusKinematicsState state,
-        int displacement,
-        ushort leadingBoundary)
+        SignedSixteenSixteen displacement,
+        int leadingBoundary)
     {
-        if (displacement < 0)
+        if (displacement.IsNegative)
         {
-            short whole = unchecked((short)(state.Radius.Y + (leadingBoundary | 15) + 1 - state.Position.Y.Whole));
+            int whole = TerrainScanEdges.Approach(state.Radius.Y + RoomGridConversions.BlockEnd(leadingBoundary) + 1, state.Position.Y.Whole);
             if (whole >= 0)
                 whole = 0;
-            state.Position = state.Position.WithFractionY(0);
-            return SnesSixteenSixteen.FromWhole(whole);
+            state.Position = state.Position.WithFractionY(PixelFraction.None);
+            return SignedSixteenSixteen.FromWholePixels(whole);
         }
         else
         {
-            short whole = unchecked((short)((leadingBoundary & ~15) - state.Radius.Y - state.Position.Y.Whole));
+            int whole = TerrainScanEdges.Approach(RoomGridConversions.BlockStart(leadingBoundary) - state.Radius.Y, state.Position.Y.Whole);
             if (whole < 0)
                 whole = 0;
-            state.Position = state.Position.WithFractionY(ushort.MaxValue);
-            return SnesSixteenSixteen.FromWhole(whole);
+            state.Position = state.Position.WithFractionY(PixelFraction.Last);
+            return SignedSixteenSixteen.FromWholePixels(whole);
         }
     }
 
     /// <summary>Clips vertical travel against a square slope, marking support on downward contact.</summary>
-    private static int ClipVerticalToSquareSlope(
+    private static SignedSixteenSixteen ClipVerticalToSquareSlope(
         SamusKinematicsState state,
-        int displacement,
-        ushort leadingBoundary)
+        SignedSixteenSixteen displacement,
+        int leadingBoundary)
     {
-        if (displacement < 0)
+        if (displacement.IsNegative)
         {
-            short whole = unchecked((short)(
-                state.Radius.Y + (leadingBoundary | 7) + 1 - state.Position.Y.Whole));
+            int whole = TerrainScanEdges.Approach(
+                state.Radius.Y + RoomGridConversions.HalfBlockEnd(leadingBoundary) + 1, state.Position.Y.Whole);
             if (whole >= 0)
                 whole = 0;
-            state.Position = state.Position.WithFractionY(0);
-            return SnesSixteenSixteen.FromWhole(whole);
+            state.Position = state.Position.WithFractionY(PixelFraction.None);
+            return SignedSixteenSixteen.FromWholePixels(whole);
         }
 
-        short downWhole = unchecked((short)(
-            (leadingBoundary & ~7) - state.Radius.Y - state.Position.Y.Whole));
+        int downWhole = TerrainScanEdges.Approach(
+            RoomGridConversions.HalfBlockStart(leadingBoundary) - state.Radius.Y, state.Position.Y.Whole);
         if (downWhole < 0)
             downWhole = 0;
-        state.Position = state.Position.WithFractionY(ushort.MaxValue);
+        state.Position = state.Position.WithFractionY(PixelFraction.Last);
 
-        // Only the downward square-slope clip writes this flag. $90:923F consumes it to use
+        // Only the downward square-slope clip writes this flag. The no-speed vertical move consumes it to use
         // a one-pixel grounding probe instead of total-horizontal-speed-plus-one.
-        state.PositionAdjustedBySlope = true;
-        return SnesSixteenSixteen.FromWhole(downWhole);
+        state.RestOnSlope();
+        return SignedSixteenSixteen.FromWholePixels(downWhole);
     }
 
-    /// <summary>Counts tile rows touched by Samus's current vertical collision extent.</summary>
+    /// <summary>Counts block rows touched by Samus's current vertical collision extent.</summary>
     private static int GetVerticalBlockSpan(SamusKinematicsState state)
     {
-        ushort alignedTop = unchecked((ushort)(state.Position.Y.Whole - state.Radius.Y));
-        alignedTop &= ushort.MaxValue & ~15;
-        return unchecked((ushort)(state.Radius.Y + state.Position.Y.Whole - 1 - alignedTop)) >> 4;
+        int alignedTop = RoomGridConversions.BlockStart(TerrainScanEdges.Edge(state.Position.Y.Whole - state.Radius.Y));
+        return RoomGridConversions.WholeBlocksIn(TerrainScanEdges.Edge(state.Radius.Y + state.Position.Y.Whole - 1 - alignedTop));
     }
 
-    /// <summary>Counts tile columns touched by Samus's current horizontal collision extent.</summary>
+    /// <summary>Counts block columns touched by Samus's current horizontal collision extent.</summary>
     private static int GetHorizontalBlockSpan(SamusKinematicsState state)
     {
-        ushort alignedLeft = unchecked((ushort)(state.Position.X.Whole - state.Radius.X));
-        alignedLeft &= ushort.MaxValue & ~15;
-        return unchecked((ushort)(state.Radius.X + state.Position.X.Whole - 1 - alignedLeft)) >> 4;
+        int alignedLeft = RoomGridConversions.BlockStart(TerrainScanEdges.Edge(state.Position.X.Whole - state.Radius.X));
+        return RoomGridConversions.WholeBlocksIn(TerrainScanEdges.Edge(state.Radius.X + state.Position.X.Whole - 1 - alignedLeft));
     }
 
     /// <summary>
-    /// Follows collision-extension blocks exactly like the `$94:9515/$9535` redispatch
-    /// loop. Type `$5` adds signed BTS horizontally; type `$D` adds signed BTS rows.
-    /// A zero BTS returns carry clear immediately and therefore behaves as air.
-    /// </summary>
-    internal static bool TryResolveExtension(
-        RoomLevelData level,
-        ref RoomCollisionBlock block)
-    {
-        int blockCount = checked(level.Size.X * level.Size.Y);
-        for (int hops = 0; hops < blockCount; hops++)
-        {
-            int delta = block.CollisionType switch
-            {
-                RoomCollisionType.HorizontalExtension when
-                    block.Bts != RoomBlockBehaviorValues.None => block.Bts.ExtensionOffset,
-                RoomCollisionType.VerticalExtension when
-                    block.Bts != RoomBlockBehaviorValues.None =>
-                    block.Bts.ExtensionOffset * level.Size.X,
-                RoomCollisionType.HorizontalExtension or RoomCollisionType.VerticalExtension => 0,
-                RoomCollisionType.Air or RoomCollisionType.Slope or RoomCollisionType.SpikeAir or
-                    RoomCollisionType.SpecialAir or RoomCollisionType.ShootableAir or RoomCollisionType.UnusedAir or
-                    RoomCollisionType.BombableAir or RoomCollisionType.SolidBlock or RoomCollisionType.DoorBlock or
-                    RoomCollisionType.SpikeBlock or RoomCollisionType.SpecialBlock or
-                    RoomCollisionType.ShootableBlock or RoomCollisionType.GrappleBlock or
-                    RoomCollisionType.BombableBlock => int.MinValue,
-                _ => throw new InvalidOperationException($"Undefined RoomCollisionType {block.CollisionType}."),
-            };
-
-            if (delta == int.MinValue)
-                return true;
-            if (delta == 0)
-                return false;
-
-            int targetIndex = block.Index + delta;
-            if ((uint)targetIndex >= (uint)blockCount)
-            {
-                throw new InvalidDataException(
-                    $"Collision extension block {block.Index} type ${(int)block.CollisionType:X1}/" +
-                    $"BTS ${block.Bts.Value:X2} resolves outside room level data.");
-            }
-            block = level.GetCollisionBlockByIndex(targetIndex);
-        }
-
-        throw new InvalidDataException(
-            $"Collision extension chain beginning at block {block.Index} contains a cycle.");
-    }
-
-    /// <summary>
-    /// Native PostGrappleCollisionDetection ($90:EF22), using the vertical dispatcher
-    /// at $94:84CD. Call before replacing the connected pose and its collision radius.
+    /// The collision check after a grapple, using the vertical step.
+    /// Call before replacing the connected pose and its collision radius.
     /// </summary>
     public static void EjectAfterGrapple(RoomLevelData level, SamusKinematicsState state)
     {
-        // Native horizontal scans only populate scratch distances: this routine never
-        // applies them. These probes do not trigger PLMs, doors, damage, or enemies.
-        int up = GrappleVerticalOverlap(level, state, direction: VerticalDirection.Down);
-        int down = GrappleVerticalOverlap(level, state, direction: VerticalDirection.Up);
-        if (up == 0 || down != 0) return;
-        state.Position -= new Offset16<RoomPixels>(0, unchecked((short)up));
-        // Tall bodies may overlap two rows. Retail repeats once, not until clear.
-        if (state.Radius.Y >= 16)
-            state.Position = state.Position.WithWholeY(unchecked((ushort)(state.Position.Y.Whole - GrappleVerticalOverlap(level, state, direction: VerticalDirection.Down))));
+        // The overlap probes above and below Samus only measure distances; the check moves her at most by the
+        // overlap below. These probes do not trigger room objects, doors, damage, or enemies.
+        int below = GrappleVerticalOverlap(level, state, direction: VerticalDirection.Down);
+        int above = GrappleVerticalOverlap(level, state, direction: VerticalDirection.Up);
+        if (below == 0 || above != 0) return;
+        state.Position -= new Offset16<RoomPixels>(0, below);
+        // A body whose radius reaches a block's height may overlap two rows. The check repeats once, not until clear.
+        if (state.Radius.Y >= RoomGridConversions.BlockPixels)
+            state.Position = state.Position.WithWholeY(state.Position.Y.Whole - GrappleVerticalOverlap(level, state, direction: VerticalDirection.Down));
     }
 
     /// <summary>
     /// Measures block overlap in the selected vertical direction after grapple releases
-    /// Samus, allowing the caller to eject her before the new pose radius is installed.
+    /// Samus, so the release can eject her before the new pose radius is installed.
     /// </summary>
     private static int GrappleVerticalOverlap(RoomLevelData level, SamusKinematicsState state, VerticalDirection direction)
     {
-        int boundary = unchecked((ushort)(state.Position.Y.Whole + (direction == VerticalDirection.Down ? state.Radius.Y - 1 : -state.Radius.Y)));
-        int left = unchecked((ushort)(state.Position.X.Whole - state.Radius.X));
-        int right = unchecked((ushort)(state.Position.X.Whole + state.Radius.X - 1));
-        int firstColumn = left >> 4;
-        int lastColumn = right >> 4;
+        int boundary = TerrainScanEdges.Edge(state.Position.Y.Whole + (direction == VerticalDirection.Down ? state.Radius.Y - 1 : -state.Radius.Y));
+        int left = TerrainScanEdges.Edge(state.Position.X.Whole - state.Radius.X);
+        int right = TerrainScanEdges.Edge(state.Position.X.Whole + state.Radius.X - 1);
+        int firstColumn = RoomGridConversions.PixelToBlock(left);
+        int lastColumn = RoomGridConversions.PixelToBlock(right);
         int maximum = 0;
         for (int column = firstColumn; column <= lastColumn; column++)
         {
-            RoomCollisionBlock block = level.GetCollisionBlockOrPrefilledSolid(new(unchecked((ushort)column), unchecked((ushort)(boundary >> 4))));
-            int depth;
-            // The post-grapple table treats even vertical extensions as solid, without
-            // following BTS. Ordinary movement's dispatcher is not interchangeable.
-            if (block.CollisionType >= RoomCollisionType.SolidBlock)
-                depth = boundary & 15;
+            RoomCollisionBlock block = level.GetCollisionBlockOrEdgeSolid(new(TerrainScanEdges.Block(column), RoomGridConversions.PixelToBlock(boundary)));
+            // The overlap counts the pixels from the solid edge through Samus's boundary pixel, which it includes; a
+            // column she does not overlap counts none.
+            int overlap;
+            // After a grapple even vertical extensions count as solid, without following their
+            // behaviour, unlike ordinary movement.
+            if (block.CollisionType.IsSolidKind())
+                overlap = RoomGridConversions.OffsetWithinBlock(boundary) + 1;
             else if (block.CollisionType != RoomCollisionType.Slope)
                 continue;
-            else if (block.Bts.IsNonSquareSlope)
+            else if (block.Behavior.Slope.IsNonSquare)
             {
-                if (column != state.Position.X.Whole >> 4) continue;
-                if (block.Bts.SlopeFlipsVertically == (direction == VerticalDirection.Down))
-                    depth = boundary & 15;
+                if (column != RoomGridConversions.PixelToBlock(state.Position.X.Whole)) continue;
+                if (block.Behavior.Slope.FlipsVertically == (direction == VerticalDirection.Down))
+                    overlap = RoomGridConversions.OffsetWithinBlock(boundary) + 1;
                 else
                 {
-                    int difference = SamusSlopePhysics.ReadAlignmentHeight(block.Bts, state.Position.X.Whole) - (boundary & 15) - 1;
-                    depth = direction == VerticalDirection.Down ? (difference <= 0 ? ~difference : -1) : (difference >= 0 ? difference : -1);
+                    int difference = SamusSlopePhysics.ReadAlignmentHeight(block.Behavior, state.Position.X.Whole) - RoomGridConversions.OffsetWithinBlock(boundary) - 1;
+                    overlap = direction == VerticalDirection.Down ? (difference <= 0 ? -difference : 0) : (difference >= 0 ? difference + 1 : 0);
                 }
             }
             else
             {
-                int quadrant = 4 * block.Bts.SlopeShape + (block.Bts.SlopeOrientation ^ ((boundary & 8) >> 2));
-                bool selected = SquareSlopeDefinitions.ReadSamusQuadrant(quadrant) != 0;
+                SquareSlopeShape shape = SquareSlopes.ShapeOf(block.Behavior);
+                SquareSlopeQuadrant quadrant = SquareSlopeQuadrant.Showing(block.Behavior, SquareSlopeColumnHalf.Left, SquareSlopeQuadrant.RowFor(boundary));
+                bool selected = SquareSlopes.IsSolid(shape, quadrant);
                 bool collides;
                 if (column == lastColumn)
-                    collides = (right & 8) == 0 ? selected : selected || SquareSlopeDefinitions.ReadSamusQuadrant(quadrant ^ 1) != 0;
-                else if (column != firstColumn || (left & 8) == 0)
-                    collides = selected || SquareSlopeDefinitions.ReadSamusQuadrant(quadrant ^ 1) != 0;
+                    collides = !RoomGridConversions.InSecondHalfOfBlock(right) ? selected : selected || SquareSlopes.IsSolid(shape, quadrant.OtherColumn);
+                else if (column != firstColumn || !RoomGridConversions.InSecondHalfOfBlock(left))
+                    collides = selected || SquareSlopes.IsSolid(shape, quadrant.OtherColumn);
                 else
-                    collides = SquareSlopeDefinitions.ReadSamusQuadrant(quadrant ^ 1) != 0;
-                depth = collides ? (direction == VerticalDirection.Down ? boundary & 7 : (boundary & 7) ^ 7) : -1;
+                    collides = SquareSlopes.IsSolid(shape, quadrant.OtherColumn);
+                overlap = collides
+                    ? (direction == VerticalDirection.Down ? RoomGridConversions.OffsetWithinHalfBlock(boundary) : RoomGridConversions.OffsetFromHalfBlockEnd(boundary)) + 1
+                    : 0;
             }
-            maximum = Math.Max(maximum, depth + 1);
+            maximum = Math.Max(maximum, overlap);
         }
         return maximum;
     }

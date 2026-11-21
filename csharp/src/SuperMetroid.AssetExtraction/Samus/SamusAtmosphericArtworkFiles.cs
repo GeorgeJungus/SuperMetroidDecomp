@@ -1,24 +1,28 @@
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.Core;
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Samus.Artwork;
-using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.AssetExtraction.Cartridge;
 
 namespace SuperMetroid.AssetExtraction.Samus;
 
-/// <summary>Extracts the two authored direct small-OBJ atmospheric lists as editable JSON.</summary>
-[CpuBusBoundary("codec: ROM Samus atmospheric small-OBJ lists → atmospheric artwork files")]
+/// <summary>
+/// Extracts the two authored direct small-OBJ atmospheric lists as JSON into the Samus body component's import data
+/// (#1638): their entries are packed sprite attributes only the atmosphere sheet is composed from, so the installation
+/// holds the sheet's pictures and none of the lists.
+/// </summary>
 public static class SamusAtmosphericArtworkFiles
 {
-    /// <summary>Stock/override JSON filename for the four-frame footstep list and shared four-frame lava/dust direct-OBJ list.</summary>
-    public const string ArtworkFileName = "samus-atmosphere.json";
-    /// <summary>Stock manifest filename recording version-one format, cartridge provenance, and the atmospheric JSON's SHA-256.</summary>
-    public const string ManifestFileName = "samus-atmosphere-manifest.json";
-    /// <summary>Schema revision shared by the extracted artwork and its provenance manifest.</summary>
-    private const int FormatVersion = 1;
+    /// <summary>Import-data JSON filename for the four-frame footstep list and shared four-frame lava/dust direct-OBJ list.</summary>
+    private const string ArtworkFileName = "samus-atmosphere.json";
+    /// <summary>Import-data manifest filename recording the format and cartridge provenance of the atmospheric JSON.</summary>
+    private const string ManifestFileName = "samus-atmosphere-manifest.json";
+    /// <summary>
+    /// Schema revision shared by the extracted artwork and its provenance manifest; version 2 stores sprite parts, and
+    /// version 3 is import data the installation never holds (#1638).
+    /// </summary>
+    private const int FormatVersion = 3;
     /// <summary>Strict camel-case JSON contract for both the stock and replacement lists.</summary>
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -31,92 +35,95 @@ public static class SamusAtmosphericArtworkFiles
 
     /// <summary>Checks the native atmospheric pointer bindings and exports the two authored four-word direct small-OBJ attribute lists.</summary>
     /// <param name="bus">Cartridge source for type-one footsteps at $90:8C0F and the shared type-4/6/7 lava/dust list at $90:8C17.</param>
-    /// <param name="directory">Artwork directory, created if absent; existing artwork JSON and companion manifest are overwritten.</param>
-    /// <param name="sourceCartridgeSha256">Caller-supplied provenance recorded verbatim; the post-write load requires the supported cartridge hash.</param>
-    /// <remarks>Type two must keep its intentional zero pointer and mutable-memory path; it is not exported. Packed words retain tile, palette, priority, and flips. Separate writes are not rolled back on later validation failure.</remarks>
+    /// <param name="directory">The Samus body component's import-data directory, created if absent; existing artwork JSON and companion manifest are overwritten.</param>
+    /// <param name="sourceCartridgeSha256">Caller-supplied provenance recorded verbatim.</param>
+    /// <remarks>Type two must keep its intentional zero pointer and mutable-memory path; it is not exported. Packed words retain tile, palette, priority, and flips. Separate writes are not rolled back if a later write fails.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
     /// <exception cref="ArgumentException">The directory is null, empty, or whitespace.</exception>
-    /// <exception cref="InvalidDataException">Native pointer bindings, provenance, or generated list structure are incompatible.</exception>
-    /// <exception cref="IOException">Filesystem output or post-write input fails.</exception>
+    /// <exception cref="InvalidDataException">Native pointer bindings are incompatible.</exception>
+    /// <exception cref="IOException">Filesystem output fails.</exception>
     public static void Extract(ISnesAddressSpace bus, string directory, string sourceCartridgeSha256)
     {
         Ensure.NotNull(bus);
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         Directory.CreateDirectory(directory);
-        int table = SamusMovementRomData.Environment.AtmosphericSpriteAttributeListPointers;
+        int table = SamusSourceDefinitions.AtmosphericSpriteAttributeListPointers.Value;
         // Only nonzero, authored pointers become extracted assets. Type two's zero
         // pointer is an intentional mutable-memory read, not a missing art record.
-        AssertPointer(bus, table, 1, SamusMovementRomData.Environment.TypeOneAtmosphericAttributes);
+        AssertPointer(bus, table, 1, SamusSourceDefinitions.TypeOneAtmosphericAttributes);
         AssertPointer(bus, table, 2, 0);
         foreach (int type in new[] { 4, 6, 7 })
             AssertPointer(bus, table, type,
-                SamusMovementRomData.Environment.SharedAtmosphericAttributes);
+                SamusSourceDefinitions.SharedAtmosphericAttributes);
         var document = new ArtworkDocument(FormatVersion,
-            ReadList(bus, SamusMovementRomData.Environment.TypeOneAtmosphericAttributes),
-            ReadList(bus, SamusMovementRomData.Environment.SharedAtmosphericAttributes));
+            ReadList(bus, SamusSourceDefinitions.TypeOneAtmosphericAttributes),
+            ReadList(bus, SamusSourceDefinitions.SharedAtmosphericAttributes));
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, JsonOptions);
         File.WriteAllBytes(Path.Combine(directory, ArtworkFileName), bytes);
         File.WriteAllBytes(Path.Combine(directory, ManifestFileName),
             JsonSerializer.SerializeToUtf8Bytes(new ArtworkManifest(FormatVersion,
-                sourceCartridgeSha256, Convert.ToHexString(SHA256.HashData(bytes))), JsonOptions));
-        _ = Load(directory, null);
+                sourceCartridgeSha256), JsonOptions));
     }
 
-    /// <summary>Validates stock atmospheric attributes before selecting an optional complete two-list JSON replacement.</summary>
-    /// <param name="stockDirectory">Artwork directory containing the required version-one JSON and pinned-cartridge manifest.</param>
-    /// <param name="overrideDirectory">Optional artwork directory; null or absent artwork JSON uses validated stock.</param>
+    /// <summary>Validates the manifest's provenance and loads the atmospheric attributes the import composes the atmosphere sheet from (#1638).</summary>
+    /// <param name="directory">The Samus body component's import-data directory, containing the JSON and its pinned-cartridge manifest.</param>
     /// <returns>A ROM-independent catalog that captures both lists without retaining deserialized caller arrays.</returns>
-    /// <remarks>Stock provenance, byte hash, and strict schema/list-length admission are checked even with overrides. Replacement JSON needs both four-word lists but no manifest; packed attribute values themselves are unrestricted, and type-two/animation mechanics are unchanged.</remarks>
-    /// <exception cref="InvalidDataException">Provenance, hash, strict JSON, version, or list dimensions are invalid; admission errors include the source filename.</exception>
-    /// <exception cref="IOException">A required stock or selected override file cannot be read.</exception>
-    public static SamusAtmosphericArtworkCatalog Load(string stockDirectory, string? overrideDirectory)
+    /// <remarks>The JSON needs both four-word lists; packed attribute values themselves are unrestricted, and type-two/animation mechanics are unchanged.</remarks>
+    /// <exception cref="InvalidDataException">Provenance, strict JSON, version, or list dimensions are invalid; admission errors include the source filename.</exception>
+    /// <exception cref="IOException">A required file cannot be read.</exception>
+    public static SamusAtmosphericSourceArtwork Load(string directory)
     {
-        SamusArtworkFile manifestFile = SamusArtworkFile.Read(Path.Combine(stockDirectory, ManifestFileName));
+        SamusArtworkFile manifestFile = SamusArtworkFile.Read(Path.Combine(directory, ManifestFileName));
         ArtworkManifest manifest = manifestFile.Json<ArtworkManifest>(JsonOptions);
         return manifestFile.WithContext(() => LoadArtwork());
 
-        SamusAtmosphericArtworkCatalog LoadArtwork()
+        SamusAtmosphericSourceArtwork LoadArtwork()
         {
             if (manifest.Version != FormatVersion ||
                 !string.Equals(manifest.SourceCartridgeSha256, SupportedCartridge.Sha256,
                     StringComparison.OrdinalIgnoreCase))
                 throw new InvalidDataException("Samus atmospheric artwork manifest does not match the pinned cartridge.");
-            SamusArtworkFile stock = SamusArtworkFile.Stock(Path.Combine(stockDirectory, ArtworkFileName), manifest.ArtworkSha256);
-            _ = stock.WithContext(() => Build(stock.Json<ArtworkDocument>(JsonOptions), stock.Path));
-            SamusArtworkFile selected = stock.Select(overrideDirectory);
-            return selected.WithContext(() => Build(selected.Json<ArtworkDocument>(JsonOptions), selected.Path));
+            SamusArtworkFile installed = SamusArtworkFile.Read(Path.Combine(directory, ArtworkFileName));
+            return installed.WithContext(() => Build(installed.Json<ArtworkDocument>(JsonOptions), installed.Path));
         }
     }
 
-    /// <summary>Requires both four-word direct-OBJ lists before installing a ROM-independent catalog.</summary>
-    private static SamusAtmosphericArtworkCatalog Build(ArtworkDocument document, string source)
+    /// <summary>Requires both four-frame single-piece lists before installing a ROM-independent catalog.</summary>
+    private static SamusAtmosphericSourceArtwork Build(ArtworkDocument document, string source)
     {
-        if (document.Version != FormatVersion || document.TypeOne is null ||
-            document.SharedTypeFour is null)
+        if (document.Version != FormatVersion || document.FootstepSplash is null ||
+            document.LavaAndDust is null)
             throw new InvalidDataException($"Samus atmospheric artwork {source} has invalid structure.");
-        return new SamusAtmosphericArtworkCatalog(document.TypeOne, document.SharedTypeFour);
+        return new SamusAtmosphericSourceArtwork(Pieces(document.FootstepSplash, source), Pieces(document.LavaAndDust, source));
     }
 
-    /// <summary>Imports the four packed attribute words of one native atmospheric list.</summary>
-    private static ushort[] ReadList(ISnesAddressSpace bus, ushort pointer)
+    /// <summary>The stored single small pieces of one list, each at the sprite origin.</summary>
+    private static SpritePart[] Pieces(SpriteVisualPiece[] parts, string source) =>
+        [.. parts.Select(part => part is { OffsetX: 0, OffsetY: 0, Size: 8 }
+            ? part.ToSpritePart(SpriteArtwork.CharactersPerRow)
+            : throw new InvalidDataException($"Samus atmospheric artwork {source} has a part that is not one small piece at the origin."))];
+
+    /// <summary>Imports one native atmospheric list, decoding its four attribute words into single small pieces.</summary>
+    private static SpriteVisualPiece[] ReadList(ISnesAddressSpace bus, int pointer)
     {
-        var words = new ushort[SamusMovementRomData.Environment.DirectAtmosphericFrameCount];
-        for (int frame = 0; frame < words.Length; frame++)
-            words[frame] = CartridgeImportSource.Require(bus).ReadCartridgeWord((SamusMovementRomData.Banks.Movement | pointer + frame * 2));
-        return words;
+        var parts = new SpriteVisualPiece[SamusAtmosphericArtworkDefinitions.DirectAtmosphericFrameCount];
+        for (int frame = 0; frame < parts.Length; frame++)
+            parts[frame] = SpriteVisualPiece.FromSpritePart(new SnesObjAttributeWord(bus.ReadCartridgeWord(
+                SamusSourceDefinitions.MovementBank.Value | pointer + frame * 2)).ToSinglePart(), SpriteArtwork.CharactersPerRow);
+        return parts;
     }
 
     /// <summary>Checks that each atmospheric type still selects its expected authored or zero list pointer.</summary>
-    private static void AssertPointer(ISnesAddressSpace bus, int table, int type, ushort expected)
+    private static void AssertPointer(ISnesAddressSpace bus, int table, int type, int expected)
     {
-        ushort actual = CartridgeImportSource.Require(bus).ReadCartridgeWord((table + type * 2));
+        int actual = bus.ReadCartridgeWord((table + type * 2));
         if (actual != expected)
             throw new InvalidDataException(
                 $"Atmospheric type {type} points to ${actual:X4}, expected ${expected:X4}.");
     }
 
-    /// <summary>Editable direct-OBJ words for footsteps and the shared lava/dust effect.</summary>
-    private sealed record ArtworkDocument(int Version, ushort[] TypeOne, ushort[] SharedTypeFour);
-    /// <summary>Stock source revision and artwork-byte hash used before any override is selected.</summary>
-    private sealed record ArtworkManifest(int Version, string SourceCartridgeSha256, string ArtworkSha256);
+    /// <summary>The extracted single small pieces for footsteps and the shared lava/dust effect.</summary>
+    private sealed record ArtworkDocument(int Version, SpriteVisualPiece[] FootstepSplash, SpriteVisualPiece[] LavaAndDust);
+    /// <summary>The extracted artwork's source revision.</summary>
+    private sealed record ArtworkManifest(int Version, string SourceCartridgeSha256);
 }

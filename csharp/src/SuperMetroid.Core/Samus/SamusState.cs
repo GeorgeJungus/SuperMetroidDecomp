@@ -1,33 +1,27 @@
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Samus.Artwork;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.Core.Samus.Grapple;
 using SuperMetroid.Core.Samus.Movement;
-using SuperMetroid.Core.Samus.Palettes;
+using SuperMetroid.Core.Samus.Colours;
 using SuperMetroid.Core.Samus.Poses;
-using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Samus.Death;
 using SuperMetroid.Core.Samus.Drawing;
-using SuperMetroid.Core.Samus.Hud;
 using SuperMetroid.Core.Progression;
+using SuperMetroid.Core.Samus.Projectiles;
 
 namespace SuperMetroid.Core.Samus;
 
 /// <summary>
-/// First breakpoint-friendly slice of normal gameplay Samus state and rendering.
+/// Samus's gameplay state: her pose, movement, abilities, projectiles' shared state, presentation and equipment.
 /// </summary>
 /// <remarks>
-/// This class owns the state shared by the exact standing/right-running render, animation,
-/// and grounded movement slices. It does not claim to port damage, equipment, most poses,
-/// or the Landing Site cinematic actor. Keeping those boundaries blunt is preferable to
-/// filling unported bank-$90 behavior with plausible-looking host code.
+/// The movement, pose, ability and drawing systems share it. The Landing Site cinematic actor is not part of it.
 /// </remarks>
 public sealed class SamusState
 {
-    /// <summary>The <see cref="SamusHudSelection"/> owner of this SamusState.</summary>
-    internal SamusHudSelection HudSelection { get; }
-
-    /// <summary>The installed frame-handler pair and the Samus commands that replace it.</summary>
+    /// <summary>The installed input and movement modes and the control setups that replace them.</summary>
     internal SamusControl Control { get; } = new();
 
     /// <summary>Samus as room objects read and change her.</summary>
@@ -39,11 +33,11 @@ public sealed class SamusState
     /// <summary>The <see cref="SamusPresentation"/> owner of this SamusState.</summary>
     internal SamusPresentation Presentation { get; }
 
-    /// <summary>Current one-byte pose index, corresponding to WRAM <c>$0A1C</c>.</summary>
+    /// <summary>Samus's current pose.</summary>
     /// <remarks>
-    /// An ordinary write also models <c>InitializeSamusPose_1</c> ($91:F433), publishing the
-    /// pose's direction and movement type to <see cref="InitializedPose"/>. Only native
-    /// writers that skip that initializer use <see cref="WritePoseWithoutInitialization"/>.
+    /// An ordinary write also sets the pose up, publishing the pose's direction and movement type to
+    /// <see cref="InitializedPose"/>. Only the writes that skip that setup use
+    /// <see cref="WritePoseWithoutInitialization"/>.
     /// </remarks>
     public SamusPoseId Pose
     {
@@ -52,23 +46,19 @@ public sealed class SamusState
         {
             field = value;
             InitializedPose = value;
-            // Bank $94 reads the global pose word directly while resolving special
-            // elevator doors. Mirror every pose write into the collision snapshot so the
-            // low-level dispatcher can reproduce that test without owning Samus state.
-            Kinematics.CollisionPose = value;
         }
     } = SamusPoseId.FacingRightNormalPose;
 
     /// <summary>
-    /// The pose whose definition bytes zero and one <c>InitializeSamusPose_1</c> last copied to
-    /// <c>$0A1E</c>/<c>$0A1F</c> (X direction and movement type). Movement dispatch and camera
-    /// tracking read those cached bytes, not the live pose.
+    /// The pose whose facing and movement type the pose setup last copied to
+    /// the cached facing and movement type. Movement and camera
+    /// tracking read those cached values, not the live pose.
     /// </summary>
     public SamusPoseId InitializedPose { get; private set; } = SamusPoseId.FacingRightNormalPose;
 
     /// <summary>
-    /// Writes <c>$0A1C</c> as native code does when it skips <c>InitializeSamusPose_1</c>
-    /// (the drained-Samus controllers at $91:E571 and $91:E60C): the previous pose's
+    /// Writes the pose as the game does when it skips the pose setup
+    /// (the drained Samus sequences): the previous pose's
     /// direction and movement type stay in force.
     /// </summary>
     internal void WritePoseWithoutInitialization(SamusPoseId pose)
@@ -79,477 +69,554 @@ public sealed class SamusState
     }
 
     /// <summary>
-    /// Set when a Samus command returns carry set during enemy AI: <c>Run_Samus_Command</c>
-    /// ($90:F093) then clears every prospective pose and command, so this frame's pending
-    /// transition is not committed. The runtime consumes it before the pose update.
+    /// A control setup's cancellation of her pending pose transition during the enemies: the setup clears every prospective
+    /// pose and momentum response, so this frame's pending transition is not committed; the movement phase's resample takes
+    /// it before the pose update.
     /// </summary>
-    public bool PendingPoseTransitionCancelled { get; private set; }
-
-    /// <summary>Records <c>$90:F095-$F0A7</c>'s cancellation of the pending pose transition.</summary>
-    internal void CancelPendingPoseTransition() => PendingPoseTransitionCancelled = true;
-
-    /// <summary>Returns and clears the pending-transition cancellation.</summary>
-    internal bool ConsumePendingPoseTransitionCancellation()
-    {
-        bool cancelled = PendingPoseTransitionCancelled;
-        PendingPoseTransitionCancelled = false;
-        return cancelled;
-    }
-
-    /// <summary>Current animation-frame index, corresponding to WRAM <c>$0A96</c>.</summary>
-    [IntegerQuantity("frame index within the current pose animation")]
-    public int AnimationFrame
-    {
-        get;
-        set => field = Ensure.BetweenInclusive(0, ushort.MaxValue, value);
-    }
+    public PoseTransitionCancellation PoseTransitionCancellation { get; } = new();
 
     /// <summary>
-    /// Countdown at WRAM <c>$0A94</c>. Zero and negative-after-decrement both advance,
-    /// matching the original routine's BEQ/BPL pair.
+    /// Where Samus's animation stands (#2048): a frame of a named segment of the animation of <see cref="AnimatedPose"/>.
+    /// Every frame the animation reaches names a step of that animation or of the animation a frame read past its end reaches, and reading
+    /// a frame that names no step fails (<see cref="AnimationStep"/>).
     /// </summary>
-    public NativeCountdown AnimationFrameTimer { get; internal set; }
+    internal SamusAnimationFrame AnimationFrame { get; set; }
+
+    /// <summary>The pose whose animation <see cref="AnimationFrame"/> is a frame of: the animated pose, or before her animation starts, her pose.</summary>
+    internal SamusPoseId AnimationPose => AnimatedPose ?? Pose;
+
+    /// <summary>Sets her animation frame to <paramref name="place"/>, as it lands in the animation she animates by (<see cref="SamusAnimationDelays.Land"/>).</summary>
+    internal void SetAnimationFrame(SamusAnimationPlace place) => AnimationFrame = SamusAnimationDelays.Land(AnimationPose, place, FramesBeyondAnimation);
+
+    /// <summary>Moves her animation on to the frame after the one it is on, a frame past her animation's end included.</summary>
+    internal void AdvanceAnimationFrame() => AnimationFrame = SamusAnimationDelays.Next(AnimationPose, AnimationFrame, FramesBeyondAnimation);
+
+    /// <summary>Moves her animation back to the first frame of the animation she animates by.</summary>
+    internal void RestartAnimation() => AnimationFrame = SamusAnimationDelays.AnimationForPose(AnimationPose).Start;
+
+    /// <summary>Moves her animation to the frame <paramref name="target"/> names, as a cue read on her current frame names it.</summary>
+    internal void MoveAnimationTo(SamusAnimationFrame target) =>
+        AnimationFrame = SamusAnimationDelays.Target(AnimationPose, AnimationFrame, target, FramesBeyondAnimation);
 
     /// <summary>
-    /// Delay, in updates, added to each animation frame for speed and liquid physics: zero, two or three, or the
-    /// <see cref="XSpeedDivisor"/> on dry ground; 0 through 65535.
+    /// Her animation frame read as a frame of <paramref name="pose"/>'s animation, which must be the animation she animates
+    /// by: every path that gives her a pose of another animation starts that animation before her body is drawn.
     /// </summary>
-    public int AnimationFrameBuffer { get; internal set => field = Ensure.BetweenInclusive(0, ushort.MaxValue, value); }
+    /// <exception cref="InvalidOperationException"><paramref name="pose"/> animates by another animation than hers.</exception>
+    internal SamusAnimationFrame AnimationFrameOf(SamusPoseId pose) =>
+        ReferenceEquals(SamusAnimationDelays.AnimationForPose(pose), SamusAnimationDelays.AnimationForPose(AnimationPose))
+            ? AnimationFrame
+            : throw new InvalidOperationException(
+                $"Samus's pose {pose} animates by another animation than the one of pose {AnimationPose}, whose frame {AnimationFrame} she is on.");
+
+    /// <summary>Whether her animation has reached <paramref name="place"/>, as it lies in the animation she animates by.</summary>
+    internal bool AnimationHasReached(SamusAnimationPlace place) => SamusAnimationDelays.HasReached(AnimationPose, AnimationFrame, place, FramesBeyondAnimation);
+
+    /// <summary>Whether her animation lies past <paramref name="place"/>, as it lies in the animation she animates by.</summary>
+    internal bool AnimationHasPassed(SamusAnimationPlace place) => SamusAnimationDelays.HasPassed(AnimationPose, AnimationFrame, place, FramesBeyondAnimation);
+
+    /// <summary>Whether her animation is on <paramref name="frame"/> of the animation she animates by.</summary>
+    internal bool AnimationIsAt(SamusAnimationFrame frame) =>
+        AnimationFrame == SamusAnimationDelays.AnimationForPose(AnimationPose).Require(frame);
+
+    /// <summary>Her animation frame, named by its segment, for diagnostics.</summary>
+    internal string AnimationFrameName =>
+        $"{AnimationFrame.Segment} frame {AnimationFrame.Frame}";
+
+    /// <summary>Whether her animation is on <paramref name="place"/>, as it lands in the animation she animates by.</summary>
+    internal bool AnimationIsOn(SamusAnimationPlace place) => AnimationFrame == SamusAnimationDelays.Land(AnimationPose, place, FramesBeyondAnimation);
 
     /// <summary>
-    /// Exact bank-$90 fixed-point horizontal-speed registers used by ordinary grounded
-    /// right-running movement and exposed independently for debugger inspection.
+    /// The frame of the run's stride her animation is on, which the running cadence times (<see cref="SamusRunningCadences"/>)
+    /// and the footsteps land on: a frame of the running animation's stride, which every pose that runs animates by.
     /// </summary>
-    public SamusHorizontalSpeedState HorizontalSpeed { get; } = new();
+    /// <exception cref="InvalidOperationException">Her animation is not on the stride.</exception>
+    internal SamusAnimationFrame RunStrideFrame =>
+        AnimationFrame.Segment == SamusAnimationSegmentName.Run
+            ? AnimationFrame
+            : throw new InvalidOperationException($"Samus's animation frame {AnimationFrameName} is not on the run's stride.");
 
     /// <summary>
-    /// Live room-FX surface words and remembered liquid medium. Physics, animation, and
-    /// pose initialization intentionally share this object because the cartridge shares
-    /// WRAM `$195E/$1962/$197E/$0AD2` across all three phases.
+    /// Animation frame countdown. Zero and negative-after-decrement both advance,
+    /// matching the game's zero and positive tests.
     /// </summary>
-    public SamusLiquidPhysicsState LiquidPhysics { get; } = new();
+    public WrappingCountdown AnimationFrameTimer { get; internal set; }
 
     /// <summary>
-    /// Stored-shine palette countdown and the special shinespark movement-handler state.
-    /// Its fields map to the reused WRAM words documented on
-    /// <see cref="SamusShinesparkState"/> and remain individually debugger-visible.
+    /// The updates added to each frame of Samus's animation (#2286): its liquid delay in water, lava or acid, and on dry ground
+    /// her <see cref="SlowdownLevel"/>, so 0 through <see cref="SamusHorizontalSpeedState.LargestSlowdownLevel"/>; the
+    /// setter rejects any other value.
     /// </summary>
-    public SamusShinesparkState Shinespark { get; } = new();
+    public int ExtraAnimationDelay { get; internal set => field = Ensure.BetweenInclusive(0, SamusHorizontalSpeedState.LargestSlowdownLevel, value); }
 
     /// <summary>
-    /// Crystal Flash initiation, ammo cadence, energy restoration, and installed handler
-    /// state. It is deliberately separate from <see cref="Shinespark"/> even though the
-    /// original aliases a few WRAM words between the mutually exclusive effects.
+    /// Her horizontal speed: her running and momentum speeds, the Speed Booster's boost and how slowed she is.
     /// </summary>
-    public SamusCrystalFlashState CrystalFlash { get; } = new();
+    public SamusHorizontalSpeedState HorizontalSpeed { get; }
 
     /// <summary>
-    /// X-ray admission, dedicated pose input/movement, beam-angle state, visor palette, and
-    /// teardown. Revealed-block tilemaps and window HDMA remain presentation-owned outputs.
+    /// Live room-FX surface values and remembered liquid medium, which Samus's physics, animation and pose setup all
+    /// read.
     /// </summary>
-    public SamusXrayState Xray { get; } = new();
+    public SamusLiquidPhysicsState LiquidPhysics { get; }
+
+    /// <summary>The periodic damage liquids, spikes, heat, the grapple's spikes and turrets, and enemies add to through an update.</summary>
+    public SamusPeriodicDamage PeriodicDamage { get; } = new();
 
     /// <summary>
-    /// Fatal-damage `$D7/$D8` ownership, death tiles/palettes, whiteout, and suit explosion.
-    /// The outer music wait and post-explosion room fade remain explicit game-state seams.
+    /// Stored-shine colouring countdown and the shinespark's hold on her movement.
+    /// </summary>
+    public SamusShinesparkState Shinespark { get; }
+
+    /// <summary>
+    /// The update's audio requests every sound of hers, her movement's and her spark's among them, joins as it is made: her
+    /// runtime's, or a cinematic's (#2057).
+    /// </summary>
+    internal GameplaySoundRequests AudioRequests { get; }
+
+    /// <summary>
+    /// Crystal Flash initiation, ammo cadence, energy restoration, and its hold on her movement, apart from
+    /// <see cref="Shinespark"/>, which never runs with it.
+    /// </summary>
+    public SamusCrystalFlashState CrystalFlash { get; }
+
+    /// <summary>
+    /// X-ray admission, dedicated pose input/movement, beam-angle state, visor colours, and
+    /// teardown. Revealed-block pictures and the cone remain presentation-owned outputs.
+    /// </summary>
+    public SamusXrayState Xray { get; }
+
+    /// <summary>
+    /// The one special suit colouring holding Samus's suit, which the stored shine, the shinespark, Crystal Flash and the
+    /// X-ray visor take from each other.
+    /// </summary>
+    public SamusSpecialColouring SpecialColouring { get; } = new();
+
+    /// <summary>
+    /// Fatal-damage death-pose ownership, death pictures/colours, whiteout, and suit explosion.
+    /// The outer music wait and post-explosion room fade belong to the death game states.
     /// </summary>
     public SamusDeathSequenceState DeathSequence { get; } = new();
 
     /// <summary>
-    /// Mother Brain/Baby Metroid drain poses, controller calls, and installed falling
-    /// movement handler. Enemy AI remains a separate producer of these literal commands.
+    /// Mother Brain/Baby Metroid drain poses, the drain's operations, and the drained
+    /// fall. Enemy AI still runs these drain operations itself.
     /// </summary>
     public SamusDrainedState Drained { get; } = new();
 
     /// <summary>
-    /// Bank-$90's grabbed-pose hack handler and the narrow bank-$A5 owner-position seam.
-    /// Draygon's enemy AI owns its own flight path; this child owns every Samus-side word.
+    /// Draygon's hold: the grabbed poses, the escape check and the narrow owner-position seam.
+    /// Draygon's enemy AI owns its own flight path; this child owns every Samus-side value.
     /// </summary>
-    public SamusDraygonGrabbedState DraygonGrabbed { get; } = new();
+    public SamusDraygonGrabbedState DraygonGrabbed { get; }
 
     /// <summary>
-    /// Ceres Ridley's dedicated bank-$90 push/fall handler. This is not ordinary damage
-    /// knockback: `$90:E119` replaces the movement and gamma-handler pointers without
-    /// consuming energy, and `$90:E1C8` owns Samus until horizontal room collision.
-    /// Keeping that lifetime separate prevents the five-frame hurt timer from ending the
+    /// Ceres Ridley's dedicated push and fall. This is not ordinary damage
+    /// knockback: the shove takes her movement without
+    /// consuming energy, and owns Samus until horizontal room collision.
+    /// Keeping that lifetime separate prevents the hurt countdown from ending the
     /// scripted ejection early or making normal controller input steer it.
     /// </summary>
     public SamusCeresRidleyEjectionState CeresRidleyEjection { get; } = new();
 
     /// <summary>
-    /// The X-speed divisor, 0 through 65535, as Samus's own view of <see cref="SamusHorizontalSpeedState.SpeedDivisor"/>:
-    /// the one stored value is both a movement-speed divisor and the no-FX animation delay buffer, and its setter
-    /// rejects values outside that range.
+    /// How slowed Samus is (#2286), 0 through <see cref="SamusHorizontalSpeedState.LargestSlowdownLevel"/>, as her own view
+    /// of <see cref="SamusHorizontalSpeedState.SlowdownLevel"/>: each level halves her speed once and, on dry ground,
+    /// adds an update to every frame of her animation (<see cref="ExtraAnimationDelay"/>). The setter rejects values
+    /// outside that range.
     /// </summary>
-    [IntegerQuantity("right-shift applied to horizontal speed, zero when undivided")]
-    public int XSpeedDivisor
+    [IntegerQuantity("halvings of Samus's horizontal speed, zero when she is not slowed")]
+    public int SlowdownLevel
     {
-        get => HorizontalSpeed.SpeedDivisor;
-        set => HorizontalSpeed.SpeedDivisor = value;
+        get => HorizontalSpeed.SlowdownLevel;
+        set => HorizontalSpeed.SlowdownLevel = value;
     }
 
-    /// <summary>Current energy at WRAM `$09C2`, also used by animation command `$F6`.</summary>
-    public int Health { get; set; } = 99;
+    /// <summary>Current energy, also used by the animation's low-energy cue.</summary>
+    public int Health { get; set; } = SamusEnergyDefinitions.StartingEnergy;
 
     /// <summary>
-    /// WRAM $0A12, PreviousEnergyHurtCheck: initialized from Energy by $91:E164,
-    /// then compared and refreshed after Samus/projectile drawing by $90:EAD7-EAFD.
+    /// The previous energy for the hurt check: initialized from <see cref="Health"/> when Samus is initialized,
+    /// then compared and refreshed after Samus/projectile drawing by the post-draw input filter.
     /// </summary>
-    public int PreviousHealthForHurtCheck { get; set; } = 99;
+    public int PreviousHealthForHurtCheck { get; set; } = SamusEnergyDefinitions.StartingEnergy;
 
     /// <summary>
-    /// Fractional energy, 0 through 65535 in units of 1/65536 of one <see cref="Health"/> unit. Ordinary HUD and
-    /// debug output shows only <see cref="Health"/>, but periodic damage borrows from this fraction
-    /// (<see cref="TakeFractionalEnergyDamage"/>) so sub-energy cannot be rounded independently on every frame.
-    /// The setter rejects values outside the range.
+    /// The fraction of one energy Samus holds beyond <see cref="Health"/>. The HUD shows only <see cref="Health"/>, but
+    /// periodic damage takes its fraction from this one first (<see cref="TakeFractionalEnergyDamage"/>), so the damage
+    /// of one update is never rounded on its own; how the fraction reaches the whole energy is the compatibility layer's
+    /// (<see cref="PeriodicDamageEnergyFraction"/>).
     /// </summary>
-    public int SubunitHealth
+    private PeriodicDamageEnergyFraction EnergyFraction { get; set; }
+
+    /// <summary>
+    /// Takes periodic damage as the game's periodic damage does: the fraction comes off <see cref="EnergyFraction"/>
+    /// first, taking one more whole energy when it is more than the fraction held
+    /// (<see cref="PeriodicDamageEnergyFraction.Borrows"/>); the whole damage and that one energy then come off
+    /// <see cref="Health"/>. A result below zero energy leaves no energy and no fraction instead.
+    /// </summary>
+    /// <param name="damage">The damage, in whole energy and a fraction of one.</param>
+    internal void TakeFractionalEnergyDamage(EnergyAmount damage)
     {
-        get;
-        set => field = Ensure.BetweenInclusive(0, SubunitsPerHealthUnit - 1, value);
-    }
-
-    /// <summary>How many <see cref="SubunitHealth"/> units make one <see cref="Health"/> unit.</summary>
-    private const int SubunitsPerHealthUnit = 65536;
-
-    /// <summary>
-    /// Takes periodic damage as <c>$90:E9CE</c> does: the fractional damage comes off <see cref="SubunitHealth"/>
-    /// first, and when it takes the fraction below zero the fraction wraps to the remainder and one more whole unit is
-    /// owed; the whole damage and that borrowed unit then come off <see cref="Health"/>. A result below zero energy
-    /// clamps both the energy and its fraction to zero instead.
-    /// </summary>
-    /// <param name="subunitDamage">Fractional damage, 0 through 65535 subunits.</param>
-    /// <param name="wholeDamage">Whole damage in energy units, zero or more.</param>
-    internal void TakeFractionalEnergyDamage(int subunitDamage, int wholeDamage)
-    {
-        Ensure.BetweenInclusive(0, SubunitsPerHealthUnit - 1, subunitDamage);
-        Ensure.AtLeastZero(wholeDamage);
-        int subunit = SubunitHealth - subunitDamage;
-        int borrowed = subunit < 0 ? 1 : 0;
-        int health = Health - wholeDamage - borrowed;
+        bool borrows = EnergyFraction.Borrows(damage);
+        int health = Health - damage.WholeEnergy - (borrows ? 1 : 0);
         if (health < 0)
         {
-            SubunitHealth = 0;
+            EnergyFraction = PeriodicDamageEnergyFraction.None;
             Health = 0;
             return;
         }
 
-        SubunitHealth = subunit + borrowed * SubunitsPerHealthUnit;
+        EnergyFraction = EnergyFraction.After(damage);
         Health = health;
     }
 
-    /// <summary>Maximum normal energy at WRAM `$09C4`; defaults to the initial 99.</summary>
-    public int MaxHealth { get; set; } = 99;
+    /// <summary>Maximum normal energy; defaults to <see cref="SamusEnergyDefinitions.StartingEnergy"/>.</summary>
+    public int MaxHealth { get; set; } = SamusEnergyDefinitions.StartingEnergy;
 
-    /// <summary>Current reserve energy at WRAM `$09D6`.</summary>
+    /// <summary>Current reserve energy.</summary>
     public int ReserveEnergy { get; set; }
 
-    /// <summary>Maximum reserve energy at WRAM `$09D4`.</summary>
+    /// <summary>Maximum reserve energy.</summary>
     public int MaxReserveEnergy { get; set; }
 
-    /// <summary>Reserve-tank mode at WRAM `$09C0`: zero off, one auto, two manual.</summary>
+    /// <summary>Reserve-tank mode: off, automatic or manual.</summary>
     public ReserveTankMode ReserveTankMode { get; set; }
 
-    /// <summary>Current missiles at WRAM `$09C6`.</summary>
+    /// <summary>Current missiles.</summary>
     public int Missiles { get; set; }
 
-    /// <summary>Maximum missiles at WRAM `$09C8`.</summary>
+    /// <summary>Maximum missiles.</summary>
     public int MaxMissiles { get; set; }
 
-    /// <summary>
-    /// Retail WRAM $09D8. Super Metroid never exposes a missile-reserve tank in normal
-    /// play, but its shared restore routine still sends overflow here and caps it at either
-    /// max missiles or 99. Retaining the otherwise-unused word makes enemy drops exact and
-    /// lets a debugger observe the original quirk.
-    /// </summary>
-    public int ReserveMissiles { get; set; }
-
-    /// <summary>Current super missiles at WRAM `$09CA`.</summary>
+    /// <summary>Current super missiles.</summary>
     public int SuperMissiles { get; set; }
 
-    /// <summary>Maximum super missiles at WRAM `$09CC`.</summary>
+    /// <summary>Maximum super missiles.</summary>
     public int MaxSuperMissiles { get; set; }
 
-    /// <summary>Current power bombs at WRAM `$09CE`.</summary>
+    /// <summary>Current power bombs.</summary>
     public int PowerBombs { get; set; }
 
-    /// <summary>Maximum power bombs at WRAM `$09D0`.</summary>
+    /// <summary>Maximum power bombs.</summary>
     public int MaxPowerBombs { get; set; }
 
-    /// <summary>Selected HUD item at WRAM <c>$09D2</c>: 0 none, 1 missiles, 2 supers, 3 bombs.</summary>
+    /// <summary>The item selected on the HUD, which decides what Samus fires.</summary>
     public HudItem SelectedHudItem { get; set; }
 
-    /// <summary>Native HUD auto-cancel index at WRAM <c>$0A04</c>.</summary>
-    public HudItem AutoCancelHudItemIndex { get; set; }
+    /// <summary>
+    /// The item chosen for auto-cancel, by pressing Select while Item Cancel is held: the HUD returns to the beam when its
+    /// use ends. Null when no item was chosen that way.
+    /// </summary>
+    public HudItem? AutoCancelledItem { get; set; }
+
+    /// <summary>Returns the HUD to the beam, with no item chosen for auto-cancel.</summary>
+    public void SelectBeam()
+    {
+        SelectedHudItem = HudItem.Beam;
+        AutoCancelledItem = null;
+    }
 
     /// <summary>
-    /// Equipped beam bitfield at WRAM `$09A6`. Drained-controller function three replaces
-    /// this with `$1009`, the exact charge/wave/plasma plus hyper-beam configuration.
+    /// The beams she has equipped. Equipping the Hyper Beam in the drain replaces them with Charge, Wave and Plasma and
+    /// the Hyper Beam.
     /// </summary>
     public SamusBeamFlags EquippedBeams { get; set; }
 
     /// <summary>
-    /// Collected-beam bitfield at WRAM <c>$09A8</c>. Unlike
+    /// The beams she has collected. Unlike
     /// <see cref="EquippedBeams"/>, this retains beams disabled from the pause equipment
-    /// screen and is therefore the authoritative ownership word saved to SRAM.
+    /// screen and is therefore the authoritative ownership record the save file keeps.
     /// </summary>
     public SamusBeamFlags CollectedBeams { get; set; }
 
     /// <summary>
-    /// WRAM <c>SamusProjectile_FlareCounter</c>. Values at least $003C mean the charge
-    /// beam is fully charged; spin and wall-jump movement use that producer-owned word to
-    /// publish contact-damage index four without owning the projectile charge lifecycle. It mirrors the projectile
-    /// charge's flare counter, 0 through 65535.
+    /// The beam's charge (#1577): the session's one count, which the projectile pass advances and her movement, bombs,
+    /// sounds and colourings read; at least <see cref="BeamChargeDefinitions.FullyChargedCounter"/> is a full charge, which makes her spin and wall jump a pseudo Screw Attack.
+    /// Every clear, hers or the projectiles', clears it for every reader.
     /// </summary>
-    public int ProjectileFlareCounter { get; set => field = Ensure.BetweenInclusive(0, ushort.MaxValue, value); }
+    internal BeamChargeState BeamCharge { get; }
 
     /// <summary>
-    /// WRAM <c>$0CD0</c>, the shared bomb-spread charge timeout. The cartridge clears this
-    /// word in <c>InitializeSamusPose_MorphingTransition</c> at <c>$91:F7E7</c> after a
-    /// successful Morph Ball item check, regardless of the humanoid movement family that
-    /// selected the transition. Keeping it separate from the beam flare counter prevents a
-    /// mid-air morph from accidentally cancelling ordinary arm-cannon charge state.
+    /// The shared bomb-spread charge timeout. The morphing-transition pose setup clears it after a successful Morph
+    /// Ball item check, whatever humanoid movement chose the transition; it is apart from the beam flare counter, so a
+    /// mid-air morph leaves the arm cannon's charge as it is.
     /// </summary>
     /// <remarks>
-    /// Updates of Down held while a spread is charged, 0 through 65535; the setter rejects values outside that range.
-    /// Its only advance stops once bits six and seven are both set, so it never passes 65535 and never wraps; the
-    /// clears and the native snapshot import are its other producers.
+    /// The hold of Down while a spread is charged, lasting
+    /// <see cref="Projectiles.MorphBallBombDefinitions.DownChargeTimeoutUpdates"/>: its age, the updates Down was held,
+    /// chooses the spread's launch, it stops counting once over, and its other producers start it again.
     /// </remarks>
-    public int BombSpreadChargeTimeoutCounter
-    {
-        get;
-        set => field = Ensure.BetweenInclusive(0, ushort.MaxValue, value);
-    }
+    public UpdateCountdown BombSpreadCharge { get; set; } = UpdateCountdown.Lasting(Projectiles.MorphBallBombDefinitions.DownChargeTimeoutUpdates);
 
     /// <summary>
-    /// WRAM <c>$0B5E</c>, <c>PoseTransitionShotDirection</c>. A pose initializer can
-    /// publish one shot direction after the current frame's projectile handler has already
-    /// run. The following frame's bank-$90 producer consumes the low byte, then the normal
-    /// current-state epilogue clears the complete word whether or not allocation succeeded.
+    /// The shot a pose transition handed to the next update's weapon firing, or null. A pose setup can hand one
+    /// after the current update's weapon firing has already run: a normal jump started on a fresh Shoot press hands
+    /// the new pose's direction, and a turn out of a moonwalk hands the moonwalk's. The next update's weapon firing
+    /// fires it, and that update then drops it whether or not a shot was fired.
     /// </summary>
-    /// <remarks>
-    /// The high byte is meaningful provenance, not part of the direction: `$8000` marks a
-    /// fresh-shot normal-jump transition and `$0100` marks a moonwalk turn. Keeping the raw
-    /// word visible makes both native producers and the single consumer debugger-auditable.
-    /// </remarks>
-    [NativeWord("packed transition word: the low byte is the shot direction and the high byte records which native producer wrote it")]
-    public int PoseTransitionShotDirection
-    {
-        get;
-        internal set => field = Ensure.BetweenInclusive(0, ushort.MaxValue, value);
-    }
+    public TransitionShot<SamusTransitionShot> TransitionShot { get; } = new();
 
-    /// <summary>WRAM `$0A76`: whether Mother Brain's hyper beam is enabled (native `$8000`).</summary>
+    /// <summary>Whether Mother Brain's hyper beam is enabled.</summary>
     public bool HyperBeamEnabled { get; set; }
 
     /// <summary>
-    /// Equipped-item bitfield corresponding to WRAM <c>$09A2</c>. Bit two ($0004) is Morph
-    /// Ball, bit one ($0002) is Spring Ball, and bit twelve ($1000) is Bombs. Animation
-    /// command $F9 and the Morph-Ball projectile handler read this word directly.
+    /// Equipped-item flags. The animation cue's equipment test and the Morph-Ball projectile
+    /// producer read them directly.
     /// </summary>
     public SamusEquipmentFlags EquippedItems { get; set; }
 
     /// <summary>
-    /// Collected-item bitfield corresponding to WRAM <c>$09A4</c>. This normally contains
-    /// every equipped item, but equipment-menu toggles can make the two words differ. Enemy
-    /// logic such as the morph-ball eye tests ownership through this word specifically.
+    /// The items she has collected. This normally contains
+    /// every equipped item, but equipment-menu toggles can make the two sets differ. Enemy
+    /// logic such as the morph-ball eye tests ownership through this set specifically.
     /// </summary>
     public SamusEquipmentFlags CollectedItems { get; set; }
 
     /// <summary>
-    /// The Metroid-attachment palette phase, 0 through 65535 (native <c>samus_special_super_palette_flags</c>). Zero
-    /// is inactive. Ordinary Metroid command $12 writes one while attached; bank-$91 palette handling then advances
-    /// the phase every frame, alternating the speed-boost and normal suit palettes until command $13 clears it. A
-    /// phase of 32768 or more is the separate drained/rainbow branch modeled by <see cref="Drained"/>: Metroid AI
-    /// never produces it and the alternation never advances it. The setter rejects values outside the range.
+    /// The suit colours a draining Metroid or the Baby Metroid makes Samus flash through next, or inactive. Attachment
+    /// starts on the Speed Booster colouring; the colour handling then alternates it with the normal suit every update
+    /// until the attacker lets go.
     /// </summary>
-    public int SpecialSuperPaletteFlags
-    {
-        get;
-        internal set => field = Ensure.BetweenInclusive(0, ushort.MaxValue, value);
-    }
+    public SamusMetroidAttachmentShade MetroidAttachmentShade { get; internal set; }
+
+    /// <summary>How far a landing Morph Ball or Spring Ball has bounced, or null while it is not bouncing; see <see cref="SamusBallBounce"/>.</summary>
+    public SamusBallBounce? MorphBallBounceState { get; set; }
 
     /// <summary>
-    /// Morph-ball bounce state at WRAM <c>$0B20</c>: zero is not bouncing, one is the first
-    /// rebound, and two is the second rebound. Spring Ball also stores high byte $06 as its
-    /// bounce family; see <see cref="SamusBallBounceState"/>.
+    /// Samus's bomb jump, from the blast that starts it until her pose handling rejects it, an input transition to another
+    /// pose cancels it, or the jump ends: its launch direction, which the rising arc reads throughout, and whether her pose
+    /// handling has armed it. A later blast starts a new one. None while she is not bomb jumping.
     /// </summary>
-    public SamusBallBounceState MorphBallBounceState { get; set; }
+    public SamusBombJump? BombJump { get; set; }
+
+    /// <summary>Where the bomb jump's hold on her movement stands: none, its one-update start, or its rising arc (#2560).</summary>
+    public Projectiles.SamusBombJumpPhase BombJumpPhase { get; set; }
 
     /// <summary>
-    /// WRAM `$0A56`: low byte 1/2/3 is left/straight/right; bit `$0800` marks the bank-$91
-    /// special prospective command as accepted and prevents the same explosion rearming it.
+    /// The bomb jump locked her pose input. This is the game's own pose-input lock, apart from who moves her: a hit takes her
+    /// movement from a bomb jump at once but keeps this lock until the hit expires, and the rise returns her pose input
+    /// before it returns her movement, so it is no stage of <see cref="BombJumpPhase"/>.
     /// </summary>
-    [NativeWord("WRAM $0A56: low byte left, straight or right, plus the $0800 accepted-command bit; zero means no bomb jump")]
-    public int BombJumpDirection
-    {
-        get;
-        set => field = Ensure.BetweenInclusive(0, ushort.MaxValue, value);
-    }
-
-    /// <summary>True for `$90:E025`'s one-frame velocity-initialization handler.</summary>
-    public bool BombJumpStarting { get; set; }
-
-    /// <summary>True while `$90:E032` owns the rising bomb-jump arc.</summary>
-    public bool BombJumpActive { get; set; }
-
-    /// <summary>Bomb command installed RTS pose input; independent of the current movement handler.</summary>
     public bool BombJumpPoseInputLocked { get; set; }
 
+    /// <summary>What the hit's knockback does to Samus: nothing, moving her, or released with its direction kept (#2560).</summary>
+    public Movement.SamusKnockback Knockback { get; set; } = Movement.SamusKnockback.None;
+
     /// <summary>Which way the pending or running knockback moves Samus, or none.</summary>
-    public Movement.SamusKnockbackDirection KnockbackDirection { get; set; }
+    public Movement.SamusKnockbackDirection KnockbackDirection => Knockback.Direction;
 
     /// <summary>Which way the pending or active knockback moves Samus horizontally.</summary>
     public Movement.KnockbackHorizontalDirection KnockbackXDirection { get; set; }
 
     /// <summary>
-    /// WRAM <c>$0A48</c>, the shared hurt-flash palette counter. Ordinary knockback starts
-    /// it at one, while an active shinespark repeatedly publishes eight and its crash
-    /// handler clears it. Bank <c>$91:D8A5</c> is the sole ordinary consumer: values one
-    /// through six alternate hurt and suit palettes, value forty restores interrupted
-    /// movement audio, and value sixty ends the lifetime.
+    /// The count her hurt flash runs on, which a knockback, a health loss and a moving shinespark write; the hurt flash's
+    /// shading advances it and clears it on reaching its end (<see cref="SamusHurtFlashDefinitions.EndingUpdate"/>).
     /// </summary>
-    /// <remarks>
-    /// This word belongs to Samus rather than the shinespark child state. Keeping it here
-    /// preserves the cartridge's intentional sharing between unrelated damage, palette,
-    /// and special-movement producers and makes the complete effect debugger-watchable. Its value is 0 through 65535:
-    /// gameplay keeps it below sixty, and a debugger-written value at or above 32768 advances with the cartridge's
-    /// 16-bit wrap (<see cref="Palettes.SamusHurtFlashPalette"/>) until the signed sixty test ends it.
-    /// </remarks>
-    public int HurtFlashCounter { get; set => field = Ensure.BetweenInclusive(0, ushort.MaxValue, value); }
+    public SharedHurtFlashCount HurtFlash { get; }
 
     /// <summary>
-    /// WRAM <c>ResumeChargingBeamSFXFlag</c>. Hurt-flash recovery sets one at counter forty
-    /// when a non-spinning Samus is still holding a sufficiently charged beam; the native
-    /// post-draw sound handler consumes and clears it later in the same gameplay pass.
+    /// Whether the charging-beam sound resumes on the next post-draw sound pass if Shoot is still held (#1682). Hurt-flash
+    /// recovery sets it at its sound recovery count when a non-spinning Samus is still holding a sufficiently charged beam, and the
+    /// post-draw sound check consumes it later in the same gameplay pass; a spin's end sets it for the next pass.
     /// </summary>
-    public ResumeChargingBeamSoundLatch ResumeChargingBeamSound { get; internal set; }
+    public ChargingSoundResumption ChargingSound { get; } = new();
 
     /// <summary>
-    /// WRAM `$18A8`, the general Samus invincibility timer tested by enemy, projectile,
-    /// ordinary spike, spike-air, and grapple-swing damage producers. Bank `$A0:9169`
+    /// The general Samus invincibility timer tested by enemy, projectile,
+    /// ordinary spike, spike-air, and grapple-swing damage producers. The gameplay update
     /// decrements it once near the end of every gameplay frame, after all those producers
     /// have had an opportunity to reject or publish damage.
     /// </summary>
-    public NativeCountdown InvincibilityTimer { get; set; }
+    public WrappingCountdown InvincibilityTimer { get; set; }
 
     /// <summary>
-    /// WRAM `$18AA`, initialized to five by bank `$A0` damage collision and decremented once
-    /// per enemy-processing pass. The translated special handler owns movement only while
-    /// this counter remains nonzero.
+    /// The knockback hold: started for its knockback updates by enemy damage collision and counted once per gameplay update. The
+    /// knockback holds her movement only while it runs.
     /// </summary>
-    public NativeCountdown KnockbackTimer { get; set; }
+    public UpdateCountdown KnockbackHold { get; set; } = UpdateCountdown.Ended();
+
+    /// <summary>Whether no hit holds Samus: her knockback hold has run out and no knockback is pending or moving her.</summary>
+    public bool HasNoKnockback => KnockbackHold.IsOver && KnockbackDirection == Movement.SamusKnockbackDirection.None;
+
+    /// <summary>Clears Samus's two own hurt timers: no invincibility is left and no knockback is held.</summary>
+    public void ClearHurtTimers()
+    {
+        InvincibilityTimer = WrappingCountdown.Start(0);
+        KnockbackHold = UpdateCountdown.Ended();
+    }
 
     /// <summary>
-    /// Ports the two Samus-owned words from <c>DecrementSamusHurtTimers</c> at
-    /// <c>$A0:9169-$9178</c>. This deliberately lives outside every individual movement
-    /// handler: grapple spikes can start the timers without installing knockback movement,
-    /// and the native gameplay tail ages them even while time is frozen.
+    /// Publishes a hit's request: Samus is invincible for <paramref name="invincibilityUpdates"/> and her knockback is held
+    /// for <paramref name="knockbackUpdates"/>, moving her <paramref name="direction"/> once she admits it.
+    /// </summary>
+    public void RequestKnockback(int invincibilityUpdates, int knockbackUpdates, Movement.KnockbackHorizontalDirection direction)
+    {
+        InvincibilityTimer = WrappingCountdown.Start(invincibilityUpdates);
+        KnockbackHold = UpdateCountdown.For(knockbackUpdates);
+        KnockbackXDirection = direction;
+    }
+
+    /// <summary>
+    /// Decrements Samus's two own hurt timers.
+    /// This deliberately lives outside every individual movement
+    /// owner: grapple spikes can start the timers without installing knockback movement,
+    /// and the end of the gameplay update ages them even while time is frozen.
     /// </summary>
     public void DecrementHurtTimers()
     {
         InvincibilityTimer = InvincibilityTimer.DecrementToZero();
-        KnockbackTimer = KnockbackTimer.DecrementToZero();
+        KnockbackHold.Step();
     }
 
     /// <summary>
-    /// Bank-$9B's grapple-beam state. Keeping this as a named child object makes the original
-    /// WRAM words individually watchable without polluting ordinary Samus kinematics.
+    /// Her grapple beam: its phase, its anchor and her swing on it.
     /// </summary>
-    public SamusGrappleState Grapple { get; } = new();
+    public SamusGrappleState Grapple { get; }
 
     /// <summary>
-    /// The independent opening cover, one-OBJ draw, and tile-$1F DMA used by aimed weapon
+    /// The arm cannon's independent opening cover and its one-picture draw, used by aimed weapon
     /// poses. Its state is driven by HUD selection rather than by the body animation timer.
     /// </summary>
-    public SamusArmCannonState ArmCannon { get; } = new();
+    public SamusArmCannonState ArmCannon { get; }
+
+    /// <summary>The installed artwork her body, cannon cover, particles, death explosion and grapple beam draw from.</summary>
+    public SamusArtworkBinding Artwork { get; }
 
     /// <summary>
-    /// Packed five-call visor color cycle used only by backdrop-color-math rooms.
+    /// The room's visor shade cycle, advancing at its own pace, used only by backdrop-blending rooms.
     /// </summary>
-    public SamusVisorPaletteState VisorPalette { get; } = new();
+    public SamusVisorShadeState VisorShades { get; } = new();
 
     /// <summary>
-    /// Native WRAM <c>EnemyIndexToShake</c>, written when an ordinary or grapple wall jump
-    /// launches from a solid/frozen enemy instead of room terrain.
+    /// Whether the knockback moves Samus (<see cref="SamusMovementOwner.Knockback"/>). It is separate from
+    /// the knockback movement type because the game also uses that type for crystal-flash art.
+    /// </summary>
+    public bool KnockbackActive => Knockback.MovesSamus;
+
+    /// <summary>
+    /// Whether a hit's knockback waits for her movement to admit it: its producer's countdown runs and no knockback holds a
+    /// direction yet.
+    /// </summary>
+    public bool KnockbackPending => KnockbackHold.IsRunning && Knockback == Movement.SamusKnockback.None;
+
+    /// <summary>
+    /// The pose the animation was last started for, whose animation <see cref="AnimationFrame"/> steps through; none before
+    /// the animation is first started. Changing the pose to one with another animation without restarting the animation
+    /// is a defect the next animation tick reports.
+    /// </summary>
+    public SamusPoseId? AnimatedPose { get; internal set; }
+
+    /// <summary>The step of the animation of <see cref="AnimationPose"/> that Samus's animation frame is on.</summary>
+    internal SamusPoseAnimationStep AnimationStep => SamusAnimationDelays.StepFor(AnimationPose, AnimationFrame, FramesBeyondAnimation);
+
+    /// <summary>
+    /// What an animation frame past her pose's animation reads, the session's installed service, which decides the frames her
+    /// body can show.
+    /// </summary>
+    internal FramesBeyondAnimation<SamusAnimationName, SamusAnimationFrame, SamusAnimationPlaceName, SamusPoseAnimationStep> FramesBeyondAnimation { get; }
+
+    /// <summary>
+    /// The pose the animation's pose-transition cue named, which outranks every other pose transition; it names none while
+    /// the animation has not reached such a cue.
     /// </summary>
     /// <remarks>
-    /// Holds the enemy slot, or null for the native `$FFFF` none. Enemy AI owns consumption.
-    /// Retaining the slot now makes the movement result complete even before the general
-    /// live-enemy update loop is translated.
+    /// This holds the pose between the animation's cue and the pose update that installs it. Samus's pose handling
+    /// consumes it after animation, at the same pose-transition point used by the game.
+    /// Keeping it explicit makes the turn's final facing change its own step.
     /// </remarks>
-    public int? EnemySlotToShake { get; set; }
+    public AnimationCuePose<SamusPoseId> CuePose { get; } = new();
 
-    /// <summary>
-    /// Host-visible equivalent of movement-handler pointer `$90:DF38`. It is separate from
-    /// movement type `$0A` because the cartridge also uses that type for crystal-flash art.
-    /// </summary>
-    public bool KnockbackActive { get; set; }
-
-    /// <summary>Bank-$91 address of the active pose's byte-oriented delay program.</summary>
-    public int AnimationDelayListAddress { get; internal set; }
-
-    /// <summary>
-    /// Operand published by animation command $F8 through the native “super-special
-    /// prospective pose” seam. Null means the animation has not requested that transition.
-    /// </summary>
-    /// <remarks>
-    /// This is host storage for WRAM $0A2A/$0A2C's command-three route. The grounded slice
-    /// consumes it after animation, at the same pose-transition point used by the cartridge.
-    /// Keeping it explicit makes the turn's final facing change visible to a debugger.
-    /// </remarks>
-    public SamusPoseId? PendingTransitionalPose { get; internal set; }
-
-    /// <summary>Exact fixed-point position/radius words consumed by bank-$94 collision.</summary>
+    /// <summary>The position, to a fraction of a pixel, and the radii that collision reads.</summary>
     public SamusKinematicsState Kinematics { get; }
 
     /// <summary>
-    /// The projectile-inheritance block her movement and the camera publish and her shots read at launch. A new Samus
-    /// starts with it zeroed; the cartridge's movement records are zero between frames too, and the scrolling routine
-    /// republishes the camera subspeed every frame.
+    /// The motion her movement and the camera record and her shots inherit at launch. A new Samus starts with it zeroed;
+    /// the movement records are zero between frames too, and the camera records its subspeed again every frame.
     /// </summary>
-    public ProjectileInheritanceRecords ProjectileInheritance { get; } = new();
+    public ProjectileLaunchInheritance ProjectileInheritance { get; }
 
     /// <summary>
-    /// The session's Mode 7 transfer queue residue, which her bank-$91 low-half delay reads alias. The room loader, attract
-    /// driver and intro bind it when they create her; a detached Samus that reaches such a read fails loudly.
+    /// Her shinespark's upward acceleration, which a suit pickup transforming her overwrites with its light beam's
+    /// progress.
     /// </summary>
-    public SuperMetroid.Core.Hardware.Mode7TransferQueueResidue? Mode7QueueResidue { get; set; }
+    internal SuitPickupSparkCarryover<SamusSuitPickupStage> SparkCarryover { get; }
 
     /// <summary>
-    /// Room-dependent admission for spike-block BTS zero, populated by the alpha-phase
-    /// inside-block owner before beta movement reaches a directional collision scan.
+    /// The count her Crystal Flash's ammunition drain and her escape from Draygon share, on which a suit pickup
+    /// transforming her leaves its stage.
     /// </summary>
-    internal bool OrdinarySpikeBlockBtsZeroDamageEnabled { get; set; } = true;
+    internal SharedEscapeAndDrainCount<SamusSuitPickupStage> EscapeAndDrainCount { get; }
+
+    /// <summary>
+    /// The session's unauthored Speed Booster cadence, which times her run when a full sound queue sends the boost onto
+    /// it, with the delays Ceres Ridley's getaway left behind.
+    /// </summary>
+    internal UnauthoredBoostCadence UnauthoredBoostCadence { get; }
 
     /// <summary>Creates independent player state and owned movement/special-sequence children, binding live kinematics back to this owner and seeding its collision pose with the standing-right default.</summary>
-    /// <remarks>Construction performs no cartridge reads and does not initialize room position, pose-dependent radii, animation data, or installed artwork; gameplay setup supplies those separately.</remarks>
-    public SamusState()
+    /// <remarks>Construction reads no game data and does not initialize room position, pose-dependent radii or animation data; gameplay setup supplies those separately.</remarks>
+    /// <param name="audioRequests">The update's audio requests of whoever runs her, which every sound of hers joins (#2057).</param>
+    /// <param name="framesBeyondAnimation">What an animation frame past her pose's animation reads, the session's installed service.</param>
+    /// <param name="unauthoredBoostCadence">The session's unauthored Speed Booster cadence, which outlives her.</param>
+    /// <param name="compatibility">The compatibility services she owns, created with her by whoever builds her.</param>
+    /// <param name="beamCharge">The session's beam charge, which outlives her and which the projectile pass advances.</param>
+    /// <param name="artwork">The installed artwork of whoever builds her, which outlives her and follows its rebinding.</param>
+    internal SamusState(GameplaySoundRequests audioRequests,
+        FramesBeyondAnimation<SamusAnimationName, SamusAnimationFrame, SamusAnimationPlaceName, SamusPoseAnimationStep> framesBeyondAnimation,
+        UnauthoredBoostCadence unauthoredBoostCadence, SamusCompatibility compatibility, BeamChargeState beamCharge,
+        SamusArtworkBinding artwork)
     {
-        HudSelection = new SamusHudSelection();
+        AudioRequests = Ensure.NotNull(audioRequests);
+        BeamCharge = Ensure.NotNull(beamCharge);
+        Artwork = Ensure.NotNull(artwork);
+        Grapple = new SamusGrappleState(artwork);
+        ArmCannon = new SamusArmCannonState(artwork);
+        FramesBeyondAnimation = Ensure.NotNull(framesBeyondAnimation);
+        UnauthoredBoostCadence = Ensure.NotNull(unauthoredBoostCadence);
+        Ensure.NotNull(compatibility);
+        HorizontalSpeed = new SamusHorizontalSpeedState(compatibility);
+        ProjectileInheritance = compatibility.LaunchInheritance;
+        SparkCarryover = compatibility.SparkCarryover;
+        EscapeAndDrainCount = compatibility.EscapeAndDrainCount;
+        HurtFlash = compatibility.HurtFlash;
+        Shinespark = new SamusShinesparkState(compatibility.SparkCarryover, compatibility.CrashOrbitTravel, SpecialColouring, AudioRequests);
+        CrystalFlash = new SamusCrystalFlashState(compatibility.EscapeAndDrainCount, SpecialColouring);
+        Xray = new SamusXrayState(SpecialColouring);
+        DraygonGrabbed = new SamusDraygonGrabbedState(compatibility.EscapeAndDrainCount);
         InputSnapshot = new SamusInputSnapshot();
-        Presentation = new SamusPresentation();
+        Presentation = new SamusPresentation(artwork);
+        LiquidPhysics = new SamusLiquidPhysicsState(compatibility.EffectWaits, Presentation.Particles, AudioRequests, PeriodicDamage);
         Kinematics = new SamusKinematicsState();
-        // The backing field supplies the retail standing-right default without invoking
-        // the setter before property initializers have constructed Kinematics.
-        Kinematics.CollisionPose = Pose;
     }
 
     /// <summary>
-    /// Native 16.16 horizontal distance-plus-one from the most recent scrolling pass.
-    /// This is <c>absolute_moved_last_frame_x</c> and its fractional companion, not
-    /// an unbiased absolute delta. Yard consumes the same words as camera tracking.
+    /// The solid vertical collision result the latest vertical movement or wall jump left as her state, which lasts until the
+    /// next one. Most movement methods return collision results directly; Draygon-held movement has no displacement and its
+    /// sole effect is forgetting this result. A downward move keeps a wall jump's result unless it lands.
     /// </summary>
-    public uint AbsoluteMovedLastFrameXFixed { get; internal set; }
+    public SamusVerticalCollisionResult SolidVerticalCollisionResult { get; private set; }
 
-    /// <summary>
-    /// The solid vertical collision result the latest vertical movement or wall jump published. Most translated
-    /// movement methods return collision results directly; movement type `$1A` has no displacement and its sole
-    /// bank-$90 side effect is explicitly clearing this otherwise-stale result.
-    /// </summary>
-    public SamusVerticalCollisionResult SolidVerticalCollisionResult { get; set; }
+    /// <summary>A downward move leaves its result: landed when it collided, otherwise falling, unless a wall jump's is kept.</summary>
+    internal void LeaveDownwardMoveResult(bool landed)
+    {
+        if (landed)
+            SolidVerticalCollisionResult = SamusVerticalCollisionResult.Landed;
+        else if (SolidVerticalCollisionResult != SamusVerticalCollisionResult.WallJump)
+            SolidVerticalCollisionResult = SamusVerticalCollisionResult.Falling;
+    }
 
-    /// <summary>Samus's room-pixel 16.16 position, owned by <see cref="Kinematics"/>.</summary>
+    /// <summary>An upward move leaves its result: the ceiling it hit, or none.</summary>
+    internal void LeaveUpwardMoveResult(bool hitCeiling) =>
+        SolidVerticalCollisionResult = hitCeiling ? SamusVerticalCollisionResult.HitCeiling : SamusVerticalCollisionResult.None;
+
+    /// <summary>A wall jump leaves its result, which a later downward move keeps until she lands.</summary>
+    internal void LeaveWallJumpResult() => SolidVerticalCollisionResult = SamusVerticalCollisionResult.WallJump;
+
+    /// <summary>A movement without vertical displacement forgets the result.</summary>
+    internal void ForgetVerticalCollisionResult() => SolidVerticalCollisionResult = SamusVerticalCollisionResult.None;
+
+    /// <summary>Samus's room position, to a fraction of a pixel, owned by <see cref="Kinematics"/>.</summary>
     public FixedPosition<RoomPixels> Position
     {
         get => Kinematics.Position;
@@ -557,25 +624,23 @@ public sealed class SamusState
     }
 
     /// <summary>
-    /// Resolves the block-only portion of `HandlePoseChangeCollision` at `$91:FDAE` for
-    /// a target whose Y radius is larger than the live body's radius.
+    /// Resolves the pose-change collision for a target whose Y radius is larger than the live body's radius: solid
+    /// enemies first, then blocks.
     /// </summary>
     /// <remarks>
-    /// The cartridge first probes the radius difference upward and downward while retaining
+    /// The game first probes the radius difference upward and downward while retaining
     /// the old radius. A one-sided hit calculates a compensating center shift, then probes
     /// that shift toward the opposite surface before committing it. Failure of that second
-    /// probe restores the source pose; simultaneous initial hits select stable crouch. Solid-
-    /// enemy collision is deliberately outside the current room slice, with no substitute.
+    /// probe restores the source pose; simultaneous initial hits select stable crouch.
     /// </remarks>
     internal LargerPoseCollisionOutcome ResolveLargerPoseCollision(
-
         RoomLevelData level,
         SamusPoseId targetPose,
-        int nmiFrameCounter,
-        ISamusRoomPlms? plms,
+        int frameCounter,
+        ISamusRoomObjects roomObjects,
         out int centerAdjustment)
     {
-        ushort targetRadius = SamusPoseMetadata.ReadPoseYRadius(targetPose);
+        int targetRadius = SamusPoseMetadata.ReadPoseYRadius(targetPose);
         if (targetRadius <= Kinematics.Radius.Y)
         {
             centerAdjustment = 0;
@@ -584,9 +649,9 @@ public sealed class SamusState
 
         int radiusDifference = targetRadius - Kinematics.Radius.Y;
 
-        // Native checks enemies first, then terrain in a separate pass. Mixing the two
-        // probes changes both available space and the order of their live Y-fraction
-        // writes (enemy tangency clears it; a later floor scan can set it to FFFF).
+        // Enemies are probed first, then terrain, separately. Mixing the two probes changes both the space
+        // available and which of them last sets Samus's Y fraction (touching an enemy clears it; a later
+        // floor probe can set it to its largest value).
         SolidEnemyCollisionResult enemyUp = ProbeEnemy(SamusCollisionDirection.Up, radiusDifference, Kinematics.Radius.Y);
         SolidEnemyCollisionResult enemyDown = ProbeEnemy(SamusCollisionDirection.Down, radiusDifference, Kinematics.Radius.Y);
         int enemyAdjustment = 0;
@@ -602,31 +667,26 @@ public sealed class SamusState
                 centerAdjustment = 0;
                 return LargerPoseCollisionOutcome.RetainSource;
             }
-            enemyAdjustment = above ? opposite.Distance : -opposite.Distance;
+            enemyAdjustment = opposite.Distance.Toward(above ? VerticalDirection.Down : VerticalDirection.Up);
         }
 
-        // The probes run against independent copies. Native stores both available-distance
-        // results before choosing a branch, so neither probe may move the live body early.
+        // Both probes test the room from where her body stands now, on copies of it; neither moves her.
         BlockMoveResult upward = ProbeChangedPoseVertical(
-
             level,
-            displacement: unchecked(SnesSixteenSixteen.FromWhole(-radiusDifference)),
-            scanLeftToRight: (nmiFrameCounter & 1) == 0,
-            targetPose, plms);
+            displacement: SignedSixteenSixteen.FromWholePixels(-radiusDifference),
+            scanLeftToRight: SamusCadenceDefinitions.BlockScansLeftToRight.IsDue(frameCounter),
+            targetPose, roomObjects);
         BlockMoveResult downward = ProbeChangedPoseVertical(
-
             level,
-            displacement: SnesSixteenSixteen.FromWhole(radiusDifference),
-            scanLeftToRight: (nmiFrameCounter & 1) == 0,
-            targetPose, plms);
+            displacement: SignedSixteenSixteen.FromWholePixels(radiusDifference),
+            scanLeftToRight: SamusCadenceDefinitions.BlockScansLeftToRight.IsDue(frameCounter),
+            targetPose, roomObjects);
 
         if (upward.Collided && downward.Collided)
         {
             centerAdjustment = 0;
-            // `$91:FFA7` compares the OLD live radius with eight. Radius seven means
-            // Morph Ball, and that branch restores PreviousPose instead of trying to fit
-            // stable crouch. Every non-morph compact/standing body still uses crouch.
-            return Kinematics.Radius.Y < 8
+            // A body shorter than an upright one, the Morph Ball's, keeps its previous pose; any other body crouches.
+            return Kinematics.Radius.Y < SamusPoseCollisionDefinitions.SmallestUprightYRadius
                 ? LargerPoseCollisionOutcome.RetainSource
                 : LargerPoseCollisionOutcome.CrouchFallback;
         }
@@ -634,19 +694,18 @@ public sealed class SamusState
         centerAdjustment = 0;
         if (downward.Collided)
         {
-            // `$91:FF49`: move away from the floor by
-            // radiusDifference-spaceToMoveDown, preserving the old bottom boundary.
-            int freeWholePixels = Math.Max(0, SnesSixteenSixteen.WholeOf(downward.AcceptedDisplacement));
+            // She moves up, away from the floor, by the radius difference less the room she has below, so her feet stay
+            // where they were.
+            int freeWholePixels = Math.Max(0, downward.AcceptedDisplacement.WholePixels);
             centerAdjustment = -(radiusDifference - freeWholePixels);
 
-            // `$91:FF58` checks the proposed upward correction against the opposite side.
-            // A collision here takes `$91:FE82` and restores PreviousPose; it does not use
-            // `$91:FFA7`'s crouch selector because the initial flags were not both set.
+            // The move up is tested against the ceiling. A hit keeps her previous pose; she does not crouch, since only one
+            // side blocked her at first.
             BlockMoveResult opposite = ProbeChangedPoseVertical(
-level,
-                displacement: SnesSixteenSixteen.FromWhole(centerAdjustment),
-                scanLeftToRight: (nmiFrameCounter & 1) == 0,
-                targetPose, plms: plms);
+                level,
+                displacement: SignedSixteenSixteen.FromWholePixels(centerAdjustment),
+                scanLeftToRight: SamusCadenceDefinitions.BlockScansLeftToRight.IsDue(frameCounter),
+                targetPose, roomObjects: roomObjects);
             if (opposite.Collided)
                 return LargerPoseCollisionOutcome.RetainSource;
             if (enemyUp.Collided)
@@ -654,18 +713,16 @@ level,
         }
         else if (upward.Collided)
         {
-            // `$91:FF20` is the mirror: move down only as far as necessary to clear the
-            // ceiling while admitting the enlarged body.
-            int acceptedWhole = unchecked((short)(SnesSixteenSixteen.WholeOf(upward.AcceptedDisplacement)));
-            int freeWholePixels = Math.Max(0, -acceptedWhole);
+            // She moves down, away from the ceiling, only as far as her larger body needs.
+            int freeWholePixels = Math.Max(0, -upward.AcceptedDisplacement.WholePixels);
             centerAdjustment = radiusDifference - freeWholePixels;
 
-            // `$91:FF2B` is the downward mirror of the opposite-side check above.
+            // The move down is tested against the floor, as the move up is against the ceiling.
             BlockMoveResult opposite = ProbeChangedPoseVertical(
-level,
-                displacement: SnesSixteenSixteen.FromWhole(centerAdjustment),
-                scanLeftToRight: (nmiFrameCounter & 1) == 0,
-                targetPose, plms: plms);
+                level,
+                displacement: SignedSixteenSixteen.FromWholePixels(centerAdjustment),
+                scanLeftToRight: SamusCadenceDefinitions.BlockScansLeftToRight.IsDue(frameCounter),
+                targetPose, roomObjects: roomObjects);
             if (opposite.Collided)
                 return LargerPoseCollisionOutcome.RetainSource;
             if (enemyDown.Collided)
@@ -678,92 +735,87 @@ level,
             centerAdjustment = enemyAdjustment;
         }
 
-        // Native successful correction branches publish current AND previous Y.
-        // A zero correction in a collision branch still performs that write;
-        // the no-collision branch does not replace the scrolling checkpoint.
+        // When any probe hit, the correction also sets her previous vertical position, even a correction of zero; when
+        // none hit, her previous vertical position is left as it was. The corrected height lies in the room: a move up is
+        // kept only when her body clears the terrain that far up, and block collision reads past the room's top as solid,
+        // so her top stays in the room; a move down is kept only when her grown body clears the terrain below; and the
+        // enemy correction runs only with both terrain probes clear by the whole growth, which it never exceeds. On a
+        // departing up-elevator, the only time her centre lies above the top, the locked input mode selects no pose and a
+        // hurt pose does not exceed the boarding pose's radius the ride keeps, so nothing grows her there.
         if (upward.Collided || downward.Collided || enemyUp.Collided || enemyDown.Collided)
-            WritePreviousYPosition(unchecked((ushort)(Kinematics.Position.Y.Whole + centerAdjustment)));
+            WritePreviousYPosition(Kinematics.Position.Y.Whole + centerAdjustment);
         return LargerPoseCollisionOutcome.Allowed;
 
-        LargerPoseCollisionOutcome BothSides() => Kinematics.Radius.Y < 8
+        LargerPoseCollisionOutcome BothSides() => Kinematics.Radius.Y < SamusPoseCollisionDefinitions.SmallestUprightYRadius
             ? LargerPoseCollisionOutcome.RetainSource : LargerPoseCollisionOutcome.CrouchFallback;
 
-        SolidEnemyCollisionResult ProbeEnemy(SamusCollisionDirection direction, int distance, ushort radius)
+        SolidEnemyCollisionResult ProbeEnemy(SamusCollisionDirection direction, int distance, int radius)
         {
             SamusKinematicsState probe = Kinematics.CreateCollisionProbe();
             probe.Radius = probe.Radius.WithY(radius);
             SolidEnemyCollisionResult result = SamusSolidEnemyCollision.Probe(
-                probe, probe.InteractiveEnemies, direction, unchecked((ushort)distance), 0);
-            Kinematics.Position = Kinematics.Position.WithFractionY(probe.Position.Y.Fraction);
+                probe, probe.InteractiveEnemies, direction, UnsignedSixteenSixteen.FromWholePixels(distance));
+            Kinematics.Position = Kinematics.Position.WithFractionY(probe.Position.Y.FractionOfPixel);
             return result;
         }
     }
 
     /// <summary>
-    /// Executes the unusual two-pass distance probe in
-    /// <c>Samus_CollDetectChangedPose</c> at <c>$94:96AB</c>.
+    /// Runs the two-pass distance probe of the changed-pose collision detection.
     /// </summary>
     /// <remarks>
-    /// A pose expansion of eight pixels or more is not tested only at its final leading
-    /// boundary. Native first tests the signed displacement rounded to the intermediate
-    /// eight-pixel boundary and returns immediately if that scan collides, then tests the
-    /// complete displacement only when the intermediate scan was clear. That first scan is
-    /// observable on square half-blocks: an eleven-pixel compact-to-standing expansion can
-    /// cross from the solid lower quadrant into an air upper quadrant at its final boundary.
-    /// A single final-boundary scan therefore misses the floor, expands Samus downward, and
-    /// lets her fall through the platform. Each probe uses a separate kinematics copy because
-    /// the cartridge collision routine publishes a distance without moving live Samus.
-    /// The probe carries the pose being installed: `$91:F404` writes it to samus_pose
-    /// before calling `$91:FDAE`, so the elevator pseudo-door's below-$09 gate tests it.
+    /// A pose expansion of <see cref="SamusPoseCollisionDefinitions.IntermediateProbeExpansion"/> or more is first tested
+    /// at the intermediate boundary and stops there if that scan collides; only a clear intermediate scan goes on to the
+    /// complete displacement. On square half-blocks a compact-to-standing expansion can cross from the solid lower
+    /// quadrant into an air upper quadrant at its final boundary, and the first scan finds the floor there and keeps
+    /// Samus on the platform. Each probe tests a copy of Samus's movement, which publishes a distance without moving her.
+    /// The probe carries the pose being set up: the pose setup gives Samus the pose before the larger-radius check, so
+    /// the elevator ride's standing-pose gate tests it.
     /// </remarks>
     internal BlockMoveResult ProbeChangedPoseVertical(
-
         RoomLevelData level,
-        int displacement,
+        SignedSixteenSixteen displacement,
         bool scanLeftToRight,
         SamusPoseId targetPose,
-        ISamusRoomPlms? plms)
+        ISamusRoomObjects roomObjects)
     {
-        short wholePixels = unchecked((short)(SnesSixteenSixteen.WholeOf(displacement)));
-        if ((Math.Abs(wholePixels) & ~7) != 0)
+        int wholePixels = displacement.WholePixels;
+        if (Math.Abs(wholePixels) >= SamusPoseCollisionDefinitions.IntermediateProbeExpansion)
         {
-            // `$94:96C0` computes `(signedWhole & $FFF0) | 8`. Retain the literal
-            // two's-complement expression rather than replacing it with a magnitude
-            // shortcut; negative probes deliberately produce -8 for the known pose radii.
-            short intermediateWhole = unchecked((short)((wholePixels & ~15) | 8));
-            BlockMoveResult intermediate = Probe(SnesSixteenSixteen.FromWhole(intermediateWhole));
+            // The intermediate probe is the centre of the block step the displacement lies in, rounded toward lower
+            // values rather than by magnitude: negative probes deliberately produce -8 for the known pose radii.
+            BlockMoveResult intermediate = Probe(SignedSixteenSixteen.FromWholePixels(RoomGridConversions.BlockStepCentre(wholePixels)));
             if (intermediate.Collided)
                 return intermediate;
         }
 
         return Probe(displacement);
 
-        BlockMoveResult Probe(int amount)
+        BlockMoveResult Probe(SignedSixteenSixteen amount)
         {
             SamusKinematicsState probe = Kinematics.CreateCollisionProbe();
-            probe.CollisionPose = targetPose;
             BlockMoveResult result = SamusBlockCollision.ProbeChangedPoseVertical(
-level, probe, this, amount, scanLeftToRight, plms);
-            // Submerging sand clears native speed/gravity even during an observation.
-            // Preserve these reaction writes without committing the probe's position.
-            Kinematics.YSpeed = probe.YSpeed;
+                level, probe, this, targetPose, amount, scanLeftToRight, roomObjects);
+            // Submerging sand clears speed/gravity even during an observation.
+            // Those reactions take hold without the probe's position becoming hers.
+            Kinematics.VerticalVelocity = Kinematics.VerticalVelocity.WithSpeed(probe.VerticalVelocity.Speed);
             Kinematics.YAcceleration = probe.YAcceleration;
-            // Native block dispatch clamps the live fractional Y word even for a
-            // changed-pose observation. Preserve that write, but never copy the
-            // probe's whole-position movement into the live body.
+            // The block reaction clamps the live fractional Y even for a
+            // changed-pose observation; the probe's whole-pixel movement never
+            // becomes hers.
             if (result.Collided)
-                Kinematics.Position = Kinematics.Position.WithFractionY(probe.Position.Y.Fraction);
+                Kinematics.Position = Kinematics.Position.WithFractionY(probe.Position.Y.FractionOfPixel);
             return result;
         }
     }
 
     /// <summary>
-    /// Applies `$91:FFA7`'s non-morph fallback after simultaneous above/below collision.
-    /// Direction metadata selects `$27/$28`; an aimed crouch consequently loses its aim.
+    /// Applies the crouch selector's non-morph fallback after simultaneous above/below collision.
+    /// Direction metadata selects ordinary crouching; an aimed crouch consequently loses its aim.
     /// </summary>
     internal void ApplyPoseChangeCollisionCrouchFallback(SamusPoseId sourcePose)
     {
-        ushort oldRadius = Kinematics.Radius.Y;
+        int oldRadius = Kinematics.Radius.Y;
         SamusPoseId fallbackPose = SamusPoseMetadata.IsFacing(this, SamusFacingDirection.Left)
             ? SamusPoseId.CrouchingLeftPose
             : SamusPoseId.CrouchingRightPose;
@@ -771,157 +823,100 @@ level, probe, this, amount, scanLeftToRight, plms);
             return;
 
         Pose = fallbackPose;
-        ushort fallbackRadius = SamusPoseMetadata.ReadPoseYRadius(fallbackPose);
+        int fallbackRadius = SamusPoseMetadata.ReadPoseYRadius(fallbackPose);
         // The collision fallback reads the prospective radius for center correction,
-        // but leaves the live radius untouched until the next ordinary alpha phase.
+        // but leaves the live radius untouched until the next ordinary input phase.
         if (oldRadius < fallbackRadius)
         {
-            // `$91:FFD4-$91:FFE9` subtracts the extra crouch radius from center Y. This is
+            // The fallback moves her centre up by the extra crouch radius. This is
             // normally invisible for radius-16 aimed crouches, but compact radius ten must
-            // move up six pixels when simultaneous initial probes force `$27/$28`.
-            Kinematics.Position = Kinematics.Position.WithWholeY(unchecked((ushort)(
-                Kinematics.Position.Y.Whole - (fallbackRadius - oldRadius))));
+            // move up six pixels when simultaneous initial probes force ordinary crouching. The fallback follows only an
+            // upright body, radius 10 or more, whose top block collision keeps in the room, so the lift of at most six
+            // pixels leaves her centre in it.
+            Kinematics.Position = Kinematics.Position.WithWholeY(
+                Kinematics.Position.Y.Whole - (fallbackRadius - oldRadius));
             WritePreviousYPosition(Kinematics.Position.Y.Whole);
         }
-        SamusPresentation.InitializeAnimation(this, initialFrame: 0);
+        SamusPresentation.InitializeAnimation(this);
     }
 
-    /// <summary>
-    /// Absolute previous whole-pixel Y, 0 through 65535, written by a pose-collision correction this frame; null when
-    /// nothing wrote it. Only <see cref="WritePreviousYPosition"/> stores it, and its readers wrap its sum with the
-    /// alignment delta at sixteen bits, as the room coordinate does.
-    /// </summary>
-    private int? _poseCollisionPreviousYPosition;
-    /// <summary>Relative previous-Y correction accumulated while preserving feet across a pose change.</summary>
-    private int _poseAlignmentPreviousYDelta;
-    /// <summary>
-    /// Absolute previous whole-pixel X, 0 through 65535, written by a room or pose owner this frame; null when nothing
-    /// wrote it. Only <see cref="WritePreviousXPosition"/> stores it.
-    /// </summary>
-    private int? _previousXPositionWrite;
-    /// <summary>Masked writes to previous X/Y fractions $0B12/$0B16; zero masks mean no write.</summary>
-    private PreviousFractionWrites _previousFractionWrites;
+    /// <summary>How this update corrects the camera's record of where Samus was before its scrolling (#2562).</summary>
+    public SamusPreviousPositionCorrections PreviousPositionCorrections { get; } = new();
 
     /// <summary>
-    /// Records a direct write of SamusPreviousXPosition ($0B10) by an owner that runs
-    /// before MainScrollingRoutine, such as the landed gunship placing Samus at $A2:A925.
-    /// Only the whole word changes; the previous X fraction ($0B12) is untouched.
+    /// Records Samus's previous X position as set by an owner that runs
+    /// before the main scrolling, such as the landed gunship placing Samus.
+    /// Only the whole pixels change; the previous X fraction is untouched (Mother Brain's
+    /// rainbow-beam push hides its fraction through <see cref="SamusPreviousPositionCorrections.RainbowPush"/>).
     /// </summary>
-    internal void WritePreviousXPosition(ushort xPosition) =>
-        _previousXPositionWrite = xPosition;
+    internal void WritePreviousXPosition(int xPosition) => PreviousPositionCorrections.WriteX(xPosition);
 
     /// <summary>
-    /// Records a write to bits of SamusPreviousXSubPosition ($0B12): a byte store sets mask
-    /// $FF00, a word store $FFFF. Later writes this frame replace the bits they cover.
-    /// </summary>
-    internal void WritePreviousXSubposition(ushort mask, ushort value) =>
-        _previousFractionWrites = _previousFractionWrites with { X = _previousFractionWrites.X.Write(mask, value) };
-
-    /// <summary>Records a write to bits of SamusPreviousYSubPosition ($0B16), as for X.</summary>
-    internal void WritePreviousYSubposition(ushort mask, ushort value) =>
-        _previousFractionWrites = _previousFractionWrites with { Y = _previousFractionWrites.Y.Write(mask, value) };
-
-    /// <summary>
-    /// Applies $90:EC7E Samus_AlignBottomWithPrevPose after installing a new pose:
+    /// Aligns Samus's bottom with the previous pose after installing a new pose:
     /// preserve the feet and shift the previous whole-Y checkpoint by the same delta.
-    /// Neither fractional word changes.
+    /// Neither fraction changes.
     /// </summary>
-    internal void AlignBottomAfterPoseChange(ushort previousRadius, ushort targetRadius)
+    internal void AlignBottomAfterPoseChange(int previousRadius, int targetRadius)
     {
         int delta = previousRadius - targetRadius;
-        Position += new Offset16<RoomPixels>(0, unchecked((short)delta));
-        _poseAlignmentPreviousYDelta += delta;
+        Position += new Offset16<RoomPixels>(0, delta);
+        PreviousPositionCorrections.ShiftFeet(delta);
     }
 
     /// <summary>
-    /// Records a direct write of SamusPreviousYPosition ($0B14), such as bank-$91
-    /// changed-pose collision correction or MakeSamusFaceForward's lift. The previous
-    /// fraction is deliberately not changed: native writes only $0B14, not $0B16.
-    /// The write is absolute, discarding any earlier bottom-alignment shift this frame.
+    /// Records Samus's previous Y position as set by something such as changed-pose collision correction or facing
+    /// forward's lift: only its whole pixels change, and its fraction stays. The write is absolute, discarding any
+    /// earlier bottom-alignment shift this update.
     /// </summary>
-    internal void WritePreviousYPosition(ushort correctedY)
-    {
-        _poseCollisionPreviousYPosition = correctedY;
-        _poseAlignmentPreviousYDelta = 0;
-    }
+    internal void WritePreviousYPosition(int correctedY) => PreviousPositionCorrections.WriteY(correctedY);
 
     /// <summary>
-    /// The live SamusPreviousXPosition/SamusPreviousYPosition words ($0B10/$0B14): the
-    /// frame-start checkpoint with this frame's writes so far, without consuming them.
+    /// Samus's live previous X and Y positions: the
+    /// frame-start checkpoint with this frame's writes so far, without handing them over.
     /// </summary>
-    internal Position16<RoomPixels> PeekPreviousPositionWords(FixedPosition<RoomPixels> previous) => new Position16<RoomPixels>(        checked((ushort)(_previousXPositionWrite ?? previous.X.Whole)),
-        unchecked((ushort)((_poseCollisionPreviousYPosition ?? previous.Y.Whole) + _poseAlignmentPreviousYDelta)));
+    internal Position16<RoomPixels> PeekPreviousPosition(FixedPosition<RoomPixels> previous) =>
+        PreviousPositionCorrections.Peek(previous);
 
     /// <summary>
-    /// Applies this frame's previous-position word writes before $90:94EC calculates
-    /// distance. Its normal tail subsequently replaces the complete checkpoint.
+    /// Applies this frame's previous-position corrections before scrolling calculates distance: the whole writes, keeping
+    /// the fractions, then what the rainbow-beam push hides of its movement within a pixel. Later in the update the whole
+    /// position replaces the checkpoint.
     /// </summary>
-    internal FixedPosition<RoomPixels> ApplyPreviousPositionWrites(FixedPosition<RoomPixels> previous)
-    {
-        ushort correctedY = unchecked((ushort)((_poseCollisionPreviousYPosition ?? previous.Y.Whole)
-            + _poseAlignmentPreviousYDelta));
-        ushort xPosition = checked((ushort)(_previousXPositionWrite ?? previous.X.Whole));
-        ushort xSubposition = _previousFractionWrites.X.ApplyTo(previous.X.Fraction);
-        ushort ySubposition = _previousFractionWrites.Y.ApplyTo(previous.Y.Fraction);
-        _poseCollisionPreviousYPosition = null;
-        _poseAlignmentPreviousYDelta = 0;
-        _previousXPositionWrite = null;
-        _previousFractionWrites = default;
-        return new FixedPosition<RoomPixels>(
-            new SnesFixedPosition(xPosition, xSubposition),
-            new SnesFixedPosition(correctedY, ySubposition));
-    }
+    internal FixedPosition<RoomPixels> ApplyPreviousPositionWrites(FixedPosition<RoomPixels> previous) =>
+        PreviousPositionCorrections.HandOver(previous);
 
-    /// <summary>
-    /// Bit-masked pending writes to one previous-fraction word: bits set in
-    /// <see cref="Mask"/> are replaced by the matching <see cref="Value"/> bits on apply. Both are sixteen-bit
-    /// patterns of the fraction word, 0 through 65535, because a store covers either its high byte or all of it.
-    /// </summary>
-    private readonly record struct MaskedWordWrite(int Mask, int Value)
-    {
-        /// <summary>Records a byte ($FF00) or word ($FFFF) store; later stores replace the bits they cover.</summary>
-        public MaskedWordWrite Write(ushort mask, ushort value) =>
-            new(Mask | mask, (Value & ~mask) | (value & mask));
-
-        /// <summary>Applies only the bits written this frame to an earlier fraction word.</summary>
-        public ushort ApplyTo(ushort word) => (ushort)((word & ~Mask) | Value);
-    }
-
-    /// <summary>The pending masked writes to both previous-fraction words as one value.</summary>
-    [SpatialComponents("Spatial value type: the pending masked writes to the previous X/Y fraction words $0B12/$0B16, one per axis.")]
-    private readonly record struct PreviousFractionWrites(MaskedWordWrite X, MaskedWordWrite Y);
-
-    /// <summary>Persistent $0A6A warning state, shared by native beta and reserve recovery.</summary>
+    /// <summary>Persistent low-energy warning state, shared by the movement phase and reserve recovery.</summary>
     public SamusHealthWarningState HealthWarning => field ??= new();
 
     /// <summary>
-    /// Copies the inventory and energy words at WRAM $09A2-$09D8, which lie below the Samus
-    /// RAM block ($0A02 onward) that <c>InitializeSamus</c> ($91:E00D) clears. A Samus created
-    /// fresh and given these words is that routine's result for the same player.
+    /// What Samus carries, read or replaced whole (#2557): what a save keeps of her, and what she keeps when she is set up
+    /// again. A Samus created fresh and given it is the same player set up again.
     /// </summary>
-    internal void CopyInventoryFrom(SamusState source)
+    internal SamusInventory Inventory
     {
-        Ensure.NotNull(source);
-        EquippedItems = source.EquippedItems;
-        CollectedItems = source.CollectedItems;
-        EquippedBeams = source.EquippedBeams;
-        CollectedBeams = source.CollectedBeams;
-        ReserveTankMode = source.ReserveTankMode;
-        Health = source.Health;
-        MaxHealth = source.MaxHealth;
-        Missiles = source.Missiles;
-        MaxMissiles = source.MaxMissiles;
-        SuperMissiles = source.SuperMissiles;
-        MaxSuperMissiles = source.MaxSuperMissiles;
-        PowerBombs = source.PowerBombs;
-        MaxPowerBombs = source.MaxPowerBombs;
-        MaxReserveEnergy = source.MaxReserveEnergy;
-        ReserveEnergy = source.ReserveEnergy;
-        ReserveMissiles = source.ReserveMissiles;
+        get => new(EquippedItems, CollectedItems, EquippedBeams, CollectedBeams, ReserveTankMode, Health, MaxHealth, Missiles, MaxMissiles, SuperMissiles, MaxSuperMissiles, PowerBombs, MaxPowerBombs, MaxReserveEnergy, ReserveEnergy);
+        set
+        {
+            EquippedItems = value.EquippedItems;
+            CollectedItems = value.CollectedItems;
+            EquippedBeams = value.EquippedBeams;
+            CollectedBeams = value.CollectedBeams;
+            ReserveTankMode = value.ReserveMode;
+            Health = value.Health;
+            MaxHealth = value.MaxHealth;
+            Missiles = value.Missiles;
+            MaxMissiles = value.MaxMissiles;
+            SuperMissiles = value.SuperMissiles;
+            MaxSuperMissiles = value.MaxSuperMissiles;
+            PowerBombs = value.PowerBombs;
+            MaxPowerBombs = value.MaxPowerBombs;
+            MaxReserveEnergy = value.MaxReserveEnergy;
+            ReserveEnergy = value.ReserveEnergy;
+        }
     }
 
     /// <summary>
-    /// $91:E83A/E867, called by unpause command $0C: reconcile Morph/Spring Ball
+    /// Called on resuming from pause: reconcile Morph/Spring Ball
     /// equipment without changing position, velocity, or vertical direction.
     /// </summary>
     public void ReconcilePauseBallEquipment()
@@ -935,34 +930,29 @@ level, probe, this, amount, scanLeftToRight, plms);
         if (!enable && !disable)
             return;
 
-        // The native handlers select the stationary pose even while airborne. Keeping
+        // The movement owners select the stationary pose even while airborne. Keeping
         // ascent intact here permits the equipment-toggle mid-air Spring Ball jump.
         bool left = SamusPoseMetadata.IsFacing(this, SamusFacingDirection.Left);
         Pose = enable
             ? left ? SamusPoseId.SpringBallGroundLeftPose : SamusPoseId.SpringBallGroundRightPose
             : left ? SamusPoseId.MorphBallGroundLeftPose : SamusPoseId.MorphBallGroundRightPose;
         SamusPoseMetadata.RefreshCollisionRadii(this);
-        // $91:F9F4/FA56 preserve animation only within the same ball family. Crossing
-        // families through the equipment menu therefore runs the normal frame-zero setup.
+        // Switching between the Morph Ball and the Spring Ball through the equipment menu
+        // restarts the ball's animation from its first frame.
         SamusPresentation.InitializeAnimation(this);
     }
 
-    /// <summary>
-    /// Transition-owned WRAM $0A20-$0A27. Lazy construction also covers legacy
-    /// debugger graphs whose constructors are bypassed and which lack these words.
-    /// A legacy graph has no recoverable historical value; zero is not a claim
-    /// that its actual cartridge history was zero.
-    /// </summary>
-    public SamusPoseHistoryState PoseHistory => field ??= new();
+    /// <summary>Transition-owned pose history.</summary>
+    public SamusPoseHistoryState PoseHistory { get; } = new();
 
     /// <summary>
-    /// Commits current pose metadata through the native four-word history shift.
+    /// Commits current pose metadata, shifting her pose history: the pose this transition published and the movement
+    /// types of her last two transitions.
     /// Transition owners must call this after their final pose/metadata selection,
     /// not for intermediate assignments, rollbacks, or ordinary frame sampling.
     /// </summary>
     internal void CommitPoseHistory()
     {
-        ushort metadata = SnesLittleEndian.Word(SamusPoseMetadata.ReadPoseXDirection(this), (byte)SamusPoseMetadata.ReadMovementType(this));
-        PoseHistory.CommitTransition(Pose, metadata);
+        PoseHistory.CommitTransition(Pose, SamusPoseMetadata.ReadMovementType(InitializedPose));
     }
 }

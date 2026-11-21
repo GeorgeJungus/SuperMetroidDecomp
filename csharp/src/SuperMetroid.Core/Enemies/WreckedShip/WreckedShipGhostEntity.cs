@@ -1,18 +1,18 @@
 namespace SuperMetroid.Core.Enemies.WreckedShip;
 
-/// <summary>One WreckedShipGhost occupant: its own AI handlers, with the shared reactions.</summary>
-/// <param name="species">The WreckedShipGhost species owner.</param>
-/// <param name="slot">The slot the enemy occupies.</param>
+/// <summary>One Wrecked Ship ghost occupant: its own AI, with the shared reactions.</summary>
+/// <param name="occupant">The occupant the entity is created for, which carries its identity.</param>
+/// <param name="place">The place the enemy occupies.</param>
 /// <param name="common">The shared participation.</param>
-internal sealed class WreckedShipGhostEntity(WreckedShipGhostBehavior species, RoomEnemySlot slot, EnemyCommonParticipation common)
-    : CommonParticipationEnemyEntity(slot, common), IEnemyInitialization, IEnemyMainAi, IEnemyTypedAnimation
+internal sealed class WreckedShipGhostEntity(RoomEnemyOccupant occupant, RoomEnemyPlace place, EnemyCommonParticipation common)
+    : CommonParticipationEnemyEntity(occupant, place, common), IEnemyAi, IEnemyTypedAnimation
 {
-    /// <inheritdoc/>
-    public EnemyInitializationAiHandler? FindInitialization() => species.InitializeWreckedShipGhost;
+    /// <summary>The enemy's state, which its setup builds as the enemy is built (#2554).</summary>
+    internal WreckedShipGhostEnemyState State { get; } = WreckedShipGhostBehavior.InitializeWreckedShipGhost(place);
 
     /// <inheritdoc/>
-    public EnemyMainAiHandler? FindMain() => species.RunWreckedShipGhostMainAi;
+    public void RunMainAi(IEnemyAiFrame frame) => WreckedShipGhostBehavior.RunWreckedShipGhostMainAi(Place, State, frame);
 
     /// <inheritdoc/>
-    public Action<RoomEnemySlot, EnemyInstructionContext>? FindTypedAnimation() => WreckedShipGhostBehavior.AdvanceWreckedShipGhostTypedAnimation;
+    public void AdvanceTypedAnimation(EnemyAnimationCueContext context) => WreckedShipGhostBehavior.AdvanceWreckedShipGhostTypedAnimation(Place, State);
 }

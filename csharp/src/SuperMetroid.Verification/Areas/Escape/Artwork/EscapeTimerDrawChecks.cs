@@ -1,59 +1,91 @@
+using SuperMetroid.AssetExtraction;
+using SuperMetroid.AssetExtraction.Areas.Escape;
+using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Escape;
 using SuperMetroid.Core.Escape.Artwork;
+using SuperMetroid.Core.Rendering;
+using SuperMetroid.TestSupport.FrameRendering;
 
+using SuperMetroid.AssetExtraction.Video;
 namespace SuperMetroid.Verification.Areas.Escape.Artwork;
 
 /// <summary>
-/// Compares the escape timer's whole-frame draws with the OAM sprites the cartridge's timer routine emits:
-/// every part must cover the same screen rectangle with the same characters, palette, priority and flips.
+/// Compares the escape timer's sheet draws with the OAM sprites the cartridge's timer routine emits: drawn over the
+/// timer's characters and the colours a room load leaves in the sprite rows, both must paint the same screen pixels.
 /// </summary>
 internal static class EscapeTimerDrawChecks
 {
-    /// <summary>One sprite as both forms describe it: screen rectangle, OBJ character and attributes.</summary>
-    private readonly record struct Sprite(Offset16<ScreenPixels> Position, int Size, int Character, int Palette, int Priority, bool FlipX, bool FlipY);
+    /// <summary>OBJ character $1E0, where the cartridge loads the timer's first character.</summary>
+    private const int FirstCharacter = 0x1e0;
 
-    /// <summary>Timer characters with blank pixels, for checks of geometry and bindings only.</summary>
-    internal static SpriteArtwork BlankArtwork { get; } = new(new SpriteArtworkId(SpriteArtworkKind.EscapeTimerTiles),
-        new byte[EscapeTimerTileAtlasFormat.TileCount * SpriteArtwork.CharacterByteCount]);
+    /// <summary>The gameplay OBSEL value, under which the timer's first character $1E0 lies at VRAM byte $FC00.</summary>
+    private const int TimerObjectSelection = 3;
+
+    /// <summary>Composes the stock timer sheet from the cartridge.</summary>
+    internal static SpriteSheet Sheet(ISnesAddressSpace bus)
+    {
+        ComposedSpriteSheet composed = EscapeTimerSheetComposer.Compose(bus);
+        return SpriteSheetFileConstants.Load(composed.Manifest,
+            SpriteSheetDefinitions.FileNames[SpriteSheetId.EscapeTimer], composed.Size, composed.Pixels, composed.Inks);
+    }
 
     /// <summary>Draws the timer into a fresh sprite frame and returns its finalized draws.</summary>
-    internal static IReadOnlyList<SpriteDraw> Draw(EscapeTimer timer, EscapeTimerPresentation presentation,
-        SpriteArtwork? artwork = null)
+    internal static IReadOnlyList<SpriteDraw> Draw(EscapeTimer timer, EscapeTimerPresentation presentation, SpriteSheet sheet)
     {
         var sprites = new SpriteFrameBuffer();
         sprites.BeginFrame();
-        EscapeTimerRenderer.Draw(timer, sprites, presentation, artwork ?? BlankArtwork);
+        EscapeTimerDrawing.Draw(timer, sprites, presentation, sheet);
         sprites.FinalizeFrame();
         return sprites.Draws;
     }
 
-    /// <summary>Asserts that the draws stand for exactly the OAM sprites appended to <paramref name="native"/>, in order.</summary>
-    internal static void AssertSameSprites(OamBuffer native, IReadOnlyList<SpriteDraw> draws, string message)
+    /// <summary>
+    /// Asserts that the draws paint exactly the pixels the OAM sprites appended to <paramref name="native"/> paint, both
+    /// drawn by the display renderer: the cartridge's sprites as a frontend capture converts their records into draws over
+    /// the characters it loads at OBJ character $1E0.
+    /// </summary>
+    /// <param name="native">The cartridge routine's sprites; finalized here.</param>
+    /// <param name="draws">The timer's published draws.</param>
+    /// <param name="characters">The timer characters the cartridge loads at OBJ character $1E0.</param>
+    /// <param name="bus">The cartridge, whose starting and common sprite colours a room load copies into CGRAM.</param>
+    /// <param name="message">Prefix for every assertion.</param>
+    internal static void AssertSamePixels(OamBuffer native, IReadOnlyList<SpriteDraw> draws, SpriteArtwork characters,
+        ISnesAddressSpace bus, string message)
     {
-        var expected = new List<Sprite>();
-        for (int index = 0; index < native.AppendedSpriteCount; index++)
-        {
-            OamEntry entry = native.GetEntry(index);
-            int size = entry.IsLarge ? 16 : 8;
-            expected.Add(new(new((short)(entry.Position.X >= 256 ? entry.Position.X - 512 : entry.Position.X), (short)(entry.Position.Y >= 224 ? entry.Position.Y - 256 : entry.Position.Y)), size,
-                entry.TileNumber, entry.Palette, entry.Priority, entry.FlipX, entry.FlipY));
-        }
-        var actual = new List<Sprite>();
         foreach (SpriteDraw draw in draws)
         {
             AssertEqual(SpriteSourceKind.EscapeTimer, draw.Source.Kind, message + ": draw source");
-            for (int index = 0; index < draw.Frame.Parts.Length; index++)
-            {
-                SpriteScreenPart part = draw.Place(index);
-                AssertEqual(part.Size.X, part.Size.Y, message + ": timer parts are square");
-                actual.Add(new(part.Position, part.Size.X, part.Character + EscapeTimerPresentationDefinitions.FirstCharacter,
-                    part.Palette, part.Priority, part.FlipX, part.FlipY));
-            }
+            AssertTrue(draw is ImageSpriteDraw, message + ": timer draws are sheet images");
         }
-        AssertEqual(expected.Count, actual.Count, message + ": sprite count");
-        for (int index = 0; index < expected.Count; index++)
-            AssertEqual(expected[index], actual[index], $"{message}: sprite {index}");
+        // The native colour image the sprites draw in: the sprite half as a room load leaves it, the starting image's
+        // upper half with the common sprite colours in its first row (#1512). Only sprites are drawn, over the
+        // background half's colour 0.
+        var cgram = new SnesCgram();
+        RgbColor[] sprites = GameplayBasePaletteFiles.RoomLoadSpriteColours(bus);
+        for (int colour = 0; colour < sprites.Length; colour++)
+            cgram.SetColor(SnesCgram.ColorCount - sprites.Length + colour, sprites[colour]);
+
+        var vram = new SnesVram();
+        vram.LoadBytes(ObjCharacterImage.ResolveTileByteAddress(FirstCharacter, TimerObjectSelection), characters.Characters);
+        native.FinalizeFrame();
+        RgbaPixel[] expected = Render(FramePaintConstants.CaptureFrontend(vram, cgram, native, TimerObjectSelection));
+        RgbaPixel[] actual = Render(FramePaint.FromNative(cgram.Colors, [.. draws]));
+        RgbaPixel[] backdrop = Render(FramePaint.FromNative(cgram.Colors, []));
+        int opaque = 0;
+        for (int index = 0; index < expected.Length; index++)
+        {
+            AssertEqual(expected[index], actual[index],
+                $"{message}: pixel ({index % ScreenGeometry.ScreenSize.X}, {index / ScreenGeometry.ScreenSize.X}) colour");
+            if (expected[index] != backdrop[index])
+                opaque++;
+        }
+        AssertTrue(opaque > 0, message + ": the native timer paints pixels");
     }
+
+    /// <summary>The frame the display renderer draws of <paramref name="paint"/>'s sprites alone.</summary>
+    private static RgbaPixel[] Render(FramePaint paint) =>
+        DisplayRendering.Render(new LayeredScene(new FramePaint(paint.Backdrop), new DisplayLayer[] { new SpritesLayer(paint.SpriteDraws) }, DisplayBrightness.Full));
 }

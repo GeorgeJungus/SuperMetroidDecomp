@@ -1,10 +1,11 @@
+using SuperMetroid.TestSupport.MovieReplay;
 using SuperMetroid.Verification.Harness;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using static SuperMetroid.Verification.Enemies.Deaths.EnemyDeathProjectilePrograms;
-using SuperMetroid.Verification.Enemies.Deaths;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
+using SuperMetroid.Core.World;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.AssetExtraction.Cartridge;
 
 namespace SuperMetroid.Verification.Enemies;
@@ -12,51 +13,50 @@ namespace SuperMetroid.Verification.Enemies;
 /// <summary>Checks the six native enemy pickup selectors and five live pickup initializers.</summary>
 internal static class EnemyPickupDefinitionsVerification
 {
-    /// <summary>Compares compiled animation offsets and pointers with bank-$86, then confirms production spawn timing, pre-instruction, lifetime, and contact behavior.</summary>
-    internal static void VerifyEnemyPickupDefinitions(SuperMetroidAddressSpace rom)
+    /// <summary>Compares compiled pickup programs with bank-$86, then confirms production spawn timing, pre-instruction, lifetime, and contact behavior.</summary>
+    internal static void VerifyEnemyPickupDefinitions(CartridgeImportAddressSpace rom)
     {
-        for (int index = 0; index < 6; index++)
+        // Selector zero is the program table's empty first entry, which no pickup kind names.
+        AssertEqual((ushort)0, rom.ReadCartridgeWord(0x86ef04), "enemy pickup program table's empty first entry");
+        AssertThrows<InvalidDataException>(() => EnemyPickupNativeWords.Selectors.Decode(0, "enemy pickup selector"),
+            "no pickup kind names selector zero");
+        for (int index = 1; index < 6; index++)
         {
-            var kind = (EnemyPickupKind)index;
-            EnemyPickupAnimationDefinition animation = EnemyPickupDefinitions.Animation(kind);
-            AssertEqual(index * 2, animation.TableOffset,
-                $"enemy pickup table offset {kind}");
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((0x86ef04 + index * 2)),
-                animation.Program is { } program ? EnemyDeathProjectileNativeListAddresses.Entry(program) : (ushort)0,
+            EnemyPickupKind kind = EnemyPickupNativeWords.Selectors.Decode(index, "enemy pickup selector");
+            EnemyPickupAnimationDefinition animation = EnemyPickups.Animation(kind);
+            AssertEqual(rom.ReadCartridgeWord((0x86ef04 + index * 2)),
+                EnemyDeathProjectileNativeListAddresses.Entry(animation.Animation),
                 $"enemy pickup program {kind}");
         }
 
+        // A pickup runs the room's deaths and drops, which carry out its animation's events.
+        RoomEnemySystem enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(),
+            definitions: CompiledRoomEnemyDefinitions.Instance);
         for (int index = 1; index <= 5; index++)
         {
-            var kind = (EnemyPickupKind)index;
-            var projectile = new RoomEnemyProjectileSlot(index)
+            EnemyPickupKind kind = EnemyPickupNativeWords.Selectors.Decode(index, "enemy pickup selector");
+            var projectile = new EnemyProjectile(index, default, RoomEnemyProjectileKind.EnemyDeathPickup, global::SuperMetroid.Core.Enemies.Projectiles.EnemyProjectileBehavior.Still)
             {
-                Variable0 = 0xffff,
-                Variable1 = 0xffff,
-                InstructionTimer = NativeCountdown.Start(0xffff),
-                PreInstruction = EnemyProjectilePreInstruction.None,
+                FrameHold = WrappingCountdown.Start(0xffff),
+
                 PersistsOnSamusContact = true,
             };
-            EnemyDeathsAndDropsConstants.BeginEnemyPickup(projectile, kind);
-            EnemyPickupAnimationDefinition expected = EnemyPickupDefinitions.Animation(kind);
-            AssertEqual(expected.TableOffset, projectile.Variable0,
-                $"production pickup table offset {kind}");
-            AssertEqual(expected.Program, ProgramOf(projectile),
+            EnemyDeathsAndDropsConstants.BeginEnemyPickup(enemies.DeathsAndDrops, projectile, kind);
+            EnemyPickupAnimationDefinition expected = EnemyPickups.Animation(kind);
+            AssertEqual(kind, enemies.DeathsAndDrops.Pickups.Of(projectile).Kind,
+                $"production pickup kind {kind}");
+            AssertEqual(expected.Animation, ProgramOf(projectile),
                 $"production pickup program {kind}");
-            AssertEqual(1, projectile.InstructionTimer.RawValue,
+            AssertEqual(1, projectile.FrameHold.RawValue,
                 $"production pickup instruction timer {kind}");
-            AssertEqual(400, projectile.Variable1,
+            AssertEqual(400, enemies.DeathsAndDrops.Pickups.Of(projectile).Lifetime.UpdatesLeft,
                 $"production pickup lifetime {kind}");
-            AssertEqual(EnemyProjectilePreInstruction.Pickup,
-                projectile.PreInstruction,
+            AssertTrue(projectile.MovesBy(SingleMotion.Moving),
                 $"production pickup pre-instruction {kind}");
             AssertTrue(!projectile.PersistsOnSamusContact,
                 $"production pickup contact persistence {kind}");
         }
 
-        AssertThrows<InvalidDataException>(
-            () => EnemyPickupDefinitions.Animation(EnemyPickupKind.NoDrop),
-            "no-drop pickup has no animation entry");
         Console.WriteLine(
             "Enemy pickup definitions: six native selectors and all five live pickup initialization paths pass without the pointer table.");
     }

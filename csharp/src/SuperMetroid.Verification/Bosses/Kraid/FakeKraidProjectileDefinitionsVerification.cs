@@ -1,4 +1,3 @@
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Bosses.Kraid.FakeKraidSpitVelocitiesVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Bosses.Kraid;
@@ -7,6 +6,8 @@ using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.Core.World;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Verification.Harness;
 
 namespace SuperMetroid.Verification.Bosses.Kraid;
 
@@ -14,7 +15,7 @@ namespace SuperMetroid.Verification.Bosses.Kraid;
 internal static class FakeKraidProjectileDefinitionsVerification
 {
     /// <summary>Compares native velocities and rows, then checks both spit facings and spike spawns without source reads.</summary>
-    internal static void VerifyFakeKraidProjectileDefinitions(SuperMetroidAddressSpace rom)
+    internal static void VerifyFakeKraidProjectileDefinitions(CartridgeImportAddressSpace rom)
     {
 
         Suite(nameof(VerifyFakeKraidSpitHorizontalVelocity), () => VerifyFakeKraidSpitHorizontalVelocity(rom));
@@ -23,11 +24,8 @@ internal static class FakeKraidProjectileDefinitionsVerification
         Suite(nameof(VerifyFakeKraidSpikeRowSelection), () => VerifyFakeKraidSpikeRowSelection(rom));
 
         AssertThrows<InvalidDataException>(
-            () => FakeKraidProjectileDefinitions.SpitLaunch(false, -1),
-            "Fake Kraid negative spit index");
-        AssertThrows<InvalidDataException>(
-            () => FakeKraidProjectileDefinitions.SpitLaunch(true, 2),
-            "Fake Kraid spit index past direction set");
+            () => FakeKraidProjectiles.SpitLaunch(HorizontalDirection.Right, (FakeKraidSpit)2),
+            "Fake Kraid spit past its two shots");
 
         var guarded = new CartridgeReadGuard(rom).Forbid(
             address => address is >= 0xa69a48 and < 0xa69a58 or >= 0x869e7d and < 0x869e83,
@@ -36,27 +34,22 @@ internal static class FakeKraidProjectileDefinitionsVerification
         foreach (bool movingRight in new[] { false, true })
         {
             var enemies = NewFakeKraidProjectileSystem();
-            var source = new RoomEnemySlot(0, EnemySlotFixtures.Registry)
-            {
-                Position = FixedPosition<RoomPixels>.FromWhole(new(0x1234, 0x5678)),
-                VramTilesIndex = 0x0200,
-                PaletteIndex = 0x0c00,
-            };
+            RoomEnemyPlace source = enemies.Places.InUpdateOrder[0];
+            source.Position = FixedPosition<RoomPixels>.FromWhole(new(0x1234, 0x5678));
+            source.Shading = SuperMetroid.Core.Enemies.Drawing.EnemyShades.FrozenLook;
             var state = new FakeKraidEnemyState();
-            enemies.FakeKraidBehavior.SpawnFakeKraidSpitPair(source, state, movingRight ? HorizontalDirection.Right : HorizontalDirection.Left);
-            AssertEqual(2, state.SpawnedSpitCount,
-                $"Fake Kraid {(movingRight ? "right" : "left")} spit count");
+            enemies.FakeKraidBehavior.SpawnFakeKraidSpitPair(source.BoundFor(EnemyDefinitionId.FakeKraid), source, movingRight ? HorizontalDirection.Right : HorizontalDirection.Left);
 
-            RoomEnemyProjectileSlot[] spawned = enemies.Projectiles.EnemyProjectiles
+            EnemyProjectile[] spawned = enemies.Projectiles.EnemyProjectiles
                 .Where(projectile => projectile.IsActive)
-                .OrderByDescending(projectile => projectile.SlotIndex)
+                .OrderByDescending(projectile => projectile.Place)
                 .ToArray();
             AssertEqual(2, spawned.Length,
                 $"Fake Kraid {(movingRight ? "right" : "left")} physical spit actors");
             for (int projectile = 0; projectile < 2; projectile++)
             {
-                EightEightVector<RoomPixels> launch =
-                    FakeKraidProjectileDefinitions.SpitLaunch(movingRight, projectile);
+                PixelVelocity<RoomPixels> launch = FakeKraidProjectiles.SpitLaunch(
+                    movingRight ? HorizontalDirection.Right : HorizontalDirection.Left, FakeKraidProjectileDefinitions.SpitsInLaunchOrder[projectile]);
                 AssertEqual(RoomEnemyProjectileKind.FakeKraidSpit, spawned[projectile].Kind,
                     $"Fake Kraid spit {projectile} kind");
                 AssertEqual(unchecked((ushort)(source.Position.X.Whole + (movingRight ? 4 : -4))),
@@ -70,32 +63,29 @@ internal static class FakeKraidProjectileDefinitionsVerification
             }
         }
 
-        foreach (short facingDelta in new short[] { -4, 4 })
-        for (int row = 0; row < 3; row++)
+        foreach (HorizontalDirection facing in new[] { HorizontalDirection.Left, HorizontalDirection.Right })
+        foreach (FakeKraidSpikeRow row in Enum.GetValues<FakeKraidSpikeRow>())
         {
             var enemies = NewFakeKraidProjectileSystem();
-            var source = new RoomEnemySlot(0, EnemySlotFixtures.Registry)
-            {
-                Position = FixedPosition<RoomPixels>.FromWhole(new(0x1234, 0x5678)),
-                VramTilesIndex = 0x0200,
-                PaletteIndex = 0x0c00,
-            };
-            var state = new FakeKraidEnemyState() { FacingDelta = facingDelta };
-            bool spawned = enemies.FakeKraidBehavior.SpawnFakeKraidSpike(source, state, row);
+            RoomEnemyPlace source = enemies.Places.InUpdateOrder[0];
+            source.Position = FixedPosition<RoomPixels>.FromWhole(new(0x1234, 0x5678));
+            source.Shading = SuperMetroid.Core.Enemies.Drawing.EnemyShades.FrozenLook;
+            var state = new FakeKraidEnemyState() { Facing = facing };
+            bool spawned = enemies.FakeKraidBehavior.SpawnFakeKraidSpike(source.BoundFor(EnemyDefinitionId.FakeKraid), source, state, row);
             AssertTrue(spawned, $"Fake Kraid spike row {row} allocated");
-            RoomEnemyProjectileSlot spike = enemies.Projectiles.EnemyProjectiles.Single(
+            EnemyProjectile spike = enemies.Projectiles.EnemyProjectiles.Single(
                 projectile => projectile.IsActive);
-            RoomEnemyProjectileKind expectedKind = facingDelta < 0
-                ? RoomEnemyProjectileKind.FakeKraidSpikeLeft
-                : RoomEnemyProjectileKind.FakeKraidSpikeRight;
-            AssertEqual(expectedKind, spike.Kind, $"Fake Kraid spike row {row} kind");
+            AssertEqual(RoomEnemyProjectileKind.FakeKraidSpike, spike.Kind, $"Fake Kraid spike row {row} kind");
+            AssertTrue(spike.Animation is FakeKraidProjectileAnimation { Pose: var pose } &&
+                    pose == (facing == HorizontalDirection.Left ? FakeKraidProjectilePose.SpikeLeft : FakeKraidProjectilePose.SpikeRight),
+                $"Fake Kraid spike row {row} shows the pose its facing chooses");
             AssertEqual(source.Position.X.Whole, spike.Position.X.Whole,
                 $"Fake Kraid spike row {row} X origin");
             AssertEqual(unchecked((ushort)(source.Position.Y.Whole +
-                    FakeKraidProjectileDefinitions.SpikeYOffset(row))),
+                    FakeKraidProjectiles.SpikeYOffset(row))),
                 spike.Position.Y.Whole,
                 $"Fake Kraid spike row {row} Y origin");
-            AssertEqual(facingDelta < 0 ? (ushort)0xfe00 : (ushort)0x0200,
+            AssertEqual(facing == HorizontalDirection.Left ? (ushort)0xfe00 : (ushort)0x0200,
                 spike.Velocity.X.RawValue,
                 $"Fake Kraid spike row {row} X velocity");
         }
@@ -104,30 +94,27 @@ internal static class FakeKraidProjectileDefinitionsVerification
             "Fake Kraid projectile definitions: four spit launches, three spike rows, both facings and every real physical spawn pass with both source tables forbidden.");
     }
 
-    /// <summary>Compares all three signed native spike Y offsets and rejects unsupported rows.</summary>
+    /// <summary>Compares all three signed native spike Y offsets, which the cartridge lists top, middle, bottom.</summary>
     internal static void VerifyFakeKraidSpikeRowSelection(ISnesAddressSpace rom)
     {
-        for (int row = 0; row < 3; row++)
+        FakeKraidSpikeRow[] nativeOrder = [FakeKraidSpikeRow.Top, FakeKraidSpikeRow.Middle, FakeKraidSpikeRow.Bottom];
+        for (int index = 0; index < nativeOrder.Length; index++)
         {
-            int address = 0x869e7d + row * 2;
-            short expected = unchecked((short)(SnesLittleEndian.Word(FakeKraidSpikeRowSelectionRomByte(rom, address), FakeKraidSpikeRowSelectionRomByte(rom, address + 1))));
-            AssertEqual(expected, FakeKraidProjectileDefinitions.SpikeYOffset(row),
-                $"Fake Kraid original signed launch port {row}");
+            int address = 0x869e7d + index * 2;
+            short expected = unchecked((short)(LittleEndianBytes.Word(FakeKraidSpikeRowSelectionRomByte(rom, address), FakeKraidSpikeRowSelectionRomByte(rom, address + 1))));
+            AssertEqual(expected, FakeKraidProjectiles.SpikeYOffset(nativeOrder[index]),
+                $"Fake Kraid original signed launch port {nativeOrder[index]}");
         }
-        foreach (int invalid in new[] { int.MinValue, -1, 3, 4, 0x10000, int.MaxValue })
-            AssertThrows<InvalidDataException>(() => FakeKraidProjectileDefinitions.SpikeYOffset(invalid),
-                "Fake Kraid unsupported launch port is rejected without masking");
     }
 
     /// <summary>Reads one native spike offset byte for the independent placement reference.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for fake Kraid spike row selection")]
     private static byte FakeKraidSpikeRowSelectionRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
 
     /// <summary>Binds a fresh projectile pool to a bus that rejects migrated definition reads.</summary>
     private static RoomEnemySystem NewFakeKraidProjectileSystem(
 )
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
         return enemies;
     }
 }

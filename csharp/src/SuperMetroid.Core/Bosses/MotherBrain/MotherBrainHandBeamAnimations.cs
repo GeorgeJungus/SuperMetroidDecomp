@@ -1,35 +1,50 @@
-using SuperMetroid.Core.Programs;
-using Step = SuperMetroid.Core.Programs.AnimationProgramStep<SuperMetroid.Core.Bosses.MotherBrain.MotherBrainHandBeamProgram, SuperMetroid.Core.Bosses.MotherBrain.MotherBrainHandBeamFrame, SuperMetroid.Core.Bosses.MotherBrain.MotherBrainHandBeamCue>;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.Projectiles;
+using Beat = SuperMetroid.Core.Animation.AnimationBeat<SuperMetroid.Core.Enemies.Projectiles.EnemyProjectileFrameId, SuperMetroid.Core.Bosses.MotherBrain.MotherBrainHandBeamCue>;
 
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
-/// <summary>The red hand beam's typed program (#641), in place of its bank-$86 instruction list at $86:C796.</summary>
+/// <summary>
+/// The red hand beam's typed animation (#641, #1600, #2011), each beat the installed <see cref="EnemyProjectileFrameId"/> it
+/// shows.
+/// </summary>
 internal static class MotherBrainHandBeamAnimations
 {
-    /// <summary>Stages the beam runs before deleting itself.</summary>
-    internal const int StageCount = 3;
+    /// <summary>How many stages the beam plays before it deletes itself.</summary>
+    private const int Stages = 3;
 
     /// <summary>
-    /// Three stages, each spawning the next beam after its first frame and fading over seven frames held 3, 3, 2, 2,
-    /// 1, 1 and 1 updates, then the deletion. The charging beam and every fired beam run it.
+    /// The beam's stage, spawning the next beam after its first frame and fading over its frames, each held shorter than
+    /// the last, and its deletion.
     /// </summary>
-    internal static AnimationProgramSet<MotherBrainHandBeamProgram, MotherBrainHandBeamFrame, MotherBrainHandBeamCue> Programs { get; } = new(
-        new Dictionary<MotherBrainHandBeamProgram, Step[]>
+    internal static AnimationSegments<MotherBrainHandBeamSegment, EnemyProjectileFrameId, MotherBrainHandBeamCue> Segments { get; } = new(
+        new Dictionary<MotherBrainHandBeamSegment, Beat[]>
         {
-            [MotherBrainHandBeamProgram.Beam] =
+            [MotherBrainHandBeamSegment.Stage] =
             [
-                .. Enumerable.Range(0, StageCount).SelectMany(Stage),
-                Step.Publish(MotherBrainHandBeamCue.Delete),
-                Step.Hold,
+                Show(EnemyProjectileFrameId.MotherBrainHandBeamOrbSmall, 3),
+                new Beat.Event(MotherBrainHandBeamCue.SpawnNextBeam),
+                Show(EnemyProjectileFrameId.MotherBrainHandBeamOrbRed, 3),
+                Show(EnemyProjectileFrameId.MotherBrainHandBeamOrbRedYellowCore, 2),
+                Show(EnemyProjectileFrameId.MotherBrainHandBeamOrbOrange, 2),
+                Show(EnemyProjectileFrameId.MotherBrainHandBeamOrbWhiteCore, 1),
+                Show(EnemyProjectileFrameId.MotherBrainHandBeamOrbYellow, 1),
+                Show(EnemyProjectileFrameId.MotherBrainHandBeamOrbWhite, 1),
             ],
+            [MotherBrainHandBeamSegment.Delete] = [new Beat.Event(MotherBrainHandBeamCue.Delete)],
         });
 
-    /// <summary>The steps of stage <paramref name="stage"/>.</summary>
-    private static IEnumerable<Step> Stage(int stage)
-    {
-        yield return Step.Show(new(stage, 0), 3);
-        yield return Step.Publish(MotherBrainHandBeamCue.SpawnNextBeam);
-        foreach ((int phase, int duration) in new[] { new MotherBrainHandBeamFrameHold(1, 3), new MotherBrainHandBeamFrameHold(2, 2), new MotherBrainHandBeamFrameHold(3, 2), new MotherBrainHandBeamFrameHold(4, 1), new MotherBrainHandBeamFrameHold(5, 1), new MotherBrainHandBeamFrameHold(6, 1) })
-            yield return Step.Show(new(stage, phase), duration);
-    }
+    /// <summary>
+    /// The beam's animation: its stages (<see cref="Stages"/>) and its deletion, played once; the deleted beam then rests. The charging beam
+    /// and every fired beam play it.
+    /// </summary>
+    internal static IReadOnlyDictionary<MotherBrainHandBeamSegment, Animation<MotherBrainHandBeamSegment>> StartingAt { get; } =
+        new Dictionary<MotherBrainHandBeamSegment, Animation<MotherBrainHandBeamSegment>>
+        {
+            [MotherBrainHandBeamSegment.Stage] = new(
+                [Segments.Repeated(MotherBrainHandBeamSegment.Stage, Stages), Segments.Whole(MotherBrainHandBeamSegment.Delete)], AnimationEnd.Holds),
+        };
+
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> passes.</summary>
+    private static Beat Show(EnemyProjectileFrameId frame, int duration) => new Beat.Frame(frame, duration);
 }

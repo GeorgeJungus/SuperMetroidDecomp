@@ -3,12 +3,12 @@ using System.Text.Json;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
-using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Frontend.Intro.Artwork;
 using SuperMetroid.ResourceAudit.Reports;
 using SuperMetroid.ResourceAudit.Resources;
-using SuperMetroid.Core.Rendering;
-using SuperMetroid.Core.Frontend.Menus;
+using SuperMetroid.AssetExtraction.Frontend.Intro.Artwork;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction;
 
 namespace SuperMetroid.ResourceAudit.ClosedContracts;
 
@@ -22,10 +22,7 @@ internal static class InterfacePresentationContractChecks
             Version = IntroDiscoveryActorSpriteFormat.Version,
             Frames = IntroDiscoveryActorSpriteDefinitions.Frames.ToDictionary(frame => frame.Name, _ => Array.Empty<SpriteVisualPart>()) };
         Stream Json() => new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(document, ArtworkJson.Options));
-        IntroDiscoveryActorSpritePresentation actor = IntroDiscoveryActorSpritePresentation.Load(Json());
-        actor.Draw(IntroDiscoveryActorSpriteDefinitions.Frames[0].Pointer,
-            new ScreenSprites(new SpriteArtwork(new SpriteArtworkId(SpriteArtworkKind.IntroObjects), new byte[SpriteArtwork.CharacterByteCount]),
-                ObjectSelectionCodec.Sizes(MenuRenderDefinitions.ObjectSelection)), new(0, 0), 0, true);
+        _ = IntroDiscoveryActorSpritePresentation.Load(Json());
         document.Frames.Remove(IntroDiscoveryActorSpriteDefinitions.Frames[0].Name);
         bool rejected = false;
         try { _ = IntroDiscoveryActorSpritePresentation.Load(Json()); }
@@ -38,13 +35,12 @@ internal static class InterfacePresentationContractChecks
         trees.Add(CoreGlobalUsings.Tree());
         SyntaxTree calls = CSharpSyntaxTree.ParseText("""
             using SuperMetroid.Core.Frontend.Intro.Artwork;
-            using SuperMetroid.Core.Fx.Artwork;
-            using SuperMetroid.Core.Fx.PaletteFx;
-            using SuperMetroid.Core.Hardware;
+            using SuperMetroid.AssetExtraction.Fx.Artwork;
+            using SuperMetroid.AssetExtraction.Fx.PaletteFx;
             class InterfaceConsumer {
-                void Inspect(IIntroCinematicSpritePresentation sprites, IPaletteFxColorSource colors, ushort pointer, PaletteFxColorKey key, SuperMetroid.Core.Assets.ScreenSprites oam) {
-                    sprites.Draw(pointer, oam, default, 0, true);
-                    sprites.Draw(0, oam, default, 0, true);
+                void Inspect(IIntroCinematicSpritePresentation sprites, IPaletteFxColorSource colors, SuperMetroid.Core.Frontend.Intro.CinematicSpritePose pose, PaletteFxColorKey key, SuperMetroid.Core.Assets.ScreenSprites oam) {
+                    sprites.Draw(pose, oam, default, IntroShades.Drawn(IntroSpriteColouring.DiscoveryActors));
+                    sprites.Draw((SuperMetroid.Core.Frontend.Intro.CinematicSpritePose)int.MaxValue, oam, default, IntroShades.Drawn(IntroSpriteColouring.DiscoveryActors));
                     colors.TryReadColor(key, out _);
                 }
             }
@@ -69,8 +65,8 @@ internal static class InterfacePresentationContractChecks
         Require(after.Classifications.Count == 2 && after.UnresolvedCount == 1 && after.Consumers.Count == 3,
             "reviewed interface operations qualify but an unowned cinematic frame remains a finding" + " (" + after.Describe() + ")");
         foreach (string extra in new[] {
-            "class OtherSprite : SuperMetroid.Core.Frontend.Intro.Artwork.IIntroCinematicSpritePresentation { public void Draw(ushort pointer, SuperMetroid.Core.Assets.ScreenSprites objects, SuperMetroid.Core.Spatial.Position16<SuperMetroid.Core.Spatial.OamPixels> origin, ushort paletteBits, bool originIsOnScreen) {} }",
-            "class OtherColors : SuperMetroid.Core.Fx.Artwork.IPaletteFxColorSource { public bool TryReadColor(SuperMetroid.Core.Fx.PaletteFx.PaletteFxColorKey key, out SuperMetroid.Core.Hardware.Bgr555 color) { color = default; return false; } }" })
+            "class OtherSprite : SuperMetroid.Core.Frontend.Intro.Artwork.IIntroCinematicSpritePresentation { public void Draw(SuperMetroid.Core.Frontend.Intro.CinematicSpritePose pose, SuperMetroid.Core.Assets.ScreenSprites objects, SuperMetroid.Core.Spatial.Offset16<SuperMetroid.Core.Spatial.ScreenPixels> place, SuperMetroid.Core.Assets.PictureShade drawn) {} }",
+            "class OtherColors : SuperMetroid.AssetExtraction.Fx.Artwork.IPaletteFxColorSource { public bool TryReadColor(SuperMetroid.AssetExtraction.Fx.PaletteFx.PaletteFxColorKey key, out SuperMetroid.Core.Assets.RgbColor color) { color = default; return false; } }" })
         {
             AuditReport revoked = Inspect(Compile(trees.Append(CSharpSyntaxTree.ParseText(extra, path: "fixture-unreviewed-interface-owner.cs"))), true);
             Require(revoked.Classifications.Count == 1 && revoked.UnresolvedCount == 2 && revoked.Consumers.Count == 3,

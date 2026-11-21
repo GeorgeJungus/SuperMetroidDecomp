@@ -1,165 +1,178 @@
 using SuperMetroid.Core.Frontend.Intro;
-using SuperMetroid.Core.Frontend.Ending.Artwork;
+using SuperMetroid.Core.Frontend.Intro.Artwork;
 using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Frontend.Ending.Artwork;
 
 namespace SuperMetroid.Core.Frontend.Ending;
 
-/// <summary>Native reward jump/landing actor owner, ending at F604's screen-shot request.</summary>
+/// <summary>Reward jump/landing actor owner, ending at the screen-shot request.</summary>
 internal sealed class EndingRewardJump
 {
-    /// <summary>Selects the armored head offsets used during the launch animation.</summary>
-    private readonly bool helmeted;
-    /// <summary>Queues one ending graphics sheet per landing update until all sheets are installed.</summary>
-    private readonly Action<int> queueGraphicsUpload;
-    /// <summary>Body actor whose vertical position controls the sheet switch and landing.</summary>
-    private readonly IntroDiscoverySprite body;
+    /// <summary>
+    /// The animation Samus's body falls by once she passes above the screen. A suited jump's head flies ahead of the body
+    /// and is deleted as it passes the height at which the body starts to fall, so only the body falls and lands.
+    /// </summary>
+    internal const EndingRewardAnimation FallingAnimation = EndingRewardAnimation.Falling;
+
+    /// <summary>The animation Samus's body lands and shoots by.</summary>
+    internal const EndingRewardAnimation LandingAnimation = EndingRewardAnimation.Landing;
+
+    /// <summary>The colouring Samus's body falls and lands in.</summary>
+    internal const EndingSpriteColouring FallingColouring = EndingSpriteColouring.FallingSamus;
+
+    /// <summary>The colouring the landing animation's shoot cue turns Samus's body to, which it keeps to the end.</summary>
+    internal const EndingSpriteColouring ShootingColouring = EndingSpriteColouring.ShootingSamus;
+
+    /// <summary>The landing animation's cue that turns Samus's body to <see cref="ShootingColouring"/> and requests the shot.</summary>
+    internal const EndingRewardJumpCue ShootCue = EndingRewardJumpCue.Shoot;
+
+    /// <summary>Body actor whose vertical position controls the fall and landing.</summary>
+    private readonly CinematicActor<EndingRewardAnimation, CinematicSpritePose, EndingRewardJumpCue> body;
     /// <summary>Separate head actor present for the two suited ending rewards.</summary>
-    private readonly IntroDiscoverySprite? head;
-    /// <summary>Shared packed vertical velocity; each active actor movement applies gravity to it.</summary>
-    internal int Velocity { get; private set; }
-    /// <summary>Number of landing graphics sheets already queued for upload.</summary>
-    private int uploads;
-    /// <summary>Whether the shooting instruction has requested the ending screen capture.</summary>
-    public bool ShotRequested { get; private set; }
-    /// <summary>Set when the body crosses the graphics sheet switch height and Samus is drawn from her falling sheet.</summary>
-    public bool FallingSheetSelected { get; private set; }
-    /// <summary>Whole-pixel body height used to select the falling and landed instruction lists.</summary>
-    public short BodyY => unchecked((short)body.WholePosition.Y);
+    private readonly CinematicActor<EndingRewardAnimation, CinematicSpritePose, EndingRewardJumpCue>? head;
+    /// <summary>How the suited jump's head moves: standing until its animation starts it flying ahead of the body, then rising.</summary>
+    private EndingRewardJumpMotion headMotion = EndingRewardJumpMotion.Standing;
+    /// <summary>How Samus's body moves (#2541): standing until her jump, rising, falling back once above the screen, then landed.</summary>
+    private EndingRewardJumpMotion bodyMotion = EndingRewardJumpMotion.Standing;
+    /// <summary>
+    /// Handles the cues the body's animation raises: a suited jump's body also places its head as it prepares and launches.
+    /// </summary>
+    private readonly Func<EndingRewardJumpCue, bool> bodyCues;
+    /// <summary>Shared vertical velocity; each active actor movement applies gravity to it.</summary>
+    private SignedSixteenSixteen Velocity { get; set; }
+    /// <summary>Whether Samus has passed above the screen and shows as the falling Samus, falling back or landed.</summary>
+    private bool FellBack => bodyMotion is EndingRewardJumpMotion.Falling or EndingRewardJumpMotion.Landed;
+    /// <summary>Whole-pixel body height used to select the falling and landed animations.</summary>
+    private int BodyY => body.ScreenPlace.Y;
 
     /// <summary>Spawns the body and, for suited rewards, its helmeted or helmetless head actor.</summary>
-    public EndingRewardJump(EndingReward reward, Action<int> queueGraphicsUpload)
+    public EndingRewardJump(EndingReward reward)
     {
-        this.queueGraphicsUpload = Ensure.NotNull(queueGraphicsUpload);
-        helmeted = reward == EndingReward.Armored;
-        if (reward != EndingReward.Suitless)
-            head = Spawn(helmeted ? EndingRewardActor.JumpHelmetedHead : EndingRewardActor.JumpHelmetlessHead);
-        body = Spawn(reward == EndingReward.Suitless ? EndingRewardActor.JumpSuitlessBody : EndingRewardActor.JumpSuitedBody);
+        if (EndingRewardDefinitions.Rewards[reward].JumpHead is { } suitedHead)
+        {
+            CinematicActor<EndingRewardAnimation, CinematicSpritePose, EndingRewardJumpCue> spawned = Spawn(suitedHead.Actor);
+            head = spawned;
+            bodyCues = cue => HandleSuitedBodyCue(cue, suitedHead, place => spawned.ScreenPlace = place);
+        }
+        else
+            bodyCues = HandleCue;
+        body = Spawn(EndingRewardCast.JumpBody(reward));
     }
 
-    /// <summary>Advances head before body, including shared gravity, landing uploads, and instruction effects.</summary>
-    public void Step()
+    /// <summary>Advances head before body, including shared gravity and cue effects.</summary>
+    /// <returns>Whether the step's shooting cue asks for the ending's shot (#2562), which the scene's owner shows at once.</returns>
+    public bool Step()
     {
-        // Native fixed slots put the head above the body in the descending handler.
-        // Both pre-instructions use the shared Samus velocity, so each call accelerates it.
+        bool shoots = false;
+        // The head steps before the body, as it runs ahead of it.
+        // Both motions use the shared Samus velocity, so each update accelerates it.
         if (head is { IsActive: true })
         {
-            if (head.PreInstruction == CinematicSpritePreInstruction.RewardHeadFlight)
+            if (headMotion == EndingRewardJumpMotion.Rising)
             {
-                Move(head);
-                if (unchecked((short)head.WholePosition.Y) < EndingRewardJumpDefinitions.SheetSwitchY) head.Delete();
+                head.Position = Accelerated(head.Position);
+                if (head.ScreenPlace.Y < EndingRewardJumpDefinitions.FallStartY) head.Delete();
             }
-            head.Step(HandleCue);
+            head.Step(cue => shoots |= HandleCue(cue));
         }
-        CinematicSpritePreInstruction? bodyPreInstruction = body.PreInstruction;
-        if (bodyPreInstruction == CinematicSpritePreInstruction.RewardBodyFlight)
+        if (bodyMotion == EndingRewardJumpMotion.Rising)
         {
-            Move(body);
-            if (BodyY < EndingRewardJumpDefinitions.SheetSwitchY)
+            body.Position = Accelerated(body.Position);
+            if (BodyY < EndingRewardJumpDefinitions.FallStartY)
             {
-                FallingSheetSelected = true;
-                body.SetAttributes(SnesObjPalettes.Palette(6));
-                body.Start(CinematicSpriteProgram.Falling);
-                body.InstallPreInstruction(CinematicSpritePreInstruction.RewardLanding);
+                body.SetColouring(EndingShades.Drawn(FallingColouring));
+                body.Start(FallingAnimation);
+                bodyMotion = EndingRewardJumpMotion.Falling;
             }
         }
-        else if (bodyPreInstruction == CinematicSpritePreInstruction.RewardLanding)
+        else if (bodyMotion == EndingRewardJumpMotion.Falling)
         {
-            if (uploads < EndingRewardJumpDefinitions.UploadCount) queueGraphicsUpload(uploads++);
-            Move(body);
+            body.Position = Accelerated(body.Position);
             if (BodyY >= EndingRewardJumpDefinitions.LandingY)
             {
-                body.WholePosition = body.WholePosition.WithY(EndingRewardJumpDefinitions.LandingY);
-                body.Start(CinematicSpriteProgram.Landing);
-                body.InstallPreInstruction(null);
+                body.ScreenPlace = body.ScreenPlace.WithY(EndingRewardJumpDefinitions.LandingY);
+                body.Start(LandingAnimation);
+                bodyMotion = EndingRewardJumpMotion.Landed;
             }
         }
-        body.Step(HandleCue);
+        body.Step(cue => shoots |= bodyCues(cue));
+        return shoots;
     }
 
-    /// <summary>Places the active head and body as the supplied sprite entries.</summary>
-    public void Draw(ScreenSprites destination, EndingRewardSpritePresentation? installedArt)
+    /// <summary>
+    /// Draws the active head and body among the screen's sprites: the jumping Samus's frames from
+    /// <paramref name="jumpingArt"/>, and the falling Samus's, once she falls back, from <paramref name="fallingArt"/>.
+    /// </summary>
+    public void Draw(ScreenSprites destination, IIntroCinematicSpritePresentation jumpingArt, IIntroCinematicSpritePresentation fallingArt)
     {
         Ensure.NotNull(destination);
-        head?.Draw(destination, installedArt: installedArt);
-        body.Draw(destination, installedArt: installedArt);
+        head?.Draw(destination, installedArt: jumpingArt);
+        body.Draw(destination, installedArt: FellBack ? fallingArt : jumpingArt);
     }
 
-    /// <summary>Applies gravity to shared velocity and moves an actor using packed fixed-point height.</summary>
-    private void Move(IntroDiscoverySprite actor)
+    /// <summary>Applies gravity to the shared velocity and returns where an actor at <paramref name="position"/> moves by it.</summary>
+    private FixedVector<ScreenPixels> Accelerated(FixedVector<ScreenPixels> position)
     {
-        Velocity = unchecked(Velocity + EndingRewardJumpDefinitions.Gravity);
-        uint position = unchecked(IntroCinematicMotion.Packed(actor.Position.Y) + (uint)Velocity);
-        actor.Position = actor.Position.WithY(IntroCinematicMotion.Unpacked(position));
+        Velocity += EndingRewardJumpDefinitions.Gravity;
+        return position.WithY(position.Y + Velocity);
     }
 
-    /// <summary>Handles launch, head placement, and the shoot event the jump programs publish.</summary>
-    private void HandleCue(CinematicSpriteCueKind cue)
+    /// <summary>
+    /// Handles launch, head placement, the flights and the shoot event the jump animations publish: whether
+    /// <paramref name="cue"/> is the shoot event.
+    /// </summary>
+    private bool HandleCue(EndingRewardJumpCue cue)
     {
         switch (cue)
         {
-            case CinematicSpriteCueKind.Launch:
+            case EndingRewardJumpCue.Launch:
                 Velocity = EndingRewardJumpDefinitions.LaunchVelocity;
-                return;
-            case CinematicSpriteCueKind.PrepareHead:
-                RequireHead().WholePosition = new((ushort)(helmeted ? 118 : 120), 120);
-                return;
-            case CinematicSpriteCueKind.LaunchHead:
-                RequireHead().WholePosition = new((ushort)(helmeted ? 120 : 121), (ushort)(helmeted ? 114 : 116));
-                return;
-            case CinematicSpriteCueKind.Shoot:
-                body.SetAttributes(SnesObjPalettes.Palette(7));
-                ShotRequested = true;
-                return;
-            case CinematicSpriteCueKind.SetPreInstruction:
-            case CinematicSpriteCueKind.EndZebesExplosion:
-            case CinematicSpriteCueKind.ExplosionFinale:
-            case CinematicSpriteCueKind.FadeExplosionPalette:
-            case CinematicSpriteCueKind.FadeInZebesText:
-            case CinematicSpriteCueKind.FadeOutZebesText:
-            case CinematicSpriteCueKind.GreyOut:
-            case CinematicSpriteCueKind.SpawnClearTime:
-            case CinematicSpriteCueKind.SpawnColon:
-            case CinematicSpriteCueKind.SpawnCompletedText:
-            case CinematicSpriteCueKind.SpawnExplosionSilhouette:
-            case CinematicSpriteCueKind.SpawnFinalExplosionWave:
-            case CinematicSpriteCueKind.SpawnHoursTens:
-            case CinematicSpriteCueKind.SpawnHoursUnits:
-            case CinematicSpriteCueKind.SpawnInitialExplosionWave:
-            case CinematicSpriteCueKind.SpawnJapaneseZebesTextIfNeeded:
-            case CinematicSpriteCueKind.SpawnMinutesTens:
-            case CinematicSpriteCueKind.SpawnMinutesUnits:
-            case CinematicSpriteCueKind.SpawnParticles:
-            case CinematicSpriteCueKind.SpawnRinkas0And1:
-            case CinematicSpriteCueKind.SpawnRinkas2And3:
-            case CinematicSpriteCueKind.SpawnSuitedJump:
-            case CinematicSpriteCueKind.SpawnSuitlessJump:
-            case CinematicSpriteCueKind.StartFlyingToZebes:
-            case CinematicSpriteCueKind.StartIntroPage2:
-            case CinematicSpriteCueKind.StartIntroPage3:
-            case CinematicSpriteCueKind.StartIntroPage4:
-            case CinematicSpriteCueKind.StartIntroPage5:
-            case CinematicSpriteCueKind.StartRinkaMoving:
-            case CinematicSpriteCueKind.StartZebesExplosion:
-            case CinematicSpriteCueKind.TransitionToCredits:
+                return false;
+            case ShootCue:
+                body.SetColouring(EndingShades.Drawn(ShootingColouring));
+                return true;
+            case EndingRewardJumpCue.StartBodyFlight:
+                bodyMotion = EndingRewardJumpMotion.Rising;
+                return false;
+            case EndingRewardJumpCue.StartHeadFlight:
+                headMotion = EndingRewardJumpMotion.Rising;
+                return false;
+            // Only a suited jump's body raises these, which places the head it spawned (HandleSuitedBodyCue).
+            case EndingRewardJumpCue.PrepareHead:
+            case EndingRewardJumpCue.LaunchHead:
             default:
-                throw new InvalidOperationException($"The reward jump programs publish no {cue} cue.");
+                throw new InvalidOperationException($"Undefined {nameof(EndingRewardJumpCue)} {cue}.");
         }
     }
 
-
-    /// <summary>Requires a suited jump's head actor when a head-specific instruction runs.</summary>
-    private IntroDiscoverySprite RequireHead() => head ?? throw new InvalidDataException("Suited jump requested a missing head actor.");
-    /// <summary>Creates a jump actor from its catalogued initial position, palette, and instruction pointers.</summary>
-    private static IntroDiscoverySprite Spawn(EndingRewardActor definition)
+    /// <summary>
+    /// Handles a cue a suited jump's body raises: its preparing and launching place the head it spawned with
+    /// <paramref name="placeHead"/> at <paramref name="suited"/>'s places, and every other cue is one any jump raises.
+    /// </summary>
+    private bool HandleSuitedBodyCue(EndingRewardJumpCue cue, EndingRewardJumpHead suited, Action<Offset16<ScreenPixels>> placeHead)
     {
-        EndingRewardActorDefinition record = EndingRewardActorDefinitions.Get(definition);
-        EndingRewardActorInitializationDefinition initialization =
-            EndingRewardActorDefinitions.GetInitialization(record.Initialization);
-        var actor = new IntroDiscoverySprite(
-            initialization.Position,
-            initialization.PaletteBits,
-            record.Program);
-        actor.InstallPreInstruction(record.PreInstruction);
+        if (cue == EndingRewardJumpCue.PrepareHead)
+        {
+            placeHead(suited.Readied);
+            return false;
+        }
+        if (cue == EndingRewardJumpCue.LaunchHead)
+        {
+            placeHead(suited.Launched);
+            return false;
+        }
+        return HandleCue(cue);
+    }
+
+    /// <summary>Creates a jump actor from its catalogued initial position, colouring, and animations.</summary>
+    private static CinematicActor<EndingRewardAnimation, CinematicSpritePose, EndingRewardJumpCue> Spawn(EndingRewardActor definition)
+    {
+        EndingRewardActorDefinition authored = EndingRewardActors.Get(definition);
+        var actor = new CinematicActor<EndingRewardAnimation, CinematicSpritePose, EndingRewardJumpCue>(
+            authored.Start.Position,
+            EndingShades.Drawn(authored.Start.Colouring),
+            EndingRewardAnimations.Jump,
+            authored.Animation);
         return actor;
     }
 }

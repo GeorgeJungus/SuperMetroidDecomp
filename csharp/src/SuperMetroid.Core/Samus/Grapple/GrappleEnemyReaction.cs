@@ -1,23 +1,25 @@
 namespace SuperMetroid.Core.Samus.Grapple;
 
-/// <summary>
-/// The seven indices returned by <c>EnemyGrappleBeamCollisionDetection</c> at $A0:9E9A.
-/// Values intentionally match bank-$9B's jump table rather than introducing host ordering.
-/// </summary>
-public enum GrappleEnemyReaction : ushort
+/// <summary>How an enemy the grapple beam's tip touches reacts to it.</summary>
+public enum GrappleEnemyReaction
 {
-    /// <summary>The enemy does not react to the grapple endpoint.</summary>
-    None = 0,
-    /// <summary>The beam attaches and grants the ordinary connection behavior.</summary>
-    Attach = 1,
-    /// <summary>The grapple endpoint kills the enemy.</summary>
-    Kill = 2,
-    /// <summary>The enemy cancels the extending beam.</summary>
-    Cancel = 3,
-    /// <summary>The beam attaches without granting enemy invincibility.</summary>
-    AttachWithoutInvincibility = 4,
-    /// <summary>The beam attaches and paralyzes the enemy.</summary>
-    AttachAndParalyze = 5,
-    /// <summary>The grapple interaction damages Samus.</summary>
-    HurtSamus = 6,
+    /// <summary>The enemy ignores the grapple beam.</summary>
+    None,
+    /// <summary>The beam latches on and the enemy becomes invincible while Samus hangs from it.</summary>
+    Attach,
+    /// <summary>The beam kills the enemy.</summary>
+    Kill,
+    /// <summary>The enemy stops the extending beam.</summary>
+    Cancel,
+    /// <summary>The beam latches on without making the enemy invincible.</summary>
+    AttachWithoutInvincibility,
+    /// <summary>The beam latches on and paralyzes the enemy.</summary>
+    AttachAndParalyze,
+    /// <summary>Touching the enemy with the beam hurts Samus.</summary>
+    HurtSamus,
+    /// <summary>
+    /// The enemy has no reaction to the grapple beam (#2283, #2558): the elevator, whose own behaviour carries on. The beam
+    /// never meets it, and reaching it fails.
+    /// </summary>
+    Unreactive,
 }

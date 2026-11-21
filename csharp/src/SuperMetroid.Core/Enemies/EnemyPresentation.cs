@@ -1,120 +1,191 @@
+using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Rooms.Artwork;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Fx.PaletteFx;
-using SuperMetroid.Core.Enemies.Drawing;
 using SuperMetroid.Core.Enemies.Artwork;
+using SuperMetroid.Core.Enemies.BossBodies;
+using SuperMetroid.Core.Enemies.Corpses;
 
 namespace SuperMetroid.Core.Enemies;
 
 /// <summary>
-/// Enemy presentation state: the bound VRAM and CGRAM, boss and gradual palette effects, the
-/// host-installed color and artwork catalogs, and installed-spritemap drawing.
+/// Enemy presentation state: the room's appearance, the boss body layer, the shared fade step count
+/// (<see cref="SharedFadeStepCount"/>), and drawing from the installed pre-coloured sheets under each draw's shading
+/// (#1512).
 /// </summary>
+[RoomLifetime]
 internal sealed class EnemyPresentation
 {
-    /// <summary>Room artwork binding used to resolve enemy display compositions.</summary>
-    private readonly EnemyRoomBinding _room;
+    /// <summary>The enemy session, which holds the installed sheets.</summary>
+    private readonly EnemySession _session;
 
-    /// <summary>The installed word each enemy frame identity shows.</summary>
-    internal IEnemyFrameWords Frames => _room.Frames;
-
-    /// <summary>Binds enemy presentation to its room's installed artwork catalog.</summary>
-    internal EnemyPresentation(EnemyRoomBinding room)
+    /// <summary>
+    /// Binds enemy presentation to its session's installed artwork, the room's encounter looks and the runtime's shared
+    /// fade step count.
+    /// </summary>
+    /// <param name="session">The enemy session, which holds the installed sheets.</param>
+    /// <param name="looks">The look each of the room's encounters shows: the room scope's (#2160).</param>
+    /// <param name="fadeStepCount">
+    /// The runtime's shared fade step count, which its door, death and time-up fades also count their steps on.
+    /// </param>
+    internal EnemyPresentation(EnemySession session, EncounterLooks looks, SharedFadeStepCount fadeStepCount)
     {
-        _room = room;
-    }
-
-    /// <summary>The bound CGRAM's enemy and boss ranges.</summary>
-    internal EnemyPalettes Palettes => new(Cgram);
-
-    /// <summary>The bound CGRAM's hardware banks and rows, for actors whose palette row is selected at run time.</summary>
-    internal CgramPalettes CgramRows => new(Cgram);
-
-    /// <summary>The room's bound VRAM; enemy artwork transfers require the room's video memory to be bound.</summary>
-    internal SnesVram Vram
-    {
-        get => field ?? throw new InvalidOperationException("Enemy presentation has no bound VRAM; the room's video memory must be bound first.");
-        private set;
-    }
-
-    /// <summary>The room's bound CGRAM; enemy palette writes require the room's video memory to be bound.</summary>
-    internal SnesCgram Cgram
-    {
-        get => field ?? throw new InvalidOperationException("Enemy presentation has no bound CGRAM; the room's video memory must be bound first.");
-        private set;
-    }
-    /// <summary>The room's background artwork bindings, through which enemy background characters show (#1352).</summary>
-    internal BgArtworkBindings Backgrounds
-    {
-        get => field ?? throw new InvalidOperationException("Enemy presentation has no bound background artwork; the room's video memory must be bound first.");
-        private set;
-    }
-
-    /// <summary>Room load: binds the room's background artwork and the VRAM it composes over, which enemy artwork transfers write.</summary>
-    internal void BindVram(BgArtworkBindings backgrounds)
-    {
-        Backgrounds = Ensure.NotNull(backgrounds);
-        Vram = backgrounds.Vram;
+        _session = Ensure.NotNull(session);
+        Looks = Ensure.NotNull(looks);
+        FadeStepCount = Ensure.NotNull(fadeStepCount);
     }
 
     /// <summary>
-    /// The enemy BG2 image the room's boss draws its body into (#1353), once a boss that owns it attaches it; bosses
-    /// not yet converted (#1354-#1357) draw into VRAM instead.
+    /// The population whose artwork the room's enemies and the objects they spawn draw from (#1599): the one the room's
+    /// load placed, or none for a room that has placed no enemies, which draws from the standard artwork.
     /// </summary>
-    internal EnemyBg2Image? Bg2Image { get; private set; }
-
-    /// <summary>A boss's initialization: attaches the cleared enemy BG2 image it draws its body into.</summary>
-    internal void AttachBg2Image(EnemyBg2Image image) => Bg2Image = Ensure.NotNull(image);
-
-    /// <summary>The attached enemy BG2 image.</summary>
-    internal EnemyBg2Image RequireBg2Image() =>
-        Bg2Image ?? throw new InvalidOperationException("No boss has attached the enemy BG2 image.");
-
-    /// <summary>Room load: binds the CGRAM the room's enemy palettes write.</summary>
-    internal void BindCgram(SnesCgram cgram) => Cgram = Ensure.NotNull(cgram);
-    /// <summary>
-    /// The session's gameplay OBJ character table bindings, which enemy-format sprites draw from. Uploads that bypass
-    /// the NMI queue (Draygon's Evir sheet, Crocomire's skeleton chunks) record themselves here.
-    /// </summary>
-    internal ObjCharacterUploads ObjCharacters => _room.Session.ObjCharacters;
+    private RoomEnemyPopulationDefinition? DrawnPopulation { get; set; }
 
     /// <summary>
-    /// The session's shared <c>PaletteChangeNumerator</c>. Enemies and the runtime's door and death
-    /// fades advance this one counter, as the cartridge's fades all advance one WRAM word.
+    /// Room load: the room's enemies and the objects they spawn draw from <paramref name="population"/>'s artwork from now
+    /// on, each enemy in the variant the population places it in.
     /// </summary>
-    public GradualColorChangeCounter GradualColorChange => _room.Session.GradualColorChange;
+    internal void DrawPopulation(RoomEnemyPopulationDefinition population) => DrawnPopulation = Ensure.NotNull(population);
 
-    /// <summary>Publishes an installed enemy composition over the OBJ page, or accepts the compiled common empty frame.</summary>
-    /// <remarks>A nonempty frame without installed display art is an asset error rather than a cartridge fallback.</remarks>
+    /// <summary>The artwork the room draws from: its population's, or the standard artwork while it has placed no enemies.</summary>
+    private PopulationArtwork Artwork => DrawnPopulation is { } population ? Sheets.For(population) : Sheets.Standard;
+
+    /// <summary>What gameplay shows over the room's load (#1466), as Kraid's rise shows his backdrop.</summary>
+    internal RoomAppearance Appearance
+    {
+        get => field ?? throw new InvalidOperationException("Enemy presentation has no bound room appearance; the room must be bound first.");
+        private set;
+    }
+
+    /// <summary>Room load: binds what gameplay shows over the room's backgrounds.</summary>
+    internal void BindBackgrounds(RoomAppearance appearance) => Appearance = Ensure.NotNull(appearance);
+
+    /// <summary>
+    /// The boss body the room shows (#2194), which the frame-end display latch reads: the one the room's boss attached as
+    /// it set up, kept for the room's lifetime; null in a room no boss has shown a body in.
+    /// </summary>
+    internal IBossBodyDisplay? BossBodyDisplay { get; private set; }
+
+    /// <summary>
+    /// A boss's initialization attaches its body (#2194): the parts its parts show their frames on (#1353, #1466, #1515), no
+    /// part showing anything yet, or the body it draws itself, as Kraid does.
+    /// </summary>
+    internal void AttachBossBody(IBossBodyDisplay display) => BossBodyDisplay = Ensure.NotNull(display);
+
+    /// <summary>The colour effects the room's bosses show on gameplay's pictures, attached as each sets up (#2194).</summary>
+    internal BossShadings BossShadings { get; } = new();
+
+    /// <summary>The look each of the room's encounters shows, which the frames its looks change show their pictures of (#1538).</summary>
+    private EncounterLooks Looks { get; }
+
+    /// <summary>Shows <paramref name="look"/> on its encounter's frames from this update on (#1538).</summary>
+    internal void ShowLook(EncounterLook look) => Looks.Show(look);
+
+    /// <summary>
+    /// The runtime's shared fade step count, a compatibility service (#1544): enemies' fades and the runtime's door, death
+    /// and time-up fades all count their steps on it, so a fade left part-way shortens the next.
+    /// </summary>
+    public SharedFadeStepCount FadeStepCount { get; }
+
+    /// <summary>
+    /// Publishes one frame of the enemy <paramref name="draw"/> shows from its installed sheet (#1392): the sheet of the
+    /// variant the room's population places the enemy in (#1599), pre-coloured in that variant's colours, under the
+    /// shading the draw names (#1512), such as a hit flash or a glow's frame. A frame that shows a rotting corpse is drawn
+    /// whole through the corpse's own rows as its rot leaves them (#1539).
+    /// </summary>
     /// <param name="sprites">The frame's sprite description.</param>
-    /// <param name="objects">The gameplay OBJ character page.</param>
-    /// <param name="source">The enemy shown.</param>
-    /// <param name="draw">The composition, its origin on screen, palette bits and packed tile base.</param>
-    internal void PublishEnemySpritemap(SpriteFrameBuffer sprites, SpriteArtwork objects, SpriteSource source, EnemySpritemapDraw draw)
-    {
-        // The common empty frame is compiled definition data, not missing artwork.
-        if (draw.Frame == EnemyFrameId.Empty)
-            return;
-        if (_room.Artwork?.Spritemaps?.TryGetDisplay(_room.Frames.Bank(draw.Frame), _room.Frames.Spritemap(draw.Frame),
-                out EnemySpritemapParts installed) == true)
-        {
-            ushort paletteBits = checked((ushort)draw.PaletteBits);
-            PublishParts(sprites, objects, source, EnemySpriteFrames.Frame(installed, checked((ushort)draw.BaseTileIndex), paletteBits),
-                new Position16<ScreenPixels>(draw.Origin.X, draw.Origin.Y), paletteBits);
-            return;
-        }
-        throw new InvalidDataException($"Enemy frame {draw.Frame} requires an installed display composition.");
-    }
-
-    /// <summary>Publishes one enemy-format frame over the OBJ page.</summary>
-    /// <param name="sprites">The frame's sprite description.</param>
-    /// <param name="objects">The gameplay OBJ character page.</param>
     /// <param name="source">The actor shown.</param>
-    /// <param name="frame">The whole frame, its parts' palettes and tiles already formed.</param>
-    /// <param name="origin">The frame origin on screen.</param>
-    /// <param name="paletteBits">The palette selection the frame was formed with.</param>
-    internal static void PublishParts(SpriteFrameBuffer sprites, SpriteArtwork objects, SpriteSource source,
-        SpriteFrame frame, Position16<ScreenPixels> origin, ushort paletteBits) =>
-        sprites.Add(new SpriteDraw(source, frame, objects, origin, default,
-            (byte)SnesObjAttributeWord.FromPaletteBits(paletteBits).PaletteIndex, 0));
+    /// <param name="draw">The frame drawn: the enemy, its sheet frame, origin, shading and the corpse's rows.</param>
+    internal void PublishSheetFrame(SpriteFrameBuffer sprites, SpriteSource source, EnemySheetDraw draw)
+    {
+        (EnemyDefinitionId enemy, string frame, Offset16<ScreenPixels> origin) = draw;
+        PictureShading shading = draw.Shading ?? PictureShading.Standard;
+        EnemyArtworkVariant<SpriteSheet> variant = Artwork.Enemy(enemy);
+        SpriteSheet sheet = variant.Sheet;
+        string picture = Picture(frame, variant.ChangingEncounters(frame));
+        // A finished picture that shows nothing draws nothing (#1538).
+        if (sheet.ShowsNothing(picture))
+            return;
+        SpriteSheetFrame image = sheet.Frame(picture);
+        sprites.Add(new ImageSpriteDraw(source, image, origin, SpriteMirror.None)
+        {
+            Shading = shading,
+            CorpseRot = CorpseRot(variant.CorpsePlacement(picture), draw.RotRows, image),
+            Depth = draw.Depth,
+        });
+    }
 
+    /// <summary>
+    /// Publishes one spawned object's frame from the room's variant of the pictures of the owner its graphics name (#1392,
+    /// #1513, #1599), the variant's own sheet or the common sheet holding the picture, under the shading the object carries
+    /// (#1512), through a rotting corpse's own <paramref name="rows"/> when the frame shows the corpse (#1539).
+    /// </summary>
+    /// <param name="sprites">The frame's sprite description.</param>
+    /// <param name="source">The object shown.</param>
+    /// <param name="frame">The sheet frame's name.</param>
+    /// <param name="origin">The frame origin on screen.</param>
+    /// <param name="graphics">Whose spawned-object sheet the object draws from, and the shading it shows its picture in.</param>
+    /// <param name="rows">The rows of the rotting corpse the frame shows, as its rot has left them; none for one that shows none.</param>
+    /// <exception cref="InvalidDataException">
+    /// The room draws no pictures for that owner, or none of its variant's sheets holds the picture.
+    /// </exception>
+    /// <param name="layering">Where the frame shows among the actors drawn so far: in draw order, or in front of them all.</param>
+    internal void PublishSpawnedFrame(SpriteFrameBuffer sprites, SpriteSource source, string frame, Offset16<ScreenPixels> origin,
+        SpriteGraphics graphics, CorpseRotRows? rows = null, ActorLayering layering = ActorLayering.InDrawOrder)
+    {
+        EnemyArtworkVariant<SpawnedObjectSheet> variant = Artwork.Spawned(graphics.Owner);
+        SpawnedObjectSheet sheet = variant.Sheet;
+        string picture = Picture(frame, variant.ChangingEncounters(frame));
+        // A finished picture that shows nothing draws nothing (#1538).
+        if (sheet.ShowsNothing(picture))
+            return;
+        SpriteSheetFrame image = sheet.Frame(picture);
+        sprites.Add(new ImageSpriteDraw(source, image, origin, SpriteMirror.None)
+        {
+            Shading = graphics.Shading,
+            CorpseRot = CorpseRot(variant.CorpsePlacement(picture), rows, image),
+        }, layering);
+    }
+
+    /// <summary>
+    /// How <paramref name="image"/> shows the rotting corpse that lies in it as <paramref name="placement"/> says, whole,
+    /// through the corpse's own <paramref name="rows"/> (#1539); none for a picture that shows no rotting corpse, or a draw
+    /// that names no corpse's rows, when the picture shows itself.
+    /// </summary>
+    private static CorpseRotPicture? CorpseRot(CorpsePicturePlacement? placement, CorpseRotRows? rows, SpriteSheetFrame image) =>
+        placement is not null && rows is not null ? CorpseRotDrawing.Picture(placement, rows, image.Size) : null;
+
+    /// <summary>
+    /// The finished picture <paramref name="frame"/> draws as (#1538): for a frame the room's encounters' looks change, its
+    /// picture of the look each of the <paramref name="encounters"/> shows now; else the frame's one picture. A sheet holds
+    /// a frame's picture of only the looks it is drawn in, so a draw in another fails when the sheet is asked for it.
+    /// </summary>
+    private string Picture(string frame, IReadOnlyList<EncounterArtwork> encounters) =>
+        EncounterLook.PictureName(frame, encounters.Select(Looks.Current));
+
+    /// <summary>
+    /// Publishes a frame an encounter draws itself, outside the enemy list (#1392): from the room's variant of the shared
+    /// spawned-object pictures (#1599).
+    /// </summary>
+    /// <param name="sprites">The frame's sprite description.</param>
+    /// <param name="source">The actor shown.</param>
+    /// <param name="frame">The frame.</param>
+    /// <param name="origin">The frame origin on screen.</param>
+    /// <param name="shading">The shades and colour effects the frame shows.</param>
+    /// <param name="rows">The rows of the rotting corpse the frame shows, as its rot has left them; none for one that shows none.</param>
+    /// <param name="layering">Where the frame shows among the actors drawn so far: in draw order, or in front of them all.</param>
+    internal void PublishEncounterFrame(SpriteFrameBuffer sprites, SpriteSource source, EnemyFrameId frame,
+        Offset16<ScreenPixels> origin, PictureShading shading, CorpseRotRows? rows = null, ActorLayering layering = ActorLayering.InDrawOrder) =>
+        PublishSpawnedFrame(sprites, source, EnemySheetDefinitions.EncounterFrameName(frame), origin, SpriteGraphics.SharedIn(shading), rows, layering);
+
+    /// <summary>
+    /// The installed picture of <paramref name="enemy"/>'s <paramref name="frame"/> in the sheet of the variant the room's
+    /// population places it in (#1545, #1599), for a scene that shows it as scenery of its own rather than as the enemy's draw.
+    /// </summary>
+    /// <param name="enemy">The enemy whose sheet holds the picture.</param>
+    /// <param name="frame">The frame pictured.</param>
+    internal SpriteSheetFrame SheetPicture(EnemyDefinitionId enemy, EnemyFrameId frame) =>
+        Artwork.Enemy(enemy).Sheet.Frame(EnemySheetDefinitions.FrameName(frame));
+
+    /// <summary>The installed enemy sheets.</summary>
+    private IEnemySheetSource Sheets => _session.Sheets;
 }

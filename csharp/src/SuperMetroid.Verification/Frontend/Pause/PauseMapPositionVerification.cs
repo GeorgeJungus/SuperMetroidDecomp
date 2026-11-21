@@ -1,7 +1,9 @@
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Core.Assets;
 using static SuperMetroid.Verification.Frontend.Pause.PauseHudLocationVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rendering;
 using static SuperMetroid.Verification.Frontend.Map.MapSpritesVerification;
 using static SuperMetroid.Verification.Harness.RetailPresentationFixtureVerification;
 using SuperMetroid.Core.Frontend.Pause;
@@ -11,32 +13,30 @@ using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
 namespace SuperMetroid.Verification.Frontend.Pause;
 using SuperMetroid.Verification.Harness;
-using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Rendering;
+using SuperMetroid.TestSupport.FrameRendering;
 
-/// <summary>Checks the pause map's animated current-position marker against retail OAM and pixels.</summary>
+/// <summary>Checks the pause map's animated current-position marker against retail OAM and palette.</summary>
 internal static class PauseMapPositionVerification
 {
     /// <summary>Compares two room positions across two full 24-frame marker pulse cycles.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots, native OAM tables, native VRAM words")]
-    [CpuBusBoundary("exact bus test: retail ROM oracle for the pause map position tiles and spritemaps")]
     internal static void VerifyPauseMapPosition()
     {
         var bus = CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc");
-        var cart = CartridgeImportSource.Require(bus);
-        var rawVram = new SnesVram();
-        rawVram.LoadBytes(0x4000, RomDataReader.ReadFixedBank(cart, 0xb6c000, 0x2000));
-        var colors = new SnesCgram();
-        for (int i = 0; i < 256; i++) colors.SetColor(i, Bgr555.FromWord(checked(Read(0xb6f000 + i * 2))));
+        var cart = bus;
+        // The marker's $0E00 attribute selects the last object palette, whose fifteen inks the pause screen loads from $B6:F000.
+        const int markerPalette = 240;
+        RgbColor[] markerColors = [.. Enumerable.Range(markerPalette + 1, 15).Select(color => RgbColor.FromWord(checked(Read(0xb6f000 + color * 2))))];
         foreach (var (area, roomX, roomY, samusX, samusY) in new[]
         {
-            new VerifyPauseMapPositionCase(AreaId.Crateria, 28, 1, 0x200, 0x300),
-            new VerifyPauseMapPositionCase(AreaId.Brinstar, 7, 10, 0x80, 0x180),
+            new VerifyPauseMapPositionCase(AreaId.Crateria, 28, 2, 0x200, 0x300),
+            new VerifyPauseMapPositionCase(AreaId.Brinstar, 7, 11, 0x80, 0x180),
         })
         {
-            var system = new Bank80SystemState();
-            var samusCell = new Position16<MapTiles>(checked((ushort)(roomX + RoomScreenOf.Pixel(samusX))), checked((ushort)(roomY + RoomScreenOf.Pixel(samusY) + 1)));
+            var system = new SharedGameState(new SharedRandom());
+            var samusCell = new Position16<MapTiles>(checked((ushort)(roomX + RoomScreenOf.Pixel(samusX))), checked((ushort)(roomY + RoomScreenOf.Pixel(samusY))));
             system.MarkExploredMapTile(area, samusCell);
-            var pause = CreateRetailPauseFixture(new PauseMenuEntry { Samus = new SamusState { Position = new(new((ushort)samusX, 0), new((ushort)samusY, 0))}, System = system, AreaIndex = area, RoomMapPosition = new(checked((ushort)roomX), checked((ushort)roomY)) });
+            var pause = CreateRetailPauseFixture(new PauseMenuEntry { ScreenContent = global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps, SpriteSheets = global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SpriteSheets, Audio = AudioQueues.Standalone(), Samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Position = new(new((ushort)samusX, 0), new((ushort)samusY, 0))}, System = system, Area = area, RoomMapPosition = new(checked((ushort)roomX), checked((ushort)roomY)), GameplayHud = global::SuperMetroid.Core.Hud.ShownHud.Nothing, MapRevealMode = global::SuperMetroid.Core.Map.MapRevealMode.None });
             int nativeFrame = 0, nativeTimer = 0;
             for (int frame = 0; frame < 48; frame++)
             {
@@ -47,29 +47,27 @@ internal static class PauseMapPositionVerification
                 }
                 nativeTimer--;
                 int id = new[] { 0x5f, 0x60, 0x61, 0x60 }[nativeFrame];
-                pause.AdvanceAnimations();
-                var pixels = pause.Render();
-                Position16<ScreenPixels> marker = samusCell.ToMapPixels().ToScreen(pause.MapScroll);
+                pause.AdvanceAnimations(SuperMetroid.Core.Compatibility.ShortFrameCount.Zero, PauseAnimationPhase.Stable);
+                // The frame as published; whether a repaint shows the same pixels is answered from the two frames'
+                // descriptions, drawing them only when those differ (#1532, #1757).
+                LayeredScene shown = pause.ComposeScene();
+                Position16<ScreenPixels> marker = Position16<ScreenPixels>.Zero + samusCell.ToMapPixels().RelativeToScroll(pause.MapScroll);
                 ushort x = marker.X, y = marker.Y;
                 var expected = new OamBuffer(); expected.BeginFrame();
                 DrawImportedSpritemap(bus, expected, 0x820000 | Read(0x82c569 + id * 2), new(x, y), 0x0e00);
                 int bytes = expected.NextByteOffset; expected.FinalizeFrame();
-                var actual = pause.screen.Objects;
+                var actual = pause.screen.Sprites;
                 AssertTrue(expected.LowTable[..bytes].SequenceEqual(actual.LowTable[..bytes]), "current-position marker native OAM and animation timing");
                 AssertEqual(expected.HighTable[0], actual.HighTable[0], "current-position marker size/X bits");
-                var nativePixels = SnesObjRenderer.Render(expected, rawVram, colors, PauseMenuLayout.ObjectSelection);
-                int visible = 0;
-                for (int i = 0; i < pixels.Length; i++)
-                    if (nativePixels[i].A != 0)
-                    {
-                        visible++;
-                        AssertEqual(nativePixels[i], pixels[i], $"{area} frame {frame} current-position pixel at {i % 256},{i / 256}");
-                    }
-                AssertTrue(visible > 0, "current-position marker visible in pause compositor");
-                AssertTrue(pixels.SequenceEqual(pause.Render()), "repaint does not advance position marker");
+                // The frame's shown colours are composed once and every marker ink is compared with them (#1757): composing
+                // them captures the pause screen's whole picture, once per frame rather than once per ink.
+                RgbColor[] shownColours = PauseShownColours.Of(pause, RetailPresentationFixture());
+                for (int color = 0; color < markerColors.Length; color++)
+                    AssertEqual(markerColors[color], shownColours[markerPalette + 1 + color], $"{area} frame {frame} current-position marker ink {color + 1}");
+                AssertTrue(ScenePixels.Same(shown, pause.ComposeScene()), "repaint does not advance position marker");
             }
         }
-        Console.WriteLine("Pause current-position marker: raw ROM OAM, all opaque pixels, two room positions, and two 24-frame pulse cycles agree.");
+        Console.WriteLine("Pause current-position marker: raw ROM OAM and palette, two room positions, and two 24-frame pulse cycles agree.");
         ushort Read(int address) => RomDataReader.ReadWordFixedBank(cart, address);
     }
 

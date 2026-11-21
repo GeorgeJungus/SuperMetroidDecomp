@@ -1,1006 +1,660 @@
-﻿using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Shutters.Artwork;
-using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Enemies.Platforms;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Movement;
+using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Fx.ColourEffects;
+using SuperMetroid.Core.Rooms.LevelData;
+using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Enemies.Shutters;
 
-/// <summary>The Shutters species owner: its per-room state, AI routines and the interactions it registers.</summary>
-internal sealed class ShuttersBehavior : IEnemySpecies, IEnemyEntityFactory
+/// <summary>The Shutters species owner: its per-room state, behaviour and the interactions it registers.</summary>
+[RoomLifetime]
+internal sealed class ShuttersBehavior : IEnemySpecies, IEnemyEntityFactory, IEscapeShutterFlash
 {
-    /// <inheritdoc/>
-    public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [.. ShuttersPartDefinitions.Parts.Keys];
+    /// <summary>Receives the species' sound requests, each queued as the species makes it.</summary>
+    private readonly EnemyAudioQueue _audio;
 
-    /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new ShuttersEntity(this, slot, common);
+    /// <summary>The room's enemy places, among which the idle contact test finds the enemies Samus met.</summary>
+    private readonly EnemyPlaces _places;
 
-    /// <summary>Each growing section advances sixteen pixels before its final placement.</summary>
-    private const short GrowingShutterSectionLength = 16;
-    /// <summary>Intermediate sections stop seven pixels inside their full-size endpoint.</summary>
-    private const short GrowingShutterIntermediateInset = 7;
-    /// <summary>AI updates of endpoint rest per unit of a shutter's population rest parameter.</summary>
-    private const int RestUpdatesPerParameterUnit = 16;
-
-    /// <summary>Ports <c>GrowingShutter_Init</c> at $A2:E9DA.</summary>
-    internal static void InitializeGrowingShutter(RoomEnemySlot slot)
+    /// <summary>Builds the species owner on the room's enemy audio queue and enemy places.</summary>
+    internal ShuttersBehavior(EnemyAudioQueue audio, EnemyPlaces places)
     {
-        var state = new GrowingShutterEnemyState(slot)
-        {
-            ActivationDistance = slot.Spawn.Population.Parameter1,
-        };
-        slot.SetSpeciesState(state, state.ClearWithRecord);
-
-        // The initializer consumes init0 and the low extra-property word as a two-bit table
-        // selector before clearing the latter. Keep native dispatch ordering independent
-        // of the origin direction encoded below.
-        int initialFunctionIndex = slot.ExtraProperties.ToNativeWord() * 2 + slot.CurrentInstruction;
-        state.Function = GrowingShutterDefinitions.InitialFunction(initialFunctionIndex);
-
-        bool growsUp = slot.ExtraProperties.ToNativeWord() != 0;
-        state.PlaceSectionOrigins(growsUp);
-        state.GrowthLevel = 0;
-
-        state.GrowthSpeed = GrowingShutterDefinitions.Speed(checked((ushort)slot.Spawn.Population.Parameter2));
-
-        slot.ExtraProperties = default;
-        InstallGrowingShutterProgram(
-            slot,
-            state,
-            ShutterProgram.GrowingTenPixels,
-            yRadius: 8);
+        _audio = audio;
+        _places = Ensure.NotNull(places);
     }
 
-    /// <summary>Ports <c>GrowingShutter_Main</c> at $A2:EAB6.</summary>
+    /// <summary>
+    /// The destroyable shutters the room has set up, in the order it set them up (#2380): each shows the escape's red
+    /// shutter flash while it holds the place it was set up in.
+    /// </summary>
+    private readonly List<DestroyableShutterEntity> _destroyableShutters = [];
+
+    /// <summary>Keeps <paramref name="shutter"/>, a destroyable shutter the room has just set up, to show the escape's shutter flash.</summary>
+    internal void KeepDestroyableShutter(DestroyableShutterEntity shutter) => _destroyableShutters.Add(Ensure.NotNull(shutter));
+
+    /// <summary>
+    /// Shows <paramref name="frame"/> of the escape's red shutter flash on every destroyable shutter the room set up that
+    /// still holds its place (#1512, #2380): the first escape room's shutters draw in the colours the flash recolours, and
+    /// each frame of the flash replaces the one before it. A destroyed shutter, and any enemy that took its place since,
+    /// shows no flash.
+    /// </summary>
+    public void ShowEscapeShutterFlash(ColourEffectFrame frame)
+    {
+        PictureShade flash = ColourEffectShades.Of(ColourEffectColours.TourianShutters, frame);
+        foreach (DestroyableShutterEntity shutter in _destroyableShutters)
+            shutter.ShowEscapeShutterFlash(flash);
+    }
+
+    /// <summary>
+    /// Shows <paramref name="flash"/>, a frame of the escape's red shutter flash, on the shutter in <paramref name="place"/>
+    /// in place of the frame it showed before, keeping its other shades and colour effects.
+    /// </summary>
+    internal static void LayEscapeShutterFlash(RoomEnemyPlace place, PictureShade flash)
+    {
+        Ensure.NotNull(place);
+        PictureShading shown = PictureShading.Standard;
+        foreach (PictureShade shade in place.Shading.Shades)
+        {
+            if (shade.Effect != flash.Effect)
+                shown = shown.With(shade);
+        }
+        foreach (ColourEffect effect in place.Shading.Effects)
+            shown = shown.With(effect);
+        place.Shading = shown.With(flash);
+    }
+
+    /// <summary>The growing shutter, a shootable vertical shutter, the Kamer that reuses it, or a destroyable vertical shutter (#2146, #2179).</summary>
+    /// <param name="registrar">The room's registry being composed.</param>
+    public void OfferCreations(EnemySpeciesRegistrar registrar)
+    {
+        Ensure.NotNull(registrar).Spawns<GrowingShutterSpawnSettings>([EnemyDefinitionId.ShutterGrowing], (occupant, settings, place, common) =>
+            EnemyOccupant.Running(new GrowingShutterEntity(this, occupant, place, common, settings)));
+        registrar.Spawns<ShutterSpawnSettings>([EnemyDefinitionId.ShutterShootable], (occupant, settings, place, common) =>
+            EnemyOccupant.Running(new ShootableShutterEntity(this, occupant, place, common, settings, ShutterSegment.FullyGrown)));
+        registrar.Spawns<ShutterSpawnSettings>([EnemyDefinitionId.Kamer], (occupant, settings, place, common) =>
+            EnemyOccupant.Running(new KamerEntity(this, occupant, place, common, settings)));
+        registrar.Spawns<ShutterSpawnSettings>([EnemyDefinitionId.ShutterDestroyable], (occupant, settings, place, common) =>
+            EnemyOccupant.Of(new DestroyableShutterEntity(this, occupant, place, common, settings)));
+    }
+
+    /// <summary>Initializes the growing shutter.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static GrowingShutterEnemyState InitializeGrowingShutter(GrowingShutterSpawnSettings settings, RoomEnemyPlace place)
+    {
+
+        // The setup selects its first action from what it waits for; the way it grows is the shutter's own.
+        GrowingShutterAction action = settings.Wait switch
+        {
+            GrowingShutterWait.Timer => GrowingShutterAction.WaitForTimer,
+            GrowingShutterWait.SamusNear => GrowingShutterAction.WaitForProximity,
+            _ => throw new InvalidOperationException($"Growing shutter wait {settings.Wait} is not a wait."),
+        };
+        // Its sections' origins follow from the spawn row, each one spacing further along the growth.
+        var state = new GrowingShutterEnemyState(action, place.Position.Y.Whole, settings.Growth)
+        {
+            ActivationTimer = UpdateCountdown.For((settings.Wait is GrowingShutterWait.Timer timer ? timer.Updates : 0) + EnemyWaitDefinitions.RunOutUpdate),
+        };
+
+        // The shutter's new clock shows no new frame until its animation's first step shows one.
+        place.CollidesByFrameHitboxes = false;
+        StartGrowingShutterAnimation(
+            place,
+            state,
+            ShutterSegment.QuarterGrown,
+            GrowthRadius(state.GrowthLevel));
+        return state;
+    }
+
+    /// <summary>Runs the growing shutter's main AI.</summary>
     private void RunGrowingShutterMain(
-        RoomEnemySlot slot,
+        GrowingShutterSpawnSettings growingShutterSpawnSettings, RoomEnemyPlace place,
         GrowingShutterEnemyState state,
-        SamusState? samus,
+        SamusState samus,
         Position16<RoomPixels> camera)
     {
-        switch (state.Function)
+        switch (state.Action)
         {
-            case GrowingShutterFunction.WaitToGrowDownForTimer:
+            case GrowingShutterAction.WaitForTimer:
                 if (AdvanceGrowingShutterTimer(state))
-                    ActivateGrowingShutter(slot, state, direction: VerticalDirection.Down, camera);
+                    ActivateGrowingShutter(place, state, camera);
                 return;
 
-            case GrowingShutterFunction.WaitToGrowUpForTimer:
-                if (AdvanceGrowingShutterTimer(state))
-                    ActivateGrowingShutter(slot, state, direction: VerticalDirection.Up, camera);
+            case GrowingShutterAction.WaitForProximity:
+                if (IsSamusWithinShutterHorizontalDistance(place, samus, NearDistance(growingShutterSpawnSettings)))
+                    ActivateGrowingShutter(place, state, camera);
                 return;
 
-            case GrowingShutterFunction.WaitToGrowDownForProximity:
-                if (samus is null)
-                    throw new InvalidOperationException("Growing-shutter proximity AI requires Samus state.");
-                if (IsSamusWithinShutterHorizontalDistance(slot, samus, state.ActivationDistance))
-                    ActivateGrowingShutter(slot, state, direction: VerticalDirection.Down, camera);
+            case GrowingShutterAction.Grow when state.Growth == VerticalDirection.Up:
+                GrowShutterUp(growingShutterSpawnSettings, place, state, samus);
                 return;
 
-            case GrowingShutterFunction.WaitToGrowUpForProximity:
-                if (samus is null)
-                    throw new InvalidOperationException("Growing-shutter proximity AI requires Samus state.");
-                if (IsSamusWithinShutterHorizontalDistance(slot, samus, state.ActivationDistance))
-                    ActivateGrowingShutter(slot, state, direction: VerticalDirection.Up, camera);
-                return;
-
-            case GrowingShutterFunction.GrowDown:
-                GrowShutterDown(slot, state);
-                return;
-
-            case GrowingShutterFunction.GrowUp:
-                if (samus is null)
-                    throw new InvalidOperationException("Upward growing-shutter carry requires Samus state.");
-                GrowShutterUp(slot, state, samus);
+            case GrowingShutterAction.Grow:
+                GrowShutterDown(growingShutterSpawnSettings, place, state);
                 return;
 
             default:
                 throw new InvalidDataException(
-                    $"Growing shutter function {state.Function?.ToString() ?? "none"} is not translated.");
+                    $"Growing shutter has no behaviour for action {state.Action}.");
         }
     }
 
-    /// <summary>
-    /// Native code tests the timer before decrementing it. Zero therefore activates on the
-    /// current call, while a positive N waits N complete calls and activates on call N + 1.
-    /// </summary>
-    internal static bool AdvanceGrowingShutterTimer(GrowingShutterEnemyState state)
-    {
-        if (state.ActivationTimer.IsZero)
-            return true;
-        state.ActivationTimer = state.ActivationTimer.DecrementToZero();
-        return false;
-    }
+    /// <summary>Steps the timer-mode wait one update and reports whether it ran out on this update (#2281).</summary>
+    private static bool AdvanceGrowingShutterTimer(GrowingShutterEnemyState state) => state.ActivationTimer.StepEnds();
 
     /// <summary>Switches a timed or proximity shutter into growth and queues audible activation on screen.</summary>
     private void ActivateGrowingShutter(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         GrowingShutterEnemyState state,
-        VerticalDirection direction,
         Position16<RoomPixels> camera)
     {
-        state.Function = direction == VerticalDirection.Up
-            ? GrowingShutterFunction.GrowUp
-            : GrowingShutterFunction.GrowDown;
-        QueueShutterActivationSoundIfOnScreen(slot, camera);
+        state.Action = GrowingShutterAction.Grow;
+        QueueShutterActivationSoundIfOnScreen(place, camera);
     }
 
-    /// <summary>Ports the four growth stages at $A2:EB11-$EC12.</summary>
-    private static void GrowShutterDown(RoomEnemySlot slot, GrowingShutterEnemyState state)
+    /// <summary>Runs the four growth stages.</summary>
+    private static void GrowShutterDown(GrowingShutterSpawnSettings growingShutterSpawnSettings, RoomEnemyPlace place, GrowingShutterEnemyState state)
     {
-        if (state.GrowthLevel >= 4)
+        if (state.IsFullyGrown)
             return;
 
-        slot.Position = slot.Position.AdvanceY(state.GrowthSpeed);
-        Position16<RoomPixels> target = state.OriginForLevel() + new Offset16<RoomPixels>(0, GrowingShutterSectionLength);
+        place.Position = place.Position.AdvanceY(growingShutterSpawnSettings.GrowthSpeed);
+        int targetY = state.OriginYForLevel() + GrowingShutterDefinitions.SectionLength;
 
-        // BPL returns at equality. A section advances only after its center has passed the
-        // full sixteen-pixel threshold, after which the first three sections are inset seven.
-        if ((target - slot.Position.Whole).Y >= 0)
+        // A section finishes only once the shutter has moved past its section length, not on reaching it; each section
+        // but the last is then placed its intermediate inset short of its full-size end.
+        if (targetY >= place.Position.Y.Whole)
             return;
-        FinishGrowingShutterSection(slot, state, target, direction: VerticalDirection.Down);
+        FinishGrowingShutterSection(place, state, targetY, direction: VerticalDirection.Down);
     }
 
-    /// <summary>Ports the four upward growth stages at $A2:EC13-$ED20.</summary>
+    /// <summary>Runs the four upward growth stages.</summary>
     private static void GrowShutterUp(
-        RoomEnemySlot slot,
+        GrowingShutterSpawnSettings growingShutterSpawnSettings, RoomEnemyPlace place,
         GrowingShutterEnemyState state,
         SamusState samus)
     {
-        if (state.GrowthLevel >= 4)
+        if (state.IsFullyGrown)
             return;
 
-        state.PreviousPosition = slot.Position.Whole;
-        slot.Position = slot.Position.AdvanceY(UpwardGrowthVelocity(state.GrowthSpeed));
-        Position16<RoomPixels> target = state.OriginForLevel() - new Offset16<RoomPixels>(0, GrowingShutterSectionLength);
-        if ((target - slot.Position.Whole).Y < 0)
+        int previousY = place.Position.Y.Whole;
+        place.Position = place.Position.AdvanceY(UpwardGrowthVelocity(growingShutterSpawnSettings.GrowthSpeed));
+        int targetY = state.OriginYForLevel() - GrowingShutterDefinitions.SectionLength;
+        if (targetY < place.Position.Y.Whole)
         {
-            CarrySamusWithGrowingShutter(slot, state, samus);
+            CarrySamusWithGrowingShutter(place, samus, previousY);
             return;
         }
 
-        FinishGrowingShutterSection(slot, state, target, direction: VerticalDirection.Up);
-        CarrySamusWithGrowingShutter(slot, state, samus);
+        FinishGrowingShutterSection(place, state, targetY, direction: VerticalDirection.Up);
+        CarrySamusWithGrowingShutter(place, samus, previousY);
     }
 
     /// <summary>
-    /// The upward growth step: the exact signed 16.16 negation of the positive growth speed, borrowing one
-    /// whole pixel from the negated whole word whenever the fraction is nonzero.
+    /// The upward growth step: the growth speed, fraction included, reversed to move the shutter up.
     /// </summary>
-    internal static SnesSignedSixteenSixteen UpwardGrowthVelocity(SnesSignedSixteenSixteen growthSpeed) =>
-        SnesSignedSixteenSixteen.Zero - growthSpeed;
+    private static SignedSixteenSixteen UpwardGrowthVelocity(SignedSixteenSixteen growthSpeed) =>
+        SignedSixteenSixteen.Zero - growthSpeed;
 
-    /// <summary>Adds upward displacement only while Samus is riding the growing platform.</summary>
+    /// <summary>
+    /// Adds upward displacement only while Samus is riding the growing platform: the whole pixels it rose this update from
+    /// <paramref name="previousY"/>, its row before the move (#2178), as it only ever moves vertically.
+    /// </summary>
     private static void CarrySamusWithGrowingShutter(
-        RoomEnemySlot slot,
-        GrowingShutterEnemyState state,
-        SamusState samus)
+        RoomEnemyPlace place,
+        SamusState samus,
+        int previousY)
     {
-        if (!PlatformsBehavior.IsSamusRidingPlatform(slot, samus))
+        if (!EnemyCollision.IsSamusStandingOn(place, samus))
             return;
 
-        short wholeDelta = (slot.Position.Whole - state.PreviousPosition).Y;
+        int wholeDelta = place.Position.Y.Whole - previousY;
         if (wholeDelta < 0)
         {
             samus.Kinematics.ExtraDisplacement += new Offset16<RoomPixels>(0, wholeDelta);
         }
     }
 
-    /// <summary>Snaps a completed section, enlarges its collision radius, and selects the next artwork.</summary>
+    /// <summary>
+    /// Snaps a completed section to its target row <paramref name="targetY"/>, enlarges its collision radius, and selects
+    /// the next artwork.
+    /// </summary>
     internal static void FinishGrowingShutterSection(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         GrowingShutterEnemyState state,
-        Position16<RoomPixels> target,
+        int targetY,
         VerticalDirection direction)
     {
-        bool finalSection = state.GrowthLevel == 3;
-        Position16<RoomPixels> placed = finalSection
-            ? target
-            : target + new Offset16<RoomPixels>(0, direction == VerticalDirection.Up
-                ? GrowingShutterIntermediateInset
-                : (short)-GrowingShutterIntermediateInset);
-        slot.Position = slot.Position.WithWholeY(placed.Y);
+        bool finalSection = state.GrowthLevel == GrowingShutterEnemyState.SectionCount - 1;
+        int placedY = finalSection
+            ? targetY
+            : targetY + (GrowingShutterDefinitions.IntermediateInset.Toward(direction.Reversed()));
+        place.Position = place.Position.WithWholeY(placedY);
         state.GrowthLevel += 1;
 
         if (finalSection)
             return;
 
-        ShutterProgram program = state.GrowthLevel switch
+        ShutterSegment segment = state.GrowthLevel switch
         {
-            1 => ShutterProgram.GrowingTwentyPixels,
-            2 => ShutterProgram.GrowingThirtyPixels,
-            3 => ShutterProgram.FortyPixels,
+            1 => ShutterSegment.HalfGrown,
+            2 => ShutterSegment.ThreeQuartersGrown,
+            3 => ShutterSegment.FullyGrown,
             _ => throw new InvalidDataException(
                 $"Growing shutter advanced to invalid level {state.GrowthLevel}."),
         };
-        ushort radius = checked((ushort)(8 + state.GrowthLevel * 8));
-        InstallGrowingShutterProgram(slot, state, program, radius);
+        StartGrowingShutterAnimation(place, state, segment, GrowthRadius(state.GrowthLevel));
     }
+
+    /// <summary>The vertical radius of a shutter grown <paramref name="level"/> sections past its first.</summary>
+    private static int GrowthRadius(int level) => GrowingShutterDefinitions.SectionRadius * (level + 1);
 
     /// <summary>Restarts the next growth pose and updates the shutter's vertical collision radius.</summary>
-    private static void InstallGrowingShutterProgram(
-        RoomEnemySlot slot,
+    private static void StartGrowingShutterAnimation(
+        RoomEnemyPlace place,
         GrowingShutterEnemyState state,
-        ShutterProgram program,
-        ushort yRadius)
+        ShutterSegment segment,
+        int yRadius)
     {
-        state.Program = AnimationProgramCursor<ShutterProgram>.Start(program);
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-        slot.Radius = slot.Radius.WithY(yRadius);
+        state.Playback = EnemyAnimationPlayback.Start(place, ShutterAnimations.StartingWith(segment));
+        place.Radius = place.Radius.WithY(yRadius);
     }
-    /// <summary>Samus's four-pixel correction when pushing against a horizontal shutter.</summary>
-    private const short HorizontalShutterManualPushPixels = 4;
-
-    /// <summary>Ports <c>HorizontalShutter_Init</c> at $A2:F111/$A2:F11E.</summary>
-    internal static void InitializeHorizontalShutter(RoomEnemySlot slot)
-    {
-        var state = new HorizontalShutterEnemyState();
-        slot.SetSpeciesState(state, state.ClearWithRecord);
-
-        ushort packedSpeedAndDirection = checked((ushort)slot.CurrentInstruction);
-        state.SpeedTableIndex = unchecked((byte)packedSpeedAndDirection);
-        state.PrimaryDirection = unchecked((byte)(SnesEightEight.WholeOf(packedSpeedAndDirection)));
-        state.ReactionDirection = state.PrimaryDirection ^ 1;
-
-        int speedRecordOffset = state.SpeedTableIndex * 8;
-        state.RightVelocity = ReadShutterLinearSpeed(speedRecordOffset);
-        state.LeftVelocity = ReadShutterLinearSpeed(speedRecordOffset + 4);
-
-        state.MovedLeftRestParameter = SnesLittleEndian.LowByte(slot.ExtraProperties.ToNativeWord());
-        state.MovedRightRestParameter = SnesLittleEndian.HighByte(slot.ExtraProperties.ToNativeWord());
-        state.MovedLeftRestTime = state.MovedLeftRestParameter * RestUpdatesPerParameterUnit;
-        state.MovedRightRestTime = state.MovedRightRestParameter * RestUpdatesPerParameterUnit;
-
-        state.TriggerMode = DecodeTriggerMode(unchecked((byte)slot.Spawn.Population.Parameter1), "Horizontal");
-        state.TravelDistance = SnesLittleEndian.HighByte(slot.Spawn.Population.Parameter1);
-        state.HorizontalProximityOrWaitTime = slot.Spawn.Population.Parameter2;
-        state.FunctionTimer = NativeCountdown.FromRaw(checked((ushort)slot.Spawn.Population.Parameter2));
-
-        Position16<RoomPixels> spawn = slot.Position.Whole;
-        var travel = new Offset16<RoomPixels>(checked((short)state.TravelDistance), 0);
-        state.LeftEndpoint = spawn;
-        state.RightEndpoint = spawn + travel;
-        if (state.PrimaryDirection == 0)
-        {
-            state.RightEndpoint = spawn;
-            state.LeftEndpoint = spawn - travel;
-        }
-
-        state.Function = HorizontalShutterFunction.Initial;
-        state.MovingSamus = false;
-        state.ShotActivated = false;
-        slot.ExtraProperties = default;
-        InstallHorizontalShutterProgram(slot, state);
-    }
-
-    /// <summary>Ports <c>HorizontalShutter_Main</c> at $A2:F1DE.</summary>
-    private static void RunHorizontalShutterMain(
-        RoomEnemySlot slot,
-        HorizontalShutterEnemyState state,
-        SamusState? samus,
-        SnesButton controllerInput)
-    {
-        if (samus is null)
-            throw new InvalidOperationException("Horizontal-shutter AI requires Samus state.");
-
-        switch (state.Function)
-        {
-            case HorizontalShutterFunction.Initial:
-                SelectInitialHorizontalShutterFunction(state);
-                break;
-
-            case HorizontalShutterFunction.WaitForTimer:
-                state.FunctionTimer = state.FunctionTimer.Decrement().Remaining;
-                if (state.FunctionTimer.IsZero)
-                {
-                    state.FunctionTimer = NativeCountdown.Start(state.HorizontalProximityOrWaitTime);
-                    ActivateHorizontalShutter(state);
-                }
-                break;
-
-            case HorizontalShutterFunction.WaitForHorizontalProximity:
-                if (IsSamusWithinShutterHorizontalDistance(
-                    slot,
-                    samus,
-                    state.HorizontalProximityOrWaitTime))
-                {
-                    ActivateHorizontalShutter(state);
-                }
-                break;
-
-            case HorizontalShutterFunction.Activate:
-                ActivateHorizontalShutter(state);
-                break;
-
-            case HorizontalShutterFunction.InitialNoOp:
-            case HorizontalShutterFunction.PermanentNoOp:
-                break;
-
-            case HorizontalShutterFunction.MovingLeft:
-                MoveHorizontalShutter(slot, state, samus, controllerInput, direction: HorizontalDirection.Left);
-                break;
-
-            case HorizontalShutterFunction.MovingRight:
-                MoveHorizontalShutter(slot, state, samus, controllerInput, direction: HorizontalDirection.Right);
-                break;
-
-            case HorizontalShutterFunction.StoppedAfterMovingLeft:
-                RunHorizontalShutterStopped(state, end: HorizontalDirection.Left);
-                break;
-
-            case HorizontalShutterFunction.StoppedAfterMovingRight:
-                RunHorizontalShutterStopped(state, end: HorizontalDirection.Right);
-                break;
-
-            default:
-                throw new InvalidDataException(
-                    $"Horizontal shutter function {state.Function?.ToString() ?? "none"} is not translated.");
-        }
-
-        // $A2:F1E4-$A2:F211: an idle shutter reacts when Samus's four solid-enemy collision
-        // words AND to this enemy's index and she has contact damage (e.g. screw attack).
-        if (state.Function is not (HorizontalShutterFunction.MovingLeft or HorizontalShutterFunction.MovingRight) &&
-            SamusContactsIdleShutter(slot, samus))
-        {
-            ReactHorizontalShutter(slot);
-        }
-    }
-
-    /// <summary>Decodes a population's trigger-mode byte, the index into each shutter's five-entry initial-function table.</summary>
-    /// <exception cref="InvalidDataException">The byte is past the table's five entries.</exception>
-    internal static ShutterTriggerMode DecodeTriggerMode(int mode, string shutter) => mode switch
-    {
-        0 => ShutterTriggerMode.Timer,
-        1 => ShutterTriggerMode.HorizontalProximity,
-        2 => ShutterTriggerMode.Immediate,
-        3 => ShutterTriggerMode.OneShotReaction,
-        4 => ShutterTriggerMode.RepeatableReaction,
-        _ => throw new InvalidDataException($"{shutter} shutter trigger mode {mode} exceeds its five-entry ROM table."),
-    };
-
-    /// <summary>Selects the population's timer, proximity, activation, or idle initial function.</summary>
-    internal static void SelectInitialHorizontalShutterFunction(HorizontalShutterEnemyState state)
-    {
-        state.Function = state.TriggerMode switch
-        {
-            ShutterTriggerMode.Timer => HorizontalShutterFunction.WaitForTimer,
-            ShutterTriggerMode.HorizontalProximity => HorizontalShutterFunction.WaitForHorizontalProximity,
-            ShutterTriggerMode.Immediate => HorizontalShutterFunction.Activate,
-            ShutterTriggerMode.OneShotReaction or ShutterTriggerMode.RepeatableReaction => HorizontalShutterFunction.InitialNoOp,
-            _ => throw new InvalidDataException($"Horizontal shutter trigger mode {state.TriggerMode} is invalid."),
-        };
-    }
-
-    /// <summary>Starts movement in the population's primary direction.</summary>
-    private static void ActivateHorizontalShutter(HorizontalShutterEnemyState state) =>
-        state.Function = state.PrimaryDirection == 0
-            ? HorizontalShutterFunction.MovingLeft
-            : HorizontalShutterFunction.MovingRight;
-
-    /// <summary>
-    /// Moves toward the left or right endpoint, carries Samus on contact (Samus on the leading side, pushing against the
-    /// travel by four pixels when she holds the opposite direction), and enters rest or permanent stop at the endpoint.
-    /// </summary>
-    private static void MoveHorizontalShutter(
-        RoomEnemySlot slot,
-        HorizontalShutterEnemyState state,
-        SamusState samus,
-        SnesButton controllerInput,
-        HorizontalDirection direction)
-    {
-        bool samusLeftOfShutter = unchecked((short)(samus.Position.X.Whole - slot.Position.X.Whole)) < 0;
-        state.MovingSamus = HorizontalShutterOverlapsSamus(slot, samus) && samusLeftOfShutter == (direction == HorizontalDirection.Left);
-        SnesSignedSixteenSixteen velocity = direction == HorizontalDirection.Left ? state.LeftVelocity : state.RightVelocity;
-        slot.Position = slot.Position.AdvanceX(velocity);
-        if (state.MovingSamus)
-        {
-            samus.Kinematics.ExtraDisplacement = samus.Kinematics.ExtraDisplacement.WithX(velocity);
-            if ((controllerInput & (direction == HorizontalDirection.Left ? SnesButton.Right : SnesButton.Left)) != 0)
-            {
-                var push = new Offset16<RoomPixels>(unchecked(HorizontalShutterManualPushPixels), 0);
-                samus.Kinematics.ExtraDisplacement = direction == HorizontalDirection.Left
-                    ? samus.Kinematics.ExtraDisplacement - push
-                    : samus.Kinematics.ExtraDisplacement + push;
-                samus.Kinematics.ExtraDisplacement = samus.Kinematics.ExtraDisplacement.WithFractionY(0);
-            }
-        }
-
-        int beforeEndpoint = direction == HorizontalDirection.Left
-            ? (state.LeftEndpoint - slot.Position.Whole).X
-            : -(state.RightEndpoint - slot.Position.Whole).X;
-        if (beforeEndpoint < 0)
-            return;
-        int restTime = direction == HorizontalDirection.Left ? state.MovedLeftRestTime : state.MovedRightRestTime;
-        if (restTime == PermanentStopRestTime)
-        {
-            state.Function = HorizontalShutterFunction.PermanentNoOp;
-            return;
-        }
-        state.FunctionTimer = NativeCountdown.Start(restTime);
-        state.Function = direction == HorizontalDirection.Left ? HorizontalShutterFunction.StoppedAfterMovingLeft : HorizontalShutterFunction.StoppedAfterMovingRight;
-    }
-
-    /// <summary>
-    /// Counts down an endpoint rest before reversing, or before waiting for Samus's proximity when trigger mode one would
-    /// reverse into the population's primary direction.
-    /// </summary>
-    private static void RunHorizontalShutterStopped(HorizontalShutterEnemyState state, HorizontalDirection end)
-    {
-        NativeWordCounterStep timer = state.FunctionTimer.Decrement();
-        state.FunctionTimer = timer.Remaining;
-        if (timer.IsNonNegative)
-            return;
-        bool reversesIntoPrimary = (state.PrimaryDirection == 0) != (end == HorizontalDirection.Left);
-        state.Function = state.TriggerMode == ShutterTriggerMode.HorizontalProximity && reversesIntoPrimary
-            ? HorizontalShutterFunction.WaitForHorizontalProximity
-            : end == HorizontalDirection.Left ? HorizontalShutterFunction.MovingRight : HorizontalShutterFunction.MovingLeft;
-    }
-
-    /// <summary>Tests shutter and Samus radius boxes before applying horizontal carry.</summary>
-    private static bool HorizontalShutterOverlapsSamus(RoomEnemySlot slot, SamusState samus) =>
-        EnemyCollision.RadiusBoxesOverlap(
-            slot.Position.Whole,
-            slot.Radius,
-            samus.Position.Whole,
-            samus.Kinematics.Radius);
-
-    /// <summary>Ports the stationary/manual ejection portion of touch AI $A2:F3D8.</summary>
-    private static void TouchHorizontalShutter(
-        RoomEnemySlot slot,
-        SamusState samus,
-        SnesButton controllerInput)
-    {
-        HorizontalShutterEnemyState state = slot.RequireSpeciesState<HorizontalShutterEnemyState>();
-        if (state.Function != HorizontalShutterFunction.PermanentNoOp)
-            return;
-
-        bool samusIsLeft = unchecked((short)(samus.Position.X.Whole - slot.Position.X.Whole)) < 0;
-        if (samusIsLeft && (controllerInput & SnesButton.Right) != 0)
-        {
-            samus.Kinematics.ExtraDisplacement = samus.Kinematics.ExtraDisplacement.WithWholeX(-HorizontalShutterManualPushPixels).WithFractionY(0);
-        }
-        else if (!samusIsLeft && (controllerInput & SnesButton.Left) != 0)
-        {
-            samus.Kinematics.ExtraDisplacement = samus.Kinematics.ExtraDisplacement.WithWholeX(HorizontalShutterManualPushPixels).WithFractionY(0);
-        }
-    }
-
-    /// <summary>Ports the movement-trigger tail shared by shot and power-bomb AI $A2:F41A.</summary>
-    private static void ReactHorizontalShutter(RoomEnemySlot slot)
-    {
-        HorizontalShutterEnemyState state = slot.RequireSpeciesState<HorizontalShutterEnemyState>();
-        if (state.TriggerMode is not (ShutterTriggerMode.OneShotReaction or ShutterTriggerMode.RepeatableReaction))
-            return;
-
-        if (state.TriggerMode == ShutterTriggerMode.OneShotReaction)
-        {
-            if (state.ShotActivated)
-                return;
-            state.ShotActivated = true;
-        }
-
-        if (state.Function is HorizontalShutterFunction.MovingLeft or HorizontalShutterFunction.MovingRight)
-            return;
-
-        state.ReactionDirection ^= 1;
-        state.Function = state.ReactionDirection == 0
-            ? HorizontalShutterFunction.MovingLeft
-            : HorizontalShutterFunction.MovingRight;
-    }
-
-    /// <summary>Restarts the stationary shutter pose after movement or reaction.</summary>
-    private static void InstallHorizontalShutterProgram(RoomEnemySlot slot, HorizontalShutterEnemyState state)
-    {
-        state.Program = AnimationProgramCursor<ShutterProgram>.Start(ShutterProgram.Horizontal);
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-    }
-
-    /// <summary>Rest length, in AI updates, that selects a permanent stop at an endpoint instead of a timed rest.</summary>
-    private const int PermanentStopRestTime = 4080;
-
-    /// <summary>The library-two sound queued when an on-screen shutter begins moving.</summary>
+    /// <summary>The enemy-library sound queued when an on-screen shutter begins moving.</summary>
     private static readonly SoundEffectId ShutterActivationSound =
-        SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, EnemySoundEffectDefinitions.ShutterActivationSound);
-
-    /// <summary>Frame camera used to admit activation sound only for on-screen shutters.</summary>
-    private Position16<RoomPixels> _shutterCamera;
-
-    /// <summary>Last library-two shutter sound queued during the current enemy frame.</summary>
-    public SoundEffectId? LastShutterSoundEffect { get; private set; }
-
-    /// <summary>Captures the current camera and clears the prior frame's activation sound.</summary>
-    internal void BeginShutterFrame(Position16<RoomPixels> camera)
-    {
-        _shutterCamera = camera;
-        LastShutterSoundEffect = null;
-    }
-
-    /// <summary>Includes shootable, destroyable, and Kamer definitions in the shared vertical AI.</summary>
-    internal static bool IsVerticalShutterDefinition(EnemyDefinitionId definition) => definition is
-        EnemyDefinitionId.ShutterShootable or EnemyDefinitionId.ShutterDestroyable or
-        EnemyDefinitionId.Kamer;
-
-    /// <summary>Reads one signed 16.16 velocity from the common linear-speed table at <paramref name="byteOffset"/>.</summary>
-    private static SnesSignedSixteenSixteen ReadShutterLinearSpeed(int byteOffset)
-    {
-        SnesSignedSixteenSixteen speed = EnemyMath.ReadLinearEnemySpeed(checked((ushort)byteOffset));
-        return speed;
-    }
+        EnemySoundEffectDefinitions.ShutterActivationSound;
 
     /// <summary>
-    /// The shared idle-shutter contact test at $A2:EEE9 and $A2:F1F6: the bitwise AND of
-    /// Samus's four solid-enemy collision words equals this enemy (one or more directions
-    /// hit it and the rest hold $FFFF), and her contact-damage index is nonzero.
+    /// The shared idle-shutter contact test: Samus's solid-enemy contacts this update name this shutter, as
+    /// <see cref="SolidContactPlaceCombination"/> combines the room's places of the enemies she met, and her
+    /// body is an attack.
     /// </summary>
-    private static bool SamusContactsIdleShutter(RoomEnemySlot slot, SamusState samus)
-    {
-        IReadOnlyList<ushort> collisions = samus.Kinematics.SolidEnemyCollisionIndexes;
-        ushort combined = unchecked((ushort)(collisions[0] & collisions[1] & collisions[2] & collisions[3]));
-        return combined != ShutterContactDefinitions.NoSolidEnemy &&
-            combined == slot.NativeIndex &&
-            samus.HorizontalSpeed.ContactDamageIndex != SamusContactDamageIndex.None;
-    }
+    private bool SamusContactsIdleShutter(RoomEnemyPlace place, SamusState samus) =>
+        ReferenceEquals(SolidContactPlaceCombination.NamedPlace<ISolidEnemy>(samus.Kinematics.SolidEnemyContacts, _places.InUpdateOrder), place) &&
+        samus.HorizontalSpeed.BodyAttack != SamusBodyAttack.None;
 
-    /// <summary>Tests the native strict, wrapped absolute-X proximity threshold.</summary>
+    /// <summary>Whether Samus lies strictly within <paramref name="maximumDistance"/> of the shutter horizontally.</summary>
     private static bool IsSamusWithinShutterHorizontalDistance(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         SamusState samus,
-        int maximumDistance)
-    {
-        ushort distance = unchecked((ushort)(samus.Position.X.Whole - slot.Position.X.Whole));
-        if (unchecked((short)distance) < 0)
-            distance = unchecked((ushort)-distance);
-        return distance < maximumDistance;
-    }
+        int maximumDistance) =>
+        Math.Abs(samus.Position.X.Whole - place.Position.X.Whole) < maximumDistance;
 
     /// <summary>
-    /// Ports $A0:AD70. Its bottom edge is 256 pixels, deliberately not the 224-line visible
-    /// viewport, because the original sound admission test uses a square screen window.
+    /// Publishes the activation sound only when the shutter's centre lies in the enemies' square view, which reaches
+    /// below the screen's visible lines.
     /// </summary>
-    private static bool IsShutterCenterOnScreen(
-        RoomEnemySlot slot,
-        Position16<RoomPixels> camera) =>
-        unchecked((short)(slot.Position.X.Whole - camera.X)) >= 0 &&
-        unchecked((short)(camera.X + 256 - slot.Position.X.Whole)) >= 0 &&
-        unchecked((short)(slot.Position.Y.Whole - camera.Y)) >= 0 &&
-        unchecked((short)(camera.Y + 256 - slot.Position.Y.Whole)) >= 0;
-
-    /// <summary>Publishes the activation sound only when the shutter center lies in the 256-pixel camera square.</summary>
     private void QueueShutterActivationSoundIfOnScreen(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         Position16<RoomPixels> camera)
     {
-        if (IsShutterCenterOnScreen(slot, camera))
-            LastShutterSoundEffect = ShutterActivationSound;
+        if (EnemyView.Contains(place.Position.Whole, camera))
+            _audio.QueueEnemySound(ShutterActivationSound, priority: SoundRequestPriority.Normal);
     }
 
-    /// <summary>Lets bombs trigger shootable vertical shutters without ordinary damage AI.</summary>
-    internal void RegisterShuttersBombReactions(EnemySharedReactions table)
-    {
-        // `$A2:F0A2` never calls common shot AI. Bomb collision has already marked the physical bomb, then the
-        // callback only advances the shutter state machine exactly as a beam, missile, touch, or power bomb would.
-        table.AddBombSpecial(c => c.Enemy.EnemyDefinitionPointer is EnemyDefinitionId.ShutterShootable or EnemyDefinitionId.Kamer &&
-                                  c.SelectedShotAi == EnemyInteractionCallback.ShootableVerticalShutterShot,
-            c => ReactVerticalShutter(c.Enemy, _shutterCamera));
-    }
+    /// <summary>Lets bombs trigger shootable vertical shutters without damaging them.</summary>
+    /// <param name="c">The bomb contact.</param>
+    /// <param name="settings">What the shutter's population entry tells its species.</param>
+    /// <param name="verticalShutterEnemyState">The enemy's state, which it holds from its setup.</param>
+    internal void ReactToShootableShutterBomb(ShutterSpawnSettings settings, EnemyBombContext c, VerticalShutterEnemyState verticalShutterEnemyState) =>
+        // A bomb deals the shutter no damage: its collision already marked, it starts the shutter moving as a beam, a
+        // missile, Samus's touch or a power bomb does.
+        ReactVerticalShutter(settings, c.Enemy, verticalShutterEnemyState, c.Camera);
 
-    /// <summary>Runs common bomb damage before reacting a destroyable vertical shutter.</summary>
-    internal void RegisterDestroyableShutterBombReactions(EnemySharedReactions table)
+    /// <summary>
+    /// Runs common bomb damage before reacting a destroyable vertical shutter, as its shot reaction, which a bomb runs,
+    /// does.
+    /// </summary>
+    /// <param name="settings">What the shutter's population entry tells its species.</param>
+    /// <param name="state">The shutter's state, which it holds from its setup.</param>
+    internal EnemyBombReaction DestroyableShutterBombReaction(ShutterSpawnSettings settings, VerticalShutterEnemyState state) => new()
     {
-        table.AddBombCommon(new EnemyBombReaction(c => c.Enemy.EnemyDefinitionPointer == EnemyDefinitionId.ShutterDestroyable &&
-                                                       c.SelectedShotAi == EnemyInteractionCallback.DestroyableVerticalShutterShot)
-        {
-            AfterCommon = c => ReactVerticalShutter(c.Enemy, _shutterCamera),
-        });
+        AfterCommon = c => ReactDestroyableShutterAfterCommon(settings, c.Enemy, state, c.Camera),
+    };
+
+    /// <summary>Plays a shutter's cue-free animation on to its next frame after its frame expired.</summary>
+    private static AnimationPlayback<ShutterSegment> PlayShutterAnimation(RoomEnemyPlace place, AnimationPlayback<ShutterSegment> playback)
+    {
+        EnemyAnimationPlayback.Play(place, ShutterAnimations.Segments, ref playback,
+            static cue => throw new InvalidOperationException($"A shutter's cue-free animation raised {cue}."));
+        return playback;
     }
 
     /// <summary>Advances ShutterGrowing's typed animation.</summary>
-    internal static void AdvanceShutterGrowingTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
+    internal static void AdvanceShutterGrowingTypedAnimation(RoomEnemyPlace place, GrowingShutterEnemyState state)
     {
-        if (!EnemyProgramAnimation.Expire(slot))
+        if (!place.AnimationClock.Expire())
             return;
-        GrowingShutterEnemyState state = slot.RequireSpeciesState<GrowingShutterEnemyState>();
-        AnimationProgramCursor<ShutterProgram> cursor = state.Program;
-        EnemyProgramAnimation.Run(slot, ShutterAnimations.Programs, ref cursor, ShutterFrameDefinitions.ShownFrames.Of);
-        state.Program = cursor;
+        state.Playback = PlayShutterAnimation(place, state.Playback);
     }
 
-    /// <summary>Advances ShutterShootable's typed animation.</summary>
-    internal static void AdvanceShutterShootableTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
+    /// <summary>Advances a vertical shutter's typed animation: a shootable or destroyable shutter's, or the Kamer's.</summary>
+    internal static void AdvanceVerticalShutterTypedAnimation(RoomEnemyPlace place, VerticalShutterEnemyState state)
     {
-        if (!EnemyProgramAnimation.Expire(slot))
+        if (!place.AnimationClock.Expire())
             return;
-        VerticalShutterEnemyState state = slot.RequireSpeciesState<VerticalShutterEnemyState>();
-        AnimationProgramCursor<ShutterProgram> cursor = state.Program;
-        EnemyProgramAnimation.Run(slot, ShutterAnimations.Programs, ref cursor, ShutterFrameDefinitions.ShownFrames.Of);
-        state.Program = cursor;
+        state.Playback = PlayShutterAnimation(place, state.Playback);
     }
 
-    /// <summary>Advances ShutterHorizShootable's typed animation.</summary>
-    internal static void AdvanceShutterHorizShootableTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
-    {
-        if (!EnemyProgramAnimation.Expire(slot))
-            return;
-        HorizontalShutterEnemyState state = slot.RequireSpeciesState<HorizontalShutterEnemyState>();
-        AnimationProgramCursor<ShutterProgram> cursor = state.Program;
-        EnemyProgramAnimation.Run(slot, ShutterAnimations.Programs, ref cursor, ShutterFrameDefinitions.ShownFrames.Of);
-        state.Program = cursor;
-    }
-
-    /// <summary>Ports ShutterGrowing's main AI.</summary>
-    internal void RunShutterGrowingMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
+    /// <summary>Runs ShutterGrowing's main AI.</summary>
+    internal void RunShutterGrowingMainAi(GrowingShutterSpawnSettings growingShutterSpawnSettings, RoomEnemyPlace place, GrowingShutterEnemyState growingShutterEnemyState, IEnemyAiFrame frame)
     {
         RunGrowingShutterMain(
-            slot,
-            slot.RequireSpeciesState<GrowingShutterEnemyState>(),
+            growingShutterSpawnSettings, place,
+            growingShutterEnemyState,
             frame.Samus,
             frame.Camera);
     }
 
-    /// <summary>Ports ShutterShootable's main AI.</summary>
-    internal void RunShutterShootableMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
+    /// <summary>Runs a vertical shutter's main AI: a shootable or destroyable shutter's, or the Kamer's.</summary>
+    internal void RunVerticalShutterMainAi(ShutterSpawnSettings shutterSpawnSettings, RoomEnemyPlace place, VerticalShutterEnemyState verticalShutterEnemyState, IEnemyAiFrame frame)
     {
         RunVerticalShutterMain(
-            slot,
-            slot.RequireSpeciesState<VerticalShutterEnemyState>(),
+            shutterSpawnSettings, place,
+            verticalShutterEnemyState,
             frame.Samus,
             frame.Camera);
-    }
-
-    /// <summary>Ports ShutterHorizShootable's main AI.</summary>
-    internal static void RunShutterHorizShootableMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
-    {
-        RunHorizontalShutterMain(
-            slot,
-            slot.RequireSpeciesState<HorizontalShutterEnemyState>(),
-            frame.Samus,
-            frame.ControllerInput);
     }
 
     /// <summary>Uses movement reactions instead of common power-bomb damage for shutter families.</summary>
-    internal void RegisterShuttersPowerBombReactions(EnemySharedReactions table)
+    /// <param name="settings">What the shutter's population entry tells its species.</param>
+    /// <param name="state">The shutter's state, which it holds from its setup.</param>
+    internal EnemyPowerBombReaction VerticalShutterPowerBombReaction(ShutterSpawnSettings settings, VerticalShutterEnemyState state) => new()
     {
-        table.AddPowerBomb(new EnemyPowerBombReaction(enemy => IsVerticalShutterDefinition(enemy.EnemyDefinitionPointer) &&
-                                                               EnemyCollision.PowerBombReaction(enemy) == EnemyInteractionCallback.VerticalShutterPowerBomb)
-        {
-            ReplacesCommon = (enemy, _) => ReactVerticalShutter(enemy, _shutterCamera),
-        });
-        table.AddPowerBomb(new EnemyPowerBombReaction(enemy => enemy.EnemyDefinitionPointer == EnemyDefinitionId.ShutterHorizShootable &&
-                                                               EnemyCollision.PowerBombReaction(enemy) == EnemyInteractionCallback.HorizontalShutterPowerBomb)
-        {
-            ReplacesCommon = (enemy, _) => ReactHorizontalShutter(enemy),
-        });
-    }
+        ReplacesCommon = c => ReactVerticalShutter(settings, c.Enemy, state, c.Camera),
+    };
 
     /// <summary>Marks a shootable vertical shutter's projectile collision before activating it.</summary>
-    internal void RegisterShuttersShotReactions(EnemySharedReactions table)
+    /// <param name="settings">What the shutter's population entry tells its species.</param>
+    /// <param name="state">The shutter's state, which it holds from its setup.</param>
+    internal EnemyShotReaction ShootableShutterShotReaction(ShutterSpawnSettings settings, VerticalShutterEnemyState state) => new()
     {
-        table.AddShot(new EnemyShotReaction(enemy => enemy.EnemyDefinitionPointer is EnemyDefinitionId.ShutterShootable or EnemyDefinitionId.Kamer &&
-                                                     EnemyCollision.ShotAi(enemy) == EnemyInteractionCallback.ShootableVerticalShutterShot)
+        // A shot deals the shutter no damage and starts it moving; the shot's collision is still marked, a Super
+        // Missile's quake included.
+        AfterSuperMissileQuake = (in EnemyShotContext c) =>
         {
-            // $F0A2 goes directly to the shutter reaction instead of normal shot AI. The bank-$A0 collision walker
-            // has nevertheless already marked the colliding projectile, including Super Missile quake side effects.
-            AfterSuperMissileQuake = (in EnemyShotContext c) =>
-            {
-                c.Projectiles.EnemyImpacts.ApplyEnemyCollisionPrelude(c.Projectile.SlotIndex, c.MarksCollision);
-                ReactVerticalShutter(c.Enemy, _shutterCamera);
-                return true;
-            },
-        });
-    }
+            c.Projectiles.EnemyImpacts.TouchEnemyWithoutImpact(c.Shot, c.MarksCollision);
+            ReactVerticalShutter(settings, c.Enemy, state, c.Camera);
+            return true;
+        },
+    };
 
-    /// <summary>Runs common shot damage for destroyable shutters and movement reactions for horizontal ones.</summary>
-    internal void RegisterDestroyableAndHorizontalShutterShotReactions(EnemySharedReactions table)
+    /// <summary>Runs common shot damage for destroyable shutters.</summary>
+    /// <param name="settings">What the shutter's population entry tells its species.</param>
+    /// <param name="state">The shutter's state, which it holds from its setup.</param>
+    internal EnemyShotReaction DestroyableShutterShotReaction(ShutterSpawnSettings settings, VerticalShutterEnemyState state) => new()
     {
-        table.AddShot(new EnemyShotReaction(enemy => enemy.EnemyDefinitionPointer == EnemyDefinitionId.ShutterDestroyable &&
-                                                     EnemyCollision.ShotAi(enemy) == EnemyInteractionCallback.DestroyableVerticalShutterShot)
-        {
-            AfterCommon = c => ReactVerticalShutter(c.Enemy, _shutterCamera),
-        });
+        AfterCommon = c => ReactDestroyableShutterAfterCommon(settings, c.Enemy, state, c.Camera),
+    };
 
-        table.AddShot(new EnemyShotReaction(enemy => enemy.EnemyDefinitionPointer == EnemyDefinitionId.ShutterHorizShootable &&
-                                                     EnemyCollision.ShotAi(enemy) == EnemyInteractionCallback.HorizontalShutterShot)
-        {
-            ExemptFromGenericDeath = true,
-            AfterCommon = c => ReactHorizontalShutter(c.Enemy),
-        });
-    }
-
-    /// <summary>Uses Samus contact to react vertical shutters or manually eject her from stopped horizontal ones.</summary>
-    internal void RegisterShuttersTouch(EnemySharedReactions table)
+    /// <summary>Uses Samus contact to react vertical shutters.</summary>
+    /// <param name="settings">What the shutter's population entry tells its species.</param>
+    /// <param name="context">The touch.</param>
+    /// <param name="verticalShutterEnemyState">The shutter's state.</param>
+    internal void ReactToVerticalShutterTouch(ShutterSpawnSettings settings, EnemyTouchContext context, VerticalShutterEnemyState verticalShutterEnemyState) =>
+        // Samus's touch deals no contact damage: touching the shutter is itself the trigger, and the shutter's trigger mode
+        // decides whether it starts moving.
+        ReactVerticalShutter(settings, context.Place, verticalShutterEnemyState, context.Camera);
+    /// <summary>Initializes a vertical shutter, which shows <paramref name="pose"/>: its entity names it (#2179).</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static VerticalShutterEnemyState InitializeVerticalShutter(ShutterSpawnSettings settings, RoomEnemyPlace place, ShutterSegment pose)
     {
-        // $F09D does not enter common contact damage. Body overlap is itself the trigger, and $F0B6 decides
-        // whether this population mode may start moving.
-        table.AddTouch(slot => IsVerticalShutterDefinition(slot.EnemyDefinitionPointer) &&
-                               EnemyCollision.TouchAi(slot) == EnemyInteractionCallback.VerticalShutterTouch,
-            context => ReactVerticalShutter(context.Slot, _shutterCamera));
+        var state = new VerticalShutterEnemyState(InitialAction(settings.TriggerMode));
 
-        table.AddTouch(slot => slot.EnemyDefinitionPointer == EnemyDefinitionId.ShutterHorizShootable &&
-                               EnemyCollision.TouchAi(slot) == EnemyInteractionCallback.HorizontalShutterTouch,
-            context =>
-            {
-                // $F3D8 provides manual ejection only after a permanently stopped shutter.
-                // The main AI's subsequent nonzero contact-damage-index check reuses the
-                // shot reaction, allowing Screw/Speed contact to trigger modes three/four.
-                TouchHorizontalShutter(context.Slot, context.Samus, context.ControllerInput);
-                if (context.ContactDamageIndex != SamusContactDamageIndex.None)
-                    ReactHorizontalShutter(context.Slot);
-            });
-    }
-    /// <summary>Ports $A2:EE05/$A2:EE12 and their shared tail at $A2:EE1F.</summary>
-    internal static void InitializeVerticalShutter(RoomEnemySlot slot)
-    {
-        if (!IsVerticalShutterDefinition(slot.EnemyDefinitionPointer))
+        state.ReactionDirection = settings.PrimaryDirection;
+        state.ActionTimer = WrappingCountdown.Start(settings.Trigger is ShutterTrigger.Timer timer ? timer.Wait : 0);
+
+        // Every placement's travel keeps both endpoints inside the room.
+        int spawnY = place.Position.Y.Whole;
+        state.UpperEndpointY = spawnY;
+        state.LowerEndpointY = spawnY + settings.TravelDistance;
+        if (settings.PrimaryDirection == VerticalDirection.Up)
         {
-            throw new InvalidDataException(
-                $"Definition ${(int)slot.EnemyDefinitionPointer:X4} does not use vertical-shutter initialization.");
+            state.LowerEndpointY = spawnY;
+            state.UpperEndpointY = spawnY - settings.TravelDistance;
         }
 
-        var state = new VerticalShutterEnemyState();
-        slot.SetSpeciesState(state, state.ClearWithRecord);
-
-        ushort packedSpeedAndDirection = checked((ushort)slot.CurrentInstruction);
-        state.SpeedTableIndex = unchecked((byte)packedSpeedAndDirection);
-        state.PrimaryDirection = unchecked((byte)(SnesEightEight.WholeOf(packedSpeedAndDirection)));
-        state.ReactionDirection = state.PrimaryDirection;
-
-        int speedRecordOffset = state.SpeedTableIndex * 8;
-        state.DownVelocity = ReadShutterLinearSpeed(speedRecordOffset);
-        state.UpVelocity = ReadShutterLinearSpeed(speedRecordOffset + 4);
-
-        state.MovedUpRestParameter = SnesLittleEndian.LowByte(slot.ExtraProperties.ToNativeWord());
-        state.MovedDownRestParameter = SnesLittleEndian.HighByte(slot.ExtraProperties.ToNativeWord());
-        state.MovedUpRestTime = state.MovedUpRestParameter * RestUpdatesPerParameterUnit;
-        state.MovedDownRestTime = state.MovedDownRestParameter * RestUpdatesPerParameterUnit;
-
-        state.TriggerMode = DecodeTriggerMode(unchecked((byte)slot.Spawn.Population.Parameter1), "Vertical");
-        state.TravelDistance = SnesLittleEndian.HighByte(slot.Spawn.Population.Parameter1);
-        state.HorizontalProximityOrWaitTime = slot.Spawn.Population.Parameter2;
-        state.FunctionTimer = NativeCountdown.FromRaw(checked((ushort)slot.Spawn.Population.Parameter2));
-
-        Position16<RoomPixels> spawn = slot.Position.Whole;
-        var travel = new Offset16<RoomPixels>(0, checked((short)state.TravelDistance));
-        state.UpperEndpoint = spawn;
-        state.LowerEndpoint = spawn + travel;
-        if (state.PrimaryDirection == 0)
-        {
-            state.LowerEndpoint = spawn;
-            state.UpperEndpoint = spawn - travel;
-        }
-
-        state.Function = VerticalShutterFunction.Initial;
-        state.MovingSamus = false;
-        state.ShotActivated = false;
-        slot.ExtraProperties = default;
-        InstallVerticalShutterProgram(
-            slot,
-            state,
-            slot.EnemyDefinitionPointer == EnemyDefinitionId.Kamer ? ShutterProgram.KamerPlatform : ShutterProgram.FortyPixels);
+        // The shutter's new clock shows no new frame until its animation's first step shows one.
+        place.CollidesByFrameHitboxes = false;
+        StartVerticalShutterAnimation(place, state, pose);
+        return state;
     }
 
-    /// <summary>Ports <c>VerticalShutter_Main</c> at $A2:EED1.</summary>
-    internal void RunVerticalShutterMain(
-        RoomEnemySlot slot,
+    /// <summary>Runs the vertical shutter's main AI.</summary>
+    private void RunVerticalShutterMain(
+        ShutterSpawnSettings shutterSpawnSettings, RoomEnemyPlace place,
         VerticalShutterEnemyState state,
-        SamusState? samus,
+        SamusState samus,
         Position16<RoomPixels> camera)
     {
-        // The initial function JSRs through its parameter table during this very AI
-        // call; it does not spend a frame installing the selected wait function.
-        // Keep Initial live until activation writes the moving function, as native does.
-        switch (state.Function == VerticalShutterFunction.Initial
-            ? SelectInitialVerticalShutterFunction(state) : state.Function)
+        switch (state.Action)
         {
-            case VerticalShutterFunction.WaitForTimer:
-                state.FunctionTimer = state.FunctionTimer.Decrement().Remaining;
-                if (state.FunctionTimer.IsZero)
+            case VerticalShutterAction.WaitForTimer:
+                state.ActionTimer = state.ActionTimer.Decrement().Remaining;
+                if (state.ActionTimer.IsZero)
                 {
-                    state.FunctionTimer = NativeCountdown.Start(state.HorizontalProximityOrWaitTime);
-                    ActivateVerticalShutter(slot, state, camera);
+                    state.ActionTimer = WrappingCountdown.Start(TimerWait(shutterSpawnSettings));
+                    ActivateVerticalShutter(shutterSpawnSettings, place, state, camera);
                 }
                 break;
 
-            case VerticalShutterFunction.WaitForHorizontalProximity:
-                if (samus is null)
-                    throw new InvalidOperationException("Vertical-shutter proximity AI requires Samus state.");
+            case VerticalShutterAction.WaitForHorizontalProximity:
                 if (IsSamusWithinShutterHorizontalDistance(
-                    slot,
+                    place,
                     samus,
-                    state.HorizontalProximityOrWaitTime))
+                    ProximityDistance(shutterSpawnSettings)))
                 {
-                    ActivateVerticalShutter(slot, state, camera);
+                    ActivateVerticalShutter(shutterSpawnSettings, place, state, camera);
                 }
                 break;
 
-            case VerticalShutterFunction.Activate:
-                ActivateVerticalShutter(slot, state, camera);
+            case VerticalShutterAction.Activate:
+                ActivateVerticalShutter(shutterSpawnSettings, place, state, camera);
                 break;
 
-            case VerticalShutterFunction.InitialNoOp:
-            case VerticalShutterFunction.PermanentNoOp:
+            case VerticalShutterAction.Still:
                 break;
 
-            case VerticalShutterFunction.MovingUp:
-                if (samus is null)
-                    throw new InvalidOperationException("Moving vertical shutter requires Samus state.");
-                MoveVerticalShutter(slot, state, samus, direction: VerticalDirection.Up);
+            case VerticalShutterAction.MovingUp:
+                MoveVerticalShutter(shutterSpawnSettings, place, state, samus, direction: VerticalDirection.Up);
                 break;
 
-            case VerticalShutterFunction.MovingDown:
-                if (samus is null)
-                    throw new InvalidOperationException("Moving vertical shutter requires Samus state.");
-                MoveVerticalShutter(slot, state, samus, direction: VerticalDirection.Down);
+            case VerticalShutterAction.MovingDown:
+                MoveVerticalShutter(shutterSpawnSettings, place, state, samus, direction: VerticalDirection.Down);
                 break;
 
-            case VerticalShutterFunction.StoppedAfterMovingUp:
-                RunVerticalShutterStopped(slot, state, camera, end: VerticalDirection.Up);
+            case VerticalShutterAction.StoppedAfterMovingUp:
+                RunVerticalShutterStopped(shutterSpawnSettings, place, state, camera, end: VerticalDirection.Up);
                 break;
 
-            case VerticalShutterFunction.StoppedAfterMovingDown:
-                RunVerticalShutterStopped(slot, state, camera, end: VerticalDirection.Down);
+            case VerticalShutterAction.StoppedAfterMovingDown:
+                RunVerticalShutterStopped(shutterSpawnSettings, place, state, camera, end: VerticalDirection.Down);
                 break;
 
-            case VerticalShutterFunction.Initial:
             default:
                 throw new InvalidDataException(
-                    $"Vertical shutter function {state.Function?.ToString() ?? "none"} is not translated.");
+                    $"Vertical shutter has no behaviour for action {state.Action}.");
         }
 
-        // $A2:EED7-$A2:EF04: an idle shutter reacts when Samus's four solid-enemy collision
-        // words AND to this enemy's index and she has contact damage (e.g. screw attack).
-        if (state.Function is not (VerticalShutterFunction.MovingUp or VerticalShutterFunction.MovingDown) &&
-            SamusContactsIdleShutter(slot, samus ?? throw new InvalidOperationException(
-                "Vertical-shutter AI requires Samus state for its contact reaction.")))
+        // An idle shutter reacts when Samus's attacking body meets it (SolidContactPlaceCombination), as with the Screw
+        // Attack.
+        if (state.Action is not (VerticalShutterAction.MovingUp or VerticalShutterAction.MovingDown) &&
+            SamusContactsIdleShutter(place, samus))
         {
-            ReactVerticalShutter(slot, camera);
+            ReactVerticalShutter(shutterSpawnSettings, place, state, camera);
         }
     }
 
-    /// <summary>Selects the vertical population's timer, proximity, activation, or idle initial function.</summary>
-    internal static VerticalShutterFunction SelectInitialVerticalShutterFunction(VerticalShutterEnemyState state)
+    /// <summary>
+    /// The action a vertical shutter whose trigger is <paramref name="triggerMode"/> starts in: waiting for its timer or for
+    /// Samus, activating on its first update, or standing still until a reaction. The trigger never changes, so
+    /// initialization installs it once and the first update already runs it.
+    /// </summary>
+    /// <summary>The distance Samus must come within to grow a shutter that waits for her.</summary>
+    /// <exception cref="InvalidOperationException">The shutter waits for a timer.</exception>
+    private static int NearDistance(GrowingShutterSpawnSettings settings) => settings.Wait is GrowingShutterWait.SamusNear near
+        ? near.Distance
+        : throw new InvalidOperationException($"A growing shutter waiting for {settings.Wait} waits for no one near.");
+
+    /// <summary>The wait of a timer-triggered shutter.</summary>
+    /// <exception cref="InvalidOperationException">The shutter has another trigger.</exception>
+    private static int TimerWait(ShutterSpawnSettings settings) => settings.Trigger is ShutterTrigger.Timer timer
+        ? timer.Wait
+        : throw new InvalidOperationException($"A shutter triggered by {settings.Trigger} waits on no timer.");
+
+    /// <summary>The distance Samus must come within to start a proximity-triggered shutter.</summary>
+    /// <exception cref="InvalidOperationException">The shutter has another trigger.</exception>
+    private static int ProximityDistance(ShutterSpawnSettings settings) => settings.Trigger is ShutterTrigger.HorizontalProximity near
+        ? near.Distance
+        : throw new InvalidOperationException($"A shutter triggered by {settings.Trigger} waits for no one near.");
+
+    /// <summary>The action a shutter of <paramref name="triggerMode"/> starts in: the wait its trigger names.</summary>
+    private static VerticalShutterAction InitialAction(ShutterTriggerMode triggerMode) => triggerMode switch
     {
-        return state.TriggerMode switch
-        {
-            ShutterTriggerMode.Timer => VerticalShutterFunction.WaitForTimer,
-            ShutterTriggerMode.HorizontalProximity => VerticalShutterFunction.WaitForHorizontalProximity,
-            ShutterTriggerMode.Immediate => VerticalShutterFunction.Activate,
-            ShutterTriggerMode.OneShotReaction or ShutterTriggerMode.RepeatableReaction => VerticalShutterFunction.InitialNoOp,
-            _ => throw new InvalidDataException($"Vertical shutter trigger mode {state.TriggerMode} is invalid."),
-        };
-    }
+        ShutterTriggerMode.Timer => VerticalShutterAction.WaitForTimer,
+        ShutterTriggerMode.HorizontalProximity => VerticalShutterAction.WaitForHorizontalProximity,
+        ShutterTriggerMode.Immediate => VerticalShutterAction.Activate,
+        ShutterTriggerMode.OneShotReaction or ShutterTriggerMode.RepeatableReaction => VerticalShutterAction.Still,
+        _ => throw new InvalidDataException($"Vertical shutter trigger mode {triggerMode} is invalid."),
+    };
 
     /// <summary>Starts movement in the primary vertical direction and queues on-screen audio.</summary>
     private void ActivateVerticalShutter(
-        RoomEnemySlot slot,
+        ShutterSpawnSettings shutterSpawnSettings, RoomEnemyPlace place,
         VerticalShutterEnemyState state,
         Position16<RoomPixels> camera)
     {
-        state.Function = state.PrimaryDirection == 0
-            ? VerticalShutterFunction.MovingUp
-            : VerticalShutterFunction.MovingDown;
-        QueueShutterActivationSoundIfOnScreen(slot, camera);
+        state.Action = MovingToward(shutterSpawnSettings.PrimaryDirection);
+        QueueShutterActivationSoundIfOnScreen(place, camera);
+    }
+
+    /// <summary>The action that moves a vertical shutter toward <paramref name="direction"/>.</summary>
+    private static VerticalShutterAction MovingToward(VerticalDirection direction) => direction switch
+    {
+        VerticalDirection.Up => VerticalShutterAction.MovingUp,
+        VerticalDirection.Down => VerticalShutterAction.MovingDown,
+        _ => throw new InvalidOperationException($"Vertical shutter direction {direction} is not up or down."),
+    };
+
+    /// <summary>
+    /// The velocity of the vertical shutter in <paramref name="place"/> moving toward <paramref name="direction"/>: its
+    /// spawn speed, reversed upward, fraction included (#2278).
+    /// </summary>
+    internal static SignedSixteenSixteen VerticalShutterVelocity(ShutterSpawnSettings shutterSpawnSettings, VerticalDirection direction)
+    {
+        SignedSixteenSixteen speed = shutterSpawnSettings.Speed;
+        return speed.Toward(direction);
     }
 
     /// <summary>Moves toward the upper or lower endpoint, carrying Samus when riding the shutter.</summary>
     private static void MoveVerticalShutter(
-        RoomEnemySlot slot,
+        ShutterSpawnSettings shutterSpawnSettings, RoomEnemyPlace place,
         VerticalShutterEnemyState state,
         SamusState samus,
         VerticalDirection direction)
     {
-        state.PreviousPosition = slot.Position.Whole;
-        state.MovingSamus = PlatformsBehavior.IsSamusRidingPlatform(slot, samus);
-        slot.Position = slot.Position.AdvanceY(direction == VerticalDirection.Up ? state.UpVelocity : state.DownVelocity);
-        CarrySamusVertically(slot, state, samus);
+        // The riding test reads where the shutter stood before it moves; a rider is carried by the move's whole pixels.
+        int previousY = place.Position.Y.Whole;
+        bool carriesSamus = EnemyCollision.IsSamusStandingOn(place, samus);
+        place.Position = place.Position.AdvanceY(VerticalShutterVelocity(shutterSpawnSettings, direction));
+        if (carriesSamus)
+            CarrySamusVertically(place, samus, previousY);
 
         int beforeEndpoint = direction == VerticalDirection.Up
-            ? (state.UpperEndpoint - slot.Position.Whole).Y
-            : -(state.LowerEndpoint - slot.Position.Whole).Y;
+            ? state.UpperEndpointY - place.Position.Y.Whole
+            : place.Position.Y.Whole - state.LowerEndpointY;
         if (beforeEndpoint < 0)
             return;
-        StopVerticalShutter(state, direction == VerticalDirection.Up);
-    }
-
-    /// <summary>Publishes the shutter's whole-pixel Y delta to Samus's extra displacement.</summary>
-    private static void CarrySamusVertically(
-        RoomEnemySlot slot,
-        VerticalShutterEnemyState state,
-        SamusState samus)
-    {
-        if (!state.MovingSamus)
-            return;
-        samus.Kinematics.ExtraDisplacement = samus.Kinematics.ExtraDisplacement.WithWholeY(
-            (slot.Position.Whole - state.PreviousPosition).Y);
-    }
-
-    /// <summary>Enters a timed rest or permanent stop at the upper or lower endpoint.</summary>
-    private static void StopVerticalShutter(VerticalShutterEnemyState state, bool atTop)
-    {
-        int restTime = atTop ? state.MovedUpRestTime : state.MovedDownRestTime;
-        if (restTime == PermanentStopRestTime)
-        {
-            state.Function = VerticalShutterFunction.PermanentNoOp;
-            return;
-        }
-        state.FunctionTimer = NativeCountdown.Start(restTime);
-        state.Function = atTop ? VerticalShutterFunction.StoppedAfterMovingUp : VerticalShutterFunction.StoppedAfterMovingDown;
+        StopVerticalShutter(shutterSpawnSettings, state, direction);
     }
 
     /// <summary>
-    /// Counts down an endpoint rest before reversing, or before waiting for renewed proximity when trigger mode one would
+    /// Publishes the shutter's whole-pixel Y delta from <paramref name="previousY"/>, its row before this update's move
+    /// (#2178), to the riding Samus's extra displacement: a vertical shutter only moves vertically.
+    /// </summary>
+    private static void CarrySamusVertically(
+        RoomEnemyPlace place,
+        SamusState samus,
+        int previousY) =>
+        samus.Kinematics.ExtraDisplacement = samus.Kinematics.ExtraDisplacement.WithWholeY(
+            place.Position.Y.Whole - previousY);
+
+    /// <summary>Enters a timed rest or permanent stop at the endpoint the shutter reached moving toward <paramref name="moved"/>.</summary>
+    private static void StopVerticalShutter(ShutterSpawnSettings settings, VerticalShutterEnemyState state, VerticalDirection moved)
+    {
+        ShutterRest rest = moved == VerticalDirection.Up ? settings.RestAfterMovingUp : settings.RestAfterMovingDown;
+        if (!rest.TryGetUpdates(out int updates))
+        {
+            state.Action = VerticalShutterAction.Still;
+            return;
+        }
+        state.RestTimer = UpdateCountdown.For(updates + EnemyWaitDefinitions.RunOutUpdate);
+        state.Action = moved == VerticalDirection.Up ? VerticalShutterAction.StoppedAfterMovingUp : VerticalShutterAction.StoppedAfterMovingDown;
+    }
+
+    /// <summary>
+    /// Counts down an endpoint rest before reversing, or before waiting for renewed proximity when a proximity shutter would
     /// reverse into the population's primary direction.
     /// </summary>
     private void RunVerticalShutterStopped(
-        RoomEnemySlot slot,
+        ShutterSpawnSettings settings, RoomEnemyPlace place,
         VerticalShutterEnemyState state,
         Position16<RoomPixels> camera,
         VerticalDirection end)
     {
-        NativeWordCounterStep timer = state.FunctionTimer.Decrement();
-        state.FunctionTimer = timer.Remaining;
-        if (timer.IsNonNegative)
+        if (!state.RestTimer.Step())
             return;
-
-        bool reversesIntoPrimary = (state.PrimaryDirection == 0) != (end == VerticalDirection.Up);
-        state.Function = state.TriggerMode == ShutterTriggerMode.HorizontalProximity && reversesIntoPrimary
-            ? VerticalShutterFunction.WaitForHorizontalProximity
-            : end == VerticalDirection.Up ? VerticalShutterFunction.MovingDown : VerticalShutterFunction.MovingUp;
-        QueueShutterActivationSoundIfOnScreen(slot, camera);
+        bool reversesIntoPrimary = settings.PrimaryDirection == end.Reversed();
+        state.Action = settings.TriggerMode == ShutterTriggerMode.HorizontalProximity && reversesIntoPrimary
+            ? VerticalShutterAction.WaitForHorizontalProximity
+            : end == VerticalDirection.Up ? VerticalShutterAction.MovingDown : VerticalShutterAction.MovingUp;
+        QueueShutterActivationSoundIfOnScreen(place, camera);
     }
 
+
     /// <summary>
-    /// Ports $A2:F0B6. Timer, proximity and immediate shutters merely make the acknowledgement sound;
-    /// a one-shot reaction reacts once, while a repeatable reaction may be reactivated after every stop.
+    /// Runs a destroyable shutter's reaction after the common damage of a shot or bomb. The hit that destroys it still sets
+    /// it off, as a shutter at rest whose killed place lies at the room's top-left corner: the reaction reads the shutter's
+    /// place, which the kill cleared: its state is the one the shutter held from its setup.
+    /// </summary>
+    private void ReactDestroyableShutterAfterCommon(ShutterSpawnSettings settings, RoomEnemyPlace place, VerticalShutterEnemyState state, Position16<RoomPixels> camera) =>
+        ReactVerticalShutter(settings, place, state, camera);
+
+    /// <summary>
+    /// Decides whether a reaction may start the shutter in <paramref name="place"/>, whose state is
+    /// <paramref name="state"/>. Whether it is already moving is read in its place, so one a hit destroyed reacts as one
+    /// at rest.
     /// </summary>
     private void ReactVerticalShutter(
-        RoomEnemySlot slot,
+        ShutterSpawnSettings shutterSpawnSettings, RoomEnemyPlace place,
+        VerticalShutterEnemyState state,
         Position16<RoomPixels> camera)
     {
-        VerticalShutterEnemyState state = slot.RequireSpeciesState<VerticalShutterEnemyState>();
-        if (state.TriggerMode is not (ShutterTriggerMode.OneShotReaction or ShutterTriggerMode.RepeatableReaction))
+        ShutterTriggerMode trigger = shutterSpawnSettings.TriggerMode;
+        if (trigger is not (ShutterTriggerMode.OneShotReaction or ShutterTriggerMode.RepeatableReaction))
         {
-            QueueShutterActivationSoundIfOnScreen(slot, camera);
+            QueueShutterActivationSoundIfOnScreen(place, camera);
             return;
         }
 
-        if (state.TriggerMode == ShutterTriggerMode.OneShotReaction)
+        if (trigger == ShutterTriggerMode.OneShotReaction)
         {
             if (state.ShotActivated)
                 return;
             state.ShotActivated = true;
         }
 
-        if (state.Function is VerticalShutterFunction.MovingUp or VerticalShutterFunction.MovingDown)
+        if (place.FoundEntity is VerticalShutterEntity { State.Action: VerticalShutterAction.MovingUp or VerticalShutterAction.MovingDown })
             return;
 
-        state.Function = state.ReactionDirection == 0
-            ? VerticalShutterFunction.MovingUp
-            : VerticalShutterFunction.MovingDown;
-        state.ReactionDirection ^= 1;
-        QueueShutterActivationSoundIfOnScreen(slot, camera);
+        state.Action = MovingToward(state.ReactionDirection);
+        state.ReactionDirection = state.ReactionDirection.Reversed();
+        QueueShutterActivationSoundIfOnScreen(place, camera);
     }
 
     /// <summary>Restarts a vertical shutter's selected animation.</summary>
-    private static void InstallVerticalShutterProgram(RoomEnemySlot slot, VerticalShutterEnemyState state, ShutterProgram program)
+    private static void StartVerticalShutterAnimation(RoomEnemyPlace place, VerticalShutterEnemyState state, ShutterSegment segment)
     {
-        state.Program = AnimationProgramCursor<ShutterProgram>.Start(program);
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-    }
-
-    /// <inheritdoc/>
-    public void BeginEnemyFrame(RoomEnemyFrame frame)
-    {
-        BeginShutterFrame(frame.Camera);
-    }
-
-    /// <summary>Queues this frame's published sound effects through the shared enemy audio queue, in the retail queue limits.</summary>
-    internal void QueueLegacySounds(EnemyAudioQueue audio)
-    {
-        if (LastShutterSoundEffect is SoundEffectId sound)
-            audio.QueueEnemySound(sound, maximumQueued: 6);
+        state.Playback = EnemyAnimationPlayback.Start(place, ShutterAnimations.StartingWith(segment));
     }
 }

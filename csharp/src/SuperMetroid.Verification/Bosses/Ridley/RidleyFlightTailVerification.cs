@@ -1,6 +1,6 @@
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Input;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Bosses.Ridley;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Rooms.LevelData;
@@ -17,122 +17,132 @@ using SuperMetroid.Core.Progression;
 internal static class RidleyFlightTailVerification
 {
     /// <summary>The native signed sine sample for <paramref name="angle"/> from the $A0:B443 table.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for the $A0:B443 sine table used by Ridley's swoop")]
     private static short ReadRetailSwoopSine(ISnesAddressSpace rom, int angle)
     {
         int address = 0xa0b443 + unchecked((byte)angle) * 2;
-        return unchecked((short)CartridgeImportSource.Require(rom).ReadCartridgeWord(address));
+        return unchecked((short)rom.ReadCartridgeWord(address));
     }
 
     /// <summary>Compares retail swoop sine motion and production tail transitions, coordinates, and RNG use.</summary>
     internal static void VerifyRidleyFlightTail()
     {
-        Action<RidleyEnemyState, int, int, int> update = CeresRidleyFlight.UpdateRidleySwoopVelocity;
-        var state = new RidleyEnemyState { SwoopSpeedMagnitude = 0x500 };
-        update(state, 0, 0, 0x500);
-        AssertEqual((ushort)0x500, state.Velocity.Y.RawValue, "native downward swoop uses full speed");
-        state.SwoopAngleAccumulator = SnesAngle.FromTableIndex(120);
-        update(state, 0, short.MinValue, 0x500);
-        AssertEqual(SnesAngle.FromTableIndex(120), state.SwoopAngleAccumulator, "native CMP/BMI retains right-facing recovery angle");
+        Action<RidleyFlightState, TurnStep, RotationAngle, SignedEightEight> update = RidleyFlight.UpdateSwoopVelocity;
+        SignedEightEight fullSpeed = SignedEightEight.FromPixels(5);
+        var state = new NorfairRidleyState { Flight = { SwoopSpeed = fullSpeed } };
+        update(state.Flight, TurnStep.None, RotationAngle.Zero, fullSpeed);
+        AssertEqual((ushort)0x500, state.Flight.Velocity.Y.RawValue, "native downward swoop uses full speed");
+        state.Flight.SwoopHeading = RotationAngle.FromSteps(120);
+        update(state.Flight, TurnStep.None, RotationAngle.HalfTurn, fullSpeed);
+        AssertEqual(RotationAngle.FromSteps(120), state.Flight.SwoopHeading, "native CMP/BMI retains right-facing recovery angle");
         // A rightward step from just short of a full turn wraps the heading past zero; the half-turn target's
         // sign-of-difference test then keeps the wrapped heading instead of snapping to the target.
-        state.SwoopAngleAccumulator = SnesAngle.FromTableIndex(254);
-        update(state, SnesAngle.FromTableIndex(4).RawValue, short.MinValue, 0x500);
-        AssertEqual(SnesAngle.FromTableIndex(2), state.SwoopAngleAccumulator, "swoop heading wraps past a full turn");
+        state.Flight.SwoopHeading = RotationAngle.FromSteps(254);
+        update(state.Flight, new TurnStep(RotationAngle.FromSteps(4), RotationDirection.Counterclockwise), RotationAngle.HalfTurn, fullSpeed);
+        AssertEqual(RotationAngle.FromSteps(2), state.Flight.SwoopHeading, "swoop heading wraps past a full turn");
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         for (int phase = 0; phase < 256; phase++)
         {
-            state.SwoopAngleAccumulator = SnesAngle.FromTableIndex((byte)phase);
-            update(state, 0, SnesEightEight.FromWhole(phase), 0x500);
+            state.Flight.SwoopHeading = RotationAngle.FromSteps((byte)phase);
+            update(state.Flight, TurnStep.None, RotationAngle.FromSteps(phase), fullSpeed);
             ushort NativeComponent(int angle)
             {
                 short sample = ReadRetailSwoopSine(rom, angle);
-                return unchecked((ushort)(Math.Sign(sample) * (SnesEightEight.Multiply(0x500, Math.Abs((int)sample)))));
+                return unchecked((ushort)(Math.Sign(sample) * (EightEightOracle.Multiply(0x500, Math.Abs((int)sample)))));
             }
-            AssertEqual(NativeComponent(phase), state.Velocity.X.RawValue, "native swoop X table multiplication");
-            AssertEqual(NativeComponent(phase + 64), state.Velocity.Y.RawValue, "native swoop Y table multiplication");
+            AssertEqual(NativeComponent(phase), state.Flight.Velocity.X.RawValue, "native swoop X table multiplication");
+            AssertEqual(NativeComponent(phase + 64), state.Flight.Velocity.Y.RawValue, "native swoop Y table multiplication");
         }
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
         enemies.VerificationServices().ReadRandom = () => 0;
-        Action<RoomEnemySlot, RidleyEnemyState, SamusState?> tail = enemies.RidleyTail.TickRidleyTail;
-        Action<RoomEnemySlot, RidleyEnemyState, SamusState?, SnesButton, RoomLevelData?> run = enemies.RidleyBehavior.RunNorfairRidleyFunction;
-        var slot = enemies.SlotTable.Slots[0];
-        slot.Position = slot.Position.WithWhole(new(128, 128));
-        state = new RidleyEnemyState
+        // Samus's beams and missiles, none fired, as the tail's whip sees them.
+        SamusProjectileSystem tailProjectiles = InstalledFixtures.CreateProjectileSystem();
+        Action<RoomEnemyPlace, NorfairRidleyState, SamusState> tail = (ridley, ridleyState, target) =>
+            enemies.RidleyTail.TickRidleyTail(ridley, ridleyState, target, tailProjectiles);
+        // The power bomb explosion of idle bombs, none exploding, which a missed lunge would dodge.
+        var powerBomb = SuperMetroid.Core.Enemies.RoomEnemyFrameFixtures.StandalonePowerBombExplosion();
+        Action<RoomEnemyPlace, NorfairRidleyState, SamusState, GameplayAction, RoomLevelData> run = (ridley, ridleyState, target, input, level) =>
+            enemies.NorfairRidleyBehavior.RunNorfairRidleyPhase(ridley, ridleyState, target, input, level, powerBomb);
+        var place = enemies.Places.InUpdateOrder[0];
+        place.Position = place.Position.WithWhole(new(128, 128));
+        // Ridley faces left, the side this fixture's native hip coordinates were taken from.
+        state = new NorfairRidleyState { Phase = NorfairRidleyPhase.PogoMoveToHeight, Flight = { FacingDirection = RidleyFacing.Left } };
+        state.PhaseTimer.LastFor(1);
+        RidleyTailFixtures.BlankLinks(state.Tail);
+        foreach (RidleyTailLink link in state.Tail.Links)
         {
-            Function = RidleyAiFunction.NorfairFireballMoveToHeight, FunctionTimer = NativeCountdown.Start(0),
-            TailSegments = Enumerable.Range(0, 7).Select(index => new RidleyTailSegment
-            {
-                Active = true, StaggerAngle = ushort.MaxValue, Clockwise = false,
-                Angle = 0x3ff0, Distance = RidleyTailDefinitions.RestDistance(index),
-            }).ToArray(),
-        };
-        run(slot, state, null, 0, null);
-        AssertEqual(RidleyTailFunction.PointDown, state.TailFunctionIndex, "pogo wait runs pointed-tail setup");
-        AssertEqual(0x3ff8, state.TailSegments[0].Angle, "setup immediately advances tail by eight");
-        tail(slot, state, null);
-        AssertEqual(RidleyTailFunction.Pogo, state.TailFunctionIndex, "all pointed segments finish into normal pogo");
-        AssertTrue(state.TailSegments.All(segment => segment.Angle == 0x4000 && !segment.Active), "pogo tail points down and stops");
+            link.Activate();
+            link.Angle = RidleyTailAngle.StraightDown.TurnedClockwise(16);
+            link.Distance = link.RestDistance;
+        }
+        run(place, state, SuperMetroid.Core.Enemies.RoomEnemyFrameFixtures.StandaloneSamus(), 0, SuperMetroid.Core.Enemies.RoomEnemyFrameFixtures.OpenRoom(new(64, 64)));
+        AssertEqual(RidleyTailAction.PointDown, state.Tail.Action, "pogo wait runs pointed-tail setup");
+        AssertEqual(RidleyTailAngle.StraightDown.TurnedClockwise(8), state.Tail.Base.Angle, "setup immediately advances tail by eight");
+        tail(place, state, SuperMetroid.Core.Enemies.RoomEnemyFrameFixtures.StandaloneSamus());
+        AssertEqual(RidleyTailAction.Pogo, state.Tail.Action, "all pointed segments finish into normal pogo");
+        AssertTrue(state.Tail.Links.All(segment => segment.Angle == RidleyTailAngle.StraightDown && !segment.Active), "pogo tail points down and stops");
         // $D10E returns on deactivation before recomputing offsets: retain the
         // previous $F8-angle Mode 7 products (-1,+1), not the new angle's (0,2).
-        AssertEqual((ushort)159, state.TailSegments[0].Position.X, "pointed root retains pre-stop native hip X");
-        AssertEqual((ushort)145, state.TailSegments[0].Position.Y, "pointed root retains pre-stop native hip Y");
-        state.Velocity = state.Velocity.WithY(new SnesSignedEightEight(0));
-        tail(slot, state, null);
-        AssertEqual(RidleyTailFunction.StabSetup, state.TailFunctionIndex, "descending normal pogo starts stab setup");
-        tail(slot, state, null);
-        AssertEqual(RidleyTailFunction.Stab, state.TailFunctionIndex, "stab setup activates downward stab");
-        AssertTrue(state.TailSegments.All(segment => segment.TargetDistance == 0x0a00), "stab sets every segment extension target");
-        state.Function = RidleyAiFunction.NorfairFireballRecover;
-        run(slot, state, null, 0, null);
-        AssertEqual(RidleyTailFunction.Neutral, state.TailFunctionIndex, "leaving pogo restores neutral tail");
-        AssertEqual(1, state.TailAngleDelta, "leaving pogo restores native delta");
-        Action<RidleyEnemyState, SamusState?, byte> aim = (state, samus, angle) => enemies.RidleyTail.AimCeresRidleyTailWhip(state, samus, new SnesByteAngle(angle));
+        AssertEqual((ushort)159, state.Tail.Base.Position.X, "pointed root retains pre-stop native hip X");
+        AssertEqual((ushort)145, state.Tail.Base.Position.Y, "pointed root retains pre-stop native hip Y");
+        state.Flight.Velocity = state.Flight.Velocity.WithY(new SignedEightEight(0));
+        tail(place, state, SuperMetroid.Core.Enemies.RoomEnemyFrameFixtures.StandaloneSamus());
+        AssertEqual(RidleyTailAction.StabSetup, state.Tail.Action, "descending normal pogo starts stab setup");
+        tail(place, state, SuperMetroid.Core.Enemies.RoomEnemyFrameFixtures.StandaloneSamus());
+        AssertEqual(RidleyTailAction.Stab, state.Tail.Action, "stab setup activates downward stab");
+        AssertTrue(state.Tail.Links.All(segment => segment.TargetDistance == SignedEightEight.FromParts(10, 0)), "stab sets every segment extension target");
+        state.Phase = NorfairRidleyPhase.PogoRise;
+        run(place, state, SuperMetroid.Core.Enemies.RoomEnemyFrameFixtures.StandaloneSamus(), 0, SuperMetroid.Core.Enemies.RoomEnemyFrameFixtures.OpenRoom(new(64, 64)));
+        AssertEqual(RidleyTailAction.Neutral, state.Tail.Action, "leaving pogo restores neutral tail");
+        AssertEqual(RidleyTailTurn.OfSteps(1), state.Tail.SwingStep, "leaving pogo restores native delta");
+        // Samus's beams and missiles as each aim sees them; none fired until the check fires a missile.
+        SamusProjectileSystem aimedProjectiles = InstalledFixtures.CreateProjectileSystem();
+        Action<NorfairRidleyState, SamusState, int> aim = (state, samus, turnsBeyond) => RidleyTail.AimRidleyTailWhip(state, samus, aimedProjectiles, turnsBeyond);
         state.FightMode = RidleyFightMode.Fighting;
-        state.FacingDirection = RidleyFacing.Left;
-        state.TailSegments[0].Position = new Position16<RoomPixels>(128, 128);
-        state.TailSegments[0].Angle = 0x4000;
-        state.TailSegments[6].Position = new Position16<RoomPixels>(128, 128);
-        var samus = new SamusState { Position = FixedPosition<RoomPixels>.FromWhole(new(128, 200)) };
+        state.Flight.FacingDirection = RidleyFacing.Left;
+        state.Tail.Base.Position = new Position16<RoomPixels>(128, 128);
+        state.Tail.Base.Angle = RidleyTailAngle.StraightDown;
+        state.Tail.Tip.Position = new Position16<RoomPixels>(128, 128);
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Position = FixedPosition<RoomPixels>.FromWhole(new(128, 200)) };
         aim(state, samus, 0);
-        int? samusTarget = state.ClockwiseWhipTarget;
-        var projectiles = new SamusProjectileSystem(new BeamChargeState(), SamusProjectileResidue.None);
-        projectiles.SlotTable.ProjectileCounter = 1;
-        projectiles.Slots[0].Type = (ushort)SamusProjectileFamily.Missile;
-        projectiles.Slots[0].Position = projectiles.Slots[0].Position.WithWhole(new(96, 128));
-        enemies.FrameContext.SeedSamusProjectiles(projectiles);
+        RidleyTailAngle? samusTarget = state.Tail.ClockwiseWhipTarget;
+        var projectiles = new SamusProjectileSystem(GameplayAudioRequests.Standalone(), new BeamChargeState(), InstalledFixtures.SamusOverreads, new LeftBeamStartFromLastShot(SamusProjectileSystem.PlaceCount), new SamusShotCount(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork(), new global::SuperMetroid.Core.Fx.RoomEarthquake());
+        projectiles.Pool.ShotCount.Restore(1);
+        projectiles.Shots[0].OccupyAsFired(SamusProjectileType.Of(SamusProjectileFamily.Missile));
+        projectiles.Shots[0].HeldShot().Position = projectiles.Shots[0].Position.WithWhole(new(96, 128));
+        aimedProjectiles = projectiles;
         aim(state, samus, 0);
-        int? missileTarget = state.ClockwiseWhipTarget;
+        RidleyTailAngle? missileTarget = state.Tail.ClockwiseWhipTarget;
         AssertTrue(missileTarget != samusTarget, "nearby missile changes tail target");
-        enemies.FrameContext.SeedSamusProjectiles(null);
-        aim(state, new SamusState { Position = FixedPosition<RoomPixels>.FromWhole(new(96, 104)) }, 0);
-        AssertEqual(missileTarget, state.ClockwiseWhipTarget, "missile uses its exact position without Samus's 24-pixel offset");
+        aimedProjectiles = new SamusProjectileSystem(GameplayAudioRequests.Standalone(), new BeamChargeState(), InstalledFixtures.SamusOverreads, new LeftBeamStartFromLastShot(SamusProjectileSystem.PlaceCount), new SamusShotCount(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork(), new global::SuperMetroid.Core.Fx.RoomEarthquake());
+        aim(state, new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Position = FixedPosition<RoomPixels>.FromWhole(new(96, 104)) }, 0);
+        AssertEqual(missileTarget, state.Tail.ClockwiseWhipTarget, "missile uses its exact position without Samus's 24-pixel offset");
         ushort seed = 0xf0;
         int advances = 0;
         enemies.VerificationServices().ReadRandom = () => seed;
         enemies.VerificationServices().NextRandom = () => { advances++; return 0; };
-        Action<RoomEnemySlot, RidleyEnemyState, SamusState?> neutral = enemies.RidleyTail.HandleCeresRidleyNeutralTailControl;
-        state.IdleTailWhipEnabled = true;
-        state.TailSegments[0].Angle = 0x5000;
-        foreach (var segment in state.TailSegments) segment.Active = true;
-        state.ClockwiseWhipTarget = state.CounterClockwiseWhipTarget = null;
-        neutral(slot, state, new SamusState { Position = FixedPosition<RoomPixels>.FromWhole(new(512, 128)) });
-        AssertTrue(state.ClockwiseWhipTarget is not null, "native random fling admission works outside proximity range");
+        Action<RoomEnemyPlace, NorfairRidleyState, SamusState> neutral = (ridley, state, samus) => enemies.RidleyTail.HandleRidleyNeutralTailControl(ridley, state, samus, aimedProjectiles);
+        state.Tail.IdleWhipEnabled = true;
+        state.Tail.Base.Angle = RidleyTailAngle.StraightDown.TurnedByWholeTurns(16);
+        foreach (var segment in state.Tail.Links) segment.Activate();
+        state.Tail.ClockwiseWhipTarget = state.Tail.CounterClockwiseWhipTarget = null;
+        neutral(place, state, new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Position = FixedPosition<RoomPixels>.FromWhole(new(512, 128)) });
+        AssertTrue(state.Tail.ClockwiseWhipTarget is not null, "native random fling admission works outside proximity range");
         AssertEqual(0, advances, "tail controller never advances RNG");
-        Action<RoomEnemySlot, RidleyEnemyState, SamusState?> direction = enemies.RidleyBehavior.Combat.SetRidleyPogoHorizontalDirection;
-        state.MovementMinimum = state.MovementMinimum.WithX(64);
-        state.MovementMaximum = state.MovementMaximum.WithX(192);
-        slot.Position = slot.Position.WithWholeX(128);
-        state.Velocity = state.Velocity.WithX(new SnesSignedEightEight(0x100));
+        Action<RoomEnemyPlace, NorfairRidleyState, SamusState> direction = enemies.NorfairRidleyBehavior.Combat.SetRidleyPogoHorizontalDirection;
+        state.Flight.MovementMinimum = state.Flight.MovementMinimum.WithX(64);
+        global::SuperMetroid.Core.PrivateState.Set(state.Flight, "MovementMaximum", state.Flight.MovementMaximum.WithX(192));
+        place.Position = place.Position.WithWholeX(128);
+        state.Flight.Velocity = state.Flight.Velocity.WithX(new SignedEightEight(0x100));
+        state.PogoBounce = HorizontalDirection.Right;
         seed = 0x1000;
-        direction(slot, state, new SamusState { Position = FixedPosition<RoomPixels>.FromWhole(new(64, 0)) });
-        AssertEqual(unchecked((ushort)-0x100), state.Velocity.X.RawValue, "pogo bounce turns toward Samus for ordinary seed");
-        slot.Position = slot.Position.WithWholeX(32);
-        direction(slot, state, samus);
-        AssertEqual((ushort)0x100, state.Velocity.X.RawValue, "pogo left boundary forces rightward bounce");
-        slot.Position = slot.Position.WithWholeX(192);
-        direction(slot, state, samus);
-        AssertEqual(unchecked((ushort)-0x100), state.Velocity.X.RawValue, "pogo right boundary forces leftward bounce");
+        direction(place, state, new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Position = FixedPosition<RoomPixels>.FromWhole(new(64, 0)) });
+        AssertEqual(HorizontalDirection.Left, state.PogoBounce, "pogo bounce turns toward Samus for ordinary seed");
+        place.Position = place.Position.WithWholeX(32);
+        direction(place, state, samus);
+        AssertEqual(HorizontalDirection.Right, state.PogoBounce, "pogo left boundary forces rightward bounce");
+        place.Position = place.Position.WithWholeX(192);
+        direction(place, state, samus);
+        AssertEqual(HorizontalDirection.Left, state.PogoBounce, "pogo right boundary forces leftward bounce");
         AssertEqual(0, advances, "pogo direction does not advance RNG");
         Console.WriteLine("Ridley flight: native swoop magnitude and signed angle comparison confirmed.");
         Console.WriteLine("Ridley tail: real pogo setup, exact segment angles/position, stop, descending stab and neutral recovery confirmed.");

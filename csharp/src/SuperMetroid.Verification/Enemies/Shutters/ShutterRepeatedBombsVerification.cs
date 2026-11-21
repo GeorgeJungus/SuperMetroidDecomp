@@ -5,6 +5,7 @@ using SuperMetroid.Core.Input;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Samus.Poses;
+using SuperMetroid.AssetExtraction.Samus;
 namespace SuperMetroid.Verification.Enemies.Shutters;
 
 using SuperMetroid.Verification.Harness;
@@ -23,12 +24,12 @@ internal static class ShutterRepeatedBombsVerification
         foreach (int unmorphAt in new[] { -1, 45, 75, 105 })
         {
             var runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true);
-            runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+            runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
             runtime.RoomLoader.InitializeStartingCeresRoom();
-            runtime.RoomLoader.InitializeCeresStartSamus();
-            runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.XrayScope);
-            var samus = runtime.Player.IntroducedSamus;
-            var platform = runtime.Enemies.SlotTable.Slots[slotIndex];
+            runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+            runtime.LoadCartridgeRoomForDebug(RoomDefinitions.XrayScope);
+            var samus = runtime.Player.Samus;
+            var platform = runtime.Enemies.Places.InUpdateOrder[slotIndex];
             samus.Control.Unlock();
             samus.Pose = SamusPoseId.MorphBallGroundRightPose;
             samus.EquippedItems |= SamusEquipmentFlags.Bombs;
@@ -38,15 +39,15 @@ internal static class ShutterRepeatedBombsVerification
             runtime.StepFrame(0);
             for (int frame = 0; frame < 320; frame++)
             {
-                SnesButton input = frame < 220 && frame % interval == 0 ? runtime.Options.ControllerBindings.Shoot : 0;
-                if (frame == unmorphAt) input |= SnesButton.Up;
+                ControllerButton input = frame < 220 && frame % interval == 0 ? runtime.Options.ControllerBindings[SuperMetroid.Core.Input.ControllerAction.Shoot] : 0;
+                if (frame == unmorphAt) input |= ControllerButton.Up;
                 runtime.StepFrame(input);
                 int gap = platform.Position.Y.Whole - platform.Radius.Y - samus.Position.Y.Whole - samus.Kinematics.Radius.Y;
                 if (Math.Abs(samus.Position.X.Whole - platform.Position.X.Whole) < platform.Radius.X + samus.Kinematics.Radius.X &&
                     samus.Position.Y.Whole < platform.Position.Y.Whole && gap < worstGap)
                 {
                     worstGap = gap;
-                    Console.WriteLine($"Repeated bomb overlap: slot={slotIndex} offset={offset} interval={interval} unmorph={unmorphAt} frame={frame} gap={gap} Samus={samus.Position.X.Whole},{samus.Position.Y.Whole}/{(int)samus.Pose:X2} platformY={platform.Position.Y.Whole} carry={samus.Kinematics.ExtraDisplacement.Y.RawValue}");
+                    Console.WriteLine($"Repeated bomb overlap: slot={slotIndex} offset={offset} interval={interval} unmorph={unmorphAt} frame={frame} gap={gap} Samus={samus.Position.X.Whole},{samus.Position.Y.Whole}/{(int)SamusPoseNumbers.Number(samus.Pose):X2} platformY={platform.Position.Y.Whole} carry={samus.Kinematics.ExtraDisplacement.Y.RawValue}");
                 }
             }
             cases++;

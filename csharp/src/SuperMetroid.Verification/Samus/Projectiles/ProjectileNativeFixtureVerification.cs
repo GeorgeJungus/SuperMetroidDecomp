@@ -1,4 +1,4 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Samus.Artwork;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
 using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.Verification.Samus.Projectiles;
@@ -8,17 +8,16 @@ using SuperMetroid.Verification.Harness;
 internal static class ProjectileNativeFixtureVerification
 {
     /// <summary>Follows a retail bank-$93 explosion list through timed records and branches until its delete opcode.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for projectile lifetime")]
-    internal static int NativeProjectileLifetime(SuperMetroidAddressSpace rom, int selector)
+    internal static int NativeProjectileLifetime(CartridgeImportAddressSpace rom, int selector)
     {
-        int pointer = CartridgeImportSource.Require(rom).ReadCartridgeWord(selector), ticks = 0;
+        int pointer = rom.ReadCartridgeWord(selector), ticks = 0;
         var seen = new HashSet<int>();
         while (seen.Add(pointer))
         {
             int a = 0x930000 | pointer;
-            ushort command = CartridgeImportSource.Require(rom).ReadCartridgeWord(a);
+            ushort command = rom.ReadCartridgeWord(a);
             if (command == 0x822f) return ticks;
-            if (command == 0x8239) { pointer = CartridgeImportSource.Require(rom).ReadCartridgeWord((a + 2)); continue; }
+            if (command == 0x8239) { pointer = rom.ReadCartridgeWord((a + 2)); continue; }
             AssertTrue(command is > 0 and < 0x8000, "Finite native explosion frame");
             ticks += command;
             pointer += 8;
@@ -27,7 +26,6 @@ internal static class ProjectileNativeFixtureVerification
     }
 
     /// <summary>Seeds cartridge-selected projectile programs into a test bus, replacing only spritemap references while retaining native timing and collision.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for projectile fixture")]
     internal static SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace SeedNativeProjectileFixture(TestAddressSpace bus)
     {
         var rom = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
@@ -44,13 +42,19 @@ internal static class ProjectileNativeFixtureVerification
                 entry += 8;
             }
         }
+        // The lists themselves, as the cartridge stores them, from the word before the first to the last list's goto: the
+        // import reads each list's records up to its goto or delete (#2347).
+        int listsStart = SuperMetroid.Core.Samus.Projectiles.SamusProjectileProgramAddresses.ListPlaceAddresses.Values.Min(places => places[0]) - sizeof(ushort);
+        int listsEnd = SuperMetroid.Core.Samus.Projectiles.SamusProjectileProgramAddresses.ListPlaceAddresses.Values.Max(places => places[^1]) + 2 * sizeof(ushort);
+        for (int address = listsStart; address < listsEnd; address += sizeof(ushort))
+            WriteTestWord(bus, 0x930000 | address, rom.ReadCartridgeWord(0x930000 | address));
         // Complete the installed visual-binding domain before applying synthetic art.
-        foreach (ushort record in SuperMetroid.Core.Samus.Projectiles.SamusProjectileRecordDefinitions.TimedRecordAddresses)
+        foreach (ushort record in SuperMetroid.Core.Samus.Projectiles.SamusProjectileFrameDefinitions.TimedRecordAddresses)
             WriteTestWord(bus, 0x930000 | (record + 2), rom.ReadCartridgeWord((0x930000 | (record + 2))));
         foreach (int table in new[] { 0x9383c1, 0x9383d9 })
         for (int beam = 0; beam < 12; beam++)
         for (int direction = 0; direction < 10; direction++)
-            Art(rom.ReadCartridgeWord((0x930000 | (CartridgeImportSource.Require(rom).ReadCartridgeWord(table + beam * 2) + 2 + direction * 2))), 0xa24d);
+            Art(rom.ReadCartridgeWord((0x930000 | (rom.ReadCartridgeWord(table + beam * 2) + 2 + direction * 2))), 0xa24d);
         for (int direction = 0; direction < 10; direction++)
         {
             Art(rom.ReadCartridgeWord((0x938643 + direction * 2)), 0xa25b);

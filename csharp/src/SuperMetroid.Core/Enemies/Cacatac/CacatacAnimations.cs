@@ -1,90 +1,92 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using K = SuperMetroid.Core.Enemies.Cacatac.CacatacCueKind;
-using P = SuperMetroid.Core.Enemies.Cacatac.CacatacProgram;
+using P = SuperMetroid.Core.Enemies.Cacatac.CacatacSegment;
 using D = SuperMetroid.Core.Enemies.Cacatac.CacatacSpikeDirection;
+using SuperMetroid.Core.Enemies.Artwork;
+using Beats = SuperMetroid.Core.Animation.AnimationBeats<SuperMetroid.Core.Enemies.Artwork.EnemyFrameId, SuperMetroid.Core.Enemies.Cacatac.CacatacCue>;
 
 namespace SuperMetroid.Core.Enemies.Cacatac;
 
 /// <summary>
-/// Cacatac's upright and inverted idle and spike-attack animations as typed programs (#641), in place of their bank-$A2 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="CacatacFrame"/> pose and each callback becomes a <see cref="CacatacCue"/> with its typed operands.
+/// Cacatac's upright and inverted idle and spike-attack animations (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and each cue is a <see cref="CacatacCue"/> with the values it acts on.
 /// </summary>
 internal static class CacatacAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<CacatacProgram, CacatacFrame, CacatacCue> Programs { get; } = new(
-        new Dictionary<CacatacProgram, AnimationProgramStep<CacatacProgram, CacatacFrame, CacatacCue>[]>
+    /// <summary>The updates each of Cacatac's idle poses shows for.</summary>
+    private const int IdlePoseUpdates = 8;
+
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<CacatacSegment, EnemyFrameId, CacatacCue> Segments { get; } = new(
+        new Dictionary<CacatacSegment, AnimationBeat<EnemyFrameId, CacatacCue>[]>
     {
-        [P.UpsideUpIdle] =
+        [P.OnFloorIdle] =
         [
-            Cue(new(K.RestorePatrol)),
-            Show(0, 8),
-            Show(1, 8),
-            Show(2, 8),
-            Show(3, 8),
-            Show(4, 8),
-            Show(5, 8),
-            Show(6, 8),
-            Show(7, 8),
-            GoTo(P.UpsideUpIdle),
+            Cue(new CacatacCue.Signal(K.RestorePatrol)),
+            .. Beats.Steady(IdlePoseUpdates,
+                EnemyFrameId.CacatacUprightSplayed, EnemyFrameId.CacatacUprightDrawingIn,
+                EnemyFrameId.CacatacUprightDrawnIn, EnemyFrameId.CacatacUprightCrouching,
+                EnemyFrameId.CacatacUprightGathered, EnemyFrameId.CacatacUprightGatheredTall,
+                EnemyFrameId.CacatacUprightSpreading, EnemyFrameId.CacatacUprightStretched),
         ],
-        [P.UpsideUpAttack] =
+        [P.OnFloorAttack] =
         [
-            Show(0, 21),
-            Show(8, 5),
-            Show(9, 21),
-            Show(8, 5),
-            Cue(new(K.PlaySpikeSound)),
-            Cue(new(K.SpawnSpike, Direction: D.LeftFacingUp)),
-            Cue(new(K.SpawnSpike, Direction: D.UpLeft)),
-            Cue(new(K.SpawnSpike, Direction: D.Up)),
-            Cue(new(K.SpawnSpike, Direction: D.UpRight)),
-            Cue(new(K.SpawnSpike, Direction: D.RightFacingUp)),
-            GoTo(P.UpsideUpIdle),
+            Show(EnemyFrameId.CacatacUprightSplayed, 21),
+            Show(EnemyFrameId.CacatacUprightPuffingUp, 5),
+            Show(EnemyFrameId.CacatacUprightPuffedUp, 21),
+            Show(EnemyFrameId.CacatacUprightPuffingUp, 5),
+            Cue(new CacatacCue.Signal(K.PlaySpikeSound)),
+            Cue(new CacatacCue.SpawnSpike(D.LeftFacingUp)),
+            Cue(new CacatacCue.SpawnSpike(D.UpLeft)),
+            Cue(new CacatacCue.SpawnSpike(D.Up)),
+            Cue(new CacatacCue.SpawnSpike(D.UpRight)),
+            Cue(new CacatacCue.SpawnSpike(D.RightFacingUp)),
         ],
-        [P.UpsideDownIdle] =
+        [P.OnCeilingIdle] =
         [
-            Cue(new(K.RestorePatrol)),
-            FallInto(P.UpsideDownIdleLoop),
+            Cue(new CacatacCue.Signal(K.RestorePatrol)),
         ],
-        [P.UpsideDownIdleLoop] =
+        [P.OnCeilingIdlePoses] =
         [
-            Show(10, 8),
-            Show(11, 8),
-            Show(12, 8),
-            Show(13, 8),
-            Show(14, 8),
-            Show(15, 8),
-            Show(16, 8),
-            Show(17, 8),
-            GoTo(P.UpsideDownIdleLoop),
+            .. Beats.Steady(IdlePoseUpdates,
+                EnemyFrameId.CacatacOnCeilingSplayed, EnemyFrameId.CacatacOnCeilingDrawingIn,
+                EnemyFrameId.CacatacOnCeilingDrawnIn, EnemyFrameId.CacatacOnCeilingCrouching,
+                EnemyFrameId.CacatacOnCeilingGathered, EnemyFrameId.CacatacOnCeilingGatheredTall,
+                EnemyFrameId.CacatacOnCeilingSpreading, EnemyFrameId.CacatacOnCeilingStretched),
         ],
-        [P.UpsideDownAttack] =
+        [P.OnCeilingAttack] =
         [
-            Show(10, 21),
-            Show(18, 5),
-            Show(19, 21),
-            Show(18, 5),
-            Cue(new(K.PlaySpikeSound)),
-            Cue(new(K.SpawnSpike, Direction: D.LeftFacingDown)),
-            Cue(new(K.SpawnSpike, Direction: D.DownLeft)),
-            Cue(new(K.SpawnSpike, Direction: D.Down)),
-            Cue(new(K.SpawnSpike, Direction: D.DownRight)),
-            Cue(new(K.SpawnSpike, Direction: D.RightFacingDown)),
-            GoTo(P.UpsideDownIdle),
+            Show(EnemyFrameId.CacatacOnCeilingSplayed, 21),
+            Show(EnemyFrameId.CacatacOnCeilingPuffingUp, 5),
+            Show(EnemyFrameId.CacatacOnCeilingPuffedUp, 21),
+            Show(EnemyFrameId.CacatacOnCeilingPuffingUp, 5),
+            Cue(new CacatacCue.Signal(K.PlaySpikeSound)),
+            Cue(new CacatacCue.SpawnSpike(D.LeftFacingDown)),
+            Cue(new CacatacCue.SpawnSpike(D.DownLeft)),
+            Cue(new CacatacCue.SpawnSpike(D.Down)),
+            Cue(new CacatacCue.SpawnSpike(D.DownRight)),
+            Cue(new CacatacCue.SpawnSpike(D.RightFacingDown)),
         ],
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<CacatacProgram, CacatacFrame, CacatacCue> Show(int pose, int duration) => AnimationProgramStep<CacatacProgram, CacatacFrame, CacatacCue>.Show(new(pose), duration);
+    /// <summary>
+    /// The animation that starts at each segment an owner can start or restart at (#2275). The upright idle restores the
+    /// patrol on every cycle; the upside-down idle restores it once, its own entry cue, and then cycles its poses.
+    /// </summary>
+    private static Dictionary<CacatacSegment, Animation<CacatacSegment>> StartingAt { get; } = new Dictionary<CacatacSegment, Animation<CacatacSegment>>
+    {
+        [P.OnFloorIdle] = Animation<CacatacSegment>.Looping([Segments.Whole(P.OnFloorIdle)]),
+        [P.OnFloorAttack] = Animation<CacatacSegment>.LeadingInto([Segments.Whole(P.OnFloorAttack)], [Segments.Whole(P.OnFloorIdle)]),
+        [P.OnCeilingIdle] = Animation<CacatacSegment>.LeadingInto([Segments.Whole(P.OnCeilingIdle)], [Segments.Whole(P.OnCeilingIdlePoses)]),
+        [P.OnCeilingAttack] = Animation<CacatacSegment>.LeadingInto([Segments.Whole(P.OnCeilingAttack), Segments.Whole(P.OnCeilingIdle)], [Segments.Whole(P.OnCeilingIdlePoses)]),
+    };
+
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<CacatacSegment> StartingWith(CacatacSegment segment) => StartingAt[segment];
+
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, CacatacCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, CacatacCue>.Frame(frame, duration);
 
     /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<CacatacProgram, CacatacFrame, CacatacCue> Cue(CacatacCue cue) => AnimationProgramStep<CacatacProgram, CacatacFrame, CacatacCue>.Publish(cue);
-
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<CacatacProgram, CacatacFrame, CacatacCue> GoTo(CacatacProgram program) => AnimationProgramStep<CacatacProgram, CacatacFrame, CacatacCue>.GoTo(program);
-
-    /// <summary>Runs on into <paramref name="program"/>, authored next.</summary>
-    private static AnimationProgramStep<CacatacProgram, CacatacFrame, CacatacCue> FallInto(CacatacProgram program) => AnimationProgramStep<CacatacProgram, CacatacFrame, CacatacCue>.FallInto(program);
-
+    private static AnimationBeat<EnemyFrameId, CacatacCue> Cue(CacatacCue cue) => new AnimationBeat<EnemyFrameId, CacatacCue>.Event(cue);
 }

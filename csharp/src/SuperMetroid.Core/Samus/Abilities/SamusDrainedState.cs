@@ -1,391 +1,372 @@
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus.Movement;
-using SuperMetroid.Core.Samus.Palettes;
+using SuperMetroid.Core.Samus.Colours;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Samus.Projectiles;
-using SuperMetroid.Core.Samus.Artwork;
 using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Samus.Abilities;
 
 /// <summary>
-/// Literal Samus-side translation of the drained controller at <c>$91:E4AD</c> and its
-/// installed falling handler at <c>$90:94CB</c>.
+/// The Samus side of Mother Brain's drain: the drained poses and the drained fall, while the drain holds her movement
+/// (<see cref="SamusMovementOwner.Drained"/>).
 /// </summary>
 /// <remarks>
-/// Mother Brain and the Baby Metroid own when controller functions zero through four are
-/// called. This class deliberately does not invent that enemy AI. It owns only the WRAM
-/// mutations made by those calls and the movement pointer installed later by animation
-/// command <c>$F7</c>, giving the debugger an exact seam for the future actor producer.
+/// Mother Brain and the Baby Metroid own when the drain's operations below are
+/// called. This class deliberately does not invent that enemy AI. It owns only the state
+/// mutations made by those calls and the fall the drained-fall animation cue starts later.
 /// </remarks>
 public sealed class SamusDrainedState
 {
-    /// <summary>Host-owned Hyper Beam palette artwork, excluded from debugger-state serialization.</summary>
-    [field: NonSerialized]
-    public SamusHyperBeamColorCatalog? PresentationColors { get; set; }
-
     /// <summary>
-    /// Latches the immediate suit-palette restore from controller zero or command $17
-    /// until the same frame's software-CGRAM pass runs.
+    /// Where the rainbow's colouring stands (#2562): showing, or ended by letting drained Samus fall or the rainbow's stop,
+    /// the same update's colour pass then showing her suit's colours again.
     /// </summary>
-    private bool _suitPaletteRestoreRequested;
+    private SpecialColouringStage _colouringStage;
 
-    /// <summary>Host-readable substitute for the active native pose/handler combination.</summary>
+    /// <summary>The drained phase: the drained pose Samus holds, or her fall.</summary>
     public DrainedSamusPhase Phase { get; private set; }
 
     /// <summary>
-    /// Live translation of object <c>$8D:E1F0</c>. It animates OBJ palette-six colors
-    /// one through eight independently of the earlier full-body rainbow palette handler.
+    /// Whether Samus in <paramref name="pose"/> is the knockback Mother Brain's rainbow beam locks her in, which silences the
+    /// hurt flash's impact.
     /// </summary>
-    public HyperBeamPaletteFxState HyperBeamPaletteFx { get; } = new();
+    internal bool HoldsRainbowBeamKnockback(SamusPoseId pose) =>
+        Phase == DrainedSamusPhase.RainbowBeamLocked && pose == SamusDrainedAnimationDefinitions.RainbowBeamKnockbackPose;
 
     /// <summary>
-    /// Host-readable form of super-special-palette flag `$8000`, written by Samus command
-    /// `$16` and cleared by command `$17` during the Baby Metroid death sequence.
+    /// The drained Samus's Hyper Beam glow colouring, or null until she receives the Hyper Beam (<see cref="EnableHyperBeam"/>).
+    /// It animates the glow's colours independently of the earlier full-body rainbow colouring.
     /// </summary>
-    public bool RainbowPaletteEnabled { get; private set; }
+    public HyperBeamColourEffectState? HyperBeamColourEffect { get; private set; }
 
     /// <summary>
-    /// Calls each Hyper Beam palette is held for during the cutscene rainbow cycle, 0 through the Baby's maximum of
-    /// ten: command <c>$16</c> starts it at one, the Baby raises it one at a time and never past its maximum, and
-    /// command <c>$17</c> clears it. Each palette advance reloads the common palette timer from it.
+    /// How long the rainbow holds each of its shades while it glows (#2387, #2560): one update as the rainbow starts,
+    /// lengthened by the Baby; none while it does not glow. Each shade the rainbow moves on to shows for the hold as it
+    /// stands then.
     /// </summary>
-    public int SpecialPaletteFrame { get; private set; }
-
-    /// <summary>Common palette timer initialized to one by command `$16`.</summary>
-    public NativeCountdown CommonPaletteTimer { get; private set; }
+    private RainbowGlowHold? rainbowHold;
 
     /// <summary>
-    /// Index of the Hyper Beam palette shown by the rainbow cycle, 0 through the palette count minus one: cleared by
-    /// both rainbow commands and advanced by one on each timer expiry, returning to zero after the last palette.
+    /// The rainbow's play of the Hyper Beam's full-body glow (#2387, #2447): the shade it shows, none outside the rainbow,
+    /// and the updates that shade still shows for. The rainbow's start shows its first shade for the starting hold, so the
+    /// first colouring moves it on at once, and each shade it moves on to shows for <see cref="RainbowGlowHold"/> as it
+    /// stands then, not for its own beat.
     /// </summary>
-    public int ChargePaletteIndex { get; private set; }
+    private AnimationPlayer<SamusGlowSegment, PictureShade, NoAnimationCue> Rainbow { get; } =
+        SamusGlowPlay.Starting(SamusGlowSegment.Of(SamusGlow.HyperBeamRainbow));
+
+    /// <summary>The rainbow's shade shown, from the update the rainbow colouring starts on its first shade.</summary>
+    private PictureShade rainbowShade;
 
     /// <summary>
-    /// Host-readable identity of the timer/hack function installed by Samus command five
-    /// or <c>$18</c>. It deliberately survives the later `$91:E4AD` pose changes, just as
-    /// native WRAM's function pointer does.
+    /// How Samus answers Up after each movement, which either drain setup chooses: able or unable to stand. It
+    /// deliberately survives the later drained pose changes, just as it does in the game.
     /// </summary>
-    public DrainedGetUpHandler GetUpHandler { get; internal set; }
+    public DrainedGetUpCheck GetUpCheck { get; private set; }
 
     /// <summary>
-    /// Another owner replaced the physical movement pointer and pose before drained art
-    /// installed its falling callback. The actor may continue its own AI, but this Samus
-    /// handler marker must not shadow the replacement after that owner completes.
+    /// Ends the drain's hold on Samus's movement when another owner takes her movement and pose before the drain's
+    /// art starts her fall (<see cref="SamusMovementHandOver"/>). The actor may continue its own AI, but the drain must
+    /// not hold her again after that owner lets go.
     /// </summary>
-    internal void RelinquishMovementHandler() => Phase = DrainedSamusPhase.Inactive;
+    internal void RelinquishMovement() => Phase = DrainedSamusPhase.Inactive;
 
     /// <summary>
-    /// Samus command $0F ($90:F2D8) replaces the shared hack-handler word with timer
-    /// processing. The runtime owns that timer; the old drained callback must stop.
+    /// Ends the drained get-up when the escape countdown starts: the countdown's display takes the place of the check
+    /// that runs after her movement. The runtime owns that timer; the old drained behaviour must stop.
     /// </summary>
-    internal void RelinquishTimerHackHandler() => GetUpHandler = DrainedGetUpHandler.Inactive;
+    internal void RelinquishGetUp() => GetUpCheck = DrainedGetUpCheck.Inactive;
 
     /// <summary>
-    /// Ports Samus command five at <c>$90:F38E</c>: install the able-to-stand timer handler,
-    /// then enter the shared rainbow-beam setup at <c>$90:F394</c>.
+    /// Runs the able-to-stand drain setup: Up can stand her once she is crouched,
+    /// then enter the shared rainbow-beam setup.
     /// </summary>
     public void SetupForRainbowBeamAbleToStand(SamusState samus)
     {
-        GetUpHandler = DrainedGetUpHandler.AbleToStand;
+        GetUpCheck = DrainedGetUpCheck.AbleToStand;
         SetupForRainbowBeam(samus);
     }
 
     /// <summary>
-    /// Ports Samus command <c>$18</c> at <c>$90:F3C0</c>: install the failed-stand timer
-    /// handler, then enter the same locked left-knockback pose as command five.
+    /// Runs the unable-to-stand drain setup: Up only starts a failed stand,
+    /// then enter the same locked left-knockback pose as the able-to-stand setup.
     /// </summary>
     public void SetupForRainbowBeamUnableToStand(SamusState samus)
     {
-        GetUpHandler = DrainedGetUpHandler.UnableToStand;
+        GetUpCheck = DrainedGetUpCheck.UnableToStand;
         SetupForRainbowBeam(samus);
     }
 
     /// <summary>
-    /// Runs one call of the installed <c>$90:E09B/$E0C5</c> timer/hack handler. Native calls
-    /// it after movement and immediately before animation, so a written timer of one is
-    /// decremented and the selected art begins advancing in that same beta pass.
+    /// Runs one drained get-up check. The game runs
+    /// it after movement and immediately before animation, so a timer set to expire at once is
+    /// decremented and the selected art begins advancing in that same movement phase.
     /// </summary>
-    public bool StepGetUpHandler(SamusState samus, SnesButton newlyPressedInput)
+    public bool RunGetUpCheck(SamusState samus, GameplayAction newlyPressedInput)
     {
         Ensure.NotNull(samus);
-        SnesButton newlyPressed = newlyPressedInput;
-        if (!newlyPressed.HasAny(SnesButton.Up))
+        GameplayAction newlyPressed = newlyPressedInput;
+        if (!newlyPressed.HasAny(GameplayAction.Up))
             return false;
 
-        if (GetUpHandler == DrainedGetUpHandler.AbleToStand &&
-            samus.Pose == SamusPoseId.DrainedCrouchingLeftPose &&
-            samus.AnimationFrame >= 8)
+        if (GetUpCheck == DrainedGetUpCheck.AbleToStand &&
+            samus.Pose == SamusDrainedAnimationDefinitions.GetUpPose &&
+            samus.AnimationHasReached(SamusDrainedAnimationDefinitions.AbleToStandFirstFrame))
         {
-            SamusPresentation.SetAnimationFrameFromSpecialHandler(samus, frame: 13, timer: 1);
+            SamusPresentation.SetAnimationFrameFromMovementOwner(samus, SamusDrainedAnimationDefinitions.AbleToStandFrame, timer: SamusDrainedAnimationDefinitions.SetFrameTimer);
 
-            // `$90:E0BE` replaces the hack pointer with an RTS after the first accepted Up
-            // edge. Further presses cannot restart the stand-up stream.
-            GetUpHandler = DrainedGetUpHandler.Inactive;
+            // Able to stand, she ends her get-up after the first accepted Up press. Further presses cannot restart the
+            // stand-up.
+            GetUpCheck = DrainedGetUpCheck.Inactive;
             return true;
         }
 
-        if (GetUpHandler == DrainedGetUpHandler.UnableToStand &&
-            samus.AnimationFrame >= 8 &&
-            samus.AnimationFrame < 12)
+        if (GetUpCheck == DrainedGetUpCheck.UnableToStand &&
+            samus.AnimationHasReached(SamusDrainedAnimationDefinitions.UnableToStandFirstFrame) &&
+            !samus.AnimationHasPassed(SamusDrainedAnimationDefinitions.UnableToStandLastFrame))
         {
-            // Unlike the able branch, `$90:E0C5` retains its own function pointer. A later
-            // visit to frames 8..11 can therefore react to another fresh Up edge.
-            SamusPresentation.SetAnimationFrameFromSpecialHandler(samus, frame: 18, timer: 1);
+            // Unable to stand, she keeps her get-up. A later visit to the held crouch's frames that accept Up can
+            // therefore react to another fresh Up press.
+            SamusPresentation.SetAnimationFrameFromMovementOwner(samus, SamusDrainedAnimationDefinitions.UnableToStandFrame, timer: SamusDrainedAnimationDefinitions.SetFrameTimer);
             return true;
         }
 
         return false;
     }
 
-    /// <summary>Ports Samus command <c>$19</c> at <c>$90:F3FB</c>.</summary>
-    /// <remarks>The command returns carry set, which cancels the pending pose transition.</remarks>
+    /// <summary>Freezes the drained animation while the Hyper Beam is acquired.</summary>
+    /// <remarks>The freeze reports itself handled, which cancels the pending pose transition.</remarks>
     public static void FreezeForHyperBeamAcquisition(SamusState samus)
     {
         Ensure.NotNull(samus);
-        SamusPresentation.SetAnimationFrameFromSpecialHandler(samus, frame: 28, timer: 1);
-        samus.CancelPendingPoseTransition();
+        SamusPresentation.SetAnimationFrameFromMovementOwner(samus, SamusDrainedAnimationDefinitions.HyperBeamAcquisitionFrame, timer: SamusDrainedAnimationDefinitions.SetFrameTimer);
+        samus.PoseTransitionCancellation.Cancel();
     }
 
-    /// <summary>Ports Samus command <c>$16</c> at <c>$90:F3C9</c>.</summary>
+    /// <summary>Starts Samus's rainbow colouring.</summary>
     public void EnableRainbow(SamusState samus)
     {
         Ensure.NotNull(samus);
-        RainbowPaletteEnabled = true;
-        SpecialPaletteFrame = 1;
-        CommonPaletteTimer = NativeCountdown.Start(1);
-        ChargePaletteIndex = 0;
-        _suitPaletteRestoreRequested = false;
+        rainbowHold = RainbowGlowHold.Starting;
+        rainbowShade = SamusGlowPlay.RestartShowing(Rainbow, SamusGlowSegment.Of(SamusGlow.HyperBeamRainbow), RainbowGlowHold.Starting.Updates);
+        _colouringStage = SpecialColouringStage.Showing;
     }
 
     /// <summary>
-    /// Applies `$A9:CD59-$CD65`'s frame increment after the Baby's fractional `$0300`
-    /// accumulator carries. The native comparison clamps at ten rather than wrapping.
+    /// Holds each shade of the rainbow one update longer, each time the Baby's slowing of it completes a step
+    /// (RainbowFramePart); the hold stops at <paramref name="longestHold"/>.
     /// </summary>
-    /// <param name="maximumFrame">The largest hold the cycle may reach; the Baby passes ten.</param>
-    public void IncrementRainbowPaletteFrame(int maximumFrame)
+    /// <param name="longestHold">The longest hold the glow may reach, which the Baby passes.</param>
+    /// <remarks>A rainbow that does not glow holds nothing: its start holds each shade one update again.</remarks>
+    public void HoldRainbowGlowLonger(int longestHold)
     {
-        // The frame never exceeds the caller's small maximum, so the increment cannot reach a wrap.
-        int incremented = SpecialPaletteFrame + 1;
-        SpecialPaletteFrame = incremented < maximumFrame ? incremented : maximumFrame;
+        if (rainbowHold is { } hold)
+            rainbowHold = hold.Lengthened(longestHold);
     }
 
     /// <summary>
-    /// Ports Samus command <c>$17</c> at <c>$90:F3DD</c>: clear every rainbow/charge palette
-    /// word and begin the standing portion of the drained animation at frame thirteen.
+    /// Stops Samus's rainbow colouring: clear every rainbow/charge colouring
+    /// value and begin the standing portion of the drained animation at its rainbow-stop frame.
     /// </summary>
     public void DisableRainbowAndStartStandingAnimation(SamusState samus)
     {
         Ensure.NotNull(samus);
-        RainbowPaletteEnabled = false;
-        SpecialPaletteFrame = 0;
-        CommonPaletteTimer = NativeCountdown.Start(0);
-        ChargePaletteIndex = 0;
-        _suitPaletteRestoreRequested = true;
-        SamusPresentation.SetAnimationFrameFromSpecialHandler(samus, frame: 13, timer: 1);
+        rainbowHold = null;
+        SamusGlowPlay.Restart(Rainbow, SamusGlowSegment.Of(SamusGlow.HyperBeamRainbow));
+        _colouringStage = SpecialColouringStage.Ending;
+        SamusPresentation.SetAnimationFrameFromMovementOwner(samus, SamusDrainedAnimationDefinitions.RainbowStopFrame, timer: SamusDrainedAnimationDefinitions.SetFrameTimer);
     }
 
     /// <summary>
-    /// Runs the negative-super-special branch of `$91:D6F7/$91:D954-$D997`.
+    /// Runs Samus's rainbow suit colouring after the Baby drains her, while the rainbow colouring is enabled.
     /// </summary>
     /// <remarks>
-    /// While command `$16`'s `$8000` flag is set, this handler has absolute priority over
-    /// charge, Speed Booster, shinespark, Crystal Flash, and X-ray palettes. It loads one
-    /// complete 16-color Hyper Beam palette before touching either timer. Installed
-    /// artwork supplies those colors; a missing catalog is an error, not a native-byte
-    /// fallback. The Baby
-    /// independently raises <see cref="SpecialPaletteFrame"/> from one through ten; that
-    /// value becomes the delay between advances of the ten-entry palette index.
+    /// While the rainbow colouring is enabled, this colouring has absolute priority over
+    /// charge, Speed Booster, shinespark, Crystal Flash, and X-ray colourings. It shows its shade of the Hyper Beam's
+    /// full-body glow on every update before counting down its hold; the import pre-colours Samus in each of its frames
+    /// (#1512). The Baby independently lengthens <see cref="RainbowGlowHold"/> from one update up to its longest; that hold becomes
+    /// the delay before the rainbow moves on to its next shade (#2387).
     /// </remarks>
-    /// <returns>True when this state owned the current frame's Samus palette dispatch.</returns>
-    public bool UpdatePalette(IPaletteColors cgram, SuperMetroid.Core.Progression.SamusEquipmentFlags equippedItems,
-        SamusSuitColorCatalog? suitColors = null)
+    /// <returns>True when this state owned the current frame's Samus colours.</returns>
+    public bool UpdateColouring(SamusColours colours, SamusEquipmentFlags equippedItems)
     {
-        Ensure.NotNull(cgram);
+        Ensure.NotNull(colours);
 
-        if (_suitPaletteRestoreRequested)
+        if (_colouringStage == SpecialColouringStage.Ending)
         {
-            // `$90:F3E9` and `$91:E56B` choose Gravity before Varia, then Power. The table
-            // stores byte offsets 0/2/4 rather than a host enum, matching every other Samus
-            // palette restoration path in bank `$91`.
-            SamusNormalSuitPalette.Load(cgram, equippedItems, suitColors);
-            _suitPaletteRestoreRequested = false;
+            // The drained shade and the rainbow stop choose Gravity before Varia, then Power, as every
+            // other path restoring Samus's suit shade does.
+            SamusSuitShade.Show(colours, equippedItems);
+            _colouringStage = SpecialColouringStage.Showing;
             return true;
         }
 
-        if (!RainbowPaletteEnabled)
+        if (rainbowHold is not { } hold)
             return false;
 
-        // `$91:D96F` doubles the palette number, selects one of ten complete palette
-        // frames, and copies all sixteen colors before decrementing the shared timer.
-        int paletteFrame = ChargePaletteIndex %
-            SamusPaletteRomData.FullBodyCycles.HyperBeamPaletteCount;
-        if (PresentationColors is null)
-            throw new InvalidOperationException("Drained Samus requires installed Hyper Beam colors.");
-        for (int index = 0; index < SamusHyperBeamColorFormat.ColorsPerFrame; index++)
-            new SamusPalettes(cgram).Suit.Write(index,
-                PresentationColors.Resolve(paletteFrame, index));
+        // The colouring shows the rainbow's shade before counting down its hold.
+        colours.ShowSuit(rainbowShade);
 
-        NativeWordCounterStep timer = CommonPaletteTimer.Decrement();
-        CommonPaletteTimer = timer.Remaining;
-        if (!timer.IsZero && timer.IsNonNegative)
-            return true;
-
-        CommonPaletteTimer = NativeCountdown.Start(SpecialPaletteFrame);
-        ChargePaletteIndex++;
-        if (ChargePaletteIndex >= SamusPaletteRomData.FullBodyCycles.HyperBeamPaletteCount)
-            ChargePaletteIndex = 0;
+        // Each shade shows for the rainbow's hold as it stands when the rainbow moves on to it, not for its own beat.
+        if (Rainbow.StepToNewFrame() is { } next)
+        {
+            rainbowShade = next;
+            Rainbow.HoldShownFrameFor(hold.Updates);
+        }
         return true;
     }
 
     /// <summary>
-    /// Ports controller function zero, “let drained Samus fall,” at <c>$91:E4F8</c>.
+    /// Lets drained Samus fall.
     /// </summary>
     public void LetFall(SamusState samus)
     {
         Ensure.NotNull(samus);
 
-        // Native computes 21-oldRadius and subtracts it from center Y before changing the
+        // The game raises her center by the drained pose's radius less her previous one before changing the
         // pose. This preserves the previous bottom boundary even when the source body did
-        // not already have the drained pose's radius of 21 pixels.
-        ushort sourceRadius = samus.Kinematics.Radius.Y;
-        samus.Position = samus.Position.WithWholeY(unchecked((ushort)(
-            samus.Position.Y.Whole - unchecked((ushort)(21 - sourceRadius)))));
+        // not already have the drained pose's radius.
+        int sourceRadius = samus.Kinematics.Radius.Y;
+        samus.Position = samus.Position.WithWholeY(
+            samus.Position.Y.Whole - (SamusDrainedAnimationDefinitions.CrouchingYRadius - sourceRadius));
 
-        // Direction byte four is left; every other byte chooses the right-facing record.
-        // Read it before replacing the pose, exactly as `$91:E50D` does.
+        // A left-facing pose chooses the left-facing drained pose; every other facing chooses the right-facing one.
+        // Read it before replacing the pose, exactly as the drained setup does.
         bool facingLeft = SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Left);
         samus.Pose = facingLeft
             ? SamusPoseId.DrainedCrouchingLeftPose
             : SamusPoseId.DrainedCrouchingRightPose;
         SamusPoseMetadata.RefreshCollisionRadii(samus);
-        if (SamusPoseMetadata.ReadMovementKind(samus) != SamusMovementType.Special ||
-            samus.Kinematics.Radius.Y != 21)
-            throw new InvalidDataException("ROM drained pose $E8/$E9 metadata changed unexpectedly.");
+        if (SamusPoseMetadata.ReadMovementType(samus) != SamusMovementType.Special ||
+            samus.Kinematics.Radius.Y != SamusDrainedAnimationDefinitions.CrouchingYRadius)
+            throw new InvalidDataException("The drained crouching poses' metadata changed unexpectedly.");
 
-        // NewPoseSamusAnimationFrame is literally two. The animation is initialized here,
-        // but movement remains the normal RTS type-$1B handler until command `$F7` appears.
-        SamusPresentation.InitializeAnimation(samus, initialFrame: 2);
+        // The new pose starts on the collapse's third frame. The animation is initialized here,
+        // but the special movement type keeps her still until the drained-fall
+        // animation step appears.
+        SamusPresentation.InitializeAnimation(samus, SamusDrainedAnimationDefinitions.FallInitialFrame);
         ClearBaseAndVerticalSpeed(samus);
-        samus.Kinematics.YDirection = SamusVerticalDirection.Down;
-        _suitPaletteRestoreRequested = true;
-        Phase = DrainedSamusPhase.WaitingForFallingCommand;
-        // Native controller commands 0/1/2/4 return carry set; their dispatcher
-        // then shifts history even for a same-pose command. Hyper (3) does not.
+        samus.Kinematics.VerticalVelocity = samus.Kinematics.VerticalVelocity.TurnedDownward();
+        _colouringStage = SpecialColouringStage.Ending;
+        Phase = DrainedSamusPhase.WaitingForFallingCue;
+        // Letting her fall, standing her, crouching her and releasing her report themselves handled; their step
+        // then shifts history even when the pose is unchanged. Enabling the Hyper Beam does not.
         samus.CommitPoseHistory();
     }
 
     /// <summary>
-    /// Called only by animation command <c>$F7</c> at <c>$90:8360</c>; the generic delay
-    /// interpreter performs the command's separate frame increment.
+    /// Called only by the drained-fall animation cue; the generic delay
+    /// step performs the cue's separate frame increment. The cue does not look at the pose: the drained
+    /// crouches' animations hold it, and a landing pose whose frame the Baby's Hyper Beam freeze or rainbow stop sets reads
+    /// into the drained crouch's animation and reaches it too, so that pose falls as a drained Samus does (#1535).
     /// </summary>
-    internal void InstallFallingMovementHandler(SamusState samus)
+    internal void StartFalling(SamusState samus)
     {
         Ensure.NotNull(samus);
-        if (samus.Pose is not (
-            SamusPoseId.DrainedCrouchingRightPose or SamusPoseId.DrainedCrouchingLeftPose))
-        {
-            throw new InvalidOperationException(
-                $"Drained falling command requires pose $E8/$E9, not ${(int)samus.Pose:X2}.");
-        }
 
-        // Command `$F7` writes `$90:94CB` into the single physical movement-handler word.
-        // It therefore replaces either kind of special owner: an ordinary uncrashed spark
-        // retains its boost words as Blue Suit, while Crystal Flash retains its independent
-        // palette/input state as Shinespark Suit. Neither old movement routine may resume.
-        samus.Shinespark.RelinquishMovementHandler();
-        samus.CrystalFlash.RelinquishMovementHandler();
+        // The cue gives the drain Samus's movement for her fall. It therefore takes it from
+        // either special owner: an ordinary uncrashed spark retains its boost state as Blue Suit,
+        // while Crystal Flash retains its independent colour/input state as Shinespark Suit.
+        // Neither old movement behaviour may resume.
+        SamusMovementHandOver.To(samus, SamusMovementOwner.Drained);
         Phase = DrainedSamusPhase.Falling;
     }
 
     /// <summary>
-    /// Runs one call of <c>SamusMovementHandler_SamusDrained_Falling</c> at
-    /// <c>$90:94CB</c>, using the shared native Y-speed calculation and block collision.
+    /// Runs one update of drained Samus's fall, using
+    /// the shared Y-speed calculation and block collision.
     /// </summary>
-    public DrainedSamusMovementResult StepFalling(
-
+    internal DrainedSamusMovementResult StepFalling(
         RoomLevelData level,
+        ISamusRoomObjects roomObjects,
         SamusState samus,
-        int nmiFrameCounter)
+        int frameCounter)
     {
-
         Ensure.NotNull(level);
         Ensure.NotNull(samus);
         if (Phase != DrainedSamusPhase.Falling)
-            throw new InvalidOperationException("The drained falling movement handler is not installed.");
+            throw new InvalidOperationException("Drained Samus is not falling.");
 
-        BlockMoveResult vertical = SamusAerialMovement.StepVerticalWithSpeedCalculations(new SamusTerrain { Level = level }, samus, nmiFrameCounter, out _, out bool downwardDisplacement);
+        BlockMoveResult vertical = SamusAerialMovement.StepVerticalWithSpeedCalculations(new SamusTerrain { Level = level, RoomObjects = roomObjects }, samus, frameCounter, out _, out bool downwardDisplacement);
 
         // Generic Y movement has already applied gravity when it reports the collision.
-        // Capture the exact magnitude before `$90:94E5-$94E8` erases it for on-floor art.
-        SnesUnsignedSixteenSixteen impactYSpeed = samus.Kinematics.YSpeed;
+        // Capture the exact velocity before the landing erases its speed for on-floor art.
+        SamusVerticalVelocity impact = samus.Kinematics.VerticalVelocity;
 
         if (vertical.Collided)
         {
-            // `$90:94D3-$94E8` restores the normal movement pointer, jumps directly to art
-            // frame seven for eight ticks, and clears both velocity halves. It does not
-            // clear Y direction and it does not select a new pose.
-            SamusPresentation.SetAnimationFrameFromSpecialHandler(samus, frame: 7, timer: 8);
-            samus.Kinematics.YSpeed = default;
+            // The landing ends the fall, shows the held crouch's landing frame for its landing timer
+            // (SamusDrainedAnimationDefinitions.LandingTimer) and stops her vertical speed. It keeps her vertical
+            // direction and does not select a new pose.
+            SamusPresentation.SetAnimationFrameFromMovementOwner(samus, SamusDrainedAnimationDefinitions.LandingFrame,
+                timer: SamusDrainedAnimationDefinitions.LandingTimer);
+            samus.Kinematics.VerticalVelocity = samus.Kinematics.VerticalVelocity.Stopped();
             Phase = DrainedSamusPhase.OnFloor;
         }
 
         return new DrainedSamusMovementResult(
             downwardDisplacement && vertical.Collided,
-            impactYSpeed);
+            impact);
     }
 
-    /// <summary>Ports controller function one at <c>$91:E571</c>.</summary>
+    /// <summary>Stands drained Samus up.</summary>
     public void PutStanding(SamusState samus)
     {
         Ensure.NotNull(samus);
         bool facingLeft = SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Left);
-        SamusPresentation.SetPoseAndAnimationFromScriptedController(samus, 
-            facingLeft ? SamusPoseId.DrainedStandingLeftPose : SamusPoseId.DrainedStandingRightPose,
-            frame: 0,
-            timer: 16);
+        SamusPoseId standing = facingLeft ? SamusPoseId.DrainedStandingLeftPose : SamusPoseId.DrainedStandingRightPose;
+        SamusPresentation.SetPoseAndAnimationForScriptedSequence(samus,
+            standing,
+            frame: SamusAnimationDelays.AnimationForPose(standing).Start,
+            timer: SamusDrainedAnimationDefinitions.PutStandingTimer);
         Phase = DrainedSamusPhase.Standing;
         samus.CommitPoseHistory();
     }
 
-    /// <summary>Ports controller function four at <c>$91:E60C</c>.</summary>
-    public void PutCrouchingOrFalling(SamusState samus)
+    /// <summary>Puts drained Samus back into the drained crouch.</summary>
+    public void CrouchDrained(SamusState samus)
     {
         Ensure.NotNull(samus);
         bool facingLeft = SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Left);
-        SamusPresentation.SetPoseAndAnimationFromScriptedController(samus, 
+        SamusPresentation.SetPoseAndAnimationForScriptedSequence(samus,
             facingLeft ? SamusPoseId.DrainedCrouchingLeftPose : SamusPoseId.DrainedCrouchingRightPose,
-            frame: 8,
-            timer: 16);
+            frame: SamusDrainedAnimationDefinitions.PutCrouchingFrame,
+            timer: SamusDrainedAnimationDefinitions.PutCrouchingTimer);
         Phase = DrainedSamusPhase.Crouching;
         samus.CommitPoseHistory();
     }
 
-    /// <summary>Ports controller function two at <c>$91:E59B</c>.</summary>
+    /// <summary>Releases drained Samus.</summary>
     public void Release(SamusState samus)
     {
         Ensure.NotNull(samus);
 
-        // These are literal byte indices into the asymmetrical delay programs, not visual
-        // frame counts. In particular, left `$E9` index 13 names an operand byte; native
-        // intentionally draws that index until the next animation decrement advances it.
-        if (samus.Pose is SamusPoseId.DrainedCrouchingRightPose or SamusPoseId.DrainedCrouchingLeftPose)
-            SamusPresentation.SetAnimationFrameFromSpecialHandler(samus, frame: 13, timer: 1);
-        else if (samus.Pose is SamusPoseId.DrainedStandingRightPose or SamusPoseId.DrainedStandingLeftPose)
-            SamusPresentation.SetAnimationFrameFromSpecialHandler(samus, frame: 4, timer: 1);
+        // These are named places in the left-facing drained animations; where each lands in the animation Samus plays is an
+        // installed outcome (#2048). The crouch's release place is the one its held crouch's repeat carries rather than a
+        // frame of its own, and it is drawn until the next animation step advances it.
+        if (SamusPoseTraits.IsIn(samus.Pose, SamusPoseFamily.DrainedCrouch))
+            SamusPresentation.SetAnimationFrameFromMovementOwner(samus, SamusDrainedAnimationDefinitions.ReleaseCrouchingFrame, timer: SamusDrainedAnimationDefinitions.SetFrameTimer);
+        else if (SamusPoseTraits.IsIn(samus.Pose, SamusPoseFamily.DrainedStanding))
+            SamusPresentation.SetAnimationFrameFromMovementOwner(samus, SamusDrainedAnimationDefinitions.ReleaseStandingFrame, timer: SamusDrainedAnimationDefinitions.SetFrameTimer);
 
-        // The merge path executes even for an unexpected pose. Preserve that surprisingly
-        // broad native behavior instead of rejecting a caller that the 65816 accepts.
+        // The shared step runs for any pose, an unexpected one included: the game accepts
+        // every pose here.
         SamusPoseMetadata.RefreshCollisionRadii(samus);
         ClearBaseAndVerticalSpeed(samus);
-        samus.Kinematics.YDirection = SamusVerticalDirection.Down;
+        samus.Kinematics.VerticalVelocity = samus.Kinematics.VerticalVelocity.TurnedDownward();
         Phase = DrainedSamusPhase.Releasing;
         samus.CommitPoseHistory();
     }
 
-    /// <summary>Ports controller function three at <c>$91:E5F0</c>.</summary>
+    /// <summary>
+    /// Equips the Hyper Beam: Charge, Wave and Plasma, the rainbow colour effect, and no charging sound left to resume.
+    /// The enemy pass that runs this loads the equipped beams' artwork, as the game does here (#1561).
+    /// </summary>
     public void EnableHyperBeam(SamusState samus)
     {
         Ensure.NotNull(samus);
@@ -394,34 +375,35 @@ public sealed class SamusDrainedState
             SamusBeamFlags.Wave |
             SamusBeamFlags.Plasma;
         samus.HyperBeamEnabled = true;
-        HyperBeamPaletteFx.Spawn();
+        HyperBeamColourEffect = new();
+        samus.ChargingSound.Cancel();
     }
 
-    /// <summary>Ends the Samus-side drain lock after release art reaches `$FD,$01/$02`.</summary>
+    /// <summary>Ends the Samus-side drain lock after release art reaches its transition to the facing standing pose.</summary>
     internal void CompleteRelease() => Phase = DrainedSamusPhase.Inactive;
 
     /// <summary>Starts the shared left-knockback rainbow setup and locks Samus input.</summary>
-    internal void SetupForRainbowBeam(SamusState samus)
+    private void SetupForRainbowBeam(SamusState samus)
     {
         Ensure.NotNull(samus);
 
-        // Both commands unconditionally choose left-facing knockback pose `$54`, even when
-        // Samus had faced right. This is why controller zero later selects drained pose `$E9`.
+        // The rainbow setup unconditionally chooses left-facing knockback KnockbackLeftPose, even when
+        // Samus had faced right. This is why letting her fall later selects DrainedCrouchingLeftPose.
         samus.Pose = SamusPoseId.KnockbackLeftPose;
         SamusPoseMetadata.RefreshCollisionRadii(samus);
-        SamusPresentation.InitializeAnimation(samus, initialFrame: 0);
-        // Shared rainbow setup calls the native previous-pose helper before lock.
+        SamusPresentation.InitializeAnimation(samus);
+        // The shared rainbow setup records the pose history before the lock.
         samus.CommitPoseHistory();
-        // Shared `$90:F394` installs the locked current/new state handlers after changing art.
+        // The shared rainbow setup locks Samus's input and movement after changing art.
         samus.Control.LockForRainbowBeam();
         Phase = DrainedSamusPhase.RainbowBeamLocked;
     }
 
-    /// <summary>Erases horizontal base speed and both halves of vertical speed during drained pose changes.</summary>
+    /// <summary>Stops Samus's horizontal base speed and her vertical speed during drained pose changes.</summary>
     private static void ClearBaseAndVerticalSpeed(SamusState samus)
     {
         samus.HorizontalSpeed.BaseSpeed = default;
-        samus.Kinematics.YSpeed = default;
+        samus.Kinematics.VerticalVelocity = samus.Kinematics.VerticalVelocity.Stopped();
     }
 
 }

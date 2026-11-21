@@ -1,4 +1,4 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Enemies;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Runtime;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
@@ -9,8 +9,9 @@ namespace SuperMetroid.Verification.Bosses.MotherBrain;
 
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Rooms.Scrolling;
 
-/// <summary>Checks Samus's stationary lock during Mother Brain's fake-death descent.</summary>
+/// <summary>Checks Samus's stationary lock during Mother Brain's fake-death descent and its arena's scroll lock.</summary>
 internal static class MotherBrainFakeDeathLockVerification
 {
     /// <summary>
@@ -22,24 +23,32 @@ internal static class MotherBrainFakeDeathLockVerification
     internal static void VerifyMotherBrainFakeDeathLock()
     {
         SuperMetroidRuntime runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true);
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.MotherBrain);
-        SamusState samus = runtime.Player.IntroducedSamus;
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.MotherBrain);
+        SamusState samus = runtime.Player.Samus;
         samus.Control.Unlock();
-        MotherBrainEnemyState state = (runtime.Enemies.MotherBrainEncounter.MotherBrain ?? throw new InvalidOperationException("Verification requires runtime.Enemies.MotherBrainEncounter.MotherBrain."));
-        state.Function = MotherBrainBodyFunction.FakeDeathDescentPauseBeforeLock;
-        state.FunctionTimer = NativeCountdown.Start(0);
+        MotherBrainEnemyState state = (runtime.Enemies.BossEncounters.MotherBrain ?? throw new InvalidOperationException("Verification requires runtime.Enemies.BossEncounters.MotherBrain."));
+        state.DescentPhase = MotherBrainDescentPhase.PauseBeforeLock;
+        state.PhaseTimer.LastFor(1);
+        // The original's lock stores to the room's second cell: in Mother Brain's row of four screens, the second screen.
+        RoomScrollGrid scrolls = runtime.Room.LoadedCamera.Scrolls;
+        AssertEqual(new Extent16<RoomScreens>(4, 1), scrolls.Size, "Mother Brain's room is one row of four screens");
+        foreach (Position16<RoomScreens> screen in scrolls.Screens)
+            scrolls.SetRoomScreen(screen, RoomScrollState.Open);
 
         runtime.Enemies.MotherBrainBehavior.RunMotherBrainFakeDeath(state, samus);
-        AssertTrue(samus.Control.AlphaLocked && samus.Control.Mode.Beta == SamusBetaHandler.ScriptLocked,
+        AssertTrue(samus.Control.InputLocked && samus.Control.Mode.Movement == SamusMovementMode.ScriptLocked,
             "the descent locks Samus with command zero's stationary handlers");
+        foreach (Position16<RoomScreens> screen in scrolls.Screens)
+            AssertEqual(screen == new Position16<RoomScreens>(1, 0) ? RoomScrollState.Closed : RoomScrollState.Open, scrolls.ReadScreen(screen),
+                $"the arena lock closes only the second screen, leaving screen {screen} as it was");
 
-        state.Function = MotherBrainBodyFunction.FakeDeathDescentPauseBeforeUnlock;
-        state.FunctionTimer = NativeCountdown.Start(0);
+        state.DescentPhase = MotherBrainDescentPhase.PauseBeforeUnlock;
+        state.PhaseTimer.LastFor(1);
         runtime.Enemies.MotherBrainBehavior.RunMotherBrainFakeDeath(state, samus);
-        AssertTrue(!samus.Control.AlphaLocked && samus.Control.Mode.Beta != SamusBetaHandler.ScriptLocked,
+        AssertTrue(!samus.Control.InputLocked && samus.Control.Mode.Movement != SamusMovementMode.ScriptLocked,
             "command one restores the normal handlers");
         Console.WriteLine("  Mother Brain fake-death lock: command zero locks Samus, command one frees her.");
     }
@@ -51,26 +60,28 @@ internal static class MotherBrainFakeDeathLockVerification
     internal static void VerifyMotherBrainFakeDeathExplosionOrder()
     {
         SuperMetroidRuntime runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true);
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.MotherBrain);
-        MotherBrainEnemyState state = runtime.Enemies.MotherBrainEncounter.MotherBrain ??
-            throw new InvalidOperationException("Verification requires runtime.Enemies.MotherBrainEncounter.MotherBrain.");
-        state.Function = MotherBrainBodyFunction.FakeDeathDescentFadeToGray;
-        state.FunctionTimer = NativeCountdown.Start(100);
-        state.TubeCollapseFunction = MotherBrainTubeCollapseFunction.Finished;
-        state.FakeDeathExplosionIndex = 0;
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.MotherBrain);
+        MotherBrainEnemyState state = runtime.Enemies.BossEncounters.MotherBrain ??
+            throw new InvalidOperationException("Verification requires runtime.Enemies.BossEncounters.MotherBrain.");
+        state.DescentPhase = MotherBrainDescentPhase.FadeToGray;
+        state.PhaseTimer.LastFor(101);
+        state.TubeCollapse = new MotherBrainTubeCollapseProgress(Tube: null, MotherBrainTubeDropStage.Standing);
+        IReadOnlyList<Position16<RoomPixels>> positions = MotherBrainTubeCollapseDefinitions.FakeDeathExplosionPositions;
+        state.NextFakeDeathExplosion = SuperMetroid.Core.Bosses.ListStep<Position16<RoomPixels>>.At(positions, positions.Count - 1);
 
-        int[] expectedIndices = [7, 6];
-        foreach (int expected in expectedIndices)
+        // The last position, which the game's place counted back from the first reaches first, is followed by the first.
+        int[] expectedNext = [0, 1];
+        foreach (int expected in expectedNext)
         {
-            state.FakeDeathExplosionTimer = NativeCountdown.Start(0);
+            state.FakeDeathExplosionTimer.LastFor(1);
             runtime.Enemies.MotherBrainBehavior.FakeDeath.RunMotherBrainFadeToGray(state);
-            AssertEqual(expected, state.FakeDeathExplosionIndex,
-                $"an expired explosion timer steps back to position {expected}");
+            AssertEqual(expected, state.NextFakeDeathExplosion.Place,
+                $"an expired explosion timer moves on to position {expected}");
         }
-        Console.WriteLine("  Mother Brain fake-death explosions: the first position wraps back to the last.");
+        Console.WriteLine("  Mother Brain fake-death explosions: the last position is followed by the first.");
     }
 
     /// <summary>Runs the fake-death explosion position order check.</summary>

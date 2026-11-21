@@ -1,4 +1,5 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.TestSupport.MovieReplay;
+using SuperMetroid.AssetExtraction.Enemies;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Alcoon;
@@ -8,6 +9,7 @@ using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 
 namespace SuperMetroid.Verification.Enemies.Alcoon;
 
@@ -18,42 +20,40 @@ internal static class AlcoonFireballBehaviorVerification
     /// All three fire commands in both facings start the typed program, which loops update for update beside the native
     /// list; the shared shot list still deletes a fireball; every pose's calculated selector is its native spritemap.
     /// </summary>
-    internal static void VerifyAlcoonFireballBehavior(SuperMetroidAddressSpace rom)
+    internal static void VerifyAlcoonFireballBehavior(CartridgeImportAddressSpace rom)
     {
-        IImportCartridgeSource cartridge = CartridgeImportSource.Require(rom);
+        IImportCartridgeSource cartridge = rom;
         var guard = NativeEnemyProjectileListGuard.Forbidding(rom, AlcoonFireballNativeListAddresses.Extent, "Alcoon-fireball");
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        RoomEnemySlot source = enemies.SlotTable.Slots[0];
-        source.Bind(EnemyDefinitionId.Alcoon, source.Definition);
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        RoomEnemyPlace source = enemies.Places.InUpdateOrder[0];
+        source.Bind(EnemyDefinitionId.Alcoon, source.KeptDefinition);
         source.Position = FixedPosition<RoomPixels>.FromWhole(new(128, 112));
-        source.VramTilesIndex = 512;
-        source.PaletteIndex = 3072;
-        var state = new AlcoonEnemyState();
+        source.Shading = SuperMetroid.Core.Enemies.Drawing.EnemyShades.FrozenLook;
+        var state = new AlcoonEnemyState(AlcoonAction.WaitingForSamus);
         source.SetSpeciesState(state);
-        foreach (short direction in new short[] { -2, 2 })
+        foreach (AlcoonWalk direction in new[] { AlcoonWalk.Left, AlcoonWalk.Right })
         {
-            state.Velocity = state.Velocity.WithWholeX(direction);
-            foreach (ushort velocityOffset in new ushort[] { 0, 2, 4 })
-                enemies.AlcoonBehavior.SpawnAlcoonFireball(source, velocityOffset);
+            state.WalkingDirection = direction;
+            foreach (AlcoonFireballLaunch launch in new[] { AlcoonFireballLaunchDefinitions.Upward, AlcoonFireballLaunchDefinitions.Level, AlcoonFireballLaunchDefinitions.Downward })
+                enemies.AlcoonBehavior.SpawnAlcoonFireball(source.HeldOccupant(), source, launch);
         }
-        RoomEnemyProjectileSlot[] fireballs = [.. enemies.Projectiles.EnemyProjectiles.Where(projectile => projectile.Kind == RoomEnemyProjectileKind.AlcoonFireball)];
+        EnemyProjectile[] fireballs = [.. enemies.Projectiles.EnemyProjectiles.Where(projectile => projectile.Kind == RoomEnemyProjectileKind.AlcoonFireball)];
         AssertEqual(6, fireballs.Length, "all three fire commands spawn in both facings");
-        foreach (RoomEnemyProjectileSlot fireball in fireballs)
+        foreach (EnemyProjectile fireball in fireballs)
         {
-            AssertTrue(fireball.Animation is AlcoonFireballAnimation { Cursor.Program: AlcoonFireballProgram.Initial }, "a fireball starts its typed program");
+            AssertTrue(fireball.Animation is AlcoonFireballAnimation { PlayingSegment: AlcoonFireballSegment.Spinning }, "a fireball starts its typed program");
             (bool deleted, _) = NativeEnemyProjectileParity.Compare(cartridge, enemies, fireball,
-                NativeEnemyProjectileProgramOracle.EntryOf(AlcoonFireballNativeListAddresses.Entries, AlcoonFireballProgram.Initial), 30, "Alcoon fireball");
+                NativeEnemyProjectileProgramOracle.EntryOf(AlcoonFireballNativeListAddresses.Entries, AlcoonFireballSegment.Spinning), 30, "Alcoon fireball");
             AssertTrue(!deleted, "a fireball loops until it is shot or leaves");
         }
         fireballs[0].StartAnimation(EnemyProjectileDeleteAnimation.Instance);
-        enemies.Projectiles.ProcessEnemyProjectileInstructions(fireballs[0], null, Position16<RoomPixels>.Zero);
+        enemies.Projectiles.AdvanceEnemyProjectileAnimations(fireballs[0], RoomEnemyFrameFixtures.StandaloneSamus(), Position16<RoomPixels>.Zero, shortCounter: SuperMetroid.Core.Compatibility.ShortFrameCount.Zero);
         AssertTrue(!fireballs[0].IsActive, "the shared shot list still deletes a fireball");
-        for (int pose = 0; pose < AlcoonFireballFrameDefinitions.PoseCount; pose++)
+        foreach (EnemyProjectileFrameId frame in AlcoonFireballFrameToolingDefinitions.Frames)
         {
-            AlcoonFireballFrame frame = new(pose);
-            ushort key = EnemyProjectileFrames.ProgramFrameKey(AlcoonFireballFrameDefinitions.ShownProjectileFrames[frame]);
-            AssertTrue(CompiledEnemyVisualSelectors.TryGet((byte)EnemyInstructionBank.Bank86, key, out ushort selected), $"pose {pose} has a calculated selector");
-            AssertEqual(AlcoonFireballFrameToolingDefinitions.Spritemap(frame), selected, $"pose {pose}'s calculated selector is its native spritemap");
+            ushort key = EnemyProjectileProgramFrameSources.Operand(frame);
+            AssertTrue(CompiledEnemyVisualSelectors.TryGet((byte)EnemyInstructionBank.Bank86, key, out ushort selected), $"frame {frame} has a calculated selector");
+            AssertEqual(AlcoonFireballFrameToolingDefinitions.Spritemap(frame), selected, $"frame {frame}'s calculated selector is its native spritemap");
         }
         AssertEqual(0, guard.ForbiddenReadAttempts, "production reads none of the fireball's native list bytes");
         Console.WriteLine("  Alcoon fireball behavior: six fireballs loop as their native list does and every calculated selector matches.");
@@ -63,7 +63,7 @@ internal static class AlcoonFireballBehaviorVerification
     [VerificationCommand("--alcoon-fireball-programs")]
     internal static int AlcoonFireballProgramsCommand()
     {
-        SuperMetroidAddressSpace rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        CartridgeImportAddressSpace rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         Suite(nameof(AlcoonFireballAnimationsVerification.VerifyAlcoonFireballAnimations), () => AlcoonFireballAnimationsVerification.VerifyAlcoonFireballAnimations(rom));
         Suite(nameof(VerifyAlcoonFireballBehavior), () => VerifyAlcoonFireballBehavior(rom));
         return 0;

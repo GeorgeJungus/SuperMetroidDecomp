@@ -1,14 +1,14 @@
-using SuperMetroid.Core;
+using SuperMetroid.AssetExtraction.Video;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Enemies.Chozo;
-using SuperMetroid.Core.Enemies.Artwork;
+using SuperMetroid.Core;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.AssetExtraction.Enemies.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Enemies;
 
 /// <summary>Extracts all three bank-$AA Chozo/tube target sprite-palette pairs.</summary>
-[CpuBusBoundary("codec: ROM bank-$AA Chozo statue and tube target sprite palettes → Chozo/tube colors")]
 public static class ChozoAndTubeColorExtractor
 {
     /// <summary>Reads the tube-crack, Wrecked Ship, and Lower Norfair native target palettes, rejects high-bit colors, and serializes their RGB5 components.</summary>
@@ -17,30 +17,25 @@ public static class ChozoAndTubeColorExtractor
     public static byte[] Extract(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        return ChozoAndTubeColorCatalog.Write(new ChozoAndTubeColorDocument
+        return ChozoAndTubeColorFile.Write(new ChozoAndTubeColorDocument
         {
             Version = ChozoAndTubeColorFormat.Version,
-            TubeCracks = Read(ChozoAndTubeColorRomData.TubeCracksSource),
-            WreckedShip = Read(ChozoAndTubeColorRomData.WreckedShipSource),
-            LowerNorfair = Read(ChozoAndTubeColorRomData.LowerNorfairSource),
+            TubeCracks = Read(EnemySpeciesSourceDefinitions.ChozoAndTube.TubeCracksColors),
+            WreckedShip = Read(EnemySpeciesSourceDefinitions.ChozoAndTube.WreckedShipColors),
+            LowerNorfair = Read(EnemySpeciesSourceDefinitions.ChozoAndTube.LowerNorfairColors),
         });
 
         PaletteRgb5[] Read(int source)
         {
-            var colors = new PaletteRgb5[ChozoAndTubeColorRomData.ColorCount];
+            var colors = new PaletteRgb5[ChozoAndTubeColorDefinitions.ColorCount];
             for (int color = 0; color < colors.Length; color++)
             {
-                int address = source + color * sizeof(ushort);
-                ushort native = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), address);
-                if (!Bgr555.IsColorWord(native))
+                int address = source + color * EnemySpeciesSourceDefinitions.ColorWordBytes;
+                int native = RomDataReader.ReadWordFixedBank(bus, address);
+                if (!RgbColor.IsColorWord(checked((ushort)native)))
                     throw new InvalidDataException(
                         $"Chozo/tube color ${address:X6} has an unrepresentable high bit.");
-                colors[color] = new PaletteRgb5
-                {
-                    Red = native & 31,
-                    Green = native >> 5 & 31,
-                    Blue = native >> 10 & 31,
-                };
+                colors[color] = PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(native));
             }
             return colors;
         }

@@ -3,19 +3,21 @@ namespace SuperMetroid.Core.Enemies.YappingMaws;
 /// <summary>Animation selection for the Yapping Maw.</summary>
 internal static class YappingMawAnimationDefinitions
 {
-    /// <summary>The eight attack bites in the native clockwise octant order, starting facing up.</summary>
-    private static readonly YappingMawProgram[] Attacks =
-    [
-        YappingMawProgram.AttackingUp, YappingMawProgram.AttackingUpRight, YappingMawProgram.AttackingRight,
-        YappingMawProgram.AttackingDownRight, YappingMawProgram.AttackingDown, YappingMawProgram.AttackingDownLeft,
-        YappingMawProgram.AttackingLeft, YappingMawProgram.AttackingUpLeft,
-    ];
-
-    /// <summary>The attack bite for octant <paramref name="direction"/>, zero facing up and counting clockwise.</summary>
-    internal static YappingMawProgram AttackForDirection(int direction)
+    /// <summary>The eight attack bites in the clockwise octant order, starting facing up.</summary>
+    internal static readonly Dictionary<YappingMawAim, YappingMawSegment> Attacks = new()
     {
-        if ((uint)direction >= Attacks.Length)
-            throw new ArgumentOutOfRangeException(nameof(direction), direction, "Yapping Maw direction must be zero through seven.");
-        return Attacks[direction];
-    }
+        [YappingMawAim.Up] = YappingMawSegment.AttackingUp,
+        [YappingMawAim.UpRight] = YappingMawSegment.AttackingUpRight,
+        [YappingMawAim.Right] = YappingMawSegment.AttackingRight,
+        [YappingMawAim.DownRight] = YappingMawSegment.AttackingDownRight,
+        [YappingMawAim.Down] = YappingMawSegment.AttackingDown,
+        [YappingMawAim.DownLeft] = YappingMawSegment.AttackingDownLeft,
+        [YappingMawAim.Left] = YappingMawSegment.AttackingLeft,
+        [YappingMawAim.UpLeft] = YappingMawSegment.AttackingUpLeft,
+    };
+
+    /// <summary>The aim sectors clockwise from straight up, each a thirty-second of a turn either side of its direction.</summary>
+    internal static readonly IdentitySequence<YappingMawAim> Aims = new(
+        YappingMawAim.Up, YappingMawAim.UpRight, YappingMawAim.Right, YappingMawAim.DownRight,
+        YappingMawAim.Down, YappingMawAim.DownLeft, YappingMawAim.Left, YappingMawAim.UpLeft);
 }

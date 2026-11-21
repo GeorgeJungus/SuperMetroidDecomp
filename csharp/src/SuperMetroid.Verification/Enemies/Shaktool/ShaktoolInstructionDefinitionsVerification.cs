@@ -1,11 +1,14 @@
+using SuperMetroid.TestSupport.MovieReplay;
 using SuperMetroid.Verification.Bosses.MotherBrain;
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Shaktool;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Enemies.Shaktool.Artwork;
+using SuperMetroid.Core.Enemies.Artwork;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies.Shaktool;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -14,64 +17,58 @@ using SuperMetroid.Core.World;
 internal static class ShaktoolInstructionDefinitionsVerification
 {
     /// <summary>Compares orientation and collision lists with the cartridge and checks live Shaktool handoffs.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Shaktool instruction definitions")]
-    internal static void VerifyShaktoolInstructionDefinitions(SuperMetroidAddressSpace rom)
+    internal static void VerifyShaktoolInstructionDefinitions(CartridgeImportAddressSpace rom)
     {
 
+        // The cartridge keys the head's lists by bucket, the bearing of the direction it aims; each shows the picture the
+        // head's orientation chooses (#2284).
         for (ushort bucket = 0; bucket <= 0x00e0; bucket += 0x0020)
         {
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((0xaadd15 + (bucket >> 5) * 2)),
-                NativeEnemyProgramOracle.EntryOf(ShaktoolNativeListAddresses.Entries, ShaktoolInstructionDefinitions.ForOrientationBucket(bucket)),
-                $"Shaktool orientation list {bucket:X2}");
+            CompassDirection aim = AimAngleConstants.FromClockwiseSteps(bucket).DirectionOfEighth();
+            AssertEqual(ShaktoolNativeListAddresses.AimedSpritemap(rom, bucket),
+                ShaktoolFrameToolingDefinitions.Spritemap(ShaktoolHeadPictures.Aiming(aim)),
+                $"Shaktool orientation picture {bucket:X2}");
         }
         for (int index = 0; index < 7; index++)
         {
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((0xaadf13 + index * 2)),
-                NativeEnemyProgramOracle.EntryOf(ShaktoolNativeListAddresses.Entries, ShaktoolInstructionDefinitions.CollisionForSegment(index)),
+            AssertEqual(rom.ReadCartridgeWord((0xaadf13 + index * 2)),
+                NativeEnemyAnimationOracle.EntryOf(ShaktoolNativeListAddresses.Entries, ShaktoolSegmentDefinitions.Segments[index].CollisionAnimation),
                 $"Shaktool collision list {index}");
         }
 
         RoomEnemySystem enemies = CreateCompiledShaktoolGroup();
-        RoomEnemySlot center = enemies.SlotTable.Slots[3];
+        RoomEnemyPlace center = enemies.Places.InUpdateOrder[3];
         ShaktoolSegmentState centerState = (enemies.ShaktoolSegments[3] ?? throw new InvalidOperationException("Verification requires enemies.ShaktoolSegments[3]."));
         ShaktoolSegmentState nextState = (enemies.ShaktoolSegments[4] ?? throw new InvalidOperationException("Verification requires enemies.ShaktoolSegments[4]."));
-        Action<RoomEnemySlot, ShaktoolSegmentState> orient = enemies.ShaktoolBehavior.AdvanceAndOrientShaktoolCenter;
+        Action<RoomEnemyPlace, ShaktoolSegmentState> orient = enemies.ShaktoolBehavior.AdvanceAndOrientShaktoolCenter;
+        ShaktoolChain chain = enemies.ShaktoolBehavior.ChainOf(center);
         for (ushort bucket = 0; bucket <= 0x00e0; bucket += 0x0020)
         {
             ushort midpoint = unchecked((ushort)(bucket << 8));
-            centerState.MotionFlags = 0;
-            centerState.OrbitAngle = SnesAngle.FromRaw(unchecked((ushort)(midpoint ^ 0x8000)));
-            centerState.AngularVelocity = 0;
+            chain.Motion = ShaktoolChainMotion.CurlingClockwise;
+            centerState.OrbitAngle = RotationAngleConstants.FromRaw(unchecked((ushort)(midpoint ^ 0x8000)));
+            centerState.AngularVelocity = RotationAngle.Zero;
             centerState.ResetOrientation();
-            nextState.OrbitAngle = SnesAngle.FromRaw(midpoint);
+            nextState.OrbitAngle = RotationAngleConstants.FromRaw(midpoint);
             orient(center, centerState);
-            AssertEqual(bucket, centerState.OrientationBucket,
+            AssertEqual(AimAngleConstants.FromClockwiseSteps(bucket).DirectionOfEighth(), centerState.Orientation,
                 $"Shaktool production orientation bucket {bucket:X2}");
-            AssertEqual(AnimationProgramCursor<ShaktoolProgram>.Start(ShaktoolInstructionDefinitions.ForOrientationBucket(bucket)),
-                centerState.Program,
-                $"Shaktool production orientation list {bucket:X2}");
+            AssertEqual<EnemyFrameId?>(ShaktoolHeadPictures.Aiming(AimAngleConstants.FromClockwiseSteps(bucket).DirectionOfEighth()), center.Frame,
+                $"Shaktool production orientation picture {bucket:X2}");
+            AssertTrue(center.AnimationClock.IsStopped, $"the head's animation takes no step while its orientation {bucket:X2} shows its picture");
         }
 
-        RoomEnemySlot tail = enemies.SlotTable.Slots[6];
+        RoomEnemyPlace tail = enemies.Places.InUpdateOrder[6];
         ShaktoolSegmentState tailState = (enemies.ShaktoolSegments[6] ?? throw new InvalidOperationException("Verification requires enemies.ShaktoolSegments[6]."));
-        Action<RoomEnemySlot, ShaktoolSegmentState, Position16<RoomPixels>> reverse = enemies.ShaktoolBehavior.ReverseShaktoolAfterCollision;
+        Action<RoomEnemyPlace, ShaktoolSegmentState, Position16<RoomPixels>> reverse = enemies.ShaktoolBehavior.ReverseShaktoolAfterCollision;
         reverse(tail, (tailState), tail.Position.Whole);
         for (int index = 0; index < 7; index++)
         {
-            AssertEqual(AnimationProgramCursor<ShaktoolProgram>.Start(ShaktoolInstructionDefinitions.CollisionForSegment(index)),
-                (enemies.ShaktoolSegments[index] ?? throw new InvalidOperationException("Verification requires a Shaktool segment.")).Program,
+            AssertEqual(new AnimationPlayback<ShaktoolSegment>(ShaktoolAnimations.StartingWith(ShaktoolSegmentDefinitions.Segments[index].CollisionAnimation), AnimationPlace.StartOfAnimation),
+                (enemies.ShaktoolSegments[index] ?? throw new InvalidOperationException("Verification requires a Shaktool segment.")).Playback,
                 $"Shaktool production collision list {index}");
         }
 
-        AssertThrows<InvalidDataException>(
-            () => ShaktoolInstructionDefinitions.ForOrientationBucket(1),
-            "unaligned Shaktool orientation bucket");
-        AssertThrows<InvalidDataException>(
-            () => ShaktoolInstructionDefinitions.ForOrientationBucket(0x0100),
-            "Shaktool orientation bucket past table");
-        AssertThrows<InvalidDataException>(
-            () => ShaktoolInstructionDefinitions.CollisionForSegment(-1),
-            "negative Shaktool collision segment");
         Console.WriteLine(
             "Shaktool instruction definitions: 22 native selectors and all orientation and collision-reversal production handoffs pass with source tables forbidden.");
     }
@@ -84,52 +81,45 @@ internal static class ShaktoolInstructionDefinitionsVerification
     }
 
     /// <summary>Runs every steady and collision program on the real seven-segment group; the program oracle matches bank $AA.</summary>
-    internal static void VerifyShaktoolInstructionProgramDefinitions(SuperMetroidAddressSpace rom)
+    internal static void VerifyShaktoolInstructionProgramDefinitions(CartridgeImportAddressSpace rom)
     {
         RoomEnemySystem enemies = CreateCompiledShaktoolGroup();
-        ShaktoolProgram[] steadyPrograms =
+        ShaktoolSegment[] steadyPrograms =
         [
-            ShaktoolProgram.SawHandPrimaryPiece,
-            ShaktoolProgram.SawHandFinalPiece,
-            ShaktoolProgram.ArmPieceNormal,
-            ShaktoolProgram.HeadAimingLeft,
-            ShaktoolProgram.HeadAimingUpLeft,
-            ShaktoolProgram.HeadAimingUp,
-            ShaktoolProgram.HeadAimingUpRight,
-            ShaktoolProgram.HeadAimingRight,
-            ShaktoolProgram.HeadAimingDownRight,
-            ShaktoolProgram.HeadAimingDown,
-            ShaktoolProgram.HeadAimingDownLeft,
+            ShaktoolSegment.SawHandPrimaryPiece,
+            ShaktoolSegment.ArmPieceNormal,
+            ShaktoolSegment.HeadAimingLeft,
+            ShaktoolSegment.HeadAimingDown,
         ];
         for (int index = 0; index < steadyPrograms.Length; index++)
         {
             int slotIndex = Math.Min(index, 6);
-            (enemies.ShaktoolSegments[slotIndex] ?? throw new InvalidOperationException("Verification requires a Shaktool segment.")).Program =
-                AnimationProgramCursor<ShaktoolProgram>.Start(steadyPrograms[index]);
-            RunForcedShaktoolInstructions(enemies.SlotTable.Slots[slotIndex], 5);
+            (enemies.ShaktoolSegments[slotIndex] ?? throw new InvalidOperationException("Verification requires a Shaktool segment.")).Playback =
+                new(ShaktoolAnimations.StartingWith(steadyPrograms[index]), AnimationPlace.StartOfAnimation);
+            RunForcedShaktoolInstructions(enemies.Places.InUpdateOrder[slotIndex], 5);
         }
 
-        RoomEnemySlot tail = enemies.SlotTable.Slots[6];
+        RoomEnemyPlace tail = enemies.Places.InUpdateOrder[6];
         ShaktoolSegmentState tailState = enemies.ShaktoolSegments[6] ?? throw new InvalidOperationException("Verification requires enemies.ShaktoolSegments[6].");
         enemies.ShaktoolBehavior.ReverseShaktoolAfterCollision(tail, tailState, tail.Position.Whole);
         for (int index = 0; index < 7; index++)
-            RunForcedShaktoolInstructions(enemies.SlotTable.Slots[index], 8);
+            RunForcedShaktoolInstructions(enemies.Places.InUpdateOrder[index], 8);
 
         Suite(nameof(ShaktoolAnimationsVerification.VerifyShaktoolAnimations), () => ShaktoolAnimationsVerification.VerifyShaktoolAnimations(rom));
         Console.WriteLine("Shaktool: every steady and collision program runs on the real seven-segment group.");
     }
 
     /// <summary>Forces successive instruction steps and reports whether they moved the segment.</summary>
-    private static bool RunForcedShaktoolInstructions(RoomEnemySlot segment,
+    private static bool RunForcedShaktoolInstructions(RoomEnemyPlace segment,
         int steps)
     {
         bool moved = false;
         object?[] arguments =
-            [segment, null, null, Position16<RoomPixels>.Zero, SnesButton.None];
+            [segment, null, null, Position16<RoomPixels>.Zero, default(GameplayAction)];
         for (int step = 0; step < steps; step++)
         {
             MotherBrainRinkaDoorSpawnExpected before = new MotherBrainRinkaDoorSpawnExpected(segment.Position.X.Whole, segment.Position.Y.Whole);
-            segment.InstructionTimer = NativeCountdown.Start(1);
+            segment.AnimationClock.StepOnNextUpdate();
             EnemyInstructionRunner.Process(arguments);
             moved |= segment.Position.X.Whole != before.X || segment.Position.Y.Whole != before.Y;
         }
@@ -140,16 +130,16 @@ internal static class ShaktoolInstructionDefinitionsVerification
     private static RoomEnemySystem CreateCompiledShaktoolGroup(
 )
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        Action<RoomEnemySlot> initialize = enemies.ShaktoolBehavior.InitializeShaktool;
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        Action<RoomEnemyPlace> initialize = fixturePlace => fixturePlace.SetUpAsPlaced();
         for (int index = 0; index < 7; index++)
         {
-            RoomEnemySlot slot = enemies.SlotTable.Slots[index];
-            slot.Bind(EnemyDefinitionId.Shaktool, slot.Definition);
-            slot.Bind(slot.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = 0xaa });
-            slot.SetSpawnParameter2(unchecked((ushort)(index * 2)));
-            slot.Position = slot.Position.WithWhole(new(unchecked((ushort)(0x0100 + index * 16)), 0x0200));
-            initialize(slot);
+            RoomEnemyPlace place = enemies.Places.InUpdateOrder[index];
+            place.Bind(EnemyDefinitionId.Shaktool, place.KeptDefinition);
+            place.Bind(place.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
+            place.SetSpawnParameter2(EnemyDefinitionId.Shaktool, unchecked((ushort)(index * 2)));
+            place.Position = place.Position.WithWhole(new(unchecked((ushort)(0x0100 + index * 16)), 0x0200));
+            initialize(place);
         }
         return enemies;
     }

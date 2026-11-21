@@ -1,25 +1,39 @@
-using P = SuperMetroid.Core.Areas.Ceres.CeresFallingDebrisProgram;
-using SuperMetroid.Core.Programs;
+using P = SuperMetroid.Core.Areas.Ceres.CeresFallingDebrisSegment;
+using F = SuperMetroid.Core.Areas.Ceres.CeresFallingDebrisLook;
+using SuperMetroid.Core.Animation;
 
 namespace SuperMetroid.Core.Areas.Ceres;
 
 /// <summary>
-/// The Ceres falling tiles' typed programs (#641), in place of their bank-$86 lists: one pose, then a sleep while the
-/// pre-instruction moves the tile. Each program's frame is the program itself.
+/// The Ceres falling debris's typed animations (#641, #2424): each piece shows its one picture for good while the
+/// per-update movement moves it.
 /// </summary>
 internal static class CeresFallingDebrisAnimations
 {
-    /// <summary>Both tile programs.</summary>
-    internal static AnimationProgramSet<CeresFallingDebrisProgram, CeresFallingDebrisProgram, NoAnimationCue> Programs { get; } = new(
-        new Dictionary<CeresFallingDebrisProgram, AnimationProgramStep<CeresFallingDebrisProgram, CeresFallingDebrisProgram, NoAnimationCue>[]>
+    /// <summary>Both pieces' animations.</summary>
+    internal static AnimationSegments<P, F, NoAnimationCue> Segments { get; } = new(
+        new Dictionary<P, AnimationBeat<F, NoAnimationCue>[]>
     {
-        [P.Light] = [Show(P.Light, 1), Hold],
-        [P.Dark] = [Show(P.Dark, 1), Hold],
+        [P.Light] =
+        [
+            Hold(F.Light),
+        ],
+        [P.Dark] =
+        [
+            Hold(F.Dark),
+        ],
     });
 
-    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<CeresFallingDebrisProgram, CeresFallingDebrisProgram, NoAnimationCue> Show(CeresFallingDebrisProgram frame, int duration) => AnimationProgramStep<CeresFallingDebrisProgram, CeresFallingDebrisProgram, NoAnimationCue>.Show(frame, duration);
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    internal static IReadOnlyDictionary<P, Animation<P>> StartingAt { get; } = new Dictionary<P, Animation<P>>
+    {
+        [P.Light] = new([Segments.Whole(P.Light)], AnimationEnd.Holds),
+        [P.Dark] = new([Segments.Whole(P.Dark)], AnimationEnd.Holds),
+    };
 
-    /// <summary>Holds the last frame.</summary>
-    private static AnimationProgramStep<CeresFallingDebrisProgram, CeresFallingDebrisProgram, NoAnimationCue> Hold => AnimationProgramStep<CeresFallingDebrisProgram, CeresFallingDebrisProgram, NoAnimationCue>.Hold;
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<P> StartingWith(P segment) => StartingAt[segment];
+
+    /// <summary>Shows <paramref name="look"/> for good.</summary>
+    private static AnimationBeat<F, NoAnimationCue> Hold(F look) => new AnimationBeat<F, NoAnimationCue>.HeldFrame(look);
 }

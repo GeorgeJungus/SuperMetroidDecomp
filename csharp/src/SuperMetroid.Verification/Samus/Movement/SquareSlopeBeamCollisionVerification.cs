@@ -1,3 +1,4 @@
+using SuperMetroid.AssetExtraction;
 using SuperMetroid.Core.Samus.Drawing;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Input;
@@ -41,10 +42,10 @@ internal static class SquareSlopeBeamCollisionVerification
     private static bool BeamExplodesAtSlope(byte slopeBts)
     {
         SuperMetroidRuntime runtime = CreateRetailRuntimeFixture();
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.LandingSite);
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.LandingSite);
         RoomLevelData level = runtime.Room.LoadedLevelData;
         const int SlopeColumn = 40, BeamRow = 30, WallColumn = 44;
         for (int y = 16; y < 36; y++)
@@ -54,10 +55,10 @@ internal static class SquareSlopeBeamCollisionVerification
             RoomCollisionType type = y >= 32 || x == WallColumn ? RoomCollisionType.SolidBlock
                 : x == SlopeColumn && y == BeamRow ? RoomCollisionType.Slope
                 : RoomCollisionType.Air;
-            level.SetForegroundEntry(index, RoomLevelWord.Create(0, 0, type).Raw);
-            level.SetBehavior(index, type == RoomCollisionType.Slope ? slopeBts : (byte)0);
+            level.SetTerrain(index, RoomTerrainBlock.Of(0, BlockMirroring.None, type));
+            level.SetBehavior(index, RoomBlockBehaviorCodec.Decode(type == RoomCollisionType.Slope ? slopeBts : 0));
         }
-        SamusState samus = runtime.Player.IntroducedSamus;
+        SamusState samus = runtime.Player.Samus;
         samus.Control.Unlock();
         samus.Pose = SamusPoseId.FacingRightNormalPose;
         samus.Position = samus.Position.WithWhole(new(512, 490));
@@ -67,12 +68,12 @@ internal static class SquareSlopeBeamCollisionVerification
         for (int frame = 0; frame < 64; frame++)
             runtime.StepFrame(0);
 
-        runtime.StepFrame(SnesButton.X);
+        runtime.StepFrame(ControllerButton.X);
         for (int frame = 0; frame < 120; frame++)
         {
             runtime.StepFrame(0);
-            SamusProjectileSlot shot = runtime.Projectiles.Slots[0];
-            if (shot.PackedType.IsFamily(SamusProjectileFamily.BeamExplosion))
+            SamusProjectile shot = runtime.Projectiles.Shots[0];
+            if (shot.HeldShot().Type.IsFamily(SamusProjectileFamily.BeamExplosion))
             {
                 // The explosion is anchored at the beam's leading edge: the slope column
                 // or, for a beam that passed it, the wall four blocks further on.

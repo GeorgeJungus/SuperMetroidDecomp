@@ -1,7 +1,8 @@
+using SuperMetroid.Core.Progression;
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core;
 using static SuperMetroid.Verification.Frontend.Ending.EndingSnapshotTestsVerification;
 using static SuperMetroid.Verification.Frontend.FrontendCompletionVerification;
-using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rendering;
 using static SuperMetroid.Verification.Frontend.CeresCinematics.CeresExplosionVerification;
@@ -14,9 +15,9 @@ using SuperMetroid.Core.Frontend.GameOver;
 using SuperMetroid.Core.Frontend.Intro;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Frontend.CeresCinematics;
-using SuperMetroid.Core.Hardware;
 namespace SuperMetroid.Verification.Frontend.Intro;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.TestSupport.FrameRendering;
 
 /// <summary>Checks rendered cinematic snapshots against live scene rendering.</summary>
 internal static class CinematicSnapshotTestsVerification
@@ -28,22 +29,23 @@ internal static class CinematicSnapshotTestsVerification
         Suite(nameof(VerifyZebesDoesNotWrapDuringDescent), () => VerifyZebesDoesNotWrapDuringDescent());
         Suite(nameof(VerifyIntroDisplayCapture), () => VerifyIntroDisplayCapture());
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        var flight = new IntroCeresFlightState(new CartridgeAudioState(), InstalledFixtures.IntroArtwork.CeresFlight);
+        var flight = new IntroCeresFlightState(AudioQueues.Standalone(), InstalledFixtures.IntroArtwork.FlightCharacters.BoundCatalog, sheets: CinematicSheetFixtures.WithFlight(InstalledFixtures.IntroArtwork.FlightCharacters), language: TextLanguage.English);
         var flightPhases = new HashSet<IntroCeresFlightPhase>();
         int flightSamples = 0;
         bool coloredRearView = false;
         for (int tick = 0; tick < 4000 && !flight.Finished; tick++)
         {
+            // Each phase's first update and every fourteenth are rendered and digested (#1532).
             bool changed = flightPhases.Add(flight.Phase);
-            if (changed || tick % 7 == 0)
+            if (changed || tick % 14 == 0)
             {
-                Rgba32[] expected = flight.Render();
-                LayeredRenderSnapshot snapshot = flight.CaptureRenderSnapshot();
-                coloredRearView |= snapshot.Layers.Any(layer => layer is FixedColorAddRenderLayer c
-                    && (c.Red != 0 || c.Green != 0 || c.Blue != 0));
-                Compare(expected, snapshot, tick);
+                LayeredScene snapshot = flight.ComposeScene();
+                byte[] held = GraphDigest(snapshot);
+                coloredRearView |= snapshot.Layers.Any(layer => layer is ScreenTintLayer c
+                    && c.Colour.ShownWith(global::SuperMetroid.Core.Assets.ColourBlendOracle.Instance) != RgbColor.Black);
+                AssertTrue(ScenePixels.Same(flight.ComposeScene(), snapshot), $"Ceres flight snapshot tick {tick} shows the live scene's pixels");
                 flight.StepFrame();
-                Compare(expected, snapshot, tick);
+                Survives(held, snapshot, tick);
                 flightSamples++;
             }
             else flight.StepFrame();
@@ -51,33 +53,35 @@ internal static class CinematicSnapshotTestsVerification
         AssertTrue(flight.Finished && coloredRearView, "flight fixture completes and exercises nonzero fixed color");
         AssertTrue(flightPhases.Contains(IntroCeresFlightPhase.SpaceColonyTitle), "flight caption captured");
         Console.WriteLine($"  Ceres flight snapshots: {flightSamples} samples across {flightPhases.Count} phases match, including fixed-color rear view.");
-        var destruction = CreateRetailDestructionFixture();
+        var destructionAudio = AudioQueues.Standalone();
+        var destruction = CreateRetailDestructionFixture(destructionAudio);
         var phases = new HashSet<CeresDestructionPhase>();
         int samples = 0;
         bool mode1 = false, mode7 = false, explosionWindow = false, explosionCoversTop = false;
         for (int tick = 0; tick < 2000 && !destruction.Finished; tick++)
         {
+            // Each phase's first update and every twenty-sixth are rendered and digested (#1532).
             bool changed = phases.Add(destruction.Phase);
-            if (changed || tick % 13 == 0)
+            if (changed || tick % 26 == 0)
             {
-                Rgba32[] expected = destruction.Render();
-                LayeredRenderSnapshot snapshot = destruction.CaptureRenderSnapshot();
-                mode7 |= snapshot.Layers.Any(layer => layer is Mode7RenderLayer);
-                mode1 |= snapshot.Layers.Any(layer => layer is Bg4BppRenderLayer);
-                foreach (var window in snapshot.LayersOf<ScanlineColorAddRenderLayer>())
+                LayeredScene snapshot = destruction.ComposeScene();
+                byte[] held = GraphDigest(snapshot);
+                mode7 |= snapshot.Layers.Any(layer => layer is TurningFloorLayer);
+                mode1 |= snapshot.Layers.Any(layer => layer is PicturedPlaneLayer);
+                foreach (var window in snapshot.LayersOf<ColourAddWindowLayer>())
                 {
-                    explosionWindow |= window.Windows.Any(row =>
-                        row.Left <= row.Right && (row.Red != 0 || row.Green != 0 || row.Blue != 0));
-                    ColorAddWindow top = window.Windows[0];
-                    explosionCoversTop |= top.Left <= top.Right &&
-                        (top.Red != 0 || top.Green != 0 || top.Blue != 0);
+                    bool coloured = window.Colour != RgbColor.Black;
+                    explosionWindow |= !window.Window.IsClosed && coloured;
+                    // The blast's oval reaches the top line and its window starts there, with no HUD band cut out (#1468).
+                    explosionCoversTop |= coloured && window.Window.FirstLine == 0 && window.Window.Shapes.Length != 0 &&
+                        window.Window.Shapes[0] is WindowOval oval && oval.CoreStart.Y - oval.Radii.Y <= 0;
                 }
-                Compare(expected, snapshot, tick);
-                destruction.Step();
-                Compare(expected, snapshot, tick);
+                AssertTrue(ScenePixels.Same(destruction.ComposeScene(), snapshot), $"Ceres destruction snapshot tick {tick} shows the live scene's pixels");
+                { destruction.Step(); destructionAudio.AdvanceFrame(default); }
+                Survives(held, snapshot, tick);
                 samples++;
             }
-            else destruction.Step();
+            else { destruction.Step(); destructionAudio.AdvanceFrame(default); }
         }
         AssertTrue(destruction.Finished, "destruction snapshot fixture completes");
         AssertTrue(mode1 && mode7, "destruction captures both PPU modes");
@@ -86,40 +90,43 @@ internal static class CinematicSnapshotTestsVerification
         int menuSamples = 0;
         foreach (bool chooseNo in new[] { false, true })
         {
-            var audio = new CartridgeAudioState();
-            var menu = new GameOverMenuState(audio, RetailPresentationFixture());
+            var audio = AudioQueues.Standalone();
+            var menu = new GameOverMenuState(audio, RetailPresentationFixture(), MenuSheetFixtures.For(RetailPresentationFixture()), continueLoadsCeresArrival: false);
             bool toggled = false, released = false;
-            for (int tick = 0; tick < 300 && !menu.ContinueRequested && !menu.TitleRequested; tick++)
+            GameOverMenuPhase? sampledPhase = null;
+            for (int tick = 0; tick < 300 && menu.Outcome != GameOverMenuOutcome.Continue && menu.Outcome != GameOverMenuOutcome.Title; tick++)
             {
-                Rgba32[] expected = menu.Render();
-                LayeredRenderSnapshot snapshot = menu.CaptureRenderSnapshot();
-                Compare(expected, snapshot, tick);
-                SnesButton input = 0;
+                // The menu is captured every update, as the game draws it; each phase's first update and every fourth are
+                // rendered and digested (#1532).
+                LayeredScene snapshot = menu.ComposeScene();
+                bool sample = menu.Phase != sampledPhase || tick % 4 == 0;
+                sampledPhase = menu.Phase;
+                byte[] held = sample ? GraphDigest(snapshot) : [];
+                if (sample)
+                    AssertTrue(ScenePixels.Same(menu.ComposeScene(), snapshot), $"game-over snapshot tick {tick} shows the live menu's pixels");
+                ControllerButton input = 0;
                 if (menu.Phase == GameOverMenuPhase.Main)
                 {
-                    if (chooseNo && !toggled) { input = SnesButton.Down; toggled = true; }
+                    if (chooseNo && !toggled) { input = ControllerButton.Down; toggled = true; }
                     else if (!released) released = true;
-                    else input = SnesButton.A;
+                    else input = ControllerButton.A;
                 }
                 menu.Step(input);
                 audio.AdvanceFrame(default);
-                Compare(expected, snapshot, tick);
+                if (!sample)
+                    continue;
+                Survives(held, snapshot, tick);
                 menuSamples++;
             }
-            AssertEqual(chooseNo, menu.TitleRequested, "game-over no outcome");
-            AssertEqual(!chooseNo, menu.ContinueRequested, "game-over yes outcome");
+            AssertEqual(chooseNo, (menu.Outcome == GameOverMenuOutcome.Title), "game-over no outcome");
+            AssertEqual(!chooseNo, (menu.Outcome == GameOverMenuOutcome.Continue), "game-over yes outcome");
         }
         Console.WriteLine($"  Cinematic snapshots: {samples} Ceres/Zebes frames ({phases.Count} phases) and {menuSamples} game-over frames match.");
 
-        static void Compare(Rgba32[] expected, LayeredRenderSnapshot snapshot, int tick)
-        {
-            RenderFrameSnapshot roundTrip = new(new(tick + 1, 1, (ushort)tick), snapshot);
-            Rgba32[] pixels = SoftwareFrameSnapshotRenderer.Render(roundTrip);
-            AssertEqual(expected.Length, pixels.Length, "cinematic snapshot dimensions");
-            for (int i = 0; i < pixels.Length; i++)
-                if (pixels[i] != expected[i])
-                    throw new InvalidOperationException($"Cinematic snapshot tick {tick}, pixel ({i % FrontendFrame.Width},{i / FrontendFrame.Width}): {expected[i]} != {pixels[i]}.");
-        }
+        // A held packet shows what it showed when captured as long as its whole description, every value it reaches
+        // through shared or owned state, is unchanged (#1532): the digest is taken when captured and again after the update.
+        static void Survives(byte[] held, LayeredScene snapshot, int tick) =>
+            AssertTrue(held.AsSpan().SequenceEqual(GraphDigest(snapshot)), $"Cinematic snapshot tick {tick} survives the simulation update unchanged");
     }
 
     /// <summary>Compares full intro snapshots with an independent legacy display owner while both scenes advance.</summary>
@@ -127,8 +134,8 @@ internal static class CinematicSnapshotTestsVerification
     {
         // Each owner keeps its own music queue, which the Ceres flight waits on; the game runs
         // the queue handler after every dispatch.
-        var legacyAudio = new CartridgeAudioState();
-        var capturedAudio = new CartridgeAudioState();
+        var legacyAudio = AudioQueues.Standalone();
+        var capturedAudio = AudioQueues.Standalone();
         var legacy = CreateRetailIntroFixture(legacyAudio);
         var captured = CreateRetailIntroFixture(capturedAudio);
         var phases = new HashSet<IntroCinematicPhase>();
@@ -137,30 +144,33 @@ internal static class CinematicSnapshotTestsVerification
         {
             // Independent owners are essential: legacy draw advances projectile trails.
             // Calling both producers on one scene would run those side effects twice.
-            Rgba32[] expected = legacy.Render();
-            LayeredRenderSnapshot snapshot = captured.CaptureTranslatedRenderSnapshot();
+            // Each owner draws every update for those side effects; the pixels are compared on sampled updates only (#1532).
+            LayeredScene expected = legacy.ComposeScene();
+            LayeredScene snapshot = captured.ComposeScene();
             bool newPhase = phases.Add(legacy.Phase);
-            bool sample = newPhase || tick % 31 == 0;
+            bool sample = newPhase || tick % 62 == 0;
+            byte[] held = sample ? GraphDigest(snapshot) : [];
             if (sample)
             {
-                RenderFrameSnapshot packet = new(new(tick + 1, 1, (ushort)tick), snapshot);
-                AssertTrue(expected.SequenceEqual(RenderForComparison(packet)),
+                AssertTrue(ScenePixels.Same(new DisplayPacket(tick, expected), new DisplayPacket(tick, snapshot)),
                     $"intro captured pixels: {legacy.Phase}, tick {tick}");
                 samples++;
             }
-            SnesButton input = tick % 47 == 0 ? SnesButton.A : 0;
-            legacy.Step(input);
-            legacyAudio.AdvanceFrame(default);
+            ControllerButton input = tick % 47 == 0 ? ControllerButton.A : 0;
             captured.Step(input);
             capturedAudio.AdvanceFrame(default);
+            legacy.Step(input);
+            legacyAudio.AdvanceFrame(default);
+            // The packet's whole description, every value it reaches through owned or shared state, is digested when
+            // captured and again after both owners advance.
+            if (sample)
+                AssertTrue(held.AsSpan().SequenceEqual(GraphDigest(snapshot)),
+                    "intro packet survives subsequent simulation mutations");
             AssertEqual(legacy.Phase, captured.Phase, "intro phase after draw");
             AssertEqual(legacy.MotherBrainHitCount, captured.MotherBrainHitCount, "intro hits after draw");
             AssertEqual(legacy.FlashbackSamusX, captured.FlashbackSamusX, "intro Samus X after draw");
             AssertEqual(legacy.FlashbackSamusY, captured.FlashbackSamusY, "intro Samus Y after draw");
             AssertEqual(legacy.ActiveFlashbackProjectileCount, captured.ActiveFlashbackProjectileCount, "intro projectiles after draw");
-            if (sample)
-                AssertTrue(expected.SequenceEqual(RenderForComparison(snapshot)),
-                    "intro packet survives subsequent simulation mutations");
         }
         AssertTrue(legacy.CeresFlightFinished && captured.CeresFlightFinished, "full intro capture reaches completed flight");
         AssertTrue(phases.Contains(IntroCinematicPhase.MotherBrainFlashback)

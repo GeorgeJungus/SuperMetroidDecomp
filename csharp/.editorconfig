@@ -1,4 +1,4 @@
-﻿[*.cs]
+[*.cs]
 
 # IDE0058: Expression value is never used
 dotnet_diagnostic.IDE0058.severity = silent
@@ -12,31 +12,21 @@ dotnet_diagnostic.IDE2001.severity = silent
 # IDE2003: Blank line required between block and subsequent statement
 dotnet_diagnostic.IDE2003.severity = silent
 
+# IDE0059: the cleanup's fixer always keeps a dead store's value as a discard (_ = value) instead of choosing (#1664).
+csharp_style_unused_value_assignment_preference = discard_variable
+
 # Project quality gates
 #
 # These diagnostics describe code shapes the project intentionally treats as
 # build-breaking defects. Keeping the policy in this named data file makes the
 # rule apply uniformly to every C# project without duplicating MSBuild lists.
-# IDE0211 reports top-level statements only when they are not the preferred style.
-csharp_style_prefer_top_level_statements = false
-dotnet_diagnostic.IDE0211.severity = error
 dotnet_diagnostic.CA1512.severity = error
 dotnet_diagnostic.CA1822.severity = error
 dotnet_diagnostic.CA1859.severity = error
 dotnet_diagnostic.CA1826.severity = error
-dotnet_diagnostic.IDE0032.severity = error
 dotnet_diagnostic.IDE0060.severity = error
-dotnet_diagnostic.IDE0059.severity = error
-dotnet_diagnostic.IDE0051.severity = error
-dotnet_diagnostic.IDE0052.severity = error
 dotnet_diagnostic.IDE0010.severity = error
 dotnet_diagnostic.IDE0072.severity = error
-dotnet_diagnostic.IDE0004.severity = error
-dotnet_diagnostic.IDE0044.severity = error
-dotnet_diagnostic.IDE0005.severity = error
-dotnet_diagnostic.IDE0079.severity = error
-dotnet_diagnostic.IDE0076.severity = error
-dotnet_diagnostic.IDE0077.severity = error
 dotnet_diagnostic.CA1508.severity = error
 dotnet_diagnostic.CA1806.severity = error
 dotnet_diagnostic.CA2245.severity = error
@@ -45,11 +35,37 @@ dotnet_diagnostic.CA1069.severity = error
 dotnet_diagnostic.CA2217.severity = error
 dotnet_diagnostic.CA2248.severity = error
 dotnet_diagnostic.CA1812.severity = error
-dotnet_diagnostic.CA1823.severity = error
 dotnet_diagnostic.CA2211.severity = error
 dotnet_diagnostic.CA2201.severity = error
 dotnet_diagnostic.IDE0078.severity = error
 dotnet_diagnostic.SYSLIB1054.severity = error
+# Owner decision (2026-11-11): an existing code fix resolves these without a choice (Roslyn's code-style fixers, or the
+# repository's own in SuperMetroid.EnsureAnalyzer.CodeFixes); the asynchronous cleanup enforces them, each only where
+# the rest of this file applies it (an SME rule only in Core and AssetExtraction). At none the build skips their
+# analyzers, so they cost no build time; tools/cleanup/run.ps1 reads this group from here. A compiler warning (CS) here
+# is also absent from WarningsAsErrors in Directory.Build.props: the compiler still computes it while binding, so none
+# saves its reporting, and the cleanup fixes it with a repository-built fixer.
+dotnet_diagnostic.CA1823.severity = none
+dotnet_diagnostic.CS0162.severity = none
+dotnet_diagnostic.CS0168.severity = none
+dotnet_diagnostic.CS0169.severity = none
+dotnet_diagnostic.CS0219.severity = none
+dotnet_diagnostic.CS0414.severity = none
+dotnet_diagnostic.IDE0004.severity = none
+dotnet_diagnostic.IDE0005.severity = none
+dotnet_diagnostic.IDE0032.severity = none
+dotnet_diagnostic.IDE0044.severity = none
+dotnet_diagnostic.IDE0051.severity = none
+dotnet_diagnostic.IDE0052.severity = none
+dotnet_diagnostic.IDE0059.severity = none
+dotnet_diagnostic.IDE0076.severity = none
+dotnet_diagnostic.IDE0077.severity = none
+dotnet_diagnostic.IDE0079.severity = none
+dotnet_diagnostic.IDE0330.severity = none
+dotnet_diagnostic.SME6360.severity = none
+dotnet_diagnostic.SME6391.severity = none
+dotnet_diagnostic.SME6400.severity = none
+dotnet_diagnostic.SME6401.severity = none
 # #627: a primitive switched over named constants is a closed domain; model it as a type.
 dotnet_diagnostic.SME6270.severity = error
 # #627: closed-domain switches handle every member and fail loudly on undefined values.
@@ -70,33 +86,17 @@ dotnet_diagnostic.SME6277.severity = error
 dotnet_diagnostic.SME6278.severity = error
 # #627: a masked local compared against several values is a hand-decoded selector.
 dotnet_diagnostic.SME6279.severity = error
-# #1306: controller state is SnesButton; only [ControllerWordBoundary] declarations convert raw words.
+# #1306: controller state is ControllerButton; only [ControllerWordBoundary] declarations convert raw words.
 dotnet_diagnostic.SME6284.severity = error
 # #628: spatial values are typed, never parallel components, parameters or collections.
 dotnet_diagnostic.SME6280.severity = error
 dotnet_diagnostic.SME6281.severity = error
 dotnet_diagnostic.SME6282.severity = error
 dotnet_diagnostic.SME6283.severity = error
-# #629: the CPU A-bus layout is confined to declared boundaries.
-dotnet_diagnostic.SME6290.severity = error
-# #1320: Core takes, stores or exposes a CPU-bus interface only inside a [CpuBusBoundary].
-dotnet_diagnostic.SME6292.severity = error
-dotnet_diagnostic.SME6291.severity = error
-# #630: the PPU layout is confined to declared rendering boundaries.
-dotnet_diagnostic.SME6300.severity = error
-dotnet_diagnostic.SME6301.severity = error
-# #631: S-DSP register layout is confined to the DSP and its typed controls.
-dotnet_diagnostic.SME6310.severity = error
-dotnet_diagnostic.SME6311.severity = error
-# #632: SPC700 APU RAM and port layout is confined to the typed driver-memory views.
-dotnet_diagnostic.SME6320.severity = error
-dotnet_diagnostic.SME6321.severity = error
 # #633: parameter lists stay within the ceiling and pass capabilities as narrow typed contracts.
 dotnet_diagnostic.SME6330.severity = error
 dotnet_diagnostic.SME6331.severity = error
 dotnet_diagnostic.SME6332.severity = error
-
-dotnet_diagnostic.IDE0330.severity = error
 
 # #620/#677: reusable argument guards use Ensure; Ensure calls let it capture the value expression.
 dotnet_diagnostic.SME6201.severity = error
@@ -113,6 +113,7 @@ dotnet_diagnostic.SME6345.severity = error
 # #1323: [Flags] stay typed and gameplay state is not stored at the CPU register width.
 dotnet_diagnostic.SME6346.severity = error
 dotnet_diagnostic.SME6347.severity = error
+dotnet_diagnostic.SME6453.severity = error
 # #1324: countdowns use NativeCountdown, not hand-written DEC wraparound and sign-bit tests.
 dotnet_diagnostic.SME6348.severity = error
 dotnet_diagnostic.SME6349.severity = error
@@ -157,15 +158,6 @@ dotnet_diagnostic.SME6281.severity = none
 dotnet_diagnostic.SME6282.severity = none
 dotnet_diagnostic.SME6283.severity = none
 dotnet_diagnostic.SME6284.severity = none
-dotnet_diagnostic.SME6290.severity = none
-dotnet_diagnostic.SME6291.severity = none
-dotnet_diagnostic.SME6292.severity = none
-dotnet_diagnostic.SME6300.severity = none
-dotnet_diagnostic.SME6301.severity = none
-dotnet_diagnostic.SME6310.severity = none
-dotnet_diagnostic.SME6311.severity = none
-dotnet_diagnostic.SME6320.severity = none
-dotnet_diagnostic.SME6321.severity = none
 dotnet_diagnostic.SME6330.severity = none
 dotnet_diagnostic.SME6331.severity = none
 dotnet_diagnostic.SME6332.severity = none
@@ -175,6 +167,7 @@ dotnet_diagnostic.SME6342.severity = none
 dotnet_diagnostic.SME6345.severity = none
 dotnet_diagnostic.SME6346.severity = none
 dotnet_diagnostic.SME6347.severity = none
+dotnet_diagnostic.SME6453.severity = none
 dotnet_diagnostic.SME6348.severity = none
 dotnet_diagnostic.SME6349.severity = none
 dotnet_diagnostic.SME6350.severity = none
@@ -205,6 +198,46 @@ dotnet_diagnostic.SME6351.severity = none
 dotnet_diagnostic.SME6352.severity = none
 dotnet_diagnostic.SME6353.severity = none
 dotnet_diagnostic.SME6354.severity = none
+dotnet_diagnostic.SME6303.severity = none
+dotnet_diagnostic.SME6413.severity = none
+dotnet_diagnostic.SME6414.severity = none
+dotnet_diagnostic.SME6415.severity = none
+dotnet_diagnostic.SME6416.severity = none
+dotnet_diagnostic.SME6417.severity = none
+dotnet_diagnostic.SME6418.severity = none
+dotnet_diagnostic.SME6419.severity = none
+dotnet_diagnostic.SME6420.severity = none
+dotnet_diagnostic.SME6421.severity = none
+dotnet_diagnostic.SME6422.severity = none
+dotnet_diagnostic.SME6423.severity = none
+dotnet_diagnostic.SME6424.severity = none
+dotnet_diagnostic.SME6425.severity = none
+dotnet_diagnostic.SME6426.severity = none
+dotnet_diagnostic.SME6427.severity = none
+dotnet_diagnostic.SME6428.severity = none
+dotnet_diagnostic.SME6429.severity = none
+dotnet_diagnostic.SME6431.severity = none
+dotnet_diagnostic.SME6432.severity = none
+dotnet_diagnostic.SME6433.severity = none
+dotnet_diagnostic.SME6434.severity = none
+dotnet_diagnostic.SME6435.severity = none
+dotnet_diagnostic.SME6436.severity = none
+dotnet_diagnostic.SME6437.severity = none
+dotnet_diagnostic.SME6438.severity = none
+dotnet_diagnostic.SME6454.severity = none
+dotnet_diagnostic.SME6439.severity = none
+dotnet_diagnostic.SME6440.severity = none
+dotnet_diagnostic.SME6441.severity = none
+dotnet_diagnostic.SME6442.severity = none
+dotnet_diagnostic.SME6443.severity = none
+dotnet_diagnostic.SME6444.severity = none
+dotnet_diagnostic.SME6445.severity = none
+dotnet_diagnostic.SME6446.severity = none
+dotnet_diagnostic.SME6447.severity = none
+dotnet_diagnostic.SME6448.severity = none
+dotnet_diagnostic.SME6449.severity = none
+dotnet_diagnostic.SME6450.severity = none
+dotnet_diagnostic.SME6451.severity = none
 
 [{test-support,test-fixtures,tools}/**.cs]
 dotnet_diagnostic.SME6201.severity = none
@@ -224,15 +257,6 @@ dotnet_diagnostic.SME6281.severity = none
 dotnet_diagnostic.SME6282.severity = none
 dotnet_diagnostic.SME6283.severity = none
 dotnet_diagnostic.SME6284.severity = none
-dotnet_diagnostic.SME6290.severity = none
-dotnet_diagnostic.SME6291.severity = none
-dotnet_diagnostic.SME6292.severity = none
-dotnet_diagnostic.SME6300.severity = none
-dotnet_diagnostic.SME6301.severity = none
-dotnet_diagnostic.SME6310.severity = none
-dotnet_diagnostic.SME6311.severity = none
-dotnet_diagnostic.SME6320.severity = none
-dotnet_diagnostic.SME6321.severity = none
 dotnet_diagnostic.SME6330.severity = none
 dotnet_diagnostic.SME6331.severity = none
 dotnet_diagnostic.SME6332.severity = none
@@ -242,6 +266,7 @@ dotnet_diagnostic.SME6342.severity = none
 dotnet_diagnostic.SME6345.severity = none
 dotnet_diagnostic.SME6346.severity = none
 dotnet_diagnostic.SME6347.severity = none
+dotnet_diagnostic.SME6453.severity = none
 dotnet_diagnostic.SME6348.severity = none
 dotnet_diagnostic.SME6349.severity = none
 dotnet_diagnostic.SME6350.severity = none
@@ -272,3 +297,43 @@ dotnet_diagnostic.SME6351.severity = none
 dotnet_diagnostic.SME6352.severity = none
 dotnet_diagnostic.SME6353.severity = none
 dotnet_diagnostic.SME6354.severity = none
+dotnet_diagnostic.SME6303.severity = none
+dotnet_diagnostic.SME6413.severity = none
+dotnet_diagnostic.SME6414.severity = none
+dotnet_diagnostic.SME6415.severity = none
+dotnet_diagnostic.SME6416.severity = none
+dotnet_diagnostic.SME6417.severity = none
+dotnet_diagnostic.SME6418.severity = none
+dotnet_diagnostic.SME6419.severity = none
+dotnet_diagnostic.SME6420.severity = none
+dotnet_diagnostic.SME6421.severity = none
+dotnet_diagnostic.SME6422.severity = none
+dotnet_diagnostic.SME6423.severity = none
+dotnet_diagnostic.SME6424.severity = none
+dotnet_diagnostic.SME6425.severity = none
+dotnet_diagnostic.SME6426.severity = none
+dotnet_diagnostic.SME6427.severity = none
+dotnet_diagnostic.SME6428.severity = none
+dotnet_diagnostic.SME6429.severity = none
+dotnet_diagnostic.SME6431.severity = none
+dotnet_diagnostic.SME6432.severity = none
+dotnet_diagnostic.SME6433.severity = none
+dotnet_diagnostic.SME6434.severity = none
+dotnet_diagnostic.SME6435.severity = none
+dotnet_diagnostic.SME6436.severity = none
+dotnet_diagnostic.SME6437.severity = none
+dotnet_diagnostic.SME6438.severity = none
+dotnet_diagnostic.SME6454.severity = none
+dotnet_diagnostic.SME6439.severity = none
+dotnet_diagnostic.SME6440.severity = none
+dotnet_diagnostic.SME6441.severity = none
+dotnet_diagnostic.SME6442.severity = none
+dotnet_diagnostic.SME6443.severity = none
+dotnet_diagnostic.SME6444.severity = none
+dotnet_diagnostic.SME6445.severity = none
+dotnet_diagnostic.SME6446.severity = none
+dotnet_diagnostic.SME6447.severity = none
+dotnet_diagnostic.SME6448.severity = none
+dotnet_diagnostic.SME6449.severity = none
+dotnet_diagnostic.SME6450.severity = none
+dotnet_diagnostic.SME6451.severity = none

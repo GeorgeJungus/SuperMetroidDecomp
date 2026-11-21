@@ -1,4 +1,3 @@
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Runtime;
@@ -24,40 +23,42 @@ internal static class KraidArmSamusContactVerification
     internal static void VerifyKraidArmSamusContact()
     {
         SuperMetroidRuntime runtime = CreateRetailRuntimeFixture();
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.System.SetEvent(EventNumber.ZebesAwake);
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.Kraid);
-        RoomEnemySlot arm = runtime.Enemies.SlotTable.Slots[1];
-        AssertEqual(EnemyDefinitionId.KraidArm, arm.EnemyDefinitionPointer, "slot one is Kraid's arm");
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.System.SetEvent(StoryEvent.ZebesAwake);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.Kraid);
+        RoomEnemyPlace arm = runtime.Enemies.Places.InUpdateOrder[1];
+        AssertEqual(EnemyDefinitionId.KraidArm, arm.Occupant?.DefinitionId, "slot one is Kraid's arm");
 
         // Native update 35724: the arm and Samus as they stand when EnemyMain tests contact.
         arm.Position = arm.Position.WithWhole(new(0x00b0, 0x01df));
         arm.SpritemapPointer = 0x90fd;
-        arm.Properties = EnemyPropertyWord.FromNativeWord(0x2800);
-        SamusState samus = runtime.Player.IntroducedSamus;
+        arm.Contact = EnemyContact.None;
+        arm.Processing = EnemyProcessing.OffScreen | EnemyProcessing.Animates;
+        arm.Presence = EnemyPresence.None;
+        SamusState samus = runtime.Player.Samus;
         samus.Position = samus.Position.WithWhole(new(0x007f, 0x019a));
         samus.Kinematics.Radius = new(5, 19);
-        samus.InvincibilityTimer = NativeCountdown.Start(0);
+        samus.InvincibilityTimer = WrappingCountdown.Start(0);
         samus.Kinematics.ExtraDisplacement = samus.Kinematics.ExtraDisplacement.WithWhole(new(0, 0));
         // The header radius box (top $1AF) misses Samus's feet at $1AD; the arm frame does not.
         AssertTrue(!RadiusBoxesOverlapForArm(arm, samus), "the header radius alone does not reach Samus");
 
         // $A0:8EB6 builds this frame's interactive list from the native camera (0,$100).
         runtime.Enemies.ProcessingWindow.DetermineWhichEnemiesToProcess(new Position16<RoomPixels>(0, 0x100));
-        runtime.Enemies.Collision.ResolveOrdinarySamusContact(samus, 0, runtime.Room.LevelData, onlyNativeEnemyIndex: 0x40);
+        runtime.Enemies.Collision.ResolveOrdinarySamusContact(samus, RoomEnemyFrameFixtures.StandalonePseudoScrew(), 0, runtime.Room.LoadedLevelData, runtime.Enemies.Places.InUpdateOrder[1].HeldOccupant(), Position16<RoomPixels>.Zero);
 
         AssertEqual(4, samus.Kinematics.ExtraDisplacement.X.WholePixels, "$A7:94A4 pushes Samus four pixels right");
-        AssertEqual((short)-8, samus.Kinematics.ExtraDisplacement.Y.WholePixels, "$A7:94AA pushes Samus eight pixels up");
-        AssertEqual(KraidAiFunction.LintFire, (runtime.Enemies.KraidBehavior.Access.Kraid ?? throw new InvalidOperationException("The Kraid room has no Kraid state.")).Parts[4].Function,
+        AssertEqual(-8, samus.Kinematics.ExtraDisplacement.Y.WholePixels, "$A7:94AA pushes Samus eight pixels up");
+        AssertEqual(KraidLintPhase.Fire, (runtime.Enemies.Kraid ?? throw new InvalidOperationException("Kraid's room loads Kraid.")).BottomLintState.Phase,
             "the arm touch makes the bottom lint fire");
         AssertTrue(!samus.InvincibilityTimer.IsZero, "the arm's contact damage starts invincibility");
         Console.WriteLine("  Kraid arm Samus contact: the extended arm frame pushes Samus back and fires the bottom lint.");
     }
 
     /// <summary>Computes the smaller header-radius overlap used as a negative control for frame-$90FD contact.</summary>
-    private static bool RadiusBoxesOverlapForArm(RoomEnemySlot arm, SamusState samus) =>
+    private static bool RadiusBoxesOverlapForArm(RoomEnemyPlace arm, SamusState samus) =>
         Math.Abs(arm.Position.X.Whole - samus.Position.X.Whole) < arm.Radius.X + samus.Kinematics.Radius.X &&
         Math.Abs(arm.Position.Y.Whole - samus.Position.Y.Whole) < arm.Radius.Y + samus.Kinematics.Radius.Y;
 

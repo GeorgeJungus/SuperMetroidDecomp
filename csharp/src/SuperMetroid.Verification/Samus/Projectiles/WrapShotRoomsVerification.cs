@@ -1,11 +1,13 @@
+using SuperMetroid.AssetExtraction.Samus;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Rooms.Doors;
 using SuperMetroid.Core.Runtime;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Rooms.RoomObjects;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
@@ -23,25 +25,25 @@ internal static class WrapShotRoomsVerification
     internal static void VerifyRetailWrapShotDoors()
     {
         foreach (var setup in new[] {
-            new VerifyRetailWrapShotDoorsCase(Room:RoomHeaderDefinitions.LandingSite, X:2260, Y:546, Target:0x1561, Beams:9, Hit:9),
-            new VerifyRetailWrapShotDoorsCase(Room:RoomHeaderDefinitions.Crocomire, X:2004, Y:34, Target:0x0301, Beams:9, Hit:9),
-            new VerifyRetailWrapShotDoorsCase(Room:RoomHeaderDefinitions.GreenBrinstarMainShaft, X:38, Y:1606, Target:0x2981, Beams:5, Hit:5),
+            new VerifyRetailWrapShotDoorsCase(Room:RoomDefinitions.LandingSite, X:2260, Y:546, Target:0x1561, Beams:9, Hit:9),
+            new VerifyRetailWrapShotDoorsCase(Room:RoomDefinitions.Crocomire, X:2004, Y:34, Target:0x0301, Beams:9, Hit:9),
+            new VerifyRetailWrapShotDoorsCase(Room:RoomDefinitions.GreenBrinstarMainShaft, X:38, Y:1606, Target:0x2981, Beams:5, Hit:5),
         })
         foreach (int beams in new[] { setup.Beams, 1, 0 })
         {
             var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
             var runtime = CreateRetailRuntimeFixture();
-            runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+            runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
             runtime.RoomLoader.InitializeStartingCeresRoom();
-            runtime.RoomLoader.InitializeCeresStartSamus();
+            runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
             runtime.LoadCartridgeRoomForDebug(setup.Room);
             var level = runtime.Room.LoadedLevelData;
-            bool left = setup.Room == RoomHeaderDefinitions.GreenBrinstarMainShaft;
-            var samus = runtime.Player.IntroducedSamus;
+            bool left = setup.Room == RoomDefinitions.GreenBrinstarMainShaft;
+            var samus = runtime.Player.Samus;
             samus.Position = samus.Position.WithWhole(new((ushort)setup.X, (ushort)setup.Y));
             samus.Kinematics.Position = samus.Kinematics.Position.WithFractionX(0).WithFractionY(0);
             samus.PoseId = left ? SamusPoseId.StandingAimDiagonalDownLeftPose : SamusPoseId.StandingAimDiagonalDownRightPose;
-            samus.EquippedBeams = (SamusBeamFlags)((ushort)beams);
+            samus.EquippedBeams = SamusEquipmentWordCodec.FromBeamWord(checked((ushort)beams));
             AssertEqual(RoomCollisionType.ShootableBlock, level.GetCollisionBlockByIndex(setup.Target).CollisionType, "Retail remote cap begins closed");
             int firstHit = -1, firstClear = -1;
             bool openingSound = false;
@@ -49,13 +51,13 @@ internal static class WrapShotRoomsVerification
             ushort cameraY = (ushort)Math.Max(0, setup.Y - 128);
             for (int frame = 0; frame < 40; frame++)
             {
-                SnesButton input = frame == 0 ? SnesButton.X : 0;
-                runtime.BombProjectiles.StepFrame(new SamusTerrain { Level = level }, samus, input, input);
-                runtime.Projectiles.StepFrame(new SamusTerrain { Level = level, Plms = runtime.Plms }, samus, new ProjectileButtonInput { ControllerInput = input, ControllerNewInput = input }, new(cameraX, cameraY), runtime.BombProjectiles);
-                if (firstHit < 0 && runtime.Plms.PopulationSlots.Any(slot => slot.BlockIndex == setup.Target && slot.HeaderPointer == PlmHeaderId.BlueDoorFacingRight))
+                GameplayAction input = frame == 0 ? GameplayAction.Shoot : 0;
+                runtime.BombProjectiles.StepFrame(new SamusTerrain { Level = level, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, samus, input, input);
+                runtime.Projectiles.StepFrame(new SamusTerrain { Level = level, RoomObjects = runtime.RoomObjects }, samus, new ProjectileButtonInput { ControllerInput = input, ControllerNewInput = input, ControllerPreviousNewInput = GameplayAction.None }, new(cameraX, cameraY), runtime.BombProjectiles, new SharedGameState(new SharedRandom()));
+                if (firstHit < 0 && runtime.RoomObjects.PopulationPlaces.Any(place => place.Block == level.BlockAt(setup.Target) && place.Behaviour is BlueDoorCapObject { Orientation: ColoredDoorOrientation.Right, Phase: BlueDoorCapPhase.Opening }))
                     firstHit = frame;
-                runtime.Plms.Step(level);
-                openingSound |= runtime.Plms.Sounds.SoundRequests.Any(request => request == new SoundRequest(SoundEffectId.FromCartridge(SoundEffectLibrary.Library3, 7), 6));
+                runtime.RoomObjects.Step(level);
+                openingSound |= runtime.RoomObjects.Sounds.SoundRequests.Any(request => request == new SoundRequest(RoomSound.DoorOpened, SoundRequestPriority.Normal));
                 if (firstClear < 0 && Enumerable.Range(0, 4).All(row => level.GetCollisionBlockByIndex(setup.Target + row * level.Size.X).CollisionType == RoomCollisionType.Air))
                     firstClear = frame;
             }

@@ -1,5 +1,5 @@
-﻿using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Enemies.Evir.Artwork;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Evir;
 
@@ -7,8 +7,8 @@ namespace SuperMetroid.Core.Enemies.Evir;
 internal static class EvirAnimationsConstants
 {
     /// <summary>The spritemaps <paramref name="programs"/> show, in authored order with repeats.</summary>
-    internal static IEnumerable<ushort> Spritemaps(params EvirProgram[] programs) =>
-        programs.SelectMany(program => EvirAnimations.Programs.Steps(program))
-            .OfType<AnimationProgramStep<EvirProgram, EvirFrame, EvirCue>.ShowStep>()
-            .Select(step => EvirFrameToolingDefinitions.Spritemap(step.Frame));
+    internal static IEnumerable<ushort> Spritemaps(params EvirSegment[] programs) =>
+        programs.SelectMany(program => EvirAnimations.Segments.Beats(program))
+            .Select(beat => beat.ShownFrame).OfType<EnemyFrameId>()
+            .Select(frame => EvirFrameToolingDefinitions.Spritemap(frame));
 }

@@ -1,26 +1,48 @@
+using SuperMetroid.Core.Animation;
+
 namespace SuperMetroid.Core.Frontend.Title;
 
-/// <summary>Selects the typed steps of the title card a title phase shows.</summary>
+/// <summary>
+/// The title cards (#1979, #2359): each card's definition and its typing, played by the shared animation player as the
+/// ending's typed texts are: its blank opening when it has one, each letter typed for <see cref="TitleCardDefinitions.LetterFrames"/>, the last held for the
+/// card's hold, then its ending cue and its removal.
+/// </summary>
 internal static class TitleCards
 {
-    /// <summary>The steps of the card <paramref name="phase"/> shows.</summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="phase"/> shows no title card.</exception>
-    internal static IReadOnlyList<TitleCardStep> Steps(TitleSequencePhase phase) => phase switch
+    /// <summary>The four cards, in the order the title shows them.</summary>
+    internal static IReadOnlyList<TitleCardDefinition> All { get; } =
+    [
+        TitleCardDefinitions.Year, TitleCardDefinitions.Nintendo, TitleCardDefinitions.Presents, TitleCardDefinitions.MetroidThree,
+    ];
+
+    /// <summary>Each card's typing, a segment named for the card.</summary>
+    internal static AnimationSegments<TitleCard, TitleCardTyping, TitleCardCue> Segments { get; } = new(
+        All.ToDictionary(card => card.Card, Typed), All.Select(card => card.Card));
+
+    /// <summary>The animation of <paramref name="card"/>: its typing once, after which it is over.</summary>
+    internal static Animation<TitleCard> Typing(TitleCardDefinition card) =>
+        new([Segments.Whole(Ensure.NotNull(card).Card)], AnimationEnd.Stops);
+
+    /// <summary>What <paramref name="card"/> shows as it types, in typing order: its text typed as far as each letter.</summary>
+    internal static IReadOnlyList<TitleCardTyping> Typings(TitleCardDefinition card) =>
+        [.. Enumerable.Range(1, Ensure.NotNull(card).Text.Length).Select(letters => new TitleCardTyping(card.Card, letters))];
+
+    /// <summary>
+    /// The beats of <paramref name="card"/>: its blank opening when it has one, each letter typed for <see cref="TitleCardDefinitions.LetterFrames"/>, the
+    /// last held for the card's hold, then its ending cue and its removal.
+    /// </summary>
+    private static AnimationBeat<TitleCardTyping, TitleCardCue>[] Typed(TitleCardDefinition card)
     {
-        TitleSequencePhase.YearText => TitleCardDefinitions.Year,
-        TitleSequencePhase.NintendoText => TitleCardDefinitions.Nintendo,
-        TitleSequencePhase.PresentsText => TitleCardDefinitions.Presents,
-        TitleSequencePhase.MetroidThreeText => TitleCardDefinitions.MetroidThree,
-        TitleSequencePhase.SceneZeroPan or
-            TitleSequencePhase.SceneOnePan or
-            TitleSequencePhase.SceneTwoPan or
-            TitleSequencePhase.SceneThreeZoom or
-            TitleSequencePhase.TitleLogoFade or
-            TitleSequencePhase.CopyrightFade or
-            TitleSequencePhase.SkipFadeOut or
-            TitleSequencePhase.TitleScreenFadeIn or
-            TitleSequencePhase.TitleScreen or
-            TitleSequencePhase.TitleScreenFadeOut => throw new ArgumentOutOfRangeException(nameof(phase), phase, "Phase shows no title card."),
-        _ => throw new ArgumentOutOfRangeException(nameof(phase), phase, "Phase shows no title card."),
-    };
+        var beats = new List<AnimationBeat<TitleCardTyping, TitleCardCue>>();
+        if (card.OpeningFrames > 0)
+            beats.Add(new AnimationBeat<TitleCardTyping, TitleCardCue>.Pause(card.OpeningFrames));
+        foreach (TitleCardTyping typing in Typings(card))
+        {
+            int duration = typing.Letters < card.Text.Length ? TitleCardDefinitions.LetterFrames : card.HoldFrames;
+            beats.Add(new AnimationBeat<TitleCardTyping, TitleCardCue>.Frame(typing, duration));
+        }
+        beats.Add(new AnimationBeat<TitleCardTyping, TitleCardCue>.Event(card.Ending));
+        beats.Add(new AnimationBeat<TitleCardTyping, TitleCardCue>.Event(TitleCardCue.RemoveCard));
+        return [.. beats];
+    }
 }

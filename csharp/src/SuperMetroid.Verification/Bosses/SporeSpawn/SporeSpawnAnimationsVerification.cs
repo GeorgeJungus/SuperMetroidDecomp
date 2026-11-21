@@ -1,7 +1,9 @@
+using SuperMetroid.Core.Enemies.Artwork;
+using SuperMetroid.TestSupport.MovieReplay;
+using SuperMetroid.AssetExtraction.Audio;
 using SuperMetroid.AssetExtraction.Enemies;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core;
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Bosses.SporeSpawn.SporeSpawnNativeListAddresses;
 using static SuperMetroid.Verification.Harness.RepositoryInputsVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
@@ -11,245 +13,216 @@ using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Bosses.SporeSpawn;
-using SuperMetroid.Verification.Enemies;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
+using SuperMetroid.TestSupport.MovieReplay.Verification;
 
 /// <summary>
-/// #1288: Spore Spawn's typed body and projectile programs against the retail cartridge. Each body program must
-/// match its native list step by step (the walk also yields each step's native instruction address, so replays and
-/// traces can compare typed cursors with native pointers), and each projectile program must match its bank-$86 list
-/// update by update.
+/// #1288, #1600: Spore Spawn's typed body and projectile animations against the retail cartridge. Each body segment
+/// must match its native list beat by beat and each body animation the lists' control flow (the walk also yields each
+/// beat's native instruction address, so replays and traces can compare typed playbacks with native pointers), and each
+/// projectile animation must match its bank-$86 list update by update.
 /// </summary>
 internal static class SporeSpawnAnimationsVerification
 {
     /// <summary>Every body program matches its native list, and every projectile program its bank-$86 list.</summary>
-    internal static void VerifySporeSpawnAnimations(SuperMetroidAddressSpace rom)
+    internal static void VerifySporeSpawnAnimations(CartridgeImportAddressSpace rom)
     {
-        IImportCartridgeSource cartridge = CartridgeImportSource.Require(rom);
-        AssertEqual(Enum.GetValues<SporeSpawnBodyProgram>().Length, BodyEntries.Length, "every typed Spore Spawn body program has a native entry");
+        IImportCartridgeSource cartridge = rom;
+        AssertEqual(Enum.GetValues<SporeSpawnBodySegment>().Length, BodyEntries.Length, "every typed Spore Spawn body program has a native entry");
         for (int index = 0; index < BodyEntries.Length; index++)
-            AssertEqual((SporeSpawnBodyProgram)index, BodyEntries[index].Program, "the Spore Spawn body programs are declared in authored order");
+            AssertEqual((SporeSpawnBodySegment)index, BodyEntries[index].Program, "the Spore Spawn body programs are declared in authored order");
         AssertTrue(BodyEntries.Zip(BodyEntries.Skip(1), (first, second) => first.Entry < second.Entry).All(ascends => ascends), "native Spore Spawn body entries ascend");
-        var body = BodyStepAddresses(cartridge);
+        var body = BodyLists(cartridge);
         int updates = VerifyProjectilePrograms(rom);
-        AssertEqual(SporeSpawnProjectileVisualDefinitions.ProjectileFrameCount, SporeSpawnProjectileVisualDefinitions.ProjectileFrames.Count,
-            "the projectile catalog lists every frame");
-        Console.WriteLine($"  Spore Spawn programs: {body.Count} body programs ({body.Values.Sum(steps => steps.Length)} steps) match bank $A5, " +
+        Console.WriteLine($"  Spore Spawn animations: {body.Count} body segments ({body.Values.Sum(list => list.BeatAddresses.Length)} beats) match bank $A5, " +
             $"and {ProjectileEntries.Length} projectile programs match bank $86 over {updates} updates.");
     }
 
-    /// <summary>Compares every body program with its native list and returns each typed step's native address.</summary>
-    internal static Dictionary<SporeSpawnBodyProgram, ushort[]> BodyStepAddresses(IImportCartridgeSource cartridge) =>
-        BodyEntries.ToDictionary(item => item.Program, item => CompareBodyProgram(cartridge, item.Program, item.Entry));
+    /// <summary>Each body segment's native entry, in authored order.</summary>
+    private static NativeProgramEntry<SporeSpawnBodySegment>[] BodyListEntries =>
+        [.. BodyEntries.Select(item => new NativeProgramEntry<SporeSpawnBodySegment>(item.Program, item.Entry))];
 
-    /// <summary>Compares one body program with its native list and returns each typed step's native address.</summary>
-    private static ushort[] CompareBodyProgram(IImportCartridgeSource cartridge, SporeSpawnBodyProgram program, ushort entry)
+    /// <summary>
+    /// Compares every body segment with its native list and every body animation with the lists' control flow, and
+    /// returns each list's beat and control addresses, which translate a typed playback to the native pointer.
+    /// </summary>
+    internal static Dictionary<SporeSpawnBodySegment, NativeEnemyList<SporeSpawnBodySegment>> BodyLists(IImportCartridgeSource cartridge)
     {
-        var steps = SporeSpawnAnimations.Programs.Steps(program);
-        var addresses = new ushort[steps.Count];
-        ushort cursor = entry;
-        for (int index = 0; index < steps.Count; index++)
-        {
-            string at = $"Spore Spawn {program} step {index}";
-            addresses[index] = cursor;
-            var step = steps[index];
-            if (cursor != entry && BodyProgramAt(cursor) is { } next)
-            {
-                var fallInto = AssertIs<AnimationProgramStep<SporeSpawnBodyProgram, SporeSpawnFrame, SporeSpawnCue>.FallIntoStep>(step, $"{at}: runs on into the next authored program");
-                AssertEqual(next, fallInto.Target, $"{at}: fall-through target");
-                AssertEqual(steps.Count, index + 1, $"{at}: fall-through ends the program");
-                return addresses;
-            }
-            int address = (BodyBankNumber << 16) | cursor;
-            ushort word = cartridge.ReadCartridgeWord(address);
-            ushort operand = cartridge.ReadCartridgeWord(address + 2);
-            switch (NativeEnemyListDefinitions.Classify(word))
-            {
-                case NativeEnemyListDefinitions.WordKind.Frame:
-                    var show = AssertIs<AnimationProgramStep<SporeSpawnBodyProgram, SporeSpawnFrame, SporeSpawnCue>.ShowStep>(step, $"{at}: frame");
-                    AssertEqual(word, show.Duration, $"{at}: duration");
-                    AssertEqual(operand, SporeSpawnFrameDefinitionsConstants.Spritemap(show.Frame), $"{at}: spritemap");
-                    cursor = unchecked((ushort)(cursor + 4));
-                    continue;
-                case NativeEnemyListDefinitions.WordKind.Sleep:
-                    AssertTrue(step is AnimationProgramStep<SporeSpawnBodyProgram, SporeSpawnFrame, SporeSpawnCue>.HoldStep, $"{at}: sleep");
-                    AssertEqual(steps.Count, index + 1, $"{at}: sleep ends the program");
-                    return addresses;
-                case NativeEnemyListDefinitions.WordKind.GoTo:
-                    var goTo = AssertIs<AnimationProgramStep<SporeSpawnBodyProgram, SporeSpawnFrame, SporeSpawnCue>.GoToStep>(step, $"{at}: goto");
-                    AssertEqual(BodyProgramAt(operand), goTo.Target, $"{at}: goto target");
-                    AssertEqual(steps.Count, index + 1, $"{at}: goto ends the program");
-                    return addresses;
-                case NativeEnemyListDefinitions.WordKind.SetCounter:
-                    var setCounter = AssertIs<AnimationProgramStep<SporeSpawnBodyProgram, SporeSpawnFrame, SporeSpawnCue>.SetCounterStep>(step, $"{at}: counter load");
-                    AssertEqual(operand, setCounter.Count, $"{at}: counter");
-                    cursor = unchecked((ushort)(cursor + 4));
-                    continue;
-                case NativeEnemyListDefinitions.WordKind.RepeatWhileCounting:
-                    var repeat = AssertIs<AnimationProgramStep<SporeSpawnBodyProgram, SporeSpawnFrame, SporeSpawnCue>.RepeatWhileCountingStep>(step, $"{at}: counted repeat");
-                    AssertEqual(BodyProgramAt(operand), repeat.Target, $"{at}: repeat target");
-                    cursor = unchecked((ushort)(cursor + 4));
-                    continue;
-                case NativeEnemyListDefinitions.WordKind.Wait:
-                    var wait = AssertIs<AnimationProgramStep<SporeSpawnBodyProgram, SporeSpawnFrame, SporeSpawnCue>.WaitStep>(step, $"{at}: wait");
-                    AssertEqual(operand, wait.Duration, $"{at}: wait length");
-                    cursor = unchecked((ushort)(cursor + 4));
-                    continue;
-                case NativeEnemyListDefinitions.WordKind.Callback:
-                {
-                    AssertTrue(BodyInstructions.TryGetValue(word, out var instruction), $"{at}: native instruction ${word:X4} is known");
-                    var cueStep = AssertIs<AnimationProgramStep<SporeSpawnBodyProgram, SporeSpawnFrame, SporeSpawnCue>.CueStep>(step, $"{at}: instruction");
-                    SporeSpawnCue cue = cueStep.Cue;
-                    instruction.Cue.Check(cue, at);
-                    switch (cue)
-                    {
-                        case SporeSpawnCue.SetFunction setFunction:
-                            AssertEqual(operand, (ushort)setFunction.Function, $"{at}: function");
-                            break;
-                        case SporeSpawnCue.SetMaxXRadiusAndAngleDelta sway:
-                            AssertEqual(operand, sway.MaximumXRadius, $"{at}: maximum X radius in pixels");
-                            AssertEqual(unchecked((short)cartridge.ReadCartridgeWord(address + 4)), sway.AngleDelta, $"{at}: signed angle delta");
-                            break;
-                        case SporeSpawnCue.SetSporeGeneration setSporeGeneration:
-                            AssertEqual(operand != 0, setSporeGeneration.SporeGenerationSuppressed, $"{at}: spore generation stopped");
-                            break;
-                        case SporeSpawnCue.QueueSound queueSound:
-                            AssertEqual(SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, operand), queueSound.Sound, $"{at}: library-two sound");
-                            break;
-                        case SporeSpawnCue.LoadDeathPalette loadDeathPalette:
-                            AssertEqual(operand, checked((ushort)(loadDeathPalette.DeathPaletteStep * SporeSpawnColorRomData.FrameByteCount)), $"{at}: palette row");
-                            break;
-                        case SporeSpawnCue.LoadDeathTargetPalette loadDeathTargetPalette:
-                            AssertEqual(operand, checked((ushort)(loadDeathTargetPalette.DeathPaletteStep * SporeSpawnColorRomData.FrameByteCount)), $"{at}: palette row");
-                            break;
-                        case SporeSpawnCue.Command:
-                            break;
-                        default:
-                            throw new InvalidOperationException($"Undefined Spore Spawn cue {cue}.");
-                    }
-                    cursor = unchecked((ushort)(cursor + 2 + 2 * instruction.Operands));
-                    continue;
-                }
-                case NativeEnemyListDefinitions.WordKind.Stop:
-                    throw new InvalidDataException($"{at}: Spore Spawn's body lists use no stops.");
-                default:
-                    throw new InvalidOperationException($"Undefined {nameof(NativeEnemyListDefinitions.WordKind)}.");
-            }
-        }
-        throw new InvalidDataException($"Spore Spawn {program} has steps past its native list.");
+        Dictionary<SporeSpawnBodySegment, NativeEnemyList<SporeSpawnBodySegment>> lists = NativeEnemyAnimationOracle.Lists(cartridge, BodyBankNumber,
+            BodyListEntries, SporeSpawnAnimations.Segments, SporeSpawnFrameDefinitionsConstants.Spritemap,
+            new NativeEnemyCueRules<SporeSpawnCue>(
+                word => BodyInstructions.TryGetValue(word, out var instruction) ? instruction.Operands : null,
+                (word, operands, cue, at) => CompareBodyCue(word, operands, cue, at), PicturedAt: PicturedAt));
+        // The death's closing and fade are the parts of its counted lists after their repeats, which the death runs on into (#2235).
+        NativeEnemyAnimationOracle.CompareAnimations(lists, SporeSpawnAnimations.StartingAt,
+            onlyRunOnInto: new HashSet<SporeSpawnBodySegment> { SporeSpawnBodySegment.DeathClosing, SporeSpawnBodySegment.DeathFade });
+        return lists;
     }
 
     /// <summary>
-    /// The spritemaps Spore Spawn's body programs show; <see cref="CompareBodyProgram"/> confirms each equals the
+    /// The native frame word an installed body frame is read from, for a word whose record repeats another's picture
+    /// (#2234): his open pulse's last pose is a byte-identical copy of his fully open record.
+    /// </summary>
+    internal static ushort PicturedAt(ushort word) =>
+        SporeSpawnFrameDefinitionsConstants.Spritemap(RoomEnemyPlaceFrameAccess.FrameAt(BodyBankNumber, word)
+            ?? throw new InvalidDataException($"Spore Spawn's body lists show no frame at ${BodyBankNumber:X2}:{word:X4}."));
+
+    /// <summary>Compares one native body instruction's operands with the cue it became.</summary>
+    private static void CompareBodyCue(ushort word, ushort[] operands, SporeSpawnCue cue, string at)
+    {
+        BodyInstructions[word].Cue.Check(cue, at);
+        switch (cue)
+        {
+            case SporeSpawnCue.SetMovement setMovement:
+                AssertEqual(operands[0], SporeSpawnNativeWords.SporeSpawnMovements.Word(setMovement.Movement), $"{at}: the cartridge's routine word names the cue's function");
+                break;
+            case SporeSpawnCue.SetSway sway:
+                AssertEqual(operands[0], sway.Radius.Pixels, $"{at}: maximum X radius in pixels");
+                // The cartridge's step is a signed count of steps a movement update, positive toward increasing angles.
+                short step = unchecked((short)operands[1]);
+                AssertEqual(RotationAngle.FromSteps(Math.Abs(step)), sway.Step.PerUpdate, $"{at}: angle step");
+                AssertEqual(step < 0 ? RotationDirection.Clockwise : RotationDirection.Counterclockwise, sway.Step.Direction, $"{at}: angle step's way");
+                break;
+            case SporeSpawnCue.SetSporeGeneration setSporeGeneration:
+                AssertEqual(operands[0] != 0, setSporeGeneration.SporeGenerationSuppressed, $"{at}: spore generation stopped");
+                break;
+            case SporeSpawnCue.QueueSound queueSound:
+                AssertEqual(SoundEffectCommands.Decode(SoundEffectLibrary.Enemies, operands[0]), queueSound.Sound, $"{at}: library-two sound");
+                break;
+            case SporeSpawnCue.ShowDeathShade showDeathShade:
+                AssertEqual(operands[0], checked((ushort)(showDeathShade.DeathShadeStep.Step * SporeSpawnSourceDefinitions.ImageBytes)), $"{at}: the cartridge's byte offset names the cue's death image");
+                break;
+            case SporeSpawnCue.Signal:
+                break;
+            default:
+                throw new InvalidOperationException($"Undefined Spore Spawn cue {cue}.");
+        }
+    }
+
+    /// <summary>
+    /// The spritemaps Spore Spawn's body segments show; <see cref="BodyLists"/> confirms each equals the
     /// native list's operand.
     /// </summary>
     internal static HashSet<ushort> BodySpritemaps() =>
-        [.. BodyEntries.SelectMany(item => SporeSpawnAnimations.Programs.Steps(item.Program))
-            .OfType<AnimationProgramStep<SporeSpawnBodyProgram, SporeSpawnFrame, SporeSpawnCue>.ShowStep>()
-            .Select(step => SporeSpawnFrameDefinitionsConstants.Spritemap(step.Frame))];
+        [.. BodyEntries.SelectMany(item => SporeSpawnAnimations.Segments.Beats(item.Program))
+            .OfType<AnimationBeat<EnemyFrameId, SporeSpawnCue>.Frame>()
+            .Select(frame => SporeSpawnFrameDefinitionsConstants.Spritemap(frame.Shown))];
 
     /// <summary>The frames Spore Spawn's body programs show, counting each native frame record once.</summary>
     internal static int BodyFrameRecordCount =>
-        BodyEntries.Sum(item => SporeSpawnAnimations.Programs.Steps(item.Program).Count(step => step is AnimationProgramStep<SporeSpawnBodyProgram, SporeSpawnFrame, SporeSpawnCue>.ShowStep));
+        BodyEntries.Sum(item => SporeSpawnAnimations.Segments.Beats(item.Program).Count(beat => beat is AnimationBeat<EnemyFrameId, SporeSpawnCue>.Frame));
 
-    /// <summary>The native instruction pointer of Spore Spawn's body, translated from its typed cursor.</summary>
-    internal static ushort NativeBodyInstruction(Dictionary<SporeSpawnBodyProgram, ushort[]> steps, SporeSpawnEnemyState state) =>
-        steps[state.BodyProgram.Program][state.BodyProgram.Position];
+    /// <summary>The native instruction pointer of Spore Spawn's body, translated from its typed playback.</summary>
+    internal static ushort NativeBodyInstruction(Dictionary<SporeSpawnBodySegment, NativeEnemyList<SporeSpawnBodySegment>> lists, SporeSpawnEnemyState state) =>
+        NativeEnemyAnimationOracle.PointerOf(lists, BodyListEntries, SporeSpawnAnimations.StartingAt, state.BodyPlayback);
 
     /// <summary>
     /// Runs every projectile program on a real spore beside its native list, comparing timer, frame, deletion, the
     /// drop request and the harmless impact properties each update; returns the updates compared.
     /// </summary>
-    private static int VerifyProjectilePrograms(SuperMetroidAddressSpace rom)
+    private static int VerifyProjectilePrograms(CartridgeImportAddressSpace rom)
     {
-        IImportCartridgeSource cartridge = CartridgeImportSource.Require(rom);
+        IImportCartridgeSource cartridge = rom;
         int updates = 0;
-        foreach ((SporeSpawnProjectileProgram program, ushort entry) in ProjectileEntries)
+        foreach ((SporeSpawnProjectileSegment program, ushort entry) in ProjectileEntries)
         {
             RoomEnemySystem enemies = NewProjectileSystem();
-            enemies.SporeSpawnBehavior.SpawnSporeSpawnSpore(new(128, 256));
-            RoomEnemyProjectileSlot projectile = enemies.Projectiles.EnemyProjectiles.First(item => item.Kind == RoomEnemyProjectileKind.SporeSpawnSpore);
+            // The spore takes the colours of the Spore Spawn whose spawner releases it (#2231).
+            var sporeSpawn = new SporeSpawnEnemyState();
+            enemies.SporeSpawnBehavior.Spawner.SpawnSporeSpawnSpore(new(128, 256), HorizontalDirection.Right, sporeSpawn);
+            EnemyProjectile projectile = enemies.Projectiles.EnemyProjectiles.First(item => item.Kind == RoomEnemyProjectileKind.SporeSpawnSpore);
             AssertTrue(projectile.Animation is SporeSpawnProjectileAnimation started &&
-                started.Cursor == AnimationProgramCursor<SporeSpawnProjectileProgram>.Start(SporeSpawnProjectileProgram.Spore),
+                started.Playback == new AnimationPlayback<SporeSpawnProjectileSegment>(SporeSpawnProjectileAnimations.StartingWith(SporeSpawnProjectileSegment.Spore), AnimationPlace.StartOfAnimation),
                 "the real spore producer starts the falling-spore program");
-            projectile.StartAnimation(new SporeSpawnProjectileAnimation(program));
-            var native = new NativeEnemyProjectileListDefinitions.Reader(entry, projectile.InstructionTimer.RawValue);
+            // A spawner's programs run on a real ceiling spawner, whose release spawns its fight's spores (#2231).
+            IEnemyProjectileCues<SporeSpawnProjectileCue> owner = enemies.SporeSpawnBehavior.Spore;
+            if (program is SporeSpawnProjectileSegment.SpawnerClosed or SporeSpawnProjectileSegment.SpawnerRelease)
+            {
+                owner = enemies.SporeSpawnBehavior.Spawner;
+                projectile.Delete();
+                enemies.SporeSpawnBehavior.SpawnSporeSpawnSpawner(enemies.Places.InUpdateOrder[0].BoundFor(EnemyDefinitionId.SporeSpawn), enemies.Places.InUpdateOrder[0], sporeSpawn, new(new(128, 256), HorizontalDirection.Right));
+                projectile = enemies.Projectiles.EnemyProjectiles.First(item => item.IsActive && item.Kind == RoomEnemyProjectileKind.SporeSpawnSpawner);
+            }
+            projectile.StartAnimation(new SporeSpawnProjectileAnimation(owner, program));
+            var native = new NativeEnemyProjectileListReader(entry, projectile.FrameHold.RawValue);
             int drops = 0;
             for (int update = 0; update < 48 && !native.Deleted; update++, updates++)
             {
-                enemies.Projectiles.ProcessEnemyProjectileInstructions(projectile, new SamusState(), Position16<RoomPixels>.Zero);
+                enemies.Projectiles.AdvanceEnemyProjectileAnimations(projectile, new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()), Position16<RoomPixels>.Zero, shortCounter: SuperMetroid.Core.Compatibility.ShortFrameCount.Zero);
                 native.Step(cartridge);
                 drops += native.Callbacks.Count(callback => callback == NativeEnemyProjectileInstruction.Spores_SpawnEnemyDrops);
                 string at = $"Spore Spawn projectile {program} update {update}";
                 AssertEqual(!native.Deleted, projectile.IsActive, $"{at}: deletion");
                 if (native.Deleted)
                     break;
-                AssertEqual(native.Timer, projectile.InstructionTimer.RawValue, $"{at}: timer");
-                AssertEqual(native.Operand, projectile.PresentationOperandAddress, $"{at}: frame");
+                // A held frame (#2235) shows its picture for good and stops the hold (#2380): the native timer running down
+                // to the list's sleep shows nothing else, so only the picture is compared once the typed animation rests.
+                SuperMetroid.Verification.Enemies.NativeEnemyProjectileParity.AssertFrameHold(native.Timer, projectile, at);
+                // A list that shows a pose again from an operand of its own shows the pose's one installed frame (#2234).
+                AssertEqual<EnemyProjectileFrameId?>(EnemyProjectileProgramFrameOperands.Frame(native.Operand, projectile.Graphics.Owner), projectile.Frame, $"{at}: frame");
             }
-            AssertEqual(drops, enemies.SporeSpawnDropRequests.Count, $"Spore Spawn projectile {program}: drop requests");
-            AssertEqual(program == SporeSpawnProjectileProgram.SporeShot, native.Deleted, $"Spore Spawn projectile {program}: only the shot deletes");
+            AssertEqual(drops, enemies.ActiveEnemyDropPickups, $"Spore Spawn projectile {program}: drop requests");
+            AssertEqual(program == SporeSpawnProjectileSegment.SporeShot, native.Deleted, $"Spore Spawn projectile {program}: only the shot deletes");
         }
         return updates;
     }
 
-    /// <summary>A projectile system whose spore drops have a Samus to read.</summary>
+    /// <summary>
+    /// A projectile system whose spore drops roll for the Samus each projectile pass hands them.
+    /// </summary>
     private static RoomEnemySystem NewProjectileSystem()
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
         enemies.VerificationServices().NextRandom = () => 1;
-        enemies.DeathsAndDrops.BindSamus(new SamusState());
         return enemies;
     }
 
     /// <summary>Runs <paramref name="program"/> on an initialized Spore Spawn fixture for a fixed number of enemy frames.</summary>
     internal static RunSporeSpawnProgramResult RunSporeSpawnProgram(
-        SporeSpawnBodyProgram program,
+        SporeSpawnBodySegment program,
         int frames,
-        InstalledEnemyArtwork? artwork = null,
-        Action<RoomEnemySystem, RoomEnemySlot>? afterFrame = null)
+        ImportEnemyArtwork? artwork = null,
+        Action<RoomEnemySystem, RoomEnemyPlace>? afterFrame = null)
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
-        InstalledEnemyArtwork bound = artwork ?? InstalledFixtures.EnemyArtwork;
-        enemies.TileArtwork = bound.Enemies;
+        ImportEnemyArtwork bound = artwork ?? InstalledFixtures.EnemyArtwork;
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(bound.Enemies), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
         enemies.BossArtwork = bound.Bosses;
-        enemies.AreaArtwork = bound.Areas;
-        RoomEnemySlot body = enemies.SlotTable.Slots[0];
-        body.Bind(EnemyDefinitionId.SporeSpawn, body.Definition);
-        body.Bind(body.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = BodyBankNumber });
+        RoomEnemyPlace body = enemies.Places.InUpdateOrder[0];
+        body.Bind(EnemyDefinitionId.SporeSpawn, body.KeptDefinition);
+        body.Bind(body.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
         body.Position = body.Position.WithWhole(new(128, 624));
         body.Health = 960;
-        body.InstructionTimer = NativeCountdown.Start(1);
+        body.AnimationClock.StepOnNextUpdate();
 
-        var state = new SporeSpawnEnemyState(body)
+        var state = new SporeSpawnEnemyState
         {
-            Function = SporeSpawnFunction.Idle,
+            Movement = SporeSpawnMovement.Idle,
             MovementCenter = body.Position.Whole,
-            MaximumXRadius = 48,
-            AngleDelta = 1,
-            BodyProgram = AnimationProgramCursor<SporeSpawnBodyProgram>.Start(program),
+            SwayRadius = new(48),
+            SwayStep = new(RotationAngle.FromSteps(1), RotationDirection.Counterclockwise),
+            BodyPlayback = new AnimationPlayback<SporeSpawnBodySegment>(SporeSpawnAnimations.StartingWith(program), AnimationPlace.StartOfAnimation),
         };
-        enemies.Presentation.BindCgram(new SnesCgram());
         enemies.VerificationServices().NextRandom = () => 4660;
-        enemies.DeathsAndDrops.BindSamus(new SamusState { Health = 99, MaxHealth = 99 });
-        enemies.SporeSpawnBehavior.SporeSpawn = state;
+        SamusState samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Health = 99, MaxHealth = 99 };
+        // His body holds his encounter, as his initialization installs it (#2231).
+        body.SetSpeciesState(state);
 
         for (int frame = 0; frame < frames; frame++)
         {
-            EnemyInstructionInterpreter.ProcessInstructions(body, samus: null, level: null, Position16<RoomPixels>.Zero, controllerInput: 0);
+            EnemyAnimationPlayer.AdvanceAnimation(body, samus: samus, level: RoomEnemyFrameFixtures.OpenRoom(new(64, 64)), Position16<RoomPixels>.Zero, controllerInput: 0);
             afterFrame?.Invoke(enemies, body);
         }
         return new RunSporeSpawnProgramResult(enemies, body);
     }
 
     /// <summary>Reads one native bank-$A5 word for the independent reference trace.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Spore Spawn program words")]
-    internal static ushort ReadSporeSpawnProgramWord(SuperMetroidAddressSpace source, ushort address) =>
-        CartridgeImportSource.Require(source).ReadCartridgeWord((BodyBankNumber << 16) | address);
+    internal static ushort ReadSporeSpawnProgramWord(CartridgeImportAddressSpace source, ushort address) =>
+        source.ReadCartridgeWord((BodyBankNumber << 16) | address);
 
     /// <summary>A guard over the cartridge that rejects any production read of Spore Spawn's native body lists.</summary>
     internal static MutableCartridgeReadGuard NewSporeSpawnInstructionReadGuard(ISnesAddressSpace source)

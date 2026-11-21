@@ -4,130 +4,87 @@ using SuperMetroid.Core.Assets;
 
 namespace SuperMetroid.Core.Frontend.FileSelect;
 
-/// <summary>$82:A881 arrow animations and $82:A92B palette animation, advanced by menu ticks only.</summary>
+/// <summary>
+/// The map's scroll arrows, each shown while the map can scroll its way, and the highlight cycle, advanced by menu updates
+/// only.
+/// </summary>
 public sealed class FileSelectMapAnimations
 {
-    /// <summary>Independent visibility, phase, and delay state for each map-scroll arrow.</summary>
-    internal readonly Arrow[] arrows = new Arrow[MapArrowDefinitions.Count];
-    /// <summary>Native palette cycle state advanced separately from arrow timing.</summary>
-    private readonly MapPaletteAnimation palette;
-    /// <summary>Installed visual phases rebound after state restoration without serializing artwork.</summary>
-    [NonSerialized] private MapArrowPresentation? presentation;
-
-    /// <summary>Creates independent arrow counters and palette timing for a map menu, binding installed arrow positions and phase durations without reading cartridge animation data.</summary>
-    /// <param name="presentation">Required installed arrow definitions, retained as host content rather than serialized with the counters.</param>
-    /// <exception cref="ArgumentNullException">The address space is null.</exception>
-    /// <exception cref="InvalidOperationException">Installed arrow definitions are absent, including when the optional argument is omitted.</exception>
-    public FileSelectMapAnimations(MapArrowPresentation? presentation = null)
+    /// <summary>Each map-scroll arrow's anchor, picture and visibility, by the direction it scrolls.</summary>
+    internal readonly Dictionary<MapScrollDirection, Arrow> arrows = [];
+    /// <summary>The highlight cycle, advanced separately from arrow timing.</summary>
+    private readonly MapHighlightAnimation highlight;
+    /// <summary>Creates the map menu's arrows at their installed anchors and its highlight cycle over its installed timing.</summary>
+    /// <param name="presentation">The installed arrow anchors.</param>
+    /// <param name="highlightCycle">The installed highlight cycle's timing.</param>
+    public FileSelectMapAnimations(MapArrowPresentation presentation, MapHighlightCycle highlightCycle)
     {
-        palette = new MapPaletteAnimation();
+        highlight = new MapHighlightAnimation(highlightCycle);
         BindPresentation(presentation);
     }
 
-    /// <summary>Rebind current artwork after restoration without resetting visible-arrow timing.</summary>
-    internal void BindPresentation(MapArrowPresentation? content)
+    /// <summary>Binds the installed arrow anchors when the game is bound to its installed content, keeping which arrows show.</summary>
+    internal void BindPresentation(MapArrowPresentation content)
     {
-        for (int index = 0; index < arrows.Length; index++)
+        Ensure.NotNull(content);
+        foreach (MapScrollDirection direction in MapScrollControls.Directions)
         {
-            Arrow? previous = arrows[index];
-            Arrow replacement;
-            int phaseCount;
-            MapArrowPresentation installed = content ?? throw new InvalidOperationException(
-                "Map arrows require installed animation definitions.");
-            var direction = MapScrollControls.ArrowAt(index);
-            MapArrowVisual visual = installed.Get(direction);
-            replacement = new Arrow(visual.Position, MapArrowDefinitions.SpriteBase(direction));
-            phaseCount = visual.PhaseCount;
-            if (previous is not null)
-                replacement.ContinueFrom(previous, phaseCount);
-            arrows[index] = replacement;
+            Arrow replacement = new(content.Get(direction).Position, Ensure.Listed(MapArrowDefinitions.ArrowPictures, direction));
+            if (arrows.GetValueOrDefault(direction) is { } previous)
+                replacement.Admit(previous.Visible);
+            arrows[direction] = replacement;
         }
-        presentation = content;
     }
 
-    /// <summary>ResetPauseMenuAnimations resets palette timing but does not clear the arrow counters.</summary>
-    public void ResetPalette() => palette.Reset();
-    /// <summary>Replaces the installed palette colors and durations while retaining the menu-owned cycle state.</summary>
-    internal void BindPalette(SuperMetroid.Core.Frontend.Map.Artwork.MapPaletteCycle? cycle) => palette.Bind(cycle);
+    /// <summary>Restarts the highlight cycle and leaves the arrows as they are.</summary>
+    public void ResetHighlight() => highlight.Reset();
+    /// <summary>Replaces the installed highlight timing while retaining the menu-owned cycle state.</summary>
+    internal void BindHighlight(MapHighlightCycle cycle) => highlight.Bind(cycle);
 
-    /// <summary>Returns the native library-three sound request at the palette loop terminator.</summary>
-    /// <param name="cgram">Palette memory receiving the bound OBJ palette-three colors when this menu tick reaches a frame boundary.</param>
-    /// <returns>True when the cycle wraps and the caller should queue MapPaletteLoop; this method does not enqueue audio itself.</returns>
-    public bool StepPalette(IPaletteColors cgram) => palette.Step(cgram);
+    /// <summary>Advances the highlight and returns whether its cycle starts again.</summary>
+    /// <returns>True when the cycle wraps and the map's highlight-loop sound should be queued; this method does not enqueue audio itself.</returns>
+    public bool StepHighlight() => highlight.Step();
 
-    /// <summary>Arrows advance only when their native boundary test allows them to be drawn.</summary>
-    /// <param name="available">Direction-specific scroll-boundary predicate; unavailable arrows become hidden and retain their existing frame and remaining timer.</param>
-    /// <remarks>One call consumes one menu tick for visible arrows; phase durations are menu-tick counts, with the native $FF terminator wrapping to phase zero.</remarks>
+    /// <summary>The shading the file-select map's highlighted sprites show at the highlight cycle's current frame (#1512).</summary>
+    public PictureShading HighlightShading => highlight.Shading;
+
+    /// <summary>Shows each arrow this update only while the map can scroll its way.</summary>
+    /// <param name="available">Whether the map can scroll each way; an arrow the map cannot scroll is hidden.</param>
     public void StepArrows(Func<MapScrollDirection, bool> available)
     {
-        for (int index = 0; index < arrows.Length; index++)
-        {
-            Arrow arrow = arrows[index];
-            if (!arrow.Admit(available(MapScrollControls.ArrowAt(index)))) continue;
-            arrow.Step((presentation ?? throw new InvalidOperationException(
-                "Map arrows require installed animation definitions.")).Get(MapScrollControls.ArrowAt(index)));
-        }
+        Ensure.NotNull(available);
+        foreach (MapScrollDirection direction in MapScrollControls.Directions)
+            arrows[direction].Admit(available(direction));
     }
 
-    /// <summary>Appends currently visible arrow compositions to OAM using OBJ palette three, without advancing counters or changing scroll availability.</summary>
-    /// <param name="entries">Destination sprite buffer owned by the menu frame being composed.</param>
-    /// <param name="sprites">Required installed map sprite compositions; no cartridge-art fallback is used when absent.</param>
-    /// <param name="verticalOffset">Screen-pixel Y translation added to each bound arrow anchor with unsigned 16-bit wrapping; pause-map rendering supplies its header offset here.</param>
-    /// <exception cref="InvalidOperationException">Installed sprite definitions are absent, including when the optional argument is omitted.</exception>
-    public void DrawArrows(ScreenSprites entries, MapSpriteCatalog? sprites = null, int verticalOffset = 0)
+    /// <summary>Appends the shown arrows' pictures to the sprite list in the map highlight shade, without changing which show.</summary>
+    /// <param name="entries">The screen's sprites, among which the arrows are drawn.</param>
+    /// <param name="highlight">The shading of the highlight cycle's current frame on the screen that draws the arrows (#1512).</param>
+    /// <param name="sheet">The installed map sprite sheet.</param>
+    /// <param name="verticalOffset">Screen-pixel Y translation added to each bound arrow anchor; pause-map rendering supplies its banner offset here.</param>
+    public void DrawArrows(ScreenSprites entries, PictureShading highlight, SpriteSheet sheet, int verticalOffset = 0)
     {
-        MapSpriteCatalog installed = sprites ?? throw new InvalidOperationException(
-            "Map arrows require installed sprite definitions.");
-        foreach (Arrow arrow in arrows)
+        SpriteSheet installed = Ensure.NotNull(sheet);
+        foreach (MapScrollDirection direction in MapScrollControls.Directions)
         {
+            Arrow arrow = arrows[direction];
             if (!arrow.Visible) continue;
-            installed.Draw(arrow.Base, entries, arrow.Position + new Offset16<OamPixels>(0, unchecked((short)verticalOffset)),
-                SnesObjPalettes.Palette(3).PaletteBits);
+            MapSpriteSheet.Draw(installed, arrow.Picture, entries, arrow.Position + new Offset16<ScreenPixels>(0, verticalOffset),
+                highlight);
         }
     }
 
-    /// <summary>One map-scroll arrow's bound anchor and sprite identity with menu-tick counters.</summary>
-    internal sealed class Arrow(Position16<OamPixels> position, MapSpriteId spriteBase)
+    /// <summary>One map-scroll arrow: its installed anchor, its picture and whether it shows.</summary>
+    internal sealed class Arrow(Offset16<ScreenPixels> position, MapSpriteId picture)
     {
-        /// <summary>Installed screen anchor retained while the arrow advances its visual phase.</summary>
-        public readonly Position16<OamPixels> Position = position;
-        /// <summary>Sprite composition selected for this scroll direction.</summary>
-        public readonly MapSpriteId Base = spriteBase;
-        /// <summary>Remaining menu ticks before the next phase transition.</summary>
-        public int Timer { get; private set; }
-        /// <summary>Current presentation phase, preserved modulo replacement phase count on rebinding.</summary>
-        public int Frame { get; private set; }
-        /// <summary>Current scroll-boundary admission result; hidden arrows retain their counters.</summary>
+        /// <summary>Installed screen anchor.</summary>
+        public readonly Offset16<ScreenPixels> Position = position;
+        /// <summary>The arrow's picture for its scroll direction.</summary>
+        public readonly MapSpriteId Picture = picture;
+        /// <summary>Whether the arrow shows: whether the map could scroll its way at the last update.</summary>
         public bool Visible { get; private set; }
 
-        /// <summary>
-        /// Takes over <paramref name="previous"/>'s counters on rebinding: a shortened replacement cycle retains the
-        /// remaining accepted delay, then continues from the corresponding phase of its <paramref name="phaseCount"/>.
-        /// </summary>
-        internal void ContinueFrom(Arrow previous, int phaseCount)
-        {
-            Frame = previous.Frame % phaseCount;
-            Timer = previous.Timer;
-            Visible = previous.Visible;
-        }
-
-        /// <summary>Records this tick's scroll-boundary admission and returns it.</summary>
-        internal bool Admit(bool visible) => Visible = visible;
-
-        /// <summary>Consumes one menu tick of <paramref name="visual"/>'s cycle, wrapping at its $FF terminator.</summary>
-        internal void Step(MapArrowVisual visual)
-        {
-            if (--Timer > 0)
-                return;
-            Frame++;
-            byte delay = Frame == visual.PhaseCount ? byte.MaxValue : visual.Duration(Frame);
-            if (delay == byte.MaxValue)
-            {
-                Frame = 0;
-                delay = visual.Duration(0);
-                if (delay == byte.MaxValue) throw new InvalidDataException("Map arrow animation has no frames.");
-            }
-            Timer = delay;
-        }
+        /// <summary>Records whether the arrow shows this update.</summary>
+        internal void Admit(bool visible) => Visible = visible;
     }
 }

@@ -1,54 +1,39 @@
+using SuperMetroid.Core.Progression;
+
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
 /// <summary>
-/// Ports the walk-counter arithmetic of Mother Brain's phase-two/three shot reaction
-/// <c>$A9:B562-$B5C4</c>, independent of which object currently owns the counter.
+/// How a shot that hits Mother Brain's brain in her second or third phase changes her walk credit (#2012), independent of
+/// which object currently owns the credit.
 /// </summary>
 internal static class MotherBrainShotReaction
 {
-    /// <summary>Updates phase-two/three walk credit after a shot and signals recoil only on form-four Hyper Beam underflow.</summary>
+    /// <summary>
+    /// The walk credit after a shot of <paramref name="family"/> hits her in <paramref name="form"/>, and whether it
+    /// starts the Hyper Beam recoil. In her third phase a shot that reacts as a beam spends the Hyper Beam's cost while the
+    /// credit covers it and otherwise empties the credit and starts the recoil, so sustained Hyper Beam fire first uses up
+    /// the credit she has gathered. A missile or Super Missile empties the credit. Any other shot, and a beam before her
+    /// third phase, spends one step's credit, an overdraw leaving none.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="family"/> is not a shot kind.</exception>
     public static MotherBrainShotReactionResult Resolve(
         MotherBrainForm form,
-        MotherBrainProjectileType projectileType,
-        MotherBrainWalkCredit walkCredit)
+        SamusProjectileFamily family,
+        MotherBrainWalkCredit walkCredit) => family switch
     {
-        // `$B58E` masks the projectile type to three bits before indexing an eight-byte
-        // table. Validate the host enum so a caller cannot smuggle a larger value past it.
-        if ((uint)projectileType > 7)
-            throw new ArgumentOutOfRangeException(nameof(projectileType));
+        _ when ReactsAsBeam(family) && form == MotherBrainForm.ThirdPhase =>
+            walkCredit.CoversShot(MotherBrainWalkCredit.HyperBeamShotCost)
+                ? new MotherBrainShotReactionResult(walkCredit.SpendForShot(MotherBrainWalkCredit.HyperBeamShotCost), HyperBeamRecoil: false)
+                : new MotherBrainShotReactionResult(MotherBrainWalkCredit.Empty, HyperBeamRecoil: true),
+        SamusProjectileFamily.Missile or SamusProjectileFamily.SuperMissile =>
+            new MotherBrainShotReactionResult(MotherBrainWalkCredit.Empty, HyperBeamRecoil: false),
+        SamusProjectileFamily.Beam or SamusProjectileFamily.MissileExplosion or SamusProjectileFamily.PowerBomb
+            or SamusProjectileFamily.Bomb or SamusProjectileFamily.BeamExplosion =>
+            new MotherBrainShotReactionResult(walkCredit.SpendForShot(MotherBrainWalkCredit.StepCredit), HyperBeamRecoil: false),
+        _ => throw new ArgumentOutOfRangeException(nameof(family), family, "Undefined shot kind."),
+    };
 
-        // The table returns two for beams, one for missiles/supers, and zero for every
-        // remaining projectile class. Form four gives only reaction type two the special
-        // Hyper Beam path; ordinary phase-two beams continue through the generic branch.
-        ushort reactionType = projectileType switch
-        {
-            MotherBrainProjectileType.Beam => 2,
-            MotherBrainProjectileType.Missile or MotherBrainProjectileType.SuperMissile => 1,
-            MotherBrainProjectileType.PowerBomb or MotherBrainProjectileType.ClassFour or
-                MotherBrainProjectileType.Bomb or MotherBrainProjectileType.ClassSix or
-                MotherBrainProjectileType.BeamExplosion => 0,
-            _ => throw new ArgumentOutOfRangeException(nameof(projectileType), projectileType, "Undefined projectile class."),
-        };
-        if (form == MotherBrainForm.ThirdPhase && reactionType == 2)
-        {
-            // `$B5A9`: BPL keeps the nonnegative remainder without recoil, which is why
-            // sustained Hyper Beam fire first consumes accumulated walk credit. On underflow
-            // the counter is replaced by zero, not the wrapped subtraction.
-            return walkCredit.CoversShot(MotherBrainWalkCredit.HyperBeamShotCost)
-                ? new MotherBrainShotReactionResult(
-                    walkCredit.SpendForShot(MotherBrainWalkCredit.HyperBeamShotCost), HyperBeamRecoil: false)
-                : new MotherBrainShotReactionResult(MotherBrainWalkCredit.Empty, HyperBeamRecoil: true);
-        }
-
-        // DEC turns reaction one into zero, sending either missile kind directly to the
-        // zero label. Reaction zero wraps to `$FFFF`; reaction two outside form four leaves
-        // one. Both nonzero cases subtract `$0100` and clamp signed underflow to zero.
-        reactionType = NativeWordCounter.Decrement(reactionType).Value;
-        if (reactionType == 0)
-            return new MotherBrainShotReactionResult(MotherBrainWalkCredit.Empty, HyperBeamRecoil: false);
-
-        return new MotherBrainShotReactionResult(
-            walkCredit.SpendForShot(MotherBrainWalkCredit.StepCredit),
-            HyperBeamRecoil: false);
-    }
+    /// <summary>Whether a shot of <paramref name="family"/> reacts as a beam does: a beam shot, or a missile's explosion.</summary>
+    private static bool ReactsAsBeam(SamusProjectileFamily family) =>
+        family is SamusProjectileFamily.Beam or SamusProjectileFamily.MissileExplosion;
 }

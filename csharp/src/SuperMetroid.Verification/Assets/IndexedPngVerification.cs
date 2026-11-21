@@ -1,7 +1,8 @@
+using SuperMetroid.AssetExtraction.Artwork;
 using System.Buffers.Binary;
 using System.IO.Compression;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Assets;
 
 namespace SuperMetroid.Verification.Assets;
 
@@ -11,7 +12,7 @@ internal static class IndexedPngVerification
     /// <summary>Uses hand-calculated filter rows and packed-depth fixtures alongside round-trip and invalid input checks.</summary>
     internal static void VerifyIndexedPng()
     {
-        var palette = Enumerable.Range(0, 16).Select(i => new Rgba32((byte)(i * 17), 31, 71, (byte)(i == 0 ? 0 : 255))).ToArray();
+        var palette = Enumerable.Range(0, 16).Select(i => new RgbaPixel((byte)(i * 17), 31, 71, (byte)(i == 0 ? 0 : 255))).ToArray();
         byte[] indexes = Enumerable.Range(0, 33).Select(i => (byte)(i % 16)).ToArray();
         using var encoded = new MemoryStream();
         IndexedPng.Write(encoded, new(11, 3), indexes, palette);
@@ -20,7 +21,7 @@ internal static class IndexedPngVerification
         AssertTrue(png.AsSpan(png.Length - 4).SequenceEqual(new byte[] { 0xae, 0x42, 0x60, 0x82 }), "PNG IEND CRC matches published wire value");
         var decoded = IndexedPng.Read(new MemoryStream(png), new(11, 3));
         AssertTrue(indexes.SequenceEqual(decoded.Pixels), "indexed PNG retains original indexes");
-        AssertTrue(palette.SequenceEqual(decoded.Palette), "indexed PNG retains RGB and transparent palette entry");
+        AssertTrue(palette.SequenceEqual(decoded.Colours), "indexed PNG retains RGB and transparent palette entry");
         AssertThrows<InvalidDataException>(() => IndexedPng.Read(new MemoryStream(png), new(12, 3)), "PNG wrong dimensions rejected");
         AssertThrows<InvalidDataException>(() => IndexedPng.Read(new MemoryStream(png[..^1]), new(11, 3)), "PNG truncation rejected");
         byte[] corrupt = png.ToArray(); corrupt[29] ^= 1;

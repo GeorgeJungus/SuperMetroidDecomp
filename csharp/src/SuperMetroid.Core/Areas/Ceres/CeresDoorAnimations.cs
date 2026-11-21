@@ -1,182 +1,175 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using K = SuperMetroid.Core.Areas.Ceres.CeresDoorCueKind;
-using P = SuperMetroid.Core.Areas.Ceres.CeresDoorProgram;
+using P = SuperMetroid.Core.Areas.Ceres.CeresDoorSegment;
+using SuperMetroid.Core.Enemies.Artwork;
+using Beats = SuperMetroid.Core.Animation.AnimationBeats<SuperMetroid.Core.Enemies.Artwork.EnemyFrameId, SuperMetroid.Core.Areas.Ceres.CeresDoorCue>;
 
 namespace SuperMetroid.Core.Areas.Ceres;
 
 /// <summary>
-/// The Ceres doors' and walls' typed programs (#641), in place of their bank-$A6 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="CeresDoorFrame"/> pose and each callback becomes a <see cref="CeresDoorCue"/> with its typed operands.
+/// The Ceres doors' and walls' typed animations (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and each cue is a <see cref="CeresDoorCue"/> with the values it acts on.
 /// </summary>
 internal static class CeresDoorAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<CeresDoorProgram, CeresDoorFrame, CeresDoorCue> Programs { get; } = new(
-        new Dictionary<CeresDoorProgram, AnimationProgramStep<CeresDoorProgram, CeresDoorFrame, CeresDoorCue>[]>
-    {
-        [P.RidleyRoomFacingRight] =
-        [
-            Cue(new(K.MakeIntangible)),
-            Cue(new(K.MakeInvisible)),
-            Show(10, 2),
-            Cue(new(K.MakeTangible)),
-            Cue(new(K.MakeVisible)),
-            Show(10, 2),
-            Show(9, 2),
-            Show(8, 2),
-            Show(7, 2),
-            Cue(new(K.HandDrawingToRidley)),
-            Show(6, 1),
-            Cue(new(K.MakeInvisible)),
-            FallInto(P.RidleyRoomFacingRightWait),
-        ],
-        [P.RidleyRoomFacingRightWait] =
-        [
-            Show(6, 2),
-            Cue(new(K.GoToIfAreaBossAlive, Target: P.RidleyRoomFacingRightWait)),
-            Cue(new(K.MakeVisibleAndTakeDrawingBack)),
-            GoTo(P.ClosedFacingRight),
-        ],
-        [P.NormalFacingRight] =
-        [
-            Cue(new(K.MakeIntangible)),
-            Cue(new(K.MakeInvisible)),
-            Show(6, 2),
-            Cue(new(K.GoToIfSamusDistant, Target: P.ClosedFacingRight)),
-            FallInto(P.OpenFacingRight),
-        ],
-        [P.OpenFacingRight] =
-        [
-            Show(10, 2),
-            Cue(new(K.GoToIfSamusDistant, Target: P.CloseFacingRight)),
-            GoTo(P.OpenFacingRight),
-        ],
-        [P.CloseFacingRight] =
-        [
-            Cue(new(K.MakeTangible)),
-            Cue(new(K.MakeVisible)),
-            Show(10, 5),
-            Show(9, 5),
-            Show(8, 5),
-            Show(7, 5),
-            FallInto(P.ClosedFacingRight),
-        ],
-        [P.ClosedFacingRight] =
-        [
-            Cue(new(K.MakeTangible)),
-            Cue(new(K.MakeVisible)),
-            FallInto(P.ClosedFacingRightWait),
-        ],
-        [P.ClosedFacingRightWait] =
-        [
-            Show(6, 2),
-            Cue(new(K.GoToIfSamusDistant, Target: P.ClosedFacingRightWait)),
-            Cue(new(K.PlayOpeningSound)),
-            Show(7, 5),
-            Show(8, 5),
-            Show(9, 5),
-            Show(10, 5),
-            Cue(new(K.MakeIntangible)),
-            Cue(new(K.MakeInvisible)),
-            GoTo(P.OpenFacingRight),
-        ],
-        [P.NormalFacingLeft] =
-        [
-            Cue(new(K.MakeIntangible)),
-            Cue(new(K.MakeInvisible)),
-            Show(6, 2),
-            Cue(new(K.GoToIfSamusDistant, Target: P.ClosedFacingLeft)),
-            FallInto(P.OpenFacingLeft),
-        ],
-        [P.OpenFacingLeft] =
-        [
-            Show(1, 2),
-            Cue(new(K.GoToIfSamusDistant, Target: P.CloseFacingLeft)),
-            GoTo(P.OpenFacingLeft),
-        ],
-        [P.CloseFacingLeft] =
-        [
-            Cue(new(K.MakeTangible)),
-            Cue(new(K.MakeVisible)),
-            Show(5, 5),
-            Show(4, 5),
-            Show(3, 5),
-            Show(2, 5),
-            FallInto(P.ClosedFacingLeft),
-        ],
-        [P.ClosedFacingLeft] =
-        [
-            Cue(new(K.MakeTangible)),
-            Cue(new(K.MakeVisible)),
-            FallInto(P.ClosedFacingLeftWait),
-        ],
-        [P.ClosedFacingLeftWait] =
-        [
-            Show(1, 2),
-            Cue(new(K.GoToIfSamusDistant, Target: P.ClosedFacingLeftWait)),
-            Cue(new(K.PlayOpeningSound)),
-            Show(2, 5),
-            Show(3, 5),
-            Show(4, 5),
-            Show(5, 5),
-            Cue(new(K.MakeIntangible)),
-            Cue(new(K.MakeInvisible)),
-            GoTo(P.OpenFacingLeft),
-        ],
-        [P.RotatingElevatorPreExplosionOverlay] =
-        [
-            Cue(new(K.MakeIntangible)),
-            FallInto(P.RotatingElevatorPreExplosionOverlayLoop),
-        ],
-        [P.RotatingElevatorPreExplosionOverlayLoop] =
-        [
-            Show(0, 1),
-            GoTo(P.RotatingElevatorPreExplosionOverlayLoop),
-        ],
-        [P.RotatingElevatorInvisibleWall] =
-        [
-            Cue(new(K.GoToIfRidleyNotEscaped, Target: P.NormalFacingLeft)),
-            Cue(new(K.MakeTangible)),
-            Cue(new(K.MakeInvisible)),
-            FallInto(P.RotatingElevatorInvisibleWallLoop),
-        ],
-        [P.RotatingElevatorInvisibleWallLoop] =
-        [
-            Show(1, 1),
-            GoTo(P.RotatingElevatorInvisibleWallLoop),
-        ],
-        [P.RidleyEscapeMode7LeftWall] =
-        [
-            Cue(new(K.MakeIntangible)),
-            FallInto(P.RidleyEscapeMode7LeftWallLoop),
-        ],
-        [P.RidleyEscapeMode7LeftWallLoop] =
-        [
-            Show(11, 1),
-            GoTo(P.RidleyEscapeMode7LeftWallLoop),
-        ],
-        [P.RidleyEscapeMode7RightWall] =
-        [
-            Cue(new(K.MakeIntangible)),
-            FallInto(P.RidleyEscapeMode7RightWallLoop),
-        ],
-        [P.RidleyEscapeMode7RightWallLoop] =
-        [
-            Show(12, 1),
-            GoTo(P.RidleyEscapeMode7RightWallLoop),
-        ],
-    });
+    /// <summary>A right-facing door's slide, from open to closed, which the door of Ridley's room shows too.</summary>
+    private static CeresDoorPoses RightFacing { get; } = new(EnemyFrameId.CeresDoorFacingRightOpen, EnemyFrameId.CeresDoorFacingRightThreeQuartersOpen,
+        EnemyFrameId.CeresDoorFacingRightHalfOpen, EnemyFrameId.CeresDoorFacingRightQuarterOpen, EnemyFrameId.CeresDoorFacingRightClosed);
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<CeresDoorProgram, CeresDoorFrame, CeresDoorCue> Show(int pose, int duration) => AnimationProgramStep<CeresDoorProgram, CeresDoorFrame, CeresDoorCue>.Show(new(pose), duration);
+    /// <summary>A left-facing door's slide, from open to closed.</summary>
+    private static CeresDoorPoses LeftFacing { get; } = new(EnemyFrameId.CeresDoorFacingLeftOpen, EnemyFrameId.CeresDoorFacingLeftThreeQuartersOpen,
+        EnemyFrameId.CeresDoorFacingLeftHalfOpen, EnemyFrameId.CeresDoorFacingLeftQuarterOpen, EnemyFrameId.CeresDoorFacingLeftClosed);
+
+    /// <summary>The updates each picture of an ordinary door's slide shows for as it closes or opens.</summary>
+    private const int SlideUpdates = 5;
+
+    /// <summary>Every segment's beats for a door facing right and for one facing left (#2557).</summary>
+    private static Dictionary<HorizontalDirection, AnimationSegments<CeresDoorSegment, EnemyFrameId, CeresDoorCue>> SegmentsBySide { get; } =
+        new Dictionary<HorizontalDirection, AnimationSegments<CeresDoorSegment, EnemyFrameId, CeresDoorCue>>
+        {
+            [HorizontalDirection.Right] = new(SegmentBeats(RightFacing)),
+            [HorizontalDirection.Left] = new(SegmentBeats(LeftFacing)),
+        };
+
+    /// <summary>The animation that starts at each segment of a door facing right and of one facing left.</summary>
+    private static Dictionary<HorizontalDirection, Dictionary<CeresDoorSegment, Animation<CeresDoorSegment>>> StartingAtBySide { get; } =
+        new Dictionary<HorizontalDirection, Dictionary<CeresDoorSegment, Animation<CeresDoorSegment>>>
+        {
+            [HorizontalDirection.Right] = Starts(SegmentsBySide[HorizontalDirection.Right]),
+            [HorizontalDirection.Left] = Starts(SegmentsBySide[HorizontalDirection.Left]),
+        };
+
+    /// <summary>Every picture a Ceres door or wall shows, either way it faces.</summary>
+    internal static IReadOnlySet<EnemyFrameId> Frames { get; } =
+        SegmentsBySide.Values.SelectMany(segments => segments.Frames).ToHashSet();
+
+    /// <summary>Every segment's beats for a door or wall facing <paramref name="facing"/>.</summary>
+    /// <param name="facing">The way the door faces, choosing an ordinary door's pictures.</param>
+    internal static AnimationSegments<CeresDoorSegment, EnemyFrameId, CeresDoorCue> Segments(HorizontalDirection facing) => SegmentsBySide[facing];
+
+    /// <summary>The animation that starts at <paramref name="segment"/> for a door facing <paramref name="facing"/>.</summary>
+    internal static Animation<CeresDoorSegment> StartingWith(HorizontalDirection facing, CeresDoorSegment segment) => StartingAtBySide[facing][segment];
+
+    /// <summary>
+    /// Every segment's beats, an ordinary door's showing <paramref name="door"/>'s slide: it closes from open to a quarter
+    /// open and opens back the other way. The door of Ridley's room always shows the right-facing slide.
+    /// </summary>
+    private static Dictionary<CeresDoorSegment, AnimationBeat<EnemyFrameId, CeresDoorCue>[]> SegmentBeats(CeresDoorPoses door) => new()
+    {
+        [P.RidleyRoomDoor] =
+        [
+            Cue(new(K.MakeIntangible)),
+            Cue(new(K.MakeInvisible)),
+            Wait(2),
+            Cue(new(K.MakeTangible)),
+            Cue(new(K.MakeVisible)),
+            .. Beats.Steady(2, RightFacing.Open, RightFacing.ThreeQuartersOpen, RightFacing.HalfOpen, RightFacing.QuarterOpen),
+            Cue(new(K.ShowOverlay)),
+            Show(RightFacing.Closed, 1),
+            Cue(new(K.MakeInvisible)),
+        ],
+        [P.RidleyRoomDoorWait] =
+        [
+            Wait(2),
+            Cue(new(K.RidleyRoomDoorWaits)),
+            Cue(new(K.MakeVisibleAndShowActor)),
+        ],
+        [P.Door] =
+        [
+            Cue(new(K.MakeIntangible)),
+            Cue(new(K.MakeInvisible)),
+            Wait(2),
+            Cue(new(K.DoorAppears)),
+        ],
+        [P.Open] =
+        [
+            Wait(2),
+            Cue(new(K.DoorStandsOpen)),
+        ],
+        [P.Close] =
+        [
+            Cue(new(K.MakeTangible)),
+            Cue(new(K.MakeVisible)),
+            .. Closing(door),
+        ],
+        [P.Closed] =
+        [
+            Cue(new(K.MakeTangible)),
+            Cue(new(K.MakeVisible)),
+        ],
+        [P.ClosedWait] =
+        [
+            Show(door.Closed, 2),
+            Cue(new(K.DoorStandsClosed)),
+            Cue(new(K.PlayOpeningSound)),
+            .. Beats.Backwards(Closing(door)),
+            Cue(new(K.MakeIntangible)),
+            Cue(new(K.MakeInvisible)),
+        ],
+        [P.ElevatorDoor] =
+        [
+            Cue(new(K.MakeIntangible)),
+            Hold(EnemyFrameId.CeresElevatorDoorBlocked),
+        ],
+        [P.ElevatorRoomWall] =
+        [
+            Cue(new(K.ElevatorRoomWallAppears)),
+            Cue(new(K.MakeTangible)),
+            Cue(new(K.MakeInvisible)),
+        ],
+        [P.GetawayChamberLeftWall] =
+        [
+            Cue(new(K.MakeIntangible)),
+            Hold(EnemyFrameId.CeresGetawayChamberLeftWall),
+        ],
+        [P.GetawayChamberRightWall] =
+        [
+            Cue(new(K.MakeIntangible)),
+            Hold(EnemyFrameId.CeresGetawayChamberRightWall),
+        ],
+    };
+
+    /// <summary><paramref name="door"/> sliding shut: open, three quarters, half and a quarter open, each for the slide's updates.</summary>
+    private static AnimationBeat<EnemyFrameId, CeresDoorCue>[] Closing(CeresDoorPoses door) =>
+        Beats.Steady(SlideUpdates, door.Open, door.ThreeQuartersOpen, door.HalfOpen, door.QuarterOpen);
+
+    /// <summary>
+    /// The animation that starts at each segment an owner starts, at the door's start or on a waiting door's event. An open
+    /// door is only reached from the segment before it. A door's segments run on in one order, closing, closed and waiting
+    /// shut, before it stands open again; each start runs on from its own segment. The elevator room's blocked door and the
+    /// getaway chamber's walls rest on their picture for good once their setup has run, and the elevator room's wall, once
+    /// Ridley has escaped, stands unseen for good. Each phase plays every beat of its segment (#2424).
+    /// </summary>
+    private static Dictionary<CeresDoorSegment, Animation<CeresDoorSegment>> Starts(AnimationSegments<CeresDoorSegment, EnemyFrameId, CeresDoorCue> segments)
+    {
+        Animation<CeresDoorSegment> RunningOn(params P[] lead) =>
+            Animation<CeresDoorSegment>.LeadingInto([.. lead.Select(segments.Whole)], [segments.Whole(P.Open)]);
+        return new()
+        {
+            [P.RidleyRoomDoor] = RunningOn(P.RidleyRoomDoor, P.RidleyRoomDoorWait, P.Closed, P.ClosedWait),
+            [P.RidleyRoomDoorWait] = RunningOn(P.RidleyRoomDoorWait, P.Closed, P.ClosedWait),
+            [P.Door] = RunningOn(P.Door),
+            [P.Close] = RunningOn(P.Close, P.Closed, P.ClosedWait),
+            [P.Closed] = RunningOn(P.Closed, P.ClosedWait),
+            [P.ClosedWait] = RunningOn(P.ClosedWait),
+            [P.ElevatorDoor] = new([segments.Whole(P.ElevatorDoor)], AnimationEnd.Holds),
+            [P.ElevatorRoomWall] = new([segments.Whole(P.ElevatorRoomWall)], AnimationEnd.Holds),
+            [P.GetawayChamberLeftWall] = new([segments.Whole(P.GetawayChamberLeftWall)], AnimationEnd.Holds),
+            [P.GetawayChamberRightWall] = new([segments.Whole(P.GetawayChamberRightWall)], AnimationEnd.Holds),
+        };
+    }
+
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, CeresDoorCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, CeresDoorCue>.Frame(frame, duration);
+
+    /// <summary>
+    /// Waits <paramref name="duration"/> updates while the door is unseen (#2424): it shows nothing, so it names no picture.
+    /// </summary>
+    private static AnimationBeat<EnemyFrameId, CeresDoorCue> Wait(int duration) => new AnimationBeat<EnemyFrameId, CeresDoorCue>.Pause(duration);
+
+    /// <summary>Shows <paramref name="frame"/> for good (#2096): a blocked door or a wall rests on its picture.</summary>
+    private static AnimationBeat<EnemyFrameId, CeresDoorCue> Hold(EnemyFrameId frame) => new AnimationBeat<EnemyFrameId, CeresDoorCue>.HeldFrame(frame);
 
     /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<CeresDoorProgram, CeresDoorFrame, CeresDoorCue> Cue(CeresDoorCue cue) => AnimationProgramStep<CeresDoorProgram, CeresDoorFrame, CeresDoorCue>.Publish(cue);
-
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<CeresDoorProgram, CeresDoorFrame, CeresDoorCue> GoTo(CeresDoorProgram program) => AnimationProgramStep<CeresDoorProgram, CeresDoorFrame, CeresDoorCue>.GoTo(program);
-
-    /// <summary>Runs on into <paramref name="program"/>, authored next.</summary>
-    private static AnimationProgramStep<CeresDoorProgram, CeresDoorFrame, CeresDoorCue> FallInto(CeresDoorProgram program) => AnimationProgramStep<CeresDoorProgram, CeresDoorFrame, CeresDoorCue>.FallInto(program);
-
+    private static AnimationBeat<EnemyFrameId, CeresDoorCue> Cue(CeresDoorCue cue) => new AnimationBeat<EnemyFrameId, CeresDoorCue>.Event(cue);
 }

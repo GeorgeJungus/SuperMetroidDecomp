@@ -1,15 +1,13 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.Core;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Hud;
-using SuperMetroid.Core.Hud.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 
 namespace SuperMetroid.AssetExtraction.Hud;
 
 /// <summary>Extracts the seven large item-instruction panels as editable presentation data.</summary>
-[CpuBusBoundary("codec: ROM item-instruction message panel tilemaps → gameplay message panels")]
 public static class GameplayMessagePanelExtractor
 {
     /// <summary>Imports the seven large item-instruction panels with their raw templates, decoded titles, and shared border.</summary>
@@ -24,49 +22,49 @@ public static class GameplayMessagePanelExtractor
         var panels = new Dictionary<string, GameplayMessagePanel>(StringComparer.Ordinal);
         foreach (GameplayMessageId id in GameplayMessagePanelDefinitions.MessageIds)
         {
-            int definition = GameplayMessageRomData.Assets.DefinitionTable +
-                ((byte)id - 1) * GameplayMessageRomData.Layout.DefinitionBytes;
-            ushort setup = CartridgeImportSource.Require(bus).ReadCartridgeWord(definition);
-            ushort draw = CartridgeImportSource.Require(bus).ReadCartridgeWord((definition + 2));
-            ushort pointer = CartridgeImportSource.Require(bus).ReadCartridgeWord((definition + 4));
-            ushort next = CartridgeImportSource.Require(bus).ReadCartridgeWord((definition + GameplayMessageRomData.Layout.DefinitionBytes + 4));
-            GameplayMessageRoutine expectedSetup = GameplayMessagePanelDefinitions.ButtonBinding(id) switch
+            int definition = HudSourceDefinitions.Messages.DefinitionTable +
+                GameplayMessageNumbers.DefinitionEntry(id) * HudSourceDefinitions.Messages.DefinitionBytes;
+            int setup = bus.ReadCartridgeWord(definition);
+            int draw = bus.ReadCartridgeWord((definition + 2));
+            int pointer = bus.ReadCartridgeWord((definition + 4));
+            int next = bus.ReadCartridgeWord((definition + HudSourceDefinitions.Messages.DefinitionBytes + 4));
+            GameplayMessageRoutine expectedSetup = GameplayMessageButtons.PanelBinding(id) switch
             {
                 GameplayMessagePanelButtonBinding.Shoot => GameplayMessageRoutine.PatchShootButton,
                 GameplayMessagePanelButtonBinding.Run => GameplayMessageRoutine.PatchRunButton,
-                GameplayMessagePanelButtonBinding.None => throw new InvalidDataException(
+                null => throw new InvalidDataException(
                     $"Gameplay-message panel {id} lacks a compiled button binding."),
                 _ => throw new InvalidDataException(
                     $"Gameplay-message panel {id} lacks a compiled button binding."),
             };
-            if (ClosedNativeWords.Decode<GameplayMessageRoutine>(setup, "message setup routine") != expectedSetup ||
-                ClosedNativeWords.Decode<GameplayMessageRoutine>(draw, "message draw routine") != GameplayMessageRoutine.DrawLargeTilemap ||
+            if (GameplayMessageRoutineWords.Routines.Decode(setup, "message setup routine") != expectedSetup ||
+                GameplayMessageRoutineWords.Routines.Decode(draw, "message draw routine") != GameplayMessageRoutine.DrawLargeTilemap ||
                 next - pointer != GameplayMessagePanelDefinitions.ContentWords * sizeof(ushort))
             {
                 throw new InvalidDataException(
                     $"Gameplay message {id} is not the expected four-row cartridge panel.");
             }
 
-            var template = new GameplayMessageTitleCell[
+            var template = new BackgroundTile[
                 GameplayMessagePanelDefinitions.ContentWords];
-            int content = GameplayMessageRomData.Assets.BankBase | pointer;
+            int content = HudSourceDefinitions.Messages.BankBase | pointer;
             for (int word = 0; word < template.Length; word++)
-                template[word] = new() { Word = CartridgeImportSource.Require(bus).ReadCartridgeWord((content + word * sizeof(ushort))) };
+                template[word] = BackgroundTileWords.ToTile(bus.ReadCartridgeWord((content + word * sizeof(ushort))));
 
-            GameplayMessageTitleCell[] visible = template.AsSpan(
+            BackgroundTile[] visible = template.AsSpan(
                 GameplayMessagePanelDefinitions.OuterLeftColumns,
                 GameplayMessagePanelDefinitions.VisibleColumns).ToArray();
-            int palette = (visible.First(cell =>
-                GameplayMessageTitlePresentation.DecodeGlyph(cell.Word.Raw) != ' ').Word.Raw >> 10) & 7;
+            int palette = visible.First(cell =>
+                GameplayMessageTitlePresentation.DecodeGlyph(cell) != ' ').ColourVariant;
             string paddedTitle = new(visible.Select((cell, column) =>
             {
-                if (((cell.Word.Raw >> 10) & 7) != palette)
+                if (cell.ColourVariant != palette)
                     throw new InvalidDataException(
                         $"Gameplay-message panel {id} mixes palettes in title column {column}.");
-                return GameplayMessageTitlePresentation.DecodeGlyph(cell.Word.Raw);
+                return GameplayMessageTitlePresentation.DecodeGlyph(cell);
             }).ToArray());
             int leadingSpaces = paddedTitle.Length - paddedTitle.TrimStart().Length;
-            panels.Add(id.ToString(), new()
+            panels.Add(GameplayMessageIdKeys.Installed.Of(id), new()
             {
                 Title = paddedTitle.Trim(),
                 Palette = palette,
@@ -75,9 +73,9 @@ public static class GameplayMessagePanelExtractor
             });
         }
 
-        var border = new GameplayMessageTitleCell[GameplayMessageRomData.Layout.TilemapWidth];
+        var border = new BackgroundTile[GameplayMessageTilemapDefinitions.TilemapWidth];
         for (int column = 0; column < border.Length; column++)
-            border[column] = new() { Word = CartridgeImportSource.Require(bus).ReadCartridgeWord((GameplayMessageRomData.Assets.LargeBorder + column * sizeof(ushort))) };
+            border[column] = BackgroundTileWords.ToTile(bus.ReadCartridgeWord((HudSourceDefinitions.Messages.LargeBorder + column * sizeof(ushort))));
 
         using var output = new MemoryStream();
         GameplayMessagePanelPresentation.Write(output, new()

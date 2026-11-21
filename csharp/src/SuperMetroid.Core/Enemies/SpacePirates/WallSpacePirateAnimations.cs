@@ -1,195 +1,139 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using K = SuperMetroid.Core.Enemies.SpacePirates.WallSpacePirateCueKind;
-using P = SuperMetroid.Core.Enemies.SpacePirates.WallSpacePirateProgram;
-using SuperMetroid.Core.Enemies.SpacePirates.Artwork;
+using P = SuperMetroid.Core.Enemies.SpacePirates.WallSpacePirateSegment;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.SpacePirates;
 
 /// <summary>
-/// The wall Space Pirates' climb, jump and laser animations as typed programs (#641), in place of their bank-$B2 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="WallSpacePirateFrame"/> pose and each callback becomes a <see cref="WallSpacePirateCue"/> with its typed operands.
+/// The wall Space Pirates' climb, jump and laser animations (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and each cue is a <see cref="WallSpacePirateCue"/> with the values it acts on.
 /// </summary>
 internal static class WallSpacePirateAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<WallSpacePirateProgram, WallSpacePirateFrame, WallSpacePirateCue> Programs { get; } = new(
-        new Dictionary<WallSpacePirateProgram, AnimationProgramStep<WallSpacePirateProgram, WallSpacePirateFrame, WallSpacePirateCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<WallSpacePirateSegment, EnemyFrameId, WallSpacePirateCue> Segments { get; } = new(
+        new Dictionary<WallSpacePirateSegment, AnimationBeat<EnemyFrameId, WallSpacePirateCue>[]>
     {
-        [P.FireAndJumpLeft] =
-        [
-            Cue(new WallSpacePirateCue.SetFunction(Function: WallSpacePirateFunction.AttackAnimationOnRightWall)),
-            Show(14, 9),
-            Show(15, 15),
-            Cue(new WallSpacePirateCue.Command(K.FireLaserLeft)),
-            Wait(32),
-            Cue(new WallSpacePirateCue.Command(K.PrepareJumpLeft)),
-            Cue(new WallSpacePirateCue.SetFunction(Function: WallSpacePirateFunction.WallJumpingLeft)),
-            Cue(new WallSpacePirateCue.Command(K.PlayAttackSound)),
-            Show(16, 10),
-            Show(17, 1),
-            Hold,
-        ],
+        [P.FireAndJumpLeft] = FireAndJump(EnemyFrameId.WallPirateOnRightWallClawsTogether, EnemyFrameId.WallPirateOnRightWallClawsSpread, 15, HorizontalDirection.Left, EnemyFrameId.WallPirateReachingForLeftWall, EnemyFrameId.WallPirateCurledLeapingLeft),
         [P.LandedOnLeftWall] =
         [
-            Cue(new WallSpacePirateCue.SetFunction(Function: WallSpacePirateFunction.ClimbingLeftWall)),
-            Show(16, 10),
-            FallInto(P.MovingUpLeftWall),
+            Cue(new WallSpacePirateCue.BeginOnWall(WallSpacePirateAction.Climbing, HorizontalDirection.Left)),
+            Show(EnemyFrameId.WallPirateReachingForLeftWall, 10),
         ],
         [P.MovingUpLeftWall] =
         [
-            Cue(new WallSpacePirateCue.SetFunction(Function: WallSpacePirateFunction.ClimbingLeftWall)),
-            SetCounter(4),
-            FallInto(P.MovingUpLeftWallLoop),
+            Cue(new WallSpacePirateCue.BeginOnWall(WallSpacePirateAction.Climbing, HorizontalDirection.Left)),
         ],
-        [P.MovingUpLeftWallLoop] =
+        [P.ClimbingUpLeftWall] = Climbing(WallSpacePirateClimbPoses.LeftWall, -ClimbStepPixels),
+        [P.ChooseLeftWallClimb] =
         [
-            Show(0, 10),
-            Cue(new WallSpacePirateCue.ClimbLeftWall(ClimbPixels: -3)),
-            Show(1, 8),
-            Cue(new WallSpacePirateCue.ClimbLeftWall(ClimbPixels: -3)),
-            Show(2, 5),
-            Cue(new WallSpacePirateCue.ClimbLeftWall(ClimbPixels: -3)),
-            Show(3, 8),
-            Cue(new WallSpacePirateCue.ClimbLeftWall(ClimbPixels: -3)),
-            Show(4, 10),
-            Cue(new WallSpacePirateCue.ClimbLeftWall(ClimbPixels: -3)),
-            Show(3, 8),
-            Cue(new WallSpacePirateCue.ClimbLeftWall(ClimbPixels: -3)),
-            Show(2, 5),
-            Cue(new WallSpacePirateCue.ClimbLeftWall(ClimbPixels: -3)),
-            Show(1, 8),
-            RepeatWhileCounting(P.MovingUpLeftWallLoop),
-            Cue(new WallSpacePirateCue.Command(K.ChooseLeftWallDirection)),
-            Hold,
+            Cue(new WallSpacePirateCue.ChooseClimb(HorizontalDirection.Left)),
         ],
         [P.MovingDownLeftWall] =
         [
-            Cue(new WallSpacePirateCue.SetFunction(Function: WallSpacePirateFunction.ClimbingLeftWall)),
-            SetCounter(4),
-            FallInto(P.MovingDownLeftWallLoop),
+            Cue(new WallSpacePirateCue.BeginOnWall(WallSpacePirateAction.Climbing, HorizontalDirection.Left)),
         ],
-        [P.MovingDownLeftWallLoop] =
-        [
-            Show(0, 10),
-            Cue(new WallSpacePirateCue.ClimbLeftWall(ClimbPixels: 3)),
-            Show(1, 8),
-            Cue(new WallSpacePirateCue.ClimbLeftWall(ClimbPixels: 3)),
-            Show(2, 5),
-            Cue(new WallSpacePirateCue.ClimbLeftWall(ClimbPixels: 3)),
-            Show(3, 8),
-            Cue(new WallSpacePirateCue.ClimbLeftWall(ClimbPixels: 3)),
-            Show(4, 10),
-            Cue(new WallSpacePirateCue.ClimbLeftWall(ClimbPixels: 3)),
-            Show(3, 8),
-            Cue(new WallSpacePirateCue.ClimbLeftWall(ClimbPixels: 3)),
-            Show(2, 5),
-            Cue(new WallSpacePirateCue.ClimbLeftWall(ClimbPixels: 3)),
-            Show(1, 8),
-            RepeatWhileCounting(P.MovingDownLeftWallLoop),
-            Cue(new WallSpacePirateCue.Command(K.ChooseLeftWallDirection)),
-            Hold,
-        ],
-        [P.FireAndJumpRight] =
-        [
-            Cue(new WallSpacePirateCue.SetFunction(Function: WallSpacePirateFunction.AttackAnimationOnLeftWall)),
-            Show(5, 9),
-            Show(6, 1),
-            Cue(new WallSpacePirateCue.Command(K.FireLaserRight)),
-            Wait(32),
-            Cue(new WallSpacePirateCue.Command(K.PrepareJumpRight)),
-            Cue(new WallSpacePirateCue.SetFunction(Function: WallSpacePirateFunction.WallJumpingRight)),
-            Cue(new WallSpacePirateCue.Command(K.PlayAttackSound)),
-            Show(7, 10),
-            Show(8, 1),
-            Hold,
-        ],
+        [P.ClimbingDownLeftWall] = Climbing(WallSpacePirateClimbPoses.LeftWall, ClimbStepPixels),
+        [P.FireAndJumpRight] = FireAndJump(EnemyFrameId.WallPirateOnLeftWallClawsTogether, EnemyFrameId.WallPirateOnLeftWallClawsSpread, 1, HorizontalDirection.Right, EnemyFrameId.WallPirateReachingForRightWall, EnemyFrameId.WallPirateCurledLeapingRight),
         [P.LandedOnRightWall] =
         [
-            Cue(new WallSpacePirateCue.SetFunction(Function: WallSpacePirateFunction.ClimbingRightWall)),
-            Show(7, 10),
-            FallInto(P.MovingDownRightWall),
+            Cue(new WallSpacePirateCue.BeginOnWall(WallSpacePirateAction.Climbing, HorizontalDirection.Right)),
+            Show(EnemyFrameId.WallPirateReachingForRightWall, 10),
         ],
         [P.MovingDownRightWall] =
         [
-            Cue(new WallSpacePirateCue.SetFunction(Function: WallSpacePirateFunction.ClimbingRightWall)),
-            SetCounter(4),
-            FallInto(P.MovingDownRightWallLoop),
+            Cue(new WallSpacePirateCue.BeginOnWall(WallSpacePirateAction.Climbing, HorizontalDirection.Right)),
         ],
-        [P.MovingDownRightWallLoop] =
+        [P.ClimbingDownRightWall] = Climbing(WallSpacePirateClimbPoses.RightWall, ClimbStepPixels),
+        [P.ChooseRightWallClimb] =
         [
-            Show(9, 10),
-            Cue(new WallSpacePirateCue.ClimbRightWall(ClimbPixels: 3)),
-            Show(10, 8),
-            Cue(new WallSpacePirateCue.ClimbRightWall(ClimbPixels: 3)),
-            Show(11, 5),
-            Cue(new WallSpacePirateCue.ClimbRightWall(ClimbPixels: 3)),
-            Show(12, 8),
-            Cue(new WallSpacePirateCue.ClimbRightWall(ClimbPixels: 3)),
-            Show(13, 10),
-            Cue(new WallSpacePirateCue.ClimbRightWall(ClimbPixels: 3)),
-            Show(12, 8),
-            Cue(new WallSpacePirateCue.ClimbRightWall(ClimbPixels: 3)),
-            Show(11, 5),
-            Cue(new WallSpacePirateCue.ClimbRightWall(ClimbPixels: 3)),
-            Show(10, 8),
-            RepeatWhileCounting(P.MovingDownRightWallLoop),
-            Cue(new WallSpacePirateCue.Command(K.ChooseRightWallDirection)),
-            Hold,
+            Cue(new WallSpacePirateCue.ChooseClimb(HorizontalDirection.Right)),
         ],
         [P.MovingUpRightWall] =
         [
-            Cue(new WallSpacePirateCue.SetFunction(Function: WallSpacePirateFunction.ClimbingRightWall)),
-            SetCounter(4),
-            FallInto(P.MovingUpRightWallLoop),
+            Cue(new WallSpacePirateCue.BeginOnWall(WallSpacePirateAction.Climbing, HorizontalDirection.Right)),
         ],
-        [P.MovingUpRightWallLoop] =
-        [
-            Show(9, 10),
-            Cue(new WallSpacePirateCue.ClimbRightWall(ClimbPixels: -3)),
-            Show(10, 8),
-            Cue(new WallSpacePirateCue.ClimbRightWall(ClimbPixels: -3)),
-            Show(11, 5),
-            Cue(new WallSpacePirateCue.ClimbRightWall(ClimbPixels: -3)),
-            Show(12, 8),
-            Cue(new WallSpacePirateCue.ClimbRightWall(ClimbPixels: -3)),
-            Show(13, 10),
-            Cue(new WallSpacePirateCue.ClimbRightWall(ClimbPixels: -3)),
-            Show(12, 8),
-            Cue(new WallSpacePirateCue.ClimbRightWall(ClimbPixels: -3)),
-            Show(11, 5),
-            Cue(new WallSpacePirateCue.ClimbRightWall(ClimbPixels: -3)),
-            Show(10, 8),
-            RepeatWhileCounting(P.MovingUpRightWallLoop),
-            Cue(new WallSpacePirateCue.Command(K.ChooseRightWallDirection)),
-            Hold,
-        ],
+        [P.ClimbingUpRightWall] = Climbing(WallSpacePirateClimbPoses.RightWall, -ClimbStepPixels),
     });
 
-    /// <summary>The spritemaps <paramref name="programs"/> show, in authored order with repeats.</summary>
-    internal static IEnumerable<ushort> Spritemaps(params WallSpacePirateProgram[] programs) =>
-        programs.SelectMany(program => Programs.Steps(program))
-            .OfType<AnimationProgramStep<P, WallSpacePirateFrame, WallSpacePirateCue>.ShowStep>()
-            .Select(step => WallSpacePirateFrameDefinitions.Spritemap(step.Frame));
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    private static Dictionary<WallSpacePirateSegment, Animation<WallSpacePirateSegment>> StartingAt { get; } = new Dictionary<WallSpacePirateSegment, Animation<WallSpacePirateSegment>>
+    {
+        [P.FireAndJumpLeft] = new([Segments.Whole(P.FireAndJumpLeft)], AnimationEnd.Holds),
+        [P.LandedOnLeftWall] = new([Segments.Whole(P.LandedOnLeftWall), .. Climb(P.MovingUpLeftWall, P.ClimbingUpLeftWall, P.ChooseLeftWallClimb)], AnimationEnd.Holds),
+        [P.MovingUpLeftWall] = new(Climb(P.MovingUpLeftWall, P.ClimbingUpLeftWall, P.ChooseLeftWallClimb), AnimationEnd.Holds),
+        [P.MovingDownLeftWall] = new(Climb(P.MovingDownLeftWall, P.ClimbingDownLeftWall, P.ChooseLeftWallClimb), AnimationEnd.Holds),
+        [P.FireAndJumpRight] = new([Segments.Whole(P.FireAndJumpRight)], AnimationEnd.Holds),
+        [P.LandedOnRightWall] = new([Segments.Whole(P.LandedOnRightWall), .. Climb(P.MovingDownRightWall, P.ClimbingDownRightWall, P.ChooseRightWallClimb)], AnimationEnd.Holds),
+        [P.MovingDownRightWall] = new(Climb(P.MovingDownRightWall, P.ClimbingDownRightWall, P.ChooseRightWallClimb), AnimationEnd.Holds),
+        [P.MovingUpRightWall] = new(Climb(P.MovingUpRightWall, P.ClimbingUpRightWall, P.ChooseRightWallClimb), AnimationEnd.Holds),
+    };
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<WallSpacePirateProgram, WallSpacePirateFrame, WallSpacePirateCue> Show(int pose, int duration) => AnimationProgramStep<WallSpacePirateProgram, WallSpacePirateFrame, WallSpacePirateCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<WallSpacePirateSegment> StartingWith(WallSpacePirateSegment segment) => StartingAt[segment];
+
+    /// <summary>
+    /// A climb (#2276): its entry cue <paramref name="entry"/>, the climb <paramref name="climb"/> over (<see cref="ClimbRepeats"/>), then the
+    /// choice <paramref name="choice"/> of the next.
+    /// </summary>
+    private static AnimationPhase<WallSpacePirateSegment>[] Climb(WallSpacePirateSegment entry, WallSpacePirateSegment climb, WallSpacePirateSegment choice) =>
+        [Segments.Whole(entry), Segments.Repeated(climb, ClimbRepeats), Segments.Whole(choice)];
+
+    /// <summary>The times a climb plays before the pirate chooses the next.</summary>
+    private const int ClimbRepeats = 4;
+
+    /// <summary>The whole pixels each step of a climb moves the pirate along its wall.</summary>
+    private const int ClimbStepPixels = 3;
+
+    /// <summary>
+    /// A climb on <paramref name="poses"/>'s wall (#2451): its poses in order, each after the first a step of
+    /// <paramref name="climbPixels"/> down the wall (negative up) later, so a climb up and a climb down one wall show the
+    /// same poses.
+    /// </summary>
+    private static AnimationBeat<EnemyFrameId, WallSpacePirateCue>[] Climbing(WallSpacePirateClimbPoses poses, int climbPixels) =>
+    [
+        Show(poses.LegsHanging, 10),
+        Cue(new WallSpacePirateCue.Climb(poses.Wall, climbPixels)),
+        Show(poses.KneesBending, 8),
+        Cue(new WallSpacePirateCue.Climb(poses.Wall, climbPixels)),
+        Show(poses.KneesTucked, 5),
+        Cue(new WallSpacePirateCue.Climb(poses.Wall, climbPixels)),
+        Show(poses.LegsPushing, 8),
+        Cue(new WallSpacePirateCue.Climb(poses.Wall, climbPixels)),
+        Show(poses.LegsStretched, 10),
+        Cue(new WallSpacePirateCue.Climb(poses.Wall, climbPixels)),
+        Show(poses.LegsPushing, 8),
+        Cue(new WallSpacePirateCue.Climb(poses.Wall, climbPixels)),
+        Show(poses.KneesTucked, 5),
+        Cue(new WallSpacePirateCue.Climb(poses.Wall, climbPixels)),
+        Show(poses.KneesBending, 8),
+    ];
+
+    /// <summary>A wall pirate's laser and leap over its wall's poses, <paramref name="clawsTogether"/>, <paramref name="clawsSpread"/>, <paramref name="spreadUpdates"/>, <paramref name="facing"/>, <paramref name="reaching"/>, <paramref name="curledLeaping"/>: it fires and jumps <paramref name="facing"/>, away from its wall.</summary>
+    private static AnimationBeat<EnemyFrameId, WallSpacePirateCue>[] FireAndJump(EnemyFrameId clawsTogether, EnemyFrameId clawsSpread, int spreadUpdates, HorizontalDirection facing, EnemyFrameId reaching, EnemyFrameId curledLeaping) =>
+    [
+        Cue(new WallSpacePirateCue.Begin(WallSpacePirateAction.Attacking)),
+        Show(clawsTogether, 9),
+        Show(clawsSpread, spreadUpdates),
+        Cue(new WallSpacePirateCue.FireLaser(facing)),
+        Wait(32),
+        Cue(new WallSpacePirateCue.PrepareJump(facing)),
+        Cue(new WallSpacePirateCue.BeginOnWall(WallSpacePirateAction.WallJumping, facing)),
+        Cue(new WallSpacePirateCue.Signal(K.PlayJumpSound)),
+        Show(reaching, 10),
+        Hold(curledLeaping),
+    ];
+
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, WallSpacePirateCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, WallSpacePirateCue>.Frame(frame, duration);
+
+    /// <summary>Shows <paramref name="frame"/> for good: a still picture rests on it until its owner plays another.</summary>
+    private static AnimationBeat<EnemyFrameId, WallSpacePirateCue> Hold(EnemyFrameId frame) => new AnimationBeat<EnemyFrameId, WallSpacePirateCue>.HeldFrame(frame);
 
     /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<WallSpacePirateProgram, WallSpacePirateFrame, WallSpacePirateCue> Cue(WallSpacePirateCue cue) => AnimationProgramStep<WallSpacePirateProgram, WallSpacePirateFrame, WallSpacePirateCue>.Publish(cue);
-
-    /// <summary>Loads the loop counter with <paramref name="count"/>.</summary>
-    private static AnimationProgramStep<WallSpacePirateProgram, WallSpacePirateFrame, WallSpacePirateCue> SetCounter(int count) => AnimationProgramStep<WallSpacePirateProgram, WallSpacePirateFrame, WallSpacePirateCue>.SetCounter(count);
-
-    /// <summary>Repeats from <paramref name="program"/> while the loop counter counts down.</summary>
-    private static AnimationProgramStep<WallSpacePirateProgram, WallSpacePirateFrame, WallSpacePirateCue> RepeatWhileCounting(WallSpacePirateProgram program) => AnimationProgramStep<WallSpacePirateProgram, WallSpacePirateFrame, WallSpacePirateCue>.RepeatWhileCounting(program);
+    private static AnimationBeat<EnemyFrameId, WallSpacePirateCue> Cue(WallSpacePirateCue cue) => new AnimationBeat<EnemyFrameId, WallSpacePirateCue>.Event(cue);
 
     /// <summary>Waits <paramref name="updates"/> updates on the current frame.</summary>
-    private static AnimationProgramStep<WallSpacePirateProgram, WallSpacePirateFrame, WallSpacePirateCue> Wait(int updates) => AnimationProgramStep<WallSpacePirateProgram, WallSpacePirateFrame, WallSpacePirateCue>.Wait(updates);
-
-    /// <summary>Runs on into <paramref name="program"/>, authored next.</summary>
-    private static AnimationProgramStep<WallSpacePirateProgram, WallSpacePirateFrame, WallSpacePirateCue> FallInto(WallSpacePirateProgram program) => AnimationProgramStep<WallSpacePirateProgram, WallSpacePirateFrame, WallSpacePirateCue>.FallInto(program);
-
-    /// <summary>Holds the last frame, as the native sleep does.</summary>
-    private static AnimationProgramStep<WallSpacePirateProgram, WallSpacePirateFrame, WallSpacePirateCue> Hold => AnimationProgramStep<WallSpacePirateProgram, WallSpacePirateFrame, WallSpacePirateCue>.Hold;
-
+    private static AnimationBeat<EnemyFrameId, WallSpacePirateCue> Wait(int updates) => new AnimationBeat<EnemyFrameId, WallSpacePirateCue>.Pause(updates);
 }

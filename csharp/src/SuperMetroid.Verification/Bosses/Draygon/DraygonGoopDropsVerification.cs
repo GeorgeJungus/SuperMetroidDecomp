@@ -18,16 +18,15 @@ internal static class DraygonGoopDropsVerification
     {
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true);
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.Draygon);
-        runtime.Player.IntroducedSamus.Health = 10;
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.Draygon);
+        runtime.Player.Samus.Health = 10;
         var enemies = runtime.Enemies;
-        var goop = enemies.Projectiles.EnemyProjectiles[^1];
-        goop.Kind = RoomEnemyProjectileKind.DraygonGoop;
-        goop.PreInstruction = EnemyProjectilePreInstruction.RTS_8684FB;
-        goop.StartAnimation(new DraygonProjectileAnimation(DraygonProjectileProgram.GoopShot));
+        var goop = enemies.OccupyProjectile(17, RoomEnemyProjectileKind.DraygonGoop);
+        goop.HoldStill();
+        goop.StartAnimation(new DraygonProjectileAnimation(enemies.DraygonBehavior.Shots.Goop, DraygonProjectileSegment.GoopShot));
         goop.Position = goop.Position.WithWhole(new(120, 240));
         var burstMaps = new HashSet<ushort>();
         for (int frame = 0; frame < 16; frame++)
@@ -43,17 +42,17 @@ internal static class DraygonGoopDropsVerification
         AssertEqual(2, burstMaps.Count, "retail goop burst displays both spritemaps");
         enemies.StepEnemyProjectiles(runtime.Room.LoadedLevelData, runtime.Player.Samus);
         AssertTrue(!goop.IsActive, "drop callback returns into native goto/delete tail");
-        var pickup = enemies.Projectiles.EnemyProjectiles.Single(projectile => projectile.EnemyHeaderPointer == EnemyDefinitionId.DraygonEye);
+        var pickup = enemies.Projectiles.EnemyProjectiles.Single(projectile => projectile.Kind == RoomEnemyProjectileKind.EnemyDeathPickup);
         AssertTrue(pickup.IsActive && pickup.SpritemapPointer != 0,
             "critical-energy drop becomes a live rendered pickup in the same handler pass");
         AssertEqual(120, pickup.Position.X.Whole, "drop uses destroyed goop world X");
         AssertEqual(240, pickup.Position.Y.Whole, "drop uses destroyed goop world Y");
-        AssertEqual(goop.SlotIndex - 1, pickup.SlotIndex,
+        AssertEqual(goop.Place - 1, pickup.Place,
             "drop allocation occurs before parent deletion in the descending shared pool");
         enemies.StepEnemyProjectiles(runtime.Room.LoadedLevelData, runtime.Player.Samus);
-        AssertEqual(1, enemies.Projectiles.EnemyProjectiles.Count(projectile => projectile.EnemyHeaderPointer == EnemyDefinitionId.DraygonEye),
+        AssertEqual(1, enemies.Projectiles.EnemyProjectiles.Count(projectile => projectile.Kind == RoomEnemyProjectileKind.EnemyDeathPickup),
             "deleted goop cannot repeatedly spawn its drop");
-        Console.WriteLine("Draygon goop: two burst images, native drop timing/header/position/slot, and deletion pass.");
+        Console.WriteLine("Draygon goop: two burst images, native drop timing/position/slot, and deletion pass.");
     }
 
     /// <summary>Runs the focused Draygon goop burst and pickup allocation check.</summary>

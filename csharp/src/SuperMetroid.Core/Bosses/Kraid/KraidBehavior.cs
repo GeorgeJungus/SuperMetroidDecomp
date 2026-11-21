@@ -7,35 +7,83 @@ using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Bosses.Kraid;
 
-/// <summary>The Kraid species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>The Kraid species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class KraidBehavior : IEnemySpecies, IEnemyEntityFactory
+internal sealed class KraidBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawnSettings>
 {
 
     /// <inheritdoc/>
-    public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [.. KraidPartDefinitions.Parts.Keys];
+    public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Kraid];
 
-    /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new KraidEntity(this, slot, common);
-    /// <summary>Kraid's BG2 body layer: his working map composed from the installed artwork and the tilemap of the frame he shows.</summary>
-    internal KraidBodyLayer BodyLayer { get; }
+    /// <summary>
+    /// Kraid's body, built the same way wherever it is set up; his seven other parts join the encounter his body offers
+    /// them as it sets up (<see cref="BeginKraid"/>), a respawned fingernail joining it again.
+    /// </summary>
+    /// <param name="registrar">The room's registry being composed.</param>
+    public void OfferCreations(EnemySpeciesRegistrar registrar)
+    {
+        Ensure.NotNull(registrar).Spawns<EnemySpawnSettings>(Definitions, Create);
+        registrar.Joins([
+            EnemyDefinitionId.KraidArm, EnemyDefinitionId.KraidFoot, EnemyDefinitionId.KraidLintBottom, EnemyDefinitionId.KraidLintMiddle,
+            EnemyDefinitionId.KraidLintTop, EnemyDefinitionId.KraidFirstNail, EnemyDefinitionId.KraidSecondNail,
+        ]);
+    }
+
+    /// <summary>Where his body offers his other parts the creation that builds each of them joining his encounter.</summary>
+    private readonly EnemyPartOffers _partOffers;
+
+    /// <summary>
+    /// Sets his body up in <paramref name="body"/>, beginning the encounter, and offers each of his other parts, which the
+    /// room lists after his body, the creation that builds it joining that encounter (#2218, #2554).
+    /// </summary>
+    /// <returns>The encounter, which the body holds from its setup.</returns>
+    internal KraidEnemyState BeginKraid(RoomEnemyPlace body)
+    {
+        KraidEnemyState state = Rise.InitializeKraidBody(body);
+        KraidParts parts = state.Parts;
+        Offer(EnemyDefinitionId.KraidArm, parts.Arm, (occupant, place, common) => new KraidArmEntity(this, occupant, place, common, state));
+        Offer(EnemyDefinitionId.KraidFoot, parts.Foot, (occupant, place, common) => new KraidFootEntity(this, occupant, place, common, state));
+        Offer(EnemyDefinitionId.KraidLintTop, parts.TopLint, (occupant, place, common) => new KraidLintEntity(this, occupant, place, common, KraidLintPart.Top, state));
+        Offer(EnemyDefinitionId.KraidLintMiddle, parts.MiddleLint, (occupant, place, common) => new KraidLintEntity(this, occupant, place, common, KraidLintPart.Middle, state));
+        Offer(EnemyDefinitionId.KraidLintBottom, parts.BottomLint, (occupant, place, common) => new KraidLintEntity(this, occupant, place, common, KraidLintPart.Bottom, state));
+        Offer(EnemyDefinitionId.KraidFirstNail, parts.FirstNail, (occupant, place, common) => new KraidNailEntity(this, occupant, place, common, KraidNailPart.First, state));
+        Offer(EnemyDefinitionId.KraidSecondNail, parts.SecondNail, (occupant, place, common) => new KraidNailEntity(this, occupant, place, common, KraidNailPart.Second, state));
+        return state;
+    }
+
+    /// <summary>
+    /// Offers <paramref name="part"/> the creation <paramref name="create"/> makes, for the place his body found it in as
+    /// his room lists it.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The room lists the part elsewhere than his body found it.</exception>
+    private void Offer(EnemyDefinitionId part, RoomEnemyPlace listed, Func<RoomEnemyOccupant, RoomEnemyPlace, EnemyCommonParticipation, KraidEntity> create) =>
+        _partOffers.Offer<EnemySpawnSettings>(part, (occupant, _, place, common) => place == listed
+            ? EnemyOccupant.Running(create(occupant, place, common))
+            : throw new InvalidDataException($"Kraid's {part} set up as enemy {place.Ordinal}, but his body lists enemy {listed.Ordinal} as it."));
+
+    /// <summary>Kraid's body, which joins its own reference as it is set up (#1877, #2146).</summary>
+    public EnemyOccupant Create(RoomEnemyOccupant occupant, EnemySpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) =>
+        EnemyOccupant.Running(new KraidBodyEntity(this, occupant, place, common));
+    /// <summary>Kraid's body layer: the body frame he shows, drawn from his installed body sheet.</summary>
+    private KraidBodyLayer BodyLayer { get; }
 
     /// <summary>Kraid's arrival: his room setup, the rise through the floor and his growth into the second phase.</summary>
     internal KraidRise Rise { get; }
 
-    /// <summary>Kraid's state and part lookups, part programs, function timer, random numbers and the sound he last requested.</summary>
-    internal KraidEncounterAccess Access { get; }
+    /// <summary>Kraid's part animations and states, random numbers and his sound and music requests.</summary>
+    private KraidEncounterAccess Access { get; }
 
-    /// <summary>Kraid's room background: its fade, color transitions, top and bottom tilemap transfers and the ceiling rocks.</summary>
-    internal KraidBackground Background { get; }
 
-    /// <summary>Kraid's head: the mouth-open attack and reaction, the eye glow and the health palettes.</summary>
-    internal KraidHead Head { get; }
+    /// <summary>Kraid's room background: its fade, color transitions and the ceiling rocks.</summary>
+    private KraidBackground Background { get; }
 
-    /// <summary>Kraid's death: the sink below the floor, the tilemap clears and the background fade.</summary>
-    internal KraidDeath Death { get; }
+    /// <summary>Kraid's head: the mouth-open attack and reaction, the eye glow and the health colours.</summary>
+    private KraidHead Head { get; }
 
-    /// <summary>Kraid's arm and foot: their setup, programs, lunges, retreats and walks.</summary>
+    /// <summary>Kraid's death: the sink below the floor, hiding his body and the background fade.</summary>
+    private KraidDeath Death { get; }
+
+    /// <summary>Kraid's arm and foot: their setup, animations, lunges, retreats and walks.</summary>
     internal KraidLimbs Limbs { get; }
 
     /// <summary>Kraid's lints, nails and spat rocks.</summary>
@@ -52,144 +100,117 @@ internal sealed class KraidBehavior : IEnemySpecies, IEnemyEntityFactory
     internal KraidBehavior(KraidBehaviorDependencies dependencies)
     {
         _bossArtwork = dependencies.Presentation.Artwork;
-        Access = new KraidEncounterAccess(dependencies.Room);
-        BodyLayer = new KraidBodyLayer(Access, _bossArtwork);
-        Background = new KraidBackground(dependencies.Projectiles, dependencies.Presentation.Surfaces, Access, _bossArtwork);
-        Head = new KraidHead(dependencies.Room, dependencies.Projectiles, dependencies.SlotTable, dependencies.Presentation.Surfaces, Access, Background);
-        Rise = new KraidRise(new KraidRiseDependencies { FrameResults = dependencies.FrameResults, Room = dependencies.Room, Projectiles = dependencies.Projectiles, Earthquake = dependencies.Earthquake, SlotTable = dependencies.SlotTable, Presentation = dependencies.Presentation.Surfaces, ZebetiteBehavior = dependencies.ZebetiteBehavior, BodyLayer = BodyLayer, Access = Access, Background = Background, Head = Head , BossArtwork = _bossArtwork });
-        Death = new KraidDeath(new KraidDeathDependencies { FrameResults = dependencies.FrameResults, Room = dependencies.Room, Earthquake = dependencies.Earthquake, SlotTable = dependencies.SlotTable, Presentation = dependencies.Presentation.Surfaces, DeathsAndDrops = dependencies.DeathsAndDrops, ZebetiteBehavior = dependencies.ZebetiteBehavior, Access = Access, Background = Background, Head = Head , BossArtwork = _bossArtwork });
-        Limbs = new KraidLimbs(dependencies.Room, dependencies.Earthquake, dependencies.SlotTable, Access);
-        Projectiles = new KraidProjectiles(dependencies.Room, dependencies.Terrain, dependencies.SlotTable, dependencies.Collision, dependencies.DeathsAndDrops, Access);
-        Combat = new KraidCombat(dependencies.Projectiles, dependencies.Audio, dependencies.SpriteObjects, dependencies.SlotTable, dependencies.Collision, Access);
+        _partOffers = dependencies.PartOffers;
+        Access = new KraidEncounterAccess(dependencies.Room, dependencies.Audio);
+        BodyLayer = new KraidBodyLayer(_bossArtwork);
+        Projectiles = new KraidProjectiles(dependencies.Room, dependencies.Terrain, dependencies.Collision, dependencies.DeathsAndDrops, Access);
+        Background = new KraidBackground(dependencies.Projectiles, dependencies.Presentation.Surfaces, Access, _bossArtwork, Projectiles.Rocks);
+        Head = new KraidHead(dependencies.Room, dependencies.Projectiles, Access, Background, Projectiles.SpitRock);
+        Rise = new KraidRise(new KraidRiseDependencies { PassEvents = dependencies.PassEvents, Room = dependencies.Room, Projectiles = dependencies.Projectiles, Earthquake = dependencies.Earthquake, Places = dependencies.Places, Presentation = dependencies.Presentation.Surfaces, CameraDistance = dependencies.CameraDistance, Access = Access, Background = Background, Head = Head, BodyLayer = BodyLayer });
+        Death = new KraidDeath(new KraidDeathDependencies { PassEvents = dependencies.PassEvents, Room = dependencies.Room, Earthquake = dependencies.Earthquake, Presentation = dependencies.Presentation.Surfaces, DeathsAndDrops = dependencies.DeathsAndDrops, CameraDistance = dependencies.CameraDistance, Access = Access, Background = Background, Head = Head });
+        Limbs = new KraidLimbs(dependencies.Room, dependencies.Earthquake, Access);
+        Combat = new KraidCombat(dependencies.Projectiles, dependencies.Audio, dependencies.EffectActors, dependencies.Collision);
     }
 
-    /// <summary>The native maximum timer the still lint and fingernail parts wait behind before their first frame.</summary>
-    internal const ushort KraidStillPartTimer = 32767;
-
     /// <summary>
-    /// Ports <c>MainAI_Kraid</c> ($A7:AC21): mouth-projectile collision, palette handling,
-    /// body-projectile collision and body-vs-Samus collision precede the function. A
-    /// killing mouth hit therefore reaches palette handling, which zeroes the hurt frame,
-    /// before the death initializer runs in this same frame.
+    /// Runs Kraid's body for one update: mouth-projectile collision, colour handling,
+    /// body-projectile collision and body-vs-Samus collision precede the phase. A
+    /// killing mouth hit therefore reaches colour handling, which settles his hurt flash on his health band's colours,
+    /// before the death setup runs in this same update.
     /// </summary>
-    internal void RunKraidBodyMain(
-        RoomEnemySlot body,
-        SamusState? samus,
+    private void RunKraidBodyMain(
+        RoomEnemyOccupant kraid,
+        KraidEnemyState state,
+        SamusState samus,
+        PseudoScrewCharge pseudoScrew,
         Position16<RoomPixels> camera,
-        VramWriteQueue? vramWriteQueue,
-        SamusProjectileSystem? samusProjectiles,
-        SamusBombProjectileSystem? sharedProjectiles)
+        SamusProjectileSystem samusProjectiles,
+        SamusBombProjectileSystem samusBombs)
     {
-        KraidEnemyState state = Access.RequireKraidState(body);
-        KraidShotSlots? shots = samusProjectiles is not null && sharedProjectiles is not null
-            ? new KraidShotSlots(samusProjectiles, sharedProjectiles)
-            : null;
-        if (shots is { } mouthShots)
-            Combat.ResolveKraidMouthProjectileHits(body, state, mouthShots);
-        Head.RunKraidPaletteHandling(body, state);
-        if (shots is { } bodyShots)
-            Combat.ResolveKraidBodyProjectileHits(body, state, bodyShots);
-        if (samus is not null)
-            Combat.ResolveKraidBodyContact(body, state, samus);
-        // `$A7:AC21` makes BG2 follow Kraid rather than the room. X radius is the native
-        // body's right-edge origin adjustment; 152 is the authored vertical anchor.
-        state.Bg2Scroll = new Position16<Bg2Pixels>(
-            unchecked((ushort)(camera.X - body.Position.X.Whole + body.Radius.X)),
-            unchecked((ushort)(camera.Y - body.Position.Y.Whole + 152)));
-        KraidAiFunction function = state.Parts[body.SlotIndex].Function;
-        if (function is >= KraidAiFunction.RestrictSamusToFirstScreen and
-            <= KraidAiFunction.RaiseBody)
-        {
-            Rise.RunKraidRiseFunction(body, state, samus);
-            return;
-        }
-        RunKraidCombatFunction(body, state, vramWriteQueue, camera.X);
+        RoomEnemyPlace body = kraid.Place;
+        IReadOnlyList<KraidPassProjectile> tested = TestedByShotPasses(samusProjectiles, samusBombs);
+        Combat.ResolveKraidMouthProjectileHits(kraid, state, tested);
+        Head.RunKraidHurtColours(body, state);
+        Combat.ResolveKraidBodyProjectileHits(body, state, tested);
+        Combat.ResolveKraidBodyContact(kraid, state, samus, pseudoScrew);
+        RunKraidBodyStage(body, state, camera.X, samus);
     }
 
-    /// <summary>Ports Kraid's main AI.</summary>
-    internal void RunKraidMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
+    /// <summary>Runs Kraid's main AI for his body in <paramref name="place"/>.</summary>
+    internal void RunKraidMainAi(RoomEnemyOccupant kraid, KraidEnemyState state, IEnemyAiFrame frame)
     {
-        RunKraidBodyMain(slot, frame.Samus, frame.Camera, frame.VramWriteQueue, frame.SamusProjectiles, frame.SharedProjectiles);
+        _ = kraid.Place;
+        RunKraidBodyMain(kraid, state, frame.Samus, frame.PseudoScrew, frame.Camera, frame.SamusProjectiles, frame.SamusBombs);
     }
-
-    /// <summary>Ports KraidArm's main AI.</summary>
-    internal void RunKraidArmMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
-    {
-        Limbs.RunKraidArmMain(slot, frame.Camera.Y);
-    }
-
-    /// <summary>Ports KraidLintTop's main AI.</summary>
-    internal void RunKraidLintTopMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
-    {
-        Projectiles.RunKraidLintMain(slot, frame.Samus);
-    }
-
-    /// <summary>Ports KraidFoot's main AI.</summary>
-    internal void RunKraidFootMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
-    {
-        Limbs.RunKraidFootMain(slot, frame.Camera.Y);
-    }
-
-    /// <summary>Ports KraidNail's main AI.</summary>
-    internal void RunKraidNailMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
-    {
-        Projectiles.RunKraidNailMain(slot, frame.Level);
-    }
-
-    /// <summary>The room backdrop characters Kraid reveals.</summary>
-    internal static readonly BgArtworkIdentity KraidRoomBackgroundIdentity = new("Kraid room background characters");
 
     /// <summary>
-    /// The counter-indexed shot view both passes use. The cartridge starts at the count
-    /// itself, not count - 1, and does not inspect active-slot sentinels; count five
-    /// therefore includes the first physical bomb.
+    /// The projectiles both of Kraid's shot passes test this update, in the order they test them
+    /// (<see cref="KraidShotPassReach"/>): from the place Samus's shot count names down to her first shot, her first bomb
+    /// standing past the last shot place.
     /// </summary>
-    [RoomScopeBoundary("A per-call input, built for one call and never kept.")]
-    internal readonly struct KraidShotSlots
+    /// <param name="projectiles">Samus's shots.</param>
+    /// <param name="bombs">Samus's bombs.</param>
+    private static IReadOnlyList<KraidPassProjectile> TestedByShotPasses(
+        SamusProjectileSystem projectiles,
+        SamusBombProjectileSystem bombs)
     {
-        /// <summary>Five physical Samus shot slots indexed by the native shot counter.</summary>
-        private readonly SamusProjectileSystem _projectiles;
-        /// <summary>Shared bomb slot reached when the native count includes a sixth projectile.</summary>
-        private readonly SamusBombProjectileSystem _sharedProjectiles;
+        Ensure.NotNull(projectiles);
+        Ensure.NotNull(bombs);
+        return KraidShotPassReach.Tested<KraidPassProjectile>(
+            projectiles.Pool.ShotCount.Count,
+            [.. projectiles.Shots.Select(shot => new KraidPassProjectile.Shot(shot))],
+            new KraidPassProjectile.Bomb(bombs.FirstBomb));
+    }
 
-        /// <summary>Captures the shot count and validates its bounded native slot domain.</summary>
-        public KraidShotSlots(SamusProjectileSystem projectiles, SamusBombProjectileSystem sharedProjectiles)
+    /// <summary>One projectile one of Kraid's shot passes tests (#2400): a shot of Samus's, or her first bomb.</summary>
+    internal abstract record KraidPassProjectile
+    {
+        /// <summary>Closes the hierarchy to the shot and the bomb.</summary>
+        private KraidPassProjectile()
         {
-            _projectiles = projectiles;
-            _sharedProjectiles = sharedProjectiles;
-            LastSlot = projectiles.SlotTable.ProjectileCounter;
-            if (LastSlot > SamusProjectileSystem.SlotCount)
-                throw new InvalidDataException($"Kraid projectile counter {LastSlot} exceeds the bounded native slot domain.");
         }
 
-        /// <summary>Inclusive last index selected by the native projectile counter.</summary>
-        public int LastSlot { get; }
+        /// <summary>
+        /// Whether a projectile holds the tested place (#2558). A pass reaches the place past Samus's counted shots and her
+        /// first bomb whether or not either holds one; an empty place lies at rest at the room's origin with no extent,
+        /// which Kraid's mouth and body, standing in his room's lower half, never meet, so a pass skips it.
+        /// </summary>
+        /// <value>
+        /// The position, radius, type and damage of the projectile holding the place and the marking of its collision with
+        /// Kraid, or null while none holds it.
+        /// </value>
+        public abstract KraidHeldPassProjectile? Held { get; }
 
-        /// <summary>Reads the selected shot or shared bomb's position, radius, type, and damage.</summary>
-        public KraidCollisionShot Read(int index)
+        /// <summary>A shot the passes test, in one of Samus's shot places.</summary>
+        internal sealed record Shot : KraidPassProjectile
         {
-            if (index < SamusProjectileSystem.SlotCount)
-            {
-                SamusProjectileSlot shot = _projectiles.Slots[index];
-                return new(shot.Position.Whole, shot.Radius, shot.PackedType.Raw, shot.Damage);
-            }
-            SamusBombProjectileSlot bomb = _sharedProjectiles.Slots[0];
-            return new(bomb.Position.Whole, bomb.Radius, bomb.PackedType.Raw, bomb.Damage);
+            /// <summary>The shot the passes test.</summary>
+            private readonly SamusProjectile _shot;
+
+            /// <summary>Tests <paramref name="shot"/>.</summary>
+            /// <param name="shot">The projectile in one of Samus's shot places.</param>
+            internal Shot(SamusProjectile shot) => _shot = Ensure.NotNull(shot);
+
+            /// <inheritdoc/>
+            public override KraidHeldPassProjectile? Held => _shot.Occupant is { } held
+                ? new(new(held.Position.Whole, held.Radius, held.Type, held.Damage, IsPlacedBomb: false), held.Spend)
+                : null;
         }
 
-        /// <summary>Marks the selected shot or bomb as having collided with Kraid.</summary>
-        public void MarkCollision(int index)
+        /// <summary>The bomb the passes test past the last shot place: Samus's first bomb.</summary>
+        internal sealed record Bomb : KraidPassProjectile
         {
-            if (index < SamusProjectileSystem.SlotCount)
-            {
-                SamusProjectileSlot shot = _projectiles.Slots[index];
-                shot.Direction = shot.PackedDirection.WithCollisionLifecycleState();
-            }
-            else
-            {
-                SamusBombProjectileSlot bomb = _sharedProjectiles.Slots[0];
-                bomb.Direction = bomb.PackedDirection.WithCollisionLifecycleState();
-            }
+            /// <summary>The bomb the passes test.</summary>
+            private readonly SamusBomb _bomb;
+
+            /// <summary>Tests <paramref name="bomb"/>.</summary>
+            /// <param name="bomb">Samus's first bomb.</param>
+            internal Bomb(SamusBomb bomb) => _bomb = Ensure.NotNull(bomb);
+
+            /// <inheritdoc/>
+            public override KraidHeldPassProjectile? Held => _bomb.Occupant is { } placed
+                ? new(new(placed.Position.Whole, placed.Radius, placed.Type, placed.Damage, IsPlacedBomb: placed.SpreadFlight is null), placed.Spend)
+                : null;
         }
     }
 
@@ -197,171 +218,99 @@ internal sealed class KraidBehavior : IEnemySpecies, IEnemyEntityFactory
     /// <param name="Position">The projectile's whole-pixel room position.</param>
     /// <param name="Radius">The projectile's collision half-extents.</param>
     /// <param name="Type">The projectile's type: its family, beams and charge.</param>
-    /// <param name="Damage">The projectile's damage before Kraid's vulnerability multiplier; a copy of the slot's non-negative damage.</param>
-    internal readonly record struct KraidCollisionShot(Position16<RoomPixels> Position, Extent16<RoomPixels> Radius, SamusProjectileTypeWord Type, int Damage);
+    /// <param name="Damage">The projectile's damage before Kraid's vulnerability multiplier; a copy of the place's non-negative damage.</param>
+    /// <param name="IsPlacedBomb">Whether the projectile is a placed bomb or Power Bomb rather than a fired or spread one.</param>
+    internal readonly record struct KraidCollisionShot(Position16<RoomPixels> Position, Extent16<RoomPixels> Radius, SamusProjectileType Type, int Damage, bool IsPlacedBomb);
 
-    /// <summary>
-    /// The three bounds Kraid's mouth and body collision passes compare shots against. Between shots the damage and
-    /// dud paths overwrite them with the shot's type, the vulnerability table and the dud sprite's index, and the next
-    /// shot's wrapped signed comparisons read those leftovers: a Super Missile's type moves the next shot's mouth
-    /// bound, which doubles close-range damage. Each bound therefore stays a sixteen-bit wrapping value that can hold
-    /// any of those leftovers.
-    /// </summary>
-    internal struct KraidCollisionScratch
-    {
-        /// <summary>Lower vertical mouth bound in wrapped room coordinates, or the leftover the damage path stored over it.</summary>
-        public ushort Bottom; // cartridge-encoding: allow(Aliasing) - also receives the previous shot's type and the dud sprite index, and the next shot's signed compare reads that leftover
-        /// <summary>Upper vertical mouth bound in wrapped room coordinates, or the leftover the damage path stored over it.</summary>
-        public ushort Top; // cartridge-encoding: allow(Aliasing) - also receives the vulnerability table and the dud sprite's Y, and the next shot's signed compare reads that leftover
-        /// <summary>Left horizontal mouth bound in wrapped room coordinates, or the leftover the dud path stored over it.</summary>
-        public ushort Left; // cartridge-encoding: allow(Aliasing) - also receives the dud sprite's kind, and the next shot's signed compare reads that leftover
+    /// <summary>The projectile holding a place one of Kraid's passes tests, and the marking of its collision with him.</summary>
+    /// <param name="Shot">Its position, radius, type and damage.</param>
+    /// <param name="MarkCollision">Marks the projectile holding the place as having collided with Kraid.</param>
+    internal readonly record struct KraidHeldPassProjectile(KraidCollisionShot Shot, Action MarkCollision);
 
-        /// <summary>Tests the mouth using native signed results of wrapped coordinate subtraction.</summary>
-        public readonly bool OverlapsMouth(KraidCollisionShot shot) =>
-            unchecked((short)(shot.Position.Y - shot.Radius.Y - 1 - Bottom)) < 0 &&
-            unchecked((short)(shot.Position.Y + shot.Radius.Y - Top)) >= 0 &&
-            unchecked((short)(shot.Position.X + shot.Radius.X - Left)) >= 0;
 
-        /// <summary>Tests the body contour against one shot and updates scratch limits as required.</summary>
-        public bool OverlapsBody(RoomEnemySlot body, KraidCollisionShot shot)
-        {
-            if (unchecked((short)(shot.Position.Y - shot.Radius.Y - 1 - Bottom)) < 0)
-                return unchecked((short)(shot.Position.Y + shot.Radius.Y - Top)) >= 0 &&
-                    unchecked((short)(shot.Position.X + shot.Radius.X - Left)) >= 0;
-
-            Bottom = unchecked((ushort)(shot.Position.X + shot.Radius.X));
-            short relativeY = unchecked((short)(shot.Position.Y - body.Position.Y.Whole));
-            return unchecked((short)(body.Position.X.Whole + KraidBodyContour.LeftEdge(relativeY) - Bottom)) < 0;
-        }
-    }
-    /// <summary>Dispatches the active first- or second-phase body combat function.</summary>
-    internal void RunKraidCombatFunction(
-        RoomEnemySlot body,
+    /// <summary>Runs the phase of the stage the body is in: his rise, his fight, his growth or his death.</summary>
+    private void RunKraidBodyStage(
+        RoomEnemyPlace body,
         KraidEnemyState state,
-        VramWriteQueue? vramWriteQueue,
-        ushort cameraX)
+        int cameraX,
+        SamusState samus) =>
+        Ensure.NotNull(state).BodyState.Run.RunWith(new StageRunner(this, body, state, cameraX, samus));
+
+    /// <summary>Runs one update of the stage Kraid's body is in, with what each stage's phase reads.</summary>
+    /// <param name="behavior">Kraid's behaviour, whose parts run the phases.</param>
+    /// <param name="body">The place holding his body.</param>
+    /// <param name="state">His encounter's state.</param>
+    /// <param name="cameraX">The camera's horizontal room position, which the sunk body's repair reads.</param>
+    /// <param name="samus">Samus, whom his rise and death restrict.</param>
+    private sealed class StageRunner(KraidBehavior behavior, RoomEnemyPlace body, KraidEnemyState state, int cameraX, SamusState samus)
+        : IKraidStageRunner
     {
-        switch (state.Parts[body.SlotIndex].Function)
+        /// <inheritdoc/>
+        public void Run(KraidStageRun.Rising rising) => behavior.Rise.RunKraidRisePhase(body, state, rising, samus);
+
+        /// <inheritdoc/>
+        public void Run(KraidStageRun.Fighting fight) => behavior.RunKraidFightPhase(body, state, fight);
+
+        /// <inheritdoc/>
+        public void Run(KraidStageRun.Growing growth) => behavior.Rise.RunKraidGrowthPhase(body, state, growth);
+
+        /// <inheritdoc/>
+        public void Run(KraidStageRun.Dying dying) => behavior.Death.RunKraidDeathPhase(body, state, dying, samus);
+
+        /// <inheritdoc/>
+        public void Run(KraidStageRun.Sunk sunk) => behavior.Death.RunKraidSunkPhase(body, state, sunk, cameraX);
+    }
+
+    /// <summary>Runs the body's first- or second-phase fight phase.</summary>
+    internal void RunKraidFightPhase(RoomEnemyPlace body, KraidEnemyState state, KraidStageRun.Fighting fight)
+    {
+        switch (fight.Phase)
         {
-            case KraidAiFunction.MainloopThinking:
-                if (!state.ThinkingTimer.IsZero && (state.ThinkingTimer = state.ThinkingTimer.Decrement().Remaining).IsZero)
+            case KraidFightPhase.FirstPhaseThinking:
+                if (state.ThinkingWait.StepRunsOut())
                 {
-                    state.Parts[body.SlotIndex].Function = KraidAiFunction.MainAttackWithMouthOpen;
-                    state.HeadProgram = KraidHeadAnimations.RoarAfterEntryFrame;
-                    state.Parts[body.SlotIndex].HeadTimer = KraidHeadAnimations.RoarEntryDuration;
+                    fight.Phase = KraidFightPhase.MainAttackWithMouthOpen;
+                    fight.Head.Start(KraidHeadSegment.Roar, state.HeadHold);
                 }
                 return;
 
-            case KraidAiFunction.MainAttackWithMouthOpen:
-                Head.RunKraidMouthOpenAttack(body, state);
+            case KraidFightPhase.MainAttackWithMouthOpen:
+                Head.RunKraidMouthOpenAttack(body, state, fight);
                 return;
 
-            case KraidAiFunction.MouthOpenReaction:
-                Head.RunKraidMouthOpenReaction(body, state);
+            case KraidFightPhase.MouthOpenReaction:
+                Head.RunKraidMouthOpenReaction(state, fight);
                 return;
 
-            case KraidAiFunction.InitializeEyeGlow:
-                Head.InitializeKraidEyeGlow(body, state);
+            case KraidFightPhase.InitializeEyeGlow:
+                Head.InitializeKraidEyeGlow(state, fight);
                 return;
 
-            case KraidAiFunction.GlowEye:
-                Head.GlowKraidEye(body, state);
+            case KraidFightPhase.GlowEye:
+                Head.GlowKraidEye(state, fight);
                 return;
 
-            case KraidAiFunction.UnglowEye:
-                Head.UnglowKraidEye(body, state);
+            case KraidFightPhase.UnglowEye:
+                Head.UnglowKraidEye(body, state, fight);
                 return;
 
-            case KraidAiFunction.HandleFunctionTimer:
-                KraidEncounterAccess.TickKraidFunctionTimer(state.Parts[0]);
+            case KraidFightPhase.WaitBeforeEyeGlow:
+                if (state.BodyState.PhaseWait.StepRunsOut())
+                    fight.Phase = KraidFightPhase.InitializeEyeGlow;
                 return;
 
-            case KraidAiFunction.ProcessHeadInstructionAndTimer:
-                _ = Head.ProcessKraidHeadInstruction(body, state);
-                KraidEncounterAccess.TickKraidFunctionTimer(state.Parts[0]);
+            case KraidFightPhase.HeadAnimationBeforeGrowth:
+                Head.AdvanceKraidHeadAnimation(state, fight.Head);
+                if (state.BodyState.PhaseWait.StepRunsOut())
+                    state.BodyState.Run = new KraidStageRun.Growing(KraidGrowthPhase.ReleaseCamera, fight.Head);
                 return;
 
-            case KraidAiFunction.GrowReleaseCamera:
-            case KraidAiFunction.GrowBreakCeilingPlatforms:
-            case KraidAiFunction.GrowSetBg2Priority:
-            case KraidAiFunction.GrowFinishBg2Update:
-            case KraidAiFunction.GrowDrawRoomBackground:
-            case KraidAiFunction.GrowFadeInRoomBackground:
-                Rise.RunKraidGrowthFunction(body, state);
+            case KraidFightPhase.SecondPhaseThinking:
+                KraidLimbs.RunKraidSecondPhaseThinking(state, fight);
                 return;
 
-            case KraidAiFunction.SecondPhaseThinking:
-                KraidLimbs.RunKraidSecondPhaseThinking(body, state);
-                return;
-
-            case KraidAiFunction.DeathInitialize:
-            case KraidAiFunction.DeathFadeOut:
-            case KraidAiFunction.DeathUpdateTopTilemap:
-            case KraidAiFunction.DeathUpdateBottomTilemap:
-            case KraidAiFunction.DeathSink:
-            case KraidAiFunction.DeathClearTopTilemap:
-            case KraidAiFunction.DeathClearBottomTilemap:
-            case KraidAiFunction.DeathLoadBg3Quarter1:
-            case KraidAiFunction.DeathLoadBg3Quarter2:
-            case KraidAiFunction.DeathLoadBg3Quarter3:
-            case KraidAiFunction.DeathLoadBg3Quarter4:
-            case KraidAiFunction.DeathFadeInBackground:
-            case KraidAiFunction.DeathFinishedWasAlive:
-            case KraidAiFunction.DeathFinishedWasDead:
-                Death.RunKraidDeathFunction(body, state, vramWriteQueue, cameraX);
-                return;
-
-            case KraidAiFunction.NoOperation:
-            case KraidAiFunction.LintInactive:
-            case KraidAiFunction.LintProduce:
-            case KraidAiFunction.LintCharge:
-            case KraidAiFunction.LintFire:
-            case KraidAiFunction.FingernailWaitForLint:
-            case KraidAiFunction.AlignPartToKraid:
-            case KraidAiFunction.DecrementFunctionTimerAndStartWalk:
-            case KraidAiFunction.FootFirstPhaseThinking:
-            case KraidAiFunction.FootSecondPhaseThinking:
-            case KraidAiFunction.FootSecondPhaseWalkingRight:
-            case KraidAiFunction.FootSecondPhaseWalkToStart:
-            case KraidAiFunction.FootSecondPhaseInitialize:
-            case KraidAiFunction.FootSecondPhaseWalkingLeft:
-            case KraidAiFunction.FingernailInitialize:
-            case KraidAiFunction.FingernailFire:
-            case KraidAiFunction.FootPrepareFirstPhaseLunge:
-            case KraidAiFunction.FootFirstPhaseLunge:
-            case KraidAiFunction.FootFirstPhaseRetreat:
-            case KraidAiFunction.RestrictSamusToFirstScreen:
-            case KraidAiFunction.RaiseKraidThroughFloor:
-            case KraidAiFunction.RaiseLoadBottomTilemap:
-            case KraidAiFunction.RaiseRocksEvery16Frames:
-            case KraidAiFunction.RaiseRocksEvery8Frames:
-            case KraidAiFunction.RaiseBody:
             default:
-                throw new InvalidDataException(
-                    $"Kraid body function {state.Parts[body.SlotIndex].Function} is not translated.");
+                throw new InvalidDataException($"Undefined {nameof(KraidFightPhase)} {fight.Phase}.");
         }
-    }
-
-    /// <inheritdoc/>
-    public void BeginEnemyFrame(RoomEnemyFrame frame)
-    {
-        // Legacy publications are momentary like their native QueueSfx/QueueMusic calls; clearing them at the
-        // EnemyMain frame boundary keeps a paused or frozen actor from replaying its previous request.
-        if (Access.Kraid is not null)
-            Access.Kraid.MusicRequest = null;
-        Access.LastKraidSoundEffect = null;
-    }
-
-    /// <summary>Queues this frame's published sound effects through the shared enemy audio queue, in the retail queue limits.</summary>
-    internal void QueueLegacySounds(EnemyAudioQueue audio)
-    {
-        if (Access.LastKraidSoundEffect is { } kraidSound)
-            audio.QueueEnemySound(kraidSound.SoundEffect, maximumQueued: 6);
-    }
-
-    /// <summary>Queues this frame's published music requests through the shared enemy audio queue, in the retail queue limits.</summary>
-    internal void QueueLegacyMusic(EnemyAudioQueue audio)
-    {
-        audio.QueueLegacyMusic(Access.Kraid?.MusicRequest, MusicCommandDelay.EightFrames);
     }
 }

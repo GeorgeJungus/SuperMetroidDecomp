@@ -1,22 +1,246 @@
 using SuperMetroid.Core.Areas.Tourian;
+using SuperMetroid.Core.Bosses.Kraid;
 using SuperMetroid.Core.Bosses.MotherBrain;
+using SuperMetroid.Core.Enemies.Alcoon;
+using SuperMetroid.Core.Enemies.Cacatac;
+using SuperMetroid.Core.Enemies.Chozo;
+using SuperMetroid.Core.Enemies.Deaths;
+using SuperMetroid.Core.Enemies.Dragon;
+using SuperMetroid.Core.Enemies.EyeDoor;
+using SuperMetroid.Core.Enemies.FallingSparks;
+using SuperMetroid.Core.Enemies.FuneNamihe;
+using SuperMetroid.Core.Enemies.KiHunters;
+using SuperMetroid.Core.Enemies.Magdollite;
+using SuperMetroid.Core.Enemies.NoobTube;
+using SuperMetroid.Core.Enemies.Nuclear;
+using SuperMetroid.Core.Enemies.Polyp;
+using SuperMetroid.Core.Enemies.Powamp;
+using SuperMetroid.Core.Enemies.SaveStation;
+using SuperMetroid.Core.Enemies.SpacePirates;
+using SuperMetroid.Core.Enemies.WorkRobots;
+using SuperMetroid.Core.Enemies.YappingMaws;
+using SuperMetroid.Core.Rooms.Doors;
+using SuperMetroid.Core.Rooms.RoomObjects;
+using SuperMetroid.Core.World;
 
 namespace SuperMetroid.Core.Enemies.Projectiles;
 
 /// <summary>
-/// Verification's initialization of a projectile of any kind (#1395): the families whose spawners start their own typed
-/// programs initialize through their own starts, and every other kind through the enemy projectile engine.
+/// Verification's knowledge of each projectile kind's production spawn (#1395, #1760): the behaviour its spawner binds to
+/// it and the typed animation its spawner starts. The import and the checks initialize a projectile of any kind as its
+/// production spawner does through it.
 /// </summary>
 internal static class FamilyProjectileStarts
 {
-    /// <summary>Initializes <paramref name="projectile"/> as its kind's production spawner does.</summary>
-    internal static void Initialize(RoomEnemyProjectileSlot projectile, RoomEnemyProjectileKind kind, ushort graphicsIndex)
+    /// <summary>The statue scene a Tourian statue projectile of <paramref name="kind"/> spawns in.</summary>
+    /// <exception cref="InvalidOperationException">The enemies are not the statue room's.</exception>
+    private static TourianEntranceStatueBehavior RequireStatueScene(RoomEnemySystem enemies, RoomEnemyProjectileKind kind) =>
+        enemies.TourianEntranceStatueBehavior
+            ?? throw new InvalidOperationException($"A {kind} projectile spawns only in the Tourian statue room, which these enemies are not.");
+
+    /// <summary>The statue room's unlock effects a Tourian statue projectile of <paramref name="kind"/> spawns from.</summary>
+    /// <exception cref="InvalidOperationException">The enemies are not the statue room's.</exception>
+    private static TourianUnlockBehavior UnlockEffects(RoomEnemySystem enemies, RoomEnemyProjectileKind kind) =>
+        enemies.TourianUnlockEffects
+            ?? throw new InvalidOperationException($"A {kind} projectile spawns only in the Tourian statue room, which these enemies are not.");
+
+    /// <summary>
+    /// Spawns a projectile of <paramref name="kind"/> into <paramref name="place"/> and initializes it as its kind's
+    /// production spawner does, for a check that places it itself.
+    /// </summary>
+    /// <param name="enemies">The enemy system whose species own the room-lifetime behaviours.</param>
+    /// <param name="place">The enemy-projectile place the projectile takes.</param>
+    /// <param name="kind">What the projectile is.</param>
+    /// <param name="graphics">The sheet and shading the projectile draws with.</param>
+    internal static EnemyProjectile Spawn(RoomEnemySystem enemies, int place, RoomEnemyProjectileKind kind, SpriteGraphics graphics)
     {
-        if (TourianStatueProjectileStarts.ForKind(kind) is not null)
-            TourianStatueProjectileStarts.Initialize(projectile, kind, graphicsIndex);
-        else if (MotherBrainProjectileStarts.ForKind(kind) is not null)
-            MotherBrainProjectileStarts.Initialize(projectile, kind, graphicsIndex);
-        else
-            EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(projectile, kind, graphicsIndex);
+        EnemyProjectile projectile = Ensure.NotNull(enemies).OccupyProjectile(place, kind);
+        Initialize(enemies, projectile, kind, graphics);
+        return projectile;
     }
+
+    /// <summary>Initializes <paramref name="projectile"/> as its kind's production spawner does.</summary>
+    /// <param name="enemies">The enemy system whose species own the room-lifetime behaviours.</param>
+    /// <param name="projectile">The freshly spawned projectile.</param>
+    /// <param name="kind">What the projectile is.</param>
+    /// <param name="graphics">The sheet and shading the projectile draws with.</param>
+    internal static void Initialize(RoomEnemySystem enemies, EnemyProjectile projectile, RoomEnemyProjectileKind kind, SpriteGraphics graphics)
+    {
+        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(projectile, kind, BehaviorOf(enemies, kind), graphics);
+        if (StartingAnimation(kind) is { } start)
+            projectile.StartAnimation(start(enemies));
+    }
+
+    /// <summary>The behaviour the production spawner of <paramref name="kind"/> binds to it.</summary>
+    /// <param name="enemies">The enemy system whose species own the room-lifetime behaviours.</param>
+    /// <param name="kind">What the projectile is; a Tourian statue's spawns only in the statue room's enemies.</param>
+    internal static EnemyProjectileBehavior BehaviorOf(RoomEnemySystem enemies, RoomEnemyProjectileKind kind) => kind switch
+    {
+        RoomEnemyProjectileKind.SkreeMetareeParticle =>
+            SuperMetroid.Core.Enemies.Skree.SkreeMetareeParticles.Behavior,
+        RoomEnemyProjectileKind.CrocomireProjectile => enemies.CrocomireBehavior.Combat.MouthShot,
+        RoomEnemyProjectileKind.CrocomireBridgeCrumbling or RoomEnemyProjectileKind.CrocomireSpikeWallPieces =>
+            enemies.CrocomireBehavior.Combat.Debris,
+        RoomEnemyProjectileKind.KraidSpitRock => enemies.KraidBehavior.Projectiles.SpitRock,
+        RoomEnemyProjectileKind.KraidCeilingRock or RoomEnemyProjectileKind.KraidRisingRock => enemies.KraidBehavior.Projectiles.Rocks,
+        RoomEnemyProjectileKind.PhantoonDestroyableFlame => enemies.PhantoonBehavior.Combat.DestroyableFlame,
+        RoomEnemyProjectileKind.PhantoonStartingFlame => enemies.PhantoonBehavior.Combat.StartingFlame,
+        RoomEnemyProjectileKind.DraygonGoop => enemies.DraygonBehavior.Shots.Goop,
+        RoomEnemyProjectileKind.DraygonWallTurret => enemies.DraygonBehavior.Shots.WallTurretShot,
+        RoomEnemyProjectileKind.MotherBrainRoomTurretBullet => enemies.MotherBrainBehavior.Projectiles.TurretBullet,
+        RoomEnemyProjectileKind.MotherBrainOnionRing => enemies.MotherBrainBehavior.Projectiles.OnionRing,
+        RoomEnemyProjectileKind.MotherBrainRoomTurret or RoomEnemyProjectileKind.MotherBrainGlassShard or
+            RoomEnemyProjectileKind.MotherBrainGlassSparkle or RoomEnemyProjectileKind.MotherBrainBomb or
+            RoomEnemyProjectileKind.MotherBrainHandBeamCharging or RoomEnemyProjectileKind.MotherBrainHandBeamFired or
+            RoomEnemyProjectileKind.MotherBrainRainbowBeamCharging or RoomEnemyProjectileKind.MotherBrainPurpleBreathBig or
+            RoomEnemyProjectileKind.MotherBrainPurpleBreathSmall or RoomEnemyProjectileKind.MotherBrainDrool or
+            RoomEnemyProjectileKind.MotherBrainDyingDrool or RoomEnemyProjectileKind.MotherBrainRainbowBeamExplosion or
+            RoomEnemyProjectileKind.MotherBrainTopRightTube or RoomEnemyProjectileKind.MotherBrainTopLeftTube or
+            RoomEnemyProjectileKind.MotherBrainTopMiddleLeftTube or RoomEnemyProjectileKind.MotherBrainTopMiddleRightTube or
+            RoomEnemyProjectileKind.MotherBrainDeathExplosion or RoomEnemyProjectileKind.MotherBrainEscapeDoorFragment or
+            RoomEnemyProjectileKind.MotherBrainEscapeSubtitle => enemies.MotherBrainBehavior.Projectiles.Projectile,
+        RoomEnemyProjectileKind.OldTourianEscapeShaftFakeWallExplosion => enemies.OldTourianEscapeShaftWallBehavior.WallExplosion,
+        RoomEnemyProjectileKind.RidleyFireball or RoomEnemyProjectileKind.RidleyAfterburnCenter or
+            RoomEnemyProjectileKind.RidleyHorizontalAfterburn or RoomEnemyProjectileKind.RidleyVerticalAfterburn =>
+            enemies.RidleyProjectiles.Fireballs,
+        RoomEnemyProjectileKind.CeresFallingDebris => enemies.CeresFallingTiles.Behavior,
+        RoomEnemyProjectileKind.GunshipLiftoffDustCloud => enemies.GunshipBehavior.Dust,
+        RoomEnemyProjectileKind.AlcoonFireball => AlcoonBehavior.Fireball,
+        RoomEnemyProjectileKind.PowampSpike => enemies.PowampBehavior.Spike,
+        RoomEnemyProjectileKind.WorkRobotLaserDiagonal or RoomEnemyProjectileKind.WorkRobotLaserHorizontal => WorkRobotBehavior.Laser,
+        RoomEnemyProjectileKind.FallingSpark => enemies.FallingSparksBehavior.Spark,
+        RoomEnemyProjectileKind.FakeKraidSpit or RoomEnemyProjectileKind.FakeKraidSpike => enemies.FakeKraidBehavior.SpitAndSpikes,
+        RoomEnemyProjectileKind.KiHunterAcidSpit => enemies.KiHunterBehavior.Acid,
+        RoomEnemyProjectileKind.PirateMotherBrainLaser => enemies.WalkingSpacePirateBehavior.Laser,
+        RoomEnemyProjectileKind.PirateClaw => enemies.NinjaSpacePirateBehavior.Claw,
+        RoomEnemyProjectileKind.PolypRock => enemies.PolypBehavior.Rock,
+        RoomEnemyProjectileKind.CacatacSpike => CacatacBehavior.Spike,
+        RoomEnemyProjectileKind.NamiheFireball or RoomEnemyProjectileKind.FuneFireball => FuneNamiheBehavior.Fireball,
+        RoomEnemyProjectileKind.LavaThrownByMagdollite => enemies.MagdolliteBehavior.Lava,
+        RoomEnemyProjectileKind.DragonFireball => DragonBehavior.Fireball,
+        RoomEnemyProjectileKind.EyeDoorProjectile => enemies.EyeDoorBehavior.Shot,
+        RoomEnemyProjectileKind.EyeDoorSweat => enemies.EyeDoorBehavior.Sweat,
+        RoomEnemyProjectileKind.DustOrExplosion => DustExplosionProjectileBehavior.Instance,
+        RoomEnemyProjectileKind.EnemyDeathPickup or RoomEnemyProjectileKind.EnemyDeathExplosion =>
+            enemies.DeathsAndDrops.ExplosionsAndPickups,
+        RoomEnemyProjectileKind.KagoBug => enemies.KagoBehavior.Bug,
+        RoomEnemyProjectileKind.BotwoonBody or RoomEnemyProjectileKind.BotwoonSpit => enemies.BotwoonBehavior.BodyAndSpit,
+        RoomEnemyProjectileKind.BombTorizoChozoOrb or RoomEnemyProjectileKind.GoldenTorizoChozoOrb =>
+            enemies.TorizoBehavior.Attacks.ChozoOrb,
+        RoomEnemyProjectileKind.GoldenTorizoEgg => enemies.TorizoBehavior.Attacks.Egg,
+        RoomEnemyProjectileKind.GoldenTorizoSuperMissile => enemies.TorizoBehavior.Attacks.SuperMissile,
+        RoomEnemyProjectileKind.BombTorizoLowHealthDrool or RoomEnemyProjectileKind.TorizoInitialDrool or
+            RoomEnemyProjectileKind.BombTorizoExplosiveSwipe or RoomEnemyProjectileKind.BombTorizoLowHealthExplosion or
+            RoomEnemyProjectileKind.TorizoDeathExplosion or RoomEnemyProjectileKind.BombTorizoStatueBreaking or
+            RoomEnemyProjectileKind.BombTorizoSonicBoom or RoomEnemyProjectileKind.GoldenTorizoSonicBoom or
+            RoomEnemyProjectileKind.TorizoLandingDust or
+            RoomEnemyProjectileKind.GoldenTorizoEyeBeam => enemies.TorizoBehavior.Attacks.TorizoProjectiles,
+        RoomEnemyProjectileKind.TourianStatueSplash or RoomEnemyProjectileKind.TourianStatueEyeGlow or
+            RoomEnemyProjectileKind.TourianStatueParticle or RoomEnemyProjectileKind.TourianStatueTail or
+            RoomEnemyProjectileKind.TourianStatueSoul or RoomEnemyProjectileKind.TourianStatueDescentDust =>
+            UnlockEffects(enemies, kind).Effects,
+        RoomEnemyProjectileKind.TourianStatueRidley or RoomEnemyProjectileKind.TourianStatuePhantoon or
+            RoomEnemyProjectileKind.TourianStatueBaseDecoration => RequireStatueScene(enemies, kind).Decorations,
+        RoomEnemyProjectileKind.SporeSpawnStalk => enemies.SporeSpawnBehavior.Stalk,
+        RoomEnemyProjectileKind.SporeSpawnSpore => enemies.SporeSpawnBehavior.Spore,
+        RoomEnemyProjectileKind.SporeSpawnSpawner => enemies.SporeSpawnBehavior.Spawner,
+        RoomEnemyProjectileKind.DownwardGateMoving or RoomEnemyProjectileKind.DownwardGateClosed => enemies.DownwardGateBehavior.Gate,
+        RoomEnemyProjectileKind.NoobTubeCrack or RoomEnemyProjectileKind.NoobTubeShard or
+            RoomEnemyProjectileKind.NoobTubeReleasedAirBubble => enemies.NoobTubeBehavior.TubePieces,
+        RoomEnemyProjectileKind.YappingMawBody or RoomEnemyProjectileKind.NuclearWaffleBody or
+            RoomEnemyProjectileKind.EyeDoorSmoke or RoomEnemyProjectileKind.WreckedShipChozoSpikeFootstep or
+            RoomEnemyProjectileKind.SaveStationElectricity =>
+            EnemyProjectileBehavior.Still,
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Undefined enemy projectile kind."),
+    };
+
+    /// <summary>
+    /// Creates the typed animation the production spawner of <paramref name="kind"/> starts as it spawns the projectile,
+    /// before anything else the spawn chooses, bound to the cue owner that spawner binds (#2571), from the enemy system
+    /// whose species own the behaviours; null when its spawner starts the animation its producer chooses afterwards.
+    /// </summary>
+    /// <param name="kind">What the projectile is.</param>
+    internal static Func<RoomEnemySystem, EnemyProjectileAnimation>? StartingAnimation(RoomEnemyProjectileKind kind) => kind switch
+    {
+        RoomEnemyProjectileKind.DragonFireball => _ => new DragonFireballAnimation(DragonFireballSegment.RisingLeft),
+        RoomEnemyProjectileKind.WorkRobotLaserDiagonal or RoomEnemyProjectileKind.WorkRobotLaserHorizontal => _ => new WorkRobotLaserAnimation(WorkRobotLaserSegment.Flare),
+        RoomEnemyProjectileKind.FallingSpark => _ => new FallingSparkAnimation(FallingSparkSegment.Falling),
+        RoomEnemyProjectileKind.PowampSpike => _ => new PowampSpikeAnimation(PowampSpikeSegment.Flying),
+        RoomEnemyProjectileKind.AlcoonFireball => _ => new AlcoonFireballAnimation(AlcoonFireballSegment.Spinning),
+        RoomEnemyProjectileKind.FuneFireball or RoomEnemyProjectileKind.NamiheFireball =>
+            _ => new FuneNamiheFireballAnimation(FuneNamiheFireballSegment.Left),
+        RoomEnemyProjectileKind.PolypRock => _ => new PolypRockAnimation(PolypRockSegment.LavaRock),
+        RoomEnemyProjectileKind.LavaThrownByMagdollite => enemies => new MagdolliteLavaAnimation(enemies.MagdolliteBehavior.Lava, MagdolliteLavaSegment.Left),
+        RoomEnemyProjectileKind.WreckedShipChozoSpikeFootstep => _ => new ChozoTourianDustAnimation(ChozoTourianDustAnimations.StartingAt[ChozoTourianDustSegment.Footsteps]),
+        RoomEnemyProjectileKind.TourianStatueDescentDust => _ => new ChozoTourianDustAnimation(ChozoTourianDustAnimations.TourianDescentDust),
+        RoomEnemyProjectileKind.EnemyDeathPickup or RoomEnemyProjectileKind.EnemyDeathExplosion =>
+            enemies => new EnemyDeathAndDropAnimation(enemies.DeathsAndDrops.ExplosionsAndPickups, EnemyDeathAndDropSegment.SmallEnergy),
+        RoomEnemyProjectileKind.CacatacSpike => _ => new CacatacProjectileAnimation(CacatacSpikeDirection.LeftFacingUp),
+        RoomEnemyProjectileKind.NuclearWaffleBody => _ => new NuclearWaffleProjectileAnimation(NuclearWaffleProjectileSegment.Churning),
+        RoomEnemyProjectileKind.YappingMawBody => _ => new YappingMawBodyProjectileAnimation(YappingMawBodyProjectileSegment.FacingDown),
+        RoomEnemyProjectileKind.EyeDoorProjectile => enemies => new EyeDoorProjectileAnimation(enemies.EyeDoorBehavior.Shot, EyeDoorProjectileSegment.Fired),
+        RoomEnemyProjectileKind.EyeDoorSweat => enemies => new EyeDoorSweatAnimation(enemies.EyeDoorBehavior.Sweat, EyeDoorSweatSegment.Falling),
+        RoomEnemyProjectileKind.EyeDoorSmoke => _ => new DustExplosionProjectileAnimation(DustExplosionAnimation.SmallExplosion),
+        RoomEnemyProjectileKind.SaveStationElectricity => _ => new SaveStationElectricityAnimation(),
+        RoomEnemyProjectileKind.DownwardGateMoving => enemies => new DownwardGateProjectileAnimation(enemies.DownwardGateBehavior.Gate, DownwardGateProjectileSegment.Moving),
+        RoomEnemyProjectileKind.DownwardGateClosed => enemies => new DownwardGateProjectileAnimation(enemies.DownwardGateBehavior.Gate, DownwardGateProjectileSegment.Closed),
+        RoomEnemyProjectileKind.NoobTubeCrack => enemies => new NoobTubeProjectileAnimation(enemies.NoobTubeBehavior.TubePieces, NoobTubeProjectileAnimations.StartingAt[NoobTubeProjectileSegment.Crack]),
+        RoomEnemyProjectileKind.NoobTubeShard => enemies => new NoobTubeProjectileAnimation(enemies.NoobTubeBehavior.TubePieces, NoobTubeProjectileAnimations.ShardAnimations[NoobTubeShard.DownOutward]),
+        RoomEnemyProjectileKind.NoobTubeReleasedAirBubble => enemies => new NoobTubeProjectileAnimation(enemies.NoobTubeBehavior.TubePieces, NoobTubeProjectileAnimations.StartingAt[NoobTubeProjectileSegment.ReleasedAirBubble]),
+        RoomEnemyProjectileKind.MotherBrainRainbowBeamExplosion =>
+            _ => new DustExplosionProjectileAnimation(DustExplosionAnimation.MotherBrainRainbowBeamExplosion),
+        RoomEnemyProjectileKind.MotherBrainTopRightTube => _ => new MotherBrainTopTubeAnimation(MotherBrainTopTubeSegment.TopRight),
+        RoomEnemyProjectileKind.MotherBrainTopLeftTube => _ => new MotherBrainTopTubeAnimation(MotherBrainTopTubeSegment.TopLeft),
+        RoomEnemyProjectileKind.MotherBrainTopMiddleLeftTube => _ => new MotherBrainTopTubeAnimation(MotherBrainTopTubeSegment.TopMiddleLeft),
+        RoomEnemyProjectileKind.MotherBrainTopMiddleRightTube => _ => new MotherBrainTopTubeAnimation(MotherBrainTopTubeSegment.TopMiddleRight),
+        RoomEnemyProjectileKind.MotherBrainOnionRing => enemies => new MotherBrainEffectAnimation(enemies.MotherBrainBehavior.Projectiles.OnionRing, MotherBrainEffectSegment.OnionRing),
+        RoomEnemyProjectileKind.MotherBrainBomb => enemies => new MotherBrainEffectAnimation(enemies.MotherBrainBehavior.Projectiles.Projectile, MotherBrainEffectSegment.Bomb),
+        RoomEnemyProjectileKind.MotherBrainRainbowBeamCharging => enemies => new MotherBrainEffectAnimation(enemies.MotherBrainBehavior.Projectiles.Projectile, MotherBrainEffectSegment.RainbowBeamCharging),
+        RoomEnemyProjectileKind.MotherBrainPurpleBreathBig => enemies => new MotherBrainEffectAnimation(enemies.MotherBrainBehavior.Projectiles.Projectile, MotherBrainEffectSegment.PurpleBreathBig),
+        RoomEnemyProjectileKind.MotherBrainPurpleBreathSmall => enemies => new MotherBrainEffectAnimation(enemies.MotherBrainBehavior.Projectiles.Projectile, MotherBrainEffectSegment.PurpleBreathSmall),
+        RoomEnemyProjectileKind.MotherBrainDrool or RoomEnemyProjectileKind.MotherBrainDyingDrool =>
+            enemies => new MotherBrainEffectAnimation(enemies.MotherBrainBehavior.Projectiles.Projectile, MotherBrainEffectSegment.Drool),
+        RoomEnemyProjectileKind.MotherBrainEscapeDoorFragment => enemies => new MotherBrainEffectAnimation(enemies.MotherBrainBehavior.Projectiles.Projectile, MotherBrainEffectSegment.EscapeDoorParticle),
+        RoomEnemyProjectileKind.MotherBrainEscapeSubtitle => enemies => new MotherBrainEffectAnimation(enemies.MotherBrainBehavior.Projectiles.Projectile, MotherBrainEffectSegment.EscapeSubtitle),
+        RoomEnemyProjectileKind.TourianStatueSplash => enemies => new TourianStatueProjectileAnimation(UnlockEffects(enemies, kind), TourianStatueProjectileSegment.Splash),
+        RoomEnemyProjectileKind.TourianStatueEyeGlow => enemies => new TourianStatueProjectileAnimation(UnlockEffects(enemies, kind), TourianStatueProjectileSegment.EyeGlow),
+        RoomEnemyProjectileKind.TourianStatueParticle => enemies => new TourianStatueProjectileAnimation(UnlockEffects(enemies, kind), TourianStatueProjectileSegment.Particle),
+        RoomEnemyProjectileKind.TourianStatueTail => enemies => new TourianStatueProjectileAnimation(UnlockEffects(enemies, kind), TourianStatueProjectileSegment.Tail),
+        RoomEnemyProjectileKind.TourianStatueSoul => enemies => new TourianStatueProjectileAnimation(UnlockEffects(enemies, kind), TourianStatueProjectileSegment.Soul),
+        RoomEnemyProjectileKind.TourianStatueRidley => enemies => new TourianStatueProjectileAnimation(RequireStatueScene(enemies, kind).Decorations, TourianStatueProjectileSegment.Ridley),
+        RoomEnemyProjectileKind.TourianStatuePhantoon => enemies => new TourianStatueProjectileAnimation(RequireStatueScene(enemies, kind).Decorations, TourianStatueProjectileSegment.Phantoon),
+        RoomEnemyProjectileKind.TourianStatueBaseDecoration =>
+            enemies => new TourianStatueProjectileAnimation(RequireStatueScene(enemies, kind).Decorations, TourianStatueProjectileSegment.BaseDecoration),
+        // The Skree's and Metaree's particles show their enemy's look and Ki-Hunter acid its way, which their spawners
+        // choose (#2278), and so do Ridley's afterburn centre the axis its pair flies along, a Torizo's landing dust its
+        // foot and a Ceres falling tile its look (#2378).
+        RoomEnemyProjectileKind.SkreeMetareeParticle or RoomEnemyProjectileKind.KiHunterAcidSpit or
+            RoomEnemyProjectileKind.RidleyAfterburnCenter or
+            RoomEnemyProjectileKind.CrocomireProjectile or
+            RoomEnemyProjectileKind.CrocomireBridgeCrumbling or RoomEnemyProjectileKind.CrocomireSpikeWallPieces or
+            RoomEnemyProjectileKind.KraidSpitRock or RoomEnemyProjectileKind.KraidCeilingRock or
+            RoomEnemyProjectileKind.KraidRisingRock or
+            RoomEnemyProjectileKind.PhantoonDestroyableFlame or RoomEnemyProjectileKind.PhantoonStartingFlame or
+            RoomEnemyProjectileKind.DraygonGoop or RoomEnemyProjectileKind.DraygonWallTurret or
+            RoomEnemyProjectileKind.MotherBrainRoomTurret or RoomEnemyProjectileKind.MotherBrainRoomTurretBullet or
+            RoomEnemyProjectileKind.MotherBrainGlassShard or RoomEnemyProjectileKind.MotherBrainGlassSparkle or
+            RoomEnemyProjectileKind.OldTourianEscapeShaftFakeWallExplosion or RoomEnemyProjectileKind.MotherBrainHandBeamCharging or
+            RoomEnemyProjectileKind.MotherBrainHandBeamFired or RoomEnemyProjectileKind.MotherBrainDeathExplosion or
+            RoomEnemyProjectileKind.RidleyFireball or RoomEnemyProjectileKind.RidleyHorizontalAfterburn or
+            RoomEnemyProjectileKind.RidleyVerticalAfterburn or RoomEnemyProjectileKind.CeresFallingDebris or
+            RoomEnemyProjectileKind.GunshipLiftoffDustCloud or
+            RoomEnemyProjectileKind.FakeKraidSpit or RoomEnemyProjectileKind.FakeKraidSpike or RoomEnemyProjectileKind.PirateMotherBrainLaser or
+            RoomEnemyProjectileKind.PirateClaw or RoomEnemyProjectileKind.DustOrExplosion or RoomEnemyProjectileKind.KagoBug or
+            RoomEnemyProjectileKind.BotwoonBody or RoomEnemyProjectileKind.BotwoonSpit or
+            RoomEnemyProjectileKind.BombTorizoLowHealthDrool or RoomEnemyProjectileKind.TorizoInitialDrool or
+            RoomEnemyProjectileKind.BombTorizoExplosiveSwipe or RoomEnemyProjectileKind.BombTorizoLowHealthExplosion or
+            RoomEnemyProjectileKind.TorizoDeathExplosion or RoomEnemyProjectileKind.BombTorizoStatueBreaking or
+            RoomEnemyProjectileKind.BombTorizoChozoOrb or RoomEnemyProjectileKind.BombTorizoSonicBoom or
+            RoomEnemyProjectileKind.GoldenTorizoChozoOrb or RoomEnemyProjectileKind.GoldenTorizoSonicBoom or
+            RoomEnemyProjectileKind.TorizoLandingDust or
+            RoomEnemyProjectileKind.GoldenTorizoEgg or RoomEnemyProjectileKind.GoldenTorizoSuperMissile or
+            RoomEnemyProjectileKind.GoldenTorizoEyeBeam or RoomEnemyProjectileKind.SporeSpawnStalk or
+            RoomEnemyProjectileKind.SporeSpawnSpore or RoomEnemyProjectileKind.SporeSpawnSpawner => null,
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Undefined enemy projectile kind."),
+    };
 }

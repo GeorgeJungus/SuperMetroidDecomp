@@ -22,12 +22,12 @@ internal static class ShutterRidingVerification
         foreach (int slot in new[] { 0, 1 })
         {
             var runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true);
-            runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+            runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
             runtime.RoomLoader.InitializeStartingCeresRoom();
-            runtime.RoomLoader.InitializeCeresStartSamus();
-            runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.XrayScope, camera: new Position16<RoomPixels>(0x100, 0));
-            var samus = runtime.Player.IntroducedSamus;
-            var platform = runtime.Enemies.SlotTable.Slots[slot];
+            runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+            runtime.LoadCartridgeRoomForDebug(RoomDefinitions.XrayScope, camera: new Position16<RoomPixels>(0x100, 0));
+            var samus = runtime.Player.Samus;
+            var platform = runtime.Enemies.Places.InUpdateOrder[slot];
             var state = runtime.Enemies.VerticalShutterStates[slot];
             samus.Pose = SamusPoseId.MorphBallGroundRightPose;
             samus.Control.Unlock();
@@ -39,17 +39,17 @@ internal static class ShutterRidingVerification
             // A real Shoot edge plants the bomb. Its explosion activates the shutter
             // and launches Samus; no diagnostic phase write substitutes for that path.
             for (int frame = 0; frame < 220; frame++)
-                runtime.StepFrame(frame == 0 ? runtime.Options.ControllerBindings.Shoot : 0);
-            AssertEqual(VerticalShutterFunction.PermanentNoOp, (state ?? throw new InvalidOperationException("Verification requires state.")).Function,
+                runtime.StepFrame(frame == 0 ? runtime.Options.ControllerBindings[SuperMetroid.Core.Input.ControllerAction.Shoot] : 0);
+            AssertEqual(VerticalShutterAction.Still, (state ?? throw new InvalidOperationException("Verification requires state.")).Action,
                 "bomb-raised shutter remains at native permanent upper stop without a second hit");
-            AssertEqual(state.UpperEndpoint.Y, platform.Position.Y.Whole, "shutter reaches the authored upper Y");
+            AssertEqual(state.UpperEndpointY, platform.Position.Y.Whole, "shutter reaches the authored upper Y");
             AssertEqual(0, platform.Position.Y.Whole - platform.Radius.Y - samus.Position.Y.Whole - samus.Kinematics.Radius.Y,
                 "Morph Ball remains on the stopped shutter, not inside it");
             for (int frame = 0; frame < 30; frame++)
-                runtime.StepFrame((slot == 0 ? SnesButton.Left : SnesButton.Right));
+                runtime.StepFrame((slot == 0 ? ControllerButton.Left : ControllerButton.Right));
             AssertTrue(Math.Abs(samus.Position.X.Whole - platform.Position.X.Whole) > platform.Radius.X + samus.Kinematics.Radius.X,
                 $"Morph Ball rolls completely clear of shutter {slot} through its upper opening (X={samus.Position.X.Whole})");
-            AssertEqual(VerticalShutterFunction.PermanentNoOp, state.Function,
+            AssertEqual(VerticalShutterAction.Still, state.Action,
                 "rolling off does not spuriously reactivate the shutter");
         }
         Console.WriteLine("  Shootable shutters: real bomb activation, upper stop, rider alignment and roll-off agree in both room $01/$22 slots.");

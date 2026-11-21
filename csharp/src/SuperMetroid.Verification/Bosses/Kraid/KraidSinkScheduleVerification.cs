@@ -1,10 +1,11 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Enemies.Projectiles;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Bosses.Kraid;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Rooms.RoomObjects;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Bosses.Kraid;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -19,87 +20,83 @@ internal static class KraidSinkScheduleVerification
         AssertEqual(28, callbacks.Count, "Native sinking row count");
         for (int raw = 0; raw <= ushort.MaxValue; raw++)
         {
-            KraidSinkCallback? expected = callbacks.TryGetValue((ushort)raw, out ushort callback) ? KraidNativeListAddresses.NativeSinkCallbacks[callback] : null;
-            AssertEqual(expected, KraidSinkSchedule.CallbackAt((ushort)raw), "Native sinking Y/callback record");
+            KraidSinkStep? expected = callbacks.TryGetValue((ushort)raw, out ushort callback) ? KraidNativeListAddresses.NativeSinkCallbacks[callback] : null;
+            AssertEqual(expected, KraidSinkSchedule.StepAt((ushort)raw), "Native sinking Y/callback record");
         }
     }
 
     /// <summary>Checks platform column immediates encoded in each nonempty sink callback.</summary>
-    private static void VerifyKraidSinkPlmColumns(SuperMetroidAddressSpace rom, IEnumerable<ushort> callbacks) =>
-        Suite(nameof(VerifyKraidSinkPlmField), () => VerifyKraidSinkPlmField(rom, callbacks, 17, request => request.Block.X));
+    private static void VerifyKraidSinkObjectColumns(CartridgeImportAddressSpace rom, IEnumerable<ushort> callbacks) =>
+        Suite(nameof(VerifyKraidSinkObjectField), () => VerifyKraidSinkObjectField(rom, callbacks, 17, request => request.Block.X));
     /// <summary>Checks platform row immediates encoded in each nonempty sink callback.</summary>
-    private static void VerifyKraidSinkPlmRows(SuperMetroidAddressSpace rom, IEnumerable<ushort> callbacks) =>
-        Suite(nameof(VerifyKraidSinkPlmField), () => VerifyKraidSinkPlmField(rom, callbacks, 18, request => request.Block.Y));
+    private static void VerifyKraidSinkObjectRows(CartridgeImportAddressSpace rom, IEnumerable<ushort> callbacks) =>
+        Suite(nameof(VerifyKraidSinkObjectField), () => VerifyKraidSinkObjectField(rom, callbacks, 18, request => request.Block.Y));
     /// <summary>Checks native PLM header words selected by the sink callbacks.</summary>
-    private static void VerifyKraidSinkPlmHeaders(SuperMetroidAddressSpace rom, IEnumerable<ushort> callbacks) =>
-        Suite(nameof(VerifyKraidSinkPlmField), () => VerifyKraidSinkPlmField(rom, callbacks, 19, request => (ushort)request.Header));
+    private static void VerifyKraidSinkObjectHeaders(CartridgeImportAddressSpace rom, IEnumerable<ushort> callbacks) =>
+        Suite(nameof(VerifyKraidSinkObjectField), () => VerifyKraidSinkObjectField(rom, callbacks, 19, request => KraidNativeWords.RoomMutations.Word(request.RoomObject)));
 
     /// <summary>Compares one inline PLM field across the six mutating callbacks and excludes the empty RTS.</summary>
-    private static void VerifyKraidSinkPlmField(SuperMetroidAddressSpace rom, IEnumerable<ushort> callbacks,
-        int offset, Func<PlmSpawnRequest, ushort> field)
+    private static void VerifyKraidSinkObjectField(CartridgeImportAddressSpace rom, IEnumerable<ushort> callbacks,
+        int offset, Func<RoomObjectSpawnRequest<KraidRoomMutation>, ushort> field)
     {
         int count = 0;
         foreach (ushort callback in callbacks.Distinct())
         {
             int code = 0xa70000 | callback;
-            var request = KraidPlmDefinitions.ForSinkCallback(KraidNativeListAddresses.NativeSinkCallbacks[callback]);
-            if (KraidSinkPlmFieldRomByte(rom, code) == 0x60)
+            RoomObjectSpawnRequest<KraidRoomMutation>? request = KraidNativeListAddresses.NativeSinkCallbacks[callback] is { } step
+                ? KraidObjects.ForSinkStep(step)
+                : null;
+            if (KraidSinkObjectFieldRomByte(rom, code) == 0x60)
             {
-                AssertEqual<PlmSpawnRequest?>(null, request, "Native empty RTS emits no request");
+                AssertEqual<RoomObjectSpawnRequest<KraidRoomMutation>?>(null, request, "Native empty RTS emits no request");
                 continue;
             }
             ushort expected = offset == 19
-                ? SnesLittleEndian.Word(KraidSinkPlmFieldRomByte(rom, code + offset), KraidSinkPlmFieldRomByte(rom, code + offset + 1))
-                : KraidSinkPlmFieldRomByte(rom, code + offset);
+                ? LittleEndianBytes.Word(KraidSinkObjectFieldRomByte(rom, code + offset), KraidSinkObjectFieldRomByte(rom, code + offset + 1))
+                : KraidSinkObjectFieldRomByte(rom, code + offset);
             AssertEqual(expected, field((request ?? throw new InvalidOperationException("Verification requires request."))), "Native sink callback inline field");
             count++;
         }
         AssertEqual(6, count, "Six distinct platform mutations");
         AssertEqual(7, KraidNativeListAddresses.NativeSinkCallbacks.Count, "Every native sink callback has a typed member");
-        AssertTrue(KraidNativeListAddresses.NativeSinkCallbacks.Values.Distinct().Count() == Enum.GetValues<KraidSinkCallback>().Length,
+        AssertTrue(KraidNativeListAddresses.NativeSinkCallbacks.Values.OfType<KraidSinkStep>().Distinct().Count() == Enum.GetValues<KraidSinkStep>().Length,
             "The typed callbacks are exactly the native routines");
     }
 
     /// <summary>Reads a native callback byte for the independent PLM argument oracle.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Kraid sink PLM field")]
-    private static byte KraidSinkPlmFieldRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
+    private static byte KraidSinkObjectFieldRomByte(CartridgeImportAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
 
-    /// <summary>Exercises each production callback and checks its rock X, PLM request count, and event count.</summary>
-    private static void VerifyKraidSinkRockPlacement(SuperMetroidAddressSpace rom,
+    /// <summary>Exercises each production callback and checks its rock X and PLM request count.</summary>
+    private static void VerifyKraidSinkRockPlacement(CartridgeImportAddressSpace rom,
         Dictionary<ushort, ushort> callbacks)
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
-        var state = new KraidEnemyState();
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
         enemies.VerificationServices().ReadRandom = () => 0;
-        Action<RoomEnemySlot, KraidEnemyState> step = enemies.KraidBehavior.Death.ProcessKraidSinkTable;
-        var requests = enemies.BossFrameResults.KraidPlms;
+        Action<RoomEnemyPlace> step = enemies.KraidBehavior.Death.TakeKraidSinkStep;
         foreach (var entry in callbacks.DistinctBy(entry => entry.Value))
         {
-            foreach (var occupied in enemies.Projectiles.EnemyProjectiles) occupied.Clear();
-            requests.Clear();
-            state.SinkTableEventCount = 0;
-            enemies.SlotTable.Slots[0].Position = enemies.SlotTable.Slots[0].Position.WithWholeY(entry.Key);
-            step(enemies.SlotTable.Slots[0], state);
+            foreach (var occupied in enemies.Projectiles.EnemyProjectiles) occupied.Delete();
+            enemies.PassEvents.Begin();
+            enemies.Places.InUpdateOrder[0].Position = enemies.Places.InUpdateOrder[0].Position.WithWholeY(entry.Key);
+            step(enemies.Places.InUpdateOrder[0]);
             int code = 0xa70000 | entry.Value;
             bool empty = KraidSinkRockPlacementRomByte(rom, code) == 0x60;
-            AssertEqual(1, state.SinkTableEventCount, "Every callback including RTS counts once");
-            AssertEqual(empty ? 0 : 1, requests.Count, "Sinking callback mutation count");
-            AssertEqual(empty ? 0 : 1, enemies.Projectiles.EnemyProjectiles.Count(p => p.Kind != RoomEnemyProjectileKind.None),
+            AssertEqual(empty ? 0 : 1, enemies.LastEnemyFrame.All<KraidRoomChange>().Count(), "Sinking callback mutation count");
+            AssertEqual(empty ? 0 : 1, enemies.Projectiles.EnemyProjectiles.Count(),
                 "Sinking callback rock count");
             if (empty) continue;
-            ushort expectedX = SnesLittleEndian.Word(KraidSinkRockPlacementRomByte(rom, code + 1), KraidSinkRockPlacementRomByte(rom, code + 2));
-            AssertEqual(expectedX, enemies.Projectiles.EnemyProjectiles[^1].Position.X.Whole, "Production sinking rock matches native immediate");
+            ushort expectedX = LittleEndianBytes.Word(KraidSinkRockPlacementRomByte(rom, code + 1), KraidSinkRockPlacementRomByte(rom, code + 2));
+            AssertEqual(expectedX, enemies.Projectiles.SpawnedInPlace(17).Position.X.Whole, "Production sinking rock matches native immediate");
         }
     }
 
     /// <summary>Reads a native rock-placement immediate for comparison with the spawned projectile.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Kraid sink rock placement")]
-    private static byte KraidSinkRockPlacementRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
+    private static byte KraidSinkRockPlacementRomByte(CartridgeImportAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
 
     /// <summary>Checks native schedule rows and optionally runs all 65,536 body Y values through production sinking behavior.</summary>
-    internal static void VerifyKraidSinkSchedule(SuperMetroidAddressSpace rom, bool definitionsOnly = false)
+    internal static void VerifyKraidSinkSchedule(CartridgeImportAddressSpace rom, bool definitionsOnly = false)
     {
-        ushort Word(int a) => SnesLittleEndian.Word(KraidSinkScheduleRomByte(rom, a), KraidSinkScheduleRomByte(rom, a + 1));
+        ushort Word(int a) => LittleEndianBytes.Word(KraidSinkScheduleRomByte(rom, a), KraidSinkScheduleRomByte(rom, a + 1));
         var callbacks = new Dictionary<ushort, ushort>();
         for (int address = 0xa7c5e7; ; address += 6)
         {
@@ -108,42 +105,38 @@ internal static class KraidSinkScheduleVerification
             callbacks.Add(y, Word(address + 4));
         }
         Suite(nameof(VerifyKraidSinkCallbackSelection), () => VerifyKraidSinkCallbackSelection(callbacks));
-        Suite(nameof(VerifyKraidSinkPlmColumns), () => VerifyKraidSinkPlmColumns(rom, callbacks.Values));
-        Suite(nameof(VerifyKraidSinkPlmRows), () => VerifyKraidSinkPlmRows(rom, callbacks.Values));
-        Suite(nameof(VerifyKraidSinkPlmHeaders), () => VerifyKraidSinkPlmHeaders(rom, callbacks.Values));
+        Suite(nameof(VerifyKraidSinkObjectColumns), () => VerifyKraidSinkObjectColumns(rom, callbacks.Values));
+        Suite(nameof(VerifyKraidSinkObjectRows), () => VerifyKraidSinkObjectRows(rom, callbacks.Values));
+        Suite(nameof(VerifyKraidSinkObjectHeaders), () => VerifyKraidSinkObjectHeaders(rom, callbacks.Values));
         Suite(nameof(VerifyKraidSinkRockPlacement), () => VerifyKraidSinkRockPlacement(rom, callbacks));
         if (definitionsOnly)
         {
             Console.WriteLine("Kraid sinking: full Y selection, native PLM fields and all seven production rock/mutation callbacks pass.");
             return;
         }
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
-        var state = new KraidEnemyState();
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
         enemies.VerificationServices().ReadRandom = () => 0;
-        Action<RoomEnemySlot, KraidEnemyState> step = enemies.KraidBehavior.Death.ProcessKraidSinkTable;
-        var requests = enemies.BossFrameResults.KraidPlms;
-        var body = enemies.SlotTable.Slots[0];
+        Action<RoomEnemyPlace> step = enemies.KraidBehavior.Death.TakeKraidSinkStep;
+        var body = enemies.Places.InUpdateOrder[0];
         for (int raw = 0; raw <= ushort.MaxValue; raw++)
         {
-            foreach (var occupied in enemies.Projectiles.EnemyProjectiles) occupied.Clear();
-            requests.Clear();
-            state.SinkTableEventCount = 0;
+            foreach (var occupied in enemies.Projectiles.EnemyProjectiles) occupied.Delete();
+            enemies.PassEvents.Begin();
             body.Position = body.Position.WithWholeY((ushort)raw);
             ushort? expected = callbacks.TryGetValue((ushort)raw, out ushort callback) ? callback : null;
-            step(body, state);
-            AssertEqual(expected.HasValue ? 1 : 0, state.SinkTableEventCount, "Only scheduled rows count, including empty RTS");
-            bool crumble = expected.HasValue && KraidNativeListAddresses.NativeSinkCallbacks[callback] != KraidSinkCallback.NoOperation;
-            AssertEqual(crumble ? 1 : 0, requests.Count, "Only native crumble callbacks mutate platforms");
-            AssertEqual(crumble ? 1 : 0, enemies.Projectiles.EnemyProjectiles.Count(p => p.Kind != RoomEnemyProjectileKind.None), "Exact native rock count");
+            step(body);
+            bool crumble = expected.HasValue && KraidNativeListAddresses.NativeSinkCallbacks[callback] is not null;
+            AssertEqual(crumble ? 1 : 0, enemies.LastEnemyFrame.All<KraidRoomChange>().Count(), "Only native crumble callbacks mutate platforms");
+            AssertEqual(crumble ? 1 : 0, enemies.Projectiles.EnemyProjectiles.Count(), "Exact native rock count");
             if (!crumble) continue;
             int code = 0xa70000 | callback;
-            AssertEqual(new PlmSpawnRequest(new(KraidSinkScheduleRomByte(rom, code + 17), KraidSinkScheduleRomByte(rom, code + 18)), (PlmHeaderId)Word(code + 19)), requests[0], "Native callback inline PLM arguments");
+            AssertEqual(new Position16<RoomBlocks>(KraidSinkScheduleRomByte(rom, code + 17), KraidSinkScheduleRomByte(rom, code + 18)), enemies.LastEnemyFrame.All<KraidRoomChange>().First().Request.Block, "Native callback inline PLM block");
+            AssertEqual(KraidNativeWords.RoomMutations.Decode(Word(code + 19), "Kraid room-mutation PLM header"), enemies.LastEnemyFrame.All<KraidRoomChange>().First().Request.RoomObject, "Native callback inline PLM identity");
         }
         Console.WriteLine("Kraid sink schedule: all 65536 Y coordinates, native callbacks, emitted rocks and inline PLM arguments match with schedule reads forbidden.");
     }
 
     /// <summary>Reads the bank-$A7 schedule and inline callback data for the cartridge oracle.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Kraid sink schedule")]
-    private static byte KraidSinkScheduleRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
+    private static byte KraidSinkScheduleRomByte(CartridgeImportAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
 
 }

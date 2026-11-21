@@ -1,19 +1,20 @@
-using SuperMetroid.Core;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.Core;
 using SuperMetroid.Core.Bosses.MotherBrain;
-using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.AssetExtraction.Bosses.MotherBrain.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Bosses.MotherBrain;
 
 /// <summary>Extracts only BGR555 payloads selected by the compiled room-flash program.</summary>
-[CpuBusBoundary("codec: ROM Mother Brain room-flash BGR555 payloads → Mother Brain room colors")]
 internal static class MotherBrainRoomColorExtractor
 {
     /// <summary>Locates the palette operand of room-flash frame <paramref name="index"/> in the cartridge's flash list.</summary>
     internal static ushort FlashPaletteOperandAddress(int index) =>
-        (uint)index < MotherBrainRoomPaletteProgramDefinitions.PresentationWordCount
+        (uint)index < MotherBrainRoomFlashDefinitions.FlashFrameCount
             ? checked((ushort)(MotherBrainRoomFlashSourceDefinitions.FlashList +
                 index * MotherBrainRoomFlashSourceDefinitions.FlashEntryBytes +
                 MotherBrainRoomFlashSourceDefinitions.FlashPaletteOperandOffset))
@@ -23,36 +24,36 @@ internal static class MotherBrainRoomColorExtractor
     public static byte[] Extract(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        var flash = new PaletteRgb5[MotherBrainRoomPaletteProgramDefinitions.PresentationWordCount][];
+        var flash = new PaletteRgb5[MotherBrainRoomFlashDefinitions.FlashFrameCount][];
         for (int index = 0; index < flash.Length; index++)
         {
-            int pointerAddress = MotherBrainRoomColorRomData.SourceBank |
+            int pointerAddress = MotherBrainSourceDefinitions.RoomColors.FlashBank |
                 FlashPaletteOperandAddress(index);
-            ushort pointer = CartridgeImportSource.Require(bus).ReadCartridgeWord(pointerAddress);
+            int pointer = bus.ReadCartridgeWord(pointerAddress);
             if (pointer == 0)
                 throw new InvalidDataException($"Mother Brain room-flash row {index} has no palette pointer.");
-            flash[index] = ReadColors(MotherBrainRoomColorRomData.SourceBank | pointer,
-                MotherBrainRoomColorRomData.SliceColors * 2);
+            flash[index] = ReadColors(MotherBrainSourceDefinitions.RoomColors.FlashBank | pointer,
+                MotherBrainRoomColorGeometry.SliceColors * 2);
         }
         using var json = new MemoryStream();
-        MotherBrainRoomColorPresentation.Write(json, new MotherBrainRoomColorDocument
+        MotherBrainRoomColorFile.Write(json, new MotherBrainRoomColorDocument
         {
             Version = MotherBrainRoomColorFormat.Version,
             Flash = flash,
-            FinalRoom = ReadColors(MotherBrainRoomColorRomData.SourceBank |
+            FinalRoom = ReadColors(MotherBrainSourceDefinitions.RoomColors.FlashBank |
                 MotherBrainRoomFlashSourceDefinitions.FinalPalette,
-                MotherBrainRoomColorRomData.SliceColors * 2),
-            PhaseTwoAttack = ReadColors(MotherBrainRoomColorRomData.PhaseTwoAttackSource,
-                MotherBrainRoomColorRomData.PhaseTwoColors),
-            PhaseTwoRearLeg = ReadColors(MotherBrainRoomColorRomData.PhaseTwoRearLegSource,
-                MotherBrainRoomColorRomData.PhaseTwoColors),
-            InitialGlassShard = ReadColors(MotherBrainRoomColorRomData.InitialGlassShardSource,
-                MotherBrainRoomColorRomData.InitialColors),
-            InitialTubeProjectile = ReadColors(MotherBrainRoomColorRomData.InitialTubeProjectileSource,
-                MotherBrainRoomColorRomData.InitialColors),
-            RecoveryLights = Enumerable.Range(0, MotherBrainRoomColorRomData.RecoveryLightsFrames)
-                .Select(frame => ReadColors(MotherBrainRoomColorRomData.RecoveryLightsSource(frame),
-                    MotherBrainRoomColorRomData.RecoveryLightsColorsPerDestination * 2))
+                MotherBrainRoomColorGeometry.SliceColors * 2),
+            PhaseTwoAttack = ReadColors(MotherBrainSourceDefinitions.RoomColors.PhaseTwoAttackColors,
+                MotherBrainRoomColorGeometry.PhaseTwoColors),
+            PhaseTwoRearLeg = ReadColors(MotherBrainSourceDefinitions.RoomColors.PhaseTwoRearLegColors,
+                MotherBrainRoomColorGeometry.PhaseTwoColors),
+            InitialGlassShard = ReadColors(MotherBrainSourceDefinitions.RoomColors.InitialGlassShardColors,
+                MotherBrainRoomColorGeometry.InitialColors),
+            InitialTubeProjectile = ReadColors(MotherBrainSourceDefinitions.RoomColors.InitialTubeProjectileColors,
+                MotherBrainRoomColorGeometry.InitialColors),
+            RecoveryLights = Enumerable.Range(0, MotherBrainRoomColorDefinitions.RecoveryLightsFrames)
+                .Select(frame => ReadColors(MotherBrainSourceDefinitions.RoomColors.RecoveryLightsColors(frame),
+                    MotherBrainRoomColorGeometry.RecoveryLightsSliceColors * 2))
                 .ToArray(),
         });
         return json.ToArray();
@@ -62,13 +63,8 @@ internal static class MotherBrainRoomColorExtractor
             var colors = new PaletteRgb5[count];
             for (int index = 0; index < count; index++)
             {
-                ushort word = CartridgeImportSource.Require(bus).ReadCartridgeWord((source + index * sizeof(ushort)));
-                colors[index] = new PaletteRgb5
-                {
-                    Red = word & 31,
-                    Green = word >> 5 & 31,
-                    Blue = word >> 10 & 31,
-                };
+                int word = bus.ReadCartridgeWord((source + index * sizeof(ushort)));
+                colors[index] = PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(word));
             }
             return colors;
         }

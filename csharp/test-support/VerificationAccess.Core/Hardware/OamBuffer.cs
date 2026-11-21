@@ -1,4 +1,7 @@
-﻿namespace SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.Cartridge;
+
+namespace SuperMetroid.Core.Hardware;
 
 /// <summary>
 /// SNES Object Attribute Memory staging buffer used by Super Metroid at WRAM
@@ -10,14 +13,11 @@
 /// size. Four sprites therefore share each high-table byte. NMI uploads all 544 bytes to
 /// PPU OAM in one DMA at <c>$80:933A</c>.
 /// </remarks>
-[PpuLayoutBoundary("backend: OAM low/high-table construction and packing")]
-[PpuLayoutAccess]
 public sealed class OamBuffer
 {
     /// <summary>Number of hardware OBJ records representable by one OAM image.</summary>
-    public const int SpriteCount = SnesPpuLayout.OamSpriteCount;
+    public const int SpriteCount = 128;
     /// <summary>Byte length of the 128 four-byte coordinate and attribute records.</summary>
-    [PpuLayoutAccess]
     public const int LowTableByteCount = SnesPpuLayoutConstants.OamLowTableByteCount;
 
     /// <summary>The values of one byte: a coordinate sum at or past it carried out of the low byte.</summary>
@@ -40,7 +40,6 @@ public sealed class OamBuffer
     /// Byte offset of the next low-table record, equivalent to WRAM <c>$0590</c>. It moves
     /// in four-byte increments and reaches <c>$0200</c> when all 128 sprites are occupied.
     /// </summary>
-    [PpuLayoutAccess]
     public int NextByteOffset { get; internal set; }
 
     /// <summary>
@@ -61,17 +60,17 @@ public sealed class OamBuffer
 
     /// <summary>Draws a compiled visual part with the same $81:879F clipping/packing as cartridge spritemaps.</summary>
     public void AddOnScreenSpritePart(SnesSpritemapXWord xOffset, SnesSpritemapYByte yOffset,
-        SnesObjAttributeWord attributes, Position16<OamPixels> origin)
+        SnesObjAttributeWord attributes, Position16<ScreenPixels> origin)
         => AppendGenericSprite(xOffset, yOffset, attributes, origin, originIsOnScreen: true);
 
     /// <summary>Draws a compiled visual part with $81:8853's reversed vertical-wrap branch.</summary>
     public void AddOffScreenSpritePart(SnesSpritemapXWord xOffset, SnesSpritemapYByte yOffset,
-        SnesObjAttributeWord attributes, Position16<OamPixels> origin)
+        SnesObjAttributeWord attributes, Position16<ScreenPixels> origin)
         => AppendGenericSprite(xOffset, yOffset, attributes, origin, originIsOnScreen: false);
 
     /// <summary>Applies the generic spritemap vertical-wrap clipping and packs one hardware OBJ record.</summary>
     private void AppendGenericSprite(SnesSpritemapXWord encodedXOffset, SnesSpritemapYByte encodedYOffset,
-        SnesObjAttributeWord finalAttributes, Position16<OamPixels> origin, bool originIsOnScreen)
+        SnesObjAttributeWord finalAttributes, Position16<ScreenPixels> origin, bool originIsOnScreen)
     {
         if (NextByteOffset >= LowTableByteCount) return; // Native stops at the hardware OAM capacity.
 
@@ -87,7 +86,7 @@ public sealed class OamBuffer
         {
             // $81:8907 parks a clipped sprite beyond the visible screen.
             calculatedX = ParkedX;
-            calculatedY = SnesPpuLayout.ScreenHeightPixels;
+            calculatedY = ScreenGeometry.ScreenHeightPixels;
         }
 
         int spriteIndex = NextByteOffset >> 2;
@@ -108,7 +107,7 @@ public sealed class OamBuffer
     /// and flips are calculated by the native caller. X remains a nine-bit hardware value;
     /// Y wraps to its low byte exactly like a direct store to OAMLow.
     /// </remarks>
-    public void AddRawSmallSprite(Position16<OamPixels> position, SnesObjAttributeWord attributes)
+    public void AddRawSmallSprite(Position16<ScreenPixels> position, SnesObjAttributeWord attributes)
     {
         int spriteIndex = NextByteOffset >> 2;
         int lowOffset = NextByteOffset;
@@ -148,15 +147,15 @@ public sealed class OamBuffer
         var highPair = new SnesOamHighTablePair(unchecked((byte)(
             (HighTableBytes[spriteIndex >> 2] >> highShift) & 3)));
         SnesObjAttributeWord attributes =
-            SnesLittleEndian.Word(LowTableBytes[lowOffset + 2], LowTableBytes[lowOffset + 3]);
+            LittleEndianBytes.Word(LowTableBytes[lowOffset + 2], LowTableBytes[lowOffset + 3]);
 
         return new OamEntry(
-            Position: new Position16<OamPixels>(
+            Position: new Position16<ScreenPixels>(
                 checked((ushort)(LowTableBytes[lowOffset] + (highPair.XHigh ? ByteRange : 0))),
                 LowTableBytes[lowOffset + 1]),
             TileNumber: attributes.TileNumber,
             Palette: attributes.PaletteIndex,
-            Priority: attributes.Priority,
+            Priority: (attributes.Raw >> 12) & 3,
             FlipX: attributes.FlipHorizontally,
             FlipY: attributes.FlipVertically,
             IsLarge: highPair.IsLarge);
@@ -179,7 +178,7 @@ public sealed class OamBuffer
     internal void WriteAttributes(int lowOffset, SnesObjAttributeWord attributes)
     {
         LowTableBytes[lowOffset + 2] = unchecked((byte)attributes.Raw);
-        LowTableBytes[lowOffset + 3] = SnesLittleEndian.HighByte(attributes.Raw);
+        LowTableBytes[lowOffset + 3] = LittleEndianBytes.HighByte(attributes.Raw);
     }
 
     /// <summary>Implements the native carry and sign test for hiding vertically wrapped generic parts.</summary>
@@ -187,10 +186,10 @@ public sealed class OamBuffer
     {
         byte wrappedY = (byte)unsignedYSum;
         if (!offsetIsNegative)
-            return unsignedYSum >= ByteRange || wrappedY >= SnesPpuLayout.ScreenHeightPixels;
+            return unsignedYSum >= ByteRange || wrappedY >= ScreenGeometry.ScreenHeightPixels;
 
         // This is the deliberately literal form of $81:8800-$81:881C. Negative offsets
         // may legitimately wrap into $E0-$FF to appear partly above the screen.
-        return (unsignedYSum & ByteRange) != 0 ? wrappedY >= SnesPpuLayout.ScreenHeightPixels : wrappedY < SnesPpuLayout.ScreenHeightPixels;
+        return (unsignedYSum & ByteRange) != 0 ? wrappedY >= ScreenGeometry.ScreenHeightPixels : wrappedY < ScreenGeometry.ScreenHeightPixels;
     }
 }

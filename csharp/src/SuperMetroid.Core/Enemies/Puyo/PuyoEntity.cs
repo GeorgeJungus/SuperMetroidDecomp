@@ -1,18 +1,23 @@
 namespace SuperMetroid.Core.Enemies.Puyo;
 
-/// <summary>One Puyo occupant: its own AI handlers, with the shared reactions.</summary>
+/// <summary>One Puyo occupant: its own AI, with the shared reactions.</summary>
 /// <param name="species">The Puyo species owner.</param>
-/// <param name="slot">The slot the enemy occupies.</param>
+/// <param name="occupant">The occupant the entity is created for, which carries its identity.</param>
+/// <param name="place">The place the enemy occupies.</param>
 /// <param name="common">The shared participation.</param>
-internal sealed class PuyoEntity(PuyoBehavior species, RoomEnemySlot slot, EnemyCommonParticipation common)
-    : CommonParticipationEnemyEntity(slot, common), IEnemyInitialization, IEnemyMainAi, IEnemyTypedAnimation
+/// <param name="settings">What the enemy's population entry tells its species.</param>
+internal sealed class PuyoEntity(PuyoBehavior species, RoomEnemyOccupant occupant, RoomEnemyPlace place, EnemyCommonParticipation common, PuyoSpawnSettings settings)
+    : CommonParticipationEnemyEntity(occupant, place, common), IEnemyAi, IEnemyTypedAnimation
 {
-    /// <inheritdoc/>
-    public EnemyInitializationAiHandler? FindInitialization() => PuyoBehavior.InitializePuyo;
+    /// <summary>What the enemy's population entry tells its species, which its factory checked as it built the enemy.</summary>
+    internal PuyoSpawnSettings Settings { get; } = settings;
+
+    /// <summary>The enemy's state, which its setup builds as the enemy is built (#2554).</summary>
+    internal PuyoEnemyState State { get; } = PuyoBehavior.InitializePuyo(settings, place);
 
     /// <inheritdoc/>
-    public EnemyMainAiHandler? FindMain() => species.RunPuyoMainAi;
+    public void RunMainAi(IEnemyAiFrame frame) => species.RunPuyoMainAi(Settings, Place, State, frame);
 
     /// <inheritdoc/>
-    public Action<RoomEnemySlot, EnemyInstructionContext>? FindTypedAnimation() => PuyoBehavior.AdvancePuyoTypedAnimation;
+    public void AdvanceTypedAnimation(EnemyAnimationCueContext context) => PuyoBehavior.AdvancePuyoTypedAnimation(Place, State);
 }

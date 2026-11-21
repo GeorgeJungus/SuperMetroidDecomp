@@ -1,138 +1,76 @@
-using SuperMetroid.Tooling;
-using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using System.Text.Json.Nodes;
-using static SuperMetroid.Verification.Bosses.MotherBrain.LookupMotherBrainStockVerification;
-using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainFakeDeathPlmsVerification;
-using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
 using SuperMetroid.Core.Bosses.MotherBrain;
+using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
+using static SuperMetroid.Verification.Bosses.MotherBrain.LookupMotherBrainStockVerification;
+using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainFakeDeathObjectsVerification;
+using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Rooms.RoomObjects;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Installation;
 using SuperMetroid.AssetExtraction.Rooms;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Bosses.MotherBrain;
+
 using SuperMetroid.Verification.Harness;
-using SuperMetroid.Core.World;
 using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
 
-/// <summary>Checks fake-death artwork replacement while retaining Mother Brain's native collision and draw state.</summary>
+/// <summary>Checks Mother Brain's installed fake-death artwork and her native collision and draw state.</summary>
 internal static class MotherBrainFakeDeathVisualsVerification
 {
-    /// <summary>Checks fake-death stock draws, live visual edits, collision isolation, override persistence, and failures.</summary>
+    /// <summary>Checks the installed pictures against the cartridge, a background row's physical block and installed tile, and that a malformed installed visual file fails loudly where it is read.</summary>
     internal static void VerifyMotherBrainFakeDeathVisuals()
     {
         var rom = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(
             Path.GetFullPath("Super Metroid.smc"));
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Mother Brain stock oracle revision");
-        using var testRootScratch = new TestScratchDirectory("mother-brain-fake-death-visual");
-        string testRoot = testRootScratch.Root;
-        try
+        // A private installation copy, whose stock file is tampered below.
+        using (PrivateInstallationCopy copy = InstalledFixtures.CreatePrivateCopyOf(layout => layout.RoomObjectMotherBrainFakeDeathVisualDirectory))
         {
-            var installation = new GameInstallation(testRoot);
-            RoomPlmMotherBrainFakeDeathVisualFiles.Extract(rom,
-                installation.RoomPlmMotherBrainFakeDeathVisualDirectory,
-                SupportedCartridge.Sha256);
-            RoomPlmMotherBrainFakeDeathVisualFiles.ValidateStock(
-                installation.RoomPlmMotherBrainFakeDeathVisualDirectory);
-            RoomPlmMotherBrainFakeDeathVisualCatalog stock =
-                installation.LoadRoomPlmMotherBrainFakeDeathVisuals();
+            GameInstallation installation = copy.Installation;
+            RoomObjectMotherBrainFakeDeathVisualFilesConstants.ValidateStock(
+                installation.RoomObjectMotherBrainFakeDeathVisualDirectory);
+            InstalledMotherBrainFakeDeathFrames stock =
+                installation.LoadRoomObjectMotherBrainFakeDeathVisuals();
             VerifyMotherBrainStockMapping(rom, stock);
+            VerifyMotherBrainVisualDraw(new MotherBrainMuralRowReveal(MotherBrainMuralRow.All[^1]),
+                new(12, 0), RoomTerrainBlock.Of(0x249, BlockMirroring.None, RoomCollisionType.Slope), RoomTerrainBlock.Of(0x249, BlockMirroring.None, RoomCollisionType.Slope).Appearance,
+                stock);
 
             string stockPath = Path.Combine(
-                installation.RoomPlmMotherBrainFakeDeathVisualDirectory,
-                RoomPlmMotherBrainFakeDeathVisualFiles.VisualFileName);
-            JsonNode document = JsonNode.Parse(File.ReadAllText(stockPath))
-                ?? throw new InvalidDataException(
-                    "Extracted Mother Brain fake-death JSON is empty.");
-            Entry("background-row-d").Required("blocks")[12] = 0x0058;
-            Entry("clear-bottom-right-tube").Required("blocks")[5] = 0x0059;
-            Directory.CreateDirectory(
-                installation.RoomPlmMotherBrainFakeDeathVisualOverrideDirectory);
-            string overridePath = Path.Combine(
-                installation.RoomPlmMotherBrainFakeDeathVisualOverrideDirectory,
-                RoomPlmMotherBrainFakeDeathVisualFiles.VisualFileName);
-            File.WriteAllText(overridePath, document.ToJsonString());
-            RoomPlmMotherBrainFakeDeathVisualCatalog edited =
-                installation.LoadRoomPlmMotherBrainFakeDeathVisuals();
-            AssertEqual((ushort)0x0058,
-                edited.GetWord((ushort)MotherBrainFakeDeathDraw.BackgroundRowD,
-                    0, 12),
-                "Mother Brain override edits far background tile");
-            AssertEqual((ushort)0x0059,
-                edited.GetWord(
-                    (ushort)MotherBrainFakeDeathDraw.ClearBottomRightTube,
-                    1, 0),
-                "Mother Brain override edits second-run tube tile");
-            VerifyMotherBrainVisualDraw(PlmHeaderId.MotherBrainsBackgroundRowD,
-                new(12, 0), 0x1249, 0x0058, edited);
-            VerifyMotherBrainVisualDraw(PlmHeaderId.ClearMotherBrainBottomRightTube,
-                new(-1, 0), 0x00ff, 0x0059, edited);
-            VerifyMotherBrainVisualDraw(PlmHeaderId.MotherBrainsBackgroundRowD,
-                new(12, 0), 0x1249, new RoomLevelWord(0x1249).VisualWord,
-                null);
-
-            string refreshed = Path.Combine(testRoot, "refreshed-stock");
-            RoomPlmMotherBrainFakeDeathVisualFiles.Extract(rom, refreshed,
-                SupportedCartridge.Sha256);
-            AssertEqual((ushort)0x0059,
-                RoomPlmMotherBrainFakeDeathVisualFiles.Load(refreshed,
-                    installation.RoomPlmMotherBrainFakeDeathVisualOverrideDirectory)
-                    .GetWord(
-                        (ushort)MotherBrainFakeDeathDraw.ClearBottomRightTube,
-                        1, 0),
-                "Mother Brain override survives stock replacement");
-
-            Entry("background-row-d").Required("blocks")[12] = 0xf058;
-            File.WriteAllText(overridePath, document.ToJsonString());
-            AssertThrows<InvalidDataException>(
-                () => installation.LoadRoomPlmMotherBrainFakeDeathVisuals(),
-                "Mother Brain override cannot change collision bits");
+                installation.RoomObjectMotherBrainFakeDeathVisualDirectory,
+                RoomObjectMotherBrainFakeDeathVisualFiles.VisualFileName);
             File.WriteAllText(stockPath, "{}");
             AssertThrows<InvalidDataException>(
-                () => RoomPlmMotherBrainFakeDeathVisualFiles.ValidateStock(
-                    installation.RoomPlmMotherBrainFakeDeathVisualDirectory),
-                "tampered Mother Brain fake-death stock fails manifest validation");
-
-            JsonNode Entry(string id) => document.Required("entries").AsArray().RequiredElements()
-                .Single(entry => entry.Required("id").GetValue<string>() == id);
-        }
-        finally
-        {
-            if (Directory.Exists(testRoot))
-                Directory.Delete(testRoot, recursive: true);
+                () => RoomObjectMotherBrainFakeDeathVisualFilesConstants.ValidateStock(
+                    installation.RoomObjectMotherBrainFakeDeathVisualDirectory),
+                "tampered Mother Brain fake-death stock fails loudly where it is read");
         }
         Console.WriteLine(
-            "Mother Brain fake-death visuals: 22 stock draws, live row/tube edits, collision isolation, override persistence and strict failures pass.");
+            "Mother Brain fake-death visuals: 22 pictured frames, the background row and strict failures pass.");
     }
 
     /// <summary>Checks a selected mutation's physical block and redrawn visual tile with source reads guarded.</summary>
-    private static void VerifyMotherBrainVisualDraw(PlmHeaderId header,
-        Offset16<RoomBlocks> blockOffset, ushort physicalWord, ushort visualWord,
-        RoomPlmMotherBrainFakeDeathVisualCatalog? visuals)
+    private static void VerifyMotherBrainVisualDraw(MotherBrainRoomChangeRequest mutation,
+        Offset16<RoomBlocks> blockOffset, RoomTerrainBlock physical, RoomBlockAppearance visual,
+        InstalledMotherBrainFakeDeathFrames visuals)
     {
         const int width = 32;
-        ushort[] words = Enumerable.Repeat((ushort)0x8123, width * 16).ToArray();
-        RoomLevelData level = CreateRoom(new(width, 16), words,
-            new byte[words.Length], blockDefinitions: new byte[0x400 * 8]);
-        level.SetBlockDefinitionWord(0x0058 * 4, 0x0058);
-        level.SetBlockDefinitionWord(0x0059 * 4, 0x0059);
-        level.SetBlockDefinitionWord(0x0249 * 4, 0x0249);
-        var plms = PlmFixtures.Unbound(new PlmShotBlockVisuals { RoomPlmMotherBrainFakeDeathVisuals = visuals });
-        AssertTrue(plms.BossRoomMutations.TrySpawnMotherBrainMutation(level, new(5, 3), header),
-            $"Mother Brain visual header ${(int)header:X4} allocates");
+        RoomTerrainBlock[] terrain = Enumerable.Repeat(RoomTerrainBlock.Of(0x123, BlockMirroring.None, RoomCollisionType.SolidBlock), width * 16).ToArray();
+        RoomLevelData level = CreateRoom(new(width, 16), terrain, new RoomBlockBehavior[terrain.Length]);
+        var roomObjects = RoomObjectFixtures.Unbound(RoomObjectFixtures.Installed with { RoomObjectMotherBrainFakeDeathVisuals = visuals });
+        roomObjects.BossRoomMutations.MotherBrainRoom.Spawn(level, mutation);
         var guard = NewMotherBrainFakeDeathSourceGuard(new TestAddressSpace());
-        plms.Step(level);
-        int blockIndex = (3 + blockOffset.Y) * width + 5 + blockOffset.X;
-        AssertEqual(physicalWord,
-            level.GetCollisionBlockByIndex(blockIndex).PackedWord.Raw,
-            $"Mother Brain visual header ${(int)header:X4} retains physical block");
+        roomObjects.Step(level);
+        int blockIndex = (mutation.Block.Y + blockOffset.Y) * width + mutation.Block.X + blockOffset.X;
+        AssertEqual(physical,
+            level.GetCollisionBlockByIndex(blockIndex).Terrain,
+            $"Mother Brain visual mutation {mutation} retains physical block");
         // The redraw identifies its block by the block's DrawPLM BG1 ring destination.
-        AssertEqual(visualWord, level.DisplayedBlockTiles(blockIndex).TopLeft.Raw,
-            $"Mother Brain visual header ${(int)header:X4} presents edited tile");
+        AssertEqual(visual, level.DisplayedAppearance(blockIndex),
+            $"Mother Brain visual mutation {mutation} presents its tile");
         AssertEqual(0, guard.ForbiddenReadAttempts,
-            $"Mother Brain visual header ${(int)header:X4} reads no compiled source");
+            $"Mother Brain visual mutation {mutation} reads no compiled source");
     }
 
     /// <summary>Runs the Mother Brain fake-death visual asset suite.</summary>
@@ -142,4 +80,5 @@ internal static class MotherBrainFakeDeathVisualsVerification
         Suite(nameof(VerifyMotherBrainFakeDeathVisuals), () => VerifyMotherBrainFakeDeathVisuals());
         return 0;
     }
+
 }

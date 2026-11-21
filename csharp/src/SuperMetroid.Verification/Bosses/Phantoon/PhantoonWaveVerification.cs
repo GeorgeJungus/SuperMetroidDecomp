@@ -1,77 +1,83 @@
-using SuperMetroid.Core;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.Core.Assets;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Bosses.Phantoon;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Fx;
+using SuperMetroid.Core.World;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.Diagnostics.SaveStates;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 
 namespace SuperMetroid.Verification.Bosses.Phantoon;
 using SuperMetroid.Verification.Harness;
 
-/// <summary>Checks Phantoon HDMA wave, palette fade, and blending state across display latches.</summary>
+/// <summary>Checks the wave of Phantoon's body, his palette fade, and his body's visibility across display latches.</summary>
 internal static class PhantoonWaveVerification
 {
     /// <summary>Checks setup cadence, native scroll progression, deletion, and debugger state restoration.</summary>
     internal static void VerifyPhantoonWaveLifecycle()
     {
-        var boss = new PhantoonEnemyState(new RoomEnemySlot(0, EnemySlotFixtures.Registry))
-        {
-            Eye = new RoomEnemySlot(1, EnemySlotFixtures.Registry), Mouth = new RoomEnemySlot(3, EnemySlotFixtures.Registry),
-        };
-        boss.Parts[boss.Mouth.SlotIndex].WaveAmplitude = 3072;
-        boss.Parts[boss.Mouth.SlotIndex].WavyPhaseDelta = 8;
-        var wave = boss.Wave;
-        wave.Begin(PhantoonWaveRomData.IntroMode);
-        AssertTrue(!wave.Active, "wave spawn waits for HDMA setup");
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        IReadOnlyList<RoomEnemyPlace> places = enemies.Places.InUpdateOrder;
+        places[0].Bind(EnemyDefinitionId.PhantoonBody, places[0].KeptDefinition);
+        var boss = new PhantoonEnemyState(places[0].HeldOccupant(), places[0], places[1], places[2], places[3]);
+        boss.Wave.Amplitude = PhantoonWaveDefinitions.IntroAmplitude;
+        boss.Wave.PhaseStep = RotationAngle.FromSteps(8);
+        var wave = boss.BodyWave;
+        wave.Begin(PhantoonWaveDefinitions.IntroLength);
+        AssertTrue(!wave.Active, "a requested wave waits for its setup update");
         wave.Step(boss);
-        AssertEqual(2, boss.Parts[boss.Eye.SlotIndex].WaveMode, "HDMA setup copies pending mode to eye");
-        AssertEqual(65534, wave.Phase, "native setup-only phase");
-        AssertTrue(wave.ScrollCycle.All(word => word == 0), "setup does not run the scroll pre-instruction");
-        // Original CPU lifecycle capture: zero base, amplitude $C00, phase delta 8.
+        AssertEqual<PhantoonWaveLength?>(PhantoonWaveLength.Short, boss.Wave.Length, "the wave's setup copies the pending length to the eye");
+        AssertEqual(PhantoonWaveDefinitions.InitialPhase, wave.Phase, "the setup update only seeds the phase");
+        // The setup does not run the scroll pre-instruction: the wave is flat at the scroll it was last built from.
+        AssertEqual(new PhantoonWave(default, new TrigonometryAngle(0), PhantoonWaveDefinitions.ShortPeriod),
+            wave.CurrentWave, "setup does not run the scroll pre-instruction");
+        // Original CPU lifecycle capture: zero base, amplitude $C00, phase delta 8. The described wave's first line gives
+        // the cartridge's first scroll word.
         foreach (var (phase, first) in new[] { new VerifyPhantoonWaveLifecycleCase(14, 2), new VerifyPhantoonWaveLifecycleCase(30, 4), new VerifyPhantoonWaveLifecycleCase(46, 6), new VerifyPhantoonWaveLifecycleCase(62, 8) })
         {
             wave.Step(boss);
-            AssertEqual(phase, wave.Phase, "original-CPU phase progression");
-            AssertEqual(first, wave.ScrollCycle[0], "original-CPU first scroll word");
+            AssertEqual(RotationAngleConstants2.FromHalfSteps(phase), wave.Phase, "original-CPU phase progression");
+            PhantoonWave current = wave.CurrentWave ?? throw new InvalidOperationException("Verification requires a set-up Phantoon wave.");
+            AssertEqual(new PhantoonWave(new UnsignedSixteenSixteen(12, 0), new TrigonometryAngle((byte)(phase / 2)), PhantoonWaveDefinitions.ShortPeriod),
+                current, "the wave stands at its amplitude, phase's angle and period");
+            AssertEqual(first, ScrollShapeLines.WaveScroll(BossLineScrolls.Of(current, default, default), 0), "original-CPU first scroll word");
         }
         wave.LatchDisplay();
-        ushort[] savedDisplay = (wave.DisplayedWave?.GameplayScrolls().ToArray() ?? throw new InvalidOperationException("Verification requires a latched Phantoon wave.")).ToArray();
+        PhantoonWave savedDisplay = wave.DisplayedWave ?? throw new InvalidOperationException("Verification requires a latched Phantoon wave.");
         wave.Step(boss);
-        AssertTrue(savedDisplay.SequenceEqual(wave.DisplayedWave?.GameplayScrolls().ToArray()), "live HDMA step leaves latched display immutable");
+        AssertEqual(savedDisplay, wave.DisplayedWave, "a live wave update leaves the latched display unchanged");
         using var stream = new MemoryStream();
         DebuggerObjectGraphSerializer.Serialize(stream, wave);
         stream.Position = 0;
-        var restored = DebuggerObjectGraphSerializer.Deserialize<PhantoonWaveHdmaState>(stream);
+        var restored = DebuggerObjectGraphSerializer.Deserialize<PhantoonBodyWaveEffect>(stream);
         AssertEqual(wave.Phase, restored.Phase, "wave phase survives exact debugger state");
-        AssertTrue(wave.ScrollCycle.SequenceEqual(restored.ScrollCycle), "wave data survives exact debugger state");
-        AssertTrue(savedDisplay.SequenceEqual(restored.DisplayedWave?.GameplayScrolls().ToArray()), "latched wave survives debugger state");
-        boss.Parts[boss.Eye.SlotIndex].WaveMode = 0;
-        var retained = wave.ScrollCycle.ToArray();
+        AssertEqual(wave.CurrentWave, restored.CurrentWave, "wave data survives exact debugger state");
+        AssertEqual(savedDisplay, restored.DisplayedWave, "latched wave survives debugger state");
+        boss.Wave.End();
+        PhantoonWave? retained = wave.CurrentWave;
         wave.Step(boss);
-        AssertTrue(!wave.Active && retained.SequenceEqual(wave.ScrollCycle), "native deletion retains data");
+        AssertTrue(!wave.Active && retained == wave.CurrentWave, "native deletion retains data");
         wave.LatchDisplay();
         AssertTrue(wave.DisplayedWave is null, "deleted wave stops on next display latch");
-        Suite(nameof(VerifyPhantoonBlendingLifecycle), () => VerifyPhantoonBlendingLifecycle(boss));
+        Suite(nameof(VerifyPhantoonBodyVisibilityLifecycle), () => VerifyPhantoonBodyVisibilityLifecycle(boss));
         Suite(nameof(VerifyPhantoonFadeColors), () => VerifyPhantoonFadeColors());
         Suite(nameof(VerifyPhantoonDeathMosaicSizes), () => VerifyPhantoonDeathMosaicSizes());
         Console.WriteLine("  Phantoon wave: original-CPU lifecycle, display latch and debugger round-trip agree.");
     }
 
     /// <summary>
-    /// Checks that each death-mosaic step the eye's counter takes, from the first value to the last, is published as
-    /// the same BG2 block size the PPU decodes from that MOSAIC value.
+    /// Checks that each death-mosaic block size, from the first to the last, is the size the PPU decodes from the MOSAIC
+    /// value the cartridge writes for that step ($02 first, sixteen more each step: the size less one in the high
+    /// nibble, BG2 enabled).
     /// </summary>
     private static void VerifyPhantoonDeathMosaicSizes()
     {
         int steps = 0;
-        for (int mosaic = PhantoonDeathDefinitions.InitialMosaicRegister;
-             mosaic <= PhantoonDeathDefinitions.FinalMosaicRegister;
-             mosaic += PhantoonDeathDefinitions.MosaicSizeStep)
+        for (int size = PhantoonDeathDefinitions.InitialPixelationSize; size <= PhantoonDeathDefinitions.FinalPixelationSize; size++)
         {
-            AssertEqual(BackgroundMosaicSamplingConstants.ForBg2((byte)mosaic).Size, PhantoonDeath.MosaicBlockSizeOf((byte)mosaic),
-                $"death mosaic step {steps} block size");
+            byte mosaic = (byte)PhantoonNativeWords.DeathMosaicWord(size);
+            AssertEqual(BackgroundMosaicSamplingConstants.ForBg2(mosaic).Size, size, $"death mosaic step {steps} block size");
             steps++;
         }
         AssertEqual(16, steps, "the death mosaic grows through all sixteen block sizes");
@@ -85,50 +91,46 @@ internal static class PhantoonWaveVerification
         // and the old extra-step denominator without requiring the local CPU trace.
         foreach (var (current, target, expected) in new[] { new VerifyPhantoonFadeColorsCase(14, 0, 12), new VerifyPhantoonFadeColorsCase(9692, 0, 8601), new VerifyPhantoonFadeColorsCase(0, 14, 1), new VerifyPhantoonFadeColorsCase(0, 9692, 34) })
         {
-            Bgr555 actual = PhantoonPresentation.CalculatePhantoonTransitionColor(1, 12, Bgr555.FromWord((ushort)current), Bgr555.FromWord((ushort)target));
+            RgbColor actual = PhantoonPresentationConstants.CalculatePhantoonTransitionColor(1, 12, RgbColor.FromWord((ushort)current), RgbColor.FromWord((ushort)target));
             AssertEqual(expected, actual, "original-CPU Phantoon fixed-point palette component rounding");
         }
-        AssertEqual(0, PhantoonPresentation.CalculatePhantoonTransitionColor(1, 1, Bgr555.FromWord(14), Bgr555.Black),
+        AssertEqual(0, PhantoonPresentationConstants.CalculatePhantoonTransitionColor(1, 1, RgbColor.FromWord(14), RgbColor.Black),
             "fast fade reaches target on first interpolated update");
     }
 
-    /// <summary>Checks transparency priority, hidden state, NMI latch timing, and deletion persistence.</summary>
-    private static void VerifyPhantoonBlendingLifecycle(PhantoonEnemyState boss)
+    /// <summary>Checks translucency's precedence, the hidden body, display latch timing, and the effect's end persisting.</summary>
+    private static void VerifyPhantoonBodyVisibilityLifecycle(PhantoonEnemyState boss)
     {
-        var blend = boss.Blending;
-        boss.SemiTransparent = true;
-        boss.Parts[boss.Mouth.SlotIndex].BlendingControl = PhantoonBlendingRomData.DeleteControl;
-        for (int i = 0; i < PhantoonBlendingRomData.SetupCalls; i++)
-        {
-            blend.Step(boss, LayerBlendingConfiguration.NormalGameplay);
-            AssertEqual(LayerBlendingConfiguration.NormalGameplay, blend.Configuration, "blend setup does not run pre-instruction");
-        }
-        blend.Step(boss, LayerBlendingConfiguration.NormalGameplay);
-        AssertEqual(LayerBlendingConfiguration.PhantoonSemiTransparent, blend.Configuration, "flag takes priority over delete control");
-        blend.LatchDisplay(mosaicBlockSize: 5);
-        boss.MosaicBlockSize = 6;
-        boss.SemiTransparent = false;
-        boss.Parts[boss.Mouth.SlotIndex].BlendingControl = 0x8001;
-        blend.Step(boss, LayerBlendingConfiguration.NormalGameplay);
-        AssertEqual(LayerBlendingConfiguration.NormalGameplay, blend.Configuration, "nonzero low byte retains current room default, not previous blend");
-        AssertEqual(LayerBlendingConfiguration.PhantoonSemiTransparent, blend.DisplayedConfiguration, "live change cannot mutate latched blend");
-        AssertEqual(5, blend.DisplayedMosaicBlockSize, "live mosaic size change waits for next accepted NMI");
-        boss.Parts[boss.Mouth.SlotIndex].BlendingControl = 0x8000;
-        blend.Step(boss, LayerBlendingConfiguration.NormalGameplay);
-        AssertEqual(LayerBlendingConfiguration.PhantoonHidden, blend.Configuration, "zero low byte hides body");
-        boss.Parts[boss.Mouth.SlotIndex].BlendingControl = 0xffff;
-        blend.Step(boss, LayerBlendingConfiguration.NormalGameplay);
-        AssertEqual(LayerBlendingConfiguration.PhantoonHidden, blend.Configuration, "delete call still publishes hidden configuration");
-        boss.SemiTransparent = true;
-        blend.Step(boss, LayerBlendingConfiguration.NormalGameplay);
-        AssertEqual(LayerBlendingConfiguration.NormalGameplay, blend.Configuration, "deleted owner no longer overrides room");
+        var visibility = boss.BodyVisibility;
+        boss.Translucent = true;
+        boss.BodyVisibilityRequest = PhantoonBodyVisibilityRequest.HideForGood;
+        visibility.Step(boss);
+        AssertEqual(PhantoonBodyVisibility.Translucent, visibility.Visibility,
+            "the body shows what the boss asks from the effect's first update, translucency taking priority over a cleared body");
+        visibility.LatchDisplay(pixelationBlockSize: 5);
+        boss.Death.PixelationSize = 6;
+        boss.Translucent = false;
+        boss.BodyVisibilityRequest = PhantoonBodyVisibilityRequest.Show;
+        visibility.Step(boss);
+        AssertEqual(PhantoonBodyVisibility.Shown, visibility.Visibility, "a shown body shows as the room does, not as the previous update showed it");
+        AssertEqual(PhantoonBodyVisibility.Translucent, visibility.DisplayedVisibility, "a live change cannot change the latched visibility");
+        AssertEqual(5, visibility.DisplayedPixelationBlockSize, "a live pixelation change waits for the next display latch");
+        boss.BodyVisibilityRequest = PhantoonBodyVisibilityRequest.Hide;
+        visibility.Step(boss);
+        AssertEqual(PhantoonBodyVisibility.Hidden, visibility.Visibility, "a hidden body is hidden");
+        boss.BodyVisibilityRequest = PhantoonBodyVisibilityRequest.HideForGood;
+        visibility.Step(boss);
+        AssertEqual(PhantoonBodyVisibility.Hidden, visibility.Visibility, "the update that clears the body still hides it");
+        boss.Translucent = true;
+        visibility.Step(boss);
+        AssertEqual(PhantoonBodyVisibility.Shown, visibility.Visibility, "an ended effect shows the body as the room does");
         using var stream = new MemoryStream();
-        DebuggerObjectGraphSerializer.Serialize(stream, blend);
+        DebuggerObjectGraphSerializer.Serialize(stream, visibility);
         stream.Position = 0;
-        var restored = DebuggerObjectGraphSerializer.Deserialize<PhantoonBlendingState>(stream);
-        restored.Step(boss, LayerBlendingConfiguration.NormalGameplay);
-        AssertEqual(blend.Configuration, restored.Configuration, "deleted blend owner survives debugger roundtrip");
-        AssertEqual(5, restored.DisplayedMosaicBlockSize, "display mosaic size survives debugger roundtrip");
+        var restored = DebuggerObjectGraphSerializer.Deserialize<PhantoonBodyVisibilityEffect>(stream);
+        restored.Step(boss);
+        AssertEqual(visibility.Visibility, restored.Visibility, "the ended effect survives a debugger roundtrip");
+        AssertEqual(5, restored.DisplayedPixelationBlockSize, "the displayed pixelation survives a debugger roundtrip");
     }
 
     /// <summary>Runs only the Phantoon wave lifecycle check.</summary>

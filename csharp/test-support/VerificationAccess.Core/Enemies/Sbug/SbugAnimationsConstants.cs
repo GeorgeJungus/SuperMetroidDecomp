@@ -1,5 +1,6 @@
 ﻿using SuperMetroid.Core.Enemies.Sbug.Artwork;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Sbug;
 
@@ -7,8 +8,8 @@ namespace SuperMetroid.Core.Enemies.Sbug;
 internal static class SbugAnimationsConstants
 {
     /// <summary>The spritemaps <paramref name="programs"/> show, in authored order with repeats.</summary>
-    internal static IEnumerable<ushort> Spritemaps(params SbugProgram[] programs) =>
-        programs.SelectMany(program => SbugAnimations.Programs.Steps(program))
-            .OfType<AnimationProgramStep<SbugProgram, SbugFrame, NoAnimationCue>.ShowStep>()
-            .Select(step => SbugFrameToolingDefinitions.Spritemap(step.Frame));
+    internal static IEnumerable<ushort> Spritemaps(params CompassDirection[] programs) =>
+        programs.SelectMany(program => SbugAnimations.Segments.Beats(program))
+            .OfType<AnimationBeat<EnemyFrameId, NoAnimationCue>.Frame>()
+            .Select(frame => SbugFrameToolingDefinitions.Spritemap(frame.Shown));
 }

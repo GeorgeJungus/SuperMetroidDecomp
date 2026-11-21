@@ -1,5 +1,5 @@
 ﻿using SuperMetroid.Core.Enemies.MorphBallEye.Artwork;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.MorphBallEye;
 
@@ -7,8 +7,8 @@ namespace SuperMetroid.Core.Enemies.MorphBallEye;
 internal static class MorphBallEyeAnimationsConstants
 {
     /// <summary>The spritemaps <paramref name="programs"/> show, in authored order with repeats.</summary>
-    internal static IEnumerable<ushort> Spritemaps(params MorphBallEyeProgram[] programs) =>
-        programs.SelectMany(program => MorphBallEyeAnimations.Programs.Steps(program))
-            .OfType<AnimationProgramStep<MorphBallEyeProgram, MorphBallEyeFrame, NoAnimationCue>.ShowStep>()
-            .Select(step => MorphBallEyeFrameToolingDefinitions.Spritemap(step.Frame));
+    internal static IEnumerable<ushort> Spritemaps(params MorphBallEyeSegment[] programs) =>
+        programs.SelectMany(program => MorphBallEyeAnimations.Segments.Beats(program))
+            .Select(beat => beat.ShownFrame).OfType<EnemyFrameId>()
+            .Select(frame => MorphBallEyeFrameToolingDefinitions.Spritemap(frame));
 }

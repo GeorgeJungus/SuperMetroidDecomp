@@ -1,8 +1,9 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Cartridge;
 using static SuperMetroid.Verification.Bosses.Kraid.KraidArmCollisionDefinitionsVerification;
 using static SuperMetroid.Verification.Bosses.Kraid.KraidArmPhysicalFrameMappingsVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Bosses.Kraid;
+using SuperMetroid.Core.Enemies;
 
 namespace SuperMetroid.Verification.Bosses.Kraid;
 
@@ -10,19 +11,17 @@ namespace SuperMetroid.Verification.Bosses.Kraid;
 internal static class KraidArmCallbackMappingsVerification
 {
     /// <summary>Checks the touch callback selected for every native arm rectangle.</summary>
-    internal static void VerifyKraidArmTouchCallbacks(SuperMetroidAddressSpace rom) =>
-        Suite(nameof(VerifyKraidArmCallbackField), () => VerifyKraidArmCallbackField(rom, false,
-            rectangle => KraidHitboxCallbackCodec.ToCallbackWord(KraidArmCollisionDefinitions.TouchCallback(rectangle))));
+    internal static void VerifyKraidArmTouchCallbacks(CartridgeImportAddressSpace rom) =>
+        Suite(nameof(VerifyKraidArmCallbackField), () => VerifyKraidArmCallbackField(rom, false));
     /// <summary>Checks the shot callback selected for every native arm rectangle.</summary>
-    internal static void VerifyKraidArmShotCallbacks(SuperMetroidAddressSpace rom) =>
-        Suite(nameof(VerifyKraidArmCallbackField), () => VerifyKraidArmCallbackField(rom, true,
-            rectangle => KraidHitboxCallbackCodec.ToCallbackWord(KraidArmCollisionDefinitions.ShotCallback(rectangle))));
+    internal static void VerifyKraidArmShotCallbacks(CartridgeImportAddressSpace rom) =>
+        Suite(nameof(VerifyKraidArmCallbackField), () => VerifyKraidArmCallbackField(rom, true));
 
     /// <summary>
-    /// Compares the 24 compiled rectangles' typed reactions, converted through the callback codec the shared walker
-    /// uses, with the corresponding ROM hitbox callback fields and bounds.
+    /// Compares the 24 compiled rectangles' typed reactions with the reactions the import decodes from the corresponding
+    /// ROM hitbox callback fields.
     /// </summary>
-    private static void VerifyKraidArmCallbackField(SuperMetroidAddressSpace rom, bool shot, Func<int, ushort> calculate)
+    private static void VerifyKraidArmCallbackField(CartridgeImportAddressSpace rom, bool shot)
     {
         var selectedLists = new SortedSet<ushort>();
         foreach (ushort frame in NativeKraidArmPhysicalFrames(rom))
@@ -36,17 +35,15 @@ internal static class KraidArmCallbackMappingsVerification
         foreach (ushort pointer in selectedLists)
         {
             int count = ReadKraidArmInstructionWord(rom, pointer);
-            var actual = KraidArmCollisionDefinitions.HitboxesAt(pointer);
+            var actual = KraidArmCollision.HitboxesAt(pointer);
             AssertEqual(count, actual.Length, "Arm rectangle view count");
             int index = 0;
             foreach (var box in actual)
             {
                 AssertEqual(actual[index], box, "Arm rectangle enumeration order");
-                ushort expected = ReadKraidArmInstructionWord(rom, (ushort)(pointer + 2 + 12 * index + (shot ? 10 : 8)));
-                AssertEqual(expected, calculate(rectangle), "Original arm callback field");
-                AssertEqual(expected, shot
-                    ? KraidHitboxCallbackCodec.ToCallbackWord(box.Shot)
-                    : KraidHitboxCallbackCodec.ToCallbackWord(box.Touch), "Arm callback through rectangle view");
+                EnemyReaction? expected = EnemyReactionAccess.Of(0xa7,
+                    ReadKraidArmInstructionWord(rom, (ushort)(pointer + 2 + 12 * index + (shot ? 10 : 8))), shot);
+                AssertEqual(expected, (EnemyReaction?)(shot ? box.Shot : box.Touch), "Arm reaction through rectangle view");
                 index++;
                 rectangle++;
             }
@@ -57,7 +54,5 @@ internal static class KraidArmCallbackMappingsVerification
             AssertThrows<IndexOutOfRangeException>(() => _ = actual[count], "Past arm rectangle index");
         }
         AssertEqual(24, rectangle, "All native arm callback records");
-        AssertThrows<ArgumentOutOfRangeException>(() => calculate(-1), "Negative callback record");
-        AssertThrows<ArgumentOutOfRangeException>(() => calculate(24), "Past callback record");
     }
 }

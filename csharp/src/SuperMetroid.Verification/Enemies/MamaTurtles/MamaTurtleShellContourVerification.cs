@@ -1,5 +1,5 @@
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.MamaTurtles;
 using SuperMetroid.Core.Samus;
@@ -15,12 +15,15 @@ internal static class MamaTurtleShellContourVerification
     /// Compares the complete asymmetric shell contour with the pinned cartridge and drives
     /// the real sleeping-parent collision path with the old source range forbidden.
     /// </summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Mama Turtle shell contour definitions")]
     internal static void VerifyMamaTurtleShellContourDefinitions()
     {
         var rom = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         for (int index = 0; index < MamaTurtleShellContourDefinitions.EntryCount; index++)
         {
+            // The right contour's word for distance zero is never read: an actor at her origin takes the left contour, so
+            // the port keeps no offset for it (#2375); every other word is compared.
+            if (index == MamaTurtleShellContourDefinitions.UnreadRightOfOriginWord)
+                continue;
             int address = MamaTurtleShellContourDefinitions.SourceAddress + index * 2;
             short expected = unchecked((short)rom.ReadCartridgeWord(address));
             AssertEqual(expected, MamaTurtleShellContourDefinitions.GetRawOffset(index),
@@ -34,42 +37,43 @@ internal static class MamaTurtleShellContourVerification
                 ? distance + MamaTurtleShellContourDefinitions.HalfWidth
                 : distance;
             AssertEqual(MamaTurtleShellContourDefinitions.GetRawOffset(index),
-                MamaTurtleShellContourDefinitions.GetOffset(difference),
+                MamaTurtleShell.GetOffset(difference),
                 $"Mama Turtle shell contour direction/index for difference {difference}");
         }
         AssertThrows<ArgumentOutOfRangeException>(
-            () => MamaTurtleShellContourDefinitions.GetOffset(-24),
+            () => MamaTurtleShell.GetOffset(-24),
             "Mama Turtle shell contour rejects left distance twenty-four");
         AssertThrows<ArgumentOutOfRangeException>(
-            () => MamaTurtleShellContourDefinitions.GetOffset(24),
+            () => MamaTurtleShell.GetOffset(24),
             "Mama Turtle shell contour rejects right distance twenty-four");
 
-        var mama = new RoomEnemySlot(0, EnemySlotFixtures.Registry) { Position = FixedPosition<RoomPixels>.FromWhole(new(0x0200, 0x0200))};
-        var state = new MamaTurtleEnemyState { AsleepFlag = NativeCountdown.Start(1) };
-        var samus = new SamusState { Position = FixedPosition<RoomPixels>.FromWhole(new(0, 0)) };
-        Action<RoomEnemySlot, MamaTurtleEnemyState, SamusState> runAsleep = MamaTurtleBehavior.RunMamaTurtleAsleep;
+        var mama = new RoomEnemyPlace(0, EnemyPlaceFixtures.Registry.Common, new RemovedEnemyLeftovers<IEnemyEntity>()) { Position = FixedPosition<RoomPixels>.FromWhole(new(0x0200, 0x0200))};
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Position = FixedPosition<RoomPixels>.FromWhole(new(0, 0)) };
+        Action<RoomEnemyPlace, SamusState> runAsleep = MamaTurtleBehavior.RunMamaTurtleAsleep;
 
         int productionCases = 0;
         for (short difference = -30; difference <= 30; difference++)
         {
             mama.Radius = mama.Radius.WithY(0xffff);
-            mama.Properties = EnemyPropertyWord.FromNativeWord(0);
+            mama.Contact = EnemyContact.None;
+            mama.Processing = EnemyProcessing.None;
+            mama.Presence = EnemyPresence.None;
             samus.Position = samus.Position.WithWholeX(unchecked((ushort)(mama.Position.X.Whole - difference)));
-            runAsleep(mama, state, samus);
+            runAsleep(mama, samus);
 
             if (Math.Abs((int)difference) >= MamaTurtleShellContourDefinitions.HalfWidth)
             {
                 AssertEqual((ushort)0, mama.Radius.Y,
                     $"sleeping Mama ignores out-of-contour difference {difference}");
-                AssertEqual((ushort)0, mama.Properties.ToNativeWord(),
+                AssertTrue(mama.Contact == EnemyContact.None && mama.Processing == EnemyProcessing.None && mama.Presence == EnemyPresence.None,
                     $"sleeping Mama remains nonsolid outside contour at {difference}");
             }
             else
             {
-                short offset = MamaTurtleShellContourDefinitions.GetOffset(difference);
+                int offset = MamaTurtleShell.GetOffset(difference);
                 AssertEqual(unchecked((ushort)-offset), mama.Radius.Y,
                     $"sleeping Mama production radius at difference {difference}");
-                AssertTrue(mama.Properties.HasAny(EnemyProperties.SolidToSamus),
+                AssertTrue(mama.Contact.HasAny(EnemyContact.SolidToSamus),
                     $"sleeping Mama production solidity at difference {difference}");
             }
             productionCases++;

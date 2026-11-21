@@ -1,21 +1,26 @@
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Enemies.Drawing;
 using SuperMetroid.Tooling;
 using System.Text.Json;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Enemies.Artwork.ExtendedBg2ReferenceVerification;
-using static SuperMetroid.Verification.Frontend.FrontendRomFreeVerification;
+using static SuperMetroid.Verification.Harness.InstalledArtworkBindingVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Bosses.Phantoon;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Bosses.Phantoon.Artwork;
+using SuperMetroid.AssetExtraction.Bosses;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.Core;
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.Core.Enemies.BossBodies;
+using SuperMetroid.AssetExtraction.Rooms;
 namespace SuperMetroid.Verification.Enemies.Artwork;
 using SuperMetroid.Verification.Harness;
-using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.World;
+using SuperMetroid.Core.Rooms.Artwork;
 
 /// <summary>Retail write and collision comparisons for Phantoon's installed BG2 frame artwork.</summary>
 internal static class EnemyTileArtworkPhantoonBg2FramesVerification
@@ -23,38 +28,37 @@ internal static class EnemyTileArtworkPhantoonBg2FramesVerification
     /// <summary>JSON options: Camel-case property names.</summary>
     private static readonly JsonSerializerOptions CamelCaseJson = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
 
-    /// <summary>Checks 22 BG2 selectors and native tile writes, then proves an override changes live VRAM without changing engine hitboxes or the new-frame gate.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for installed Phantoon BG2 frames")]
+    /// <summary>Checks the 20 BG2 frames and their native tile writes, the new-frame gate and engine hitboxes.</summary>
     internal static void VerifyInstalledPhantoonBg2Frames(
-        SuperMetroidAddressSpace rom, string stockDirectory,
-        InstalledEnemyArtwork stock)
+        CartridgeImportAddressSpace rom, string extractedDirectory,
+        ImportEnemyArtwork stock)
     {
         AssertTrue(stock.Bosses.PhantoonBg2Frames is not null,
             "installed enemy art includes Phantoon BG2 frames");
         var identities = new HashSet<ushort>();
-        foreach (SpritemapFrameDefinition frame in PhantoonBg2FrameDefinitions.Frames)
+        foreach (EnemyFrameName frame in PhantoonBg2FrameDefinitions.Frames)
         {
             AssertTrue(identities.Add(frame.Pointer),
                 $"Phantoon frame {frame.Name} has a distinct physical selector");
-            AssertTrue((stock.Bosses.PhantoonBg2Frames ?? throw new InvalidOperationException("Verification requires stock.PhantoonBg2Frames.")).TryGet(frame.Pointer,
+            AssertTrue((stock.Bosses.PhantoonBg2Frames ?? throw new InvalidOperationException("Verification requires stock.PhantoonBg2Frames.")).TryGet(frame.Frame,
                     out ReadOnlyMemory<EnemyBg2TilemapWrite> installed),
                 $"installed Phantoon BG2 frame {frame.Name} exists");
             var native = new List<EnemyTileArtworkDraygonBg2FramesNative>();
-            int root = ((int)new SnesAddress(PhantoonBg2FrameDefinitions.Bank, frame.Pointer));
+            int root = ((int)new SnesAddress(PhantoonBg2FrameDefinitionsConstants.Bank, frame.Pointer));
             int componentCount = rom.ReadCartridgeByte(root);
             for (int component = 0; component < componentCount; component++)
             {
-                ushort stream = CartridgeImportSource.Require(rom).ReadCartridgeWord((root + 2 + component * 8 + 4));
-                int cursor = ((int)new SnesAddress(PhantoonBg2FrameDefinitions.Bank, unchecked((ushort)(stream + 2))));
+                ushort stream = rom.ReadCartridgeWord((root + 2 + component * 8 + 4));
+                int cursor = ((int)new SnesAddress(PhantoonBg2FrameDefinitionsConstants.Bank, unchecked((ushort)(stream + 2))));
                 for (int command = 0; command < 128; command++)
                 {
-                    ushort destination = CartridgeImportSource.Require(rom).ReadCartridgeWord(cursor);
+                    ushort destination = rom.ReadCartridgeWord(cursor);
                     if (destination == 0xffff)
                         break;
-                    int count = CartridgeImportSource.Require(rom).ReadCartridgeWord((cursor + 2));
+                    int count = rom.ReadCartridgeWord((cursor + 2));
                     var tiles = new ushort[count];
                     for (int tile = 0; tile < count; tile++)
-                        tiles[tile] = CartridgeImportSource.Require(rom).ReadCartridgeWord((cursor + 4 + tile * 2));
+                        tiles[tile] = rom.ReadCartridgeWord((cursor + 4 + tile * 2));
                     native.Add(new EnemyTileArtworkDraygonBg2FramesNative(destination, tiles));
                     cursor += 4 + count * 2;
                 }
@@ -66,74 +70,46 @@ internal static class EnemyTileArtworkPhantoonBg2FramesVerification
                 EnemyBg2TilemapWrite write = installed.Span[index];
                 AssertEqual(native[index].Destination,
                     checked((ushort)(PhantoonBg2FrameDefinitions.WorkingRamBase +
-                        write.DestinationWord * 2)),
+                        write.FirstCell * 2)),
                     $"Phantoon {frame.Name} write {index} preserves BG2 destination");
-                AssertTrue(write.Tiles.Span.SequenceEqual(native[index].Tiles),
+                AssertTrue(write.Words.SequenceEqual(native[index].Tiles),
                     $"Phantoon {frame.Name} write {index} preserves native tiles");
             }
         }
 
-        string stockPath = Path.Combine(stockDirectory, PhantoonBg2FrameDefinitions.FileName);
-        byte[] original = File.ReadAllBytes(stockPath);
-        File.WriteAllBytes(stockPath, [0]);
-        AssertThrows<InvalidDataException>(
-            () => EnemyTileArtworkFiles.Load(stockDirectory, null),
-            "stock Phantoon BG2 frames are manifest-hash checked");
-        File.WriteAllBytes(stockPath, original);
-
         EnemyBg2FrameDocument document =
-            RequiredJson.Deserialize<EnemyBg2FrameDocument>(original,
+            RequiredJson.Deserialize<EnemyBg2FrameDocument>(File.ReadAllBytes(Path.Combine(extractedDirectory, PhantoonBg2FrameDefinitions.FileName)),
                 new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-        const string frameName = "body_invulnerable";
+        const string frameName = "body";
         EnemyBg2WriteDocument first = document.Frames[frameName][0];
-        int originalTile = first.Tiles[0];
-        int[] editedTiles = (int[])first.Tiles.Clone();
-        editedTiles[0] ^= 1;
-        document.Frames[frameName][0] = first with { Tiles = editedTiles };
-        string overrideDirectory = Path.Combine(stockDirectory, "phantoon-bg2-overrides");
-        Directory.CreateDirectory(overrideDirectory);
-        string overridePath = Path.Combine(overrideDirectory,
-            PhantoonBg2FrameDefinitions.FileName);
-        File.WriteAllBytes(overridePath,
-            JsonSerializer.SerializeToUtf8Bytes(document,
-                CamelCaseJson));
-        InstalledEnemyArtwork edited = EnemyTileArtworkFiles.Load(
-            stockDirectory, overrideDirectory);
-        AssertTrue((edited.Bosses.PhantoonBg2Frames ?? throw new InvalidOperationException("Verification requires edited.PhantoonBg2Frames.")).TryGet(
-            PhantoonBg2FrameDefinitions.Frames[0].Pointer,
-            out ReadOnlyMemory<EnemyBg2TilemapWrite> editedFrame),
-            "Phantoon BG2 edited frame is installed");
-        AssertEqual((ushort)(originalTile ^ 1), editedFrame.Span[0].Tiles.Span[0],
-            "Phantoon BG2 override changes the selected tile reference");
-        AssertEqual((ushort)originalTile,
-            (stock.Bosses.PhantoonBg2Frames ?? throw new InvalidOperationException("Verification requires stock.PhantoonBg2Frames.")).TryGet(
-                PhantoonBg2FrameDefinitions.Frames[0].Pointer,
-                out ReadOnlyMemory<EnemyBg2TilemapWrite> stockFrame)
-                ? stockFrame.Span[0].Tiles.Span[0] : (ushort)0,
-            "Phantoon BG2 override leaves stock frame intact");
         ushort firstPointer = PhantoonBg2FrameDefinitions.Frames[0].Pointer;
-        byte[] nativeVram = ReadReferenceExtendedBg2Vram(rom, PhantoonBg2FrameDefinitions.Bank, firstPointer,
+        // His body clears the eye socket his eye fills whenever his body shows, so the import pictures it with his closed
+        // eye written into it (#1513): the cartridge's body frame, then its closed-eye frame over it.
+        byte[] nativeVram = ReadReferenceExtendedBg2Vram(rom, PhantoonBg2FrameDefinitionsConstants.Bank, firstPointer,
             newInstructionFrame: true);
-        var noCartridge = NewFrontendCartridgeReadGuard(rom);
+        byte[] closedEyeVram = ReadReferenceExtendedBg2Vram(rom, PhantoonBg2FrameDefinitionsConstants.Bank,
+            PhantoonBg2FrameDefinitions.Frames.Single(candidate => candidate.Frame == EnemyFrameId.PhantoonEyeClosed).Pointer,
+            newInstructionFrame: true);
+        for (int index = 0; index < nativeVram.Length; index += sizeof(ushort))
+        {
+            if (closedEyeVram[index] != 0 || closedEyeVram[index + 1] != 0)
+            {
+                nativeVram[index] = closedEyeVram[index];
+                nativeVram[index + 1] = closedEyeVram[index + 1];
+            }
+        }
+        var noCartridge = NewCartridgeReadGuard(rom);
         byte[] stockVram = DrawPhantoonBg2(stock, firstPointer, newInstructionFrame: true);
-        byte[] editedVram = DrawPhantoonBg2(edited, firstPointer, newInstructionFrame: true);
-        AssertTrue(nativeVram.SequenceEqual(stockVram),
-            "installed Phantoon frame draws native BG2 without cartridge reads");
-        int changedVramByte = (PhantoonBg2FrameDefinitions.VramBase +
-            editedFrame.Span[0].DestinationWord) * 2;
-        AssertEqual((ushort)(originalTile ^ 1),
-            BitConverter.ToUInt16(editedVram, changedVramByte),
-            "Phantoon BG2 override changes the live rendered tile word");
-        AssertTrue(DrawPhantoonBg2(edited, firstPointer, newInstructionFrame: false).All(value => value == 0),
-            "Phantoon BG2 override retains the native new-frame producer gate");
-        Suite(nameof(VerifyPhantoonCollisionDefinitions), () => VerifyPhantoonCollisionDefinitions(rom, stock, edited));
-        InstalledEnemyArtwork reloaded = EnemyTileArtworkFiles.Load(
-            stockDirectory, overrideDirectory);
-        AssertTrue((reloaded.Bosses.PhantoonBg2Frames ?? throw new InvalidOperationException("Verification requires reloaded.PhantoonBg2Frames.")).TryGet(
-                PhantoonBg2FrameDefinitions.Frames[0].Pointer,
-                out ReadOnlyMemory<EnemyBg2TilemapWrite> reloadedFrame) &&
-            reloadedFrame.Span[0].Tiles.Span[0] == (ushort)(originalTile ^ 1),
-            "Phantoon BG2 override survives catalog reload");
+        int[] differ = [.. Enumerable.Range(0, nativeVram.Length).Where(index => nativeVram[index] != stockVram[index])];
+        AssertTrue(differ.Length == 0,
+            $"installed Phantoon frame draws native BG2 without cartridge reads; {differ.Length} bytes differ, from " +
+            $"${(differ.Length == 0 ? 0 : differ[0]):X5} to ${(differ.Length == 0 ? 0 : differ[^1]):X5}; first: " +
+            string.Join(" ", differ.Take(24).Select(index => $"${index:X5} native {nativeVram[index]:X2} installed {stockVram[index]:X2}")) +
+            $"; native nonzero bytes {nativeVram.Count(value => value != 0)}, installed nonzero bytes {stockVram.Count(value => value != 0)}");
+        // His body shows his current frame on every update it is drawn (#2573), also one whose cue selected no new frame.
+        AssertTrue(DrawPhantoonBg2(stock, firstPointer, newInstructionFrame: false).SequenceEqual(stockVram),
+            "Phantoon's body shows his current frame on an update that selects no new frame");
+        Suite(nameof(VerifyPhantoonCollisionDefinitions), () => VerifyPhantoonCollisionDefinitions(rom, stock));
 
         document.Frames[frameName][0] = first with { X = 32 };
         using var invalid = new MemoryStream(
@@ -142,117 +118,143 @@ internal static class EnemyTileArtworkPhantoonBg2FramesVerification
         AssertThrows<InvalidDataException>(
             () => PhantoonBg2FrameCatalog.Load(invalid),
             "Phantoon BG2 frame outside tilemap fails loudly");
-        Console.WriteLine("  Phantoon BG2 frames: all 22 selectors preserve native writes and engine-owned hitboxes; live VRAM edit, collision ROM guard, reload and invalid-data checks passed.");
+        Console.WriteLine($"  Phantoon BG2 frames: all {PhantoonBg2FrameDefinitions.Frames.Length} frames preserve native writes and engine-owned hitboxes; collision ROM guard and invalid-data checks passed.");
     }
 
-    /// <summary>Compares compiled frame components and three hitbox lists with retail data while checking stock and edited artwork select the same callbacks.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Phantoon collision definitions")]
+    /// <summary>
+    /// Compares compiled frame components and three hitbox lists with retail data and the callbacks the installed artwork
+    /// selects, at every record the cartridge stores a frame at: his body's picture is stored once for each hit area, so its
+    /// other records are read beside the one the frame is named by.
+    /// </summary>
     private static void VerifyPhantoonCollisionDefinitions(
-        SuperMetroidAddressSpace rom, InstalledEnemyArtwork stock, InstalledEnemyArtwork edited)
+        CartridgeImportAddressSpace rom, ImportEnemyArtwork stock)
     {
         var checkedLists = new HashSet<ushort>();
-        foreach (SpritemapFrameDefinition frame in PhantoonBg2FrameDefinitions.Frames)
+        PhantoonFrameRecord[] records =
+        [
+            .. PhantoonBg2FrameDefinitions.Frames.Select(frame => new PhantoonFrameRecord(frame.Name, frame.Pointer)),
+            .. EnemyFrameCartridgeLocationDefinitions.AlsoStoredAt
+                .Where(pair => pair.Value == EnemyFrameId.PhantoonBody)
+                .Join(PhantoonBg2FrameDefinitions.Frames, pair => pair.Value, frame => frame.Frame,
+                    (pair, frame) => new PhantoonFrameRecord(frame.Name, pair.Key.Offset)),
+        ];
+        AssertEqual(PhantoonBg2FrameDefinitions.Frames.Length + 2, records.Length,
+            "Phantoon's body is stored at two records besides the one his frame is named by");
+        foreach (PhantoonFrameRecord frame in records)
         {
-            int root = ((int)new SnesAddress(PhantoonBg2FrameDefinitions.Bank, frame.Pointer));
-            System.Collections.Immutable.ImmutableArray<PhantoonCollisionComponent> components =
-                PhantoonCollisionDefinitions.ComponentsAt(frame.Pointer);
+            int root = ((int)new SnesAddress(PhantoonBg2FrameDefinitionsConstants.Bank, frame.Pointer));
+            System.Collections.Immutable.ImmutableArray<EnemyCollisionComponent> components =
+                PhantoonCollision.ComponentsAt(frame.Pointer);
+            if (components.IsEmpty)
+            {
+                // The eye's, tentacles' and mouth's looks drop the inert point the original gave them (#1937); the
+                // invulnerable body's point is its compatibility rule. Each dropped native component is that point.
+                for (int index = 0; index < rom.ReadCartridgeByte(root); index++)
+                {
+                    ushort pointPointer = rom.ReadCartridgeWord(root + 2 + index * 8 + 6);
+                    checkedLists.Add(pointPointer);
+                    int point = ((int)new SnesAddress(PhantoonBg2FrameDefinitionsConstants.Bank, pointPointer));
+                    AssertEqual((ushort)1, rom.ReadCartridgeWord(point), $"Phantoon {frame.Name} dropped component holds one point");
+                    for (int bound = 0; bound < 4; bound++)
+                        AssertEqual((ushort)0, rom.ReadCartridgeWord(point + 2 + bound * 2), $"Phantoon {frame.Name} dropped point is zero-sized");
+                    AssertEqual((EnemyReaction?)EnemyReaction.Ignore, EnemyReactionAccess.Of(0xa7, rom.ReadCartridgeWord(point + 10), shot: false),
+                        $"Phantoon {frame.Name} dropped point's touch");
+                    AssertEqual((EnemyReaction?)EnemyReaction.Ignore, EnemyReactionAccess.Of(0xa7, rom.ReadCartridgeWord(point + 12), shot: true),
+                        $"Phantoon {frame.Name} dropped point's shot");
+                }
+                continue;
+            }
             AssertEqual(rom.ReadCartridgeByte(root), (byte)components.Length,
                 $"Phantoon {frame.Name} compiled hitbox component count");
             for (int index = 0; index < components.Length; index++)
             {
                 int record = root + 2 + index * 8;
-                PhantoonCollisionComponent component = components[index];
-                AssertEqual(unchecked((short)CartridgeImportSource.Require(rom).ReadCartridgeWord(record)), component.Offset.X,
+                EnemyCollisionComponent component = components[index];
+                AssertEqual(unchecked((short)rom.ReadCartridgeWord(record)), component.Offset.X,
                     $"Phantoon {frame.Name} component X");
-                AssertEqual(unchecked((short)CartridgeImportSource.Require(rom).ReadCartridgeWord((record + 2))), component.Offset.Y,
+                AssertEqual(unchecked((short)rom.ReadCartridgeWord((record + 2))), component.Offset.Y,
                     $"Phantoon {frame.Name} component Y");
                 // The ROM names the component's hitbox list by address; every compiled component must hold exactly
                 // the rectangles and reactions of the list the ROM names.
-                ushort listPointer = CartridgeImportSource.Require(rom).ReadCartridgeWord((record + 6));
+                ushort listPointer = rom.ReadCartridgeWord((record + 6));
                 checkedLists.Add(listPointer);
-                int listAddress = ((int)new SnesAddress(PhantoonBg2FrameDefinitions.Bank, listPointer));
-                IReadOnlyList<PhantoonCollisionHitbox> hitboxes = component.Hitboxes;
-                AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord(listAddress), checked((ushort)hitboxes.Count),
+                int listAddress = ((int)new SnesAddress(PhantoonBg2FrameDefinitionsConstants.Bank, listPointer));
+                IReadOnlyList<EnemyCollisionHitbox> hitboxes = component.Hitboxes;
+                AssertEqual(rom.ReadCartridgeWord(listAddress), checked((ushort)hitboxes.Count),
                     $"Phantoon {frame.Name} component {index} rectangle count");
                 for (int hitboxIndex = 0; hitboxIndex < hitboxes.Count; hitboxIndex++)
                 {
                     int address = listAddress + 2 + hitboxIndex * 12;
-                    PhantoonCollisionHitbox hitbox = hitboxes[hitboxIndex];
-                    AssertEqual(unchecked((short)CartridgeImportSource.Require(rom).ReadCartridgeWord(address)), hitbox.Left,
+                    EnemyCollisionHitbox hitbox = hitboxes[hitboxIndex];
+                    AssertEqual(unchecked((short)rom.ReadCartridgeWord(address)), hitbox.Left,
                         "Phantoon compiled left bound");
-                    AssertEqual(unchecked((short)CartridgeImportSource.Require(rom).ReadCartridgeWord((address + 2))), hitbox.Top,
+                    AssertEqual(unchecked((short)rom.ReadCartridgeWord((address + 2))), hitbox.Top,
                         "Phantoon compiled top bound");
-                    AssertEqual(unchecked((short)CartridgeImportSource.Require(rom).ReadCartridgeWord((address + 4))), hitbox.Right,
+                    AssertEqual(unchecked((short)rom.ReadCartridgeWord((address + 4))), hitbox.Right,
                         "Phantoon compiled right bound");
-                    AssertEqual(unchecked((short)CartridgeImportSource.Require(rom).ReadCartridgeWord((address + 6))), hitbox.Bottom,
+                    AssertEqual(unchecked((short)rom.ReadCartridgeWord((address + 6))), hitbox.Bottom,
                         "Phantoon compiled bottom bound");
-                    AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((address + 8)),
-                        PhantoonHitboxCallbackCodec.ToCallbackWord(hitbox.Touch), "Phantoon compiled touch reaction");
-                    AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((address + 10)),
-                        PhantoonHitboxCallbackCodec.ToCallbackWord(hitbox.Shot), "Phantoon compiled shot reaction");
+                    AssertEqual(EnemyReactionAccess.Of(0xa7, rom.ReadCartridgeWord((address + 8)), shot: false),
+                        (EnemyReaction?)hitbox.Touch, "Phantoon compiled touch reaction");
+                    AssertEqual(EnemyReactionAccess.Of(0xa7, rom.ReadCartridgeWord((address + 10)), shot: true),
+                        (EnemyReaction?)hitbox.Shot, "Phantoon compiled shot reaction");
                 }
             }
-            _ = FindPhantoonHitboxCallback(stock, frame.Pointer, new(0x0080, 0x0080), selectShot: true);
-            _ = FindPhantoonHitboxCallback(stock, frame.Pointer, new(0x0080, 0x00a0), selectShot: false);
+            _ = FindPhantoonHitboxReaction(stock, frame.Pointer, new(0x0080, 0x0080), selectShot: true);
+            _ = FindPhantoonHitboxReaction(stock, frame.Pointer, new(0x0080, 0x00a0), selectShot: false);
         }
         AssertEqual(3, checkedLists.Count,
             "Phantoon uses the three compiled retail hitbox lists");
-        AssertEqual(EnemyAiCodePointers.BankA7.PhantoonShot,
-            FindPhantoonHitboxCallback(stock, (ushort)PhantoonCollisionFrame.BodyFullHitbox,
+        AssertEqual((EnemyReaction?)PhantoonReactions.Shot,
+            FindPhantoonHitboxReaction(stock, (ushort)PhantoonCollisionFrame.BodyFullHitbox,
                 new(0x0080, 0x0080), selectShot: true),
-            "Phantoon full-body frame selects native shot callback");
-        AssertEqual(EnemyAiCodePointers.BankA7.PhantoonShot,
-            FindPhantoonHitboxCallback(edited, (ushort)PhantoonCollisionFrame.BodyFullHitbox,
-                new(0x0080, 0x0080), selectShot: true),
-            "Phantoon BG2 artwork edit does not move or replace hitbox callbacks");
-        AssertEqual(EnemyAiCodePointers.BankA7.PhantoonShot,
-            FindPhantoonHitboxCallback(edited, (ushort)PhantoonCollisionFrame.BodyEyeHitboxOnly,
+            "Phantoon full-body frame selects Phantoon's shot reaction");
+        AssertEqual((EnemyReaction?)PhantoonReactions.Shot,
+            FindPhantoonHitboxReaction(stock, (ushort)PhantoonCollisionFrame.BodyEyeHitboxOnly,
                 new(0x0080, 0x0099), selectShot: true),
-            "Phantoon eye-only frame selects native vulnerable eye callback");
+            "Phantoon eye-only frame selects the vulnerable eye's shot reaction");
     }
 
-    /// <summary>Invokes the production extended-hitbox walker for a selected Phantoon frame and returns its touch or shot callback.</summary>
-    internal static ushort FindPhantoonHitboxCallback(
-        InstalledEnemyArtwork? art, ushort pointer, Position16<RoomPixels> target, bool selectShot)
+    /// <summary>One record the cartridge stores a Phantoon frame at.</summary>
+    /// <param name="Name">The installed name of the frame the record shows.</param>
+    /// <param name="Pointer">The record's address in Phantoon's bank.</param>
+    private readonly record struct PhantoonFrameRecord(string Name, ushort Pointer);
+
+    /// <summary>Invokes the production extended-hitbox walker for a selected Phantoon frame and returns its touch or shot reaction.</summary>
+    internal static EnemyReaction? FindPhantoonHitboxReaction(
+        ImportEnemyArtwork? art, ushort pointer, Position16<RoomPixels> target, bool selectShot)
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = art?.Enemies, BossArtwork = art?.Bosses, AreaArtwork = art?.Areas };
-        RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-        slot.Bind(EnemyDefinitionId.PhantoonBody, slot.Definition);
-        slot.Bind(slot.EnemyDefinitionPointer, default(RoomEnemyDefinition) with
-        {
-            Bank = PhantoonBg2FrameDefinitions.Bank,
-        });
-        slot.SpritemapPointer = pointer;
-        slot.Position = slot.Position.WithWhole(new(0x0080, 0x0080));
-        object?[] arguments =
-            [slot, target, new Extent16<RoomPixels>(2, 2), selectShot, null];
-        bool found = ExtendedHitboxWalker.Find(enemies, arguments);
-        return found ? (ushort)(arguments[4] ?? throw new InvalidOperationException("Verification requires arguments[4].")) : (ushort)0;
+        var enemies = EnemySystemFixtures.New((art is null ? EnemySessionFixtures.WithInstalledServices() : EnemySessionFixtures.WithInstalledServices(art.Enemies)), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, installedBosses: art?.Bosses);
+        RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+        place.Bind(EnemyDefinitionId.PhantoonBody, place.KeptDefinition);
+        place.Bind(place.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
+        place.SpritemapPointer = pointer;
+        place.Position = place.Position.WithWhole(new(0x0080, 0x0080));
+        // The cartridge stored his body's picture once for each hit area; the record names the one his fight has live.
+        EnemyHitboxContact contact = PhantoonCombat.FindPhantoonHitboxReaction(place, PhantoonCollision.NativeHitArea(pointer),
+            EnemyHitboxProbe.Around(target, new Extent16<RoomPixels>(2, 2), selectShot ? HitboxContactKind.Shot : HitboxContactKind.Touch));
+        return contact is EnemyHitboxContact.StruckHitbox struck ? struck.Reaction : null;
     }
 
     /// <summary>Draws a Phantoon BG2 frame into fresh VRAM, optionally setting the native new-instruction-frame upload bit.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native VRAM words")]
-    private static byte[] DrawPhantoonBg2(InstalledEnemyArtwork art,
+    private static byte[] DrawPhantoonBg2(ImportEnemyArtwork art,
         ushort pointer, bool newInstructionFrame)
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = art.Enemies, BossArtwork = art.Bosses, AreaArtwork = art.Areas };
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(art.Enemies), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, installedBosses: art.Bosses);
         var vram = new SnesVram();
-        enemies.Presentation.BindVram(BgArtworkFixtures.For(vram));
-        enemies.Drawing.Enqueue(0, 0);
-        RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-        slot.Bind(EnemyDefinitionId.PhantoonBody, slot.Definition);
-        slot.Bind(slot.EnemyDefinitionPointer, default(RoomEnemyDefinition) with
-        {
-            Bank = PhantoonBg2FrameDefinitions.Bank,
-        });
-        slot.ExtraProperties = slot.ExtraProperties.With(
-            EnemyExtraProperties.UsesExtendedSpritemap);
+        enemies.Presentation.BindBackgrounds(BgArtworkFixtures.For(vram));
+        // His fight attaches the body his body frames show on.
+        BossBodyParts image = BossBodyCanvasFixtures.AttachBlank(enemies, InstalledFixtures.BossBodySheets, BossBodyOwner.Phantoon);
+        enemies.Drawing.Enqueue(enemies.Places.InUpdateOrder[0], reached: true);
+        RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+        place.Bind(EnemyDefinitionId.PhantoonBody, place.KeptDefinition);
+        place.Bind(place.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
+        place.CollidesByFrameHitboxes = true;
         if (newInstructionFrame)
-            slot.ExtraProperties = slot.ExtraProperties.With(
-                EnemyExtraProperties.NewInstructionFrame);
-        slot.SpritemapPointer = pointer;
-        slot.Position = slot.Position.WithWhole(new(0x0080, 0x0080));
-        enemies.Drawing.DrawLayersAsOam(new OamBuffer(), new(0, 0), 0, 0);
-        return vram.Bytes.ToArray();
+            SuperMetroid.Core.PrivateState.Set(place.AnimationClock, nameof(EnemyAnimationClock.ShowsNewFrame), true);
+        place.SpritemapPointer = pointer;
+        place.Position = place.Position.WithWhole(new(0x0080, 0x0080));
+        enemies.Drawing.DrawAsOam(new OamBuffer(), new(0, 0));
+        return BossBodyCanvasFixtures.AsVram(image, BossBodyOwner.Phantoon, art.Bosses, PhantoonBg2FrameDefinitions.VramBase, vram.Bytes.Length);
     }
 }

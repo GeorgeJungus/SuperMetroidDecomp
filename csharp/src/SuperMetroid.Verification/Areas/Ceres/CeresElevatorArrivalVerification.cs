@@ -1,80 +1,70 @@
-using SuperMetroid.Core.Enemies.Drawing;
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Verification.Enemies;
 using SuperMetroid.Core;
+using SuperMetroid.Core.Enemies;
+using SuperMetroid.TestSupport.Assertions;
+using SuperMetroid.TestSupport.MovieReplay;
+using SuperMetroid.Core.Rendering;
+using SuperMetroid.AssetExtraction.Enemies;
+using SuperMetroid.Core.Enemies.Drawing;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Areas.Ceres;
-using SuperMetroid.Core.Enemies.Projectiles;
+using SuperMetroid.Core.Areas.Ceres.Artwork;
 using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Areas.Ceres;
 using SuperMetroid.Verification.Harness;
 
-/// <summary>Checks Ceres elevator arrival graphics indexing and projectile OAM against native definitions.</summary>
+/// <summary>Checks Ceres elevator arrival graphics indexing and the pad's and platform's OAM against native definitions.</summary>
 internal static class CeresElevatorArrivalVerification
 {
     /// <summary>
     /// Verifies the easy-to-miss graphics-index write in the shared Ceres elevator
     /// initializer at <c>$86:A301</c>.
     /// </summary>
-    [PpuLayoutBoundary("exact hardware test: checks native OAM tables")]
     internal static void VerifyCeresElevatorArrivalGraphicsIndex()
     {
         var rom = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         Suite(nameof(VerifyCompiledDefinitions), () => VerifyCompiledDefinitions(rom));
         var memory = new TestAddressSpace();
-
-        // Give both one-entry spritemaps conspicuous source attributes. With native
-        // graphics index zero, AddEnemyProjectileSpritemap must preserve bytes $34/$A5.
-        // A leaked enemy graphics word would add a base tile and OR another OBJ palette.
-        var part = new SpriteVisualPart
-        {
-            OffsetX = 0, OffsetY = 0, TileColumn = 4, TileRow = 19,
-            Size = 8, Priority = 2, Palette = 2, FlipX = false, FlipY = true,
-        };
-        var document = new EnemyProjectileSpritemapDocument
-        {
-            Version = (int)EnemyProjectileSpritemapVersion.Current,
-            Frames = EnemyProjectileSpritemapDefinitions.Frames.ToDictionary(
-                frame => frame.Name,
-                frame => frame.Pointer is 0xb1ba or 0xb1d0 or 0x846d
-                    ? new[] { part } : Array.Empty<SpriteVisualPart>()),
-            ProgramFrames = EnemyProjectilePresentationFrameSets.All.ToDictionary(
-                frame => frame.Name, _ => Array.Empty<SpriteVisualPart>()),
-        };
-        var artwork = EnemyProjectileSpritemapCatalog.Load(new MemoryStream(
-            EnemyProjectileSpritemapCatalog.Write(document)));
+        EnemyProjectileSpritemapCatalog artwork = InstalledFixtures.EnemyTiles.ProjectileSpritemaps
+            ?? throw new InvalidOperationException("Verification requires the installed projectile compositions.");
         var bus = NewCeresArrivalDefinitionReadGuard(memory);
 
-        var samus = new SamusState { Position = FixedPosition<RoomPixels>.FromWhole(new(0x0080, 0x0000)) };
-        var arrival = new CeresElevatorArrivalState(samus, artwork);
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Position = FixedPosition<RoomPixels>.FromWhole(new(0x0080, 0x0000)) };
+        var arrival = new CeresElevatorArrivalState(samus);
         arrival.Step(samus);
 
+        // With tile base zero, each actor shows its composition at tile base zero in the parts' own palettes; leaked
+        // enemy graphics would add a base tile and select other colours. A new game clears the concealer's colour before
+        // the arrival spawns (#1512), so both actors publish the shade that shows it black until they delete themselves.
+        var noGraphics = SpriteGraphics.SharedIn(PictureShading.Shaded(CeresElevatorShades.ConcealerCleared));
+        VerificationAssertions.AssertTrue(arrival.Pad.Graphics == noGraphics && arrival.Platform.Graphics == noGraphics,
+            "Ceres arrival actors draw with tile base zero, the concealer's colour cleared");
         var oam = new OamBuffer();
         oam.BeginFrame();
-        arrival.DrawAsOam(oam, camera: Position16<RoomPixels>.Zero);
+        arrival.DrawAsOam(oam, SpawnedObjectFixtures.Presentation(SuperMetroid.Core.World.RoomStates.CeresRoomStateDefinitions.CeresElevatorDefault),
+            camera: Position16<RoomPixels>.Zero);
+        var expected = new OamBuffer();
+        expected.BeginFrame();
+        foreach (CeresElevatorArrivalState.CeresElevatorArrivalActor actor in new[] { arrival.Pad, arrival.Platform })
+            expected.AddEnemySpritemap(artwork.GetElevatorArrival(actor.Pose
+                    ?? throw new InvalidOperationException("Verification requires a shown arrival pose.")).Span,
+                new Position16<ScreenPixels>(actor.Position.X, actor.Position.Y), 0, 0);
+        VerificationAssertions.AssertTrue(expected.NextByteOffset > 0 && expected.ImageEquals(oam),
+            "Ceres pad and level-data concealer draw their compositions at tile base zero in their own palettes");
 
-        VerificationAssert.AssertEqual(8, oam.NextByteOffset,
-            "Ceres pad and level-data concealer each emitted one OBJ");
-        VerificationAssert.AssertEqual(0x34, oam.LowTable[2],
-            "Ceres moving pad retained its room-graphics tile byte");
-        VerificationAssert.AssertEqual(0xa5, oam.LowTable[3],
-            "Ceres moving pad retained its room-graphics attribute byte");
-        VerificationAssert.AssertEqual(0x34, oam.LowTable[6],
-            "Ceres level-data concealer retained its room-graphics tile byte");
-        VerificationAssert.AssertEqual(0xa5, oam.LowTable[7],
-            "Ceres level-data concealer retained its room-graphics attribute byte");
+        Suite(nameof(VerifyConcealerShade), () => VerifyConcealerShade(rom, arrival));
 
         int frames = 1;
         while (!arrival.IsComplete && frames++ < 200)
             arrival.Step(samus);
-        VerificationAssert.AssertTrue(arrival.IsComplete,
-            "Ceres arrival's compiled instruction programs delete both projectiles");
-        VerificationAssert.AssertEqual(
+        VerificationAssertions.AssertTrue(arrival.IsComplete,
+            "Ceres arrival's pad and platform both leave");
+        VerificationAssertions.AssertEqual(
             CeresElevatorArrivalDefinitions.LandingSamusY,
             samus.Position.Y.Whole,
             "Ceres arrival retains the native landing coordinate");
@@ -83,26 +73,106 @@ internal static class CeresElevatorArrivalVerification
             "  Ceres elevator: definitions/programs match cartridge data, run without bank-$86 reads, and retain native graphics/landing behavior.");
     }
 
-    /// <summary>Matches the arrival projectiles' definitions and typed programs (#641) to the retail bank-$86 lists.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Ceres elevator arrival definitions")]
+    /// <summary>
+    /// Checks the concealer's cleared colour against the cartridge (#1512): a new game's set-up stores zero into one sprite
+    /// colour before the arrival spawns ($82:812D <c>LDA #$0000</c>, $82:8130 <c>STA.L</c> into the colour buffer), and
+    /// every arrival draw's picture carries the concealer's shade, which shows exactly that sprite colour black. Each draw
+    /// is held to what its own picture shows: the shade recolours, of the picture's colours, exactly those composed as that
+    /// sprite colour, and the concealer's draw shows it. A sheet holding the pad apart from the concealer, as the common art
+    /// held once holds it (#1544), has no colour of the concealer's for the shade to recolour.
+    /// </summary>
+    private static void VerifyConcealerShade(CartridgeImportAddressSpace rom, CeresElevatorArrivalState arrival)
+    {
+        IImportCartridgeSource cartridge = rom;
+        VerificationAssertions.AssertEqual((byte)0xa9, rom.ReadCartridgeByte(0x82812d), "the new-game clear loads an immediate colour");
+        VerificationAssertions.AssertEqual((ushort)0, cartridge.ReadCartridgeWord(0x82812e), "the new-game clear's colour is black");
+        VerificationAssertions.AssertEqual((byte)0x8f, rom.ReadCartridgeByte(0x828130), "the new-game clear stores a long address");
+        VerificationAssertions.AssertEqual((byte)0x7e, rom.ReadCartridgeByte(0x828133), "the new-game clear stores into work RAM");
+        int spriteColour = (cartridge.ReadCartridgeWord(0x828131) - NativeSnapshotMemory.PaletteBuffer) / sizeof(ushort) - SpriteColoursFirst;
+        // On the cartridge the concealer's shade clears one of the sprite colours, so in the sheet its set composes it shows black
+        // exactly the colour keys whose pixels were composed as that colour. The sheet composed in-process knows the index each
+        // pixel was composed as (#1544, #1633).
+        RoomEnemyGraphicsSetDefinition set = RoomEnemyGraphicsSetLists.Of(SuperMetroid.Core.World.RoomStates.CeresRoomStateDefinitions.CeresElevatorDefault);
+        SpriteImage[] composed = [.. EnemySheetFixtures.ComposedSpawnedSheets(set).Select(sheet => sheet.Image)
+            .Where(image => image.Shades.ContainsKey(CeresElevatorShades.ConcealerCleared))];
+        VerificationAssertions.AssertTrue(composed.Length > 0, "the Ceres elevator's graphics set composes a spawned sheet pre-coloured in the concealer's shade");
+        foreach (SpriteImage sheet in composed)
+        {
+            ColourKey[] cleared = [.. sheet.ColourKeys
+                .Where(key => SuperMetroid.AssetExtraction.Artwork.InstalledPictureColoursConstants.ComposedIndicesOf(sheet, key).Contains(spriteColour))
+                .OrderBy(Spelled, StringComparer.Ordinal)];
+            KeyedSubstitution[] entries = [.. sheet.Shade(CeresElevatorShades.ConcealerCleared).Substitutions];
+            ColourKey[] recoloured = [.. entries.Select(entry => entry.Replaced).OrderBy(Spelled, StringComparer.Ordinal)];
+            VerificationAssertions.AssertTrue(cleared.Length > 0 && recoloured.SequenceEqual(cleared) && entries.All(entry => entry.Shown == RgbColor.Black),
+                $"the concealer's shade shows exactly the cartridge's cleared sprite colour {spriteColour} of {sheet.Name} black: the keys composed "
+                + $"as it are [{string.Join(", ", cleared)}], and it recolours [{string.Join(", ", entries.Select(entry => entry.Replaced))}] to "
+                + $"[{string.Join(", ", entries.Select(entry => entry.Shown))}]");
+        }
+        // The arrival draws the installed pictures, some of whose pixels the installed concealer's shade shows black.
+        var frame = new SpriteFrameBuffer();
+        frame.BeginFrame();
+        ((SuperMetroid.Core.Enemies.IActorInFrontOfSamus)arrival).DrawInFrontOfSamus(frame, SpawnedObjectFixtures.Presentation(SuperMetroid.Core.World.RoomStates.CeresRoomStateDefinitions.CeresElevatorDefault),
+            Position16<RoomPixels>.Zero);
+        frame.FinalizeFrame();
+        VerificationAssertions.AssertTrue(frame.Draws.Length > 0, "the arrival draws while it runs");
+        bool showsCleared = false;
+        foreach (SpriteDraw draw in frame.Draws)
+        {
+            SpriteSheetFrame picture = ((ImageSpriteDraw)draw).Image;
+            SpriteImage sheet = picture.Sheet;
+            HashSet<ColourKey> blackened = [.. sheet.Shade(CeresElevatorShades.ConcealerCleared).Substitutions
+                .Where(entry => entry.Shown == RgbColor.Black).Select(entry => entry.Replaced)];
+            showsCleared |= ShownKeys(picture).Any(blackened.Contains);
+        }
+        VerificationAssertions.AssertTrue(showsCleared,
+            $"an arrival draw shows the cartridge's cleared sprite colour {spriteColour}, the concealer's solid pixels");
+    }
+
+    /// <summary>A colour key spelled for ordering keys in a failure.</summary>
+    private static string Spelled(ColourKey key) => key.ToString();
+
+    /// <summary>The colour keys <paramref name="picture"/>'s opaque pixels show.</summary>
+    private static HashSet<ColourKey> ShownKeys(SpriteSheetFrame picture)
+    {
+        SpriteImage sheet = picture.Sheet;
+        ReadOnlySpan<RgbaPixel> pixels = sheet.Pixels;
+        int width = sheet.Size.X;
+        var shown = new HashSet<ColourKey>();
+        for (int row = 0; row < picture.Size.Y; row++)
+        {
+            int line = (picture.Corner.Y + row) * width + picture.Corner.X;
+            for (int column = 0; column < picture.Size.X; column++)
+            {
+                if (pixels[line + column].A != 0)
+                    shown.Add(sheet.KeyAt(line + column));
+            }
+        }
+        return shown;
+    }
+
+    /// <summary>The colour buffer's first sprite colour.</summary>
+    private const int SpriteColoursFirst = 128;
+
+    /// <summary>Matches the arrival actors' typed programs (#641) to the retail bank-$86 projectile definitions and lists the cartridge runs them as.</summary>
     private static void VerifyCompiledDefinitions(ISnesAddressSpace rom)
     {
-        IImportCartridgeSource cartridge = CartridgeImportSource.Require(rom);
-        foreach ((CeresElevatorProjectileDefinition definition, ushort definitionPointer) in new[]
+        IImportCartridgeSource cartridge = rom;
+        foreach ((CeresElevatorArrivalSegment animation, ushort definitionPointer) in new[]
         {
-            new VerifyCompiledDefinitionsCase(CeresElevatorArrivalDefinitions.MovingPad, 0xa387),
-            new VerifyCompiledDefinitionsCase(CeresElevatorArrivalDefinitions.StationaryPlatform, 0xa395),
+            new VerifyCompiledDefinitionsCase(CeresElevatorArrivalSegment.Pad, 0xa387),
+            new VerifyCompiledDefinitionsCase(CeresElevatorArrivalSegment.Platform, 0xa395),
         })
         {
             int address = CeresElevatorArrivalDefinitions.BankBase | definitionPointer;
-            VerificationAssert.AssertEqual(cartridge.ReadCartridgeWord(address + 4),
-                NativeEnemyProgramOracle.EntryOf(CeresElevatorArrivalNativeListAddresses.Entries, definition.Program),
+            VerificationAssertions.AssertEqual(cartridge.ReadCartridgeWord(address + 4),
+                NativeEnemyAnimationOracle.EntryOf(CeresElevatorArrivalNativeListAddresses.Entries, animation),
                 "Ceres elevator definition names its program's native list");
         }
 
-        foreach ((CeresElevatorArrivalProgram program, ushort entry) in CeresElevatorArrivalNativeListAddresses.Entries)
+        foreach ((CeresElevatorArrivalSegment program, ushort entry) in CeresElevatorArrivalNativeListAddresses.Entries)
         {
-            var steps = CeresElevatorArrivalAnimations.Programs.Steps(program);
+            IReadOnlyList<AnimationBeat<CeresElevatorArrivalPose, NoAnimationCue>> beats = CeresElevatorArrivalAnimations.Segments.Beats(program);
+            Animation<CeresElevatorArrivalSegment> animation = CeresElevatorArrivalAnimations.StartingWith(program);
             ushort cursor = entry;
             int index = 0;
             while (true)
@@ -110,26 +180,40 @@ internal static class CeresElevatorArrivalVerification
                 int address = CeresElevatorArrivalDefinitions.BankBase | cursor;
                 ushort word = cartridge.ReadCartridgeWord(address);
                 ushort operand = cartridge.ReadCartridgeWord(address + 2);
-                var step = steps[index++];
                 string at = $"Ceres elevator {program} at $86:{cursor:X4}";
-                if (word == CeresElevatorArrivalDefinitions.DeleteOpcode)
-                {
-                    VerificationAssert.AssertTrue(step is AnimationProgramStep<CeresElevatorArrivalProgram, CeresElevatorArrivalPose, NoAnimationCue>.StopStep, $"{at}: delete");
-                    break;
-                }
                 if (word == CeresElevatorArrivalDefinitions.GotoOpcode)
                 {
-                    var goTo = VerificationAssert.AssertIs<AnimationProgramStep<CeresElevatorArrivalProgram, CeresElevatorArrivalPose, NoAnimationCue>.GoToStep>(step, $"{at}: goto");
-                    VerificationAssert.AssertEqual(operand,
-                        NativeEnemyProgramOracle.EntryOf(CeresElevatorArrivalNativeListAddresses.Entries, goTo.Target), $"{at}: goto target");
+                    // Each arrival list jumps back to its own start: the animation loops its one phase, or, where the list's
+                    // one record is a held frame, rests on it for good (#2353).
+                    VerificationAssertions.AssertEqual(operand,
+                        NativeEnemyAnimationOracle.EntryOf(CeresElevatorArrivalNativeListAddresses.Entries, program), $"{at}: goto target");
+                    VerificationAssertions.AssertEqual(beats is [AnimationBeat<CeresElevatorArrivalPose, NoAnimationCue>.HeldFrame] ? AnimationEnd.Holds : new AnimationEnd.Loop(0),
+                        animation.End, $"{at}: goto");
                     break;
                 }
-                var show = VerificationAssert.AssertIs<AnimationProgramStep<CeresElevatorArrivalProgram, CeresElevatorArrivalPose, NoAnimationCue>.ShowStep>(step, $"{at}: frame");
-                VerificationAssert.AssertEqual(word, show.Duration, $"{at}: duration");
-                VerificationAssert.AssertEqual(operand, CeresElevatorArrivalDefinitions.Spritemap(show.Frame), $"{at}: spritemap");
+                VerificationAssertions.AssertTrue(index < beats.Count, $"{at}: {program} has a beat for the native frame");
+                AnimationBeat<CeresElevatorArrivalPose, NoAnimationCue> beat = beats[index++];
+                if (beat is AnimationBeat<CeresElevatorArrivalPose, NoAnimationCue>.HeldFrame held)
+                {
+                    // A list's only frame followed by its goto back to the list shows that frame again and again, for good,
+                    // whatever duration it names (#2068, #2096).
+                    VerificationAssertions.AssertTrue(index == 1
+                            && cartridge.ReadCartridgeWord(address + 4) == CeresElevatorArrivalDefinitions.GotoOpcode
+                            && cartridge.ReadCartridgeWord(address + 6) == entry,
+                        $"{at}: a held frame is its list's only frame, followed by the goto back to the list");
+                    VerificationAssertions.AssertEqual(operand, EnemyProjectileCompositionSources.ElevatorArrivalSpritemap(held.Shown), $"{at}: held frame's spritemap");
+                }
+                else
+                {
+                    var frame = VerificationAssertions.AssertIs<AnimationBeat<CeresElevatorArrivalPose, NoAnimationCue>.Frame>(beat, $"{at}: frame");
+                    VerificationAssertions.AssertEqual(word, frame.Duration, $"{at}: duration");
+                    VerificationAssertions.AssertEqual(operand, EnemyProjectileCompositionSources.ElevatorArrivalSpritemap(frame.Shown), $"{at}: spritemap");
+                }
                 cursor = unchecked((ushort)(cursor + 4));
             }
-            VerificationAssert.AssertEqual(steps.Count, index, $"Ceres elevator {program} ends where its native list does");
+            VerificationAssertions.AssertEqual(beats.Count, index, $"Ceres elevator {program} ends where its native list does");
+            VerificationAssertions.AssertTrue(animation.Phases.SequenceEqual([new AnimationPhase<CeresElevatorArrivalSegment>(program, 0, index, 1)]),
+                $"Ceres elevator {program} plays its list once per pass");
         }
     }
 

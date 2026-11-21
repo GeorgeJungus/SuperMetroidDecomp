@@ -1,25 +1,25 @@
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Abilities;
-using SuperMetroid.Core.Samus.Palettes;
-using SuperMetroid.Core.Samus.Artwork;
+using SuperMetroid.Core.Samus.Colours;
 using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.Verification.Samus.Palettes;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Progression;
+using SuperMetroid.AssetExtraction.Samus;
+using SuperMetroid.AssetExtraction.Samus.Artwork;
 
 /// <summary>Checks suit-dependent Speed Booster palette selection and its installed CGRAM colors.</summary>
 internal static class SpeedBoostPalettePointersVerification
 {
-    /// <summary>Matches four equipment selections to native pointers and live palette output, including failure without installed colors.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
-    [CpuBusBoundary("exact bus test: retail ROM oracle for speed boost palette pointers")]
+    /// <summary>Matches four equipment selections to native pointers and the colours the installed Speed Booster shade shows.</summary>
     internal static void VerifySpeedBoostPalettePointers()
     {
         var rom = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        SamusFullBodyCycleColorCatalog cycleColors = SamusFullBodyCycleColorCatalog.Load(
-            new MemoryStream(SuperMetroid.AssetExtraction.Samus.SamusFullBodyCycleColorExtractor.Extract(rom)));
+        SamusFullBodyCycleColours cycleColors = SamusFullBodyCycleColorFile.Read(
+            new MemoryStream(SuperMetroid.AssetExtraction.Samus.SamusFullBodyCycleColorExtractor.Extract(rom))).ToColours();
         SamusEquipmentFlags[] equipment =
         [
             0,
@@ -30,67 +30,43 @@ internal static class SpeedBoostPalettePointersVerification
         ushort[] expectedPointers = [0x9b80, 0x9d80, 0x9f80, 0x9f80];
         for (int selection = 0; selection < equipment.Length; selection++)
         {
-            ushort offset = equipment[selection].GetSuitPaletteTableOffset();
-            int source = SamusPaletteRomData.FullBodyCycles.SpeedBoostPointers + offset;
+            ushort offset = SamusPaletteNative.SuitTableByteOffset(equipment[selection].ShownSuit());
+            int source = SamusShadeDefinitions.FullBodyCycles.SpeedBoostPointers + offset;
             ushort nativePointer = rom.ReadCartridgeWord(source);
             AssertEqual(expectedPointers[selection], nativePointer,
                 $"Speed Booster pointer selection {selection} matches retail ROM");
             AssertEqual(nativePointer,
-                SamusPaletteRomData.FullBodyCycles.SpeedBoostPalettePointer(offset),
+                SamusShadeDefinitions.FullBodyCycles.SpeedBoostPalettePointer(offset),
                 $"compiled Speed Booster pointer selection {selection} matches retail ROM");
 
-            var samus = new SamusState
+            var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
             {
                 EquippedItems = equipment[selection],
-                SpecialSuperPaletteFlags = 1,
-                Presentation = { FullBodyCycleColors = cycleColors },
+                MetroidAttachmentShade = SamusMetroidAttachmentShade.SpeedBoostNext,
             };
-            var installedColors = new SnesCgram();
-            AssertTrue(SamusSpecialSuperPalette.Update(installedColors, samus),
+            var installedColours = new SamusColours();
+            AssertTrue(SamusMetroidAttachmentFlash.Update(installedColours, samus),
                 "installed special palette loads Speed Booster shade without a CPU bus");
             for (int color = 0; color < SamusFullBodyCycleColorFormat.ColorsPerPalette; color++)
                 AssertEqual((ushort)(ReadNativeSpeedBoosterShadeColor(rom, nativePointer, color) & 0x7fff),
-                    installedColors.Colors[SamusPaletteRomData.Common.SamusObjPaletteStart + color],
+                    installedColours.ShownSuit(InstalledFixtures.SamusShadeSources with { FullBodyCycles = cycleColors })[color],
                     $"Speed Booster CGRAM selection {selection}, color {color} matches ROM");
-            AssertEqual(2, samus.SpecialSuperPaletteFlags,
-                "special palette counter increments");
+            AssertEqual(SamusMetroidAttachmentShade.NormalSuitNext, samus.MetroidAttachmentShade,
+                "the Speed Booster palette alternates to the normal suit");
         }
 
-        // The last alternating phase still draws and advances onto the drained/rainbow branch, which the
-        // alternation then leaves alone: the cartridge's signed test stops the phase there instead of wrapping.
-        const int LastAlternatingPhase = 32767;
-        var lastPhase = new SamusState
-        {
-            SpecialSuperPaletteFlags = LastAlternatingPhase,
-            Presentation = { FullBodyCycleColors = cycleColors },
-        };
-        AssertTrue(SamusSpecialSuperPalette.Update(new SnesCgram(), lastPhase),
-            "the last alternating phase still owns the palette");
-        AssertEqual(LastAlternatingPhase + 1, lastPhase.SpecialSuperPaletteFlags,
-            "the last alternating phase advances onto the drained branch");
-        AssertTrue(!SamusSpecialSuperPalette.Update(new SnesCgram(), lastPhase),
-            "the drained branch is not the Metroid alternation");
-        AssertEqual(LastAlternatingPhase + 1, lastPhase.SpecialSuperPaletteFlags,
-            "the alternation leaves the drained branch's phase alone");
-        var highestPhase = new SamusState
-        {
-            SpecialSuperPaletteFlags = ushort.MaxValue,
-            Presentation = { FullBodyCycleColors = cycleColors },
-        };
-        AssertTrue(!SamusSpecialSuperPalette.Update(new SnesCgram(), highestPhase),
-            "the highest stored phase is the drained branch too");
-        AssertEqual(ushort.MaxValue, highestPhase.SpecialSuperPaletteFlags,
-            "the highest stored phase does not wrap to zero");
-        AssertThrows<InvalidOperationException>(() => SamusSpecialSuperPalette.Update(
-            new SnesCgram(), new SamusState { SpecialSuperPaletteFlags = 1 }),
-            "Metroid attachment requires installed Speed Booster colors");
-        Console.WriteLine("Speed Booster palettes: four equipment cases match ROM and live CGRAM with no CPU bus; missing assets fail.");
+        // Without an attacker the alternation leaves the palette alone.
+        var unattached = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork());
+        AssertTrue(!SamusMetroidAttachmentFlash.Update(new SamusColours(), unattached),
+            "no attachment, no alternation");
+        AssertEqual(SamusMetroidAttachmentShade.Inactive, unattached.MetroidAttachmentShade,
+            "an inactive alternation stays inactive");
+        Console.WriteLine("Speed Booster palettes: four equipment cases name the Speed Booster shade, whose installed colours match ROM with no CPU bus.");
     }
 
     /// <summary>Reads one native full-body shade as the verification oracle for installed Speed Booster colors.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Speed Booster full-body shade colors")]
     private static ushort ReadNativeSpeedBoosterShadeColor(IImportCartridgeSource rom, int nativePointer, int color) =>
-        RomDataReader.ReadWordFixedBank(rom, SamusPaletteRomData.Banks.Palette | (nativePointer + color * sizeof(ushort)));
+        RomDataReader.ReadWordFixedBank(rom, SamusSourceDefinitions.PaletteBank.Value | (nativePointer + color * sizeof(ushort)));
 
     /// <summary>Runs the Speed Booster palette pointer and CGRAM checks.</summary>
     [VerificationCommand("--speed-boost-palette-pointers")]

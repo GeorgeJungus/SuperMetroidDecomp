@@ -1,203 +1,255 @@
-﻿using SuperMetroid.Core.Bosses.Artwork;
-using SuperMetroid.Core.Areas;
+using SuperMetroid.Core.Frontend.Artwork;
+using SuperMetroid.Core.Samus.Abilities.Artwork;
+using SuperMetroid.Core.Bosses.Kraid;
+using SuperMetroid.Core.Enemies.BossBodies;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Rooms.RoomObjects;
+using SuperMetroid.Core.Rooms.Scrolling;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Artwork;
 using SuperMetroid.Core.Frontend.Ending.Artwork;
 using SuperMetroid.Core.Frontend.Intro.Artwork;
-using SuperMetroid.Core.Frontend.Map.Artwork;
 using SuperMetroid.Core.Rooms.Artwork;
 using SuperMetroid.Core.Runtime;
-using SuperMetroid.Core.Gameplay;
-using SuperMetroid.Core.Bosses.Torizo.Artwork;
-using SuperMetroid.Core.Bosses.Crocomire.Artwork;
 using SuperMetroid.Core.Bosses.Draygon.Artwork;
 using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
-using SuperMetroid.Core.Bosses.SporeSpawn.Artwork;
+using SuperMetroid.Core.Bosses.Phantoon.Artwork;
 using SuperMetroid.Core.Areas.Tourian.Artwork;
-using SuperMetroid.Core.Enemies.Chozo;
-using SuperMetroid.Core.Enemies.Elevator;
-using SuperMetroid.Core.Samus.Abilities;
 
 namespace SuperMetroid.Core.Frontend;
 
 /// <summary>
-/// Every installed presentation catalog the frontend binds: maps, room and PLM art, cinematic, ending, Samus,
+/// Every installed presentation catalog the frontend binds: maps, room and room-object art, cinematic, ending, Samus,
 /// enemy and projectile artwork. Hosts load one set from an installation and bind it with
-/// <see cref="SuperMetroidGame.BindArtwork"/>; a restored debugger state rebinds the same set.
+/// <see cref="SuperMetroidGame.BindArtwork"/>. Every catalog is installed (#2224): a screen's art is never absent, so a
+/// rebinding replaces each catalog with another installed one and never with nothing.
 /// </summary>
-[ArchitectureReview("context-bag", "The installed artwork set a host binds as one value; every member is an immutable artwork catalog, not a service.")]
-public sealed record GameArtwork : IGameplayArtwork
+public sealed record GameArtwork
 {
-    /// <summary>No catalog bound: the state of a new game, or of a restored one before its host rebinds.</summary>
-    public static GameArtwork Unbound { get; } = new();
+    /// <summary>The installed content of the screens, scenes and HUD (#2203): the area maps, the menus, the title, the opening and ending text and the scenes' colours.</summary>
+    public required InstalledScreenContent ScreenContent { get; init; }
 
-    /// <summary>Area maps with the pause, HUD, title, intro and ending text and palettes that share their installation.</summary>
-    public AreaMapPresentationCatalog? MapPresentation { get; init; }
+    /// <summary>The opening's and the Ceres scenes' backdrops and actor placements; their pictures are the sprite sheets (#1616).</summary>
+    public required IntroCinematicArtwork IntroCinematicArt { get; init; }
 
-    /// <inheritdoc/>
-    IGameplayPresentationContent? IGameplayArtwork.MapPresentation => MapPresentation;
+    /// <summary>Samus body pictures, suit colours and death colours.</summary>
+    public required InstalledSamusBodyArtwork SamusBodyArt { get; init; }
 
-    /// <summary>Gameplay base palettes a new runtime starts from.</summary>
-    public GameplayBasePaletteCatalog? GameplayBasePalettes { get; init; }
+    /// <summary>The frames Samus's body can show in each pose and the picture frame each draws.</summary>
+    public required SuperMetroid.Core.Samus.Drawing.SamusShownFrames SamusShownFrames { get; init; }
 
-    /// <summary>Common gameplay sprite characters (standard objects).</summary>
-    public RoomCharacterAtlas? StandardObjectArt { get; init; }
+    /// <summary>The ending scenes' backdrops (#1544).</summary>
+    public required EndingBackdrops EndingBackdrops { get; init; }
 
-    /// <summary>Intro, Ceres destruction and Ceres flight artwork.</summary>
-    public IntroCinematicArtworkCatalog? IntroCinematicArt { get; init; }
-
-    /// <summary>Samus body tiles, palettes and death palettes.</summary>
-    public SamusBodyArtworkCatalog? SamusBodyArt { get; init; }
-
-    /// <summary>Ending Mode 7 artwork.</summary>
-    public EndingMode7ArtworkCatalog? EndingMode7Art { get; init; }
-
-    /// <summary>Ending sprite artwork.</summary>
-    public EndingObjectArtworkCatalog? EndingObjectArt { get; init; }
-
-    /// <summary>Ending palettes.</summary>
-    public EndingPaletteCatalog? EndingPaletteArt { get; init; }
-
-    /// <summary>Room tileset characters.</summary>
-    public RoomCharacterAtlasCatalog? RoomCharacterArt { get; init; }
-
-    /// <summary>Room static palettes.</summary>
-    public RoomStaticPaletteCatalog? RoomPaletteArt { get; init; }
-
-    /// <summary>Room metatiles.</summary>
-    public RoomMetatileCatalog? RoomMetatileArt { get; init; }
+    /// <summary>The pre-coloured block pictures of each tileset (#1392).</summary>
+    public required InstalledRoomArtwork RoomBlockSheets { get; init; }
 
     /// <summary>Initial room foreground and background layouts.</summary>
-    public RoomVisualLayoutCatalog? RoomVisualLayouts { get; init; }
+    public required RoomLevelArtworks RoomVisualLayouts { get; init; }
 
-    /// <summary>Stock native room-level allocations; not overridable.</summary>
-    public RoomLevelStreamCatalog? RoomLevelStreams { get; init; }
+    /// <summary>The installed terrain of every room level; not overridable.</summary>
+    public required InstalledRoomLevelStreams RoomLevelStreams { get; init; }
 
-    /// <summary>Room PLM shot block visuals.</summary>
-    public RoomPlmShotBlockVisualCatalog? RoomPlmShotBlockVisuals { get; init; }
+    /// <summary>Room-object shot block visuals.</summary>
+    public required InstalledRoomObjectPictures RoomObjectShotBlockVisuals { get; init; }
 
-    /// <summary>Room PLM grapple block visuals.</summary>
-    public RoomPlmGrappleBlockVisualCatalog? RoomPlmGrappleBlockVisuals { get; init; }
+    /// <summary>Room-object grapple block visuals.</summary>
+    public required InstalledRoomObjectPictures RoomObjectGrappleBlockVisuals { get; init; }
 
-    /// <summary>Room PLM station visuals.</summary>
-    public RoomPlmStationVisualCatalog? RoomPlmStationVisuals { get; init; }
+    /// <summary>Room-object station visuals.</summary>
+    public required InstalledRoomObjectPictures RoomObjectStationVisuals { get; init; }
 
-    /// <summary>Room PLM blue door visuals.</summary>
-    public RoomPlmBlueDoorVisualCatalog? RoomPlmBlueDoorVisuals { get; init; }
+    /// <summary>Room-object blue door visuals.</summary>
+    public required InstalledRoomObjectPictures RoomObjectBlueDoorVisuals { get; init; }
 
-    /// <summary>Room PLM colored door visuals.</summary>
-    public RoomPlmColoredDoorVisualCatalog? RoomPlmColoredDoorVisuals { get; init; }
+    /// <summary>Room-object colored door visuals.</summary>
+    public required InstalledRoomObjectPictures RoomObjectColoredDoorVisuals { get; init; }
 
-    /// <summary>Room PLM grey door visuals.</summary>
-    public RoomPlmGreyDoorVisualCatalog? RoomPlmGreyDoorVisuals { get; init; }
+    /// <summary>Room-object grey door visuals.</summary>
+    public required InstalledRoomObjectPictures RoomObjectGreyDoorVisuals { get; init; }
 
-    /// <summary>Room PLM eye door visuals.</summary>
-    public RoomPlmEyeDoorVisualCatalog? RoomPlmEyeDoorVisuals { get; init; }
+    /// <summary>Room-object eye door visuals.</summary>
+    public required InstalledRoomObjectPictures RoomObjectEyeDoorVisuals { get; init; }
 
-    /// <summary>Room PLM mother brain glass visuals.</summary>
-    public RoomPlmMotherBrainGlassVisualCatalog? RoomPlmMotherBrainGlassVisuals { get; init; }
+    /// <summary>Room-object mother brain glass visuals.</summary>
+    public required InstalledMotherBrainGlassFrames RoomObjectMotherBrainGlassVisuals { get; init; }
 
-    /// <summary>Room PLM noob tube visuals.</summary>
-    public RoomPlmNoobTubeVisualCatalog? RoomPlmNoobTubeVisuals { get; init; }
+    /// <summary>Room-object noob tube visuals.</summary>
+    public required InstalledRoomObjectPictures RoomObjectNoobTubeVisuals { get; init; }
 
-    /// <summary>Room PLM downward gate visuals.</summary>
-    public RoomPlmDownwardGateVisualCatalog? RoomPlmDownwardGateVisuals { get; init; }
+    /// <summary>Room-object downward gate visuals.</summary>
+    public required InstalledRoomObjectPictures RoomObjectDownwardGateVisuals { get; init; }
 
-    /// <summary>Room PLM elevator platform visuals.</summary>
-    public RoomPlmElevatorPlatformVisualCatalog? RoomPlmElevatorPlatformVisuals { get; init; }
+    /// <summary>Room-object elevator platform visuals.</summary>
+    public required InstalledRoomObjectPictures RoomObjectElevatorPlatformVisuals { get; init; }
 
-    /// <summary>Room PLM escape gate visuals.</summary>
-    public RoomPlmEscapeGateVisualCatalog? RoomPlmEscapeGateVisuals { get; init; }
+    /// <summary>Room-object escape gate visuals.</summary>
+    public required InstalledRoomObjectPictures RoomObjectEscapeGateVisuals { get; init; }
 
-    /// <summary>Room PLM bomb torizo hand visuals.</summary>
-    public RoomPlmBombTorizoHandVisualCatalog? RoomPlmBombTorizoHandVisuals { get; init; }
+    /// <summary>Room-object bomb torizo hand visuals.</summary>
+    public required InstalledRoomObjectPictures RoomObjectBombTorizoHandVisuals { get; init; }
 
-    /// <summary>Room PLM draygon cannon visuals.</summary>
-    public RoomPlmDraygonCannonVisualCatalog? RoomPlmDraygonCannonVisuals { get; init; }
+    /// <summary>Room-object draygon cannon visuals.</summary>
+    public required InstalledDraygonCannonFrames RoomObjectDraygonCannonVisuals { get; init; }
 
-    /// <summary>Room PLM chozo statue visuals.</summary>
-    public RoomPlmChozoStatueVisualCatalog? RoomPlmChozoStatueVisuals { get; init; }
+    /// <summary>Room-object Phantoon door visuals.</summary>
+    public required InstalledPhantoonDoorFrames RoomObjectPhantoonDoorVisuals { get; init; }
 
-    /// <summary>Room PLM linked restore visuals.</summary>
-    public RoomPlmLinkedRestoreVisualCatalog? RoomPlmLinkedRestoreVisuals { get; init; }
+    /// <summary>Room-object chozo statue visuals.</summary>
+    public required InstalledRoomObjectPictures RoomObjectChozoStatueVisuals { get; init; }
 
-    /// <summary>Room PLM tourian access visuals.</summary>
-    public RoomPlmTourianAccessVisualCatalog? RoomPlmTourianAccessVisuals { get; init; }
+    /// <summary>Room-object linked restore visuals.</summary>
+    public required InstalledRoomObjectPictures RoomObjectLinkedRestoreVisuals { get; init; }
 
-    /// <summary>Room PLM speed booster visuals.</summary>
-    public RoomPlmSpeedBoosterVisualCatalog? RoomPlmSpeedBoosterVisuals { get; init; }
+    /// <summary>Room-object tourian access visuals.</summary>
+    public required RoomObjectTourianAccessVisuals RoomObjectTourianAccessVisuals { get; init; }
 
-    /// <summary>Room PLM maridia elevatube visuals.</summary>
-    public RoomPlmMaridiaElevatubeVisualCatalog? RoomPlmMaridiaElevatubeVisuals { get; init; }
+    /// <summary>Room-object speed booster visuals.</summary>
+    public required InstalledRoomObjectPictures RoomObjectSpeedBoosterVisuals { get; init; }
 
-    /// <summary>Room PLM spore spawn ceiling visuals.</summary>
-    public RoomPlmSporeSpawnCeilingVisualCatalog? RoomPlmSporeSpawnCeilingVisuals { get; init; }
+    /// <summary>Room-object maridia elevatube visuals.</summary>
+    public required InstalledRoomObjectPictures RoomObjectMaridiaElevatubeVisuals { get; init; }
 
-    /// <summary>Room PLM samus eater visuals.</summary>
-    public RoomPlmSamusEaterVisualCatalog? RoomPlmSamusEaterVisuals { get; init; }
+    /// <summary>Room-object spore spawn ceiling visuals.</summary>
+    public required InstalledRoomObjectPictures RoomObjectSporeSpawnCeilingVisuals { get; init; }
 
-    /// <summary>Room PLM botwoon wall visuals.</summary>
-    public RoomPlmBotwoonWallVisualCatalog? RoomPlmBotwoonWallVisuals { get; init; }
+    /// <summary>Room-object samus eater visuals.</summary>
+    public required InstalledRoomObjectPictures RoomObjectSamusEaterVisuals { get; init; }
 
-    /// <summary>Room PLM kraid visuals.</summary>
-    public RoomPlmKraidVisualCatalog? RoomPlmKraidVisuals { get; init; }
+    /// <summary>Room-object botwoon wall visuals.</summary>
+    public required InstalledRoomObjectPictures RoomObjectBotwoonWallVisuals { get; init; }
 
-    /// <summary>Room PLM crocomire visuals.</summary>
-    public RoomPlmCrocomireVisualCatalog? RoomPlmCrocomireVisuals { get; init; }
+    /// <summary>Room-object kraid visuals.</summary>
+    public required InstalledRoomObjectPictures RoomObjectKraidVisuals { get; init; }
 
-    /// <summary>Room PLM mother brain fake death visuals.</summary>
-    public RoomPlmMotherBrainFakeDeathVisualCatalog? RoomPlmMotherBrainFakeDeathVisuals { get; init; }
+    /// <summary>Room-object crocomire visuals.</summary>
+    public required InstalledRoomObjectPictures RoomObjectCrocomireVisuals { get; init; }
 
-    /// <summary>Room PLM collectible visuals.</summary>
-    public RoomPlmCollectibleVisualCatalog? RoomPlmCollectibleVisuals { get; init; }
+    /// <summary>Room-object mother brain fake death visuals.</summary>
+    public required InstalledMotherBrainFakeDeathFrames RoomObjectMotherBrainFakeDeathVisuals { get; init; }
 
-    /// <summary>Room PLM dynamic collectible artwork.</summary>
-    public RoomPlmDynamicCollectibleArtCatalog? RoomPlmDynamicCollectibleArt { get; init; }
+    /// <summary>Room-object collectible visuals.</summary>
+    public required InstalledRoomObjectPictures RoomObjectCollectibleVisuals { get; init; }
 
-    /// <summary>X-ray reveal operands and item and special-room overlays.</summary>
-    public XrayRevealVisualCatalog? XrayRevealVisuals { get; init; }
+    /// <summary>Room-object bombed-reveal, escape-passage, escape-shaft-wall and rescue-wall visuals.</summary>
+    public required InstalledRoomObjectPictures RoomObjectRevealAndWallVisuals { get; init; }
 
-    /// <summary>Room background tilemaps.</summary>
-    public RoomBackgroundTilemapCatalog? RoomBackgroundTilemapArt { get; init; }
+    /// <summary>The blocks room-object setups and block reactions write of their own accord.</summary>
+    public required InstalledRoomObjectSetupBlocks RoomObjectSetupBlocks { get; init; }
 
-    /// <summary>Room sky tilemaps.</summary>
-    public RoomSkyTilemapCatalog? RoomSkyTilemapArt { get; init; }
-
-    /// <summary>Samus projectile sprite compositions.</summary>
-    public ProjectileSpriteCatalog? ProjectileCompositions { get; init; }
+    /// <summary>X-ray reveal shapes and item and special-room overlays.</summary>
+    public required InstalledXrayReveals XrayRevealVisuals { get; init; }
 
     /// <summary>Timed projectile frame sprite choices.</summary>
-    public ProjectileFrameBindingCatalog? ProjectileFrameBindings { get; init; }
+    public required InstalledProjectileFrameBindings ProjectileFrameBindings { get; init; }
 
-    /// <summary>Beam tiles.</summary>
-    public BeamTileCatalog? BeamArtwork { get; init; }
+    /// <summary>Kraid's eye colours, which his eye glow reads back (#1512, #1583).</summary>
+    public required KraidEyeColours KraidEyes { get; init; }
 
-    /// <summary>Enemy sprite sheets, palettes and enemy-projectile spritemaps.</summary>
-    public EnemyTileArtworkCatalog? EnemyTileArtwork { get; init; }
+    /// <summary>Every boss's pre-assembled body frames (#1466).</summary>
+    public required BossBodySheets BossBodySheets { get; init; }
 
-    /// <summary>The bosses' melts, skeletons, BG2 frames, special pages and colors.</summary>
-    public BossArtworkCatalog? BossArtwork { get; init; }
+    /// <summary>The compatibility services reproducing what Samus's glitch paths read, decoded from the player's game data.</summary>
+    public required SamusOverreadServices SamusOverreads { get; init; }
 
-    /// <summary>The Ceres door and escape artwork and the Tourian statues' colors.</summary>
-    public AreaArtworkCatalog? AreaArtwork { get; init; }
+    /// <summary>
+    /// The compatibility services reproducing what Kraid's fingernails, Crocomire's volley and the opening cinematic's
+    /// egg shell read past their data, decoded from the player's game data.
+    /// </summary>
+    public required BossAndIntroOverreadServices BossAndIntroOverreads { get; init; }
 
-    /// <summary>Projectile trail artwork.</summary>
-    public ProjectileTrailCatalog? TrailArtwork { get; init; }
+    /// <summary>
+    /// The compatibility service reproducing what each explicit scroll layout's load writes past the room's screens,
+    /// decoded from the player's game data (#2356).
+    /// </summary>
+    public required ScrollCellsPastRoomScreens<RoomScrollState> ScrollCellsPastRoomScreens { get; init; }
 
-    /// <summary>The cartridge bytes Samus's glitch paths read, extracted from the player's cartridge.</summary>
-    public SamusOverreadCatalog? SamusOverreads { get; init; }
+    /// <summary>The pre-coloured sprite sheets drawn families select their frames from.</summary>
+    public required InstalledSpriteSheets SpriteSheets { get; init; }
+
+    /// <summary>The pre-coloured enemy artwork: each variant of each enemy, and the variants each population draws (#1599).</summary>
+    public required InstalledEnemySheets EnemySheets { get; init; }
+
+    /// <summary>Every installed enemy frame's display, drawn with the enemy sheets.</summary>
+    public required EnemyFrameDisplays EnemyFrameDisplays { get; init; }
+
+    /// <summary>The compatibility services reproducing what enemies read past their authored data, decoded from the player's game data.</summary>
+    public required EnemyOverreadServices EnemyOverreads { get; init; }
 
     /// <summary>Charge-flare placement.</summary>
-    public ChargeFlarePlacementCatalog? ChargeFlarePlacement { get; init; }
+    public required ChargeFlarePlacements ChargeFlarePlacement { private get; init; }
 
-    /// <summary>Charge-flare sprite compositions.</summary>
-    public ChargeFlareSpriteCatalog? ChargeFlareCompositions { get; init; }
+    /// <summary>The grapple flare's standing and running offsets.</summary>
+    public required ChargeFlarePlacements GrappleFlarePlacement { private get; init; }
 
-    /// <summary>Grapple beam tiles.</summary>
-    public GrappleTileAtlas? GrappleArtwork { get; init; }
+    /// <summary>The frame Samus's swing pose shows at each grapple angle.</summary>
+    public required InstalledGrappleSwingFrames GrappleSwingFrames { private get; init; }
+
+    /// <summary>
+    /// The catalogs a gameplay runtime is built over (#2049).
+    /// </summary>
+    internal GameplayArtwork Gameplay => new()
+    {
+        ScreenContent = ScreenContent,
+        SamusBodyArt = SamusBodyArt,
+        SamusShownFrames = SamusShownFrames,
+        RoomBlockSheets = RoomBlockSheets,
+        RoomVisualLayouts = RoomVisualLayouts,
+        RoomLevelStreams = RoomLevelStreams,
+        RoomObjects = new SuperMetroid.Core.World.RoomObjectArtwork
+        {
+            RoomObjectShotBlockVisuals = RoomObjectShotBlockVisuals,
+            RoomObjectGrappleBlockVisuals = RoomObjectGrappleBlockVisuals,
+            RoomObjectStationVisuals = RoomObjectStationVisuals,
+            RoomObjectBlueDoorVisuals = RoomObjectBlueDoorVisuals,
+            RoomObjectColoredDoorVisuals = RoomObjectColoredDoorVisuals,
+            RoomObjectGreyDoorVisuals = RoomObjectGreyDoorVisuals,
+            RoomObjectEyeDoorVisuals = RoomObjectEyeDoorVisuals,
+            RoomObjectMotherBrainGlassVisuals = RoomObjectMotherBrainGlassVisuals,
+            RoomObjectNoobTubeVisuals = RoomObjectNoobTubeVisuals,
+            RoomObjectDownwardGateVisuals = RoomObjectDownwardGateVisuals,
+            RoomObjectElevatorPlatformVisuals = RoomObjectElevatorPlatformVisuals,
+            RoomObjectEscapeGateVisuals = RoomObjectEscapeGateVisuals,
+            RoomObjectBombTorizoHandVisuals = RoomObjectBombTorizoHandVisuals,
+            RoomObjectDraygonCannonVisuals = RoomObjectDraygonCannonVisuals,
+            RoomObjectPhantoonDoorVisuals = RoomObjectPhantoonDoorVisuals,
+            RoomObjectChozoStatueVisuals = RoomObjectChozoStatueVisuals,
+            RoomObjectLinkedRestoreVisuals = RoomObjectLinkedRestoreVisuals,
+            RoomObjectTourianAccessVisuals = RoomObjectTourianAccessVisuals,
+            RoomObjectSpeedBoosterVisuals = RoomObjectSpeedBoosterVisuals,
+            RoomObjectMaridiaElevatubeVisuals = RoomObjectMaridiaElevatubeVisuals,
+            RoomObjectSporeSpawnCeilingVisuals = RoomObjectSporeSpawnCeilingVisuals,
+            RoomObjectSamusEaterVisuals = RoomObjectSamusEaterVisuals,
+            RoomObjectBotwoonWallVisuals = RoomObjectBotwoonWallVisuals,
+            RoomObjectKraidVisuals = RoomObjectKraidVisuals,
+            RoomObjectCrocomireVisuals = RoomObjectCrocomireVisuals,
+            RoomObjectMotherBrainFakeDeathVisuals = RoomObjectMotherBrainFakeDeathVisuals,
+            RoomObjectCollectibleVisuals = RoomObjectCollectibleVisuals,
+            RoomObjectRevealAndWallVisuals = RoomObjectRevealAndWallVisuals,
+            RoomObjectSetupBlocks = RoomObjectSetupBlocks,
+        },
+        XrayRevealVisuals = XrayRevealVisuals,
+        ProjectileFrameBindings = ProjectileFrameBindings,
+        SamusOverreads = SamusOverreads,
+        BossAndIntroOverreads = BossAndIntroOverreads,
+        ScrollCellsPastRoomScreens = ScrollCellsPastRoomScreens,
+        SpriteSheets = SpriteSheets,
+        EnemySheets = EnemySheets,
+        EnemyFrameDisplays = EnemyFrameDisplays,
+        EnemyOverreads = EnemyOverreads,
+        ChargeFlarePlacement = ChargeFlarePlacement,
+        GrappleFlarePlacement = GrappleFlarePlacement,
+        GrappleSwingFrames = GrappleSwingFrames,
+        KraidEyes = KraidEyes,
+        BossBodySheets = BossBodySheets,
+    };
+
+    /// <summary>The installed Samus artwork the opening cinematic's flashback Samus draws from (#2049).</summary>
+    internal SamusArtworkBinding FlashbackSamusArtwork() =>
+        new(SamusBodyArt, SamusShownFrames, SpriteSheets, GrappleFlarePlacement, GrappleSwingFrames,
+            ProjectileFrameBindings, ScreenContent.PowerBombGlowColors);
 }

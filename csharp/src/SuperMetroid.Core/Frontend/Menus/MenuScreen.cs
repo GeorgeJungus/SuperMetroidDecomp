@@ -1,97 +1,78 @@
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Frontend.Map.Artwork;
-using SuperMetroid.Core.Map.Artwork;
 using SuperMetroid.Core.Rendering;
+using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 
 namespace SuperMetroid.Core.Frontend.Menus;
 
 /// <summary>
-/// The shared menu screen <c>LoadInitialMenuTiles</c> ($81:8DDB) sets up for file select, options, game over and the
-/// file-select maps (#1358): the installed artwork it draws, its own tilemaps and palette, and its sprite entries. It
-/// publishes these; the capture composes them, so no menu owns PPU memory.
+/// The shared menu screen loaded for file select, options, game over and the
+/// file-select maps (#1358): its backdrop and its sprites; its pages are installed
+/// pictures it places (#1467), each in the colours the import pre-coloured it in (#1512). It publishes these; the capture
+/// composes them, so no menu composes a screen of its own.
 /// </summary>
 internal sealed class MenuScreen
 {
-    /// <summary>Installs the shared world, map, sprite and palette artwork.</summary>
-    public MenuScreen(MapTileAtlas? mapTiles, MapStaticPalettes? mapPalettes, WorldMapArtwork? worldArtwork, MapSpriteCatalog? sprites)
+    /// <summary>Installs the screen's backdrop and the sheets its backgrounds draw from.</summary>
+    /// <param name="backdrop">The solid colour the screen shows where nothing is drawn (#1512).</param>
+    /// <param name="sheets">The installed sheets the screen's pictures come from.</param>
+    public MenuScreen(RgbColor backdrop, InstalledSpriteSheets sheets)
     {
-        WorldArtwork = RequireWorldArtwork(worldArtwork);
-        MapTiles = RequireMapTiles(mapTiles);
-        Sprites = RequireSprites(sprites);
-        Objects = new ScreenSprites(Sprites.Page, ObjectSelectionCodec.Sizes(MenuRenderDefinitions.ObjectSelection));
-        BindMapPalettes(mapPalettes);
+        Sprites = new ScreenSprites();
+        Backdrop = backdrop;
+        BindScreenPictures(Ensure.NotNull(sheets));
     }
 
-    /// <summary>The installed world-map characters.</summary>
-    [field: NonSerialized]
-    [AllowNull]
-    public WorldMapArtwork WorldArtwork { get => field ?? throw new InvalidOperationException("The menu's world-map characters are rebound after debugger restoration."); private set; }
+    /// <summary>The installed sheets the screen's pictures come from (#1467).</summary>
+    private InstalledSpriteSheets Sheets { get; set; }
 
-    /// <summary>The installed map characters.</summary>
-    [field: NonSerialized]
-    [AllowNull]
-    public MapTileAtlas MapTiles { get => field ?? throw new InvalidOperationException("The menu's map characters are rebound after debugger restoration."); private set; }
+    /// <summary>Rebinds the sheets the screen's pictures come from (#1467).</summary>
+    [MemberNotNull(nameof(Sheets))]
+    public void BindScreenPictures(InstalledSpriteSheets sheets) =>
+        Sheets = Ensure.NotNull(sheets);
 
-    /// <summary>The installed menu sprite catalog, whose page the sprite entries draw from.</summary>
-    [field: NonSerialized]
-    [AllowNull]
-    public MapSpriteCatalog Sprites { get => field ?? throw new InvalidOperationException("The menu sprite catalog is rebound after debugger restoration."); private set; }
-
-    /// <summary>The menu's tilemaps.</summary>
-    public MenuTilemaps Tilemaps { get; } = new();
-
-    /// <summary>The menu's palette.</summary>
-    public ScreenPalette Palette { get; } = new();
-
-    /// <summary>The menu's sprite entries over the installed menu OBJ page.</summary>
-    public ScreenSprites Objects { get; }
-
-    /// <summary>Rebinds the world characters, keeping tilemaps and ongoing palette state.</summary>
-    public void BindWorldArtwork(WorldMapArtwork? worldArtwork)
+    /// <summary>
+    /// A page showing the menus' pictures named <paramref name="frames"/>, each placed at the page's corner in drawing order,
+    /// a later one over an earlier one (#1467): each lands where the game's page shows it, and the page shows nothing
+    /// beyond its pictures (#1555).
+    /// </summary>
+    /// <exception cref="InvalidDataException">The installed menu pictures hold no such frame.</exception>
+    internal PicturedPlane PagePictures(params ReadOnlySpan<string> frames)
     {
-        WorldArtwork = RequireWorldArtwork(worldArtwork);
-        characters = null;
+        SpriteSheet pictures = Sheets.Get(SpriteSheetId.MenuPictures);
+        var placed = ImmutableArray.CreateBuilder<PlacedPlanePicture>(frames.Length);
+        foreach (string frame in frames)
+            placed.Add(Place(pictures.Frame(frame), default));
+        return new PicturedPlane(placed.MoveToImmutable());
     }
 
-    /// <summary>Rebinds the map characters.</summary>
-    public void BindMapTiles(MapTileAtlas? mapTiles)
+    /// <summary>
+    /// A page showing the menus' pictures named in <paramref name="pictures"/>, each with its origin on its page pixel, in
+    /// drawing order (#1467): a field's picture lands where the game shows that field.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The installed menu pictures hold no such frame.</exception>
+    internal PicturedPlane PlacedPictures(IEnumerable<PlacedFrame> pictures)
     {
-        MapTiles = RequireMapTiles(mapTiles);
-        characters = null;
+        SpriteSheet sheet = Sheets.Get(SpriteSheetId.MenuPictures);
+        return new PicturedPlane([.. Ensure.NotNull(pictures).Select(placed => Place(sheet.Frame(placed.Frame), placed.Origin))]);
     }
 
-    /// <summary>Rebinds the menu OBJ characters.</summary>
-    public void BindMapSprites(MapSpriteCatalog? sprites)
-    {
-        Sprites = RequireSprites(sprites);
-        Objects.BindArtwork(Sprites.Page);
-        characters = null;
-    }
+    /// <summary>
+    /// <paramref name="picture"/> with its origin on page pixel <paramref name="origin"/>, in the standard colours the import
+    /// pre-coloured it in under the menu's colours (#1512).
+    /// </summary>
+    private static PlacedPlanePicture Place(SpriteSheetFrame picture, Position16<PlanePixels> origin) =>
+        PlacedPlanePicture.WithOriginAt(picture, origin, PictureShading.Standard);
 
-    /// <summary>Loads the file-select palette image.</summary>
-    public void BindMapPalettes(MapStaticPalettes? mapPalettes)
-    {
-        MapStaticPalettes palettes = mapPalettes ?? throw new InvalidOperationException("Menus require installed palettes.");
-        new CgramPalettes(Palette).LoadImage(palettes.FileSelect);
-    }
+    /// <summary>The solid colour the screen shows where nothing is drawn (#1512): file select's, or the world map's selected area's.</summary>
+    public RgbColor Backdrop { private get; set; }
 
-    /// <summary>The installed world-map characters, which a menu cannot draw without.</summary>
-    private static WorldMapArtwork RequireWorldArtwork(WorldMapArtwork? worldArtwork) =>
-        worldArtwork ?? throw new InvalidOperationException("Menus require installed world-map artwork.");
+    /// <summary>The sprites the menu shows over its pages this frame: its cursors, arrows and icons.</summary>
+    public ScreenSprites Sprites { get; }
 
-    /// <summary>The installed map characters, which a menu cannot draw without.</summary>
-    private static MapTileAtlas RequireMapTiles(MapTileAtlas? mapTiles) =>
-        mapTiles ?? throw new InvalidOperationException("Menus require installed map tiles.");
+    /// <summary>What the screen paints with: its backdrop (#1512); its sprites are drawn by its sprite layer (#1514).</summary>
+    internal FramePaint Paint() => new(Backdrop);
 
-    /// <summary>The installed menu sprite catalog, which a menu cannot draw without.</summary>
-    private static MapSpriteCatalog RequireSprites(MapSpriteCatalog? sprites) =>
-        sprites ?? throw new InvalidOperationException("Menus require installed sprite artwork.");
-
-    /// <summary>The composed character image of the bound artwork, until a rebind replaces it.</summary>
-    [NonSerialized]
-    private byte[]? characters;
-
-    /// <summary>The bound artwork's composed character image.</summary>
-    internal ReadOnlySpan<byte> Characters => characters ??= MenuScreenImage.Characters(this);
+    /// <summary>The screen's sprites as one layer over its pages, each in the shading it names (#1512, #1514).</summary>
+    internal SpritesLayer SpriteLayer() => new(Sprites.Draws);
 }

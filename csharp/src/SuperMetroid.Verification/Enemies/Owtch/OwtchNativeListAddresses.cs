@@ -1,4 +1,4 @@
-using SuperMetroid.Verification.Bosses.MotherBrain;
+using SuperMetroid.TestSupport.MovieReplay;
 using SuperMetroid.Core.Enemies.Owtch;
 
 namespace SuperMetroid.Verification.Enemies.Owtch;
@@ -14,18 +14,21 @@ internal static class OwtchNativeListAddresses
     internal const byte Bank = 0xa2;
 
     /// <summary>Each typed program's native entry point, in authored order.</summary>
-    internal static readonly NativeProgramEntry<OwtchProgram>[] Entries =
+    internal static readonly NativeProgramEntry<OwtchSegment>[] Entries =
     [
-        new NativeProgramEntry<OwtchProgram>(OwtchProgram.MovingLeft, 0xa3ab),
-        new NativeProgramEntry<OwtchProgram>(OwtchProgram.MovingLeftLoop, 0xa3ad),
-        new NativeProgramEntry<OwtchProgram>(OwtchProgram.MovingRight, 0xa3bd),
-        new NativeProgramEntry<OwtchProgram>(OwtchProgram.MovingRightLoop, 0xa3bf),
+        new NativeProgramEntry<OwtchSegment>(OwtchSegment.MovingLeft, 0xa3ab),
+        new NativeProgramEntry<OwtchSegment>(OwtchSegment.CrawlingLeft, 0xa3ad),
+        new NativeProgramEntry<OwtchSegment>(OwtchSegment.MovingRight, 0xa3bd),
+        new NativeProgramEntry<OwtchSegment>(OwtchSegment.CrawlingRight, 0xa3bf),
     ];
+
+    /// <summary>The crawls, which the moving animations only run on into after their entry cues (#2276).</summary>
+    internal static readonly IReadOnlySet<OwtchSegment> OnlyRunOnInto = new HashSet<OwtchSegment> { OwtchSegment.CrawlingLeft, OwtchSegment.CrawlingRight };
 
     /// <summary>Each owner instruction the lists use, keyed by its native routine: its cue and operand roles.</summary>
     internal static readonly Dictionary<ushort, OwtchNativeListAddressesInstruction> Instructions = new()
     {
-        [0xa56d] = new OwtchNativeListAddressesInstruction(OwtchCueKind.SetMovingLeft, ""),
-        [0xa571] = new OwtchNativeListAddressesInstruction(OwtchCueKind.SetMovingRight, ""),
+        [0xa56d] = new OwtchNativeListAddressesInstruction(new(HorizontalDirection.Left), ""),
+        [0xa571] = new OwtchNativeListAddressesInstruction(new(HorizontalDirection.Right), ""),
     };
 }

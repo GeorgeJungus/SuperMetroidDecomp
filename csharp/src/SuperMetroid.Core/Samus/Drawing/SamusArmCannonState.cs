@@ -1,3 +1,5 @@
+using SuperMetroid.Core.Samus.Colours;
+using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Samus.Artwork;
@@ -5,213 +7,118 @@ using SuperMetroid.Core.Samus.Artwork;
 namespace SuperMetroid.Core.Samus.Drawing;
 
 /// <summary>
-/// Exact state and one-OBJ renderer for Samus's opening arm cannon at
-/// <c>$90:C5C4-$90:C790</c>.
+/// Samus's opening arm cannon: its cover's state and the one picture it draws.
 /// </summary>
 /// <remarks>
 /// The cannon is not baked into every Samus body frame. Missile, Super Missile, and
-/// grapple HUD selections open a four-state cover, then the draw routine places tile $1F
-/// separately and uploads one direction/frame-specific 4bpp tile to VRAM word $61F0.
-/// Keeping this independent from pose art preserves its native before/after-body priority.
+/// grapple HUD selections open a four-state cover, then the draw places the cover's
+/// direction- and frame-specific picture separately at the pose's placement (#1463).
+/// Keeping this independent from pose art preserves its before/after-body priority.
 /// </remarks>
 public sealed class SamusArmCannonState
 {
     /// <summary>Previous HUD selection used to delay cover transitions until the choice stabilizes.</summary>
-    internal HudItem PreviousSelectedHudItem { get; set; }
+    internal HudItem PreviousSelectedHudItem { get; private set; }
 
-    /// <summary>Host-owned visual data; rebound after a restored debugger state.</summary>
-    [field: NonSerialized]
-    public SamusArmCannonArtworkCatalog? Artwork { get; set; }
+    /// <summary>The installed artwork the cover is placed by: installed content, not game state.</summary>
+    private readonly SamusArtworkBinding _artwork;
 
-    /// <summary>Low byte of WRAM `$0AA6`, 0 through 255: zero closed, one open/opening.</summary>
-    public int OpenFlag
-    {
-        get;
-        internal set => field = Ensure.BetweenInclusive(0, byte.MaxValue, value);
-    }
+    /// <summary>Starts a closed cover placed by <paramref name="artwork"/>'s arm-cannon placements.</summary>
+    internal SamusArmCannonState(SamusArtworkBinding artwork) => _artwork = Ensure.NotNull(artwork);
 
-    /// <summary>High byte at WRAM `$0AA7`, 0 through 255: one while either transition is incomplete.</summary>
-    public int CloseFlag
-    {
-        get;
-        internal set => field = Ensure.BetweenInclusive(0, byte.MaxValue, value);
-    }
-
-    /// <summary>WRAM `$0AA8`, 0 through 65535; zero is invisible, one/two transition, three fully open.</summary>
-    public int Frame
-    {
-        get;
-        internal set => field = Ensure.BetweenInclusive(0, ushort.MaxValue, value);
-    }
-
-    /// <summary>WRAM `$0AAA`, 0 through 65535; the HUD selection producer saturates this at two.</summary>
-    public int ToggleFlag
-    {
-        get;
-        internal set => field = Ensure.BetweenInclusive(0, ushort.MaxValue, value);
-    }
-
-    /// <summary>Pose-record byte one copied to WRAM `$0AAC` on every draw pass, 0 through 65535.</summary>
-    public int DrawingMode
-    {
-        get;
-        internal set => field = Ensure.BetweenInclusive(0, ushort.MaxValue, value);
-    }
+    /// <summary>The cover: closed, opening, open or closing, with the picture it shows (#2560).</summary>
+    private SamusArmCannonCover Cover { get; set; } = SamusArmCannonCover.Closed;
 
     /// <summary>
-    /// Where this frame's cover is drawn relative to the body. The full source byte is retained in
-    /// <see cref="DrawingMode"/> because `$90:C5E0-$C5E6` stores it unmasked; only the drawing handler
-    /// reads its low nibble, where zero hides the cover, two draws it after the body and every other
-    /// value draws it before the body.
+    /// The HUD selection's stability wait, lasting <see cref="SamusArmCannonDefinitions.StableSelectionUpdates"/>: a
+    /// change starts it again, counting the changing update as its first, and a transition may begin once it is over.
     /// </summary>
-    public SamusArmCannonDrawOrder DrawOrder => (DrawingMode & 15) switch
-    {
-        0 => SamusArmCannonDrawOrder.Hidden,
-        2 => SamusArmCannonDrawOrder.AfterBody,
-        _ => SamusArmCannonDrawOrder.BeforeBody,
-    };
+    private readonly UpdateCountdown stability = UpdateCountdown.Lasting(SamusArmCannonDefinitions.StableSelectionUpdates);
+
+    /// <summary>Where this frame's cover is drawn relative to the body, from the pose's drawing mode.</summary>
+    public SamusArmCannonDrawOrder DrawOrder { get; private set; }
 
     /// <summary>
-    /// Runs the HUD selection stability update and `HandleArmCannonOpenState`. Calling once
-    /// per gameplay frame reproduces `$90:C519-$C534` followed later by `$90:C5C4`.
+    /// Runs the HUD selection stability update and the arm cannon's open-state update. Calling once
+    /// per gameplay frame reproduces the selection stability update followed later by the cover update.
     /// </summary>
-    public SamusArmCannonUpdateResult Update(SamusState samus)
+    public void Update(SamusState samus)
     {
         Ensure.NotNull(samus);
         bool itemChanged = samus.SelectedHudItem != PreviousSelectedHudItem;
         if (itemChanged)
         {
-            ToggleFlag = 1;
+            stability.Restart(SamusArmCannonDefinitions.StableSelectionUpdates);
+            stability.Count();
             PreviousSelectedHudItem = samus.SelectedHudItem;
         }
         else
         {
-            int incremented = unchecked((ushort)(ToggleFlag + 1));
-            ToggleFlag = incremented < 3 ? incremented : 2;
+            stability.Step();
         }
 
-        if (CloseFlag != 0 || TryStartTransition(samus.SelectedHudItem))
-            AdvanceFrame();
+        if (Cover is SamusArmCannonCover.Opening or SamusArmCannonCover.Closing)
+            Cover = Cover.Advanced();
+        else
+            TryStartTransition(samus.SelectedHudItem);
 
-        ushort drawingData = PoseDrawingData((int)samus.Pose);
-        DrawingMode = ReadDrawingByte(unchecked((ushort)(drawingData + 1)));
-        return new SamusArmCannonUpdateResult();
+        DrawOrder = Placement(samus.Pose).DrawOrder;
     }
 
     /// <summary>
-    /// Draws the direction-specific small OBJ bound to its selected cover character. The caller chooses
-    /// before/after-body order from <see cref="DrawOrder"/>.
+    /// Draws the direction-specific small sprite showing its selected cover frame. Samus's drawing places it
+    /// before or after her body by <see cref="DrawOrder"/>.
     /// </summary>
-    public SamusArmCannonDrawResult Draw(
+    public void Draw(
         SpriteFrameBuffer sprites,
         SamusState samus,
-        Position16<RoomPixels> layer1,
-        int nmiFrameCounter)
+        Position16<RoomPixels> cameraPosition,
+        int frameCounter)
     {
         Ensure.NotNull(sprites);
         Ensure.NotNull(samus);
 
-        // The cannon shares Samus's invincibility flicker, and a closed frame performs
-        // neither OAM nor DMA work. Native returns before even consulting pose data.
-        if (Frame == 0 || (!samus.InvincibilityTimer.IsZero && (nmiFrameCounter & 1) != 0))
-            return new SamusArmCannonDrawResult();
+        // The cannon shares Samus's invincibility flicker; a closed or flickered-out cover draws nothing.
+        if (Cover.Shown is not { } cover || (!samus.InvincibilityTimer.IsZero && SamusCadenceDefinitions.InvincibilityFlickerHidden.IsInSecondHalfAt(frameCounter)))
+            return;
 
-        ushort drawingData = PoseDrawingData((int)samus.Pose);
-        byte firstSelector = ReadDrawingByte(drawingData);
-        bool frameDependentSelector = unchecked((sbyte)firstSelector) < 0;
-        byte selector = frameDependentSelector && samus.AnimationFrame != 0
-            ? unchecked((byte)(ReadDrawingByte(unchecked((ushort)(drawingData + 2))) & sbyte.MaxValue))
-            : unchecked((byte)(firstSelector & sbyte.MaxValue));
-        if (selector >= SamusRenderingRomData.ArmCannon.DirectionCount)
-            throw new InvalidDataException($"Arm-cannon direction selector {selector} is outside 0..9.");
+        SamusArmCannonPlacement placement = Placement(samus.Pose);
+        SamusAnimationFrame frame = samus.AnimationFrameOf(samus.Pose);
+        SamusProjectileDirection direction = placement.Direction(samus.Pose, frame);
 
-        ushort offsetsBase = unchecked((ushort)(drawingData +
-            (frameDependentSelector ? 4 : 2)));
-        ushort offsetAddress = unchecked((ushort)(offsetsBase + samus.AnimationFrame * 2));
-        sbyte xOffset = unchecked((sbyte)ReadDrawingByte(offsetAddress));
-        sbyte yOffset = unchecked((sbyte)ReadDrawingByte(unchecked((ushort)(offsetAddress + 1))));
-        sbyte graphicsYOffset = SamusPoseMetadata.ReadGraphicsYOffset(samus);
+        Offset16<RoomPixels> offset = placement.Offset(frame);
+        int artOrigin = SamusPoseMetadata.ReadArtOrigin(samus);
 
-        short screenX = unchecked((short)(samus.Position.X.Whole + xOffset - layer1.X));
-        short screenY = unchecked((short)(
-            samus.Position.Y.Whole + yOffset - graphicsYOffset - layer1.Y));
-        bool spriteWritten = screenX >= 0 && screenX < 256 && screenY >= 0 && screenY < 256;
-        SamusArmCannonArtworkCatalog artwork = Artwork ?? throw new InvalidOperationException(
-            "Arm cannon requires installed artwork.");
-        ushort attributes = artwork.SpriteAttributes(selector);
-        if (spriteWritten)
-        {
-            // Selector -> one of four orientation lists -> current cover frame. Natively `$90:C7DF` uploads that
-            // character to tile $1F, which the sprite names; the draw binds the selected cover directly. Frame zero,
-            // the null entry, returned above.
-            var cover = new SnesObjAttributeWord(attributes);
-            sprites.Add(new SpriteDraw(new SpriteSource(SpriteSourceKind.SamusArmCannon),
-                ObjPartFrames.SmallObject(cover, cover.TileNumber), artwork.CoverTile(selector, Frame),
-                new Position16<ScreenPixels>(unchecked((ushort)screenX), unchecked((ushort)screenY)),
-                SnesTileFlipFlags.None, (byte)cover.PaletteIndex, (byte)cover.Priority));
-        }
-
-        return new SamusArmCannonDrawResult();
+        // The cover is published wherever it lies, off the screen included; the display clips it (#1587).
+        Offset16<ScreenPixels> place =
+            (samus.Position.Whole + offset - Offset16<RoomPixels>.Of(0, artOrigin)).RelativeToCamera(cameraPosition);
+        // The cover's direction and picture name its sheet frame; a closed cover returned above.
+        InstalledSpriteSheets sheets = samus.Presentation.Sheets;
+        sprites.Add(new SamusColouredDraw(new SpriteSource(SpriteSourceKind.SamusArmCannon),
+            sheets.Get(SpriteSheetId.SamusOverlays).Frame(SamusOverlaySheetDefinitions.ArmCannonFrame(direction, cover)),
+            place));
     }
 
-    /// <summary>Starts opening or closing only after the HUD item has been stable for two updates.</summary>
-    private bool TryStartTransition(HudItem selectedHudItem)
+    /// <summary>
+    /// Starts opening or closing only after the HUD item has been stable for <see cref="SamusArmCannonDefinitions.StableSelectionUpdates"/>. The starting update already
+    /// shows the transition's first picture: slightly open for an opening, fully open for a closing.
+    /// </summary>
+    private void TryStartTransition(HudItem selectedHudItem)
     {
-        if (ToggleFlag < 2)
-            return false;
+        if (stability.IsRunning)
+            return;
 
-        byte desiredOpenFlag = SamusArmCannonDefinitions.DesiredOpenFlag(selectedHudItem);
-        if (OpenFlag == desiredOpenFlag)
-            return false;
+        bool opens = SamusArmCannonOpening.Opens(selectedHudItem);
+        if (Cover.OpenOrOpening == opens)
+            return;
 
-        // The packed native word write changes the low open byte and sets high close byte
-        // one simultaneously. Closing begins from synthetic frame four; the same call then
-        // advances it to visible frame three.
-        Frame = desiredOpenFlag != 0 ? 0 : 4;
-        OpenFlag = desiredOpenFlag;
-        CloseFlag = 1;
-        return true;
+        Cover = opens
+            ? new SamusArmCannonCover.Opening(SamusArmCannonCoverFrame.SlightlyOpen)
+            : new SamusArmCannonCover.Closing(SamusArmCannonCoverFrame.FullyOpen);
     }
 
-    /// <summary>Resolves the installed pose record that selects cannon direction and offsets.</summary>
-    private ushort PoseDrawingData(int pose) =>
-        (Artwork ?? throw new InvalidOperationException(
-            "Arm cannon requires installed drawing definitions.")).PoseDrawingData(pose);
-
-    /// <summary>Reads a byte from installed arm-cannon drawing definitions.</summary>
-    private byte ReadDrawingByte(ushort address) =>
-        (Artwork ?? throw new InvalidOperationException(
-            "Arm cannon requires installed drawing definitions.")).ReadDrawingByte(address);
-
-    /// <summary>Moves the cover one native frame toward open three or closed zero, then clears the transition flag.</summary>
-    private void AdvanceFrame()
-    {
-        if (OpenFlag != 0)
-        {
-            ushort incremented = unchecked((ushort)(Frame + 1));
-            if (unchecked((short)(incremented - 3)) < 0)
-            {
-                Frame = incremented;
-                return;
-            }
-
-            Frame = 3;
-        }
-        else
-        {
-            ushort decremented = unchecked((ushort)(Frame - 1));
-            if (decremented != 0 && unchecked((short)decremented) >= 0)
-            {
-                Frame = decremented;
-                return;
-            }
-
-            Frame = 0;
-        }
-
-        // `$90:C658` stores the low byte as a 16-bit word, clearing only the transition
-        // byte while retaining the desired open state.
-        CloseFlag = 0;
-    }
+    /// <summary>Where the installed artwork places the cover for <paramref name="pose"/>.</summary>
+    private SamusArmCannonPlacement Placement(SamusPoseId pose) =>
+        _artwork.ArmCannon.Placement(pose);
 
 }

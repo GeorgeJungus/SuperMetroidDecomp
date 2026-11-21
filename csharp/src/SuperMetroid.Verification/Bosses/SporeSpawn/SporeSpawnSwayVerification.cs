@@ -1,7 +1,7 @@
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Bosses.SporeSpawn;
 using SuperMetroid.Core.Enemies;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Bosses.SporeSpawn;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -24,26 +24,27 @@ internal static class SporeSpawnSwayVerification
                      new VerifySporeSpawnSwayPhaseWrapsCase(128, 2, 130),
                  })
         {
-            var enemies = new RoomEnemySystem(new EnemySession());
-            RoomEnemySlot body = enemies.SlotTable.Slots[0];
-            body.Bind(EnemyDefinitionId.SporeSpawn, body.Definition);
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom());
+            RoomEnemyPlace body = enemies.Places.InUpdateOrder[0];
+            body.Bind(EnemyDefinitionId.SporeSpawn, body.KeptDefinition);
             body.Position = body.Position.WithWhole(new(128, 624));
-            var state = new SporeSpawnEnemyState(body)
+            var state = new SporeSpawnEnemyState
             {
-                Function = SporeSpawnFunction.Moving,
+                Movement = SporeSpawnMovement.Moving,
                 MovementCenter = body.Position.Whole,
-                MaximumXRadius = 48,
-                AngleDelta = delta,
-                Angle = SnesAngle.FromTableIndex(start),
+                SwayRadius = new(48),
+                SwayStep = new(RotationAngle.FromSteps(Math.Abs(delta)), delta < 0 ? RotationDirection.Clockwise : RotationDirection.Counterclockwise),
+                Angle = RotationAngle.FromSteps(start),
             };
-            enemies.SporeSpawnBehavior.SporeSpawn = state;
+            state.StalkLinks = [.. SporeSpawnProjectileDefinitions.StalkSegments.Select(segment => enemies.SporeSpawnBehavior.SpawnSporeSpawnStalk(body.HeldOccupant(), body, segment))];
+            body.SetSpeciesState(state);
             var frame = new ClockedEnemyAiFrame(
-                new RoomEnemyFrame { Camera = Position16<RoomPixels>.Zero, TimeIsFrozen = false },
-                new FrameCounters(0));
+                RoomEnemyFrameFixtures.Standalone(RoomEnemyFrameFixtures.OpenRoom(new(64, 64)), 0) with { Camera = Position16<RoomPixels>.Zero, TimeIsFrozen = false },
+                new FrameCounters(SuperMetroid.Core.Compatibility.ShortFrameCount.Zero));
 
-            enemies.SporeSpawnBehavior.RunSporeSpawnMainAi(body, frame);
+            enemies.SporeSpawnBehavior.RunSporeSpawnMainAi(body, state);
 
-            AssertEqual(SnesAngle.FromTableIndex(expected), state.Angle,
+            AssertEqual(RotationAngle.FromSteps(expected), state.Angle,
                 $"Spore Spawn sway phase {start} stepped by {delta} wraps around the turn");
         }
         Console.WriteLine("  Spore Spawn sway: the phase wraps around the turn in both directions.");

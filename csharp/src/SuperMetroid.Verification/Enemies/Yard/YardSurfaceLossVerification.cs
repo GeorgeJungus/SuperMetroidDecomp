@@ -2,6 +2,7 @@ using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Yard;
 using SuperMetroid.Core.Rooms.LevelData;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies.Yard;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -16,32 +17,33 @@ internal static class YardSurfaceLossVerification
     /// </summary>
     internal static void VerifyYardSurfaceLoss()
     {
-        var air = new RoomLevelData(new Extent16<RoomBlocks>(64, 64), new RoomLevelPlanes(new ushort[4096], new byte[4096], new ushort[4096]), new byte[8]);
-        foreach ((int counted, int expected, YardBehavior expectedBehavior, YardMovementFunction expectedMovement) in
+        RoomLevelData air = VerificationHelpersVerification.CreateEmptyRoom(new(64, 64));
+        foreach ((int counted, int expected, YardBehavior expectedBehavior, YardMovement expectedMovement) in
                  new VerifyYardSurfaceLossCase[]
                  {
-                     new VerifyYardSurfaceLossCase(2, 3, YardBehavior.NormalCrawling, YardMovementFunction.CrawlingUpsideUpMovingRight),
-                     new VerifyYardSurfaceLossCase(3, 4, YardBehavior.Dropped, YardMovementFunction.Airborne),
+                     new VerifyYardSurfaceLossCase(2, 3, YardBehavior.NormalCrawling, YardMovement.Crawling),
+                     new VerifyYardSurfaceLossCase(3, 4, YardBehavior.Dropped, YardMovement.Airborne),
                  })
         {
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-            RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-            slot.Position = slot.Position.WithWhole(new(512, 512));
-            slot.Radius = new(8, 8);
-            var state = new YardEnemyState()
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+            RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+            place.Position = place.Position.WithWhole(new(512, 512));
+            place.Radius = new(8, 8);
+            var state = new YardEnemyState
             {
-                MovementFunction = YardMovementFunction.CrawlingUpsideUpMovingRight,
+                Motion = YardMotion.Crawling,
+                Crawl = YardDirection.OnFloorMovingRight,
                 Behavior = YardBehavior.NormalCrawling,
-                CrawlingVelocity = new EightEightVector<RoomPixels>(256, 256),
+                CrawlingVelocity = new PixelVelocity<RoomPixels>(SignedEightEight.FromTwoHundredFiftySixthsOfPixel(256), SignedEightEight.FromTwoHundredFiftySixthsOfPixel(256)),
                 ConsecutiveTurnCounter = counted,
             };
 
-            enemies.YardBehavior.RunYardCrawlingMovement(slot, state, air);
+            enemies.YardBehavior.RunYardCrawlingMovement(place, state, air);
 
             string context = $"Yard missing its surface after {counted} misses";
             AssertEqual(expected, state.ConsecutiveTurnCounter, $"{context}: count");
             AssertEqual(expectedBehavior, state.Behavior, $"{context}: behavior");
-            AssertEqual(expectedMovement, state.MovementFunction, $"{context}: movement");
+            AssertEqual(expectedMovement, state.Movement, $"{context}: movement");
         }
         Console.WriteLine("  Yard surface loss: the fourth consecutive missed surface drops the Yard.");
     }

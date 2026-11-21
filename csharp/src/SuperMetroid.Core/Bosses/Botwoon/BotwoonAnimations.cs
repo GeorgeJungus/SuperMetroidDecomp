@@ -1,111 +1,185 @@
-using SuperMetroid.Core.Programs;
-using HeadStep = SuperMetroid.Core.Programs.AnimationProgramStep<SuperMetroid.Core.Bosses.Botwoon.BotwoonHeadProgram, SuperMetroid.Core.Bosses.Botwoon.BotwoonHeadFrame, SuperMetroid.Core.Bosses.Botwoon.BotwoonHeadCue>;
-using SegmentStep = SuperMetroid.Core.Programs.AnimationProgramStep<SuperMetroid.Core.Bosses.Botwoon.BotwoonSegmentProgram, SuperMetroid.Core.Bosses.Botwoon.BotwoonProjectileFrame, SuperMetroid.Core.Programs.NoAnimationCue>;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.Projectiles;
+using F = SuperMetroid.Core.Enemies.Projectiles.EnemyProjectileFrameId;
+using B = SuperMetroid.Core.Bosses.Botwoon.BotwoonBodyAnimationSegment;
 
 namespace SuperMetroid.Core.Bosses.Botwoon;
 
-/// <summary>The typed animations that replace Botwoon's native instruction lists (#641).</summary>
+/// <summary>Botwoon's typed animations (#641): his head's, his body segments' and his spit's (#2400).</summary>
 internal static class BotwoonAnimations
 {
-    /// <summary>Number of frames in a body link's cycle.</summary>
-    internal const int BodyPhaseCount = 4;
-
-    /// <summary>Number of frames in the spit's cycle.</summary>
-    internal const int SpitPhaseCount = 5;
-
-    /// <summary>Native clockwise octant order used by head and segment selectors.</summary>
-    private static readonly BotwoonFacing[] Octants =
+    /// <summary>Botwoon's facings in the order his segments are listed (#2567).</summary>
+    private static readonly IReadOnlyList<CompassDirection> FacingOrder = Ensure.EveryMemberOnce<CompassDirection>(
     [
-        BotwoonFacing.Up, BotwoonFacing.UpRight, BotwoonFacing.Right, BotwoonFacing.DownRight,
-        BotwoonFacing.Down, BotwoonFacing.DownLeft, BotwoonFacing.Left, BotwoonFacing.UpLeft,
-    ];
+        CompassDirection.Up,
+        CompassDirection.UpRight,
+        CompassDirection.Right,
+        CompassDirection.DownRight,
+        CompassDirection.Down,
+        CompassDirection.DownLeft,
+        CompassDirection.Left,
+        CompassDirection.UpLeft,
+    ]);
 
     /// <summary>The closed-mouth aiming hold before Botwoon publishes the spit cue.</summary>
     private const int MouthClosedBeforeSpit = 32;
     /// <summary>The usual open-mouth hold after a spit volley.</summary>
     private const int MouthOpenAfterSpit = 16;
-    /// <summary>The longer left-facing open-mouth hold at $B3:93B9.</summary>
+    /// <summary>The longer left-facing open-mouth hold.</summary>
     private const int MouthOpenAfterSpitLeft = 25;
     /// <summary>Duration of each of a body link's four cycling frames.</summary>
     private const int BodyFrameDuration = 8;
     /// <summary>Duration of each of the spit's five cycling frames.</summary>
     private const int SpitFrameDuration = 3;
 
-    /// <summary>Every head program: moving and spitting by facing, plus the hidden head.</summary>
-    internal static AnimationProgramSet<BotwoonHeadProgram, BotwoonHeadFrame, BotwoonHeadCue> HeadPrograms { get; } = new(
-        Enum.GetValues<BotwoonFacing>().SelectMany(facing => new[]
+    /// <summary>Every head animation's segment: moving and spitting by facing, plus the hidden head.</summary>
+    private static readonly BotwoonHeadAnimationSegment[] HeadAnimationKeys =
+    [
+        .. FacingOrder.SelectMany(facing => new[]
         {
-            KeyValuePair.Create(new BotwoonHeadProgram(BotwoonHeadProgramKind.Moving, facing), MovingHead(facing)),
-            KeyValuePair.Create(new BotwoonHeadProgram(BotwoonHeadProgramKind.Spitting, facing), SpittingHead(facing)),
-        }).Append(KeyValuePair.Create(BotwoonHeadProgram.Hidden, HiddenHead())).ToDictionary());
+            BotwoonHeadAnimationSegment.Moving(facing),
+            BotwoonHeadAnimationSegment.Spitting(facing),
+        }),
+        BotwoonHeadAnimationSegment.Hidden,
+    ];
 
-    /// <summary>Every projectile program: body cycles and stationary tail caps by facing, the hidden body/tail, and the spit.</summary>
-    internal static AnimationProgramSet<BotwoonSegmentProgram, BotwoonProjectileFrame, NoAnimationCue> SegmentPrograms { get; } = new(
-        Enum.GetValues<BotwoonFacing>().SelectMany(facing => new[]
+    /// <summary>
+    /// What a body link and a tail cap show in each facing (#2557): the link's four ripples in the order it cycles them, and
+    /// the tail cap's one frame. Every facing's body segments are built from this.
+    /// </summary>
+    private static readonly Dictionary<CompassDirection, BotwoonBodyLook> BodyLooks = new()
+    {
+        [CompassDirection.Up] = new([F.BotwoonBodyUpRipple0, F.BotwoonBodyUpRipple90, F.BotwoonBodyUpRipple180, F.BotwoonBodyUpRipple270], F.BotwoonTailUp),
+        [CompassDirection.UpRight] = new([F.BotwoonBodyUpRightRipple0, F.BotwoonBodyUpRightRipple90, F.BotwoonBodyUpRightRipple180, F.BotwoonBodyUpRightRipple270], F.BotwoonTailUpRight),
+        [CompassDirection.Right] = new([F.BotwoonBodyRightRipple0, F.BotwoonBodyRightRipple90, F.BotwoonBodyRightRipple180, F.BotwoonBodyRightRipple270], F.BotwoonTailRight),
+        [CompassDirection.DownRight] = new([F.BotwoonBodyDownRightRipple0, F.BotwoonBodyDownRightRipple90, F.BotwoonBodyDownRightRipple180, F.BotwoonBodyDownRightRipple270], F.BotwoonTailDownRight),
+        [CompassDirection.Down] = new([F.BotwoonBodyDownRipple0, F.BotwoonBodyDownRipple90, F.BotwoonBodyDownRipple180, F.BotwoonBodyDownRipple270], F.BotwoonTailDown),
+        [CompassDirection.DownLeft] = new([F.BotwoonBodyDownLeftRipple0, F.BotwoonBodyDownLeftRipple90, F.BotwoonBodyDownLeftRipple180, F.BotwoonBodyDownLeftRipple270], F.BotwoonTailDownLeft),
+        [CompassDirection.Left] = new([F.BotwoonBodyLeftRipple0, F.BotwoonBodyLeftRipple90, F.BotwoonBodyLeftRipple180, F.BotwoonBodyLeftRipple270], F.BotwoonTailLeft),
+        [CompassDirection.UpLeft] = new([F.BotwoonBodyUpLeftRipple0, F.BotwoonBodyUpLeftRipple90, F.BotwoonBodyUpLeftRipple180, F.BotwoonBodyUpLeftRipple270], F.BotwoonTailUpLeft),
+    };
+
+    /// <summary>Every body segment animation: body cycles and stationary tail caps by facing, and the hidden link or tail.</summary>
+    private static readonly BotwoonBodyAnimationSegment[] BodyAnimationKeys =
+    [
+        .. FacingOrder.SelectMany(facing => new[] { B.Link(facing), B.TailCap(facing) }),
+        B.Hidden,
+    ];
+
+    /// <summary>The head's segments: each head animation's beats.</summary>
+    internal static AnimationSegments<BotwoonHeadAnimationSegment, BotwoonHeadFrame, BotwoonHeadCue> HeadSegments { get; } = new(
+        HeadAnimationKeys.ToDictionary(segment => segment, HeadBeats), HeadAnimationKeys);
+
+    /// <summary>The head animation that starts at each of the head's segments: it plays that segment's beats once and holds its last frame.</summary>
+    internal static IReadOnlyDictionary<BotwoonHeadAnimationSegment, Animation<BotwoonHeadAnimationSegment>> HeadStartingAt { get; } =
+        HeadAnimationKeys.ToDictionary(segment => segment, segment => new Animation<BotwoonHeadAnimationSegment>(
+            [HeadSegments.Whole(segment)], AnimationEnd.Holds));
+
+    /// <summary>
+    /// The segments a body segment plays, each beat the installed <see cref="EnemyProjectileFrameId"/> it shows (#2036): a
+    /// body link cycles its facing's frames at <see cref="BodyFrameDuration"/> apiece, and a tail cap and the hidden segment show their
+    /// one frame.
+    /// </summary>
+    internal static AnimationSegments<BotwoonBodyAnimationSegment, EnemyProjectileFrameId, NoAnimationCue> BodySegments { get; } = new(
+        FacingOrder.SelectMany(facing => new KeyValuePair<BotwoonBodyAnimationSegment, AnimationBeat<EnemyProjectileFrameId, NoAnimationCue>[]>[]
         {
-            KeyValuePair.Create(new BotwoonSegmentProgram(BotwoonSegmentProgramKind.Body, facing), BodyLink(facing)),
-            KeyValuePair.Create(new BotwoonSegmentProgram(BotwoonSegmentProgramKind.Tail, facing),
-                StillSegment(new(BotwoonProjectileFrameKind.Tail, facing, 0))),
-        }).Append(KeyValuePair.Create(BotwoonSegmentProgram.Hidden, StillSegment(new(BotwoonProjectileFrameKind.Hidden, BotwoonFacing.Up, 0))))
-            .Append(KeyValuePair.Create(BotwoonSegmentProgram.Spit, SpitCycle())).ToDictionary());
+            new(B.Link(facing), [.. BodyLooks[facing].Ripples.Select(frame => Show(frame, BodyFrameDuration))]),
+            new(B.TailCap(facing), [Show(BodyLooks[facing].Tail, 1)]),
+        }).Append(new(B.Hidden, [new AnimationBeat<EnemyProjectileFrameId, NoAnimationCue>.Hidden(1)])).ToDictionary(), BodyAnimationKeys);
 
-    /// <summary>The facing of cartridge angle octant <paramref name="octant"/>, zero (up) through seven, clockwise.</summary>
-    internal static BotwoonFacing FacingOfOctant(int octant) =>
-        (uint)octant < (uint)Octants.Length
-            ? Octants[octant]
-            : throw new ArgumentOutOfRangeException(nameof(octant), octant, "A cartridge angle octant is zero through seven.");
+    /// <summary>
+    /// The body segment animation that starts at each of those segments: a body link cycles its frames for good, and a tail
+    /// cap or hidden segment shows its one frame and holds it.
+    /// </summary>
+    internal static IReadOnlyDictionary<BotwoonBodyAnimationSegment, Animation<BotwoonBodyAnimationSegment>> BodyStartingAt { get; } =
+        BodyAnimationKeys.ToDictionary(segment => segment, BodyAnimation);
+
+    /// <summary>The spit's run, each beat the installed <see cref="EnemyProjectileFrameId"/> it shows: its frames at <see cref="SpitFrameDuration"/> apiece.</summary>
+    internal static AnimationSegments<BotwoonSpitSegment, EnemyProjectileFrameId, NoAnimationCue> SpitSegments { get; } = new(
+        new Dictionary<BotwoonSpitSegment, AnimationBeat<EnemyProjectileFrameId, NoAnimationCue>[]>
+        {
+            [BotwoonSpitSegment.Flight] =
+            [
+                Show(F.BotwoonSpitDim, SpitFrameDuration),
+                Show(F.BotwoonSpitBright, SpitFrameDuration),
+                Show(F.BotwoonSpitRinged, SpitFrameDuration),
+                Show(F.BotwoonSpitRingedBright, SpitFrameDuration),
+                Show(F.BotwoonSpitDissolving, SpitFrameDuration),
+            ],
+        });
+
+    /// <summary>The spit's animation: its frames, cycled for good.</summary>
+    internal static Animation<BotwoonSpitSegment> SpitFlight { get; } =
+        Animation<BotwoonSpitSegment>.Looping([SpitSegments.Whole(BotwoonSpitSegment.Flight)]);
+
+    /// <summary>Every projectile frame his body segments and his spit show.</summary>
+    internal static IEnumerable<EnemyProjectileFrameId> ProjectileFrames => BodySegments.Frames.Concat(SpitSegments.Frames);
+
+    /// <summary>The head animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<BotwoonHeadAnimationSegment> HeadStartingWith(BotwoonHeadAnimationSegment segment) => HeadStartingAt[segment];
+
+    /// <summary>The body segment animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<BotwoonBodyAnimationSegment> BodyStartingWith(BotwoonBodyAnimationSegment segment) => BodyStartingAt[segment];
 
     /// <summary>
     /// The head's collision half-extents facing <paramref name="facing"/>: tall vertically, wide
     /// horizontally and square on the diagonals.
     /// </summary>
-    internal static Extent16<RoomPixels> HeadRadius(BotwoonFacing facing) => facing switch
+    internal static Extent16<RoomPixels> HeadRadius(CompassDirection facing) => facing switch
     {
-        BotwoonFacing.Up or BotwoonFacing.Down => new(8, 16),
-        BotwoonFacing.Left or BotwoonFacing.Right => new(16, 8),
-        BotwoonFacing.UpRight or BotwoonFacing.DownRight or BotwoonFacing.DownLeft or BotwoonFacing.UpLeft => new(12, 12),
+        CompassDirection.Up or CompassDirection.Down => BotwoonFightDefinitions.VerticalHeadRadius,
+        CompassDirection.Left or CompassDirection.Right => BotwoonFightDefinitions.HorizontalHeadRadius,
+        CompassDirection.UpRight or CompassDirection.DownRight or CompassDirection.DownLeft or CompassDirection.UpLeft => BotwoonFightDefinitions.DiagonalHeadRadius,
         _ => throw new ArgumentOutOfRangeException(nameof(facing), facing, "Undefined Botwoon facing."),
     };
 
-    /// <summary>The invisible head frame followed by a permanent hold while Botwoon is inside a wall.</summary>
-    private static HeadStep[] HiddenHead() => [HeadStep.Show(BotwoonHeadFrame.Hidden, 1), HeadStep.Hold];
+    /// <summary>The animation that starts at body segment <paramref name="segment"/>: a body link cycles, a tail cap or hidden segment holds.</summary>
+    private static Animation<B> BodyAnimation(B segment) => segment.Kind switch
+    {
+        BotwoonBodyAnimationSegmentKind.Body => Animation<B>.Looping([BodySegments.Whole(segment)]),
+        BotwoonBodyAnimationSegmentKind.Tail or BotwoonBodyAnimationSegmentKind.Hidden => new([BodySegments.Whole(segment)], AnimationEnd.Holds),
+        _ => throw new ArgumentOutOfRangeException(nameof(segment), segment.Kind, "Undefined Botwoon segment animation kind."),
+    };
 
-    /// <summary>Publishes a facing-radius update before showing and holding the closed mouth.</summary>
-    private static HeadStep[] MovingHead(BotwoonFacing facing) =>
+    /// <summary>The beats of head animation <paramref name="segment"/>.</summary>
+    private static AnimationBeat<BotwoonHeadFrame, BotwoonHeadCue>[] HeadBeats(BotwoonHeadAnimationSegment segment) => segment switch
+    {
+        { Kind: BotwoonHeadAnimationSegmentKind.Hidden } => HiddenHead(),
+        { Kind: BotwoonHeadAnimationSegmentKind.Moving, Facing: { } facing } => MovingHead(facing),
+        { Kind: BotwoonHeadAnimationSegmentKind.Spitting, Facing: { } facing } => SpittingHead(facing),
+        _ => throw new ArgumentOutOfRangeException(nameof(segment), segment, "Undefined Botwoon head animation."),
+    };
+
+    /// <summary>The invisible head frame, held while Botwoon is inside a wall.</summary>
+    private static AnimationBeat<BotwoonHeadFrame, BotwoonHeadCue>[] HiddenHead() => [HeadFrame(BotwoonHeadFrame.Hidden, 1)];
+
+    /// <summary>Raises a facing-radius update before showing the closed mouth, which is held.</summary>
+    private static AnimationBeat<BotwoonHeadFrame, BotwoonHeadCue>[] MovingHead(CompassDirection facing) =>
     [
-        HeadStep.Publish(BotwoonHeadCue.ApplyFacingRadius),
-        HeadStep.Show(BotwoonHeadFrame.Closed(facing), 1),
-        HeadStep.Hold,
+        HeadEvent(new BotwoonHeadCue.ApplyFacingRadius(facing)),
+        HeadFrame(BotwoonHeadFrame.Closed(facing), 1),
     ];
 
-    /// <summary>Holds aim, publishes radius/sound/volley cues, then opens the mouth with a longer leftward hold.</summary>
-    private static HeadStep[] SpittingHead(BotwoonFacing facing) =>
+    /// <summary>Holds aim, raises radius/sound/volley events, then opens the mouth with a longer leftward hold, which is held.</summary>
+    private static AnimationBeat<BotwoonHeadFrame, BotwoonHeadCue>[] SpittingHead(CompassDirection facing) =>
     [
-        HeadStep.Show(BotwoonHeadFrame.Closed(facing), MouthClosedBeforeSpit),
-        HeadStep.Publish(BotwoonHeadCue.ApplyFacingRadius),
-        HeadStep.Publish(BotwoonHeadCue.QueueSpitSound),
-        HeadStep.Publish(BotwoonHeadCue.ReachSpitFrame),
-        // The cartridge holds the open mouth longer only when spitting left ($B3:93B9 is $19, the rest $10).
-        HeadStep.Show(BotwoonHeadFrame.Open(facing), facing == BotwoonFacing.Left ? MouthOpenAfterSpitLeft : MouthOpenAfterSpit),
-        HeadStep.Hold,
+        HeadFrame(BotwoonHeadFrame.Closed(facing), MouthClosedBeforeSpit),
+        HeadEvent(new BotwoonHeadCue.ApplyFacingRadius(facing)),
+        HeadEvent(new BotwoonHeadCue.Signal(BotwoonHeadCueKind.QueueSpitSound)),
+        HeadEvent(new BotwoonHeadCue.Signal(BotwoonHeadCueKind.ReachSpitFrame)),
+        // Botwoon holds its open mouth longer only when spitting left.
+        HeadFrame(BotwoonHeadFrame.Open(facing), facing == CompassDirection.Left ? MouthOpenAfterSpitLeft : MouthOpenAfterSpit),
     ];
 
-    /// <summary>Cycles four facing-specific body-link pictures at eight updates apiece.</summary>
-    private static SegmentStep[] BodyLink(BotwoonFacing facing) =>
-    [
-        .. Enumerable.Range(0, BodyPhaseCount).Select(phase =>
-            SegmentStep.Show(new(BotwoonProjectileFrameKind.Body, facing, phase), BodyFrameDuration)),
-        SegmentStep.GoTo(new(BotwoonSegmentProgramKind.Body, facing)),
-    ];
+    /// <summary>Shows head frame <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<BotwoonHeadFrame, BotwoonHeadCue> HeadFrame(BotwoonHeadFrame frame, int duration) =>
+        new AnimationBeat<BotwoonHeadFrame, BotwoonHeadCue>.Frame(frame, duration);
 
-    /// <summary>Shows one tail or hidden frame and holds it without advancing.</summary>
-    private static SegmentStep[] StillSegment(BotwoonProjectileFrame frame) => [SegmentStep.Show(frame, 1), SegmentStep.Hold];
+    /// <summary>Raises head event <paramref name="cue"/>.</summary>
+    private static AnimationBeat<BotwoonHeadFrame, BotwoonHeadCue> HeadEvent(BotwoonHeadCue cue) =>
+        new AnimationBeat<BotwoonHeadFrame, BotwoonHeadCue>.Event(cue);
 
-    /// <summary>The spit's five cycling frames.</summary>
-    private static SegmentStep[] SpitCycle() =>
-    [
-        .. Enumerable.Range(0, SpitPhaseCount).Select(phase =>
-            SegmentStep.Show(new(BotwoonProjectileFrameKind.Spit, BotwoonFacing.Up, phase), SpitFrameDuration)),
-        SegmentStep.GoTo(BotwoonSegmentProgram.Spit),
-    ];
+    /// <summary>Shows projectile frame <paramref name="frame"/> for <paramref name="duration"/> passes.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, NoAnimationCue> Show(EnemyProjectileFrameId frame, int duration) =>
+        new AnimationBeat<EnemyProjectileFrameId, NoAnimationCue>.Frame(frame, duration);
 }

@@ -1,14 +1,14 @@
 namespace SuperMetroid.Core.Enemies.Elevator;
 
-/// <summary>The elevator journey words shared by the departure and destination rooms' elevator actors.</summary>
+/// <summary>The elevator journey state shared by the departure and destination rooms' elevator actors.</summary>
 internal sealed class ElevatorJourneyState
 {
     /// <summary>What has armed the elevator's pseudo-door: nothing, a collision with it, or an elevator door load.</summary>
-    internal ElevatorJourneyFlag Flags { get; set; }
+    internal ElevatorArming DoorArming { get; set; }
 
-    /// <summary>WRAM $0E18, shared across the departure and destination room actors.</summary>
+    /// <summary>The elevator status, shared across the departure and destination room actors.</summary>
     internal ElevatorActorStatus Status { get; set; }
 
-    /// <summary>Whether the active elevator is travelling upward; otherwise it travels downward.</summary>
-    internal bool TravelsUpward { get; set; }
+    /// <summary>The way the active elevator travels (#2277).</summary>
+    internal VerticalDirection Travel { get; set; }
 }

@@ -1,4 +1,5 @@
-﻿using SuperMetroid.Core.Enemies.Drawing;
+using SuperMetroid.Core.Samus;
+using SuperMetroid.Core.Enemies.Drawing;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Fx;
@@ -13,670 +14,570 @@ namespace SuperMetroid.Core.Bosses.Phantoon;
 [RoomLifetime]
 internal sealed class PhantoonCombat
 {
-    /// <summary>Room services and tilemap state used by the Wrecked Ship encounter.</summary>
+    /// <summary>Room services and background state used by the Wrecked Ship encounter.</summary>
     private readonly EnemyRoomBinding _room;
-    /// <summary>Owns the starting, casual, rain, rage, and spiral flame actors.</summary>
-    private readonly EnemyProjectileEngine _projectiles;
     /// <summary>Publishes screen shake during Phantoon's death sequence.</summary>
     private readonly RoomEarthquake _earthquake;
     /// <summary>Queues encounter sounds in enemy update order.</summary>
     private readonly EnemyAudioQueue _audio;
-    /// <summary>Provides the body, eye, mouth, and tentacle slots.</summary>
-    private readonly EnemySlotTable _slotTable;
     /// <summary>Resolves Phantoon and flame contact bounds.</summary>
     private readonly EnemyCollision _collision;
     /// <summary>Handles Phantoon's damage, death, and flame drops.</summary>
     private readonly EnemyDeathsAndDrops _deathsAndDrops;
-    /// <summary>Flame-destruction drop requests published during the current room encounter.</summary>
-    internal readonly List<PhantoonFlameDropRequest> PhantoonFlameDropRequests = new();
 
     /// <summary>Builds the component from the collaborators it uses.</summary>
-    internal PhantoonCombat(EnemyRoomBinding room, EnemyProjectileEngine projectiles, RoomEarthquake earthquake, EnemyAudioQueue audio, EnemySlotTable slotTable, EnemyCollision collision, EnemyDeathsAndDrops deathsAndDrops)
+    internal PhantoonCombat(EnemyRoomBinding room, RoomEarthquake earthquake, EnemyAudioQueue audio, EnemyCollision collision, EnemyDeathsAndDrops deathsAndDrops)
     {
         _room = room;
-        _projectiles = projectiles;
         _earthquake = earthquake;
         _audio = audio;
-        _slotTable = slotTable;
         _collision = collision;
         _deathsAndDrops = deathsAndDrops;
     }
 
-    /// <summary>Binds bomb hit responses for vulnerable Phantoon phases.</summary>
-    internal void RegisterPhantoonBombReactions(EnemySharedReactions table)
+    /// <summary>The bomb hit response for vulnerable Phantoon phases.</summary>
+    internal EnemyBombReaction PhantoonBombReaction => field ??= new()
     {
-        // Common bomb damage. Rinka, Skree, and Powamp deliberately call the no-death-animation form of common shot
-        // AI; their private callbacks own slot cleanup or a staged death. Bank-$A8 callbacks reuse the same
-        // translated post-common routines as beams. Normal bombs cannot freeze, but their damage, staged-death,
-        // child synchronization, recoil, release, and attack side effects are otherwise the same callback tails.
-        table.AddBombCommon(new EnemyBombReaction(c => c.Enemy.EnemyDefinitionPointer == EnemyDefinitionId.PhantoonBody &&
-                                                       c.SelectedShotAi == EnemyInteractionCallback.PhantoonShot)
+        // Phantoon's death is his own staged sequence, never the common one.
+        RunsGenericDeath = false,
+        // Phantoon's shot reaction runs the common damage without the hit burst.
+        ShowsHitBurst = EnemyBombReaction.NeverShowsHitBurst,
+        // A bomb meets the same common damage as a beam or a missile, and the damage it does feeds the round's
+        // damage; a lethal hit begins his death.
+        AfterCommon = c =>
         {
-            RunsGenericDeath = false,
-            // Phantoon's `$A7:DD9B` hitbox callback enters the same no-death common-damage routine for bombs as it
-            // does for beams and missiles, then consumes the exact damage delta in its encounter reaction state
-            // machine. A lethal hit begins the authored death sequence, while sub-threshold damage feeds the
-            // eye-close/rage accumulator instead of deleting a slot.
-            AfterCommon = c =>
-            {
-                PhantoonEnemyState phantoon = Phantoon ??
-                    throw new InvalidOperationException("Phantoon shot callback has no encounter state.");
-                int appliedDamage = c.HealthBefore - c.Enemy.Health;
-                phantoon.AcceptedProjectileHits++;
-                ResolvePhantoonShotReaction(c.Enemy, phantoon, c.Bomb.PackedType.Raw, appliedDamage);
-            },
-        });
-    }
+            int appliedDamage = c.HealthBefore - c.Enemy.Health;
+            ResolvePhantoonShotReaction(c.Enemy, PhantoonEntity.EncounterOf(c.Enemy), c.PlacedBomb.Type, appliedDamage);
+        },
+    };
 
-    /// <summary>Registers Phantoon flame initializers, pre-instructions, and instructions.</summary>
-    internal void RegisterPhantoonProjectiles(EnemyProjectileHandlerTable table)
+    /// <summary>
+    /// Phantoon's destroyable flame (#1760): its spawner starts its animation, and a shot one dies, leaves its drop and is
+    /// deleted, the animation its definition names.
+    /// </summary>
+    internal PhantoonFlameBehavior DestroyableFlame => field ??= new PhantoonFlameBehavior(_audio, _deathsAndDrops,
+        flames => flames.CasualFalling, PhantoonFlameSegment.Dying);
+
+    /// <summary>
+    /// One of Phantoon's intro flames (#1760): its spawner starts its animation, and a shot one burns as the destroyable
+    /// flame idles, the animation its definition names.
+    /// </summary>
+    internal PhantoonFlameBehavior StartingFlame => field ??= new PhantoonFlameBehavior(_audio, _deathsAndDrops,
+        flames => flames.IntroWaiting, PhantoonFlameSegment.Burning);
+
+    /// <summary>
+    /// A Phantoon flame: every flame's motion, from the intro's wait and orbit to the rage and spiral, and the flame
+    /// animations' cues. A circling flame holds the encounter that spawned it (#2252), whose body it circles.
+    /// </summary>
+    /// <param name="audio">The enemy sound queue the rain flames' sounds join.</param>
+    /// <param name="deathsAndDrops">The drops a shot destroyable flame leaves.</param>
+    /// <param name="initial">Picks the behaviour's motion the flame starts with.</param>
+    /// <param name="shot">Where the animation a destroying shot starts begins.</param>
+    internal sealed class PhantoonFlameBehavior(
+        EnemyAudioQueue audio,
+        EnemyDeathsAndDrops deathsAndDrops,
+        Func<PhantoonFlameBehavior, EnemyProjectileOwnedMotion> initial,
+        PhantoonFlameSegment shot)
+        : EnemyProjectileBehavior, IEnemyProjectileCues<PhantoonFlameCue>
     {
-        table.RegisterPreInstruction(context =>
-        {
-            RunPhantoonStartingFlameWaiting(context.Projectile);
-        }, EnemyProjectilePreInstruction.PhantoonStartingFlames);
+        /// <summary>Each orbiting flame's Phantoon, angle, radius and turn, given as he sets it orbiting.</summary>
+        internal EnemyProjectileStates<PhantoonOrbitingFlameState> Orbits { get; } = new();
 
-        table.RegisterPreInstruction(context =>
-        {
-            RunPhantoonStartingFlameOrbit(context.Projectile);
-        }, EnemyProjectilePreInstruction.PhantoonStartingFlames_Activated);
+        /// <summary>How long each rain flame hangs before it falls, given as he drops it.</summary>
+        internal EnemyProjectileStates<PhantoonRainFlameState> Rains { get; } = new();
 
-        table.RegisterPreInstruction(context =>
-        {
-            RunPhantoonCasualFlameFalling(context.Projectile, context.Level);
-        }, EnemyProjectilePreInstruction.PhantoonDestroyableFlame_Casual_Falling);
+        /// <summary>Each casual flame's landing pause and bounces, given as it lands.</summary>
+        internal EnemyProjectileStates<PhantoonCasualFlameState> Casuals { get; } = new();
 
-        table.RegisterPreInstruction(context =>
-        {
-            RunPhantoonCasualFlameImpactPause(context.Projectile, _projectiles.CurrentFrame16);
-        }, EnemyProjectilePreInstruction.PhantoonDestroyableFlame_Casual_HitGround);
+        /// <inheritdoc/>
+        internal override EnemyProjectileAnimation ShotAnimation() => new PhantoonFlameAnimation(this, shot);
 
-        table.RegisterPreInstruction(context =>
-        {
-            RunPhantoonCasualFlameBouncing(context.Projectile, context.Level);
-        }, EnemyProjectilePreInstruction.PhantoonDestroyableFlame_Casual_Bouncing);
+        /// <inheritdoc/>
+        internal override EnemyProjectileMotion? InitialMotion(RoomEnemyProjectileKind kind) => initial(this);
 
-        table.RegisterPreInstruction(context =>
-        {
-            RunPhantoonEnragedFlame(context.Projectile);
-        }, EnemyProjectilePreInstruction.PhantoonDestroyableFlame_Enraged);
+        /// <summary>An intro flame waiting at its place around Phantoon until the intro flames begin to orbit.</summary>
+        internal EnemyProjectileOwnedMotion IntroWaiting => field ??= new(nameof(IntroWaiting),
+            context => RunPhantoonStartingFlameWaiting(context.Projectile));
 
-        table.RegisterPreInstruction(context =>
-        {
-            RunPhantoonRainFlame(context.Projectile, context.Level);
-        }, EnemyProjectilePreInstruction.PhantoonDestroyableFlame_Rain);
+        /// <summary>An intro flame orbiting Phantoon's body as its orbit closes.</summary>
+        private EnemyProjectileOwnedMotion IntroOrbiting => field ??= new(nameof(IntroOrbiting),
+            context => RunPhantoonStartingFlameOrbit(context.Projectile, context.FrameCounter));
 
-        table.RegisterPreInstruction(context =>
-        {
-            RunPhantoonSpiralFlame(context.Projectile);
-        }, EnemyProjectilePreInstruction.PhantoonDestroyableFlame_Spiral);
+        /// <summary>A casual flame falling to the floor.</summary>
+        internal EnemyProjectileOwnedMotion CasualFalling => field ??= new(nameof(CasualFalling),
+            context => RunPhantoonCasualFlameFalling(this, context.Projectile, context.Level));
 
-        table.RegisterShotAnimation(RoomEnemyProjectileKind.PhantoonDestroyableFlame,
-            () => new PhantoonFlameAnimation(PhantoonFlameProgram.DestroyableShot));
-        table.RegisterShotAnimation(RoomEnemyProjectileKind.PhantoonStartingFlame,
-            () => new PhantoonFlameAnimation(PhantoonFlameProgram.DestroyableIdle));
-        table.RegisterCue<PhantoonFlameCue>((context, cue) =>
+        /// <summary>A casual flame pausing on the floor where it landed.</summary>
+        internal EnemyProjectileOwnedMotion CasualLanding => field ??= new(nameof(CasualLanding),
+            context => RunPhantoonCasualFlameLandingPause(this, context.Projectile, context.FrameCounter));
+
+        /// <summary>A casual flame bouncing across the floor after its pause.</summary>
+        internal EnemyProjectileOwnedMotion CasualBouncing => field ??= new(nameof(CasualBouncing),
+            context => RunPhantoonCasualFlameBouncing(this, context.Projectile, context.Level));
+
+        /// <summary>A rage flame spiralling out from Phantoon's body.</summary>
+        internal EnemyProjectileOwnedMotion RageOrbiting => field ??= new(nameof(RageOrbiting),
+            context => RunPhantoonEnragedFlame(context.Projectile));
+
+        /// <summary>A rain flame hanging, then falling to the floor.</summary>
+        internal EnemyProjectileOwnedMotion RainFalling => field ??= new(nameof(RainFalling),
+            context => RunPhantoonRainFlame(context.Projectile, context.Level));
+
+        /// <summary>A spiral flame turning out from Phantoon's body.</summary>
+        internal EnemyProjectileOwnedMotion SpiralOrbiting => field ??= new(nameof(SpiralOrbiting),
+            context => RunPhantoonSpiralFlame(context.Projectile));
+
+        /// <summary>Carries out a flame animation's cue: the flame's drop, or its deletion.</summary>
+        public void RunCue(EnemyProjectileCueContext context, PhantoonFlameCue cue)
         {
-            RoomEnemyProjectileSlot projectile = context.Projectile;
+            EnemyProjectile projectile = context.Projectile;
             switch (cue)
             {
                 case PhantoonFlameCue.SpawnDrop:
-                    RequestPhantoonFlameDrop(projectile);
+                    RequestPhantoonFlameDrop(projectile, context.Samus);
                     return;
                 case PhantoonFlameCue.Delete:
-                    projectile.Clear();
+                    projectile.Delete();
                     return;
                 default:
                     throw new InvalidOperationException($"Undefined {nameof(PhantoonFlameCue)} {cue}.");
             }
-        });
-    }
-
-    /// <summary>
-    /// Runs bank-$A0's five-slot beam/missile walk for Phantoon, then dispatches the
-    /// selected bank-$A7 hitbox callback. One projectile resolves per pass, matching the
-    /// native early exit after the first overlapping enemy/component pair.
-    /// </summary>
-    public int ResolvePhantoonProjectileHits(
-        SamusProjectileSystem projectiles,
-        SamusBombProjectileSystem sharedProjectiles)
-    {
-        Ensure.NotNull(projectiles);
-        Ensure.NotNull(sharedProjectiles);
-        _room.EnsureLoaded();
-
-        if (Phantoon is not { } state)
-            return 0;
-
-        RoomEnemySlot body = state.Body;
-        if (body.EnemyDefinitionPointer != EnemyDefinitionId.PhantoonBody ||
-            CommonEnemyEmptyExtendedFrameDefinitions.DrawsNothing(_room.Frames.Spritemap(body.Frame)) ||
-            !body.InvincibilityTimer.IsZero ||
-            body.Properties.HasAny(
-                EnemyProperties.Deleted |
-                EnemyProperties.IgnoreSamusCollision))
-        {
-            return 0;
         }
 
-        foreach (SamusProjectileSlot projectile in projectiles.Slots)
+        /// <summary>Holds an intro flame until its delayed orbit begins.</summary>
+        private void RunPhantoonStartingFlameWaiting(EnemyProjectile flame)
         {
-            if (!projectile.HasEnemyCollisionPayload)
-                continue;
+            PhantoonOrbitingFlameState orbit = Orbits.Of(flame);
+            if (orbit.Phantoon.Phase != PhantoonPhase.WaitForStartingFlamesToDisappear)
+                return;
+            flame.StartMotion(IntroOrbiting);
+            orbit.FullRadiusHold.LastFor(PhantoonFlameMotionDefinitions.IntroCircleHoldUpdates);
+            orbit.Radius = PhantoonFlameMotionDefinitions.IntroCircleRadius;
+        }
 
-            ushort projectileType = projectile.PackedType.Raw;
-            ushort projectileDamage = checked((ushort)projectile.Damage);
-            SamusProjectileFamily family = projectile.PackedType.Family;
-            // A0:9BE6..9BF6 excludes bombs and every family at/above beam
-            // explosions. Lingering missile explosions must not reach shot AI.
-            if (family is SamusProjectileFamily.PowerBomb or SamusProjectileFamily.Bomb or
-                >= SamusProjectileFamily.BeamExplosion)
-                continue;
-
-            if (!body.ExtraProperties.HasAny(EnemyExtraProperties.UsesExtendedSpritemap))
+        /// <summary>Advances an intro flame around Phantoon's body; <paramref name="frameCounter"/> times its orbit's closing.</summary>
+        private void RunPhantoonStartingFlameOrbit(EnemyProjectile flame, int frameCounter)
+        {
+            PhantoonOrbitingFlameState orbit = Orbits.Of(flame);
+            PhantoonEnemyState state = orbit.Phantoon;
+            // Once its hold at its full radius has run out, the orbit closes at its cadence's place in the game's frame
+            // counter.
+            if (orbit.FullRadiusHold.StepRunsOut() && PhantoonCadenceDefinitions.OrbitCloses.IsDue(frameCounter))
             {
-                throw new InvalidDataException(
-                    "Phantoon lost the extended-spritemap property required by his hitboxes.");
-            }
-
-            if (!_collision.TryFindExtendedHitboxCallback(
-                    body,
-                    projectile.Position.Whole,
-                    projectile.Radius,
-                    callbackKind: HitboxCallbackKind.Shot,
-                    out EnemyInteractionCallback? hitboxShotAi))
-            {
-                continue;
-            }
-
-            // `$A0:9B7F` applies this before calling the selected component function. A
-            // no-op shell hit therefore still marks the beam and shakes for a Super Missile.
-            if (family == SamusProjectileFamily.SuperMissile)
-            {
-                _earthquake.EarthquakeTimer = NativeCountdown.Start(SamusProjectileRomData.NonBeam.SuperMissileEarthquakeDuration);
-                _earthquake.EarthquakeType = SamusProjectileRomData.NonBeam.SuperMissileEnemyHitEarthquakeType;
-            }
-
-            if (hitboxShotAi == EnemyInteractionCallback.NoOp ||
-                Part(body).Function >= PhantoonAiFunction.DyingFadeInOut)
-            {
-                projectiles.EnemyImpacts.ApplyExtendedEnemyCollisionPrelude(
-                    projectile.SlotIndex,
-                    body.Properties.HasAny(EnemyProperties.BlocksPlasmaBeam) ||
-                        !projectile.PackedType.HasAnyBeam(SamusBeamFlags.Plasma));
-                return 1;
-            }
-
-            if (hitboxShotAi != EnemyInteractionCallback.PhantoonShot)
-            {
-                throw new InvalidDataException(
-                    $"Phantoon hitbox shot AI {hitboxShotAi?.ToString() ?? "(unnamed)"} is not translated.");
-            }
-
-            // The native extended-hitbox walker marks the projectile before $A7:DD9B.
-            // That callback's damage helper does not convert it into an explosion:
-            // the projectile pre-instruction owns the following-frame deletion, while
-            // penetrating Plasma retains its type, direction, and instruction stream.
-            projectiles.EnemyImpacts.ApplyExtendedEnemyCollisionPrelude(projectile.SlotIndex,
-                body.Properties.HasAny(EnemyProperties.BlocksPlasmaBeam) ||
-                !new SamusProjectileTypeWord(projectileType).HasAnyBeam(SamusBeamFlags.Plasma));
-
-            int healthBefore = body.Health;
-            // Phantoon calls common normal-shot damage, including its charged-beam
-            // override. SBA particles retain that bit; reading only the uncharged
-            // combination row made Wave Shield disappear without damaging the boss.
-            EnemyCollision.NormalShotVulnerability vulnerability =
-                EnemyCollision.ReadNormalShotVulnerability(body, new SamusProjectileTypeWord(projectileType));
-            if (vulnerability.FreezeImmediately)
-            {
-                body.FrozenTimer = NativeCountdown.Start(400);
-                body.AiStates |= EnemyAiStates.Frozen;
-                body.InvincibilityTimer = NativeCountdown.Start(10);
-            }
-            else
-            {
-                int damage = (projectileDamage >> 1) * vulnerability.Multiplier;
-                if (damage != 0)
+                orbit.Radius--;
+                if (orbit.Radius == 0)
                 {
-                    body.FlashTimer = NativeCountdown.Start(body.HurtFlashFrames + 8);
-                    body.AiStates |= EnemyAiStates.Hurt;
-                    // Plasma alone installs this clock; ordinary missiles retain
-                    // the timer behavior of the shared native damage helper.
-                    if (new SamusProjectileTypeWord(projectileType).HasAnyBeam(SamusBeamFlags.Plasma))
-                        body.InvincibilityTimer = NativeCountdown.Start(EnemyShotTiming.PlasmaInvincibilityFrames);
-                    body.Health = damage >= body.Health
-                        ? 0
-                        : body.Health - damage;
+                    flame.Position = flame.Position.WithWhole(state.Body.Position.Whole + PhantoonArenaDefinitions.FlameCircleCentre);
+                    flame.StartAnimation(new PhantoonFlameAnimation(this, PhantoonFlameSegment.Delete));
+                    return;
                 }
             }
 
-            int appliedDamage = healthBefore - body.Health;
-            state.AcceptedProjectileHits++;
+            orbit.Angle += PhantoonFlameMotionDefinitions.StartingTurnPerUpdate;
+            PositionPhantoonFlameAroundBody(
+                flame,
+                state.Body,
+                orbit.Angle,
+                orbit.Radius);
+        }
+
+        /// <summary>Advances a rage-phase flame through its authored movement.</summary>
+        private void RunPhantoonEnragedFlame(EnemyProjectile flame)
+        {
+            PhantoonOrbitingFlameState orbit = Orbits.Of(flame);
+            orbit.Radius += PhantoonFlameMotionDefinitions.RageRadiusStep;
+            orbit.Angle += orbit.TurnPerUpdate;
+            PositionPhantoonFlameAroundBody(
+                flame,
+                orbit.Phantoon.Body,
+                orbit.Angle,
+                orbit.Radius);
+            DeletePhantoonFlameOutsideRoom(this, flame);
+        }
+
+        /// <summary>Updates a delayed rain flame as it enters and falls through the room.</summary>
+        private void RunPhantoonRainFlame(
+            EnemyProjectile flame,
+            RoomLevelData level)
+        {
+            PhantoonRainFlameState rain = Rains.Of(flame);
+            if (!rain.Falls)
+            {
+                if (rain.HangWait.StepKeepsRunning())
+                    return;
+                // The flame queues its own falling sound as its hang runs out, and falls in that same update.
+                rain.Falls = true;
+                audio.QueueEnemySound(PhantoonFlameMotionDefinitions.RainFallSound, PhantoonFlameMotionDefinitions.RainSoundPriority);
+            }
+
+            flame.Velocity = flame.Velocity.WithY(flame.Velocity.Y + PhantoonFlameMotionDefinitions.FlameGravity);
+            if (!EnemyProjectileEngine.MoveProjectileAxis(flame, level, axis: Axis.Vertical))
+                return;
+            flame.StartAnimation(new PhantoonFlameAnimation(this, PhantoonFlameSegment.RainImpact));
+            flame.Position = flame.Position.WithWholeY(flame.Position.Y.Whole + PhantoonArenaDefinitions.FlameLandingDrop);
+            flame.HoldStill();
+            audio.QueueEnemySound(PhantoonFlameMotionDefinitions.RainFallSound, PhantoonFlameMotionDefinitions.RainSoundPriority);
+        }
+
+        /// <summary>Moves a spiral flame around Phantoon's body.</summary>
+        private void RunPhantoonSpiralFlame(EnemyProjectile flame)
+        {
+            PhantoonOrbitingFlameState orbit = Orbits.Of(flame);
+            orbit.Radius += PhantoonFlameMotionDefinitions.SpiralRadiusStep;
+            orbit.Angle += PhantoonFlameMotionDefinitions.SpiralTurnPerUpdate;
+            PositionPhantoonFlameAroundBody(
+                flame,
+                orbit.Phantoon.Body,
+                orbit.Angle,
+                orbit.Radius);
+            DeletePhantoonFlameOutsideRoom(this, flame);
+        }
+
+        /// <summary>
+        /// Runs the flame's drop step: the enemy drop spawner places a pickup at the flame's exact position from the shot
+        /// flame's own drop chances (<see cref="PhantoonFlameSpawnDefinitions.ShotFlameDropChances"/>).
+        /// </summary>
+        private void RequestPhantoonFlameDrop(EnemyProjectile flame, SamusState samus)
+        {
+            deathsAndDrops.SpawnEnemyDropFromChanceTable(flame.Position.Whole, PhantoonFlameSpawnDefinitions.ShotFlameDropChances, samus);
+        }
+    }
+
+    /// <summary>
+    /// Tests Samus's beams and missiles against the body of <paramref name="state"/>'s Phantoon, which his body's entity
+    /// resolves, and runs the reaction of the hitbox the first one meets. One projectile resolves per pass.
+    /// </summary>
+    public void ResolvePhantoonProjectileHits(
+        PhantoonEnemyState state,
+        SamusProjectileSystem projectiles,
+        SamusBombProjectileSystem samusBombs)
+    {
+        Ensure.NotNull(state);
+        Ensure.NotNull(projectiles);
+        Ensure.NotNull(samusBombs);
+
+        RoomEnemyPlace body = state.Body;
+        if (CommonEnemyEmptyFrames.ShotsPass(body) ||
+            body.Invincibility.IsRunning ||
+            body.Presence.HasAny(EnemyPresence.Deleted) ||
+            body.Contact.HasAny(EnemyContact.IgnoresSamus))
+        {
+            return;
+        }
+
+        foreach (SamusProjectile projectile in projectiles.Shots)
+        {
+            if (projectile.Occupant is not { HasEnemyCollisionPayload: true } held)
+                continue;
+
+            SamusProjectileType projectileType = held.Type;
+            int projectileDamage = held.Damage;
+            SamusProjectileFamily family = held.Type.Family;
+            // Bombs, Power Bombs and the explosions beams and missiles leave behind never hit Phantoon.
+            if (family.IsBombOrExplosion)
+                continue;
+
+            if (EnemyCollision.FindFrameHitboxContact(
+                    body,
+                    projectile.Position.Whole,
+                    projectile.Radius,
+                    contactKind: HitboxContactKind.Shot) is not EnemyHitboxContact.StruckHitbox { Reaction: var hitboxShot })
+            {
+                continue;
+            }
+
+            // A Super Missile that meets one of his hitboxes shakes the room before his reaction, so even a hit that
+            // does nothing else shakes it, and the shot is still marked as having struck.
+            if (family == SamusProjectileFamily.SuperMissile)
+            {
+                _earthquake.Start(SuperMissileDefinitions.EnemyHitEarthquake, SuperMissileDefinitions.EarthquakeDuration);
+            }
+
+            if (hitboxShot == EnemyReaction.Ignore || state.Phase.Hit == PhantoonHitResponse.Passes)
+            {
+                projectiles.EnemyImpacts.TouchEnemyWithoutImpact(
+                    held,
+                    body.Contact.HasAny(EnemyContact.BlocksPlasmaBeam) ||
+                        !held.Type.HasAnyBeam(SamusBeamFlags.Plasma));
+                return;
+            }
+
+            if (hitboxShot != PhantoonReactions.Shot)
+            {
+                throw new InvalidDataException(
+                    $"Phantoon has no response to shot reaction {hitboxShot}.");
+            }
+
+            // The shot is marked as having struck before Phantoon's reaction, whose damage does not turn it into an
+            // explosion: the shot ends on its own next update, while a Plasma shot that passes through enemies keeps
+            // its type, direction and animation.
+            projectiles.EnemyImpacts.TouchEnemyWithoutImpact(held,
+                body.Contact.HasAny(EnemyContact.BlocksPlasmaBeam) ||
+                !projectileType.HasAnyBeam(SamusBeamFlags.Plasma));
+
+            // Phantoon's shot reaction runs common normal-shot damage (#2255), including its charged-beam override, a
+            // zero-damage shot's dud, and no death of its own; his own stage follows it. A special attack's particles
+            // count as a charged beam, so the Wave Beam's shield attack damages him.
+            int appliedDamage = _collision.ApplyNormalShotDamage(state.BodyOccupant, held, projectileType, projectileDamage, _room.Area).HealthLost;
             ResolvePhantoonShotReaction(
                 body,
                 state,
                 projectileType,
                 appliedDamage);
-            return 1;
+            return;
         }
-
-        return 0;
     }
 
-    /// <summary>Ports the boss-owned tail of $A7:DD9B after common vulnerability damage.</summary>
-    internal void ResolvePhantoonShotReaction(
-        RoomEnemySlot body,
+    /// <summary>Phantoon's own reaction to a damaging shot, after the common damage.</summary>
+    private void ResolvePhantoonShotReaction(
+        RoomEnemyPlace body,
         PhantoonEnemyState state,
-        ushort projectileType,
+        SamusProjectileType projectileType,
         int damage)
     {
         if (body.Health == 0)
         {
-            state.LastCombatSoundEffect = PhantoonSoundDefinitions.ShotCry;
-            state.Parts[state.Tentacles.SlotIndex].HitReaction = 1;
-            body.Properties = body.Properties.With(EnemyProperties.IgnoreSamusCollision);
-            BeginPhantoonDeathSequence(body, state);
+            _audio.RequestPhantoonCombatSound(PhantoonSoundDefinitions.ShotCry);
+            state.Round.RearmHurtFlash();
+            body.Contact = body.Contact.With(EnemyContact.IgnoresSamus);
+            BeginPhantoonDeathSequence(state);
             return;
         }
 
-        if ((body.AiStates & EnemyAiStates.Hurt) == 0)
+        if (!body.IsHurt)
             return;
 
-        state.LastCombatSoundEffect = PhantoonSoundDefinitions.ShotCry;
-        SamusProjectileFamily family = new SamusProjectileTypeWord(projectileType).Family;
-        PhantoonAiFunction function = state.Parts[body.SlotIndex].Function;
-        bool vulnerableWindow = function is
-            PhantoonAiFunction.EyeTracksSamus or
-            PhantoonAiFunction.TrackSamusDuringFlameRain;
-        bool swooping = function == PhantoonAiFunction.Swooping;
+        _audio.RequestPhantoonCombatSound(PhantoonSoundDefinitions.ShotCry);
+        SamusProjectileFamily family = projectileType.Family;
+        PhantoonPhase phase = state.Phase;
+        bool vulnerableWindow = phase.Hit == PhantoonHitResponse.OpensVulnerableWindow;
+        bool swooping = phase.Hit == PhantoonHitResponse.Swooping;
 
         if (vulnerableWindow || swooping)
         {
-            // A single Super Missile (600 retail damage) skips ordinary round accumulation
-            // and enters the eight-wave rage sequence immediately.
-            if (damage >= PhantoonBehavior.PhantoonDamageThreshold &&
+            // A single Super Missile skips ordinary round accumulation
+            // and enters the rage sequence immediately.
+            if (damage >= PhantoonPatternDefinitions.RoundDamageThreshold &&
                 family == SamusProjectileFamily.SuperMissile)
             {
-                ClosePhantoonAfterDamage(body, state, PhantoonAiFunction.FadeOutBeforeRage);
+                ClosePhantoonAfterDamage(body, state, PhantoonPhase.FadeOutBeforeRage);
                 return;
             }
 
-            state.Parts[state.Tentacles.SlotIndex].RoundDamage = unchecked((ushort)(
-                state.Parts[state.Tentacles.SlotIndex].RoundDamage + damage));
-            if (state.Parts[state.Tentacles.SlotIndex].RoundDamage >= PhantoonBehavior.PhantoonDamageThreshold)
+            // The round ends within an update or two of its damage reaching the threshold.
+            state.Round.Damage += damage;
+            if (state.Round.Damage >= PhantoonPatternDefinitions.RoundDamageThreshold)
             {
                 if (swooping)
-                    state.Parts[body.SlotIndex].FunctionTimer = 1;
+                    state.PhaseWait.LastFor(PhantoonArenaDefinitions.RoundEndingSwoopUpdates);
                 else
-                    ClosePhantoonAfterDamage(body, state, PhantoonAiFunction.FadeOutWhileSwooping);
-                state.Parts[state.Tentacles.SlotIndex].HitReaction = 2;
+                    ClosePhantoonAfterDamage(body, state, PhantoonPhase.FadeOutWhileSwooping);
+                state.Round.RearmHurtFlash();
                 return;
             }
 
             if (vulnerableWindow)
             {
-                ushort random = unchecked((ushort)(_room.Random.Generate() & 7));
-                state.Parts[state.Eye.SlotIndex].ShotMarker = PhantoonPatternDefinitions.ShotEyeMarkers[random];
-                state.Parts[state.Mouth.SlotIndex].ShotPattern = random;
-                state.Parts[state.Tentacles.SlotIndex].HitReaction = 1;
-                if (!state.Parts[state.Tentacles.SlotIndex].SwoopRequested)
+                // A vulnerable hit draws a random number whose only effect is to advance the shared random
+                // sequence.
+                _room.Random.Advance();
+                state.Round.RearmHurtFlash();
+                if (state.WindowEnd != PhantoonWindowEnd.Swoop)
                 {
-                    state.Parts[state.Tentacles.SlotIndex].SwoopRequested = true;
-                    if (state.Parts[body.SlotIndex].FunctionTimer >= 16)
-                        state.Parts[body.SlotIndex].FunctionTimer = 16;
+                    state.WindowEnd = PhantoonWindowEnd.Swoop;
+                    if (state.PhaseWait.UpdatesLeft >= PhantoonArenaDefinitions.SwoopRequestTimerCap)
+                        state.PhaseWait.LastFor(PhantoonArenaDefinitions.SwoopRequestTimerCap);
                 }
                 return;
             }
         }
 
-        // Native writes this otherwise-unused marker even when a valid damaging shot lands
-        // outside the three reaction states. Retain it because the four records are exposed
-        // to the debugger and later reverse-engineering may identify another consumer.
-        state.Parts[state.Tentacles.SlotIndex].HitReaction = 2;
+        // A valid damaging shot outside the three reaction states still re-arms the flash.
+        state.Round.RearmHurtFlash();
     }
 
     /// <summary>Closes the eye and ends the vulnerable interval after a damaging hit.</summary>
     private static void ClosePhantoonAfterDamage(
-        RoomEnemySlot body,
+        RoomEnemyPlace body,
         PhantoonEnemyState state,
-        PhantoonAiFunction fadeOut)
+        PhantoonPhase fadeOut)
     {
-        state.Parts[body.SlotIndex].Function = fadeOut;
-        state.Parts[body.SlotIndex].FunctionTimer = 0;
-        RoomEnemySlot tentacles = state.Tentacles;
-        RoomEnemySlot eye = state.Eye;
-        state.Parts[tentacles.SlotIndex].SwoopRequested = false;
-        state.Parts[tentacles.SlotIndex].RoundDamage = 0;
-        state.SemiTransparent = true;
-        PhantoonPresentation.InstallPhantoonProgram(state, body, PhantoonPartProgram.InvulnerableBody);
-        PhantoonPresentation.InstallPhantoonProgram(state, eye, PhantoonPartProgram.EyeClose);
-        body.Properties = body.Properties.With(EnemyProperties.IgnoreSamusCollision);
-        state.Parts[eye.SlotIndex].FadeComplete = false;
-        state.Parts[tentacles.SlotIndex].HitReaction = 2;
+        state.Phase = fadeOut;
+        state.WindowEnd = PhantoonWindowEnd.EyeCloses;
+        state.Round.Damage = 0;
+        state.Translucent = true;
+        state.ShowBody(PhantoonBodyHitArea.SolidifyingCentre);
+        state.EyePart.StartAnimation(PhantoonPartSegment.EyeClose);
+        body.Contact = body.Contact.With(EnemyContact.IgnoresSamus);
+        state.BodyFade.Resume();
+        state.Round.RearmHurtFlash();
     }
 
     /// <summary>Switches from combat to the fatal swoop and death phases.</summary>
     private static void BeginPhantoonDeathSequence(
-        RoomEnemySlot body,
         PhantoonEnemyState state)
     {
-        state.Parts[body.SlotIndex].Function = state.Parts[body.SlotIndex].Function is
-            PhantoonAiFunction.Swooping or
-            PhantoonAiFunction.FadeOutWhileSwooping
-                ? PhantoonAiFunction.FinishFatalSwoop
-                : PhantoonAiFunction.DyingFadeInOut;
-        state.Parts[state.Eye.SlotIndex].FigureEightReversed = false;
-        state.Parts[state.Eye.SlotIndex].FadeComplete = false;
-        state.Wave.InitializeDeathScroll(state.Bg2Scroll.X);
-        state.SemiTransparent = true;
-        state.Parts[state.Mouth.SlotIndex].ShotPattern = 1;
-    }
-
-    /// <summary>Holds an intro flame until its delayed orbit begins.</summary>
-    internal void RunPhantoonStartingFlameWaiting(RoomEnemyProjectileSlot flame)
-    {
-        PhantoonEnemyState? state = Phantoon;
-        if (state is null || !state.Parts[state.Body.SlotIndex].StartingFlamesActive)
-            return;
-        flame.PreInstruction = PhantoonBehavior.PhantoonStartingFlameOrbitPreInstruction;
-        flame.Velocity = new(new SnesSignedEightEight(180), new SnesSignedEightEight(48));
-    }
-
-    /// <summary>Advances an intro flame around Phantoon's body.</summary>
-    internal void RunPhantoonStartingFlameOrbit(RoomEnemyProjectileSlot flame)
-    {
-        if (Phantoon is not { } state)
-        {
-            flame.Clear();
-            return;
-        }
-
-        if (flame.Velocity.X.RawValue != 0)
-        {
-            flame.Velocity = flame.Velocity.WithX(new SnesSignedEightEight(unchecked((ushort)(flame.Velocity.X.RawValue - 1))));
-        }
-        // $86:9B4C reads the 16-bit NMI_FrameCounter.
-        else if ((_projectiles.CurrentFrame16 & 1) != 0)
-        {
-            flame.Velocity = flame.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(flame.Velocity.Y.RawValue - 1))));
-            if (flame.Velocity.Y.RawValue == 0)
-            {
-                flame.Position = flame.Position.WithWhole(new(state.Body.Position.X.Whole, unchecked((ushort)(state.Body.Position.Y.Whole + 16))));
-                flame.StartAnimation(new PhantoonFlameAnimation(PhantoonFlameProgram.Delete));
-                flame.InstructionTimer = NativeCountdown.Start(1);
-                return;
-            }
-        }
-
-        flame.Variable0 = unchecked((byte)(flame.Variable0 + 1));
-        PositionPhantoonFlameAroundBody(
-            flame,
-            state.Body,
-            checked(new SnesByteAngle(unchecked((byte)((ushort)flame.Variable0)))),
-            unchecked((byte)flame.Velocity.Y.RawValue));
+        state.Phase = state.Phase == PhantoonPhase.Swooping || state.Phase == PhantoonPhase.FadeOutWhileSwooping
+                ? PhantoonPhase.FinishFatalSwoop
+                : PhantoonPhase.DyingFadeInOut;
+        state.FigureEight.Direction = PhantoonPathDirection.Forwards;
+        state.BodyFade.Resume();
+        state.BodyWave.InitializeDeathScroll();
+        state.Translucent = true;
     }
 
     /// <summary>Moves a casual flame downward before floor contact.</summary>
+    /// <param name="owner">The flame's behaviour, which owns its motions and carries out its animations' events.</param>
+    /// <param name="flame">The falling flame.</param>
+    /// <param name="level">The room's blocks the flame falls onto.</param>
     internal static void RunPhantoonCasualFlameFalling(
-        RoomEnemyProjectileSlot flame,
+        PhantoonFlameBehavior owner,
+        EnemyProjectile flame,
         RoomLevelData level)
     {
-        flame.Velocity = flame.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(flame.Velocity.Y.RawValue + 16))));
+        flame.Velocity = flame.Velocity.WithY(flame.Velocity.Y + PhantoonFlameMotionDefinitions.FlameGravity);
         if (!EnemyProjectileEngine.MoveProjectileAxis(flame, level, axis: Axis.Vertical))
             return;
 
         flame.CanDamageSamus = true;
         flame.BlocksSamusProjectiles = true;
-        flame.PreInstruction =
-            EnemyProjectilePreInstruction.PhantoonDestroyableFlame_Casual_HitGround;
-        flame.StartAnimation(new PhantoonFlameAnimation(PhantoonFlameProgram.CasualHitGround));
-        flame.InstructionTimer = NativeCountdown.Start(1);
-        flame.Variable0 = 8;
-        flame.Position = flame.Position.WithWholeY(unchecked((ushort)(flame.Position.Y.Whole + 8)));
+        flame.StartMotion(owner.CasualLanding);
+        flame.StartAnimation(new PhantoonFlameAnimation(owner, PhantoonFlameSegment.CasualHitGround));
+        owner.Casuals.Start(flame, new PhantoonCasualFlameState());
+        flame.Position = flame.Position.WithWholeY(flame.Position.Y.Whole + PhantoonArenaDefinitions.FlameLandingDrop);
     }
 
     /// <summary>Holds the flame briefly at the floor after impact.</summary>
-    internal static void RunPhantoonCasualFlameImpactPause(
-        RoomEnemyProjectileSlot flame,
-        int nmiFrameCounter)
+    /// <param name="owner">The flame's behaviour, which owns its motions and carries out its animations' events.</param>
+    /// <param name="flame">The landed flame.</param>
+    /// <param name="frameCounter">The game's frame counter, whose bit chooses the rising flame's drift.</param>
+    internal static void RunPhantoonCasualFlameLandingPause(
+        PhantoonFlameBehavior owner,
+        EnemyProjectile flame,
+        int frameCounter)
     {
-        NativeWordCounterStep pauseStep = NativeWordCounter.Decrement(checked((ushort)flame.Variable0));
-        flame.Variable0 = pauseStep.Value;
-        if (!pauseStep.IsZeroOrNegative)
+        PhantoonCasualFlameState casual = owner.Casuals.Of(flame);
+        if (!casual.LandingPause.StepRunsOut())
             return;
 
-        flame.PreInstruction =
-            EnemyProjectilePreInstruction.PhantoonDestroyableFlame_Casual_Bouncing;
-        flame.StartAnimation(new PhantoonFlameAnimation(PhantoonFlameProgram.CasualBouncing));
-        flame.InstructionTimer = NativeCountdown.Start(1);
-        flame.Position = flame.Position.WithWholeY(unchecked((ushort)(flame.Position.Y.Whole - 8)));
-        flame.Velocity = flame.Velocity.WithY(SnesSignedEightEight.FromSignedRaw(-768));
-        flame.Variable0 = 0;
-        // $86:99EB reads the 16-bit NMI_FrameCounter.
-        flame.Velocity = flame.Velocity.WithX(SnesSignedEightEight.FromSignedRaw((nmiFrameCounter & 1) == 0 ? (short)128 : (short)-128));
+        flame.StartMotion(owner.CasualBouncing);
+        flame.StartAnimation(new PhantoonFlameAnimation(owner, PhantoonFlameSegment.Burning));
+        flame.Position = flame.Position.WithWholeY(flame.Position.Y.Whole - PhantoonArenaDefinitions.FlameLandingDrop);
+        flame.Velocity = flame.Velocity.WithY(PhantoonArenaDefinitions.CasualRiseSpeed);
+        // The flame drifts left or right by the game's frame counter.
+        flame.Velocity = flame.Velocity.WithX(
+            PhantoonArenaDefinitions.CasualDriftSpeed.Toward(
+                PhantoonCadenceDefinitions.RisingFlameDriftsLeft.IsInSecondHalfAt(frameCounter) ? HorizontalDirection.Left : HorizontalDirection.Right));
     }
 
     /// <summary>Advances the flame's post-impact bounce motion.</summary>
+    /// <param name="owner">The flame's behaviour, which carries out its animations' events.</param>
+    /// <param name="flame">The bouncing flame.</param>
+    /// <param name="level">The room's blocks the flame bounces on.</param>
     internal static void RunPhantoonCasualFlameBouncing(
-        RoomEnemyProjectileSlot flame,
+        PhantoonFlameBehavior owner,
+        EnemyProjectile flame,
         RoomLevelData level)
     {
-        flame.Velocity = flame.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(flame.Velocity.Y.RawValue + 16))));
+        flame.Velocity = flame.Velocity.WithY(flame.Velocity.Y + PhantoonFlameMotionDefinitions.FlameGravity);
         if (EnemyProjectileEngine.MoveProjectileAxis(flame, level, axis: Axis.Vertical))
         {
-            flame.Variable0 = unchecked((ushort)(flame.Variable0 + 1));
-            if (flame.Variable0 < 3)
+            PhantoonCasualFlameState casual = owner.Casuals.Of(flame);
+            casual.Bounces++;
+            if (casual.Bounces < PhantoonArenaDefinitions.CasualBounces)
             {
-                flame.Velocity = flame.Velocity.WithY(SnesSignedEightEight.FromSignedRaw(flame.Variable0 == 1 ? (short)-512 : (short)-256));
+                flame.Velocity = flame.Velocity.WithY(casual.Bounces == 1 ? PhantoonArenaDefinitions.CasualFirstBounceSpeed : PhantoonArenaDefinitions.CasualLaterBounceSpeed);
                 return;
             }
-            RestPhantoonCasualFlame(flame);
+            RestPhantoonCasualFlame(owner, flame);
             return;
         }
 
         if (EnemyProjectileEngine.MoveProjectileAxis(flame, level, axis: Axis.Horizontal))
-            RestPhantoonCasualFlame(flame);
+            RestPhantoonCasualFlame(owner, flame);
     }
 
-    /// <summary>Installs the resting phase after a flame's bounce ends.</summary>
-    private static void RestPhantoonCasualFlame(RoomEnemyProjectileSlot flame)
+    /// <summary>Starts a flame's rest after its bounce ends.</summary>
+    private static void RestPhantoonCasualFlame(PhantoonFlameBehavior owner, EnemyProjectile flame)
     {
-        flame.StartAnimation(new PhantoonFlameAnimation(PhantoonFlameProgram.CasualResting));
-        flame.InstructionTimer = NativeCountdown.Start(1);
-        flame.PreInstruction = EnemyProjectilePreInstruction.RTS_869A44;
-    }
-
-    /// <summary>Advances a rage-phase flame through its authored movement.</summary>
-    internal void RunPhantoonEnragedFlame(RoomEnemyProjectileSlot flame)
-    {
-        if (Phantoon is not { } state)
-        {
-            flame.Clear();
-            return;
-        }
-
-        flame.Velocity = flame.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(flame.Velocity.Y.RawValue + PhantoonFlameMotionRomData.RageRadiusStep))));
-        flame.Variable0 = unchecked((byte)(flame.Variable0 + (byte)flame.Velocity.X.RawValue));
-        PositionPhantoonFlameAroundBody(
-            flame,
-            state.Body,
-            checked(new SnesByteAngle(unchecked((byte)((ushort)flame.Variable0)))),
-            unchecked((byte)flame.Velocity.Y.RawValue));
-        DeletePhantoonFlameOutsideRoom(flame);
-    }
-
-    /// <summary>Updates a delayed rain flame as it enters and falls through the room.</summary>
-    internal void RunPhantoonRainFlame(
-        RoomEnemyProjectileSlot flame,
-        RoomLevelData level)
-    {
-        if (flame.Velocity.X.RawValue != 0)
-        {
-            flame.Velocity = flame.Velocity.WithX(new SnesSignedEightEight(unchecked((ushort)(flame.Velocity.X.RawValue - 1))));
-            if (flame.Velocity.X.RawValue != 0 && unchecked((short)flame.Velocity.X.RawValue) >= 0)
-                return;
-            // Expiry falls through to movement on this call, including signed
-            // underflow. Keep each actor's native queue call rather than a last-SFX latch.
-            _audio.QueueEnemySound(PhantoonFlameMotionRomData.RainFallSound, PhantoonFlameMotionRomData.RainSoundQueueCapacity);
-        }
-
-        flame.Velocity = flame.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(flame.Velocity.Y.RawValue + 16))));
-        if (!EnemyProjectileEngine.MoveProjectileAxis(flame, level, axis: Axis.Vertical))
-            return;
-        flame.StartAnimation(new PhantoonFlameAnimation(PhantoonFlameProgram.RainImpact));
-        flame.InstructionTimer = NativeCountdown.Start(1);
-        flame.Position = flame.Position.WithWholeY(unchecked((ushort)(flame.Position.Y.Whole + 8)));
-        flame.PreInstruction = EnemyProjectilePreInstruction.RTS_869A44;
-        _audio.QueueEnemySound(PhantoonFlameMotionRomData.RainFallSound, PhantoonFlameMotionRomData.RainSoundQueueCapacity);
-    }
-
-    /// <summary>Moves a spiral flame around Phantoon's body.</summary>
-    internal void RunPhantoonSpiralFlame(RoomEnemyProjectileSlot flame)
-    {
-        if (Phantoon is not { } state)
-        {
-            flame.Clear();
-            return;
-        }
-
-        flame.Velocity = flame.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(flame.Velocity.Y.RawValue + PhantoonFlameMotionRomData.SpiralRadiusStep))));
-        flame.Variable0 = unchecked((byte)(flame.Variable0 + PhantoonFlameMotionRomData.SpiralAngleStep));
-        PositionPhantoonFlameAroundBody(
-            flame,
-            state.Body,
-            checked(new SnesByteAngle(unchecked((byte)((ushort)flame.Variable0)))),
-            unchecked((byte)flame.Velocity.Y.RawValue));
-        DeletePhantoonFlameOutsideRoom(flame);
+        flame.StartAnimation(new PhantoonFlameAnimation(owner, PhantoonFlameSegment.CasualResting));
+        flame.HoldStill();
     }
 
     /// <summary>Converts an orbit phase into a world-space flame position around the body.</summary>
     internal static void PositionPhantoonFlameAroundBody(
-        RoomEnemyProjectileSlot flame,
-        RoomEnemySlot body,
-        SnesByteAngle angle,
-        ushort radius)
+        EnemyProjectile flame,
+        RoomEnemyPlace body,
+        TrigonometryAngle angle,
+        int radius)
     {
-        // Unlike the common byte-table enemy sine routine, this callback uses a
-        // word sample. Its high byte preserves the exact full radius at cardinal angles.
+        // Unlike the common enemy sine, which never quite reaches one, this flame's
+        // sine reaches exactly one, so the flame lies at the exact full radius at cardinal angles.
         int xOffset = ReadPhantoonFlameComponent(angle, radius);
-        int yOffset = ReadPhantoonFlameComponent(angle.AddTableUnits(-SnesByteAngle.QuarterTurn.RawValue), radius);
-        flame.Position = flame.Position.WithWhole(new(unchecked((ushort)(body.Position.X.Whole + xOffset)), unchecked((ushort)(body.Position.Y.Whole + 16 + yOffset))));
-    }
-
-    /// <summary>Ports $86:9BA2/$9BF3: unsigned half-wave multiplication followed by whole-result negation.</summary>
-    internal static int ReadPhantoonFlameComponent(SnesByteAngle angle, ushort radius)
-    {
-        int byteAngle = angle.RawValue;
-        int sample = EnemyTrigonometryTables.SignedSine(new SnesByteAngle((byte)(byteAngle & 127)));
-        int magnitude = (SnesEightEight.Multiply(unchecked((byte)sample), SnesLittleEndian.LowByte(radius))) + SnesEightEight.WholeOf(sample) * (SnesLittleEndian.LowByte(radius));
-        return byteAngle < 128 ? magnitude : -magnitude;
-    }
-
-    /// <summary>Switches a flame to its delete program after leaving the room bounds.</summary>
-    private static void DeletePhantoonFlameOutsideRoom(RoomEnemyProjectileSlot flame)
-    {
-        if (unchecked((short)flame.Position.X.Whole) < 0 || flame.Position.X.Whole >= 256 ||
-            unchecked((short)flame.Position.Y.Whole) < 0 || flame.Position.Y.Whole >= 256)
-        {
-            flame.StartAnimation(new PhantoonFlameAnimation(PhantoonFlameProgram.Delete));
-            flame.InstructionTimer = NativeCountdown.Start(1);
-        }
+        int yOffset = ReadPhantoonFlameComponent(angle.TurnedBy(TrigonometryAngle.HalfTurn).TurnedBy(TrigonometryAngle.QuarterTurn), radius);
+        flame.Position = flame.Position.WithWhole(body.Position.Whole + PhantoonArenaDefinitions.FlameCircleCentre + new Offset16<RoomPixels>(xOffset, yOffset));
     }
 
     /// <summary>
-    /// Ports projectile instruction <c>$86:980E</c>. The cartridge forwards the flame's
-    /// exact position and enemy header <c>$A0:E4FF</c> to <c>Spawn_Enemy_Drops</c>; the
-    /// translated pickup owner is still an outer subsystem, so publish the same semantic
-    /// request with the header-derived item table rather than silently discarding the drop.
+    /// One part of a flame's place on its orbit: the radius laid along the angle's sine, rounded toward zero
+    /// (<see cref="UnitComponent.ReachOf"/>).
     /// </summary>
-    internal void RequestPhantoonFlameDrop(RoomEnemyProjectileSlot flame)
+    /// <param name="angle">The flame's orbit angle.</param>
+    /// <param name="radius">The orbit radius, zero or more; the product uses its place within 256 (<see cref="ShortCircleProduct"/>).</param>
+    private static int ReadPhantoonFlameComponent(TrigonometryAngle angle, int radius) =>
+        UnitComponent.SineOf(angle).ReachOf(ShortCircleProduct.RadiusInUse(radius));
+
+    /// <summary>
+    /// Switches a flame to its delete animation after leaving the room bounds: a place before the room, counted back from
+    /// the far end of the room's coordinates (<see cref="OffRoomPlaces"/>), lies past the room's far edges too.
+    /// </summary>
+    private static void DeletePhantoonFlameOutsideRoom(PhantoonFlameBehavior owner, EnemyProjectile flame)
     {
-        if (flame.Kind != RoomEnemyProjectileKind.PhantoonDestroyableFlame)
+        if (flame.Position.X.Whole >= PhantoonArenaDefinitions.RoomSize || flame.Position.Y.Whole >= PhantoonArenaDefinitions.RoomSize)
         {
-            throw new InvalidOperationException(
-                $"Projectile {flame.Kind} reached Phantoon drop opcode $980E.");
+            flame.StartAnimation(new PhantoonFlameAnimation(owner, PhantoonFlameSegment.Delete));
         }
-
-        RoomEnemyDefinition eye = _room.LoadedDefinitions.ReadEnemyDefinition(EnemyDefinitionId.PhantoonEye);
-        PhantoonFlameDropRequests.Add(new PhantoonFlameDropRequest());
-        _deathsAndDrops.SpawnEnemyDropFromChanceTable(
-            flame.Position.Whole,
-            eye.ItemDropChancesPointer);
     }
 
-    /// <summary>Active four-slot encounter state when retail Phantoon occupies slot zero.</summary>
-    public PhantoonEnemyState? Phantoon { get; internal set; }
 
-    /// <summary>Requires the native slot-zero body before handling another Phantoon part.</summary>
-    internal PhantoonEnemyState RequirePhantoonState(RoomEnemySlot slot)
+    /// <summary>Runs Phantoon's body contact through the shared enemy collision path.</summary>
+    internal void ReactToPhantoonBodyTouch(EnemyTouchContext context)
     {
-        if (Phantoon is null ||
-            _slotTable.Slots[0].EnemyDefinitionPointer != EnemyDefinitionId.PhantoonBody)
+        if (!context.UsesFrameHitboxes)
+            throw new InvalidDataException("Phantoon requires his authored extended touch hitboxes.");
+        if (context.HitboxTouch == EnemyReaction.Ignore)
+            return;
+        if (context.HitboxTouch != PhantoonReactions.Touch)
         {
-            throw new InvalidOperationException(
-                $"Enemy ${(int)slot.EnemyDefinitionPointer:X4} requires Phantoon's retail body in slot zero.");
+            throw new InvalidDataException(
+                $"Phantoon has no response to touch reaction {context.HitboxTouch}.");
         }
-        return Phantoon;
+        _collision.ResolveOrdinaryTouch(context, TouchDeathAnimation.Skip);
     }
 
-    /// <summary>Recognizes the four native enemy definitions that share Phantoon encounter state.</summary>
-    internal static bool IsPhantoonPartDefinition(EnemyDefinitionId definition) => definition is
-        EnemyDefinitionId.PhantoonBody or EnemyDefinitionId.PhantoonEye or
-        EnemyDefinitionId.PhantoonTentacles or EnemyDefinitionId.PhantoonMouth;
-
-    /// <summary>Binds Phantoon body contact to the shared enemy collision path.</summary>
-    internal void RegisterPhantoonBodyTouch(EnemySharedReactions table)
+    /// <summary>
+    /// The reaction of the first hitbox the probe overlaps on <paramref name="enemy"/>'s frame, one of Phantoon's parts,
+    /// which its own entity asks for (#2301), his body's picture having <paramref name="bodyHitArea"/> live.
+    /// </summary>
+    internal static EnemyHitboxContact FindPhantoonHitboxReaction(RoomEnemyPlace enemy, PhantoonBodyHitArea bodyHitArea, EnemyHitboxProbe probe)
     {
-        table.AddTouch(slot => slot.EnemyDefinitionPointer == EnemyDefinitionId.PhantoonBody &&
-                               EnemyCollision.TouchAi(slot) == EnemyInteractionCallback.PhantoonTouch,
-            context =>
-            {
-                if (!context.UsesExtendedHitboxes)
-                    throw new InvalidDataException("Phantoon requires his authored extended touch hitboxes.");
-                if (context.HitboxTouchAi == EnemyInteractionCallback.NoOp)
-                    return;
-                if (context.HitboxTouchAi != EnemyInteractionCallback.PhantoonTouch)
-                {
-                    throw new InvalidDataException(
-                        $"Phantoon hitbox touch AI {context.HitboxTouchAi?.ToString() ?? "(unnamed)"} is not translated.");
-                }
-                _collision.ResolveNormalEnemyTouch(context.Slot, context.Samus, deathAnimation: TouchDeathAnimation.Skip);
-            });
-    }
-
-    /// <summary>The callback of the first hitbox the probe overlaps on these frames, or null when they are not this part's.</summary>
-    internal static bool? FindPhantoonHitboxCallback(RoomEnemySlot enemy, EnemyHitboxProbe probe, out EnemyInteractionCallback? callback)
-    {
-        callback = null;
-        if (!(PhantoonCombat.IsPhantoonPartDefinition(enemy.EnemyDefinitionPointer)))
-            return null;
-
-        // Phantoon's extended frame roots include hitbox-list pointers,
-        // but its editable BG2 tilemap writes must never become collision
-        // data. Preserve the native component and rectangle order from
-        // the compiled bank-$A7 definitions, including point no-ops.
-        foreach (PhantoonCollisionComponent component in
-                 PhantoonCollisionDefinitions.ComponentsAt(probe.Frames.Spritemap(enemy.Frame)))
+        // His pictures' hit areas are his collision definitions', never his editable pictures'; the invulnerable body's
+        // centre point is a compatibility rule (PhantoonSolidifyingCentre).
+        foreach (EnemyCollisionComponent component in
+                 PhantoonCollision.ComponentsAt(enemy.Frame, bodyHitArea))
         {
             Position16<RoomPixels> componentOrigin = enemy.Position.Whole + component.Offset;
-            foreach (PhantoonCollisionHitbox hitbox in component.Hitboxes)
+            foreach (EnemyCollisionHitbox hitbox in component.Hitboxes)
             {
-                ushort left = unchecked((ushort)(componentOrigin.X + hitbox.Left));
-                ushort top = unchecked((ushort)(componentOrigin.Y + hitbox.Top));
-                ushort right = unchecked((ushort)(componentOrigin.X + hitbox.Right));
-                ushort bottom = unchecked((ushort)(componentOrigin.Y + hitbox.Bottom));
-                if (!probe.Overlaps(left, top, right, bottom))
+                if (!probe.Overlaps(
+                        componentOrigin.X + hitbox.Left,
+                        componentOrigin.Y + hitbox.Top,
+                        componentOrigin.X + hitbox.Right,
+                        componentOrigin.Y + hitbox.Bottom))
                     continue;
-                callback = probe.SelectShotCallback
-                    ? PhantoonHitboxCallbackCodec.ToCallback(hitbox.Shot)
-                    : PhantoonHitboxCallbackCodec.ToCallback(hitbox.Touch);
-                return true;
+                return EnemyHitboxContact.Struck(probe.Contact == HitboxContactKind.Shot ? hitbox.Shot : hitbox.Touch);
             }
         }
-        return false;
-    
+        return EnemyHitboxContact.Missed;
     }
-
-    /// <summary>The record words of the Phantoon part in <paramref name="slot"/>.</summary>
-    internal PhantoonPartState Part(RoomEnemySlot slot) => RequirePhantoonState(slot).Parts[slot.SlotIndex];
 }

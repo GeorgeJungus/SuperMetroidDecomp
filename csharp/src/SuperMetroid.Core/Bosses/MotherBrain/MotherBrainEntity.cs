@@ -1,67 +1,42 @@
-using SuperMetroid.Core.Bosses.Artwork;
-using SuperMetroid.Core.Enemies.Artwork;
-using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
 using SuperMetroid.Core.Enemies;
 
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
-/// <summary>One MotherBrain occupant: its own AI handlers, with the shared reactions.</summary>
+/// <summary>
+/// One of Mother Brain's occupants: her body (<see cref="MotherBrainBodyEntity"/>), her head
+/// (<see cref="MotherBrainHeadEntity"/>) or the falling tubes of her fake death (<see cref="MotherBrainTubesEntity"/>).
+/// Every part answers her hitboxes; each runs its own AI and animation.
+/// </summary>
 /// <param name="species">The MotherBrain species owner.</param>
-/// <param name="slot">The slot the enemy occupies.</param>
+/// <param name="occupant">The occupant the entity is created for, which carries its identity.</param>
+/// <param name="place">The place the part occupies.</param>
 /// <param name="common">The shared participation.</param>
-/// <param name="bossArtwork">The session's installed boss artwork.</param>
-internal sealed class MotherBrainEntity(MotherBrainBehavior species, RoomEnemySlot slot, EnemyCommonParticipation common, BossArtworkBinding bossArtwork)
-    : CommonParticipationEnemyEntity(slot, common), IEnemyInitialization, IEnemyMainAi, IEnemyTypedAnimation, IEnemyExtendedHitboxes, IEnemyBg2Frames, IEnemyPrivateShotCallback
+internal abstract class MotherBrainEntity(MotherBrainBehavior species, RoomEnemyOccupant occupant, RoomEnemyPlace place, EnemyCommonParticipation common)
+    : CommonParticipationEnemyEntity(occupant, place, common), IEnemyAi, IEnemyTypedAnimation, IEnemyFrameHitboxes
 {
-    /// <summary>The session's installed boss artwork.</summary>
-    private readonly BossArtworkBinding _bossArtwork = bossArtwork;
-    /// <inheritdoc/>
-    public EnemyInitializationAiHandler? FindInitialization() => MotherBrainPartDefinitions.Parts[Slot.EnemyDefinitionPointer] switch
-    {
-        MotherBrainPart.Body => species.Body.InitializeMotherBrainBody,
-        MotherBrainPart.Head => species.Head.InitializeMotherBrainHead,
-        MotherBrainPart.Tubes => species.FakeDeath.InitializeMotherBrainFallingTube,
-        _ => throw new InvalidOperationException($"MotherBrain entity bound to {Slot.EnemyDefinitionPointer}."),
-    };
+    /// <summary>The MotherBrain species owner.</summary>
+    protected MotherBrainBehavior Species => species;
+
+    /// <summary>The encounter the part is part of, which it holds from its setup (#2218, #2554).</summary>
+    internal abstract MotherBrainEnemyState Encounter { get; }
+
+    /// <summary>The encounter <paramref name="part"/> is part of, which the part holds (#2218).</summary>
+    /// <param name="part">A place holding one of Mother Brain's parts, set up.</param>
+    /// <exception cref="InvalidOperationException">The place holds no part of Mother Brain's that has set up.</exception>
+    internal static MotherBrainEnemyState EncounterOf(RoomEnemyPlace part) =>
+        Ensure.NotNull(part).Entity is MotherBrainEntity entity
+            ? entity.Encounter
+            : throw new InvalidOperationException($"Enemy place {part.Ordinal} holds no part of Mother Brain's.");
 
     /// <inheritdoc/>
-    public EnemyMainAiHandler? FindMain() => MotherBrainPartDefinitions.Parts[Slot.EnemyDefinitionPointer] switch
-    {
-        MotherBrainPart.Body => species.RunMotherBrainBodyMainAi,
-        MotherBrainPart.Head => species.RunMotherBrainHeadMainAi,
-        MotherBrainPart.Tubes => (enemy, _) => species.FakeDeath.RunMotherBrainFallingTubeMain(enemy),
-        _ => throw new InvalidOperationException($"MotherBrain entity bound to {Slot.EnemyDefinitionPointer}."),
-    };
+    public abstract void RunMainAi(IEnemyAiFrame frame);
 
     /// <inheritdoc/>
-    public Action<RoomEnemySlot, EnemyInstructionContext>? FindTypedAnimation() => MotherBrainPartDefinitions.Parts[Slot.EnemyDefinitionPointer] switch
-    {
-        MotherBrainPart.Tubes => (enemy, _) => species.Body.AdvanceMotherBrainTubeAnimation(enemy),
-        MotherBrainPart.Body or MotherBrainPart.Head => species.AdvanceMotherBrainBodyTypedAnimation,
-        _ => throw new InvalidOperationException($"MotherBrain entity bound to {Slot.EnemyDefinitionPointer}."),
-    };
+    public abstract void AdvanceTypedAnimation(EnemyAnimationCueContext context);
 
-    /// <inheritdoc/>
-    public bool? FindHitboxCallback(EnemyHitboxProbe probe, out EnemyInteractionCallback? callback) => MotherBrainCombat.FindMotherBrainHitboxCallback(Slot, probe, out callback);
-
-    /// <inheritdoc/>
-    public EnemyBg2FrameLookup? FindBg2Frame(ushort selected, EnemyRoomBinding room)
+    /// <summary>None: only her body and her head have hitboxes of their own, which their entities find (#2301).</summary>
+    public virtual EnemyHitboxContact FindHitboxReaction(EnemyHitboxProbe probe)
     {
-        if (Slot.EnemyDefinitionPointer != EnemyDefinitionId.MotherBrainBody ||
-            Slot.Definition.Bank != MotherBrainBodyVisualDefinitions.Bank || !MotherBrainBodyVisualDefinitions.HasBg2(selected))
-            return null;
-        ReadOnlyMemory<EnemyBg2TilemapWrite> writes = default;
-        bool found = _bossArtwork.Installed.MotherBrainBodyBg2Frames?.TryGet(selected, out writes) == true;
-        return new("Mother Brain body", found, writes);
+        throw EnemyCollision.UncoveredFrame(Place);
     }
-
-    /// <summary>The body's and head's shots enter the extended-spritemap walker; their contact and the tubes' use the header radius.</summary>
-    public override EnemyCapabilities Capabilities =>
-        Slot.EnemyDefinitionPointer is EnemyDefinitionId.MotherBrainBody or EnemyDefinitionId.MotherBrainHead ? EnemyCapabilities.ExtendedProjectileHitboxes : EnemyCapabilities.None;
-
-    /// <summary>The body's and head's own shot callbacks, which normal bombs dispatch like the common one.</summary>
-    /// <param name="callback">The named callback the selected pointer decodes to, or null.</param>
-    public bool OwnsPrivateShotCallback(EnemyInteractionCallback? callback) =>
-        Slot.EnemyDefinitionPointer == EnemyDefinitionId.MotherBrainBody && callback == EnemyInteractionCallback.MotherBrainBodyShot ||
-        Slot.EnemyDefinitionPointer == EnemyDefinitionId.MotherBrainHead && callback == EnemyInteractionCallback.MotherBrainHeadShot;
 }

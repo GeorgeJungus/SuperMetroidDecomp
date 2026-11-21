@@ -1,10 +1,11 @@
-using SuperMetroid.Core.Enemies.Polyp.Artwork;
+using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.Tooling;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.ResourceAudit.Reports;
+using SuperMetroid.ResourceAudit.Resources;
 using SuperMetroid.Core.Enemies.Projectiles;
 
 namespace SuperMetroid.ResourceAudit.EnemyVisualPrograms;
@@ -31,14 +32,27 @@ internal static class EnemyVisualProgramAuditChecks
             class RoomEnemySystem {
                 ushort ReadEnemyInstructionMechanicsWord(ushort p) => RenamedCatalog.ReadWord(p);
             }
+            namespace SuperMetroid.Core.Animation { interface IPresentationOperandCatalog { } }
+            namespace SuperMetroid.Tooling {
+                sealed class ToolingForAttribute : System.Attribute { public ToolingForAttribute(System.Type owner) { } }
+            }
+            class RenamedAnimation { }
+            [SuperMetroid.Tooling.ToolingFor(typeof(RenamedAnimation))]
+            class RenamedProgramTooling : SuperMetroid.Core.Animation.IPresentationOperandCatalog { }
+            class UnpairedProgramTooling : SuperMetroid.Core.Animation.IPresentationOperandCatalog { }
             """);
         string[] platforms = RequiredReflection.TrustedPlatformAssemblies();
         var compilation = CSharpCompilation.Create("VisualAuditFixture", [syntax],
             platforms.Select(path => MetadataReference.CreateFromFile(path)),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        var owners = EnemyVisualProgramAudit.DiscoverOwners(compilation);
-        Require(owners.SetEquals(["SingleInstructionProgramDefinitions", "UnknownInstructionProgramDefinitions", "RenamedCatalog"]),
-            "single-operand, unknown and renamed interpreter owners must all be inventoried");
+        var adapters = new ToolingAdapterPairings(compilation);
+        var owners = EnemyVisualProgramAudit.DiscoverOwners(compilation, adapters);
+        Require(owners.SetEquals(["SingleInstructionProgramDefinitions", "UnknownInstructionProgramDefinitions", "RenamedCatalog", "RenamedAnimation"]),
+            "single-operand, unknown, renamed interpreter and [ToolingFor]-paired owners must all be inventoried");
+        Require(adapters.AdapterDeclarations("RenamedAnimation").Select(adapter => adapter.Identifier.ValueText).SequenceEqual(["RenamedProgramTooling"]),
+            "an adapter pairs with the shipped program its [ToolingFor] names, whatever either is called");
+        Require(adapters.Unpaired.Select(adapter => adapter.Name).SequenceEqual(["UnpairedProgramTooling"]),
+            "an adapter with no [ToolingFor] pairing is listed for the audit to fail on");
         var missingDeclarations = new Dictionary<ushort, ushort>
         {
             [FixtureFrame] = 1,
@@ -52,7 +66,7 @@ internal static class EnemyVisualProgramAuditChecks
                 .SequenceEqual([FixtureOperand]),
             "terminal frame operands cannot escape the independent inventory");
 
-        var frame = SingleFrameEnemyVisualDefinitions.Kzan;
+        EnemyFrameName frame = EnemyCompositionSchemaTooling.Family("kzan_").Single();
         ushort operand = FixtureOperand;
         var exports = new ResourceIndex();
         exports.Add(ResourceDomains.EnemyDisplay, ResourceIndex.Address(frame.Bank, frame.Pointer));
@@ -68,21 +82,21 @@ internal static class EnemyVisualProgramAuditChecks
         EnemyVisualProgramAudit.RequireResolvedOperand(frame.Bank, operand, frame.Pointer, "Kzan", "fixture", exports, complete);
         Require(complete.Findings.Count == 0, "complete selector/artwork resolves");
         var wrongBank = new ResourceIndex();
-        wrongBank.Add(ResourceDomains.EnemyDisplay, ResourceIndex.Address(SingleFrameEnemyVisualDefinitions.Polyp.Bank, frame.Pointer));
+        wrongBank.Add(ResourceDomains.EnemyDisplay, ResourceIndex.Address(EnemyCompositionSchemaTooling.Family("polyp_").Single().Bank, frame.Pointer));
         var wrongBankReport = new AuditReport();
         EnemyVisualProgramAudit.RequireResolvedOperand(frame.Bank, operand, frame.Pointer, "Kzan", "fixture", wrongBank, wrongBankReport);
         Require(wrongBankReport.Findings.Count == 1, "matching pointer in another bank cannot satisfy artwork");
 
         var projectileExports = new ResourceIndex();
         projectileExports.Add(ResourceDomains.EnemyProjectileProgram,
-            ResourceIndex.Address(ResourceBanks.EnemyProjectilePrograms, EnemyProjectileFrames.ProgramFrameKey(PolypRockFrameDefinitions.ShownProjectileFrames[new(0)])));
+            ResourceIndex.Address(ResourceBanks.EnemyProjectilePrograms, EnemyProjectileProgramFrameSources.Operand(EnemyProjectileFrameId.PolypRock)));
         var boundProjectile = new AuditReport();
         EnemyVisualProgramAudit.RequireResolvedOperand(ResourceBanks.EnemyProjectilePrograms,
-            EnemyProjectileFrames.ProgramFrameKey(PolypRockFrameDefinitions.ShownProjectileFrames[new(0)]), null, "PolypRock", "fixture", projectileExports, boundProjectile);
+            EnemyProjectileProgramFrameSources.Operand(EnemyProjectileFrameId.PolypRock), null, "PolypRock", "fixture", projectileExports, boundProjectile);
         Require(boundProjectile.Findings.Count == 0, "installed projectile operands do not require a redundant pointer lookup");
         var missingProjectile = new AuditReport();
         EnemyVisualProgramAudit.RequireResolvedOperand(ResourceBanks.EnemyProjectilePrograms,
-            EnemyProjectileFrames.ProgramFrameKey(PolypRockFrameDefinitions.ShownProjectileFrames[new(0)]), null, "PolypRock", "fixture", new ResourceIndex(), missingProjectile);
+            EnemyProjectileProgramFrameSources.Operand(EnemyProjectileFrameId.PolypRock), null, "PolypRock", "fixture", new ResourceIndex(), missingProjectile);
         Require(missingProjectile.Findings.Count == 1, "missing projectile binding/selector is rejected");
 
         Console.WriteLine("Enemy visual audit contracts: owner discovery, missing selector/artwork, bank isolation, and projectile binding pass.");

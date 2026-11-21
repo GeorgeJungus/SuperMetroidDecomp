@@ -1,7 +1,10 @@
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.Frontend.Options.Artwork;
+using SuperMetroid.Core.Assets;
+using SuperMetroid.AssetExtraction.Rooms;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using static SuperMetroid.Verification.Rooms.Doors.DoorAlignmentVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Frontend;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
 using static SuperMetroid.Verification.Frontend.CeresCinematics.CeresDestructionVerification;
 using static SuperMetroid.Verification.Harness.RetailGameFixtureVerification;
@@ -12,6 +15,7 @@ using SuperMetroid.Core.Rooms.Doors;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Saves;
 using SuperMetroid.Core.Frontend.Ending.Artwork;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 namespace SuperMetroid.Verification.Frontend;
 
 using SuperMetroid.Verification.Harness;
@@ -26,12 +30,12 @@ internal static void VerifyGameOptionsRomDataCatalog()
 {
     const ushort packedTile = 0xe155;
     SnesBgTilemapWord selected = new SnesBgTilemapWord(packedTile)
-        .WithPaletteIndex(GameOptionsRomData.TilePalettes.Selected);
+        .WithPaletteIndex(GameOptionsPageDefinitions.TilePalettes.Selected);
     SnesBgTilemapWord unselected = selected
-        .WithPaletteIndex(GameOptionsRomData.TilePalettes.Unselected);
-    AssertEqual(GameOptionsRomData.TilePalettes.Selected, selected.PaletteIndex,
+        .WithPaletteIndex(GameOptionsPageDefinitions.TilePalettes.Unselected);
+    AssertEqual(GameOptionsPageDefinitions.TilePalettes.Selected, selected.PaletteIndex,
         "selected option uses typed tile palette");
-    AssertEqual(GameOptionsRomData.TilePalettes.Unselected, unselected.PaletteIndex,
+    AssertEqual(GameOptionsPageDefinitions.TilePalettes.Unselected, unselected.PaletteIndex,
         "unselected option uses typed tile palette");
     AssertEqual(new SnesBgTilemapWord(packedTile).CharacterIndex, unselected.CharacterIndex,
         "options palette replacement preserves character index");
@@ -49,20 +53,19 @@ internal static void VerifyGameOptionsRomDataCatalog()
 internal static void VerifyControllerBindingsAndOptionsSubmenus()
 {
     ControllerBindings swapped = ControllerBindings.Default.AssignAndSwap(
-        action: 0,
-        physicalButton: SnesButton.R);
-    AssertEqual(SnesButton.R, swapped.Shoot, "controller swap assigns requested button");
-    AssertEqual(SnesButton.X, swapped.AimUp, "controller swap preserves permutation");
-    SnesButton normalized = swapped.Normalize(
-        (SnesButton.R | SnesButton.X | SnesButton.Left | SnesButton.Right |
-                 SnesButton.Start));
-    AssertTrue((normalized & SnesButton.X) != 0,
-        "physical remapped Shoot becomes canonical Shoot");
-    AssertTrue((normalized & SnesButton.R) != 0,
-        "displaced physical button becomes canonical Aim Up");
-    AssertTrue((normalized & (SnesButton.Left | SnesButton.Right | SnesButton.Start)) ==
-               (SnesButton.Left | SnesButton.Right | SnesButton.Start),
-        "opposed fixed directions and Start survive binding normalization");
+        action: ControllerAction.Shoot,
+        physicalButton: ControllerButton.R);
+    AssertEqual(ControllerButton.R, swapped[ControllerAction.Shoot], "controller swap assigns requested button");
+    AssertEqual(ControllerButton.X, swapped[ControllerAction.AimUp], "controller swap preserves permutation");
+    GameplayAction actions = swapped.ToActions(
+        ControllerButton.R | ControllerButton.X | ControllerButton.Left | ControllerButton.Right | ControllerButton.Start);
+    AssertEqual(
+        GameplayAction.Shoot | GameplayAction.AimUp | GameplayAction.Left | GameplayAction.Right | GameplayAction.Start,
+        actions,
+        "the remapped Shoot button reads as Shoot, the displaced button as Aim Up, and the opposed directions and Start as themselves");
+    AssertEqual(GameplayAction.Shoot, swapped.ToActions(ControllerButton.R),
+        "the button bound to Shoot reads as Shoot alone");
+    AssertEqual(GameplayAction.None, swapped.ToActions(ControllerButton.None), "no button reads as no action");
 
     var rom = new byte[SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace.RetailRomByteCount];
     // Five independent all-blank pages are enough to exercise the state machine. The
@@ -70,72 +73,72 @@ internal static void VerifyControllerBindingsAndOptionsSubmenus()
     // production-ROM capture audits rather than embedding copyrighted menu data here.
     WriteRepeatedCompressedStream(
         rom,
-        GameOptionsRomData.Pages.Get(GameOptionsTilemap.Primary).Address,
-        GameOptionsRomData.TilemapByteCount,
+        GameOptionsSourceDefinitions.Pages[GameOptionsScreen.Primary].Address,
+        GameOptionsSourceDefinitions.TilemapByteCount,
         0);
     WriteRepeatedCompressedStream(
         rom,
-        GameOptionsRomData.Pages.Get(GameOptionsTilemap.ControllerEnglish).Address,
-        GameOptionsRomData.TilemapByteCount,
+        GameOptionsSourceDefinitions.Pages[GameOptionsScreen.Settings(GameOptionsPage.Controller, TextLanguage.English)].Address,
+        GameOptionsSourceDefinitions.TilemapByteCount,
         0);
     WriteRepeatedCompressedStream(
         rom,
-        GameOptionsRomData.Pages.Get(GameOptionsTilemap.ControllerJapanese).Address,
-        GameOptionsRomData.TilemapByteCount,
+        GameOptionsSourceDefinitions.Pages[GameOptionsScreen.Settings(GameOptionsPage.Controller, TextLanguage.Japanese)].Address,
+        GameOptionsSourceDefinitions.TilemapByteCount,
         0);
     WriteRepeatedCompressedStream(
         rom,
-        GameOptionsRomData.Pages.Get(GameOptionsTilemap.SpecialEnglish).Address,
-        GameOptionsRomData.TilemapByteCount,
+        GameOptionsSourceDefinitions.Pages[GameOptionsScreen.Settings(GameOptionsPage.Special, TextLanguage.English)].Address,
+        GameOptionsSourceDefinitions.TilemapByteCount,
         0);
     WriteRepeatedCompressedStream(
         rom,
-        GameOptionsRomData.Pages.Get(GameOptionsTilemap.SpecialJapanese).Address,
-        GameOptionsRomData.TilemapByteCount,
+        GameOptionsSourceDefinitions.Pages[GameOptionsScreen.Settings(GameOptionsPage.Special, TextLanguage.Japanese)].Address,
+        GameOptionsSourceDefinitions.TilemapByteCount,
         0);
-    var options = new GameOptionsMenuState(mapPresentation: RetailPresentationFixture());
-    StepOptionsUntil(options, GameOptionsPhase.Main);
+    var options = new GameOptionsMenuState(AudioQueues.Standalone(), screenContent: RetailPresentationFixture(), spriteSheets: MenuSheetFixtures.For(RetailPresentationFixture()), controllerBindings: SuperMetroid.Core.Input.ControllerBindings.Default, iconCancelEnabled: false, moonwalkEnabled: false, language: TextLanguage.English);
+    StepOptionsUntil(options, GameOptionsPage.Primary);
 
     for (int row = 0; row < 3; row++)
-        PressOptions(options, SnesButton.Down);
-    AssertEqual(3, options.SelectedItem, "primary options selects controller settings");
-    PressOptions(options, SnesButton.A);
-    StepOptionsUntil(options, GameOptionsPhase.ControllerSettings);
+        PressOptions(options, ControllerButton.Down);
+    AssertEqual<GameOptionsRow>(new GameOptionsRow.OnPrimaryPage(GameOptionsPrimaryRow.ControllerSettings), options.SelectedRow, "primary options selects controller settings");
+    PressOptions(options, ControllerButton.A);
+    StepOptionsUntil(options, GameOptionsPage.Controller);
 
-    PressOptions(options, SnesButton.R);
-    AssertEqual(SnesButton.R, options.ControllerBindings.Shoot,
+    PressOptions(options, ControllerButton.R);
+    AssertEqual(ControllerButton.R, options.ControllerBindings[SuperMetroid.Core.Input.ControllerAction.Shoot],
         "controller page assigns physical R to Shoot");
-    AssertEqual(SnesButton.X, options.ControllerBindings.AimUp,
+    AssertEqual(ControllerButton.X, options.ControllerBindings[SuperMetroid.Core.Input.ControllerAction.AimUp],
         "controller page swaps displaced Shoot button into Aim Up");
 
     for (int row = 0; row < 7; row++)
     {
-        PressOptions(options, SnesButton.Down);
+        PressOptions(options, ControllerButton.Down);
         if (options.Phase == GameOptionsPhase.ScrollControllerDown)
-            StepOptionsUntil(options, GameOptionsPhase.ControllerSettings);
+            StepOptionsUntil(options, GameOptionsPage.Controller);
     }
-    AssertEqual(7, options.SelectedItem, "controller page reaches Exit after native scroll");
-    PressOptions(options, SnesButton.A);
-    StepOptionsUntil(options, GameOptionsPhase.Main);
+    AssertEqual<GameOptionsRow>(new GameOptionsRow.OnControllerPage(GameOptionsControllerRow.Exit.Instance), options.SelectedRow, "controller page reaches Exit after native scroll");
+    PressOptions(options, ControllerButton.A);
+    StepOptionsUntil(options, GameOptionsPage.Primary);
 
     for (int row = 0; row < 4; row++)
-        PressOptions(options, SnesButton.Down);
-    PressOptions(options, SnesButton.A);
-    StepOptionsUntil(options, GameOptionsPhase.SpecialSettings);
-    PressOptions(options, SnesButton.A);
+        PressOptions(options, ControllerButton.Down);
+    PressOptions(options, ControllerButton.A);
+    StepOptionsUntil(options, GameOptionsPage.Special);
+    PressOptions(options, ControllerButton.A);
     AssertTrue(options.IconCancelEnabled, "special page toggles Icon Cancel");
-    PressOptions(options, SnesButton.Down);
-    PressOptions(options, SnesButton.Right);
+    PressOptions(options, ControllerButton.Down);
+    PressOptions(options, ControllerButton.Right);
     AssertTrue(options.MoonwalkEnabled, "special page toggles Moonwalk with Right");
 
     var saveRam = new SuperMetroid.Core.Saves.SaveSlotStore(RetailPresentationFixture());
-    saveRam.SaveSlot(0, new SuperMetroidSaveSnapshot
+    saveRam.SaveSlot(SaveSlot.A, SaveSnapshotFixtures.NewGame with
     {
         ControllerBindings = options.ControllerBindings,
         IconCancelEnabled = options.IconCancelEnabled,
         MoonwalkEnabled = options.MoonwalkEnabled,
     });
-    SuperMetroidSaveSlot slot = saveRam.ReadSlot(0)
+    SuperMetroidSaveSlot slot = saveRam.ReadSlot(SaveSlot.A)
         ?? throw new InvalidOperationException("Options SRAM fixture failed its checksum.");
     AssertEqual(options.ControllerBindings, slot.ControllerBindings,
         "controller permutation round-trips through native SRAM words");
@@ -148,7 +151,7 @@ internal static void VerifyControllerBindingsAndOptionsSubmenus()
 /// <summary>Checks reserve-energy input lock, one-point transfers, sound cadence, exhaustion, and maximum-health clamp.</summary>
 internal static void VerifyReserveAutoRecovery()
 {
-    var samus = new SamusState
+    var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Health = 0,
         MaxHealth = 99,
@@ -158,18 +161,18 @@ internal static void VerifyReserveAutoRecovery()
     };
     var reserve = new SamusReserveAutoRecoveryState();
     reserve.Begin(samus);
-    AssertTrue(samus.Control.AlphaLocked, "reserve command $1B locks Samus");
+    AssertTrue(samus.Control.InputLocked, "reserve command $1B locks Samus");
 
-    SamusReserveAutoRecoveryStep first = reserve.StepAfterNmi(samus, 8);
+    SamusReserveAutoRecoveryStep first = reserve.StepAfterFrame(samus, 8);
     AssertEqual(1, samus.Health, "first reserve frame restores one energy");
     AssertEqual(1, samus.ReserveEnergy, "first reserve frame consumes one reserve");
     AssertTrue(first.RefillSoundRequested, "eighth NMI requests reserve refill sound");
     AssertTrue(!first.Completed, "nonempty reserve remains in state $1B");
 
-    SamusReserveAutoRecoveryStep second = reserve.StepAfterNmi(samus, 9);
+    SamusReserveAutoRecoveryStep second = reserve.StepAfterFrame(samus, 9);
     AssertEqual(2, samus.Health, "second reserve frame restores one energy");
     AssertEqual(0, samus.ReserveEnergy, "second reserve frame exhausts reserve");
-    AssertTrue(second.Completed && !samus.Control.AlphaLocked,
+    AssertTrue(second.Completed && !samus.Control.InputLocked,
         "empty reserve publishes state eight and command $10 unlocks Samus");
 
     samus.Health = 0;
@@ -177,7 +180,7 @@ internal static void VerifyReserveAutoRecovery()
     samus.ReserveEnergy = 5;
     samus.Control.Unlock();
     reserve.Begin(samus);
-    SamusReserveAutoRecoveryStep clamped = reserve.StepAfterNmi(samus, 16);
+    SamusReserveAutoRecoveryStep clamped = reserve.StepAfterFrame(samus, 16);
     AssertEqual(1, samus.Health, "reserve recovery clamps at maximum energy");
     AssertEqual(0, samus.ReserveEnergy, "maximum-energy branch clears remaining reserve");
     AssertTrue(clamped.Completed, "maximum-energy branch completes state $1B");
@@ -192,24 +195,24 @@ internal static void VerifyDoorOpeningTrajectories()
     // IRQ endpoint is destination+$20; the other three finish on the header coordinate.
     const ushort destinationX = 0x0300;
     const ushort destinationY = 0x0200;
-    var source = FixedPosition<RoomPixels>.FromWords(0x00a5, 0x4000, 0x0073, 0x8000);
-    var postNudge = FixedPosition<RoomPixels>.FromWords(0x0318, 0x4000, 0x0218, 0x8000);
-    var finalLayer2 = new Position16<Bg2Pixels>(0x0180, 0x0140);
+    var source = FixedPosition<RoomPixels>.FromStoredParts(0x00a5, 0x4000, 0x0073, 0x8000);
+    var postNudge = FixedPosition<RoomPixels>.FromStoredParts(0x0318, 0x4000, 0x0218, 0x8000);
+    var finalBackground = new Position16<BackgroundPixels>(0x0180, 0x0140);
 
     for (int direction = 0; direction < 4; direction++)
     {
         AssertEqual(
             direction >= 2,
-            RoomLoader.DoorTransitionAlignsX((DoorDirection)direction),
+            RoomLoader.DoorTransitionAlignsX(DoorRecordCodec.DecodeOrientation(checked((byte)direction)).Direction),
             $"door direction {direction} alignment axis");
-        var door = new CartridgeDoorHeader(
+        var door = new DoorDefinition(
             Name: "fixture door",
-            DestinationRoom: FixtureRoomHeaders.UnloadedDestination,
-            Orientation: new((DoorDirection)direction, DoorClosingBehavior.None),
-            PlmBlock: new(0, 0),
+            DestinationRoom: FixtureRooms.UnloadedDestination,
+            Orientation: DoorRecordCodec.DecodeOrientation(checked((byte)direction)),
+            RoomObjectBlock: new(0, 0),
             DestinationScreen: new(3, 2),
-            SamusDistance: 0x0100,
-            SetupCodePointer: DoorSetupCode.None);
+            SamusSpeed: DoorSamusSpeed.PixelsPerStep(1),
+            Setup: DoorSetupDefinitions.None);
         ushort finalCameraY = direction == 3
             ? (ushort)(destinationY + 0x20)
             : destinationY;
@@ -217,23 +220,22 @@ internal static void VerifyDoorOpeningTrajectories()
             door,
             source,
             new Position16<RoomPixels>(destinationX, finalCameraY),
-            finalLayer2,
-            postNudge);
+            finalBackground);
 
         // $82:E3C0 rebases both axes before the later E6A2 nudge. The
         // perpendicular axis must not start at the supplied post-nudge endpoint.
         AssertEqual(direction switch
         {
-            0 => 0x02aa4000u,
-            1 => 0x04a04000u,
-            _ => 0x03a54000u,
-        }, trajectory.SamusPosition.X.RawValue, $"door direction {direction} rebased initial Samus X");
+            0 => FixedCoordinate.Of(0x02aa, 0x4000),
+            1 => FixedCoordinate.Of(0x04a0, 0x4000),
+            _ => FixedCoordinate.Of(0x03a5, 0x4000),
+        }, trajectory.SamusPosition.X, $"door direction {direction} rebased initial Samus X");
         AssertEqual(direction switch
         {
-            2 => 0x01938000u,
-            3 => 0x036d8000u,
-            _ => 0x02738000u,
-        }, trajectory.SamusPosition.Y.RawValue, $"door direction {direction} rebased initial Samus Y");
+            2 => FixedCoordinate.Of(0x0193, 0x8000),
+            3 => FixedCoordinate.Of(0x036d, 0x8000),
+            _ => FixedCoordinate.Of(0x0273, 0x8000),
+        }, trajectory.SamusPosition.Y, $"door direction {direction} rebased initial Samus Y");
 
         int expectedFrames = direction switch
         {
@@ -242,7 +244,7 @@ internal static void VerifyDoorOpeningTrajectories()
             3 => 55,
             _ => throw new InvalidOperationException(),
         };
-        AssertEqual(expectedFrames, trajectory.RemainingFrames,
+        AssertEqual(expectedFrames, trajectory.Scroll.UpdatesLeft,
             $"door direction {direction} remaining IRQ calls after setup");
         AssertEqual(direction switch
         {
@@ -266,36 +268,31 @@ internal static void VerifyDoorOpeningTrajectories()
             2 => new Offset16<RoomPixels>(0, 4),
             _ => new Offset16<RoomPixels>(0, -4),
         };
-        var layer2Step = new Offset16<Bg2Pixels>(cameraStep.X, cameraStep.Y);
+        var layer2Step = new Offset16<BackgroundPixels>(cameraStep.X, cameraStep.Y);
         int samusStepRaw = direction is 0 or 2 ? 0x0001_0000 : -0x0001_0000;
         Position16<RoomPixels> previousCamera = trajectory.CameraPosition;
-        Position16<Bg2Pixels> previousLayer2 = trajectory.Layer2Position;
+        Position16<BackgroundPixels> previousLayer2 = trajectory.BackgroundPosition;
         FixedPosition<RoomPixels> previousSamus = trajectory.SamusPosition;
         for (int frame = 0; frame < expectedFrames; frame++)
         {
             bool completed = trajectory.Advance();
-            if (direction == 3)
-            {
-                AssertEqual(frame >= 3, trajectory.RecalculatesScrollAfterAdvance,
-                    $"up-door counter {frame + 2} streaming gate");
-            }
             AssertEqual(frame == expectedFrames - 1, completed,
                 $"door direction {direction} completion call");
             AssertEqual(cameraStep, trajectory.CameraPosition - previousCamera,
                 $"door direction {direction} per-IRQ camera step");
-            AssertEqual(layer2Step, trajectory.Layer2Position - previousLayer2,
+            AssertEqual(layer2Step, trajectory.BackgroundPosition - previousLayer2,
                 $"door direction {direction} per-IRQ layer-two step");
-            uint expectedTravelRaw = unchecked((direction < 2 ? previousSamus.X : previousSamus.Y).RawValue + (uint)samusStepRaw);
-            AssertEqual(expectedTravelRaw, (direction < 2 ? trajectory.SamusPosition.X : trajectory.SamusPosition.Y).RawValue,
+            FixedCoordinate expectedTravel = SixteenSixteenWords.ToCoordinate(unchecked(SixteenSixteenWords.Compose(direction < 2 ? previousSamus.X : previousSamus.Y) + (uint)samusStepRaw));
+            AssertEqual(expectedTravel, direction < 2 ? trajectory.SamusPosition.X : trajectory.SamusPosition.Y,
                 $"door direction {direction} per-IRQ Samus 16.16 step with 32-bit wrap");
             AssertEqual(direction < 2 ? previousSamus.Y : previousSamus.X,
                 direction < 2 ? trajectory.SamusPosition.Y : trajectory.SamusPosition.X,
                 $"door direction {direction} leaves Samus's perpendicular axis untouched");
             previousCamera = trajectory.CameraPosition;
-            previousLayer2 = trajectory.Layer2Position;
+            previousLayer2 = trajectory.BackgroundPosition;
             previousSamus = trajectory.SamusPosition;
         }
-        AssertEqual(finalLayer2, trajectory.Layer2Position,
+        AssertEqual(finalBackground, trajectory.BackgroundPosition,
             $"door direction {direction} layer two reaches its endpoint on the final step");
 
         ushort preSnapCameraX = trajectory.CameraPosition.X;
@@ -313,14 +310,14 @@ internal static void VerifyDoorOpeningTrajectories()
             _ => finalCameraY,
         }, preSnapCameraY, $"door direction {direction} final streamed camera Y");
 
-        trajectory.SnapLayerOneToDestination();
+        trajectory.SnapCameraToDestination();
         AssertEqual(new Position16<RoomPixels>(destinationX, finalCameraY), trajectory.CameraPosition,
             $"door direction {direction} final camera snap");
-        AssertEqual(finalLayer2, trajectory.Layer2Position,
+        AssertEqual(finalBackground, trajectory.BackgroundPosition,
             $"door direction {direction} snap leaves layer two at its streamed endpoint");
-        AssertEqual(0, trajectory.RemainingFrames,
+        AssertEqual(0, trajectory.Scroll.UpdatesLeft,
             $"door direction {direction} exhausts IRQ frame count");
-        AssertTrue(trajectory.SamusPosition != trajectory.FinalSamusPosition,
+        AssertTrue(trajectory.SamusPosition != postNudge,
             $"door direction {direction} leaves $82:E6A2 nudge for its later phase");
     }
 
@@ -328,35 +325,30 @@ internal static void VerifyDoorOpeningTrajectories()
         "  Doors: all four IRQ trajectories, frame counts, endpoints, and delayed nudge agree.");
 }
 
-/// <summary>Checks installed credits rows advance on half-pixel scroll boundaries and wrap the circular tilemap.</summary>
+/// <summary>
+/// Checks the credits roll scrolls half a pixel an update and finishes on the update it has scrolled its whole length and
+/// on past its end, then scrolls no further (#1467, #1601).
+/// </summary>
 internal static void VerifyCreditsObjectInterpreter()
 {
-    ushort[][] rows = Enumerable.Range(0, 33)
-        .Select(index => Enumerable.Repeat((ushort)(0x0100 + index), 32).ToArray())
-        .ToArray();
-    var credits = new CreditsObjectState(
-        CreditsPresentation.FromCompiledRowsForVerification(rows));
-    for (int frame = 0; frame < 15; frame++)
-        AssertTrue(!credits.Step().CopiedRow, "credits waits sixteen half-pixel frames");
-    CreditsObjectStepResult first = credits.Step();
-    AssertTrue(first.CopiedRow, "credits copies first row at eight-pixel boundary");
-    AssertEqual(1, credits.DestinationRow, "credits advances circular destination row");
-    AssertEqual((ushort)0x0100, credits.Tilemap[0], "credits copies installed first row");
-
-    for (int row = 1; row < rows.Length; row++)
-        for (int frame = 0; frame < 16; frame++)
-            credits.Step();
-    AssertEqual(1, credits.DestinationRow, "credits destination wraps after thirty-two rows");
-    AssertEqual((ushort)0x0120, credits.Tilemap[0], "wrapped row replaces circular row zero");
-
-    CreditsObjectStepResult ending = default;
+    var credits = new CreditsScroll();
     for (int frame = 0; frame < 16; frame++)
-        ending = credits.Step();
-    AssertTrue(ending.Finished && !credits.Enabled,
-        "compiled credits disable the row object one boundary after the final row");
+        credits.Step();
+    AssertEqual(8, credits.ScrolledPixels, "the roll scrolls eight pixels in sixteen half-pixel updates");
+
+    // Half a pixel an update: the roll reaches its finishing scroll on update twice that distance.
+    int finishingUpdate = 2 * CreditsRollLines.FinishingScroll;
+    for (int frame = 16; frame < finishingUpdate - 1; frame++)
+        credits.Step();
+    AssertTrue(!credits.Finished && credits.Enabled, "the roll still scrolls on the update before its finishing scroll");
+    credits.Step();
+    AssertTrue(credits.Finished && !credits.Enabled, "the roll finishes on the update it scrolls past its end");
+    AssertEqual(CreditsRollLines.FinishingScroll, credits.ScrolledPixels, "the roll finishes having scrolled its length and on past its end");
+    credits.Step();
+    AssertEqual(CreditsRollLines.FinishingScroll, credits.ScrolledPixels, "a finished roll scrolls no further");
 
     Console.WriteLine(
-        "  Credits: half-pixel scroll, installed rows, circular staging, and completion agree.");
+        "  Credits: half-pixel scroll and completion agree.");
 }
 
 /// <summary>Runs the retail ending state through escape, rewards, percentage, and final hold when its ROM oracle is available.</summary>
@@ -378,30 +370,28 @@ internal static void VerifyEndingCreditsState()
     }
 
     var bus = new SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace(rom);
-    var audio = new SuperMetroid.Core.Audio.CartridgeAudioState();
+    var audio = SuperMetroid.Core.Audio.AudioQueues.Standalone();
     var ending = CreateRetailEndingFixture(audio, gameTimeHours: 2, gameTimeMinutes: 59);
-    ending.InstalledArtwork.BindStaffCredits(CreditsPresentation.Load(new MemoryStream(
-        SuperMetroid.AssetExtraction.Frontend.Ending.CreditsPresentationExtractor.Extract(bus))));
-    EndingCreditsPhase previous = ending.Stage.Phase;
+    EndingCreditsPhase previous = ending.Phase;
     var reached = new HashSet<EndingCreditsPhase> { previous };
     int renderedTransitions = 0;
 
-    for (int frame = 0; frame < 60_000 && ending.Stage.Phase != EndingCreditsPhase.SeeYouNextMission; frame++)
+    for (int frame = 0; frame < 60_000 && ending.Phase != EndingCreditsPhase.SeeYouNextMission; frame++)
     {
         ending.Step();
         audio.AdvanceFrame(default);
-        if (ending.Stage.Phase != previous)
+        if (ending.Phase != previous)
         {
-            previous = ending.Stage.Phase;
+            previous = ending.Phase;
             reached.Add(previous);
-            Rgba32[] pixels = ending.Render();
-            AssertEqual(FrontendFrame.Width * FrontendFrame.Height, pixels.Length,
+            RgbaPixel[] pixels = ending.Render();
+            AssertEqual(SuperMetroid.Core.Spatial.ScreenGeometry.ScreenWidthPixels * SuperMetroid.Core.Spatial.ScreenGeometry.ScreenHeightPixels, pixels.Length,
                 $"ending {previous} frame size");
             renderedTransitions++;
         }
     }
 
-    AssertEqual(EndingCreditsPhase.SeeYouNextMission, ending.Stage.Phase,
+    AssertEqual(EndingCreditsPhase.SeeYouNextMission, ending.Phase,
         "ending reaches the retail final hold state");
     AssertTrue(reached.Contains(EndingCreditsPhase.ZebesExplosionAnimation),
         "ending executes the sprite-opcode-driven Zebes explosion");
@@ -420,32 +410,33 @@ internal static void VerifyEndingCreditsState()
     AssertEqual(EndingReward.Helmetless, middle.Stage.EndingReward, "three-to-ten-hour ending branch");
     AssertEqual(EndingReward.Armored, slow.Stage.EndingReward, "ten-hour ending branch");
 
-    var percentageTilemap = new ushort[0x400];
-    Array.Fill(percentageTilemap, (ushort)0x007f);
-    var percentage = new EndingBackgroundTextState(new EndingBackgroundTextSetup { Tilemap = percentageTilemap, Inventory = new EndingInventorySnapshot(
+    var percentage = new EndingTypewriter(new EndingTypewriterSetup { Inventory = new EndingInventorySnapshot(
             MaxHealth: 1499,
             MaxReserveEnergy: 400,
             MaxMissiles: 230,
             MaxSuperMissiles: 50,
             MaxPowerBombs: 50,
-            CollectedItems: (SamusEquipmentFlags)0xf32f,
-            CollectedBeams: (SamusBeamFlags)0x100f), JapaneseText = false, Presentation = RetailPresentationFixture().EndingText, InstalledSequence = EndingTextSequence.ItemPercentage });
-    var percentageScreen = new EndingScreen();
+            CollectedItems: (SamusEquipmentFlags.VariaSuit | SamusEquipmentFlags.SpringBall | SamusEquipmentFlags.MorphBall | SamusEquipmentFlags.ScrewAttack | SamusEquipmentFlags.GravitySuit | SamusEquipmentFlags.HiJumpBoots | SamusEquipmentFlags.SpaceJump | SamusEquipmentFlags.Bombs | SamusEquipmentFlags.SpeedBooster | SamusEquipmentFlags.GrappleBeam | SamusEquipmentFlags.XrayScope),
+            CollectedBeams: SamusBeamFlags.Charge | SamusBeamFlags.Wave | SamusBeamFlags.Ice | SamusBeamFlags.Spazer | SamusBeamFlags.Plasma), Language = TextLanguage.English, Text = RetailPresentationFixture().EndingText }, EndingTextSequence.ItemPercentage);
     for (int frame = 0; frame < 4_000 && !percentage.Completed; frame++)
-        percentage.Step(percentageScreen);
-    AssertTrue(percentage.Completed && percentage.RequestedItemPercentageScroll,
+        percentage.Step();
+    AssertTrue(percentage.Completed && percentage.TypesItemPercentage,
         "item-percentage object reaches its native scroll handoff");
-    AssertEqual((ushort)0x3861, percentageTilemap[462], "100% hundreds top tile");
-    AssertEqual((ushort)0x3860, percentageTilemap[463], "100% tens top tile");
-    AssertEqual((ushort)0x3860, percentageTilemap[464], "100% units top tile");
-    AssertEqual((ushort)0x386a, percentageTilemap[465], "100% percent-sign top tile");
+    // The digits and the percent sign are pictures shown left to right from the hundreds digit's corner (#1467, #1555).
+    EndingShownText[] digits = [.. percentage.Shown().Where(text => text.Corner.Y == EndingResultTextLayout.PercentageHundredsCorner.Y)];
+    string[] hundredPercent = [EndingPictureNames.PercentDigit(1), EndingPictureNames.PercentDigit(0), EndingPictureNames.PercentDigit(0),
+        EndingPictureNames.PercentSign];
+    AssertTrue(digits.Select(text => text.Picture).SequenceEqual(hundredPercent), "100% shows one, zero, zero and the percent sign");
+    AssertTrue(digits.Select(text => (int)text.Corner.X).SequenceEqual(Enumerable.Range(0, hundredPercent.Length)
+            .Select(place => EndingResultTextLayout.PercentageHundredsCorner.X + place * EndingResultTextLayout.GlyphPixels)),
+        "100% places its glyphs one glyph apart from the hundreds digit");
 
     Console.WriteLine(
         "  Ending: escape, explosion, clear time, credits, rewards, 100% count, and final hold agree.");
 }
 
 /// <summary>Presses and releases an options button so successive menu inputs have distinct edges.</summary>
-private static void PressOptions(GameOptionsMenuState options, SnesButton button)
+private static void PressOptions(GameOptionsMenuState options, ControllerButton button)
 {
     options.Step(button);
     options.Step(0);
@@ -454,12 +445,12 @@ private static void PressOptions(GameOptionsMenuState options, SnesButton button
 /// <summary>Advances neutral options frames until the expected phase or fails at the bounded frame limit.</summary>
 private static void StepOptionsUntil(
     GameOptionsMenuState options,
-    GameOptionsPhase expected,
+    GameOptionsPage expected,
     int maximumFrames = 80)
 {
-    for (int frame = 0; frame < maximumFrames && options.Phase != expected; frame++)
+    for (int frame = 0; frame < maximumFrames && !(options.Phase == GameOptionsPhase.Browsing && options.Page == expected); frame++)
         options.Step(0);
-    AssertEqual(expected, options.Phase, $"options reaches {expected}");
+    AssertTrue(options.Phase == GameOptionsPhase.Browsing && options.Page == expected, $"options browses the {expected} page");
 }
 
     /// <summary>Runs door opening trajectory and alignment parity suites from the verification command line.</summary>

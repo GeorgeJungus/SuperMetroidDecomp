@@ -1,135 +1,66 @@
 namespace SuperMetroid.Core.Bosses.Botwoon;
-/// <summary>Compiled fixed geometry and path metadata for Botwoon's room navigation.</summary>
+/// <summary>The fixed geometry and paths of Botwoon's navigation through his room.</summary>
 internal static class BotwoonNavigationDefinitions
 {
 
     /// <summary>
-    /// <c>$B3:989D</c>: random bits 1-3 pick an even action offset 0-14 when Botwoon leaves a hole outside
-    /// its health phases; offsets 0, 2 and 4 follow an authored path and the rest spit from the hole.
+    /// Whether Botwoon, leaving a hole at full speed after his first action, follows an authored path rather than spitting
+    /// from the hole: three chances in eight.
     /// </summary>
-    internal const ushort ActionChoiceMask = 0x000e;
+    internal static readonly RandomChance FollowsAuthoredPath = RandomChance.Lowest(3, BotwoonRandomRolls.PathChoice);
 
-    /// <summary>Random bits 3-4 pick one of the target hole's four path descriptors.</summary>
-    internal const ushort PathChoiceMask = 0x0018;
+    /// <summary>Whether Botwoon starts its next path inside the hole (#2479): one path in two.</summary>
+    internal static readonly RandomChance StartsInsideHole = RandomChance.Highest(1, RandomSampleField.OneOf(2));
 
-    /// <summary>The head-position history ring's X/Y samples.</summary>
-    internal const int HistoryEntries = 256;
-
-    /// <summary>Bytes per history sample in native WRAM; native cursors and spacings are entry indices times this.</summary>
-    internal const int HistoryEntryBytes = 4;
-
-    /// <summary>Wraps a history-ring index, as the native <c>AND #$03FF</c> does to its byte offset.</summary>
-    internal static int WrapHistoryIndex(int index) => index & (HistoryEntries - 1);
-
-    /// <summary>Random bits below the path variant: bits 3-4 select one of a hole's four path descriptors.</summary>
-    internal const int PathChoiceVariantShift = 3;
-
-    /// <summary>Path descriptors authored for each source hole and visibility.</summary>
-    internal const int PathVariantsPerHole = 4;
-
-    /// <summary>The first of the sixteen path choices that begin inside a hole; the visible choices precede them.</summary>
-    internal const int HiddenPathChoiceBase = 16;
-
-    /// <summary>The number of authored path choices: four variants from each of four holes, visible or hidden.</summary>
-    internal const int PathChoiceCount = 32;
+    /// <summary>The holes in the order a walk's choices list them: left, bottom, top and right.</summary>
+    private static readonly BotwoonHole[] HoleOrder = [BotwoonHole.Left, BotwoonHole.Bottom, BotwoonHole.Top, BotwoonHole.Right];
 
     /// <summary>
-    /// The four room holes in their authored order: left (centre 64,112), bottom (128,176), top (160,96) and right
-    /// (224,144). A hole's index here is its position in the path table's per-hole groups.
+    /// The hole a walk in the open leads to from each hole, chosen from four rolls of the walk's random draw (#2510): the
+    /// other three holes in turn, then back into the hole he left.
     /// </summary>
-    private static readonly BotwoonHoleDefinition[] Holes =
+    internal static readonly IReadOnlyDictionary<BotwoonHole, WeightedRandomChoice<BotwoonHole>> OpenDestinations =
+        BotwoonWalkDestinations.InTheOpen(HoleOrder, BotwoonRandomRolls.WalkDestination);
+
+    /// <summary>
+    /// The hole a walk inside the wall leads to from each hole, chosen from four rolls of the walk's random draw (#2510): the
+    /// other three holes in turn, the last of them taken by two rolls, since no wall path leads back into the hole he left.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<BotwoonHole, WeightedRandomChoice<BotwoonHole>> WallDestinations =
+        BotwoonWalkDestinations.InsideTheWall(HoleOrder, BotwoonRandomRolls.WalkDestination);
+
+    /// <summary>
+    /// The room holes in the order the game tests the head against them, last first: left, bottom, top and right, each at
+    /// the centre its definition holds.
+    /// </summary>
+    internal static readonly BotwoonHoleDefinition[] Holes =
     [
-        new(new(64 - 4, 112 - 4)),
-        new(new(128 - 4, 176 - 4)),
-        new(new(160 - 4, 96 - 4)),
-        new(new(224 - 4, 144 - 4)),
+        new(BotwoonHole.Left, new(64 - 4, 112 - 4)),
+        new(BotwoonHole.Bottom, new(128 - 4, 176 - 4)),
+        new(BotwoonHole.Top, new(160 - 4, 96 - 4)),
+        new(BotwoonHole.Right, new(224 - 4, 144 - 4)),
     ];
 
-    /// <summary>The number of room holes.</summary>
-    internal static int HoleCount => Holes.Length;
-
-    /// <summary>Returns the room hole at <paramref name="holeIndex"/>, zero through three.</summary>
-    internal static BotwoonHoleDefinition HoleAt(int holeIndex) =>
-        (uint)holeIndex < (uint)Holes.Length
-            ? Holes[holeIndex]
-            : throw new InvalidDataException($"Botwoon hole index {holeIndex} is invalid.");
-
     /// <summary>
-    /// Computes the 32 descriptors of <c>BotwoonMovementTable</c> at $B3:E150-$E24F
-    /// from the path choice: visible choices 0-15 and hidden choices 16-31, four per source hole.
+    /// How many steps before an authored path's end a backward walk starts. The walk begins on the path's
+    /// second-to-last step, so it never takes the last one, as the game's backward walks do.
     /// </summary>
-    internal static BotwoonPathDescriptorDefinition PathForChoice(int choice)
-    {
-        if ((uint)choice >= PathChoiceCount)
+    internal const int BackwardStartStepsBeforeEnd = 2;
+
+    /// <summary>The farthest a hole's distance on either axis is measured for its bearing, in pixels.</summary>
+    internal const int HoleBearingReach = 255;
+
+    /// <summary>The one-pixel movement each step of a path stands for: one pixel along each axis the step points along.</summary>
+    internal static IReadOnlyDictionary<BotwoonPathStep, Offset16<RoomPixels>> StepMovements { get; } =
+        new Dictionary<BotwoonPathStep, Offset16<RoomPixels>>
         {
-            throw new InvalidDataException(
-                $"Botwoon path choice {choice} is invalid.");
-        }
-
-        bool hidden = choice >= HiddenPathChoiceBase;
-        int source = choice % HiddenPathChoiceBase / PathVariantsPerHole;
-        int destinationRank = choice % PathVariantsPerHole;
-        // Visible choices visit the three other holes then return to the source.
-        // Hidden choices repeat the last other-hole choice instead of a self path.
-        int destination = !hidden && destinationRank == 3 ? source :
-            Math.Min(destinationRank, 2) + (Math.Min(destinationRank, 2) >= source ? 1 : 0);
-        bool backwards = hidden && source > destination;
-        int stream;
-        if (!hidden) stream = choice;
-        else
-        {
-            int lower = Math.Min(source, destination);
-            int upper = Math.Max(source, destination);
-            // Lexicographic rank of an unordered pair among four holes.
-            stream = HiddenPathChoiceBase + lower * (7 - lower) / 2 + upper - lower - 1;
-        }
-        return new(PathBoundary(stream + (backwards ? 1 : 0), !backwards),
-            backwards ? (short)-1 : (short)0, destination);
-    }
-
-    /// <summary>
-    /// Finds the ordinal (-128, 0) stream separator; the earlier (-128, -16) terminator
-    /// in the second visible stream is followed by padding and does not start another stream.
-    /// Reverse descriptors start at the separator, for the consumer's two-sample rewind.
-    /// </summary>
-    private static int PathBoundary(int ordinal, bool afterSeparator)
-    {
-        for (int sampleIndex = 0; sampleIndex < BotwoonMovementSampleData.Count; sampleIndex++)
-        {
-            Offset16<RoomPixels> sample = MovementSample(sampleIndex);
-            if (sample.X == sbyte.MinValue && sample.Y == 0 && ordinal-- == 0)
-                return sampleIndex + (afterSeparator ? 1 : 0);
-        }
-        throw new InvalidDataException("Botwoon movement stream separator is missing.");
-    }
-
-    /// <summary>
-    /// Returns the compiled signed movement sample at <paramref name="sampleIndex"/> in the authored corpus. A
-    /// component of <see cref="sbyte.MinValue"/> is the authored stream separator/terminator.
-    /// </summary>
-    internal static Offset16<RoomPixels> MovementSample(int sampleIndex)
-    {
-        if ((uint)sampleIndex >= (uint)BotwoonMovementSampleData.Count)
-        {
-            throw new InvalidDataException(
-                $"Botwoon movement sample {sampleIndex} is outside the authored sample corpus.");
-        }
-
-        byte packed = BotwoonMovementSampleData.At(sampleIndex);
-        return new Offset16<RoomPixels>(
-            DecodeMovementComponent(packed >> 4),
-            DecodeMovementComponent(packed & 0x0f));
-    }
-
-    /// <summary>Expands one packed movement nibble to an authored step or stream separator.</summary>
-    private static sbyte DecodeMovementComponent(int code) => code switch
-    {
-        0 => sbyte.MinValue,
-        1 => -16,
-        2 => -1,
-        3 => 0,
-        4 => 1,
-        _ => throw new InvalidDataException(
-            $"Compiled Botwoon movement component code {code} is invalid."),
-    };
+            [BotwoonPathStep.Up] = new(0, -1),
+            [BotwoonPathStep.UpRight] = new(1, -1),
+            [BotwoonPathStep.Right] = new(1, 0),
+            [BotwoonPathStep.DownRight] = new(1, 1),
+            [BotwoonPathStep.Down] = new(0, 1),
+            [BotwoonPathStep.DownLeft] = new(-1, 1),
+            [BotwoonPathStep.Left] = new(-1, 0),
+            [BotwoonPathStep.UpLeft] = new(-1, -1),
+        };
 }

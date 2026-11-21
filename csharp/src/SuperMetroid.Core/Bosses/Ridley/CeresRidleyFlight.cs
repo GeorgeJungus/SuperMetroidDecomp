@@ -1,10 +1,7 @@
-﻿using SuperMetroid.Core.Bosses.Artwork;
+using SuperMetroid.Core.Rooms.Backgrounds;
 using SuperMetroid.Core.Areas.Ceres;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Fx;
-using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Enemies.Drawing;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Bosses.Ridley;
@@ -13,616 +10,412 @@ namespace SuperMetroid.Core.Bosses.Ridley;
 [RoomLifetime]
 internal sealed class CeresRidleyFlight
 {
-    /// <summary>Invokes the enemy AI table for Ridley's shared movement callbacks.</summary>
-    private readonly IEnemyDispatch _dispatch;
+    /// <summary>Sets up the enemies Ridley's flight spawns and runs their initialization.</summary>
+    private readonly IEnemyLifecycle _lifecycle;
     /// <summary>Provides room randomness and Ceres artwork state.</summary>
     private readonly EnemyRoomBinding _room;
-    /// <summary>Offsets the private Baby/door drawing hook during a room quake.</summary>
-    private readonly RoomEarthquake _earthquake;
-    /// <summary>Queues Ceres battle and getaway sound effects.</summary>
+    /// <summary>Queues Ceres Ridley's starting music.</summary>
     private readonly EnemyAudioQueue _audio;
-    /// <summary>Resolves the door and Mode-7 wall enemy records beside Ridley.</summary>
-    private readonly EnemySlotTable _slotTable;
-    /// <summary>Writes Ceres target colors and supplemental composite drawing.</summary>
-    private readonly EnemyPresentation _presentation;
-    /// <summary>Owns the shared Ridley encounter and its battle state.</summary>
+    /// <summary>Finds the free place the turning-floor wall enemy takes when Ridley spawns it.</summary>
+    private readonly EnemyPlaces _places;
+    /// <summary>The room's view of Ridley, which Ceres Ridley attaches himself to and whose escape progress he resets.</summary>
     private readonly RidleyEncounter _ridleyEncounter;
-    /// <summary>The session's installed boss artwork.</summary>
-    private readonly BossArtworkBinding _bossArtwork;
-
+    /// <summary>Shows Ridley's colours over the room once he has begun his encounter.</summary>
+    private readonly EnemyPresentation _presentation;
+    /// <summary>Builds the walls of the getaway chamber the flight spawns.</summary>
+    private readonly CeresDoorFactory _getawayWalls;
 
     /// <summary>Builds the component from the collaborators it uses.</summary>
     internal CeresRidleyFlight(CeresRidleyFlightDependencies dependencies)
     {
-        _dispatch = dependencies.Dispatch;
+        _lifecycle = dependencies.Lifecycle;
         _room = dependencies.Room;
-        _earthquake = dependencies.Earthquake;
         _audio = dependencies.Audio;
-        _slotTable = dependencies.SlotTable;
-        _presentation = dependencies.Presentation;
+        _places = dependencies.Places;
         _ridleyEncounter = dependencies.RidleyEncounter;
-        _bossArtwork = dependencies.BossArtwork;
+        _presentation = dependencies.Presentation;
+        _getawayWalls = dependencies.GetawayWalls;
     }
 
     /// <summary>
-    /// Ports the Ceres branch of <c>CeresRidley_Init</c> at $A6:A0F5. The shared routine also
-    /// initializes Norfair Ridley ($E17F), but selecting that branch here would be fiction:
-    /// this loader currently has no saved boss-bit input and the playable path is fresh Ceres.
+    /// Sets Ceres Ridley up as he spawns and begins his encounter, which his body holds from then on (#2231); Norfair
+    /// Ridley sets himself up. A Ceres Ridley whose boss is already dead never spawns: the room's state once its boss is
+    /// dead places no Ridley, only its door.
     /// </summary>
-    internal void InitializeCeresRidley(RoomEnemySlot slot)
+    /// <param name="place">His body.</param>
+    /// <param name="warning">The room's foreground warning, which the self-destruct his getaway starts writes.</param>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal CeresRidleyState InitializeCeresRidley(RoomEnemyPlace place, RoomWarning warning)
     {
-        if (slot.SlotIndex != 0)
-        {
-            throw new InvalidDataException(
-                $"Ceres Ridley requires native enemy slot zero, not slot {slot.SlotIndex}.");
-        }
+        // Ceres Ridley starts with a fresh encounter, below, and the minimap stays off, which the room's load sees to once
+        // the enemies are loaded; Ceres has no arena to mark explored.
+        place.CollidesByFrameHitboxes = true;
 
-        // $A6:A10B-A12E clears the shared boss tilemap workspace, disables the minimap, and
-        // marks the room explored. Those consumers are not yet represented by RoomEnemySystem;
-        // every actor-owned write that follows is retained below.
-        slot.PaletteIndex = EnemyPaletteBits.Palette7;
-        slot.ExtraProperties = slot.ExtraProperties.With(EnemyExtraProperties.UsesExtendedSpritemap);
-
-        // Native bits $1000 and $0400 are proven by the initializer, but $1000 has not yet
-        // been given a cross-enemy semantic name. Preserve it raw; $0400 already has the
-        // verified IgnoreSamusCollision identity used by the scheduler.
-        slot.Properties = slot.Properties.With(EnemyProperties.BlocksPlasmaBeam);
-        slot.Properties = slot.Properties.With(EnemyProperties.IgnoreSamusCollision);
-        slot.Position = slot.Position.WithWhole(new(186, 169));
+        // He starts stopping the Plasma Beam and ignoring Samus.
+        place.Contact = place.Contact.With(EnemyContact.BlocksPlasmaBeam);
+        place.Contact = place.Contact.With(EnemyContact.IgnoresSamus);
+        place.Position = place.Position.WithWhole(CeresRidleyArenaDefinitions.Spawn);
         _ridleyEncounter.CeresStatus = CeresEscapeStatus.RidleyNotEscaped;
 
-        _ridleyEncounter.Ridley = new RidleyEnemyState
-        {
-            Function = RidleyAiFunction.WaitForDoorTransition,
-            FightMode = RidleyFightMode.NotFighting,
-            HitCounter = 0,
-            SpritemapPaletteIndex = SnesObjPalettes.Palette(7),
-            CommonDrawPaletteIndex = SnesObjPalettes.Palette(7),
-            MovementAnimationEnabled = false,
-            FacingDirection = RidleyFacing.Left,
-            IdleTailWhipEnabled = true,
-            TailDamage = 15,
-            Velocity = new EightEightVector<RoomPixels>(0, 0),
-            MovementMinimum = new Position16<RoomPixels>(40, unchecked((ushort)-32)),
-            MovementMaximum = new Position16<RoomPixels>(224, 176),
-            BabyProgram = AnimationProgramCursor<CeresBabyProgram>.Start(CeresBabyProgram.Initial),
-            BabyInstructionTimer = 1,
-            BabyFunction = CeresBabyFunction.CarriedInArms,
-            BabyCurrentPose = null,
-            BabyPosition = FixedPosition<RoomPixels>.FromWhole(slot.Position.Whole + CeresRidleyBabyScene.CeresBabyArmsAnchor),
-            WingFrame = 5,
-            WingAnimationTimer = NativeCountdown.Start(0),
-            WingAnimationTimerDelta = 0,
-            TailFunctionIndex = RidleyTailFunction.None,
-            TailAngleDelta = 1,
-            TailMinimumClockwiseAngle = RidleyTailDefinitions.InitialMinimumClockwise,
-            TailMaximumCounterClockwiseAngle = RidleyTailDefinitions.InitialMaximumCounterClockwise,
-            ClockwiseWhipTarget = null,
-            CounterClockwiseWhipTarget = null,
-            TailWhipRequest = 0,
-            TailExtensionSpeed = 240,
-            IdealInterSegmentTailAngle = RidleyTailDefinitions.IdealInterSegmentSpacing,
-            TailSegments = RidleyTail.CreateInitialRidleyTailSegments(),
-        };
-        StartRidleyProgram(_ridleyEncounter.Ridley, slot, RidleyBodyProgram.Initial);
-        // `$A6:A280` ends Ceres Ridley's initialization by queuing music zero (stop).
-        _audio.QueueInitializationMusicDelayed8(MusicCommand.Stop);
+        var ridley = new CeresRidleyState(place.Position.Whole, warning);
+        _ridleyEncounter.BeginCeres(place, ridley);
+        RidleyFlight.StartAnimation(ridley.Flight, place, RidleyAnimations.Standing);
+        // Ceres Ridley's setup ends by stopping the music.
+        _audio.RequestRoomEnemyStartMusic(MusicRequest.Stop);
 
-        // WriteColorsToTargetPalette($140, $A6:E16F, $20) installs the Ceres door and Baby
-        // Metroid container palettes. This runtime exposes the final target directly in
-        // CGRAM, matching the established Ceres-door palette seam.
-        (_bossArtwork.CeresRidleyColors ?? throw new InvalidOperationException(
-            "Ceres Ridley requires installed start colors.")).ApplyStart(_presentation.Cgram);
-
-        // The native loop clears target-palette byte offsets $1E2..$1FE: OBJ palette seven,
-        // colors one through fifteen. Color zero belongs to the shared transparent backdrop
-        // and is intentionally left untouched.
-        _presentation.BossPalettes().CeresRidleyRevealedObjects.Fill(Bgr555.Black);
+        // He arrives with the door's, container's and Baby's colours, his own hidden in black for his eye and body fades.
+        ridley.Colours.ShowCeresArrival();
+        _presentation.BossShadings.Show(BossShadingLayer.Ridley, ridley.Colours);
+        return ridley;
     }
 
-    /// <summary>Applies the crossing-frame -16 then +20 velocity changes before shared Ridley motion.</summary>
-    internal static void TickCeresRidleyLiftoffDecelerating(
-        RoomEnemySlot slot,
-        RidleyEnemyState state)
+    /// <summary>Ceres Ridley's lift-off starts his rise toward his hover.</summary>
+    /// <param name="state">Ridley's state.</param>
+    internal static void LiftOff(CeresRidleyState state) => Ensure.NotNull(state).Phase = CeresRidleyPhase.LiftoffAccelerating;
+
+    /// <summary>
+    /// Ceres Ridley cuts his fireballing short when Samus's energy is low (<see cref="CeresRidleyFightDefinitions.SamusLowEnergy"/>): his hover lasts only the cut's updates
+    /// (<see cref="CeresRidleyFlightDefinitions.FireballingCutShortUpdates"/>), and he
+    /// continues in the fireballing's end for the way he faces, which nothing in the fireballing turns.
+    /// </summary>
+    /// <param name="state">Ridley's state.</param>
+    /// <param name="samus">Samus, whose energy decides the cut.</param>
+    internal static RidleyBodySegment? CutFireballingShort(CeresRidleyState state, SamusState samus)
     {
-        // The fallthrough from A6AF deliberately applies both -16 and +20 on the crossing
-        // frame. Do not combine these into a single acceleration outside this state.
-        state.Velocity = state.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(state.Velocity.Y.RawValue + 20))));
-        if (unchecked((short)(slot.Position.Y.Whole - 80)) < 0)
+        if (Ensure.NotNull(samus).Health >= CeresRidleyFightDefinitions.SamusLowEnergy)
+            return null;
+        Ensure.NotNull(state).PhaseTimer.LastFor(CeresRidleyFlightDefinitions.FireballingCutShortUpdates);
+        return RidleyAnimations.FireballingEnd.For(state.Flight.FacingDirection);
+    }
+
+    /// <summary>Slows Ridley's rise by its slowing step each update until he climbs past his hover line, where he starts hovering.</summary>
+    internal static void TickCeresRidleyLiftoffDecelerating(
+        RoomEnemyPlace place,
+        CeresRidleyState state)
+    {
+        // On the update the rise starts slowing, his speed takes both the rise's step and the slowing's.
+        // The rise carries Ridley past his hover line, above where the slowing starts, within a few updates.
+        state.Flight.Velocity = state.Flight.Velocity.WithY(state.Flight.Velocity.Y + CeresRidleyFlightDefinitions.LiftoffSlowingStep);
+        if (RidleyFlight.SignedPlace(place).Y < CeresRidleyArenaDefinitions.HoverLineY)
         {
-            state.Function = RidleyAiFunction.CeresHovering;
+            BeginHover(state);
             state.FightMode = RidleyFightMode.Fighting;
         }
     }
 
+    /// <summary>Starts his hover, which waits its updates outside the hover box before he attacks anyway.</summary>
+    internal static void BeginHover(CeresRidleyState state)
+    {
+        state.Phase = CeresRidleyPhase.Hovering;
+        state.HoverWait.LastFor(CeresRidleyFlightDefinitions.HoverWaitUpdates);
+    }
+
     /// <summary>Tests the scripted shot-count and Samus-energy exits, then admits attacks only inside the hover box.</summary>
     internal void TickCeresRidleyHover(
-        RoomEnemySlot slot,
-        RidleyEnemyState state,
-        SamusState? samus)
+        RoomEnemyPlace place,
+        CeresRidleyState state,
+        SamusState samus)
     {
-        // Ceres Ridley never loses the ordinary enemy-health word. His shot AI increments
-        // this separate counter and A6E8 treats 100 contacts as the scripted win condition.
-        if (state.HitCounter >= 100)
+        // Ceres Ridley never loses health. Each shot that hits him counts here, and the fight ends in the fake
+        // retreat once enough have.
+        if (state.HitCounter >= CeresRidleyFightDefinitions.HitsToDriveOff)
         {
             state.FightMode = RidleyFightMode.NotFighting;
-            state.Function = RidleyAiFunction.CeresFakeRetreatMoveToPosition;
-            TickCeresRidleyFakeRetreatMoveToPosition(slot, state);
+            state.Phase = CeresRidleyPhase.FakeRetreatMoveToPosition;
+            TickCeresRidleyFakeRetreatMoveToPosition(place, state);
             return;
         }
 
-        // The other original termination route is Samus energy below 30. A synthetic room
-        // fixture may omit Samus, in which case only the shot-counter route is meaningful.
-        // $A6:A706 jumps into the real retreat, so its first acceleration runs this call.
-        if (samus is not null && samus.Health < 30)
+        // The fight's other end is Samus's energy falling low: the real retreat starts and takes its first
+        // acceleration in this same update.
+        if (samus.Health < CeresRidleyFightDefinitions.SamusLowEnergy)
         {
             state.FightMode = RidleyFightMode.NotFighting;
             BeginCeresRidleyRetreat(state);
-            TickCeresRidleyRetreat(slot, state);
+            TickCeresRidleyRetreat(place, state);
             return;
         }
 
-        // A6:A763 is the shared cooldown/return-to-hover movement: accelerate toward
-        // ($00C0,$0064) using divisor table entry zero.
-        AccelerateRidleyToward(slot, state, target: new(192, 100), divisorIndex: 0);
-        if (!IsWithinRidleyRectangle(slot, new(192, 100), new(8, 8)))
+        // He returns to his hover: he accelerates toward the hover point with the hover's inertia.
+        AccelerateRidleyToward(place, state.Flight, target: CeresRidleyArenaDefinitions.HoverPoint, divisor: CeresRidleyFlightDefinitions.HoverDivisor);
+        if (!RidleyFlight.IsWithinRectangle(place, CeresRidleyArenaDefinitions.HoverPoint, CeresRidleyArenaDefinitions.HoverReach))
         {
-            // Shitroid_Func_2 returns zero on rectangle overlap. $A6:A6E8 therefore waits
-            // only while Ridley is still outside the hover box, with $7C as the authentic
-            // timeout. The previous translation inverted this branch and selected attacks
-            // while he was still above the arena, making every fireball route hit its
-            // intentional 48-frame bailout before the mouth animation could begin.
-            state.HoverCounter++;
-            if (state.HoverCounter < 124)
+            // The hover waits only while Ridley is still outside the hover box, for at most its wait.
+            if (state.HoverWait.StepKeepsRunning())
                 return;
         }
 
-        state.Function = CeresRidleyAttackDefinitions.SelectAttack(_room.Random.Read());
-        state.HoverCounter = 0;
+        state.Phase = CeresRidleyAttackDefinitions.Attack.Choose(_room.Random.Read());
+        // A move into his fireball position counts its wait above the hover line from the choice.
+        state.FireballMoveWait.LastFor(CeresRidleyFlightDefinitions.FireballMoveGiveUpUpdates);
     }
 
-    /// <summary>Steers Ridley into his fireball position and installs the mouth/fireball instruction stream.</summary>
-    internal void TickCeresRidleyFireballMove(RoomEnemySlot slot, RidleyEnemyState state)
+    /// <summary>Steers Ridley into his fireball position, where he starts his fireballing animation.</summary>
+    internal void TickCeresRidleyFireballMove(RoomEnemyPlace place, CeresRidleyState state)
     {
-        int verticalVelocity = state.Velocity.Y.SignedRawValue;
-        int magnitude = Math.Max(128, Math.Abs(verticalVelocity));
-        state.Velocity = state.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(verticalVelocity < 0 ? -magnitude : magnitude))));
-        AccelerateRidleyToward(slot, state, new(slot.Position.X.Whole, 88), 0);
+        state.Flight.Velocity = state.Flight.Velocity.WithY(
+            state.Flight.Velocity.Y.WithSpeedAtLeast(CeresRidleyFlightDefinitions.FireballMoveMinimumSpeed));
+        AccelerateRidleyToward(place, state.Flight, new Position16<RoomPixels>(place.Position.X.Whole, CeresRidleyArenaDefinitions.FireballMoveTargetY), CeresRidleyFlightDefinitions.HoverDivisor);
 
-        if (unchecked((short)(slot.Position.Y.Whole - 80)) < 0)
+        int height = RidleyFlight.SignedPlace(place).Y;
+        if (height < CeresRidleyArenaDefinitions.HoverLineY)
         {
-            state.HoverCounter++;
-            if (state.HoverCounter >= 48)
-                state.Function = RidleyAiFunction.CeresSwoopSetup;
+            if (state.FireballMoveWait.StepRunsOut())
+                state.Phase = CeresRidleyPhase.SwoopSetup;
             return;
         }
-        if (unchecked((short)(slot.Position.Y.Whole - 128)) >= 0)
+        if (height >= CeresRidleyArenaDefinitions.FireballLineY)
             return;
 
-        state.FireballBasePosition = slot.Position.Whole;
-        // Function $A782 installs the complete retail mouth/fireball instruction stream.
-        // Its $E84D/$E904/$E909 commands calculate and spawn bank-$86 actors; leaving this
-        // assignment out produces correct boss motion with a conspicuously silent attack.
-        StartRidleyProgram(state, slot, RidleyBodyProgram.Fireballing);
-        state.Function = RidleyAiFunction.CeresFireballShooting;
-        state.FunctionTimer = NativeCountdown.Start(224);
-        TickCeresRidleyFireballShooting(slot, state);
+        state.FireballBasePosition = place.Position.Whole;
+        // The fireball phase starts his mouth-and-fireball animation, whose cues aim and spawn the fireballs.
+        RidleyFlight.StartAnimation(state.Flight, place, RidleyAnimations.Fireballing);
+        state.Phase = CeresRidleyPhase.FireballShooting;
+        state.PhaseTimer.LastFor(CeresRidleyFlightDefinitions.FireballingUpdates);
+        TickCeresRidleyFireballShooting(place, state);
     }
 
-    /// <summary>Uses the current RNG word and native carry arithmetic to select the next fireball target.</summary>
-    internal void TickCeresRidleyFireballShooting(RoomEnemySlot slot, RidleyEnemyState state)
+    /// <summary>Selects the next fireball target from the base position and a jitter drawn from the current random number.</summary>
+    internal void TickCeresRidleyFireballShooting(RoomEnemyPlace place, CeresRidleyState state)
     {
-        // $A6:A7F9 reads RandomNumberSeed without generating a number.
+        // The aim reads the room's current random number without drawing a new one.
         int random = _room.Random.Read();
-        ushort jitter = (ushort)(random & 7);
-        if (unchecked((short)random) < 0)
-            jitter = unchecked((ushort)-jitter);
-        // Both targets use ADC without CLC. Carry is clear on entry (the enemy AI dispatcher's
-        // CLC/ADC at $A0:9083 and $A6:A7BA's in-range compare), so the X sum carries into Y.
-        bool carry = false;
-        ushort x = SnesCarry.AddWithCarry(checked(state.FireballBasePosition.X), jitter, ref carry);
-        ushort y = SnesCarry.AddWithCarry(checked(state.FireballBasePosition.Y), jitter, ref carry);
-        AccelerateRidleyToward(slot, state, new(x, y), 0);
-        state.FunctionTimer = state.FunctionTimer.Decrement().Remaining;
-        if (state.FunctionTimer.IsNegative)
-        {
-            state.HoverCounter = 0;
-            state.Function = RidleyAiFunction.CeresHovering;
-        }
+        int jitter = RidleyRandomDefinitions.FireballJitter.Of(random).Toward(BossRandomRolls.SideOf(random));
+        Position16<RoomPixels> target = CeresRidleyFireballTarget.Around(state.FireballBasePosition, jitter);
+        AccelerateRidleyToward(place, state.Flight, target, CeresRidleyFlightDefinitions.HoverDivisor);
+        if (state.PhaseTimer.StepRunsOut())
+            BeginHover(state);
     }
 
     /// <summary>Advances the attack lunge until its position threshold hands control to the swoop.</summary>
     internal static void TickCeresRidleyLunge(
-        RoomEnemySlot slot,
-        RidleyEnemyState state,
-        SamusState? samus)
+        RoomEnemyPlace place,
+        CeresRidleyState state,
+        SamusState samus)
     {
-        if (samus is null)
-            throw new InvalidOperationException("Ceres Ridley lunge requires the active Samus actor.");
-
-        ushort targetY = unchecked((short)(samus.Position.Y.Whole - 132)) < 0
-            ? (ushort)64
-            : unchecked((ushort)(samus.Position.Y.Whole - 68));
-        AccelerateRidleyToward(slot, state, new(samus.Position.X.Whole, targetY), 13);
-        bool reached = IsWithinRidleyRectangle(slot, new(samus.Position.X.Whole, targetY), new(2, 2));
-        state.FunctionTimer = state.FunctionTimer.Decrement().Remaining;
-        if (reached || state.FunctionTimer.IsNegative)
-        {
-            state.HoverCounter = 0;
-            state.Function = RidleyAiFunction.CeresHovering;
-        }
+        Position16<RoomPixels> target = samus.Position.Y.Whole < CeresRidleyArenaDefinitions.LungeSamusHighLineY
+            ? samus.Position.Whole.WithY(CeresRidleyArenaDefinitions.LungeHighTargetY)
+            : samus.Position.Whole - CeresRidleyArenaDefinitions.LungeAboveSamus;
+        AccelerateRidleyToward(place, state.Flight, target, CeresRidleyFlightDefinitions.LungeDivisor);
+        bool reached = RidleyFlight.IsWithinRectangle(place, target, CeresRidleyArenaDefinitions.LungeReach);
+        bool ranOut = state.PhaseTimer.StepRunsOut();
+        if (reached || ranOut)
+            BeginHover(state);
     }
 
-    /// <summary>Steers Ridley toward the swoop start point with the shared acceleration routine.</summary>
+    /// <summary>Steers Ridley toward the swoop start point with the shared acceleration.</summary>
     internal static void TickCeresRidleySwoopMoveToPosition(
-        RoomEnemySlot slot,
-        RidleyEnemyState state)
+        RoomEnemyPlace place,
+        CeresRidleyState state)
     {
-        AccelerateRidleyToward(slot, state, new(192, 80), 1);
-        if (unchecked((short)(slot.Position.Y.Whole - 96)) < 0)
+        AccelerateRidleyToward(place, state.Flight, CeresRidleyArenaDefinitions.SwoopStart, CeresRidleyFlightDefinitions.SweepDivisor);
+        if (RidleyFlight.SignedPlace(place).Y < CeresRidleyArenaDefinitions.SwoopStartLineY)
         {
-            state.Function = RidleyAiFunction.CeresSwoopDescendingAimingDown;
-            state.FunctionTimer = NativeCountdown.Start(10);
-            state.SwoopAngleAccumulator = SnesAngle.Zero;
+            state.Phase = CeresRidleyPhase.SwoopDescendingAimingDown;
+            state.PhaseTimer.LastFor(CeresRidleyFlightDefinitions.SwoopDiveUpdates);
+            state.Flight.SwoopHeading = RotationAngle.Zero;
         }
     }
 
-    /// <summary>Runs the swoop arc and publishes the one-frame tail-fling request at its bottom.</summary>
+    /// <summary>Turns his swoop toward its aim and moves to the swoop's next stage when the stage's timer runs out.</summary>
     internal static void TickCeresRidleySwoopPhase(
-        RidleyEnemyState state,
-        int angleDelta,
-        int targetAngle,
-        int targetMagnitude,
-        RidleyAiFunction nextFunction,
-        ushort nextTimer)
+        CeresRidleyState state,
+        TurnStep turn,
+        RotationAngle targetAngle,
+        SignedEightEight targetSpeed,
+        CeresRidleyPhase nextPhase,
+        int nextUpdates)
     {
-        UpdateRidleySwoopVelocity(state, angleDelta, targetAngle, targetMagnitude);
-        state.FunctionTimer = state.FunctionTimer.Decrement().Remaining;
-        if (state.FunctionTimer.IsNegative)
+        RidleyFlight.UpdateSwoopVelocity(state.Flight, turn, targetAngle, targetSpeed);
+        if (state.PhaseTimer.StepRunsOut())
         {
-            state.Function = nextFunction;
-            state.FunctionTimer = NativeCountdown.FromRaw(nextTimer);
+            state.Phase = nextPhase;
+            state.PhaseTimer.LastFor(nextUpdates);
         }
-    }
-
-    /// <summary>Applies native signed-word comparisons while reversing Ridley's swoop velocity.</summary>
-    internal static void UpdateRidleySwoopVelocity(
-        RidleyEnemyState state,
-        int angleDelta,
-        int targetAngle,
-        int targetMagnitude)
-    {
-        int magnitude = state.SwoopSpeedMagnitude;
-        if (magnitude < targetMagnitude)
-            magnitude = Math.Min(targetMagnitude, magnitude + 32);
-        else if (magnitude > targetMagnitude)
-            magnitude = Math.Max(targetMagnitude, magnitude - 32);
-        state.SwoopSpeedMagnitude = magnitude;
-
-        SnesAngle angle = state.SwoopAngleAccumulator.AddRaw(angleDelta);
-        // Native CMP branches on N, not signed less-than (N xor V). The heading wraps around the
-        // turn, particularly onto the half-turn recovery target after a rightward swoop.
-        bool negativeDifference = unchecked((short)(angle.RawValue - targetAngle)) < 0;
-        if (angleDelta < 0 ? negativeDifference : !negativeDifference)
-            angle = SnesAngle.NormalizeRaw(targetAngle);
-        state.SwoopAngleAccumulator = angle;
-        byte phase = angle.TableIndex;
-        state.Velocity = state.Velocity.WithX(new SnesSignedEightEight(EnemyTrigonometryTables.MultiplySignedSine((ushort)magnitude, new SnesByteAngle(phase))));
-        state.Velocity = state.Velocity.WithY(new SnesSignedEightEight(EnemyTrigonometryTables.MultiplySignedSine((ushort)magnitude, unchecked(new SnesByteAngle((byte)(phase + 64))))));
     }
 
     /// <summary>Switches the encounter into the initial scripted retreat.</summary>
-    private static void BeginCeresRidleyRetreat(RidleyEnemyState state)
+    private static void BeginCeresRidleyRetreat(CeresRidleyState state)
     {
-        state.Function = RidleyAiFunction.CeresRealRetreatRising;
-        state.MovementMinimum = state.MovementMinimum.WithY(unchecked((ushort)-192));
+        state.Phase = CeresRidleyPhase.RealRetreatRising;
+        state.Flight.MovementMinimum = state.Flight.MovementMinimum.WithY(CeresRidleyArenaDefinitions.RetreatMovementTop);
     }
 
-    /// <summary>Moves the 100-shot retreat toward the Baby retrieval staging point.</summary>
+    /// <summary>Moves the fake retreat his hits bring on toward the Baby retrieval staging point.</summary>
     internal static void TickCeresRidleyFakeRetreatMoveToPosition(
-        RoomEnemySlot slot,
-        RidleyEnemyState state)
+        RoomEnemyPlace place,
+        CeresRidleyState state)
     {
-        // Shared Ridley function $BD9A steers toward ($C0,$80). Ceres uses this only for
-        // the 100-shot "fake retreat"; the low-energy branch bypasses the Baby retrieval.
-        AccelerateRidleyToward(slot, state, new(192, 128), 1);
-        if (unchecked((short)(slot.Position.X.Whole - 192)) >= 0)
-            state.Function = RidleyAiFunction.CeresFakeRetreatRising;
+        // Ridley steers toward the fake retreat's point. Only the fake retreat his hits bring on takes the Baby back; the retreat
+        // at Samus's low energy leaves without it.
+        AccelerateRidleyToward(place, state.Flight, CeresRidleyArenaDefinitions.FakeRetreatPoint, CeresRidleyFlightDefinitions.SweepDivisor);
+        if (RidleyFlight.SignedPlace(place).X >= CeresRidleyArenaDefinitions.FakeRetreatPoint.X)
+            state.Phase = CeresRidleyPhase.FakeRetreatRising;
     }
 
-    /// <summary>Raises Ridley above Y=$20 before releasing the Baby into its independent fall.</summary>
+    /// <summary>Raises Ridley above the Baby's drop line (<see cref="CeresRidleyArenaDefinitions.BabyDropLineY"/>) before releasing the Baby into its independent fall.</summary>
     internal static void TickCeresRidleyFakeRetreatRising(
-        RoomEnemySlot slot,
-        RidleyEnemyState state)
+        RoomEnemyPlace place,
+        CeresRidleyState state)
     {
-        // $BD:BC raises Ridley past Y=$20 while the Baby still follows his original hand
-        // anchor. Crossing that line starts the Baby's independent falling function and a
-        // 21-underflow wait before Ridley changes to the retrieval pose.
-        state.MovementMinimum = state.MovementMinimum.WithY(unchecked((ushort)-192));
-        AccelerateRidleyToward(slot, state, new(192, unchecked((ushort)-128)), 1);
-        if (unchecked((short)(slot.Position.Y.Whole - 32)) < 0)
+        // Ridley rises past the drop line while the Baby still follows his original hand
+        // anchor. Crossing that line starts the Baby's independent fall and the wait
+        // before Ridley changes to the retrieval pose.
+        state.Flight.MovementMinimum = state.Flight.MovementMinimum.WithY(CeresRidleyArenaDefinitions.RetreatMovementTop);
+        AccelerateRidleyToward(place, state.Flight, CeresRidleyArenaDefinitions.RetreatPoint, CeresRidleyFlightDefinitions.SweepDivisor);
+        if (RidleyFlight.SignedPlace(place).Y < CeresRidleyArenaDefinitions.BabyDropLineY)
         {
-            state.BabyFunction = CeresBabyFunction.Drop;
-            state.Function = RidleyAiFunction.CeresWaitBeforeRetrievingBaby;
-            state.FunctionTimer = NativeCountdown.Start(21);
+            state.Baby.Drop();
+            state.Phase = CeresRidleyPhase.WaitBeforeRetrievingBaby;
+            state.PhaseTimer.LastFor(CeresRidleyFlightDefinitions.BabyRetrievalDelayUpdates);
         }
     }
 
     /// <summary>Steers Ridley's hand toward the falling Baby and accepts overlapping radius-four grasp rectangles.</summary>
-    internal static void TickCeresRidleyRetrieveBaby(RoomEnemySlot slot, RidleyEnemyState state)
+    internal static void TickCeresRidleyRetrieveBaby(RoomEnemyPlace place, CeresRidleyState state)
     {
-        // $BE03 flies Ridley's hand toward the falling Baby. The native collision compares
+        // The Baby grab flies Ridley's hand toward the falling Baby. The collision compares
         // two radius-four rectangles centered on the hand and Baby points.
-        AccelerateRidleyToward(slot, state, state.BabyPosition.Whole - CeresRidleyHandToBaby, 12);
+        AccelerateRidleyToward(place, state.Flight, state.Baby.Position.Whole - CeresRidleyArenaDefinitions.RetrievalHandAboveBaby, CeresRidleyFlightDefinitions.RetrievalDivisor);
 
-        Offset16<RoomPixels> fromHand = state.BabyPosition.Whole - (slot.Position.Whole + CeresRidleyBabyScene.CeresBabyFeetAnchor);
-        if (Math.Abs(fromHand.X) >= 8 || Math.Abs(fromHand.Y) >= 8)
+        Offset16<RoomPixels> fromHand = state.Baby.Position.Whole - (place.Position.Whole + CeresRidleyArenaDefinitions.BabyFeetAnchor);
+        if (Math.Abs(fromHand.X) >= CeresRidleyArenaDefinitions.BabyGraspReach || Math.Abs(fromHand.Y) >= CeresRidleyArenaDefinitions.BabyGraspReach)
         {
             return;
         }
 
-        state.BabyFunction = CeresBabyFunction.CarriedInFeet;
-        state.Velocity = state.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)-512)));
+        state.Baby.Action = CeresBabyAction.CarriedInFeet;
+        state.Flight.Velocity = state.Flight.Velocity.WithY(CeresRidleyFlightDefinitions.RetreatStartSpeed);
         BeginCeresRidleyRetreat(state);
     }
 
-    /// <summary>Accelerates Ridley toward the offscreen retreat point and begins the 64-frame getaway delay.</summary>
-    internal void TickCeresRidleyRetreat(RoomEnemySlot slot, RidleyEnemyState state)
+    /// <summary>Accelerates Ridley toward the offscreen retreat point and begins the getaway delay.</summary>
+    internal void TickCeresRidleyRetreat(RoomEnemyPlace place, CeresRidleyState state)
     {
-        // $A6:A971 accelerates toward the off-screen point ($00C0,$FF80). The signed test
-        // is performed before the common movement pass; once the origin is above Y=-128
-        // the 64-frame delay is installed and $A6:A99D falls through into its first tick.
-        AccelerateRidleyToward(slot, state, new(192, unchecked((ushort)-128)), 1);
-        if (unchecked((short)(slot.Position.Y.Whole + 128)) < 0)
+        // The retreat accelerates toward the off-screen point, and the check against the line comes before his
+        // movement. Once he is above the retreat point the delay starts, its first update the same update.
+        AccelerateRidleyToward(place, state.Flight, CeresRidleyArenaDefinitions.RetreatPoint, CeresRidleyFlightDefinitions.SweepDivisor);
+        if (RidleyFlight.SignedPlace(place).Y < CeresRidleyArenaDefinitions.RetreatPoint.Y)
         {
-            state.Function = RidleyAiFunction.CeresRetreatDelay;
-            state.FunctionTimer = NativeCountdown.Start(64);
+            state.Phase = CeresRidleyPhase.RetreatDelay;
+            state.PhaseTimer.LastFor(CeresRidleyFlightDefinitions.RetreatDelayUpdates);
             TickCeresRidleyRetreatDelay(state);
         }
     }
 
-    /// <summary><c>Function_RidleyCeres_RealRetreat_WritePalettesSpawnWalls</c> ($A6:A9A0).</summary>
-    internal void TickCeresRidleyRetreatDelay(RidleyEnemyState state)
+    /// <summary>Ends the retreat's delay: places the two wall actors, stops Ridley and recolours the chamber.</summary>
+    internal void TickCeresRidleyRetreatDelay(CeresRidleyState state)
     {
-        state.FunctionTimer = state.FunctionTimer.Decrement().Remaining;
-        if (!state.FunctionTimer.IsNegative)
+        if (state.PhaseTimer.StepKeepsRunning())
             return;
 
-        // $A6:A9A5 spawns the two $E23F wall actors before the following
-        // dispatcher switches BG mode. They are not decorative bookkeeping:
-        // Mode 7 has no BG2, so these OBJ strips are what keep the chamber
-        // visible around the rotating Ridley/Baby image.
-        SpawnCeresRidleyMode7Walls();
-        state.Velocity = new EightEightVector<RoomPixels>(0, 0);
-        state.TailFunctionIndex = RidleyTailFunction.None;
-        state.Function = RidleyAiFunction.CeresPublishEscapeHandoff;
+        // The retreat places the two wall actors before the getaway begins. The getaway scene shows the chamber's walls
+        // itself (#1545); the actors draw nothing, but they take two enemy places.
+        SpawnCeresRidleyGetawayWalls();
+        state.Flight.Velocity = PixelVelocity<RoomPixels>.Zero;
+        state.Tail.Action = RidleyTailAction.None;
+        state.Phase = CeresRidleyPhase.PublishEscapeHandoff;
 
-        // $A6:A9E3 replaces colors 1..15 of BG palette five. $A6:AA01 is
-        // copied to colors 1..8 of BG palette two and OBJ palette seven.
-        (_bossArtwork.CeresRidleyColors ?? throw new InvalidOperationException(
-            "Ceres Ridley retreat requires installed colors.")).ApplyRetreat(_presentation.Cgram);
-    }
-
-    /// <summary>The retrieval steering target relative to the falling Baby (<c>$BE03</c>).</summary>
-    private static Offset16<RoomPixels> CeresRidleyHandToBaby => new(10, 56);
-
-    /// <summary>Steers both 8.8 velocity axes toward a target, promoting zero hardware quotients to one.</summary>
-    internal static void AccelerateRidleyToward(
-        RoomEnemySlot slot,
-        RidleyEnemyState state,
-        Position16<RoomPixels> target,
-        int divisorIndex)
-    {
-        // Division truncates like the SNES hardware quotient and a zero quotient is promoted
-        // to one, ensuring that even a one-pixel error continues to change velocity.
-        ushort divisor = RidleyInertiaDefinitions.Divisor(divisorIndex);
-
-        state.Velocity = new EightEightVector<RoomPixels>(
-            new SnesSignedEightEight(AccelerateAxis(state.Velocity.X.RawValue, slot.Position.X.Whole, target.X, divisor)),
-            new SnesSignedEightEight(AccelerateAxis(state.Velocity.Y.RawValue, slot.Position.Y.Whole, target.Y, divisor)));
+        // The retreat recolours the chamber: its walls and the scenery that shares the retreat colours. Ridley keeps
+        // his own colours (#1544).
+        state.Colours.ShowRetreat();
     }
 
     /// <summary>
-    /// One axis of <c>$A6:D62F</c> (Y) / <c>$A6:D6A6</c> (X). The SEC/SBC distance test's
-    /// carry feeds the first ADC/SBC of the velocity chain, and each later ADC/SBC consumes
-    /// the previous one's carry, so crossing zero while reversing adds one more unit.
+    /// Steers both axes of his velocity toward <paramref name="target"/>, where it lies from the room's origin, which
+    /// may be above the chamber, at a negative height.
     /// </summary>
-    private static ushort AccelerateAxis(ushort velocity, ushort position, ushort target, ushort divisor)
+    private static void AccelerateRidleyToward(
+        RoomEnemyPlace place,
+        RidleyFlightState flight,
+        Offset16<RoomPixels> target,
+        int divisor) =>
+        AccelerateRidleyToward(place, flight, Position16<RoomPixels>.Zero + target, divisor);
+
+    /// <summary>Steers both axes of his velocity toward a target, raising a step that divides to zero to one.</summary>
+    private static void AccelerateRidleyToward(
+        RoomEnemyPlace place,
+        RidleyFlightState flight,
+        Position16<RoomPixels> target,
+        int divisor)
     {
-        ushort difference = unchecked((ushort)(position - target));
+        // Division truncates like the game's quotient and a zero quotient is promoted
+        // to one, ensuring that even a one-pixel error continues to change velocity.
+        divisor = RidleyInertia.Divisor(divisor);
+
+        Position16<RoomPixels> at = place.Position.Whole;
+        Offset16<RoomPixels> fromTarget = at - target;
+        flight.Velocity = new PixelVelocity<RoomPixels>(
+            AccelerateAxis(new SeekingVelocityRun(flight.Velocity.X, at.X, target.X), fromTarget.X, divisor),
+            AccelerateAxis(new SeekingVelocityRun(flight.Velocity.Y, at.Y, target.Y), fromTarget.Y, divisor));
+    }
+
+    /// <summary>
+    /// One axis of Ridley's seek (Y and X): one run of steps toward the target, three while reversing
+    /// and one otherwise, in which a step that crosses zero makes the next one a unit larger
+    /// (<see cref="SeekingVelocityRun"/>). Each update clamps the velocity to five pixels an update either way.
+    /// </summary>
+    /// <param name="run">The run of steps from the axis velocity toward the target from Ridley's place on the axis.</param>
+    /// <param name="difference">Ridley's displacement from the target on the axis.</param>
+    /// <param name="divisor">The inertia divisor, at least one.</param>
+    private static SignedEightEight AccelerateAxis(SeekingVelocityRun run, int difference, int divisor)
+    {
+        SignedEightEight velocity = run.Velocity;
         if (difference == 0)
             return velocity;
-        bool carry = SnesCarry.AfterCompare(position, target);
-        bool targetBelow = unchecked((short)difference) < 0;
-        ushort magnitude = targetBelow ? unchecked((ushort)-difference) : difference;
-        // Hardware quotient; a zero quotient is promoted to one.
-        ushort step = (ushort)Math.Max(1, magnitude / divisor);
+        // The distance divided by the inertia, at least one.
+        SignedEightEight step = SeekingVelocityRun.StepFor(Math.Max(1, Math.Abs(difference) / divisor));
 
-        if (targetBelow)
+        if (difference < 0)
         {
-            if (unchecked((short)velocity) < 0)
+            if (velocity.IsNegative)
             {
-                Add(step);
-                Add(step);
+                run.Raise(step);
+                run.Raise(step);
             }
-            Add(step);
-            // CMP #$0500 : BMI keeps any value whose signed difference is negative.
-            if (unchecked((short)(velocity - CeresRidleyBehavior.CeresRidleyMaximumSpeed)) >= 0)
-                velocity = CeresRidleyBehavior.CeresRidleyMaximumSpeed;
+            run.Raise(step);
+            return SignedEightEight.Min(run.Velocity, RidleyInertiaDefinitions.MaximumVelocity);
         }
-        else
+        if (!velocity.IsNegative)
         {
-            if (unchecked((short)velocity) >= 0)
-            {
-                Subtract(step);
-                Subtract(step);
-            }
-            Subtract(step);
-            // CMP #$FB00 : BPL keeps any value whose signed difference is non-negative.
-            if (unchecked((short)(velocity - CeresRidleyBehavior.CeresRidleyMinimumSpeed)) < 0)
-                velocity = CeresRidleyBehavior.CeresRidleyMinimumSpeed;
+            run.Lower(step);
+            run.Lower(step);
         }
-        return velocity;
-
-        void Add(ushort operand) => velocity = SnesCarry.AddWithCarry(velocity, operand, ref carry);
-        void Subtract(ushort operand) => velocity = SnesCarry.SubtractWithBorrow(velocity, operand, ref carry);
+        run.Lower(step);
+        return SignedEightEight.Max(run.Velocity, RidleyInertiaDefinitions.MinimumVelocity);
     }
 
-    /// <summary>Applies Ridley's 8.8 motion and native arena clamps, invoking impact only at the strict left bound.</summary>
-    internal void IntegrateRidleyMovement(
-        RoomEnemySlot slot,
-        RidleyEnemyState state,
-        RidleyWallImpact wallImpact = RidleyWallImpact.None)
+    /// <summary>
+    /// Places the getaway's two wall actors at the chamber's walls (#1545). They draw nothing: the getaway scene shows the
+    /// walls (<see cref="CeresEscape.ChamberWalls"/>). They are kept because gameplay can observe them: each takes
+    /// the first free enemy place and extends the room's filled places, and on the update after this one they are
+    /// touchable, before their first animation step makes them ignore Samus and her weapons.
+    /// </summary>
+    private void SpawnCeresRidleyGetawayWalls()
     {
-        // $A6:D86B calls the impact routine only when proposed X is strictly below the
-        // left bound, before zeroing X velocity. Vertical speed can meet its threshold
-        // even when horizontal motion is slow; the right and vertical clamps do not call it.
-        SnesFixedPosition proposedX = IntegrateUnclampedAxis(slot.Position.X, state.Velocity.X.RawValue);
-        SnesFixedPosition proposedY = IntegrateUnclampedAxis(slot.Position.Y, state.Velocity.Y.RawValue);
-        state.HitRoomBoundary = unchecked((short)(proposedX.Whole - state.MovementMinimum.X)) < 0 ||
-            unchecked((short)(proposedX.Whole - state.MovementMaximum.X)) >= 0 ||
-            unchecked((short)(proposedY.Whole - state.MovementMinimum.Y)) < 0 ||
-            unchecked((short)(proposedY.Whole - state.MovementMaximum.Y)) >= 0;
-        if (wallImpact == RidleyWallImpact.CeresWall && unchecked((short)(proposedX.Whole - state.MovementMinimum.X)) < 0 &&
-            Math.Max(Math.Abs((int)state.Velocity.X.SignedRawValue),
-                Math.Abs((int)state.Velocity.Y.SignedRawValue)) >= RidleyWallImpactDefinitions.MinimumSpeed)
-        {
-            _earthquake.EarthquakeType = RidleyWallImpactDefinitions.EarthquakeType;
-            _earthquake.EarthquakeTimer = NativeCountdown.Start(RidleyWallImpactDefinitions.Duration);
-        }
-        (SnesFixedPosition x, int xVelocity) = IntegrateAxis(
-            slot.Position.X,
-            state.Velocity.X.RawValue,
-            state.MovementMinimum.X,
-            state.MovementMaximum.X);
-        state.Velocity = state.Velocity.WithX(new SnesSignedEightEight(checked((ushort)xVelocity)));
-        slot.Position = slot.Position.WithX(x);
-        (SnesFixedPosition y, int yVelocity) = IntegrateAxis(
-            slot.Position.Y,
-            state.Velocity.Y.RawValue,
-            state.MovementMinimum.Y,
-            state.MovementMaximum.Y);
-        state.Velocity = state.Velocity.WithY(new SnesSignedEightEight(checked((ushort)yVelocity)));
-        slot.Position = slot.Position.WithY(y);
+        SpawnCeresRidleyGetawayWall(CeresGetawayChamberWallDefinitions.LeftWall, HorizontalDirection.Left);
+        SpawnCeresRidleyGetawayWall(CeresGetawayChamberWallDefinitions.RightWall, HorizontalDirection.Right);
     }
 
-    /// <summary>Integrates one 8.8 velocity into the high byte of a 16-bit subposition and clips to an arena bound.</summary>
-    private static CeresRidleyAxisMotion IntegrateAxis(
-        SnesFixedPosition position,
-        ushort velocityWord,
-        ushort minimum,
-        ushort maximum)
+    /// <summary>Initializes one wall actor at its place, on its side of the chamber, drawing nothing.</summary>
+    private void SpawnCeresRidleyGetawayWall(Position16<RoomPixels> position, HorizontalDirection side)
     {
-        // Ridley's velocities are signed 8.8 values that the original routine accumulates into the
-        // *high* byte of the ordinary 16-bit subposition.
-        SnesFixedPosition moved = position.AddEightEightToHighFraction(velocityWord);
-        ushort subposition = moved.Fraction;
-        ushort next = moved.Whole;
-
-        if (unchecked((short)(next - minimum)) < 0)
-            return new CeresRidleyAxisMotion(new(minimum, subposition), 0);
-        if (unchecked((short)(next - maximum)) >= 0)
-            return new CeresRidleyAxisMotion(new(maximum, subposition), 0);
-        return new CeresRidleyAxisMotion(new(next, subposition), velocityWord);
-    }
-
-    /// <summary>Adds an 8.8 velocity to a native position before boundary checks.</summary>
-    private static SnesFixedPosition IntegrateUnclampedAxis(SnesFixedPosition position, ushort velocityWord) =>
-        position.AddEightEightToHighFraction(velocityWord);
-
-    /// <summary>Tests an inclusive actor rectangle for hover, lunge or retrieval handoffs.</summary>
-    internal static bool IsWithinRidleyRectangle(
-        RoomEnemySlot slot,
-        Position16<RoomPixels> center,
-        Extent16<RoomPixels> radius) =>
-        // $A9:EF06 tests overlap with the actor's rectangle, including its boundary.
-        // A center-only test delays flight and attack handoffs until Ridley gets too close.
-        Math.Abs(unchecked((short)(slot.Position.X.Whole - center.X))) < unchecked((ushort)(slot.Radius.X + radius.X + 1)) &&
-            Math.Abs(unchecked((short)(slot.Position.Y.Whole - center.Y))) < unchecked((ushort)(slot.Radius.Y + radius.Y + 1));
-
-    /// <summary>Advances the initial battle hold before Ridley's eye fade begins.</summary>
-    internal static void TickCeresRidleyInitialDelay(RidleyEnemyState state)
-    {
-        state.FunctionTimer = state.FunctionTimer.Decrement().Remaining;
-        if (!state.FunctionTimer.IsNegative)
+        // A full pool spawns no wall.
+        if (_places.FindFreePlace() is not { } wall)
             return;
 
-        state.Function = RidleyAiFunction.FadeInEyes;
-        state.FadePaletteOffset = 0;
-        state.FunctionTimer = NativeCountdown.Start(0);
-    }
-
-    /// <summary>Restarts Ridley's native enemy instruction cursor and frame timer at a selected list.</summary>
-    internal static void StartRidleyProgram(RidleyEnemyState state, RoomEnemySlot slot, RidleyBodyProgram program)
-    {
-        state.BodyProgram = AnimationProgramCursor<RidleyBodyProgram>.Start(program);
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-    }
-
-    /// <summary>Ports $A6:D97D-$D9EC after the common Ridley movement pass.</summary>
-    internal static void TickRidleyWingAnimation(RidleyEnemyState state)
-    {
-        int absoluteXVelocity = Math.Abs(state.Velocity.X.SignedRawValue);
-        int absoluteYVelocity = Math.Abs(state.Velocity.Y.SignedRawValue);
-        int largestAxisVelocity = Math.Max(absoluteXVelocity, absoluteYVelocity);
-        if (largestAxisVelocity == 0)
-        {
-            state.WingAnimationTimerDelta = 0;
-        }
-        else
-        {
-            // $A6:D9CF isolates bits 8..11 after multiplying the 8.8 velocity by four,
-            // converts the resulting word-table byte index, and clamps that index to $E.
-            int tableIndex = Math.Min(7, SnesEightEight.WholeOf(largestAxisVelocity << 2) % 16);
-            ushort delta = CeresRidleyBehavior.CeresRidleyWingAnimationDeltas[tableIndex];
-            if (state.Velocity.Y.SignedRawValue >= 0)
-                delta >>= 1;
-            state.WingAnimationTimerDelta = delta;
-        }
-
-        state.WingAnimationTimer = NativeCountdown.FromRaw(unchecked((ushort)(
-            state.WingAnimationTimer.RawValue - state.WingAnimationTimerDelta)));
-        if (!state.WingAnimationTimer.IsNegative)
-            return;
-
-        state.WingAnimationTimer = NativeCountdown.Start(32);
-        state.WingFrame = (state.WingFrame + 1) % 10;
-    }
-
-    /// <summary>Allocates two real enemy records for the OBJ wall strips shown during Mode 7.</summary>
-    private void SpawnCeresRidleyMode7Walls()
-    {
-        // SpawnEnemy consumes the first two free native slots and initializes the literal
-        // population records embedded at $A6:AA2F/$AA3F. Keeping these as real slots makes
-        // their layer-two OAM order, off-screen processing, and $F7A5 visibility dispatcher
-        // flow through the same scheduler as the cartridge instead of painting host panels.
-        SpawnCeresRidleyMode7Wall(xPosition: 8, parameter1: 5);
-        SpawnCeresRidleyMode7Wall(xPosition: 248, parameter1: 6);
-    }
-
-    /// <summary>Initializes one native wall actor at its authored X coordinate and variant parameter.</summary>
-    private void SpawnCeresRidleyMode7Wall(ushort xPosition, ushort parameter1)
-    {
-        int slotIndex = _slotTable.FindFreeSlotIndex();
-        if (slotIndex < 0)
-            throw new InvalidOperationException("Ceres Ridley getaway has no free enemy slot for a Mode-7 wall.");
-
-        RoomEnemyDefinition definition = _room.LoadedDefinitions.ReadEnemyDefinition(EnemyDefinitionId.CeresDoor);
-        RoomEnemyPopulationRecord population = new(
-            EnemyDefinitionId.CeresDoor,
-            Position: new(xPosition, 127),
-            InitializationParameter: 0,
-            Properties: new EnemyPropertyWord(
-                EnemyProperties.ProcessInstructions |
-                EnemyProperties.ProcessOffScreen),
-            ExtraProperties: new EnemyExtraPropertyWord(EnemyExtraProperties.None),
-            Parameter1: parameter1,
-            Parameter2: 0);
-        RoomEnemySlot wall = _slotTable.Slots[slotIndex];
-        _dispatch.InitializeSlotFromDefinition(wall, population, definition);
-        _dispatch.RunInitializationAi(wall, EnemySpawnSurroundings.None);
-        _slotTable.EnemyCount = unchecked((ushort)Math.Max(_slotTable.EnemyCount, slotIndex + 1));
-        _slotTable.FirstFreeEnemyIndex = unchecked((ushort)((slotIndex + 1) * EnemySlotTable.NativeSlotSize));
+        RoomEnemyDefinition definition = _room.Definitions.ReadEnemyDefinition(EnemyDefinitionId.CeresGetawayChamberWall);
+        var settings = new CeresGetawayChamberWallSpawnSettings(side);
+        RoomEnemyPlacement population = new(
+            EnemyDefinitionId.CeresGetawayChamberWall,
+            Placing: EnemyPlacing.At(position),
+            Contact: EnemyContact.None,
+            Processing: EnemyProcessing.Animates | EnemyProcessing.OffScreen,
+            Presence: EnemyPresence.Hidden,
+            CollidesByFrameHitboxes: false,
+            SpawnSettings: settings);
+        var spawn = new OrdinaryEnemySpawn<CeresGetawayChamberWallSpawnSettings>(population, settings, _getawayWalls.CreateGetawayChamberWall);
+        _lifecycle.SetUpSpawnedEnemy(_lifecycle.InitializePlaceFromDefinition(wall, spawn, definition), spawn);
+        _places.CoverSpawn(wall);
     }
 }

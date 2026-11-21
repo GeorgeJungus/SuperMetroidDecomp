@@ -1,3 +1,5 @@
+using SuperMetroid.TestSupport.SamusNativeCodecs;
+using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rooms;
@@ -5,6 +7,7 @@ using SuperMetroid.Core.Runtime;
 using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Poses;
+using SuperMetroid.AssetExtraction.Samus;
 
 namespace SuperMetroid.TestSupport.ScenarioFixtures;
 
@@ -23,42 +26,47 @@ internal sealed class ShallowWaterJumpScenario
     /// <summary>Owns the initialized retail-room runtime advanced by this scenario.</summary>
     internal SuperMetroidRuntime Runtime { get; }
     /// <summary>Exposes the runtime's Samus state for takeoff and per-frame capture.</summary>
-    internal SamusState Samus => Runtime.Player.IntroducedSamus;
+    internal SamusState Samus => Runtime.Player.Samus;
 
     /// <summary>Places Samus standing in the water and settles two frames, ready for takeoff.</summary>
     internal ShallowWaterJumpScenario(SuperMetroidRuntime runtime)
     {
         Runtime = runtime;
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.BelowSpazer, camera: new Position16<RoomPixels>(0, 256));
+        runtime.RoomLoader.InitializeCeresStartSamus(ScenarioRooms.LoadedScope(runtime));
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.BelowSpazer, camera: new Position16<RoomPixels>(0, 256));
         var samus = Samus;
         samus.Control.Unlock();
         samus.Pose = SamusPoseId.FacingRightNormalPose;
         samus.Position = samus.Position.WithWhole(new(104, 427));
-        samus.Kinematics.Position = samus.Kinematics.Position.WithFractionY(0xffff);
+        samus.Kinematics.Position = samus.Kinematics.Position.WithFractionY(PixelFraction.Last);
         samus.EquippedItems = 0;
         SamusPoseMetadata.RefreshCollisionRadii(samus);
         SamusPresentation.InitializeAnimation(samus);
-        runtime.StepFrame(0, new RuntimeFrameRequest());
-        runtime.StepFrame(0, new RuntimeFrameRequest());
+        ScenarioRooms.Step(runtime, 0, new RuntimeFrameRequest());
+        ScenarioRooms.Step(runtime, 0, new RuntimeFrameRequest());
     }
 
-    /// <summary>Native WRAM seed words for the takeoff state, in the capture tool's order.</summary>
+    /// <summary>
+    /// Native WRAM seed words for the takeoff state, in the capture tool's order; the liquid options word is the room water's,
+    /// which Samus's liquid physics copies.
+    /// </summary>
     internal string TakeoffSeed() =>
-        $"{Samus.Position.X.Whole:X4} {Samus.Kinematics.Position.X.Fraction:X4} {Samus.Position.Y.Whole:X4} {Samus.Kinematics.Position.Y.Fraction:X4} {(int)Samus.Pose:X4} {Samus.AnimationFrame:X4} {Samus.AnimationFrameTimer.RawValue:X4} {Samus.AnimationFrameBuffer:X4} {Samus.LiquidPhysics.FxYPosition:X4} {Samus.LiquidPhysics.LiquidOptions:X4} {(int)Samus.LiquidPhysics.LiquidPhysicsType:X4}\n";
+        $"{Samus.Position.X.Whole:X4} {Samus.Kinematics.Position.X.Fraction:X4} {Samus.Position.Y.Whole:X4} {Samus.Kinematics.Position.Y.Fraction:X4} {(int)SamusPoseNumbers.Number(Samus.Pose):X4} {Samus.AnimationFrame:X4} {Samus.AnimationFrameTimer.RemainingFrames:X4} {Samus.ExtraAnimationDelay:X4} {Samus.LiquidPhysics.WaterSurfaceY ?? ushort.MaxValue:X4} {RoomFxRecordCodec.LiquidOptionsByte(ScenarioRooms.LoadedScope(Runtime).FxOverlay.Liquid):X4} {(int)Samus.LiquidPhysics.MediumLastEntered:X4}\n";
 
     /// <summary>Holds jump for <see cref="JumpFrameCount"/> frames; returns the header and one row per frame, and the apex.</summary>
     internal JumpTrace Jump()
     {
         var rows = new List<string> { TraceHeader };
-        uint apex = Samus.Kinematics.Position.Y.RawValue;
+        FixedCoordinate apex = Samus.Kinematics.Position.Y;
         for (int frame = 0; frame < JumpFrameCount; frame++)
         {
-            Runtime.StepFrame(SnesButton.A, new RuntimeFrameRequest());
-            apex = Math.Min(apex, Samus.Kinematics.Position.Y.RawValue);
-            rows.Add($"{frame},{(int)Samus.Pose:X2},{Samus.Kinematics.Position.Y.RawValue:X8},{Samus.Kinematics.VerticalSpeedFixed:X8},{(int)Samus.Kinematics.YDirection},{Samus.Kinematics.Radius.Y},{(int)Samus.LiquidPhysics.LiquidPhysicsType}");
+            ScenarioRooms.Step(Runtime, ControllerButton.A, new RuntimeFrameRequest());
+            FixedCoordinate y = Samus.Kinematics.Position.Y;
+            if (y.Whole < apex.Whole || (y.Whole == apex.Whole && y.Fraction < apex.Fraction))
+                apex = y;
+            rows.Add($"{frame},{(int)SamusPoseNumbers.Number(Samus.Pose):X2},{Samus.Kinematics.Position.Y.Whole:X4}{Samus.Kinematics.Position.Y.Fraction:X4},{Samus.Kinematics.VerticalVelocity.Speed.RawValue:X8},{SamusVerticalDirectionCodec.ToNative(Samus.Kinematics.VerticalVelocity.Direction)},{Samus.Kinematics.Radius.Y},{SamusLiquidMediumCodec.ToNative(Samus.LiquidPhysics.MediumLastEntered)}");
         }
         return new JumpTrace(rows, apex);
     }

@@ -27,6 +27,7 @@ internal static class ReachabilityAnalysis
         var identity = new SymbolIdentity(solution.RepositoryRoot);
         var graph = new ReachabilityGraph();
         var declarations = new DeclarationCollector(identity, graph);
+        var required = new RequiredDeclarations(identity, graph);
         var roots = new RootCollector(identity, graph);
         var json = new JsonSerializationScan(identity);
         var reflection = new ReflectionScan(identity, graph);
@@ -34,11 +35,19 @@ internal static class ReachabilityAnalysis
         foreach (var (_, compilation) in solution.Projects)
             foreach (var tree in compilation.SyntaxTrees)
                 treeOwners.TryAdd(tree, compilation);
-        var references = new ReferenceCollector(identity, graph, roots, json, reflection, treeOwners);
+        var valueReads = new ValueEqualityReads(solution.Projects.Select(p => p.Compilation));
+        var references = new ReferenceCollector(identity, graph, roots, json, reflection, treeOwners, valueReads);
         var analyzed = solution.Projects.Where(p => !VerificationProjects.Contains(p.Project.Name)).ToList();
+        // The walks below are serial, since what they record depends on their order; binding the code they query on
+        // every processor first leaves them only the bound answers to read.
+        SemanticModels.Bind(analyzed.SelectMany(p => p.Compilation.SyntaxTrees.Where(identity.IsRepositorySource)
+            .Select(tree => (p.Compilation, tree))));
 
         foreach (var (project, compilation) in analyzed)
+        {
             declarations.Collect(project, compilation);
+            required.Collect(compilation);
+        }
         foreach (var (project, compilation) in analyzed)
         {
             roots.Collect(project, compilation, ProductionHosts.Contains(project.Name));

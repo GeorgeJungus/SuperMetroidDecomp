@@ -1,23 +1,44 @@
 namespace SuperMetroid.Core.Enemies.Corpses;
 
-/// <summary>One DeadTourian occupant: its own AI handlers, with the shared reactions.</summary>
-/// <param name="species">The DeadTourian species owner.</param>
-/// <param name="slot">The slot the enemy occupies.</param>
+/// <summary>One Tourian corpse occupant: its own AI, with the shared reactions.</summary>
+/// <param name="species">The Tourian corpses' species owner.</param>
+/// <param name="occupant">The occupant the entity is created for, which carries its identity.</param>
+/// <param name="place">The place the enemy occupies.</param>
 /// <param name="common">The shared participation.</param>
-internal sealed class DeadTourianEntity(DeadTourianBehavior species, RoomEnemySlot slot, EnemyCommonParticipation common)
-    : CommonParticipationEnemyEntity(slot, common), IEnemyInitialization, IEnemyMainAi, IEnemyTypedAnimation, IEnemyPrivateShotCallback
+/// <param name="settings">What the enemy's population entry tells its species.</param>
+internal sealed class DeadTourianEntity(DeadTourianBehavior species, RoomEnemyOccupant occupant, RoomEnemyPlace place, EnemyCommonParticipation common, CorpseSpawnSettings settings)
+    : CorpseEntity(occupant, place, common), IEnemyAi, IEnemyTypedAnimation, IShowsCorpseRotRows
 {
-    /// <inheritdoc/>
-    public EnemyInitializationAiHandler? FindInitialization() => species.InitializeDeadTourianCorpse;
+    /// <summary>The species' DeadTourianShotReaction, built once for this enemy with its state (#2554).</summary>
+    private EnemyShotReaction OwnDeadTourianShotReaction => field ??= DeadTourianBehavior.DeadTourianShotReaction(State);
+
+    /// <summary>The species' DeadTourianPowerBombReaction, built once for this enemy with its state (#2554).</summary>
+    private EnemyPowerBombReaction OwnDeadTourianPowerBombReaction => field ??= DeadTourianBehavior.DeadTourianPowerBombReaction(State);
+
+    /// <summary>What the enemy's population entry tells its species, which its factory checked as it built the enemy.</summary>
+    internal CorpseSpawnSettings Settings { get; } = settings;
 
     /// <inheritdoc/>
-    public EnemyMainAiHandler? FindMain() => species.RunDeadTourianMainAi;
+    public CorpseRotRows ShownRotRows => DeadTourianBehavior.ShownDeadTourianRows(State);
+
+    /// <summary>The enemy's state, which its setup builds as the enemy is built (#2554).</summary>
+    internal DeadTourianCorpseEnemyState State { get; } = DeadTourianBehavior.InitializeDeadTourianCorpse(place, occupant, settings);
 
     /// <inheritdoc/>
-    public Action<RoomEnemySlot, EnemyInstructionContext>? FindTypedAnimation() => species.AdvanceDeadTourianTypedAnimation;
+    public void RunMainAi(IEnemyAiFrame frame) => species.RunDeadTourianMainAi(Place, State, frame);
 
-    /// <summary>The corpse's rot trigger, when its header names it as the shot callback; it is selected by pointer because it is not a named callback.</summary>
-    /// <param name="callback">The named callback the selected pointer decodes to, or null.</param>
-    public bool OwnsPrivateShotCallback(EnemyInteractionCallback? callback) =>
-        DeadTourianBehavior.HasDeadTourianCorpseShotCallback(Slot) && callback == EnemyCollision.ShotAi(Slot);
+    /// <inheritdoc/>
+    public void AdvanceTypedAnimation(EnemyAnimationCueContext context) => DeadTourianBehavior.AdvanceDeadTourianTypedAnimation(Place, State);
+
+    /// <inheritdoc/>
+    private protected override void ReactToOwnTouch(EnemyTouchContext context) => DeadTourianBehavior.ReactToDeadTourianTouch(context, State);
+
+    /// <inheritdoc/>
+    private protected override EnemyShotReaction OwnShotReaction => OwnDeadTourianShotReaction;
+
+    /// <inheritdoc/>
+    private protected override EnemyPowerBombReaction OwnPowerBombReaction => OwnDeadTourianPowerBombReaction;
+
+    /// <inheritdoc/>
+    private protected override void ReplaceBombDamage(EnemyBombContext context) => DeadTourianBehavior.ReplaceDeadTourianBombDamage(context, State);
 }

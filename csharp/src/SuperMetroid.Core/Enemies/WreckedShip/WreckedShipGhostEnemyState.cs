@@ -1,85 +1,83 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 namespace SuperMetroid.Core.Enemies.WreckedShip;
 
 /// <summary>
-/// The state of the Wrecked Ship ghost, with its bank-$A8 extension in WRAM $7800. Its behaviour, phase timer and
-/// flicker offset are values the cartridge keeps in the enemy's common record, so a kill empties them with that record
-/// (<see cref="ClearWithRecord"/>); the extension outlives the kill.
+/// The state of the Wrecked Ship ghost: its behaviour, a countdown for each of its timed phases (#2512), its flicker and its
+/// bobbing.
 /// </summary>
 public sealed class WreckedShipGhostEnemyState
 {
-    /// <summary>Ghost color target kept separate from currently visible CGRAM colors.</summary>
-    private readonly Bgr555[] _targetPalette = new Bgr555[16];
+    /// <summary>Starts the state in <paramref name="action"/>.</summary>
+    internal WreckedShipGhostEnemyState(WreckedShipGhostAction action) => Action = action;
 
-    /// <summary>Where the typed animation (#641) resumes, in place of the native instruction pointer.</summary>
-    internal AnimationProgramCursor<WreckedShipGhostProgram> Program { get; set; }
+    /// <summary>The animation the enemy plays and where it stands in it (#1600).</summary>
+    internal AnimationPlayback<WreckedShipGhostSegment> Playback { get; set; }
 
-    /// <summary>The current behaviour; none once a kill has emptied the record.</summary>
-    public WreckedShipGhostAiFunction? Function { get; internal set; }
-
-    /// <summary>Initial/reappearance delay, flicker interval, or visible lifetime, depending on <see cref="Function"/>.</summary>
-    public NativeCountdown PhaseTimer { get; internal set; }
+    /// <summary>The current behaviour.</summary>
+    public WreckedShipGhostAction Action { get; internal set; }
 
     /// <summary>
-    /// The flicker-duration table's byte offset, two per interval, 0 through 65535. It starts at two, steps by two with
-    /// each interval and returns to zero at the table's terminator; its second bit selects whether the interval just
-    /// started shows the ghost. An offset past the table's seventeen intervals is rejected before it can grow further.
+    /// The hidden updates left before the ghost watches Samus (<see cref="WreckedShipGhostAction.InitialInvisibleDelay"/>):
+    /// its first delay once placed, and its reappearance delay after each vanishing. The update it runs out on starts the
+    /// watch.
     /// </summary>
-    public int FlickerTableOffset
-    {
-        get;
-        internal set => field = Ensure.BetweenInclusive(0, ushort.MaxValue, value);
-    }
-
-    /// <summary>Empties the values the cartridge keeps in the enemy's common record: no behaviour, timer or flicker offset.</summary>
-    internal void ClearWithRecord()
-    {
-        Function = null;
-        PhaseTimer = NativeCountdown.Start(0);
-        FlickerTableOffset = 0;
-    }
+    public UpdateCountdown InvisibleDelay { get; internal set; } = UpdateCountdown.Ended();
 
     /// <summary>
-    /// Extended word $00: the position about which the visible ghost oscillates; only its Y is meaningful. Positions
-    /// compare with it by the wrapped spatial difference.
+    /// The updates left before the flicker's next step starts while the ghost brightens and fades in (#2512): the update it
+    /// runs out on starts the step. Zero once the last step has run out, when the flicker has ended.
     /// </summary>
-    public Position16<RoomPixels> BobbingOrigin { get; internal set; }
+    public UpdateCountdown FlickerTimer { get; internal set; } = UpdateCountdown.Ended();
 
     /// <summary>
-    /// Extended words $01 (fraction) and $02 (whole pixels): the visible ghost's signed 16.16 vertical speed in pixels
-    /// per update, accelerating toward <see cref="BobbingOrigin"/> with the cartridge's carry and wraparound.
+    /// The flicker step that starts when <see cref="FlickerTimer"/> runs out (#2451); none once the last step has started,
+    /// whose end ends the flicker. Each appearance starts the flicker before its first step. The timer is the running step's
+    /// time and this the step after it, two facts rather than one choice encoded twice (#2560): a running flicker always has
+    /// a time left, and only its last step has no step after it.
     /// </summary>
-    public SnesSignedSixteenSixteen VerticalVelocity { get; internal set; }
+    public WreckedShipGhostFlickerStep? NextFlickerStep { get; internal set; }
+
+    /// <summary>Whether the appearance's flicker still runs: its last step has not yet run out.</summary>
+    internal bool IsFlickering => FlickerTimer.IsRunning;
 
     /// <summary>
-    /// Extended word $05: Samus's horizontal movement class, 0 moving left, 1 stationary or 2 moving right. With
-    /// <see cref="SpawnRow"/> it selects one of the nine spawn offsets.
+    /// The updates left of the ghost's visible bob (<see cref="WreckedShipGhostAction.BobbingWhileVisible"/>): the update it
+    /// runs out on starts the ghost vanishing.
     /// </summary>
-    public int SpawnColumn { get; internal set; }
+    public UpdateCountdown VisibleTimer { get; internal set; } = UpdateCountdown.Ended();
 
-    /// <summary>Extended word $09: Samus's vertical movement class, 0 moving up, 1 stationary or 2 moving down.</summary>
-    public int SpawnRow { get; internal set; }
+    /// <summary>
+    /// The room Y about which the visible ghost oscillates, where it appeared: above a rising Samus near a
+    /// room's top it can lie a few pixels above the room's origin, and the bob compares with it the short way, as
+    /// <see cref="DistanceAcrossRoomEdge.LiesBefore"/> compares rows.
+    /// </summary>
+    public int BobbingOriginY { get; internal set; }
 
-    /// <summary>Extended words $06/$0A: Samus's previous whole-pixel position.</summary>
+    /// <summary>
+    /// The visible ghost's vertical speed each update, accelerating toward
+    /// <see cref="BobbingOriginY"/>.
+    /// </summary>
+    public SignedSixteenSixteen VerticalVelocity { get; internal set; }
+
+    /// <summary>How Samus has been moving on each axis, which picks where around her the ghost appears.</summary>
+    public SamusMotion SamusMotion { get; internal set; }
+
+    /// <summary>Samus's previous whole-pixel position.</summary>
     public Position16<RoomPixels> PreviousSamusPosition { get; internal set; }
-    /// <summary>Extended words $07/$0B: the inclusive lower corner of the nearly-still box (previous position -1).</summary>
+    /// <summary>The inclusive lower corner of the nearly-still box: the previous position less <see cref="WreckedShipGhostAppearanceDefinitions.StillMargin"/>.</summary>
     public Position16<RoomPixels> SamusLowerBound { get; internal set; }
-    /// <summary>Extended words $08/$0C: the exclusive upper corner of the nearly-still box (previous position +1).</summary>
+    /// <summary>The exclusive upper corner of the nearly-still box: the previous position plus <see cref="WreckedShipGhostAppearanceDefinitions.StillMargin"/>.</summary>
     public Position16<RoomPixels> SamusUpperBound { get; internal set; }
 
-    /// <summary>Extended word $0D: 64-frame timer while Samus remains nearly still.</summary>
-    public NativeCountdown StablePositionTimer { get; internal set; }
+    /// <summary>Counts down from <see cref="WreckedShipGhostAppearanceDefinitions.StillPositionDuration"/> while Samus remains nearly still.</summary>
+    public UpdateCountdown StablePositionTimer { get; internal set; } = UpdateCountdown.Ended();
 
-    /// <summary>Extended word $0E: 16-frame timer while Samus keeps one direction.</summary>
-    public NativeCountdown StableDirectionTimer { get; internal set; }
+    /// <summary>Counts down from <see cref="WreckedShipGhostAppearanceDefinitions.SteadyFacingDuration"/> while Samus keeps one direction.</summary>
+    public UpdateCountdown StableDirectionTimer { get; internal set; } = UpdateCountdown.Ended();
 
     /// <summary>
-    /// Actor-selected sixteen-color target palette. Retail stores this in global target
-    /// palette WRAM; the sidecar preserves that second buffer because <see cref="Hardware.SnesCgram"/>
-    /// models the independently visible current palette.
+    /// The ghost's fading colours and the target its fade moves toward (#1512, #1552): the compatibility value the ghost
+    /// owns, whose step results end its brightening and fades. A ghost starts with its colours darkened.
     /// </summary>
-    public ReadOnlyMemory<Bgr555> TargetPalette => _targetPalette;
-
-    /// <summary>Allows the palette transition to update all sixteen target colors in place.</summary>
-    internal Span<Bgr555> MutableTargetPalette => _targetPalette;
+    public WreckedShipGhostFade Fade { get; internal set; } = WreckedShipGhostFade.Dark;
 }

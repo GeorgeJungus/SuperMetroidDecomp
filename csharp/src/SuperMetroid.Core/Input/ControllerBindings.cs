@@ -1,224 +1,226 @@
+using System.Collections.Immutable;
+
 namespace SuperMetroid.Core.Input;
 
 /// <summary>
-/// The seven configurable action words stored at WRAM <c>$09B2-$09BE</c> and mirrored in
-/// every SRAM slot. Directional input and Start are hardware controls rather than actions,
-/// so they deliberately do not appear in this type.
+/// The seven configurable action bindings, kept in every save slot: the button bound to each action, keyed by the action
+/// (#2565). Directional input and Start are fixed controls rather than actions, so they deliberately do not appear in this
+/// type.
 /// </summary>
 /// <remarks>
-/// Most translated bank-$90/$91 routines already compare their input against the default
-/// action bits. <see cref="Normalize"/> is the single equivalent of the cartridge loading
-/// those configurable words before each comparison: it converts physical buttons into the
-/// canonical action bits without making every movement routine own a second binding table.
+/// Gameplay tests <see cref="GameplayAction"/>s. <see cref="ToActions"/> is the single equivalent of the game loading
+/// these configurable bindings before each comparison: it reads the buttons as actions once per accepted update, so no
+/// gameplay behaviour owns a binding table or names a button.
 /// </remarks>
-public readonly record struct ControllerBindings(
-    SnesButton Shoot,
-    SnesButton Jump,
-    SnesButton Dash,
-    SnesButton ItemSelect,
-    SnesButton ItemCancel,
-    SnesButton AimUp,
-    SnesButton AimDown)
+public readonly struct ControllerBindings : IEquatable<ControllerBindings>
 {
-    /// <summary>The literal bindings installed by <c>NewSaveFile</c> at <c>$81:B2CB</c>.</summary>
-    /// <remarks>
-    /// Independently reviewed for #1165: NTSC J/U v1.0 ROM and bank_81.asm agree on all
-    /// seven immediate/store pairs: Shoot=X/$09B2, Jump=A/$09B4, Dash=B/$09B6,
-    /// ItemSelect=Select/$09BA, ItemCancel=Y/$09B8, AimUp=R/$09BE, and
-    /// AimDown=L/$09BC. The constructor and action indexer use menu row order
-    /// 0..6, which differs from WRAM address order for the final four fields.
-    /// These are named action-to-button cases. The existing constructor and bounded
-    /// action indexer already express that mapping without a stored lookup table.
-    /// </remarks>
-    public static ControllerBindings Default => new(
-        Shoot: SnesButton.X,
-        Jump: SnesButton.A,
-        Dash: SnesButton.B,
-        ItemSelect: SnesButton.Select,
-        ItemCancel: SnesButton.Y,
-        AimUp: SnesButton.R,
-        AimDown: SnesButton.L);
+    /// <summary>Every configurable action, in the order the bindings are checked and listed (#2567).</summary>
+    private static readonly ControllerAction[] Actions = [.. Ensure.EveryMemberOnce<ControllerAction>(
+    [
+        ControllerAction.Shoot,
+        ControllerAction.Jump,
+        ControllerAction.Dash,
+        ControllerAction.ItemSelect,
+        ControllerAction.ItemCancel,
+        ControllerAction.AimUp,
+        ControllerAction.AimDown,
+    ])];
 
-    /// <summary>
-    /// Number of physical buttons admitted by <c>GameOptions_ControllerSettings_SetBinding</c>.
-    /// </summary>
-    public const int AssignableButtonCount = 7;
+    /// <summary>The button bound to each action, keyed by the action; null only in a default value, which binds nothing.</summary>
+    private readonly ImmutableDictionary<ControllerAction, ControllerButton>? buttons;
 
-    /// <summary>
-    /// Physical button admitted by <c>GameOptions_ControllerSettings_SetBinding</c>, in the same order
-    /// as ROM table <c>$82:F575</c>. Its final Left/Right entries are not examined by that
-    /// routine; only these first seven can be assigned in an ordinary retail options menu.
-    /// </summary>
-    /// <remarks>
-    /// Independently reviewed for #1165: NTSC J/U v1.0 ROM and Controller_Input_Bitmasks in
-    /// bank_82.asm agree on all nine little-endian words: X, A, B, Select, Y, L, R,
-    /// Left, Right. The managed seven-word prefix matches exactly; the final two words
-    /// remain adjacent ROM data, not assignable actions. Native set-binding starts at
-    /// byte offset 12 and scans backward to zero; Save_GameOptionsMenu_ControllerBindings
-    /// indexes the same seven choices. The managed menu scans these cases backward and
-    /// AssignAndSwap validates membership through the inverse mapping. Each case selects
-    /// a named hardware button, so no numerical curve or stored span is needed.
-    /// Only indices 0..6 are supported; throw ArgumentOutOfRangeException.
-    /// </remarks>
-    public static SnesButton AssignableButton(int index) => index switch
+    /// <summary>Binds each action to the button <paramref name="buttons"/> holds for it.</summary>
+    /// <param name="buttons">The button bound to each of the seven actions, keyed by the action.</param>
+    /// <exception cref="ArgumentException"><paramref name="buttons"/> does not bind exactly each of the seven actions.</exception>
+    public ControllerBindings(IReadOnlyDictionary<ControllerAction, ControllerButton> buttons)
     {
-        0 => SnesButton.X,
-        1 => SnesButton.A,
-        2 => SnesButton.B,
-        3 => SnesButton.Select,
-        4 => SnesButton.Y,
-        5 => SnesButton.L,
-        6 => SnesButton.R,
-        _ => throw new ArgumentOutOfRangeException(nameof(index)),
-    };
-
-    /// <summary>
-    /// Inverse of <see cref="AssignableButton"/>; null for every other button set,
-    /// including combinations of valid buttons, directions, Start, and zero.
-    /// </summary>
-    public static int? AssignableButtonIndex(SnesButton button) => button switch
-    {
-        SnesButton.X => 0,
-        SnesButton.A => 1,
-        SnesButton.B => 2,
-        SnesButton.Select => 3,
-        SnesButton.Y => 4,
-        SnesButton.L => 5,
-        SnesButton.R => 6,
-        SnesButton.None or
-            SnesButton.Right or
-            SnesButton.Left or
-            SnesButton.Down or
-            SnesButton.Up or
-            SnesButton.Start => null,
-        _ => null,
-    };
-
-    /// <summary>Returns one action's button using the controller-menu row order.</summary>
-    public SnesButton this[int action]
-    {
-        get => action switch
-        {
-            0 => Shoot,
-            1 => Jump,
-            2 => Dash,
-            3 => ItemSelect,
-            4 => ItemCancel,
-            5 => AimUp,
-            6 => AimDown,
-            _ => throw new ArgumentOutOfRangeException(nameof(action)),
-        };
+        Ensure.NotNull(buttons);
+        if (buttons.Count != Actions.Length || Actions.Any(action => !buttons.ContainsKey(action)))
+            throw new ArgumentException("Controller bindings bind each of the seven actions exactly once.", nameof(buttons));
+        this.buttons = buttons.ToImmutableDictionary();
     }
+
+    /// <summary>The literal bindings a new save file installs.</summary>
+    /// <remarks>
+    /// The new-save bindings are Shoot=X, Jump=A, Dash=B, ItemSelect=Select, ItemCancel=Y, AimUp=R, and AimDown=L, read
+    /// through the <see cref="ControllerAction"/> indexer.
+    /// </remarks>
+    public static ControllerBindings Default => new(new Dictionary<ControllerAction, ControllerButton>
+    {
+        [ControllerAction.Shoot] = ControllerButton.X,
+        [ControllerAction.Jump] = ControllerButton.A,
+        [ControllerAction.Dash] = ControllerButton.B,
+        [ControllerAction.ItemSelect] = ControllerButton.Select,
+        [ControllerAction.ItemCancel] = ControllerButton.Y,
+        [ControllerAction.AimUp] = ControllerButton.R,
+        [ControllerAction.AimDown] = ControllerButton.L,
+    });
+
+    /// <summary>The button bound to each action.</summary>
+    /// <exception cref="InvalidOperationException">The bindings are a default value, which binds nothing.</exception>
+    private ImmutableDictionary<ControllerAction, ControllerButton> Buttons =>
+        buttons ?? throw new InvalidOperationException("Default controller bindings bind no action.");
+
+    /// <summary>
+    /// The physical buttons the options menu admits when it sets a binding, in the order of the options menu's button
+    /// list. Only these seven can be assigned in an ordinary options menu.
+    /// </summary>
+    /// <remarks>
+    /// <see cref="AssignAndSwap"/> admits only these buttons. When the player presses several at once to set a binding,
+    /// the options menu takes the one latest in this list.
+    /// </remarks>
+    public static ImmutableArray<ControllerButton> AssignableButtons { get; } =
+    [
+        ControllerButton.X,
+        ControllerButton.A,
+        ControllerButton.B,
+        ControllerButton.Select,
+        ControllerButton.Y,
+        ControllerButton.L,
+        ControllerButton.R,
+    ];
+
+    /// <summary>
+    /// Whether <paramref name="button"/> is one of the <see cref="AssignableButtons"/>; false for every other button set,
+    /// including combinations of valid buttons, directions, Start, and none.
+    /// </summary>
+    public static bool IsAssignable(ControllerButton button) => AssignableButtons.Contains(button);
+
+    /// <summary>Returns the button bound to one action.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="action"/> is not a defined action.</exception>
+    /// <exception cref="InvalidOperationException">The bindings are a default value, which binds nothing.</exception>
+    public ControllerButton this[ControllerAction action] => Buttons.TryGetValue(action, out ControllerButton button)
+        ? button
+        : throw new ArgumentOutOfRangeException(nameof(action), action, "Undefined controller action.");
 
     /// <summary>
     /// Reproduces the options screen's permutation swap. Assigning a physical button to one
     /// action moves that action's old button to whichever other action previously owned the
-    /// requested button; the seven bindings therefore remain unique.
+    /// requested button; the seven bindings therefore remain unique. Assigning an action the
+    /// button it already has changes nothing.
     /// </summary>
-    public ControllerBindings AssignAndSwap(int action, SnesButton physicalButton)
+    /// <exception cref="ArgumentOutOfRangeException">
+    /// <paramref name="action"/> is not a defined action, or <paramref name="physicalButton"/> is not assignable.
+    /// </exception>
+    /// <exception cref="InvalidOperationException">
+    /// No action holds <paramref name="physicalButton"/>: these bindings are not a unique permutation of the assignable
+    /// buttons, which every save, the options menu and the swap itself keep them.
+    /// </exception>
+    public ControllerBindings AssignAndSwap(ControllerAction action, ControllerButton physicalButton)
     {
-        if ((uint)action >= 7)
-            throw new ArgumentOutOfRangeException(nameof(action));
-        if (AssignableButtonIndex(physicalButton) is null)
+        // Bindings with one action rebound and the other six kept.
+        static ControllerBindings Rebound(ControllerBindings bindings, ControllerAction rebound, ControllerButton value) =>
+            new(bindings.Buttons.SetItem(rebound, value));
+        ControllerButton displaced = this[action];
+        if (!IsAssignable(physicalButton))
         {
             throw new ArgumentOutOfRangeException(
-                nameof(physicalButton), physicalButton, "Button is not retail-assignable.");
+                nameof(physicalButton), physicalButton, "Button is not assignable.");
         }
 
-        SnesButton displaced = this[action];
-        ControllerBindings result = WithAction(action, physicalButton);
-        for (int other = 0; other < 7; other++)
+        if (displaced == physicalButton)
+            return this;
+        ControllerBindings result = Rebound(this, action, physicalButton);
+        foreach (ControllerAction other in Actions)
         {
             if (other != action && this[other] == physicalButton)
-                return result.WithAction(other, displaced);
+                return Rebound(result, other, displaced);
         }
 
-        // A corrupt SRAM permutation can omit the selected physical button. Native scans
-        // six peers and then leaves the displaced value nowhere; matching that behavior is
-        // safer than inventing a repair policy at runtime.
-        return result;
+        throw new InvalidOperationException(
+            $"No action holds {physicalButton}, so the bindings are not a unique permutation of the assignable buttons.");
     }
 
     /// <summary>
-    /// Converts one physical SNES sample into the default action layout expected by the
-    /// translated gameplay routines while preserving non-configurable directions and Start.
+    /// Reads the buttons of one controller sample as the gameplay actions they ask for: the directions and Start are
+    /// fixed controls, and each configurable action is held while any button of its binding is held.
     /// </summary>
-    public SnesButton Normalize(SnesButton physicalInput)
+    public GameplayAction ToActions(ControllerButton held)
     {
-        const SnesButton fixedControls =
-            SnesButton.Up | SnesButton.Down | SnesButton.Left | SnesButton.Right |
-            SnesButton.Start;
-        SnesButton normalized = physicalInput & fixedControls;
-        normalized = Map(physicalInput, Shoot, SnesButton.X, normalized);
-        normalized = Map(physicalInput, Jump, SnesButton.A, normalized);
-        normalized = Map(physicalInput, Dash, SnesButton.B, normalized);
-        normalized = Map(physicalInput, ItemSelect, SnesButton.Select, normalized);
-        normalized = Map(physicalInput, ItemCancel, SnesButton.Y, normalized);
-        normalized = Map(physicalInput, AimUp, SnesButton.R, normalized);
-        normalized = Map(physicalInput, AimDown, SnesButton.L, normalized);
-        return normalized;
+        GameplayAction actions =
+            FixedControl(held, ControllerButton.Up, GameplayAction.Up) |
+            FixedControl(held, ControllerButton.Down, GameplayAction.Down) |
+            FixedControl(held, ControllerButton.Left, GameplayAction.Left) |
+            FixedControl(held, ControllerButton.Right, GameplayAction.Right) |
+            FixedControl(held, ControllerButton.Start, GameplayAction.Start);
+        foreach (ControllerAction action in Actions)
+        {
+            if (held.HasAny(this[action]))
+                actions |= GameplayActions.Of(action);
+        }
+        return actions;
     }
 
-    /// <summary>True when all seven words are single, distinct retail-assignable buttons.</summary>
-    public bool IsRetailPermutation
+    /// <summary>True when all seven bindings are single, distinct assignable buttons.</summary>
+    private bool IsUniquePermutation
     {
         get
         {
-            Span<SnesButton> seen = stackalloc SnesButton[7];
-            for (int action = 0; action < 7; action++)
+            Span<ControllerButton> seen = stackalloc ControllerButton[Actions.Length];
+            for (int index = 0; index < Actions.Length; index++)
             {
-                SnesButton button = this[action];
-                if (AssignableButtonIndex(button) is null || seen[..action].Contains(button))
+                ControllerButton button = this[Actions[index]];
+                if (!IsAssignable(button) || seen[..index].Contains(button))
                     return false;
-                seen[action] = button;
+                seen[index] = button;
             }
             return true;
         }
     }
 
     /// <summary>
-    /// Returns this binding set only when it is a complete retail permutation.
+    /// Returns this binding set only when it is a complete permutation.
     /// </summary>
     /// <remarks>
-    /// A valid SRAM checksum proves only that the payload was written consistently; it does
-    /// not make malformed button words safe. Replacing a corrupt permutation with defaults
-    /// used to hide both bad save data and translation bugs. The caller now gets the exact
-    /// seven words in the exception and can decide whether to delete or repair the save.
+    /// A save that reads back whole can still hold malformed button bindings. A malformed permutation is never replaced
+    /// with the defaults: the save's loader gets the exact seven bindings in the exception and decides whether to delete or
+    /// repair the save.
     /// </remarks>
-    public ControllerBindings RequireRetailPermutation()
+    public ControllerBindings RequireUniquePermutation()
     {
-        if (!IsRetailPermutation)
+        if (!IsUniquePermutation)
         {
             throw new InvalidDataException(
-                "Controller bindings are not a unique permutation of the seven retail " +
-                $"buttons: shoot=${Shoot:X}, jump=${Jump:X}, dash=${Dash:X}, " +
-                $"select=${ItemSelect:X}, cancel=${ItemCancel:X}, " +
-                $"aim-up=${AimUp:X}, aim-down=${AimDown:X}.");
+                $"Controller bindings are not a unique permutation of the seven assignable buttons: {this}.");
         }
 
         return this;
     }
 
-    /// <summary>Replaces one menu-row action word while retaining the other six bindings.</summary>
-    private ControllerBindings WithAction(int action, SnesButton value) => action switch
-    {
-        0 => this with { Shoot = value },
-        1 => this with { Jump = value },
-        2 => this with { Dash = value },
-        3 => this with { ItemSelect = value },
-        4 => this with { ItemCancel = value },
-        5 => this with { AimUp = value },
-        6 => this with { AimDown = value },
-        _ => throw new ArgumentOutOfRangeException(nameof(action)),
-    };
 
-    /// <summary>Sets a canonical action bit when its configured physical button is pressed in the sampled input.</summary>
-    private static SnesButton Map(
-        SnesButton physicalInput,
-        SnesButton physicalBinding,
-        SnesButton canonicalAction,
-        SnesButton normalized) =>
-        (physicalInput & physicalBinding) != SnesButton.None
-            ? normalized | canonicalAction
-            : normalized;
+    /// <summary>Whether both bind every action to the same button; two default values are alike.</summary>
+    public bool Equals(ControllerBindings other)
+    {
+        if (buttons is null || other.buttons is null)
+            return buttons is null && other.buttons is null;
+        ImmutableDictionary<ControllerAction, ControllerButton> mine = buttons;
+        ImmutableDictionary<ControllerAction, ControllerButton> theirs = other.buttons;
+        return Actions.All(action => mine[action] == theirs[action]);
+    }
+
+    /// <inheritdoc/>
+    public override bool Equals(object? obj) => obj is ControllerBindings other && Equals(other);
+
+    /// <summary>Hashes the button each action is bound to.</summary>
+    public override int GetHashCode()
+    {
+        var hash = new HashCode();
+        if (buttons is { } bound)
+        {
+            foreach (ControllerAction action in Actions)
+                hash.Add(bound[action]);
+        }
+        return hash.ToHashCode();
+    }
+
+    /// <summary>Names each action's button, for diagnostics.</summary>
+    public override string ToString()
+    {
+        ImmutableDictionary<ControllerAction, ControllerButton>? bound = buttons;
+        return bound is null ? "no bindings" : string.Join(", ", Actions.Select(action => $"{action}={bound[action]}"));
+    }
+
+    /// <summary>The fixed control <paramref name="action"/> when <paramref name="button"/> is held, otherwise none.</summary>
+    private static GameplayAction FixedControl(ControllerButton held, ControllerButton button, GameplayAction action) =>
+        held.HasAny(button) ? action : GameplayAction.None;
 }

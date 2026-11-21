@@ -1,44 +1,53 @@
+using SuperMetroid.Core.Animation;
+
 namespace SuperMetroid.Core.Bosses.Torizo;
 
 /// <summary>
-/// The masks bank $AA and Torizo's bank-$86 spawns apply to the room's random numbers. A decision that tests a mask is
-/// taken when every masked bit is clear, so each mask's bit count sets its odds.
+/// The fields of the room's random numbers Torizo's AI and spawns read. A decision that needs several single-bit fields
+/// is a <see cref="RandomClearBitsChance"/>, taken when every one of them reads zero, so the number of fields sets its odds.
 /// </summary>
 internal static class TorizoRandomDefinitions
 {
-    /// <summary>Bomb Torizo drools while hurt when none of these bits is set: one time in sixteen.</summary>
-    internal const ushort LowHealthDroolMask = 0x8142;
 
-    /// <summary>Golden Torizo's low-health call is skipped when either of these bits is set: taken one time in four.</summary>
-    internal const ushort LowHealthCallMask = 0x0102;
+    /// <summary>Golden Torizo's forward leap goes while held directions draw a sample whose two single-bit fields both read zero: one time in four.</summary>
+    internal static readonly RandomClearBitsChance ForwardLeap = RandomClearBitsChance.WhenAllClear(
+        RandomSampleField.OneOf(2), RandomSampleField.SecondOf(2));
 
-    /// <summary>Golden Torizo's medium-range attack is skipped when either of these bits is set: taken one time in four.</summary>
-    internal const ushort MediumRangeAttackMask = 0x0110;
+    /// <summary>
+    /// The initial drool's fall speed: its slowest (<see cref="TorizoMotionDefinitions.InitialDroolSlowestFall"/>), raised
+    /// by up to thirty-one of the finest steps a speed takes, a 256th of a pixel an update each.
+    /// </summary>
+    internal static readonly RandomSpeed InitialDroolFall =
+        new(RandomSampleField.OneOf(32), TorizoMotionDefinitions.InitialDroolSlowestFall, SignedEightEight.FromPixelFraction(1, 256));
 
-    /// <summary>Golden Torizo's forward leap waits while held directions draw neither of these bits: one time in four.</summary>
-    internal const ushort ForwardLeapMask = 0x0101;
+    /// <summary>A facing Torizo's drool angle spread about its facing angle, 0 through 15.</summary>
+    internal static readonly RandomSampleField DroolFacingSpread = RandomSampleField.OneOf(16);
 
-    /// <summary>The initial drool's added fall speed: five low bits of raw 8.8 speed.</summary>
-    internal const ushort DroolFallJitterMask = 0x001f;
+    /// <summary>The initial drool's height jitter below Torizo's Y, 0 through 3 pixels.</summary>
+    internal static readonly RandomSampleField InitialDroolYJitter = RandomSampleField.OneOf(4);
 
-    /// <summary>A turning Torizo's drool angle: the low byte of a word index into the full circle.</summary>
-    internal const ushort DroolTurningAngleMask = 0x01fe;
+    /// <summary>The initial drool's side jitter to the right of Torizo's X, 0 through 3 pixels.</summary>
+    internal static readonly RandomSampleField InitialDroolXJitter = RandomSampleField.OneOf(4);
 
-    /// <summary>A facing Torizo's drool angle spread: four low bits about its facing angle.</summary>
-    internal const ushort DroolFacingAngleMask = 0x000f;
+    /// <summary>
+    /// The drool a low-health drool starts, chosen from eight rolls of its draw (#2510): the drools released at once, formed
+    /// for two updates and formed for four in turn, so the first two kinds are each drawn three times in eight and the last
+    /// twice.
+    /// </summary>
+    internal static readonly WeightedRandomChoice<Animation<TorizoProjectileSegment>> LowHealthDroolForm =
+        WeightedRandomChoice<Animation<TorizoProjectileSegment>>.InTurn(TorizoRandomRolls.LowHealthDroolForm,
+            TorizoProjectileAnimations.StartingAt[TorizoProjectileSegment.DroolNoDelay], TorizoProjectileAnimations.DroolFormingShort,
+            TorizoProjectileAnimations.DroolFormingLong);
 
-    /// <summary>Golden Torizo's eye-beam angle spread: bits 1-4, an even step of up to thirty.</summary>
-    internal const ushort EyeBeamSpreadMask = 0x001e;
+    /// <summary>
+    /// A sonic boom flying high, twelve pixels above Torizo's Y rather than twenty below (#2410): one time in two.
+    /// </summary>
+    internal static readonly RandomChance SonicBoomFliesHigh = RandomChance.Highest(1, RandomSampleField.OneOf(2));
 
-    /// <summary>The nine-bit word index of a full circle of eye-beam angles.</summary>
-    internal const int EyeBeamAngleMask = 0x01ff;
-
-    /// <summary>Golden Torizo's dying drop scatter: the low byte across its 256-pixel strip.</summary>
-    internal const ushort GoldenDropXMask = 0x00ff;
-
-    /// <summary>Bomb Torizo's dying drop scatter: seven low bits across its 128-pixel region.</summary>
-    internal const ushort BombDropXMask = 0x007f;
-
-    /// <summary>Both statues' dying drop scatter: six high-byte bits down a 64-pixel band.</summary>
-    internal const ushort DropYMask = 0x3f00;
+    /// <summary>
+    /// A randomized projectile's jitter on one axis (#2232): from half a pixel an update back up to one 256th short of half a
+    /// pixel on, in 256 of the finest steps a speed takes, so the jitter lies either side of its base speed.
+    /// </summary>
+    internal static readonly RandomSpeed VelocityJitter =
+        new(RandomSampleField.OneOf(256), SignedEightEight.FromPixelFraction(-1, 2), SignedEightEight.FromPixelFraction(1, 256));
 }

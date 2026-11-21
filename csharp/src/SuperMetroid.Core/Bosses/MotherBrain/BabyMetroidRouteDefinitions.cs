@@ -1,51 +1,25 @@
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
-/// <summary>
-/// Compiled gameplay route and callback identities used by the Baby Metroid after it
-/// releases Mother Brain. These values control physical targets and acceleration; they
-/// are engine definitions rather than editable sprite or animation data.
-/// </summary>
+/// <summary>The Baby Metroid's route from the ceiling to Samus after it releases Mother Brain (#1952).</summary>
 internal static class BabyMetroidRouteDefinitions
 {
-    /// <summary>Number of authored route legs, <c>$A9:CA24</c> through <c>$A9:CA63</c>.</summary>
-    internal const int RecordCount = 8;
+    /// <summary>What every route leg's gradual acceleration divides the remaining distance by: its gentlest pull.</summary>
+    internal const int AccelerationDivisor = BabyMetroidCutsceneFlightDefinitions.GentleAccelerationDivisor;
 
     /// <summary>
-    /// The eight authored waypoints. Each leg steers to its waypoint with a zero acceleration
-    /// divisor index; the first five legs use the wrong-way extra-$10 callback and the final
-    /// three the extra-$08 callback. Reaching the last waypoint ends the route.
+    /// The route's legs, in the order the Baby flies them: each steers to its waypoint and reverses off screen with its
+    /// own wrong-way speed. The first five reverse by a sixteenth of a pixel an update and the last three, closing on
+    /// Samus, by a thirty-second. Reaching the last waypoint ends the route.
     /// </summary>
-    private static readonly Position16<RoomPixels>[] Waypoints =
+    internal static IReadOnlyList<BabyMetroidRouteLeg> Legs { get; } =
     [
-        new(0x00a0, 0x0078), new(0x0130, 0x007a), new(0x00c0, 0x0040), new(0x00c0, 0x0070),
-        new(0x00e0, 0x0080), new(0x00cd, 0x0090), new(0x00cc, 0x00a0), new(0x00cb, 0x00b0),
+        new(new(160, 120), SignedEightEight.FromPixelFraction(1, 16)),
+        new(new(304, 122), SignedEightEight.FromPixelFraction(1, 16)),
+        new(new(192, 64), SignedEightEight.FromPixelFraction(1, 16)),
+        new(new(192, 112), SignedEightEight.FromPixelFraction(1, 16)),
+        new(new(224, 128), SignedEightEight.FromPixelFraction(1, 16)),
+        new(new(205, 144), SignedEightEight.FromPixelFraction(1, 32)),
+        new(new(204, 160), SignedEightEight.FromPixelFraction(1, 32)),
+        new(new(203, 176), SignedEightEight.FromPixelFraction(1, 32)),
     ];
-    /// <summary>First route leg that switches from the extra-$10 to extra-$08 wrong-way correction.</summary>
-    private const int FirstExtraEightLeg = 5;
-
-    /// <summary>Combines an authored waypoint with its callback and whether it is the final leg.</summary>
-    private static BabyMetroidRouteRecord Record(int index) => new(
-        Waypoints[index],
-        0,
-        index < FirstExtraEightLeg
-            ? BabyMetroidRouteMovementFunction.GradualAccelerationExtraSixteen
-            : BabyMetroidRouteMovementFunction.GradualAccelerationExtraEight,
-        EndsWithLatchOntoSamus: index + 1 == RecordCount);
-
-    /// <summary>Returns the authored route leg <paramref name="leg"/>, counted from zero.</summary>
-    internal static BabyMetroidRouteRecord GetRecord(int leg) =>
-        (uint)leg < RecordCount
-            ? Record(leg)
-            : throw new InvalidDataException($"Baby route leg {leg} is not one of the {RecordCount} authored legs.");
-
-    /// <summary>Resolves a native movement callback to its wrong-way horizontal speed addition.</summary>
-    internal static ushort GetWrongWayOffScreenXSpeed(BabyMetroidRouteMovementFunction movementFunction) =>
-        movementFunction switch
-        {
-            BabyMetroidRouteMovementFunction.GradualAccelerationExtraEight => 0x0008,
-            BabyMetroidRouteMovementFunction.GradualAccelerationExtraSixteen => 0x0010,
-            _ => throw new InvalidDataException(
-                $"Baby route names unknown movement function ${(int)movementFunction:X4}."),
-        };
-
 }

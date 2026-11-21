@@ -1,11 +1,9 @@
-﻿using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
-using SuperMetroid.Core.Rooms.SpriteObjects;
 using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Progression;
-using SuperMetroid.Core.Enemies.SpriteObjects;
+using SuperMetroid.Core.Enemies.EffectActors;
 
 namespace SuperMetroid.Core.Bosses.Kraid;
 
@@ -17,368 +15,361 @@ internal sealed class KraidCombat
     private readonly EnemyProjectileEngine _projectiles;
     /// <summary>Queues Kraid's encounter sound effects.</summary>
     private readonly EnemyAudioQueue _audio;
-    /// <summary>Spawns room sprite objects for Kraid's visual effects.</summary>
-    private readonly RoomSpriteObjectPool _spriteObjects;
-    /// <summary>Provides the native body and seven part slots.</summary>
-    private readonly EnemySlotTable _slotTable;
+    /// <summary>Spawns room effect actors for Kraid's visual effects, and gives the place a dud flash took.</summary>
+    private readonly RoomEffectActors _effectActors;
     /// <summary>Checks mouth, body, and part collisions against Samus and shots.</summary>
     private readonly EnemyCollision _collision;
-    /// <summary>Kraid's state and part lookups, part programs, function timer, random numbers and the sound he last requested.</summary>
-    private readonly KraidEncounterAccess _access;
 
     /// <summary>Builds the component from the collaborators it uses.</summary>
-    internal KraidCombat(EnemyProjectileEngine projectiles, EnemyAudioQueue audio, RoomSpriteObjectPool spriteObjects, EnemySlotTable slotTable, EnemyCollision collision, KraidEncounterAccess access)
+    internal KraidCombat(EnemyProjectileEngine projectiles, EnemyAudioQueue audio, RoomEffectActors effectActors, EnemyCollision collision)
     {
         _projectiles = projectiles;
         _audio = audio;
-        _spriteObjects = spriteObjects;
-        _slotTable = slotTable;
+        _effectActors = effectActors;
         _collision = collision;
-        _access = access;
     }
 
-    /// <summary>Binds Kraid's body and mouth reactions to Samus bomb contacts.</summary>
-    internal void RegisterKraidBombReactions(EnemySharedReactions table)
+    /// <summary>Runs the arm's reaction to a bomb its hitboxes select, before the check for an ignoring reaction.</summary>
+    internal void ReactToArmBomb(EnemyBombContext c)
     {
-        table.AddBombSpecial(c => c.Enemy.EnemyDefinitionPointer is EnemyDefinitionId.KraidArm or EnemyDefinitionId.KraidFoot,
-            c =>
-            {
-                if (c.SelectedShotAi is not (EnemyInteractionCallback.KraidNoOpShot or EnemyInteractionCallback.KraidArmShot) ||
-                    c.Enemy.EnemyDefinitionPointer == EnemyDefinitionId.KraidFoot &&
-                        c.SelectedShotAi != EnemyInteractionCallback.KraidNoOpShot)
-                {
-                    throw new InvalidDataException(
-                        $"Kraid part ${(int)c.Enemy.EnemyDefinitionPointer:X4} selected " +
-                        $"normal-bomb shot AI {c.SelectedShotAi?.ToString() ?? "(unnamed)"}.");
-                }
+        if (c.SelectedShot != EnemyReaction.Ignore && c.SelectedShot != KraidReactions.ArmShot)
+            throw new InvalidDataException($"Kraid's arm selected the bomb reaction {c.SelectedShot}.");
 
-                // `$A7:94B6` creates a room-graphics dust actor at the selected physical projectile coordinates,
-                // then returns to the multibox walker that has already installed direction bit `$10`. `$94B5` is the
-                // adjacent literal RTL used by protected arm frames and every foot rectangle.
-                if (c.SelectedShotAi == EnemyInteractionCallback.KraidArmShot)
-                    SpawnKraidArmShotExplosion(c.Bomb.PackedType.Raw, c.Bomb.Position.Whole);
-            });
+        // The arm's shot reaction raises dust where the shot struck; the hit's direction is already recorded.
+        // Protected arm frames ignore the shot.
+        if (c.SelectedShot == KraidReactions.ArmShot)
+            SpawnKraidArmShotExplosion(c.PlacedBomb.Type, c.Bomb.Position.Whole);
     }
 
-    /// <summary>Binds shot callbacks for Kraid's mouth, body, arm, and nail surfaces.</summary>
-    internal void RegisterKraidShotReactions(EnemySharedReactions table)
+    /// <summary>Runs the foot's reaction to a bomb its hitboxes select: every foot rectangle ignores it.</summary>
+    internal static void ReactToFootBomb(EnemyBombContext c)
     {
-        // Kraid's arm and foot are admitted by their literal no-op header callback, but their authored hitboxes
-        // select the arm's private callback.
-        table.AddShot(new EnemyShotReaction(enemy => enemy.EnemyDefinitionPointer is EnemyDefinitionId.KraidArm or EnemyDefinitionId.KraidFoot &&
-                                                     EnemyCollision.IsLiteralNoOpShotAi(enemy.Definition.Bank, EnemyCollision.ShotAi(enemy)))
+        if (c.SelectedShot != EnemyReaction.Ignore)
+            throw new InvalidDataException($"Kraid's foot selected the bomb reaction {c.SelectedShot}.");
+    }
+
+    /// <summary>The arm's shot reaction, which its hitboxes decide behind its definition's ignoring one.</summary>
+    internal EnemyShotReaction ArmShotReaction => field ??= new()
+    {
+        // Kraid's arm is admitted by its definition's ignoring shot reaction, which still lets its hitboxes decide; its
+        // authored hitboxes select the arm's private reaction.
+        AfterSuperMissileQuake = (in EnemyShotContext c) =>
         {
-            AfterSuperMissileQuake = (in EnemyShotContext c) =>
-            {
-                if (!c.UsesExtendedHitboxes ||
-                    c.HitboxShotAi is not (EnemyInteractionCallback.KraidNoOpShot or EnemyInteractionCallback.KraidArmShot) ||
-                    c.Enemy.EnemyDefinitionPointer == EnemyDefinitionId.KraidFoot &&
-                        c.HitboxShotAi != EnemyInteractionCallback.KraidNoOpShot)
-                {
-                    throw new InvalidDataException(
-                        $"Kraid part ${(int)c.Enemy.EnemyDefinitionPointer:X4} selected " +
-                        $"shot AI {c.HitboxShotAi?.ToString() ?? "(unnamed)"}.");
-                }
+            if (!c.UsesFrameHitboxes || (c.HitboxShot != EnemyReaction.Ignore && c.HitboxShot != KraidReactions.ArmShot))
+                throw new InvalidDataException($"Kraid's arm selected the shot reaction {c.HitboxShot}.");
 
-                c.Projectiles.EnemyImpacts.ApplyExtendedEnemyCollisionPrelude(c.Projectile.SlotIndex, c.MarksCollision);
-                if (c.HitboxShotAi == EnemyInteractionCallback.KraidArmShot)
-                    SpawnKraidArmShotExplosion(c.ProjectileType.Raw, c.Projectile.Position.Whole);
-                return true;
-            },
-        });
-    }
+            c.Projectiles.EnemyImpacts.TouchEnemyWithoutImpact(c.Shot, c.MarksCollision);
+            if (c.HitboxShot == KraidReactions.ArmShot)
+                SpawnKraidArmShotExplosion(c.ProjectileType, c.Projectile.Position.Whole);
+            return true;
+        },
+    };
 
-    /// <summary>Binds Samus contact handling for Kraid's body and parts.</summary>
-    internal void RegisterKraidTouch(EnemySharedReactions table)
+    /// <summary>The foot's shot reaction, which its hitboxes decide behind its definition's ignoring one: every rectangle ignores the shot.</summary>
+    internal static EnemyShotReaction FootShotReaction { get; } = new()
     {
-        table.AddTouch(slot => slot.EnemyDefinitionPointer == EnemyDefinitionId.KraidArm &&
-                               EnemyCollision.TouchAi(slot) == EnemyInteractionCallback.KraidArmTouch,
-            context =>
-            {
-                // `$A7:9490-$94A4` deliberately addresses physical enemy slot four,
-                // rather than searching for a particular lint definition. The encounter's
-                // eight-record layout makes that the bottom lint; forcing `$B89B` here
-                // causes it to fire immediately after the arm launches Samus up and right.
-                // Native writes only the whole displacement words, so preserve both
-                // fractional words exactly as they were before contact.
-                _ = _access.RequireKraidState(context.Slot);
-                context.Samus.Kinematics.ExtraDisplacement = context.Samus.Kinematics.ExtraDisplacement.WithWhole(new(4, -8));
-                _access.Part(_slotTable.Slots[4]).Function = KraidAiFunction.LintFire;
-                _collision.ResolveNormalEnemyTouch(context.Slot, context.Samus, deathAnimation: TouchDeathAnimation.Skip);
-            });
+        AfterSuperMissileQuake = (in EnemyShotContext c) =>
+        {
+            if (!c.UsesFrameHitboxes || c.HitboxShot != EnemyReaction.Ignore)
+                throw new InvalidDataException($"Kraid's foot selected the shot reaction {c.HitboxShot}.");
+
+            c.Projectiles.EnemyImpacts.TouchEnemyWithoutImpact(c.Shot, c.MarksCollision);
+            return true;
+        },
+    };
+
+    /// <summary>Runs the arm's push against Samus's touch.</summary>
+    /// <param name="context">The touch.</param>
+    /// <param name="state">The encounter the arm is part of.</param>
+    internal void ReactToArmTouch(EnemyTouchContext context, KraidEnemyState state)
+    {
+        // The arm's push forces the bottom lint's firing phase, so it fires immediately after
+        // the arm launches Samus up and right.
+        // Writes only the whole pixels of the displacement, so preserve both
+        // fractions exactly as they were before contact.
+        context.Samus.Kinematics.ExtraDisplacement = context.Samus.Kinematics.ExtraDisplacement.WithWhole(KraidContactDefinitions.PushBack);
+        state.BottomLintState.Phase = KraidLintPhase.Fire;
+        _collision.ResolveOrdinaryTouch(context, TouchDeathAnimation.Skip);
     }
 
     /// <summary>
-    /// Ports Kraid arm helper <c>SpawnExplosionProjectile</c> at `$A7:B0CB`, called by the
-    /// arm hitbox callback at `$A7:94B6`. Super Missiles select native dust animation `$1D`;
-    /// beams, missiles, and family-$0500 normal bombs select `$06`. The effect uses the
-    /// shared room-graphics projectile allocator and queues sound-library-one effect `$3D`.
+    /// Spawns the explosion of a shot that hits Kraid's arm, from the arm's hitbox reaction, in a free enemy-projectile
+    /// place of the room, and plays the dud shot's sound.
     /// </summary>
     private void SpawnKraidArmShotExplosion(
-        ushort projectileType,
+        SamusProjectileType projectileType,
         Position16<RoomPixels> position)
     {
-        // Family bit 1 ($0200) is set for super missiles and power bombs.
-        MiscDustAnimation animationIndex = (projectileType & 512) != 0
-            ? MiscDustAnimation.BigExplosion
-            : MiscDustAnimation.DudShotTinyExplosion;
-        _projectiles.SpawnRoomGraphicsDustExplosion(position, animationIndex);
-        _audio.QueueEnemySound(SoundEffectLibrary1Sounds.DudShot, maximumQueued: 6);
+        // Super Missiles, Power Bombs and beam explosions take the big explosion, and every
+        // other projectile the small one.
+        DustExplosionAnimation explosion = projectileType.Family is SamusProjectileFamily.SuperMissile or
+                SamusProjectileFamily.PowerBomb or SamusProjectileFamily.BeamExplosion
+            ? DustExplosionAnimation.BigExplosion
+            : DustExplosionAnimation.DudShotTinyExplosion;
+        _projectiles.SpawnDustOrExplosion(position, explosion);
+        _audio.QueueEnemySound(SamusSound.DudShot, priority: SoundRequestPriority.Normal);
     }
 
-    /// <summary>
-    /// Both passes return immediately once Kraid has begun sinking ($A7:AFAD/$B182).
-    /// </summary>
-    private bool KraidSinkingSkipsProjectileCollision(RoomEnemySlot body) =>
-        _access.Part(body).Function >= KraidAiFunction.DeathSink;
+
 
     /// <summary>
-    /// Ports <c>KraidsMouth_vs_Projectile_CollisionHandling</c> ($A7:AFAA). Projectile
-    /// removal is deferred to the projectile pre-instruction.
+    /// Resolves projectile hits on Kraid's mouth. Projectile
+    /// removal is deferred to the projectile's own update.
     /// </summary>
-    internal int ResolveKraidMouthProjectileHits(RoomEnemySlot body, KraidEnemyState state, KraidBehavior.KraidShotSlots shots)
+    internal void ResolveKraidMouthProjectileHits(RoomEnemyOccupant kraid, KraidEnemyState state, IReadOnlyList<KraidBehavior.KraidPassProjectile> tested)
     {
-        if (KraidSinkingSkipsProjectileCollision(body))
-            return 0;
+        RoomEnemyPlace body = Ensure.NotNull(kraid).Place;
+        // While he rises through the floor and once he sinks, his mouth lets every shot through.
+        if (state.BodyState.Run is not KraidStageRun.Risen { ShotsCollide: true } risen)
+            return;
 
-        int lastSlot = shots.LastSlot;
         int mouthHits = 0;
-        KraidMouthHitbox? innerMouth = lastSlot == 0 ? null : KraidHeadAnimations.InnerMouthAt(state.HeadProgram);
+        KraidMouthHitbox? innerMouth = tested.Count == 0 ? null : KraidHeadAnimations.InnerMouthAt(risen.Head.Playback);
         if (innerMouth is { } inner)
         {
-            KraidBehavior.KraidCollisionScratch scratch = LoadKraidCollisionScratch(body, inner);
-            for (int index = lastSlot; index >= 0; index--)
+            KraidPassBounds bounds = PlaceKraidPassBounds(body, inner);
+            foreach (KraidBehavior.KraidPassProjectile projectile in tested)
             {
-                KraidBehavior.KraidCollisionShot shot = shots.Read(index);
-                SamusProjectileTypeWord type = shot.Type;
-                if (!scratch.OverlapsMouth(shot) ||
+                if (projectile.Held is not { } held)
+                    continue;
+                KraidBehavior.KraidCollisionShot shot = held.Shot;
+                SamusProjectileType type = shot.Type;
+                if (!OverlapsKraidMouth(bounds, shot) ||
                     (type.Family == SamusProjectileFamily.Beam && !type.IsChargedBeam))
                     continue;
 
-                if (type.Family == SamusProjectileFamily.Beam)
-                    state.MouthFlags |= KraidMouthFlags.Hit;
-                // The common shot callback reuses DP $12/$14 for type/vulnerability.
-                // In particular, $8200 left by a Super Missile changes the next shot's
-                // signed CMP; rebuilding a clean rectangle here doubles close-range damage.
-                scratch.Bottom = shot.Type.Raw;
-                scratch.Top = body.Definition.VulnerabilityPointer != 0
-                    ? body.Definition.VulnerabilityPointer : EnemyVulnerabilityDefinitions.DefaultPointer;
-                // A vulnerability entry's multiplier is its low nibble for charged beams and its low seven bits otherwise.
-                int multiplier = type.Family switch
+                // A charged beam into his mouth marks a charged hit as the game does, but his body's pass, which alone
+                // reads the mark, forgets it before it tests, so only the body pass's own charged hits arm his mouth's
+                // reopens (#2562).
+                // Every beam takes Kraid's charged-beam response; the other families take their own.
+                EnemyWeaponVulnerability vulnerability = type.Family switch
                 {
-                    SamusProjectileFamily.Beam => EnemyVulnerabilityDefinitions.Read(
-                        scratch.Top, EnemyVulnerabilityDefinitions.ChargedBeamOffset) & 15,
+                    SamusProjectileFamily.Beam => EnemyVulnerabilities.Of(kraid.Definition).ChargedBeam,
                     SamusProjectileFamily.Missile or SamusProjectileFamily.SuperMissile or
                     SamusProjectileFamily.Bomb or SamusProjectileFamily.PowerBomb =>
-                        EnemyCollision.ReadProjectileVulnerability(body, type) & 127,
-                    SamusProjectileFamily.BeamExplosion or SamusProjectileFamily.MissileExplosion => 0,
+                        EnemyCollision.ReadProjectileVulnerability(kraid, type),
+                    SamusProjectileFamily.BeamExplosion or SamusProjectileFamily.MissileExplosion => EnemyWeaponVulnerability.NoDamage,
                     _ => throw new InvalidOperationException($"Undefined SamusProjectileFamily {type.Family}."),
                 };
-                int damage = unchecked((ushort)((shot.Damage >> 1) * multiplier));
+                int damage = vulnerability.DamageFrom(shot.Damage);
                 if (damage != 0)
                 {
+                    // A damaging hit lets only the later shots from the row its kind names reach the mouth, which decides
+                    // whether the next shot's test falls inside; a dud leaves its own bounds below.
+                    bounds.LeaveAfterMouthHit(KraidMouthHitReach.HighestReachingRow(DamagingMouthHit(shot)));
                     body.Health = damage >= body.Health
                         ? 0
                         : body.Health - damage;
-                    body.FlashTimer = NativeCountdown.Start(body.HurtFlashFrames + 8);
-                    body.AiStates = body.AiStates | EnemyAiStates.Hurt;
+                    body.HurtFlash.Restart(body.HurtFlashFrames + EnemyCollisionDefinitions.WeaponHurtFlashExtension);
+                    body.MarkHurt();
                     if (type.HasAnyBeam(SamusBeamFlags.Plasma))
-                        body.InvincibilityTimer = NativeCountdown.Start(16);
+                        body.Invincibility.Restart(EnemyCollisionDefinitions.PlasmaShotInvincibilityUpdates);
                 }
                 else
                 {
-                    RoomSpriteObjectSlot? dud = _spriteObjects.SpawnRoomSpriteObject(
-                        shot.Position, RoomSpriteObjectKind.EnemyProjectileDud, graphicsIndex: 0);
-                    // Create_Sprite_Object returns its native word-array index, twice the slot, in $12 only on success.
-                    scratch.Bottom = dud is { } created ? checked((ushort)(created.SlotIndex * sizeof(ushort))) : shot.Position.X;
-                    scratch.Top = shot.Position.Y;
-                    scratch.Left = (ushort)RoomSpriteObjectKind.EnemyProjectileDud;
-                    _audio.QueueEnemySound(SoundEffectLibrary1Sounds.DudShot, maximumQueued: 3);
+                    RoomEffectActor dud = _effectActors.SpawnRoomEffectActor(
+                        shot.Position, RoomEffectActorKind.DudShot, graphics: SpriteGraphics.SharedStandard);
+                    bounds.LeaveAfterDud(_effectActors.PlaceOf(dud), shot.Position);
+                    _audio.QueueEnemySound(SamusSound.DudShot, priority: SoundRequestPriority.Low);
                 }
-                shots.MarkCollision(index);
+                held.MarkCollision();
                 mouthHits++;
             }
         }
 
         if (mouthHits != 0)
         {
-            state.HurtFrame = 6;
-            state.HurtFrameTimer = NativeCountdown.Start(2);
-            if ((state.MouthFlags & KraidMouthFlags.ReopenArmed) != 0)
-                state.MouthFlags |= KraidMouthFlags.ReopenPending;
-            if (body.Health < 1 &&
-                state.Parts[body.SlotIndex].Function < KraidAiFunction.DeathInitialize)
-                BeginKraidDeath(body, state);
+            state.StartHurtFlash();
+            state.MarkMouthReopen();
+            if (body.Health < 1 && state.BodyState.Fights)
+                BeginKraidDeath(state, risen.Head);
         }
-
-        return mouthHits;
     }
 
     /// <summary>
-    /// Ports <c>KraidBody_vs_Projectile_CollisionHandling</c> ($A7:B181), the independent
+    /// Resolves projectile hits on Kraid's body, the independent
     /// outer mouth/body pass.
     /// </summary>
-    internal int ResolveKraidBodyProjectileHits(RoomEnemySlot body, KraidEnemyState state, KraidBehavior.KraidShotSlots shots)
+    internal void ResolveKraidBodyProjectileHits(RoomEnemyPlace body, KraidEnemyState state, IReadOnlyList<KraidBehavior.KraidPassProjectile> tested)
     {
-        if (KraidSinkingSkipsProjectileCollision(body))
-            return 0;
+        // While he rises through the floor and once he sinks, his body lets every shot through.
+        if (state.BodyState.Run is not KraidStageRun.Risen { ShotsCollide: true } risen)
+            return;
 
-        state.MouthFlags &= ~KraidMouthFlags.Hit;
-        int lastSlot = shots.LastSlot;
+        bool chargedHit = false;
         int bodyHits = 0;
-        if (lastSlot != 0)
+        if (tested.Count != 0)
         {
-            KraidMouthHitbox outerMouth = KraidHeadAnimations.OuterMouthAt(state.HeadProgram);
-            KraidBehavior.KraidCollisionScratch scratch = LoadKraidCollisionScratch(body, outerMouth);
-            for (int index = lastSlot; index >= 0; index--)
+            KraidMouthHitbox outerMouth = KraidHeadAnimations.OuterMouthAt(risen.Head.Playback);
+            KraidPassBounds bounds = PlaceKraidPassBounds(body, outerMouth);
+            foreach (KraidBehavior.KraidPassProjectile projectile in tested)
             {
-                KraidBehavior.KraidCollisionShot shot = shots.Read(index);
-                if (!scratch.OverlapsBody(body, shot))
+                if (projectile.Held is not { } held)
                     continue;
-                SpawnKraidArmShotExplosion(shot.Type.Raw, shot.Position);
-                scratch.Bottom = shot.Position.X;
-                scratch.Top = shot.Position.Y;
-                shots.MarkCollision(index);
+                KraidBehavior.KraidCollisionShot shot = held.Shot;
+                if (!OverlapsKraidBody(ref bounds, body, shot))
+                    continue;
+                SpawnKraidArmShotExplosion(shot.Type, shot.Position);
+                bounds.LeaveAfterBodyHit(shot.Position);
+                held.MarkCollision();
                 if (shot.Type.IsChargedBeam)
-                    state.MouthFlags |= KraidMouthFlags.Hit;
+                    chargedHit = true;
                 bodyHits++;
             }
         }
 
-        if (bodyHits != 0 && state.Parts[body.SlotIndex].Function == KraidAiFunction.MainloopThinking)
+        if (bodyHits != 0 && risen is KraidStageRun.Fighting { Phase: KraidFightPhase.FirstPhaseThinking } fight)
         {
-            state.Parts[body.SlotIndex].Function = KraidAiFunction.InitializeEyeGlow;
-            if ((state.MouthFlags & KraidMouthFlags.Hit) != 0)
+            fight.Phase = KraidFightPhase.InitializeEyeGlow;
+            if (chargedHit)
             {
-                state.MouthFlags |= KraidMouthFlags.ReopenArmed;
                 state.ArmMouthReopens();
             }
         }
-        return bodyHits;
     }
 
-    /// <summary>Converts a mouth shape into wrapped world-space collision bounds.</summary>
-    internal static KraidBehavior.KraidCollisionScratch LoadKraidCollisionScratch(RoomEnemySlot body, KraidMouthHitbox shape) =>
-        LoadKraidCollisionScratch(body, KraidMouthHitboxDefinitions.ResolveCollision(shape));
+    /// <summary>Places a mouth shape at Kraid's body position as the bounds a collision pass starts from.</summary>
+    private static KraidPassBounds PlaceKraidPassBounds(RoomEnemyPlace body, KraidMouthHitbox shape) =>
+        PlaceKraidPassBounds(body, KraidMouthHitboxes.ResolveCollision(shape));
 
-    /// <summary>Places a mouth shape's left, top and bottom edges at Kraid's body position, wrapping as the cartridge does.</summary>
-    internal static KraidBehavior.KraidCollisionScratch LoadKraidCollisionScratch(
-        RoomEnemySlot body, KraidMouthCollisionEdges shape)
+    /// <summary>Places a mouth shape's left, top and bottom edges at Kraid's body position.</summary>
+    private static KraidPassBounds PlaceKraidPassBounds(RoomEnemyPlace body, KraidMouthCollisionEdges shape) =>
+        KraidPassBounds.Placed(
+            body.Position.X.Whole + shape.Left,
+            body.Position.Y.Whole + shape.Top,
+            body.Position.Y.Whole + shape.Bottom);
+
+    /// <summary>Whether a projectile overlaps the pass's bounds as the mouth pass tests them.</summary>
+    private static bool OverlapsKraidMouth(KraidPassBounds bounds, KraidBehavior.KraidCollisionShot shot) =>
+        bounds.Overlaps(
+            shot.Position.Y - shot.Radius.Y,
+            shot.Position.Y + shot.Radius.Y,
+            shot.Position.X + shot.Radius.X);
+
+    /// <summary>
+    /// Whether a projectile overlaps Kraid's body: inside the pass's bounds when it reaches above their bottom, and
+    /// otherwise left of the body's contour at its height, which leaves the projectile's right edge as the bottom.
+    /// </summary>
+    private static bool OverlapsKraidBody(ref KraidPassBounds bounds, RoomEnemyPlace body, KraidBehavior.KraidCollisionShot shot)
     {
-        (short left, short top, short bottom) = shape;
-        return new()
-        {
-            Left = unchecked((ushort)(body.Position.X.Whole + left)),
-            Top = unchecked((ushort)(body.Position.Y.Whole + top)),
-            Bottom = unchecked((ushort)(body.Position.Y.Whole + bottom)),
-        };
+        if (bounds.IsAboveBottom(shot.Position.Y - shot.Radius.Y))
+            return bounds.ReachesTopAndLeft(shot.Position.Y + shot.Radius.Y, shot.Position.X + shot.Radius.X);
+
+        bounds.LeaveRightEdgeAsBottom(shot.Position.X + shot.Radius.X);
+        int relativeY = shot.Position.Y - body.Position.Y.Whole;
+        return body.Position.X.Whole + KraidBodyContour.LeftEdge(relativeY) < bounds.Bottom;
     }
 
-    /// <summary>Switches the body from combat to its scripted death function.</summary>
-    private void BeginKraidDeath(RoomEnemySlot body, KraidEnemyState state)
+    /// <summary>Switches the body from combat to its scripted death phases.</summary>
+    private static void BeginKraidDeath(KraidEnemyState state, KraidRisenHead head)
     {
-        state.Parts[body.SlotIndex].Function = KraidAiFunction.DeathInitialize;
+        state.BodyState.Run = new KraidStageRun.Dying(KraidDeathPhase.Initialize, head);
         state.ClearMouthReactions();
-        for (int slot = 0; slot < 6; slot++)
-        {
-            // Native property `$0400` disables the ordinary touch list while the private
-            // death state owns body movement and breakup effects.
-            // Nails are separate projectile-like actors and delete themselves from HP zero.
-            // Keeping this six-slot bound preserves that exact division.
-            _slotTable.Slots[slot].Properties = _slotTable.Slots[slot].Properties.With(
-                EnemyProperties.IgnoreSamusCollision);
-        }
+        // His parts stop touching Samus while his death moves his body and breaks him up. The fingernails are left out: they delete themselves once his health reads zero.
+        foreach (RoomEnemyPlace part in state.Parts.AllButNails)
+            part.Contact = part.Contact.With(EnemyContact.IgnoresSamus);
     }
 
     /// <summary>Checks the body hitbox and applies contact damage to Samus.</summary>
     /// <remarks>These collision checks belong to actor AI rather than generic interactive hitboxes. The body's
-    /// permanent intangible flag and lint's no-op touch callback do not suppress these private native paths.</remarks>
-    internal void ResolveKraidBodyContact(RoomEnemySlot body, KraidEnemyState state, SamusState samus)
+    /// permanent intangible flag and lint's ignoring touch reaction do not suppress these private paths.</remarks>
+    internal void ResolveKraidBodyContact(RoomEnemyOccupant kraid, KraidEnemyState state, SamusState samus, PseudoScrewCharge pseudoScrew)
     {
-        if (state.Parts[body.SlotIndex].Function >= KraidAiFunction.DeathInitialize)
+        RoomEnemyPlace body = kraid.Place;
+        if (!state.BodyState.Fights)
             return;
-        short relativeY = unchecked((short)(samus.Position.Y.Whole - body.Position.Y.Whole));
-        if (unchecked((short)(body.Position.X.Whole + KraidBodyContour.LeftEdge(relativeY) -
-            samus.Position.X.Whole - samus.Kinematics.Radius.X)) >= 0)
+        int relativeY = samus.Position.Y.Whole - body.Position.Y.Whole;
+        if (body.Position.X.Whole + KraidBodyContour.LeftEdge(relativeY) >=
+            samus.Position.X.Whole + samus.Kinematics.Radius.X)
             return;
-        if (unchecked((short)(samus.Position.X.Whole - KraidContactDefinitions.MinimumBodyEjectionX)) >= 0)
-            samus.Position -= new Offset16<RoomPixels>(unchecked((short)KraidContactDefinitions.BodyEjection), 0);
+        if (samus.Position.X.Whole >= KraidContactDefinitions.MinimumBodyEjectionX)
+            samus.Position -= new Offset16<RoomPixels>(KraidContactDefinitions.BodyEjection, 0);
         Position16<RoomPixels> ejected = samus.Position.Whole -
-            new Offset16<RoomPixels>(0, unchecked((short)KraidContactDefinitions.BodyEjection));
-        samus.Position = samus.Position.WithWholeY((ejected - state.EjectionLimit).Y < 0
-            ? state.EjectionLimit.Y : ejected.Y);
-        samus.Kinematics.ExtraDisplacement = samus.Kinematics.ExtraDisplacement.WithWhole(new(KraidContactDefinitions.ExtraX, KraidContactDefinitions.ExtraY));
+            new Offset16<RoomPixels>(0, KraidContactDefinitions.BodyEjection);
+        samus.Position = samus.Position.WithWholeY(ejected.Y < state.EjectionLimitY
+            ? state.EjectionLimitY : ejected.Y);
+        samus.Kinematics.ExtraDisplacement = samus.Kinematics.ExtraDisplacement.WithWhole(KraidContactDefinitions.PushBack);
         if (samus.InvincibilityTimer.IsZero)
-            _collision.ResolveNormalEnemyTouch(body, samus);
+            _collision.ResolveOrdinaryTouch(kraid, samus, pseudoScrew);
     }
 
-    /// <summary>The callback of the first hitbox the probe overlaps on these frames, or null when they are not this part's.</summary>
-    internal static bool? FindKraidFootHitboxCallback(RoomEnemySlot enemy, EnemyHitboxProbe probe, out EnemyInteractionCallback? callback)
+    /// <summary>
+    /// The first hitbox the probe overlaps on his foot's pose, whose reaction runs, or none; the foot's own entity asks with
+    /// its own pose (#2301).
+    /// </summary>
+    /// <exception cref="InvalidDataException">The pose has no hitboxes.</exception>
+    internal static EnemyHitboxContact FindKraidFootHitboxReaction(RoomEnemyPlace enemy, KraidPartPose? pose, EnemyHitboxProbe probe)
     {
-        callback = null;
-        if (!(enemy.EnemyDefinitionPointer == EnemyDefinitionId.KraidFoot &&
-            enemy.Definition.Bank == KraidFootCollisionDefinitions.Bank &&
-            KraidFootCollisionDefinitions.TryGetComponents(
-            probe.Frames.Spritemap(enemy.Frame), out var footComponents)))
-            return null;
+        if (!KraidFootCollision.TryGetComponents(pose, out var footComponents))
+            throw EnemyCollision.UncoveredFrame(enemy);
 
-        // Kraid's foot art is replaceable, but each native extended frame
-        // still places two physical components against one shared hitbox list.
-        foreach (KraidCollisionComponent component in footComponents)
+        // Kraid's foot art is replaceable, but each pose still places two physical components against one shared hitbox
+        // list, moved with the pose's step.
+        return FindComponentReaction(enemy, footComponents, probe);
+    }
+
+    /// <summary>
+    /// The reaction of the first hitbox of <paramref name="components"/>, placed from <paramref name="enemy"/>'s position,
+    /// that <paramref name="probe"/> overlaps, in the components' and their hitboxes' order (#2557): struck with that
+    /// reaction, or missed.
+    /// The arm and the foot are searched alike.
+    /// </summary>
+    private static EnemyHitboxContact FindComponentReaction(
+        RoomEnemyPlace enemy, IEnumerable<KraidCollisionComponent> components, EnemyHitboxProbe probe)
+    {
+        foreach (KraidCollisionComponent component in components)
         {
             Position16<RoomPixels> componentOrigin = enemy.Position.Whole + component.Offset;
-            foreach (KraidCollisionHitbox hitbox in component.Hitboxes)
+            foreach (EnemyCollisionHitbox hitbox in component.Hitboxes)
             {
-                ushort left = unchecked((ushort)(componentOrigin.X + hitbox.Left));
-                ushort top = unchecked((ushort)(componentOrigin.Y + hitbox.Top));
-                ushort right = unchecked((ushort)(componentOrigin.X + hitbox.Right));
-                ushort bottom = unchecked((ushort)(componentOrigin.Y + hitbox.Bottom));
-                if (!probe.Overlaps(left, top, right, bottom))
+                if (!probe.Overlaps(
+                        componentOrigin.X + hitbox.Left,
+                        componentOrigin.Y + hitbox.Top,
+                        componentOrigin.X + hitbox.Right,
+                        componentOrigin.Y + hitbox.Bottom))
                     continue;
-                callback = probe.SelectShotCallback
-                    ? KraidHitboxCallbackCodec.ToCallback(hitbox.Shot)
-                    : KraidHitboxCallbackCodec.ToCallback(hitbox.Touch);
-                return true;
+                return EnemyHitboxContact.Struck(probe.Contact == HitboxContactKind.Shot ? hitbox.Shot : hitbox.Touch);
             }
         }
-        return false;
-    
+        return EnemyHitboxContact.Missed;
     }
 
-    /// <summary>The callback of the first hitbox the probe overlaps on these frames, or null when they are not this part's.</summary>
-    internal static bool? FindKraidArmHitboxCallback(RoomEnemySlot enemy, EnemyHitboxProbe probe, out EnemyInteractionCallback? callback)
+    /// <summary>
+    /// The first hitbox the probe overlaps on his arm's frame, whose reaction runs, or none; the arm's own entity asks
+    /// (#2301).
+    /// </summary>
+    /// <exception cref="InvalidDataException">The frame has no hitboxes.</exception>
+    internal static EnemyHitboxContact FindKraidArmHitboxReaction(RoomEnemyPlace enemy, EnemyHitboxProbe probe)
     {
-        callback = null;
-        if (!(enemy.EnemyDefinitionPointer == EnemyDefinitionId.KraidArm &&
-            enemy.Definition.Bank == KraidArmCollisionDefinitions.Bank &&
-            KraidArmCollisionDefinitions.TryGetComponents(
-            probe.Frames.Spritemap(enemy.Frame), out var kraidComponents)))
-            return null;
+        if (!KraidArmCollision.TryGetComponents(enemy.Frame, out var kraidComponents))
+            throw EnemyCollision.UncoveredFrame(enemy);
 
-        // Kraid's arm art is editable, but the native extended spritemap
-        // also carries a separate, ordered physical component stream.
-        // Read that stream from the immutable cartridge definition catalog.
-        foreach (KraidCollisionComponent component in kraidComponents)
-        {
-            Position16<RoomPixels> componentOrigin = enemy.Position.Whole + component.Offset;
-            ushort componentX = componentOrigin.X;
-            ushort componentY = componentOrigin.Y;
-            foreach (KraidCollisionHitbox hitbox in component.Hitboxes)
-            {
-                ushort left = unchecked((ushort)(componentX + hitbox.Left));
-                ushort top = unchecked((ushort)(componentY + hitbox.Top));
-                ushort right = unchecked((ushort)(componentX + hitbox.Right));
-                ushort bottom = unchecked((ushort)(componentY + hitbox.Bottom));
-                if (!probe.Overlaps(left, top, right, bottom))
-                    continue;
-
-                callback = probe.SelectShotCallback
-                    ? KraidHitboxCallbackCodec.ToCallback(hitbox.Shot)
-                    : KraidHitboxCallbackCodec.ToCallback(hitbox.Touch);
-                return true;
-            }
-        }
-        return false;
-    
+        // Kraid's arm art is editable, but the frame
+        // also carries a separate, ordered list of physical components.
+        // Read those components from the immutable definition catalog.
+        return FindComponentReaction(enemy, kraidComponents, probe);
     }
+
+    /// <summary>
+    /// The kind of hit <paramref name="shot"/> made when it damaged the mouth, for the row it lets later shots in from. An
+    /// uncharged beam or an echo never hits the mouth, an explosion never damages it, Samus fires no Power Bomb, and only
+    /// her first bomb's place holds a placed bomb.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">No projectile of the shot's family and delivery damages the mouth.</exception>
+    private static KraidMouthHitReach.DamagingHit DamagingMouthHit(KraidBehavior.KraidCollisionShot shot) =>
+        shot.Type.Family switch
+        {
+            SamusProjectileFamily.Beam => !shot.IsPlacedBomb && shot.Type.IsChargedBeam && shot.Type.Echo is null
+                ? KraidMouthHitReach.DamagingHit.ChargedBeam : throw CannotDamageMouth(shot),
+            SamusProjectileFamily.Missile => !shot.IsPlacedBomb ? KraidMouthHitReach.DamagingHit.Missile : throw CannotDamageMouth(shot),
+            SamusProjectileFamily.SuperMissile => !shot.IsPlacedBomb ? KraidMouthHitReach.DamagingHit.SuperMissile : throw CannotDamageMouth(shot),
+            SamusProjectileFamily.Bomb => shot.IsPlacedBomb ? KraidMouthHitReach.DamagingHit.PlacedBomb : KraidMouthHitReach.DamagingHit.SpreadBomb,
+            SamusProjectileFamily.PowerBomb => shot.IsPlacedBomb ? KraidMouthHitReach.DamagingHit.PlacedPowerBomb : throw CannotDamageMouth(shot),
+            SamusProjectileFamily.BeamExplosion or SamusProjectileFamily.MissileExplosion => throw CannotDamageMouth(shot),
+            _ => throw new InvalidOperationException($"Undefined SamusProjectileFamily {shot.Type.Family}."),
+        };
+
+    /// <summary>The failure of a projectile that cannot damage Kraid's mouth reaching the mouth's damage.</summary>
+    private static InvalidOperationException CannotDamageMouth(KraidBehavior.KraidCollisionShot shot) =>
+        new($"A {shot.Type} projectile ({(shot.IsPlacedBomb ? "placed" : "fired")}) cannot damage Kraid's mouth.");
 }

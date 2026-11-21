@@ -1,11 +1,10 @@
 namespace SuperMetroid.Core.Bosses.Torizo;
 
 /// <summary>
-/// One bank-$86 Torizo launch tuple whose two velocity words receive independent signed
-/// random-byte displacements when the projectile is initialized, and the program it starts. The native record
-/// interleaves X offset, X velocity, Y offset and Y velocity words.
+/// One Torizo launch: the animation it starts, its offset from the Torizo and its velocity, whose two axes receive
+/// independent signed random displacements when the projectile starts.
 /// </summary>
 internal readonly record struct TorizoRandomizedProjectileDefinition(
-    TorizoProjectileProgram Program,
+    TorizoProjectileSegment Animation,
     Offset16<RoomPixels> Offset,
-    EightEightVector<RoomPixels> BaseVelocity);
+    PixelVelocity<RoomPixels> BaseVelocity);

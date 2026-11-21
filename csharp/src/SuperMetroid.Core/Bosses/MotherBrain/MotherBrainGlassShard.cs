@@ -1,12 +1,12 @@
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
-/// <summary>Which way a glass shard projectile flies: its bank-$86 spawn parameter (#1296).</summary>
-internal enum MotherBrainGlassShard : ushort
+/// <summary>Which way a shard of her tank's glass flies as the glass breaks.</summary>
+internal enum MotherBrainGlassShard
 {
     /// <summary>Flies right.</summary>
-    Right = 0,
+    Right,
     /// <summary>Flies left.</summary>
-    Left = 2,
+    Left,
     /// <summary>Falls from the centre.</summary>
-    Centre = 4,
+    Centre,
 }

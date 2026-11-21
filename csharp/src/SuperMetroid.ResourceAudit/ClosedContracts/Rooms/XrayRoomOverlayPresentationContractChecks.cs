@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Samus.Abilities.Artwork;
 using SuperMetroid.Tooling;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -18,36 +19,37 @@ internal static class XrayRoomOverlayPresentationContractChecks
     internal static void Run()
     {
         bool rejected = false;
-        try { _ = new XrayOverlayVisualCatalog(new ushort[8], []); }
+        try { _ = new InstalledXrayOverlays(InstalledXrayOverlays.TankKinds.ToDictionary(tank => tank, _ => default(RoomBlockAppearance)), []); }
         catch (InvalidDataException) { rejected = true; }
         Require(rejected, "production construction must reject missing required room overlays");
         XrayRoomOverlayDefinition first = XrayRoomOverlayDefinitions.All[0];
-        XrayRoomOverlayVisual[] tiles = [new(new(1, 2), new RoomLevelWord(3))];
+        XrayRoomOverlayVisual[] tiles = [new(new(1, 2), RoomBlockAppearance.Of(3))];
         var rooms = XrayRoomOverlayDefinitions.All.Select(overlay =>
-            new XrayRoomOverlayTiles(overlay, tiles)).ToArray();
-        var catalog = new XrayOverlayVisualCatalog(new ushort[8], rooms);
-        tiles[0] = new(new(0, 0), new RoomLevelWord(0));
-        Require(catalog.RoomTiles(first).Single() == new XrayRoomOverlayVisual(new(1, 2), new RoomLevelWord(3)),
+            new XrayRoomOverlayBlocks(overlay, tiles)).ToArray();
+        var catalog = new InstalledXrayOverlays(InstalledXrayOverlays.TankKinds.ToDictionary(tank => tank, _ => default(RoomBlockAppearance)), rooms);
+        tiles[0] = new(new(0, 0), RoomBlockAppearance.Of(0));
+        Require(catalog.RoomBlocks(first).Single() == new XrayRoomOverlayVisual(new(1, 2), RoomBlockAppearance.Of(3)),
             "installed overlays must be independent of caller tile arrays");
 
         ClosedPresentationContract contract = RoomRevealClosedContractDefinitions.All.Single(item =>
-            item.Type == typeof(XrayOverlayVisualCatalog).FullName);
+            item.Type == typeof(InstalledXrayOverlays).FullName);
         var trees = contract.Sources.Select(source => CSharpSyntaxTree.ParseText(
             File.ReadAllText(source.Path), path: source.Path)).ToList<SyntaxTree>();
         trees.Add(CoreGlobalUsings.Tree());
         SyntaxTree calls = CSharpSyntaxTree.ParseText($$"""
             using SuperMetroid.Core.Rooms.Xray;
+            using SuperMetroid.Core.Samus.Abilities.Artwork;
             class OverlayConsumer {
-                void Inspect(XrayOverlayVisualCatalog overlays, XrayRoomOverlayDefinition selected) {
-                    overlays.RoomTiles(XrayRoomOverlayDefinitions.{{first.Name}});
-                    overlays.RoomTiles(selected);
+                void Inspect(InstalledXrayOverlays overlays, XrayRoomOverlayDefinition selected) {
+                    overlays.RoomBlocks(XrayRoomOverlayDefinitions.{{first.Name}});
+                    overlays.RoomBlocks(selected);
                 }
             }
             """, path: "fixture-room-overlay-consumer.cs");
         trees.Add(calls);
         string[] platforms = RequiredReflection.TrustedPlatformAssemblies();
         CSharpCompilation Compile(IEnumerable<SyntaxTree> sources) => CSharpCompilation.Create("XrayRoomOverlayFixture", sources,
-            platforms.Append(typeof(XrayOverlayVisualCatalog).Assembly.Location).Distinct()
+            platforms.Append(typeof(InstalledXrayOverlays).Assembly.Location).Distinct()
                 .Select(path => MetadataReference.CreateFromFile(path)),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         AuditReport Inspect(CSharpCompilation compilation, bool adapted)

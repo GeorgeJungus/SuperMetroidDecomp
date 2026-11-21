@@ -2,122 +2,135 @@ using SuperMetroid.Core;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Rooms.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.Installation;
 
 namespace SuperMetroid.AssetExtraction.Rooms;
 
-/// <summary>Hash-checked stock visual block definitions and persistent editable JSON overrides.</summary>
-[CpuBusBoundary("codec: ROM compressed CRE and area metatile tables → room metatile artwork files")]
+/// <summary>
+/// Hash-checked stock block compositions, which extraction composes the block sheets from (#1431). They are import data
+/// (#1638): each block's four placed characters are the import's input to the block's picture, and the game reads none of
+/// them, so the compositions and their manifest go to the component's import-data directory
+/// (<see cref="ImportDataDirectory.Of"/>), which the installer deletes before it publishes. A room's blocks change only
+/// through their pictures in the installed block sheets.
+/// </summary>
 public static class RoomMetatileArtworkFiles
 {
-    /// <summary>Stock visual-block manifest filename recording cartridge provenance, metatile JSON hashes, and native transfer lengths.</summary>
-    public const string ManifestFileName = "room-blocks.json";
-    /// <summary>Schema revision required by the stock visual-block provenance manifest.</summary>
-    private const int FormatVersion = 1;
+    /// <summary>Import-data visual-block manifest filename recording cartridge provenance, metatile JSON hashes, and native transfer lengths.</summary>
+    private const string ManifestFileName = "room-blocks.json";
+    /// <summary>Schema revision required by the visual-block provenance manifest; 3 writes the compositions as import data, not installed (#1638).</summary>
+    private const int FormatVersion = 3;
 
     /// <summary>Creates stock visual metatile JSON for CRE and each distinct room block-table source, with a provenance manifest.</summary>
     /// <param name="bus">Non-null cartridge import address space containing the compressed visual block-definition tables.</param>
-    /// <param name="directory">Output directory, created if needed; resource and manifest filenames must not already exist.</param>
+    /// <param name="directory">The component's directory; the compositions and manifest go to its import-data directory, created if needed, where their filenames must not already exist.</param>
     /// <param name="sourceCartridgeSha256">Nonempty cartridge SHA-256 stored with each file's hash and native block-table byte count.</param>
-    /// <remarks>Checks exact native-byte roundtrips for four-quadrant visual compositions. Collision and block behavior remain outside these resources; player overrides are not accessed.</remarks>
+    /// <remarks>Exports four-quadrant visual compositions. Collision and block behavior remain outside these resources.</remarks>
     /// <exception cref="IOException">An output file already exists or filesystem output fails.</exception>
     public static void Extract(ISnesAddressSpace bus, string directory, string sourceCartridgeSha256)
     {
         Ensure.NotNull(bus);
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceCartridgeSha256);
-        Directory.CreateDirectory(directory);
+        string importData = ImportDataDirectory.Of(directory);
+        Directory.CreateDirectory(importData);
         IReadOnlyDictionary<string, byte[]> files = RoomMetatileExtractor.Extract(bus);
+        RoomTilesetSourceMap tilesets = RoomTilesetSources.Read(bus);
         var entries = new Dictionary<string, RoomMetatileFileEntry>();
-        foreach ((string name, int address) in ExpectedSources())
+        foreach ((string name, RoomBlockSource source) in ExpectedSources())
         {
+            SnesAddress address = source is RoomBlockSource.OfSet(RoomBlockSet set) ? tilesets.Blocks[set]
+                : RoomTilesetSourceDefinitions.CreBlocks;
             byte[] json = files[name];
-            int nativeLength = RomDataReader.Decompress(CartridgeImportSource.Require(bus), address).Length;
+            int nativeLength = RomDataReader.Decompress(bus, address).Length;
             RoomMetatileFormat.ValidateBlockCount(nativeLength);
-            using (var output = new FileStream(Path.Combine(directory, name), FileMode.CreateNew, FileAccess.Write))
+            using (var output = new FileStream(Path.Combine(importData, name), FileMode.CreateNew, FileAccess.Write))
                 output.Write(json);
             entries.Add(name, new RoomMetatileFileEntry(nativeLength,
                 Convert.ToHexString(SHA256.HashData(json))));
         }
-        using var manifest = new FileStream(Path.Combine(directory, ManifestFileName),
+        using var manifest = new FileStream(Path.Combine(importData, ManifestFileName),
             FileMode.CreateNew, FileAccess.Write);
         JsonSerializer.Serialize(manifest,
             new RoomMetatileFileManifest(FormatVersion, sourceCartridgeSha256, entries), JsonOptions);
     }
 
-    /// <summary>Validates stock provenance and selected complete visual block resources without a ROM.</summary>
-    public static RoomMetatileCatalog Load(string stockDirectory, string? overrideDirectory)
+    /// <summary>Validates the compositions' provenance and every block composition of the component's import data, without a ROM.</summary>
+    /// <param name="importData">The component's import-data directory, holding the manifest and every composition JSON file.</param>
+    public static RoomMetatileCatalog LoadForImport(string importData)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(stockDirectory);
-        string manifestPath = Path.Combine(stockDirectory, ManifestFileName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(importData);
+        string manifestPath = Path.Combine(importData, ManifestFileName);
         using var manifestStream = File.OpenRead(manifestPath);
         RoomMetatileFileManifest manifest = JsonAssetDocument.Read<RoomMetatileFileManifest>(
             manifestStream, JsonOptions, $"room metatile manifest {manifestPath}");
-        Dictionary<string, int> sources = ExpectedSources();
+        Dictionary<string, RoomBlockSource> sources = ExpectedSources();
         if (manifest.Version != FormatVersion ||
             !string.Equals(manifest.SourceCartridgeSha256, SupportedCartridge.Sha256,
                 StringComparison.OrdinalIgnoreCase) ||
             manifest.Entries is null || manifest.Entries.Count != sources.Count ||
             sources.Keys.Any(name => !manifest.Entries.ContainsKey(name)))
-            throw new InvalidDataException($"Room metatile manifest {manifestPath} does not describe this installation.");
+            throw new InvalidDataException($"Room metatile manifest {manifestPath} does not describe this import.");
 
-        RoomMetatileAtlas? cre = null;
-        var selected = new Dictionary<int, RoomMetatileAtlas>();
-        foreach ((string name, int address) in sources)
+        var selected = new Dictionary<RoomBlockSet, RoomMetatileAtlas>();
+        foreach ((string name, RoomBlockSource source) in sources)
+        {
+            if (source is RoomBlockSource.OfSet(RoomBlockSet set))
+                selected.Add(set, Atlas(name));
+        }
+        return new RoomMetatileCatalog(Atlas(RoomMetatileFormat.CreFileName), selected);
+
+        // The block definitions the manifest lists as name, decoded.
+        RoomMetatileAtlas Atlas(string name)
         {
             RoomMetatileFileEntry entry = manifest.Entries[name];
             RoomMetatileFormat.ValidateBlockCount(entry.NativeByteCount);
-            string stockPath = Path.Combine(stockDirectory, name);
+            string stockPath = Path.Combine(importData, name);
             using PooledFileBytes stock = PooledFileBytes.Read(stockPath);
-            if (!string.Equals(Convert.ToHexString(SHA256.HashData(stock.Span)), entry.Sha256,
-                    StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException($"Stock room metatile JSON {stockPath} failed its manifest hash.");
-            string? overridePath = overrideDirectory is null ? null : Path.Combine(overrideDirectory, name);
-            string selectedPath = overridePath is not null && File.Exists(overridePath)
-                ? overridePath : stockPath;
-            using PooledFileBytes? edited = selectedPath == stockPath ? null : PooledFileBytes.Read(selectedPath);
-            PooledFileBytes json = edited ?? stock;
             RoomMetatileAtlas atlas;
             try
             {
-                using MemoryStream jsonStream = json.OpenRead();
+                using MemoryStream jsonStream = stock.OpenRead();
                 atlas = RoomMetatileAtlas.Load(jsonStream, entry.NativeByteCount);
             }
             catch (InvalidDataException error)
             {
-                throw new InvalidDataException($"Invalid room metatile JSON {selectedPath}: {error.Message}", error);
+                throw new InvalidDataException($"Invalid room metatile JSON {stockPath}: {error.Message}", error);
             }
-            if (name == RoomMetatileFormat.CreFileName) cre = atlas;
-            else selected.Add(address, atlas);
+            return atlas;
         }
-        return new RoomMetatileCatalog(
-            cre ?? throw new InvalidDataException("Room metatile manifest has no CRE resource."), selected);
     }
 
-    /// <summary>Validates the complete stock CRE and room metatile resources with player overrides disabled.</summary>
-    /// <param name="stockDirectory">Directory containing the visual-block manifest and stock JSON resources.</param>
-    /// <remarks>Checks supported cartridge provenance, expected source coverage, file hashes, block counts, and BG-cell fields without cartridge access or file writes.</remarks>
-    /// <exception cref="InvalidDataException">Stock provenance, coverage, dimensions, hashes, or visual composition data are invalid.</exception>
-    public static void ValidateStock(string stockDirectory) => _ = Load(stockDirectory, null);
-
     /// <summary>Collects the CRE source and each distinct room tileset block-definition source by asset filename.</summary>
-    private static Dictionary<string, int> ExpectedSources()
+    private static Dictionary<string, RoomBlockSource> ExpectedSources()
     {
-        var sources = new Dictionary<string, int>
+        var sources = new Dictionary<string, RoomBlockSource>
         {
-            [RoomMetatileFormat.CreFileName] = RoomAssetRomData.Tilesets.CreBlockDefinitionsAddress,
+            [RoomMetatileFormat.CreFileName] = new RoomBlockSource.Common(),
         };
-        for (byte graphicsSet = 0; graphicsSet < RoomTilesetDefinitions.Count; graphicsSet++)
+        foreach (TilesetDefinition tileset in RoomTilesets.All)
         {
-            int address = RoomTilesetDefinitions.Get(graphicsSet).BlockDefinitionsAddress;
-            sources[RoomMetatileFormat.SourceFileName(address)] = address;
+            RoomBlockSet set = tileset.Blocks;
+            sources[RoomMetatileFormat.FileName(set)] = new RoomBlockSource.OfSet(set);
         }
         return sources;
+    }
+
+    /// <summary>A block file's table: the common room elements' or a block set's.</summary>
+    private abstract record RoomBlockSource
+    {
+        /// <summary>Only the nested cases derive.</summary>
+        private RoomBlockSource()
+        {
+        }
+
+        /// <summary>The common room elements' table.</summary>
+        internal sealed record Common : RoomBlockSource;
+
+        /// <summary>A block set's table.</summary>
+        /// <param name="Set">The set.</param>
+        internal sealed record OfSet(RoomBlockSet Set) : RoomBlockSource;
     }
 
     /// <summary>Strict camel-case serialization settings for the metatile provenance manifest.</summary>

@@ -1,9 +1,9 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Core.Animation;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Boulder;
 using SuperMetroid.Core.Enemies.Boulder.Artwork;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.AssetExtraction.Cartridge;
@@ -17,20 +17,18 @@ internal static class BoulderBehaviorVerification
     /// <summary>The real initializer starts the Left program, which the runtime then plays through once and back.</summary>
     internal static void VerifyBoulderBehavior()
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-        slot.Bind(EnemyDefinitionId.Boulder, slot.Definition);
-        slot.Bind(slot.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = BoulderFrameToolingDefinitions.Bank });
-        slot.CurrentInstruction = 8;
-        slot.SetSpawnParameter1(256);
-        slot.SetSpawnParameter2(264);
-        slot.Position = slot.Position.WithWhole(new(256, 512));
-        BoulderBehavior.InitializeBoulder(slot);
-        AssertEqual(AnimationProgramCursor<BoulderProgram>.Start(BoulderProgram.Left), (enemies.SlotTable.Slots[0].EntityState<BoulderEntity, BoulderEnemyState>() ?? throw new InvalidOperationException("The Boulder has no state.")).Program,
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+        place.Bind(EnemyDefinitionId.Boulder, place.KeptDefinition);
+        place.Bind(place.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
+        place.SetSpawnSettings(new BoulderSpawnSettings(TriggerHeight: 8, TriggerReach: 8, Start: new BoulderStart.FallsFrom(1), Roll: HorizontalDirection.Left, FirstImpact: BoulderImpact.BouncesOn));
+        place.Position = place.Position.WithWhole(new(256, 512));
+        BoulderBehavior.InitializeBoulder(place.HeldOccupant().SpawnSettings<BoulderSpawnSettings>(), place);
+        AssertEqual(new AnimationPlayback<BoulderSegment>(BoulderAnimations.StartingWith(BoulderSegment.Left), AnimationPlace.StartOfAnimation), (enemies.Places.InUpdateOrder[0].EntityState<BoulderEntity, BoulderEnemyState>() ?? throw new InvalidOperationException("The Boulder has no state.")).Playback,
             "Boulder initializer animation");
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        AssertEqual(EnemyInstructionRunner.ExpectedLoop(BoulderAnimations.Programs, BoulderProgram.Left, BoulderFrameToolingDefinitions.Spritemap),
-            EnemyInstructionRunner.ShownFrames(slot, EnemyInstructionRunner.LoopUpdates(BoulderAnimations.Programs, BoulderProgram.Left)),
+        place.AnimationClock.StepOnNextUpdate();
+        AssertEqual(EnemyInstructionRunner.ExpectedLoop(BoulderAnimations.Segments, BoulderSegment.Left, BoulderFrameToolingDefinitions.Spritemap),
+            EnemyInstructionRunner.ShownFrames(place, EnemyInstructionRunner.LoopUpdates(BoulderAnimations.Segments, BoulderSegment.Left)),
             "Boulder runs its loop and returns through its goto");
         Console.WriteLine("  Boulder behavior: the initializer starts and runs its loop.");
     }
@@ -42,32 +40,32 @@ internal static class BoulderBehaviorVerification
     /// </summary>
     internal static void VerifyBoulderReboundClock()
     {
-        var blocks = new ushort[64];
-        var level = new RoomLevelData(new Extent16<RoomBlocks>(8, 8), new RoomLevelPlanes(blocks, new byte[64], new ushort[64]), new byte[8]);
-        foreach ((int start, int expected, BoulderAiFunction function) in new VerifyBoulderReboundClockCase[]
+        RoomLevelData level = VerificationHelpersVerification.CreateEmptyRoom(new(8, 8));
+        foreach ((int start, int expected, BoulderAction action) in new VerifyBoulderReboundClockCase[]
                  {
-                     new VerifyBoulderReboundClockCase(200, 0, BoulderAiFunction.Falling),
-                     new VerifyBoulderReboundClockCase(255, 0, BoulderAiFunction.Falling),
-                     new VerifyBoulderReboundClockCase(256, 0, BoulderAiFunction.Rebound),
-                     new VerifyBoulderReboundClockCase(8192, 7936, BoulderAiFunction.Rebound),
+                     new VerifyBoulderReboundClockCase(200, 0, BoulderAction.Falling),
+                     new VerifyBoulderReboundClockCase(255, 0, BoulderAction.Falling),
+                     new VerifyBoulderReboundClockCase(256, 0, BoulderAction.Rebound),
+                     new VerifyBoulderReboundClockCase(8192, 7936, BoulderAction.Rebound),
                  })
         {
-            var enemies = new RoomEnemySystem(new EnemySession());
-            RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-            slot.Bind(EnemyDefinitionId.Boulder, slot.Definition);
-            slot.Position = slot.Position.WithWhole(new(256, 512));
-            BoulderBehavior.InitializeBoulder(slot);
-            BoulderEnemyState state = slot.RequireSpeciesState<BoulderEnemyState>();
-            state.Function = BoulderAiFunction.Rebound;
-            state.BounceSpeedAccumulator = start;
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom());
+            RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+            place.Bind(EnemyDefinitionId.Boulder, place.KeptDefinition);
+            place.Position = place.Position.WithWhole(new(256, 512));
+            place.SetSpawnWords(EnemyDefinitionId.Boulder, words => words);
+            BoulderBehavior.InitializeBoulder(place.HeldOccupant().SpawnSettings<BoulderSpawnSettings>(), place);
+            BoulderEnemyState state = place.RequireSpeciesState<BoulderEnemyState>();
+            state.Action = BoulderAction.Rebound;
+            state.BounceCurvePlace = QuadraticSpeedCurvePlace.FromTwoHundredFiftySixthsOfMark(start);
             var frame = new ClockedEnemyAiFrame(
-                new RoomEnemyFrame { Camera = Position16<RoomPixels>.Zero, TimeIsFrozen = false, Samus = new SamusState(), Level = level },
-                new FrameCounters(0));
+                RoomEnemyFrameFixtures.Standalone(level, 0) with { Camera = Position16<RoomPixels>.Zero, TimeIsFrozen = false, Samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) },
+                new FrameCounters(SuperMetroid.Core.Compatibility.ShortFrameCount.Zero));
 
-            enemies.BoulderBehavior.RunBoulderMainAi(slot, frame);
+            enemies.BoulderBehavior.RunBoulderMainAi(place.HeldOccupant().SpawnSettings<BoulderSpawnSettings>(), place, place.RequireSpeciesState<BoulderEnemyState>(), frame);
 
-            AssertEqual(expected, state.BounceSpeedAccumulator, $"Boulder rebound clock from {start}");
-            AssertEqual(function, state.Function, $"Boulder rebound from {start} selects its next function");
+            AssertEqual(expected, state.BounceCurvePlace.InTwoHundredFiftySixthsOfMark, $"Boulder rebound clock from {start}");
+            AssertEqual(action, state.Action, $"Boulder rebound from {start} selects its next function");
         }
         Console.WriteLine("  Boulder rebound: a clock below one record clamps to zero and falls; one record reaches zero and keeps rebounding.");
     }
@@ -76,7 +74,7 @@ internal static class BoulderBehaviorVerification
     [VerificationCommand("--boulder-instruction-mechanics")]
     internal static int BoulderBehaviorCommand()
     {
-        SuperMetroidAddressSpace rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        CartridgeImportAddressSpace rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         Suite(nameof(VerifyBoulderBehavior), () => VerifyBoulderBehavior());
         Suite(nameof(VerifyBoulderReboundClock), () => VerifyBoulderReboundClock());
         Suite(nameof(BoulderAnimationsVerification.VerifyBoulderAnimations), () => BoulderAnimationsVerification.VerifyBoulderAnimations(rom));

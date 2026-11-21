@@ -1,308 +1,321 @@
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Fx;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Rooms.Scrolling;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Gameplay;
 using SuperMetroid.Core.Areas.Tourian;
 using SuperMetroid.Core.Fx.Artwork;
+using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Rooms.LevelData;
+using SuperMetroid.Core.Enemies;
 
 namespace SuperMetroid.Core.World;
 
 /// <summary>
-/// Owns the four bank-$87 statue tile programs and the bank-$88 descending BG2
-/// pre-instructions. Boss victories and grey-statue events are deliberately separate:
-/// visiting the room must play each release before opening the elevator route.
+/// Owns the four statue animations and the statues' descent into the floor, each update. Boss victories and grey-statue
+/// events stay separate: visiting the room plays each release before opening the elevator route.
 /// </summary>
 [RoomLifetime]
-public sealed class TourianStatueSequence
+public sealed class TourianStatueSequence : IDisplayLatch
 {
 
-    /// <summary>Receives the black clear and installed grey-color palette writes from tile instructions.</summary>
-    private readonly SnesCgram _cgram;
-    /// <summary>Holds statue busy/released bits, effect spawning, vertical offset, and descent earthquake state.</summary>
-    private readonly RoomEnemySystem _enemies;
-    /// <summary>Supplies equipped items to palette FX created during the release animation.</summary>
+    /// <summary>The room's earthquake, which the descent shakes.</summary>
+    private readonly RoomEarthquake _earthquake;
+    /// <summary>
+    /// The statue room the sequence lowers the statue in (#2382), which its statues' decorations follow down and its unlock
+    /// effects splash in, and whose statues' shared animation state (which statues animate, which one is releasing, whether
+    /// all have released) the statue animations set (#2486).
+    /// </summary>
+    private TourianStatueRoom Room { get; }
+    /// <summary>The entrance statue and the unlock effects in the statue room, which the statue animations drive.</summary>
+    private readonly ITourianStatueActors _statue;
+    /// <summary>Supplies equipped items to colour effects started during the release animation.</summary>
     private readonly SamusFrameState _player;
-    /// <summary>Identifies the statue room setup and controls its two logical scroll cells.</summary>
-    private readonly ActiveRoomState _room;
-    /// <summary>Feeds water height and authored earthquake sound into the descending statue effects.</summary>
-    private readonly RoomLayer3FxState _roomLayer3Fx;
-    /// <summary>Creates the palette effect selected by a statue animated-tile instruction.</summary>
-    private readonly RoomPaletteFxSystem _roomPaletteFx;
-    /// <summary>Tracks boss and statue events, area boss bits, RNG, and the final Tourian unlock event.</summary>
-    private readonly Bank80SystemState _system;
-    /// <summary>The unlock option skips tile playback and starts the statue at its completed offset.</summary>
-    private readonly TesterTools _tester;
-    /// <summary>Pauses quarter-pixel descent while gameplay time is frozen.</summary>
+    /// <summary>The room's level, where the way into Tourian opens.</summary>
+    private readonly RoomLevelData _level;
+    /// <summary>The room's scroll grid, whose two screens the statues hold until the way opens.</summary>
+    private readonly RoomScrollGrid _scrolls;
+    /// <summary>The frame each of the room's animations shows, which the statues' block animations select into.</summary>
+    private readonly ArtworkFrameSelections _artworkFrames;
+    /// <summary>Publishes the earthquake sound of the statues' descent.</summary>
+    private readonly RoomFxOverlayState _roomFxOverlay;
+    /// <summary>Creates the colour effect selected by a statue animation cue.</summary>
+    private readonly ColourEffectSystem _roomColourEffects;
+    /// <summary>Tracks boss and statue events, the area's defeated bosses, RNG, and the final Tourian unlock event.</summary>
+    private readonly SharedGameState _system;
+    /// <summary>The open-statues assist skips the statue animation and starts the statue at its completed offset.</summary>
+    private readonly ActiveAssists _assists;
+    /// <summary>Pauses the descent while gameplay time is frozen.</summary>
     private readonly GameplayTimeFreeze _freeze;
-    /// <summary>Queues the selected bank-$87 animated tile art for VRAM transfer.</summary>
-    private readonly VramWriteQueue _vramWrites;
 
-    /// <summary>Builds one room's statue sequence over the session services that run its tile and BG2 descent programs.</summary>
+    /// <summary>Builds one room's statue sequence over the session services that run its statue and background descent animations.</summary>
     /// <param name="dependencies">The session owners the sequence reads and writes.</param>
-    /// <param name="roomLayer3Fx">The room's layer-3 FX, whose earthquake sound the descent publishes.</param>
-    /// <param name="roomPaletteFx">The room's palette FX.</param>
-    /// <param name="plms">The room's PLM system, which receives the Tourian access PLM when the statues are already open.</param>
-    /// <param name="enemies">The room's enemies, whose statue actors the sequence drives.</param>
-    internal TourianStatueSequence(TourianStatueSequenceDependencies dependencies, RoomLayer3FxState roomLayer3Fx,
-        RoomPaletteFxSystem roomPaletteFx, RoomPlmSystem plms, RoomEnemySystem enemies)
+    /// <param name="room">The statue room's parts the sequence acts on, as the room's load has built them (#2486).</param>
+    internal TourianStatueSequence(TourianStatueSequenceDependencies dependencies, TourianStatueSequenceRoom room)
     {
-
-        _cgram = dependencies.Cgram;
-        _enemies = Ensure.NotNull(enemies);
+        Ensure.NotNull(room);
+        _earthquake = Ensure.NotNull(room.Earthquake);
+        Room = Ensure.NotNull(room.StatueRoom);
+        _statue = Ensure.NotNull(room.Statue);
         _player = dependencies.Player;
-        _room = dependencies.Room;
-        _roomLayer3Fx = Ensure.NotNull(roomLayer3Fx);
-        _roomPaletteFx = Ensure.NotNull(roomPaletteFx);
+        _level = Ensure.NotNull(room.Level);
+        _scrolls = Ensure.NotNull(room.Scrolls);
+        _artworkFrames = Ensure.NotNull(room.ArtworkFrames);
+        _roomFxOverlay = Ensure.NotNull(room.FxOverlay);
+        _roomColourEffects = Ensure.NotNull(room.ColourEffects);
         _system = dependencies.System;
-        _tester = dependencies.Tester;
+        _assists = dependencies.Assists;
         _freeze = dependencies.Freeze;
-        _vramWrites = dependencies.VramWrites;
-        Begin(Ensure.NotNull(plms));
+        Begin(Ensure.NotNull(room.RoomObjects));
     }
 
-    /// <summary>One spawned statue animation's definition, program position, and frame timer.</summary>
-    internal sealed class TileObject(TourianStatueAnimatedTileProgramDefinition definition)
+    /// <summary>One spawned statue's definition and its animation, played on the shared animation player (#2487).</summary>
+    internal sealed class StatueBlockAnimation
     {
-        /// <summary>Program identity and installed transfer dimensions for this statue.</summary>
-        public TourianStatueAnimatedTileProgramDefinition Definition { get; } = definition;
-        /// <summary>Where the statue's typed program resumes; null once the program has stopped and the object is deleted.</summary>
-        public AnimationProgramCursor<TourianStatueTileProgram>? Cursor { get; private set; } =
-            AnimationProgramCursor<TourianStatueTileProgram>.Start(TourianStatueTileProgram.Entry);
-        /// <summary>Remaining duration of the current tile frame.</summary>
-        public NativeCountdown Timer { get; private set; } = NativeCountdown.Start(1);
-
-        /// <summary>Counts a live statue's frame down one tick and reports whether the frame has expired; a stopped statue never counts.</summary>
-        internal bool CountDown()
+        /// <summary>
+        /// Starts the statue of <paramref name="definition"/> at its entry animation, showing nothing until its first update,
+        /// which plays the entry's events and shows its first picture.
+        /// </summary>
+        public StatueBlockAnimation(TourianStatueAnimationDefinition definition)
         {
-            if (Cursor is null)
-                return false;
-            Timer = Timer.Decrement().Remaining;
-            return Timer.IsZero;
+            Definition = definition;
+            Animations = new TourianStatueBlockAnimations(definition.FirstFrameDuration);
+            Player = AnimationPlayer<TourianStatueBlockSegment, TourianStatueBlockPicture, TourianStatueBlockCue>.Starting(
+                Animations.Segments, Animations.StartingWith(TourianStatueBlockSegment.Entry));
         }
 
-        /// <summary>Resumes the program at <paramref name="cursor"/> after showing a picture for <paramref name="duration"/> ticks.</summary>
-        internal void Show(AnimationProgramCursor<TourianStatueTileProgram> cursor, int duration)
-        {
-            Cursor = cursor;
-            Timer = NativeCountdown.Start(duration);
-        }
-
-        /// <summary>Ends the program, deleting the object.</summary>
-        internal void Stop() => Cursor = null;
+        /// <summary>The statue's animation and the values its events act on.</summary>
+        public TourianStatueAnimationDefinition Definition { get; }
+        /// <summary>The statue's typed animations, built once for its first-frame duration.</summary>
+        public TourianStatueBlockAnimations Animations { get; }
+        /// <summary>
+        /// The statue's animation playing: each picture for its updates, then on to the next; once a release or the
+        /// already-grey finish ends it, it has stopped and counts no more.
+        /// </summary>
+        internal AnimationPlayer<TourianStatueBlockSegment, TourianStatueBlockPicture, TourianStatueBlockCue> Player { get; }
     }
-    /// <summary>Kraid, Phantoon, Draygon, then Ridley order matches native slot traversal and busy-bit ownership.</summary>
-    internal readonly List<TileObject> objects = [];
-    /// <summary>Minus two waits for all grey events; nonnegative values count down the authored pre-descent hold.</summary>
-    private int delay = -2;
-    /// <summary>Accumulated positive 16.16 travel, exposed as a negative BG2 vertical offset.</summary>
-    internal int Descent { get; set; }
-    /// <summary>Whether the last loaded room uses <c>RunStatueUnlockingAnimations</c>; remains true after the descent finishes; the next room builds its own sequence.</summary>
-    public bool Enabled { get; private set; }
     /// <summary>
-    /// The whole word of native HDMAObject_Var1:Var0, which descends by $FFFF:C000 per
-    /// frame. As a signed 16.16 value its whole word floors toward negative infinity, so
-    /// the first quarter-pixel step already reads -1.
+    /// The four statue animations in Kraid, Phantoon, Draygon, Ridley order, the order they run in each update and so the
+    /// order in which a waiting statue can claim the one release that plays at a time.
     /// </summary>
-    public short VerticalOffset => unchecked((short)SnesSixteenSixteen.WholeOf(-Descent));
-    /// <summary>BG2 offset accepted with the same NMI as the displayed OBJ buffer.</summary>
-    public short DisplayedVerticalOffset { get; private set; }
-    /// <summary>Captures the current BG2 position for presentation with the corresponding NMI OBJ buffer.</summary>
-    internal void LatchDisplay() => DisplayedVerticalOffset = VerticalOffset;
+    private readonly List<StatueBlockAnimation> _statues = [];
+    /// <summary>Whether the statues await their releases, hold before lowering, or lower.</summary>
+    private TourianStatueDescentPhase _descentPhase = TourianStatueDescentPhase.AwaitingReleases;
+    /// <summary>
+    /// The pre-descent hold of the <see cref="TourianStatueDescentPhase.Holding"/> phase, started as the phase begins: the
+    /// update it ends on raises the dust. The hold shows no picture, so it is the phase's own wait, not an animation.
+    /// </summary>
+    private readonly UpdateCountdown _hold = UpdateCountdown.Ended();
+    /// <summary>The statue room's statue offset: minus the whole pixels of its descent (<see cref="TourianStatueRoom.StatueOffset"/>).</summary>
+    private int VerticalOffset => Room.StatueOffset;
+    /// <summary>How far the statues have sunk, as the displayed frame shows it.</summary>
+    public int DisplayedVerticalOffset { get; private set; }
+    /// <summary>Latches how far the statues have sunk for the displayed frame.</summary>
+    void IDisplayLatch.LatchDisplay() => DisplayedVerticalOffset = VerticalOffset;
 
     /// <summary>
-    /// Restarts the room's statue sequence when the host tester opens Tourian in the room: the statues return to their
-    /// starting delay and descent, then begin as a room load would.
+    /// Restarts the room's statue sequence when the statues newly stand open while Samus is in the room: the statues
+    /// return to awaiting their releases with no descent, then begin as a room load would.
     /// </summary>
-    /// <param name="plms">The room's PLM system.</param>
-    internal void RestartForTesterUnlock(RoomPlmSystem plms)
+    /// <param name="roomObjects">The room's room-object system.</param>
+    internal void RestartWithStatuesOpen(RoomObjectSystem roomObjects)
     {
-        objects.Clear();
-        delay = -2;
-        Descent = 0;
+        _statues.Clear();
+        _descentPhase = TourianStatueDescentPhase.AwaitingReleases;
+        _hold.End();
+        Room.Descent = SignedSixteenSixteen.Zero;
         DisplayedVerticalOffset = 0;
-        Begin(plms);
+        Begin(roomObjects);
     }
 
-    /// <summary>Begins the room's statue sequence, enabling the four statue tile programs only for the statue-unlocking room setup.</summary>
+    /// <summary>Begins the room's statue sequence with its four statue animations; only the statue room, whose setup unlocks the statues, builds one (#2287).</summary>
     /// <remarks>
-    /// A prior unlock event or host unlock option starts at the fully descended offset, clears the access obstruction through its PLM, and enables vertical scrolling.
-    /// Otherwise the sequence starts raised and constrains scrolling until the authored release and descent finish. Disabled rooms retain no tile objects.
+    /// A prior unlock event or the open-statues assist starts at the fully descended offset, clears the access obstruction through its room object, and enables vertical scrolling.
+    /// Otherwise the sequence starts raised and constrains scrolling until the authored release and descent finish.
     /// </remarks>
-    private void Begin(RoomPlmSystem plms)
+    private void Begin(RoomObjectSystem roomObjects)
     {
-        Enabled = _room.ActiveRoom?.State.SetupCallback == RoomSetupCallback.RunStatueUnlockingAnimations;
-        if (!Enabled) return;
-        SpawnAnimatedObjects();
-        if (_tester.UnlockTourianEnabled || _system.HasEvent(EventNumber.TourianUnlocked))
+        SpawnStatueAnimations();
+        if (_assists.Current.TourianStatuesOpen || _system.HasEvent(StoryEvent.TourianUnlocked))
         {
-            Descent = SnesSixteenSixteen.FromWhole(TourianStatueRomData.DescentDistance);
-            _enemies.TourianStatue.VerticalOffset = VerticalOffset;
-            plms.Tourian.TrySpawnTourianAccess(_room.LoadedLevelData, TourianAccessFloor.Clear);
+            Room.Descent = SignedSixteenSixteen.FromWholePixels(TourianStatueSequenceDefinitions.DescentDistance);
+            roomObjects.Tourian.SpawnTourianAccess(_level, TourianAccessFloor.Clear);
             EnableScrolling();
         }
         else
         {
-            _room.LoadedCamera.Scrolls.SetLogicalState(new(0, 0), RoomScrollState.Blue);
-            _room.LoadedCamera.Scrolls.SetLogicalState(new(0, 1), RoomScrollState.RedBoundary);
+            _scrolls.SetRoomScreen(TourianStatueSequenceDefinitions.UpperScrollCell, RoomScrollState.OpenAlignedToTop);
+            _scrolls.SetRoomScreen(TourianStatueSequenceDefinitions.LowerScrollCell, RoomScrollState.Closed);
         }
     }
 
     /// <summary>
-    /// Translates the four LDY/JSL calls at $8F:91D7..91F2 directly. Native allocation
-    /// and handler traversal both descend through slots, so insertion order also
-    /// preserves execution order and which statue can acquire the shared busy bit.
+    /// Spawns the four statue animations in order. They run in the order they were spawned, so the spawn order also
+    /// decides which waiting statue claims the one release that plays at a time.
     /// </summary>
-    internal void SpawnAnimatedObjects()
+    private void SpawnStatueAnimations()
     {
-        Spawn(AnimatedTileObject.TourianStatueKraid);
-        Spawn(AnimatedTileObject.TourianStatuePhantoon);
-        Spawn(AnimatedTileObject.TourianStatueDraygon);
-        Spawn(AnimatedTileObject.TourianStatueRidley);
+        Spawn(TourianStatue.Kraid);
+        Spawn(TourianStatue.Phantoon);
+        Spawn(TourianStatue.Draygon);
+        Spawn(TourianStatue.Ridley);
 
-        // Resolve each statue's definition and start it at its program entry.
-        void Spawn(AnimatedTileObject objectPointer)
+        // Resolve each statue's definition and start it at its animation entry.
+        void Spawn(TourianStatue statue)
         {
-            if (!TourianStatueAnimatedTileMechanicsDefinitions.TryResolveObjectHeader(
-                    objectPointer, out TourianStatueAnimatedTileProgramDefinition? definition))
-                throw new InvalidDataException(
-                    $"Tourian statue animated-tile object {objectPointer} is not cataloged.");
+            if (!TourianStatueAnimationDefinitions.Statues.TryGetValue(statue, out TourianStatueAnimationDefinition? definition))
+                throw new InvalidDataException($"Tourian statue {statue} is not cataloged.");
 
-            objects.Add(new(definition));
+            _statues.Add(new(definition));
         }
     }
 
     /// <summary>
-    /// Runs AnimtilesHandler in native spawn order: each live statue counts its frame down and, when it expires,
-    /// advances its typed program to the next shown picture, running the program's cues on the way.
+    /// Runs the statue animations in spawn order: each statue still playing counts its picture's updates down and, when
+    /// they run out, plays its typed animation on to the next picture, carrying out the animation's events on the way.
     /// </summary>
-    [PpuLayoutBoundary("codec: animated-tile instruction CGRAM index operand")]
-    public void StepTiles()
+    public void StepBlockAnimations()
     {
-        if (!Enabled) return;
-        if (_tester.UnlockTourianEnabled) return;
-        foreach (TileObject tile in objects)
+        if (_assists.Current.TourianStatuesOpen) return;
+        foreach (StatueBlockAnimation statueAnimation in _statues)
         {
-            if (!tile.CountDown() || tile.Cursor is not { } cursor) continue;
-            // The statue programs load no loop counter; the program set still takes one.
-            NativeCountdown loopCounter = NativeCountdown.Start(0);
-            TourianStatueAnimatedTileProgramDefinition definition = tile.Definition;
-            AnimationProgramAdvance<TourianStatueTilePicture> advance = definition.Program.AdvanceTo(
-                ref cursor, ref loopCounter, (cue, _) => RunCue(definition, cue));
-            switch (advance)
-            {
-                case AnimationProgramAdvance<TourianStatueTilePicture>.Show shown:
-                    tile.Show(cursor, shown.Duration);
-                    _vramWrites.EnqueueBackgroundSource(
-                        new TourianStatuePictureCharacters(definition.ObjectPointer, shown.Frame),
-                        checked((ushort)definition.TransferByteCount),
-                        definition.Destination);
-                    break;
-                case AnimationProgramAdvance<TourianStatueTilePicture>.Stop:
-                    tile.Stop();
-                    break;
-                default:
-                    throw new InvalidOperationException(
-                        $"Tourian statue {definition.ObjectPointer} program ended an advance with unauthored {advance}.");
-            }
-        }
-
-        // Runs one cue with the statue's operands; a branching cue whose condition holds returns where the program continues.
-        AnimationProgramCursor<TourianStatueTileProgram>? RunCue(
-            TourianStatueAnimatedTileProgramDefinition definition, TourianStatueTileCue cue)
-        {
-            ITourianStatueActors statue = _enemies.TourianStatue;
-            AnimationProgramCursor<TourianStatueTileProgram> branch =
-                AnimationProgramCursor<TourianStatueTileProgram>.Start(cue.Target);
-            switch (cue.Kind)
-            {
-                case TourianStatueTileCueKind.MarkAnimating:
-                    statue.AnimationState |= definition.AnimatingFlag;
-                    return null;
-                case TourianStatueTileCueKind.GoToIfGrey:
-                    return _system.HasEvent(definition.GreyEvent) ? branch : null;
-                case TourianStatueTileCueKind.GoToIfBossDefeated:
-                    return _system.HasAnyBossBits(definition.BossArea, definition.DefeatedBossBits) ? branch : null;
-                case TourianStatueTileCueKind.ClearAnimating:
-                    statue.AnimationState &= ~definition.AnimatingFlag;
-                    return null;
-                case TourianStatueTileCueKind.GoToIfReleaseInProgress:
-                    return (statue.AnimationState & TourianStatueAnimationState.ReleaseInProgress) != 0 ? branch : null;
-                case TourianStatueTileCueKind.ClaimRelease:
-                    statue.AnimationState |= TourianStatueAnimationState.ReleaseInProgress;
-                    return null;
-                case TourianStatueTileCueKind.ClearThreeColors:
-                    new CgramPalettes(_cgram).All.Slice(definition.ClearedColorIndex, 3).Fill(Bgr555.Black);
-                    return null;
-                case TourianStatueTileCueKind.SpawnEyeGlow:
-                    statue.SpawnEyeGlow(definition.UnlockEffectParameter);
-                    return null;
-                case TourianStatueTileCueKind.SpawnSoul:
-                    statue.SpawnSoul(definition.UnlockEffectParameter);
-                    return null;
-                case TourianStatueTileCueKind.SpawnGreyPaletteFx:
-                    _roomPaletteFx.SpawnDefinition(definition.PaletteFx, _player.IntroducedSamus.EquippedItems);
-                    return null;
-                case TourianStatueTileCueKind.SetGreyEvent:
-                    _system.SetEvent(definition.GreyEvent);
-                    return null;
-                case TourianStatueTileCueKind.FinishRelease:
-                    statue.AnimationState &= ~(TourianStatueAnimationState.ReleaseInProgress | definition.AnimatingFlag);
-                    return null;
-                case TourianStatueTileCueKind.ApplyGreyColors:
-                    (_enemies.AreaArtwork?.TourianStatueColors ?? throw new InvalidOperationException(
-                        "Tourian statue animation requires installed grey colors."))
-                        .ApplyGrey(_cgram, definition.GreyColorIndex);
-                    return null;
-                default:
-                    throw new InvalidOperationException($"Undefined {nameof(TourianStatueTileCueKind)} {cue.Kind}.");
-            }
+            TourianStatueAnimationDefinition definition = statueAnimation.Definition;
+            TourianStatueBlockAnimations animations = statueAnimation.Animations;
+            var target = new StatueCueTarget(this, definition, animations);
+            if (statueAnimation.Player.StepToNewFrame(cue => cue.Run(target)) is { } picture)
+                _artworkFrames.Select(definition.Picture(picture));
         }
     }
 
-    /// <summary>$88:DBD7/DC23/DC69/DCBA, including the authored delay and quarter-pixel descent.</summary>
-    public void StepDescent(RoomPlmSystem plms)
+    /// <summary>
+    /// One statue as its animation's cues act on it (#2571): each cue carries out its effect with the statue's values, and a
+    /// cue whose condition holds returns the animation the statue starts.
+    /// </summary>
+    /// <param name="sequence">The statue sequence.</param>
+    /// <param name="definition">The statue's definition.</param>
+    /// <param name="animations">The statue's animations.</param>
+    private sealed class StatueCueTarget(TourianStatueSequence sequence, TourianStatueAnimationDefinition definition,
+        TourianStatueBlockAnimations animations) : ITourianStatueCueTarget
     {
-        if (!Enabled) return;
-        _enemies.TourianStatue.WaterSurface = new(0, _roomLayer3Fx.Surface.Y);
-        if (_tester.UnlockTourianEnabled || _system.HasEvent(EventNumber.TourianUnlocked)) { EnableScrolling(); return; }
-        if (delay == -2)
+        /// <inheritdoc/>
+        public void MarkAnimating() => sequence._statue.Animation.MarkAnimating(definition.Statue);
+
+        /// <inheritdoc/>
+        public AnimationContinuation<TourianStatueBlockSegment>? MayAlreadyBeGrey() =>
+            sequence._system.HasEvent(definition.GreyEvent) ? Start(AlreadyGreyAnimation) : null;
+
+        /// <inheritdoc/>
+        public AnimationContinuation<TourianStatueBlockSegment>? MayBeReleased() =>
+            sequence._system.HasDefeatedAnyOf(definition.BossArea, definition.DefeatedBosses) ? Start(ReleaseAnimation) : null;
+
+        /// <inheritdoc/>
+        public void ClearAnimating() => sequence._statue.Animation.StopAnimating(definition.Statue);
+
+        /// <inheritdoc/>
+        public AnimationContinuation<TourianStatueBlockSegment>? MayWaitItsTurn() =>
+            sequence._statue.Animation.ReleaseInProgress ? Start(WaitingAnimation) : null;
+
+        /// <inheritdoc/>
+        public void ClaimRelease() => sequence._statue.Animation.ClaimRelease();
+
+        /// <inheritdoc/>
+        public void BlackOutEyes() =>
+            // The statue shows its eye colours blacked out, then its grey, as the shades the import pre-colours (#1512).
+            sequence._statue.ShowStatueLook(definition.ClearedShade, DrawnInRoomBackground);
+
+        /// <inheritdoc/>
+        public void SpawnEyeGlow() => sequence._statue.SpawnEyeGlow(definition.Eye);
+
+        /// <inheritdoc/>
+        public void SpawnSoul() => sequence._statue.SpawnSoul(definition.Eye);
+
+        /// <inheritdoc/>
+        public void StartGreyOut()
         {
-            if (!_system.HasEvent(EventNumber.PhantoonStatueGrey) || !_system.HasEvent(EventNumber.RidleyStatueGrey)
-                || !_system.HasEvent(EventNumber.DraygonStatueGrey) || !_system.HasEvent(EventNumber.KraidStatueGrey)) return;
-            _enemies.TourianStatue.AnimationState |= TourianStatueAnimationState.AllReleased;
-            if ((_enemies.TourianStatue.AnimationState & TourianStatueAnimationState.ReleaseInProgress) != 0) return;
-            delay = TourianStatueRomData.DescentDelay;
+            // A statue drawn in the room's background greys out on the room's pictures; a sprite statue greys out on its
+            // sprite, which the grey-out hands its frames to (#2288).
+            SamusEquipmentFlags equipped = sequence._player.Samus.EquippedItems;
+            if (definition.GreyedSprite is { } sprite)
+                sequence._roomColourEffects.StartShownOn(definition.ColourEffect, sequence._statue.SpriteStatueGreyOut(sprite), equipped);
+            else
+                sequence._roomColourEffects.Start(definition.ColourEffect, equipped);
+        }
+
+        /// <inheritdoc/>
+        public void SetGreyEvent() => sequence._system.SetEvent(definition.GreyEvent);
+
+        /// <inheritdoc/>
+        public void FinishRelease() => sequence._statue.Animation.FinishRelease(definition.Statue);
+
+        /// <inheritdoc/>
+        public void TurnGrey() => sequence._statue.ShowStatueLook(definition.GreyShade, DrawnInRoomBackground);
+
+        /// <summary>
+        /// Whether the statue is drawn in the room's background, as Kraid's and Draygon's are, so that its looks show over
+        /// the room's pictures rather than over the scene's sprites: a statue with no sprite statue of its own is.
+        /// </summary>
+        private bool DrawnInRoomBackground => definition.GreyedSprite is null;
+
+        /// <summary>The statue's animation <paramref name="animation"/>, from its start.</summary>
+        private AnimationContinuation<TourianStatueBlockSegment> Start(TourianStatueBlockSegment animation) =>
+            new(animations.StartingWith(animation), AnimationPlace.StartOfAnimation);
+    }
+
+    /// <summary>The animation a statue that is already grey starts, finishing grey (#2189).</summary>
+    private const TourianStatueBlockSegment AlreadyGreyAnimation = TourianStatueBlockSegment.AlreadyGrey;
+
+    /// <summary>The animation a statue whose area boss is dead starts, its release (#2189).</summary>
+    private const TourianStatueBlockSegment ReleaseAnimation = TourianStatueBlockSegment.Release;
+
+    /// <summary>The animation a statue waiting its turn to be released starts, oscillating again (#2189).</summary>
+    private const TourianStatueBlockSegment WaitingAnimation = TourianStatueBlockSegment.Oscillate;
+
+    /// <summary>
+    /// Runs the statues' descent for one update: once all four statues have released, the authored hold with its
+    /// earthquake, then the quarter-pixel descent that opens the way into Tourian when it reaches its distance.
+    /// </summary>
+    public void StepDescent(RoomObjectSystem roomObjects)
+    {
+        if (_assists.Current.TourianStatuesOpen || _system.HasEvent(StoryEvent.TourianUnlocked)) { EnableScrolling(); return; }
+        if (_descentPhase == TourianStatueDescentPhase.AwaitingReleases)
+        {
+            if (!TourianStatueAnimationDefinitions.Statues.Values.All(statue => _system.HasEvent(statue.GreyEvent))) return;
+            _statue.Animation.LatchAllReleased();
+            if (_statue.Animation.ReleaseInProgress) return;
+            _descentPhase = TourianStatueDescentPhase.Holding;
+            _hold.Restart(TourianStatueSequenceDefinitions.DescentDelay);
             return;
         }
-        _enemies.Earthquake.EarthquakeType = TourianStatueRomData.DescentEarthquakeType;
-        _enemies.Earthquake.AddTimerBits(TourianStatueRomData.DescentEarthquakeTimer);
-        _roomLayer3Fx.PublishStatueEarthquakeSound(
-            _system.RandomNumber, _system.MainGameLoopCarry);
-        if (delay >= 0)
+        _earthquake.Sustain(TourianStatueSequenceDefinitions.DescentEarthquake);
+        _roomFxOverlay.PublishStatueEarthquakeSound(
+            _system.RandomNumber, _system.EarthquakeSoundDelay);
+        if (_descentPhase == TourianStatueDescentPhase.Holding)
         {
-            if (--delay < 0) _enemies.TourianStatue.SpawnDescentDust();
+            if (_hold.Count())
+            {
+                _statue.SpawnDescentDust();
+                _descentPhase = TourianStatueDescentPhase.Lowering;
+            }
             return;
         }
         if (_freeze.TimeIsFrozen) return;
-        Descent += TourianStatueRomData.DescentStep;
-        _enemies.TourianStatue.VerticalOffset = VerticalOffset;
-        // $88:DC90 compares the whole word against $FF10, which it first reaches
-        // three quarter-steps before a full 240 pixels.
-        if (VerticalOffset == -TourianStatueRomData.DescentDistance)
+        Room.Descent += TourianStatueSequenceDefinitions.DescentStep;
+        // The statue's descent compares the whole position against its end value, which it first reaches
+        // a few steps before the full descent distance.
+        if (VerticalOffset == -TourianStatueSequenceDefinitions.DescentDistance)
         {
-            plms.Tourian.TrySpawnTourianAccess(_room.LoadedLevelData, TourianAccessFloor.Crumble);
-            _system.SetEvent(EventNumber.TourianUnlocked);
+            roomObjects.Tourian.SpawnTourianAccess(_level, TourianAccessFloor.Crumble);
+            _system.SetEvent(StoryEvent.TourianUnlocked);
         }
     }
 
     /// <summary>Marks the entrance statue finished and makes both access-room scroll cells freely traversable.</summary>
     private void EnableScrolling()
     {
-        _enemies.TourianStatue.Finished = true;
-        _room.LoadedCamera.Scrolls.SetLogicalState(new(0, 0), RoomScrollState.Green);
-        _room.LoadedCamera.Scrolls.SetLogicalState(new(0, 1), RoomScrollState.Green);
+        _statue.Animation.FinishSinking();
+        _scrolls.SetRoomScreen(TourianStatueSequenceDefinitions.UpperScrollCell, RoomScrollState.Open);
+        _scrolls.SetRoomScreen(TourianStatueSequenceDefinitions.LowerScrollCell, RoomScrollState.Open);
     }
 }

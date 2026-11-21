@@ -1,10 +1,12 @@
-﻿using System.Buffers.Binary;
-using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
+﻿using SuperMetroid.Core.Assets;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.Video;
+using System.Buffers.Binary;
 using SuperMetroid.Core.Spatial;
-using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.AssetExtraction.Compression;
+using SuperMetroid.AssetExtraction.Rooms;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Rooms.LevelData;
 
 namespace SuperMetroid.AssetExtraction.ReferenceRendering;
 
@@ -28,12 +30,11 @@ public static class RoomRenderer
     /// The BG character portion of VRAM as <c>$82:E783</c> leaves it: the CRE characters, then the
     /// area tileset over them from VMADD $0000, at their gameplay character numbers.
     /// </summary>
-    [PpuLayoutBoundary("backend: reference room renderer's BG character VRAM image")]
     private static byte[] BackgroundCharacterImage(byte[] areaTiles, byte[] commonTiles)
     {
-        var vram = new byte[RoomAssetRomDataGraphicsLayoutTooling.BackgroundCharacterVramByteCount];
+        var vram = new byte[RoomGraphicsLayoutTooling.BackgroundCharacterVramByteCount];
         areaTiles.CopyTo(vram, RoomGraphicsLayout.AreaCharacters.Offset * sizeof(ushort));
-        commonTiles.CopyTo(vram, RoomGraphicsLayout.CommonRoomElementCharacters.Offset * sizeof(ushort));
+        commonTiles.CopyTo(vram, RoomGraphicsToolingLayout.CommonRoomElementCharacters.Offset * sizeof(ushort));
         return vram;
     }
 
@@ -75,10 +76,10 @@ public static class RoomRenderer
         // select either table without any runtime rebasing.
         byte[] commonBlocks = LoadCompressed(rawAssetDirectory, room.CommonTileTable);
         byte[] areaBlocks = LoadCompressed(rawAssetDirectory, room.AreaTileTable);
-        if (commonBlocks.Length != RoomAssetRomDataGraphicsLayoutTooling.CreBlockDefinitionsByteCount)
+        if (commonBlocks.Length != RoomGraphicsLayoutTooling.CreBlockDefinitionsByteCount)
         {
             throw new InvalidDataException(
-                $"Expected {RoomAssetRomDataGraphicsLayoutTooling.CreBlockDefinitionCount} " +
+                $"Expected {RoomGraphicsLayoutTooling.CreBlockDefinitionCount} " +
                 "common 16x16 block definitions.");
         }
         var blockDefinitions = new byte[commonBlocks.Length + areaBlocks.Length];
@@ -87,7 +88,7 @@ public static class RoomRenderer
 
         // Tiles do not carry colors. Each tile-table entry selects one of eight 16-color
         // background sub-palettes using bits 10-12.
-        IReadOnlyList<Rgba32> palette = SnesGraphicsTooling.DecodeBgr555Palette(LoadCompressed(rawAssetDirectory, room.Palette));
+        IReadOnlyList<RgbaPixel> palette = SnesGraphicsTooling.DecodeRgbColorPalette(LoadCompressed(rawAssetDirectory, room.Palette));
         if (palette.Count < 128)
             throw new InvalidDataException("Room palette must contain eight 16-color background palettes.");
 
@@ -112,22 +113,20 @@ public static class RoomRenderer
         Extent16<RoomBlocks> size,
         ReadOnlySpan<byte> blockDefinitions,
         ReadOnlySpan<byte> vram,
-        IReadOnlyList<Rgba32> palette,
-        Span<Rgba32> destination,
+        IReadOnlyList<RgbaPixel> palette,
+        Span<RgbaPixel> destination,
         int destinationWidth)
     {
+        BackgroundTile[] definitionTiles = BackgroundTileWords.ToTiles(blockDefinitions);
         for (int blockY = 0; blockY < size.Y; blockY++)
         {
             for (int blockX = 0; blockX < size.X; blockX++)
             {
                 int levelOffset = size.RowMajorIndex(new(checked((ushort)blockX), checked((ushort)blockY))) * 2;
-                // Level entry layout:
-                //   bits  0-9  index into the combined 16x16 block-definition table
-                //   bit     10 horizontal block flip
-                //   bit     11 vertical block flip
-                //   bits 12-15 collision/block type (rendering does not consume these)
-                ushort levelEntry = BinaryPrimitives.ReadUInt16LittleEndian(blocks[levelOffset..]);
-                ExpandedBlockTiles expanded = LevelBlockTilemapExpander.Expand(levelEntry, blockDefinitions);
+                // The level word's appearance names the block and its mirroring; rendering ignores its collision kind.
+                RoomBlockAppearance appearance = RoomLevelWordCodec.DecodeAppearance(
+                    BinaryPrimitives.ReadUInt16LittleEndian(blocks[levelOffset..]));
+                ExpandedBlockTiles expanded = LevelBlockTilemapExpander.Expand(appearance, definitionTiles);
 
                 for (int outputTileY = 0; outputTileY < 2; outputTileY++)
                 {
@@ -135,13 +134,13 @@ public static class RoomRenderer
                     {
                         // The shared bank-$80 expansion has already swapped children and
                         // toggled their own PPU flip flags, so DrawTile consumes final words.
-                        ushort tileEntry = new OutputTileCorner(outputTileX, outputTileY) switch
+                        ushort tileEntry = BackgroundTileWords.ToWord(new OutputTileCorner(outputTileX, outputTileY) switch
                         {
                             (0, 0) => expanded.TopLeft,
                             (1, 0) => expanded.TopRight,
                             (0, 1) => expanded.BottomLeft,
                             _ => expanded.BottomRight,
-                        };
+                        });
                         DrawTile(tileEntry, vram, palette, destination, destinationWidth,
                             new(checked((ushort)(blockX * 16 + outputTileX * 8)), checked((ushort)(blockY * 16 + outputTileY * 8))));
                     }
@@ -154,8 +153,8 @@ public static class RoomRenderer
     private static void DrawTile(
         ushort tileEntry,
         ReadOnlySpan<byte> vram,
-        IReadOnlyList<Rgba32> palette,
-        Span<Rgba32> destination,
+        IReadOnlyList<RgbaPixel> palette,
+        Span<RgbaPixel> destination,
         int destinationWidth,
         Position16<ImagePixels> origin)
     {
@@ -165,10 +164,10 @@ public static class RoomRenderer
         //   bit     13 priority
         //   bit     14 horizontal flip
         //   bit     15 vertical flip
-        SnesBgTilemapWord packedEntry = tileEntry;
+        var packedEntry = new SnesBgTilemapWord(tileEntry);
         int tileIndex = packedEntry.CharacterIndex;
-        int tileOffset = tileIndex * RoomAssetRomDataGraphicsLayoutTooling.BytesPer4BppCharacter;
-        if (tileOffset + RoomAssetRomDataGraphicsLayoutTooling.BytesPer4BppCharacter > vram.Length)
+        int tileOffset = tileIndex * RoomGraphicsLayoutTooling.BytesPer4BppCharacter;
+        if (tileOffset + RoomGraphicsLayoutTooling.BytesPer4BppCharacter > vram.Length)
             throw new InvalidDataException($"Tile index ${tileIndex:X3} exceeds modeled VRAM.");
         int paletteBase = packedEntry.PaletteIndex * 16;
 

@@ -1,11 +1,9 @@
-using SuperMetroid.Tooling;
 using System.Security.Cryptography;
 using System.Text.Json;
-using SuperMetroid.Core.Frontend.Map.Artwork;
 using SuperMetroid.AssetExtraction.Installation;
-using SuperMetroid.Core.Map.Artwork;
 namespace SuperMetroid.IntegrationVerification.Installation;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.AssetExtraction.Frontend.Map;
 
 /// <summary>
 /// Exercises the source-inventoried map/menu/title file boundary using an already
@@ -13,7 +11,7 @@ using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 /// </summary>
 internal static class MapPresentationJsonContractVerification
 {
-    /// <summary>Checks manifest-listed JSON resources reject duplicate properties and preserve authored override bytes.</summary>
+    /// <summary>Checks that every manifest-listed JSON resource, edited into ambiguity in a scratch copy, is rejected and left as written.</summary>
     internal static int Run(string installationRoot)
     {
         GameInstallation installation = GameAssetInstallerTooling.ValidateExtractedContent(installationRoot);
@@ -25,66 +23,59 @@ internal static class MapPresentationJsonContractVerification
         try
         {
             string stock = Directory.CreateDirectory(Path.Combine(temporary, "stock")).FullName;
-            string edits = Directory.CreateDirectory(Path.Combine(temporary, "edits")).FullName;
             foreach (string source in Directory.GetFiles(installation.MapDirectory))
                 File.Copy(source, Path.Combine(stock, Path.GetFileName(source)));
             Dictionary<string, string> originalHashes = HashFiles(stock);
-            string expected = AreaMapPresentationCatalog.Load(stock, null).ContentIdentity;
-            string manifestPath = Path.Combine(stock, AreaMapCatalogFormat.ManifestFile);
+            // The pages (#1636) and the colour documents only the import reads (#1637) are import data no installation holds:
+            // a copy of the cartridge-derived extraction's is read beside the copy, and its documents are edited like the rest.
+            string pages = Directory.CreateDirectory(Path.Combine(temporary, "import-data")).FullName;
+            foreach (string source in Directory.GetFiles(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.MapDirectoryName)))
+                File.Copy(source, Path.Combine(pages, Path.GetFileName(source)));
+            Dictionary<string, string> originalImportHashes = HashFiles(pages);
+            string expected = MapPresentationFiles.LoadForImport(stock, pages).Game.ContentIdentity;
+            // The manifest is import data (#1693).
+            string manifestPath = Path.Combine(pages, AreaMapCatalogFormat.ManifestFile);
             byte[] manifest = File.ReadAllBytes(manifestPath);
             using JsonDocument parsedManifest = JsonDocument.Parse(manifest);
             string[] files = parsedManifest.RootElement.GetProperty("sha256").EnumerateObject()
                 .Select(property => property.Name).Where(name => name.EndsWith(".json", StringComparison.Ordinal))
+                // The import-only documents are import data no installation holds (#1638), so no installed copy is edited.
+                .Where(name => !MapPresentationFiles.ImportDocumentFiles.Contains(name))
                 .Order(StringComparer.Ordinal).ToArray();
             // The production manifest requires every resource. Check every JSON file
             // in that finite registry, not just the initially defective formats.
             foreach (string file in files)
             {
-                byte[] original = File.ReadAllBytes(Path.Combine(stock, file));
+                // Each listed document is in the copy of the installed directory or in the copy of the import data, never both.
+                bool installedDocument = File.Exists(Path.Combine(stock, file));
+                bool importDocument = File.Exists(Path.Combine(pages, file));
+                Require(installedDocument != importDocument, $"{file} is in exactly one of the installed directory and the import data");
+                string path = Path.Combine(installedDocument ? stock : pages, file);
+                byte[] original = File.ReadAllBytes(path);
                 using JsonDocument document = JsonDocument.Parse(original);
                 foreach (byte[] corrupt in DuplicateDocuments(document.RootElement))
                 {
-                    bool rulesOnly = file == AreaMapCatalogFormat.StationRevealFile;
-                    string path = Path.Combine(rulesOnly ? stock : edits, file);
                     File.WriteAllBytes(path, corrupt);
-                    if (rulesOnly) RewriteHash(manifestPath, manifest, file, corrupt);
-                    Reject(file, path, () => AreaMapPresentationCatalog.Load(stock, edits));
-                    if (rulesOnly)
-                    {
-                        File.WriteAllBytes(path, original);
-                        File.WriteAllBytes(manifestPath, manifest);
-                    }
-                    else File.Delete(path);
-                }
-                // Whitespace-only edits must retain their bytes and deterministic
-                // selected identity across fresh catalog loads; no repair is allowed.
-                if (file != AreaMapCatalogFormat.StationRevealFile)
-                {
-                    string path = Path.Combine(edits, file);
-                    byte[] selected = [.. original, (byte)' ', (byte)'\n'];
-                    File.WriteAllBytes(path, selected);
-                    string selectedIdentity = AreaMapPresentationCatalog.Load(stock, edits).ContentIdentity;
-                    Require(selectedIdentity != expected, file + " participates in selected identity");
-                    Require(AreaMapPresentationCatalog.Load(stock, edits).ContentIdentity == selectedIdentity,
-                        file + " retains its identity on a fresh reload");
-                    Require(File.ReadAllBytes(path).SequenceEqual(selected), file + " retains authored bytes");
-                    File.Delete(path);
+                    Reject(file, path, () => MapPresentationFiles.LoadForImport(stock, pages));
+                    File.WriteAllBytes(path, original);
                 }
             }
             using (JsonDocument document = JsonDocument.Parse(manifest))
                 foreach (byte[] corrupt in DuplicateDocuments(document.RootElement))
                 {
                     File.WriteAllBytes(manifestPath, corrupt);
-                    Reject("manifest", manifestPath, () => AreaMapPresentationCatalog.Load(stock, edits));
+                    Reject("manifest", manifestPath, () => MapPresentationFiles.LoadForImport(stock, pages));
                 }
             File.WriteAllBytes(manifestPath, manifest);
             Require(HashFiles(stock).OrderBy(pair => pair.Key).SequenceEqual(originalHashes.OrderBy(pair => pair.Key)),
-                "diagnostics must leave the required stock files untouched");
-            Require(AreaMapPresentationCatalog.Load(stock, edits).ContentIdentity == expected,
-                "removing overrides restores the exact stock identity");
+                "the diagnostics put every installed file back as it was");
+            Require(HashFiles(pages).OrderBy(pair => pair.Key).SequenceEqual(originalImportHashes.OrderBy(pair => pair.Key)),
+                "the diagnostics put every import-data file back as it was");
+            Require(MapPresentationFiles.LoadForImport(stock, pages).Game.ContentIdentity == expected,
+                "the restored files load with their original identity");
             Require(accepted.Count == 0, "silently accepted ambiguous JSON:\n" + string.Join('\n', accepted));
             Console.WriteLine($"PASS installed map/menu/title JSON: {files.Length} resource files plus manifest, " +
-                $"{rejected} duplicate documents rejected; override bytes, reload identities and stock retained.");
+                $"{rejected} duplicate documents rejected.");
             return 0;
         }
         finally { Directory.Delete(temporary, recursive: true); }
@@ -108,14 +99,6 @@ internal static class MapPresentationJsonContractVerification
     /// <summary>Captures installed stock file digests to detect unintended mutation during validation.</summary>
     private static Dictionary<string, string> HashFiles(string directory) => Directory.GetFiles(directory)
         .ToDictionary(path => Path.GetFileName(path), path => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path))));
-
-    /// <summary>Updates a test copy's stock digest so duplicate-property rejection reaches the JSON parser.</summary>
-    private static void RewriteHash(string path, byte[] baseline, string file, byte[] content)
-    {
-        var manifest = RequiredJson.Parse(baseline);
-        manifest.Required("sha256")[file] = Convert.ToHexString(SHA256.HashData(content));
-        File.WriteAllText(path, manifest.ToJsonString());
-    }
 
     /// <summary>Creates ambiguous root and nested JSON documents from an otherwise valid resource.</summary>
     private static IEnumerable<byte[]> DuplicateDocuments(JsonElement root)

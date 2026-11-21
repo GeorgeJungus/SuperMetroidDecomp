@@ -1,5 +1,4 @@
 using SuperMetroid.Core.Rooms;
-using SuperMetroid.Core.Rooms.Artwork;
 using SuperMetroid.AssetExtraction.Installation;
 
 namespace SuperMetroid.AssetExtraction.Rooms;
@@ -7,26 +6,18 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 /// <summary>Named identities of the room catalogs actually bound by a playable host.</summary>
 public static class RoomPresentationIdentity
 {
-    /// <summary>Captures six named identities for the room presentation catalogs actually selected by a host.</summary>
-    /// <param name="characters">Non-null selected room character atlases.</param>
-    /// <param name="palettes">Non-null selected static room palette rows, not current animated CGRAM state.</param>
-    /// <param name="metatiles">Non-null selected metatile character/attribute compositions.</param>
-    /// <param name="backgrounds">Non-null selected background tilemaps.</param>
-    /// <param name="skies">Non-null selected compiled sky tilemap catalog.</param>
-    /// <param name="layouts">Non-null selected initial foreground/background room visual layouts.</param>
-    /// <returns>A new ordinal-keyed dictionary of decoded-content identities, using installation directory names except the sky key <c>RoomSkyTilemapCatalog</c>.</returns>
-    /// <remarks>Includes already selected overrides, reads no files, and retains no catalog references. These component identities remain separate from cartridge/engine provenance, room collision, and active mutable room state.</remarks>
-    public static IReadOnlyDictionary<string, string> Create(
-        RoomCharacterAtlasCatalog characters, RoomStaticPaletteCatalog palettes,
-        RoomMetatileCatalog metatiles, RoomBackgroundTilemapCatalog backgrounds,
-        RoomSkyTilemapCatalog skies, RoomVisualLayoutCatalog layouts) =>
+    /// <summary>
+    /// Captures the named identity of the room presentation catalog actually selected by a host. How a room's blocks and
+    /// backgrounds look is the block sheets' identity (#1431, #1466), which the host records with them; the room characters,
+    /// colours, library background and sky tilemaps those pictures are composed from are the import pipeline's input, which
+    /// no host binds (#1544).
+    /// </summary>
+    /// <param name="layouts">Non-null installed initial foreground/background room visual layouts.</param>
+    /// <returns>A new ordinal-keyed dictionary of decoded-content identities, using installation directory names.</returns>
+    /// <remarks>Includes in-place edits of the installed files, reads no files, and retains no catalog references. These component identities remain separate from cartridge/engine provenance, room collision, and active mutable room state.</remarks>
+    public static IReadOnlyDictionary<string, string> Create(RoomLevelArtworks layouts) =>
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            [GameInstallationLayout.RoomCharacterDirectoryName] = characters.ContentIdentity,
-            [GameInstallationLayout.RoomPaletteDirectoryName] = palettes.ContentIdentity,
-            [GameInstallationLayout.RoomMetatileDirectoryName] = metatiles.ContentIdentity,
-            [GameInstallationLayout.RoomBackgroundTilemapDirectoryName] = backgrounds.ContentIdentity,
-            [nameof(RoomSkyTilemapCatalog)] = skies.ContentIdentity,
             [GameInstallationLayout.RoomVisualLayoutDirectoryName] = layouts.ContentIdentity,
         };
 }

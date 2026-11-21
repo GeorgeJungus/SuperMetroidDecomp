@@ -1,15 +1,15 @@
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
 using static SuperMetroid.Verification.Rooms.Doors.DoorDefinitionsVerification;
 using SuperMetroid.Core.Frontend.FileSelect;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.Core.Saves;
 
 namespace SuperMetroid.Verification.Frontend.FileSelect;
 
 /// <summary>Compares file-select cursor movement with the original filtered choice lists and cartridge branch data.</summary>
 internal static class FileSelectNavigationLookupVerification
 {
-    /// <summary>Checks all source and clear occupancy masks, directional input priority, and invalid-mask rejection.</summary>
+    /// <summary>Checks every set of occupied slots and directional input priority against the original filtered lists.</summary>
     internal static void VerifyFileSelectSourceNavigation(ISnesAddressSpace rom)
     {
         // Complete filtered lists produced by the old source/clear code in
@@ -21,22 +21,21 @@ internal static class FileSelectNavigationLookupVerification
             AssertEqual((byte)(1 << slot), FileSelectSourceNavigationRomByte(rom, 0x81975b + slot), "native copy occupancy bit");
             AssertEqual((byte)(1 << slot), FileSelectSourceNavigationRomByte(rom, 0x819bec + slot), "native clear occupancy bit");
         }
+        // The oracle's lists are indexed by the cartridge's occupancy bits, one per slot from A; the production
+        // navigation takes the set of occupied slots those bits name. A set cannot name a fourth slot, so the former
+        // out-of-range mask rejection has nothing left to reject.
         for (int occupied = 0; occupied < original.Length; occupied++)
         {
             int mask = occupied;
+            HashSet<SaveSlot> slots = [.. SaveSlots.All.Where((slot, bit) => (mask & (1 << bit)) != 0)];
             VerifyOriginalSubmenuChoices(original[mask], (selected, pressed) =>
-                FileSelectDataNavigation.MoveSourceOrClear(selected, mask, pressed),
-                $"source/clear occupancy={mask}");
+                FileSelectDataNavigation.MoveSourceOrClear(selected, slots, pressed),
+                $"source/clear occupancy={string.Join(",", slots)}");
         }
-        foreach (int invalid in new[] { int.MinValue, -1, 8, int.MaxValue })
-            AssertThrows<ArgumentOutOfRangeException>(() =>
-                FileSelectDataNavigation.MoveSourceOrClear(FileSelectItem.Exit, invalid, SnesButton.None),
-                "unsupported occupancy mask");
-        Console.WriteLine("Source/clear navigation: all eight original choice lists, 20 selectable states, input priority and rejection pass.");
+        Console.WriteLine("Source/clear navigation: all eight original choice lists, 20 selectable states and input priority pass.");
     }
 
     /// <summary>Reads a native source/clear occupancy bit for the independent navigation oracle.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for file select source navigation")]
     private static byte FileSelectSourceNavigationRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
 
     /// <summary>Checks that copy destinations omit only the source slot for both cursor directions.</summary>
@@ -50,46 +49,41 @@ internal static class FileSelectNavigationLookupVerification
         AssertEqual(ReadVerificationWord(rom, 0x819844), ReadVerificationWord(rom, 0x8198a9),
             "both directions exclude the same live source");
         AssertEqual((ushort)4, ReadVerificationWord(rom, 0x81983f), "native destination end boundary");
-        for (int source = 0; source < original.Length; source++)
+        // The copy source is a typed slot, so the former out-of-range source rejection has nothing left to reject.
+        foreach ((SaveSlot source, int list) in SaveSlots.All.Select((slot, list) => (slot, list)))
         {
-            int slot = source;
-            VerifyOriginalSubmenuChoices(original[slot], (selected, pressed) =>
-                FileSelectDataNavigation.MoveCopyDestination(selected, slot, pressed),
-                $"copy destination source={slot}");
+            VerifyOriginalSubmenuChoices(original[list], (selected, pressed) =>
+                FileSelectDataNavigation.MoveCopyDestination(selected, source, pressed),
+                $"copy destination source={source}");
         }
-        foreach (int invalid in new[] { int.MinValue, -1, 3, int.MaxValue })
-            AssertThrows<ArgumentOutOfRangeException>(() =>
-                FileSelectDataNavigation.MoveCopyDestination(FileSelectItem.Exit, invalid, SnesButton.None),
-                "unsupported copy source");
-        Console.WriteLine("Copy destination navigation: all three original choice lists, nine selectable states, input priority and rejection pass.");
+        Console.WriteLine("Copy destination navigation: all three original choice lists, nine selectable states and input priority pass.");
     }
 
     /// <summary>Reads a native destination-navigation opcode for comparison with the compiled selection rule.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for file select destination navigation")]
     private static byte FileSelectDestinationNavigationRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
 
     /// <summary>Uses the former ordinal-list behavior to check each selectable row and rejected row under directional inputs.</summary>
     private static void VerifyOriginalSubmenuChoices(int[] original,
-        Func<FileSelectItem, SnesButton, FileSelectItem> actual, string description)
+        Func<FileSelectItem, ControllerButton, FileSelectItem> actual, string description)
     {
         // The complete four directional equivalence classes, also with every
         // irrelevant controller bit set, cover the helper's input masking.
-        foreach (SnesButton direction in new[] { SnesButton.None, SnesButton.Up,
-            SnesButton.Down, SnesButton.Up | SnesButton.Down })
-        foreach (ushort otherBits in new ushort[] { 0, unchecked((ushort)~(SnesButton.Up | SnesButton.Down)) })
+        foreach (ControllerButton direction in new[] { ControllerButton.None, ControllerButton.Up,
+            ControllerButton.Down, ControllerButton.Up | ControllerButton.Down })
+        foreach (ControllerButton otherBits in new[] { ControllerButton.None, ControllerButtons.All & ~(ControllerButton.Up | ControllerButton.Down) })
         {
-            SnesButton pressed = direction | (SnesButton)otherBits;
+            ControllerButton pressed = direction | otherBits;
             for (int ordinal = 0; ordinal < original.Length; ordinal++)
             {
                 // Original MoveSubmenuSelection clamps an index into the filtered
                 // list; it does not scan slot identities like the replacement.
                 int nextOrdinal = ordinal;
-                if ((pressed & SnesButton.Up) != 0) nextOrdinal = Math.Max(0, ordinal - 1);
-                else if ((pressed & SnesButton.Down) != 0) nextOrdinal = Math.Min(original.Length - 1, ordinal + 1);
-                AssertEqual(FileSelectItemRows.DataItem(original[nextOrdinal]), actual(FileSelectItemRows.DataItem(original[ordinal]), pressed),
+                if ((pressed & ControllerButton.Up) != 0) nextOrdinal = Math.Max(0, ordinal - 1);
+                else if ((pressed & ControllerButton.Down) != 0) nextOrdinal = Math.Min(original.Length - 1, ordinal + 1);
+                AssertEqual(FileSelectItemRows.Data[original[nextOrdinal]], actual(FileSelectItemRows.Data[original[ordinal]], pressed),
                     $"{description} row={original[ordinal]} input={pressed}");
             }
-            FileSelectItem[] selectable = original.Select(FileSelectItemRows.DataItem).ToArray();
+            FileSelectItem[] selectable = original.Select(row => FileSelectItemRows.Data[row]).ToArray();
             foreach (FileSelectItem rejected in Enum.GetValues<FileSelectItem>())
             {
                 if (selectable.Contains(rejected)) continue;
@@ -118,11 +112,11 @@ internal static class FileSelectNavigationLookupVerification
             for (int ordinal = 0; ordinal < original.Length; ordinal++)
             foreach (bool down in new[] { false, true })
             {
-                FileSelectItem expected = FileSelectItemRows.MainItem(original[(ordinal + (down ? 1 : -1) + original.Length) % original.Length]);
-                AssertEqual(expected, FileSelectMainNavigation.Move(FileSelectItemRows.MainItem(original[ordinal]), hasSave, down ? VerticalDirection.Down : VerticalDirection.Up),
+                FileSelectItem expected = FileSelectItemRows.MainWithData[original[(ordinal + (down ? 1 : -1) + original.Length) % original.Length]];
+                AssertEqual(expected, FileSelectMainNavigation.Move(FileSelectItemRows.MainWithData[original[ordinal]], hasSave, down ? VerticalDirection.Down : VerticalDirection.Up),
                     $"main navigation saves={hasSave} row={original[ordinal]} down={down}");
             }
-            FileSelectItem[] visible = original.Select(FileSelectItemRows.MainItem).ToArray();
+            FileSelectItem[] visible = original.Select(row => FileSelectItemRows.MainWithData[row]).ToArray();
             foreach (FileSelectItem selected in Enum.GetValues<FileSelectItem>())
             {
                 if (visible.Contains(selected)) continue;

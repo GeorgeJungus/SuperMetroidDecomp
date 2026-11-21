@@ -1,9 +1,11 @@
+using SuperMetroid.Core.Frontend.Artwork;
 using SuperMetroid.Core.Input;
-using System.Buffers.Binary;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Saves;
-using SuperMetroid.Core.Frontend.Map.Artwork;
+using SuperMetroid.Core.Frontend.Map;
+using SuperMetroid.Core.Frontend.Menus;
+using SuperMetroid.Core.Assets;
 
 namespace SuperMetroid.Core.Frontend.FileSelect;
 
@@ -12,123 +14,122 @@ namespace SuperMetroid.Core.Frontend.FileSelect;
 /// Entry, area/room confirmation, scrolling, return and load handoff each retain their
 /// own timer and input boundary; rendering never advances those owners.
 /// </remarks>
-public sealed class FileSelectMapMenuState : IFrontendScreen
+public sealed class FileSelectMapMenuState : IMenuFrontendScreen, IComposedFrontendScene<LayeredScene>
 {
     /// <inheritdoc/>
-    void IFrontendScreen.BindArtwork(GameArtwork previous, GameArtwork artwork, SuperMetroidGameState state)
+    public void BindSpriteSheets(InstalledSpriteSheets sheets)
     {
-        Ensure.NotNull(previous);
-        Ensure.NotNull(artwork);
-        if (!ReferenceEquals(previous.MapPresentation, artwork.MapPresentation))
-            BindMapPresentation(artwork.MapPresentation);
+        areaGraphics.BindSheets(sheets);
+        roomGraphics.BindSheets(sheets);
     }
 
     /// <summary>Receives confirmation, scrolling and transition sound requests during updates.</summary>
-    private readonly CartridgeAudioState audio;
+    private readonly AudioQueues audio;
     /// <summary>Saved Zebes area; Ceres bypasses this menu.</summary>
-    private readonly int area;
-    /// <summary>Per-area used-station words restored from the selected save slot.</summary>
-    private readonly ushort[] usedStations = new ushort[FileSelectMapRomData.AreaCount];
+    private readonly AreaId area;
+    /// <summary>The selected save's progress: its used stations label the area map's areas.</summary>
+    private readonly PersistentProgress savedProgress;
     /// <summary>Renders the six-area selection view during entry and area navigation.</summary>
     private readonly FileSelectAreaMapGraphics areaGraphics;
     /// <summary>Renders the selected area's room map, including exploration and markers.</summary>
-    internal readonly FileSelectRoomMapGraphics roomGraphics;
+    private readonly FileSelectRoomMapGraphics roomGraphics;
     /// <summary>Owns room-map scroll position anchored to the selected save station.</summary>
-    internal FileSelectMapScroll Scroll { get; private set; }
+    private MapScroll Scroll { get; set; }
     /// <summary>Save-station marker positioned from the installed presentation catalog.</summary>
     private FileSelectStationMarker marker;
-    /// <summary>Saved station index used to restore the marker and scroll anchor.</summary>
-    private readonly int stationIndex;
-    /// <summary>Suppresses marker display until the room-map entry animation reaches it.</summary>
-    private bool markerDrawn;
-    /// <summary>Advances map icon arrows and highlight palette independently of rendering.</summary>
+    /// <summary>The saved station, which restores the marker and scroll anchor.</summary>
+    private readonly LoadStation station;
+    /// <summary>Advances map icon arrows and highlight colours independently of rendering.</summary>
     private readonly FileSelectMapAnimations animations;
-    /// <summary>Controls whether room-map scrolling arrows are included in a frame.</summary>
-    private bool drawArrows;
-    /// <summary>Interprets latched input and owns area/room navigation phases.</summary>
+    /// <summary>
+    /// The phase the last update began in, whose step ran on it: an update that began on the room map stepped its arrows
+    /// and its marker, so the frame shows them; the room map's first update, which began as the room was set up, shows
+    /// neither, and the update that leaves the room map for a load or a return still shows both.
+    /// </summary>
+    private FileSelectMapNavigationPhase lastUpdateBeganIn = FileSelectMapNavigationPhase.EnteringArea;
+    /// <summary>Reads latched input and owns area/room navigation phases.</summary>
     private readonly FileSelectMapNavigation navigation;
     /// <summary>Owns the initial reveal and fade before navigation can consume input.</summary>
     private readonly FileSelectMapEntry entry;
     /// <summary>Active clipping window for the room-to-area return transition.</summary>
     private FileSelectMapWindow? returnWindow;
-    /// <summary>Remaining transition updates before load or return handoff.</summary>
-    private int pendingFrames;
-    /// <summary>Master brightness from fifteen (full) down to zero (black) during the exit fades; each step is guarded by a positive level.</summary>
-    private int brightness = 15;
-    /// <summary>Installed map artwork rebound after debugger restoration instead of serialized with navigation state.</summary>
-    [NonSerialized] private AreaMapPresentationCatalog? mapPresentation;
+    /// <summary>
+    /// The wait of the current load or return, from the update that requested it: a return's setup of
+    /// <see cref="FileSelectMapDefinitions.ReturnSetupFrames"/>, or a load's prelude, fade and black wait together; over
+    /// for every other phase.
+    /// </summary>
+    private UpdateCountdown requestWait = UpdateCountdown.Ended();
+    /// <summary>The screen's brightness: fully lit, and one level darker on every update of the exit fades, stopping at black.</summary>
+    private readonly ScreenFade fade = new(DisplayBrightness.Full);
 
     /// <summary>Initializes existing-save map entry from the saved Zebes area/station, exploration, boss, map-station, and used-station data without loading a gameplay room.</summary>
-    /// <param name="audio">Owner receiving menu confirmation, scroll, palette-loop, and transition sound requests.</param>
-    /// <param name="slot">Selected save slot; its area must be one of the six Zebes identities and its station supplies the compiled load/scroll anchor.</param>
-    /// <param name="initialHeldInput">Native controller-button word already held on entry, latched to prevent a held confirmation button becoming a fresh navigation press.</param>
-    /// <param name="mapPresentation">Required installed map artwork/layout catalog, rebound separately after debugger restoration.</param>
+    /// <param name="audio">Owner receiving menu confirmation, scroll, colour-loop, and transition sound requests.</param>
+    /// <param name="random">The session's random number generator, which the saved progress the map reads shares with the rest of the session.</param>
+    /// <param name="slot">Selected save slot; its area must be one of the six Zebes identities and its station supplies the load/scroll anchor.</param>
+    /// <param name="initialHeldInput">Controller buttons already held on entry, latched to prevent a held confirmation button becoming a fresh navigation press.</param>
+    /// <param name="screenContent">The installed screen content, whose area maps the screen draws.</param>
+    /// <param name="spriteSheets">The installed sprite sheets the map's sprites draw from, rebound with the other artwork.</param>
     /// <exception cref="ArgumentOutOfRangeException">The save area is outside Zebes; Ceres bypasses this menu.</exception>
-    /// <exception cref="InvalidOperationException">Map presentation assets are absent.</exception>
-    public FileSelectMapMenuState(CartridgeAudioState audio,
-        SuperMetroidSaveSlot slot, SnesButton initialHeldInput, AreaMapPresentationCatalog? mapPresentation = null)
+    public FileSelectMapMenuState(AudioQueues audio, SharedRandom random,
+        SuperMetroidSaveSlot slot, ControllerButton initialHeldInput, InstalledScreenContent screenContent,
+        InstalledSpriteSheets spriteSheets)
     {
         this.audio = Ensure.NotNull(audio);
         Ensure.NotNull(slot);
-        area = slot.Area;
-        stationIndex = slot.SaveStation;
-        if ((uint)area >= FileSelectMapRomData.AreaCount)
+        if (!AreaIds.IsZebes(slot.Checkpoint.Area))
             throw new ArgumentOutOfRangeException(nameof(slot), "Ceres does not use the Zebes save-selection map.");
-        var system = new Bank80SystemState();
-        system.LoadMapStationBytes(slot.MapStationBytes);
-        system.LoadBossBytes(slot.BossBytes);
-        system.LoadExploredMapBytes(slot.ExploredMapBytes);
-        for (int index = 0; index < usedStations.Length; index++)
-            usedStations[index] = BinaryPrimitives.ReadUInt16LittleEndian(slot.UsedSaveStationBytes.AsSpan(index * 2));
-        var typedArea = (AreaId)area;
-        if (mapPresentation is null)
-            throw new InvalidOperationException("File-select map requires installed map presentation assets.");
-        areaGraphics = FileSelectAreaMapGraphics.FromPresentation(area, mapPresentation);
-        roomGraphics = new FileSelectRoomMapGraphics(system, typedArea, mapPresentation: mapPresentation);
-        this.mapPresentation = mapPresentation;
+        area = slot.Checkpoint.Area;
+        station = slot.Checkpoint;
+        var system = new SharedGameState(random);
+        system.Progress.CopyFrom(slot.Progression);
+        savedProgress = system.Progress;
+        Ensure.NotNull(screenContent);
+        InstalledSpriteSheets sheets = Ensure.NotNull(spriteSheets);
+        areaGraphics = new FileSelectAreaMapGraphics(area, screenContent, sheets);
+        roomGraphics = new FileSelectRoomMapGraphics(system, area, screenContent, sheets);
+        InstalledScreenContent = screenContent;
         Scroll = CreateScrollForCurrentContent();
-        marker = new FileSelectStationMarker(typedArea, slot.SaveStation, mapPresentation.SaveMarkers);
-        navigation = new FileSelectMapNavigation(area, initialHeldInput);
-        navigation.BindLabels(mapPresentation.Labels);
-        animations = new FileSelectMapAnimations(mapPresentation.Arrows);
-        animations.BindPalette(mapPresentation.HighlightCycle);
-        entry = new FileSelectMapEntry(mapPresentation.Palettes ?? throw new InvalidOperationException(
-            "File-select map requires installed map palettes."));
+        marker = new FileSelectStationMarker(station, screenContent.Maps.SaveMarkers);
+        navigation = new FileSelectMapNavigation(area, screenContent.Maps.Labels, initialHeldInput);
+        animations = new FileSelectMapAnimations(screenContent.Maps.Arrows, screenContent.Maps.HighlightCycle);
+        entry = new FileSelectMapEntry();
     }
 
     /// <summary>Current public navigation phase, reporting EnteringArea until the separately owned initial reveal/fade completes, then exposing the navigation owner's phase.</summary>
     public FileSelectMapNavigationPhase Phase => entry.IsComplete ? navigation.Phase : FileSelectMapNavigationPhase.EnteringArea;
-    /// <summary>Latched host handoff request after confirmation, two prelude updates, fifteen brightness steps, and thirty-two black updates; the navigation phase alone does not authorize loading gameplay.</summary>
-    public bool LoadRequested { get; private set; }
-    /// <summary>Latched host request to replace this menu with game options once its cancel/options fade reaches zero brightness; no options state is created by this owner.</summary>
-    public bool OptionsRequested { get; private set; }
+    /// <summary>
+    /// How the map hands off to its host (#2562): its load or its options, kept once it reaches one; absent while the map
+    /// runs, before it has reached either (#2587).
+    /// </summary>
+    public FileSelectMapOutcome? Outcome { get; private set; }
 
-    /// <summary>Rebinds host presentation after restoration without restarting navigation.</summary>
-    internal void BindMapPresentation(AreaMapPresentationCatalog? catalog)
+    /// <summary>Binds the installed map artwork when the game is bound to its installed content, without restarting navigation.</summary>
+    public void BindScreenContent(InstalledScreenContent catalog)
     {
-        mapPresentation = catalog;
-        navigation.BindLabels(catalog?.Labels);
-        areaGraphics.BindMapPresentation(catalog);
-        entry.BindPalettes(catalog?.Palettes);
-        animations.BindPalette(catalog?.HighlightCycle);
-        animations.BindPresentation(catalog?.Arrows);
-        roomGraphics.BindMapPresentation(catalog);
-        marker.BindPosition((AreaId)area, stationIndex, catalog?.SaveMarkers);
+        InstalledScreenContent = Ensure.NotNull(catalog);
+        navigation.BindLabels(catalog.Maps.Labels);
+        areaGraphics.BindScreenContent(catalog);
+        animations.BindHighlight(catalog.Maps.HighlightCycle);
+        animations.BindPresentation(catalog.Maps.Arrows);
+        roomGraphics.BindScreenContent(catalog);
+        marker.BindPosition(station, catalog.Maps.SaveMarkers);
     }
 
-    /// <summary>Starts room-map scrolling at the compiled anchor for the saved area and station.</summary>
-    private FileSelectMapScroll CreateScrollForCurrentContent()
+    /// <summary>The installed map artwork the map draws and moves over.</summary>
+    private InstalledScreenContent InstalledScreenContent { get; set; }
+
+    /// <summary>Starts room-map scrolling at the anchor for the saved area and station.</summary>
+    private MapScroll CreateScrollForCurrentContent()
     {
-        var typedArea = (AreaId)area;
-        AreaMapPresentationCatalog catalog = mapPresentation ?? throw new InvalidOperationException(
-            "File-select map requires installed map presentation assets.");
-        var anchor = FileSelectMapLoadAnchors.Get(typedArea, stationIndex);
-        return new FileSelectMapScroll(catalog.Get(typedArea), roomGraphics.MapSystem, anchor);
+        InstalledScreenContent catalog = InstalledScreenContent;
+        var anchor = FileSelectMapLoadAnchors.Get(station);
+        return MapScroll.Centred(MapFramingDefinitions.FileSelect,
+            MapScrollLimits.OfRevealedPlane(catalog.Get(area), roomGraphics.MapSystem), anchor);
     }
 
-    /// <summary>Advances one menu update, retaining input latching during entry and native ordering of icon/palette animation, scrolling, navigation, transition sounds, and delayed load/options handoff.</summary>
-    /// <param name="input">Current held native controller-button word; edge interpretation is owned by navigation, not by rendering.</param>
-    public void Step(SnesButton input)
+    /// <summary>Advances one menu update, retaining input latching during entry and the game's ordering of icon and colour animation, scrolling, navigation, transition sounds, and delayed load/options handoff.</summary>
+    /// <param name="input">Current held controller buttons; edge reading is owned by navigation, not by rendering.</param>
+    public void Step(ControllerButton input)
     {
         if (!entry.IsComplete)
         {
@@ -137,43 +138,46 @@ public sealed class FileSelectMapMenuState : IFrontendScreen
             return;
         }
         FileSelectMapNavigationPhase before = Phase;
-        drawArrows = before == FileSelectMapNavigationPhase.Room;
-        if (drawArrows) animations.StepArrows(Scroll.CanScroll);
-        // Native draws/advances map icons before testing input, including the frame
+        lastUpdateBeganIn = before;
+        bool beganOnRoomMap = FileSelectMapPhaseDefinitions.RoomMapPhases.Contains(before);
+        if (beganOnRoomMap) animations.StepArrows(Scroll.CanScroll);
+        // The game draws/advances map icons before testing input, including the frame
         // that requests load/cancel and the following load fade.
-        if (before is FileSelectMapNavigationPhase.Room or FileSelectMapNavigationPhase.LoadRequested)
+        if (FileSelectMapPhaseDefinitions.IconAnimatingPhases.Contains(before))
         {
-            if (animations.StepPalette(roomGraphics.Palette)) Queue(SoundEffectLibrary3Sounds.MapPaletteLoop);
+            if (animations.StepHighlight()) Queue(RoomSound.PauseBeep);
             marker.Step();
-            markerDrawn = true;
         }
-        if (before == FileSelectMapNavigationPhase.Room && Scroll.Step(input))
-            Queue(SoundEffectLibrary1Sounds.MapScroll);
+        if (beganOnRoomMap && Scroll.Step(input))
+            Queue(SamusSound.MapScroll);
         navigation.Step(input);
         if (Phase != before)
         {
-            pendingFrames = 0;
-            if (Phase is FileSelectMapNavigationPhase.PreparingWindow or FileSelectMapNavigationPhase.LoadRequested)
-                Queue(SoundEffectLibrary1Sounds.MenuConfirm);
-            if (Phase == FileSelectMapNavigationPhase.ExpandingWindow) Queue(SoundEffectLibrary1Sounds.MapExpand);
-            if (Phase == FileSelectMapNavigationPhase.AreaReturnRequested) Queue(SoundEffectLibrary1Sounds.MapReturn);
-            if (Phase == FileSelectMapNavigationPhase.Room)
+            if (Phase == FileSelectMapNavigationPhase.AreaReturnRequested)
+                requestWait = UpdateCountdown.Lasting(FileSelectMapDefinitions.ReturnSetupFrames);
+            else if (Phase == FileSelectMapNavigationPhase.LoadRequested)
+                requestWait = UpdateCountdown.Lasting(
+                    FileSelectMapDefinitions.LoadPreludeFrames + FileSelectMapDefinitions.LoadFadeFrames + FileSelectMapDefinitions.LoadBlackFrames);
+            else
+                requestWait = UpdateCountdown.Ended();
+            if (FileSelectMapPhaseDefinitions.EntrySounds.TryGetValue(Phase, out SoundEffectId? entrySound))
+                Queue(entrySound);
+            if (FileSelectMapPhaseDefinitions.RoomMapPhases.Contains(Phase))
             {
                 Scroll = CreateScrollForCurrentContent();
-                marker = new FileSelectStationMarker((AreaId)area, stationIndex, mapPresentation?.SaveMarkers);
-                markerDrawn = false;
-                animations.ResetPalette();
+                marker = new FileSelectStationMarker(station, InstalledScreenContent.Maps.SaveMarkers);
+                animations.ResetHighlight();
             }
             return;
         }
         switch (Phase)
         {
             case FileSelectMapNavigationPhase.AreaReturnRequested:
-                if (++pendingFrames < FileSelectMapRomData.ReturnSetupFrames) break;
+                if (!requestWait.Step()) break;
                 if (returnWindow is null)
                 {
-                    returnWindow = FileSelectMapWindow.CreateReturn(area, mapPresentation?.Labels);
-                    Queue(SoundEffectLibrary1Sounds.MapReturn);
+                    returnWindow = FileSelectMapWindow.CreateReturn(area, InstalledScreenContent.Maps.Labels);
+                    Queue(SamusSound.MapReturn);
                 }
                 else if (returnWindow.Step())
                 {
@@ -182,14 +186,19 @@ public sealed class FileSelectMapMenuState : IFrontendScreen
                 }
                 break;
             case FileSelectMapNavigationPhase.OptionsRequested:
-                if (brightness > 0) brightness--;
-                OptionsRequested = brightness == 0;
+                if (fade.Darken())
+                    Outcome = FileSelectMapOutcome.Options;
                 break;
             case FileSelectMapNavigationPhase.LoadRequested:
-                pendingFrames++;
-                if (pendingFrames <= FileSelectMapRomData.LoadPreludeFrames) break;
-                if (brightness > 0) { brightness--; break; }
-                LoadRequested = pendingFrames >= FileSelectMapRomData.LoadPreludeFrames + 15 + FileSelectMapRomData.LoadBlackFrames;
+                requestWait.Step();
+                if (requestWait.Age <= FileSelectMapDefinitions.LoadPreludeFrames) break;
+                if (!fade.IsBlack)
+                {
+                    fade.StepDarker();
+                    break;
+                }
+                if (requestWait.IsOver)
+                    Outcome = FileSelectMapOutcome.Load;
                 break;
             // Navigation itself advances these phases; no menu countdown runs.
             case FileSelectMapNavigationPhase.Area:
@@ -204,63 +213,59 @@ public sealed class FileSelectMapMenuState : IFrontendScreen
         }
     }
 
-    /// <summary>Requests a menu sound through the audio owner's six-entry queue limit.</summary>
-    private void Queue(SoundEffectId sound) => audio.QueueSound(sound, maximumQueued: 6);
+    /// <summary>Requests a menu sound at normal priority.</summary>
+    private void Queue(SoundEffectId sound) => audio.QueueSound(sound, priority: SoundRequestPriority.Normal);
 
-    /// <summary>Captures both map-memory owners and resolved window edges at the display boundary.</summary>
-    public LayeredRenderSnapshot CaptureRenderSnapshot()
+    /// <summary>Builds the area or room map scene the phase shows.</summary>
+    public LayeredScene ComposeScene()
     {
-        LayeredRenderSnapshot Area(AreaMapColorMath colorMath = AreaMapColorMath.WithBackdrop) => areaGraphics.CaptureRenderSnapshot(usedStations, colorMath);
-        LayeredRenderSnapshot Frame() => roomGraphics.CaptureRenderSnapshot(content: RoomMapContent.FrameOnly);
-        LayeredRenderSnapshot Room(FileSelectStationMarker? shownMarker) => roomGraphics.CaptureRenderSnapshot(Scroll.Scroll,
-            shownMarker, drawArrows ? animations : null);
+        LayeredScene Area(AreaMapBackgroundGlow glow = AreaMapBackgroundGlow.WholeScreen) => areaGraphics.ComposeScene(savedProgress, glow);
+        LayeredScene Frame() => roomGraphics.ComposeScene(content: RoomMapContent.FrameOnly);
+        bool roomMapStepped = FileSelectMapPhaseDefinitions.RoomMapPhases.Contains(lastUpdateBeganIn);
+        LayeredScene Room(FileSelectStationMarker? shownMarker) => roomGraphics.ComposeScene(Scroll.Scroll,
+            shownMarker, roomMapStepped ? animations : null);
         if (!entry.IsComplete)
         {
-            LayeredRenderSnapshot areaScene = Area();
-            Bgr555[] palette = areaScene.Memory.Cgram.ToArray(); palette[0] = Bgr555.Black;
-            var black = new LayeredRenderSnapshot(new PpuMemorySnapshot(areaScene.Memory.Vram, palette, []), [],
-                areaScene.ObjectSelection, SnesPpuLayout.MaximumMasterBrightness);
+            LayeredScene areaScene = Area();
+            var black = new LayeredScene(new FramePaint(RgbColor.Black), [], DisplayBrightness.Full);
             return entry.Phase == FileSelectMapEntryPhase.Revealing
                 ? Insert(black, areaScene, entry.Left, entry.Top, entry.Right + 1, entry.Bottom) : black;
         }
-        LayeredRenderSnapshot scene = Phase switch
+        LayeredScene scene = Phase switch
         {
             FileSelectMapNavigationPhase.ExpandingWindow or FileSelectMapNavigationPhase.InitializingRoom =>
-                Window(Area(AreaMapColorMath.ForegroundOnly), Frame(), navigation.ActiveWindow),
-            FileSelectMapNavigationPhase.Room when !markerDrawn => Room(null),
+                Window(Area(AreaMapBackgroundGlow.ForegroundOnly), Frame(), navigation.ActiveWindow),
+            FileSelectMapNavigationPhase.Room when !roomMapStepped => Room(null),
             FileSelectMapNavigationPhase.Room or FileSelectMapNavigationPhase.LoadRequested => Room(marker),
-            FileSelectMapNavigationPhase.AreaReturnRequested when pendingFrames == 0 => Room(marker),
-            FileSelectMapNavigationPhase.AreaReturnRequested when pendingFrames == FileSelectMapRomData.ReturnSetupFrames - 1 =>
-                Insert(Frame(), Area(), FileSelectMapRomData.EntryWindowLeft, FileSelectMapRomData.EntryWindowTop,
-                    FileSelectMapRomData.EntryWindowRight + 1, SnesPpuLayout.ScreenHeightPixels - FileSelectMapRomData.EntryWindowTop),
+            FileSelectMapNavigationPhase.AreaReturnRequested when roomMapStepped => Room(marker),
+            FileSelectMapNavigationPhase.AreaReturnRequested when requestWait.UpdatesLeft == 1 =>
+                Insert(Frame(), Area(), FileSelectMapDefinitions.EntryWindowLeft, FileSelectMapDefinitions.EntryWindowTop,
+                    FileSelectMapDefinitions.EntryWindowRight + 1, ScreenGeometry.ScreenHeightPixels - FileSelectMapDefinitions.EntryWindowTop),
             FileSelectMapNavigationPhase.AreaReturnRequested when returnWindow is not null => Window(Area(), Frame(), returnWindow),
             FileSelectMapNavigationPhase.AreaReturnRequested => Frame(),
             FileSelectMapNavigationPhase.Area or FileSelectMapNavigationPhase.PreparingWindow or
                 FileSelectMapNavigationPhase.OptionsRequested or FileSelectMapNavigationPhase.EnteringArea => Area(),
             _ => throw new InvalidOperationException($"Undefined file-select map phase {Phase}."),
         };
-        return new(scene.Memory, scene.Layers, scene.ObjectSelection, checked((byte)brightness));
+        return new(scene.Paint, scene.Layers, fade.Level);
     }
 
-    /// <summary>Projects the native clipped room/area transition into render layers, including completed and off-screen windows.</summary>
-    private static LayeredRenderSnapshot Window(LayeredRenderSnapshot areaScene, LayeredRenderSnapshot roomScene, FileSelectMapWindow window)
+    /// <summary>
+    /// Shows the room scene inset in the area scene through the reveal's rectangle (#1468, #1555): a completed reveal shows
+    /// the scene it reveals whole, and an empty rectangle none of the room.
+    /// </summary>
+    private static LayeredScene Window(LayeredScene areaScene, LayeredScene roomScene, FileSelectMapWindow window)
     {
         if (window.IsComplete) return window.IsReturning ? areaScene : roomScene;
-        Position16<ScreenPixels> topLeft = window.TopLeft, bottomRight = window.BottomRight;
-        int top = (byte)topLeft.Y;
-        int bottom = Math.Min(SnesPpuLayout.ScreenHeightPixels, top + Math.Max(1, (int)unchecked((byte)(bottomRight.Y - topLeft.Y))));
-        int left = (byte)topLeft.X, right = (byte)bottomRight.X;
-        // The legacy HDMA projection performs no row copies for a wholly off-screen
-        // interval or crossed horizontal edges; resolve that before contract validation.
-        if (left > right || top >= bottom) return areaScene;
-        return Insert(areaScene, roomScene, left, top, right + 1, bottom);
+        if (window.IsEmpty) return areaScene;
+        return Insert(areaScene, roomScene, window.Left, window.Top, window.Right, window.Bottom);
     }
 
-    /// <summary>Overlays an inner scene inside half-open screen bounds while retaining the basis scene's PPU memory and brightness.</summary>
-    private static LayeredRenderSnapshot Insert(LayeredRenderSnapshot basis, LayeredRenderSnapshot inside,
+    /// <summary>Overlays an inner scene inside half-open screen bounds while retaining the basis scene's paint and brightness.</summary>
+    private static LayeredScene Insert(LayeredScene basis, LayeredScene inside,
         int left, int top, int right, int bottom)
     {
-        RenderLayer[] layers = [.. basis.Layers, new WindowedSceneRenderLayer(inside, left, top, right, bottom)];
-        return new(basis.Memory, layers, basis.ObjectSelection, basis.Brightness);
+        DisplayLayer[] layers = [.. basis.Layers, new InsetSceneLayer(inside, left, top, right, bottom)];
+        return new(basis.Paint, layers, basis.Brightness);
     }
 }

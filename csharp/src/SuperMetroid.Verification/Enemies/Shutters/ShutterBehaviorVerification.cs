@@ -1,130 +1,124 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.AssetExtraction.Enemies;
+using SuperMetroid.Core.Animation;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Enemies.Shutters;
 using SuperMetroid.Core.Enemies.Shutters.Artwork;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies.Shutters;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.TestSupport.ScenarioFixtures;
 using SuperMetroid.Core.World;
+using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Fx.ColourEffects;
 
 /// <summary>Checks the shutters' and Kamer's typed animations, their initial function tables and their export frames.</summary>
 internal static class ShutterBehaviorVerification
 {
     /// <summary>
-    /// Each initializer starts its animation: the growing shutter its ten-pixel pose, the shootable and destroyable vertical
-    /// shutters the shared forty-pixel pose, the horizontal shutter its pose, and Kamer its four-frame platform loop. A
-    /// pose shows once and holds; the update that reaches the native sleep still reports it as new.
+    /// Each initializer starts its animation: the growing shutter its quarter-grown pose, the shootable and destroyable vertical
+    /// shutters the shared fully grown pose, and Kamer its four-frame platform loop. A
+    /// pose shows once and is held (#2276): it is new only on the update it shows.
     /// </summary>
     internal static void VerifyShutterBehavior()
     {
-        VerifyPose(EnemyDefinitionId.ShutterGrowing, ShutterProgram.GrowingTenPixels,
-            (enemies, slot) => ShuttersBehavior.InitializeGrowingShutter(slot),
-            enemies => enemies.SlotTable.Slots[0].EntityState<ShuttersEntity, GrowingShutterEnemyState>()?.Program);
+        VerifyPose(EnemyDefinitionId.ShutterGrowing, ShutterSegment.QuarterGrown,
+            (enemies, place) =>
+            {
+                place.SetSpawnSettings(new GrowingShutterSpawnSettings(
+                    Wait: new GrowingShutterWait.SamusNear(144), Growth: VerticalDirection.Down,
+                    GrowthSpeed: SignedSixteenSixteen.FromSixteenthsOfPixel(17)));
+                ShuttersBehavior.InitializeGrowingShutter(place.HeldOccupant().SpawnSettings<GrowingShutterSpawnSettings>(), place);
+            },
+            enemies => enemies.Places.InUpdateOrder[0].EntityState<ShuttersEntity, GrowingShutterEnemyState>()?.Playback);
         foreach (EnemyDefinitionId definition in new[] { EnemyDefinitionId.ShutterShootable, EnemyDefinitionId.ShutterDestroyable })
         {
-            VerifyPose(definition, ShutterProgram.FortyPixels,
-                (enemies, slot) => ShuttersBehavior.InitializeVerticalShutter(slot),
-                enemies => enemies.SlotTable.Slots[0].EntityState<ShuttersEntity, VerticalShutterEnemyState>()?.Program);
+            VerifyPose(definition, ShutterSegment.FullyGrown,
+                (enemies, place) =>
+                {
+                    ((IEnemyInitialization)(place.Entity ?? throw new InvalidOperationException("Verification requires a bound shutter."))).Initialize();
+                    VerticalShutterEnemyState state = place.SpeciesState<VerticalShutterEnemyState>()
+                        ?? throw new InvalidOperationException("Verification requires the vertical shutter state.");
+                    AssertEqual(ShuttersBehavior.InitialAction(place.HeldOccupant().SpawnSettings<ShutterSpawnSettings>().TriggerMode), state.Action,
+                        $"shutter {definition} starts in its trigger's initial action (#2075)");
+                },
+                enemies => enemies.Places.InUpdateOrder[0].EntityState<ShuttersEntity, VerticalShutterEnemyState>()?.Playback);
         }
-        VerifyPose(EnemyDefinitionId.ShutterHorizShootable, ShutterProgram.Horizontal,
-            (enemies, slot) => ShuttersBehavior.InitializeHorizontalShutter(slot),
-            enemies => enemies.SlotTable.Slots[0].EntityState<ShuttersEntity, HorizontalShutterEnemyState>()?.Program);
 
         RoomEnemySystem kamerSystem = NewSystem();
-        RoomEnemySlot kamer = NewSlot(kamerSystem, EnemyDefinitionId.Kamer);
-        kamer.Bind(EnemyDefinitionId.Kamer, kamer.Definition);
-        ShuttersBehavior.InitializeVerticalShutter(kamer);
-        AssertEqual(AnimationProgramCursor<ShutterProgram>.Start(ShutterProgram.KamerPlatform),
-            kamerSystem.SlotTable.Slots[0].EntityState<ShuttersEntity, VerticalShutterEnemyState>()?.Program, "Kamer vertical platform starts its loop");
-        AssertEqual(EnemyInstructionRunner.ExpectedLoop(ShutterAnimations.Programs, ShutterProgram.KamerPlatform, ShutterFrameToolingDefinitions.Spritemap),
-            EnemyInstructionRunner.ShownFrames(kamer, EnemyInstructionRunner.LoopUpdates(ShutterAnimations.Programs, ShutterProgram.KamerPlatform)),
+        RoomEnemyPlace kamer = NewPlace(kamerSystem, EnemyDefinitionId.Kamer);
+        kamer.Bind(EnemyDefinitionId.Kamer, kamer.KeptDefinition);
+        // The Kamer's own entity sets it up, showing its platform (#2179).
+        AssertTrue(kamer.Entity is KamerEntity, "the Kamer is its own entity");
+        ((IEnemyInitialization)kamer.Entity!).Initialize();
+        AssertEqual(new AnimationPlayback<ShutterSegment>(ShutterAnimations.StartingWith(ShutterSegment.KamerPlatform), AnimationPlace.StartOfAnimation),
+            kamerSystem.Places.InUpdateOrder[0].EntityState<ShuttersEntity, VerticalShutterEnemyState>()?.Playback, "Kamer vertical platform starts its loop");
+        AssertEqual(EnemyInstructionRunner.ExpectedLoop(ShutterAnimations.Segments, ShutterSegment.KamerPlatform, ShutterFrameToolingDefinitions.Spritemap),
+            EnemyInstructionRunner.ShownFrames(kamer, EnemyInstructionRunner.LoopUpdates(ShutterAnimations.Segments, ShutterSegment.KamerPlatform)),
             "Kamer platform loop and its goto");
         Console.WriteLine("  Shutter behavior: every shutter starts its pose and Kamer runs its platform loop.");
 
-        void VerifyPose(EnemyDefinitionId definition, ShutterProgram program, Action<RoomEnemySystem, RoomEnemySlot> initialize,
-            Func<RoomEnemySystem, AnimationProgramCursor<ShutterProgram>?> cursor)
+        void VerifyPose(EnemyDefinitionId definition, ShutterSegment program, Action<RoomEnemySystem, RoomEnemyPlace> initialize,
+            Func<RoomEnemySystem, AnimationPlayback<ShutterSegment>?> playback)
         {
             RoomEnemySystem enemies = NewSystem();
-            RoomEnemySlot slot = NewSlot(enemies, definition);
-            initialize(enemies, slot);
-            AssertEqual(AnimationProgramCursor<ShutterProgram>.Start(program), cursor(enemies), $"shutter ${(int)definition:X4} initial animation");
+            RoomEnemyPlace place = NewPlace(enemies, definition);
+            initialize(enemies, place);
+            AssertEqual(new AnimationPlayback<ShutterSegment>(ShutterAnimations.StartingWith(program), AnimationPlace.StartOfAnimation), playback(enemies), $"shutter {definition} initial animation");
             ushort pose = ShutterAnimationsConstants.Spritemaps(program).Single();
-            AssertEqual(EnemyInstructionRunner.ExpectedFrames([pose, pose], [1, 1]),
-                EnemyInstructionRunner.ShownFrames(slot, 3), $"shutter ${(int)definition:X4} shows and holds its pose");
+            AssertEqual(EnemyInstructionRunner.ExpectedFrames([pose], [1]),
+                EnemyInstructionRunner.ShownFrames(place, 3), $"shutter {definition} shows and holds its pose");
         }
 
         RoomEnemySystem NewSystem()
         {
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
             return enemies;
         }
     }
 
     /// <summary>A slot of <paramref name="enemies"/> holding <paramref name="definition"/> with population words that select trigger mode one.</summary>
-    private static RoomEnemySlot NewSlot(RoomEnemySystem enemies, EnemyDefinitionId definition)
+    private static RoomEnemyPlace NewPlace(RoomEnemySystem enemies, EnemyDefinitionId definition)
     {
-        RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-        slot.Bind(definition, slot.Definition);
-        slot.Bind(slot.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = ShutterFrameToolingDefinitions.Bank });
-        slot.CurrentInstruction = 0;
-        slot.SetSpawnParameter1(2);
-        return slot;
-    }
-
-    /// <summary>Checks native vertical shutter function selection and invalid trigger-mode rejection.</summary>
-    internal static void VerifyVerticalShutterInitialFunctionSelection(SuperMetroidAddressSpace rom)
-    {
-        Func<VerticalShutterEnemyState, VerticalShutterFunction> select = ShuttersBehavior.SelectInitialVerticalShutterFunction;
-        var state = new VerticalShutterEnemyState()
-        {
-            Function = VerticalShutterFunction.Initial,
-        };
-        foreach (ShutterTriggerMode mode in Enum.GetValues<ShutterTriggerMode>())
-        {
-            state.TriggerMode = mode;
-            ushort native = ReadShutterWord(rom, ShutterNativeTableAddresses.VerticalInitialFunctions.AddWithinBank(ShutterTriggerModeCodec.ToNativeOffset(mode)));
-            AssertEqual(native, (ushort)select(state), "vertical shutter native initial function pointer");
-            AssertEqual(VerticalShutterFunction.Initial, state.Function,
-                "vertical initial dispatch selects a function without installing it");
-        }
-        foreach (int mode in new[] { 5, 6, 128, 255 })
-            AssertThrows<InvalidDataException>(() => ShuttersBehavior.DecodeTriggerMode(mode, "Vertical"), "vertical shutter invalid trigger mode");
-    }
-
-    /// <summary>Checks horizontal shutter function installation and invalid trigger-mode rejection.</summary>
-    internal static void VerifyHorizontalShutterInitialFunctionSelection(SuperMetroidAddressSpace rom)
-    {
-        Action<HorizontalShutterEnemyState> select = ShuttersBehavior.SelectInitialHorizontalShutterFunction;
-        var state = new HorizontalShutterEnemyState();
-        foreach (ShutterTriggerMode mode in Enum.GetValues<ShutterTriggerMode>())
-        {
-            state.Function = HorizontalShutterFunction.Initial;
-            state.TriggerMode = mode;
-            ushort native = ReadShutterWord(rom, ShutterNativeTableAddresses.HorizontalInitialFunctions.AddWithinBank(ShutterTriggerModeCodec.ToNativeOffset(mode)));
-            select(state);
-            AssertEqual(native, (ushort)state.Function, "horizontal shutter installs native initial function pointer");
-        }
-        foreach (int mode in new[] { 5, 6, 128, 255 })
-            AssertThrows<InvalidDataException>(() => ShuttersBehavior.DecodeTriggerMode(mode, "Horizontal"), "horizontal shutter invalid trigger mode");
+        RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+        place.Bind(definition, place.KeptDefinition);
+        place.Bind(place.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
+        place.SetSpawnWords(EnemyDefinitionId.ShutterShootable, _ => SuperMetroid.AssetExtraction.Enemies.PopulationWords.Parameters(2, 0));
+        return place;
     }
 
     /// <summary>
-    /// The five exported shutter compositions are the poses the growing, forty-pixel and horizontal programs show, and the
+    /// Checks that each trigger mode's initial action is the native trigger table's entry for that mode, and invalid
+    /// trigger-mode rejection.
+    /// </summary>
+    internal static void VerifyVerticalShutterInitialFunctionSelection(CartridgeImportAddressSpace rom)
+    {
+        foreach (ShutterTriggerMode mode in Enum.GetValues<ShutterTriggerMode>())
+        {
+            ushort native = ReadShutterWord(rom, ShutterNativeTableAddresses.VerticalInitialFunctions.AddWithinBank(ShutterTriggerModeCodec.ToNativeOffset(mode)));
+            AssertEqual(ShuttersNativeWords.VerticalShutterActions.Decode(native, "vertical shutter initial action"), ShuttersBehavior.InitialAction(mode),
+                "vertical shutter native initial function pointer");
+        }
+        foreach (int mode in new[] { 5, 6, 128, 255 })
+            AssertThrows<InvalidDataException>(() => SuperMetroid.AssetExtraction.Enemies.EnemySpawnSettingsCodec.Decode(EnemyDefinitionId.ShutterShootable,
+                SuperMetroid.AssetExtraction.Enemies.PopulationWords.Parameters(mode, 0)), "vertical shutter invalid trigger mode");
+    }
+
+    /// <summary>
+    /// The four exported shutter compositions are the poses the growing and fully grown programs show, and the
     /// native growing maps between them hold the sprite counts their calculated addresses assume.
     /// </summary>
-    internal static void VerifyShutterExportFrames(SuperMetroidAddressSpace rom)
+    internal static void VerifyShutterExportFrames(CartridgeImportAddressSpace rom)
     {
-        ShutterProgram[] programs =
+        ShutterSegment[] programs =
         [
-            ShutterProgram.GrowingTenPixels, ShutterProgram.GrowingTwentyPixels, ShutterProgram.GrowingThirtyPixels,
-            ShutterProgram.FortyPixels, ShutterProgram.Horizontal,
+            ShutterSegment.QuarterGrown, ShutterSegment.HalfGrown, ShutterSegment.ThreeQuartersGrown,
+            ShutterSegment.FullyGrown,
         ];
-        EnemySpritemapDefinition[] frames = ShutterVisualDefinitions.Frames();
+        NativeEnemySpritemapDefinition[] frames = ShutterVisualDefinitions.Frames();
         AssertEqual(programs.Length, frames.Length, "one exported shutter composition per pose");
         for (int index = 0; index < programs.Length; index++)
             AssertEqual(ShutterAnimationsConstants.Spritemaps(programs[index]).Single(), frames[index].Pointer, "shutter export pointer is its program's pose");
@@ -139,27 +133,22 @@ internal static class ShutterBehaviorVerification
     }
 
     /// <summary>Reads a native bank-$A2 shutter word for the oracles above.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for shutter tables and maps")]
-    private static ushort ReadShutterWord(SuperMetroidAddressSpace bus, SnesAddress address) =>
-        CartridgeImportSource.Require(bus).ReadCartridgeWord(address.Value);
+    private static ushort ReadShutterWord(CartridgeImportAddressSpace bus, SnesAddress address) =>
+        bus.ReadCartridgeWord(address.Value);
 
     /// <summary>
-    /// The growing shutter's timer-mode wait tests for expiry before it decrements: a wait of two activates on the
-    /// third call, and an expired wait stays at zero (activating again) instead of wrapping to a 65535-update wait.
-    /// The wait stays in parameter 1, where other enemies' aliased enemy-RAM reads observe it.
+    /// The growing shutter's timer-mode wait holds its true duration (#2281): a placement's wait of two activates on the
+    /// third call, the one that takes it to zero.
     /// </summary>
     internal static void VerifyGrowingShutterActivationTimer()
     {
-        var slot = new RoomEnemySlot(0, EnemySlotFixtures.Registry);
-        var state = new GrowingShutterEnemyState(slot);
-        state.ActivationTimer = NativeCountdown.FromRaw(2);
+        var state = new GrowingShutterEnemyState(GrowingShutterAction.WaitForTimer, spawnY: 0, VerticalDirection.Up);
+        state.ActivationTimer = UpdateCountdown.For(2 + EnemyWaitDefinitions.RunOutUpdate);
         AssertEqual(false, ShuttersBehavior.AdvanceGrowingShutterTimer(state), "a two-update wait does not activate on its first call");
-        AssertEqual(NativeCountdown.Start(1), state.ActivationTimer, "the first call counts the wait down by one");
+        AssertEqual(2, state.ActivationTimer.UpdatesLeft, "the first call counts the wait down by one");
         AssertEqual(false, ShuttersBehavior.AdvanceGrowingShutterTimer(state), "a two-update wait does not activate on its second call");
         AssertEqual(true, ShuttersBehavior.AdvanceGrowingShutterTimer(state), "a two-update wait activates on its third call");
-        AssertEqual(NativeCountdown.Start(0), state.ActivationTimer, "activation leaves the wait expired");
-        AssertEqual(true, ShuttersBehavior.AdvanceGrowingShutterTimer(state), "an expired wait activates again rather than wrapping");
-        AssertEqual(0, state.ActivationTimer.RawValue, "an expired wait stays zero");
+        AssertEqual(0, state.ActivationTimer.UpdatesLeft, "activation leaves the wait run out");
     }
 
     /// <summary>
@@ -170,106 +159,88 @@ internal static class ShutterBehaviorVerification
     {
         for (int index = 0; index < GrowingShutterSpeedRecordCount; index++)
         {
-            SnesSignedSixteenSixteen speed = GrowingShutterDefinitions.Speed((ushort)index);
-            short whole = speed.WholePixels;
+            SignedSixteenSixteen speed = ((GrowingShutterSpawnSettings)SuperMetroid.AssetExtraction.Enemies.EnemySpawnSettingsCodec.Decode(
+                EnemyDefinitionId.ShutterGrowing, SuperMetroid.AssetExtraction.Enemies.PopulationWords.Parameters(0, index))).GrowthSpeed;
+            int whole = speed.WholePixels;
             ushort fraction = speed.Fraction;
-            SnesSignedSixteenSixteen upward = ShuttersBehavior.UpwardGrowthVelocity(speed);
+            SignedSixteenSixteen upward = ShuttersBehavior.UpwardGrowthVelocity(speed);
             AssertEqual(unchecked((short)(-whole - (fraction == 0 ? 0 : 1))), upward.WholePixels, $"growth speed {index}: upward whole pixels borrow for a nonzero fraction");
             AssertEqual(unchecked((ushort)-fraction), upward.Fraction, $"growth speed {index}: upward fraction is the negated fraction word");
         }
     }
 
     /// <summary>
-    /// A horizontal shutter's travel endpoints are room positions offset from its spawn position by the travel
-    /// distance, wrapping at sixteen bits: a leftward shutter spawned five pixels from the room's left edge ends
-    /// its travel at the wrapped X, and a rightward one spawned near the right limit wraps past zero.
-    /// </summary>
-    internal static void VerifyHorizontalShutterEndpoints()
-    {
-        const byte travelDistance = 16;
-        const ushort spawnY = 100;
-        Confirm(primaryDirection: 0, spawnX: 5, expectedLeftX: 65525, expectedRightX: 5);
-        Confirm(primaryDirection: 1, spawnX: 65530, expectedLeftX: 65530, expectedRightX: 10);
-
-        static void Confirm(byte primaryDirection, ushort spawnX, ushort expectedLeftX, ushort expectedRightX)
-        {
-            var slot = new RoomEnemySlot(0, EnemySlotFixtures.Registry);
-            slot.Position = FixedPosition<RoomPixels>.FromWhole(new Position16<RoomPixels>(spawnX, spawnY));
-            slot.CurrentInstruction = SnesLittleEndian.Word(0, primaryDirection);
-            slot.SetSpawnParameter1(SnesLittleEndian.Word(0, travelDistance));
-            ShuttersBehavior.InitializeHorizontalShutter(slot);
-            HorizontalShutterEnemyState state = slot.SpeciesState<HorizontalShutterEnemyState>()
-                ?? throw new InvalidOperationException("Verification requires the horizontal shutter state.");
-            string context = $"primary direction {primaryDirection} at X {spawnX}";
-            AssertEqual(new Position16<RoomPixels>(expectedLeftX, spawnY), state.LeftEndpoint, $"{context}: left endpoint");
-            AssertEqual(new Position16<RoomPixels>(expectedRightX, spawnY), state.RightEndpoint, $"{context}: right endpoint");
-        }
-    }
-
-    /// <summary>
-    /// The rightward and leftward 16.16 velocities each round-trip exactly through their own pair of slot words,
-    /// including a negative whole word and a full fraction, and writing one leaves the other unchanged.
-    /// </summary>
-    internal static void VerifyHorizontalShutterVelocityWords()
-    {
-        var state = new HorizontalShutterEnemyState();
-        SnesSignedSixteenSixteen right = SnesSignedSixteenSixteen.FromParts(-2, 40000);
-        SnesSignedSixteenSixteen left = SnesSignedSixteenSixteen.FromParts(short.MinValue, ushort.MaxValue);
-        state.RightVelocity = right;
-        state.LeftVelocity = left;
-        AssertEqual(right, state.RightVelocity, "rightward velocity round-trips through its slot words");
-        AssertEqual(left, state.LeftVelocity, "leftward velocity round-trips through its own slot words");
-    }
-
-    /// <summary>
     /// A vertical shutter's travel endpoints are room positions offset from its spawn position by the travel
-    /// distance, wrapping at sixteen bits: an upward shutter spawned five pixels below the room's top edge ends its
-    /// travel at the wrapped Y, and a downward one spawned near the bottom limit wraps past zero. Its two velocities
-    /// are the selected linear-speed record's downward and upward entries.
+    /// distance, which every placement keeps inside the room: an upward shutter's travel ends above its spawn and a
+    /// downward one's below it, the downward one spawned eight pixels below the room's top edge as the Spiky Platforms
+    /// Tunnel's is. Its two velocities are the selected linear-speed record's downward and upward entries.
     /// </summary>
     internal static void VerifyVerticalShutterEndpoints()
     {
         const byte travelDistance = 16;
         const byte speedIndex = 3;
         const ushort spawnX = 100;
-        Confirm(primaryDirection: 0, spawnY: 5, expectedUpperY: 65525, expectedLowerY: 5);
-        Confirm(primaryDirection: 1, spawnY: 65530, expectedUpperY: 65530, expectedLowerY: 10);
+        Confirm(primaryDirection: 0, spawnY: 37, expectedUpperY: 21, expectedLowerY: 37);
+        Confirm(primaryDirection: 1, spawnY: 8, expectedUpperY: 8, expectedLowerY: 24);
 
         static void Confirm(byte primaryDirection, ushort spawnY, ushort expectedUpperY, ushort expectedLowerY)
         {
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-            RoomEnemySlot slot = NewSlot(enemies, EnemyDefinitionId.ShutterShootable);
-            slot.Position = FixedPosition<RoomPixels>.FromWhole(new Position16<RoomPixels>(spawnX, spawnY));
-            slot.CurrentInstruction = SnesLittleEndian.Word(speedIndex, primaryDirection);
-            slot.SetSpawnParameter1(SnesLittleEndian.Word(0, travelDistance));
-            ShuttersBehavior.InitializeVerticalShutter(slot);
-            VerticalShutterEnemyState state = slot.SpeciesState<VerticalShutterEnemyState>()
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+            RoomEnemyPlace place = NewPlace(enemies, EnemyDefinitionId.ShutterShootable);
+            place.Position = FixedPosition<RoomPixels>.FromWhole(new Position16<RoomPixels>(spawnX, spawnY));
+            place.SetSpawnWords(EnemyDefinitionId.ShutterShootable, _ => new SuperMetroid.AssetExtraction.Enemies.PopulationWords(
+                LittleEndianBytes.Word(speedIndex, primaryDirection), 0, 0, LittleEndianBytes.Word(0, travelDistance), 0));
+            ShuttersBehavior.InitializeVerticalShutter(place.HeldOccupant().SpawnSettings<ShutterSpawnSettings>(), place, ShutterSegment.FullyGrown);
+            VerticalShutterEnemyState state = place.SpeciesState<VerticalShutterEnemyState>()
                 ?? throw new InvalidOperationException("Verification requires the vertical shutter state.");
             string context = $"primary direction {primaryDirection} at Y {spawnY}";
-            AssertEqual(new Position16<RoomPixels>(spawnX, expectedUpperY), state.UpperEndpoint, $"{context}: upper endpoint");
-            AssertEqual(new Position16<RoomPixels>(spawnX, expectedLowerY), state.LowerEndpoint, $"{context}: lower endpoint");
-            SnesSignedSixteenSixteen down = EnemyMath.ReadLinearEnemySpeed(speedIndex * 8);
-            SnesSignedSixteenSixteen up = EnemyMath.ReadLinearEnemySpeed(speedIndex * 8 + 4);
-            AssertEqual(down, state.DownVelocity,
+            AssertEqual(expectedUpperY, state.UpperEndpointY, $"{context}: upper endpoint");
+            AssertEqual(expectedLowerY, state.LowerEndpointY, $"{context}: lower endpoint");
+            SignedSixteenSixteen down = EnemyLinearSpeedTable.Speed(speedIndex);
+            SignedSixteenSixteen up = -down;
+            AssertEqual(down, ShuttersBehavior.VerticalShutterVelocity(place.HeldOccupant().SpawnSettings<ShutterSpawnSettings>(), VerticalDirection.Down),
                 $"{context}: downward velocity is the speed record's first entry");
-            AssertEqual(up, state.UpVelocity,
+            AssertEqual(up, ShuttersBehavior.VerticalShutterVelocity(place.HeldOccupant().SpawnSettings<ShutterSpawnSettings>(), VerticalDirection.Up),
                 $"{context}: upward velocity is the speed record's second entry");
         }
     }
 
     /// <summary>
-    /// The downward and upward 16.16 velocities each round-trip exactly through their own pair of slot words,
-    /// including a negative whole word and a full fraction, and writing one leaves the other unchanged.
+    /// The escape's shutter flash shows on the destroyable shutters the room set up, which the shutters' owner keeps
+    /// (#2380): a shootable shutter beside them shows none, and a destroyed one keeps the colours it last showed.
     /// </summary>
-    internal static void VerifyVerticalShutterVelocityWords()
+    internal static void VerifyEscapeShutterFlash()
     {
-        var state = new VerticalShutterEnemyState();
-        SnesSignedSixteenSixteen down = SnesSignedSixteenSixteen.FromParts(-2, 40000);
-        SnesSignedSixteenSixteen up = SnesSignedSixteenSixteen.FromParts(short.MinValue, ushort.MaxValue);
-        state.DownVelocity = down;
-        state.UpVelocity = up;
-        AssertEqual(down, state.DownVelocity, "downward velocity round-trips through its slot words");
-        AssertEqual(up, state.UpVelocity, "upward velocity round-trips through its own slot words");
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        RoomEnemyPlace destroyable = SetUp(0, EnemyDefinitionId.ShutterDestroyable);
+        RoomEnemyPlace shootable = SetUp(1, EnemyDefinitionId.ShutterShootable);
+
+        var first = new ColourEffectFrame(ColourEffectId.TourianShutterRedFlashing, 0);
+        enemies.ShowEscapeShutterFlash(first);
+        AssertEqual(PictureShading.Standard.With(ColourEffectShades.Of(ColourEffectColours.TourianShutters, first)), destroyable.Shading,
+            "the destroyable shutter shows the flash's frame");
+        AssertEqual(PictureShading.Standard, shootable.Shading, "the shootable shutter shows no flash");
+
+        var second = new ColourEffectFrame(ColourEffectId.TourianShutterRedFlashing, 1);
+        enemies.ShowEscapeShutterFlash(second);
+        AssertEqual(PictureShading.Standard.With(ColourEffectShades.Of(ColourEffectColours.TourianShutters, second)), destroyable.Shading,
+            "the flash's next frame replaces the one before it");
+
+        destroyable.Unbind();
+        enemies.ShowEscapeShutterFlash(first);
+        AssertEqual(PictureShading.Standard.With(ColourEffectShades.Of(ColourEffectColours.TourianShutters, second)), destroyable.Shading,
+            "a shutter that has left its place shows the flash no more");
+        Console.WriteLine("  Escape shutter flash: shows on the destroyable shutters the room set up while they hold their places.");
+
+        RoomEnemyPlace SetUp(int ordinal, EnemyDefinitionId definition)
+        {
+            RoomEnemyPlace place = enemies.Places.InUpdateOrder[ordinal];
+            place.Bind(definition, place.KeptDefinition);
+            place.SetSpawnWords(EnemyDefinitionId.ShutterShootable, _ => SuperMetroid.AssetExtraction.Enemies.PopulationWords.Parameters(2, 0));
+            ((IEnemyInitialization)(place.Entity ?? throw new InvalidOperationException("Verification requires a bound shutter."))).Initialize();
+            place.Shading = PictureShading.Standard;
+            return place;
+        }
     }
 
     /// <summary>Number of authored growing-shutter speed records.</summary>
@@ -279,14 +250,12 @@ internal static class ShutterBehaviorVerification
     [VerificationCommand("--shutter-behavior")]
     internal static int ShutterBehaviorCommand()
     {
-        SuperMetroidAddressSpace rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        CartridgeImportAddressSpace rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         Suite(nameof(VerifyShutterBehavior), () => VerifyShutterBehavior());
         Suite(nameof(VerifyGrowingShutterActivationTimer), () => VerifyGrowingShutterActivationTimer());
         Suite(nameof(VerifyGrowingShutterUpwardVelocity), () => VerifyGrowingShutterUpwardVelocity());
-        Suite(nameof(VerifyHorizontalShutterEndpoints), () => VerifyHorizontalShutterEndpoints());
-        Suite(nameof(VerifyHorizontalShutterVelocityWords), () => VerifyHorizontalShutterVelocityWords());
         Suite(nameof(VerifyVerticalShutterEndpoints), () => VerifyVerticalShutterEndpoints());
-        Suite(nameof(VerifyVerticalShutterVelocityWords), () => VerifyVerticalShutterVelocityWords());
+        Suite(nameof(VerifyEscapeShutterFlash), () => VerifyEscapeShutterFlash());
         Suite(nameof(ShutterAnimationsVerification.VerifyShutterAnimations), () => ShutterAnimationsVerification.VerifyShutterAnimations(rom));
         Suite(nameof(VerifyShutterExportFrames), () => VerifyShutterExportFrames(rom));
         return 0;

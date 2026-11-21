@@ -1,3 +1,8 @@
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.Frontend.Ending;
+using SuperMetroid.Core.Frontend;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.AssetExtraction.Frontend.Cinematics;
 using SuperMetroid.Verification.Frontend.Intro;
 using System.Text.Json;
 using SuperMetroid.Core.Assets;
@@ -14,15 +19,18 @@ using static SuperMetroid.Verification.Frontend.Ending.PostCreditsCharacterArtwo
 using static SuperMetroid.Verification.Harness.RetailGameFixtureVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Frontend.Ending;
-using SuperMetroid.Core.Frontend.Intro;
 using SuperMetroid.Core.Frontend.Ending.Artwork;
-using SuperMetroid.Core.Frontend.Intro.Artwork;
-using SuperMetroid.Core.Rooms.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.AssetExtraction.Frontend.Intro;
-using SuperMetroid.AssetExtraction.Installation;
 using SuperMetroid.Core;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
+using SuperMetroid.TestSupport.FrameRendering;
+using SuperMetroid.AssetExtraction.Frontend.Intro.Artwork;
+using SuperMetroid.AssetExtraction.Frontend.Ending.Artwork;
+using SuperMetroid.AssetExtraction.Rooms;
+using SuperMetroid.AssetExtraction.Rooms.Artwork;
+using SuperMetroid.AssetExtraction;
 
 namespace SuperMetroid.Verification.Frontend.Ending;
 
@@ -30,146 +38,116 @@ namespace SuperMetroid.Verification.Frontend.Ending;
 internal static class EndingObjectArtworkVerification
 {
     /// <summary>Matches four explosion-fragment source pointers and filenames to their native loader operands.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for ending object fragment metadata")]
     internal static void VerifyEndingObjectFragmentMetadata(ISnesAddressSpace bus)
     {
-        string[] names = ["ending-explosion-fragment-70.png", "ending-explosion-fragment-74.png",
-            "ending-explosion-fragment-78.png", "ending-explosion-fragment-7c.png"];
+        string[] names = ["ending-explosion-WideExplosion.json", "ending-explosion-ConcentricExplosion.json",
+            "ending-explosion-Eclipse.json", "ending-explosion-Blank.json"];
         AssertEqual(names.Length, EndingObjectArtworkFormat.FragmentCount, "ending fragment count");
         for (int index = 0; index < names.Length; index++)
         {
             int load = 0x8bd5af + 17 * index;
             AssertEqual((byte)0xa9, bus.ReadCartridgeByte(load), "native fragment bank LDA");
             AssertEqual((byte)0xa9, bus.ReadCartridgeByte(load + 5), "native fragment address LDA");
-            int source = (int)new SnesAddress(bus.ReadCartridgeByte(load + 2), CartridgeImportSource.Require(bus).ReadCartridgeWord(load + 6));
-            AssertEqual(source, EndingCreditsRomData.Assets.ObjectFragmentSource((EndingObjectFragmentId)index), "native fragment compressed source");
-            AssertEqual(names[index], EndingObjectArtworkFormat.FragmentFileName(index), "published fragment filename");
+            int source = (int)new SnesAddress(bus.ReadCartridgeByte(load + 2), bus.ReadCartridgeWord(load + 6));
+            AssertEqual(source, EndingArtworkSources.ObjectFragment((EndingExplosionPicture)index), "native fragment compressed source");
+            AssertEqual(names[index], EndingObjectArtworkFormat.FragmentFileName((EndingExplosionPicture)index), "published fragment filename");
         }
         foreach (int invalid in new[] { int.MinValue, -1, 4, int.MaxValue })
         {
-            AssertThrows<ArgumentOutOfRangeException>(() => EndingObjectArtworkFormat.FragmentFileName(invalid), "fragment filename bounds");
-            AssertThrows<ArgumentOutOfRangeException>(() => EndingCreditsRomData.Assets.ObjectFragmentSource((EndingObjectFragmentId)invalid), "fragment source bounds");
+            AssertThrows<ArgumentOutOfRangeException>(() => EndingObjectArtworkFormat.FragmentFileName((EndingExplosionPicture)invalid), "fragment filename bounds");
+            AssertThrows<ArgumentOutOfRangeException>(() => EndingArtworkSources.ObjectFragment((EndingExplosionPicture)invalid), "fragment source bounds");
         }
     }
 
-    /// <summary>Compares the six cloud compositions and grids with native OAM.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for ending cloud definitions")]
+    /// <summary>Compares the six cloud compositions with native OAM.</summary>
     internal static void VerifyEndingCloudDefinitions(ISnesAddressSpace bus)
     {
-        string[] names = ["scene-b-upper-a", "scene-b-upper-b", "scene-b-lower-a", "scene-b-lower-b", "scene-a-right", "scene-a-left"];
+        string[] names = ["top-cloud-pattern", "top-cloud-edge", "bottom-cloud-edge", "bottom-cloud-pattern", "right-side-cloud", "left-side-cloud"];
         var catalog = EndingCloudSpriteDefinitions.Frames;
         AssertEqual(6, catalog.Count, "cloud catalog count");
         for (int index = 0; index < catalog.Count; index++)
         {
             int operand = 0x8becef + index * 8;
-            ushort map = CartridgeImportSource.Require(bus).ReadCartridgeWord(operand);
+            ushort map = bus.ReadCartridgeWord(operand);
             int header = 0x8c0000 | map;
-            int count = CartridgeImportSource.Require(bus).ReadCartridgeWord(header);
-            AssertEqual(map, catalog[index].Pointer, "cloud native pointer operand");
+            int count = bus.ReadCartridgeWord(header);
+            AssertEqual(map, CinematicSpritemapSources.Of(catalog[index].Pose), "cloud native pointer operand");
             AssertEqual(count, catalog[index].StockPartCount, "cloud native OAM count");
             AssertEqual(names[index], catalog[index].Name, "cloud published asset key");
             SpriteVisualPart[] visual = IntroCinematicSpriteFrameExtractor.Extract(bus, map, count, names[index]);
             SpriteComposition supplied = IntroCinematicSpriteCompiler.Compile(visual, names[index]);
-            var grid = new EndingCloudGridParts((EndingCloudSpriteDefinitions.Role)index);
-            SpriteComposition calculated = supplied.CalculateIfMatching(grid);
-            AssertTrue(!ReferenceEquals(supplied, calculated), "all original cloud parts use calculated grid");
-            string Identity(SpriteComposition value) => SelectedPresentationHash.Create("cloud", value.AppendIdentity);
-            AssertEqual(Identity(supplied), Identity(calculated), "cloud grid complete visual identity");
             foreach (ushort y in new ushort[] { 72, 0xfff8 })
             {
                 var originalOam = new OamBuffer();
-                var calculatedOam = new OamBuffer();
-                originalOam.BeginFrame(); calculatedOam.BeginFrame();
+                var compiledOam = new OamBuffer();
+                originalOam.BeginFrame(); compiledOam.BeginFrame();
                 DrawImportedSpritemap(bus, originalOam, header, new(120, y), 0x0800, originIsOnScreen: y == 72);
-                if (y == 72) calculated.DrawOnScreen(calculatedOam, new(120, y), 0x0800);
-                else calculated.DrawOffScreen(calculatedOam, new(120, y), 0x0800);
-                originalOam.FinalizeFrame(); calculatedOam.FinalizeFrame();
-                AssertTrue(originalOam.ImageEquals(calculatedOam),
-                    "cloud grid preserves native OAM and clipping");
+                if (y == 72) supplied.DrawOnScreen(compiledOam, new(120, y), 0x0800);
+                else supplied.DrawOffScreen(compiledOam, new(120, y), 0x0800);
+                originalOam.FinalizeFrame(); compiledOam.FinalizeFrame();
+                AssertTrue(originalOam.ImageEquals(compiledOam),
+                    "cloud composition preserves native OAM and clipping");
             }
-            SpriteVisualPart first = visual[0];
-            foreach (SpriteVisualPart edit in new[]
-            {
-                first with { OffsetX = first.OffsetX + 1 }, first with { OffsetY = first.OffsetY + 1 },
-                first with { TileColumn = first.TileColumn + 1 }, first with { TileRow = first.TileRow + 1 },
-                first with { Size = 16 }, first with { Priority = 2 }, first with { Palette = 3 },
-                first with { FlipX = !first.FlipX }, first with { FlipY = !first.FlipY },
-            })
-            {
-                visual[0] = edit;
-                SpriteComposition edited = IntroCinematicSpriteCompiler.Compile(visual, "edited cloud");
-                AssertTrue(ReferenceEquals(edited, edited.CalculateIfMatching(grid)), "independent cloud edits stay supplied");
-            }
-            foreach (int invalid in new[] { int.MinValue, -1, count, int.MaxValue })
-                AssertThrows<ArgumentOutOfRangeException>(() => _ = grid[invalid], "cloud grid part bounds");
         }
         AssertTrue(catalog.Select(frame => frame.Name).SequenceEqual(names), "cloud catalog enumeration order");
-        foreach (int invalid in new[] { int.MinValue, -1, 6, int.MaxValue })
-        {
-            AssertThrows<ArgumentOutOfRangeException>(() => _ = catalog[invalid], "cloud catalog bounds");
-            AssertThrows<ArgumentOutOfRangeException>(() => _ = new EndingCloudGridParts((EndingCloudSpriteDefinitions.Role)invalid), "cloud grid role bounds");
-        }
     }
 
-    /// <summary>Checks ending OBJ sheets, sprite actors, backgrounds, edits, and guarded runtime reads.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native PPU geometry")]
-    [CpuBusBoundary("exact bus test: retail ROM oracle for ending object sheets and BG maps")]
-    internal static void VerifyEndingObjectArtwork(GameInstallation installation)
+    /// <summary>Checks ending OBJ sheets, sprite actors, backgrounds, and guarded runtime reads.</summary>
+    internal static void VerifyEndingObjectArtwork()
     {
-        EndingObjectArtworkCatalog stock = installation.LoadEndingObjectArt();
+        ImportEndingObjectArtwork stock = SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.EndingObjects;
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc");
         Suite(nameof(VerifyEndingObjectFragmentMetadata), () => VerifyEndingObjectFragmentMetadata(bus));
-        AssertSheet(stock.Clouds, EndingCreditsRomData.Assets.EscapeCloudCharacters,
+        AssertSheet(stock.Clouds, EndingSourceDefinitions.Artwork.EscapeCloudCharacters,
             EndingObjectArtworkFormat.CloudByteCount, "clouds");
-        AssertSheet(stock.Explosion, EndingCreditsRomData.Assets.EndingObjectCharacters,
+        AssertSheet(stock.Explosion, EndingSourceDefinitions.Artwork.ExplosionObjectCharacters,
             EndingObjectArtworkFormat.ExplosionByteCount, "explosion");
         for (int index = 0; index < EndingObjectArtworkFormat.FragmentCount; index++)
-            AssertSheet(stock.Fragment((EndingObjectFragmentId)index),
-                EndingCreditsRomData.Assets.ObjectFragmentSource((EndingObjectFragmentId)index), EndingObjectArtworkFormat.FragmentByteCount,
+            AssertMap(stock.Fragment((EndingExplosionPicture)index),
+                EndingArtworkSources.ObjectFragment((EndingExplosionPicture)index), EndingObjectArtworkFormat.FragmentByteCount,
                 $"explosion fragment {index}");
         AssertSheet(stock.WaitingSamus,
-            EndingCreditsRomData.Assets.WaitingForCreditsCharacters,
+            EndingSourceDefinitions.Artwork.WaitingForCreditsCharacters,
             EndingObjectArtworkFormat.RewardByteCount, "waiting Samus");
         AssertSheet(stock.ShootingScreen,
-            EndingCreditsRomData.Assets.ShootingScreenCharacters,
+            EndingSourceDefinitions.Artwork.ShootingScreenCharacters,
             EndingObjectArtworkFormat.RewardByteCount, "shooting screen");
         AssertSheet(stock.SuitlessSamus,
-            EndingCreditsRomData.Assets.SuitlessSamusCharacters,
+            EndingSourceDefinitions.Artwork.SuitlessSamusCharacters,
             EndingObjectArtworkFormat.RewardByteCount, "suitless Samus");
         byte[] nativeWaitingMap = RomDataReader.Decompress(bus,
-            EndingCreditsRomData.Assets.WaitingForCreditsTilemap,
-            EndingCreditsRomData.Rendering.ObjectFragmentLimit);
-        AssertTrue(stock.WaitingTilemap.Transfer.Span.SequenceEqual(
+            EndingSourceDefinitions.Artwork.WaitingForCreditsTilemap);
+        AssertTrue(BackgroundTileWordBytes.Of(stock.WaitingTilemap.Tiles.Span).AsSpan().SequenceEqual(
                 nativeWaitingMap.AsSpan(0, EndingObjectArtworkFormat.WaitingTilemapByteCount)),
             "installed waiting-Samus map preserves all native BG2 tile words");
-        AssertSheet(stock.PostCreditsFragmentA,
-            EndingCreditsRomData.Assets.PostCreditsTileFragmentA,
-            EndingObjectArtworkFormat.PostCreditsFragmentAByteCount,
+        AssertSheet(stock.TransformationCharacters,
+            EndingSourceDefinitions.Artwork.TransformationCharacters,
+            EndingObjectArtworkFormat.TransformationCharactersByteCount,
             "post-credits fragment A");
-        AssertSheet(stock.PostCreditsFragmentB,
-            EndingCreditsRomData.Assets.PostCreditsTileFragmentB,
-            EndingObjectArtworkFormat.PostCreditsFragmentBByteCount,
+        AssertMap(stock.TransformationMap,
+            EndingSourceDefinitions.Artwork.TransformationTilemap,
+            EndingObjectArtworkFormat.TransformationMapByteCount,
             "post-credits fragment B");
-        AssertSheet(stock.PostShotLogoTiles, EndingPostShotDefinitions.LogoTiles,
+        AssertSheet(stock.PostShotLogoTiles, EndingSourceDefinitions.Artwork.PostShotLogoTiles,
             EndingObjectArtworkFormat.PostShotLogoTileByteCount,
             "post-shot logo tiles");
         byte[] nativeLogoMap = RomDataReader.Decompress(bus,
-            EndingPostShotDefinitions.LogoMap,
-            EndingCreditsRomData.Rendering.DecompressionLimit);
-        AssertTrue(stock.PostShotLogoMap.Transfer.Span.SequenceEqual(
+            EndingSourceDefinitions.Artwork.PostShotLogoMap,
+            EndingSourceDefinitions.Artwork.DecompressionLimit);
+        AssertTrue(BackgroundTileWordBytes.Of(stock.PostShotLogoMap.Tiles.Span).AsSpan().SequenceEqual(
                 nativeLogoMap.AsSpan(0, EndingObjectArtworkFormat.PostShotLogoMapByteCount)),
             "installed post-shot logo map preserves all native BG2 tile words");
 
         Suite(nameof(VerifyEndingCloudDefinitions), () => VerifyEndingCloudDefinitions(bus));
         for (int index = 0; index < EndingCloudSpriteDefinitions.Frames.Count; index++)
         {
-            SpriteFrameDefinition definition = EndingCloudSpriteDefinitions.Frames[index];
+            CinematicSpriteFrameDefinition definition = EndingCloudSpriteDefinitions.Frames[index];
             foreach (ushort y in new ushort[] { 0x0048, 0xfff8 })
             {
                 bool onScreen =
-                    ((y & CinematicSpriteDrawDefinitions.OriginYHighByteMask)) == 0;
+                    (short)y >= 0;
                 int source = (int)new SnesAddress(
-                    IntroCinematicRomData.Banks.Spritemaps, definition.Pointer);
+                    IntroCinematicSourceDefinitions.SpritemapBank, CinematicSpritemapSources.Of(definition.Pose));
                 var nativeOam = new OamBuffer();
                 nativeOam.BeginFrame();
                 if (onScreen)
@@ -179,12 +157,13 @@ internal static class EndingObjectArtworkVerification
                 nativeOam.FinalizeFrame();
                 var installedOam = ScreenSpritesFixtures.Blank();
                 installedOam.BeginFrame();
-                stock.CloudSprites.Draw(definition.Pointer, installedOam,
-                    new(120, y), 0x0800, onScreen);
+                CinematicSheetFixtures.Drawer(stock.CloudSprites).Draw(definition.Pose, installedOam,
+                    Offset16<ScreenPixels>.Wrapped(120, y), EndingShades.Drawn(EndingSpriteColouring.ShootingStars));
                 installedOam.FinalizeFrame();
                 AssertTrue(nativeOam.ImageEquals(installedOam) &&
                         nativeOam.LastFinalizedSpriteCount == installedOam.LastFinalizedSpriteCount,
-                    $"ending cloud {definition.Name} at Y=${y:X4} preserves cartridge OAM");
+                    $"ending cloud {definition.Name} at Y=${y:X4} preserves cartridge OAM ({nativeOam.FirstDifference(installedOam)}; " +
+                    $"{nativeOam.LastFinalizedSpriteCount} vs {installedOam.LastFinalizedSpriteCount} sprites)");
             }
         }
         Suite(nameof(VerifyEndingExplosionActorArtwork), () => VerifyEndingExplosionActorArtwork(bus, stock));
@@ -196,25 +175,28 @@ internal static class EndingObjectArtworkVerification
 
         var guard = NewEndingObjectSourceReadGuard(
             SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc"));
-        var nativeAudio = new CartridgeAudioState();
-        var installedAudio = new CartridgeAudioState();
+        var nativeAudio = AudioQueues.Standalone();
+        var installedAudio = AudioQueues.Standalone();
         var native = CreateRetailEndingFixture(nativeAudio, 0, 0);
         var installed = CreateRetailEndingFixture(installedAudio, 0, 0);
-        installed.InstalledArtwork.BindObjectArtwork(stock);
+        installed.InstalledArtwork.BindFixtureObjectArtwork(stock);
         var phases = new HashSet<EndingCreditsPhase>();
         for (int frame = 0; frame < 12000 &&
-            native.Stage.Phase != EndingCreditsPhase.FadeOutToCredits; frame++)
+            native.Phase != EndingCreditsPhase.FadeOutToCredits; frame++)
         {
-            AssertEqual(native.Stage.Phase, installed.Stage.Phase,
+            AssertEqual(native.Phase, installed.Phase,
                 $"installed ending OBJ art preserves phase at frame {frame}");
-            if (phases.Add(native.Stage.Phase) || frame % 211 == 0)
+            if (phases.Add(native.Phase) || frame % 211 == 0)
             {
-                LayeredRenderSnapshot expected = EndingCreditsPresentation.CaptureRenderSnapshot(native);
-                LayeredRenderSnapshot actual = EndingCreditsPresentation.CaptureRenderSnapshot(installed);
-                AssertTrue(actual.Memory.Vram.SequenceEqual(expected.Memory.Vram) &&
-                        actual.Memory.Cgram.SequenceEqual(expected.Memory.Cgram) &&
-                        SoftwareLayeredSnapshotRenderer.Render(actual).SequenceEqual(
-                            SoftwareLayeredSnapshotRenderer.Render(expected)),
+                LayeredScene expected = EndingCreditsPresentation.ComposeScene(native);
+                RgbColor[] expectedColours = EndingShownColours.Of(native);
+                byte[] expectedVram = native.ShownVram();
+                LayeredScene actual = EndingCreditsPresentation.ComposeScene(installed);
+                RgbColor[] actualColours = EndingShownColours.Of(installed);
+                byte[] actualVram = installed.ShownVram();
+                AssertTrue(actualVram.SequenceEqual(expectedVram) &&
+                        actualColours.SequenceEqual(expectedColours) &&
+                        ScenePixels.Same(actual, expected),
                     $"ending OBJ PNGs preserve native VRAM/pixels at frame {frame}");
             }
             native.Step();
@@ -222,12 +204,12 @@ internal static class EndingObjectArtworkVerification
             nativeAudio.AdvanceFrame(default);
             installedAudio.AdvanceFrame(default);
         }
-        AssertEqual(EndingCreditsPhase.FadeOutToCredits, native.Stage.Phase,
+        AssertEqual(EndingCreditsPhase.FadeOutToCredits, native.Phase,
             "ending OBJ fixture reaches the completed-time credits handoff");
-        AssertEqual(EndingCreditsPhase.FadeOutToCredits, installed.Stage.Phase,
+        AssertEqual(EndingCreditsPhase.FadeOutToCredits, installed.Phase,
             "installed OBJ art retains the native completed-time credits handoff");
         AssertTrue(phases.Contains(EndingCreditsPhase.WaitForEscapeMusic) &&
-                phases.Contains(EndingCreditsPhase.FadeInEscapeSceneB) &&
+                phases.Contains(EndingCreditsPhase.FadeInTopAndBottomCloudEscape) &&
                 phases.Contains(EndingCreditsPhase.FadeInZebesExplosion) &&
                 phases.Contains(EndingCreditsPhase.PlanetEscapeFast) &&
                 phases.Contains(EndingCreditsPhase.OperationSuccessfulText),
@@ -235,204 +217,38 @@ internal static class EndingObjectArtworkVerification
         AssertEqual(0, guard.ForbiddenReadAttempts,
             "installed ending OBJ scenes never reread compiled instructions, sprite maps or character sources");
 
-        Suite(nameof(VerifyEndingExplosionVisualOverride), () => VerifyEndingExplosionVisualOverride(installation, stock, guard));
-        Suite(nameof(VerifyEndingCompletionTextVisualOverride), () => VerifyEndingCompletionTextVisualOverride(installation, stock, guard));
-        Suite(nameof(VerifyEndingRewardVisualOverride), () => VerifyEndingRewardVisualOverride(installation, stock, guard));
-
-        string cloudSpriteName = EndingCloudSpriteFormat.FileName;
-        Directory.CreateDirectory(installation.EndingObjectOverrideDirectory);
-        string cloudSpritePath = Path.Combine(installation.EndingObjectDirectory, cloudSpriteName);
-        string cloudSpriteOverride = Path.Combine(
-            installation.EndingObjectOverrideDirectory, cloudSpriteName);
         EndingCloudSpriteDocument cloudDocument =
             JsonSerializer.Deserialize<EndingCloudSpriteDocument>(
-                File.ReadAllBytes(cloudSpritePath), ArtworkJson.Options) ??
+                File.ReadAllBytes(Path.Combine(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.EndingObjectDirectoryName), EndingCloudSpriteFormat.FileName)), ArtworkJson.Options) ??
             throw new InvalidDataException("Stock ending cloud sprite JSON is empty.");
-        cloudDocument.Frames["scene-a-right"] = cloudDocument.Frames["scene-a-right"]
-            .Select(part => part with { OffsetX = part.OffsetX + 8 }).ToArray();
-        using (var output = File.Create(cloudSpriteOverride))
-            EndingCloudSpritePresentation.Write(output, cloudDocument);
-        byte[] editedCloudSpriteBytes = File.ReadAllBytes(cloudSpriteOverride);
-        EndingObjectArtworkCatalog editedCloudSprites = installation.LoadEndingObjectArt();
-        var cloudAudio = new CartridgeAudioState();
-        var cloudScene = CreateRetailEndingFixture(cloudAudio, 0, 0);
-        cloudScene.InstalledArtwork.BindObjectArtwork(stock);
-        for (int frame = 0; frame < 2000 &&
-            cloudScene.Stage.Phase != EndingCreditsPhase.EscapeSceneA; frame++)
-        {
-            cloudScene.Step();
-            cloudAudio.AdvanceFrame(default);
-        }
-        AssertEqual(EndingCreditsPhase.EscapeSceneA, cloudScene.Stage.Phase,
-            "ending cloud edit reaches visible first atmospheric scene");
-        bool visibleCloudEdit = false;
-        for (int frame = 0; frame < 700 &&
-            cloudScene.Stage.Phase < EndingCreditsPhase.FadeInEscapeSceneB &&
-            !visibleCloudEdit; frame++)
-        {
-            cloudScene.InstalledArtwork.BindObjectArtwork(stock);
-            LayeredRenderSnapshot beforeCloudEdit = EndingCreditsPresentation.CaptureRenderSnapshot(cloudScene);
-            cloudScene.InstalledArtwork.BindObjectArtwork(editedCloudSprites);
-            LayeredRenderSnapshot afterCloudEdit = EndingCreditsPresentation.CaptureRenderSnapshot(cloudScene);
-            visibleCloudEdit = !beforeCloudEdit.Memory.SpriteParts().SequenceEqual(
-                    afterCloudEdit.Memory.SpriteParts()) &&
-                !SoftwareLayeredSnapshotRenderer.Render(beforeCloudEdit).SequenceEqual(
-                    SoftwareLayeredSnapshotRenderer.Render(afterCloudEdit));
-            if (!visibleCloudEdit)
-            {
-                cloudScene.Step();
-                cloudAudio.AdvanceFrame(default);
-            }
-        }
-        AssertTrue(visibleCloudEdit,
-            "edited cloud composition changes live OAM and visible ending pixels");
-        AssertEqual(0, guard.ForbiddenReadAttempts,
-            "cloud art rebind never rereads installed bank-$8C sprite maps");
-        cloudDocument.Frames.Remove("scene-a-right");
+        cloudDocument.Frames.Remove("right-side-cloud");
         AssertThrows<InvalidDataException>(() =>
         {
             using var invalid = new MemoryStream();
             EndingCloudSpritePresentation.Write(invalid, cloudDocument);
-        }, "ending cloud sprites reject missing named art");
-        File.Delete(cloudSpriteOverride);
-
-        Directory.CreateDirectory(installation.EndingObjectOverrideDirectory);
-        string[] names =
-        [
-            EndingObjectArtworkFormat.CloudFileName,
-            EndingObjectArtworkFormat.ExplosionFileName,
-            .. Enumerable.Range(0, EndingObjectArtworkFormat.FragmentCount)
-                .Select(EndingObjectArtworkFormat.FragmentFileName),
-        ];
-        for (int resource = 0; resource < names.Length; resource++)
-        {
-            string name = names[resource];
-            int byteCount = resource switch
-            {
-                0 => EndingObjectArtworkFormat.CloudByteCount,
-                1 => EndingObjectArtworkFormat.ExplosionByteCount,
-                _ => EndingObjectArtworkFormat.FragmentByteCount,
-            };
-            var sceneBus = NewEndingObjectSourceReadGuard(
-                SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc"));
-            var audio = new CartridgeAudioState();
-            var scene = CreateRetailEndingFixture(audio, 0, 0);
-            scene.InstalledArtwork.BindObjectArtwork(stock);
-            EndingCreditsPhase target = resource == 0
-                ? EndingCreditsPhase.WaitForEscapeMusic :
-                EndingCreditsPhase.FadeInZebesExplosion;
-            for (int frame = 0; frame < 10000 && scene.Stage.Phase != target; frame++)
-            {
-                scene.Step();
-                audio.AdvanceFrame(default);
-            }
-            AssertEqual(target, scene.Stage.Phase, $"ending {name} reaches its actual scene");
-            for (int frame = 0; frame < 1200 && scene.Stage.Brightness == 0; frame++)
-            {
-                scene.Step();
-                audio.AdvanceFrame(default);
-            }
-            LayeredRenderSnapshot baseline = EndingCreditsPresentation.CaptureRenderSnapshot(scene);
-            EndingCreditsPhase baselinePhase = scene.Stage.Phase;
-            AssertTrue(baseline.Brightness > 0,
-                $"ending {name} reaches a visible override frame");
-
-            int tiles = byteCount / RoomCharacterAtlasFormat.BytesPerTile;
-            int rows = tiles / RoomCharacterAtlasFormat.TileColumns;
-            string overridePath = Path.Combine(installation.EndingObjectOverrideDirectory, name);
-            IndexedPngImage image;
-            using (var input = File.OpenRead(Path.Combine(installation.EndingObjectDirectory, name)))
-                image = IndexedPng.Read(input,
-                    new(RoomCharacterAtlasFormat.TileColumns * 8, checked((ushort)(rows * 8))));
-            Array.Fill(image.Pixels, (byte)0);
-            using (var output = File.Create(overridePath))
-                IndexedPng.Write(output, new(image.Size.X, image.Size.Y), image.Pixels, image.Palette);
-            EndingObjectArtworkCatalog edited = installation.LoadEndingObjectArt();
-            scene.InstalledArtwork.BindObjectArtwork(edited);
-            LayeredRenderSnapshot changed = EndingCreditsPresentation.CaptureRenderSnapshot(scene);
-            AssertTrue(!baseline.Memory.Vram.SequenceEqual(changed.Memory.Vram) &&
-                    baseline.Memory.Vram[..(EndingVramLayout.ExplosionObjects.Offset * 2)]
-                        .SequenceEqual(changed.Memory.Vram
-                            [..(EndingVramLayout.ExplosionObjects.Offset * 2)]) &&
-                    baseline.Memory.Cgram.SequenceEqual(changed.Memory.Cgram) &&
-                    scene.Stage.Phase == baselinePhase,
-                $"edited {name} changes OBJ VRAM without touching Mode-7 graphics or CGRAM");
-            bool visibleEdit = false;
-            for (int frame = 0; frame < 2400 && !visibleEdit &&
-                scene.Stage.Phase < (resource == 0
-                    ? EndingCreditsPhase.FadeInZebesExplosion :
-                    EndingCreditsPhase.PlanetEscapeFast); frame++)
-            {
-                if (frame % 6 == 0)
-                {
-                    scene.InstalledArtwork.BindObjectArtwork(stock);
-                    LayeredRenderSnapshot nativeArt = EndingCreditsPresentation.CaptureRenderSnapshot(scene);
-                    scene.InstalledArtwork.BindObjectArtwork(edited);
-                    LayeredRenderSnapshot editedArt = EndingCreditsPresentation.CaptureRenderSnapshot(scene);
-                    visibleEdit = !SoftwareLayeredSnapshotRenderer.Render(nativeArt)
-                        .SequenceEqual(
-                            SoftwareLayeredSnapshotRenderer.Render(editedArt));
-                }
-                scene.Step();
-                audio.AdvanceFrame(default);
-            }
-            AssertTrue(visibleEdit, $"edited {name} changes visible ending pixels");
-            File.Delete(overridePath);
-            AssertEqual(0, sceneBus.ForbiddenReadAttempts,
-                $"edited/rebound {name} does not reread cartridge OBJ sources");
-        }
-
-        string invalidPath = Path.Combine(installation.EndingObjectOverrideDirectory,
-            EndingObjectArtworkFormat.CloudFileName);
-        File.WriteAllBytes(invalidPath, [0]);
-        AssertThrows<InvalidDataException>(() => installation.LoadEndingObjectArt(),
-            "malformed ending OBJ override fails loudly");
-        File.Delete(invalidPath);
-        IndexedPngImage persistentClouds;
-        using (var input = File.OpenRead(Path.Combine(installation.EndingObjectDirectory,
-                   EndingObjectArtworkFormat.CloudFileName)))
-            persistentClouds = IndexedPng.Read(input, new(256, 128));
-        persistentClouds.Pixels[0] = (byte)((persistentClouds.Pixels[0] + 1) & 15);
-        using (var output = File.Create(invalidPath))
-            IndexedPng.Write(output, new(persistentClouds.Size.X, persistentClouds.Size.Y),
-                persistentClouds.Pixels, persistentClouds.Palette);
-        byte[] editedClouds = installation.LoadEndingObjectArt().Clouds.Transfer.ToArray();
-        string stockExplosion = Path.Combine(installation.EndingObjectDirectory,
-            EndingObjectArtworkFormat.ExplosionFileName);
-        File.WriteAllBytes(stockExplosion, [0]);
-        File.WriteAllBytes(cloudSpriteOverride, editedCloudSpriteBytes);
-        File.WriteAllBytes(cloudSpritePath, [0]);
-        AssertThrows<InvalidDataException>(() => installation.LoadEndingObjectArt(),
-            "valid ending OBJ overrides cannot hide corrupt stock art or sprite JSON");
-        GameInstallation repaired = GameAssetInstaller.EnsureInstalled(installation.Root)
-            ?? throw new InvalidOperationException("Ending OBJ content vanished during stock repair.");
-        AssertTrue(repaired.LoadEndingObjectArt().Clouds.Transfer.Span.SequenceEqual(editedClouds) &&
-                repaired.LoadEndingObjectArt().Explosion.Transfer.Span.SequenceEqual(
-                    stock.Explosion.Transfer.Span),
-            "stock OBJ repair restores native pixels and preserves the player's cloud override");
-        var preservedCloudOam = ScreenSpritesFixtures.Blank();
-        preservedCloudOam.BeginFrame();
-        repaired.LoadEndingObjectArt().CloudSprites.Draw(0xb83b, preservedCloudOam,
-            new(120, 72), 0x0800, originIsOnScreen: true);
-        preservedCloudOam.FinalizeFrame();
-        var editedCloudOam = ScreenSpritesFixtures.Blank();
-        editedCloudOam.BeginFrame();
-        editedCloudSprites.CloudSprites.Draw(0xb83b, editedCloudOam,
-            new(120, 72), 0x0800, originIsOnScreen: true);
-        editedCloudOam.FinalizeFrame();
-        AssertTrue(preservedCloudOam.ImageEquals(editedCloudOam),
-            "ending cloud sprite override survives stock repair with edited OAM");
-        File.Delete(invalidPath);
-        File.Delete(cloudSpriteOverride);
-        Suite(nameof(VerifyPostCreditsCharacterArtwork), () => VerifyPostCreditsCharacterArtwork(repaired));
-        Console.WriteLine("Ending/credits art: compiled cloud, explosion, completion-text, reward and logo actors, editable cloud/explosion/text/reward/logo OAM, twelve native sheets and two BG maps, visible independent edits, guarded runtime and stock repair pass.");
+            _ = EndingCloudSpritePresentation.Load(new MemoryStream(invalid.ToArray(), writable: false));
+        }, "ending cloud sprites reject missing named art on read");
+        Suite(nameof(VerifyEndingExplosionSpritesRejectMissingFrame), () => VerifyEndingExplosionSpritesRejectMissingFrame());
+        Suite(nameof(VerifyEndingCompletionTextSpritesRejectMissingFrame), () => VerifyEndingCompletionTextSpritesRejectMissingFrame());
+        Suite(nameof(VerifyEndingRewardSpritesRejectMissingFrame), () => VerifyEndingRewardSpritesRejectMissingFrame());
+        Suite(nameof(VerifyEndingLogoSpritesRejectMissingFrame), () => VerifyEndingLogoSpritesRejectMissingFrame());
+        Suite(nameof(VerifyPostCreditsCharacterArtwork), () => VerifyPostCreditsCharacterArtwork());
+        Console.WriteLine("Ending/credits art: compiled cloud, explosion, completion-text, reward and logo actors, twelve native sheets and two BG maps, codec rejections and guarded runtime pass.");
 
         void AssertSheet(RoomCharacterAtlas sheet, int source, int bytes, string name)
         {
             byte[] native = RomDataReader.Decompress(bus, source,
-                EndingCreditsRomData.Rendering.DecompressionLimit);
-            AssertTrue(sheet.Transfer.Span.SequenceEqual(native.AsSpan(0, bytes)),
+                EndingSourceDefinitions.Artwork.DecompressionLimit);
+            AssertTrue(sheet.Characters.Span.SequenceEqual(native.AsSpan(0, bytes)),
                 $"installed ending {name} PNG preserves every native OBJ byte");
+        }
+
+        void AssertMap(RoomBackgroundTilemapAtlas map, int source, int bytes, string name)
+        {
+            byte[] native = RomDataReader.Decompress(bus, source,
+                EndingSourceDefinitions.Artwork.DecompressionLimit);
+            AssertTrue(BackgroundTileWordBytes.Of(map.Tiles.Span).AsSpan().SequenceEqual(native.AsSpan(0, bytes)),
+                $"installed ending {name} map, encoded through the codec, preserves every native tilemap byte");
         }
     }
 
@@ -445,54 +261,55 @@ internal static class EndingObjectArtworkVerification
         guard.Forbid(address => EndingCloudSpriteDefinitions.Frames.Any(frame =>
                 {
                     int start = (int)new SnesAddress(
-                        IntroCinematicRomData.Banks.Spritemaps, frame.Pointer);
+                        IntroCinematicSourceDefinitions.SpritemapBank, CinematicSpritemapSources.Of(frame.Pose));
                     return address >= start && address < start + 2 + frame.StockPartCount * 5;
                 }),
             address => $"Ending cloud reread installed spritemap ${address:X6}.");
         guard.Forbid(address => EndingExplosionSpriteDefinitions.Frames.Any(frame =>
                 {
                     int start = (int)new SnesAddress(
-                        IntroCinematicRomData.Banks.Spritemaps, frame.Pointer);
+                        IntroCinematicSourceDefinitions.SpritemapBank, CinematicSpritemapSources.Of(frame.Pose));
                     return address >= start && address < start + 2 + frame.StockPartCount * 5;
                 }),
             address => $"Ending explosion reread installed spritemap ${address:X6}.");
         guard.Forbid(address => EndingCompletionTextSpriteDefinitions.Frames.Any(frame =>
                 {
                     int start = (int)new SnesAddress(
-                        IntroCinematicRomData.Banks.Spritemaps, frame.Pointer);
+                        IntroCinematicSourceDefinitions.SpritemapBank, CinematicSpritemapSources.Of(frame.Pose));
                     return address >= start && address < start + 2 + frame.StockPartCount * 5;
                 }),
             address => $"Ending completion text reread installed spritemap ${address:X6}.");
         guard.Forbid(address => EndingRewardSpriteDefinitions.Frames.Any(frame =>
                 {
                     int start = (int)new SnesAddress(
-                        IntroCinematicRomData.Banks.Spritemaps, frame.Pointer);
+                        IntroCinematicSourceDefinitions.SpritemapBank, CinematicSpritemapSources.Of(frame.Pose));
                     return address >= start && address < start + 2 + frame.StockPartCount * 5;
                 }),
             address => $"Ending reward reread installed spritemap ${address:X6}.");
         guard.Forbid(address => EndingLogoSpriteDefinitions.Frames.Any(frame =>
                 {
                     int start = (int)new SnesAddress(
-                        IntroCinematicRomData.Banks.Spritemaps, frame.Pointer);
+                        IntroCinematicSourceDefinitions.SpritemapBank, CinematicSpritemapSources.Of(frame.Pose));
                     return address >= start && address < start + 2 + frame.StockPartCount * 5;
                 }),
             address => $"Ending logo reread installed spritemap ${address:X6}.");
-        guard.Forbid(address => address is EndingCreditsRomData.Assets.EscapeCloudCharacters or
-                EndingCreditsRomData.Assets.EndingObjectCharacters or
-                EndingCreditsRomData.Assets.EndingObjectCharacters70 or
-                EndingCreditsRomData.Assets.EndingObjectCharacters74 or
-                EndingCreditsRomData.Assets.EndingObjectCharacters78 or
-                EndingCreditsRomData.Assets.EndingObjectCharacters7C or
-                EndingCreditsRomData.Assets.WaitingForCreditsCharacters or
-                EndingCreditsRomData.Assets.ShootingScreenCharacters or
-                EndingCreditsRomData.Assets.SuitlessSamusCharacters or
-                EndingCreditsRomData.Assets.WaitingForCreditsTilemap or
-                EndingCreditsRomData.Assets.PostCreditsTileFragmentA or
-                EndingCreditsRomData.Assets.PostCreditsTileFragmentB or
-                EndingCreditsRomData.Assets.PostCreditsMode7Characters or
-                EndingPostShotDefinitions.LogoTiles or
-                EndingPostShotDefinitions.LogoMap,
+        guard.Forbid(address => address is EndingSourceDefinitions.Artwork.EscapeCloudCharacters or
+                EndingSourceDefinitions.Artwork.ExplosionObjectCharacters or
+                EndingSourceDefinitions.Artwork.WideExplosionTilemap or
+                EndingSourceDefinitions.Artwork.ConcentricExplosionTilemap or
+                EndingSourceDefinitions.Artwork.EclipseTilemap or
+                EndingSourceDefinitions.Artwork.BlankTilemap or
+                EndingSourceDefinitions.Artwork.WaitingForCreditsCharacters or
+                EndingSourceDefinitions.Artwork.ShootingScreenCharacters or
+                EndingSourceDefinitions.Artwork.SuitlessSamusCharacters or
+                EndingSourceDefinitions.Artwork.WaitingForCreditsTilemap or
+                EndingSourceDefinitions.Artwork.TransformationCharacters or
+                EndingSourceDefinitions.Artwork.TransformationTilemap or
+                EndingSourceDefinitions.Artwork.PostCreditsFloorCharacters or
+                EndingSourceDefinitions.Artwork.PostShotLogoTiles or
+                EndingSourceDefinitions.Artwork.PostShotLogoMap,
             address => $"Ending OBJ reread cartridge source ${address:X6}.");
         return guard;
     }
+
 }

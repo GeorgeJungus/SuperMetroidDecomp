@@ -5,111 +5,77 @@ using SuperMetroid.Core.Rooms.Scrolling;
 namespace SuperMetroid.Core.Fx;
 
 /// <summary>
-/// The scrolling sky's 23 parallax bands and BG2 vertical scroll (#1347).
+/// The scrolling sky's drifting bands and the background vertical scroll (#1347, #1687).
 /// </summary>
 /// <remarks>
-/// <see cref="ProcessFrame"/> ports <c>$88:ADC2</c> and the vertical scroll of <c>$88:AFA3</c>. The sky's rows are
-/// drawn from <see cref="SkyTilemap"/>, so the cartridge's circular row streaming is not modeled; the bands are
-/// published with <see cref="Publish"/>.
+/// <see cref="ProcessFrame"/> moves each drift (<see cref="ScrollingSkyBandDefinitions"/>) and the sky's vertical
+/// scroll. The sky's rows are drawn from its installed picture
+/// (<see cref="SuperMetroid.Core.Rooms.Backgrounds.SkyPictures"/>); the bands are published with <see cref="Publish"/>.
 /// </remarks>
-/// <param name="variant">The land or ocean chunk table the room main selects.</param>
-/// <param name="horizontalHdmaConfigured">Whether the sky FX or setup spawned the band HDMA object.</param>
+/// <param name="sky">The land or ocean sky the room main selects.</param>
+/// <param name="hasBands">Whether the sky's effect or setup made the sky's bands drift.</param>
 [RoomLifetime]
-public sealed class ScrollingSkyState(ScrollingSkyChunkTable variant, bool horizontalHdmaConfigured = true)
+public sealed class ScrollingSkyState(ScrollingSky sky, bool hasBands = true)
 {
-    /// <summary>Only the sky FX/setup spawns the horizontal HDMA object; the room-main callback alone does not.</summary>
-    public bool HorizontalHdmaConfigured { get; } = horizontalHdmaConfigured;
+    /// <summary>Whether the sky's bands drift: only the sky's effect or setup starts them; the room-main behaviour alone does not.</summary>
+    public bool HasBands { get; } = hasBands;
 
-    /// <summary>The land or ocean chunk table the sky's rows follow.</summary>
-    public ScrollingSkyChunkTable Variant { get; } = variant;
+    /// <summary>The land or ocean sky the rows show.</summary>
+    public ScrollingSky Sky { get; } = sky;
 
-    /// <summary>23 native 16.16 HDMA data slots; the last slot is stationary.</summary>
-    private readonly uint[] _fixedHorizontalScrolls =
-        new uint[RoomFxRomData.ScrollingSky.DataSlotCount];
-
-    /// <summary>
-    /// Returns whether a room-state callback dispatches to the translated land-sky
-    /// implementation. This is the same bank-$8F dispatch decision made by the cartridge;
-    /// callers must not infer it from a room number, area, door, or camera position.
-    /// </summary>
-    public static bool IsLandRoomMain(RoomMainCallback callback) =>
-        callback is RoomMainCallback.ScrollingSkyLand or
-            RoomMainCallback.ScrollingSkyLandZebesTimebombSet;
-
-    /// <summary>Identifies the scrolling-sky room mains; HDMA setup is a separate decision.</summary>
-    public static bool IsScrollingSkyRoomMain(RoomMainCallback callback) =>
-        IsLandRoomMain(callback) || callback == RoomMainCallback.ScrollingSkyOcean;
-
-    /// <summary>The chunk table a scrolling-sky room main reads its rows through.</summary>
-    public static ScrollingSkyChunkTable VariantOf(RoomMainCallback callback) =>
-        IsLandRoomMain(callback) ? ScrollingSkyChunkTable.Land
-            : callback == RoomMainCallback.ScrollingSkyOcean ? ScrollingSkyChunkTable.Ocean
-            : throw new ArgumentOutOfRangeException(nameof(callback), callback, "The room main runs no scrolling sky.");
+    /// <summary>How far each drift's bands have slid from where the room loaded them, to a fraction of a pixel.</summary>
+    private readonly Dictionary<SkyDrift, FixedCoordinate> _phases =
+        ScrollingSkyBandDefinitions.Drifts.ToDictionary(drift => drift, _ => default(FixedCoordinate));
 
     /// <summary>
-    /// The BG2 scroll the sky publishes: <c>$88:AFB2</c> copies layer-one Y, with its sixteen-bit wrap, into Y.
-    /// X stays zero because the sky never writes the uniform horizontal scroll; its bands shift each line instead.
+    /// The room row at the camera when the sky last moved: the background shows the sky from that row down. A camera above
+    /// the room's top is at a negative row. The sky never moves its whole background sideways; its bands shift each line instead.
     /// </summary>
-    public Position16<Bg2Pixels> Bg2Scroll { get; private set; }
+    public int CameraRow { get; private set; }
 
-    /// <summary>Whether the indirect table has not been terminated by a frozen frame.</summary>
-    public bool HdmaEnabled { get; private set; } = horizontalHdmaConfigured;
+    /// <summary>Whether the frame shows the bands drifted: false on a frozen frame, which shows every band unshifted.</summary>
+    private bool ShowsDrift { get; set; } = hasBands;
 
-    /// <summary>Integer HDMA data words, indexed like the 23 four-byte slots at $7E:9F80.</summary>
-    public ushort GetDataSlotPosition(int slot)
-    {
-        if ((uint)slot >= _fixedHorizontalScrolls.Length)
-            throw new ArgumentOutOfRangeException(nameof(slot));
-        return SnesFixedPosition.WholeOf(unchecked((int)_fixedHorizontalScrolls[slot]));
-    }
+    /// <summary>How many whole pixels the bands moving with <paramref name="drift"/> have slid sideways.</summary>
+    /// <param name="drift">One of the sky's drifts (<see cref="ScrollingSkyBandDefinitions.Drifts"/>).</param>
+    /// <exception cref="KeyNotFoundException"><paramref name="drift"/> is not one of the sky's drifts.</exception>
+    private int OffsetOf(SkyDrift drift) => _phases[Ensure.NotNull(drift)].Whole;
 
-    /// <summary>Advances the fixed-point sky bands and copies layer-one Y into the BG2 vertical scroll.</summary>
-    public void ProcessFrame(ushort layer1YPosition, bool timeIsFrozen)
+    /// <summary>Moves each drift by its speed and the sky's background to <paramref name="camera"/>'s row; a frozen frame moves nothing.</summary>
+    /// <param name="camera">The camera, the room pixel at the screen's top-left.</param>
+    /// <param name="timeIsFrozen">Whether time is frozen this frame.</param>
+    public void ProcessFrame(Position16<RoomPixels> camera, bool timeIsFrozen)
     {
         if (timeIsFrozen)
         {
-            // $88:AFA8 writes a zero first HDMA entry, terminating the table. The
-            // pre-instruction wrapper likewise skips fixed-point advancement.
-            HdmaEnabled = false;
+            // A frozen frame shows the bands unshifted and leaves every drift where it stands.
+            ShowsDrift = false;
             return;
         }
 
-        HdmaEnabled = HorizontalHdmaConfigured;
-        if (HorizontalHdmaConfigured) AdvanceHorizontalScrolls();
-        Bg2Scroll = new Position16<Bg2Pixels>(0, layer1YPosition);
+        ShowsDrift = HasBands;
+        if (HasBands)
+            foreach (SkyDrift drift in ScrollingSkyBandDefinitions.Drifts)
+                _phases[drift] = _phases[drift].MovedBy(drift.Speed);
+        CameraRow = (camera - Position16<RoomPixels>.Zero).Y;
     }
 
     /// <summary>
-    /// The sky layer the frame shows, positioned from <paramref name="layer1YPosition"/>; null when the room spawned no
-    /// band HDMA object, whose BG2 is the room's own background.
+    /// The sky the frame shows, its bands placed against <paramref name="camera"/>; null when the sky's bands do not drift,
+    /// whose background is the room's own background.
     /// </summary>
-    /// <param name="tilemap">The installed sky rows for <see cref="Variant"/>.</param>
-    /// <param name="layer1YPosition">The camera's layer-one Y the bands are positioned from.</param>
-    public ScrollingSkyLayer? Publish(SkyTilemap tilemap, ushort layer1YPosition)
+    /// <param name="camera">The camera, the room pixel at the screen's top-left; a camera above the room's top lies at a negative room row.</param>
+    public ScrollingSkyLayer? Publish(Position16<RoomPixels> camera)
     {
-        Ensure.NotNull(tilemap);
-        if (tilemap.Variant != Variant)
-            throw new ArgumentException($"The sky shows the {Variant} rows; got the {tilemap.Variant} rows.", nameof(tilemap));
-        if (!HorizontalHdmaConfigured)
+        if (!HasBands)
             return null;
-        var offsets = ImmutableArray.CreateBuilder<ushort>(_fixedHorizontalScrolls.Length);
-        for (int slot = 0; slot < _fixedHorizontalScrolls.Length; slot++)
-            offsets.Add(GetDataSlotPosition(slot));
-        return new ScrollingSkyLayer(tilemap, layer1YPosition, offsets.MoveToImmutable(), HdmaEnabled);
-    }
-
-    /// <summary>Adds each strip's native 16.16 speed and resets the stationary bottom strip.</summary>
-    private void AdvanceHorizontalScrolls()
-    {
-        for (int index = 0; index < RoomFxRomData.ScrollingSky.SectionCount; index++)
+        ImmutableArray<SkyBand> bands = ScrollingSkyBandDefinitions.Bands;
+        var shown = ImmutableArray.CreateBuilder<ShownSkyBand>(bands.Length);
+        for (int index = 0; index < bands.Length; index++)
         {
-            SkyScrollSection section = RoomFxRomData.ScrollingSky.GetSection(index);
-            _fixedHorizontalScrolls[section.DataSlot] = unchecked(
-                _fixedHorizontalScrolls[section.DataSlot] + (uint)section.Velocity.RawValue);
+            int endRow = index + 1 < bands.Length ? bands[index + 1].TopRow : ScrollingSkyBandDefinitions.EndRow;
+            shown.Add(new ShownSkyBand(bands[index].TopRow, endRow, OffsetOf(bands[index].Drift)));
         }
-
-        // $88:ADF2-$88:ADFA clears the final fractional and integer words after all 23
-        // additions, keeping the bottommost section stationary.
-        _fixedHorizontalScrolls[RoomFxRomData.ScrollingSky.DataSlotCount - 1] = 0;
+        return new ScrollingSkyLayer((camera - Position16<RoomPixels>.Zero).Y, shown.MoveToImmutable(), ShowsDrift);
     }
 }

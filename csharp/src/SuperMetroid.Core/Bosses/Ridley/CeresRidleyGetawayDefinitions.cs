@@ -1,42 +1,78 @@
 namespace SuperMetroid.Core.Bosses.Ridley;
 
-/// <summary>Immutable NTSC Ceres getaway zoom and translation curves.</summary>
+/// <summary>Ceres Ridley's getaway: its zoom and drift curves, how it turns the floor and when it shoves Samus (#2247).</summary>
 public static class CeresRidleyGetawayDefinitions
 {
-    /// <summary>Native zoom terminator; no translation records are consumed on this frame.</summary>
-    public const ushort Finished = 0xffff;
+    /// <summary>The floor's zoom as the getaway sets it up, before its first update.</summary>
+    internal static FloorZoom InitialZoom { get; } = FloorZoom.FromFloorPixelsPerScreenPixel(8);
 
-    /// <summary>Preserves the serialized native byte index, including its terminal entry.</summary>
-    public static CeresRidleyGetawayFrame FromIndex(int frame)
-    {
-        if (frame is < 0 or > 112)
-            throw new InvalidDataException($"Ceres Ridley getaway frame {frame} is outside its authored entries.");
-        if (frame == 112)
-            return new(Finished, Offset16<Mode7Pixels>.Zero);
-        int zoom = frame switch
-        {
-            < 32 => 0x800,
-            < 48 => 0x800 - (frame - 31) * 16,
-            70 => 0x430,
-            86 => 0x230,
-            < 96 => 0x700 - (frame - 47) * 32,
-            _ => Math.Max(0x20, 0x100 - (frame - 95) * 16),
-        };
-        int y = frame switch
-        {
-            < 12 => -6, < 22 => -4, < 29 => -2, < 45 => -1,
-            < 80 => 0, < 88 => 1, < 96 => 2,
-            96 => 3, < 104 => (frame - 95) * 2,
-            104 => 0x14, 105 => 0x18, 106 => 0x2c, 107 => 0x30,
-            108 => 0x80, _ => 0x100,
-        };
-        int x = frame switch
-        {
-            < 80 => -1, < 88 => 0, < 96 => 1,
-            < 104 => 2 + (frame - 96) / 2,
-            < 108 => 8 + (frame - 104) * 4,
-            _ => 0x20,
-        };
-        return new((ushort)zoom, new Offset16<Mode7Pixels>((short)x, (short)y));
-    }
+    /// <summary>The floor's scroll as the getaway sets it up, before its first update.</summary>
+    internal static Offset16<FloorPixels> InitialFloorOffset { get; } = new(-128, 32);
+
+    /// <summary>The point of the floor the getaway turns and zooms it about as it sets it up.</summary>
+    internal static Offset16<FloorPixels> InitialFloorCentre { get; } = new(64, 64);
+
+    /// <summary>The getaway floor's angle as it is set up: the finest turn past none.</summary>
+    internal static RotationAngle InitialAngle { get; } = RotationAngle.FinestTurn;
+
+    /// <summary>How far the getaway turns its floor each update: three sixteenths of a step.</summary>
+    internal static RotationAngle TurnPerFrame { get; } = RotationAngle.FromStepFraction(3, 16);
+
+    /// <summary>
+    /// The update of the getaway on which Ridley's shove takes Samus's movement, so the turning boss image cannot overlap
+    /// her from the following update on.
+    /// </summary>
+    internal const int SamusShoveUpdate = 104;
+
+    /// <summary>The zoom curve's slow narrowing each update.</summary>
+    private static FloorZoomStep SlowNarrowing { get; } = FloorZoomStep.FromFloorPixelsPerScreenPixel(1, 16);
+
+    /// <summary>The zoom curve's fast narrowing each update.</summary>
+    private static FloorZoomStep FastNarrowing { get; } = FloorZoomStep.FromFloorPixelsPerScreenPixel(1, 8);
+
+    /// <summary>
+    /// The getaway's zoom over its whole length: it holds its starting zoom, then narrows slowly, then fast, with a short
+    /// hold between its fast ramps, to a last slow ramp that ends held at its narrowest.
+    /// </summary>
+    internal static IReadOnlyList<CeresRidleyGetawayZoomStretch> ZoomCurve { get; } =
+    [
+        CeresRidleyGetawayZoomStretch.Hold(FloorZoom.FromFloorPixelsPerScreenPixel(8), updates: 32),
+        CeresRidleyGetawayZoomStretch.Narrowing(FloorZoom.FromFloorPixelsPerScreenPixel(127, 16), SlowNarrowing, updates: 16),
+        CeresRidleyGetawayZoomStretch.Narrowing(FloorZoom.FromFloorPixelsPerScreenPixel(55, 8), FastNarrowing, updates: 22),
+        CeresRidleyGetawayZoomStretch.Hold(FloorZoom.FromFloorPixelsPerScreenPixel(67, 16), updates: 1),
+        CeresRidleyGetawayZoomStretch.Narrowing(FloorZoom.FromFloorPixelsPerScreenPixel(4), FastNarrowing, updates: 15),
+        CeresRidleyGetawayZoomStretch.Hold(FloorZoom.FromFloorPixelsPerScreenPixel(35, 16), updates: 1),
+        CeresRidleyGetawayZoomStretch.Narrowing(FloorZoom.FromFloorPixelsPerScreenPixel(2), FastNarrowing, updates: 9),
+        CeresRidleyGetawayZoomStretch.Narrowing(FloorZoom.FromFloorPixelsPerScreenPixel(15, 16), SlowNarrowing, updates: 14),
+        CeresRidleyGetawayZoomStretch.Hold(FloorZoom.FromFloorPixelsPerScreenPixel(1, 8), updates: 2),
+    ];
+
+    /// <summary>
+    /// The getaway's drift over its whole length: its vertical drift eases to none over its first stretch, then reverses
+    /// and grows ever faster, while its horizontal drift holds, then reverses and grows with it.
+    /// </summary>
+    internal static IReadOnlyList<CeresRidleyGetawayDriftStretch> DriftCurve { get; } =
+    [
+        new(new(-1, -6), Updates: 12),
+        new(new(-1, -4), Updates: 10),
+        new(new(-1, -2), Updates: 7),
+        new(new(-1, -1), Updates: 16),
+        new(new(-1, 0), Updates: 35),
+        new(new(0, 1), Updates: 8),
+        new(new(1, 2), Updates: 8),
+        new(new(2, 3), Updates: 1),
+        new(new(2, 4), Updates: 1),
+        new(new(3, 6), Updates: 1),
+        new(new(3, 8), Updates: 1),
+        new(new(4, 10), Updates: 1),
+        new(new(4, 12), Updates: 1),
+        new(new(5, 14), Updates: 1),
+        new(new(5, 16), Updates: 1),
+        new(new(8, 20), Updates: 1),
+        new(new(12, 24), Updates: 1),
+        new(new(16, 44), Updates: 1),
+        new(new(20, 48), Updates: 1),
+        new(new(32, 128), Updates: 1),
+        new(new(32, 256), Updates: 3),
+    ];
 }

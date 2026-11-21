@@ -1,5 +1,4 @@
 using SuperMetroid.Core.Progression;
-using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.Core.Gameplay;
 using SuperMetroid.Core.Hud;
@@ -9,27 +8,18 @@ namespace SuperMetroid.Core.World;
 /// <summary>The collaborators a <see cref="MessageBoxFlow"/> is constructed with, built once by the owner that creates it (#621).</summary>
 internal sealed record MessageBoxFlowDependencies
 {
-    /// <summary>Freeze.</summary>
+    /// <summary>The runtime's audio requests, which the HUD update after a message box queues its selection sound into.</summary>
+    public required GameplayAudioRequests AudioRequests { get; init; }
+
+    /// <summary>Whether gameplay time is frozen, which the HUD update after a message box reads.</summary>
     public required GameplayTimeFreeze Freeze { get; init; }
 
-    /// <summary>Hud.</summary>
+    /// <summary>The HUD, whose counters a closing message box refreshes.</summary>
     public required HudState Hud { get; init; }
 
-    /// <summary>Message box.</summary>
-    public required GameplayMessageBoxState MessageBox { get; init; }
-
-    /// <summary>Player.</summary>
-    public required SamusFrameState Player { get; init; }
-
-    /// <summary>Room.</summary>
-    public required ActiveRoomState Room { get; init; }
-
-    /// <summary>Suit pickup.</summary>
+    /// <summary>The suit transformation a Varia or Gravity Suit pickup starts once its message closes.</summary>
     public required SamusSuitPickupState SuitPickup { get; init; }
 
-    /// <summary>System.</summary>
-    public required Bank80SystemState System { get; init; }
-
-    /// <summary>Vram writes.</summary>
-    public required VramWriteQueue VramWrites { get; init; }
+    /// <summary>The session's shared game state, which records the saves the gunship and save stations make.</summary>
+    public required SharedGameState System { get; init; }
 }

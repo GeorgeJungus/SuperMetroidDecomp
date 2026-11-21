@@ -1,41 +1,34 @@
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Dragon;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies.Dragon;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
 
-/// <summary>Checks the Dragon state each record owns: the body/wing selection and the cleared record.</summary>
+/// <summary>Checks the Dragon state each record owns: the body/wing selection.</summary>
 internal static class DragonOwnedStateVerification
 {
     /// <summary>
-    /// Initializes a body and its wing and confirms parameter one selects the wing, the body starts waiting to rise,
-    /// and a kill empties the body's facing, countdowns and function while its animation selection outlives it.
+    /// Initializes a body and its wing and confirms parameter one selects the wing and the body starts waiting to rise.
     /// </summary>
     internal static void VerifyDragonOwnedState()
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        RoomEnemySlot body = enemies.SlotTable.Slots[0];
-        body.Bind(EnemyDefinitionId.Dragon, body.Definition);
-        DragonBehavior.InitializeDragon(body);
-        RoomEnemySlot wing = enemies.SlotTable.Slots[1];
-        wing.Bind(EnemyDefinitionId.Dragon, wing.Definition);
-        wing.SetSpawnParameter1(1);
-        DragonBehavior.InitializeDragon(wing);
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        RoomEnemyPlace body = enemies.Places.InUpdateOrder[0];
+        body.SetSpawnSettings(new DragonSpawnSettings(DragonPart.Body));
+        body.Bind(EnemyDefinitionId.Dragon, body.KeptDefinition);
+        enemies.DragonBehavior.InitializeDragonBody(body);
+        RoomEnemyPlace wing = enemies.Places.InUpdateOrder[1];
+        wing.SetSpawnParameter1(EnemyDefinitionId.Dragon, 1);
+        wing.Bind(EnemyDefinitionId.Dragon, wing.KeptDefinition);
+        DragonBehavior.InitializeDragonWing(wing, wing.RequireSpeciesState<DragonWingState>());
         DragonEnemyState bodyState = enemies.DragonStates[0] ?? throw new InvalidOperationException("The Dragon body has no state.");
-        DragonEnemyState wingState = enemies.DragonStates[1] ?? throw new InvalidOperationException("The Dragon wing has no state.");
-        AssertTrue(!bodyState.IsWing && wingState.IsWing, "parameter one selects the wing");
-        AssertEqual(DragonEnemyFunction.WaitToRise, bodyState.Function, "the body starts waiting to rise");
-        AssertEqual(DragonEnemyFunction.WingNoOp, wingState.Function, "the wing runs no body AI");
-
-        bodyState.FacingLeft = true;
-        bodyState.AttackCounter = NativeCountdown.Start(2);
-        body.Clear();
-        AssertTrue(!bodyState.FacingLeft, "a kill empties the facing");
-        AssertEqual((ushort)0, bodyState.AttackCounter.RawValue, "a kill empties the shot counter");
-        AssertEqual(null, bodyState.Function, "a kill empties the function");
-        AssertEqual(DragonAnimationSelector.IdleFacingLeft, bodyState.InstalledInstructionListIndex, "the installed animation outlives the kill");
-        Console.WriteLine("Dragon owned state: the body/wing selection and the cleared record match.");
+        AssertTrue(body.Entity is DragonEntity && wing.Entity is DragonWingEntity,
+            "parameter one selects the wing's own entity, and its absence the body's");
+        AssertTrue(enemies.DragonWingStates[0] is null && enemies.DragonWingStates[1] is not null && enemies.DragonStates[1] is null,
+            "parameter one selects the wing, which keeps no body state");
+        AssertEqual(DragonAction.WaitToRise, bodyState.Action, "the body starts waiting to rise");
+        Console.WriteLine("Dragon owned state: the body/wing selection matches.");
     }
 
     /// <summary>Runs the focused Dragon owned-state check.</summary>

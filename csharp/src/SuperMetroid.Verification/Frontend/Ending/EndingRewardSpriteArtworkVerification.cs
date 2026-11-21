@@ -1,15 +1,16 @@
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.AssetExtraction.Frontend.Cinematics;
 using System.Text.Json;
 using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Rendering;
 using static SuperMetroid.Verification.Frontend.Map.MapSpritesVerification;
-using static SuperMetroid.Verification.Harness.RetailGameFixtureVerification;
-using SuperMetroid.Core.Frontend.Ending;
-using SuperMetroid.Core.Frontend.Intro;
 using SuperMetroid.Core.Frontend.Ending.Artwork;
-using SuperMetroid.AssetExtraction.Frontend.Ending;
-using SuperMetroid.AssetExtraction.Installation;
-using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.Core.Assets;
+using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.AssetExtraction.Frontend.Intro;
+using SuperMetroid.AssetExtraction.Frontend.Ending.Artwork;
+using SuperMetroid.AssetExtraction;
 
 namespace SuperMetroid.Verification.Frontend.Ending;
 
@@ -18,16 +19,16 @@ internal static class EndingRewardSpriteArtworkVerification
 {
     /// <summary>Compares every installed reward frame at screen and wrapped off-screen origins.</summary>
     internal static void VerifyEndingRewardSpriteArtwork(ISnesAddressSpace bus,
-        EndingObjectArtworkCatalog stock)
+        EndingObjectSourceArtwork stock)
     {
-        foreach (SpriteFrameDefinition frame in EndingRewardSpriteDefinitions.Frames)
+        foreach (CinematicSpriteFrameDefinition frame in EndingRewardSpriteDefinitions.Frames)
         {
             foreach (ushort y in new ushort[] { 0x0048, 0xfff8 })
             {
                 bool onScreen =
-                    ((y & CinematicSpriteDrawDefinitions.OriginYHighByteMask)) == 0;
+                    (short)y >= 0;
                 int source = (int)new SnesAddress(
-                    IntroCinematicRomData.Banks.Spritemaps, frame.Pointer);
+                    IntroCinematicSourceDefinitions.SpritemapBank, CinematicSpritemapSources.Of(frame.Pose));
                 var nativeOam = new OamBuffer();
                 nativeOam.BeginFrame();
                 if (onScreen)
@@ -37,8 +38,8 @@ internal static class EndingRewardSpriteArtworkVerification
                 nativeOam.FinalizeFrame();
                 var installedOam = ScreenSpritesFixtures.Blank();
                 installedOam.BeginFrame();
-                stock.RewardSprites.Draw(frame.Pointer, installedOam,
-                    new(120, y), 0x0800, onScreen);
+                CinematicSheetFixtures.Drawer(stock.RewardSprites).Draw(frame.Pose, installedOam,
+                    Offset16<ScreenPixels>.Wrapped(120, y), EndingShades.Drawn(EndingSpriteColouring.ShootingStars));
                 installedOam.FinalizeFrame();
                 AssertTrue(nativeOam.ImageEquals(installedOam) &&
                         nativeOam.LastFinalizedSpriteCount == installedOam.LastFinalizedSpriteCount,
@@ -47,79 +48,21 @@ internal static class EndingRewardSpriteArtworkVerification
         }
     }
 
-    /// <summary>Edits idle, gesture, and jump art and checks visible changes without sprite-ROM rereads.</summary>
-    internal static void VerifyEndingRewardVisualOverride(GameInstallation installation,
-        EndingObjectArtworkCatalog stock, MutableCartridgeReadGuard guard)
+    /// <summary>Checks that a reward sprite document missing named frames is rejected on read.</summary>
+    internal static void VerifyEndingRewardSpritesRejectMissingFrame()
     {
-        string name = EndingRewardSpriteFormat.FileName;
-        string stockPath = Path.Combine(installation.EndingObjectDirectory, name);
-        string overridePath = Path.Combine(installation.EndingObjectOverrideDirectory, name);
-        Directory.CreateDirectory(installation.EndingObjectOverrideDirectory);
         EndingRewardSpriteDocument document =
             JsonSerializer.Deserialize<EndingRewardSpriteDocument>(
-                File.ReadAllBytes(stockPath), ArtworkJson.Options) ??
+                File.ReadAllBytes(Path.Combine(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.EndingObjectDirectoryName), EndingRewardSpriteFormat.FileName)), ArtworkJson.Options) ??
             throw new InvalidDataException("Stock ending reward sprite JSON is empty.");
-        string[] editedNames =
-            ["suitless-idle-upper", "suitless-hair-1", "suitless-jumping"];
-        foreach (string frameName in editedNames)
-            document.Frames[frameName] = document.Frames[frameName]
-                .Select(part => part with { OffsetX = part.OffsetX + 8 }).ToArray();
-        try
+        document.Frames.Remove("suitless-idle-upper");
+        document.Frames.Remove("suitless-hair-1");
+        document.Frames.Remove("suitless-jumping");
+        AssertThrows<InvalidDataException>(() =>
         {
-            using (var output = File.Create(overridePath))
-                EndingRewardSpritePresentation.Write(output, document);
-            EndingObjectArtworkCatalog edited = installation.LoadEndingObjectArt();
-            var audio = new CartridgeAudioState();
-            var scene = CreateRetailEndingFixture(audio, 2, 0);
-            scene.InstalledArtwork.BindStaffCredits(CreditsPresentation.Load(new MemoryStream(
-                CreditsPresentationExtractor.Extract(
-                    SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc")))));
-            scene.InstalledArtwork.BindObjectArtwork(stock);
-            scene.Stage.BindMode7Artwork(installation.LoadEndingMode7Art());
-            AssertTrue(FindVisibleEdit(EndingCreditsPhase.PostCreditsReward, 60000, 150),
-                "edited suitless idle frame changes live OAM and visible reward pixels");
-            AssertTrue(FindVisibleEdit(EndingCreditsPhase.PostCreditsGesture, 2000, 400),
-                "edited suitless hair frame changes live gesture OAM and pixels");
-            AssertTrue(FindVisibleEdit(EndingCreditsPhase.PostCreditsJump, 2000, 300),
-                "edited suitless jump frame changes live flight OAM and pixels");
-            AssertEqual(0, guard.ForbiddenReadAttempts,
-                "reward art rebind never rereads installed bank-$8C sprite maps");
-            foreach (string frameName in editedNames)
-                document.Frames.Remove(frameName);
-            AssertThrows<InvalidDataException>(() =>
-            {
-                using var invalid = new MemoryStream();
-                EndingRewardSpritePresentation.Write(invalid, document);
-            }, "ending reward sprites reject missing named art");
-
-            bool FindVisibleEdit(EndingCreditsPhase target, int arrivalLimit, int visibleLimit)
-            {
-                for (int frame = 0; frame < arrivalLimit && scene.Stage.Phase != target; frame++)
-                {
-                    scene.Step();
-                    audio.AdvanceFrame(default);
-                }
-                AssertEqual(target, scene.Stage.Phase,
-                    $"reward sprite edit reaches {target}");
-                for (int frame = 0; frame < visibleLimit && scene.Stage.Phase == target; frame++)
-                {
-                    scene.InstalledArtwork.BindObjectArtwork(stock);
-                    LayeredRenderSnapshot before = EndingCreditsPresentation.CaptureRenderSnapshot(scene);
-                    scene.InstalledArtwork.BindObjectArtwork(edited);
-                    LayeredRenderSnapshot after = EndingCreditsPresentation.CaptureRenderSnapshot(scene);
-                    if (!before.Memory.SpriteParts().SequenceEqual(after.Memory.SpriteParts()) &&
-                        !SoftwareLayeredSnapshotRenderer.Render(before).SequenceEqual(
-                            SoftwareLayeredSnapshotRenderer.Render(after)))
-                        return true;
-                    scene.Step();
-                    audio.AdvanceFrame(default);
-                }
-                return false;
-            }
-        }
-        finally
-        {
-            File.Delete(overridePath);
-        }
+            using var invalid = new MemoryStream();
+            EndingRewardSpritePresentation.Write(invalid, document);
+            _ = EndingRewardSpritePresentation.Load(new MemoryStream(invalid.ToArray(), writable: false));
+        }, "ending reward sprites reject missing named art on read");
     }
 }

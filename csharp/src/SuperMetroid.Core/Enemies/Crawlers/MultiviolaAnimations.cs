@@ -1,49 +1,47 @@
-using P = SuperMetroid.Core.Enemies.Crawlers.MultiviolaProgram;
-using SuperMetroid.Core.Enemies.Crawlers.Artwork;
-using SuperMetroid.Core.Programs;
+using P = SuperMetroid.Core.Enemies.Crawlers.MultiviolaSegment;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Crawlers;
 
 /// <summary>
-/// Multiviola's spinning flight loop as a typed program (#641), in place of their bank-$A2 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="MultiviolaFrame"/> pose and its lists use no owner callbacks.
+/// Multiviola's spinning flight loop as a typed animation (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and no beat raises a cue for its owner.
 /// </summary>
 internal static class MultiviolaAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<MultiviolaProgram, MultiviolaFrame, NoAnimationCue> Programs { get; } = new(
-        new Dictionary<MultiviolaProgram, AnimationProgramStep<MultiviolaProgram, MultiviolaFrame, NoAnimationCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<MultiviolaSegment, EnemyFrameId, NoAnimationCue> Segments { get; } = new(
+        new Dictionary<MultiviolaSegment, AnimationBeat<EnemyFrameId, NoAnimationCue>[]>
     {
         [P.Flying] =
         [
-            Show(0, 10),
-            Show(1, 10),
-            Show(2, 10),
-            Show(3, 10),
-            Show(4, 10),
-            Show(5, 10),
-            Show(6, 10),
-            Show(7, 10),
-            Show(6, 10),
-            Show(5, 10),
-            Show(4, 10),
-            Show(3, 10),
-            Show(2, 10),
-            Show(1, 10),
-            GoTo(P.Flying),
+            Show(EnemyFrameId.MultiviolaPlain, 10),
+            Show(EnemyFrameId.MultiviolaFaceFaint, 10),
+            Show(EnemyFrameId.MultiviolaFaceForming, 10),
+            Show(EnemyFrameId.MultiviolaFaceDim, 10),
+            Show(EnemyFrameId.MultiviolaFaceLit, 10),
+            Show(EnemyFrameId.MultiviolaFaceBright, 10),
+            Show(EnemyFrameId.MultiviolaFaceBrighter, 10),
+            Show(EnemyFrameId.MultiviolaFaceBrightest, 10),
+            Show(EnemyFrameId.MultiviolaFaceBrighter, 10),
+            Show(EnemyFrameId.MultiviolaFaceBright, 10),
+            Show(EnemyFrameId.MultiviolaFaceLit, 10),
+            Show(EnemyFrameId.MultiviolaFaceDim, 10),
+            Show(EnemyFrameId.MultiviolaFaceForming, 10),
+            Show(EnemyFrameId.MultiviolaFaceFaint, 10),
         ],
     });
 
-    /// <summary>The spritemaps <paramref name="programs"/> show, in authored order with repeats.</summary>
-    internal static IEnumerable<ushort> Spritemaps(params MultiviolaProgram[] programs) =>
-        programs.SelectMany(program => Programs.Steps(program))
-            .OfType<AnimationProgramStep<P, MultiviolaFrame, NoAnimationCue>.ShowStep>()
-            .Select(step => MultiviolaFrameDefinitions.Spritemap(step.Frame));
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    private static Dictionary<MultiviolaSegment, Animation<MultiviolaSegment>> StartingAt { get; } = new Dictionary<MultiviolaSegment, Animation<MultiviolaSegment>>
+    {
+        [P.Flying] = Animation<MultiviolaSegment>.Looping([Segments.Whole(P.Flying)]),
+    };
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<MultiviolaProgram, MultiviolaFrame, NoAnimationCue> Show(int pose, int duration) => AnimationProgramStep<MultiviolaProgram, MultiviolaFrame, NoAnimationCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<MultiviolaSegment> StartingWith(MultiviolaSegment segment) => StartingAt[segment];
 
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<MultiviolaProgram, MultiviolaFrame, NoAnimationCue> GoTo(MultiviolaProgram program) => AnimationProgramStep<MultiviolaProgram, MultiviolaFrame, NoAnimationCue>.GoTo(program);
-
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, NoAnimationCue>.Frame(frame, duration);
 }

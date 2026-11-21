@@ -1,5 +1,5 @@
+using SuperMetroid.Core.Rooms.LevelData;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Runtime;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using SuperMetroid.Core.Enemies;
@@ -11,6 +11,7 @@ namespace SuperMetroid.Verification.Samus.Projectiles;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Bosses.Ridley;
 using SuperMetroid.Core.Progression;
+using SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>Checks enemy-projectile contact ordering, damage, and delayed hurt movement.</summary>
 internal static class ProjectileContactPhaseVerification
@@ -19,31 +20,30 @@ internal static class ProjectileContactPhaseVerification
     internal static void VerifyProjectileRuntimePhase()
     {
         var runtime = CreateRetailRuntimeFixture();
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.FrameBoundary.BeginAcceptedFrame(0);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
         runtime.LoadCartridgeRoomForDebug(runtime.Room.LoadedRoom.Definition, new Position16<RoomPixels>(0, 0));
         var level = runtime.Room.LoadedLevelData;
         for (int y = 0; y <= 16; y++)
         for (int x = 0; x < level.Size.X; x++)
-            level.SetForegroundEntry(y * level.Size.X + x, y == 16 ? (ushort)0x8000 : (ushort)0);
-        foreach (var actor in runtime.Enemies.SlotTable.Slots)
-            actor.Properties = actor.Properties.With(EnemyProperties.Deleted);
-        foreach (var actor in runtime.Enemies.Projectiles.EnemyProjectiles) actor.Clear();
+            level.SetTerrain(y * level.Size.X + x, y == 16 ? RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.SolidBlock) : default);
+        foreach (var actor in runtime.Enemies.Places.InUpdateOrder)
+            actor.Presence = actor.Presence.With(EnemyPresence.Deleted);
+        foreach (var actor in runtime.Enemies.Projectiles.EnemyProjectiles) actor.Delete();
         runtime.InitializeDebugGroundedSamus(128, 235, 16);
-        var samus = runtime.Player.IntroducedSamus;
+        var samus = runtime.Player.Samus;
         samus.Control.Unlock();
         samus.Health = 99;
         samus.Kinematics.Position = samus.Kinematics.Position.WithFractionX(0).WithFractionY(0);
-        var projectile = runtime.Enemies.Projectiles.EnemyProjectiles[^1];
-        projectile.Kind = RoomEnemyProjectileKind.CeresRidleyFireball;
-        projectile.StartAnimation(new RidleyFireballAnimation(RidleyFireballProgram.Fireball));
-        projectile.PreInstruction = EnemyProjectilePreInstruction.RTS_8684FB;
-        projectile.InstructionTimer = NativeCountdown.Start(2);
+        var projectile = runtime.Enemies.OccupyProjectile(17, RoomEnemyProjectileKind.RidleyFireball);
+        projectile.StartAnimation(new RidleyFireballAnimation(runtime.Enemies.RidleyProjectiles.Fireballs, RidleyFireballSegment.Fireball));
+        projectile.HoldStill();
+        projectile.FrameHold = WrappingCountdown.Start(2);
         projectile.Position = projectile.Position.WithWhole(new(128, 235));
         projectile.Radius = new(8, 8);
-        projectile.Damage = 20; projectile.InvincibilityFrames = 96;
+        projectile.Damage = 20;
         projectile.CanDamageSamus = true;
 
         // Original CPU trace: beta first, inert projectile contact afterward, timers last.
@@ -58,9 +58,9 @@ internal static class ProjectileContactPhaseVerification
         for (int frame = 0; frame < expected.Length; frame++)
         {
             runtime.StepFrame(0);
-            var actual = new ProjectileContactPhaseExpected(samus.Kinematics.Position.X.RawValue, samus.Kinematics.Position.Y.RawValue, samus.Pose,
-                samus.KnockbackTimer.RawValue, (ushort)samus.KnockbackDirection);
-            Console.WriteLine($"CONTACT_FRAME {frame} x={samus.Kinematics.Position.X.RawValue:X8} y={samus.Kinematics.Position.Y.RawValue:X8} pose={(int)samus.Pose:X2} health={samus.Health} timer={samus.KnockbackTimer.RawValue} direction={samus.KnockbackDirection}");
+            var actual = new ProjectileContactPhaseExpected(SixteenSixteenWords.Compose(samus.Kinematics.Position.X), SixteenSixteenWords.Compose(samus.Kinematics.Position.Y), samus.Pose,
+                checked((ushort)samus.KnockbackHold.UpdatesLeft), SuperMetroid.Core.Samus.Movement.SamusMovementNativeWords.KnockbackDirections.Word(samus.KnockbackDirection));
+            Console.WriteLine($"CONTACT_FRAME {frame} x={SixteenSixteenWords.Compose(samus.Kinematics.Position.X):X8} y={SixteenSixteenWords.Compose(samus.Kinematics.Position.Y):X8} pose={(int)SamusPoseNumbers.Number(samus.Pose):X2} health={samus.Health} timer={samus.KnockbackHold.UpdatesLeft} direction={samus.KnockbackDirection}");
             if (actual != expected[frame] || samus.Health != 79)
                 failures.Add($"frame {frame}: {actual} != {expected[frame]}");
         }
@@ -74,32 +74,30 @@ internal static class ProjectileContactPhaseVerification
         foreach (SamusEquipmentFlags suit in new[] { SamusEquipmentFlags.None, SamusEquipmentFlags.VariaSuit, SamusEquipmentFlags.GravitySuit })
         {
             var runtime = CreateRetailRuntimeFixture();
-            runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+            runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
             runtime.RoomLoader.InitializeStartingCeresRoom();
-            runtime.RoomLoader.InitializeCeresStartSamus();
-            var samus = runtime.Player.IntroducedSamus;
+            runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+            var samus = runtime.Player.Samus;
             samus.Pose = SamusPoseId.FacingRightNormalPose;
             samus.Position = samus.Position.WithWhole(new(120, 120));
             samus.Health = 99;
             samus.EquippedItems = suit;
             SamusPoseMetadata.RefreshCollisionRadii(samus);
-            var projectile = runtime.Enemies.Projectiles.EnemyProjectiles[^1];
-            projectile.Kind = RoomEnemyProjectileKind.CeresRidleyFireball;
-            projectile.StartAnimation(new RidleyFireballAnimation(RidleyFireballProgram.Fireball));
-            projectile.PreInstruction = EnemyProjectilePreInstruction.RTS_8684FB;
-            projectile.InstructionTimer = NativeCountdown.Start(2);
+            var projectile = runtime.Enemies.OccupyProjectile(17, RoomEnemyProjectileKind.RidleyFireball);
+            projectile.StartAnimation(new RidleyFireballAnimation(runtime.Enemies.RidleyProjectiles.Fireballs, RidleyFireballSegment.Fireball));
+            projectile.HoldStill();
+            projectile.FrameHold = WrappingCountdown.Start(2);
             projectile.Position = projectile.Position.WithWhole(new(120, 120));
             projectile.Radius = new(8, 8);
             projectile.Damage = 20;
-            projectile.InvincibilityFrames = 96;
             projectile.CanDamageSamus = true;
             runtime.Enemies.StepEnemyProjectiles(runtime.Room.LoadedLevelData, samus);
-            Console.WriteLine($"PROJECTILE suit={suit.ToNativeWord():X4} health={samus.Health} pose={(int)samus.Pose:X2} timer={samus.KnockbackTimer.RawValue} direction={samus.KnockbackDirection} active={samus.KnockbackActive}");
+            Console.WriteLine($"PROJECTILE suit={suit.ToEquipmentWord():X4} health={samus.Health} pose={(int)SamusPoseNumbers.Number(samus.Pose):X2} timer={samus.KnockbackHold.UpdatesLeft} direction={samus.KnockbackDirection} active={samus.KnockbackActive}");
             ushort expectedHealth = suit == 0 ? (ushort)79 : suit == SamusEquipmentFlags.VariaSuit ? (ushort)89 : (ushort)94;
-            if (samus.Health != expectedHealth) failures.Add($"suit {suit.ToNativeWord():X4}: expected health {expectedHealth}, got {samus.Health}");
+            if (samus.Health != expectedHealth) failures.Add($"suit {suit.ToEquipmentWord():X4}: expected health {expectedHealth}, got {samus.Health}");
             if (verifyPhase && (samus.Pose != SamusPoseId.FacingRightNormalPose || samus.KnockbackActive || samus.KnockbackDirection != 0))
-                failures.Add($"suit {suit.ToNativeWord():X4}: projectile contact initialized hurt movement early");
-            AssertEqual(5, samus.KnockbackTimer.RawValue, "projectile publishes five-frame hurt request");
+                failures.Add($"suit {suit.ToEquipmentWord():X4}: projectile contact initialized hurt movement early");
+            AssertEqual(5, samus.KnockbackHold.UpdatesLeft, "projectile publishes five-frame hurt request");
             AssertEqual(96, samus.InvincibilityTimer.RawValue, "projectile publishes invincibility");
             AssertTrue(!projectile.IsActive, "nonpersistent projectile deletes on contact");
         }

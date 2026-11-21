@@ -9,39 +9,45 @@ using SuperMetroid.AssetExtraction.Audio.Synthesis;
 namespace SuperMetroid.AssetExtraction.Audio;
 
 /// <summary>
-/// Renders the extracted audio catalog into installed clips (#1305): every music track in every
-/// bank, and every sound effect in every bank context, written as content-addressed 16-bit stereo
-/// WAV files at the native S-DSP rate with an <see cref="AudioClipManifest"/>. Renders are
-/// independent and run in parallel; identical PCM is written once.
+/// Renders the audio's import data, the extracted catalog, into installed clips (#1305, #1693): every music track in every
+/// bank, and every sound effect the game requests once, from the shared sounds' samples alone (#2057), written as
+/// content-addressed 16-bit stereo WAV files at the native S-DSP rate with an <see cref="AudioClipManifest"/>. Tracks and
+/// effects render in parallel. Identical PCM is written once.
 /// </summary>
 internal static class AudioClipExporter
 {
+    /// <summary>Directory of every clip file beneath the audio root, which holds it beside the clip index alone.</summary>
+    private const string ClipDirectory = "clips";
+
     /// <summary>Directory of music clip files beneath the audio root.</summary>
-    internal const string MusicDirectory = "clips/music";
+    internal const string MusicDirectory = ClipDirectory + "/music";
 
     /// <summary>Directory of sound-effect clip files beneath the audio root.</summary>
-    internal const string SoundEffectDirectory = "clips/sfx";
+    internal const string SoundEffectDirectory = ClipDirectory + "/sfx";
 
     /// <summary>One music track to export.</summary>
     /// <param name="Bank">The track's bank.</param>
     /// <param name="Track">The track number.</param>
-    internal sealed record MusicKey(AudioBank Bank, int Track);
+    /// <param name="DataSet">The music data set the bank holds.</param>
+    internal sealed record MusicKey(AudioBank Bank, MusicDataSet DataSet, int Track);
 
-    /// <summary>One sound effect to export in one bank context.</summary>
-    /// <param name="Context">The music bank uploaded after the common upload, or null for the common upload alone.</param>
+    /// <summary>One sound effect to export, rendered from the common upload alone.</summary>
     /// <param name="Library">The effect's library.</param>
     /// <param name="Command">The effect's request byte.</param>
-    internal sealed record SoundEffectKey(AudioBank? Context, SoundEffectLibrary Library, int Command)
+    internal sealed record SoundEffectKey(SoundEffectLibrary Library, int Command)
     {
         /// <summary>The effect's request byte, 0 through 255.</summary>
         public int Command { get; init; } = Ensure.BetweenInclusive(0, byte.MaxValue, Command);
     }
 
-    /// <summary>Renders every track and every effect in every bank context of the catalog in <paramref name="audioDirectory"/> into it.</summary>
+    /// <summary>
+    /// Renders every track and every effect of the catalog in <paramref name="importDataDirectory"/> into
+    /// <paramref name="audioDirectory"/>.
+    /// </summary>
     /// <exception cref="InvalidDataException">A track has no period, or an effect does not render as its program structure requires.</exception>
-    internal static void Export(string audioDirectory)
+    internal static void Export(string importDataDirectory, string audioDirectory)
     {
-        ExtractedAudioAssetCatalog catalog = ExtractedAudioAssetCatalog.Load(audioDirectory);
+        ExtractedAudioAssetCatalog catalog = ExtractedAudioAssetCatalog.Load(importDataDirectory);
         Export(catalog, audioDirectory, AllTracks(catalog), AllSoundEffects(catalog));
     }
 
@@ -51,29 +57,30 @@ internal static class AudioClipExporter
         var keys = new List<MusicKey>();
         foreach (AudioUploadAssetDefinition bank in AudioAssetCatalogDefinitions.Music)
         {
-            IReadOnlyList<ushort> pointers = catalog.GetMusicBank(bank.Bank).TrackPointers;
+            IReadOnlyList<ushort> pointers = catalog.GetMusicBank(bank.AudioSet).TrackPointers;
+            MusicDataSet dataSet = Enum.GetValues<MusicDataSet>().Single(set => AudioAssetCatalogDefinitions.Get(set) == bank);
             for (int track = 1; track < pointers.Count; track++)
             {
                 if (pointers[track] != 0)
-                    keys.Add(new MusicKey(bank.Bank, track));
+                    keys.Add(new MusicKey(bank.AudioSet, dataSet, track));
             }
         }
         return keys;
     }
 
-    /// <summary>Every effect of every library in the common context and after each music bank's upload.</summary>
-    internal static IReadOnlyList<SoundEffectKey> AllSoundEffects(ExtractedAudioAssetCatalog catalog)
-    {
-        var contexts = new List<AudioBank?> { null };
-        contexts.AddRange(AudioAssetCatalogDefinitions.Music.Select(bank => (AudioBank?)bank.Bank));
-        return [.. from library in catalog.SoundLibraries
-                   from effect in library.Effects
-                   from context in contexts
-                   select new SoundEffectKey(context, LibraryOf(library.Library), effect.Command)];
-    }
+    /// <summary>
+    /// Every effect a sound of the game requests, of every library, once. A library's other effects, which no sound of the
+    /// game requests (#1686), stay in the catalog and get no clip.
+    /// </summary>
+    internal static IReadOnlyList<SoundEffectKey> AllSoundEffects(ExtractedAudioAssetCatalog catalog) =>
+        [.. from library in catalog.SoundLibraries
+            let sounds = SoundLibraryNumbers.Decode(library.Library)
+            from effect in library.Effects
+            where SoundEffectCommands.Names(sounds, effect.Command)
+            select new SoundEffectKey(sounds, effect.Command)];
 
     /// <summary>Renders the given tracks and effects into <paramref name="audioDirectory"/> and writes the manifest.</summary>
-    internal static AudioClipManifest Export(
+    private static void Export(
         ExtractedAudioAssetCatalog catalog,
         string audioDirectory,
         IReadOnlyList<MusicKey> tracks,
@@ -87,20 +94,19 @@ internal static class AudioClipExporter
         var music = new MusicClipEntry[tracks.Count];
         Parallel.For(0, tracks.Count, index => music[index] = ExportTrack(catalog, root, files, tracks[index]));
 
-        var outcomes = new object[effects.Count];
-        Parallel.For(0, effects.Count, index => outcomes[index] = ExportSoundEffect(catalog, root, files, scans, effects[index]));
+        var soundEffects = new InstalledSoundEffectClip[effects.Count];
+        Parallel.For(0, effects.Count, index => soundEffects[index] = ExportSoundEffect(catalog, root, files, scans, effects[index]));
 
         var manifest = new AudioClipManifest(
             AudioClipManifest.CurrentFormatVersion,
-            catalog.ContentIdentity,
             SpcAudioClipRenderer.NativeSampleRate,
+            // Every song was rendered from a driver started at its initial tempo, as the game starts the music.
+            DriverTempoBeats.LengthAt(SpcDriverDefinitions.Music.InitialTempo),
             music,
-            [.. outcomes.OfType<SoundEffectClipEntry>()],
-            [.. outcomes.OfType<UnrenderableSoundEffect>()]);
+            soundEffects);
         File.WriteAllText(
-            Path.Combine(root, ClipAudioCatalog.ManifestFileName),
-            JsonSerializer.Serialize(manifest, ClipAudioCatalog.JsonOptions));
-        return manifest;
+            Path.Combine(root, InstalledAudioClips.ManifestFileName),
+            JsonSerializer.Serialize(manifest, InstalledAudioClips.ManifestOptions));
     }
 
     /// <summary>Analyzes and renders one track and records its loop and tempo timeline.</summary>
@@ -114,56 +120,57 @@ internal static class AudioClipExporter
         short[] pcm = MusicTrackRendering.RenderClip(catalog, track);
         long start = track.StartSample;
         long clipFrames = pcm.Length / 2;
-        var segments = new List<MusicTempoSegment>();
+        var segments = new List<SongTempo>();
         foreach ((long sample, int tempo) in track.TempoChanges)
         {
             if (sample - start < clipFrames)
-                segments.Add(new MusicTempoSegment(sample - start, tempo));
+                segments.Add(new SongTempo(sample - start, DriverTempoBeats.LengthAt(tempo)));
         }
+        MusicDataSet dataSet = key.DataSet;
         return new MusicClipEntry(
-            key.Bank,
-            key.Track,
+            dataSet,
+            // The data set and its track number decode into the song (#1748).
+            MusicTrackNumbers.Decode(dataSet, key.Track),
             Write(root, MusicDirectory, files, pcm),
-            track.Shape == MusicTrackShape.Loops ? track.Arrivals[0] - start : null,
+            track.Period is MusicTrackPeriod.Loop loop ? loop.FirstArrival - start : null,
             segments);
     }
 
-    /// <summary>Renders one effect in one context, or records why it has no clip there.</summary>
-    private static object ExportSoundEffect(
+    /// <summary>
+    /// Renders one effect from the common upload's samples alone (#2057): a sound effect sounds the same whichever music
+    /// data set is loaded.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The effect plays a sample the common upload does not hold.</exception>
+    private static InstalledSoundEffectClip ExportSoundEffect(
         ExtractedAudioAssetCatalog catalog,
         string root,
         ConcurrentDictionary<string, Lazy<AudioClipFile>> files,
         Dictionary<string, SoundEffectProgramScan> scans,
         SoundEffectKey key)
     {
-        int libraryIndex = SoundEffectLibraries.ToQueueIndex(key.Library);
         AudioSoundEffectMetadata effect = catalog.SoundLibraries
-            .Single(library => library.Library == libraryIndex + 1)
+            .Single(library => library.Library == SoundLibraryNumbers.Number(key.Library))
             .Effects.Single(candidate => candidate.Command == key.Command);
-        AudioBank bank = key.Context ?? AudioAssetCatalogDefinitions.Common.Bank;
-        string[] missing = [.. effect.ChannelPrograms
-            .SelectMany(program => scans[program].UnmappedSources(catalog.GetInstrumentBank(bank), catalog.GetSampleBank(bank)))
-            .Distinct()];
-        if (missing.Length != 0)
-            return new UnrenderableSoundEffect(key.Context, key.Library, key.Command, missing);
+        AudioBank bank = AudioAssetCatalogDefinitions.Common.AudioSet;
+        SoundEffectId sound = SoundEffectCommands.Decode(key.Library, key.Command);
+        if (effect.ChannelPrograms.Any(program =>
+                scans[program].UnmappedSources(catalog.GetInstrumentBank(bank), catalog.GetSampleBank(bank)).Any()))
+            throw new InvalidDataException($"{sound} plays a sample the shared sounds do not hold.");
 
-        SoundEffectClipPolicy policy = Policy(libraryIndex, key.Command, effect.Configuration);
-        if (effect.ChannelPrograms.Any(program => scans[program].RepeatsForever))
+        SoundEffectClipPolicy policy = Policy(key.Library, key.Command, effect.Policy);
+        bool loops = effect.ChannelPrograms.Any(program => scans[program].RepeatsForever);
+        if (loops)
         {
-            IReadOnlyList<SoundEffectRendering.LoopingLayer> layers = SoundEffectRendering.RenderLoopingLayers(
-                catalog, key.Context, key.Library, key.Command, effect.ChannelPrograms.Count);
-            return new SoundEffectClipEntry(key.Context, key.Library, key.Command, policy, null,
-                [.. layers.Select(layer => new SoundEffectClipLayer(
-                    Write(root, SoundEffectDirectory, files, layer.Clip), layer.LoopStart,
-                    SoundEffectVoicesCodec.FromVoiceMask(layer.Voice), layer.KeyOnFrames))]);
+            IReadOnlyList<SoundEffectRendering.LoopingLayer> layers =
+                SoundEffectRendering.RenderLoopingLayers(catalog, null, key.Library, key.Command, effect.ChannelPrograms.Count);
+            return new InstalledSoundEffectClip(sound, policy, new InstalledLoopingSoundEffect(
+                [.. layers.Select(layer => new InstalledLoopingSoundEffectLayer(
+                    Write(root, SoundEffectDirectory, files, layer.Clip), layer.LoopStart))]));
         }
-        SoundEffectRendering.OneShot shot = SoundEffectRendering.RenderOneShot(catalog, key.Context, key.Library, key.Command);
+        SoundEffectRendering.OneShot shot = SoundEffectRendering.RenderOneShot(catalog, null, key.Library, key.Command);
         // A silent effect still occupies its library until its logical end, so it keeps an entry without layers.
-        return new SoundEffectClipEntry(key.Context, key.Library, key.Command, policy, shot.ActiveFrames,
-            shot.Clip.Length == 0
-                ? []
-                : [new SoundEffectClipLayer(Write(root, SoundEffectDirectory, files, shot.Clip), null,
-                    SoundEffectVoicesCodec.FromVoiceMask(shot.Voices), shot.KeyOnFrames)]);
+        return new InstalledSoundEffectClip(sound, policy, new InstalledOneShotSoundEffect(shot.ActiveFrames,
+            shot.Clip.Length == 0 ? null : Write(root, SoundEffectDirectory, files, shot.Clip)));
     }
 
     /// <summary>
@@ -171,42 +178,42 @@ internal static class AudioClipExporter
     /// configuration from each possible priority and low-health mode shows whether it sets them or
     /// keeps them, and the rejection rule shows which states it ignores.
     /// </summary>
-    internal static SoundEffectClipPolicy Policy(int libraryIndex, int command, int configuration)
+    internal static SoundEffectClipPolicy Policy(SoundEffectLibrary soundLibrary, int command, string policyKey)
     {
-        ManagedSpcSoundLibrary Configure(int priority, int mode)
+        ManagedSpcSoundLibrary Configure(int priority, SoundLibraryMode mode)
         {
             var library = new ManagedSpcSoundLibrary { Priority = priority, Mode = mode };
-            SpcSoundLibraries.ConfigureSoundLibrary(libraryIndex, library, configuration);
+            SpcSoundLibraries.ConfigureSoundLibrary(soundLibrary, library, policyKey);
             return library;
         }
 
-        ManagedSpcSoundLibrary fromLow = Configure(0, 0);
-        ManagedSpcSoundLibrary fromHigh = Configure(1, SpcDriverDefinitions.SoundEffects.LowHealthMode);
+        ManagedSpcSoundLibrary fromLow = Configure(0, SoundLibraryMode.Normal);
+        ManagedSpcSoundLibrary fromHigh = Configure(1, SoundLibraryMode.LowHealth);
         SoundEffectPriorityEffect priority = new LowHealthPriorityPair(fromLow.Priority, fromHigh.Priority) switch
         {
             (0, 0) => SoundEffectPriorityEffect.Low,
             (1, 1) => SoundEffectPriorityEffect.High,
             (0, 1) => SoundEffectPriorityEffect.Unchanged,
-            _ => throw new InvalidDataException($"Configuration {configuration} sets priority {fromLow.Priority}/{fromHigh.Priority}."),
+            _ => throw new InvalidDataException($"Policy {policyKey} sets priority {fromLow.Priority}/{fromHigh.Priority}."),
         };
-        LowHealthModeEffect mode = new LowHealthPriorityPair(fromLow.Mode, fromHigh.Mode) switch
-        {
-            (0, SpcDriverDefinitions.SoundEffects.LowHealthMode) => LowHealthModeEffect.Unchanged,
-            (0, 0) => LowHealthModeEffect.Clear,
-            (SpcDriverDefinitions.SoundEffects.LowHealthMode, SpcDriverDefinitions.SoundEffects.LowHealthMode) => LowHealthModeEffect.Enter,
-            _ => throw new InvalidDataException($"Configuration {configuration} sets low-health mode {fromLow.Mode}/{fromHigh.Mode}."),
-        };
-        if (fromLow.VoicesToSetup != fromHigh.VoicesToSetup)
-            throw new InvalidDataException($"Configuration {configuration} allocates voices by state.");
+        LowHealthModeEffect mode =
+            fromLow.Mode == SoundLibraryMode.Normal && fromHigh.Mode == SoundLibraryMode.LowHealth ? LowHealthModeEffect.Unchanged
+            : fromLow.Mode == SoundLibraryMode.Normal && fromHigh.Mode == SoundLibraryMode.Normal ? LowHealthModeEffect.Clear
+            : fromLow.Mode == SoundLibraryMode.LowHealth && fromHigh.Mode == SoundLibraryMode.LowHealth ? LowHealthModeEffect.Enter
+            : throw new InvalidDataException($"Policy {policyKey} sets low-health mode {fromLow.Mode}/{fromHigh.Mode}.");
+        // The voices the configuration sets up stay the driver's: the render plays them, and the clips carry the result
+        // (#1749).
         return new SoundEffectClipPolicy(
-            fromLow.VoicesToSetup,
             priority,
             mode,
-            IgnoresPriority: !SpcSoundLibraries.RejectsRequest(libraryIndex, command, priority: 1, mode: 0),
-            IgnoresLowHealthMode: libraryIndex == 2 && !SpcSoundLibraries.RejectsRequest(libraryIndex, command, priority: 0, mode: SpcDriverDefinitions.SoundEffects.LowHealthMode));
+            IgnoresPriority: !SpcSoundLibraries.RejectsRequest(soundLibrary, command, priority: 1, SoundLibraryMode.Normal),
+            IgnoresLowHealthMode: SpcSoundEffectTables.HasLowHealthMode(soundLibrary) && !SpcSoundLibraries.RejectsRequest(soundLibrary, command, priority: 0, SoundLibraryMode.LowHealth));
     }
 
-    /// <summary>Writes <paramref name="pcm"/> once under its SHA-256 and returns its manifest file record.</summary>
+    /// <summary>
+    /// Writes <paramref name="pcm"/> once, named by its samples' SHA-256 so identical PCM shares one file, and returns its
+    /// index record.
+    /// </summary>
     private static AudioClipFile Write(string root, string directory, ConcurrentDictionary<string, Lazy<AudioClipFile>> files, short[] pcm)
     {
         string pcmHash = Convert.ToHexString(SHA256.HashData(MemoryMarshal.AsBytes(pcm.AsSpan())));
@@ -216,13 +223,8 @@ internal static class AudioClipExporter
             string path = Path.Combine(root, relative);
             Directory.CreateDirectory(Path.GetDirectoryName(path) ?? throw new InvalidOperationException($"Clip path '{path}' has no directory."));
             PcmWaveFile.WriteStereoPcm16(path, SpcAudioClipRenderer.NativeSampleRate, pcm);
-            string fileHash = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
-            return new AudioClipFile(relative, fileHash, pcm.Length / 2);
+            return new AudioClipFile(relative, pcm.Length / 2);
         })).Value;
     }
 
-    /// <summary>The library identity of the manifest's one-based library number.</summary>
-    private static SoundEffectLibrary LibraryOf(int library) => library is >= 1 and <= SoundEffectLibraries.Count
-        ? SoundEffectLibraries.FromQueueIndex(library - 1)
-        : throw new InvalidDataException($"Unknown sound library {library}.");
 }

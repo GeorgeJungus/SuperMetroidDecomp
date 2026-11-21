@@ -1,40 +1,45 @@
-using P = SuperMetroid.Core.Enemies.Metroids.MochtroidProgram;
-using SuperMetroid.Core.Programs;
+using P = SuperMetroid.Core.Enemies.Metroids.MochtroidSegment;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Metroids;
 
 /// <summary>
-/// Mochtroid's free-flight and attached pulse loops as typed programs (#641), in place of their bank-$A3 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="MochtroidFrame"/> pose and its lists use no owner callbacks.
+/// Mochtroid's free-flight and attached pulse loops (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and no beat raises a cue for its owner.
 /// </summary>
 internal static class MochtroidAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<MochtroidProgram, MochtroidFrame, NoAnimationCue> Programs { get; } = new(
-        new Dictionary<MochtroidProgram, AnimationProgramStep<MochtroidProgram, MochtroidFrame, NoAnimationCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<MochtroidSegment, EnemyFrameId, NoAnimationCue> Segments { get; } = new(
+        new Dictionary<MochtroidSegment, AnimationBeat<EnemyFrameId, NoAnimationCue>[]>
     {
         [P.FreeFlight] =
         [
-            Show(0, 14),
-            Show(1, 14),
-            Show(2, 14),
-            Show(1, 14),
-            GoTo(P.FreeFlight),
+            Show(EnemyFrameId.MochtroidFloatingWide, 14),
+            Show(EnemyFrameId.MochtroidFloatingSqueezing, 14),
+            Show(EnemyFrameId.MochtroidFloatingSqueezed, 14),
+            Show(EnemyFrameId.MochtroidFloatingSqueezing, 14),
         ],
         [P.Attached] =
         [
-            Show(3, 5),
-            Show(4, 5),
-            Show(5, 5),
-            Show(4, 5),
-            GoTo(P.Attached),
+            Show(EnemyFrameId.MochtroidLatchedWide, 5),
+            Show(EnemyFrameId.MochtroidLatchedSqueezing, 5),
+            Show(EnemyFrameId.MochtroidLatchedSqueezed, 5),
+            Show(EnemyFrameId.MochtroidLatchedSqueezing, 5),
         ],
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<MochtroidProgram, MochtroidFrame, NoAnimationCue> Show(int pose, int duration) => AnimationProgramStep<MochtroidProgram, MochtroidFrame, NoAnimationCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    private static Dictionary<MochtroidSegment, Animation<MochtroidSegment>> StartingAt { get; } = new Dictionary<MochtroidSegment, Animation<MochtroidSegment>>
+    {
+        [P.FreeFlight] = Animation<MochtroidSegment>.Looping([Segments.Whole(P.FreeFlight)]),
+        [P.Attached] = Animation<MochtroidSegment>.Looping([Segments.Whole(P.Attached)]),
+    };
 
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<MochtroidProgram, MochtroidFrame, NoAnimationCue> GoTo(MochtroidProgram program) => AnimationProgramStep<MochtroidProgram, MochtroidFrame, NoAnimationCue>.GoTo(program);
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<MochtroidSegment> StartingWith(MochtroidSegment segment) => StartingAt[segment];
 
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, NoAnimationCue>.Frame(frame, duration);
 }

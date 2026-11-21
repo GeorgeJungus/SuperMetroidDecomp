@@ -1,3 +1,8 @@
+using SuperMetroid.Core.Samus.Colours;
+using SuperMetroid.Core.Samus.Projectiles;
+using SuperMetroid.AssetExtraction;
+using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Assets;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core;
@@ -7,7 +12,7 @@ using static SuperMetroid.Verification.Samus.Artwork.SamusRenderingFixtureVerifi
 using static SuperMetroid.Verification.Harness.SyntheticSamusCartridgeVerification;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Rooms.RoomObjects;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Grapple;
 using SuperMetroid.Core.Samus.Movement;
@@ -23,18 +28,22 @@ internal static class SamusGrappleVerification
 {
 
 /// <summary>Checks attached swing motion, collision branches, wall jump, dropped pose, OAM drawing, and release.</summary>
-[PpuLayoutBoundary("exact hardware test: checks native OAM tables")]
 internal static void VerifySamusGrappleSwingAndRelease()
 {
     var bus = new TestAddressSpace();
+    // The displayed swing picture of each swing direction, installed as its own document (#1684).
+    var swingFrames = new int[GrappleSwingDirection.Count];
     void BindGrapplePresentation(SamusState state)
     {
         BindSyntheticSamusRendering(bus, state);
         // Capture the fixture's currently authored visual offsets at construction time.
-        state.Grapple.FlarePlacement = ChargeFlarePlacementCatalog.Load(
+        state.Artwork.GrappleFlarePlacement = ChargeFlarePlacementFile.LoadGrapple(
             new MemoryStream(GrappleFlarePlacementExtractor.Extract(bus)));
-        state.Grapple.SwingFrames = GrappleSwingFrameCatalog.Load(
-            new MemoryStream(GrappleSwingFrameExtractor.Extract(bus)));
+        state.Artwork.GrappleSwingFrames = GrappleSwingFrameFile.Load(new MemoryStream(GrappleSwingFrameFile.Write(new()
+        {
+            Version = GrappleSwingFrameFile.Version,
+            Frames = [.. swingFrames],
+        })));
     }
     SamusState CreateSamus(SamusPoseId pose, Position16<RoomPixels> position)
     {
@@ -49,13 +58,13 @@ internal static void VerifySamusGrappleSwingAndRelease()
     // Pose definitions are literal eight-byte records. Only X direction, movement type,
     // graphics offset, and radii matter to this isolated route. $B2 is right-facing/type
     // $16; $B3 is its left-facing mirror. Release poses $51/$52 return to type two.
-    WritePoseDefinition(bus, (int)SamusPoseId.GrappleSwingRightPose,
+    WritePoseDefinition(bus, SamusPoseNumbers.Number(SamusPoseId.GrappleSwingRightPose),
         [0x08, 0x16, 0xff, 0x02, 0x00, 0x00, 0x05, 0x15]);
-    WritePoseDefinition(bus, (int)SamusPoseId.GrappleSwingLeftPose,
+    WritePoseDefinition(bus, SamusPoseNumbers.Number(SamusPoseId.GrappleSwingLeftPose),
         [0x04, 0x16, 0xff, 0x07, 0x00, 0x00, 0x05, 0x15]);
-    WritePoseDefinition(bus, (int)SamusPoseId.NormalJumpForwardRightPose,
+    WritePoseDefinition(bus, SamusPoseNumbers.Number(SamusPoseId.NormalJumpForwardRightPose),
         [0x08, 0x02, 0xff, 0x02, 0x00, 0x00, 0x05, 0x15]);
-    WritePoseDefinition(bus, (int)SamusPoseId.NormalJumpForwardLeftPose,
+    WritePoseDefinition(bus, SamusPoseNumbers.Number(SamusPoseId.NormalJumpForwardLeftPose),
         [0x04, 0x02, 0xff, 0x07, 0x00, 0x00, 0x05, 0x15]);
 
     // The close-collision routes use a second family of type-$16 records. These bytes are
@@ -63,21 +72,21 @@ internal static void VerifySamusGrappleSwingAndRelease()
     // crouching-down poses, `$B8/$B9` are the two wall contacts, and `$83/$84` are the
     // ordinary wall-jump launch poses selected one function call later. The dropped route
     // below uses compact diagonal-down `$74`; locked cancellation uses stable crouch `$27`.
-    WritePoseDefinition(bus, (int)SamusPoseId.GrappleCrouchingDownRightPose,
+    WritePoseDefinition(bus, SamusPoseNumbers.Number(SamusPoseId.GrappleCrouchingDownRightPose),
         [0x08, 0x16, 0x27, 0x03, 0x00, 0x00, 0x10, 0x00]);
-    WritePoseDefinition(bus, (int)SamusPoseId.GrappleCrouchingDownLeftPose,
+    WritePoseDefinition(bus, SamusPoseNumbers.Number(SamusPoseId.GrappleCrouchingDownLeftPose),
         [0x04, 0x16, 0x28, 0x06, 0x00, 0x00, 0x10, 0x00]);
-    WritePoseDefinition(bus, (int)SamusPoseId.GrappleWallContactLeftPose,
+    WritePoseDefinition(bus, SamusPoseNumbers.Number(SamusPoseId.GrappleWallContactLeftPose),
         [0x08, 0x16, 0xff, 0x03, 0x00, 0x00, 0x10, 0x00]);
-    WritePoseDefinition(bus, (int)SamusPoseId.GrappleWallContactRightPose,
+    WritePoseDefinition(bus, SamusPoseNumbers.Number(SamusPoseId.GrappleWallContactRightPose),
         [0x04, 0x16, 0xff, 0x06, 0x00, 0x00, 0x10, 0x00]);
-    WritePoseDefinition(bus, (int)SamusPoseId.WallJumpRightPose,
+    WritePoseDefinition(bus, SamusPoseNumbers.Number(SamusPoseId.WallJumpRightPose),
         [0x08, 0x14, 0x19, 0xff, 0x08, 0x00, 0x13, 0x00]);
-    WritePoseDefinition(bus, (int)SamusPoseId.WallJumpLeftPose,
+    WritePoseDefinition(bus, SamusPoseNumbers.Number(SamusPoseId.WallJumpLeftPose),
         [0x04, 0x14, 0x1a, 0xff, 0x08, 0x00, 0x13, 0x00]);
-    WritePoseDefinition(bus, (int)SamusPoseId.CrouchingRightPose,
+    WritePoseDefinition(bus, SamusPoseNumbers.Number(SamusPoseId.CrouchingRightPose),
         [0x08, 0x05, 0x27, 0x02, 0x00, 0x00, 0x10, 0x00]);
-    WritePoseDefinition(bus, (int)SamusPoseId.CrouchingAimDiagonalDownLeftPose,
+    WritePoseDefinition(bus, SamusPoseNumbers.Number(SamusPoseId.CrouchingAimDiagonalDownLeftPose),
         [0x04, 0x05, 0x28, 0x06, 0x00, 0x00, 0x10, 0x00]);
 
     // `$9B:B9D9-$BA29` can install every one of these six additional type-$16 poses when
@@ -133,7 +142,7 @@ internal static void VerifySamusGrappleSwingAndRelease()
     // compiled mechanics supply +11.F4 X velocity, zero Y velocity, angle $C000,
     // and (+2,+2) hand origin minus the native eight-pixel pose correction.
     // Flare presentation is deliberately synthetic.
-    WritePoseDefinition(bus, (int)SamusPoseId.FallingRightPose,
+    WritePoseDefinition(bus, SamusPoseNumbers.Number(SamusPoseId.FallingRightPose),
         [0x08, 0x06, 0xff, 0x02, 0x00, 0x00, 0x05, 0x15]);
     WriteGrappleFlareOrigin(bus, direction: 2, new Offset16<RoomPixels>(2, 2));
 
@@ -143,25 +152,25 @@ internal static void VerifySamusGrappleSwingAndRelease()
     // A type-$E/BTS-$00 block is persistent grapple PLM $D0D8 and returns flags $41.
     // Put it at (3,3): the first frame's four 16.16 substeps end at X=45, then frame two's
     // first substep reaches X=48 and must center the accepted endpoint at (56,56).
-    var firingBlocks = new ushort[8 * 8];
-    firingBlocks[3 * 8 + 3] = 0xe000;
-    RoomLevelData firingLevel = CreateRoom(new(8, 8), firingBlocks, new byte[firingBlocks.Length]);
+    var firingBlocks = new RoomTerrainBlock[8 * 8];
+    firingBlocks[3 * 8 + 3] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.GrappleBlock);
+    RoomLevelData firingLevel = CreateRoom(new(8, 8), firingBlocks, new RoomBlockBehavior[firingBlocks.Length]);
 
     // Samus at Y=56 puts the corrected firing endpoint at Y=50 inside the target.
     // Samus minus its centered anchor is (-24,0), exactly angle $C0.
-    WriteGrappleSwingFrame(bus, angle: 0xc0, frame: 5);
+    WriteGrappleSwingFrame(swingFrames, angle: 0xc0, frame: 5);
 
     SamusState firingSamus = CreateSamus(SamusPoseId.FallingRightPose, new(32, 56));
-    firingSamus.Kinematics.YSpeed = firingSamus.Kinematics.YSpeed.WithWhole(1); // selects moving-vertically connection table $C3EE
-    SamusGrappleMovement.BeginFiring(firingSamus);
+    firingSamus.Kinematics.VerticalVelocity = firingSamus.Kinematics.VerticalVelocity.WithSpeed(firingSamus.Kinematics.VerticalVelocity.Speed.WithWhole(1)); // selects moving-vertically connection table $C3EE
+    SamusGrappleMovement.BeginFiring(firingSamus, SuperMetroid.Core.Input.GameplayAction.None);
     AssertEqual(GrapplePhase.Firing, firingSamus.Grapple.Phase, "grapple firing phase");
-    AssertEqual(0x0bf4, firingSamus.Grapple.ExtensionVelocity.X.SignedRawValue,
+    AssertEqual(0x0bf4, firingSamus.Grapple.ExtensionVelocity.X.InTwoHundredFiftySixthsOfPixel,
         "grapple X extension velocity comes from ROM");
     AssertEqual(34, firingSamus.Grapple.Anchor.X, "grapple initial endpoint X");
     AssertEqual(50, firingSamus.Grapple.Anchor.Y, "grapple initial endpoint Y");
 
-    GrappleMovementResult extending = SamusGrappleMovement.StepFiring(
-firingLevel, firingSamus, SnesButton.X);
+    GrappleMovementResult extending = SamusGrappleMovement.StepFiringAndCommit(
+firingLevel, firingSamus, GameplayAction.Shoot, roomObjects: SamusRoomObjectFixtures.Uninstalled, enemyCollision: GrappleEnemyFixtures.NoEnemy);
     AssertTrue(extending.Fired && extending.Phase == GrapplePhase.Firing && !extending.OwnsMovement,
         "unobstructed firing remains live without stealing ordinary body movement");
     AssertEqual(12, firingSamus.Grapple.RopeLength, "firing length grows by twelve");
@@ -169,9 +178,11 @@ firingLevel, firingSamus, SnesButton.X);
         "four fractional collision substeps publish the exact first-frame endpoint");
 
     GrappleMovementResult connected = SamusGrappleMovement.StepFiring(
-firingLevel, firingSamus, SnesButton.X);
-    AssertTrue(connected.Phase is GrapplePhase.ConnectedSwinging or GrapplePhase.ConnectedLocked && connected.OwnsMovement,
+firingLevel, firingSamus, GameplayAction.Shoot, roomObjects: SamusRoomObjectFixtures.Uninstalled, enemyCollision: GrappleEnemyFixtures.NoEnemy);
+    AssertTrue(connected.Phase is GrapplePhase.ConnectedSwinging or GrapplePhase.ConnectedLocked && connected.PendingConnection is not null,
         "persistent grapple block establishes connected movement");
+    Position16<RoomPixels>? connectedCameraPrevious = connected.CommitPendingPose(
+        firingSamus, firingLevel, frameCounter: 0, SamusRoomObjectFixtures.Uninstalled);
     AssertEqual(GrapplePhase.ConnectedSwinging, firingSamus.Grapple.Phase,
         "block acquisition installs swinging function");
     AssertEqual(55, firingSamus.Grapple.Anchor.X,
@@ -185,16 +196,16 @@ firingLevel, firingSamus, SnesButton.X);
         "accepted connection publishes native rope Start X");
     AssertEqual(56, firingSamus.Grapple.RopeStart.Y,
         "accepted connection publishes native rope Start Y");
-    AssertEqual(firingSamus.Grapple.RopeStart.X, firingSamus.Grapple.BeamStart.X,
+    AssertEqual(firingSamus.Grapple.RopeStart.X, firingSamus.Grapple.FlareOrigin.X,
         "swing command copies rope Start X into flare/draw X");
-    AssertEqual(firingSamus.Grapple.RopeStart.Y, firingSamus.Grapple.BeamStart.Y,
+    AssertEqual(firingSamus.Grapple.RopeStart.Y, firingSamus.Grapple.FlareOrigin.Y,
         "swing command copies rope Start Y into flare/draw Y");
-    AssertEqual(0, firingSamus.Kinematics.YSpeed.Whole,
+    AssertEqual(0, firingSamus.Kinematics.VerticalVelocity.Speed.Whole,
         "connection common tail clears whole Y speed");
     AssertEqual(0, firingSamus.Position.X.Whole, "native frame $18 offsets body thirty-one pixels left of rope start");
-    AssertEqual(12, (connected.CameraPrevious ?? throw new InvalidOperationException("Verification requires connected.CameraPrevious.")).X,
+    AssertEqual(12, (connectedCameraPrevious ?? throw new InvalidOperationException("Verification requires the connection's camera clamp.")).X,
         "connection common tail clamps previous X to twelve pixels from native body");
-    AssertEqual(59, connected.CameraPrevious.Value.Y,
+    AssertEqual(59, connectedCameraPrevious.Value.Y,
         "connection common tail clamps previous Y to twelve pixels from native body");
 
     // The Grapple-speedkeep movie connects on the same frame that hit-interruption
@@ -206,28 +217,26 @@ firingLevel, firingSamus, SnesButton.X);
     SamusState deferredConnectionSamus = CreateSamus(
         SamusPoseId.FallingRightPose,
         new(32, 56));
-    deferredConnectionSamus.Kinematics.YSpeed = deferredConnectionSamus.Kinematics.YSpeed.WithWhole(1);
-    SamusGrappleMovement.BeginFiring(deferredConnectionSamus);
-    SamusGrappleMovement.StepFiring(
+    deferredConnectionSamus.Kinematics.VerticalVelocity = deferredConnectionSamus.Kinematics.VerticalVelocity.WithSpeed(deferredConnectionSamus.Kinematics.VerticalVelocity.Speed.WithWhole(1));
+    SamusGrappleMovement.BeginFiring(deferredConnectionSamus, SuperMetroid.Core.Input.GameplayAction.None);
+    SamusGrappleMovement.StepFiringAndCommit(
 
         firingLevel,
         deferredConnectionSamus,
-        SnesButton.X);
+        GameplayAction.Shoot, roomObjects: SamusRoomObjectFixtures.Uninstalled, enemyCollision: GrappleEnemyFixtures.NoEnemy);
     deferredConnectionSamus.Pose = SamusPoseId.NormalJumpForwardLeftPose;
     // Native frame 411 is already aimed left while the previously launched endpoint
     // reaches its block. Keep that accepted direction in sync so the firing-pose-change
     // pre-handler does not legitimately restart the beam before collision dispatch.
     deferredConnectionSamus.Grapple.FireDirection = SuperMetroid.Core.Samus.Projectiles.SamusProjectileDirection.Left;
-    deferredConnectionSamus.HorizontalSpeed.BaseSpeed = new SnesUnsignedSixteenSixteen(1, 0x4000);
-    deferredConnectionSamus.HorizontalSpeed.ExtraRunSpeed = new SnesUnsignedSixteenSixteen(0, 0xb000);
-    deferredConnectionSamus.Kinematics.YSpeed = new SnesUnsignedSixteenSixteen(3, 0x6070);
+    deferredConnectionSamus.HorizontalSpeed.BaseSpeed = new UnsignedSixteenSixteen(1, 0x4000);
+    deferredConnectionSamus.HorizontalSpeed.ExtraRunSpeed = new UnsignedSixteenSixteen(0, 0xb000);
+    deferredConnectionSamus.Kinematics.VerticalVelocity = deferredConnectionSamus.Kinematics.VerticalVelocity.WithSpeed(new UnsignedSixteenSixteen(3, 0x6070));
 
     GrappleMovementResult deferredConnection = SamusGrappleMovement.StepFiring(
-
         firingLevel,
         deferredConnectionSamus,
-        SnesButton.X,
-        connectionPoseChange: GrapplePoseChange.Deferred);
+        GameplayAction.Shoot, roomObjects: SamusRoomObjectFixtures.Uninstalled, enemyCollision: GrappleEnemyFixtures.NoEnemy);
     AssertTrue(deferredConnection.Phase is GrapplePhase.ConnectedSwinging or GrapplePhase.ConnectedLocked && !deferredConnection.OwnsMovement,
         "connection publishes its pose without prematurely taking beta movement");
     AssertEqual(GrapplePhase.ConnectedSwinging, deferredConnectionSamus.Grapple.Phase,
@@ -240,12 +249,12 @@ firingLevel, firingSamus, SnesButton.X);
         "suppressed Grapple pose retains base fractional speed");
     AssertEqual(0xb000, deferredConnectionSamus.HorizontalSpeed.ExtraRunSpeed.Fraction,
         "suppressed Grapple pose retains extra running momentum");
-    AssertEqual(3, deferredConnectionSamus.Kinematics.YSpeed.Whole,
+    AssertEqual(3, deferredConnectionSamus.Kinematics.VerticalVelocity.Speed.Whole,
         "suppressed Grapple pose retains vertical whole speed");
-    AssertEqual(0x6070, deferredConnectionSamus.Kinematics.YSpeed.Fraction,
+    AssertEqual(0x6070, deferredConnectionSamus.Kinematics.VerticalVelocity.Speed.Fraction,
         "suppressed Grapple pose retains vertical fractional speed");
     AssertTrue(deferredConnection.PendingConnection is
-        { Pose: SamusPoseId.GrappleSwingLeftPose, Swinging: true },
+        { Pose: SamusPoseId.GrappleSwingLeftPose, Kind: GrappleConnectionKind.Swinging },
         "connection exposes the lower-priority command-nine pose for late dispatch");
     AssertTrue(!deferredConnection.CameraPrevious.HasValue,
         "suppressed connection does not run command-nine camera correction");
@@ -254,32 +263,32 @@ firingLevel, firingSamus, SnesButton.X);
     // independent bank-$84 object and clears BTS before returning flags $41. This direct
     // firing test guards the integration seam; the complete ROM instruction timeline is
     // verified separately below.
-    var breakableFiringBlocks = new ushort[8 * 8];
-    var breakableFiringBts = new byte[breakableFiringBlocks.Length];
-    breakableFiringBlocks[3 * 8 + 3] = 0xe000;
-    breakableFiringBts[3 * 8 + 3] = 1;
+    var breakableFiringBlocks = new RoomTerrainBlock[8 * 8];
+    var breakableFiringBts = new RoomBlockBehavior[breakableFiringBlocks.Length];
+    breakableFiringBlocks[3 * 8 + 3] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.GrappleBlock);
+    breakableFiringBts[3 * 8 + 3] = RoomBlockBehaviorCodec.Decode(1);
     RoomLevelData breakableFiringLevel = CreateRoom(new(8, 8), breakableFiringBlocks, breakableFiringBts);
     SamusState breakableFiringSamus = CreateSamus(SamusPoseId.FallingRightPose, new(32, 56));
-    breakableFiringSamus.Kinematics.YSpeed = breakableFiringSamus.Kinematics.YSpeed.WithWhole(1);
-    var breakableFiringPlms = PlmFixtures.Unbound();
-    SamusGrappleMovement.BeginFiring(breakableFiringSamus);
-    SamusGrappleMovement.StepFiring(
+    breakableFiringSamus.Kinematics.VerticalVelocity = breakableFiringSamus.Kinematics.VerticalVelocity.WithSpeed(breakableFiringSamus.Kinematics.VerticalVelocity.Speed.WithWhole(1));
+    var breakableFiringObjects = RoomObjectFixtures.Unbound();
+    SamusGrappleMovement.BeginFiring(breakableFiringSamus, SuperMetroid.Core.Input.GameplayAction.None);
+    SamusGrappleMovement.StepFiringAndCommit(
 
         breakableFiringLevel,
         breakableFiringSamus,
-        SnesButton.X,
-        breakableFiringPlms);
-    GrappleMovementResult breakableConnection = SamusGrappleMovement.StepFiring(
+        GameplayAction.Shoot,
+        breakableFiringObjects, enemyCollision: GrappleEnemyFixtures.NoEnemy);
+    GrappleMovementResult breakableConnection = SamusGrappleMovement.StepFiringAndCommit(
 
         breakableFiringLevel,
         breakableFiringSamus,
-        SnesButton.X,
-        breakableFiringPlms);
+        GameplayAction.Shoot,
+        breakableFiringObjects, enemyCollision: GrappleEnemyFixtures.NoEnemy);
     AssertTrue(breakableConnection.Phase is GrapplePhase.ConnectedSwinging or GrapplePhase.ConnectedLocked,
         "BTS-one grapple firing connects through PLM setup");
-    AssertEqual(1, breakableFiringPlms.SlotTable.ActiveCount,
+    AssertEqual(1, breakableFiringObjects.Places.ActiveCount,
         "BTS-one acquisition installs one independent room PLM");
-    AssertEqual(0, breakableFiringLevel.GetCollisionBlock(new(3, 3)).Bts.Value,
+    AssertEqual(0, RoomBlockBehaviorCodec.Encode(breakableFiringLevel.GetCollisionBlock(new(3, 3)).Behavior),
         "BTS-one acquisition synchronously clears low BTS byte");
 
     // Bank $94 does not treat extension blocks as collision results of their own. Instead,
@@ -288,19 +297,19 @@ firingLevel, firingSamus, SnesButton.X);
     // a persistent type-$E target at (4,3). Connecting proves the indirection is followed;
     // ending in the physical (3,3) cell, rather than (4,3), proves the visible endpoint stays in the
     // extension cell exactly as GrappleCollision_XBlock/YBlock do in the original routine.
-    var horizontalExtensionBlocks = new ushort[8 * 8];
-    var horizontalExtensionBts = new byte[horizontalExtensionBlocks.Length];
-    horizontalExtensionBlocks[3 * 8 + 3] = 0x5000;
-    horizontalExtensionBts[3 * 8 + 3] = 1;
-    horizontalExtensionBlocks[3 * 8 + 4] = 0xe000;
+    var horizontalExtensionBlocks = new RoomTerrainBlock[8 * 8];
+    var horizontalExtensionBts = new RoomBlockBehavior[horizontalExtensionBlocks.Length];
+    horizontalExtensionBlocks[3 * 8 + 3] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.HorizontalExtension);
+    horizontalExtensionBts[3 * 8 + 3] = RoomBlockBehaviorCodec.Decode(1);
+    horizontalExtensionBlocks[3 * 8 + 4] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.GrappleBlock);
     RoomLevelData horizontalExtensionLevel = CreateRoom(new(8, 8), horizontalExtensionBlocks, horizontalExtensionBts);
     SamusState horizontalExtensionSamus = CreateSamus(SamusPoseId.FallingRightPose, new(32, 56));
-    horizontalExtensionSamus.Kinematics.YSpeed = horizontalExtensionSamus.Kinematics.YSpeed.WithWhole(1);
-    SamusGrappleMovement.BeginFiring(horizontalExtensionSamus);
-    SamusGrappleMovement.StepFiring(
-horizontalExtensionLevel, horizontalExtensionSamus, SnesButton.X);
-    GrappleMovementResult horizontalExtensionConnection = SamusGrappleMovement.StepFiring(
-horizontalExtensionLevel, horizontalExtensionSamus, SnesButton.X);
+    horizontalExtensionSamus.Kinematics.VerticalVelocity = horizontalExtensionSamus.Kinematics.VerticalVelocity.WithSpeed(horizontalExtensionSamus.Kinematics.VerticalVelocity.Speed.WithWhole(1));
+    SamusGrappleMovement.BeginFiring(horizontalExtensionSamus, SuperMetroid.Core.Input.GameplayAction.None);
+    SamusGrappleMovement.StepFiringAndCommit(
+horizontalExtensionLevel, horizontalExtensionSamus, GameplayAction.Shoot, roomObjects: SamusRoomObjectFixtures.Uninstalled, enemyCollision: GrappleEnemyFixtures.NoEnemy);
+    GrappleMovementResult horizontalExtensionConnection = SamusGrappleMovement.StepFiringAndCommit(
+horizontalExtensionLevel, horizontalExtensionSamus, GameplayAction.Shoot, roomObjects: SamusRoomObjectFixtures.Uninstalled, enemyCollision: GrappleEnemyFixtures.NoEnemy);
     AssertTrue(horizontalExtensionConnection.Phase is GrapplePhase.ConnectedSwinging or GrapplePhase.ConnectedLocked,
         "horizontal extension BTS dispatches its referenced grapple block");
     AssertEqual(55, horizontalExtensionSamus.Grapple.Anchor.X,
@@ -310,19 +319,19 @@ horizontalExtensionLevel, horizontalExtensionSamus, SnesButton.X);
     // (3,3) therefore dispatches (3,4), while the accepted endpoint still centers in (3,3).
     // This test is intentionally separate from the horizontal case: confusing the two
     // formulas is easy and can appear correct in rooms whose nearby cells happen to be air.
-    var verticalExtensionBlocks = new ushort[8 * 8];
-    var verticalExtensionBts = new byte[verticalExtensionBlocks.Length];
-    verticalExtensionBlocks[3 * 8 + 3] = 0xd000;
-    verticalExtensionBts[3 * 8 + 3] = 1;
-    verticalExtensionBlocks[4 * 8 + 3] = 0xe000;
+    var verticalExtensionBlocks = new RoomTerrainBlock[8 * 8];
+    var verticalExtensionBts = new RoomBlockBehavior[verticalExtensionBlocks.Length];
+    verticalExtensionBlocks[3 * 8 + 3] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.VerticalExtension);
+    verticalExtensionBts[3 * 8 + 3] = RoomBlockBehaviorCodec.Decode(1);
+    verticalExtensionBlocks[4 * 8 + 3] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.GrappleBlock);
     RoomLevelData verticalExtensionLevel = CreateRoom(new(8, 8), verticalExtensionBlocks, verticalExtensionBts);
     SamusState verticalExtensionSamus = CreateSamus(SamusPoseId.FallingRightPose, new(32, 56));
-    verticalExtensionSamus.Kinematics.YSpeed = verticalExtensionSamus.Kinematics.YSpeed.WithWhole(1);
-    SamusGrappleMovement.BeginFiring(verticalExtensionSamus);
-    SamusGrappleMovement.StepFiring(
-verticalExtensionLevel, verticalExtensionSamus, SnesButton.X);
-    GrappleMovementResult verticalExtensionConnection = SamusGrappleMovement.StepFiring(
-verticalExtensionLevel, verticalExtensionSamus, SnesButton.X);
+    verticalExtensionSamus.Kinematics.VerticalVelocity = verticalExtensionSamus.Kinematics.VerticalVelocity.WithSpeed(verticalExtensionSamus.Kinematics.VerticalVelocity.Speed.WithWhole(1));
+    SamusGrappleMovement.BeginFiring(verticalExtensionSamus, SuperMetroid.Core.Input.GameplayAction.None);
+    SamusGrappleMovement.StepFiringAndCommit(
+verticalExtensionLevel, verticalExtensionSamus, GameplayAction.Shoot, roomObjects: SamusRoomObjectFixtures.Uninstalled, enemyCollision: GrappleEnemyFixtures.NoEnemy);
+    GrappleMovementResult verticalExtensionConnection = SamusGrappleMovement.StepFiringAndCommit(
+verticalExtensionLevel, verticalExtensionSamus, GameplayAction.Shoot, roomObjects: SamusRoomObjectFixtures.Uninstalled, enemyCollision: GrappleEnemyFixtures.NoEnemy);
     AssertTrue(verticalExtensionConnection.Phase is GrapplePhase.ConnectedSwinging or GrapplePhase.ConnectedLocked,
         "vertical extension BTS dispatches its referenced grapple block");
     AssertEqual(56, verticalExtensionSamus.Grapple.Anchor.Y,
@@ -330,15 +339,15 @@ verticalExtensionLevel, verticalExtensionSamus, SnesButton.X);
 
     // Ordinary solid-family blocks return carry with overflow clear. That is not a rope
     // connection: firing moves to the one-call cancellation function, matching $94:A8E5.
-    var solidBlocks = new ushort[8 * 8];
-    solidBlocks[3 * 8 + 3] = 0x8000;
-    RoomLevelData solidLevel = CreateRoom(new(8, 8), solidBlocks, new byte[solidBlocks.Length]);
+    var solidBlocks = new RoomTerrainBlock[8 * 8];
+    solidBlocks[3 * 8 + 3] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.SolidBlock);
+    RoomLevelData solidLevel = CreateRoom(new(8, 8), solidBlocks, new RoomBlockBehavior[solidBlocks.Length]);
     SamusState solidCollisionSamus = CreateSamus(SamusPoseId.FallingRightPose, new(32, 56));
-    SamusGrappleMovement.BeginFiring(solidCollisionSamus);
-    SamusGrappleMovement.StepFiring(
-solidLevel, solidCollisionSamus, SnesButton.X);
-    GrappleMovementResult solidCancellation = SamusGrappleMovement.StepFiring(
-solidLevel, solidCollisionSamus, SnesButton.X);
+    SamusGrappleMovement.BeginFiring(solidCollisionSamus, SuperMetroid.Core.Input.GameplayAction.None);
+    SamusGrappleMovement.StepFiringAndCommit(
+solidLevel, solidCollisionSamus, GameplayAction.Shoot, roomObjects: SamusRoomObjectFixtures.Uninstalled, enemyCollision: GrappleEnemyFixtures.NoEnemy);
+    GrappleMovementResult solidCancellation = SamusGrappleMovement.StepFiringAndCommit(
+solidLevel, solidCollisionSamus, GameplayAction.Shoot, roomObjects: SamusRoomObjectFixtures.Uninstalled, enemyCollision: GrappleEnemyFixtures.NoEnemy);
     AssertTrue(solidCancellation.Phase == GrapplePhase.CancelPending,
         "solid block queues grapple firing cancellation");
 
@@ -353,24 +362,24 @@ solidLevel, solidCollisionSamus, SnesButton.X);
         new VerifySamusGrappleSwingAndReleaseCase(0x83, false, false, 0),
     })
     {
-        var spikeBlocks = new ushort[8 * 8];
-        var spikeBts = new byte[spikeBlocks.Length];
-        spikeBlocks[3 * 8 + 3] = 0xa000;
-        spikeBts[3 * 8 + 3] = behavior;
+        var spikeBlocks = new RoomTerrainBlock[8 * 8];
+        var spikeBts = new RoomBlockBehavior[spikeBlocks.Length];
+        spikeBlocks[3 * 8 + 3] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.SpikeBlock);
+        spikeBts[3 * 8 + 3] = RoomBlockBehaviorCodec.Decode(behavior);
         RoomLevelData spikeLevel = CreateRoom(new(8, 8), spikeBlocks, spikeBts);
         SamusState spikeSamus = CreateSamus(SamusPoseId.FallingRightPose, new(32, 56));
-        spikeSamus.Kinematics.YSpeed = spikeSamus.Kinematics.YSpeed.WithWhole(1);
-        SamusGrappleMovement.BeginFiring(spikeSamus);
-        SamusGrappleMovement.StepFiring(
-spikeLevel, spikeSamus, SnesButton.X);
-        GrappleMovementResult spikeReaction = SamusGrappleMovement.StepFiring(
-spikeLevel, spikeSamus, SnesButton.X);
+        spikeSamus.Kinematics.VerticalVelocity = spikeSamus.Kinematics.VerticalVelocity.WithSpeed(spikeSamus.Kinematics.VerticalVelocity.Speed.WithWhole(1));
+        SamusGrappleMovement.BeginFiring(spikeSamus, SuperMetroid.Core.Input.GameplayAction.None);
+        SamusGrappleMovement.StepFiringAndCommit(
+spikeLevel, spikeSamus, GameplayAction.Shoot, roomObjects: SamusRoomObjectFixtures.Uninstalled, enemyCollision: GrappleEnemyFixtures.NoEnemy);
+        GrappleMovementResult spikeReaction = SamusGrappleMovement.StepFiringAndCommit(
+spikeLevel, spikeSamus, GameplayAction.Shoot, roomObjects: SamusRoomObjectFixtures.Uninstalled, enemyCollision: GrappleEnemyFixtures.NoEnemy);
 
         AssertEqual(expectedConnection, spikeReaction.Phase is GrapplePhase.ConnectedSwinging or GrapplePhase.ConnectedLocked,
             $"firing spike BTS ${behavior:X2} connection flag");
         AssertEqual(expectedCancellation, spikeReaction.Phase == GrapplePhase.CancelPending,
             $"firing spike BTS ${behavior:X2} cancellation flag");
-        AssertEqual(expectedDamage, spikeSamus.LiquidPhysics.PeriodicDamage,
+        AssertEqual(expectedDamage, spikeSamus.PeriodicDamage.Pending.Whole,
             $"firing spike BTS ${behavior:X2} periodic damage");
     }
 
@@ -379,55 +388,55 @@ spikeLevel, spikeSamus, SnesButton.X);
     // and seven therefore remain air; their solid twins C and F cancel the live beam.
     // BTS C selects one of the retail no-op projectile-shot PLMs for types four/C, proving
     // that the shared reaction side effect is retained independently of collision carry.
-    foreach ((ushort collisionWord, bool expectedCancellation, int expectedPlms) in new[]
+    foreach ((RoomCollisionType collisionKind, bool expectedCancellation, int expectedObjects) in new[]
     {
         // `$94:A85B` runs all four fractional probes unless a carry+overflow connection
         // is accepted. Both air type four and solid type C therefore allocate four
         // one-handler native no-op slots; only the fourth reaction decides cancellation.
-        new SamusGrappleVerifySamusGrappleSwingAndReleaseCase2(0x4000, false, 4),
-        new SamusGrappleVerifySamusGrappleSwingAndReleaseCase2(0x7000, false, 0),
-        new SamusGrappleVerifySamusGrappleSwingAndReleaseCase2(0xc000, true, 4),
-        new SamusGrappleVerifySamusGrappleSwingAndReleaseCase2(0xf000, true, 0),
+        new SamusGrappleVerifySamusGrappleSwingAndReleaseCase2(RoomCollisionType.ShootableAir, false, 4),
+        new SamusGrappleVerifySamusGrappleSwingAndReleaseCase2(RoomCollisionType.BombableAir, false, 0),
+        new SamusGrappleVerifySamusGrappleSwingAndReleaseCase2(RoomCollisionType.ShootableBlock, true, 4),
+        new SamusGrappleVerifySamusGrappleSwingAndReleaseCase2(RoomCollisionType.BombableBlock, true, 0),
     })
     {
-        var endpointBlocks = new ushort[8 * 8];
-        var endpointBts = new byte[endpointBlocks.Length];
-        endpointBlocks[3 * 8 + 3] = collisionWord;
-        endpointBts[3 * 8 + 3] = 0x0c;
+        var endpointBlocks = new RoomTerrainBlock[8 * 8];
+        var endpointBts = new RoomBlockBehavior[endpointBlocks.Length];
+        endpointBlocks[3 * 8 + 3] = RoomTerrainBlock.Of(0, BlockMirroring.None, collisionKind);
+        endpointBts[3 * 8 + 3] = RoomBlockBehaviorCodec.Decode(0x0c);
         RoomLevelData endpointLevel = CreateRoom(new(8, 8), endpointBlocks, endpointBts);
-        var endpointPlms = PlmFixtures.Unbound();
+        var endpointObjects = RoomObjectFixtures.Unbound();
         SamusState endpointSamus = CreateSamus(SamusPoseId.FallingRightPose, new(32, 56));
-        SamusGrappleMovement.BeginFiring(endpointSamus);
-        SamusGrappleMovement.StepFiring(
-endpointLevel, endpointSamus, SnesButton.X, endpointPlms);
-        GrappleMovementResult endpointReaction = SamusGrappleMovement.StepFiring(
-endpointLevel, endpointSamus, SnesButton.X, endpointPlms);
+        SamusGrappleMovement.BeginFiring(endpointSamus, SuperMetroid.Core.Input.GameplayAction.None);
+        SamusGrappleMovement.StepFiringAndCommit(
+endpointLevel, endpointSamus, GameplayAction.Shoot, endpointObjects, enemyCollision: GrappleEnemyFixtures.NoEnemy);
+        GrappleMovementResult endpointReaction = SamusGrappleMovement.StepFiringAndCommit(
+endpointLevel, endpointSamus, GameplayAction.Shoot, endpointObjects, enemyCollision: GrappleEnemyFixtures.NoEnemy);
 
         AssertEqual(expectedCancellation, endpointReaction.Phase == GrapplePhase.CancelPending,
-            $"grapple endpoint type ${(collisionWord >> 12):X1} cancellation topology");
+            $"grapple endpoint {collisionKind} cancellation topology");
         AssertEqual(!expectedCancellation, endpointReaction.Fired,
-            $"grapple endpoint type ${(collisionWord >> 12):X1} live-beam topology");
-        AssertEqual(expectedPlms, endpointPlms.SlotTable.ActiveCount,
-            $"grapple endpoint type ${(collisionWord >> 12):X1} shared PLM side effect");
+            $"grapple endpoint {collisionKind} live-beam topology");
+        AssertEqual(expectedObjects, endpointObjects.Places.ActiveCount,
+            $"grapple endpoint {collisionKind} shared PLM side effect");
     }
 
     // Length grows before collision checks. Values 12..120 receive their four probes, but
     // the next addition produces 132 and queues cancellation without moving the endpoint.
-    var emptyWideBlocks = new ushort[16 * 8];
-    RoomLevelData emptyWideLevel = CreateRoom(new(16, 8), emptyWideBlocks, new byte[emptyWideBlocks.Length]);
+    var emptyWideBlocks = new RoomTerrainBlock[16 * 8];
+    RoomLevelData emptyWideLevel = CreateRoom(new(16, 8), emptyWideBlocks, new RoomBlockBehavior[emptyWideBlocks.Length]);
     SamusState rangeLimitedSamus = CreateSamus(SamusPoseId.FallingRightPose, new(32, 56));
-    SamusGrappleMovement.BeginFiring(rangeLimitedSamus);
+    SamusGrappleMovement.BeginFiring(rangeLimitedSamus, SuperMetroid.Core.Input.GameplayAction.None);
     for (int firingFrame = 0; firingFrame < 10; firingFrame++)
     {
-        GrappleMovementResult liveRange = SamusGrappleMovement.StepFiring(
-emptyWideLevel, rangeLimitedSamus, SnesButton.X);
+        GrappleMovementResult liveRange = SamusGrappleMovement.StepFiringAndCommit(
+emptyWideLevel, rangeLimitedSamus, GameplayAction.Shoot, roomObjects: SamusRoomObjectFixtures.Uninstalled, enemyCollision: GrappleEnemyFixtures.NoEnemy);
         AssertTrue(liveRange.Fired, $"grapple range frame {firingFrame} remains live");
     }
     AssertEqual(120, rangeLimitedSamus.Grapple.RopeLength,
         "last collision-tested grapple firing length");
     ushort endpointBeforeRangeCancellation = rangeLimitedSamus.Grapple.Anchor.X;
-    GrappleMovementResult rangeCancellation = SamusGrappleMovement.StepFiring(
-emptyWideLevel, rangeLimitedSamus, SnesButton.X);
+    GrappleMovementResult rangeCancellation = SamusGrappleMovement.StepFiringAndCommit(
+emptyWideLevel, rangeLimitedSamus, GameplayAction.Shoot, roomObjects: SamusRoomObjectFixtures.Uninstalled, enemyCollision: GrappleEnemyFixtures.NoEnemy);
     AssertTrue(rangeCancellation.Phase == GrapplePhase.CancelPending,
         "grapple queues cancellation when pre-collision length reaches 128");
     AssertEqual(endpointBeforeRangeCancellation, rangeLimitedSamus.Grapple.Anchor.X,
@@ -435,15 +444,15 @@ emptyWideLevel, rangeLimitedSamus, SnesButton.X);
 
     // Release-of-Shoot is checked before extension. Cancellation remains queued for one
     // function call, mirroring the bank-$9B pointer change rather than disappearing early.
-    var cancelledSamus = new SamusState
+    var cancelledSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Pose = SamusPoseId.FallingRightPose,
         Position = FixedPosition<RoomPixels>.FromWhole(new(32, 48)),
     };
     BindGrapplePresentation(cancelledSamus);
-    SamusGrappleMovement.BeginFiring(cancelledSamus);
-    GrappleMovementResult cancelQueued = SamusGrappleMovement.StepFiring(
-firingLevel, cancelledSamus, controllerInput: 0);
+    SamusGrappleMovement.BeginFiring(cancelledSamus, SuperMetroid.Core.Input.GameplayAction.None);
+    GrappleMovementResult cancelQueued = SamusGrappleMovement.StepFiringAndCommit(
+firingLevel, cancelledSamus, controllerInput: 0, roomObjects: SamusRoomObjectFixtures.Uninstalled, enemyCollision: GrappleEnemyFixtures.NoEnemy);
     AssertTrue(cancelQueued.Phase == GrapplePhase.CancelPending,
         "released firing queues cancellation");
     GrappleMovementResult cancelled =
@@ -455,8 +464,8 @@ firingLevel, cancelledSamus, controllerInput: 0);
     // route. Filling this isolated room with persistent type-$E blocks makes every
     // endpoint connect on its first substep, while each authored direction still
     // selects its own four-byte {function, handler} record and pose.
-    var connectionBlocks = Enumerable.Repeat((ushort)0xe000, 8 * 8).ToArray();
-    RoomLevelData connectionLevel = CreateRoom(new(8, 8), connectionBlocks, new byte[connectionBlocks.Length]);
+    var connectionBlocks = Enumerable.Repeat(RoomTerrainBlock.Of(0x000, BlockMirroring.None, RoomCollisionType.GrappleBlock), 8 * 8).ToArray();
+    RoomLevelData connectionLevel = CreateRoom(new(8, 8), connectionBlocks, new RoomBlockBehavior[connectionBlocks.Length]);
     byte[][] expectedConnectionPoses =
     [
         // Default stationary table `$C3C6`.
@@ -486,15 +495,15 @@ firingLevel, cancelledSamus, controllerInput: 0);
                 : SamusMovementType.Falling;
             // Exercise the whole connection-table cross-product through real authored
             // aim/movement combinations. Immutable mechanics metadata is not test input.
-            int sourcePoseIndex = Enumerable.Range(0, 253).FirstOrDefault(pose =>
-                SamusPoseDispatchDefinitions.ReadMovement((SamusPoseId)pose) == (byte)sourceMovementType &&
-                SamusPoseAimDefinitions.Read((SamusPoseId)pose) == direction,
+            int sourcePoseIndex = Enumerable.Range(0, 253).Where(SamusPoseNumbering.NamesPose).FirstOrDefault(pose =>
+                SamusPoseMetadata.ReadMovementType(SamusPoseNumbering.FromNumber(pose)) == sourceMovementType &&
+                (SamusPoseMetadata.ReadAim(SamusPoseNumbering.FromNumber(pose)) as SamusPoseAim.Aiming)?.Direction == SuperMetroid.AssetExtraction.Samus.SamusProjectileDirectionCodec.FromAimIndex(direction),
                 -1);
             if (sourcePoseIndex < 0)
                 continue;
-            SamusPoseId sourcePose = (SamusPoseId)sourcePoseIndex;
+            SamusPoseId sourcePose = SamusPoseNumbering.FromNumber(sourcePoseIndex);
 
-            var connectionSamus = new SamusState
+            var connectionSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
             {
                 Pose = sourcePose,
                 Position = FixedPosition<RoomPixels>.FromWhole(new(40, 40)),
@@ -505,20 +514,21 @@ firingLevel, cancelledSamus, controllerInput: 0);
             {
                 // A nonzero fractional half alone must select the vertical table and must
                 // be cleared by the shared special-pose-command tail after connection.
-                connectionSamus.Kinematics.YSpeed = connectionSamus.Kinematics.YSpeed.WithFraction(1);
+                connectionSamus.Kinematics.VerticalVelocity = connectionSamus.Kinematics.VerticalVelocity.WithSpeed(connectionSamus.Kinematics.VerticalVelocity.Speed.WithFraction(1));
             }
             connectionSamus.HorizontalSpeed.AccelerationMode = SamusAccelerationMode.Turning;
-            connectionSamus.HorizontalSpeed.BaseSpeed = new SnesUnsignedSixteenSixteen(1, 2);
-            connectionSamus.HorizontalSpeed.ExtraRunSpeed = new SnesUnsignedSixteenSixteen(3, 4);
+            connectionSamus.HorizontalSpeed.BaseSpeed = new UnsignedSixteenSixteen(1, 2);
+            connectionSamus.HorizontalSpeed.ExtraRunSpeed = new UnsignedSixteenSixteen(3, 4);
 
-            SamusGrappleMovement.BeginFiring(connectionSamus);
+            SamusGrappleMovement.BeginFiring(connectionSamus, SuperMetroid.Core.Input.GameplayAction.None);
             GrappleMovementResult tableConnection = SamusGrappleMovement.StepFiring(
-
                 connectionLevel,
                 connectionSamus,
-                SnesButton.X);
+                GameplayAction.Shoot, roomObjects: SamusRoomObjectFixtures.Uninstalled, enemyCollision: GrappleEnemyFixtures.NoEnemy);
+            Position16<RoomPixels>? tableCameraPrevious = tableConnection.CommitPendingPose(
+                connectionSamus, connectionLevel, frameCounter: 0, SamusRoomObjectFixtures.Uninstalled);
 
-            SamusPoseId expectedPose = (SamusPoseId)expectedConnectionPoses[family][direction];
+            SamusPoseId expectedPose = SamusPoseNumbering.FromNumber(expectedConnectionPoses[family][direction]);
             bool expectedLocked = expectedPose is not (SamusPoseId.GrappleSwingRightPose or SamusPoseId.GrappleSwingLeftPose);
             AssertTrue(tableConnection.Phase is GrapplePhase.ConnectedSwinging or GrapplePhase.ConnectedLocked,
                 $"connection family {family} direction {direction} connects through runtime path");
@@ -530,7 +540,7 @@ firingLevel, cancelledSamus, controllerInput: 0);
                 $"connection family {family} direction {direction} function phase");
             AssertEqual(expectedLocked, tableConnection.Phase == GrapplePhase.ConnectedLocked,
                 $"connection family {family} direction {direction} locked result");
-            AssertTrue(tableConnection.CameraPrevious.HasValue,
+            AssertTrue(tableCameraPrevious.HasValue,
                 $"connection family {family} direction {direction} publishes camera clamp");
 
             AssertEqual(0, connectionSamus.HorizontalSpeed.BaseSpeed.Whole,
@@ -543,9 +553,9 @@ firingLevel, cancelledSamus, controllerInput: 0);
                 "connection clears fractional extra run speed");
             AssertEqual(SamusAccelerationMode.Turning, connectionSamus.HorizontalSpeed.AccelerationMode,
                 "connection leaves acceleration mode untouched");
-            AssertEqual(0, connectionSamus.Kinematics.YSpeed.Whole,
+            AssertEqual(0, connectionSamus.Kinematics.VerticalVelocity.Speed.Whole,
                 "connection clears whole Y speed");
-            AssertEqual(0, connectionSamus.Kinematics.YSpeed.Fraction,
+            AssertEqual(0, connectionSamus.Kinematics.VerticalVelocity.Speed.Fraction,
                 "connection clears fractional Y speed");
 
             if (expectedLocked)
@@ -564,52 +574,50 @@ firingLevel, cancelledSamus, controllerInput: 0);
                     "locked command positions Samus Y from physical rope Start");
                 AssertEqual(
                     unchecked((ushort)(connectionSamus.Position.X.Whole + rawFlareX)),
-                    connectionSamus.Grapple.BeamStart.X,
+                    connectionSamus.Grapple.FlareOrigin.X,
                     "locked command independently publishes flare/draw X");
                 AssertEqual(
                     unchecked((ushort)(connectionSamus.Position.Y.Whole + rawFlareY)),
-                    connectionSamus.Grapple.BeamStart.Y,
+                    connectionSamus.Grapple.FlareOrigin.Y,
                     "locked command independently publishes flare/draw Y");
             }
             else
             {
-                AssertEqual(connectionSamus.Grapple.RopeStart.X, connectionSamus.Grapple.BeamStart.X,
+                AssertEqual(connectionSamus.Grapple.RopeStart.X, connectionSamus.Grapple.FlareOrigin.X,
                     "swing command aliases physical Start and flare X");
-                AssertEqual(connectionSamus.Grapple.RopeStart.Y, connectionSamus.Grapple.BeamStart.Y,
+                AssertEqual(connectionSamus.Grapple.RopeStart.Y, connectionSamus.Grapple.FlareOrigin.Y,
                     "swing command aliases physical Start and flare Y");
             }
         }
     }
 
     // Preserve the original fixture record for the remaining grapple tests in this method.
-    WritePoseDefinition(bus, (int)SamusPoseId.FallingRightPose,
+    WritePoseDefinition(bus, SamusPoseNumbers.Number(SamusPoseId.FallingRightPose),
         [0x08, 0x06, 0xff, 0x02, 0x00, 0x00, 0x05, 0x15]);
 
     // Native $80 points straight down (X=0,Y=256); $81 is (-6,+255).
     // At length 50 those offsets become (0,50) and (-1,49). Negative X also
     // changes the block-anchor low nibble from eight to seven.
 
-    // Override displayed frames independently of the native physical body offsets.
-    // Both angles retain right-facing body offset (0,+46), despite art frames three/four.
-    WriteGrappleSwingFrame(bus, angle: 0x80, frame: 3);
-    WriteGrappleSwingFrame(bus, angle: 0x81, frame: 4);
+    // Override the displayed frame independently of the native physical body offsets.
+    // Angles $80 and $81 share swing direction 16, which keeps right-facing body offset (0,+46) despite art frame three.
+    WriteGrappleSwingFrame(swingFrames, angle: 0x80, frame: 3);
 
     // The already-connected pendulum fixture uses an intentionally empty 32x16 room. Its
     // six-point sweep must stay in bounds while proving that no invented terrain response
     // disturbs the pre-existing unobstructed numbers.
-    var swingBlocks = new ushort[32 * 16];
-    RoomLevelData swingLevel = CreateRoom(new(32, 16), swingBlocks, new byte[swingBlocks.Length]);
+    var swingBlocks = new RoomTerrainBlock[32 * 16];
+    RoomLevelData swingLevel = CreateRoom(new(32, 16), swingBlocks, new RoomBlockBehavior[swingBlocks.Length]);
 
-    var samus = new SamusState { Position = FixedPosition<RoomPixels>.FromWhole(new(10, 20)) };
+    var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Position = FixedPosition<RoomPixels>.FromWhole(new(10, 20)) };
 
     BindGrapplePresentation(samus);
     SamusGrappleMovement.ConnectUnobstructedSwing(
-        bus,
         samus,
         anchor: new Position16<RoomPixels>(200, 100),
         ropeLength: 50,
-        angle: SnesAngle.HalfTurn,
-        angularVelocity: 0,
+        angle: RotationAngle.HalfTurn,
+        angularVelocity: AngularSpeed.Zero,
         faceRight: true);
 
     AssertEqual(SamusPoseId.GrappleSwingRightPose, samus.Pose, "grapple connection pose");
@@ -617,38 +625,36 @@ firingLevel, cancelledSamus, controllerInput: 0);
         SamusMovementType.Grappling,
         SamusPoseMetadata.ReadMovementType(samus),
         "grapple movement type from pose record");
-    AssertEqual(200, samus.Grapple.BeamStart.X, "initial grapple beam-start X");
-    AssertEqual(154, samus.Grapple.BeamStart.Y, "initial grapple beam-start Y");
+    AssertEqual(200, samus.Grapple.FlareOrigin.X, "initial grapple beam-start X");
+    AssertEqual(154, samus.Grapple.FlareOrigin.Y, "initial grapple beam-start Y");
     AssertEqual(200, samus.Position.X.Whole, "initial grapple native body X");
     AssertEqual(200, samus.Position.Y.Whole, "initial grapple native body Y");
-    AssertEqual(3, samus.AnimationFrame, "initial grapple angle art frame");
+    AssertEqual(3, samus.AnimationNumber, "initial grapple angle art frame");
 
     // Left held at exact $8000 first applies the native +$0100 kick, then +12 input.
     // Gravity is exactly zero on that axis, so angle advances by $010C to $810C.
-    GrappleMovementResult swung = SamusGrappleMovement.Step(new SamusTerrain { Level = swingLevel }, samus, (SnesButton.X | SnesButton.Left), newlyPressedInput: 0);
+    GrappleMovementResult swung = SamusGrappleMovement.StepAndCommit(new SamusTerrain { Level = swingLevel, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, samus, (GameplayAction.Shoot | GameplayAction.Left), newlyPressedInput: 0, frameCounter: 0, enemyCollision: GrappleEnemyFixtures.NoEnemy);
     AssertEqual(GrapplePhase.ConnectedSwinging, swung.Phase, "held-shot grapple phase");
-    AssertEqual(0x010c, samus.Grapple.AngularVelocity, "bottom kick plus input acceleration");
+    AssertEqual(AngularSpeedConstants.FromFractionsOfStep(0x010c), samus.Grapple.AngularVelocity, "bottom kick plus input acceleration");
     AssertEqual(0x810c, samus.Grapple.Angle.RawValue, "unobstructed angle integration");
-    AssertEqual(198, samus.Grapple.BeamStart.X, "advanced grapple beam-start X");
-    AssertEqual(153, samus.Grapple.BeamStart.Y, "advanced grapple beam-start Y");
+    AssertEqual(198, samus.Grapple.FlareOrigin.X, "advanced grapple beam-start X");
+    AssertEqual(153, samus.Grapple.FlareOrigin.Y, "advanced grapple beam-start Y");
     AssertEqual(198, samus.Position.X.Whole, "advanced grapple native body X");
     AssertEqual(199, samus.Position.Y.Whole, "advanced grapple native body Y");
-    AssertEqual(4, samus.AnimationFrame, "advanced grapple angle art frame");
+    AssertEqual(3, samus.AnimationNumber, "advanced grapple angle keeps its swing direction's art frame");
 
     // `$90:EB86` remains installed for every noninactive host phase, but its signed native
     // function-pointer test selects beam-specific graphics only through `$9B:C832`. The
     // later one-frame functions must therefore suppress both ordinary charge flare and rope
     // while still falling through to the normal atmosphere/body/cannon/echo subroutine.
-    AssertTrue(SamusGrappleBeamDrawing.UsesGrappleDrawingHandler(GrapplePhase.Firing),
-        "grapple firing owns replacement draw handler");
-    AssertTrue(SamusGrappleBeamDrawing.UsesBeamSpecificDrawingPath(GrapplePhase.WallGrabRelease),
-        "grapple wall-release remains inside beam-specific pointer range");
-    AssertTrue(SamusGrappleBeamDrawing.UsesGrappleDrawingHandler(GrapplePhase.CancelPending),
-        "grapple cancel keeps replacement draw handler for pending frame");
-    AssertTrue(!SamusGrappleBeamDrawing.UsesBeamSpecificDrawingPath(GrapplePhase.CancelPending),
-        "grapple cancel takes ordinary body-and-echo fallback");
-    AssertTrue(!SamusGrappleBeamDrawing.UsesGrappleDrawingHandler(GrapplePhase.Inactive),
-        "inactive grapple restores default draw handler");
+    AssertEqual(SamusGrappleDrawing.Beam, SamusGrappleBeamDrawing.DrawingFor(GrapplePhase.Firing),
+        "grapple firing draws the grapple's flare and beam");
+    AssertEqual(SamusGrappleDrawing.Beam, SamusGrappleBeamDrawing.DrawingFor(GrapplePhase.WallGrabRelease),
+        "grapple wall-release still draws the beam");
+    AssertEqual(SamusGrappleDrawing.Teardown, SamusGrappleBeamDrawing.DrawingFor(GrapplePhase.CancelPending),
+        "grapple cancel draws Samus and her echoes alone, with no charge flare or rope, on its pending frame");
+    AssertEqual(SamusGrappleDrawing.Ordinary, SamusGrappleBeamDrawing.DrawingFor(GrapplePhase.Inactive),
+        "inactive grapple restores the ordinary drawing");
 
     // Give bank-$93 table index 16 one deliberately recognizable one-piece spritemap.
     // The first flare call must force frame 16/timer three, decrement the timer to two,
@@ -658,34 +664,29 @@ firingLevel, cancelledSamus, controllerInput: 0);
         SyntheticSamusCartridge.WriteSingleObjectProjectileSpritemap(
             bus, pointer, x: 2, y: 0xfd, tileAttributes: 0x3456);
     }
-    var fixtureFlareSprites = ChargeFlareSpriteCatalog.Load(
-        new MemoryStream(ChargeFlareSpriteExtractor.Extract(bus)));
     var grappleFlareOamFrame = new SpriteFrameBuffer();
     grappleFlareOamFrame.BeginFrame();
     AssertTrue(SamusGrappleBeamDrawing.DrawFlareBeforeSamus(
-            samus, grappleFlareOamFrame, layer1: new(100, 50), compositions: fixtureFlareSprites,
-            standardObjects: SpriteFrameTestArtwork.StandardObjects),
+            samus, grappleFlareOamFrame, cameraPosition: new(100, 50), InstalledFixtures.ProjectileArtwork()),
         "connected grapple flare passes unsigned screen-Y gate");
     OamBuffer grappleFlareOam = grappleFlareOamFrame.FinalizeAsOam();
-    AssertEqual(1, samus.Grapple.FlareCounter,
-        "grapple flare counter increments only in post-Samus tile pass");
-    AssertEqual(16, samus.Grapple.FlareAnimationFrame,
+    AssertEqual(GrappleFlareStage.JustFired, samus.Grapple.FlareStage,
+        "grapple flare moves on only in post-Samus tile pass");
+    AssertEqual(16, samus.Grapple.FlareFrame,
         "first grapple flare selects shared main frame sixteen");
     AssertEqual(2, samus.Grapple.FlareAnimationTimer.RawValue,
         "first grapple flare performs decrement-before-test");
-    AssertEqual(4, (grappleFlareOam.LastFinalizedSpriteCount * 4),
-        "grapple flare appends one ROM-authored OAM entry");
-    OamEntry grappleFlare = grappleFlareOam.GetEntry(0);
-    AssertEqual(100, grappleFlare.Position.X, "grapple flare spritemap X offset");
-    AssertEqual(100, grappleFlare.Position.Y, "grapple flare signed Y offset");
-    AssertEqual(0x56, grappleFlare.TileNumber, "grapple flare retains ROM tile bits");
-    AssertEqual(2, grappleFlare.Palette, "grapple flare retains ROM palette bits");
-    AssertEqual(3, grappleFlare.Priority, "grapple flare retains ROM priority bits");
+    var grappleFlare = (SamusColouredDraw)grappleFlareOamFrame.Draws.Single();
+    AssertEqual(InstalledFixtures.SpriteSheets.Get(ProjectileSheetFrames.For(SuperMetroid.Core.Progression.SamusBeamCombinations.Of(samus.EquippedBeams)))
+            .Frame(ProjectileSheetFrames.FlareFrame(
+            ChargeFlarePictures.Of(SuperMetroid.Core.Samus.Projectiles.ChargeFlareComponent.MainFlare, facingLeft: false, ChargeFlareAnimationDefinitions.PictureNumbered(ChargeFlareComponent.MainFlare, 16)))), grappleFlare.Image,
+        "grapple flare shows main flare frame sixteen from the sheet of the beams she has equipped");
+    AssertEqual(new Offset16<ScreenPixels>(98, 103), grappleFlare.Origin, "grapple flare is placed at the flare origin");
 
     // Selector provenance is now compiled even without installed artwork. The
     // independent all-angle cartridge comparison covers its exact sector boundaries.
-    int segmentSource = SuperMetroid.Core.Samus.Artwork.GrappleTileDefinitions.TransferFor(
-        SuperMetroid.Core.Samus.Artwork.GrappleTileDefinitions.SegmentAssetFor(samus.Grapple.Angle)).SourceAddress;
+    int segmentSource = GrappleTileSelection.TransferFor(
+        GrappleTileSelection.SegmentAssetFor(samus.Grapple.Angle)).SourceAddress;
 
     // $94:AFBA recalculates the angle from endpoint minus flare (1,-49).
     // Coarse octant division selects angle zero, giving a (0,-8) segment step.
@@ -695,24 +696,22 @@ firingLevel, cancelledSamus, controllerInput: 0);
     SamusGrappleBeamDrawing.DrawConnectedBeam(
         samus.Grapple,
         grappleOamFrame,
-        layer1: new(100, 50),
-        artwork: SpriteFrameTestArtwork.BlankGrapple,
-        standardObjects: SpriteFrameTestArtwork.StandardObjects);
+        cameraPosition: new(100, 50),
+        InstalledFixtures.GrappleSheet);
     OamBuffer grappleOam = grappleOamFrame.FinalizeAsOam();
 
-    AssertEqual(0x9a8200, GrapplePointAnimationDefinitions.SourceAddress(samus.Grapple.PointAnimationFrame),
+    AssertEqual(0x9a8200, GrapplePointAnimationNative.SourceAddress(samus.Grapple.PointAnimationFrame),
         "grapple selects the native first endpoint tile");
-    AssertEqual(segmentSource, GrappleTileDefinitions.TransferFor(GrappleTileDefinitions.SegmentAssetFor(samus.Grapple.Angle)).SourceAddress,
+    AssertEqual(segmentSource, GrappleTileSelection.TransferFor(GrappleTileSelection.SegmentAssetFor(samus.Grapple.Angle)).SourceAddress,
         "grapple selects the native angle-selected segment tiles");
-    AssertTrue(grappleOamFrame.Draws.All(draw => draw.Artwork.Id.Variant ==
-            SpriteFrameTestArtwork.BlankGrapple.Tiles(samus.Grapple.PointAnimationFrame, samus.Grapple.Angle).Id.Variant),
-        "grapple draws bind that endpoint and segment selection");
-    AssertEqual(2, samus.Grapple.FlareCounter,
-        "post-Samus grapple tile pass increments flare counter");
+    AssertTrue(grappleOamFrame.Draws.All(draw => ReferenceEquals(InstalledFixtures.GrappleSheet.Image, ((SamusColouredDraw)draw).Image.Sheet)),
+        "grapple draws show frames of the grapple sheet");
+    AssertEqual(GrappleFlareStage.Shown, samus.Grapple.FlareStage,
+        "post-Samus grapple tile pass moves the flare on");
 
     // Fifty pixels yields six body pieces because $94:AFBA uses (length / 8) before drawing
-    // the endpoint. Instruction slots descend 15..10, so GrappleFunc_AF87's phases are
-    // $24,$23,$22,$21,$24,$23 rather than one shared guessed animation tile.
+    // the endpoint. The rope's one animation phase runs its pattern back along the chain from
+    // the muzzle, so the pictures are $24,$23,$22,$21,$24,$23 rather than one picture repeated.
     AssertEqual(28, (grappleOam.LastFinalizedSpriteCount * 4), "six grapple segments plus endpoint OAM bytes");
     int[] expectedTiles = [0x24, 0x23, 0x22, 0x21, 0x24, 0x23];
     for (int segment = 0; segment < expectedTiles.Length; segment++)
@@ -720,7 +719,7 @@ firingLevel, cancelledSamus, controllerInput: 0);
         OamEntry entry = grappleOam.GetEntry(segment);
         AssertOamEntry(
             new OamEntry(
-                new Position16<OamPixels>(94, (ushort)(99 - segment * 8)),
+                new Position16<ScreenPixels>(94, (ushort)(99 - segment * 8)),
                 expectedTiles[segment],
                 5,
                 3,
@@ -737,84 +736,79 @@ firingLevel, cancelledSamus, controllerInput: 0);
 
     // `$9B:BFA5` still uploads both graphics blocks and increments flare time when length
     // is zero; `$90:EB86` tests length only before calling the bank-$94 OAM rope renderer.
-    var zeroLengthGrapple = new SamusGrappleState
+    var zeroLengthGrapple = new SamusGrappleState(global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Phase = GrapplePhase.Firing,
         RopeLength = 0,
         Angle = samus.Grapple.Angle,
-        FlareCounter = 1,
+        FlareStage = GrappleFlareStage.JustFired,
     };
     var zeroLengthOamFrame = new SpriteFrameBuffer();
     zeroLengthOamFrame.BeginFrame();
     SamusGrappleBeamDrawing.DrawConnectedBeam(
         zeroLengthGrapple,
         zeroLengthOamFrame,
-        layer1: new(100, 50),
-        artwork: SpriteFrameTestArtwork.BlankGrapple,
-        standardObjects: SpriteFrameTestArtwork.StandardObjects);
+        cameraPosition: new(100, 50),
+        InstalledFixtures.GrappleSheet);
     OamBuffer zeroLengthOam = zeroLengthOamFrame.FinalizeAsOam();
-    AssertEqual(2, zeroLengthGrapple.FlareCounter,
-        "zero-length grapple still advances flare counter");
+    AssertEqual(GrappleFlareStage.Shown, zeroLengthGrapple.FlareStage,
+        "zero-length grapple still moves the flare on");
     AssertEqual(0, (zeroLengthOam.LastFinalizedSpriteCount * 4),
         "zero-length grapple emits no rope or endpoint OAM");
 
     // Releasing Shoot runs $9B:CA65 now but queues $9B:CB8B for the next call. With signed
     // cosine -6 and doubled angular velocity 536, vertical magnitude is $00000C90.
     // The phase-shifted horizontal sample is +254, giving $000213D0.
-    GrappleMovementResult queued = SamusGrappleMovement.Step(new SamusTerrain { Level = swingLevel }, samus, 0, 0);
+    GrappleMovementResult queued = SamusGrappleMovement.StepAndCommit(new SamusTerrain { Level = swingLevel, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, samus, 0, 0, frameCounter: 0, enemyCollision: GrappleEnemyFixtures.NoEnemy);
     AssertTrue(queued.Phase == GrapplePhase.ReleaseFromSwing, "grapple release is one-frame queued");
     AssertEqual(GrapplePhase.ReleaseFromSwing, samus.Grapple.Phase, "release function pointer phase");
-    AssertEqual(0, samus.Kinematics.YSpeed.Whole, "grapple release whole Y speed");
-    AssertEqual(0x0c90, samus.Kinematics.YSpeed.Fraction, "grapple release fractional Y speed");
-    AssertEqual(SamusVerticalDirection.Up, samus.Kinematics.YDirection, "positive swing with negative cosine launches up");
+    AssertEqual(0, samus.Kinematics.VerticalVelocity.Speed.Whole, "grapple release whole Y speed");
+    AssertEqual(0x0c90, samus.Kinematics.VerticalVelocity.Speed.Fraction, "grapple release fractional Y speed");
+    AssertEqual(SamusVerticalDirection.Up, samus.Kinematics.VerticalVelocity.Direction, "positive swing with negative cosine launches up");
     AssertEqual(2, samus.HorizontalSpeed.BaseSpeed.Whole, "grapple release whole X speed");
     AssertEqual(0x13d0, samus.HorizontalSpeed.BaseSpeed.Fraction, "grapple release fractional X speed");
     AssertEqual(SamusAccelerationMode.Decelerating, samus.HorizontalSpeed.AccelerationMode, "release selects deceleration mode");
 
-    GrappleMovementResult released = SamusGrappleMovement.Step(new SamusTerrain { Level = swingLevel }, samus, 0, 0);
+    GrappleMovementResult released = SamusGrappleMovement.StepAndCommit(new SamusTerrain { Level = swingLevel, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, samus, 0, 0, frameCounter: 0, enemyCollision: GrappleEnemyFixtures.NoEnemy);
     AssertTrue(released.Phase == GrapplePhase.Inactive, "queued grapple release completes");
     AssertEqual(GrapplePhase.Inactive, samus.Grapple.Phase, "completed release clears grapple phase");
     AssertEqual(SamusPoseId.NormalJumpForwardLeftPose, samus.Pose,
         "nonnegative angular velocity selects left-facing release pose $52");
-    AssertEqual(0, samus.Kinematics.YSpeed.Whole, "release pose preserves whole Y velocity");
-    AssertEqual(0x0c90, samus.Kinematics.YSpeed.Fraction, "release pose preserves fractional Y velocity");
-    AssertEqual(0, samus.Grapple.FlareCounter,
-        "completed grapple release clears shared flare counter");
-    AssertEqual(0, samus.Grapple.FlareAnimationFrame,
+    AssertEqual(0, samus.Kinematics.VerticalVelocity.Speed.Whole, "release pose preserves whole Y velocity");
+    AssertEqual(0x0c90, samus.Kinematics.VerticalVelocity.Speed.Fraction, "release pose preserves fractional Y velocity");
+    AssertEqual(GrappleFlareStage.None, samus.Grapple.FlareStage,
+        "completed grapple release clears the flare");
+    AssertEqual(0, samus.Grapple.FlareFrame,
         "completed grapple release clears flare frame");
     AssertEqual(0, samus.Grapple.FlareAnimationTimer.RawValue,
         "completed grapple release clears flare timer");
 
     // Angle $40 is exactly rightward; the next sample $41 is (+255,+6).
     // Keep those native values and place terrain at the actual nearest probe.
-    WriteGrappleSwingFrame(bus, angle: 0x40, frame: 0);
+    WriteGrappleSwingFrame(swingFrames, angle: 0x40, frame: 0);
 
     // Anchor (128,128) is biased to (136,136). With length 32, candidate angle $41's
     // nearest probe is 40 pixels from the anchor at (175,136), block (10,8). Gravity adds
     // $18 to initial velocity $100, so collision must preserve last-safe angle $40.80 and
     // transform velocity $118 into -($118 >> 1) = -$8C while opening a 16-frame kick gate.
-    var angularCollisionBlocks = new ushort[16 * 16];
-    angularCollisionBlocks[8 * 16 + 10] = 0x8000;
-    RoomLevelData angularCollisionLevel = CreateRoom(new(16, 16), angularCollisionBlocks, new byte[angularCollisionBlocks.Length]);
-    var angularCollisionSamus = new SamusState();
+    var angularCollisionBlocks = new RoomTerrainBlock[16 * 16];
+    angularCollisionBlocks[8 * 16 + 10] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.SolidBlock);
+    RoomLevelData angularCollisionLevel = CreateRoom(new(16, 16), angularCollisionBlocks, new RoomBlockBehavior[angularCollisionBlocks.Length]);
+    var angularCollisionSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork());
     BindGrapplePresentation(angularCollisionSamus);
     SamusGrappleMovement.ConnectUnobstructedSwing(
-        bus,
         angularCollisionSamus,
         anchor: new Position16<RoomPixels>(128, 128),
         ropeLength: 32,
-        angle: SnesAngle.QuarterTurn,
-        angularVelocity: 0x0100,
+        angle: RotationAngle.QuarterTurn,
+        angularVelocity: AngularSpeed.FromSteps(1),
         faceRight: true);
-    GrappleMovementResult angularCollision = SamusGrappleMovement.Step(new SamusTerrain { Level = angularCollisionLevel }, angularCollisionSamus, SnesButton.X, newlyPressedInput: 0);
-    AssertTrue(angularCollision.TerrainCollided, "grapple angular sweep reports terrain collision");
-    AssertEqual(6, angularCollision.CollisionDistanceFromFeet,
-        "nearest of six grapple body probes collides first");
+    GrappleMovementResult angularCollision = SamusGrappleMovement.StepAndCommit(new SamusTerrain { Level = angularCollisionLevel, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, angularCollisionSamus, GameplayAction.Shoot, newlyPressedInput: 0, frameCounter: 0, enemyCollision: GrappleEnemyFixtures.NoEnemy);
     AssertEqual(0x4080, angularCollisionSamus.Grapple.Angle.RawValue,
         "grapple collision restores last-safe angle plus half fraction");
-    AssertEqual(-0x008c, angularCollisionSamus.Grapple.AngularVelocity,
+    AssertEqual(AngularSpeedConstants.FromFractionsOfStep(-0x008c), angularCollisionSamus.Grapple.AngularVelocity,
         "grapple collision negates arithmetic half velocity");
-    AssertEqual(16, angularCollisionSamus.Grapple.CollisionBounceTimer.RawValue,
+    AssertEqual(16, angularCollisionSamus.Grapple.CollisionBounceTimer.UpdatesLeft,
         "grapple collision opens sixteen-frame kick window");
 
     // The same six-point radial sweep has two damage-producing dispatcher entries. Solid
@@ -829,32 +823,32 @@ firingLevel, cancelledSamus, controllerInput: 0);
         new SamusGrappleVerifySamusGrappleSwingAndReleaseCase(0x80, 0x0000),
     })
     {
-        var spikeBlockWords = new ushort[16 * 16];
-        var spikeBlockBts = new byte[spikeBlockWords.Length];
-        spikeBlockWords[8 * 16 + 10] = 0xa000;
-        spikeBlockBts[8 * 16 + 10] = behavior;
+        var spikeBlockWords = new RoomTerrainBlock[16 * 16];
+        var spikeBlockBts = new RoomBlockBehavior[spikeBlockWords.Length];
+        spikeBlockWords[8 * 16 + 10] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.SpikeBlock);
+        spikeBlockBts[8 * 16 + 10] = RoomBlockBehaviorCodec.Decode(behavior);
         RoomLevelData spikeBlockLevel = CreateRoom(new(16, 16), spikeBlockWords, spikeBlockBts);
-        var spikeBlockSamus = new SamusState();
+        var spikeBlockSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork());
         BindGrapplePresentation(spikeBlockSamus);
         SamusGrappleMovement.ConnectUnobstructedSwing(
-            bus,
             spikeBlockSamus,
             anchor: new Position16<RoomPixels>(128, 128),
             ropeLength: 32,
-            angle: SnesAngle.QuarterTurn,
-            angularVelocity: 0x0100,
+            angle: RotationAngle.QuarterTurn,
+            angularVelocity: AngularSpeed.FromSteps(1),
             faceRight: true);
-        GrappleMovementResult spikeBlockContact = SamusGrappleMovement.Step(new SamusTerrain { Level = spikeBlockLevel }, spikeBlockSamus, SnesButton.X, newlyPressedInput: 0);
+        GrappleMovementResult spikeBlockContact = SamusGrappleMovement.StepAndCommit(new SamusTerrain { Level = spikeBlockLevel, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, spikeBlockSamus, GameplayAction.Shoot, newlyPressedInput: 0, frameCounter: 0, enemyCollision: GrappleEnemyFixtures.NoEnemy);
 
-        AssertTrue(spikeBlockContact.TerrainCollided,
+        // A collision opens the kick window; the fresh Samus had none open.
+        AssertEqual(16, spikeBlockSamus.Grapple.CollisionBounceTimer.UpdatesLeft,
             $"solid grapple spike BTS ${behavior:X2} remains collision");
-        AssertEqual(expectedDamage, spikeBlockSamus.LiquidPhysics.PeriodicDamage,
+        AssertEqual(expectedDamage, spikeBlockSamus.PeriodicDamage.Pending.Whole,
             $"solid grapple spike BTS ${behavior:X2} damage table");
         AssertEqual(expectedDamage == 0 ? (ushort)0 : (ushort)0x003c,
             spikeBlockSamus.InvincibilityTimer.RawValue,
             $"solid grapple spike BTS ${behavior:X2} invincibility publication");
         AssertEqual(expectedDamage == 0 ? (ushort)0 : (ushort)0x000a,
-            spikeBlockSamus.KnockbackTimer.RawValue,
+            spikeBlockSamus.KnockbackHold.UpdatesLeft,
             $"solid grapple spike BTS ${behavior:X2} knockback-timer publication");
     }
 
@@ -868,39 +862,38 @@ firingLevel, cancelledSamus, controllerInput: 0);
         new SamusGrappleVerifySamusGrappleSwingAndReleaseCase(0x82, 0x0000),
     })
     {
-        var spikeAirWords = new ushort[16 * 16];
-        var spikeAirBts = new byte[spikeAirWords.Length];
-        spikeAirWords[8 * 16 + 11] = 0x2000;
-        spikeAirBts[8 * 16 + 11] = behavior;
+        var spikeAirWords = new RoomTerrainBlock[16 * 16];
+        var spikeAirBts = new RoomBlockBehavior[spikeAirWords.Length];
+        spikeAirWords[8 * 16 + 11] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.SpikeAir);
+        spikeAirBts[8 * 16 + 11] = RoomBlockBehaviorCodec.Decode(behavior);
         RoomLevelData spikeAirLevel = CreateRoom(new(16, 16), spikeAirWords, spikeAirBts);
-        var spikeAirSamus = new SamusState();
+        var spikeAirSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork());
         BindGrapplePresentation(spikeAirSamus);
         SamusGrappleMovement.ConnectUnobstructedSwing(
-            bus,
             spikeAirSamus,
             anchor: new Position16<RoomPixels>(128, 128),
             ropeLength: 32,
-            angle: SnesAngle.QuarterTurn,
-            angularVelocity: 0x0100,
+            angle: RotationAngle.QuarterTurn,
+            angularVelocity: AngularSpeed.FromSteps(1),
             faceRight: true);
-        GrappleMovementResult spikeAirContact = SamusGrappleMovement.Step(new SamusTerrain { Level = spikeAirLevel }, spikeAirSamus, SnesButton.X, newlyPressedInput: 0);
+        GrappleMovementResult spikeAirContact = SamusGrappleMovement.StepAndCommit(new SamusTerrain { Level = spikeAirLevel, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, spikeAirSamus, GameplayAction.Shoot, newlyPressedInput: 0, frameCounter: 0, enemyCollision: GrappleEnemyFixtures.NoEnemy);
 
-        AssertTrue(!spikeAirContact.TerrainCollided,
+        AssertEqual(0, spikeAirSamus.Grapple.CollisionBounceTimer.UpdatesLeft,
             $"grapple spike-air BTS ${behavior:X2} remains noncollision");
-        AssertEqual(expectedDamage, spikeAirSamus.LiquidPhysics.PeriodicDamage,
+        AssertEqual(expectedDamage, spikeAirSamus.PeriodicDamage.Pending.Whole,
             $"grapple spike-air BTS ${behavior:X2} damage table");
         AssertEqual(expectedDamage == 0 ? (ushort)0 : (ushort)0x003c,
             spikeAirSamus.InvincibilityTimer.RawValue,
             $"grapple spike-air BTS ${behavior:X2} invincibility publication");
         AssertEqual(expectedDamage == 0 ? (ushort)0 : (ushort)0x000a,
-            spikeAirSamus.KnockbackTimer.RawValue,
+            spikeAirSamus.KnockbackHold.UpdatesLeft,
             $"grapple spike-air BTS ${behavior:X2} knockback-timer publication");
         if (expectedDamage != 0)
         {
             spikeAirSamus.DecrementHurtTimers();
             AssertEqual(0x003b, spikeAirSamus.InvincibilityTimer.RawValue,
                 "gameplay tail ages grapple-created invincibility timer");
-            AssertEqual(0x0009, spikeAirSamus.KnockbackTimer.RawValue,
+            AssertEqual(0x0009, spikeAirSamus.KnockbackHold.UpdatesLeft,
                 "gameplay tail ages grapple-created knockback timer");
         }
     }
@@ -910,41 +903,36 @@ firingLevel, cancelledSamus, controllerInput: 0);
     // Total -$36F moves $40.80 to $3D.11; success ages the timer and damps only the extra
     // word from -$300 to -$2FA. This is the real collision-assisted grapple kick, not an
     // ordinary aerial jump applied to Samus's X/Y velocity.
-    GrappleMovementResult afterAngularCollision = SamusGrappleMovement.Step(new SamusTerrain { Level = swingLevel }, angularCollisionSamus, (SnesButton.X | SnesButton.A), newlyPressedInput: SnesButton.A);
-    AssertTrue(!afterAngularCollision.TerrainCollided,
-        "collision kick crosses three clear angle-byte terrain sweeps");
+    GrappleMovementResult afterAngularCollision = SamusGrappleMovement.StepAndCommit(new SamusTerrain { Level = swingLevel, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, angularCollisionSamus, (GameplayAction.Shoot | GameplayAction.Jump), newlyPressedInput: GameplayAction.Jump, frameCounter: 0, enemyCollision: GrappleEnemyFixtures.NoEnemy);
     AssertEqual(0x3d11, angularCollisionSamus.Grapple.Angle.RawValue,
         "grapple collision kick advances exact reflected-plus-extra angle");
-    AssertEqual(-0x006f, angularCollisionSamus.Grapple.AngularVelocity,
+    AssertEqual(AngularSpeedConstants.FromFractionsOfStep(-0x006f), angularCollisionSamus.Grapple.AngularVelocity,
         "grapple kick keeps gravity-corrected base angular velocity");
-    AssertEqual(-0x02fa, angularCollisionSamus.Grapple.JumpImpulse,
+    AssertEqual(AngularSpeedConstants.FromFractionsOfStep(-0x02fa), angularCollisionSamus.Grapple.JumpImpulse,
         "successful grapple kick damps extra angular velocity by six");
-    AssertEqual(15, angularCollisionSamus.Grapple.CollisionBounceTimer.RawValue,
+    AssertEqual(15, angularCollisionSamus.Grapple.CollisionBounceTimer.UpdatesLeft,
         "successful post-bounce movement ages kick window");
 
     // Rope growth uses a different radial frontier: candidate length 33 plus 56 pixels puts
     // the probe at X=225, block 14. Make that cell a horizontal extension to solid block 15.
     // Correct per-pixel length handling must reject 33, retain 32, and leave +2 active to
     // retry next frame; treating the extension itself as air would incorrectly grow the rope.
-    var ropeCollisionBlocks = new ushort[16 * 16];
-    var ropeCollisionBts = new byte[ropeCollisionBlocks.Length];
-    ropeCollisionBlocks[8 * 16 + 14] = 0x5000;
-    ropeCollisionBts[8 * 16 + 14] = 1;
-    ropeCollisionBlocks[8 * 16 + 15] = 0x8000;
+    var ropeCollisionBlocks = new RoomTerrainBlock[16 * 16];
+    var ropeCollisionBts = new RoomBlockBehavior[ropeCollisionBlocks.Length];
+    ropeCollisionBlocks[8 * 16 + 14] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.HorizontalExtension);
+    ropeCollisionBts[8 * 16 + 14] = RoomBlockBehaviorCodec.Decode(1);
+    ropeCollisionBlocks[8 * 16 + 15] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.SolidBlock);
     RoomLevelData ropeCollisionLevel = CreateRoom(new(16, 16), ropeCollisionBlocks, ropeCollisionBts);
-    var ropeCollisionSamus = new SamusState();
+    var ropeCollisionSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork());
     BindGrapplePresentation(ropeCollisionSamus);
     SamusGrappleMovement.ConnectUnobstructedSwing(
-        bus,
         ropeCollisionSamus,
         anchor: new Position16<RoomPixels>(128, 128),
         ropeLength: 32,
-        angle: SnesAngle.QuarterTurn,
-        angularVelocity: 0,
+        angle: RotationAngle.QuarterTurn,
+        angularVelocity: AngularSpeed.Zero,
         faceRight: true);
-    GrappleMovementResult ropeCollision = SamusGrappleMovement.Step(new SamusTerrain { Level = ropeCollisionLevel }, ropeCollisionSamus, (SnesButton.X | SnesButton.Down), newlyPressedInput: SnesButton.Down);
-    AssertTrue(ropeCollision.RopeLengthBlocked,
-        "grapple rope growth follows extension BTS to solid collision");
+    GrappleMovementResult ropeCollision = SamusGrappleMovement.StepAndCommit(new SamusTerrain { Level = ropeCollisionLevel, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, ropeCollisionSamus, (GameplayAction.Shoot | GameplayAction.Down), newlyPressedInput: GameplayAction.Down, frameCounter: 0, enemyCollision: GrappleEnemyFixtures.NoEnemy);
     AssertEqual(32, ropeCollisionSamus.Grapple.RopeLength,
         "blocked grapple rope keeps last accepted length");
     AssertEqual(2, ropeCollisionSamus.Grapple.RopeLengthDelta,
@@ -954,18 +942,17 @@ firingLevel, cancelledSamus, controllerInput: 0);
     // into the same flag installed by real firing, then present air at the stored anchor.
     // Gravity creates nonzero momentum, selecting the translated release path rather than
     // the still-untranslated zero-speed dropped handler.
-    var disconnectedAnchorSamus = new SamusState();
+    var disconnectedAnchorSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork());
     BindGrapplePresentation(disconnectedAnchorSamus);
     SamusGrappleMovement.ConnectUnobstructedSwing(
-        bus,
         disconnectedAnchorSamus,
         anchor: new Position16<RoomPixels>(128, 128),
         ropeLength: 32,
-        angle: SnesAngle.QuarterTurn,
-        angularVelocity: 0,
+        angle: RotationAngle.QuarterTurn,
+        angularVelocity: AngularSpeed.Zero,
         faceRight: true);
-    disconnectedAnchorSamus.Grapple.ValidateAnchorBlock = true;
-    GrappleMovementResult disconnectedAnchor = SamusGrappleMovement.Step(new SamusTerrain { Level = CreateEmptyRoom(new(16, 16)) }, disconnectedAnchorSamus, SnesButton.X, newlyPressedInput: 0);
+    disconnectedAnchorSamus.Grapple.ValidatedAnchor = GrappleAnchorKind.Block;
+    GrappleMovementResult disconnectedAnchor = SamusGrappleMovement.StepAndCommit(new SamusTerrain { Level = CreateEmptyRoom(new(16, 16)), RoomObjects = SamusRoomObjectFixtures.Uninstalled }, disconnectedAnchorSamus, GameplayAction.Shoot, newlyPressedInput: 0, frameCounter: 0, enemyCollision: GrappleEnemyFixtures.NoEnemy);
     AssertTrue(disconnectedAnchor.Phase == GrapplePhase.ReleaseFromSwing &&
         disconnectedAnchorSamus.Grapple.ReleasedMovementActive,
         "air replacing a validated grapple anchor queues moving release");
@@ -975,28 +962,25 @@ firingLevel, cancelledSamus, controllerInput: 0);
     // reaches (143,150), solid block (8,9), rather than an invented horizontal wall.
     // Bank $94 must stop at `$6A80`; bank $9B must then consume record four's literal
     // `$B9`, (+24,+16), `$C814` tuple rather than inventing a host-side angle range.
-    WriteGrappleSwingFrame(bus, angle: 0x6a, frame: 0);
+    WriteGrappleSwingFrame(swingFrames, angle: 0x6a, frame: 0);
 
-    var specialBlocks = new ushort[16 * 16];
-    specialBlocks[8 * 16 + 8] = 0x8000; // `$B9`'s later 16-pixel left wall probe
-    specialBlocks[9 * 16 + 8] = 0x8000; // candidate `$6B`, nearest radial probe
-    specialBlocks[10 * 16 + 8] = 0x8000;
-    RoomLevelData specialLevel = CreateRoom(new(16, 16), specialBlocks, new byte[specialBlocks.Length]);
-    var wallGrabSamus = new SamusState();
+    var specialBlocks = new RoomTerrainBlock[16 * 16];
+    specialBlocks[8 * 16 + 8] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.SolidBlock); // `$B9`'s later 16-pixel left wall probe
+    specialBlocks[9 * 16 + 8] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.SolidBlock); // candidate `$6B`, nearest radial probe
+    specialBlocks[10 * 16 + 8] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.SolidBlock);
+    RoomLevelData specialLevel = CreateRoom(new(16, 16), specialBlocks, new RoomBlockBehavior[specialBlocks.Length]);
+    var wallGrabSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork());
     BindGrapplePresentation(wallGrabSamus);
     SamusGrappleMovement.ConnectUnobstructedSwing(
-        bus,
         wallGrabSamus,
         anchor: new Position16<RoomPixels>(128, 128),
         ropeLength: 8,
-        angle: SnesAngle.FromRaw(0x6a00),
-        angularVelocity: 0x0200,
+        angle: RotationAngleConstants.FromRaw(0x6a00),
+        angularVelocity: AngularSpeed.FromSteps(2),
         faceRight: true);
-    GrappleMovementResult wallGrab = SamusGrappleMovement.Step(new SamusTerrain { Level = specialLevel }, wallGrabSamus, SnesButton.X, newlyPressedInput: 0);
-    AssertTrue(wallGrab.TerrainCollided && wallGrab.CameraPrevious.HasValue && wallGrab.Phase == GrapplePhase.WallGrab,
+    GrappleMovementResult wallGrab = SamusGrappleMovement.StepAndCommit(new SamusTerrain { Level = specialLevel, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, wallGrabSamus, GameplayAction.Shoot, newlyPressedInput: 0, frameCounter: 0, enemyCollision: GrappleEnemyFixtures.NoEnemy);
+    AssertTrue(wallGrab.CameraPrevious.HasValue && wallGrab.Phase == GrapplePhase.WallGrab,
         "close grapple collision enters ROM-selected wall-grab function");
-    AssertEqual(6, wallGrab.CollisionDistanceFromFeet,
-        "wall-grab special route requires nearest radial probe");
     AssertEqual(GrapplePhase.WallGrab, wallGrabSamus.Grapple.Phase,
         "special record installs `$C814` wall-grab phase");
     AssertEqual(SamusPoseId.GrappleWallContactRightPose, wallGrabSamus.Pose,
@@ -1010,43 +994,43 @@ firingLevel, cancelledSamus, controllerInput: 0);
     AssertEqual(164, wallGrab.CameraPrevious?.Y,
         "special snap clamps native pre-snap body Y to twelve pixels");
 
-    GrappleMovementResult heldWall = SamusGrappleMovement.Step(new SamusTerrain { Level = specialLevel }, wallGrabSamus, SnesButton.X, newlyPressedInput: 0);
+    GrappleMovementResult heldWall = SamusGrappleMovement.StepAndCommit(new SamusTerrain { Level = specialLevel, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, wallGrabSamus, GameplayAction.Shoot, newlyPressedInput: 0, frameCounter: 0, enemyCollision: GrappleEnemyFixtures.NoEnemy);
     AssertTrue(heldWall.Phase == GrapplePhase.WallGrab && wallGrabSamus.Grapple.Phase == GrapplePhase.WallGrab,
         "held Shoot retains frozen wall-grab pose");
-    GrappleMovementResult wallReleased = SamusGrappleMovement.Step(new SamusTerrain { Level = specialLevel }, wallGrabSamus, controllerInput: 0, newlyPressedInput: 0);
+    GrappleMovementResult wallReleased = SamusGrappleMovement.StepAndCommit(new SamusTerrain { Level = specialLevel, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, wallGrabSamus, controllerInput: 0, newlyPressedInput: 0, frameCounter: 0, enemyCollision: GrappleEnemyFixtures.NoEnemy);
     AssertTrue(wallReleased.Phase == GrapplePhase.WallGrabRelease,
         "wall-grab release opens native thirty-check wall-jump window");
-    AssertEqual(30, wallGrabSamus.Grapple.WallJumpTimer.RawValue,
+    AssertEqual(30, wallGrabSamus.Grapple.WallJumpTimer.UpdatesLeft,
         "wall-grab release seeds decimal thirty before decrementing");
 
     // `$B9` faces left (pose direction four), so `$90:9CAC` probes left even though the
     // later launch selects right-facing wall-jump pose `$83`. Jump must be a fresh A edge;
     // the grapple function queues `$C9CE` now and performs the launch on the next call.
-    GrappleMovementResult wallJumpQueued = SamusGrappleMovement.Step(new SamusTerrain { Level = specialLevel }, wallGrabSamus, controllerInput: SnesButton.A, newlyPressedInput: SnesButton.A);
+    GrappleMovementResult wallJumpQueued = SamusGrappleMovement.StepAndCommit(new SamusTerrain { Level = specialLevel, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, wallGrabSamus, controllerInput: GameplayAction.Jump, newlyPressedInput: GameplayAction.Jump, frameCounter: 0, enemyCollision: GrappleEnemyFixtures.NoEnemy);
     AssertTrue(wallJumpQueued.Phase == GrapplePhase.WallJumping,
         "fresh Jump plus wall probe queues grapple wall jump");
-    AssertEqual(29, wallGrabSamus.Grapple.WallJumpTimer.RawValue,
+    AssertEqual(29, wallGrabSamus.Grapple.WallJumpTimer.UpdatesLeft,
         "first eligible wall-jump check decrements timer to twenty-nine");
 
     // `$9B:C9CE` mirrors the ordinary route's selective cleanup: it zeros base speed but
     // preserves the Dash pair and `$0B3C`. Seed the state after the queueing call so this
     // assertion isolates the launch function itself from earlier grapple-swing behavior.
-    wallGrabSamus.HorizontalSpeed.ExtraRunSpeed = new SnesUnsignedSixteenSixteen(1, 0x7000);
+    wallGrabSamus.HorizontalSpeed.ExtraRunSpeed = new UnsignedSixteenSixteen(1, 0x7000);
     wallGrabSamus.HorizontalSpeed.HasRunningMomentum = true;
-    wallGrabSamus.ProjectileFlareCounter = 0x003c;
+    wallGrabSamus.BeamCharge.SetFlareCount(0x003c);
     wallGrabSamus.LiquidPhysics.BeginFrameSoundRequests();
-    GrappleMovementResult wallJumpStarted = SamusGrappleMovement.Step(new SamusTerrain { Level = specialLevel }, wallGrabSamus, controllerInput: 0, newlyPressedInput: 0);
+    GrappleMovementResult wallJumpStarted = SamusGrappleMovement.StepAndCommit(new SamusTerrain { Level = specialLevel, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, wallGrabSamus, controllerInput: 0, newlyPressedInput: 0, frameCounter: 0, enemyCollision: GrappleEnemyFixtures.NoEnemy);
     AssertTrue(wallJumpStarted.WallJumpStarted,
         "queued grapple wall jump starts on following function call");
     AssertEqual(GrapplePhase.Inactive, wallGrabSamus.Grapple.Phase,
         "grapple wall jump clears connected function");
     AssertEqual(SamusPoseId.WallJumpRightPose, wallGrabSamus.Pose,
         "left-facing `$B9` contact reverses to wall-jump pose `$83`");
-    AssertEqual(4, wallGrabSamus.Kinematics.YSpeed.Whole,
+    AssertEqual(4, wallGrabSamus.Kinematics.VerticalVelocity.Speed.Whole,
         "grapple wall jump reads dry whole speed from ROM");
-    AssertEqual(0xa000, wallGrabSamus.Kinematics.YSpeed.Fraction,
+    AssertEqual(0xa000, wallGrabSamus.Kinematics.VerticalVelocity.Speed.Fraction,
         "grapple wall jump reads dry fractional speed from ROM");
-    AssertEqual(SamusVerticalDirection.Up, wallGrabSamus.Kinematics.YDirection,
+    AssertEqual(SamusVerticalDirection.Up, wallGrabSamus.Kinematics.VerticalVelocity.Direction,
         "grapple wall jump launches upward");
     AssertEqual(1, wallGrabSamus.HorizontalSpeed.ExtraRunSpeed.Whole,
         "grapple wall jump preserves Dash whole speed");
@@ -1054,67 +1038,92 @@ firingLevel, cancelledSamus, controllerInput: 0);
         "grapple wall jump preserves Dash fraction");
     AssertTrue(wallGrabSamus.HorizontalSpeed.HasRunningMomentum,
         "grapple wall jump preserves Dash momentum flag");
-    AssertEqual(0, wallGrabSamus.ProjectileFlareCounter,
+    AssertEqual(0, wallGrabSamus.BeamCharge.UpdatesHeld,
         "grapple wall jump clears the active projectile flare counter");
-    AssertEqual(new SoundRequest(SoundEffectId.FromCartridge(SoundEffectLibrary.Library1, 0x07), 15), wallGrabSamus.LiquidPhysics.SoundRequests.Single(),
+    AssertEqual(new SoundRequest(SamusSound.GrappleEnd, SoundRequestPriority.Essential), wallGrabSamus.LiquidPhysics.SoundRequests.Single(),
         "grapple wall jump queues generic library-one sound seven");
     AssertEqual(0, wallGrabSamus.Grapple.RopeLength,
         "grapple wall jump removes rope state");
+    WallJumpLaunchShakeChecks.AssertEnemyPassShakes(WallJumpLaunchShakeChecks.CreateFilledRoom(), wallGrabSamus, null, "a grapple wall jump off terrain");
+
+    // #1697: the same entry with a solid enemy against the wall launches off the enemy, which the enemy pass shakes.
+    var enemyWallGrabSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork());
+    BindGrapplePresentation(enemyWallGrabSamus);
+    SamusGrappleMovement.ConnectUnobstructedSwing(
+        enemyWallGrabSamus,
+        anchor: new Position16<RoomPixels>(128, 128),
+        ropeLength: 8,
+        angle: RotationAngleConstants.FromRaw(0x6a00),
+        angularVelocity: AngularSpeed.FromSteps(2),
+        faceRight: true);
+    SamusGrappleMovement.StepAndCommit(new SamusTerrain { Level = specialLevel, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, enemyWallGrabSamus, GameplayAction.Shoot, newlyPressedInput: 0, frameCounter: 0, enemyCollision: GrappleEnemyFixtures.NoEnemy);
+    SamusGrappleMovement.StepAndCommit(new SamusTerrain { Level = specialLevel, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, enemyWallGrabSamus, controllerInput: 0, newlyPressedInput: 0, frameCounter: 0, enemyCollision: GrappleEnemyFixtures.NoEnemy);
+    var launchRoom = WallJumpLaunchShakeChecks.CreateFilledRoom();
+    SuperMetroid.Core.Enemies.RoomEnemyPlace launchEnemy = launchRoom.Places.InUpdateOrder[4];
+    enemyWallGrabSamus.Kinematics.InteractiveEnemies =
+    [
+        new SolidEnemyCollisionBody(
+            Enemy: launchEnemy,
+            Position: new(150, 152),
+            Radius: new(4, 8),
+            Solid: true),
+    ];
+    GrappleMovementResult enemyWallJumpQueued = SamusGrappleMovement.StepAndCommit(new SamusTerrain { Level = specialLevel, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, enemyWallGrabSamus, controllerInput: GameplayAction.Jump, newlyPressedInput: GameplayAction.Jump, frameCounter: 0, enemyCollision: GrappleEnemyFixtures.NoEnemy);
+    AssertEqual(GrapplePhase.WallJumping, enemyWallJumpQueued.Phase, "fresh Jump against a solid enemy queues grapple wall jump");
+    WallJumpLaunchShakeChecks.AssertEnemyPassShakes(launchRoom, enemyWallGrabSamus, launchEnemy, "a grapple wall jump off a solid enemy");
 
     // Repeat the same authentic entry but do not press Jump. DEC/BPL permits exactly thirty
     // wall checks (timer 29 through zero); the thirty-first call wraps to `$FFFF` and queues
     // `$C8C5`. Pose `$B9` has direction six and radius sixteen, so table `$C9C4[6]` must
     // choose compact diagonal-down-left `$74`, not a generic falling approximation.
-    var expiredWallGrabSamus = new SamusState();
+    var expiredWallGrabSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork());
     BindGrapplePresentation(expiredWallGrabSamus);
     SamusGrappleMovement.ConnectUnobstructedSwing(
-        bus,
         expiredWallGrabSamus,
         anchor: new Position16<RoomPixels>(128, 128),
         ropeLength: 8,
-        angle: SnesAngle.FromRaw(0x6a00),
-        angularVelocity: 0x0200,
+        angle: RotationAngleConstants.FromRaw(0x6a00),
+        angularVelocity: AngularSpeed.FromSteps(2),
         faceRight: true);
-    SamusGrappleMovement.Step(new SamusTerrain { Level = specialLevel }, expiredWallGrabSamus, SnesButton.X, newlyPressedInput: 0);
-    SamusGrappleMovement.Step(new SamusTerrain { Level = specialLevel }, expiredWallGrabSamus, controllerInput: 0, newlyPressedInput: 0);
+    SamusGrappleMovement.StepAndCommit(new SamusTerrain { Level = specialLevel, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, expiredWallGrabSamus, GameplayAction.Shoot, newlyPressedInput: 0, frameCounter: 0, enemyCollision: GrappleEnemyFixtures.NoEnemy);
+    SamusGrappleMovement.StepAndCommit(new SamusTerrain { Level = specialLevel, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, expiredWallGrabSamus, controllerInput: 0, newlyPressedInput: 0, frameCounter: 0, enemyCollision: GrappleEnemyFixtures.NoEnemy);
     for (int eligibleCheck = 0; eligibleCheck < 30; eligibleCheck++)
     {
-        GrappleMovementResult grace = SamusGrappleMovement.Step(new SamusTerrain { Level = specialLevel }, expiredWallGrabSamus, controllerInput: 0, newlyPressedInput: 0);
+        GrappleMovementResult grace = SamusGrappleMovement.StepAndCommit(new SamusTerrain { Level = specialLevel, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, expiredWallGrabSamus, controllerInput: 0, newlyPressedInput: 0, frameCounter: 0, enemyCollision: GrappleEnemyFixtures.NoEnemy);
         AssertEqual(GrapplePhase.WallGrabRelease, grace.Phase,
             $"wall-grab grace check {eligibleCheck + 1} remains live");
     }
-    GrappleMovementResult dropQueued = SamusGrappleMovement.Step(new SamusTerrain { Level = specialLevel }, expiredWallGrabSamus, controllerInput: 0, newlyPressedInput: 0);
+    GrappleMovementResult dropQueued = SamusGrappleMovement.StepAndCommit(new SamusTerrain { Level = specialLevel, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, expiredWallGrabSamus, controllerInput: 0, newlyPressedInput: 0, frameCounter: 0, enemyCollision: GrappleEnemyFixtures.NoEnemy);
     AssertTrue(dropQueued.Phase == GrapplePhase.Dropped,
-        "wall-grab grace underflow queues dropped function");
-    GrappleMovementResult dropped = SamusGrappleMovement.Step(new SamusTerrain { Level = specialLevel }, expiredWallGrabSamus, controllerInput: 0, newlyPressedInput: 0);
+        "wall-grab grace window with no checks left queues dropped function");
+    GrappleMovementResult dropped = SamusGrappleMovement.StepAndCommit(new SamusTerrain { Level = specialLevel, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, expiredWallGrabSamus, controllerInput: 0, newlyPressedInput: 0, frameCounter: 0, enemyCollision: GrappleEnemyFixtures.NoEnemy);
     AssertTrue(dropped.Phase == GrapplePhase.Inactive && expiredWallGrabSamus.Grapple.Phase == GrapplePhase.Inactive,
         "queued dropped handler clears grapple on following call");
     AssertEqual(SamusPoseId.CrouchingAimDiagonalDownLeftPose, expiredWallGrabSamus.Pose,
         "compact dropped table preserves `$B9` diagonal-down aim");
-    AssertEqual(0, expiredWallGrabSamus.Kinematics.YSpeed.Whole,
+    AssertEqual(0, expiredWallGrabSamus.Kinematics.VerticalVelocity.Speed.Whole,
         "dropped handler clears whole vertical speed");
-    AssertEqual(0, expiredWallGrabSamus.Kinematics.YSpeed.Fraction,
+    AssertEqual(0, expiredWallGrabSamus.Kinematics.VerticalVelocity.Speed.Fraction,
         "dropped handler clears fractional vertical speed");
 
     // Record zero is the locked `$D680 -> $B6` route. Candidate `$D7` points up-left
     // into block (7,7); a two-byte angular step guarantees that sample is visited after
     // quadrant gravity. Releasing Shoot queues `$C856`, whose movement-type-$16` fallback
     // byte in the literal `$B6` definition selects stable crouch `$27` one call later.
-    WriteGrappleSwingFrame(bus, angle: 0xd6, frame: 0);
-    var lockedBlocks = new ushort[16 * 16];
-    lockedBlocks[7 * 16 + 7] = 0x8000;
-    RoomLevelData lockedLevel = CreateRoom(new(16, 16), lockedBlocks, new byte[lockedBlocks.Length]);
-    var lockedSamus = new SamusState();
+    WriteGrappleSwingFrame(swingFrames, angle: 0xd6, frame: 0);
+    var lockedBlocks = new RoomTerrainBlock[16 * 16];
+    lockedBlocks[7 * 16 + 7] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.SolidBlock);
+    RoomLevelData lockedLevel = CreateRoom(new(16, 16), lockedBlocks, new RoomBlockBehavior[lockedBlocks.Length]);
+    var lockedSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork());
     BindGrapplePresentation(lockedSamus);
     SamusGrappleMovement.ConnectUnobstructedSwing(
-        bus,
         lockedSamus,
         anchor: new Position16<RoomPixels>(128, 128),
         ropeLength: 8,
-        angle: SnesAngle.FromRaw(0xd600),
-        angularVelocity: 0x0200,
+        angle: RotationAngleConstants.FromRaw(0xd600),
+        angularVelocity: AngularSpeed.FromSteps(2),
         faceRight: true);
-    GrappleMovementResult locked = SamusGrappleMovement.Step(new SamusTerrain { Level = lockedLevel }, lockedSamus, SnesButton.X, newlyPressedInput: 0);
+    GrappleMovementResult locked = SamusGrappleMovement.StepAndCommit(new SamusTerrain { Level = lockedLevel, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, lockedSamus, GameplayAction.Shoot, newlyPressedInput: 0, frameCounter: 0, enemyCollision: GrappleEnemyFixtures.NoEnemy);
     AssertTrue(locked.CameraPrevious.HasValue && locked.Phase == GrapplePhase.ConnectedLocked,
         "close collision enters ROM-selected locked function");
     AssertEqual(GrapplePhase.ConnectedLocked, lockedSamus.Grapple.Phase,
@@ -1125,12 +1134,12 @@ firingLevel, cancelledSamus, controllerInput: 0);
         "locked snap applies signed -30 X offset");
     AssertEqual(111, lockedSamus.Position.Y.Whole,
         "locked snap applies signed -24 Y offset");
-    GrappleMovementResult lockedHeld = SamusGrappleMovement.Step(new SamusTerrain { Level = lockedLevel }, lockedSamus, SnesButton.X, newlyPressedInput: 0);
+    GrappleMovementResult lockedHeld = SamusGrappleMovement.StepAndCommit(new SamusTerrain { Level = lockedLevel, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, lockedSamus, GameplayAction.Shoot, newlyPressedInput: 0, frameCounter: 0, enemyCollision: GrappleEnemyFixtures.NoEnemy);
     AssertTrue(lockedHeld.Phase == GrapplePhase.ConnectedLocked &&
         lockedSamus.Position.X.Whole == 105 && lockedSamus.Position.Y.Whole == 111,
         "held Shoot preserves special locked body without pendulum integration");
-    GrappleMovementResult lockedCancelQueued = SamusGrappleMovement.Step(new SamusTerrain { Level = lockedLevel }, lockedSamus, controllerInput: 0, newlyPressedInput: 0);
-    AssertTrue(lockedCancelQueued.Phase == GrapplePhase.CancelPending && lockedCancelQueued.OwnsMovement,
+    GrappleMovementResult lockedCancelQueued = SamusGrappleMovement.StepAndCommit(new SamusTerrain { Level = lockedLevel, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, lockedSamus, controllerInput: 0, newlyPressedInput: 0, frameCounter: 0, enemyCollision: GrappleEnemyFixtures.NoEnemy);
+    AssertTrue(lockedCancelQueued.Phase == GrapplePhase.CancelPendingFromConnectedPose && lockedCancelQueued.OwnsMovement,
         "locked release queues connected-pose cancellation");
     GrappleMovementResult lockedCancelled =
         SamusGrappleMovement.CompleteFiringCancellation(lockedLevel, lockedSamus);
@@ -1143,7 +1152,7 @@ firingLevel, cancelledSamus, controllerInput: 0);
 
     AssertThrows<ArgumentOutOfRangeException>(
         () => SamusGrappleMovement.ConnectUnobstructedSwing(
-            bus, new SamusState(), Position16<RoomPixels>.Zero, ropeLength: 7, angle: SnesAngle.Zero, angularVelocity: 0, faceRight: true),
+            new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()), Position16<RoomPixels>.Zero, ropeLength: 7, angle: RotationAngle.Zero, angularVelocity: AngularSpeed.Zero, faceRight: true),
         "grapple rejects a rope shorter than retail connected minimum");
 
     Console.WriteLine("  Samus grapple: firing, swing collision, locked/wall-grab specials, wall jump, dropped pose, beam OAM, and release agree.");
@@ -1153,7 +1162,6 @@ firingLevel, cancelledSamus, controllerInput: 0);
 /// Sets direction <paramref name="direction"/>'s entries of the non-running grapple flare
 /// origin tables <c>$9B:C14A</c> (X) and <c>$9B:C15E</c> (Y), one signed word per direction.
 /// </summary>
-[CpuBusBoundary("exact bus test: synthetic cartridge fixture for the $9B:C14A/$C15E grapple flare origin tables")]
 static void WriteGrappleFlareOrigin(TestAddressSpace bus, int direction, Offset16<RoomPixels> origin)
 {
     Ensure.AtLeastZero(direction);
@@ -1163,12 +1171,11 @@ static void WriteGrappleFlareOrigin(TestAddressSpace bus, int direction, Offset1
 }
 
 /// <summary>
-/// Sets the <c>$9B:C1C2</c> swing-frame table entry selected by swing-angle high byte
-/// <paramref name="angle"/> to animation frame <paramref name="frame"/>.
+/// Sets the displayed animation frame of the swing direction nearest swing-angle step <paramref name="angle"/> to
+/// <paramref name="frame"/>.
 /// </summary>
-[CpuBusBoundary("exact bus test: synthetic cartridge fixture for the $9B:C1C2 grapple swing-frame table")]
-static void WriteGrappleSwingFrame(TestAddressSpace bus, byte angle, byte frame) =>
-    WriteTestByte(bus, 0x9bc1c2 + angle, frame);
+static void WriteGrappleSwingFrame(int[] frames, byte angle, byte frame) =>
+    frames[GrappleSwingDirection.Nearest(new TrigonometryAngle(angle)).Number] = frame;
 
     /// <summary>Runs the focused Samus grapple movement and presentation check.</summary>
     [VerificationCommand("--samus-grapple")]

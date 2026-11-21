@@ -3,24 +3,25 @@ namespace SuperMetroid.Core.Samus.Movement;
 /// <summary>One vertical block move: the displacement, column scan order, and which collision side effects it publishes (#633).</summary>
 public sealed record VerticalBlockMove
 {
-    /// <summary>Displacement.</summary>
-    public required int Displacement { get; init; }
+    /// <summary>Signed vertical displacement; negative moves up and nonnegative moves down.</summary>
+    public required SignedSixteenSixteen Displacement { get; init; }
 
-    /// <summary>Scan left to right.</summary>
+    /// <summary>Whether the move scans the columns Samus covers from left to right; false scans them right to left.</summary>
     public required bool ScanLeftToRight { get; init; }
 
-    /// <summary>Can break bomb blocks.</summary>
+    /// <summary>Whether the move breaks the bomb blocks it touches, as a shinespark does.</summary>
     public bool CanBreakBombBlocks { get; init; } = false;
 
-    /// <summary>Include solid enemies.</summary>
+    /// <summary>Whether solid enemies stop the move as blocks do.</summary>
     public bool IncludeSolidEnemies { get; init; } = true;
 
-    /// <summary>Publish door side effects.</summary>
-    public bool PublishDoorSideEffects { get; init; } = true;
+    /// <summary>What the door blocks the move meets do to Samus beyond stopping her or letting her pass (#2545).</summary>
+    public DoorBlockMeeting DoorBlocks { get; init; } = DoorBlockMeeting.Contacts;
 
-    /// <summary>Publish quicksand grounding.</summary>
-    public bool PublishQuicksandGrounding { get; init; } = true;
-
-    /// <summary>Block reaction direction.</summary>
-    public SamusCollisionDirection? BlockReactionDirection { get; init; } = null;
+    /// <summary>
+    /// Whether the move only observes the blocks, as the pose and wall probes do: it activates no station and records no
+    /// inherited movement, its non-square slopes react as a floor, and its quicksand and contact crumbles react to no
+    /// direction of travel.
+    /// </summary>
+    public bool Observes { get; init; } = false;
 }

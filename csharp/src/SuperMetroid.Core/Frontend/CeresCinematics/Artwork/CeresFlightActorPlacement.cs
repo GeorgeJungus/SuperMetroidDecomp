@@ -1,17 +1,18 @@
 namespace SuperMetroid.Core.Frontend.CeresCinematics.Artwork;
 
-/// <summary>One editable initial screen placement for a fixed rear-view Ceres actor; coordinates preserve native sixteen-bit encoding rather than motion parameters.</summary>
-[SpatialComponents("External format: the actor layout JSON stores each spawn position as x/y screen words.")]
+/// <summary>One editable initial screen placement for a fixed rear-view Ceres actor; coordinates are signed screen pixels, not motion parameters.</summary>
+[SpatialComponents("External format: the actor layout JSON stores each spawn position as signed x/y screen pixels.")]
 public sealed record CeresFlightActorPlacement
 {
-    /// <summary>The validated spawn position as one native screen-pixel value.</summary>
+    /// <summary>The validated spawn position as one screen-pixel value.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
-    public Position16<ScreenPixels> Position => new(checked((ushort)X), checked((ushort)Y));
+    public Offset16<ScreenPixels> Place => Offset16<ScreenPixels>.Of(X, Y);
 
-    /// <summary>Case-sensitive actor-role identity required to match its native spawn-order slot, not an editable instruction or behavior selector.</summary>
-    public required string Id { get; init; }
-    /// <summary>Initial whole-pixel screen X encoded in 0..65535; negative off-screen origins retain two's-complement encoding, such as 65504 for -32.</summary>
+    /// <summary>The actor the placement places, by what it shows (#1768): its installed key, not an editable animation or behavior selector.</summary>
+    [System.Text.Json.Serialization.JsonConverter(typeof(CeresRearViewActorRoleJsonConverter))]
+    public required CeresRearViewActorRole Role { get; init; }
+    /// <summary>The actor's starting screen X, in whole pixels: negative lies left of the screen (#1627).</summary>
     public required int X { get; init; }
-    /// <summary>Initial whole-pixel screen Y encoded in 0..65535, without restricting the actor to the visible viewport.</summary>
+    /// <summary>The actor's starting screen Y, in whole pixels: negative lies above the screen (#1627).</summary>
     public required int Y { get; init; }
 }

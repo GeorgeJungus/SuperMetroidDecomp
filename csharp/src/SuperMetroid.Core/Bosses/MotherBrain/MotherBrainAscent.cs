@@ -1,10 +1,7 @@
-﻿using SuperMetroid.Core.Bosses.Artwork;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Fx;
-using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Rooms;
-using SuperMetroid.Core.Escape;
 
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
@@ -12,26 +9,23 @@ namespace SuperMetroid.Core.Bosses.MotherBrain;
 [RoomLifetime]
 internal sealed class MotherBrainAscent
 {
-    /// <summary>Provides room scratch memory, tiles, palette state, and effects used by the encounter.</summary>
+    /// <summary>Provides room services, pictures, colour state, and effects used by the encounter.</summary>
     private readonly EnemyRoomBinding _room;
     /// <summary>Owns the bombs, glass, beams, turrets, and other encounter projectiles.</summary>
     private readonly EnemyProjectileEngine _projectiles;
     /// <summary>Publishes screen shake during the encounter's collapse and attacks.</summary>
     private readonly RoomEarthquake _earthquake;
-    /// <summary>Draws encounter artwork and applies installed palette data.</summary>
+    /// <summary>Draws encounter artwork and applies installed colours.</summary>
     private readonly EnemyPresentation _presentation;
-    /// <summary>Supplies Samus and camera state for the current enemy frame.</summary>
+    /// <summary>The current enemy pass's clocks and flags.</summary>
     private readonly EnemyFrameContext _frameContext;
     /// <summary>Holds the shared body/head state for the current Mother Brain room.</summary>
     private readonly MotherBrainEncounter _motherBrainEncounter;
-    /// <summary>The session's installed boss artwork.</summary>
-    private readonly BossArtworkBinding _bossArtwork;
 
 
     /// <summary>Builds the component from the collaborators it uses.</summary>
-    internal MotherBrainAscent(EnemyRoomBinding room, EnemyProjectileEngine projectiles, RoomEarthquake earthquake, EnemyPresentation presentation, EnemyFrameContext frameContext, MotherBrainEncounter motherBrainEncounter, BossArtworkBinding bossArtwork)
+    internal MotherBrainAscent(EnemyRoomBinding room, EnemyProjectileEngine projectiles, RoomEarthquake earthquake, EnemyPresentation presentation, EnemyFrameContext frameContext, MotherBrainEncounter motherBrainEncounter)
     {
-        _bossArtwork = bossArtwork;
         _room = room;
         _projectiles = projectiles;
         _earthquake = earthquake;
@@ -40,189 +34,139 @@ internal sealed class MotherBrainAscent
         _motherBrainEncounter = motherBrainEncounter;
     }
 
-    /// <summary>Stages the phase-two body tilemap and requests its first VRAM transfer.</summary>
-    internal void SetupMotherBrainPhaseTwoGraphics(MotherBrainEnemyState state)
+    /// <summary>Reveals her body and requests her first artwork.</summary>
+    internal static void SetupMotherBrainPhaseTwoGraphics(MotherBrainEnemyState state)
     {
-        // `$A9:8D11` installs colors 1..15 of the attack and back-leg palettes. Color zero
-        // belongs to the room backdrop and must remain untouched.
-        (_bossArtwork.MotherBrainRoomColors ?? throw new InvalidOperationException(
-            "Mother Brain phase two requires installed room colors."))
-            .ApplyPhaseTwoInitial(_presentation.Cgram);
-        state.EnableUnpauseHook = true;
-        state.Function = MotherBrainBodyFunction.FakeDeathAscentSetupPhase2Brain;
-        // The native transition now requests the prepared enemy image, replacing the
-        // room's pipe background before the articulated body becomes visible. Its one
-        // 32x32 screen is the whole BG2 map she shows; she owns that image from here (#1356).
-        var words = new ushort[state.EnemyBg2TilemapSize / 2];
-        StagingWordView bg2 = _room.Staging.EnemyBg2Tilemap;
-        for (int index = 0; index < words.Length; index++)
-            words[index] = bg2[index];
-        var image = new EnemyBg2Image(MotherBrainBg2Definitions.BlankTile);
-        image.Write(0, words);
-        _presentation.AttachBg2Image(image);
-        state.EnemyBg2TilemapTransferRequested = true;
+        // Her phase-two colours show; the room's backdrop stays the room's.
+        state.Colours.ShowPhaseTwo();
+        state.AscentPhase = MotherBrainAscentPhase.SetupPhase2Brain;
+        // The transition reveals her body, its frame as her body last showed it, replacing the room's pipe background
+        // before the articulated body becomes visible (#1356, #1466, #1515).
+        state.BodyParts.Reveal();
     }
 
     /// <summary>Attaches the phase-two head and prepares its first animation and position.</summary>
-    internal void SetupMotherBrainPhaseTwoBrain(
+    internal static void SetupMotherBrainPhaseTwoBrain(
         MotherBrainEnemyState state)
     {
-        // `$34` is the room's verified Mother Brain phase-two color-math configuration.
-        state.LayerBlendingDefaultConfig = LayerBlendingConfiguration.MotherBrainPhaseTwo;
-        _room.Services.MotherBrain.SetLayerBlendingDefault(state.LayerBlendingDefaultConfig);
-        state.BrainFunction = MotherBrainBrainFunction.SetupBrainAndNeckToBeDrawn;
+        state.BrainAction = MotherBrainBrainAction.ShowsBrainOnNeck;
 
-        // Both records become tangible before the suspense pause, but remain invisible for
-        // their separate native reasons: the body waits for `$8DEC`, while the head's $0100
-        // bit deliberately selects the custom articulated draw hook.
-        state.Body.Properties =
-            state.Body.Properties.Without(EnemyProperties.IgnoreSamusCollision);
-        state.Head.Properties =
-            state.Head.Properties.Without(EnemyProperties.IgnoreSamusCollision);
-        state.Head.Health = 18000;
-        state.Function = MotherBrainBodyFunction.FakeDeathAscentPauseForSuspense;
-        state.FunctionTimer = NativeCountdown.Start(128);
+        // The body and brain both become tangible before the suspense pause, but stay out of the ordinary enemy draw: the
+        // body waits for its leg pictures, while her brain and articulated neck are drawn by their own draw, as her brain's
+        // action selects.
+        state.Body.Contact = state.Body.Contact.Without(EnemyContact.IgnoresSamus);
+        state.Head.Contact = state.Head.Contact.Without(EnemyContact.IgnoresSamus);
+        state.Head.Health = MotherBrainFightDefinitions.SecondPhaseHealth;
+        state.AscentPhase = MotherBrainAscentPhase.PauseForSuspense;
+        state.PhaseTimer.LastFor(MotherBrainWaitDefinitions.SuspenseUpdates);
 
-        // `$8D49` falls directly into `$8D79`; the freshly written timer is observed as
-        // $007F before another enemy slot can run.
+        // The suspense wait's first update is the setup's own.
         PauseBeforeMotherBrainRises(state);
     }
 
     /// <summary>Holds the phase-two body before its scripted ascent begins.</summary>
-    internal void PauseBeforeMotherBrainRises(
+    internal static void PauseBeforeMotherBrainRises(
         MotherBrainEnemyState state)
     {
-        if (!MotherBrainEncounterAccess.DecrementMotherBrainTimerPastZero(state))
+        if (!state.PhaseTimer.StepRunsOut())
             return;
 
-        state.Function = MotherBrainBodyFunction.FakeDeathAscentPrepareForRising;
-        state.FunctionTimer = NativeCountdown.Start(32);
+        state.AscentPhase = MotherBrainAscentPhase.PrepareForRising;
+        state.PhaseTimer.LastFor(MotherBrainWaitDefinitions.BeforeRisingUpdates);
         PrepareMotherBrainForRising(state);
     }
 
     /// <summary>Stages the body and head state used by the rise from the collapsed room.</summary>
-    internal void PrepareMotherBrainForRising(
+    internal static void PrepareMotherBrainForRising(
         MotherBrainEnemyState state)
     {
-        if (!MotherBrainEncounterAccess.DecrementMotherBrainTimerPastZero(state))
+        if (!state.PhaseTimer.StepRunsOut())
             return;
 
-        // Bank $88 installs a fixed per-scanline main-screen table that prevents the newly
-        // loaded leg sprites from appearing over the floor. The renderer consumes this
-        // typed lifetime rather than pretending it is a body-visibility flag.
-        state.RisingHdmaActive = true;
-        state.Head.Properties = state.Head.Properties.With(EnemyProperties.Invisible);
-        MotherBrainEncounterAccess.SetMotherBrainBrainProgram(state, MotherBrainHeadProgram.Initial);
-        state.Function = MotherBrainBodyFunction.FakeDeathAscentLoadLegTiles;
-        state.FunctionTimer = NativeCountdown.Start(256);
+        // The display hides the legs below a fixed line, so they do not show over the floor while she rises. The
+        // clip lasts as long as the rising floor does; it does not hide her body.
+        state.RisingFloorClipActive = true;
+        state.Head.Presence = state.Head.Presence.With(EnemyPresence.Hidden);
+        MotherBrainEncounterAccess.SetMotherBrainBrainAnimation(state, MotherBrainHeadSegment.WholeHeadMouthClosed);
+        state.AscentPhase = MotherBrainAscentPhase.WaitBeforePause;
+        state.PhaseTimer.LastFor(MotherBrainWaitDefinitions.BeforePauseUpdates);
 
-        // The first $0200-byte transfer is queued on the same frame as HDMA creation.
-        LoadMotherBrainLegTiles(state);
+        // The wait's first update is the update the floor starts to hide her legs.
+        WaitBeforeMotherBrainAscentPause(state);
     }
 
-    /// <summary>Loads the leg tiles needed before the phase-two body becomes visible.</summary>
-    internal void LoadMotherBrainLegTiles(
-        MotherBrainEnemyState state)
+    /// <summary>Waits out the updates before her pause before rising, then starts the pause on the wait's last update.</summary>
+    internal static void WaitBeforeMotherBrainAscentPause(MotherBrainEnemyState state)
     {
-        if (!ProcessMotherBrainSpriteTileTransfer(state))
-        {
+        if (!state.PhaseTimer.StepRunsOut())
             return;
-        }
 
-        state.Function = MotherBrainBodyFunction.FakeDeathAscentContinuePausing;
+        state.AscentPhase = MotherBrainAscentPhase.ContinuePausing;
+        state.PhaseTimer.LastFor(MotherBrainWaitDefinitions.StandingBodyPauseUpdates);
 
-        // `$8DBD` has no return between the state write and `$8DC3`; the still-$0100 timer
-        // loses its first tick on the final DMA frame.
+        // The pause's first update is the wait's last.
         ContinueMotherBrainAscentPause(state);
-    }
-
-    /// <summary>Drains the pending body sprite transfer and reports whether more VRAM work remains.</summary>
-    internal bool ProcessMotherBrainSpriteTileTransfer(MotherBrainEnemyState state)
-    {
-        int index = state.NextLegTilePage;
-        MotherBrainSpriteTileTransferRequest transfer =
-            MotherBrainLegTileTransferDefinitions.Get(index);
-        _motherBrainEncounter.ApplyMotherBrainRainbowTileTransfer(transfer);
-
-        // Native checks the next record's zero terminator on the same call as
-        // page eleven. Preserve that same-frame completion and list reset.
-        if (index + 1 == MotherBrainLegTileTransferDefinitions.PageCount)
-        {
-            state.NextLegTilePage = 0;
-            return true;
-        }
-
-        state.NextLegTilePage = index + 1;
-        return false;
     }
 
     /// <summary>Consumes the pre-rise wait and advances to body ascent.</summary>
     internal static void ContinueMotherBrainAscentPause(MotherBrainEnemyState state)
     {
-        if (!MotherBrainEncounterAccess.DecrementMotherBrainTimerPastZero(state))
+        if (!state.PhaseTimer.StepRunsOut())
             return;
 
-        state.Body.Position = state.Body.Position.WithWhole(new(59, 279));
-        MotherBrainBody.PublishMotherBrainBg2Scroll(state, new(unchecked((ushort)-27), unchecked((ushort)-217)));
+        state.Body.Position = state.Body.Position.WithWhole(MotherBrainFightDefinitions.StandingBodyPosition);
+        // From here her body is placed at her (#1949, #2031).
+        state.BodyPlacement = MotherBrainBodyPlacement.FollowsBody;
         state.HitboxesEnabled = MotherBrainHitboxParts.Body | MotherBrainHitboxParts.Brain | MotherBrainHitboxParts.Neck;
-        state.Function = MotherBrainBodyFunction.FakeDeathAscentStartMusicAndEarthquake;
+        state.AscentPhase = MotherBrainAscentPhase.StartMusicAndEarthquake;
     }
 
     /// <summary>Switches the body into the rising state after its setup pause.</summary>
     internal void StartMotherBrainAscent(MotherBrainEnemyState state)
     {
-        MotherBrainEncounterAccess.SetMotherBrainBodyProgram(state, MotherBrainBodyProgram.Crouched);
-        state.Head.InstructionTimer = NativeCountdown.Start(1);
-        state.Body.Properties = state.Body.Properties.Without(EnemyProperties.Invisible);
-        state.Body.Position = state.Body.Position.WithWhole(new(59, 279));
-        MotherBrainBody.PublishMotherBrainBg2Scroll(state, new(unchecked((ushort)-27), unchecked((ushort)-217)));
-        state.RequestMusic(MusicCommand.SelectTrack(5), MusicCommandDelay.EightFrames);
-        _earthquake.EarthquakeType = 2;
-        _earthquake.EarthquakeTimer = NativeCountdown.Start(256);
-        state.NeckAngleDelta = 80;
+        MotherBrainEncounterAccess.SetMotherBrainBodyAnimation(state, MotherBrainBodySegment.Crouched);
+        state.Head.AnimationClock.StepOnNextUpdate();
+        state.Body.Presence = state.Body.Presence.Without(EnemyPresence.Hidden);
+        state.Body.Position = state.Body.Position.WithWhole(MotherBrainFightDefinitions.StandingBodyPosition);
+        state.BodyPlacement = MotherBrainBodyPlacement.FollowsBody;
+        _motherBrainEncounter.RequestMusic(MusicRequest.SelectTrack(MusicTrack.MotherBrainBattle), MusicQueueDelay.Shortest);
+        _earthquake.Start(MotherBrainFightDefinitions.RiseShake, MotherBrainFightDefinitions.RiseShakeUpdates);
+        state.NeckTurnPerUpdate = MotherBrainNeckTurnDefinitions.Rising;
         state.NeckMovementEnabled = true;
-        state.LowerNeckMovementIndex = MotherBrainNeckMovement.Raise;
-        state.UpperNeckMovementIndex = MotherBrainNeckMovement.Lower;
-        state.Function = MotherBrainBodyFunction.FakeDeathAscentRaiseMotherBrain;
+        state.LowerNeckMovement = MotherBrainNeckMovement.Raise;
+        state.UpperNeckMovement = MotherBrainNeckMovement.Lower;
+        state.AscentPhase = MotherBrainAscentPhase.RaiseMotherBrain;
     }
 
     /// <summary>Moves the body upward through the authored rise while updating its head attachment.</summary>
     internal void RaiseMotherBrain(MotherBrainEnemyState state)
     {
-        // `$A9:8E4D` gates on NMI_FrameCounter ($05B6), not the separate 8-bit $05B5; the
-        // two advance together but are not aligned, so their low two bits differ.
-        if ((_frameContext.NmiFrameCounter & 3) != 0)
+        // The rise follows the game's update count, not the enemies' update count; the two advance together from
+        // different starts, so their places in the cadence differ.
+        if (!MotherBrainCadenceDefinitions.AscentStep.IsDue(_frameContext.FrameCounter))
             return;
 
         SpawnMotherBrainAscentDust(state);
-        state.Bg2Scroll = state.Bg2Scroll + new Offset16<Bg2Pixels>(0, 2);
-        state.Body.Position = state.Body.Position.WithWholeY(unchecked((ushort)(state.Body.Position.Y.Whole - 2)));
-        MotherBrainBody.PublishMotherBrainBg2Scroll(state, state.Bg2Scroll);
-        if (state.Body.Position.Y.Whole >= 189)
+        state.Body.Position = state.Body.Position.WithWholeY(state.Body.Position.Y.Whole - MotherBrainFightDefinitions.RiseStepPixels);
+        state.BodyPlacement = MotherBrainBodyPlacement.FollowsBody;
+        if (state.Body.Position.Y.Whole > MotherBrainFightDefinitions.RisenY)
             return;
 
-        state.EnemyBg2TilemapSize = 320;
-        state.EnemyBg2TilemapTransferRequested = true;
-        state.Body.Position = state.Body.Position.WithWholeY(188);
-        _earthquake.EarthquakeTimer = NativeCountdown.Start(0);
-        state.RisingHdmaActive = false;
-        MotherBrainEncounterAccess.SetMotherBrainBodyProgram(state, MotherBrainBodyProgram.StandAfterCrouchSlow);
-        state.Function = MotherBrainBodyFunction.FakeDeathAscentWaitUntilUncrouched;
+        state.Body.Position = state.Body.Position.WithWholeY(MotherBrainFightDefinitions.RisenY);
+        _earthquake.Stop();
+        state.RisingFloorClipActive = false;
+        MotherBrainEncounterAccess.SetMotherBrainBodyAnimation(state, MotherBrainBodySegment.StandAfterCrouchSlow);
+        state.AscentPhase = MotherBrainAscentPhase.WaitUntilUncrouched;
     }
 
     /// <summary>Emits dust at the feet as the body rises from the floor.</summary>
     private void SpawnMotherBrainAscentDust(MotherBrainEnemyState state)
     {
-        NativeWordCounterStep timer = state.BodySubFunctionTimer.Decrement();
-        state.BodySubFunctionTimer = timer.Remaining;
-        if (timer.IsNegative)
-            state.BodySubFunctionTimer = NativeCountdown.Start(7);
-
-        ushort x = MotherBrainBehavior.MotherBrainAscentDustXPositions[state.BodySubFunctionTimer.RawValue];
+        Position16<RoomPixels> position = state.Bursts.NextOf(MotherBrainAscentDustDefinitions.DustPositions);
         int random = _room.Random.Read();
-        MiscDustAnimation animation = (SnesLittleEndian.HighByte(random) & 1) == 0 ? MiscDustAnimation.SmallDustCloud : MiscDustAnimation.ShortBigDustCloud;
-        _projectiles.SpawnRoomGraphicsDustExplosion(new(x, 212), animation);
-        state.LastSoundEffect = MotherBrainSoundDefinitions.AscentDust;
+        DustExplosionAnimation animation = MotherBrainRandomDefinitions.AscentDustIsBig.IsTakenBy(random) ? DustExplosionAnimation.ShortBigDustCloud : DustExplosionAnimation.SmallDustCloud;
+        _projectiles.SpawnDustOrExplosion(position, animation);
+        _motherBrainEncounter.RequestBodySound(MotherBrainSoundDefinitions.AscentDust);
     }
 
     /// <summary>Holds the body phase until its slow uncrouch animation ends.</summary>
@@ -231,22 +175,21 @@ internal sealed class MotherBrainAscent
         if (state.Pose != MotherBrainBodyPose.Standing)
             return;
 
-        state.GrayTransitionCounter = 0;
-        state.Function = MotherBrainBodyFunction.FakeDeathAscentTransitionFromGray;
-        state.FunctionTimer = NativeCountdown.Start(0);
+        state.FromFakeDeathGrey.StartAfter(1);
+        state.AscentPhase = MotherBrainAscentPhase.TransitionFromGray;
     }
 
     /// <summary>Applies the phase-two head shake before normal combat begins.</summary>
     internal static void ShakeMotherBrainHeadMenacingly(
         MotherBrainEnemyState state)
     {
-        if (!MotherBrainEncounterAccess.DecrementMotherBrainTimerPastZero(state))
+        if (!state.PhaseTimer.StepRunsOut())
             return;
 
-        MotherBrainEncounterAccess.SetMotherBrainBrainProgram(state, MotherBrainHeadProgram.StretchingPhase2);
-        state.Function = MotherBrainBodyFunction.SecondPhaseStretchingBringHeadUp;
-        state.NeckAngleDelta = 64;
-        state.FunctionTimer = NativeCountdown.Start(256);
+        MotherBrainEncounterAccess.SetMotherBrainBrainAnimation(state, MotherBrainHeadSegment.StretchingPhase2);
+        state.Phase2FightPhase = MotherBrainPhase2FightPhase.StretchingBringHeadUp;
+        state.NeckTurnPerUpdate = MotherBrainNeckTurnDefinitions.Slow;
+        state.PhaseTimer.LastFor(MotherBrainWaitDefinitions.StretchUpdates);
         BringMotherBrainHeadBackUp(state);
     }
 
@@ -254,23 +197,23 @@ internal sealed class MotherBrainAscent
     internal static void BringMotherBrainHeadBackUp(
         MotherBrainEnemyState state)
     {
-        if (!MotherBrainEncounterAccess.DecrementMotherBrainTimerPastZero(state))
+        if (!state.PhaseTimer.StepRunsOut())
             return;
 
-        state.LowerNeckMovementIndex = MotherBrainNeckMovement.BobDown;
-        state.UpperNeckMovementIndex = MotherBrainNeckMovement.BobUp;
-        state.Function = MotherBrainBodyFunction.SecondPhaseStretchingFinish;
-        state.FunctionTimer = NativeCountdown.Start(64);
+        state.LowerNeckMovement = MotherBrainNeckMovement.BobDown;
+        state.UpperNeckMovement = MotherBrainNeckMovement.BobUp;
+        state.Phase2FightPhase = MotherBrainPhase2FightPhase.StretchingFinish;
+        state.PhaseTimer.LastFor(MotherBrainWaitDefinitions.AfterStretchUpdates);
         FinishMotherBrainStretching(state);
     }
 
-    /// <summary>Switches the head to its neutral phase-two instruction list.</summary>
+    /// <summary>Switches the head to its neutral phase-two animation.</summary>
     internal static void FinishMotherBrainStretching(MotherBrainEnemyState state)
     {
-        if (!MotherBrainEncounterAccess.DecrementMotherBrainTimerPastZero(state))
+        if (!state.PhaseTimer.StepRunsOut())
             return;
 
         state.SmallPurpleBreathGenerationEnabled = true;
-        state.Function = MotherBrainBodyFunction.SecondPhaseThinking;
+        state.Phase2FightPhase = MotherBrainPhase2FightPhase.Thinking;
     }
 }

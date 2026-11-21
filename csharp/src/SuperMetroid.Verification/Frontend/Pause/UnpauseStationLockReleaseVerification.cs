@@ -1,3 +1,4 @@
+using SuperMetroid.Core;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Input;
@@ -22,32 +23,31 @@ internal static class UnpauseStationLockReleaseVerification
     /// </summary>
     internal static void VerifyUnpauseStationLockRelease()
     {
-        var random = new CartridgeRandom();
-        var runtime = CreateRetailRuntimeFixture(random: random);
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        var random = new SharedRandom();
+        var game = SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.CreateGame(new SuperMetroid.Core.Saves.SaveSlotStore(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps), hostServices: SuperMetroidGameHostServices.Default, random: random);
+        var runtime = CreateRetailRuntimeFixture(random: random, audio: game.AudioForVerification);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        SamusState samus = runtime.Player.IntroducedSamus;
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        SamusState samus = runtime.Player.Samus;
         samus.Control.Unlock();
-        samus.Control.LockIntoRefillStation();
+        samus.Control.LockAtStation();
         runtime.FrameBoundary.BeginAcceptedFrame(0);
-        var pause = CreateRetailPauseFixture(new PauseMenuEntry { Samus = samus, System = runtime.System, AreaIndex = AreaId.Crateria, RoomMapPosition = new(0, 0), GameplayLayer3 = runtime.AcceptedLayer3Plane });
+        var pause = CreateRetailPauseFixture(new PauseMenuEntry { ScreenContent = global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps, SpriteSheets = global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SpriteSheets, Audio = AudioQueues.Standalone(), Samus = samus, System = runtime.System, Area = AreaId.Crateria, RoomMapPosition = new(0, 1), GameplayHud = runtime.AcceptedHud, MapRevealMode = global::SuperMetroid.Core.Map.MapRevealMode.None });
         EnterPauseEquipment(pause);
-        var game = new SuperMetroid.Core.Frontend.SuperMetroidGame(new SuperMetroid.Core.Saves.SaveSlotStore(), null, SuperMetroid.Core.Frontend.SuperMetroidGameHostServices.Default, random);
         game.AdoptRuntime(runtime);
         game.Session.Show(pause);
-        game.GameState = SuperMetroidGameState.PausedB;
-        long sequence = 0;
+        game.Session.Enter(PauseStep.Menu);
 
-        for (int frame = 0; frame < 8 && game.GameState == SuperMetroidGameState.PausedB; frame++)
-            game.StepCaptured(SnesButton.Start, ++sequence, 1);
-        AssertEqual(SuperMetroidGameState.UnpausingA, game.GameState, "Start closes the menu");
-        AssertTrue(samus.Control.AlphaLocked && samus.Control.Mode.Beta == SamusBetaHandler.RefillStation, "the station lock holds through the fade");
-        while (game.GameState != SuperMetroidGameState.Unpausing)
-            game.StepCaptured(0, ++sequence, 1);
+        for (int frame = 0; frame < 8 && game.IsAt(PauseStep.Menu); frame++)
+            game.StepCaptured(ControllerButton.Start);
+        AssertTrue(game.IsAt(PauseStep.FadingOut), "Start closes the menu");
+        AssertTrue(samus.Control.InputLocked && samus.Control.Mode.Movement == SamusMovementMode.RefillStation, "the station lock holds through the fade");
+        while (!game.IsAt(PauseStep.BrighteningGameplay))
+            game.StepCaptured(0);
 
-        AssertTrue(!samus.Control.AlphaLocked, "gameplay resume restores Samus's normal handlers");
-        AssertTrue(samus.Control.Mode.Beta != SamusBetaHandler.RefillStation, "and clears the station lock");
+        AssertTrue(!samus.Control.InputLocked, "gameplay resume restores Samus's normal handlers");
+        AssertTrue(samus.Control.Mode.Movement != SamusMovementMode.RefillStation, "and clears the station lock");
         Console.WriteLine("  Unpause station lock: command $0C frees a station-locked Samus.");
     }
 

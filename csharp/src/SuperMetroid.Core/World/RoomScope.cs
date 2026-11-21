@@ -1,54 +1,92 @@
+using SuperMetroid.Core.Samus.Drawing;
+using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Enemies.Artwork;
+using SuperMetroid.Core.Progression;
+using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Rooms.Artwork;
 using SuperMetroid.Core.Rooms.Backgrounds;
 using SuperMetroid.Core.Rooms.Doors;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Rooms.Plms;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Areas.Ceres;
-using SuperMetroid.Core.Areas.Maridia;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.World.RoomStates;
 using SuperMetroid.Core.Samus.Movement;
+using SuperMetroid.Core.Samus;
 
 namespace SuperMetroid.Core.World;
 
 /// <summary>
-/// One loaded room's state, built by <see cref="RoomScopeConstruction"/> in the cartridge's load order and replaced
+/// One loaded room's state, built by <see cref="RoomScopeConstruction"/> in the game's load order and replaced
 /// whole by the next load. Nothing in it survives into another room; values a destination reads from its source room
-/// travel through <see cref="RoomTransitionCarryOver"/> instead (#1329, <c>docs/room-scope.md</c>).
+/// travel through <see cref="RoomTransitionCarryOver"/> instead (#1329).
 /// </summary>
 [RoomLifetime]
 internal sealed record RoomScope
 {
     /// <summary>The door whose destination this room is, or the load station's synthetic door.</summary>
-    public required CartridgeDoorHeader Door { get; init; }
+    public required DoorDefinition Door { get; init; }
 
-    /// <summary>The selected room and state header.</summary>
-    public required CartridgeRoomHeader Room { get; init; }
+    /// <summary>The selected room and state definition.</summary>
+    public required SelectedRoom Room { get; init; }
 
-    /// <summary>The room's decompressed, read-only asset graph.</summary>
-    public required CartridgeRoomAssets Assets { get; init; }
+    /// <summary>The room's loaded, read-only asset graph.</summary>
+    public required LoadedRoomAssets Assets { get; init; }
 
-    /// <summary>The room's BG1/BTS/BG2 allocation, shared by rendering and collision.</summary>
+    /// <summary>The room's foreground, block behaviours and background, shared by rendering and collision.</summary>
     public required RoomLevelData LevelData { get; init; }
 
-    /// <summary>The room's layer-1 scroll-boundary camera.</summary>
+    /// <summary>The room's foreground scroll-boundary camera.</summary>
     public required ScrollBoundaryCamera Camera { get; init; }
 
-    /// <summary>Words the room's actors wrote over its BG1 tilemap (the Ceres escape warning), or null (#1346).</summary>
-    public RoomTilemapOverlay? Bg1Overlay { get; private set; }
+    /// <summary>
+    /// The frame each of the room's animations shows (#1406): its block animations, statues, corpses and bosses select their
+    /// pictures here, and the display resolves the pictures they show from it.
+    /// </summary>
+    public required ArtworkFrameSelections ArtworkFrames { get; init; }
 
-    /// <summary>Words the room's actors wrote over BG2, or null (#1348).</summary>
-    public RoomTilemapOverlay? Bg2Overlay { get; private set; }
+    /// <summary>
+    /// What gameplay has shown over the room's load (#1466): the collectibles its room objects show and Kraid's backdrop. With the
+    /// frames its animations selected, the display names its blocks', cells' and written cells' pictures by it.
+    /// </summary>
+    public required RoomAppearance Appearance { get; init; }
 
-    /// <summary>The bank-$88 scrolling-sky updater of a scrolling-sky room, or null.</summary>
-    public required ScrollingSkyState? ScrollingSky { get; init; }
+    /// <summary>
+    /// The look each of the room's encounters shows (#1538, #2160), which the frames its looks change and the Ceres Ridley
+    /// arena's backgrounds follow. The room's enemies show their looks into it; the next room's load builds its own.
+    /// </summary>
+    public required EncounterLooks Looks { get; init; }
 
-    /// <summary>The Mode 7 map a Ceres room shows, or null outside Ceres (#1349).</summary>
-    public required Mode7Map? Mode7Map { get; init; }
+    /// <summary>Resolves the pre-coloured picture each block the room's planes show draws as (#1392).</summary>
+    public required RoomBlockPictureResolver BlockPictures { get; init; }
 
-    /// <summary>Door, header and library-background data of a Landing Site entry, or null.</summary>
-    public required LandingSiteEntryState? LandingSiteEntry { get; init; }
+    /// <summary>
+    /// What the room's background draws from its library background (#1392, #1649): its picture, or none, for a room that
+    /// loads none or whose library background the player sees as something else.
+    /// </summary>
+    public required RoomLibraryBackgroundPicture BackgroundImage { get; init; }
+
+    /// <summary>
+    /// The warnings the room's escapes write over its layers, or none in a room whose tileset has no warning picture sheet
+    /// (#1392, #1466, #2554): Zebes's warning over the background and Ceres's over the foreground, which no room shows both of.
+    /// </summary>
+    public required RoomWarnings? Warnings { get; init; }
+
+    /// <summary>Resolves what the room effect's liquid or atmosphere shows on the effect overlay (#1392, #1466, #1706).</summary>
+    public required WrittenPictureResolver FxOverlayPictures { get; init; }
+
+    /// <summary>The pictures of the HUD's images in the room's tileset's colours, which the HUD's own layer draws (#1466, #1731).</summary>
+    public required HudPictureSheet HudPictures { get; init; }
+
+    /// <summary>The images of the message boxes the room shows (#1392).</summary>
+    public required MessageBoxSheet MessageBoxes { get; init; }
+
+    /// <summary>The scrolling sky of a sky room, its state with its image (#2513), or null for a room without one.</summary>
+    public required RoomSky? Sky { get; init; }
+
+    /// <summary>The turning floor the room shows, or null when it shows none (#1349, #1467, #1649).</summary>
+    public required RoomFloor? Floor { get; init; }
 
     /// <summary>Samus's beam and missile projectiles in this room; the held charge lives on the session.</summary>
     public required SamusProjectileSystem Projectiles { get; init; }
@@ -56,63 +94,63 @@ internal sealed record RoomScope
     /// <summary>Samus's bombs, power bombs and the shared projectile cooldown in this room.</summary>
     public required SamusBombProjectileSystem BombProjectiles { get; init; }
 
-    /// <summary>The room's layer-3 FX: liquid, rain, fog and the BG3 tilemap.</summary>
-    public required RoomLayer3FxState Layer3Fx { get; init; }
+    /// <summary>The room's effect-overlay FX: liquid, rain, fog and the effect overlay picture.</summary>
+    public required RoomFxOverlayState FxOverlay { get; init; }
 
-    /// <summary>The room's palette-FX objects.</summary>
-    public required RoomPaletteFxSystem PaletteFx { get; init; }
+    /// <summary>
+    /// The ground Samus's running footsteps and landings go by in this room (#2416), by its area and its own policy; the
+    /// room sets it as it loads, beside the liquid its effect gives her physics.
+    /// </summary>
+    public required RoomGround SamusGround { get; init; }
 
-    /// <summary>The room's Ceres haze, enabled only where the setup callback spawns it.</summary>
-    public required CeresHazeState CeresHaze { get; init; }
+    /// <summary>The room's colour effects.</summary>
+    public required ColourEffectSystem ColourEffects { get; init; }
 
-    /// <summary>The room's sand animated tiles.</summary>
-    public required RoomSandAnimatedTilesState SandTiles { get; init; }
+    /// <summary>The room's Ceres haze, or null for a room whose setup spawns none (#2287).</summary>
+    public required CeresHazeState? CeresHaze { get; init; }
 
-    /// <summary>The room's horizontal-spike animated tiles.</summary>
-    public required RoomSpikeAnimatedTilesState SpikeTiles { get; init; }
+    /// <summary>The room's block animations: those its effect lists and the Wrecked Ship entrance treadmill a door's setup may start.</summary>
+    public required RoomBlockAnimations BlockAnimations { private get; init; }
 
-    /// <summary>The room's FX-selected treadmill animated tiles.</summary>
-    public required RoomTreadmillAnimatedTilesState TreadmillTiles { get; init; }
+    /// <summary>The room's Tourian statue animations and descent, or null for a room whose setup does not unlock the statues (#2287).</summary>
+    public required TourianStatueSequence? TourianStatues { get; init; }
 
-    /// <summary>The Wrecked Ship entrance treadmill tiles a door's setup code may start.</summary>
-    public required WreckedShipTreadmillAnimatedTilesState WreckedShipTreadmill { get; init; }
-
-    /// <summary>The room's Tourian statue tile programs and descent, enabled only in the statue room.</summary>
-    public required TourianStatueSequence TourianStatues { get; init; }
-
-    /// <summary>The room's Maridia elevatube room main, active only in the elevatube.</summary>
-    public required MaridiaElevatubeRoomMainState MaridiaElevatube { get; init; }
-
-    /// <summary>The room's Ceres elevator shaft room main, active only when the elevator door enters it.</summary>
-    public required CeresElevatorShaftRoomMainState CeresElevatorShaft { get; init; }
+    /// <summary>
+    /// The room's main behaviour, composed from the main its state names with the state it keeps, or null for a room whose
+    /// state runs none (#2287).
+    /// </summary>
+    public required IRoomMain? Main { get; init; }
 
     /// <summary>The room's enemy population and the species owners that run it.</summary>
     public required RoomEnemySystem Enemies { get; init; }
 
-    /// <summary>The room's PLM population and the family owners that run it.</summary>
-    public required RoomPlmSystem Plms { get; init; }
+    /// <summary>The room's room-object population and the family owners that run it.</summary>
+    public required RoomObjectSystem RoomObjects { get; init; }
 
-    /// <summary>The room's runtime services, bound to its area, shared by its PLMs and enemies.</summary>
-    public required RoomEnemyRuntimeServices Services { get; init; }
-
-    /// <summary>The load-station record whose load established this room; null for a room entered otherwise.</summary>
-    public LoadStationEntry? LoadStation { get; init; }
+    /// <summary>The load station whose load established this room; null for a room entered otherwise.</summary>
+    public LoadStation? LoadStation { get; init; }
 
     /// <summary>
-    /// The two native bank-$86 objects carrying Samus into fresh Ceres, once Ceres-start setup has begun them. They
-    /// are projectiles of this room, so the next room's load ends them.
+    /// The two objects carrying Samus into fresh Ceres, once Ceres-start setup has begun them; the arrival belongs to
+    /// this room and ends with the next room's load.
     /// </summary>
     public CeresElevatorArrivalState? CeresElevatorArrival { get; private set; }
 
-    /// <summary>Writes tilemap words over this room's BG1 from tilemap word <paramref name="firstWord"/> onward.</summary>
-    /// <param name="firstWord">The first BG1 tilemap word written.</param>
-    /// <param name="words">The tilemap words, in tilemap order.</param>
-    internal void DrawBg1Overlay(int firstWord, ReadOnlySpan<ushort> words) =>
-        Bg1Overlay = (Bg1Overlay ?? RoomTilemapOverlay.Empty).With(firstWord, words);
-
-    /// <summary>Writes <paramref name="words"/> over BG2 from tilemap word <paramref name="firstWord"/> (#1348).</summary>
-    internal void DrawBg2Overlay(int firstWord, ReadOnlySpan<ushort> words) =>
-        Bg2Overlay = (Bg2Overlay ?? RoomTilemapOverlay.Empty).With(firstWord, words);
+    /// <summary>
+    /// The block animations' step: gameplay, the door transition's scroll and every fade step take it. The X-Ray Scope's
+    /// setup disables the block animations, freezing every animation until the scope ends.
+    /// </summary>
+    /// <param name="samus">Samus, whose X-Ray Scope holds the animations still.</param>
+    /// <param name="session">The session's shared game state, whose defeated bosses the treadmills wait for.</param>
+    internal void StepBlockAnimations(SamusState samus, SharedGameState session)
+    {
+        if (Ensure.NotNull(samus).Xray.AreBlockAnimationsSuspended)
+            return;
+        // The treadmills, the effect's and the one a Wrecked Ship entrance door starts, show a frame a pass only after
+        // Phantoon is defeated.
+        BlockAnimations.Step(Ensure.NotNull(session).HasDefeatedAnyOf(Room.Area, DefeatedBosses.AreaBoss), ArtworkFrames);
+        TourianStatues?.StepBlockAnimations();
+    }
 
     /// <summary>Begins the Ceres elevator arrival in this room.</summary>
     /// <exception cref="InvalidOperationException">This room's arrival has already begun.</exception>
@@ -122,4 +160,15 @@ internal sealed record RoomScope
             throw new InvalidOperationException("This room's Ceres elevator arrival has already begun.");
         CeresElevatorArrival = Ensure.NotNull(arrival);
     }
+
+    /// <summary>The room's actors that stand in front of Samus (#2571): the Ceres elevator arrival once it has begun.</summary>
+    internal IEnumerable<IActorInFrontOfSamus> ActorsInFrontOfSamus => CeresElevatorArrival is { } arrival ? [arrival] : [];
+
+    /// <summary>
+    /// The displayed states the accepted frame's boundary latches (#2571): the enemies' and, in the statue room, the
+    /// statues' descent.
+    /// </summary>
+    internal IEnumerable<IDisplayLatch> DisplayLatches =>
+        TourianStatues is { } statues ? [.. Enemies.DisplaySources.DisplayLatches, statues] : Enemies.DisplaySources.DisplayLatches;
+
 }

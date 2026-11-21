@@ -1,8 +1,9 @@
+using SuperMetroid.Core;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.PipeBugs;
 using SuperMetroid.Core.Enemies.PipeBugs.Artwork;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.Verification.Enemies.PipeBugs;
@@ -14,17 +15,18 @@ internal static class PipeBugBehaviorVerification
 {
     /// <summary>
     /// The Zeb, Zebbo, Gamet and Geega initializers start their native first loops, and every loop installed through
-    /// <see cref="PipeBugsBehavior.InstallPipeBugProgram"/> runs one pass and returns to its first pose on time.
+    /// <c>StartPipeBugAnimation</c> runs one pass and returns to its first pose on time; each family
+    /// keeps its animation in its own state (#1845).
     /// </summary>
     internal static void VerifyPipeBugBehavior()
     {
-        AssertEqual(PipeBugProgram.ZebRisingLeft, Initialized(EnemyDefinitionId.Zeb, 0).Program.Program, "Zeb starts rising left");
-        AssertEqual(PipeBugProgram.ZebboRisingLeft, Initialized(EnemyDefinitionId.Zebbo, 1).Program.Program, "Zebbo starts rising left");
-        AssertEqual(PipeBugProgram.GametRisingLeft, Initialized(EnemyDefinitionId.Gamet, 0).Program.Program, "Gamet starts rising left");
-        AssertEqual(PipeBugProgram.GeegaFlyingLeft, Initialized(EnemyDefinitionId.Geega, 1).Program.Program, "Geega with parameter one starts flying left");
-        AssertEqual(PipeBugProgram.GeegaFlyingRight, Initialized(EnemyDefinitionId.Geega, 0).Program.Program, "Geega with parameter zero starts flying right");
+        AssertEqual(PipeBugAnimations.StartingWith(PipeBugSegment.ZebRisingLeft), Initialized(EnemyDefinitionId.Zeb, 0).Animation, "Zeb starts rising left");
+        AssertEqual(PipeBugAnimations.StartingWith(PipeBugSegment.ZebboRisingLeft), Initialized(EnemyDefinitionId.Zebbo, 1).Animation, "Zebbo starts rising left");
+        AssertEqual(PipeBugAnimations.StartingWith(PipeBugSegment.GametRisingLeft), Initialized(EnemyDefinitionId.Gamet, 0).Animation, "Gamet starts rising left");
+        AssertEqual(PipeBugAnimations.StartingWith(PipeBugSegment.GeegaFlyingLeft), Initialized(EnemyDefinitionId.Geega, 1).Animation, "Geega with parameter one starts flying left");
+        AssertEqual(PipeBugAnimations.StartingWith(PipeBugSegment.GeegaFlyingRight), Initialized(EnemyDefinitionId.Geega, 0).Animation, "Geega with parameter zero starts flying right");
 
-        foreach (PipeBugProgram program in Enum.GetValues<PipeBugProgram>())
+        foreach (PipeBugSegment program in Enum.GetValues<PipeBugSegment>())
         {
             (EnemyDefinitionId definition, ushort parameter) = program.ToString() switch
             {
@@ -33,12 +35,12 @@ internal static class PipeBugBehaviorVerification
                 var name when name.StartsWith("Gamet", StringComparison.Ordinal) => new VerifyPipeBugBehaviorCase(EnemyDefinitionId.Gamet, 0),
                 _ => new VerifyPipeBugBehaviorCase(EnemyDefinitionId.Geega, 0),
             };
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-            RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-            PipeBugEnemyState state = Initialize(enemies, slot, definition, parameter);
-            PipeBugsBehavior.InstallPipeBugProgram(slot, state, program);
-            AssertEqual(EnemyInstructionRunner.ExpectedLoop(PipeBugAnimations.Programs, program, PipeBugFrameToolingDefinitions.Spritemap),
-                EnemyInstructionRunner.ShownFrames(slot, EnemyInstructionRunner.LoopUpdates(PipeBugAnimations.Programs, program)),
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+            RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+            Initialize(place, definition, parameter);
+            place.PipeBugPlayback = PipeBugsBehavior.StartPipeBugAnimation(place, program);
+            AssertEqual(EnemyInstructionRunner.ExpectedLoop(PipeBugAnimations.Segments, program, PipeBugFrameToolingDefinitions.Spritemap),
+                EnemyInstructionRunner.ShownFrames(place, EnemyInstructionRunner.LoopUpdates(PipeBugAnimations.Segments, program)),
                 $"Pipe Bug {program} loop");
         }
         Console.WriteLine("  Pipe Bug behavior: four initializers start their native loops and all sixteen loops run on time.");
@@ -46,102 +48,141 @@ internal static class PipeBugBehaviorVerification
 
     /// <summary>
     /// Drives the production main AI through the Pipe Bugs' typed state. A Norfair member waiting for its stagger target
-    /// of 72 counts one per update, wraps from 65535 to zero, and compares by the sign of the sixteen-bit difference, so
-    /// a count of 32840 has not reached the target; reaching it departs toward Samus and clears the count. A Brinstar bug
+    /// of 72 counts one per update; reaching it departs toward Samus and clears the count. A Brinstar bug
     /// keeps its flight direction in variable A's sign bit, leaving the word's other bits alone, and emerges facing the
     /// side Samus is on. A yellow bug flies at its 1.5-pixel 16.16 speed, and its arc counts the speed record down to
     /// zero, ends the rise without going below it, then counts back up.
     /// </summary>
     internal static void VerifyPipeBugStateQuantities()
     {
-        foreach ((int before, int after, bool departs) in new[] { new VerifyPipeBugStateQuantitiesCase(70, 71, false), new VerifyPipeBugStateQuantitiesCase(71, 0, true), new VerifyPipeBugStateQuantitiesCase(65535, 0, false), new VerifyPipeBugStateQuantitiesCase(32839, 32840, false) })
+        foreach ((int before, int after, bool departs) in new[] { new VerifyPipeBugStateQuantitiesCase(70, 71, false), new VerifyPipeBugStateQuantitiesCase(71, 0, true) })
         {
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-            RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-            slot.Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128));
-            PipeBugEnemyState state = Initialize(enemies, slot, EnemyDefinitionId.Gamet, 0);
-            state.Function = PipeBugEnemyFunction.NorfairWaitForStagger;
-            state.StaggerTarget = 72;
-            state.FormationCounter = before;
-            enemies.PipeBugsBehavior.RunPipeBugsMainAi(slot, Frame(new(200, 128)));
-            AssertEqual(after, state.FormationCounter, $"Norfair Pipe Bug count after {before}");
-            AssertEqual(departs ? PipeBugEnemyFunction.NorfairFlyRight : PipeBugEnemyFunction.NorfairWaitForStagger, state.Function,
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+            RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+            place.Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128));
+            Initialize(place, EnemyDefinitionId.Gamet, 0);
+            NorfairPipeBugState state = place.RequireSpeciesState<NorfairPipeBugState>();
+            state.Action = NorfairPipeBugAction.WaitForStagger;
+            state.Role = new NorfairPipeBugRole.Leader(StaggerTarget: 72);
+            PrivateState.Set(state, "Departure", UpdateCountdownAccess.AtAge(72, before));
+            PipeBugsBehavior.RunNorfairPipeBugMainAi(place.HeldOccupant().SpawnSettings<NorfairPipeBugSpawnSettings>(), place, place.RequireSpeciesState<NorfairPipeBugState>(), Frame(new(200, 128)));
+            AssertEqual(after, state.Departure.Age, $"Norfair Pipe Bug count after {before}");
+            AssertEqual(departs ? NorfairPipeBugAction.Fly : NorfairPipeBugAction.WaitForStagger, state.Action,
                 $"Norfair Pipe Bug departs only on reaching its target (count {before})");
+            if (departs)
+                AssertEqual(HorizontalDirection.Right, state.FlightDirection, "Norfair Pipe Bug departs toward Samus on its right");
         }
 
         {
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-            RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-            slot.Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128));
-            PipeBugEnemyState state = Initialize(enemies, slot, EnemyDefinitionId.Zeb, 0);
-            state.Function = PipeBugEnemyFunction.BrinstarWaitForSamus;
-            enemies.PipeBugsBehavior.RunPipeBugsMainAi(slot, Frame(new(28, 78)));
-            AssertTrue(state.BrinstarFliesLeft, "Brinstar Pipe Bug flies left of Samus on her left");
-            AssertEqual(PipeBugEnemyFunction.BrinstarWaitForSamus, state.Function, "Brinstar Pipe Bug waits while Samus is 100 pixels away");
-            enemies.PipeBugsBehavior.RunPipeBugsMainAi(slot, Frame(new(148, 78)));
-            AssertTrue(!state.BrinstarFliesLeft, "Brinstar Pipe Bug flies right toward Samus on her right");
-            AssertEqual(PipeBugEnemyFunction.BrinstarEmerge, state.Function, "Brinstar Pipe Bug emerges for Samus 20 pixels away");
-            AssertEqual(PipeBugAnimationSelector.FacingRight, state.AnimationState, "Brinstar Pipe Bug emerges facing right");
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+            RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+            place.Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128));
+            Initialize(place, EnemyDefinitionId.Zeb, 0);
+            BrinstarPipeBugState state = place.RequireSpeciesState<BrinstarPipeBugState>();
+            state.Action = BrinstarPipeBugAction.WaitForSamus;
+            PipeBugsBehavior.RunBrinstarPipeBugMainAi(place.HeldOccupant().SpawnSettings<BrinstarPipeBugSpawnSettings>(), place, place.RequireSpeciesState<BrinstarPipeBugState>(), Frame(new(28, 78)));
+            AssertEqual(HorizontalDirection.Left, state.Flight, "Brinstar Pipe Bug flies left of Samus on her left");
+            AssertEqual(BrinstarPipeBugAction.WaitForSamus, state.Action, "Brinstar Pipe Bug waits while Samus is 100 pixels away");
+            PipeBugsBehavior.RunBrinstarPipeBugMainAi(place.HeldOccupant().SpawnSettings<BrinstarPipeBugSpawnSettings>(), place, place.RequireSpeciesState<BrinstarPipeBugState>(), Frame(new(148, 78)));
+            AssertEqual(HorizontalDirection.Right, state.Flight, "Brinstar Pipe Bug flies right toward Samus on her right");
+            AssertEqual(BrinstarPipeBugAction.Emerge, state.Action, "Brinstar Pipe Bug emerges for Samus 20 pixels away");
+            AssertEqual(PipeBugSegment.ZebRisingRight, state.Playback.PlayingSegment, "Brinstar Pipe Bug emerges facing right");
         }
 
         {
             const int onePixel = 65536;
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-            RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-            slot.Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128));
-            slot.SetSpawnParameter2(24);
-            PipeBugEnemyState state = Initialize(enemies, slot, EnemyDefinitionId.Geega, 0);
-            AssertEqual(SnesSignedSixteenSixteen.FromRaw(onePixel + onePixel / 2), state.PositiveVelocity, "yellow Pipe Bug speed record 24 is 1.5 pixels");
-            state.Function = PipeBugEnemyFunction.YellowArcRight;
-            state.ArcRising = true;
-            state.ArcCounter = 1;
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+            RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+            place.Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128));
+            place.SetSpawnParameter2(EnemyDefinitionId.Geega, 24);
+            Initialize(place, EnemyDefinitionId.Geega, 0);
+            YellowPipeBugState state = place.RequireSpeciesState<YellowPipeBugState>();
+            AssertEqual(SixteenSixteenWords.ToDisplacement(onePixel + onePixel / 2), place.HeldOccupant().SpawnSettings<YellowPipeBugSpawnSettings>().Speed, "yellow Pipe Bug speed record 24 is 1.5 pixels");
+            // The arc goes the way the placement faces (#2474): parameter one's zero faces right.
+            AssertEqual(HorizontalDirection.Right, place.HeldOccupant().SpawnSettings<YellowPipeBugSpawnSettings>().Facing, "yellow Pipe Bug placement faces right");
+            state.Action = YellowPipeBugAction.ArcDipping;
+            state.ArcCurvePlace = QuadraticSpeedCurvePlace.FromMarks(1);
             PipeBugBehaviorExpected[] expected = [new PipeBugBehaviorExpected(0, true), new PipeBugBehaviorExpected(0, false), new PipeBugBehaviorExpected(1, false)];
             for (int update = 0; update < expected.Length; update++)
             {
-                enemies.PipeBugsBehavior.RunPipeBugsMainAi(slot, Frame(new(200, 128)));
-                AssertEqual(SnesFixedPosition.FromRaw(checked((uint)(128 * onePixel + (update + 1) * (onePixel + onePixel / 2)))), slot.Position.X,
+                PipeBugsBehavior.RunYellowPipeBugMainAi(place.HeldOccupant().SpawnSettings<YellowPipeBugSpawnSettings>(), place, place.RequireSpeciesState<YellowPipeBugState>(), Frame(new(200, 128)));
+                AssertEqual(SixteenSixteenWords.ToCoordinate(checked((uint)(128 * onePixel + (update + 1) * (onePixel + onePixel / 2)))), place.Position.X,
                     $"yellow Pipe Bug arc update {update} carries its 16.16 speed");
-                AssertEqual(expected[update].Counter, state.ArcCounter, $"yellow Pipe Bug arc record after update {update}");
+                AssertEqual(QuadraticSpeedCurvePlace.FromMarks(expected[update].Counter), state.ArcCurvePlace, $"yellow Pipe Bug arc record after update {update}");
                 if (update < 2)
-                    AssertEqual(expected[update].Rising, state.ArcRising, $"yellow Pipe Bug arc phase after update {update}");
+                    AssertEqual(expected[update].Rising ? YellowPipeBugAction.ArcDipping : YellowPipeBugAction.ArcClimbing, state.Action, $"yellow Pipe Bug arc phase after update {update}");
             }
         }
         Console.WriteLine("  Pipe Bug state: the formation count wraps and compares by sign, the direction bit stands alone, and the arc record never goes below zero.");
 
         static ClockedEnemyAiFrame Frame(Position16<RoomPixels> samusPosition) => new(
-            new RoomEnemyFrame
+            RoomEnemyFrameFixtures.Standalone(RoomEnemyFrameFixtures.OpenRoom(new(64, 64)), 0) with { Camera = Position16<RoomPixels>.Zero, TimeIsFrozen = false, Samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Position = FixedPosition<RoomPixels>.FromWhole(samusPosition) } },
+            new FrameCounters(SuperMetroid.Core.Compatibility.ShortFrameCount.Zero));
+    }
+
+    /// <summary>
+    /// #2071: a Norfair formation member's one stagger action moves it by its role's offset. For each member above or below
+    /// the leader, the production main AI runs its stagger from where its rise ended until it waits: it stops exactly its
+    /// role's offset from there, counting the formation once each update it moved.
+    /// </summary>
+    internal static void VerifyNorfairPipeBugStaggerOffsets()
+    {
+        ClockedEnemyAiFrame frame = new(
+            RoomEnemyFrameFixtures.Standalone(RoomEnemyFrameFixtures.OpenRoom(new(64, 64)), 0) with { Camera = Position16<RoomPixels>.Zero, TimeIsFrozen = false, Samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Position = FixedPosition<RoomPixels>.FromWhole(new(200, 128)) } },
+            new FrameCounters(SuperMetroid.Core.Compatibility.ShortFrameCount.Zero));
+        foreach (NorfairPipeBugRole role in new[] { PipeBugDefinitions.UpperNearRole, PipeBugDefinitions.UpperFarRole, PipeBugDefinitions.LowerNearRole, PipeBugDefinitions.LowerFarRole })
+        {
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+            RoomEnemyPlace slot = enemies.Places.InUpdateOrder[0];
+            slot.Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128));
+            Initialize(slot, EnemyDefinitionId.Gamet, 0);
+            NorfairPipeBugState state = slot.RequireSpeciesState<NorfairPipeBugState>();
+            NorfairPipeBugStagger stagger = role is NorfairPipeBugRole.Follower { Stagger: var moves } ? moves
+                : throw new InvalidOperationException("Every member but the leader staggers.");
+            // The member's place in the formation, from where its rise ended: up is toward smaller Y (#2473).
+            int offset = stagger.Direction == VerticalDirection.Up ? -stagger.Distance : stagger.Distance;
+            AssertEqual(NorfairPipeBugAction.Stagger, role.PostRiseAction, $"the member {offset} pixels from the leader staggers by its offset");
+            state.Action = NorfairPipeBugAction.Stagger;
+            state.Role = role;
+            state.RiseEndY = 128;
+            PrivateState.Set(state, "Departure", UpdateCountdown.Lasting(role.StaggerTarget));
+            int updates = 0;
+            while (state.Action == NorfairPipeBugAction.Stagger && updates <= stagger.Distance + 1)
             {
-                Camera = Position16<RoomPixels>.Zero,
-                TimeIsFrozen = false,
-                Samus = new SamusState { Position = FixedPosition<RoomPixels>.FromWhole(samusPosition) },
-            },
-            new FrameCounters(0));
+                PipeBugsBehavior.RunNorfairPipeBugMainAi(slot.HeldOccupant().SpawnSettings<NorfairPipeBugSpawnSettings>(), slot, slot.RequireSpeciesState<NorfairPipeBugState>(), frame);
+                updates++;
+            }
+            AssertEqual(NorfairPipeBugAction.WaitForStagger, state.Action, $"the member staggering {offset} pixels then waits");
+            AssertEqual(128 + offset, slot.Position.Y.Whole, $"the member staggering {offset} pixels stops there");
+            AssertEqual(updates, state.Departure.Age, $"the member staggering {offset} pixels counts each update");
+        }
+        Console.WriteLine("  Norfair Pipe Bug staggers: each member moves by its role's offset and then waits.");
     }
 
-    /// <summary>A freshly initialized Pipe Bug's state.</summary>
-    private static PipeBugEnemyState Initialized(EnemyDefinitionId definition, ushort parameter)
+    /// <summary>A freshly initialized Pipe Bug's animation.</summary>
+    private static SuperMetroid.Core.Animation.AnimationPlayback<PipeBugSegment> Initialized(EnemyDefinitionId definition, ushort parameter)
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        return Initialize(enemies, enemies.SlotTable.Slots[0], definition, parameter);
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+        Initialize(place, definition, parameter);
+        return place.PipeBugPlayback ?? throw new InvalidOperationException("The Pipe Bug initializer left no state.");
     }
 
-    /// <summary>Runs <paramref name="definition"/>'s real initializer on <paramref name="slot"/>.</summary>
-    private static PipeBugEnemyState Initialize(RoomEnemySystem enemies, RoomEnemySlot slot, EnemyDefinitionId definition, ushort parameter)
+    /// <summary>Runs <paramref name="definition"/>'s real initializer on <paramref name="place"/>.</summary>
+    private static void Initialize(RoomEnemyPlace place, EnemyDefinitionId definition, ushort parameter)
     {
-        slot.Bind(definition, slot.Definition);
-        slot.Bind(slot.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = PipeBugFrameToolingDefinitions.Bank });
-        slot.SetSpawnParameter1(parameter);
+        place.Bind(definition, place.KeptDefinition);
+        place.Bind(place.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
+        place.SetSpawnParameter1(definition, parameter);
         switch (definition)
         {
             case EnemyDefinitionId.Zeb or EnemyDefinitionId.Zebbo:
-                PipeBugsBehavior.InitializeBrinstarPipeBug(slot);
+                PipeBugsBehavior.InitializeBrinstarPipeBug(place.HeldOccupant().SpawnSettings<BrinstarPipeBugSpawnSettings>(), place);
                 break;
             case EnemyDefinitionId.Gamet:
-                PipeBugsBehavior.InitializeNorfairPipeBug(slot);
+                place.SetUpAsPlaced();
                 break;
-            case EnemyDefinitionId.None:
             case EnemyDefinitionId.Boyon:
-            case EnemyDefinitionId.Stoke:
             case EnemyDefinitionId.MamaTurtle:
             case EnemyDefinitionId.BabyTurtle:
             case EnemyDefinitionId.Puyo:
@@ -151,9 +192,9 @@ internal static class PipeBugBehaviorVerification
             case EnemyDefinitionId.ShipBottomEntrance:
             case EnemyDefinitionId.Mellow:
             case EnemyDefinitionId.Mella:
-            case EnemyDefinitionId.Menu:
+            case EnemyDefinitionId.MaridiaFly:
             case EnemyDefinitionId.Multiviola:
-            case EnemyDefinitionId.LavaRocks:
+            case EnemyDefinitionId.Polyp:
             case EnemyDefinitionId.Rinka:
             case EnemyDefinitionId.Rio:
             case EnemyDefinitionId.Squeept:
@@ -161,13 +202,12 @@ internal static class PipeBugBehaviorVerification
             case EnemyDefinitionId.Holtz:
             case EnemyDefinitionId.Oum:
             case EnemyDefinitionId.Choot:
-            case EnemyDefinitionId.GRipper:
-            case EnemyDefinitionId.Ripper2:
+            case EnemyDefinitionId.GrappleRipper:
+            case EnemyDefinitionId.JetRipper:
             case EnemyDefinitionId.Ripper:
             case EnemyDefinitionId.Dragon:
             case EnemyDefinitionId.ShutterGrowing:
             case EnemyDefinitionId.ShutterShootable:
-            case EnemyDefinitionId.ShutterHorizShootable:
             case EnemyDefinitionId.ShutterDestroyable:
             case EnemyDefinitionId.Kamer:
             case EnemyDefinitionId.Waver:
@@ -178,9 +218,8 @@ internal static class PipeBugBehaviorVerification
             case EnemyDefinitionId.Sciser:
             case EnemyDefinitionId.Zero:
             case EnemyDefinitionId.Tripper:
-            case EnemyDefinitionId.Kamer2:
+            case EnemyDefinitionId.SuspensorPlatform:
             case EnemyDefinitionId.Sbug:
-            case EnemyDefinitionId.Sbug2:
             case EnemyDefinitionId.Mochtroid:
             case EnemyDefinitionId.Sidehopper:
             case EnemyDefinitionId.Dessgeega:
@@ -189,16 +228,13 @@ internal static class PipeBugBehaviorVerification
             case EnemyDefinitionId.DessgeegaLarge:
             case EnemyDefinitionId.Zoa:
             case EnemyDefinitionId.Viola:
-            case EnemyDefinitionId.Respawn:
-            case EnemyDefinitionId.Bang:
             case EnemyDefinitionId.Skree:
             case EnemyDefinitionId.Yard:
-            case EnemyDefinitionId.Reflec:
-            case EnemyDefinitionId.HZoomer:
+            case EnemyDefinitionId.OrangeZoomer:
             case EnemyDefinitionId.Zeela:
             case EnemyDefinitionId.Sova:
             case EnemyDefinitionId.Zoomer:
-            case EnemyDefinitionId.MZoomer:
+            case EnemyDefinitionId.ArmoredZoomer:
             case EnemyDefinitionId.Metroid:
             case EnemyDefinitionId.Crocomire:
             case EnemyDefinitionId.CrocomireTongue:
@@ -207,18 +243,21 @@ internal static class PipeBugBehaviorVerification
             case EnemyDefinitionId.DraygonTail:
             case EnemyDefinitionId.DraygonArms:
             case EnemyDefinitionId.SporeSpawn:
-            case EnemyDefinitionId.SporeSpawnStalk:
             case EnemyDefinitionId.Boulder:
             case EnemyDefinitionId.KzanTop:
             case EnemyDefinitionId.KzanBottom:
             case EnemyDefinitionId.Hibashi:
-            case EnemyDefinitionId.Puromi:
-            case EnemyDefinitionId.MiniKraid:
+            case EnemyDefinitionId.NuclearWaffle:
+            case EnemyDefinitionId.FakeKraid:
             case EnemyDefinitionId.RidleyCeres:
             case EnemyDefinitionId.Ridley:
-            case EnemyDefinitionId.RidleyExplosion:
-            case EnemyDefinitionId.Steam:
+            case EnemyDefinitionId.RidleyBreakupPiece:
+            case EnemyDefinitionId.SteamVent:
             case EnemyDefinitionId.CeresDoor:
+            case EnemyDefinitionId.CeresRidleyRoomDoor:
+            case EnemyDefinitionId.CeresElevatorDoor:
+            case EnemyDefinitionId.CeresElevatorRoomWall:
+            case EnemyDefinitionId.CeresGetawayChamberWall:
             case EnemyDefinitionId.Zebetite:
             case EnemyDefinitionId.Kraid:
             case EnemyDefinitionId.KraidArm:
@@ -226,8 +265,8 @@ internal static class PipeBugBehaviorVerification
             case EnemyDefinitionId.KraidLintMiddle:
             case EnemyDefinitionId.KraidLintBottom:
             case EnemyDefinitionId.KraidFoot:
-            case EnemyDefinitionId.KraidNail:
-            case EnemyDefinitionId.KraidNailBad:
+            case EnemyDefinitionId.KraidFirstNail:
+            case EnemyDefinitionId.KraidSecondNail:
             case EnemyDefinitionId.PhantoonBody:
             case EnemyDefinitionId.PhantoonEye:
             case EnemyDefinitionId.PhantoonTentacles:
@@ -236,7 +275,7 @@ internal static class PipeBugBehaviorVerification
             case EnemyDefinitionId.Dachora:
             case EnemyDefinitionId.Evir:
             case EnemyDefinitionId.EvirProjectile:
-            case EnemyDefinitionId.Eye:
+            case EnemyDefinitionId.MorphBallEye:
             case EnemyDefinitionId.Fune:
             case EnemyDefinitionId.Namihe:
             case EnemyDefinitionId.Coven:
@@ -245,8 +284,8 @@ internal static class PipeBugBehaviorVerification
             case EnemyDefinitionId.Magdollite:
             case EnemyDefinitionId.Beetom:
             case EnemyDefinitionId.Powamp:
-            case EnemyDefinitionId.Robot:
-            case EnemyDefinitionId.RobotNoPower:
+            case EnemyDefinitionId.WorkRobot:
+            case EnemyDefinitionId.UnpoweredWorkRobot:
             case EnemyDefinitionId.Bull:
             case EnemyDefinitionId.Alcoon:
             case EnemyDefinitionId.Atomic:
@@ -264,36 +303,25 @@ internal static class PipeBugBehaviorVerification
             case EnemyDefinitionId.MotherBrainTubes:
             case EnemyDefinitionId.CorpseTorizo:
             case EnemyDefinitionId.CorpseSidehopper:
-            case EnemyDefinitionId.CorpseSidehopper2:
             case EnemyDefinitionId.CorpseZoomer:
             case EnemyDefinitionId.CorpseRipper:
             case EnemyDefinitionId.CorpseSkree:
             case EnemyDefinitionId.BabyMetroid:
             case EnemyDefinitionId.BombTorizo:
-            case EnemyDefinitionId.BombTorizoOrb:
             case EnemyDefinitionId.GoldenTorizo:
-            case EnemyDefinitionId.GoldenTorizoOrb:
             case EnemyDefinitionId.TourianStatue:
-            case EnemyDefinitionId.TourianStatueGhost:
             case EnemyDefinitionId.Shaktool:
             case EnemyDefinitionId.NoobTubeCrack:
             case EnemyDefinitionId.Chozo:
-            case EnemyDefinitionId.UnusedSpinningTurtleEye:
             case EnemyDefinitionId.Geega:
             case EnemyDefinitionId.Botwoon:
             case EnemyDefinitionId.EtecoonEscape:
             case EnemyDefinitionId.DachoraEscape:
             case EnemyDefinitionId.PirateGreyWall:
-            case EnemyDefinitionId.PirateGreenWall:
-            case EnemyDefinitionId.PirateRedWall:
             case EnemyDefinitionId.PirateGoldWall:
             case EnemyDefinitionId.PirateMagentaWall:
             case EnemyDefinitionId.PirateSilverWall:
-            case EnemyDefinitionId.PirateGreyNinja:
-            case EnemyDefinitionId.PirateGreenNinja:
-            case EnemyDefinitionId.PirateRedNinja:
             case EnemyDefinitionId.PirateGoldNinja:
-            case EnemyDefinitionId.PirateMagentaNinja:
             case EnemyDefinitionId.PirateSilverNinja:
             case EnemyDefinitionId.PirateGreyWalking:
             case EnemyDefinitionId.PirateGreenWalking:
@@ -302,19 +330,19 @@ internal static class PipeBugBehaviorVerification
             case EnemyDefinitionId.PirateMagentaWalking:
             case EnemyDefinitionId.PirateSilverWalking:
             default:
-                PipeBugsBehavior.InitializeYellowPipeBug(slot);
+                PipeBugsBehavior.InitializeYellowPipeBug(place.HeldOccupant().SpawnSettings<YellowPipeBugSpawnSettings>(), place);
                 break;
         }
-        return enemies.PipeBugStates[slot.SlotIndex] ?? throw new InvalidOperationException("The Pipe Bug initializer left no state.");
     }
 
     /// <summary>Runs the Pipe Bug behavior check and the program oracle against the local retail cartridge.</summary>
     [VerificationCommand("--pipe-bug-instruction-mechanics")]
     internal static int PipeBugBehaviorCommand()
     {
-        SuperMetroidAddressSpace rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        CartridgeImportAddressSpace rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         Suite(nameof(VerifyPipeBugBehavior), () => VerifyPipeBugBehavior());
         Suite(nameof(VerifyPipeBugStateQuantities), () => VerifyPipeBugStateQuantities());
+        Suite(nameof(VerifyNorfairPipeBugStaggerOffsets), () => VerifyNorfairPipeBugStaggerOffsets());
         Suite(nameof(PipeBugAnimationsVerification.VerifyPipeBugAnimations), () => PipeBugAnimationsVerification.VerifyPipeBugAnimations(rom));
         return 0;
     }

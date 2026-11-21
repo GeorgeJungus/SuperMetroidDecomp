@@ -19,11 +19,11 @@ internal sealed record SoundEffectProgramScan(bool RepeatsForever, IReadOnlyList
         var instruments = new SortedSet<byte>();
         foreach (AudioSoundInstructionMetadata instruction in program.Instructions)
         {
-            if (instruction.Operation == AudioSoundInstructionOperations.PlayNote)
+            if (instruction.Operation == AudioSoundOperation.PlayNote)
                 instruments.Add(instruction.Arguments[0]);
         }
         return new SoundEffectProgramScan(
-            program.Instructions.Any(instruction => instruction.Operation == AudioSoundInstructionOperations.RepeatForever),
+            program.Instructions.Any(instruction => instruction.Operation == AudioSoundOperation.RepeatForever),
             [.. instruments]);
     }
 
@@ -36,9 +36,9 @@ internal sealed record SoundEffectProgramScan(bool RepeatsForever, IReadOnlyList
     {
         Ensure.NotNull(table);
         Ensure.NotNull(samples);
-        foreach (byte instrument in Instruments)
+        foreach (int instrument in Instruments)
         {
-            int index = (instrument & SpcDriverDefinitions.Instruments.PercussionMarker) != 0
+            int index = SpcDriverBytes.IsPercussion(instrument)
                 ? unchecked((byte)(instrument + SpcDriverDefinitions.Instruments.PercussionBias))
                 : instrument;
             if (index >= table.Count)

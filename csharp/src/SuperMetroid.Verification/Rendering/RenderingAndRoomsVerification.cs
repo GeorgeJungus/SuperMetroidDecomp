@@ -1,7 +1,11 @@
+using SuperMetroid.Core.World.RoomStates;
+using SuperMetroid.AssetExtraction;
 using SuperMetroid.Core.Assets;
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.AssetExtraction.Rooms;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using static SuperMetroid.Verification.Rooms.Backgrounds.RoomSkyTilemapsVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using System.Buffers.Binary;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Rooms;
@@ -17,15 +21,18 @@ using SuperMetroid.Core.Rooms.Scrolling;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Projectiles;
-using SuperMetroid.Core.Hud.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
 using SuperMetroid.TestSupport.RoomHeaderImport;
 using SuperMetroid.TestSupport.VerificationOracles;
 using SuperMetroid.Core.Map;
+using SuperMetroid.AssetExtraction.Frontend.Map;
 namespace SuperMetroid.Verification.Rendering;
 using SuperMetroid.Verification.Harness;
-using SuperMetroid.Core.Rooms.Artwork;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.Samus;
+using SuperMetroid.TestSupport.FrameRendering;
+using SuperMetroid.AssetExtraction.Progression;
 
 /// <summary>Verifies room loading, camera/scroll state and PPU output with focused cartridge and synthetic fixtures.</summary>
 internal static class RenderingAndRoomsVerification
@@ -40,17 +47,16 @@ internal static class RenderingAndRoomsVerification
 private static RoomScrollGrid LoadExplicitScrollFixture(
     ReadOnlySpan<byte> source, Extent16<RoomScreens> size)
 {
-    byte[] storage = new byte[RoomScrollGrid.StorageByteCount];
+    byte[] storage = new byte[RoomScrollGrid.KeptCellCount];
     source[..Math.Min(source.Length, storage.Length)].CopyTo(storage);
-    return RoomScrollGrid.LoadCompiled(new RoomScrollStorage(), storage, size);
+    return RoomScrollGrid.LoadNativeTable(storage, size);
 }
 
 /// <summary>An explicit scroll table whose 50 copied bytes are all blue (one).</summary>
 private static byte[] AllBlueExplicitScrollTable() =>
-    Enumerable.Repeat((byte)1, RoomScrollGrid.StorageByteCount).ToArray();
+    Enumerable.Repeat((byte)1, RoomScrollGrid.KeptCellCount).ToArray();
 
 /// <summary>OBJ, HUD, cameras, scrolling, tilemaps, room data, and sky verification.</summary>
-[PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
 internal static void VerifyObjRendering()
 {
     var bus = new TestAddressSpace();
@@ -66,61 +72,47 @@ internal static void VerifyObjRendering()
     // One small tile-zero OBJ at (10,20), with caller-selected palette 2. Palette index
     // 128 + 2*16 + 1 is loaded with maximum red in native BGR555.
     SeedSingleSmallObjSpritemap(bus);
-    cgram.SetColor(128 + 2 * 16 + 1, Bgr555.FromWord(0x001f));
+    cgram.SetColor(128 + 2 * 16 + 1, RgbColor.FromWord(0x001f));
     oam.BeginFrame();
     DrawImportedSpritemap(bus, oam, 0x818000, origin: new(10, 20), paletteBits: 0x0400);
     oam.FinalizeFrame();
 
-    var pixels = SnesObjRenderer.Render(oam, vram, cgram, obsel: 0);
-    AssertEqual(new SuperMetroid.Core.Hardware.Rgba32(255, 0, 0), pixels[20 * 256 + 10], "OBJ colored planar pixel");
-    AssertEqual(new SuperMetroid.Core.Hardware.Rgba32(0, 0, 0, 0), pixels[20 * 256 + 11], "OBJ color zero transparency");
+    // The frontend capture converts the screen's OAM storage into the sprite draw it stands for;
+    // the display renderer then shows that draw over the backdrop.
+    RgbaPixel[] backdrop = DisplayRendering.Render(FramePaint.FromNative(cgram.Colors, []).SpritesScene(DisplayBrightness.Full.StepsAboveBlack));
+    RgbaPixel[] pixels = DisplayRendering.Render(FramePaintConstants.CaptureFrontend(vram, cgram, oam, objectSelection: 0).SpritesScene(DisplayBrightness.Full.StepsAboveBlack));
+    AssertEqual(new RgbaPixel(255, 0, 0), pixels[20 * 256 + 10], "OBJ colored planar pixel");
+    AssertEqual(backdrop[20 * 256 + 11], pixels[20 * 256 + 11], "OBJ color zero shows the backdrop");
 
-    // OBJ priority controls only the winning sprite pixel's position relative to BGs.
-    // It does not override OAM order when two sprites overlap. Model the Ceres failure
-    // directly: an earlier Samus-like OBJ2 must exclude a later Ridley-like OBJ3 from the
-    // OBJ3 plane, otherwise the compositor paints the hidden boss over Samus at the end of
-    // its BG/OBJ ladder. Distinct palettes make the winner observable without private ROM
-    // art; both entries deliberately use the same one-pixel tile and screen coordinate.
-    cgram.SetColor(128 + 3 * 16 + 1, Bgr555.FromWord(0x03e0));
+    // Within a sprite layer the earlier draw covers the later one, whatever priority its parts carried. Model the Ceres failure
+    // directly: an earlier Samus-like OBJ2 must hide a later Ridley-like OBJ3, otherwise
+    // the hidden boss is painted over Samus. Distinct palettes make the winner observable
+    // without private ROM art; both entries deliberately use the same one-pixel tile and
+    // screen coordinate.
+    cgram.SetColor(128 + 3 * 16 + 1, RgbColor.FromWord(0x03e0));
     oam.BeginFrame();
-    oam.AddRawSmallSprite(position: new Position16<OamPixels>(10, 20), attributes: 0x2400); // OAM 0: OBJ2, palette 2.
-    oam.AddRawSmallSprite(position: new Position16<OamPixels>(10, 20), attributes: 0x3600); // OAM 1: OBJ3, palette 3.
+    oam.AddRawSmallSprite(position: new Position16<ScreenPixels>(10, 20), attributes: 0x2400); // OAM 0: OBJ2, palette 2.
+    oam.AddRawSmallSprite(position: new Position16<ScreenPixels>(10, 20), attributes: 0x3600); // OAM 1: OBJ3, palette 3.
     oam.FinalizeFrame();
-    Rgba32[] obj2Plane = SnesObjRenderer.Render(oam, vram, cgram, obsel: 0, priority: 2);
-    Rgba32[] obj3Plane = SnesObjRenderer.Render(oam, vram, cgram, obsel: 0, priority: 3);
-    ResolvedObjFrame resolvedObjects = SnesObjRenderer.RenderResolved(oam, vram, cgram, obsel: 0);
+    RgbaPixel[] overlap = DisplayRendering.Render(FramePaintConstants.CaptureFrontend(vram, cgram, oam, objectSelection: 0).SpritesScene(DisplayBrightness.Full.StepsAboveBlack));
     AssertEqual(
-        new SuperMetroid.Core.Hardware.Rgba32(255, 0, 0),
-        obj2Plane[20 * 256 + 10],
+        new RgbaPixel(255, 0, 0),
+        overlap[20 * 256 + 10],
         "lower-OAM OBJ2 wins cross-priority overlap");
-    AssertEqual(
-        new SuperMetroid.Core.Hardware.Rgba32(0, 0, 0, 0),
-        obj3Plane[20 * 256 + 10],
-        "higher-OAM OBJ3 excluded by cross-priority overlap");
-    AssertEqual(
-        new SuperMetroid.Core.Hardware.Rgba32(255, 0, 0),
-        resolvedObjects.Pixels[20 * 256 + 10],
-        "single-pass resolved OBJ color");
-    AssertEqual((byte)2, resolvedObjects.Priorities[20 * 256 + 10], "single-pass resolved OBJ priority");
-    AssertEqual(
-        SnesObjRenderer.TransparentPriority,
-        resolvedObjects.Priorities[20 * 256 + 11],
-        "single-pass transparent OBJ priority sentinel");
 
     // The production timer's first tile is $1E0 under OBSEL=$03. This assertion fixes
     // the important reverse-engineered relationship: character data starts at word $7E00.
     AssertEqual(0xfc00, ObjCharacterImage.ResolveTileByteAddress(0x1e0, 0x03), "timer tile $1E0 VRAM byte address");
     AssertEqual(0xff00, ObjCharacterImage.ResolveTileByteAddress(0x1f8, 0x03), "timer tile $1F8 VRAM byte address");
 
-    Console.WriteLine("  OBJ: OBSEL addressing, planar pixels, CGRAM, transparency, and cross-priority OAM ownership agree.");
+    Console.WriteLine("  OBJ: OBSEL addressing, the drawn pixel, its colour, transparency, and cross-priority OAM ownership agree.");
 }
 
 /// <summary>
-/// Verifies the HUD ROM-template mutation, authentic WRAM queue source, 2-bpp tilemap
-/// interpretation, palette selection, and final pixel without relying on the private ROM.
+/// Verifies the HUD ROM-template mutation, authentic WRAM queue source, live counters, selection
+/// palettes and minimap words without relying on the private ROM.
 /// </summary>
-[PpuLayoutBoundary("exact hardware test: checks native CGRAM slots, native VRAM words")]
-internal static void VerifyHudStateAndBg3Rendering()
+internal static void VerifyHudState()
 {
     var bus = new TestAddressSpace();
 
@@ -128,82 +120,96 @@ internal static void VerifyHudStateAndBg3Rendering()
     // The synthetic digit table uses conspicuous character names $100-$109.
     SeedBlankHudTemplateAndDigitTables(bus);
 
-    var hud = new HudState();
-    hud.BindPresentation(GameplayHudPresentation.Load(new MemoryStream(
-        SuperMetroid.AssetExtraction.Hud.GameplayHudPresentationExtractor.Extract(bus))));
-    hud.Initialize(HudSnapshot.CeresDebug);
-    AssertEqual(0x2d09, hud.Tiles[0x8c / 2], "HUD health tens digit from ROM table");
-    AssertEqual(0x2d09, hud.Tiles[0x8e / 2], "HUD health ones digit from ROM table");
+    SuperMetroid.AssetExtraction.Hud.GameplayHudArtwork hudArtwork = SuperMetroid.AssetExtraction.Hud.GameplayHudPresentationFile.Read(
+        new MemoryStream(SuperMetroid.AssetExtraction.Hud.GameplayHudPresentationExtractor.Extract(bus)));
+    var hud = new HudState(hudArtwork.Presentation);
+    hud.Initialize(HudSnapshot.NewGame);
+    AssertEqual(0x2d09, hud.TileWords(hudArtwork)[0x8c / 2], "HUD health tens digit from ROM table");
+    AssertEqual(0x2d09, hud.TileWords(hudArtwork)[0x8e / 2], "HUD health ones digit from ROM table");
 
-    var damagedSamus = new SamusState { Health = 94, MaxHealth = 99 };
-    hud.UpdateGameplayCounters(damagedSamus);
-    AssertEqual(0x2d09, hud.Tiles[0x8c / 2], "live HUD damage tens digit");
-    AssertEqual(0x2d04, hud.Tiles[0x8e / 2], "live HUD damage ones digit");
+    var damagedSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Health = 94, MaxHealth = 99 };
+    var hudAudio = GameplayAudioRequests.Standalone();
+    hud.UpdateGameplayCounters(damagedSamus, hudAudio, timeIsFrozen: false);
+    AssertEqual(0x2d09, hud.TileWords(hudArtwork)[0x8c / 2], "live HUD damage tens digit");
+    AssertEqual(0x2d04, hud.TileWords(hudArtwork)[0x8e / 2], "live HUD damage ones digit");
 
     // HandleHudTilemap owns selection presentation independently of the input handler.
     // Installing missiles after initialization mirrors a live pickup, then selecting them
-    // proves both palette directions and the one-frame QueueSfx publication.
+    // proves both palette directions and the selection sound queued once, as the HUD routine queues it.
     damagedSamus.MaxMissiles = 5;
     damagedSamus.Missiles = 5;
     damagedSamus.SelectedHudItem = HudItem.Missile;
-    hud.UpdateGameplayCounters(damagedSamus);
-    AssertEqual(0x1000, hud.Tiles[0x14 / 2] & 0x1c00,
+    hud.UpdateGameplayCounters(damagedSamus, hudAudio, timeIsFrozen: false);
+    AssertEqual(0x1000, hud.TileWords(hudArtwork)[0x14 / 2] & 0x1c00,
         "live HUD selects missile icon with palette four");
-    AssertTrue(hud.SelectionSoundRequestedThisFrame,
-        "live HUD publishes cartridge selection sound on change");
-    hud.UpdateGameplayCounters(damagedSamus);
-    AssertTrue(!hud.SelectionSoundRequestedThisFrame,
+    AssertEqual(1, hudAudio.CountOf(SamusSound.HudWeaponSelect),
+        "live HUD queues the cartridge selection sound on change");
+    hud.UpdateGameplayCounters(damagedSamus, hudAudio, timeIsFrozen: false);
+    AssertEqual(1, hudAudio.CountOf(SamusSound.HudWeaponSelect),
         "stable HUD selection does not repeat the selection sound");
     damagedSamus.SelectedHudItem = HudItem.Beam;
-    hud.UpdateGameplayCounters(damagedSamus);
-    AssertEqual(0x1400, hud.Tiles[0x14 / 2] & 0x1c00,
+    hud.UpdateGameplayCounters(damagedSamus, hudAudio, timeIsFrozen: false);
+    AssertEqual(0x1400, hud.TileWords(hudArtwork)[0x14 / 2] & 0x1c00,
         "live HUD restores deselected missile icon to palette five");
 
-    // Area zero points to a synthetic two-screen-wide Crateria map. Give every map tile a
-    // character equal to its SNES-layout index and mark every coordinate as existing; the
-    // expected HUD words then prove room origin + Samus screen coordinates, 5x3 centering,
-    // exploration palette, and the map-station/unexplored palette independently.
+    // Area zero points to a synthetic two-screen-wide Crateria map. Give every 5x3 window of
+    // map tiles fifteen different retail map cells (#1513) and mark every coordinate as
+    // existing; the expected HUD words then prove room origin + Samus screen coordinates,
+    // 5x3 centering, exploration palette, and the map-station/unexplored palette independently.
     SeedSyntheticCrateriaAreaMap(bus);
 
-    var mapSystem = new Bank80SystemState();
+    var mapSystem = new SharedGameState(new SharedRandom());
     mapSystem.SetAreaMapAcquired(0);
-    hud.UpdateMinimap(mapSystem, new MinimapFrame { AreaIndex = AreaId.Crateria, RoomMap = new(0x17, 0), RoomSize = new(9 * 16, 5 * 16), Samus = new(0x0440, 0x04bb), NmiFrameCounter = 8, PresentationMap = SuperMetroid.AssetExtraction.Frontend.Map.AreaMapImporter.Load(bus, AreaId.Crateria) });
-    AssertEqual(new Position16<MapTiles>(27, 5), hud.MinimapCenter, "minimap Landing Site absolute tile");
-    AssertEqual(0x2c99, hud.Tiles[26], "minimap top-left unvisited map-station tile");
-    AssertEqual(0x28bb, hud.Tiles[60], "minimap explored center tile");
+    hud.UpdateMinimap(mapSystem, new MinimapFrame { Area = AreaId.Crateria, RoomMap = new(0x17, 1), RoomSize = new(9 * 16, 5 * 16), Samus = new(0x0440, 0x04bb), FrameCounter = 8, PresentationMap = SuperMetroid.AssetExtraction.Frontend.Map.AreaMapImporter.Load(bus, AreaId.Crateria), MapRevealMode = global::SuperMetroid.Core.Map.MapRevealMode.None });
+    AssertTrue(mapSystem.IsMapTileExplored(AreaId.Crateria, new(27, 5)), "the minimap update explores the Landing Site's absolute tile Samus stands in");
+    AssertEqual(SyntheticHudWord(new(25, 4), explored: false), hud.TileWords(hudArtwork)[26], "minimap top-left unvisited map-station tile");
+    AssertEqual(SyntheticHudWord(new(27, 5), explored: true), hud.TileWords(hudArtwork)[60], "minimap explored center tile");
 
-    var noMapSystem = new Bank80SystemState();
-    hud.UpdateMinimap(noMapSystem, new MinimapFrame { AreaIndex = AreaId.Crateria, RoomMap = new(0x17, 0), RoomSize = new(9 * 16, 5 * 16), Samus = new(0x0440, 0x04bb), NmiFrameCounter = 0, PresentationMap = SuperMetroid.AssetExtraction.Frontend.Map.AreaMapImporter.Load(bus, AreaId.Crateria) });
-    AssertEqual(0x3cbb, hud.Tiles[60], "minimap blinking center palette");
-    AssertEqual(0x2c1f, hud.Tiles[26], "minimap hides unvisited tile without map station");
+    // A room's map position is any map coordinate (#1627): a column past 255 continues across the area map's columns, and
+    // a row below the map's rows explores and shows nothing.
+    var wideMapSystem = new SharedGameState(new SharedRandom());
+    wideMapSystem.SetAreaMapAcquired(0);
+    hud.UpdateMinimap(wideMapSystem, new MinimapFrame { Area = AreaId.Crateria, RoomMap = new(0x17 + 256, 1), RoomSize = new(9 * 16, 5 * 16), Samus = new(0x0440, 0x04bb), FrameCounter = 8, PresentationMap = SuperMetroid.AssetExtraction.Frontend.Map.AreaMapImporter.Load(bus, AreaId.Crateria), MapRevealMode = global::SuperMetroid.Core.Map.MapRevealMode.None });
+    AssertTrue(wideMapSystem.IsMapTileExplored(AreaId.Crateria, new(27, 5)), "a map column past 255 continues across the area map's columns: it explores the cell Samus stands in");
+    var deepMapSystem = new SharedGameState(new SharedRandom());
+    hud.UpdateMinimap(deepMapSystem, new MinimapFrame { Area = AreaId.Crateria, RoomMap = new(0x17, 301), RoomSize = new(9 * 16, 5 * 16), Samus = new(0x0440, 0x04bb), FrameCounter = 8, PresentationMap = SuperMetroid.AssetExtraction.Frontend.Map.AreaMapImporter.Load(bus, AreaId.Crateria), MapRevealMode = global::SuperMetroid.Core.Map.MapRevealMode.None });
+    AssertTrue(!deepMapSystem.IsMapTileExplored(AreaId.Crateria, new(27, 5)), "a map row below the area map explores nothing");
 
-    // The sloping hall character explores the corner above the current cell. Native
-    // renders the upper row before setting this bit, so its palette changes next update.
+    var noMapSystem = new SharedGameState(new SharedRandom());
+    hud.UpdateMinimap(noMapSystem, new MinimapFrame { Area = AreaId.Crateria, RoomMap = new(0x17, 1), RoomSize = new(9 * 16, 5 * 16), Samus = new(0x0440, 0x04bb), FrameCounter = 0, PresentationMap = SuperMetroid.AssetExtraction.Frontend.Map.AreaMapImporter.Load(bus, AreaId.Crateria), MapRevealMode = global::SuperMetroid.Core.Map.MapRevealMode.None });
+    AssertEqual((int)new MapTileWord(SyntheticMapWord(new(27, 5))).ForHud(explored: true).WithLocationBlink().Raw, hud.TileWords(hudArtwork)[60],
+        "minimap blinking center palette");
+    AssertEqual(0x2c1f, hud.TileWords(hudArtwork)[26], "minimap hides unvisited tile without map station");
+
+    // The sloped hallway's lower floor, rising either way, explores the corner above the
+    // current cell. Native renders the upper row before setting this bit, so its palette
+    // changes next update.
     foreach (int x in new[] { 31, 32 })
-    foreach (ushort slope in new ushort[] { 0x0028, 0x4228, 0x8028, 0xc228 })
+    foreach (ushort slope in new ushort[] { 0x0c28, 0x4c28 })
     {
-        var slopeSystem = new Bank80SystemState();
+        var slopeSystem = new SharedGameState(new SharedRandom());
         Position16<MapTiles> currentTile = new(checked((ushort)x), 5);
         Position16<MapTiles> aboveTile = new(checked((ushort)x), 4);
         ushort savedCurrent = ReadFixtureMapWord(bus, currentTile);
         ushort savedAbove = ReadFixtureMapWord(bus, aboveTile);
         SeedFixtureMapWord(bus, currentTile, slope);
-        SeedFixtureMapWord(bus, aboveTile, 0x0029);
-        hud.UpdateMinimap(slopeSystem, new MinimapFrame { AreaIndex = AreaId.Crateria, RoomMap = new((byte)x, 4), RoomSize = new(16, 16), Samus = new(128, 128), NmiFrameCounter = 8, PresentationMap = SuperMetroid.AssetExtraction.Frontend.Map.AreaMapImporter.Load(bus, AreaId.Crateria) });
+        SeedFixtureMapWord(bus, aboveTile, 0x0c29);
+        hud.UpdateMinimap(slopeSystem, new MinimapFrame { Area = AreaId.Crateria, RoomMap = new((byte)x, 5), RoomSize = new(16, 16), Samus = new(128, 128), FrameCounter = 8, PresentationMap = SuperMetroid.AssetExtraction.Frontend.Map.AreaMapImporter.Load(bus, AreaId.Crateria), MapRevealMode = global::SuperMetroid.Core.Map.MapRevealMode.None });
         AssertTrue(slopeSystem.IsMapTileExplored(0, new(checked((ushort)x), 4)), "sloped hallway explores its upper corner on either map page");
-        AssertEqual(0x2c1f, hud.Tiles[28], "upper corner remains blank on native discovery update");
-        hud.UpdateMinimap(slopeSystem, new MinimapFrame { AreaIndex = AreaId.Crateria, RoomMap = new((byte)x, 4), RoomSize = new(16, 16), Samus = new(128, 128), NmiFrameCounter = 8, PresentationMap = SuperMetroid.AssetExtraction.Frontend.Map.AreaMapImporter.Load(bus, AreaId.Crateria) });
-        AssertEqual(0x2829, hud.Tiles[28], "upper corner displays its explored palette on following update");
+        AssertEqual(0x2c1f, hud.TileWords(hudArtwork)[28], "upper corner remains blank on native discovery update");
+        hud.UpdateMinimap(slopeSystem, new MinimapFrame { Area = AreaId.Crateria, RoomMap = new((byte)x, 5), RoomSize = new(16, 16), Samus = new(128, 128), FrameCounter = 8, PresentationMap = SuperMetroid.AssetExtraction.Frontend.Map.AreaMapImporter.Load(bus, AreaId.Crateria), MapRevealMode = global::SuperMetroid.Core.Map.MapRevealMode.None });
+        AssertEqual(0x2829, hud.TileWords(hudArtwork)[28], "upper corner displays its explored palette on following update");
         SeedFixtureMapWord(bus, currentTile, savedCurrent);
         SeedFixtureMapWord(bus, aboveTile, savedAbove);
     }
-    var ordinaryCornerSystem = new Bank80SystemState();
-    // Character $029 is adjacent in the graphics catalog but must not get the $028
-    // exploration side effect; this also rejects indiscriminate upper-cell revealing.
+    var ordinaryCornerSystem = new SharedGameState(new SharedRandom());
+    // The hallway's lower ceiling, character $029, is adjacent in the graphics catalog but
+    // must not get the lower floor's exploration side effect; this also rejects
+    // indiscriminate upper-cell revealing.
     Position16<MapTiles> ordinaryTile = new(30, 5);
     ushort ordinarySaved = ReadFixtureMapWord(bus, ordinaryTile);
-    SeedFixtureMapWord(bus, ordinaryTile, 0x0029);
-    hud.UpdateMinimap(ordinaryCornerSystem, new MinimapFrame { AreaIndex = AreaId.Crateria, RoomMap = new(30, 4), RoomSize = new(16, 16), Samus = new(128, 128), NmiFrameCounter = 8, PresentationMap = SuperMetroid.AssetExtraction.Frontend.Map.AreaMapImporter.Load(bus, AreaId.Crateria) });
+    SeedFixtureMapWord(bus, ordinaryTile, 0x0c29);
+    hud.UpdateMinimap(ordinaryCornerSystem, new MinimapFrame { Area = AreaId.Crateria, RoomMap = new(30, 5), RoomSize = new(16, 16), Samus = new(128, 128), FrameCounter = 8, PresentationMap = SuperMetroid.AssetExtraction.Frontend.Map.AreaMapImporter.Load(bus, AreaId.Crateria), MapRevealMode = global::SuperMetroid.Core.Map.MapRevealMode.None });
     AssertTrue(!ordinaryCornerSystem.IsMapTileExplored(0, new(30, 4)), "ordinary map character does not explore upper corner");
     SeedFixtureMapWord(bus, ordinaryTile, ordinarySaved);
 
@@ -214,23 +220,23 @@ internal static void VerifyHudStateAndBg3Rendering()
     const int secretHudY = 4;
     const int publicHudX = 26;
     ClearFixtureMapStationBit(bus, new(secretHudX, secretHudY));
-    var overrideSystem = new Bank80SystemState();
-    hud.UpdateMinimap(overrideSystem, new MinimapFrame { AreaIndex = AreaId.Crateria, RoomMap = new(0x17, 0), RoomSize = new(9 * 16, 5 * 16), Samus = new(0x0440, 0x04bb), NmiFrameCounter = 8, MapRevealMode = MapRevealMode.Public, PresentationMap = SuperMetroid.AssetExtraction.Frontend.Map.AreaMapImporter.Load(bus, AreaId.Crateria) });
-    AssertEqual((ushort)MapTileWords.HudBlank, hud.Tiles[26],
+    var overrideSystem = new SharedGameState(new SharedRandom());
+    hud.UpdateMinimap(overrideSystem, new MinimapFrame { Area = AreaId.Crateria, RoomMap = new(0x17, 1), RoomSize = new(9 * 16, 5 * 16), Samus = new(0x0440, 0x04bb), FrameCounter = 8, MapRevealMode = MapRevealMode.Public, PresentationMap = SuperMetroid.AssetExtraction.Frontend.Map.AreaMapImporter.Load(bus, AreaId.Crateria) });
+    AssertEqual(MapTileWords.HudBlank.Raw, hud.TileWords(hudArtwork)[26],
         "Public HUD override excludes cartridge secret-only cell");
-    AssertEqual(0x2c00, hud.Tiles[27] & 0x3c00,
+    AssertEqual(0x2c00, hud.TileWords(hudArtwork)[27] & 0x3c00,
         "Public HUD override reveals station cell as unentered");
-    hud.UpdateMinimap(overrideSystem, new MinimapFrame { AreaIndex = AreaId.Crateria, RoomMap = new(0x17, 0), RoomSize = new(9 * 16, 5 * 16), Samus = new(0x0440, 0x04bb), NmiFrameCounter = 8, MapRevealMode = MapRevealMode.Secret, PresentationMap = SuperMetroid.AssetExtraction.Frontend.Map.AreaMapImporter.Load(bus, AreaId.Crateria) });
-    AssertEqual(0x2c00, hud.Tiles[26] & 0x3c00,
+    hud.UpdateMinimap(overrideSystem, new MinimapFrame { Area = AreaId.Crateria, RoomMap = new(0x17, 1), RoomSize = new(9 * 16, 5 * 16), Samus = new(0x0440, 0x04bb), FrameCounter = 8, MapRevealMode = MapRevealMode.Secret, PresentationMap = SuperMetroid.AssetExtraction.Frontend.Map.AreaMapImporter.Load(bus, AreaId.Crateria) });
+    AssertEqual(0x2c00, hud.TileWords(hudArtwork)[26] & 0x3c00,
         "Secret HUD override reveals cartridge secret-only cell as unentered");
     overrideSystem.MarkExploredMapTile(AreaId.Crateria, new(secretHudX, secretHudY));
-    hud.UpdateMinimap(overrideSystem, new MinimapFrame { AreaIndex = AreaId.Crateria, RoomMap = new(0x17, 0), RoomSize = new(9 * 16, 5 * 16), Samus = new(0x0440, 0x04bb), NmiFrameCounter = 8, MapRevealMode = MapRevealMode.Secret, PresentationMap = SuperMetroid.AssetExtraction.Frontend.Map.AreaMapImporter.Load(bus, AreaId.Crateria) });
-    AssertEqual(0x2800, hud.Tiles[26] & 0x3c00,
+    hud.UpdateMinimap(overrideSystem, new MinimapFrame { Area = AreaId.Crateria, RoomMap = new(0x17, 1), RoomSize = new(9 * 16, 5 * 16), Samus = new(0x0440, 0x04bb), FrameCounter = 8, MapRevealMode = MapRevealMode.Secret, PresentationMap = SuperMetroid.AssetExtraction.Frontend.Map.AreaMapImporter.Load(bus, AreaId.Crateria) });
+    AssertEqual(0x2800, hud.TileWords(hudArtwork)[26] & 0x3c00,
         "Secret HUD keeps entered secret cell visually distinct");
-    AssertEqual(0x2c00, hud.Tiles[27] & 0x3c00,
+    AssertEqual(0x2c00, hud.TileWords(hudArtwork)[27] & 0x3c00,
         "Secret HUD leaves override-only public cell unentered");
-    hud.UpdateMinimap(overrideSystem, new MinimapFrame { AreaIndex = AreaId.Crateria, RoomMap = new(0x17, 0), RoomSize = new(9 * 16, 5 * 16), Samus = new(0x0440, 0x04bb), NmiFrameCounter = 8, MapRevealMode = MapRevealMode.None, PresentationMap = SuperMetroid.AssetExtraction.Frontend.Map.AreaMapImporter.Load(bus, AreaId.Crateria) });
-    AssertEqual((ushort)MapTileWords.HudBlank, hud.Tiles[27],
+    hud.UpdateMinimap(overrideSystem, new MinimapFrame { Area = AreaId.Crateria, RoomMap = new(0x17, 1), RoomSize = new(9 * 16, 5 * 16), Samus = new(0x0440, 0x04bb), FrameCounter = 8, MapRevealMode = MapRevealMode.None, PresentationMap = SuperMetroid.AssetExtraction.Frontend.Map.AreaMapImporter.Load(bus, AreaId.Crateria) });
+    AssertEqual(MapTileWords.HudBlank.Raw, hud.TileWords(hudArtwork)[27],
         "returning HUD override to None immediately hides unentered public cell");
     AssertTrue(!overrideSystem.HasAreaMap(AreaId.Crateria),
         "HUD reveal override does not grant the map station");
@@ -244,76 +250,53 @@ internal static void VerifyHudStateAndBg3Rendering()
     const int rightPageNeighborX = 35;
     const int rightPageCenterY = 19;
     ResetFixtureMapStationBitsToSingleTile(bus, new(rightPageNeighborX, rightPageCenterY));
-    var rightPageSystem = new Bank80SystemState();
+    var rightPageSystem = new SharedGameState(new SharedRandom());
     rightPageSystem.SetAreaMapAcquired(AreaId.Crateria);
-    hud.UpdateMinimap(rightPageSystem, new MinimapFrame { AreaIndex = AreaId.Crateria, RoomMap = new(34, 18), RoomSize = new(2 * 16, 16), Samus = new(0x0080, 0x0080), NmiFrameCounter = 8, PresentationMap = SuperMetroid.AssetExtraction.Frontend.Map.AreaMapImporter.Load(bus, AreaId.Crateria) });
-    AssertEqual(new Position16<MapTiles>(34, rightPageCenterY), hud.MinimapCenter, "right-page minimap absolute tile");
-    AssertEqual(0x2e63, hud.Tiles[61],
+    hud.UpdateMinimap(rightPageSystem, new MinimapFrame { Area = AreaId.Crateria, RoomMap = new(34, 19), RoomSize = new(2 * 16, 16), Samus = new(0x0080, 0x0080), FrameCounter = 8, PresentationMap = SuperMetroid.AssetExtraction.Frontend.Map.AreaMapImporter.Load(bus, AreaId.Crateria), MapRevealMode = global::SuperMetroid.Core.Map.MapRevealMode.None });
+    AssertTrue(rightPageSystem.IsMapTileExplored(AreaId.Crateria, new(34, rightPageCenterY)), "the right-page minimap update explores its absolute tile");
+    AssertEqual(SyntheticHudWord(new(rightPageNeighborX, rightPageCenterY), explored: false), hud.TileWords(hudArtwork)[61],
         "right-page minimap reads the same eastern cell as pause map");
-    AssertEqual(0x2c1f, hud.Tiles[59],
+    AssertEqual(0x2c1f, hud.TileWords(hudArtwork)[59],
         "right-page sparse map keeps the western cell blank");
 
-    var queue = new VramWriteQueue();
-    var vram = new SnesVram();
-    hud.QueueUpload(queue);
-    AssertEqual(HudState.MutableByteCount, queue.Entries[0].SizeInBytes, "HUD queue transfer size");
-    AssertEqual(HudState.WorkRamAddress, queue.Entries[0].SourceAddress, "HUD queue keeps the native $7E:C608 source on its record");
-    AssertEqual(HudState.VramDestination, queue.Entries[0].Destination.Encoded, "HUD queue VRAM destination");
-    queue.DrainTo(vram, null, null, BgArtworkFixtures.For(vram));
-    AssertEqual(0x0f, vram.ReadByte(HudState.VramDestination * 2), "HUD first tilemap low byte reaches VRAM");
-    AssertEqual(0x2c, vram.ReadByte(HudState.VramDestination * 2 + 1), "HUD first tilemap high byte reaches VRAM");
+    AssertEqual(HudStateConstants.MutableTileCount, hud.Tiles(hudArtwork).Length, "the HUD's three drawn rows");
+    AssertEqual(0x2c0f, hud.Tiles(hudArtwork)[0].PackedWord, "the HUD's first drawn cell is the blank word the latched BG3 plane shows");
 
-    // Isolate the BG3 renderer at a harmless tilemap base. Entry tile 2 / palette 1 points
-    // at a tile whose upper-left plane-0 bit is set; CGRAM 5 is maximum green.
-    SeedBg3TilemapEntry(bus);
-    ImportedVramOracle.ExecuteQueued(vram, bus, 0x818000, 2, encodedDestination: 0x0100);
-    SeedUpperLeftPixelTile(bus);
-    ImportedVramOracle.ExecuteQueued(vram, bus, 0x828000, 16, encodedDestination: 0x0010);
-    var cgram = new SnesCgram();
-    cgram.SetColor(5, Bgr555.FromWord(0x03e0));
-    var pixels = SnesBgTilemapRenderer.Render2Bpp(vram, cgram, tilemapBaseWord: 0x0100, characterBaseWord: 0, rowCount: 1);
-    AssertEqual(new SuperMetroid.Core.Hardware.Rgba32(0, 255, 0), pixels[0], "BG3 tile/palette pixel");
-
-    Console.WriteLine("  HUD: inventory, live minimap coordinates/blink, WRAM upload, and BG3 pixels agree.");
+    Console.WriteLine("  HUD: inventory, live minimap coordinates/blink and WRAM upload agree.");
 }
 
 /// <summary>Reads the synthetic Crateria map tile before a fixture temporarily replaces it.</summary>
-[CpuBusBoundary("exact bus test: reads a seeded bank-$B5 area-map tilemap word back from the synthetic cartridge fixture to restore it")]
 static ushort ReadFixtureMapWord(TestAddressSpace bus, Position16<MapTiles> tile) =>
-    SuperMetroid.AssetExtraction.Cartridge.RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus),
-        0xb58000 + AreaMapLayout.GetTilemapWordIndex(tile) * 2);
+    SuperMetroid.AssetExtraction.Cartridge.RomDataReader.ReadWordFixedBank(bus,
+        0xb58000 + AreaMapPages.GetTilemapWordIndex(tile) * 2);
 
 /// <summary>Overwrites the synthetic Crateria bank-$B5 area-map tilemap word at <paramref name="tile"/>.</summary>
-[CpuBusBoundary("exact bus test: synthetic cartridge fixture for one bank-$B5 area-map tilemap word")]
 static void SeedFixtureMapWord(TestAddressSpace bus, Position16<MapTiles> tile, ushort word) =>
-    WriteTestWord(bus, 0xb58000 + AreaMapLayout.GetTilemapWordIndex(tile) * 2, word);
+    WriteTestWord(bus, 0xb58000 + AreaMapPages.GetTilemapWordIndex(tile) * 2, word);
 
 /// <summary>
 /// Clears <paramref name="tile"/>'s bit in the synthetic Crateria map-station mask at $82:9000,
 /// leaving its cartridge tilemap word nonblank so reveal modes have an observable difference.
 /// </summary>
-[CpuBusBoundary("exact bus test: synthetic cartridge fixture for one cleared area map-station mask bit")]
 static void ClearFixtureMapStationBit(TestAddressSpace bus, Position16<MapTiles> tile)
 {
-    int address = 0x829000 + AreaMapLayout.GetBitByteIndex(tile);
-    WriteTestByte(bus, address, (byte)(bus.ReadByte(address) & ~AreaMapLayout.GetBitMask(tile.X)));
+    int address = 0x829000 + AreaMapPages.GetBitByteIndex(tile);
+    WriteTestByte(bus, address, (byte)(bus.ReadByte(address) & ~AreaMapPages.GetBitMask(tile.X)));
 }
 
 /// <summary>Clears the whole synthetic Crateria map-station mask at $82:9000, then sets only <paramref name="tile"/>'s bit.</summary>
-[CpuBusBoundary("exact bus test: synthetic cartridge fixture for a single-tile area map-station mask")]
 static void ResetFixtureMapStationBitsToSingleTile(TestAddressSpace bus, Position16<MapTiles> tile)
 {
     for (int index = 0; index < 0x100; index++)
         WriteTestByte(bus, 0x829000 + index, 0);
-    WriteTestByte(bus, 0x829000 + AreaMapLayout.GetBitByteIndex(tile), AreaMapLayout.GetBitMask(tile.X));
+    WriteTestByte(bus, 0x829000 + AreaMapPages.GetBitByteIndex(tile), (byte)AreaMapPages.GetBitMask(tile.X));
 }
 
 /// <summary>
 /// Seeds area zero's synthetic two-screen-wide Crateria map: the area pointer tables name
-/// mask $82:9000 and tilemap $B5:8000, every mask bit is set, and every tilemap word's
-/// character equals its SNES-layout index.
+/// mask $82:9000 and tilemap $B5:8000, every mask bit is set, and every tilemap word is the
+/// <see cref="SyntheticMapWord"/> of its cell.
 /// </summary>
-[CpuBusBoundary("exact bus test: synthetic cartridge fixture for the synthetic Crateria area map")]
 static void SeedSyntheticCrateriaAreaMap(TestAddressSpace bus)
 {
     WriteTestByte(bus, 0x82964a, 0x00);
@@ -322,18 +305,35 @@ static void SeedSyntheticCrateriaAreaMap(TestAddressSpace bus)
     WriteTestWord(bus, 0x829717, 0x9000);
     for (int index = 0; index < 0x100; index++)
         WriteTestByte(bus, 0x829000 + index, 0xff);
-    for (int index = 0; index < 0x800; index++)
-        WriteTestWord(bus, 0xb58000 + index * 2, (ushort)(index & 0x03ff));
+    for (int y = 0; y < AreaMapSize.HeightInMapTiles; y++)
+    for (int x = 0; x < AreaMapSize.WidthInMapTiles; x++)
+    {
+        var tile = new Position16<MapTiles>(checked((ushort)x), checked((ushort)y));
+        WriteTestWord(bus, 0xb58000 + AreaMapPages.GetTilemapWordIndex(tile) * 2, SyntheticMapWord(tile));
+    }
 }
+
+/// <summary>
+/// The synthetic map's word at <paramref name="tile"/>: one of fifteen retail map cells, none a sloped hallway, each the
+/// first map character that pictures its cell in the unexplored row (#1513), chosen by the tile's column modulo five and
+/// row modulo three, so every 5x3 window of the map shows fifteen different cells and the HUD's words name the tile read.
+/// </summary>
+static ushort SyntheticMapWord(Position16<MapTiles> tile)
+{
+    ushort[] words = [0x0c20, 0x0c21, 0x0c22, 0x0c23, 0x0c24, 0x0c25, 0x0c26, 0x0c27, 0x0c4d, 0x0c4f, 0x0c5e, 0x0c6e, 0x0c6f, 0x0c76, 0x0c77];
+    return words[tile.X % 5 + 5 * (tile.Y % 3)];
+}
+
+/// <summary>The HUD word the minimap shows the synthetic map's <paramref name="tile"/> as, explored or not.</summary>
+static int SyntheticHudWord(Position16<MapTiles> tile, bool explored) => new MapTileWord(SyntheticMapWord(tile)).ForHud(explored).Raw;
 
 /// <summary>
 /// Seeds the three-row HUD ROM template entirely with the canonical blank HUD tile $2C0F, and
 /// both digit tables with conspicuous character names $100-$109.
 /// </summary>
-[CpuBusBoundary("exact bus test: synthetic cartridge fixture for the blank HUD template and digit tables")]
 static void SeedBlankHudTemplateAndDigitTables(TestAddressSpace bus)
 {
-    for (int tile = 0; tile < HudState.MutableTileCount; tile++)
+    for (int tile = 0; tile < HudStateConstants.MutableTileCount; tile++)
         WriteTestWord(bus, 0x8098cb + tile * 2, 0x2c0f);
     for (int digit = 0; digit < 10; digit++)
     {
@@ -343,22 +343,14 @@ static void SeedBlankHudTemplateAndDigitTables(TestAddressSpace bus)
 }
 
 /// <summary>A 4-bpp tile at $82:8000 whose only set bit is plane 0's upper-left pixel (palette index 1).</summary>
-[CpuBusBoundary("exact bus test: synthetic cartridge fixture for a single upper-left-pixel tile at $82:8000")]
 static void SeedUpperLeftPixelTile(TestAddressSpace bus) =>
     WriteTestByte(bus, 0x828000, 0x80);
 
 /// <summary>A one-entry common spritemap at $81:8000: one small tile-zero OBJ at offset (0, 0).</summary>
-[CpuBusBoundary("exact bus test: synthetic cartridge fixture for a one-entry OBJ spritemap at $81:8000")]
 static void SeedSingleSmallObjSpritemap(TestAddressSpace bus) =>
     bus.WriteBytes(0x818000, [0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]);
 
-/// <summary>One BG3 tilemap entry at $81:8000 naming tile 2 with palette 1.</summary>
-[CpuBusBoundary("exact bus test: synthetic cartridge fixture for one BG3 tilemap entry at $81:8000")]
-static void SeedBg3TilemapEntry(TestAddressSpace bus) =>
-    bus.WriteBytes(0x818000, [0x02, 0x04]);
-
 /// <summary>Seeds one bank-$A9 walk instruction stream with retail timing and harmless synthetic spritemap operands.</summary>
-[CpuBusBoundary("exact bus test: synthetic cartridge fixture for one Mother Brain bank-$A9 walk program")]
 internal static void SeedMotherBrainWalkProgram(
     TestAddressSpace bus,
     ushort listAddress,
@@ -386,7 +378,6 @@ internal static void SeedMotherBrainWalkProgram(
 }
 
 /// <summary>Seeds the fast crouch instruction sequence used by Mother Brain movement checks.</summary>
-[CpuBusBoundary("exact bus test: synthetic cartridge fixture for the Mother Brain bank-$A9 fast crouch program")]
 internal static void SeedMotherBrainCrouchFastProgram(TestAddressSpace bus)
 {
     ushort[] words =
@@ -408,34 +399,35 @@ internal static void VerifyRoomScrollGridAndBoundaryCamera()
 {
     byte[] source = AllBlueExplicitScrollTable();
 
-    // The logical 3x2 grid begins fully blue. Give the five copied padding bytes distinct
-    // values to prove LoadExplicit does not synthesize zeroes after the sixth logical cell.
-    for (int index = 6; index < RoomScrollGrid.StorageByteCount; index++)
+    // The logical 3x2 grid begins fully blue. Give the copied padding bytes values past the
+    // three authored states to prove the load keeps every cell after the sixth logical one, read
+    // as green, rather than synthesizing red cells there.
+    for (int index = 6; index < RoomScrollGrid.KeptCellCount; index++)
         source[index] = (byte)(0x80 + index);
 
     RoomScrollGrid grid = LoadExplicitScrollFixture(source, new Extent16<RoomScreens>(3, 2));
-    AssertEqual(0x86, grid.StorageBytes[6], "scroll loader retains first nonlogical byte");
-    AssertEqual(0xb1, grid.StorageBytes[49], "scroll loader retains fiftieth byte");
+    AssertEqual(RoomScrollState.Open, grid.KeptStates[6], "scroll loader retains first nonlogical cell");
+    AssertEqual(RoomScrollState.Open, grid.KeptStates[49], "scroll loader retains fiftieth cell");
 
     // Single Chamber's neighboring room uses a four-byte explicit table for a 4x2 room.
     // The native fixed-size copy makes the following room header ($1F,$02,$1D,$04) its
     // logical second row. Those bytes are not corrupt enum values: bank $80 compares them
     // only with zero (blocked) and one (blue alignment), treating every other nonzero byte
-    // like the conventional green value. Preserve that exact cartridge behavior.
+    // like the conventional green value, so the import reads them as green cells.
     byte[] shortTableAndFollowingHeader = [2, 2, 2, 2, 0x1f, 0x02, 0x1d, 0x04];
     RoomScrollGrid shortTableGrid = LoadExplicitScrollFixture(
         shortTableAndFollowingHeader,
         new Extent16<RoomScreens>(4, 2));
-    AssertEqual(0x1f, shortTableGrid.ReadStorage(4),
-        "short explicit scroll table preserves following room-header byte");
-    AssertEqual(0x04, shortTableGrid.ReadStorage(7),
+    AssertEqual(RoomScrollState.Open, shortTableGrid.ReadScreen(new(0, 1)),
+        "short explicit scroll table preserves following room-header byte as a green cell");
+    AssertEqual(RoomScrollState.Open, shortTableGrid.ReadScreen(new(3, 1)),
         "short explicit scroll table preserves complete logical overread row");
 
     var camera = new ScrollBoundaryCamera(grid);
 
     // Right: the screen to the right is red, so the attempted +16 is rejected and the
     // routine's deliberate extra two-pixel retreat clamps the signed underflow to zero.
-    grid.SetLogicalState(new(1, 0), RoomScrollState.RedBoundary);
+    grid.SetRoomScreen(new(1, 0), RoomScrollState.Closed);
     camera.SetPosition(new Position16<RoomPixels>(0, 0));
     camera.MoveRight(16);
     AssertEqual(0, camera.PixelPosition.X, "$80:A641 red boundary moving right");
@@ -448,8 +440,8 @@ internal static void VerifyRoomScrollGridAndBoundaryCamera()
 
     // Down: a blue current cell over a red lower cell rejects the move and retreats two
     // pixels above the pre-move position (224 -> proposed 240 -> result 222).
-    grid.SetLogicalState(new(0, 0), RoomScrollState.Blue);
-    grid.SetLogicalState(new(0, 1), RoomScrollState.RedBoundary);
+    grid.SetRoomScreen(new(0, 0), RoomScrollState.OpenAlignedToTop);
+    grid.SetRoomScreen(new(0, 1), RoomScrollState.Closed);
     camera.SetPosition(new Position16<RoomPixels>(0, 224));
     camera.MoveDown(16);
     AssertEqual(222, camera.PixelPosition.Y, "$80:A893 red boundary moving down");
@@ -460,7 +452,7 @@ internal static void VerifyRoomScrollGridAndBoundaryCamera()
     AssertEqual(274, camera.PixelPosition.Y, "$80:A936 red boundary moving up");
 
     // Physical right edge is (width-1)*$100 regardless of the scroll padding bytes.
-    grid.SetLogicalState(new(1, 0), RoomScrollState.Blue);
+    grid.SetRoomScreen(new(1, 0), RoomScrollState.OpenAlignedToTop);
     camera.SetPosition(new Position16<RoomPixels>(0x01f8, 0));
     camera.MoveRight(16);
     AssertEqual(0x0200, camera.PixelPosition.X, "scroll camera physical room maximum");
@@ -468,37 +460,32 @@ internal static void VerifyRoomScrollGridAndBoundaryCamera()
     // Issue #12's slot-one capture is Construction Zone immediately after returning from
     // First Missile. Its room header starts `[blue, red]`; the incoming door points at
     // `$8F:BE25`, which must replace that pair with `[green, blue]` before camera tracking.
-    grid.SetLogicalState(new(0, 0), RoomScrollState.Blue);
-    grid.SetLogicalState(new(0, 1), RoomScrollState.RedBoundary);
-    DoorSetupCodeInterpreter.ApplyScrollWrites(
-        DoorSetupCode.DoorASM_Scroll_0_Green_1_Blue,
-        DoorDefinitions.Get(DoorPointers.ConstructionZoneFromFirstMissile).Name,
-        grid);
-    AssertEqual((byte)RoomScrollState.Green, grid.ReadStorage(0),
-        "$8F:BE25 writes Construction Zone screen zero green");
-    AssertEqual((byte)RoomScrollState.Blue, grid.ReadStorage(1),
-        "$8F:BE25 writes Construction Zone screen one blue");
-    grid.SetStorage(6, RoomScrollState.RedBoundary);
-    DoorSetupCodeInterpreter.ApplyScrollWrites(
-        DoorSetupCode.DoorCode_Scroll6_Green,
-        DoorDefinitions.Get(DoorPointers.ParlorFromClimb).Name,
-        grid);
-    AssertEqual((byte)RoomScrollState.Green, grid.ReadStorage(6),
-        "$8F:B981 writes early-route screen six green");
+    // A door setup names its screens by column and row in the room its doors lead into, so each runs over that room's grid.
+    RoomScrollGrid constructionZone = LoadExplicitScrollFixture(source, RoomDefinitions.ConstructionZone.Size);
+    constructionZone.SetRoomScreen(new(0, 0), RoomScrollState.OpenAlignedToTop);
+    constructionZone.SetRoomScreen(new(0, 1), RoomScrollState.Closed);
+    DoorSetupDefinitions.ConstructionZoneOpensScreen0x0OpensScreen0x1TopAligned.ChangeScreens(constructionZone);
+    AssertEqual(RoomScrollState.Open, constructionZone.ReadScreen(new(0, 0)),
+        "$8F:BE25 opens Construction Zone screen (0, 0)");
+    AssertEqual(RoomScrollState.OpenAlignedToTop, constructionZone.ReadScreen(new(0, 1)),
+        "$8F:BE25 opens Construction Zone screen (0, 1), aligned to its top");
+    RoomScrollGrid parlor = LoadExplicitScrollFixture(source, RoomDefinitions.Parlor.Size);
+    parlor.SetRoomScreen(new(1, 1), RoomScrollState.Closed);
+    DoorSetupDefinitions.ParlorOpensScreen1x1.ChangeScreens(parlor);
+    AssertEqual(RoomScrollState.Open, parlor.ReadScreen(new(1, 1)),
+        "$8F:B981 opens the Parlor's screen (1, 1)");
 
     // Door $83:AB4C leaves the Ceres Mode-7 shaft through `$8F:E513`. That routine
     // restores ordinary PPU state but performs no writes to the destination scroll array.
-    // The scroll interpreter must accept it without corrupting an otherwise valid grid;
-    // runtime-owned Mode-7 state is cleared by the paired door dispatcher.
-    grid.SetStorage(7, RoomScrollState.Blue);
-    DoorSetupCodeInterpreter.ApplyScrollWrites(
-        DoorSetupCode.DoorASM_FromCeresElevatorShaft,
-        DoorDefinitions.Get(DoorPointers.FromCeresElevatorShaft).Name,
-        grid);
-    AssertEqual((byte)RoomScrollState.Blue, grid.ReadStorage(7),
-        "$8F:E513 preserves destination scroll storage");
+    // Its setup changes no screens, so an otherwise valid grid is left as it was;
+    // its room event ends the turning floor.
+    grid.SetScreen(new(1, 2), RoomScrollState.OpenAlignedToTop);
+    RoomScrollState[] keptBefore = grid.KeptStates;
+    DoorSetupDefinitions.FallingTileEndsTurningFloor.ChangeScreens(grid);
+    AssertTrue(grid.KeptStates.SequenceEqual(keptBefore),
+        "$8F:E513 preserves the destination scroll cells");
 
-    Console.WriteLine("  Scrolls: 50-byte load and four directional boundary handlers agree.");
+    Console.WriteLine("  Scrolls: fifty-cell load and four directional boundary handlers agree.");
 }
 
 /// <summary>
@@ -515,26 +502,26 @@ internal static void VerifyMovedSamusCameraTracking()
     // Facing right, normal forward movement, distance slot zero targets Samus X-$60.
     // Samus moved four pixels, and $90:96C0 intentionally adds 1.0, so camera advances 5.
     camera.SetPosition(new Position16<RoomPixels>(100, 0));
-    var previous = FixedPosition<RoomPixels>.FromWords(200, 0, 100, 0);
-    var current = FixedPosition<RoomPixels>.FromWords(204, 0, 100, 0);
+    var previous = FixedPosition<RoomPixels>.FromStoredParts(200, 0, 100, 0);
+    var current = FixedPosition<RoomPixels>.FromStoredParts(204, 0, 100, 0);
     camera.TrackMovedSamusHorizontally(
         previous,
         current,
-        new HorizontalCameraContext(KnockedBack: false, SamusMovementType.Standing, TurningAgainstMomentum: false, FacesLeft: false, CameraDistanceMode.NormalTracking));
+        global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Samus.Movement.HorizontalCameraContext>([typeof(bool), typeof(global::SuperMetroid.Core.Samus.Movement.SamusMovementType), typeof(bool), typeof(bool), typeof(global::SuperMetroid.Core.Rooms.Scrolling.CameraDistanceMode)], new object?[] { false, SamusMovementType.Standing, false, false, CameraDistanceMode.NormalTracking }), timeIsFrozen: false);
     AssertEqual(108, camera.IdealPosition.X, "camera facing-right ideal X");
-    AssertEqual(5, camera.Speed.X.WholeWord, "camera X distance includes one pixel");
+    AssertEqual(5, camera.Speed.X.UnsignedWholePixels, "camera X distance includes one pixel");
     AssertEqual(105, camera.PixelPosition.X, "camera X follows by calculated speed");
 
     // The complete fixed-point difference matters: 200.8000 -> 201.4000 is +0.C000;
     // adding 1.0 yields a camera delta of 1.C000.
     camera.SetPosition(new Position16<RoomPixels>(100, 0));
-    previous = previous.WithX(new SnesFixedPosition(200, 0x8000));
-    current = current.WithX(new SnesFixedPosition(201, 0x4000));
+    previous = previous.WithX(new FixedCoordinate(200, 0x8000));
+    current = current.WithX(new FixedCoordinate(201, 0x4000));
     camera.TrackMovedSamusHorizontally(
         previous,
         current,
-        new HorizontalCameraContext(KnockedBack: false, SamusMovementType.Standing, TurningAgainstMomentum: false, FacesLeft: false, CameraDistanceMode.NormalTracking));
-    AssertEqual(1, camera.Speed.X.WholeWord, "camera fixed X speed integer");
+        global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Samus.Movement.HorizontalCameraContext>([typeof(bool), typeof(global::SuperMetroid.Core.Samus.Movement.SamusMovementType), typeof(bool), typeof(bool), typeof(global::SuperMetroid.Core.Rooms.Scrolling.CameraDistanceMode)], new object?[] { false, SamusMovementType.Standing, false, false, CameraDistanceMode.NormalTracking }), timeIsFrozen: false);
+    AssertEqual(1, camera.Speed.X.UnsignedWholePixels, "camera fixed X speed integer");
     AssertEqual(0xc000, camera.Speed.X.Fraction, "camera fixed X speed fraction");
     AssertEqual(101, camera.PixelPosition.X, "camera fixed X position integer");
     AssertEqual(0xc000, camera.Position.X.Fraction, "camera fixed X position fraction");
@@ -542,47 +529,47 @@ internal static void VerifyMovedSamusCameraTracking()
     // Downward Samus movement uses up_scroller. 210-$64 gives ideal 110; a two-pixel move
     // becomes camera speed three and advances layer Y from 100 to 103 without overshoot.
     camera.SetPosition(new Position16<RoomPixels>(0, 100));
-    previous = FixedPosition<RoomPixels>.FromWords(0, 0, 208, 0);
-    current = FixedPosition<RoomPixels>.FromWords(0, 0, 210, 0);
+    previous = FixedPosition<RoomPixels>.FromStoredParts(0, 0, 208, 0);
+    current = FixedPosition<RoomPixels>.FromStoredParts(0, 0, 210, 0);
     camera.TrackMovedSamusVertically(
         previous,
         current,
-        new VerticalCameraContext(YDirection: SamusVerticalDirection.Down, UpScroller: 100, DownScroller: 112));
+        new VerticalCameraContext(YDirection: SamusVerticalDirection.Down, FallingCameraOffset: 100, RisingCameraOffset: 112), timeIsFrozen: false);
     AssertEqual(110, camera.IdealPosition.Y, "camera downward ideal Y");
-    AssertEqual(3, camera.Speed.Y.WholeWord, "camera Y distance includes one pixel");
+    AssertEqual(3, camera.Speed.Y.UnsignedWholePixels, "camera Y distance includes one pixel");
     AssertEqual(103, camera.PixelPosition.Y, "camera Y follows by calculated speed");
 
     // Equal integer coordinates take $80:A528/$80:A731. With identical fixed-point
     // samples, the bank-$90 distance routine still produces speed 1; autoscroll then adds
     // its own two pixels. A red current cell with a blue neighbor therefore drifts +3.
-    grid.SetLogicalState(new(0, 0), RoomScrollState.RedBoundary);
-    grid.SetLogicalState(new(1, 0), RoomScrollState.Blue);
+    grid.SetRoomScreen(new(0, 0), RoomScrollState.Closed);
+    grid.SetRoomScreen(new(1, 0), RoomScrollState.OpenAlignedToTop);
     camera.SetPosition(new Position16<RoomPixels>(0x0020, 0));
-    var stationary = FixedPosition<RoomPixels>.FromWords(200, 0, 200, 0);
+    var stationary = FixedPosition<RoomPixels>.FromStoredParts(200, 0, 200, 0);
     camera.TrackMovedSamusHorizontally(
         stationary,
         stationary,
-        new HorizontalCameraContext(KnockedBack: false, SamusMovementType.Standing, TurningAgainstMomentum: false, FacesLeft: false, CameraDistanceMode.NormalTracking));
-    AssertEqual(1, camera.Speed.X.WholeWord, "stationary camera X speed still includes one");
+        global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Samus.Movement.HorizontalCameraContext>([typeof(bool), typeof(global::SuperMetroid.Core.Samus.Movement.SamusMovementType), typeof(bool), typeof(bool), typeof(global::SuperMetroid.Core.Rooms.Scrolling.CameraDistanceMode)], new object?[] { false, SamusMovementType.Standing, false, false, CameraDistanceMode.NormalTracking }), timeIsFrozen: false);
+    AssertEqual(1, camera.Speed.X.UnsignedWholePixels, "stationary camera X speed still includes one");
     AssertEqual(0x0023, camera.PixelPosition.X, "$80:A528 red-cell rightward drift");
 
     // Red on both sides cancels that drift by rounding back to the current screen edge.
-    grid.SetLogicalState(new(1, 0), RoomScrollState.RedBoundary);
+    grid.SetRoomScreen(new(1, 0), RoomScrollState.Closed);
     camera.SetPosition(new Position16<RoomPixels>(0x0020, 0));
     camera.TrackMovedSamusHorizontally(
         stationary,
         stationary,
-        new HorizontalCameraContext(KnockedBack: false, SamusMovementType.Standing, TurningAgainstMomentum: false, FacesLeft: false, CameraDistanceMode.NormalTracking));
+        global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Samus.Movement.HorizontalCameraContext>([typeof(bool), typeof(global::SuperMetroid.Core.Samus.Movement.SamusMovementType), typeof(bool), typeof(bool), typeof(global::SuperMetroid.Core.Rooms.Scrolling.CameraDistanceMode)], new object?[] { false, SamusMovementType.Standing, false, false, CameraDistanceMode.NormalTracking }), timeIsFrozen: false);
     AssertEqual(0, camera.PixelPosition.X, "$80:A528 adjacent-red horizontal rounding");
 
     // The time-frozen flag short-circuits autoscrolling after bank $90 has calculated the
     // speed. It is intentionally not a blanket prohibition on moved-axis handling.
-    grid.SetLogicalState(new(1, 0), RoomScrollState.Blue);
+    grid.SetRoomScreen(new(1, 0), RoomScrollState.OpenAlignedToTop);
     camera.SetPosition(new Position16<RoomPixels>(0x0020, 0));
     camera.TrackMovedSamusHorizontally(
         stationary,
         stationary,
-        new HorizontalCameraContext(KnockedBack: false, SamusMovementType.Standing, TurningAgainstMomentum: false, FacesLeft: false, CameraDistanceMode.NormalTracking),
+        global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Samus.Movement.HorizontalCameraContext>([typeof(bool), typeof(global::SuperMetroid.Core.Samus.Movement.SamusMovementType), typeof(bool), typeof(bool), typeof(global::SuperMetroid.Core.Rooms.Scrolling.CameraDistanceMode)], new object?[] { false, SamusMovementType.Standing, false, false, CameraDistanceMode.NormalTracking }),
         timeIsFrozen: true);
     AssertEqual(0x0020, camera.PixelPosition.X, "$80:A528 time-frozen return");
 
@@ -598,7 +585,7 @@ internal static void VerifyMovedSamusCameraTracking()
     bottomEdgeCamera.TrackMovedSamusVertically(
         stationary,
         stationary,
-        new VerticalCameraContext(YDirection: SamusVerticalDirection.None, UpScroller: 0x70, DownScroller: 0xa0));
+        new VerticalCameraContext(YDirection: SamusVerticalDirection.None, FallingCameraOffset: 0x70, RisingCameraOffset: 0xa0), timeIsFrozen: false);
     AssertEqual(0x0400, bottomEdgeCamera.PixelPosition.Y, "$80:A731 index-$32 adjacent-WRAM bottom clamp");
 
     // Vertical autoscrolling uses the centered X cell and the same speed+2 drift. This
@@ -607,36 +594,33 @@ internal static void VerifyMovedSamusCameraTracking()
     RoomScrollGrid verticalGrid = LoadExplicitScrollFixture(
         source,
         new Extent16<RoomScreens>(3, 3));
-    verticalGrid.SetLogicalState(new(0, 0), RoomScrollState.RedBoundary);
-    verticalGrid.SetLogicalState(new(0, 1), RoomScrollState.Blue);
+    verticalGrid.SetRoomScreen(new(0, 0), RoomScrollState.Closed);
+    verticalGrid.SetRoomScreen(new(0, 1), RoomScrollState.OpenAlignedToTop);
     var verticalCamera = new ScrollBoundaryCamera(verticalGrid);
     verticalCamera.SetPosition(new Position16<RoomPixels>(0, 0x0020));
     verticalCamera.TrackMovedSamusVertically(
         stationary,
         stationary,
-        new VerticalCameraContext(YDirection: SamusVerticalDirection.None, UpScroller: 0, DownScroller: 0));
-    AssertEqual(1, verticalCamera.Speed.Y.WholeWord, "stationary camera Y speed still includes one");
+        new VerticalCameraContext(YDirection: SamusVerticalDirection.None, FallingCameraOffset: 0, RisingCameraOffset: 0), timeIsFrozen: false);
+    AssertEqual(1, verticalCamera.Speed.Y.UnsignedWholePixels, "stationary camera Y speed still includes one");
     AssertEqual(0x0023, verticalCamera.PixelPosition.Y, "$80:A731 red-cell downward drift");
 
-    // Whether Samus is knocked back, and her native acceleration-mode and pose-facing values, decode to the context the
-    // camera reads: a knockback reverses the target, only the turn mode keeps the old momentum, and
-    // the pose byte is the facing.
-    AssertTrue(new HorizontalCameraContext(true, SamusMovementType.Standing, SamusAccelerationMode.Accelerating, 8, CameraDistanceMode.NormalTracking).KnockedBack,
+    // Whether Samus is knocked back, her acceleration mode and her pose's facing build the context the camera reads:
+    // a knockback reverses the target, only the turn mode keeps the old momentum, and only a left-facing pose faces left.
+    AssertTrue(new HorizontalCameraContext(true, SamusMovementType.Standing, SamusAccelerationMode.Accelerating, SamusFacingDirection.Right, CameraDistanceMode.NormalTracking).KnockedBack,
         "a knockback reverses the camera target");
-    AssertTrue(new HorizontalCameraContext(false, SamusMovementType.Standing, SamusAccelerationMode.Turning, 8, CameraDistanceMode.NormalTracking).TurningAgainstMomentum,
+    AssertTrue(new HorizontalCameraContext(false, SamusMovementType.Standing, SamusAccelerationMode.Turning, SamusFacingDirection.Right, CameraDistanceMode.NormalTracking).TurningAgainstMomentum,
         "the turning acceleration mode is the momentum-keeping turn");
-    AssertTrue(!new HorizontalCameraContext(false, SamusMovementType.Standing, SamusAccelerationMode.Decelerating, 8,
+    AssertTrue(!new HorizontalCameraContext(false, SamusMovementType.Standing, SamusAccelerationMode.Decelerating, SamusFacingDirection.Right,
         CameraDistanceMode.NormalTracking).TurningAgainstMomentum, "plain deceleration does not reverse the camera target");
-    AssertTrue(new HorizontalCameraContext(false, SamusMovementType.Standing, 0, 4, CameraDistanceMode.NormalTracking).FacesLeft,
-        "pose facing four is left");
-    AssertTrue(!new HorizontalCameraContext(false, SamusMovementType.Standing, 0, 0, CameraDistanceMode.NormalTracking).FacesLeft,
+    AssertTrue(new HorizontalCameraContext(false, SamusMovementType.Standing, SamusAccelerationMode.Accelerating, SamusFacingDirection.Left, CameraDistanceMode.NormalTracking).FacesLeft,
+        "a left-facing pose faces left");
+    AssertTrue(!new HorizontalCameraContext(false, SamusMovementType.Standing, SamusAccelerationMode.Accelerating, SamusFacingDirection.ForwardOrSpecial, CameraDistanceMode.NormalTracking).FacesLeft,
         "a front-view pose takes the right-facing target");
 
-    // The scrollers are room-header bytes: the whole byte range is kept, anything outside it is rejected.
-    AssertEqual(byte.MaxValue, new VerticalCameraContext(SamusVerticalDirection.None, byte.MaxValue, byte.MaxValue).DownScroller,
-        "the largest down-scroller is kept");
-    AssertThrows<ArgumentOutOfRangeException>(() => _ = new VerticalCameraContext(SamusVerticalDirection.None, byte.MaxValue + 1, 0),
-        "an up-scroller above a byte is rejected");
+    // The scrollers are distances: a negative one is rejected.
+    AssertThrows<ArgumentOutOfRangeException>(() => _ = new VerticalCameraContext(SamusVerticalDirection.None, -1, 0),
+        "a negative up-scroller is rejected");
     AssertThrows<ArgumentOutOfRangeException>(() => _ = new VerticalCameraContext(SamusVerticalDirection.None, 0, -1),
         "a negative down-scroller is rejected");
 
@@ -644,110 +628,102 @@ internal static void VerifyMovedSamusCameraTracking()
 }
 
 /// <summary>
-/// Checks the exact parallax multiply, scroll-register wrapping, frozen frames and door-setup offsets of
-/// $80:A2F9-$80:A527 and $80:AE29.
+/// Checks the exact parallax multiply, the views following their positions, frozen frames and the door's opening views
+/// (#1555): the layers' views carry no offset of their own.
 /// </summary>
 internal static void VerifyBackgroundScrollState()
 {
     var state = new BackgroundScrollState
     {
-        Layer1Position = new(0x1234, 0x0200),
-        Layer2Scroll = Layer2ScrollModes.FromHeader(0x80, 0), // Horizontal 128/256 = one-half parallax.
-        Bg1Offset = new(0x0010, unchecked((short)0xfff0)),
-        Bg2Offset = new(3, 4),
+        ForegroundPosition = new(0x1234, 0x0200),
+        BackgroundScrollModes = new(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(1, 2)), BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level),
     };
 
-    state.StepScrolling();
-    AssertEqual(0x1244, state.Bg1Scroll.X, "$80:A3B7 BG1 X plus offset");
-    AssertEqual(0x01f0, state.Bg1Scroll.Y, "$80:A3C0 BG1 Y wrapping offset");
-    AssertEqual(0x091a, state.Layer2Position.X, "$80:A2F9 half-speed X parallax");
-    AssertEqual(0x0200, state.Layer2Position.Y, "$80:A33A zero mode copies layer 1");
-    AssertEqual(0x091d, state.Bg2Scroll.X, "$80:A3CF BG2 X plus offset");
+    state.StepScrolling(timeIsFrozen: false);
+    AssertEqual(0x1234, state.ForegroundScroll.X, "the foreground's view follows the camera across");
+    AssertEqual(0x0200, state.ForegroundScroll.Y, "the foreground's view follows the camera down");
+    AssertEqual(0x091a, state.BackgroundPosition.X, "half-speed X parallax");
+    AssertEqual(0x0200, state.BackgroundPosition.Y, "zero mode copies the foreground");
+    AssertEqual(0x091a, state.BackgroundScroll.X, "the background's view follows its parallax position");
 
-    // Mode one preserves both the layer-2 position and its PPU scroll mirror.
-    ushort oldLayer2X = state.Layer2Position.X;
-    ushort oldBg2X = state.Bg2Scroll.X;
-    state.Layer2Scroll = Layer2ScrollModes.FromHeader(1, 1);
-    state.Layer1Position = new(0x1300, 0x0300);
-    state.StepScrolling();
-    AssertEqual(oldLayer2X, state.Layer2Position.X, "fixed BG2 X position remains unchanged");
-    AssertEqual(oldBg2X, state.Bg2Scroll.X, "fixed BG2 X register remains unchanged");
+    // A fixed axis preserves both the background's position and its view.
+    ushort oldLayer2X = state.BackgroundPosition.X;
+    short oldBg2X = state.BackgroundScroll.X;
+    state.BackgroundScrollModes = new(BackgroundAxisScroll.Fixed, BackgroundAxisScroll.Fixed, RoomBackgroundSource.Placed);
+    state.ForegroundPosition = new(0x1300, 0x0300);
+    state.StepScrolling(timeIsFrozen: false);
+    AssertEqual(oldLayer2X, state.BackgroundPosition.X, "fixed BG2 X position remains unchanged");
+    AssertEqual(oldBg2X, state.BackgroundScroll.X, "fixed BG2 X view remains unchanged");
 
-    ushort frozenBg1X = state.Bg1Scroll.X;
-    state.Layer1Position = state.Layer1Position.WithX(0x4444);
+    short frozenBg1X = state.ForegroundScroll.X;
+    state.ForegroundPosition = state.ForegroundPosition.WithX(0x4444);
     state.StepScrolling(timeIsFrozen: true);
-    AssertEqual(frozenBg1X, state.Bg1Scroll.X, "$80:A3AB frozen scroll registers");
+    AssertEqual(frozenBg1X, state.ForegroundScroll.X, "a frozen frame keeps the views");
 
     var destinationParallax = new BackgroundScrollState
     {
-        Layer2Scroll = Layer2ScrollModes.FromHeader(0x80, 0x40),
+        BackgroundScrollModes = new(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(1, 2)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(1, 4)), RoomBackgroundSource.Level),
     };
     destinationParallax.PrepareDoorOpeningDestination(new(0x0400, 0x0200), new(0x0400, 0x0200));
-    AssertEqual((ushort)0x0200, destinationParallax.Layer2Position.X,
+    AssertEqual((ushort)0x0200, destinationParallax.BackgroundPosition.X,
         "door setup calculates destination half-speed BG2 X");
-    AssertEqual((ushort)0x0080, destinationParallax.Layer2Position.Y,
+    AssertEqual((ushort)0x0080, destinationParallax.BackgroundPosition.Y,
         "door setup calculates destination quarter-speed BG2 Y");
-    AssertEqual(new Position16<RoomPixels>(0x0400, 0x0200), destinationParallax.Layer1Position,
+    AssertEqual(new Position16<RoomPixels>(0x0400, 0x0200), destinationParallax.ForegroundPosition,
         "door setup publishes the whole destination layer-one position");
 
     // Upward doors derive BG2 from destination+$1F while layer one keeps the destination.
-    var upwardParallax = new BackgroundScrollState { Layer2Scroll = Layer2ScrollModes.FromHeader(0x80, 0x40) };
+    var upwardParallax = new BackgroundScrollState { BackgroundScrollModes = new(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(1, 2)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(1, 4)), RoomBackgroundSource.Level) };
     upwardParallax.PrepareDoorOpeningDestination(new(0x0400, 0x0220), new(0x0400, 0x021f));
-    AssertEqual(new Position16<Bg2Pixels>(0x0200, 0x0087), upwardParallax.Layer2Position,
+    AssertEqual(new Position16<BackgroundPixels>(0x0200, 0x0087), upwardParallax.BackgroundPosition,
         "upward door setup calculates BG2 from its separate parallax basis");
-    AssertEqual(new Position16<RoomPixels>(0x0400, 0x0220), upwardParallax.Layer1Position,
+    AssertEqual(new Position16<RoomPixels>(0x0400, 0x0220), upwardParallax.ForegroundPosition,
         "upward door setup keeps the destination layer-one position");
 
-    // `$80:AE29` first derives four offsets from the retained source BG1 registers, the
-    // cleared BG2 registers, and the destination's staged +/-$100 coordinate. The first
-    // built-in four-pixel IRQ step must therefore move BG1 by exactly four pixels from the
-    // source image while BG2 starts four pixels from its cleared origin.
+    // A door's opening scroll begins with both views where the source screen lies on the destination, the destination's
+    // staged origin; the setup's first four-pixel step then moves the views with the layers by exactly four pixels.
     var rightDoor = new BackgroundScrollState
     {
-        Layer1Position = new(0xff04, 0), // destination $0000 - $00FC
-        Layer2Position = new(0xff04, 0),
+        ForegroundPosition = new(0xff04, 0), // destination $0000 - $00FC
+        BackgroundPosition = new(0xff04, 0),
     };
-    rightDoor.ConfigureDoorOpeningOffsets(
-        retainedBg1Scroll: new(0x0120, 0x0340),
-        stagedLayer1: new(0xff00, 0x0000));
-    AssertEqual(new Offset16<RoomPixels>(0x0220, 0x0340), rightDoor.Bg1Offset,
-        "$80:AE29 BG1 offsets are the retained registers minus the staged layer-one origin");
-    AssertEqual(new Offset16<Bg2Pixels>(0x0100, 0), rightDoor.Bg2Offset,
-        "$80:AE3B BG2 offsets negate the staged layer-one origin on both axes");
-    rightDoor.CalculateScrollRegisters();
-    AssertEqual((ushort)0x0124, rightDoor.Bg1Scroll.X,
-        "$80:AE29 right-door BG1 retains source plus first step");
-    AssertEqual((ushort)0x0004, rightDoor.Bg2Scroll.X,
-        "$80:AE29 right-door BG2 advances from cleared register");
+    rightDoor.BeginDoorOpeningViews(openingForeground: new(0xff00, 0x0000));
+    AssertEqual(new Offset16<RoomPixels>(-0x0100, 0), rightDoor.ForegroundScroll,
+        "the door's foreground view begins at the staged destination origin, a signed column left of the room's (#2384)");
+    AssertEqual(new Offset16<BackgroundPixels>(-0x0100, 0), rightDoor.BackgroundScroll,
+        "the door's background view begins at the staged destination origin, a signed column left of the background's (#2498)");
+    rightDoor.CalculateLayerScrolls();
+    AssertEqual(-0x00fc, rightDoor.ForegroundScroll.X,
+        "right-door foreground view moves four pixels with its first step");
+    AssertEqual(-0x00fc, rightDoor.BackgroundScroll.X,
+        "right-door background view moves four pixels with its first step");
 
     var leftDoor = new BackgroundScrollState
     {
-        Layer1Position = new(0x00fc, 0), // destination $0000 + $00FC
-        Layer2Position = new(0x00fc, 0),
+        ForegroundPosition = new(0x00fc, 0), // destination $0000 + $00FC
+        BackgroundPosition = new(0x00fc, 0),
     };
-    leftDoor.ConfigureDoorOpeningOffsets(
-        retainedBg1Scroll: new(0x0120, 0x0340),
-        stagedLayer1: new(0x0100, 0x0000));
-    leftDoor.CalculateScrollRegisters();
-    AssertEqual((ushort)0x011c, leftDoor.Bg1Scroll.X,
-        "$80:AE29 left-door BG1 retains source minus first step");
-    AssertEqual((ushort)0xfffc, leftDoor.Bg2Scroll.X,
-        "$80:AE29 left-door BG2 retreats from cleared register");
+    leftDoor.BeginDoorOpeningViews(openingForeground: new(0x0100, 0x0000));
+    leftDoor.CalculateLayerScrolls();
+    AssertEqual(0x00fc, leftDoor.ForegroundScroll.X,
+        "left-door foreground view retreats four pixels with its first step");
+    AssertEqual(0x00fc, leftDoor.BackgroundScroll.X,
+        "left-door background view retreats four pixels with its first step");
 
-    // Upward setup presents destination+$FB after the built-in first moving call.
+    // Upward setup shows the destination five pixels above its staged origin after the built-in first moving call.
     var upwardDestination = new BackgroundScrollState
     {
-        Layer1Position = new(0, 0x02fb),
-        Layer2Position = new(0, 0x01dc),
+        ForegroundPosition = new(0, 0x02fb),
+        BackgroundPosition = new(0, 0x01dc),
     };
-    upwardDestination.ConfigureDoorOpeningOffsets(
-        retainedBg1Scroll: new(0x0120, 0x0340),
-        stagedLayer1: new(0, 0x0300));
-    upwardDestination.CalculateScrollRegisters();
-    AssertEqual((ushort)0x033b, upwardDestination.Bg1Scroll.Y,
-        "$80:AF89 upward setup preserves source BG1 minus five pixels");
+    upwardDestination.BeginDoorOpeningViews(openingForeground: new(0, 0x0300));
+    AssertEqual(0x0300, upwardDestination.ForegroundScroll.Y,
+        "upward setup's view begins at the staged origin");
+    upwardDestination.CalculateLayerScrolls();
+    AssertEqual(0x02fb, upwardDestination.ForegroundScroll.Y,
+        "upward setup's first moving call shows the source screen five pixels lower");
 
-    Console.WriteLine("  BG scroll: parallax, frozen frames and door setup offsets agree.");
+    Console.WriteLine("  BG scroll: parallax, frozen frames and the door's opening views agree.");
 }
 
 /// <summary>Checks all four branches shared by $80:AA95 and $80:AC57.</summary>
@@ -755,71 +731,71 @@ internal static void VerifyLevelBlockTilemapExpansion()
 {
     // Put the definition at index one so the test also exercises the level entry's ten-bit
     // lookup. Existing child flip/palette bits are retained and XORed, never reconstructed.
-    var definitions = new byte[16];
-    BinaryPrimitives.WriteUInt16LittleEndian(definitions.AsSpan(8), 0x0123);
-    BinaryPrimitives.WriteUInt16LittleEndian(definitions.AsSpan(10), 0x4567);
-    BinaryPrimitives.WriteUInt16LittleEndian(definitions.AsSpan(12), 0x89ab);
-    BinaryPrimitives.WriteUInt16LittleEndian(definitions.AsSpan(14), 0xcdef);
+    BackgroundTile[] definitions = BackgroundTileWordBytes.Tiles(new ushort[] { 0, 0, 0, 0, 0x0123, 0x4567, 0x89ab, 0xcdef });
 
-    RoomLevelWord unflipped = RoomLevelWord.Create(
-        1, LevelBlockFlipFlags.None, RoomCollisionType.Air);
-    RoomLevelWord horizontalSlope = RoomLevelWord.Create(
-        1, LevelBlockFlipFlags.Horizontal, RoomCollisionType.Slope);
-    RoomLevelWord verticalExtension = RoomLevelWord.Create(
-        1, LevelBlockFlipFlags.Vertical, RoomCollisionType.VerticalExtension);
-    RoomLevelWord doubleFlipHorizontalExtension = RoomLevelWord.Create(
-        1,
-        LevelBlockFlipFlags.Horizontal | LevelBlockFlipFlags.Vertical,
-        RoomCollisionType.HorizontalExtension);
+    RoomBlockAppearance unflipped = RoomBlockAppearance.Of(1);
+    RoomBlockAppearance horizontalSlope = RoomBlockAppearance.Of(1, BlockMirroring.Horizontal);
+    RoomBlockAppearance verticalExtension = RoomBlockAppearance.Of(1, BlockMirroring.Vertical);
+    RoomBlockAppearance doubleFlipHorizontalExtension = RoomBlockAppearance.Of(
+        1, BlockMirroring.Horizontal | BlockMirroring.Vertical);
 
     AssertEqual(
-        new ExpandedBlockTiles(0x0123, 0x4567, 0x89ab, 0xcdef),
+        Expanded(0x0123, 0x4567, 0x89ab, 0xcdef),
         LevelBlockTilemapExpander.Expand(unflipped, definitions),
         "unflipped block expansion");
     AssertEqual(
-        new ExpandedBlockTiles(0x0567, 0x4123, 0x8def, 0xc9ab),
+        Expanded(0x0567, 0x4123, 0x8def, 0xc9ab),
         LevelBlockTilemapExpander.Expand(horizontalSlope, definitions),
-        "horizontally flipped slope expansion ignores collision nibble");
+        "horizontally mirrored block expansion");
     AssertEqual(
-        new ExpandedBlockTiles(0x09ab, 0x4def, 0x8123, 0xc567),
+        Expanded(0x09ab, 0x4def, 0x8123, 0xc567),
         LevelBlockTilemapExpander.Expand(verticalExtension, definitions),
-        "vertically flipped extension expansion ignores collision nibble");
+        "vertically mirrored block expansion");
     AssertEqual(
-        new ExpandedBlockTiles(0x0def, 0x49ab, 0x8567, 0xc123),
+        Expanded(0x0def, 0x49ab, 0x8567, 0xc123),
         LevelBlockTilemapExpander.Expand(doubleFlipHorizontalExtension, definitions),
-        "doubly flipped horizontal extension expansion ignores collision nibble");
+        "doubly mirrored block expansion");
 
     AssertThrows<InvalidDataException>(
-        () => LevelBlockTilemapExpander.Expand(0x0002, definitions),
+        () => LevelBlockTilemapExpander.Expand(RoomBlockAppearance.Of(2), definitions),
         "block definition bounds check");
 
     Console.WriteLine("  BG stream: all 16x16 block flip expansions agree.");
+
+    // The four tiles the cartridge's four expanded tilemap words place.
+    static ExpandedBlockTiles Expanded(ushort topLeft, ushort topRight, ushort bottomLeft, ushort bottomRight) =>
+        new(BackgroundTileWordBytes.Tile(topLeft), BackgroundTileWordBytes.Tile(topRight),
+            BackgroundTileWordBytes.Tile(bottomLeft), BackgroundTileWordBytes.Tile(bottomRight));
 }
 
 /// <summary>
-/// Verifies the shared row-major BG1/BTS model that will feed bank-$94 collision while
-/// continuing to construct the already-verified bank-$80 visual streamer.
+/// Verifies the shared row-major grid of terrain blocks and behaviours collision reads, and the planes the
+/// display shows from the same grid.
 /// </summary>
 internal static void VerifyRoomLevelData()
 {
     const int width = 3;
     const int height = 2;
-    ushort[] foreground = [
-        0x0000, 0x1123, 0x8567,
-        0xc001, 0xe002, 0xf003,
+    RoomTerrainBlock[] foreground = [
+        default, RoomTerrainBlock.Of(291, BlockMirroring.None, RoomCollisionType.Slope),
+        RoomTerrainBlock.Of(359, BlockMirroring.Horizontal, RoomCollisionType.SolidBlock),
+        RoomTerrainBlock.Of(1, BlockMirroring.None, RoomCollisionType.ShootableBlock),
+        RoomTerrainBlock.Of(2, BlockMirroring.None, RoomCollisionType.GrappleBlock),
+        RoomTerrainBlock.Of(3, BlockMirroring.None, RoomCollisionType.BombableBlock),
     ];
-    byte[] behavior = [0x00, 0x45, 0x80, 0x11, 0x22, 0x33];
-    ushort[] background = [0, 1, 2, 3, 4, 5];
-    var definitions = new byte[8 * 4];
-    var level = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(foreground, behavior, background), definitions);
+    RoomBlockBehavior[] behavior = [RoomBlockBehaviorCodec.Decode(0x00), RoomBlockBehaviorCodec.Decode(0x45), RoomBlockBehaviorCodec.Decode(0x80), RoomBlockBehaviorCodec.Decode(0x11), RoomBlockBehaviorCodec.Decode(0x22), RoomBlockBehaviorCodec.Decode(0x33)];
+    RoomBlockAppearance[] background = [.. Enumerable.Range(0, width * height).Select(block => RoomBlockAppearance.Of(block))];
+    var level = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(foreground, behavior, background), RoomLevelData.NothingBeyondGrid(), []);
 
     RoomCollisionBlock block = level.GetCollisionBlock(new(1, 1));
-    AssertEqual(4, block.Index, "room collision row-major index");
-    AssertEqual(0xe002, block.PackedWord.Raw, "room collision level word");
-    AssertEqual(0x22, block.Bts.Value, "room collision parallel BTS byte");
-    AssertEqual(RoomCollisionType.GrappleBlock, block.CollisionType,
-        "room collision high-nibble dispatcher type");
-    AssertEqual(2, block.VisualBlockIndex, "room collision visual block index");
+    AssertEqual(Position16<RoomBlocks>.Of(1, 1), block.Position, "room collision block position");
+    AssertEqual(foreground[4], block.Terrain, "room collision reads the block's terrain");
+    AssertEqual(RoomBlockBehaviorCodec.Decode(0x22), block.Behavior, "room collision reads the block's behaviour");
+    AssertEqual(RoomCollisionType.GrappleBlock, block.CollisionType, "room collision kind");
+    AssertEqual(2, block.VisualBlockIndex, "room collision block shown");
+    AssertTrue(level.ForegroundPlane.Blocks.SequenceEqual(foreground.Select(terrain => terrain.Appearance).ToArray()),
+        "the foreground shows its terrain's appearances");
+    AssertTrue(level.BackgroundPlane.Blocks.SequenceEqual(background), "the background shows its appearances");
 
     // Pixel (31,17) is block (1,1); shifts must occur before multiplication/indexing.
     AssertEqual(block, level.GetCollisionBlockAtPixel(new(31, 17)), "room pixel-to-block conversion");
@@ -830,7 +806,7 @@ internal static void VerifyRoomLevelData()
         () => level.GetCollisionBlock(new(0, height)),
         "room collision rejects Y beyond header height");
 
-    Console.WriteLine("  Room level: shared BG1/BTS indexing, collision type, and pixel conversion agree.");
+    Console.WriteLine("  Room level: shared terrain and behaviour indexing, collision kind, and pixel conversion agree.");
 }
 
 /// <summary>
@@ -841,7 +817,6 @@ internal static void VerifyRoomLevelData()
 /// inline default state header, so its expected pointer is derived from this exact command
 /// layout instead of fabricated by the production code.
 /// </summary>
-[CpuBusBoundary("exact bus test: synthetic cartridge fixture for a room header and its ordered state-selector program")]
 static void SeedOrderedRoomStateSelectorRoom(TestAddressSpace bus, ushort roomPointer)
 {
     int roomAddress = 0x8f0000 | roomPointer;
@@ -864,7 +839,6 @@ static void SeedOrderedRoomStateSelectorRoom(TestAddressSpace bus, ushort roomPo
 }
 
 /// <summary>Overwrites the start of the room's selector program (after its eleven-byte header) with <paramref name="words"/>.</summary>
-[CpuBusBoundary("exact bus test: synthetic cartridge fixture overwriting a room's leading state-selector words")]
 static void SeedRoomStateSelectorWords(TestAddressSpace bus, ushort roomPointer, params ReadOnlySpan<ushort> words)
 {
     int selector = (0x8f0000 | roomPointer) + 11;
@@ -888,30 +862,31 @@ internal static void VerifyCartridgeRoomStateSelection()
         SuperMetroid.TestSupport.RoomHeaderImport.CartridgeRoomHeaderImporter.SelectStatePointer(bus, roomPointer),
         "room selector default inline state");
 
-    var eventBytes = new byte[Bank80SystemState.EventByteCount];
-    eventBytes[0] = 1;
+    ProgressSet<StoryEvent> eventBytes = new PersistentProgress().Events;
+    eventBytes.Add(StoryEvent.ZebesAwake);
+    ProgressSet<StoryEvent> noEvents = new PersistentProgress().Events;
     AssertEqual((ushort)0x9100,
         SuperMetroid.TestSupport.RoomHeaderImport.CartridgeRoomHeaderImporter.SelectStatePointer(bus, roomPointer,
-            new RoomStateSelectionContext(eventBytes, BossBits.None, false, false)),
+            new RoomStateSelectionContext(eventBytes, DefeatedBosses.None, false, false)),
         "room selector event branch");
     AssertEqual((ushort)0x9120,
         SuperMetroid.TestSupport.RoomHeaderImport.CartridgeRoomHeaderImporter.SelectStatePointer(bus, roomPointer,
-            new RoomStateSelectionContext(Array.Empty<byte>(), BossBits.AreaTorizo, false, false)),
+            new RoomStateSelectionContext(noEvents, DefeatedBosses.AreaTorizo, false, false)),
         "room selector boss branch");
     AssertEqual((ushort)0x9140,
         SuperMetroid.TestSupport.RoomHeaderImport.CartridgeRoomHeaderImporter.SelectStatePointer(bus, roomPointer,
-            new RoomStateSelectionContext(Array.Empty<byte>(), BossBits.None, true, false)),
+            new RoomStateSelectionContext(noEvents, DefeatedBosses.None, true, false)),
         "room selector Morph Ball and missiles branch");
     AssertEqual((ushort)0x9160,
         SuperMetroid.TestSupport.RoomHeaderImport.CartridgeRoomHeaderImporter.SelectStatePointer(bus, roomPointer,
-            new RoomStateSelectionContext(Array.Empty<byte>(), BossBits.None, false, true)),
+            new RoomStateSelectionContext(noEvents, DefeatedBosses.None, false, true)),
         "room selector power-bomb branch");
 
     // The interpreter must return at the first successful command; later facts do not
     // override the event-selected pointer merely because they are also true.
     AssertEqual((ushort)0x9100,
         SuperMetroid.TestSupport.RoomHeaderImport.CartridgeRoomHeaderImporter.SelectStatePointer(bus, roomPointer,
-            new RoomStateSelectionContext(eventBytes, BossBits.AreaTorizo, true, true)),
+            new RoomStateSelectionContext(eventBytes, DefeatedBosses.AreaTorizo, true, true)),
         "room selector preserves cartridge priority");
 
     // The Tourian-specific routine owns its boss-bit operand in executable code rather
@@ -922,8 +897,8 @@ internal static void VerifyCartridgeRoomStateSelection()
     AssertEqual((ushort)0x9180,
         SuperMetroid.TestSupport.RoomHeaderImport.CartridgeRoomHeaderImporter.SelectStatePointer(bus, roomPointer,
             new RoomStateSelectionContext(
-                Array.Empty<byte>(),
-                RoomStateSelectorOperands.MainAreaBoss,
+                noEvents,
+                DefeatedBosses.AreaBoss,
                 false,
                 false)),
         "room selector main-area boss implicit operand");
@@ -944,45 +919,17 @@ internal static void VerifyCartridgeRoomStateSelection()
         "  Room states: complete selector catalog, operands, priority, and failures agree.");
 }
 
-/// <summary>Checks Mode-1 4-bpp BG pixels, palette selection, transparency, and H flip.</summary>
-[PpuLayoutBoundary("exact hardware test: checks native CGRAM slots, native VRAM words")]
-internal static void VerifyFourBitBackgroundRendering()
+/// <summary>Checks that the background shows its content across the area it covers: a library background's pages in one column and Kraid's four pages.</summary>
+internal static void VerifyBg2ScreenLayout()
 {
-    var vram = new SnesVram();
-    var cgram = new SnesCgram();
-
-    // Character zero has only its top-left plane-zero bit set, producing color index one.
-    var character = new byte[32];
-    character[0] = 0x80;
-    vram.LoadBytes(0, character);
-    cgram.SetColor(2 * 16 + 1, Bgr555.FromWord(0x001f)); // Full SNES red in BG palette two.
-
-    ushort[] mapEntry = [0x0800]; // Character zero, palette two, no flips.
-    vram.ExecuteWordTransfer(mapEntry, destinationWord: 0x5000, wordIncrement: 1);
-    Rgba32[] pixels = SnesBgTilemapRenderer.Render4BppViewport(vram, cgram, new BgVramAddresses { TilemapBaseWord = 0x5000, CharacterBaseWord = 0 }, new BgViewport { Scroll = new Position16<BgPlanePixels>(0, 0), Size = new Extent16<ScreenPixels>(8, 8) });
-    AssertEqual(new Rgba32(255, 0, 0), pixels[0], "4-bpp BG palette pixel");
-    AssertEqual(0, pixels[1].A, "4-bpp BG color zero transparency");
-
-    mapEntry[0] |= 0x4000;
-    vram.ExecuteWordTransfer(mapEntry, destinationWord: 0x5000, wordIncrement: 1);
-    pixels = SnesBgTilemapRenderer.Render4BppViewport(vram, cgram, new BgVramAddresses { TilemapBaseWord = 0x5000, CharacterBaseWord = 0 }, new BgViewport { Scroll = new Position16<BgPlanePixels>(0, 0), Size = new Extent16<ScreenPixels>(8, 1) });
-    AssertEqual(0, pixels[0].A, "4-bpp H-flip old pixel becomes transparent");
-    AssertEqual(new Rgba32(255, 0, 0), pixels[7], "4-bpp H-flip mirrored pixel");
-
     // BG2SC=$4A means a 32x64-tile map rooted at word $4800. Once VOFS bit eight
     // is set, the PPU selects its second $400-word screen at $4C00 rather than wrapping
     // into the first screen. Landing Site relies on this exact vertical arrangement.
-    vram.ExecuteWordTransfer([0x0800], destinationWord: 0x4c00, wordIncrement: 1);
-    pixels = SnesBgTilemapRenderer.Render4BppViewport(vram, cgram, new BgVramAddresses { TilemapBaseWord = 0x4800, CharacterBaseWord = 0 }, new BgViewport { Scroll = new Position16<BgPlanePixels>(0, 0x0100), Size = new Extent16<ScreenPixels>(8, 1), TilemapSize = new Extent16<TilemapCells>(32, 64) });
-    AssertEqual(new Rgba32(255, 0, 0), pixels[0], "4-bpp BGSC vertical second screen");
-
-    // Exercise that same BGSC geometry through the production priority compositor. Its
-    // first gameplay output row is 32, physical scanline 33, so VOFS=$E0 selects
+    // The gameplay layer's first output row is 32, physical scanline 33, so VOFS=$E0 selects
     // source Y=$101. A per-line HOFS of eight selects tile one in the lower screen.
-    // Put its only pixel on character row one: old zero-based BG sampling fails.
+    // Put its only pixel on character row one: zero-based BG sampling fails.
     var gameplayVram = new SnesVram();
     var gameplayCgram = new SnesCgram();
-    var gameplaySprites = new SpriteFrameBuffer();
     var redCharacter = new byte[32];
     var blueCharacter = new byte[32];
     redCharacter[2] = 0x80;
@@ -990,24 +937,25 @@ internal static void VerifyFourBitBackgroundRendering()
     // Leave character zero transparent because empty BG1 map words select it above BG2.
     gameplayVram.LoadBytes(0x0020, redCharacter);
     gameplayVram.LoadBytes(0x0040, blueCharacter);
-    gameplayCgram.SetColor(2 * 16 + 1, Bgr555.FromWord(0x001f));
-    gameplayCgram.SetColor(3 * 16 + 1, Bgr555.FromWord(0x7c00));
+    gameplayCgram.SetColor(2 * 16 + 1, RgbColor.FromWord(0x001f));
+    gameplayCgram.SetColor(3 * 16 + 1, RgbColor.FromWord(0x7c00));
     gameplayVram.ExecuteWordTransfer([0x0801], destinationWord: 0x4800, wordIncrement: 1);
     gameplayVram.ExecuteWordTransfer([0x0801, 0x0c02], destinationWord: 0x4c00, wordIncrement: 1);
-    var horizontalByLine = new ushort[SnesGameplayFrameRenderer.Height - SnesGameplayFrameRenderer.HudHeight];
-    horizontalByLine[0] = 8;
-    Rgba32[] gameplayFrame = SnesGameplayFrameRenderer.RenderHudOrdinaryBackgroundsAndObjs(
-        gameplayVram,
-        gameplayCgram,
-        gameplaySprites,
-        new OrdinaryGameplayRenderLayer(
-            new OrdinaryGameplayRegisters(new Position16<RoomPixels>(0, 0), new Position16<Bg2Pixels>(0, 0x00e0),
-                new Extent16<TilemapCells>(32, 64), GameplayVramLayout.Bg2TilemapWord, 0, 0,
-                GameplayVramLayout.HudCharacterWord, SnesMainScreenLayers.Bg1 | SnesMainScreenLayers.Bg2 | SnesMainScreenLayers.Obj),
-            RoomBackgroundsFixtures.Blank(),
-            new Bg2HdmaScrollTables(horizontalByLine, default)));
-    AssertEqual(new Rgba32(0, 0, 255),
-        gameplayFrame[SnesGameplayFrameRenderer.HudHeight * SnesGameplayFrameRenderer.Width],
+    RgbaPixel[] gameplayFrame = RenderOrdinaryGameplay(gameplayCgram,
+        new GameplaySceneLayer(
+            // The view names the background pixel the screen's top shows: the row below a camera at row $E0 (#1514).
+            new GameplaySceneView(Offset16<RoomPixels>.Zero, RoomView.Shown(new Offset16<BackgroundPixels>(0, 0x00e0)),
+                ScreenLayers.Foreground | ScreenLayers.Background | ScreenLayers.Sprites),
+            // BG2 shows the tilemap just loaded, as its library background's image (#1403).
+            RoomBackgroundsFixtures.Blank() with
+            {
+                Background = new SuperMetroid.Core.Gameplay.LibraryImageBackground(RoomBlockFixtures.LoadedBackground(gameplayVram.Bytes, gameplayCgram.Colors,
+                    GameplayVramLayout.Bg2TilemapWord, pagesInOneColumn: true)),
+            },
+            // The sky's first gameplay line scrolls eight pixels; the rest keep BG2's own scroll (#1468).
+            new BackgroundLineScrolls { Horizontal = new ScrollBands(0, [new ScrollBand(ScreenGeometry.GameplayHudHeightPixels, 8), new ScrollBand(ScreenGeometry.GameplayHudHeightPixels + 1, 0)]) }));
+    AssertEqual(new RgbaPixel(0, 0, 255),
+        gameplayFrame[ScreenGeometry.GameplayHudHeightPixels * ScreenGeometry.ScreenWidthPixels],
         "ordinary compositor consumes sky HOFS and vertical BGSC screen");
 
     // Kraid selects BG2SC=$43: a 64x64 map rooted at word $4000 instead of the normal
@@ -1015,75 +963,32 @@ internal static void VerifyFourBitBackgroundRendering()
     // layout; accepting a 64x64 argument without using its base still leaves only Kraid's
     // ordinary OAM arm visible.
     const ushort kraidBg2BaseWord = 0x4000;
-    int firstGameplaySourceRow = SnesGameplayFrameRenderer.HudHeight / 8;
+    int firstGameplaySourceRow = ScreenGeometry.GameplayHudHeightPixels / 8;
     gameplayVram.ExecuteWordTransfer(
         [0x0801],
         destinationWord: unchecked((ushort)(kraidBg2BaseWord + firstGameplaySourceRow * 32)),
         wordIncrement: 1);
-    gameplayFrame = SnesGameplayFrameRenderer.RenderHudOrdinaryBackgroundsAndObjs(
-        gameplayVram,
-        gameplayCgram,
-        gameplaySprites,
-        new OrdinaryGameplayRenderLayer(
-            new OrdinaryGameplayRegisters(new Position16<RoomPixels>(0, 0), new Position16<Bg2Pixels>(0, 0),
-                new Extent16<TilemapCells>(64, 64), kraidBg2BaseWord, 0, 0,
-                GameplayVramLayout.HudCharacterWord, SnesMainScreenLayers.Bg1 | SnesMainScreenLayers.Bg2 | SnesMainScreenLayers.Obj),
-            RoomBackgroundsFixtures.Blank()));
-    AssertEqual(new Rgba32(255, 0, 0),
-        gameplayFrame[SnesGameplayFrameRenderer.HudHeight * SnesGameplayFrameRenderer.Width],
+    gameplayFrame = RenderOrdinaryGameplay(gameplayCgram,
+        new GameplaySceneLayer(
+            // The view names the background pixel the screen's top shows: the row below a camera at row zero (#1514).
+            new GameplaySceneView(Offset16<RoomPixels>.Zero, RoomView.Shown(Offset16<BackgroundPixels>.Zero),
+                ScreenLayers.Foreground | ScreenLayers.Background | ScreenLayers.BossBody | ScreenLayers.Sprites),
+            RoomBackgroundsFixtures.Blank())
+        {
+            // Kraid's body is the 64x64 map he loads at $4000, 512 pixels square, drawn from its pictures (#1403).
+            BossBody = new BossBodyView(RoomBackgroundsFixtures.BodyFromTilemap(gameplayVram.Bytes, gameplayCgram.Colors,
+                kraidBg2BaseWord, new Extent16<BackgroundPixels>(512, 512)), RoomView.Shown(Offset16<BackgroundPixels>.Zero)),
+        });
+    AssertEqual(new RgbaPixel(255, 0, 0),
+        gameplayFrame[ScreenGeometry.GameplayHudHeightPixels * ScreenGeometry.ScreenWidthPixels],
         "ordinary compositor consumes Kraid's 64x64 BG2 map at $4000");
 
-    Console.WriteLine("  BG render: 4-bpp pixels and BGSC geometry agree.");
+    Console.WriteLine("  BG render: BGSC geometry agrees.");
+
+    // The frame the display renderer draws of the gameplay layer alone, with no sprites.
+    static RgbaPixel[] RenderOrdinaryGameplay(SnesCgram cgram, GameplaySceneLayer layer) =>
+        DisplayRendering.Render(new LayeredScene(FramePaint.FromNativeGameplay(cgram.Colors, []), new DisplayLayer[] { layer }, DisplayBrightness.Full));
 }
-
-/// <summary>
-/// Guards the physical-scanline relationship between the host-composited terrain and live
-/// Samus/OAM. The gameplay IRQ hides BG1 behind the HUD; it does not rewind BG1VOFS when
-/// BG1 becomes visible again on line 32.
-/// </summary>
-internal static void VerifyHostRoomViewportAlignment()
-{
-    const int roomWidth = 300;
-    const int roomHeight = 260;
-    const int cameraX = 7;
-    const int cameraY = 11;
-    var room = new Rgba32[roomWidth * roomHeight];
-
-    // Give every source row a unique red component. The first gameplay output pixel must
-    // come from world row cameraY+32; cameraY would expose the old 32-pixel alignment bug.
-    for (int y = 0; y < roomHeight; y++)
-    {
-        for (int x = 0; x < roomWidth; x++)
-            room[y * roomWidth + x] = new Rgba32((byte)y, (byte)x, 0);
-    }
-
-    var vram = new SnesVram();
-    var cgram = new SnesCgram();
-    var sprites = new SpriteFrameBuffer();
-    Rgba32[] frame = SnesGameplayFrameRenderer.RenderHudRoomAndObjs(
-        vram,
-        cgram,
-        sprites,
-        room,
-        new Extent16<RoomPixels>(roomWidth, roomHeight),
-        new Position16<RoomPixels>(cameraX, cameraY));
-
-    AssertEqual(
-        room[(cameraY + SnesGameplayFrameRenderer.HudHeight) * roomWidth + cameraX],
-        frame[SnesGameplayFrameRenderer.HudHeight * SnesGameplayFrameRenderer.Width],
-        "host terrain begins at physical scanline 32");
-    AssertEqual(
-        room[(cameraY + SnesGameplayFrameRenderer.Height - 1) * roomWidth + cameraX + 255],
-        frame[^1],
-        "host terrain bottom-right physical coordinate");
-
-    Console.WriteLine("  Host terrain: room crop remains aligned with physical BG1 scanlines and live OAM.");
-}
-
-/// <summary>The native first pre-scaled power-bomb profile's half width for <paramref name="row"/> at $88:9F06.</summary>
-[CpuBusBoundary("exact bus test: retail ROM oracle for the first pre-scaled power-bomb window profile")]
-static int ReadRetailPowerBombPreScaledHalfWidth(SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace rom, int row) =>
-    rom.ReadCartridgeByte(0x889f06 + row);
 
 /// <summary>
 /// Synthetic cartridge with the literal `$88:A266-$88:A2A5` horizontal samples and vertical
@@ -1091,7 +996,6 @@ static int ReadRetailPowerBombPreScaledHalfWidth(SuperMetroid.AssetExtraction.Ca
 /// a transposed table or rounded product cannot self-validate), and all sixteen pre-explosion
 /// fixed-color entries set to one unmistakable color.
 /// </summary>
-[CpuBusBoundary("exact bus test: synthetic cartridge fixture for power-bomb window tables and fixed colors")]
 static TestAddressSpace CreatePowerBombColorMathWindowCartridge()
 {
     var bus = new TestAddressSpace();
@@ -1112,140 +1016,100 @@ static TestAddressSpace CreatePowerBombColorMathWindowCartridge()
     return bus;
 }
 
-/// <summary>Proves that desktop power-bomb composition uses the native radius frame and center-outward half-profile orientation.</summary>
+/// <summary>Proves that power-bomb composition uses the drawn radius frame and an oval centred on the blast.</summary>
 internal static void VerifyPowerBombColorMathWindow()
 {
     TestAddressSpace bus = CreatePowerBombColorMathWindowCartridge();
 
     const ushort centerX = 100;
     const ushort centerY = 100;
-    var explosion = new SamusPowerBombExplosionState { PresentationColors = SuperMetroid.Core.Samus.Artwork.PowerBombFixedColorCatalog.Load(new MemoryStream(SuperMetroid.AssetExtraction.Samus.PowerBombFixedColorExtractor.Extract(bus))) };
+    var explosionGlowColors = PowerBombGlowColorFile.Read(new MemoryStream(SuperMetroid.AssetExtraction.Samus.PowerBombGlowColorExtractor.Extract(bus)));
+    var explosion = new SamusPowerBombExplosionState();
     explosion.Arm();
     explosion.Spawn(new(centerX, centerY));
 
-    // Spawn happens after the native HDMA pass. Even though status is already `$8000`,
-    // the host must not invent an explosion table on this frame.
-    Rgba32[] spawnFrame = CreateOpaqueBlackGameplayFrame();
-    SnesGameplayFrameRendererConstants.ApplyPowerBombColorMath(spawnFrame, PowerBombRenderSnapshot.Capture(explosion), new Position16<RoomPixels>(0, 0));
-    AssertEqual(new Rgba32(0, 0, 0, 255),
-        spawnFrame[centerY * SnesGameplayFrameRenderer.Width + centerX],
-        "power-bomb spawn frame has no premature HDMA window");
+    // Spawning happens after this frame's oval was chosen, so the spawn frame shows nothing.
+    AssertEqual(ScreenWindow.Closed, CaptureWindow().Window, "power-bomb spawn frame has no premature oval");
 
-    explosion.StepFrame();
-    AssertEqual(PowerBombExplosionPhase.Inactive, explosion.RenderedPhase,
+    explosion.StepFrame(explosionGlowColors);
+    AssertEqual(PowerBombExplosionPhase.Inactive, explosion.Blast.RenderedPhase,
         "first HDMA pass initializes the list without generating a window");
-    // The first pre-instruction draws radius `$04.00`, then advances the live state to
-    // `$34.00`. `$04 * $BF >> 8` gives a two-line vertical extent and `$04 * $FF >> 8`
-    // gives a three-pixel center half-width. Testing beyond both extents catches use of
-    // the already-updated `$34.00` radius as well as floating-point ellipse substitution.
-    explosion.StepFrame();
-    AssertEqual(0x0400, explosion.RenderedPreExplosionRadius.RawValue,
+    // The first frame draws radius 4, then advances the live state to radius 52. The oval is that drawn radius wide
+    // and three quarters of it tall (#1468): using the already-updated radius would be far wider.
+    explosion.StepFrame(explosionGlowColors);
+    AssertEqual(PowerBombRadius.FromWholePixels(4), explosion.Blast.RenderedPreExplosionRadius,
         "power-bomb renderer retains pre-update radius");
-    AssertEqual(0x3400, explosion.PreExplosionRadius.RawValue,
+    AssertEqual(PowerBombRadius.FromWholePixels(52), explosion.Blast.PreExplosionRadius,
         "power-bomb logic advances next-frame radius");
-    Rgba32[] scaledFrame = CreateOpaqueBlackGameplayFrame();
-    SnesGameplayFrameRendererConstants.ApplyPowerBombColorMath(scaledFrame, PowerBombRenderSnapshot.Capture(explosion), new Position16<RoomPixels>(0, 0));
-    Rgba32 fixedColor = new(8, 16, 24, 255);
-    AssertEqual(fixedColor,
-        scaledFrame[centerY * SnesGameplayFrameRenderer.Width + centerX + 3],
-        "scaled power-bomb center uses truncated final horizontal sample");
-    AssertEqual(new Rgba32(0, 0, 0, 255),
-        scaledFrame[centerY * SnesGameplayFrameRenderer.Width + centerX + 4],
-        "scaled power-bomb center excludes first outside pixel");
-    AssertEqual(new Rgba32(0, 0, 0, 255),
-        scaledFrame[(centerY + 3) * SnesGameplayFrameRenderer.Width + centerX],
-        "scaled power-bomb vertical extent uses ROM boundary table");
+    ColourAddWindowLayer scaled = CaptureWindow();
+    AssertEqual(ScreenWindow.Of(WindowOval.Ellipse(Offset16<ScreenPixels>.Of(centerX, centerY), new Extent16<ScreenPixels>(4, 3)), ScreenGeometry.GameplayHudHeightPixels),
+        scaled.Window, "the first flash is an oval of the drawn radius");
+    AssertEqual(new RgbColor(8, 16, 24), scaled.Colour, "the first flash adds the installed fixed colour");
 
-    // A pre-scaled record is a center-outward half-profile. Native HDMA mirrors it around
-    // the explosion Y coordinate; it is not indexed by adding a screen-space midpoint.
-    while (explosion.Phase == PowerBombExplosionPhase.PreExplosionWhite)
-        explosion.StepFrame();
-    var shapeReference = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-    explosion.StepFrame();
-    AssertEqual(PowerBombExplosionPhase.PreExplosionYellow, explosion.RenderedPhase,
+    // The walked yellow ovals are centred on the blast, not on a screen midpoint.
+    while (explosion.Blast.Phase == PowerBombExplosionPhase.PreExplosionWhite)
+        explosion.StepFrame(explosionGlowColors);
+    explosion.StepFrame(explosionGlowColors);
+    AssertEqual(PowerBombExplosionPhase.PreExplosionYellow, explosion.Blast.RenderedPhase,
         "first pre-scaled yellow frame is retained for composition");
-    Rgba32[] shapeFrame = CreateOpaqueBlackGameplayFrame();
-    SnesGameplayFrameRendererConstants.ApplyPowerBombColorMath(shapeFrame, PowerBombRenderSnapshot.Capture(explosion), new Position16<RoomPixels>(0, 0));
-    AssertEqual<PowerBombShapeCursor?>(new PowerBombShapeCursor(PowerBombShapeStream.Yellow, 0), explosion.RenderedShape,
-        "first yellow frame selects the native profile");
-    for (int y = 0; y < SnesGameplayFrameRenderer.Height; y++)
-    {
-        int row = Math.Abs(y - centerY);
-        int halfWidth = row < 192 ? ReadRetailPowerBombPreScaledHalfWidth(shapeReference, row) : 0;
-        for (int x = 0; x < SnesGameplayFrameRenderer.Width; x++)
-        {
-            bool inside = y >= SnesGameplayFrameRenderer.HudHeight && halfWidth != 0 && Math.Abs(x - centerX) <= halfWidth;
-            AssertEqual(inside ? fixedColor : new Rgba32(0, 0, 0, 255),
-                shapeFrame[y * SnesGameplayFrameRenderer.Width + x],
-                $"native pre-scaled profile pixel ({x},{y})");
-        }
-    }
-    Console.WriteLine("  Power bomb: ROM curve bands, rendered-frame timing, and center-outward shapes agree.");
-}
+    AssertEqual<int?>(SuperMetroid.Core.Samus.Abilities.PowerBombExplosionDefinitions.YellowOvalRadii[0], explosion.Blast.RenderedOvalRadius,
+        "first yellow frame selects the first yellow oval");
+    AssertEqual(ScreenWindow.Of(WindowOval.Ellipse(Offset16<ScreenPixels>.Of(centerX, centerY), new Extent16<ScreenPixels>(146, 109)), ScreenGeometry.GameplayHudHeightPixels),
+        CaptureWindow().Window, "the first yellow oval is centred on the blast");
+    Console.WriteLine("  Power bomb: drawn-radius timing, the oval's size and its centre agree.");
 
-/// <summary>Provides a black gameplay raster that makes power-bomb color-window endpoints visible.</summary>
-static Rgba32[] CreateOpaqueBlackGameplayFrame()
-{
-    var frame = new Rgba32[
-        SnesGameplayFrameRenderer.Width * SnesGameplayFrameRenderer.Height];
-    Array.Fill(frame, new Rgba32(0, 0, 0, 255));
-    return frame;
+    // The colour the displayed frame adds for the explosion, as the gameplay capture takes it.
+    ColourAddWindowLayer CaptureWindow() =>
+        GameplayEffectCapture.CapturePowerBombGlow(PowerBombRenderSnapshot.Capture(explosion), new Position16<RoomPixels>(0, 0))
+            ?? throw new InvalidOperationException("An active Power Bomb captures its window.");
 }
 
 /// <summary>Checks bank-$88 sky fixed-point bands and four queued circular-map rows.</summary>
-[PpuLayoutBoundary("exact hardware test: checks native VRAM words")]
 internal static void VerifyScrollingSkyState()
 {
-    AssertTrue(
-        ScrollingSkyState.IsLandRoomMain(RoomMainCallback.ScrollingSkyLand),
-        "$8F:C116 selects land scrolling sky");
-    AssertTrue(
-        ScrollingSkyState.IsLandRoomMain(RoomMainCallback.ScrollingSkyLandZebesTimebombSet),
+    // The import pictures the sky each sky main scrolls (#2485).
+    IReadOnlyDictionary<RoomMainBehavior, ScrollingSky> skies = SuperMetroid.AssetExtraction.World.RoomStates.RoomBehaviorPictureDefinitions.MainSkies;
+    AssertEqual(ScrollingSky.Land, skies[RoomMainBehavior.ScrollingSkyLand], "$8F:C116 selects land scrolling sky");
+    AssertEqual(ScrollingSky.Land, skies[RoomMainBehavior.ScrollingSkyLandWithEscapeExplosions],
         "$8F:C120 selects land scrolling sky before quake work");
-    AssertTrue(
-        !ScrollingSkyState.IsLandRoomMain(RoomMainCallback.ScrollingSkyOcean),
+    AssertEqual(ScrollingSky.Ocean, skies[RoomMainBehavior.ScrollingSkyOcean],
         "$8F:C11B ocean wrapper is not silently treated as land sky");
+    AssertTrue(!skies.ContainsKey(RoomMainBehavior.None), "a room main without a sky has no chunk table");
 
-    AssertEqual(ScrollingSkyChunkTable.Land, ScrollingSkyState.VariantOf(RoomMainCallback.ScrollingSkyLandZebesTimebombSet),
-        "land sky mains read the land chunk table");
-    AssertEqual(ScrollingSkyChunkTable.Ocean, ScrollingSkyState.VariantOf(RoomMainCallback.ScrollingSkyOcean),
-        "the ocean main reads the ocean chunk table");
-    AssertThrows<ArgumentOutOfRangeException>(() => ScrollingSkyState.VariantOf(RoomMainCallback.None),
-        "a room main without a sky has no chunk table");
+    var sky = new ScrollingSkyState(ScrollingSky.Land);
+    sky.ProcessFrame(camera: new Position16<RoomPixels>(0, 0x041f), timeIsFrozen: false);
+    AssertEqual(0x041f, sky.CameraRow, "the sky's background follows the camera's row");
+    // A camera above the room's top latches the negative row it is at, not the row the wrapped coordinate names (#2056).
+    var aboveRoom = new ScrollingSkyState(ScrollingSky.Land);
+    aboveRoom.ProcessFrame(camera: new Position16<RoomPixels>(0, 0xfff0), timeIsFrozen: false);
+    AssertEqual(-16, aboveRoom.CameraRow, "a camera sixteen rows above the room's top latches row -16");
+    AssertEqual(global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Fx.LatchedScrollingSky>([typeof(int)], new object?[] { -16 }), LatchedScrollingSky.Capture(aboveRoom), "the accepted frame latches the signed row");
 
-    var sky = new ScrollingSkyState(ScrollingSkyChunkTable.Land);
-    sky.ProcessFrame(layer1YPosition: 0x041f, timeIsFrozen: false);
-    AssertEqual(new Position16<Bg2Pixels>(0, 0x041f), sky.Bg2Scroll, "$88:AFB2 BG2 scroll copies layer-one Y and leaves X zero");
+    // The land sky's five chunks repeat from its first: chunk five shows page zero.
+    AssertEqual(0, ScrollingSkyChunks.PageOf(ScrollingSky.Land, 5), "land chunk five wraps to the first sky page");
 
-    // Chunk index five is the intentional table-adjacency wrap to tilemap zero.
-    AssertTrue(ScrollingSkyChunkDefinitions.TryGetPage(ScrollingSkyChunkTable.Land, 5, out ushort wrapped) && wrapped == 0xb180,
-        "land chunk five wraps to the first sky page");
+    // The $02E0 band shows data slot eight, which receives both the $0238 row's +0.8000 and its
+    // own +0.C000: the shared fastest drift, a pixel and a quarter a frame, reaches pixel 1 after one frame.
+    AssertEqual(1, sky.OffsetOf(ScrollingSkyBandDefinitions.Fastest), "the bands at rows 568 and 736 share the fastest drift");
+    ScrollingSkyLayer layer = sky.Publish(new Position16<RoomPixels>(0, 0x02c0)) ?? throw new InvalidOperationException("The configured sky publishes its layer.");
+    AssertEqual(1, ScrollShapeLines.BandScroll(SkyBandScrolls.Of(layer, 0), ScreenGeometry.GameplayHudHeightPixels), "the first gameplay line shows row 736's shared fastest drift");
 
-    // The $02E0 section aliases data slot eight, which already received the $0238 row's
-    // +0.8000. Its additional +0.C000 produces integer 1 after only one frame.
-    AssertEqual(1, sky.GetDataSlotPosition(8), "sky aliased fast HDMA slot");
-    SkyTilemap rows = RoomSkyTilemapFixtures.Numbered().Tilemap(ScrollingSkyChunkTable.Land);
-    ScrollingSkyLayer layer = sky.Publish(rows, 0x02c0) ?? throw new InvalidOperationException("The configured sky publishes its layer.");
-    AssertEqual(1, layer.GameplayLineScrolls(1)[0], "sky scanline resolves aliased HDMA slot");
+    sky.ProcessFrame(camera: new Position16<RoomPixels>(0, 0x041f), timeIsFrozen: true);
+    AssertEqual(false, sky.ShowsDrift, "a frozen frame shows the bands unshifted");
+    ScrollingSkyLayer frozen = sky.Publish(new Position16<RoomPixels>(0, 0x02c0)) ?? throw new InvalidOperationException("The configured sky publishes its layer.");
+    AssertTrue(!frozen.ShowsDrift && ScrollShapeLines.GameplayScrolls(SkyBandScrolls.Of(frozen, 0)).All(scroll => scroll == 0), "a frozen frame shows every band unshifted");
+    AssertEqual<int?>(1, frozen.BandAt(0x02e0)?.Offset, "a frozen frame keeps the band offsets");
+    AssertTrue(new ScrollingSkyState(ScrollingSky.Land, hasBands: false).Publish(Position16<RoomPixels>.Zero) is null,
+        "a sky main without drifting bands publishes no sky layer");
 
-    sky.ProcessFrame(layer1YPosition: 0x041f, timeIsFrozen: true);
-    AssertEqual(false, sky.HdmaEnabled, "frozen sky terminates HDMA table");
-    ScrollingSkyLayer frozen = sky.Publish(rows, 0x02c0) ?? throw new InvalidOperationException("The configured sky publishes its layer.");
-    AssertTrue(!frozen.BandsShown && frozen.GameplayLineScrolls().All(scroll => scroll == 0), "a frozen frame shows every band unshifted");
-    AssertEqual(1, frozen.BandOffsets[8], "a frozen frame keeps the band offsets");
-    AssertTrue(new ScrollingSkyState(ScrollingSkyChunkTable.Land, horizontalHdmaConfigured: false).Publish(rows, 0) is null,
-        "a sky main without the band HDMA object publishes no sky layer");
-    AssertThrows<ArgumentException>(() => sky.Publish(RoomSkyTilemapFixtures.Numbered().Tilemap(ScrollingSkyChunkTable.Ocean), 0),
-        "the land sky rejects the ocean rows");
-
-    Console.WriteLine("  Sky: HDMA bands, chunk wrap and the published layer agree.");
+    Console.WriteLine("  Sky: drifting bands, chunk wrap and the published layer agree.");
 }
 
-    /// <summary>Runs the HUD template, map reveal and BG3 rendering checks.</summary>
+    /// <summary>Runs the HUD template and map reveal checks.</summary>
     [VerificationCommand("--hud-state")]
     internal static int HudStateCommand()
     {
-        Suite(nameof(VerifyHudStateAndBg3Rendering), () => VerifyHudStateAndBg3Rendering());
+        Suite(nameof(VerifyHudState), () => VerifyHudState());
         return 0;
     }
 

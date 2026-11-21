@@ -1,40 +1,64 @@
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Bosses.MotherBrain.BabyMetroidRouteDefinitionsVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Bosses.Botwoon;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.TestSupport.VerificationImporters;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Bosses.Botwoon;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
 
-/// <summary>Retail comparison for Botwoon's four hole bounds, 32 path choices and bank-$B3 movement streams.</summary>
+/// <summary>Retail comparison for Botwoon's four hole bounds, 32 path descriptors and authored paths.</summary>
 /// <remarks>
-/// The cartridge names holes by eight-byte table offsets, path choices by eight-byte descriptor offsets and movement
-/// samples by two-byte bank-$B3 pointers. This oracle owns those translations; the simulation holds hole indices,
-/// path choices and sample indices.
+/// The cartridge names holes by eight-byte table offsets, walks by eight-byte descriptor offsets (four per hole, the
+/// sixteen in the open before the sixteen inside the wall) and movement samples by two-byte bank-$B3 pointers into one
+/// sample table. This oracle and <see cref="BotwoonPathCodec"/> own those translations; the simulation holds typed
+/// holes, draws and paths (#1868).
 /// </remarks>
 internal static class BotwoonNavigationDefinitionsVerification
 {
     /// <summary>Bytes per cartridge hole record and per path descriptor record.</summary>
     private const int RecordBytes = 8;
 
-    /// <summary>Bytes per cartridge movement sample (signed X then Y).</summary>
-    private const int SampleBytes = 2;
+    /// <summary>The bytes the cartridge rewinds a backward walk's sample pointer by before its first step.</summary>
+    private const int BackwardRewindBytes = 4;
 
-    /// <summary>The compiled sample index of a cartridge movement-sample pointer.</summary>
-    private static int SampleIndexOf(int pointer) =>
-        (pointer - BotwoonNavigationDefinitionsConstants.MovementDataStart) / SampleBytes;
+    /// <summary>The cartridge's path descriptors: four draws for each of the four holes, in the open then inside the wall.</summary>
+    private const int DescriptorCount = 32;
 
-    /// <summary>Checks each hole's exclusive right edge through the production detection routine and rejects invalid hole indices.</summary>
-    internal static void VerifyBotwoonHoleRightBounds(SuperMetroidAddressSpace rom)
+    /// <summary>
+    /// The hole, route and draw the cartridge's descriptor <paramref name="descriptor"/> stands for: the first sixteen
+    /// run in the open and the rest inside the wall, four draws per hole in the hole table's order.
+    /// </summary>
+    private static (BotwoonHole From, bool InsideWall, int Draw) DescriptorWalk(int descriptor) =>
+        (BotwoonNavigationDefinitions.Holes[descriptor % 16 / 4].Hole, descriptor >= 16, descriptor % 4);
+
+    /// <summary>The hole at the cartridge's hole table position <paramref name="holeIndex"/>.</summary>
+    private static BotwoonHoleDefinition HoleAtTablePosition(int holeIndex) => BotwoonNavigationDefinitions.Holes[holeIndex];
+
+    /// <summary>The cartridge's position in its path table of the authored path <paramref name="path"/>.</summary>
+    private static int TablePosition(BotwoonPathDefinition path) => Array.IndexOf(BotwoonPathDefinitions.Paths, path);
+
+    /// <summary>
+    /// The walk production starts for the cartridge's descriptor <paramref name="descriptor"/>: from the random sample whose
+    /// bits three and four, the ones the cartridge's draw reads, are the descriptor's draw.
+    /// </summary>
+    private static BotwoonPathWalk WalkOf(int descriptor)
     {
-        Action<RoomEnemySlot, BotwoonEnemyState> detect = BotwoonBehavior.DetectBotwoonHole;
+        (BotwoonHole from, bool insideWall, int draw) = DescriptorWalk(descriptor);
+        return BotwoonNavigation.WalkFrom(from, insideWall, draw << 3);
+    }
+
+    /// <summary>Checks each hole's exclusive right edge through the production detection routine.</summary>
+    internal static void VerifyBotwoonHoleRightBounds(CartridgeImportAddressSpace rom)
+    {
+        Action<RoomEnemyPlace, BotwoonEnemyState> detect = BotwoonBehavior.DetectBotwoonHole;
         for (int offset = 0; offset < 32; offset += 8)
         {
             ushort native = ReadRomWord(rom, 0xb3949d + offset);
-            AssertEqual(native, BotwoonNavigationDefinitions.HoleAt(offset / RecordBytes).BottomRight.X, "Botwoon native right boundary");
-            var head = new RoomEnemySystem(new EnemySession()).SlotTable.Slots[0];
+            AssertEqual(native, HoleAtTablePosition(offset / RecordBytes).BottomRight.X, "Botwoon native right boundary");
+            var head = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom()).Places.InUpdateOrder[0];
             head.Position = head.Position.WithWholeY(ReadRomWord(rom, 0xb3949f + offset));
             foreach (int x in new[] {native - 1, native})
             {
@@ -44,20 +68,19 @@ internal static class BotwoonNavigationDefinitionsVerification
                 AssertEqual(x < native, state.InsideHole, "Botwoon right boundary is exclusive");
             }
         }
-        AssertEqual(4, BotwoonNavigationDefinitions.HoleCount, "Botwoon has four holes");
-        foreach (int invalid in new[] { int.MinValue, -1, 4, int.MaxValue })
-            AssertThrows<InvalidDataException>(() => BotwoonNavigationDefinitions.HoleAt(invalid), "Botwoon hole index domain");
+        AssertEqual(4, BotwoonNavigationDefinitions.Holes.Length, "Botwoon has four holes");
+        AssertTrue(Enum.GetValues<BotwoonHole>().All(hole => BotwoonNavigation.Hole(hole).Hole == hole), "Each Botwoon hole has its rectangle");
     }
 
     /// <summary>Checks each hole's exclusive bottom edge through the production detection routine.</summary>
-    internal static void VerifyBotwoonHoleBottomBounds(SuperMetroidAddressSpace rom)
+    internal static void VerifyBotwoonHoleBottomBounds(CartridgeImportAddressSpace rom)
     {
-        Action<RoomEnemySlot, BotwoonEnemyState> detect = BotwoonBehavior.DetectBotwoonHole;
+        Action<RoomEnemyPlace, BotwoonEnemyState> detect = BotwoonBehavior.DetectBotwoonHole;
         for (int offset = 0; offset < 32; offset += 8)
         {
             ushort native = ReadRomWord(rom, 0xb394a1 + offset);
-            AssertEqual(native, BotwoonNavigationDefinitions.HoleAt(offset / RecordBytes).BottomRight.Y, "Botwoon native bottom boundary");
-            var head = new RoomEnemySystem(new EnemySession()).SlotTable.Slots[0];
+            AssertEqual(native, HoleAtTablePosition(offset / RecordBytes).BottomRight.Y, "Botwoon native bottom boundary");
+            var head = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom()).Places.InUpdateOrder[0];
             head.Position = head.Position.WithWholeX(ReadRomWord(rom, 0xb3949b + offset));
             foreach (int y in new[] {native - 1, native})
             {
@@ -70,271 +93,245 @@ internal static class BotwoonNavigationDefinitionsVerification
     }
 
     /// <summary>Matches all 32 native path descriptors and checks their installation into live Botwoon movement state.</summary>
-    internal static void VerifyBotwoonPathDescriptorMappings(SuperMetroidAddressSpace rom)
+    internal static void VerifyBotwoonPathDescriptorMappings(CartridgeImportAddressSpace rom)
     {
-        Suite(nameof(VerifyBotwoonPathPointerMapping), () => VerifyBotwoonPathPointerMapping(rom));
+        Suite(nameof(VerifyBotwoonPathStartMapping), () => VerifyBotwoonPathStartMapping(rom));
         Suite(nameof(VerifyBotwoonPathDirectionMapping), () => VerifyBotwoonPathDirectionMapping(rom));
         Suite(nameof(VerifyBotwoonPathDestinationMapping), () => VerifyBotwoonPathDestinationMapping(rom));
-        Action<RoomEnemySlot, BotwoonEnemyState> run = BotwoonBehavior.RunBotwoonMovement;
-        for (int offset = 0; offset < 256; offset += 8)
+        IImportCartridgeSource cartridge = rom;
+        for (int offset = 0; offset < DescriptorCount * RecordBytes; offset += RecordBytes)
         {
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-            RoomEnemySlot head = enemies.SlotTable.Slots[0];
-            var state = new BotwoonEnemyState() { MovementFunction = BotwoonMovementFunction.LoadAuthoredPath,
-                PathChoice = offset / RecordBytes, Speed = 0 };
+            var state = new BotwoonEnemyState { Movement = BotwoonMovement.Finished };
+            BotwoonBehavior.StartBotwoonWalk(state, WalkOf(offset / RecordBytes));
             ushort pointer = ReadRomWord(rom, 0xb3e150 + offset);
             short direction = (short)ReadRomWord(rom, 0xb3e152 + offset);
-            run(head, state);
-            // The cartridge rewinds a reverse stream's pointer by four bytes: two samples.
-            AssertEqual(SampleIndexOf(direction < 0 ? pointer - 4 : pointer), state.PathSampleIndex, "Botwoon production path sample and reverse rewind");
-            AssertEqual(direction, state.PathDirection, "Botwoon production path direction");
-            AssertEqual(ReadRomWord(rom, 0xb3e154 + offset), RecordBytes * state.TargetHoleIndex, "Botwoon production destination");
-            AssertEqual(BotwoonMovementFunction.FollowAuthoredPath, state.MovementFunction, "Botwoon path handoff");
+            BotwoonPathPosition start = BotwoonPathCodec.Locate(cartridge, direction < 0 ? pointer - BackwardRewindBytes : pointer);
+            AssertTrue(state.Movement is BotwoonMovement.AlongPath, "Botwoon walk handoff, which starts unfinished");
+            var walking = (BotwoonMovement.AlongPath)state.Movement;
+            AssertEqual(start.Path, TablePosition(walking.Path), "Botwoon production path");
+            AssertEqual(start.Step, walking.Step, "Botwoon production first step and backward rewind");
+            AssertEqual(direction < 0 ? BotwoonPathTraversal.Backward : BotwoonPathTraversal.Forward, walking.Traversal,
+                "Botwoon production path direction");
+            AssertEqual(ReadRomWord(rom, 0xb3e154 + offset), RecordBytes * Array.FindIndex(BotwoonNavigationDefinitions.Holes, hole => hole.Hole == state.TargetHole),
+                "Botwoon production destination");
         }
-        AssertEqual(32, BotwoonNavigationDefinitions.PathChoiceCount, "Botwoon has 32 path choices");
-        foreach (int invalid in new[] { int.MinValue, -1, 32, int.MaxValue })
-            AssertThrows<InvalidDataException>(() => BotwoonNavigationDefinitions.PathForChoice(invalid), "Botwoon descriptor rejects every invalid path choice");
-        Console.WriteLine("Botwoon path descriptors: all 32 sample, direction and destination fields and production installations match native records; invalid choices rejected.");
+        Console.WriteLine("Botwoon path descriptors: all 32 path, first-step, direction and destination fields and production installations match native records.");
     }
 
-    /// <summary>Checks path starts and signed stream separators, including the distinct early terminal marker.</summary>
-    private static void VerifyBotwoonPathPointerMapping(SuperMetroidAddressSpace rom)
+    /// <summary>
+    /// Checks the table's separators, including the distinct early terminator, and that each descriptor's sample
+    /// pointer starts its walk on the path and step the typed walk names.
+    /// </summary>
+    private static void VerifyBotwoonPathStartMapping(CartridgeImportAddressSpace rom)
     {
+        IImportCartridgeSource cartridge = rom;
         ushort[] boundaries = [0xa058,0xa328,0xa6ba,0xaa22,0xadfc,0xb168,0xb554,0xb954,
             0xbc84,0xc084,0xc28e,0xc68e,0xc9ca,0xcdca,0xd13e,0xd4a0,0xd87e,
             0xda00,0xdb9a,0xdd40,0xde7c,0xdfde,0xe14e];
         foreach (ushort pointer in boundaries)
-        {
             AssertEqual((ushort)0x0080, ReadRomWord(rom, 0xb30000 | pointer), "Botwoon native stream separator");
-            AssertEqual(new Offset16<RoomPixels>(sbyte.MinValue, 0), BotwoonNavigationDefinitions.MovementSample(SampleIndexOf(pointer)), "Botwoon compiled stream separator");
-        }
+        AssertTrue(boundaries.Select(pointer => 0xb30000 | pointer).SequenceEqual(BotwoonPathCodec.SeparatorAddresses(cartridge)),
+            "Botwoon separators are exactly the native stream boundaries");
         AssertEqual((ushort)0xf080, ReadRomWord(rom, 0xb3a6b4), "Botwoon early terminal is distinct from stream separator");
-        for (int offset = 0; offset < 256; offset += 8)
-            AssertEqual(SampleIndexOf(ReadRomWord(rom, 0xb3e150 + offset)),
-                BotwoonNavigationDefinitions.PathForChoice(offset / RecordBytes).FirstSampleIndex, "Botwoon native forward/reverse descriptor start");
+        for (int offset = 0; offset < DescriptorCount * RecordBytes; offset += RecordBytes)
+        {
+            ushort pointer = ReadRomWord(rom, 0xb3e150 + offset);
+            short direction = (short)ReadRomWord(rom, 0xb3e152 + offset);
+            BotwoonPathWalk walk = WalkOf(offset / RecordBytes);
+            BotwoonPathPosition start = BotwoonPathCodec.Locate(cartridge, direction < 0 ? pointer - BackwardRewindBytes : pointer);
+            AssertEqual(start.Path, TablePosition(walk.Path), "Botwoon native descriptor path");
+            AssertEqual(start.Step, walk.FirstStep, "Botwoon native descriptor first step");
+        }
     }
 
-    /// <summary>Checks forward and reverse traversal words for every authored path choice.</summary>
-    private static void VerifyBotwoonPathDirectionMapping(SuperMetroidAddressSpace rom)
+    /// <summary>Checks forward and reverse traversal words for every descriptor.</summary>
+    private static void VerifyBotwoonPathDirectionMapping(CartridgeImportAddressSpace rom)
     {
-        for (int offset = 0; offset < 256; offset += 8)
-            AssertEqual((short)ReadRomWord(rom, 0xb3e152 + offset),
-                BotwoonNavigationDefinitions.PathForChoice(offset / RecordBytes).Direction, "Botwoon native traversal direction");
+        for (int offset = 0; offset < DescriptorCount * RecordBytes; offset += RecordBytes)
+            AssertEqual((short)ReadRomWord(rom, 0xb3e152 + offset) < 0 ? BotwoonPathTraversal.Backward : BotwoonPathTraversal.Forward,
+                WalkOf(offset / RecordBytes).Traversal, "Botwoon native traversal direction");
     }
 
-    /// <summary>Checks destination holes, including the repeated hidden choice in the native table.</summary>
-    private static void VerifyBotwoonPathDestinationMapping(SuperMetroidAddressSpace rom)
+    /// <summary>Checks destination holes, including the repeated wall destination in the native table.</summary>
+    private static void VerifyBotwoonPathDestinationMapping(CartridgeImportAddressSpace rom)
     {
-        for (int offset = 0; offset < 256; offset += 8)
+        for (int offset = 0; offset < DescriptorCount * RecordBytes; offset += RecordBytes)
+        {
+            BotwoonHole destination = WalkOf(offset / RecordBytes).Destination;
             AssertEqual(ReadRomWord(rom, 0xb3e154 + offset),
-                RecordBytes * BotwoonNavigationDefinitions.PathForChoice(offset / RecordBytes).TargetHoleIndex, "Botwoon native destination including repeated hidden choice");
+                RecordBytes * Array.FindIndex(BotwoonNavigationDefinitions.Holes, hole => hole.Hole == destination),
+                "Botwoon native destination including repeated wall destination");
+        }
     }
 
-    /// <summary>Compares hole rectangles and movement samples against retail words while guarding compiled source ranges during production navigation.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Botwoon navigation definitions")]
-    internal static void VerifyBotwoonNavigationDefinitions(SuperMetroidAddressSpace rom)
+    /// <summary>The cartridge's jump table of the action Botwoon takes leaving a hole, one word per even random selector.</summary>
+    private const int LeaveHoleActionTable = 0xb3988d;
+
+    /// <summary>
+    /// Checks <see cref="BotwoonNavigationDefinitions.FollowsAuthoredPath"/> against the cartridge for every random sample
+    /// (#2464): the game masks the sample's bits one to three into an even selector and jumps through its leave-hole action
+    /// table, whose first entry, the authored path's setup, the chance must take exactly where the table holds it.
+    /// </summary>
+    private static void VerifyBotwoonLeaveHoleChance(CartridgeImportAddressSpace rom)
+    {
+        IImportCartridgeSource cartridge = rom;
+        ushort followsPath = cartridge.ReadCartridgeWord(LeaveHoleActionTable);
+        int taken = 0;
+        for (int sample = 0; sample <= ushort.MaxValue; sample++)
+        {
+            bool expected = cartridge.ReadCartridgeWord(LeaveHoleActionTable + (sample & 0x0e)) == followsPath;
+            bool actual = BotwoonNavigationDefinitions.FollowsAuthoredPath.IsTakenBy(sample);
+            AssertEqual(expected, actual, $"Botwoon leaves a hole along an authored path on sample {sample}");
+            if (actual)
+                taken++;
+        }
+        AssertEqual(3 * 8192, taken, "Botwoon follows an authored path on three samples in eight");
+        Console.WriteLine("Botwoon leave-hole chance: every random sample chooses the cartridge's action.");
+    }
+
+    /// <summary>
+    /// Compares hole rectangles, the authored paths and every step's production movement in both directions against
+    /// the retail tables.
+    /// </summary>
+    internal static void VerifyBotwoonNavigationDefinitions(CartridgeImportAddressSpace rom)
     {
         Suite(nameof(VerifyBotwoonHoleRightBounds), () => VerifyBotwoonHoleRightBounds(rom));
         Suite(nameof(VerifyBotwoonHoleBottomBounds), () => VerifyBotwoonHoleBottomBounds(rom));
+        Suite(nameof(VerifyBotwoonLeaveHoleChance), () => VerifyBotwoonLeaveHoleChance(rom));
+        IImportCartridgeSource cartridge = rom;
 
-        var holes = new BotwoonHoleDefinition[4];
+        BotwoonHoleDefinition[] holes = BotwoonNavigationDefinitions.Holes;
         for (int holeIndex = 0; holeIndex < holes.Length; holeIndex++)
         {
             int address = 0xb3949b + RecordBytes * holeIndex;
-            BotwoonHoleDefinition hole = BotwoonNavigationDefinitions.HoleAt(holeIndex);
-            holes[holeIndex] = hole;
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord(address), hole.TopLeft.X, $"Botwoon hole {holeIndex} left");
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((address + 4)), hole.TopLeft.Y, $"Botwoon hole {holeIndex} top");
+            AssertEqual(cartridge.ReadCartridgeWord(address), holes[holeIndex].TopLeft.X, $"Botwoon hole {holes[holeIndex].Hole} left");
+            AssertEqual(cartridge.ReadCartridgeWord((address + 4)), holes[holeIndex].TopLeft.Y, $"Botwoon hole {holes[holeIndex].Hole} top");
+        }
+        for (int descriptor = 0; descriptor < DescriptorCount; descriptor++)
+            AssertEqual((ushort)0, cartridge.ReadCartridgeWord(0xb3e150 + RecordBytes * descriptor + 6),
+                $"Botwoon descriptor {descriptor} alignment word");
+
+        // The typed paths are the cartridge's, step for step, and join the holes their walks lead between.
+        BotwoonPathStep[][] native = BotwoonPathCodec.Paths(cartridge);
+        AssertEqual(native.Length, BotwoonPathDefinitions.Paths.Length, "Botwoon authored path count");
+        for (int path = 0; path < native.Length; path++)
+        {
+            BotwoonPathStep[] steps = BotwoonPathDefinitions.Paths[path].Steps;
+            AssertEqual(native[path].Length, steps.Length, $"Botwoon path {path} length");
+            for (int step = 0; step < native[path].Length; step++)
+                AssertEqual(native[path][step], steps[step], $"Botwoon path {path} step {step}");
+        }
+        for (int descriptor = 0; descriptor < DescriptorCount; descriptor++)
+        {
+            (BotwoonHole from, bool insideWall, _) = DescriptorWalk(descriptor);
+            BotwoonPathWalk walk = WalkOf(descriptor);
+            AssertEqual(insideWall ? BotwoonPathRoute.InsideWall : BotwoonPathRoute.Open, walk.Path.Route, $"Botwoon descriptor {descriptor} route");
+            AssertEqual(walk.Traversal == BotwoonPathTraversal.Forward ? from : walk.Path.To, walk.Traversal == BotwoonPathTraversal.Forward ? walk.Path.From : from,
+                $"Botwoon descriptor {descriptor} starts at its hole");
+            AssertEqual(walk.Destination, walk.Traversal == BotwoonPathTraversal.Forward ? walk.Path.To : walk.Path.From,
+                $"Botwoon descriptor {descriptor} reaches its destination");
         }
 
-        Action<RoomEnemySlot, BotwoonEnemyState> runMovement = BotwoonBehavior.RunBotwoonMovement;
-        for (int choice = 0; choice < BotwoonNavigationDefinitions.PathChoiceCount; choice++)
+        // Every position a walk can reach, one before the first step through one after the last, moves the head at full
+        // speed by the cartridge's samples at that position and the next, or ends the walk where the cartridge reads a
+        // marker at either, discarding the step already taken.
+        Action<RoomEnemyPlace, BotwoonEnemyState> runMovement = BotwoonBehavior.RunBotwoonMovement;
+        var movementEnemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        RoomEnemyPlace movementHead = movementEnemies.Places.InUpdateOrder[0];
+        List<int> separators = BotwoonPathCodec.SeparatorAddresses(cartridge);
+        int movementStepCount = 0;
+        for (int path = 0; path < BotwoonPathDefinitions.Paths.Length; path++)
         {
-            int address = 0xb3e150 + RecordBytes * choice;
-            BotwoonPathDescriptorDefinition descriptor =
-                BotwoonNavigationDefinitions.PathForChoice(choice);
-            AssertEqual(SampleIndexOf(CartridgeImportSource.Require(rom).ReadCartridgeWord(address)), descriptor.FirstSampleIndex,
-                $"Botwoon path {choice} first sample");
-            AssertEqual(unchecked((short)CartridgeImportSource.Require(rom).ReadCartridgeWord((address + 2))), descriptor.Direction,
-                $"Botwoon path {choice} direction");
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((address + 4)), RecordBytes * descriptor.TargetHoleIndex,
-                $"Botwoon path {choice} target hole");
-            AssertEqual((ushort)0, CartridgeImportSource.Require(rom).ReadCartridgeWord((address + 6)),
-                $"Botwoon path {choice} alignment word");
-
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-            RoomEnemySlot head = enemies.SlotTable.Slots[0];
-            var state = new BotwoonEnemyState()
+            BotwoonPathDefinition definition = BotwoonPathDefinitions.Paths[path];
+            for (int step = -1; step <= definition.Steps.Length; step++)
             {
-                MovementFunction = BotwoonMovementFunction.LoadAuthoredPath,
-                PathChoice = choice,
-                Speed = 0,
-            };
-            runMovement(head, state);
-            int expectedSample = descriptor.Direction < 0
-                ? descriptor.FirstSampleIndex - 2
-                : descriptor.FirstSampleIndex;
-            AssertEqual(expectedSample, state.PathSampleIndex,
-                $"Botwoon production path {choice} sample");
-            AssertEqual(descriptor.Direction, state.PathDirection,
-                $"Botwoon production path {choice} direction");
-            AssertEqual(descriptor.TargetHoleIndex, state.TargetHoleIndex,
-                $"Botwoon production path {choice} target hole");
-            AssertEqual(BotwoonMovementFunction.FollowAuthoredPath, state.MovementFunction,
-                $"Botwoon production path {choice} handoff");
-        }
-
-        var movementEnemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        RoomEnemySlot movementHead = movementEnemies.SlotTable.Slots[0];
-        int movementSampleCount = 0;
-        for (int pointer = BotwoonNavigationDefinitionsConstants.MovementDataStart;
-             pointer < BotwoonNavigationDefinitionsConstants.MovementDataEndExclusive;
-             pointer += SampleBytes)
-        {
-            int sampleIndex = SampleIndexOf(pointer);
-            sbyte expectedX = unchecked((sbyte)rom.ReadCartridgeByte(0xb30000 | pointer));
-            sbyte expectedY = unchecked((sbyte)rom.ReadCartridgeByte(0xb30000 | pointer + 1));
-            Offset16<RoomPixels> compiled =
-                BotwoonNavigationDefinitions.MovementSample(sampleIndex);
-            AssertEqual(expectedX, compiled.X, $"Botwoon movement ${pointer:X4} X");
-            AssertEqual(expectedY, compiled.Y, $"Botwoon movement ${pointer:X4} Y");
-
-            foreach (short direction in new short[] { 0, -1 })
-            {
-                movementHead.Position = movementHead.Position.WithWhole(new(0x8000, 0x8000));
-                var state = new BotwoonEnemyState()
+                int address = BotwoonPathCodec.AddressOf(separators, path, step);
+                Offset16<RoomPixels> expected = BotwoonPathCodec.Sample(cartridge, address);
+                bool terminates = BotwoonPathCodec.IsMarker(cartridge, address);
+                foreach (BotwoonPathTraversal traversal in Enum.GetValues<BotwoonPathTraversal>())
                 {
-                    MovementFunction = BotwoonMovementFunction.FollowAuthoredPath,
-                    PathSampleIndex = sampleIndex,
-                    PathDirection = direction,
-                    Speed = 1,
-                };
-                runMovement(movementHead, state);
+                    movementHead.Position = movementHead.Position.WithWhole(new(0x8000, 0x8000));
+                    // He starts at full speed: two path steps an update.
+                    var walking = new BotwoonMovement.AlongPath(new BotwoonPathWalk(definition, traversal, step, definition.To));
+                    var state = new BotwoonEnemyState { Movement = walking };
+                    AssertEqual(2, state.SpeedStage.MovementSpeed, "Botwoon walks two path steps an update at full speed");
+                    runMovement(movementHead, state);
 
-                bool terminates = expectedX == sbyte.MinValue || expectedY == sbyte.MinValue;
-                AssertEqual(terminates, state.PathComplete,
-                    $"Botwoon production movement ${pointer:X4}/{direction} completion");
-                if (terminates)
-                {
-                    AssertEqual(sampleIndex, state.PathSampleIndex,
-                        $"Botwoon terminating movement ${pointer:X4}/{direction} sample");
-                    AssertEqual((ushort)0x8000, movementHead.Position.X.Whole,
-                        $"Botwoon terminating movement ${pointer:X4}/{direction} X");
-                    AssertEqual((ushort)0x8000, movementHead.Position.Y.Whole,
-                        $"Botwoon terminating movement ${pointer:X4}/{direction} Y");
-                    continue;
+                    string context = $"Botwoon path {path} step {step} ${address:X6} {traversal}";
+                    int sign = traversal == BotwoonPathTraversal.Backward ? -1 : 1;
+                    int nextAddress = terminates ? 0 : BotwoonPathCodec.AddressOf(separators, path, step + sign);
+                    bool nextTerminates = !terminates && BotwoonPathCodec.IsMarker(cartridge, nextAddress);
+                    AssertEqual(terminates || nextTerminates, state.Movement == BotwoonMovement.Finished, $"{context} completion");
+                    if (terminates || nextTerminates)
+                    {
+                        AssertEqual(terminates ? step : step + sign, walking.Step, $"{context} terminating step");
+                        AssertEqual((ushort)0x8000, movementHead.Position.X.Whole, $"{context} terminating X");
+                        AssertEqual((ushort)0x8000, movementHead.Position.Y.Whole, $"{context} terminating Y");
+                        continue;
+                    }
+
+                    Offset16<RoomPixels> next = BotwoonPathCodec.Sample(cartridge, nextAddress);
+                    AssertEqual(unchecked((ushort)(0x8000 + sign * (expected.X + next.X))), movementHead.Position.X.Whole, $"{context} X");
+                    AssertEqual(unchecked((ushort)(0x8000 + sign * (expected.Y + next.Y))), movementHead.Position.Y.Whole, $"{context} Y");
+                    AssertEqual(step + 2 * sign, walking.Step, $"{context} next step");
                 }
-
-                int sign = direction < 0 ? -1 : 1;
-                AssertEqual(unchecked((ushort)(0x8000 + sign * expectedX)),
-                    movementHead.Position.X.Whole,
-                    $"Botwoon production movement ${pointer:X4}/{direction} X");
-                AssertEqual(unchecked((ushort)(0x8000 + sign * expectedY)),
-                    movementHead.Position.Y.Whole,
-                    $"Botwoon production movement ${pointer:X4}/{direction} Y");
-                AssertEqual(sampleIndex + sign,
-                    state.PathSampleIndex,
-                    $"Botwoon production movement ${pointer:X4}/{direction} sample");
+                movementStepCount++;
             }
-
-            movementSampleCount++;
         }
-        AssertEqual(movementSampleCount, BotwoonMovementSampleData.Count,
-            "Botwoon compiled movement corpus covers exactly the cartridge's sample range");
 
-        Action<RoomEnemySlot, BotwoonEnemyState> detectHole = BotwoonBehavior.DetectBotwoonHole;
-        for (int holeIndex = 0; holeIndex < holes.Length; holeIndex++)
+        Action<RoomEnemyPlace, BotwoonEnemyState> detectHole = BotwoonBehavior.DetectBotwoonHole;
+        foreach (BotwoonHoleDefinition hole in holes)
         {
-            BotwoonHoleDefinition hole = holes[holeIndex];
-            var head = new RoomEnemySystem(new EnemySession()).SlotTable.Slots[0];
-            var state = new BotwoonEnemyState() { RingIndex = 141 };
+            var head = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom()).Places.InUpdateOrder[0];
+            var state = new BotwoonEnemyState { RingIndex = 141 };
             head.Position = head.Position.WithWhole(hole.TopLeft);
             detectHole(head, state);
-            AssertTrue(state.InsideHole, $"Botwoon hole {holeIndex} includes left/top");
-            AssertTrue(state.HoleLatch, $"Botwoon hole {holeIndex} latches");
+            AssertTrue(state.InsideHole, $"Botwoon hole {hole.Hole} includes left/top");
+            AssertTrue(state.HoleLatch, $"Botwoon hole {hole.Hole} latches");
             AssertEqual(141, state.SavedHoleRingIndex,
-                $"Botwoon hole {holeIndex} saves ring index");
+                $"Botwoon hole {hole.Hole} saves ring index");
 
             state.HoleLatch = false;
             state.InsideHole = false;
             head.Position = head.Position.WithWholeX(hole.BottomRight.X);
             detectHole(head, state);
             AssertTrue(!state.InsideHole,
-                $"Botwoon hole {holeIndex} excludes right boundary");
+                $"Botwoon hole {hole.Hole} excludes right boundary");
             state.HoleLatch = false;
             head.Position = head.Position.WithWhole(hole.TopLeft.WithY(hole.BottomRight.Y));
             detectHole(head, state);
             AssertTrue(!state.InsideHole,
-                $"Botwoon hole {holeIndex} excludes bottom boundary");
+                $"Botwoon hole {hole.Hole} excludes bottom boundary");
         }
 
-        for (int holeIndex = 0; holeIndex < holes.Length; holeIndex++)
+        foreach (BotwoonHoleDefinition hole in holes)
         {
-            BotwoonHoleDefinition hole = holes[holeIndex];
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-            RoomEnemySlot head = enemies.SlotTable.Slots[0];
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+            RoomEnemyPlace head = enemies.Places.InUpdateOrder[0];
             head.Position = head.Position.WithWhole(hole.Target);
-            var state = new BotwoonEnemyState()
+            var state = new BotwoonEnemyState
             {
-                MovementFunction = BotwoonMovementFunction.MoveTowardHole,
-                TargetHoleIndex = holeIndex,
-                Speed = 0,
+                Movement = BotwoonMovement.MoveTowardHole,
+                TargetHole = hole.Hole,
             };
             runMovement(head, state);
             // At the exact target the cartridge's angle routine yields 129; the movement angle is a quarter turn minus it.
-            AssertEqual(SnesAngle.FromTableIndex(191), state.MovementAngle,
-                $"Botwoon hole {holeIndex} exact-target movement angle");
-            AssertEqual(hole.Target.X, head.Position.X.Whole,
-                $"Botwoon hole {holeIndex} exact-target X");
-            AssertEqual(hole.Target.Y, head.Position.Y.Whole,
-                $"Botwoon hole {holeIndex} exact-target Y");
+            AssertEqual(RotationAngle.FromSteps(191), state.MovementAngle,
+                $"Botwoon hole {hole.Hole} exact-target movement angle");
         }
 
+        BotwoonPathDefinition first = BotwoonPathDefinitions.Paths[0];
         AssertThrows<InvalidDataException>(
-            () => BotwoonNavigationDefinitions.HoleAt(-1),
-            "Botwoon hole index before table");
+            () => BotwoonNavigation.HasStep(first, -2),
+            "Botwoon path position before the walk's end");
         AssertThrows<InvalidDataException>(
-            () => BotwoonNavigationDefinitions.HoleAt(4),
-            "Botwoon hole index past table");
-        AssertThrows<InvalidDataException>(
-            () => BotwoonNavigationDefinitions.PathForChoice(-1),
-            "Botwoon path choice before table");
-        AssertThrows<InvalidDataException>(
-            () => BotwoonNavigationDefinitions.PathForChoice(32),
-            "Botwoon path choice past table");
-        AssertThrows<InvalidDataException>(
-            () => BotwoonNavigationDefinitions.MovementSample(-1),
-            "Botwoon movement sample before corpus");
-        AssertThrows<InvalidDataException>(
-            () => BotwoonNavigationDefinitions.MovementSample(BotwoonMovementSampleData.Count),
-            "Botwoon movement sample after corpus");
-
-        var invalidEnemies = new RoomEnemySystem(new EnemySession());
-        RoomEnemySlot invalidHead = invalidEnemies.SlotTable.Slots[0];
-        var invalidState = new BotwoonEnemyState()
-        {
-            MovementFunction = BotwoonMovementFunction.LoadAuthoredPath,
-            PathChoice = BotwoonNavigationDefinitions.PathChoiceCount,
-            PathSampleIndex = 77,
-            PathDirection = -7,
-            TargetHoleIndex = 3,
-        };
-        AssertThrows<InvalidDataException>(
-            () => runMovement(invalidHead, invalidState),
-            "Botwoon invalid production path selector");
-        AssertEqual(77, invalidState.PathSampleIndex,
-            "Botwoon invalid path leaves sample unchanged");
-        AssertEqual((short)-7, invalidState.PathDirection,
-            "Botwoon invalid path leaves direction unchanged");
-        AssertEqual(3, invalidState.TargetHoleIndex,
-            "Botwoon invalid path leaves target unchanged");
-        AssertEqual(BotwoonMovementFunction.LoadAuthoredPath, invalidState.MovementFunction,
-            "Botwoon invalid path leaves callback unchanged");
+            () => BotwoonNavigation.HasStep(first, first.Steps.Length + 1),
+            "Botwoon path position past the walk's end");
 
         Console.WriteLine(
-            $"Botwoon navigation definitions: 144 native words, {movementSampleCount:N0} signed " +
-            "movement pairs in both directions, all 32 real descriptor handoffs, four movement " +
-            "targets and rectangle boundaries pass with fixed definition reads forbidden.");
+            $"Botwoon navigation definitions: 144 native words, all {BotwoonPathDefinitions.Paths.Length} authored " +
+            $"paths step for step, {movementStepCount:N0} walk positions in both directions, all 32 descriptor " +
+            "walks, four movement targets and rectangle boundaries pass.");
     }
 
 

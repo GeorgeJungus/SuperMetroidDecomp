@@ -1,15 +1,26 @@
 namespace SuperMetroid.Core.Enemies.Corpses;
 
-/// <summary>Compiled bank-$A9 corpse-rotting metadata for the dead Torizo actor.</summary>
+/// <summary>How the dead Torizo's corpse rots.</summary>
 internal static class DeadTorizoCorpseDefinitions
 {
-    /// <summary>
-    /// <c>CorpseRottingDefinitions_Torizo</c> at <c>$A9:DD58-$A9:DD67</c> and
-    /// its derived wrap offset from <c>CorpseRottingTileRowOffsets_Torizo+2</c>
-    /// at <c>$A9:E228</c>.
-    /// </summary>
-    internal static readonly DeadTorizoCorpseDefinition Corpse = new(
-        RottingTablePointer: 0x9000,
-        EntryCount: 0x0060,
-        WrapOffset: 0x0134);
+    /// <summary>The corpse's height in pixel rows, each of which its rot schedule drops.</summary>
+    internal const int RowCount = 96;
+
+    /// <summary>The pixel rows of the corpse's sand heap.</summary>
+    internal const int SandRowCount = 16;
+
+    /// <summary>The lines of sand that fall, one row each, from the heap's last row up.</summary>
+    internal const int SandLines = 15;
+
+    /// <summary>The rot updates between one line of sand falling and the next.</summary>
+    internal const int RotUpdatesPerSandLine = 15;
+
+    /// <summary>The speed the corpse falls at when it starts to rot: a thirty-second of a pixel an update.</summary>
+    internal static SignedEightEight StartingFallSpeed { get; } = SignedEightEight.FromPixelFraction(1, 32);
+
+    /// <summary>How much the rotting corpse's fall speeds up each update.</summary>
+    internal static SignedEightEight RotGravity { get; } = SignedEightEight.FromPixelFraction(1, 256);
+
+    /// <summary>The room point each fallen row's dust cloud is spread right from, whichever room the corpse lies in.</summary>
+    internal static readonly Position16<RoomPixels> DustOrigin = new(272, 188);
 }

@@ -1,4 +1,5 @@
 using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.Core.World;
@@ -6,38 +7,36 @@ using SuperMetroid.Core.World;
 namespace SuperMetroid.Verification.Samus.Abilities;
 
 /// <summary>One stationary retail Ripper in a constructed population; its AI/header remain ROM-authored.</summary>
-[CpuBusBoundary("exact bus test: constructed enemy population fixture overlaying one Ripper's population and tileset bytes on a live bus")]
 internal sealed class CrystalFlashContactPopulation(ISnesAddressSpace inner, Position16<RoomPixels> position) :
     ISnesWritableAddressSpace, IRoomEnemyDefinitionSource
 {
+    /// <summary>Reads the wrapped address space's cartridge byte.</summary>
+    public byte ReadCartridgeByte(int address) => inner.ReadCartridgeByte(address);
+
     /// <summary>Uses the retail enemy header for the constructed Ripper population.</summary>
     public RoomEnemyDefinition ReadEnemyDefinition(EnemyDefinitionId pointer) =>
-        RoomEnemyDefinitionCatalog.Get(pointer);
+        RoomEnemyDefinitionLookup.Get(pointer);
 
-    /// <summary>Places one stationary Ripper at Samus's contact position for the damage frame.</summary>
+    /// <summary>
+    /// Places one stationary Ripper at Samus's contact position for the damage frame, drawn under a retail set that loads a
+    /// Ripper first, as this fixture's did, so it draws in a variant the installation composes (#1435, #1599).
+    /// </summary>
     public RoomEnemyPopulationDefinition ReadEnemyPopulation(ushort pointer)
     {
         if (pointer != CrystalFlashContactDefinitions.Pointer)
             throw new ArgumentOutOfRangeException(nameof(pointer));
-        return new RoomEnemyPopulationDefinition("Crystal Flash contact Ripper",
+        var population = new PlacedRoomEnemyPopulationDefinition("Crystal Flash contact Ripper",
         [
-            new RoomEnemyPopulationRecord(CrystalFlashContactDefinitions.RipperHeader, position, 0, EnemyPropertyWord.FromNativeWord(CrystalFlashContactDefinitions.Properties), default, 0, 0),
+            SuperMetroid.AssetExtraction.Enemies.RoomEnemyPopulationRecordCodec.Decode(CrystalFlashContactDefinitions.RipperHeader,
+                position.X, position.Y, 0, CrystalFlashContactDefinitions.Properties, 0, 0, 0),
         ], 0);
-    }
-
-    /// <summary>Associates the constructed population with its retail Ripper graphics header.</summary>
-    public static RoomEnemyGraphicsSetDefinition ReadEnemyGraphicsSet(ushort pointer)
-    {
-        if (pointer != CrystalFlashContactDefinitions.Pointer)
-            throw new ArgumentOutOfRangeException(nameof(pointer));
-        return new RoomEnemyGraphicsSetDefinition("Crystal Flash contact Ripper",
-        [
-            new RoomEnemyGraphicsSetHeader(CrystalFlashContactDefinitions.RipperHeader, 0),
-        ]);
+        SuperMetroid.TestSupport.RepositoryInstallation.Verification.FixturePopulationSets.Record(population,
+            SuperMetroid.AssetExtraction.Enemies.RoomEnemyGraphicsSetDefinitions.RedTower);
+        return population;
     }
 
     /// <summary>Uses the compiled falling-tube placement; this fixture constructs none.</summary>
-    public RoomEnemyPopulationRecord ReadFallingTubePopulation(SuperMetroid.Core.Enemies.MotherBrainTubePiece piece) =>
+    public RoomEnemyPlacement ReadFallingTubePopulation(SuperMetroid.Core.Enemies.MotherBrainTubePiece piece) =>
         CompiledRoomEnemyDefinitions.Instance.ReadFallingTubePopulation(piece);
 
     /// <summary>Overlays synthetic population and tileset records while delegating other addresses to the retail bus.</summary>

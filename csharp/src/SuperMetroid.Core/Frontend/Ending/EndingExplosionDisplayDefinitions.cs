@@ -1,18 +1,15 @@
+using SuperMetroid.Core.Frontend.Ending.Artwork;
 namespace SuperMetroid.Core.Frontend.Ending;
 
-/// <summary>SNES background map and scanout settings used across the ending explosion's display phases.</summary>
+/// <summary>Which explosion picture each part of the ending's Zebes explosion shows, by the part it plays (#1626).</summary>
 internal static class EndingExplosionDisplayDefinitions
 {
-    /// <summary>Native visible scanout begins at physical line one. With BG VOFS=0, the first displayed BG row is source row one, while OBJ remains screen-relative.</summary>
-    public const ushort FirstVisibleBackgroundRow = 1;
-    /// <summary>Func117's BG1SC=$70 map before F2FA changes it.</summary>
-    public const ushort InitialMap = 0x7000;
-    /// <summary>F2FA's BG1SC=$74 map.</summary>
-    public const ushort FinaleMainMap = 0x7400;
-    /// <summary>F2FA's BG2SC=$78 map, used on both screens.</summary>
-    public const ushort FinaleSubMap = 0x7800;
-    /// <summary>F2B7's BG2SC=$7C map.</summary>
-    public const ushort BurstSubMap = 0x7c00;
-    /// <summary>Func117's BG12NBA=$44 gives both four-bit backgrounds character base $4000.</summary>
-    public const ushort Characters = 0x4000;
+    /// <summary>The planet's explosion, shown over the stars from the explosion's start until the finale replaces it.</summary>
+    public const EndingExplosionPicture PlanetExplosion = EndingExplosionPicture.WideExplosion;
+    /// <summary>The glow the burst adds over the planet's explosion and its debris (<see cref="EndingExplosionPicture.BurstGlow"/>).</summary>
+    public const EndingExplosionPicture BurstGlow = EndingExplosionPicture.BurstGlow;
+    /// <summary>The explosion the finale shows over its glow.</summary>
+    public const EndingExplosionPicture FinaleExplosion = EndingExplosionPicture.ConcentricExplosion;
+    /// <summary>The finale's glow: pictured behind the finale's explosion and added over the whole screen.</summary>
+    public const EndingExplosionPicture FinaleGlow = EndingExplosionPicture.Eclipse;
 }

@@ -1,154 +1,133 @@
-﻿using SuperMetroid.Core.Enemies.Projectiles;
+using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Rooms.SpriteObjects;
-using SuperMetroid.Core.Enemies.SpriteObjects;
+using SuperMetroid.Core.Enemies.EffectActors;
 
 namespace SuperMetroid.Core.Enemies.FallingSparks;
 
-/// <summary>The falling sparks species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>The falling sparks: each drops under gravity, bounces on the floor and leaves a trail.</summary>
+[RoomLifetime]
 internal sealed class FallingSparksBehavior
 {
     /// <summary>Room RNG used to choose the spark's horizontal launch delta.</summary>
     private readonly EnemyRoomBinding _room;
     /// <summary>Allocates sparks and applies their projectile definition and motion.</summary>
     private readonly EnemyProjectileEngine _projectiles;
-    /// <summary>Allocates the periodic sprite-object trail.</summary>
-    private readonly RoomSpriteObjectPool _spriteObjects;
+    /// <summary>Allocates the periodic effect-actor trail.</summary>
+    private readonly RoomEffectActors _effectActors;
+    /// <summary>How far a falling spark's floor probe creeps it down before it falls.</summary>
+    private readonly FallingSparkFloorProbe _floorProbe;
 
-    /// <summary>Binds room RNG, projectile allocation, and sprite-object trail ownership.</summary>
-    internal FallingSparksBehavior(EnemyRoomBinding room, EnemyProjectileEngine projectiles, RoomSpriteObjectPool spriteObjects)
+    /// <summary>Binds room RNG, projectile allocation, effect-actor trail ownership and the floor probe's creep.</summary>
+    internal FallingSparksBehavior(EnemyRoomBinding room, EnemyProjectileEngine projectiles, RoomEffectActors effectActors,
+        FallingSparkFloorProbe floorProbe)
     {
         _room = room;
         _projectiles = projectiles;
-        _spriteObjects = spriteObjects;
+        _effectActors = effectActors;
+        _floorProbe = floorProbe;
     }
 
-    /// <summary>Allocates and initializes enemy projectile <c>$86:F498</c>.</summary>
-    internal void SpawnFallingSpark(RoomEnemySlot source)
+    /// <summary>Allocates and initializes a falling spark projectile.</summary>
+    internal void SpawnFallingSpark(RoomEnemyOccupant occupant, RoomEnemyPlace source)
     {
-        RoomEnemyProjectileSlot? projectile = _projectiles.AllocateEnemyProjectile();
+        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.FallingSpark, Spark, SpriteGraphics.SpawnedBy(occupant, source.Shading));
         if (projectile is null)
             return;
 
-        // The common spawn routine first copies definition $F498, including its blank
-        // startup map, $F3F0 pre-instruction, $F353 list, radii, property flags, damage,
-        // and interaction behavior. Initializer $F391 then owns only the source position,
-        // aliased motion words, and RNG-selected horizontal delta below.
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
-            projectile,
-            RoomEnemyProjectileKind.FallingSpark,
-            unchecked((ushort)(source.VramTilesIndex | source.PaletteIndex)));
-        projectile.Position = new(new(source.Position.X.Whole, source.Position.X.Fraction), new(unchecked((ushort)(source.Position.Y.Whole + 8)), source.Position.Y.Fraction));
+        // The spark starts as its definition has it: blank at first, with its animation, size, damage and the way it
+        // touches Samus. It then appears below its source, still, and drifts sideways by a random launch.
+        projectile.StartAnimation(new FallingSparkAnimation(FallingSparkSegment.Falling));
+        projectile.Position = source.Position.WithWholeY(source.Position.Y.Whole + FallingSparkMotionDefinitions.SpawnBelowSource);
 
-        // `$86:F391` zeros both ordinary velocity words, then calls the shared RNG. The
-        // horizontal table is one record short. The compiled definition retains the
-        // final RNG outcome's instruction-byte overread, including its signed delta.
-        projectile.Velocity = new(new SnesSignedEightEight(0), new SnesSignedEightEight(0));
+        // The setup zeros both ordinary velocities, then takes a random number. The
+        // authored launches are one short of the eight selections; the last selection drifts by
+        // FallingSparkUnauthoredLaunch.
+        projectile.Velocity = new(SignedEightEight.Zero, SignedEightEight.Zero);
         Func<int> nextRandom = _room.Random.Generate;
-        SnesSignedSixteenSixteen launch = FallingSparkLaunchDefinitions.FromRandom(nextRandom());
-        projectile.Variable1 = launch.WholeWord;
-        projectile.Variable0 = launch.Fraction;
-
+        SignedSixteenSixteen launch = FallingSparkLaunchDefinitions.Launch.Choose(nextRandom())
+            .DriftWith(() => _room.Session.Overreads.FallingSparkUnauthoredLaunch);
+        Spark.States.Start(projectile, new FallingSparkState(launch));
     }
 
-    /// <summary>Ports pre-instruction <c>$86:F3F0</c> without renaming its aliased fields.</summary>
-    internal void RunFallingSparkPreInstruction(
-        RoomEnemyProjectileSlot projectile,
+
+    /// <summary>Moves the falling spark one update.</summary>
+    private void FallFallingSpark(
+        EnemyProjectile projectile,
         RoomLevelData level,
-        int nmiFrameCounter8)
+        int frameCycle)
     {
-        // A nonnegative vertical whole word first passes through the generic signed-8.8
-        // collision helper. The helper's accepted subpixel movement is *additional* to the
-        // manual 16.16 movement below; omitting it shifts the floor-contact frame.
-        if (unchecked((short)projectile.Velocity.Y.RawValue) >= 0)
+        // A falling spark first looks for the floor: the probe creeps it down (FallingSparkFloorProbe) through the
+        // enemy projectiles' block collision, slope reactions included, and the creep stays on top of the spark's own
+        // fall below.
+        FallingSparkState spark = Spark.States.Of(projectile);
+        if (!spark.VerticalSpeed.IsNegative)
         {
-            // The spark's whole velocity word passes through the shared signed-8.8
-            // Move_EnemyProjectile_Vertically ($86:897B), including its slope reactions.
-            if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Vertical))
+            if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, Axis.Vertical, _floorProbe.CreepFor(spark.VerticalSpeed)))
             {
                 BeginFallingSparkFloorImpact(projectile);
                 return;
             }
 
-            uint acceleratedFraction = (uint)projectile.Velocity.X.RawValue + 16384;
-            projectile.Velocity = projectile.Velocity.WithX(new SnesSignedEightEight(unchecked((ushort)acceleratedFraction)));
-            ushort acceleratedWhole = unchecked((ushort)(
-                projectile.Velocity.Y.RawValue + SnesCarry.OutOfWord(acceleratedFraction)));
+            // Gravity adds to the speed's fraction; a fraction that passes a whole pixel raises the
+            // whole speed by one.
+            SignedSixteenSixteen accelerated = spark.VerticalSpeed + FallingSparkMotionDefinitions.Gravity;
 
-            // CMP #$0004 / BCS deliberately stops storing the whole word once it reaches
-            // four. The fractional word still received its $4000 increment immediately
-            // before this test, reproducing the cartridge's slightly asymmetric cap.
-            if (acceleratedWhole < 4)
-                projectile.Velocity = projectile.Velocity.WithY(new SnesSignedEightEight(acceleratedWhole));
+            // The whole speed stops rising once it would reach its terminal speed. The fraction still keeps its
+            // gravity's increment, giving the slightly asymmetric cap.
+            spark.VerticalSpeed = accelerated.WholePixels < FallingSparkMotionDefinitions.TerminalWholeSpeed
+                ? accelerated
+                : accelerated.WithWholePixels(spark.VerticalSpeed.WholePixels);
         }
 
         AddFallingSparkVerticalVelocity(projectile);
         AddFallingSparkHorizontalVelocity(projectile);
 
-        if ((nmiFrameCounter8 & 3) == 0)
+        if (FallingSparkCadenceDefinitions.SparkTrail.IsDue(frameCycle))
             SpawnFallingSparkTrail(projectile);
     }
 
-    /// <summary>Adds the aliased 16.16 vertical velocity to spark position with fractional carry.</summary>
-    private static void AddFallingSparkVerticalVelocity(
-        RoomEnemyProjectileSlot projectile)
-    {
-        uint fraction = (uint)projectile.Position.Y.Fraction + projectile.Velocity.X.RawValue;
-        projectile.Position = projectile.Position.WithFractionY(unchecked((ushort)fraction));
-        projectile.Position = projectile.Position.WithWholeY(unchecked((ushort)(
-            projectile.Position.Y.Whole + projectile.Velocity.Y.RawValue + SnesCarry.OutOfWord(fraction))));
-    }
+    /// <summary>Moves the spark by its vertical speed, a fraction past a whole pixel carrying into the whole
+    /// pixels.</summary>
+    private void AddFallingSparkVerticalVelocity(
+        EnemyProjectile projectile) =>
+        projectile.Position = projectile.Position.AdvanceY(Spark.States.Of(projectile).VerticalSpeed);
 
-    /// <summary>Adds the spark's Variable1:Variable0 horizontal delta with fractional carry.</summary>
-    internal static void AddFallingSparkHorizontalVelocity(
-        RoomEnemyProjectileSlot projectile)
-    {
-        uint fraction = (uint)projectile.Position.X.Fraction + checked((ushort)projectile.Variable0);
-        projectile.Position = projectile.Position.WithFractionX(unchecked((ushort)fraction));
-        projectile.Position = projectile.Position.WithWholeX(unchecked((ushort)(
-            projectile.Position.X.Whole + projectile.Variable1 + SnesCarry.OutOfWord(fraction))));
-    }
+    /// <summary>Moves the spark by its horizontal drift, a fraction past a whole pixel carrying into the whole
+    /// pixels.</summary>
+    private void AddFallingSparkHorizontalVelocity(
+        EnemyProjectile projectile) =>
+        projectile.Position = projectile.Position.AdvanceX(Spark.States.Of(projectile).HorizontalStep);
 
     /// <summary>
-    /// Switches a falling spark to its floor-impact program and scales its stored
-    /// horizontal delta by four with native carry propagation.
+    /// Switches a falling spark to its floor-impact animation and scales its sideways drift, a fraction past a whole
+    /// pixel carrying into the whole pixels.
     /// </summary>
-    internal static void BeginFallingSparkFloorImpact(RoomEnemyProjectileSlot projectile)
+    private void BeginFallingSparkFloorImpact(EnemyProjectile projectile)
     {
-        projectile.StartAnimation(new FallingSparkAnimation(FallingSparkProgram.HitFloor));
+        projectile.StartAnimation(new FallingSparkAnimation(FallingSparkSegment.HitFloor));
 
-        // Two paired ASL/ROL operations multiply the signed 16.16 horizontal delta by
-        // four without losing carry between its fraction and whole words.
-        for (int shift = 0; shift < 2; shift++)
-        {
-            uint doubledFraction = (uint)projectile.Variable0 << 1;
-            projectile.Variable0 = unchecked((ushort)doubledFraction);
-            projectile.Variable1 = unchecked((ushort)(
-                ((uint)projectile.Variable1 << 1) | SnesCarry.OutOfWord(doubledFraction)));
-        }
+        // The impact scales up the sideways drift, wrapping round past the largest drift: the unauthored launch the last
+        // random selection reads can be any drift, so its scaled drift can pass the largest the drift holds.
+        FallingSparkState spark = Spark.States.Of(projectile);
+        spark.HorizontalStep *= FallingSparkMotionDefinitions.ImpactDriftScale;
 
-        // The same aliased pair now represents vertical -0.5 in 16.16. Because the whole
-        // word is negative, later frames skip collision and gravity while the impact spark
-        // arcs upward through its eleven-frame blinking animation.
-        projectile.Velocity = new(SnesSignedEightEight.FromSignedRaw(short.MinValue), SnesSignedEightEight.FromSignedRaw(-1));
-        projectile.Position = projectile.Position.WithWholeY(unchecked((ushort)(projectile.Position.Y.Whole - 2)));
+        // While the bounce carries the spark upward, later updates skip collision and gravity as the
+        // impact spark arcs through its eleven-frame blinking animation.
+        spark.VerticalSpeed = FallingSparkMotionDefinitions.ImpactBounce;
+        projectile.Position = projectile.Position.WithWholeY(projectile.Position.Y.Whole - FallingSparkMotionDefinitions.ImpactLift);
     }
 
     /// <summary>Spawns a trail object at the spark's current whole-pixel position.</summary>
-    private void SpawnFallingSparkTrail(RoomEnemyProjectileSlot projectile)
+    private void SpawnFallingSparkTrail(EnemyProjectile projectile)
     {
-        _ = _spriteObjects.SpawnRoomSpriteObject(
+        _ = _effectActors.SpawnRoomEffectActor(
             projectile.Position.Whole,
-            RoomSpriteObjectKind.FallingSparkTrail,
-            checked((ushort)projectile.GraphicsIndex));
+            RoomEffectActorKind.FallingSparkTrail,
+            projectile.Graphics);
     }
 
-    /// <summary>Connects the falling-spark pre-instruction to the projectile handler table.</summary>
-    internal void RegisterFallingSparksProjectiles(EnemyProjectileHandlerTable table)
-    {
-        table.RegisterPreInstruction(context =>
-        {
-            RunFallingSparkPreInstruction(context.Projectile, context.Level, context.NmiFrameCounter8);
-        }, EnemyProjectilePreInstruction.FallingSpark);
-    }
+    /// <summary>A falling spark (#1760): it drops under gravity, bouncing on the floor and leaving a trail.</summary>
+    private StatefulSingleMotionProjectileBehavior<FallingSparkState> Spark => field ??= new(
+        context => FallFallingSpark(context.Projectile, context.Level, context.ShortCounter));
 }

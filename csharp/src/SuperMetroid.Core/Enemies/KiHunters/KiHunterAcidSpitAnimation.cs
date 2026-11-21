@@ -1,17 +1,14 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.KiHunters.Artwork;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Projectiles;
 
 namespace SuperMetroid.Core.Enemies.KiHunters;
 
 /// <summary>Ki-Hunter acid spit's typed animation.</summary>
-internal sealed class KiHunterAcidSpitAnimation(KiHunterAcidSpitProgram program)
-    : EnemyProjectileProgramAnimation<KiHunterAcidSpitProgram, KiHunterAcidSpitFrame, EnemyProjectileCommonCue>(program)
+/// <param name="owner">The family's cue owner, which carries out the events the animation raises (#2571).</param>
+/// <param name="segment">Where the animation starts.</param>
+internal sealed class KiHunterAcidSpitAnimation(IEnemyProjectileCues<KiHunterAcidSpitCue> owner, KiHunterAcidSpitSegment segment)
+    : EnemyProjectileFrameAnimation<KiHunterAcidSpitSegment, KiHunterAcidSpitCue>(segment, KiHunterAcidSpitAnimations.StartingAt[segment], EnemyProjectileCueRunner<KiHunterAcidSpitSegment, KiHunterAcidSpitCue>.By(owner))
 {
     /// <inheritdoc/>
-    private protected override AnimationProgramSet<KiHunterAcidSpitProgram, KiHunterAcidSpitFrame, EnemyProjectileCommonCue> Programs => KiHunterAcidSpitAnimations.Programs;
-
-    /// <inheritdoc/>
-    private protected override EnemyProjectileFrameId Present(KiHunterAcidSpitFrame frame) =>
-        KiHunterAcidSpitFrameDefinitions.ShownProjectileFrames[frame];
+    private protected override AnimationSegments<KiHunterAcidSpitSegment, EnemyProjectileFrameId, KiHunterAcidSpitCue> Segments => KiHunterAcidSpitAnimations.Segments;
 }

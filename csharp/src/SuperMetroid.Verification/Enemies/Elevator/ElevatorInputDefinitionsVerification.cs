@@ -1,5 +1,5 @@
+using SuperMetroid.TestSupport.SamusNativeCodecs;
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Elevator;
@@ -15,51 +15,48 @@ using SuperMetroid.Core.World;
 internal static class ElevatorInputDefinitionsVerification
 {
     /// <summary>Confirms both direction offsets and departure paths while forbidding migrated mask reads at runtime.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for elevator input definitions")]
-    internal static void VerifyElevatorInputDefinitions(SuperMetroidAddressSpace rom)
+    internal static void VerifyElevatorInputDefinitions(CartridgeImportAddressSpace rom)
     {
         Suite(nameof(VerifyElevatorDirectionInputMapping), () => VerifyElevatorDirectionInputMapping(rom));
-        using var artworkDirectory = new TestScratchDirectory("map-catalog");
-        SuperMetroid.AssetExtraction.Samus.SamusBodyArtworkFiles.Extract(rom, artworkDirectory.Root,
-            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(Path.GetFullPath("Super Metroid.smc")))));
-        var bodyArtwork = SuperMetroid.AssetExtraction.Samus.SamusBodyArtworkFiles.Load(artworkDirectory.Root, null);
+        var bodyArtwork = InstalledFixtures.SamusBody;
         const int inputTable = 0xa394e2;
 
         for (ushort direction = 0; direction < 2; direction++)
         {
             ushort tableByteOffset = (ushort)(direction * 2);
-            SnesButton native = (SnesButton)CartridgeImportSource.Require(rom).ReadCartridgeWord(inputTable + tableByteOffset);
+            VerticalDirection travel = direction == 0 ? VerticalDirection.Down : VerticalDirection.Up;
+            GameplayAction native = GameplayActionWordCodec.FromJoypadWord(rom.ReadCartridgeWord(inputTable + tableByteOffset), "native elevator departure mask");
 
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
             enemies.VerificationServices().IsAreaBossDefeated = () => true;
-            Action<RoomEnemySlot, SamusState> initialize = enemies.ElevatorBehavior.InitializeElevator;
-            Action<RoomEnemySlot, ElevatorEnemyState, SamusState, SnesButton,
-                    SamusProjectileSystem?> wait = enemies.ElevatorBehavior.WaitForElevatorDirectionInput;
+            Action<RoomEnemyPlace, SamusState> initialize = (fixturePlace, fixtureArg1) => enemies.ElevatorBehavior.InitializeElevator(fixturePlace.HeldOccupant(), fixturePlace, fixtureArg1);
+            Action<RoomEnemyPlace, SamusState, GameplayAction,
+                    SamusProjectileSystem> wait = (fixturePlace, fixtureArg1, fixtureArg2, fixtureArg3) => enemies.ElevatorBehavior.WaitForElevatorDirectionInput(fixturePlace.HeldOccupant(), fixturePlace, fixtureArg1, fixtureArg2, fixtureArg3);
 
-            RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-            slot.Bind(EnemyDefinitionId.Elevator, slot.Definition);
-            slot.SetSpawnParameter1(direction);
-            slot.Position = slot.Position.WithWhole(new(0x0100, 0x0180));
-            var samus = new SamusState();
-            samus.Presentation.TileTransfers.BindArtwork(bodyArtwork);
-            initialize(slot, samus);
-            ElevatorEnemyState elevator = enemies.ElevatorStates[0] ?? throw new InvalidOperationException("Verification requires enemies.ElevatorStates[0].");
-            AssertEqual(tableByteOffset, elevator.DirectionTableByteOffset,
-                $"elevator doubled direction offset {direction}");
+            RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+            place.Bind(EnemyDefinitionId.Elevator, place.KeptDefinition);
+            place.SetSpawnParameter1(EnemyDefinitionId.Elevator, direction);
+            place.Position = place.Position.WithWhole(new(0x0100, 0x0180));
+            var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork());
+            samus.BindBodyFixture(bodyArtwork);
+            initialize(place, samus);
+            AssertEqual(travel, place.HeldOccupant().SpawnSettings<ElevatorSpawnSettings>().Direction,
+                $"elevator parameter {direction} travels {travel}");
 
-            SnesButton opposite = (SnesButton)(SnesLittleEndian.Word(rom.ReadCartridgeByte(inputTable + (direction == 0 ? 2 : 0)), rom.ReadCartridgeByte(inputTable + (direction == 0 ? 3 : 1))));
+            GameplayAction opposite = GameplayActionWordCodec.FromJoypadWord(LittleEndianBytes.Word(rom.ReadCartridgeByte(inputTable + (direction == 0 ? 2 : 0)), rom.ReadCartridgeByte(inputTable + (direction == 0 ? 3 : 1))), "native opposite elevator mask");
             ElevatorActorStatus before = enemies.ElevatorBehavior.ElevatorStatus;
             enemies.ElevatorBehavior.PublishElevatorDoorContact();
-            wait(slot, elevator, samus, opposite, null);
+            wait(place, samus, opposite, SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.CreateProjectileSystem());
             AssertEqual(before, enemies.ElevatorBehavior.ElevatorStatus, "opposite elevator direction cannot start departure");
             AssertEqual(0, enemies.Audio.SoundRequests.Count, "opposite elevator input queues no departure sounds");
             enemies.ElevatorBehavior.PublishElevatorDoorContact();
-            wait(slot, elevator, samus, native, null);
+            wait(place, samus, native, SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.CreateProjectileSystem());
             AssertEqual(ElevatorActorStatus.Departing, enemies.ElevatorBehavior.ElevatorStatus,
                 $"elevator departure input {direction}");
-            AssertEqual(ElevatorFrameEvent.DepartureStarted, enemies.LastEnemyFrame.Elevator,
+            AssertTrue(enemies.LastEnemyFrame.Reports(new ElevatorEvent(ElevatorFrameEvent.DepartureStarted)),
                 $"elevator departure event {direction}");
-            AssertEqual(true, samus.Control.AlphaLocked, $"elevator Samus input lock {direction}");
+            AssertEqual(travel, enemies.ElevatorBehavior.ElevatorTravel, $"elevator departure {direction} sets the ride's way (#2531)");
+            AssertEqual(true, samus.Control.InputLocked, $"elevator Samus input lock {direction}");
             AssertEqual(2, enemies.Audio.SoundRequests.Count, $"elevator departure sounds {direction}");
         }
 
@@ -67,18 +64,15 @@ internal static class ElevatorInputDefinitionsVerification
             "Elevator input definitions: both native masks and real departure paths pass with table reads forbidden.");
     }
 
-    /// <summary>Checks the two supported word offsets against $A3:94E2 and rejects malformed offsets.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for elevator direction input mapping")]
-    private static void VerifyElevatorDirectionInputMapping(SuperMetroidAddressSpace rom)
+    /// <summary>Checks both directions' inputs against the two-entry mask table at $A3:94E2.</summary>
+    private static void VerifyElevatorDirectionInputMapping(CartridgeImportAddressSpace rom)
     {
-        foreach (ushort offset in new ushort[] { 0, 2 })
+        VerticalDirection[] tableOrder = [VerticalDirection.Down, VerticalDirection.Up];
+        for (int entry = 0; entry < tableOrder.Length; entry++)
         {
-            int address = 0xa394e2 + offset;
-            ushort native = CartridgeImportSource.Require(rom).ReadCartridgeWord(address);
-            AssertEqual((SnesButton)native, ElevatorActorDefinitions.RequiredDirectionInput(offset), "elevator named direction matches native mask");
+            ushort native = rom.ReadCartridgeWord(0xa394e2 + entry * 2);
+            AssertEqual(GameplayActionWordCodec.FromJoypadWord(native, "native elevator direction mask"), ElevatorActorDefinitions.RequiredDirectionInputs[tableOrder[entry]], "elevator named direction matches native mask");
         }
-        foreach (ushort offset in new ushort[] { 1, 3, 4, 5, 0x100, 0x102, 0xfffe, 0xffff })
-            AssertThrows<InvalidDataException>(() => ElevatorActorDefinitions.RequiredDirectionInput(offset), "elevator invalid full-word direction offset");
     }
 
 }

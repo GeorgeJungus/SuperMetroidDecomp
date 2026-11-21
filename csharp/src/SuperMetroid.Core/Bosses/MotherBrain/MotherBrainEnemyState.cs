@@ -1,240 +1,336 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Escape;
+using SuperMetroid.Core.Rooms.Backgrounds;
 
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
 /// <summary>
-/// Shared state behind retail enemy records <c>$EC7F</c> (body) and <c>$EC3F</c> (brain).
-/// The SNES stores most of these words in named extended WRAM rather than in either common
-/// <c>$40</c>-byte enemy slot. A dedicated object therefore preserves both the physical slot
-/// boundary and the original one-owner/two-record relationship.
+/// Shared state behind Mother Brain's two enemies, the body and the brain.
+/// Most of these values belong to neither enemy. A dedicated object therefore keeps both enemies' places in the room
+/// separate while one owner serves the two.
 /// </summary>
-public sealed class MotherBrainEnemyState
+public sealed class MotherBrainEnemyState : SuperMetroid.Core.Enemies.BossBodies.IBossBodyShowing
 {
-    /// <summary>Starts the shared encounter state with the physical body slot before the head is attached.</summary>
-    internal MotherBrainEnemyState(RoomEnemySlot body) => Body = body;
+    /// <inheritdoc />
+    Position16<RoomPixels>? SuperMetroid.Core.Enemies.BossBodies.IBossBodyShowing.BodyPlacement => BodyPlacedAt;
 
-    /// <summary>Physical slot zero, enemy definition <c>$EC7F</c>.</summary>
-    public RoomEnemySlot Body { get; }
+    /// <inheritdoc />
+    bool SuperMetroid.Core.Enemies.BossBodies.IBossBodyShowing.BodyHidden => DeathHidesBodyLayer;
 
-    /// <summary>Physical slot one, enemy definition <c>$EC3F</c>.</summary>
-    public RoomEnemySlot Head { get => field ?? throw new InvalidOperationException("Mother Brain's head slot is not attached; head initialization attaches it."); internal set; }
+    /// <inheritdoc/>
+    bool SuperMetroid.Core.Enemies.BossBodies.IBossBodyShowing.HidesBackgroundLayer => DeathHidesBodyLayer;
+
+    /// <summary>Starts the shared encounter state with her body and her head (#2298).</summary>
+    /// <param name="body">The enemy holding her body's place, which begins the encounter as it sets up.</param>
+    /// <param name="head">Her head's place, which her room lists right after her body.</param>
+    /// <param name="walk">The walk credit the encounter's setup creates for it.</param>
+    /// <param name="bursts">The burst cycle the encounter's setup creates for it (#1872).</param>
+    /// <param name="brain">The brain animation the encounter's setup creates for it (#2317).</param>
+    /// <param name="zebesWarning">The room's background warning, which her death types Zebes's warning on.</param>
+    internal MotherBrainEnemyState(RoomEnemyOccupant body, RoomEnemyPlace head, MotherBrainWalkCounter walk, MotherBrainBurstCycle bursts,
+        MotherBrainBrainAnimation brain, RoomWarning zebesWarning)
+    {
+        ZebesWarning = Ensure.NotNull(zebesWarning);
+        BodyOccupant = Ensure.NotNull(body);
+        Head = Ensure.NotNull(head);
+        Walk = Ensure.NotNull(walk);
+        Bursts = Ensure.NotNull(bursts);
+        Brain = Ensure.NotNull(brain);
+        BodyParts = SuperMetroid.Core.Enemies.BossBodies.BossBodyParts.Hidden(SuperMetroid.Core.Enemies.BossBodies.BossBodyOwner.MotherBrain, this);
+    }
 
     /// <summary>
-    /// Exact <c>$7E:9000/$7E:9700</c> corpse graphics and rot-table producer initialized by
-    /// the head record even though it is not consumed until the much later death sequence.
+    /// The room's background warning, which her death types Zebes's warning on (#1555, #2554): the glyphs typed, in the order
+    /// typed, each at its background cell. It lasts the room, as the encounter does.
     /// </summary>
-    public MotherBrainCorpseRottingState CorpseRotting { get; } = new();
+    internal RoomWarning ZebesWarning { get; }
 
-    /// <summary>The encounter stage that shot, bomb and footstep handling branch on; the glass phase at room entry.</summary>
+    /// <summary>
+    /// The parts her body layer shows (#1466, #1515), which her setup attaches to the room's display and her body's frames
+    /// show on; hidden until her phase-two transition reveals it.
+    /// </summary>
+    internal SuperMetroid.Core.Enemies.BossBodies.BossBodyParts BodyParts { get; }
+
+    /// <summary>
+    /// The enemy holding her body's place (#2558), which owns the encounter: its definition's damage is her contact damage,
+    /// which her body's, brain's and neck's touches and her laser deal.
+    /// </summary>
+    public RoomEnemyOccupant BodyOccupant { get; }
+
+    /// <summary>Her body, which owns the encounter and runs first.</summary>
+    public RoomEnemyPlace Body => BodyOccupant.Place;
+
+    /// <summary>Her head, the brain, which her room lists right after her body: her body's setup begins the encounter with it (#2298).</summary>
+    public RoomEnemyPlace Head { get; }
+
+    /// <summary>The encounter stage that shot, bomb and footstep handling depend on; the glass phase at room entry.</summary>
     public MotherBrainForm Form { get; internal set; }
 
     /// <summary>The contact regions that currently hurt Samus: the brain alone at room entry, all three from the ascent.</summary>
     public MotherBrainHitboxParts HitboxesEnabled { get; internal set; }
 
-    /// <summary>The body record's bank-$A9 function pointer, selecting first-phase, resurrection, combat, or cutscene control for its next AI turn.</summary>
-    public MotherBrainBodyFunction Function { get; internal set; }
-    /// <summary>The brain record's independent bank-$A9 function pointer selecting its custom head-only or head-and-neck draw setup.</summary>
-    public MotherBrainBrainFunction BrainFunction { get; internal set; }
-
     /// <summary>
-    /// Native <c>mbn_var_F</c>. Every fake-death pause decrements this unsigned word and
-    /// branches when bit 15 becomes set; zero therefore expires immediately to $FFFF.
+    /// The stage her body is in (#2208), which names the type of the phase it runs on its next AI turn; setting a stage's
+    /// phase enters that stage. Her body's setup leaves it in the <see cref="MotherBrainBodyStage.Glass"/> stage.
     /// </summary>
-    public NativeCountdown FunctionTimer { get; internal set; }
+    public MotherBrainBodyStage Stage => step.Stage;
+
+    /// <summary>The stage the body is in with the phase of it it runs, one value (#2560): no phase of another stage is held.</summary>
+    private BossStagePhase<MotherBrainBodyStage> step = new BossStagePhase<MotherBrainBodyStage>.Phaseless(MotherBrainBodyStage.Glass);
+
+    /// <summary>The phase of the <see cref="MotherBrainBodyStage.FakeDeathDescent"/> stage the body runs; setting it enters that stage.</summary>
+    /// <exception cref="InvalidOperationException">The body is in another stage.</exception>
+    public MotherBrainDescentPhase DescentPhase
+    {
+        get => step is BossStagePhase<MotherBrainBodyStage>.Of<MotherBrainDescentPhase> { Stage: MotherBrainBodyStage.FakeDeathDescent } inStage ? inStage.Phase : throw NotIn(MotherBrainBodyStage.FakeDeathDescent);
+        internal set => step = new BossStagePhase<MotherBrainBodyStage>.Of<MotherBrainDescentPhase>(MotherBrainBodyStage.FakeDeathDescent, value);
+    }
+
+    /// <summary>The phase of the <see cref="MotherBrainBodyStage.FakeDeathAscent"/> stage the body runs; setting it enters that stage.</summary>
+    /// <exception cref="InvalidOperationException">The body is in another stage.</exception>
+    public MotherBrainAscentPhase AscentPhase
+    {
+        get => step is BossStagePhase<MotherBrainBodyStage>.Of<MotherBrainAscentPhase> { Stage: MotherBrainBodyStage.FakeDeathAscent } inStage ? inStage.Phase : throw NotIn(MotherBrainBodyStage.FakeDeathAscent);
+        internal set => step = new BossStagePhase<MotherBrainBodyStage>.Of<MotherBrainAscentPhase>(MotherBrainBodyStage.FakeDeathAscent, value);
+    }
+
+    /// <summary>The phase of the <see cref="MotherBrainBodyStage.Phase2Fight"/> stage the body runs; setting it enters that stage.</summary>
+    /// <exception cref="InvalidOperationException">The body is in another stage.</exception>
+    public MotherBrainPhase2FightPhase Phase2FightPhase
+    {
+        get => step is BossStagePhase<MotherBrainBodyStage>.Of<MotherBrainPhase2FightPhase> { Stage: MotherBrainBodyStage.Phase2Fight } inStage ? inStage.Phase : throw NotIn(MotherBrainBodyStage.Phase2Fight);
+        internal set => step = new BossStagePhase<MotherBrainBodyStage>.Of<MotherBrainPhase2FightPhase>(MotherBrainBodyStage.Phase2Fight, value);
+    }
+
+    /// <summary>The phase of the <see cref="MotherBrainBodyStage.RainbowBeam"/> stage the body runs; setting it enters that stage.</summary>
+    /// <exception cref="InvalidOperationException">The body is in another stage.</exception>
+    public MotherBrainRainbowPhase RainbowPhase
+    {
+        get => step is BossStagePhase<MotherBrainBodyStage>.Of<MotherBrainRainbowPhase> { Stage: MotherBrainBodyStage.RainbowBeam } inStage ? inStage.Phase : throw NotIn(MotherBrainBodyStage.RainbowBeam);
+        internal set => step = new BossStagePhase<MotherBrainBodyStage>.Of<MotherBrainRainbowPhase>(MotherBrainBodyStage.RainbowBeam, value);
+    }
+
+    /// <summary>The phase of the <see cref="MotherBrainBodyStage.FinishingSamusOff"/> stage the body runs; setting it enters that stage.</summary>
+    /// <exception cref="InvalidOperationException">The body is in another stage.</exception>
+    public MotherBrainFinishOffPhase FinishOffPhase
+    {
+        get => step is BossStagePhase<MotherBrainBodyStage>.Of<MotherBrainFinishOffPhase> { Stage: MotherBrainBodyStage.FinishingSamusOff } inStage ? inStage.Phase : throw NotIn(MotherBrainBodyStage.FinishingSamusOff);
+        internal set => step = new BossStagePhase<MotherBrainBodyStage>.Of<MotherBrainFinishOffPhase>(MotherBrainBodyStage.FinishingSamusOff, value);
+    }
+
+    /// <summary>The phase of the <see cref="MotherBrainBodyStage.DrainedByBaby"/> stage the body runs; setting it enters that stage.</summary>
+    /// <exception cref="InvalidOperationException">The body is in another stage.</exception>
+    public MotherBrainDrainedPhase DrainedPhase
+    {
+        get => step is BossStagePhase<MotherBrainBodyStage>.Of<MotherBrainDrainedPhase> { Stage: MotherBrainBodyStage.DrainedByBaby } inStage ? inStage.Phase : throw NotIn(MotherBrainBodyStage.DrainedByBaby);
+        internal set => step = new BossStagePhase<MotherBrainBodyStage>.Of<MotherBrainDrainedPhase>(MotherBrainBodyStage.DrainedByBaby, value);
+    }
+
+    /// <summary>The phase of the <see cref="MotherBrainBodyStage.Reviving"/> stage the body runs; setting it enters that stage.</summary>
+    /// <exception cref="InvalidOperationException">The body is in another stage.</exception>
+    public MotherBrainRevivalPhase RevivalPhase
+    {
+        get => step is BossStagePhase<MotherBrainBodyStage>.Of<MotherBrainRevivalPhase> { Stage: MotherBrainBodyStage.Reviving } inStage ? inStage.Phase : throw NotIn(MotherBrainBodyStage.Reviving);
+        internal set => step = new BossStagePhase<MotherBrainBodyStage>.Of<MotherBrainRevivalPhase>(MotherBrainBodyStage.Reviving, value);
+    }
+
+    /// <summary>The phase of the <see cref="MotherBrainBodyStage.Phase3Fight"/> stage the body runs; setting it enters that stage.</summary>
+    /// <exception cref="InvalidOperationException">The body is in another stage.</exception>
+    public MotherBrainPhase3FightPhase Phase3FightPhase
+    {
+        get => step is BossStagePhase<MotherBrainBodyStage>.Of<MotherBrainPhase3FightPhase> { Stage: MotherBrainBodyStage.Phase3Fight } inStage ? inStage.Phase : throw NotIn(MotherBrainBodyStage.Phase3Fight);
+        internal set => step = new BossStagePhase<MotherBrainBodyStage>.Of<MotherBrainPhase3FightPhase>(MotherBrainBodyStage.Phase3Fight, value);
+    }
+
+    /// <summary>The phase of the <see cref="MotherBrainBodyStage.Dying"/> stage the body runs; setting it enters that stage.</summary>
+    /// <exception cref="InvalidOperationException">The body is in another stage.</exception>
+    public MotherBrainDeathPhase DeathPhase
+    {
+        get => step is BossStagePhase<MotherBrainBodyStage>.Of<MotherBrainDeathPhase> { Stage: MotherBrainBodyStage.Dying } inStage ? inStage.Phase : throw NotIn(MotherBrainBodyStage.Dying);
+        internal set => step = new BossStagePhase<MotherBrainBodyStage>.Of<MotherBrainDeathPhase>(MotherBrainBodyStage.Dying, value);
+    }
+
+    /// <summary>The failure of reading a stage's phase while her body is in another.</summary>
+    private InvalidOperationException NotIn(MotherBrainBodyStage stage) =>
+        new($"Mother Brain's body is in its {Stage} stage, not {stage}.");
 
     /// <summary>
-    /// Body-animation state written by private instruction opcodes. The body AI reads this
-    /// word independently of the current spritemap, notably while waiting for the slow
+    /// The mural's row her fake death's ascent reveals next (#2211), from the top row when the reveal starts, two rows on
+    /// each update of <see cref="MotherBrainAscentPhase.DrawMural"/>; none once every row is revealed.
+    /// </summary>
+    public ListStep<MotherBrainMuralRow>? NextMuralRow { get; internal set; } = MotherBrainMuralRow.First;
+    /// <summary>The brain's independent action, selecting its custom head-only or head-and-neck draw setup.</summary>
+    public MotherBrainBrainAction BrainAction { get; internal set; }
+
+    /// <summary>
+    /// The body phase's timer (<see cref="BossCountdown"/>): every timed body phase counts it down and moves on as
+    /// it runs out.
+    /// </summary>
+    public BossCountdown PhaseTimer { get; } = new();
+
+    /// <summary>
+    /// Body-animation state written by private animation cues. The body AI reads this
+    /// pose independently of the current frame, notably while waiting for the slow
     /// post-ascent uncrouch to publish <see cref="MotherBrainBodyPose.Standing"/>.
     /// </summary>
     public MotherBrainBodyPose Pose { get; internal set; }
 
-    /// <summary>Zero-based count of fake-death grey palette steps taken, 0 through the eight-step table length plus one.</summary>
-    public int GrayFadeIndex { get; internal set; }
+    /// <summary>Her greying at her fake death playing: its colourings, each held for <see cref="MotherBrainWaitDefinitions.FakeDeathGreyStepUpdates"/>, and then it is over.</summary>
+    public MotherBrainFadeProgress FakeDeathGreying { get; } = new(MotherBrainFadeDefinitions.FakeDeathToGrey);
 
-    /// <summary>Eight-frame cadence and wrapping coordinate cursor for fake-death dust.</summary>
-    public NativeCountdown FakeDeathExplosionTimer { get; internal set; }
-    /// <summary>Wrapping index 0 through 7 into authored fake-death explosion positions; decremented modulo eight whenever the explosion timer underflows.</summary>
-    public int FakeDeathExplosionIndex { get; internal set; }
+    /// <summary>The wait before the next fake-death explosion (<see cref="MotherBrainWaitDefinitions.FakeDeathExplosionIntervalUpdates"/>).</summary>
+    public BossCountdown FakeDeathExplosionTimer { get; } = new();
+    /// <summary>
+    /// Where the next fake-death explosion bursts (#2315): each burst takes the next of
+    /// <see cref="MotherBrainTubeCollapseDefinitions.FakeDeathExplosionPositions"/>, the first after the last.
+    /// </summary>
+    public ListStep<Position16<RoomPixels>> NextFakeDeathExplosion { get; internal set; } = ListStep<Position16<RoomPixels>>.FirstOf(MotherBrainTubeCollapseDefinitions.FakeDeathExplosionPositions);
 
     /// <summary>
-    /// The room flash's current frame (#641), or null while no flash runs. Its timer counts upward, unlike enemy
-    /// instruction timers, because handler $D192 compares elapsed frames with each duration.
+    /// Her room's flash playing (#641, #2259, #2404): the shared animation player looping its images, or null while
+    /// no flash runs.
     /// </summary>
-    public int? RoomFlashFrame { get; internal set; }
-    /// <summary>Elapsed-update count for the current room-flash frame, advanced upward by $A9:D192 and reset when the frame changes; never above the frame's two-update duration.</summary>
-    public int RoomFlashTimer { get; internal set; }
+    internal ShowingAnimationPlayer<MotherBrainRoomFlashSegment, MotherBrainRoomFlashImage, NoAnimationCue>? RoomFlash { get; set; }
 
-    /// <summary>Head-record sub-dispatch and its independent underflow timer.</summary>
-    public MotherBrainTubeCollapseFunction TubeCollapseFunction { get; internal set; }
-    /// <summary>Independent wrapping word countdown used by selected tube spawn stages; expiration occurs after decrement sets the sign bit.</summary>
-    public NativeCountdown TubeCollapseTimer { get; internal set; }
+    /// <summary>Where the tube collapse stands: at its first tube, standing, until her fake-death flash starts it there.</summary>
+    internal MotherBrainTubeCollapseProgress TubeCollapse { get; set; } = MotherBrainTubeCollapseProgress.Start;
+    /// <summary>Independent countdown used by selected tube spawn stages; a stage moves on as it runs out.</summary>
+    public BossCountdown TubeCollapseTimer { get; } = new();
 
-    /// <summary>Exact delayed music writes made during the most recent enemy frame.</summary>
-    public IReadOnlyList<DelayedMusicRequest> MusicRequests => _musicRequests;
 
-    /// <summary>Last library-two fake-death/tube sound emitted during this enemy frame.</summary>
-    public SoundEffectId? LastSoundEffect { get; internal set; }
-
-    /// <summary>Last library-one rainbow-beam sound emitted during this enemy frame.</summary>
-    public SoundEffectId? LastSoundEffectLibrary1 { get; internal set; }
-
-    /// <summary>Last library-three sound emitted by a Mother Brain private opcode.</summary>
-    public SoundEffectId? LastSoundEffectLibrary3 { get; internal set; }
-
-    /// <summary>Count of dynamically spawned physical falling-tube enemy records.</summary>
-    public int SpawnedFallingTubeCount { get; internal set; }
-
-    /// <summary>Whether the unpause hook must restore Mother Brain's BG2 image and beam SFX.</summary>
-    public bool EnableUnpauseHook { get; internal set; }
-
-    /// <summary>True after all <c>$800</c> enemy-BG2 words have been filled with tile <c>$0338</c>.</summary>
-    public bool BackgroundTilemapPrepared { get; internal set; }
-
-    /// <summary>OBJ palette selection shared by the five neck joints; converted to palette bits only when drawn.</summary>
-    public SnesObjAttributeWord NeckPalette { get; internal set; }
-
-    /// <summary>OBJ palette selection the custom brain draw applies outside its white hurt-flash frames.</summary>
-    public SnesObjAttributeWord BrainPalette { get; internal set; }
+    /// <summary>The colours the encounter has loaded over its sprites, her body layer and her room (#1512).</summary>
+    internal MotherBrainColours Colours { get; } = new();
 
     /// <summary>
-    /// The brain's own program (#641), separate from the head enemy's dummy program: the cursor rests on the frame
-    /// being shown, as <c>MotherBrainBody.brainInstListPointer</c> ($7E:8002) does. Null means the brain is not live
-    /// and not drawn. Only the program setter (<c>$A9:C447</c>) and the draw-time runner (<c>$A9:92AF</c>) write it.
+    /// Her brain's own animation (#641, #1600, #2317), separate from the head place, which shows her brain's hit area; it
+    /// plays at her brain's draw.
     /// </summary>
-    internal AnimationProgramCursor<MotherBrainHeadProgram>? BrainCursor { get; set; }
+    public MotherBrainBrainAnimation Brain { get; }
 
     /// <summary>
-    /// <c>MotherBrainBody.brainInstructionTimer</c> ($7E:8000). It counts draws up from one
-    /// and the program advances once it exceeds the frame's duration, so each frame shows for
-    /// its duration plus one draw.
+    /// The body enemy's animation and where it stands (#641, #1600), or null before its first animation, while her body
+    /// shows her brain's hit area (#2220).
     /// </summary>
-    public int BrainFrameTimer { get; internal set; }
+    internal AnimationPlayback<MotherBrainBodySegment>? BodyPlayback { get; set; }
 
-    /// <summary>Where the body enemy's program resumes (#641).</summary>
-    internal AnimationProgramCursor<MotherBrainBodyProgram> BodyCursor { get; set; } =
-        AnimationProgramCursor<MotherBrainBodyProgram>.Start(MotherBrainBodyProgram.InitialDummy);
-
-    /// <summary>Where the head enemy's program resumes; it keeps the initial dummy for life.</summary>
-    internal AnimationProgramCursor<MotherBrainBodyProgram> HeadSlotCursor { get; set; } =
-        AnimationProgramCursor<MotherBrainBodyProgram>.Start(MotherBrainBodyProgram.InitialDummy);
-
-    /// <summary>Earthquake timer copied into the head-shake word after the glass event.</summary>
-    public NativeCountdown BrainMainShakeTimer { get; internal set; }
+    /// <summary>
+    /// Her brain's own shake (#2469), counted down at each draw that shows her brain, as her brain's animation plays there:
+    /// the glass event's earthquake starts it for the earthquake's length, and the brain's shake cue, the Hyper Beam recoil
+    /// and the drained beam's refresh for <see cref="MotherBrainFightDefinitions.BrainShakeUpdates"/>.
+    /// </summary>
+    internal MotherBrainShake BrainShake { get; } = new(MotherBrainCadenceDefinitions.BrainShakeStep);
 
     /// <summary>Shared flag that asks Mother Brain Rinkas and turrets to remove themselves.</summary>
     public bool DeleteTurretsAndRinkas { get; internal set; }
 
     /// <summary>
-    /// Set by the head main on frames where the cartridge's enemy-graphics-drawn hook points
-    /// at <c>$A9:87DD</c>. It is deliberately rebuilt every frame rather than treated as
-    /// ordinary visibility because both physical records carry property bit <c>$0100</c>.
+    /// The brain action her head's main last carried out (#2562), which decides what her own draw shows after the ordinary
+    /// enemy queues: her brain, with her neck while the action draws it. Null until her head's first main, before which her
+    /// own draw shows nothing. Her head's place is hidden from the ordinary enemy draw throughout.
     /// </summary>
-    public bool DrawBrain { get; internal set; }
+    public MotherBrainBrainAction? BrainActionDrawn { get; internal set; }
 
-    /// <summary>Byte cursor at $7E:7842 into Mother Brain's rainbow palette list: an even offset from zero to two bytes per rainbow frame.</summary>
-    public int RainbowPaletteCursor { get; internal set; }
-
-    /// <summary>Whether the active bank-$A9 draw hook appends five articulated neck joints.</summary>
-    public bool DrawNeck { get; internal set; }
+    /// <summary>Whether her own draw shows her brain: once her head's main has run.</summary>
+    public bool DrawBrain => BrainActionDrawn is not null;
 
     /// <summary>
-    /// Each neck joint's pixel distance from its anchor, indexed by joint (<see cref="MotherBrainNeckJointDefinitions"/>):
-    /// the lower joints' from the shared body anchor, the upper joints' from the upper-neck anchor. <c>$A9:903F</c>
-    /// initializes them.
+    /// The rainbow image Mother Brain's body and sprites take the next time the rainbow attack's alternate-frame colour
+    /// step fires (#2259), at its place in the cycle (#2470); the step moves it on, the first image after the last.
     /// </summary>
-    public int[] NeckJointDistances { get; } = new int[MotherBrainNeckJointDefinitions.Count];
+    public ListStep<MotherBrainRainbowImage> NextRainbowImage { get; internal set; } = MotherBrainRainbowImage.CycleStart;
+
+    /// <summary>Whether her brain's draw appends her articulated neck joints: while her head's last main drew her neck.</summary>
+    public bool DrawNeck => BrainActionDrawn == MotherBrainBrainAction.ShowsBrainOnNeck;
 
     /// <summary>
-    /// The neck joints' wrapping world-pixel positions, indexed by joint (<see cref="MotherBrainNeckJointDefinitions"/>):
-    /// the lower joints hang from the body on the lower angle, the upper joints from the upper-neck anchor on the upper
-    /// angle. Neck drawing and collision use them, and the brain anchor places the head.
+    /// Her neck (#2314): the lower joints hang from her body on the lower angle, the upper joints from the last lower joint
+    /// on the upper angle. Neck drawing and collision use them, and the last joint places the head.
     /// </summary>
-    public Position16<RoomPixels>[] NeckJoints { get; } = new Position16<RoomPixels>[MotherBrainNeckJointDefinitions.Count];
+    public MotherBrainNeck Neck { get; } = new();
 
-    /// <summary>Lower-neck angle; the neck dispatchers add and subtract the angular speed with full-turn wraparound, and its table index places joints 0 through 2.</summary>
-    public SnesAngle LowerNeckAngle { get; internal set; }
-    /// <summary>Upper-neck angle; moved with full-turn wraparound like the lower angle, and its table index places joints 3 and 4.</summary>
-    public SnesAngle UpperNeckAngle { get; internal set; }
-    /// <summary>Neck angular speed in 8.8 angle units, added or subtracted by both neck motion dispatchers each enabled update; every producer writes a positive speed of at most $0900.</summary>
-    public int NeckAngleDelta { get; internal set; }
-    /// <summary>Whether articulated neck angle dispatch is enabled; positions and custom drawing remain separate from this motion flag.</summary>
+    /// <summary>Lower-neck angle; the neck steps add and subtract the angular speed with full-turn wraparound, and its whole step places the lower joints.</summary>
+    public RotationAngle LowerNeckAngle { get; internal set; }
+    /// <summary>Upper-neck angle; moved with full-turn wraparound like the lower angle, and its whole step places the upper joints.</summary>
+    public RotationAngle UpperNeckAngle { get; internal set; }
+    /// <summary>
+    /// How far both neck angles turn each update the neck moves (<see cref="MotherBrainNeckTurnDefinitions"/>), forward or
+    /// back as each angle's movement says.
+    /// </summary>
+    public RotationAngle NeckTurnPerUpdate { get; internal set; }
+    /// <summary>Whether the neck's two angles turn; positions and custom drawing remain separate from this motion flag.</summary>
     public bool NeckMovementEnabled { get; internal set; }
-    /// <summary>Lower-neck table byte offset: 0 inert, 2/4 alternating down/up, 6 one-way lowering, or 8 one-way raising; endpoints update this offset.</summary>
-    public MotherBrainNeckMovement LowerNeckMovementIndex { get; internal set; }
-    /// <summary>Upper-neck table byte offset 0, 2, 4, 6, or 8; processed after the lower half so raising targets observe its newly updated angle.</summary>
-    public MotherBrainNeckMovement UpperNeckMovementIndex { get; internal set; }
+    /// <summary>How the lower neck moves: not at all, bobbing down and up, or a one-way lower or raise; reaching a limit changes it.</summary>
+    public MotherBrainNeckMovement LowerNeckMovement { get; internal set; }
+    /// <summary>How the upper neck moves; it moves after the lower neck, so a raise targets the lower neck's newly updated angle.</summary>
+    public MotherBrainNeckMovement UpperNeckMovement { get; internal set; }
+
+    /// <summary>True while the floor clips Mother Brain's body as she rises from the fake death.</summary>
+    public bool RisingFloorClipActive { get; internal set; }
+
+    /// <summary>Where her body is placed in the room (#1949, #2031): not yet, with her, or at the room's corner once she is gone.</summary>
+    public MotherBrainBodyPlacement BodyPlacement { get; internal set; }
 
     /// <summary>
-    /// The next of the twelve leg-artwork pages the ascent loads, one per call. Zero both starts the list and is the
-    /// resting value after the final page, because a list that is not running starts from the first page.
+    /// The room pixel her body's frames are placed from (#1949, #2031), or null before it is placed: her position while it
+    /// follows her, so each of her body's pictures lies where its installed frame places it against her; the room's
+    /// top-left corner once she is gone, where the escape warning written over the background lies.
     /// </summary>
-    public int NextLegTilePage
+    private Position16<RoomPixels>? BodyPlacedAt => BodyPlacement switch
     {
-        get;
-        internal set => field = (uint)value < MotherBrainLegTileTransferDefinitions.PageCount
-            ? value
-            : throw new ArgumentOutOfRangeException(nameof(value), value, "Mother Brain has twelve leg-artwork pages.");
-    }
+        MotherBrainBodyPlacement.FollowsBody => Body.Position.Whole,
+        MotherBrainBodyPlacement.AtRoomCorner => Position16<RoomPixels>.Zero,
+        MotherBrainBodyPlacement.Unplaced => null,
+        _ => throw new InvalidOperationException($"Undefined body placement {BodyPlacement}."),
+    };
 
-    /// <summary>True while bank-$88's rising layer-mask object is alive.</summary>
-    public bool RisingHdmaActive { get; internal set; }
-
-    /// <summary>Last verified room layer-blending configuration written by the body AI.</summary>
-    public LayerBlendingConfiguration LayerBlendingDefaultConfig { get; internal set; } = LayerBlendingConfiguration.Unconfigured;
-
-    /// <summary>
-    /// Direct BG2 scroll-register mirrors owned by the phase-two body art. The vertical word is
-    /// updated oppositely to physical body Y movement, keeping the large background-rendered
-    /// body attached.
-    /// </summary>
-    public Position16<Bg2Pixels> Bg2Scroll { get; internal set; }
-    /// <summary>Whether body AI has published encounter-owned BG2 scroll values for the runtime to apply instead of ordinary room scrolling.</summary>
-    public bool HasBg2ScrollOverride { get; internal set; }
-    /// <summary>ADF41C's main-screen BG2 flicker, separate from the OAM invisibility bit.</summary>
-    public bool DeathBg2Hidden { get; internal set; }
-    /// <summary>One-shot latch for the AFE0 body tilemap clear.</summary>
-    public bool DeathBg2Cleared { get; internal set; }
-    /// <summary>Live escape message owner installed by $A6:C23F.</summary>
+    /// <summary>Whether her death flicker hides her body this frame, separate from the sprites' invisibility.</summary>
+    public bool DeathHidesBodyLayer { get; internal set; }
+    /// <summary>Live escape message owner installed by the escape setup.</summary>
     public EscapeTypewriterState? EscapeTypewriter { get; internal set; }
 
-    /// <summary>Byte length of the visible prefix of the enemy BG2 staging tilemap requested at ascent completion.</summary>
-    public int EnemyBg2TilemapSize { get; internal set; }
-    /// <summary>Witness that body setup, ascent completion, or death has requested its staging BG2 tilemap update; size names the requested prefix.</summary>
-    public bool EnemyBg2TilemapTransferRequested { get; internal set; }
+    /// <summary>
+    /// Where her ascent's dust, her death explosions and the escape door's dust burst next (#1872): each effect continues
+    /// the place the one before it left. The phase-three sequence attached to the encounter is built over it.
+    /// </summary>
+    public MotherBrainBurstCycle Bursts { get; }
 
-    /// <summary>Four-frame cadence cursor for the eight ascent dust positions.</summary>
-    public NativeCountdown BodySubFunctionTimer { get; internal set; }
+    /// <summary>How far her return from her fake death's grey has come (#2251).</summary>
+    public MotherBrainFadeProgress FromFakeDeathGrey { get; } = new(MotherBrainFadeDefinitions.FakeDeathFromGrey);
 
-    /// <summary>Zero-based palette pointer-table index used while leaving fake-death grey.</summary>
-    public int GrayTransitionCounter { get; internal set; }
+    /// <summary>How far her greying as the Baby drains her has come.</summary>
+    public MotherBrainFadeProgress DrainedGreying { get; } = new(MotherBrainFadeDefinitions.DrainToGrey);
 
-    /// <summary>Enables the head's ordinary palette processing; resurrection and draining transitions suspend it while their own palettes own the colors.</summary>
-    public bool BrainPaletteHandlingEnabled { get; internal set; }
-    /// <summary>Allows head bytecode's mouth-drool generation, enabled during live combat and cleared by low-power/death transitions.</summary>
+    /// <summary>How far her revival from that grey has come.</summary>
+    public MotherBrainFadeProgress RevivalFromGrey { get; } = new(MotherBrainFadeDefinitions.RevivalFromGrey);
+
+    /// <summary>How far her final death's fade of her body has come.</summary>
+    public MotherBrainFadeProgress DeathBodyFade { get; } = new(MotherBrainFadeDefinitions.DeathBody);
+
+    /// <summary>How far her corpse's greying has come.</summary>
+    public MotherBrainFadeProgress CorpseGreying { get; } = new(MotherBrainFadeDefinitions.CorpseFade);
+
+    /// <summary>Allows the head animation's mouth-drool generation, enabled during live combat and cleared by low-power/death transitions.</summary>
     public bool DroolGenerationEnabled { get; internal set; }
     /// <summary>Allows the head's small purple breath/dust producer, enabled after stretching and disabled for the drained corpse interval.</summary>
     public bool SmallPurpleBreathGenerationEnabled { get; internal set; }
 
     /// <summary>
-    /// <c>MotherBrainBody.smallPurpleBreathActiveFlag</c> ($7E:786A): set by the small breath's
-    /// initializer ($86:CA9B) and cleared by its last instruction ($86:CAEE), so at most one
+    /// Set by the small breath's
+    /// setup and cleared by its last animation step, so at most one
     /// small breath is alive.
     /// </summary>
     public bool SmallPurpleBreathActive { get; internal set; }
 
     /// <summary>
-    /// Attached-mouth offset selector used by drool opcode <c>$A9:9B3C</c>. Native
-    /// increments before spawning and wraps at six, so a zero-initialized encounter emits
-    /// parameter one first.
+    /// The mouth point her next drool hangs from (#2315): each drool takes the next of
+    /// <see cref="MotherBrainFightDefinitions.DroolMouthOffsets"/>, the first after the last.
     /// </summary>
-    public int DroolProjectileParameter { get; internal set; }
+    public ListStep<Offset16<RoomPixels>> NextDroolMouthPoint { get; internal set; } = ListStep<Offset16<RoomPixels>>.FirstOf(MotherBrainFightDefinitions.DroolMouthOffsets);
 
-    /// <summary>The walk-credit word this encounter owns and an attached sequence shares.</summary>
-    internal MotherBrainWalkCounter Walk { get; } = new();
+    /// <summary>The walk credit this encounter holds, over which an attached sequence is built.</summary>
+    internal MotherBrainWalkCounter Walk { get; }
 
     /// <summary>Walk credit: standing turns earn it toward a forward step and the player's hits spend it.</summary>
     public MotherBrainWalkCredit WalkCounter
@@ -244,22 +340,21 @@ public sealed class MotherBrainEnemyState
     }
 
     /// <summary>
-    /// Native <c>attackPhase</c> dispatch index used by <c>$A9:B64B</c>. Head animation
-    /// runs independently while this advances from selection, through 64 cooldown frames,
-    /// and back to the ordinary thinking function.
+    /// The step of the current attack. Head animation runs independently while this advances from selection, through
+    /// the attack's cooldown, and back to the ordinary thinking phase.
     /// </summary>
     public MotherBrainAttackPhase AttackPhase { get; internal set; }
 
-    /// <summary>Unsigned 64-frame attack cooldown decremented by <c>$A9:B764</c>.</summary>
-    public NativeCountdown AttackCooldown { get; internal set; }
+    /// <summary>The cooldown after her second phase chooses an attack, which the attack's cooldown phase runs out.</summary>
+    public BossCountdown AttackCooldown { get; } = new();
 
     /// <summary>
     /// Number of live Mother Brain bombs. Phase two refuses another bomb when this is at
     /// least one; <see cref="RecordBombSpawned"/> and <see cref="RecordBombRemoved"/> keep it.
     /// </summary>
-    public int BombCounter { get; internal set; }
+    public int BombCounter { get; private set; }
 
-    /// <summary>Counts a bomb the shared bank-$86 bomb initializer has just spawned.</summary>
+    /// <summary>Counts a bomb the shared bomb setup has just spawned.</summary>
     internal void RecordBombSpawned() => BombCounter++;
 
     /// <summary>
@@ -271,132 +366,72 @@ public sealed class MotherBrainEnemyState
         : throw new InvalidOperationException("A Mother Brain bomb was deleted while none was counted.");
 
     /// <summary>
-    /// Native <c>bodyTargetXPosition</c> used while the bomb decision walks the body toward
-    /// X=$40 or $60 before entering its posture sequence.
+    /// The body's target X, used while the bomb decision walks the body toward
+    /// one of its bomb positions before entering its posture sequence.
     /// </summary>
     public int BodyTargetXPosition { get; internal set; }
 
     /// <summary>
-    /// Native <c>deathBeamAttackPhase</c> consumed by <c>$A9:B87D</c>. Despite the historical
-    /// symbol name, this is the ordinary phase-two red hand-beam attack, not the later HDMA
-    /// rainbow beam used when the head's health reaches zero.
+    /// The step of the hand-beam attack. This is the ordinary phase-two red hand-beam attack, not the later rainbow
+    /// beam used when the head's health reaches zero.
     /// </summary>
     public MotherBrainHandBeamPhase HandBeamPhase { get; internal set; }
 
     /// <summary>
-    /// Shared cursor used by the bank-$86 hand-beam projectile chain. Every fired child
-    /// starts from this exact 16.16 position, advances the cursor by the aimed velocity,
+    /// Where the hand beam's next projectile starts. Every fired child
+    /// starts from this exact position, fraction of a pixel included, moves this position on by the aimed velocity,
     /// then receives its own randomized secondary velocity.
     /// </summary>
-    /// <remarks>Charging starts it at the beam position with zero subpixels (body Y minus $30).</remarks>
+    /// <remarks>Charging starts it at the beam position, above her body, with no fraction of a pixel.</remarks>
     public FixedPosition<RoomPixels> HandBeamNextPosition { get; internal set; }
-    /// <summary>Signed native 8.8 aimed velocity; advances the shared cursor before each child receives its independent randomized scatter velocity.</summary>
-    public EightEightVector<RoomPixels> HandBeamNextVelocity { get; internal set; }
-    /// <summary>Aim angle in 256-unit-turn table units (0 through 255), calculated from hand to Samus at charging setup and used as the children's randomized scatter-angle base.</summary>
-    public int HandBeamNextAngle { get; internal set; }
+    /// <summary>The aimed velocity; moves the shared start position on before each child receives its independent randomized scatter velocity.</summary>
+    public PixelVelocity<RoomPixels> HandBeamNextVelocity { get; internal set; }
+    /// <summary>Aim angle, calculated from hand to Samus at charging setup and used as the children's randomized scatter-angle base.</summary>
+    public TrigonometryAngle HandBeamNextAngle { get; internal set; }
 
     /// <summary>
-    /// The already verified rainbow/finish-off/Baby/phase-three state machine, attached to
-    /// the real body/head pair only after phase-two health reaches zero. Physical actor
-    /// coordinates and bytecode remain owned by this room system; this object owns the long
-    /// bank-$A9 function chain and forced-Samus calculations.
+    /// Her late fight (#2471): the rainbow, finish-off, Baby and phase-three phases, begun once phase-two health reaches
+    /// zero (<see cref="BeginLateFight"/>), or null before then. It runs over this encounter, reading and writing its body,
+    /// brain, phase, neck and flags in place (#2209), and keeps only what the late fight alone needs: the beam, the forced
+    /// Samus movement, the Baby and her death's progress. Her body runs it from its rainbow-beam stage on, and her brain's
+    /// cues act on it from then.
     /// </summary>
-    public MotherBrainRainbowBeamAttackSequence? RainbowBeamSequence
-    {
-        get;
-        internal set
-        {
-            // An attached sequence reads and writes the encounter's own walk-credit word.
-            value?.ShareWalkCounter(Walk);
-            field = value;
-        }
-    }
+    public MotherBrainRainbowBeamAttackSequence? RainbowBeamSequence { get; private set; }
 
     /// <summary>
-    /// The dynamically allocated physical <c>$ECBF</c> enemy record created by
-    /// <c>$A9:BE1B</c>. Keeping the slot and its extended cutscene state side by side makes
-    /// the native cross-enemy index observable without pretending the Baby is a draw-only
-    /// effect owned by Mother Brain's body.
+    /// Begins her late fight over this encounter, whose walk credit, bursts (#1872) and state it runs, and holds it from
+    /// here.
     /// </summary>
-    public RoomEnemySlot? BabyMetroidSlot { get; internal set; }
-    /// <summary>Extended cutscene AI state attached to the dynamically allocated baby slot; its independent turn owns latch, draining, healing, and death handshakes.</summary>
-    public BabyMetroidCutsceneState? BabyMetroid { get; internal set; }
-
-
-    /// <summary>
-    /// Last Baby program copied into its physical slot. The slot's cursor advances
-    /// independently, so this latch changes only when Baby AI explicitly invokes the
-    /// native set-list helper.
-    /// </summary>
-    internal MotherBrainBabyProgram BabyAppliedProgram { get; set; }
-
-    /// <summary>Where the cutscene Baby's slot program resumes (#641).</summary>
-    internal AnimationProgramCursor<MotherBrainBabyProgram> BabyCursor { get; set; }
+    /// <returns>The late fight begun.</returns>
+    /// <summary>Begins her late fight (#2560): the rainbow beam's attack sequence, which runs every late-fight stage.</summary>
+    internal MotherBrainRainbowBeamAttackSequence BeginLateFight() => RainbowBeamSequence = new MotherBrainRainbowBeamAttackSequence(this);
 
     /// <summary>
-    /// Shared cry counter incremented by bank-$86 onion-ring collision and consumed by the
-    /// Baby's later healing/idle functions. It is deliberately a count, not a boolean:
-    /// native <c>INC</c> permits more than one ring to land before the next Baby turn.
+    /// The Baby's cries still to come: each onion ring that hits it adds one, and its later healing and idle phases take
+    /// them. It is a count, not a flag: more than one ring can land before the Baby's next turn.
     /// </summary>
     internal int PendingBabyCryCount { get; set; }
 
-    /// <summary>Live bank-$88 rainbow-beam presentation state published by body AI.</summary>
-    public bool RainbowBeamHdmaActive { get; internal set; }
-    /// <summary>Native window/color state, advanced by emulation rather than host painting.</summary>
-    public MotherBrainRainbowBeamHdmaState RainbowBeamHdma { get; } = new();
-    /// <summary>Current native angular aim published from the beam's forced-movement owner and consumed by the bank-$88 HDMA presentation.</summary>
-    public SnesAngle RainbowBeamAngle { get; internal set; }
-    /// <summary>Rainbow-beam angular width in 8.8 table units, published by body AI as the beam widens or narrows; independent of pixel width at a given scanline.</summary>
-    public int RainbowBeamAngularWidth { get; internal set; }
-    /// <summary>Whether this body-function call requested a rainbow palette step; cleared at the beginning of every enemy frame.</summary>
-    public bool RainbowBeamPaletteRequested { get; internal set; }
+    /// <summary>The rainbow beam's colour and cone as she fires it.</summary>
+    public MotherBrainRainbowBeamEffect RainbowBeam { get; } = new();
 
     /// <summary>
-    /// Last brain program copied from the rainbow state machine into the brain.
-    /// The brain cursor advances away from the program start, so comparing against it
-    /// would reinstall the program and reset its timer every frame. This separate
-    /// producer-owned latch mirrors the fact that `$A9:C447` runs only when body AI
-    /// explicitly requests a different brain program.
+    /// Advances her rainbow beam's effect for this update from her brain at <paramref name="head"/>: it shows while the
+    /// late fight's attack holds the beam, aimed and as wide as the attack has it, stepping through
+    /// <paramref name="colours"/>, and is hidden otherwise.
     /// </summary>
-    internal MotherBrainHeadProgram? RainbowAppliedHeadProgram { get; set; }
-
-    /// <summary>
-    /// Last <see cref="MotherBrainLateFightState.SmallPurpleBreathGenerationWriteCount"/>
-    /// published to <see cref="SmallPurpleBreathGenerationEnabled"/>, so a brain-list clear
-    /// survives until the body next writes the flag.
-    /// </summary>
-    internal uint RainbowAppliedSmallPurpleBreathWrites { get; set; }
-
-
-    /// <summary>
-    /// Clamped aim angle in 256-unit-turn table units, 16 through 72, written by head opcode
-    /// <c>$A9:9E5B</c> and consumed by the next <c>$A9:9E29</c> onion-ring spawn.
-    /// </summary>
-    public int OnionRingsTargetAngle { get; internal set; }
-
-    /// <summary>Native parameter identities for the twelve turrets requested at room entry.</summary>
-    private readonly ushort[] _initialTurretParameters = new ushort[12];
-    /// <summary>Music commands emitted during the current enemy frame.</summary>
-    private readonly List<DelayedMusicRequest> _musicRequests = new();
-
-    /// <summary>Records all twelve turret parameter identities for encounter initialization.</summary>
-    internal void RecordInitialTurretRequests()
+    internal void StepRainbowBeam(Position16<RoomPixels> head, MotherBrainRainbowBeamColours colours)
     {
-        for (ushort parameter = 0; parameter < _initialTurretParameters.Length; parameter++)
-            _initialTurretParameters[parameter] = parameter;
+        if (RainbowBeamSequence is { RainbowAttack.BeamActive: true } beam)
+            RainbowBeam.Show(head, beam.RainbowBeamAngle, beam.RainbowAttack.AngularWidth, colours);
+        else
+            RainbowBeam.Hide();
     }
 
-    /// <summary>Clears one-frame encounter requests and diagnostic witnesses before AI advances.</summary>
-    internal void BeginFrame()
-    {
-        _musicRequests.Clear();
-        LastSoundEffect = null;
-        LastSoundEffectLibrary1 = null;
-        LastSoundEffectLibrary3 = null;
-        RainbowBeamPaletteRequested = false;
-    }
 
-    /// <summary>Queues one typed music command with its authored delay for this frame.</summary>
-    internal void RequestMusic(MusicCommand command, MusicCommandDelay delay) =>
-        _musicRequests.Add(new DelayedMusicRequest(command, delay));
+    /// <summary>
+    /// Clamped aim angle, between the aim's lowest and highest angles, written by the head's aim step
+    /// and consumed by the next onion-ring spawn.
+    /// </summary>
+    public TrigonometryAngle OnionRingsTargetAngle { get; internal set; }
 }

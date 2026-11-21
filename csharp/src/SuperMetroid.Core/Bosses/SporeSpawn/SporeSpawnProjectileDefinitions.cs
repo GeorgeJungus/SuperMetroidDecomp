@@ -1,46 +1,53 @@
+using SuperMetroid.Core.Enemies;
+using static SuperMetroid.Core.DefinitionRun;
+
 namespace SuperMetroid.Core.Bosses.SporeSpawn;
 
-/// <summary>Compiled spawn geometry and movement mechanics for Spore Spawn projectiles.</summary>
+/// <summary>The spawn geometry and movement of Spore Spawn's projectiles.</summary>
 internal static class SporeSpawnProjectileDefinitions
 {
-    /// <summary>The 256-byte wrapped signed movement stream at <c>$86:DD6C-$DE6B</c>.</summary>
-    private static readonly sbyte[] Movement =
+    /// <summary>
+    /// His stalk's four segments in the order he spawns them, each relative to his body: on his centre line, from 64 pixels
+    /// above him downward eight pixels apart; the last he spawns hangs at the ceiling, the one before it a quarter of the way
+    /// down the stalk, then half and three quarters of the way.
+    /// </summary>
+    internal static IReadOnlyList<SporeSpawnStalkLinkDefinition> StalkSegments { get; } =
     [
-        0,1,1,0,0,1,1,0,0,1,1,0,0,1,1,0,
-        0,1,1,0,1,0,0,1,1,0,0,1,1,0,0,1,
-        1,0,0,1,1,0,1,0,0,1,1,0,0,1,1,0,
-        1,0,0,1,1,0,0,1,1,0,1,0,0,1,1,0,
-        1,0,0,1,1,0,1,0,0,1,1,0,1,0,1,0,
-        0,1,1,0,1,0,1,0,0,1,1,0,1,0,1,0,
-        1,0,1,0,1,0,1,0,1,0,1,0,1,0,1,0,
-        1,0,0,-1,1,0,1,0,1,0,1,0,1,0,1,0,
-        0,-1,1,0,1,0,0,0,-1,1,-1,1,-1,1,-1,0,
-        0,1,-1,1,-1,1,-1,0,0,1,-1,1,-1,0,0,1,
-        -1,0,0,1,-1,0,0,1,-1,0,-1,1,-1,1,-1,0,
-        0,1,-1,0,-1,1,-1,0,0,1,-1,0,-1,1,-1,0,
-        -1,0,0,1,-1,0,-1,0,0,1,-1,0,-1,0,-1,0,
-        -1,1,-1,0,-1,0,-1,0,-1,0,-1,0,-1,0,-1,0,
-        -1,0,-1,0,0,-1,-1,0,-1,0,-1,0,-1,-1,-1,0,
-        -1,0,-1,0,0,-1,-1,0,-1,0,-1,-1,-1,0,0,0,
+        new(new(0, -64), SporeSpawnStalkPlace.ThreeQuarters), new(new(0, -56), SporeSpawnStalkPlace.Half),
+        new(new(0, -48), SporeSpawnStalkPlace.Quarter), new(new(0, -40), SporeSpawnStalkPlace.Ceiling),
     ];
 
-    /// <summary>$86:DCB9: four stalk segments spaced eight pixels apart, starting 64 pixels above the owner.</summary>
-    internal static ushort StalkYOffset(ushort spawnArgument) =>
-        unchecked((ushort)(-64 + 8 * SpawnIndex(spawnArgument)));
+    /// <summary>
+    /// The four ceiling spore emitters in the order he opens them, centred in successive 64-pixel columns of his room: the
+    /// two over the room's left half release spores that drift right first, the two over its right half spores that
+    /// drift left first.
+    /// </summary>
+    internal static IReadOnlyList<SporeSpawnEmitter> Emitters { get; } =
+    [
+        new(new(32, 520), HorizontalDirection.Right), new(new(96, 520), HorizontalDirection.Right),
+        new(new(160, 520), HorizontalDirection.Left), new(new(224, 520), HorizontalDirection.Left),
+    ];
 
-    /// <summary>$86:DCE6: four ceiling emitters centered in successive 64-pixel room columns.</summary>
-    internal static ushort SpawnerX(ushort spawnArgument) =>
-        (ushort)(32 + 64 * SpawnIndex(spawnArgument));
+    /// <summary>The chances the drop a shot spore leaves rolls (#2244): mostly a missile, sometimes energy, never a Super Missile or Power Bomb.</summary>
+    internal static readonly EnemyDropChances SporeDropChances = new(SmallEnergy: 10, BigEnergy: 20, Missile: 200, Nothing: 25, SuperMissile: 0, PowerBomb: 0);
 
-    /// <summary>One signed pixel delta pair from the wrapped movement stream: X at the offset and Y at the next byte.</summary>
-    internal static Offset16<RoomPixels> MovementAt(byte offset) =>
-        new(Movement[offset], Movement[unchecked((byte)(offset + 1))]);
-
-    /// <summary>Accepts only the four stalk or ceiling-emitter ordinals used by the native spawn routines.</summary>
-    private static int SpawnIndex(ushort spawnArgument)
-    {
-        if (spawnArgument > 3)
-            throw new ArgumentOutOfRangeException(nameof(spawnArgument));
-        return spawnArgument;
-    }
+    /// <summary>
+    /// A spore's drift path: how many pixels it moves across and down at each step, repeating after the last (#2335). It
+    /// falls two pixels on each step it falls.
+    /// </summary>
+    internal static readonly Offset16<RoomPixels>[] Drift =
+    [
+        new(0, 2), new(1, 0), new(0, 2), new(1, 0), new(0, 2), new(1, 0), new(0, 2), new(1, 0),
+        new(0, 2), new(1, 0), new(1, 0), new(0, 2), new(1, 0), new(0, 2), new(1, 0), new(0, 2),
+        new(1, 0), new(0, 2), new(1, 0), new(1, 0), new(0, 2), new(1, 0), new(0, 2), new(1, 0),
+        new(1, 0), new(0, 2), new(1, 0), new(0, 2), new(1, 0), new(1, 0), new(0, 2), new(1, 0),
+        new(1, 0), new(0, 2), new(1, 0), new(1, 0), new(0, 2), .. Repeated<Offset16<RoomPixels>>(new(1, 0), 3),
+        new(0, 2), .. Repeated<Offset16<RoomPixels>>(new(1, 0), 3), new(0, 2), .. Repeated<Offset16<RoomPixels>>(new(1, 0), 12), new(0, -2), .. Repeated<Offset16<RoomPixels>>(new(1, 0), 6),
+        new(0, -2), new(1, 0), new(1, 0), new(0, 0), .. Repeated<Offset16<RoomPixels>>(new(-1, 2), 3), new(-1, 0),
+        new(0, 2), new(-1, 2), new(-1, 2), new(-1, 0), new(0, 2), new(-1, 2), new(-1, 0), new(0, 2),
+        new(-1, 0), new(0, 2), new(-1, 0), new(0, 2), new(-1, 0), new(-1, 2), new(-1, 2), new(-1, 0),
+        new(0, 2), new(-1, 0), new(-1, 2), new(-1, 0), new(0, 2), new(-1, 0), new(-1, 2), new(-1, 0),
+        new(-1, 0), new(0, 2), new(-1, 0), new(-1, 0), new(0, 2), .. Repeated<Offset16<RoomPixels>>(new(-1, 0), 3),
+        new(-1, 2), .. Repeated<Offset16<RoomPixels>>(new(-1, 0), 9), new(0, -2), .. Repeated<Offset16<RoomPixels>>(new(-1, 0), 3), new(-1, -2), .. Repeated<Offset16<RoomPixels>>(new(-1, 0), 3), new(0, -2), new(-1, 0), new(-1, 0), new(-1, -2), new(-1, 0), new(0, 0),
+    ];
 }

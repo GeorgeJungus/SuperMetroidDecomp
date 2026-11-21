@@ -1,12 +1,12 @@
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Enemies.YappingMaws.Artwork;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Cartridge;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.YappingMaws;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Samus;
-using SuperMetroid.Core;
 namespace SuperMetroid.Verification.Enemies.YappingMaws;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -23,48 +23,48 @@ internal static class YappingMawInstructionProgramDefinitionsVerification
 
     /// <summary>Runs all attack and cooldown entries, checking sound, held-Samus offsets, and initial facing selection.</summary>
     internal static void VerifyYappingMawInstructionProgramDefinitions(
-        SuperMetroidAddressSpace rom)
+        CartridgeImportAddressSpace rom)
     {
         for (int direction = 0; direction < 8; direction++)
         {
-            YappingMawProgram entry = YappingMawAnimationDefinitions.AttackForDirection(direction);
-            (RoomEnemySystem enemies, RoomEnemySlot slot, _) =
+            YappingMawSegment entry = YappingMawBites.AttackForDirection(YappingMawAnimationDefinitions.Aims.At(direction));
+            (RoomEnemySystem enemies, RoomEnemyPlace place, _) =
                 NewYappingMawInstructionSystem(entry);
             object?[] arguments =
-                [slot, null, null, Position16<RoomPixels>.Zero, SnesButton.None];
-            AssertEqual(EnemyInstructionRunner.ExpectedLoop(YappingMawAnimations.Programs, entry, YappingMawFrameDefinitions.Spritemap),
-                EnemyInstructionRunner.ShownFrames(slot, EnemyInstructionRunner.LoopUpdates(YappingMawAnimations.Programs, entry)),
+                [place, null, null, Position16<RoomPixels>.Zero, default(GameplayAction)];
+            AssertEqual(EnemyInstructionRunner.ExpectedLoop(YappingMawAnimations.Segments, entry, YappingMawFrameToolingDefinitions.Spritemap),
+                EnemyInstructionRunner.ShownFrames(place, EnemyInstructionRunner.LoopUpdates(YappingMawAnimations.Segments, entry)),
                 $"Yapping Maw attack direction {direction} loop");
-            AssertEqual<SoundEffectId?>(SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, 0x002f), enemies.YappingMawBehavior.LastYappingMawSoundEffect,
+            AssertEqual<SoundEffectId?>(EnemySound.YappingMaw, enemies.Audio.LatestSound,
                 $"Yapping Maw attack direction {direction} publishes its sound");
         }
 
         Cooldown[] cooldowns =
         [
-            new Cooldown(YappingMawProgram.CooldownUpRight, YappingMawProgram.CooldownUpLoop, 6, 8, -8, "up-right"),
-            new Cooldown(YappingMawProgram.CooldownUp, YappingMawProgram.CooldownUpLoop, 5, 0, -16, "up"),
-            new Cooldown(YappingMawProgram.CooldownUpLeft, YappingMawProgram.CooldownUpLeftLoop, 6, -8, -8, "up-left"),
-            new Cooldown(YappingMawProgram.CooldownDownRight, YappingMawProgram.CooldownDownLoop, 6, 8, 8, "down-right"),
-            new Cooldown(YappingMawProgram.CooldownDown, YappingMawProgram.CooldownDownLoop, 5, 0, 16, "down"),
-            new Cooldown(YappingMawProgram.CooldownDownLeft, YappingMawProgram.CooldownDownLeftLoop, 6, -8, 8, "down-left"),
+            new Cooldown(YappingMawSegment.CooldownUpRight, YappingMawSegment.ChewingUp, 6, 8, -8, "up-right"),
+            new Cooldown(YappingMawSegment.CooldownUp, YappingMawSegment.ChewingUp, 5, 0, -16, "up"),
+            new Cooldown(YappingMawSegment.CooldownUpLeft, YappingMawSegment.ChewingUp, 6, -8, -8, "up-left"),
+            new Cooldown(YappingMawSegment.CooldownDownRight, YappingMawSegment.ChewingDown, 6, 8, 8, "down-right"),
+            new Cooldown(YappingMawSegment.CooldownDown, YappingMawSegment.ChewingDown, 5, 0, 16, "down"),
+            new Cooldown(YappingMawSegment.CooldownDownLeft, YappingMawSegment.ChewingDown, 6, -8, 8, "down-left"),
         ];
-        foreach ((YappingMawProgram entry, YappingMawProgram loop, int calls, short x, short y, string name) in cooldowns)
+        foreach ((YappingMawSegment entry, YappingMawSegment loop, int calls, short x, short y, string name) in cooldowns)
         {
-            (RoomEnemySystem enemies, RoomEnemySlot slot, YappingMawEnemyState state) =
+            (RoomEnemySystem enemies, RoomEnemyPlace place, YappingMawEnemyState state) =
                 NewYappingMawInstructionSystem(entry);
             object?[] arguments =
-                [slot, null, null, Position16<RoomPixels>.Zero, SnesButton.None];
-            RunYappingMawInstructionFrames(arguments, slot, count: 1);
+                [place, null, null, Position16<RoomPixels>.Zero, default(GameplayAction)];
+            RunYappingMawInstructionFrames(arguments, place, count: 1);
             AssertEqual(x, state.HeldSamusOffset.X,
                 $"Yapping Maw {name} callback X offset");
             AssertEqual(y, state.HeldSamusOffset.Y,
                 $"Yapping Maw {name} callback Y offset");
             RunYappingMawInstructionFrames(arguments,
-                slot,
+                place,
                 count: calls - 1);
-            AssertEqual(YappingMawAnimations.Spritemaps(loop).First(), slot.SpritemapPointer,
+            AssertEqual(YappingMawAnimationsConstants.Spritemaps(loop).First(), place.SpritemapPointer,
                 $"Yapping Maw {name} cooldown loops back to its first pose");
-            AssertEqual<SoundEffectId?>(SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, 0x002f), enemies.YappingMawBehavior.LastYappingMawSoundEffect,
+            AssertEqual<SoundEffectId?>(EnemySound.YappingMaw, enemies.Audio.LatestSound,
                 $"Yapping Maw {name} cooldown publishes its sound");
         }
 
@@ -81,115 +81,118 @@ internal static class YappingMawInstructionProgramDefinitionsVerification
     private static void VerifyYappingMawInitializerSelections(
 )
     {
-        foreach ((ushort parameter2, YappingMawProgram expected, string name) in new[]
+        foreach ((ushort parameter2, YappingMawSegment expected, string name) in new[]
         {
-            new VerifyYappingMawInitializerSelectionsCase(0, YappingMawProgram.AttackingDown, "alternate/down"),
-            new VerifyYappingMawInitializerSelectionsCase(1, YappingMawProgram.AttackingUp, "ordinary/up"),
+            new VerifyYappingMawInitializerSelectionsCase(0, YappingMawSegment.AttackingDown, "alternate/down"),
+            new VerifyYappingMawInitializerSelectionsCase(1, YappingMawSegment.AttackingUp, "ordinary/up"),
         })
         {
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-            RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-            slot.Bind(EnemyDefinitionId.YappingMaw, slot.Definition);
-            slot.Bind(slot.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = 0xa8 });
-            slot.Position = slot.Position.WithWhole(new(128, 128));
-            slot.SetSpawnParameter1(128);
-            slot.SetSpawnParameter2(parameter2);
-            enemies.YappingMawBehavior.InitializeYappingMaw(slot);
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+            RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+            place.Bind(EnemyDefinitionId.YappingMaw, place.KeptDefinition);
+            place.Bind(place.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
+            place.Position = place.Position.WithWhole(new(128, 128));
+            place.SetSpawnParameter1(EnemyDefinitionId.YappingMaw, 128);
+            place.SetSpawnParameter2(EnemyDefinitionId.YappingMaw, parameter2);
+            enemies.YappingMawBehavior.InitializeYappingMaw(place.HeldOccupant(), place.HeldOccupant().SpawnSettings<YappingMawSpawnSettings>(), place);
             YappingMawEnemyState state = enemies.YappingMawStates[0] ??
                 throw new InvalidOperationException(
                     $"Yapping Maw {name} initializer did not publish typed state.");
-            AssertEqual(AnimationProgramCursor<YappingMawProgram>.Start(expected), state.Program,
+            AssertEqual(new AnimationPlayback<YappingMawSegment>(YappingMawAnimations.StartingWith(expected), AnimationPlace.StartOfAnimation), state.Playback,
                 $"Yapping Maw {name} initializer program");
-            AssertEqual(4, state.BodyProjectiles.Count(projectile => projectile is not null),
+            AssertEqual(4, state.Links.Count,
                 $"Yapping Maw {name} initializer body links");
-            AssertTrue(state.RootSpriteObject is not null,
+            AssertTrue(state.RootEffectActor.IsActive,
                 $"Yapping Maw {name} initializer root sprite object");
         }
     }
 
     /// <summary>
     /// Drives the production main AI with Samus 300 pixels right of the root, a distance the targeting helper reports as
-    /// that axis's magnitude at angle zero. The activation distance is compared by the sign of the sixteen-bit
-    /// difference: 301 attacks, 300 does not (strict), and 40000 does not either, because the wrapped difference is
-    /// positive. An attack caps the distance at 64, and the next update's extension setup halves it into the radius.
+    /// that axis's magnitude at angle zero. The activation distance is compared strictly: 301 attacks, 300 does not. An
+    /// attack caps the distance at 64, and the next update's extension setup halves it into the radius.
     /// The setup then turns the aim angle around the turn: the curl is a quarter turn minus the aim, the bend mirrors in
     /// the curl's second half-turn, and the eight sectors are centred on their directions, so an aim of 240 wraps to
     /// sector zero.
     /// </summary>
     private static void VerifyYappingMawTargeting()
     {
-        foreach ((int activationDistance, bool attacks) in new[] { new VerifyYappingMawTargetingCase(301, true), new VerifyYappingMawTargetingCase(300, false), new VerifyYappingMawTargetingCase(40000, false) })
+        foreach ((int activationDistance, bool attacks) in new[] { new VerifyYappingMawTargetingCase(301, true), new VerifyYappingMawTargetingCase(300, false) })
         {
-            (RoomEnemySystem enemies, RoomEnemySlot slot, YappingMawEnemyState state) = NewInitializedYappingMaw(activationDistance);
-            var samus = new SamusState();
+            (RoomEnemySystem enemies, RoomEnemyPlace place, YappingMawEnemyState state) = NewInitializedYappingMaw(activationDistance);
+            var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork());
             samus.Position = samus.Position.WithWhole(new(128 + 300, 128));
-            enemies.YappingMawBehavior.RunYappingMawMainAi(slot, Frame(samus));
+            enemies.YappingMawBehavior.RunYappingMawMainAi(place.HeldOccupant().SpawnSettings<YappingMawSpawnSettings>(), place, place.RequireSpeciesState<YappingMawEnemyState>(), Frame(samus));
             string context = $"Yapping Maw activation distance {activationDistance}";
-            AssertEqual(attacks ? YappingMawAiFunction.BeginExtension : YappingMawAiFunction.WaitingForSamus, state.Function, $"{context} attack decision");
-            AssertEqual(attacks ? YappingMawRomData.MaximumTargetDistance : 300, state.DistanceToSamus, $"{context} target distance");
+            AssertEqual(attacks ? YappingMawAction.BeginExtension : YappingMawAction.WaitingForSamus, state.Action, $"{context} attack decision");
+            AssertEqual(attacks ? YappingMawAttackGeometry.MaximumTargetDistance : 300, state.DistanceToSamus, $"{context} target distance");
             if (!attacks)
                 continue;
 
-            AssertEqual(default(SnesBearing), state.AimAngle, $"{context} aims straight along X");
-            enemies.YappingMawBehavior.RunYappingMawMainAi(slot, Frame(samus));
-            AssertEqual(YappingMawAiFunction.ExtendingOrRetracting, state.Function, $"{context} begins extending");
+            AssertEqual(TrigonometryAngle.QuarterTurn, state.AimAngle, $"{context} aims straight along X");
+            enemies.YappingMawBehavior.RunYappingMawMainAi(place.HeldOccupant().SpawnSettings<YappingMawSpawnSettings>(), place, place.RequireSpeciesState<YappingMawEnemyState>(), Frame(samus));
+            AssertEqual(YappingMawAction.ExtendingOrRetracting, state.Action, $"{context} begins extending");
             AssertEqual(32, state.SegmentRadius, $"{context} radius is half the capped distance");
-            AssertEqual(SnesAngle.QuarterTurn, state.CurlAngle, $"{context} curl is a quarter turn minus the aim");
+            AssertEqual(RotationAngle.QuarterTurn, state.CurlAngle, $"{context} curl is a quarter turn minus the aim");
         }
 
         foreach ((int aim, int curl, bool mirrored, int direction) in new[] { new YappingMawInstructionProgramDefinitionsVerifyYappingMawTargetingCase(240, 80, false, 0), new YappingMawInstructionProgramDefinitionsVerifyYappingMawTargetingCase(200, 120, false, 6), new YappingMawInstructionProgramDefinitionsVerifyYappingMawTargetingCase(150, 170, true, 5) })
         {
-            (_, RoomEnemySlot slot, YappingMawEnemyState state) = NewInitializedYappingMaw(301);
-            state.DistanceToSamus = YappingMawRomData.MaximumTargetDistance;
-            state.AimAngle = new SnesBearing(checked((byte)aim));
-            YappingMawBehavior.BeginYappingMawExtension(slot, state);
-            AssertEqual(SnesAngle.FromTableIndex(checked((byte)curl)), state.CurlAngle, $"Yapping Maw aim {aim} curl wraps around the turn");
+            (_, RoomEnemyPlace place, YappingMawEnemyState state) = NewInitializedYappingMaw(301);
+            state.DistanceToSamus = YappingMawAttackGeometry.MaximumTargetDistance;
+            state.AimAngle = AimAngleConstants.FromClockwiseSteps(aim);
+            YappingMawBehavior.BeginYappingMawExtension(place, state);
+            AssertEqual(RotationAngle.FromSteps(checked((byte)curl)), state.CurlAngle, $"Yapping Maw aim {aim} curl wraps around the turn");
             AssertEqual(mirrored, state.MirroredBend, $"Yapping Maw aim {aim} bend");
-            AssertEqual(direction, state.DirectionIndex, $"Yapping Maw aim {aim} sector");
+            AssertEqual(YappingMawAnimationDefinitions.Aims.At(direction), state.Aim, $"Yapping Maw aim {aim} sector");
         }
 
+        // Every aim falls in the sector it lies nearest: the aim turned on half a sector, around the turn, in eighths.
+        for (int aim = 0; aim <= byte.MaxValue; aim++)
+            AssertEqual(YappingMawAnimationDefinitions.Aims.At(((aim + 16) & 255) / 32), YappingMawBehavior.AimOf(AimAngleConstants.FromClockwiseSteps(aim)), $"Yapping Maw aim {aim} sector");
+
         static ClockedEnemyAiFrame Frame(SamusState samus) => new(
-            new RoomEnemyFrame { Camera = Position16<RoomPixels>.Zero, TimeIsFrozen = false, Samus = samus },
-            new FrameCounters(0));
+            RoomEnemyFrameFixtures.Standalone(RoomEnemyFrameFixtures.OpenRoom(new(64, 64)), 0) with { Camera = Position16<RoomPixels>.Zero, TimeIsFrozen = false, Samus = samus },
+            new FrameCounters(SuperMetroid.Core.Compatibility.ShortFrameCount.Zero));
     }
 
     /// <summary>A Yapping Maw rooted at (128, 128) through the production initializer, with the given activation distance.</summary>
     internal static NewInitializedYappingMawResult NewInitializedYappingMaw(int activationDistance)
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-        slot.Bind(EnemyDefinitionId.YappingMaw, slot.Definition);
-        slot.Bind(slot.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = YappingMawFrameToolingDefinitions.Bank });
-        slot.Position = slot.Position.WithWhole(new(128, 128));
-        slot.SetSpawnParameter1(checked((ushort)activationDistance));
-        slot.SetSpawnParameter2(1);
-        enemies.YappingMawBehavior.InitializeYappingMaw(slot);
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+        place.Bind(EnemyDefinitionId.YappingMaw, place.KeptDefinition);
+        place.Bind(place.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
+        place.Position = place.Position.WithWhole(new(128, 128));
+        place.SetSpawnParameter1(EnemyDefinitionId.YappingMaw, checked((ushort)activationDistance));
+        place.SetSpawnParameter2(EnemyDefinitionId.YappingMaw, 1);
+        enemies.YappingMawBehavior.InitializeYappingMaw(place.HeldOccupant(), place.HeldOccupant().SpawnSettings<YappingMawSpawnSettings>(), place);
         YappingMawEnemyState state = enemies.YappingMawStates[0] ?? throw new InvalidOperationException("Yapping Maw has no state.");
-        return new NewInitializedYappingMawResult(enemies, slot, state);
+        return new NewInitializedYappingMawResult(enemies, place, state);
     }
 
     /// <summary>Creates a Yapping Maw slot running a selected program with typed state.</summary>
     private static NewInitializedYappingMawResult NewYappingMawInstructionSystem(
-            YappingMawProgram entry)
+            YappingMawSegment entry)
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-        slot.Bind(EnemyDefinitionId.YappingMaw, slot.Definition);
-        slot.Bind(slot.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = 0xa8 });
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        var state = new YappingMawEnemyState(slot) { Program = AnimationProgramCursor<YappingMawProgram>.Start(entry) };
-        slot.SetSpeciesState(state);
-        return new NewInitializedYappingMawResult(enemies, slot, state);
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+        place.Bind(EnemyDefinitionId.YappingMaw, place.KeptDefinition);
+        place.Bind(place.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
+        place.AnimationClock.StepOnNextUpdate();
+        var state = new YappingMawEnemyState { Playback = new(YappingMawAnimations.StartingWith(entry), AnimationPlace.StartOfAnimation), Links = [], RootEffectActor = new(SuperMetroid.Core.Enemies.EffectActors.RoomEffectActorKind.YappingMawBaseFacingUp, default, SuperMetroid.Core.Enemies.SpriteGraphics.SharedStandard) };
+        place.SetSpeciesState(state);
+        return new NewInitializedYappingMawResult(enemies, place, state);
     }
 
     /// <summary>Forces each requested instruction call through the production enemy interpreter.</summary>
     private static void RunYappingMawInstructionFrames(object?[] arguments,
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         int count)
     {
         for (int call = 0; call < count; call++)
         {
-            slot.InstructionTimer = NativeCountdown.Start(1);
+            place.AnimationClock.StepOnNextUpdate();
             EnemyInstructionRunner.Process(arguments);
         }
     }

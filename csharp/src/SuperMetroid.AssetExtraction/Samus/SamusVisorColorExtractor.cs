@@ -1,13 +1,14 @@
-using SuperMetroid.Core;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Samus.Artwork;
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.Core;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.Samus.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>Exports authored visor RGB5 colors without exposing their phase selectors.</summary>
-[CpuBusBoundary("codec: ROM visor RGB5 colors → Samus visor colors")]
 public static class SamusVisorColorExtractor
 {
     /// <summary>Exports the six consecutive authored visor colors at $9B:A3C0 used by normal-room animation and X-ray Scope presentation.</summary>
@@ -19,24 +20,20 @@ public static class SamusVisorColorExtractor
     public static byte[] Extract(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        byte[] source = RomDataReader.ReadFixedBank(CartridgeImportSource.Require(bus),
-            SamusVisorColorFormat.SourceAddress,
+        byte[] source = RomDataReader.ReadFixedBank(bus,
+            SamusSourceDefinitions.VisorColors.Value,
             SamusVisorColorFormat.ColorCount * sizeof(ushort));
         var colors = new PaletteRgb5[SamusVisorColorFormat.ColorCount];
         for (int index = 0; index < colors.Length; index++)
         {
-            ushort word = unchecked(SnesLittleEndian.Word(source[index * 2], source[index * 2 + 1]));
-            colors[index] = new PaletteRgb5
-            {
-                Red = word & 31,
-                Green = (word >> 5) & 31,
-                Blue = (word >> 10) & 31,
-            };
+            int word = unchecked(LittleEndianBytes.Word(source[index * 2], source[index * 2 + 1]));
+            colors[index] = PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(word));
         }
-        return SamusVisorColorCatalog.Write(new SamusVisorColorDocument
+        return SamusVisorColorFile.Write(new SamusVisorColorDocument
         {
-            Version = SamusVisorColorFormat.Version,
-            Colors = colors,
+            Version = SamusVisorColorFile.Version,
+            Widening = colors[..(colors.Length / 2)],
+            Cycle = colors[(colors.Length / 2)..],
         });
     }
 }

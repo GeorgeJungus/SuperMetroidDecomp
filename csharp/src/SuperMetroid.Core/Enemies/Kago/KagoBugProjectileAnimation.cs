@@ -1,17 +1,14 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Kago.Artwork;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Projectiles;
 
 namespace SuperMetroid.Core.Enemies.Kago;
 
 /// <summary>Kago bug's typed animation.</summary>
-internal sealed class KagoBugProjectileAnimation(KagoBugProjectileProgram program)
-    : EnemyProjectileProgramAnimation<KagoBugProjectileProgram, KagoBugProjectileFrame, KagoBugProjectileCue>(program)
+/// <param name="owner">The family's cue owner, which carries out the events the animation raises (#2571).</param>
+/// <param name="segment">Where the animation starts.</param>
+internal sealed class KagoBugProjectileAnimation(IEnemyProjectileCues<KagoBugProjectileCue> owner, KagoBugProjectileSegment segment)
+    : EnemyProjectileFrameAnimation<KagoBugProjectileSegment, KagoBugProjectileCue>(segment, KagoBugProjectileAnimations.StartingAt[segment], EnemyProjectileCueRunner<KagoBugProjectileSegment, KagoBugProjectileCue>.By(owner))
 {
     /// <inheritdoc/>
-    private protected override AnimationProgramSet<KagoBugProjectileProgram, KagoBugProjectileFrame, KagoBugProjectileCue> Programs => KagoBugProjectileAnimations.Programs;
-
-    /// <inheritdoc/>
-    private protected override EnemyProjectileFrameId Present(KagoBugProjectileFrame frame) =>
-        KagoBugProjectileFrameDefinitions.ShownProjectileFrames[frame];
+    private protected override AnimationSegments<KagoBugProjectileSegment, EnemyProjectileFrameId, KagoBugProjectileCue> Segments => KagoBugProjectileAnimations.Segments;
 }

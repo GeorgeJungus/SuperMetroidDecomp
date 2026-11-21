@@ -1,10 +1,9 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Flies;
-using SuperMetroid.Core.Enemies.Flies.Artwork;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies.Flies;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -18,20 +17,20 @@ internal static class FlyBehaviorVerification
     /// </summary>
     internal static void VerifyFlyBehavior()
     {
-        ushort[] loop = FlyAnimationsConstants.Spritemaps(FlyProgram.Flight).ToArray();
+        ushort[] loop = FlyAnimationsConstants.Spritemaps(FlySegment.Flight).ToArray();
         string expected = EnemyInstructionRunner.ExpectedFrames([.. loop, loop[0]], [2, 2, 2, 2, 2]);
-        foreach (EnemyDefinitionId definition in new[] { EnemyDefinitionId.Mellow, EnemyDefinitionId.Mella, EnemyDefinitionId.Menu })
+        foreach (EnemyDefinitionId definition in new[] { EnemyDefinitionId.Mellow, EnemyDefinitionId.Mella, EnemyDefinitionId.MaridiaFly })
         {
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-            RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-            slot.Bind(definition, slot.Definition);
-            slot.Bind(slot.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = FlyFrameToolingDefinitions.Bank });
-            FliesBehavior.InitializeFly(slot);
-            AssertEqual(AnimationProgramCursor<FlyProgram>.Start(FlyProgram.Flight),
-                (enemies.SlotTable.Slots[0].EntityState<FliesEntity, FlyEnemyState>() ?? throw new InvalidOperationException("The fly has no state.")).Program,
-                $"fly ${(int)definition:X4} initializer animation");
-            AssertEqual(expected, EnemyInstructionRunner.ShownFrames(slot, 9),
-                $"fly ${(int)definition:X4} runs the flight loop");
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+            RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+            place.Bind(definition, place.KeptDefinition);
+            place.Bind(place.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
+            FliesBehavior.InitializeFly(place);
+            AssertEqual(new AnimationPlayback<FlySegment>(FlyAnimations.StartingWith(FlySegment.Flight), AnimationPlace.StartOfAnimation),
+                (enemies.Places.InUpdateOrder[0].EntityState<FliesEntity, FlyEnemyState>() ?? throw new InvalidOperationException("The fly has no state.")).Playback,
+                $"fly {definition} initializer animation");
+            AssertEqual(expected, EnemyInstructionRunner.ShownFrames(place, 9),
+                $"fly {definition} runs the flight loop");
         }
         Console.WriteLine("  Fly behavior: all three initializers start and run the shared flight loop.");
     }
@@ -40,7 +39,7 @@ internal static class FlyBehaviorVerification
     [VerificationCommand("--fly-instruction-mechanics")]
     internal static int FlyInstructionMechanicsCommand()
     {
-        SuperMetroidAddressSpace rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        CartridgeImportAddressSpace rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         Suite(nameof(VerifyFlyBehavior), () => VerifyFlyBehavior());
         Suite(nameof(FlyAnimationsVerification.VerifyFlyAnimations), () => FlyAnimationsVerification.VerifyFlyAnimations(rom));
         return 0;

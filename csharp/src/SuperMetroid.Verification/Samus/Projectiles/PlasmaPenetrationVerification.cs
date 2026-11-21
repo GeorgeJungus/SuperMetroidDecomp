@@ -1,4 +1,5 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Samus;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Samus.Projectiles;
 namespace SuperMetroid.Verification.Samus.Projectiles;
@@ -14,24 +15,22 @@ internal static class PlasmaPenetrationVerification
         foreach (bool charged in new[] { false, true })
         for (ushort combination = 0; combination < 8; combination++)
         {
-            var shots = new SamusProjectileSystem(new BeamChargeState(), SamusProjectileResidue.None);
-            var slot = shots.Slots[0];
-            ushort type = SamusProjectileTypeWord.CreateBeam(
-                (SamusBeamFlags)combination | SamusBeamFlags.Plasma, charged);
-            slot.Type = type;
-            slot.Damage = 100;
-            slot.Direction = (ushort)SamusProjectileDirection.Right;
-            slot.Cursor = ProjectileFixtureCursors.Active;
-            slot.InstructionTimer = NativeCountdown.Start(7);
-            var bombs = new SamusBombProjectileSystem();
+            var shots = new SamusProjectileSystem(GameplayAudioRequests.Standalone(), new BeamChargeState(), InstalledFixtures.SamusOverreads, new LeftBeamStartFromLastShot(SamusProjectileSystem.PlaceCount), new SamusShotCount(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork(), new global::SuperMetroid.Core.Fx.RoomEarthquake());
+            var slot = shots.Shots[0];
+            SamusProjectileType type = SamusProjectileType.Beam(
+                SamusBeamCombinations.Of(SamusEquipmentWordCodec.FromBeamWord(combination) | SamusBeamFlags.Plasma), charged);
+            slot.Occupy(type, 100);
+            slot.HeldShot().Direction = SamusProjectileDirection.Right;
+            slot.HeldShot().Animation = ProjectileFixturePlaybacks.Active(updates: 7);
+            var bombs = new SamusBombProjectileSystem(GameplayAudioRequests.Standalone(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork());
             for (int hit = 0; hit < 2; hit++)
             {
-                AssertTrue(shots.EnemyImpacts.TryStartEnemyImpact(bombs, 0), "penetrating enemy hit accepted");
-                AssertEqual(type, slot.Type, "Plasma preserves live beam type instead of explosion");
-                AssertEqual(100, slot.Damage, "Plasma preserves original damage");
-                AssertEqual((ushort)SamusProjectileDirection.Right, slot.Direction, "Plasma does not acquire deletion marker");
-                AssertEqual(ProjectileFixtureCursors.Active, slot.Cursor, "Plasma retains its animation");
-                AssertEqual((ushort)7, slot.InstructionTimer.RawValue, "Plasma retains animation timing");
+                AssertTrue(shots.EnemyImpacts.TryStartEnemyImpact(bombs, slot.HeldShot()), "penetrating enemy hit accepted");
+                AssertEqual(type, slot.HeldShot().Type, "Plasma preserves live beam type instead of explosion");
+                AssertEqual(100, slot.HeldShot().Damage, "Plasma preserves original damage");
+                AssertTrue(!slot.IsSpent, "Plasma is not marked spent");
+                AssertEqual(ProjectileFixturePlaybacks.ActivePlayback, slot.Playback, "Plasma retains its animation");
+                AssertEqual(7, slot.Animation!.UpdatesLeft, "Plasma retains animation timing");
             }
         }
     }

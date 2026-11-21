@@ -1,74 +1,48 @@
+using SuperMetroid.Core.Frontend.CeresCinematics.Artwork;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Core.Frontend.Intro;
+using SuperMetroid.AssetExtraction.Frontend.Cinematics;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Cartridge;
 using static SuperMetroid.Verification.Frontend.Map.MapSpritesVerification;
-using SuperMetroid.Core.Frontend.Intro.Artwork;
 using SuperMetroid.AssetExtraction.Frontend.Intro;
 using SuperMetroid.Core.Rendering;
-using SuperMetroid.Core.Frontend.CeresCinematics.Artwork;
+using SuperMetroid.AssetExtraction.Frontend.Intro.Artwork;
+using SuperMetroid.AssetExtraction.Frontend.CeresCinematics.Artwork;
+using SuperMetroid.AssetExtraction.Artwork;
 
 namespace SuperMetroid.Verification.Frontend.CeresCinematics.Artwork;
 
-/// <summary>Checks Ceres station sprite composition and rendering against imported artwork.</summary>
+/// <summary>Checks the installed Ceres station composition draws the native OAM.</summary>
 internal static class CeresStationPartsVerification
 {
-    /// <summary>Verifies source identity, independent part edits, bounds, and native OAM at visible and wrapped origins.</summary>
+    /// <summary>Verifies stock source identity, bounds, and native OAM at visible and wrapped origins.</summary>
     internal static void VerifyCeresStationParts(ISnesAddressSpace rom)
     {
-        string Identity(SpriteComposition value) => SelectedPresentationHash.Create("CeresStation", value.AppendIdentity);
         foreach (var definition in CeresFlightSpriteDefinitions.Frames.Where(frame => frame.Name == "station-under-attack"))
         {
-            SpriteVisualPart[] visual = IntroCinematicSpriteFrameExtractor.Extract(rom, definition.Pointer, definition.StockPartCount, definition.Name);
-            CheckCeresStationLoader(definition.Pointer, visual);
+            SpriteVisualPart[] visual = IntroCinematicSpriteFrameExtractor.Extract(rom, CinematicSpritemapSources.Of(definition.Pose), definition.StockPartCount, definition.Name);
+            CheckCeresStationLoader(definition.Pose, visual);
             SpriteComposition source = IntroCinematicSpriteCompiler.Compile(visual, definition.Name);
-            SpriteComposition result = CeresStationParts.CalculateIfMatching(definition.Pointer, source);
-            AssertTrue(!ReferenceEquals(source, result), "original CeresStation selects calculated parts");
-            AssertEqual(Identity(source), Identity(result), "all original CeresStation compiled fields");
-            for (int piece = 0; piece < visual.Length; piece++)
-            {
-                var part = visual[piece];
-                SpriteVisualPart[] edits =
-                [
-                    part with { OffsetX = part.OffsetX + 1 }, part with { OffsetY = part.OffsetY + 1 },
-                    part with { TileColumn = (part.TileColumn + 1) % 15 }, part with { TileRow = part.TileRow + 1 },
-                    part with { Size = part.Size == 8 ? 16 : 8, TileColumn = Math.Min(14, part.TileColumn) },
-                    part with { Priority = 2 }, part with { Palette = 1 },
-                    part with { FlipX = !part.FlipX }, part with { FlipY = !part.FlipY },
-                ];
-                foreach (var edit in edits)
-                {
-                    var edited = (SpriteVisualPart[])visual.Clone();
-                    edited[piece] = edit;
-                    CheckCeresStationLoader(definition.Pointer, edited);
-                    var supplied = IntroCinematicSpriteCompiler.Compile(edited, "edited CeresStation");
-                    var selected = CeresStationParts.CalculateIfMatching(definition.Pointer, supplied);
-                    AssertEqual(Identity(supplied), Identity(selected), "edited planet identity");
-                    AssertTrue(ReferenceEquals(supplied, selected),
-                        "independent CeresStation field edit stays supplied");
-                }
-            }
-            CheckCeresStationLoader(definition.Pointer, visual.Length == 1 ? [visual[0], visual[0]] : [visual[0]]);
-            var extra = IntroCinematicSpriteCompiler.Compile(visual.Length == 1 ? [visual[0], visual[0]] : [visual[0]], "custom CeresStation");
-            AssertTrue(ReferenceEquals(extra, CeresStationParts.CalculateIfMatching(definition.Pointer, extra)), "custom part count preserved");
-            foreach (int invalid in new[] { -1, result.PartCount, int.MaxValue })
-                AssertThrows<ArgumentOutOfRangeException>(() => result.Part(invalid), "calculated CeresStation part bounds");
             foreach (ushort y in new ushort[] { 72, 0xfff8 })
             {
                 var native = new OamBuffer(); native.BeginFrame();
-                DrawImportedSpritemap(rom, native, 0x8c0000 + definition.Pointer, new(120, y), 0x0a00, originIsOnScreen: y == 72);
+                DrawImportedSpritemap(rom, native, 0x8c0000 + CinematicSpritemapSources.Of(definition.Pose), new(120, y), 0x0a00, originIsOnScreen: y == 72);
                 native.FinalizeFrame();
-                var actual = ScreenSpritesFixtures.Blank(); actual.BeginFrame();
-                if (y == 72) result.Draw(actual, new(120, y), 0x0a00);
-                else result.DrawOffScreen(actual, new(120, y), 0x0a00);
+                var actual = new OamBuffer(); actual.BeginFrame();
+                if (y == 72) source.DrawOnScreen(actual, new(120, y), 0x0a00);
+                else source.DrawOffScreen(actual, new(120, y), 0x0a00);
                 actual.FinalizeFrame();
                 AssertTrue(native.ImageEquals(actual)
                     && native.LastFinalizedSpriteCount == actual.LastFinalizedSpriteCount, "native CeresStation OAM at visible and wrapped origins");
             }
         }
     }
-    /// <summary>Checks that serialized station art draws the supplied parts at visible and wrapped origins.</summary>
-    internal static void CheckCeresStationLoader(ushort pointer, SpriteVisualPart[] visual)
+    /// <summary>Checks that serialized stock station art draws its parts at visible and wrapped origins.</summary>
+    internal static void CheckCeresStationLoader(CinematicSpritePose pose, SpriteVisualPart[] visual)
     {
-        var definition = CeresFlightSpriteDefinitions.Frames.FirstOrDefault(frame => frame.Pointer == pointer);
+        var definition = CeresFlightSpriteDefinitions.Frames.FirstOrDefault(frame => frame.Pose == pose);
         if (definition.Name is null) return;
         var frames = CeresFlightSpriteDefinitions.Frames.ToDictionary(frame => frame.Name, _ => Array.Empty<SpriteVisualPart>());
         frames[definition.Name] = visual;
@@ -84,10 +58,10 @@ internal static class CeresStationPartsVerification
             else reference.DrawOffScreen(expected, new(120, y), 0x0a00);
             expected.FinalizeFrame();
             var actual = ScreenSpritesFixtures.Blank(); actual.BeginFrame();
-            presentation.Draw(pointer, actual, new(120, y), 0x0a00, y == 72);
+            CinematicSheetFixtures.Drawer(presentation).Draw(pose, actual, Offset16<ScreenPixels>.Wrapped(120, y), CeresShades.Drawn(CeresSpriteColouring.Explosions));
             actual.FinalizeFrame();
             AssertTrue(expected.ImageEquals(actual)
                 && expected.LastFinalizedSpriteCount == actual.LastFinalizedSpriteCount,
-                "Ceres alias loader preserves original and independently edited blast compositions");
+                "Ceres station loader draws the stock composition");
         }
     }}

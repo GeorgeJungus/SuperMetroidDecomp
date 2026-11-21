@@ -1,16 +1,30 @@
+using SuperMetroid.Core.Animation;
+
 namespace SuperMetroid.Core.Frontend.Ending;
 
-/// <summary>Mutable position, velocity, and packed delay or animation phase of one post-credits star.</summary>
+/// <summary>One post-credits star: its own flight's definition, and its position, velocity, start delay and pictures.</summary>
 internal struct EndingShootingStar
 {
-    /// <summary>Whether the star is still waiting out its authored start delay, counted by <see cref="Timer"/>.</summary>
-    internal bool Delayed;
-    /// <summary>Animation frame: zero during the invisible lead-in, then one more per animation period until the star leaves the screen.</summary>
-    internal int AnimationFrame;
-    /// <summary>Current delay or animation countdown.</summary>
-    internal NativeCountdown Timer;
-    /// <summary>Fixed-point screen position before centering the sprite for OAM.</summary>
-    internal FixedPosition<ScreenPixels> Position;
-    /// <summary>Current signed 8.8 motion accumulated by the star's acceleration.</summary>
-    internal EightEightVector<ScreenPixels> Velocity;
+    /// <summary>How the star flies: its acceleration, its pictures' pace and its start delay (#2541).</summary>
+    internal EndingShootingStarDefinition Definition;
+    /// <summary>
+    /// The star's authored start delay, counted once each update it waits; the update after it is over starts the star
+    /// (#2488); null once it flies.
+    /// </summary>
+    internal UpdateCountdown? Delay;
+    /// <summary>The star's pictures through its flight (<see cref="EndingShootingStarAnimations"/>).</summary>
+    internal ShowingAnimationPlayer<EndingShootingStarPace, EndingShootingStarLook, NoAnimationCue> Flight;
+    /// <summary>
+    /// Signed screen place, to a fraction of a pixel, before centering the sprite: left of or above the screen is negative, so a star
+    /// leaving by the top or left edge is tested against <see cref="EndingShootingStarDefinitions.SpriteOffset"/> as it is.
+    /// </summary>
+    internal FixedVector<ScreenPixels> Position;
+    /// <summary>The star's velocity, which its acceleration builds up.</summary>
+    internal PixelVelocity<ScreenPixels> Velocity;
+
+    /// <summary>What the star shows.</summary>
+    internal readonly EndingShootingStarLook Look => Flight.Showing;
+
+    /// <summary>Whether the star is still waiting out its authored start delay.</summary>
+    internal readonly bool Delayed => Delay is not null;
 }

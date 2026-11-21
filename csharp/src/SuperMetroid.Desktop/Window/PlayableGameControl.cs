@@ -1,28 +1,31 @@
+using SuperMetroid.AssetExtraction.Audio;
+using SuperMetroid.Diagnostics.Saves;
 using SuperMetroid.Core.Input;
 using System.Diagnostics.CodeAnalysis;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Audio;
 using SuperMetroid.Core.Frontend;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rooms;
 using System.Diagnostics;
 using System.Runtime.ExceptionServices;
-using System.Security.Cryptography;
 using Microsoft.Win32;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Spatial;
 using SuperMetroid.Core.Saves;
-using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.AssetExtraction.Installation;
-using SuperMetroid.Core.Frontend.Recording;
+using SuperMetroid.AssetExtraction.Samus;
+using SuperMetroid.Diagnostics.Recording;
 using SuperMetroid.Desktop.Audio;
 using SuperMetroid.Desktop.Diagnostics;
 using SuperMetroid.Desktop.Input;
 using SuperMetroid.Desktop.Timing;
-using SuperMetroid.Diagnostics.Recording;
+using SuperMetroid.Diagnostics.Configuration;
 using SuperMetroid.Diagnostics.SaveStates;
+using SuperMetroid.Diagnostics.Sessions;
 using SuperMetroid.Rendering.Direct3D11.Device;
 using SuperMetroid.Rendering.Direct3D11.Frames;
+using SuperMetroid.Rendering.Direct3D11.Presentation;
 using SuperMetroid.Rendering.Direct3D11.Telemetry;
 using SuperMetroid.Core.World.RoomStates;
 
@@ -34,25 +37,27 @@ namespace SuperMetroid.Desktop.Window;
 public sealed class PlayableGameControl : UserControl
 {
     /// <summary>Installed map art used for file loading and save-file migration.</summary>
-    private SuperMetroid.Core.Frontend.Map.Artwork.AreaMapPresentationCatalog? mapPresentation;
+    private SuperMetroid.Core.Frontend.Artwork.InstalledScreenContent? screenContent;
     /// <summary>Installed projectile display data selected at session restart.</summary>
     private SuperMetroid.AssetExtraction.Samus.InstalledProjectilePresentation? projectilePresentation;
-    /// <summary>Installed gameplay and frontend artwork rebound after debugger restores.</summary>
-    private GameArtwork? artwork;
+    /// <summary>Installed artwork and audio, bound to every game this control composes or restores.</summary>
+    private InstalledSessionContent? content;
     /// <summary>Human-readable JSON save path in the player data directory.</summary>
     private readonly string saveFilePath;
+    /// <summary>The JSON save file that keeps an interactive session's saves.</summary>
+    private readonly GameSaveFile saveFile;
     /// <summary>Prior .srm path read only for one-time save migration.</summary>
     private readonly string legacySaveRamPath;
     /// <summary>Host options retained unchanged through in-window restarts.</summary>
-    private readonly SuperMetroidGameOptions gameOptions;
-    /// <summary>Optional immutable controller recording driving frame input.</summary>
-    private readonly ControllerInputRecording? replay;
+    private readonly HostOptions hostOptions;
+    /// <summary>The recorded timeline driving the game and every frame's input; null for live play.</summary>
+    private readonly IHostFrameDriver? driver;
     /// <summary>Recoverable error reporter installed by the desktop host.</summary>
     private readonly GitHubErrorReporter? errorReporter;
     /// <summary>Retains audio commands across recoverable device failures.</summary>
     private readonly AudioFrameRecovery audioFrameRecovery = new();
     /// <summary>Software-rendered canvas and keyboard-focus target.</summary>
-    internal readonly RuntimeCanvas canvas = new() { Dock = DockStyle.Fill, TabStop = true };
+    private readonly RuntimeCanvas canvas = new() { Dock = DockStyle.Fill, TabStop = true };
     /// <summary>Toolbar text for frame, room, state, and recovery feedback.</summary>
     private readonly ToolStripLabel statusLabel = HostToolbarLayout.CreateStatusLabel();
     /// <summary>WinForms wakeup timer; elapsed time determines actual game updates.</summary>
@@ -60,7 +65,7 @@ public sealed class PlayableGameControl : UserControl
     /// <summary>Monotonic clock used to accumulate 60 Hz gameplay updates.</summary>
     private readonly Stopwatch playbackClock = new();
     /// <summary>Tracks simulation, paint, and renderer timing for the status display.</summary>
-    internal readonly FrameTimingCounter frameTimings = new();
+    private readonly FrameTimingCounter frameTimings = new();
     /// <summary>Pressed keyboard buttons cleared on host deactivation.</summary>
     private readonly HostKeyboardInputState keyboard = new();
     /// <summary>Prevents stale inputs when the desktop session changes activation.</summary>
@@ -71,30 +76,22 @@ public sealed class PlayableGameControl : UserControl
     private readonly XInputGamepadInput xinputGamepad = new();
     /// <summary>Elapsed wall-clock updates waiting to be simulated.</summary>
     private double pendingPlaybackFrames;
-    /// <summary>Mutable emulated memory for the current installed-content session.</summary>
-    internal SuperMetroidAddressSpace addressSpace;
     /// <summary>Current frontend dispatcher and its retained display state.</summary>
-    internal SuperMetroidGame game;
-    /// <summary>Installed audio catalog the session binds for synthesis.</summary>
-    private ClipAudioCatalog? audioAssets;
+    private SuperMetroidGame game;
     /// <summary>Host-owned PCM storage; the device copies each frame on submit.</summary>
-    private readonly short[] audioFrame = new short[CartridgeAudioSession.PcmSamplesPerFrame];
-    /// <summary>Optional selected audio override directory for this session.</summary>
-    private readonly string? installedAudioDirectory;
+    private readonly short[] audioFrame = new short[AudioSession.PcmSamplesPerFrame];
     /// <summary>Installation root holding player saves, recordings, and debugger states.</summary>
     private readonly string playerDataDirectory;
     /// <summary>Digest of selected installed content used for replay and state compatibility.</summary>
     private GameContentIdentity? installedContentIdentity;
     /// <summary>Recoverable wave output fed by accepted audio frames.</summary>
-    internal RecoveringAudioOutput? audioDevice;
+    private RecoveringAudioOutput? audioDevice;
     /// <summary>Crash-reproduction controller recorder for the active session.</summary>
     private ControllerInputRecorder? inputRecorder;
     /// <summary>Persistent debugger snapshots bound to installed content identity.</summary>
     private DebuggerSaveStateStore stateStore;
-    /// <summary>Next controller word to read from an active replay.</summary>
-    private int replayFrameIndex;
     /// <summary>Room last shown in the window caption.</summary>
-    private RoomHeaderDefinition? displayedRoom;
+    private RoomDefinition? displayedRoom;
     /// <summary>Most recent frame timing sample used by the toolbar.</summary>
     private FrameTimingSnapshot? latestFrameTiming;
     /// <summary>Latest error text retained while simulation recovers.</summary>
@@ -113,23 +110,26 @@ public sealed class PlayableGameControl : UserControl
     private const int MaximumCatchUpFrames = 4;
 
     /// <summary>Starts from validated installed assets without naming or opening a ROM file.</summary>
-    public PlayableGameControl(
+    /// <param name="installation">The installed content and player data directory.</param>
+    /// <param name="hostOptions">Host options retained through in-window restarts.</param>
+    /// <param name="driver">A recorded timeline that drives the game and its input, or null for live play.</param>
+    /// <param name="errorReporter">Recoverable error reporter, or null to fail at the first frame error.</param>
+    internal PlayableGameControl(
         GameInstallation installation,
-        SuperMetroidGameOptions gameOptions,
-        ControllerInputRecording? replay = null,
-        GitHubErrorReporter? errorReporter = null,
-        string? audioDirectory = null)
+        HostOptions hostOptions,
+        IHostFrameDriver? driver = null,
+        GitHubErrorReporter? errorReporter = null)
     {
         Ensure.NotNull(installation);
-        installedAudioDirectory = audioDirectory;
         playerDataDirectory = Path.GetFullPath(installation.Root);
         // The installed save basename is stable even when the private import copy
         // has been removed. It matches the basename used by previous releases.
         string saveBase = Path.Combine(playerDataDirectory, GameInstallationLayout.RomFileName);
         saveFilePath = Path.ChangeExtension(saveBase, GameSaveJsonFormat.FileExtension);
+        saveFile = new GameSaveFile(saveFilePath);
         legacySaveRamPath = Path.ChangeExtension(saveBase, ".srm");
-        this.gameOptions = Ensure.NotNull(gameOptions);
-        this.replay = replay;
+        this.hostOptions = Ensure.NotNull(hostOptions);
+        this.driver = driver;
         this.errorReporter = errorReporter;
         Dock = DockStyle.Fill;
 
@@ -154,12 +154,12 @@ public sealed class PlayableGameControl : UserControl
         stateSlot.SelectedIndex = 0;
         var saveStateButton = new ToolStripButton("Save State")
         {
-            Enabled = replay is null,
-            ToolTipText = "Persist the complete emulated state in the selected slot",
+            Enabled = driver is null,
+            ToolTipText = "Save the complete game state in the selected slot",
         };
         var loadStateButton = new ToolStripButton("Load State")
         {
-            Enabled = replay is null,
+            Enabled = driver is null,
             ToolTipText = "Restore the selected debugger state; different builds warn and attempt compatible loading",
         };
         toolStrip.Items.Add(restartButton);
@@ -208,14 +208,13 @@ public sealed class PlayableGameControl : UserControl
             canvas.Focus();
         };
         stateSlot.SelectedIndexChanged += (_, _) =>
-            saveStateButton.Enabled = replay is null && stateSlot.SelectedIndex != DebuggerStateFormat.AutomaticSlot;
+            saveStateButton.Enabled = driver is null && stateSlot.SelectedIndex != DebuggerStateFormat.AutomaticSlot;
         loadStateButton.Click += async (_, _) =>
         {
             await LoadDebuggerState(stateSlot.SelectedIndex);
             canvas.Focus();
         };
         playbackTimer.Tick += (_, _) => AdvancePlaybackClock();
-        canvas.FramePainted += frameTimings.RecordPaint;
 
         // Keyboard messages are captured by ProcessKeyPreview below, above every child.
         // Keep the clear tied to the whole gameplay host rather than the canvas: moving
@@ -230,20 +229,8 @@ public sealed class PlayableGameControl : UserControl
         SetPlaying(playing: true);
     }
 
-    /// <summary>Loads the clips of the selected audio directory, or the installation's.</summary>
-    private ClipAudioCatalog LoadAudioAssets()
-    {
-        var installation = new GameInstallation(playerDataDirectory);
-        if (installedAudioDirectory is null || Path.GetFullPath(installedAudioDirectory).Equals(
-                Path.GetFullPath(installation.AudioDirectory), StringComparison.OrdinalIgnoreCase))
-        {
-            return installation.LoadAudioClips();
-        }
-        return ClipAudioCatalog.Load(installedAudioDirectory);
-    }
-
     /// <summary>Starts a new display generation before resetting a software-rendered session.</summary>
-    [MemberNotNull(nameof(addressSpace), nameof(game), nameof(stateStore))]
+    [MemberNotNull(nameof(game), nameof(stateStore))]
     private void Restart()
     {
         if (gpuWorker is not null) throw new InvalidOperationException("Live restart must use the asynchronous generation boundary.");
@@ -251,8 +238,8 @@ public sealed class PlayableGameControl : UserControl
         RestartCore();
     }
 
-    /// <summary>Recreates game, memory, audio, recorder, and artwork from installed content.</summary>
-    [MemberNotNull(nameof(addressSpace), nameof(game), nameof(stateStore))]
+    /// <summary>Recreates game, audio, recorder, and artwork from installed content.</summary>
+    [MemberNotNull(nameof(game), nameof(stateStore))]
     private void RestartCore()
     {
         keyboard.Clear();
@@ -262,32 +249,30 @@ public sealed class PlayableGameControl : UserControl
         audioDevice = null;
         inputRecorder?.Dispose();
         inputRecorder = null;
-        replayFrameIndex = 0;
         // Restart must retain host configuration. Re-reading the INI here would make an
         // ordinary in-window reset depend on a mid-session disk edit and would obscure the
         // exact options with which the debugger-visible session was constructed.
         var installation = new GameInstallation(playerDataDirectory);
-        addressSpace = installation.OpenRuntimeAddressSpace();
-        mapPresentation = installation.LoadMaps();
-        ClipAudioCatalog selectedAudioAssets = LoadAudioAssets();
-        audioAssets = selectedAudioAssets;
-        if (gameOptions.AudioEnabled)
+        installation.RequireExtractedContent();
+        screenContent = installation.LoadMaps();
+        InstalledClipAudioLibrary selectedAudioAssets = installation.LoadAudioClips();
+        if (hostOptions.AudioEnabled)
             audioDevice = CreateAudioDevice();
-        SaveSlotStore saves = replay is null ? LoadSavesFromDisk() : LoadReplaySaves();
         projectilePresentation = installation.LoadProjectiles();
-        artwork = installation.LoadGameArtwork(
-            mapPresentation ?? throw new InvalidOperationException("Installed map identity is unavailable."),
-            projectilePresentation);
-        game = GameSessionComposer.Create(saves, gameOptions, artwork);
+        InstalledEnemyArtwork enemyArtwork = installation.LoadEnemyTiles();
+        InstalledSamusBody samusBody = installation.LoadSamusBody();
+        GameArtwork artwork = installation.LoadGameArtwork(
+            screenContent ?? throw new InvalidOperationException("Installed map identity is unavailable."),
+            projectilePresentation, enemyArtwork, samusBody);
         // The session binds clips in every configuration so a debugger state always carries
         // its playback state; whether samples reach a device is the host's choice alone.
-        game.BindAudio(selectedAudioAssets);
-        Console.WriteLine($"Projectile compositions: stock={projectilePresentation.StockSha256}, selected={projectilePresentation.SelectedSha256} ({playerDataDirectory}).");
+        content = new InstalledSessionContent(artwork, selectedAudioAssets.Clips);
+        Console.WriteLine($"Projectile compositions: {projectilePresentation.ContentSha256} ({playerDataDirectory}).");
         installedContentIdentity = GameContentIdentity.Create(
             selectedAudioAssets,
-            mapPresentation,
+            screenContent,
             projectilePresentation,
-            InstalledArtworkIdentity.Create(artwork));
+            InstalledArtworkIdentity.Create(artwork, enemyArtwork, samusBody));
         Console.WriteLine(
             $"Installed content: {installedContentIdentity.CompositeSha256}; " +
             $"definitions={installedContentIdentity.CompiledDefinitionsBuildId:D}, " +
@@ -296,36 +281,36 @@ public sealed class PlayableGameControl : UserControl
             $"projectiles={installedContentIdentity.ProjectileContentSha256}.");
         foreach ((string domain, string digest) in installedContentIdentity.AdditionalContentSha256.OrderBy(pair => pair.Key))
             Console.WriteLine($"Installed content component: {domain}={digest}.");
-        if (replay is not null)
-            ReportReplayContentCompatibility();
+        // A driven session's game comes from its timeline, and its saves are never written back.
+        game = driver is null
+            ? GameSessionComposer.Create(LoadSavesFromDisk(), hostOptions.Game.ToAssists(), content, saveFile)
+            : driver.Start(new HostSessionStart(content, hostOptions.Game.ToAssists(), screenContent, installedContentIdentity));
         // The previous session's queued door autosave finishes before a new store can write the same slot.
         if (stateStore is not null)
             stateStore.Dispose();
         stateStore = CreateStateStore();
-        if (replay is null)
+        if (driver is null)
         {
-            game.SaveRamChanged += PersistSaveRamToDisk;
             // The reset seed is captured after disk SRAM has been validated/copied but
-            // before the first dispatcher call. A crash in state zero is therefore just as
+            // before the first dispatcher call. A crash in the reset state is therefore just as
             // reproducible as a gameplay failure hours later.
             inputRecorder = StartInputRecorder();
             Console.WriteLine($"Recording controller input to {inputRecorder.Path}");
         }
-        // Execute reset once so the first visible debugger frame is state one's native setup.
-        FrontendFrame resetFrame = AdvanceOneFrame(forcedInput: replay is null ? SnesButton.None : null)
-            ?? throw new InvalidDataException("Replay contains no reset frame.");
+        // Execute reset once so the first visible debugger frame is the opening cinematic's setup.
+        FrontendFrame resetFrame = AdvanceOneFrame(forcedInput: driver is null ? ControllerButton.None : null)
+            ?? throw new InvalidDataException("The driven timeline contains no reset frame.");
         RefreshFrame(resetFrame);
         ResetFrameTimings();
         canvas.Focus();
     }
 
-    /// <summary>Persists the selected debugger slot with current game, memory, and SPC state.</summary>
-    internal void SaveDebuggerState(int slot)
+    /// <summary>Persists the selected debugger slot with the current game and its audio session.</summary>
+    private void SaveDebuggerState(int slot)
     {
-        if (replay is not null)
-            throw new InvalidOperationException("Debugger states are disabled during an input replay.");
-        DebuggerSaveStateMetadata metadata = stateStore.Save(
-            slot, addressSpace, game);
+        if (driver is not null)
+            throw new InvalidOperationException("Debugger states are disabled while a recorded timeline drives the host.");
+        DebuggerSaveStateMetadata metadata = stateStore.Save(slot, game);
         statusLabel.Text =
             $"saved state {slot} | frame {metadata.FrameNumber} | " +
             FormatStateRoom(metadata.Room, metadata.RoomState);
@@ -333,10 +318,10 @@ public sealed class PlayableGameControl : UserControl
     }
 
     /// <summary>Validates a state, drains old presentation work, then rebinds game and audio.</summary>
-    internal async Task LoadDebuggerState(int slot)
+    private async Task LoadDebuggerState(int slot)
     {
-        if (replay is not null)
-            throw new InvalidOperationException("Debugger states are disabled during an input replay.");
+        if (driver is not null)
+            throw new InvalidOperationException("Debugger states are disabled while a recorded timeline drives the host.");
 
         // Decode and check compatibility before changing the live game or its audio.
         DebuggerSaveStateLoadResult loaded;
@@ -349,8 +334,6 @@ public sealed class PlayableGameControl : UserControl
                 canvas.Focus();
                 return;
             }
-            if (gpuWorker is not null && loaded.Game.GetRetainedDisplay(displaySequence + 1, displayGeneration + 1) is null)
-                throw new NotSupportedException("This debugger state contains legacy pixels, not a captured scene. Load it with Renderer=Software.");
         }
         catch (Exception exception)
         {
@@ -375,18 +358,13 @@ public sealed class PlayableGameControl : UserControl
         try { if (!await BeginDisplayGenerationAsync()) return; }
         finally { if (!IsDisposed) Enabled = true; }
         if (rendererStopping || IsDisposed) return;
-        addressSpace = loaded.AddressSpace;
-        game = loaded.Game;
-        GameSessionComposer.Rebind(game, artwork ?? throw new InvalidOperationException(
-            "Restored desktop session has no installed artwork."));
-        game.BindAudio(audioAssets ?? throw new InvalidOperationException(
-            "Restored desktop session has no installed audio."));
-        pendingDisplay = game.GetRetainedDisplay(++displaySequence, displayGeneration);
-        game.SaveRamChanged += PersistSaveRamToDisk;
+        game = loaded.BindGame(content ?? throw new InvalidOperationException(
+            "Restored desktop session has no installed content."), saveFile);
+        pendingDisplay = PresentationFrame(game.GetRetainedDisplay());
         displayedRoom = null;
         pendingPlaybackFrames = 0;
 
-        if (gameOptions.AudioEnabled)
+        if (hostOptions.AudioEnabled)
             audioDevice = CreateAudioDevice();
 
         // Begin a new crash recorder at the restored boundary. The debugger state itself
@@ -414,33 +392,15 @@ public sealed class PlayableGameControl : UserControl
             ? $"room {room}/state {state}"
             : "frontend/no active room";
 
-    /// <summary>
-    /// Decodes the replay's cartridge-compatible SRAM image into the session's saves and rejects a
-    /// different ROM revision before the first input can produce a misleading divergence.
-    /// </summary>
-    private SaveSlotStore LoadReplaySaves()
-    {
-        if (replay is null)
-            throw new InvalidOperationException("Replay SRAM requested without a replay.");
-
-        byte[] actualDigest = SupportedCartridge.CreateSha256Digest();
-        if (!CryptographicOperations.FixedTimeEquals(actualDigest, replay.RomSha256))
-        {
-            throw new InvalidDataException(
-                "The replay was recorded from a different ROM image (SHA-256 mismatch).");
-        }
-        return SaveRamCodec.Decode(replay.InitialSaveRam,
-            mapPresentation ?? throw new InvalidOperationException("Replay saves require installed maps."));
-    }
-
     /// <summary>Creates a debugger-state store keyed to options and installed content identity.</summary>
     private DebuggerSaveStateStore CreateStateStore()
     {
         return DebuggerSaveStateStore.ForInstalledGame(
             playerDataDirectory,
-            gameOptions,
+            hostOptions.Game,
             installedContentIdentity ?? throw new InvalidOperationException(
-                "Installed desktop session has no content identity."));
+                "Installed desktop session has no content identity."),
+            content ?? throw new InvalidOperationException("Installed desktop session has no bound content."));
     }
 
     /// <summary>Begins a replay recording seeded from the SRAM image of the session's current saves.</summary>
@@ -449,25 +409,10 @@ public sealed class PlayableGameControl : UserControl
         return ControllerInputRecorder.StartInstalled(
             playerDataDirectory,
             SaveRamCodec.Encode(game.Saves,
-                mapPresentation ?? throw new InvalidOperationException("Recording saves requires installed maps.")),
-            gameOptions,
+                screenContent ?? throw new InvalidOperationException("Recording saves requires installed maps.")),
+            hostOptions.Game,
             installedContentIdentity ?? throw new InvalidOperationException(
                 "Installed desktop session has no content identity."));
-    }
-
-    /// <summary>Writes installed-content differences against the recording before playback.</summary>
-    private void ReportReplayContentCompatibility()
-    {
-        if (replay is null)
-            throw new InvalidOperationException("Replay compatibility requested without a replay.");
-        var contentIdentity = installedContentIdentity ?? throw new InvalidOperationException(
-            "Installed desktop session has no content identity.");
-        foreach (string warning in contentIdentity.GetCompatibilityWarnings(
-                     replay.ContentIdentity,
-                     "controller recording"))
-        {
-            Console.WriteLine($"REPLAY COMPATIBILITY WARNING: {warning}");
-        }
     }
 
     /// <summary>
@@ -480,7 +425,7 @@ public sealed class PlayableGameControl : UserControl
         GameSaveLoadResult result = GameSaveFileStore.LoadOrMigrate(
             saveFilePath,
             legacySaveRamPath,
-            mapPresentation ?? throw new InvalidOperationException("Save loading requires installed maps."));
+            screenContent ?? throw new InvalidOperationException("Save loading requires installed maps."));
         if (result.MigratedLegacySram)
         {
             Console.WriteLine(
@@ -491,24 +436,22 @@ public sealed class PlayableGameControl : UserControl
     }
 
     /// <summary>
-    /// Flushes changed saves synchronously. The cartridge call is infrequent, and completing
+    /// Flushes changed saves synchronously. The game saves infrequently, and completing
     /// the write before the next frame preserves the save even if the host is stopped at a
     /// breakpoint or closed immediately after the Ceres checkpoint.
     /// </summary>
-    private void PersistSaveRamToDisk() => GameSaveFileStore.WriteAtomic(game.Saves, saveFilePath);
-
     /// <summary>Defers simulation while the enabled audio output cannot accept another frame.</summary>
     private RecoveringAudioOutput CreateAudioDevice() => new(() => new WaveOutAudioDevice(
-        CartridgeAudioSession.SampleRate,
-        CartridgeAudioSession.ChannelCount,
-        CartridgeAudioSession.PcmSamplesPerFrame,
-        gameOptions.MasterVolumePercent));
+        AudioSession.SampleRate,
+        AudioSession.ChannelCount,
+        AudioSession.PcmSamplesPerFrame,
+        hostOptions.MasterVolumePercent));
 
     /// <summary>Whether the audio device can take another frame; no device never blocks pacing.</summary>
     private bool CanAdvanceAudioFrame() => audioDevice is null || audioDevice.CanAcceptFrame;
 
     /// <summary>Advances one accepted frontend frame and refreshes its display if available.</summary>
-    internal void StepFrame(SnesButton? forcedInput = null)
+    private void StepFrame(ControllerButton? forcedInput = null)
     {
         FrontendFrame? frame = AdvanceOneFrame(forcedInput);
         if (frame is not null)
@@ -516,38 +459,42 @@ public sealed class PlayableGameControl : UserControl
     }
 
     /// <summary>
-    /// Selects exactly one live or replay word, records it before execution, and advances
-    /// the translated dispatcher. Null means exhausted replay or deferred audio capacity, never input zero.
+    /// Selects exactly one live or driven set of held buttons, records live input before the update, and
+    /// advances the game one update. Null means a finished timeline or deferred audio capacity, never input zero.
     /// </summary>
-    private FrontendFrame? AdvanceOneFrame(SnesButton? forcedInput = null)
+    /// <remarks>Under a driver the forced and live inputs are ignored: the timeline supplies every update's buttons,
+    /// and the driver's current game, read after its input, is the one stepped and presented.</remarks>
+    private FrontendFrame? AdvanceOneFrame(ControllerButton? forcedInput = null)
     {
         if (!CanAdvanceAudioFrame()) return null;
-        SnesButton input;
-        if (replay is not null)
+        ControllerButton input;
+        if (driver is not null)
         {
-            if (replayFrameIndex >= replay.ControllerInputs.Length)
+            if (driver.NextInput() is not { } driven)
             {
                 SetPlaying(playing: false);
                 return null;
             }
-            input = replay.InputAt(replayFrameIndex++);
+            input = driven;
+            game = driver.Game;
         }
         else
         {
             input = forcedInput ?? BuildControllerWord();
             inputRecorder?.RecordFrame(input);
         }
-        string beforeFrameContext = game.CaptureGameplayFailureContext();
+        GameplaySnapshot beforeFrame = game.CaptureGameplaySnapshot();
         var previousGameState = game.GameState;
+        FrontendFrame frame;
         try
         {
             long frameStarted = Stopwatch.GetTimestamp();
-            var captured = game.StepCaptured(input, ++displaySequence, displayGeneration);
-            pendingDisplay = captured.Snapshot;
-            FrontendFrame frame = captured.Frame;
+            var captured = game.StepCaptured(input);
+            pendingDisplay = PresentationFrame(captured.Snapshot);
+            frame = captured.Frame;
 
-            // The session already advanced its SPC model and synthesized this update's samples
-            // inside Step; the bank $82 handshake never depends on this host. Only submission
+            // The session already played this update's sounds and mixed its samples inside Step,
+            // and the game's sound acknowledgements never depend on this host. Only submission
             // is recoverable here: a device failure cannot change gameplay.
             if (audioDevice is not null)
             {
@@ -559,8 +506,8 @@ public sealed class PlayableGameControl : UserControl
                 {
                     lastRecoverableError = errorReporter?.Report(exception, new GitHubErrorContext(
                         Boundary: "audio submission after completed gameplay frame",
-                        FrameNumber: checked((ushort)game.FrameNumber),
-                        GameState: $"${(ushort)game.GameState:X2} {game.GameState}",
+                        FrameNumber: game.FrameNumber,
+                        GameState: game.GameState.ToString(),
                         Phase: game.CurrentFrame.Phase,
                         ControllerInput: input,
                         Room: game.GameplayActiveRoom?.Name,
@@ -569,15 +516,14 @@ public sealed class PlayableGameControl : UserControl
                         InputRecordingPath: inputRecorder?.Path)) ?? "audio failure (see console; GitHub reporting disabled)";
                 });
             }
-            DoorTransitionAutosave.TrySave(gameOptions.DoorTransitionAutosave, replay is not null,
-                previousGameState, stateStore, addressSpace, game);
-            frameTimings.RecordEmulatedFrame(Stopwatch.GetTimestamp() - frameStarted);
+            DoorTransitionAutosave.TrySave(hostOptions.DoorTransitionAutosave, driver is not null,
+                previousGameState, stateStore, game);
+            frameTimings.RecordGameUpdate(Stopwatch.GetTimestamp() - frameStarted);
             PublishGpuDisplay();
-            return frame;
         }
         catch (Exception frameException)
         {
-            // RecordFrame runs before Step specifically so the throwing controller word is
+            // RecordFrame runs before Step specifically so the throwing update's buttons are
             // already present. Force that snapshot to disk now: a debugger can leave the
             // process paused indefinitely, so ProcessExit/Dispose and the next periodic
             // flush are not reliable ways to preserve the reproducing frame.
@@ -587,19 +533,19 @@ public sealed class PlayableGameControl : UserControl
             }
             catch (Exception recorderException)
             {
-                // Preserve both failures. Replacing a cartridge/runtime exception with a
+                // Preserve both failures. Replacing a gameplay/runtime exception with a
                 // secondary diagnostic-write exception would be another silent loss of the
                 // information needed to reproduce the frame.
                 frameException = new AggregateException(
-                    "The emulated frame and its emergency input-recording flush both failed.",
+                    "The game update and its emergency input-recording flush both failed.",
                     frameException,
                     recorderException);
             }
 
             string frameDiagnostics = GameplayFrameFailureDiagnostics.Format(
-                beforeFrameContext, game.CaptureGameplayFailureContext(), input,
-                replay is not null ? "in-memory replay (path unavailable)" : inputRecorder?.Path,
-                replay is not null ? replayFrameIndex - 1 : inputRecorder?.FrameCount - 1);
+                beforeFrame, game.CaptureGameplaySnapshot(), input,
+                driver is not null ? $"driven timeline at {driver.Progress} (path unavailable)" : inputRecorder?.Path,
+                driver is not null ? driver.InputsSupplied - 1 : inputRecorder?.FrameCount - 1);
             // Printed before either fatal rethrow or recoverable reporting. The session
             // log/ZIP captures stderr even when GitHub reporting is disabled.
             try
@@ -610,7 +556,7 @@ public sealed class PlayableGameControl : UserControl
             catch (Exception diagnosticException)
             {
                 frameException = new AggregateException(
-                    "The emulated frame and diagnostic console write both failed.",
+                    "The game update and diagnostic console write both failed.",
                     frameException, diagnosticException);
             }
 
@@ -620,17 +566,17 @@ public sealed class PlayableGameControl : UserControl
                 throw new UnreachableException();
             }
 
-            // A managed exception cannot resume inside the cartridge routine that threw.
+            // A managed exception cannot resume inside the game routine that threw.
             // The opt-in development mode therefore preserves the complete diagnostic and
-            // tries the next dispatcher frame from whatever state the failed frame reached.
+            // tries the next update from whatever state the failed update reached.
             // This is intentionally a host recovery boundary, not a claim that the partial
-            // state is cartridge-correct.
+            // state is one the original game would reach.
             lastRecoverableError = errorReporter.Report(
                 frameException,
                 new GitHubErrorContext(
-                    Boundary: "playable emulated-frame boundary",
-                    FrameNumber: checked((ushort)game.FrameNumber),
-                    GameState: $"${(ushort)game.GameState:X2} {game.GameState}",
+                    Boundary: "playable game-update boundary",
+                    FrameNumber: game.FrameNumber,
+                    GameState: game.GameState.ToString(),
                     Phase: game.CurrentFrame.Phase,
                     ControllerInput: input,
                     Room: game.GameplayActiveRoom?.Name,
@@ -640,6 +586,30 @@ public sealed class PlayableGameControl : UserControl
                     FrameDiagnostics: frameDiagnostics));
             return game.CurrentFrame;
         }
+        // Outside the frame boundary: a driver's own failure is not a gameplay-frame failure.
+        driver?.FrameCompleted(frame);
+        return frame;
+    }
+
+    /// <summary>
+    /// Runs frames back to back for one timer interval and presents the last one, so an unpaced timeline
+    /// advances as fast as the host steps while the window's message pump keeps running between ticks.
+    /// </summary>
+    private void AdvanceUnpaced()
+    {
+        long budget = Stopwatch.Frequency * playbackTimer.Interval / 1000;
+        long started = Stopwatch.GetTimestamp();
+        FrontendFrame? last = null;
+        PlaybackBatchResult batch;
+        do
+        {
+            batch = PlaybackFrameBatch.Run(
+                MaximumCatchUpFrames, BuildControllerWord, input => AdvanceOneFrame(input), CanAdvanceAudioFrame);
+            last = batch.LastFrame ?? last;
+        }
+        while (batch.CompletedFrames == MaximumCatchUpFrames && Stopwatch.GetTimestamp() - started < budget);
+        if (last is { } frame)
+            RefreshFrame(frame);
     }
 
     /// <summary>
@@ -647,6 +617,12 @@ public sealed class PlayableGameControl : UserControl
     /// </summary>
     private void AdvancePlaybackClock()
     {
+        if (driver?.Pacing == HostFramePacing.Unpaced)
+        {
+            AdvanceUnpaced();
+            return;
+        }
+
         double elapsedSeconds = playbackClock.Elapsed.TotalSeconds;
         playbackClock.Restart();
 
@@ -676,7 +652,7 @@ public sealed class PlayableGameControl : UserControl
     }
 
     /// <summary>Starts or pauses wall-clock playback without changing translated state.</summary>
-    internal void SetPlaying(bool playing)
+    private void SetPlaying(bool playing)
     {
         pendingPlaybackFrames = 0;
         playbackClock.Restart();
@@ -689,8 +665,7 @@ public sealed class PlayableGameControl : UserControl
     /// <summary>Refreshes presentation, room caption, frame timing, and recovery status.</summary>
     private void RefreshFrame(FrontendFrame frame)
     {
-        RefreshDisplay();
-        RefreshRoomIdentity();
+        RefreshRoomCaption();
         if (frameTimings.TryTakeSnapshot(Stopwatch.GetTimestamp(), out FrameTimingSnapshot timing))
         {
             latestFrameTiming = timing;
@@ -698,13 +673,13 @@ public sealed class PlayableGameControl : UserControl
         }
 
         string gameStatus =
-            $"state ${((ushort)frame.GameState):X2} {frame.GameState}  |  {frame.Phase}  |  frame {frame.FrameNumber}" +
+            $"state {frame.GameState}  |  {frame.Phase}  |  frame {frame.FrameNumber}" +
             (gamepad.DeviceName is null ? string.Empty : $"  |  pad: {gamepad.DeviceName}") +
-            (replay is null
+            (driver is null
                 ? string.Empty
-                : $"  |  replay {replayFrameIndex}/{replay.ControllerInputs.Length}");
+                : $"  |  {driver.Progress}");
         string timingStatus = latestFrameTiming?.ToToolbarText() ??
-            "emu --.- | paint --.- | step --.-/--.- ms | late --.-";
+            "upd --.- | step --.-/--.- ms | late --.-";
         statusLabel.Text = timingStatus + GpuTimingText;
         string errorStatus = lastRecoverableError is null
             ? string.Empty
@@ -732,10 +707,10 @@ public sealed class PlayableGameControl : UserControl
         frameTimings.Reset(Stopwatch.GetTimestamp());
     }
 
-    /// <summary>Publishes the active room's name, logical identity and selected state in the window caption.</summary>
-    private void RefreshRoomIdentity()
+    /// <summary>Publishes the active room's area, name and selected state in the window caption.</summary>
+    private void RefreshRoomCaption()
     {
-        RoomHeaderDefinition? room = game.GameplayActiveRoom;
+        RoomDefinition? room = game.GameplayActiveRoom;
         if (room == displayedRoom)
             return;
         displayedRoom = room;
@@ -749,22 +724,20 @@ public sealed class PlayableGameControl : UserControl
             return;
         }
 
-        CartridgeRoomState state = game.GameplayActiveRoomState
+        RoomStateSettings state = game.GameplayActiveRoomState
             ?? throw new InvalidOperationException($"Room {room.Name} has no selected room state.");
-        RoomIdentity identity = game.GameplayActiveRoomIdentity
-            ?? throw new InvalidOperationException($"Room {room.Name} has no logical room identity.");
-        host.Text = $"Super Metroid C# — RoomId: {identity} — {room.Name} [state {state.Name}]";
+        host.Text = $"Super Metroid C# — {room.Area}: {room.Name} [state {state.Name}]";
     }
 
-    /// <summary>Merges keyboard and gamepad into one filtered cartridge-format input word.</summary>
-    private SnesButton BuildControllerWord()
+    /// <summary>Merges keyboard and gamepad into one filtered set of held controller buttons.</summary>
+    private ControllerButton BuildControllerWord()
     {
-        // Keyboard and gamepad are two host producers for the same physical SNES port.
-        // Merge them before recording so replay sees one exact cartridge-format word and
-        // never depends on which Windows device generated a particular held bit.
+        // Keyboard and gamepad are two host producers for the game's one controller.
+        // Merge them before recording so replay sees one exact set of held buttons and
+        // never depends on which Windows device pressed a particular button.
         // An Xbox controller can also appear through WinMM; both readers map it to the same
-        // buttons, so their union is the same word either way.
-        SnesButton input = keyboard.BuildControllerWord(gamepad.Poll() | xinputGamepad.Poll());
+        // buttons, so their union is the same set either way.
+        ControllerButton input = keyboard.BuildControllerWord(gamepad.Poll() | xinputGamepad.Poll());
         return inputActivation.Filter(input);
     }
 
@@ -802,7 +775,7 @@ public sealed class PlayableGameControl : UserControl
         // Remote disconnect/lock can leave the WinForms window technically active, so its
         // Deactivate event is not a sufficient release boundary. SystemEvents may deliver
         // this callback off the UI thread; queue the state mutation onto the same thread
-        // that polls and records controller words.
+        // that polls and records the controller's buttons.
         if (!IsHandleCreated || IsDisposed)
             return;
         BeginInvoke(ReleaseInputAfterSessionSwitch);
@@ -867,18 +840,21 @@ public sealed class PlayableGameControl : UserControl
         base.Dispose(disposing);
     }
 
-    /// <summary>Monotonic identity assigned to each captured display publication.</summary>
+    /// <summary>Monotonic sequence the host assigns to each display it hands to presentation.</summary>
     private long displaySequence;
     /// <summary>Invalidates older display packets across reset and state-load boundaries.</summary>
     private long displayGeneration;
-    /// <summary>Captured scene awaiting GPU publication or software rasterization.</summary>
-    internal RenderFrameSnapshot? pendingDisplay;
+    /// <summary>The game's latest display under the host's presentation identity, awaiting GPU publication.</summary>
+    private RenderFrame? pendingDisplay;
+
+    /// <summary>Gives a display the game published the next presentation sequence in the current generation.</summary>
+    private RenderFrame PresentationFrame(DisplayPacket display) => new(new(++displaySequence, displayGeneration), display);
     /// <summary>Asynchronous Direct3D worker owning the canvas window when enabled.</summary>
-    internal D3D11RenderWorker? gpuWorker;
+    private D3D11RenderWorker? gpuWorker;
     /// <summary>Prevents duplicate renderer initialization for this control.</summary>
     private bool rendererStarted;
     /// <summary>Stops new display publication during worker shutdown.</summary>
-    internal bool rendererStopping;
+    private bool rendererStopping;
     /// <summary>Containing form used to observe resize and minimization.</summary>
     private Form? rendererHost;
     /// <summary>Prior worker present count for computing displayed frames per second.</summary>
@@ -935,7 +911,7 @@ public sealed class PlayableGameControl : UserControl
     }
 
     /// <summary>Pauses playback, drains the old display generation, then restarts in place.</summary>
-    internal async Task RestartAsync()
+    private async Task RestartAsync()
     {
         bool resume = playbackTimer.Enabled;
         SetPlaying(false);
@@ -952,20 +928,19 @@ public sealed class PlayableGameControl : UserControl
 
     /// <summary>
     /// Starts the window-owned renderer with the UI message pump free to service DXGI.
-    /// Call once after showing the form. Auto prefers hardware with logged startup fallback.
+    /// Call once after showing the form. A startup failure is the host's error: there is no other renderer (#1409).
     /// </summary>
     public Task InitializeRendererAsync() => InitializeRendererAsync(static (window, clientSize, generation) =>
         new D3D11RenderWorker(window, clientSize, generation, D3D11DeviceKind.Hardware));
 
     /// <summary>Verification seam for a worker that genuinely fails asynchronous device/window startup.</summary>
-    internal async Task InitializeRendererAsync(Func<nint, Extent16<DisplayPixels>, long, D3D11RenderWorker> createWorker)
+    private async Task InitializeRendererAsync(RenderWorkerFactory createWorker)
     {
         Ensure.NotNull(createWorker);
         ObjectDisposedException.ThrowIf(IsDisposed, this);
         if (rendererStopping) throw new InvalidOperationException("Renderer has already been stopped.");
         if (rendererStarted) throw new InvalidOperationException("Renderer already initialized.");
         rendererStarted = true;
-        if (gameOptions.Renderer == RendererSelection.Software) return;
         var worker = createWorker(canvas.Handle,
             DisplayViewport.ClientSize(Math.Max(1, canvas.ClientSize.Width), Math.Max(1, canvas.ClientSize.Height)),
             displayGeneration);
@@ -981,11 +956,8 @@ public sealed class PlayableGameControl : UserControl
             try { await worker.StopAsync(); }
             catch (Exception stopError) { Console.Error.WriteLine(stopError); }
             gpuWorker = null;
-            canvas.SetGpuOwned(false);
-            if (gameOptions.Renderer != RendererSelection.Auto || rendererStopping) throw;
-            Console.Error.WriteLine($"Direct3D11 startup failed; Auto selected software rendering.\n{error}");
-            RefreshFrame(game.CurrentFrame);
-            return;
+            if (rendererStopping) return;
+            throw new InvalidOperationException("Direct3D 11 could not start; the game has no other renderer.", error);
         }
         if (rendererStopping) return;
         canvas.SetGpuOwned(true);
@@ -995,8 +967,8 @@ public sealed class PlayableGameControl : UserControl
         ResizeGpu(this, EventArgs.Empty);
         // A publication may already have occurred during asynchronous startup.
         // Fresh identity makes this safe without advancing a paused game. Coverage or
-        // runtime failures are outside the Auto startup fallback boundary intentionally.
-        pendingDisplay = game.GetRetainedDisplay(++displaySequence, displayGeneration);
+        // runtime failures surface through the worker's health check.
+        pendingDisplay = PresentationFrame(game.GetRetainedDisplay());
         PublishGpuDisplay();
         rendererHealthTimer.Tick += CheckRendererHealth;
         previousPresentTimestamp = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -1039,18 +1011,9 @@ public sealed class PlayableGameControl : UserControl
     private void PublishGpuDisplay()
     {
         if (gpuWorker is not { } worker || rendererStopping) return;
-        if (pendingDisplay is not { } packet)
+        if (pendingDisplay is not { } frame)
             throw new NotSupportedException("Direct3D11 requires a captured scene; legacy raster fallback is not permitted.");
-        worker.Publish(packet);
-    }
-
-    /// <summary>Renders the retained scene into the software canvas.</summary>
-    private void RefreshDisplay()
-    {
-        if (gpuWorker is not null) return;
-        RenderFrameSnapshot packet = pendingDisplay
-            ?? throw new InvalidOperationException("The software canvas requires a captured scene.");
-        canvas.ReplaceFrame(new Extent16<ScreenPixels>(FrontendFrame.Width, FrontendFrame.Height), SoftwareFrameSnapshotRenderer.Render(packet));
+        worker.Publish(frame);
     }
 
     /// <summary>Await before destroying the form/child HWND; never synchronously wait on the UI thread.</summary>

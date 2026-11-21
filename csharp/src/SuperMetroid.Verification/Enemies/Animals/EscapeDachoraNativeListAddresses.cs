@@ -1,4 +1,4 @@
-using SuperMetroid.Verification.Bosses.MotherBrain;
+using SuperMetroid.TestSupport.MovieReplay;
 using SuperMetroid.Core.Enemies.Animals;
 
 namespace SuperMetroid.Verification.Enemies.Animals;
@@ -14,27 +14,29 @@ internal static class EscapeDachoraNativeListAddresses
     internal const byte Bank = 0xb3;
 
     /// <summary>Each typed program's native entry point, in authored order.</summary>
-    internal static readonly NativeProgramEntry<EscapeDachoraProgram>[] Entries =
+    internal static readonly NativeProgramEntry<EscapeDachoraSegment>[] Entries =
     [
-        new NativeProgramEntry<EscapeDachoraProgram>(EscapeDachoraProgram.RunningAroundLowTide, 0xe964),
-        new NativeProgramEntry<EscapeDachoraProgram>(EscapeDachoraProgram.RunningAroundLowTideLeft, 0xe968),
-        new NativeProgramEntry<EscapeDachoraProgram>(EscapeDachoraProgram.RunningAroundLowTideRight, 0xe99c),
-        new NativeProgramEntry<EscapeDachoraProgram>(EscapeDachoraProgram.RunningAroundHighTide, 0xe9d0),
-        new NativeProgramEntry<EscapeDachoraProgram>(EscapeDachoraProgram.RunningAroundHighTideLeft, 0xe9d4),
-        new NativeProgramEntry<EscapeDachoraProgram>(EscapeDachoraProgram.RunningAroundHighTideLeftLoop, 0xe9fc),
-        new NativeProgramEntry<EscapeDachoraProgram>(EscapeDachoraProgram.RunningAroundHighTideRight, 0xea04),
-        new NativeProgramEntry<EscapeDachoraProgram>(EscapeDachoraProgram.RunningAroundHighTideRightLoop, 0xea2c),
-        new NativeProgramEntry<EscapeDachoraProgram>(EscapeDachoraProgram.RunningForEscape, 0xea34),
-        new NativeProgramEntry<EscapeDachoraProgram>(EscapeDachoraProgram.RunningForEscapeAccelerating, 0xea38),
-        new NativeProgramEntry<EscapeDachoraProgram>(EscapeDachoraProgram.RunningForEscapeMaximumSpeed, 0xea80),
+        new NativeProgramEntry<EscapeDachoraSegment>(EscapeDachoraSegment.RunningAroundLowTideLeft, 0xe968),
+        new NativeProgramEntry<EscapeDachoraSegment>(EscapeDachoraSegment.RunningAroundLowTideRight, 0xe99c),
+        new NativeProgramEntry<EscapeDachoraSegment>(EscapeDachoraSegment.RunningAroundHighTideLeft, 0xe9d4),
+        new NativeProgramEntry<EscapeDachoraSegment>(EscapeDachoraSegment.RunningAroundHighTideRight, 0xea04),
+        new NativeProgramEntry<EscapeDachoraSegment>(EscapeDachoraSegment.RunningForEscape, 0xea34),
+        new NativeProgramEntry<EscapeDachoraSegment>(EscapeDachoraSegment.RunningForEscapeAccelerating, 0xea38),
+        new NativeProgramEntry<EscapeDachoraSegment>(EscapeDachoraSegment.RunningForEscapeMaximumSpeed, 0xea80),
     ];
+
+    /// <summary>The native entry the low-tide laps start at (#2061): it loads the laps' count and runs on into the laps to the left.</summary>
+    internal const ushort LowTideLapsStart = 0xe964;
+
+    /// <summary>The native entry the high-tide laps start at (#2061): it loads the laps' count and runs on into the laps to the left.</summary>
+    internal const ushort HighTideLapsStart = 0xe9d0;
 
     /// <summary>Each owner instruction the lists use, keyed by its native routine: its cue and operand roles.</summary>
     internal static readonly Dictionary<ushort, EscapeDachoraNativeListAddressesInstruction> Instructions = new()
     {
-        [0xeaa8] = new EscapeDachoraNativeListAddressesInstruction(EscapeDachoraCueKind.GoToIfAcidHigh, "T"),
-        [0xeab8] = new EscapeDachoraNativeListAddressesInstruction(EscapeDachoraCueKind.GoToIfCrittersEscaped, "T"),
-        [0xeac9] = new EscapeDachoraNativeListAddressesInstruction(EscapeDachoraCueKind.MoveLeft, ""),
-        [0xead7] = new EscapeDachoraNativeListAddressesInstruction(EscapeDachoraCueKind.MoveRight, ""),
+        [0xeaa8] = new EscapeDachoraNativeListAddressesInstruction(typeof(EscapeDachoraCue.LowTideLapEnds), null, "T"),
+        [0xeab8] = new EscapeDachoraNativeListAddressesInstruction(typeof(EscapeDachoraCue.LapEnds), null, "T"),
+        [0xeac9] = new EscapeDachoraNativeListAddressesInstruction(null, new EscapeDachoraCue.Move(Offset: -6), ""),
+        [0xead7] = new EscapeDachoraNativeListAddressesInstruction(null, new EscapeDachoraCue.Move(Offset: 6), ""),
     };
 }

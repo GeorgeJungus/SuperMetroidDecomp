@@ -1,29 +1,28 @@
+using SuperMetroid.Core.Animation;
+
 namespace SuperMetroid.Core.Samus.Projectiles;
 
-/// <summary>One side of a two-stream bank-$90 projectile-trail animation.</summary>
+/// <summary>One sparkle of a projectile trail, running its own animation (#2348).</summary>
 public sealed class SamusProjectileTrailSide
 {
-    /// <summary>Room-pixel trail-sprite position.</summary>
-    public Position16<RoomPixels> Position { get; internal set; }
-    /// <summary>Updates remaining before the current trail instruction advances.</summary>
-    public NativeCountdown InstructionTimer { get; internal set; }
-    /// <summary>Bank-$90 pointer to the current trail instruction.</summary>
-    public int InstructionPointer { get; internal set; }
-    /// <summary>Packed tile number and OBJ attributes drawn for this trail side.</summary>
-    public SnesObjAttributeWord TileNumberAttributes { get; internal set; }
     /// <summary>
-    /// Room-pixel position the side shows this frame: <see cref="Position"/> when the side last advanced. `$90:B6A9`
-    /// draws each side right after advancing it, so a sibling's later move command shows only on the next frame.
+    /// Where the sparkle stands from its trail's <c>Origin</c>: its placement from the shot,
+    /// four pixels up and left where its picture is drawn from, and each pixel its cues have since moved it down.
     /// </summary>
-    public Position16<RoomPixels> DisplayedPosition { get; internal set; }
+    public Offset16<RoomPixels> Offset { get; internal set; }
+    /// <summary>
+    /// The sparkle's animation (#2458): the frame it shows, the updates that frame has left and where its play stands; null
+    /// before the sparkle starts, when it draws nothing.
+    /// </summary>
+    internal AnimationPlayer<ProjectileTrailRun, ProjectileTrailFrame, ProjectileTrailCue>? Animation { get; set; }
+    /// <summary>The frame this side last showed, which it draws; null before its animation shows one, when it draws nothing.</summary>
+    public ProjectileTrailFrame? ShownPose => Animation?.Shown;
+    /// <summary>
+    /// Where the side shows this frame from its trail's origin: <see cref="Offset"/> when the side last advanced. The trail
+    /// update draws each side right after advancing it, so a sibling's later move shows only on the next frame.
+    /// </summary>
+    public Offset16<RoomPixels> DisplayedOffset { get; internal set; }
 
-    /// <summary>Resets the sprite position, timer, instruction pointer, and OBJ attributes for one trail side.</summary>
-    internal void ClearFields()
-    {
-        Position = Position16<RoomPixels>.Zero;
-        InstructionTimer = NativeCountdown.Start(0);
-        InstructionPointer = 0;
-        TileNumberAttributes = default;
-        DisplayedPosition = Position16<RoomPixels>.Zero;
-    }
+    /// <summary>Whether the sparkle's animation has ended, or never started, so it shows nothing more.</summary>
+    internal bool HasEnded => Animation is not { } animation || animation.HasStopped;
 }

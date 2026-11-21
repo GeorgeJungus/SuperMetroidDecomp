@@ -1,18 +1,22 @@
 namespace SuperMetroid.Core.Enemies.Sbug;
 
-/// <summary>One Sbug occupant: its own AI handlers, with the shared reactions.</summary>
-/// <param name="species">The Sbug species owner.</param>
-/// <param name="slot">The slot the enemy occupies.</param>
+/// <summary>One Sbug occupant: its own AI, with the shared reactions.</summary>
+/// <param name="occupant">The occupant the entity is created for, which carries its identity.</param>
+/// <param name="place">The place the enemy occupies.</param>
 /// <param name="common">The shared participation.</param>
-internal sealed class SbugEntity(SbugBehavior species, RoomEnemySlot slot, EnemyCommonParticipation common)
-    : CommonParticipationEnemyEntity(slot, common), IEnemyInitialization, IEnemyMainAi, IEnemyTypedAnimation
+/// <param name="settings">What the enemy's population entry tells its species.</param>
+internal sealed class SbugEntity(RoomEnemyOccupant occupant, RoomEnemyPlace place, EnemyCommonParticipation common, SbugSpawnSettings settings)
+    : CommonParticipationEnemyEntity(occupant, place, common), IEnemyAi, IEnemyTypedAnimation
 {
-    /// <inheritdoc/>
-    public EnemyInitializationAiHandler? FindInitialization() => SbugBehavior.InitializeSbug;
+    /// <summary>What the enemy's population entry tells its species, which its factory checked as it built the enemy.</summary>
+    internal SbugSpawnSettings Settings { get; } = settings;
+
+    /// <summary>The enemy's state, which its setup builds as the enemy is built (#2554).</summary>
+    internal SbugEnemyState State { get; } = SbugBehavior.InitializeSbug(settings, place);
 
     /// <inheritdoc/>
-    public EnemyMainAiHandler? FindMain() => species.RunSbugMainAi;
+    public void RunMainAi(IEnemyAiFrame frame) => SbugBehavior.RunSbugMainAi(Settings, Place, State, frame);
 
     /// <inheritdoc/>
-    public Action<RoomEnemySlot, EnemyInstructionContext>? FindTypedAnimation() => SbugBehavior.AdvanceSbugTypedAnimation;
+    public void AdvanceTypedAnimation(EnemyAnimationCueContext context) => SbugBehavior.AdvanceSbugTypedAnimation(Place, State);
 }

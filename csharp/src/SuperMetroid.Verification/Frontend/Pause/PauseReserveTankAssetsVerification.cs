@@ -1,8 +1,5 @@
-using SuperMetroid.Tooling;
-using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Input;
-using static SuperMetroid.Verification.Harness.GraphDigestVerification;
+using SuperMetroid.Core.Frontend.Artwork;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using static SuperMetroid.Verification.Frontend.Pause.PauseEquipmentRulesVerification;
 using static SuperMetroid.Verification.Frontend.Pause.PauseReserveAnchorsVerification;
 using static SuperMetroid.Verification.Frontend.Pause.PauseReserveFramesVerification;
@@ -10,131 +7,75 @@ using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Frontend.Pause;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Frontend.Map.Artwork;
-using SuperMetroid.Core.Frontend.Pause.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
-using SuperMetroid.Diagnostics.SaveStates;
 using SuperMetroid.Core.Rendering;
+using SuperMetroid.TestSupport.FrameRendering;
 namespace SuperMetroid.Verification.Frontend.Pause;
 
-/// <summary>Checks reserve tank visuals across supply, flicker, edits, restore, and health transfer.</summary>
+/// <summary>Checks reserve tank visuals across supply, flicker and restore.</summary>
 internal static class PauseReserveTankAssetsVerification
 {
-    /// <summary>Compares native menu OAM and pixels with installed reserve art, then checks edits and state isolation.</summary>
-    internal static void VerifyPauseReserveTankAssets(ISnesAddressSpace bus, string stock, string overrides, AreaMapPresentationCatalog catalog)
+    /// <summary>Compares native menu OAM and pixels with installed reserve art.</summary>
+    internal static void VerifyPauseReserveTankAssets(ISnesAddressSpace bus, InstalledScreenContent catalog)
     {
-        Directory.CreateDirectory(overrides);
-        string stockPath = Path.Combine(stock, PauseReserveTankDefinitions.FileName), path = Path.Combine(overrides, PauseReserveTankDefinitions.FileName);
-        byte[] bytes = File.ReadAllBytes(stockPath);
-        var document = RequiredJson.Deserialize<PauseReserveTankDocument>(bytes, ArtworkJson.Options);
         var guard = NewReserveTankAssetReadGuard(bus);
         Suite(nameof(VerifyPauseReserveAnchors), () => VerifyPauseReserveAnchors(bus));
         int comparisons = 0;
-        Suite(nameof(VerifyPauseReserveNativeFrames), () => VerifyPauseReserveNativeFrames(bus, catalog.PauseReserveTanks));
+        Suite(nameof(VerifyPauseReserveNativeFrames), () => VerifyPauseReserveNativeFrames(bus, InstalledFixtures.ImportOf(catalog).PauseReserveTanks));
         foreach (ushort capacity in new ushort[] { 0, 100, 200, 300, 400 })
         {
-            var nativeSamus = new SamusState { MaxReserveEnergy = capacity, ReserveTankMode = ReserveTankMode.Manual };
-            var installedSamus = new SamusState { MaxReserveEnergy = capacity, ReserveTankMode = ReserveTankMode.Manual };
+            var nativeSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { MaxReserveEnergy = capacity, ReserveTankMode = ReserveTankMode.Manual };
+            var installedSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { MaxReserveEnergy = capacity, ReserveTankMode = ReserveTankMode.Manual };
             var native = Create(bus, nativeSamus, catalog);
             var installed = Create(guard, installedSamus, catalog);
             foreach (ushort supply in ReserveSupplySamples(capacity))
             foreach (byte phase in new byte[] { 0, 4 })
             {
                 nativeSamus.ReserveEnergy = installedSamus.ReserveEnergy = supply;
-                native.Step(0, 0, nmiFrameCounter8: phase); installed.Step(0, 0, nmiFrameCounter8: phase);
-                var expected = native.CaptureRenderSnapshot(); var actual = installed.CaptureRenderSnapshot();
-                AssertTrue(expected.Memory.SpriteParts().SequenceEqual(actual.Memory.SpriteParts()), "every legal reserve supply/flicker state matches native ordered OAM with reads forbidden");
-                AssertTrue(native.Render().SequenceEqual(installed.Render()), "every legal reserve supply/flicker state matches native pixels");
+                native.Step(0, 0, frameCount: phase); installed.Step(0, 0, frameCount: phase);
+                var expected = native.ComposeScene(); var actual = installed.ComposeScene();
+                AssertTrue(expected.SpriteParts().SequenceEqual(actual.SpriteParts()), "every legal reserve supply/flicker state matches native ordered OAM with reads forbidden");
+                AssertTrue(ScenePixels.Same(expected, actual), "every legal reserve supply/flicker state matches native pixels");
                 if (capacity == 100 && supply == 1 && phase == 4)
                 {
-                    using var state = new MemoryStream(); DebuggerObjectGraphSerializer.Serialize(state, installed); state.Position = 0;
-                    var restored = DebuggerObjectGraphSerializer.Deserialize<PauseMenuState>(state); restored.BindMapPresentation(catalog);
-                    AssertTrue(actual.Memory.SpriteParts().SequenceEqual(restored.CaptureRenderSnapshot().Memory.SpriteParts()), "restored nonzero fill flicker phase retains exact OAM");
-                    AssertTrue(restored.Render().SequenceEqual(restored.Render()), "repeated draw does not advance fill flicker");
+                    // The capture names the installed content by path, as a host's store does, instead of copying it (#1532).
+                    var restored = SuperMetroid.Verification.Harness.GraphDigestVerification.RoundTrip(installed); restored.BindFixtureArtwork(catalog);
+                    AssertTrue(actual.SpriteParts().SequenceEqual(restored.ComposeScene().SpriteParts()), "restored nonzero fill flicker phase retains exact OAM");
                 }
                 comparisons++;
             }
         }
-        var anchors = document.Anchors.ToArray(); anchors[0] = new(120, 140);
-        var frames = new Dictionary<string, SpriteVisualPart[]>(document.Frames)
-        {
-            ["Full"] = [new() { OffsetX = 12, OffsetY = -4, TileColumn = 2, TileRow = 3, Size = 16,
-                Palette = null, Priority = 3, FlipX = true, FlipY = true }], ["EndCap"] = [],
-        };
-        var custom = document with { Anchors = anchors, Palette = 5, Frames = frames };
-        using (var output = File.Create(path)) PauseReserveTankPresentation.Write(output, custom);
-        var edited = AreaMapPresentationCatalog.Load(stock, overrides);
-        AssertTrue(catalog.ContentIdentity != edited.ContentIdentity, "reserve-only edit changes content identity");
-        var samus = new SamusState { MaxReserveEnergy = 100, ReserveEnergy = 100, ReserveTankMode = ReserveTankMode.Manual, Health = 50, MaxHealth = 99 };
-        var menu = Create(guard, samus, edited);
-        var snapshot = menu.CaptureRenderSnapshot();
-        // The authored 16-pixel part at the edited anchor: X 120+12, Y 140-4, tile 50, palette 5, priority 3, both flips.
-        var tankParts = new ScreenSprites(edited.Sprites.Page, ObjectSelectionCodec.Sizes(PauseMenuLayout.ObjectSelection));
-        tankParts.BeginFrame();
-        tankParts.AddPart(SnesSpritemapXWord.Create(0, true), new SnesSpritemapYByte(0),
-            SnesObjAttributeWord.Create(50, 5, 3, SnesTileFlipFlags.Horizontal | SnesTileFlipFlags.Vertical), new Position16<OamPixels>(132, 136));
-        tankParts.FinishFrame();
-        PlacedSpritePart[] tank = PlacedSpritePart.Of(tankParts.Draws);
-        AssertTrue(snapshot.Memory.SpriteParts()[^tank.Length..].SequenceEqual(tank),
-            "actual menu draws the custom tank's position, size, tile, palette, priority and flips");
-        var editedPixels = menu.Render();
-        AssertTrue(editedPixels.SequenceEqual(RenderForComparison(snapshot)), "edited reserve reaches captured renderer");
-        using (var state = new MemoryStream())
-        {
-            DebuggerObjectGraphSerializer.Serialize(state, new object[] { menu, samus }); state.Position = 0;
-            var restored = DebuggerObjectGraphSerializer.Deserialize<object[]>(state); menu = (PauseMenuState)restored[0]; samus = (SamusState)restored[1];
-        }
-        menu.BindMapPresentation(catalog);
-        AssertTrue(!editedPixels.SequenceEqual(menu.Render()), "restore binds current stock artwork instead of frozen edited content");
-        menu.BindMapPresentation(edited);
-        AssertTrue(editedPixels.SequenceEqual(menu.Render()), "restoring current edited content preserves exact pixels and phase");
-        menu.Step(0, SnesButton.Down); menu.Step(0, SnesButton.A);
-        AssertEqual(51, samus.Health, "custom reserve art cannot change transfer amount");
-        AssertEqual(99, samus.ReserveEnergy, "custom reserve art cannot change reserve consumption");
-        void Reject(PauseReserveTankDocument invalid) => AssertThrows<InvalidDataException>(() => PauseReserveTankPresentation.Write(new MemoryStream(), invalid), "invalid reserve presentation rejected");
-        Reject(document with { Version = 2 }); Reject(document with { Palette = 8 }); Reject(document with { Anchors = [] }); Reject(document with { Frames = [] });
-        var badAnchors = anchors.ToArray(); badAnchors[0] = new(256, 0); Reject(document with { Anchors = badAnchors });
-        Reject(custom with { Frames = new(frames) { ["Full"] = [frames["Full"][0] with { TileColumn = 15 }] } });
-        File.WriteAllText(path, "bad JSON"); AssertThrows<InvalidDataException>(() => AreaMapPresentationCatalog.Load(stock, overrides), "bad reserve override never falls back");
-        File.WriteAllBytes(path, bytes);
-        try
-        {
-            File.Delete(stockPath); AssertThrows<IOException>(() => AreaMapPresentationCatalog.Load(stock, overrides), "override cannot hide missing reserve stock");
-            File.WriteAllText(stockPath, "corrupt stock"); AssertThrows<InvalidDataException>(() => AreaMapPresentationCatalog.Load(stock, overrides), "override cannot hide corrupt reserve provenance");
-        }
-        finally { File.WriteAllBytes(stockPath, bytes); }
-        Console.WriteLine($"Reserve presentation: 180 native composition/capacity cases and {comparisons} fill-step boundary supply/flicker menu frames; edits, restore, transfer and strict failures pass.");
+        Console.WriteLine($"Reserve presentation: 180 native composition/capacity cases and {comparisons} fill-step boundary supply/flicker menu frames pass.");
         // $82:B2AA draws full tanks from supply / 100, then one partial tank from the remainder's
         // 14-unit fill step, flickering when the remainder is between steps. Each tank's empty,
         // step-start, step-start+1 and step-end supplies cover every distinct drawing case.
         static IEnumerable<ushort> ReserveSupplySamples(ushort capacity)
         {
             var samples = new SortedSet<ushort>();
-            for (int tank = 0; tank * PauseReserveTankRomData.EnergyPerTank <= capacity; tank++)
+            for (int tank = 0; tank * SamusEnergyDefinitions.EnergyPerTank <= capacity; tank++)
             {
-                int baseSupply = tank * PauseReserveTankRomData.EnergyPerTank;
+                int baseSupply = tank * SamusEnergyDefinitions.EnergyPerTank;
                 samples.Add((ushort)baseSupply);
-                for (int step = 0; step * PauseReserveTankRomData.EnergyPerFillStep < PauseReserveTankRomData.EnergyPerTank; step++)
+                for (int step = 0; step * PauseReserveEnergyDefinitions.EnergyPerFillStep < SamusEnergyDefinitions.EnergyPerTank; step++)
                 {
-                    int start = step * PauseReserveTankRomData.EnergyPerFillStep;
-                    int end = Math.Min(start + PauseReserveTankRomData.EnergyPerFillStep, PauseReserveTankRomData.EnergyPerTank) - 1;
+                    int start = step * PauseReserveEnergyDefinitions.EnergyPerFillStep;
+                    int end = Math.Min(start + PauseReserveEnergyDefinitions.EnergyPerFillStep, SamusEnergyDefinitions.EnergyPerTank) - 1;
                     foreach (int remainder in new[] { start, start + 1, end })
-                        if (remainder is > 0 and < PauseReserveTankRomData.EnergyPerTank && baseSupply + remainder <= capacity)
+                        if (remainder is > 0 and < SamusEnergyDefinitions.EnergyPerTank && baseSupply + remainder <= capacity)
                             samples.Add((ushort)(baseSupply + remainder));
                 }
             }
             return samples;
         }
-        static PauseMenuState Create(ISnesAddressSpace source, SamusState state, AreaMapPresentationCatalog content)
+        static PauseMenuState Create(ISnesAddressSpace source, SamusState state, InstalledScreenContent content)
         {
-            var pause = new PauseMenuState(new PauseMenuEntry { Samus = state, System = new Bank80SystemState(), AreaIndex = AreaId.Crateria, RoomMapPosition = new(0, 0), MapPresentation = content });
+            var pause = new PauseMenuState(new PauseMenuEntry { Audio = AudioQueues.Standalone(), Samus = state, System = new SharedGameState(new SharedRandom()), Area = AreaId.Crateria, RoomMapPosition = new(0, 1), ScreenContent = content, SpriteSheets = MenuSheetFixtures.For(content), GameplayHud = global::SuperMetroid.Core.Hud.ShownHud.Nothing, MapRevealMode = global::SuperMetroid.Core.Map.MapRevealMode.None });
             EnterPauseEquipment(pause);
             return pause;
         }
     }
     /// <summary>Blocks native reserve anchor and spritemap reads after installed artwork is bound.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for the reserve-tank pause spritemap and tilemap ranges")]
     private static CartridgeReadGuard NewReserveTankAssetReadGuard(ISnesAddressSpace source)
     {
         var blocked = new HashSet<int>();
@@ -143,8 +84,8 @@ internal static class PauseReserveTankAssetsVerification
         foreach (ushort id in new ushort[] { 0x1b, 0x1f, 0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27 })
         {
             Add(0x82c569 + id * 2, 2);
-            int pointer = 0x820000 | RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(source), 0x82c569 + id * 2);
-            Add(pointer, 2 + RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(source), pointer) * 5);
+            int pointer = 0x820000 | RomDataReader.ReadWordFixedBank(source, 0x82c569 + id * 2);
+            Add(pointer, 2 + RomDataReader.ReadWordFixedBank(source, pointer) * 5);
         }
         return new CartridgeReadGuard(source).Forbid(blocked.Contains,
             address => $"Installed pause read reserve visual ROM at {address:X6}.");

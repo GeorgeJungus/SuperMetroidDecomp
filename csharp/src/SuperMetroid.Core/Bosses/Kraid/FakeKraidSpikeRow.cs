@@ -1,12 +1,15 @@
 namespace SuperMetroid.Core.Bosses.Kraid;
 
-/// <summary>Mutually exclusive body-spike ports selected by the three native timers.</summary>
+/// <summary>
+/// Fake Kraid's three body-spike ports, each launching from its own spike clock. Main AI visits the clocks top, middle,
+/// bottom, one per frame, then the top again; nothing reads the values or their order.
+/// </summary>
 internal enum FakeKraidSpikeRow
 {
-    /// <summary>Top timer at native byte offset0; launch offset word at86:9E7D.</summary>
-    Top = 0,
-    /// <summary>Middle timer at native byte offset2; launch offset word at86:9E7F.</summary>
-    Middle = 1,
-    /// <summary>Bottom timer at native byte offset4; launch offset word at86:9E81.</summary>
-    Bottom = 2,
+    /// <summary>The top port, visited first.</summary>
+    Top,
+    /// <summary>The middle port, visited after the top.</summary>
+    Middle,
+    /// <summary>The bottom port, visited after the middle.</summary>
+    Bottom,
 }

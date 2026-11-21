@@ -1,10 +1,12 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Bosses;
 using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.Core.World;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Verification.Harness;
 
 namespace SuperMetroid.Verification.Bosses.MotherBrain;
 
@@ -12,50 +14,46 @@ namespace SuperMetroid.Verification.Bosses.MotherBrain;
 internal static class MotherBrainDoorFragmentDefinitionsVerification
 {
     /// <summary>Compares all eight fragments with native physical words and forbids those table reads during spawn.</summary>
-    internal static void VerifyMotherBrainDoorFragmentDefinitions(SuperMetroidAddressSpace rom)
+    internal static void VerifyMotherBrainDoorFragmentDefinitions(CartridgeImportAddressSpace rom)
     {
+        // The cartridge numbered the fragments by their spawn order, which is the order of the typed list.
+        AssertEqual(8, MotherBrainDoorFragmentDefinitions.Fragments.Count, "the escape door throws eight fragments");
         for (ushort parameter = 0; parameter < 8; parameter++)
         {
             int byteOffset = parameter * 4;
-            MotherBrainDoorFragmentDefinition definition =
-                MotherBrainDoorFragmentDefinitions.ForParameter(parameter);
-            AssertEqual(unchecked((short)CartridgeImportSource.Require(rom).ReadCartridgeWord((0x86c992 + byteOffset))),
+            MotherBrainDoorFragmentDefinition definition = MotherBrainDoorFragmentDefinitions.Fragments[parameter];
+            AssertEqual(unchecked((short)rom.ReadCartridgeWord((0x86c992 + byteOffset))),
                 definition.Offset.X, $"Mother Brain door fragment X offset {parameter}");
-            AssertEqual(unchecked((short)CartridgeImportSource.Require(rom).ReadCartridgeWord((0x86c994 + byteOffset))),
+            AssertEqual(unchecked((short)rom.ReadCartridgeWord((0x86c994 + byteOffset))),
                 definition.Offset.Y, $"Mother Brain door fragment Y offset {parameter}");
-            AssertEqual(unchecked((short)CartridgeImportSource.Require(rom).ReadCartridgeWord((0x86c9b2 + byteOffset))),
-                definition.Velocity.X.SignedRawValue, $"Mother Brain door fragment X velocity {parameter}");
-            AssertEqual(unchecked((short)CartridgeImportSource.Require(rom).ReadCartridgeWord((0x86c9b4 + byteOffset))),
-                definition.Velocity.Y.SignedRawValue, $"Mother Brain door fragment Y velocity {parameter}");
+            AssertEqual(unchecked((short)rom.ReadCartridgeWord((0x86c9b2 + byteOffset))),
+                definition.Velocity.X.InTwoHundredFiftySixthsOfPixel, $"Mother Brain door fragment X velocity {parameter}");
+            AssertEqual(unchecked((short)rom.ReadCartridgeWord((0x86c9b4 + byteOffset))),
+                definition.Velocity.Y.InTwoHundredFiftySixthsOfPixel, $"Mother Brain door fragment Y velocity {parameter}");
         }
 
         var guarded = NewMotherBrainDoorFragmentReadGuard(rom);
         for (ushort parameter = 0; parameter < 8; parameter++)
         {
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-            enemies.MotherBrainBehavior.RainbowAndDeath.SpawnMotherBrainDoorFragment(parameter);
-
-            MotherBrainDoorFragmentDefinition definition =
-                MotherBrainDoorFragmentDefinitions.ForParameter(parameter);
-            RoomEnemyProjectileSlot fragment =
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+            MotherBrainDoorFragmentDefinition definition = MotherBrainDoorFragmentDefinitions.Fragments[parameter];
+            enemies.MotherBrainBehavior.RainbowAndDeath.SpawnMotherBrainDoorFragment(definition);
+            EnemyProjectile fragment =
                 enemies.Projectiles.EnemyProjectiles.Single(projectile => projectile.IsActive);
             AssertEqual(RoomEnemyProjectileKind.MotherBrainEscapeDoorFragment, fragment.Kind,
                 $"production Mother Brain door fragment kind {parameter}");
-            AssertEqual(unchecked((ushort)(MotherBrainDeathRomData.DoorX + definition.Offset.X)),
+            AssertEqual(unchecked((ushort)(MotherBrainDeathDefinitions.DoorX + definition.Offset.X)),
                 fragment.Position.X.Whole, $"production Mother Brain door fragment X {parameter}");
-            AssertEqual(unchecked((ushort)(MotherBrainDeathRomData.DoorY + definition.Offset.Y)),
+            AssertEqual(unchecked((ushort)(MotherBrainDeathDefinitions.DoorY + definition.Offset.Y)),
                 fragment.Position.Y.Whole, $"production Mother Brain door fragment Y {parameter}");
             AssertEqual(definition.Velocity.X, fragment.Velocity.X,
                 $"production Mother Brain door fragment X velocity {parameter}");
             AssertEqual(definition.Velocity.Y, fragment.Velocity.Y,
                 $"production Mother Brain door fragment Y velocity {parameter}");
-            AssertEqual(MotherBrainDeathRomData.DoorFragmentLifetime, fragment.Variable0,
+            AssertEqual(MotherBrainDeathDefinitions.DoorFragmentLifetimeUpdates - 1, enemies.MotherBrainBehavior.Projectiles.Projectile.DoorFragments.Of(fragment).Lifetime.CartridgeCount,
                 $"production Mother Brain door fragment lifetime {parameter}");
         }
 
-        AssertThrows<ArgumentOutOfRangeException>(
-            () => MotherBrainDoorFragmentDefinitions.ForParameter(8),
-            "Mother Brain door fragment parameter past table");
         Console.WriteLine(
             "Mother Brain door fragments: 32 native physical words and all eight real spawns pass with offset/velocity tables forbidden.");
     }

@@ -33,30 +33,34 @@ internal static class PowerBombDeathRadiusVerification
         {
             var fixture = CreateEnemyDropFixture(CreateDropTestSamus(), [1]);
             var enemies = fixture.System;
-            var higher = Place(enemies.SlotTable.Slots[1], explosionX, killerLethal ? (ushort)1 : (ushort)1000);
-            higher.Properties = EnemyPropertyWord.FromNativeWord(killerRespawns ? (ushort)EnemyProperties.RespawnIfKilled : (ushort)0);
-            var lower = Place(enemies.SlotTable.Slots[0], unchecked((ushort)(explosionX + lowerXOffset)), 1000);
+            var higher = Place(enemies.Places.InUpdateOrder[1], explosionX, killerLethal ? (ushort)1 : (ushort)1000);
+            higher.Contact = EnemyContact.None;
+            higher.Processing = EnemyProcessing.None;
+            higher.Presence = killerRespawns ? EnemyPresence.RespawnsIfKilled : EnemyPresence.None;
+            var lower = Place(enemies.Places.InUpdateOrder[0], unchecked((ushort)(explosionX + lowerXOffset)), 1000);
 
-            enemies.Collision.ResolveOrdinaryPowerBombHits(new(explosionX, explosionY), radius);
+            enemies.Collision.ResolveOrdinaryPowerBombHits(new(explosionX, explosionY), radius, RoomEnemyFrameFixtures.OpenRoom(new(16, 16)), new(0, 0), RoomEnemyFrameFixtures.StandaloneSamus());
 
             if (killerLethal)
             {
-                AssertEqual(killerRespawns ? EnemyDefinitionId.Respawn : 0,
-                    higher.EnemyDefinitionPointer, label + ": higher slot dies first");
+                AssertTrue(higher.Occupant is null, label + ": higher slot dies first");
+                AssertEqual(killerRespawns, higher.AwaitsRespawn, label + ": a respawning killer's slot awaits its respawn");
             }
-            AssertEqual(expectLowerHit ? (ushort)48 : (ushort)0, lower.InvincibilityTimer.RawValue,
+            AssertEqual(expectLowerHit ? (ushort)48 : (ushort)0, lower.Invincibility.UpdatesLeft,
                 label + ": lower slot invincibility");
             AssertEqual(expectLowerHit, lower.Health < 1000, label + ": lower slot damage");
         }
 
-        static RoomEnemySlot Place(RoomEnemySlot actor, ushort x, ushort health)
+        static RoomEnemyPlace Place(RoomEnemyPlace actor, ushort x, ushort health)
         {
-            actor.Bind(EnemyDefinitionId.Atomic, actor.Definition);
-            actor.Bind(actor.EnemyDefinitionPointer, RoomEnemyDefinitionCatalog.Get(actor.EnemyDefinitionPointer));
+            actor.Bind(EnemyDefinitionId.Atomic, actor.KeptDefinition);
+            actor.Bind(actor.HeldOccupant().DefinitionId, RoomEnemyDefinitionLookup.Get(actor.HeldOccupant().DefinitionId));
             actor.Health = health;
             actor.Position = actor.Position.WithWhole(new(x, explosionY));
             actor.Radius = new(actor.Definition.Radius.X, actor.Definition.Radius.Y);
-            actor.Properties = EnemyPropertyWord.FromNativeWord(0);
+            actor.Contact = EnemyContact.None;
+            actor.Processing = EnemyProcessing.None;
+            actor.Presence = EnemyPresence.None;
             return actor;
         }
     }

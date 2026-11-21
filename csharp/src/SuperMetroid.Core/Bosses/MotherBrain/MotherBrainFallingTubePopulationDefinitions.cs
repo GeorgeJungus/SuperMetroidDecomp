@@ -1,50 +1,39 @@
 using SuperMetroid.Core.Enemies;
-
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
 /// <summary>
-/// The five fixed bank-$A9 enemy placements spawned during Mother Brain's
+/// The five fixed enemy placements spawned during Mother Brain's
 /// glass-tube collapse. They are separate from room population lists because
-/// the cutscene selects one record at a time after the initial room load.
+/// the cutscene selects one entry at a time after the initial room load.
 /// </summary>
 internal static class MotherBrainFallingTubePopulationDefinitions
 {
-    /// <summary>$A9:8B27: selected center X for the main tube; remains required.</summary>
-    private const ushort CenterX = 128;
-    /// <summary>$A9:8AE7/8AF7: chosen outside-piece horizontal distance from the center; remains required.</summary>
-    private const int OuterOffset = 32;
-    /// <summary>$A9:8B07/8B17: chosen inside-piece horizontal distance from the center; remains required.</summary>
-    private const int InnerOffset = 24;
-    /// <summary>$A9:8AE9/8AF9/8B09/8B19/8B29: the five compositions share exclusive bottom Y215.
-    /// This chosen placement baseline remains required, independent of installed artwork edits.</summary>
-    private const int BottomBaseline = 215;
-    /// <summary>$A9:ADA1/ADD5: outer tube compositions reach y28+8=36 below their origin.
-    /// Native geometry input remains required; not inferred from an editable presentation instance.</summary>
-    private const int OuterBottom = 36;
-    /// <summary>$A9:AE09/AE33: inner tube compositions reach y20+8=28 below their origin; required geometry.</summary>
-    private const int InnerBottom = 28;
-    /// <summary>$A9:AE5D: main tube composition reaches y40+8=48 below its origin; required geometry.</summary>
-    private const int MainBottom = 48;
-    /// <summary>$A9:8B33: main-tube delay decremented at $8BCB before falling; remains required.</summary>
-    private const ushort MainFallDelay = 32;
 
     /// <summary>
-    /// Resolves the selected piece's placement. Native parameter one is the piece's word offset, consumed at
-    /// $A9:8B38. The record's instruction list is unused: the piece runs its typed program (#641), so the field is
-    /// zero. Placement magnitudes and the main delay remain independent required inputs.
+    /// Where each piece is placed as it falls: the main tube at the room's centre, each outer piece 32 pixels and each inner
+    /// piece 24 pixels to its side of the centre, every piece's picture ending on the same row, 215.
     /// </summary>
-    internal static RoomEnemyPopulationRecord Get(MotherBrainTubePiece piece)
-    {
-        int index = (int)piece;
-        bool main = piece == MotherBrainTubePiece.Main;
-        bool outer = piece is MotherBrainTubePiece.BottomLeft or MotherBrainTubePiece.BottomRight;
-        int horizontalOffset = outer ? OuterOffset : InnerOffset;
-        ushort x = main ? CenterX : (ushort)(CenterX + ((index & 1) == 0 ? -horizontalOffset : horizontalOffset));
-        int compositionBottom = main ? MainBottom : outer ? OuterBottom : InnerBottom;
-        ushort y = (ushort)(BottomBaseline - compositionBottom);
-        EnemyProperties properties = EnemyProperties.SolidToSamus | EnemyProperties.ProcessInstructions;
-        if (main) properties |= EnemyProperties.ProcessOffScreen;
-        return new(EnemyDefinitionId.MotherBrainTubes, new(x, y), 0, new EnemyPropertyWord(properties), new EnemyExtraPropertyWord(EnemyExtraProperties.None),
-            (ushort)(index * sizeof(ushort)), main ? MainFallDelay : (ushort)0);
-    }
+    internal static readonly IReadOnlyDictionary<MotherBrainTubePiece, Position16<RoomPixels>> Positions =
+        new Dictionary<MotherBrainTubePiece, Position16<RoomPixels>>
+        {
+            [MotherBrainTubePiece.BottomLeft] = new(96, 179),
+            [MotherBrainTubePiece.BottomRight] = new(160, 179),
+            [MotherBrainTubePiece.BottomMiddleLeft] = new(104, 187),
+            [MotherBrainTubePiece.BottomMiddleRight] = new(152, 187),
+            [MotherBrainTubePiece.Main] = new(128, 167),
+        };
+
+    /// <summary>
+    /// Each piece's collision radius and the floor row it lands on; the main tube alone waits before it falls, the last
+    /// update of its wait being the one it starts to fall on, and keeps updating off screen.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<MotherBrainTubePiece, MotherBrainFallingTubeDefinition> Bodies =
+        new Dictionary<MotherBrainTubePiece, MotherBrainFallingTubeDefinition>
+        {
+            [MotherBrainTubePiece.BottomLeft] = new(new(16, 32), 248),
+            [MotherBrainTubePiece.BottomRight] = new(new(16, 32), 248),
+            [MotherBrainTubePiece.BottomMiddleLeft] = new(new(8, 24), 240),
+            [MotherBrainTubePiece.BottomMiddleRight] = new(new(8, 24), 240),
+            [MotherBrainTubePiece.Main] = new(new(16, 32), 246, FallWaitUpdates: 33, KeepsUpdatingOffScreen: true),
+        };
 }

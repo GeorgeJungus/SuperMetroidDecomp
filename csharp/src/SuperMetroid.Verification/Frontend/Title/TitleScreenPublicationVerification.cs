@@ -1,10 +1,12 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Frontend.Title;
+using SuperMetroid.Core.Frontend;
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Frontend.Title;
 using SuperMetroid.Core.Rendering;
-using SuperMetroid.Diagnostics.SaveStates;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Verification.Harness;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
+using SuperMetroid.TestSupport.FrameRendering;
 
 namespace SuperMetroid.Verification.Frontend.Title;
 
@@ -16,45 +18,48 @@ internal static class TitleScreenPublicationVerification
     /// $3800, and every frame draws the title's own palette and sprite entries. A debugger round trip keeps the title
     /// state and, once the artwork is rebound, shows the same frame.
     /// </summary>
-    [PpuLayoutBoundary("exact hardware test: reads the Baby Metroid characters' native Mode 7 VRAM high bytes")]
     internal static void VerifyTitleScreenPublication()
     {
         var maps = InstalledFixtures.Maps;
-        var title = new TitleSequenceState(titleGradientPresentation: maps.TitleGradient,
-            titlePalettePresentation: maps.TitlePalette, titleGraphicsPresentation: maps.TitleGraphics);
-        byte[] baby = maps.TitleGraphics.BabyCharacters.ToArray();
-        int pageBytes = TitleSequenceRomData.Vram.BabyCharacterPageByteCount;
+        TitleGraphicsCharacters graphics = InstalledFixtures.ImportOf(maps).TitleGraphics;
+        var title = new TitleSequenceState(AudioQueues.Standalone(), titleGradientPresentation: maps.TitleGradient,
+            titleBackdrop: maps.TitleBackdrop, spriteSheets: MenuSheetFixtures.WithTitle(graphics));
+        SpriteSheet titleSheet = MenuSheetFixtures.WithTitle(graphics).Get(SpriteSheetId.Title);
+        byte[] baby = graphics.BabyCharacters.ToArray();
+        int pageBytes = TitleFloorTileDefinitions.BabyCharacterPageByteCount;
         var shownPages = new List<int>();
         bool drewSprites = false;
-        for (int frame = 0; frame < 9 * TitleSequenceRomData.Timing.BabyFrameDuration; frame++)
+        for (int frame = 0; frame < 9 * TitleSequenceDefinitions.Timing.BabyFrameDuration; frame++)
         {
-            Mode7ObjRenderSnapshot snapshot = title.CaptureRenderSnapshot();
+            FloorScene snapshot = title.ComposeScene();
+            byte[] snapshotVram = title.ShownVram();
             var shownBytes = new byte[pageBytes];
             for (int pixel = 0; pixel < pageBytes; pixel++)
-                shownBytes[pixel] = snapshot.Memory.Vram[(TitleVramLayout.BabyMetroidCharacters.Offset + pixel) * 2 + 1];
+                shownBytes[pixel] = snapshotVram[(TitleVramLayout.BabyMetroidCharacters.Offset + pixel) * 2 + 1];
             int page = Enumerable.Range(0, 3).Single(candidate => baby.AsSpan(candidate * pageBytes, pageBytes).SequenceEqual(shownBytes));
             if (shownPages.Count == 0 || shownPages[^1] != page)
                 shownPages.Add(page);
-            AssertTrue(snapshot.Memory.Cgram.SequenceEqual(title.palette.Colors), $"frame {frame} draws the title's own palette");
-            AssertTrue(snapshot.Memory.SpriteDraws.SequenceEqual(title.objects.Draws), $"frame {frame} draws the title's own sprite entries");
-            foreach (var draw in snapshot.Memory.SpriteDraws)
-                AssertTrue(ReferenceEquals(maps.TitleGraphics.ObjectPage, draw.Artwork), $"frame {frame} sprite entries draw from the title OBJ page");
-            drewSprites |= snapshot.Memory.SpriteDraws.Length > 0;
+            AssertEqual(maps.TitleBackdrop, snapshot.Paint.Backdrop, $"frame {frame} shows the title's own backdrop");
+            AssertTrue(PaintedSpriteEntries.AreOwn(snapshot.Paint.SpriteDraws, title.screenSprites.Draws),
+                $"frame {frame} draws the title's own sprite entries");
+            foreach (var draw in snapshot.Paint.SpriteDraws)
+                AssertTrue(draw is ImageSpriteDraw { Shading: not null } image && ReferenceEquals(titleSheet.Image, image.Image.Sheet),
+                    $"frame {frame} sprite entries draw from the title sheet in a shading they name");
+            drewSprites |= snapshot.Paint.SpriteDraws.Length > 0;
             title.Step(0);
         }
         AssertTrue(drewSprites, "the title cards place sprite entries");
         AssertTrue(shownPages.Count >= 8 && shownPages.Select((page, index) => page == new[] { 0, 1, 2, 1 }[(index + Array.IndexOf(new[] { 0, 1, 2, 1 }, shownPages[0])) % 4]).All(match => match),
             $"the shown Baby Metroid page cycles 0, 1, 2, 1 ({string.Join(",", shownPages)})");
 
-        Rgba32[] shown = SoftwareMode7ObjSnapshotRenderer.Render(title.CaptureRenderSnapshot());
-        using var state = new MemoryStream();
-        DebuggerObjectGraphSerializer.Serialize(state, title);
-        state.Position = 0;
-        var restored = DebuggerObjectGraphSerializer.Deserialize<TitleSequenceState>(state);
+        RgbaPixel[] shown = DisplayRendering.Render(new DisplayPacket(0, title.ComposeScene()));
+        // The debugger's store names the installed content it binds by path instead of writing it (#1507), so the round
+        // trip carries only the title's own state, not the installed sheets and presentation it draws from (#1677).
+        var restored = GraphDigestVerification.RoundTrip(title);
         restored.BindTitleGradient(maps.TitleGradient);
-        restored.BindTitlePalette(maps.TitlePalette);
-        restored.BindTitleGraphics(maps.TitleGraphics);
-        AssertTrue(shown.SequenceEqual(SoftwareMode7ObjSnapshotRenderer.Render(restored.CaptureRenderSnapshot())),
+        restored.BindTitleBackdrop(maps.TitleBackdrop);
+        restored.BindFixtureTitleGraphics(graphics);
+        AssertTrue(shown.SequenceEqual(DisplayRendering.Render(new DisplayPacket(0, restored.ComposeScene()))),
             "a restored title shows the same frame once its artwork is rebound");
         Console.WriteLine("  Title screen: the Baby Metroid page cycle, palette and sprite entries come from the title's published state and survive a debugger round trip.");
     }

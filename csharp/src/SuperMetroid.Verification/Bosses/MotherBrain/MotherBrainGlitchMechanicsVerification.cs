@@ -1,5 +1,5 @@
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Samus.Drawing;
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Bosses.MotherBrain.BabyMetroidFixtureHeadVerification;
 using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.Core.Samus;
@@ -22,7 +22,7 @@ internal static class MotherBrainGlitchMechanicsVerification
     {
 
         // $91:E571 writes only $0A1C: the spin jump's $0A1E/$0A1F stay in force.
-        var spinning = new SamusState { Pose = SamusPoseId.SpinJumpRightPose, Position = FixedPosition<RoomPixels>.FromWhole(new(0x80, 0x80)) };
+        var spinning = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Pose = SamusPoseId.SpinJumpRightPose, Position = FixedPosition<RoomPixels>.FromWhole(new(0x80, 0x80)) };
         SamusPoseMetadata.RefreshCollisionRadii(spinning);
         SamusPresentation.InitializeAnimation(spinning);
         spinning.Drained.PutStanding(spinning);
@@ -32,31 +32,30 @@ internal static class MotherBrainGlitchMechanicsVerification
 
         // $90:9DB2 tests only the Screw Attack poses; any other pose rewinds to frame $0A.
         SamusAerialPoseTransitions.ApplyWallContactAnimationRewind(spinning);
-        AssertEqual(0x0a, spinning.AnimationFrame, "wall-contact rewind runs for the drained pose");
+        AssertEqual(0x0a, spinning.AnimationNumber, "wall-contact rewind runs for the drained pose");
         // $91:EABE is gated by the spin mover, i.e. the cached type, not the live pose.
-        SamusAerialPoseTransitions.ApplyWallJumpTrigger(spinning);
+        SamusAerialPoseTransitions.ApplyWallJumpTrigger(spinning, SuperMetroid.Verification.Harness.VerificationHelpersVerification.CreateEmptyRoom(new(64, 64)), 0, SamusRoomObjectFixtures.Uninstalled);
         AssertEqual(SamusPoseId.WallJumpRightPose, spinning.Pose, "a drained spinning Samus wall-jumps out");
         AssertEqual(SamusPoseId.WallJumpRightPose, spinning.InitializedPose, "the wall jump initializes its pose");
 
         // $90:F3FB returns carry set; Run_Samus_Command then cancels the pending transition.
-        var frozen = new SamusState { Pose = SamusPoseId.FacingRightNormalPose };
+        var frozen = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Pose = SamusPoseId.FacingRightNormalPose };
         SamusDrainedState.FreezeForHyperBeamAcquisition(frozen);
-        AssertTrue(frozen.PendingPoseTransitionCancelled, "Samus command $19 cancels the pending pose transition");
+        AssertTrue(frozen.PoseTransitionCancellation.IsWaiting, "Samus command $19 cancels the pending pose transition");
 
         // $A0:A07A: touch requires |dx| - SamusXRadius < enemy X radius (strict), skips an
         // invincible Samus, and uses the Baby's position before this frame's main AI moves it.
         ushort LatchVelocity(int startDx, ushort invincibility)
         {
-            var samus = new SamusState { Health = 99, Position = FixedPosition<RoomPixels>.FromWhole(new(0x0080, 0x00a0)), InvincibilityTimer = NativeCountdown.FromRaw(invincibility) };
+            var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Health = 99, Position = FixedPosition<RoomPixels>.FromWhole(new(0x0080, 0x00a0)), InvincibilityTimer = WrappingCountdown.Start(invincibility) };
             SamusPoseMetadata.RefreshCollisionRadii(samus);
-            var baby = new BabyMetroidCutsceneState();
-            baby.Initialize(previousOccupant: FixedPosition<RoomPixels>.Zero);
-            baby.Phase = BabyMetroidCutscenePhase.LatchOntoSamus;
-            baby.Position = FixedPosition<RoomPixels>.FromWhole(new((ushort)(0x0080 + startDx), 0x008c)).WithFractionsOf(baby.Position);
+            var motherBrain = MotherBrainLateFightFixtures.NewSequence();
+            var baby = MotherBrainLateFightFixtures.Arrive(motherBrain, FixedPosition<RoomPixels>.Zero);
+            global::SuperMetroid.Core.PrivateState.Set(baby, "Phase", BabyMetroidCutscenePhase.LatchOntoSamus);
+            global::SuperMetroid.Core.PrivateState.Set(baby, "Position", FixedPosition<RoomPixels>.FromWhole(new((ushort)(0x0080 + startDx), 0x008c)).WithFractionsOf(baby.Position));
             // Moving left a whole pixel per frame: after this frame's mover the gap shrinks by one.
-            baby.Velocity = new EightEightVector<RoomPixels>(new SnesSignedEightEight(0xff00), new SnesSignedEightEight(0));
-            var motherBrain = new MotherBrainRainbowBeamAttackSequence();
-            baby.Step(samus, motherBrain, HeadOf(motherBrain), layer1: Position16<RoomPixels>.Zero);
+            baby.Velocity = new PixelVelocity<RoomPixels>(new SignedEightEight(0xff00), new SignedEightEight(0));
+            baby.Step(samus, HeadOf(motherBrain), Position16<RoomPixels>.Zero, enemyFrameCounter: 0, randomNumber: 0);
             return baby.Velocity.X.RawValue;
         }
         // Samus's X radius is five for every humanoid pose.

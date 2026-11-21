@@ -2,16 +2,19 @@ using SuperMetroid.Core;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using SuperMetroid.Core.Frontend;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Installation;
 using SuperMetroid.Core.Progression;
+using SuperMetroid.Diagnostics.Configuration;
 
 namespace SuperMetroid.Diagnostics.SaveStates;
 
 /// <summary>Host-independent debugger states with ten manual slots and one automatic slot with warning-only build identity checks.</summary>
 internal sealed class DebuggerSaveStateStore : IDisposable
 {
+    /// <summary>How many decompressed bytes a restore reads ahead of the graph reader.</summary>
+    private const int DecompressedReadBufferBytes = 128 * 1024;
+
     /// <summary>Guards <see cref="pendingWrites"/>.</summary>
     private readonly Lock writeGate = new();
     /// <summary>The background writes queued so far, run in submission order.</summary>
@@ -25,15 +28,23 @@ internal sealed class DebuggerSaveStateStore : IDisposable
     private readonly SuperMetroidGameOptions? hostOptions;
     /// <summary>Installed asset receipt compared with each state's serialized content digests.</summary>
     private readonly GameContentIdentity contentIdentity;
+    /// <summary>
+    /// The installed content the host binds into its games, indexed once: a capture names what the game holds of it by
+    /// path, and a restore resolves those paths against it (#1507). Installed content never changes.
+    /// </summary>
+    private readonly Lazy<BoundObjectGraph> bound;
 
     /// <summary>Creates a state store with a verified source digest and optional host policy override.</summary>
     internal DebuggerSaveStateStore(
         string directory,
         byte[] romDigest,
         SuperMetroidGameOptions? hostOptions,
-        GameContentIdentity contentIdentity)
+        GameContentIdentity contentIdentity,
+        IInstalledSessionContent content)
     {
         Ensure.NotNull(contentIdentity);
+        Ensure.NotNull(content);
+        bound = new Lazy<BoundObjectGraph>(() => new BoundObjectGraph([content]));
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         Ensure.LengthEqual(romDigest, SHA256.HashSizeInBytes);
         // Null preserves the captured policy for exact replay. Interactive hosts
@@ -52,6 +63,7 @@ internal sealed class DebuggerSaveStateStore : IDisposable
         string dataDirectory,
         SuperMetroidGameOptions? hostOptions,
         GameContentIdentity contentIdentity,
+        IInstalledSessionContent content,
         string? directoryOverride = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataDirectory);
@@ -69,7 +81,8 @@ internal sealed class DebuggerSaveStateStore : IDisposable
                 : Path.GetFullPath(directoryOverride),
             SupportedCartridge.CreateSha256Digest(),
             hostOptions,
-            contentIdentity);
+            contentIdentity,
+            content);
     }
 
     /// <summary>Formats manual slots as decimal digits and the dedicated automatic slot as <c>auto</c>.</summary>
@@ -86,13 +99,10 @@ internal sealed class DebuggerSaveStateStore : IDisposable
         return Path.Combine(directory, $"SuperMetroid-debug-slot-{SlotName(slot)}.smstate");
     }
 
-    /// <summary>Captures address space, gameplay and optional SPC state and writes it durably before replacing the selected slot.</summary>
-    public DebuggerSaveStateMetadata Save(
-        int slot,
-        SuperMetroidAddressSpace addressSpace,
-        SuperMetroidGame game)
+    /// <summary>Captures the game, its audio session among it, and writes it durably before replacing the selected slot.</summary>
+    public DebuggerSaveStateMetadata Save(int slot, SuperMetroidGame game)
     {
-        DebuggerSaveStateCapture capture = Capture(slot, addressSpace, game);
+        DebuggerSaveStateCapture capture = Capture(slot, game);
         WaitForPendingWrites();
         Write(capture);
         return capture.Metadata;
@@ -104,21 +114,19 @@ internal sealed class DebuggerSaveStateStore : IDisposable
     /// <paramref name="written"/> or <paramref name="failed"/> on the writing thread.
     /// </summary>
     /// <param name="slot">The slot written.</param>
-    /// <param name="addressSpace">The address space captured.</param>
     /// <param name="game">The game captured.</param>
     /// <param name="written">Receives the metadata once the slot holds the capture.</param>
     /// <param name="failed">Receives the failure when the write does not complete; the slot keeps its previous state.</param>
     /// <returns>The captured state's metadata.</returns>
     public DebuggerSaveStateMetadata SaveInBackground(
         int slot,
-        SuperMetroidAddressSpace addressSpace,
         SuperMetroidGame game,
         Action<DebuggerSaveStateMetadata> written,
         Action<Exception> failed)
     {
         Ensure.NotNull(written);
         Ensure.NotNull(failed);
-        DebuggerSaveStateCapture capture = Capture(slot, addressSpace, game);
+        DebuggerSaveStateCapture capture = Capture(slot, game);
         lock (writeGate)
         {
             pendingWrites = pendingWrites.ContinueWith(_ => WriteAndReport(capture, written, failed),
@@ -128,7 +136,7 @@ internal sealed class DebuggerSaveStateStore : IDisposable
     }
 
     /// <summary>Blocks until every queued background write has finished, so the slots on disk hold every capture made so far.</summary>
-    public void WaitForPendingWrites()
+    private void WaitForPendingWrites()
     {
         Task writes;
         lock (writeGate)
@@ -140,23 +148,35 @@ internal sealed class DebuggerSaveStateStore : IDisposable
     public void Dispose() => WaitForPendingWrites();
 
     /// <summary>Serializes the slot's state at this moment, with the metadata naming it.</summary>
-    private DebuggerSaveStateCapture Capture(int slot, SuperMetroidAddressSpace addressSpace, SuperMetroidGame game)
+    private DebuggerSaveStateCapture Capture(int slot, SuperMetroidGame game)
     {
         ValidateSlot(slot);
-        Ensure.NotNull(addressSpace);
         Ensure.NotNull(game);
-        EnsureRomMatches(addressSpace);
+        EnsureRomMatches();
         var metadata = new DebuggerSaveStateMetadata(
             DateTimeOffset.UtcNow,
-            checked((ushort)game.FrameNumber),
+            game.FrameNumber,
             game.GameState,
             game.GameplayActiveRoom?.Name,
             game.GameplayActiveRoomState?.Name,
             GetSlotPath(slot));
-        using var payload = new MemoryStream();
-        DebuggerObjectGraphSerializer.Serialize(payload, new DebuggerSaveStateRoot(addressSpace, game));
-        return new DebuggerSaveStateCapture(metadata, payload.ToArray());
+        // A capture is about as large as the one before it, so its buffer starts a little past that size instead of doubling
+        // up to it, copying the graph written so far at every doubling (#1532).
+        int previous = Volatile.Read(ref lastPayloadLength);
+        using var payload = new MemoryStream((int)Math.Min(previous + (long)previous / 8, Array.MaxLength));
+        // The content may have loaded parts of itself since the last save.
+        bound.Value.Refresh();
+        DebuggerObjectGraphSerializer.Serialize(payload, game, bound.Value);
+        // The capture keeps the serialized bytes in the array they were written to rather than copying them out.
+        ArraySegment<byte> written = payload.TryGetBuffer(out ArraySegment<byte> buffer)
+            ? buffer
+            : throw new InvalidOperationException("A capture's own payload stream exposes its buffer.");
+        Volatile.Write(ref lastPayloadLength, written.Count);
+        return new DebuggerSaveStateCapture(metadata, written);
     }
+
+    /// <summary>The serialized length of the last capture, which the next capture's buffer starts at.</summary>
+    private int lastPayloadLength;
 
     /// <summary>Writes a capture, reporting its outcome instead of letting it escape the writing thread.</summary>
     private void WriteAndReport(DebuggerSaveStateCapture capture, Action<DebuggerSaveStateMetadata> written, Action<Exception> failed)
@@ -199,13 +219,13 @@ internal sealed class DebuggerSaveStateStore : IDisposable
                 WriteContentIdentity(writer, contentIdentity.ToSnapshot());
                 writer.Write(metadata.SavedUtc.UtcTicks);
                 writer.Write(metadata.FrameNumber);
-                writer.Write((ushort)metadata.GameState);
+                writer.Write(metadata.GameState.ToString());
                 WriteNullableString(writer, metadata.Room);
                 WriteNullableString(writer, metadata.RoomState);
                 writer.Flush();
 
                 using (var compressed = new GZipStream(stream, CompressionLevel.SmallestSize, leaveOpen: true))
-                    compressed.Write(capture.Payload);
+                    compressed.Write(capture.Payload.Span);
                 stream.Flush(flushToDisk: true);
             }
             if (File.Exists(destination))
@@ -265,15 +285,18 @@ internal sealed class DebuggerSaveStateStore : IDisposable
             Console.Error.WriteLine($"WARNING: {warning}");
 
         DateTimeOffset savedUtc = new(reader.ReadInt64(), TimeSpan.Zero);
-        ushort frame = reader.ReadUInt16();
-        SuperMetroidGameState gameState = (SuperMetroidGameState)reader.ReadUInt16();
+        int frame = reader.ReadInt32();
+        SuperMetroidGameState gameState = Enum.Parse<SuperMetroidGameState>(reader.ReadString());
         string? room = ReadNullableString(reader);
         string? roomState = ReadNullableString(reader);
         using var compressed = new GZipStream(stream, CompressionMode.Decompress, leaveOpen: true);
-        DebuggerSaveStateRoot root;
+        // The graph reader asks for a few bytes at a time; decompressing into a buffer serves those reads from memory
+        // instead of entering the inflater for every field.
+        using var decompressed = new BufferedStream(compressed, DecompressedReadBufferBytes);
+        SuperMetroidGame game;
         try
         {
-            root = DebuggerObjectGraphSerializer.Deserialize<DebuggerSaveStateRoot>(compressed);
+            game = DebuggerObjectGraphSerializer.Deserialize<SuperMetroidGame>(decompressed, bound.Value);
         }
         catch (InvalidDataException exception) when (
             exception.Message.Contains(DebuggerObjectGraphSerializer.UnsupportedVersion, StringComparison.Ordinal))
@@ -283,21 +306,20 @@ internal sealed class DebuggerSaveStateStore : IDisposable
                 $"{DebuggerObjectGraphSerializer.UnsupportedVersion}: '{path}' was saved by a build with a different state layout. " +
                 exception.Message, exception);
         }
-        EnsureRomMatches(root.AddressSpace);
-        if (root.Game.FrameNumber != frame || root.Game.GameState != gameState ||
-            root.Game.GameplayActiveRoom?.Name != room ||
-            root.Game.GameplayActiveRoomState?.Name != roomState)
+        EnsureRomMatches();
+        if (game.FrameNumber != frame || game.GameState != gameState ||
+            game.GameplayActiveRoom?.Name != room ||
+            game.GameplayActiveRoomState?.Name != roomState)
         {
             throw new InvalidDataException(
                 "Debugger state payload does not agree with its frame/room metadata header.");
         }
 
         if (hostOptions is not null)
-            root.Game.ApplyHostOptions(hostOptions);
+            game.ApplyAssists(hostOptions.ToAssists());
 
         return new DebuggerSaveStateLoadResult(
-            root.AddressSpace,
-            root.Game,
+            game,
             new DebuggerSaveStateMetadata(savedUtc, frame, gameState, room, roomState, path), warnings.AsReadOnly());
     }
 
@@ -320,12 +342,10 @@ internal sealed class DebuggerSaveStateStore : IDisposable
         return true;
     }
 
-    /// <summary>Requires the installed content receipt's supported ROM digest; mutable live memory contains no cartridge image to hash.</summary>
-    private void EnsureRomMatches(SuperMetroidAddressSpace addressSpace)
+    /// <summary>Requires the installed content receipt's supported ROM digest; the game holds no cartridge image to hash.</summary>
+    private void EnsureRomMatches()
     {
-        Ensure.NotNull(addressSpace);
-        // The live address space contains only mutable memory. Source revision is
-        // validated when assets are installed and recorded in the content receipt.
+        // Source revision is validated when assets are installed and recorded in the content receipt.
         if (!CryptographicOperations.FixedTimeEquals(SupportedCartridge.CreateSha256Digest(), romDigest))
             throw new InvalidDataException(
                 "Debugger states require an installed, revision-verified content identity.");
@@ -417,16 +437,5 @@ internal sealed class DebuggerSaveStateStore : IDisposable
     /// <summary>A state serialized at one moment and the metadata naming it, ready to be written to its slot.</summary>
     /// <param name="Metadata">The capture's frame, room and destination slot file.</param>
     /// <param name="Payload">The serialized object graph, before compression.</param>
-    private sealed record DebuggerSaveStateCapture(DebuggerSaveStateMetadata Metadata, byte[] Payload);
-
-    /// <summary>Groups the three runtime owners serialized together as one debugger capture.</summary>
-    private sealed class DebuggerSaveStateRoot(
-        SuperMetroidAddressSpace addressSpace,
-        SuperMetroidGame game)
-    {
-        /// <summary>Mutable WRAM, SRAM and bus state at the captured frame.</summary>
-        public readonly SuperMetroidAddressSpace AddressSpace = addressSpace;
-        /// <summary>Gameplay and frontend state at the captured frame.</summary>
-        public readonly SuperMetroidGame Game = game;
-    }
+    private sealed record DebuggerSaveStateCapture(DebuggerSaveStateMetadata Metadata, ReadOnlyMemory<byte> Payload);
 }

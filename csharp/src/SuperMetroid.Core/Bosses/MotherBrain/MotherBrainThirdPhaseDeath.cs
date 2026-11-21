@@ -1,730 +1,528 @@
-﻿using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Fx.PaletteFx;
-using SuperMetroid.Core.Rooms.Plms;
-using SuperMetroid.Core.Samus.Projectiles;
-using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
-using SuperMetroid.Core.Rooms.Artwork;
-using System.Diagnostics.CodeAnalysis;
-using SuperMetroid.Core.Escape.Artwork;
-using SuperMetroid.Core.Escape;
+using SuperMetroid.Core.Progression;
+using SuperMetroid.Core.Enemies.Projectiles;
+using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Fx.ColourEffects;
 
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
 /// <summary>Mother Brain's final death and the escape it starts: explosions, the fades, the corpse, the escape text, timer and door.</summary>
 internal sealed class MotherBrainThirdPhaseDeath
 {
-    /// <summary>Advances the post-fight corpse animation and its room effects.</summary>
+    /// <summary>The corpse rotting away after the final death, with its own rot schedule.</summary>
     internal readonly MotherBrainCorpseRottingState CorpseRotting = new();
-    /// <summary>Optional room artwork used to emit corpse tile transfers in installed rooms.</summary>
-    private readonly RoomCharacterAtlas? _corpseArtwork;
 
-    /// <summary>The state every late-fight phase reads and writes: the body function and its timer, the neck and head programs, the brain's flags and the earthquake, with the walking and posture requests they share.</summary>
+    /// <summary>The late fight's own state, with the walking and standing every late-fight phase shares.</summary>
     private readonly MotherBrainLateFightState _state;
 
+    /// <summary>The encounter the late fight runs, the one owner of the state these phases read and write.</summary>
+    private MotherBrainEnemyState Encounter => _state.Encounter;
+
     /// <summary>Builds the component from the collaborators it uses.</summary>
-    internal MotherBrainThirdPhaseDeath(RoomCharacterAtlas? corpseArtwork, EnemyStagingSurfaces? corpseStaging, MotherBrainLateFightState state)
+    /// <param name="state">The state every late-fight phase reads and writes.</param>
+    /// <param name="bursts">
+    /// Where and when the death explosions and the escape door's dust burst: the cycle of the encounter the sequence is
+    /// attached to, which her ascent's dust left (#1872).
+    /// </param>
+    internal MotherBrainThirdPhaseDeath(MotherBrainLateFightState state, MotherBrainBurstCycle bursts)
     {
-        _corpseArtwork = corpseArtwork;
-        CorpseStaging = corpseStaging;
         _state = state;
-    }
-
-    /// <summary>The bound staging surfaces; corpse rotting requires them.</summary>
-    [AllowNull]
-    private EnemyStagingSurfaces CorpseStaging => field ?? throw new InvalidDataException(
-        "Mother Brain corpse rotting requires the room's enemy staging surfaces.");
-
-    /// <summary>
-    /// Exact body enemy property word touched by `$A9:AEE1` and `$A9:AFF7`. Keeping the raw
-    /// flags avoids guessing names for engine-wide enemy-property bits before bank `$A0` is
-    /// fully translated: death sets `$0400`, then fade completion sets `$0100` and clears
-    /// `$2000` with the cartridge's literal OR/AND sequence.
-    /// </summary>
-    public EnemyPropertyWord BodyProperties { get; internal set; }
-
-    /// <summary>Exact brain enemy property word; death/rotting sets raw bits `$0400/$0100`.</summary>
-    public EnemyPropertyWord BrainProperties { get; internal set; }
-
-    /// <summary>Second brain property word cleared when the rot animation completes.</summary>
-    public EnemyExtraPropertyWord BrainProperties2 { get; internal set; }
-
-    /// <summary>Second body property word cleared when the faded body becomes non-interactive.</summary>
-    public EnemyExtraPropertyWord BodyProperties2 { get; internal set; }
-
-    /// <summary>Shared Mother Brain hitbox-enable word cleared at both death boundaries.</summary>
-    public bool HitboxesEnabled { get; internal set; } = true;
-
-    /// <summary>
-    /// Native word <c>$0FF0</c>: the explosion interval timer of <c>$A9:B03E</c> and
-    /// <c>$A9:B346</c>, aliased with the body sub-function pointer.
-    /// </summary>
-    public NativeCountdown DeathExplosionIntervalTimer { get; internal set; }
-
-    /// <summary>
-    /// Native word <c>$0FF2</c>, one word under three names: the ascent dust's body
-    /// sub-function timer, the seven-record death-explosion index (<c>$A9:B046</c>) and the
-    /// four-record escape-door dust index (<c>$A9:B355</c>). Each effect inherits the value
-    /// the previous one left unless native code explicitly clears it.
-    /// </summary>
-    public NativeCountdown DeathAndEscapeExplosionIndex { get; internal set; }
-
-    /// <summary>OBJ palette selection forced to palette seven when the dying brain effects shut down.</summary>
-    public SnesObjAttributeWord BrainPalette { get; internal set; }
-
-    /// <summary>Number of calls made to the body flicker producer at `$A9:AFB6`.</summary>
-    public uint BodyFlickerCallCount { get; private set; }
-
-    /// <summary>
-    /// Host witness for the `$02C6..0` BG2 tilemap clear and following NMI transfer request.
-    /// Rendering code can consume this without pretending the global WRAM tilemap is local.
-    /// </summary>
-    public bool EnemyBg2TilemapClearRequested { get; private set; }
-
-    /// <summary>Index of the next of six `$A9:9003` corpse sprite-tile DMA records.</summary>
-    public int CorpseTileTransferIndex { get; private set; }
-
-    /// <summary>Index of the next NTSC escape-timer tile record at <c>$A6:C4CB</c>.</summary>
-    public int EscapeTimerTileTransferIndex { get; private set; }
-
-    /// <summary>Index of the next exploded-door tile record at <c>$A9:902F</c>.</summary>
-    public int ExplodedDoorTileTransferIndex { get; private set; }
-
-    /// <summary>Unpause-hook enable word cleared when the escape typewriter is installed.</summary>
-    public bool MotherBrainUnpauseHookEnabled { get; internal set; } = true;
-
-    /// <summary>
-    /// Set when `$A9:B11B` installs the brain-slot draw setup before the decapitated head
-    /// starts falling. The separate brain AI is not silently folded into the body function.
-    /// </summary>
-    public bool BrainDrawSetupRequested { get; private set; }
-
-    /// <summary>
-    /// Executes the corpse-table and graphics-buffer half of head initialization
-    /// <c>$A9:8705-$870B</c>. A real encounter calls this once when the brain enemy spawns.
-    /// </summary>
-    public void InitializeCorpseRotting() =>
-        CorpseRotting.Initialize(CorpseStaging, _corpseArtwork ?? throw new InvalidDataException(
-            "Mother Brain corpse rotting requires installed tile artwork."));
-
-    /// <summary>Publishes the next corpse VRAM page from the authored source and destination rows.</summary>
-    private MotherBrainSpriteTileTransferRequest CreateNextCorpseTileTransfer()
-    {
-        int index = CorpseTileTransferIndex;
-        if ((uint)index >= MotherBrainCorpseArtworkDefinitions.RowCount)
-            throw new InvalidOperationException("Mother Brain corpse tile transfer list is already complete.");
-
-        var request = new MotherBrainSpriteTileTransferRequest(
-            EntryIndex: (ushort)index,
-            Size: MotherBrainCorpseArtworkDefinitions.VramPageByteCount,
-            SourceAddress: MotherBrainCorpseArtworkDefinitions.VramPageSource(index),
-            VramDestination: MotherBrainCorpseArtworkDefinitions.VramPageDestination(index));
-        CorpseTileTransferIndex++;
-        return request;
-    }
-
-    /// <summary>Consumes the next escape-timer text tile transfer in its fixed artwork order.</summary>
-    internal MotherBrainSpriteTileTransferRequest CreateNextEscapeTimerTileTransfer()
-    {
-        int index = EscapeTimerTileTransferIndex;
-        if ((uint)index >= EscapeTextArtworkDefinitions.TransferCount)
-            throw new InvalidOperationException("Escape-timer sprite-tile transfer list is already complete.");
-
-        MotherBrainSpriteTileTransferRequest request = EscapeTextArtworkDefinitions.Transfer(index);
-        EscapeTimerTileTransferIndex++;
-        return request;
-    }
-
-    /// <summary>Consumes the next exploded-door sprite page until that artwork list is exhausted.</summary>
-    internal MotherBrainSpriteTileTransferRequest CreateNextExplodedDoorTileTransfer()
-    {
-        int index = ExplodedDoorTileTransferIndex;
-        if ((uint)index >= (uint)MotherBrainSpecialSpriteArtworkDefinitions.ExplodedDoor.PageCount)
-            throw new InvalidOperationException("Exploded-door sprite-tile transfer list is already complete.");
-
-        MotherBrainSpriteTileTransferRequest request = MotherBrainSpecialSpriteArtworkDefinitions.ExplodedDoor.Transfer(index);
-        ExplodedDoorTileTransferIndex++;
-        return request;
+        _bursts = Ensure.NotNull(bursts);
     }
 
     /// <summary>
-    /// Emits the death-phase explosions at the native timer cadence, consuming one global
+    /// Where and when the death explosions and the escape door's dust burst: the encounter's cycle, which her ascent's dust
+    /// left (#1872).
+    /// </summary>
+    private readonly MotherBrainBurstCycle _bursts;
+
+    /// <summary>
+    /// Emits the death-phase explosions at the timer cadence, consuming one global
     /// random value per projectile so later enemy AI sees the same RNG sequence.
     /// </summary>
-    internal void GenerateDeathExplosions(
+    private void GenerateDeathExplosions(
         MotherBrainDeathExplosionStyle style,
-        Func<int>? nextRandomNumber,
+        Func<int> nextRandomNumber,
         List<MotherBrainDeathExplosionRequest> requests)
     {
-        // `$B03E` decrements before testing BPL. A cleared timer therefore wraps and emits
-        // immediately. Crucially, the interval literal remains in A across the memory DEC,
-        // so the smoky/mixed caller writes exactly `$10`/`$08` after an expiry.
-        DeathExplosionIntervalTimer = DeathExplosionIntervalTimer.Decrement().Remaining;
-        if (!DeathExplosionIntervalTimer.IsNegative)
+        // A restarted interval runs out on the first update, so a burst after a restart is immediate; after a burst the
+        // smoky and mixed explosions wait their own intervals. Each burst takes the group before the last,
+        // continuing the place the ascent's dust left (#1872).
+        MotherBrainDeathExplosionStyleDefinition definition = MotherBrainDeathExplosionStyles.Of(style);
+        if (!_bursts.IntervalRunsOut(definition.IntervalUpdates))
             return;
 
-        DeathExplosionIntervalTimer = NativeCountdown.Start(style == MotherBrainDeathExplosionStyle.Mixed ? 8 : 16);
-        DeathAndEscapeExplosionIndex = DeathAndEscapeExplosionIndex.Decrement().Remaining;
-        if (DeathAndEscapeExplosionIndex.IsNegative)
-            DeathAndEscapeExplosionIndex = NativeCountdown.Start(MotherBrainDeathExplosionDefinitions.GroupCount - 1);
-
-        int simultaneousCount = style == MotherBrainDeathExplosionStyle.Mixed ? MotherBrainDeathExplosionDefinitions.AnchorsPerGroup : 2;
-        int pairIndex = DeathAndEscapeExplosionIndex.RawValue * MotherBrainDeathExplosionDefinitions.AnchorsPerGroup;
-        for (int explosionIndex = 0; explosionIndex < simultaneousCount; explosionIndex++)
+        MotherBrainDeathExplosionGroup group = _bursts.NextOf(MotherBrainDeathExplosionDefinitions.Groups);
+        foreach (Offset16<RoomPixels> anchor in definition.Anchors(group))
         {
-            // The global RNG is called once per projectile, not once per visual batch. A
-            // callback is required here so the owning frame runtime advances its real global
-            // state; silently deriving private random values would desynchronize later AI.
-            if (nextRandomNumber is null)
-            {
-                throw new InvalidOperationException(
-                    "Mother Brain death explosions require the global next-random-number producer.");
-            }
-
+            // The shared random sequence advances once per projectile, not once per visual batch.
             int random = nextRandomNumber();
-            int parameter = style == MotherBrainDeathExplosionStyle.Mixed
-                ? random < 16384 ? 0 : random < 57344 ? 1 : 2
-                : 1;
-            (short xOffset, short yOffset) = MotherBrainDeathExplosionDefinitions.Anchor(pairIndex + explosionIndex);
+            DustExplosionAnimation animation = definition.Animation(random);
             requests.Add(new MotherBrainDeathExplosionRequest(
-                Offset: new Offset16<RoomPixels>(xOffset, yOffset),
-                ProjectileParameter: parameter,
+                Offset: anchor,
+                Animation: animation,
                 SoundEffect: MotherBrainSoundDefinitions.Explosion));
         }
     }
 
     /// <summary>
-    /// Emits the next four-frame escape-door blast from its repeating native position table.
-    /// Returns no request on frames before the shared interval timer expires.
+    /// Emits the escape door's next dust burst, at the place before the last; no request on updates before the interval
+    /// runs out.
     /// </summary>
     private DustExplosionRequest? GenerateEscapeDoorExplosion(
-        Func<int>? nextRandomNumber)
+        Func<int> nextRandomNumber)
     {
-        // `$B346` shares the old death-explosion interval word but replaces its cadence with
-        // four. A cleared word underflows on the first call, so a new explosion is immediate.
-        DeathExplosionIntervalTimer = DeathExplosionIntervalTimer.Decrement().Remaining;
-        if (!DeathExplosionIntervalTimer.IsNegative)
+        // The door's dust continues the interval and the place the last death explosions left (#1872), then waits its
+        // interval between bursts.
+        if (!_bursts.IntervalRunsOut(MotherBrainDeathDefinitions.EscapeDoorDustIntervalUpdates))
             return null;
 
-        DeathExplosionIntervalTimer = NativeCountdown.Start(4);
-        DeathAndEscapeExplosionIndex = DeathAndEscapeExplosionIndex.Decrement().Remaining;
-        if (DeathAndEscapeExplosionIndex.IsNegative)
-            DeathAndEscapeExplosionIndex = NativeCountdown.Start(3);
+        Position16<RoomPixels> position = _bursts.NextOf(MotherBrainDeathDefinitions.EscapeDoorDustPositions);
 
-        // The table is stored as interleaved X/Y words and indexed by `index * 4` bytes.
-        // Spell out the semantic pairs so neither host endianness nor array stride can alter
-        // the native 3,2,1,0 repeating order.
-        Position16<RoomPixels> position = DeathAndEscapeExplosionIndex.RawValue switch
-        {
-            0 => new(8, 108),
-            1 => new(24, 128),
-            2 => new(9, 144),
-            3 => new(24, 116),
-            _ => throw new InvalidOperationException(
-                $"Escape-door explosion index ${DeathAndEscapeExplosionIndex.RawValue:X4} escaped its native 0..3 range."),
-        };
-
-        if (nextRandomNumber is null)
-        {
-            throw new InvalidOperationException(
-                "Escape-door explosions require the global next-random-number producer.");
-        }
-
-        // Native `$B377` advances the one shared RNG exactly once per emitted projectile.
-        // Values below a quarter of the range select the smoke animation ($0C); all remaining
-        // values retain the preloaded small explosion ($03).
-        int random = nextRandomNumber();
-        MiscDustAnimation animation = random < 16384 ? MiscDustAnimation.Smoke : MiscDustAnimation.SmallExplosion;
+        // The escape-door dust advances the one shared RNG exactly once per emitted projectile.
+        // Its smoke chance selects the smoke animation; every other sample retains the preloaded small explosion.
+        DustExplosionAnimation animation = MotherBrainRandomDefinitions.EscapeDoorDustSmokes.IsTakenBy(nextRandomNumber())
+            ? DustExplosionAnimation.Smoke
+            : DustExplosionAnimation.SmallExplosion;
         return new DustExplosionRequest(
             Position: position,
             Animation: animation,
-            SoundEffect: SoundEffectLibrary2Sounds.SmallExplosion);
+            SoundEffect: EnemySound.SmallExplosion);
     }
 
     /// <summary>
-    /// Runs the third phase death move to back of room body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Walks her back, ignoring Samus and with no hit areas, to the back of the room. True when her next phase runs on
+    /// in this same update.
     /// </summary>
-    internal bool RunThirdPhaseDeathMoveToBackOfRoom(MotherBrainRainbowBeamStepRequests requests)
+    internal bool RetreatToBackOfRoom()
     {
-        // `$A9:AEE1` makes both enemy slots non-interactive and disables the shared
-        // hitboxes on every call, then reuses the ordinary medium-speed backward
-        // walk producer. Carry means X `$28` has been reached/overshot; the new `$80`
-        // timer falls through so the first smoky explosion and decrement happen now.
-        BodyProperties = BodyProperties.With(EnemyProperties.IgnoreSamusCollision);
-        BrainProperties = BrainProperties.With(EnemyProperties.IgnoreSamusCollision);
-        HitboxesEnabled = false;
-        MotherBrainWalkResult dyingRetreat = _state.RequestWalkBackward(40, animationDelay: 6);
-        requests.BodyWalkRequested = dyingRetreat.Requested;
-        if (dyingRetreat.ReachedTarget)
+        // Moving to the back, the body and the brain ignore Samus and have no hitboxes, and she walks back at medium
+        // speed. Once she reaches the back of the room the idle's wait starts, and its first smoky explosion and update happen
+        // in this same update.
+        Encounter.Body.Contact = Encounter.Body.Contact.With(EnemyContact.IgnoresSamus);
+        Encounter.Head.Contact = Encounter.Head.Contact.With(EnemyContact.IgnoresSamus);
+        Encounter.HitboxesEnabled = MotherBrainHitboxParts.None;
+        if (_state.RequestWalkBackward(MotherBrainFightDefinitions.BackOfRoomX, MotherBrainWalkSpeed.Medium))
         {
-            _state.Phase = MotherBrainBodyFunction.ThirdPhaseDeathIdleWhilstExploding;
-            _state.FunctionTimer = NativeCountdown.Start(128);
+            Encounter.DeathPhase = MotherBrainDeathPhase.IdleWhilstExploding;
+            Encounter.PhaseTimer.LastFor(MotherBrainLateFightDefinitions.IdleExplodingUpdates);
             return true;
         }
         return false;
     }
 
     /// <summary>
-    /// Runs the third phase death idle whilst exploding body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Bursts smoky explosions over her at the back of the room until the wait runs out. True when her next phase runs
+    /// on in this same update.
     /// </summary>
-    internal bool RunThirdPhaseDeathIdleWhilstExploding(RainbowBeamAttackFrame frame, MotherBrainRainbowBeamStepRequests requests)
+    internal bool ExplodeAtBackOfRoom(RainbowBeamAttackFrame frame, MotherBrainRainbowBeamStepRequests requests)
     {
         GenerateDeathExplosions(
             style: MotherBrainDeathExplosionStyle.Smoky, frame.NextRandomNumber, requests.DeathExplosions);
-        _state.FunctionTimer = _state.FunctionTimer.Decrement().Remaining;
-        if (_state.FunctionTimer.IsNegative)
-            _state.Phase = MotherBrainBodyFunction.ThirdPhaseDeathStumbleToMiddleOfRoom;
+        if (Encounter.PhaseTimer.StepRunsOut())
+            Encounter.DeathPhase = MotherBrainDeathPhase.StumbleToMiddleOfRoom;
         return false;
     }
 
     /// <summary>
-    /// Runs the third phase death stumble to middle of room body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Stumbles her forward really fast through smoky explosions toward the middle of the room, then lowers her neck
+    /// and drools. True when her next phase runs on in this same update.
     /// </summary>
-    internal bool RunThirdPhaseDeathStumbleToMiddleOfRoom(RainbowBeamAttackFrame frame, MotherBrainRainbowBeamStepRequests requests)
+    internal bool StumbleForward(RainbowBeamAttackFrame frame, MotherBrainRainbowBeamStepRequests requests)
     {
-        // `$AF21` emits smoke before asking for a really-fast forward walk to `$60`.
-        // Equality still starts a complete body program; only signed overshoot or the
-        // independent `$80` arena clamp reports carry and advances the death script.
+        // The stumble smokes before she walks forward really fast toward the middle of the room. Standing on the
+        // stumble's target still starts a whole step; only passing it, or reaching the arena's front limit, ends it.
         GenerateDeathExplosions(
             style: MotherBrainDeathExplosionStyle.Smoky, frame.NextRandomNumber, requests.DeathExplosions);
-        MotherBrainWalkResult dyingAdvance = _state.RequestWalkForward(96, animationDelay: 2);
-        requests.BodyWalkRequested = dyingAdvance.Requested;
-        if (dyingAdvance.ReachedTarget)
+        if (_state.RequestWalkForward(MotherBrainLateFightDefinitions.DyingStumbleX, MotherBrainWalkSpeed.ReallyFast))
         {
-            _state.SetHeadProgram(MotherBrainHeadProgram.DyingDrool);
-            _state.LowerNeckMovementIndex = MotherBrainNeckMovement.Lower;
-            _state.UpperNeckMovementIndex = MotherBrainNeckMovement.Lower;
-            _state.NeckAngleDelta = 1280;
-            _state.Phase = MotherBrainBodyFunction.ThirdPhaseDeathDisableBrainEffects;
-            _state.FunctionTimer = NativeCountdown.Start(32);
+            _state.SetHeadAnimation(MotherBrainHeadSegment.DyingDrool);
+            Encounter.LowerNeckMovement = MotherBrainNeckMovement.Lower;
+            Encounter.UpperNeckMovement = MotherBrainNeckMovement.Lower;
+            Encounter.NeckTurnPerUpdate = MotherBrainNeckTurnDefinitions.Fast;
+            Encounter.DeathPhase = MotherBrainDeathPhase.BrainComesAway;
+            Encounter.PhaseTimer.LastFor(MotherBrainLateFightDefinitions.BeforeBrainEffectsStopUpdates);
         }
         return false;
     }
 
     /// <summary>
-    /// Runs the third phase death disable brain effects body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// When the wait runs out, stops her neck, drool, breath and health colours and lets her brain come away from the
+    /// neck. True when her next phase runs on in this same update.
     /// </summary>
-    internal bool RunThirdPhaseDeathDisableBrainEffects(RainbowBeamAttackFrame frame, MotherBrainRainbowBeamStepRequests requests)
+    internal bool LetGoOfBrain(RainbowBeamAttackFrame frame, MotherBrainRainbowBeamStepRequests requests)
     {
         GenerateDeathExplosions(
             style: MotherBrainDeathExplosionStyle.Smoky, frame.NextRandomNumber, requests.DeathExplosions);
-        _state.FunctionTimer = _state.FunctionTimer.Decrement().Remaining;
-        if (_state.FunctionTimer.IsNegative)
+        if (Encounter.PhaseTimer.StepRunsOut())
         {
-            // `$AF5C-$AF94` removes the neck/breath/palette producers, copies sprite
-            // palette 1 into palette 7, performs one health-palette refresh, and then
-            // deliberately falls through with the already-negative timer.
-            _state.LowerNeckMovementIndex = MotherBrainNeckMovement.None;
-            _state.UpperNeckMovementIndex = MotherBrainNeckMovement.None;
-            _state.DroolGenerationEnabled = false;
-            _state.DisableSmallPurpleBreathGeneration();
-            _state.BrainPaletteHandlingEnabled = false;
-            _state.HealthBasedPaletteHandlingEnabled = false;
-            BrainPalette = SnesObjPalettes.Palette(7);
-            requests.PaletteRequested = true;
-            // `$AF91/$AF94` clear words $0FF0 and $0FF2 before the fade-out explosions.
-            DeathExplosionIntervalTimer = NativeCountdown.Start(0);
-            DeathAndEscapeExplosionIndex = NativeCountdown.Start(0);
-            _state.Phase = MotherBrainBodyFunction.ThirdPhaseDeathSetupBodyFadeOut;
+            // Her neck stops, her drool and breath stop, her colours stop following her health, the brain comes away
+            // from the neck, and the body's fade-out is set up in this same update.
+            Encounter.LowerNeckMovement = MotherBrainNeckMovement.None;
+            Encounter.UpperNeckMovement = MotherBrainNeckMovement.None;
+            Encounter.DroolGenerationEnabled = false;
+            Encounter.SmallPurpleBreathGenerationEnabled = false;
+            _state.HealthColoursEnabled = false;
+            requests.Start(MotherBrainStepEffect.BrainDetached);
+            // Disabling the brain's effects restarts the bursts before the fade-out explosions.
+            _bursts.Restart();
+            Encounter.DeathPhase = MotherBrainDeathPhase.ExplodesBeforeBodyFades;
             return true;
         }
         return false;
     }
 
     /// <summary>
-    /// Runs the third phase death setup body fade out body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Bursts mixed explosions until the wait runs out, then starts her body's fade. True when her next phase runs on
+    /// in this same update.
     /// </summary>
-    internal bool RunThirdPhaseDeathSetupBodyFadeOut(RainbowBeamAttackFrame frame, MotherBrainRainbowBeamStepRequests requests)
+    internal bool WaitBeforeBodyFades(RainbowBeamAttackFrame frame, MotherBrainRainbowBeamStepRequests requests)
     {
         GenerateDeathExplosions(
             style: MotherBrainDeathExplosionStyle.Mixed, frame.NextRandomNumber, requests.DeathExplosions);
-        _state.FunctionTimer = _state.FunctionTimer.Decrement().Remaining;
-        if (_state.FunctionTimer.IsNegative)
+        if (Encounter.PhaseTimer.StepRunsOut())
         {
-            _state.GreyTransitionCounter = 0;
-            _state.Phase = MotherBrainBodyFunction.ThirdPhaseDeathFadeOutBody;
-            _state.FunctionTimer = NativeCountdown.Start(0);
+            Encounter.DeathBodyFade.StartAfter(1);
+            Encounter.DeathPhase = MotherBrainDeathPhase.FadeOutBody;
             return true;
         }
         return false;
     }
 
     /// <summary>
-    /// Runs the third phase death fade out body body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Fades her flickering body to black through mixed explosions, then hides it. True when her next phase runs on in
+    /// this same update.
     /// </summary>
-    internal bool RunThirdPhaseDeathFadeOutBody(RainbowBeamAttackFrame frame, MotherBrainRainbowBeamStepRequests requests)
+    internal bool FadeOutBody(RainbowBeamAttackFrame frame, MotherBrainRainbowBeamStepRequests requests)
     {
-        // Body flickering runs every AI call, independently of the seventeen-call
-        // palette cadence. Counter values 0..15 copy blackening palettes; value 16
-        // is the null terminator and completes the transition without a copy.
-        BodyFlickerCallCount++;
+        // The body flickers on every update. The fade shows its blackening colourings; the update it is over shows none
+        // and hides the body.
         GenerateDeathExplosions(
             style: MotherBrainDeathExplosionStyle.Mixed, frame.NextRandomNumber, requests.DeathExplosions);
-        _state.FunctionTimer = _state.FunctionTimer.Decrement().Remaining;
-        if (_state.FunctionTimer.IsNegative)
+        requests.Start(MotherBrainStepEffect.BodyFlickers);
+        if (Encounter.DeathBodyFade.Step() is { } image)
+            requests.DeathFadeImage = image;
+        else if (Encounter.DeathBodyFade.IsOver)
         {
-            _state.FunctionTimer = NativeCountdown.Start(16);
-            int paletteIndex = _state.GreyTransitionCounter;
-            _state.GreyTransitionCounter++;
-            requests.PaletteRequested |= paletteIndex < 16;
-            if (paletteIndex >= 16)
-            {
-                EnemyBg2TilemapClearRequested = true;
-                BodyProperties = BodyProperties
-                    .With(EnemyProperties.Invisible)
-                    .Without(EnemyProperties.ProcessInstructions);
-                BodyProperties2 = default;
-                _state.Phase = MotherBrainBodyFunction.ThirdPhaseDeathFinalFewExplosions;
-                _state.FunctionTimer = NativeCountdown.Start(16);
-            }
+            requests.Start(MotherBrainStepEffect.BodyCleared);
+            RoomEnemyPlace body = Encounter.Body;
+            body.Presence = body.Presence.With(EnemyPresence.Hidden);
+            body.Processing = body.Processing.Without(EnemyProcessing.Animates);
+            body.CollidesByFrameHitboxes = false;
+            body.AnimationClock.Halt();
+            Encounter.DeathPhase = MotherBrainDeathPhase.FinalFewExplosions;
+            Encounter.PhaseTimer.LastFor(MotherBrainLateFightDefinitions.FinalExplosionsUpdates);
         }
         return false;
     }
 
     /// <summary>
-    /// Runs the third phase death final few explosions body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Bursts the last mixed explosions until the wait runs out. True when her next phase runs on in this same update.
     /// </summary>
-    internal bool RunThirdPhaseDeathFinalFewExplosions(RainbowBeamAttackFrame frame, MotherBrainRainbowBeamStepRequests requests)
+    internal bool ExplodeAfterBodyFades(RainbowBeamAttackFrame frame, MotherBrainRainbowBeamStepRequests requests)
     {
         GenerateDeathExplosions(
             style: MotherBrainDeathExplosionStyle.Mixed, frame.NextRandomNumber, requests.DeathExplosions);
-        _state.FunctionTimer = _state.FunctionTimer.Decrement().Remaining;
-        if (_state.FunctionTimer.IsNegative)
-            _state.Phase = MotherBrainBodyFunction.ThirdPhaseDeathRealizeDecapitation;
+        if (Encounter.PhaseTimer.StepRunsOut())
+            Encounter.DeathPhase = MotherBrainDeathPhase.RealizeDecapitation;
         return false;
     }
 
     /// <summary>
-    /// Runs the third phase death realize decapitation body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Shows her decapitated and starts her brain's fall from rest. True when her next phase runs on in this same
+    /// update.
     /// </summary>
-    internal bool RunThirdPhaseDeathRealizeDecapitation()
+    internal bool DropBrain()
     {
-        // The body installs the decapitated list and a separate brain-slot draw
-        // setup, clears its 8.8 falling velocity, then falls through immediately.
-        _state.SetHeadProgram(MotherBrainHeadProgram.Decapitated);
-        BrainDrawSetupRequested = true;
-        _state.FunctionTimer = NativeCountdown.Start(0);
-        _state.Phase = MotherBrainBodyFunction.ThirdPhaseDeathBrainFallsToGround;
+        // The body starts the decapitated animation and the brain's own draw without its neck, which hands the brain's
+        // position from the articulated neck to the fall; it starts the brain falling from rest, and the fall takes
+        // its first step in this same update.
+        _state.SetHeadAnimation(MotherBrainHeadSegment.Decapitated);
+        Encounter.BrainAction = MotherBrainBrainAction.ShowsBrainAlone;
+        _state.BrainFallSpeed = SignedEightEight.Zero;
+        Encounter.DeathPhase = MotherBrainDeathPhase.BrainFallsToGround;
         return true;
     }
 
     /// <summary>
-    /// Runs the third phase death brain falls to ground body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Drops her brain faster each update until it lands on the floor, shaking the room. True when her next phase runs
+    /// on in this same update.
     /// </summary>
-    internal bool RunThirdPhaseDeathBrainFallsToGround()
+    internal bool FallBrainToFloor(MotherBrainRainbowBeamStepRequests requests)
     {
-        // `$B12D` treats FunctionTimer as unsigned 8.8 velocity: add `$20`, use only
-        // its high byte as this frame's whole-pixel displacement, and accumulate Y.
-        // Crossing `$C4` clamps the head and publishes earthquake type two for 20.
-        _state.FunctionTimer = NativeCountdown.FromRaw(unchecked((ushort)(_state.FunctionTimer.RawValue + 32)));
-        ushort fallingDisplacement = SnesLittleEndian.HighByte(_state.FunctionTimer.RawValue);
-        ushort candidateBrainY = unchecked((ushort)(_state.BrainPosition.Y + fallingDisplacement));
-        if (candidateBrainY >= 196)
+        // The brain gains fall speed each update and falls the speed's whole pixels.
+        // Reaching the floor clamps the head and starts the brain's landing earthquake.
+        _state.BrainFallSpeed += MotherBrainDeathDefinitions.BrainFallAcceleration;
+        int fallingDisplacement = _state.BrainFallSpeed.WholePixels;
+        Position16<RoomPixels> candidate = _state.BrainPosition + new Offset16<RoomPixels>(0, fallingDisplacement);
+        if (candidate.Y >= MotherBrainFightDefinitions.BrainFloorY)
         {
-            _state.EarthquakeType = 2;
-            _state.EarthquakeTimer = NativeCountdown.Start(20);
-            _state.BrainPosition = _state.BrainPosition.WithY(196);
-            CorpseTileTransferIndex = 0;
-            _state.Phase = MotherBrainBodyFunction.ThirdPhaseDeathLoadCorpseTiles;
-            _state.FunctionTimer = NativeCountdown.Start(256);
+            requests.StartEarthquake(MotherBrainDeathDefinitions.BrainLandingEarthquake, MotherBrainLateFightDefinitions.BrainLandingShakeUpdates);
+            _state.MoveBrainTo(_state.BrainPosition.WithY(MotherBrainFightDefinitions.BrainFloorY));
+            Encounter.DeathPhase = MotherBrainDeathPhase.BrainSettles;
+            Encounter.PhaseTimer.LastFor(MotherBrainLateFightDefinitions.BrainSettlesUpdates);
         }
         else
         {
-            _state.BrainPosition = _state.BrainPosition.WithY(candidateBrainY);
+            _state.MoveBrainTo(candidate);
         }
         return false;
     }
 
     /// <summary>
-    /// Runs the third phase death load corpse tiles body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Lets her landed brain settle until the wait runs out, then starts the wait before her corpse greys. True when her
+    /// next phase runs on in this same update.
     /// </summary>
-    internal bool RunThirdPhaseDeathLoadCorpseTiles(MotherBrainRainbowBeamStepRequests requests)
+    internal bool SettleCorpse()
     {
-        // ProcessSpriteTilesTransfers handles one record per call and notices the
-        // following zero terminator on the sixth call, just like the Baby tile list.
-        requests.SpriteTileTransfer = CreateNextCorpseTileTransfer();
-        if (CorpseTileTransferIndex == MotherBrainCorpseArtworkDefinitions.RowCount)
+        if (Encounter.PhaseTimer.StepRunsOut())
         {
-            _state.Phase = MotherBrainBodyFunction.ThirdPhaseDeathSetupFadeToGrey;
-            _state.FunctionTimer = NativeCountdown.Start(32);
+            Encounter.DeathPhase = MotherBrainDeathPhase.LiesStillBeforeGreying;
+            Encounter.PhaseTimer.LastFor(MotherBrainLateFightDefinitions.BeforeCorpseGreyUpdates);
         }
         return false;
     }
 
     /// <summary>
-    /// Runs the third phase death setup fade to grey body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Waits, then starts her corpse's fade to grey. True when her next phase runs on in this same update.
     /// </summary>
-    internal bool RunThirdPhaseDeathSetupFadeToGrey()
+    internal bool WaitBeforeCorpseGreys()
     {
-        _state.FunctionTimer = _state.FunctionTimer.Decrement().Remaining;
-        if (_state.FunctionTimer.IsNegative)
+        if (Encounter.PhaseTimer.StepRunsOut())
         {
-            _state.GreyTransitionCounter = 0;
-            _state.Phase = MotherBrainBodyFunction.ThirdPhaseDeathFadeToGrey;
-            _state.FunctionTimer = NativeCountdown.Start(0);
+            Encounter.CorpseGreying.StartAfter(1);
+            Encounter.DeathPhase = MotherBrainDeathPhase.FadeToGrey;
         }
         return false;
     }
 
     /// <summary>
-    /// Runs the third phase death fade to grey body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Greys her corpse through its fade, then shows the corpse and starts the wait before it tips over. True when her
+    /// next phase runs on in this same update.
     /// </summary>
-    internal bool RunThirdPhaseDeathFadeToGrey(MotherBrainRainbowBeamStepRequests requests)
+    internal bool GreyCorpse(MotherBrainRainbowBeamStepRequests requests)
     {
-        _state.FunctionTimer = _state.FunctionTimer.Decrement().Remaining;
-        if (_state.FunctionTimer.IsNegative)
+        if (Encounter.CorpseGreying.Step() is { } image)
+            requests.CorpseFadeImage = image;
+        else if (Encounter.CorpseGreying.IsOver)
         {
-            int paletteIndex = _state.GreyTransitionCounter;
-            _state.GreyTransitionCounter++;
-            requests.PaletteRequested = paletteIndex < 8;
-            if (paletteIndex < 8)
-            {
-                _state.FunctionTimer = NativeCountdown.Start(16);
-            }
-            else
-            {
-                _state.SetHeadProgram(MotherBrainHeadProgram.Corpse);
-                _state.Phase = MotherBrainBodyFunction.ThirdPhaseDeathCorpseTipsOver;
-                _state.FunctionTimer = NativeCountdown.Start(256);
-            }
+            _state.SetHeadAnimation(MotherBrainHeadSegment.Corpse);
+            Encounter.DeathPhase = MotherBrainDeathPhase.CorpseTipsOver;
+            Encounter.PhaseTimer.LastFor(MotherBrainLateFightDefinitions.CorpseTipsOverUpdates);
         }
         return false;
     }
 
     /// <summary>
-    /// Runs the third phase death corpse tips over body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Waits as the corpse tips over, then it stops meeting Samus and starts to rot. True when her next phase runs on
+    /// in this same update.
     /// </summary>
-    internal bool RunThirdPhaseDeathCorpseTipsOver()
+    internal bool TipCorpseOver()
     {
-        _state.FunctionTimer = _state.FunctionTimer.Decrement().Remaining;
-        if (_state.FunctionTimer.IsNegative)
+        if (Encounter.PhaseTimer.StepRunsOut())
         {
-            _state.Phase = MotherBrainBodyFunction.ThirdPhaseDeathCorpseRotsAway;
-            BrainProperties = BrainProperties.With(EnemyProperties.IgnoreSamusCollision);
-            HitboxesEnabled = false;
+            Encounter.DeathPhase = MotherBrainDeathPhase.CorpseRotsAway;
+            Encounter.Head.Contact = Encounter.Head.Contact.With(EnemyContact.IgnoresSamus);
+            Encounter.HitboxesEnabled = MotherBrainHitboxParts.None;
         }
         return false;
     }
 
     /// <summary>
-    /// Runs the third phase death corpse rots away body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Rots her corpse away with its dust, then hides the brain, stops the music and queues the escape music. True when
+    /// her next phase runs on in this same update.
     /// </summary>
-    internal bool RunThirdPhaseDeathCorpseRotsAway(RainbowBeamAttackFrame frame, MotherBrainRainbowBeamStepRequests requests)
+    internal bool RotCorpse(RainbowBeamAttackFrame frame, MotherBrainRainbowBeamStepRequests requests)
     {
-        // Retail initialization happens when the brain enemy slot is created, many
-        // phases before death. Keep an explicit public initializer for that normal
-        // route, but lazily perform the same work for focused debugger fixtures that
-        // start at a late phase. Nothing touches this private table/buffer in between,
-        // so the delayed call is state-equivalent while preventing a fake host setup.
-        if (!CorpseRotting.IsInitialized)
-            InitializeCorpseRotting();
-
         MotherBrainCorpseRottingStepResult corpseRotting = CorpseRotting.Step(
-            CorpseStaging,
             _state.BrainPosition,
             frame.RandomNumberSeed,
-            frame.MainEnemyExecutionCounter);
-        requests.CorpseRottingVramTransfers.AddRange(corpseRotting.VramTransfers);
+            frame.EnemyPassCount);
         requests.CorpseDustRequests.AddRange(corpseRotting.DustRequests);
         if (corpseRotting.StillRotting)
             return false;
 
-        // Carry clear at `$B1DB` makes the brain invisible/non-solid, clears its
-        // second property word, and queues stop + escape music through the ordinary
-        // eight-frame-delay music queue. `$14` is loaded and immediately decremented
-        // by the fallthrough into `$B211`, leaving observable timer `$13` now.
-        BrainProperties = BrainProperties
-            .With(EnemyProperties.Invisible)
-            .Without(EnemyProperties.ProcessInstructions);
-        BrainProperties2 = default;
-        requests.MusicStopQueued = true;   // Queue music value `$0000`.
-        requests.EscapeMusicQueued = true; // Queue music value `$FF24`.
-        _state.Phase = MotherBrainBodyFunction.ThirdPhaseDeath20FrameDelay;
-        _state.FunctionTimer = NativeCountdown.Start(20);
+        // Once the corpse has rotted away the brain is hidden, stops animating and loses its frames' hitboxes, and
+        // the music stops and the escape music is queued after the short wait every queued song takes. The pause's first update is
+        // this same update.
+        RoomEnemyPlace brain = Encounter.Head;
+        brain.Presence = brain.Presence.With(EnemyPresence.Hidden);
+        brain.Processing = brain.Processing.Without(EnemyProcessing.Animates);
+        brain.CollidesByFrameHitboxes = false;
+        brain.AnimationClock.Halt();
+        requests.Start(MotherBrainStepEffect.MusicStop);   // Queue the music stop.
+        requests.Start(MotherBrainStepEffect.EscapeMusic); // Queue the escape music.
+        Encounter.DeathPhase = MotherBrainDeathPhase.PauseBeforeEscape;
+        Encounter.PhaseTimer.LastFor(MotherBrainLateFightDefinitions.BeforeEscapeUpdates);
         return true;
     }
 
     /// <summary>
-    /// Runs the third phase death20 frame delay body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Pauses before the escape, once her corpse has rotted away, until the wait runs out. True when her next phase
+    /// runs on in this same update.
     /// </summary>
-    internal bool RunThirdPhaseDeath20FrameDelay()
+    internal bool PauseBeforeEscape()
     {
-        _state.FunctionTimer = _state.FunctionTimer.Decrement().Remaining;
-        if (_state.FunctionTimer.IsNegative)
+        if (Encounter.PhaseTimer.StepRunsOut())
         {
-            // The decapitated brain remains at the corpse coordinates for the full
-            // delay. `$B216/$B219` finally park it at (0,0) before escape-timer tile
-            // loading begins; this is a real actor-coordinate mutation, not rendering.
-            _state.BrainPosition = Position16<RoomPixels>.Zero;
-            _state.Phase = MotherBrainBodyFunction.ThirdPhaseDeathLoadEscapeTimerTiles;
+            // The decapitated brain remains at the corpse coordinates for the full delay, then is parked in the room's
+            // top-left corner. The parking is gameplay-observable (#2257): the hidden brain still meets Samus's bombs by its
+            // radius, its frames' hitboxes being off, so at the corpse a bomb laid during the escape would strike it.
+            _state.MoveBrainTo(Position16<RoomPixels>.Zero);
+            Encounter.DeathPhase = MotherBrainDeathPhase.HoldBeforeEscape;
+            Encounter.PhaseTimer.LastFor(MotherBrainLateFightDefinitions.HoldBeforeEscapeUpdates);
         }
         return false;
     }
 
     /// <summary>
-    /// Runs the third phase death load escape timer tiles body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Holds the room, the brain parked, until the wait runs out, then starts the wait for the escape's start, whose first
+    /// update is the hold's last. True when her next phase runs on in this same update.
     /// </summary>
-    internal bool RunThirdPhaseDeathLoadEscapeTimerTiles(MotherBrainRainbowBeamStepRequests requests)
+    internal bool HoldBeforeEscape()
     {
-        requests.EscapeSequenceTileTransfers.Add(CreateNextEscapeTimerTileTransfer());
-        if (EscapeTimerTileTransferIndex == EscapeTextArtworkDefinitions.TransferCount)
-        {
-            // Carry set after entry six clears the shared list cursor, installs
-            // `$B26D`, and falls through far enough to emit exploded-door entry zero
-            // during this same enemy AI call.
-            _state.Phase = MotherBrainBodyFunction.ThirdPhaseDeathStartEscape;
-            return true;
-        }
-        return false;
-    }
-
-    /// <summary>
-    /// Runs the third phase death start escape body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
-    /// </summary>
-    internal bool RunThirdPhaseDeathStartEscape(RainbowBeamAttackFrame frame, MotherBrainRainbowBeamStepRequests requests)
-    {
-        requests.EscapeSequenceTileTransfers.Add(CreateNextExplodedDoorTileTransfer());
-        if (ExplodedDoorTileTransferIndex != MotherBrainSpecialSpriteArtworkDefinitions.ExplodedDoor.PageCount)
+        if (!Encounter.PhaseTimer.StepRunsOut())
             return false;
 
-        // The second door record observes the zero terminator and performs the full
-        // `$B275-$B2CD` handoff on that call: copy fourteen colors (palette zero is
-        // skipped), start escape music, hold the quake indefinitely, create four
-        // palette-FX objects, disable the old unpause hook, and initialize text.
-        requests.ExplodedDoorPaletteRequested = true; // `$A9:9534`, 14 colors -> target `$0122`.
-        requests.EscapeMusicTrackQueued = true;        // Eight-frame-delay music value `$0007`.
-        _state.EarthquakeType = 5;
-        _state.EarthquakeTimer = NativeCountdown.Start(ushort.MaxValue);
-        requests.EscapePaletteFxRequests.Add(PaletteFxObject.TourianShutterRedFlashing);
-        requests.EscapePaletteFxRequests.Add(PaletteFxObject.TourianBackgroundRedFlashing);
-        requests.EscapePaletteFxRequests.Add(PaletteFxObject.TourianGeneralLevelRedFlashing);
-        requests.EscapePaletteFxRequests.Add(PaletteFxObject.TourianRedFlashingArkanoidBlocksAndRedOrbs);
-        MotherBrainUnpauseHookEnabled = false;
-        requests.EscapeTypewriterSetupRequested = true;
-        _state.FunctionTimer = NativeCountdown.Start(32);
-        _state.Phase = frame.AlternateEscapeText
-            ? MotherBrainBodyFunction.ThirdPhaseDeathSpawnTimeBombSetSubtitle
-            : MotherBrainBodyFunction.ThirdPhaseDeathTypeOutZebesEscapeText;
+        Encounter.DeathPhase = MotherBrainDeathPhase.StartEscape;
+        Encounter.PhaseTimer.LastFor(MotherBrainLateFightDefinitions.EscapeStartUpdates);
+        return true;
+    }
+
+    /// <summary>
+    /// Waits for the escape's start, then starts the escape's music, earthquake, red flashing and text. True when her next
+    /// phase runs on in this same update.
+    /// </summary>
+    internal bool StartEscape(RainbowBeamAttackFrame frame, MotherBrainRainbowBeamStepRequests requests)
+    {
+        if (!Encounter.PhaseTimer.StepRunsOut())
+            return false;
+
+        // The wait's last update starts the escape: the escape music, the quake held indefinitely, four colour effects
+        // and the escape text. The door's fragments show the exploded door's colours (#1544).
+        requests.Start(MotherBrainStepEffect.EscapeMusicTrack);
+        requests.StartIndefiniteEarthquake(MotherBrainDeathDefinitions.EscapeEarthquake);
+        requests.EscapeColourEffectRequests.Add(ColourEffectId.TourianShutterRedFlashing);
+        requests.EscapeColourEffectRequests.Add(ColourEffectId.TourianBackgroundRedFlashing);
+        requests.EscapeColourEffectRequests.Add(ColourEffectId.TourianGeneralLevelRedFlashing);
+        requests.EscapeColourEffectRequests.Add(ColourEffectId.TourianRedFlashingArkanoidBlocksAndRedOrbs);
+        requests.Start(MotherBrainStepEffect.EscapeTypewriterSetup);
+        Encounter.PhaseTimer.LastFor(MotherBrainLateFightDefinitions.EscapeTextDelayUpdates);
+        Encounter.DeathPhase = frame.Language == TextLanguage.Japanese
+            ? MotherBrainDeathPhase.ShowsEscapeSubtitle
+            : MotherBrainDeathPhase.TypeOutZebesEscapeText;
         return false;
     }
 
     /// <summary>
-    /// Runs the third phase death spawn time bomb set subtitle body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Types the escape text on until the wait runs out, then asks for the Japanese time-bomb subtitle. True when her
+    /// next phase runs on in this same update.
     /// </summary>
-    internal bool RunThirdPhaseDeathSpawnTimeBombSetSubtitle(MotherBrainRainbowBeamStepRequests requests)
+    internal bool ShowTimeBombSubtitle(MotherBrainRainbowBeamStepRequests requests)
     {
-        // `$B2D1` decrements first. BPL does *not* merely wait: it branches directly
-        // into `$B2E3`, so the underlying typewriter advances during all 32..0
-        // subtitle-delay values. On underflow the native code installs `$B2E3`,
-        // spawns the persistent Japanese subtitle projectile, and falls through to
-        // that same typewriter call. Keep the producer request separate because the
-        // bank-$86 allocator owns whether a physical slot is actually available.
-        _state.FunctionTimer = _state.FunctionTimer.Decrement().Remaining;
-        if (_state.FunctionTimer.IsNegative)
+        // The subtitle's delay does not merely wait: the escape text types on in every update of it. When it runs out the typing proper begins and the Japanese subtitle is requested, which spawns
+        // only where the enemy projectiles have room; the text types on in that same update.
+        if (Encounter.PhaseTimer.StepRunsOut())
         {
-            _state.Phase = MotherBrainBodyFunction.ThirdPhaseDeathTypeOutZebesEscapeText;
-            requests.TimeBombSetSubtitleSpawnRequested = true;
+            Encounter.DeathPhase = MotherBrainDeathPhase.TypeOutZebesEscapeText;
+            requests.Start(MotherBrainStepEffect.EscapeSubtitle);
         }
         return true;
     }
 
     /// <summary>
-    /// Runs the third phase death type out zebes escape text body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Waits for the escape text to finish typing, then starts the wait before the escape door bursts. True when her
+    /// next phase runs on in this same update.
     /// </summary>
-    internal bool RunThirdPhaseDeathTypeOutZebesEscapeText(RainbowBeamAttackFrame frame)
+    internal bool TypeEscapeText(RainbowBeamAttackFrame frame)
     {
-        // `$B2E3` calls the independently owned typewriter with list pointer `$2610`.
-        // A request plus explicit completion input preserves that scheduler boundary:
-        // the boss never invents character cadence, yet its carry-dependent handoff
-        // remains directly testable and debuggable.
+        // The escape text types on by its own cadence; Mother Brain's death waits for it to finish.
         if (frame.TypewriterFinished)
         {
-            _state.Phase = MotherBrainBodyFunction.ThirdPhaseDeathDoorExplodingStartTimer;
-            _state.FunctionTimer = NativeCountdown.Start(32);
+            Encounter.DeathPhase = MotherBrainDeathPhase.EscapeDoorBursts;
+            Encounter.PhaseTimer.LastFor(MotherBrainLateFightDefinitions.EscapeDoorCountdownUpdates);
         }
         return false;
     }
 
     /// <summary>
-    /// Runs the third phase death door exploding start timer body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Bursts dust over the escape door until the wait runs out, then starts the escape timer and records her defeat.
+    /// True when her next phase runs on in this same update.
     /// </summary>
-    internal bool RunThirdPhaseDeathDoorExplodingStartTimer(RainbowBeamAttackFrame frame, MotherBrainRainbowBeamStepRequests requests)
+    internal bool BurstDoorAndStartTimer(RainbowBeamAttackFrame frame, MotherBrainRainbowBeamStepRequests requests)
     {
-        // `$B2F9` always runs the periodic dust producer before touching the escape
-        // countdown. The freshly loaded `$20` therefore receives 33 calls (32..0,
-        // then `$FFFF`) and can emit dust even on the transition call.
+        // The door's dust bursts before the countdown steps, so dust may burst even on the countdown's last update.
         requests.EscapeDoorExplosion = GenerateEscapeDoorExplosion(frame.NextRandomNumber);
-        _state.FunctionTimer = _state.FunctionTimer.Decrement().Remaining;
-        if (!_state.FunctionTimer.IsNegative)
+        if (Encounter.PhaseTimer.StepKeepsRunning())
             return false;
 
-        // Samus command `$0F`, TimerStatus `$0002`, boss bit `$02`, and event `$0E`
-        // belong to four different native subsystems. Publish every edge instead of
-        // silently writing the wrong debug room's area flags inside this actor.
-        requests.TimerHandlingEnableRequested = true;
-        requests.MotherBrainEscapeTimerStartRequested = true;
-        requests.MotherBrainBossBitRequested = true;
-        requests.ZebesTimebombEventRequested = true;
-        _state.Phase = MotherBrainBodyFunction.ThirdPhaseDeathBlowUpEscapeDoor;
-        DeathExplosionIntervalTimer = NativeCountdown.Start(0);
-        DeathAndEscapeExplosionIndex = NativeCountdown.Start(0);
+        // Ending the drained get-up, starting the escape timer, recording Mother Brain's defeat and the escape event
+        // happen together here; each is requested of what owns it.
+        requests.Start(MotherBrainStepEffect.GetUpRelease);
+        requests.Start(MotherBrainStepEffect.EscapeTimerStart);
+        requests.Start(MotherBrainStepEffect.DefeatRecord);
+        requests.Start(MotherBrainStepEffect.ZebesTimebombEvent);
+        Encounter.DeathPhase = MotherBrainDeathPhase.BlowUpEscapeDoor;
+        _bursts.Restart();
         return false;
     }
 
     /// <summary>
-    /// Runs the third phase death blow up escape door body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Blows the escape door into its fragments and opens it. True when her next phase runs on in this same update.
     /// </summary>
-    internal bool RunThirdPhaseDeathBlowUpEscapeDoor(MotherBrainRainbowBeamStepRequests requests)
+    internal bool BlowUpEscapeDoor(MotherBrainRainbowBeamStepRequests requests)
     {
-        // `$B3A3` invokes the ordinary highest-free-slot allocator eight times with
-        // parameters zero through seven. Allocation success is intentionally decided
-        // by the shared enemy-projectile system, not assumed by the boss actor.
-        for (int parameter = 0; parameter < 8; parameter++)
-            requests.EscapeDoorParticleSpawns.Add(new(parameter));
+        // The door bursts into its eight fragments, each spawning where the enemy projectiles have room.
+        foreach (MotherBrainDoorFragmentDefinition fragment in MotherBrainDoorFragmentDefinitions.Fragments)
+            requests.EscapeDoorParticleSpawns.Add(new(fragment));
 
-        _state.Phase = MotherBrainBodyFunction.ThirdPhaseDeathKeepEarthquakeGoing;
-        requests.EscapeDoorPlm = new(
-            Block: new(0, 6),
-            PlmEntry: PlmHeaderId.MotherBrainsRoomEscapeDoor);
+        Encounter.DeathPhase = MotherBrainDeathPhase.KeepEarthquakeGoing;
+        requests.EscapeDoorObject = new(
+            Block: MotherBrainDeathDefinitions.EscapeDoorBlock,
+            RoomObject: MotherBrainRoomMutation.EscapeDoor);
         return false;
     }
 
     /// <summary>
-    /// Runs the third phase death keep earthquake going body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Keeps the escape's earthquake going whenever it has stopped. True when her next phase runs on in this same
+    /// update.
     /// </summary>
-    internal bool RunThirdPhaseDeathKeepEarthquakeGoing(RainbowBeamAttackFrame frame, MotherBrainRainbowBeamStepRequests requests)
+    internal static bool KeepEarthquakeGoing(RainbowBeamAttackFrame frame, MotherBrainRainbowBeamStepRequests requests)
     {
-        // EarthquakeTimer is global WRAM and is normally decremented outside enemy
-        // AI. A supplied sample is therefore authoritative. `$B33C` changes only a
-        // visible zero to `$FFFF`; every nonzero value, including `$FFFF`, survives.
-        if (frame.GlobalEarthquakeTimer is NativeCountdown observedEarthquakeTimer)
-            _state.EarthquakeTimer = observedEarthquakeTimer;
-        if (_state.EarthquakeTimer.IsZero)
-        {
-            _state.EarthquakeTimer = NativeCountdown.Start(ushort.MaxValue);
-            requests.EarthquakeTimerRefreshed = true;
-        }
+        // A producer may give the room's earthquake a length, which runs down outside enemy AI. Only a stopped earthquake
+        // is run on again, indefinitely, with whatever shake the room has; a running one is left as it is.
+        if (frame.RoomEarthquakeStopped)
+            requests.KeepEarthquakeGoing();
         return false;
     }
+
+    /// <summary>
+    /// Runs the body's current <see cref="MotherBrainDeathPhase"/> phase. True when it moves to the next body phase and the game runs on
+    /// into it in the same update.
+    /// </summary>
+    internal bool Run(RainbowBeamAttackFrame frame, MotherBrainRainbowBeamStepRequests requests) => Encounter.DeathPhase switch
+    {
+        MotherBrainDeathPhase.MoveToBackOfRoom => RetreatToBackOfRoom(),
+        MotherBrainDeathPhase.IdleWhilstExploding => ExplodeAtBackOfRoom(frame, requests),
+        MotherBrainDeathPhase.StumbleToMiddleOfRoom => StumbleForward(frame, requests),
+        MotherBrainDeathPhase.BrainComesAway => LetGoOfBrain(frame, requests),
+        MotherBrainDeathPhase.ExplodesBeforeBodyFades => WaitBeforeBodyFades(frame, requests),
+        MotherBrainDeathPhase.FadeOutBody => FadeOutBody(frame, requests),
+        MotherBrainDeathPhase.FinalFewExplosions => ExplodeAfterBodyFades(frame, requests),
+        MotherBrainDeathPhase.RealizeDecapitation => DropBrain(),
+        MotherBrainDeathPhase.BrainFallsToGround => FallBrainToFloor(requests),
+        MotherBrainDeathPhase.BrainSettles => SettleCorpse(),
+        MotherBrainDeathPhase.LiesStillBeforeGreying => WaitBeforeCorpseGreys(),
+        MotherBrainDeathPhase.FadeToGrey => GreyCorpse(requests),
+        MotherBrainDeathPhase.CorpseTipsOver => TipCorpseOver(),
+        MotherBrainDeathPhase.CorpseRotsAway => RotCorpse(frame, requests),
+        MotherBrainDeathPhase.PauseBeforeEscape => PauseBeforeEscape(),
+        MotherBrainDeathPhase.HoldBeforeEscape => HoldBeforeEscape(),
+        MotherBrainDeathPhase.StartEscape => StartEscape(frame, requests),
+        MotherBrainDeathPhase.ShowsEscapeSubtitle => ShowTimeBombSubtitle(requests),
+        MotherBrainDeathPhase.TypeOutZebesEscapeText => TypeEscapeText(frame),
+        MotherBrainDeathPhase.EscapeDoorBursts => BurstDoorAndStartTimer(frame, requests),
+        MotherBrainDeathPhase.BlowUpEscapeDoor => BlowUpEscapeDoor(requests),
+        MotherBrainDeathPhase.KeepEarthquakeGoing => KeepEarthquakeGoing(frame, requests),
+        _ => throw new InvalidOperationException($"Undefined {nameof(MotherBrainDeathPhase)} {Encounter.DeathPhase}."),
+    };
 }

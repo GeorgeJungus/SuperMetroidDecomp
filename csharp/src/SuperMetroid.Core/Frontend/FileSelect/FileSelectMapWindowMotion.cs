@@ -1,13 +1,17 @@
 namespace SuperMetroid.Core.Frontend.FileSelect;
 
-/// <summary>Application-owned signed 16.16 window motion, in left/right/top/bottom order.</summary>
-/// <param name="Timer">
-/// Starting value of the window's countdown: the window moves on that many calls plus the call that reaches zero, and
-/// completes when the countdown goes negative. A stock window starts between 32 and 64; the window rejects a start
-/// that is already negative as a native word.
+/// <summary>A file-select map reveal's motion (#1555): how long its edges move, and each edge's speed.</summary>
+/// <param name="MovingUpdates">
+/// The updates the reveal's edges move on, the last completing it, as each stock reveal in <see cref="FileSelectMapDefinitions"/> sets them. The
+/// reveal rejects fewer than one.
 /// </param>
-/// <param name="Left">Signed 16.16 per-call velocity of the left edge.</param>
-/// <param name="Right">Signed 16.16 per-call velocity of the right edge.</param>
-/// <param name="Top">Signed 16.16 per-call velocity of the top edge.</param>
-/// <param name="Bottom">Signed 16.16 per-call velocity of the bottom edge.</param>
-internal readonly record struct FileSelectMapWindowMotion(int Timer, uint Left, uint Right, uint Top, uint Bottom);
+/// <param name="Left">The left edge's speed per update, in screen pixels and fractions of one; negative moves it left.</param>
+/// <param name="Right">The right edge's speed per update; positive moves it right.</param>
+/// <param name="Top">The top edge's speed per update; negative moves it up.</param>
+/// <param name="Bottom">The bottom edge's speed per update; positive moves it down.</param>
+internal readonly record struct FileSelectMapWindowMotion(
+    int MovingUpdates,
+    SignedSixteenSixteen Left,
+    SignedSixteenSixteen Right,
+    SignedSixteenSixteen Top,
+    SignedSixteenSixteen Bottom);

@@ -1,169 +1,163 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Bosses.Draygon;
-using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Rooms.SpriteObjects;
+using SuperMetroid.Core.Enemies.EffectActors;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Bosses.Draygon;
 using SuperMetroid.Verification.Harness;
-using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.World;
 
-/// <summary>Checks Draygon intro latency and movement definitions against ROM and the full Evir trajectory.</summary>
+/// <summary>Checks Draygon intro start delays and the traced path against ROM and the full Evir trajectory.</summary>
+/// <remarks>
+/// The cartridge keeps each Evir's delay as a negative byte distance into a path of four-byte records; the game holds
+/// delays in updates and the path as typed steps. This oracle owns that translation.
+/// </remarks>
 internal static class DraygonIntroDanceDefinitionsVerification
 {
-    /// <summary>Runs latency, movement, and complete production trajectory comparisons.</summary>
-    internal static void VerifyDraygonIntroDanceDefinitions(SuperMetroidAddressSpace rom)
+    /// <summary>The cartridge record of path step <paramref name="step"/>: its X and Y bytes.</summary>
+    private static NativeIntroRecord ReadRecord(CartridgeImportAddressSpace rom, int step)
+    {
+        int address = DraygonIntroDanceDefinitionsConstants.NativeMovementStreamAddress +
+            step * DraygonIntroDanceDefinitionsConstants.NativeMovementRecordBytes;
+        return new(rom.ReadCartridgeByte(address), rom.ReadCartridgeByte(address + 1));
+    }
+
+    /// <summary>Runs delay, path, and complete production trajectory comparisons.</summary>
+    internal static void VerifyDraygonIntroDanceDefinitions(CartridgeImportAddressSpace rom)
     {
         Suite(nameof(VerifyDraygonIntroLatencyDefinitions), () => VerifyDraygonIntroLatencyDefinitions(rom));
         Suite(nameof(VerifyDraygonIntroMovementDefinitions), () => VerifyDraygonIntroMovementDefinitions(rom));
         Suite(nameof(VerifyCompleteDraygonIntroTrajectory), () => VerifyCompleteDraygonIntroTrajectory(rom));
 
         Console.WriteLine(
-            "Draygon intro dance definitions: all four latency words and all 1,104 " +
-            "reachable movement records match the pinned ROM; the complete 1,232-frame " +
-            "production trajectory passes with migrated ROM reads forbidden.");
+            "Draygon intro dance definitions: all four start delays and all 1,007 " +
+            "path steps the Evirs take match the pinned ROM; the complete 1,232-frame " +
+            "production trajectory passes.");
     }
 
-    /// <summary>Compares all four Evir slot delays with native words and checks slot bounds.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Draygon intro latency definitions")]
-    internal static void VerifyDraygonIntroLatencyDefinitions(SuperMetroidAddressSpace rom)
+    /// <summary>
+    /// The native sprite slot the Evir spawned <paramref name="dancer"/>-th takes, which indexes its native start
+    /// latency: spawns fill the free slots from slot 31 down.
+    /// </summary>
+    private static int NativeDancerSlot(int dancer) => 31 - dancer;
+
+    /// <summary>Compares all four Evir start delays with the native byte latencies and checks the dancer bounds.</summary>
+    internal static void VerifyDraygonIntroLatencyDefinitions(CartridgeImportAddressSpace rom)
     {
         const int source = DraygonIntroDanceDefinitionsConstants.NativeMovementLatencyAddress;
-        for (int slotIndex = 28; slotIndex <= 31; slotIndex++)
+        for (int dancer = 0; dancer < DraygonIntroDanceDefinitions.DancerStartDelays.Count; dancer++)
         {
+            int slotIndex = NativeDancerSlot(dancer);
             int address = source + (slotIndex - 28) * 2;
-            short expected = unchecked((short)CartridgeImportSource.Require(rom).ReadCartridgeWord(address));
-            AssertEqual(expected,
-                DraygonIntroDanceDefinitions.MovementLatencyForSlot(slotIndex),
-                $"Draygon intro Evir slot {slotIndex} latency");
+            short native = unchecked((short)rom.ReadCartridgeWord(address));
+            AssertEqual(native % DraygonIntroDanceDefinitionsConstants.NativeMovementRecordBytes, 0,
+                $"Draygon intro Evir slot {slotIndex} latency is whole records");
+            AssertEqual(-native / DraygonIntroDanceDefinitionsConstants.NativeMovementRecordBytes,
+                DraygonIntroDanceDefinitions.DancerStartDelays[dancer],
+                $"Draygon intro Evir {dancer} (native slot {slotIndex}) start delay");
         }
-        AssertThrows<ArgumentOutOfRangeException>(
-            () => DraygonIntroDanceDefinitions.MovementLatencyForSlot(27),
-            "Draygon intro Evir slot before native range");
-        AssertThrows<ArgumentOutOfRangeException>(
-            () => DraygonIntroDanceDefinitions.MovementLatencyForSlot(32),
-            "Draygon intro Evir slot after native range");
-        Console.WriteLine("Evir latency algorithm: all four signed native delays and slot bounds match.");
+        Console.WriteLine("Evir start delays: all four native latencies match.");
     }
 
-    /// <summary>Compares reachable motion deltas and rejection of unaligned or out-of-range stream indices.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Draygon intro movement definitions")]
-    internal static void VerifyDraygonIntroMovementDefinitions(SuperMetroidAddressSpace rom)
+    /// <summary>
+    /// Compares every step of the traced path with the cartridge's, its closing delete included, and rejects steps outside
+    /// it (#2464): the path ends at the cartridge's first delete record, which every Evir takes before the dance ends.
+    /// </summary>
+    internal static void VerifyDraygonIntroMovementDefinitions(CartridgeImportAddressSpace rom)
     {
-        Suite(nameof(VerifyDraygonIntroDeleteSelection), () => VerifyDraygonIntroDeleteSelection(rom));
-        const int source = DraygonIntroDanceDefinitionsConstants.NativeMovementStreamAddress;
-        for (ushort offset = 0;
-             offset <= DraygonIntroDanceDefinitions.LastMovementStreamOffset;
-             offset += DraygonIntroDanceDefinitions.StreamIndexAdvance)
+        // The original's path holds each move, then the record that deletes the Evir; the traced path holds the moves, and
+        // the update after the last ends the Evir's dance.
+        for (int step = 0; step <= DraygonIntroDanceDefinitions.TracedPath.Length; step++)
         {
-            byte nativeX = rom.ReadCartridgeByte(source + offset);
-            byte nativeY = rom.ReadCartridgeByte(source + offset + 1);
-            DraygonIntroMovement actual =
-                DraygonIntroDanceDefinitions.ResolveMovement(offset);
-
-            bool expectedDelete = nativeX == 0x80 && nativeY == 0x80;
-            AssertEqual(expectedDelete ? (short)0 : unchecked((sbyte)nativeX), actual.Delta.X,
-                $"Draygon intro movement ${offset:X4} X delta");
-            AssertEqual(expectedDelete ? (short)0 : unchecked((sbyte)nativeY), actual.Delta.Y,
-                $"Draygon intro movement ${offset:X4} Y delta");
+            NativeIntroRecord native = ReadRecord(rom, step);
+            bool expectedDelete = native.X == DraygonIntroDanceDefinitionsConstants.NativeDeleteByte &&
+                native.Y == DraygonIntroDanceDefinitionsConstants.NativeDeleteByte;
+            AssertEqual(expectedDelete, DraygonIntroDance.HasDanced(step), $"Draygon intro step {step} delete");
+            if (expectedDelete)
+                continue;
+            Offset16<RoomPixels> actual = DraygonIntroDance.Move(step);
+            AssertEqual(unchecked((sbyte)native.X), actual.X, $"Draygon intro step {step} X delta");
+            AssertEqual(unchecked((sbyte)native.Y), actual.Y, $"Draygon intro step {step} Y delta");
         }
 
-        AssertThrows<InvalidDataException>(
-            () => DraygonIntroDanceDefinitions.ResolveMovement(1),
-            "Draygon intro rejects a non-native unaligned restored stream index");
-        AssertThrows<InvalidDataException>(
-            () => DraygonIntroDanceDefinitions.ResolveMovement(
-                unchecked(DraygonIntroDanceDefinitions.LastMovementStreamOffset + 4)),
-            "Draygon intro rejects a restored stream index beyond the compiled route");
-    }
-
-    /// <summary>Checks that the two native sentinel records delete sprites at the authored aligned offsets.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Draygon intro delete selection")]
-    private static void VerifyDraygonIntroDeleteSelection(SuperMetroidAddressSpace rom)
-    {
-        int commands = 0;
-        for (int offset = 0; offset <= 0x113c; offset += 4)
-        {
-            bool expected = rom.ReadCartridgeByte(0xa5ce07 + offset) == 0x80 &&
-                rom.ReadCartridgeByte(0xa5ce08 + offset) == 0x80;
-            DraygonIntroMovement actual = DraygonIntroDanceDefinitions.ResolveMovement((ushort)offset);
-            AssertEqual(expected, actual.DeletesSprite, "Draygon original intro delete command selection");
-            if (expected) commands++;
-        }
-        AssertEqual(2, commands, "Draygon aligned intro has two native delete commands");
-        foreach (ushort offset in new ushort[] { 1, 0x0fb9, 0x0fba, 0x0fbb, 0x0fbd, 0x1140, 0xffff })
-            AssertThrows<InvalidDataException>(() => DraygonIntroDanceDefinitions.ResolveMovement(offset),
-                "Draygon command selection preserves alignment and outer bounds");
+        // The Evir that waits longest still takes the path's last step, its delete, before the dance ends.
+        int longestDelay = LongestEvirStartDelay();
+        AssertEqual(true, DraygonIntroDanceDefinitions.DurationFrames - 1 - longestDelay >= DraygonIntroDanceDefinitions.TracedPath.Length,
+            "Every Draygon intro Evir reaches the end of its dance");
+        foreach (int step in new[] { -1, DraygonIntroDanceDefinitions.TracedPath.Length, int.MaxValue })
+            AssertThrows<InvalidDataException>(() => DraygonIntroDance.Move(step),
+                "Draygon intro rejects a step outside the traced path");
     }
 
     /// <summary>Compares every Evir slot's position and lifetime across the full intro, including the fight handoff.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for complete Draygon intro trajectory")]
-    private static void VerifyCompleteDraygonIntroTrajectory(SuperMetroidAddressSpace rom)
+    private static void VerifyCompleteDraygonIntroTrajectory(CartridgeImportAddressSpace rom)
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
         enemies.VerificationServices().NextRandom = () => 0;
-        Action<DraygonEnemyState, SamusState?, byte> run = enemies.DraygonBehavior.Intro.RunDraygonIntroDance;
-        var state = new DraygonEnemyState(enemies.SlotTable.Slots[0]);
+        Action<DraygonEnemyState, SamusState, byte> run = (danceState, danceSamus, frameCounter) =>
+            enemies.DraygonBehavior.Intro.RunDraygonIntroDance(danceState, danceSamus, frameCounter);
+        // The dance starts its own stage, as the intro's handoff does.
+        var state = new DraygonEnemyState(enemies.Places.InUpdateOrder[0].BoundFor(EnemyDefinitionId.DraygonBody), enemies.Places.InUpdateOrder[1], enemies.Places.InUpdateOrder[2], enemies.Places.InUpdateOrder[3])
+        {
+            IntroStage = UpdateCountdown.Lasting(DraygonIntroDanceDefinitions.DurationFrames),
+        };
 
         ushort[] expectedX = new ushort[4];
         ushort[] expectedY = new ushort[4];
         bool[] expectedActive = new bool[4];
-        for (int slotIndex = 28; slotIndex <= 31; slotIndex++)
+        // Each dancer is the Evir spawned in its turn; the native slot it would take indexes its expected values.
+        var dancers = new RoomEffectActor[DraygonIntroDanceDefinitions.DancerStartDelays.Count];
+        for (int dancer = 0; dancer < dancers.Length; dancer++)
         {
-            RoomSpriteObjectSlot sprite = enemies.RoomSpriteObjects[slotIndex];
-            sprite.Kind = RoomSpriteObjectKind.DraygonIntroEvir;
-            sprite.Cursor = AnimationProgramCursor<RoomSpriteObjectProgram>.Start(RoomSpriteObjectProgram.EvirFacingLeft);
-            expectedX[slotIndex - 28] = 0x0100;
-            sprite.Position = sprite.Position.WithWholeX(0x0100);
-            expectedY[slotIndex - 28] = 0x0180;
-            sprite.Position = sprite.Position.WithWholeY(0x0180);
-            expectedActive[slotIndex - 28] = true;
+            dancers[dancer] = enemies.EffectActors.SpawnRoomEffectActor(new(0x0100, 0x0180), RoomEffectActorKind.EvirFacingLeft,
+                SuperMetroid.Core.Enemies.SpriteGraphics.SharedIn(DraygonColours.Evirs));
+            int actor = NativeDancerSlot(dancer) - 28;
+            expectedX[actor] = 0x0100;
+            expectedY[actor] = 0x0180;
+            expectedActive[actor] = true;
+            state.IntroDancers.Add(new DraygonIntroDancer(dancers[dancer], DraygonIntroDanceDefinitions.DancerStartDelays[dancer]));
         }
 
-        ushort expectedStreamIndex = 0;
+        const int latencySource = DraygonIntroDanceDefinitionsConstants.NativeMovementLatencyAddress;
+        int expectedStreamOffset = 0;
         for (int frame = 0; frame < DraygonIntroDanceDefinitions.DurationFrames; frame++)
         {
             for (int slotIndex = 31; slotIndex >= 28; slotIndex--)
             {
                 int actor = slotIndex - 28;
-                ushort streamIndex = unchecked((ushort)(
-                    expectedStreamIndex +
-                    DraygonIntroDanceDefinitions.MovementLatencyForSlot(slotIndex)));
-                if (unchecked((short)streamIndex) < 0 || !expectedActive[actor])
+                short latency = unchecked((short)rom.ReadCartridgeWord(latencySource + actor * 2));
+                int streamOffset = expectedStreamOffset + latency;
+                if (streamOffset < 0 || !expectedActive[actor])
                     continue;
 
-                byte xDelta = rom.ReadCartridgeByte(
-                    DraygonIntroDanceDefinitions.NativeMovementStreamAddress + streamIndex);
-                byte yDelta = rom.ReadCartridgeByte(
-                    DraygonIntroDanceDefinitions.NativeMovementStreamAddress + streamIndex + 1);
-                if (xDelta == 0x80 && yDelta == 0x80)
+                NativeIntroRecord record = ReadRecord(rom, streamOffset / DraygonIntroDanceDefinitionsConstants.NativeMovementRecordBytes);
+                if (record.X == DraygonIntroDanceDefinitionsConstants.NativeDeleteByte &&
+                    record.Y == DraygonIntroDanceDefinitionsConstants.NativeDeleteByte)
                 {
                     expectedActive[actor] = false;
-                    expectedX[actor] = 0;
-                    expectedY[actor] = 0;
                     continue;
                 }
 
-                expectedX[actor] = unchecked((ushort)(
-                    expectedX[actor] + unchecked((sbyte)xDelta)));
-                expectedY[actor] = unchecked((ushort)(
-                    expectedY[actor] + unchecked((sbyte)yDelta)));
+                expectedX[actor] = unchecked((ushort)(expectedX[actor] + unchecked((sbyte)record.X)));
+                expectedY[actor] = unchecked((ushort)(expectedY[actor] + unchecked((sbyte)record.Y)));
             }
 
-            run(state, null, 1);
-            expectedStreamIndex = unchecked((ushort)(
-                expectedStreamIndex + DraygonIntroDanceDefinitions.StreamIndexAdvance));
+            run(state, SuperMetroid.Core.Enemies.RoomEnemyFrameFixtures.StandaloneSamus(), 1);
+            expectedStreamOffset += DraygonIntroDanceDefinitionsConstants.NativeMovementRecordBytes;
 
-            AssertEqual(expectedStreamIndex, state.FightIntroDanceIndex,
-                $"Draygon intro frame {frame} stream index");
+            AssertEqual(frame + 1, state.IntroStage.Age, $"Draygon intro frame {frame} dance step");
             for (int slotIndex = 28; slotIndex <= 31; slotIndex++)
             {
                 int actor = slotIndex - 28;
-                RoomSpriteObjectSlot actual = enemies.RoomSpriteObjects[slotIndex];
+                RoomEffectActor actual = dancers[31 - slotIndex];
                 AssertEqual(expectedActive[actor], actual.IsActive,
                     $"Draygon intro frame {frame} slot {slotIndex} active state");
+                // An Evir the dance deleted has ended; where it stood no longer shows.
+                if (!expectedActive[actor])
+                    continue;
                 AssertEqual(expectedX[actor], actual.Position.X.Whole,
                     $"Draygon intro frame {frame} slot {slotIndex} X");
                 AssertEqual(expectedY[actor], actual.Position.Y.Whole,
@@ -171,32 +165,35 @@ internal static class DraygonIntroDanceDefinitionsVerification
             }
         }
 
-        AssertEqual(DraygonIntroDanceDefinitions.DurationFrames, state.FunctionTimer.RawValue,
+        AssertEqual(DraygonIntroDanceDefinitions.DurationFrames, state.IntroStage.Age,
             "Draygon intro exact native duration");
-        run(state, null, 1);
-        AssertEqual(DraygonAiFunction.SwoopRightSetup, state.Function,
+        run(state, SuperMetroid.Core.Enemies.RoomEnemyFrameFixtures.StandaloneSamus(), 1);
+        AssertEqual(DraygonPhase.SwoopSetup, state.Phase,
             "Draygon intro transitions to right-swoop setup after the native duration");
-        AssertEqual((ushort)0, state.FunctionTimer.RawValue,
-            "Draygon intro clears the function timer at the native handoff");
+        AssertEqual(HorizontalDirection.Right, state.PassDirection, "Draygon's first swoop flies right (#2165)");
 
-        // A restored index can be corrupt while the owner is still inside its native
-        // duration. Exercise the production dispatcher so this cannot regress into an
-        // arbitrary bank-$A5 read hidden behind a catalog-only unit test.
-        var malformedEnemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        Action<DraygonEnemyState, SamusState?, byte> malformedRun = malformedEnemies.DraygonBehavior.Intro.RunDraygonIntroDance;
-        var malformedState = new DraygonEnemyState(malformedEnemies.SlotTable.Slots[0])
+        // A restored dance step can be corrupt while the owner is still inside its native duration. Exercise the
+        // production dispatcher so this cannot regress into reading past the traced path.
+        var malformedEnemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        Action<DraygonEnemyState, SamusState, byte> malformedRun = (danceState, danceSamus, frameCounter) =>
+            malformedEnemies.DraygonBehavior.Intro.RunDraygonIntroDance(danceState, danceSamus, frameCounter);
+        var malformedState = new DraygonEnemyState(malformedEnemies.Places.InUpdateOrder[0].BoundFor(EnemyDefinitionId.DraygonBody), malformedEnemies.Places.InUpdateOrder[1], malformedEnemies.Places.InUpdateOrder[2], malformedEnemies.Places.InUpdateOrder[3])
         {
-            // Slot 31 subtracts $0200, selecting invalid offset one immediately.
-            FightIntroDanceIndex = 0x0201,
+            // The first Evir waits the shortest, so it reaches one step past the path's end first.
+            IntroStage = UpdateCountdownAccess.AtAge(DraygonIntroDanceDefinitions.DurationFrames,
+                DraygonIntroDanceDefinitions.TracedPath.Length + 1 + DraygonIntroDanceDefinitions.DancerStartDelays[0]),
         };
-        RoomSpriteObjectSlot malformedSprite = malformedEnemies.RoomSpriteObjects[31];
-        malformedSprite.Kind = RoomSpriteObjectKind.DraygonIntroEvir;
-        malformedSprite.Cursor = AnimationProgramCursor<RoomSpriteObjectProgram>.Start(RoomSpriteObjectProgram.EvirFacingLeft);
+        RoomEffectActor malformedSprite = malformedEnemies.EffectActors.SpawnRoomEffectActor(new(0x0100, 0x0180),
+            RoomEffectActorKind.EvirFacingLeft, SuperMetroid.Core.Enemies.SpriteGraphics.SharedIn(DraygonColours.Evirs));
+        malformedState.IntroDancers.Add(new DraygonIntroDancer(malformedSprite, DraygonIntroDanceDefinitions.DancerStartDelays[0]));
         AssertThrows<InvalidDataException>(
-            () => malformedRun(malformedState, null, 1),
-            "Production Draygon intro rejects malformed restored movement without a ROM fallback");
+            () => malformedRun(malformedState, SuperMetroid.Core.Enemies.RoomEnemyFrameFixtures.StandaloneSamus(), 1),
+            "Production Draygon intro rejects a restored step past the traced path");
     }
 
+
+    /// <summary>The longest start delay of the Evirs the dance spawns.</summary>
+    private static int LongestEvirStartDelay() => DraygonIntroDanceDefinitions.DancerStartDelays.Max();
 
     /// <summary>Runs the Draygon intro dance suite through the verification command dispatcher.</summary>
     [VerificationCommand("--draygon-intro-dance-definitions")]
@@ -206,4 +203,9 @@ internal static class DraygonIntroDanceDefinitionsVerification
             SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
         return 0;
     }
+
+    /// <summary>The two movement bytes of one cartridge intro path record.</summary>
+    /// <param name="X">The signed X movement byte.</param>
+    /// <param name="Y">The signed Y movement byte.</param>
+    private readonly record struct NativeIntroRecord(byte X, byte Y);
 }

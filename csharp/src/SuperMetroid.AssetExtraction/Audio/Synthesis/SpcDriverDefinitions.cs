@@ -1,10 +1,12 @@
-using SuperMetroid.Core.Audio;
+using SuperMetroid.Core;
+
 namespace SuperMetroid.AssetExtraction.Audio.Synthesis;
 
 /// <summary>
 /// Fixed SPC-RAM locations, protocol values, and timing constants used by Super Metroid's
 /// uploaded sound driver. These are addresses in the game's own APU program, not host policy.
 /// </summary>
+[EncodingOwner("sound driver audio RAM locations and protocol values")]
 internal static class SpcDriverDefinitions
 {
     /// <summary>Complete sixteen-bit APU address range available to the uploaded driver.</summary>
@@ -79,7 +81,11 @@ internal static class SpcDriverDefinitions
         /// <summary>The seven bits of a note byte or pitch whole byte that hold the note number; bit 7 is not part of it.</summary>
         internal const byte NoteNumberMask = 0x7f;
         /// <summary>Driver tempo word initialized before a track's own tempo effect runs.</summary>
-        internal const byte InitialTempo = SpcPortDefinitions.InitialTempo;
+        internal const byte InitialTempo = 0x10;
+        /// <summary>The publication dirty marker's set value: the byte's high bit.</summary>
+        internal const byte DirtyMarker = 0x80;
+        /// <summary>The pitch-envelope direction byte of the envelope that departs from the note's pitch.</summary>
+        internal const byte PitchEnvelopeToward = 1;
         /// <summary>Per-track tempo value when a new track has no explicit override yet.</summary>
         internal const byte DefaultTrackTempo = 0x20;
         /// <summary>Initial master volume before track effects change it.</summary>
@@ -132,8 +138,6 @@ internal static class SpcDriverDefinitions
     /// <summary>Three native sound-effect libraries and their voice allocation limits.</summary>
     internal static class SoundEffects
     {
-        /// <summary>Library one plus the two smaller effect libraries.</summary>
-        internal const int LibraryCount = 3;
         /// <summary>Four simultaneous effect channels allocated to library one.</summary>
         internal const int LibraryOneChannelCount = 4;
         /// <summary>Two simultaneous channels in each remaining effect library.</summary>
@@ -145,6 +149,10 @@ internal static class SpcDriverDefinitions
         /// <summary>A note-packet note byte of $F6 keeps the channel's previous note instead of setting one.</summary>
         internal const byte RetainedNote = 0xf6;
         /// <summary>Library 3's low-health mode value, in which it rejects every request except the clearing one.</summary>
-        internal const byte LowHealthMode = SpcPortDefinitions.LowHealthMode;
+        internal const byte LowHealthMode = 2;
+        /// <summary>The legato pitch-slide opcode, which the driver keeps as the channel's slide-form byte.</summary>
+        internal const byte LegatoSlideOpcode = 0xf5;
+        /// <summary>The sound-effect instruction that starts a plain pitch slide.</summary>
+        internal const byte PlainSlideOpcode = 0xf8;
     }
 }

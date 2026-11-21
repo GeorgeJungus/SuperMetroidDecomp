@@ -1,5 +1,4 @@
 using SuperMetroid.Core.Samus.Drawing;
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Runtime;
@@ -25,10 +24,10 @@ internal static class AirSpikeAlphaRadiusVerification
     internal static void VerifyAirSpikeAlphaRadius()
     {
         SuperMetroidRuntime runtime = CreateRetailRuntimeFixture();
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.LandingSite);
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.LandingSite);
         RoomLevelData level = runtime.Room.LoadedLevelData;
         const int SpikeColumn = 32, SpikeRow = 29;
         for (int y = 16; y < 36; y++)
@@ -38,12 +37,12 @@ internal static class AirSpikeAlphaRadiusVerification
             RoomCollisionType type = y >= 33 ? RoomCollisionType.SolidBlock
                 : x == SpikeColumn && y == SpikeRow ? RoomCollisionType.SpikeAir
                 : RoomCollisionType.Air;
-            level.SetForegroundEntry(index, RoomLevelWord.Create(0, 0, type).Raw);
+            level.SetTerrain(index, RoomTerrainBlock.Of(0, BlockMirroring.None, type));
             level.SetBehavior(index, type == RoomCollisionType.SpikeAir
-                ? SamusTerrainHazardRomData.DamagingSpikeAirBehavior : (byte)0);
+                ? SpikeHazardDefinitions.DamagingSpikeAirBehavior : RoomBlockBehavior.None);
         }
 
-        SamusState samus = runtime.Player.IntroducedSamus;
+        SamusState samus = runtime.Player.Samus;
         samus.Control.Unlock();
         samus.Pose = SamusPoseId.FacingRightNormalPose;
         samus.Position = samus.Position.WithWholeX(SpikeColumn * 16 + 8);
@@ -52,7 +51,7 @@ internal static class AirSpikeAlphaRadiusVerification
         samus.Position = samus.Position.WithWholeY(495);
         SamusPresentation.InitializeAnimation(samus);
         samus.Kinematics.Radius = new(5, 12);
-        samus.InvincibilityTimer = NativeCountdown.Start(0);
+        samus.InvincibilityTimer = WrappingCountdown.Start(0);
         runtime.Room.LoadedCamera.SetPosition(new Position16<RoomPixels>(400, 350));
         int health = samus.Health;
 
@@ -60,7 +59,7 @@ internal static class AirSpikeAlphaRadiusVerification
 
         AssertEqual((ushort)21, samus.Kinematics.Radius.Y, "alpha publishes the standing radius");
         AssertTrue(!samus.InvincibilityTimer.IsZero, "the spike sample uses the radius alpha just published");
-        AssertTrue(!samus.KnockbackTimer.IsZero, "the air spike starts its knockback window");
+        AssertTrue(samus.KnockbackHold.IsRunning, "the air spike starts its knockback window");
         AssertTrue(samus.Health < health, "the air spike deals its damage");
         Console.WriteLine("  Air spike alpha radius: the refreshed standing body reaches the spike.");
     }

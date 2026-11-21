@@ -1,261 +1,226 @@
-﻿using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Samus.Projectiles;
-using SuperMetroid.Core.Rooms;
-using SuperMetroid.Core.Enemies.Bull.Artwork;
 using SuperMetroid.Core.Samus;
+using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Enemies.Bull;
 
-/// <summary>The Bull species owner: its per-room state, AI routines and the interactions it registers.</summary>
-internal sealed class BullBehavior : IEnemySpecies, IEnemyEntityFactory
+/// <summary>The Bull species owner: its per-room state, behaviour and the interactions it registers.</summary>
+[RoomLifetime]
+internal sealed class BullBehavior : IEnemySpecies, IEnemySpawnFactory<BullSpawnSettings>
 {
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Bull];
 
     /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new BullEntity(this, slot, common);
+    public EnemyOccupant Create(RoomEnemyOccupant occupant, BullSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) => EnemyOccupant.Running(new BullEntity(this, occupant, place, common, settings));
 
-    /// <summary>Each Bull acceleration or deceleration tick changes the 8.8 rate by $0018.</summary>
-    private const ushort BullAccelerationDelta = 24;
-    /// <summary>Bulls wait sixteen enemy frames before retargeting Samus.</summary>
-    private const ushort BullMovementDelayFrames = 16;
+    /// <summary>Hands each new Bull the previous Bull in its place, whose shot-reaction guard it inherits.</summary>
+    private readonly PlaceInheritance<BullEnemyState> _inheritance;
 
-    /// <summary>The words each physical slot keeps across Bull occupants for the current room.</summary>
-    private readonly BullExtensionWords[] _extensions = NewExtensions();
+    /// <summary>Binds the place-inheritance service Bull setup uses.</summary>
+    /// <param name="inheritance">Hands each new Bull the previous Bull in its place.</param>
+    internal BullBehavior(PlaceInheritance<BullEnemyState> inheritance) => _inheritance = inheritance;
 
-    /// <summary>Fresh, zeroed extension words for every physical slot.</summary>
-    private static BullExtensionWords[] NewExtensions() =>
-        [.. Enumerable.Range(0, EnemySlotTable.MaximumEnemyCount).Select(_ => new BullExtensionWords())];
-
-    /// <summary>Ports <c>InitAI_Bull</c> at <c>$A8:D8C9</c>.</summary>
-    internal void InitializeBull(RoomEnemySlot slot)
+    /// <summary>Initializes the Bull.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal BullEnemyState InitializeBull(BullSpawnSettings settings, RoomEnemyPlace place)
     {
-        var state = new BullEnemyState(_extensions[slot.SlotIndex]);
-        slot.SetSpeciesState(state, state.ClearWithRecord);
+        BullEnemyState state = _inheritance.Inherit(place, static previous => new BullEnemyState(previous, BullAction.MovementDelay));
 
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-        state.Program = AnimationProgramCursor<BullProgram>.Start(BullProgram.Normal);
-
-        // These are definition selectors, not live timers or editable presentation data.
-        // Unsupported debug-edited selectors fail explicitly instead of reading adjacent code.
-        var intervals = BullMovementDefinitions.Intervals(checked((ushort)slot.Spawn.Population.Parameter1));
-        state.AccelerationIntervalTimerReset = intervals.Acceleration;
-        state.AccelerationIntervalTimer = NativeCountdown.Start(state.AccelerationIntervalTimerReset);
-        state.DecelerationIntervalTimerReset = intervals.Deceleration;
-        state.ActivationTimer = NativeCountdown.Start(BullMovementDelayFrames);
-        state.Function = BullEnemyFunction.MovementDelay;
-        state.MaxSpeed = BullMovementDefinitions.MaximumSpeed(checked((ushort)slot.Spawn.Population.Parameter2));
+        state.Playback = EnemyAnimationPlayback.Start(place, BullAnimations.StartingWith(BullSegment.Idle));
+        state.AccelerationIntervalTimer = UpdateCountdown.For(settings.Intervals.Acceleration);
+        state.ActivationTimer = UpdateCountdown.For(BullMovementDefinitions.MovementDelay);
+        return state;
     }
 
-    /// <summary>Ports <c>MainAI_Bull</c> and all four indirect function targets.</summary>
-    internal static void RunBullMain(RoomEnemySlot slot, BullEnemyState state, SamusState? samus)
+    /// <summary>Runs a Bull for one update through all four of its actions.</summary>
+    internal static void RunBullMain(BullSpawnSettings bullSpawnSettings, RoomEnemyPlace place, BullEnemyState state, SamusState samus)
     {
-        state.ShotReactionDisableTimer = state.ShotReactionDisableTimer.Decrement().Remaining;
-        if (state.ShotReactionDisableTimer.IsZero)
-        {
-            // Once the timer reaches zero the cartridge pins it at one, clearing the guard
-            // every subsequent frame. A zero-initialized timer first wraps to $FFFF instead.
-            state.ShotReactionDisableTimer = NativeCountdown.Start(1);
-            state.ShotReactionDisabled = false;
-        }
+        // A kick's guard runs out on the update its countdown reaches zero.
+        state.ShotReactionDisableTimer.Step();
 
-        switch (state.Function)
+        switch (state.Action)
         {
-            case BullEnemyFunction.MovementDelay:
-                state.ActivationTimer = state.ActivationTimer.Decrement().Remaining;
-                if (state.ActivationTimer.IsZero)
+            case BullAction.MovementDelay:
+                if (state.ActivationTimer.StepEnds())
                 {
-                    state.ActivationTimer = NativeCountdown.Start(BullMovementDelayFrames);
-                    state.Function = BullEnemyFunction.TargetSamus;
+                    state.ActivationTimer = UpdateCountdown.For(BullMovementDefinitions.MovementDelay);
+                    state.Action = BullAction.TargetSamus;
                 }
                 return;
 
-            case BullEnemyFunction.TargetSamus:
-                if (samus is null)
-                    throw new InvalidOperationException("Bull targeting requires the active Samus actor.");
-                state.AngleToSamus = CalculateBullAngleToSamus(slot, samus);
-                state.Angle = state.AngleToSamus.TableIndex;
-                state.Function = BullEnemyFunction.Accelerating;
-                state.AccelerationDelta = BullAccelerationDelta;
+            case BullAction.TargetSamus:
+                state.AngleToSamus = CalculateBullAngleToSamus(place, samus);
+                state.Angle = state.AngleToSamus.ToTrigonometryAngle();
+                state.Action = BullAction.Accelerating;
+                state.AccelerationDelta = BullMovementDefinitions.AccelerationStep;
                 return;
 
-            case BullEnemyFunction.Accelerating:
-                if (samus is null)
-                    throw new InvalidOperationException("Bull steering requires the active Samus actor.");
-                if (state.IsBelowMaximumSpeed)
-                    AccelerateBull(state);
-                MoveBull(slot, state);
-                TriggerBullDecelerationIfOffTarget(slot, state, samus);
+            case BullAction.Accelerating:
+                if (state.IsBelow(bullSpawnSettings.MaximumSpeed))
+                    AccelerateBull(bullSpawnSettings, state);
+                MoveBull(place, state);
+                TriggerBullDecelerationIfOffTarget(place, state, samus);
                 return;
 
-            case BullEnemyFunction.Decelerating:
+            case BullAction.Decelerating:
                 if (state.HasStopped)
                 {
-                    state.Function = BullEnemyFunction.MovementDelay;
-                    state.Acceleration = 0;
-                    state.AccelerationDelta = 0;
-                    state.Speed = 0;
+                    state.Action = BullAction.MovementDelay;
+                    state.Acceleration = SignedEightEight.Zero;
+                    state.AccelerationDelta = SignedEightEight.Zero;
+                    state.Speed = SignedEightEight.Zero;
                     return;
                 }
-                MoveBull(slot, state);
-                DecelerateBull(state);
+                MoveBull(place, state);
+                DecelerateBull(bullSpawnSettings, state);
                 return;
 
             default:
                 throw new InvalidDataException(
-                    $"Bull function {state.Function?.ToString() ?? "none"} is not translated.");
+                    $"Bull has no behaviour for action {state.Action}.");
         }
     }
 
-    /// <summary>Converts the signed displacement to Samus into Bull's bearing, a quarter turn behind the cartridge's zero-up angle.</summary>
-    private static SnesAngle CalculateBullAngleToSamus(RoomEnemySlot slot, SamusState samus) =>
-        SnesAngle.NormalizeTableIndex(EnemyMath.CalculateCartridgeAngle(
-            new(unchecked((short)(samus.Position.X.Whole - slot.Position.X.Whole)), unchecked((short)(samus.Position.Y.Whole - slot.Position.Y.Whole)))).ReinterpretAsTableAngle().RawValue - EnemyByteAngleDefinitions.QuarterTurn);
+    /// <summary>Converts the signed displacement to Samus into Bull's bearing, a quarter turn behind the game's zero-up angle.</summary>
+    /// <remarks>
+    /// The displacement is a <see cref="DistanceAcrossRoomEdge.Apart"/>, the short way to Samus. A Bull flies through terrain and carries its speed past Samus
+    /// while it brakes, so one charging at Samus near the room's top or left edge passes above or left of the room's origin
+    /// and must still turn back toward her the short way.
+    /// </remarks>
+    private static RotationAngle CalculateBullAngleToSamus(RoomEnemyPlace place, SamusState samus) =>
+        // The Bull measures its heading clockwise from right, the screen's Y pointing down: the aim reversed.
+        (TrigonometryAngle.Zero - EnemyMath.CalculateAimAngle(
+            new(DistanceAcrossRoomEdge.Apart(samus.Position.X.Whole, place.Position.X.Whole), DistanceAcrossRoomEdge.Apart(samus.Position.Y.Whole, place.Position.Y.Whole)))).ToAngle();
 
     /// <summary>Increases acceleration and speed only when the configured interval expires.</summary>
-    private static void AccelerateBull(BullEnemyState state)
+    private static void AccelerateBull(BullSpawnSettings bullSpawnSettings, BullEnemyState state)
     {
-        state.AccelerationIntervalTimer = state.AccelerationIntervalTimer.Decrement().Remaining;
-        if (!state.AccelerationIntervalTimer.IsZero)
+        if (!state.AccelerationIntervalTimer.StepEnds())
             return;
 
-        state.AccelerationIntervalTimer = NativeCountdown.Start(state.AccelerationIntervalTimerReset);
+        state.AccelerationIntervalTimer = UpdateCountdown.For(bullSpawnSettings.Intervals.Acceleration);
         state.Accelerate();
     }
 
     /// <summary>Reduces acceleration and speed on the configured deceleration cadence.</summary>
-    private static void DecelerateBull(BullEnemyState state)
+    private static void DecelerateBull(BullSpawnSettings bullSpawnSettings, BullEnemyState state)
     {
-        state.AccelerationIntervalTimer = state.AccelerationIntervalTimer.Decrement().Remaining;
-        if (!state.AccelerationIntervalTimer.IsZero)
+        if (!state.AccelerationIntervalTimer.StepEnds())
             return;
 
-        state.AccelerationIntervalTimer = NativeCountdown.Start(state.DecelerationIntervalTimerReset);
+        state.AccelerationIntervalTimer = UpdateCountdown.For(bullSpawnSettings.Intervals.Deceleration);
         state.Decelerate();
     }
 
-    /// <summary>Starts braking when the native signed angle difference reaches $30.</summary>
+    /// <summary>Starts braking when the turn to Samus's bearing reaches <see cref="BullMovementDefinitions.OffTargetTurn"/>.</summary>
     private static void TriggerBullDecelerationIfOffTarget(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         BullEnemyState state,
         SamusState samus)
     {
-        state.AngleToSamus = CalculateBullAngleToSamus(slot, samus);
+        state.AngleToSamus = CalculateBullAngleToSamus(place, samus);
 
-        // $A8:D9BC subtracts the two byte angles as 16-bit words. Sign_Extend_A ($A0:AFEA)
-        // only ORs $FF00 when bit seven is set and never clears a borrowed high byte, so a
-        // negative difference with bit seven clear (e.g. $FF10) stays large. NegateA then
-        // takes the absolute value and CMP/BMI tests it against $30.
-        ushort difference = unchecked((ushort)(state.AngleToSamus.TableIndex - state.Angle));
-        if ((difference & EnemyWordMasks.LowByteSignBit) != 0)
-            difference |= EnemyWordMasks.SignExtendedHighByte;
-        if (EnemyMath.IsNegative16(difference))
-            difference = unchecked((ushort)-difference);
-        if (unchecked((short)(difference - 48)) < 0)
+        // The off-target test measures the turn from the heading to Samus's bearing as the game reckons it
+        // (BullOffTargetTurn).
+        if (BullOffTargetTurn.Of(state.Angle, state.AngleToSamus.ToTrigonometryAngle()) < BullMovementDefinitions.OffTargetTurn)
             return;
 
-        state.Function = BullEnemyFunction.Decelerating;
-        state.AccelerationDelta = BullAccelerationDelta;
+        state.Action = BullAction.Decelerating;
+        state.AccelerationDelta = BullMovementDefinitions.AccelerationStep;
     }
 
-    /// <summary>Integrates both 16.16 position components from the committed angle and 8.8 speed.</summary>
-    internal static void MoveBull(RoomEnemySlot slot, BullEnemyState state)
+    /// <summary>Moves the Bull along both axes by its speed in the direction of its committed angle.</summary>
+    private static void MoveBull(RoomEnemyPlace place, BullEnemyState state)
     {
-        slot.Position = slot.Position.WithX(AddBullComponent(
-            slot.Position.X,
-            ReadBullSignedSine(unchecked(new SnesByteAngle((byte)(state.Angle + EnemyByteAngleDefinitions.QuarterTurn)))),
+        place.Position = place.Position.WithX(AddBullComponent(
+            place.Position.X,
+            state.Angle.TurnedBy(TrigonometryAngle.QuarterTurn),
             state.Speed));
-        slot.Position = slot.Position.WithY(AddBullComponent(
-            slot.Position.Y,
-            ReadBullSignedSine(unchecked(new SnesByteAngle((byte)state.Angle))),
+        place.Position = place.Position.WithY(AddBullComponent(
+            place.Position.Y,
+            state.Angle,
             state.Speed));
     }
 
-    /// <summary>Reads the cartridge's signed sine sample for one byte-sized Bull heading.</summary>
-    internal static short ReadBullSignedSine(SnesByteAngle angle) =>
-        EnemyTrigonometryTables.SignedSixteenBitSine(angle);
+    /// <summary>Moves one axis of the Bull by its step along the sine of <paramref name="angle"/> (<see cref="BullStep"/>).</summary>
+    private static FixedCoordinate AddBullComponent(
+        FixedCoordinate position,
+        TrigonometryAngle angle,
+        SignedEightEight speed) =>
+        // A fraction that passes a whole pixel moves the Bull one more whole pixel.
+        position.MovedBy(BullStep(UnitComponent.CoarseFineSineOf(angle), speed));
 
-    /// <summary>Applies Bull's 24-bit sine-times-speed displacement and native negative-fraction rule.</summary>
-    private static SnesFixedPosition AddBullComponent(
-        SnesFixedPosition position,
-        short sine,
-        int speed)
+    /// <summary>
+    /// How far a Bull flying at <paramref name="speed"/> steps in one update along an axis whose share of its heading is
+    /// <paramref name="share"/>, the fine sine read coarsely (<see cref="UnitComponent.CoarseFineSineOf"/>): half the share
+    /// of its speed (<see cref="BullMovementDefinitions.StepHalvings"/>) to the 65536th of a pixel, and a step up or
+    /// left reversed as <see cref="BullBackwardStep"/> reverses it (#2532).
+    /// </summary>
+    /// <param name="share">The axis's share of the Bull's heading.</param>
+    /// <param name="speed">The Bull's speed, never below zero (<see cref="BullEnemyState.Speed"/>).</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="speed"/> is negative.</exception>
+    private static SignedSixteenSixteen BullStep(UnitComponent share, SignedEightEight speed)
     {
-        // Bull discards the sine table's low byte, multiplies the absolute high byte by its
-        // unsigned 8.8 speed, and keeps the 24-bit result as a 16.16 displacement. Negative
-        // components use $A8:DAF6, whose zero-fraction path is deliberately one subpixel more
-        // negative than a conventional two's-complement negation.
-        ushort magnitude = unchecked((ushort)Math.Abs((int)sine));
-        byte sineHighByte = SnesLittleEndian.HighByte(magnitude);
-        uint product = sineHighByte * (uint)speed;
-        ushort fraction = unchecked((ushort)product);
-        ushort whole = SnesFixedPosition.WholeOf(unchecked((int)product));
-        if (sine < 0 && (whole != 0 || fraction != 0))
-        {
-            if (fraction == 0)
-                fraction = RoomPixelMasks.LastFraction;
-            else
-                fraction = unchecked((ushort)-fraction);
-            whole = unchecked((ushort)~whole);
-        }
-
-        uint fractionalSum = (uint)position.Fraction + fraction;
-        return new(
-            unchecked((ushort)(position.Whole + whole + (SnesCarry.OutOfWord(fractionalSum)))),
-            unchecked((ushort)fractionalSum));
+        // The share is under one and the speed at most eleven and a quarter pixels, so the step is under six pixels. The
+        // step's size is halved before its direction is restored, and a step up or left reverses as BullBackwardStep does.
+        if (speed.IsNegative)
+            throw new ArgumentOutOfRangeException(nameof(speed), speed, "A Bull's speed is never below zero.");
+        SignedSixteenSixteen forward = share.VelocityOf(speed).Magnitude().Halved(BullMovementDefinitions.StepHalvings).AsDisplacement();
+        return share.IsNegative ? BullBackwardStep.Of(forward) : forward;
     }
 
-    /// <summary>Ports the no-damage tail of <c>EnemyShot_Bull</c> at $A8:DB2C.</summary>
-    internal static void ResolveBullImmuneShot(
-        RoomEnemySlot bull,
+    /// <summary>
+    /// Finishes the Bull's shot and bomb reactions when they deal no damage: the hit kicks it away at <paramref name="kickAngle"/>.
+    /// </summary>
+    private static void ResolveBullImmuneShot(
+        RoomEnemyPlace bull,
         BullEnemyState state,
-        ushort projectileDirection)
+        TrigonometryAngle kickAngle)
     {
         if (state.ShotReactionDisabled)
             return;
 
-        bull.InstructionTimer = NativeCountdown.Start(1);
-        bull.Timer = NativeCountdown.Start(0);
-        state.Program = AnimationProgramCursor<BullProgram>.Start(BullProgram.Shot);
-        int direction = projectileDirection & SamusProjectileDirectionMasks.Direction;
-        state.Angle = BullMovementDefinitions.ShotAngle(direction);
-        state.Acceleration = 256;
-        state.Speed = 1536;
-        state.Function = BullEnemyFunction.Decelerating;
-        state.ShotReactionDisableTimer = NativeCountdown.Start(48);
-        state.ShotReactionDisabled = true;
+        state.Playback = EnemyAnimationPlayback.Start(bull, BullAnimations.Shot);
+        state.Angle = kickAngle;
+        state.Acceleration = BullMovementDefinitions.ShotKickAcceleration;
+        state.Speed = BullMovementDefinitions.ShotKickSpeed;
+        state.Action = BullAction.Decelerating;
+        state.ShotReactionDisableTimer = UpdateCountdown.For(BullMovementDefinitions.ShotReactionGuardDuration);
     }
 
-    /// <summary>Runs Bull's normal and immune-shot animations as typed programs (#641).</summary>
-    internal static void AdvanceBullAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
-        EnemyProgramAnimation.Advance(slot, BullAnimations.Programs, BullFrameDefinitions.ShownFrames.Of,
-            static (BullEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor);
+    /// <summary>Runs Bull's idle and immune-shot animations (#641).</summary>
+    internal static void AdvanceBullAnimation(RoomEnemyPlace place, BullEnemyState bullEnemyState) =>
+        EnemyAnimationPlayback.Advance(place, bullEnemyState, BullAnimations.Segments,
+            static (BullEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback,
+            static (_, cue) => throw new InvalidOperationException($"A cue-free Bull animation raised {cue}."));
 
-    /// <summary>Applies Bull's immune-hit recoil after common bomb damage handling.</summary>
-    internal EnemyBombReaction BombReaction { get; } =
-        new(c => c.Enemy.EnemyDefinitionPointer == EnemyDefinitionId.Bull && c.SelectedShotAi == EnemyInteractionCallback.BullShot)
+    /// <summary>
+    /// Applies Bull's immune-hit recoil after common bomb damage handling: a bomb that leaves the Bull's health alone kicks
+    /// it straight up (<see cref="BullMovementDefinitions.BombKickAngle"/>), so a killed Bull has no reaction.
+    /// </summary>
+    /// <param name="state">The state of the Bull the reaction is built for.</param>
+    internal static EnemyBombReaction BombReaction(BullEnemyState state) =>
+        new()
         {
             AfterCommon = c =>
             {
-                BullEnemyState bullState = c.Enemy.RequireSpeciesState<BullEnemyState>();
-                bullState.PreviousHealth = c.HealthBefore;
                 if (c.Enemy.Health == c.HealthBefore)
-                    ResolveBullImmuneShot(c.Enemy, bullState, c.Bomb.PackedDirection.Raw);
+                    ResolveBullImmuneShot(c.Enemy, state, BullMovementDefinitions.BombKickAngle);
             },
         };
 
-    /// <summary>Applies recoil after a frozen or undamaging accepted projectile hit.</summary>
-    internal EnemyShotReaction ShotReaction { get; } =
-        new(enemy => enemy.EnemyDefinitionPointer == EnemyDefinitionId.Bull &&
-                     EnemyCollision.ShotAi(enemy) == EnemyInteractionCallback.BullShot)
+    /// <summary>
+    /// Applies recoil after a frozen or undamaging accepted projectile hit. Only such a hit kicks the Bull, so a killed
+    /// Bull has no reaction.
+    /// </summary>
+    /// <param name="state">The state of the Bull the reaction is built for.</param>
+    internal static EnemyShotReaction ShotReaction(BullEnemyState state) =>
+        new()
         {
             AfterCommon = c =>
             {
-                BullEnemyState bullState = c.Enemy.RequireSpeciesState<BullEnemyState>();
-                bullState.PreviousHealth = c.HealthBefore;
                 if (c.Froze || c.Enemy.Health == c.HealthBefore)
-                    ResolveBullImmuneShot(c.Enemy, bullState, c.ProjectileDirection.Raw);
+                    ResolveBullImmuneShot(c.Enemy, state, BullMovementDefinitions.ShotAngles.For(c.ProjectileDirection));
             },
         };
 }

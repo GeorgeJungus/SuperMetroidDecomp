@@ -15,6 +15,7 @@ namespace SuperMetroid.RenderVerification.Rooms;
 
 using SuperMetroid.TestSupport.FrameCapture;
 using SuperMetroid.TestSupport.RepositoryInstallation;
+using SuperMetroid.TestSupport.FrameRendering;
 
 /// <summary>Focused downward ride, staged on the carrier rather than reached by a multi-room trace.</summary>
 internal static class RetailElevatorDepartureTests
@@ -24,52 +25,53 @@ internal static class RetailElevatorDepartureTests
     {
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var runtime = RepositoryInstallation.CreateRuntime();
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug); runtime.FrameBoundary.BeginAcceptedFrame(0);
-        runtime.RoomLoader.InitializeStartingCeresRoom(); runtime.RoomLoader.InitializeCeresStartSamus();
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame); runtime.FrameBoundary.BeginAcceptedFrame(0);
+        runtime.RoomLoader.InitializeStartingCeresRoom(); runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
         runtime.RoomLoader.InitializePostCeresZebesRoom();
-        var samus = runtime.Player.IntroducedSamus;
+        var samus = runtime.Player.Samus;
         samus.Control.Unlock();
         samus.Pose = SamusPoseId.FacingRightNormalPose;
         SamusPresentation.InitializeAnimation(samus);
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.ElevToBlueBrinstar);
-        var actor = runtime.Enemies.SlotTable.Slots.First(slot => slot.EnemyDefinitionPointer == EnemyDefinitionId.Elevator);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.ElevatorToBlueBrinstar);
+        var actor = runtime.Enemies.Places.InUpdateOrder.First(place => place.Holds(EnemyDefinitionId.Elevator));
         samus.Position = samus.Position.WithWhole(new(actor.Position.X.Whole, unchecked((ushort)(actor.Position.Y.Whole - ElevatorCaptureFixtureDefinitions.SamusAttachmentOffset))));
-        samus.Kinematics.YSpeed = default;
+        samus.Kinematics.VerticalVelocity = samus.Kinematics.VerticalVelocity.Stopped();
         runtime.Enemies.ElevatorBehavior.PublishElevatorDoorContact();
         int samples = 0, departure = 0, scrolling = 0, returning = 0;
         void Compare(string phase)
         {
             var expected = FrontendScenePixelsAccess.Pixels(runtime.PublishDisplayFrame());
-            var packet = new RenderFrameSnapshot(new(++samples, 1, (ushort)samples),
+            samples++;
+            var packet = new DisplayPacket((ushort)samples,
                 GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame()) ?? throw new InvalidOperationException("Missing elevator capture."));
             PixelComparison.Verify(packet, expected, renderer.RenderForReadback(packet),
                 $"{device.Kind}: downward elevator {phase}, sample={samples}");
         }
-        runtime.StepFrame(SnesButton.Down);
+        runtime.StepFrame(ControllerButton.Down);
         Compare("departure start");
-        if (runtime.Enemies.LastEnemyFrame.Elevator != ElevatorFrameEvent.DepartureStarted)
+        if (!runtime.Enemies.LastEnemyFrame.Reports(new ElevatorEvent(ElevatorFrameEvent.DepartureStarted)))
             throw new InvalidOperationException("Downward elevator did not accept the input edge.");
-        while (!runtime.RoomLoader.HasPendingDoorTransition && departure < 240)
+        while (runtime.EnteredDoor is null && departure < 240)
         {
             runtime.StepFrame(0); departure++; Compare("departure");
         }
-        if (!runtime.RoomLoader.HasPendingDoorTransition) throw new InvalidOperationException("Elevator never reached its exit.");
+        if (runtime.EnteredDoor is null) throw new InvalidOperationException("Elevator never reached its exit.");
         var transition = new DoorTransitionState();
-        var audio = new CartridgeAudioState();
+        var audio = AudioQueues.Standalone();
         transition.Begin(runtime);
         int doorFrames = 0;
         while (transition.IsActive && doorFrames++ < 512)
         {
             if (transition.Phase == DoorTransitionPhase.WaitForDoorOpeningScroll) scrolling++;
-            transition.Step(runtime, audio, 0, SuperMetroid.Core.Rooms.Doors.LagFreeDoorLoaderProgress.Instance); Compare(transition.Phase.ToString());
+            transition.Step(runtime, audio, 0, SuperMetroid.Core.Compatibility.InstantRoomLoad.Instance); Compare(transition.Phase.ToString());
         }
-        if (transition.IsActive || scrolling < 12 || runtime.Room.ActiveRoom?.Definition != RoomHeaderDefinitions.MorphBall)
+        if (transition.IsActive || scrolling < 12 || runtime.Room.ActiveRoom?.Definition != RoomDefinitions.MorphBall)
             throw new InvalidOperationException("Downward elevator did not complete the authored transition.");
         while (runtime.Enemies.ElevatorBehavior.ElevatorStatus != ElevatorActorStatus.Inactive && returning < 1200)
         {
             runtime.StepFrame(0); returning++; Compare("arrival");
         }
-        if (returning == 0 || runtime.Enemies.ElevatorBehavior.ElevatorStatus != ElevatorActorStatus.Inactive || samus.Control.AlphaLocked)
+        if (returning == 0 || runtime.Enemies.ElevatorBehavior.ElevatorStatus != ElevatorActorStatus.Inactive || samus.Control.InputLocked)
             throw new InvalidOperationException("Downward arrival did not restore control.");
         for (int tick = 0; tick < 8; tick++) { runtime.StepFrame(0); Compare("settled"); }
         Console.WriteLine($"{device.Kind}: downward elevator {samples} exact frames, {departure} departure, " +

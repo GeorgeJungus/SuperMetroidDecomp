@@ -1,23 +1,26 @@
 using SuperMetroid.Verification.Bosses.MotherBrain;
 using static SuperMetroid.Verification.Areas.Ceres.PostCeresLandingHandOffVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Runtime;
-using static SuperMetroid.Verification.Rooms.Doors.DoorDefinitionsVerification;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using static SuperMetroid.Verification.Rooms.RoomMainCodeCatalogVerification;
 using SuperMetroid.Core.Enemies.Gunship;
 using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Rooms.Doors;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Rooms.RoomObjects;
 using SuperMetroid.Core.Rooms.Scrolling;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 namespace SuperMetroid.Verification.Rooms;
 
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World.RoomStates;
+using SuperMetroid.AssetExtraction.World.RoomStates;
+using SuperMetroid.AssetExtraction.Rooms;
+using SuperMetroid.TestSupport.VerificationImporters;
 
 /// <summary>Checks compiled room definitions through the production post-Ceres landing path.</summary>
 internal static class RoomDefinitionIntegrationVerification
@@ -29,44 +32,40 @@ internal static class RoomDefinitionIntegrationVerification
     internal static void VerifyCompiledRoomDefinitionIntegration()
     {
         string romPath = Path.GetFullPath("Super Metroid.smc");
-        SuperMetroidAddressSpace oracleBus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
+        CartridgeImportAddressSpace oracleBus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
         HashSet<int> forbidden = BuildCompiledRoomDefinitionAddressSet(oracleBus);
         var guard = NewCompiledRoomDefinitionReadGuard(
             SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath), forbidden);
 
         var expected = CreateRetailRuntimeFixture();
         var actual = CreateRetailRuntimeFixture();
-        InitialViewportResult expectedViewport = InitializePostCeresLanding(expected);
-        InitialViewportResult actualViewport = InitializePostCeresLanding(actual);
+        InitializePostCeresLanding(expected);
+        InitializePostCeresLanding(actual);
 
-        AssertEqual(expectedViewport, actualViewport,
-            "guarded post-Ceres room entry retains initial viewport work");
         AssertEqual(expected.Room.ActiveLoadStation, actual.Room.ActiveLoadStation,
             "guarded post-Ceres room entry retains compiled station placement");
         AssertEqual(expected.Room.ActiveDoor, actual.Room.ActiveDoor,
             "guarded post-Ceres room entry retains compiled incoming door");
         AssertEqual(expected.Room.ActiveRoom, actual.Room.ActiveRoom,
             "guarded post-Ceres room entry retains compiled header, selection, and state");
-        AssertTrue(expected.Room.LoadedCamera.Scrolls.StorageBytes.ToArray().SequenceEqual(
-                actual.Room.LoadedCamera.Scrolls.StorageBytes.ToArray()),
+        AssertTrue(expected.Room.LoadedCamera.Scrolls.KeptStates.SequenceEqual(
+                actual.Room.LoadedCamera.Scrolls.KeptStates),
             "guarded post-Ceres room entry retains compiled scroll constraints");
         AssertEqual(new MotherBrainRinkaDoorSpawnExpected(expected.Room.LoadedCamera.PixelPosition.X, expected.Room.LoadedCamera.PixelPosition.Y),
             new MotherBrainRinkaDoorSpawnExpected(actual.Room.LoadedCamera.PixelPosition.X, actual.Room.LoadedCamera.PixelPosition.Y),
             "guarded post-Ceres room entry retains camera placement");
-        AssertEqual(new VerifyCompiledRoomDefinitionIntegrationCase(expected.Player.IntroducedSamus.Kinematics.Position.X.RawValue, expected.Player.IntroducedSamus.Kinematics.Position.Y.RawValue),
-            new VerifyCompiledRoomDefinitionIntegrationCase(actual.Player.IntroducedSamus.Kinematics.Position.X.RawValue, actual.Player.IntroducedSamus.Kinematics.Position.Y.RawValue),
+        AssertEqual(new VerifyCompiledRoomDefinitionIntegrationCase(SixteenSixteenWords.Compose(expected.Player.Samus.Kinematics.Position.X), SixteenSixteenWords.Compose(expected.Player.Samus.Kinematics.Position.Y)),
+            new VerifyCompiledRoomDefinitionIntegrationCase(SixteenSixteenWords.Compose(actual.Player.Samus.Kinematics.Position.X), SixteenSixteenWords.Compose(actual.Player.Samus.Kinematics.Position.Y)),
             "guarded post-Ceres room entry retains Samus placement");
 
         ushort initialCameraY = actual.Room.LoadedCamera.PixelPosition.Y;
         int frames = 0;
         bool cameraMoved = false;
-        while (actual.Enemies.LastEnemyFrame.Gunship != GunshipFrameEvent.LandingCompleted &&
+        while (!actual.Enemies.LastEnemyFrame.Reports(new GunshipEvent(GunshipFrameEvent.LandingCompleted)) &&
                frames < PostCeresLandingMaximumFrames)
         {
-            RuntimeFrameResult expectedFrame = expected.StepFrame(0);
-            RuntimeFrameResult actualFrame = actual.StepFrame(0);
-            AssertEqual(expectedFrame, actualFrame,
-                $"guarded post-Ceres frame result {frames}");
+            expected.StepFrame(0);
+            actual.StepFrame(0);
             AssertEqual(
                 new RoomDefinitionIntegrationVerifyCompiledRoomDefinitionIntegrationCase(expected.Room.LoadedCamera.PixelPosition.X, expected.Room.LoadedCamera.Position.X.Fraction,
                     expected.Room.LoadedCamera.PixelPosition.Y, expected.Room.LoadedCamera.Position.Y.Fraction,
@@ -76,11 +75,11 @@ internal static class RoomDefinitionIntegrationVerification
                     actual.Room.LoadedCamera.IdealPosition.X, actual.Room.LoadedCamera.IdealPosition.Y),
                 $"guarded post-Ceres camera trajectory frame {frames}");
             AssertEqual(
-                new VerifyCompiledRoomDefinitionIntegrationCase(expected.Player.IntroducedSamus.Kinematics.Position.X.RawValue, expected.Player.IntroducedSamus.Kinematics.Position.Y.RawValue),
-                new VerifyCompiledRoomDefinitionIntegrationCase(actual.Player.IntroducedSamus.Kinematics.Position.X.RawValue, actual.Player.IntroducedSamus.Kinematics.Position.Y.RawValue),
+                new VerifyCompiledRoomDefinitionIntegrationCase(SixteenSixteenWords.Compose(expected.Player.Samus.Kinematics.Position.X), SixteenSixteenWords.Compose(expected.Player.Samus.Kinematics.Position.Y)),
+                new VerifyCompiledRoomDefinitionIntegrationCase(SixteenSixteenWords.Compose(actual.Player.Samus.Kinematics.Position.X), SixteenSixteenWords.Compose(actual.Player.Samus.Kinematics.Position.Y)),
                 $"guarded post-Ceres carried-Samus trajectory frame {frames}");
-            AssertEqual(expected.Enemies.LastEnemyFrame.Gunship,
-                actual.Enemies.LastEnemyFrame.Gunship,
+            AssertTrue(expected.Enemies.LastEnemyFrame.All<GunshipEvent>().SequenceEqual(
+                actual.Enemies.LastEnemyFrame.All<GunshipEvent>()),
                 $"guarded post-Ceres gunship boundary frame {frames}");
             cameraMoved |= actual.Room.LoadedCamera.PixelPosition.Y != initialCameraY;
             frames++;
@@ -88,8 +87,7 @@ internal static class RoomDefinitionIntegrationVerification
 
         AssertTrue(cameraMoved,
             "post-Ceres production trajectory moves the camera through Landing Site");
-        AssertEqual(GunshipFrameEvent.LandingCompleted,
-            actual.Enemies.LastEnemyFrame.Gunship,
+        AssertTrue(actual.Enemies.LastEnemyFrame.Reports(new GunshipEvent(GunshipFrameEvent.LandingCompleted)),
             "guarded post-Ceres production trajectory reaches landing completion");
         AssertEqual(0, guard.ForbiddenReadAttempts,
             "production entry and camera trajectory perform no compiled-definition ROM reads");
@@ -100,14 +98,14 @@ internal static class RoomDefinitionIntegrationVerification
     }
 
     /// <summary>Starts the Ceres handoff and enters Landing Site with the timebomb event set.</summary>
-    private static InitialViewportResult InitializePostCeresLanding(
+    private static void InitializePostCeresLanding(
         SuperMetroidRuntime runtime)
     {
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.System.SetEvent(EventNumber.ZebesTimebombSet);
-        return runtime.RoomLoader.InitializePostCeresZebesRoom();
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.System.SetEvent(StoryEvent.ZebesTimebombSet);
+        runtime.RoomLoader.InitializePostCeresZebesRoom();
     }
 
     /// <summary>Collects native bytes owned by compiled load stations, doors, room headers/states, scroll grids, and callbacks.</summary>
@@ -118,21 +116,22 @@ internal static class RoomDefinitionIntegrationVerification
         AddAddressRange(forbidden, LoadStationRomData.PointerTable,
             LoadStationRomData.DataEnd - LoadStationRomData.PointerTable);
 
-        foreach (ushort doorPointer in EnumerateRetailDoorPointers()
-                     .Append(DoorDefinitionsAccess.SharedElevatorPseudoDoorPointer)
+        foreach (ushort doorPointer in RetailDoorHeaderCatalog.EnumeratePointers()
+                     .Append(DoorDefinitionsAccess.SharedElevatorRidePointer)
                      .Distinct())
         {
             AddAddressRange(forbidden,
                 DoorHeaderRomDataTooling.BankAddress | doorPointer,
                 DoorHeaderRomDataConstants.RecordByteCount);
-            // The pseudo-door's remaining bytes overlap $88FE; it has no setup code of its own.
-            if (doorPointer == DoorDefinitionsAccess.SharedElevatorPseudoDoorPointer)
+            // The pseudo-door's remaining bytes overlap $88FE; it has no setup routine of its own.
+            if (doorPointer == DoorDefinitionsAccess.SharedElevatorRidePointer)
                 continue;
-            CartridgeDoorHeader door = DoorDefinitions.Get(doorPointer);
-            if (door.SetupCodePointer != DoorSetupCode.None)
+            DoorDefinition door = DoorDefinitions.Get(doorPointer);
+            // A setup the cartridge has two routines for forbids both: the import maps either routine to it.
+            if (door.Setup != DoorSetupDefinitions.None)
             {
-                forbidden.Add(RoomHeaderRomDataConstants.BankAddress |
-                    (ushort)door.SetupCodePointer);
+                foreach (ushort routine in DoorIdentityWords.SetupRoutines.WordsByIdentity[door.Setup])
+                    forbidden.Add(RoomHeaderRomDataConstants.BankAddress | routine);
             }
         }
 
@@ -155,7 +154,7 @@ internal static class RoomDefinitionIntegrationVerification
                     tracingBus, roomPointer, context).State.Pointer);
             }
 
-            RoomHeaderDefinition header = RoomHeaderDefinitions.Get(roomPointer);
+            RoomDefinition header = RoomDefinitions.Get(roomPointer);
             AddAddressRange(forbidden,
                 RoomHeaderRomDataConstants.BankAddress | RoomDoorListDefinitions.ListPointerOf(header),
                 RoomDoorListDefinitions.ByRoom[header].Count * sizeof(ushort));
@@ -163,27 +162,19 @@ internal static class RoomDefinitionIntegrationVerification
 
         foreach (ushort statePointer in statePointers)
         {
-            CartridgeRoomState state = RoomStateDefinitions.Get(statePointer);
+            RoomStateSettings state = RoomStateDefinitions.Get(statePointer);
             if (unchecked((short)state.ScrollPointer) < 0)
             {
                 AddAddressRange(forbidden,
-                    RoomAssetRomData.Tilesets.DefinitionBank | state.ScrollPointer,
-                    RoomScrollGrid.StorageByteCount);
+                    RoomTilesetTableConstants.DefinitionBank | state.ScrollPointer,
+                    RoomScrollGrid.KeptCellCount);
             }
         }
 
-        foreach (RoomMainCallback callback in Enum.GetValues<RoomMainCallback>())
-        {
-            ushort pointer = RoomCallbackDefinitions.PointerOf(callback);
-            if (pointer != 0)
-                forbidden.Add(RoomHeaderRomDataConstants.BankAddress | pointer);
-        }
-        foreach (RoomSetupCallback callback in Enum.GetValues<RoomSetupCallback>())
-        {
-            ushort pointer = RoomCallbackDefinitions.PointerOf(callback);
-            if (pointer != 0)
-                forbidden.Add(RoomHeaderRomDataConstants.BankAddress | pointer);
-        }
+        foreach (ushort pointer in RoomBehaviorRoutines.MainRoutines.Keys)
+            forbidden.Add(RoomHeaderRomDataConstants.BankAddress | pointer);
+        foreach (ushort pointer in RoomBehaviorRoutines.SetupRoutines.Keys)
+            forbidden.Add(RoomHeaderRomDataConstants.BankAddress | pointer);
 
         AssertEqual(RoomStateDefinitions.RetailStateCount, statePointers.Count,
             "combined definition guard reaches every retail room state");

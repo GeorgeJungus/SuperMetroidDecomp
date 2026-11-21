@@ -1,225 +1,143 @@
-﻿namespace SuperMetroid.Core.Enemies;
+namespace SuperMetroid.Core.Enemies;
 
 /// <summary>
-/// Stateless enemy arithmetic shared by the bank-$A0 species routines: cartridge angles, eight-bit velocity
-/// steps, the linear and quadratic speed tables, and eight-bit sine/cosine products.
+/// Stateless enemy arithmetic shared by the species: bearings, whole-pixel velocity clamps, points on circles of short
+/// radius (<see cref="ShortCircleProduct"/>) and the parts of a speed along an angle's sine and cosine.
 /// </summary>
 internal static class EnemyMath
 {
     /// <summary>
-    /// Clamps a signed 16.16 velocity to plus or minus <paramref name="maximum"/> whole pixels: a whole part at or past
-    /// the maximum becomes exactly the maximum, one below its negation exactly the negation.
+    /// Holds a velocity within <paramref name="fastest"/>, a whole-pixel speed, either way (#2555): a velocity at or past
+    /// it becomes exactly it, one below its reversal exactly the reversal, and any other keeps its fraction.
     /// </summary>
-    internal static int ClampWholeVelocity(int velocity, int maximum)
-    {
-        short whole = unchecked((short)(SnesSixteenSixteen.WholeOf(velocity)));
-        if (whole >= maximum)
-            return SnesSixteenSixteen.FromWhole(maximum);
-        if (whole < -maximum)
-            return SnesSixteenSixteen.FromWhole(-maximum);
-        return velocity;
-    }
+    internal static SignedSixteenSixteen LimitedEitherWay(SignedSixteenSixteen velocity, SignedSixteenSixteen fastest) =>
+        velocity >= fastest ? fastest : velocity < -fastest ? -fastest : velocity;
+
+    /// <summary>The share of its distance from its target a homing Metroid or Mochtroid pulls by each update: a 1024th.</summary>
+    private const int HomingPullShare = 1024;
 
     /// <summary>
-    /// Ports <c>CalculateAngleOf_12_14_Offset</c> at $A0:C0AF. Zero points upward and the
-    /// result advances clockwise in 256 units per turn, matching bank-$A0 enemy callers.
+    /// The proportional pull a Metroid or Mochtroid takes from its velocity for a signed distance of
+    /// <paramref name="distance"/> pixels from its target: a 1024th of the distance, rounded down to the speed's
+    /// precision (<see cref="SignedSixteenSixteen.DividedInTwoFiftySixths"/>).
     /// </summary>
-    internal static SnesBearing CalculateCartridgeAngle(Offset16<RoomPixels> delta)
-    {
-        int quadrant = 0;
-        ushort absoluteX = unchecked((ushort)delta.X);
-        ushort absoluteY = unchecked((ushort)delta.Y);
-        if (delta.X < 0)
-        {
-            quadrant += 2;
-            absoluteX = unchecked((ushort)-absoluteX);
-        }
-        if (delta.Y < 0)
-        {
-            quadrant++;
-            absoluteY = unchecked((ushort)-absoluteY);
-        }
+    /// <exception cref="ArgumentOutOfRangeException">The distance lies outside a signed distance's whole pixels.</exception>
+    internal static SignedSixteenSixteen HomingPull(int distance) =>
+        SignedSixteenSixteen.FromWholePixels(distance).DividedInTwoFiftySixths(HomingPullShare);
 
+    /// <summary>
+    /// The direction of an offset, as every enemy aims along one (#2555): zero points right and a quarter turn up, the
+    /// angle the shared trigonometry takes.
+    /// </summary>
+    internal static TrigonometryAngle CalculateAimAngle(Offset16<RoomPixels> delta)
+    {
+        // The distances are taken as whole numbers, so the farthest offset either way keeps its full size.
+        int absoluteX = Math.Abs((int)delta.X);
+        int absoluteY = Math.Abs((int)delta.Y);
+        bool left = delta.X < 0;
+        bool up = delta.Y < 0;
+
+        // Each octant turns from its nearer compass direction toward the other axis's direction by the slope's eighth:
+        // clockwise, toward decreasing angles, from right toward down and from left toward up, so from up or down the
+        // other way round.
+        bool turnsClockwiseFromSide = left == up;
         if (absoluteY < absoluteX)
         {
-            // The routine chooses its octant using words, then writes only bytes
-            // to the hardware divider. Preserve overflow rather than extending
-            // its intended +/-255 range with a more accurate host calculation.
-            int divided = SnesUnsignedDivision.Quotient(
-                unchecked((ushort)SnesEightEight.FromWhole(absoluteY)), unchecked((byte)absoluteX));
-            return new SnesBearing(quadrant switch
-            {
-                0 => unchecked((byte)((divided >> 3) + SnesAngle.QuarterTurn.TableIndex)),
-                1 => unchecked((byte)(SnesAngle.QuarterTurn.TableIndex - (divided >> 3))),
-                2 => unchecked((byte)(-SnesAngle.QuarterTurn.TableIndex - (divided >> 3))),
-                _ => unchecked((byte)((divided >> 3) - SnesAngle.QuarterTurn.TableIndex)),
-            });
+            // The octant is chosen from the full distances; the slope keeps the game's limits, so offsets
+            // beyond 255 pixels bend the angle (AimAngleSlope).
+            int turn = AimAngleSlope.TurnSteps(absoluteY, absoluteX);
+            return (left ? TrigonometryAngle.HalfTurn : TrigonometryAngle.Zero).TurnedBySteps(turn,
+                turnsClockwiseFromSide ? RotationDirection.Clockwise : RotationDirection.Counterclockwise);
         }
 
-        int inverseDivided = SnesUnsignedDivision.Quotient(
-            unchecked((ushort)SnesEightEight.FromWhole(absoluteX)), unchecked((byte)absoluteY));
-        return new SnesBearing(quadrant switch
-        {
-            0 => unchecked((byte)(SnesAngle.HalfTurn.TableIndex - (inverseDivided >> 3))),
-            1 => unchecked((byte)(inverseDivided >> 3)),
-            2 => unchecked((byte)((inverseDivided >> 3) + SnesAngle.HalfTurn.TableIndex)),
-            _ => unchecked((byte)(-(inverseDivided >> 3))),
-        });
+        int inverseTurn = AimAngleSlope.TurnSteps(absoluteX, absoluteY);
+        return (up ? TrigonometryAngle.QuarterTurn : TrigonometryAngle.Zero - TrigonometryAngle.QuarterTurn)
+            .TurnedBySteps(inverseTurn, turnsClockwiseFromSide ? RotationDirection.Counterclockwise : RotationDirection.Clockwise);
     }
 
-    /// <summary>Adds one signed 8.8 velocity to a wrapped 16.16 position.</summary>
-    internal static SnesFixedPosition AddEightBitVelocity(SnesFixedPosition position, ushort velocity) =>
-        new SnesSignedEightEight(velocity).ToSixteenSixteenDelta().AddTo(position.Whole, position.Fraction);
+    /// <summary>
+    /// The whole pixels of the sine distance of the point <paramref name="radius"/> pixels along
+    /// <paramref name="angle"/> (<see cref="CircleSine"/>): in the turn's second half, the first half's distance
+    /// reversed (<see cref="ShortCircleProduct.Reversed"/>).
+    /// </summary>
+    internal static int CircleSinePixels(TrigonometryAngle angle, int radius) =>
+        CircleSine(angle, radius).WholePixels;
+
+    /// <summary>The whole pixels of the point's cosine distance: <see cref="CircleSinePixels"/> a quarter turn ahead.</summary>
+    internal static int CircleCosinePixels(TrigonometryAngle angle, int radius) =>
+        CircleSinePixels(angle.TurnedBy(TrigonometryAngle.QuarterTurn), radius);
+
+    /// <summary>The whole pixels of the point's negative sine distance: <see cref="CircleSinePixels"/> a half turn ahead.</summary>
+    internal static int CircleNegativeSinePixels(TrigonometryAngle angle, int radius) =>
+        CircleSinePixels(angle.TurnedBy(TrigonometryAngle.HalfTurn), radius);
 
     /// <summary>
-    /// Sign-extends one native 8.8 velocity and shifts it into the signed 16.16 displacement
-    /// consumed by the shared enemy collision routines. Rio-family AI uses this exact
-    /// <c>INT16_SHL8</c> conversion on both axes.
+    /// The point on a circle at a trigonometry angle: the cosine distance in pixels as X and the negative sine distance
+    /// as Y, each no farther from the centre than the radius, a few blocks at most for every circling enemy.
     /// </summary>
-    internal static int ToEightBitVelocityDisplacement(ushort velocity) =>
-        new SnesSignedEightEight(velocity).ToSixteenSixteenDelta().RawValue;
+    internal static Offset16<RoomPixels> CircleOffset(TrigonometryAngle angle, int radius) => Offset16<RoomPixels>.Of(
+        CircleCosinePixels(angle, radius),
+        CircleNegativeSinePixels(angle, radius));
 
     /// <summary>
-    /// Returns the cartridge's modular absolute value of one signed 16-bit difference.
-    /// Value $8000 intentionally remains $8000: the 65816 negation wraps, just like this
-    /// unchecked host operation. Alcoon, Beetom, Work Robot, Polyp, and Namihe all consume
-    /// this exact bank-$A0 distance convention.
+    /// The sine distance of the point <paramref name="radius"/> pixels along <paramref name="angle"/>, in whole pixels and
+    /// fraction (#2537): the exact reach (<see cref="UnitComponent.ExactReachOf"/>) of the coarse half-wave's share
+    /// (<see cref="UnitComponent.CoarseHalfWaveOf"/>) along the radius the short circle product uses, reversed in the
+    /// turn's second half as <see cref="ShortCircleProduct"/> reverses it. Evir needs both parts for its spit's motion; an
+    /// enemy that only needs pixels uses the sine distances above.
     /// </summary>
-    internal static ushort WrappedMagnitude(ushort value) =>
-        unchecked((short)value) < 0 ? unchecked((ushort)-value) : value;
-
-    /// <summary>
-    /// Implements the shared bank-$A0 proximity helpers' strict <c>magnitude &lt; limit</c>
-    /// test. Equality is outside, and subtraction happens in wrapped 16-bit world space.
-    /// </summary>
-    internal static bool IsWithinStrictModularDistance(
-        ushort firstCoordinate,
-        ushort secondCoordinate,
-        ushort limit) =>
-        WrappedMagnitude(unchecked((ushort)(firstCoordinate - secondCoordinate))) < limit;
-
-    /// <summary>
-    /// Reads one signed 16.16 entry from <c>CommonEnemySpeeds_LinearlyIncreasing</c>.
-    /// <paramref name="byteOffset"/> is the native byte index, including the four-byte
-    /// positive/negative half selector used by several enemy parameter formats.
-    /// </summary>
-    internal static SnesSignedSixteenSixteen ReadLinearEnemySpeed(ushort byteOffset) =>
-        EnemyLinearSpeedDefinitions.Read(byteOffset);
-
-    /// <summary>
-    /// Reads one signed 16.16 entry from <c>CommonEnemySpeeds_QuadraticallyIncreasing</c>.
-    /// The logical table index is multiplied by the native eight-byte record size; the
-    /// negative half uses the separately stored, bug-compatible ROM negation rather than
-    /// negating the positive host integer.
-    /// </summary>
-    internal static int ReadQuadraticEnemySpeed(int tableIndex, bool negative) =>
-        EnemyQuadraticSpeedDefinitions.ReadDisplacement(
-            tableIndex * EnemyQuadraticSpeedDefinitions.RecordSize + (negative ? 4 : 0));
-
-    /// <summary>
-    /// Ports the integer result of <c>EightBitSineMultiplication</c> at $A0:B0DA. The SNES
-    /// routine multiplies an unsigned table byte by the low byte of radius, then negates the
-    /// integer and fractional words independently for angles with bit seven set. Returning
-    /// <c>-floor(product / 256)</c> therefore preserves its documented negative-fraction bug;
-    /// <c>Math.Sin</c> or a normal fixed-point negation would disagree by one pixel.
-    /// </summary>
-    internal static int ReadEightBitSineProduct(SnesByteAngle angle, ushort radius)
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="radius"/> is negative.</exception>
+    internal static SignedSixteenSixteen CircleSine(
+        TrigonometryAngle angle,
+        int radius)
     {
-        int byteAngle = angle.RawValue;
-        int sample = EnemyTrigonometryTables.EightBitHalfWave(byteAngle & EnemyByteAngleDefinitions.HalfWaveIndexMask);
-        int magnitude = SnesEightEight.Multiply(sample, SnesLittleEndian.LowByte(radius));
-        return byteAngle < EnemyByteAngleDefinitions.HalfTurn ? magnitude : -magnitude;
+        // The share is under one and the radius in use under 256 pixels, so the reach is under 256 pixels.
+        SignedSixteenSixteen reach = UnitComponent.CoarseHalfWaveOf(angle).ExactReachOf(ShortCircleProduct.RadiusInUse(radius));
+        return angle.IsInSecondHalf ? ShortCircleProduct.Reversed(reach) : reach;
     }
 
-    /// <summary>Ports <c>EightBitCosineMultiplication</c> at $A0:B0B2.</summary>
-    internal static int ReadEightBitCosineProduct(SnesByteAngle angle, ushort radius) =>
-        ReadEightBitSineProduct(angle.AddTableUnits(SnesByteAngle.QuarterTurn.RawValue), radius);
+    /// <summary>The point's cosine distance: <see cref="CircleSine"/> a quarter turn ahead, keeping its second-half reversal.</summary>
+    internal static SignedSixteenSixteen CircleCosine(
+        TrigonometryAngle angle,
+        int radius) =>
+        CircleSine(angle.TurnedBy(TrigonometryAngle.QuarterTurn), radius);
 
-    /// <summary>Ports <c>EightBitNegativeSineMultiplication</c> at $A0:B0C6.</summary>
-    internal static int ReadEightBitNegativeSineProduct(SnesByteAngle angle, ushort radius) =>
-        ReadEightBitSineProduct(angle.AddTableUnits(SnesByteAngle.HalfTurn.RawValue), radius);
-
-    /// <summary>
-    /// The point on a circle at an eight-bit angle: the cosine product as X and the negative-sine
-    /// product as Y, each truncated to its native sixteen-bit word.
-    /// </summary>
-    internal static Offset16<RoomPixels> CircleOffset(SnesByteAngle angle, ushort radius) => new(
-        unchecked((short)ReadEightBitCosineProduct(angle, radius)),
-        unchecked((short)ReadEightBitNegativeSineProduct(angle, radius)));
+    /// <summary>The point's negative sine distance: <see cref="CircleSine"/> a half turn ahead.</summary>
+    internal static SignedSixteenSixteen CircleNegativeSine(
+        TrigonometryAngle angle,
+        int radius) =>
+        CircleSine(angle.TurnedBy(TrigonometryAngle.HalfTurn), radius);
 
     /// <summary>
-    /// Returns the complete signed 16.16 result produced by the native eight-bit sine
-    /// multiplier, including its independent whole/fraction negation bug. Evir needs both
-    /// words for projectile motion; callers that only need pixels use the helpers above.
+    /// The velocity of <paramref name="wholePixels"/> whole pixels per update along <paramref name="angle"/> (#2539), angle
+    /// zero pointing right and a quarter turn on pointing up: the speed along each axis of the angle's share across and
+    /// down (<see cref="FineUnitComponent"/>). Each component is the share of the speed rounded down and then given its
+    /// direction, so it rounds toward zero: a component pointing left or up is exactly the reverse of the same component
+    /// pointing right or down.
     /// </summary>
-    internal static SnesSignedSixteenSixteen ReadEightBitSineFixedProduct(
-        SnesByteAngle angle,
-        ushort radius)
-    {
-        int byteAngle = angle.RawValue;
-        int sample = EnemyTrigonometryTables.EightBitHalfWave(byteAngle & EnemyByteAngleDefinitions.HalfWaveIndexMask);
-        ushort product = unchecked((ushort)(sample * (SnesLittleEndian.LowByte(radius))));
-        ushort whole = unchecked(SnesUnsignedEightEight.Whole(product));
-        ushort fraction = unchecked((ushort)SnesSixteenSixteen.FromEightEight(product));
-        if (byteAngle >= EnemyByteAngleDefinitions.HalfTurn)
-        {
-            // $A0:B11B and $B125 negate each word independently instead of carrying the
-            // fractional increment into the whole word. Preserve that documented ROM bug.
-            whole = unchecked((ushort)(~whole + 1));
-            fraction = unchecked((ushort)(~fraction + 1));
-        }
-        return SnesSignedSixteenSixteen.FromParts(unchecked((short)whole), fraction);
-    }
-
-    /// <summary>Rotates the native fixed sine multiplication by a quarter turn for cosine, retaining its negative-fraction behavior.</summary>
-    internal static SnesSignedSixteenSixteen ReadEightBitCosineFixedProduct(
-        SnesByteAngle angle,
-        ushort radius) =>
-        ReadEightBitSineFixedProduct(angle.AddTableUnits(SnesByteAngle.QuarterTurn.RawValue), radius);
-
-    /// <summary>Rotates the native fixed sine multiplication by a half turn to obtain negative sine.</summary>
-    internal static SnesSignedSixteenSixteen ReadEightBitNegativeSineFixedProduct(
-        SnesByteAngle angle,
-        ushort radius) =>
-        ReadEightBitSineFixedProduct(angle.AddTableUnits(SnesByteAngle.HalfTurn.RawValue), radius);
+    /// <param name="angle">The direction of the velocity.</param>
+    /// <param name="wholePixels">The speed along the direction in whole pixels per update, zero or more.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="wholePixels"/> is negative.</exception>
+    internal static FixedVector<RoomPixels> VelocityAlong(TrigonometryAngle angle, int wholePixels) => new(
+        FineUnitComponent.AcrossOf(angle).SpeedAt(wholePixels),
+        FineUnitComponent.DownOf(angle).SpeedAt(wholePixels));
 
     /// <summary>
-    /// Ports one half of <c>Do_Some_Math_With_Sine_Cosine_Terrible_Label_Name</c> at
-    /// $A0:B643. The routine reads a 16-bit unsigned quarter-circle sample, multiplies it
-    /// by an unsigned 16-bit magnitude, and returns the complete 16.16 product. Callers
-    /// supply either $40 (absolute cosine) or $80 (absolute sine) as the angle offset.
-    /// Keeping sample generation deterministic avoids host floating-point rounding and makes the raw
-    /// velocity words directly comparable with the SNES multiplication result.
+    /// The velocity of <paramref name="wholePixels"/> whole pixels per update, none or more, along <paramref name="angle"/>'s
+    /// sine: the signed sine, which peaks at one pixel per update, times the whole speed. The product of a whole speed
+    /// loses nothing, so it is the sine scaled exactly; the behaviours that read the sine itself as a velocity take one
+    /// pixel.
     /// </summary>
-    internal static int ReadUnsignedSineMagnitudeProduct(
-        SnesByteAngle angle,
-        ushort magnitude,
-        ushort angleOffset)
-    {
-        int tableIndex = angle.AddTableUnits(angleOffset).RawValue & EnemyByteAngleDefinitions.HalfWaveIndexMask;
-        ushort sample = EnemyTrigonometryTables.UnsignedHalfWave(tableIndex);
-        uint product = (uint)sample * magnitude;
-        return unchecked((int)product);
-    }
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="wholePixels"/> is negative.</exception>
+    internal static SignedEightEight SineVelocity(TrigonometryAngle angle, int wholePixels) =>
+        SpeedAlongAngle.Along(SignedEightEight.FromPixels(wholePixels >= 0
+            ? wholePixels
+            : throw new ArgumentOutOfRangeException(nameof(wholePixels), wholePixels, "A sine velocity's speed is none or more.")), angle);
 
-    /// <summary>The absolute cosine half of the angle-to-vector routine: the sample a quarter turn ahead.</summary>
-    internal static int ReadAbsoluteCosineProduct(SnesByteAngle angle, ushort magnitude) =>
-        ReadUnsignedSineMagnitudeProduct(angle, magnitude, SnesAngle.QuarterTurn.TableIndex);
-
-    /// <summary>The absolute sine half of the angle-to-vector routine: the sample a half turn ahead.</summary>
-    internal static int ReadAbsoluteSineProduct(SnesByteAngle angle, ushort magnitude) =>
-        ReadUnsignedSineMagnitudeProduct(angle, magnitude, SnesAngle.HalfTurn.TableIndex);
-
-    /// <summary>Whether a table angle's cosine component is negative: the native tests bit 7 of the angle plus a quarter turn.</summary>
-    internal static bool CosineIsNegative(SnesByteAngle angle) => angle.AddTableUnits(SnesByteAngle.QuarterTurn.RawValue).RawValue >= SnesByteAngle.HalfTurn.RawValue;
-
-    /// <summary>Whether a table angle's sine component is negative: the native tests bit 7 of the angle plus a half turn.</summary>
-    internal static bool SineIsNegative(SnesByteAngle angle) => angle.AddTableUnits(SnesByteAngle.HalfTurn.RawValue).RawValue >= SnesByteAngle.HalfTurn.RawValue;
-
-    /// <summary>Multiplies a signed sine-table sample by speed with the cartridge's fixed-point rounding.</summary>
-    internal static ushort MultiplyCartridgeSinCos(ushort speed, SnesByteAngle angle) =>
-        EnemyTrigonometryTables.MultiplySignedSine(speed, angle);
-
-    /// <summary>Tests the sign of the low sixteen bits as a 65816 word, ignoring higher host bits.</summary>
-    internal static bool IsNegative16(int value) => (short)unchecked((ushort)value) < 0;
+    /// <summary>
+    /// The part of <paramref name="speed"/> along <paramref name="angle"/>'s sine, rounding toward zero as the game does
+    /// (<see cref="SpeedAlongAngle.Along"/>); a quarter turn ahead gives the cosine part.
+    /// </summary>
+    internal static SignedEightEight SineSpeed(SignedEightEight speed, TrigonometryAngle angle) =>
+        SpeedAlongAngle.Along(speed, angle);
 }

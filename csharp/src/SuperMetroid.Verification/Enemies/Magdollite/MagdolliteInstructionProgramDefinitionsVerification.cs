@@ -1,11 +1,12 @@
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Cartridge;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Magdollite;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies.Magdollite;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -22,137 +23,159 @@ internal static class MagdolliteInstructionProgramDefinitionsVerification
 
     /// <summary>Compares compiled words to the cartridge and exercises all Magdollite program families without runtime instruction reads.</summary>
     internal static void VerifyMagdolliteInstructionProgramDefinitions(
-        SuperMetroidAddressSpace rom)
+        CartridgeImportAddressSpace rom)
     {
-        Suite(nameof(VerifyIdle), () => VerifyIdle(MagdolliteProgram.LeftIdle, "left"));
-        Suite(nameof(VerifyIdle), () => VerifyIdle(MagdolliteProgram.RightIdle, "right"));
-        Suite(nameof(VerifyThrow), () => VerifyThrow(MagdolliteProgram.LeftThrow, "left"));
-        Suite(nameof(VerifyThrow), () => VerifyThrow(MagdolliteProgram.RightThrow, "right"));
-        Suite(nameof(VerifySubmerge), () => VerifySubmerge(MagdolliteProgram.LeftSubmerge, "left"));
-        Suite(nameof(VerifySubmerge), () => VerifySubmerge(MagdolliteProgram.RightSubmerge, "right"));
-        Suite(nameof(VerifyEmerge), () => VerifyEmerge(MagdolliteProgram.LeftEmerge, "left"));
-        Suite(nameof(VerifyEmerge), () => VerifyEmerge(MagdolliteProgram.RightEmerge, "right"));
+        Suite(nameof(VerifyIdle), () => VerifyIdle(MagdolliteHeadSegment.LeftIdle, "left"));
+        Suite(nameof(VerifyIdle), () => VerifyIdle(MagdolliteHeadSegment.RightIdle, "right"));
+        Suite(nameof(VerifyThrow), () => VerifyThrow(MagdolliteOverlaySegment.LeftThrow, "left"));
+        Suite(nameof(VerifyThrow), () => VerifyThrow(MagdolliteOverlaySegment.RightThrow, "right"));
+        Suite(nameof(VerifySubmerge), () => VerifySubmerge(MagdolliteHeadSegment.LeftSubmerge, "left"));
+        Suite(nameof(VerifySubmerge), () => VerifySubmerge(MagdolliteHeadSegment.RightSubmerge, "right"));
+        Suite(nameof(VerifyEmerge), () => VerifyEmerge(MagdolliteHeadSegment.LeftEmerge, "left"));
+        Suite(nameof(VerifyEmerge), () => VerifyEmerge(MagdolliteHeadSegment.RightEmerge, "right"));
 
-        MagdolliteProgram[] pillarPrograms =
+        MagdolliteBodySegment[] pillarPrograms =
         [
-            MagdolliteProgram.PillarPhase0,
-            MagdolliteProgram.PillarPhase1,
-            MagdolliteProgram.PillarPhase2,
-            MagdolliteProgram.PillarPhase3,
-            MagdolliteProgram.PillarPhase4,
-            MagdolliteProgram.PillarPhase5,
-            MagdolliteProgram.PillarPhase6,
-            MagdolliteProgram.PillarPhase7,
+            MagdolliteBodySegment.OneSegmentPillar,
+            MagdolliteBodySegment.TwoSegmentPillar,
+            MagdolliteBodySegment.ThreeSegmentPillar,
+            MagdolliteBodySegment.FourSegmentPillar,
+            MagdolliteBodySegment.FiveSegmentPillar,
+            MagdolliteBodySegment.SixSegmentPillar,
+            MagdolliteBodySegment.SevenSegmentPillar,
+            MagdolliteBodySegment.EightSegmentPillar,
         ];
         for (int phase = 0; phase < pillarPrograms.Length; phase++)
-            VerifyStaticProgram(pillarPrograms[phase], MagdollitePart.RisingBody, $"pillar {phase}");
-        Suite(nameof(VerifyStaticProgram), () => VerifyStaticProgram(
-            MagdolliteProgram.PillarCap,
-            MagdollitePart.TrackingOverlay,
-            "pillar cap"));
+            VerifyPillar(pillarPrograms[phase], $"pillar {phase}");
+        Suite(nameof(VerifyCap), VerifyCap);
 
         Suite(nameof(MagdolliteAnimationsVerification.VerifyMagdolliteAnimations), () => MagdolliteAnimationsVerification.VerifyMagdolliteAnimations(rom));
         Console.WriteLine("Magdollite: idle, throw, submerge, emerge, pillar and cap programs with their cues pass.");
 
-        void VerifyIdle(MagdolliteProgram program, string direction)
+        void VerifyIdle(MagdolliteHeadSegment program, string direction)
         {
-            (RoomEnemySystem enemies, RoomEnemySlot slot, MagdolliteEnemyState state) =
-                CreateSystem(MagdollitePart.Head);
-            Install(slot, state, program);
-            RunFrames(enemies, slot, 55);
-            AssertEqual(program, state.Program.Program,
+            (RoomEnemySystem enemies, RoomEnemyPlace place, MagdollitePartState part) =
+                CreateSystem(typeof(MagdolliteHeadState));
+            var state = (MagdolliteHeadState)part;
+            state.Playback = new(MagdolliteHeadAnimations.StartingWith(program), AnimationPlace.StartOfAnimation);
+            place.AnimationClock.Restart();
+            RunFrames(enemies, place, 55);
+            AssertEqual(program, state.Playback.Animation.Phases[state.Playback.Place.Phase].Segment,
                 $"Magdollite {direction} idle remains inside its loop");
         }
 
-        void VerifyThrow(MagdolliteProgram program, string direction)
+        void VerifyThrow(MagdolliteOverlaySegment program, string direction)
         {
-            (RoomEnemySystem enemies, RoomEnemySlot slot, MagdolliteEnemyState state) =
-                CreateSystem(MagdollitePart.TrackingOverlay);
-            state.ThrowOrigin = slot.Position.Whole;
-            Install(slot, state, program);
-            RunFrames(enemies, slot, 80);
-            AssertEqual(SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, 0x0061), (enemies.MagdolliteBehavior.LastMagdolliteSoundEffect ?? throw new InvalidOperationException("Verification requires enemies.MagdolliteBehavior.LastMagdolliteSoundEffect.")),
+            (RoomEnemySystem enemies, RoomEnemyPlace place, MagdollitePartState state) =
+                CreateSystem(typeof(MagdolliteOverlayState));
+            var overlay = (MagdolliteOverlayState)state;
+            overlay.ThrowOrigin = place.Position.Whole;
+            // The hand waits for the throw it starts (#2439).
+            overlay.Action = MagdolliteOverlayAction.WaitingForThrowAnimation;
+            overlay.Playback = new(MagdolliteOverlayAnimations.StartingWith(program), AnimationPlace.StartOfAnimation);
+            place.AnimationClock.Restart();
+            RunFrames(enemies, place, 80);
+            AssertEqual(EnemySound.FireSpit, (enemies.Audio.LatestSound ?? throw new InvalidOperationException("Verification requires a pending Magdollite sound.")),
                 $"Magdollite {direction} throw sound");
             AssertEqual(3,
                 enemies.Projectiles.EnemyProjectiles.Count(projectile =>
                     projectile.Kind == RoomEnemyProjectileKind.LavaThrownByMagdollite),
                 $"Magdollite {direction} throw projectile count");
-            AssertTrue(!state.AnimationBusy,
-                $"Magdollite {direction} throw releases animation wait");
+            AssertEqual(MagdolliteOverlayAction.Thrown, overlay.Action,
+                $"Magdollite {direction} throw finishes the hand's wait");
         }
 
-        void VerifySubmerge(MagdolliteProgram program, string direction)
+        void VerifySubmerge(MagdolliteHeadSegment program, string direction)
         {
-            (RoomEnemySystem enemies, RoomEnemySlot head, MagdolliteEnemyState state) =
-                CreateSystem(MagdollitePart.Head);
-            Install(head, state, program);
+            (RoomEnemySystem enemies, RoomEnemyPlace head, MagdollitePartState state) =
+                CreateSystem(typeof(MagdolliteHeadState));
+            // The head waits for the submerge it starts (#2439).
+            ((MagdolliteHeadState)state).Action = MagdolliteHeadAction.WaitingForAttackAnimation;
+            ((MagdolliteHeadState)state).Playback = new(MagdolliteHeadAnimations.StartingWith(program), AnimationPlace.StartOfAnimation);
+            head.AnimationClock.Restart();
             RunFrames(enemies, head, 80);
-            AssertTrue(!state.AnimationBusy,
-                $"Magdollite {direction} submerge releases animation wait");
-            AssertTrue(!enemies.SlotTable.Slots[1].Properties.HasAny(EnemyProperties.Invisible),
+            AssertEqual(MagdolliteHeadAction.Submerged, ((MagdolliteHeadState)state).Action,
+                $"Magdollite {direction} submerge finishes the head's wait");
+            AssertTrue(!enemies.Places.InUpdateOrder[1].Presence.HasAny(EnemyPresence.Hidden),
                 $"Magdollite {direction} submerge reveals pillar");
-            AssertTrue(!enemies.SlotTable.Slots[2].Properties.HasAny(EnemyProperties.Invisible),
+            AssertTrue(!enemies.Places.InUpdateOrder[2].Presence.HasAny(EnemyPresence.Hidden),
                 $"Magdollite {direction} submerge reveals hand");
         }
 
-        void VerifyEmerge(MagdolliteProgram program, string direction)
+        void VerifyEmerge(MagdolliteHeadSegment program, string direction)
         {
-            (RoomEnemySystem enemies, RoomEnemySlot head, MagdolliteEnemyState state) =
-                CreateSystem(MagdollitePart.Head);
-            enemies.SlotTable.Slots[1].Properties =
-                enemies.SlotTable.Slots[1].Properties.Without(EnemyProperties.Invisible);
-            enemies.SlotTable.Slots[2].Properties =
-                enemies.SlotTable.Slots[2].Properties.Without(EnemyProperties.Invisible);
-            Install(head, state, program);
+            (RoomEnemySystem enemies, RoomEnemyPlace head, MagdollitePartState state) =
+                CreateSystem(typeof(MagdolliteHeadState));
+            enemies.Places.InUpdateOrder[1].Presence = enemies.Places.InUpdateOrder[1].Presence.Without(EnemyPresence.Hidden);
+            enemies.Places.InUpdateOrder[2].Presence = enemies.Places.InUpdateOrder[2].Presence.Without(EnemyPresence.Hidden);
+            // The head waits for the emergence it starts (#2439).
+            ((MagdolliteHeadState)state).Action = MagdolliteHeadAction.WaitingForReturnAnimation;
+            ((MagdolliteHeadState)state).Playback = new(MagdolliteHeadAnimations.StartingWith(program), AnimationPlace.StartOfAnimation);
+            head.AnimationClock.Restart();
             RunFrames(enemies, head, 80);
-            AssertTrue(!state.AnimationBusy,
-                $"Magdollite {direction} emerge releases animation wait");
-            AssertTrue(enemies.SlotTable.Slots[1].Properties.HasAny(EnemyProperties.Invisible),
+            AssertEqual(MagdolliteHeadAction.Surfaced, ((MagdolliteHeadState)state).Action,
+                $"Magdollite {direction} emerge finishes the head's wait");
+            AssertTrue(enemies.Places.InUpdateOrder[1].Presence.HasAny(EnemyPresence.Hidden),
                 $"Magdollite {direction} emerge hides pillar");
-            AssertTrue(enemies.SlotTable.Slots[2].Properties.HasAny(EnemyProperties.Invisible),
+            AssertTrue(enemies.Places.InUpdateOrder[2].Presence.HasAny(EnemyPresence.Hidden),
                 $"Magdollite {direction} emerge hides hand");
         }
 
-        void VerifyStaticProgram(MagdolliteProgram program, MagdollitePart part, string name)
+        void VerifyPillar(MagdolliteBodySegment program, string name)
         {
-            (RoomEnemySystem enemies, RoomEnemySlot slot, MagdolliteEnemyState state) = CreateSystem(part);
-            Install(slot, state, program);
-            RunFrames(enemies, slot, 3);
-            // The cursor rests on the program's sleep step.
-            AssertEqual(program, state.Program.Program, $"Magdollite {name} stays in its program");
-            AssertTrue(MagdolliteAnimations.Programs.Steps(program)[state.Program.Position] is AnimationProgramStep<MagdolliteProgram, MagdolliteFrame, MagdolliteCue>.HoldStep, $"Magdollite {name} reaches terminal sleep");
+            (RoomEnemySystem enemies, RoomEnemyPlace place, MagdollitePartState part) = CreateSystem(typeof(MagdolliteBodyState));
+            var state = (MagdolliteBodyState)part;
+            state.Playback = new(MagdolliteBodyAnimations.StartingWith(program), AnimationPlace.StartOfAnimation);
+            place.AnimationClock.Restart();
+            RunFrames(enemies, place, 3);
+            AssertHeldAtEnd(state.Playback, program, name);
+        }
+
+        void VerifyCap()
+        {
+            (RoomEnemySystem enemies, RoomEnemyPlace place, MagdollitePartState part) = CreateSystem(typeof(MagdolliteOverlayState));
+            var state = (MagdolliteOverlayState)part;
+            state.Playback = new(MagdolliteOverlayAnimations.StartingWith(MagdolliteOverlaySegment.PillarCap), AnimationPlace.StartOfAnimation);
+            place.AnimationClock.Restart();
+            RunFrames(enemies, place, 3);
+            AssertHeldAtEnd(state.Playback, MagdolliteOverlaySegment.PillarCap, "pillar cap");
+        }
+
+        // The playback holds past the last beat of an animation that holds there.
+        static void AssertHeldAtEnd<TSegment>(AnimationPlayback<TSegment> playback, TSegment program, string name) where TSegment : struct
+        {
+            AssertEqual(program, playback.Animation.Phases[playback.Place.Phase].Segment, $"Magdollite {name} stays in its program");
+            AssertTrue(playback.Animation.End is AnimationEnd.Hold &&
+                playback.Place == AnimationPlace.HoldingIn(playback.Animation.Phases.Count - 1, playback.Animation.Phases[^1].BeatCount),
+                $"Magdollite {name} reaches terminal sleep");
         }
 
         CreateSystemResult CreateSystem(
-            MagdollitePart selectedPart)
+            Type selectedPart)
         {
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-            Action<RoomEnemySlot, SamusState?> initialize = enemies.MagdolliteBehavior.InitializeMagdollite;
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+            Action<RoomEnemyPlace, SamusState> initialize = static (place, samus) => place.InitializeAsPlaced(samus);
             for (int index = 0; index < 3; index++)
             {
-                RoomEnemySlot member = enemies.SlotTable.Slots[index];
-                member.Bind(EnemyDefinitionId.Magdollite, member.Definition);
-                member.Bind(member.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = 0xa8 });
-                member.SetSpawnParameter1((ushort)index);
-                member.SetSpawnParameter2(0);
+                RoomEnemyPlace member = enemies.Places.InUpdateOrder[index];
+                member.SetSpawnParameter1(EnemyDefinitionId.Magdollite, (ushort)index);
+                member.SetSpawnParameter2(EnemyDefinitionId.Magdollite, 0);
+                member.Bind(EnemyDefinitionId.Magdollite, member.KeptDefinition);
+                member.Bind(member.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
                 member.Position = member.Position.WithWhole(new(0x0080, 0x0080));
-                initialize(member, null);
+                initialize(member, RoomEnemyFrameFixtures.StandaloneSamus());
             }
 
-            RoomEnemySlot selected = enemies.SlotTable.Slots[(int)selectedPart];
-            return new CreateSystemResult(enemies, selected, (enemies.MagdolliteStates[(int)selectedPart] ?? throw new InvalidOperationException("Verification requires the initialized Magdollite state.")));
+            // Each placement spawned as the part its parameter names; the selected part is the one whose state's type names
+            // it (#2474).
+            int position = Enumerable.Range(0, 3).Single(index => enemies.MagdolliteStates[index]?.GetType() == selectedPart);
+            RoomEnemyPlace selected = enemies.Places.InUpdateOrder[position];
+            return new CreateSystemResult(enemies, selected, (enemies.MagdolliteStates[position] ?? throw new InvalidOperationException("Verification requires the initialized Magdollite state.")));
         }
 
-        static void Install(RoomEnemySlot slot, MagdolliteEnemyState state, MagdolliteProgram program)
+        static void RunFrames(RoomEnemySystem enemies, RoomEnemyPlace place, int frames)
         {
-            state.Program = AnimationProgramCursor<MagdolliteProgram>.Start(program);
-            slot.InstructionTimer = NativeCountdown.Start(1);
-            slot.Timer = NativeCountdown.Start(0);
-        }
-
-        static void RunFrames(RoomEnemySystem enemies, RoomEnemySlot slot, int frames)
-        {
-            object?[] arguments = [slot, null, null, Position16<RoomPixels>.Zero, SnesButton.None];
+            object?[] arguments = [place, null, null, Position16<RoomPixels>.Zero, default(GameplayAction)];
             for (int frame = 0; frame < frames; frame++)
                 EnemyInstructionRunner.Process(arguments);
         }

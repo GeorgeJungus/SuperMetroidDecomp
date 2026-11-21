@@ -1,4 +1,5 @@
 using SuperMetroid.Core.Samus.Poses;
+using SuperMetroid.Core.Samus.Projectiles;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Rooms;
@@ -25,17 +26,17 @@ internal static class DoorSoundsDuringPowerBombVerification
     /// </summary>
     internal static void VerifyDoorSoundsDuringPowerBomb()
     {
-        var random = new CartridgeRandom();
-        SuperMetroidRuntime runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true, random: random);
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        var random = new SharedRandom();
+        var game = CreateRetailGameFixture(new SuperMetroid.Core.Saves.SaveSlotStore(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps), renderGameplayFrames: false, random: random);
+        SuperMetroidRuntime runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true, random: random, audio: game.AudioForVerification);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.LandingSite);
-        runtime.Player.IntroducedSamus.Control.LockHandlers();
-        var game = CreateRetailGameFixture(new SuperMetroid.Core.Saves.SaveSlotStore(), renderGameplayFrames: false, random: random);
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.LandingSite);
+        runtime.Player.Samus.Control.LockOutPlayer();
         game.AdoptRuntime(runtime);
-        game.Session.LastAudioRoomState = runtime.Room.LoadedRoom.State;
-        game.GameState = SuperMetroidGameState.MainGameplay;
+        global::SuperMetroid.Core.PrivateState.Set(game.Session, "LastAudioRoomState", (global::SuperMetroid.Core.World.RoomStates.RoomStateSettings?)(runtime.Room.LoadedRoom.State));
+        game.Session.Enter(SuperMetroidGameState.MainGameplay);
         game.Step(0);
 
         var level = runtime.Room.LoadedLevelData;
@@ -45,24 +46,24 @@ internal static class DoorSoundsDuringPowerBombVerification
         {
             var block = level.GetCollisionBlock(new(checked((ushort)x), checked((ushort)y)));
             if (block.CollisionType != RoomCollisionType.DoorBlock) continue;
-            level.ResolveDoorCollision(block.Bts.Value, runtime.Player.IntroducedSamus.Pose.ForRoomCollision(), true);
+            runtime.MeetDoorBlock(block, runtime.Player.Samus.Pose.ForRoomCollision());
             selected = true;
         }
         AssertTrue(selected, "Landing Site has an exit");
 
-        runtime.PowerBombExplosionStatus = 0x8000;
+        runtime.Room.LoadedScope.BombProjectiles.PowerBombExplosion.ForceActive(true);
         var audio = game.AudioForVerification;
-        byte library1 = audio.SoundQueueForVerification(0).Next;
-        byte library2 = audio.SoundQueueForVerification(1).Next;
-        game.GameState = SuperMetroidGameState.HitDoorBlock;
+        SoundRequestsMark library1 = audio.MarkSoundRequestsForVerification(SoundEffectLibrary.Samus);
+        SoundRequestsMark library2 = audio.MarkSoundRequestsForVerification(SoundEffectLibrary.Enemies);
+        game.Session.Enter(DoorTransitionStep.EnteringDoor);
         game.Step(0);
 
         AssertEqual(DoorTransitionPhase.WaitForSoundQueues, game.DoorTransitionPhaseForVerification,
             "the entry frame begins the door sound wait");
-        AssertEqual(library1, audio.SoundQueueForVerification(0).Next, "library one's cancel is dropped");
-        AssertEqual(library2, audio.SoundQueueForVerification(1).Next, "library two's $71 is dropped");
+        AssertEqual(0, audio.SoundsQueuedSinceForVerification(library1).Count, "library one's cancel is dropped");
+        AssertEqual(0, audio.SoundsQueuedSinceForVerification(library2).Count, "library two's $71 is dropped");
         game.Step(0);
-        AssertEqual(DoorTransitionPhase.FadeOutSourcePalette, game.DoorTransitionPhaseForVerification,
+        AssertEqual(DoorTransitionPhase.FadeOutSourceRoom, game.DoorTransitionPhaseForVerification,
             "$E29E finds the rings empty on its first check");
         Console.WriteLine("  Door sounds during a power bomb: the cancels are dropped and the wait ends at once.");
     }

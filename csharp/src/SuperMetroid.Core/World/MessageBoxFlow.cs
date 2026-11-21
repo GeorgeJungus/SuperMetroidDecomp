@@ -1,9 +1,9 @@
+using SuperMetroid.Core.Enemies.Gunship;
 using SuperMetroid.Core.Progression;
-using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Rooms.RoomObjects;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Abilities;
-using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Saves;
 using SuperMetroid.Core.Gameplay;
 using SuperMetroid.Core.Hud;
@@ -11,189 +11,165 @@ using SuperMetroid.Core.Hud;
 namespace SuperMetroid.Core.World;
 
 /// <summary>
-/// Message box outcomes: selection sounds, save-station persistence, suit pickups and the gunship exit sound that
-/// follow a box closing.
+/// Message box outcomes: what waits for an open box to close (<see cref="MessageBoxOutcome"/>), the save-station
+/// persistence and suit transformation that follow a box closing, and the sounds a box's updates make outside gameplay's
+/// own requests.
 /// </summary>
 internal sealed class MessageBoxFlow
 {
     /// <summary>Provides gameplay freeze state for HUD counter refresh after a box closes.</summary>
     private readonly GameplayTimeFreeze _freeze;
-    /// <summary>Refreshes counters and queues uploads when message completion lacks a suspended frame tail.</summary>
+    /// <summary>Refreshes the HUD counters after the box closes, unless the resumed update shows them itself.</summary>
     private readonly HudState _hud;
-    /// <summary>Publishes the confirmation choice consumed by save-station and gunship flows.</summary>
-    private readonly GameplayMessageBoxState _messageBox;
-    /// <summary>Supplies Samus inventory and state for HUD refresh and suit pickup.</summary>
-    private readonly SamusFrameState _player;
-    /// <summary>Supplies level data and camera for resumed PLM drawing.</summary>
-    private readonly ActiveRoomState _room;
-    /// <summary>Starts Varia or Gravity transformation after its suspended PLM resumes.</summary>
+    /// <summary>Starts Varia or Gravity transformation after its suspended room object resumes.</summary>
     private readonly SamusSuitPickupState _suitPickup;
-    /// <summary>Marks accepted gunship and room station saves in area progression bits.</summary>
-    private readonly Bank80SystemState _system;
-    /// <summary>Queues HUD graphics when message completion runs outside a suspended frame.</summary>
-    private readonly VramWriteQueue _vramWrites;
+    /// <summary>Records the area's save stations where an accepted gunship or room save is made.</summary>
+    private readonly SharedGameState _system;
+    /// <summary>The runtime's audio requests, which the HUD update after a message box queues its selection sound into.</summary>
+    private readonly GameplayAudioRequests _audioRequests;
 
-    /// <summary>Retains the runtime owners needed to resolve message outcomes after NMI-only execution.</summary>
+    /// <summary>Retains the runtime owners needed to resolve message outcomes once the box closes.</summary>
     internal MessageBoxFlow(MessageBoxFlowDependencies dependencies)
     {
         _freeze = dependencies.Freeze;
         _hud = dependencies.Hud;
-        _messageBox = dependencies.MessageBox;
-        _player = dependencies.Player;
-        _room = dependencies.Room;
         _suitPickup = dependencies.SuitPickup;
         _system = dependencies.System;
-        _vramWrites = dependencies.VramWrites;
+        _audioRequests = Ensure.NotNull(dependencies.AudioRequests);
     }
-    /// <summary>Suit transformation to start when its item message returns to the PLM.</summary>
-    private SamusSuitPickupKind? _pendingSuitPickup;
-    /// <summary>Station prompt waiting for a yes/no result from message box $17.</summary>
-    private StationActivationEvent? _pendingSaveStation;
-    /// <summary>Station animation to finish after its confirmation message closes.</summary>
-    private StationActivationEvent? _pendingSaveStationCompletion;
 
-    /// <summary>Whether a suit transformation waits for its item message to close.</summary>
-    internal bool HasPendingSuitPickup => _pendingSuitPickup is not null;
-
-    /// <summary>Whether a save station waits for its confirmation or completion message.</summary>
-    internal bool HasPendingSaveStationWork => _pendingSaveStation is not null || _pendingSaveStationCompletion is not null;
-
-    /// <summary>Holds a suit transformation until its item message returns to the PLM.</summary>
-    internal void AwaitSuitPickup(SamusSuitPickupKind suit) => _pendingSuitPickup = suit;
-
-    /// <summary>Holds a save station until message $17's yes/no answer.</summary>
-    internal void AwaitSaveConfirmation(StationActivationEvent station) => _pendingSaveStation = station;
-
-    /// <summary>Holds a save station's animation until its completion message closes.</summary>
-    internal void AwaitSaveCompletion(StationActivationEvent station) => _pendingSaveStationCompletion = station;
-    /// <summary>Confirmed area and station identity awaiting frontend SRAM persistence.</summary>
-    private SaveStationPersistenceRequest? _completedSaveStation;
-
-    /// <summary>One-frame bank-$85 request for the save selector's library-one sound $37.</summary>
-    public bool MessageBoxSelectionSoundRequestedThisFrame { get; internal set; }
+    /// <summary>What waits for the open message box to close, or null when the box waits for nothing or none is open.</summary>
+    private MessageBoxOutcome? _awaitingClose;
 
     /// <summary>
-    /// Returns and clears the message selector's momentary sound publication.
+    /// The sounds the message box's updates made outside gameplay's own requests since the frontend last took them, in
+    /// the order they happened: the save choice's move, the gunship's saving sound as its accepted prompt closes and the
+    /// gunship's entrance pad opening as its prompt returns.
+    /// </summary>
+    private readonly List<SoundRequest> _sounds = [];
+
+    /// <summary>Whether an outcome waits for the open message box to close.</summary>
+    internal bool HasPendingOutcome => _awaitingClose is not null;
+
+    /// <summary>Holds <paramref name="outcome"/> until the message box it opens with closes.</summary>
+    /// <exception cref="InvalidDataException">Another outcome already waits: two message boxes opened at once.</exception>
+    internal void Await(MessageBoxOutcome outcome)
+    {
+        Ensure.NotNull(outcome);
+        if (_awaitingClose is not null)
+            throw new InvalidDataException($"{outcome} attempted to replace {_awaitingClose}, which still waits for its message box.");
+        _awaitingClose = outcome;
+    }
+
+    /// <summary>The save choice moved on this update, which plays the menu cursor's sound.</summary>
+    internal void SaveChoiceMoved() =>
+        _sounds.Add(new SoundRequest(SamusSound.MenuCursor, SoundRequestPriority.Normal));
+
+    /// <summary>The gunship's accepted save closed its prompt on this update, which starts the saving sound.</summary>
+    internal void GunshipSavingSoundStarted() =>
+        _sounds.Add(new SoundRequest(SamusSound.Saving, SoundRequestPriority.Normal));
+
+    /// <summary>
+    /// Takes the sounds the message box's updates have made since the last take, in the order they were made.
     /// </summary>
     /// <remarks>
-    /// Message boxes advance through an NMI-only path and therefore do not increment
-    /// <see cref="AcceptedFrameBoundary.CompletedGameplayAudioPublication"/>. Giving this publisher explicit
-    /// consume semantics keeps it audible once without reopening stale gameplay lists.
+    /// Message-box updates run no gameplay; the frontend queues these at the update's end, after the room's music, as its
+    /// own boundary's requests.
     /// </remarks>
-    public bool ConsumeMessageBoxSelectionSoundRequest()
+    public IReadOnlyList<SoundRequest> TakeSounds()
     {
-        bool requested = MessageBoxSelectionSoundRequestedThisFrame;
-        MessageBoxSelectionSoundRequestedThisFrame = false;
-        return requested;
+        SoundRequest[] taken = [.. _sounds];
+        _sounds.Clear();
+        return taken;
     }
 
     /// <summary>
-    /// Returns and clears a confirmed save-station request. SRAM encoding remains owned by
-    /// the frontend because it owns the selected file slot; the runtime supplies only the
-    /// cartridge area/station identity and already-mutated gameplay state.
+    /// Applies the effects that follow a message box closing: the box hands its <paramref name="closing"/>, with a save
+    /// confirmation's answer, to the outcome that waited on it.
     /// </summary>
-    public SaveStationPersistenceRequest? ConsumeSaveStationPersistenceRequest()
+    /// <returns>
+    /// The save the answer completed (#2514), whose file the frontend writes to the selected slot after the update, as it
+    /// owns the slot; the runtime supplies only the load station and the already-changed gameplay state. Null when the
+    /// close completed no save.
+    /// </returns>
+    /// <exception cref="InvalidDataException">The close and the outcome waiting on it do not belong together.</exception>
+    internal SaveStationPersistenceRequest? ResolveClosedMessageBox(MessageBoxStep.Closed closing, bool frameSuspended, RoomScope room, SamusState samus)
     {
-        SaveStationPersistenceRequest? request = _completedSaveStation;
-        _completedSaveStation = null;
-        return request;
-    }
-
-    /// <summary>Applies the effects that follow a message box closing.</summary>
-    internal void ResolveClosedMessageBox(bool frameSuspended, IRoomPlms plms, SamusBombProjectileSystem bombProjectiles, RoomScope room)
-    {
-        if (room.Enemies.Gunship.SavePromptPending)
+        Ensure.NotNull(closing);
+        MessageBoxOutcome? outcome = _awaitingClose;
+        _awaitingClose = null;
+        if (closing is MessageBoxStep.Answered answer)
         {
-            bool accepted = _messageBox.ConsumeConfirmationResult()
-                ?? throw new InvalidDataException("Gunship message closed without a save selection.");
-            room.Enemies.Gunship.AnswerSavePrompt(accepted);
-            _gunshipExitSoundRequested = true;
-            if (accepted)
+            // Only a save prompt's box answers, and only a save prompt's outcome waits for its answer.
+            return outcome switch
             {
-                _system.MarkSaveStationUsed(AreaId.Crateria, 0);
-                _completedSaveStation = new SaveStationPersistenceRequest(AreaId.Crateria, 0);
-            }
-            return;
+                MessageBoxOutcome.GunshipSaveAnswer gunship => ResolveGunshipSaveAnswer(gunship.Prompt, answer.Choice),
+                MessageBoxOutcome.SaveConfirmation confirmation => ResolveSaveConfirmation(room, confirmation.Station, answer.Choice),
+                _ => throw new InvalidDataException(
+                    $"The message box closed with {answer.Choice}, but what waited on it ('{outcome}') waits for no answer."),
+            };
+        }
+        switch (outcome)
+        {
+            case MessageBoxOutcome.GunshipSaveAnswer or MessageBoxOutcome.SaveConfirmation:
+                throw new InvalidDataException($"{outcome} waited for an answer its message box closed without.");
+            case MessageBoxOutcome.SaveCompletion completion:
+                room.RoomObjects.Stations.CompleteSaveStation(completion.Station);
+                break;
+            case MessageBoxOutcome.SuitTransformation:
+            case null:
+                break;
+            default:
+                throw new InvalidOperationException($"Undefined message-box outcome {outcome}.");
         }
 
-        if (_pendingSaveStation is { } saveStation)
-        {
-            bool? accepted = _messageBox.ConsumeConfirmationResult();
-            if (accepted is null)
-            {
-                throw new InvalidDataException(
-                    "Save-station message $17 closed without publishing a selection.");
-            }
-            _pendingSaveStation = null;
-            RoomLevelData level = _room.LevelData ?? throw new InvalidOperationException(
-                "A save-station message returned without active room level data.");
-            if (_room.Camera is null)
-                throw new InvalidOperationException("A save-station message returned without an active room.");
-            bool saving = plms.Stations.ResolveSaveStationConfirmation(saveStation, accepted.Value, level);
-            if (saving)
-            {
-                room.Enemies.Projectiles.SpawnSaveStationElectricity(
-                    saveStation.BlockIndex,
-                    level.Size.X);
-                _system.MarkSaveStationUsed(
-                    saveStation.AreaIndex,
-                    saveStation.StationIndex & 7);
-                _completedSaveStation = new SaveStationPersistenceRequest(
-                    saveStation.AreaIndex,
-                    saveStation.StationIndex);
-            }
-            return;
-        }
-
-        if (_pendingSaveStationCompletion is { } completedStation)
-        {
-            plms.Stations.CompleteSaveStation(completedStation);
-            _pendingSaveStationCompletion = null;
-        }
-
-        if (_room.LevelData is null || _room.Camera is null)
-            throw new InvalidOperationException("A message box returned without an active room.");
-        plms.CollectiblePlms.CompleteCollectibleMessage(_room.LevelData);
-        // The resumed dispatch reaches the HUD handler, which shows the new inventory. A
-        // suspended frame tail does that itself; a capture without one updates it here.
-        if (_player.Samus is not null && !frameSuspended)
-            _hud.UpdateGameplayCounters(_player.Samus, _freeze.TimeIsFrozen,
-                soundSuppressed: bombProjectiles.PowerBombExplosion.IsActive);
+        room.RoomObjects.CollectibleObjects.CompleteCollectibleMessage(room.LevelData);
+        // The resumed update shows the new inventory itself; otherwise the close refreshes the HUD here.
         if (!frameSuspended)
-            _hud.QueueUpload(_vramWrites);
+            _hud.UpdateGameplayCounters(samus, _audioRequests, _freeze.TimeIsFrozen);
 
-        // The routine returns directly to the suspended item-PLM instruction list.
-        // Varia/Gravity immediately call their shared setup routine; for other items the
-        // rest of the dispatch already ran when the box opened.
-        if (_pendingSuitPickup is { } pendingSuit)
+        // Closing the message resumes the item pickup that opened it.
+        // Closing a suit's message starts its transformation; other items finished their pickup when the box opened.
+        if (outcome is MessageBoxOutcome.SuitTransformation suit)
         {
-            if (_player.Samus is null)
-            {
-                throw new InvalidOperationException(
-                    "A pending suit transformation requires an active Samus.");
-            }
             room.Enemies.Elevator.ResetStatus();
             _suitPickup.Begin(
-                _player.Samus,
-                _room.Camera.PixelPosition,
-                pendingSuit,
-                soundSuppressed: bombProjectiles.PowerBombExplosion.IsActive);
-            _pendingSuitPickup = null;
+                samus,
+                room.Camera.PixelPosition,
+                suit.Suit);
         }
-        return;
+        return null;
     }
 
-    /// <summary>Entrance-pad sound pending after the suspended gunship prompt returns.</summary>
-    private bool _gunshipExitSoundRequested;
+    /// <summary>
+    /// The gunship's prompt returns with its <paramref name="choice"/>: the gunship lets Samus out, its entrance pad
+    /// opening, and a YES saves at the gunship.
+    /// </summary>
+    /// <returns>The save at the gunship a YES completed; null for a NO.</returns>
+    private SaveStationPersistenceRequest? ResolveGunshipSaveAnswer(GunshipSavePrompt prompt, SaveChoice choice)
+    {
+        prompt.Answer();
+        // Message-box updates do not publish the ordinary enemy sound list, so the pad's sound goes with the box's.
+        _sounds.Add(new SoundRequest(RoomSound.GunshipPadOpening, SoundRequestPriority.Normal));
+        if (choice != SaveChoice.Yes)
+            return null;
+        LoadStation gunship = LoadStationDefinitions.Gunship;
+        _system.MarkSaveStationUsed(gunship);
+        return new SaveStationPersistenceRequest(gunship);
+    }
 
     /// <summary>
-    /// Consumes the $A2:AB58 entrance-pad sound queued when the suspended gunship message
-    /// returns. Message NMIs do not publish the ordinary EnemyMain sound list.
+    /// A save station's confirmation returns with its <paramref name="choice"/>: the station saves on YES, starting its
+    /// electricity.
     /// </summary>
-    public bool ConsumeGunshipExitSoundRequest()
+    /// <returns>The station's save a YES completed; null when the station does not save.</returns>
+    private SaveStationPersistenceRequest? ResolveSaveConfirmation(RoomScope room, SaveStationActivation station, SaveChoice choice)
     {
-        bool requested = _gunshipExitSoundRequested;
-        _gunshipExitSoundRequested = false;
-        return requested;
+        bool saving = room.RoomObjects.Stations.ResolveSaveStationConfirmation(station, choice, room.LevelData);
+        if (!saving)
+            return null;
+        room.Enemies.SaveStationElectricity.Spawn(station.Block);
+        _system.MarkSaveStationUsed(station.SavesAt);
+        return new SaveStationPersistenceRequest(station.SavesAt);
     }
 }

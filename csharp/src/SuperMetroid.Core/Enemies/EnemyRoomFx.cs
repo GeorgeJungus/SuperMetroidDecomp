@@ -3,22 +3,20 @@ using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Enemies;
 
-/// <summary>The room's layer-3 FX words that enemy AI drives directly: liquid motion commands from Ridley and the Chozo statue.</summary>
+/// <summary>
+/// The room's liquid effect, which enemy AI drives directly: liquid motion requests from Ridley and the Chozo statue, and
+/// the acid surface Crocomire's smoke rises from.
+/// </summary>
+/// <param name="fxOverlay">The room's effect state, which lives as long as the room and its enemies.</param>
 [RoomLifetime]
-internal sealed class EnemyRoomFx
+internal sealed class EnemyRoomFx(RoomFxOverlayState fxOverlay)
 {
-    /// <summary>Current room's layer-3 FX owner; excluded from serialized enemy state and rebound after restoration.</summary>
-    [field: NonSerialized] internal RoomLayer3FxState? Layer3Fx { get; private set; }
+    /// <summary>The room's effect state.</summary>
+    internal RoomFxOverlayState FxOverlay { get; } = Ensure.NotNull(fxOverlay);
 
-    /// <summary>
-    /// Binds shared FX words before gameplay and after debugger restoration. Isolated
-    /// enemy audits may omit this owner and inspect the published diagnostic words.
-    /// </summary>
-    internal void BindRoomFx(RoomLayer3FxState roomFx) => Layer3Fx = roomFx;
-
-    /// <summary>Applies a liquid target, packed velocity, and delay at an AI command boundary so the FX timer is not reset each frame.</summary>
-    internal void PublishLiquidMotion(ushort target, ushort velocity, ushort delay) =>
-        // Execute at the native AI command, not from retained state each frame:
-        // repeated application would continually reset the liquid handler's delay.
-        Layer3Fx?.ApplyCartridgeMotionWrites(targetYPosition: target, packedYVelocity: velocity, timer: delay);
+    /// <summary>Applies a liquid target, velocity, and delay when the AI requests it, so the FX timer is not reset each frame.</summary>
+    internal void PublishLiquidMotion(int target, SignedEightEight velocity, int delay) =>
+        // Apply it when the AI requests it, not from retained state each frame:
+        // repeated application would continually reset the liquid's rise delay.
+        FxOverlay.MoveLiquidTo(target, velocity, delay);
 }

@@ -1,73 +1,91 @@
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Shaktool;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies.Shaktool;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
 
-/// <summary>Checks the Shaktool segment state the chain owns: wrapping orbit angles, the centre's orientation split from the saw's curl, and the cleared record.</summary>
+/// <summary>Checks the Shaktool segment state the chain owns: wrapping orbit angles, and the centre's orientation split from the saw's curl.</summary>
 internal static class ShaktoolOwnedStateVerification
 {
     /// <summary>
     /// On the real seven-segment group: the centre's orbit wraps through zero, a reversed chain flips the centre's
-    /// midpoint a half turn, a first wall reversal empties the saw's curl progress, clears straightening, sets the
-    /// reversed-once flag on every segment and toggles the centre's reversal, and a kill empties a segment's record.
+    /// midpoint a half turn, a first wall reversal empties the saw's curl progress, stops the chain straightening, marks it
+    /// reversed once and toggles the centre's reversal, and a chain is refused anywhere but the first place or with
+    /// segments placed moving differently.
     /// </summary>
     internal static void VerifyShaktoolOwnedState()
     {
         RoomEnemySystem enemies = CreateShaktoolGroup();
         ShaktoolSegmentState[] states = [.. Enumerable.Range(0, 7).Select(index =>
             enemies.ShaktoolSegments[index] ?? throw new InvalidOperationException($"Shaktool segment {index} has no state."))];
-        RoomEnemySlot center = enemies.SlotTable.Slots[3];
+        RoomEnemyPlace center = enemies.Places.InUpdateOrder[3];
         ShaktoolSegmentState centerState = states[3];
+        ShaktoolChain chain = enemies.ShaktoolBehavior.ChainOf(center);
 
-        foreach ((bool reversed, int expectedBucket) in new[] { new VerifyShaktoolOwnedStateCase(false, 0x80), new VerifyShaktoolOwnedStateCase(true, 0x00) })
+        foreach ((bool reversed, CompassDirection expectedOrientation) in new[] { new VerifyShaktoolOwnedStateCase(false, CompassDirection.Down), new VerifyShaktoolOwnedStateCase(true, CompassDirection.Up) })
         {
-            centerState.MotionFlags = 0;
-            centerState.OrbitAngle = SnesAngle.FromRaw(0xff80);
-            centerState.AngularVelocity = 0x0100;
+            chain.Motion = ShaktoolChainMotion.CurlingClockwise;
+            centerState.OrbitAngle = RotationAngleConstants.FromRaw(0xff80);
+            centerState.AngularVelocity = RotationAngle.FromSteps(1);
             centerState.ResetOrientation();
             centerState.OrientationReversed = reversed;
-            states[4].OrbitAngle = SnesAngle.FromRaw(0x8080);
+            states[4].OrbitAngle = RotationAngleConstants.FromRaw(0x8080);
             enemies.ShaktoolBehavior.AdvanceAndOrientShaktoolCenter(center, centerState);
             AssertEqual((ushort)0x0080, centerState.OrbitAngle.RawValue, "the centre's orbit wraps through zero");
-            AssertEqual(expectedBucket, centerState.OrientationBucket, $"reversed={reversed} selects the expected heading bucket");
+            AssertEqual(expectedOrientation, centerState.Orientation, $"reversed={reversed} selects the expected head orientation");
             AssertEqual(reversed, centerState.OrientationReversed, "orienting keeps the chain's reversal");
         }
 
-        foreach (ShaktoolSegmentState state in states)
-            state.MotionFlags = ShaktoolMotionFlags.Straightening;
+        chain.Motion = ShaktoolChainMotion.CurlingClockwise with { Phase = ShaktoolChainPhase.Straightening };
         centerState.ResetOrientation();
-        RoomEnemySlot tail = enemies.SlotTable.Slots[6];
-        states[6].CurlProgress = 0x1234;
+        RoomEnemyPlace tail = enemies.Places.InUpdateOrder[6];
+        states[6].CurlProgress = RotationAngle.FromSteps(0x12, 0x34);
         enemies.ShaktoolBehavior.ReverseShaktoolAfterCollision(tail, states[6], tail.Position.Whole);
-        AssertEqual(0, states[6].CurlProgress, "a wall reversal empties the saw's curl progress");
+        AssertEqual(RotationAngle.Zero, states[6].CurlProgress, "a wall reversal empties the saw's curl progress");
         AssertTrue(centerState.OrientationReversed, "a first wall reversal swaps the chain's ends");
+        AssertEqual(ShaktoolChainMotion.CurlingClockwise with { NextWall = ShaktoolWallResponse.ReverseOrbit }, chain.Motion, "the chain curls again and its next wall reverses its orbit");
         for (int index = 0; index < states.Length; index++)
-        {
-            AssertEqual(ShaktoolMotionFlags.ReversedOnce, states[index].MotionFlags, $"segment {index} has reversed once and stopped straightening");
-            AssertEqual(ShaktoolPreInstruction.IdleAfterAttack, states[index].PreInstruction, $"segment {index} idles through the collision response");
-        }
+            AssertEqual(ShaktoolSegmentMotion.Idle, states[index].Motion, $"segment {index} idles through the collision response");
 
-        tail.Clear();
-        AssertEqual(new ShaktoolOwnedStateVerifyShaktoolOwnedStateCase(SnesAngle.Zero, SnesAngle.Zero, 0, 0), new ShaktoolOwnedStateVerifyShaktoolOwnedStateCase(states[6].TargetAngle, states[6].OrbitAngle, states[6].AngularVelocity, states[6].OwnerSlotIndex),
-            "a kill empties the segment's angles, rate and owner");
-        AssertEqual(null, states[6].PreInstruction, "a kill empties the segment's motion");
-        Console.WriteLine("Shaktool owned state: orbit wrap, reversed orientation, wall reversal and the cleared record match.");
+        // The chain's death deletes the first seven slots, so a chain starting anywhere else is refused (#1500).
+        var misplacedEnemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        RoomEnemyPlace misplaced = misplacedEnemies.Places.InUpdateOrder[1];
+        misplaced.Bind(EnemyDefinitionId.Shaktool, misplaced.KeptDefinition);
+        misplaced.Bind(misplaced.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
+        misplaced.SetSpawnParameter2(EnemyDefinitionId.Shaktool, 0);
+        AssertThrows<InvalidDataException>(() => misplaced.SetUpAsPlaced(),
+            "a Shaktool chain starting after the first slot is refused");
+
+        // The chain moves as one, so a segment placed moving otherwise than its leading saw is refused (#2452).
+        var mismatchedEnemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        for (int index = 0; index < 2; index++)
+        {
+            RoomEnemyPlace place = mismatchedEnemies.Places.InUpdateOrder[index];
+            place.Bind(EnemyDefinitionId.Shaktool, place.KeptDefinition);
+            place.Bind(place.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
+            place.SetSpawnSettings(new ShaktoolSpawnSettings(
+                index == 0 ? ShaktoolChainMotion.CurlingClockwise : ShaktoolChainMotion.CurlingClockwise with { OrbitDirection = RotationDirection.Counterclockwise },
+                ShaktoolSegmentDefinitions.Segments[index]));
+        }
+        mismatchedEnemies.Places.InUpdateOrder[0].SetUpAsPlaced();
+        AssertThrows<InvalidDataException>(() => mismatchedEnemies.Places.InUpdateOrder[1].SetUpAsPlaced(),
+            "a Shaktool segment placed moving otherwise than its leading saw is refused");
+        Console.WriteLine("Shaktool owned state: orbit wrap, reversed orientation, wall reversal, the first-slot chain and the one chain motion match.");
     }
 
     /// <summary>Initializes the seven Shaktool segments in slots zero through six.</summary>
     private static RoomEnemySystem CreateShaktoolGroup()
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
         for (int index = 0; index < 7; index++)
         {
-            RoomEnemySlot slot = enemies.SlotTable.Slots[index];
-            slot.Bind(EnemyDefinitionId.Shaktool, slot.Definition);
-            slot.Bind(slot.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = 0xaa });
-            slot.SetSpawnParameter2(unchecked((ushort)(index * 2)));
-            slot.Position = slot.Position.WithWhole(new(unchecked((ushort)(0x0100 + index * 16)), 0x0200));
-            enemies.ShaktoolBehavior.InitializeShaktool(slot);
+            RoomEnemyPlace place = enemies.Places.InUpdateOrder[index];
+            place.Bind(EnemyDefinitionId.Shaktool, place.KeptDefinition);
+            place.Bind(place.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
+            place.SetSpawnParameter2(EnemyDefinitionId.Shaktool, unchecked((ushort)(index * 2)));
+            place.Position = place.Position.WithWhole(new(unchecked((ushort)(0x0100 + index * 16)), 0x0200));
+            place.SetUpAsPlaced();
         }
         return enemies;
     }

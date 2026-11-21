@@ -1,187 +1,120 @@
-using SuperMetroid.Core.Programs;
-using K = SuperMetroid.Core.Enemies.Animals.EscapeDachoraCueKind;
-using P = SuperMetroid.Core.Enemies.Animals.EscapeDachoraProgram;
-using SuperMetroid.Core.Enemies.Animals.Artwork;
+using SuperMetroid.Core.Animation;
+using P = SuperMetroid.Core.Enemies.Animals.EscapeDachoraSegment;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Animals;
 
 /// <summary>
-/// The escaping Dachora's typed programs (#641), in place of their bank-$B3 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="EscapeDachoraFrame"/> pose and each callback becomes a <see cref="EscapeDachoraCue"/> with its typed operands.
+/// The escaping Dachora's typed animations (#641, #1600). Each frame shows a <see cref="EnemyFrameId"/> and
+/// each cue is a <see cref="EscapeDachoraCue"/> with the values it acts on. Around the shaft it runs its laps
+/// left and then right (<see cref="LapsEachWay"/>), counting its laps; each lap's end is a cue its owner may take elsewhere (#2061, #2167).
 /// </summary>
 internal static class EscapeDachoraAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<EscapeDachoraProgram, EscapeDachoraFrame, EscapeDachoraCue> Programs { get; } = new(
-        new Dictionary<EscapeDachoraProgram, AnimationProgramStep<EscapeDachoraProgram, EscapeDachoraFrame, EscapeDachoraCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<EscapeDachoraSegment, EnemyFrameId, EscapeDachoraCue> Segments { get; } = new(
+        new Dictionary<EscapeDachoraSegment, AnimationBeat<EnemyFrameId, EscapeDachoraCue>[]>
     {
-        [P.RunningAroundLowTide] =
-        [
-            SetCounter(5),
-            FallInto(P.RunningAroundLowTideLeft),
-        ],
         [P.RunningAroundLowTideLeft] =
         [
-            Show(0, 3),
-            Cue(new(K.MoveLeft)),
-            Show(1, 3),
-            Cue(new(K.MoveLeft)),
-            Show(2, 3),
-            Cue(new(K.MoveLeft)),
-            Show(3, 3),
-            Cue(new(K.MoveLeft)),
-            Show(4, 3),
-            Cue(new(K.MoveLeft)),
-            Show(5, 3),
-            Cue(new(K.MoveLeft)),
-            Cue(new(K.GoToIfAcidHigh, Target: P.RunningAroundHighTideLeftLoop)),
-            Cue(new(K.GoToIfCrittersEscaped, Target: P.RunningForEscape)),
-            RepeatWhileCounting(P.RunningAroundLowTideLeft),
-            SetCounter(5),
-            FallInto(P.RunningAroundLowTideRight),
+            .. Stride(DachoraStride.Left, 3, -LapStepPixels),
+            Cue(new EscapeDachoraCue.LowTideLapEnds(Lap: HorizontalDirection.Left)),
+            Cue(new EscapeDachoraCue.LapEnds(Lap: HorizontalDirection.Left)),
         ],
         [P.RunningAroundLowTideRight] =
         [
-            Show(6, 3),
-            Cue(new(K.MoveRight)),
-            Show(7, 3),
-            Cue(new(K.MoveRight)),
-            Show(8, 3),
-            Cue(new(K.MoveRight)),
-            Show(9, 3),
-            Cue(new(K.MoveRight)),
-            Show(10, 3),
-            Cue(new(K.MoveRight)),
-            Show(11, 3),
-            Cue(new(K.MoveRight)),
-            Cue(new(K.GoToIfAcidHigh, Target: P.RunningAroundHighTideRightLoop)),
-            Cue(new(K.GoToIfCrittersEscaped, Target: P.RunningForEscapeAccelerating)),
-            RepeatWhileCounting(P.RunningAroundLowTideRight),
-            GoTo(P.RunningAroundLowTide),
-        ],
-        [P.RunningAroundHighTide] =
-        [
-            SetCounter(5),
-            FallInto(P.RunningAroundHighTideLeft),
+            .. Stride(DachoraStride.Right, 3, LapStepPixels),
+            Cue(new EscapeDachoraCue.LowTideLapEnds(Lap: HorizontalDirection.Right)),
+            Cue(new EscapeDachoraCue.LapEnds(Lap: HorizontalDirection.Right)),
         ],
         [P.RunningAroundHighTideLeft] =
         [
-            Show(0, 2),
-            Cue(new(K.MoveLeft)),
-            Show(1, 2),
-            Cue(new(K.MoveLeft)),
-            Show(2, 2),
-            Cue(new(K.MoveLeft)),
-            Show(3, 2),
-            Cue(new(K.MoveLeft)),
-            Show(4, 2),
-            Cue(new(K.MoveLeft)),
-            Show(5, 2),
-            Cue(new(K.MoveLeft)),
-            Cue(new(K.GoToIfCrittersEscaped, Target: P.RunningForEscape)),
-            FallInto(P.RunningAroundHighTideLeftLoop),
-        ],
-        [P.RunningAroundHighTideLeftLoop] =
-        [
-            RepeatWhileCounting(P.RunningAroundHighTideLeft),
-            SetCounter(5),
-            FallInto(P.RunningAroundHighTideRight),
+            .. Stride(DachoraStride.Left, 2, -LapStepPixels),
+            Cue(new EscapeDachoraCue.LapEnds(Lap: HorizontalDirection.Left)),
         ],
         [P.RunningAroundHighTideRight] =
         [
-            Show(6, 2),
-            Cue(new(K.MoveRight)),
-            Show(7, 2),
-            Cue(new(K.MoveRight)),
-            Show(8, 2),
-            Cue(new(K.MoveRight)),
-            Show(9, 2),
-            Cue(new(K.MoveRight)),
-            Show(10, 2),
-            Cue(new(K.MoveRight)),
-            Show(11, 2),
-            Cue(new(K.MoveRight)),
-            Cue(new(K.GoToIfCrittersEscaped, Target: P.RunningForEscapeAccelerating)),
-            FallInto(P.RunningAroundHighTideRightLoop),
-        ],
-        [P.RunningAroundHighTideRightLoop] =
-        [
-            RepeatWhileCounting(P.RunningAroundHighTideRight),
-            GoTo(P.RunningAroundHighTide),
+            .. Stride(DachoraStride.Right, 2, LapStepPixels),
+            Cue(new EscapeDachoraCue.LapEnds(Lap: HorizontalDirection.Right)),
         ],
         [P.RunningForEscape] =
         [
-            Show(0, 30),
-            FallInto(P.RunningForEscapeAccelerating),
+            Show(EnemyFrameId.DachoraRunningLeftFarLegBack, 30),
         ],
         [P.RunningForEscapeAccelerating] =
         [
-            Show(6, 90),
-            Cue(new(K.MoveRight)),
-            Show(7, 5),
-            Cue(new(K.MoveRight)),
-            Show(8, 5),
-            Cue(new(K.MoveRight)),
-            Show(9, 4),
-            Cue(new(K.MoveRight)),
-            Show(10, 4),
-            Cue(new(K.MoveRight)),
-            Show(11, 4),
-            Cue(new(K.MoveRight)),
-            Show(6, 3),
-            Cue(new(K.MoveRight)),
-            Show(7, 3),
-            Cue(new(K.MoveRight)),
-            Show(8, 3),
-            Cue(new(K.MoveRight)),
-            Show(9, 2),
-            Cue(new(K.MoveRight)),
-            Show(10, 2),
-            Cue(new(K.MoveRight)),
-            Show(11, 2),
-            Cue(new(K.MoveRight)),
-            FallInto(P.RunningForEscapeMaximumSpeed),
+            .. Stride(DachoraStride.Right, new DachoraStridePace(90, 5, 5, 4, 4, 4), LapStepPixels),
+            .. Stride(DachoraStride.Right, new DachoraStridePace(3, 3, 3, 2, 2, 2), LapStepPixels),
         ],
-        [P.RunningForEscapeMaximumSpeed] =
-        [
-            Show(6, 1),
-            Cue(new(K.MoveRight)),
-            Show(7, 1),
-            Cue(new(K.MoveRight)),
-            Show(8, 1),
-            Cue(new(K.MoveRight)),
-            Show(9, 1),
-            Cue(new(K.MoveRight)),
-            Show(10, 1),
-            Cue(new(K.MoveRight)),
-            Show(11, 1),
-            Cue(new(K.MoveRight)),
-            GoTo(P.RunningForEscapeMaximumSpeed),
-        ],
+        [P.RunningForEscapeMaximumSpeed] = Stride(DachoraStride.Right, 1, LapStepPixels),
     });
 
-    /// <summary>The spritemaps <paramref name="programs"/> show, in authored order with repeats.</summary>
-    internal static IEnumerable<ushort> Spritemaps(params EscapeDachoraProgram[] programs) =>
-        programs.SelectMany(program => Programs.Steps(program))
-            .OfType<AnimationProgramStep<P, EscapeDachoraFrame, EscapeDachoraCue>.ShowStep>()
-            .Select(step => EscapeDachoraFrameDefinitions.Spritemap(step.Frame));
+    /// <summary>The pixels the escaping Dachora steps with each pose of its stride, toward the way it runs.</summary>
+    private const int LapStepPixels = 6;
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<EscapeDachoraProgram, EscapeDachoraFrame, EscapeDachoraCue> Show(int pose, int duration) => AnimationProgramStep<EscapeDachoraProgram, EscapeDachoraFrame, EscapeDachoraCue>.Show(new(pose), duration);
+    /// <summary>How many laps the escaping Dachora runs each way before it turns around.</summary>
+    private const int LapsEachWay = 5;
+
+    /// <summary>Its laps left then right at low tide, each lap counted, over and over (#2061).</summary>
+    internal static Animation<P> RunningAroundLowTide { get; } =
+        Animation<P>.Looping([Segments.Repeated(P.RunningAroundLowTideLeft, LapsEachWay), Segments.Repeated(P.RunningAroundLowTideRight, LapsEachWay)]);
+
+    /// <summary>Its quicker laps left then right at high tide, each lap counted, over and over (#2061).</summary>
+    private static Animation<P> RunningAroundHighTide { get; } =
+        Animation<P>.Looping([Segments.Repeated(P.RunningAroundHighTideLeft, LapsEachWay), Segments.Repeated(P.RunningAroundHighTideRight, LapsEachWay)]);
+
+    /// <summary>The pause, the acceleration, then the sprint at full speed for good.</summary>
+    private static Animation<P> RunningForEscape { get; } = Animation<P>.LeadingInto(
+        [Segments.Whole(P.RunningForEscape), Segments.Whole(P.RunningForEscapeAccelerating)], [Segments.Whole(P.RunningForEscapeMaximumSpeed)]);
+
+    /// <summary>The acceleration, then the sprint at full speed for good.</summary>
+    private static Animation<P> RunningForEscapeAccelerating { get; } = Animation<P>.LeadingInto(
+        [Segments.Whole(P.RunningForEscapeAccelerating)], [Segments.Whole(P.RunningForEscapeMaximumSpeed)]);
+
+    /// <summary>
+    /// Where a rising tide takes a lap to the left (#2061): the high-tide laps at the end of a lap to the left, counting on
+    /// the laps the low-tide run had left.
+    /// </summary>
+    internal static AnimationContinuation<P> HighTideLapsAfterLeftLap { get; } =
+        AnimationContinuation<P>.CountingOn(RunningAroundHighTide, RunningAroundHighTide.EndOfPlayOf(P.RunningAroundHighTideLeft));
+
+    /// <summary>
+    /// Where a rising tide takes a lap to the right (#2061): the high-tide laps at the end of a lap to the right, counting on
+    /// the laps the low-tide run had left.
+    /// </summary>
+    internal static AnimationContinuation<P> HighTideLapsAfterRightLap { get; } =
+        AnimationContinuation<P>.CountingOn(RunningAroundHighTide, RunningAroundHighTide.EndOfPlayOf(P.RunningAroundHighTideRight));
+
+    /// <summary>Where the critters' escape takes a lap to the left: the run for the escape, from its pause.</summary>
+    internal static AnimationContinuation<P> EscapeAfterLeftLap { get; } = new(RunningForEscape, AnimationPlace.StartOfAnimation);
+
+    /// <summary>Where the critters' escape takes a lap to the right: the run for the escape, from its acceleration.</summary>
+    internal static AnimationContinuation<P> EscapeAfterRightLap { get; } = new(RunningForEscapeAccelerating, AnimationPlace.StartOfAnimation);
+
+    /// <summary>
+    /// One <paramref name="stride"/> (#2477), each pose shown for <paramref name="updates"/> updates and followed by a step of
+    /// <paramref name="step"/> pixels.
+    /// </summary>
+    private static AnimationBeat<EnemyFrameId, EscapeDachoraCue>[] Stride(DachoraStride stride, int updates, int step) =>
+        Stride(stride, new DachoraStridePace(updates, updates, updates, updates, updates, updates), step);
+
+    /// <summary>
+    /// One <paramref name="stride"/> whose pace changes from pose to pose (#2477): each pose shown for the updates
+    /// <paramref name="pace"/> gives it and followed by a step of <paramref name="step"/> pixels.
+    /// </summary>
+    private static AnimationBeat<EnemyFrameId, EscapeDachoraCue>[] Stride(DachoraStride stride, DachoraStridePace pace, int step) =>
+    [
+        Show(stride.FarLegBack, pace.FarLegBack), Move(step), Show(stride.FarLegPassing, pace.FarLegPassing), Move(step),
+        Show(stride.FarLegReaching, pace.FarLegReaching), Move(step), Show(stride.NearLegBack, pace.NearLegBack), Move(step),
+        Show(stride.NearLegPassing, pace.NearLegPassing), Move(step), Show(stride.NearLegReaching, pace.NearLegReaching), Move(step),
+    ];
+
+    /// <summary>A step of <paramref name="step"/> pixels.</summary>
+    private static AnimationBeat<EnemyFrameId, EscapeDachoraCue> Move(int step) => Cue(new EscapeDachoraCue.Move(Offset: step));
+
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, EscapeDachoraCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, EscapeDachoraCue>.Frame(frame, duration);
 
     /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<EscapeDachoraProgram, EscapeDachoraFrame, EscapeDachoraCue> Cue(EscapeDachoraCue cue) => AnimationProgramStep<EscapeDachoraProgram, EscapeDachoraFrame, EscapeDachoraCue>.Publish(cue);
-
-    /// <summary>Loads the loop counter with <paramref name="count"/>.</summary>
-    private static AnimationProgramStep<EscapeDachoraProgram, EscapeDachoraFrame, EscapeDachoraCue> SetCounter(int count) => AnimationProgramStep<EscapeDachoraProgram, EscapeDachoraFrame, EscapeDachoraCue>.SetCounter(count);
-
-    /// <summary>Repeats from <paramref name="program"/> while the loop counter counts down.</summary>
-    private static AnimationProgramStep<EscapeDachoraProgram, EscapeDachoraFrame, EscapeDachoraCue> RepeatWhileCounting(EscapeDachoraProgram program) => AnimationProgramStep<EscapeDachoraProgram, EscapeDachoraFrame, EscapeDachoraCue>.RepeatWhileCounting(program);
-
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<EscapeDachoraProgram, EscapeDachoraFrame, EscapeDachoraCue> GoTo(EscapeDachoraProgram program) => AnimationProgramStep<EscapeDachoraProgram, EscapeDachoraFrame, EscapeDachoraCue>.GoTo(program);
-
-    /// <summary>Runs on into <paramref name="program"/>, authored next.</summary>
-    private static AnimationProgramStep<EscapeDachoraProgram, EscapeDachoraFrame, EscapeDachoraCue> FallInto(EscapeDachoraProgram program) => AnimationProgramStep<EscapeDachoraProgram, EscapeDachoraFrame, EscapeDachoraCue>.FallInto(program);
-
+    private static AnimationBeat<EnemyFrameId, EscapeDachoraCue> Cue(EscapeDachoraCue cue) => new AnimationBeat<EnemyFrameId, EscapeDachoraCue>.Event(cue);
 }

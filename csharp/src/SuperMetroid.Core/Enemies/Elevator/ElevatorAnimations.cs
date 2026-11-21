@@ -1,30 +1,35 @@
-using P = SuperMetroid.Core.Enemies.Elevator.ElevatorProgram;
-using SuperMetroid.Core.Programs;
+using P = SuperMetroid.Core.Enemies.Elevator.ElevatorSegment;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Elevator;
 
 /// <summary>
-/// The elevator's two-frame animation loop as a typed program (#641), in place of their bank-$A3 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="ElevatorFrame"/> pose and its lists use no owner callbacks.
+/// The elevator's two-frame animation loop as a typed animation (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and no beat raises a cue for its owner.
 /// </summary>
 internal static class ElevatorAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<ElevatorProgram, ElevatorFrame, NoAnimationCue> Programs { get; } = new(
-        new Dictionary<ElevatorProgram, AnimationProgramStep<ElevatorProgram, ElevatorFrame, NoAnimationCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<ElevatorSegment, EnemyFrameId, NoAnimationCue> Segments { get; } = new(
+        new Dictionary<ElevatorSegment, AnimationBeat<EnemyFrameId, NoAnimationCue>[]>
     {
-        [P.Loop] =
+        [P.Idle] =
         [
-            Show(0, 2),
-            Show(1, 2),
-            GoTo(P.Loop),
+            Show(EnemyFrameId.ElevatorPadUnlit, 2),
+            Show(EnemyFrameId.ElevatorPadLit, 2),
         ],
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<ElevatorProgram, ElevatorFrame, NoAnimationCue> Show(int pose, int duration) => AnimationProgramStep<ElevatorProgram, ElevatorFrame, NoAnimationCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    private static Dictionary<ElevatorSegment, Animation<ElevatorSegment>> StartingAt { get; } = new Dictionary<ElevatorSegment, Animation<ElevatorSegment>>
+    {
+        [P.Idle] = Animation<ElevatorSegment>.Looping([Segments.Whole(P.Idle)]),
+    };
 
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<ElevatorProgram, ElevatorFrame, NoAnimationCue> GoTo(ElevatorProgram program) => AnimationProgramStep<ElevatorProgram, ElevatorFrame, NoAnimationCue>.GoTo(program);
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<ElevatorSegment> StartingWith(ElevatorSegment segment) => StartingAt[segment];
 
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, NoAnimationCue>.Frame(frame, duration);
 }

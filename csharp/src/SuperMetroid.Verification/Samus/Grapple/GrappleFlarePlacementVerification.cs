@@ -1,9 +1,8 @@
-using SuperMetroid.Tooling;
+using SuperMetroid.Core.Rooms.LevelData;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
 using static SuperMetroid.Verification.Harness.GraphDigestVerification;
-using static SuperMetroid.Verification.Samus.Grapple.GrappleFiringDefinitionsVerification;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
 using SuperMetroid.Core.Hud;
@@ -11,6 +10,7 @@ using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Grapple;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
+using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Samus.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Samus;
@@ -23,129 +23,118 @@ namespace SuperMetroid.Verification.Samus.Grapple;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Gameplay;
 
-/// <summary>Checks editable Grapple flare origins against cartridge offsets and unchanged grapple mechanics.</summary>
+/// <summary>Checks installed Grapple flare origins against cartridge offsets and unchanged grapple mechanics.</summary>
 internal static class GrappleFlarePlacementVerification
 {
-    /// <summary>Exercises authored launch poses and live artwork rebinding while comparing stock and offset-edited Samus state.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Grapple flare placement offsets")]
-    internal static void VerifyGrappleFlarePlacement(SuperMetroidAddressSpace rom)
+    /// <summary>Exercises authored launch poses and live artwork rebinding while comparing extracted and installed Samus state.</summary>
+    internal static void VerifyGrappleFlarePlacement(CartridgeImportAddressSpace rom)
     {
         byte[] json = GrappleFlarePlacementExtractor.Extract(rom);
-        var stock = ChargeFlarePlacementCatalog.Load(new MemoryStream(json));
-        var document = RequiredJson.Parse(json);
+        var stock = ChargeFlarePlacementFile.LoadGrapple(new MemoryStream(json));
         foreach (bool running in new[] { false, true })
-        for (int direction = 0; direction < 16; direction++)
+        foreach (SamusProjectileDirection direction in SamusProjectileDirectionCodec.InAimOrder)
         {
-            var offset = stock.Resolve(running, direction);
-            int x = running ? SamusGrappleRomData.Firing.RunningFlareX : SamusGrappleRomData.Firing.DefaultFlareX;
-            int y = running ? SamusGrappleRomData.Firing.RunningFlareY : SamusGrappleRomData.Firing.DefaultFlareY;
-            AssertEqual(unchecked((short)RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(rom), x + direction * 2)), offset.X, "Extracted Grapple flare X including adjacent rows");
-            AssertEqual(unchecked((short)RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(rom), y + direction * 2)), offset.Y, "Extracted Grapple flare Y including adjacent rows");
-            var editedOffset = document.Required("offsets").Required(ChargeFlarePlacementDefinitions.Key(running, direction));
-            editedOffset["x"] = unchecked((short)(offset.X + 7));
-            editedOffset["y"] = unchecked((short)(offset.Y - 9));
+            var offset = stock.Resolve(running, new SamusFlareAim.AtMuzzle(direction));
+            int x = running ? SamusSourceDefinitions.GrappleRunningFlareX.Value : SamusSourceDefinitions.GrappleDefaultFlareX.Value;
+            int y = running ? SamusSourceDefinitions.GrappleRunningFlareY.Value : SamusSourceDefinitions.GrappleDefaultFlareY.Value;
+            AssertEqual(unchecked((short)RomDataReader.ReadWordFixedBank(rom, x + direction.ToAimIndex() * 2)), offset.X, "Extracted Grapple flare X including adjacent rows");
+            AssertEqual(unchecked((short)RomDataReader.ReadWordFixedBank(rom, y + direction.ToAimIndex() * 2)), offset.Y, "Extracted Grapple flare Y including adjacent rows");
         }
-        var edited = ChargeFlarePlacementCatalog.Load(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(document.ToJsonString())));
-        var refresh = new Action<SamusState, SamusGrappleState>(SamusGrappleBeamDrawing.RefreshFiringDrawOrigins);
+        var refresh = new Action<SamusState, SamusGrappleState>(SamusGrappleMovement.RefreshFiringOrigins);
         Func<SamusState, SamusGrappleState, Position16<RoomPixels>, GrappleAnchorKind, GrappleMovementResult> connect = SamusGrappleMovement.ConnectAcceptedFiring;
-        var empty = CreateRoom(new(64, 64), new ushort[4096], new byte[4096]);
+        var empty = CreateRoom(new(64, 64), new RoomTerrainBlock[4096], new RoomBlockBehavior[4096]);
         int locked = 0;
-        var authoredPoses = Enumerable.Range(0, 253)
+        var authoredPoses = Enumerable.Range(0, 253).Where(SamusPoseNumbering.NamesPose)
             .Select(pose => new
             {
-                Pose = (SamusPoseId)pose,
-                Movement = CpuBusRegionRead.Read(rom, SamusMovementRomData.Poses.Definitions + pose * 8 + 1),
-                Direction = CpuBusRegionRead.Read(rom, SamusMovementRomData.Poses.Definitions + pose * 8 + 3),
+                Pose = SamusPoseNumbering.FromNumber(pose),
+                Movement = CpuBusRegionRead.Read(rom, SamusSourceDefinitions.PoseDefinitions.Value + pose * 8 + 1),
+                Direction = CpuBusRegionRead.Read(rom, SamusSourceDefinitions.PoseDefinitions.Value + pose * 8 + 3),
             })
             .Where(row => row.Direction < 10)
-            .GroupBy(row => new AuthoredPose(Running:row.Movement == (byte)SamusMovementType.Running, row.Direction))
+            .GroupBy(row => new AuthoredPose(Running:row.Movement == SamusMovementTypeNativeWords.Byte(SamusMovementType.Running), row.Direction))
             .Select(group => group.First())
-            .OrderBy(row => row.Movement == (byte)SamusMovementType.Running)
+            .OrderBy(row => row.Movement == SamusMovementTypeNativeWords.Byte(SamusMovementType.Running))
             .ThenBy(row => row.Direction)
             .ToArray();
         foreach (var authored in authoredPoses)
         {
             SamusPoseId pose = authored.Pose;
-            byte direction = authored.Direction;
-            var nativeBus = NewGrappleFiringReadGuard(rom, () => pose);
-            var guarded = NewGrappleFlareReadGuard(nativeBus);
             var native = Seed(stock);
-            var selected = Seed(InstalledFixtures.Projectiles.GrappleTiles.FlarePlacement);
-            var changed = Seed(edited);
-            SamusGrappleMovement.BeginFiring(native);
-            SamusGrappleMovement.BeginFiring(selected);
-            SamusGrappleMovement.BeginFiring(changed);
+            var selected = Seed(InstalledFixtures.Projectiles.Grapple.FlarePlacement);
+            SamusGrappleMovement.BeginFiring(native, SuperMetroid.Core.Input.GameplayAction.None);
+            SamusGrappleMovement.BeginFiring(selected, SuperMetroid.Core.Input.GameplayAction.None);
             Compare();
-            refresh(native, native.Grapple); refresh(selected, selected.Grapple); refresh(changed, changed.Grapple);
+            refresh(native, native.Grapple); refresh(selected, selected.Grapple);
             Compare();
             for (int tick = 0; tick < 10; tick++)
             {
-                SamusGrappleMovement.StepFiring(empty, native, SnesButton.X);
-                SamusGrappleMovement.StepFiring(empty, selected, SnesButton.X);
-                SamusGrappleMovement.StepFiring(empty, changed, SnesButton.X);
+                SamusGrappleMovement.StepFiringAndCommit(empty, native, GameplayAction.Shoot, roomObjects: SamusRoomObjectFixtures.Uninstalled, enemyCollision: GrappleEnemyFixtures.NoEnemy);
+                SamusGrappleMovement.StepFiringAndCommit(empty, selected, GameplayAction.Shoot, roomObjects: SamusRoomObjectFixtures.Uninstalled, enemyCollision: GrappleEnemyFixtures.NoEnemy);
                 Compare();
             }
             var expectedConnection = connect(native, native.Grapple, new(512, 512), GrappleAnchorKind.Block);
             var selectedConnection = connect(selected, selected.Grapple, new(512, 512), GrappleAnchorKind.Block);
-            var editedConnection = connect(changed, changed.Grapple, new(512, 512), GrappleAnchorKind.Block);
             AssertEqual(expectedConnection, selectedConnection, "Stock placement retains connection result");
-            AssertEqual(expectedConnection, editedConnection, "Edited placement retains connection result");
+            Compare();
             // A non-swinging connection installs the locked-in-place grapple function.
-            bool lockedInPlace = native.Grapple.Phase == GrapplePhase.ConnectedLocked;
-            Compare(lockedInPlace);
-            if (lockedInPlace) locked++;
+            if (native.Grapple.Phase == GrapplePhase.ConnectedLocked) locked++;
 
-            SamusState Seed(ChargeFlarePlacementCatalog? placement)
+            SamusState Seed(ChargeFlarePlacements placement)
             {
-                var samus = new SamusState { Pose = pose, Position = FixedPosition<RoomPixels>.FromWhole(new(512, 512)) };
-                PrepareRetailSamusFixture(samus);
-                samus.Grapple.FlarePlacement = placement;
+                var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Pose = pose, Position = FixedPosition<RoomPixels>.FromWhole(new(512, 512)) };
+                samus.Artwork.GrappleFlarePlacement = placement;
                 return samus;
             }
-            void Compare(bool checkVisibleOffset = true)
+            // The two states differ only in the placement each is bound to: the extracted one and the installed one. Both
+            // graphs name their placement as one bound object, so the comparison holds native to the installed placement
+            // while it is captured and both name it by the one installed path, through the fixture's shared index of the
+            // installed content; a content list of their own would walk all installed content again (#1532).
+            void Compare()
             {
-                AssertTrue(GraphDigest(native).SequenceEqual(GraphDigest(selected)), "Stock extracted flare preserves complete Samus graph");
-                var a = native.Grapple; var b = changed.Grapple;
-                if (checkVisibleOffset)
+                ChargeFlarePlacements installed = InstalledFixtures.Projectiles.Grapple.FlarePlacement
+                    ?? throw new InvalidOperationException("The installation places the grapple flare.");
+                AssertTrue(ReferenceEquals(stock, native.Grapple.FlarePlacement) && ReferenceEquals(installed, selected.Grapple.FlarePlacement),
+                    "Each Samus keeps the flare placement it was bound to");
+                native.Artwork.GrappleFlarePlacement = installed;
+                try
                 {
-                    AssertEqual(unchecked((ushort)(a.BeamStart.X + 7)), b.BeamStart.X, "Edited Grapple flare X is visible");
-                    AssertEqual(unchecked((ushort)(a.BeamStart.Y - 9)), b.BeamStart.Y, "Edited Grapple flare Y is visible");
+                    AssertTrue(SameGraph(native, selected, InstalledFixtures.BoundContent), "Stock extracted flare preserves complete Samus graph");
                 }
-                var saved = new Saved(b.FlareOffset, b.BeamStart);
-                b.FlareOffset = a.FlareOffset;
-                b.BeamStart = a.BeamStart;
-                AssertTrue(GraphDigest(native).SequenceEqual(GraphDigest(changed)), "Edited flare changes only four presentation words, not full-body/anchor/trajectory state");
-                (b.FlareOffset, b.BeamStart) = saved;
+                finally
+                {
+                    native.Artwork.GrappleFlarePlacement = stock;
+                }
             }
         }
         AssertTrue(locked > 0, "Placement fixture exercises locked connections");
         var runtime = CreateRetailRuntimeFixture();
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug); runtime.RoomLoader.InitializeStartingCeresRoom(); runtime.RoomLoader.InitializeCeresStartSamus();
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame); runtime.RoomLoader.InitializeStartingCeresRoom(); runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
         runtime.FrameBoundary.BeginAcceptedFrame(0);
-        byte[] beforeBinding = GraphDigest(runtime.Player.IntroducedSamus);
-        var swingFrames = GrappleSwingFrameCatalog.Load(new MemoryStream(GrappleSwingFrameExtractor.Extract(rom)));
-        runtime.Artwork.GrappleArtwork = GrappleTileAtlas.Load(new MemoryStream(GrappleTileExtractor.Extract(rom)), flarePlacement: edited, swingFrames: swingFrames);
-        AssertTrue(ReferenceEquals(edited, runtime.Player.IntroducedSamus.Grapple.FlarePlacement), "Artwork rebinding reaches current Samus immediately");
-        AssertTrue(ReferenceEquals(swingFrames, runtime.Player.IntroducedSamus.Grapple.SwingFrames), "Artwork rebinding reaches current swing-frame selection");
-        AssertTrue(beforeBinding.SequenceEqual(GraphDigest(runtime.Player.IntroducedSamus)), "Presentation binding is excluded from Samus saved graph");
-        runtime.Player.IntroducedSamus.Grapple.FlarePlacement = null;
-        runtime.Player.IntroducedSamus.Grapple.SwingFrames = null;
+        SamusGrappleState boundGrapple = runtime.Player.Samus.Grapple;
+        var previousPresentation = (boundGrapple.FlarePlacement, boundGrapple.SwingFrames);
+        byte[] beforeBinding = GraphDigest(runtime.Player.Samus, InstalledFixtures.BoundContent);
+        var swingFrames = GrappleSwingFrameFile.Load(new MemoryStream(GrappleSwingFrameExtractor.Extract(rom)));
+        runtime.Artwork.GrappleFlarePlacement = stock;
+        runtime.Artwork.GrappleSwingFrames = swingFrames;
+        AssertTrue(ReferenceEquals(stock, runtime.Player.Samus.Grapple.FlarePlacement), "Artwork rebinding reaches current Samus immediately");
+        AssertTrue(ReferenceEquals(swingFrames, runtime.Player.Samus.Grapple.SwingFrames), "Artwork rebinding reaches current swing-frame selection");
+        (runtime.Player.Samus.Artwork.GrappleFlarePlacement, runtime.Player.Samus.Artwork.GrappleSwingFrames) = previousPresentation;
+        AssertTrue(beforeBinding.SequenceEqual(GraphDigest(runtime.Player.Samus, InstalledFixtures.BoundContent)),
+            "Presentation binding changes only the two catalogs Samus is bound to");
+        (runtime.Player.Samus.Artwork.GrappleFlarePlacement, runtime.Player.Samus.Artwork.GrappleSwingFrames) = (stock, swingFrames);
+        // Samus draws from the session's one artwork binding (#2049), so she holds no copy a frame would have to rebind:
+        // what the session binds is what her producers read, through a real frame and an independent actor drawing alike.
+        AssertTrue(ReferenceEquals(runtime.Artwork.SamusArtwork, runtime.Player.Samus.Artwork),
+            "Samus draws from the session's artwork binding, not a copy of it");
         runtime.StepFrame(0);
-        AssertTrue(ReferenceEquals(edited, runtime.Player.IntroducedSamus.Grapple.FlarePlacement), "Real gameplay frame rebinds missing/restored visual origins before producers");
-        AssertTrue(ReferenceEquals(swingFrames, runtime.Player.IntroducedSamus.Grapple.SwingFrames), "Real gameplay frame rebinds swing art before pendulum update");
-        runtime.Player.IntroducedSamus.Grapple.FlarePlacement = null;
-        runtime.Player.IntroducedSamus.Grapple.SwingFrames = null;
-        runtime.ActorDrawing.DrawGameplayActors(runtime.Room.LoadedScope, SamusDrawOwner.Gameplay, SamusPaletteEffects.Hold);
-        AssertTrue(ReferenceEquals(edited, runtime.Player.IntroducedSamus.Grapple.FlarePlacement), "Independent actor drawing also rebinds visual origins");
-        AssertTrue(ReferenceEquals(swingFrames, runtime.Player.IntroducedSamus.Grapple.SwingFrames), "Independent actor drawing also rebinds swing-frame selection");
-        Console.WriteLine($"Grapple flare placement: 32 extracted pairs, {authoredPoses.Length} authored launch/late paths, {authoredPoses.Length * 10} trajectory frames and {locked} locked connections preserve physical state under visual edits and ROM guard.");
+        AssertTrue(ReferenceEquals(stock, runtime.Player.Samus.Grapple.FlarePlacement), "Real gameplay frame keeps the session's visual origins before producers");
+        AssertTrue(ReferenceEquals(swingFrames, runtime.Player.Samus.Grapple.SwingFrames), "Real gameplay frame keeps the session's swing art before pendulum update");
+        runtime.ActorDrawing.DrawGameplayActors(runtime.Room.LoadedScope, runtime.Player.Samus, SamusDrawOwner.Gameplay, SamusColourEffects.Hold, deathStep: null);
+        AssertTrue(ReferenceEquals(stock, runtime.Player.Samus.Grapple.FlarePlacement), "Independent actor drawing keeps the session's visual origins");
+        AssertTrue(ReferenceEquals(swingFrames, runtime.Player.Samus.Grapple.SwingFrames), "Independent actor drawing keeps the session's swing-frame selection");
+        Console.WriteLine($"Grapple flare placement: 32 extracted pairs, {authoredPoses.Length} authored launch/late paths, {authoredPoses.Length * 10} trajectory frames and {locked} locked connections match the installed placement.");
     }
-    /// <summary>Rejects live reads of the two cartridge flare-offset tables after artwork installation.</summary>
-    private static CartridgeReadGuard NewGrappleFlareReadGuard(ISnesAddressSpace source) =>
-        new CartridgeReadGuard(source)
-            .Forbid(address => address is >= 0x9bc14a and < 0x9bc172 or >= 0x9bc19a and < 0x9bc1c2,
-                _ => "Grapple still reads visual flare origins from ROM.");
-
     /// <summary>Loads the retail cartridge and runs the Grapple flare placement verification.</summary>
     [VerificationCommand("--grapple-flare-placement")]
     internal static int GrappleFlarePlacementCommand()

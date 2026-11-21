@@ -1,10 +1,11 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Bosses.Crocomire.Artwork;
 using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.ResourceAudit.ClosedContracts.Enemies;
 using SuperMetroid.ResourceAudit.Resources;
-using SuperMetroid.Core.World.Artwork;
+using SuperMetroid.AssetExtraction.World.Artwork;
+using SuperMetroid.AssetExtraction.Bosses.Crocomire.Artwork;
 
 namespace SuperMetroid.ResourceAudit.ClosedContracts.Bosses;
 
@@ -15,17 +16,16 @@ internal static class CrocomireSkeletonResourceChecks
     internal static void Run()
     {
         ExtendedEnemyCompositionResourceChecks.Run("Crocomire skeleton",
-            CrocomireSkeletonVisualDefinitions.Frames.ToArray(),
-            (int)EnemyExtendedFrameSchema.PreCrocomireSkeleton,
-            EnemyExtendedFrameDefinitions.PreCrocomireSkeletonFrameCount);
+            [.. CrocomireSkeletonVisualDefinitions.Frames.Select(EnemyCompositionSchemaTooling.CompositionOf)],
+            EnemyExtendedFrameToolingDefinitions.PreCrocomireSkeletonFrameCount);
         ConfirmFragmentationCapacity();
     }
 
     /// <summary>Preserves thirteen ordered collapse components while rejecting a fourteenth and keeping ordinary bounds.</summary>
     private static void ConfirmFragmentationCapacity()
     {
-        EnemySpritemapDefinition frame = CrocomireSkeletonVisualDefinitions.Frames
-            .Single(item => item.Pointer == CrocomireSkeletonVisualDefinitions.FirstThirteenComponentFrame);
+        EnemyFrameName frame = EnemyCompositionSchemaTooling.CompositionOf(CrocomireSkeletonVisualDefinitions.Frames
+            .Single(item => item.Pointer == CrocomireSkeletonVisualToolingDefinitions.FirstThirteenComponentFrame));
         int count = CrocomireSkeletonVisualDefinitions.MaximumComponents;
         var source = ConstructedComponentSource(frame, count);
         EnemyExtendedVisualComponent[] extracted = EnemyExtendedFrameFiles.ExtractComponents(source, frame);
@@ -40,7 +40,7 @@ internal static class CrocomireSkeletonResourceChecks
         {
             var component = components.Span[index];
             ExtendedEnemyCompositionResourceChecks.Require(component.Offset.X == index && component.Offset.Y == -index &&
-                component.Parts.Length == 1 && component.Parts[0].X.SignedOffset == 3 && component.Parts[0].Y.SignedOffset == 4,
+                component.Parts.Length == 1 && component.Parts[0].Offset.X == 3 && component.Parts[0].Offset.Y == 4,
                 "the importer/loader must preserve component order, signed offsets and OAM pieces");
         }
         Reject(() => EnemyExtendedFrameFiles.ExtractComponents(ConstructedComponentSource(frame, count + 1), frame),
@@ -69,8 +69,7 @@ internal static class CrocomireSkeletonResourceChecks
     }
 
     /// <summary>Synthetic import bytes for exactly one root; unspecified reads, including hitboxes, fail.</summary>
-    [CpuBusBoundary("exact bus test: lays out one native extended-frame root and its components at their cartridge addresses")]
-    private static SyntheticCartridge ConstructedComponentSource(EnemySpritemapDefinition frame, int count)
+    private static SyntheticCartridge ConstructedComponentSource(EnemyFrameName frame, int count)
     {
         var source = new SyntheticCartridge(
             address => new InvalidDataException($"Unexpected synthetic composition read {address:X6}."));

@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Rooms;
@@ -10,6 +11,7 @@ namespace SuperMetroid.RenderVerification.Areas;
 
 using SuperMetroid.TestSupport.FrameCapture;
 using SuperMetroid.TestSupport.RepositoryInstallation;
+using SuperMetroid.TestSupport.FrameRendering;
 
 /// <summary>Compares Ceres escape-room quake snapshots with direct frame rendering.</summary>
 internal static class RetailCeresQuakeTests
@@ -17,12 +19,12 @@ internal static class RetailCeresQuakeTests
     /// <summary>Advances two retail rooms through 240 frames each, requiring changing quake displacement.</summary>
     internal static void Run(D3D11RenderDevice device, D3D11FrameRenderer renderer)
     {
-        foreach (RoomHeaderDefinition room in new[] { RoomHeaderDefinitions.DeadScientist, RoomHeaderDefinitions.Room58Escape })
+        foreach (RoomDefinition room in new[] { RoomDefinitions.DeadScientist, RoomDefinitions.CeresRidleyHallway })
         {
             var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
             var runtime = RepositoryInstallation.CreateRuntime(playerInvincibilityEnabled: true);
-            runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug); runtime.FrameBoundary.BeginAcceptedFrame(0);
-            runtime.RoomLoader.InitializeStartingCeresRoom(); runtime.RoomLoader.InitializeCeresStartSamus();
+            runtime.HudSetup.InitializeHud(HudSnapshot.NewGame); runtime.FrameBoundary.BeginAcceptedFrame(0);
+            runtime.RoomLoader.InitializeStartingCeresRoom(); runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
             runtime.LoadCartridgeRoomForDebug(room, new Position16<RoomPixels>(0, 0));
             runtime.Enemies.RidleyEncounter.CeresStatus = CeresQuakeFixture.EscapeStatus;
             var offsets = new HashSet<RoomShakeFrameResult>();
@@ -37,7 +39,7 @@ internal static class RetailCeresQuakeTests
                 var shake = runtime.Enemies.Earthquake.LastRoomShake;
                 if (shake != default) { shaking++; offsets.Add(shake); }
                 var expected = FrontendScenePixelsAccess.Pixels(runtime.PublishDisplayFrame());
-                var packet = new RenderFrameSnapshot(new(tick + 1, 1, (ushort)tick), GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame()));
+                var packet = new DisplayPacket((ushort)tick, GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame()));
                 PixelComparison.Verify(packet, expected, renderer.RenderForReadback(packet),
                     $"{device.Kind}: Ceres quake room={room.Name}, tick={tick}, shake={shake}");
             }

@@ -1,46 +1,25 @@
-using SuperMetroid.Core.Hardware;
-using static SuperMetroid.Verification.Rooms.Plms.SamusEaterPlmDefinitionsVerification;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.TestSupport.RepositoryInstallation;
+using SuperMetroid.AssetExtraction.Rooms;
+using SuperMetroid.Verification.Areas.Escape;
+using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.Core.Rooms.RoomObjects;
+using static SuperMetroid.Verification.Rooms.RoomObjects.InstalledFramePictureAssertions;
 
 namespace SuperMetroid.Verification.Areas.Maridia;
 
-/// <summary>Checks the stock elevatube block against its native word and rejects every unsupported catalog coordinate and identity.</summary>
+/// <summary>Checks the installed elevatube block picture against its native draw and rejects every other draw (#1557).</summary>
 internal static class LookupElevatubeStockVerification
 {
-    /// <summary>Compares stock, imported, and installed visual words, including snapshot isolation from mutable input arrays.</summary>
-    internal static void VerifyElevatubeStockMapping(SuperMetroidAddressSpace rom,
-        RoomPlmMaridiaElevatubeVisualCatalog installed)
+    /// <summary>Compares the stock and installed pictures with the cartridge, then the import and its rejections.</summary>
+    internal static void VerifyElevatubeStockMapping(CartridgeImportAddressSpace rom,
+        InstalledRoomObjectPictures installed)
     {
-        ushort original = (ushort)(ReadSamusEaterPlmWord(rom, 0x849369) & 0xfff);
-        var entry = new RoomPlmVisualEntry("elevatube-block", [original]);
-        var stock = RoomPlmMaridiaElevatubeVisualCatalog.Stock();
-        var imported = new RoomPlmMaridiaElevatubeVisualCatalog([entry]);
-        string Hash(ushort word) => SuperMetroid.Core.Assets.SelectedPresentationHash.Create(
-            nameof(RoomPlmMaridiaElevatubeVisualCatalog), content => content.Append("visual word", word));
-        foreach (var catalog in new[] {stock, imported, installed})
-        {
-            AssertEqual(original, catalog.GetWord(0x9367,0,0), "Elevatube original stock appearance");
-            AssertEqual(Hash(original), catalog.ContentIdentity, "Elevatube original scalar identity");
-            foreach (int invalid in new[] {int.MinValue,-1,1,int.MaxValue})
-            {
-                AssertThrows<InvalidDataException>(() => catalog.GetWord(0x9367,invalid,0), "Elevatube run bounds");
-                AssertThrows<InvalidDataException>(() => catalog.GetWord(0x9367,0,invalid), "Elevatube cell bounds");
-            }
-        }
+        LookupEscapeGateStockFrame[] frames = [new LookupEscapeGateStockFrame(0x9367, "elevatube-block")];
+        foreach (InstalledRoomObjectPictures pictures in new[] { RoomObjectPicturesStock.MaridiaElevatube, installed })
+            AssertPicturedAsNative(rom, pictures.Images, RoomObjectMaridiaElevatubeVisualFiles.Family, frames, WrittenCells(RoomObjectMaridiaElevatubeVisualFiles.Family));
         for (int pointer = 0; pointer <= ushort.MaxValue; pointer++)
             if (pointer != 0x9367)
-                AssertThrows<InvalidDataException>(() => stock.GetWord((ushort)pointer,0,0), "Elevatube full pointer domain");
-        entry.Blocks[0] = 0x0c58;
-        var custom = new RoomPlmMaridiaElevatubeVisualCatalog([entry]);
-        entry.Blocks[0] = 0x59;
-        AssertEqual(original, imported.GetWord(0x9367,0,0), "Elevatube imported scalar detached from input");
-        AssertEqual((ushort)0x0c58, custom.GetWord(0x9367,0,0), "Elevatube custom scalar detached from input");
-        AssertEqual(Hash(0x0c58), custom.ContentIdentity, "Elevatube custom scalar hash");
-        AssertThrows<InvalidDataException>(() => new RoomPlmMaridiaElevatubeVisualCatalog([]), "Elevatube missing entry");
-        AssertThrows<InvalidDataException>(() => new RoomPlmMaridiaElevatubeVisualCatalog([entry,entry]), "Elevatube duplicate entry");
-        foreach (string invalid in new[] {"", "ELEVATUBE-BLOCK", "elevatube-block "})
-            AssertThrows<InvalidDataException>(() => new RoomPlmMaridiaElevatubeVisualCatalog([new(invalid,[original])]), "Elevatube ordinal identity");
-        foreach (ushort[] invalid in new ushort[][] {[], [original,original], [0xf058]})
-            AssertThrows<InvalidDataException>(() => new RoomPlmMaridiaElevatubeVisualCatalog([new("elevatube-block",invalid)]), "Elevatube shape and visual bits");
+                AssertThrows<InvalidDataException>(() => installed.Image(NativeObjectDraws.At<MaridiaElevatubeObjectDefinitions.Draw>((ushort)pointer)), "Elevatube full pointer domain");
+        AssertImportAndRejections(rom, installed.Images, RoomObjectMaridiaElevatubeVisualFiles.Family, RepositoryInstallation.Installation.RoomObjectMaridiaElevatubeVisualDirectory);
     }
 }

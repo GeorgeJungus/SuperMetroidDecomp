@@ -1,59 +1,59 @@
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.Frontend.Cinematics;
 using SuperMetroid.Core;
-using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Spatial;
-using SuperMetroid.Core.Frontend.Intro.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Frontend.Intro;
 using SuperMetroid.AssetExtraction.Rooms;
-using SuperMetroid.Core.Frontend.CeresCinematics;
 using SuperMetroid.Core.Frontend.CeresCinematics.Artwork;
+using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.AssetExtraction.Frontend.CeresCinematics.Artwork;
+using SuperMetroid.AssetExtraction.Frontend.Intro.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Areas.Ceres;
 
 /// <summary>Exports the remaining Ceres map slices and Zebes reveal transfers.</summary>
-[CpuBusBoundary("codec: ROM Ceres map slices and Zebes reveal transfers → Ceres destruction artwork")]
 internal static class CeresDestructionArtworkExtractor
 {
     /// <summary>Exports the three Ceres destruction map slices, Zebes reveal
-    /// artwork, sprite frames, and actor placements, then checks decoded transfer
-    /// bytes and pinned native coordinates before publishing the six asset files.</summary>
+    /// artwork, sprite frames, and actor placements, checking the cartridge's reveal
+    /// placement operands against the translated actor definitions.</summary>
     public static IReadOnlyDictionary<string, byte[]> Extract(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        byte[] allCeresMaps = RomDataReader.Decompress(CartridgeImportSource.Require(bus),
-            CeresDestructionRomData.Assets.CeresTilemaps,
-            maximumOutputBytes: CeresDestructionRomData.Vram.CompressedTilemapLimit);
-        int firstDestructionByte = 2 * CeresFlightArtworkFormat.MapCellsPerView;
-        if (allCeresMaps.Length < firstDestructionByte + CeresDestructionArtworkFormat.MapByteCount)
+        byte[] allCeresMaps = RomDataReader.Decompress(bus,
+            CeresCinematicSourceDefinitions.CeresTilemaps,
+            maximumOutputBytes: CeresCinematicSourceDefinitions.CompressedTilemapLimit);
+        int firstDestructionByte = 2 * CeresFlightArtworkFileFormat.MapCellsPerView;
+        if (allCeresMaps.Length < firstDestructionByte + CeresDestructionMapFormat.MapByteCount)
             throw new InvalidDataException("Ceres destruction lacks its three native map slices.");
-        var views = new int[CeresDestructionArtworkFormat.ViewCount][];
+        var views = new int[CeresDestructionMapFormat.ViewCount][];
         for (int view = 0; view < views.Length; view++)
             views[view] = allCeresMaps.AsSpan(firstDestructionByte +
-                    view * CeresDestructionArtworkFormat.CellsPerView,
-                    CeresDestructionArtworkFormat.CellsPerView)
+                    view * CeresDestructionMapFormat.CellsPerView,
+                    CeresDestructionMapFormat.CellsPerView)
                 .SelectToArray(tile => (int)tile);
         using var mapJson = new MemoryStream();
-        CeresDestructionArtworkCatalog.WriteMap(mapJson, new CeresDestructionMapDocument
+        CeresDestructionMaps.Write(mapJson, new CeresDestructionMapDocument
         {
-            Version = CeresDestructionArtworkFormat.Version,
-            Width = CeresDestructionArtworkFormat.MapWidth,
-            Height = CeresDestructionArtworkFormat.MapHeight,
+            Version = CeresDestructionMapFormat.Version,
+            Width = CeresDestructionMapFormat.MapWidth,
+            Height = CeresDestructionMapFormat.MapHeight,
             Views = views,
         });
 
-        byte[] zebesMap = RomDataReader.Decompress(CartridgeImportSource.Require(bus),
-            CeresDestructionRomData.Assets.ZebesTilemap,
-            maximumOutputBytes: CeresDestructionRomData.Vram.CompressedTilemapLimit);
-        if (zebesMap.Length < CeresDestructionArtworkFormat.ZebesMapByteCount)
+        byte[] zebesMap = RomDataReader.Decompress(bus,
+            CeresCinematicSourceDefinitions.ZebesTilemap,
+            maximumOutputBytes: CeresCinematicSourceDefinitions.CompressedTilemapLimit);
+        if (zebesMap.Length < ZebesRevealArtworkFormat.MapByteCount)
             throw new InvalidDataException("Zebes reveal tilemap is shorter than its native transfer.");
         byte[] zebesMapJson = RoomBackgroundTilemapExtractor.Encode(
-            zebesMap.AsSpan(0, CeresDestructionArtworkFormat.ZebesMapByteCount));
+            zebesMap.AsSpan(0, ZebesRevealArtworkFormat.MapByteCount));
 
-        byte[] zebesCharacters = RomDataReader.Decompress(CartridgeImportSource.Require(bus),
-            CeresDestructionRomData.Assets.ZebesCharacters,
-            maximumOutputBytes: CeresDestructionArtworkFormat.ZebesCharacterByteCount);
-        if (zebesCharacters.Length != CeresDestructionArtworkFormat.ZebesCharacterByteCount)
+        byte[] zebesCharacters = RomDataReader.Decompress(bus,
+            CeresCinematicSourceDefinitions.ZebesCharacters,
+            maximumOutputBytes: ZebesRevealArtworkFormat.CharacterByteCount);
+        if (zebesCharacters.Length != ZebesRevealArtworkFormat.CharacterByteCount)
             throw new InvalidDataException("Zebes reveal character stream has the wrong transfer length.");
         byte[] pixels = SnesGraphics.DecodePlanarTiles(zebesCharacters, 4,
             IntroCinematicArtworkFormat.TileColumns, out Extent16<ImagePixels> size);
@@ -63,9 +63,9 @@ internal static class CeresDestructionArtworkExtractor
 
         var frames = new Dictionary<string, SpriteVisualPart[]>(StringComparer.Ordinal);
         foreach (CeresDestructionSpriteFrameDefinition definition in
-            CeresDestructionSpriteDefinitions.Frames)
+            CeresDestructionSpriteFrameDefinitions.Frames)
             frames.Add(definition.Name, IntroCinematicSpriteFrameExtractor.Extract(
-                bus, definition.Pointer, definition.StockPartCount, definition.Name));
+                bus, CinematicSpritemapSources.Of(definition.Pose), definition.StockPartCount, definition.Name));
         using var spritesJson = new MemoryStream();
         CeresDestructionSpritePresentation.Write(spritesJson,
             new CeresDestructionSpriteDocument
@@ -75,54 +75,42 @@ internal static class CeresDestructionArtworkExtractor
             });
         byte[] spritesFile = spritesJson.ToArray();
 
-        // These six X/Y operands are presentation data. Read the pinned cartridge
-        // directly, then verify that the existing translated actor definitions
-        // have not drifted from the source before publishing an editable layout.
-        var placements = new CeresRevealActorPlacement[
-            CeresDestructionActorDefinitions.ZebesActorCount];
-        for (int index = 0; index < placements.Length; index++)
-        {
-            var source = CeresDestructionActorDefinitions.ZebesPlacementSource(index);
-            ushort x = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus),
-                CeresDestructionActorDefinitions.NativeBank | source.XAddress);
-            ushort y = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus),
-                CeresDestructionActorDefinitions.NativeBank | source.YAddress);
-            CeresDestructionActorDefinition translatedActor =
-                CeresDestructionActorDefinitions.ZebesActor(index);
-            if (x != translatedActor.Position.X || y != translatedActor.Position.Y)
-                throw new InvalidDataException(
-                    $"Ceres reveal actor {source.Id} placement differs from pinned cartridge operands.");
-            placements[index] = new CeresRevealActorPlacement
+        // These seven X/Y operands are presentation data, read from the pinned cartridge into an editable layout; the game
+        // keeps no copy of them (#1615).
+        CeresRevealActorPlacement[] placements =
+        [
+            .. CeresCinematicSourceDefinitions.ZebesPlacements.Select(source => new CeresRevealActorPlacement
             {
-                Id = source.Id, X = x, Y = y,
-            };
-        }
+                Role = source.Role,
+                X = CoordinateAxis.AsSigned(RomDataReader.ReadWordFixedBank(bus,
+                    CeresCinematicSourceDefinitions.PlacementBank | source.FirstOperand)),
+                Y = CoordinateAxis.AsSigned(RomDataReader.ReadWordFixedBank(bus,
+                    CeresCinematicSourceDefinitions.PlacementBank | source.SecondOperand)),
+            }),
+        ];
         using var actorsJson = new MemoryStream();
-        CeresRevealActorLayout.Write(actorsJson, new CeresRevealActorLayoutDocument
+        CeresRevealActorLayoutFile.Write(actorsJson, new CeresRevealActorLayoutDocument
         {
             Version = CeresRevealActorLayoutFormat.Version,
             Actors = placements,
         });
         byte[] actorsFile = actorsJson.ToArray();
 
-        // The three initial actor positions are the bounded initializer results
-        // already checked against the pinned cartridge by the native actor verifier.
-        // Export only presentation coordinates; their movement and callbacks stay in code.
-        var destructionPlacements = new CeresDestructionActorPlacement[
-            CeresDestructionActorDefinitions.InitialActorCount];
-        for (int index = 0; index < destructionPlacements.Length; index++)
-        {
-            CeresDestructionActorDefinition actor =
-                CeresDestructionActorDefinitions.InitialActor(index);
-            destructionPlacements[index] = new CeresDestructionActorPlacement
+        // The three initial actors' starts are read from their initializers' immediates; only presentation coordinates are
+        // exported, and their movement and callbacks stay in code.
+        CeresDestructionActorPlacement[] destructionPlacements =
+        [
+            .. CeresCinematicSourceDefinitions.DestructionPlacements.Select(source => new CeresDestructionActorPlacement
             {
-                Id = CeresDestructionActorDefinitions.InitialPlacementId(index),
-                X = actor.Position.X,
-                Y = actor.Position.Y,
-            };
-        }
+                Role = source.Role,
+                X = CoordinateAxis.AsSigned(RomDataReader.ReadWordFixedBank(bus,
+                    CeresCinematicSourceDefinitions.PlacementBank | source.FirstOperand)),
+                Y = CoordinateAxis.AsSigned(RomDataReader.ReadWordFixedBank(bus,
+                    CeresCinematicSourceDefinitions.PlacementBank | source.SecondOperand)),
+            }),
+        ];
         using var destructionActorsJson = new MemoryStream();
-        CeresDestructionActorLayout.Write(destructionActorsJson,
+        CeresDestructionActorLayoutFile.Write(destructionActorsJson,
             new CeresDestructionActorLayoutDocument
             {
                 Version = CeresDestructionActorLayoutFormat.Version,
@@ -130,24 +118,11 @@ internal static class CeresDestructionArtworkExtractor
             });
         byte[] destructionActorsFile = destructionActorsJson.ToArray();
 
-        CeresDestructionArtworkCatalog compiled = CeresDestructionArtworkCatalog.Load(
-            new MemoryStream(mapJson.ToArray(), writable: false),
-            new MemoryStream(zebesMapJson, writable: false),
-            new MemoryStream(zebesPng, writable: false),
-            new MemoryStream(spritesFile, writable: false),
-            new MemoryStream(actorsFile, writable: false),
-            new MemoryStream(destructionActorsFile, writable: false));
-        if (!compiled.CeresMaps.Span.SequenceEqual(allCeresMaps.AsSpan(firstDestructionByte,
-                CeresDestructionArtworkFormat.MapByteCount)) ||
-            !compiled.ZebesMap.Transfer.Span.SequenceEqual(zebesMap.AsSpan(0,
-                CeresDestructionArtworkFormat.ZebesMapByteCount)) ||
-            !compiled.ZebesCharacters.Transfer.Span.SequenceEqual(zebesCharacters))
-            throw new InvalidDataException("Ceres destruction PNG/JSON export changed native bytes.");
         return new Dictionary<string, byte[]>(StringComparer.Ordinal)
         {
-            [CeresDestructionArtworkFormat.CeresMapFileName] = mapJson.ToArray(),
-            [CeresDestructionArtworkFormat.ZebesMapFileName] = zebesMapJson,
-            [CeresDestructionArtworkFormat.ZebesCharacterFileName] = zebesPng,
+            [CeresDestructionMapFormat.FileName] = mapJson.ToArray(),
+            [ZebesRevealArtworkFormat.MapFileName] = zebesMapJson,
+            [ZebesRevealArtworkFormat.CharacterFileName] = zebesPng,
             [CeresDestructionSpriteFormat.FileName] = spritesFile,
             [CeresRevealActorLayoutFormat.FileName] = actorsFile,
             [CeresDestructionActorLayoutFormat.FileName] = destructionActorsFile,

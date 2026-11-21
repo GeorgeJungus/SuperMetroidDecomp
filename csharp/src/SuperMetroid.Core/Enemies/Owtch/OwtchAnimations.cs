@@ -1,55 +1,57 @@
-using SuperMetroid.Core.Programs;
-using K = SuperMetroid.Core.Enemies.Owtch.OwtchCueKind;
-using P = SuperMetroid.Core.Enemies.Owtch.OwtchProgram;
+using SuperMetroid.Core.Animation;
+using P = SuperMetroid.Core.Enemies.Owtch.OwtchSegment;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Owtch;
 
 /// <summary>
-/// Owtch's left and right shell-cycling animations as typed programs (#641), in place of their bank-$A2 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="OwtchFrame"/> pose and each callback becomes a <see cref="OwtchCue"/> with its typed operands.
+/// Owtch's left and right shell-cycling animations (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and each cue is a <see cref="OwtchCue"/> naming what it does.
 /// </summary>
 internal static class OwtchAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<OwtchProgram, OwtchFrame, OwtchCue> Programs { get; } = new(
-        new Dictionary<OwtchProgram, AnimationProgramStep<OwtchProgram, OwtchFrame, OwtchCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<OwtchSegment, EnemyFrameId, OwtchCue> Segments { get; } = new(
+        new Dictionary<OwtchSegment, AnimationBeat<EnemyFrameId, OwtchCue>[]>
     {
         [P.MovingLeft] =
         [
-            Cue(new(K.SetMovingLeft)),
-            FallInto(P.MovingLeftLoop),
+            Cue(new(HorizontalDirection.Left)),
         ],
-        [P.MovingLeftLoop] =
+        [P.CrawlingLeft] =
         [
-            Show(0, 8),
-            Show(1, 8),
-            Show(2, 8),
-            GoTo(P.MovingLeftLoop),
+            Show(EnemyFrameId.OwtchCrawlingFeetAtRest, 8),
+            Show(EnemyFrameId.OwtchCrawlingFeetShuffling, 8),
+            Show(EnemyFrameId.OwtchCrawlingFeetStretched, 8),
         ],
         [P.MovingRight] =
         [
-            Cue(new(K.SetMovingRight)),
-            FallInto(P.MovingRightLoop),
+            Cue(new(HorizontalDirection.Right)),
         ],
-        [P.MovingRightLoop] =
+        [P.CrawlingRight] =
         [
-            Show(2, 8),
-            Show(1, 8),
-            Show(0, 8),
-            GoTo(P.MovingRightLoop),
+            Show(EnemyFrameId.OwtchCrawlingFeetStretched, 8),
+            Show(EnemyFrameId.OwtchCrawlingFeetShuffling, 8),
+            Show(EnemyFrameId.OwtchCrawlingFeetAtRest, 8),
         ],
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<OwtchProgram, OwtchFrame, OwtchCue> Show(int pose, int duration) => AnimationProgramStep<OwtchProgram, OwtchFrame, OwtchCue>.Show(new(pose), duration);
+    /// <summary>
+    /// The animation that starts at each segment an owner can start or restart at: its entry cue once, then its crawl
+    /// looping (#2061, #2276).
+    /// </summary>
+    private static Dictionary<OwtchSegment, Animation<OwtchSegment>> StartingAt { get; } = new Dictionary<OwtchSegment, Animation<OwtchSegment>>
+    {
+        [P.MovingLeft] = Animation<OwtchSegment>.LeadingInto([Segments.Whole(P.MovingLeft)], [Segments.Whole(P.CrawlingLeft)]),
+        [P.MovingRight] = Animation<OwtchSegment>.LeadingInto([Segments.Whole(P.MovingRight)], [Segments.Whole(P.CrawlingRight)]),
+    };
+
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<OwtchSegment> StartingWith(OwtchSegment segment) => StartingAt[segment];
+
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, OwtchCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, OwtchCue>.Frame(frame, duration);
 
     /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<OwtchProgram, OwtchFrame, OwtchCue> Cue(OwtchCue cue) => AnimationProgramStep<OwtchProgram, OwtchFrame, OwtchCue>.Publish(cue);
-
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<OwtchProgram, OwtchFrame, OwtchCue> GoTo(OwtchProgram program) => AnimationProgramStep<OwtchProgram, OwtchFrame, OwtchCue>.GoTo(program);
-
-    /// <summary>Runs on into <paramref name="program"/>, authored next.</summary>
-    private static AnimationProgramStep<OwtchProgram, OwtchFrame, OwtchCue> FallInto(OwtchProgram program) => AnimationProgramStep<OwtchProgram, OwtchFrame, OwtchCue>.FallInto(program);
-
+    private static AnimationBeat<EnemyFrameId, OwtchCue> Cue(OwtchCue cue) => new AnimationBeat<EnemyFrameId, OwtchCue>.Event(cue);
 }

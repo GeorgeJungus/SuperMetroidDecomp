@@ -1,130 +1,114 @@
-﻿using SuperMetroid.Core.Bosses.Artwork;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
-using SuperMetroid.Core.Enemies.Drawing;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Bosses.Kraid;
 
-/// <summary>Kraid's head: the mouth-open attack and reaction, the eye glow and the health palettes.</summary>
+/// <summary>Kraid's head: the mouth-open attack and reaction, the eye glow and the health colours.</summary>
 [RoomLifetime]
 internal sealed class KraidHead
 {
-    /// <summary>Room scratch memory, services, and tilemap state used throughout the Kraid fight.</summary>
+    /// <summary>Room services used throughout the Kraid fight.</summary>
     private readonly EnemyRoomBinding _room;
     /// <summary>Owns rocks, lint, and other fight projectiles.</summary>
     private readonly EnemyProjectileEngine _projectiles;
-    /// <summary>Provides the native body and seven part slots.</summary>
-    private readonly EnemySlotTable _slotTable;
-    /// <summary>Applies Kraid palettes, background tiles, and OAM presentation.</summary>
-    private readonly EnemyPresentation _presentation;
-    /// <summary>Kraid's state and part lookups, part programs, function timer, random numbers and the sound he last requested.</summary>
+    /// <summary>Kraid's state and part lookups, part animations, phase waits, random numbers and the sound he last requested.</summary>
     private readonly KraidEncounterAccess _access;
-    /// <summary>Kraid's room background: its fade, color transitions, top and bottom tilemap transfers and the ceiling rocks.</summary>
+    /// <summary>Kraid's room background: its fade, color transitions and the ceiling rocks.</summary>
     private readonly KraidBackground _background;
 
+    /// <summary>The rocks he spits, his encounter's own (#2571).</summary>
+    private readonly KraidProjectiles.RockBehavior _spitRock;
+
     /// <summary>Builds the component from the collaborators it uses.</summary>
-    internal KraidHead(EnemyRoomBinding room, EnemyProjectileEngine projectiles, EnemySlotTable slotTable, EnemyPresentation presentation, KraidEncounterAccess access, KraidBackground background)
+    internal KraidHead(EnemyRoomBinding room, EnemyProjectileEngine projectiles, KraidEncounterAccess access, KraidBackground background,
+        KraidProjectiles.RockBehavior spitRock)
     {
+        _spitRock = Ensure.NotNull(spitRock);
         _room = room;
         _projectiles = projectiles;
-        _slotTable = slotTable;
-        _presentation = presentation;
         _access = access;
         _background = background;
     }
 
-    /// <summary>Advances the active body palette program and health-dependent colors.</summary>
-    internal void RunKraidPaletteHandling(RoomEnemySlot body, KraidEnemyState state)
+    /// <summary>
+    /// Plays his hurt flash on one update and shows the colours it reaches (#2400). Once his health has run out the flash
+    /// is cut short, and his band's colours show on every update.
+    /// </summary>
+    internal void RunKraidHurtColours(RoomEnemyPlace body, KraidEnemyState state)
     {
         if (body.Health == 0)
         {
-            state.HurtFrame = 0;
-            UpdateKraidHealthPalettes(body, state);
+            state.SettleHurtFlash();
+            UpdateKraidHealthColours(body, state, KraidHurtFlashShade.BandColours);
             return;
         }
-        if (state.HurtFrame == 0)
-            return;
-        state.HurtFrameTimer = state.HurtFrameTimer.Decrement().Remaining;
-        if (state.HurtFrameTimer.IsZero)
-        {
-            state.HurtFrameTimer = NativeCountdown.Start(2);
-            state.StepHurtFrameDown();
-            UpdateKraidHealthPalettes(body, state);
-        }
-    }
-
-    /// <summary>Updates Kraid body and background colors from the current health band.</summary>
-    internal void UpdateKraidHealthPalettes(RoomEnemySlot body, KraidEnemyState state)
-    {
-        int thresholdWordOffset = 14;
-        if ((state.HurtFrame & 1) != 0)
-        {
-            thresholdWordOffset = -2;
-        }
-        else
-        {
-            while (thresholdWordOffset != 0 &&
-                unchecked((short)(
-                    body.Health - state.HealthEighthThreshold(thresholdWordOffset / 2))) < 0)
-            {
-                thresholdWordOffset -= 2;
-            }
-        }
-        int sourceColor = 8 * (thresholdWordOffset + 2);
-        for (int color = 0; color < 16; color++)
-        {
-            _presentation.BossPalettes().KraidBody.Write(
-                color,
-                _background.ReadKraidColor(KraidPaletteSource.Health, sourceColor + color));
-            _presentation.BossPalettes().KraidSecondary.Write(
-                color,
-                _background.ReadKraidColor(KraidPaletteSource.Secondary, sourceColor + color));
-        }
+        if (state.HurtFlash.StepToNewFrame() is { } shown)
+            UpdateKraidHealthColours(body, state, shown);
     }
 
     /// <summary>
-    /// Draws the head pose Kraid's private eight-byte instruction record at <c>$A7:AF3D</c> selected over the upper
-    /// page. <c>$A7:AF5D</c> sends it straight to the display; mirroring it into the working map would change later
-    /// growth and sink uploads, which is not native behavior.
+    /// Shows Kraid in <paramref name="shown"/>, his hurt colours or his current health band's (#1512): his body and every
+    /// sprite part take the shade, and his eyes its colours at once.
     /// </summary>
-    internal static void TransferKraidHeadTilemap(KraidEnemyState state, KraidHeadFrame frame)
+    private void UpdateKraidHealthColours(RoomEnemyPlace body, KraidEnemyState state, KraidHurtFlashShade shown)
     {
-        state.DisplayedBody = state.DisplayedBody with { Head = frame };
-        state.HeadTilemapUploadCount++;
+        switch (shown)
+        {
+            case KraidHurtFlashShade.HurtColours:
+                state.Colours.ShowHurtFlash(_background.EyeColours.Hurt, _background.EyeColours.Shaded);
+                break;
+            case KraidHurtFlashShade.BandColours:
+                KraidHealthBand band = HealthBand(body, state);
+                state.Colours.ShowBand(band, BandEyes(band), _background.EyeColours.Shaded);
+                break;
+            default:
+                throw new InvalidOperationException($"Undefined {nameof(KraidHurtFlashShade)} {shown}.");
+        }
+        PictureShading parts = state.Colours.Parts;
+        foreach (RoomEnemyPlace part in state.Parts.All)
+            part.Shading = parts;
     }
+
+    /// <summary>The eye colours of health band <paramref name="band"/>.</summary>
+    internal ReadOnlySpan<RgbColor> BandEyes(KraidHealthBand band) => _background.EyeColours.Of(band);
+
+    /// <summary>The health band his colours start in, before any update: the band of his health as he initializes.</summary>
+    internal static KraidHealthBand InitialBand(RoomEnemyPlace body, KraidEnemyState state) => HealthBand(body, state);
+
+    /// <summary>
+    /// The health band Kraid's colours show: the highest of the eight bands whose least health, in eighths of the health he
+    /// initialized with, his health has reached, or the lowest band.
+    /// </summary>
+    private static KraidHealthBand HealthBand(RoomEnemyPlace body, KraidEnemyState state) => KraidHealthBand.Of(body.Health, state.InitialHealth);
 
     /// <summary>Restores the small-body thinking state after an attack.</summary>
-    internal void SetupKraidFirstPhaseThinking(RoomEnemySlot body, KraidEnemyState state)
+    internal void SetupKraidFirstPhaseThinking(RoomEnemyPlace body, KraidEnemyState state, KraidStageRun.Fighting fight)
     {
-        state.Parts[body.SlotIndex].Function = KraidAiFunction.MainloopThinking;
-        _slotTable.Slots[2].Position = _slotTable.Slots[2].Position.WithWholeY(unchecked((ushort)(body.Position.Y.Whole - 20)));
-        _slotTable.Slots[3].Position = _slotTable.Slots[3].Position.WithWholeY(unchecked((ushort)(body.Position.Y.Whole + 46)));
-        _slotTable.Slots[4].Position = _slotTable.Slots[4].Position.WithWholeY(unchecked((ushort)(body.Position.Y.Whole + 112)));
-        state.ThinkingTimer = NativeCountdown.FromRaw(ReadKraidThinkingTimer());
+        fight.Phase = KraidFightPhase.FirstPhaseThinking;
+        state.Parts.PlaceLintsAtBodyHeights(body);
+        state.ThinkingWait.LastFor(ChooseKraidThinkingUpdates());
     }
 
-    /// <summary>Advances the open-mouth attack and its head instruction timing.</summary>
-    internal void RunKraidMouthOpenAttack(RoomEnemySlot body, KraidEnemyState state)
+    /// <summary>Advances the open-mouth attack and its head animation timing.</summary>
+    internal void RunKraidMouthOpenAttack(RoomEnemyPlace body, KraidEnemyState state, KraidStageRun.Fighting fight)
     {
-        ushort result = ProcessKraidHeadInstruction(body, state);
-        if (result == ushort.MaxValue)
+        if (AdvanceKraidHeadAnimationToItsEnd(state, fight.Head))
         {
-            SetupKraidFirstPhaseThinking(body, state);
-            state.Parts[body.SlotIndex].HeadTimer = 90;
+            SetupKraidFirstPhaseThinking(body, state, fight);
+            state.HoldClosedMouth();
 
-            // Bits 2 and 8-15 are populated by body/mouth projectile handling. Preserve
-            // the cartridge arithmetic now so adding collision cannot change sequencing.
-            if ((state.MouthFlags & KraidMouthFlags.ReopenPending) != 0)
+            // A hit on his mouth or body marks a reopen: the closing mouth then spends one pending reopen and, while any
+            // remain, waits to glow his eye again; otherwise every mark is forgotten.
+            if (state.MouthReopenMarked)
             {
                 state.RemoveOneMouthReopen();
                 if (state.PendingMouthReopens != 0)
                 {
-                    state.Parts[body.SlotIndex].Function = KraidAiFunction.HandleFunctionTimer;
-                    state.Parts[body.SlotIndex].FunctionTimer = 64;
-                    state.Parts[0].NextFunction = KraidAiFunction.InitializeEyeGlow;
-                    state.Unknown2 = 2;
+                    fight.Phase = KraidFightPhase.WaitBeforeEyeGlow;
+                    state.BodyState.PhaseWait.LastFor(KraidArenaDefinitions.EyeGlowDelayUpdates);
                     return;
                 }
             }
@@ -132,81 +116,77 @@ internal sealed class KraidHead
             return;
         }
 
-        // The open-mouth tilemap remains installed for 64 frames. Retail emits a rock on
-        // every sixteenth timer value, including the entry frame after `$AF3D` reloads it.
-        if (state.DisplayedHeadFrame is { MouthStage: KraidHeadFrame.FullyOpenMouthStage } &&
-            state.Parts[body.SlotIndex].HeadTimer % 16 == 0)
+        // Kraid spits a rock at his spit cadence's place in the open mouth's hold, including the update the open mouth
+        // shows and starts it.
+        if (state.DisplayedHeadFrame == KraidHeadFrame.Open &&
+            KraidCadenceDefinitions.MouthSpitRock.IsDue(state.HeadHold.UpdatesLeft))
         {
-            state.SpitRockRequestCount++;
-            if (SpawnKraidSpitRock(body))
-                state.SpawnedSpitRockCount++;
-            _access.LastKraidSoundEffect = new KraidSoundRequest(KraidSoundDefinitions.RockSpit);
+            SpawnKraidSpitRock(body);
+            _access.RequestKraidSound(KraidSoundDefinitions.RockSpit);
         }
     }
 
     /// <summary>
-    /// Counts the displayed head frame down and runs the next head command when it expires. A cleared timer holds the
-    /// head (the result is zero); otherwise the result is the remaining time before this update's decrement, or the
-    /// executed command's result when the decrement reached zero.
+    /// Steps the head's hold on its pose and plays the head animation on when the hold runs out on this update; a hold still
+    /// running, or one that has run out before, keeps the pose.
     /// </summary>
-    internal ushort ProcessKraidHeadInstruction(RoomEnemySlot body, KraidEnemyState state)
+    internal void AdvanceKraidHeadAnimation(KraidEnemyState state, KraidRisenHead head)
     {
-        NativeCountdown headTimer = NativeCountdown.FromRaw(checked((ushort)state.Parts[body.SlotIndex].HeadTimer));
-        if (headTimer.IsZero)
-            return 0;
-        NativeWordCounterStep step = headTimer.Decrement();
-        state.Parts[body.SlotIndex].HeadTimer = step.Remaining.RawValue;
-        return step.IsZero ? ExecuteKraidHeadInstruction(body, state) : headTimer.RawValue;
+        if (state.HeadHold.StepRunsOut() &&
+            PlayKraidHeadAnimation(head) is AnimationShown<KraidHeadSegment, KraidHeadFrame>.Frame shown)
+            state.ShowHeadPose(shown);
     }
 
     /// <summary>
-    /// Runs Kraid's head program to its next pose: cries on the way are announced, a pose installs its duration as the
-    /// head timer and uploads its image (the result is one), and a program's end leaves the cursor there (the result is
-    /// <see cref="ushort.MaxValue"/>).
+    /// Advances the head as <see cref="AdvanceKraidHeadAnimation"/> does, and whether its animation reached its segment's end
+    /// on this update, holding there.
     /// </summary>
-    internal ushort ExecuteKraidHeadInstruction(RoomEnemySlot body, KraidEnemyState state)
+    internal bool AdvanceKraidHeadAnimationToItsEnd(KraidEnemyState state, KraidRisenHead head) =>
+        state.HeadHold.StepRunsOut() && RunKraidHeadAnimationStep(state, head) == KraidHeadAnimationResult.AnimationEnded;
+
+    /// <summary>
+    /// Plays Kraid's head animation to its next pose: cries on the way are announced, and the head shows the pose and holds
+    /// it for its duration; at its segment's end the animation holds there.
+    /// </summary>
+    private KraidHeadAnimationResult RunKraidHeadAnimationStep(KraidEnemyState state, KraidRisenHead head)
     {
-        AnimationProgramCursor<KraidHeadProgram> cursor = state.HeadProgram ?? throw new InvalidDataException(
-            "Kraid's head program has not been started.");
-        NativeCountdown unusedLoopCounter = default;
-        AnimationProgramAdvance<KraidHeadFrame> advance = KraidHeadAnimations.Programs.AdvanceTo(
-            ref cursor, ref unusedLoopCounter, (cue, _) =>
-            {
-                PublishKraidHeadCue(cue, state);
-                return null;
-            });
-        state.HeadProgram = cursor;
-        switch (advance)
-        {
-            case AnimationProgramAdvance<KraidHeadFrame>.Hold:
-                return ushort.MaxValue;
-
-            case AnimationProgramAdvance<KraidHeadFrame>.Show shown:
-                state.Parts[body.SlotIndex].HeadTimer = checked((ushort)shown.Duration);
-                state.DisplayedHeadFrame = shown.Frame;
-                TransferKraidHeadTilemap(state, shown.Frame);
-                return 1;
-
-            case AnimationProgramAdvance<KraidHeadFrame>.Wait or AnimationProgramAdvance<KraidHeadFrame>.Stop:
-                throw new InvalidOperationException($"Kraid's head programs never {advance}.");
-
-            default:
-                throw new InvalidOperationException($"Undefined animation program advance {advance}.");
-        }
+        if (PlayKraidHeadAnimation(head) is not AnimationShown<KraidHeadSegment, KraidHeadFrame>.Frame shown)
+            return KraidHeadAnimationResult.AnimationEnded;
+        state.ShowHeadPose(shown);
+        return KraidHeadAnimationResult.PoseShown;
     }
 
-    /// <summary>Plays a head program's cry; a roar is also counted.</summary>
-    private void PublishKraidHeadCue(KraidHeadCue cue, KraidEnemyState state)
+    /// <summary>
+    /// Plays the head animation to its next frame, announcing its cries on the way: the frame it shows, or the hold at its
+    /// segment's end. It shows nothing itself.
+    /// </summary>
+    private AnimationShown<KraidHeadSegment, KraidHeadFrame> PlayKraidHeadAnimation(KraidRisenHead head)
+    {
+        AnimationPlayback<KraidHeadSegment> playback = head.Playback;
+        AnimationPlace place = playback.Place;
+        AnimationShown<KraidHeadSegment, KraidHeadFrame> outcome = KraidHeadAnimations.Segments.PlayToNextFrame(
+            playback.Animation, ref place, PublishKraidHeadCue);
+        head.Playback = playback with { Place = place };
+        return outcome switch
+        {
+            AnimationShown<KraidHeadSegment, KraidHeadFrame>.Held or AnimationShown<KraidHeadSegment, KraidHeadFrame>.Frame => outcome,
+            AnimationShown<KraidHeadSegment, KraidHeadFrame>.Paused or AnimationShown<KraidHeadSegment, KraidHeadFrame>.Ended =>
+                throw new InvalidOperationException($"Kraid's head animations never reach {outcome}."),
+            _ => throw new InvalidOperationException($"Undefined animation outcome {outcome}."),
+        };
+    }
+
+    /// <summary>Plays a head animation's cry.</summary>
+    private void PublishKraidHeadCue(KraidHeadCue cue)
     {
         switch (cue)
         {
             case KraidHeadCue.Roar:
-                _access.LastKraidSoundEffect = new KraidSoundRequest(KraidSoundDefinitions.HeadRoar);
-                state.RoarRequestCount++;
+                _access.RequestKraidSound(KraidSoundDefinitions.HeadRoar);
                 return;
 
             case KraidHeadCue.DyingCry:
-                _access.LastKraidSoundEffect = new KraidSoundRequest(KraidSoundDefinitions.HeadDyingCry);
+                _access.RequestKraidSound(KraidSoundDefinitions.HeadDyingCry);
                 return;
 
             default:
@@ -215,139 +195,79 @@ internal sealed class KraidHead
     }
 
     /// <summary>Updates the mouth-open reaction after a damaging shot.</summary>
-    internal void RunKraidMouthOpenReaction(RoomEnemySlot body, KraidEnemyState state)
+    internal void RunKraidMouthOpenReaction(KraidEnemyState state, KraidStageRun.Fighting fight)
     {
-        if (ProcessKraidHeadInstruction(body, state) != ushort.MaxValue)
+        if (!AdvanceKraidHeadAnimationToItsEnd(state, fight.Head))
             return;
-        state.Parts[body.SlotIndex].Function = KraidAiFunction.MainloopThinking;
-        state.Parts[body.SlotIndex].HeadTimer = 90;
-        if ((state.MouthFlags & KraidMouthFlags.ReopenPending) != 0)
+        fight.Phase = KraidFightPhase.FirstPhaseThinking;
+        CloseKraidMouth(state, fight);
+    }
+
+    /// <summary>
+    /// Ends his mouth's opening (#2557): it holds closed, and a hit on his mouth or body marks a reopen: the closing mouth
+    /// then spends one pending reopen and, while any remain, waits to glow his eye again; otherwise every mark is forgotten.
+    /// His open-mouth attack and his reaction to a damaging shot both close it so.
+    /// </summary>
+    private static void CloseKraidMouth(KraidEnemyState state, KraidStageRun.Fighting fight)
+    {
+        state.HoldClosedMouth();
+        if (state.MouthReopenMarked)
         {
             state.RemoveOneMouthReopen();
             if (state.PendingMouthReopens != 0)
             {
-                state.Parts[body.SlotIndex].Function = KraidAiFunction.HandleFunctionTimer;
-                state.Parts[body.SlotIndex].FunctionTimer = 64;
-                state.Parts[0].NextFunction = KraidAiFunction.InitializeEyeGlow;
-                state.Unknown2 = 2;
+                fight.Phase = KraidFightPhase.WaitBeforeEyeGlow;
+                state.BodyState.PhaseWait.LastFor(KraidArenaDefinitions.EyeGlowDelayUpdates);
                 return;
             }
         }
         state.ClearMouthReactions();
     }
 
-    /// <summary>Seeds eye-glow palette state after a body hit.</summary>
-    internal void InitializeKraidEyeGlow(RoomEnemySlot body, KraidEnemyState state)
+    /// <summary>Seeds eye-glow colour state after a body hit.</summary>
+    internal void InitializeKraidEyeGlow(KraidEnemyState state, KraidStageRun.Fighting fight)
     {
-        state.Parts[body.SlotIndex].Function = KraidAiFunction.GlowEye;
-        state.HeadProgram = KraidHeadAnimations.EyeGlowAfterEntryFrame;
-        state.Parts[body.SlotIndex].HeadTimer = KraidHeadAnimations.EyeGlowEntryDuration;
-        GlowKraidEye(body, state);
+        fight.Phase = KraidFightPhase.GlowEye;
+        fight.Head.Start(KraidHeadSegment.EyeGlow, state.HeadHold);
+        GlowKraidEye(state, fight);
     }
 
     /// <summary>Steps the eye highlight while the body reacts to a hit.</summary>
-    internal void GlowKraidEye(RoomEnemySlot body, KraidEnemyState state)
+    internal void GlowKraidEye(KraidEnemyState state, KraidStageRun.Fighting fight)
     {
-        _ = ProcessKraidHeadInstruction(body, state);
-        int completedChannels = 0;
-        CgramPalette eyeColors = _presentation.BossPalettes().KraidEye;
-        for (int colorIndex = 0; colorIndex < eyeColors.Count; colorIndex++)
-        {
-            Bgr555 color = eyeColors[colorIndex];
-            int red = color.Red;
-            int green = color.Green;
-            if (red >= 30)
-            {
-                red = 31;
-                completedChannels++;
-            }
-            else
-            {
-                red++;
-            }
-            if (green >= 30)
-            {
-                green = 31;
-                completedChannels++;
-            }
-            else
-            {
-                green++;
-            }
-            eyeColors.Write(colorIndex, new Bgr555(red, green, color.Blue));
-        }
-        if (completedChannels >= 6)
-            state.Parts[body.SlotIndex].Function = KraidAiFunction.UnglowEye;
+        AdvanceKraidHeadAnimation(state, fight.Head);
+        // The glow's peak, read back from the eyes' colours, ends the glow (#1512).
+        if (state.Colours.GlowEyes())
+            fight.Phase = KraidFightPhase.UnglowEye;
     }
 
-    /// <summary>Restores the eye palette after the reaction completes.</summary>
-    internal void UnglowKraidEye(RoomEnemySlot body, KraidEnemyState state)
+    /// <summary>Restores the eye colours after the reaction completes.</summary>
+    internal void UnglowKraidEye(RoomEnemyPlace body, KraidEnemyState state, KraidStageRun.Fighting fight)
     {
-        int thresholdWordOffset = 14;
-        while (thresholdWordOffset != 0 &&
-            unchecked((short)(
-                body.Health - state.HealthEighthThreshold(thresholdWordOffset / 2))) < 0)
+        // The eyes' colours, read back, reaching the band's ends the fade and starts the roar (#1512).
+        bool unglowed = state.Colours.UnglowEyes(BandEyes(HealthBand(body, state)));
+        if (unglowed)
         {
-            thresholdWordOffset -= 2;
-        }
-        int sourceColor = 8 * (thresholdWordOffset + 2) + 1;
-        int changedChannels = 0;
-        CgramPalette eyeColors = _presentation.BossPalettes().KraidEye;
-        for (int eye = 0; eye < eyeColors.Count; eye++)
-        {
-            Bgr555 current = eyeColors[eye];
-            Bgr555 target = _background.ReadKraidColor(KraidPaletteSource.Health, sourceColor + eye);
-            int red = current.Red;
-            int green = current.Green;
-            // Native decrements toward any differing target and masks each field, so a
-            // channel below its target wraps within its five bits without borrowing.
-            if (red != target.Red)
-            {
-                red = (red - 1) & Bgr555.MaxChannel;
-                changedChannels++;
-            }
-            if (green != target.Green)
-            {
-                green = (green - 1) & Bgr555.MaxChannel;
-                changedChannels++;
-            }
-            eyeColors.Write(eye, new Bgr555(red, green, current.Blue));
-        }
-        if (changedChannels == 0)
-        {
-            state.Parts[body.SlotIndex].Function = KraidAiFunction.MouthOpenReaction;
-            state.HeadProgram = KraidHeadAnimations.RoarAfterEntryFrame;
-            state.Parts[body.SlotIndex].HeadTimer = KraidHeadAnimations.RoarEntryDuration;
+            fight.Phase = KraidFightPhase.MouthOpenReaction;
+            fight.Head.Start(KraidHeadSegment.Roar, state.HeadHold);
         }
     }
 
-    /// <summary>Emits a mouth rock when a projectile slot is available.</summary>
-    internal bool SpawnKraidSpitRock(RoomEnemySlot body)
+    /// <summary>Emits a mouth rock when a projectile place is free.</summary>
+    private void SpawnKraidSpitRock(RoomEnemyPlace body)
     {
-        RoomEnemyProjectileSlot? rock = _projectiles.AllocateEnemyProjectile();
+        EnemyProjectile? rock = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.KraidSpitRock, _spitRock, graphics: SpriteGraphics.SharedIn(KraidColours.RocksShading));
         if (rock is null)
-            return false;
+            return;
 
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
-            rock,
-            RoomEnemyProjectileKind.KraidSpitRock,
-            graphicsIndex: EnemyPaletteBits.Palette3);
-        rock.StartAnimation(new KraidRockAnimation(KraidRockProgram.SharedPose));
+        rock.StartAnimation(new KraidRockAnimation(_spitRock, KraidRockSegment.SharedPose));
         int random = _access.ReadKraidRandomNumber();
-        rock.Position = FixedPosition<RoomPixels>.FromWhole(new(unchecked((ushort)(body.Position.X.Whole + 16)), unchecked((ushort)(body.Position.Y.Whole - 96))));
-        rock.Velocity = rock.Velocity.WithX(new SnesSignedEightEight(KraidRockLaunchDefinitions.FromRandom(random)));
-        rock.Velocity = rock.Velocity.WithY(SnesSignedEightEight.FromSignedRaw(-1024));
-        rock.GraphicsIndex = EnemyPaletteBits.Palette3;
-        return true;
+        rock.Position = FixedPosition<RoomPixels>.FromWhole(body.Position.Whole + KraidArenaDefinitions.SpitRockOffset);
+        rock.Velocity = rock.Velocity.WithX(KraidRockLaunchDefinitions.SpitLaunch.Choose(random));
+        rock.Velocity = rock.Velocity.WithY(KraidArenaDefinitions.SpitRockRise);
     }
 
-    /// <summary>Derives a nonzero multiple-of-64 thinking delay from the room RNG.</summary>
-    internal ushort ReadKraidThinkingTimer()
-    {
-        int random = _room.Random.Read();
-        int value = random & 7;
-        if (value == 0)
-            value = 2;
-        return unchecked((ushort)(value << 6));
-    }
+    /// <summary>Derives a thinking delay of one or more steps (<see cref="KraidArenaDefinitions.ThinkingDelayStepUpdates"/>) from the room RNG; a roll of none takes the fewest steps above one.</summary>
+    internal int ChooseKraidThinkingUpdates() =>
+        KraidRandomDefinitions.ThinkingDelaySteps.Choose(_room.Random.Read()) * KraidArenaDefinitions.ThinkingDelayStepUpdates;
 }

@@ -4,7 +4,7 @@ using static SuperMetroid.Verification.Harness.FullRunSuitesVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.AssetExtraction.Installation;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.TestSupport.RepositoryInstallation;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 
 namespace SuperMetroid.Verification.Harness;
 
@@ -15,9 +15,10 @@ internal static class SuiteRunnerVerification
     /// <summary>
     /// Resolves one verifier for <c>--suite</c>: a suite the full run registers under <paramref name="name"/>, or else
     /// the one <c>internal static</c> method of that name among this assembly's verification types. A method may take
-    /// no parameters, or one required parameter that is the retail cartridge address space or the shared retail
-    /// <see cref="GameInstallation"/> (optional parameters take their defaults). Verifiers that need other prepared
-    /// inputs keep running through their parent flag.
+    /// no parameters, or one required parameter that is the retail cartridge address space, the shared retail
+    /// <see cref="GameInstallation"/>, or a shared installed fixture of that type from <see cref="InstalledFixtures"/>
+    /// (optional parameters take their defaults). Verifiers that need other prepared inputs keep running through their
+    /// parent flag.
     /// </summary>
     /// <returns>Runs the verifier as a timed suite and returns its exit code.</returns>
     [ReflectionAudit("verifier discovery: a suite is selected by its method name from the command line")]
@@ -46,11 +47,20 @@ internal static class SuiteRunnerVerification
         ParameterInfo[] parameters = method.GetParameters();
         var required = parameters.Where(parameter => !parameter.IsOptional).ToArray();
         object?[] arguments = parameters.Select(parameter => parameter.IsOptional ? parameter.DefaultValue : null).ToArray();
-        if (required.Length == 1 && required[0].ParameterType == typeof(GameInstallation))
+        // Installation verifiers edit, corrupt and repair what they are given, so a named run gets a private copy and the
+        // shared repository installation stays as extracted.
+        int installationArgument = required.Length == 1 && required[0].ParameterType == typeof(GameInstallation)
+            ? Array.IndexOf(parameters, required[0])
+            : -1;
+        PropertyInfo? installedFixture = installationArgument < 0 && required.Length == 1
+            ? typeof(InstalledFixtures).GetProperties(BindingFlags.NonPublic | BindingFlags.Static)
+                .SingleOrDefault(property => property.PropertyType == required[0].ParameterType)
+            : null;
+        if (installedFixture is not null)
         {
-            arguments[Array.IndexOf(parameters, required[0])] = RepositoryInstallation.Installation;
+            arguments[Array.IndexOf(parameters, required[0])] = installedFixture.GetValue(null);
         }
-        else if (required.Length == 1)
+        else if (installationArgument < 0 && required.Length == 1)
         {
             var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
             if (!required[0].ParameterType.IsInstanceOfType(rom))
@@ -63,6 +73,9 @@ internal static class SuiteRunnerVerification
         }
         return () =>
         {
+            using PrivateInstallationCopy? copy = installationArgument >= 0 ? InstalledFixtures.CreatePrivateCopy() : null;
+            if (copy is not null)
+                arguments[installationArgument] = copy.Installation;
             object? result = null;
             Suite(name, () => result = method.Invoke(null, BindingFlags.DoNotWrapExceptions, binder: null, arguments, culture: null));
             return result is int code ? code : 0;

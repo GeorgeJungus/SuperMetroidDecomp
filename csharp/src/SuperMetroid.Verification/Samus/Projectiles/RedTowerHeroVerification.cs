@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Samus.Drawing;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Input;
@@ -26,12 +27,12 @@ internal static class RedTowerHeroVerification
         foreach (bool followShot in new[] { false, true })
         {
             var runtime = CreateRetailRuntimeFixture();
-            runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+            runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
             runtime.RoomLoader.InitializeStartingCeresRoom();
-            runtime.RoomLoader.InitializeCeresStartSamus();
-            runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.RedTower);
+            runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+            runtime.LoadCartridgeRoomForDebug(RoomDefinitions.RedTower);
             var level = runtime.Room.LoadedLevelData;
-            var samus = runtime.Player.IntroducedSamus;
+            var samus = runtime.Player.Samus;
             samus.Control.Unlock();
             samus.PoseId = SamusPoseId.StandingAimUpRightPose;
             samus.Position = samus.Position.WithWhole(new(116, 587));
@@ -44,28 +45,28 @@ internal static class RedTowerHeroVerification
             for (int frame = 0; frame < 120; frame++)
             {
                 runtime.Room.LoadedCamera.SetPosition(new Position16<RoomPixels>(0, 160));
-                runtime.StepFrame(SnesButton.Up);
+                runtime.StepFrame(ControllerButton.Up);
             }
             runtime.Room.LoadedCamera.SetPosition(new Position16<RoomPixels>(0, 450));
-            for (int frame = 0; frame < 120; frame++) runtime.StepFrame(SnesButton.Up);
+            for (int frame = 0; frame < 120; frame++) runtime.StepFrame(ControllerButton.Up);
             AssertEqual(RoomCollisionType.ShootableBlock, level.GetCollisionBlock(new(7, 10)).CollisionType,
                 "Red Tower top target is still intact before firing");
             AssertEqual(587, samus.Position.Y.Whole, "Retail platform supports the launch position");
             int impact = -1, deleted = -1;
             for (int frame = 0; frame < 100; frame++)
             {
-                SnesButton input = frame == 0
-                    ? SnesButton.Up | runtime.Options.ControllerBindings.Shoot
-                    : SnesButton.Up;
-                if (followShot && frame > 0 && runtime.Projectiles.Slots[0].IsActive)
-                    runtime.Room.LoadedCamera.SetPosition(new Position16<RoomPixels>(0, (ushort)Math.Max(0, runtime.Projectiles.Slots[0].Position.Y.Whole - 160)));
+                ControllerButton input = frame == 0
+                    ? ControllerButton.Up | runtime.Options.ControllerBindings[SuperMetroid.Core.Input.ControllerAction.Shoot]
+                    : ControllerButton.Up;
+                if (followShot && frame > 0 && runtime.Projectiles.Shots[0].IsActive)
+                    runtime.Room.LoadedCamera.SetPosition(new Position16<RoomPixels>(0, (ushort)Math.Max(0, runtime.Projectiles.Shots[0].Position.Y.Whole - 160)));
                 runtime.StepFrame(input);
-                var shot = runtime.Projectiles.Slots[0];
+                var shot = runtime.Projectiles.Shots[0];
                 if (frame == 0)
                 {
                     AssertTrue(shot.IsActive, "Retail target probe launches its single shot");
                 }
-                if (shot.PackedType.Family == SamusProjectileFamily.BeamExplosion)
+                if (shot.RecordedType.Family == SamusProjectileFamily.BeamExplosion)
                 {
                     impact = frame;
                     AssertEqual(118, shot.Position.X.Whole, "Shot impacts the target column, not a distant enemy");

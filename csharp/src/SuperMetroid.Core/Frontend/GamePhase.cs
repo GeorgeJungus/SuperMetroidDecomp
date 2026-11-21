@@ -1,39 +1,37 @@
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Runtime;
 using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Frontend;
 
-/// <summary>A game state's phase whose dispatch and status are supplied by its owner.</summary>
-/// <param name="state">The state.</param>
-/// <param name="randomCall">The main loop's RNG call before the dispatch.</param>
-/// <param name="step">One dispatch.</param>
+/// <summary>
+/// The phase of a sequence made of a single step, whose update and status its owner supplies. It has no special audio
+/// handling and never waits out a frame of the display.
+/// </summary>
+/// <param name="state">The sequence.</param>
+/// <param name="randomStep">The random generator's step before the sequence runs.</param>
+/// <param name="step">One update of the sequence.</param>
 /// <param name="name">The current status.</param>
-/// <param name="resumesNmiWait">Whether the next update resumes inside the dispatch's NMI wait; never when omitted.</param>
-/// <param name="audio">The prologue and epilogue audio handling.</param>
 internal sealed class GamePhase(
     SuperMetroidGameState state,
-    MainLoopRandomCall randomCall,
-    Action<SnesButton, GameplayAudioFramePublication> step,
-    Func<string> name,
-    Func<bool>? resumesNmiWait = null,
-    GamePhaseAudio audio = GamePhaseAudio.Ordinary) : IGamePhase
+    PhaseRandomStep randomStep,
+    Action<ControllerButton, LoadedGameplay> step,
+    Func<string> name) : IGameplayPhase
 {
     /// <inheritdoc/>
     public SuperMetroidGameState State { get; } = state;
 
     /// <inheritdoc/>
-    public MainLoopRandomCall RandomCall { get; } = randomCall;
+    public PhaseRandomStep RandomStep { get; } = randomStep;
 
     /// <inheritdoc/>
-    public GamePhaseAudio Audio { get; } = audio;
+    public GamePhaseAudio Audio => GamePhaseAudio.Ordinary;
 
     /// <inheritdoc/>
     public string Name => name();
 
     /// <inheritdoc/>
-    public bool ResumesNmiWait => resumesNmiWait?.Invoke() == true;
+    public bool IsWaitingOutDisplayFrame => false;
 
     /// <inheritdoc/>
-    public void Step(SnesButton controllerInput, GameplayAudioFramePublication gameplayAudio) => step(controllerInput, gameplayAudio);
+    public void Step(ControllerButton controllerInput, LoadedGameplay live) => step(controllerInput, live);
 }

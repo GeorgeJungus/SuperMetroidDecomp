@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Samus;
@@ -9,385 +10,234 @@ using SuperMetroid.Core.Map;
 namespace SuperMetroid.Core.Hud;
 
 /// <summary>
-/// The three mutable 32-tile rows of Super Metroid's gameplay HUD tilemap, corresponding
-/// exactly to WRAM <c>$7E:C608-$7E:C6C7</c>.
+/// Super Metroid's gameplay HUD (#1466, #1555): the values it shows and the map cells its minimap shows, each as of the
+/// HUD's last update, and the images those values select (<see cref="Shown"/>), drawn afresh from them every time.
 /// </summary>
+/// <remarks>
+/// The HUD shows Samus's values as the HUD's own update last read them, not as they stand at every moment: gameplay
+/// updates the HUD once per gameplay pass, after the pass's damage and pickups, and the pause screen once per paused
+/// update; a pickup's message box holds the HUD until the box closes, so the new count appears only then. The minimap
+/// likewise shows the cells its own update last read, so a cell Samus's update explores after the minimap has read it
+/// (the corner above a sloped hallway) takes its explored shade on the next update. Nothing else of what the HUD drew
+/// before is kept: every image is chosen from these values whenever the HUD is shown.
+/// </remarks>
 public sealed class HudState
 {
-    /// <summary>Number of eight-pixel BG3 cells per HUD row, matching the native 32-word tilemap stride.</summary>
-    public const int WidthInTiles = 32;
-    /// <summary>Number of mutable HUD rows uploaded each gameplay update, excluding the preceding static row.</summary>
-    public const int MutableRowCount = 3;
-    /// <summary>Ninety-six mutable BG3 tile words, stored row-major across the three 32-cell HUD rows.</summary>
-    public const int MutableTileCount = WidthInTiles * MutableRowCount;
-    /// <summary>$00C0 bytes in the little-endian mutable HUD upload, two bytes for each of the ninety-six tile words.</summary>
-    public const int MutableByteCount = MutableTileCount * 2;
-    /// <summary>VRAM word $5820, one 32-cell row beyond the BG3 tilemap base $5800; direct VRAM byte access uses twice this address.</summary>
-    [PpuLayoutBoundary("rendering view: the HUD's mutable BG3 rows, one row below the BG3 tilemap base")]
-    public static ushort VramDestination => GameplayVramLayout.HudTilemapWord + WidthInTiles;
+    /// <summary>The HUD's icons in the order the HUD lists them (#2567).</summary>
+    private static readonly IReadOnlyList<HudIcon> IconOrder = Ensure.EveryMemberOnce<HudIcon>(
+    [
+        HudIcon.Missile,
+        HudIcon.SuperMissile,
+        HudIcon.PowerBomb,
+        HudIcon.Grapple,
+        HudIcon.XRay,
+    ]);
 
-    /// <summary>Three mutable BG3 HUD rows in native row-major tilemap order.</summary>
-    internal readonly ushort[] Tiles = new ushort[MutableTileCount];
+    /// <summary>The values the HUD shows, as its last update read them, or none before the HUD is set up (#2560).</summary>
+    private HudSnapshot? shownValues;
 
-    /// <summary>The three mutable HUD rows the frame shows, row-major (#1348).</summary>
-    public ReadOnlySpan<ushort> MutableRows => Tiles;
-    /// <summary>Previous item selection used to update both icon palettes and sound edges.</summary>
-    internal HudItem PreviousSelectedItem { get; set; }
-    /// <summary>Current artwork binding, omitted from serialized gameplay state.</summary>
-    [NonSerialized] private GameplayHudPresentation? presentation;
+    /// <summary>
+    /// What the minimap shows around Samus's cell as its last update read it; none before the minimap has been updated
+    /// since the HUD was set up, while the template's starter picture shows.
+    /// </summary>
+    private MinimapGrid? Minimap { get; set; }
 
-    /// <summary>Native $05F7: suppress minimap updates after a boss initializer.</summary>
-    public bool MinimapDisabled { get; internal set; }
+    /// <summary>Previous item selection used to detect a change of selection and its sound.</summary>
+    private HudItem PreviousSelectedItem { get; set; }
+    /// <summary>The installed HUD layout the values are placed by.</summary>
+    private GameplayHudPresentation Presentation { get; set; }
 
-    /// <summary>$90:A7E2 blanks the fifteen minimap cells and disables updates.</summary>
+    /// <summary>A HUD placed by <paramref name="presentation"/>, not yet set up: it shows only its top row (#2560).</summary>
+    /// <param name="presentation">The installed HUD layout.</param>
+    public HudState(GameplayHudPresentation presentation) => Presentation = Ensure.NotNull(presentation);
+
+    /// <summary>Suppresses minimap updates once a boss has set up its fight.</summary>
+    private bool MinimapDisabled { get; set; }
+
+    /// <summary>Hides the minimap's cells and disables updates.</summary>
     internal void DisableMinimapForBoss()
     {
         MinimapDisabled = true;
-        for (int y = 0; y < 3; y++)
-        for (int x = 0; x < 5; x++)
-        {
-            var cell = new Position16<TilemapCells>((ushort)x, (ushort)y);
-            Tiles[presentation?.MinimapCellIndex(cell) ?? NativeMinimapCellIndex(cell)] = (ushort)MapTileWords.HudBlank;
-        }
+        Minimap = MinimapGrid.Hidden;
     }
 
-    /// <summary>$82:E1B7 restores minimap updates when leaving the room.</summary>
+    /// <summary>Restores minimap updates when leaving the room.</summary>
     internal void EnableMinimapAfterDoorEntry() => MinimapDisabled = false;
 
-    /// <summary>Whether a ROM template has been copied into this state.</summary>
-    public bool IsInitialized { get; private set; }
+    /// <summary>Whether the HUD has been set up from an inventory.</summary>
+    public bool IsInitialized => shownValues is not null;
 
-    /// <summary>
-    /// One-frame publication of <c>QueueSfx1_Max6($39)</c> from <c>$80:9B44</c>.
-    /// The frontend consumes it after the runtime frame has completed.
-    /// </summary>
-    public bool SelectionSoundRequestedThisFrame { get; private set; }
-    /// <summary>Transfers the pending HUD sound once, including across frontend frame boundaries.</summary>
-    public bool ConsumeSelectionSoundRequest()
-    {
-        bool requested = SelectionSoundRequestedThisFrame;
-        SelectionSoundRequestedThisFrame = false;
-        return requested;
-    }
+    /// <summary>Binds current host-owned HUD artwork; the HUD's images are chosen from its values whenever it is shown.</summary>
+    public void BindPresentation(GameplayHudPresentation value) => Presentation = Ensure.NotNull(value);
 
-    /// <summary>
-    /// Native queue suppression captured when the HUD requests its sound, rather than
-    /// when the frontend eventually publishes it. Later explosion state changes must
-    /// not retroactively admit or reject an earlier request.
-    /// </summary>
-    public bool SelectionSoundSuppressedThisFrame { get; private set; }
-
-    /// <summary>Absolute area-map tile (X 0-63, Y 0-31) selected by the latest minimap update.</summary>
-    public Position16<MapTiles> MinimapCenter { get; private set; }
-
-    /// <summary>
-    /// Binds current host-owned HUD presentation. Rebinding changed content rebuilds only
-    /// presentation-owned cells and carries the logical 5x3 minimap to its new anchor.
-    /// </summary>
-    public void BindPresentation(GameplayHudPresentation? value, SamusState? samus = null)
-    {
-        GameplayHudPresentation? previous = presentation;
-        presentation = value;
-        if (!IsInitialized || value is null || samus is null ||
-            string.Equals(previous?.ContentIdentity, value.ContentIdentity, StringComparison.Ordinal))
-            return;
-
-        var minimap = new ushort[15];
-        for (int y = 0; y < 3; y++)
-        for (int x = 0; x < 5; x++)
-        {
-            var cell = new Position16<TilemapCells>((ushort)x, (ushort)y);
-            minimap[y * 5 + x] = Tiles[previous?.MinimapCellIndex(cell) ?? NativeMinimapCellIndex(cell)];
-        }
-
-        value.ApplyTemplate(Tiles);
-        ApplyCurrentPresentationState(samus);
-        for (int y = 0; y < 3; y++)
-        for (int x = 0; x < 5; x++)
-            Tiles[value.MinimapCellIndex(new(unchecked((ushort)x), unchecked((ushort)y)))] = minimap[y * 5 + x];
-    }
-
-    /// <summary>
-    /// Ports the visible data work of <c>$80:9A79</c> and its first
-    /// <c>$80:9B44</c> update for an explicit inventory snapshot.
-    /// </summary>
+    /// <summary>Sets the HUD up showing <paramref name="snapshot"/>'s values, the minimap showing the template's starter picture.</summary>
     public void Initialize(HudSnapshot snapshot)
     {
-
-        (presentation ?? throw new InvalidOperationException(
-            "HUD initialization requires installed presentation assets.")).ApplyTemplate(Tiles);
-
-        if (snapshot.EquippedItems.HasAny(SamusEquipmentFlags.XrayScope))
-            AddTwoByTwoIcon(itemIndex: 4);
-        if (snapshot.EquippedItems.HasAny(SamusEquipmentFlags.GrappleBeam))
-            AddTwoByTwoIcon(itemIndex: 3);
-        if (snapshot.MaxMissiles != 0)
-            AddMissileIcon();
-        if (snapshot.MaxSuperMissiles != 0)
-            AddTwoByTwoIcon(itemIndex: 1);
-        if (snapshot.MaxPowerBombs != 0)
-            AddTwoByTwoIcon(itemIndex: 2);
-
-        if (snapshot.ReserveMode == ReserveTankMode.Auto)
-            DrawAutoReserve(snapshot.ReserveHealth != 0);
-
-        DrawHealth(snapshot.Health, snapshot.MaxHealth);
-        if (snapshot.MaxMissiles != 0)
-            DrawAmmo(itemIndex: 0, snapshot.Missiles);
-        if (snapshot.MaxSuperMissiles != 0)
-            DrawAmmo(itemIndex: 1, snapshot.SuperMissiles);
-        if (snapshot.MaxPowerBombs != 0)
-            DrawAmmo(itemIndex: 2, snapshot.PowerBombs);
-
-        ToggleItemHighlight(snapshot.SelectedItem,
-            presentation?.SelectedPalette ?? GameplayHudDefinitions.SelectedPalette);
-        // `$80:9AC9` initializes samus_prev_hud_item_index to zero. HandleHudTilemap
-        // performs the first live comparison on the next gameplay pass.
+        shownValues = snapshot;
+        Minimap = null;
+        // Setting the HUD up starts the previous selection at the beam; the HUD's update
+        // makes its first comparison with Samus's selection on the next gameplay pass.
         PreviousSelectedItem = HudItem.Beam;
-        SelectionSoundRequestedThisFrame = false;
-        IsInitialized = true;
     }
 
     /// <summary>
-    /// Replays the mutable counter portion of <c>$80:9B44</c> from live Samus state. The
-    /// three-row HUD upload runs every gameplay frame; initialization is not the sole owner
-    /// of the energy digits. Keeping this update beside <see cref="QueueUpload"/> prevents
-    /// enemy damage from changing physics state while the visible HUD remains frozen at 99.
+    /// The HUD's update: reads Samus's values for the HUD to show and, when the selected item has changed, queues the
+    /// item-selection sound into <paramref name="audio"/> at once, as the HUD does. Gameplay runs it every gameplay
+    /// pass, so enemy damage that changes Samus's state during the pass reaches the next accepted frame.
     /// </summary>
-    [IndependentFlag("Time freeze and sound suppression are separate runtime states supplied by the frame.")]
-    public void UpdateGameplayCounters(
+    /// <param name="samus">Samus, whose values the HUD shows.</param>
+    /// <param name="audio">The update's audio requests the selection sound joins.</param>
+    /// <param name="timeIsFrozen">Whether time is frozen, which silences the selection.</param>
+    internal void UpdateGameplayCounters(
         SamusState samus,
-        bool timeIsFrozen = false,
-        bool soundSuppressed = false)
+        GameplayAudioRequests audio,
+        bool timeIsFrozen)
     {
         Ensure.NotNull(samus);
+        Ensure.NotNull(audio);
         if (!IsInitialized)
             throw new InvalidOperationException("Initialize the HUD before updating gameplay counters.");
 
-        SelectionSoundRequestedThisFrame = false;
+        shownValues = HudSnapshot.Of(samus);
 
-        SelectionSoundSuppressedThisFrame = soundSuppressed;
-
-        // Permanent pickups can introduce an inventory family after HUD initialization.
-        // The cartridge's item routines patch those blank icon cells immediately; replay
-        // the same guarded writers here before updating their counters. Each writer is
-        // idempotent and preserves an already-installed icon and live minimap state.
-        if ((samus.EquippedItems & SamusEquipmentFlags.XrayScope) != 0)
-            AddTwoByTwoIcon(itemIndex: 4);
-        if ((samus.EquippedItems & SamusEquipmentFlags.GrappleBeam) != 0)
-            AddTwoByTwoIcon(itemIndex: 3);
-        if (samus.MaxMissiles != 0)
-            AddMissileIcon();
-        if (samus.MaxSuperMissiles != 0)
-            AddTwoByTwoIcon(itemIndex: 1);
-        if (samus.MaxPowerBombs != 0)
-            AddTwoByTwoIcon(itemIndex: 2);
-
-        DrawHealth(samus.Health, samus.MaxHealth);
-        if (samus.MaxMissiles != 0)
-            DrawAmmo(itemIndex: 0, samus.Missiles);
-        if (samus.MaxSuperMissiles != 0)
-            DrawAmmo(itemIndex: 1, samus.SuperMissiles);
-        if (samus.MaxPowerBombs != 0)
-            DrawAmmo(itemIndex: 2, samus.PowerBombs);
-        if (samus.ReserveTankMode == ReserveTankMode.Auto)
-            DrawAutoReserve(samus.ReserveEnergy != 0);
-
-        // `$80:9BD3-$9C20` changes the newly selected icon to palette four, restores the
-        // old icon to palette five, then publishes sound $39. This belongs in the live HUD
-        // update rather than the input handler: native suppresses the sound (but not the
-        // visual change) while spinning, wall-jumping, grappling, or time is frozen.
+        // Selecting an item publishes the item-select sound. This belongs in the live HUD update rather than the input
+        // phase: the game suppresses the sound (but not the visual change) while spinning, wall-jumping, grappling, or
+        // time is frozen.
         if (samus.SelectedHudItem != PreviousSelectedItem)
         {
-            ToggleItemHighlight(samus.SelectedHudItem,
-                presentation?.SelectedPalette ?? GameplayHudDefinitions.SelectedPalette);
-            ToggleItemHighlight(PreviousSelectedItem,
-                presentation?.DeselectedPalette ?? GameplayHudDefinitions.DeselectedPalette);
             PreviousSelectedItem = samus.SelectedHudItem;
 
             SamusMovementType movementType = SamusPoseMetadata.ReadMovementType(samus);
-            SelectionSoundRequestedThisFrame =
-                movementType is not (SamusMovementType.SpinJumping or SamusMovementType.WallJumping) &&
+            if (!SamusMovementTypeDefinitions.Movements[movementType].SilencesItemSelection &&
                 samus.Grapple.Phase == GrapplePhase.Inactive &&
-                !timeIsFrozen;
+                !timeIsFrozen)
+                audio.QueueSound(SamusSound.HudWeaponSelect, SoundRequestPriority.Normal);
         }
     }
 
     /// <summary>
-    /// Ports the visible 5x3 result of <c>UpdateMinimap</c> at <c>$90:A91B</c> for a
-    /// supplied room/map position, including exploration bits and the blinking center tile.
+    /// Updates the visible minimap for a supplied room/map position: explores the cell Samus is in (and the corner
+    /// above a sloped hallway) and reads the cells around it, including the blinking center cell.
     /// </summary>
-    public void UpdateMinimap(Bank80SystemState system, MinimapFrame frame)
+    public void UpdateMinimap(SharedGameState system, MinimapFrame frame)
     {
         Ensure.NotNull(system);
+        Ensure.NotNull(frame);
         if (!IsInitialized)
             throw new InvalidOperationException("Initialize the HUD before updating its minimap.");
-        if (frame.PresentationMap is null)
-            throw new InvalidOperationException("Minimap updates require an installed area-map definition.");
-        if (frame.PresentationMap.Area != frame.AreaIndex)
+        if (Ensure.NotNull(frame.PresentationMap).Area != frame.Area)
             throw new ArgumentException("Map presentation belongs to a different area.", nameof(frame.PresentationMap));
         if (frame.RoomSize.X == 0 || frame.RoomSize.Y == 0)
             throw new ArgumentOutOfRangeException(nameof(frame.RoomSize));
-        // The room header stores its map coordinates as bytes.
-        if (frame.RoomMap.X > byte.MaxValue || frame.RoomMap.Y > byte.MaxValue)
-            throw new ArgumentOutOfRangeException(nameof(frame.RoomMap));
 
-        // $90:A91B returns rather than indexing unrelated map memory if Samus is outside
-        // the active room. The 16-pixel comparison consumes the same positions as collision.
+        // The minimap does nothing while the block Samus stands in lies outside the room, the same blocks collision
+        // places her in.
         if (MinimapDisabled || !frame.RoomSize.Contains(frame.Samus.ToRoomBlock()))
             return;
 
-        // One area-map tile represents one 256x256 room screen. The native Y formula has
-        // an intentional +1 because the HUD map convention places the room header's Y one
-        // row above the screen containing Samus.
-        int centerX = (frame.RoomMap.X + (SnesLittleEndian.HighByte(frame.Samus.X))) & 63;
-        int centerY = frame.RoomMap.Y + (SnesLittleEndian.HighByte(frame.Samus.Y)) + 1;
-        if ((uint)centerY >= 32)
+        // One area-map cell shows one room screen: Samus's cell is the room's cell moved by the screen she is in.
+        // A room running past the map's right edge wraps to its left edge (AreaMapSize.WrapColumn).
+        int centerX = AreaMapSize.WrapColumn(frame.RoomMap.X + RoomGridConversions.PixelToScreen(frame.Samus.X));
+        int centerY = frame.RoomMap.Y + RoomGridConversions.PixelToScreen(frame.Samus.Y);
+        if (!AreaMapSize.ContainsRow(centerY))
             return;
-        MinimapCenter = new((ushort)centerX, (ushort)centerY);
 
-        // Exploration is persistent game state, not HUD-local rendering state. Earlier
-        // builds kept this bit in HudState, which made the minimap look correct until a
-        // save/load or HUD reconstruction silently erased the visited route.
-        system.MarkExploredMapTile(frame.AreaIndex, new Position16<MapTiles>(unchecked((ushort)centerX), unchecked((ushort)centerY)));
-        bool hasAreaMap = system.HasAreaMap(frame.AreaIndex);
-
-        for (int outputY = 0; outputY < 3; outputY++)
+        // Exploration is persistent game state, not the HUD's own drawing state, so saving,
+        // loading and rebuilding the HUD keep the visited route.
+        system.MarkExploredMapTile(frame.Area, new Position16<MapTiles>(centerX, centerY));
+        bool hasAreaMap = system.HasAreaMap(frame.Area);
+        MinimapGrid minimap = MinimapGrid.Read(place =>
         {
-            int mapY = centerY + outputY - 1;
-            for (int outputX = 0; outputX < 5; outputX++)
-            {
-                var output = new Position16<TilemapCells>((ushort)outputX, (ushort)outputY);
-                int destination = presentation?.MinimapCellIndex(output) ?? NativeMinimapCellIndex(output);
-                int mapX = (centerX + outputX - 2) & 63;
-                if ((uint)mapY >= 32)
-                {
-                    Tiles[destination] = (ushort)MapTileWords.HudBlank;
-                    continue;
-                }
+            int mapY = centerY + place.Y;
+            if (!AreaMapSize.ContainsRow(mapY))
+                return MinimapHiddenCell.Instance;
+            var cell = new Position16<MapTiles>(AreaMapSize.WrapColumn(centerX + place.X), mapY);
+            bool explored = system.IsMapTileExplored(frame.Area, cell);
+            if (!AreaMapVisibility.IsVisible(
+                    explored,
+                    hasAreaMap,
+                    frame.PresentationMap.IsRevealedByMapStation(cell),
+                    frame.PresentationMap.IsDiscoverable(cell),
+                    frame.MapRevealMode))
+                return MinimapHiddenCell.Instance;
+            // The center slope also explores the corner above it. The top row has already been read, so that cell
+            // acquires the explored shade on the next minimap update.
+            if (place == MinimapGrid.SamusCell && explored && centerY > 0 && frame.PresentationMap.RevealsCellAbove(cell))
+                system.MarkExploredMapTile(frame.Area, new Position16<MapTiles>(centerX, centerY - 1));
+            return new MinimapMapCell(frame.PresentationMap.Cell(cell), explored ? MinimapShade.Explored : MinimapShade.Unexplored);
+        });
 
-                var cell = new Position16<MapTiles>(unchecked((ushort)mapX), unchecked((ushort)mapY));
-                bool explored = system.IsMapTileExplored(frame.AreaIndex, cell);
-                bool stationVisible = frame.PresentationMap.IsRevealedByMapStation(cell);
-
-                // A 64x32 SNES map is two adjacent 32x32 screens in VRAM order, not one
-                // linear 64-word row. Preserve that page split when reading bank-$B5 data.
-                MapTileWord mapTile = frame.PresentationMap.GetTile(cell);
-                if (!AreaMapVisibility.IsVisible(
-                        explored,
-                        hasAreaMap,
-                        stationVisible,
-                        frame.PresentationMap.IsDiscoverable(cell),
-                        frame.MapRevealMode))
-                {
-                    Tiles[destination] = (ushort)MapTileWords.HudBlank;
-                    continue;
-                }
-
-                Tiles[destination] = (ushort)mapTile.ForHud(explored);
-                // The center slope also explores the corner above it. The native top
-                // row has already been rendered and its explored bits latched, so that
-                // cell acquires the explored palette on the next minimap update.
-                if (outputX == 2 && outputY == 1 && explored && centerY > 0 &&
-                    frame.PresentationMap.RevealsCellAbove(cell))
-                    system.MarkExploredMapTile(frame.AreaIndex, new Position16<MapTiles>(unchecked((ushort)centerX), unchecked((ushort)(centerY - 1))));
-            }
-        }
-
-        // Every eight NMI frames the native code ORs palette bits $1C00 into the center
-        // tile. The other half-cycle leaves its explored palette intact, producing the
-        // familiar blinking Samus location without a separate sprite.
-        if ((frame.NmiFrameCounter & 8) == 0)
-        {
-            var centerCell = new Position16<TilemapCells>(2, 1);
-            int center = presentation?.MinimapCellIndex(centerCell) ?? NativeMinimapCellIndex(centerCell);
-            Tiles[center] = (ushort)new MapTileWord(Tiles[center]).WithLocationBlink();
-        }
+        // At its blink cadence the minimap turns the center cell to the Samus-location
+        // shade. The other half-cycle leaves its explored shade intact, producing the
+        // familiar blinking Samus location without a separate sprite. The center is always
+        // the explored cell Samus stands in, so it is always a revealed map cell.
+        if (!HudCadenceDefinitions.SamusSquareShowsExploredShade.IsInSecondHalfAt(frame.FrameCounter) && minimap[MinimapGrid.SamusCell] is MinimapMapCell located)
+            minimap = minimap.WithSamusCell(located with { Shade = MinimapShade.SamusLocation });
+        Minimap = minimap;
     }
 
     /// <summary>
-    /// Appends the seven-byte VRAM queue entry constructed at <c>$80:9CC3-$80:9CE9</c>. It reads these
-    /// rows when the queue drains, as the cartridge's NMI DMA reads them at <c>$7E:C608</c>.
+    /// The HUD's images as its values select them now, in the order they are drawn (#1466, #1555): the static top row, then
+    /// the template with each value's images over it. A HUD not yet set up shows only its top row.
     /// </summary>
-    public void QueueUpload(VramWriteQueue queue)
+    public ShownHud Shown()
     {
-        Ensure.NotNull(queue);
-        if (!IsInitialized)
-            throw new InvalidOperationException("Initialize the HUD before queueing its tilemap.");
-        queue.EnqueueWords(MutableByteCount, GameplayHudDefinitions.MutableTilemapNativeAddress, Tiles, HudVram.HudMutableRowsDma);
+        GameplayHudPresentation art = Presentation;
+        var images = ImmutableArray.CreateBuilder<PlacedHudImage>();
+        images.Add(GameplayHudPresentation.TopRow);
+        if (shownValues is not { } values)
+            return new ShownHud(images.ToImmutable());
+        images.Add(GameplayHudPresentation.Template);
+        foreach (HudIcon item in IconOrder)
+        {
+            bool held = Holds(values, item);
+            // The selected item's icon shows the selected shade, every other held item's the shade the selection leaves.
+            HudIconShade? shade = values.SelectedItem == HudIconDefinitions.Items[item] ? HudIconShade.Selected
+                : held ? HudIconShade.Deselected : null;
+            if (art.Icon(item, held, shade) is { } icon)
+                images.Add(icon);
+        }
+        int fullTanks = values.Health / SamusEnergyDefinitions.EnergyPerTank;
+        int tankCount = Math.Min(values.MaxHealth / SamusEnergyDefinitions.EnergyPerTank, GameplayHudDefinitions.EnergyTankCount);
+        for (int tank = 0; tank < tankCount; tank++)
+            images.Add(art.EnergyTank(tank, tank < fullTanks ? HudEnergyTank.Full : HudEnergyTank.Empty));
+        images.AddRange(art.EnergyCount(values.Health % SamusEnergyDefinitions.EnergyPerTank));
+        // Each ammunition counter shows its digits once Samus can carry any of it.
+        void Ammo(HudAmmoCounter counter, int count, int maximum)
+        {
+            if (maximum != 0)
+                images.AddRange(art.Ammo(counter, count));
+        }
+        Ammo(HudAmmoCounter.Missiles, values.Missiles, values.MaxMissiles);
+        Ammo(HudAmmoCounter.SuperMissiles, values.SuperMissiles, values.MaxSuperMissiles);
+        Ammo(HudAmmoCounter.PowerBombs, values.PowerBombs, values.MaxPowerBombs);
+        // AUTO shows its arrows filled or empty; the pause screen's switch to manual (the only way manual is reached)
+        // clears its place; before the first reserve tank the template shows.
+        HudReserveIndicator? reserve = values.ReserveMode switch
+        {
+            ReserveTankMode.Auto => values.ReserveHealth != 0 ? HudReserveIndicator.Filled : HudReserveIndicator.Empty,
+            ReserveTankMode.Manual => HudReserveIndicator.Cleared,
+            ReserveTankMode.None => null,
+            _ => throw new InvalidOperationException($"Undefined {nameof(ReserveTankMode)} {values.ReserveMode}."),
+        };
+        if (reserve is { } indicator)
+            images.Add(art.AutoReserve(indicator));
+        if (Minimap is { } shown)
+        {
+            foreach (Offset16<MapTiles> place in MinimapGrid.Places)
+                images.Add(art.MinimapCell(MinimapGrid.Square(place), shown[place]));
+        }
+        return new ShownHud(images.ToImmutable());
     }
 
-    /// <summary>Updates energy digits and tanks through the installed HUD artwork.</summary>
-    private void DrawHealth(int health, int maxHealth)
+    /// <summary>Whether Samus, as <paramref name="values"/> show her, holds the item <paramref name="icon"/> shows.</summary>
+    private static bool Holds(HudSnapshot values, HudIcon icon) => icon switch
     {
-        (presentation ?? throw new InvalidOperationException(
-            "HUD energy requires installed presentation assets.")).ApplyEnergy(Tiles, health, maxHealth);
-    }
-
-    /// <summary>Draws the AUTO reserve indicator when its selected tank contains energy.</summary>
-    private void DrawAutoReserve(bool containsEnergy)
-    {
-        (presentation ?? throw new InvalidOperationException(
-            "HUD reserve indicator requires installed presentation assets.")).ApplyAutoReserve(Tiles, containsEnergy);
-    }
-
-    /// <summary>Ports $82:AF33 without reinitializing icons, counters or the minimap.</summary>
-    public void ClearAutoReserveIndicator()
-    {
-        if (!IsInitialized) throw new InvalidOperationException("Initialize the HUD before clearing AUTO.");
-        (presentation ?? throw new InvalidOperationException(
-            "HUD reserve indicator requires installed presentation assets.")).ClearAutoReserve(Tiles);
-    }
-
-    /// <summary>Installs the missile icon if the current HUD template has not drawn it yet.</summary>
-    private void AddMissileIcon()
-    {
-        (presentation ?? throw new InvalidOperationException(
-            "HUD icons require installed presentation assets.")).TryApplyIcon(Tiles, itemIndex: 0);
-    }
-
-    /// <summary>Installs a two-by-two item icon using the selected presentation slot.</summary>
-    private void AddTwoByTwoIcon(int itemIndex)
-    {
-        (presentation ?? throw new InvalidOperationException(
-            "HUD icons require installed presentation assets.")).TryApplyIcon(Tiles, itemIndex);
-    }
-
-    /// <summary>Changes the selected item's palette without rebuilding its tile words.</summary>
-    private void ToggleItemHighlight(HudItem selectedItem, int paletteIndex)
-    {
-        (presentation ?? throw new InvalidOperationException(
-            "HUD selection requires installed presentation assets.")).ToggleItemHighlight(Tiles, selectedItem, paletteIndex);
-    }
-
-    /// <summary>Writes the ammunition digits for one enabled HUD item.</summary>
-    private void DrawAmmo(int itemIndex, int value)
-    {
-        (presentation ?? throw new InvalidOperationException(
-            "HUD ammunition requires installed presentation assets.")).ApplyAmmo(Tiles, itemIndex, value);
-    }
-
-    /// <summary>Restores visible icons, counters, reserve mode, and selection after artwork rebind.</summary>
-    private void ApplyCurrentPresentationState(SamusState samus)
-    {
-        if (presentation is null) return;
-        if ((samus.EquippedItems & SamusEquipmentFlags.XrayScope) != 0)
-            presentation.TryApplyIcon(Tiles, 4);
-        if ((samus.EquippedItems & SamusEquipmentFlags.GrappleBeam) != 0)
-            presentation.TryApplyIcon(Tiles, 3);
-        if (samus.MaxMissiles != 0) presentation.TryApplyIcon(Tiles, 0);
-        if (samus.MaxSuperMissiles != 0) presentation.TryApplyIcon(Tiles, 1);
-        if (samus.MaxPowerBombs != 0) presentation.TryApplyIcon(Tiles, 2);
-        presentation.ApplyEnergy(Tiles, samus.Health, samus.MaxHealth);
-        if (samus.MaxMissiles != 0) presentation.ApplyAmmo(Tiles, 0, samus.Missiles);
-        if (samus.MaxSuperMissiles != 0) presentation.ApplyAmmo(Tiles, 1, samus.SuperMissiles);
-        if (samus.MaxPowerBombs != 0) presentation.ApplyAmmo(Tiles, 2, samus.PowerBombs);
-        if (samus.ReserveTankMode == ReserveTankMode.Auto) presentation.ApplyAutoReserve(Tiles, samus.ReserveEnergy != 0);
-        presentation.ToggleItemHighlight(Tiles, samus.SelectedHudItem, presentation.SelectedPalette);
-    }
-
-    /// <summary>Maps a cell in the five-by-three minimap to the native HUD tile buffer.</summary>
-    private static int NativeMinimapCellIndex(Position16<TilemapCells> output) =>
-        26 + output.Y * WidthInTiles + output.X;
-
+        HudIcon.Missile => values.MaxMissiles != 0,
+        HudIcon.SuperMissile => values.MaxSuperMissiles != 0,
+        HudIcon.PowerBomb => values.MaxPowerBombs != 0,
+        HudIcon.Grapple => values.EquippedItems.HasAny(SamusEquipmentFlags.GrappleBeam),
+        HudIcon.XRay => values.EquippedItems.HasAny(SamusEquipmentFlags.XrayScope),
+        _ => throw new ArgumentOutOfRangeException(nameof(icon), icon, "Undefined item icon."),
+    };
 }

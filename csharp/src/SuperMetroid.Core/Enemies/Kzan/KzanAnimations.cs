@@ -1,29 +1,34 @@
-using P = SuperMetroid.Core.Enemies.Kzan.KzanProgram;
-using SuperMetroid.Core.Programs;
+using P = SuperMetroid.Core.Enemies.Kzan.KzanSegment;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Kzan;
 
 /// <summary>
-/// Kzan's idle pose as a typed program (#641), in place of their bank-$A6 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="KzanFrame"/> pose and its lists use no owner callbacks.
+/// Kzan's idle pose as a typed animation (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and no beat raises a cue for its owner.
 /// </summary>
 internal static class KzanAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<KzanProgram, KzanFrame, NoAnimationCue> Programs { get; } = new(
-        new Dictionary<KzanProgram, AnimationProgramStep<KzanProgram, KzanFrame, NoAnimationCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<KzanSegment, EnemyFrameId, NoAnimationCue> Segments { get; } = new(
+        new Dictionary<KzanSegment, AnimationBeat<EnemyFrameId, NoAnimationCue>[]>
     {
         [P.Idle] =
         [
-            Show(0, 1),
-            Hold,
+            Hold(EnemyFrameId.KzanSpikedBlock),
         ],
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<KzanProgram, KzanFrame, NoAnimationCue> Show(int pose, int duration) => AnimationProgramStep<KzanProgram, KzanFrame, NoAnimationCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    private static Dictionary<KzanSegment, Animation<KzanSegment>> StartingAt { get; } = new Dictionary<KzanSegment, Animation<KzanSegment>>
+    {
+        [P.Idle] = new([Segments.Whole(P.Idle)], AnimationEnd.Holds),
+    };
 
-    /// <summary>Holds the last frame, as the native sleep does.</summary>
-    private static AnimationProgramStep<KzanProgram, KzanFrame, NoAnimationCue> Hold => AnimationProgramStep<KzanProgram, KzanFrame, NoAnimationCue>.Hold;
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<KzanSegment> StartingWith(KzanSegment segment) => StartingAt[segment];
 
+    /// <summary>Shows <paramref name="frame"/> for good (#2337): a still picture rests on it until its owner plays another.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue> Hold(EnemyFrameId frame) => new AnimationBeat<EnemyFrameId, NoAnimationCue>.HeldFrame(frame);
 }

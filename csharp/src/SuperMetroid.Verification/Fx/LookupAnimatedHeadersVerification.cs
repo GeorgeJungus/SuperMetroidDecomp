@@ -1,4 +1,5 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Fx;
+using SuperMetroid.AssetExtraction.Cartridge;
 using static SuperMetroid.Verification.Fx.AnimatedTileInstructionCodesVerification;
 using static SuperMetroid.Verification.Rooms.Doors.DoorDefinitionsVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
@@ -17,47 +18,43 @@ internal static class LookupAnimatedHeadersVerification
     internal static void VerifySimpleAnimationObjectDomain()
     {
         AssertTrue(OriginalSimpleAnimationObjects.SequenceEqual(
-            RoomFxAnimatedTileMechanicsDefinitions.All.Select(x => (ushort)x.ObjectPointer)),
+            RoomFxBlockAnimationLoopsConstants.All.Select(x => FxNativeWords.AnimatedTileObjects.Word(x))),
             "Original seven-object enumeration order");
         var original = OriginalSimpleAnimationObjects.ToHashSet();
-        foreach (AnimatedTileObject header in Enum.GetValues<AnimatedTileObject>())
+        foreach (BlockAnimation header in Enum.GetValues<BlockAnimation>())
         {
-            ushort pointer = (ushort)header;
-            bool resolved = RoomFxAnimatedTileMechanicsDefinitions.TryResolve(header, out var definition);
-            AssertEqual(original.Contains(pointer), resolved, "Simple animation full identity domain");
-            if (resolved)
-                AssertEqual(pointer, (ushort)(definition ?? throw new InvalidOperationException("Verification requires definition.")).ObjectPointer, "Selected native object identity");
-            else
-                AssertTrue(definition is null, "Unknown simple animation preserves null output");
+            ushort pointer = FxNativeWords.AnimatedTileObjects.Word(header);
+            bool resolved = BlockAnimationLoops.HasLoop(header);
+            AssertEqual(original.Contains(pointer) || pointer is 0x8275 or 0x827b, resolved, "Looping animation full identity domain");
         }
         foreach (ushort undefined in UndefinedAnimatedTileObjects)
             AssertThrows<InvalidOperationException>(
-                () => RoomFxAnimatedTileMechanicsDefinitions.TryResolve((AnimatedTileObject)undefined, out _),
+                () => BlockAnimationLoops.HasLoop((BlockAnimation)undefined),
                 "Undefined animated-tile object is rejected at the typed boundary");
     }
 
     /// <summary>Compares the seven compiled instruction-start pointers with native headers.</summary>
-    internal static void VerifySimpleAnimationInstructionStarts(SuperMetroidAddressSpace rom) =>
+    internal static void VerifySimpleAnimationInstructionStarts(CartridgeImportAddressSpace rom) =>
         Suite(nameof(VerifySimpleAnimationHeaderField), () => VerifySimpleAnimationHeaderField(rom, 0, definition => definition.InstructionPointer));
-    /// <summary>Compares each compiled tile-transfer size with its native header.</summary>
-    internal static void VerifySimpleAnimationTransferSizes(SuperMetroidAddressSpace rom) =>
-        Suite(nameof(VerifySimpleAnimationHeaderField), () => VerifySimpleAnimationHeaderField(rom, 2, definition => definition.TransferByteCount));
+    /// <summary>Compares the import's picture size of each loop with the transfer size of its native header.</summary>
+    internal static void VerifySimpleAnimationTransferSizes(CartridgeImportAddressSpace rom) =>
+        Suite(nameof(VerifySimpleAnimationHeaderField), () => VerifySimpleAnimationHeaderField(rom, 2, definition => definition.PictureByteCount));
     /// <summary>Compares each encoded VRAM destination with its native header.</summary>
-    internal static void VerifySimpleAnimationVramDestinations(SuperMetroidAddressSpace rom) =>
-        Suite(nameof(VerifySimpleAnimationHeaderField), () => VerifySimpleAnimationHeaderField(rom, 4, definition => definition.EncodedVramDestination));
+    internal static void VerifySimpleAnimationVramDestinations(CartridgeImportAddressSpace rom) =>
+        Suite(nameof(VerifySimpleAnimationHeaderField), () => VerifySimpleAnimationHeaderField(rom, 4, definition => AnimatedTileVramDestinations.WordOf(definition)));
 
     /// <summary>Checks a header word through lookup, enumeration, and mechanics-word views.</summary>
-    private static void VerifySimpleAnimationHeaderField(SuperMetroidAddressSpace rom, int offset,
-        Func<RoomFxAnimatedTileObjectDefinition, ushort> field)
+    private static void VerifySimpleAnimationHeaderField(CartridgeImportAddressSpace rom, int offset,
+        Func<BlockAnimation, int> field)
     {
-        var enumerated = RoomFxAnimatedTileMechanicsDefinitions.All.ToDictionary(x => x.ObjectPointer);
+        var enumerated = RoomFxBlockAnimationLoopsConstants.All.ToDictionary(x => x);
         foreach (ushort pointer in OriginalSimpleAnimationObjects)
         {
             ushort expected = ReadVerificationWord(rom, (0x870000 | pointer) + offset);
-            AssertTrue(RoomFxAnimatedTileMechanicsDefinitions.TryResolve((AnimatedTileObject)pointer, out var definition),
-                "Original object resolves");
-            AssertEqual(expected, field((definition ?? throw new InvalidOperationException("Verification requires definition."))), "Native selected header field");
-            AssertEqual(expected, field(enumerated[(AnimatedTileObject)pointer]), "Native enumeration header view");
+            BlockAnimation definition = FxNativeWords.AnimatedTileObjects.Decode(pointer, "animated-tile object");
+            AssertTrue(BlockAnimationLoops.HasLoop(definition), "Original object resolves");
+            AssertEqual(expected, field(definition), "Native selected header field");
+            AssertEqual(expected, field(enumerated[FxNativeWords.AnimatedTileObjects.Decode(pointer, "animated-tile object")]), "Native enumeration header view");
             AssertTrue(definition.TryReadMechanicsWord((ushort)(pointer + offset), out ushort word),
                 "Header mechanics word is available");
             AssertEqual(expected, word, "Native mechanics-word header view");

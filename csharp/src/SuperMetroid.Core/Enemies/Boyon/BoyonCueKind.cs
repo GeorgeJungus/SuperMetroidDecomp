@@ -1,14 +1,12 @@
 namespace SuperMetroid.Core.Enemies.Boyon;
 
-/// <summary>What a cue of Boyon's programs does: one per bank-$A2 instruction its lists use.</summary>
+/// <summary>What a cue of Boyon's animations does: keep or stop processing it off screen, or play the bounce sound and start the bounce.</summary>
 internal enum BoyonCueKind
 {
-    /// <summary>Keeps processing the enemy while it is off screen (<c>CommonEnemyInstruction.EnableOffScreenProcessing</c>, $A0:8173).</summary>
+    /// <summary>Keeps processing the enemy while it is off screen.</summary>
     ProcessOffScreen,
-    /// <summary>Returns at once without effect (<c>Return</c>, $A2:88C5).</summary>
-    Return,
-    /// <summary>Plays the bounce sound and lets main AI start the bounce arc (<c>StartBounce</c>, $A2:88C6).</summary>
-    StartBounce,
-    /// <summary>Stops processing the enemy while it is off screen (<c>CommonEnemyInstruction.DisableOffScreenProcessing</c>, $A0:817D).</summary>
+    /// <summary>Plays the bounce sound.</summary>
+    PlayBounceSound,
+    /// <summary>Stops processing the enemy while it is off screen.</summary>
     StopProcessingOffScreen,
 }

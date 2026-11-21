@@ -1,5 +1,7 @@
-using SuperMetroid.Core.Hardware;
-using static SuperMetroid.Verification.Enemies.Projectiles.MiscDustProjectileBehaviorVerification;
+using SuperMetroid.Core.Assets;
+using SuperMetroid.TestSupport.MovieReplay;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using static SuperMetroid.Verification.Enemies.Projectiles.DustExplosionProjectileBehaviorVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
@@ -7,12 +9,11 @@ using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.Core;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
-using SuperMetroid.Verification.Enemies;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
-using SuperMetroid.Core.Samus.Projectiles;
 
 namespace SuperMetroid.Verification.Bosses.MotherBrain;
 
@@ -25,34 +26,28 @@ internal static class MotherBrainEffectBehaviorVerification
     /// its three fired beams, the onion ring grows to its final radii and its touched impact plays out, each drool releases
     /// and splashes, and the subtitle sleeps; every shown frame keeps its native duration, with the lists' bytes forbidden.
     /// </summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Mother Brain effect frame durations")]
-    internal static void VerifyMotherBrainEffectBehavior(SuperMetroidAddressSpace rom)
+    internal static void VerifyMotherBrainEffectBehavior(CartridgeImportAddressSpace rom)
     {
-        IImportCartridgeSource cartridge = CartridgeImportSource.Require(rom);
+        IImportCartridgeSource cartridge = rom;
         CartridgeReadGuard guard = ForbiddingSharedLists(rom);
-        var samus = new SamusState { Position = FixedPosition<RoomPixels>.FromWhole(new(16384, 16384)) };
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Position = FixedPosition<RoomPixels>.FromWhole(new(16384, 16384)) };
 
         RoomEnemySystem bombEnemies = CreateRoomEnemySystem();
-        RoomEnemyProjectileSlot bomb = bombEnemies.Projectiles.EnemyProjectiles[^1];
-        FamilyProjectileStarts.Initialize(bomb, RoomEnemyProjectileKind.MotherBrainBomb, 1024);
+        EnemyProjectile bomb = FamilyProjectileStarts.Spawn(bombEnemies, 17, RoomEnemyProjectileKind.MotherBrainBomb, SuperMetroid.Core.Enemies.SpriteGraphics.SharedIn(PictureShading.Shaded(MotherBrainShades.PhaseTwo)));
         RunForcedTicks(rom, bombEnemies, bomb, samus, 10);
-        AssertTrue(bomb.IsActive && bomb.Animation is MotherBrainEffectAnimation { Cursor.Program: MotherBrainEffectProgram.Bomb },
+        AssertTrue(bomb.IsActive && bomb.Animation is MotherBrainEffectAnimation { PlayingSegment: MotherBrainEffectSegment.Bomb },
             "room-system Mother Brain bomb keeps looping its program");
 
         RoomEnemySystem breathEnemies = CreateRoomEnemySystem();
-        RoomEnemyProjectileSlot breath = breathEnemies.Projectiles.EnemyProjectiles[^1];
-        FamilyProjectileStarts.Initialize(breath, RoomEnemyProjectileKind.MotherBrainPurpleBreathBig, 0);
+        EnemyProjectile breath = FamilyProjectileStarts.Spawn(breathEnemies, 17, RoomEnemyProjectileKind.MotherBrainPurpleBreathBig, default);
         RunForcedTicks(rom, breathEnemies, breath, samus, 9);
         AssertTrue(!breath.IsActive, "room-system Mother Brain purple breath reaches its deletion");
 
         RoomEnemySystem rainbowEnemies = CreateRoomEnemySystem();
-        var rainbowState = new MotherBrainEnemyState(new RoomEnemySlot(0, EnemySlotFixtures.Registry))
-        {
-            Head = new RoomEnemySlot(1, EnemySlotFixtures.Registry) { Position = FixedPosition<RoomPixels>.FromWhole(new(311, 139)) },
-        };
-        rainbowEnemies.MotherBrainEncounter.MotherBrain = rainbowState;
-        rainbowEnemies.MotherBrainBehavior.Head.SpawnMotherBrainRainbowChargingProjectile();
-        RoomEnemyProjectileSlot rainbow = rainbowEnemies.Projectiles.EnemyProjectiles.Single(
+        var rainbowState = new MotherBrainEnemyState((new RoomEnemyPlace(0, StandaloneFixtureSpecies.Registry.Common, new RemovedEnemyLeftovers<IEnemyEntity>())).BoundFor(EnemyDefinitionId.MotherBrainBody), new RoomEnemyPlace(1, EnemyPlaceFixtures.Registry.Common, new RemovedEnemyLeftovers<IEnemyEntity>()) { Position = FixedPosition<RoomPixels>.FromWhole(new(311, 139)) }, new MotherBrainWalkCounter(), new MotherBrainBurstCycle(), new MotherBrainBrainAnimation(), RoomWarningFixtures.Zebes());
+        rainbowEnemies.MotherBrainEncounter.BeginAsSetUp(rainbowState);
+        rainbowEnemies.MotherBrainBehavior.Head.SpawnMotherBrainRainbowChargingProjectile(rainbowState);
+        EnemyProjectile rainbow = rainbowEnemies.Projectiles.EnemyProjectiles.Single(
             projectile => projectile.Kind == RoomEnemyProjectileKind.MotherBrainRainbowBeamCharging);
         AssertEqual(311, rainbow.Position.X.Whole, "real rainbow-charge producer pins its initial X to Mother Brain's head");
         AssertEqual(139, rainbow.Position.Y.Whole, "real rainbow-charge producer pins its initial Y to Mother Brain's head");
@@ -61,27 +56,27 @@ internal static class MotherBrainEffectBehaviorVerification
         RoomEnemySystem explosionEnemies = CreateRoomEnemySystem();
         explosionEnemies.MotherBrainBehavior.RainbowAndDeath.SpawnMotherBrainRainbowExplosion(new Position16<RoomPixels>(256, 128),
             new MotherBrainRainbowExplosionRequest(Offset: new(-9, 7)));
-        RoomEnemyProjectileSlot explosion = explosionEnemies.Projectiles.EnemyProjectiles.Single(
+        EnemyProjectile explosion = explosionEnemies.Projectiles.EnemyProjectiles.Single(
             projectile => projectile.Kind == RoomEnemyProjectileKind.MotherBrainRainbowBeamExplosion);
         AssertEqual(247, explosion.Position.X.Whole, "real rainbow-impact producer applies its signed X offset");
         AssertEqual(135, explosion.Position.Y.Whole, "real rainbow-impact producer applies its signed Y offset");
-        AssertTrue(explosion.Animation is MiscDustProjectileAnimation { Cursor.Program: MiscDustProjectileProgram.RainbowBeamExplosion },
+        AssertTrue(explosion.Animation is DustExplosionProjectileAnimation { PlayingSegment: DustExplosionAnimation.MotherBrainRainbowBeamExplosion },
             "the rainbow impact starts the shared misc-dust rainbow explosion");
         AssertLifetime(explosionEnemies, explosion, 18, "rainbow impact survives its five-stage 18-frame lifetime");
 
-        MiscDustProjectileProgram[] deathPrograms =
-            [MiscDustProjectileProgram.SmallExplosion, MiscDustProjectileProgram.Smoke, MiscDustProjectileProgram.BigExplosion];
+        DustExplosionAnimation[] deathPrograms =
+            [DustExplosionAnimation.SmallExplosion, DustExplosionAnimation.Smoke, DustExplosionAnimation.BigExplosion];
         int[] deathExplosionLifetimes = [31, 32, 30];
         for (ushort parameter = 0; parameter < deathExplosionLifetimes.Length; parameter++)
         {
             RoomEnemySystem deathEnemies = CreateRoomEnemySystem();
-            deathEnemies.MotherBrainEncounter.MotherBrain = new MotherBrainEnemyState(
-                new RoomEnemySlot(0, EnemySlotFixtures.Registry) { Position = FixedPosition<RoomPixels>.FromWhole(new(128, 112)) });
-            deathEnemies.MotherBrainBehavior.RainbowAndDeath.SpawnMotherBrainDeathExplosion(
-                new MotherBrainDeathExplosionRequest(Offset: new(-5, 9), ProjectileParameter: parameter, SoundEffect: MotherBrainSoundDefinitions.Explosion));
-            RoomEnemyProjectileSlot deathExplosion = deathEnemies.Projectiles.EnemyProjectiles.Single(
+            MotherBrainEnemyState deathState = deathEnemies.MotherBrainEncounter.BeginAsSetUp(new MotherBrainEnemyState(
+                (new RoomEnemyPlace(0, StandaloneFixtureSpecies.Registry.Common, new RemovedEnemyLeftovers<IEnemyEntity>()) { Position = FixedPosition<RoomPixels>.FromWhole(new(128, 112)) }).BoundFor(EnemyDefinitionId.MotherBrainBody), new RoomEnemyPlace(1, EnemyPlaceFixtures.Registry.Common, new RemovedEnemyLeftovers<IEnemyEntity>()), new MotherBrainWalkCounter(), new MotherBrainBurstCycle(), new MotherBrainBrainAnimation(), RoomWarningFixtures.Zebes()));
+            deathEnemies.MotherBrainBehavior.RainbowAndDeath.SpawnMotherBrainDeathExplosion(deathState,
+                new MotherBrainDeathExplosionRequest(Offset: new(-5, 9), Animation: MotherBrainDeathExplosionNativeSelectors.Animations[parameter], SoundEffect: MotherBrainSoundDefinitions.Explosion));
+            EnemyProjectile deathExplosion = deathEnemies.Projectiles.EnemyProjectiles.Single(
                 projectile => projectile.Kind == RoomEnemyProjectileKind.MotherBrainDeathExplosion);
-            AssertTrue(deathExplosion.Animation is MiscDustProjectileAnimation started && started.Cursor.Program == deathPrograms[parameter],
+            AssertTrue(deathExplosion.Animation is DustExplosionProjectileAnimation started && started.PlayingSegment == deathPrograms[parameter],
                 $"Mother Brain death explosion {parameter} starts {deathPrograms[parameter]}");
             AssertLifetime(deathEnemies, deathExplosion, deathExplosionLifetimes[parameter], $"Mother Brain death explosion {parameter} survives its lifetime");
         }
@@ -92,24 +87,22 @@ internal static class MotherBrainEffectBehaviorVerification
         VerifyDrool(RoomEnemyProjectileKind.MotherBrainDyingDrool, 128);
 
         RoomEnemySystem fragmentEnemies = CreateRoomEnemySystem();
-        RoomEnemyProjectileSlot fragment = fragmentEnemies.Projectiles.EnemyProjectiles[^1];
-        FamilyProjectileStarts.Initialize(fragment, RoomEnemyProjectileKind.MotherBrainEscapeDoorFragment, 0);
+        EnemyProjectile fragment = FamilyProjectileStarts.Spawn(fragmentEnemies, 17, RoomEnemyProjectileKind.MotherBrainEscapeDoorFragment, default);
         RunForcedTicks(rom, fragmentEnemies, fragment, samus, 9);
-        AssertTrue(fragment.IsActive && fragment.Animation is MotherBrainEffectAnimation { Cursor.Program: MotherBrainEffectProgram.EscapeDoorParticle },
+        AssertTrue(fragment.IsActive && fragment.Animation is MotherBrainEffectAnimation { PlayingSegment: MotherBrainEffectSegment.EscapeDoorParticle },
             "room-system Mother Brain escape fragment keeps looping its program");
 
         RoomEnemySystem subtitleEnemies = CreateRoomEnemySystem();
-        RoomEnemyProjectileSlot subtitle = subtitleEnemies.Projectiles.EnemyProjectiles[^1];
-        FamilyProjectileStarts.Initialize(subtitle, RoomEnemyProjectileKind.MotherBrainEscapeSubtitle, 0);
+        EnemyProjectile subtitle = FamilyProjectileStarts.Spawn(subtitleEnemies, 17, RoomEnemyProjectileKind.MotherBrainEscapeSubtitle, default);
         RunForcedTicks(rom, subtitleEnemies, subtitle, samus, 2);
-        AssertTrue(subtitle.IsActive && subtitle.Animation is MotherBrainEffectAnimation { Cursor.Program: MotherBrainEffectProgram.EscapeSubtitle },
+        AssertTrue(subtitle.IsActive && subtitle.Animation is MotherBrainEffectAnimation { PlayingSegment: MotherBrainEffectSegment.EscapeSubtitle },
             "room-system Mother Brain escape subtitle holds at its sleep");
 
         AssertEqual(0, guard.ForbiddenReadAttempts, "production reads none of the Mother Brain effect or misc-dust list bytes");
         Console.WriteLine("  Mother Brain effect behavior: every effect starts its typed program and lives its native lifetime.");
 
         // Runs `frames` passes that keep the projectile alive, then the one that deletes it.
-        void AssertLifetime(RoomEnemySystem enemies, RoomEnemyProjectileSlot projectile, int frames, string context)
+        void AssertLifetime(RoomEnemySystem enemies, EnemyProjectile projectile, int frames, string context)
         {
             for (int frame = 0; frame < frames; frame++)
                 Process(rom, enemies, projectile, samus);
@@ -121,16 +114,17 @@ internal static class MotherBrainEffectBehaviorVerification
         void VerifyHandBeam()
         {
             RoomEnemySystem handBeamEnemies = CreateRoomEnemySystem();
-            var handBeamState = new MotherBrainEnemyState(new RoomEnemySlot(0, EnemySlotFixtures.Registry) { Position = FixedPosition<RoomPixels>.FromWhole(new(112, 144)) });
-            handBeamEnemies.MotherBrainEncounter.MotherBrain = handBeamState;
-            var handBeamTarget = new SamusState { Position = FixedPosition<RoomPixels>.FromWhole(new(192, 96)) };
+            var handBeamState = new MotherBrainEnemyState((new RoomEnemyPlace(0, StandaloneFixtureSpecies.Registry.Common, new RemovedEnemyLeftovers<IEnemyEntity>()) { Position = FixedPosition<RoomPixels>.FromWhole(new(112, 144)) }).BoundFor(EnemyDefinitionId.MotherBrainBody), new RoomEnemyPlace(1, EnemyPlaceFixtures.Registry.Common, new RemovedEnemyLeftovers<IEnemyEntity>()), new MotherBrainWalkCounter(), new MotherBrainBurstCycle(), new MotherBrainBrainAnimation(), RoomWarningFixtures.Zebes());
+            handBeamEnemies.MotherBrainEncounter.BeginAsSetUp(handBeamState);
+            var handBeamTarget = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Position = FixedPosition<RoomPixels>.FromWhole(new(192, 96)) };
             handBeamEnemies.MotherBrainBehavior.Body.SpawnMotherBrainHandBeamCharging(handBeamState, handBeamTarget);
-            RoomEnemyProjectileSlot handBeam = handBeamEnemies.Projectiles.EnemyProjectiles.Single(
+            EnemyProjectile handBeam = handBeamEnemies.Projectiles.EnemyProjectiles.Single(
                 projectile => projectile.Kind == RoomEnemyProjectileKind.MotherBrainHandBeamCharging);
             ushort referenceCursor = MotherBrainNativeListAddresses.HandBeamProgram;
             ushort referenceOperand = 0;
             int referenceTimer = 1;
             var observedOperands = new HashSet<ushort>();
+            var observedFrames = new HashSet<EnemyProjectileFrameId>();
             for (int frame = 0; frame < 39; frame++)
             {
                 if (--referenceTimer == 0)
@@ -147,13 +141,17 @@ internal static class MotherBrainEffectBehaviorVerification
                     referenceOperand = (ushort)(referenceCursor + 2);
                     referenceCursor += 4;
                 }
-                handBeamEnemies.Projectiles.ProcessEnemyProjectileInstructions(handBeam, handBeamTarget, Position16<RoomPixels>.Zero);
-                AssertEqual(referenceOperand, handBeam.PresentationOperandAddress, $"hand-beam frame {frame} selects the native visual operand");
-                AssertEqual((ushort)referenceTimer, handBeam.InstructionTimer.RawValue, $"hand-beam frame {frame} keeps the native remaining duration");
-                observedOperands.Add(handBeam.PresentationOperandAddress);
+                handBeamEnemies.Projectiles.AdvanceEnemyProjectileAnimations(handBeam, handBeamTarget, Position16<RoomPixels>.Zero, shortCounter: SuperMetroid.Core.Compatibility.ShortFrameCount.Zero);
+                // Each stage draws the first stage's seven pictures from operands of its own (#2210).
+                AssertEqual<EnemyProjectileFrameId?>(EnemyProjectileProgramFrameOperands.Frame(referenceOperand, handBeam.Graphics.Owner), handBeam.Frame,
+                    $"hand-beam frame {frame} shows the picture its native visual operand stores");
+                AssertEqual((ushort)referenceTimer, handBeam.FrameHold.RawValue, $"hand-beam frame {frame} keeps the native remaining duration");
+                observedOperands.Add(referenceOperand);
+                observedFrames.Add(handBeam.Frame ?? throw new InvalidOperationException($"Hand-beam frame {frame} shows nothing."));
             }
-            AssertEqual(MotherBrainHandBeamVisualDefinitions.ProjectileFrameCount,
-                observedOperands.Count, "hand-beam selects all 21 installed visual operands");
+            AssertEqual(21, observedOperands.Count, "hand-beam's three stages draw from 21 native visual operands");
+            AssertEqual(MotherBrainHandBeamAnimations.ProjectileFrames.Count,
+                observedFrames.Count, "hand-beam shows its seven installed pictures");
             AssertTrue(handBeam.IsActive, "hand-beam charge survives all three 13-frame stages");
             AssertEqual(3, handBeamEnemies.Projectiles.EnemyProjectiles.Count(
                     projectile => projectile.Kind == RoomEnemyProjectileKind.MotherBrainHandBeamFired),
@@ -165,37 +163,34 @@ internal static class MotherBrainEffectBehaviorVerification
         void VerifyOnionRing()
         {
             RoomEnemySystem ringEnemies = CreateRoomEnemySystem();
-            var ringState = new MotherBrainEnemyState(new RoomEnemySlot(0, EnemySlotFixtures.Registry))
-            {
-                Head = new RoomEnemySlot(1, EnemySlotFixtures.Registry) { Position = FixedPosition<RoomPixels>.FromWhole(new(128, 96)) },
-            };
-            ringEnemies.MotherBrainEncounter.MotherBrain = ringState;
-            ringEnemies.MotherBrainBehavior.Head.SpawnMotherBrainOnionRing(ringState, new SnesByteAngle(0));
-            RoomEnemyProjectileSlot ring = ringEnemies.Projectiles.EnemyProjectiles.Single(
+            var ringState = new MotherBrainEnemyState((new RoomEnemyPlace(0, StandaloneFixtureSpecies.Registry.Common, new RemovedEnemyLeftovers<IEnemyEntity>())).BoundFor(EnemyDefinitionId.MotherBrainBody), new RoomEnemyPlace(1, EnemyPlaceFixtures.Registry.Common, new RemovedEnemyLeftovers<IEnemyEntity>()) { Position = FixedPosition<RoomPixels>.FromWhole(new(128, 96)) }, new MotherBrainWalkCounter(), new MotherBrainBurstCycle(), new MotherBrainBrainAnimation(), RoomWarningFixtures.Zebes());
+            ringEnemies.MotherBrainEncounter.BeginAsSetUp(ringState);
+            ringEnemies.MotherBrainBehavior.Head.SpawnMotherBrainOnionRing(ringState, new TrigonometryAngle(0));
+            EnemyProjectile ring = ringEnemies.Projectiles.EnemyProjectiles.Single(
                 projectile => projectile.Kind == RoomEnemyProjectileKind.MotherBrainOnionRing);
             for (int frame = 0; frame < 52; frame++)
                 Process(rom, ringEnemies, ring, samus);
             AssertEqual(6, ring.Radius.X, "real room onion ring reaches its final X radius");
             AssertEqual(6, ring.Radius.Y, "real room onion ring reaches its final Y radius");
             Process(rom, ringEnemies, ring, samus);
-            AssertTrue(ring.Animation is MotherBrainEffectAnimation { Cursor.Program: MotherBrainEffectProgram.OnionRing },
+            AssertTrue(ring.Animation is MotherBrainEffectAnimation { PlayingSegment: MotherBrainEffectSegment.OnionRing },
                 "real room onion ring holds at its growth program's sleep");
 
             // The ring's own movement routine handles its Samus hits; its definition's touch list is reached through the
             // common contact path, opened and kept alive here as the definitions check does.
-            ring.PreInstruction = EnemyProjectilePreInstruction.MotherBrainsOnionRings;
-            ring.GraphicsIndex = 1024;
+            ring.StartMotion(ringEnemies.MotherBrainBehavior.Projectiles.OnionRing, MotherBrainProjectileMotion.OnionRingFlying);
+            ring.Graphics = SuperMetroid.Core.Enemies.SpriteGraphics.SharedIn(PictureShading.Shaded(MotherBrainShades.PhaseTwo));
             ring.CanDamageSamus = true;
             ring.PersistsOnSamusContact = true;
-            var touching = new SamusState { Position = ring.Position, Health = ushort.MaxValue };
-            AssertTrue(ringEnemies.Projectiles.ResolveEnemyProjectileSamusCollision(ring, touching).HasValue, "Samus touches the onion ring");
-            AssertTrue(ring.Animation is MotherBrainEffectAnimation { Cursor.Program: MotherBrainEffectProgram.OnionRingHit },
+            var touching = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Position = ring.Position, Health = ushort.MaxValue };
+            AssertTrue(EnemyProjectileEngine.ResolveEnemyProjectileSamusCollision(ring, touching).HasValue, "Samus touches the onion ring");
+            AssertTrue(ring.Animation is MotherBrainEffectAnimation { PlayingSegment: MotherBrainEffectSegment.OnionRingHit },
                 "the touched onion ring starts its typed impact program");
             for (int frame = 0; frame < 30; frame++)
                 Process(rom, ringEnemies, ring, samus);
             AssertTrue(ring.IsActive, "onion-ring impact survives all six five-frame stages");
-            AssertEqual(0, ring.GraphicsIndex, "onion-ring impact selects palette zero");
-            AssertEqual(EnemyProjectilePreInstruction.RTS_868170, ring.PreInstruction, "onion-ring impact clears its movement");
+            AssertEqual(SuperMetroid.Core.Enemies.SpriteGraphics.SharedStandard, ring.ShownGraphics, "onion-ring impact draws its fire from the room's sheet in its standard colours");
+            AssertTrue(ring.HoldsStill, "onion-ring impact clears its movement");
             Process(rom, ringEnemies, ring, samus);
             AssertTrue(!ring.IsActive, "onion-ring impact deletes on the frame after its 30-frame lifetime");
         }
@@ -203,31 +198,26 @@ internal static class MotherBrainEffectBehaviorVerification
         void VerifyDrool(RoomEnemyProjectileKind expectedKind, ushort neckAngleDelta)
         {
             RoomEnemySystem droolEnemies = CreateRoomEnemySystem();
-            var state = new MotherBrainEnemyState(new RoomEnemySlot(0, EnemySlotFixtures.Registry))
-            {
-                Head = new RoomEnemySlot(1, EnemySlotFixtures.Registry) { Position = FixedPosition<RoomPixels>.FromWhole(new(256, 128)) },
-                DroolGenerationEnabled = true,
-                NeckAngleDelta = neckAngleDelta,
-            };
-            droolEnemies.MotherBrainEncounter.MotherBrain = state;
+            var state = new MotherBrainEnemyState((new RoomEnemyPlace(0, StandaloneFixtureSpecies.Registry.Common, new RemovedEnemyLeftovers<IEnemyEntity>())).BoundFor(EnemyDefinitionId.MotherBrainBody), new RoomEnemyPlace(1, EnemyPlaceFixtures.Registry.Common, new RemovedEnemyLeftovers<IEnemyEntity>()) { Position = FixedPosition<RoomPixels>.FromWhole(new(256, 128)) }, new MotherBrainWalkCounter(), new MotherBrainBurstCycle(), new MotherBrainBrainAnimation(), RoomWarningFixtures.Zebes()) { DroolGenerationEnabled = true, NeckTurnPerUpdate = RotationAngleConstants.FromRaw(neckAngleDelta) };
+            droolEnemies.MotherBrainEncounter.BeginAsSetUp(state);
             droolEnemies.MotherBrainBehavior.Head.SpawnMotherBrainDrool(state);
-            RoomEnemyProjectileSlot drool = droolEnemies.Projectiles.EnemyProjectiles.Single(projectile => projectile.Kind == expectedKind);
+            EnemyProjectile drool = droolEnemies.Projectiles.EnemyProjectiles.Single(projectile => projectile.Kind == expectedKind);
             ushort attachedY = drool.Position.Y.Whole;
 
             for (int frame = 0; frame < 50; frame++)
                 Process(rom, droolEnemies, drool, samus);
-            AssertEqual(EnemyProjectilePreInstruction.MotherBrainsDrool, drool.PreInstruction,
+            AssertTrue(drool.MovesBy(MotherBrainProjectileMotion.DroolHanging),
                 $"{expectedKind} remains attached for five ten-frame stages");
             Process(rom, droolEnemies, drool, samus);
-            AssertEqual(EnemyProjectilePreInstruction.MotherBrainsDrool_Falling, drool.PreInstruction,
+            AssertTrue(drool.MovesBy(MotherBrainProjectileMotion.DroolFalling),
                 $"{expectedKind} switches to falling after its fifth attached stage");
             AssertEqual(unchecked((ushort)(attachedY + 12)), drool.Position.Y.Whole, $"{expectedKind} release drops the drool twelve pixels");
-            AssertTrue(drool.Animation is MotherBrainEffectAnimation { Cursor.Program: MotherBrainEffectProgram.Drool },
+            AssertTrue(drool.Animation is MotherBrainEffectAnimation { PlayingSegment: MotherBrainEffectSegment.Drool },
                 $"{expectedKind} release frame holds at its program's sleep");
 
             drool.Position = drool.Position.WithWholeY(215);
-            MotherBrainProjectiles.RunMotherBrainFallingDroolPreInstruction(drool);
-            AssertTrue(drool.Animation is MotherBrainEffectAnimation { Cursor.Program: MotherBrainEffectProgram.DroolHitFloor },
+            MotherBrainProjectiles.DropMotherBrainDrool(droolEnemies.MotherBrainBehavior.Projectiles.Projectile, drool);
+            AssertTrue(drool.Animation is MotherBrainEffectAnimation { PlayingSegment: MotherBrainEffectSegment.DroolHitFloor },
                 $"{expectedKind} floor impact starts the splash program");
             AssertLifetime(droolEnemies, drool, 40, $"{expectedKind} splash survives all four ten-frame stages");
         }
@@ -239,7 +229,7 @@ internal static class MotherBrainEffectBehaviorVerification
     /// </summary>
     internal static void VerifyMotherBrainBombCount()
     {
-        var state = new MotherBrainEnemyState(new RoomEnemySlot(0, EnemySlotFixtures.Registry));
+        var state = new MotherBrainEnemyState((new RoomEnemyPlace(0, StandaloneFixtureSpecies.Registry.Common, new RemovedEnemyLeftovers<IEnemyEntity>())).BoundFor(EnemyDefinitionId.MotherBrainBody), new RoomEnemyPlace(1, EnemyPlaceFixtures.Registry.Common, new RemovedEnemyLeftovers<IEnemyEntity>()), new MotherBrainWalkCounter(), new MotherBrainBurstCycle(), new MotherBrainBrainAnimation(), RoomWarningFixtures.Zebes());
         state.RecordBombSpawned();
         state.RecordBombSpawned();
         AssertEqual(2, state.BombCounter, "two spawned bombs are counted");
@@ -264,7 +254,7 @@ internal static class MotherBrainEffectBehaviorVerification
     [VerificationCommand("--mother-brain-effect-programs")]
     internal static int MotherBrainEffectProgramsCommand()
     {
-        SuperMetroidAddressSpace rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        CartridgeImportAddressSpace rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         Suite(nameof(MotherBrainEffectAnimationsVerification.VerifyMotherBrainEffectAnimations), () => MotherBrainEffectAnimationsVerification.VerifyMotherBrainEffectAnimations(rom));
         Suite(nameof(VerifyMotherBrainEffectBehavior), () => VerifyMotherBrainEffectBehavior(rom));
         return 0;

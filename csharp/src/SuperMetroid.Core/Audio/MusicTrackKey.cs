@@ -1,7 +1,7 @@
 
 namespace SuperMetroid.Core.Audio;
 
-/// <summary>A music track within an audio bank.</summary>
-/// <param name="Bank">The bank.</param>
-/// <param name="Track">The track.</param>
-public readonly record struct MusicTrackKey(AudioBank Bank, int Track);
+/// <summary>A song within its clip set, the key the clip library finds it by.</summary>
+/// <param name="AudioSet">The music data set naming the clip set.</param>
+/// <param name="Track">The song within the data set.</param>
+public readonly record struct MusicTrackKey(MusicDataSet AudioSet, MusicTrack Track);

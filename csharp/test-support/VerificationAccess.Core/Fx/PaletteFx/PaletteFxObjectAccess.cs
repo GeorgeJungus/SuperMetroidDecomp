@@ -1,7 +1,8 @@
 using SuperMetroid.Core.Areas.Tourian;
 using SuperMetroid.Core.Progression;
+using SuperMetroid.AssetExtraction.Fx.PaletteFx;
 
-namespace SuperMetroid.Core.Fx.PaletteFx;
+namespace SuperMetroid.Core.Fx.ColourEffects;
 
 /// <summary>
 /// Verification's native view of palette-FX objects: each object's bank-$8D definition address, so the ROM oracles can
@@ -10,183 +11,196 @@ namespace SuperMetroid.Core.Fx.PaletteFx;
 internal static class PaletteFxObjectAccess
 {
     /// <summary>Each object's bank-$8D definition address.</summary>
-    private static readonly Dictionary<PaletteFxObject, ushort> Addresses = new()
+    private static readonly Dictionary<ColourEffectId, ushort> Addresses = new()
     {
-        [PaletteFxObject.FadeInSuperMetroidTitleLogo] = 0xe194,
-        [PaletteFxObject.FadeInNintendoBootLogo] = 0xe198,
-        [PaletteFxObject.FadeInNintendoCopyright] = 0xe19c,
-        [PaletteFxObject.TitleScreenBabyMetroidTubeLight] = 0xe1a0,
-        [PaletteFxObject.TitleScreenFlickeringDisplays] = 0xe1a4,
-        [PaletteFxObject.CutsceneGunshipEngineFlicker] = 0xe1a8,
-        [PaletteFxObject.CutsceneCeresNavigationLightsSprite] = 0xe1ac,
-        [PaletteFxObject.FadeInPlanetZebesText] = 0xe1b0,
-        [PaletteFxObject.FadeOutPlanetZebesText] = 0xe1b4,
-        [PaletteFxObject.CutsceneCeresNavigationLightsBackground] = 0xe1b8,
-        [PaletteFxObject.OldMotherBrainFightBackgroundLights] = 0xe1bc,
-        [PaletteFxObject.GunshipGlow] = 0xe1c0,
-        [PaletteFxObject.FadeOutZoomedOutExplodingZebes] = 0xe1c4,
-        [PaletteFxObject.WidePartOfZebesExplosionForeground] = 0xe1c8,
-        [PaletteFxObject.ZebesExplosionFinale] = 0xe1cc,
-        [PaletteFxObject.WhiteOutSpaceDuringZebesExplosion] = 0xe1d0,
-        [PaletteFxObject.ZebesExplosionPlanetAfterglow] = 0xe1d4,
-        [PaletteFxObject.ExplodingZebesLava] = 0xe1d8,
-        [PaletteFxObject.FadeOutExplodingZebesCrust] = 0xe1dc,
-        [PaletteFxObject.FadeOutExplodingZebesGreyClouds] = 0xe1e0,
-        [PaletteFxObject.GunshipEmergingFromZebesExplosion] = 0xe1e4,
-        [PaletteFxObject.WidePartOfZebesExplosionBackground] = 0xe1e8,
-        [PaletteFxObject.UnusedCinematicFade] = 0xe1ec,
-        [PaletteFxObject.HyperBeam] = 0xe1f0,
-        [PaletteFxObject.SamusLoadingPowerSuit] = 0xe1f4,
-        [PaletteFxObject.SamusLoadingVariaSuit] = 0xe1f8,
-        [PaletteFxObject.SamusLoadingGravitySuit] = 0xe1fc,
-        [PaletteFxObject.PostCreditsSuperMetroidIcon] = 0xe200,
-        [PaletteFxObject.Nothing] = 0xf745,
-        [PaletteFxObject.GreyOutTourianStatueDraygon] = 0xf749,
-        [PaletteFxObject.GreyOutTourianStatueKraid] = 0xf74d,
-        [PaletteFxObject.GreyOutTourianStatueRidley] = 0xf751,
-        [PaletteFxObject.GreyOutTourianStatuePhantoon] = 0xf755,
-        [PaletteFxObject.BombTorizoBelly] = 0xf759,
-        [PaletteFxObject.GoldenTorizoBelly] = 0xf75d,
-        [PaletteFxObject.SamusInHeat] = 0xf761,
-        [PaletteFxObject.CrateriaLightning] = 0xf765,
-        [PaletteFxObject.UnusedDarkLightning] = 0xf769,
-        [PaletteFxObject.WreckedShipGreenLights] = 0xf76d,
-        [PaletteFxObject.UnusedWreckedShipGreenLightsDuplicate] = 0xf771,
-        [PaletteFxObject.BrinstarBlueBackgroundSpores] = 0xf775,
-        [PaletteFxObject.SporeSpawnBlueBackgroundSpores] = 0xf779,
-        [PaletteFxObject.BrinstarRedBackgroundGlow] = 0xf77d,
-        [PaletteFxObject.BeaconFlashing] = 0xf781,
-        [PaletteFxObject.NorfairForegroundAndHeatPhase] = 0xf785,
-        [PaletteFxObject.NorfairForegroundPalette4] = 0xf789,
-        [PaletteFxObject.NorfairForegroundPalette5] = 0xf78d,
-        [PaletteFxObject.NorfairForegroundPalette6] = 0xf791,
-        [PaletteFxObject.MaridiaSandPits] = 0xf795,
-        [PaletteFxObject.MaridiaSandFalls] = 0xf799,
-        [PaletteFxObject.MaridiaBackgroundWaterfalls] = 0xf79d,
-        [PaletteFxObject.TourianGlowingArkanoidBlocksAndRedOrbs] = 0xf7a1,
-        [PaletteFxObject.UnusedTourianGlowClone] = 0xf7a5,
-        [PaletteFxObject.TourianShutterRedFlashing] = 0xffc9,
-        [PaletteFxObject.TourianBackgroundRedFlashing] = 0xffcd,
-        [PaletteFxObject.TourianGeneralLevelRedFlashing] = 0xffd1,
-        [PaletteFxObject.TourianRedFlashingArkanoidBlocksAndRedOrbs] = 0xffd5,
-        [PaletteFxObject.OldTourianRedFlashing] = 0xffd9,
-        [PaletteFxObject.OldTourianBackgroundRailingsFlashYellow] = 0xffdd,
-        [PaletteFxObject.OldTourianBackgroundPanelsFlashYellow] = 0xffe1,
-        [PaletteFxObject.UpperCrateriaRedFlashing] = 0xffe5,
-        [PaletteFxObject.CrateriaEscapeYellowLightning] = 0xffe9,
-        [PaletteFxObject.CrateriaEscapeCreBlockPixel] = 0xffed,
+        [ColourEffectId.FadeInSuperMetroidTitleLogo] = 0xe194,
+        [ColourEffectId.FadeInNintendoCopyright] = 0xe19c,
+        [ColourEffectId.TitleScreenBabyMetroidTubeLight] = 0xe1a0,
+        [ColourEffectId.TitleScreenFlickeringDisplays] = 0xe1a4,
+        [ColourEffectId.CutsceneGunshipEngineFlicker] = 0xe1a8,
+        [ColourEffectId.CutsceneCeresNavigationLightsSprite] = 0xe1ac,
+        [ColourEffectId.FadeInPlanetZebesText] = 0xe1b0,
+        [ColourEffectId.FadeOutPlanetZebesText] = 0xe1b4,
+        [ColourEffectId.CutsceneCeresNavigationLightsBackground] = 0xe1b8,
+        [ColourEffectId.OldMotherBrainFightBackgroundLights] = 0xe1bc,
+        [ColourEffectId.GunshipGlow] = 0xe1c0,
+        [ColourEffectId.FadeOutZoomedOutExplodingZebes] = 0xe1c4,
+        [ColourEffectId.WidePartOfZebesExplosionForeground] = 0xe1c8,
+        [ColourEffectId.ZebesExplosionFinale] = 0xe1cc,
+        [ColourEffectId.WhiteOutSpaceDuringZebesExplosion] = 0xe1d0,
+        [ColourEffectId.ZebesExplosionPlanetAfterglow] = 0xe1d4,
+        [ColourEffectId.ExplodingZebesLava] = 0xe1d8,
+        [ColourEffectId.FadeOutExplodingZebesCrust] = 0xe1dc,
+        [ColourEffectId.FadeOutExplodingZebesGreyClouds] = 0xe1e0,
+        [ColourEffectId.GunshipEmergingFromZebesExplosion] = 0xe1e4,
+        [ColourEffectId.WidePartOfZebesExplosionBackground] = 0xe1e8,
+        [ColourEffectId.HyperBeam] = 0xe1f0,
+        [ColourEffectId.SamusLoadingPowerSuit] = 0xe1f4,
+        [ColourEffectId.SamusLoadingVariaSuit] = 0xe1f8,
+        [ColourEffectId.SamusLoadingGravitySuit] = 0xe1fc,
+        [ColourEffectId.PostCreditsSuperMetroidIcon] = 0xe200,
+        [ColourEffectId.GreyOutTourianStatueDraygon] = 0xf749,
+        [ColourEffectId.GreyOutTourianStatueKraid] = 0xf74d,
+        [ColourEffectId.GreyOutTourianStatueRidley] = 0xf751,
+        [ColourEffectId.GreyOutTourianStatuePhantoon] = 0xf755,
+        [ColourEffectId.BombTorizoBelly] = 0xf759,
+        [ColourEffectId.GoldenTorizoBelly] = 0xf75d,
+        [ColourEffectId.SamusInHeat] = 0xf761,
+        [ColourEffectId.CrateriaLightning] = 0xf765,
+        [ColourEffectId.WreckedShipGreenLights] = 0xf76d,
+        [ColourEffectId.BrinstarBlueBackgroundSpores] = 0xf775,
+        [ColourEffectId.SporeSpawnBlueBackgroundSpores] = 0xf779,
+        [ColourEffectId.BrinstarRedBackgroundGlow] = 0xf77d,
+        [ColourEffectId.BeaconFlashing] = 0xf781,
+        [ColourEffectId.NorfairForegroundAndHeatPhase] = 0xf785,
+        [ColourEffectId.NorfairGreenForegroundHeatGlow] = 0xf789,
+        [ColourEffectId.NorfairPurpleForegroundHeatGlow] = 0xf78d,
+        [ColourEffectId.NorfairDarkForegroundHeatGlow] = 0xf791,
+        [ColourEffectId.MaridiaSandPits] = 0xf795,
+        [ColourEffectId.MaridiaSandFalls] = 0xf799,
+        [ColourEffectId.MaridiaBackgroundWaterfalls] = 0xf79d,
+        [ColourEffectId.TourianGlowingArkanoidBlocksAndRedOrbs] = 0xf7a1,
+        [ColourEffectId.TourianShutterRedFlashing] = 0xffc9,
+        [ColourEffectId.TourianBackgroundRedFlashing] = 0xffcd,
+        [ColourEffectId.TourianGeneralLevelRedFlashing] = 0xffd1,
+        [ColourEffectId.TourianRedFlashingArkanoidBlocksAndRedOrbs] = 0xffd5,
+        [ColourEffectId.OldTourianRedFlashing] = 0xffd9,
+        [ColourEffectId.OldTourianBackgroundRailingsFlashYellow] = 0xffdd,
+        [ColourEffectId.OldTourianBackgroundPanelsFlashYellow] = 0xffe1,
+        [ColourEffectId.UpperCrateriaRedFlashing] = 0xffe5,
+        [ColourEffectId.CrateriaEscapeYellowLightning] = 0xffe9,
+        [ColourEffectId.ParlorEscapeSkyFlicker] = 0xffed,
     };
 
     /// <summary>Each address's object.</summary>
-    private static readonly Dictionary<ushort, PaletteFxObject> Objects = Addresses.ToDictionary(pair => pair.Value, pair => pair.Key);
+    private static readonly Dictionary<ushort, ColourEffectId> Objects = Addresses.ToDictionary(pair => pair.Value, pair => pair.Key);
 
     /// <summary>The bank-$8D definition address of <paramref name="paletteFxObject"/>.</summary>
-    internal static ushort NativeAddress(PaletteFxObject paletteFxObject) => Addresses[paletteFxObject];
+    internal static ushort NativeAddress(ColourEffectId paletteFxObject) => Addresses[paletteFxObject];
 
     /// <summary>The object whose definition is at <paramref name="address"/>.</summary>
-    internal static PaletteFxObject FromNative(ushort address) => Objects.TryGetValue(address, out PaletteFxObject paletteFxObject)
+    internal static ColourEffectId FromNative(ushort address) => Objects.TryGetValue(address, out ColourEffectId paletteFxObject)
         ? paletteFxObject
         : throw new InvalidDataException($"Palette-FX definition $8D:{address:X4} is outside the compiled retail domain.");
 
     /// <summary>Every object, in definition-address order.</summary>
-    internal static IEnumerable<PaletteFxObject> All => Addresses.Keys;
+    internal static IEnumerable<ColourEffectId> All => Addresses.Keys;
 
-    /// <summary>Spawning and querying objects by definition address.</summary>
-    extension(RoomPaletteFxSystem self)
+    /// <summary>Starting and querying effects by definition address.</summary>
+    extension(ColourEffectSystem self)
     {
-        /// <summary>Spawns the object whose definition is at <paramref name="definition"/>.</summary>
-        internal void SpawnDefinition(ushort definition, SamusEquipmentFlags equippedItems, bool areaMiniBossDefeated = false) =>
-            self.SpawnDefinition(FromNative(definition), equippedItems, areaMiniBossDefeated);
+        /// <summary>
+        /// Starts the effect whose definition is at <paramref name="definition"/>: an effect an enemy shows on an enemy that
+        /// shows nothing, since the oracles read each frame from the colour effects themselves (#2288); every other plainly.
+        /// </summary>
+        internal void Start(ushort definition, SamusEquipmentFlags equippedItems, bool areaMiniBossDefeated = false)
+        {
+            ColourEffectId effect = FromNative(definition);
+            ColourEffectDefinition shown = ColourEffectAnimations.Definition(effect);
+            // A Torizo's belly glow lights the check's unwatched Torizo; another enemy's glow shows on its unwatched enemy (#2544).
+            if (shown.Condition is ColourEffectCondition.EndsWhenTorizoDies)
+                self.StartTorizoBellyGlow(effect, UnwatchedEnemy.Instance, equippedItems);
+            else if (ColourEffectEnemyColourDefinitions.EnemyColours.Contains(shown.Colours))
+                self.StartShownOn(effect, UnwatchedEnemy.Instance, equippedItems);
+            else
+                self.Start(effect, equippedItems, areaMiniBossDefeated);
+        }
 
-        /// <summary>Whether the object whose definition is at <paramref name="definition"/> owns a slot.</summary>
-        internal bool IsDefinitionActive(ushort definition) => self.IsDefinitionActive(FromNative(definition));
+        /// <summary>Starts the frontend screen's effect whose definition is at <paramref name="definition"/> (#2223).</summary>
+        internal void StartScreen(ushort definition) => self.StartScreen(FromNative(definition));
+
+        /// <summary>
+        /// Starts the Torizo belly glow whose definition is at <paramref name="definition"/> lighting <paramref name="torizo"/>,
+        /// as the Torizo's fight start does (#1700).
+        /// </summary>
+        internal void StartTorizoBellyGlow(ushort definition, ILitTorizo torizo, SamusEquipmentFlags equippedItems) =>
+            self.StartTorizoBellyGlow(FromNative(definition), torizo, equippedItems);
+
+        /// <summary>Whether the effect whose definition is at <paramref name="definition"/> is running.</summary>
+        internal bool IsRunning(ushort definition) => self.IsRunning(FromNative(definition));
     }
 
-    /// <summary>A slot's native definition word.</summary>
-    extension(RoomPaletteFxSystem.PaletteFxSlot slot)
+    /// <summary>A running effect's native definition word.</summary>
+    extension(RoomColourEffect effect)
     {
-        /// <summary>The definition address of the slot's object, zero for a free slot.</summary>
-        internal ushort Id
-        {
-            get => slot.Object is { } paletteFxObject ? NativeAddress(paletteFxObject) : (ushort)0;
-            set => slot.Object = value == 0 ? null : FromNative(value);
-        }
+        /// <summary>The definition address of the effect.</summary>
+        internal ushort Id => NativeAddress(effect.Effect);
     }
 
     /// <summary>Definitions by address.</summary>
-    extension(RoomPaletteFxDefinitions)
+    extension(ColourEffectAnimations)
     {
         /// <summary>The definition at <paramref name="pointer"/>.</summary>
-        internal static RoomPaletteFxDefinition Get(ushort pointer) => RoomPaletteFxDefinitions.Get(FromNative(pointer));
+        internal static ColourEffectDefinition DefinitionAt(ushort pointer) => ColourEffectAnimations.Definition(FromNative(pointer));
     }
 
     /// <summary>Native view of a Tourian statue release.</summary>
-    extension(TourianStatueAnimatedTileProgramDefinition self)
+    extension(TourianStatueAnimationDefinition self)
     {
         /// <summary>The bank-$8D definition address of the palette-FX object the release spawns.</summary>
-        internal ushort PaletteFxDefinition => NativeAddress(self.PaletteFx);
+        internal ushort PaletteFxDefinition => NativeAddress(self.ColourEffect);
     }
 
     /// <summary>Native view of a <see cref="CinematicGlowPaletteFxColorDefinition"/>.</summary>
     extension(CinematicGlowPaletteFxColorDefinition self)
     {
         /// <summary>The bank-$8D definition address of the program's object.</summary>
-        internal ushort DefinitionPointer => NativeAddress(self.Object);
+        internal ushort DefinitionPointer => NativeAddress(self.ColorFrames.Effect);
     }
 
     /// <summary>Native view of a <see cref="CrateriaEscapeLightningPaletteFxColorDefinition"/>.</summary>
     extension(CrateriaEscapeLightningPaletteFxColorDefinition self)
     {
         /// <summary>The bank-$8D definition address of the program's object.</summary>
-        internal ushort DefinitionPointer => NativeAddress(self.Object);
+        internal ushort DefinitionPointer => NativeAddress(self.ColorFrames.Effect);
     }
 
     /// <summary>Native view of a <see cref="NorfairEnvironmentalPaletteFxColorDefinition"/>.</summary>
     extension(NorfairEnvironmentalPaletteFxColorDefinition self)
     {
         /// <summary>The bank-$8D definition address of the program's object.</summary>
-        internal ushort DefinitionPointer => NativeAddress(self.Object);
+        internal ushort DefinitionPointer => NativeAddress(self.ColorFrames.Effect);
     }
 
     /// <summary>Native view of a <see cref="OldTourianEscapeAccentPaletteFxColorDefinition"/>.</summary>
     extension(OldTourianEscapeAccentPaletteFxColorDefinition self)
     {
         /// <summary>The bank-$8D definition address of the program's object.</summary>
-        internal ushort DefinitionPointer => NativeAddress(self.Object);
+        internal ushort DefinitionPointer => NativeAddress(self.ColorFrames.Effect);
     }
 
     /// <summary>Native view of a <see cref="SamusLoadingSuitPaletteFxColorDefinition"/>.</summary>
     extension(SamusLoadingSuitPaletteFxColorDefinition self)
     {
         /// <summary>The bank-$8D definition address of the program's object.</summary>
-        internal ushort DefinitionPointer => NativeAddress(self.Object);
+        internal ushort DefinitionPointer => NativeAddress(self.ColorFrames.Effect);
     }
 
     /// <summary>Native view of a <see cref="TorizoBellyPaletteFxColorDefinition"/>.</summary>
     extension(TorizoBellyPaletteFxColorDefinition self)
     {
         /// <summary>The bank-$8D definition address of the program's object.</summary>
-        internal ushort DefinitionPointer => NativeAddress(self.Object);
+        internal ushort DefinitionPointer => NativeAddress(self.ColorFrames.Effect);
     }
 
     /// <summary>Native view of a <see cref="TourianEscapeRedFlashPaletteFxColorDefinition"/>.</summary>
     extension(TourianEscapeRedFlashPaletteFxColorDefinition self)
     {
         /// <summary>The bank-$8D definition address of the program's object.</summary>
-        internal ushort DefinitionPointer => NativeAddress(self.Object);
+        internal ushort DefinitionPointer => NativeAddress(self.ColorFrames.Effect);
     }
 
     /// <summary>Native view of a <see cref="ZebesExplosionAmbientPaletteFxColorDefinition"/>.</summary>
     extension(ZebesExplosionAmbientPaletteFxColorDefinition self)
     {
         /// <summary>The bank-$8D definition address of the program's object.</summary>
-        internal ushort DefinitionPointer => NativeAddress(self.Object);
+        internal ushort DefinitionPointer => NativeAddress(self.ColorFrames.Effect);
     }
 
     /// <summary>Native view of a <see cref="ZebesExplosionLayerFadePaletteFxColorDefinition"/>.</summary>
     extension(ZebesExplosionLayerFadePaletteFxColorDefinition self)
     {
         /// <summary>The bank-$8D definition address of the program's object.</summary>
-        internal ushort DefinitionPointer => NativeAddress(self.Object);
+        internal ushort DefinitionPointer => NativeAddress(self.ColorFrames.Effect);
     }
 }

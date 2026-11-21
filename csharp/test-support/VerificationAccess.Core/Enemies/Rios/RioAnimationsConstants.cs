@@ -1,5 +1,6 @@
-﻿using SuperMetroid.Core.Programs;
+﻿using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Rios.Artwork;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Rios;
 
@@ -7,8 +8,8 @@ namespace SuperMetroid.Core.Enemies.Rios;
 internal static class RioAnimationsConstants
 {
     /// <summary>The spritemaps <paramref name="programs"/> show, in authored order with repeats.</summary>
-    internal static IEnumerable<ushort> Spritemaps(params RioProgram[] programs) =>
-        programs.SelectMany(program => RioAnimations.Programs.Steps(program))
-            .OfType<AnimationProgramStep<RioProgram, RioFrame, RioCue>.ShowStep>()
-            .Select(step => RioFrameToolingDefinitions.Spritemap(step.Frame));
+    internal static IEnumerable<ushort> Spritemaps(params RioSegment[] programs) =>
+        programs.SelectMany(program => RioAnimations.Segments.Beats(program))
+            .OfType<AnimationBeat<EnemyFrameId, RioCue>.Frame>()
+            .Select(frame => RioFrameToolingDefinitions.Spritemap(frame.Shown));
 }

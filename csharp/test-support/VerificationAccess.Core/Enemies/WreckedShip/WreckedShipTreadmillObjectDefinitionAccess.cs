@@ -1,16 +1,25 @@
+using SuperMetroid.AssetExtraction.Fx;
 using SuperMetroid.Core.Fx;
 
 namespace SuperMetroid.Core.Enemies.WreckedShip;
 
-/// <summary>Verification access to <see cref="WreckedShipTreadmillObjectDefinition"/> members production does not use.</summary>
+/// <summary>Verification access to the bank-$87 program a Wrecked Ship treadmill's loop replaces.</summary>
 internal static class WreckedShipTreadmillObjectDefinitionAccess
 {
-    /// <summary>Reads the four timed frame-control pointers for one Wrecked Ship treadmill direction.</summary>
-    extension(WreckedShipTreadmillObjectDefinition self)
+    /// <summary>Reads the boss wait and the four timed frame-control pointers of one Wrecked Ship treadmill's program.</summary>
+    extension(BlockAnimation self)
     {
+        /// <summary>The boss-wait command installed by the object header.</summary>
+        /// <exception cref="InvalidDataException">The loop is not a treadmill's.</exception>
+        public ushort WaitInstructionPointer =>
+            self == BlockAnimation.WreckedShipTreadmillRightwards ? AnimatedTileAnimationScriptPointers.WreckedShipTreadmillRightwardsWait
+            : self == BlockAnimation.WreckedShipTreadmillLeftwards ? AnimatedTileAnimationScriptPointers.WreckedShipTreadmillLeftwardsWait
+            : throw new InvalidDataException($"{self} is not a Wrecked Ship treadmill.");
+        /// <summary>The first timed frame reached after Phantoon is defeated.</summary>
+        public ushort LoopInstructionPointer => unchecked((ushort)(self.WaitInstructionPointer + 2));
         /// <summary>The four timed frame-control addresses in execution order.</summary>
         internal IReadOnlyList<ushort> FrameInstructionPointers =>
-            self.frameInstructionPointers;
+            [.. Enumerable.Range(0, 4).Select(index => unchecked((ushort)(self.LoopInstructionPointer + 4 * index)))];
         /// <summary>Maps a four-byte-aligned timed instruction cursor to its frame ordinal, returning -1 outside the loop.</summary>
         internal int FrameIndex(ushort pointer)
         {
@@ -26,36 +35,8 @@ internal static class WreckedShipTreadmillObjectDefinitionAccess
             int listIndex = self.FrameIndex(instructionPointer);
             if (listIndex < 0)
                 throw new InvalidDataException(
-                    $"Treadmill $87:{(int)self.ObjectPointer:X4} has no frame at $87:{instructionPointer:X4}.");
-            return self.FrameSource(listIndex);
-        }
-        /// <summary>The terminal loop command after the fourth frame.</summary>
-        public ushort GotoInstructionPointer =>
-            unchecked((ushort)(self.LoopInstructionPointer + 16));
-        /// <summary>Reads one immutable mechanics word, excluding presentation source operands.</summary>
-        public bool TryReadMechanicsWord(ushort pointer, out ushort value)
-        {
-            if (pointer == (ushort)self.ObjectPointer)
-                value = self.WaitInstructionPointer;
-            else if (pointer == unchecked((ushort)(self.ObjectPointer + 2)))
-                value = WreckedShipTreadmillRomData.TransferByteCount;
-            else if (pointer == unchecked((ushort)(self.ObjectPointer + 4)))
-                value = WreckedShipTreadmillRomData.EncodedVramDestination;
-            else if (pointer == self.WaitInstructionPointer)
-                value = (ushort)AnimatedTileInstruction.WaitUntilAreaBossIsDead;
-            else if (self.FrameIndex(pointer) >= 0)
-                value = WreckedShipTreadmillMechanicsDefinitions.FrameDuration;
-            else if (pointer == self.GotoInstructionPointer)
-                value = (ushort)AnimatedTileInstruction.Goto;
-            else if (pointer == unchecked((ushort)(self.GotoInstructionPointer + 2)))
-                value = self.LoopInstructionPointer;
-            else
-            {
-                value = 0;
-                return false;
-            }
-
-            return true;
+                    $"Treadmill {self} has no frame at $87:{instructionPointer:X4}.");
+            return AnimatedTileImageSources.Of(self.TreadmillImage(listIndex));
         }
     }
 }

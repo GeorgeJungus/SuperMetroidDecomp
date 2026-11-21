@@ -1,5 +1,7 @@
 
-namespace SuperMetroid.Core.Fx.PaletteFx;
+using SuperMetroid.AssetExtraction.Fx.PaletteFx;
+
+namespace SuperMetroid.Core.Fx.ColourEffects;
 
 /// <summary>Cartridge values of <see cref="NorfairEnvironmentalPaletteFxColorDefinitions"/> that only verification reads.</summary>
 internal static class NorfairEnvironmentalPaletteFxColorDefinitionsConstants
@@ -27,5 +29,5 @@ internal static class NorfairEnvironmentalPaletteFxColorDefinitionsConstants
         return (ushort)(distance == 0 ? 16 : Math.Clamp(distance + 2, 4, 8));
     }
     /// <summary>All four programs contain sixteen phases.</summary>
-    public static int FrameCount => NorfairEnvironmentalPaletteFxColorDefinitions.All[0].Rows.FrameCount;
+    public static int FrameCount => NorfairEnvironmentalPaletteFxColorDefinitions.All[0].ColorFrames.FrameCount;
 }

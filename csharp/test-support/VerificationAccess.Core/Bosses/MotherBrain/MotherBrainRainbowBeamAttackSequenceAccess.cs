@@ -1,7 +1,4 @@
-using SuperMetroid.Core.Hardware;
 namespace SuperMetroid.Core.Bosses.MotherBrain;
-using SuperMetroid.Core.Samus;
-
 /// <summary>Verification access to <see cref="MotherBrainRainbowBeamAttackSequence"/> members production does not use.</summary>
 internal static class MotherBrainRainbowBeamAttackSequenceAccess
 {
@@ -16,10 +13,9 @@ internal static class MotherBrainRainbowBeamAttackSequenceAccess
         /// </summary>
         internal void StartFinishOffSequence()
         {
-            self.RainbowAttack.RequestWalkForwardReallySlow(unchecked((ushort)(self.State.Body.Position.X + 0x0010)));
-            self.State.BabyMetroidTileTransferIndex = 0;
+            self.State.RequestWalkForward(unchecked((ushort)(self.State.BodyPosition.X + 0x0010)), MotherBrainWalkSpeed.ReallySlow);
             self.State.BabyMetroidSpawned = false;
-            self.State.Phase = MotherBrainBodyFunction.SecondPhaseFinishSamusOff;
+            self.Encounter.FinishOffPhase = MotherBrainFinishOffPhase.AttackUntilSamusIsLow;
         }
 
         /// <summary>
@@ -33,54 +29,10 @@ internal static class MotherBrainRainbowBeamAttackSequenceAccess
         {
             // Generic enemy damage saturates at zero. A host subtraction with ushort wrapping
             // would resurrect a nearly dead boss, so perform the borrow test before the write.
-            self.State.BrainHealth = damage >= self.State.BrainHealth
+            SuperMetroid.Core.Enemies.RoomEnemyPlace brain = self.Encounter.Head;
+            brain.Health = damage >= brain.Health
                 ? (ushort)0
-                : unchecked((ushort)(self.State.BrainHealth - damage));
-        }
-
-        /// <summary>
-        /// Executes the movement half of <c>$A9:9072-$91B7</c> on Mother Brain's later brain
-        /// enemy slot. Call this after the body AI/body instruction stage and before the still
-        /// later Baby slot, matching the retail increasing-slot enemy loop.
-        /// </summary>
-        internal void StepNeckMovement(ISnesAddressSpace bus, SamusState samus)
-        {
-            Ensure.NotNull(bus);
-            Ensure.NotNull(samus);
-            if (self.State.NeckMovementEnabled)
-            {
-                SnesAngle lowerAngle = self.LowerNeckAngle;
-                SnesAngle upperAngle = self.UpperNeckAngle;
-                MotherBrainNeckMovement lowerIndex = self.State.LowerNeckMovementIndex;
-                MotherBrainNeckMovement upperIndex = self.State.UpperNeckMovementIndex;
-                MotherBrainNeckKinematics.StepAngles(
-                    ref lowerAngle,
-                    ref upperAngle,
-                    ref lowerIndex,
-                    ref upperIndex,
-                    self.State.NeckAngleDelta,
-                    self.State.BrainPosition.Y,
-                    samus.Position.Y.Whole);
-                self.LowerNeckAngle = lowerAngle;
-                self.UpperNeckAngle = upperAngle;
-                self.State.LowerNeckMovementIndex = lowerIndex;
-                self.State.UpperNeckMovementIndex = upperIndex;
-            }
-
-            self.State.BrainPosition = MotherBrainNeckKinematics.CalculateGeometry(self.State.Body.Position, self.LowerNeckAngle, self.UpperNeckAngle,
-                MotherBrainNeckJointDefinitions.InitialDistances)[MotherBrainNeckJointDefinitions.BrainAnchor];
-        }
-
-        /// <summary>
-        /// Executes the body-owned shake countdown consumed while the later graphics hook draws
-        /// Mother Brain's brain at <c>$A9:9382-$939A</c>. Call after all enemy slots, matching the
-        /// renderer: `$BE96` can then observe zero and reseed fifty on the following frame.
-        /// </summary>
-        internal ushort StepBrainShakeForDraw()
-        {
-            if (!self.State.BrainMainShakeTimer.IsZero)
-                self.State.BrainMainShakeTimer = self.State.BrainMainShakeTimer.Decrement().Remaining;
-            return unchecked((ushort)(self.State.BrainMainShakeTimer.RawValue & 6));
+                : unchecked((ushort)(brain.Health - damage));
         }
     }
 }

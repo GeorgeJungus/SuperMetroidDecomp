@@ -1,16 +1,15 @@
-using SuperMetroid.Core;
+using SuperMetroid.AssetExtraction.Frontend.Map.Artwork;
+using SuperMetroid.AssetExtraction.Progression;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Frontend;
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Frontend.FileSelect;
-using SuperMetroid.Core.Frontend.Map.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Progression;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 
+using SuperMetroid.AssetExtraction.Video;
 namespace SuperMetroid.AssetExtraction.Frontend.Map;
 
 /// <summary>Resolves native palette-copy programs at import time into named world-selection palettes.</summary>
-[CpuBusBoundary("codec: ROM map palette-copy programs and colors → map world-selection palettes")]
 internal static class MapStaticPalettesExtractor
 {
     /// <summary>
@@ -19,34 +18,34 @@ internal static class MapStaticPalettesExtractor
     /// </summary>
     public static byte[] Extract(ISnesAddressSpace bus)
     {
-        var pause = new SnesCgram(); CartridgePaletteImporter.LoadToCgram(pause, bus, MapStaticPalettesRomData.PausePalette);
-        var file = new SnesCgram(); CartridgePaletteImporter.LoadToCgram(file, bus, FileSelectMapRomData.EntryPalette);
+        var pause = new SnesCgram(); CartridgePaletteImporter.LoadToCgram(pause, bus, MapSourceDefinitions.Artwork.PauseColors);
+        var file = new SnesCgram(); CartridgePaletteImporter.LoadToCgram(file, bus, MapSourceDefinitions.Menu.Colors);
         var world = new Dictionary<string, PaletteRgb5[]>();
-        for (int selected = 0; selected < FileSelectMapRomData.AreaCount; selected++)
+        foreach (AreaId selected in AreaIds.Zebes)
         {
-            var colors = new SnesCgram(); CartridgePaletteImporter.LoadToCgram(colors, bus, FileSelectMapRomData.EntryPalette);
-            new FrontendPalettes(colors).FileSelectEntryBlackFirst.Write(0, Bgr555.Black);
-            new FrontendPalettes(colors).FileSelectEntryBlackSecond.Write(0, Bgr555.Black);
-            for (int area = 0; area < FileSelectMapRomData.AreaCount; area++)
+            var colors = new SnesCgram(); CartridgePaletteImporter.LoadToCgram(colors, bus, MapSourceDefinitions.Menu.Colors);
+            for (int row = 0; row < FileSelectEntryColourDefinitions.BlackSets; row++)
+                new CgramPalettes(colors).BackgroundRow(row).Write(FileSelectEntryColourDefinitions.BlackColour, RgbColor.Black);
+            foreach (AreaId area in AreaIds.Zebes)
             {
-                int offsets = area == selected ? FileSelectMapRomData.ActivePaletteOffsets : FileSelectMapRomData.InactivePaletteOffsets;
-                int cursor = FileSelectMapRomData.PalettePrograms + RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), offsets + area * sizeof(ushort));
+                int offsets = area == selected ? MapSourceDefinitions.FileSelectMap.ActivePaletteOffsets : MapSourceDefinitions.FileSelectMap.InactivePaletteOffsets;
+                int cursor = MapSourceDefinitions.FileSelectMap.PalettePrograms + RomDataReader.ReadWordFixedBank(bus, offsets + AreaNumberCodec.Encode(area) * sizeof(ushort));
                 bool terminated = false;
-                for (int record = 0; record < MapStaticPalettesRomData.MaximumCopyRecords; record++, cursor += MapStaticPalettesRomData.CopyRecordBytes)
+                for (int record = 0; record < MapSourceDefinitions.Artwork.MaximumCopyRecords; record++, cursor += MapSourceDefinitions.Artwork.CopyRecordBytes)
                 {
-                    ushort source = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), cursor);
+                    int source = RomDataReader.ReadWordFixedBank(bus, cursor);
                     if (source == ushort.MaxValue) { terminated = true; break; }
-                    ushort destination = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), cursor + sizeof(ushort));
-                    if ((destination & 1) != 0 || destination / 2 + MapStaticPalettesRomData.CopyColorCount > CgramPalettes.ColorCount)
+                    int destination = RomDataReader.ReadWordFixedBank(bus, cursor + sizeof(ushort));
+                    if ((destination & 1) != 0 || destination / 2 + MapSourceDefinitions.Artwork.CopyColorCount > CgramPalettes.ColorCount)
                         throw new InvalidDataException("World-map palette copy exceeds the color range.");
-                    CartridgePaletteImporter.LoadToCgram(colors, bus, FileSelectMapRomData.PaletteColors + source, MapStaticPalettesRomData.CopyColorCount, destination / 2);
+                    CartridgePaletteImporter.LoadToCgram(colors, bus, MapSourceDefinitions.FileSelectMap.PaletteColors + source, MapSourceDefinitions.Artwork.CopyColorCount, destination / 2);
                 }
                 if (!terminated) throw new InvalidDataException("World-map palette copy program has no terminator.");
             }
-            world.Add(((AreaId)selected).ToString(), ToRgb(colors));
+            world.Add(AreaIdKeys.Installed.Of(selected), ToRgb(colors));
         }
         using var json = new MemoryStream();
-        MapStaticPalettes.Write(json, new() { Version = MapStaticPalettesFormat.Version, Pause = ToRgb(pause), FileSelect = ToRgb(file), World = world });
+        MapStaticPalettesFile.Write(json, new() { Version = MapStaticPalettesFormat.Version, Pause = ToRgb(pause), FileSelect = ToRgb(file), World = world });
         return json.ToArray();
     }
     /// <summary>Converts all CGRAM words to RGB5 values for the installed palette document.</summary>

@@ -3,7 +3,7 @@ namespace SuperMetroid.EnsureAnalyzer.CartridgeEncoding;
 /// <summary>What a cartridge-encoding occurrence is, for the ratchet and the #641 inventory.</summary>
 internal enum CartridgeEncodingRule
 {
-    /// <summary>A hexadecimal literal in functional (non-catalog) code: ratcheted by SME6340.</summary>
+    /// <summary>A hexadecimal literal outside an encoding owner, catalogs included (#1480): ratcheted by SME6340.</summary>
     RawHexLiteral,
     /// <summary>
     /// A primitive compared with, offset from or switched over an address-valued code or instruction
@@ -12,8 +12,8 @@ internal enum CartridgeEncodingRule
     PointerDispatch,
     /// <summary>An integral array or collection literal holding hexadecimal words: ratcheted by SME6342.</summary>
     OpaqueWordArray,
-    /// <summary>A hexadecimal literal owned by a named definition catalog. Inventoried, not ratcheted.</summary>
-    CatalogHexLiteral,
+    /// <summary>A hexadecimal literal inside a <c>[EncodingOwner]</c> codec, which owns the encoding. Inventoried.</summary>
+    OwnedHexLiteral,
     /// <summary>A functional hexadecimal literal carrying a reviewed same-line allowance. Inventoried, not ratcheted.</summary>
     JustifiedHexLiteral,
     /// <summary>
@@ -21,7 +21,7 @@ internal enum CartridgeEncodingRule
     /// or a byte/word/bank mask. Ratcheted by SME6345.
     /// </summary>
     RawWidthOperation,
-    /// <summary>A width operation inside a catalog or a <c>[SnesEncodingOwner]</c> type that documents it. Inventoried.</summary>
+    /// <summary>A width operation inside a catalog or a <c>[EncodingOwner]</c> type that documents it. Inventoried.</summary>
     OwnedWidthOperation,
     /// <summary>A functional width operation carrying a reviewed same-line allowance. Inventoried, not ratcheted.</summary>
     JustifiedWidthOperation,
@@ -42,13 +42,20 @@ internal enum CartridgeEncodingRule
     /// leave their type before the encoding boundary. Ratcheted by SME6346.
     /// </summary>
     FlagsPrimitiveCast,
-    /// <summary>A <c>[Flags]</c> cast inside a catalog or <c>[SnesEncodingOwner]</c> type, or under a reviewed allowance. Inventoried.</summary>
+    /// <summary>A <c>[Flags]</c> cast inside a catalog or <c>[EncodingOwner]</c> type, or under a reviewed allowance. Inventoried.</summary>
     OwnedFlagsPrimitiveCast,
     /// <summary>
     /// A <c>byte</c> or <c>ushort</c> instance field, property or positional record parameter in functional code
     /// (#1323): gameplay state stored as a CPU word. Ratcheted by SME6347.
     /// </summary>
     NarrowStorageMember,
-    /// <summary>A narrow member inside a catalog or <c>[SnesEncodingOwner]</c> type, or under a reviewed allowance. Inventoried.</summary>
+    /// <summary>A narrow member inside a catalog or <c>[EncodingOwner]</c> type, or under a reviewed allowance. Inventoried.</summary>
     OwnedNarrowStorageMember,
+    /// <summary>
+    /// A cast to <c>byte</c>, <c>sbyte</c>, <c>short</c> or <c>ushort</c> outside a <c>[EncodingOwner]</c> type and the
+    /// Compatibility module (#1480): an inline wrap or sign reinterpretation. Ratcheted by SME6453.
+    /// </summary>
+    NarrowingCast,
+    /// <summary>A narrowing cast carrying a reviewed same-line allowance. Inventoried, not ratcheted.</summary>
+    JustifiedNarrowingCast,
 }

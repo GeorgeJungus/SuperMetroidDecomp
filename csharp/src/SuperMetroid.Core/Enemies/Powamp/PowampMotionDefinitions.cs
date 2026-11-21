@@ -1,45 +1,106 @@
 namespace SuperMetroid.Core.Enemies.Powamp;
 
-/// <summary>Calculated Powamp balloon motion and clockwise spike acceleration.</summary>
-public static class PowampMotionDefinitions
+/// <summary>Powamp balloon motion and clockwise spike acceleration.</summary>
+internal static class PowampMotionDefinitions
 {
-    /// <summary>$A8:C1A1, PowampWiggleTable: twelve phases of the signed three-pixel triangle wave.</summary>
-    public const int WigglePhaseCount = 12;
+    /// <summary>
+    /// The wiggle's twelve sideways offsets in the order the Powamp takes them (<see cref="PowampWiggle"/>), a signed
+    /// three-pixel triangle wave centred at the first and the seventh.
+    /// </summary>
+    internal static readonly int[] WiggleOffsets = [0, 1, 2, 3, 2, 1, 0, -1, -2, -3, -2, -1];
 
-    /// <summary>$A8:C1A1, PowampWiggleTable: centered at phases zero and six.</summary>
-    public static short WiggleOffset(int phase)
+    /// <summary>The balloon's poses in the order it shows them while inflating.</summary>
+    internal static readonly IReadOnlyList<PowampBalloonPose> InflatingPoses = [PowampBalloonPose.Deflated, PowampBalloonPose.Halfway, PowampBalloonPose.Full];
+
+    /// <summary>The balloon's poses in the order it shows them while sinking.</summary>
+    internal static readonly IReadOnlyList<PowampBalloonPose> SinkingPoses = [PowampBalloonPose.Full, PowampBalloonPose.Halfway, PowampBalloonPose.Deflated];
+
+    /// <summary>How far above the body the balloon sits in each pose: four pixels higher per pose it inflates.</summary>
+    internal static readonly IReadOnlyDictionary<PowampBalloonPose, int> BalloonHeights = new Dictionary<PowampBalloonPose, int>
     {
-        if ((uint)phase >= WigglePhaseCount)
-            throw new InvalidDataException($"Invalid Powamp wiggle phase {phase}.");
-        int halfPhase = phase % 6;
-        int magnitude = Math.Min(halfPhase, 6 - halfPhase);
-        return (short)(phase < 6 ? magnitude : -magnitude);
-    }
+        [PowampBalloonPose.Deflated] = -12,
+        [PowampBalloonPose.Halfway] = -16,
+        [PowampBalloonPose.Full] = -20,
+    };
 
-    /// <summary>$A8:C277/C27D, HandlePowampBalloonYOffset rising/sinking offsets: four pixels per inflation pose.</summary>
-    public static short BalloonOffset(int pose, bool sinking)
+    /// <summary>
+    /// Where each balloon animation starts the balloon's sequence (#1845): inflating from deflated or from halfway, which
+    /// counts the deflated pose as shown, and sinking from full or from deflated, which counts the full and halfway poses as
+    /// shown.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<PowampSegment, PowampBalloonInflation> BalloonAnimationStarts = new Dictionary<PowampSegment, PowampBalloonInflation>
     {
-        if ((uint)pose >= 3)
-            throw new ArgumentOutOfRangeException(nameof(pose));
-        return (short)(sinking ? -20 + 4 * pose : -12 - 4 * pose);
-    }
+        [PowampSegment.BalloonInflatingFromDeflated] = new(PowampBalloonSequence.Inflating, PosesShown: 0),
+        [PowampSegment.BalloonInflatingFromHalfway] = new(PowampBalloonSequence.Inflating, PosesShown: 1),
+        [PowampSegment.BalloonStartSinking] = new(PowampBalloonSequence.Sinking, PosesShown: 0),
+        [PowampSegment.BalloonDeflated] = new(PowampBalloonSequence.Sinking, PosesShown: 2),
+    };
 
-    /// <summary>$86:D21A/D22A, PowampSpike_VelocityTable_X/Y: eight clockwise compass directions beginning up.</summary>
-    public const int SpikeDirectionCount = 8;
+    /// <summary>
+    /// The order a burst fires its eight spikes in, anticlockwise from up and left round to straight up; each spike takes
+    /// the next free place in the projectile pool.
+    /// </summary>
+    internal static readonly IReadOnlyList<CompassDirection> SpikeFiringOrder =
+    [
+        CompassDirection.UpLeft, CompassDirection.Left, CompassDirection.DownLeft, CompassDirection.Down,
+        CompassDirection.DownRight, CompassDirection.Right, CompassDirection.UpRight, CompassDirection.Up,
+    ];
 
-    /// <summary>$86:D21A, PowampSpike_VelocityTable_X: signed 8.8 acceleration, zero vertically and ±$20 laterally.</summary>
-    public static short SpikeXAcceleration(int direction)
+    /// <summary>
+    /// The acceleration of a spike flying in each direction: an eighth of a pixel an update, each update, along each axis
+    /// the direction leans along.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<CompassDirection, PixelVelocity<RoomPixels>> SpikeAccelerations =
+        new Dictionary<CompassDirection, PixelVelocity<RoomPixels>>
+        {
+            [CompassDirection.Up] = Leaning(new(0, -1)),
+            [CompassDirection.UpRight] = Leaning(new(1, -1)),
+            [CompassDirection.Right] = Leaning(new(1, 0)),
+            [CompassDirection.DownRight] = Leaning(new(1, 1)),
+            [CompassDirection.Down] = Leaning(new(0, 1)),
+            [CompassDirection.DownLeft] = Leaning(new(-1, 1)),
+            [CompassDirection.Left] = Leaning(new(-1, 0)),
+            [CompassDirection.UpLeft] = Leaning(new(-1, -1)),
+        };
+
+    /// <summary>
+    /// The inflate stage a sinking balloon restarts when Powamp dies, by the pose it has sunk to (#1839): sunk halfway it
+    /// restarts inflating from halfway, sunk deflated from deflated. One still full keeps sinking.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<PowampBalloonPose, PowampSegment> SunkBalloonRestarts = new Dictionary<PowampBalloonPose, PowampSegment>
     {
-        if ((uint)direction >= SpikeDirectionCount)
-            throw new InvalidDataException($"Invalid Powamp spike direction {direction}.");
-        return (short)((direction & 3) == 0 ? 0 : direction < 4 ? 32 : -32);
-    }
+        [PowampBalloonPose.Halfway] = PowampSegment.BalloonInflatingFromHalfway,
+        [PowampBalloonPose.Deflated] = PowampSegment.BalloonInflatingFromDeflated,
+    };
 
-    /// <summary>$86:D22A, PowampSpike_VelocityTable_Y: the X acceleration rotated two compass steps.</summary>
-    public static short SpikeYAcceleration(int direction)
-    {
-        if ((uint)direction >= SpikeDirectionCount)
-            throw new InvalidDataException($"Invalid Powamp spike direction {direction}.");
-        return SpikeXAcceleration((direction + 6) & 7);
-    }
+    /// <summary>How far an ungrappled Powamp's body rises from its balloon's spawn height, in pixels.</summary>
+    internal const int UngrappledRise = 64;
+
+    /// <summary>How long the body rests underground before its balloon inflates again, in updates.</summary>
+    internal const int RestDuration = 60;
+
+    /// <summary>How long the balloon takes to inflate or deflate, in updates.</summary>
+    internal const int InflationDuration = 10;
+
+    /// <summary>How long after its fatal hit the balloon bursts into spikes and is deleted, in updates.</summary>
+    internal const int DeathDelay = 32;
+
+    /// <summary>How long the body and balloon hold each sideways wiggle offset, in updates.</summary>
+    internal const int WiggleStepDuration = 5;
+
+    /// <summary>The updates a placed body waits for its first wiggle step: one, so its first wiggle update steps.</summary>
+    internal const int FirstWiggleStepWait = 1;
+
+    /// <summary>The speed the body rises at once its balloon has inflated: half a pixel an update, upward.</summary>
+    internal static SignedSixteenSixteen RiseVelocity { get; } = SignedSixteenSixteen.FromPixelFraction(-1, 2);
+
+    /// <summary>The speed the body sinks back to its spawn height at once its balloon has deflated: a pixel an update.</summary>
+    internal static SignedSixteenSixteen SinkVelocity { get; } = SignedSixteenSixteen.FromWholePixels(1);
+
+    /// <summary>
+    /// A spike's acceleration leaning <paramref name="lean"/>, each axis -1, 0 or 1: an eighth of a pixel an update, each
+    /// update, along each axis it leans along.
+    /// </summary>
+    private static PixelVelocity<RoomPixels> Leaning(Offset16<RoomPixels> lean) =>
+        new(SignedEightEight.FromPixelFraction(lean.X, 8), SignedEightEight.FromPixelFraction(lean.Y, 8));
 }

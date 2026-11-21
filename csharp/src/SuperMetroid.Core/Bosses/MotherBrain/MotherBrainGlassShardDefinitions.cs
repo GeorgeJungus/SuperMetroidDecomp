@@ -1,39 +1,65 @@
+using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Assets;
+
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
-/// <summary>The graphics index and physical origins of Mother Brain's glass shards.</summary>
+/// <summary>The graphics and physical origins of Mother Brain's glass shards.</summary>
 internal static class MotherBrainGlassShardDefinitions
 {
-    /// <summary>Graphics index installed by the shard and sparkle initializers.</summary>
-    internal const ushort GraphicsIndex = 0x0640;
+    /// <summary>The random sample's field a shard's launch angle is: a whole turn of 256 steps.</summary>
+    internal static readonly RandomSampleField LaunchAngle = RandomSampleField.OneOf(256);
+
+    /// <summary>A launched shard's sideways speed along its launch angle's sine, in whole pixels an update.</summary>
+    internal const int LaunchAcrossSpeed = 1;
+
+    /// <summary>A launched shard's vertical speed along its launch angle's negative cosine, in whole pixels an update.</summary>
+    internal const int LaunchDownSpeed = 4;
 
     /// <summary>
-    /// $86:CE61/CE67 select one of three horizontal emitter positions on the glass:
-    /// right (+8), left (-40), or centre (-16), all two blocks below the PLM origin.
-    /// Native parameters 0/2/4 are byte offsets, not a continuous motion sample.
-    /// $86:CE08/CE16 add these signed offsets after scaling block coordinates by 16;
-    /// the initializer then applies independent -8..7 jitter on each axis.
+    /// A launched shard's jitter on each axis, 0 through 15 pixels less <see cref="ShardJitterCentre"/>.
     /// </summary>
-    internal static MotherBrainGlassShardPlacement Placement(ushort parameter)
-    {
-        if (parameter is not (0 or 2 or 4))
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(parameter), parameter,
-                "Mother Brain glass-shard placement parameter must be zero, two, or four.");
-        }
+    internal static readonly RandomSampleField ShardJitter = RandomSampleField.OneOf(16);
 
-        short x = parameter switch
-        {
-            0 => RightEmitterX,
-            2 => LeftEmitterX,
-            _ => CentreEmitterX,
-        };
-        return new(new Offset16<RoomPixels>(x, 2 * 16));
-    }
-    /// <summary>$86:CE61: right glass emitter, half a block right of the PLM origin.</summary>
-    private const short RightEmitterX = 8;
-    /// <summary>$86:CE63: left glass emitter, two and a half blocks left of the origin.</summary>
-    private const short LeftEmitterX = -40;
-    /// <summary>$86:CE65: centre glass emitter, one block left of the origin.</summary>
-    private const short CentreEmitterX = -16;
+    /// <summary>
+    /// The pixels taken from a launched shard's <see cref="ShardJitter"/> on each axis, so its jitter spans eight pixels
+    /// before its emitter to seven past it.
+    /// </summary>
+    internal const int ShardJitterCentre = 8;
+
+    /// <summary>
+    /// A sparkle's offset from its shard on each axis, 0 through 31 pixels less <see cref="SparkleOffsetCentre"/>.
+    /// </summary>
+    internal static readonly RandomSampleField SparkleOffset = RandomSampleField.OneOf(32);
+
+    /// <summary>
+    /// The pixels taken from a sparkle's <see cref="SparkleOffset"/> on each axis, so it shows from sixteen pixels before
+    /// its shard to fifteen past it.
+    /// </summary>
+    internal const int SparkleOffsetCentre = 16;
+
+    /// <summary>The bottom of the room's top screen, 256 pixels down: a shard that falls to it is removed.</summary>
+    internal const int TopScreenBottomY = 256;
+
+    /// <summary>The gravity a falling shard gains each update: an eighth of a pixel an update.</summary>
+    internal static readonly SignedEightEight ShardGravity = SignedEightEight.FromPixelFraction(1, 8);
+
+    /// <summary>
+    /// The pictures the shards and sparkles show: her tank glass's pieces, in <paramref name="shading"/>, the
+    /// encounter's shading.
+    /// </summary>
+    internal static SpriteGraphics Graphics(PictureShading shading) => new(SpawnedObjectOwner.MotherBrainTankGlass, shading);
+
+    /// <summary>
+    /// The three horizontal emitter positions on the glass: right, half a block right of the glass's origin block;
+    /// left, two and a half blocks left; centre, one block left.
+    /// </summary>
+    internal static readonly Dictionary<MotherBrainGlassShard, int> EmitterXs = new()
+    {
+        [MotherBrainGlassShard.Right] = 8,
+        [MotherBrainGlassShard.Left] = -40,
+        [MotherBrainGlassShard.Centre] = -16,
+    };
+
+    /// <summary>Every emitter sits two blocks below the glass's origin block.</summary>
+    internal const int EmitterY = 2 * RoomGridConversions.BlockPixels;
 }

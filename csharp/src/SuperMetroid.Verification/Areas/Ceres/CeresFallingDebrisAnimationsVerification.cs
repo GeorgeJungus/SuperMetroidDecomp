@@ -1,4 +1,4 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Enemies.Projectiles;
 using static SuperMetroid.Verification.Areas.Ceres.CeresFallingDebrisNativeListAddresses;
 using SuperMetroid.Core.Areas.Ceres;
 using SuperMetroid.Core.Areas.Ceres.Artwork;
@@ -7,6 +7,8 @@ using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.Verification.Enemies;
 using SuperMetroid.Core.World;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Verification.Harness;
 
 namespace SuperMetroid.Verification.Areas.Ceres;
 
@@ -17,28 +19,27 @@ namespace SuperMetroid.Verification.Areas.Ceres;
 internal static class CeresFallingDebrisAnimationsVerification
 {
     /// <summary>Both tile programs match their native lists.</summary>
-    internal static void VerifyCeresFallingDebrisAnimations(SuperMetroidAddressSpace rom)
+    internal static void VerifyCeresFallingDebrisAnimations(CartridgeImportAddressSpace rom)
     {
-        IImportCartridgeSource cartridge = CartridgeImportSource.Require(rom);
+        IImportCartridgeSource cartridge = rom;
         int updates = 0;
-        foreach ((CeresFallingDebrisProgram program, RoomEnemyProjectileKind kind, ushort entry) in Entries)
+        foreach ((CeresFallingDebrisSegment program, RoomEnemyProjectileKind kind, ushort entry) in Entries)
         {
-            AssertEqual(entry, program == CeresFallingDebrisProgram.Light
+            AssertEqual(entry, program == CeresFallingDebrisSegment.Light
                 ? CeresFallingDebrisVisualDefinitionsConstants.LightDefinitionList
                 : CeresFallingDebrisVisualDefinitionsConstants.DarkDefinitionList, $"the {program} tile definition names its native list");
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
             var guard = new MutableCartridgeReadGuard(rom);
             guard.Forbid(address => address is >= ListsStart and < ListsEnd,
                 address => $"Production read a native Ceres falling tile list at ${address:X6}.");
-            RoomEnemyProjectileSlot tile = enemies.Projectiles.EnemyProjectiles[^1];
-            tile.Kind = kind;
+            EnemyProjectile tile = enemies.OccupyProjectile(17, kind);
             tile.StartAnimation(new CeresFallingDebrisAnimation(program));
             (bool deleted, int compared) = NativeEnemyProjectileParity.Compare(cartridge, enemies, tile, entry, 16, $"Ceres falling tile {program}");
             AssertTrue(!deleted, $"the {program} tile sleeps rather than deleting");
             updates += compared;
         }
-        AssertTrue(CeresFallingDebrisVisualDefinitions.Frames.SequenceEqual(Enum.GetValues<CeresFallingDebrisProgram>()),
-            "each tile program installs its one frame");
+        AssertTrue(CeresFallingDebrisVisualDefinitions.Frames.SequenceEqual(Enum.GetValues<CeresFallingDebrisLook>()),
+            "each piece's look installs its one frame");
         Console.WriteLine($"  Ceres falling tile programs: {Entries.Length} programs ({updates} updates) match bank $86.");
     }
 }

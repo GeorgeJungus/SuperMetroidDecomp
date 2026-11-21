@@ -1,51 +1,57 @@
 using System.Collections.Immutable;
-using SuperMetroid.Core.Rooms.Scrolling;
 
 namespace SuperMetroid.Core.Fx;
 
 /// <summary>
-/// The scrolling sky as a frame shows it (#1347): its tile rows, and 23 bands that each shift horizontally by their
-/// own offset. The cartridge draws the bands with an indirect HDMA table of BG2HOFS words (<c>$88:ADC2</c>); this is
-/// that table's source, published as layer state.
+/// The scrolling sky as a frame shows it (#1347, #1687): the room row at the camera and the sky's bands from the top
+/// down, each with the rows it covers and how far it has drifted. The display describes the screen's bands from it
+/// (#1468). Rows outside the bands, and every row of a frozen frame, show unshifted.
 /// </summary>
-/// <param name="Tilemap">The land or ocean sky rows.</param>
-/// <param name="VerticalScroll">The layer-one Y the bands are positioned from; the sky's BG2 vertical scroll, wrapping at 16 bits.</param>
-/// <param name="BandOffsets">The whole-pixel horizontal offset in each of the 23 band data slots.</param>
-/// <param name="BandsShown">False on a frozen frame, whose terminated table leaves every band unshifted.</param>
-public sealed record ScrollingSkyLayer(SkyTilemap Tilemap, int VerticalScroll, ImmutableArray<ushort> BandOffsets, bool BandsShown)
+/// <param name="CameraRow">The room row at the camera; a camera above the room's top is at a negative row.</param>
+/// <param name="Bands">The sky's bands from the top of the room down, each beginning at or below the end of the one before.</param>
+/// <param name="ShowsDrift">False on a frozen frame, which shows every band unshifted.</param>
+public sealed record ScrollingSkyLayer(int CameraRow, ImmutableArray<ShownSkyBand> Bands, bool ShowsDrift)
 {
-    /// <summary>
-    /// The horizontal scroll of each gameplay line, from physical scanline 32 down: the offset of the band covering
-    /// that line's world position, or zero below the sky's bands or while they are not shown.
-    /// </summary>
-    /// <param name="lineCount">Gameplay lines to resolve.</param>
-    public ushort[] GameplayLineScrolls(int lineCount = 192)
+    /// <summary>The sky's bands from the top of the room down.</summary>
+    /// <exception cref="ArgumentException">A band begins above the end of the one before it.</exception>
+    public ImmutableArray<ShownSkyBand> Bands
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(lineCount);
-        var result = new ushort[lineCount];
-        if (!BandsShown)
-            return result;
-        for (int line = 0; line < lineCount; line++)
-        {
-            ushort worldY = unchecked((ushort)(VerticalScroll + RoomFxRomData.ScrollingSky.GameplayFirstScanline + line));
-            int band = BandAt(worldY);
-            // The assembly's fallback entries point at direct-page BG2HOFS ($00B5), which is zero for the sky rooms.
-            result[line] = band >= 0 ? BandOffsets[RoomFxRomData.ScrollingSky.GetSection(band).DataSlot] : (ushort)0;
-        }
-        return result;
+        private get;
+        init => field = RequireTopDown(value);
+    } = RequireTopDown(Bands);
+
+    /// <summary>The band covering room row <paramref name="row"/>, or null outside the sky's bands.</summary>
+    /// <param name="row">A room row; rows above the room are negative.</param>
+    public ShownSkyBand? BandAt(int row)
+    {
+        foreach (ShownSkyBand band in Bands)
+            if (band.Covers(row))
+                return band;
+        return null;
     }
 
-    /// <summary>The band covering a world position, or -1 below the sky's bands.</summary>
-    private static int BandAt(ushort worldY)
+    /// <summary>The first row of the first band below room row <paramref name="row"/>, or null when no band lies below it.</summary>
+    /// <param name="row">A room row outside the sky's bands.</param>
+    public int? NextBandTop(int row)
     {
-        for (int index = 0; index < RoomFxRomData.ScrollingSky.SectionCount; index++)
-        {
-            int nextTop = index + 1 < RoomFxRomData.ScrollingSky.SectionCount
-                ? RoomFxRomData.ScrollingSky.GetSection(index + 1).TopPosition
-                : RoomFxRomData.ScrollingSky.WorldEndPosition;
-            if (worldY >= RoomFxRomData.ScrollingSky.GetSection(index).TopPosition && worldY < nextTop)
-                return index;
-        }
-        return -1;
+        foreach (ShownSkyBand band in Bands)
+            if (band.FirstRow > row)
+                return band.FirstRow;
+        return null;
+    }
+
+    /// <summary>How far room row <paramref name="row"/> shows drifted: its band's offset, or none outside the bands or on a frozen frame.</summary>
+    /// <param name="row">A room row; rows above the room are negative.</param>
+    public int OffsetAt(int row) => ShowsDrift && BandAt(row) is { } band ? band.Offset : 0;
+
+    /// <summary>Requires bands each beginning at or below the end of the one before.</summary>
+    /// <exception cref="ArgumentException">The bands overlap or are out of order.</exception>
+    private static ImmutableArray<ShownSkyBand> RequireTopDown(ImmutableArray<ShownSkyBand> bands)
+    {
+        if (bands.IsDefault) return [];
+        for (int index = 1; index < bands.Length; index++)
+            if (bands[index].FirstRow < bands[index - 1].EndRow)
+                throw new ArgumentException("Each sky band begins at or below the end of the one before it.", nameof(bands));
+        return bands;
     }
 }

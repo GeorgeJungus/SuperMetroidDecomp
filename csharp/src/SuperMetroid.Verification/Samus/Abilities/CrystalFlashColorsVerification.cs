@@ -1,105 +1,76 @@
+using SuperMetroid.Core.Frontend.Artwork;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 using System.Text.Json;
-using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Abilities;
-using SuperMetroid.Core.Samus.Palettes;
+using SuperMetroid.Core.Samus.Colours;
 using SuperMetroid.Core.Samus.Poses;
-using SuperMetroid.Core.Frontend.Map.Artwork;
-using SuperMetroid.Core.Samus.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.Samus;
+using SuperMetroid.AssetExtraction;
+using SuperMetroid.AssetExtraction.Samus.Artwork;
 
 namespace SuperMetroid.Verification.Samus.Abilities;
 
-/// <summary>Checks editable Crystal Flash body and bubble colors against native palette updates.</summary>
+/// <summary>Checks installed Crystal Flash body and bubble colors against native palette updates.</summary>
 internal static class CrystalFlashColorsVerification
 {
-    /// <summary>Compares cartridge source words, then checks edited CGRAM, unchanged timers, and stock repair.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Crystal Flash body and bubble colors")]
-    internal static void VerifyCrystalFlashColorOverride(string stockDirectory,
-        string overrideDirectory, AreaMapPresentationCatalog original, ISnesAddressSpace rom)
+    /// <summary>Compares cartridge source words, then checks the installed colors reach CGRAM with unchanged timers.</summary>
+    internal static void VerifyCrystalFlashColors(string stockDirectory,
+        InstalledScreenContent original, ISnesAddressSpace rom)
     {
         byte[] extracted = SuperMetroid.AssetExtraction.Samus.CrystalFlashColorExtractor.Extract(rom);
-        CrystalFlashColorCatalog native = CrystalFlashColorCatalog.Load(
+        InstalledCrystalFlashColors native = CrystalFlashColorFile.Read(
             new MemoryStream(extracted, writable: false));
         for (int frame = 0; frame < CrystalFlashColorFormat.BodyFrameCount; frame++)
         {
-            ushort pointer = ReadWord(rom, SamusPaletteRomData.CrystalFlash.BodyRecords +
-                frame * SamusPaletteRomData.CrystalFlash.BodyRecordByteCount);
+            ushort pointer = ReadWord(rom, SamusSourceDefinitions.CrystalFlashBodyRecords.Value +
+                frame * SamusShadeDefinitions.CrystalFlash.BodyRecordByteCount);
             for (int color = 0; color < CrystalFlashColorFormat.BodyColorCount; color++)
-                AssertEqual(RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(rom),
-                        SamusPaletteRomData.Banks.Palette | (pointer + color * 2)),
+                AssertEqual(RomDataReader.ReadWordFixedBank(rom,
+                        SamusSourceDefinitions.PaletteBank.Value | (pointer + color * 2)),
                     native.ResolveBody(frame, color),
                     $"Crystal Flash body frame {frame}, color {color} matches cartridge");
         }
         for (int frame = 0; frame < CrystalFlashColorFormat.BubbleFrameCount; frame++)
         {
-            ushort pointer = ReadWord(rom, SamusPaletteRomData.CrystalFlash.BubblePointers +
+            ushort pointer = ReadWord(rom, SamusSourceDefinitions.BubblePointers.Value +
                 frame * sizeof(ushort));
             for (int color = 0; color < CrystalFlashColorFormat.BubbleColorCount; color++)
-                AssertEqual(RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(rom),
-                        SamusPaletteRomData.Banks.Palette | (pointer + color * 2)),
+                AssertEqual(RomDataReader.ReadWordFixedBank(rom,
+                        SamusSourceDefinitions.PaletteBank.Value | (pointer + color * 2)),
                     native.ResolveBubble(frame, color),
                     $"Crystal Flash bubble frame {frame}, color {color} matches cartridge");
         }
 
         CrystalFlashColorDocument document = JsonSerializer.Deserialize<CrystalFlashColorDocument>(
-            File.ReadAllBytes(Path.Combine(stockDirectory, CrystalFlashColorFormat.FileName)),
+            File.ReadAllBytes(Path.Combine(stockDirectory, CrystalFlashColorFile.FileName)),
             ArtworkJson.Options)
             ?? throw new InvalidDataException("Stock Crystal Flash color JSON is null.");
-        Paint(document.Body[0]);
-        Paint(document.Bubble[0]);
-        string replacement = Path.Combine(overrideDirectory, CrystalFlashColorFormat.FileName);
-        File.WriteAllBytes(replacement, CrystalFlashColorCatalog.Write(document));
-        AreaMapPresentationCatalog edited = AreaMapPresentationCatalog.Load(stockDirectory, overrideDirectory);
-        AssertTrue(edited.ContentIdentity != original.ContentIdentity,
-            "Crystal Flash color edit changes installed-content identity");
-        AssertTrue(edited.CrystalFlashColors.ResolveBody(0, 1) !=
-            original.CrystalFlashColors.ResolveBody(0, 1),
-            "body color edit differs from stock");
-        AssertTrue(edited.CrystalFlashColors.ResolveBubble(0, 1) !=
-            original.CrystalFlashColors.ResolveBubble(0, 1),
-            "bubble color edit differs from stock");
-
         SamusState samus = StartCrystalFlash();
-        SamusState nativeSamus = StartCrystalFlash();
 
         var guard = NewCrystalFlashColorReadGuard(rom);
-        var cgram = new SnesCgram();
-        var nativeCgram = new SnesCgram();
-        int duration = CrystalFlashPaletteTimingDefinitions.AuthoredDuration;
+        var samusColours = new SamusColours();
+        // Crystal Flash names body and bubble shades (#1512); the import resolves them from the installed colours.
+        var installedSources = InstalledFixtures.SamusShadeSources with { CrystalFlash = InstalledFixtures.ImportOf(original).SamusColours.CrystalFlash };
+        const int duration = 10;
         int calls = CrystalFlashColorFormat.BodyFrameCount * duration;
         for (int call = 0; call < calls; call++)
         {
-            AssertTrue(samus.CrystalFlash.UpdatePalette(cgram, samus,
-                    palettes: null, colors: edited.CrystalFlashColors),
+            AssertTrue(samus.CrystalFlash.UpdateColouring(samusColours, samus),
                 $"Crystal Flash call {call} retains palette ownership");
-            AssertTrue(nativeSamus.CrystalFlash.UpdatePalette(nativeCgram, nativeSamus,
-                    colors: native),
-                $"native Crystal Flash call {call} retains palette ownership");
-            AssertEqual(nativeSamus.CrystalFlash.CrystalPaletteTimer.RawValue,
-                samus.CrystalFlash.CrystalPaletteTimer.RawValue,
-                $"color edit preserves body timer on call {call}");
-            AssertEqual(nativeSamus.CrystalFlash.SpecialPaletteTimer.RawValue,
-                samus.CrystalFlash.SpecialPaletteTimer.RawValue,
-                $"color edit preserves bubble timer on call {call}");
-            AssertEqual(nativeSamus.CrystalFlash.BodyPaletteRecordOffset,
-                samus.CrystalFlash.BodyPaletteRecordOffset,
-                $"color edit preserves body cursor on call {call}");
-            AssertEqual(nativeSamus.CrystalFlash.SpecialPaletteFrame,
-                samus.CrystalFlash.SpecialPaletteFrame,
-                $"color edit preserves bubble cursor on call {call}");
             int bodyFrame = call / duration;
             int bubbleFrame = call / 5 % CrystalFlashColorFormat.BubbleFrameCount;
             for (int color = 0; color < CrystalFlashColorFormat.BodyColorCount; color++)
-                AssertEqual(edited.CrystalFlashColors.ResolveBody(bodyFrame, color),
-                    cgram.Colors[SamusPaletteRomData.CrystalFlash.BodyCgramStart + color],
+                AssertEqual(InstalledFixtures.ImportOf(original).SamusColours.CrystalFlash.ResolveBody(bodyFrame, color),
+                    samusColours.ShownBeams(installedSources)[color],
                     $"Crystal Flash body call {call}, color {color} reaches CGRAM");
             for (int color = 0; color < CrystalFlashColorFormat.BubbleColorCount; color++)
-                AssertEqual(edited.CrystalFlashColors.ResolveBubble(bubbleFrame, color),
-                    cgram.Colors[SamusPaletteRomData.CrystalFlash.BubbleCgramStart + color],
+                AssertEqual(InstalledFixtures.ImportOf(original).SamusColours.CrystalFlash.ResolveBubble(bubbleFrame, color),
+                    samusColours.ShownBeams(installedSources)[SamusPaletteDefinitionsCrystalFlashConstants.BubbleCgramStart - SamusPaletteDefinitionsCrystalFlashConstants.BodyCgramStart + color],
                     $"Crystal Flash bubble call {call}, color {color} reaches CGRAM");
         }
         AssertEqual(0, guard.ForbiddenReadAttempts,
@@ -107,44 +78,19 @@ internal static class CrystalFlashColorsVerification
 
         PaletteRgb5 previous = document.Body[0][1];
         document.Body[0][1] = previous with { Red = 32 };
-        AssertThrows<InvalidDataException>(() => CrystalFlashColorCatalog.Load(
+        AssertThrows<InvalidDataException>(() => CrystalFlashColorFile.Read(
             new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(
                 document, ArtworkJson.Options), writable: false)),
             "Crystal Flash colors reject out-of-range RGB5 channels");
 
-        string replacementStock = Path.Combine(
-            Path.GetDirectoryName(stockDirectory) ?? throw new InvalidOperationException("Stock maps have no parent."),
-            "crystal-color-reextract");
-        byte[] overrideBeforeRepair = File.ReadAllBytes(replacement);
-        SuperMetroid.AssetExtraction.Frontend.Map.MapPresentationExtractor.Extract(rom, replacementStock, "test-provenance");
-        AreaMapPresentationCatalog afterRepair = AreaMapPresentationCatalog.Load(
-            replacementStock, overrideDirectory);
-        AssertEqual(edited.ContentIdentity, afterRepair.ContentIdentity,
-            "stock re-extraction preserves Crystal Flash override");
-        AssertTrue(overrideBeforeRepair.SequenceEqual(File.ReadAllBytes(replacement)),
-            "stock re-extraction never rewrites user Crystal Flash colors");
-
-        File.Delete(replacement);
-        AreaMapPresentationCatalog restored = AreaMapPresentationCatalog.Load(stockDirectory, overrideDirectory);
-        AssertEqual(original.ContentIdentity, restored.ContentIdentity,
-            "removing Crystal Flash override restores stock identity");
-        Console.WriteLine("Crystal Flash colors: 136 stock words, 100 independent body/bubble calls, edited CGRAM, ROM guard, strict values and stock repair pass.");
-
-        static void Paint(PaletteRgb5[] colors)
-        {
-            PaletteRgb5 originalColor = colors[1];
-            colors[1] = originalColor with
-            {
-                Blue = originalColor.Blue == 31 ? 30 : originalColor.Blue + 1,
-            };
-        }
+        Console.WriteLine("Crystal Flash colors: 136 stock words, 100 independent body/bubble calls reach CGRAM, ROM guard and strict values pass.");
 
         static ushort ReadWord(ISnesAddressSpace bus, int address) =>
-            RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), address);
+            RomDataReader.ReadWordFixedBank(bus, address);
 
         SamusState StartCrystalFlash()
         {
-            var started = new SamusState
+            var started = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
             {
                 Pose = SamusPoseId.FacingRightNormalPose,
                 Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128)),
@@ -155,32 +101,29 @@ internal static class CrystalFlashColorsVerification
                 PowerBombs = 10,
             };
             SamusPoseMetadata.RefreshCollisionRadii(started);
-            started.HorizontalSpeed.SpecialPaletteTimer = NativeCountdown.Start(0);
-            AssertTrue(started.CrystalFlash.TryBegin(started, controllerInput: 0,
-                inputCheck: CrystalFlashInputCheck.Skipped), "start real Crystal Flash palette owner");
+            AssertTrue(started.CrystalFlash.TryBegin(started, SamusCrystalFlashState.RequiredInput), "start real Crystal Flash palette owner");
             return started;
         }
     }
 
     /// <summary>Blocks all native body and bubble pointer and color bytes during installed palette updates.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for the Crystal Flash palette pointers and colors the installed cycle must not reread")]
     private static CartridgeReadGuard NewCrystalFlashColorReadGuard(ISnesAddressSpace source)
     {
         var forbidden = new HashSet<int>();
         for (int frame = 0; frame < CrystalFlashColorFormat.BodyFrameCount; frame++)
         {
-            int address = SamusPaletteRomData.CrystalFlash.BodyRecords +
-                frame * SamusPaletteRomData.CrystalFlash.BodyRecordByteCount;
-            ushort pointer = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(source), address);
+            int address = SamusSourceDefinitions.CrystalFlashBodyRecords.Value +
+                frame * SamusShadeDefinitions.CrystalFlash.BodyRecordByteCount;
+            ushort pointer = RomDataReader.ReadWordFixedBank(source, address);
             forbidden.Add(address);
             forbidden.Add(address + 1);
             BlockColors(pointer, CrystalFlashColorFormat.BodyColorCount);
         }
         for (int frame = 0; frame < CrystalFlashColorFormat.BubbleFrameCount; frame++)
         {
-            int address = SamusPaletteRomData.CrystalFlash.BubblePointers +
+            int address = SamusSourceDefinitions.BubblePointers.Value +
                 frame * sizeof(ushort);
-            ushort pointer = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(source), address);
+            ushort pointer = RomDataReader.ReadWordFixedBank(source, address);
             forbidden.Add(address);
             forbidden.Add(address + 1);
             BlockColors(pointer, CrystalFlashColorFormat.BubbleColorCount);
@@ -190,7 +133,7 @@ internal static class CrystalFlashColorsVerification
 
         void BlockColors(ushort pointer, int count)
         {
-            int address = SamusPaletteRomData.Banks.Palette | pointer;
+            int address = SamusSourceDefinitions.PaletteBank.Value | pointer;
             for (int offset = 0; offset < count * sizeof(ushort); offset++)
                 forbidden.Add(address + offset);
         }

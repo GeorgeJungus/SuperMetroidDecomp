@@ -1,268 +1,205 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Skree.Artwork;
+using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Enemies.Skree;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Enemies.Drawing;
+using SuperMetroid.Core.Assets;
 
 namespace SuperMetroid.Core.Enemies.Metaree;
 
-/// <summary>The Metaree species owner: its per-room state, AI routines and the interactions it registers.</summary>
-internal sealed class MetareeBehavior : IEnemySpecies, IEnemyEntityFactory
+/// <summary>The Metaree species owner: its per-room state, behaviour and the interactions it registers.</summary>
+[RoomLifetime]
+internal sealed class MetareeBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawnSettings>
 {
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Metaree];
 
     /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new MetareeEntity(this, slot, common);
+    public EnemyOccupant Create(RoomEnemyOccupant occupant, EnemySpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) => EnemyOccupant.Running(new MetareeEntity(this, occupant, place, common));
 
     /// <summary>Creates the debris burst during burrow and death reactions.</summary>
     private readonly EnemyProjectileEngine _projectiles;
 
+    /// <summary>Receives the species' sound requests, each queued as the species makes it.</summary>
+    private readonly EnemyAudioQueue _audio;
+
     /// <summary>Uses the room's projectile engine for Metaree's four-piece metal debris.</summary>
-    internal MetareeBehavior(EnemyProjectileEngine projectiles)
+    internal MetareeBehavior(EnemyProjectileEngine projectiles, EnemyAudioQueue audio)
     {
+        _audio = audio;
         _projectiles = projectiles;
     }
 
-    /// <summary>Maximum strict horizontal separation for starting a dive, regardless of Samus's vertical side.</summary>
-    private const ushort MetareeHorizontalActivationDistance = 72;
-    /// <summary>Unsigned Y separation divisor used to choose NTSC dive speed.</summary>
-    private const ushort MetareeDiveDivisorNtsc = 24;
-    /// <summary>Whole-pixel downward speed added even for zero vertical separation.</summary>
-    private const ushort MetareeMinimumYVelocity = 4;
-    /// <summary>Whole-pixel X steering toward Samus, reevaluated every airborne frame.</summary>
-    private const ushort MetareeHorizontalDiveSpeed = 2;
-    /// <summary>Ground-impact countdown before the actor deletes itself.</summary>
-    private const ushort MetareeBurrowLifetimeNtsc = 21;
-    /// <summary>Burrow countdown value that spawns the particle burst.</summary>
-    private const ushort MetareeParticleFrameNtsc = 8;
-
-    /// <summary>Starts the idle list directly and initializes the slot's dive, burrow, and instruction-change state.</summary>
-    internal static void InitializeMetaree(RoomEnemySlot slot)
+    /// <summary>Starts the idle animation directly and initializes the place's dive, burrow, and animation-change state.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static MetareeEnemyState InitializeMetaree()
     {
-        var state = new MetareeEnemyState
-        {
-            BurrowTimer = NativeCountdown.Start(0),
-            Function = MetareeEnemyFunction.Idling,
-            RequestedInstructionListIndex = SkreeMetareeAnimationPhase.Idling,
-            InstalledInstructionListIndex = SkreeMetareeAnimationPhase.Idling,
-            AttackReady = false,
-            YVelocity = 0,
-        };
-        slot.SetSpeciesState(state, state.ClearWithRecord);
+        var state = new MetareeEnemyState(MetareeAction.Idling);
 
-        // The initializer starts the idle animation directly rather than going through the change detector,
-        // because both requested and installed indexes intentionally start at zero.
-        state.Program = AnimationProgramCursor<SkreeMetareeProgram>.Start(SkreeMetareeProgram.MetareeIdling);
+        // The idle's first frame advances on the update the spawn's frame time runs out.
+        state.Playback = new(SkreeMetareeAnimations.StartingWith(SkreeMetareeSegment.MetareeIdling), AnimationPlace.StartOfAnimation);
+        return state;
     }
 
-    /// <summary>Dispatches idle, attack preparation, airborne dive, and burrow phases with required Samus and room data.</summary>
+    /// <summary>Runs the idle, attack preparation, airborne dive or burrow phase with required Samus and room data.</summary>
     private void RunMetareeMain(
-        RoomEnemySlot slot,
-        MetareeEnemyState state,
-        SamusState? samus,
-        RoomLevelData? level)
-    {
-        if (samus is null)
-            throw new InvalidOperationException("Metaree AI requires the active Samus actor.");
-
-        switch (state.Function)
-        {
-            case MetareeEnemyFunction.Idling:
-                RunMetareeIdle(slot, state, samus);
-                return;
-
-            case MetareeEnemyFunction.PreparingAttack:
-                RunMetareePreparation(slot, state);
-                return;
-
-            case MetareeEnemyFunction.LaunchedAttack:
-                if (level is null)
-                {
-                    throw new InvalidOperationException(
-                        "Metaree dive collision requires active room level data.");
-                }
-                RunMetareeDive(slot, state, samus, level);
-                return;
-
-            case MetareeEnemyFunction.Burrowing:
-                RunMetareeBurrow(slot, state);
-                return;
-
-            default:
-                throw new InvalidDataException(
-                    $"Metaree function {state.Function?.ToString() ?? "none"} is not translated.");
-        }
-    }
-
-    /// <summary>Starts preparation within 72 horizontal pixels and derives dive speed from the wrapped unsigned Y difference.</summary>
-    internal static void RunMetareeIdle(
-        RoomEnemySlot slot,
-        MetareeEnemyState state,
-        SamusState samus)
-    {
-        // `$A3:898A-$899A` computes a wrapped signed difference, takes its two's-complement
-        // absolute value, and performs an unsigned compare. It notably does *not* check that
-        // Samus is below the actor; preserving that retail bug matters to the velocity math.
-        int horizontalDistance = Math.Abs(
-            unchecked((short)(slot.Position.X.Whole - samus.Position.X.Whole)));
-        if (horizontalDistance >= MetareeHorizontalActivationDistance)
-            return;
-
-        // The SNES unsigned-divider input is the wrapped 16-bit Y difference. If Samus is
-        // above Metaree, this deliberately creates the cartridge's enormous dive velocity
-        // instead of sanitizing the old bug into modern signed physics.
-        ushort verticalDifference = unchecked((ushort)(samus.Position.Y.Whole - slot.Position.Y.Whole));
-        state.YVelocity = verticalDifference / MetareeDiveDivisorNtsc + MetareeMinimumYVelocity;
-        state.RequestedInstructionListIndex = SkreeMetareeAnimationPhase.PreparingAttack;
-        InstallRequestedMetareeInstruction(slot, state);
-        state.Function = MetareeEnemyFunction.PreparingAttack;
-    }
-
-    /// <summary>Consumes the preparation list's ready flag, installs the dive list, and publishes sound $5B.</summary>
-    internal void RunMetareePreparation(RoomEnemySlot slot, MetareeEnemyState state)
-    {
-        if (!state.AttackReady)
-            return;
-
-        state.AttackReady = false;
-        state.RequestedInstructionListIndex = SkreeMetareeAnimationPhase.Diving;
-        InstallRequestedMetareeInstruction(slot, state);
-        state.Function = MetareeEnemyFunction.LaunchedAttack;
-
-        // QueueSound_Lib2_Max6 receives $5B at $A3:89EB. Audio mixing remains an outer
-        // subsystem, so expose the exact event word for the frontend/debugger seam.
-        LastMetareeSoundEffect = EnemySoundEffectDefinitions.DiveSound;
-    }
-
-    /// <summary>Probes solid terrain ahead before whole-pixel descent; ground contact begins burrowing while airborne frames steer toward Samus.</summary>
-    private void RunMetareeDive(
-        RoomEnemySlot slot,
+        RoomEnemyOccupant occupant, RoomEnemyPlace place,
         MetareeEnemyState state,
         SamusState samus,
         RoomLevelData level)
     {
-        // Native AI reloads this every airborne frame. It becomes a countdown only after
-        // the solid-bit probe reports the ground, which is why interrupted dives never age.
-        state.BurrowTimer = NativeCountdown.Start(MetareeBurrowLifetimeNtsc);
+        switch (state.Action)
+        {
+            case MetareeAction.Idling:
+                RunMetareeIdle(place, state, samus);
+                return;
 
-        // Bits zero/one are still unnamed because their general engine semantics are not
-        // proven. Metaree writes the literal mask `$0003`; retaining it raw avoids inventing
-        // a flags-enum contract while preserving collision/processing behavior exactly.
-        slot.Properties = slot.Properties.WithFamilyData((byte)(slot.Properties.FamilyData | MetareeDefinitions.DescentPropertyBits));
-        if (EnemyTerrain.EnemyHasSolidHighBitBelow(
+            case MetareeAction.PreparingAttack:
+                return;
+
+            case MetareeAction.AttackReady:
+                LaunchMetareeAttack(place, state);
+                return;
+
+            case MetareeAction.LaunchedAttack:
+                RunMetareeDive(place, state, samus, level);
+                return;
+
+            case MetareeAction.Burrowing:
+                RunMetareeBurrow(occupant, place, state);
+                return;
+
+            default:
+                throw new InvalidDataException(
+                    $"Metaree has no behaviour for action {state.Action}.");
+        }
+    }
+
+    /// <summary>Starts preparation within its activation distance across and takes the dive's speed from Samus's height (<see cref="MetareeDiveSpeed"/>).</summary>
+    private static void RunMetareeIdle(
+        RoomEnemyPlace place,
+        MetareeEnemyState state,
+        SamusState samus)
+    {
+        // The Metaree dives once Samus is within its reach either side, whether or not she is below it; its dive
+        // speed depends on her distance either way.
+        int horizontalDistance = Math.Abs(place.Position.X.Whole - samus.Position.X.Whole);
+        if (horizontalDistance >= MetareeMotionDefinitions.ActivationDistance)
+            return;
+
+        state.YVelocity = MetareeDiveSpeed.Of(place.Position.Y.Whole, samus.Position.Y.Whole);
+        StartMetareeAnimation(place, state, SkreeMetareeSegment.MetareePreparingAttack);
+        state.Action = MetareeAction.PreparingAttack;
+    }
+
+    /// <summary>Launches the attack its preparation readied: starts the dive animation and publishes the dive sound.</summary>
+    private void LaunchMetareeAttack(RoomEnemyPlace place, MetareeEnemyState state)
+    {
+        StartMetareeAnimation(place, state, SkreeMetareeSegment.MetareeDiving);
+        state.Action = MetareeAction.LaunchedAttack;
+
+        // The dive sound is requested as the attack launches.
+        _audio.QueueEnemySound(EnemySoundEffectDefinitions.DiveSound, priority: SoundRequestPriority.Normal);
+    }
+
+    /// <summary>Dives at its whole-pixel speed while steering toward Samus, until the block below stops it and it starts burrowing.</summary>
+    private void RunMetareeDive(
+        RoomEnemyPlace place,
+        MetareeEnemyState state,
+        SamusState samus,
+        RoomLevelData level)
+    {
+        if (EnemyTerrain.EnemyMeetsAttachmentBlockBelow(
                 level,
-                slot,
-                SnesSixteenSixteen.FromWhole(state.YVelocity)))
+                place,
+                SignedSixteenSixteen.FromWholePixels(state.YVelocity)))
         {
-            slot.InstructionTimer = NativeCountdown.Start(1);
-            slot.Timer = NativeCountdown.Start(0);
-            state.Function = MetareeEnemyFunction.Burrowing;
-            LastMetareeSoundEffect = EnemySoundEffectDefinitions.BurrowSound;
+            place.AnimationClock.Restart();
+            state.BurrowTimer = UpdateCountdown.For(MetareeMotionDefinitions.BurrowLifetime);
+            state.Action = MetareeAction.Burrowing;
+            _audio.QueueEnemySound(EnemySoundEffectDefinitions.BurrowSound, priority: SoundRequestPriority.Normal);
             return;
         }
 
-        // Unlike common movement, Metaree applies whole-pixel words directly and leaves
-        // both subpositions untouched. Horizontal steering re-evaluates Samus every frame.
-        slot.Position = slot.Position.WithWholeY(unchecked((ushort)(slot.Position.Y.Whole + state.YVelocity)));
-        bool metareeIsLeftOfSamus =
-            unchecked((short)(slot.Position.X.Whole - samus.Position.X.Whole)) < 0;
-        slot.Position = slot.Position.WithWholeX(unchecked((ushort)(slot.Position.X.Whole +
-            (metareeIsLeftOfSamus
-                ? MetareeHorizontalDiveSpeed
-                : -MetareeHorizontalDiveSpeed))));
+        // The dive moves Metaree by whole pixels, so where it lies within a pixel never changes. Even the fastest dive,
+        // when Samus lies above it, stays in the room: the probe above ends the dive before a step would take the Metaree
+        // past the room's bottom row. It steers towards Samus anew every update.
+        place.Position = place.Position.WithWholeY(place.Position.Y.Whole + state.YVelocity);
+        bool metareeIsLeftOfSamus = place.Position.X.Whole < samus.Position.X.Whole;
+        place.Position = place.Position.WithWholeX(place.Position.X.Whole +
+            MetareeMotionDefinitions.DiveSteer.Toward(metareeIsLeftOfSamus ? HorizontalDirection.Right : HorizontalDirection.Left));
     }
 
-    /// <summary>Moves down one pixel per burrow frame, emits debris at timer eight, then saves graphics indexes to the spawn record and deletes the actor.</summary>
-    private void RunMetareeBurrow(RoomEnemySlot slot, MetareeEnemyState state)
+    /// <summary>Moves down by <see cref="MetareeMotionDefinitions.BurrowSpeed"/> each burrow frame, emits debris at <see cref="MetareeMotionDefinitions.BurstCountdown"/>, then deletes the actor.</summary>
+    private void RunMetareeBurrow(RoomEnemyOccupant occupant, RoomEnemyPlace place, MetareeEnemyState state)
     {
-        state.BurrowTimer = state.BurrowTimer.Decrement().Remaining;
-        if (state.BurrowTimer.IsZero)
+        if (state.BurrowTimer.StepEnds())
         {
-            slot.PaletteIndex = EnemyPaletteBits.Palette5;
-            slot.VramTilesIndex = 0;
-            slot.Properties = slot.Properties.With(EnemyProperties.Deleted);
+            place.Presence = place.Presence.With(EnemyPresence.Deleted);
             return;
         }
 
-        if (state.BurrowTimer.RawValue == MetareeParticleFrameNtsc)
-            _projectiles.SpawnMetareeParticleBurst(slot);
-        slot.Position = slot.Position.WithWholeY(unchecked((ushort)(slot.Position.Y.Whole + 1)));
+        if (state.BurrowTimer.UpdatesLeft == MetareeMotionDefinitions.BurstCountdown)
+            SkreeMetareeParticles.SpawnBurst(_projectiles, occupant, place, SkreeMetareeParticleSegment.Metaree);
+        place.Position = place.Position.WithWholeY(place.Position.Y.Whole + MetareeMotionDefinitions.BurrowSpeed);
     }
 
-    /// <summary>Changes the instruction pointer only when the requested animation phase differs from the installed one.</summary>
-    internal static void InstallRequestedMetareeInstruction(
-        RoomEnemySlot slot,
-        MetareeEnemyState state)
-    {
-        SkreeMetareeAnimationPhase requested = state.RequestedInstructionListIndex;
-        if (requested == state.InstalledInstructionListIndex)
-            return;
+    /// <summary>Starts <paramref name="animation"/> unless it is the one playing, which keeps playing (#2145).</summary>
+    private static void StartMetareeAnimation(
+        RoomEnemyPlace place,
+        MetareeEnemyState state,
+        SkreeMetareeSegment animation) =>
+        state.Playback = EnemyAnimationPlayback.StartUnlessPlaying(place, state.Playback, SkreeMetareeAnimations.StartingWith(animation));
 
-        state.InstalledInstructionListIndex = requested;
-        state.Program = AnimationProgramCursor<SkreeMetareeProgram>.Start(SkreeMetareeAnimationDefinitions.MetareeProgram(requested));
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-    }
-
-    /// <summary>Ports Metaree's main AI.</summary>
-    internal void RunMetareeMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
+    /// <summary>Runs Metaree's main AI.</summary>
+    internal void RunMetareeMainAi(RoomEnemyOccupant occupant, RoomEnemyPlace place, MetareeEnemyState metareeEnemyState, IEnemyAiFrame frame)
     {
-        RunMetareeMain(slot, slot.RequireSpeciesState<MetareeEnemyState>(), frame.Samus, frame.Level);
+        RunMetareeMain(occupant, place, metareeEnemyState, frame.Samus, frame.Level);
     }
 
     /// <summary>Advances Metaree's typed animation.</summary>
-    internal static void AdvanceMetareeTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
-        EnemyProgramAnimation.Advance(slot, SkreeMetareeAnimations.Programs, SkreeMetareeFrameDefinitions.ShownFrames.Of,
-            static (MetareeEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor,
-            (state, cue, _) => SkreeMetareeCues.Apply(slot, cue, () => state.AttackReady = true));
-
-    /// <summary>Last library-two Metaree dive ($5B) or floor-impact ($5C) sound this enemy pass, using the Max6 queue entry; cleared before the next pass.</summary>
-    public SoundEffectId? LastMetareeSoundEffect { get; private set; }
-
-    /// <inheritdoc/>
-    public void BeginEnemyFrame(RoomEnemyFrame frame)
-    {
-        LastMetareeSoundEffect = null;
-    }
-
-    /// <summary>Queues this frame's published sound effects through the shared enemy audio queue, in the retail queue limits.</summary>
-    internal void QueueLegacySounds(EnemyAudioQueue audio)
-    {
-        audio.QueueEnemySoundIfAny(LastMetareeSoundEffect, maximumQueued: 6);
-    }
-
-    /// <summary>Spawns four metal debris actors with the dying Metaree's graphics indexes before common shot death clears them.</summary>
-    internal void RegisterMetareeShotReactions(EnemySharedReactions table)
-    {
-        table.AddShot(new EnemyShotReaction(enemy => enemy.EnemyDefinitionPointer == EnemyDefinitionId.Metaree &&
-                                                     EnemyCollision.ShotAi(enemy) == EnemyInteractionCallback.MetareeShot)
-        {
-            BeforeGenericDeath = c =>
+    internal static void AdvanceMetareeTypedAnimation(RoomEnemyPlace place, MetareeEnemyState metareeEnemyState) =>
+        EnemyAnimationPlayback.Advance(place, metareeEnemyState, SkreeMetareeAnimations.Segments,
+            static (MetareeEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback,
+            (state, cue) =>
             {
-                _projectiles.SpawnMetareeParticleBurst(c.Enemy);
-                c.Enemy.VramTilesIndex = 0;
-                c.Enemy.PaletteIndex = 0;
-            },
-        });
+                SkreeMetareeCues.Apply(place, cue, () => ReadyMetareeAttack(state));
+                return null;
+            });
+
+    /// <summary>
+    /// The launch crouch's finishing cue (#2439): the attack is ready, and the Metaree launches it on its next update.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The Metaree is not preparing an attack.</exception>
+    private static void ReadyMetareeAttack(MetareeEnemyState state)
+    {
+        if (state.Action != MetareeAction.PreparingAttack)
+            throw new InvalidOperationException($"A Metaree's attack was readied while it was {state.Action}.");
+        state.Action = MetareeAction.AttackReady;
     }
 
-    /// <summary>After a lethal bomb, spawns debris while the body's graphics words are intact, then clears both indexes on the retained host record.</summary>
-    internal void RegisterMetareeBombReactions(EnemySharedReactions table)
+    /// <summary>Spawns four metal debris actors in the dying Metaree's colours before common shot death clears them.</summary>
+    /// <param name="metaree">The Metaree the reaction is built for, whose sheet the objects it spawns draw from.</param>
+    internal EnemyShotReaction MetareeShotReaction(RoomEnemyOccupant metaree) => new()
     {
-        table.AddBombCommon(new EnemyBombReaction(c => c.Enemy.EnemyDefinitionPointer == EnemyDefinitionId.Metaree &&
-                                                       c.SelectedShotAi == EnemyInteractionCallback.MetareeShot)
+        Lethal = new EnemyShotLethal.AfterStage(c =>
         {
-            AfterCommon = c =>
-            {
-                if (c.Enemy.Health != 0)
-                    return;
-                _projectiles.SpawnMetareeParticleBurst(c.Enemy);
-                c.Enemy.VramTilesIndex = 0;
-                c.Enemy.PaletteIndex = 0;
-            },
-        });
-    }
+            SkreeMetareeParticles.SpawnBurst(_projectiles, metaree, c.Enemy, SkreeMetareeParticleSegment.Metaree);
+            c.Enemy.Shading = PictureShading.Standard;
+        }),
+    };
+
+    /// <summary>After a lethal bomb, spawns the debris in the dying Metaree's colours, then shows the dead enemy, which keeps its place, in its standard shading.</summary>
+    /// <param name="metaree">The Metaree the reaction is built for, whose sheet the objects it spawns draw from.</param>
+    internal EnemyBombReaction MetareeBombReaction(RoomEnemyOccupant metaree) => new()
+    {
+        AfterCommon = c =>
+        {
+            if (c.Enemy.Health != 0)
+                return;
+            SkreeMetareeParticles.SpawnBurst(_projectiles, metaree, c.Enemy, SkreeMetareeParticleSegment.Metaree);
+            c.Enemy.Shading = PictureShading.Standard;
+        },
+    };
 }

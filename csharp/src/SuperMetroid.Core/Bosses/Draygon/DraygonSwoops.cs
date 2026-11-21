@@ -1,4 +1,5 @@
-﻿using SuperMetroid.Core.Enemies;
+using System.Collections.Immutable;
+using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Samus;
 
@@ -8,241 +9,239 @@ namespace SuperMetroid.Core.Bosses.Draygon;
 [RoomLifetime]
 internal sealed class DraygonSwoops
 {
-    /// <summary>Provides the active room bus, random source, and persistent boss state.</summary>
+    /// <summary>The loaded room's bindings: its game-state services, random source and the boss state that outlives the room.</summary>
     private readonly EnemyRoomBinding _room;
-    /// <summary>Draygon's body, eye and tail: their setup, programs and cues.</summary>
-    private readonly DraygonParts _parts;
     /// <summary>The wall turrets' firing cadence during Draygon's fight.</summary>
     private readonly DraygonTurrets _turrets;
     /// <summary>How Draygon moves along an angle or horizontally, and the breath bubbles it trails.</summary>
     private readonly DraygonMovement _movement;
 
     /// <summary>Builds the component from the collaborators it uses.</summary>
-    internal DraygonSwoops(EnemyRoomBinding room, DraygonParts parts, DraygonTurrets turrets, DraygonMovement movement)
+    internal DraygonSwoops(EnemyRoomBinding room, DraygonTurrets turrets, DraygonMovement movement)
     {
         _room = room;
-        _parts = parts;
         _turrets = turrets;
         _movement = movement;
     }
 
-    /// <summary>Ports swoop-right setup and table construction at <c>$A5:87F4-$88B0</c>.</summary>
+    /// <summary>Starts a swoop to the right: plans its path of heights and aims it at Samus.</summary>
     internal void SetupDraygonRightSwoop(
         DraygonEnemyState state,
-        SamusState? samus,
-        byte frameCounterLow)
+        SamusState samus,
+        int frameCounter)
     {
-        _turrets.ObserveDraygonTurretCadence(state, samus, frameCounterLow);
-        if (samus is null)
-            throw new InvalidOperationException("Draygon cannot aim a swoop without Samus.");
-
-        BuildDraygonSwoopYPositions(state, samus);
-        state.Function = DraygonAiFunction.SwoopRightDescending;
-        _parts.StartDraygonProgram(state.Body, DraygonProgram.BodyFacingRightReset);
-        state.FacingRight = true;
+        _turrets.ObserveDraygonTurretCadence(samus, frameCounter);
+        state.Step = DraygonPhaseSteps.SwoopDescending(BuildDraygonSwoopYPositions(state, samus));
+        state.BodyPart.StartAnimation(DraygonSegment.BodyFacingRightReset);
+        state.Facing = HorizontalDirection.Right;
     }
 
     /// <summary>Captures Samus's height and computes the vertical waypoints for the next swoop.</summary>
-    internal static void BuildDraygonSwoopYPositions(DraygonEnemyState state, SamusState samus)
+    /// <returns>The swoop's path.</returns>
+    private static DraygonSwoopPath BuildDraygonSwoopYPositions(DraygonEnemyState state, SamusState samus)
     {
-        ushort yPosition = 384;
-        EightEightVector<RoomPixels> speed = default;
-        int byteOffset = 0;
-        Array.Clear(state.SwoopYPositions);
+        // The climb ends only because its rising speed grows; every producer of the acceleration keeps it above zero.
+        if (state.SwoopAcceleration <= SignedEightEight.Zero)
+            throw new InvalidOperationException("Draygon's swoop path climbs only under a swoop acceleration above zero.");
+        int yPosition = DraygonArenaDefinitions.SwimLineY;
+        SignedEightEight speed = SignedEightEight.Zero;
+        var heights = ImmutableArray.CreateBuilder<int>();
 
         while (true)
         {
             speed += state.SwoopAcceleration;
-            ushort candidate = unchecked((ushort)(yPosition - (SnesEightEight.WholeOf(speed.Y.RawValue))));
-            if (unchecked((short)(candidate - state.LeftSideReset.Y)) < 0)
+            // The path ends once it rises past the reset height, no higher than the swim line lies, so the rising speed stays a few
+            // pixels an update.
+            int candidate = OffRoomPlaces.Place(yPosition - speed.WholePixels);
+            if (DistanceAcrossRoomEdge.LiesBefore(candidate, state.LeftSideReset.Y))
                 break;
 
             yPosition = candidate;
-            if (byteOffset >= 2048)
-                throw new InvalidDataException("Draygon swoop Y table exceeded its $800-byte surface.");
-            state.SwoopYPositions[byteOffset / 4] = candidate;
-            byteOffset += 4;
+            heights.Add(candidate);
         }
 
-        int frameCount = byteOffset / 4;
-        if (frameCount == 0)
+        if (heights.Count == 0)
             throw new InvalidDataException("Draygon generated an empty swoop path.");
-        state.SwoopPathEntryCount = frameCount;
-        state.SwoopYPositions[frameCount] = state.Body.Position.Y.Whole;
+        int frameCount = heights.Count;
+        var path = new DraygonSwoopPath(heights.ToImmutable(), state.Body.Position.Y.Whole);
 
-        // UnsignedDivision_32bit divides the absolute whole-pixel distance promoted to
-        // 16.16 by the number of path entries. Split the quotient into the same var_D/E
-        // whole/subpixel words consumed by AddToHiLo during descent.
-        ushort distance = EnemyMath.WrappedMagnitude(unchecked((ushort)(
-            state.LeftSideReset.X - samus.Position.X.Whole)));
-        SetDraygonSwoopVelocity(state, distance, frameCount);
-        state.SwoopOffset = byteOffset;
-        state.SwoopEndOffset = byteOffset;
+        // The swoop covers the whole-pixel distance to Samus in as many updates as the path has entries.
+        int distance = DistanceAcrossRoomEdge.Between(
+            state.LeftSideReset.X, samus.Position.X.Whole);
+        SetDraygonSwoopVelocity(state, distance, frameCount, HorizontalDirection.Right);
+        state.SwoopHalf = UpdateCountdown.Lasting(frameCount);
+        return path;
     }
 
-    /// <summary>Ports the descending half at <c>$A5:88B1</c> (right) and <c>$A5:8A00</c> (left).</summary>
+    /// <summary>Runs the descending half of the swoop, right and left.</summary>
     internal void DescendDraygonSwoop(
         DraygonEnemyState state,
-        SamusState? samus,
-        byte frameCounterLow,
-        DraygonBehavior.DraygonSwoopSide side)
+        SamusState samus,
+        int frameCounter,
+        DraygonBehavior.DraygonSwoopSide side,
+        DraygonSwoopPath path)
     {
-        _turrets.ObserveDraygonTurretCadence(state, samus, frameCounterLow);
+        _turrets.ObserveDraygonTurretCadence(samus, frameCounter);
         _movement.SpawnPeriodicDraygonBreathBubble(state);
-        RoomEnemySlot body = state.Body;
-        int pathIndex = state.SwoopOffset / 4;
-        if ((uint)pathIndex >= state.SwoopYPositions.Length)
-            throw new InvalidDataException($"Draygon descent path index {pathIndex} is outside WRAM.");
-        if (state.SwoopOffset == DraygonBehavior.DraygonSwoopApexArmsByteOffset)
-            _parts.StartDraygonProgram(state.Arms, side.ArmsNearApex);
+        RoomEnemyPlace body = state.Body;
+        int entry = state.SwoopHalf.UpdatesLeft;
+        if (entry == DraygonSwoopDefinitions.ArmsReachUpdatesFromBottom)
+            state.ArmsPart.StartAnimation(side.ArmsNearApex);
 
-        body.Position = body.Position.WithWholeY(state.SwoopYPositions[pathIndex]);
-        state.SwoopOffset = state.SwoopOffset - 4;
-        if (state.SwoopOffset == 0)
+        body.Position = body.Position.WithWholeY(path.HeightAt(entry));
+        if (state.SwoopHalf.Count())
         {
-            state.Function = side.Apex;
+            state.Step = DraygonPhaseSteps.SwoopApex(path);
             return;
         }
-        DraygonMovement.MoveDraygonHorizontally(state, side.Direction == HorizontalDirection.Right);
+        DraygonMovement.MoveDraygonHorizontally(state);
     }
 
-    /// <summary>Ports the velocity recalculation at the bottom of the swoop, $A5:8922.</summary>
-    internal void CrossDraygonRightSwoopApex(
+    /// <summary>Runs the velocity recalculation at the bottom of the swoop, toward the side the pass flies to.</summary>
+    internal void CrossDraygonSwoopApex(
         DraygonEnemyState state,
-        SamusState? samus,
-        byte frameCounterLow)
+        SamusState samus,
+        int frameCounter,
+        DraygonSwoopPath path)
     {
-        _turrets.ObserveDraygonTurretCadence(state, samus, frameCounterLow);
-        RoomEnemySlot body = state.Body;
-        int frameCount = state.SwoopEndOffset / 4;
-        if (frameCount == 0)
-            throw new InvalidDataException("Draygon lost the swoop duration at the apex.");
-        ushort distance = unchecked((ushort)(672 - body.Position.X.Whole));
-        SetDraygonSwoopVelocity(state, distance, frameCount);
-        state.Function = DraygonBehavior.RightSwoop.Ascending;
+        if (state.PassDirection == HorizontalDirection.Right)
+            CrossDraygonRightSwoopApex(state, samus, frameCounter, path);
+        else
+            CrossDraygonLeftSwoopApex(state, samus, frameCounter, path);
+    }
+
+    /// <summary>Runs the velocity recalculation at the bottom of the rightward swoop.</summary>
+    private void CrossDraygonRightSwoopApex(
+        DraygonEnemyState state,
+        SamusState samus,
+        int frameCounter,
+        DraygonSwoopPath path)
+    {
+        _turrets.ObserveDraygonTurretCadence(samus, frameCounter);
+        RoomEnemyPlace body = state.Body;
+        int frameCount = path.EntryCount;
+        // The rightward swoop's bottom lies over Samus, inside the arena, so the distance on to the right-side place is a plain one.
+        int distance = DraygonArenaDefinitions.RightSideResetDistance - body.Position.X.Whole;
+        SetDraygonSwoopVelocity(state, distance, frameCount, HorizontalDirection.Right);
+        state.SwoopHalf = UpdateCountdown.Lasting(frameCount);
+        state.Step = DraygonPhaseSteps.SwoopAscending(path);
     }
 
     /// <summary>
-    /// Ports the ascending half and random next-attack choice at $A5:8951 (right) and $A5:8A90 (left). Only the leftward
+    /// Runs the ascending half and random next-attack choice, right and left. Only the leftward
     /// ascent emits breath bubbles. At the top the rightward swoop chooses the left swoop or goop; the leftward one
     /// returns to the left reset point first and chooses the right swoop, at the reset height, or goop.
     /// </summary>
     internal void AscendDraygonSwoop(
         DraygonEnemyState state,
-        SamusState? samus,
-        byte frameCounterLow,
-        DraygonBehavior.DraygonSwoopSide side)
+        SamusState samus,
+        int frameCounter,
+        DraygonBehavior.DraygonSwoopSide side,
+        DraygonSwoopPath path)
     {
-        _turrets.ObserveDraygonTurretCadence(state, samus, frameCounterLow);
+        _turrets.ObserveDraygonTurretCadence(samus, frameCounter);
         if (side.Direction != HorizontalDirection.Right)
             _movement.SpawnPeriodicDraygonBreathBubble(state);
-        RoomEnemySlot body = state.Body;
-        int pathIndex = state.SwoopOffset / 4;
-        if ((uint)pathIndex >= state.SwoopYPositions.Length)
-            throw new InvalidDataException($"Draygon ascent path index {pathIndex} is outside WRAM.");
-        if (state.SwoopOffset == DraygonBehavior.DraygonSwoopApexArmsByteOffset)
-            _parts.StartDraygonProgram(state.Arms, side.ArmsIdle);
+        RoomEnemyPlace body = state.Body;
+        int entry = state.SwoopHalf.Age;
+        if (entry == DraygonSwoopDefinitions.ArmsReachUpdatesFromBottom)
+            state.ArmsPart.StartAnimation(side.ArmsIdle);
 
-        body.Position = body.Position.WithWholeY(state.SwoopYPositions[pathIndex]);
-        state.SwoopOffset = state.SwoopOffset + 4;
-        if (state.SwoopOffset != state.SwoopEndOffset)
+        body.Position = body.Position.WithWholeY(path.HeightAt(entry));
+        if (!state.SwoopHalf.Count())
         {
-            DraygonMovement.MoveDraygonHorizontally(state, side.Direction == HorizontalDirection.Right);
+            DraygonMovement.MoveDraygonHorizontally(state);
             return;
         }
 
         if (side.Direction == HorizontalDirection.Right)
         {
-            state.SwoopOffset = 0;
+            // The leftward swoop flies the path this one planned; the leftward goop pass leads into the rightward setup.
             int random = _room.Random.Read();
-            state.Function = (random & 1) != 0
-                ? DraygonAiFunction.SwoopLeftSetup
-                : DraygonAiFunction.GoopLeftSetup;
+            state.Step = DraygonRandomDefinitions.SwoopsRatherThanSpitsGoop.IsTakenBy(random)
+                ? DraygonPhaseSteps.LeftSwoopSetup(path)
+                : DraygonPhaseSteps.GoopSetup(DraygonPhaseSteps.RightSwoopSetup());
+            state.PassDirection = HorizontalDirection.Left;
             return;
         }
 
         int choice = _room.Random.Read();
         body.Position = body.Position.WithWholeX(state.LeftSideReset.X);
-        if ((choice & 1) != 0)
+        if (DraygonRandomDefinitions.SwoopsRatherThanSpitsGoop.IsTakenBy(choice))
         {
-            state.SwoopOffset = 0;
             body.Position = body.Position.WithWholeY(state.LeftSideReset.Y);
-            state.Function = DraygonAiFunction.SwoopRightSetup;
+            state.Step = DraygonPhaseSteps.RightSwoopSetup();
         }
         else
         {
-            state.Function = DraygonAiFunction.GoopRightSetup;
+            // The rightward goop pass leads into the leftward swoop, over the path last planned.
+            state.Step = DraygonPhaseSteps.GoopSetup(DraygonPhaseSteps.LeftSwoopSetup(path));
         }
+        state.PassDirection = HorizontalDirection.Right;
     }
 
-    /// <summary>Ports the mirrored left-swoop setup at <c>$A5:89B3</c>.</summary>
+    /// <summary>Runs the mirrored left-swoop setup.</summary>
     internal void SetupDraygonLeftSwoop(
         DraygonEnemyState state,
-        SamusState? samus,
-        byte frameCounterLow)
+        SamusState samus,
+        int frameCounter,
+        DraygonSwoopPath path)
     {
-        _turrets.ObserveDraygonTurretCadence(state, samus, frameCounterLow);
-        if (samus is null)
-            throw new InvalidOperationException("Draygon cannot aim a swoop without Samus.");
-        int frameCount = state.SwoopEndOffset / 4;
-        if (frameCount == 0 || frameCount != state.SwoopPathEntryCount)
-            throw new InvalidDataException("Draygon lost the generated swoop duration.");
+        _turrets.ObserveDraygonTurretCadence(samus, frameCounter);
+        int frameCount = path.EntryCount;
 
-        ushort distance = EnemyMath.WrappedMagnitude(unchecked((ushort)(
-            state.RightSideReset.X - samus.Position.X.Whole)));
-        SetDraygonSwoopVelocity(state, distance, frameCount);
-        state.Function = DraygonAiFunction.SwoopLeftDescending;
-        _parts.StartDraygonProgram(state.Body, DraygonProgram.BodyFacingLeftReset);
-        state.FacingRight = false;
-        state.SwoopOffset = state.SwoopEndOffset;
+        int distance = DistanceAcrossRoomEdge.Between(
+            state.RightSideResetX, samus.Position.X.Whole);
+        SetDraygonSwoopVelocity(state, distance, frameCount, HorizontalDirection.Left);
+        state.Step = DraygonPhaseSteps.SwoopDescending(path);
+        state.BodyPart.StartAnimation(DraygonSegment.BodyFacingLeftReset);
+        state.Facing = HorizontalDirection.Left;
+        state.SwoopHalf = UpdateCountdown.Lasting(frameCount);
     }
 
-    /// <summary>Ports the mirrored velocity calculation at <c>$A5:8A50</c>.</summary>
-    internal void CrossDraygonLeftSwoopApex(
+    /// <summary>Aims the leftward climb at the left-side reset point, measured back from Draygon's X to the place left of the arena (<see cref="DistanceAcrossRoomEdge.Apart"/>).</summary>
+    private void CrossDraygonLeftSwoopApex(
         DraygonEnemyState state,
-        SamusState? samus,
-        byte frameCounterLow)
+        SamusState samus,
+        int frameCounter,
+        DraygonSwoopPath path)
     {
-        _turrets.ObserveDraygonTurretCadence(state, samus, frameCounterLow);
-        RoomEnemySlot body = state.Body;
-        int frameCount = state.SwoopEndOffset / 4;
-        if (frameCount == 0)
-            throw new InvalidDataException("Draygon lost the swoop duration at the left apex.");
-
-        // The reset coordinate is negative in the retail room. $A5:8A66 explicitly
-        // negates it and adds the body's positive arena X, yielding the wrapped distance
-        // from the current point back to X=$FFB0.
-        ushort resetX = state.LeftSideReset.X;
-        ushort distance = unchecked((short)resetX) < 0
-            ? unchecked((ushort)(
-                unchecked((ushort)-resetX) + body.Position.X.Whole))
-            : unchecked((ushort)(body.Position.X.Whole - resetX));
-        SetDraygonSwoopVelocity(state, distance, frameCount);
-        state.Function = DraygonBehavior.LeftSwoop.Ascending;
+        _turrets.ObserveDraygonTurretCadence(samus, frameCounter);
+        RoomEnemyPlace body = state.Body;
+        int frameCount = path.EntryCount;
+        int distance = DistanceAcrossRoomEdge.Apart(body.Position.X.Whole, state.LeftSideReset.X);
+        SetDraygonSwoopVelocity(state, distance, frameCount, HorizontalDirection.Left);
+        state.SwoopHalf = UpdateCountdown.Lasting(frameCount);
+        state.Step = DraygonPhaseSteps.SwoopAscending(path);
     }
+
 
     /// <summary>
-    /// Sets the swoop's 16.16 horizontal velocity: the whole-pixel distance promoted to 16.16 and divided by the path's
-    /// frame count, the quotient native code splits into the var_D/E whole and subpixel words.
+    /// Sets the swoop's horizontal velocity: toward <paramref name="direction"/> at the speed that covers
+    /// <paramref name="distance"/> in one update per path entry.
     /// </summary>
-    private static void SetDraygonSwoopVelocity(DraygonEnemyState state, ushort distance, int frameCount) =>
-        state.SwoopVelocity = SnesSixteenSixteen.FromWhole((uint)distance) / (uint)frameCount;
+    /// <param name="state">Draygon's state, which receives the velocity.</param>
+    /// <param name="distance">The whole pixels the swoop covers.</param>
+    /// <param name="frameCount">The path's entries.</param>
+    /// <param name="direction">The side the swoop flies toward.</param>
+    private static void SetDraygonSwoopVelocity(DraygonEnemyState state, int distance, int frameCount, HorizontalDirection direction) =>
+        state.SwoopVelocity = SignedSixteenSixteen.Covering(distance, frameCount).Toward(direction);
 
-    /// <summary>Ports the regional four-pixel upward retreat at <c>$A5:9154</c>.</summary>
+    /// <summary>Runs the upward retreat at <see cref="DraygonArenaDefinitions.SwoopClimbOutSpeed"/>.</summary>
     internal void FlyDraygonStraightUp(
         DraygonEnemyState state,
-        SamusState? samus,
-        byte frameCounterLow)
+        SamusState samus,
+        int frameCounter)
     {
-        _turrets.ObserveDraygonTurretCadence(state, samus, frameCounterLow);
-        RoomEnemySlot body = state.Body;
-        body.Position = body.Position.WithWholeY(unchecked((ushort)(body.Position.Y.Whole - 4)));
-        if (unchecked((short)body.Position.Y.Whole) >= 0)
+        _turrets.ObserveDraygonTurretCadence(samus, frameCounter);
+        RoomEnemyPlace body = state.Body;
+        body.Position = OffRoomPlaces.WithWholeY(body.Position, body.Position.Y.Whole - DraygonArenaDefinitions.SwoopClimbOutSpeed);
+        if (!OffRoomPlaces.LiesBeforeRoom(body.Position.Y.Whole))
             return;
 
-        body.Properties = body.Properties.Without(EnemyProperties.IgnoreSamusCollision);
-        state.Function = DraygonAiFunction.SwoopRightSetup;
-        state.SwoopOffset = 0;
+        body.Contact = body.Contact.Without(EnemyContact.IgnoresSamus);
+        state.Step = DraygonPhaseSteps.RightSwoopSetup();
+        state.PassDirection = HorizontalDirection.Right;
         body.Position = body.Position.WithWhole(state.LeftSideReset);
     }
 }

@@ -1,6 +1,6 @@
 ﻿namespace SuperMetroid.Core.Areas.Ceres;
 
-/// <summary>One cue of the Ceres Baby's programs, with the operand its native instruction carries.</summary>
+/// <summary>One cue of the Ceres Baby's animations: what it does, with the values it acts on.</summary>
 internal abstract record CeresBabyCue
 {
     /// <summary>Closes the hierarchy to the cues declared here.</summary>
@@ -9,20 +9,17 @@ internal abstract record CeresBabyCue
     }
 
     /// <summary>
-    /// Continues at the target while the baby's vertical velocity is nonzero
-    /// (<c>Instruction_BabyMetroidCutscene_GotoXIfNotFalling</c>, $A6:BFF2).
+    /// The baby reacts to its motion (#2167): while its vertical velocity is nonzero its owner starts its expressive loop.
     /// </summary>
-    /// <param name="Target">The program a branch continues at.</param>
-    internal sealed record GoToIfMoving(CeresBabyProgram Target) : CeresBabyCue;
+    internal sealed record ReactsToMotion : CeresBabyCue;
 
-    /// <summary>Loads a palette row (<c>Instruction_BabyMetroidCutscene_UpdateColors</c>, $A6:BFE1).</summary>
-    /// <param name="PaletteRow">The palette row an <see cref="UpdateColors"/> cue loads.</param>
-    internal sealed record UpdateColors(int PaletteRow) : CeresBabyCue;
+    /// <summary>Shows one of the Baby's shades.</summary>
+    /// <param name="Shade">The shade an <see cref="UpdateColors"/> cue shows.</param>
+    internal sealed record UpdateColors(CeresBabyShade Shade) : CeresBabyCue;
 
     /// <summary>
-    /// Cries, or, while the baby is still and the live random word's low bit is set, continues silently at the target
-    /// (<c>Instruction_BabyMetroidCutscene_PlayCrySFXOrGotoX</c>, $A6:BFC9).
+    /// The baby cries (#2167); while it is still, one time in two by the game's current random number, it instead rests
+    /// silently, its owner starting its resting loop.
     /// </summary>
-    /// <param name="Target">The program a branch continues at.</param>
-    internal sealed record CryOrGoTo(CeresBabyProgram Target) : CeresBabyCue;
+    internal sealed record Cries : CeresBabyCue;
 }

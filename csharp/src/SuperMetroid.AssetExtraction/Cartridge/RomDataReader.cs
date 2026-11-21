@@ -1,4 +1,3 @@
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core;
 using SuperMetroid.AssetExtraction.Compression;
 
@@ -13,7 +12,6 @@ namespace SuperMetroid.AssetExtraction.Cartridge;
 /// headers have been parsed. Keeping that traversal here prevents every cinematic, room, and
 /// menu loader from inventing a compressed byte count beside the real ROM address.
 /// </remarks>
-[CpuBusAccess]
 public static class RomDataReader
 {
     /// <summary>
@@ -121,22 +119,22 @@ public static class RomDataReader
         SnesAddress currentAddress = sourceAddress;
         var stored = new byte[maximumCompressedBytes];
         int length = 0;
-        byte Next()
+        int Next()
         {
             if (length == stored.Length)
                 throw new InvalidDataException($"Compressed stream at {sourceAddress} exceeds ${maximumCompressedBytes:X} input bytes.");
-            byte value = cartridge.ReadCartridgeByte((int)currentAddress);
-            stored[length++] = value;
+            stored[length] = cartridge.ReadCartridgeByte((int)currentAddress);
             currentAddress = currentAddress.NextLoRomByte();
-            return value;
+            return stored[length++];
         }
         while (true)
         {
-            byte first = Next();
+            int first = Next();
             if (first == SmCompressionCodes.Terminator)
                 return SmCompression.Decompress(stored.AsSpan(0, length), maximumOutputBytes);
-            byte? second = SmCompressionCodes.IsLongHeader(first) ? Next() : null;
-            SmCompressionHeader header = SmCompressionHeader.Decode(first, second);
+            SmCompressionHeader header = SmCompressionCodes.IsLongHeader(first)
+                ? SmCompressionHeader.DecodeLong(first, Next())
+                : SmCompressionHeader.Decode(first);
             for (int operand = 0; operand < header.PayloadByteCount; operand++)
                 Next();
         }

@@ -1,4 +1,4 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Audio;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.TestSupport.VerificationImporters;
 
@@ -8,7 +8,6 @@ namespace SuperMetroid.Verification.Audio;
 internal static class AudioUploadCatalogVerification
 {
     /// <summary>Compares 25 indexed pointers and names while rejecting non-entry byte offsets and invalid music indexes.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for the audio upload catalog pointers")]
     internal static void VerifyAudioUploadCatalog(ISnesAddressSpace rom)
     {
         string[] names = ["SPCEngine", "Music_TitleSequence", "Music_EmptyCrateria", "Music_LowerCrateria", "Music_UpperCrateria", "Music_GreenBrinstar", "Music_RedBrinstar", "Music_UpperNorfair", "Music_LowerNorfair", "Music_Maridia", "Music_Tourian", "Music_MotherBrain", "Music_BossFight1", "Music_BossFight2", "Music_MiniBossFight", "Music_Ceres", "Music_WreckedShip", "Music_ZebesExplosion", "Music_Intro", "Music_Death", "Music_Credits", "Music_TheLastMetroidIsInCaptivity", "Music_TheGalaxyIsAtPeace", "Music_BabyMetroid_BossFight2", "Music_SamusTheme_UpperCrateria"];
@@ -23,13 +22,13 @@ internal static class AudioUploadCatalogVerification
                 continue;
             }
             int address = 0x8fe7e1 + index;
-            int pointer = (CartridgeImportSource.Require(rom).ReadCartridgeLong(address));
+            int pointer = (rom.ReadCartridgeLong(address));
             var actual = AudioAssetCatalogDefinitions.ResolveDataIndex((byte)index);
             AssertEqual(pointer, actual.SnesAddress, "original upload pointer");
             AssertEqual((byte)index, actual.DataIndex, "native byte offset identity");
             AssertEqual(names[index / 3], actual.Name, "published asset name");
-            AssertEqual((AudioBank)(index / 3), actual.Bank, "stable bank identity in pointer-table order");
-            AssertEqual(actual, AudioAssetCatalogDefinitions.Get(actual.Bank), "bank identity lookup");
+            AssertEqual((AudioBank)(index / 3), actual.AudioSet, "stable bank identity in pointer-table order");
+            AssertEqual(actual, AudioAssetCatalogDefinitions.Get(actual.AudioSet), "bank identity lookup");
             AssertEqual(actual, AudioAssetCatalogDefinitions.ResolveSnesAddress(pointer), "manifest address lookup");
             AssertEqual(actual, all[index / 3], "ordered enumeration");
             if (index != 0) AssertEqual(actual, AudioAssetCatalogDefinitions.Music[index / 3 - 1], "music index view");

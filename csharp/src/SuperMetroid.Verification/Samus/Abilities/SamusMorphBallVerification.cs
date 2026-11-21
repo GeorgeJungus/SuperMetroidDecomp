@@ -1,4 +1,8 @@
-using SuperMetroid.Verification.Rooms.Plms;
+using SuperMetroid.Core;
+using SuperMetroid.Core.Rooms.Doors;
+using SuperMetroid.AssetExtraction;
+using SuperMetroid.Verification.Rooms.RoomObjects;
+using SuperMetroid.Core.Samus.Artwork;
 using SuperMetroid.Core.Samus.Drawing;
 using static SuperMetroid.Verification.Samus.Projectiles.ProjectileDrawEntriesVerification;
 using SuperMetroid.Core.Assets;
@@ -9,25 +13,26 @@ using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using static SuperMetroid.Verification.Harness.SyntheticSamusCartridgeVerification;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Rooms.RoomObjects;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.AssetExtraction.Samus;
 namespace SuperMetroid.Verification.Samus.Abilities;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Audio;
 using SuperMetroid.Core.World;
+using SuperMetroid.AssetExtraction.Audio;
 
 /// <summary>Constructed cartridge checks for ball movement, bombs, blast reactions, and tight passages.</summary>
 internal static class SamusMorphBallVerification
 {
 
 /// <summary>Checks morph entry, bomb spread and jump timing, reaction PLMs, bounce, and tunnel collision.</summary>
-[PpuLayoutBoundary("exact hardware test: checks native OAM tables")]
 internal static void VerifySamusMorphBallMovement()
 {
     var bus = new TestAddressSpace();
@@ -36,7 +41,7 @@ internal static void VerifySamusMorphBallMovement()
     // slice are populated, but the complete eight-byte records make direction, movement,
     // fallback, graphics offset, and collision radius independently observable.
     void WritePose(SamusPoseId pose, byte[] definition) =>
-        WritePoseDefinition(bus, (int)pose, definition);
+        WritePoseDefinition(bus, SamusPoseNumbers.Number(pose), definition);
     WritePose(SamusPoseId.CrouchingRightPose, [0x08, 0x05, 0x27, 0x02, 0x00, 0x00, 0x10, 0x00]);
     WritePose(SamusPoseId.CrouchingLeftPose, [0x04, 0x05, 0x28, 0x07, 0x00, 0x00, 0x10, 0x00]);
     WritePose(SamusPoseId.MorphBallGroundRightPose, [0x08, 0x04, 0xff, 0xff, 0x00, 0x00, 0x07, 0x00]);
@@ -86,12 +91,12 @@ internal static void VerifySamusMorphBallMovement()
 
     const int width = 8;
     const int height = 8;
-    var floorBlocks = new ushort[width * height];
+    var floorBlocks = new RoomTerrainBlock[width * height];
     for (int x = 0; x < width; x++)
-        floorBlocks[4 * width + x] = 0x8000;
-    RoomLevelData floor = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(floorBlocks, new byte[floorBlocks.Length], new ushort[floorBlocks.Length]), new byte[8]);
+        floorBlocks[4 * width + x] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.SolidBlock);
+    RoomLevelData floor = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(floorBlocks, new RoomBlockBehavior[floorBlocks.Length], new RoomBlockAppearance[floorBlocks.Length]), RoomLevelData.NothingBeyondGrid(), []);
 
-    var samus = new SamusState
+    var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Pose = SamusPoseId.CrouchingRightPose,
         Position = FixedPosition<RoomPixels>.FromWhole(new(48, 48)),
@@ -99,18 +104,14 @@ internal static void VerifySamusMorphBallMovement()
     SamusPoseMetadata.RefreshCollisionRadii(samus);
     SamusPresentation.InitializeAnimation(samus);
 
-    AssertTrue(
-        !SamusPosturePoseTransitions.TryApplyMorphTransition(samus, 
-floor, SamusPoseId.MorphingTransitionRightPose, nmiFrameCounter: 0),
-        "morph entry is rejected without item bit $0004");
+    SamusPosturePoseTransitions.ApplyMorphTransition(samus, 
+floor, SamusPoseId.MorphingTransitionRightPose, frameCounter: 0, roomObjects: SamusRoomObjectFixtures.Uninstalled);
     AssertEqual(SamusPoseId.CrouchingRightPose, samus.Pose, "rejected morph retains crouch");
     AssertEqual(48, samus.Position.Y.Whole, "rejected morph retains center Y");
 
-    samus.EquippedItems = (SamusEquipmentFlags)0x0004;
-    AssertTrue(
-        SamusPosturePoseTransitions.TryApplyMorphTransition(samus, 
-floor, SamusPoseId.MorphingTransitionRightPose, nmiFrameCounter: 0),
-        "equipped Morph Ball begins entry transition");
+    samus.EquippedItems = SamusEquipmentFlags.MorphBall;
+    SamusPosturePoseTransitions.ApplyMorphTransition(samus, 
+floor, SamusPoseId.MorphingTransitionRightPose, frameCounter: 0, roomObjects: SamusRoomObjectFixtures.Uninstalled);
     AssertEqual(7, samus.Kinematics.Radius.Y, "morph transition radius from ROM");
     AssertEqual(57, samus.Position.Y.Whole, "command seven moves center down nine");
 
@@ -119,58 +120,58 @@ floor, SamusPoseId.MorphingTransitionRightPose, nmiFrameCounter: 0),
     // still receives the table's nine-pixel request, retains falling momentum mode, and clears the distinct
     // bomb-spread timeout without touching beam charge. A spin source additionally forces
     // acceleration mode two exactly as the initializer's previous-type-three branch does.
-    var fallingMorph = new SamusState
+    var fallingMorph = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Pose = SamusPoseId.FallingAimDownLeftPose,
-        EquippedItems = (SamusEquipmentFlags)0x0004,
+        EquippedItems = SamusEquipmentFlags.MorphBall,
         Position = FixedPosition<RoomPixels>.FromWhole(new(48, 40)),
-        BombSpreadChargeTimeoutCounter = 0x1234,
-        ProjectileFlareCounter = 0x003c,
-    };
+        BombSpreadCharge = UpdateCountdownAccess.AtAge(SuperMetroid.Core.Samus.Projectiles.MorphBallBombDefinitions.DownChargeTimeoutUpdates, 52),
+    }.WithBeamChargeCount(0x003c);
     SamusPoseMetadata.RefreshCollisionRadii(fallingMorph);
     fallingMorph.HorizontalSpeed.AccelerationMode = SamusAccelerationMode.Turning;
-    AssertTrue(SamusPosturePoseTransitions.TryApplyMorphTransition(fallingMorph, 
-floor, SamusPoseId.MorphingTransitionLeftPose, nmiFrameCounter: 1),
-        "compact falling pose begins cartridge morph transition");
+    SamusPosturePoseTransitions.ApplyMorphTransition(fallingMorph, 
+floor, SamusPoseId.MorphingTransitionLeftPose, frameCounter: 1, roomObjects: SamusRoomObjectFixtures.Uninstalled);
     AssertEqual(49, fallingMorph.Position.Y.Whole,
         "compact falling morph uses command-seven table displacement, not radius difference");
-    var clippedMorph = new SamusState
+    var clippedMorph = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
-        Pose = SamusPoseId.FallingAimDownLeftPose, EquippedItems = (SamusEquipmentFlags)0x0004,
+        Pose = SamusPoseId.FallingAimDownLeftPose, EquippedItems = SamusEquipmentFlags.MorphBall,
         Position = FixedPosition<RoomPixels>.FromWhole(new(48, 54)),
     };
     SamusPoseMetadata.RefreshCollisionRadii(clippedMorph);
-    AssertTrue(SamusPosturePoseTransitions.TryApplyMorphTransition(clippedMorph, floor,
-        SamusPoseId.MorphingTransitionLeftPose, 0), "near-floor morph is admitted");
+    SamusPosturePoseTransitions.ApplyMorphTransition(clippedMorph, floor,
+        SamusPoseId.MorphingTransitionLeftPose, 0, roomObjects: SamusRoomObjectFixtures.Uninstalled);
     AssertEqual(57, clippedMorph.Position.Y.Whole,
         "command-seven nine-pixel request clips to three pixels at the floor");
     AssertEqual(SamusAccelerationMode.Turning, fallingMorph.HorizontalSpeed.AccelerationMode,
         "non-spin aerial morph retains acceleration mode");
-    AssertEqual(0, fallingMorph.BombSpreadChargeTimeoutCounter,
+    AssertEqual(0, fallingMorph.BombSpreadCharge.Age,
         "morph initializer clears bomb-spread timeout");
-    AssertEqual(0x003c, fallingMorph.ProjectileFlareCounter,
+    AssertEqual(0x003c, fallingMorph.BeamCharge.UpdatesHeld,
         "morph initializer does not clear arm-cannon charge counter");
 
-    var spinMorph = new SamusState
+    var spinMorph = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Pose = SamusPoseId.SpinJumpLeftPose,
-        EquippedItems = (SamusEquipmentFlags)0x0004,
+        EquippedItems = SamusEquipmentFlags.MorphBall,
         Position = FixedPosition<RoomPixels>.FromWhole(new(48, 40)),
     };
     SamusPoseMetadata.RefreshCollisionRadii(spinMorph);
-    AssertTrue(SamusPosturePoseTransitions.TryApplyMorphTransition(spinMorph, 
-floor, SamusPoseId.MorphingTransitionLeftPose, nmiFrameCounter: 0),
-        "spin pose begins cartridge morph transition");
+    SamusPosturePoseTransitions.ApplyMorphTransition(spinMorph, 
+floor, SamusPoseId.MorphingTransitionLeftPose, frameCounter: 0, roomObjects: SamusRoomObjectFixtures.Uninstalled);
     AssertEqual(SamusAccelerationMode.Decelerating, spinMorph.HorizontalSpeed.AccelerationMode,
         "spin-source morph forces native aerial deceleration mode two");
 
     // The compiled retail transition is 03,03,F9: six animation ticks
     // reach the frame-two branch while retaining its native F9 operands.
     for (int tick = 0; tick < 6; tick++)
-        SamusPresentation.AnimateNoFx(samus, new SamusAnimationStep { Random = new CartridgeRandom() });
-    AssertEqual(SamusPoseId.MorphBallGroundRightPose, (samus.PendingTransitionalPose ?? throw new InvalidOperationException("Verification requires samus.PendingTransitionalPose.")),
+    {
+        samus.LiquidPhysics.BeginFrameSoundRequests();
+        SamusPresentation.Animate(samus, new SamusAnimationStep { Ground = samus.Ground, Random = new SharedRandom() });
+    }
+    AssertEqual(SamusPoseId.MorphBallGroundRightPose, (samus.CuePose.Named ?? throw new InvalidOperationException("Verification requires samus.CuePose.Named.")),
         "F9 selects no-spring grounded endpoint");
-    AssertTrue(SamusPoseTransitions.ApplyPendingVerifiedAnimationTransition(samus), "grounded F9 endpoint applies");
+    AssertTrue(SamusPoseTransitions.ApplyPendingAnimationTransition(samus), "grounded F9 endpoint applies");
     AssertEqual(SamusPoseId.MorphBallGroundRightPose, samus.Pose, "morph entry reaches stable ball");
 
     // Changing to the moving record preserves the shared rolling frame/timer. Movement
@@ -179,7 +180,7 @@ floor, SamusPoseId.MorphingTransitionLeftPose, nmiFrameCounter: 0),
     SamusPosturePoseTransitions.ApplyMorphBallPoseChange(samus, SamusPoseId.MorphBallMovingRightPose);
     AssertEqual(timerBeforeRoll, samus.AnimationFrameTimer.RawValue, "ball direction change preserves timer");
     MorphBallMovementResult rolling = SamusMorphBallMovement.StepGrounded(
-floor, samus, nmiFrameCounter: 0);
+floor, samus, frameCounter: 0, roomObjects: SamusRoomObjectFixtures.Uninstalled);
     AssertTrue(rolling.Vertical.Collided, "rolling ball retains floor contact");
     AssertEqual(0xc000, samus.HorizontalSpeed.BaseSpeed.Fraction, "type-four acceleration uses native definition");
 
@@ -189,15 +190,15 @@ floor, samus, nmiFrameCounter: 0);
 
     // Remove the floor and execute the stable grounded handler. Its failed +1 probe drives
     // the explicit `$1D/$41 -> $31/$32` walk-off transition and starts downward gravity.
-    RoomLevelData empty = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(new ushort[width * height], new byte[width * height], new ushort[width * height]), new byte[8]);
+    RoomLevelData empty = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(new RoomTerrainBlock[width * height], new RoomBlockBehavior[width * height], new RoomBlockAppearance[width * height]), RoomLevelData.NothingBeyondGrid(), []);
     SamusPosturePoseTransitions.ApplyMorphBallPoseChange(samus, SamusPoseId.MorphBallGroundLeftPose);
     samus.HorizontalSpeed.AccelerationMode = SamusAccelerationMode.Accelerating;
     MorphBallMovementResult unsupported = SamusMorphBallMovement.StepGrounded(
-empty, samus, nmiFrameCounter: 1);
+empty, samus, frameCounter: 1, roomObjects: SamusRoomObjectFixtures.Uninstalled);
     AssertTrue(!unsupported.Vertical.Collided, "grounded ball detects missing floor");
     SamusPosturePoseTransitions.ApplyMorphBallWalkOff(samus);
     AssertEqual(SamusPoseId.MorphBallFallingLeftPose, samus.Pose, "left ball walk-off endpoint");
-    AssertEqual(SamusVerticalDirection.Down, samus.Kinematics.YDirection, "ball walk-off starts falling");
+    AssertEqual(SamusVerticalDirection.Down, samus.Kinematics.VerticalVelocity.Direction, "ball walk-off starts falling");
 
     // None of the four native ball wrappers has a separate Speed-Booster branch. Their
     // horizontal helpers all end at `$90:E4E6`, which adds the inherited `$0B42.$0B44`
@@ -207,15 +208,15 @@ empty, samus, nmiFrameCounter: 1);
     // falling clears momentum only when no direction is held and mode is zero; a stable
     // grounded ball clears it after the no-speed vertical path; the moving and airborne
     // routes below retain it.
-    var boostedRoll = new SamusState
+    var boostedRoll = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Pose = SamusPoseId.MorphBallMovingRightPose,
         Position = FixedPosition<RoomPixels>.FromWhole(new(32, 32)),
     };
     SamusPoseMetadata.RefreshCollisionRadii(boostedRoll);
     boostedRoll.HorizontalSpeed.HasRunningMomentum = true;
-    boostedRoll.HorizontalSpeed.ExtraRunSpeed = new SnesUnsignedSixteenSixteen(1, 0x8000);
-    SamusMorphBallMovement.StepGrounded(empty, boostedRoll, nmiFrameCounter: 0);
+    boostedRoll.HorizontalSpeed.ExtraRunSpeed = new UnsignedSixteenSixteen(1, 0x8000);
+    SamusMorphBallMovement.StepGrounded(empty, boostedRoll, frameCounter: 0, roomObjects: SamusRoomObjectFixtures.Uninstalled);
     AssertEqual(34, boostedRoll.Position.X.Whole,
         "grounded moving ball adds inherited 1.8000 extra speed to native 0.C000 base");
     AssertEqual(0x4000, boostedRoll.Kinematics.Position.X.Fraction,
@@ -225,20 +226,20 @@ empty, samus, nmiFrameCounter: 1);
     AssertEqual(0x8000, boostedRoll.HorizontalSpeed.ExtraRunSpeed.Fraction,
         "moving ball retains inherited extra-run fractional word");
 
-    var boostedFall = new SamusState
+    var boostedFall = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Pose = SamusPoseId.MorphBallFallingLeftPose,
         Position = FixedPosition<RoomPixels>.FromWhole(new(32, 32)),
     };
     SamusPoseMetadata.RefreshCollisionRadii(boostedFall);
-    boostedFall.HorizontalSpeed.ExtraRunSpeed = new SnesUnsignedSixteenSixteen(1, 0x8000);
-    boostedFall.Kinematics.YDirection = SamusVerticalDirection.Down;
+    boostedFall.HorizontalSpeed.ExtraRunSpeed = new UnsignedSixteenSixteen(1, 0x8000);
+    boostedFall.Kinematics.VerticalVelocity = SamusVerticalVelocityConstants.Of(boostedFall.Kinematics.VerticalVelocity.Speed, SamusVerticalDirection.Down);
     SamusMorphBallMovement.StepFalling(
 
         empty,
         boostedFall,
-        controllerInput: SnesButton.Left,
-        nmiFrameCounter: 0);
+        controllerInput: GameplayAction.Left,
+        frameCounter: 0, roomObjects: SamusRoomObjectFixtures.Uninstalled);
     AssertEqual(29, boostedFall.Position.X.Whole,
         "held-left falling ball subtracts inherited 1.8000 extra speed");
     AssertEqual(0xc000, boostedFall.Kinematics.Position.X.Fraction,
@@ -246,57 +247,57 @@ empty, samus, nmiFrameCounter: 1);
     AssertEqual(1, boostedFall.HorizontalSpeed.ExtraRunSpeed.Whole,
         "direction-held falling ball retains extra-run momentum");
 
-    var opposedDirectionFall = new SamusState
+    var opposedDirectionFall = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Pose = SamusPoseId.MorphBallFallingLeftPose,
         Position = FixedPosition<RoomPixels>.FromWhole(new(32, 32)),
     };
     SamusPoseMetadata.RefreshCollisionRadii(opposedDirectionFall);
-    opposedDirectionFall.HorizontalSpeed.ExtraRunSpeed = new SnesUnsignedSixteenSixteen(1, 0x8000);
-    opposedDirectionFall.Kinematics.YDirection = SamusVerticalDirection.Down;
+    opposedDirectionFall.HorizontalSpeed.ExtraRunSpeed = new UnsignedSixteenSixteen(1, 0x8000);
+    opposedDirectionFall.Kinematics.VerticalVelocity = SamusVerticalVelocityConstants.Of(opposedDirectionFall.Kinematics.VerticalVelocity.Speed, SamusVerticalDirection.Down);
     SamusMorphBallMovement.StepFalling(
 
         empty,
         opposedDirectionFall,
-        controllerInput: (SnesButton.Left | SnesButton.Right),
-        nmiFrameCounter: 0);
-    AssertEqual(boostedFall.Kinematics.Position.X.RawValue, opposedDirectionFall.Kinematics.Position.X.RawValue,
+        controllerInput: (GameplayAction.Left | GameplayAction.Right),
+        frameCounter: 0, roomObjects: SamusRoomObjectFixtures.Uninstalled);
+    AssertEqual(boostedFall.Kinematics.Position.X, opposedDirectionFall.Kinematics.Position.X,
         "Left+Right falling ball follows its pose direction instead of cancelling motion");
-    AssertEqual(boostedFall.HorizontalSpeed.BaseFixed,
-        opposedDirectionFall.HorizontalSpeed.BaseFixed,
+    AssertEqual(boostedFall.HorizontalSpeed.BaseSpeed.RawValue,
+        opposedDirectionFall.HorizontalSpeed.BaseSpeed.RawValue,
         "Left+Right falling ball retains the same native acceleration as Left-only");
 
-    var boostedSpring = new SamusState
+    var boostedSpring = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Pose = SamusPoseId.SpringBallJumpRightPose,
         Position = FixedPosition<RoomPixels>.FromWhole(new(32, 32)),
     };
     SamusPoseMetadata.RefreshCollisionRadii(boostedSpring);
-    boostedSpring.HorizontalSpeed.ExtraRunSpeed = new SnesUnsignedSixteenSixteen(1, 0x8000);
-    boostedSpring.Kinematics.YDirection = SamusVerticalDirection.Down;
+    boostedSpring.HorizontalSpeed.ExtraRunSpeed = new UnsignedSixteenSixteen(1, 0x8000);
+    boostedSpring.Kinematics.VerticalVelocity = SamusVerticalVelocityConstants.Of(boostedSpring.Kinematics.VerticalVelocity.Speed, SamusVerticalDirection.Down);
     SamusMorphBallMovement.StepSpringBallInAir(
 
         empty,
         boostedSpring,
-        controllerInput: SnesButton.Right,
-        nmiFrameCounter: 0);
+        controllerInput: GameplayAction.Right,
+        frameCounter: 0, roomObjects: SamusRoomObjectFixtures.Uninstalled);
     AssertEqual(34, boostedSpring.Position.X.Whole,
         "Spring-Ball air handler adds inherited extra-run speed through shared jump movement");
     AssertEqual(0x4000, boostedSpring.Kinematics.Position.X.Fraction,
         "Spring-Ball air handler retains inherited fractional displacement");
 
-    var boostedTransition = new SamusState
+    var boostedTransition = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Pose = SamusPoseId.MorphingTransitionRightPose,
         Position = FixedPosition<RoomPixels>.FromWhole(new(32, 32)),
     };
     SamusPoseMetadata.RefreshCollisionRadii(boostedTransition);
-    boostedTransition.HorizontalSpeed.ExtraRunSpeed = new SnesUnsignedSixteenSixteen(1, 0x8000);
+    boostedTransition.HorizontalSpeed.ExtraRunSpeed = new UnsignedSixteenSixteen(1, 0x8000);
     SamusMorphBallMovement.StepTransition(
 
         empty,
         boostedTransition,
-        nmiFrameCounter: 0);
+        frameCounter: 0, roomObjects: SamusRoomObjectFixtures.Uninstalled);
     AssertEqual(33, boostedTransition.Position.X.Whole,
         "morph transition moves by inherited extra-run speed with zero base");
     AssertEqual(0x8000, boostedTransition.Kinematics.Position.X.Fraction,
@@ -307,38 +308,38 @@ empty, samus, nmiFrameCounter: 1);
     // same `$51/$52` forward-jump bodies as running/falling/moonwalk/wall/grapple. Starting
     // from literal crouch also exercises `$91:FDAE`'s radius expansion and `$91:FC7D`'s
     // additional ten-pixel stable-crouch adjustment before command three arms the jump.
-    var frozenCrouchBombJump = new SamusState
+    var frozenCrouchBombJump = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Pose = SamusPoseId.CrouchingRightPose,
         Position = FixedPosition<RoomPixels>.FromWhole(new(48, 48)),
     };
     SamusPoseMetadata.RefreshCollisionRadii(frozenCrouchBombJump);
     SamusPresentation.InitializeAnimation(frozenCrouchBombJump);
-    SamusPoseMetadata.PublishBombJumpDirection(frozenCrouchBombJump, 2);
+    SamusPoseMetadata.PublishBombJumpDirection(frozenCrouchBombJump, SamusBombJumpDirection.Straight);
     AssertTrue(!SamusPoseMetadata.TrySetupPublishedBombJump(frozenCrouchBombJump, 
 
             floor,
             timeIsFrozen: true,
-            nmiFrameCounter: 0, controllerNewInput: 0),
+            frameCounter: 0, controllerNewInput: 0, roomObjects: SamusRoomObjectFixtures.Uninstalled),
         "frozen standing/crouching setup rejects bomb jump");
-    AssertEqual(0, frozenCrouchBombJump.BombJumpDirection,
+    AssertEqual(null, frozenCrouchBombJump.BombJump,
         "frozen setup clears complete published direction word");
     AssertEqual(SamusPoseId.CrouchingRightPose, frozenCrouchBombJump.Pose,
         "frozen setup retains crouching pose");
 
-    var crouchBombJump = new SamusState
+    var crouchBombJump = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Pose = SamusPoseId.CrouchingLeftPose,
         Position = FixedPosition<RoomPixels>.FromWhole(new(48, 48)),
     };
     SamusPoseMetadata.RefreshCollisionRadii(crouchBombJump);
     SamusPresentation.InitializeAnimation(crouchBombJump);
-    SamusPoseMetadata.PublishBombJumpDirection(crouchBombJump, 1);
+    SamusPoseMetadata.PublishBombJumpDirection(crouchBombJump, SamusBombJumpDirection.Left);
     AssertTrue(SamusPoseMetadata.TrySetupPublishedBombJump(crouchBombJump, 
 
             floor,
             timeIsFrozen: false,
-            nmiFrameCounter: 1, controllerNewInput: 0),
+            frameCounter: 1, controllerNewInput: 0, roomObjects: SamusRoomObjectFixtures.Uninstalled),
         "unfrozen crouch follows humanoid bomb-jump setup");
     AssertEqual(SamusPoseId.NormalJumpForwardLeftPose, crouchBombJump.Pose,
         "literal left pose direction selects bomb-jump body $52");
@@ -346,93 +347,86 @@ empty, samus, nmiFrameCounter: 1);
         "crouch bomb jump installs forward-jump radius from ROM");
     AssertEqual(45, crouchBombJump.Position.Y.Whole,
         "crouch bomb jump aligns feet without the ordinary jump-transition lift");
-    AssertEqual(0x0801, crouchBombJump.BombJumpDirection,
+    AssertEqual(SamusBombJump.FromBlast(SamusBombJumpDirection.Left).Arm(), crouchBombJump.BombJump,
         "humanoid setup executes command three after pose initialization");
 
-    var airborneBombRejection = new SamusState
+    var airborneBombRejection = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Pose = SamusPoseId.NormalJumpForwardRightPose,
         Position = FixedPosition<RoomPixels>.FromWhole(new(48, 32)),
     };
     SamusPoseMetadata.RefreshCollisionRadii(airborneBombRejection);
     SamusPresentation.InitializeAnimation(airborneBombRejection);
-    SamusPoseMetadata.PublishBombJumpDirection(airborneBombRejection, 3);
+    SamusPoseMetadata.PublishBombJumpDirection(airborneBombRejection, SamusBombJumpDirection.Right);
     AssertTrue(!SamusPoseMetadata.TrySetupPublishedBombJump(airborneBombRejection, 
 
             empty,
             timeIsFrozen: false,
-            nmiFrameCounter: 0, controllerNewInput: 0),
+            frameCounter: 0, controllerNewInput: 0, roomObjects: SamusRoomObjectFixtures.Uninstalled),
         "normal-jump movement type uses native carry-clear setup entry");
-    AssertEqual(0, airborneBombRejection.BombJumpDirection,
+    AssertEqual(null, airborneBombRejection.BombJump,
         "carry-clear bomb-jump family consumes and clears published direction");
-    AssertTrue(!airborneBombRejection.BombJumpStarting,
+    AssertTrue(airborneBombRejection.BombJumpPhase != SamusBombJumpPhase.Starting,
         "carry-clear bomb-jump family does not install special movement");
 
     // Put the airborne body three pixels above the floor and give it a hard downward
     // magnitude. The collision launches bounce one with the two constants at `$90:9EB5`.
     samus.Position = samus.Position.WithWhole(new(48, 55));
-    samus.Kinematics.YDirection = SamusVerticalDirection.Down;
-    samus.Kinematics.YSpeed = new SnesUnsignedSixteenSixteen(3, 0);
+    samus.Kinematics.VerticalVelocity = SamusVerticalVelocityConstants.Of(new UnsignedSixteenSixteen(3, 0), SamusVerticalDirection.Down);
     samus.Kinematics.YAcceleration = default;
     MorphBallMovementResult hardLanding = SamusMorphBallMovement.StepFalling(
-floor, samus, controllerInput: 0, nmiFrameCounter: 0);
+floor, samus, controllerInput: 0, frameCounter: 0, roomObjects: SamusRoomObjectFixtures.Uninstalled);
     AssertTrue(hardLanding.Landed, "hard ball fall collides with floor");
-    samus.HorizontalSpeed.BaseSpeed = new SnesUnsignedSixteenSixteen(2, 0x8000);
+    samus.HorizontalSpeed.BaseSpeed = new UnsignedSixteenSixteen(2, 0x8000);
     samus.HorizontalSpeed.AccelerationMode = SamusAccelerationMode.Decelerating;
-    AssertTrue(!SamusPosturePoseTransitions.ApplyMorphBallLanding(samus), "hard landing launches first rebound");
-    AssertEqual(0x00028000u, samus.HorizontalSpeed.BaseFixed, "first rebound retains horizontal momentum");
-    AssertEqual(SamusBallBounceState.FirstRebound, samus.MorphBallBounceState, "first rebound state");
-    AssertEqual(1, samus.Kinematics.YSpeed.Whole, "first rebound whole speed from ROM");
-    AssertEqual(0, samus.Kinematics.YSpeed.Fraction, "first rebound subspeed matches pinned NTSC ROM");
-    AssertEqual(SamusVerticalDirection.Up, samus.Kinematics.YDirection, "first rebound moves upward");
+    SamusPosturePoseTransitions.ApplyMorphBallLanding(samus);
+    AssertEqual(0x00028000u, samus.HorizontalSpeed.BaseSpeed.RawValue, "first rebound retains horizontal momentum");
+    AssertEqual(SamusBallBounce.MorphBallFirst, samus.MorphBallBounceState, "first rebound state");
+    AssertEqual(1, samus.Kinematics.VerticalVelocity.Speed.Whole, "first rebound whole speed from ROM");
+    AssertEqual(0, samus.Kinematics.VerticalVelocity.Speed.Fraction, "first rebound subspeed matches pinned NTSC ROM");
+    AssertEqual(SamusVerticalDirection.Up, samus.Kinematics.VerticalVelocity.Direction, "first rebound moves upward");
 
     // Isolate the two later collision handlers at the exact floor boundary. State one
     // launches the smaller second rebound; state two finally installs stable ground art.
     samus.Position = samus.Position.WithWholeY(57);
-    samus.Kinematics.YDirection = SamusVerticalDirection.Down;
-    samus.Kinematics.YSpeed = new SnesUnsignedSixteenSixteen(1, 0);
-    AssertTrue(!SamusPosturePoseTransitions.ApplyMorphBallLanding(samus), "first-bounce collision launches second rebound");
-    AssertEqual(0x00028000u, samus.HorizontalSpeed.BaseFixed, "second rebound retains horizontal momentum");
-    AssertEqual(SamusBallBounceState.SecondRebound, samus.MorphBallBounceState, "second rebound state");
-    AssertEqual(0, samus.Kinematics.YSpeed.Whole, "second rebound decrements whole constant");
+    samus.Kinematics.VerticalVelocity = SamusVerticalVelocityConstants.Of(new UnsignedSixteenSixteen(1, 0), SamusVerticalDirection.Down);
+    SamusPosturePoseTransitions.ApplyMorphBallLanding(samus);
+    AssertEqual(0x00028000u, samus.HorizontalSpeed.BaseSpeed.RawValue, "second rebound retains horizontal momentum");
+    AssertEqual(SamusBallBounce.MorphBallSecond, samus.MorphBallBounceState, "second rebound state");
+    AssertEqual(0, samus.Kinematics.VerticalVelocity.Speed.Whole, "second rebound decrements whole constant");
 
-    samus.Kinematics.YDirection = SamusVerticalDirection.Down;
-    samus.Kinematics.YSpeed = samus.Kinematics.YSpeed.WithWhole(1);
-    AssertTrue(SamusPosturePoseTransitions.ApplyMorphBallLanding(samus), "second-bounce collision grounds ball");
-    AssertEqual(0u, samus.HorizontalSpeed.BaseFixed, "final ball landing clears both base-speed words");
+    samus.Kinematics.VerticalVelocity = SamusVerticalVelocityConstants.Of(samus.Kinematics.VerticalVelocity.Speed.WithWhole(1), SamusVerticalDirection.Down);
+    SamusPosturePoseTransitions.ApplyMorphBallLanding(samus);
+    AssertEqual(0u, samus.HorizontalSpeed.BaseSpeed.RawValue, "final ball landing clears both base-speed words");
     AssertEqual(SamusAccelerationMode.Accelerating, samus.HorizontalSpeed.AccelerationMode, "final ball landing clears acceleration mode");
     AssertEqual(SamusPoseId.MorphBallGroundLeftPose, samus.Pose, "bounce recovery uses facing-left ground pose");
-    AssertEqual(SamusBallBounceState.None, samus.MorphBallBounceState, "grounding clears bounce state");
+    AssertEqual(null, samus.MorphBallBounceState, "grounding clears bounce state");
 
     // Unmorphing against only the floor succeeds and moves center up nine, preserving the
     // target body's bottom boundary. The live radius changes in the next alpha pass.
     // A ceiling in row two makes both initial expansion probes collide;
     // radius-seven `$91:FFA7` must retain the ball instead of selecting crouch.
-    AssertTrue(
-        SamusPosturePoseTransitions.TryApplyMorphTransition(samus, 
-floor, SamusPoseId.UnmorphingTransitionLeftPose, nmiFrameCounter: 0),
-        "floor-constrained unmorph succeeds");
+    SamusPosturePoseTransitions.ApplyMorphTransition(samus, 
+floor, SamusPoseId.UnmorphingTransitionLeftPose, frameCounter: 0, roomObjects: SamusRoomObjectFixtures.Uninstalled);
     AssertEqual(7, samus.Kinematics.Radius.Y, "unmorph retains old live radius through beta");
     AssertEqual(48, samus.Position.Y.Whole, "unmorph expansion keeps bottom boundary");
     SamusPoseMetadata.RefreshCollisionRadii(samus);
     AssertEqual(16, samus.Kinematics.Radius.Y, "following alpha publishes unmorph radius");
 
-    var tunnelBlocks = (ushort[])floorBlocks.Clone();
+    var tunnelBlocks = (RoomTerrainBlock[])floorBlocks.Clone();
     for (int x = 0; x < width; x++)
-        tunnelBlocks[2 * width + x] = 0x8000;
-    RoomLevelData tunnel = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(tunnelBlocks, new byte[tunnelBlocks.Length], new ushort[tunnelBlocks.Length]), new byte[8]);
-    var boxedBall = new SamusState
+        tunnelBlocks[2 * width + x] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.SolidBlock);
+    RoomLevelData tunnel = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(tunnelBlocks, new RoomBlockBehavior[tunnelBlocks.Length], new RoomBlockAppearance[tunnelBlocks.Length]), RoomLevelData.NothingBeyondGrid(), []);
+    var boxedBall = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Pose = SamusPoseId.MorphBallGroundRightPose,
-        EquippedItems = (SamusEquipmentFlags)0x0004,
+        EquippedItems = SamusEquipmentFlags.MorphBall,
         Position = FixedPosition<RoomPixels>.FromWhole(new(48, 57)),
     };
     SamusPoseMetadata.RefreshCollisionRadii(boxedBall);
     SamusPresentation.InitializeAnimation(boxedBall);
-    AssertTrue(
-        !SamusPosturePoseTransitions.TryApplyMorphTransition(boxedBall, 
-tunnel, SamusPoseId.UnmorphingTransitionRightPose, nmiFrameCounter: 1),
-        "boxed Morph Ball rejects unmorph");
+    SamusPosturePoseTransitions.ApplyMorphTransition(boxedBall, 
+tunnel, SamusPoseId.UnmorphingTransitionRightPose, frameCounter: 1, roomObjects: SamusRoomObjectFixtures.Uninstalled);
     AssertEqual(SamusPoseId.MorphBallGroundRightPose, boxedBall.Pose, "boxed unmorph retains ball pose");
     AssertEqual(7, boxedBall.Kinematics.Radius.Y, "boxed unmorph retains ball radius");
     AssertEqual(57, boxedBall.Position.Y.Whole, "boxed unmorph retains center");
@@ -447,79 +441,78 @@ tunnel, SamusPoseId.UnmorphingTransitionRightPose, nmiFrameCounter: 1),
         new SamusMorphBallVerifySamusMorphBallMovementCase(SamusPoseId.UnmorphingTransitionLeftPose, SamusPoseId.FallingAimUpLeftPose),
     })
     {
-        var fallingUnmorph = new SamusState
+        var fallingUnmorph = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
         {
             Pose = sourcePose,
             Position = FixedPosition<RoomPixels>.FromWhole(new(48, 48)),
         };
         SamusPoseMetadata.RefreshCollisionRadii(fallingUnmorph);
         SamusPresentation.InitializeAnimation(fallingUnmorph);
-        fallingUnmorph.HorizontalSpeed.BaseSpeed = new SnesUnsignedSixteenSixteen(2, 0x3456);
-        fallingUnmorph.Kinematics.YDirection = SamusVerticalDirection.Down;
-        fallingUnmorph.Kinematics.YSpeed = new SnesUnsignedSixteenSixteen(2, 0x8000);
+        fallingUnmorph.HorizontalSpeed.BaseSpeed = new UnsignedSixteenSixteen(2, 0x3456);
+        fallingUnmorph.Kinematics.VerticalVelocity = SamusVerticalVelocityConstants.Of(new UnsignedSixteenSixteen(2, 0x8000), SamusVerticalDirection.Down);
 
-        AssertTrue(
-            SamusPosturePoseTransitions.TryApplyUnmorphToFallingTransition(fallingUnmorph, 
-empty, targetPose, nmiFrameCounter: 3),
-            $"unmorph ${(int)sourcePose:X2} accepts same-facing falling input");
+        SamusPosturePoseTransitions.ApplyUnmorphToFallingTransition(fallingUnmorph, 
+empty, targetPose, frameCounter: 3, roomObjects: SamusRoomObjectFixtures.Uninstalled);
         AssertEqual(targetPose, fallingUnmorph.Pose,
-            $"unmorph ${(int)sourcePose:X2} installs falling target");
+            $"unmorph ${(int)SamusPoseNumbers.Number(sourcePose):X2} installs falling target");
         AssertEqual(19, fallingUnmorph.Kinematics.Radius.Y,
-            $"unmorph ${(int)sourcePose:X2} reads falling radius from ROM");
+            $"unmorph ${(int)SamusPoseNumbers.Number(sourcePose):X2} reads falling radius from ROM");
         AssertEqual(2, fallingUnmorph.HorizontalSpeed.BaseSpeed.Whole,
-            $"unmorph ${(int)sourcePose:X2} preserves horizontal whole speed");
+            $"unmorph ${(int)SamusPoseNumbers.Number(sourcePose):X2} preserves horizontal whole speed");
         AssertEqual(0x3456, fallingUnmorph.HorizontalSpeed.BaseSpeed.Fraction,
-            $"unmorph ${(int)sourcePose:X2} preserves horizontal subspeed");
-        AssertEqual(SamusVerticalDirection.Down, fallingUnmorph.Kinematics.YDirection,
-            $"unmorph ${(int)sourcePose:X2} preserves falling direction");
-        AssertEqual(2, fallingUnmorph.Kinematics.YSpeed.Whole,
-            $"unmorph ${(int)sourcePose:X2} preserves falling whole speed");
-        AssertEqual(0x8000, fallingUnmorph.Kinematics.YSpeed.Fraction,
-            $"unmorph ${(int)sourcePose:X2} preserves falling subspeed");
+            $"unmorph ${(int)SamusPoseNumbers.Number(sourcePose):X2} preserves horizontal subspeed");
+        AssertEqual(SamusVerticalDirection.Down, fallingUnmorph.Kinematics.VerticalVelocity.Direction,
+            $"unmorph ${(int)SamusPoseNumbers.Number(sourcePose):X2} preserves falling direction");
+        AssertEqual(2, fallingUnmorph.Kinematics.VerticalVelocity.Speed.Whole,
+            $"unmorph ${(int)SamusPoseNumbers.Number(sourcePose):X2} preserves falling whole speed");
+        AssertEqual(0x8000, fallingUnmorph.Kinematics.VerticalVelocity.Speed.Fraction,
+            $"unmorph ${(int)SamusPoseNumbers.Number(sourcePose):X2} preserves falling subspeed");
     }
 
     // Re-run entry with a nonzero vertical word to prove F9 uses its airborne operand, not
     // current collision radius or pose name. Spring Ball remains unequipped, selecting $31.
-    var airborneEntry = new SamusState
+    var airborneEntry = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Pose = SamusPoseId.CrouchingRightPose,
-        EquippedItems = (SamusEquipmentFlags)0x0004,
+        EquippedItems = SamusEquipmentFlags.MorphBall,
         Position = FixedPosition<RoomPixels>.FromWhole(new(48, 48)),
     };
     SamusPoseMetadata.RefreshCollisionRadii(airborneEntry);
     SamusPresentation.InitializeAnimation(airborneEntry);
-    AssertTrue(
-        SamusPosturePoseTransitions.TryApplyMorphTransition(airborneEntry, 
-floor, SamusPoseId.MorphingTransitionRightPose, nmiFrameCounter: 0),
-        "airborne F9 fixture begins morph");
-    airborneEntry.Kinematics.YSpeed = airborneEntry.Kinematics.YSpeed.WithFraction(1);
+    SamusPosturePoseTransitions.ApplyMorphTransition(airborneEntry, 
+floor, SamusPoseId.MorphingTransitionRightPose, frameCounter: 0, roomObjects: SamusRoomObjectFixtures.Uninstalled);
+    airborneEntry.Kinematics.VerticalVelocity = airborneEntry.Kinematics.VerticalVelocity.WithSpeed(airborneEntry.Kinematics.VerticalVelocity.Speed.WithFraction(1));
     for (int tick = 0; tick < 6; tick++)
-        SamusPresentation.AnimateNoFx(airborneEntry, new SamusAnimationStep { Random = new CartridgeRandom() });
-    AssertEqual(SamusPoseId.MorphBallFallingRightPose, (airborneEntry.PendingTransitionalPose ?? throw new InvalidOperationException("Verification requires airborneEntry.PendingTransitionalPose.")),
+    {
+        airborneEntry.LiquidPhysics.BeginFrameSoundRequests();
+        SamusPresentation.Animate(airborneEntry, new SamusAnimationStep { Ground = airborneEntry.Ground, Random = new SharedRandom() });
+    }
+    AssertEqual(SamusPoseId.MorphBallFallingRightPose, (airborneEntry.CuePose.Named ?? throw new InvalidOperationException("Verification requires airborneEntry.CuePose.Named.")),
         "F9 nonzero Y subspeed selects airborne endpoint");
 
     // Repeat entry with Spring Ball bit `$0002`. F9 must use its equipped grounded operand,
     // then movement type `$11` reads its own speed record rather than ordinary type four.
-    var spring = new SamusState
+    var spring = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Pose = SamusPoseId.CrouchingRightPose,
-        EquippedItems = (SamusEquipmentFlags)0x0006,
+        EquippedItems = (SamusEquipmentFlags.SpringBall | SamusEquipmentFlags.MorphBall),
         Position = FixedPosition<RoomPixels>.FromWhole(new(48, 48)),
     };
     SamusPoseMetadata.RefreshCollisionRadii(spring);
     SamusPresentation.InitializeAnimation(spring);
-    AssertTrue(
-        SamusPosturePoseTransitions.TryApplyMorphTransition(spring, 
-floor, SamusPoseId.MorphingTransitionRightPose, nmiFrameCounter: 0),
-        "Spring Ball fixture begins morph entry");
+    SamusPosturePoseTransitions.ApplyMorphTransition(spring, 
+floor, SamusPoseId.MorphingTransitionRightPose, frameCounter: 0, roomObjects: SamusRoomObjectFixtures.Uninstalled);
     for (int tick = 0; tick < 6; tick++)
-        SamusPresentation.AnimateNoFx(spring, new SamusAnimationStep { Random = new CartridgeRandom() });
-    AssertEqual(SamusPoseId.SpringBallGroundRightPose, (spring.PendingTransitionalPose ?? throw new InvalidOperationException("Verification requires spring.PendingTransitionalPose.")),
+    {
+        spring.LiquidPhysics.BeginFrameSoundRequests();
+        SamusPresentation.Animate(spring, new SamusAnimationStep { Ground = spring.Ground, Random = new SharedRandom() });
+    }
+    AssertEqual(SamusPoseId.SpringBallGroundRightPose, (spring.CuePose.Named ?? throw new InvalidOperationException("Verification requires spring.CuePose.Named.")),
         "F9 equipped endpoint selects Spring Ball ground");
-    AssertTrue(SamusPoseTransitions.ApplyPendingVerifiedAnimationTransition(spring), "Spring Ball F9 applies");
+    AssertTrue(SamusPoseTransitions.ApplyPendingAnimationTransition(spring), "Spring Ball F9 applies");
     SamusPosturePoseTransitions.ApplyMorphBallPoseChange(spring, SamusPoseId.SpringBallMovingRightPose);
     MorphBallMovementResult springRoll = SamusMorphBallMovement.StepGrounded(
-floor, spring, nmiFrameCounter: 0);
+floor, spring, frameCounter: 0, roomObjects: SamusRoomObjectFixtures.Uninstalled);
     AssertTrue(springRoll.Vertical.Collided, "Spring Ball roll retains floor contact");
     AssertEqual(0xc000, spring.HorizontalSpeed.BaseSpeed.Fraction,
         "type-$11 acceleration uses its ROM record");
@@ -528,26 +521,23 @@ floor, spring, nmiFrameCounter: 0);
     // first movement frame invokes the shared variable-height cutoff before displacement.
     SamusPosturePoseTransitions.ApplyMorphBallPoseChange(spring, SamusPoseId.SpringBallGroundRightPose);
     SamusPosturePoseTransitions.ApplySpringBallJump(spring, SamusPoseId.SpringBallJumpRightPose);
-    AssertEqual(4, spring.Kinematics.YSpeed.Whole, "Spring Ball launch whole speed");
-    AssertEqual(0xe000, spring.Kinematics.YSpeed.Fraction, "Spring Ball launch subspeed");
+    AssertEqual(4, spring.Kinematics.VerticalVelocity.Speed.Whole, "Spring Ball launch whole speed");
+    AssertEqual(0xe000, spring.Kinematics.VerticalVelocity.Speed.Fraction, "Spring Ball launch subspeed");
     SamusMorphBallMovement.StepSpringBallInAir(
-empty, spring, controllerInput: 0, nmiFrameCounter: 0);
-    AssertEqual(SamusVerticalDirection.Down, spring.Kinematics.YDirection, "released Spring Ball jump cuts upward arc");
+empty, spring, controllerInput: 0, frameCounter: 0, roomObjects: SamusRoomObjectFixtures.Uninstalled);
+    AssertEqual(SamusVerticalDirection.Down, spring.Kinematics.VerticalVelocity.Direction, "released Spring Ball jump cuts upward arc");
 
     // The no-Jump hard impact stores the distinctive `$0601` state. A held-Jump impact
     // instead clears that state and immediately relaunches through Make_Samus_Jump.
     SamusPosturePoseTransitions.ApplyMorphBallPoseChange(spring, SamusPoseId.SpringBallFallingRightPose);
-    spring.Kinematics.YSpeed = new SnesUnsignedSixteenSixteen(3, 0);
-    spring.Kinematics.YDirection = SamusVerticalDirection.Down;
-    AssertTrue(!SamusPosturePoseTransitions.ApplySpringBallLanding(spring, controllerInput: 0),
-        "Spring Ball hard impact rebounds");
-    AssertEqual(SamusBallBounceState.SpringBallFirstRebound, spring.MorphBallBounceState, "Spring Ball first bounce state");
-    var springLandingAnimation = new AnimationResult(spring.AnimationFrame, spring.AnimationFrameTimer.RawValue);
-    AssertTrue(!SamusPosturePoseTransitions.ApplySpringBallLanding(spring, SnesButton.A),
-        "held Jump immediately relaunches Spring Ball");
-    AssertEqual(SamusBallBounceState.None, spring.MorphBallBounceState, "held-Jump relaunch clears bounce state");
+    spring.Kinematics.VerticalVelocity = SamusVerticalVelocityConstants.Of(new UnsignedSixteenSixteen(3, 0), SamusVerticalDirection.Down);
+    SamusPosturePoseTransitions.ApplySpringBallLanding(spring, controllerInput: 0);
+    AssertEqual(SamusBallBounce.SpringBallFirst, spring.MorphBallBounceState, "Spring Ball first bounce state");
+    var springLandingAnimation = new AnimationResult(spring.AnimationNumber, spring.AnimationFrameTimer.RawValue);
+    SamusPosturePoseTransitions.ApplySpringBallLanding(spring, GameplayAction.Jump);
+    AssertEqual(null, spring.MorphBallBounceState, "held-Jump relaunch clears bounce state");
     AssertEqual(SamusPoseId.SpringBallFallingRightPose, spring.Pose, "held-Jump landing retains its existing airborne pose");
-    AssertEqual(springLandingAnimation, new AnimationResult(spring.AnimationFrame, spring.AnimationFrameTimer.RawValue),
+    AssertEqual(springLandingAnimation, new AnimationResult(spring.AnimationNumber, spring.AnimationFrameTimer.RawValue),
         "held-Jump landing does not restart the rolling animation");
 
     // F1FC/F25E branch on the sign of the wrapping word subtraction speed-3.
@@ -557,26 +547,25 @@ empty, spring, controllerInput: 0, nmiFrameCounter: 0);
         { new SamusMorphBallVerifySamusMorphBallMovementCase2(2, false), new SamusMorphBallVerifySamusMorphBallMovementCase2(3, true), new SamusMorphBallVerifySamusMorphBallMovementCase2(0xffff, false), new SamusMorphBallVerifySamusMorphBallMovementCase2(0x8002, true), new SamusMorphBallVerifySamusMorphBallMovementCase2(0x8003, false) })
     foreach (bool springEquipped in new[] { false, true })
     {
-        var impact = new SamusState
+        var impact = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
         {
             Pose = springEquipped ? SamusPoseId.SpringBallFallingRightPose : SamusPoseId.MorphBallFallingRightPose,
-            EquippedItems = (SamusEquipmentFlags)((ushort)(SamusEquipmentFlags.MorphBall |
-                (springEquipped ? SamusEquipmentFlags.SpringBall : 0))),
+            EquippedItems = (SamusEquipmentFlags.MorphBall | (springEquipped ? SamusEquipmentFlags.SpringBall : 0)),
         };
         SamusPoseMetadata.RefreshCollisionRadii(impact);
         SamusPresentation.InitializeAnimation(impact);
-        impact.Kinematics.YSpeed = impact.Kinematics.YSpeed.WithWhole(impactSpeed);
-        impact.HorizontalSpeed.BaseSpeed = new SnesUnsignedSixteenSixteen(1, 0x8000);
+        impact.Kinematics.VerticalVelocity = impact.Kinematics.VerticalVelocity.WithSpeed(impact.Kinematics.VerticalVelocity.Speed.WithWhole(impactSpeed));
+        impact.HorizontalSpeed.BaseSpeed = new UnsignedSixteenSixteen(1, 0x8000);
         impact.HorizontalSpeed.AccelerationMode = SamusAccelerationMode.Decelerating;
-        bool grounded = springEquipped
-            ? SamusPosturePoseTransitions.ApplySpringBallLanding(impact, controllerInput: 0)
-            : SamusPosturePoseTransitions.ApplyMorphBallLanding(impact);
-        AssertEqual(!rebounds, grounded, $"ball landing signed threshold {impactSpeed:X4}, spring={springEquipped}");
+        if (springEquipped)
+            SamusPosturePoseTransitions.ApplySpringBallLanding(impact, controllerInput: 0);
+        else
+            SamusPosturePoseTransitions.ApplyMorphBallLanding(impact);
         AssertEqual(rebounds
-            ? springEquipped ? SamusBallBounceState.SpringBallFirstRebound : SamusBallBounceState.FirstRebound
-            : SamusBallBounceState.None, impact.MorphBallBounceState,
+            ? springEquipped ? SamusBallBounce.SpringBallFirst : SamusBallBounce.MorphBallFirst
+            : null, impact.MorphBallBounceState,
             "signed threshold preserves the selected bounce family");
-        AssertEqual(rebounds ? 0x00018000u : 0u, impact.HorizontalSpeed.BaseFixed,
+        AssertEqual(rebounds ? 0x00018000u : 0u, impact.HorizontalSpeed.BaseSpeed.RawValue,
             "Only settled ball landing clears both base-speed words");
         AssertEqual(rebounds ? SamusAccelerationMode.Decelerating : SamusAccelerationMode.Accelerating, impact.HorizontalSpeed.AccelerationMode,
             "Both ball families share settled-landing acceleration cleanup");
@@ -586,50 +575,50 @@ empty, spring, controllerInput: 0, nmiFrameCounter: 0);
     // constructor injects damage, radii, durations, or animation endpoints into a slot.
     InstallMorphBombProjectileFixture(bus);
     InstallPowerBombFixedColorFixture(bus);
-    InstallBombReactionPlmFixture(bus);
+    InstallBombReactionObjectFixture(bus);
 
-    var noBombItemSamus = new SamusState
+    var noBombItemSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Pose = SamusPoseId.MorphBallGroundRightPose,
-        EquippedItems = (SamusEquipmentFlags)0x0004,
+        EquippedItems = SamusEquipmentFlags.MorphBall,
         Position = FixedPosition<RoomPixels>.FromWhole(new(48, 57)),
     };
     SamusPoseMetadata.RefreshCollisionRadii(noBombItemSamus);
     var noBombItemSystem = CreateBombFixture();
-    noBombItemSystem.StepFrame(new SamusTerrain { Level = floor }, noBombItemSamus, SnesButton.X, SnesButton.X);
-    AssertTrue(noBombItemSystem.BombCounter == 0 && noBombItemSystem.Slots.All(slot => !slot.IsActive),
+    noBombItemSystem.StepFrame(new SamusTerrain { Level = floor, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, noBombItemSamus, GameplayAction.Shoot, GameplayAction.Shoot);
+    AssertTrue(noBombItemSystem.BombCounter == 0 && noBombItemSystem.Bombs.All(slot => !slot.IsActive),
         "bomb item bit gates placement");
 
-    var bombProjectileSamus = new SamusState
+    var bombProjectileSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Pose = SamusPoseId.MorphBallGroundRightPose,
-        EquippedItems = (SamusEquipmentFlags)0x1004,
+        EquippedItems = (SamusEquipmentFlags.MorphBall | SamusEquipmentFlags.Bombs),
         Position = FixedPosition<RoomPixels>.FromWhole(new(48, 57)),
     };
     SamusPoseMetadata.RefreshCollisionRadii(bombProjectileSamus);
     var bombs = CreateBombFixture();
-    bombs.StepFrame(new SamusTerrain { Level = floor }, bombProjectileSamus, SnesButton.X, SnesButton.X);
-    AssertTrue(bombs.Slots[0].IsActive && bombs.Slots.Skip(1).All(slot => !slot.IsActive),
+    bombs.StepFrame(new SamusTerrain { Level = floor, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, bombProjectileSamus, GameplayAction.Shoot, GameplayAction.Shoot);
+    AssertTrue(bombs.Bombs[0].IsActive && bombs.Bombs.Skip(1).All(slot => !slot.IsActive),
         "first normal bomb uses physical slot zero");
     AssertEqual(1, bombs.BombCounter, "placement increments native bomb counter");
-    AssertEqual(0x0010, bombs.CooldownTimer.RawValue, "normal bomb loads cooldown table entry five");
-    AssertEqual(59, bombs.Slots[0].BombTimer.RawValue, "placement frame immediately decrements timer 60 to 59");
-    AssertEqual(0x001e, bombs.Slots[0].Damage, "bomb damage follows bank-$93 data pointer");
-    AssertEqual(0xad45, bombs.Slots[0].SpritemapPointer, "first instruction selects ROM bomb spritemap");
+    AssertEqual(0x0010, bombs.CooldownTimer, "normal bomb loads cooldown table entry five");
+    AssertEqual(59, bombs.Bombs[0].Fuse.UpdatesLeft, "placement frame immediately decrements timer 60 to 59");
+    AssertEqual(0x001e, bombs.Bombs[0].HeldBomb().Damage, "bomb damage follows bank-$93 data pointer");
+    AssertEqual(0xad45, bombs.Bombs[0].SpritemapPointer, "first instruction selects ROM bomb spritemap");
     ProjectileDrawArtwork bombArtwork = InstalledFixtures.ProjectileArtwork();
     AssertProjectileEntry(
-        DrawnEntries(frame => bombs.Draw(frame, layer1: new(0, 0), bombArtwork)),
-        new SpriteSource(SpriteSourceKind.SamusBomb, 0), bombArtwork.Sprites.Frame(checked((ushort)bombs.Slots[0].SpritemapPointer)), bombArtwork,
-        new Position16<ScreenPixels>(bombs.Slots[0].Position.X.Whole, bombs.Slots[0].Position.Y.Whole), "Bomb");
-    AssertEqual(4, bombs.Slots[0].Radius.X, "first instruction publishes ROM X radius");
-    AssertEqual(4, bombs.Slots[0].Radius.Y, "first instruction publishes ROM Y radius");
+        DrawnEntries(frame => bombs.Draw(frame, cameraPosition: new(0, 0), bombArtwork)),
+        new SpriteSource(SpriteSourceKind.SamusBomb), ProjectileSheetFrames.ProjectileFrame(ProjectileSpriteNative.Projectile(bombs.Bombs[0].SpritemapPointer)), SamusBeamCombinations.Of(bombProjectileSamus.EquippedBeams),
+        new Position16<ScreenPixels>(bombs.Bombs[0].Position.X.Whole, bombs.Bombs[0].Position.Y.Whole), "Bomb");
+    AssertEqual(4, bombs.Bombs[0].Radius.X, "first instruction publishes ROM X radius");
+    AssertEqual(4, bombs.Bombs[0].Radius.Y, "first instruction publishes ROM Y radius");
 
     // A new edge during the active low-byte cooldown is rejected without incrementing the
     // aggregate. Release is a separate frame so ControllerInputState-like edge semantics
     // are represented explicitly in this direct subsystem test.
-    bombs.StepFrame(new SamusTerrain { Level = floor }, bombProjectileSamus, 0, 0);
-    bombs.StepFrame(new SamusTerrain { Level = floor }, bombProjectileSamus, SnesButton.X, SnesButton.X);
-    AssertTrue(bombs.Slots.Skip(1).All(slot => !slot.IsActive),
+    bombs.StepFrame(new SamusTerrain { Level = floor, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, bombProjectileSamus, 0, 0);
+    bombs.StepFrame(new SamusTerrain { Level = floor, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, bombProjectileSamus, GameplayAction.Shoot, GameplayAction.Shoot);
+    AssertTrue(bombs.Bombs.Skip(1).All(slot => !slot.IsActive),
         "active bomb cooldown rejects another edge");
     AssertEqual(1, bombs.BombCounter, "rejected edge does not alter bomb counter");
 
@@ -639,115 +628,117 @@ empty, spring, controllerInput: 0, nmiFrameCounter: 0);
         TestAddressSpace fixtureBus,
         RoomLevelData fixtureFloor)
     {
-        var fixtureSamus = new SamusState
+        var fixtureSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
         {
             Pose = SamusPoseId.MorphBallGroundRightPose,
-            EquippedItems = (SamusEquipmentFlags)0x1004,
+            EquippedItems = (SamusEquipmentFlags.MorphBall | SamusEquipmentFlags.Bombs),
             Position = FixedPosition<RoomPixels>.FromWhole(new(48, 57)),
         };
         SamusPoseMetadata.RefreshCollisionRadii(fixtureSamus);
         var fixtureSystem = CreateBombFixture();
-        fixtureSystem.StepFrame(new SamusTerrain { Level = fixtureFloor }, fixtureSamus, SnesButton.X, SnesButton.X);
-        while (fixtureSystem.Slots[0].BombTimer.RawValue > 9)
-            fixtureSystem.StepFrame(new SamusTerrain { Level = fixtureFloor }, fixtureSamus, 0, 0);
+        fixtureSystem.StepFrame(new SamusTerrain { Level = fixtureFloor, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, fixtureSamus, GameplayAction.Shoot, GameplayAction.Shoot);
+        while (fixtureSystem.Bombs[0].Fuse.UpdatesLeft > 9)
+            fixtureSystem.StepFrame(new SamusTerrain { Level = fixtureFloor, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, fixtureSamus, 0, 0);
         return new MakeDirectionFixtureResult(fixtureSystem, fixtureSamus);
     }
 
-    foreach ((ushort samusX, SamusBombJumpDirection expectedDirection, byte expectedWord) in new SamusMorphBallVerifySamusMorphBallMovementCase3[]
+    foreach ((ushort samusX, SamusBombJumpDirection expectedDirection) in new SamusMorphBallVerifySamusMorphBallMovementCase3[]
     {
-        new SamusMorphBallVerifySamusMorphBallMovementCase3(47, SamusBombJumpDirection.Left, 1),
-        new SamusMorphBallVerifySamusMorphBallMovementCase3(48, SamusBombJumpDirection.Straight, 2),
-        new SamusMorphBallVerifySamusMorphBallMovementCase3(49, SamusBombJumpDirection.Right, 3),
+        new SamusMorphBallVerifySamusMorphBallMovementCase3(47, SamusBombJumpDirection.Left),
+        new SamusMorphBallVerifySamusMorphBallMovementCase3(48, SamusBombJumpDirection.Straight),
+        new SamusMorphBallVerifySamusMorphBallMovementCase3(49, SamusBombJumpDirection.Right),
     })
     {
         (SamusBombProjectileSystem directionSystem, SamusState directionSamus) =
             MakeDirectionFixture(bus, floor);
         directionSamus.Position = directionSamus.Position.WithWholeX(samusX);
-        BombProjectileFrameResult timerEight = directionSystem.StepFrame(new SamusTerrain { Level = floor }, directionSamus, 0, 0);
-        AssertEqual(expectedDirection, timerEight.PublishedBombJumpDirection,
-            $"timer-eight bomb direction at Samus X {samusX}");
-        AssertEqual(expectedWord, directionSamus.BombJumpDirection,
-            "bank-$A0 publishes low byte without command bit");
-        AssertTrue(!directionSamus.BombJumpStarting,
+        directionSystem.StepFrame(new SamusTerrain { Level = floor, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, directionSamus, 0, 0);
+        AssertEqual(SamusBombJump.FromBlast(expectedDirection), directionSamus.BombJump,
+            "bank-$A0 publishes the direction as a request pose handling has not accepted");
+        AssertTrue(directionSamus.BombJumpPhase != SamusBombJumpPhase.Starting,
             "timer-eight overlap does not start movement in same frame");
     }
 
     // Continue the original straight fixture through timer zero. It must enter fast art at
     // fifteen, publish direction at eight, emit a five-block no-op reaction cross at zero,
     // animate all five explosion records, execute delete, and decrement BombCounter.
-    while (bombs.Slots[0].BombTimer.RawValue > 15)
-        bombs.StepFrame(new SamusTerrain { Level = floor }, bombProjectileSamus, 0, 0);
-    AssertTrue(bombs.Slots[0].InstructionPointer >= 0x9fe3,
+    while (bombs.Bombs[0].Fuse.UpdatesLeft > 15)
+        bombs.StepFrame(new SamusTerrain { Level = floor, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, bombProjectileSamus, 0, 0);
+    AssertTrue(bombs.Bombs[0].InstructionPointer >= 0x9fe3,
         "timer fifteen advances the live instruction pointer into fast animation");
-    while (bombs.Slots[0].BombTimer.RawValue > 8)
-        bombs.StepFrame(new SamusTerrain { Level = floor }, bombProjectileSamus, 0, 0);
-    AssertEqual(2, bombProjectileSamus.BombJumpDirection,
+    while (bombs.Bombs[0].Fuse.UpdatesLeft > 8)
+        bombs.StepFrame(new SamusTerrain { Level = floor, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, bombProjectileSamus, 0, 0);
+    AssertEqual(SamusBombJump.FromBlast(SamusBombJumpDirection.Straight), bombProjectileSamus.BombJump,
         "same-X timer-eight overlap publishes straight direction");
     AssertTrue(SamusPoseMetadata.TrySetupPublishedBombJump(bombProjectileSamus, 
 
             floor,
             timeIsFrozen: false,
-            nmiFrameCounter: 0, controllerNewInput: 0),
+            frameCounter: 0, controllerNewInput: 0, roomObjects: SamusRoomObjectFixtures.Uninstalled),
         "following alpha consumes published morphed bomb jump");
-    AssertEqual(0x0802, bombProjectileSamus.BombJumpDirection,
-        "morphed setup adds command-three bit on following frame");
+    AssertEqual(SamusBombJump.FromBlast(SamusBombJumpDirection.Straight).Arm(), bombProjectileSamus.BombJump,
+        "morphed setup accepts the request on the following frame");
 
-    BombProjectileFrameResult explosion = default;
-    while (!bombs.Slots[0].IsExploding)
-        explosion = bombs.StepFrame(new SamusTerrain { Level = floor }, bombProjectileSamus, 0, 0);
-    AssertTrue(bombs.Slots[0].IsExploding, "timer zero selects bomb explosion list");
-    AssertEqual(0x0501, bombs.Slots[0].Type, "first explosion pass marks block cross handled");
-    AssertEqual(0x8000, floor.GetCollisionBlockByIndex(4 * width + 3).PackedWord.Raw,
+    while (!bombs.Bombs[0].IsExploding)
+    {
+        // Each pass is an update of its own; the bombs' record keeps only its requests.
+        bombs.AudioRequests.BeginRecordedUpdate();
+        bombs.StepFrame(new SamusTerrain { Level = floor, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, bombProjectileSamus, 0, 0);
+    }
+    AssertTrue(bombs.Bombs[0].IsExploding, "timer zero selects bomb explosion list");
+    AssertEqual(SamusBombProjectileSystem.NormalBombType, bombs.Bombs[0].HeldBomb().Type, "the exploding bomb stays a bomb");
+    AssertTrue(bombs.Bombs[0].HasReactedToTerrain, "first explosion pass marks block cross handled");
+    AssertEqual(RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.SolidBlock), floor.GetCollisionBlockByIndex(4 * width + 3).Terrain,
         "bottom reaction leaves the fixture solid floor intact without inventing a PLM");
-    AssertEqual(1, (explosion.SoundRequests ?? throw new InvalidOperationException("Verification requires explosion.SoundRequests.")).Count,
-        "normal bomb fuse expiry publishes exactly one sound request");
+    AssertEqual(1, bombs.AudioRequests.SoundRequests.Count,
+        "normal bomb fuse expiry queues exactly one sound request");
     AssertEqual(
-        new SoundRequest(SoundEffectLibrary2Sounds.BombExplosion, 6),
-        explosion.SoundRequests[0],
-        "normal bomb fuse expiry queues cartridge library-two sound eight with Max6");
+        new SoundRequest(EnemySound.BombExplosion, SoundRequestPriority.Normal),
+        bombs.AudioRequests.SoundRequests[0],
+        "normal bomb fuse expiry requests the bomb explosion at normal priority");
 
     for (int tick = 0; tick < 20 && bombs.BombCounter != 0; tick++)
-        bombs.StepFrame(new SamusTerrain { Level = floor }, bombProjectileSamus, 0, 0);
+        bombs.StepFrame(new SamusTerrain { Level = floor, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, bombProjectileSamus, 0, 0);
     AssertEqual(0, bombs.BombCounter, "explosion delete decrements bomb counter");
-    AssertTrue(!bombs.Slots[0].IsActive, "delete opcode clears complete bomb slot");
+    AssertTrue(!bombs.Bombs[0].IsActive, "delete opcode clears complete bomb slot");
 
     // A charged beam carried into Morph Ball is not a sixth projectile family. `$90:C0AB`
     // waits while Shoot+Down remain held, then `$90:D849` fills every ordinary bomb slot
     // from the ROM table as soon as Down is released. The standard bomb interpreter runs
     // later in that same frame, so fuses and positions below include their first tick.
-    var spreadSamus = new SamusState
+    var spreadSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Pose = SamusPoseId.MorphBallGroundRightPose,
         EquippedItems = (SamusEquipmentFlags.MorphBall | SamusEquipmentFlags.Bombs),
         Position = FixedPosition<RoomPixels>.FromWhole(new(80, 80)),
-        ProjectileFlareCounter = SamusBombSpreadRomData.RequiredChargeFrames,
-    };
+    }.WithBeamChargeCount(BeamChargeDefinitions.FullyChargedCounter);
     SamusPoseMetadata.RefreshCollisionRadii(spreadSamus);
     var spreadBombs = CreateBombFixture();
-    spreadBombs.StepFrame(new SamusTerrain { Level = empty }, spreadSamus, (SnesButton.X | SnesButton.Down), 0);
-    AssertTrue(spreadBombs.Slots.All(slot => !slot.IsActive),
+    spreadBombs.StepFrame(new SamusTerrain { Level = empty, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, spreadSamus, (GameplayAction.Shoot | GameplayAction.Down), 0);
+    AssertTrue(spreadBombs.Bombs.All(slot => !slot.IsActive),
         "held Down charges bomb spread without spawning");
-    AssertEqual(1, spreadSamus.BombSpreadChargeTimeoutCounter,
+    AssertEqual(1, spreadSamus.BombSpreadCharge.Age,
         "held Down advances native bomb-spread timeout");
 
-    BombProjectileFrameResult spreadReleased = spreadBombs.StepFrame(new SamusTerrain { Level = empty }, spreadSamus, SnesButton.X, 0);
-    AssertTrue(spreadBombs.Slots.All(slot => slot.IsActive && slot.IsBombSpread),
+    spreadBombs.AudioRequests.BeginRecordedUpdate();
+    bool spreadReleasedCharge = spreadBombs.StepFrameConsumingCharge(new SamusTerrain { Level = empty, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, spreadSamus, GameplayAction.Shoot, 0);
+    AssertTrue(spreadBombs.Bombs.All(slot => slot.IsActive && slot.IsBombSpread),
         "releasing Down while holding charged Shoot starts bomb spread");
-    AssertTrue(spreadReleased.BeamChargeConsumed,
+    AssertTrue(spreadReleasedCharge,
         "bomb spread publishes charge teardown to shared beam owner");
-    AssertEqual(1, (spreadReleased.SoundRequests ?? throw new InvalidOperationException("Verification requires spreadReleased.SoundRequests.")).Count,
-        "bomb spread publishes one charge-cancellation sound request");
+    AssertEqual(1, spreadBombs.AudioRequests.SoundRequests.Count,
+        "bomb spread queues one charge-cancellation sound request");
     AssertEqual(
-        new SoundRequest(SoundEffectLibrary1Sounds.CancelAll, 9),
-        spreadReleased.SoundRequests[0],
+        new SoundRequest(SamusSound.Silence, SoundRequestPriority.High),
+        spreadBombs.AudioRequests.SoundRequests[0],
         "bomb spread queues cartridge library-one sound two with Max9");
     AssertEqual(5, spreadBombs.BombCounter,
         "bomb spread occupies all five physical bomb slots");
-    AssertEqual(0x0010, spreadBombs.CooldownTimer.RawValue,
+    AssertEqual(0x0010, spreadBombs.CooldownTimer,
         "bomb spread selects non-beam cooldown entry five");
-    AssertEqual(0, spreadSamus.ProjectileFlareCounter,
+    AssertEqual(0, spreadSamus.BeamCharge.UpdatesHeld,
         "bomb spread clears mirrored flare counter");
-    AssertEqual(0, spreadSamus.BombSpreadChargeTimeoutCounter,
+    AssertEqual(0, spreadSamus.BombSpreadCharge.Age,
         "bomb spread clears its timeout counter");
 
     // `$90:BF9D` gives selected HUD item three priority over `$90:C0AB`. A charge
@@ -755,23 +746,20 @@ empty, spring, controllerInput: 0, nmiFrameCounter: 0);
     // Power Bombs remain selected: held Shoot without a new edge leaves both projectile
     // families untouched, exactly as the cartridge does. This is intentionally distinct
     // from selecting no HUD item and releasing Down in the spread test above.
-    var selectedPowerBombSpreadSamus = new SamusState
+    var selectedPowerBombSpreadSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Pose = SamusPoseId.MorphBallGroundRightPose,
-        EquippedItems = (SamusEquipmentFlags)((ushort)(
-            SamusEquipmentFlags.MorphBall |
-            SamusEquipmentFlags.Bombs)),
+        EquippedItems = (SamusEquipmentFlags.MorphBall | SamusEquipmentFlags.Bombs),
         SelectedHudItem = HudItem.PowerBomb,
         PowerBombs = 2,
         Position = FixedPosition<RoomPixels>.FromWhole(new(80, 80)),
-        ProjectileFlareCounter = SamusBombSpreadRomData.RequiredChargeFrames,
-    };
+    }.WithBeamChargeCount(BeamChargeDefinitions.FullyChargedCounter);
     SamusPoseMetadata.RefreshCollisionRadii(selectedPowerBombSpreadSamus);
     var selectedPowerBombSpreadBombs = CreateBombFixture();
-    selectedPowerBombSpreadBombs.StepFrame(new SamusTerrain { Level = empty }, selectedPowerBombSpreadSamus, SnesButton.X, 0);
-    AssertTrue(selectedPowerBombSpreadBombs.Slots.All(slot => !slot.IsBombSpread),
+    selectedPowerBombSpreadBombs.StepFrame(new SamusTerrain { Level = empty, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, selectedPowerBombSpreadSamus, GameplayAction.Shoot, 0);
+    AssertTrue(selectedPowerBombSpreadBombs.Bombs.All(slot => !slot.IsBombSpread),
         "selected Power Bomb bypasses charged regular-bomb spread");
-    AssertTrue(selectedPowerBombSpreadBombs.Slots.All(slot => !slot.IsActive),
+    AssertTrue(selectedPowerBombSpreadBombs.Bombs.All(slot => !slot.IsActive),
         "held Shoot without a new edge does not place the selected Power Bomb");
     AssertEqual(0, selectedPowerBombSpreadBombs.BombCounter,
         "selected Power Bomb charge state leaves all five bomb slots unused");
@@ -783,12 +771,12 @@ empty, spring, controllerInput: 0, nmiFrameCounter: 0);
     ushort[] expectedSpreadXSub = [0, 0x8000, 0, 0x8000, 0];
     ushort[] expectedSpreadY = [80, 79, 78, 79, 80];
     ushort[] expectedSpreadYSub = [0, 0, 0x8000, 0, 0];
-    for (int index = 0; index < SamusBombSpreadRomData.SlotCount; index++)
+    for (int index = 0; index < MorphBallBombDefinitions.PlaceCount; index++)
     {
-        SamusBombProjectileSlot slot = spreadBombs.Slots[index];
+        SamusBomb slot = spreadBombs.Bombs[index];
         AssertTrue(slot.IsBombSpread, $"spread slot {index} selects spread pre-instruction");
-        AssertEqual(0x8500, slot.Type, $"spread slot {index} uses bomb family/type `$8500`");
-        AssertEqual(expectedSpreadTimers[index], slot.BombTimer.RawValue,
+        AssertEqual(SamusBombProjectileSystem.NormalBombType, slot.HeldBomb().Type, $"spread slot {index} holds a bomb");
+        AssertEqual(expectedSpreadTimers[index], slot.Fuse.UpdatesLeft,
             $"spread slot {index} consumes first ROM fuse tick");
         AssertEqual(expectedSpreadX[index], slot.Position.X.Whole,
             $"spread slot {index} applies encoded X velocity");
@@ -803,83 +791,82 @@ empty, spring, controllerInput: 0, nmiFrameCounter: 0);
     // Force one already-launched spread bomb's next point step through the synthetic
     // floor. The real pre-instruction must undo penetration and restore its original
     // negative bounce velocity rather than freezing or reusing generic Samus collision.
-    SamusBombProjectileSlot bouncingSpread = spreadBombs.Slots[2];
-    bouncingSpread.Position = bouncingSpread.Position.WithWholeX(48).WithFractionX(0).WithWholeY(63).WithFractionY(0);
-    bouncingSpread.BombSpreadHorizontal = BombSpreadHorizontalVelocity.FromLaunchWord(0);
-    bouncingSpread.BombSpreadVerticalVelocity = SnesSignedSixteenSixteen.FromParts(1, 0);
-    bouncingSpread.BombSpreadLaunchVelocity = SnesSignedSixteenSixteen.FromParts(-2, 0x8000);
-    spreadBombs.StepFrame(new SamusTerrain { Level = floor }, spreadSamus, 0, 0);
+    SamusBomb bouncingSpread = spreadBombs.Bombs[2];
+    bouncingSpread.HeldBomb().Position = bouncingSpread.Position.WithWholeX(48).WithFractionX(0).WithWholeY(63).WithFractionY(0);
+    var bouncingFlight = new BombSpreadFlight(SignedSixteenSixteen.Zero, SignedSixteenSixteen.FromParts(-2, 0x8000))
+    {
+        VerticalVelocity = SignedSixteenSixteen.FromParts(1, 0),
+    };
+    bouncingSpread.HeldBomb().SpreadFlight = bouncingFlight;
+    spreadBombs.StepFrame(new SamusTerrain { Level = floor, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, spreadSamus, 0, 0);
     AssertEqual(63, bouncingSpread.Position.Y.Whole,
         "spread-bomb floor collision undoes penetrating Y movement");
-    AssertEqual(0xfffe, bouncingSpread.BombSpreadYVelocity,
+    AssertEqual(0xfffe, bouncingFlight.VerticalVelocity.UnsignedWholePixels,
         "falling spread bomb restores launch velocity on floor bounce");
-    AssertEqual(0x8000, bouncingSpread.BombSpreadYSubvelocity,
+    AssertEqual(0x8000, bouncingFlight.VerticalVelocity.Fraction,
         "falling spread bomb restores ROM fractional launch speed");
 
     // The Down timeout is intentionally quantized by bits six/seven. `$BF -> $C0` waits
     // one final frame; the next held frame forces the same five-slot launch.
-    var timeoutSamus = new SamusState
+    var timeoutSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Pose = SamusPoseId.MorphBallGroundRightPose,
         EquippedItems = (SamusEquipmentFlags.MorphBall | SamusEquipmentFlags.Bombs),
         Position = FixedPosition<RoomPixels>.FromWhole(new(80, 80)),
-        ProjectileFlareCounter = SamusBombSpreadRomData.RequiredChargeFrames,
-        BombSpreadChargeTimeoutCounter = 0x00bf,
-    };
+        BombSpreadCharge = UpdateCountdownAccess.AtAge(SuperMetroid.Core.Samus.Projectiles.MorphBallBombDefinitions.DownChargeTimeoutUpdates, 0x00bf),
+    }.WithBeamChargeCount(BeamChargeDefinitions.FullyChargedCounter);
     SamusPoseMetadata.RefreshCollisionRadii(timeoutSamus);
     var timeoutBombs = CreateBombFixture();
-    timeoutBombs.StepFrame(new SamusTerrain { Level = empty }, timeoutSamus, (SnesButton.X | SnesButton.Down), 0);
-    AssertTrue(timeoutBombs.Slots.All(slot => !slot.IsActive),
+    timeoutBombs.StepFrame(new SamusTerrain { Level = empty, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, timeoutSamus, (GameplayAction.Shoot | GameplayAction.Down), 0);
+    AssertTrue(timeoutBombs.Bombs.All(slot => !slot.IsActive),
         "timeout `$BF` advances to `$C0` before forced launch");
-    AssertEqual(0x00c0, timeoutSamus.BombSpreadChargeTimeoutCounter,
+    AssertEqual(0x00c0, timeoutSamus.BombSpreadCharge.Age,
         "last held charging frame reaches timeout threshold");
-    timeoutBombs.StepFrame(new SamusTerrain { Level = empty }, timeoutSamus, (SnesButton.X | SnesButton.Down), 0);
-    AssertTrue(timeoutBombs.Slots.All(slot => slot.IsActive && slot.IsBombSpread),
+    timeoutBombs.StepFrame(new SamusTerrain { Level = empty, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, timeoutSamus, (GameplayAction.Shoot | GameplayAction.Down), 0);
+    AssertTrue(timeoutBombs.Bombs.All(slot => slot.IsActive && slot.IsBombSpread),
         "timeout `$C0` forces launch even while Down remains held");
 
     // Releasing Shoot in ball form cancels an inherited flare without placing a normal
     // bomb. Runtime consumes this publication to clear actual beam-flare animation state,
     // restore the suit palette, and queue the same library-one cancellation sound.
-    var cancelledSpreadSamus = new SamusState
+    var cancelledSpreadSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Pose = SamusPoseId.MorphBallGroundRightPose,
         EquippedItems = (SamusEquipmentFlags.MorphBall | SamusEquipmentFlags.Bombs),
-        ProjectileFlareCounter = SamusBombSpreadRomData.RequiredChargeFrames,
-    };
+    }.WithBeamChargeCount(BeamChargeDefinitions.FullyChargedCounter);
     var cancelledSpreadBombs = CreateBombFixture();
-    BombProjectileFrameResult cancelledSpread = cancelledSpreadBombs.StepFrame(new SamusTerrain { Level = empty }, cancelledSpreadSamus, 0, 0);
-    AssertTrue(cancelledSpread.BeamChargeConsumed,
+    AssertTrue(cancelledSpreadBombs.StepFrameConsumingCharge(new SamusTerrain { Level = empty, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, cancelledSpreadSamus, 0, 0),
         "released Shoot publishes carried-charge cancellation");
-    AssertTrue(cancelledSpreadBombs.Slots.All(slot => !slot.IsActive),
+    AssertTrue(cancelledSpreadBombs.Bombs.All(slot => !slot.IsActive),
         "charge cancellation does not place an ordinary bomb");
 
     // Selected HUD item three takes the power-bomb branch even without the normal Bomb
     // item bit. Placement consumes one round, locks `$0CEA`, initializes type `$0300` from
     // the literal bank-$93 record, and installs cooldown table entry three (`$28`).
-    var powerBombSamus = new SamusState
+    var powerBombSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Pose = SamusPoseId.MorphBallGroundRightPose,
-        EquippedItems = (SamusEquipmentFlags)0x0004,
+        EquippedItems = SamusEquipmentFlags.MorphBall,
         SelectedHudItem = HudItem.PowerBomb,
         PowerBombs = 2,
         Position = FixedPosition<RoomPixels>.FromWhole(new(48, 48)),
     };
     SamusPoseMetadata.RefreshCollisionRadii(powerBombSamus);
     var powerBombs = CreateBombFixture();
-    powerBombs.StepFrame(new SamusTerrain { Level = floor }, powerBombSamus, SnesButton.X, SnesButton.X);
-    AssertTrue(powerBombs.Slots[0].IsActive && powerBombs.Slots.Skip(1).All(slot => !slot.IsActive),
+    powerBombs.StepFrame(new SamusTerrain { Level = floor, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, powerBombSamus, GameplayAction.Shoot, GameplayAction.Shoot);
+    AssertTrue(powerBombs.Bombs[0].IsActive && powerBombs.Bombs.Skip(1).All(slot => !slot.IsActive),
         "selected power bomb uses first physical bomb slot");
     AssertEqual(1, powerBombSamus.PowerBombs,
         "power-bomb placement decrements ammo exactly once");
     AssertEqual(HudItem.PowerBomb, powerBombSamus.SelectedHudItem,
         "remaining power-bomb ammo retains HUD selection");
-    AssertEqual(0x0028, powerBombs.CooldownTimer.RawValue,
+    AssertEqual(0x0028, powerBombs.CooldownTimer,
         "power bomb loads non-beam cooldown table entry three");
-    AssertEqual(0x0300, powerBombs.Slots[0].Type,
-        "power-bomb projectile family is HUD index in high byte");
-    AssertEqual(0x00c8, powerBombs.Slots[0].Damage,
+    AssertEqual(SamusBombProjectileSystem.PowerBombType, powerBombs.Bombs[0].HeldBomb().Type,
+        "the placed projectile is a Power Bomb");
+    AssertEqual(0x00c8, powerBombs.Bombs[0].HeldBomb().Damage,
         "power-bomb damage follows bank-$93 type-three data");
-    AssertEqual(0xab97, powerBombs.Slots[0].SpritemapPointer,
+    AssertEqual(0xab97, powerBombs.Bombs[0].SpritemapPointer,
         "power-bomb placement selects first retail slow-list spritemap");
     AssertTrue(powerBombs.PowerBombExplosion.IsArmed,
         "placement sets negative native power-bomb flag");
@@ -889,107 +876,109 @@ empty, spring, controllerInput: 0, nmiFrameCounter: 0);
     // `$90:C157` shares the normal bomb's 60->15 timing and adds `$1C` to the live
     // instruction pointer. A second selected-item edge is rejected by the armed flag
     // before helper two can perturb either aggregate counter.
-    powerBombs.StepFrame(new SamusTerrain { Level = floor }, powerBombSamus, 0, 0);
-    powerBombs.StepFrame(new SamusTerrain { Level = floor }, powerBombSamus, SnesButton.X, SnesButton.X);
-    AssertTrue(powerBombs.Slots.Skip(1).All(slot => !slot.IsActive),
+    powerBombs.StepFrame(new SamusTerrain { Level = floor, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, powerBombSamus, 0, 0);
+    powerBombs.StepFrame(new SamusTerrain { Level = floor, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, powerBombSamus, GameplayAction.Shoot, GameplayAction.Shoot);
+    AssertTrue(powerBombs.Bombs.Skip(1).All(slot => !slot.IsActive),
         "negative power-bomb flag rejects a second placement");
     AssertEqual(1, powerBombs.BombCounter,
         "armed rejection preserves bomb aggregate");
-    while (powerBombs.Slots[0].BombTimer.RawValue > 15)
-        powerBombs.StepFrame(new SamusTerrain { Level = floor }, powerBombSamus, 0, 0);
-    AssertTrue(powerBombs.Slots[0].InstructionPointer >= 0x9fa3,
+    while (powerBombs.Bombs[0].Fuse.UpdatesLeft > 15)
+        powerBombs.StepFrame(new SamusTerrain { Level = floor, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, powerBombSamus, 0, 0);
+    AssertTrue(powerBombs.Bombs[0].InstructionPointer >= 0x9fa3,
         "power-bomb timer fifteen enters retail fast list");
     OamBuffer armedPowerBombOam = SpriteFrameBuffer.DrawnOam(frame =>
-        powerBombs.Draw(frame, layer1: new(0, 0), InstalledFixtures.ProjectileArtwork()));
+        powerBombs.Draw(frame, cameraPosition: new(0, 0), InstalledFixtures.ProjectileArtwork()));
     AssertTrue(armedPowerBombOam.LastFinalizedSpriteCount > 0,
         "armed Power Bomb draws its fast-list spritemap before detonation");
 
-    BombProjectileFrameResult powerBombFuse = default;
     while (!powerBombs.PowerBombExplosion.IsActive)
-        powerBombFuse = powerBombs.StepFrame(new SamusTerrain { Level = floor }, powerBombSamus, 0, 0);
-    AssertEqual(0, powerBombs.Slots[0].BombTimer.RawValue,
-        "$FFFF fuse sentinel is consumed by first mode-three collision call");
+    {
+        powerBombs.AudioRequests.BeginRecordedUpdate();
+        powerBombs.StepFrame(new SamusTerrain { Level = floor, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, powerBombSamus, 0, 0);
+    }
+    AssertEqual(0, powerBombs.Bombs[0].Fuse.UpdatesLeft,
+        "the fuse has run out once the explosion starts");
     AssertEqual(PowerBombExplosionPhase.PendingPreExplosionSetup,
-        powerBombs.PowerBombExplosion.Phase,
+        powerBombs.PowerBombExplosion.Blast.Phase,
         "fuse expiry allocates HDMA list without executing setup");
-    AssertEqual(0, powerBombs.PowerBombExplosion.PreExplosionRadius.RawValue,
+    AssertEqual(PowerBombRadius.Zero, powerBombs.PowerBombExplosion.Blast.PreExplosionRadius,
         "pre-explosion radius is not initialized during allocation");
-    AssertEqual(0x8000, powerBombs.PowerBombExplosion.Status,
-        "normal explosion publishes active status $8000");
+    AssertTrue(powerBombs.PowerBombExplosion.IsActive,
+        "normal explosion becomes active at its spawn");
     AssertEqual(
-        new SoundRequest(SoundEffectLibrary1Sounds.PowerBombExplosion, 15),
-        (powerBombFuse.SoundRequests ?? throw new InvalidOperationException("Verification requires powerBombFuse.SoundRequests.")).Single(),
+        new SoundRequest(SamusSound.PowerBombExplosion, SoundRequestPriority.Essential),
+        powerBombs.AudioRequests.SoundRequests.Single(),
         "power-bomb spawn queues cartridge library-one explosion sound");
     OamBuffer detonatedPowerBombOam = SpriteFrameBuffer.DrawnOam(frame =>
-        powerBombs.Draw(frame, layer1: new(0, 0), InstalledFixtures.ProjectileArtwork()));
+        powerBombs.Draw(frame, cameraPosition: new(0, 0), InstalledFixtures.ProjectileArtwork()));
     AssertEqual(0, detonatedPowerBombOam.LastFinalizedSpriteCount,
         "detonation-frame zero variable suppresses the placed Power Bomb sprite");
 
-    powerBombs.StepFrame(new SamusTerrain { Level = floor }, powerBombSamus, 0, 0);
-    AssertEqual(0x0400, powerBombs.PowerBombExplosion.PreExplosionRadius.RawValue,
+    powerBombs.StepFrame(new SamusTerrain { Level = floor, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, powerBombSamus, 0, 0);
+    AssertEqual(PowerBombRadius.FromWholePixels(4), powerBombs.PowerBombExplosion.Blast.PreExplosionRadius,
         "first HDMA pass initializes the 4.00-pixel radius without expanding it");
-    AssertEqual(PowerBombExplosionPhase.Inactive, powerBombs.PowerBombExplosion.RenderedPhase,
+    AssertEqual(PowerBombExplosionPhase.Inactive, powerBombs.PowerBombExplosion.Blast.RenderedPhase,
         "setup pass has not generated an explosion window");
 
     // The following HDMA pass runs the new pre-instruction. White pre-flash grows 4.00 by 48.00,
     // then the still-zero damaging radius scans the one-block rectangle's four duplicated
     // corners in bank-$94 top/left/bottom/right order.
-    powerBombs.StepFrame(new SamusTerrain { Level = floor }, powerBombSamus, 0, 0);
-    AssertEqual(0x3400, powerBombs.PowerBombExplosion.PreExplosionRadius.RawValue,
+    powerBombs.StepFrame(new SamusTerrain { Level = floor, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, powerBombSamus, 0, 0);
+    AssertEqual(PowerBombRadius.FromWholePixels(52), powerBombs.PowerBombExplosion.Blast.PreExplosionRadius,
         "first white pre-explosion frame applies $3000 speed");
-    AssertEqual(PowerBombRadius.FromRaw(0x2f80), powerBombs.PowerBombExplosion.RadiusSpeed,
+    AssertEqual(PowerBombRadius.FromPixels(47, 128), powerBombs.PowerBombExplosion.Blast.RadiusSpeed,
         "white pre-explosion subtracts $0080 acceleration");
 
     int whiteFlashFrames = 1;
-    while (powerBombs.PowerBombExplosion.Phase == PowerBombExplosionPhase.PreExplosionWhite)
+    while (powerBombs.PowerBombExplosion.Blast.Phase == PowerBombExplosionPhase.PreExplosionWhite)
     {
-        powerBombs.StepFrame(new SamusTerrain { Level = floor }, powerBombSamus, 0, 0);
+        powerBombs.StepFrame(new SamusTerrain { Level = floor, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, powerBombSamus, 0, 0);
         whiteFlashFrames++;
         AssertTrue(whiteFlashFrames < 32, "white pre-explosion phase terminates");
     }
     AssertEqual(PowerBombExplosionPhase.PreExplosionYellow,
-        powerBombs.PowerBombExplosion.Phase,
+        powerBombs.PowerBombExplosion.Blast.Phase,
         "white threshold advances to yellow shape phase");
-    AssertTrue(powerBombs.PowerBombExplosion.PreExplosionRadius.RawValue >= 0x9200,
-        "white phase crosses literal $9200 radius threshold");
-    AssertEqual(new PowerBombShapeCursor(PowerBombShapeStream.Yellow, 0), powerBombs.PowerBombExplosion.Shape,
-        "yellow pre-explosion starts at the first yellow shape");
+    AssertTrue(powerBombs.PowerBombExplosion.Blast.PreExplosionRadius >= PowerBombRadius.FromWholePixels(146),
+        "white phase crosses its 146-pixel radius threshold");
+    AssertEqual<int?>(null, powerBombs.PowerBombExplosion.Blast.RenderedOvalRadius,
+        "yellow pre-explosion shows its first oval on its next update");
 
-    StepFrames(4, _ => powerBombs.StepFrame(new SamusTerrain { Level = floor }, powerBombSamus, 0, 0));
+    StepFrames(4, _ => powerBombs.StepFrame(new SamusTerrain { Level = floor, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, powerBombSamus, 0, 0));
     AssertEqual(PowerBombExplosionPhase.ExplosionYellow,
-        powerBombs.PowerBombExplosion.Phase,
+        powerBombs.PowerBombExplosion.Blast.Phase,
         "four 192-byte yellow shapes advance to damaging explosion");
-    AssertEqual(0x0400, powerBombs.PowerBombExplosion.ExplosionRadius.RawValue,
+    AssertEqual(PowerBombRadius.FromWholePixels(4), powerBombs.PowerBombExplosion.Blast.ExplosionRadius,
         "damaging yellow explosion restarts at 4.00 pixels");
-    AssertEqual(PowerBombRadius.Zero, powerBombs.PowerBombExplosion.RadiusSpeed,
+    AssertEqual(PowerBombRadius.Zero, powerBombs.PowerBombExplosion.Blast.RadiusSpeed,
         "damaging yellow explosion restarts with zero speed");
 
     int yellowExplosionFrames = 0;
-    while (powerBombs.PowerBombExplosion.Phase == PowerBombExplosionPhase.ExplosionYellow)
+    while (powerBombs.PowerBombExplosion.Blast.Phase == PowerBombExplosionPhase.ExplosionYellow)
     {
-        powerBombs.StepFrame(new SamusTerrain { Level = floor }, powerBombSamus, 0, 0);
+        powerBombs.StepFrame(new SamusTerrain { Level = floor, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, powerBombSamus, 0, 0);
         yellowExplosionFrames++;
         AssertTrue(yellowExplosionFrames < 128, "yellow explosion reaches $8600 threshold");
     }
     AssertEqual(PowerBombExplosionPhase.ExplosionWhite,
-        powerBombs.PowerBombExplosion.Phase,
+        powerBombs.PowerBombExplosion.Blast.Phase,
         "yellow radius threshold advances to white shape phase");
-    AssertTrue(powerBombs.PowerBombExplosion.ExplosionRadius.RawValue >= 0x8600,
-        "yellow explosion crosses literal $8600 threshold");
-    AssertEqual(new PowerBombShapeCursor(PowerBombShapeStream.White, 0), powerBombs.PowerBombExplosion.Shape,
-        "white explosion starts at the first white ellipse shape");
+    AssertTrue(powerBombs.PowerBombExplosion.Blast.ExplosionRadius >= PowerBombRadius.FromWholePixels(134),
+        "yellow explosion crosses its 134-pixel threshold");
+    AssertEqual<int?>(null, powerBombs.PowerBombExplosion.Blast.RenderedOvalRadius,
+        "white explosion shows its first oval on its next update");
 
     int whiteExplosionFrames = 0;
-    while (powerBombs.PowerBombExplosion.Phase == PowerBombExplosionPhase.ExplosionWhite)
+    while (powerBombs.PowerBombExplosion.Blast.Phase == PowerBombExplosionPhase.ExplosionWhite)
     {
-        powerBombs.StepFrame(new SamusTerrain { Level = floor }, powerBombSamus, 0, 0);
+        powerBombs.StepFrame(new SamusTerrain { Level = floor, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, powerBombSamus, 0, 0);
         whiteExplosionFrames++;
         AssertTrue(whiteExplosionFrames < 32, "white explosion shape sequence terminates");
     }
     AssertEqual(17, whiteExplosionFrames,
         "$9246-$9F06 white phase contains seventeen 192-byte shapes");
     AssertEqual(PowerBombExplosionPhase.Afterglow,
-        powerBombs.PowerBombExplosion.Phase,
+        powerBombs.PowerBombExplosion.Blast.Phase,
         "white shapes advance to stage-five afterglow");
 
     // Moving one pixel guarantees cleanup cannot begin Crystal Flash. The 32-step byte
@@ -999,133 +988,132 @@ empty, spring, controllerInput: 0, nmiFrameCounter: 0);
     int afterglowFrames = 0;
     while (powerBombs.PowerBombExplosion.IsActive)
     {
-        powerBombs.StepFrame(new SamusTerrain { Level = floor }, powerBombSamus, 0, 0);
+        powerBombs.StepFrame(new SamusTerrain { Level = floor, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, powerBombSamus, 0, 0);
         afterglowFrames++;
         AssertTrue(afterglowFrames < 160, "power-bomb afterglow reaches cleanup");
     }
     AssertEqual(32, afterglowFrames,
         "afterglow retains the underflowed timer high byte across its low-byte reload");
-    AssertTrue(!powerBombs.Slots[0].IsActive,
+    AssertTrue(!powerBombs.Bombs[0].IsActive,
         "cleanup frame deletes released power-bomb projectile");
     AssertEqual(0, powerBombs.BombCounter,
         "power-bomb cleanup decrements shared bomb counter");
     AssertTrue(!powerBombs.PowerBombExplosion.IsArmed,
         "failed Crystal Flash cleanup releases power-bomb flag");
-    AssertEqual(0, powerBombs.PowerBombExplosion.ExplosionRadius.RawValue,
+    AssertEqual(PowerBombRadius.Zero, powerBombs.PowerBombExplosion.Blast.ExplosionRadius,
         "cleanup clears damaging radius");
 
     // Put the explosion center on a type-$5 horizontal extension whose signed BTS $FF
     // redirects one column left to a BTS-zero type-$F parent. `$94:9CF4` visits center
     // before left, so the extension must spawn exactly one PLM and synchronously turn the
     // parent into temporary type-$8 terrain; the later left-arm visit sees that mutation.
-    var reactionWords = new ushort[width * height];
-    var reactionBts = new byte[reactionWords.Length];
+    var reactionWords = new RoomTerrainBlock[width * height];
+    var reactionBts = new RoomBlockBehavior[reactionWords.Length];
     const int reactionParentIndex = 3 * width + 2;
     const int reactionExtensionIndex = 3 * width + 3;
-    reactionWords[reactionParentIndex] = 0xf321;
-    reactionBts[reactionParentIndex] = 0;
-    reactionWords[reactionExtensionIndex] = 0x5058;
-    reactionBts[reactionExtensionIndex] = 0xff;
-    var reactionDefinitions = new byte[0x400 * 8];
-    RoomLevelData reactionLevel = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(reactionWords, reactionBts, new ushort[reactionWords.Length]), reactionDefinitions);
-    var reactionPlms = PlmFixtures.Unbound();
+    reactionWords[reactionParentIndex] = RoomTerrainBlock.Of(801, BlockMirroring.None, RoomCollisionType.BombableBlock);
+    reactionBts[reactionParentIndex] = RoomBlockBehaviorCodec.Decode(0);
+    reactionWords[reactionExtensionIndex] = RoomTerrainBlock.Of(88, BlockMirroring.None, RoomCollisionType.HorizontalExtension);
+    reactionBts[reactionExtensionIndex] = RoomBlockBehaviorCodec.Decode(0xff);
+    RoomLevelData reactionLevel = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(reactionWords, reactionBts, new RoomBlockAppearance[reactionWords.Length]), RoomLevelData.NothingBeyondGrid(), []);
+    var reactionObjects = RoomObjectFixtures.Unbound();
     var reactionBombs = CreateBombFixture();
-    var reactionSamus = new SamusState
+    var reactionSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Pose = SamusPoseId.MorphBallGroundRightPose,
-        EquippedItems = (SamusEquipmentFlags)0x1004,
+        EquippedItems = (SamusEquipmentFlags.MorphBall | SamusEquipmentFlags.Bombs),
         Position = FixedPosition<RoomPixels>.FromWhole(new(48, 48)),
     };
     SamusPoseMetadata.RefreshCollisionRadii(reactionSamus);
-    reactionBombs.StepFrame(new SamusTerrain { Level = reactionLevel, Plms = reactionPlms }, reactionSamus, SnesButton.X, SnesButton.X);
+    reactionBombs.StepFrame(new SamusTerrain { Level = reactionLevel, RoomObjects = reactionObjects }, reactionSamus, GameplayAction.Shoot, GameplayAction.Shoot);
 
-    while (!reactionBombs.Slots[0].IsExploding)
+    while (!reactionBombs.Bombs[0].IsExploding)
     {
-        reactionBombs.StepFrame(new SamusTerrain { Level = reactionLevel, Plms = reactionPlms }, reactionSamus, 0, 0);
+        reactionBombs.StepFrame(new SamusTerrain { Level = reactionLevel, RoomObjects = reactionObjects }, reactionSamus, 0, 0);
     }
 
     AssertEqual(RoomCollisionType.HorizontalExtension,
         reactionLevel.GetCollisionBlockByIndex(reactionExtensionIndex).CollisionType,
         "bomb cross leaves the visited horizontal extension in place");
-    AssertEqual(new RoomBlockBehavior(0xff),
-        reactionLevel.GetCollisionBlockByIndex(reactionExtensionIndex).Bts,
+    AssertEqual(RoomBlockBehaviorCodec.Decode(0xff),
+        reactionLevel.GetCollisionBlockByIndex(reactionExtensionIndex).Behavior,
         "bomb cross preserves the extension's signed redirect BTS");
     AssertEqual(RoomCollisionType.SolidBlock,
         reactionLevel.GetCollisionBlockByIndex(reactionParentIndex).CollisionType,
         "later left-arm reaction observes the synchronously mutated parent");
-    AssertTrue(reactionPlms.PopulationSlots.Any(slot => slot.BlockIndex == reactionParentIndex),
+    AssertTrue(reactionObjects.PopulationPlaces.Any(place => place.Block == reactionLevel.BlockAt(reactionParentIndex)),
         "extension redirect installs its reaction PLM on the parent block");
-    AssertEqual(1, reactionPlms.SlotTable.ActiveCount,
+    AssertEqual(1, reactionObjects.Places.ActiveCount,
         "extension and later parent visit produce one native reaction PLM");
-    AssertEqual(0x8058,
-        reactionLevel.GetCollisionBlockByIndex(reactionParentIndex).PackedWord.Raw,
+    AssertEqual(RoomTerrainBlock.Of(0x058, BlockMirroring.None, RoomCollisionType.SolidBlock),
+        reactionLevel.GetCollisionBlockByIndex(reactionParentIndex).Terrain,
         "CEDA keeps a type-F bomb block temporarily solid through movement beta");
 
     // PLM_Handler runs after movement beta in the same gameplay frame. Normal-bomb setup
     // began at `$CC3F`, so this first handler pass draws air `$0053` without queueing the
     // reaction head's sound $0A. The bomb explosion itself remains the sound owner.
-    reactionPlms.Step(reactionLevel);
-    AssertEqual(0x0053,
-        reactionLevel.GetCollisionBlockByIndex(reactionParentIndex).PackedWord.Raw,
+    reactionObjects.Step(reactionLevel);
+    AssertEqual(RoomTerrainBlock.Of(0x053, BlockMirroring.None, RoomCollisionType.Air),
+        reactionLevel.GetCollisionBlockByIndex(reactionParentIndex).Terrain,
         "same-frame PLM pass draws the first bomb-block air frame");
-    AssertEqual(0, reactionPlms.Sounds.SoundRequests.Count,
+    AssertEqual(0, reactionObjects.Sounds.SoundRequests.Count,
         "normal bomb setup skips reaction PLM sound $0A");
 
     // Walk the exact forward, 384-frame blank hold, reverse, restore, and delayed-delete
     // timeline. The restored word is deliberately `$F058`, not the original `$F321`:
     // setup CEDA synthesized PLM_Vars by replacing all twelve low bits with `$058`.
-    StepFrames(12, _ => reactionPlms.Step(reactionLevel));
-    AssertEqual(0x00ff,
-        reactionLevel.GetCollisionBlockByIndex(reactionParentIndex).PackedWord.Raw,
+    StepFrames(12, _ => reactionObjects.Step(reactionLevel));
+    AssertEqual(new RoomTerrainBlock(RoomBlockAppearance.Nothing, RoomCollisionType.Air),
+        reactionLevel.GetCollisionBlockByIndex(reactionParentIndex).Terrain,
         "bomb reaction reaches blank air after three four-frame transitions");
     StepFrames(384 + 12, _ =>
-        reactionPlms.Step(reactionLevel));
-    AssertEqual(0xf058,
-        reactionLevel.GetCollisionBlockByIndex(reactionParentIndex).PackedWord.Raw,
+        reactionObjects.Step(reactionLevel));
+    AssertEqual(RoomTerrainBlock.Of(0x058, BlockMirroring.None, RoomCollisionType.BombableBlock),
+        reactionLevel.GetCollisionBlockByIndex(reactionParentIndex).Terrain,
         "bomb reaction restores synthesized type-F parent after native hold");
-    AssertEqual(1, reactionPlms.SlotTable.ActiveCount,
+    AssertEqual(1, reactionObjects.Places.ActiveCount,
         "DrawPLMBlock retains reaction PLM through its timer-one restore pass");
-    reactionPlms.Step(reactionLevel);
-    AssertEqual(0, reactionPlms.SlotTable.ActiveCount,
+    reactionObjects.Step(reactionLevel);
+    AssertEqual(0, reactionObjects.Places.ActiveCount,
         "bomb reaction PLM deletes on the handler pass after restoration");
 
     // Exercise the public bomb pipeline as well as the setup methods below. A BTS-eight
     // type-$C parent remains unchanged during CF2E setup, then the same gameplay frame's
     // PLM pass reveals `$C057`. This catches an omitted/wrong collision-type dispatcher
     // branch even if the isolated bank-$84 setup tests continue to pass.
-    var integratedRevealWords = new ushort[width * height];
-    var integratedRevealBts = new byte[integratedRevealWords.Length];
+    var integratedRevealWords = new RoomTerrainBlock[width * height];
+    var integratedRevealBts = new RoomBlockBehavior[integratedRevealWords.Length];
     const int integratedRevealIndex = 3 * width + 3;
-    integratedRevealWords[integratedRevealIndex] = 0xc000;
-    integratedRevealBts[integratedRevealIndex] = 8;
-    RoomLevelData integratedRevealLevel = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(integratedRevealWords, integratedRevealBts, new ushort[integratedRevealWords.Length]), reactionDefinitions);
-    var integratedRevealPlms = PlmFixtures.Unbound();
+    integratedRevealWords[integratedRevealIndex] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.ShootableBlock);
+    integratedRevealBts[integratedRevealIndex] = RoomBlockBehaviorCodec.Decode(8);
+    RoomLevelData integratedRevealLevel = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(integratedRevealWords, integratedRevealBts, new RoomBlockAppearance[integratedRevealWords.Length]), RoomLevelData.NothingBeyondGrid(), []);
+    var integratedRevealObjects = RoomObjectFixtures.Unbound();
     var integratedRevealBombs = CreateBombFixture();
-    var integratedRevealSamus = new SamusState
+    var integratedRevealSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Pose = SamusPoseId.MorphBallGroundRightPose,
-        EquippedItems = (SamusEquipmentFlags)0x1004,
+        EquippedItems = (SamusEquipmentFlags.MorphBall | SamusEquipmentFlags.Bombs),
         Position = FixedPosition<RoomPixels>.FromWhole(new(48, 48)),
     };
     SamusPoseMetadata.RefreshCollisionRadii(integratedRevealSamus);
-    integratedRevealBombs.StepFrame(new SamusTerrain { Level = integratedRevealLevel, Plms = integratedRevealPlms }, integratedRevealSamus, SnesButton.X, SnesButton.X);
-    while (!integratedRevealBombs.Slots[0].IsExploding)
+    integratedRevealBombs.StepFrame(new SamusTerrain { Level = integratedRevealLevel, RoomObjects = integratedRevealObjects }, integratedRevealSamus, GameplayAction.Shoot, GameplayAction.Shoot);
+    while (!integratedRevealBombs.Bombs[0].IsExploding)
     {
-        integratedRevealBombs.StepFrame(new SamusTerrain { Level = integratedRevealLevel, Plms = integratedRevealPlms }, integratedRevealSamus, 0, 0);
+        integratedRevealBombs.StepFrame(new SamusTerrain { Level = integratedRevealLevel, RoomObjects = integratedRevealObjects }, integratedRevealSamus, 0, 0);
     }
     AssertEqual(RoomCollisionType.ShootableBlock,
         integratedRevealLevel.GetCollisionBlockByIndex(integratedRevealIndex).CollisionType,
         "bomb dispatcher visits center shootable-solid parent");
-    AssertTrue(integratedRevealPlms.PopulationSlots.Any(slot => slot.BlockIndex == integratedRevealIndex),
+    AssertTrue(integratedRevealObjects.PopulationPlaces.Any(place => place.Block == integratedRevealLevel.BlockAt(integratedRevealIndex)),
         "bomb dispatcher installs its reveal PLM on the center parent");
-    AssertEqual(1, integratedRevealPlms.SlotTable.ActiveCount,
+    AssertEqual(1, integratedRevealObjects.Places.ActiveCount,
         "bomb dispatcher installs shootable reveal PLM");
-    AssertEqual(0xc000,
-        integratedRevealLevel.GetCollisionBlockByIndex(integratedRevealIndex).PackedWord.Raw,
+    AssertEqual(RoomTerrainBlock.Of(0x000, BlockMirroring.None, RoomCollisionType.ShootableBlock),
+        integratedRevealLevel.GetCollisionBlockByIndex(integratedRevealIndex).Terrain,
         "CF2E leaves required-weapon parent unchanged through movement beta");
-    integratedRevealPlms.Step(integratedRevealLevel);
-    AssertEqual(0xc057,
-        integratedRevealLevel.GetCollisionBlockByIndex(integratedRevealIndex).PackedWord.Raw,
+    integratedRevealObjects.Step(integratedRevealLevel);
+    AssertEqual(RoomTerrainBlock.Of(0x057, BlockMirroring.None, RoomCollisionType.ShootableBlock),
+        integratedRevealLevel.GetCollisionBlockByIndex(integratedRevealIndex).Terrain,
         "same-frame PLM pass reveals required power-bomb block");
 
     // The player's recording that reached room `$8F:9B9D` detonated a normal bomb beside
@@ -1133,40 +1121,39 @@ empty, spring, controllerInput: 0, nmiFrameCounter: 0);
     // to Setup_BlueDoor; it is not an out-of-range ordinary shot-block table index. Drive
     // the complete bomb fuse/cross path so this regression cannot pass through a direct
     // PLM helper while gameplay still throws before reaching it.
-    var bombDoorWords = new ushort[width * height];
-    var bombDoorBts = new byte[bombDoorWords.Length];
+    var bombDoorWords = new RoomTerrainBlock[width * height];
+    var bombDoorBts = new RoomBlockBehavior[bombDoorWords.Length];
     const int bombDoorIndex = 3 * width + 3;
-    bombDoorWords[bombDoorIndex] = 0xc000;
-    bombDoorBts[bombDoorIndex] = RoomBlockBehaviorValues.BlueDoorFacingRight.ToBtsByte();
-    RoomLevelData bombDoorLevel = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(bombDoorWords, bombDoorBts, new ushort[bombDoorWords.Length]), reactionDefinitions);
-    var bombDoorPlms = PlmFixtures.Unbound();
+    bombDoorWords[bombDoorIndex] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.ShootableBlock);
+    bombDoorBts[bombDoorIndex] = RoomBlockBehavior.Reacting(BlockReactionDefinitions.BlueDoorCaps.ReactionFor(ColoredDoorOrientation.Right));
+    RoomLevelData bombDoorLevel = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(bombDoorWords, bombDoorBts, new RoomBlockAppearance[bombDoorWords.Length]), RoomLevelData.NothingBeyondGrid(), []);
+    var bombDoorObjects = RoomObjectFixtures.Unbound();
     var bombDoorBombs = CreateBombFixture();
-    var bombDoorSamus = new SamusState
+    var bombDoorSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Pose = SamusPoseId.MorphBallGroundRightPose,
-        EquippedItems = (SamusEquipmentFlags)0x1004,
+        EquippedItems = (SamusEquipmentFlags.MorphBall | SamusEquipmentFlags.Bombs),
         Position = FixedPosition<RoomPixels>.FromWhole(new(48, 48)),
     };
     SamusPoseMetadata.RefreshCollisionRadii(bombDoorSamus);
-    bombDoorBombs.StepFrame(new SamusTerrain { Level = bombDoorLevel, Plms = bombDoorPlms }, bombDoorSamus, SnesButton.X, SnesButton.X);
-    while (!bombDoorBombs.Slots[0].IsExploding)
+    bombDoorBombs.StepFrame(new SamusTerrain { Level = bombDoorLevel, RoomObjects = bombDoorObjects }, bombDoorSamus, GameplayAction.Shoot, GameplayAction.Shoot);
+    while (!bombDoorBombs.Bombs[0].IsExploding)
     {
-        bombDoorBombs.StepFrame(new SamusTerrain { Level = bombDoorLevel, Plms = bombDoorPlms }, bombDoorSamus, 0, 0);
+        bombDoorBombs.StepFrame(new SamusTerrain { Level = bombDoorLevel, RoomObjects = bombDoorObjects }, bombDoorSamus, 0, 0);
     }
-    AssertEqual(1, bombDoorPlms.SlotTable.ActiveCount,
+    AssertEqual(1, bombDoorObjects.Places.ActiveCount,
         "normal bomb allocates one blue-door opening PLM");
     AssertEqual(RoomCollisionType.SolidBlock,
         bombDoorLevel.GetCollisionBlockByIndex(bombDoorIndex).CollisionType,
         "normal bomb synchronously runs blue-door setup");
 
-    RoomLevelData powerBombDoorLevel = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(bombDoorWords, bombDoorBts, new ushort[bombDoorWords.Length]), reactionDefinitions);
-    var powerBombDoorPlms = PlmFixtures.Unbound();
-    AssertTrue(!powerBombDoorPlms.DoorPlms.TrySpawnBlueDoorOpening(
+    RoomLevelData powerBombDoorLevel = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(bombDoorWords, bombDoorBts, new RoomBlockAppearance[bombDoorWords.Length]), RoomLevelData.NothingBeyondGrid(), []);
+    var powerBombDoorObjects = RoomObjectFixtures.Unbound();
+    powerBombDoorObjects.DoorObjects.SpawnBlueDoorOpening(
             powerBombDoorLevel,
-            bombDoorIndex,
-            RoomBlockBehaviorValues.BlueDoorFacingRight,
-            SamusBombProjectileSystem.PowerBombType),
-        "power-bomb family remains rejected by blue-door setup");
+            powerBombDoorLevel.BlockAt(bombDoorIndex),
+            RoomBlockBehavior.Reacting(BlockReactionDefinitions.BlueDoorCaps.ReactionFor(ColoredDoorOrientation.Right)),
+            BlockStrike.By(SamusBombProjectileSystem.PowerBombType));
     AssertEqual(RoomCollisionType.ShootableBlock,
         powerBombDoorLevel.GetCollisionBlockByIndex(bombDoorIndex).CollisionType,
         "rejected power bomb leaves blue-door cap collision intact");
@@ -1175,38 +1162,38 @@ empty, spring, controllerInput: 0, nmiFrameCounter: 0);
     // preserve the original low twelve bits. Prove that a type-C/BTS-zero parent becomes
     // temporary `$8052`, begins at the ROM's `$0053` air frame, queues sound `$0A` through
     // the max-one opcode, and ultimately restores synthesized `$C052` rather than `$C321`.
-    var shotWords = new ushort[width * height];
+    var shotWords = new RoomTerrainBlock[width * height];
     const int shotIndex = 3 * width + 3;
-    shotWords[shotIndex] = 0xc321;
-    RoomLevelData shotLevel = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(shotWords, new byte[shotWords.Length], new ushort[shotWords.Length]), reactionDefinitions);
-    var shotPlms = PlmFixtures.Unbound();
+    shotWords[shotIndex] = RoomTerrainBlock.Of(801, BlockMirroring.None, RoomCollisionType.ShootableBlock);
+    RoomLevelData shotLevel = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(shotWords, new RoomBlockBehavior[shotWords.Length], new RoomBlockAppearance[shotWords.Length]), RoomLevelData.NothingBeyondGrid(), []);
+    var shotObjects = RoomObjectFixtures.Unbound();
     AssertTrue(
-        shotPlms.TrySpawnBombedShootableBlock(shotLevel, shotIndex, 0, 0x0500),
+        shotObjects.TrySpawnBombedShootableBlock(shotLevel, shotLevel.BlockAt(shotIndex), 0, SamusProjectileType.Of(SamusProjectileFamily.Bomb)),
         "normal bomb allocates respawning shot-block PLM");
-    AssertEqual(0x8052,
-        shotLevel.GetCollisionBlockByIndex(shotIndex).PackedWord.Raw,
+    AssertEqual(RoomTerrainBlock.Of(0x052, BlockMirroring.None, RoomCollisionType.SolidBlock),
+        shotLevel.GetCollisionBlockByIndex(shotIndex).Terrain,
         "CE6B installs synthesized temporary shot-block word");
-    shotPlms.Step(shotLevel);
-    AssertEqual(0x0053,
-        shotLevel.GetCollisionBlockByIndex(shotIndex).PackedWord.Raw,
+    shotObjects.Step(shotLevel);
+    AssertEqual(RoomTerrainBlock.Of(0x053, BlockMirroring.None, RoomCollisionType.Air),
+        shotLevel.GetCollisionBlockByIndex(shotIndex).Terrain,
         "respawning shot block begins with retail air frame");
-    AssertEqual(1, shotPlms.Sounds.SoundRequests.Count,
+    AssertEqual(1, shotObjects.Sounds.SoundRequests.Count,
         "shot-block head queues one sound request");
-    AssertEqual(0x0a, shotPlms.Sounds.SoundRequests[0].SoundEffect.Value,
+    AssertEqual(SoundEffectCommands.Decode(SoundEffectLibrary.Enemies, 0x0a), shotObjects.Sounds.SoundRequests[0].SoundEffect,
         "shot-block head queues crumble sound $0A");
-    AssertEqual(1, shotPlms.Sounds.SoundRequests[0].MaximumQueued,
+    AssertEqual(1, shotObjects.Sounds.SoundRequests[0].Priority.Requests,
         "$84:8C79 uses sound-library-two maximum one");
-    StepFrames(12, _ => shotPlms.Step(shotLevel));
-    AssertEqual(0x00ff,
-        shotLevel.GetCollisionBlockByIndex(shotIndex).PackedWord.Raw,
+    StepFrames(12, _ => shotObjects.Step(shotLevel));
+    AssertEqual(new RoomTerrainBlock(RoomBlockAppearance.Nothing, RoomCollisionType.Air),
+        shotLevel.GetCollisionBlockByIndex(shotIndex).Terrain,
         "respawning shot block reaches its blank hold word");
     StepFrames(384 + 12, _ =>
-        shotPlms.Step(shotLevel));
-    AssertEqual(0xc052,
-        shotLevel.GetCollisionBlockByIndex(shotIndex).PackedWord.Raw,
+        shotObjects.Step(shotLevel));
+    AssertEqual(RoomTerrainBlock.Of(0x052, BlockMirroring.None, RoomCollisionType.ShootableBlock),
+        shotLevel.GetCollisionBlockByIndex(shotIndex).Terrain,
         "respawning shot block restores CE6B's synthesized parent");
-    shotPlms.Step(shotLevel);
-    AssertEqual(0, shotPlms.SlotTable.ActiveCount,
+    shotObjects.Step(shotLevel);
+    AssertEqual(0, shotObjects.Places.ActiveCount,
         "respawning shot block deletes one handler pass after restoration");
 
     // `$84:D084` is the respawning power-bomb block. Its CF2E setup accepts family `$0300`,
@@ -1214,32 +1201,32 @@ empty, spring, controllerInput: 0, nmiFrameCounter: 0);
     // max-one sound opcode rather than ordinary shot block `$8C79`. Following the entire
     // reverse animation proves RestoreLevelWord is the setup-produced `$C057`, never the
     // fixture's original visual block `$C321`.
-    RoomLevelData powerBombShotLevel = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(shotWords, new byte[shotWords.Length], new ushort[shotWords.Length]), reactionDefinitions);
-    var powerBombShotPlms = PlmFixtures.Unbound();
+    RoomLevelData powerBombShotLevel = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(shotWords, new RoomBlockBehavior[shotWords.Length], new RoomBlockAppearance[shotWords.Length]), RoomLevelData.NothingBeyondGrid(), []);
+    var powerBombShotObjects = RoomObjectFixtures.Unbound();
     AssertTrue(
-        powerBombShotPlms.TrySpawnProjectileShotBlock(
+        powerBombShotObjects.TrySpawnProjectileShotBlock(
             powerBombShotLevel,
-            shotIndex,
+            powerBombShotLevel.BlockAt(shotIndex),
             behavior: 8,
-            projectileType: 0x0300,
+            strike: BlockStrike.By(SamusProjectileType.Of(SamusProjectileFamily.PowerBomb)),
             solidBlock: true),
         "power bomb allocates BTS-eight respawning block PLM");
-    AssertEqual(0x8057,
-        powerBombShotLevel.GetCollisionBlockByIndex(shotIndex).PackedWord.Raw,
+    AssertEqual(RoomTerrainBlock.Of(0x057, BlockMirroring.None, RoomCollisionType.SolidBlock),
+        powerBombShotLevel.GetCollisionBlockByIndex(shotIndex).Terrain,
         "CF2E installs synthesized temporary power-bomb word");
-    powerBombShotPlms.Step(powerBombShotLevel);
-    AssertEqual(0x0053,
-        powerBombShotLevel.GetCollisionBlockByIndex(shotIndex).PackedWord.Raw,
+    powerBombShotObjects.Step(powerBombShotLevel);
+    AssertEqual(RoomTerrainBlock.Of(0x053, BlockMirroring.None, RoomCollisionType.Air),
+        powerBombShotLevel.GetCollisionBlockByIndex(shotIndex).Terrain,
         "power-bomb block begins with retail air frame");
-    AssertEqual(new SoundRequest(SoundEffectLibrary2Sounds.PermanentItemAcquisition, 1), powerBombShotPlms.Sounds.SoundRequests[0],
+    AssertEqual(new SoundRequest(EnemySound.BlockCrumble, SoundRequestPriority.WhenIdle), powerBombShotObjects.Sounds.SoundRequests[0],
         "$8C7C queues power-bomb breakup sound with maximum one");
     StepFrames(12 + 384 + 12, _ =>
-        powerBombShotPlms.Step(powerBombShotLevel));
-    AssertEqual(0xc057,
-        powerBombShotLevel.GetCollisionBlockByIndex(shotIndex).PackedWord.Raw,
+        powerBombShotObjects.Step(powerBombShotLevel));
+    AssertEqual(RoomTerrainBlock.Of(0x057, BlockMirroring.None, RoomCollisionType.ShootableBlock),
+        powerBombShotLevel.GetCollisionBlockByIndex(shotIndex).Terrain,
         "respawning power-bomb block restores synthesized $C057 parent");
-    powerBombShotPlms.Step(powerBombShotLevel);
-    AssertEqual(0, powerBombShotPlms.SlotTable.ActiveCount,
+    powerBombShotObjects.Step(powerBombShotLevel);
+    AssertEqual(0, powerBombShotObjects.Places.ActiveCount,
         "respawning power-bomb block deletes after restoration");
 
     // Issue #286 reached this same BTS-eight setup through the integrated expanding
@@ -1247,14 +1234,14 @@ empty, spring, controllerInput: 0, nmiFrameCounter: 0);
     // collision through the legacy normal-bomb-only helper, even though the shared
     // projectile setup above already models CF2E's accepted family `$0300`. Drive the
     // actual placement and fuse so a direct helper test cannot conceal that mismatch.
-    var integratedPowerBombWords = new ushort[width * height];
-    var integratedPowerBombBts = new byte[integratedPowerBombWords.Length];
-    integratedPowerBombWords[shotIndex] = 0xc321;
-    integratedPowerBombBts[shotIndex] = 8;
-    RoomLevelData integratedPowerBombLevel = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(integratedPowerBombWords, integratedPowerBombBts, new ushort[integratedPowerBombWords.Length]), reactionDefinitions);
-    var integratedPowerBombPlms = PlmFixtures.Unbound();
+    var integratedPowerBombWords = new RoomTerrainBlock[width * height];
+    var integratedPowerBombBts = new RoomBlockBehavior[integratedPowerBombWords.Length];
+    integratedPowerBombWords[shotIndex] = RoomTerrainBlock.Of(801, BlockMirroring.None, RoomCollisionType.ShootableBlock);
+    integratedPowerBombBts[shotIndex] = RoomBlockBehaviorCodec.Decode(8);
+    RoomLevelData integratedPowerBombLevel = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(integratedPowerBombWords, integratedPowerBombBts, new RoomBlockAppearance[integratedPowerBombWords.Length]), RoomLevelData.NothingBeyondGrid(), []);
+    var integratedPowerBombObjects = RoomObjectFixtures.Unbound();
     var integratedPowerBombs = CreateBombFixture();
-    var integratedPowerBombSamus = new SamusState
+    var integratedPowerBombSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Pose = SamusPoseId.MorphBallGroundRightPose,
         EquippedItems = SamusEquipmentFlags.MorphBall,
@@ -1264,87 +1251,87 @@ empty, spring, controllerInput: 0, nmiFrameCounter: 0);
         Position = FixedPosition<RoomPixels>.FromWhole(new(48, 48)),
     };
     SamusPoseMetadata.RefreshCollisionRadii(integratedPowerBombSamus);
-    integratedPowerBombs.StepFrame(new SamusTerrain { Level = integratedPowerBombLevel, Plms = integratedPowerBombPlms }, integratedPowerBombSamus, SnesButton.X, SnesButton.X);
+    integratedPowerBombs.StepFrame(new SamusTerrain { Level = integratedPowerBombLevel, RoomObjects = integratedPowerBombObjects }, integratedPowerBombSamus, GameplayAction.Shoot, GameplayAction.Shoot);
     while (!integratedPowerBombs.PowerBombExplosion.IsActive)
     {
-        integratedPowerBombs.StepFrame(new SamusTerrain { Level = integratedPowerBombLevel, Plms = integratedPowerBombPlms }, integratedPowerBombSamus, 0, 0);
+        integratedPowerBombs.StepFrame(new SamusTerrain { Level = integratedPowerBombLevel, RoomObjects = integratedPowerBombObjects }, integratedPowerBombSamus, 0, 0);
     }
-    AssertEqual(0xc321,
-        integratedPowerBombLevel.GetCollisionBlockByIndex(shotIndex).PackedWord.Raw,
+    AssertEqual(RoomTerrainBlock.Of(0x321, BlockMirroring.None, RoomCollisionType.ShootableBlock),
+        integratedPowerBombLevel.GetCollisionBlockByIndex(shotIndex).Terrain,
         "power-bomb fuse frame leaves gated block intact before radius scan");
-    integratedPowerBombs.StepFrame(new SamusTerrain { Level = integratedPowerBombLevel, Plms = integratedPowerBombPlms }, integratedPowerBombSamus, 0, 0);
-    AssertTrue(integratedPowerBombPlms.PopulationSlots.Any(slot => slot.BlockIndex == shotIndex),
+    integratedPowerBombs.StepFrame(new SamusTerrain { Level = integratedPowerBombLevel, RoomObjects = integratedPowerBombObjects }, integratedPowerBombSamus, 0, 0);
+    AssertTrue(integratedPowerBombObjects.PopulationPlaces.Any(place => place.Block == integratedPowerBombLevel.BlockAt(shotIndex)),
         "expanding power bomb visits BTS-eight shootable block");
-    AssertEqual(0x8057,
-        integratedPowerBombLevel.GetCollisionBlockByIndex(shotIndex).PackedWord.Raw,
+    AssertEqual(RoomTerrainBlock.Of(0x057, BlockMirroring.None, RoomCollisionType.SolidBlock),
+        integratedPowerBombLevel.GetCollisionBlockByIndex(shotIndex).Terrain,
         "integrated CF2E setup installs temporary power-bomb block word");
-    AssertEqual(1, integratedPowerBombPlms.SlotTable.ActiveCount,
+    AssertEqual(1, integratedPowerBombObjects.Places.ActiveCount,
         "integrated power-bomb radius allocates the gated block PLM exactly once");
-    integratedPowerBombPlms.Step(integratedPowerBombLevel);
-    AssertEqual(0x0053,
-        integratedPowerBombLevel.GetCollisionBlockByIndex(shotIndex).PackedWord.Raw,
+    integratedPowerBombObjects.Step(integratedPowerBombLevel);
+    AssertEqual(RoomTerrainBlock.Of(0x053, BlockMirroring.None, RoomCollisionType.Air),
+        integratedPowerBombLevel.GetCollisionBlockByIndex(shotIndex).Terrain,
         "integrated power-bomb reaction draws the first cleared-air frame");
 
     // Issue #298 reached the deliberate seventeenth `$94:9EA6` table entry through the
     // same expanding-radius dispatcher. Keep this separate from the direct PLM test below:
     // the production boundary collector used to reject BTS $10 before it could call the
     // correctly translated `$84:B974` one-frame owner.
-    var collisionProbeWords = new ushort[width * height];
-    var collisionProbeBts = new byte[collisionProbeWords.Length];
-    collisionProbeWords[shotIndex] = 0xc321;
-    collisionProbeBts[shotIndex] = 0x10;
-    RoomLevelData collisionProbeLevel = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(collisionProbeWords, collisionProbeBts, new ushort[collisionProbeWords.Length]), reactionDefinitions);
-    var collisionProbePlms = PlmFixtures.Unbound();
+    var collisionProbeWords = new RoomTerrainBlock[width * height];
+    var collisionProbeBts = new RoomBlockBehavior[collisionProbeWords.Length];
+    collisionProbeWords[shotIndex] = RoomTerrainBlock.Of(801, BlockMirroring.None, RoomCollisionType.ShootableBlock);
+    collisionProbeBts[shotIndex] = RoomBlockBehaviorCodec.Decode(0x10);
+    RoomLevelData collisionProbeLevel = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(collisionProbeWords, collisionProbeBts, new RoomBlockAppearance[collisionProbeWords.Length]), RoomLevelData.NothingBeyondGrid(), []);
+    var collisionProbeObjects = RoomObjectFixtures.Unbound();
     RunPowerBombToInitialBoundary(
             collisionProbeLevel,
-            collisionProbePlms,
+            collisionProbeObjects,
             position: new(48, 48));
-    AssertTrue(collisionProbePlms.PopulationSlots.Any(slot => slot.BlockIndex == shotIndex),
+    AssertTrue(collisionProbeObjects.PopulationPlaces.Any(place => place.Block == collisionProbeLevel.BlockAt(shotIndex)),
         "expanding power bomb visits native BTS-ten collision-probe entry");
-    AssertEqual(4, collisionProbePlms.SlotTable.ActiveCount,
+    AssertEqual(4, collisionProbeObjects.Places.ActiveCount,
         "zero-radius border visits its center four times and allocates four B974 PLMs");
-    AssertEqual(0xc321,
-        collisionProbeLevel.GetCollisionBlockByIndex(shotIndex).PackedWord.Raw,
+    AssertEqual(RoomTerrainBlock.Of(0x321, BlockMirroring.None, RoomCollisionType.ShootableBlock),
+        collisionProbeLevel.GetCollisionBlockByIndex(shotIndex).Terrain,
         "B974 boundary reaction leaves terrain unchanged");
 
     // `$84:D08C` is the corresponding Super Missile block. CF67 accepts family `$0200`,
     // synthesizes `$C09F`, and retains `$CB71`'s max-six sound plus the same 384-frame
     // blank hold. An ordinary missile must fail that setup without touching terrain or
     // leaving an apparently occupied host PLM slot.
-    RoomLevelData superShotLevel = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(shotWords, new byte[shotWords.Length], new ushort[shotWords.Length]), reactionDefinitions);
-    var superShotPlms = PlmFixtures.Unbound();
-    AssertTrue(!superShotPlms.TrySpawnProjectileShotBlock(
+    RoomLevelData superShotLevel = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(shotWords, new RoomBlockBehavior[shotWords.Length], new RoomBlockAppearance[shotWords.Length]), RoomLevelData.NothingBeyondGrid(), []);
+    var superShotObjects = RoomObjectFixtures.Unbound();
+    AssertTrue(!superShotObjects.TrySpawnProjectileShotBlock(
             superShotLevel,
-            shotIndex,
+            superShotLevel.BlockAt(shotIndex),
             behavior: 10,
-            projectileType: 0x0100,
+            strike: BlockStrike.By(SamusProjectileType.Of(SamusProjectileFamily.Missile)),
             solidBlock: true),
         "ordinary missile is rejected by Super Missile block setup");
-    AssertEqual(0xc321,
-        superShotLevel.GetCollisionBlockByIndex(shotIndex).PackedWord.Raw,
+    AssertEqual(RoomTerrainBlock.Of(0x321, BlockMirroring.None, RoomCollisionType.ShootableBlock),
+        superShotLevel.GetCollisionBlockByIndex(shotIndex).Terrain,
         "rejected missile leaves Super Missile block word untouched");
-    AssertEqual(0, superShotPlms.SlotTable.ActiveCount,
+    AssertEqual(0, superShotObjects.Places.ActiveCount,
         "rejected missile leaves no live PLM header");
-    AssertTrue(superShotPlms.TrySpawnProjectileShotBlock(
+    AssertTrue(superShotObjects.TrySpawnProjectileShotBlock(
             superShotLevel,
-            shotIndex,
+            superShotLevel.BlockAt(shotIndex),
             behavior: 10,
-            projectileType: 0x0200,
+            strike: BlockStrike.By(SamusProjectileType.Of(SamusProjectileFamily.SuperMissile)),
             solidBlock: true),
         "Super Missile allocates BTS-A respawning block PLM");
-    AssertEqual(0x809f,
-        superShotLevel.GetCollisionBlockByIndex(shotIndex).PackedWord.Raw,
+    AssertEqual(RoomTerrainBlock.Of(0x09f, BlockMirroring.None, RoomCollisionType.SolidBlock),
+        superShotLevel.GetCollisionBlockByIndex(shotIndex).Terrain,
         "CF67 installs synthesized temporary Super Missile word");
-    superShotPlms.Step(superShotLevel);
-    AssertEqual(new SoundRequest(SoundEffectLibrary2Sounds.PermanentItemAcquisition, 6), superShotPlms.Sounds.SoundRequests[0],
+    superShotObjects.Step(superShotLevel);
+    AssertEqual(new SoundRequest(EnemySound.BlockCrumble, SoundRequestPriority.Normal), superShotObjects.Sounds.SoundRequests[0],
         "$CB71 queues Super Missile breakup sound with maximum six");
     StepFrames(12 + 384 + 12, _ =>
-        superShotPlms.Step(superShotLevel));
-    AssertEqual(0xc09f,
-        superShotLevel.GetCollisionBlockByIndex(shotIndex).PackedWord.Raw,
+        superShotObjects.Step(superShotLevel));
+    AssertEqual(RoomTerrainBlock.Of(0x09f, BlockMirroring.None, RoomCollisionType.ShootableBlock),
+        superShotLevel.GetCollisionBlockByIndex(shotIndex).Terrain,
         "respawning Super Missile block restores synthesized $C09F parent");
-    superShotPlms.Step(superShotLevel);
-    AssertEqual(0, superShotPlms.SlotTable.ActiveCount,
+    superShotObjects.Step(superShotLevel);
+    AssertEqual(0, superShotObjects.Places.ActiveCount,
         "respawning Super Missile block deletes after restoration");
 
     // BTS nine and B select the two permanent lists. Run both beyond their final timer so
@@ -1356,23 +1343,23 @@ empty, spring, controllerInput: 0, nmiFrameCounter: 0);
         new VerifySamusMorphBallMovementCase(11, 0x0200, "Super-Missile"),
     })
     {
-        RoomLevelData permanentWeaponLevel = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(shotWords, new byte[shotWords.Length], new ushort[shotWords.Length]), reactionDefinitions);
-        var permanentWeaponPlms = PlmFixtures.Unbound();
-        AssertTrue(permanentWeaponPlms.TrySpawnProjectileShotBlock(
+        RoomLevelData permanentWeaponLevel = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(shotWords, new RoomBlockBehavior[shotWords.Length], new RoomBlockAppearance[shotWords.Length]), RoomLevelData.NothingBeyondGrid(), []);
+        var permanentWeaponObjects = RoomObjectFixtures.Unbound();
+        AssertTrue(permanentWeaponObjects.TrySpawnProjectileShotBlock(
                 permanentWeaponLevel,
-                shotIndex,
+                permanentWeaponLevel.BlockAt(shotIndex),
                 behavior,
-                projectileType,
+                BlockStrike.By(SuperMetroid.AssetExtraction.Samus.SamusProjectileWordCodec.DecodeType(projectileType)),
                 solidBlock: true),
             $"{familyName} allocates permanent weapon-gated block PLM");
         for (int frame = 0; frame < 20; frame++)
         {
-            permanentWeaponPlms.Step(permanentWeaponLevel);
+            permanentWeaponObjects.Step(permanentWeaponLevel);
         }
-        AssertEqual(0x00ff,
-            permanentWeaponLevel.GetCollisionBlockByIndex(shotIndex).PackedWord.Raw,
+        AssertEqual(new RoomTerrainBlock(RoomBlockAppearance.Nothing, RoomCollisionType.Air),
+            permanentWeaponLevel.GetCollisionBlockByIndex(shotIndex).Terrain,
             $"permanent {familyName} block ends on retail blank word");
-        AssertEqual(0, permanentWeaponPlms.SlotTable.ActiveCount,
+        AssertEqual(0, permanentWeaponObjects.Places.ActiveCount,
             $"permanent {familyName} block deletes without restoration");
     }
 
@@ -1380,237 +1367,236 @@ empty, spring, controllerInput: 0, nmiFrameCounter: 0);
     // has a collision-nibble asymmetry instead: type C allocates an area-table no-op, while
     // type four returns before Spawn_PLM. These slots are visually invisible, but retaining
     // their one-handler lifetime prevents the finite 40-slot pool from behaving differently.
-    RoomLevelData noOpShotLevel = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(shotWords, new byte[shotWords.Length], new ushort[shotWords.Length]), reactionDefinitions);
-    var noOpShotPlms = PlmFixtures.Unbound();
-    AssertTrue(noOpShotPlms.TrySpawnProjectileShotBlock(
+    RoomLevelData noOpShotLevel = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(shotWords, new RoomBlockBehavior[shotWords.Length], new RoomBlockAppearance[shotWords.Length]), RoomLevelData.NothingBeyondGrid(), []);
+    var noOpShotObjects = RoomObjectFixtures.Unbound();
+    AssertTrue(noOpShotObjects.TrySpawnProjectileShotBlock(
             noOpShotLevel,
-            shotIndex,
+            noOpShotLevel.BlockAt(shotIndex),
             behavior: 12,
-            projectileType: 0,
+            BlockStrike.GrappleTouch.Instance,
             solidBlock: true),
         "BTS-C allocates retail no-op shot PLM");
-    AssertTrue(noOpShotPlms.TrySpawnProjectileShotBlock(
+    AssertTrue(noOpShotObjects.TrySpawnProjectileShotBlock(
             noOpShotLevel,
-            shotIndex,
+            noOpShotLevel.BlockAt(shotIndex),
             behavior: 0x80,
-            projectileType: 0,
+            BlockStrike.GrappleTouch.Instance,
             solidBlock: true),
         "negative type-C BTS allocates area-table no-op shot PLM");
-    AssertTrue(!noOpShotPlms.TrySpawnProjectileShotBlock(
+    AssertTrue(!noOpShotObjects.TrySpawnProjectileShotBlock(
             noOpShotLevel,
-            shotIndex,
+            noOpShotLevel.BlockAt(shotIndex),
             behavior: 0x80,
-            projectileType: 0,
+            BlockStrike.GrappleTouch.Instance,
             solidBlock: false),
         "negative type-four BTS exits before shot PLM allocation");
-    AssertTrue(noOpShotPlms.TrySpawnProjectileShotBlock(
+    AssertTrue(noOpShotObjects.TrySpawnProjectileShotBlock(
             noOpShotLevel,
-            shotIndex,
+            noOpShotLevel.BlockAt(shotIndex),
             behavior: 0x10,
-            projectileType: 0x0300,
+            strike: BlockStrike.By(SamusProjectileType.Of(SamusProjectileFamily.PowerBomb)),
             solidBlock: true),
         "BTS-ten allocates the native B974 collision-probe PLM");
-    AssertEqual(3, noOpShotPlms.SlotTable.ActiveCount,
+    AssertEqual(3, noOpShotObjects.Places.ActiveCount,
         "the three solid/no-op reactions occupy native slots");
-    AssertEqual(0xc321,
-        noOpShotLevel.GetCollisionBlockByIndex(shotIndex).PackedWord.Raw,
+    AssertEqual(RoomTerrainBlock.Of(0x321, BlockMirroring.None, RoomCollisionType.ShootableBlock),
+        noOpShotLevel.GetCollisionBlockByIndex(shotIndex).Terrain,
         "all no-op shot reactions preserve terrain");
-    noOpShotPlms.Step(noOpShotLevel);
-    AssertEqual(0, noOpShotPlms.SlotTable.ActiveCount,
+    noOpShotObjects.Step(noOpShotLevel);
+    AssertEqual(0, noOpShotObjects.Places.ActiveCount,
         "no-op shot PLMs delete on their first handler pass");
 
     // Normal bombs striking BTS 8 and A do not break their weapon-gated blocks. CF2E/CF67
     // redirect the PLM pointer to one-frame diagnostic reveals. The complete level word is
     // drawn by the normal bank-$84 draw parser and remains after the slot deletes.
-    var revealWords = new ushort[width * height];
+    var revealWords = new RoomTerrainBlock[width * height];
     const int powerRevealIndex = 2 * width + 2;
     const int superRevealIndex = 2 * width + 4;
     const int areaNoOpIndex = 4 * width + 2;
-    revealWords[powerRevealIndex] = 0x4000;
-    revealWords[superRevealIndex] = 0xc000;
-    revealWords[areaNoOpIndex] = 0xc222;
-    RoomLevelData revealLevel = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(revealWords, new byte[revealWords.Length], new ushort[revealWords.Length]), reactionDefinitions);
-    var revealPlms = PlmFixtures.Unbound();
+    revealWords[powerRevealIndex] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.ShootableAir);
+    revealWords[superRevealIndex] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.ShootableBlock);
+    revealWords[areaNoOpIndex] = RoomTerrainBlock.Of(546, BlockMirroring.None, RoomCollisionType.ShootableBlock);
+    RoomLevelData revealLevel = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(revealWords, new RoomBlockBehavior[revealWords.Length], new RoomBlockAppearance[revealWords.Length]), RoomLevelData.NothingBeyondGrid(), []);
+    var revealObjects = RoomObjectFixtures.Unbound();
     AssertTrue(
-        revealPlms.TrySpawnBombedShootableBlock(revealLevel, powerRevealIndex, 8, 0x0500),
+        revealObjects.TrySpawnBombedShootableBlock(revealLevel, revealLevel.BlockAt(powerRevealIndex), 8, SamusProjectileType.Of(SamusProjectileFamily.Bomb)),
         "normal bomb allocates power-bomb reveal PLM");
     AssertTrue(
-        revealPlms.TrySpawnBombedShootableBlock(revealLevel, superRevealIndex, 10, 0x0500),
+        revealObjects.TrySpawnBombedShootableBlock(revealLevel, revealLevel.BlockAt(superRevealIndex), 10, SamusProjectileType.Of(SamusProjectileFamily.Bomb)),
         "normal bomb allocates super-missile reveal PLM");
     AssertTrue(
-        revealPlms.TrySpawnBombedShootableBlock(revealLevel, areaNoOpIndex, 0x80, 0x0500),
+        revealObjects.TrySpawnBombedShootableBlock(revealLevel, revealLevel.BlockAt(areaNoOpIndex), 0x80, SamusProjectileType.Of(SamusProjectileFamily.Bomb)),
         "negative type-C BTS allocates area-table no-op PLM");
-    revealPlms.Step(revealLevel);
-    AssertEqual(0xc057,
-        revealLevel.GetCollisionBlockByIndex(powerRevealIndex).PackedWord.Raw,
+    revealObjects.Step(revealLevel);
+    AssertEqual(RoomTerrainBlock.Of(0x057, BlockMirroring.None, RoomCollisionType.ShootableBlock),
+        revealLevel.GetCollisionBlockByIndex(powerRevealIndex).Terrain,
         "normal bomb reveals visible power-bomb block word");
-    AssertEqual(0xc09f,
-        revealLevel.GetCollisionBlockByIndex(superRevealIndex).PackedWord.Raw,
+    AssertEqual(RoomTerrainBlock.Of(0x09f, BlockMirroring.None, RoomCollisionType.ShootableBlock),
+        revealLevel.GetCollisionBlockByIndex(superRevealIndex).Terrain,
         "normal bomb reveals visible super-missile block word");
-    AssertEqual(0, revealPlms.Sounds.SoundRequests.Count,
+    AssertEqual(0, revealObjects.Sounds.SoundRequests.Count,
         "weapon-required reveal lists do not queue shot-break sound");
-    AssertEqual(0xc222,
-        revealLevel.GetCollisionBlockByIndex(areaNoOpIndex).PackedWord.Raw,
+    AssertEqual(RoomTerrainBlock.Of(0x222, BlockMirroring.None, RoomCollisionType.ShootableBlock),
+        revealLevel.GetCollisionBlockByIndex(areaNoOpIndex).Terrain,
         "area-dependent shootable no-op leaves terrain unchanged");
-    AssertEqual(2, revealPlms.SlotTable.ActiveCount,
+    AssertEqual(2, revealObjects.Places.ActiveCount,
         "area no-op deletes while both one-frame reveal PLMs remain timed");
-    revealPlms.Step(revealLevel);
-    AssertEqual(0, revealPlms.SlotTable.ActiveCount,
+    revealObjects.Step(revealLevel);
+    AssertEqual(0, revealObjects.Places.ActiveCount,
         "weapon-required reveal PLMs delete after their one-frame draw");
 
     // `$94:9DA4` chooses a two-by-two crumble reveal for BTS three. The draw record is two
     // horizontal rows with a signed `(0,+1)` continuation; asserting all four words guards
     // both the special dispatch and the generic multi-record parser. Brinstar's negative
     // BTS `$82` instead selects the area-specific speed-block reveal at `$84:C928`.
-    var specialWords = new ushort[width * height];
+    var specialWords = new RoomTerrainBlock[width * height];
     const int crumbleIndex = 2 * width + 2;
     const int speedIndex = 5 * width + 5;
-    specialWords[crumbleIndex] = 0xb000;
-    specialWords[speedIndex] = 0xb000;
-    RoomLevelData specialLevel = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(specialWords, new byte[specialWords.Length], new ushort[specialWords.Length]), reactionDefinitions);
+    specialWords[crumbleIndex] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.SpecialBlock);
+    specialWords[speedIndex] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.SpecialBlock);
+    RoomLevelData specialLevel = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(specialWords, new RoomBlockBehavior[specialWords.Length], new RoomBlockAppearance[specialWords.Length]), RoomLevelData.NothingBeyondGrid(), []);
     // #320: the cartridge's normal table extends through BTS $4F, not $0F.
     // Exercise actual bomb collision dispatch and assert the resulting terrain.
     for (byte behavior = 16; behavior < 80; behavior++)
     {
-        var words = new ushort[width * height];
-        var behaviors = new byte[words.Length];
-        words[crumbleIndex] = 0xb000;
-        behaviors[crumbleIndex] = behavior;
-        var tableLevel = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(words, behaviors, new ushort[words.Length]), reactionDefinitions);
-        var tablePlms = PlmFixtures.Unbound();
-        SamusBombProjectileSystem.CollectSingleBombedBlockReaction(tableLevel,
-            new(2, 2), new(), tablePlms, AreaId.Crateria, 0x0500);
-        tablePlms.Step(tableLevel);
-        AssertEqual(behavior is >= 0x1a and <= 0x1d ? 0xb0b6 : 0xb000,
-            tableLevel.GetCollisionBlockByIndex(crumbleIndex).PackedWord.Raw,
+        var words = new RoomTerrainBlock[width * height];
+        var behaviors = new RoomBlockBehavior[words.Length];
+        words[crumbleIndex] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.SpecialBlock);
+        behaviors[crumbleIndex] = RoomBlockBehaviorCodec.Decode(behavior);
+        var tableLevel = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(words, behaviors, new RoomBlockAppearance[words.Length]), RoomLevelData.NothingBeyondGrid(), []);
+        var tableObjects = RoomObjectFixtures.Unbound();
+        SamusBombProjectileSystem.ReactToBombedBlock(tableLevel,
+            new(2, 2), tableObjects, SamusProjectileType.Of(SamusProjectileFamily.Bomb));
+        tableObjects.Step(tableLevel);
+        AssertEqual(behavior is >= 0x1a and <= 0x1d ? RoomTerrainBlock.Of(0x0b6, BlockMirroring.None, RoomCollisionType.SpecialBlock) : RoomTerrainBlock.Of(0x000, BlockMirroring.None, RoomCollisionType.SpecialBlock),
+            tableLevel.GetCollisionBlockByIndex(crumbleIndex).Terrain,
             $"extended bomb-special BTS {behavior:X2} native reveal/no-op terrain");
     }
-        var specialPlms = PlmFixtures.Unbound();
+        var specialObjects = RoomObjectFixtures.Unbound();
     AssertTrue(
-        specialPlms.TrySpawnBombedSpecialBlock(
-            specialLevel, crumbleIndex, 3, AreaId.Crateria, 0x0500),
+        specialObjects.SpawnBombedSpecialBlock(
+            specialLevel, specialLevel.BlockAt(crumbleIndex), 3, AreaId.Crateria, SamusProjectileType.Of(SamusProjectileFamily.Bomb)),
         "normal bomb allocates two-by-two crumble reveal");
     AssertTrue(
-        specialPlms.TrySpawnBombedSpecialBlock(
-            specialLevel, speedIndex, 0x82, AreaId.Brinstar, 0x0500),
+        specialObjects.SpawnBombedSpecialBlock(
+            specialLevel, specialLevel.BlockAt(speedIndex), 0x82, AreaId.Brinstar, SamusProjectileType.Of(SamusProjectileFamily.Bomb)),
         "Brinstar negative BTS two allocates speed-block reveal");
     AssertTrue(
-        !specialPlms.TrySpawnBombedSpecialBlock(
-            specialLevel, crumbleIndex, 3, AreaId.Crateria, 0x0300),
+        !specialObjects.SpawnBombedSpecialBlock(
+            specialLevel, specialLevel.BlockAt(crumbleIndex), 3, AreaId.Crateria, SamusProjectileType.Of(SamusProjectileFamily.PowerBomb)),
         "Power Bomb visits special block but CFA0 synchronously clears its PLM header");
-    AssertEqual(2, specialPlms.SlotTable.ActiveCount,
+    AssertEqual(2, specialObjects.Places.ActiveCount,
         "rejected Power Bomb special reveal leaves no active PLM slot");
-    specialPlms.Step(specialLevel);
-    AssertEqual(0xb0bc,
-        specialLevel.GetCollisionBlockByIndex(crumbleIndex).PackedWord.Raw,
+    specialObjects.Step(specialLevel);
+    AssertEqual(RoomTerrainBlock.Of(0x0bc, BlockMirroring.None, RoomCollisionType.SpecialBlock),
+        specialLevel.GetCollisionBlockByIndex(crumbleIndex).Terrain,
         "crumble reveal writes parent word");
-    AssertEqual(0x50bc,
-        specialLevel.GetCollisionBlockByIndex(crumbleIndex + 1).PackedWord.Raw,
+    AssertEqual(RoomTerrainBlock.Of(0x0bc, BlockMirroring.None, RoomCollisionType.HorizontalExtension),
+        specialLevel.GetCollisionBlockByIndex(crumbleIndex + 1).Terrain,
         "crumble reveal writes right extension");
-    AssertEqual(0xd0bc,
-        specialLevel.GetCollisionBlockByIndex(crumbleIndex + width).PackedWord.Raw,
+    AssertEqual(RoomTerrainBlock.Of(0x0bc, BlockMirroring.None, RoomCollisionType.VerticalExtension),
+        specialLevel.GetCollisionBlockByIndex(crumbleIndex + width).Terrain,
         "crumble reveal writes lower vertical extension");
-    AssertEqual(0xd0bc,
-        specialLevel.GetCollisionBlockByIndex(crumbleIndex + width + 1).PackedWord.Raw,
+    AssertEqual(RoomTerrainBlock.Of(0x0bc, BlockMirroring.None, RoomCollisionType.VerticalExtension),
+        specialLevel.GetCollisionBlockByIndex(crumbleIndex + width + 1).Terrain,
         "crumble reveal writes lower-right vertical extension");
-    AssertEqual(0xb0b6,
-        specialLevel.GetCollisionBlockByIndex(speedIndex).PackedWord.Raw,
+    AssertEqual(RoomTerrainBlock.Of(0x0b6, BlockMirroring.None, RoomCollisionType.SpecialBlock),
+        specialLevel.GetCollisionBlockByIndex(speedIndex).Terrain,
         "Brinstar area table reveals speed-booster block");
-    specialPlms.Step(specialLevel);
-    AssertEqual(0, specialPlms.SlotTable.ActiveCount,
+    specialObjects.Step(specialLevel);
+    AssertEqual(0, specialObjects.Places.ActiveCount,
         "special reveal PLMs delete after their one-frame draw");
 
     // Bank `$A0:97E2-$A0:984E` decides direction from bomb-versus-Samus X. Its bank-$91
     // command-three handoff must retain the stable ball pose and arm `$0801-$0803`; it
     // must also reject non-ball callers instead of silently inventing a normal jump.
-    var bombJump = new SamusState
+    var bombJump = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Pose = SamusPoseId.MorphBallGroundRightPose,
-        EquippedItems = (SamusEquipmentFlags)0x0004,
+        EquippedItems = SamusEquipmentFlags.MorphBall,
         Position = FixedPosition<RoomPixels>.FromWhole(new(48, 48)),
     };
     SamusPoseMetadata.RefreshCollisionRadii(bombJump);
     SamusPresentation.InitializeAnimation(bombJump);
-    bombJump.Kinematics.YAcceleration = new SnesUnsignedSixteenSixteen(0, 0x4000);
+    bombJump.Kinematics.YAcceleration = new UnsignedSixteenSixteen(0, 0x4000);
     AssertThrows<ArgumentOutOfRangeException>(
-        () => bombJump.RequestMorphedBombJump(0),
-        "bomb-jump direction zero rejected");
+        () => bombJump.RequestMorphedBombJump((SamusBombJumpDirection)(-1)),
+        "an undefined bomb-jump direction rejected");
 
-    bombJump.RequestMorphedBombJump(3);
-    AssertEqual(0x0803, bombJump.BombJumpDirection, "right bomb jump command word");
+    bombJump.RequestMorphedBombJump(SamusBombJumpDirection.Right);
+    AssertEqual(SamusBombJump.FromBlast(SamusBombJumpDirection.Right).Arm(), bombJump.BombJump, "right bomb jump accepted");
     ushort startX = bombJump.Position.X.Whole;
     ushort startY = bombJump.Position.Y.Whole;
     SamusBombJumpMovement.Start(bombJump);
-    AssertTrue(bombJump.BombJumpActive && !bombJump.BombJumpStarting,
+    AssertTrue(bombJump.BombJumpPhase == SamusBombJumpPhase.Rising,
         "bomb-jump start handler activates the special handler");
     AssertEqual(startX, bombJump.Position.X.Whole, "bomb-jump start frame has no horizontal displacement");
     AssertEqual(startY, bombJump.Position.Y.Whole, "bomb-jump start frame has no vertical displacement");
-    AssertEqual(2, bombJump.Kinematics.YSpeed.Whole, "bomb-jump whole speed comes from $90:9EF5");
-    AssertEqual(0xc000, bombJump.Kinematics.YSpeed.Fraction, "bomb-jump subspeed comes from $90:9EFB");
-    AssertEqual(SamusVerticalDirection.Up, bombJump.Kinematics.YDirection, "bomb jump starts upward");
+    AssertEqual(2, bombJump.Kinematics.VerticalVelocity.Speed.Whole, "bomb-jump whole speed comes from $90:9EF5");
+    AssertEqual(0xc000, bombJump.Kinematics.VerticalVelocity.Speed.Fraction, "bomb-jump subspeed comes from $90:9EFB");
+    AssertEqual(SamusVerticalDirection.Up, bombJump.Kinematics.VerticalVelocity.Direction, "bomb jump starts upward");
 
     // The first diagonal handler frame accelerates by the native 0.3000 record,
     // moves right fractionally, moves upward by the pre-gravity 2.C000 magnitude, then stores
     // the reduced 2.8000 magnitude for the following frame.
     SamusBombJumpMovement.Step(
-empty, bombJump, nmiFrameCounter: 0, PlmFixtures.Unbound());
-    AssertTrue(bombJump.BombJumpActive, "unobstructed diagonal bomb jump remains active");
+empty, bombJump, frameCounter: 0, RoomObjectFixtures.Unbound());
+    AssertTrue(bombJump.BombJumpPhase == SamusBombJumpPhase.Rising, "unobstructed diagonal bomb jump remains active");
     AssertEqual(startX, bombJump.Position.X.Whole, "right bomb jump retains whole X on first fractional step");
     AssertEqual(0x3000, bombJump.Kinematics.Position.X.Fraction, "right bomb jump uses native $90:9F25 fractional displacement");
-    AssertEqual(2, bombJump.Kinematics.YSpeed.Whole, "bomb-jump gravity stores next whole speed");
-    AssertEqual(0x8000, bombJump.Kinematics.YSpeed.Fraction, "bomb-jump gravity stores next subspeed");
+    AssertEqual(2, bombJump.Kinematics.VerticalVelocity.Speed.Whole, "bomb-jump gravity stores next whole speed");
+    AssertEqual(0x8000, bombJump.Kinematics.VerticalVelocity.Speed.Fraction, "bomb-jump gravity stores next subspeed");
 
     // `$90:8F1B` interprets a wrapped whole word as signed underflow. It switches to down,
     // installs diagonal deceleration mode two, and `$90:E032` relinquishes control before
     // making another vertical move. The normal type-four ball handler owns the descent.
-    bombJump.Kinematics.YSpeed = new SnesUnsignedSixteenSixteen(0xffff, 0);
+    bombJump.Kinematics.VerticalVelocity = bombJump.Kinematics.VerticalVelocity.WithSpeed(new UnsignedSixteenSixteen(0xffff, 0));
     SamusBombJumpMovement.Step(
-empty, bombJump, nmiFrameCounter: 1, PlmFixtures.Unbound());
-    AssertTrue(!bombJump.BombJumpActive, "signed bomb-jump apex ends special handler");
-    AssertEqual(0, bombJump.BombJumpDirection, "bomb-jump apex clears command word");
-    AssertEqual(SamusVerticalDirection.Down, bombJump.Kinematics.YDirection, "bomb-jump apex hands off downward direction");
+empty, bombJump, frameCounter: 1, RoomObjectFixtures.Unbound());
+    AssertTrue(bombJump.BombJumpPhase != SamusBombJumpPhase.Rising, "signed bomb-jump apex ends special handler");
+    AssertEqual(null, bombJump.BombJump, "bomb-jump apex drops the request");
+    AssertEqual(SamusVerticalDirection.Down, bombJump.Kinematics.VerticalVelocity.Direction, "bomb-jump apex hands off downward direction");
     AssertEqual(SamusAccelerationMode.Decelerating, bombJump.HorizontalSpeed.AccelerationMode, "diagonal apex selects mode two");
 
     // Direction two deliberately omits horizontal calculation. A ceiling collision ends
     // the handler on that same frame and zeros vertical magnitude before normal movement
     // resumes, matching `$90:E077-$90:E094`.
-    var ceilingBlocks = new ushort[width * height];
+    var ceilingBlocks = new RoomTerrainBlock[width * height];
     for (int x = 0; x < width; x++)
-        ceilingBlocks[2 * width + x] = 0x8000;
-    RoomLevelData ceiling = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(ceilingBlocks, new byte[ceilingBlocks.Length], new ushort[ceilingBlocks.Length]), new byte[8]);
-    var straightBombJump = new SamusState
+        ceilingBlocks[2 * width + x] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.SolidBlock);
+    RoomLevelData ceiling = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(ceilingBlocks, new RoomBlockBehavior[ceilingBlocks.Length], new RoomBlockAppearance[ceilingBlocks.Length]), RoomLevelData.NothingBeyondGrid(), []);
+    var straightBombJump = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Pose = SamusPoseId.MorphBallGroundLeftPose,
-        EquippedItems = (SamusEquipmentFlags)0x0004,
+        EquippedItems = SamusEquipmentFlags.MorphBall,
         Position = FixedPosition<RoomPixels>.FromWhole(new(48, 56)),
     };
     SamusPoseMetadata.RefreshCollisionRadii(straightBombJump);
     SamusPresentation.InitializeAnimation(straightBombJump);
-    straightBombJump.Kinematics.YAcceleration = new SnesUnsignedSixteenSixteen(0, 0x4000);
-    straightBombJump.RequestMorphedBombJump(2);
+    straightBombJump.Kinematics.YAcceleration = new UnsignedSixteenSixteen(0, 0x4000);
+    straightBombJump.RequestMorphedBombJump(SamusBombJumpDirection.Straight);
     SamusBombJumpMovement.Start(straightBombJump);
     ushort straightXSubposition = straightBombJump.Kinematics.Position.X.Fraction;
     BombJumpMovementResult ceilingHit = SamusBombJumpMovement.Step(
-ceiling, straightBombJump, nmiFrameCounter: 0, PlmFixtures.Unbound());
-    AssertTrue(!straightBombJump.BombJumpActive && ceilingHit.Vertical is { Collided: true },
+ceiling, straightBombJump, frameCounter: 0, RoomObjectFixtures.Unbound());
+    AssertTrue(straightBombJump.BombJumpPhase != SamusBombJumpPhase.Rising && ceilingHit.Vertical is { Collided: true },
         "straight bomb jump terminates on ceiling");
     AssertEqual(straightXSubposition, straightBombJump.Kinematics.Position.X.Fraction,
         "straight bomb jump performs no horizontal move");
     AssertEqual(48, straightBombJump.Position.X.Whole, "straight bomb jump preserves X");
-    AssertEqual(0, straightBombJump.Kinematics.YSpeed.Whole, "ceiling hit clears vertical speed");
+    AssertEqual(0, straightBombJump.Kinematics.VerticalVelocity.Speed.Whole, "ceiling hit clears vertical speed");
 
     // A grounded pose is intentional after the native special handler: morphed setup
     // preserved it. Prove that its normal falling collision can enter the ordinary bounce
     // state instead of throwing solely because the art still names a grounded ball.
     straightBombJump.Position = straightBombJump.Position.WithWholeY(55);
-    straightBombJump.Kinematics.YDirection = SamusVerticalDirection.Down;
-    straightBombJump.Kinematics.YSpeed = new SnesUnsignedSixteenSixteen(3, 0);
+    straightBombJump.Kinematics.VerticalVelocity = SamusVerticalVelocityConstants.Of(new UnsignedSixteenSixteen(3, 0), SamusVerticalDirection.Down);
     straightBombJump.Kinematics.YAcceleration = default;
     MorphBallMovementResult bombLanding = SamusMorphBallMovement.StepGrounded(
-floor, straightBombJump, nmiFrameCounter: 0);
+floor, straightBombJump, frameCounter: 0, roomObjects: SamusRoomObjectFixtures.Uninstalled);
     AssertTrue(bombLanding.Landed, "post-bomb-jump grounded art collides with floor");
-    AssertTrue(!SamusPosturePoseTransitions.ApplyMorphBallLanding(straightBombJump), "post-bomb-jump landing launches bounce");
-    AssertEqual(SamusBallBounceState.FirstRebound, straightBombJump.MorphBallBounceState, "post-bomb-jump landing enters bounce one");
+    SamusPosturePoseTransitions.ApplyMorphBallLanding(straightBombJump);
+    AssertEqual(SamusBallBounce.MorphBallFirst, straightBombJump.MorphBallBounceState, "post-bomb-jump landing enters bounce one");
 
     Console.WriteLine("  Morph Ball: entry, bomb spread, bomb jump, reaction PLMs, bounce, and tunnel collision agree.");
 }
@@ -1618,10 +1604,10 @@ floor, straightBombJump, nmiFrameCounter: 0);
 /// <summary>Advances one planted power bomb through fuse expiry to its first center-block boundary scan.</summary>
 private static void RunPowerBombToInitialBoundary(
     RoomLevelData level,
-    RoomPlmSystem plms,
+    RoomObjectSystem roomObjects,
     Position16<RoomPixels> position)
 {
-    var samus = new SamusState
+    var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Pose = SamusPoseId.MorphBallGroundRightPose,
         EquippedItems = SamusEquipmentFlags.MorphBall,
@@ -1632,21 +1618,20 @@ private static void RunPowerBombToInitialBoundary(
     };
     SamusPoseMetadata.RefreshCollisionRadii(samus);
     var bombs = CreateBombFixture();
-    bombs.StepFrame(new SamusTerrain { Level = level, Plms = plms }, samus, SnesButton.X, SnesButton.X);
+    bombs.StepFrame(new SamusTerrain { Level = level, RoomObjects = roomObjects }, samus, GameplayAction.Shoot, GameplayAction.Shoot);
 
     while (!bombs.PowerBombExplosion.IsActive)
-        bombs.StepFrame(new SamusTerrain { Level = level, Plms = plms }, samus, 0, 0);
+        bombs.StepFrame(new SamusTerrain { Level = level, RoomObjects = roomObjects }, samus, 0, 0);
 
     // `$90:C157` first turns the fuse-expiration sentinel into zero. The following frame
     // is the first `$94:A06A` boundary scan, initially the single center block.
-    bombs.StepFrame(new SamusTerrain { Level = level, Plms = plms }, samus, 0, 0);
+    bombs.StepFrame(new SamusTerrain { Level = level, RoomObjects = roomObjects }, samus, 0, 0);
 }
 
 /// <summary>
 /// Seeds the bank-$93 normal-bomb and power-bomb projectile records and instruction lists
 /// and the bank-$90 bomb-spread launch table consumed by the Morph Ball bomb verifier.
 /// </summary>
-[CpuBusBoundary("exact bus test: synthetic cartridge fixture for Morph Ball bomb and power-bomb projectile records")]
 static void InstallMorphBombProjectileFixture(TestAddressSpace bus)
 {
     // Bank-$93 projectile fixtures copied byte-for-byte from the normal-bomb pointer/data
@@ -1712,7 +1697,6 @@ static void InstallMorphBombProjectileFixture(TestAddressSpace bus)
 }
 
 /// <summary>Seeds the retail bank-$88 power-bomb fixed-color tables indexed by radius.</summary>
-[CpuBusBoundary("exact bus test: synthetic cartridge fixture for power-bomb fixed-color tables")]
 static void InstallPowerBombFixedColorFixture(TestAddressSpace bus)
 {
     // `$88:9079` and `$88:8D85` are the fixed-color tables indexed by the high byte of
@@ -1740,8 +1724,7 @@ static void InstallPowerBombFixedColorFixture(TestAddressSpace bus)
 /// Seeds the retail bank-$84 bomb-reaction PLM instruction lists and draw lists exercised by
 /// the bombable-terrain integration.
 /// </summary>
-[CpuBusBoundary("exact bus test: synthetic cartridge fixture for bomb-reaction PLM programs and draw lists")]
-static void InstallBombReactionPlmFixture(TestAddressSpace bus)
+static void InstallBombReactionObjectFixture(TestAddressSpace bus)
 {
     // The bombable-terrain integration below intentionally supplies the literal bank-$84
     // BTS-zero reaction head and complete shared 1x1 respawn tail. `$84:CEDA` advances a

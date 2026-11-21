@@ -29,14 +29,14 @@ internal sealed partial class XInputGamepadInput
     private long nextDiscoveryTimestamp;
 
     /// <summary>Polls every connected controller and returns the union of their buttons.</summary>
-    public SnesButton Poll()
+    public ControllerButton Poll()
     {
         long now = Stopwatch.GetTimestamp();
         bool discover = now >= nextDiscoveryTimestamp;
         if (discover)
             nextDiscoveryTimestamp = now + (long)(RediscoveryIntervalSeconds * Stopwatch.Frequency);
 
-        SnesButton result = SnesButton.None;
+        ControllerButton result = ControllerButton.None;
         for (uint slot = 0; slot < SlotCount; slot++)
         {
             if (!connected[slot] && !discover)

@@ -1,5 +1,7 @@
 
-namespace SuperMetroid.Core.Fx.PaletteFx;
+using SuperMetroid.AssetExtraction.Fx.PaletteFx;
+
+namespace SuperMetroid.Core.Fx.ColourEffects;
 
 /// <summary>Verification access to <see cref="ZebesExplosionLayerFadePaletteFxColorDefinition"/> members production does not use.</summary>
 internal static class ZebesExplosionLayerFadePaletteFxColorDefinitionAccess
@@ -11,7 +13,9 @@ internal static class ZebesExplosionLayerFadePaletteFxColorDefinitionAccess
         internal int CycleFrames =>
             ZebesExplosionLayerFadePaletteFxColorDefinitionsConstants.FrameCount *
             self.FrameDuration;
+        /// <summary>The native duration of each timed record: twenty updates for the crust, fourteen for the grey clouds.</summary>
+        internal int FrameDuration => self.Effect == ColourEffectId.FadeOutExplodingZebesCrust ? 20 : 14;
         /// <summary>Colour <paramref name="color"/> of record <paramref name="frame"/>.</summary>
-        public PaletteFxColorKey Color(int frame, int color) => self.Rows.Color(frame, color);
+        public PaletteFxColorKey Color(int frame, int color) => self.ColorFrames.Color(frame, color);
     }
 }

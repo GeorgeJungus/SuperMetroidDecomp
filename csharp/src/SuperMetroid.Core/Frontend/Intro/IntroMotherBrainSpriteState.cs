@@ -1,156 +1,169 @@
+using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Frontend.Intro.Artwork;
 using SuperMetroid.Core.Samus.Projectiles;
 
 namespace SuperMetroid.Core.Frontend.Intro;
 
 /// <summary>
-/// Visible animation core of cinematic sprite definition $8B:CE55 (intro Mother Brain).
+/// Visible animation core of the intro Mother Brain's cinematic sprite definition.
 /// </summary>
 /// <remarks>
-/// The definition's initializer fixes the actor at (56,111) with OAM attribute/palette
-/// word $0E00. Its $CB05 instruction list cycles four ROM-authored bank-$8C spritemaps at
-/// sixteen frames apiece. The actor also retains $B786's hit counter, eight-frame palette
-/// flash, and $B80F's 128-frame exploding state and BG1 screen shake.
+/// The actor starts at <see cref="IntroMotherBrainDefinitions.MotherBrainOrigin"/> in her own colouring,
+/// in front of the scene. Its animation cycles her authored frames. The actor also retains the hit counter,
+/// colour flash, and the exploding state and the room picture's shake.
 /// </remarks>
 internal sealed class IntroMotherBrainSpriteState
 {
-    /// <summary>The cinematic sprite object running the Mother Brain's typed program (#641).</summary>
-    private readonly IntroDiscoverySprite actor =
-        new(IntroMotherBrainDefinitions.MotherBrainOrigin, IntroCinematicRomData.Objects.DiscoveryPalette.Raw,
-            IntroMotherBrainDefinitions.MotherBrain.Program);
-    /// <summary>Remaining palette alternations after a missile hit.</summary>
-    private NativeCountdown hurtFlashTimer;
+    /// <summary>The cinematic actor running the Mother Brain's typed animation (#641).</summary>
+    private readonly CinematicActor<IntroMotherBrainAnimation, CinematicSpritePose, IntroMotherBrainCue> actor =
+        new(IntroMotherBrainDefinitions.MotherBrainOrigin, Colouring, IntroMotherBrainAnimations.MotherBrain,
+            IntroMotherBrainDefinitions.MotherBrain.Animation);
+    /// <summary>The colour alternations after a missile hit, counted once each update they show.</summary>
+    private readonly UpdateCountdown hurtFlash = UpdateCountdown.Ended();
     /// <summary>
-    /// Updates since the fourth hit began the explosion phase: zero at the hit, counted up once per update to the
-    /// 128 that starts the page-two program, after which it is no longer advanced.
+    /// The explosion phase the fourth hit begins, lasting <see cref="IntroMotherBrainDefinitions.ExplodingUpdates"/> from
+    /// the update after the hit: the update it ends on starts the page-two animation.
     /// </summary>
-    private int explodingTimer;
-    /// <summary>Whether explosion timing has entered the page-two instruction list.</summary>
-    private bool pageTwoInstructionStarted;
-    /// <summary>Whether the page-two program's pre-instruction has replaced hit flashing.</summary>
-    private bool CrossfadingToPageTwo =>
-        actor.ListPreInstruction == CinematicSpritePreInstruction.IntroMotherBrainCrossFading;
+    private UpdateCountdown exploding = UpdateCountdown.Ended();
+    /// <summary>Missiles her hit test has consumed; the fourth starts the explosion.</summary>
+    private int hitCount;
+    /// <summary>Where she stands, from taking hits through her explosion and page two's crossfade to her deletion.</summary>
+    private IntroMotherBrainPhase phase;
 
-    /// <summary>Fixed cinematic screen origin from definition $8B:CE55.</summary>
-    public static Position16<ScreenPixels> Position => IntroMotherBrainDefinitions.MotherBrainOrigin;
+    /// <summary>Fixed cinematic screen origin from Mother Brain's definition.</summary>
+    public static Offset16<ScreenPixels> Position => IntroMotherBrainDefinitions.MotherBrainOrigin;
 
-    /// <summary>OAM palette and attribute bits selected by the discovery cinematic object.</summary>
-    public static ushort PaletteBits => IntroCinematicRomData.Objects.DiscoveryPalette.Raw;
+    /// <summary>The drawn shade of the colouring Mother Brain draws in (#1512), which her hurt flash whitens.</summary>
+    public static PictureShade Colouring => IntroShades.Drawn(IntroSpriteColouring.MotherBrain);
 
-    /// <summary>The pose Mother Brain's program shows; null before its first frame and after deletion.</summary>
-    public CinematicSpritePose? Pose => actor.Pose;
+    /// <summary>
+    /// Whether the hurt flash's last alternation whitened Mother Brain (#1512): every colour she draws in shows white
+    /// until the next alternation restores her colours. The flash's last alternation always restores them.
+    /// </summary>
+    public bool FlashesWhite { get; private set; }
 
-    /// <summary>Number of missiles consumed by <c>$8B:B786</c>; the fourth starts the explosion.</summary>
-    public int HitCount { get; private set; }
+    /// <summary>Mother Brain's own colour effect: white while her hurt flash whitens her, none otherwise (#1512).</summary>
+    public PictureShading Shading(PictureShading drawn) =>
+        FlashesWhite ? Ensure.NotNull(drawn).With(new ColourFlash(RgbColor.White)) : Ensure.NotNull(drawn);
 
-    /// <summary>True once the fourth hit switches this actor to <c>$8B:B80F</c>.</summary>
-    public bool ExplosionStarted { get; private set; }
+    /// <summary>The pose Mother Brain's animation shows; null before its first frame and after deletion.</summary>
+    public CinematicSpritePose? Pose => actor.Shown;
 
-    /// <summary>The flashback room's BG1 scroll, shaken vertically by $8B:B877 while Mother Brain explodes.</summary>
+    /// <summary>True once the fourth hit switches this actor to its exploding behaviour.</summary>
+    public bool ExplosionStarted => phase != IntroMotherBrainPhase.TakingHits;
+
+    /// <summary>The flashback room picture's scroll, shaken vertically while Mother Brain explodes.</summary>
     public Position16<RoomPixels> Background { get; private set; } =
-        new(0, IntroCinematicState.GameplayFlashbackBg1VerticalScroll);
+        new(0, IntroCinematicState.GameplayFlashbackVerticalScroll);
 
-    /// <summary>True when $B80F switches the actor to its page-two instruction list.</summary>
-    public bool PageTwoRequested { get; private set; }
+    /// <summary>True when the exploding behaviour's animation asks for the page the flashback leads into.</summary>
+    /// <remarks>
+    /// The scene's end, kept once its cue reaches it (#2562): the cinematic's phase step, which runs before the actors'
+    /// step on each update, starts the next page on the update after the cue, so the end lasts across that boundary; it is
+    /// set once and never cleared, and the next page's setup discards the scene.
+    /// </remarks>
+    public bool NextPageRequested { get; private set; }
 
-    /// <summary>Whether the actor still contributes its spritemap to cinematic OAM.</summary>
-    public bool IsVisible { get; private set; } = true;
+    /// <summary>Whether the actor still contributes its frame to the cinematic sprites: until page two's crossfade deletes it.</summary>
+    public bool IsVisible => phase != IntroMotherBrainPhase.Deleted;
 
     /// <summary>
-    /// Runs the actor pre-instruction that precedes its instruction-list timer decrement.
+    /// Runs the actor's behaviour, which precedes its animation's timer decrement.
     /// </summary>
-    public void RunPreInstruction(
-        IPaletteColors cgram,
-        ReadOnlySpan<Bgr555> introPalette,
-        ushort cinematicFrameCounter,
-        ushort introCrossfadeTimer)
+    /// <param name="cinematicFrameCounter">The cinematic's frame counter, which paces the room's shake.</param>
+    /// <param name="crossfadeFinishing">Whether page two's crossfade reached its final update on this update (#1980).</param>
+    public void RunBehavior(
+        int cinematicFrameCounter,
+        bool crossfadeFinishing)
     {
-        if (CrossfadingToPageTwo)
+        if (phase is IntroMotherBrainPhase.CrossfadingToNextPage or IntroMotherBrainPhase.Deleted)
         {
             ApplyScreenShake(cinematicFrameCounter);
-            // $8B:B82E observes the timer after the cinematic function has decremented it.
-            // At zero it redirects this actor to delete and clears Samus's intro display.
-            if (introCrossfadeTimer == 0)
-                IsVisible = false;
+            // Page two's crossfade reaching its final update deletes this actor and clears Samus's intro display.
+            if (crossfadeFinishing)
+                phase = IntroMotherBrainPhase.Deleted;
             return;
         }
 
-        ApplyHurtFlash(cgram, introPalette);
-        if (!ExplosionStarted || pageTwoInstructionStarted)
+        ApplyHurtFlash();
+        if (phase != IntroMotherBrainPhase.Exploding)
             return;
 
         ApplyScreenShake(cinematicFrameCounter);
 
-        explodingTimer++;
-        if (explodingTimer >= 128)
+        if (exploding.Count())
         {
-            // $B80F starts the page-two program. The generic handler below runs its page request and
-            // pre-instruction install during this same cinematic-object call.
-            actor.Start(CinematicSpriteProgram.IntroMotherBrainStartPage2);
-            pageTwoInstructionStarted = true;
+            // The exploding behaviour starts the page-two animation. The shared step below runs its page request and
+            // starts the cross-fade during this same cinematic-actor update.
+            actor.Start(IntroMotherBrainAnimation.StartingNextPage);
+            phase = IntroMotherBrainPhase.StartingNextPage;
         }
     }
 
     /// <summary>
-    /// Eight-frame white/normal alternation loaded into OBJ palette seven by <c>$8B:B846</c>.
+    /// White/normal alternation of every colour Mother Brain draws in (#1512), each look for <see cref="IntroMotherBrainDefinitions.HurtFlashUpdates"/>.
     /// </summary>
-    public void ApplyHurtFlash(IPaletteColors cgram, ReadOnlySpan<Bgr555> introPalette)
+    public void ApplyHurtFlash()
     {
-        Ensure.NotNull(cgram);
-        if (hurtFlashTimer.IsZero)
+        if (hurtFlash.IsOver)
             return;
 
-        bool normalPalette = (hurtFlashTimer.RawValue & 1) != 0;
-        new FrontendPalettes(cgram).WriteIntroMotherBrain(introPalette, flashWhite: !normalPalette);
-        hurtFlashTimer = hurtFlashTimer.Decrement().Remaining;
+        FlashesWhite = !IntroCadenceDefinitions.MotherBrainHurtShowsOwnColours.IsInSecondHalfAt(hurtFlash.UpdatesLeft);
+        hurtFlash.Count();
     }
 
     /// <summary>
-    /// Pre-instruction <c>$8B:B786</c>'s missile test: the highest missile left of X=$54 is killed and counted as a hit.
-    /// The fourth hit installs <c>$B80F</c>, which tests no missiles, so from then on every missile passes through.
+    /// Mother Brain's hit test: the highest missile left of <see cref="IntroMotherBrainDefinitions.MissileImpactLine"/> is killed and counted as a hit.
+    /// Her last hit starts her explosion, which tests no missiles, so from then on every missile passes through.
     /// </summary>
     /// <param name="impacts">The flashback projectile system's enemy impacts, which kill the missile.</param>
-    /// <param name="sharedProjectiles">The flashback's bombs and power-bomb explosion, which the kill consults.</param>
-    /// <returns>Whether this hit was the fourth, which starts the explosion.</returns>
-    public bool TakeMissileHit(ProjectileEnemyImpacts impacts, SamusBombProjectileSystem sharedProjectiles)
+    /// <param name="samusBombs">The flashback's bombs and power-bomb explosion, which the kill consults.</param>
+    /// <returns>Whether this hit was her last, which starts the explosion.</returns>
+    public bool TakeMissileHit(ProjectileEnemyImpacts impacts, SamusBombProjectileSystem samusBombs)
     {
         Ensure.NotNull(impacts);
         if (ExplosionStarted)
             return false;
-        return impacts.TryImpactIntroMotherBrainMissile(sharedProjectiles) && RegisterMissileHit();
+        return impacts.TryImpactIntroMotherBrainMissile(samusBombs, IntroMotherBrainDefinitions.MissileImpactLine) && RecordMissileHit();
     }
 
     /// <summary>Records the synchronous hit side effects after the projectile is killed.</summary>
-    public bool RegisterMissileHit()
+    private bool RecordMissileHit()
     {
-        hurtFlashTimer = NativeCountdown.Start(8);
-        HitCount++;
-        if (HitCount != 4)
+        hurtFlash.Restart(IntroMotherBrainDefinitions.HurtFlashUpdates);
+        hitCount++;
+        if (hitCount != IntroMotherBrainDefinitions.MissileHitsToExplode)
             return false;
 
-        // $8B:B7BD clears the actor timer before selecting pre-instruction $B80F. The
-        // explosion pre-instruction does not run until the next cinematic-object frame.
-        explodingTimer = 0;
-        ExplosionStarted = true;
+        // The fourth hit clears the actor timer before selecting the exploding behaviour. The
+        // explosion behaviour does not run until the next cinematic-actor frame.
+        exploding = UpdateCountdown.Lasting(IntroMotherBrainDefinitions.ExplodingUpdates);
+        phase = IntroMotherBrainPhase.Exploding;
         return true;
     }
 
-    /// <summary>Runs the generic cinematic sprite handler ($8B:9409) for definition $CE55.</summary>
+    /// <summary>Runs one cinematic sprite update for Mother Brain's definition.</summary>
     public void Step() => actor.Step(cue =>
     {
-        if (cue != CinematicSpriteCueKind.StartIntroPage2)
-            throw new InvalidOperationException($"The intro Mother Brain programs publish no {cue} cue.");
-        PageTwoRequested = true;
+        switch (cue)
+        {
+            case IntroMotherBrainCue.StartNextPage:
+                NextPageRequested = true;
+                return;
+            case IntroMotherBrainCue.StartCrossFade:
+                phase = IntroMotherBrainPhase.CrossfadingToNextPage;
+                return;
+            default:
+                throw new InvalidOperationException($"Undefined {nameof(IntroMotherBrainCue)} {cue}.");
+        }
     });
 
-    /// <summary>Alternates BG1 scroll by four pixels from the inherited flashback offset.</summary>
-    private void ApplyScreenShake(ushort cinematicFrameCounter)
+    /// <summary>Shakes the room picture: its scroll alternates between the flashback's scroll and four pixels further.</summary>
+    private void ApplyScreenShake(int cinematicFrameCounter)
     {
-        // $8B:B877 adds four on even cinematic frames and subtracts four on odd frames.
-        // The inherited $0008 value therefore alternates $000C/$0008; starting this host
-        // field at zero would produce $0004/$0000 and shift the whole room down one tile.
-        // The scroll wraps at sixteen bits, as every room scroll does.
-        Background += (cinematicFrameCounter & 1) == 0
-            ? new Offset16<RoomPixels>(0, 4)
-            : new Offset16<RoomPixels>(0, -4);
+        // The shake adds its pixels on even cinematic frames and subtracts them on odd ones, so the room's scroll alternates
+        // between the flashback's own and further down, and never passes the room's top.
+        Background = Background.WithY(Background.Y + IntroMotherBrainDefinitions.RoomShakePixels.Toward(
+            IntroCadenceDefinitions.MotherBrainRoomShakesUp.IsInSecondHalfAt(cinematicFrameCounter) ? VerticalDirection.Up : VerticalDirection.Down));
     }
 }

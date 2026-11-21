@@ -4,90 +4,75 @@ using SuperMetroid.Core.Assets;
 
 namespace SuperMetroid.Core.Bosses.Ridley;
 
-/// <summary>One Ridley occupant: Lower Norfair Ridley, Ceres Ridley or the breakup explosion actor.</summary>
-/// <param name="ridley">The Lower Norfair Ridley owner.</param>
-/// <param name="ceres">The Ceres Ridley owner.</param>
-/// <param name="encounter">The shared Ridley encounter.</param>
-/// <param name="slot">The slot the enemy occupies.</param>
+/// <summary>
+/// One of the two Ridley bodies, Lower Norfair Ridley (<see cref="NorfairRidleyEntity"/>) or Ceres Ridley
+/// (<see cref="CeresRidleyEntity"/>): each holds its encounter from its initialization (#2231) and runs the parts of his
+/// body both share (#2229): the body animation, whose lift-off and fireball cut it handles (#2230), the drawing of his tail
+/// and wings, his hand-authored extended body and tail tip, his shot reaction and his Power Bomb reaction.
+/// </summary>
+/// <param name="body">The parts of Ridley's body both encounters run.</param>
+/// <param name="occupant">The occupant the entity is created for, which carries its identity.</param>
+/// <param name="place">The place the body occupies.</param>
 /// <param name="common">The shared participation.</param>
-internal sealed class RidleyEntity(
-    RidleyBehavior ridley, CeresRidleyBehavior ceres, RidleyEncounter encounter, RoomEnemySlot slot, EnemyCommonParticipation common)
-    : CommonParticipationEnemyEntity(slot, common), IEnemyInitialization, IEnemyMainAi, IEnemyTypedAnimation,
-        IEnemyExtendedHitboxes, IEnemyContactHooks, IEnemyShotAdmission, IEnemyDrawHooks, IEnemyPrivateShotCallback
+internal abstract class RidleyEntity(RidleyBody body, RoomEnemyOccupant occupant, RoomEnemyPlace place, EnemyCommonParticipation common)
+    : CommonParticipationEnemyEntity(occupant, place, common), IEnemyAi, IEnemyTypedAnimation,
+        IEnemyFrameHitboxes, IEnemyContactHooks, IEnemyAfterSamusContact, IEnemyDrawHooks, IEnemyPrivateShotReaction, IRidleyBodyOwner
 {
-    /// <summary>Whether the occupant is one of the two Ridley bodies rather than the breakup actor.</summary>
-    private bool IsBody => Slot.EnemyDefinitionPointer is EnemyDefinitionId.Ridley or EnemyDefinitionId.RidleyCeres;
+    /// <summary>The parts of Ridley's body both encounters run.</summary>
+    protected RidleyBody Body => body;
+
+    /// <summary>The encounter the body holds from its initialization (#2231).</summary>
+    /// <exception cref="InvalidOperationException">The body has begun no encounter.</exception>
+    internal abstract RidleyEncounterState Encounter { get; }
 
     /// <inheritdoc/>
-    public EnemyInitializationAiHandler? FindInitialization() => RidleyPartDefinitions.Parts[Slot.EnemyDefinitionPointer] switch
-    {
-        RidleyPart.Ridley => ridley.Combat.InitializeNorfairRidley,
-        RidleyPart.Ceres => ceres.Flight.InitializeCeresRidley,
-        RidleyPart.Explosion => ridley.Death.RunRidleyExplosionInitializationAi,
-        _ => throw new InvalidOperationException($"Ridley entity bound to {Slot.EnemyDefinitionPointer}."),
-    };
+    public abstract void RunMainAi(IEnemyAiFrame frame);
 
     /// <inheritdoc/>
-    public EnemyMainAiHandler? FindMain() => RidleyPartDefinitions.Parts[Slot.EnemyDefinitionPointer] switch
-    {
-        RidleyPart.Ridley => ridley.RunRidleyMainAi,
-        RidleyPart.Ceres => ceres.RunCeresRidleyMainAi,
-        RidleyPart.Explosion => (enemy, _) => ridley.Death.RunNorfairRidleyExplosionMain(enemy),
-        _ => throw new InvalidOperationException($"Ridley entity bound to {Slot.EnemyDefinitionPointer}."),
-    };
+    public void AdvanceTypedAnimation(EnemyAnimationCueContext context) =>
+        Body.Animation.Advance(Place, Encounter, context.Samus, this);
 
     /// <inheritdoc/>
-    public Action<RoomEnemySlot, EnemyInstructionContext>? FindTypedAnimation() => RidleyPartDefinitions.Parts[Slot.EnemyDefinitionPointer] switch
-    {
-        RidleyPart.Ridley or RidleyPart.Ceres => ridley.Animation.AdvanceRidleyBodyTypedAnimation,
-        RidleyPart.Explosion => (enemy, _) => ridley.Animation.AdvanceRidleyBreakupAnimation(enemy),
-        _ => throw new InvalidOperationException($"Ridley entity bound to {Slot.EnemyDefinitionPointer}."),
-    };
+    public abstract void LiftOff();
 
     /// <inheritdoc/>
-    public bool? FindHitboxCallback(EnemyHitboxProbe probe, out EnemyInteractionCallback? callback) =>
-        RidleyInteractions.FindRidleyHitboxCallback(Slot, probe, out callback);
+    public abstract RidleyBodySegment? CutFireballingShort(SamusState samus);
+
+    /// <summary>Both Ridley bodies' own Power Bomb reaction where their definitions leave the blast to them, or the shared one.</summary>
+    public override EnemyPowerBombReaction PowerBombReaction =>
+        LeavesPowerBombToSpecies ? RidleyInteractions.RidleyPowerBombReaction : base.PowerBombReaction;
+
+    /// <inheritdoc/>
+    public EnemyHitboxContact FindHitboxReaction(EnemyHitboxProbe probe) =>
+        RidleyInteractions.FindRidleyHitboxReaction(Place, probe);
 
     /// <summary>
     /// Both Ridley bodies use a hand-authored extended body plus a separately solved tail tip, resolved by their own
-    /// contact after the ordinary pass; the ordinary touch pass must not flatten either to the header's 8x8 radius.
+    /// contact after the ordinary pass; the ordinary touch pass must not flatten either to the definition's 8x8 radius.
     /// </summary>
-    public bool OwnsSamusTouch => IsBody;
+    public bool OwnsSamusTouch => true;
 
     /// <inheritdoc/>
     public void ResolveBeforeOrdinaryHits(RoomEnemyFrame frame)
     {
     }
 
-    /// <inheritdoc/>
-    public void ResolveAfterSamusContact(SamusState samus)
-    {
-        if (IsBody)
-            _ = ceres.Hits.ResolveRidleyBodySamusContact(samus);
-    }
+    /// <summary>Resolves Samus against his extended body after the ordinary touch pass.</summary>
+    /// <param name="samus">Samus.</param>
+    /// <param name="pseudoScrew">Samus's held charge, which her Pseudo Screw contact spends.</param>
+    public virtual void ResolveAfterSamusContact(SamusState samus, PseudoScrewCharge pseudoScrew) =>
+        Body.Contact.ResolveSamusContact(Occupant, samus, pseudoScrew);
 
-    /// <summary>Ceres Ridley never enters the ordinary shot pass; its encounter resolves its own shots.</summary>
-    public bool AdmitsShots() => Slot.EnemyDefinitionPointer != EnemyDefinitionId.RidleyCeres;
+    /// <summary>Ridley's AI publishes the shading the common enemy drawing draws him in: his body, wings and tail share one latched phase (#1512).</summary>
+    public PictureShading? CommonDrawShading() => Encounter.CommonDrawShading;
 
-    /// <summary>Ridley's AI publishes the common writer's palette: its body, wings and tail share one latched phase.</summary>
-    public ushort? CommonDrawPaletteIndex() => IsBody ? encounter.Ridley?.CommonDrawPaletteIndex.Raw : null;
+    /// <summary>Both Ridleys draw the tail and wings before the common enemy drawing draws the body.</summary>
+    /// <param name="sprites">The frame's sprites.</param>
+    /// <param name="camera">The camera.</param>
+    public virtual void DrawBeforeBody(SpriteFrameBuffer sprites, Position16<RoomPixels> camera) =>
+        Body.Drawing.DrawTailAndWings(sprites, Place, Encounter, camera);
 
-    /// <summary>Both Ridley mains call DrawRidleyTail/DrawRidleyWings before the common writer emits the body.</summary>
-    public void DrawBeforeBody(SpriteFrameBuffer sprites, SpriteArtwork objects, Position16<RoomPixels> camera)
-    {
-        if (IsBody)
-            ceres.BabyScene.DrawRidleySupplementalSprites(sprites, objects, Slot, camera);
-    }
-
-    /// <summary>
-    /// Only Lower Norfair Ridley's shots enter the extended-spritemap walker; its contact, Ceres Ridley's collision and the
-    /// breakup actor's take neither.
-    /// </summary>
-    public override EnemyCapabilities Capabilities =>
-        Slot.EnemyDefinitionPointer == EnemyDefinitionId.Ridley ? EnemyCapabilities.ExtendedProjectileHitboxes : EnemyCapabilities.None;
-
-    /// <summary>Both Ridley bodies' shot callback, which normal bombs dispatch like the common one.</summary>
-    /// <param name="callback">The named callback the selected pointer decodes to, or null.</param>
-    public bool OwnsPrivateShotCallback(EnemyInteractionCallback? callback) =>
-        IsBody && callback == EnemyInteractionCallback.RidleyShot;
+    /// <summary>Both Ridley bodies' shot reaction, which a normal bomb triggers as it does the common one.</summary>
+    /// <param name="reaction">The reaction the species' definition leaves to it or the selected hitbox names.</param>
+    public bool OwnsPrivateShotReaction(EnemyReaction reaction) => reaction == RidleyReactions.Shot;
 }

@@ -1,23 +1,40 @@
 namespace SuperMetroid.Core.Enemies.Corpses;
 
-/// <summary>One DeadTorizo occupant: its own AI handlers, with the shared reactions.</summary>
-/// <param name="species">The DeadTorizo species owner.</param>
-/// <param name="slot">The slot the enemy occupies.</param>
+/// <summary>One dead Torizo occupant: its own AI, with the shared reactions.</summary>
+/// <param name="species">The dead Torizo species owner.</param>
+/// <param name="occupant">The occupant the entity is created for, which carries its identity.</param>
+/// <param name="place">The place the enemy occupies.</param>
 /// <param name="common">The shared participation.</param>
-internal sealed class DeadTorizoEntity(DeadTorizoBehavior species, RoomEnemySlot slot, EnemyCommonParticipation common)
-    : CommonParticipationEnemyEntity(slot, common), IEnemyInitialization, IEnemyMainAi, IEnemyTypedAnimation, IEnemyPrivateShotCallback
+internal sealed class DeadTorizoEntity(DeadTorizoBehavior species, RoomEnemyOccupant occupant, RoomEnemyPlace place, EnemyCommonParticipation common)
+    : CorpseEntity(occupant, place, common), IEnemyAi, IEnemyTypedAnimation, IShowsCorpseRotRows
 {
-    /// <inheritdoc/>
-    public EnemyInitializationAiHandler? FindInitialization() => species.InitializeDeadTorizo;
+    /// <summary>The species' DeadTorizoShotReaction, built once for this enemy with its state (#2554).</summary>
+    private EnemyShotReaction OwnDeadTorizoShotReaction => field ??= DeadTorizoBehavior.DeadTorizoShotReaction(State);
+
+    /// <summary>The species' DeadTorizoPowerBombReaction, built once for this enemy with its state (#2554).</summary>
+    private EnemyPowerBombReaction OwnDeadTorizoPowerBombReaction => field ??= DeadTorizoBehavior.DeadTorizoPowerBombReaction(State);
 
     /// <inheritdoc/>
-    public EnemyMainAiHandler? FindMain() => species.RunDeadTorizoMainAi;
+    public CorpseRotRows ShownRotRows => DeadTorizoBehavior.ShownDeadTorizoRows(State);
+
+    /// <summary>The enemy's state, which its setup builds as the enemy is built (#2554).</summary>
+    internal DeadTorizoEnemyState State { get; } = species.InitializeDeadTorizo(place);
 
     /// <inheritdoc/>
-    public Action<RoomEnemySlot, EnemyInstructionContext>? FindTypedAnimation() => species.AdvanceDeadTorizoTypedAnimation;
+    public void RunMainAi(IEnemyAiFrame frame) => species.RunDeadTorizoMainAi(Place, State, frame);
 
-    /// <summary>The dead Torizo's own shot callback, which normal bombs dispatch like the common one.</summary>
-    /// <param name="callback">The named callback the selected pointer decodes to, or null.</param>
-    public bool OwnsPrivateShotCallback(EnemyInteractionCallback? callback) =>
-        callback == EnemyInteractionCallback.DeadTorizoTouchAndShot;
+    /// <inheritdoc/>
+    public void AdvanceTypedAnimation(EnemyAnimationCueContext context) => DeadTorizoBehavior.AdvanceDeadTorizoTypedAnimation(Place, State);
+
+    /// <inheritdoc/>
+    private protected override void ReactToOwnTouch(EnemyTouchContext context) => DeadTorizoBehavior.ReactToDeadTorizoTouch(context, State);
+
+    /// <inheritdoc/>
+    private protected override EnemyShotReaction OwnShotReaction => OwnDeadTorizoShotReaction;
+
+    /// <inheritdoc/>
+    private protected override EnemyPowerBombReaction OwnPowerBombReaction => OwnDeadTorizoPowerBombReaction;
+
+    /// <inheritdoc/>
+    private protected override void ReplaceBombDamage(EnemyBombContext context) => DeadTorizoBehavior.ReplaceDeadTorizoBombDamage(context, State);
 }

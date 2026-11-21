@@ -1,29 +1,34 @@
-using P = SuperMetroid.Core.Enemies.Polyp.PolypProgram;
-using SuperMetroid.Core.Programs;
+using P = SuperMetroid.Core.Enemies.Polyp.PolypSegment;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Polyp;
 
 /// <summary>
-/// Polyp's stationary pose as a typed program (#641), in place of their bank-$A2 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="PolypFrame"/> pose and its lists use no owner callbacks.
+/// Polyp's stationary pose as a typed animation (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and no beat raises a cue for its owner.
 /// </summary>
 internal static class PolypAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<PolypProgram, PolypFrame, NoAnimationCue> Programs { get; } = new(
-        new Dictionary<PolypProgram, AnimationProgramStep<PolypProgram, PolypFrame, NoAnimationCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<PolypSegment, EnemyFrameId, NoAnimationCue> Segments { get; } = new(
+        new Dictionary<PolypSegment, AnimationBeat<EnemyFrameId, NoAnimationCue>[]>
     {
         [P.Stationary] =
         [
-            Show(0, 1),
-            Hold,
+            Hold(EnemyFrameId.PolypRock),
         ],
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<PolypProgram, PolypFrame, NoAnimationCue> Show(int pose, int duration) => AnimationProgramStep<PolypProgram, PolypFrame, NoAnimationCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    private static Dictionary<PolypSegment, Animation<PolypSegment>> StartingAt { get; } = new Dictionary<PolypSegment, Animation<PolypSegment>>
+    {
+        [P.Stationary] = new([Segments.Whole(P.Stationary)], AnimationEnd.Holds),
+    };
 
-    /// <summary>Holds the last frame, as the native sleep does.</summary>
-    private static AnimationProgramStep<PolypProgram, PolypFrame, NoAnimationCue> Hold => AnimationProgramStep<PolypProgram, PolypFrame, NoAnimationCue>.Hold;
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<PolypSegment> StartingWith(PolypSegment segment) => StartingAt[segment];
 
+    /// <summary>Shows <paramref name="frame"/> for good (#2276): a still picture rests on it until its owner plays another.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue> Hold(EnemyFrameId frame) => new AnimationBeat<EnemyFrameId, NoAnimationCue>.HeldFrame(frame);
 }

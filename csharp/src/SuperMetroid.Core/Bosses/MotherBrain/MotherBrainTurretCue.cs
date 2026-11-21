@@ -1,12 +1,10 @@
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
-/// <summary>Gameplay cues of the turret programs.</summary>
+/// <summary>Gameplay cues of the turret animations.</summary>
 internal enum MotherBrainTurretCue
 {
-    /// <summary>Draws the smoke with palette zero.</summary>
-    UsePaletteZero,
-    /// <summary>Stops the bullet's flight pre-instruction.</summary>
-    ClearPreInstruction,
+    /// <summary>Stops the bullet's flight.</summary>
+    StopMoving,
     /// <summary>Deletes the finished smoke.</summary>
     Delete,
 }

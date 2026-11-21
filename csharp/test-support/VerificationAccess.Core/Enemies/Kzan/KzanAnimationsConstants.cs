@@ -1,5 +1,5 @@
 ﻿using SuperMetroid.Core.Enemies.Kzan.Artwork;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Kzan;
 
@@ -7,8 +7,8 @@ namespace SuperMetroid.Core.Enemies.Kzan;
 internal static class KzanAnimationsConstants
 {
     /// <summary>The spritemaps <paramref name="programs"/> show, in authored order with repeats.</summary>
-    internal static IEnumerable<ushort> Spritemaps(params KzanProgram[] programs) =>
-        programs.SelectMany(program => KzanAnimations.Programs.Steps(program))
-            .OfType<AnimationProgramStep<KzanProgram, KzanFrame, NoAnimationCue>.ShowStep>()
-            .Select(step => KzanFrameToolingDefinitions.Spritemap(step.Frame));
+    internal static IEnumerable<ushort> Spritemaps(params KzanSegment[] programs) =>
+        programs.SelectMany(program => KzanAnimations.Segments.Beats(program))
+            .Select(beat => beat.ShownFrame).OfType<EnemyFrameId>()
+            .Select(frame => KzanFrameToolingDefinitions.Spritemap(frame));
 }

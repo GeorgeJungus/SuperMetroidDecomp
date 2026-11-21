@@ -3,11 +3,13 @@ using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Hud;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Bosses.MotherBrain;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.World;
 using SuperMetroid.Core.Progression;
+using SuperMetroid.Core.Samus.Projectiles;
 
 /// <summary>Checks that a missile hit resets Mother Brain's sequence-owned walk counter.</summary>
 internal static class MotherBrainMissileWalkResetVerification
@@ -19,29 +21,30 @@ internal static class MotherBrainMissileWalkResetVerification
     internal static void VerifyMotherBrainMissileWalkReset()
     {
         var runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true);
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.MotherBrain);
-        MotherBrainEnemyState state = runtime.Enemies.MotherBrainEncounter.MotherBrain
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.MotherBrain);
+        MotherBrainEnemyState state = runtime.Enemies.BossEncounters.MotherBrain
             ?? throw new InvalidOperationException("Mother Brain's room has no encounter state.");
-        RoomEnemySlot head = state.Head;
+        RoomEnemyPlace head = state.Head;
 
-        var sequence = new MotherBrainRainbowBeamAttackSequence();
-        sequence.State.Body.Form = MotherBrainForm.ThirdPhase;
+        MotherBrainRainbowBeamAttackSequence sequence = state.BeginLateFight();
+        sequence.Encounter.Form = MotherBrainForm.ThirdPhase;
         sequence.ThirdPhaseFight.Phase3WalkCounter = MotherBrainWalkCredit.Of(64);
-        state.RainbowBeamSequence = sequence;
         state.Form = MotherBrainForm.ThirdPhase;
         state.WalkCounter = MotherBrainWalkCredit.Of(64);
         head.Health = 0x8bd8;
 
-        var shot = runtime.Projectiles.Slots[0];
-        shot.Type = 0x8100; shot.Damage = 100; shot.Direction = 8;
-        shot.Position = shot.Position.WithWhole(head.Position.Whole);
-        shot.Radius = new(8, 8);
-        runtime.Enemies.MotherBrainBehavior.Combat.ResolveMotherBrainLaterFormHeadShot(state, head, shot, runtime.Projectiles, new SamusProjectileTypeWord(0x8100), 100);
+        var shot = runtime.Projectiles.Shots[0];
+        shot.Occupy(SamusProjectileType.Of(SamusProjectileFamily.Missile), 100); shot.HeldShot().Direction = SamusProjectileDirection.UpLeft;
+        shot.HeldShot().Position = shot.Position.WithWhole(head.Position.Whole);
+        shot.HeldShot().Radius = new(8, 8);
+        runtime.Enemies.MotherBrainBehavior.Combat.ResolveMotherBrainLaterFormHeadShot(state, head.HeldOccupant(), shot.HeldShot(), runtime.Projectiles, SamusProjectileType.Of(SamusProjectileFamily.Missile), 100);
         AssertEqual(MotherBrainWalkCredit.Empty, sequence.ThirdPhaseFight.Phase3WalkCounter, "a missile empties the sequence-owned walk credit");
         AssertEqual(MotherBrainWalkCredit.Empty, state.WalkCounter, "the encounter projection publishes the reset");
+        AssertEqual(0x8bd8 - 100, head.Health, "the missile then takes common normal-shot damage (#2255)");
+        AssertEqual(head.HurtFlashFrames + 8, head.HurtFlash.UpdatesLeft, "common normal-shot damage starts the head's hurt flash");
         Console.WriteLine("Mother Brain missile walk reset: the reaction reaches the counter's owner.");
     }
 
@@ -52,10 +55,9 @@ internal static class MotherBrainMissileWalkResetVerification
     /// </summary>
     internal static void VerifyMotherBrainWalkCreditShared()
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        var state = new MotherBrainEnemyState(enemies.SlotTable.Slots[0]) { WalkCounter = MotherBrainWalkCredit.Of(0x0180) };
-        var sequence = new MotherBrainRainbowBeamAttackSequence();
-        state.RainbowBeamSequence = sequence;
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        var state = new MotherBrainEnemyState(enemies.Places.InUpdateOrder[0].BoundFor(EnemyDefinitionId.MotherBrainBody), enemies.Places.InUpdateOrder[1], new MotherBrainWalkCounter(), new MotherBrainBurstCycle(), new MotherBrainBrainAnimation(), RoomWarningFixtures.Zebes()) { WalkCounter = MotherBrainWalkCredit.Of(0x0180) };
+        MotherBrainRainbowBeamAttackSequence sequence = state.BeginLateFight();
         AssertEqual(MotherBrainWalkCredit.Of(0x0180), sequence.ThirdPhaseFight.Phase3WalkCounter, "an attached sequence reads the encounter's credit");
         state.WalkCounter = state.WalkCounter.SpendForShot(MotherBrainWalkCredit.StepCredit);
         AssertEqual(MotherBrainWalkCredit.Of(0x0080), sequence.ThirdPhaseFight.Phase3WalkCounter, "a spend through the encounter reaches the sequence");

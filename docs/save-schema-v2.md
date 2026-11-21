@@ -8,16 +8,22 @@ At runtime the saves are `SaveSlotStore` state: `GameSaveJsonCodec` maps the doc
 store, and the address space has no SRAM. `SaveRamCodec` rebuilds the native SRAM image from the store only at
 the import and export boundaries: legacy `.srm`, recording `InitialSaveRam` and recorder seeds.
 
-The four previously omitted meanings are:
+The previously omitted meanings are:
 
 | JSON field | Native meaning | Runtime owner |
 | --- | --- | --- |
-| `slots[].resources.reserveMissiles` | `$09D8`, excess missile accumulator | `SamusState.ReserveMissiles` |
 | `slots[].japaneseText` | `$09E2`, alternate text option | Options and runtime language setting |
-| `slots[].loadedItemCount` | `$7E:D91A`, cumulative item PLM setup count, wrapping at 65536 | `Bank80SystemState`; incremented on item setup, including already collected items |
-| `gameCompleted` | Exact twelve-byte `supermetroid` signature at `$70:1FE0` | Ending final-message transition; fourth attract-demo set requires this and a valid slot |
+| `history` (`gameCompleted` through schema fifteen) | Exact twelve-byte `supermetroid` signature at `$70:1FE0`, or its power-on marker | Ending final-message transition; fourth attract-demo set requires `gameCompleted` and a valid slot |
 
-The item-load counter is **not** collected item count or completion percentage.
+Schemas two through seven also carried `slots[].loadedItemCount`, the cartridge's cumulative item-PLM setup count at
+`$7E:D91A`. Nothing in the game reads it, so schema eight drops it (#1691): the upgrade discards it, `SaveRamCodec`
+does not decode the SRAM word and writes zero there, the word a new file saved from power-on holds.
+Schemas two through twelve also carried `slots[].resources.reserveMissiles`, the excess missile accumulator at `$09D8`
+that the cartridge's missile drop spills into. Nothing in the game reads it, so schema thirteen drops it (#2364): the
+upgrade discards it, and `SaveRamCodec` does not decode the SRAM word and writes zero there, the word a new file stores.
+Schemas one through fifteen kept the save file's history as two marks, `gameCompleted` and `powerOnFoundNoValidSave`,
+which never held together; schema sixteen names it once as `history` (`none`, `gameCompleted` or
+`powerOnFoundNoValidSave`), and the upgrade turns the two marks into it (#2560).
 The signature has no NUL terminator: selected-slot metadata starts immediately after it.
 
 ## Complete native storage inventory
@@ -44,7 +50,7 @@ each occupies `065C` bytes. The per-slot ranges below are relative to its start.
 | `0138–0147` | Used save station/elevator bits |
 | `0148–0153` | Acquired map-station plane (including its existing reserved bits) |
 | `0154–0159` | Loading state, save station, area |
-| `015A–015B` | Item-load counter |
+| `015A–015B` | Item-load counter; not decoded, written as zero |
 | `015C–02A2` | Six packed map planes, represented as explored coordinates |
 | `02A3–065B` | Unused remainder of map allocation; zeroed |
 
@@ -81,3 +87,42 @@ It checks canonical round trips, missing field restoration, real frontend comple
 production/consumption, item setup counting, strict errors, named-over-raw precedence,
 legacy imports, atomic persistence, and the v1 backup. Fixtures use fresh stores, SRAM images and
 temporary files, never player saves.
+
+## Schema six (#1553)
+
+Schema six lists a slot's story events, collected item locations and opened doors by name: each event by its
+`StoryEvent` name, each item location and door by its `ItemLocationDefinitions` or `LockedDoorDefinitions` name, in
+the order room data lists them. It keeps no Chozo orbs, which only unused room objects write and nothing reads. The
+cartridge's event, item and door numbers live only in AssetExtraction (`StoryEventNumbers`, `RoomPlacementNumbers`),
+which the save-image codec, SpaceTime's overwrite and the schema-five upgrade use. The upgrade from schema five turns
+each item and door number into the name of the placement it numbers and drops what nothing reads: event bits no story
+event uses, the orb list, and item or door numbers no retail placement has. The save-image codec reads and writes the
+same tables and leaves the orb table clear.
+
+## Schema nine (#1723)
+
+Schema nine names a slot's checkpoint by its load station's `LoadStationDefinitions` name and lists its used stations
+by name, in the order `LoadStationDefinitions.Usable` lists them; a name that is no load station, or no station Samus
+uses, is rejected. The numbers each area's station list gives its stations live only in AssetExtraction
+(`LoadStationNumberCodec`), which the map import, the room-population generator, the save-image codec and the upgrade use. The upgrade from schema
+eight turns the checkpoint's area and number into its station's name, rejecting a number that names no load station,
+and each area's used-station numbers into the names of the stations they number, dropping numbers that name no station
+Samus uses, which nothing in the game reads.
+
+## Schema ten (#1778)
+
+Schema ten lists only the items Samus has: the equipment word's bit 4, which records no item and which Golden Torizo's
+item code and one attract demonstration set, has no name. The import's equipment codec drops the bit when it decodes a
+word and never writes it. The upgrade from schema nine drops `unassignedItem` from each slot's collected and equipped
+items, and a list it alone made up becomes `none`.
+
+## Schema seventeen (#2565)
+
+Schema seventeen keys the saved slots by the slot's name, `A`, `B` or `C` (`GameSaveJsonFormat.SlotKey`), and names the
+selected slot the same way: `slots` is an object holding an entry for each slot that holds a save, an empty slot having
+no entry, and no slot numbers its own place. Earlier schemas listed the three slots in the file select's order, an empty
+slot as `null` and each saved slot numbering its place in `slot`, and numbered `selectedSlot` by its place, so a slot was
+known only by its position in the list. The upgrade from schema sixteen requires the three entries, each saved slot
+numbering its own place, moves each saved slot to the entry of its slot's name without its number, and names the
+selected slot. A slot's defeated bosses and explored map cells, listed by area in area order, are read by the area
+each entry names. Schema seventeen is not readable by older builds.

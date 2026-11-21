@@ -1,18 +1,14 @@
-using SuperMetroid.Core.Areas.Tourian.Artwork;
 using SuperMetroid.Core.Enemies.Projectiles;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 
 namespace SuperMetroid.Core.Areas.Tourian;
 
 /// <summary>A Tourian statue projectile's typed animation.</summary>
-internal sealed class TourianStatueProjectileAnimation(TourianStatueProjectileProgram program)
-    : EnemyProjectileProgramAnimation<TourianStatueProjectileProgram, TourianStatueProjectileFrame, TourianStatueProjectileCue>(program)
+/// <param name="owner">The family's cue owner, which carries out the events the animation raises (#2571).</param>
+/// <param name="segment">Where the animation starts.</param>
+internal sealed class TourianStatueProjectileAnimation(IEnemyProjectileCues<TourianStatueProjectileCue> owner, TourianStatueProjectileSegment segment)
+    : EnemyProjectileFrameAnimation<TourianStatueProjectileSegment, TourianStatueProjectileCue>(segment, TourianStatueProjectileAnimations.StartingAt[segment], EnemyProjectileCueRunner<TourianStatueProjectileSegment, TourianStatueProjectileCue>.By(owner))
 {
     /// <inheritdoc/>
-    private protected override AnimationProgramSet<TourianStatueProjectileProgram, TourianStatueProjectileFrame, TourianStatueProjectileCue> Programs =>
-        TourianStatueProjectileAnimations.Programs;
-
-    /// <inheritdoc/>
-    private protected override EnemyProjectileFrameId Present(TourianStatueProjectileFrame frame) =>
-        TourianStatueProjectileFrameDefinitions.ShownProjectileFrames[frame];
+    private protected override AnimationSegments<TourianStatueProjectileSegment, EnemyProjectileFrameId, TourianStatueProjectileCue> Segments => TourianStatueProjectileAnimations.Segments;
 }

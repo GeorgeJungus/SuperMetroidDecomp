@@ -1,4 +1,7 @@
 using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Assets;
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.Rendering.Direct3D11.Device;
 using SuperMetroid.Rendering.Direct3D11.Frames;
@@ -7,12 +10,14 @@ namespace SuperMetroid.RenderVerification.PpuFeatures;
 using SuperMetroid.TestSupport.FrameCapture;
 using SuperMetroid.Core.Rooms.Backgrounds;
 using SuperMetroid.Core.Fx;
+using SuperMetroid.Core.Fx.Artwork;
+using SuperMetroid.TestSupport.FrameRendering;
+using SuperMetroid.Core.Compatibility;
 
-/// <summary>Checks gameplay color math and X-ray source selection against software and D3D11 pixels.</summary>
+/// <summary>Checks gameplay color math and X-ray source selection against the WARP reference and D3D11 pixels.</summary>
 internal static class XrayGameplayTests
 {
     /// <summary>Exercises window reveal, OBJ palette exemptions, subscreen math, old packet decoding, and patterned frames.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots, native OAM tables, native PPU geometry, native VRAM words")]
     internal static void Run(D3D11RenderDevice device, D3D11FrameRenderer renderer)
     {
         int count = 0;
@@ -24,9 +29,9 @@ internal static class XrayGameplayTests
         {
             var vram = new SnesVram();
             var cgram = new SnesCgram();
-            cgram.SetColor(0, XrayRoomDisplayRules.ActiveBackdrop);
-            cgram.SetColor(1, new Bgr555(31, 0, 0)); cgram.SetColor(2, new Bgr555(0, 20, 0)); cgram.SetColor(3, new Bgr555(0, 0, 10));
-            cgram.SetColor(128 + palette * 16 + 1, new Bgr555(31, 0, 0));
+            cgram.SetColor(0, XrayWindowRenderDefinitions.ActiveBackdrop);
+            cgram.SetColor(1, new RgbColor(255, 0, 0)); cgram.SetColor(2, new RgbColor(0, 165, 0)); cgram.SetColor(3, new RgbColor(0, 0, 82));
+            cgram.SetColor(128 + palette * 16 + 1, new RgbColor(255, 0, 0));
             for (int y = 0; y < 8; y++)
             {
                 vram.LoadBytes(y * 2, new byte[] { 255, 0 }); // OBJ character zero, red.
@@ -34,28 +39,33 @@ internal static class XrayGameplayTests
                 vram.LoadBytes(64 + y * 2, new byte[] { 0, 255 }); // BG2 character two, green.
                 vram.LoadBytes(0x2000 + 48 + y * 2, new byte[] { 255, 255 }); // BG3 character three, blue.
             }
-            var bg1 = RoomBackgroundsFixtures.Uniform(new(1));
             vram.ExecuteWordTransfer(Enumerable.Repeat((ushort)2, 2048).ToArray(), GameplayVramLayout.Bg2TilemapWord, 1);
             vram.ExecuteWordTransfer(Enumerable.Repeat((ushort)3, 1024).ToArray(), 0x5C00, 1);
+            // BG2 shows the tilemap just loaded, as its library background's image (#1403).
+            var bg1 = RoomBackgroundsFixtures.Uniform(vram.Bytes, cgram.Colors, new(1));
             var oam = new byte[SnesPpuLayoutConstants.OamUploadByteCount];
             oam[0] = 16; oam[1] = 64; oam[3] = (byte)(0x30 | palette << 1);
-            var memory = PpuMemorySnapshot.FromOam(vram.Bytes, cgram.Colors, oam, 1, 0);
-            Layer3Plane plane = Layer3PlaneFixtures.FromVram(vram);
-            bg1 = bg1 with { Bg3 = plane };
-            var registers = new OrdinaryGameplayRegisters(new Position16<RoomPixels>(0, 0), new Position16<Bg2Pixels>(0, 0), new Extent16<TilemapCells>(64, 32),
-                GameplayVramLayout.Bg2TilemapWord, 0, 0, 0x1000,
-                SnesMainScreenLayers.Bg1 | SnesMainScreenLayers.Bg2 | SnesMainScreenLayers.Obj);
-            var lines = Enumerable.Repeat(new XrayWindowLine(128, 255), 224).ToArray();
-            var controls = SnesColorMathControl.Bg1 | SnesColorMathControl.Bg2 | SnesColorMathControl.Obj | SnesColorMathControl.Backdrop
-                | (half ? SnesColorMathControl.Half : 0) | (subtract ? SnesColorMathControl.Subtract : 0);
-            var bg3 = sub ? new Bg2BppColorMathRenderLayer(plane, Layer3Plane.Rows / 2, 0x1000, 32, 32,
-                ExpandedColorMathOperation.Add, new Position16<BgPlanePixels>[224]) : null;
-            var layer = new GameplayColorMathRenderLayer(new(registers, bg1), lines, reveal, new ColorMathRegisters { ColorMath = controls, AddSubscreen = true, FixedRed = 7, FixedGreen = 7, FixedBlue = 7 }, bg3);
-            var scene = new LayeredRenderSnapshot(memory, new RenderLayer[] { layer }, 0, 15);
-            var packet = new RenderFrameSnapshot(new(++count, 1, 0), scene);
-            var pixels = SoftwareLayeredSnapshotRenderer.Render(scene);
+            var memory = FramePaint.FromOamGameplay(vram.Bytes, cgram.Colors, oam, 1, 0);
+            SuperMetroid.Core.Assets.LayeredPicture plane = FxOverlayFixtures.PlaneFromVram(vram.Bytes, cgram.Colors, 0x1000);
+            var registers = new GameplaySceneView(Offset16<RoomPixels>.Zero, Offset16<BackgroundPixels>.Zero,
+                ScreenLayers.Foreground | ScreenLayers.Background | ScreenLayers.Sprites);
+            // The X-ray's window covers the screen's right half (#1468).
+            var lines = ScreenWindow.Of(WindowRectangle.Spanning(128, 0, 255, 223));
+            var bg3 = sub ? new OverlayBlendLayer(new AtmosphereOverlay(FxOverlayFixtures.Rows(plane, FxOverlayPlaneConstants.Rows / 2, 32), ScrollBands.Uniform(0)), 32,
+                BlendOperation.Add, ScrollBands.Uniform(0)) : null;
+            // With no overlay lying behind, the room combines with the X-ray's colour unhalved, as the capture describes it. The
+            // whole room dims halfway toward a liquid lying behind it unless it keeps its darkness, which always darkens
+            // whole; a room brightening whole toward a liquid lying behind it is no dimming the game shows.
+            if (!half && sub && !subtract) continue;
+            XrayRoomBlendMode dimming = !half && sub ? XrayRoomBlendMode.Fireflea : XrayRoomBlendMode.RevealBlocks;
+            var layer = new GameplayBlendLayer(new(registers, bg1), lines, reveal,
+                new XrayDimmingBlend(dimming, subtract, new RgbColor(57, 57, 57)), bg3);
+            var scene = new LayeredScene(memory, new DisplayLayer[] { layer }, DisplayBrightness.Full);
+            count++;
+            var packet = new DisplayPacket(0, scene);
+            var pixels = DisplayRendering.Render(scene);
             // Independent scalar expectations, not just parity between two implementations.
-            Rgba32 MathPixel(bool exempt)
+            RgbaPixel MathPixel(bool exempt)
             {
                 if (exempt) return new(255, 0, 0, 255);
                 byte Channel(int main, int operand)
@@ -80,22 +90,29 @@ internal static class XrayGameplayTests
                 foreach (bool bossImage in new[] { false, true })
                 foreach (bool blackBody in new[] { false, true })
                 {
-                    var bodyRooms = bossImage
-                        ? bg1 with { BossBg2 = new BossBg2Tilemap([.. Enumerable.Repeat((ushort)2, 64 * 32)], new(64, 32)) }
-                        : bg1;
-                    var additive = new GameplayColorMathRenderLayer(new(registers with
-                    {
-                        MainScreenLayers = SnesMainScreenLayers.Bg1 | SnesMainScreenLayers.Obj,
-                    }, bodyRooms), Enumerable.Repeat(new XrayWindowLine(255, 0), 224).ToArray(), false, new ColorMathRegisters { ColorMath = SnesColorMathControl.Bg1 | SnesColorMathControl.Bg3 | SnesColorMathControl.Obj | SnesColorMathControl.Backdrop, AddSubscreen = true, FixedRed = 0, FixedGreen = 0, FixedBlue = 0 }, subscreenUsesBg2: true);
+                    // The room's pictures are composed in their own colours (#1512), so a black body is composed black.
                     var bodyColors = cgram.Colors.ToArray();
-                    if (blackBody) bodyColors[2] = Bgr555.Black;
-                    var addScene = new LayeredRenderSnapshot(PpuMemorySnapshot.FromOam(vram.Bytes, bodyColors, oam, 1, 0), [additive], 0, 15);
-                    var addPixels = SoftwareLayeredSnapshotRenderer.Render(addScene);
-                    var yellow = new Rgba32(255, blackBody ? (byte)0 : (byte)165, 0);
+                    if (blackBody) bodyColors[2] = RgbColor.Black;
+                    var bodyBackgrounds = RoomBackgroundsFixtures.Uniform(vram.Bytes, bodyColors, new(1));
+                    // A boss's body is its own layer, with nothing of the room's background behind it (#2573).
+                    var bodyRooms = bossImage
+                        ? bodyBackgrounds with { Background = SuperMetroid.Core.Gameplay.ShownRoomBackground.Nothing }
+                        : bodyBackgrounds;
+                    var bodyRegisters = registers with { ShownLayers = ScreenLayers.Foreground | ScreenLayers.Sprites };
+                    var additive = new GameplayBlendLayer(new GameplaySceneLayer(bodyRegisters, bodyRooms)
+                    {
+                        BossBody = bossImage
+                            ? new BossBodyView(RoomBackgroundsFixtures.UniformBody(new(2), new(512, 256), vram.Bytes, bodyColors), bodyRegisters.BackgroundScroll)
+                            : null,
+                    }, ScreenWindow.Closed, false, PhantoonTranslucenceBlend.Body, backgroundBehind: true);
+                    var addScene = new LayeredScene(FramePaint.FromOamGameplay(vram.Bytes, bodyColors, oam, 1, 0), [additive], DisplayBrightness.Full);
+                    var addPixels = DisplayRendering.Render(addScene);
+                    var yellow = new RgbaPixel(255, blackBody ? (byte)0 : (byte)165, 0);
                     Check(addPixels[64 * 256 + 64], yellow, "BG2 additive color contribution / black identity");
                     Check(addPixels[64 * 256 + 16], palette < 4 ? new(255, 0, 0) : yellow, "BG2 subscreen OBJ palette eligibility");
                     Check(addPixels[0], pixels[0], "BG2 subscreen preserves HUD");
-                    var addPacket = new RenderFrameSnapshot(new(++count, 1, 0), addScene);
+                    count++;
+                    var addPacket = new DisplayPacket(0, addScene);
                     PixelComparison.Verify(addPacket, addPixels, renderer.RenderForReadback(addPacket), "BG2 subscreen positive colors and black identity");
                 }
             }
@@ -105,53 +122,122 @@ internal static class XrayGameplayTests
                 // four. Keep foreground at x80 and the OBJ at x16. This distinguishes
                 // native Fireflea source selection from a whole-frame dark overlay.
                 vram.ExecuteWordTransfer(new ushort[] { 4 }, GameplayVramLayout.Bg2TilemapWord + 8 * 32 + 9, 1);
-                var dark = new GameplayColorMathRenderLayer(new(registers, RoomBackgroundsFixtures.Uniform(new(1), new TilemapCell(8, 8, new(4)), new TilemapCell(9, 8, new(4))) with { Bg3 = Layer3PlaneFixtures.FromVram(vram) }), Enumerable.Repeat(new XrayWindowLine(255, 0), 224).ToArray(), false, new ColorMathRegisters { ColorMath = SnesColorMathControl.Bg2 | SnesColorMathControl.Backdrop | SnesColorMathControl.Subtract, AddSubscreen = false, FixedRed = 18, FixedGreen = 18, FixedBlue = 18 });
-                var darkScene = new LayeredRenderSnapshot(PpuMemorySnapshot.FromOam(vram.Bytes, cgram.Colors, oam, 1, 0), new RenderLayer[] { dark }, 0, 15);
-                var darkPixels = SoftwareLayeredSnapshotRenderer.Render(darkScene);
+                var dark = new GameplayBlendLayer(new(registers, RoomBackgroundsFixtures.Uniform(vram.Bytes, cgram.Colors, new(1), new TilemapCell(8, 8, new(4)), new TilemapCell(9, 8, new(4)))), ScreenWindow.Closed, false, new FirefleaDarknessBlend(new RgbColor(148, 148, 148)));
+                var darkScene = new LayeredScene(FramePaint.FromOamGameplay(vram.Bytes, cgram.Colors, oam, 1, 0), new DisplayLayer[] { dark }, DisplayBrightness.Full);
+                var darkPixels = DisplayRendering.Render(darkScene);
                 Check(darkPixels[64 * 256 + 64], new(0, 16, 0, 255), "Fireflea BG2 subtraction");
                 Check(darkPixels[64 * 256 + 72], new(0, 0, 0, 255), "Fireflea backdrop subtraction");
                 Check(darkPixels[64 * 256 + 80], new(255, 0, 0, 255), "Fireflea foreground exemption");
                 Check(darkPixels[64 * 256 + 16], new(255, 0, 0, 255), "Fireflea OBJ exemption");
-                var darkPacket = new RenderFrameSnapshot(new(++count, 1, 0), darkScene);
+                count++;
+                var darkPacket = new DisplayPacket(0, darkScene);
                 PixelComparison.Verify(darkPacket, darkPixels, renderer.RenderForReadback(darkPacket), "normal Fireflea sources");
             }
         }
         var random = new Random(34813);
         for (int frame = 0; frame < 32; frame++)
         {
-            var bytes = new byte[SnesPpuLayout.VramByteCount]; random.NextBytes(bytes);
+            var bytes = new byte[SnesVram.ByteCount]; random.NextBytes(bytes);
             var oam = new byte[SnesPpuLayoutConstants.OamUploadByteCount]; random.NextBytes(oam);
-            var colors = Enumerable.Range(0, 256).Select(_ => Bgr555.FromWord((ushort)random.Next(32768))).ToArray();
+            var colors = Enumerable.Range(0, 256).Select(_ => RgbColor.FromWord((ushort)random.Next(32768))).ToArray();
             // The OBSEL is drawn after the layer below, keeping the seeded stream; the OAM converts under it then.
             ushort Word() => (ushort)random.Next(65536);
-            // Tilemap and character bases are VRAM word addresses, which are fifteen bits.
-            int VramWord() => random.Next(SnesPpuLayout.VramWordCount);
-            var registers = new OrdinaryGameplayRegisters(new Position16<RoomPixels>(Word(), Word()), new Position16<Bg2Pixels>(Word(), Word()),
-                frame % 2 == 0 ? new Extent16<TilemapCells>(64, 32) : new Extent16<TilemapCells>(32, 64), VramWord(), VramWord(), VramWord(), VramWord(),
-                (SnesMainScreenLayers)(random.Next(32) & 0x13));
-            var gameplay = new OrdinaryGameplayRenderLayer(registers, RoomBackgroundsFixtures.Seeded(random, registers.Bg1Scroll.AsBgPlaneScroll(),
-                    frame % 2 == 0 ? registers.Bg2Scroll.AsBgPlaneScroll() : null, door: frame % 3 == 0, overlay: frame % 4 == 0),
-                new Bg2HdmaScrollTables(
-                Enumerable.Range(0, 192).Select(_ => Word()).ToArray(),
-                Enumerable.Range(0, 192).Select(_ => Word()).ToArray()));
-            var lines = Enumerable.Range(0, 224).Select(_ => new XrayWindowLine((byte)random.Next(256), (byte)random.Next(256))).ToArray();
+            var registers = new GameplaySceneView(Offset16<RoomPixels>.Wrapped(Word(), Word()), Offset16<BackgroundPixels>.Wrapped(Word(), Word()),
+                (random.Next(2) == 0 ? ScreenLayers.None : ScreenLayers.Foreground) | (random.Next(2) == 0 ? ScreenLayers.None : ScreenLayers.Background)
+                    | (random.Next(2) == 0 ? ScreenLayers.None : ScreenLayers.Sprites));
+            // Every fifth frame's planes draw from block pictures (#1392).
+            var gameplay = new GameplaySceneLayer(registers, RoomBackgroundsFixtures.Seeded(random, registers.ForegroundScroll.AsPlaneScroll(),
+                    frame % 2 == 0 ? Position16<PlanePixels>.Wrapped(registers.BackgroundScroll.X, registers.BackgroundScroll.Y) : null, door: frame % 3 == 0, overlay: frame % 4 == 0,
+                    pictureColours: frame % 5 == 0 ? colors : null),
+                // Layer 2's line scrolls are random described shapes (#1468): a sampled wave across, bands down.
+                new BackgroundLineScrolls
+                {
+                    Horizontal = new SampledScrollWave(Word(), [.. Enumerable.Range(0, 16).Select(_ => random.Next(-128, 128))], random.Next(16), 32, 224),
+                    Vertical = new ScrollBands(Word(), [new ScrollBand(32 + random.Next(64), Word()), new ScrollBand(128 + random.Next(64), Word())]),
+                });
+            var lines = RandomWindow(random);
             int bg3Rows = frame % 2 == 0 ? 32 : 64;
-            var bg3 = new Bg2BppColorMathRenderLayer(gameplay.Rooms.Bg3, random.Next(Layer3Plane.Rows - bg3Rows + 1), VramWord(), bg3Rows, 32,
-                ExpandedColorMathOperation.Add, Enumerable.Range(0, 224).Select(_ => new Position16<BgPlanePixels>(Word(), Word())).ToArray());
+            AtmosphereArtwork seededOverlay = RoomBackgroundsFixtures.SeededFxOverlay(random, frame % 5 == 0 ? colors : new RgbColor[SnesCgram.ColorCount]);
+            int bg3FirstRow = random.Next(FxOverlayPlaneConstants.Rows - bg3Rows + 1);
+            // The blend plane's line scrolls are random described shapes (#1468): a sine wave across, a stretch down.
+            var bg3Across = new ScrollWave(Word(), UnsignedSixteenSixteen.FromTwoHundredFiftySixthsOfPixel(random.Next(65536)), new TrigonometryAngle((byte)random.Next(256)), 1 + random.Next(256), 32, 224);
+            var bg3 = new OverlayBlendLayer(new AtmosphereOverlay(FxOverlayFixtures.Rows(seededOverlay.Picture, bg3FirstRow, bg3Rows),
+                    new ScrollStretch(Word(), Word(), 32 + random.Next(64), 128 + random.Next(96), UnsignedSixteenSixteen.FromRaw((uint)random.Next(65536)))), 32,
+                BlendOperation.Add, bg3Across);
             bool bg2Subscreen = frame % 4 == 0;
-            var layer = new GameplayColorMathRenderLayer(gameplay, lines, frame % 2 == 0, new ColorMathRegisters { ColorMath = (SnesColorMathControl)random.Next(256), AddSubscreen = bg2Subscreen || frame % 3 != 0, FixedRed = (byte)random.Next(32), FixedGreen = (byte)random.Next(32), FixedBlue = (byte)random.Next(32) }, bg2Subscreen ? null : bg3, bg2Subscreen);
+            // Every fourth frame blends with the background lying behind; most others with the overlay; the rest with the colour.
+            var layer = new GameplayBlendLayer(gameplay, lines, frame % 2 == 0, RandomBlend(random),
+                bg2Subscreen || frame % 3 == 0 ? null : bg3, bg2Subscreen);
             byte obsel = (byte)random.Next(256);
-            var memory = PpuMemorySnapshot.FromOam(bytes, colors, oam, 128, obsel);
-            var scene = new LayeredRenderSnapshot(memory, new RenderLayer[] { layer }, obsel, (byte)(frame % 16));
-            var packet = new RenderFrameSnapshot(new(++count, 1, 0), scene);
-            var expected = SoftwareLayeredSnapshotRenderer.Render(scene);
+            var memory = FramePaint.FromOamGameplay(bytes, colors, oam, 128, obsel);
+            var scene = new LayeredScene(memory, new DisplayLayer[] { layer }, DisplayBrightness.StepsAbove((byte)(frame % 16)));
+            count++;
+            var packet = new DisplayPacket(0, scene);
+            var expected = DisplayRendering.Render(scene);
             PixelComparison.Verify(packet, expected, renderer.RenderForReadback(packet), $"{device.Kind}: patterned X-ray {frame}");
+        }
+        // The reveal on BG2 drawn from block pictures in every arrangement (#1392), at the fine scrolls X-ray gives BG2.
+        for (int frame = 0; frame < 8; frame++)
+        {
+            var bytes = new byte[SnesVram.ByteCount]; random.NextBytes(bytes);
+            var oam = new byte[SnesPpuLayoutConstants.OamUploadByteCount]; random.NextBytes(oam);
+            var colors = Enumerable.Range(0, 256).Select(_ => RgbColor.FromWord((ushort)random.Next(32768))).ToArray();
+            ushort Fine() => (ushort)random.Next(16);
+            var registers = new GameplaySceneView(Offset16<RoomPixels>.Wrapped(random.Next(65536), random.Next(65536)),
+                new Offset16<BackgroundPixels>(Fine(), Fine()),
+                ScreenLayers.Foreground | ScreenLayers.Background | ScreenLayers.Sprites);
+            SuperMetroid.Core.Gameplay.RoomBackgrounds seeded = RoomBackgroundsFixtures.Seeded(random, registers.ForegroundScroll.AsPlaneScroll(), pictureColours: colors);
+            var gameplay = new GameplaySceneLayer(registers, seeded with { Background = new SuperMetroid.Core.Gameplay.XrayRevealBackground(RoomBackgroundsFixtures.SeededReveal(random, colors)) });
+            var lines = RandomWindow(random);
+            var layer = new GameplayBlendLayer(gameplay, lines, true, RandomBlend(random), null);
+            var memory = FramePaint.FromOamGameplay(bytes, colors, oam, 128, 3);
+            var scene = new LayeredScene(memory, new DisplayLayer[] { layer }, DisplayBrightness.Full);
+            count++;
+            var packet = new DisplayPacket(0, scene);
+            PixelComparison.Verify(packet, DisplayRendering.Render(scene), renderer.RenderForReadback(packet),
+                $"{device.Kind}: X-ray reveal pictures {frame}");
         }
         Console.WriteLine($"{device.Kind}: {count} source-aware X-ray cases pass BG masking, OBJ palette exemptions, subscreen fallback, arithmetic, and priority/scroll/flip patterns.");
 
-        static void Check(Rgba32 actual, Rgba32 expected, string context)
+        static void Check(RgbaPixel actual, RgbaPixel expected, string context)
         {
             if (actual != expected) throw new InvalidOperationException($"{context}: expected {expected}, got {actual}.");
+        }
+
+        // A seeded blend (#1514): any effect the game shows, an effect lying behind the room changing any of the room's layers,
+        // the actors and the backdrop, brightening or darkening, and the X-ray's dimmings toward any colour.
+        static GameplayBlend RandomBlend(Random random)
+        {
+            RgbColor colour = new FadeLevelColour((byte)random.Next(32), (byte)random.Next(32), (byte)random.Next(32)).ToColour();
+            BlendOperation operation = random.Next(2) == 0 ? BlendOperation.Add : BlendOperation.Subtract;
+            return random.Next(6) switch
+            {
+                0 => new FirefleaDarknessBlend(colour),
+                1 => PhantoonTranslucenceBlend.Body,
+                2 => new EffectBehindRoomBlend(new SuperMetroid.Core.Fx.OverlayBehindRoomBlend
+                {
+                    Blended = (random.Next(2) == 0 ? default : BlendedLayers.Foreground)
+                        | (random.Next(2) == 0 ? default : BlendedLayers.Background)
+                        | (random.Next(2) == 0 ? default : BlendedLayers.Actors)
+                        | (random.Next(2) == 0 ? default : BlendedLayers.Backdrop),
+                    Operation = operation,
+                }),
+                3 => new XrayDimmingBlend(XrayRoomBlendMode.RevealBlocks, operation == BlendOperation.Subtract, colour),
+                4 => new XrayDimmingBlend(XrayRoomBlendMode.PreserveBackgrounds, operation == BlendOperation.Subtract, colour),
+                _ => new XrayDimmingBlend(XrayRoomBlendMode.Fireflea, operation == BlendOperation.Subtract, colour),
+            };
+        }
+
+        // A seeded window (#1468): a cone from an apex on or off the screen joined with a rectangle, within a band of lines.
+        static ScreenWindow RandomWindow(Random random)
+        {
+            int firstEdge = random.Next(RotationAngle.StepsPerTurn);
+            var cone = new WindowCone(Offset16<ScreenPixels>.Of(random.Next(-64, 320), random.Next(-64, 288)),
+                new TrigonometryAngle(firstEdge), TrigonometryAngle.Wrapped(firstEdge + random.Next(RotationAngle.StepsPerTurn / 2)));
+            int left = random.Next(-32, 256), top = random.Next(-32, 224);
+            var rectangle = WindowRectangle.Spanning(left, top, left + random.Next(128), top + random.Next(128));
+            int firstLine = random.Next(224);
+            return new ScreenWindow([cone, rectangle], firstLine, random.Next(firstLine, 225));
         }
     }
 }

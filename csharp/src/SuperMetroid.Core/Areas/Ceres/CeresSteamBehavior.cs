@@ -1,224 +1,130 @@
-﻿using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Areas.Ceres.Artwork;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Enemies.Drawing;
-using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Areas.Ceres;
 
-/// <summary>The Ceres steam species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>
+/// Ceres's steam vents: each puffs its plume after its own random wait, and the plume touches Samus by the rectangle its
+/// frame shows. A room places its vents through <see cref="CeresSteamFactory"/>, with the motions its scenery gives them:
+/// only the turning elevator shaft's let a vent ride the shaft's turn (#2480).
+/// </summary>
+/// <remarks>
+/// The steam cannot be destroyed (#2019): its definition takes no damage from any weapon or contact
+/// (<see cref="EnemyVulnerabilityDefinitions.Invulnerable"/>) and withholds its plume from shots, so its health never
+/// leaves the definition's.
+/// </remarks>
+/// <param name="room">The room's services, whose random numbers stagger the vents.</param>
+/// <param name="collision">The common contact resolution.</param>
 [RoomLifetime]
-internal sealed class CeresSteamBehavior : IEnemyEntityFactory
+internal sealed class CeresSteamBehavior(EnemyRoomBinding room, EnemyCollision collision)
 {
-    /// <inheritdoc/>
-    public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Steam];
-
-    /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new CeresSteamEntity(this, slot, common);
-
     /// <summary>Room services that supply the live RNG used to stagger vent activation.</summary>
-    private readonly EnemyRoomBinding _room;
-    /// <summary>Common contact resolution used after steam's extended hitbox selects its touch callback.</summary>
-    private readonly EnemyCollision _collision;
-
-    /// <summary>Stores room and collision services for steam initialization and contact handling.</summary>
-    internal CeresSteamBehavior(EnemyRoomBinding room, EnemyCollision collision)
-    {
-        _room = room;
-        _collision = collision;
-    }
+    private readonly EnemyRoomBinding _room = room;
+    /// <summary>Common contact resolution used after steam's extended hitbox selects its touch reaction.</summary>
+    private readonly EnemyCollision _collision = collision;
 
     /// <summary>
-    /// Each vent slot's typed program cursor. Initialization sets a slot's cursor before its program runs, so a slot's
-    /// entry always belongs to its current vent.
+    /// Plays a vent's typed animation in place of the shared enemy animation. Only a dormant vent's animation holds: it
+    /// hides the vent on its first update and rests there. The vent stays hidden for its drawn wait and then goes on
+    /// where a rest ends (<see cref="CeresSteamWay.Activation"/>, #2480), appearing and showing its puff's
+    /// first picture on the wait's last update.
     /// </summary>
-    internal readonly Dictionary<int, AnimationProgramCursor<CeresSteamProgram>> VentPrograms = [];
-
-    /// <summary>Runs a vent's typed program where the enemy instruction interpreter would.</summary>
-    internal void AdvanceCeresSteamAnimation(RoomEnemySlot slot)
+    internal static void AdvanceCeresSteamAnimation(RoomEnemyPlace place, CeresSteamEnemyState state)
     {
-        if (!EnemyProgramAnimation.Expire(slot))
+        if (!place.AnimationClock.Expire())
             return;
-        AnimationProgramCursor<CeresSteamProgram> cursor = VentPrograms[slot.SlotIndex];
-        EnemyProgramAnimation.Run(slot, CeresSteamAnimations.Programs, ref cursor, CeresSteamFrameDefinitions.ShownFrames.Of,
-            (cue, _) => ApplyCeresSteamCue(slot, cue));
-        VentPrograms[slot.SlotIndex] = cursor;
+        AnimationPlayback<CeresSteamSegment> playback = state.Playback;
+        EnemyAnimationPlayback.PlayApplyingCues(place, state.Way.Segments, ref playback, (CeresSteamCueKind cue) => CarryOut(place, cue));
+        if (place.AnimationClock.IsStopped)
+        {
+            place.AnimationClock.HoldFor(state.UpdatesToActivation);
+            playback = state.Way.Activation;
+        }
+        state.Playback = playback;
     }
 
-    /// <summary>Carries out one cue of a vent's program, returning the program a branch continues at, or null to run on.</summary>
-    private static CeresSteamProgram? ApplyCeresSteamCue(RoomEnemySlot slot, CeresSteamCue cue)
+    /// <summary>Carries out one cue of a vent's animation; the play runs on after each.</summary>
+    private static void CarryOut(RoomEnemyPlace place, CeresSteamCueKind cue)
     {
         switch (cue)
         {
-            case CeresSteamCue.Command { Kind: CeresSteamCueKind.Vanish }:
-                slot.Properties = slot.Properties.With(
-                    EnemyProperties.Invisible | EnemyProperties.IgnoreSamusCollision);
-                return null;
-            case CeresSteamCue.CountDownToActivation countDown:
-            {
-                // The vent's activation delay, which initialization staggers.
-                CeresSteamEnemyState state = slot.RequireSpeciesState<CeresSteamEnemyState>();
-                NativeWordCounterStep step = state.ActivationDelay.Decrement();
-                state.ActivationDelay = step.Remaining;
-                if (!step.IsZero)
-                    return countDown.Target;
-                slot.Properties = slot.Properties.Without(
-                    EnemyProperties.Invisible | EnemyProperties.IgnoreSamusCollision);
-                return countDown.Alternate;
-            }
-            case CeresSteamCue.Command { Kind: CeresSteamCueKind.Appear }:
-                slot.Properties = slot.Properties.Without(
-                    EnemyProperties.Invisible | EnemyProperties.IgnoreSamusCollision);
-                return null;
+            case CeresSteamCueKind.Vanish:
+                place.Presence = place.Presence.With(EnemyPresence.Hidden);
+                place.Contact = place.Contact.With(EnemyContact.IgnoresSamus);
+                return;
+            case CeresSteamCueKind.Appear:
+                place.Presence = place.Presence.Without(EnemyPresence.Hidden);
+                place.Contact = place.Contact.Without(EnemyContact.IgnoresSamus);
+                return;
             default:
                 throw new InvalidOperationException($"Undefined Ceres steam cue {cue}.");
         }
     }
 
-    /// <summary>Preloaded Ceres palette selected by the steam initializer.</summary>
-    private static readonly ushort CeresSteamPaletteIndex = EnemyPaletteBits.Palette5;
-    /// <summary>Health restored by steam's main and touch routines so the vent cannot be destroyed.</summary>
-    private const ushort CeresSteamIndestructibleHealth = 32767;
-
-    /// <summary>Ports <c>CeresSteam_Init</c> at <c>$A6:EFB1</c>.</summary>
-    internal void InitializeCeresSteam(RoomEnemySlot slot)
+    /// <summary>Initializes the Ceres steam, drawn where the motion <paramref name="motions"/> give its variant puts it.</summary>
+    /// <exception cref="InvalidDataException">The room cannot place a vent of the variant's action.</exception>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal CeresSteamEnemyState InitializeCeresSteam(CeresSteamSpawnSettings ceresSteamSpawnSettings, RoomEnemyPlace place, CeresSteamVentMotions motions)
     {
-        CeresSteamInitialization initialization = CeresSteamDefinitions.Initialization(
-            (CeresSteamVariant)slot.Spawn.Population.Parameter1);
+        CeresSteamInitialization initialization = CeresSteamInitializations.Initialization(
+            ceresSteamSpawnSettings.Variant);
 
-        // Steam graphics are preloaded with the Ceres tileset and therefore use VRAM tile
-        // base zero. Both property changes are literal ORs performed by the initializer:
-        // normal instructions animate visibility, while extended maps supply per-frame art
-        // and collision boxes whose geometry cannot be represented by header radii.
-        slot.VramTilesIndex = 0;
-        slot.Properties = slot.Properties.With(EnemyProperties.ProcessInstructions);
-        slot.ExtraProperties = slot.ExtraProperties.With(
-            EnemyExtraProperties.UsesExtendedSpritemap);
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-        slot.PaletteIndex = CeresSteamPaletteIndex;
+        // The vent animates, which shows and hides its plume, and collides by its frames' plume rectangles, which no
+        // radius can describe.
+        place.Processing = place.Processing.With(EnemyProcessing.Animates);
+        place.CollidesByFrameHitboxes = true;
+        place.AnimationClock.Restart();
 
-        // `$A6:EFD9-$EFE0` masks the live RNG to 0..31 and adds one. The delay is then
-        // consumed by instruction `$F127`, giving each vent a cartridge-authored stagger.
-        var state = new CeresSteamEnemyState
+        // Each vent waits a random number of updates, at least one (CeresSteamDefinitions.ActivationDelay), before its
+        // first plume, hidden by its dormant animation, so the vents puff out of step.
+        var state = new CeresSteamEnemyState(initialization.Way, Ensure.NotNull(motions).MotionOf(initialization.Action))
         {
-            ActivationDelay = NativeCountdown.Start((_room.Random.Generate() & CeresSteamDefinitions.ActivationDelayMask) + 1),
+            UpdatesToActivation = _room.Random.Next(CeresSteamDefinitions.ActivationDelay) + 1,
+            Playback = new AnimationPlayback<CeresSteamSegment>(initialization.Way.StartingAt[CeresSteamSegment.Dormant], AnimationPlace.StartOfAnimation),
         };
-        slot.SetSpeciesState(state, state.ClearWithRecord);
-
-        VentPrograms[slot.SlotIndex] = AnimationProgramCursor<CeresSteamProgram>.Start(initialization.Program);
-        state.Function = initialization.Function;
+        return state;
     }
 
-    /// <summary>Ports <c>CeresSteam_Main</c> at <c>$A6:F00D</c>.</summary>
-    private static void RunCeresSteamMain(
-        RoomEnemySlot slot,
-        SamusMode7Transform? mode7Transform)
-    {
-        // Both main AI and touch AI restore this value. Steam is scenery/hazard state and
-        // cannot be destroyed by a projectile that happened to overlap an active plume.
-        slot.Health = CeresSteamIndestructibleHealth;
+    /// <summary>Runs the Ceres steam's main AI: the vent's drawing follows its motion.</summary>
+    internal static void RunCeresSteamMainAi(RoomEnemyPlace place, CeresSteamEnemyState ceresSteamEnemyState) =>
+        ceresSteamEnemyState.Motion.Move(place);
 
-        CeresSteamEnemyState state = slot.RequireSpeciesState<CeresSteamEnemyState>();
-        switch (state.Function)
+    /// <summary>Handles contact only for the steam's authored extended hitbox reaction.</summary>
+    internal void ReactToCeresSteamTouch(EnemyTouchContext context)
+    {
+        // Every visible steam frame stores the steam's touch reaction in its authored hitbox.
+        // The last two dispersal frames have no plume and touch nothing. Steam touches Samus only where a frame's
+        // authored hitbox carries the touch reaction.
+        if (!context.UsesFrameHitboxes || context.HitboxTouch != CeresSteamReactions.Touch)
         {
-            // Parameters zero through three point at `$EFF4`, a literal RTS. Their base
-            // world position is also their draw position, so no graphical word is changed.
-            case CeresSteamFunction.None:
-                return;
-
-            // Parameters four and five are the vents inside the rotating elevator shaft.
-            // `$A6:F019` calls the same bank-$8B transform used for Samus, then stores only
-            // transformed-minus-base deltas in the enemy's graphical-offset words. Native
-            // collision continues to use the untransformed world point; drawing consumes
-            // these offsets later in WriteEnemyOAM.
-            case CeresSteamFunction.ApplyRotatingElevatorOffset:
-                if (mode7Transform is not SamusMode7Transform transform)
-                {
-                    throw new InvalidOperationException(
-                        "Ceres steam elevator variant requires the active Mode-7 transform.");
-                }
-
-                Position16<RoomPixels> transformed = transform.Transform(slot.Position.Whole);
-                slot.SpawnOffset = transformed - slot.Position.Whole;
-                return;
-
-            default:
-                throw new InvalidDataException(
-                    $"Ceres steam function {state.Function?.ToString() ?? "none"} is not translated.");
+            throw new InvalidDataException(
+                $"Ceres steam touches through its frames' hitboxes with {CeresSteamReactions.Touch}; " +
+                $"frame hitboxes={context.UsesFrameHitboxes}, touch={context.HitboxTouch}, " +
+                $"frame={context.Place.Frame}.");
         }
+
+        // Definition damage is zero: contact still installs the common invincibility and knockback, while the steam's
+        // definition takes no damage from any weapon or contact, so the Screw Attack or the Speed Booster cannot destroy it.
+        _collision.ResolveOrdinaryTouch(context);
     }
 
-    /// <summary>Ports CeresSteam's main AI.</summary>
-    internal static void RunCeresSteamMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
+    /// <summary>The reaction of the plume rectangle the frame shown has, when the probe overlaps it.</summary>
+    /// <exception cref="InvalidDataException">The frame shown is not one of the steam's frames.</exception>
+    internal static EnemyHitboxContact FindHitboxReaction(RoomEnemyPlace enemy, EnemyHitboxProbe probe)
     {
-        RunCeresSteamMain(slot, frame.Mode7Transform);
-    }
+        // Only the frame's plume rectangle damages Samus, whatever its installed picture shows; a hidden plume has none.
+        if (enemy.Frame is not { } frame || !CeresSteamCollisionDefinitions.Plumes.TryGetValue(frame, out EnemyHitboxRectangle? plume))
+            throw new InvalidDataException($"Ceres steam frame {enemy.Frame} has no plume collision.");
+        if (plume is not { } rectangle)
+            return EnemyHitboxContact.Missed;
 
-    /// <summary>Registers contact handling only for steam's authored extended hitbox callback.</summary>
-    internal void RegisterCeresSteamTouch(EnemySharedReactions table)
-    {
-        table.AddTouch(slot => slot.EnemyDefinitionPointer == EnemyDefinitionId.Steam &&
-                               EnemyCollision.TouchAi(slot) == EnemyInteractionCallback.CeresSteamTouch,
-            context =>
-            {
-                // Every visible steam frame stores `$A6:F03F` in its authored hitbox.
-                // The last two dispersal frames use an empty hitbox list and cannot reach
-                // this branch. Insisting on both facts keeps collision tied to ROM geometry.
-                if (!context.UsesExtendedHitboxes || context.HitboxTouchAi != EnemyInteractionCallback.CeresSteamTouch)
-                {
-                    throw new InvalidDataException(
-                        $"Ceres steam requires extended touch AI $A6:{EnemyAiCodePointers.BankA6.CeresSteamTouch:X4}; " +
-                        $"extended={context.UsesExtendedHitboxes}, selected={context.HitboxTouchAi?.ToString() ?? "(unnamed)"}, " +
-                        $"map=$A6:{context.Slot.Frame}.");
-                }
-
-                // `$A6:F03F` restores health immediately before entering common touch AI.
-                // Header damage is deliberately zero: contact still installs the common
-                // invincibility/knockback state, while Screw/Speed cannot destroy the vent.
-                context.Slot.Health = CeresSteamIndestructibleHealth;
-                _collision.ResolveNormalEnemyTouch(context.Slot, context.Samus);
-            });
-    }
-
-    /// <summary>Routes steam shots to ordinary common shot AI without a species-specific reaction.</summary>
-    internal static void RegisterCeresSteamShotReactions(EnemySharedReactions table)
-    {
-        table.AddShot(new EnemyShotReaction(enemy => enemy.EnemyDefinitionPointer == EnemyDefinitionId.Steam &&
-                                                     EnemyCollision.ShotAi(enemy) == EnemyInteractionCallback.NoOp));
-    }
-
-    /// <summary>The callback of the first of the occupant's hitboxes the probe overlaps, or null outside its compiled frames.</summary>
-    internal static bool? FindHitboxCallback(RoomEnemySlot enemy, EnemyHitboxProbe probe, out EnemyInteractionCallback? callback)
-    {
-        callback = null;
-        if (!(enemy.Definition.Bank == CeresSteamCollisionDefinitions.Bank &&
-            (CeresSteamCollisionDefinitions.Frames.Contains(enemy.Frame) ||
-             probe.ArtworkInstalled)))
-            return null;
-
-        // The high byte of each steam frame's $1001 header is drawing
-        // metadata, not an extra component. Both damaging rectangles and
-        // callbacks remain fixed even if its installed OAM is edited.
-        foreach (CeresSteamCollisionComponent component in
-                 CeresSteamCollisionDefinitions.Frames.Of(enemy.Frame))
-        {
-            Position16<RoomPixels> componentOrigin = enemy.Position.Whole + component.Offset;
-            foreach (EnemyHitboxRectangle hitbox in
-                     component.Hitboxes)
-            {
-                ushort left = unchecked((ushort)(componentOrigin.X + hitbox.Left));
-                ushort top = unchecked((ushort)(componentOrigin.Y + hitbox.Top));
-                ushort right = unchecked((ushort)(componentOrigin.X + hitbox.Right));
-                ushort bottom = unchecked((ushort)(componentOrigin.Y + hitbox.Bottom));
-                if (!probe.Overlaps(left, top, right, bottom))
-                    continue;
-                callback = CeresSteamHitboxCallbackCodec.ToCallback(probe.SelectShotCallback);
-                return true;
-            }
-        }
-        return false;
-    
+        // The probe compares the edges by their signed distances, so an edge past the room's edge needs no wrapping.
+        Position16<RoomPixels> vent = enemy.Position.Whole;
+        if (!probe.Overlaps(vent.X + rectangle.Left, vent.Y + rectangle.Top, vent.X + rectangle.Right, vent.Y + rectangle.Bottom))
+            return EnemyHitboxContact.Missed;
+        return EnemyHitboxContact.Struck(probe.Contact == HitboxContactKind.Shot
+            ? CeresSteamCollisionDefinitions.ShotReaction
+            : CeresSteamCollisionDefinitions.TouchReaction);
     }
 }

@@ -1,19 +1,20 @@
 namespace SuperMetroid.Core.Rooms.Scrolling;
 
-/// <summary>Horizontal camera target offsets consumed by $90:95A0.</summary>
+/// <summary>Where on the screen, in pixels from its left edge, each camera distance mode aims to keep Samus.</summary>
 internal static class HorizontalCameraTargetDefinitions
 {
     /// <summary>
-    /// $90:963F/9647 select Samus's screen-relative target. Normal tracking places
-    /// Samus32 pixels either side of viewport center; boss tracking uses its distinct
-    /// facing policy. Edge modes ignore facing. The caller retains the native reversal rules.
+    /// How far behind the screen's centre normal tracking keeps Samus, toward the side she faces away from, so she sees
+    /// further ahead of her.
     /// </summary>
-    internal static ushort Offset(CameraDistanceMode mode, bool facingRight) => mode switch
-    {
-        CameraDistanceMode.NormalTracking => (ushort)(256 / 2 + (facingRight ? -32 : 32)),
-        CameraDistanceMode.BossTracking => facingRight ? (ushort)64 : (ushort)80,
-        CameraDistanceMode.LeftEdge => 32,
-        CameraDistanceMode.RightEdge => 256 - 32,
-        _ => throw new InvalidOperationException($"Undefined {nameof(CameraDistanceMode)} {(int)mode}."),
-    };
+    internal const int NormalTrackingLead = 32;
+
+    /// <summary>Where boss tracking keeps Samus while she faces right.</summary>
+    internal const int BossTrackingFacingRightX = 64;
+
+    /// <summary>Where boss tracking keeps Samus while she faces left.</summary>
+    internal const int BossTrackingFacingLeftX = 80;
+
+    /// <summary>How far in from the screen's right edge the right-edge mode keeps Samus, whichever way she faces.</summary>
+    internal const int RightEdgeInset = 32;
 }

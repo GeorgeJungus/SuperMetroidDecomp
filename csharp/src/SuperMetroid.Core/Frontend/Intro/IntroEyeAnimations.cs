@@ -1,19 +1,18 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using E = SuperMetroid.Core.Frontend.Intro.IntroEyeFrame;
-using P = SuperMetroid.Core.Frontend.Intro.IntroEyeProgram;
+using P = SuperMetroid.Core.Frontend.Intro.IntroEyeSegment;
 
 namespace SuperMetroid.Core.Frontend.Intro;
 
 /// <summary>
-/// The portrait-eye animations of the narration pages as typed programs, in place of the bank-$8C background-object
-/// lists the cartridge interprets for the eye: each step shows one <see cref="IntroEyeFrame"/> for its duration in
-/// cinematic updates. <c>IntroEyeInstructionsVerification</c> walks the cartridge's own lists as the oracle.
+/// The animations of Samus's eye on the narration pages' portrait: each step shows one <see cref="IntroEyeFrame"/> for
+/// its duration in cinematic updates.
 /// </summary>
 internal static class IntroEyeAnimations
 {
-    /// <summary>Every portrait-eye program.</summary>
-    internal static AnimationProgramSet<IntroEyeProgram, IntroEyeFrame, NoAnimationCue> Programs { get; } = new(
-        new Dictionary<IntroEyeProgram, AnimationProgramStep<IntroEyeProgram, IntroEyeFrame, NoAnimationCue>[]>
+    /// <summary>Every portrait-eye animation.</summary>
+    internal static AnimationSegments<IntroEyeSegment, IntroEyeFrame, NoAnimationCue> Segments { get; } = new(
+        new Dictionary<IntroEyeSegment, AnimationBeat<IntroEyeFrame, NoAnimationCue>[]>
     {
         [P.Blinking] =
         [
@@ -25,30 +24,26 @@ internal static class IntroEyeAnimations
             Show(E.HalfOpen, 8),
             Show(E.Closed, 8),
             Show(E.HalfOpen, 8),
-            GoTo(P.Blinking),
         ],
         [P.FinalPageClosing] =
         [
             Show(E.Closed, 64),
             Show(E.HalfOpen, 8),
-            FallInto(P.FinalPageDeadpan),
-        ],
-        [P.FinalPageDeadpan] =
-        [
-            Show(E.Deadpan, 16),
-            GoTo(P.FinalPageDeadpan),
+            new AnimationBeat<IntroEyeFrame, NoAnimationCue>.HeldFrame(E.Deadpan),
         ],
     });
 
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    internal static IReadOnlyDictionary<IntroEyeSegment, Animation<IntroEyeSegment>> StartingAt { get; } = new Dictionary<IntroEyeSegment, Animation<IntroEyeSegment>>
+    {
+        [P.Blinking] = Animation<IntroEyeSegment>.Looping([Segments.Whole(P.Blinking)]),
+        [P.FinalPageClosing] = new([Segments.Whole(P.FinalPageClosing)], AnimationEnd.Holds),
+    };
+
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<IntroEyeSegment> StartingWith(IntroEyeSegment segment) => StartingAt[segment];
+
     /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<IntroEyeProgram, IntroEyeFrame, NoAnimationCue> Show(IntroEyeFrame frame, int duration) =>
-        AnimationProgramStep<IntroEyeProgram, IntroEyeFrame, NoAnimationCue>.Show(frame, duration);
-
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<IntroEyeProgram, IntroEyeFrame, NoAnimationCue> GoTo(IntroEyeProgram program) =>
-        AnimationProgramStep<IntroEyeProgram, IntroEyeFrame, NoAnimationCue>.GoTo(program);
-
-    /// <summary>Runs on into <paramref name="program"/>, the program authored next.</summary>
-    private static AnimationProgramStep<IntroEyeProgram, IntroEyeFrame, NoAnimationCue> FallInto(IntroEyeProgram program) =>
-        AnimationProgramStep<IntroEyeProgram, IntroEyeFrame, NoAnimationCue>.FallInto(program);
+    private static AnimationBeat<IntroEyeFrame, NoAnimationCue> Show(IntroEyeFrame frame, int duration) =>
+        new AnimationBeat<IntroEyeFrame, NoAnimationCue>.Frame(frame, duration);
 }

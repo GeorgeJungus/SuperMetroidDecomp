@@ -1,418 +1,308 @@
-using SuperMetroid.Core.Bosses.Artwork;
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Deaths;
+using SuperMetroid.Core.Rooms.Doors;
+using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Enemies.Elevator;
-using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Progression;
-using SuperMetroid.Core.Rooms.Scrolling;
-using SuperMetroid.Core.Enemies.Drawing;
 using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
-/// <summary>The Zebetite species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>The Zebetite species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class ZebetiteBehavior : IEnemySpecies, IEnemyEntityFactory
+internal sealed class ZebetiteBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawnSettings>
 {
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Zebetite];
 
     /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new ZebetiteEntity(this, slot, common);
+    public EnemyOccupant Create(RoomEnemyOccupant occupant, EnemySpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) => EnemyOccupant.Running(new ZebetiteEntity(this, occupant, place, common, linkedTo: null));
 
-    /// <summary>Initializes newly spawned Zebetite slots through the common enemy dispatch path.</summary>
-    private readonly IEnemyDispatch _dispatch;
-    /// <summary>Supplies room artwork, cartridge data, and event services used by Zebetites.</summary>
+    /// <summary>Initializes newly spawned Zebetite places through the common enemy lifecycle.</summary>
+    private readonly IEnemyLifecycle _lifecycle;
+    /// <summary>Supplies room artwork, data, and event services used by Zebetites.</summary>
     private readonly EnemyRoomBinding _room;
-    /// <summary>Allocates the explosion projectile when a Zebetite half dies.</summary>
-    private readonly EnemyProjectileEngine _projectiles;
     /// <summary>Clears actor shaking when the room earthquake ends.</summary>
     private readonly RoomEarthquake _earthquake;
-    /// <summary>Owns physical enemy slots, including slots reused across Zebetite generations.</summary>
-    private readonly EnemySlotTable _slotTable;
-    /// <summary>Receives the Zebetite's private palette-cycle colors.</summary>
-    private readonly EnemyPresentation _presentation;
+    /// <summary>The room's enemies, whose places are reused across Zebetite generations.</summary>
+    private readonly EnemyPlaces _places;
 
-    /// <summary>Exposes the door transition that keeps newly initialized Zebetites inert.</summary>
-    private readonly ElevatorBehavior _elevatorBehavior;
+    /// <summary>Samus's passage through a door, which keeps newly initialized Zebetites inert.</summary>
+    private readonly DoorPassage _doorPassage;
     /// <summary>Tracks the room kill count as Zebetite halves are removed.</summary>
     private readonly EnemyRoomStatus _roomStatus;
 
     /// <summary>Resolves touch reactions through the shared enemy collision rules.</summary>
     private readonly EnemyCollision _collision;
-    /// <summary>The session's installed boss artwork.</summary>
-    private readonly BossArtworkBinding _bossArtwork;
+    /// <summary>Receives the Zebetite's shot sound.</summary>
+    private readonly EnemyAudioQueue _audio;
+    /// <summary>The fade step count every gradual fade shares, past whose start the pulse holds.</summary>
+    private readonly SharedFadeStepCount _fadeStepCount;
+    /// <summary>The enemy deaths, whose death explosion a dying half leaves.</summary>
+    private readonly EnemyDeathsAndDrops _deathsAndDrops;
 
 
     /// <summary>Captures the shared systems used by Zebetite initialization, AI, and reactions.</summary>
     internal ZebetiteBehavior(ZebetiteBehaviorDependencies dependencies)
     {
-        _bossArtwork = dependencies.BossArtwork;
+        _audio = dependencies.Audio;
         _collision = dependencies.Collision;
-        _elevatorBehavior = dependencies.ElevatorBehavior;
-        _dispatch = dependencies.Dispatch;
+        _doorPassage = dependencies.DoorPassage;
+        _lifecycle = dependencies.Lifecycle;
         _room = dependencies.Room;
-        _projectiles = dependencies.Projectiles;
         _earthquake = dependencies.Earthquake;
-        _slotTable = dependencies.SlotTable;
-        _presentation = dependencies.Presentation;
+        _places = dependencies.Places;
         _roomStatus = dependencies.RoomStatus;
+        _fadeStepCount = dependencies.FadeStepCount;
+        _deathsAndDrops = dependencies.DeathsAndDrops;
     }
 
-    /// <summary>Health ceiling applied while an active Zebetite regenerates each update.</summary>
-    private const ushort ZebetiteMaximumHealth = 1000;
-    /// <summary>Library-3 sound $09, selected by the Zebetite shot reaction.</summary>
-    private static readonly SoundEffectId ZebetiteShotSound = SoundEffectId.FromCartridge(SoundEffectLibrary.Library3, 9);
+    /// <summary>
+    /// The Zebetites' shared pulse (#2259), advanced by every primary Zebetite in the room through its cycle (#2470); it
+    /// starts at its first frame with the room. It selects only the pulse the Zebetites show.
+    /// </summary>
+    private ListStep<ZebetitePulse> SharedPulse { get; set; } = ListStep<ZebetitePulse>.FirstOf(ZebetitePulse.All);
 
-    /// <summary>Most recent library-three sound requested by Zebetite shot AI.</summary>
-    public SoundEffectId? LastZebetiteSoundEffect { get; private set; }
+    /// <summary>The pulse frame last shown, or null before the pulse's first step in the room (#1512).</summary>
+    private ZebetitePulse? PulseShown { get; set; }
+
+    /// <summary>The shading every Zebetite draws in: the pulse frame last shown, or the sheet's own colours before it.</summary>
+    internal PictureShading PulseShading => PulseShown is { } pulse
+        ? PictureShading.Shaded(ZebetiteShades.Pulse(pulse))
+        : PictureShading.Standard;
 
     /// <summary>
-    /// Native <c>palette_change_num</c>, the count of scripted palette fades in progress. A
-    /// nonzero count suppresses the Zebetite's private two-color cycle; normal gameplay leaves
-    /// this at zero.
+    /// Sets a Zebetite up when the room spawns it: a linked half spawned by its primary is linked to the primary's place
+    /// (<paramref name="linkedTo"/>) as it is set up (#2554).
     /// </summary>
-    public int PaletteChangeNumber { get; set; }
-
-    /// <summary>
-    /// <c>CameraDistanceIndex</c> ($0941), shared by every boss that retargets the camera.
-    /// <c>Initialise_Special_Effects_for_New_Room</c> ($88:8347) clears it on each room load.
-    /// </summary>
-    public CameraDistanceMode CameraDistanceIndex { get; internal set; }
-
-    /// <summary>
-    /// The Zebetites' shared palette-cycle counter: physical slot zero's record word C
-    /// (<c>Get_Zebetites(0)->zebet_var_C</c>) whichever enemy holds that slot, advanced by every Zebetite in the room.
-    /// It restarts with slot zero's record: at room load, when a Zebetite initializes into slot zero, and when a kill
-    /// empties a slot-zero Zebetite. Tourian's Zebetite room puts Mother Brain's body in slot zero, and the body never
-    /// uses that word.
-    /// </summary>
-    public int SharedPaletteCycle
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal ZebetiteEnemyState InitializeZebetite(RoomEnemyOccupant occupant, RoomEnemyPlace place, RoomEnemyPlace? linkedTo)
     {
-        get;
-        internal set => field = checked((ushort)value);
-    }
+        var state = new ZebetiteEnemyState(occupant.Spawn) { LinkedHalf = linkedTo };
 
-    /// <summary>Ports <c>Zebetites_Init</c> at <c>$A6:FB72</c>.</summary>
-    internal void InitializeZebetite(RoomEnemySlot slot)
-    {
-        var state = new ZebetiteEnemyState(slot.Spawn.Population);
-        slot.SetSpeciesState(state, () =>
-        {
-            state.ClearWithRecord();
-            if (slot.SlotIndex == 0)
-                SharedPaletteCycle = 0;
-        });
+        // A Zebetite animates and is solid to Samus.
+        place.Processing = place.Processing.With(EnemyProcessing.Animates);
+        place.Contact = place.Contact.With(EnemyContact.SolidToSamus);
+        place.AnimationClock.Restart();
+        place.Shading = PulseShading;
 
-        // $8000 is still unnamed globally: its wider engine meaning is not proven. Keep it
-        // raw while naming only the independently verified instruction-processing bit.
-        slot.Properties = slot.Properties.With(EnemyProperties.ProcessInstructions);
-        slot.Properties = slot.Properties.With(EnemyProperties.SolidToSamus);
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-        slot.PaletteIndex = EnemyPaletteBits.Palette2;
-        // Tile 128: the Zebetite artwork follows the room's first 128 enemy tiles.
-        slot.VramTilesIndex = 128;
-        if (slot.SlotIndex == 0)
-            SharedPaletteCycle = 0;
-        state.Function = state.IsSecondaryHalf
-            ? ZebetiteAiFunction.WaitForDoorTransition
-            : ZebetiteAiFunction.SpawnLinkedHalf;
-
-        int generation = 0;
-        generation = (generation << 1) | (HasZebetiteEvent(EventNumber.ZebetiteDestroyedBit2) ? 1 : 0);
-        generation = (generation << 1) | (HasZebetiteEvent(EventNumber.ZebetiteDestroyedBit1) ? 1 : 0);
-        generation = (generation << 1) | (HasZebetiteEvent(EventNumber.ZebetiteDestroyedBit0) ? 1 : 0);
+        int generation = _room.Services.ZebetiteProgress.ZebetitesDestroyed;
         state.Generation = generation;
-        if (generation >= 4)
+        if (generation == PersistentProgress.ZebetiteCount)
         {
-            slot.Properties = slot.Properties.With(EnemyProperties.Deleted);
-            return;
+            place.Presence = place.Presence.With(EnemyPresence.Deleted);
+            return state;
         }
 
-        ZebetiteGenerationDefinition definition = ZebetiteDefinitions.Generation(generation);
-        state.GenerationFlags = definition.GenerationFlags;
-        slot.Radius = slot.Radius.WithY(definition.YRadius);
-        state.Cursor = AnimationProgramCursor<ZebetiteProgram>.Start(definition.Program);
-        slot.Position = slot.Position.WithWholeX(definition.XPosition);
-        slot.Position = slot.Position.WithWholeY(definition.YPosition(state.IsSecondaryHalf));
+        ZebetiteGenerationDefinition definition = Zebetites.Generation(generation);
+        state.Form = definition.Form;
+        place.Radius = place.Radius.WithY(definition.HalfHeight);
+        // A new barrier shows its form's unhurt picture.
+        state.Picture = HealthPicture(definition.Form, ZebetiteDefinitions.MaximumHealth);
+        place.Position = place.Position.WithWholeX(definition.X);
+        place.Position = place.Position.WithWholeY(Zebetites.YPosition(definition, state.Half));
+        return state;
     }
 
-    /// <summary>Ports the indirect main dispatcher at <c>$A6:FC33</c>.</summary>
-    private void RunZebetiteMain(RoomEnemySlot slot, ZebetiteEnemyState state)
+    /// <summary>Runs the main step.</summary>
+    private void RunZebetiteMain(RoomEnemyOccupant zebetite, ZebetiteEnemyState state)
     {
-        if (_earthquake.EarthquakeTimer.IsZero)
-            slot.ShakeTimer = NativeCountdown.Start(0);
+        RoomEnemyPlace place = zebetite.Place;
+        if (!_earthquake.IsShaking)
+            place.Shake.End();
 
-        switch (state.Function)
+        switch (state.Action)
         {
-            case ZebetiteAiFunction.SpawnLinkedHalf:
-                RunZebetiteSpawnLinkedHalf(slot, state);
+            case ZebetiteAction.SpawnLinkedHalf:
+                RunZebetiteSpawnLinkedHalf(zebetite, state);
                 break;
-            case ZebetiteAiFunction.WaitForDoorTransition:
-                RunZebetiteWaitForDoorTransition(slot, state);
+            case ZebetiteAction.WaitForDoorTransition:
+                RunZebetiteWaitForDoorTransition(zebetite, state);
                 break;
-            case ZebetiteAiFunction.Active:
-                RunZebetiteActive(slot, state);
+            case ZebetiteAction.Active:
+                RunZebetiteActive(zebetite, state);
                 break;
             default:
                 throw new InvalidDataException(
-                    $"Zebetite function {state.Function?.ToString() ?? "none"} is not translated.");
+                    $"Zebetite has no behaviour for action {state.Action}.");
         }
     }
 
     /// <summary>Creates a linked half when this generation requires one, then enters the door-transition wait.</summary>
-    private void RunZebetiteSpawnLinkedHalf(RoomEnemySlot slot, ZebetiteEnemyState state)
+    private void RunZebetiteSpawnLinkedHalf(RoomEnemyOccupant zebetite, ZebetiteEnemyState state)
     {
-        if ((state.GenerationFlags & ZebetiteGenerationFlags.LinkedPair) != 0)
+        RoomEnemyPlace place = zebetite.Place;
+        if (state.Form == ZebetiteBarrierForm.SplitPair)
         {
-            RoomEnemySlot secondary = SpawnZebetite(ZebetiteHalf.Linked);
-            secondary.RequireSpeciesState<ZebetiteEnemyState>().LinkedNativeIndex = slot.NativeIndex;
-            state.LinkedNativeIndex = secondary.NativeIndex;
+            // The linked half is linked to this half as it is set up.
+            if (SpawnZebetite(ZebetiteHalf.Linked, linkedTo: place) is { } secondary)
+                state.LinkedHalf = secondary;
         }
 
-        state.Function = ZebetiteAiFunction.WaitForDoorTransition;
-        RunZebetiteWaitForDoorTransition(slot, state);
+        state.Action = ZebetiteAction.WaitForDoorTransition;
+        RunZebetiteWaitForDoorTransition(zebetite, state);
     }
 
-    /// <summary>Starts active AI on the first update after the shared elevator door transition clears.</summary>
-    private void RunZebetiteWaitForDoorTransition(RoomEnemySlot slot, ZebetiteEnemyState state)
+    /// <summary>Starts active AI on the first update after Samus's passage through the door ends.</summary>
+    private void RunZebetiteWaitForDoorTransition(RoomEnemyOccupant zebetite, ZebetiteEnemyState state)
     {
-        // WRAM $0795 is shared with normal elevator transitions. Native holds the barrier
-        // inert during door loading and enters its active body on the first clear frame.
-        if (_elevatorBehavior.ElevatorDoorTransitionActive)
+        _ = zebetite.Place;
+        // Ordinary doors and elevators alike hold the barrier inert during the passage, and it enters its
+        // active body on the first update after.
+        if (_doorPassage.IsUnderWay)
             return;
-        state.Function = ZebetiteAiFunction.Active;
-        RunZebetiteActive(slot, state);
+        state.Action = ZebetiteAction.Active;
+        RunZebetiteActive(zebetite, state);
     }
 
     /// <summary>Regenerates living halves and advances the primary generation when its health reaches zero.</summary>
-    private void RunZebetiteActive(RoomEnemySlot slot, ZebetiteEnemyState state)
+    private void RunZebetiteActive(RoomEnemyOccupant zebetite, ZebetiteEnemyState state)
     {
-        CycleZebetitePalette(slot);
-        SelectZebetiteHealthAnimation(slot, state);
+        RoomEnemyPlace place = zebetite.Place;
+        CycleZebetiteColours(state);
+        // Every Zebetite shows the shared pulse; each primary half steps it as it runs (#1512).
+        place.Shading = PulseShading;
+        ChooseZebetiteHealthPicture(place, state);
 
-        if (slot.Health != 0)
+        if (place.Health != 0)
         {
-            slot.Health = Math.Min(ZebetiteMaximumHealth, slot.Health + 1);
+            place.Health = Math.Min(ZebetiteDefinitions.MaximumHealth, place.Health + 1);
             return;
         }
 
-        if (state.IsSecondaryHalf)
+        if (state.Half == ZebetiteHalf.Linked)
         {
-            FinishZebetiteDeath(slot);
+            FinishZebetiteDeath(zebetite);
             return;
         }
 
         int nextGeneration = state.Generation + 1;
         state.Generation = nextGeneration;
-        PublishZebetiteGenerationEvents(nextGeneration);
-        FinishZebetiteDeath(slot);
-        if (nextGeneration < 4)
-            SpawnZebetite(ZebetiteHalf.Primary);
-    }
-
-    /// <summary>Applies the shared two-color cycle using physical slot zero's native counter when no fade suppresses it.</summary>
-    internal void CycleZebetitePalette(RoomEnemySlot slot)
-    {
-        if (PaletteChangeNumber != 0 || slot.RequireSpeciesState<ZebetiteEnemyState>().IsSecondaryHalf)
-            return;
-
-        int paletteCycle = (SharedPaletteCycle + 1) & ZebetiteDefinitions.PaletteCycleMask;
-        SharedPaletteCycle = paletteCycle;
-        (_bossArtwork.Artwork?.ZebetiteColors ?? throw new InvalidOperationException(
-            "Zebetite requires installed palette-cycle colors."))
-            .Apply(_presentation.Cgram, paletteCycle, ZebetiteDefinitions.PaletteDestinationColor);
-    }
-
-    /// <summary>Restarts the instruction list chosen from the half's pairing and current health.</summary>
-    internal static void SelectZebetiteHealthAnimation(
-        RoomEnemySlot slot,
-        ZebetiteEnemyState state)
-    {
-        state.Cursor = AnimationProgramCursor<ZebetiteProgram>.Start(ZebetiteAnimations.HealthProgram(
-            linkedPair: (state.GenerationFlags & ZebetiteGenerationFlags.LinkedPair) != 0,
-            slot.Health));
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-    }
-
-    /// <summary>Finds a free physical slot and initializes a primary or linked half from its population record.</summary>
-    internal RoomEnemySlot SpawnZebetite(ZebetiteHalf half)
-    {
-        // A0:9275 scans physical slots from zero. In particular, a primary's
-        // death vacates its slot before spawning the next generation; surviving
-        // linked halves retain pointers to that reused physical slot.
-        int slotIndex = _slotTable.FindFreeSlotIndex();
-        if (slotIndex < 0)
-            throw new InvalidOperationException("Zebetite progression exhausted the 32-slot enemy pool.");
-
-        RoomEnemyPopulationRecord population =
-            ZebetiteDefinitions.SpawnPopulation(half);
-        if (population.DefinitionPointer != EnemyDefinitionId.Zebetite)
-        {
-            throw new InvalidDataException(
-                $"Zebetite {half} spawn record names enemy " +
-                $"${(int)population.DefinitionPointer:X4}.");
-        }
-
-        RoomEnemySlot spawned = _slotTable.Slots[slotIndex];
-        RoomEnemyDefinition definition = _room.LoadedDefinitions.ReadEnemyDefinition(population.DefinitionPointer);
-        _dispatch.InitializeSlotFromDefinition(spawned, population, definition);
-        _dispatch.RunInitializationAi(spawned, EnemySpawnSurroundings.None);
-        _slotTable.EnemyCount = unchecked((ushort)Math.Max(_slotTable.EnemyCount, slotIndex + 1));
-        _slotTable.FirstFreeEnemyIndex = unchecked((ushort)Math.Max(_slotTable.FirstFreeEnemyIndex, (slotIndex + 1) * EnemySlotTable.NativeSlotSize));
-        return spawned;
-    }
-
-    /// <summary>Ports the private tail of <c>Zebetites_Shot</c> at <c>$A6:FDAC</c>.</summary>
-    private void ResolveZebetiteShotAfterCommon(RoomEnemySlot struck)
-    {
-        LastZebetiteSoundEffect = ZebetiteShotSound;
-        ushort linkedIndex = checked((ushort)struck.RequireSpeciesState<ZebetiteEnemyState>().LinkedNativeIndex);
-        if (linkedIndex >= EnemySlotTable.MaximumEnemyCount * EnemySlotTable.NativeSlotSize ||
-            linkedIndex % EnemySlotTable.NativeSlotSize != 0)
-        {
-            throw new InvalidDataException(
-                $"Zebetite slot {struck.SlotIndex} contains invalid linked index " +
-                $"${linkedIndex:X4}.");
-        }
-
-        RoomEnemySlot linked = _slotTable.SlotFromNativeIndex(linkedIndex);
-        linked.Health = struck.Health;
-        linked.FlashTimer = struck.FlashTimer;
-    }
-
-    /// <summary>Starts the death explosion, frees the half's slot, and records its room kill.</summary>
-    private void FinishZebetiteDeath(RoomEnemySlot slot)
-    {
-        RoomEnemySpawnSnapshot survivingSpawn = slot.Spawn;
-        RoomEnemyProjectileSlot? projectile = _projectiles.AllocateEnemyProjectile();
-        if (projectile is not null)
-        {
-            MotherBrainProjectileStarts.Initialize(
-                projectile,
-                RoomEnemyProjectileKind.EnemyDeathExplosion,
-                graphicsIndex: 0);
-            projectile.Position = projectile.Position.WithWhole(slot.Position.Whole);
-            projectile.EnemyHeaderPointer = slot.EnemyDefinitionPointer;
-            projectile.KilledEnemyNativeIndex = slot.NativeIndex;
-            projectile.StartAnimation(new EnemyDeathProjectileAnimation(EnemyDeathProjectileProgram.SmallExplosion));
-        }
-
-        int slotIndex = slot.SlotIndex;
-        slot.Clear();
-        slot.Spawn = survivingSpawn;
-        _slotTable.Slots[slotIndex].SetSpeciesState<ZebetiteEnemyState>(null);
-        _roomStatus.RecordKill();
-    }
-
-    /// <summary>Reads one persistent bit used to reconstruct the current Zebetite generation.</summary>
-    private bool HasZebetiteEvent(EventNumber eventNumber) => _room.Services.Events.Has(eventNumber);
-
-    /// <summary>Stores the next generation as three persistent Zebetite-destroyed event bits.</summary>
-    private void PublishZebetiteGenerationEvents(int generation)
-    {
-        PublishZebetiteEvent(EventNumber.ZebetiteDestroyedBit0, (generation & 1) != 0);
-        PublishZebetiteEvent(EventNumber.ZebetiteDestroyedBit1, (generation & 2) != 0);
-        PublishZebetiteEvent(EventNumber.ZebetiteDestroyedBit2, (generation & 4) != 0);
-    }
-
-    /// <summary>Sets or clears one persistent Zebetite generation event.</summary>
-    private void PublishZebetiteEvent(EventNumber eventNumber, bool set)
-    {
-        if (set)
-            _room.Services.Events.Set(eventNumber);
-        else
-            _room.Services.Events.Clear(eventNumber);
+        _room.Services.ZebetiteProgress.ZebetitesDestroyed = nextGeneration;
+        FinishZebetiteDeath(zebetite);
+        if (nextGeneration < PersistentProgress.ZebetiteCount)
+            _ = SpawnZebetite(ZebetiteHalf.Primary, linkedTo: null);
     }
 
     /// <summary>
-    /// Runs a half's health program where the enemy instruction interpreter would: its pose shows on the update the
-    /// native timer expires, raising the new-frame flag, and the native sleep then keeps it.
+    /// Steps the shared pulse, which holds while the shared fade count is past a fade's start: the room's enemies run
+    /// between a door fade's steps, and the pulse waits for the fade.
     /// </summary>
-    internal static void AdvanceZebetiteAnimation(RoomEnemySlot slot)
+    private void CycleZebetiteColours(ZebetiteEnemyState zebetiteEnemyState)
     {
-        ZebetiteEnemyState state = slot.RequireSpeciesState<ZebetiteEnemyState>();
-        ushort oldTimer = slot.InstructionTimer.RawValue;
-        slot.InstructionTimer = NativeCountdown.FromRaw(unchecked((ushort)(oldTimer - 1)));
-        if (oldTimer != 1)
-        {
-            slot.ExtraProperties = slot.ExtraProperties.Without(EnemyExtraProperties.NewInstructionFrame);
+        if (_fadeStepCount.IsPastStart || zebetiteEnemyState.Half == ZebetiteHalf.Linked)
             return;
+
+        ListStep<ZebetitePulse> pulse = SharedPulse.NextInCycle;
+        SharedPulse = pulse;
+        PulseShown = pulse.Entry;
+    }
+
+    /// <summary>
+    /// Chooses the picture the half's form and current health show (#2250), which the animation pass shows on this update.
+    /// </summary>
+    private static void ChooseZebetiteHealthPicture(
+        RoomEnemyPlace place,
+        ZebetiteEnemyState state)
+    {
+        state.Picture = HealthPicture(state.Form, place.Health);
+        place.AnimationClock.StepOnNextUpdate();
+    }
+
+    /// <summary>The picture of <paramref name="form"/> at <paramref name="health"/>: the first its catalog shows at that health.</summary>
+    /// <exception cref="InvalidOperationException">The health is below every picture's, which no Zebetite's is.</exception>
+    private static EnemyFrameId HealthPicture(ZebetiteBarrierForm form, int health)
+    {
+        foreach (ZebetiteHealthPicture picture in ZebetiteHealthPictureDefinitions.ByForm[form])
+        {
+            if (health >= picture.MinimumHealth)
+                return picture.Picture;
         }
-
-        AnimationProgramCursor<ZebetiteProgram> cursor = state.Cursor;
-        NativeCountdown counter = slot.Timer;
-        AnimationProgramAdvance<ZebetiteFrame> advance = ZebetiteAnimations.Programs.Advance(ref cursor, ref counter,
-            (cue, continuation) => throw new InvalidOperationException($"Zebetite programs publish no cue {cue}."));
-        slot.Timer = counter;
-        state.Cursor = cursor;
-        switch (advance)
-        {
-            case AnimationProgramAdvance<ZebetiteFrame>.Show shown:
-                slot.InstructionTimer = NativeCountdown.FromRaw((ushort)shown.Duration);
-                slot.Frame = ZebetiteVisualDefinitions.ShownFrames.Of(shown.Frame);
-                slot.ExtraProperties = slot.ExtraProperties.With(EnemyExtraProperties.NewInstructionFrame);
-                return;
-            case AnimationProgramAdvance<ZebetiteFrame>.Hold:
-                // The native sleep: the timer wraps from zero and the pose stays.
-                return;
-            default:
-                throw new InvalidOperationException($"Zebetite programs have no {advance} step.");
-        }
+        throw new InvalidOperationException($"A {form} Zebetite has no picture at health {health}.");
     }
 
-    /// <summary>Registers bombs to share the Zebetite shot tail without generic death handling.</summary>
-    internal void RegisterZebetiteBombReactions(EnemySharedReactions table)
+    /// <summary>
+    /// Finds a free place in the room's enemies and initializes a primary or linked half from its population entry; a full
+    /// pool spawns no half.
+    /// </summary>
+    private RoomEnemyPlace? SpawnZebetite(ZebetiteHalf half, RoomEnemyPlace? linkedTo)
     {
-        table.AddBombCommon(new EnemyBombReaction(c => c.Enemy.EnemyDefinitionPointer == EnemyDefinitionId.Zebetite &&
-                                                       c.SelectedShotAi == EnemyInteractionCallback.ZebetiteShot)
-        {
-            RunsGenericDeath = false,
-            AfterCommon = c => ResolveZebetiteShotAfterCommon(c.Enemy),
-        });
+        // The spawn takes the first free place. In particular, a primary's death vacates
+        // its place before spawning the next generation; surviving linked halves keep
+        // naming that reused place.
+        if (_places.FindFreePlace() is not { } spawned)
+            return null;
+
+        RoomEnemyPlacement population = Zebetites.SpawnPopulation(half, _room.Services.ZebetiteProgress.ZebetitesDestroyed);
+
+        RoomEnemyDefinition definition = _room.Definitions.ReadEnemyDefinition(population.DefinitionId);
+        var spawn = new OrdinaryEnemySpawn<EnemySpawnSettings>(population, population.SpawnSettings, (occupant, _, place, common) =>
+            EnemyOccupant.Running(new ZebetiteEntity(this, occupant, place, common, linkedTo)));
+        _lifecycle.SetUpSpawnedEnemy(_lifecycle.InitializePlaceFromDefinition(spawned, spawn, definition), spawn);
+        _places.CoverSpawn(spawned);
+        return spawned;
     }
 
-    /// <summary>Ports Zebetite's main AI.</summary>
-    internal void RunZebetiteMainAi(RoomEnemySlot slot, IEnemyAiFrame _)
+    /// <summary>Finishes a Zebetite's reaction to a shot, after its common damage.</summary>
+    private void ResolveZebetiteShotAfterCommon(RoomEnemyPlace struck, ZebetiteEnemyState zebetiteEnemyState)
     {
-        RunZebetiteMain(slot, slot.RequireSpeciesState<ZebetiteEnemyState>());
+        _audio.QueueEnemySound(ZebetiteDefinitions.ShotSound, SoundRequestPriority.Normal);
+        RoomEnemyPlace linked = ZebetiteShotShare.Recipient(_places.InUpdateOrder, zebetiteEnemyState.LinkedHalf);
+        linked.Health = struck.Health;
+        linked.HurtFlash.Restart(struck.HurtFlash.UpdatesLeft);
     }
 
-    /// <summary>Registers shot damage with the Zebetite-specific linked-health tail and no generic death.</summary>
-    internal void RegisterZebetiteShotReactions(EnemySharedReactions table)
+    /// <summary>Removes the half in its small death explosion, never to respawn, and records its room kill.</summary>
+    private void FinishZebetiteDeath(RoomEnemyOccupant zebetite)
     {
-        table.AddShot(new EnemyShotReaction(enemy => enemy.EnemyDefinitionPointer == EnemyDefinitionId.Zebetite &&
-                                                     EnemyCollision.ShotAi(enemy) == EnemyInteractionCallback.ZebetiteShot)
-        {
-            AlwaysUsesCollisionPrelude = true,
-            ExemptFromGenericDeath = true,
-            AfterCommon = c => ResolveZebetiteShotAfterCommon(c.Enemy),
-        });
+        _ = zebetite.Place;
+        _deathsAndDrops.RemoveKilledEnemy(zebetite, EnemyDeathExplosion.Small, respawns: false);
+        _roomStatus.RecordKill();
     }
 
-    /// <inheritdoc/>
-    public void BeginEnemyFrame(RoomEnemyFrame frame)
+    /// <summary>
+    /// Shows a half's chosen picture where the shared enemy animation runs (#2250): a still picture, which shows for good on
+    /// the update its clock runs out, until the half chooses again.
+    /// </summary>
+    internal static void AdvanceZebetiteAnimation(RoomEnemyPlace place, ZebetiteEnemyState state)
     {
-        LastZebetiteSoundEffect = null;
+        // A half with no barrier left to show, which its setup deleted, shows nothing.
+        if (state.Picture is not { } picture || !place.AnimationClock.Expire())
+            return;
+        place.Frame = picture;
+        place.AnimationClock.ShowForGood();
     }
 
-    /// <summary>Queues this frame's published sound effects through the shared enemy audio queue, in the retail queue limits.</summary>
-    internal void QueueLegacySounds(EnemyAudioQueue audio)
+    /// <summary>Lets a bomb finish as a shot does on the Zebetite, without the generic death.</summary>
+    /// <param name="state">The state of the enemy the reaction is built for, which it holds from its setup.</param>
+    internal EnemyBombReaction ZebetiteBombReaction(ZebetiteEnemyState state) => new()
     {
-        if (LastZebetiteSoundEffect is SoundEffectId sound)
-            audio.QueueEnemySound(sound, maximumQueued: 6);
+        RunsGenericDeath = false,
+        // The bomb's common damage shows no hit burst.
+        ShowsHitBurst = EnemyBombReaction.NeverShowsHitBurst,
+        AfterCommon = c => ResolveZebetiteShotAfterCommon(c.Enemy, state),
+    };
+
+    /// <summary>Runs Zebetite's main AI.</summary>
+    internal void RunZebetiteMainAi(RoomEnemyOccupant zebetite, ZebetiteEnemyState zebetiteEnemyState)
+    {
+        RoomEnemyPlace place = zebetite.Place;
+        RunZebetiteMain(zebetite, zebetiteEnemyState);
     }
+
+    /// <summary>Runs shot damage, then shares it across the linked Zebetites' health, with no generic death.</summary>
+    /// <param name="state">The state of the enemy the reaction is built for, which it holds from its setup.</param>
+    internal EnemyShotReaction ZebetiteShotReaction(ZebetiteEnemyState state) => new()
+    {
+        EndsWithoutImpact = true,
+        Lethal = EnemyShotLethal.SpeciesOwned,
+        // The Zebetite's shot reaction runs the common damage without the hit burst.
+        ShowsHitBurst = EnemyShotReaction.NeverShowsHitBurst,
+        AfterCommon = c => ResolveZebetiteShotAfterCommon(c.Enemy, state),
+    };
 
     /// <summary>Routes Zebetite contact through normal touch collision while skipping generic death animation.</summary>
-    internal void RegisterZebetiteTouch(EnemySharedReactions table)
-    {
-        table.AddTouch(slot => slot.EnemyDefinitionPointer == EnemyDefinitionId.Zebetite &&
-                               EnemyCollision.TouchAi(slot) == EnemyInteractionCallback.ZebetiteTouch,
-            context => _collision.ResolveNormalEnemyTouch(context.Slot, context.Samus, deathAnimation: TouchDeathAnimation.Skip));
-    }
+    internal void ReactToZebetiteTouch(EnemyTouchContext context) =>
+        _collision.ResolveOrdinaryTouch(context, TouchDeathAnimation.Skip);
 }

@@ -1,536 +1,409 @@
-﻿using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Deaths;
-using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Samus.Projectiles;
-using SuperMetroid.Core.Enemies.Drawing;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
-/// <summary>The Rinka species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>The Rinka species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class RinkaBehavior : IEnemySpecies, IEnemyEntityFactory
+internal sealed class RinkaBehavior : IEnemySpecies, IEnemySpawnFactory<RinkaSpawnSettings>
 {
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Rinka];
 
     /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new RinkaEntity(this, slot, common);
+    public EnemyOccupant Create(RoomEnemyOccupant occupant, RinkaSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) => EnemyOccupant.Running(new RinkaEntity(this, occupant, place, common, settings));
 
-    /// <summary>Locates special Rinkas whose spawn choice was deferred during door loading.</summary>
-    private readonly EnemySlotTable _slotTable;
-    /// <summary>Applies normal Samus contact damage before the Rinka-specific death tail.</summary>
+    /// <summary>Applies normal Samus contact damage before the Rinka's own death.</summary>
     private readonly EnemyCollision _collision;
     /// <summary>Indicates when door loading must defer camera-sensitive spawn selection.</summary>
     private readonly EnemyFrameContext _frameContext;
     /// <summary>Allocates Rinka dust and death explosion projectiles.</summary>
     private readonly EnemyProjectileEngine _projectiles;
-    /// <summary>Installs the ordinary Rinka's respawn placeholder after death.</summary>
+    /// <summary>Removes a dying Rinka in its death explosion, which an ordinary Rinka respawns from.</summary>
     private readonly EnemyDeathsAndDrops _deathsAndDrops;
 
-    /// <summary>Connects Rinka AI to enemy slots, collision, frame context, and death effects.</summary>
-    internal RinkaBehavior(EnemySlotTable slotTable, EnemyCollision collision, EnemyFrameContext frameContext, EnemyProjectileEngine projectiles, EnemyDeathsAndDrops deathsAndDrops)
+    /// <summary>Connects Rinka AI to collision, frame context, and death effects.</summary>
+    internal RinkaBehavior(EnemyCollision collision, EnemyFrameContext frameContext, EnemyProjectileEngine projectiles, EnemyDeathsAndDrops deathsAndDrops)
     {
-        _slotTable = slotTable;
         _collision = collision;
         _frameContext = frameContext;
         _projectiles = projectiles;
         _deathsAndDrops = deathsAndDrops;
     }
 
-    /// <summary>Native countdown before a newly fired Rinka aims at Samus.</summary>
-    private const ushort RinkaInitialDelay = 26;
-    /// <summary>Health restored to a special Rinka after its death delay.</summary>
-    private const ushort RinkaHealth = 10;
-    /// <summary>Enemy palette selected for both ordinary and Mother Brain variants.</summary>
-    private static readonly ushort RinkaPaletteIndex = EnemyPaletteBits.Palette2;
-    /// <summary>Flight speed in 8.8 pixels per update (1 + 32/256 pixels), resolved along the cartridge angle into flight velocity.</summary>
-    private const ushort RinkaSpeed = 288;
-    /// <summary>Number of Mother Brain Rinka actors sharing the eleven spawn resources.</summary>
-    private const ushort RinkaMaximumSpecialActors = 3;
-
     /// <summary>
-    /// The eleven authored Japan/USA spawn points at <c>$A2:B75B</c>. Mother Brain's
-    /// three special actors compete for these resources and may rewrite their spawn snapshots
-    /// when the original point is outside the current screen. The even extra-RAM token is
-    /// derived from each point's position in this table.
+    /// The spawn points Mother Brain's three special Rinkas compete for; a Rinka whose own point is off screen or held
+    /// moves to another, which becomes its spawn point.
     /// </summary>
-    private static readonly Position16<RoomPixels>[] RinkaSpawnPoints =
-    [
-        new(999, 38),
-        new(999, 166),
-        new(823, 54),
-        new(823, 166),
-        new(631, 28),
-        new(631, 182),
-        new(439, 54),
-        new(439, 166),
-        new(247, 28),
-        new(247, 182),
-        new(128, 168),
-    ];
-
-    /// <summary>Pairs an authored spawn point with its one-based even extra-RAM resource token.</summary>
-    internal static RinkaSpawnResource RinkaSpawnResourceAt(int index) =>
-        new(RinkaSpawnPoints[index], 2 * (index + 1));
-
-    /// <summary>Marks which of the eleven authored spawn points are currently reserved.</summary>
-    /// <remarks>Eleven literal table entries.</remarks>
-    private readonly bool[] _rinkaOccupiedSpawnResources =
-        new bool[RinkaMaximumSpecialActors + 8];
+    private readonly RinkaSpawnReservations _spawnReservations = new();
     /// <summary>Causes special Rinkas to be removed instead of launched or respawned.</summary>
     private bool _rinkaTerminationFlag;
 
     /// <summary>Mother Brain's request that special Rinkas be removed instead of launched or respawned.</summary>
     internal void RequestTermination() => _rinkaTerminationFlag = true;
-    /// <summary>Layer-1 camera coordinates used by the native spawn and flight windows.</summary>
+    /// <summary>Camera coordinates used by the spawn and flight windows.</summary>
     private Position16<RoomPixels> _rinkaCamera;
     /// <summary>
-    /// Special Rinka slots awaiting the door loader's camera for spawn selection, in the
-    /// ascending order used by <c>Initialise_Enemies</c>.
+    /// Special Rinkas awaiting the door loader's camera for spawn selection, each with the spawn point it shares (#2471), in
+    /// the order the room's enemy setup reaches them.
     /// </summary>
-    private readonly List<int> _deferredRinkaSpawnSlots = new();
+    private readonly List<DeferredRinkaSpawn> _deferredRinkaSpawns = new();
+
+    /// <summary>A special Rinka whose spawn choice waits for the door loader's camera.</summary>
+    /// <param name="Place">The Rinka's place.</param>
+    /// <param name="Shared">The spawn point it shares with Mother Brain's other Rinkas.</param>
+    private readonly record struct DeferredRinkaSpawn(RoomEnemyPlace Place, RinkaSharedSpawn Shared);
 
     /// <summary>
-    /// Captures layer-1 coordinates used by $A2:B8D3/$B8FF. StepFrame refreshes these before
-    /// any Rinka AI; Load supplies the already-positioned destination camera for initialization.
+    /// Captures camera coordinates used by the Rinka's flight and spawn checks. <see cref="BeginEnemyFrame"/> refreshes
+    /// them before any Rinka AI, the room load supplies the already-positioned destination camera for initialization,
+    /// and <see cref="CompleteLoaderTimeCameraReads"/> supplies the camera of the update the door loader reaches a place on.
     /// </summary>
     internal void SetRinkaCamera(Position16<RoomPixels> camera)
     {
         _rinkaCamera = camera;
     }
 
-    /// <summary>Ports <c>Rinka_Init</c> at $A2:B602.</summary>
-    internal void InitializeRinka(RoomEnemySlot slot)
+    /// <summary>Sets a Rinka up when the room spawns it.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal RinkaEnemyState InitializeRinka(RinkaSpawnSettings rinkaSpawnSettings, RoomEnemyPlace place)
     {
-        var state = new RinkaEnemyState();
-        slot.SetSpeciesState(state, state.ClearWithRecord);
+        var state = new RinkaEnemyState(RinkaAction.WatchForLeavingViewport, LifeAnimation(rinkaSpawnSettings), rinkaSpawnSettings);
 
-        // Both branches first clear the four native lifecycle/collision bits. The special
-        // Mother Brain variant is always processed off-screen but never uses generic death
-        // respawn; ordinary room Rinkas retain $4000 so their death explosion resurrects
-        // the physical slot from its population snapshot.
-        EnemyProperties resetMask =
-            EnemyProperties.RespawnIfKilled |
-            EnemyProperties.ProcessInstructions |
-            EnemyProperties.ProcessOffScreen |
-            EnemyProperties.IgnoreSamusCollision;
-        slot.Properties = slot.Properties.Without(resetMask);
-        if (IsSpecialRinka(slot))
+        // Every Rinka starts animating and untouchable. Mother Brain's Rinkas also run off-screen and never respawn;
+        // an ordinary room Rinka respawns: its death explosion brings it back in its place in the room's listing.
+        place.Presence = place.Presence.Without(EnemyPresence.RespawnsIfKilled);
+        place.Processing = place.Processing.Without(EnemyProcessing.Animates | EnemyProcessing.OffScreen);
+        place.Contact = place.Contact.Without(EnemyContact.IgnoresSamus);
+        if (state.SharedSpawn is { } shared)
         {
-            // $A2:B69B tests its spawn points against layer 1. A door's loader runs this
-            // while the door IRQ is still scrolling, so that choice waits for the camera
-            // of the update in which the loader reaches this slot.
+            // The spawn selection tests its spawn points against the foreground. A door's loader runs this
+            // while the door transition is still scrolling, so that choice waits for the camera
+            // of the update in which the loader reaches this place.
             if (_frameContext.DeferLoaderTimeCameraReads)
-                _deferredRinkaSpawnSlots.Add(slot.SlotIndex);
+                _deferredRinkaSpawns.Add(new DeferredRinkaSpawn(place, shared));
             else
-                ReserveSpecialRinkaSpawn(slot, state);
-            slot.Properties = slot.Properties.With(
-                EnemyProperties.ProcessInstructions |
-                EnemyProperties.ProcessOffScreen |
-                EnemyProperties.IgnoreSamusCollision);
+                ReserveSpecialRinkaSpawn(place, shared);
+            place.Processing = place.Processing.With(EnemyProcessing.Animates | EnemyProcessing.OffScreen);
+            place.Contact = place.Contact.With(EnemyContact.IgnoresSamus);
         }
         else
         {
-            slot.Properties = slot.Properties.With(
-                EnemyProperties.RespawnIfKilled |
-                EnemyProperties.ProcessInstructions |
-                EnemyProperties.IgnoreSamusCollision);
+            place.Presence = place.Presence.With(EnemyPresence.RespawnsIfKilled);
+            place.Processing = place.Processing.With(EnemyProcessing.Animates);
+            place.Contact = place.Contact.With(EnemyContact.IgnoresSamus);
         }
 
-        slot.PaletteIndex = RinkaPaletteIndex;
-        InitializeRinkaLife(slot, state);
+        // Both ordinary and Mother Brain variants draw in the Rinka's own colours, which every room placing
+        // Rinkas draws them in: their variant's standard colours (#1512, #1599).
+        place.Shading = PictureShading.Standard;
+        InitializeRinkaLife(rinkaSpawnSettings, place, state);
+        return state;
     }
 
-    /// <summary>Ports <c>Rinka_Init2</c> and <c>Rinka_Init3</c> at $A2:B63E-$B69A.</summary>
-    private void ReinitializeRinka(RoomEnemySlot slot, RinkaEnemyState state)
+    /// <summary>Re-initializes a Rinka, covering both of its later setup paths.</summary>
+    private void ReinitializeRinka(RoomEnemyOccupant occupant, RinkaSpawnSettings rinkaSpawnSettings, RoomEnemyPlace place, RinkaEnemyState state)
     {
-        if (IsSpecialRinka(slot))
-            ReserveSpecialRinkaSpawn(slot, state);
+        if (state.SharedSpawn is { } sharing)
+            ReserveSpecialRinkaSpawn(place, sharing);
 
-        // EnemySpawnData is a separate WRAM array and survives clearing the common 64-byte
-        // actor. Special spawn selection deliberately mutates that snapshot; ordinary
-        // Rinkas continue to return to their original population coordinate.
-        slot.Position = slot.Position.WithWhole(new(slot.Spawn.Population.Position.X, slot.Spawn.Population.Position.Y));
-        InitializeRinkaLife(slot, state);
+        // A special Rinka returns to its spawn point, the one it last reserved; an ordinary Rinka to its own placement.
+        place.Position = state.SharedSpawn is { } shared
+            ? place.Position.WithWhole(RinkaSpawnReservations.Centre(shared.SpawnPoint))
+            : occupant.Spawn.Placing.Place(place.Position);
+        InitializeRinkaLife(rinkaSpawnSettings, place, state);
     }
 
     /// <summary>Resets the watch state and animation after initialization or respawn; deletes terminated special actors.</summary>
-    private void InitializeRinkaLife(RoomEnemySlot slot, RinkaEnemyState state)
+    private void InitializeRinkaLife(RinkaSpawnSettings rinkaSpawnSettings, RoomEnemyPlace place, RinkaEnemyState state)
     {
-        state.Function = RinkaEnemyFunction.WatchForLeavingViewport;
-        state.DelayTimer = NativeCountdown.Start(RinkaInitialDelay);
+        state.Action = RinkaAction.WatchForLeavingViewport;
+        state.AimDelay.LastFor(RinkaLifeDefinitions.AimDelayUpdates);
         state.Velocity = default;
 
-        if (IsSpecialRinka(slot))
+        if (IsSpecialRinka(rinkaSpawnSettings) && _rinkaTerminationFlag)
         {
-            if (_rinkaTerminationFlag)
-            {
-                slot.Properties = slot.Properties.With(EnemyProperties.Deleted);
-                return;
-            }
-            state.Program = AnimationProgramCursor<RinkaProgram>.Start(RinkaProgram.Special);
+            place.Presence = place.Presence.With(EnemyPresence.Deleted);
+            return;
         }
-        else
-        {
-            state.Program = AnimationProgramCursor<RinkaProgram>.Start(RinkaProgram.Ordinary);
-        }
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
+        state.Playback = RinkaEnemyState.Starting(LifeAnimation(rinkaSpawnSettings));
+        place.AnimationClock.Restart();
     }
+
+    /// <summary>The animation each of <paramref name="place"/>'s lives starts: a special Rinka's or an ordinary one's.</summary>
+    private static RinkaSegment LifeAnimation(RinkaSpawnSettings rinkaSpawnSettings) =>
+        IsSpecialRinka(rinkaSpawnSettings) ? RinkaSegment.KeptRunningOffScreen : RinkaSegment.Ordinary;
 
     /// <summary>True while a door load still owes a special Rinka its spawn choice.</summary>
-    public bool HasDeferredLoaderTimeCameraReads => _deferredRinkaSpawnSlots.Count != 0;
+    public bool HasDeferredLoaderTimeCameraReads => _deferredRinkaSpawns.Count != 0;
 
     /// <summary>
-    /// Runs the camera-dependent part of each deferred initialization whose slot the door
-    /// loader has reached, against that update's layer-1 position.
+    /// Runs the camera-dependent part of each deferred initialization whose place the door
+    /// loader has reached, against that update's camera position.
     /// </summary>
     public void CompleteLoaderTimeCameraReads(
-        Func<int, bool> loaderInitializedSlot,
+        Func<RoomEnemyPlace, bool> loaderInitializedPlace,
         Position16<RoomPixels> camera)
     {
-        Ensure.NotNull(loaderInitializedSlot);
-        while (_deferredRinkaSpawnSlots.Count != 0 && loaderInitializedSlot(_deferredRinkaSpawnSlots[0]))
+        Ensure.NotNull(loaderInitializedPlace);
+        while (_deferredRinkaSpawns.Count != 0 && loaderInitializedPlace(_deferredRinkaSpawns[0].Place))
         {
-            int slotIndex = _deferredRinkaSpawnSlots[0];
-            _deferredRinkaSpawnSlots.RemoveAt(0);
-            RinkaEnemyState state = _slotTable.Slots[slotIndex].SpeciesState<RinkaEnemyState>() ?? throw new InvalidOperationException(
-                $"Deferred Rinka spawn slot {slotIndex} no longer holds a Rinka.");
+            DeferredRinkaSpawn rinka = _deferredRinkaSpawns[0];
+            _deferredRinkaSpawns.RemoveAt(0);
             SetRinkaCamera(camera);
-            ReserveSpecialRinkaSpawn(_slotTable.Slots[slotIndex], state);
+            ReserveSpecialRinkaSpawn(rinka.Place, rinka.Shared);
         }
     }
 
-    /// <summary>Ports <c>Rinka_Main</c> and all four indirect functions.</summary>
+    /// <summary>Runs a Rinka's main AI for one update through all four of its actions.</summary>
     private void RunRinkaMain(
-        RoomEnemySlot slot,
+        RoomEnemyOccupant occupant, RinkaSpawnSettings rinkaSpawnSettings, RoomEnemyPlace place,
         RinkaEnemyState state,
-        SamusState? samus)
+        SamusState samus)
     {
-        if (_deferredRinkaSpawnSlots.Count != 0)
+        if (_deferredRinkaSpawns.Count != 0)
             throw new InvalidOperationException(
                 "A Rinka ran before the door loader chose every special Rinka's spawn point.");
-        if (IsSpecialRinka(slot) && _rinkaTerminationFlag)
+        if (IsSpecialRinka(rinkaSpawnSettings) && _rinkaTerminationFlag)
         {
             ReleaseSpecialRinkaSpawn(state);
-            RunRinkaDeathAnimation(slot);
+            RunRinkaDeathAnimation(occupant);
             return;
         }
 
-        switch (state.Function)
+        switch (state.Action)
         {
-            case RinkaEnemyFunction.WatchForLeavingViewport:
-                if (RinkaIsOutsideFlightWindow(slot))
-                    RecycleRinkaAfterLeavingViewport(slot, state);
+            case RinkaAction.WatchForLeavingViewport:
+                if (RinkaIsOutsideFlightWindow(place))
+                    RecycleRinkaAfterLeavingViewport(occupant, rinkaSpawnSettings, place, state);
                 return;
 
-            case RinkaEnemyFunction.AimDelay:
-                state.DelayTimer = state.DelayTimer.Decrement().Remaining;
-                if (!EnemyMath.IsNegative16(state.DelayTimer.RawValue))
+            case RinkaAction.AimDelay:
+                if (state.AimDelay.StepKeepsRunning())
                     return;
-                if (samus is null)
-                    throw new InvalidOperationException("Rinka homing requires the active Samus actor.");
+                state.Action = RinkaAction.Flying;
 
-                state.Function = RinkaEnemyFunction.Flying;
+                // Every Rinka becomes touchable as it flies, and runs off-screen.
+                place.Contact = place.Contact.Without(EnemyContact.IgnoresSamus);
+                place.Processing = place.Processing.With(EnemyProcessing.OffScreen);
 
-                // Special and ordinary branches have different source masks in native code,
-                // but both observable results clear $0400 and retain/set $0800 here.
-                slot.Properties = slot.Properties
-                    .Without(EnemyProperties.IgnoreSamusCollision)
-                    .With(EnemyProperties.ProcessOffScreen);
-
-                SnesByteAngle velocityAngle = EnemyMath.CalculateCartridgeAngle(
-                    new(unchecked((short)(samus.Position.X.Whole - slot.Position.X.Whole)), unchecked((short)(samus.Position.Y.Whole - slot.Position.Y.Whole)))).ToTableAngle().AddTableUnits(SnesByteAngle.QuarterTurn.RawValue);
+                TrigonometryAngle velocityAngle = EnemyMath.CalculateAimAngle(
+                    new(DistanceAcrossRoomEdge.Apart(samus.Position.X.Whole, place.Position.X.Whole), DistanceAcrossRoomEdge.Apart(samus.Position.Y.Whole, place.Position.Y.Whole))).TurnedBy(TrigonometryAngle.QuarterTurn);
                 state.Velocity = new(
-                    new SnesSignedEightEight(EnemyMath.MultiplyCartridgeSinCos(RinkaSpeed, velocityAngle)),
-                    new SnesSignedEightEight(EnemyMath.MultiplyCartridgeSinCos(
-                        RinkaSpeed,
-                        velocityAngle.AddTableUnits(SnesByteAngle.QuarterTurn.RawValue))));
+                    EnemyMath.SineSpeed(RinkaLifeDefinitions.Speed, velocityAngle),
+                    EnemyMath.SineSpeed(
+                        RinkaLifeDefinitions.Speed,
+                        velocityAngle.TurnedBy(TrigonometryAngle.QuarterTurn)));
                 return;
 
-            case RinkaEnemyFunction.Flying:
-                slot.Position = slot.Position.Advance(state.Velocity.ToSixteenSixteen());
-                if (RinkaIsOutsideFlightWindow(slot))
-                    RecycleRinkaAfterLeavingViewport(slot, state);
+            case RinkaAction.Flying:
+                place.Position = place.Position.Advance(state.Velocity.ToDisplacement());
+                if (RinkaIsOutsideFlightWindow(place))
+                    RecycleRinkaAfterLeavingViewport(occupant, rinkaSpawnSettings, place, state);
                 return;
 
-            case RinkaEnemyFunction.DeathRespawnDelay:
-                state.DelayTimer = state.DelayTimer.Decrement().Remaining;
-                if (!EnemyMath.IsNegative16(state.DelayTimer.RawValue))
+            case RinkaAction.DeathRespawnDelay:
+                if (state.RespawnDelay.StepKeepsRunning())
                     return;
-                slot.Health = RinkaHealth;
-                ReinitializeRinka(slot, state);
+                place.Health = RinkaLifeDefinitions.RespawnHealth;
+                ReinitializeRinka(occupant, rinkaSpawnSettings, place, state);
                 return;
 
             default:
                 throw new InvalidDataException(
-                    $"Rinka function {state.Function?.ToString() ?? "none"} is not translated.");
+                    $"Rinka has no behaviour for action {state.Action}.");
         }
     }
 
     /// <summary>
-    /// Ports the family-specific tail run after common touch, shot, or power-bomb damage.
-    /// Common damage deliberately leaves lethal Rinkas alive long enough for this method to
-    /// select their two distinct native death lifecycles.
+    /// Finishes a Rinka's reaction to a touch, a shot or a power bomb after the common damage: a killed Rinka either
+    /// dies, or, one of Mother Brain's, hides and waits to respawn.
     /// </summary>
-    private void ResolveRinkaCombatAfterCommon(RoomEnemySlot slot)
+    private void ResolveRinkaCombatAfterCommon(RoomEnemyOccupant occupant, RinkaSpawnSettings rinkaSpawnSettings, RoomEnemyPlace place, RinkaEnemyState state)
     {
-        if (slot.Health != 0)
+        if (place.Health != 0)
             return;
-
-        RinkaEnemyState state = slot.RequireSpeciesState<RinkaEnemyState>();
         ReleaseSpecialRinkaSpawn(state);
-        if (!IsSpecialRinka(slot))
+        if (!IsSpecialRinka(rinkaSpawnSettings))
         {
-            RunRinkaDeathAnimation(slot);
+            RunRinkaDeathAnimation(occupant);
             return;
         }
 
-        // Special Mother Brain Rinkas do not clear their enemy slot. They hide, emit the
-        // room-graphics dust/explosion definition $86:E509 with parameter three, wait for
-        // the wrapping 1 -> 0 -> FFFF countdown, restore ten health, and select a spawn.
-        slot.Properties = slot.Properties.With(
-            EnemyProperties.IgnoreSamusCollision | EnemyProperties.Invisible);
-        SpawnRinkaDustExplosion(slot.Position.Whole);
-        state.Function = RinkaEnemyFunction.DeathRespawnDelay;
-        state.DelayTimer = NativeCountdown.Start(1);
+        // Special Mother Brain Rinkas do not leave their enemy place. They hide, raise their small death explosion,
+        // wait out their respawn delay, restore their respawn health, and select a spawn.
+        place.Contact = place.Contact.With(EnemyContact.IgnoresSamus);
+        place.Presence = place.Presence.With(EnemyPresence.Hidden);
+        SpawnRinkaDustExplosion(place.Position.Whole);
+        state.Action = RinkaAction.DeathRespawnDelay;
+        state.RespawnDelay.LastFor(RinkaLifeDefinitions.RespawnDelayUpdates);
     }
 
-    /// <summary>Runs Rinka's private frozen-AI prelude/tail around common frozen handling.</summary>
-    internal bool RunRinkaFrozenTail(RoomEnemySlot slot)
+    /// <summary>
+    /// Runs a frozen Rinka's own step before the common thaw: outside its flight window it thaws at once, and once the
+    /// Rinkas are ending it dies; true when it died.
+    /// </summary>
+    internal bool ThawOrDieWhileFrozen(RoomEnemyOccupant occupant, RinkaEnemyState rinkaEnemyState)
     {
-        if (RinkaIsOutsideFlightWindow(slot))
-            slot.FrozenTimer = NativeCountdown.Start(0);
+        RoomEnemyPlace place = occupant.Place;
+        if (RinkaIsOutsideFlightWindow(place))
+            place.Freeze.End();
         if (!_rinkaTerminationFlag)
             return false;
 
-        ReleaseSpecialRinkaSpawn(slot.RequireSpeciesState<RinkaEnemyState>());
-        RunRinkaDeathAnimation(slot);
+        ReleaseSpecialRinkaSpawn(rinkaEnemyState);
+        RunRinkaDeathAnimation(occupant);
         return true;
     }
 
-    /// <summary>Carries out one cue of the Rinkas' animations: hiding, hiding with off-screen processing, and firing.</summary>
-    private RinkaProgram? ApplyRinkaCue(RoomEnemySlot slot, RinkaEnemyState state, RinkaCue cue)
+    /// <summary>Carries out one event of the Rinkas' animations: hiding, hiding with off-screen processing, and firing.</summary>
+    private static void ApplyRinkaCue(RoomEnemyPlace place, RinkaEnemyState state, RinkaCue cue)
     {
         switch (cue.Kind)
         {
             case RinkaCueKind.Hide:
-                slot.Properties = slot.Properties.With(EnemyProperties.IgnoreSamusCollision | EnemyProperties.Invisible);
+                place.Contact = place.Contact.With(EnemyContact.IgnoresSamus);
+                place.Presence = place.Presence.With(EnemyPresence.Hidden);
                 break;
             case RinkaCueKind.HideAndProcessOffScreen:
-                slot.Properties = slot.Properties.With(
-                    EnemyProperties.ProcessOffScreen | EnemyProperties.IgnoreSamusCollision | EnemyProperties.Invisible);
+                place.Processing = place.Processing.With(EnemyProcessing.OffScreen);
+                place.Contact = place.Contact.With(EnemyContact.IgnoresSamus);
+                place.Presence = place.Presence.With(EnemyPresence.Hidden);
                 break;
             case RinkaCueKind.Fire:
-                slot.Properties = slot.Properties.Without(EnemyProperties.IgnoreSamusCollision | EnemyProperties.Invisible);
-                state.Function = RinkaEnemyFunction.AimDelay;
+                place.Contact = place.Contact.Without(EnemyContact.IgnoresSamus);
+                place.Presence = place.Presence.Without(EnemyPresence.Hidden);
+                state.Action = RinkaAction.AimDelay;
                 break;
             default:
                 throw new InvalidOperationException($"Undefined {nameof(RinkaCueKind)} {cue.Kind}.");
         }
-        return null;
     }
 
     /// <summary>Releases a special spawn resource and restarts its life unless the room has terminated it.</summary>
     private void RecycleRinkaAfterLeavingViewport(
-        RoomEnemySlot slot,
+        RoomEnemyOccupant occupant, RinkaSpawnSettings rinkaSpawnSettings, RoomEnemyPlace place,
         RinkaEnemyState state)
     {
-        if (IsSpecialRinka(slot))
+        if (IsSpecialRinka(rinkaSpawnSettings))
         {
             ReleaseSpecialRinkaSpawn(state);
             if (_rinkaTerminationFlag)
             {
-                slot.Properties = slot.Properties.With(EnemyProperties.Deleted);
+                place.Presence = place.Presence.With(EnemyPresence.Deleted);
                 return;
             }
         }
 
-        ReinitializeRinka(slot, state);
+        ReinitializeRinka(occupant, rinkaSpawnSettings, place, state);
     }
 
-    /// <summary>Ports $A2:B69B/$B79D's fixed-resource selection without WRAM alias tricks.</summary>
-    private void ReserveSpecialRinkaSpawn(RoomEnemySlot slot, RinkaEnemyState state)
+    /// <summary>
+    /// Reserves a special Rinka's spawn point against the current camera, moving the Rinka to the point it reserves, which
+    /// becomes its spawn point when it cannot keep its own.
+    /// </summary>
+    private void ReserveSpecialRinkaSpawn(RoomEnemyPlace place, RinkaSharedSpawn shared)
     {
-        Position16<RoomPixels> spawn = slot.Spawn.Population.Position;
-        int mappedIndex = FindRinkaSpawnResource(spawn);
-        bool mustRelocate = RinkaSpawnIsOutsideCamera(spawn) ||
-            _rinkaOccupiedSpawnResources[mappedIndex];
-
-        if (mustRelocate)
-        {
-            // The first pass prefers a free point on the current camera. If all eleven are
-            // off-camera or occupied, native code performs a second pass that ignores the
-            // camera but still refuses to steal an occupied resource.
-            int selectedIndex = -1;
-            for (int index = 0; index < RinkaSpawnPoints.Length; index++)
-            {
-                RinkaSpawnResource candidate = RinkaSpawnResourceAt(index);
-                if (!RinkaSpawnIsOutsideCamera(candidate.Position) &&
-                    !_rinkaOccupiedSpawnResources[index])
-                {
-                    selectedIndex = index;
-                    break;
-                }
-            }
-            if (selectedIndex < 0)
-            {
-                for (int index = 0; index < RinkaSpawnPoints.Length; index++)
-                {
-                    if (!_rinkaOccupiedSpawnResources[index])
-                    {
-                        selectedIndex = index;
-                        break;
-                    }
-                }
-            }
-
-            // All eleven resources being occupied is a real native failure path: Rinka_1
-            // returns without inventing a twelfth location or overwriting another owner.
-            if (selectedIndex < 0)
-                return;
-
-            mappedIndex = selectedIndex;
-            RinkaSpawnResource selected = RinkaSpawnResourceAt(selectedIndex);
-            RoomEnemyPopulationRecord rewrittenPopulation = slot.Spawn.Population with
-            {
-                Position = selected.Position,
-            };
-            slot.Spawn = slot.Spawn with { Population = rewrittenPopulation };
-            slot.Position = slot.Position.WithWhole(selected.Position);
-        }
-
-        _rinkaOccupiedSpawnResources[mappedIndex] = true;
-        state.SpawnResourceToken = RinkaSpawnResourceAt(mappedIndex).Token;
-    }
-
-    /// <summary>Finds the authored point for a population position, using native resource zero for an unknown point.</summary>
-    private static int FindRinkaSpawnResource(Position16<RoomPixels> position)
-    {
-        for (int index = 0; index < RinkaSpawnPoints.Length; index++)
-        {
-            RinkaSpawnResource resource = RinkaSpawnResourceAt(index);
-            if (resource.Position == position)
-                return index;
-        }
-
-        // Rinka_2 falls back to the first table resource when a population coordinate does
-        // not match. Preserve that odd behavior instead of rejecting a synthetic fixture.
-        return 0;
-    }
-
-    /// <summary>Clears the occupied spawn entry identified by a special Rinka's even resource token.</summary>
-    private void ReleaseSpecialRinkaSpawn(RinkaEnemyState state)
-    {
-        if (state.SpawnResourceToken == 0)
+        // Every point being held is a real failure path: the Rinka keeps its place and its spawn point.
+        if (_spawnReservations.Reserve(shared.SpawnPoint, _rinkaCamera) is not { } reserved)
             return;
 
-        for (int index = 0; index < RinkaSpawnPoints.Length; index++)
-        {
-            if (RinkaSpawnResourceAt(index).Token == state.SpawnResourceToken)
-            {
-                _rinkaOccupiedSpawnResources[index] = false;
-                break;
-            }
-        }
-        state.SpawnResourceToken = 0;
+        shared.SpawnPoint = reserved;
+        shared.HeldSpawnPoint = reserved;
+        place.Position = place.Position.WithWhole(RinkaSpawnReservations.Centre(reserved));
     }
 
-    /// <summary>Ports $A2:B8D3's asymmetric (-16..271, -16..239) flight rectangle.</summary>
-    private bool RinkaIsOutsideFlightWindow(RoomEnemySlot slot)
+    /// <summary>Releases the spawn point a special Rinka holds, if it holds one.</summary>
+    private void ReleaseSpecialRinkaSpawn(RinkaEnemyState state)
     {
-        if (unchecked((short)slot.Position.Y.Whole) < 0)
-            return true;
-        ushort relativeY = unchecked((ushort)(slot.Position.Y.Whole + 16 - _rinkaCamera.Y));
-        if (unchecked((short)relativeY) < 0 || !EnemyMath.IsNegative16(relativeY - 256))
-            return true;
-        if (unchecked((short)slot.Position.X.Whole) < 0)
-            return true;
-        ushort relativeX = unchecked((ushort)(slot.Position.X.Whole + 16 - _rinkaCamera.X));
-        return unchecked((short)relativeX) < 0 || !EnemyMath.IsNegative16(relativeX - 288);
+        if (state.SharedSpawn is not { HeldSpawnPoint: { } held } shared)
+            return;
+
+        _spawnReservations.Release(held);
+        shared.HeldSpawnPoint = null;
     }
 
-    /// <summary>Ports $A2:B8FF's strict camera-origin test used only for special spawns.</summary>
-    private bool RinkaSpawnIsOutsideCamera(Position16<RoomPixels> position)
+    /// <summary>The Rinka's flight rectangle: the screen widened by its flight margin on every side. A Rinka flown above or left of the room lies outside it.</summary>
+    private bool RinkaIsOutsideFlightWindow(RoomEnemyPlace place)
     {
-        if (unchecked((short)position.Y) < 0 ||
-            unchecked((short)(position.Y - _rinkaCamera.Y)) < 0 ||
-            !EnemyMath.IsNegative16(position.Y - _rinkaCamera.Y - 224))
-        {
+        if (OffRoomPlaces.LiesBeforeRoom(place.Position.Y.Whole))
             return true;
-        }
-        return unchecked((short)(position.X - _rinkaCamera.X)) < 0 ||
-            !EnemyMath.IsNegative16(position.X - _rinkaCamera.X - 256);
+        int relativeY = CameraPastRoomEdge.FromCamera(place.Position.Y.Whole + RinkaLifeDefinitions.FlightMargin, _rinkaCamera.Y);
+        if (relativeY is < 0 or >= RinkaLifeDefinitions.FlightWindowHeight)
+            return true;
+        if (OffRoomPlaces.LiesBeforeRoom(place.Position.X.Whole))
+            return true;
+        int relativeX = CameraPastRoomEdge.FromCamera(place.Position.X.Whole + RinkaLifeDefinitions.FlightMargin, _rinkaCamera.X);
+        return relativeX is < 0 or >= RinkaLifeDefinitions.FlightWindowWidth;
     }
 
     /// <summary>Distinguishes Mother Brain's parameterized spawn-sharing actors from ordinary room Rinkas.</summary>
-    private static bool IsSpecialRinka(RoomEnemySlot slot) => slot.Spawn.Population.Parameter1 != 0;
+    private static bool IsSpecialRinka(RinkaSpawnSettings rinkaSpawnSettings) => rinkaSpawnSettings is RinkaSpawnSettings.SharingPoints;
 
-    /// <summary>Runs the private lethal-health tail after common bomb damage without generic death.</summary>
-    internal void RegisterRinkaBombReactions(EnemySharedReactions table)
+    /// <summary>Rinka's reaction to a bomb: the common damage without the generic death, then, when the hit kills it, Rinka's own death.</summary>
+    /// <param name="rinka">The Rinka the reaction is built for.</param>
+    /// <param name="rinkaSpawnSettings">What the enemy's population entry tells its species.</param>
+    /// <param name="state">The state of the enemy the reaction is built for, which it holds from its setup.</param>
+    internal EnemyBombReaction RinkaBombReaction(RoomEnemyOccupant rinka, RinkaSpawnSettings rinkaSpawnSettings, RinkaEnemyState state) => new()
     {
-        table.AddBombCommon(new EnemyBombReaction(c => c.Enemy.EnemyDefinitionPointer == EnemyDefinitionId.Rinka &&
-                                                       c.SelectedShotAi == EnemyInteractionCallback.RinkaShot)
-        {
-            RunsGenericDeath = false,
-            AfterCommon = c => ResolveRinkaCombatAfterCommon(c.Enemy),
-        });
-    }
+        RunsGenericDeath = false,
+        // The bomb's common damage shows no hit burst.
+        ShowsHitBurst = EnemyBombReaction.NeverShowsHitBurst,
+        AfterCommon = c => ResolveRinkaCombatAfterCommon(rinka, rinkaSpawnSettings, c.Enemy, state),
+    };
 
-    /// <summary>Ports Rinka's main AI.</summary>
-    internal void RunRinkaMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
+    /// <summary>Runs Rinka's main AI.</summary>
+    internal void RunRinkaMainAi(RoomEnemyOccupant occupant, RinkaSpawnSettings rinkaSpawnSettings, RoomEnemyPlace place, RinkaEnemyState rinkaEnemyState, IEnemyAiFrame frame)
     {
-        RunRinkaMain(slot, slot.RequireSpeciesState<RinkaEnemyState>(), frame.Samus);
+        RunRinkaMain(occupant, rinkaSpawnSettings, place, rinkaEnemyState, frame.Samus);
     }
 
     /// <summary>Advances Rinka's typed animation.</summary>
-    internal void AdvanceRinkaTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
-        EnemyProgramAnimation.Advance(slot, RinkaAnimations.Programs, RinkaFrameDefinitions.ShownFrames.Of,
-            static (RinkaEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor,
-            (state, cue, _) => ApplyRinkaCue(slot, state, cue));
+    internal static void AdvanceRinkaTypedAnimation(RoomEnemyPlace place, RinkaEnemyState rinkaEnemyState) =>
+        EnemyAnimationPlayback.Advance(place, rinkaEnemyState, RinkaAnimations.Segments,
+            static (RinkaEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback,
+            (state, cue) =>
+            {
+                ApplyRinkaCue(place, state, cue);
+                return null;
+            });
 
     /// <summary>Skips invisible actors and applies the private death lifecycle after power-bomb damage.</summary>
-    internal void RegisterRinkaPowerBombReactions(EnemySharedReactions table)
+    /// <param name="rinka">The Rinka the reaction is built for.</param>
+    /// <param name="rinkaSpawnSettings">What the enemy's population entry tells its species.</param>
+    /// <param name="state">The state of the enemy the reaction is built for, which it holds from its setup.</param>
+    internal EnemyPowerBombReaction RinkaPowerBombReaction(RoomEnemyOccupant rinka, RinkaSpawnSettings rinkaSpawnSettings, RinkaEnemyState state) => new()
     {
-        table.AddPowerBomb(new EnemyPowerBombReaction(enemy => enemy.EnemyDefinitionPointer == EnemyDefinitionId.Rinka &&
-                                                               EnemyCollision.PowerBombReaction(enemy) == EnemyInteractionCallback.RinkaPowerBomb)
-        {
-            SkipsEnemy = enemy => enemy.Properties.HasAny(EnemyProperties.Invisible),
-            ExemptFromGenericDeath = true,
-            AfterCommon = (enemy, _) => ResolveRinkaCombatAfterCommon(enemy),
-        });
-    }
+        SkipsEnemy = enemy => enemy.Presence.HasAny(EnemyPresence.Hidden),
+        Lethal = EnemyPowerBombLethal.SpeciesOwned,
+        AfterCommon = c => ResolveRinkaCombatAfterCommon(rinka, rinkaSpawnSettings, c.Enemy, state),
+    };
 
-    /// <summary>Applies the private death tail after projectile damage but not immediate freezing.</summary>
-    internal void RegisterRinkaShotReactions(EnemySharedReactions table)
+    /// <summary>Rinka's reaction to a shot: its own death follows the damage, but not a shot that freezes it at once.</summary>
+    /// <param name="rinka">The Rinka the reaction is built for.</param>
+    /// <param name="rinkaSpawnSettings">What the enemy's population entry tells its species.</param>
+    /// <param name="state">The state of the enemy the reaction is built for, which it holds from its setup.</param>
+    internal EnemyShotReaction RinkaShotReaction(RoomEnemyOccupant rinka, RinkaSpawnSettings rinkaSpawnSettings, RinkaEnemyState state) => new()
     {
-        // Rinka's tail follows the damage path only; the immediate-freeze path skips it.
-        table.AddShot(new EnemyShotReaction(enemy => enemy.EnemyDefinitionPointer == EnemyDefinitionId.Rinka &&
-                                                     EnemyCollision.ShotAi(enemy) == EnemyInteractionCallback.RinkaShot)
+        // Rinka's own death follows damage only; a shot that freezes it at once skips it.
+        Lethal = EnemyShotLethal.SpeciesOwned,
+        // Rinka's shot reaction runs the common damage without the hit burst.
+        ShowsHitBurst = EnemyShotReaction.NeverShowsHitBurst,
+        AfterCommon = c =>
         {
-            ExemptFromGenericDeath = true,
-            AfterCommon = c =>
-            {
-                if (!c.Froze)
-                    ResolveRinkaCombatAfterCommon(c.Enemy);
-            },
-        });
-    }
+            if (!c.Froze)
+                ResolveRinkaCombatAfterCommon(rinka, rinkaSpawnSettings, c.Enemy, state);
+        },
+    };
 
     /// <summary>Applies normal contact damage before the Rinka-specific lethal-health lifecycle.</summary>
-    internal void RegisterRinkaTouch(EnemySharedReactions table)
+    internal void ReactToRinkaTouch(RoomEnemyOccupant occupant, RinkaSpawnSettings rinkaSpawnSettings, EnemyTouchContext context, RinkaEnemyState rinkaEnemyState)
     {
-        table.AddTouch(slot => slot.EnemyDefinitionPointer == EnemyDefinitionId.Rinka &&
-                               EnemyCollision.TouchAi(slot) == EnemyInteractionCallback.RinkaTouch,
-            context =>
-            {
-                _collision.ResolveNormalEnemyTouch(context.Slot, context.Samus, deathAnimation: TouchDeathAnimation.Skip);
-                ResolveRinkaCombatAfterCommon(context.Slot);
-            });
+        _collision.ResolveOrdinaryTouch(context, TouchDeathAnimation.Skip);
+        ResolveRinkaCombatAfterCommon(occupant, rinkaSpawnSettings, context.Place, rinkaEnemyState);
     }
 
     /// <inheritdoc/>
@@ -538,77 +411,20 @@ internal sealed class RinkaBehavior : IEnemySpecies, IEnemyEntityFactory
     {
         SetRinkaCamera(frame.Camera);
     }
-    /// <summary>Room-graphics dust definition parameter used by special Rinka deaths.</summary>
-    private const MiscDustAnimation RinkaDustAnimationIndex = MiscDustAnimation.SmallExplosion;
-    /// <summary>Allocates <c>SpawnEprojWithRoomGfx($E509, 3)</c>.</summary>
+    /// <summary>The dust a Rinka's special death raises.</summary>
+    private const DustExplosionAnimation DeathDust = DustExplosionAnimation.SmallExplosion;
+    /// <summary>Raises a Rinka's small death explosion at <paramref name="position"/>.</summary>
     internal void SpawnRinkaDustExplosion(Position16<RoomPixels> position)
-        => _projectiles.SpawnRoomGraphicsDustExplosion(position, RinkaDustAnimationIndex);
+        => _projectiles.SpawnDustOrExplosion(position, DeathDust);
 
-    /// <summary>Ports <c>RinkasDeathAnimation(0)</c> at $A0:A410.</summary>
-    internal void RunRinkaDeathAnimation(RoomEnemySlot slot)
+    /// <summary>
+    /// Removes a dying Rinka in its small death explosion: an ordinary Rinka respawns from its population entry when the
+    /// explosion ends, and a terminated special Rinka, which does not respawn, is gone.
+    /// </summary>
+    internal void RunRinkaDeathAnimation(RoomEnemyOccupant rinka)
     {
-        _deathsAndDrops.RecordRespawnScratch(slot);
-        bool respawns = slot.Properties.HasAny(EnemyProperties.RespawnIfKilled);
-        RoomEnemySpawnSnapshot survivingSpawnSnapshot = slot.Spawn;
-
-        // The shared spawn helper initially carries the dying enemy's graphics word, but
-        // EprojInit_EnemyDeathExplosion immediately replaces eproj_gfx_idx with zero. Pool
-        // exhaustion genuinely loses both the effect and the only future respawn instruction.
-        RoomEnemyProjectileSlot? projectile = _projectiles.AllocateEnemyProjectile();
-        if (projectile is not null)
-        {
-            MotherBrainProjectileStarts.Initialize(
-                projectile,
-                RoomEnemyProjectileKind.EnemyDeathExplosion,
-                graphicsIndex: 0);
-            projectile.Position = projectile.Position.WithWhole(slot.Position.Whole);
-            projectile.EnemyHeaderPointer = slot.EnemyDefinitionPointer;
-            projectile.KilledEnemyNativeIndex = respawns
-                ? unchecked((ushort)(slot.NativeIndex | KilledEnemyIndexMasks.RespawnMarker))
-                : slot.NativeIndex;
-            projectile.StartAnimation(new EnemyDeathProjectileAnimation(EnemyDeathProjectileProgram.SmallExplosion));
-        }
-
-        int slotIndex = slot.SlotIndex;
-        slot.Clear();
-
-        // EnemySpawnData occupies a separate WRAM region and is not part of memset's
-        // 64-byte target. Preserve it even for a non-respawning special Rinka so debugger
-        // state remains structurally faithful after the common record disappears.
-        slot.Spawn = survivingSpawnSnapshot;
-        _slotTable.Slots[slotIndex].SetSpeciesState<RinkaEnemyState>(null);
-        if (respawns)
-        {
-            _deathsAndDrops.InstallRespawnPlaceholder(slot);
-        }
+        RoomEnemyPlace place = rinka.Place;
+        _deathsAndDrops.RecordKill(place);
+        _deathsAndDrops.RemoveKilledEnemy(rinka, EnemyDeathExplosion.Small, respawns: place.Presence.HasAny(EnemyPresence.RespawnsIfKilled));
     }
-
-    /// <summary>Runs $86:E4FE's strict 256x256 camera cull for dust/explosion actors.</summary>
-    internal static void CullMiscDustOutsideCamera(
-        RoomEnemyProjectileSlot projectile,
-        Position16<RoomPixels> camera)
-    {
-        // $86:E6E0 compares the position against camera + $100 and culls on BPL, so
-        // a projectile exactly $100 past the camera is already off-screen.
-        if (unchecked((short)(projectile.Position.X.Whole - camera.X)) < 0 ||
-            unchecked((short)(projectile.Position.X.Whole - (camera.X + 256))) >= 0 ||
-            unchecked((short)(projectile.Position.Y.Whole - camera.Y)) < 0 ||
-            unchecked((short)(projectile.Position.Y.Whole - (camera.Y + 256))) >= 0)
-        {
-            projectile.Clear();
-        }
-    }
-
-    /// <summary>Attaches the native camera cull to miscellaneous dust and explosion projectiles.</summary>
-    internal static void RegisterMiscDustPreInstruction(EnemyProjectileHandlerTable table)
-    {
-        table.RegisterPreInstruction(context =>
-        {
-            CullMiscDustOutsideCamera(context.Projectile, context.Camera);
-        }, EnemyProjectilePreInstruction.MiscDust);
-    }
-
-    /// <summary>Runs the Rinka viewport and termination check before common frozen AI.</summary>
-    internal void RegisterRinkaFrozenPreemption(EnemySharedReactions table) =>
-        table.AddFrozenPreemption(slot => slot.EnemyDefinitionPointer == EnemyDefinitionId.Rinka, RunRinkaFrozenTail);
 }

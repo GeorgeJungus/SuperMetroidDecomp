@@ -1,7 +1,7 @@
+using SuperMetroid.AssetExtraction.Artwork;
 using System.Text.Json;
-using SuperMetroid.Core.Audio;
-using SuperMetroid.Core.Frontend.Map.Artwork;
 using SuperMetroid.AssetExtraction.Audio;
+using SuperMetroid.AssetExtraction.Bosses;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.AssetExtraction.Frontend.Ending;
@@ -9,7 +9,6 @@ using SuperMetroid.AssetExtraction.Frontend.Intro;
 using SuperMetroid.AssetExtraction.Frontend.Map;
 using SuperMetroid.AssetExtraction.Rooms;
 using SuperMetroid.AssetExtraction.Samus;
-using SuperMetroid.AssetExtraction.Audio.Synthesis;
 
 namespace SuperMetroid.AssetExtraction.Installation;
 
@@ -22,49 +21,50 @@ public static class GameAssetInstaller
 
     /// <summary>Copies, never moves, a user's input. The input file is closed before replacing installed content.</summary>
     public static GameInstallation Install(string sourcePath, string root,
-        CancellationToken cancellationToken = default, IProgress<string>? progress = null)
+        CancellationToken cancellationToken = default, IProgress<string>? progress = null) =>
+        Install(sourcePath, root, Components, cancellationToken, progress);
+
+    /// <summary>
+    /// <see cref="Install(string, string, CancellationToken, IProgress{string}?)"/> extracting <paramref name="components"/>:
+    /// the installer's transaction is the same whatever components it extracts, and the game's installation extracts every
+    /// one of <see cref="Components"/>.
+    /// </summary>
+    private static GameInstallation Install(string sourcePath, string root, IReadOnlyList<InstallerComponent> components,
+        CancellationToken cancellationToken, IProgress<string>? progress)
     {
         byte[] rom;
         progress?.Report("Checking ROM…");
         using (Stream source = File.OpenRead(sourcePath)) rom = SupportedCartridge.Read(source, cancellationToken);
-        return InstallValidated(rom, root, cancellationToken, progress);
-    }
-
-    /// <summary>Supports Android document-provider streams, including streams without seek or length support.</summary>
-    public static GameInstallation Install(Stream source, string root,
-        CancellationToken cancellationToken = default, IProgress<string>? progress = null)
-    {
-        progress?.Report("Checking ROM…");
-        return InstallValidated(SupportedCartridge.Read(source, cancellationToken), root, cancellationToken, progress);
+        return InstallValidated(rom, root, components, cancellationToken, progress);
     }
 
     /// <summary>
-    /// Uses a complete installation or rebuilds missing/outdated resources from its own validated ROM.
-    /// Published content never changes, so any number of processes may open a complete installation
-    /// at once; only recovery and extraction write it, and those hold the setup lock.
+    /// Uses a current installation or extracts every resource again from its own validated ROM. Published content never
+    /// changes, so any number of processes may open a current installation at once and its receipt alone decides whether
+    /// it is current; only recovery and extraction write it, and those hold the setup lock. A damaged file is not looked
+    /// for: it fails loudly where it is loaded.
     /// </summary>
     public static GameInstallation? EnsureInstalled(string root,
-        CancellationToken cancellationToken = default, IProgress<string>? progress = null)
-    {
-        var installation = new GameInstallation(Path.GetFullPath(root));
-        if (Inspect(installation, cancellationToken) is { Complete: true }) return installation;
-        using FileStream gate = Lock(installation.Root);
-        RecoverInterruptedPublish(installation);
-        if (Inspect(installation, cancellationToken) is not { } state) return null;
-        return state.Complete ? installation : ExtractAndPublish(installation, state.Rom, state.Reusable, cancellationToken, progress);
-    }
+        CancellationToken cancellationToken = default, IProgress<string>? progress = null) =>
+        EnsureInstalled(root, Components, cancellationToken, progress);
 
     /// <summary>
-    /// Reads the installation's own ROM and validates its content in one pass, which decides
-    /// completeness and which components a repair may keep. Null when no ROM is installed.
+    /// <see cref="EnsureInstalled(string, CancellationToken, IProgress{string}?)"/> extracting <paramref name="components"/>
+    /// when the installation is not current: the installer's transaction is the same whatever components it extracts, and
+    /// the game's installation extracts every one of <see cref="Components"/>.
     /// </summary>
-    private static InstalledState? Inspect(GameInstallation installation, CancellationToken cancellationToken)
+    private static GameInstallation? EnsureInstalled(string root, IReadOnlyList<InstallerComponent> components,
+        CancellationToken cancellationToken, IProgress<string>? progress)
     {
+        var installation = new GameInstallation(Path.GetFullPath(root));
+        if (IsComplete(installation)) return installation;
+        using FileStream gate = Lock(installation.Root);
+        RecoverInterruptedPublish(installation);
+        if (IsComplete(installation)) return installation;
         if (!File.Exists(installation.RomPath)) return null;
         byte[] rom;
         using (Stream source = File.OpenRead(installation.RomPath)) rom = SupportedCartridge.Read(source, cancellationToken);
-        HashSet<InstallerComponent> reusable = InspectInstalledComponents(installation, out bool complete);
-        return new InstalledState(rom, reusable, complete);
+        return ExtractAndPublish(installation, rom, components, cancellationToken, progress);
     }
 
     /// <summary>
@@ -84,94 +84,100 @@ public static class GameAssetInstaller
     }
 
     /// <summary>
-    /// Opens a complete extracted-content installation without requiring the private ROM copy.
-    /// This validates presentation assets and their source-revision receipt. Hosts bind
-    /// these resources to a mutable-memory-only runtime; no gameplay ROM reader exists.
+    /// Opens a current extracted-content installation without requiring the private ROM copy: one whose receipt names
+    /// this importer's format and the supported source. Hosts bind these resources to a mutable-memory-only runtime; no
+    /// gameplay ROM reader exists.
     /// </summary>
-    public static GameInstallation? TryOpenExtractedContent(string root)
+    public static GameInstallation? TryOpenExtractedContent(string root) =>
+        HoldsCurrentExtractedContent(root) ? new GameInstallation(Path.GetFullPath(root)) : null;
+
+    /// <summary>
+    /// Whether <paramref name="root"/> holds a current extracted-content installation, after recovering an interrupted
+    /// publish of one: one whose receipt names this importer's format and the supported source.
+    /// </summary>
+    public static bool HoldsCurrentExtractedContent(string root)
     {
         var installation = new GameInstallation(Path.GetFullPath(root));
-        if (IsExtractedContentComplete(installation)) return installation;
+        if (IsExtractedContentComplete(installation)) return true;
         using FileStream gate = Lock(installation.Root);
         RecoverInterruptedPublish(installation);
-        return IsExtractedContentComplete(installation) ? installation : null;
+        return IsExtractedContentComplete(installation);
     }
 
-    /// <summary>Serializes setup, reuses a complete verified installation or stages all components from a newly supplied ROM.</summary>
-    private static GameInstallation InstallValidated(byte[] rom, string root,
+    /// <summary>Serializes setup, reuses a current installation or extracts <paramref name="components"/> from a newly supplied ROM.</summary>
+    private static GameInstallation InstallValidated(byte[] rom, string root, IReadOnlyList<InstallerComponent> components,
         CancellationToken cancellationToken, IProgress<string>? progress)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var installation = new GameInstallation(Path.GetFullPath(root));
         using FileStream gate = Lock(installation.Root);
         RecoverInterruptedPublish(installation);
-        if (IsComplete(installation))
-        {
-            try
-            {
-                using Stream existing = File.OpenRead(installation.RomPath);
-                SupportedCartridge.Read(existing, cancellationToken);
-                return installation;
-            }
-            catch (InvalidDataException) { /* Replace an invalid installed image with the verified input. */ }
-        }
-        // A newly supplied cartridge rebuilds every component.
-        return ExtractAndPublish(installation, rom, new HashSet<InstallerComponent>(), cancellationToken, progress);
-    }
-
-    /// <summary>Requires both an installed cartridge copy and a valid extracted-content receipt and inventory.</summary>
-    private static bool IsComplete(GameInstallation installation) =>
-        File.Exists(installation.RomPath) && IsExtractedContentComplete(installation);
-
-    /// <summary>Treats missing or malformed installed assets as repairable incompleteness after strict validation.</summary>
-    private static bool IsExtractedContentComplete(GameInstallation installation)
-    {
-        try
-        {
-            ValidateRequiredExtractedContent(installation);
-            return true;
-        }
-        catch (Exception error) when (IsRepairableContentFailure(error)) { return false; }
+        if (IsComplete(installation)) return installation;
+        WriteImportCopy(installation, rom);
+        return ExtractAndPublish(installation, rom, components, cancellationToken, progress);
     }
 
     /// <summary>
-    /// Stages a complete content directory and publishes it atomically. Components in
-    /// <paramref name="reusable"/> already validated in the current content and are copied;
-    /// every other component is extracted from <paramref name="rom"/> and validated.
+    /// Keeps <paramref name="rom"/>, validated, as the import's private copy beside the content directory (#1711), which repair
+    /// extracts from again. The copy is written beside its final name and moved over it, so an interrupted write never leaves
+    /// a partial copy under that name.
     /// </summary>
-    private static GameInstallation ExtractAndPublish(GameInstallation installation, byte[] rom,
-        IReadOnlySet<InstallerComponent> reusable, CancellationToken cancellationToken, IProgress<string>? progress)
+    private static void WriteImportCopy(GameInstallation installation, byte[] rom)
+    {
+        string directory = Path.Combine(installation.Root, GameInstallationLayout.ImportDirectoryName);
+        Directory.CreateDirectory(directory);
+        string written = Path.Combine(directory, GameInstallationLayout.StagingPrefix + GameInstallationLayout.RomFileName);
+        File.WriteAllBytes(written, rom);
+        File.Move(written, installation.RomPath, overwrite: true);
+    }
+
+    /// <summary>
+    /// Requires both the import's private cartridge copy and a current receipt. An installation whose copy is not where this
+    /// importer keeps it, as one an older importer published with its copy inside the content directory, is not complete:
+    /// it is extracted again only from a cartridge the player supplies.
+    /// </summary>
+    private static bool IsComplete(GameInstallation installation) =>
+        File.Exists(installation.RomPath) && IsExtractedContentComplete(installation);
+
+    /// <summary>
+    /// Whether the content's receipt names this importer's format and the supported source. A missing or unreadable
+    /// receipt, or one naming another format or source, means the content is extracted again (owner ruling: extraction
+    /// does not validate its own output, so the receipt is the whole of the decision).
+    /// </summary>
+    private static bool IsExtractedContentComplete(GameInstallation installation)
+    {
+        string receiptPath = Path.Combine(installation.ContentDirectory, GameInstallationLayout.ReceiptFileName);
+        if (!File.Exists(receiptPath)) return false;
+        try { return ReceiptMismatchAt(receiptPath) is null; }
+        catch (JsonException) { return false; }
+    }
+
+    /// <summary>Why the receipt at <paramref name="receiptPath"/> does not name this importer's format and source, or null when it does.</summary>
+    /// <exception cref="JsonException">The receipt is not a receipt document.</exception>
+    internal static string? ReceiptMismatchAt(string receiptPath) =>
+        ReceiptMismatch(JsonSerializer.Deserialize<InstallationReceipt>(File.ReadAllText(receiptPath)), receiptPath);
+
+    /// <summary>Stages a content directory of <paramref name="components"/> extracted from <paramref name="rom"/> and publishes it atomically.</summary>
+    private static GameInstallation ExtractAndPublish(GameInstallation installation, byte[] rom, IReadOnlyList<InstallerComponent> components,
+        CancellationToken cancellationToken, IProgress<string>? progress)
     {
         string staging = Path.Combine(installation.Root, GameInstallationLayout.StagingPrefix + Guid.NewGuid().ToString("N"));
         string previous = Path.Combine(installation.Root, GameInstallationLayout.PreviousDirectoryName);
         Directory.CreateDirectory(staging);
         try
         {
-            File.WriteAllBytes(Path.Combine(staging, GameInstallationLayout.RomFileName), rom);
-            foreach (InstallerComponent component in Components)
-            {
-                string directory = Path.Combine(staging, component.DirectoryName);
-                if (reusable.Contains(component))
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    CopyDirectory(Path.Combine(installation.ContentDirectory, component.DirectoryName), directory);
-                    continue;
-                }
-                foreach (InstallerStep step in component.Steps)
-                {
-                    progress?.Report(step.Progress);
-                    cancellationToken.ThrowIfCancellationRequested();
-                    step.Extract(new CartridgeImportAddressSpace(rom), directory, cancellationToken);
-                    step.Validate(directory);
-                }
-            }
+            InstallComponents(rom, staging, components, cancellationToken, progress);
+            // The character and tile pages are the import's own data (#1636): every component that composes from them has
+            // finished, so they are deleted before the receipt is written and nothing published holds them.
+            Directory.Delete(Path.Combine(staging, GameInstallationLayout.ImportDataDirectoryName), recursive: true);
+            // The receipt names the format and source the content was extracted for, which decides whether later opens
+            // reuse it.
             File.WriteAllText(Path.Combine(staging, GameInstallationLayout.ReceiptFileName),
-                JsonSerializer.Serialize(new InstallationReceipt(GameInstallationLayout.FormatVersion,
-                    SupportedCartridge.Sha256)));
+                JsonSerializer.Serialize(new InstallationReceipt(GameInstallationLayout.FormatVersion, SupportedCartridge.Sha256)));
             progress?.Report("Finishing setup…");
             cancellationToken.ThrowIfCancellationRequested();
             // These are fixed app-owned content directories. Player saves, recordings,
-            // configuration and the original chosen ROM are outside this transaction.
+            // configuration, the import's private copy and the original chosen ROM are outside this transaction.
             if (Directory.Exists(previous)) Directory.Delete(previous, recursive: true);
             if (Directory.Exists(installation.ContentDirectory)) Directory.Move(installation.ContentDirectory, previous);
             try { Directory.Move(staging, installation.ContentDirectory); }
@@ -185,6 +191,75 @@ public static class GameAssetInstaller
         finally
         {
             if (Directory.Exists(staging)) Directory.Delete(staging, recursive: true);
+        }
+    }
+
+    /// <summary>
+    /// Installs each of <paramref name="components"/> into <paramref name="staging"/> (#1530): every extraction and standalone component at once,
+    /// as each reads only the cartridge and its own directory, then every composition component at once as soon as the
+    /// extraction components it reads have finished, while any standalone component may still run, and then the picture
+    /// store once every composition component has composed its sheets (#1635). Reports are serialized,
+    /// so a progress listener sees one at a time. A failure cancels the rest, which are awaited; every failure that was not
+    /// the cancellation is rethrown, the first as it was thrown when it is the only one.
+    /// </summary>
+    private static void InstallComponents(byte[] rom, string staging, IReadOnlyList<InstallerComponent> components,
+        CancellationToken cancellationToken, IProgress<string>? progress)
+    {
+        using var failed = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        IProgress<string>? reports = progress is null ? null : new SerializedProgress(progress);
+        // Every sheet composer of the run adds its sheets to the run's families, whose pictures the store writes once (#1635).
+        var families = new InstalledSheetFamilies();
+        // Each component runs on a thread of its own, so it starts at once rather than queueing behind the parallel work
+        // inside the components already running.
+        Task Start(InstallerComponent component) => Task.Factory.StartNew(() =>
+        {
+            try { InstallComponent(rom, staging, component, families, failed.Token, reports); }
+            catch { failed.Cancel(); throw; }
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        // The extraction and standalone components start in the order the run lists them; each extraction's task is also
+        // held among those composition waits for.
+        var firstTasks = new List<Task>();
+        var extractions = new List<Task>();
+        foreach (InstallerComponent component in components.Where(component => component.Kind is InstallerComponentKind.Extraction or InstallerComponentKind.Standalone))
+        {
+            Task started = Start(component);
+            firstTasks.Add(started);
+            if (component.Kind == InstallerComponentKind.Extraction)
+                extractions.Add(started);
+        }
+        Task extracted = Task.WhenAll(extractions);
+        // Composition starts only once every extraction component it reads has finished, and not at all after a failure.
+        Task composition = After(extracted, InstallerComponentKind.Composition);
+        // The picture store starts only once every sheet family is composed, and not at all after a failure.
+        Task store = After(composition, InstallerComponentKind.PictureStore);
+        Task[] all = [.. firstTasks, composition, store];
+        Task.WhenAll(all).ContinueWith(static _ => { }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default)
+            .Wait(CancellationToken.None);
+        // A component stopped by another's failure reports the cancellation, which is not a failure of its own.
+        Exception[] failures = [.. all.SelectMany(task => task.Exception is { } faulted ? faulted.InnerExceptions : [])
+            .Where(error => error is not OperationCanceledException)];
+        if (failures.Length == 1)
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failures[0]).Throw();
+        if (failures.Length > 1)
+            throw new AggregateException(failures);
+        cancellationToken.ThrowIfCancellationRequested();
+
+        // Every component of kind, all at once, once preceding has finished, and none after it failed.
+        Task After(Task preceding, InstallerComponentKind kind) => preceding.ContinueWith(done => done.IsCompletedSuccessfully
+            ? Task.WhenAll(components.Where(component => component.Kind == kind).Select(Start))
+            : Task.CompletedTask, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default).Unwrap();
+    }
+
+    /// <summary>Extracts each step of <paramref name="component"/> into its directory under <paramref name="staging"/>.</summary>
+    private static void InstallComponent(byte[] rom, string staging, InstallerComponent component, InstalledSheetFamilies families,
+        CancellationToken cancellationToken, IProgress<string>? progress)
+    {
+        string directory = Path.Combine(staging, component.DirectoryName);
+        foreach (InstallerStep step in component.Steps)
+        {
+            progress?.Report(step.Progress);
+            cancellationToken.ThrowIfCancellationRequested();
+            step.Extract(new CartridgeImportAddressSpace(rom), directory, families, cancellationToken);
         }
     }
 
@@ -204,218 +279,189 @@ public static class GameAssetInstaller
         catch (IOException error) { throw new IOException("Game setup is already in use. Close the other setup window and retry.", error); }
     }
 
-    /// <summary>Published content format and verified source-revision digest.</summary>
+    /// <summary>The published content's format and the digest of the source revision it was extracted from.</summary>
     private sealed record InstallationReceipt(int FormatVersion, string RomSha256);
 
-    /// <summary>Verified installed ROM plus component reuse decisions from one inspection pass.</summary>
-    private sealed record InstalledState(byte[] Rom, HashSet<InstallerComponent> Reusable, bool Complete);
-
-    /// <summary>One extraction stage: its progress text, extractor, and stock validator.</summary>
-    private sealed record InstallerStep(
+    /// <summary>One extraction stage: its progress text and extractor.</summary>
+    internal sealed record InstallerStep(
         string Progress,
-        Action<CartridgeImportAddressSpace, string, CancellationToken> Extract,
-        Action<string> Validate);
+        Action<CartridgeImportAddressSpace, string, InstalledSheetFamilies, CancellationToken> Extract);
 
     /// <summary>
-    /// One extracted-content directory. A repair keeps a component whose installed files still
-    /// validate and re-extracts only the components that fail, then republishes atomically.
+    /// One extracted-content directory, and what it reads, which decides what it installs alongside (#1530). Extraction is
+    /// deterministic, so its output is checked by verification, not by the installer. Every extraction extracts every
+    /// component and publishes them atomically.
     /// </summary>
-    private sealed record InstallerComponent(string DirectoryName, params InstallerStep[] Steps)
+    internal sealed record InstallerComponent(string DirectoryName, InstallerComponentKind Kind, params InstallerStep[] Steps)
     {
-        /// <summary>Runs every stock validator for this component under its installed directory.</summary>
-        public void Validate(string contentDirectory)
+        /// <summary>An extraction component: it reads only the cartridge and its own directory, and composition reads it.</summary>
+        internal InstallerComponent(string directoryName, params InstallerStep[] steps) : this(directoryName, InstallerComponentKind.Extraction, steps)
         {
-            string directory = Path.Combine(contentDirectory, DirectoryName);
-            foreach (InstallerStep step in Steps) step.Validate(directory);
+        }
+    }
+
+    /// <summary>A report listener that receives one report at a time, however many components report at once.</summary>
+    /// <param name="Inner">The listener reported to.</param>
+    private sealed record SerializedProgress(IProgress<string> Inner) : IProgress<string>
+    {
+        /// <summary>Taken around each report.</summary>
+        private readonly Lock gate = new();
+
+        /// <inheritdoc />
+        public void Report(string value)
+        {
+            lock (gate)
+                Inner.Report(value);
         }
     }
 
     /// <summary>Adapts an extraction without cancellation parameters into one installer stage.</summary>
-    private static InstallerStep Step(string progress,
-        Action<CartridgeImportAddressSpace, string> extract, Action<string> validate) =>
-        new(progress, (bus, directory, _) => extract(bus, directory), validate);
+    private static InstallerStep Step(string progress, Action<CartridgeImportAddressSpace, string> extract) =>
+        new(progress, (bus, directory, _, _) => extract(bus, directory));
 
-    /// <summary>Every extracted-content component, in extraction order.</summary>
-    private static readonly InstallerComponent[] Components =
-    [
-        new(GameInstallationLayout.AudioDirectoryName,
-            Step("Extracting audio…", (bus, d) => SpcAudioAssetExtractor.Extract(bus, d), d => _ = ExtractedAudioAssetCatalog.Load(d)),
-            Step("Rendering audio clips…", (_, d) => AudioClipExporter.Export(d), ClipAudioCatalog.ValidateStock)),
-        new(GameInstallationLayout.MapDirectoryName,
-            new InstallerStep("Extracting map presentation...",
-                (bus, d, cancellation) => MapPresentationExtractor.Extract(bus, d, SupportedCartridge.Sha256, cancellation),
-                AreaMapPresentationCatalog.ValidateStock)),
-        new(GameInstallationLayout.GameplayBasePaletteDirectoryName,
-            Step("Extracting gameplay base palettes...", (bus, d) => GameplayBasePaletteFiles.Extract(bus, d, SupportedCartridge.Sha256), GameplayBasePaletteFiles.ValidateStock)),
-        new(GameInstallationLayout.SamusOverreadDirectoryName,
-            Step("Extracting Samus overread bytes...", (bus, d) => SamusOverreadFiles.Extract(bus, d, SupportedCartridge.Sha256), SamusOverreadFiles.ValidateStock)),
-        new(GameInstallationLayout.StandardObjectDirectoryName,
-            Step("Extracting standard sprite artwork...", (bus, d) => StandardObjectArtworkFiles.Extract(bus, d, SupportedCartridge.Sha256), StandardObjectArtworkFiles.ValidateStock)),
-        new(GameInstallationLayout.ProjectileDirectoryName,
-            Step("Extracting projectile compositions...", (bus, d) => ProjectilePresentationFiles.Extract(bus, d), d => _ = ProjectilePresentationFiles.Load(d, null))),
-        new(GameInstallationLayout.EnemyTileDirectoryName,
-            Step("Extracting ordinary enemy tile sheets...", (bus, d) => EnemyTileArtworkFiles.Extract(bus, d, SupportedCartridge.Sha256), EnemyTileArtworkFiles.ValidateStock)),
-        new(GameInstallationLayout.RoomCharacterDirectoryName,
-            Step("Extracting room character artwork...", (bus, d) => RoomCharacterArtworkFiles.Extract(bus, d, SupportedCartridge.Sha256), RoomCharacterArtworkFiles.ValidateStock)),
-        new(GameInstallationLayout.SamusBodyDirectoryName,
-            Step("Extracting Samus body artwork...", (bus, d) => SamusBodyArtworkFiles.Extract(bus, d, SupportedCartridge.Sha256), SamusBodyArtworkFiles.ValidateStock)),
-        new(GameInstallationLayout.IntroCinematicDirectoryName,
-            Step("Extracting opening-cinematic character artwork...", (bus, d) => IntroCinematicArtworkFiles.Extract(bus, d, SupportedCartridge.Sha256), IntroCinematicArtworkFiles.ValidateStock)),
-        new(GameInstallationLayout.EndingMode7DirectoryName,
-            Step("Extracting ending Mode-7 artwork...", (bus, d) => EndingMode7ArtworkFiles.Extract(bus, d, SupportedCartridge.Sha256), EndingMode7ArtworkFiles.ValidateStock)),
-        new(GameInstallationLayout.EndingObjectDirectoryName,
-            Step("Extracting ending object artwork...", (bus, d) => EndingObjectArtworkFiles.Extract(bus, d, SupportedCartridge.Sha256), EndingObjectArtworkFiles.ValidateStock)),
-        new(GameInstallationLayout.EndingPaletteDirectoryName,
-            Step("Extracting ending palettes...", (bus, d) => EndingPaletteArtworkFiles.Extract(bus, d, SupportedCartridge.Sha256), EndingPaletteArtworkFiles.ValidateStock)),
-        new(GameInstallationLayout.RoomPaletteDirectoryName,
-            Step("Extracting room base palettes...", (bus, d) => RoomStaticPaletteArtworkFiles.Extract(bus, d, SupportedCartridge.Sha256), RoomStaticPaletteArtworkFiles.ValidateStock)),
-        new(GameInstallationLayout.RoomMetatileDirectoryName,
-            Step("Extracting room block compositions...", (bus, d) => RoomMetatileArtworkFiles.Extract(bus, d, SupportedCartridge.Sha256), RoomMetatileArtworkFiles.ValidateStock)),
-        new(GameInstallationLayout.RoomBackgroundTilemapDirectoryName,
-            Step("Extracting room background tilemaps...", (bus, d) => RoomBackgroundTilemapArtworkFiles.Extract(bus, d, SupportedCartridge.Sha256), RoomBackgroundTilemapArtworkFiles.ValidateStock),
-            Step("Extracting scrolling-sky tilemaps...", (bus, d) => RoomSkyTilemapArtworkFiles.Extract(bus, d, SupportedCartridge.Sha256), RoomSkyTilemapArtworkFiles.ValidateStock)),
-        new(GameInstallationLayout.RoomVisualLayoutDirectoryName,
-            Step("Extracting room visual layouts...", (bus, d) => RoomVisualLayoutFiles.Extract(bus, d, SupportedCartridge.Sha256), RoomVisualLayoutFiles.ValidateStock)),
-        new(GameInstallationLayout.RoomLevelStreamDirectoryName,
-            Step("Extracting room level allocations...", (bus, d) => RoomLevelStreamFiles.Extract(bus, d, SupportedCartridge.Sha256), RoomLevelStreamFiles.ValidateStock)),
-        new(GameInstallationLayout.RoomPlmShotBlockVisualDirectoryName,
-            Step("Extracting shot-block PLM visuals...", (bus, d) => RoomPlmShotBlockVisualFiles.Extract(bus, d, SupportedCartridge.Sha256), RoomPlmShotBlockVisualFiles.ValidateStock)),
-        new(GameInstallationLayout.RoomPlmGrappleBlockVisualDirectoryName,
-            Step("Extracting Grapple-block PLM visuals...", (bus, d) => RoomPlmGrappleBlockVisualFiles.Extract(bus, d, SupportedCartridge.Sha256), RoomPlmGrappleBlockVisualFiles.ValidateStock)),
-        new(GameInstallationLayout.RoomPlmStationVisualDirectoryName,
-            Step("Extracting station PLM visuals...", (bus, d) => RoomPlmStationVisualFiles.Extract(bus, d, SupportedCartridge.Sha256), RoomPlmStationVisualFiles.ValidateStock)),
-        new(GameInstallationLayout.RoomPlmBlueDoorVisualDirectoryName,
-            Step("Extracting blue-door PLM visuals...", (bus, d) => RoomPlmBlueDoorVisualFiles.Extract(bus, d, SupportedCartridge.Sha256), RoomPlmBlueDoorVisualFiles.ValidateStock)),
-        new(GameInstallationLayout.RoomPlmColoredDoorVisualDirectoryName,
-            Step("Extracting colored-door PLM visuals...", (bus, d) => RoomPlmColoredDoorVisualFiles.Extract(bus, d, SupportedCartridge.Sha256), RoomPlmColoredDoorVisualFiles.ValidateStock)),
-        new(GameInstallationLayout.RoomPlmGreyDoorVisualDirectoryName,
-            Step("Extracting grey-door PLM visuals...", (bus, d) => RoomPlmGreyDoorVisualFiles.Extract(bus, d, SupportedCartridge.Sha256), RoomPlmGreyDoorVisualFiles.ValidateStock)),
-        new(GameInstallationLayout.RoomPlmEyeDoorVisualDirectoryName,
-            Step("Extracting eye-door PLM visuals...", (bus, d) => RoomPlmEyeDoorVisualFiles.Extract(bus, d, SupportedCartridge.Sha256), RoomPlmEyeDoorVisualFiles.ValidateStock)),
-        new(GameInstallationLayout.RoomPlmMotherBrainGlassVisualDirectoryName,
-            Step("Extracting Mother Brain glass PLM visuals...", (bus, d) => RoomPlmMotherBrainGlassVisualFiles.Extract(bus, d, SupportedCartridge.Sha256), RoomPlmMotherBrainGlassVisualFiles.ValidateStock)),
-        new(GameInstallationLayout.RoomPlmNoobTubeVisualDirectoryName,
-            Step("Extracting n00b-tube PLM visuals...", (bus, d) => RoomPlmNoobTubeVisualFiles.Extract(bus, d, SupportedCartridge.Sha256), RoomPlmNoobTubeVisualFiles.ValidateStock)),
-        new(GameInstallationLayout.RoomPlmDownwardGateVisualDirectoryName,
-            Step("Extracting downward-gate PLM visuals...", (bus, d) => RoomPlmDownwardGateVisualFiles.Extract(bus, d, SupportedCartridge.Sha256), RoomPlmDownwardGateVisualFiles.ValidateStock)),
-        new(GameInstallationLayout.RoomPlmElevatorPlatformVisualDirectoryName,
-            Step("Extracting elevator-platform PLM visuals...", (bus, d) => RoomPlmElevatorPlatformVisualFiles.Extract(bus, d, SupportedCartridge.Sha256), RoomPlmElevatorPlatformVisualFiles.ValidateStock)),
-        new(GameInstallationLayout.RoomPlmEscapeGateVisualDirectoryName,
-            Step("Extracting Mother Brain escape-gate visuals...", (bus, d) => RoomPlmEscapeGateVisualFiles.Extract(bus, d, SupportedCartridge.Sha256), RoomPlmEscapeGateVisualFiles.ValidateStock)),
-        new(GameInstallationLayout.RoomPlmBombTorizoHandVisualDirectoryName,
-            Step("Extracting Bomb Torizo hand visuals...", (bus, d) => RoomPlmBombTorizoHandVisualFiles.Extract(bus, d, SupportedCartridge.Sha256), RoomPlmBombTorizoHandVisualFiles.ValidateStock)),
-        new(GameInstallationLayout.RoomPlmDraygonCannonVisualDirectoryName,
-            Step("Extracting Draygon cannon visuals...", (bus, d) => RoomPlmDraygonCannonVisualFiles.Extract(bus, d, SupportedCartridge.Sha256), RoomPlmDraygonCannonVisualFiles.ValidateStock)),
-        new(GameInstallationLayout.RoomPlmChozoStatueVisualDirectoryName,
-            Step("Extracting Chozo statue terrain visuals...", (bus, d) => RoomPlmChozoStatueVisualFiles.Extract(bus, d, SupportedCartridge.Sha256), RoomPlmChozoStatueVisualFiles.ValidateStock)),
-        new(GameInstallationLayout.RoomPlmLinkedRestoreVisualDirectoryName,
-            Step("Extracting linked-block restoration visuals...", (bus, d) => RoomPlmLinkedRestoreVisualFiles.Extract(bus, d, SupportedCartridge.Sha256), RoomPlmLinkedRestoreVisualFiles.ValidateStock)),
-        new(GameInstallationLayout.RoomPlmTourianAccessVisualDirectoryName,
-            Step("Extracting Tourian access-floor visuals...", (bus, d) => RoomPlmTourianAccessVisualFiles.Extract(bus, d, SupportedCartridge.Sha256), RoomPlmTourianAccessVisualFiles.ValidateStock)),
-        new(GameInstallationLayout.RoomPlmSpeedBoosterVisualDirectoryName,
-            Step("Extracting Speed Booster bomb-reveal visuals...", (bus, d) => RoomPlmSpeedBoosterVisualFiles.Extract(bus, d, SupportedCartridge.Sha256), RoomPlmSpeedBoosterVisualFiles.ValidateStock)),
-        new(GameInstallationLayout.RoomPlmMaridiaElevatubeVisualDirectoryName,
-            Step("Extracting Maridia elevatube visuals...", (bus, d) => RoomPlmMaridiaElevatubeVisualFiles.Extract(bus, d, SupportedCartridge.Sha256), RoomPlmMaridiaElevatubeVisualFiles.ValidateStock)),
-        new(GameInstallationLayout.RoomPlmSporeSpawnCeilingVisualDirectoryName,
-            Step("Extracting Spore Spawn ceiling visuals...", (bus, d) => RoomPlmSporeSpawnCeilingVisualFiles.Extract(bus, d, SupportedCartridge.Sha256), RoomPlmSporeSpawnCeilingVisualFiles.ValidateStock)),
-        new(GameInstallationLayout.RoomPlmSamusEaterVisualDirectoryName,
-            Step("Extracting Samus Eater plant visuals...", (bus, d) => RoomPlmSamusEaterVisualFiles.Extract(bus, d, SupportedCartridge.Sha256), RoomPlmSamusEaterVisualFiles.ValidateStock)),
-        new(GameInstallationLayout.RoomPlmBotwoonWallVisualDirectoryName,
-            Step("Extracting Botwoon wall visuals...", (bus, d) => RoomPlmBotwoonWallVisualFiles.Extract(bus, d, SupportedCartridge.Sha256), RoomPlmBotwoonWallVisualFiles.ValidateStock)),
-        new(GameInstallationLayout.RoomPlmKraidVisualDirectoryName,
-            Step("Extracting Kraid room-object visuals...", (bus, d) => RoomPlmKraidVisualFiles.Extract(bus, d, SupportedCartridge.Sha256), RoomPlmKraidVisualFiles.ValidateStock)),
-        new(GameInstallationLayout.RoomPlmCrocomireVisualDirectoryName,
-            Step("Extracting Crocomire room-object visuals...", (bus, d) => RoomPlmCrocomireVisualFiles.Extract(bus, d, SupportedCartridge.Sha256), RoomPlmCrocomireVisualFiles.ValidateStock)),
-        new(GameInstallationLayout.RoomPlmMotherBrainFakeDeathVisualDirectoryName,
-            Step("Extracting Mother Brain fake-death room visuals...", (bus, d) => RoomPlmMotherBrainFakeDeathVisualFiles.Extract(bus, d, SupportedCartridge.Sha256), RoomPlmMotherBrainFakeDeathVisualFiles.ValidateStock)),
-        new(GameInstallationLayout.RoomPlmCollectibleVisualDirectoryName,
-            Step("Extracting collectible PLM visuals...", (bus, d) => RoomPlmCollectibleVisualFiles.Extract(bus, d, SupportedCartridge.Sha256), RoomPlmCollectibleVisualFiles.ValidateStock)),
-        new(GameInstallationLayout.RoomPlmDynamicCollectibleArtDirectoryName,
-            Step("Extracting permanent-item tile PNGs...", (bus, d) => RoomPlmDynamicCollectibleArtFiles.Extract(bus, d, SupportedCartridge.Sha256), RoomPlmDynamicCollectibleArtFiles.ValidateStock)),
-        new(GameInstallationLayout.XrayRevealVisualDirectoryName,
-            Step("Extracting X-ray reveal visuals...", (bus, d) => XrayRevealVisualFiles.Extract(bus, d, SupportedCartridge.Sha256), XrayRevealVisualFiles.ValidateStock)),
-    ];
+    /// <summary>Adapts a sheet composition or the picture store into one installer stage over the run's sheet families (#1635).</summary>
+    private static InstallerStep SheetStep(string progress, Action<CartridgeImportAddressSpace, string, InstalledSheetFamilies> compose) =>
+        new(progress, (bus, directory, families, _) => compose(bus, directory, families));
 
-    /// <summary>Content failures a repair rebuilds from the ROM, rather than errors to surface.</summary>
-    private static bool IsRepairableContentFailure(Exception error) =>
-        error is IOException or InvalidDataException or JsonException or InvalidOperationException;
+    /// <summary>The installation a component directory belongs to.</summary>
+    /// <exception cref="InvalidOperationException">The directory has no installation above it.</exception>
+    private static string InstallationOf(string componentDirectory) => Path.GetDirectoryName(componentDirectory)
+        ?? throw new InvalidOperationException($"Component directory {componentDirectory} has no installation above it.");
 
     /// <summary>
-    /// Validates installed content once. Returns the components whose files can be kept by a
-    /// repair, and whether the whole installation (receipt, room index and every component)
-    /// is complete. A receipt from another format or ROM keeps nothing.
+    /// Every extracted-content component, in extraction order. The sheets come last: they compose from the stock
+    /// artwork every earlier component has installed beside them, and the picture store, after them, writes their pictures
+    /// and manifests (#1635).
     /// </summary>
-    private static HashSet<InstallerComponent> InspectInstalledComponents(GameInstallation installation, out bool complete)
-    {
-        var valid = new HashSet<InstallerComponent>();
-        complete = false;
-        bool receiptAndIndexValid;
-        try
-        {
-            ValidateReceipt(installation);
-            receiptAndIndexValid = true;
-        }
-        catch (Exception error) when (IsRepairableContentFailure(error))
-        {
-            receiptAndIndexValid = false;
-            if (!ReceiptMatchesFormatAndSource(installation)) return valid;
-        }
-        foreach (InstallerComponent component in Components)
-        {
-            try
-            {
-                component.Validate(installation.ContentDirectory);
-                valid.Add(component);
-            }
-            catch (Exception error) when (IsRepairableContentFailure(error)) { }
-        }
-        complete = receiptAndIndexValid && valid.Count == Components.Length;
-        return valid;
-    }
+    private static readonly InstallerComponent[] Components =
+    [
+        new(GameInstallationLayout.AudioDirectoryName, InstallerComponentKind.Standalone,
+            Step("Extracting audio…", (bus, d) => SpcAudioAssetExtractor.Extract(bus, ImportDataDirectory.Of(d))),
+            Step("Rendering audio clips…", (_, d) => AudioClipExporter.Export(ImportDataDirectory.Of(d), d))),
+        new(GameInstallationLayout.MapDirectoryName,
+            new InstallerStep("Extracting map presentation...",
+                (bus, d, _, cancellation) => MapPresentationExtractor.Extract(bus, d, SupportedCartridge.Sha256, cancellation))),
+        new(GameInstallationLayout.GameplayBasePaletteDirectoryName,
+            Step("Extracting gameplay base palettes...", (bus, d) => GameplayBasePaletteFiles.Extract(bus, d))),
+        new(GameInstallationLayout.SamusOverreadDirectoryName,
+            Step("Extracting Samus overread bytes...", (bus, d) => SamusOverreadFiles.Extract(bus, d))),
+        new(GameInstallationLayout.EnemyOverreadDirectoryName,
+            Step("Extracting enemy overreads...", (bus, d) => EnemyOverreadFiles.Extract(bus, d))),
+        new(GameInstallationLayout.BossAndIntroOverreadDirectoryName,
+            Step("Extracting boss and intro overread reads...", (bus, d) => BossAndIntroOverreadFiles.Extract(bus, d))),
+        new(GameInstallationLayout.RoomScrollOverreadDirectoryName,
+            Step("Extracting room scroll overread cells...", (bus, d) => RoomScrollOverreadFiles.Extract(bus, d))),
+        new(GameInstallationLayout.StraddledTerrainDirectoryName, InstallerComponentKind.Standalone,
+            Step("Decoding straddled terrain...", (_, d) => StraddledTerrainFiles.Extract(d))),
+        new(GameInstallationLayout.StandardObjectDirectoryName,
+            Step("Extracting standard sprite artwork...", (bus, d) => StandardObjectArtworkFiles.Extract(bus, d))),
+        new(GameInstallationLayout.ProjectileDirectoryName,
+            Step("Extracting projectile compositions...", (bus, d) => ProjectilePresentationFiles.Extract(bus, d))),
+        new(GameInstallationLayout.EnemyTileDirectoryName,
+            Step("Extracting ordinary enemy tile sheets...", (bus, d) => EnemyTileArtworkFiles.Extract(bus, d, SupportedCartridge.Sha256))),
+        new(GameInstallationLayout.RoomCharacterDirectoryName,
+            Step("Extracting room character artwork...", (bus, d) => RoomCharacterArtworkFiles.Extract(bus, d, SupportedCartridge.Sha256))),
+        new(GameInstallationLayout.SamusBodyDirectoryName,
+            Step("Extracting Samus body artwork...", (bus, d) => SamusBodyArtworkFiles.Extract(bus, d, SupportedCartridge.Sha256))),
+        new(GameInstallationLayout.IntroCinematicDirectoryName,
+            Step("Extracting opening-cinematic character artwork...", (bus, d) => IntroCinematicArtworkFiles.Extract(bus, d, SupportedCartridge.Sha256))),
+        new(GameInstallationLayout.EndingMode7DirectoryName,
+            Step("Extracting ending Mode-7 artwork...", (bus, d) => EndingMode7ArtworkFiles.Extract(bus, d, SupportedCartridge.Sha256))),
+        new(GameInstallationLayout.EndingObjectDirectoryName,
+            Step("Extracting ending object artwork...", (bus, d) => EndingObjectArtworkFiles.Extract(bus, d, SupportedCartridge.Sha256))),
+        new(GameInstallationLayout.EndingBackdropDirectoryName,
+            Step("Extracting ending backdrops...", (bus, d) => EndingBackdropFiles.Extract(bus, d))),
+        new(GameInstallationLayout.RoomPaletteDirectoryName,
+            Step("Extracting room base palettes...", (bus, d) => RoomStaticPaletteArtworkFiles.Extract(bus, d, SupportedCartridge.Sha256))),
+        new(GameInstallationLayout.RoomMetatileDirectoryName,
+            Step("Extracting room block compositions...", (bus, d) => RoomMetatileArtworkFiles.Extract(bus, d, SupportedCartridge.Sha256))),
+        new(GameInstallationLayout.RoomBackgroundTilemapDirectoryName,
+            Step("Extracting room background tilemaps...", (bus, d) => RoomBackgroundTilemapArtworkFiles.Extract(bus, d, SupportedCartridge.Sha256)),
+            Step("Extracting scrolling-sky tilemaps...", (bus, d) => RoomSkyTilemapArtworkFiles.Extract(bus, d, SupportedCartridge.Sha256))),
+        new(GameInstallationLayout.RoomVisualLayoutDirectoryName,
+            Step("Extracting room visual layouts...", (bus, d) => RoomVisualLayoutFiles.Extract(bus, d))),
+        new(GameInstallationLayout.RoomLevelStreamDirectoryName,
+            Step("Extracting room terrain...", (bus, d) => RoomLevelStreamFiles.Extract(bus, d))),
+        new(GameInstallationLayout.RoomObjectShotBlockVisualDirectoryName,
+            Step("Extracting shot-block PLM visuals...", (bus, d) => RoomObjectShotBlockVisualFiles.Extract(bus, d))),
+        new(GameInstallationLayout.RoomObjectGrappleBlockVisualDirectoryName,
+            Step("Extracting Grapple-block PLM visuals...", (bus, d) => RoomObjectGrappleBlockVisualFiles.Extract(bus, d))),
+        new(GameInstallationLayout.RoomObjectStationVisualDirectoryName,
+            Step("Extracting station PLM visuals...", (bus, d) => RoomObjectStationVisualFiles.Extract(bus, d))),
+        new(GameInstallationLayout.RoomObjectBlueDoorVisualDirectoryName,
+            Step("Extracting blue-door PLM visuals...", (bus, d) => RoomObjectBlueDoorVisualFiles.Extract(bus, d))),
+        new(GameInstallationLayout.RoomObjectColoredDoorVisualDirectoryName,
+            Step("Extracting colored-door PLM visuals...", (bus, d) => RoomObjectColoredDoorVisualFiles.Extract(bus, d))),
+        new(GameInstallationLayout.RoomObjectGreyDoorVisualDirectoryName,
+            Step("Extracting grey-door PLM visuals...", (bus, d) => RoomObjectGreyDoorVisualFiles.Extract(bus, d))),
+        new(GameInstallationLayout.RoomObjectEyeDoorVisualDirectoryName,
+            Step("Extracting eye-door PLM visuals...", (bus, d) => RoomObjectEyeDoorVisualFiles.Extract(bus, d))),
+        new(GameInstallationLayout.RoomObjectMotherBrainGlassVisualDirectoryName,
+            Step("Extracting Mother Brain glass PLM visuals...", (bus, d) => RoomObjectMotherBrainGlassVisualFiles.Extract(bus, d))),
+        new(GameInstallationLayout.RoomObjectNoobTubeVisualDirectoryName,
+            Step("Extracting n00b-tube PLM visuals...", (bus, d) => RoomObjectNoobTubeVisualFiles.Extract(bus, d))),
+        new(GameInstallationLayout.RoomObjectDownwardGateVisualDirectoryName,
+            Step("Extracting downward-gate PLM visuals...", (bus, d) => RoomObjectDownwardGateVisualFiles.Extract(bus, d))),
+        new(GameInstallationLayout.RoomObjectElevatorPlatformVisualDirectoryName,
+            Step("Extracting elevator-platform PLM visuals...", (bus, d) => RoomObjectElevatorPlatformVisualFiles.Extract(bus, d))),
+        new(GameInstallationLayout.RoomObjectEscapeGateVisualDirectoryName,
+            Step("Extracting Mother Brain escape-gate visuals...", (bus, d) => RoomObjectEscapeGateVisualFiles.Extract(bus, d))),
+        new(GameInstallationLayout.RoomObjectBombTorizoHandVisualDirectoryName,
+            Step("Extracting Bomb Torizo hand visuals...", (bus, d) => RoomObjectBombTorizoHandVisualFiles.Extract(bus, d))),
+        new(GameInstallationLayout.RoomObjectDraygonCannonVisualDirectoryName,
+            Step("Extracting Draygon cannon visuals...", (bus, d) => RoomObjectDraygonCannonVisualFiles.Extract(bus, d))),
+        new(GameInstallationLayout.RoomObjectPhantoonDoorVisualDirectoryName,
+            Step("Extracting Phantoon door visuals...", (bus, d) => RoomObjectPhantoonDoorVisualFiles.Extract(bus, d))),
+        new(GameInstallationLayout.RoomObjectChozoStatueVisualDirectoryName,
+            Step("Extracting Chozo statue terrain visuals...", (bus, d) => RoomObjectChozoStatueVisualFiles.Extract(bus, d))),
+        new(GameInstallationLayout.RoomObjectLinkedRestoreVisualDirectoryName,
+            Step("Extracting linked-block restoration visuals...", (bus, d) => RoomObjectLinkedRestoreVisualFiles.Extract(bus, d))),
+        new(GameInstallationLayout.RoomObjectTourianAccessVisualDirectoryName,
+            Step("Extracting Tourian access-floor visuals...", (bus, d) => RoomObjectTourianAccessVisualFiles.Extract(bus, d))),
+        new(GameInstallationLayout.RoomObjectSpeedBoosterVisualDirectoryName,
+            Step("Extracting Speed Booster bomb-reveal visuals...", (bus, d) => RoomObjectSpeedBoosterVisualFiles.Extract(bus, d))),
+        new(GameInstallationLayout.RoomObjectMaridiaElevatubeVisualDirectoryName,
+            Step("Extracting Maridia elevatube visuals...", (bus, d) => RoomObjectMaridiaElevatubeVisualFiles.Extract(bus, d))),
+        new(GameInstallationLayout.RoomObjectSporeSpawnCeilingVisualDirectoryName,
+            Step("Extracting Spore Spawn ceiling visuals...", (bus, d) => RoomObjectSporeSpawnCeilingVisualFiles.Extract(bus, d))),
+        new(GameInstallationLayout.RoomObjectSamusEaterVisualDirectoryName,
+            Step("Extracting Samus Eater plant visuals...", (bus, d) => RoomObjectSamusEaterVisualFiles.Extract(bus, d))),
+        new(GameInstallationLayout.RoomObjectBotwoonWallVisualDirectoryName,
+            Step("Extracting Botwoon wall visuals...", (bus, d) => RoomObjectBotwoonWallVisualFiles.Extract(bus, d))),
+        new(GameInstallationLayout.RoomObjectKraidVisualDirectoryName,
+            Step("Extracting Kraid room-object visuals...", (bus, d) => RoomObjectKraidVisualFiles.Extract(bus, d))),
+        new(GameInstallationLayout.RoomObjectCrocomireVisualDirectoryName,
+            Step("Extracting Crocomire room-object visuals...", (bus, d) => RoomObjectCrocomireVisualFiles.Extract(bus, d))),
+        new(GameInstallationLayout.RoomObjectMotherBrainFakeDeathVisualDirectoryName,
+            Step("Extracting Mother Brain fake-death room visuals...", (bus, d) => RoomObjectMotherBrainFakeDeathVisualFiles.Extract(bus, d))),
+        new(GameInstallationLayout.RoomObjectCollectibleVisualDirectoryName,
+            Step("Extracting collectible PLM visuals...", (bus, d) => RoomObjectCollectibleVisualFiles.Extract(bus, d))),
+        new(GameInstallationLayout.RoomObjectRevealAndWallVisualDirectoryName,
+            Step("Extracting reveal and wall PLM visuals...", (bus, d) => RoomObjectRevealAndWallVisualFiles.Extract(bus, d))),
+        new(GameInstallationLayout.RoomObjectSetupBlockDirectoryName,
+            Step("Extracting room-object setup blocks...", (bus, d) => RoomObjectSetupBlockFiles.Extract(bus, d))),
+        new(GameInstallationLayout.XrayRevealVisualDirectoryName,
+            Step("Extracting X-ray reveal visuals...", (bus, d) => XrayRevealVisualFiles.Extract(bus, d))),
+        new(GameInstallationLayout.SpriteSheetDirectoryName, InstallerComponentKind.Composition,
+            SheetStep("Composing sprite sheets...", (bus, d, families) => families.Add(SpriteSheetFiles.Extract(bus, InstallationOf(d), d)))),
+        new(GameInstallationLayout.RoomBlockSheetDirectoryName, InstallerComponentKind.Composition,
+            SheetStep("Composing room block sheets...", (_, d, families) => families.Add(RoomBlockSheetFiles.Extract(InstallationOf(d), d)))),
+        new(GameInstallationLayout.BossBodySheetDirectoryName, InstallerComponentKind.Composition,
+            SheetStep("Composing boss body sheets...", (_, d, families) => families.Add(BossBodySheetFiles.Extract(InstallationOf(d), d)))),
+        new(GameInstallationLayout.EnemySheetDirectoryName, InstallerComponentKind.Composition,
+            SheetStep("Composing enemy sheets...", (_, d, families) => families.Add(EnemySheetFiles.Extract(InstallationOf(d), d)))),
+        new(PictureStoreFiles.DirectoryName, InstallerComponentKind.PictureStore,
+            SheetStep("Writing the picture store...", (_, d, families) => PictureStoreWriter.Write(InstallationOf(d), families.Every()))),
+    ];
 
-    /// <summary>True when the receipt names this format and source, so its components may be reused.</summary>
-    private static bool ReceiptMatchesFormatAndSource(GameInstallation installation)
+    /// <summary>Why <paramref name="receipt"/> does not name this importer's format and source, or null when it does.</summary>
+    private static string? ReceiptMismatch(InstallationReceipt? receipt, string receiptPath)
     {
-        try
-        {
-            string receiptPath = Path.Combine(installation.ContentDirectory, GameInstallationLayout.ReceiptFileName);
-            var receipt = JsonSerializer.Deserialize<InstallationReceipt>(File.ReadAllText(receiptPath));
-            return receipt is not null && receipt.FormatVersion == GameInstallationLayout.FormatVersion &&
-                receipt.RomSha256 == SupportedCartridge.Sha256;
-        }
-        catch (Exception error) when (IsRepairableContentFailure(error)) { return false; }
-    }
-
-    /// <summary>Copies a previously validated component tree into the new staging directory.</summary>
-    private static void CopyDirectory(string source, string destination)
-    {
-        Directory.CreateDirectory(destination);
-        foreach (string directory in Directory.EnumerateDirectories(source, "*", SearchOption.AllDirectories))
-            Directory.CreateDirectory(Path.Combine(destination, Path.GetRelativePath(source, directory)));
-        foreach (string file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
-            File.Copy(file, Path.Combine(destination, Path.GetRelativePath(source, file)));
-    }
-
-    /// <summary>Shared strict implementation; startup may use its exception to decide whether repair is needed.</summary>
-    internal static void ValidateRequiredExtractedContent(GameInstallation installation)
-    {
-        ValidateReceipt(installation);
-        // This is the startup inventory, not a sample of whichever room was run.
-        // The component table is the one ordered inventory of stock-resource checks;
-        // completeness of each domain's required references is audited separately.
-        foreach (InstallerComponent component in Components)
-            component.Validate(installation.ContentDirectory);
-    }
-
-    /// <summary>The receipt names this format and source.</summary>
-    private static void ValidateReceipt(GameInstallation installation)
-    {
-        string receiptPath = Path.Combine(installation.ContentDirectory, GameInstallationLayout.ReceiptFileName);
-        var receipt = JsonSerializer.Deserialize<InstallationReceipt>(File.ReadAllText(receiptPath));
         if (receipt is null || receipt.FormatVersion != GameInstallationLayout.FormatVersion)
-            throw new InvalidDataException($"Installation receipt {receiptPath} requires format " +
-                $"{GameInstallationLayout.FormatVersion}; found {receipt?.FormatVersion.ToString() ?? "null"}. Reimport the supported cartridge.");
+            return $"Installation receipt {receiptPath} requires format " +
+                $"{GameInstallationLayout.FormatVersion}; found {receipt?.FormatVersion.ToString() ?? "null"}. Reimport the supported cartridge.";
         if (receipt.RomSha256 != SupportedCartridge.Sha256)
-            throw new InvalidDataException($"Installation receipt {receiptPath} has unsupported source provenance.");
+            return $"Installation receipt {receiptPath} has unsupported source provenance.";
+        return null;
     }
 }

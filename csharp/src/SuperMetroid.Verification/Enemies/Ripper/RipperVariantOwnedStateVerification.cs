@@ -1,38 +1,38 @@
+using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Ripper;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies.Ripper;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
 
-/// <summary>Checks the GRipper and Ripper II state the variants own: the 16.16 velocity from the speed record and the cleared record.</summary>
+/// <summary>Checks the grapple Ripper and jet Ripper state the variants own: the 16.16 velocity from the speed record.</summary>
 internal static class RipperVariantOwnedStateVerification
 {
     /// <summary>
-    /// A Ripper II initialized toward negative speed holds its record's negative half as one 16.16 velocity, a reversal
-    /// loads the positive half, and a kill empties the velocity and record.
+    /// A jet Ripper initialized toward negative speed holds its record's negative half as one 16.16 velocity, a reversal
+    /// loads the positive half.
     /// </summary>
     internal static void VerifyRipperVariantOwnedState()
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-        slot.Bind(EnemyDefinitionId.Ripper2, slot.Definition);
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+        place.Bind(EnemyDefinitionId.JetRipper, place.KeptDefinition);
         const int speedRecord = 3;
-        slot.SetSpawnParameter1(speedRecord);
-        slot.SetSpawnParameter2(0);
-        enemies.RipperBehavior.InitializeRipper2(slot);
-        RipperEnemyState state = slot.SpeciesState<RipperEnemyState>()
+        place.SetSpawnParameter1(EnemyDefinitionId.JetRipper, speedRecord);
+        place.SetSpawnParameter2(EnemyDefinitionId.JetRipper, 0);
+        RipperBehavior.InitializeJetRipper(place.HeldOccupant().SpawnSettings<RipperSpawnSettings>(), place);
+        RipperEnemyState state = place.SpeciesState<RipperEnemyState>()
             ?? throw new InvalidOperationException("The Ripper II has no state.");
 
-        SnesSignedSixteenSixteen negative = EnemyLinearSpeedDefinitions.Read(speedRecord * EnemyLinearSpeedDefinitions.RecordSize + 4);
-        SnesSignedSixteenSixteen positive = EnemyLinearSpeedDefinitions.Read(speedRecord * EnemyLinearSpeedDefinitions.RecordSize);
-        AssertEqual(speedRecord * EnemyLinearSpeedDefinitions.RecordSize, state.SpeedTableByteOffset, "the speed record's byte offset");
-        AssertEqual(negative, state.XVelocity, "the negative half is loaded");
-        enemies.RipperBehavior.ReverseRipperVariant(slot, RipperProgram.Ripper2MovingLeft, RipperProgram.Ripper2MovingRight);
-        AssertEqual(positive, state.XVelocity, "a reversal loads the positive half");
-
-        slot.Clear();
-        AssertEqual(new VerifyRipperVariantOwnedStateCase(SnesSignedSixteenSixteen.Zero, 0), new VerifyRipperVariantOwnedStateCase(state.XVelocity, state.SpeedTableByteOffset), "a kill empties the velocity and record");
-        Console.WriteLine("Ripper variant owned state: the record's velocity halves, the reversal and the cleared record match.");
+        SignedSixteenSixteen positive = EnemyLinearSpeedTable.Speed(speedRecord);
+        SignedSixteenSixteen negative = -positive;
+        AssertEqual(positive, place.HeldOccupant().SpawnSettings<RipperSpawnSettings>().Speed, "the selected speed");
+        SignedSixteenSixteen speed = place.HeldOccupant().SpawnSettings<RipperSpawnSettings>().Speed;
+        AssertEqual(negative, RipperBehavior.FlyingVelocity(speed, state.Heading), "the negative half is loaded");
+        RipperBehavior.ReverseRipperVariant(place);
+        AssertEqual(positive, RipperBehavior.FlyingVelocity(speed, state.Heading), "a reversal loads the positive half");
+        Console.WriteLine("Ripper variant owned state: the record's velocity halves and the reversal match.");
     }
 
     /// <summary>Runs the focused Ripper variant owned-state check.</summary>

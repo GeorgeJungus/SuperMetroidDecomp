@@ -1,5 +1,7 @@
 
-namespace SuperMetroid.Core.Fx.PaletteFx;
+using SuperMetroid.AssetExtraction.Fx.PaletteFx;
+
+namespace SuperMetroid.Core.Fx.ColourEffects;
 
 /// <summary>Cartridge values of <see cref="OldTourianEscapeRedFlashPaletteFxColorDefinitions"/> that only verification reads.</summary>
 internal static class OldTourianEscapeRedFlashPaletteFxColorDefinitionsConstants
@@ -17,10 +19,8 @@ internal static class OldTourianEscapeRedFlashPaletteFxColorDefinitionsConstants
         /// <inheritdoc cref="OldTourianEscapeRedFlashPaletteFxColorDefinitionsConstants.DefinitionPointer"/>
         internal static ushort DefinitionPointer => OldTourianEscapeRedFlashPaletteFxColorDefinitionsConstants.DefinitionPointer;
     }
-    /// <summary>The first CGRAM destination byte for the old-Tourian red flash.</summary>
-    public const ushort ColorByteIndex = 0x00a2;
     /// <summary>Colour <paramref name="color"/> of record <paramref name="frame"/>.</summary>
-    public static PaletteFxColorKey Color(int frame, int color) => OldTourianEscapeRedFlashPaletteFxColorDefinitions.Rows.Color(frame, color);
+    public static PaletteFxColorKey Color(int frame, int color) => OldTourianEscapeRedFlashPaletteFxColorDefinitions.ColorFrames.Color(frame, color);
     /// <summary>The loop contains fourteen timed records.</summary>
-    public static int FrameCount => OldTourianEscapeRedFlashPaletteFxColorDefinitions.Rows.FrameCount;
+    public static int FrameCount => OldTourianEscapeRedFlashPaletteFxColorDefinitions.ColorFrames.FrameCount;
 }

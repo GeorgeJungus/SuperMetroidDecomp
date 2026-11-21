@@ -1,14 +1,14 @@
 namespace SuperMetroid.Core.Frontend.Pause;
 
-/// <summary>Native equipment-screen categories: the low byte of the selector index ($82:AC58 dispatch).</summary>
-public enum PauseEquipmentCategory : byte
+/// <summary>Equipment-screen columns: the group of the equipment screen a control stands in.</summary>
+public enum PauseEquipmentCategory
 {
-    /// <summary>Reserve-tank controls, selector byte zero.</summary>
-    Reserves = 0,
-    /// <summary>$82:AFBE Weapons category, selector byte one.</summary>
-    Beams = 1,
-    /// <summary>$82:B0C2 Suit category, selector byte two.</summary>
-    Suits = 2,
-    /// <summary>$82:B150 Boots category, selector byte three.</summary>
-    Boots = 3,
+    /// <summary>The reserve-tank controls: the AUTO/MANUAL switch and the manual transfer.</summary>
+    Reserves,
+    /// <summary>The beam upgrades.</summary>
+    Beams,
+    /// <summary>The suits and the morph-ball, bomb, spring-ball and screw-attack upgrades.</summary>
+    Suits,
+    /// <summary>The boots.</summary>
+    Boots,
 }

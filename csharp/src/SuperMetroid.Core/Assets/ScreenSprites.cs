@@ -1,158 +1,75 @@
 using System.Collections.Immutable;
-using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
 
 namespace SuperMetroid.Core.Assets;
 
 /// <summary>
-/// A frontend screen's sprite entries (#1358): each placed part becomes a one-part whole-frame draw over the screen's
-/// owned OBJ artwork, in emission order, frontmost first. Screens publish these draws instead of writing OAM. Parts are
-/// placed as the cartridge's spritemap loaders place them (<c>$81:879F</c>): nine-bit X, eight-bit Y, the vertical-wrap
-/// hiding that parks a part off screen, and the 128-object limit. The placed objects are the screen's state; the OBJ
-/// page is host-bound artwork, rebound after debugger restoration, and the draws are made from both.
+/// A frontend screen's sprites (#1358, #1392): the whole pre-coloured frames the screen places, each published
+/// as a whole-frame draw, frontmost first. Every frame is published
+/// where the screen places it, at a signed place on the screen (#2000), and the display clips whatever lies off the screen
+/// (#1587). A frame is always drawn whole, as its one pre-assembled image; a crowded screen never cuts a frame short (#1513).
+/// The placed frames are the screen's state, and the draws are made from them.
 /// </summary>
 public sealed class ScreenSprites
 {
-    /// <summary>The most objects a frame holds.</summary>
-    public const int Capacity = 128;
+    /// <summary>The frames placed since <see cref="BeginFrame"/>, in emission order.</summary>
+    private readonly List<PlacedPicture> placed = [];
 
-    /// <summary>The X a hidden part is parked at, beyond the visible screen.</summary>
-    private const ushort ParkedX = 384;
+    /// <summary>The frames of the most recently finished frame, in emission order.</summary>
+    private PlacedPicture[] finished = [];
 
-    /// <summary>The values of an eight-bit coordinate.</summary>
-    private const int ByteRange = 256;
-
-    /// <summary>The values of the nine-bit X.</summary>
-    private const int XRange = 512;
-
-    /// <summary>The objects placed since <see cref="BeginFrame"/>, by object index.</summary>
-    private readonly ScreenObject[] placed = new ScreenObject[Capacity];
-
-    /// <summary>The objects of the most recently finished frame, by object index.</summary>
-    private readonly ScreenObject[] finished = new ScreenObject[Capacity];
-
-    /// <summary>The index the next object takes.</summary>
-    private int next;
-
-    /// <summary>The number of objects the most recently finished frame placed.</summary>
-    private int finishedCount;
-
-    /// <summary>The draws of the finished frame over the bound page, until the frame or the page changes.</summary>
-    [NonSerialized]
-    private SpriteDraw[]? draws;
-
-    /// <summary>Starts with an empty frame over <paramref name="artwork"/>, whose objects draw at <paramref name="sizes"/>.</summary>
-    public ScreenSprites(SpriteArtwork artwork, ScreenObjectSizes sizes)
-    {
-        Artwork = Ensure.NotNull(artwork);
-        Sizes = sizes;
-    }
-
-    /// <summary>The sizes a small and a large object draw at, from the screen's OBJ size selection.</summary>
-    public ScreenObjectSizes Sizes { get; }
-
-    /// <summary>The OBJ character page the screen's parts name.</summary>
-    [field: NonSerialized]
-    [AllowNull]
-    public SpriteArtwork Artwork
-    {
-        get => field ?? throw new InvalidOperationException("The screen's OBJ page is rebound after debugger restoration.");
-        private set;
-    }
+    /// <summary>The draws of the finished frame, until the frame changes.</summary>
+    private ImageSpriteDraw[]? draws;
 
     /// <summary>The draws of the most recently finished frame, frontmost first.</summary>
-    public ImmutableArray<SpriteDraw> Draws => ImmutableCollectionsMarshal.AsImmutableArray(draws ??= FinishedDraws());
+    public ImmutableArray<ImageSpriteDraw> Draws => ImmutableCollectionsMarshal.AsImmutableArray(draws ??= FinishedDraws());
 
-    /// <summary>Rebinds the screen's OBJ page after its installed artwork changes.</summary>
-    public void BindArtwork(SpriteArtwork page)
-    {
-        Artwork = Ensure.NotNull(page);
-        draws = null;
-    }
+    /// <summary>Starts a frame: clears the placed frames.</summary>
+    public void BeginFrame() => placed.Clear();
 
-    /// <summary>Starts a frame: clears the placed objects.</summary>
-    public void BeginFrame() => next = 0;
-
-    /// <summary>Finishes the frame: its placed objects become the published draws.</summary>
+    /// <summary>Finishes the frame: its placed frames become the published draws.</summary>
     public void FinishFrame()
     {
-        Array.Copy(placed, finished, next);
-        finishedCount = next;
+        finished = [.. placed];
         draws = null;
     }
 
-    /// <summary>Places one compiled spritemap part relative to an on-screen <paramref name="origin"/>.</summary>
-    public void AddPart(SnesSpritemapXWord x, SnesSpritemapYByte y, SnesObjAttributeWord attributes, Position16<OamPixels> origin) =>
-        AddPart(x, y, attributes, origin, originSide: SpriteOrigin.OnScreen);
-
-    /// <summary>Places one compiled spritemap part relative to a negative <paramref name="origin"/> ($81:8853's reversed wrap).</summary>
-    public void AddOffScreenPart(SnesSpritemapXWord x, SnesSpritemapYByte y, SnesObjAttributeWord attributes, Position16<OamPixels> origin) =>
-        AddPart(x, y, attributes, origin, originSide: SpriteOrigin.OffScreen);
-
     /// <summary>
-    /// Places one small object whose attributes name its character, flips, palette and priority. Like a direct OAM
-    /// store, the object index wraps after the last object instead of stopping.
+    /// Places a whole pre-coloured frame at <paramref name="place"/> (#1392); an empty frame places nothing. The frame is
+    /// published wherever its origin lies, on the screen or off it, and the display clips it (#1587).
     /// </summary>
-    public void AddSmallObject(Position16<OamPixels> position, SnesObjAttributeWord attributes)
+    /// <param name="frame">The frame placed.</param>
+    /// <param name="place">
+    /// Where the frame's origin lands, in pixels from the screen's top-left corner (#2000): left of or above the screen
+    /// is negative.
+    /// </param>
+    /// <param name="shading">
+    /// The shades and colour effects the screen shows the frame in (#1512); <see cref="PictureShading.Standard"/> where
+    /// the screen shows no effect on it.
+    /// </param>
+    public void AddImage(SpriteSheetFrame frame, Offset16<ScreenPixels> place, PictureShading shading)
     {
-        placed[next] = new ScreenObject(attributes, IsLarge: false, position);
-        next = (next + 1) % Capacity;
-    }
-
-    /// <summary>Applies the spritemap loader's vertical-wrap hiding and places the part, until the frame is full.</summary>
-    private void AddPart(SnesSpritemapXWord x, SnesSpritemapYByte y, SnesObjAttributeWord attributes, Position16<OamPixels> origin,
-        SpriteOrigin originSide)
-    {
-        if (next >= Capacity)
+        Ensure.NotNull(frame);
+        Ensure.NotNull(shading);
+        if (frame.IsEmpty)
             return;
-        ushort placedX = unchecked((ushort)(origin.X + x.Raw));
-        int placedY = (byte)origin.Y + y.Raw;
-        // The off-screen branch inverts the on-screen test: a part shows exactly when the on-screen loader would hide it.
-        if (Hides(placedY, y.IsNegative) == (originSide == SpriteOrigin.OnScreen))
-        {
-            placedX = ParkedX;
-            placedY = SnesPpuLayout.ScreenHeightPixels;
-        }
-        placed[next++] = new ScreenObject(attributes, x.IsLarge, new Position16<OamPixels>(placedX, (byte)placedY));
+        placed.Add(new PlacedPicture(place, frame, shading));
     }
 
-    /// <summary>The native carry and sign test hiding a vertically wrapped part.</summary>
-    private static bool Hides(int unsignedYSum, bool offsetIsNegative)
+    /// <summary>The finished frame's placed frames as draws.</summary>
+    private ImageSpriteDraw[] FinishedDraws()
     {
-        byte wrappedY = (byte)unsignedYSum;
-        if (!offsetIsNegative)
-            return unsignedYSum >= ByteRange || wrappedY >= SnesPpuLayout.ScreenHeightPixels;
-        // $81:8800-$81:881C: negative offsets may wrap into $E0-$FF to appear partly above the screen.
-        return (unsignedYSum & ByteRange) != 0 ? wrappedY >= SnesPpuLayout.ScreenHeightPixels : wrappedY < SnesPpuLayout.ScreenHeightPixels;
-    }
-
-    /// <summary>The finished frame's objects as draws over the bound page.</summary>
-    private SpriteDraw[] FinishedDraws()
-    {
-        var result = new SpriteDraw[finishedCount];
-        for (int index = 0; index < finishedCount; index++)
-            result[index] = Draw(finished[index], index);
+        var result = new ImageSpriteDraw[finished.Length];
+        for (int index = 0; index < finished.Length; index++)
+            result[index] = Draw(finished[index]);
         return result;
     }
 
-    /// <summary>
-    /// A one-part draw of <paramref name="placedObject"/>, as signed screen pixels: X's upper half lies left of the screen
-    /// and Y wraps above it below the visible field.
-    /// </summary>
-    private SpriteDraw Draw(ScreenObject placedObject, int index)
-    {
-        int nineBitX = placedObject.Position.X & (XRange - 1);
-        int y = placedObject.Position.Y;
-        int screenX = nineBitX >= XRange / 2 ? nineBitX - XRange : nineBitX;
-        int screenY = y >= SnesPpuLayout.ScreenHeightPixels ? y - ByteRange : y;
-        Extent16<ScreenPixels> size = placedObject.IsLarge ? Sizes.Large : Sizes.Small;
-        SnesObjAttributeWord attributes = placedObject.Attributes;
-        var part = new SpriteFramePart(default, size,
-            attributes.TileNumber, attributes.FlipFlags, attributes.PaletteIndex, attributes.Priority);
-        return new SpriteDraw(new SpriteSource(SpriteSourceKind.FrontendObjects, index), new SpriteFrame("frontend object", [part]), Artwork,
-            new Position16<ScreenPixels>(unchecked((ushort)screenX), unchecked((ushort)screenY)), default, 0, 0);
-    }
+    /// <summary>The draw of <paramref name="placed"/>'s frame at its place, the draw's screen origin.</summary>
+    private static ImageSpriteDraw Draw(PlacedPicture placed) =>
+        new(new SpriteSource(SpriteSourceKind.FrontendScreen), placed.Image, placed.Place, SpriteMirror.None)
+            { Shading = placed.Shading };
 
-    /// <summary>One placed object: its attributes, size, and position (nine-bit X as stored in sixteen bits, eight-bit Y).</summary>
-    private readonly record struct ScreenObject(SnesObjAttributeWord Attributes, bool IsLarge, Position16<OamPixels> Position);
+    /// <summary>One placed frame at its place, with the shading the screen shows it in (#1512).</summary>
+    private readonly record struct PlacedPicture(Offset16<ScreenPixels> Place, SpriteSheetFrame Image, PictureShading Shading);
 }

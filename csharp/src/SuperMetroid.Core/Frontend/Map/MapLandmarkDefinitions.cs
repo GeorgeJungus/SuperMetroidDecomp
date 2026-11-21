@@ -3,106 +3,64 @@ using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Frontend.Map;
 
-/// <summary>Landmark identities, native slot order and eligibility remain application-owned.</summary>
+/// <summary>
+/// The area maps' landmarks (#1773): each area's boss markers with the boss each shows, each area's elevator labels with
+/// the area each leads to, in drawing order, and the gunship. Each identity names an installed position.
+/// </summary>
 public static class MapLandmarkDefinitions
 {
-    /// <summary>$82:C853 first save coordinate is also the unconditional Crateria gunship icon.</summary>
+    /// <summary>The gunship's marker on the Crateria map, shown whatever Samus has explored.</summary>
     public const string Gunship = "Crateria.Gunship";
 
-    /// <summary>
-    /// $82:C7CB..C7D7 selects native boss slot lists ($82:C83B/C89D/C90B/C981/C9DB/CA9B for
-    /// Crateria/Kraid/Ridley/Phantoon/Draygon/Ceres); Crateria's three FFFE slots still consume bits.
-    /// </summary>
-    /// <remarks>Each slot is a boss landmark identity, or null for a reserved native slot.</remarks>
-    public static ImmutableArray<string?> Bosses(AreaId area) => area switch
-    {
-        AreaId.Crateria => [null, null, null],
-        AreaId.Brinstar => ["Boss.Kraid"],
-        AreaId.Norfair => ["Boss.Ridley"],
-        AreaId.WreckedShip => ["Boss.Phantoon"],
-        AreaId.Maridia => ["Boss.Draygon"],
-        AreaId.Ceres => ["Boss.CeresRidley"],
-        AreaId.Tourian => [],
-        _ => throw new ArgumentOutOfRangeException(nameof(area)),
-    };
+    /// <summary>The areas whose maps show the gunship: Crateria, where it landed.</summary>
+    internal static readonly AreaId[] GunshipAreas = [AreaId.Crateria];
 
-    /// <summary>$82:C74D..C757 selects the six Zebes elevator destination lists; Ceres has no list.</summary>
-    public static ElevatorSequence Elevators(AreaId area) => new(area, area switch
-    {
-        AreaId.Crateria or AreaId.Brinstar => 5,
-        AreaId.Norfair or AreaId.Tourian => 1,
-        AreaId.WreckedShip => 2,
-        AreaId.Maridia => 3,
-        AreaId.Ceres => throw new ArgumentOutOfRangeException(nameof(area), "Only the six Zebes areas have elevator map labels."),
-        _ => throw new ArgumentOutOfRangeException(nameof(area), "Only the six Zebes areas have elevator map labels."),
-    });
+    /// <summary>Kraid's marker on the Brinstar map.</summary>
+    internal static readonly ImmutableArray<MapBossMarker> BrinstarBosses = [new("Boss.Kraid", AreaBoss.Kraid)];
+    /// <summary>Ridley's marker on the Norfair map.</summary>
+    internal static readonly ImmutableArray<MapBossMarker> NorfairBosses = [new("Boss.Ridley", AreaBoss.Ridley)];
+    /// <summary>Phantoon's marker on the Wrecked Ship map.</summary>
+    internal static readonly ImmutableArray<MapBossMarker> WreckedShipBosses = [new("Boss.Phantoon", AreaBoss.Phantoon)];
+    /// <summary>Draygon's marker on the Maridia map.</summary>
+    internal static readonly ImmutableArray<MapBossMarker> MaridiaBosses = [new("Boss.Draygon", AreaBoss.Draygon)];
+    /// <summary>Ridley's marker on the Ceres map.</summary>
+    internal static readonly ImmutableArray<MapBossMarker> CeresBosses = [new("Boss.CeresRidley", AreaBoss.CeresRidley)];
 
-    /// <summary>
-    /// $82:C759/C779/C799/C7A1/C7AF/C7C3 are area-ordered native destination
-    /// label records. The ordinal names identify independently editable anchors;
-    /// the cases below preserve the physical area connection of each label.
-    /// </summary>
-    public readonly struct ElevatorSequence : IReadOnlyList<MapElevatorLabel>
-    {
-        /// <summary>Source area whose fixed map labels and physical destinations are projected.</summary>
-        private readonly AreaId area;
-        /// <summary>Number of destination labels in the area's native record list.</summary>
-        private readonly int count;
-        /// <summary>Binds a source area to its native elevator label count.</summary>
-        internal ElevatorSequence(AreaId area, int count) { this.area = area; this.count = count; }
-        /// <summary>Gets the number of elevator label records for the area.</summary>
-        public int Count => count;
-        /// <summary>Gets the sequence length for array-style consumers.</summary>
-        public int Length => Count;
-        /// <summary>Gets the stable label identity and physical destination for one native record.</summary>
-        /// <param name="index">Zero-based record index within the source area.</param>
-        public MapElevatorLabel this[int index]
-        {
-            get
-            {
-                if ((uint)index >= Count) throw new ArgumentOutOfRangeException(nameof(index));
-                AreaId destination = new AreaTableEntry(area, index) switch
-                {
-                    (AreaId.Crateria, <= 2) or (AreaId.Norfair, 0) or (AreaId.Maridia, 1 or 2) => AreaId.Brinstar,
-                    (AreaId.Crateria, 3) => AreaId.WreckedShip,
-                    (AreaId.Crateria, 4) or (AreaId.Brinstar, 3) => AreaId.Maridia,
-                    (AreaId.Brinstar, 4) => AreaId.Norfair,
-                    (AreaId.Brinstar, <= 2) or (AreaId.WreckedShip, 0 or 1) or (AreaId.Maridia, 0) or (AreaId.Tourian, 0) => AreaId.Crateria,
-                    _ => throw new ArgumentOutOfRangeException(nameof(area)),
-                };
-                return new($"{area}.Elevator.{index}", destination);
-            }
-        }
-        /// <summary>Enumerates the area's elevator labels in native record order.</summary>
-        /// <returns>An enumerator over the fixed label sequence.</returns>
-        public IEnumerator<MapElevatorLabel> GetEnumerator()
-        {
-            for (int i = 0; i < Count; i++) yield return this[i];
-        }
-        /// <summary>Exposes native elevator label order through the non-generic collection interface.</summary>
-        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
-    }
-    /// <summary>$82:C759..C7CA use menu spritemaps $59..$5D for Crateria through Maridia labels.</summary>
-    public static MapSpriteId ElevatorSpritemap(AreaId destination) => destination switch
-    {
-        AreaId.Crateria => MapSpriteId.ElevatorCrateria, AreaId.Brinstar => MapSpriteId.ElevatorBrinstar,
-        AreaId.Norfair => MapSpriteId.ElevatorNorfair, AreaId.WreckedShip => MapSpriteId.ElevatorWreckedShip,
-        AreaId.Maridia => MapSpriteId.ElevatorMaridia,
-        AreaId.Tourian or
-            AreaId.Ceres => throw new ArgumentOutOfRangeException(nameof(destination)),
-        _ => throw new ArgumentOutOfRangeException(nameof(destination))
-    };
-
-    /// <summary>Enumerates every published boss, elevator, and gunship landmark identity.</summary>
-    /// <returns>All non-reserved landmark IDs in area and native-slot order.</returns>
-    public static IEnumerable<string> AllIds()
-    {
-        foreach (AreaId area in Enum.GetValues<AreaId>())
-        {
-            foreach (string? id in Bosses(area)) if (id is not null) yield return id;
-            if (area != AreaId.Ceres)
-                foreach (var label in Elevators(area)) yield return label.Id;
-        }
-        yield return Gunship;
-    }
+    /// <summary>Crateria's labels: three to Brinstar from west to east, then Wrecked Ship and Maridia.</summary>
+    internal static readonly ImmutableArray<MapElevatorLabel> CrateriaElevators =
+    [
+        new("Crateria.Elevator.ToBrinstarWest", AreaId.Brinstar),
+        new("Crateria.Elevator.ToBrinstarCentral", AreaId.Brinstar),
+        new("Crateria.Elevator.ToBrinstarEast", AreaId.Brinstar),
+        new("Crateria.Elevator.ToWreckedShip", AreaId.WreckedShip),
+        new("Crateria.Elevator.ToMaridia", AreaId.Maridia),
+    ];
+    /// <summary>Brinstar's labels: three to Crateria from west to east, then Maridia and Norfair.</summary>
+    internal static readonly ImmutableArray<MapElevatorLabel> BrinstarElevators =
+    [
+        new("Brinstar.Elevator.ToCrateriaWest", AreaId.Crateria),
+        new("Brinstar.Elevator.ToCrateriaCentral", AreaId.Crateria),
+        new("Brinstar.Elevator.ToCrateriaEast", AreaId.Crateria),
+        new("Brinstar.Elevator.ToMaridia", AreaId.Maridia),
+        new("Brinstar.Elevator.ToNorfair", AreaId.Norfair),
+    ];
+    /// <summary>Norfair's label to Brinstar.</summary>
+    internal static readonly ImmutableArray<MapElevatorLabel> NorfairElevators = [new("Norfair.Elevator.ToBrinstar", AreaId.Brinstar)];
+    /// <summary>Wrecked Ship's labels: two to Crateria, west then east.</summary>
+    internal static readonly ImmutableArray<MapElevatorLabel> WreckedShipElevators =
+    [
+        new("WreckedShip.Elevator.ToCrateriaWest", AreaId.Crateria),
+        new("WreckedShip.Elevator.ToCrateriaEast", AreaId.Crateria),
+    ];
+    /// <summary>Maridia's labels: Crateria, then two to Brinstar, west then east.</summary>
+    internal static readonly ImmutableArray<MapElevatorLabel> MaridiaElevators =
+    [
+        new("Maridia.Elevator.ToCrateria", AreaId.Crateria),
+        new("Maridia.Elevator.ToBrinstarWest", AreaId.Brinstar),
+        new("Maridia.Elevator.ToBrinstarEast", AreaId.Brinstar),
+    ];
+    /// <summary>Tourian's label to Crateria.</summary>
+    internal static readonly ImmutableArray<MapElevatorLabel> TourianElevators = [new("Tourian.Elevator.ToCrateria", AreaId.Crateria)];
+    /// <summary>Ceres's labels: none, as no elevator leaves the station for another area.</summary>
+    internal static readonly ImmutableArray<MapElevatorLabel> CeresElevators = [];
 }

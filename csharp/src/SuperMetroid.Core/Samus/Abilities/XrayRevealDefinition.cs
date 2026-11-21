@@ -1,5 +1,6 @@
 namespace SuperMetroid.Core.Samus.Abilities;
 
-/// <summary>Owned native reveal command and its row-major metatile arguments; extensions have no arguments.</summary>
-public readonly record struct XrayRevealDefinition(XrayRevealCommand Command, ushort TopLeft,
-    ushort TopRight, ushort BottomLeft, ushort BottomRight);
+/// <summary>A reveal's shape and the blocks it shows.</summary>
+/// <param name="Shape">The reveal's copy or extension shape.</param>
+/// <param name="Blocks">The blocks a copy shape shows; none for an extension shape, which shows the block its chain reaches.</param>
+public readonly record struct XrayRevealDefinition(XrayRevealShape Shape, XrayRevealVisualBlocks? Blocks);

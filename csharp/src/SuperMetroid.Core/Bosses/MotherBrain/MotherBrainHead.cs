@@ -1,220 +1,206 @@
-﻿using SuperMetroid.Core.Bosses.Artwork;
+using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Enemies.Corpses;
 using SuperMetroid.Core.Enemies.Projectiles;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
-using SuperMetroid.Core.Enemies.Drawing;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Enemies.Drawing;
 
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
-/// <summary>Mother Brain's head and brain: their setup, neck, programs, cues and drawing.</summary>
+/// <summary>Mother Brain's head and brain: their setup, neck, animations, cues and drawing.</summary>
 [RoomLifetime]
 internal sealed class MotherBrainHead
 {
-    /// <summary>Provides room scratch memory, tiles, palette state, and effects used by the encounter.</summary>
+    /// <summary>Provides room services, pictures, colour state, and effects used by the encounter.</summary>
     private readonly EnemyRoomBinding _room;
+    /// <summary>The room's enemy places, in which the head finds her body listed right before it.</summary>
+    private readonly EnemyPlaces _places;
     /// <summary>Owns the bombs, glass, beams, turrets, and other encounter projectiles.</summary>
     private readonly EnemyProjectileEngine _projectiles;
     /// <summary>Queues the encounter's music and sound effects in enemy update order.</summary>
     private readonly EnemyAudioQueue _audio;
-    /// <summary>Draws encounter artwork and applies installed palette data.</summary>
+    /// <summary>Draws encounter artwork and applies installed colours.</summary>
     private readonly EnemyPresentation _presentation;
-    /// <summary>Supplies Samus and camera state for the current enemy frame.</summary>
+    /// <summary>The current enemy pass's clocks and flags.</summary>
     private readonly EnemyFrameContext _frameContext;
-    /// <summary>Applies the encounter's damage and death/drop rules.</summary>
-    private readonly EnemyDeathsAndDrops _deathsAndDrops;
-    /// <summary>Holds the shared body/head state for the current Mother Brain room.</summary>
-    private readonly MotherBrainEncounter _motherBrainEncounter;
     /// <summary>The other actors in the room: the Baby, the Rinkas, the Pirate laser and the afterburn.</summary>
     private readonly IMotherBrainRoomActors _roomActors;
     /// <summary>Mother Brain's projectiles: bombs, onion rings, drool, lasers, hand beams, turret shots and the tank's glass.</summary>
     private readonly MotherBrainProjectiles _projectileAttacks;
-    /// <summary>Mother Brain's state lookups, body and brain program setters, timers and PLM requests.</summary>
-    private readonly MotherBrainEncounterAccess _access;
-    /// <summary>The session's installed boss artwork.</summary>
-    private readonly BossArtworkBinding _bossArtwork;
 
 
     /// <summary>Builds the component from the collaborators it uses.</summary>
     internal MotherBrainHead(MotherBrainHeadDependencies dependencies)
     {
-        _bossArtwork = dependencies.BossArtwork;
         _room = dependencies.Room;
+        _places = dependencies.Places;
         _projectiles = dependencies.Projectiles;
         _audio = dependencies.Audio;
         _presentation = dependencies.Presentation;
         _frameContext = dependencies.FrameContext;
-        _deathsAndDrops = dependencies.DeathsAndDrops;
-        _motherBrainEncounter = dependencies.MotherBrainEncounter;
         _roomActors = dependencies.RoomActors;
         _projectileAttacks = dependencies.ProjectileAttacks;
-        _access = dependencies.Access;
     }
 
-    /// <summary>Ports <c>InitAI_MotherBrainHead</c> at <c>$A9:8705</c>.</summary>
-    internal void InitializeMotherBrainHead(RoomEnemySlot head)
+    /// <summary>Sets Mother Brain's head up when the room spawns it, joining <paramref name="state"/>, the encounter her body began.</summary>
+    /// <returns>The encounter, which the head holds from here (#2218).</returns>
+    internal static MotherBrainEnemyState InitializeMotherBrainHead(RoomEnemyPlace head, MotherBrainEnemyState state)
     {
-        MotherBrainEnemyState state = _motherBrainEncounter.MotherBrain ??
-            throw new InvalidDataException("Mother Brain's head appeared before its body record.");
-        if (head.SlotIndex != 1)
-        {
-            throw new InvalidDataException(
-                $"Mother Brain's head requires native slot one, not slot {head.SlotIndex}.");
-        }
+        Ensure.NotNull(state);
 
-        // The cartridge seeds the complete future corpse effect during room load, not when
-        // Mother Brain dies. Keeping this eager call preserves the exact WRAM state visible
-        // throughout every earlier phase and prevents the death sequence from inventing it.
-        state.CorpseRotting.Initialize(_room.Staging, _bossArtwork.MotherBrainCorpse);
-
-        head.Health = 3000;
-        // `$A9:8714` gives the head enemy the dummy program for life (the encounter state's
-        // head-slot cursor starts there): its $A320 frame is the head's collision hitbox.
-        // The visible brain runs a separate program (`$A9:8734`).
-        head.InstructionTimer = NativeCountdown.Start(1);
-        head.VramTilesIndex = 0;
-        head.Properties = head.Properties.With(
-            EnemyProperties.BlocksPlasmaBeam | EnemyProperties.Invisible);
-        head.PaletteIndex = EnemyPaletteBits.Palette1;
-        state.Head = head;
-        state.NeckPalette = SnesObjPalettes.Palette(1);
-        state.BrainPalette = SnesObjPalettes.Palette(1);
-        MotherBrainEncounterAccess.SetMotherBrainBrainProgram(state, MotherBrainHeadProgram.Initial);
+        head.Health = MotherBrainFightDefinitions.FirstPhaseHealth;
+        // The head shows her brain's hit area from its next animation update on (#2220); the visible brain runs a
+        // separate animation.
+        head.AnimationClock.StepOnNextUpdate();
+        head.Contact = head.Contact.With(EnemyContact.BlocksPlasmaBeam);
+        head.Presence = head.Presence.With(EnemyPresence.Hidden);
+        MotherBrainEncounterAccess.SetMotherBrainBrainAnimation(state, MotherBrainHeadSegment.WholeHeadMouthClosed);
+        return state;
     }
 
-    /// <summary>Ports the head main/hurt entry and its first-phase draw-hook selector.</summary>
-    internal void RunMotherBrainHeadMain(RoomEnemySlot head, SamusState? samus)
+    /// <summary>
+    /// The head place's animation update (#2220): its first shows her brain's hit area for good, which is what Samus and
+    /// her shots meet there; the visible brain runs its own animation in her brain's draw.
+    /// </summary>
+    internal static void AdvanceMotherBrainHeadPlace(RoomEnemyPlace head)
     {
-        MotherBrainEnemyState state = _access.RequireCompleteMotherBrainState(head);
+        if (head.AnimationClock.Expire())
+            ShowBrainHitArea(head);
+    }
 
-        // `$A9:878B` first restores the global enemy-graphics-drawn hook to RTL. Only an
-        // intentionally invisible head dispatches the shared brain function and replaces it.
-        state.DrawBrain = false;
-        state.DrawNeck = false;
-        if (!head.Properties.HasAny(EnemyProperties.Invisible))
-            return;
+    /// <summary>
+    /// Shows her brain's hit area on <paramref name="place"/> for good, its clock stopped (#2454).
+    /// </summary>
+    internal static void ShowBrainHitArea(RoomEnemyPlace place)
+    {
+        place.Frame = EnemyFrameId.MotherBrainBrainHitArea;
+        place.AnimationClock.ShowForGood();
+    }
 
-        switch (state.BrainFunction)
+    /// <summary>Chooses whether her brain and neck are drawn and places her head on her neck.</summary>
+    internal static void RunMotherBrainHeadMain(RoomEnemyPlace head, MotherBrainEnemyState state, SamusState samus)
+    {
+        // Her brain's action decides whether her own draw shows her neck with her brain.
+        switch (state.BrainAction)
         {
-            case MotherBrainBrainFunction.SetupBrainToBeDrawn:
-                state.DrawBrain = true;
+            case MotherBrainBrainAction.ShowsBrainAlone:
+                state.BrainActionDrawn = MotherBrainBrainAction.ShowsBrainAlone;
                 return;
-            case MotherBrainBrainFunction.SetupBrainAndNeckToBeDrawn:
+            case MotherBrainBrainAction.ShowsBrainOnNeck:
                 StepMotherBrainNeck(
                     state,
-                    samus ?? throw new InvalidOperationException(
-                        "Mother Brain's articulated neck requires the live Samus actor."));
-                Position16<RoomPixels> brainAnchor = state.NeckJoints[MotherBrainNeckJointDefinitions.BrainAnchor];
-                head.Position = head.Position.WithWhole(new(brainAnchor.X, unchecked((ushort)(brainAnchor.Y - 21))));
-                state.DrawBrain = true;
-                state.DrawNeck = true;
+                    samus);
+                head.Position = head.Position.WithWhole(state.Neck.BrainAnchor.Position + MotherBrainNeckJointDefinitions.BrainAboveAnchor);
+                state.BrainActionDrawn = MotherBrainBrainAction.ShowsBrainOnNeck;
                 return;
             default:
                 throw new InvalidDataException(
-                    $"Mother Brain brain function $A9:{(ushort)state.BrainFunction:X4} is not translated.");
+                    $"Mother Brain has no behaviour for brain action {state.BrainAction}.");
         }
     }
 
     /// <summary>
-    /// Executes the hook installed by <c>$A9:87D0</c> after the ordinary enemy queues have
-    /// been written. The source is an ordinary bank-$A9 spritemap even though the population
-    /// record carries extended-spritemap bit <c>$0004</c>; routing it through the generic
-    /// extended parser is precisely the corruption the cartridge hook avoids.
+    /// Draws her brain, and her neck when it is shown, after every queued enemy has been drawn. The brain is shown by
+    /// her own draw rather than the common enemy draw, although her population entry collides by its frames' hitboxes.
     /// </summary>
-    internal void DrawMotherBrainHook(SpriteFrameBuffer sprites, SpriteArtwork objects, Position16<RoomPixels> camera)
+    /// <param name="state">The room's Mother Brain, as her body attached her to the room (#2194), or none before she sets up.</param>
+    /// <param name="sprites">The frame's sprite description.</param>
+    /// <param name="camera">Camera position (viewport top-left) in whole room pixels.</param>
+    /// <param name="samus">Samus, whom the brain animation's cues read.</param>
+    internal void DrawMotherBrainBrainAndNeck(MotherBrainEnemyState? state, SpriteFrameBuffer sprites, Position16<RoomPixels> camera, SamusState samus)
     {
-        MotherBrainEnemyState? state = _motherBrainEncounter.MotherBrain;
-        RoomEnemySlot? head = state?.Head;
+        RoomEnemyPlace? head = state?.Head;
         if (state?.DrawBrain != true || head is null)
             return;
-        // `$A9:9357-$936B` samples (never advances) the RNG before reading the brain frame,
+        // The brain draw samples (never advances) the RNG before reading the brain frame,
         // so the small breath can spawn even on a draw that then shows no brain.
         if (state.SmallPurpleBreathGenerationEnabled && !state.SmallPurpleBreathActive &&
-            unchecked((short)_room.Random.Read()) >= 0)
+            BossRandomRolls.InLowerHalf(_room.Random.Read()))
             SpawnMotherBrainPurpleBreathSmall(state);
-        // `$A9:936F` advances the brain list here, after every enemy's AI, and returns out
-        // of the whole draw when the list is not live.
-        if (AdvanceMotherBrainBrain(state, _deathsAndDrops.SamusForEnemyDrops) is not MotherBrainHeadFrame brainFrame)
+        // The brain's animation plays at this draw, after every enemy's AI (MotherBrainBrainAnimation), and the whole draw
+        // ends when the animation is not live.
+        if (PlayMotherBrainBrain(state, samus) is not { } picture)
             return;
 
-        Offset16<RoomPixels> brainShake = GetMotherBrainBrainShake(state, head);
-        // The caller must cull before the nine-bit OAM coordinate loses world-space bits.
-        // Otherwise a brain half a room to the left reappears in the approach hallway.
-        if (unchecked((short)(head.Position.X.Whole + brainShake.X +
-                MotherBrainDrawData.BrainLeftCullMargin - camera.X)) >= 0)
-        DrawMotherBrainWorldSpritemap(
+        EnemyFrameId brainFrame = picture.Frame;
+        Offset16<RoomPixels> brainShake = GetMotherBrainBrainShake(state, head, picture.Shook);
+        // The brain is published wherever it lies; the display clips it to the view (#1520).
+        DrawMotherBrainWorldFrame(
             sprites,
-            objects,
             new SpriteSource(SpriteSourceKind.MotherBrainBrain),
             new MotherBrainWorldFrame(
-                MotherBrainVisualDefinitions.HeadFrames.Of(brainFrame),
+                brainFrame,
                 head.Position.Whole + brainShake,
-                // The custom draw hook bypasses ordinary enemy palette selection. Retail
-                // still selects the shared white hurt palette on odd flash-timer frames.
-                (head.FlashTimer.RawValue & 1) != 0 ? (ushort)0 : state.BrainPalette.PaletteBits,
-                checked((ushort)head.VramTilesIndex)),
-            camera);
+                // Her brain's own draw bypasses ordinary enemy colour selection. The game
+                // still selects the shared white hurt colours on odd flash-timer frames.
+                MotherBrainCadenceDefinitions.HurtFlashWhite.IsInSecondHalfAt(head.HurtFlash.UpdatesLeft) ? EnemyShades.HurtFlashLook : state.Colours.OwnShading),
+            camera,
+            ShownCorpseRows(state));
 
-        if (!state.DrawNeck || state.Body.Properties.HasAny(EnemyProperties.Invisible))
+        if (!state.DrawNeck || state.Body.Presence.HasAny(EnemyPresence.Hidden))
             return;
 
-        // `$A9:930C-$9354` emits the joint nearest the brain first and the body-side joint
-        // last. Equal-priority overlap therefore follows the same drawing precedence.
-        int shakeIndex = (head.FlashTimer.RawValue & 6) >> 1;
-        Offset16<RoomPixels> neckShake = MotherBrainBehavior.MotherBrainShakeOffsets[shakeIndex];
-        Position16<RoomPixels>[] segments = state.NeckJoints;
-        for (int index = segments.Length - 1; index >= 0; index--)
+        // The joints are drawn from the brain down to her body, so the joints nearer her brain lie over the others.
+        Offset16<RoomPixels> neckShake = MotherBrainShake.OffsetOn(MotherBrainCadenceDefinitions.NeckShakeStep, head.HurtFlash.UpdatesLeft);
+        foreach (MotherBrainNeckJoint joint in state.Neck.Joints.Reverse())
         {
-            Position16<RoomPixels> segment = segments[index];
-            DrawMotherBrainWorldSpritemap(
+            DrawMotherBrainWorldFrame(
                 sprites,
-                objects,
-                new SpriteSource(SpriteSourceKind.MotherBrainNeck, segments.Length - 1 - index),
-                new MotherBrainWorldFrame(MotherBrainVisualDefinitions.NeckJointFrame, segment + neckShake,
-                    state.NeckPalette.PaletteBits, checked((ushort)head.VramTilesIndex)),
-                camera);
+                new SpriteSource(SpriteSourceKind.MotherBrainNeck),
+                new MotherBrainWorldFrame(MotherBrainVisualDefinitions.NeckJointFrame, joint.Position + neckShake,
+                    state.Colours.OwnShading),
+                camera,
+                ShownCorpseRows(state));
         }
     }
 
-    /// <summary>Publishes a selected world-space Mother Brain frame with palette and camera offsets.</summary>
-    internal void DrawMotherBrainWorldSpritemap(
+    /// <summary>
+    /// The rows <paramref name="state"/>'s corpse shows as its own rot has left them, which her corpse's frame is drawn
+    /// whole through (#1539); none while her rainbow beam sequence has not begun.
+    /// </summary>
+    private static CorpseRotRows? ShownCorpseRows(MotherBrainEnemyState state) =>
+        state.RainbowBeamSequence?.ThirdPhaseDeath.CorpseRotting.Shown;
+
+    /// <summary>Publishes a selected world-space Mother Brain frame from the head's sheet with colours and camera offsets.</summary>
+    /// <param name="sprites">The frame's sprite description.</param>
+    /// <param name="source">The part shown.</param>
+    /// <param name="frame">The frame, where it lies and its shading.</param>
+    /// <param name="camera">Camera position (viewport top-left) in whole room pixels.</param>
+    /// <param name="corpseRows">The rows her rotting corpse shows, or none while she shows no rotting corpse.</param>
+    private void DrawMotherBrainWorldFrame(
         SpriteFrameBuffer sprites,
-        SpriteArtwork objects,
         SpriteSource source,
         MotherBrainWorldFrame frame,
-        Position16<RoomPixels> camera)
+        Position16<RoomPixels> camera,
+        CorpseRotRows? corpseRows)
     {
-        // Mother Brain's private `$A9:93EE` writer rejects an entire map whose center begins
-        // above the screen. The generic writer intentionally wraps, so preserve that unique
-        // vertical gate here before sharing its byte-exact map decoder.
-        Position16<ScreenPixels> screen = frame.World.ToScreen(camera);
-        if (unchecked((short)screen.Y) < 0)
-            return;
+        // The frame is published wherever it lies, above the screen included; the display clips it (#1587).
+        Offset16<ScreenPixels> screen = frame.World.RelativeToCamera(camera);
 
-        _presentation.PublishEnemySpritemap(sprites, objects, source, new EnemySpritemapDraw { Frame = frame.Frame, Origin = screen.ToOam(), PaletteBits = frame.PaletteIndex, BaseTileIndex = frame.VramTilesIndex });
+        // The head's sheet pictures each frame as the encounter's artwork changes leave it (#1392); her corpse's frame is drawn
+        // whole through her corpse's own rows as its rot leaves them (#1539).
+        _presentation.PublishSheetFrame(sprites, source, new EnemySheetDraw(EnemyDefinitionId.MotherBrainHead, EnemySheetDefinitions.FrameName(frame.Frame), screen)
+            { Shading = frame.Shading, RotRows = corpseRows });
     }
 
-    /// <summary>Derives the head's current shake offset from the encounter's animation state.</summary>
+    /// <summary>
+    /// Where her brain's shake places it at this draw: her brain's own shake, which this draw's play of her brain counted
+    /// down, while it was shaking (<paramref name="brainShook"/>); otherwise the shake her hurt flash or her shake timer paces.
+    /// </summary>
     private static Offset16<RoomPixels> GetMotherBrainBrainShake(
         MotherBrainEnemyState state,
-        RoomEnemySlot head)
+        RoomEnemyPlace head,
+        bool brainShook)
     {
-        ushort shake;
-        if (!state.BrainMainShakeTimer.IsZero)
-        {
-            state.BrainMainShakeTimer = state.BrainMainShakeTimer.Decrement().Remaining;
-            shake = state.BrainMainShakeTimer.RawValue;
-        }
-        else
-        {
-            shake = !head.FlashTimer.IsZero ? head.FlashTimer.RawValue : head.ShakeTimer.RawValue;
-        }
+        if (brainShook)
+            return state.BrainShake.Offset;
 
-        int index = (shake & 6) >> 1;
-        return MotherBrainBehavior.MotherBrainShakeOffsets[index];
+        int paced = head.HurtFlash.IsRunning ? head.HurtFlash.UpdatesLeft : head.Shake.UpdatesLeft;
+        return MotherBrainShakeDefinitions.Offsets[MotherBrainCadenceDefinitions.BrainShakeStep.StepAt(paced)];
     }
 
     /// <summary>Moves neck segments toward the head and updates their attachment to Samus's position.</summary>
@@ -222,330 +208,322 @@ internal sealed class MotherBrainHead
     {
         if (state.NeckMovementEnabled)
         {
-            SnesAngle lowerAngle = state.LowerNeckAngle;
-            SnesAngle upperAngle = state.UpperNeckAngle;
-            MotherBrainNeckMovement lowerIndex = state.LowerNeckMovementIndex;
-            MotherBrainNeckMovement upperIndex = state.UpperNeckMovementIndex;
+            RotationAngle lowerAngle = state.LowerNeckAngle;
+            RotationAngle upperAngle = state.UpperNeckAngle;
+            MotherBrainNeckMovement lowerMovement = state.LowerNeckMovement;
+            MotherBrainNeckMovement upperMovement = state.UpperNeckMovement;
             MotherBrainNeckKinematics.StepAngles(
                 ref lowerAngle,
                 ref upperAngle,
-                ref lowerIndex,
-                ref upperIndex,
-                state.NeckAngleDelta,
+                ref lowerMovement,
+                ref upperMovement,
+                state.NeckTurnPerUpdate,
                 state.Head.Position.Y.Whole,
                 samus.Position.Y.Whole);
             state.LowerNeckAngle = lowerAngle;
             state.UpperNeckAngle = upperAngle;
-            state.LowerNeckMovementIndex = lowerIndex;
-            state.UpperNeckMovementIndex = upperIndex;
+            state.LowerNeckMovement = lowerMovement;
+            state.UpperNeckMovement = upperMovement;
         }
 
-        MotherBrainNeckKinematics.CalculateGeometry(state.Body.Position.Whole, state.LowerNeckAngle, state.UpperNeckAngle, state.NeckJointDistances)
-            .CopyTo(state.NeckJoints);
+        MotherBrainNeckKinematics.PlaceJoints(state.Neck, state.Body.Position.Whole, state.LowerNeckAngle, state.UpperNeckAngle);
     }
 
     /// <summary>
-    /// Ports <c>GetMotherBrainHeadSpritemapPointerInY</c> ($A9:92AF): returns the brain frame
-    /// to draw, or null when the brain is not live. With time frozen it only reads the current
-    /// frame. Otherwise a frame holds while its duration minus the timer is not negative
-    /// (CMP/BPL), the timer counting up; past it, cues run until the next frame, which
-    /// resets the timer to one.
+    /// Plays her brain at her brain's draw (<see cref="MotherBrainBrainAnimation"/>) and returns the picture it shows, or
+    /// null when the brain is not live; its cues act on <paramref name="state"/> and read <paramref name="samus"/>. A
+    /// brain that shows a picture counts its own shake down at the same draw (#2469).
     /// </summary>
-    internal MotherBrainHeadFrame? AdvanceMotherBrainBrain(MotherBrainEnemyState state, SamusState? samus)
+    /// <remarks>
+    /// Once her late fight has begun its own cues act on it (#2471): her attacks on the Baby count, aim at and cry at the
+    /// Baby it made.
+    /// </remarks>
+    internal EnemyFrameId? AdvanceMotherBrainBrain(MotherBrainEnemyState state, SamusState samus) =>
+        PlayMotherBrainBrain(state, samus)?.Frame;
+
+    /// <summary>
+    /// Plays her brain at her brain's draw as <see cref="AdvanceMotherBrainBrain"/> does, returning the picture it shows and
+    /// whether her brain's shake, which a shown picture counts down, was still shaking; null when the brain is not live.
+    /// </summary>
+    private MotherBrainBrainPicture? PlayMotherBrainBrain(MotherBrainEnemyState state, SamusState samus)
     {
-        if (state.BrainCursor is not { } cursor)
-            return null;
-        var programs = MotherBrainAnimations.Head;
-        AnimationProgramStep<MotherBrainHeadProgram, MotherBrainHeadFrame, MotherBrainHeadCue> step = programs.Steps(cursor.Program)[cursor.Position];
-        if (_frameContext.TimeIsFrozen)
-        {
-            return step is AnimationProgramStep<MotherBrainHeadProgram, MotherBrainHeadFrame, MotherBrainHeadCue>.ShowStep frozen ? frozen.Frame : throw new InvalidOperationException(
-                $"Mother Brain's frozen brain rests on {step} step {cursor.Position} of {cursor.Program}, not a frame.");
-        }
-
-        if (step is AnimationProgramStep<MotherBrainHeadProgram, MotherBrainHeadFrame, MotherBrainHeadCue>.ShowStep show)
-        {
-            if (state.BrainFrameTimer <= show.Duration)
-            {
-                state.BrainFrameTimer++;
-                return show.Frame;
-            }
-            cursor = cursor with { Position = cursor.Position + 1 };
-        }
-
-        NativeCountdown unusedCounter = default;
-        AnimationProgramAdvance<MotherBrainHeadFrame> advance = programs.Advance(ref cursor, ref unusedCounter,
-            (cue, continuation) => ApplyMotherBrainHeadCue(state, samus, cue));
-        if (advance is not AnimationProgramAdvance<MotherBrainHeadFrame>.Show shown)
-            throw new InvalidOperationException($"Mother Brain's brain programs have no {advance} step.");
-        // The native pointer rests on the frame it shows, so the cursor steps back onto it.
-        state.BrainCursor = cursor with { Position = cursor.Position - 1 };
-        state.BrainFrameTimer = 1;
-        return shown.Frame;
+        EnemyFrameId? shown = state.Brain.AdvanceAtDraw(_frameContext.TimeIsFrozen, cue => (state.RainbowBeamSequence switch
+                {
+                    { Baby: { } baby } lateFight => ApplyBabyAttackHeadCue(lateFight, baby, samus, cue),
+                    { } lateFight => ApplyLateFightHeadCue(lateFight, samus, cue),
+                    null => ApplyMotherBrainHeadCue(state, samus, cue),
+                }) is { } segment
+            ? new AnimationContinuation<MotherBrainHeadSegment>(MotherBrainAnimations.HeadStartingWith(segment), AnimationPlace.StartOfAnimation)
+            : null);
+        return shown is { } frame ? new MotherBrainBrainPicture(frame, state.BrainShake.Step()) : null;
     }
 
-    /// <summary>Carries out one cue of a brain program.</summary>
-    /// <returns>The program a random hold or drool cue redirects to; otherwise null.</returns>
-    /// <remarks>
-    /// The brain program advances in the <c>$A9:87D0</c> draw hook, after EnemyMain has collected the frame's legacy
-    /// sound slots, so its sounds go straight to the enemy audio queue at their native limits (#1391).
-    /// </remarks>
-    private MotherBrainHeadProgram? ApplyMotherBrainHeadCue(MotherBrainEnemyState state, SamusState? samus, MotherBrainHeadCue cue)
+    /// <summary>A picture her brain's draw shows and whether her brain's shake counted one of its updates off for it.</summary>
+    /// <param name="Frame">The picture.</param>
+    /// <param name="Shook">Whether her brain's shake was still shaking when the picture counted an update off it.</param>
+    private readonly record struct MotherBrainBrainPicture(EnemyFrameId Frame, bool Shook);
+
+    /// <summary>
+    /// Carries out one event of a brain animation in her late fight once the Baby has arrived: her attacks on the Baby aim
+    /// at <paramref name="baby"/>, and every other cue acts as in her late fight before it arrived.
+    /// </summary>
+    /// <returns>The segment whose animation a random hold or drool event continues at; otherwise null.</returns>
+    private MotherBrainHeadSegment? ApplyBabyAttackHeadCue(MotherBrainRainbowBeamAttackSequence lateFight, BabyMetroidCutsceneState baby,
+        SamusState samus, MotherBrainHeadCue cue)
+    {
+        if (cue is not MotherBrainHeadCue.Signal { Kind: MotherBrainHeadCueKind.AimOnionRingsAtBabyMetroid })
+            return ApplyLateFightHeadCue(lateFight, samus, cue);
+        AimMotherBrainOnionRingsAt(lateFight.Encounter, baby.Position.Whole);
+        return null;
+    }
+
+    /// <summary>
+    /// Carries out one event of a brain animation in her late fight: the cues that count and cry her attacks on the Baby act
+    /// on <paramref name="lateFight"/>, and every other cue as before it began.
+    /// </summary>
+    /// <returns>The segment whose animation a random hold or drool event continues at; otherwise null.</returns>
+    private MotherBrainHeadSegment? ApplyLateFightHeadCue(MotherBrainRainbowBeamAttackSequence lateFight, SamusState samus, MotherBrainHeadCue cue)
     {
         switch (cue)
         {
-            case MotherBrainHeadCue.Command { Kind: MotherBrainHeadCueKind.ShakeBrain }:
-                state.BrainMainShakeTimer = NativeCountdown.Start(50);
+            case MotherBrainHeadCue.Signal { Kind: MotherBrainHeadCueKind.CountBabyMetroidAttack }:
+                lateFight.IncrementLiveBabyMetroidAttackCounter();
                 return null;
-            case MotherBrainHeadCue.Command { Kind: MotherBrainHeadCueKind.SpawnDrool }:
+            case MotherBrainHeadCue.Signal { Kind: MotherBrainHeadCueKind.ResetBabyMetroidAttacks }:
+                lateFight.ResetLiveBabyMetroidAttackCounter();
+                return null;
+            case MotherBrainHeadCue.Signal { Kind: MotherBrainHeadCueKind.QueueBabyMetroidAttackSound }:
+                // The attack cry step skips the attack cry once the attack counter reaches the silent attack.
+                if (lateFight.Revival.BabyMetroidAttackCounter != MotherBrainFightDefinitions.SilentBabyAttackCount)
+                    _audio.QueueEnemySound(MotherBrainSoundDefinitions.AttackCry, priority: SoundRequestPriority.Normal);
+                return null;
+            default:
+                return ApplyMotherBrainHeadCue(lateFight.Encounter, samus, cue);
+        }
+    }
+
+    /// <summary>Carries out one event of a brain animation.</summary>
+    /// <returns>The segment whose animation a random hold or drool event continues at; otherwise null.</returns>
+    /// <remarks>
+    /// The brain animation advances in her brain's draw, after the enemy update has queued the frame's enemy
+    /// sounds, so its sounds go straight to the enemy audio queue at their limits (#1391).
+    /// </remarks>
+    private MotherBrainHeadSegment? ApplyMotherBrainHeadCue(MotherBrainEnemyState state, SamusState samus, MotherBrainHeadCue cue)
+    {
+        switch (cue)
+        {
+            case MotherBrainHeadCue.Signal { Kind: MotherBrainHeadCueKind.ShakeBrain }:
+                state.BrainShake.ShakeFor(MotherBrainFightDefinitions.BrainShakeUpdates);
+                return null;
+            case MotherBrainHeadCue.Signal { Kind: MotherBrainHeadCueKind.SpawnDrool }:
                 SpawnMotherBrainDrool(state);
                 return null;
-            case MotherBrainHeadCue.Command { Kind: MotherBrainHeadCueKind.SpawnBigPurpleBreath }:
+            case MotherBrainHeadCue.Signal { Kind: MotherBrainHeadCueKind.SpawnBigPurpleBreath }:
                 SpawnMotherBrainPurpleBreathBig(state);
                 return null;
-            // `QueueSoundX_Lib2_Max6` / `QueueSoundX_Lib3_Max6`.
-            case MotherBrainHeadCue.QueueSound queueSound:
-                _audio.QueueEnemySound(queueSound.Sound, maximumQueued: 6);
+            case MotherBrainHeadCue.PlaySound playSound:
+                _audio.QueueEnemySound(playSound.Effect, priority: SoundRequestPriority.Normal);
                 return null;
-            case MotherBrainHeadCue.QueueLibrary3Sound queueLibrary3Sound:
-                _audio.QueueEnemySound(queueLibrary3Sound.Sound, maximumQueued: 6);
-                return null;
-            case MotherBrainHeadCue.Command { Kind: MotherBrainHeadCueKind.DisableNeckMovement }:
+            case MotherBrainHeadCue.Signal { Kind: MotherBrainHeadCueKind.DisableNeckMovement }:
                 state.NeckMovementEnabled = false;
                 return null;
-            case MotherBrainHeadCue.Command { Kind: MotherBrainHeadCueKind.EnableNeckMovement }:
+            case MotherBrainHeadCue.Signal { Kind: MotherBrainHeadCueKind.EnableNeckMovement }:
                 state.NeckMovementEnabled = true;
                 return null;
-            case MotherBrainHeadCue.Command { Kind: MotherBrainHeadCueKind.AimOnionRingsAtSamus }:
+            case MotherBrainHeadCue.Signal { Kind: MotherBrainHeadCueKind.AimOnionRingsAtSamus }:
             {
-                SamusState target = samus ?? throw new InvalidOperationException(
-                    "Mother Brain onion-ring aiming requires the active Samus actor.");
-                AimMotherBrainOnionRingsAt(state, target.Position.Whole);
+                AimMotherBrainOnionRingsAt(state, samus.Position.Whole);
                 return null;
             }
-            case MotherBrainHeadCue.Command { Kind: MotherBrainHeadCueKind.AimOnionRingsAtBabyMetroid }:
-            {
-                BabyMetroidCutsceneState baby = state.BabyMetroid ?? throw new InvalidOperationException(
-                    "Mother Brain's Baby-targeting cue ran without the Baby actor.");
-                AimMotherBrainOnionRingsAt(state, baby.Position.Whole);
-                return null;
-            }
-            case MotherBrainHeadCue.Command { Kind: MotherBrainHeadCueKind.SpawnOnionRing }:
-                SpawnMotherBrainOnionRing(state, unchecked(new SnesByteAngle((byte)state.OnionRingsTargetAngle)));
+            case MotherBrainHeadCue.Signal { Kind: MotherBrainHeadCueKind.SpawnOnionRing }:
+                SpawnMotherBrainOnionRing(state, state.OnionRingsTargetAngle);
                 return null;
             case MotherBrainHeadCue.SpawnBomb bomb:
-                SpawnMotherBrainBomb(state, (ushort)bomb.Afterburns);
+                SpawnMotherBrainBomb(state, bomb.Afterburns);
                 return null;
-            case MotherBrainHeadCue.Command { Kind: MotherBrainHeadCueKind.SpawnLaser }:
+            case MotherBrainHeadCue.Signal { Kind: MotherBrainHeadCueKind.SpawnLaser }:
                 SpawnMotherBrainMouthLaser(state);
                 return null;
-            case MotherBrainHeadCue.Command { Kind: MotherBrainHeadCueKind.CountBabyMetroidAttack }:
-                MotherBrainEncounterAccess.RequireLiveMotherBrainRainbowSequence(state).IncrementLiveBabyMetroidAttackCounter();
-                return null;
-            case MotherBrainHeadCue.Command { Kind: MotherBrainHeadCueKind.ResetBabyMetroidAttacks }:
-                MotherBrainEncounterAccess.RequireLiveMotherBrainRainbowSequence(state).ResetLiveBabyMetroidAttackCounter();
-                return null;
-            case MotherBrainHeadCue.Command { Kind: MotherBrainHeadCueKind.QueueBabyMetroidAttackSound }:
-                // `$A9:9DF7` skips the attack cry once the attack counter reaches eleven.
-                if (MotherBrainEncounterAccess.RequireLiveMotherBrainRainbowSequence(state).Revival.BabyMetroidAttackCounter != 11)
-                    _audio.QueueEnemySound(MotherBrainSoundDefinitions.AttackCry, maximumQueued: 6);
-                return null;
-            case MotherBrainHeadCue.Command { Kind: MotherBrainHeadCueKind.PrepareRainbowBeamCharge }:
+            // Only the animation of her attacks on the Baby, which her late fight starts once the Baby has arrived, aims at
+            // it (ApplyBabyAttackHeadCue).
+            case MotherBrainHeadCue.Signal { Kind: MotherBrainHeadCueKind.AimOnionRingsAtBabyMetroid }:
+                throw new InvalidOperationException($"Mother Brain's brain raised {cue}, a cue of her attacks on the Baby, before it arrived.");
+            // Only the animations of her late fight, which it starts, raise its cues (ApplyLateFightHeadCue).
+            case MotherBrainHeadCue.Signal { Kind: MotherBrainHeadCueKind.CountBabyMetroidAttack or
+                MotherBrainHeadCueKind.ResetBabyMetroidAttacks or MotherBrainHeadCueKind.QueueBabyMetroidAttackSound }:
+                throw new InvalidOperationException($"Mother Brain's brain raised {cue}, a cue of her late fight, before it began.");
+            case MotherBrainHeadCue.Signal { Kind: MotherBrainHeadCueKind.PrepareRainbowBeamCharge }:
                 state.SmallPurpleBreathGenerationEnabled = false;
-                _audio.QueueEnemySound(MotherBrainSoundDefinitions.RainbowBeamCharge, maximumQueued: 6);
+                _audio.QueueEnemySound(MotherBrainSoundDefinitions.RainbowBeamCharge, priority: SoundRequestPriority.Normal);
                 return null;
-            case MotherBrainHeadCue.Command { Kind: MotherBrainHeadCueKind.SpawnRainbowBeamChargeParticle }:
-                SpawnMotherBrainRainbowChargingProjectile();
+            case MotherBrainHeadCue.Signal { Kind: MotherBrainHeadCueKind.SpawnRainbowBeamChargeParticle }:
+                SpawnMotherBrainRainbowChargingProjectile(state);
                 return null;
-            // `$A9:9CAD` holds the phase-two neutral pose again unless the random word reaches $F000 (15 in 16).
-            case MotherBrainHeadCue.Command { Kind: MotherBrainHeadCueKind.MaybeHoldNeutralPhase2 }:
-                return _room.Random.Read() < 61440 ? MotherBrainHeadProgram.NeutralPhase2Hold : null;
-            // Retail contains an unconditional BRA where the adjacent commentary might suggest a
-            // carry branch: low-twelve random values below $EC0 hold the phase-three pose again.
-            case MotherBrainHeadCue.Command { Kind: MotherBrainHeadCueKind.MaybeHoldNeutralPhase3 }:
-                return (_room.Random.Read() & 4095) < 3776 ? MotherBrainHeadProgram.NeutralPhase3Hold : null;
-            // `$A9:9C65-$9C76` returns its destination in X: only low-twelve random values
-            // $FE0-$FFF burst into more drool; every other value keeps the one-frame loop.
-            case MotherBrainHeadCue.Command { Kind: MotherBrainHeadCueKind.MaybeDroolAgain }:
-                return (_room.Random.Read() & 4095) >= 4064 ? MotherBrainHeadProgram.DyingDroolBurst : null;
+            // The neutral hold holds the phase-two neutral pose again on most samples.
+            case MotherBrainHeadCue.Signal { Kind: MotherBrainHeadCueKind.MaybeHoldNeutralPhase2 }:
+                return MotherBrainRandomDefinitions.NeutralPhase2Holds.IsTakenBy(_room.Random.Read()) ? MotherBrainHeadSegment.NeutralPhase2Hold : null;
+            // The hold's chance alone decides whether the phase-three pose holds again.
+            case MotherBrainHeadCue.Signal { Kind: MotherBrainHeadCueKind.MaybeHoldNeutralPhase3 }:
+                return MotherBrainRandomDefinitions.NeutralPhase3Holds.IsTakenBy(_room.Random.Read()) ? MotherBrainHeadSegment.NeutralPhase3Hold : null;
+            // The drool hold returns its destination: only the burst's chance bursts into more drool; every other sample
+            // keeps the one-frame loop.
+            case MotherBrainHeadCue.Signal { Kind: MotherBrainHeadCueKind.MaybeDroolAgain }:
+                return MotherBrainRandomDefinitions.DroolBursts.IsTakenBy(_room.Random.Read()) ? MotherBrainHeadSegment.DyingDroolBurst : null;
             default:
                 throw new InvalidOperationException($"Undefined Mother Brain head cue {cue}.");
         }
     }
 
-    /// <summary>Fires the mouth laser at <c>$A9:9F46</c>, freezing the neck.</summary>
+    /// <summary>Fires the mouth laser, freezing the neck.</summary>
     private void SpawnMotherBrainMouthLaser(MotherBrainEnemyState state)
     {
-        RoomEnemySlot head = state.Head;
+        RoomEnemyPlace head = state.Head;
         state.NeckMovementEnabled = false;
 
-        // `$A9:9F4E-$9F66` writes an explicit mouth coordinate into the common
-        // bank-$86 spawn scratch words, selects direction one (right), and invokes
-        // definition `$A17B`. The source header remains the head record, so shared
-        // initializer `$86:A009` obtains Mother Brain's authored contact damage and
-        // her parameter-one speed flag without any encounter-specific substitute.
-        RoomEnemyProjectileSlot? laser = _roomActors.SpawnPirateLaser(
-            head,
-            head.Position.Whole + new Offset16<RoomPixels>(16, 4),
+        // The laser leaves her mouth, right of and below her head, travelling right, at her laser's speed. Her brain fires
+        // it while it is drawn, after every enemy of the room has been drawn, and the laser takes the damage of the enemy
+        // drawn last. Only her phase-two fight fires it, when her body is the one enemy the room draws: her brain is drawn
+        // apart from the room's enemies, and her Rinkas are gone. So it deals her body's definition's damage, whatever an
+        // installation gives it.
+        EnemyProjectile? laser = _roomActors.SpawnPirateLaser(
+            state.BodyOccupant,
+            head.Position.Whole + MotherBrainFightDefinitions.BeamOffset,
             direction: HorizontalDirection.Right);
         if (laser is not null)
-            _audio.QueueEnemySound(SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, EnemySoundEffectDefinitions.PirateMotherBrainLaserSound), maximumQueued: 6);
+            _audio.QueueEnemySound(EnemySoundEffectDefinitions.PirateMotherBrainLaserSound, priority: SoundRequestPriority.Normal);
     }
 
     /// <summary>
-    /// Shared `$A9:9E37/$9E5B` tail. Both target selectors subtract the same mouth offsets,
-    /// call the cartridge angle routine, rotate by `$80`, and clamp the launch arc to
-    /// `$10..$48`; only the source coordinate differs.
+    /// Aims the onion rings from her mouth at a target: the angle from her mouth to the target, a quarter turn on,
+    /// clamped to <see cref="MotherBrainOnionRingDefinitions.LowestAim"/> through
+    /// <see cref="MotherBrainOnionRingDefinitions.HighestAim"/>.
     /// </summary>
     private static void AimMotherBrainOnionRingsAt(
         MotherBrainEnemyState state,
         Position16<RoomPixels> target)
     {
-        RoomEnemySlot head = state.Head;
-        short deltaX = unchecked((short)(target.X - head.Position.X.Whole - 10));
-        short deltaY = unchecked((short)(target.Y - head.Position.Y.Whole - 16));
-        byte angle = EnemyMath.CalculateCartridgeAngle(new(deltaX, deltaY)).ToTableAngle().AddTableUnits(SnesByteAngle.QuarterTurn.RawValue).RawValue;
+        RoomEnemyPlace head = state.Head;
+        Position16<RoomPixels> mouth = head.Position.Whole + MotherBrainFightDefinitions.MouthOffset;
+        TrigonometryAngle angle = EnemyMath.CalculateAimAngle(target - mouth).TurnedBy(TrigonometryAngle.QuarterTurn);
 
-        // `$9E86-$9E98` performs two signed-flag comparisons in 8-bit mode. The
-        // wraparound half maps $C0..FF and $00..0F to $10; the opposite half maps
-        // $48..BF to $48. Only $10..47 survives unchanged.
-        state.OnionRingsTargetAngle = angle switch
-        {
-            >= 16 and < 72 => angle,
-            >= 72 and < 192 => 72,
-            _ => 16,
-        };
+        // The clamp splits the turn in two halves. The
+        // half from three quarters of a turn round past zero maps to the lowest aim; the opposite half maps
+        // to the highest. Only the aims between them survive unchanged.
+        state.OnionRingsTargetAngle =
+            angle >= MotherBrainOnionRingDefinitions.LowestAim && angle < MotherBrainOnionRingDefinitions.HighestAim ? angle
+            : angle >= MotherBrainOnionRingDefinitions.HighestAim && angle < MotherBrainOnionRingDefinitions.ClampSplit ? MotherBrainOnionRingDefinitions.HighestAim
+            : MotherBrainOnionRingDefinitions.LowestAim;
     }
 
-    /// <summary>Ports initializer <c>$86:C482-C4C7</c>.</summary>
+    /// <summary>Runs the bomb's setup.</summary>
     private void SpawnMotherBrainBomb(
         MotherBrainEnemyState state,
-        ushort afterburnCount)
+        int afterburnCount)
     {
-        RoomEnemyProjectileSlot? bomb = _projectiles.AllocateEnemyProjectile();
+        EnemyProjectile? bomb = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.MotherBrainBomb, _projectileAttacks.Projectile, graphics: SpriteGraphics.SharedIn(state.Colours.OwnShading));
         if (bomb is null)
             return;
 
-        MotherBrainProjectileStarts.Initialize(
-            bomb,
-            RoomEnemyProjectileKind.MotherBrainBomb,
-            graphicsIndex: 1024);
-        RoomEnemySlot head = state.Head;
-        bomb.Position = bomb.Position.WithWhole(new(unchecked((ushort)(head.Position.X.Whole + 12)), unchecked((ushort)(head.Position.Y.Whole + 16))));
-
-        // The initializer's 8-bit store writes parameter LOW into the low byte of X
-        // subposition. Every 8.8 motion delta has a zero low byte, so that value naturally
-        // survives fractional motion and becomes the terminal Ridley-afterburn count.
-        bomb.Position = bomb.Position.WithFractionX(unchecked((byte)afterburnCount)).WithFractionY(0);
-        bomb.Velocity = new(new SnesSignedEightEight(224), new SnesSignedEightEight(256));
-        bomb.Variable0 = 112; // Horizontal speed restored after each floor bounce.
-        bomb.Variable1 = 0;      // Byte offset into the ten-word acceleration table.
-        bomb.DirectionParameter = afterburnCount;
+        bomb.StartAnimation(new MotherBrainEffectAnimation(_projectileAttacks.Projectile, MotherBrainEffectSegment.Bomb));
+        RoomEnemyPlace head = state.Head;
+        bomb.Position = bomb.Position.WithWhole(head.Position.Whole + MotherBrainFightDefinitions.BombOffset);
+        bomb.Position = bomb.Position.WithoutFractions();
+        bomb.Velocity = new(MotherBrainBombBounceDefinitions.LaunchSpeedX, MotherBrainBombBounceDefinitions.LaunchSpeedY);
+        _projectileAttacks.Projectile.Bombs.Start(bomb, new MotherBrainBombState(state, MotherBrainBombBounceDefinitions.BounceSpeed, afterburnCount));
         state.RecordBombSpawned();
     }
 
     /// <summary>
-    /// Ports head opcode <c>$A9:9E29</c> and initializer <c>$86:C2F3</c>. The shared
-    /// allocator deliberately runs after the twelve room turrets and all lingering drool,
-    /// so pool saturation drops the ring exactly as it does on hardware.
+    /// Runs the head's onion-ring step and the ring's setup. The ring takes its enemy-projectile place after the
+    /// room turrets and all lingering drool have theirs, so no ring appears when every place is held.
     /// </summary>
-    internal void SpawnMotherBrainOnionRing(
+    private void SpawnMotherBrainOnionRing(
         MotherBrainEnemyState state,
-        SnesByteAngle angle)
+        TrigonometryAngle angle)
     {
-        RoomEnemyProjectileSlot? ring = _projectiles.AllocateEnemyProjectile();
+        EnemyProjectile? ring = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.MotherBrainOnionRing, _projectileAttacks.OnionRing, graphics: SpriteGraphics.SharedIn(state.Colours.OwnShading));
         if (ring is null)
             return;
 
-        MotherBrainProjectileStarts.Initialize(
-            ring,
-            RoomEnemyProjectileKind.MotherBrainOnionRing,
-            graphicsIndex: 1024);
-        ring.Variable0 = 8;
-        ring.Variable1 = 0;
-        ring.DirectionParameter = angle.RawValue;
-        ring.Velocity = ring.Velocity.WithX(new SnesSignedEightEight(EnemyMath.MultiplyCartridgeSinCos(1104, angle)));
-        ring.Velocity = ring.Velocity.WithY(new SnesSignedEightEight(EnemyMath.MultiplyCartridgeSinCos(
-            1104,
-            angle.AddTableUnits(SnesByteAngle.QuarterTurn.RawValue))));
+        ring.StartAnimation(new MotherBrainEffectAnimation(_projectileAttacks.OnionRing, MotherBrainEffectSegment.OnionRing));
+        _projectileAttacks.OnionRing.OnionRings.Start(ring, new MotherBrainOnionRingState(state, MotherBrainOnionRingDefinitions.MouthWaitUpdates));
+        ring.Velocity = ring.Velocity.WithX(EnemyMath.SineSpeed(MotherBrainOnionRingDefinitions.Speed, angle));
+        ring.Velocity = ring.Velocity.WithY(EnemyMath.SineSpeed(
+            MotherBrainOnionRingDefinitions.Speed,
+            angle.TurnedBy(TrigonometryAngle.QuarterTurn)));
 
-        // `$C2F3` falls through into `$C320`, making the mouth position observable before
-        // the projectile scheduler performs the first of eight delayed attachment frames.
+        // The ring's setup pins it to the mouth in the same update, before the first of its delayed attachment
+        // frames (MotherBrainOnionRingDefinitions.MouthWaitUpdates).
         MotherBrainProjectiles.PinMotherBrainOnionRingToMouth(ring, state);
     }
 
-    /// <summary>Ports head opcode <c>$A9:9B3C</c> and initializer <c>$86:C843</c>.</summary>
-    internal void SpawnMotherBrainDrool(MotherBrainEnemyState state)
+    /// <summary>Runs the head's drool step and the drool's setup.</summary>
+    private void SpawnMotherBrainDrool(MotherBrainEnemyState state)
     {
         if (!state.DroolGenerationEnabled)
             return;
 
-        int parameter = state.DroolProjectileParameter + 1;
-        if (parameter >= 6)
-            parameter = 0;
-        state.DroolProjectileParameter = parameter;
+        Offset16<RoomPixels> mouth = state.NextDroolMouthPoint.Entry;
+        state.NextDroolMouthPoint = state.NextDroolMouthPoint.NextInCycle;
 
-        RoomEnemyProjectileSlot? drool = _projectiles.AllocateEnemyProjectile();
+        // The game itself picks the drool by how fast her neck turns (#2471), and no phase stands behind that choice: her
+        // phase-two laser's quick aim and steady fire, her fake death's landing, her third phase's bob and her late fight's
+        // fast throws all drool the dying drool, her slow sways and rises the ordinary one. Only the neck's turn tells them apart, so it stays the
+        // decision.
+        RoomEnemyProjectileKind kind = state.NeckTurnPerUpdate < MotherBrainNeckTurnDefinitions.DyingDrool
+            ? RoomEnemyProjectileKind.MotherBrainDrool
+            : RoomEnemyProjectileKind.MotherBrainDyingDrool;
+        EnemyProjectile? drool = _projectiles.AllocateEnemyProjectile(kind, _projectileAttacks.Projectile, graphics: SpriteGraphics.SharedStandard);
         if (drool is null)
             return;
 
-        RoomEnemyProjectileKind kind = state.NeckAngleDelta < 128
-            ? RoomEnemyProjectileKind.MotherBrainDrool
-            : RoomEnemyProjectileKind.MotherBrainDyingDrool;
-        MotherBrainProjectileStarts.Initialize(drool, kind, graphicsIndex: 0);
-        drool.Variable0 = (ushort)parameter;
+        drool.StartAnimation(new MotherBrainEffectAnimation(_projectileAttacks.Projectile, MotherBrainEffectSegment.Drool));
+        _projectileAttacks.Projectile.Drools.Start(drool, new MotherBrainDroolState(state, mouth));
 
-        // SpawnEnemyProjectile runs initializer C843 immediately. It falls through into
-        // the attached pre-instruction, so debugger-visible coordinates are valid before
-        // the later global projectile pass repeats the same attachment calculation.
-        _projectileAttacks.RunMotherBrainAttachedDroolPreInstruction(drool);
+        // Spawning the drool attaches it to the head at once, so its position is already
+        // right before the later projectile pass repeats the same attachment.
+        _projectileAttacks.Projectile.HoldMotherBrainDroolAtMouth(drool);
     }
 
-    /// <summary>Ports head opcode <c>$A9:9B6D</c> and initializer <c>$86:CA6A</c>.</summary>
-    private void SpawnMotherBrainPurpleBreathBig(MotherBrainEnemyState state)
-    {
-        RoomEnemyProjectileSlot? breath = _projectiles.AllocateEnemyProjectile();
-        if (breath is null)
-            return;
+    /// <summary>Runs the head's big purple breath step and the breath's setup.</summary>
+    private void SpawnMotherBrainPurpleBreathBig(MotherBrainEnemyState state) =>
+        _ = SpawnMotherBrainPurpleBreath(state, RoomEnemyProjectileKind.MotherBrainPurpleBreathBig, MotherBrainEffectSegment.PurpleBreathBig);
 
-        MotherBrainProjectileStarts.Initialize(
-            breath,
-            RoomEnemyProjectileKind.MotherBrainPurpleBreathBig,
-            graphicsIndex: 0);
-        RoomEnemySlot head = state.Head;
-        breath.Position = breath.Position.WithWhole(new(unchecked((ushort)(head.Position.X.Whole + 6)), unchecked((ushort)(head.Position.Y.Whole + 16))));
-    }
-
-    /// <summary>Ports the small-breath spawn at <c>$A9:9368</c> and initializer <c>$86:CA83</c>.</summary>
+    /// <summary>Runs the small-breath spawn and the breath's setup; a small breath that spawns is her one small breath.</summary>
     private void SpawnMotherBrainPurpleBreathSmall(MotherBrainEnemyState state)
     {
-        RoomEnemyProjectileSlot? breath = _projectiles.AllocateEnemyProjectile();
-        if (breath is null)
-            return;
-
-        MotherBrainProjectileStarts.Initialize(
-            breath,
-            RoomEnemyProjectileKind.MotherBrainPurpleBreathSmall,
-            graphicsIndex: 0);
-        RoomEnemySlot head = state.Head;
-        breath.Position = breath.Position.WithWhole(new(unchecked((ushort)(head.Position.X.Whole + 6)), unchecked((ushort)(head.Position.Y.Whole + 16))));
-        state.SmallPurpleBreathActive = true;
+        if (SpawnMotherBrainPurpleBreath(state, RoomEnemyProjectileKind.MotherBrainPurpleBreathSmall, MotherBrainEffectSegment.PurpleBreathSmall))
+            state.SmallPurpleBreathActive = true;
     }
 
-    /// <summary>Ports `$86:C80A-$C828`, including the initializer's same-call pin.</summary>
-    internal void SpawnMotherBrainRainbowChargingProjectile()
+    /// <summary>
+    /// Spawns a purple breath of <paramref name="kind"/> playing <paramref name="animation"/> at her mouth, the breath offset
+    /// from her head; it returns whether a projectile was free for it.
+    /// </summary>
+    private bool SpawnMotherBrainPurpleBreath(MotherBrainEnemyState state, RoomEnemyProjectileKind kind, MotherBrainEffectSegment animation)
     {
-        RoomEnemyProjectileSlot? projectile = _projectiles.AllocateEnemyProjectile();
+        EnemyProjectile? breath = _projectiles.AllocateEnemyProjectile(kind, _projectileAttacks.Projectile, graphics: SpriteGraphics.SharedStandard);
+        if (breath is null)
+            return false;
+
+        _projectileAttacks.Projectile.MotherBrains.Start(breath, new MotherBrainProjectileState(state));
+        breath.StartAnimation(new MotherBrainEffectAnimation(_projectileAttacks.Projectile, animation));
+        RoomEnemyPlace head = state.Head;
+        breath.Position = breath.Position.WithWhole(head.Position.Whole + MotherBrainFightDefinitions.BreathOffset);
+        return true;
+    }
+
+    /// <summary>Spawns the rainbow beam's charge glow, pinned to her head in the update it spawns.</summary>
+    private void SpawnMotherBrainRainbowChargingProjectile(MotherBrainEnemyState state)
+    {
+        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.MotherBrainRainbowBeamCharging, _projectileAttacks.Projectile, graphics: SpriteGraphics.SharedStandard);
         if (projectile is null)
             return;
 
-        MotherBrainProjectileStarts.Initialize(
-            projectile,
-            RoomEnemyProjectileKind.MotherBrainRainbowBeamCharging,
-            graphicsIndex: 0);
-        projectile.Velocity = new(new SnesSignedEightEight(0), new SnesSignedEightEight(0));
-        projectile.Position = projectile.Position.WithFractionX(0).WithFractionY(0);
-        projectile.GraphicsIndex = 0;
-        _projectileAttacks.RunMotherBrainRainbowChargingPreInstruction(projectile);
+        _projectileAttacks.Projectile.MotherBrains.Start(projectile, new MotherBrainProjectileState(state));
+        projectile.StartAnimation(new MotherBrainEffectAnimation(_projectileAttacks.Projectile, MotherBrainEffectSegment.RainbowBeamCharging));
+        projectile.Velocity = PixelVelocity<RoomPixels>.Zero;
+        projectile.Position = projectile.Position.WithoutFractions();
+        _projectileAttacks.Projectile.PinMotherBrainRainbowCharge(projectile);
     }
 }

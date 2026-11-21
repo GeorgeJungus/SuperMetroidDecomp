@@ -1,5 +1,3 @@
-using System.Collections.Immutable;
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
 using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.AssetExtraction.Cartridge;
@@ -10,11 +8,12 @@ using SuperMetroid.Verification.Enemies;
 internal static class MotherBrainNeckSineVerification
 {
     /// <summary>Compares every byte angle and distance product, then a complete geometry for each lower-neck angle.</summary>
-    internal static void VerifyMotherBrainNeckSine(SuperMetroidAddressSpace rom)
+    internal static void VerifyMotherBrainNeckSine(CartridgeImportAddressSpace rom)
     {
         for (int angle = byte.MinValue; angle <= byte.MaxValue; angle++)
         {
-            for (int distance = byte.MinValue; distance <= byte.MaxValue; distance++)
+            // Every distance a joint may lie from its anchor, which the game multiplies as a signed byte.
+            for (int distance = 0; distance <= sbyte.MaxValue; distance++)
             {
                 short expected = ReferenceMotherBrainNeckComponent(
                     rom,
@@ -23,38 +22,39 @@ internal static class MotherBrainNeckSineVerification
                 AssertEqual(
                     expected,
                     MotherBrainNeckKinematics.CalculateSignedComponent(
-                        new SnesByteAngle(unchecked((byte)angle)),
+                        new TrigonometryAngle(unchecked((byte)angle)),
                         unchecked((ushort)distance)),
                     $"Mother Brain neck component angle {angle:X2}, distance {distance:X2}");
             }
 
-            ushort lowerAngle = SnesAngle.FromTableIndex(unchecked((byte)angle)).RawValue;
-            ushort upperAngle = SnesAngle.FromTableIndex(unchecked((byte)(255 - angle))).RawValue;
+            ushort lowerAngle = RotationAngle.FromSteps(unchecked((byte)angle)).RawValue;
+            ushort upperAngle = RotationAngle.FromSteps(unchecked((byte)(255 - angle))).RawValue;
             Position16<RoomPixels>[] expectedGeometry = ReferenceMotherBrainNeckGeometry(
                 rom,
                 body: new(0x0038, 0x00b6),
                 lowerAngle,
                 upperAngle);
-            ImmutableArray<Position16<RoomPixels>> actualGeometry = MotherBrainNeckKinematics.CalculateGeometry(body: new(0x0038, 0x00b6), SnesAngle.FromRaw(lowerAngle), SnesAngle.FromRaw(upperAngle), MotherBrainNeckJointDefinitions.InitialDistances);
-            AssertSequenceEqual(expectedGeometry, actualGeometry,
+            var neck = new MotherBrainNeck();
+            MotherBrainNeckKinematics.PlaceJoints(neck, body: new(0x0038, 0x00b6), RotationAngleConstants.FromRaw(lowerAngle), RotationAngleConstants.FromRaw(upperAngle));
+            AssertSequenceEqual(expectedGeometry, neck.Joints.Select(joint => joint.Position).ToArray(),
                 $"Mother Brain complete neck geometry lower angle {angle:X2}");
         }
 
         Console.WriteLine(
-            "Mother Brain neck sine: all 65,536 signed products and 256 complete five-joint geometries match an independent ROM-backed reference without a runtime bus.");
+            "Mother Brain neck sine: all 32,768 signed products and 256 complete five-joint geometries match an independent ROM-backed reference without a runtime bus.");
     }
 
     /// <summary>Builds five neck joints using native body offsets and ROM-backed signed sine products.</summary>
     private static Position16<RoomPixels>[] ReferenceMotherBrainNeckGeometry(
-        SuperMetroidAddressSpace rom,
+        CartridgeImportAddressSpace rom,
         Position16<RoomPixels> body,
         ushort lowerAngle,
         ushort upperAngle)
     {
         ushort referenceX = unchecked((ushort)(body.X - 0x0050));
         ushort referenceY = unchecked((ushort)(body.Y + 0x002e));
-        byte lower = SnesAngle.FromRaw(lowerAngle).TableIndex;
-        byte upper = SnesAngle.FromRaw(upperAngle).TableIndex;
+        byte lower = RotationAngleConstants.FromRaw(lowerAngle).ToTrigonometryAngle().RawValue;
+        byte upper = RotationAngleConstants.FromRaw(upperAngle).ToTrigonometryAngle().RawValue;
 
         Position16<RoomPixels> Lower(ushort distance) => new(
             unchecked((ushort)(referenceX + 0x0070 +
@@ -81,14 +81,13 @@ internal static class MotherBrainNeckSineVerification
     }
 
     /// <summary>Reads the native signed sine word and applies SNES 8.8 multiplication for the reference component.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Mother Brain neck component")]
     private static short ReferenceMotherBrainNeckComponent(
-        SuperMetroidAddressSpace rom,
+        CartridgeImportAddressSpace rom,
         byte angle,
         ushort distance)
     {
         int address = EnemyMathReferenceData.SignedSine + angle * 2;
-        short sine = unchecked((short)CartridgeImportSource.Require(rom).ReadCartridgeWord(address));
-        return unchecked((short)(SnesEightEight.Multiply(sine, (sbyte)distance)));
+        short sine = unchecked((short)rom.ReadCartridgeWord(address));
+        return unchecked((short)(EightEightOracle.Multiply(sine, (sbyte)distance)));
     }
 }

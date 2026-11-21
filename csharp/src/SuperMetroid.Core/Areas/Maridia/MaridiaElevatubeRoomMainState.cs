@@ -7,121 +7,83 @@ using SuperMetroid.Core.Samus.Movement;
 namespace SuperMetroid.Core.Areas.Maridia;
 
 /// <summary>
-/// Shared translation of Maridia elevatube room main <c>$8F:E2B6</c> and the four door
-/// callbacks that initialize or release it. The state preserves the cartridge's scratch
-/// words so their signed fixed-point behavior remains debugger-visible. The fraction of the
-/// tracked position is the shared <c>RoomMainASMVar1</c>, which the door callbacks leave stale.
+/// The Maridia elevatube's room main behaviour and the four door
+/// behaviours that initialize or release it. The fraction of the tracked height starts from what the previous
+/// room's main left, because the door behaviours do not set it, and is left for the following room's main
+/// (<see cref="ElevatubeInheritedFraction"/>).
 /// </summary>
 [RoomLifetime]
 public sealed class MaridiaElevatubeRoomMainState
 {
-    /// <summary>Whether the selected room state names main routine $8F:E2B6.</summary>
-    public bool IsActive { get; private set; }
+    /// <summary>
+    /// The tube's tracked room height (#2016): the room Y its ride moves by the velocity each update, with its fraction.
+    /// </summary>
+    public FixedCoordinate TrackedY { get; private set; }
+
+    /// <summary>The hand-over the tube's fraction is adopted from and left in for the following room's main.</summary>
+    private readonly ElevatubeInheritedFraction _fraction;
+
+    /// <summary>The tube's vertical velocity in room pixels per update, negative upward.</summary>
+    private SignedEightEight Velocity { get; set; }
+
+    /// <summary>The tube's vertical acceleration in room pixels per update per update, negative upward.</summary>
+    public SignedEightEight Acceleration { get; private set; }
 
     /// <summary>
-    /// The tube's tracked room position at X zero: its whole Y pixels, whose subpixels the shared room-main scratch
-    /// carries, wrapping at 16 bits as the cartridge's word does.
+    /// Builds the elevatube's ride for a room whose state runs the elevatube (#2287). The door behaviours initialize the
+    /// room-main values this behaviour reads.
     /// </summary>
-    public Position16<RoomPixels> TrackedPosition { get; private set; }
-
-    /// <summary>The tube's signed 8.8 vertical velocity in room pixels per update.</summary>
-    public SnesSignedEightEight Velocity { get; private set; }
-
-    /// <summary>The tube's signed 8.8 vertical acceleration in room pixels per update per update.</summary>
-    public SnesSignedEightEight Acceleration { get; private set; }
-
-    /// <summary>
-    /// Builds one room's elevatube owner, selecting whether $E2B6 owns the room. The door callbacks initialize the
-    /// room-main words this routine reads.
-    /// </summary>
-    /// <param name="active">Whether the room state names main routine $8F:E2B6.</param>
-    public MaridiaElevatubeRoomMainState(bool active) => IsActive = active;
-
-    /// <summary>Applies door callback $8F:E26C for entry from Oasis to the south.</summary>
-    public void SetUpFromSouth(SamusState samus)
+    /// <param name="fraction">The fraction the previous room's main left, which the tube adopts and leaves its own in.</param>
+    public MaridiaElevatubeRoomMainState(ElevatubeInheritedFraction fraction)
     {
-        EnsureActive(DoorSetupCode.DoorASM_SetupElevatubeFromSouth);
-        Ensure.NotNull(samus);
-        // $8F:E272 is STZ $07E3, immediately overwritten; RoomMainASMVar1 stays as it was.
-        TrackedPosition = new(0, MaridiaElevatubeRomData.SouthStartingPosition);
-        Velocity = new(MaridiaElevatubeRomData.SouthStartingVelocity);
-        Acceleration = new(MaridiaElevatubeRomData.SouthAcceleration);
-        samus.Control.LockStationary();
+        _fraction = Ensure.NotNull(fraction);
+        TrackedY = FixedCoordinate.Of(0, fraction.Fraction);
     }
 
-    /// <summary>Applies door callback $8F:E291 for entry from Plasma Spark to the north.</summary>
-    public void SetUpFromNorth(SamusState samus)
+    /// <summary>
+    /// Starts the ride from <paramref name="entry"/>, as the tube's entry door does (#2485): the tube's starting height,
+    /// speed and acceleration for a ride from that end, Samus held still. The tracked fraction stays as it was.
+    /// </summary>
+    /// <param name="entry">The end of the tube Samus enters from.</param>
+    /// <param name="samus">Samus, whom the ride holds still.</param>
+    public void StartRide(ElevatubeEntry entry, SamusState samus)
     {
-        EnsureActive(DoorSetupCode.DoorASM_SetupElevatubeFromNorth);
         Ensure.NotNull(samus);
-        // $8F:E297 is STZ $07E3, immediately overwritten; RoomMainASMVar1 stays as it was.
-        TrackedPosition = new(0, MaridiaElevatubeRomData.NorthStartingPosition);
-        Velocity = new(MaridiaElevatubeRomData.NorthStartingVelocity);
-        Acceleration = new(MaridiaElevatubeRomData.NorthAcceleration);
+        MaridiaElevatubeRideStart start = MaridiaElevatubeDefinitions.RideStarts[entry];
+        TrackedY = TrackedY.WithWhole(start.StartingY);
+        Velocity = start.StartingVelocity;
+        Acceleration = start.Acceleration;
         samus.Control.LockStationary();
     }
 
     /// <summary>
-    /// Applies Samus command one used by both exit callbacks. Room loading has already
-    /// selected a non-elevatube main routine, so no host-side movement state survives.
+    /// Runs the elevatube once: hold Samus at the tube's centre (<see cref="MaridiaElevatubeDefinitions.SamusCenterX"/>), move both the tracked height and Samus by the velocity, Samus
+    /// through her ordinary vertical collision check, then add the acceleration to the velocity unless that passes the
+    /// maximum speed.
     /// </summary>
-    public void ResetOnExit(SamusState samus)
-    {
-        Ensure.NotNull(samus);
-        samus.Control.Unlock();
-        IsActive = false;
-    }
-
-    /// <summary>
-    /// Runs one call of $8F:E2B6: pin X to $0080, integrate signed 8.8 velocity into both
-    /// the room scratch position and Samus's 16.16 position through the ordinary bank-$94
-    /// vertical collision dispatcher, then apply the cartridge's bounded acceleration.
-    /// </summary>
-    internal BlockMoveResult? Step(
-
+    internal void Step(
         RoomLevelData level,
-        SamusState? samus,
-        int nmiFrameCounter,
-        ISamusRoomPlms plms,
-        RoomMainScratchState scratch)
+        SamusState samus,
+        int frameCounter,
+        ISamusRoomObjects roomObjects)
     {
-        if (!IsActive)
-            return null;
-
-        Ensure.NotNull(scratch);
         Ensure.NotNull(level);
-        Ensure.NotNull(plms);
-        SamusState activeSamus = samus ?? throw new InvalidOperationException(
-            "Maridia elevatube room main requires an active Samus state.");
+        Ensure.NotNull(roomObjects);
+        Ensure.NotNull(samus);
 
-        // Native stores the whole and fractional X words separately every frame.
-        activeSamus.Kinematics.Position = activeSamus.Kinematics.Position.WithX(new SnesFixedPosition(MaridiaElevatubeRomData.SamusCenterX, 0));
+        // Samus is held at the tube's centre every update, with no fraction of a pixel.
+        samus.Kinematics.Position = samus.Kinematics.Position.WithX(FixedCoordinate.FromWhole(MaridiaElevatubeDefinitions.SamusCenterX));
 
-        int displacement = SnesSixteenSixteen.FromEightEight(Velocity.SignedRawValue);
-        uint trackedPosition = SnesSixteenSixteen.Compose(TrackedPosition.Y, scratch.Var1);
-        trackedPosition = unchecked(trackedPosition + (uint)displacement);
-        TrackedPosition = new(0, SnesFixedPosition.WholeOf(unchecked((int)trackedPosition)));
-        scratch.Var1 = unchecked((ushort)trackedPosition);
+        SignedSixteenSixteen displacement = Velocity.ToSixteenSixteenDelta();
+        TrackedY = TrackedY.MovedBy(displacement);
+        _fraction.Leave(TrackedY.Fraction);
 
-        BlockMoveResult movement = SamusBlockCollision.MoveVertical(new SamusTerrain { Level = level, Plms = plms }, activeSamus.Kinematics, activeSamus, new VerticalBlockMove { Displacement = displacement, ScanLeftToRight = (nmiFrameCounter & 1) == 0, IncludeSolidEnemies = false });
+        SamusBlockCollision.MoveVertical(new SamusTerrain { Level = level, RoomObjects = roomObjects }, samus.Kinematics, samus, samus.Pose, new VerticalBlockMove { Displacement = displacement, ScanLeftToRight = SamusCadenceDefinitions.BlockScansLeftToRight.IsDue(frameCounter), IncludeSolidEnemies = false });
 
-        // The assembly performs an unsigned range test after biasing by $0E20. This is
-        // precisely the inclusive signed range -$0E20..+$0E20; a candidate outside it is
+        // The game's range test is exactly the inclusive range of the maximum speed either way; a candidate outside it is
         // rejected rather than clamped, leaving the preceding velocity intact.
-        SnesSignedEightEight candidate = new(unchecked((ushort)(Velocity.RawValue + Acceleration.RawValue)));
-        ushort biased = unchecked((ushort)(candidate.RawValue + MaridiaElevatubeRomData.MaximumSpeed));
-        if (biased < MaridiaElevatubeRomData.SpeedRangeExclusiveEnd)
+        SignedEightEight candidate = Velocity.Accelerated(Acceleration);
+        if (candidate >= -MaridiaElevatubeDefinitions.MaximumSpeed && candidate <= MaridiaElevatubeDefinitions.MaximumSpeed)
             Velocity = candidate;
-
-        return movement;
-    }
-
-    /// <summary>Rejects a door setup callback when the room has not selected elevatube main $8F:E2B6.</summary>
-    private void EnsureActive(DoorSetupCode setupCode)
-    {
-        if (IsActive)
-            return;
-        throw new InvalidDataException(
-            $"Elevatube setup callback $8F:{(int)setupCode:X4} selected a room without main $8F:E2B6.");
     }
 }

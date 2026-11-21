@@ -1,9 +1,10 @@
+using System.Diagnostics.CodeAnalysis;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rendering;
-using SuperMetroid.Core.Frontend.Intro;
 using SuperMetroid.Core.Fx;
-using SuperMetroid.Core.Fx.PaletteFx;
+using SuperMetroid.Core.Fx.ColourEffects;
 using SuperMetroid.Core.Frontend.Title.Artwork;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Progression;
@@ -11,198 +12,269 @@ using SuperMetroid.Core.Progression;
 namespace SuperMetroid.Core.Frontend.Title;
 
 /// <summary>
-/// Title-sequence state owned by game state one.
+/// Title-sequence state owned by the opening-cinematic game state.
 /// </summary>
 /// <remarks>
-/// This ports the visible state chain at <c>$8B:9A22-$8B:A35A</c>. Installed sessions
-/// supply extracted graphics, palette, and gradient presentation. No cartridge
-/// image is mapped during the title sequence.
+/// Runs the title's scenes in order, showing the installed pictures, colours and gradient.
 /// </remarks>
-[RoomScopeBoundary("A cinematic scene that owns its own palette FX for the scene's lifetime; no gameplay room is loaded.")]
-public sealed class TitleSequenceState : IFrontendScreen
+[RoomScopeBoundary("A cinematic scene that owns its own colour effects for the scene's lifetime; no gameplay room is loaded.")]
+public sealed class TitleSequenceState : IFrontendScreen, IComposedFrontendScene<FloorScene>
 {
     /// <inheritdoc/>
-    void IFrontendScreen.BindArtwork(GameArtwork previous, GameArtwork artwork, SuperMetroidGameState state)
+    void IFrontendScreen.BindArtwork(GameArtwork previous, GameArtwork artwork)
     {
         Ensure.NotNull(previous);
         Ensure.NotNull(artwork);
-        if (!ReferenceEquals(previous.MapPresentation, artwork.MapPresentation))
+        if (!ReferenceEquals(previous.ScreenContent, artwork.ScreenContent))
         {
-            BindTitleGradient(artwork.MapPresentation?.TitleGradient);
-            BindTitleGraphics(artwork.MapPresentation?.TitleGraphics);
-            BindTitlePalette(artwork.MapPresentation?.TitlePalette);
+            BindTitleGradient(artwork.ScreenContent.TitleGradient);
+            BindTitleBackdrop(artwork.ScreenContent.TitleBackdrop);
         }
+        BindSpriteSheets(artwork.SpriteSheets);
     }
 
-    /// <summary>Queues the opening music and title transitions when audio is available.</summary>
-    private readonly CartridgeAudioState? audio;
-    /// <summary>The title's colors: the installed palette and live console palette-FX changes (#1358).</summary>
-    internal readonly ScreenPalette palette = new();
-    /// <summary>The composed memory image of the bound artwork and shown Baby Metroid page, until either changes.</summary>
-    [NonSerialized] private byte[]? image;
-    /// <summary>Runs the two console-light palette-FX programs during the title sequence.</summary>
-    private RoomPaletteFxSystem consolePaletteFx = new(new PaletteFxSessionState());
-    /// <summary>The title and copyright sprite entries in native drawing order, over the title OBJ page (#1358).</summary>
-    internal readonly ScreenSprites objects;
+    /// <summary>Binds the installed sprite sheets the title's compositions draw from.</summary>
+    [MemberNotNull(nameof(spriteSheets))]
+    private void BindSpriteSheets(InstalledSpriteSheets sheets)
+    {
+        spriteSheets = Ensure.NotNull(sheets);
+    }
+
+    /// <summary>The installed sprite sheets the title's compositions draw from; artwork, never saved.</summary>
+    private InstalledSpriteSheets spriteSheets;
+
+    /// <summary>Queues the opening music and title transitions.</summary>
+    private readonly AudioQueues audio;
+    /// <summary>
+    /// Runs the title's colour effects (#1714): the two console lights for the whole sequence, and the logo's and the
+    /// copyright's fades from the updates they first show.
+    /// </summary>
+    private ColourEffectSystem colourEffects = ColourEffectSystem.ForScreen();
+    /// <summary>The title's sprites this frame, the active composition and the copyright, in drawing order (#1358).</summary>
+    private readonly ScreenSprites screenSprites;
     /// <summary>Preserves newly pressed input edges for title skip and file-select entry.</summary>
     private readonly ControllerInputState controller = new();
-    /// <summary>Host-selected scanline gradient rebound after debugger-state restoration.</summary>
-    [NonSerialized] private TitleGradientPresentation? titleGradientPresentation;
-    /// <summary>Host-selected title palette rebound after debugger-state restoration.</summary>
-    [NonSerialized] private TitlePalettePresentation? titlePalettePresentation;
-    /// <summary>Host-selected title graphics rebound after debugger-state restoration.</summary>
-    [NonSerialized] private TitleGraphicsPresentation? titleGraphicsPresentation;
-    /// <summary>Countdown for the active title phase, including fade and idle stages.</summary>
-    internal int PhaseTimer { get; private set; }
-    /// <summary>The title card whose steps are running.</summary>
-    private TitleSequencePhase textCard = TitleSequencePhase.YearText;
-    /// <summary>The next step of the running title card.</summary>
-    private int textCardStep;
-    /// <summary>Frames left before the next title text list entry is interpreted.</summary>
-    private int sequenceEntryTimer;
-    /// <summary>Composition selected by the active title text or logo entry, or null while nothing is shown.</summary>
-    internal TitleSprite? ActiveSprite { get; set; }
-    /// <summary>Screen origin used when drawing the active title spritemap.</summary>
-    internal Position16<ScreenPixels> ActiveOrigin { get; set; }
-    /// <summary>Object attributes (the OBJ palette) applied to every part of the active composition.</summary>
-    internal SnesObjAttributeWord ActiveObjectPalette { get; set; }
-    /// <summary>Mode 7 background position whose whole words are interpreted as signed pixels.</summary>
-    private FixedPosition<Mode7Pixels> mode7;
-    /// <summary>Native 8.8 Mode 7 matrix scale animated from the close-up scene to identity.</summary>
-    internal int Zoom { get; private set; }
-    /// <summary>Current SNES screen brightness applied after composing title layers.</summary>
-    internal int Brightness { get; private set; }
-    /// <summary>Index into the Baby Metroid character page cycle.</summary>
-    private int babyFrame;
-    /// <summary>Frames left before the next Baby Metroid character page transfer.</summary>
-    private int babyFrameTimer;
-    /// <summary>Tracks the TM bit that exposes Mode 7 BG1 behind title objects.</summary>
-    private bool mode7BackgroundEnabled;
-    /// <summary>Enables the installed scanline gradient during the final title stages.</summary>
-    private bool gradientEnabled;
-    /// <summary>Selects the demo destination after the shared title fade-out.</summary>
-    private bool fadingToDemo;
+    /// <summary>Installed row gradient, bound when the game is bound to its installed content.</summary>
+    private TitleGradientPresentation titleGradientPresentation;
 
-    /// <summary>Creates the native initial title setup performed by <c>$8B:9B68</c>.</summary>
+    /// <summary>The final zoom's updates, whose cadence paces the zoom's steps.</summary>
+    private readonly ElapsedUpdates zoomAge = new();
+    /// <summary>The logo's hold before the copyright shows.</summary>
+    private UpdateCountdown logoHold = UpdateCountdown.Ended();
+    /// <summary>The copyright's hold before the title screen opens.</summary>
+    private UpdateCountdown copyrightHold = UpdateCountdown.Ended();
+    /// <summary>The idle title screen's wait before the attract demo starts.</summary>
+    private UpdateCountdown IdleTimeout { get; set; } = UpdateCountdown.Ended();
+    /// <summary>The running title card's typing (#2359): it shows nothing until its first update reads its first beat.</summary>
+    private readonly AnimationPlayer<TitleCard, TitleCardTyping, TitleCardCue> textCard =
+        AnimationPlayer<TitleCard, TitleCardTyping, TitleCardCue>.Starting(TitleCards.Segments, TitleCards.Typing(TitleCardDefinitions.Year));
+    /// <summary>The whole composition the title shows, the logo, or null while it shows none.</summary>
+    internal TitleSprite? ActiveSprite { get; private set; }
+    /// <summary>The running title card's text as far as it is typed, or null while no card shows any (#1979).</summary>
+    internal TitleCardTyping? ActiveCard { get; private set; }
+    /// <summary>Screen origin used when drawing the active title frame.</summary>
+    internal Offset16<ScreenPixels> ActiveOrigin { get; private set; }
+    /// <summary>What the title shows every part of the active composition as (#1512).</summary>
+    internal TitleSpriteColouring ActiveColouring { get; private set; }
+    /// <summary>
+    /// Whether the title screen's rebuild after a skip, or on the return from the demo, has restored the copyright's
+    /// glyph colours (#1512), which the copyright then shows over its drawn colours.
+    /// </summary>
+    private bool CopyrightRestored { get; set; }
+    /// <summary>The floor's pan position, whose whole pixels may lie left of zero.</summary>
+    private FixedVector<FloorPixels> panPosition;
+    /// <summary>The floor's zoom, animated from the close-up scene to the floor's own size.</summary>
+    private FloorZoom Zoom { get; set; }
+    /// <summary>The title's screen brightness and the cadence of its fades; the skip's and the fade-in's step every update.</summary>
+    private readonly ScreenFade fade = new(DisplayBrightness.Black);
+    /// <summary>Current screen brightness applied after composing title layers.</summary>
+    private DisplayBrightness Brightness => fade.Level;
+    /// <summary>The Baby Metroid's pulse on the floor (#2359).</summary>
+    private readonly ShowingAnimationPlayer<TitleBabySegment, TitleBabyPose, NoAnimationCue> baby = TitleBabyAnimation.Start();
+    /// <summary>The pose of the Baby Metroid's pulse the floor shows.</summary>
+    private TitleBabyPose BabyPose => baby.Showing;
+    /// <summary>
+    /// Whether the title shows its perspective floor behind its sprites in <paramref name="phase"/>: every step but the
+    /// title cards, whose sprites show alone, also while the skip's fade-out runs alongside a card (#1719).
+    /// </summary>
+    private static bool ShowsFloor(TitleSequencePhase phase) => phase switch
+    {
+        TitleSequencePhase.YearText or
+            TitleSequencePhase.NintendoText or
+            TitleSequencePhase.PresentsText or
+            TitleSequencePhase.MetroidThreeText => false,
+        TitleSequencePhase.LowerPan or
+            TitleSequencePhase.UpperPan or
+            TitleSequencePhase.DownwardPan or
+            TitleSequencePhase.FinalZoom or
+            TitleSequencePhase.TitleLogoFade or
+            TitleSequencePhase.CopyrightFade or
+            TitleSequencePhase.TitleScreenFadeIn or
+            TitleSequencePhase.TitleScreen or
+            TitleSequencePhase.TitleScreenFadeOutToFileSelect or
+            TitleSequencePhase.TitleScreenFadeOutToDemo => true,
+        _ => throw new InvalidOperationException($"Undefined {nameof(TitleSequencePhase)} {phase}."),
+    };
+
+    /// <summary>
+    /// Whether the title shows its installed gradient in <paramref name="phase"/>: from the final zoom on, and on the
+    /// title screen a skip or a demo's return rebuilds.
+    /// </summary>
+    private static bool ShowsGradient(TitleSequencePhase phase) => phase switch
+    {
+        TitleSequencePhase.YearText or
+            TitleSequencePhase.LowerPan or
+            TitleSequencePhase.NintendoText or
+            TitleSequencePhase.UpperPan or
+            TitleSequencePhase.PresentsText or
+            TitleSequencePhase.DownwardPan or
+            TitleSequencePhase.MetroidThreeText => false,
+        TitleSequencePhase.FinalZoom or
+            TitleSequencePhase.TitleLogoFade or
+            TitleSequencePhase.CopyrightFade or
+            TitleSequencePhase.TitleScreenFadeIn or
+            TitleSequencePhase.TitleScreen or
+            TitleSequencePhase.TitleScreenFadeOutToFileSelect or
+            TitleSequencePhase.TitleScreenFadeOutToDemo => true,
+        _ => throw new InvalidOperationException($"Undefined {nameof(TitleSequencePhase)} {phase}."),
+    };
+
+    /// <summary>Creates the initial title setup.</summary>
+    /// <param name="audio">Receives the opening music and title transitions.</param>
+    /// <param name="titleGradientPresentation">The installed gradients, one per zoom range.</param>
+    /// <param name="titleBackdrop">The installed title backdrop.</param>
+    /// <param name="spriteSheets">The installed sprite sheets the title's compositions draw from.</param>
     public TitleSequenceState(
-        CartridgeAudioState? audio = null,
-        TitleGradientPresentation? titleGradientPresentation = null,
-        TitlePalettePresentation? titlePalettePresentation = null,
-        TitleGraphicsPresentation? titleGraphicsPresentation = null)
-        : this(audio, openingMusic: TitleOpeningMusic.Queue, titleGradientPresentation, titlePalettePresentation, titleGraphicsPresentation)
+        AudioQueues audio,
+        TitleGradientPresentation titleGradientPresentation,
+        RgbColor titleBackdrop,
+        InstalledSpriteSheets spriteSheets)
+        : this(audio, openingMusic: TitleOpeningMusic.Queue, titleGradientPresentation, titleBackdrop, spriteSheets)
     {
     }
 
-    /// <summary>Builds the initial title VRAM and palette state, optionally queuing opening music for a new session.</summary>
+    /// <summary>Builds the initial title artwork and colour state, optionally queuing opening music for a new session.</summary>
     private TitleSequenceState(
-        CartridgeAudioState? audio,
+        AudioQueues audio,
         TitleOpeningMusic openingMusic,
-        TitleGradientPresentation? titleGradientPresentation,
-        TitlePalettePresentation? titlePalettePresentation,
-        TitleGraphicsPresentation? titleGraphicsPresentation)
+        TitleGradientPresentation titleGradientPresentation,
+        RgbColor titleBackdrop,
+        InstalledSpriteSheets spriteSheets)
     {
-        this.audio = audio;
-        this.titleGradientPresentation = titleGradientPresentation;
-        this.titlePalettePresentation = titlePalettePresentation;
-        this.titleGraphicsPresentation = titleGraphicsPresentation ?? throw new InvalidOperationException(
-            "Title sequence requires installed graphics presentation assets.");
-        if (titlePalettePresentation is null)
-            throw new InvalidOperationException(
-                "Title sequence requires installed palette presentation assets.");
+        this.audio = Ensure.NotNull(audio);
+        BindSpriteSheets(Ensure.NotNull(spriteSheets));
+        this.titleGradientPresentation = Ensure.NotNull(titleGradientPresentation);
+        Backdrop = titleBackdrop;
         if (openingMusic == TitleOpeningMusic.Queue)
         {
-            audio?.QueueMusicDelayed8(
-                MusicCommand.LoadData(TitleSequenceRomData.Music.DataIndex));
-            audio?.QueueMusicDelayed8(
-                MusicCommand.SelectTrack(TitleSequenceRomData.Music.OpeningTrack));
+            audio.QueueMusic(
+                MusicRequest.LoadDataSet(MusicDataSet.TitleSequence));
+            audio.QueueMusic(
+                MusicRequest.SelectTrack(TitleSequenceDefinitions.Music.OpeningTrack));
         }
 
-        // `$8B:9B87` expands the four artwork streams and uploads them; the title binds that
-        // artwork and its capture places the Mode 7 planes, OBJ characters and Baby page.
-        objects = new ScreenSprites(this.titleGraphicsPresentation.ObjectPage, ObjectSelectionCodec.Sizes(TitleSequenceRomData.Sprites.ObjectSizeAndBaseSelector));
-        titlePalettePresentation.Apply(palette);
-        ResetConsolePaletteFx();
+        // The title shows its installed pictures: its capture places the turning floor, the sprites and the Baby's pose.
+        screenSprites = new ScreenSprites();
+        RestartColourEffects();
 
-        // The Year object's pre-instruction forces full brightness on the first
-        // processing frame; its position and palette come from the native definition.
-        Brightness = TitleSequenceRomData.Timing.MaximumBrightness;
-        BeginTextSequence(TitleSequenceRomData.TextSequences.Year);
+        // The year card forces full brightness on the first
+        // processing frame; its position and colouring come from its definition.
+        fade.Show(DisplayBrightness.Full);
+        BeginTextSequence(TitleSequenceDefinitions.TextSequences.Year);
     }
 
-    /// <summary>Current native title sub-state, exposed as a stable debugger label.</summary>
-    public TitleSequencePhase Phase { get; internal set; }
+    /// <summary>The title's running step; the skip's fade-out runs alongside it (#1719).</summary>
+    public TitleSequencePhase Phase { get; private set; }
 
-    /// <summary>True after the title's slow fade has handed control to file select.</summary>
-    public bool FileSelectRequested { get; private set; }
-    /// <summary>True after the idle timeout's slow fade reaches native demo state $28.</summary>
-    public bool DemoRequested { get; private set; }
+    /// <summary>How far the skip to the title screen has run alongside the running step (#1719).</summary>
+    private TitleSkipStage SkipStage { get; set; }
 
-    /// <summary>State $2C's player-cancelled return skips the introductory title cards.</summary>
+    /// <summary>
+    /// How the title hands off to the frontend (#2562): file select or the demo, kept once it reaches one; absent while
+    /// the title runs, before it has reached either (#2587).
+    /// </summary>
+    public TitleSequenceOutcome? Outcome { get; private set; }
+
+    /// <summary>The player-cancelled return from the demo skips the introductory title cards.</summary>
     internal static TitleSequenceState ReturnFromDemo(
-        CartridgeAudioState audio,
-        TitleGradientPresentation? titleGradientPresentation = null,
-        TitlePalettePresentation? titlePalettePresentation = null,
-        TitleGraphicsPresentation? titleGraphicsPresentation = null)
+        AudioQueues audio,
+        TitleGradientPresentation titleGradientPresentation,
+        RgbColor titleBackdrop,
+        InstalledSpriteSheets spriteSheets)
     {
         var title = new TitleSequenceState(
             audio,
             openingMusic: TitleOpeningMusic.Skip,
             titleGradientPresentation,
-            titlePalettePresentation,
-            titleGraphicsPresentation);
-        title.EnterImmediateTitleObjects();
-        title.Brightness = 0;
+            titleBackdrop,
+            spriteSheets);
+        title.EnterImmediateTitleScreen();
+        title.fade.Restart(DisplayBrightness.Black, 0);
         title.Phase = TitleSequencePhase.TitleScreenFadeIn;
         return title;
     }
 
-    /// <summary>Rebinds the host-selected presentation after debugger-state restoration.</summary>
-    internal void BindTitleGradient(TitleGradientPresentation? presentation) =>
-        titleGradientPresentation = presentation;
+    /// <summary>Binds the installed row gradient when the game is bound to its installed content.</summary>
+    private void BindTitleGradient(TitleGradientPresentation presentation) =>
+        titleGradientPresentation = Ensure.NotNull(presentation);
 
-    /// <summary>Rebinds installed sprite compositions after debugger-state restoration.</summary>
-    internal void BindTitleGraphics(TitleGraphicsPresentation? presentation)
+    /// <summary>Binds the installed title backdrop when the game is bound to its installed content.</summary>
+    private void BindTitleBackdrop(RgbColor backdrop)
     {
-        titleGraphicsPresentation = presentation;
-        image = null;
-        if (presentation is not null)
-            objects.BindArtwork(presentation.ObjectPage);
+        // The restored copyright is a shade of the installed title sheet (#1512), so a new installation's glyph colours
+        // show with its sheet; only the backdrop is bound here.
+        Backdrop = backdrop;
     }
 
-    /// <summary>Rebinds installed title colors after debugger-state restoration.</summary>
-    internal void BindTitlePalette(TitlePalettePresentation? presentation)
-    {
-        titlePalettePresentation = presentation;
-        // EnterImmediateTitleObjects already overlaid these two cells before a saved
-        // title-screen state was captured. Reapply the currently installed colors so
-        // loading that state cannot pin the previous installation's glyph colors.
-        if (Phase is TitleSequencePhase.TitleScreenFadeIn or
-            TitleSequencePhase.TitleScreen or TitleSequencePhase.TitleScreenFadeOut)
-        {
-            new FrontendPalettes(palette).WriteTitleCopyright(
-                presentation?.SkipCopyrightWhite ?? TitleSequenceRomData.Palette.CopyrightWhite,
-                presentation?.SkipCopyrightRed ?? TitleSequenceRomData.Palette.CopyrightRed);
-        }
-    }
-
-    /// <summary>Runs one accepted title-sequence frame.</summary>
-    public void Step(SnesButton controllerInput)
+    /// <summary>
+    /// Runs one accepted title-sequence frame: the running step, then the skip's check and fade-out alongside it (#1719),
+    /// or, on the update after the skip's fade-out reaches black, the rebuild of the title screen in place of the step.
+    /// </summary>
+    public void Step(ControllerButton controllerInput)
     {
         controller.Latch(controllerInput);
-        bool rebuildConsolePaletteFxAfterStep = false;
-
-        // `$8B:9A48` admits B, Start, or A during every pre-title cinematic function. The
-        // original performs a fast fade-out, reconstructs the final title objects, then a
-        // fast fade-in. Do not jump straight to a host menu: those intermediate frames and
-        // their INIDISP values are observable in native traces.
         bool confirmPressed =
-            controller.NewlyPressed.HasAny(TitleSequenceRomData.Timing.ConfirmButtons);
-        if (confirmPressed && Phase < TitleSequencePhase.TitleScreenFadeIn)
+            controller.NewlyPressed.HasAny(TitleSequenceDefinitions.Timing.ConfirmButtons);
+        bool rebuiltTitleScreen = SkipStage == TitleSkipStage.Rebuilding;
+        if (rebuiltTitleScreen)
         {
-            Phase = TitleSequencePhase.SkipFadeOut;
-            PhaseTimer = 0;
+            // The fade-out's black stopped the running step on the previous update; this update rebuilds the title
+            // screen in its place, and the fade-in starts on the next update.
+            EnterImmediateTitleScreen();
+            fade.StepEvery(1);
+            Phase = TitleSequencePhase.TitleScreenFadeIn;
+            SkipStage = TitleSkipStage.NotSkipping;
+        }
+        else
+        {
+            StepRunningStep(confirmPressed);
+            // A new B, Start or A press skips to the title screen, read after this update's step has run (#1715): the
+            // step this update ends in decides, so the update the zoom completes on already refuses it, and a running
+            // skip does not restart. The skip's fade-out then runs alongside the running step (#1719), which keeps
+            // running until the screen is black; its first fade step falls on the update of the press.
+            if (confirmPressed && SkipStage == TitleSkipStage.NotSkipping && AcceptsSkip(Phase))
+            {
+                fade.StepEvery(1);
+                SkipStage = TitleSkipStage.FadingOut;
+            }
+            if (SkipStage == TitleSkipStage.FadingOut)
+                StepSkipFadeOut();
         }
 
+        baby.Step();
+        // The title runs the same colour effects as rooms. The console lights and the
+        // logo's and copyright's fades own their colours and timers; nothing else synthesizes a blink or a fade.
+        colourEffects.StepScreen();
+        // The skip's rebuild follows the colour effects for this frame. Restart
+        // only here, not when the subsequent fade-in arms the title idle countdown.
+        if (rebuiltTitleScreen)
+            RestartColourEffects();
+    }
+
+    /// <summary>Runs one update of the title's running step.</summary>
+    /// <param name="confirmPressed">Whether B, Start or A is newly pressed, which the idle title screen reads as its confirmation.</param>
+    private void StepRunningStep(bool confirmPressed)
+    {
         switch (Phase)
         {
             case TitleSequencePhase.YearText:
@@ -212,304 +284,331 @@ public sealed class TitleSequenceState : IFrontendScreen
                 StepTextSequence();
                 break;
 
-            case TitleSequencePhase.SceneZeroPan:
-                mode7 = mode7.WithX(IntroCinematicMotion.AddSignedSixteenSixteen(
-                    mode7.X, -TitleSequenceRomData.Scenes.PanVelocity16Point16));
-                if (unchecked((short)mode7.X.Whole) < TitleSequenceRomData.Scenes.SceneZeroEndX)
-                    BeginTextSequence(TitleSequenceRomData.TextSequences.Nintendo);
+            case TitleSequencePhase.LowerPan:
+                panPosition = panPosition.WithX(panPosition.X - TitleSequenceDefinitions.Scenes.PanVelocity);
+                if (panPosition.X.WholePixels < TitleSequenceDefinitions.Scenes.LowerPanEndX)
+                    BeginTextSequence(TitleSequenceDefinitions.TextSequences.Nintendo);
                 break;
 
-            case TitleSequencePhase.SceneOnePan:
-                mode7 = mode7.WithX(IntroCinematicMotion.AddSignedSixteenSixteen(
-                    mode7.X, -TitleSequenceRomData.Scenes.PanVelocity16Point16));
-                if (unchecked((short)mode7.X.Whole) < TitleSequenceRomData.Scenes.SceneOneEndX)
-                    BeginTextSequence(TitleSequenceRomData.TextSequences.Presents);
+            case TitleSequencePhase.UpperPan:
+                panPosition = panPosition.WithX(panPosition.X - TitleSequenceDefinitions.Scenes.PanVelocity);
+                if (panPosition.X.WholePixels < TitleSequenceDefinitions.Scenes.UpperPanEndX)
+                    BeginTextSequence(TitleSequenceDefinitions.TextSequences.Presents);
                 break;
 
-            case TitleSequencePhase.SceneTwoPan:
-                mode7 = mode7.WithY(IntroCinematicMotion.AddSignedSixteenSixteen(
-                    mode7.Y, TitleSequenceRomData.Scenes.PanVelocity16Point16));
-                if (unchecked((short)mode7.Y.Whole) >= TitleSequenceRomData.Scenes.SceneTwoEndY)
-                    BeginTextSequence(TitleSequenceRomData.TextSequences.MetroidThree);
+            case TitleSequencePhase.DownwardPan:
+                panPosition = panPosition.WithY(panPosition.Y + TitleSequenceDefinitions.Scenes.PanVelocity);
+                if (panPosition.Y.WholePixels >= TitleSequenceDefinitions.Scenes.DownwardPanEndY)
+                    BeginTextSequence(TitleSequenceDefinitions.TextSequences.MetroidThree);
                 break;
 
-            case TitleSequencePhase.SceneThreeZoom:
-                // `$8B:9E8B` increments only on even NMI frame counters.
-                if ((PhaseTimer++ & 1) == 0 && Zoom < TitleSequenceRomData.Scenes.IdentityScale)
-                    Zoom++;
-                if (Zoom >= TitleSequenceRomData.Scenes.IdentityScale)
+            case TitleSequencePhase.FinalZoom:
+                // The zoom acts only at its cadence: it grows one step while the floor is smaller than its own
+                // size, and the first such update that finds it at its own size completes the zoom (#1715), so the zoom
+                // holds the floor's own size for one of its steps before the logo shows.
+                bool zoomSteps = TitleSequenceDefinitions.Scenes.FinalZoomCadence.IsDue(zoomAge.Age);
+                zoomAge.Count();
+                if (!zoomSteps)
+                    break;
+                if (Zoom < FloorZoom.OwnSize)
+                    Zoom = Zoom.Widened(TitleSequenceDefinitions.Scenes.FinalZoomStep);
+                else
                 {
                     ActiveSprite = TitleSprite.SuperMetroidLogo;
-                    ActiveOrigin = TitleSequenceRomData.Sprites.LogoOrigin;
-                    ActiveObjectPalette = TitleSequenceRomData.Sprites.TitleCharacterOffset;
+                    ActiveOrigin = TitleSequenceDefinitions.Sprites.LogoOrigin;
+                    ActiveColouring = TitleSequenceDefinitions.Sprites.LogoColouring;
                     Phase = TitleSequencePhase.TitleLogoFade;
-                    PhaseTimer = TitleSequenceRomData.Timing.LogoHoldFrames;
+                    logoHold = UpdateCountdown.For(TitleSequenceDefinitions.Timing.LogoHoldFrames);
+                    // The logo starts its fade as it first shows; the effect shows its first shade when the colour
+                    // effects step at the end of this update, so the logo first shows black.
+                    colourEffects.StartScreen(TitleSequenceDefinitions.Fades.Logo);
                 }
                 break;
 
             case TitleSequencePhase.TitleLogoFade:
-                if (--PhaseTimer <= 0)
+                if (logoHold.Step())
                 {
-                    // `$8B:A0E1` holds the copyright for 32 frames before arming the
-                    // 900-frame demo countdown. The palette FX itself remains future work;
-                    // its final cartridge palette is already the visible CGRAM source.
+                    // The copyright first shows, and starts its fade, as the logo's hold ends; it holds for its own hold
+                    // (TitleSequenceDefinitions.Timing.CopyrightHoldFrames) before arming the demo countdown
+                    // (TitleSequenceDefinitions.Timing.TitleScreenIdleTimeoutFrames).
                     Phase = TitleSequencePhase.CopyrightFade;
-                    PhaseTimer = TitleSequenceRomData.Timing.CopyrightHoldFrames;
+                    copyrightHold = UpdateCountdown.For(TitleSequenceDefinitions.Timing.CopyrightHoldFrames);
+                    colourEffects.StartScreen(TitleSequenceDefinitions.Fades.Copyright);
                 }
                 break;
 
             case TitleSequencePhase.CopyrightFade:
-                if (--PhaseTimer <= 0)
+                if (copyrightHold.Step())
                     EnterTitleScreen();
                 break;
 
-            case TitleSequencePhase.SkipFadeOut:
-                Brightness = Math.Max(
-                    0,
-                    Brightness - TitleSequenceRomData.Timing.SkipFadeBrightnessStep);
-                if (Brightness == 0)
-                {
-                    // HandleCinematicsTransitions_1 at $8B:9A83 queues track six before
-                    // rebuilding the immediate title objects.
-                    audio?.QueueMusicDelayed8(
-                        MusicCommand.SelectTrack(TitleSequenceRomData.Music.ImmediateTitleTrack));
-                    EnterImmediateTitleObjects();
-                    rebuildConsolePaletteFxAfterStep = true;
-                    Phase = TitleSequencePhase.TitleScreenFadeIn;
-                }
-                break;
-
             case TitleSequencePhase.TitleScreenFadeIn:
-                Brightness = Math.Min(
-                    TitleSequenceRomData.Timing.MaximumBrightness,
-                    Brightness + TitleSequenceRomData.Timing.SkipFadeBrightnessStep);
-                if (Brightness == TitleSequenceRomData.Timing.MaximumBrightness)
+                if (fade.Brighten(TitleSequenceDefinitions.Timing.SkipFadeBrightnessStep))
                     EnterTitleScreen();
                 break;
 
             case TitleSequencePhase.TitleScreen:
-                // The native timeout check wins over confirmation on its final frame.
-                if (--PhaseTimer <= 0)
+                // The timeout check wins over confirmation on its final frame.
+                if (IdleTimeout.Step())
                 {
-                    fadingToDemo = true;
-                    Phase = TitleSequencePhase.TitleScreenFadeOut;
-                    PhaseTimer = TitleSequenceRomData.Timing.TitleFadeCadenceFrames;
+                    Phase = TitleSequencePhase.TitleScreenFadeOutToDemo;
+                    fade.StepEvery(TitleSequenceDefinitions.Timing.TitleFadeUpdatesPerStep);
                 }
                 else if (confirmPressed)
                 {
-                    Phase = TitleSequencePhase.TitleScreenFadeOut;
-                    PhaseTimer = TitleSequenceRomData.Timing.TitleFadeCadenceFrames;
+                    Phase = TitleSequencePhase.TitleScreenFadeOutToFileSelect;
+                    fade.StepEvery(TitleSequenceDefinitions.Timing.TitleFadeUpdatesPerStep);
                 }
                 break;
 
-            case TitleSequencePhase.TitleScreenFadeOut:
-                if (--PhaseTimer <= 0)
-                {
-                    PhaseTimer = TitleSequenceRomData.Timing.TitleFadeCadenceFrames;
-                    Brightness = Math.Max(0, Brightness - 1);
-                    if (Brightness == 0)
-                    {
-                        DemoRequested = fadingToDemo;
-                        FileSelectRequested = !fadingToDemo;
-                    }
-                }
+            case TitleSequencePhase.TitleScreenFadeOutToFileSelect:
+                if (fade.Darken())
+                    Outcome = TitleSequenceOutcome.FileSelect;
+                break;
+
+            case TitleSequencePhase.TitleScreenFadeOutToDemo:
+                if (fade.Darken())
+                    Outcome = TitleSequenceOutcome.Demo;
                 break;
             default:
                 throw new InvalidOperationException($"Undefined {nameof(TitleSequencePhase)} {Phase}.");
         }
-
-        StepBabyMetroidAnimation();
-        // The title calls the same bank-$8D interpreter as rooms. Its two console
-        // programs own their colors and timers; the host must not synthesize a blink.
-        consolePaletteFx.Step(palette, titlePalettePresentation ?? throw new InvalidOperationException(
-                "Title palette FX requires installed title colors."), new PaletteFxConditions { SamusY = 0, EquippedItems = 0, EnemyZeroIsDead = false, AreaMiniBossDefeated = false });
-        // Native skip reconstruction follows PaletteFxHandler for this frame. Restart
-        // only here, not when the subsequent fade-in arms the title idle countdown.
-        if (rebuildConsolePaletteFxAfterStep)
-            ResetConsolePaletteFx();
-    }
-
-    /// <summary>Restarts the slow and fast console-light palette programs at the native title seam.</summary>
-    private void ResetConsolePaletteFx()
-    {
-        consolePaletteFx = new RoomPaletteFxSystem(new PaletteFxSessionState());
-        consolePaletteFx.SpawnDefinition(TitleSequenceRomData.ConsolePaletteFx.SlowLights, 0);
-        consolePaletteFx.SpawnDefinition(TitleSequenceRomData.ConsolePaletteFx.FastLights, 0);
     }
 
     /// <summary>
-    /// Builds the cartridge's OAM on the simulation owner and captures its display.
-    /// No pixels are composed, and the returned value retains no live scene references.
-    /// Call at the same display boundary as Render, before subsequent state changes.
+    /// Whether a new skip press read at the end of an update in <paramref name="phase"/> skips to the title screen (#1715),
+    /// while no skip is running: only while the opening runs, from the first title card until the update the final zoom
+    /// completes on. The logo's and the copyright's holds refuse it, the skip's fade-in does not restart, and the idle title
+    /// screen reads its own confirmation instead.
     /// </summary>
-    public Mode7ObjRenderSnapshot CaptureRenderSnapshot()
+    private static bool AcceptsSkip(TitleSequencePhase phase) => phase switch
+    {
+        TitleSequencePhase.YearText or
+            TitleSequencePhase.LowerPan or
+            TitleSequencePhase.NintendoText or
+            TitleSequencePhase.UpperPan or
+            TitleSequencePhase.PresentsText or
+            TitleSequencePhase.DownwardPan or
+            TitleSequencePhase.MetroidThreeText or
+            TitleSequencePhase.FinalZoom => true,
+        TitleSequencePhase.TitleLogoFade or
+            TitleSequencePhase.CopyrightFade or
+            TitleSequencePhase.TitleScreenFadeIn or
+            TitleSequencePhase.TitleScreen or
+            TitleSequencePhase.TitleScreenFadeOutToFileSelect or
+            TitleSequencePhase.TitleScreenFadeOutToDemo => false,
+        _ => throw new InvalidOperationException($"Undefined {nameof(TitleSequencePhase)} {phase}."),
+    };
+
+    /// <summary>
+    /// Runs one update of the skip's fast fade-out, after the running step; at black it stops the running step and queues
+    /// the immediate title song, and the title screen rebuilds on the next update.
+    /// </summary>
+    private void StepSkipFadeOut()
+    {
+        if (!fade.Darken(TitleSequenceDefinitions.Timing.SkipFadeBrightnessStep))
+            return;
+        // The transition queues the immediate title song an update before rebuilding the immediate title screen.
+        audio.QueueMusic(
+            MusicRequest.SelectTrack(TitleSequenceDefinitions.Music.ImmediateTitleTrack));
+        SkipStage = TitleSkipStage.Rebuilding;
+    }
+
+    /// <summary>
+    /// Restarts the slow and fast console-light animations at the title seam, ending every other colour effect: a logo or
+    /// copyright fade the skip interrupts stops, and the rebuilt logo and copyright show their drawn colours (#1714).
+    /// </summary>
+    private void RestartColourEffects()
+    {
+        colourEffects = ColourEffectSystem.ForScreen();
+        colourEffects.StartScreen(TitleSequenceDefinitions.ConsoleColourEffects.SlowLights);
+        colourEffects.StartScreen(TitleSequenceDefinitions.ConsoleColourEffects.FastLights);
+    }
+
+    /// <summary>
+    /// Builds the title's sprite list on the simulation owner and captures its display.
+    /// No pixels are composed, and the returned value retains no live scene references.
+    /// Captured once per shown frame, before the next update changes the state.
+    /// </summary>
+    public FloorScene ComposeScene()
     {
         PrepareRenderSprites();
-        short scale = unchecked((short)Zoom);
-        TitleGraphicsPresentation artwork = titleGraphicsPresentation
-            ?? throw new InvalidOperationException("Title rendering requires installed title artwork.");
-        image ??= TitleScreenImage.Compose(artwork, TitleSequenceRomData.Vram.BabyAnimationSourcePages[babyFrame]);
-        return new(new PpuMemorySnapshot(image, palette.Colors, objects.Draws),
-            mode7BackgroundEnabled
-                ? new Mode7RenderRegisters(scale, TitleSequenceRomData.Scenes.Rotation.TableIndex,
-                    0, scale, new Offset16<Mode7Pixels>(128, 128), mode7.Whole.AsSignedRegister())
+        bool floorShown = ShowsFloor(Phase);
+        return new(new FramePaint(Backdrop, screenSprites.Draws),
+            floorShown
+                ? new PlacedFloor(FloorView.Turned(TitleSequenceDefinitions.Scenes.Rotation, Zoom, TitleSequenceDefinitions.Scenes.FloorCentre,
+                    panPosition.Whole), TitleFloors.Of(spriteSheets, BabyPose).Shaded(FloorShading))
                 : null,
-            TitleSequenceRomData.Sprites.ObjectSizeAndBaseSelector,
-            checked((byte)Brightness), gradientEnabled ? ResolveTitleGradient() : default);
+            Brightness, ShowsGradient(Phase) ? new ScreenGradientLayer(ResolveTitleGradient()) : null);
     }
 
-    /// <summary>Resolves the installed title gradient at the current Mode 7 scale.</summary>
-    private ReadOnlySpan<TitleGradientLine> ResolveTitleGradient()
+    /// <summary>The colour the title shows behind its floor and sprites: the installed title colours' backdrop (#1512).</summary>
+    private RgbColor Backdrop { get; set; }
+
+    /// <summary>
+    /// The floor's shading (#1512, #1597): the shade each running console light shows, the tube light's then
+    /// the displays', which recolour different colours of the floor. Lights the skip has just restarted show the floor's
+    /// own colours until they show their first shade.
+    /// </summary>
+    private PictureShading FloorShading
     {
-        if (titleGradientPresentation is null)
-            throw new InvalidOperationException(
-                "Title rendering requires the installed title-gradient asset.");
-        return titleGradientPresentation.Resolve((ushort)Zoom);
+        get
+        {
+            PictureShading shading = PictureShading.Standard;
+            if (colourEffects.FrameOf(ColourEffectColours.BabyMetroidTubeLight) is { } tube)
+                shading = shading.With(ColourEffectShades.Of(ColourEffectColours.BabyMetroidTubeLight, tube));
+            if (colourEffects.FrameOf(ColourEffectColours.TitleScreenDisplays) is { } displays)
+                shading = shading.With(ColourEffectShades.Of(ColourEffectColours.TitleScreenDisplays, displays));
+            return shading;
+        }
     }
 
-    /// <summary>Places the active title spritemap and stage-dependent copyright as the frame's sprite entries.</summary>
-    internal void PrepareRenderSprites()
+    /// <summary>
+    /// The copyright's shading: its drawn colours, with its glyph colours restored once the skip has rebuilt the title
+    /// screen (#1512), and the shade its fade last showed laid over them (#1714).
+    /// </summary>
+    internal PictureShading CopyrightShading => Faded(TitleSequenceDefinitions.Sprites.CopyrightColouring, CopyrightRestored
+        ? PictureShading.Shaded(TitleShades.Drawn(TitleSequenceDefinitions.Sprites.CopyrightColouring)).With(TitleShades.RestoredCopyright)
+        : PictureShading.Shaded(TitleShades.Drawn(TitleSequenceDefinitions.Sprites.CopyrightColouring)));
+
+    /// <summary>The active composition's shading: its colouring's drawn colours, with the shade a fade of them last showed (#1714).</summary>
+    internal PictureShading ActiveShading =>
+        Faded(ActiveColouring, PictureShading.Shaded(TitleShades.Drawn(ActiveColouring)));
+
+    /// <summary>
+    /// <paramref name="drawn"/> with the shade the fade of <paramref name="colouring"/>'s colours last showed laid over
+    /// it (#1714): a fade that has ended keeps showing its last shade, and a colouring no fade animates, or one whose
+    /// fade has not started, shows <paramref name="drawn"/>.
+    /// </summary>
+    private PictureShading Faded(TitleSpriteColouring colouring, PictureShading drawn) =>
+        TitleSequenceDefinitions.Sprites.FadedColours.TryGetValue(colouring, out ColourEffectColours colours)
+        && colourEffects.FrameOf(colours) is { } frame
+            ? drawn.With(ColourEffectShades.Of(colours, frame))
+            : drawn;
+
+    /// <summary>Resolves the installed title gradient at the floor's current zoom.</summary>
+    private ScreenGradient ResolveTitleGradient()
     {
-        TitleGraphicsPresentation artwork = titleGraphicsPresentation
-            ?? throw new InvalidOperationException("Title sprites require installed title artwork.");
-        objects.BeginFrame();
+        return titleGradientPresentation.Resolve(Zoom);
+    }
+
+    /// <summary>Places the active title frame and stage-dependent copyright as the frame's sprites.</summary>
+    private void PrepareRenderSprites()
+    {
+        SpriteSheet sheet = spriteSheets.Get(SpriteSheetId.Title);
+        screenSprites.BeginFrame();
+        // Every part of the composition draws in the active colouring's shading; the parts' pictures draw as the title
+        // sheet holds them.
         if (ActiveSprite is { } sprite)
+            TitleSpriteDrawing.DrawSprite(sheet, sprite, screenSprites, ActiveOrigin, ActiveShading);
+        if (ActiveCard is { } typed)
+            TitleSpriteDrawing.DrawCard(sheet, typed, screenSprites, ActiveOrigin, ActiveShading);
+
+        // The skip's fade-out draws what its running step draws, which never includes the copyright: the copyright first
+        // shows in the copyright's hold, which refuses the skip (#1719).
+        if (Phase is TitleSequencePhase.CopyrightFade or TitleSequencePhase.TitleScreenFadeIn or
+            TitleSequencePhase.TitleScreen or TitleSequencePhase.TitleScreenFadeOutToFileSelect or
+            TitleSequencePhase.TitleScreenFadeOutToDemo)
         {
-            // Cinematic drawing calls `$81:879F`, whose `chr_r22` replaces palette bits
-            // after masking the ROM attributes with `$F1FF`. It does not add a base tile;
-            // confusing it with the enemy loader makes the title art uniformly blue.
-            artwork.DrawSprite(sprite, objects,
-                ActiveOrigin.ToOam(), ActiveObjectPalette.Raw);
+            TitleSpriteDrawing.DrawSprite(sheet, TitleSprite.NintendoCopyright, screenSprites,
+                TitleSequenceDefinitions.Sprites.CopyrightOrigin,
+                CopyrightShading);
         }
 
-        if (Phase is >= TitleSequencePhase.CopyrightFade and <= TitleSequencePhase.TitleScreenFadeOut)
-        {
-            artwork.DrawSprite(TitleSprite.NintendoCopyright, objects,
-                TitleSequenceRomData.Sprites.CopyrightOrigin.ToOam(),
-                TitleSequenceRomData.Sprites.CopyrightPalette.Raw);
-        }
-
-        objects.FinishFrame();
+        screenSprites.FinishFrame();
     }
 
-    /// <summary>Advances the running title card's timed frames and runs its scene or delete commands.</summary>
+    /// <summary>
+    /// Plays the running title card on one update: the card shows each typing as its turn comes, and once its whole text has
+    /// held it runs its scene cue and removes itself, which the scene's start has already done.
+    /// </summary>
     private void StepTextSequence()
     {
-        if (--sequenceEntryTimer > 0)
-            return;
-
-        while (true)
+        bool cued = false;
+        textCard.Step(cue =>
         {
-            TitleCardStep step = TitleCards.Steps(textCard)[textCardStep++];
-            if (step.Command is not { } command)
-            {
-                sequenceEntryTimer = step.Duration;
-                ActiveSprite = step.Sprite;
+            cued = true;
+            RunCardCue(cue);
+        });
+        if (!cued)
+            ActiveCard = textCard.Shown;
+    }
+
+    /// <summary>Runs a title card's scene or removal cue.</summary>
+    /// <exception cref="InvalidOperationException">The cue is undefined.</exception>
+    private void RunCardCue(TitleCardCue cue)
+    {
+        switch (cue)
+        {
+            case TitleCardCue.StartLowerPan:
+                ApplyScene(TitleSequenceDefinitions.Scenes.LowerPan);
                 return;
-            }
 
-            switch (command)
-            {
-                case TitleSequenceInstruction.TriggerScene0:
-                    Phase = TitleSequencePhase.SceneZeroPan;
-                    mode7BackgroundEnabled = true; // TM=$11 at `$8B:9CE3-$9CE5`.
-                    ApplyScene(TitleSequenceRomData.Scenes.SceneZero);
-                    return;
+            case TitleCardCue.StartUpperPan:
+                ApplyScene(TitleSequenceDefinitions.Scenes.UpperPan);
+                return;
 
-                case TitleSequenceInstruction.TriggerScene1:
-                    Phase = TitleSequencePhase.SceneOnePan;
-                    mode7BackgroundEnabled = true; // TM=$11 at `$8B:9D5D-$9D61`.
-                    ApplyScene(TitleSequenceRomData.Scenes.SceneOne);
-                    return;
+            case TitleCardCue.StartDownwardPan:
+                ApplyScene(TitleSequenceDefinitions.Scenes.DownwardPan);
+                return;
 
-                case TitleSequenceInstruction.TriggerScene2:
-                    Phase = TitleSequencePhase.SceneTwoPan;
-                    mode7BackgroundEnabled = true; // TM=$11 at `$8B:9DD6-$9DDA`.
-                    ApplyScene(TitleSequenceRomData.Scenes.SceneTwo);
-                    return;
+            case TitleCardCue.StartFinalZoom:
+                zoomAge.Restart();
+                ApplyScene(TitleSequenceDefinitions.Scenes.FinalZoom);
+                return;
 
-                case TitleSequenceInstruction.TriggerScene3:
-                    Phase = TitleSequencePhase.SceneThreeZoom;
-                    gradientEnabled = true;
-                    mode7BackgroundEnabled = true; // TM=$11 at `$8B:9E58-$9E5C`.
-                    PhaseTimer = 0;
-                    ApplyScene(TitleSequenceRomData.Scenes.SceneThree);
-                    return;
+            case TitleCardCue.RemoveCard:
+                ActiveCard = null;
+                return;
 
-                case TitleSequenceInstruction.Delete:
-                    ActiveSprite = null;
-                    return;
-
-                default:
-                    throw new InvalidOperationException($"Undefined TitleSequenceInstruction {command}.");
-            }
+            default:
+                throw new InvalidOperationException($"Undefined TitleCardCue {cue}.");
         }
     }
 
-    /// <summary>Starts a title card's instruction list with OBJ visible and Mode 7 BG1 hidden.</summary>
+    /// <summary>Starts a title card's animation with its sprites shown and the turning floor hidden.</summary>
     private void BeginTextSequence(TitleTextSequenceDefinition definition)
     {
         Phase = definition.Phase;
-        textCard = definition.Phase;
-        textCardStep = 0;
-        sequenceEntryTimer = 1;
+        textCard.Start(TitleCards.Typing(definition.Card));
         ActiveSprite = null;
+        ActiveCard = null;
         ActiveOrigin = definition.Origin;
-        ActiveObjectPalette = definition.CharacterOffset;
-        mode7 = new(mode7.X.WithFraction(0), mode7.Y.WithFraction(0));
-
-        // Initial PPU setup and each of the first three completed pan functions select
-        // TM=$10 before the next text actor becomes visible. Keeping an explicit register
-        // bit also matters when Start skips during a pan: the fade-out preserves whichever
-        // TM value was live rather than inferring visibility from the host phase name.
-        mode7BackgroundEnabled = false;
+        ActiveColouring = definition.Colouring;
+        panPosition = FixedVector<FloorPixels>.FromWholePixels(panPosition.Whole);
     }
 
-    /// <summary>Installs the logo, gradient, copyright colors, and identity Mode 7 scene used after a skip.</summary>
-    private void EnterImmediateTitleObjects()
+    /// <summary>Installs the logo, gradient, copyright colors, and identity turning-floor scene used after a skip.</summary>
+    private void EnterImmediateTitleScreen()
     {
-        gradientEnabled = true;
-        // Skip transition `$8B:9A9C` explicitly overwrites the two glyph colors used by
-        // the Nintendo copyright spritemap after restoring CGRAM's upper half.
-        new FrontendPalettes(palette).WriteTitleCopyright(
-            titlePalettePresentation?.SkipCopyrightWhite ?? TitleSequenceRomData.Palette.CopyrightWhite,
-            titlePalettePresentation?.SkipCopyrightRed ?? TitleSequenceRomData.Palette.CopyrightRed);
+        // Skipping to the title screen shows the Nintendo copyright in its restored colours, a shade from now on (#1512).
+        CopyrightRestored = true;
+        ActiveCard = null;
         ActiveSprite = TitleSprite.SuperMetroidLogo;
-        ActiveOrigin = TitleSequenceRomData.Sprites.LogoOrigin;
-        ActiveObjectPalette = TitleSequenceRomData.Sprites.TitleCharacterOffset;
-        mode7BackgroundEnabled = true;
-        mode7 = new(mode7.X.WithWhole(0), mode7.Y.WithWhole(0));
-        Zoom = TitleSequenceRomData.Scenes.IdentityScale;
+        ActiveOrigin = TitleSequenceDefinitions.Sprites.LogoOrigin;
+        ActiveColouring = TitleSequenceDefinitions.Sprites.LogoColouring;
+        // The pan returns to the floor's origin in whole pixels alone: the fractions an earlier pan left stay, as the game
+        // resets only the pan's whole pixels.
+        panPosition = panPosition.WithWhole(Offset16<FloorPixels>.Zero);
+        Zoom = FloorZoom.OwnSize;
     }
 
-    /// <summary>Opens the idle title screen at full brightness with its native demo countdown.</summary>
+    /// <summary>Opens the idle title screen at full brightness with its demo countdown.</summary>
     private void EnterTitleScreen()
     {
-        EnterImmediateTitleObjects();
+        EnterImmediateTitleScreen();
         Phase = TitleSequencePhase.TitleScreen;
-        PhaseTimer = TitleSequenceRomData.Timing.TitleScreenNtscFrames;
-        Brightness = TitleSequenceRomData.Timing.MaximumBrightness;
+        IdleTimeout = UpdateCountdown.For(TitleSequenceDefinitions.Timing.TitleScreenIdleTimeoutFrames);
+        fade.Show(DisplayBrightness.Full);
     }
 
-    /// <summary>Advances the Baby Metroid page cycle when its authored frame duration expires.</summary>
-    private void StepBabyMetroidAnimation()
-    {
-        if (--babyFrameTimer > 0)
-            return;
-
-        babyFrame = (babyFrame + 1) % TitleSequenceRomData.Vram.BabyAnimationSourcePages.Length;
-        babyFrameTimer = TitleSequenceRomData.Timing.BabyFrameDuration;
-        // The instruction list uploads the next source page; the capture shows it.
-        image = null;
-    }
-
-    /// <summary>Installs a compiled Mode 7 scene's position and scale while clearing the previous text sprite.</summary>
-    private void ApplyScene(TitleMode7SceneDefinition definition)
+    /// <summary>Enters a turning-floor scene's step at its position and zoom while clearing the previous text sprite.</summary>
+    private void ApplyScene(TitleFloorSceneDefinition definition)
     {
         Phase = definition.Phase;
-        mode7BackgroundEnabled = true;
-        Zoom = definition.Scale;
-        mode7 = new(mode7.X.WithWhole(definition.Position.X), mode7.Y.WithWhole(definition.Position.Y));
+        Zoom = definition.Zoom;
+        panPosition = panPosition.WithWhole(definition.Position);
         ActiveSprite = null;
+        ActiveCard = null;
     }
 }

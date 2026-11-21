@@ -4,7 +4,6 @@ namespace SuperMetroid.Verification.Areas.Escape;
 
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Frontend;
-using SuperMetroid.Core.Progression;
 
 /// <summary>Checks the gunship takeoff fade while state $26 continues normal gameplay updates.</summary>
 internal static class ZebesEscapeFadeVerification
@@ -13,19 +12,19 @@ internal static class ZebesEscapeFadeVerification
     /// <remarks>#1269: the earlier transition froze time and dimmed every second call, halting Samus's rise and RNG advancement in the 100% movie.</remarks>
     internal static void VerifyZebesEscapeFade()
     {
-        var game = CreateRetailGameFixture(new SuperMetroid.Core.Saves.SaveSlotStore(), renderGameplayFrames: false);
+        var game = CreateRetailGameFixture(new SuperMetroid.Core.Saves.SaveSlotStore(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps), renderGameplayFrames: false);
         game.Session.CreateGameplayRuntime(GameplayRuntimePurpose.SelectedGame);
         var runtime = game.Session.GameplayRuntime;
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
 
         game.Session.BeginZebesEscapeFade();
-        AssertEqual(SuperMetroidGameState.SamusEscapesFromZebes, game.GameState, "the takeoff publishes state $26");
+        AssertTrue(game.IsAt(EndingStep.LeavingZebes), "the takeoff publishes state $26");
         AssertTrue(!runtime.Freeze.TimeIsFrozen, "state $26 keeps gameplay time running");
 
         int calls = 0;
-        while (game.GameState == SuperMetroidGameState.SamusEscapesFromZebes)
+        while (game.IsAt(EndingStep.LeavingZebes))
         {
             game.Step(0);
             calls++;

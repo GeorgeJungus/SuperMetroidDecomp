@@ -1,24 +1,22 @@
-using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Rooms.Artwork;
-using SuperMetroid.Core.Samus.Abilities;
+using SuperMetroid.Core.Samus.Abilities.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Installation;
 
-/// <summary>Selected shared gameplay colors, common sprite pixels, and X-ray art.</summary>
+/// <summary>Selected X-ray art.</summary>
 public static class GameplayPresentationIdentity
 {
-    /// <summary>Captures named identities for the selected shared gameplay colors, common OBJ characters, and X-ray presentation.</summary>
-    /// <param name="palettes">Non-null selected gameplay base-palette catalog, not runtime animated CGRAM state.</param>
-    /// <param name="commonSprites">Non-null selected standard-object planar character atlas.</param>
+    /// <summary>Captures the named identity of the selected X-ray presentation.</summary>
     /// <param name="xray">Non-null selected reveal-operand and item/special-room overlay catalog.</param>
-    /// <returns>A new ordinal-keyed dictionary mapping the three installation domain names to decoded-content identity strings.</returns>
-    /// <remarks>Reflects already selected overrides without loading files or retaining catalogs; identities describe presentation content rather than engine revision, cartridge provenance, or active gameplay state.</remarks>
-    public static IReadOnlyDictionary<string, string> Create(
-        GameplayBasePaletteCatalog palettes, RoomCharacterAtlas commonSprites, XrayRevealVisualCatalog xray) =>
+    /// <returns>A new ordinal-keyed dictionary mapping the X-ray installation domain name to its decoded-content identity string.</returns>
+    /// <remarks>
+    /// Reflects the supplied installed content without loading files or retaining catalogs; identities describe presentation
+    /// content rather than engine revision, cartridge provenance, or active gameplay state. The gameplay base palette is a
+    /// palette document only the import reads (#1544), and the standard OBJ characters are import data the installation
+    /// never holds (#1636); the sheets composed from them carry their identity.
+    /// </remarks>
+    public static IReadOnlyDictionary<string, string> Create(InstalledXrayReveals xray) =>
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            [GameInstallationLayout.GameplayBasePaletteDirectoryName] = palettes.ContentIdentity,
-            [GameInstallationLayout.StandardObjectDirectoryName] = commonSprites.ContentIdentity,
             [GameInstallationLayout.XrayRevealVisualDirectoryName] = xray.ContentIdentity,
         };
 }

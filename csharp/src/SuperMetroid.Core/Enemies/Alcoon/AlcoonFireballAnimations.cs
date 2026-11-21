@@ -1,32 +1,34 @@
-using SuperMetroid.Core.Programs;
-using P = SuperMetroid.Core.Enemies.Alcoon.AlcoonFireballProgram;
+using SuperMetroid.Core.Animation;
+using P = SuperMetroid.Core.Enemies.Alcoon.AlcoonFireballSegment;
 using SuperMetroid.Core.Enemies.Projectiles;
 
 namespace SuperMetroid.Core.Enemies.Alcoon;
 
 /// <summary>
-/// Alcoon's fireball program (#641), in place of their bank-$86 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="AlcoonFireballFrame"/> pose and each command becomes a <see cref="EnemyProjectileCommonCue"/> with its typed operands.
+/// Alcoon's fireball animation (#641). Each
+/// frame shows a <see cref="EnemyProjectileFrameId"/> and each cue is a <see cref="EnemyProjectileCommonCue"/> with the values it acts on.
 /// </summary>
 internal static class AlcoonFireballAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<AlcoonFireballProgram, AlcoonFireballFrame, EnemyProjectileCommonCue> Programs { get; } = new(
-        new Dictionary<AlcoonFireballProgram, AnimationProgramStep<AlcoonFireballProgram, AlcoonFireballFrame, EnemyProjectileCommonCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<AlcoonFireballSegment, EnemyProjectileFrameId, EnemyProjectileCommonCue> Segments { get; } = new(
+        new Dictionary<AlcoonFireballSegment, AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue>[]>
     {
-        [P.Initial] =
+        [P.Spinning] =
         [
-            Show(0, 3),
-            Show(1, 3),
-            Show(2, 3),
-            Show(3, 3),
-            GoTo(P.Initial),
+            Show(EnemyProjectileFrameId.AlcoonFireballTurned0, 3),
+            Show(EnemyProjectileFrameId.AlcoonFireballTurned90, 3),
+            Show(EnemyProjectileFrameId.AlcoonFireballTurned180, 3),
+            Show(EnemyProjectileFrameId.AlcoonFireballTurned270, 3),
         ],
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<AlcoonFireballProgram, AlcoonFireballFrame, EnemyProjectileCommonCue> Show(int pose, int duration) => AnimationProgramStep<AlcoonFireballProgram, AlcoonFireballFrame, EnemyProjectileCommonCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    internal static IReadOnlyDictionary<AlcoonFireballSegment, Animation<AlcoonFireballSegment>> StartingAt { get; } = new Dictionary<AlcoonFireballSegment, Animation<AlcoonFireballSegment>>
+    {
+        [P.Spinning] = Animation<AlcoonFireballSegment>.Looping([Segments.Whole(P.Spinning)]),
+    };
 
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<AlcoonFireballProgram, AlcoonFireballFrame, EnemyProjectileCommonCue> GoTo(AlcoonFireballProgram program) => AnimationProgramStep<AlcoonFireballProgram, AlcoonFireballFrame, EnemyProjectileCommonCue>.GoTo(program);
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue> Show(EnemyProjectileFrameId frame, int duration) => new AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue>.Frame(frame, duration);
 }

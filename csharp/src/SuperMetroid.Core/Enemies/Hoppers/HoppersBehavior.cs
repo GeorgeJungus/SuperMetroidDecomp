@@ -1,386 +1,267 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Hoppers.Artwork;
-using System.Diagnostics.CodeAnalysis;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Enemies.Hoppers;
 
-/// <summary>The Hoppers species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>The Hoppers species owner: its per-room state, AI behaviours and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class HoppersBehavior : IEnemySpecies, IEnemyEntityFactory
+internal sealed class HoppersBehavior : IEnemySpecies, IEnemySpawnFactory<HopperSpawnSettings>
 {
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Dessgeega, EnemyDefinitionId.DessgeegaLarge, EnemyDefinitionId.Sidehopper, EnemyDefinitionId.SidehopperLarge, EnemyDefinitionId.SidehopperTourian];
 
     /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new HoppersEntity(this, slot, common);
+    public EnemyOccupant Create(RoomEnemyOccupant occupant, HopperSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) => EnemyOccupant.Running(new HoppersEntity(this, occupant, place, common, settings));
 
     /// <summary>Supplies the shared RNG seed consumed during Hopper initialization.</summary>
     private readonly EnemyRoomBinding _room;
     /// <summary>Resolves vertical and horizontal collisions in both floor and ceiling hops.</summary>
     private readonly EnemyTerrain _terrain;
 
+    /// <summary>Receives the species' sound requests, each queued as the species makes it.</summary>
+    private readonly EnemyAudioQueue _audio;
+
     /// <summary>Binds the five Hopper definitions to shared room RNG and terrain movement.</summary>
-    internal HoppersBehavior(EnemyRoomBinding room, EnemyTerrain terrain)
+    internal HoppersBehavior(EnemyRoomBinding room, EnemyTerrain terrain, EnemyAudioQueue audio)
     {
+        _audio = audio;
         _room = room;
         _terrain = terrain;
     }
 
     /// <summary>Carries out one cue of the hoppers' animations.</summary>
-    private HopperProgram? ApplyHopperCue(RoomEnemySlot slot, HopperEnemyState state, HopperCue cue)
+    private void ApplyHopperCue(RoomEnemyPlace place, HopperEnemyState state, HopperCue cue)
     {
-        switch (cue.Kind)
+        switch (cue)
         {
-            case HopperCueKind.ProcessOffScreen:
-                slot.Properties = slot.Properties.With(EnemyProperties.ProcessOffScreen);
+            case HopperCue.Signal { Kind: HopperCueKind.ProcessOffScreen }:
+                place.Processing = place.Processing.With(EnemyProcessing.OffScreen);
                 break;
-            case HopperCueKind.StopProcessingOffScreen:
-                slot.Properties = slot.Properties.Without(EnemyProperties.ProcessOffScreen);
+            case HopperCue.Signal { Kind: HopperCueKind.StopProcessingOffScreen }:
+                place.Processing = place.Processing.Without(EnemyProcessing.OffScreen);
                 break;
-            case HopperCueKind.PlaySound:
-                LastHopperSoundEffect = cue.Sound ?? throw new InvalidOperationException("A hopper sound cue has no sound.");
+            case HopperCue.PlaySound sound:
+                _audio.QueueEnemySound(sound.Sound, priority: SoundRequestPriority.Normal);
                 break;
-            case HopperCueKind.ReadyToHop:
+            case HopperCue.Signal { Kind: HopperCueKind.ReadyToHop }:
                 state.ReadyToHop = true;
                 break;
             default:
-                throw new InvalidOperationException($"Undefined {nameof(HopperCueKind)} {cue.Kind}.");
+                throw new InvalidOperationException($"Undefined hopper cue {cue}.");
         }
-        return null;
     }
 
-    /// <summary>Native global RNG seed written when a Hopper initializes.</summary>
-    private const ushort HopperRandomSeed = 37;
-    /// <summary>Terminal quadratic-speed table index used to cap the falling half of a hop.</summary>
-    private const int MaximumHopperYSpeedTableIndex = 64;
-
-    /// <summary>Ports <c>InitAI_Hopper</c> at $A3:AB09.</summary>
-    internal void InitializeHopper(RoomEnemySlot slot)
+    /// <summary>Initializes the Hopper.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal HopperEnemyState InitializeHopper(RoomEnemyPlace place, RoomEnemyOccupant occupant, HopperSpawnSettings hopperSpawnSettings)
     {
-        if (slot.Definition.VariantIndex > 3)
-        {
-            throw new InvalidDataException(
-                $"Hopper definition ${(int)slot.EnemyDefinitionPointer:X4} variant " +
-                $"{slot.Definition.VariantIndex} exceeds its four-entry animation tables.");
-        }
-        // The initializer overwrites the global RNG seed and consumes one generated value
-        // even though it never reads that value. This changes later enemy randomness and is
-        // therefore observable whenever a hopper appears earlier in population order.
-        _room.Random.Seed(HopperRandomSeed);
+        HopperKind kind = HopperAnimationChoices.KindOf(Ensure.NotNull(occupant).DefinitionId);
+        // The placement's reseed is followed by a draw it never reads, which later consumers observe.
+        _room.Random.Reseed(SpeciesRandomReseed.HopperPlacement);
         _room.Random.Generate();
 
-        var state = new HopperEnemyState
+        var state = new HopperEnemyState(HopperAction.ChooseHopSize)
         {
-            Falling = false,
-            ReadyToHop = false,
-            Variant = slot.Definition.VariantIndex,
-            UpsideDown = slot.Spawn.Population.Parameter1 != 0,
-            Function = HopperEnemyFunction.ChooseHopSize,
+            Kind = kind,
         };
-        slot.SetSpeciesState(state, state.ClearWithRecord);
 
-        SetHopperProgram(slot, state, ReadHopperProgram(state, SurfaceOf(state), HopperPhase.Landed));
-
-        // Both physics rows currently contain the same constants, but the header-dependent
-        // byte offset and two independent calculations are part of the ROM contract.
-        state.SmallHopInitialYSpeedTableIndex = CalculateInitialHopperYSpeedTableIndex(
-            jumpHeight: 4096,
-            tableIndexDelta: 3);
-        state.BigHopInitialYSpeedTableIndex = CalculateInitialHopperYSpeedTableIndex(
-            jumpHeight: 12288,
-            tableIndexDelta: 4);
+        SetHopperAnimation(place, state, ReadHopperAnimation(hopperSpawnSettings, state, HopperPhase.Landed));
+        return state;
     }
 
-    /// <summary>Ports <c>MainAI_Hopper</c> and every indirect target at $A3:ABCF-$AD56.</summary>
+    /// <summary>Runs the Hopper's current action.</summary>
     private void RunHopperMain(
-        RoomEnemySlot slot,
-        SamusState? samus,
-        RoomLevelData? level)
+        HopperSpawnSettings hopperSpawnSettings, RoomEnemyPlace place, HopperEnemyState state,
+        SamusState samus,
+        RoomLevelData level)
     {
-        HopperEnemyState state = slot.RequireSpeciesState<HopperEnemyState>();
-        switch (state.Function)
+        switch (state.Action)
         {
-            case HopperEnemyFunction.ChooseHopSize:
-                // The ROM consumes an entire frame choosing one of two setup functions.
-                state.Function = (_room.Random.Generate() & 1) == 0
-                    ? HopperEnemyFunction.PrepareSmallHop
-                    : HopperEnemyFunction.PrepareBigHop;
+            case HopperAction.ChooseHopSize:
+                // Choosing between the two hops takes a whole update.
+                state.HopSize = HopperDecisions.HopsBig.IsTakenBy(_room.Random.Generate()) ? HopperHopSize.Big : HopperHopSize.Small;
+                state.Action = HopperAction.PrepareHop;
                 return;
-            case HopperEnemyFunction.PrepareSmallHop:
-                PrepareHopperHop(state, HopperHopSize.Small);
+            case HopperAction.PrepareHop:
+                PrepareHopperHop(state);
                 return;
-            case HopperEnemyFunction.PrepareBigHop:
-                PrepareHopperHop(state, HopperHopSize.Big);
+            case HopperAction.ChooseDirection:
+                ChooseHopperDirection(place, state, samus);
                 return;
-            case HopperEnemyFunction.ChooseDirectionUpsideUp:
-                ChooseHopperDirection(slot, state, samus, HopperSurface.Floor);
+            case HopperAction.StartHop:
+                StartHopperJump(hopperSpawnSettings, place, state);
                 return;
-            case HopperEnemyFunction.ChooseDirectionUpsideDown:
-                ChooseHopperDirection(slot, state, samus, HopperSurface.Ceiling);
+            case HopperAction.Landed:
+                LandHopper(hopperSpawnSettings, place, state);
                 return;
-            case HopperEnemyFunction.StartBackwardHopUpsideUp:
-                StartHopperJump(slot, state, HopperSurface.Floor, HopperHopDirection.Backward);
+            case HopperAction.HoppingAway:
+                RunHopperHopAway(hopperSpawnSettings, place, state, level);
                 return;
-            case HopperEnemyFunction.StartForwardHopUpsideUp:
-                StartHopperJump(slot, state, HopperSurface.Floor, HopperHopDirection.Forward);
+            case HopperAction.Returning:
+                RunHopperReturn(hopperSpawnSettings, place, state, level);
                 return;
-            case HopperEnemyFunction.StartBackwardHopUpsideDown:
-                StartHopperJump(slot, state, HopperSurface.Ceiling, HopperHopDirection.Backward);
-                return;
-            case HopperEnemyFunction.StartForwardHopUpsideDown:
-                StartHopperJump(slot, state, HopperSurface.Ceiling, HopperHopDirection.Forward);
-                return;
-            case HopperEnemyFunction.Landed:
-                LandHopper(slot, state);
-                return;
-            case HopperEnemyFunction.JumpingUpsideUpBackward:
-            case HopperEnemyFunction.JumpingUpsideUpForward:
-                RequireHopperLevel(level);
-                RunHopperMovement(slot, state, level, HopperSurface.Floor);
-                return;
-            case HopperEnemyFunction.JumpingUpsideDownBackward:
-            case HopperEnemyFunction.JumpingUpsideDownForward:
-                RequireHopperLevel(level);
-                RunHopperMovement(slot, state, level, HopperSurface.Ceiling);
-                return;
-            case HopperEnemyFunction.WaitToHop:
+            case HopperAction.WaitToHop:
                 if (state.ReadyToHop)
                 {
                     state.ReadyToHop = false;
-                    state.Function = HopperEnemyFunction.ChooseHopSize;
+                    state.Action = HopperAction.ChooseHopSize;
                 }
                 return;
             default:
                 throw new InvalidDataException(
-                    $"Hopper function {state.Function?.ToString() ?? "none"} is not translated.");
+                    $"Hopper has no behaviour for action {state.Action}.");
         }
     }
 
-    /// <summary>Rejects movement dispatch before a room's collision plane is available.</summary>
-    private static void RequireHopperLevel([NotNull] RoomLevelData? level)
+    /// <summary>
+    /// Selects the chosen hop size's hop, which every hopper definition authors alike, and routes to the direction choice
+    /// for the next hop: the hop starts at its climb's place along the speed curve.
+    /// </summary>
+    private static void PrepareHopperHop(HopperEnemyState state)
     {
-        if (level is null)
-            throw new InvalidOperationException("Hopper movement requires room level data.");
+        QuadraticCurveClimb hop = state.HopSize == HopperHopSize.Big ? HopperHopDefinitions.BigHop : HopperHopDefinitions.SmallHop;
+        state.YSpeedCurvePlaceStep = hop.StepPerPass;
+        state.YSpeedCurvePlace = hop.StartPlace;
+        state.Action = HopperAction.ChooseDirection;
     }
 
-    /// <summary>Selects big or small quadratic-speed parameters and routes to the facing choice for the next hop.</summary>
-    private static void PrepareHopperHop(HopperEnemyState state, HopperHopSize size)
-    {
-        state.YSpeedTableIndexDelta = size == HopperHopSize.Big ? 4 : 3;
-        state.XVelocity = 3;
-        state.YSpeedTableIndex = size == HopperHopSize.Big
-            ? state.BigHopInitialYSpeedTableIndex
-            : state.SmallHopInitialYSpeedTableIndex;
-        state.Function = state.UpsideDown
-            ? HopperEnemyFunction.ChooseDirectionUpsideDown
-            : HopperEnemyFunction.ChooseDirectionUpsideUp;
-    }
-
-    /// <summary>Chooses the floor or ceiling hop branch from Samus's signed horizontal position relative to the actor.</summary>
+    /// <summary>Heads the hop toward Samus: left when she is left of the actor, otherwise right.</summary>
     private static void ChooseHopperDirection(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         HopperEnemyState state,
-        SamusState? samus,
-        HopperSurface surface)
+        SamusState samus)
     {
-        if (samus is null)
-            throw new InvalidOperationException("Hopper direction selection requires Samus.");
-
-        HopperHopDirection direction = unchecked((short)(samus.Position.X.Whole - slot.Position.X.Whole)) < 0
-            ? HopperHopDirection.Backward
-            : HopperHopDirection.Forward;
-        state.Function = new HopperHop(surface, direction) switch
-        {
-            (HopperSurface.Floor, HopperHopDirection.Backward) => HopperEnemyFunction.StartBackwardHopUpsideUp,
-            (HopperSurface.Floor, HopperHopDirection.Forward) => HopperEnemyFunction.StartForwardHopUpsideUp,
-            (HopperSurface.Ceiling, HopperHopDirection.Backward) => HopperEnemyFunction.StartBackwardHopUpsideDown,
-            (HopperSurface.Ceiling, HopperHopDirection.Forward) => HopperEnemyFunction.StartForwardHopUpsideDown,
-            _ => throw new InvalidOperationException($"Undefined hopper hop {surface}/{direction}."),
-        };
+        state.Heading = samus.Position.X.Whole < place.Position.X.Whole
+            ? HorizontalDirection.Left
+            : HorizontalDirection.Right;
+        state.Action = HopperAction.StartHop;
     }
 
-    /// <summary>Installs the jumping animation and negates X velocity only for the leftward branch.</summary>
-    internal static void StartHopperJump(
-        RoomEnemySlot slot,
-        HopperEnemyState state,
-        HopperSurface surface,
-        HopperHopDirection direction)
+    /// <summary>Starts the jumping animation and the hop along the chosen heading.</summary>
+    private static void StartHopperJump(HopperSpawnSettings hopperSpawnSettings, RoomEnemyPlace place, HopperEnemyState state)
     {
-        // “Backward” is the leftward branch selected when Samus is left of the actor. The
-        // initial setup always writes +3, so only this branch negates the whole-pixel word.
-        if (direction == HopperHopDirection.Backward)
-            state.XVelocity = unchecked((short)-state.XVelocity);
-
-        SetHopperProgram(slot, state, ReadHopperProgram(state, surface, HopperPhase.Jumping));
-        state.Function = new HopperHop(surface, direction) switch
-        {
-            (HopperSurface.Floor, HopperHopDirection.Backward) => HopperEnemyFunction.JumpingUpsideUpBackward,
-            (HopperSurface.Floor, HopperHopDirection.Forward) => HopperEnemyFunction.JumpingUpsideUpForward,
-            (HopperSurface.Ceiling, HopperHopDirection.Backward) => HopperEnemyFunction.JumpingUpsideDownBackward,
-            (HopperSurface.Ceiling, HopperHopDirection.Forward) => HopperEnemyFunction.JumpingUpsideDownForward,
-            _ => throw new InvalidOperationException($"Undefined hopper hop {surface}/{direction}."),
-        };
+        SetHopperAnimation(place, state, ReadHopperAnimation(hopperSpawnSettings, state, HopperPhase.Jumping));
+        state.Action = HopperAction.HoppingAway;
     }
 
-    /// <summary>Installs the landed list and returns the actor to its wait-for-hop function.</summary>
-    internal static void LandHopper(RoomEnemySlot slot, HopperEnemyState state)
+    /// <summary>Starts the landed animation and returns the actor to its wait-for-hop action.</summary>
+    private static void LandHopper(HopperSpawnSettings hopperSpawnSettings, RoomEnemyPlace place, HopperEnemyState state)
     {
-        SetHopperProgram(slot, state, ReadHopperProgram(state, SurfaceOf(state), HopperPhase.Landed));
-        state.Function = HopperEnemyFunction.WaitToHop;
+        SetHopperAnimation(place, state, ReadHopperAnimation(hopperSpawnSettings, state, HopperPhase.Landed));
+        state.Action = HopperAction.WaitToHop;
     }
 
-    /// <summary>Advances a floor or ceiling hop with native vertical-first collision and phase-dependent horizontal reversal.</summary>
-    private void RunHopperMovement(
-        RoomEnemySlot slot,
+    /// <summary>
+    /// Advances the half of a hop away from the surface with vertical-first collision. Striking the room beyond the hop, or
+    /// a wall, turns the hopper around and back toward its surface; passing the apex turns it back from the curve's start.
+    /// </summary>
+    private void RunHopperHopAway(
+        HopperSpawnSettings hopperSpawnSettings, RoomEnemyPlace place,
         HopperEnemyState state,
-        RoomLevelData level,
-        HopperSurface surface)
+        RoomLevelData level)
     {
-        bool movingAwayFromSurface = !state.Falling;
-        // Native has four movement routines: floor actors use the negative half while
-        // jumping and the positive half while falling; ceiling actors do the inverse.
-        // Inequality expresses that table exactly. Equality reverses both phases, making
-        // each actor collide with its starting surface and then migrate to the opposite one.
-        bool useNegativeSpeed = (surface == HopperSurface.Ceiling) != movingAwayFromSurface;
-        int verticalDisplacement = EnemyMath.ReadQuadraticEnemySpeed(
-            checked((ushort)state.YSpeedTableIndex),
-            negative: useNegativeSpeed);
-
-        // Every native movement entry resolves Y first. A collision while rising reverses
-        // X and changes to the falling half without performing horizontal motion that frame.
-        // A collision while falling installs Landed and likewise ends the frame immediately.
-        if (_terrain.MoveEnemyVertically(level, slot, verticalDisplacement))
+        // A floor hopper rises away from the floor; a ceiling hopper drops away from the ceiling.
+        VerticalDirection away = HopperSurfaces.AwayFrom(SurfaceOf(hopperSpawnSettings));
+        // A collision with the room beyond reverses X and turns the hop back without horizontal motion that update.
+        if (_terrain.MoveEnemyVertically(level, place, state.YSpeedCurvePlace.Speed.Toward(away)))
         {
-            if (movingAwayFromSurface)
-            {
-                state.XVelocity = unchecked((short)-state.XVelocity);
-                state.Falling = true;
-            }
-            else
-            {
-                state.Falling = false;
-                state.Function = HopperEnemyFunction.Landed;
-            }
+            state.Heading = state.Heading.Reversed();
+            state.Action = HopperAction.Returning;
             return;
         }
 
-        int horizontalDisplacement = SnesSixteenSixteen.FromWhole(state.XVelocity);
-        if (_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, slot, horizontalDisplacement))
+        if (MoveHopperHorizontally(place, state, level))
         {
-            state.XVelocity = unchecked((short)-state.XVelocity);
-            if (movingAwayFromSurface)
-            {
-                // Rising code treats a wall exactly like a ceiling/floor interruption and
-                // immediately enters the falling half. Falling code only reverses X.
-                state.Falling = true;
-                return;
-            }
-        }
-
-        if (movingAwayFromSurface)
-        {
-            // The cartridge stores the decremented record and branches on its sign: a record below zero is the apex,
-            // replaced by zero as the hop turns back toward the surface.
-            int next = state.YSpeedTableIndex - state.YSpeedTableIndexDelta;
-            if (next < 0)
-            {
-                state.YSpeedTableIndex = 0;
-                state.Falling = true;
-            }
-            else
-            {
-                state.YSpeedTableIndex = next;
-            }
+            // A hopper that meets a wall on its way out turns back at once, as at the room beyond.
+            state.Action = HopperAction.Returning;
             return;
         }
 
-        // The cartridge caps the returning record by the sign of its word difference from the cap; both stay far
-        // below the word's sign bit, so that is the ordinary minimum.
-        state.YSpeedTableIndex = Math.Min(
-            state.YSpeedTableIndex + state.YSpeedTableIndexDelta,
-            MaximumHopperYSpeedTableIndex);
+        // A step back past the curve's start is the apex: the hop turns back toward the surface from the curve's start.
+        QuadraticSpeedCurvePlace next = state.YSpeedCurvePlace - state.YSpeedCurvePlaceStep;
+        if (next.IsNegative)
+        {
+            state.YSpeedCurvePlace = QuadraticSpeedCurvePlace.Start;
+            state.Action = HopperAction.Returning;
+        }
+        else
+        {
+            state.YSpeedCurvePlace = next;
+        }
     }
 
-    /// <summary>Accumulates the native unaligned quadratic-speed words until the authored jump height is reached.</summary>
-    internal static ushort CalculateInitialHopperYSpeedTableIndex(
-        ushort jumpHeight,
-        ushort tableIndexDelta)
+    /// <summary>
+    /// Advances the half of a hop back to the surface with vertical-first collision: meeting the surface lands the hopper
+    /// at once, and a wall only turns it around.
+    /// </summary>
+    private void RunHopperReturn(
+        HopperSpawnSettings hopperSpawnSettings, RoomEnemyPlace place,
+        HopperEnemyState state,
+        RoomLevelData level)
     {
-        ushort tableIndex = 0;
-        ushort accumulatedHeight = 0;
-        for (int iteration = 0; iteration < ushort.MaxValue; iteration++)
+        // A floor hopper drops back to the floor; a ceiling hopper rises back to the ceiling.
+        VerticalDirection back = HopperSurfaces.AwayFrom(SurfaceOf(hopperSpawnSettings)).Reversed();
+        if (_terrain.MoveEnemyVertically(level, place, state.YSpeedCurvePlace.Speed.Toward(back)))
         {
-            tableIndex = unchecked((ushort)(tableIndex + tableIndexDelta));
-
-            // $A3:ABAF deliberately reads at table+1: the word consists of the subspeed's
-            // high byte and speed's low byte. A naturally aligned 16-bit read changes every
-            // initial jump index, so retain this odd unaligned cartridge access literally.
-            ushort heightIncrement = EnemyQuadraticSpeedDefinitions.ReadWord(tableIndex * 8 + 1);
-            accumulatedHeight = unchecked((ushort)(accumulatedHeight + heightIncrement));
-            if (unchecked((short)(accumulatedHeight - jumpHeight)) >= 0)
-                return tableIndex;
+            state.Action = HopperAction.Landed;
+            return;
         }
 
-        throw new InvalidDataException(
-            "Hopper initial-speed calculation did not reach its ROM jump height.");
+        MoveHopperHorizontally(place, state, level);
+
+        // The returning hop speeds up no further than its fastest mark.
+        state.YSpeedCurvePlace = QuadraticSpeedCurvePlace.Min(
+            state.YSpeedCurvePlace + state.YSpeedCurvePlaceStep,
+            HopperHopDefinitions.FastestReturnPlace);
     }
 
-    /// <summary>Selects the program for this variant's facing and jumping or landing half.</summary>
-    private static HopperProgram ReadHopperProgram(
-        HopperEnemyState state,
-        HopperSurface surface,
-        HopperPhase phase) =>
-        HopperAnimationDefinitions.Program(state.Variant, surface, phase);
-
-    /// <summary>The surface the population's first parameter placed this hopper on.</summary>
-    private static HopperSurface SurfaceOf(HopperEnemyState state) =>
-        state.UpsideDown ? HopperSurface.Ceiling : HopperSurface.Floor;
-
-    /// <summary>Starts a new animation with a one-tick countdown.</summary>
-    private static void SetHopperProgram(
-        RoomEnemySlot slot,
-        HopperEnemyState state,
-        HopperProgram program)
+    /// <summary>Moves the hopper its hop's horizontal speed along its heading, turning it around at a wall it meets.</summary>
+    /// <returns>Whether the hopper met a wall.</returns>
+    private bool MoveHopperHorizontally(RoomEnemyPlace place, HopperEnemyState state, RoomLevelData level)
     {
-        state.Program = AnimationProgramCursor<HopperProgram>.Start(program);
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
+        SignedSixteenSixteen horizontalDisplacement = SignedSixteenSixteen.FromWholePixels(state.XVelocity);
+        if (!_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, place, horizontalDisplacement))
+            return false;
+        state.Heading = state.Heading.Reversed();
+        return true;
     }
 
-    /// <summary>Ports Hoppers's main AI.</summary>
-    internal void RunHoppersMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
+    /// <summary>The surface the hopper's placement mounts it on (#2474), which decides which way is up for its hops.</summary>
+    private static HopperSurface SurfaceOf(HopperSpawnSettings hopperSpawnSettings) => hopperSpawnSettings.Surface;
+
+    /// <summary>Selects the animation for this kind on its surface in its jumping or landing half.</summary>
+    private static HopperSegment ReadHopperAnimation(HopperSpawnSettings hopperSpawnSettings, HopperEnemyState state, HopperPhase phase) =>
+        HopperAnimationChoices.Animation(state.Kind, SurfaceOf(hopperSpawnSettings), phase);
+
+    /// <summary>Starts a new animation, its first step playing on the next update.</summary>
+    private static void SetHopperAnimation(
+        RoomEnemyPlace place,
+        HopperEnemyState state,
+        HopperSegment segment)
     {
-        RunHopperMain(slot, frame.Samus, frame.Level);
+        state.Playback = EnemyAnimationPlayback.Start(place, HopperAnimations.StartingWith(segment));
+    }
+
+    /// <summary>Runs the hoppers' main AI.</summary>
+    internal void RunHoppersMainAi(HopperSpawnSettings hopperSpawnSettings, RoomEnemyPlace place, HopperEnemyState hopperEnemyState, IEnemyAiFrame frame)
+    {
+        RunHopperMain(hopperSpawnSettings, place, hopperEnemyState, frame.Samus, frame.Level);
     }
 
     /// <summary>Advances Hoppers's typed animation.</summary>
-    internal void AdvanceHoppersTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
+    internal void AdvanceHoppersTypedAnimation(RoomEnemyPlace place, HopperEnemyState state)
     {
-        if (!EnemyProgramAnimation.Expire(slot))
+        if (!place.AnimationClock.Expire())
             return;
-        HopperEnemyState state = slot.RequireSpeciesState<HopperEnemyState>();
-        AnimationProgramCursor<HopperProgram> cursor = state.Program;
-        EnemyProgramAnimation.Run(slot, HopperAnimations.Programs, ref cursor, HopperFrameDefinitions.ShownFrames.Of,
-            (cue, _) => ApplyHopperCue(slot, state, cue));
-        state.Program = cursor;
-    }
-
-    /// <summary>Last library-two sound emitted by a Hopper instruction this enemy pass, admitted through the native Max6 queue entry; null means no request.</summary>
-    public SoundEffectId? LastHopperSoundEffect { get; private set; }
-
-    /// <inheritdoc/>
-    public void BeginEnemyFrame(RoomEnemyFrame frame)
-    {
-        LastHopperSoundEffect = null;
-    }
-
-    /// <summary>Queues this frame's published sound effects through the shared enemy audio queue, in the retail queue limits.</summary>
-    internal void QueueLegacySounds(EnemyAudioQueue audio)
-    {
-        if (LastHopperSoundEffect is SoundEffectId sound)
-            audio.QueueEnemySound(sound, maximumQueued: 6);
+        AnimationPlayback<HopperSegment> playback = state.Playback;
+        EnemyAnimationPlayback.Play(place, HopperAnimations.Segments, ref playback,
+            cue =>
+            {
+                ApplyHopperCue(place, state, cue);
+                return null;
+            });
+        state.Playback = playback;
     }
 }

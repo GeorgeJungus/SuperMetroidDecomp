@@ -1,5 +1,4 @@
 using SuperMetroid.Verification.Samus.Projectiles;
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Runtime;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
@@ -12,6 +11,7 @@ namespace SuperMetroid.Verification.Enemies.Artwork;
 
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Progression;
 
 /// <summary>Confirms an enemy's empty extended frame cannot receive a beam hit before its next solid frame.</summary>
 internal static class EmptyExtendedFrameShotsVerification
@@ -26,30 +26,30 @@ internal static class EmptyExtendedFrameShotsVerification
     {
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         SuperMetroidRuntime runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true);
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.MiniKraid);
-        RoomEnemySlot pirate = runtime.Enemies.SlotTable.Slots.First(slot => slot.EnemyDefinitionPointer == EnemyDefinitionId.PirateGreenWalking);
-        SamusState samus = runtime.Player.IntroducedSamus;
-        samus.Control.LockHandlers();
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.MiniKraid);
+        RoomEnemyPlace pirate = runtime.Enemies.Places.InUpdateOrder.First(place => place.Holds(EnemyDefinitionId.PirateGreenWalking));
+        SamusState samus = runtime.Player.Samus;
+        samus.Control.LockOutPlayer();
 
         // Native update 37306: the pirate at ($1F4,$A0) on $804F, the charged beam at ($1F2,$A3).
         pirate.Position = pirate.Position.WithWhole(new(0x01f4, 0x00a0));
-        pirate.SpritemapPointer = CommonEnemyEmptyExtendedFrameDefinitions.Frame;
-        pirate.InstructionTimer = NativeCountdown.Start(0x7fff);
+        pirate.SpritemapPointer = CommonEnemyEmptyFrameToolingDefinitionsConstants.Frame;
+        pirate.AnimationClock.HoldFor(0x7fff);
         int health = pirate.Health;
-        runtime.Enemies.ProcessingWindow.PrepareEnemyProcessingList(pirate.Position.Whole);
+        runtime.Enemies.PrepareEnemyProcessingList(pirate.Position.Whole);
 
-        SamusProjectileSlot shot = runtime.Projectiles.Slots[0];
-        shot.Type = 0x9010; shot.Damage = 60; shot.Direction = 7;
-        shot.Position = shot.Position.WithWhole(new(0x01f2, 0x00a3));
-        shot.Radius = new(8, 8);
-        shot.Cursor = ProjectileFixtureCursors.Active; shot.InstructionTimer = NativeCountdown.Start(1);
-        int hits = runtime.Enemies.Collision.ResolveOrdinaryProjectileHits(runtime.Projectiles, runtime.BombProjectiles, samus,
-            onlyNativeEnemyIndex: pirate.NativeIndex);
+        SamusProjectile shot = runtime.Projectiles.Shots[0];
+        shot.Occupy(SamusProjectileType.Beam(SamusBeamCombination.Power, charged: true), 60); shot.HeldShot().Direction = SamusProjectileDirection.Left;
+        shot.HeldShot().Position = shot.Position.WithWhole(new(0x01f2, 0x00a3));
+        shot.HeldShot().Radius = new(8, 8);
+        shot.HeldShot().Animation = ProjectileFixturePlaybacks.Active();
+        runtime.Enemies.Collision.ResolveOrdinaryProjectileHit(runtime.Projectiles, runtime.BombProjectiles, runtime.Room.LoadedRoom.Area, samus,
+            pirate.HeldOccupant(), Position16<RoomPixels>.Zero);
 
-        AssertEqual(0, hits, "the empty extended frame takes no projectile hit");
+        AssertTrue(!shot.IsSpent, "the empty extended frame takes no projectile hit: the beam flies on");
         AssertEqual(health, pirate.Health, "the beam over the empty frame deals no damage");
         Console.WriteLine("  Empty extended frame: a beam over $804F leaves the pirate untouched.");
     }

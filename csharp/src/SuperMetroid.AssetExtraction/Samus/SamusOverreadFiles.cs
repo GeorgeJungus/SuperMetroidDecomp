@@ -1,85 +1,56 @@
-using System.Security.Cryptography;
+using SuperMetroid.Core.Rooms.LevelData;
 using System.Text.Json;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Samus;
+using SuperMetroid.Core.Compatibility;
 
 namespace SuperMetroid.AssetExtraction.Samus;
 
-/// <summary>Extracts the cartridge bytes Samus's glitch paths read as data (owner question 3).</summary>
-[CpuBusBoundary("codec: cartridge bytes Samus's glitch paths read → SamusOverreadCatalog")]
+/// <summary>
+/// Extracts what Samus's glitch paths read past their data, decoded from the player's cartridge into each read's domain
+/// result (owner question 3, #1474), and loads it as the Samus overread services.
+/// </summary>
 public static class SamusOverreadFiles
 {
-    /// <summary>Writes every overread range as base-64 JSON with a hashed manifest, then validates the result.</summary>
-    /// <param name="bus">Cartridge source for the ranges.</param>
-    /// <param name="directory">Destination directory, created if absent; an existing file and manifest are replaced.</param>
-    /// <param name="sourceCartridgeSha256">Identity written into the manifest; validation requires the supported cartridge.</param>
-    /// <exception cref="InvalidDataException">The written file has an unexpected shape, digest or provenance.</exception>
-    public static void Extract(ISnesAddressSpace bus, string directory, string sourceCartridgeSha256)
+    /// <summary>
+    /// Decodes every glitch read and writes the results as JSON. No manifest is written (#1693): the document names its own
+    /// format, and the cartridge it was decoded from is the installation receipt's. The colours Samus's palette loaders read
+    /// past their tables are not decoded: each of her colour cycles shows only its own colours (#1736).
+    /// </summary>
+    /// <param name="bus">Cartridge source for the reads.</param>
+    /// <param name="directory">Destination directory, created if absent; an existing file is replaced.</param>
+    public static void Extract(ISnesAddressSpace bus, string directory)
     {
         Ensure.NotNull(bus);
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
-        IImportCartridgeSource cartridge = CartridgeImportSource.Require(bus);
+        IImportCartridgeSource cartridge = bus;
         Directory.CreateDirectory(directory);
-        var document = new SamusOverreadDocument(
-            SamusOverreadFormat.Version,
-            Range(cartridge, SamusOverreadSourceDefinitions.SpacetimeCopySource, SamusOverreadDefinitions.SpacetimeCopySourceByteCount),
-            Range(cartridge, SamusOverreadSourceDefinitions.SpeedBoosterGrappleCode,
-                SamusOverreadDefinitions.SpeedBoosterGrappleCodeColorCount * sizeof(ushort)),
-            Range(cartridge, SamusOverreadSourceDefinitions.HudPrecedingPostureBytes, SamusOverreadDefinitions.HudPrecedingPostureByteCount),
-            Range(cartridge, SamusOverreadSourceDefinitions.HudFollowingPostureBytes, SamusOverreadDefinitions.HudFollowingPostureByteCount),
-            Range(cartridge, SamusOverreadSourceDefinitions.TrailSelectorAdjacentCode,
-                SamusOverreadDefinitions.TrailSelectorAdjacentWordCount * sizeof(ushort)),
-            Range(cartridge, SamusOverreadSourceDefinitions.TrailCoordinateAdjacentCode,
-                SamusOverreadDefinitions.TrailCoordinateAdjacentByteCount));
-        byte[] bytes = SamusOverreadCatalog.Write(document);
+        SamusOverreadDocument document = SamusOverreadDecoding.Decode(cartridge);
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(document, SamusOverreadFormat.JsonOptions);
         File.WriteAllBytes(Path.Combine(directory, SamusOverreadFormat.FileName), bytes);
-        File.WriteAllBytes(Path.Combine(directory, SamusOverreadFormat.ManifestFileName),
-            JsonSerializer.SerializeToUtf8Bytes(
-                new Manifest(SamusOverreadFormat.Version, sourceCartridgeSha256, Convert.ToHexString(SHA256.HashData(bytes))),
-                SamusOverreadFormat.JsonOptions));
-        _ = Load(directory);
     }
 
-    /// <summary>Validates the installed file's provenance and digest, then loads it.</summary>
-    /// <param name="directory">Installed overread directory holding the file and its manifest.</param>
-    /// <exception cref="InvalidDataException">The manifest, digest, provenance or file shape is invalid.</exception>
-    public static SamusOverreadCatalog Load(string directory)
+    /// <summary>Loads the installed file, as the player may have edited it.</summary>
+    /// <param name="directory">Installed overread directory holding the file.</param>
+    /// <param name="straddledTerrain">
+    /// The installed terrain a Wave shot's scan past the room's ceiling finds straddling two blocks, which the projectiles'
+    /// group of services carries (#1612).
+    /// </param>
+    /// <exception cref="InvalidDataException">The file's format or shape is invalid.</exception>
+    public static SamusOverreadServices Load(string directory, StraddledTerrain<RoomTerrainBlock> straddledTerrain) =>
+        SamusOverreadServicesReader.Read(LoadDocument(directory), straddledTerrain);
+
+
+    /// <summary>Reads the overread document in <paramref name="directory"/>; its readers check its format.</summary>
+    private static SamusOverreadDocument LoadDocument(string directory)
     {
-        Manifest manifest;
-        try
-        {
-            manifest = JsonSerializer.Deserialize<Manifest>(
-                File.ReadAllBytes(Path.Combine(directory, SamusOverreadFormat.ManifestFileName)), SamusOverreadFormat.JsonOptions) ??
-                throw new InvalidDataException("Samus overread manifest is empty.");
-        }
-        catch (JsonException error)
-        {
-            throw new InvalidDataException("Invalid Samus overread manifest.", error);
-        }
-        if (manifest.Version != SamusOverreadFormat.Version ||
-            !string.Equals(manifest.SourceCartridgeSha256, SupportedCartridge.Sha256, StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("Samus overread manifest does not match the pinned cartridge.");
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         byte[] bytes = File.ReadAllBytes(Path.Combine(directory, SamusOverreadFormat.FileName));
-        if (!string.Equals(manifest.FileSha256, Convert.ToHexString(SHA256.HashData(bytes)), StringComparison.OrdinalIgnoreCase))
-            throw new InvalidDataException("Installed Samus overread file failed its manifest hash.");
-        return SamusOverreadCatalog.Load(new MemoryStream(bytes, writable: false));
+        return Document(new MemoryStream(bytes, writable: false));
     }
 
-    /// <summary>Checks the installed file's provenance, digest and shape.</summary>
-    /// <param name="directory">Installed overread directory.</param>
-    public static void ValidateStock(string directory) => _ = Load(directory);
-
-    /// <summary>Reads <paramref name="length"/> cartridge bytes from <paramref name="address"/> as base-64 text.</summary>
-    private static string Range(IImportCartridgeSource cartridge, int address, int length)
-    {
-        var bytes = new byte[length];
-        for (int offset = 0; offset < length; offset++)
-            bytes[offset] = cartridge.ReadCartridgeByte(address + offset);
-        return Convert.ToBase64String(bytes);
-    }
-
-    /// <summary>Records the schema, cartridge identity and file digest checked on load.</summary>
-    private sealed record Manifest(int Version, string SourceCartridgeSha256, string FileSha256);
+    /// <summary>Parses an overread document.</summary>
+    private static SamusOverreadDocument Document(Stream json) =>
+        JsonAssetDocument.Read<SamusOverreadDocument>(json, SamusOverreadFormat.JsonOptions, "Samus overread");
 }

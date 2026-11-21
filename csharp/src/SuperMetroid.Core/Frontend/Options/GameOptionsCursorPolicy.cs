@@ -1,26 +1,22 @@
 namespace SuperMetroid.Core.Frontend.Options;
 
-/// <summary>Named options-phase selection corresponding to $82:F2ED..F306.</summary>
+/// <summary>Named options-phase cursor selection.</summary>
 /// <remarks>
-/// Native phases 2/3/B select the primary page, 7 controller and 8 special.
-/// Dissolve 5/6, scroll 9/A and start-game fade C select zero, meaning the installed
-/// hidden anchor, as does start-game handoff 4 (<see cref="GameOptionsPhase.StartGame"/>).
-/// Native startup phases 0/1 (<see cref="GameOptionsPhase.FinishFadingOut"/> and
-/// <see cref="GameOptionsPhase.LoadingMenu"/>) also select zero. No pointer
-/// array or generated selection cache is retained. Forged managed phases reject.
+/// The fade-in, main and fade-out-to-file-select phases show the primary page's cursor, and the controller and special
+/// settings phases their own. The dissolves, the controller page's scrolls, the start-game fade and handoff and the
+/// opening black hold show no cursor (#1775). Undefined phases reject.
 /// </remarks>
 internal static class GameOptionsCursorPolicy
 {
-    /// <summary>Selects the primary, controller, or special page for visible phases; transitional phases use the hidden anchor.</summary>
-    internal static GameOptionsPage? Select(GameOptionsPhase phase) => phase switch
+    /// <summary>The page whose cursor a phase shows, or none during a transition.</summary>
+    internal static GameOptionsPage? Select(GameOptionsPhase phase, GameOptionsPage page) => phase switch
     {
-        GameOptionsPhase.FadeIn or GameOptionsPhase.Main or GameOptionsPhase.FadeOutToFileSelect => GameOptionsPage.Primary,
-        GameOptionsPhase.ControllerSettings => GameOptionsPage.Controller,
-        GameOptionsPhase.SpecialSettings => GameOptionsPage.Special,
+        GameOptionsPhase.FadeIn or GameOptionsPhase.FadeOutToFileSelect => GameOptionsPage.Primary,
+        GameOptionsPhase.Browsing => page,
         GameOptionsPhase.DissolveOut or GameOptionsPhase.DissolveIn or
             GameOptionsPhase.ScrollControllerDown or GameOptionsPhase.ScrollControllerUp or
             GameOptionsPhase.FadeOutToIntro or GameOptionsPhase.StartGame or
-            GameOptionsPhase.FinishFadingOut or GameOptionsPhase.LoadingMenu => null,
+            GameOptionsPhase.BlackHold => null,
         _ => throw new ArgumentOutOfRangeException(nameof(phase)),
     };
 }

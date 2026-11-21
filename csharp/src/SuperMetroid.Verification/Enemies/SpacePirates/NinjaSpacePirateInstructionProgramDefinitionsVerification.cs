@@ -1,19 +1,21 @@
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Enemies.SpacePirates;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Rooms.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
 namespace SuperMetroid.Verification.Enemies.SpacePirates;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.Enemies;
+using SuperMetroid.AssetExtraction.Rooms;
+using SuperMetroid.AssetExtraction.Rooms.Artwork;
+using SuperMetroid.AssetExtraction.Enemies.Artwork;
 
 /// <summary>Checks compiled ninja Space Pirate programs, frame selectors, and attack callbacks.</summary>
 internal static class NinjaSpacePirateInstructionProgramDefinitionsVerification
@@ -27,16 +29,16 @@ internal static class NinjaSpacePirateInstructionProgramDefinitionsVerification
 
     /// <summary>Checks the typed programs against the cartridge and exercises all twenty programs and the claw and dive effects.</summary>
     internal static void VerifyNinjaSpacePirateInstructionProgramDefinitions(
-        SuperMetroidAddressSpace rom)
+        CartridgeImportAddressSpace rom)
     {
         Suite(nameof(NinjaSpacePirateAnimationsVerification.VerifyNinjaSpacePirateAnimations), () => NinjaSpacePirateAnimationsVerification.VerifyNinjaSpacePirateAnimations(rom));
 
         // The initializer requires the installed shared gold-Pirate palette.
         // Import its exact native colors into this bounded instruction fixture.
-        var colors = new PaletteRgb5[EnemyPaletteSheet.ColorCount];
+        var colors = new PaletteRgb5[EnemyPaletteSheetFile.ColorCount];
         for (int color = 0; color < colors.Length; color++)
         {
-            ushort word = CartridgeImportSource.Require(rom).ReadCartridgeWord((NinjaSpacePiratePaletteDefinitions.SharedGoldPirateSource + color * 2));
+            ushort word = rom.ReadCartridgeWord((NinjaSpacePiratePaletteDefinitions.SharedGoldPirateSource + color * 2));
             colors[color] = new PaletteRgb5 { Red = word & 31, Green = word >> 5 & 31, Blue = word >> 10 & 31 };
         }
         // This instruction-only fixture never renders character graphics, but the
@@ -46,59 +48,59 @@ internal static class NinjaSpacePirateInstructionProgramDefinitionsVerification
         using var tilePng = new MemoryStream();
         IndexedPng.Write(tilePng, size, pixels, SnesGraphics.DiagnosticPalette(16));
         tilePng.Position = 0;
-        var artwork = EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>
+        var artwork = EnemyTileSourceArtwork.FromArtworkForVerification(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.EnemyArtworkParts with { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>
             {
-                [EnemyDefinitionId.PirateGoldWall] = RoomCharacterAtlas.Load(tilePng, RoomCharacterAtlasFormat.BytesPerTile),
+                [EnemyDefinitionId.PirateGoldWall] = RoomCharacterAtlasPng.Read(tilePng, RoomCharacterAtlasFormat.BytesPerTile),
             }, Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>
             {
-                [EnemyDefinitionId.PirateGoldWall] = EnemyPaletteSheet.Load(new MemoryStream(
-                    EnemyPaletteSheet.Write(new EnemyPaletteSheetDocument { Version = 1, Colors = colors }))),
+                [EnemyDefinitionId.PirateGoldWall] = EnemyPaletteSheetFile.Read(new MemoryStream(
+                    EnemyPaletteSheetFile.Write(new EnemyPaletteSheetDocument { Version = 1, Colors = colors }))),
             } });
-        NinjaSpacePirateProgram[] programs =
+        NinjaSpacePirateSegment[] programs =
         [
-            NinjaSpacePirateProgram.ClawAttackLeft,
-            NinjaSpacePirateProgram.SpinJumpLeft,
-            NinjaSpacePirateProgram.ActiveFacingLeft,
-            NinjaSpacePirateProgram.FlinchFacingLeft,
-            NinjaSpacePirateProgram.DivekickLeftJump,
-            NinjaSpacePirateProgram.DivekickLeftDive,
-            NinjaSpacePirateProgram.WalkToLeftPost,
-            NinjaSpacePirateProgram.InitialFacingLeft,
-            NinjaSpacePirateProgram.LandFacingLeft,
-            NinjaSpacePirateProgram.KickFacingLeft,
-            NinjaSpacePirateProgram.ClawAttackRight,
-            NinjaSpacePirateProgram.SpinJumpRight,
-            NinjaSpacePirateProgram.ActiveFacingRight,
-            NinjaSpacePirateProgram.FlinchFacingRight,
-            NinjaSpacePirateProgram.DivekickRightJump,
-            NinjaSpacePirateProgram.DivekickRightDive,
-            NinjaSpacePirateProgram.WalkToRightPost,
-            NinjaSpacePirateProgram.InitialFacingRight,
-            NinjaSpacePirateProgram.LandFacingRight,
-            NinjaSpacePirateProgram.KickFacingRight,
+            NinjaSpacePirateSegment.ClawAttackLeft,
+            NinjaSpacePirateSegment.SpinJumpLeft,
+            NinjaSpacePirateSegment.ActiveFacingLeft,
+            NinjaSpacePirateSegment.FlinchFacingLeft,
+            NinjaSpacePirateSegment.DivekickLeftJump,
+            NinjaSpacePirateSegment.DivekickLeftDive,
+            NinjaSpacePirateSegment.WalkToLeftPost,
+            NinjaSpacePirateSegment.AwaitingSamusFacingLeft,
+            NinjaSpacePirateSegment.LandFacingLeft,
+            NinjaSpacePirateSegment.KickFacingLeft,
+            NinjaSpacePirateSegment.ClawAttackRight,
+            NinjaSpacePirateSegment.SpinJumpRight,
+            NinjaSpacePirateSegment.ActiveFacingRight,
+            NinjaSpacePirateSegment.FlinchFacingRight,
+            NinjaSpacePirateSegment.DivekickRightJump,
+            NinjaSpacePirateSegment.DivekickRightDive,
+            NinjaSpacePirateSegment.WalkToRightPost,
+            NinjaSpacePirateSegment.AwaitingSamusFacingRight,
+            NinjaSpacePirateSegment.LandFacingRight,
+            NinjaSpacePirateSegment.KickFacingRight,
         ];
 
-        foreach (NinjaSpacePirateProgram program in programs)
+        foreach (NinjaSpacePirateSegment program in programs)
         {
-            (RoomEnemySystem enemies, RoomEnemySlot slot, SamusState samus) = CreateSystem();
-            (enemies.NinjaSpacePirateStates[0] ?? throw new InvalidOperationException("Verification requires the initialized ninja state.")).Program =
-                AnimationProgramCursor<NinjaSpacePirateProgram>.Start(program);
-            slot.InstructionTimer = NativeCountdown.Start(1);
-            RunFrames(enemies, slot, samus, 140);
+            (RoomEnemySystem enemies, RoomEnemyPlace place, SamusState samus) = CreateSystem();
+            (enemies.NinjaSpacePirateStates[0] ?? throw new InvalidOperationException("Verification requires the initialized ninja state.")).Playback =
+                new(NinjaSpacePirateAnimations.StartingWith(program), AnimationPlace.StartOfAnimation);
+            place.AnimationClock.StepOnNextUpdate();
+            RunFrames(enemies, place, samus, 140);
         }
 
         Suite(nameof(VerifyClawAttack), () => VerifyClawAttack(
-            NinjaSpacePirateProgram.ClawAttackLeft,
+            NinjaSpacePirateSegment.ClawAttackLeft,
             expectedFirstXOffset: -32));
         Suite(nameof(VerifyClawAttack), () => VerifyClawAttack(
-            NinjaSpacePirateProgram.ClawAttackRight,
+            NinjaSpacePirateSegment.ClawAttackRight,
             expectedFirstXOffset: 32));
         Suite(nameof(VerifyDive), () => VerifyDive(
-            NinjaSpacePirateProgram.DivekickLeftDive,
-            NinjaSpacePirateFunction.DivekickLeftDive));
+            NinjaSpacePirateSegment.DivekickLeftDive,
+            HorizontalDirection.Left));
         Suite(nameof(VerifyDive), () => VerifyDive(
-            NinjaSpacePirateProgram.DivekickRightDive,
-            NinjaSpacePirateFunction.DivekickRightDive));
+            NinjaSpacePirateSegment.DivekickRightDive,
+            HorizontalDirection.Right));
         Suite(nameof(VerifyDiveLanding), () => VerifyDiveLanding(movingRight: false));
         Suite(nameof(VerifyDiveLanding), () => VerifyDiveLanding(movingRight: true));
         Suite(nameof(VerifyDivekickRiseSpeed), () => VerifyDivekickRiseSpeed(movingRight: false));
@@ -112,21 +114,21 @@ internal static class NinjaSpacePirateInstructionProgramDefinitionsVerification
         // dive's Y fraction. The contributed lowc movie lands one with a fraction of $0780 (update 111,288).
         void VerifyDiveLanding(bool movingRight)
         {
-            (RoomEnemySystem enemies, RoomEnemySlot slot, SamusState _) = CreateSystem();
+            (RoomEnemySystem enemies, RoomEnemyPlace place, SamusState _) = CreateSystem();
             NinjaSpacePirateEnemyState state = enemies.NinjaSpacePirateStates[0]
                 ?? throw new InvalidOperationException("Verification requires the initialized ninja state.");
             const ushort diveFraction = 1920;
-            slot.Position = slot.Position.WithFractionY(diveFraction);
+            place.Position = place.Position.WithFractionY(diveFraction);
             // One speed step left: the dive ends after this movement, wherever it is.
-            state.Speed = new SnesSignedEightEight(64);
-            var level = new RoomLevelData(new Extent16<RoomBlocks>(32, 32),
-                new RoomLevelPlanes(new ushort[1024], new byte[1024], new ushort[1024]), new byte[8]);
-            enemies.NinjaSpacePirateBehavior.StepNinjaPirateDive(slot, state, level, movingRight ? HorizontalDirection.Right : HorizontalDirection.Left);
-            AssertEqual(movingRight ? NinjaSpacePirateFunction.DivekickRightWalkToPost : NinjaSpacePirateFunction.DivekickLeftWalkToPost,
-                state.Function, $"ninja Pirate dive {(movingRight ? "right" : "left")} lands");
-            AssertEqual(state.SpawnPosition.Y, slot.Position.Y.Whole, "the landing restores the spawn row");
+            state.DiveSpeed = new SignedEightEight(64);
+            RoomLevelData level = VerificationHelpersVerification.CreateEmptyRoom(new(32, 32));
+            enemies.NinjaSpacePirateBehavior.StepNinjaPirateDive(place, state, level, movingRight ? HorizontalDirection.Right : HorizontalDirection.Left);
+            AssertEqual(NinjaSpacePirateAction.DivekickWalkToPost, state.Action, $"ninja Pirate dive {(movingRight ? "right" : "left")} lands");
+            AssertEqual(movingRight ? HorizontalDirection.Right : HorizontalDirection.Left, state.Heading,
+                $"ninja Pirate dive {(movingRight ? "right" : "left")} walks back its way (#2165)");
+            AssertEqual(state.SpawnPosition.Y, place.Position.Y.Whole, "the landing restores the spawn row");
             // This last descent adds the speed's low byte to the fraction ($B2:F9D5) before the landing.
-            AssertEqual((ushort)(diveFraction + 64), slot.Position.Y.Fraction, "the landing keeps the dive's Y fraction");
+            AssertEqual((ushort)(diveFraction + 64), place.Position.Y.Fraction, "the landing keeps the dive's Y fraction");
         }
 
         // Drives the divekick rise through production main AI. Each update raises the Pirate by the speed's whole
@@ -137,36 +139,39 @@ internal static class NinjaSpacePirateInstructionProgramDefinitionsVerification
         {
             const ushort initialDiveSpeed = 1536;
             const int speedStep = 64;
-            (RoomEnemySystem enemies, RoomEnemySlot slot, SamusState samus) = CreateSystem();
+            (RoomEnemySystem enemies, RoomEnemyPlace place, SamusState samus) = CreateSystem();
             NinjaSpacePirateEnemyState state = enemies.NinjaSpacePirateStates[0]
                 ?? throw new InvalidOperationException("Verification requires the initialized ninja state.");
-            NinjaSpacePirateFunction rising = movingRight ? NinjaSpacePirateFunction.DivekickRightJump : NinjaSpacePirateFunction.DivekickLeftJump;
-            NinjaSpacePirateFunction diving = movingRight ? NinjaSpacePirateFunction.DivekickRightDive : NinjaSpacePirateFunction.DivekickLeftDive;
-            state.Function = rising;
-            state.Speed = new SnesSignedEightEight(initialDiveSpeed);
+            NinjaSpacePirateAction rising = NinjaSpacePirateAction.DivekickJump;
+            NinjaSpacePirateAction diving = NinjaSpacePirateAction.DivekickDive;
+            HorizontalDirection heading = movingRight ? HorizontalDirection.Right : HorizontalDirection.Left;
+            state.Action = rising;
+            state.Heading = heading;
+            state.DiveSpeed = new SignedEightEight(initialDiveSpeed);
             var frame = new ClockedEnemyAiFrame(
-                new RoomEnemyFrame { Camera = Position16<RoomPixels>.Zero, TimeIsFrozen = false, Samus = samus },
-                new FrameCounters(0));
+                RoomEnemyFrameFixtures.Standalone(RoomEnemyFrameFixtures.OpenRoom(new(64, 64)), 0) with { Camera = Position16<RoomPixels>.Zero, TimeIsFrozen = false, Samus = samus },
+                new FrameCounters(SuperMetroid.Core.Compatibility.ShortFrameCount.Zero));
             ushort nativeSpeed = initialDiveSpeed;
             int risingUpdates = 0;
             for (int update = 1; update <= 40; update++)
             {
-                ushort expectedY = unchecked((ushort)(slot.Position.Y.Whole - nativeSpeed / 256));
+                ushort expectedY = unchecked((ushort)(place.Position.Y.Whole - nativeSpeed / 256));
                 nativeSpeed = unchecked((ushort)(nativeSpeed - speedStep));
                 bool riseEnds = unchecked((short)nativeSpeed) < 0;
-                enemies.NinjaSpacePirateBehavior.RunNinjaSpacePirateMainAi(slot, frame);
-                AssertEqual(expectedY, slot.Position.Y.Whole, $"ninja divekick rise update {update} climbs by the speed's whole pixels");
+                enemies.NinjaSpacePirateBehavior.RunNinjaSpacePirateMainAi(place, place.RequireSpeciesState<NinjaSpacePirateEnemyState>(), frame);
+                AssertEqual(expectedY, place.Position.Y.Whole, $"ninja divekick rise update {update} climbs by the speed's whole pixels");
                 if (!riseEnds)
                 {
-                    AssertEqual(new SnesSignedEightEight(nativeSpeed), state.Speed, $"ninja divekick rise update {update} lowers the speed by 64");
-                    AssertEqual(rising, state.Function, $"ninja divekick rise update {update} keeps rising while the speed is not negative");
+                    AssertEqual(new SignedEightEight(nativeSpeed), state.DiveSpeed, $"ninja divekick rise update {update} lowers the speed by 64");
+                    AssertEqual(rising, state.Action, $"ninja divekick rise update {update} keeps rising while the speed is not negative");
                     risingUpdates++;
                     continue;
                 }
 
                 AssertEqual(ushort.MaxValue + 1 - speedStep, (int)nativeSpeed, "the native speed word wraps below zero on the last rising update");
-                AssertEqual(diving, state.Function, $"ninja divekick rise ends on update {update}, when the speed turns negative");
-                AssertEqual(new SnesSignedEightEight(initialDiveSpeed), state.Speed, "the dive starts again from the initial speed");
+                AssertEqual(diving, state.Action, $"ninja divekick rise ends on update {update}, when the speed turns negative");
+                AssertEqual(heading, state.Heading, "the dive goes the rise's way (#2165)");
+                AssertEqual(new SignedEightEight(initialDiveSpeed), state.DiveSpeed, "the dive starts again from the initial speed");
                 break;
             }
             AssertEqual(initialDiveSpeed / speedStep, risingUpdates, "the rise lasts until the speed passes zero");
@@ -176,79 +181,77 @@ internal static class NinjaSpacePirateInstructionProgramDefinitionsVerification
         // negative raw value and that negative speed lands the dive, exactly as the native word does.
         void VerifyDiveSpeedWrap(bool movingRight)
         {
-            (RoomEnemySystem enemies, RoomEnemySlot slot, SamusState _) = CreateSystem();
+            (RoomEnemySystem enemies, RoomEnemyPlace place, SamusState _) = CreateSystem();
             NinjaSpacePirateEnemyState state = enemies.NinjaSpacePirateStates[0]
                 ?? throw new InvalidOperationException("Verification requires the initialized ninja state.");
-            state.Speed = new SnesSignedEightEight(0);
-            var level = new RoomLevelData(new Extent16<RoomBlocks>(32, 32),
-                new RoomLevelPlanes(new ushort[1024], new byte[1024], new ushort[1024]), new byte[8]);
+            state.DiveSpeed = new SignedEightEight(0);
+            RoomLevelData level = VerificationHelpersVerification.CreateEmptyRoom(new(32, 32));
             ushort nativeSpeed = unchecked((ushort)(0 - 64));
-            enemies.NinjaSpacePirateBehavior.StepNinjaPirateDive(slot, state, level, movingRight ? HorizontalDirection.Right : HorizontalDirection.Left);
-            AssertEqual(nativeSpeed, state.Speed.RawValue, "the dive's speed word wraps from zero to its negative raw value");
-            AssertEqual((short)-64, state.Speed.SignedRawValue, "the wrapped dive speed reads as minus 64");
-            AssertEqual(movingRight ? NinjaSpacePirateFunction.DivekickRightWalkToPost : NinjaSpacePirateFunction.DivekickLeftWalkToPost,
-                state.Function, "a negative dive speed lands the dive");
+            enemies.NinjaSpacePirateBehavior.StepNinjaPirateDive(place, state, level, movingRight ? HorizontalDirection.Right : HorizontalDirection.Left);
+            AssertEqual(nativeSpeed, state.DiveSpeed.RawValue, "the dive's speed word wraps from zero to its negative raw value");
+            AssertEqual(-64, state.DiveSpeed.InTwoHundredFiftySixthsOfPixel, "the wrapped dive speed reads as minus 64");
+            AssertEqual(NinjaSpacePirateAction.DivekickWalkToPost, state.Action, "a negative dive speed lands the dive");
         }
 
         // Checks that a left or right claw attack spawns its first projectile at the correct horizontal offset.
-        void VerifyClawAttack(NinjaSpacePirateProgram program, int expectedFirstXOffset)
+        void VerifyClawAttack(NinjaSpacePirateSegment program, int expectedFirstXOffset)
         {
-            (RoomEnemySystem enemies, RoomEnemySlot slot, SamusState samus) = CreateSystem();
-            (enemies.NinjaSpacePirateStates[0] ?? throw new InvalidOperationException("Verification requires the initialized ninja state.")).Program =
-                AnimationProgramCursor<NinjaSpacePirateProgram>.Start(program);
-            slot.InstructionTimer = NativeCountdown.Start(1);
-            RunFrames(enemies, slot, samus, 40);
+            (RoomEnemySystem enemies, RoomEnemyPlace place, SamusState samus) = CreateSystem();
+            (enemies.NinjaSpacePirateStates[0] ?? throw new InvalidOperationException("Verification requires the initialized ninja state.")).Playback =
+                new(NinjaSpacePirateAnimations.StartingWith(program), AnimationPlace.StartOfAnimation);
+            place.AnimationClock.StepOnNextUpdate();
+            RunFrames(enemies, place, samus, 40);
             NinjaSpacePirateEnemyState state = (enemies.NinjaSpacePirateStates[0] ?? throw new InvalidOperationException("Verification requires enemies.NinjaSpacePirateStates[0]."));
-            AssertEqual(1, (state ?? throw new InvalidOperationException("Verification requires state.")).SpawnedClawCount,
+            AssertEqual(1, enemies.Projectiles.EnemyProjectiles.Count(p => p.IsActive && p.Kind == RoomEnemyProjectileKind.PirateClaw),
                 $"ninja Pirate claw program {program} first spawn count");
-            RoomEnemyProjectileSlot claw = enemies.Projectiles.EnemyProjectiles.Single(p => p.IsActive);
+            EnemyProjectile claw = enemies.Projectiles.EnemyProjectiles.Single(p => p.IsActive);
             AssertEqual(
-                unchecked((ushort)(slot.Position.X.Whole + expectedFirstXOffset)),
+                unchecked((ushort)(place.Position.X.Whole + expectedFirstXOffset)),
                 claw.Position.X.Whole,
                 $"ninja Pirate claw program {program} first spawn X");
         }
 
         // Checks the dive's function switch, shared gold palette, and attack sound.
-        void VerifyDive(NinjaSpacePirateProgram program, NinjaSpacePirateFunction function)
+        void VerifyDive(NinjaSpacePirateSegment program, HorizontalDirection heading)
         {
-            (RoomEnemySystem enemies, RoomEnemySlot slot, SamusState samus) = CreateSystem();
-            (enemies.NinjaSpacePirateStates[0] ?? throw new InvalidOperationException("Verification requires the initialized ninja state.")).Program =
-                AnimationProgramCursor<NinjaSpacePirateProgram>.Start(program);
-            slot.InstructionTimer = NativeCountdown.Start(1);
-            RunFrames(enemies, slot, samus, 3);
-            AssertEqual(function, (enemies.NinjaSpacePirateStates[0] ?? throw new InvalidOperationException("Verification requires enemies.NinjaSpacePirateStates[0].")).Function,
-                $"ninja Pirate dive program {program} function");
-            AssertEqual(0x0e00, slot.PaletteIndex,
-                $"ninja Pirate dive program {program} palette");
-            AssertEqual(NinjaSpacePirateSoundDefinitions.Attack, (enemies.WalkingSpacePirateBehavior.LastSpacePirateSoundEffect ?? throw new InvalidOperationException("Verification requires enemies.WalkingSpacePirateBehavior.LastSpacePirateSoundEffect.")),
+            (RoomEnemySystem enemies, RoomEnemyPlace place, SamusState samus) = CreateSystem();
+            (enemies.NinjaSpacePirateStates[0] ?? throw new InvalidOperationException("Verification requires the initialized ninja state.")).Playback =
+                new(NinjaSpacePirateAnimations.StartingWith(program), AnimationPlace.StartOfAnimation);
+            place.AnimationClock.StepOnNextUpdate();
+            RunFrames(enemies, place, samus, 3);
+            NinjaSpacePirateEnemyState diving = enemies.NinjaSpacePirateStates[0] ?? throw new InvalidOperationException("Verification requires enemies.NinjaSpacePirateStates[0].");
+            AssertEqual(NinjaSpacePirateAction.DivekickDive, diving.Action, $"ninja Pirate dive program {program} function");
+            AssertEqual(heading, diving.Heading, $"ninja Pirate dive program {program} dives its way (#2165)");
+            AssertEqual(SuperMetroid.Core.Enemies.SpacePirates.Artwork.NinjaSpacePirateShades.GoldWallFlash, place.Shading,
+                $"ninja Pirate dive program {program} gold wall look");
+            AssertEqual(NinjaSpacePirateSoundDefinitions.Attack, (enemies.Audio.LatestSound ?? throw new InvalidOperationException("Verification requires a pending space pirate sound.")),
                 $"ninja Pirate dive program {program} sound");
         }
 
         // Initializes a ninja Pirate actor with the installed shared palette.
         NinjaSpacePirateInstructionProgramDefinitionsCreateSystemResult CreateSystem()
         {
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null)) { TileArtwork = artwork };
-            enemies.Presentation.BindCgram(new SnesCgram());
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledFrames(artwork), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
             enemies.VerificationServices().NextRandom = () => 1;
-            RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-            slot.Bind(EnemyDefinitionId.PirateGreyNinja, slot.Definition);
-            slot.Bind(slot.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = 0xb2 });
-            slot.Position = slot.Position.WithWhole(new(0x0100, 0x0100));
-            slot.Radius = new(8, 16);
-            slot.SetSpawnParameter2(0x0080);
-            enemies.NinjaSpacePirateBehavior.InitializeNinjaSpacePirate(slot);
-            return new NinjaSpacePirateInstructionProgramDefinitionsCreateSystemResult(enemies, slot, new SamusState { Position = FixedPosition<RoomPixels>.FromWhole(new(0x0080, 0x0100)) });
+            RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+            place.Bind(EnemyDefinitionId.PirateSilverNinja, place.KeptDefinition);
+            place.Bind(place.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
+            place.Position = place.Position.WithWhole(new(0x0100, 0x0100));
+            place.Radius = new(8, 16);
+            place.SetSpawnParameter2(EnemyDefinitionId.PirateSilverNinja, 0x0080);
+            NinjaSpacePirateBehavior.InitializeNinjaSpacePirate(place.HeldOccupant().SpawnSettings<NinjaSpacePirateSpawnSettings>(), place);
+            return new NinjaSpacePirateInstructionProgramDefinitionsCreateSystemResult(enemies, place, new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Position = FixedPosition<RoomPixels>.FromWhole(new(0x0080, 0x0100)) });
         }
 
         // Advances production enemy instructions for the requested number of updates.
         static void RunFrames(
             RoomEnemySystem enemies,
-            RoomEnemySlot slot,
+            RoomEnemyPlace place,
             SamusState samus,
             int frames)
         {
             object?[] arguments =
-                [slot, samus, null, Position16<RoomPixels>.Zero, SnesButton.None];
+                [place, samus, null, Position16<RoomPixels>.Zero, default(GameplayAction)];
             for (int frame = 0; frame < frames; frame++) EnemyInstructionRunner.Process(arguments);
         }
     }

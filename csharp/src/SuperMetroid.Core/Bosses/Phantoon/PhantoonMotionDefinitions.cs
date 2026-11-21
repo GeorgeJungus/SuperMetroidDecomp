@@ -1,38 +1,65 @@
 namespace SuperMetroid.Core.Bosses.Phantoon;
 
-/// <summary>NTSC figure-eight and swoop limits; definition data, not mutable enemy speed.</summary>
+/// <summary>Phantoon's figure-eight and swoop limits; definition data, not mutable enemy speed.</summary>
 public static class PhantoonMotionDefinitions
 {
-    /// <summary>$A7:D31A, MovePhantoonInSwoopingPattern: NTSC signed X threshold stops subtraction at -8 pixels/frame. PAL uses $F671.</summary>
-    public const ushort SwoopNegativeXThreshold = 0xf801;
-    /// <summary>The swoop target word's returning bit: set once the target passes 256, after which it counts back down.</summary>
-    public const ushort SwoopReturningBit = 0x8000;
-    /// <summary>The swoop target word's X position, below its returning bit.</summary>
-    public const ushort SwoopTargetMask = 0x7fff;
-    /// <summary>The leftmost swoop X position, 64 pixels left of the room's origin ($A7:D2D1).</summary>
-    public const ushort SwoopMinimumX = 0xffc0;
-    /// <summary>The rightmost swoop X position ($A7:D2D1).</summary>
-    public const ushort SwoopMaximumX = 448;
-    /// <summary>$A7:D394, MovePhantoonInSwoopingPattern: NTSC signed Y threshold stops subtraction at -6 pixels/frame. PAL uses $F8D1.</summary>
-    public const ushort SwoopNegativeYThreshold = 0xfa01;
-    /// <summary>$A7:CD73/$CD81: Phantoon_Figure8_SubAcceleration_SlowStage and its reverse clone, fractional 16.16 acceleration.</summary>
-    public const ushort SlowFraction = 0x600;
-    /// <summary>$A7:CD75/$CD83: slow-stage whole acceleration, zero in both directions.</summary>
-    public const ushort SlowWhole = 0;
-    /// <summary>$A7:CD77/$CD85: Phantoon_Figure8_SubAcceleration_FastStages and its reverse clone.</summary>
-    public const ushort FastFraction = 0x1000;
-    /// <summary>$A7:CD79/$CD87: fast-stage whole acceleration, zero in both directions.</summary>
-    public const ushort FastWhole = 0;
-    /// <summary>$A7:CD7B: Phantoon_Figure8_SpeedCaps_Stage0Max.</summary>
-    public const ushort ForwardSlowCap = 2;
-    /// <summary>$A7:CD7D: Phantoon_Figure8_SpeedCaps_Stage1Max, NTSC value seven.</summary>
-    public const ushort ForwardFastCap = 7;
-    /// <summary>$A7:CD7F: Phantoon_Figure8_SpeedCaps_Stage2Min.</summary>
-    public const ushort ForwardMinimum = 0;
-    /// <summary>$A7:CD89: Phantoon_ReverseFigure8_SpeedCaps_Stage0Max, signed minus two.</summary>
-    public const ushort ReverseSlowCap = 0xfffe;
-    /// <summary>$A7:CD8B: Phantoon_ReverseFigure8_SpeedCaps_Stage1Max, NTSC signed minus seven.</summary>
-    public const ushort ReverseFastCap = 0xfff9;
-    /// <summary>$A7:CD8D: Phantoon_ReverseFigure8_SpeedCaps_Stage2Min.</summary>
-    public const ushort ReverseMaximum = 0;
+    /// <summary>The horizontal swoop velocity, about eight pixels an update leftward, below which the leftward pull stops.</summary>
+    public static SignedEightEight SwoopNegativeXThreshold { get; } = SignedEightEight.FromPixelFraction(-2047, 256);
+
+    /// <summary>The horizontal swoop velocity at which the rightward pull stops.</summary>
+    public static SignedEightEight SwoopPositiveXLimit { get; } = SignedEightEight.FromPixels(8);
+
+    /// <summary>The speed his figure-eight starts from along its path.</summary>
+    public static PhantoonPathSpeed FigureEightStartSpeed { get; } = PhantoonPathSpeed.FromPlaces(1);
+
+    /// <summary>The vertical swoop velocity at which the downward pull stops.</summary>
+    public static SignedEightEight SwoopPositiveYLimit { get; } = SignedEightEight.FromPixels(6);
+
+    /// <summary>The swoop's horizontal pull toward its target, each update.</summary>
+    public static SignedEightEight SwoopHorizontalPull { get; } = SignedEightEight.FromPixelFraction(1, 8);
+
+    /// <summary>The swoop's vertical pull toward its target, each update.</summary>
+    public static SignedEightEight SwoopVerticalPull { get; } = SignedEightEight.FromPixelFraction(1, 4);
+    /// <summary>The swoop target's far X position: once the target reaches it, the target counts back toward zero.</summary>
+    public const int SwoopTargetTurnX = 256;
+    /// <summary>The leftmost swoop X position, 64 pixels left of the room's origin.</summary>
+    public const int SwoopMinimumX = -64;
+    /// <summary>The rightmost swoop X position.</summary>
+    public const int SwoopMaximumX = 448;
+    /// <summary>The vertical swoop velocity, about six pixels an update upward, below which the upward pull stops.</summary>
+    public static SignedEightEight SwoopNegativeYThreshold { get; } = SignedEightEight.FromPixelFraction(-1535, 256);
+    /// <summary>
+    /// The figure-eight's speed change each update while it eases in, in path places per update, in either direction
+    /// (#1936): three 128ths of a place.
+    /// </summary>
+    public static PhantoonPathSpeed SlowSpeedChange { get; } = PhantoonPathSpeed.FromPlaceFraction(3, 128);
+    /// <summary>
+    /// The figure-eight's speed change each update while it surges and settles, in path places per update, in either
+    /// direction (#1936): a sixteenth of a place.
+    /// </summary>
+    public static PhantoonPathSpeed FastSpeedChange { get; } = PhantoonPathSpeed.FromPlaceFraction(1, 16);
+    /// <summary>The whole speed, in path places per update, at which a forward figure-eight stops easing in and surges.</summary>
+    public const int ForwardSlowCap = 2;
+    /// <summary>The whole speed, in places per update, at which a forward figure-eight stops surging and settles.</summary>
+    public const int ForwardFastCap = 7;
+    /// <summary>The whole speed a forward figure-eight settles down to before it eases in again.</summary>
+    public const int ForwardMinimum = 0;
+    /// <summary>The whole speed, in places per update back, at which a returning figure-eight stops easing in and surges.</summary>
+    public const int ReverseSlowCap = -2;
+    /// <summary>The whole speed, in places per update back, at which a returning figure-eight stops surging and settles.</summary>
+    public const int ReverseFastCap = -7;
+    /// <summary>The speed a forward figure-eight surges from once it has eased in: a place an update.</summary>
+    public static PhantoonPathSpeed ForwardSurgeStart { get; } = PhantoonPathSpeed.FromPlaces(ForwardSlowCap - 1);
+    /// <summary>The speed a forward figure-eight eases in from again once it has settled: a place an update.</summary>
+    public static PhantoonPathSpeed ForwardEaseStart { get; } = PhantoonPathSpeed.FromPlaces(ForwardMinimum + 1);
+    /// <summary>The speed a returning figure-eight surges from once it has eased in: at rest.</summary>
+    public static PhantoonPathSpeed ReverseSurgeStart { get; } = PhantoonPathSpeed.FromPlaces(ReverseSlowCap + 2);
+    /// <summary>The speed a returning figure-eight settles from once it has surged: six places an update back.</summary>
+    public static PhantoonPathSpeed ReverseSettleStart { get; } = PhantoonPathSpeed.FromPlaces(ReverseFastCap + 1);
+    /// <summary>The highest his swoop carries him.</summary>
+    public const int SwoopMinimumY = 64;
+    /// <summary>The lowest his swoop carries him.</summary>
+    public const int SwoopMaximumY = 216;
+    /// <summary>The whole speed a returning figure-eight settles back to before it eases in again: at rest.</summary>
+    public const int ReverseMaximum = 0;
 }

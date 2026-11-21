@@ -1,10 +1,13 @@
-﻿namespace SuperMetroid.Core.Bosses.MotherBrain;
+namespace SuperMetroid.Core.Bosses.MotherBrain;
 
 /// <summary>Mother Brain drained by the Baby Metroid: taken aback, firing back, running out, retreating and turning gray.</summary>
 internal sealed class MotherBrainDrainedByBabyPhases
 {
-    /// <summary>The state every late-fight phase reads and writes: the body function and its timer, the neck and head programs, the brain's flags and the earthquake, with the walking and posture requests they share.</summary>
+    /// <summary>The late fight's own state, with the walking and standing every late-fight phase shares.</summary>
     private readonly MotherBrainLateFightState _state;
+
+    /// <summary>The encounter the late fight runs, the one owner of the state these phases read and write.</summary>
+    private MotherBrainEnemyState Encounter => _state.Encounter;
 
     /// <summary>Builds the component from the collaborators it uses.</summary>
     internal MotherBrainDrainedByBabyPhases(MotherBrainLateFightState state)
@@ -12,226 +15,215 @@ internal sealed class MotherBrainDrainedByBabyPhases
         _state = state;
     }
 
-    /// <summary>Current zero-based painful-walk stage at WRAM <c>$7E:802A</c>, 0 through 8.</summary>
-    [IntegerQuantity("zero-based count of painful-walk steps taken, 0 through 8")]
-    public int PainfulWalkingStage { get; internal set; }
+    /// <summary>
+    /// The stage of her stagger she walks (#2315): the stages walk forward and back in turn, the first forward, and the last
+    /// stays once she has walked it.
+    /// </summary>
+    internal ListStep<MotherBrainStaggerStage> PainfulWalkingStage { get; private set; } =
+        ListStep<MotherBrainStaggerStage>.FirstOf(MotherBrainPainfulWalkingDefinitions.Stages);
 
-    /// <summary>Walk animation delay derived from the current stage: 2, 4, 6, 8 or 10 updates.</summary>
-    public int PainfulWalkingAnimationDelay { get; internal set; }
+    /// <summary>How fast she staggers in the current stage, slowing as the stages pass.</summary>
+    public MotherBrainWalkSpeed PainfulWalkingSpeed { get; private set; }
 
-    /// <summary>Pause timer used after each completed forward/backward body list.</summary>
-    public NativeCountdown PainfulWalkingFunctionTimer { get; private set; }
+    /// <summary>Her pause at the end of the current stage's walk (#2469), or null while she walks it.</summary>
+    private BossCountdown? PainfulWalkingPause { get; set; }
 
-    /// <summary>True while the nested painful-walk function is on its forward half.</summary>
-    public bool PainfulWalkingForward { get; internal set; }
-
-    /// <summary>Alternates painful forward and backward walk requests, advancing the stage only after its pause expires.</summary>
-    internal bool StepPainfulWalking()
+    /// <summary>
+    /// Steps her stagger one update: each stage walks her to one end of her stagger and pauses her there, and the pause's
+    /// end turns her round into the next stage, whose first update walks her the other way.
+    /// </summary>
+    /// <returns>Whether this update ended the pause of her last stage, so that she has walked every stage.</returns>
+    private bool StepPainfulWalking()
     {
-        // The native stores four separate function pointers (request forward, wait forward,
-        // request backward, wait backward). Two booleans express the same state without
-        // hiding when a body instruction list is actually installed.
-        if (!PainfulWalkingFunctionTimer.IsZero)
+        if (PainfulWalkingPause is { } pause)
         {
-            PainfulWalkingFunctionTimer = PainfulWalkingFunctionTimer.Decrement().Remaining;
-            if (PainfulWalkingFunctionTimer.IsZero)
-            {
-                PainfulWalkingStage++;
-                PainfulWalkingForward = !PainfulWalkingForward;
-            }
+            if (!pause.StepRunsOut())
+                return false;
+
+            PainfulWalkingPause = null;
+            if (PainfulWalkingStage.Following is not { } next)
+                return true;
+
+            PainfulWalkingStage = next;
             return false;
         }
 
-        MotherBrainWalkResult walk = PainfulWalkingForward
-            ? _state.RequestWalkForward(72, PainfulWalkingAnimationDelay)
-            : _state.RequestWalkBackward(40, PainfulWalkingAnimationDelay);
-        if (walk.ReachedTarget)
-        {
-            int timerIndex = Math.Min(PainfulWalkingStage, 7);
-            PainfulWalkingFunctionTimer = NativeCountdown.Start(MotherBrainPainfulWalkingDefinitions.FunctionTimer(timerIndex));
-        }
-        return walk.Requested;
+        bool reached = WalksForward(PainfulWalkingStage)
+            ? _state.RequestWalkForward(MotherBrainFightDefinitions.StaggerFrontX, PainfulWalkingSpeed)
+            : _state.RequestWalkBackward(MotherBrainFightDefinitions.BackOfRoomX, PainfulWalkingSpeed);
+        if (reached)
+            PainfulWalkingPause = BossCountdown.Lasting(PainfulWalkingStage.Entry.PauseUpdates);
+        return false;
     }
 
+    /// <summary>Whether <paramref name="stage"/> walks her forward, as its definition says.</summary>
+    private static bool WalksForward(ListStep<MotherBrainStaggerStage> stage) => stage.Entry.Direction == MotherBrainStaggerDirection.Forward;
+
     /// <summary>
-    /// Runs the second phase drained by baby taken aback body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Recoils from the Baby latching onto her: her form changes, her neck rises and the wait to regain her balance
+    /// starts. True when her next phase runs on in this same update.
     /// </summary>
-    internal bool RunSecondPhaseDrainedByBabyTakenAback()
+    internal bool RecoilFromBaby()
     {
-        // `$A9:BE38` is not executed by the Baby. It runs on Mother Brain's next
-        // actor turn, changes form/neck geometry, seeds `$30`, and falls through so
-        // that this first regain-balance call immediately decrements it to `$2F`.
-        _state.Body.Form = MotherBrainForm.DrainedByBabyMetroid;
-        _state.LowerNeckMovementIndex = MotherBrainNeckMovement.Raise;
-        _state.UpperNeckMovementIndex = MotherBrainNeckMovement.Raise;
-        _state.NeckAngleDelta = 1792;
-        _state.Phase = MotherBrainBodyFunction.SecondPhaseDrainedByBabyRegainBalance;
-        _state.FunctionTimer = NativeCountdown.Start(48);
+        // Her recoil from the Baby runs on her own turn: it changes her form and neck and starts the regain-balance
+        // wait on the same update.
+        Encounter.Form = MotherBrainForm.DrainedByBabyMetroid;
+        Encounter.LowerNeckMovement = MotherBrainNeckMovement.Raise;
+        Encounter.UpperNeckMovement = MotherBrainNeckMovement.Raise;
+        Encounter.NeckTurnPerUpdate = MotherBrainNeckTurnDefinitions.TakenAback;
+        Encounter.DrainedPhase = MotherBrainDrainedPhase.RegainBalance;
+        Encounter.PhaseTimer.LastFor(MotherBrainFightDefinitions.RegainBalanceUpdates);
         return true;
     }
 
     /// <summary>
-    /// Runs the second phase drained by baby regain balance body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Steps her rainbow colours until her balance returns, then starts her painful walk. True when her next phase runs
+    /// on in this same update.
     /// </summary>
-    internal bool RunSecondPhaseDrainedByBabyRegainBalance(MotherBrainRainbowBeamStepRequests requests)
+    internal bool RegainBalance(MotherBrainRainbowBeamStepRequests requests)
     {
-        requests.PaletteRequested = true;
-        _state.FunctionTimer = _state.FunctionTimer.Decrement().Remaining;
-        if (_state.FunctionTimer.IsNegative)
+        requests.Start(MotherBrainStepEffect.RainbowColours);
+        if (Encounter.PhaseTimer.StepRunsOut())
         {
-            // `$BE80-$BE83` contains an apparent missing STA: it loads one and then
-            // immediately reloads the neck-enable flag. Preserve that no-op rather
-            // than silently "fixing" the cartridge.
-            PainfulWalkingForward = true;
-            PainfulWalkingStage = 0;
-            PainfulWalkingAnimationDelay = 2;
-            PainfulWalkingFunctionTimer = NativeCountdown.Start(0);
-            _state.LowerNeckMovementIndex = MotherBrainNeckMovement.BobDown;
-            _state.UpperNeckMovementIndex = MotherBrainNeckMovement.BobUp;
-            _state.Phase = MotherBrainBodyFunction.SecondPhaseDrainedByBabyFiringRainbowBeam;
+            PainfulWalkingStage = ListStep<MotherBrainStaggerStage>.FirstOf(MotherBrainPainfulWalkingDefinitions.Stages);
+            PainfulWalkingSpeed = MotherBrainWalkSpeed.ReallyFast;
+            PainfulWalkingPause = null;
+            Encounter.LowerNeckMovement = MotherBrainNeckMovement.BobDown;
+            Encounter.UpperNeckMovement = MotherBrainNeckMovement.BobUp;
+            Encounter.DrainedPhase = MotherBrainDrainedPhase.FiringRainbowBeam;
         }
         return false;
     }
 
     /// <summary>
-    /// Runs the second phase drained by baby firing rainbow beam body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Staggers her through her painful walk while her beam fires, until the beam runs out. True when her next phase
+    /// runs on in this same update.
     /// </summary>
-    internal bool RunSecondPhaseDrainedByBabyFiringRainbowBeam(MotherBrainRainbowBeamStepRequests requests)
+    internal bool StaggerWhileFiringBeam(MotherBrainRainbowBeamStepRequests requests)
     {
-        // `$BE96` refreshes the shake timer only if another subsystem has cleared it.
-        // The head animation owns any decrement; retaining the write gate avoids
-        // fabricating a body-side countdown that does not exist in this routine.
-        if (_state.BrainMainShakeTimer.IsZero)
-            _state.BrainMainShakeTimer = NativeCountdown.Start(50);
-        requests.PaletteRequested = true;
-        requests.BodyWalkRequested = StepPainfulWalking();
+        // Her brain's shake starts again only once it has run out; her brain's animation counts it down.
+        if (!Encounter.BrainShake.IsShaking)
+            Encounter.BrainShake.ShakeFor(MotherBrainFightDefinitions.BrainShakeUpdates);
+        requests.Start(MotherBrainStepEffect.RainbowColours);
+        // Her beam runs out before her last stage, so her stagger never ends while it fires.
+        _ = StepPainfulWalking();
 
-        // The outer function updates delay and neck delta after *every* nested call.
-        // Stage six is therefore observed on the exact call which ends its prior
-        // pause, before the stage-six forward walk has even begun.
-        if (PainfulWalkingStage < MotherBrainPainfulWalkingDefinitions.StageCount)
-        {
-            PainfulWalkingAnimationDelay =
-                MotherBrainPainfulWalkingDefinitions.AnimationDelay(PainfulWalkingStage);
-            _state.NeckAngleDelta = MotherBrainPainfulWalkingDefinitions.NeckAngleDelta(PainfulWalkingStage);
-        }
-        if (PainfulWalkingStage == 6)
+        // The outer phase updates speed and neck delta after every step of the painful walk, so the beam's last step is seen
+        // on the update that ends the pause before it, before its forward walk has begun.
+        MotherBrainStaggerStage stage = PainfulWalkingStage.Entry;
+        PainfulWalkingSpeed = stage.Speed;
+        Encounter.NeckTurnPerUpdate = stage.NeckTurn;
+        if (stage.BeamRunsOut)
         {
             _state.RainbowBeamSoundPlaying = false;
-            _state.BrainPaletteHandlingEnabled = false;
-            _state.Phase = MotherBrainBodyFunction.SecondPhaseDrainedByBabyRainbowBeamRunOut;
-            requests.SoundQueued = true; // Sound library one, effect `$02`.
+            Encounter.DrainedPhase = MotherBrainDrainedPhase.RainbowBeamRunOut;
+            requests.Start(MotherBrainStepEffect.DrainedBeamRanOut);
+            requests.Start(MotherBrainStepEffect.RainbowBeamSound); // The rainbow-drain sound stops as the beam runs out.
         }
         return false;
     }
 
     /// <summary>
-    /// Runs the second phase drained by baby rainbow beam run out body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Finishes her painful walk once the beam has run out, then raises her neck and starts her drooling. True when her
+    /// next phase runs on in this same update.
     /// </summary>
-    internal bool RunSecondPhaseDrainedByBabyRainbowBeamRunOut(MotherBrainRainbowBeamStepRequests requests)
+    internal bool FinishStaggering()
     {
-        requests.BodyWalkRequested = StepPainfulWalking();
-        if (PainfulWalkingStage >= 8)
+        if (StepPainfulWalking())
         {
-            _state.NeckAngleDelta = 64;
-            _state.LowerNeckMovementIndex = MotherBrainNeckMovement.Raise;
-            _state.UpperNeckMovementIndex = MotherBrainNeckMovement.Raise;
-            _state.SetHeadProgram(MotherBrainHeadProgram.DyingDrool);
-            _state.Phase = MotherBrainBodyFunction.SecondPhaseDrainedByBabyMoveToBackOfRoom;
+            Encounter.NeckTurnPerUpdate = MotherBrainNeckTurnDefinitions.Slow;
+            Encounter.LowerNeckMovement = MotherBrainNeckMovement.Raise;
+            Encounter.UpperNeckMovement = MotherBrainNeckMovement.Raise;
+            _state.SetHeadAnimation(MotherBrainHeadSegment.DyingDrool);
+            Encounter.DrainedPhase = MotherBrainDrainedPhase.MoveToBackOfRoom;
             return true;
         }
         return false;
     }
 
     /// <summary>
-    /// Runs the second phase drained by baby move to back of room body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Walks her back really slowly to the back of the room. True when her next phase runs on in this same update.
     /// </summary>
-    internal bool RunSecondPhaseDrainedByBabyMoveToBackOfRoom(MotherBrainRainbowBeamStepRequests requests)
+    internal bool RetreatToBackOfRoom()
     {
-        // `$BF41` does not reload Y before the shared walk helper. The surrounding
-        // sequence's final painful-animation selector is `$000A`, so the observable
-        // retail list is the really-slow backward program at `$993A`.
-        MotherBrainWalkResult moveToBack = _state.RequestWalkBackwardReallySlow(targetX: 40);
-        requests.BodyWalkRequested = moveToBack.Requested;
-        if (moveToBack.ReachedTarget)
+        // The walk back is the really-slow backward walk, the painful walk's last animation.
+        if (_state.RequestWalkBackward(MotherBrainFightDefinitions.BackOfRoomX, MotherBrainWalkSpeed.ReallySlow))
         {
-            _state.Phase = MotherBrainBodyFunction.SecondPhaseDrainedByBabyGoIntoLowPowerMode;
-            _state.UpperNeckMovementIndex = MotherBrainNeckMovement.None;
+            Encounter.DrainedPhase = MotherBrainDrainedPhase.SlumpOnceNeckIsRaised;
+            Encounter.UpperNeckMovement = MotherBrainNeckMovement.None;
             return true;
         }
         return false;
     }
 
     /// <summary>
-    /// Runs the second phase drained by baby go into low power mode body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Once her neck has finished rising, stops her drool and, when she stands, crouches her and starts the wait before
+    /// she greys. True when her next phase runs on in this same update.
     /// </summary>
-    internal bool RunSecondPhaseDrainedByBabyGoIntoLowPowerMode(MotherBrainRainbowBeamStepRequests requests)
+    internal bool SlumpOnceNeckIsRaised()
     {
-        // The brain slot independently advances the one-way neck raises. The body
-        // clears drool once both indices reach zero, before waiting for its pose.
-        if (_state.LowerNeckMovementIndex == MotherBrainNeckMovement.None &&
-            _state.UpperNeckMovementIndex == MotherBrainNeckMovement.None)
+        // Her brain raises her neck on its own; once both halves of the neck have stopped moving her drool stops, before
+        // she waits for her pose.
+        if (Encounter.LowerNeckMovement == MotherBrainNeckMovement.None &&
+            Encounter.UpperNeckMovement == MotherBrainNeckMovement.None)
         {
-            _state.DroolGenerationEnabled = false;
-            if (_state.Body.Pose != MotherBrainBodyPose.Standing)
+            Encounter.DroolGenerationEnabled = false;
+            if (Encounter.Pose != MotherBrainBodyPose.Standing)
                 return false;
-            _state.Body.SetProgram(MotherBrainBodyProgram.CrouchFast);
-            requests.BodyPostureRequested = true;
-            _state.Phase = MotherBrainBodyFunction.SecondPhaseDrainedByBabyPrepareTransitionToGrey;
-            _state.FunctionTimer = NativeCountdown.Start(64);
+            _state.SetBodyAnimation(MotherBrainBodySegment.CrouchFast);
+            Encounter.DrainedPhase = MotherBrainDrainedPhase.WaitBeforeGreying;
+            Encounter.PhaseTimer.LastFor(MotherBrainFightDefinitions.BeforeGreyUpdates);
         }
         return false;
     }
 
     /// <summary>
-    /// Runs the second phase drained by baby prepare transition to grey body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// When the wait runs out, starts her greying. True when her next phase runs on in this same update.
     /// </summary>
-    internal bool RunSecondPhaseDrainedByBabyPrepareTransitionToGrey()
+    internal bool StartGreying()
     {
-        _state.FunctionTimer = _state.FunctionTimer.Decrement().Remaining;
-        if (_state.FunctionTimer.IsNegative)
+        if (Encounter.PhaseTimer.StepRunsOut())
         {
-            _state.GreyTransitionCounter = 0;
-            _state.Phase = MotherBrainBodyFunction.SecondPhaseDrainedByBabyTransitionToGrey;
-            _state.FunctionTimer = NativeCountdown.Start(16);
+            Encounter.DrainedGreying.StartAfter(MotherBrainFightDefinitions.GreyStepUpdates);
+            Encounter.DrainedPhase = MotherBrainDrainedPhase.TransitionToGrey;
             return true;
         }
         return false;
     }
 
     /// <summary>
-    /// Runs the second phase drained by baby transition to grey body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Greys her through the drain's fade; the update the fade is over leaves her a grey corpse with her third phase's
+    /// health. True when her next phase runs on in this same update.
     /// </summary>
-    internal bool RunSecondPhaseDrainedByBabyTransitionToGrey(MotherBrainRainbowBeamStepRequests requests)
+    internal bool GreyOut(MotherBrainRainbowBeamStepRequests requests)
     {
-        _state.FunctionTimer = _state.FunctionTimer.Decrement().Remaining;
-        if (_state.FunctionTimer.IsNegative)
+        if (Encounter.DrainedGreying.Step() is { } image)
+            requests.DrainColourImage = image;
+        else if (Encounter.DrainedGreying.IsOver)
         {
-            _state.FunctionTimer = NativeCountdown.Start(16);
-
-            // Bank `$AD:EF4A` has eight nonzero palette pointers followed by zero.
-            // The caller increments its counter, passes the old index, and treats
-            // the ninth (index-eight) probe as completion without copying colours.
-            int paletteIndex = _state.GreyTransitionCounter;
-            _state.GreyTransitionCounter++;
-            requests.PaletteRequested = paletteIndex < 8;
-            if (paletteIndex >= 8)
-            {
-                _state.BrainHealth = 36000;
-                _state.Phase2CorpseState = MotherBrainPhase2CorpseState.Corpse;
-                _state.DisableSmallPurpleBreathGeneration();
-                _state.Body.Form = MotherBrainForm.SecondPhase;
-                _state.Phase = MotherBrainBodyFunction.SecondPhaseReviveInanimateGrey;
-            }
+            Encounter.Head.Health = MotherBrainFightDefinitions.ThirdPhaseHealth;
+            _state.Phase2CorpseState = MotherBrainPhase2CorpseState.Corpse;
+            Encounter.SmallPurpleBreathGenerationEnabled = false;
+            Encounter.Form = MotherBrainForm.SecondPhase;
+            Encounter.RevivalPhase = MotherBrainRevivalPhase.InanimateGrey;
         }
         return false;
     }
+
+    /// <summary>
+    /// Runs the body's current <see cref="MotherBrainDrainedPhase"/> phase. True when it moves to the next body phase and the game runs on
+    /// into it in the same update.
+    /// </summary>
+    internal bool Run(MotherBrainRainbowBeamStepRequests requests) => Encounter.DrainedPhase switch
+    {
+        MotherBrainDrainedPhase.TakenAback => RecoilFromBaby(),
+        MotherBrainDrainedPhase.RegainBalance => RegainBalance(requests),
+        MotherBrainDrainedPhase.FiringRainbowBeam => StaggerWhileFiringBeam(requests),
+        MotherBrainDrainedPhase.RainbowBeamRunOut => FinishStaggering(),
+        MotherBrainDrainedPhase.MoveToBackOfRoom => RetreatToBackOfRoom(),
+        MotherBrainDrainedPhase.SlumpOnceNeckIsRaised => SlumpOnceNeckIsRaised(),
+        MotherBrainDrainedPhase.WaitBeforeGreying => StartGreying(),
+        MotherBrainDrainedPhase.TransitionToGrey => GreyOut(requests),
+        _ => throw new InvalidOperationException($"Undefined {nameof(MotherBrainDrainedPhase)} {Encounter.DrainedPhase}."),
+    };
 }

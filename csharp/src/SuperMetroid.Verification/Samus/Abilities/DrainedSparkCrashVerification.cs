@@ -1,5 +1,5 @@
+using SuperMetroid.Core;
 using SuperMetroid.Core.Samus.Drawing;
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Runtime;
@@ -8,6 +8,7 @@ using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.Core.Samus.Poses;
+using SuperMetroid.Core.Samus.Projectiles;
 namespace SuperMetroid.Verification.Samus.Abilities;
 
 using SuperMetroid.Verification.Harness;
@@ -26,18 +27,18 @@ internal static class DrainedSparkCrashVerification
     internal static void VerifyDrainedSparkCrash()
     {
         SuperMetroidRuntime runtime = CreateRetailRuntimeFixture();
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.LandingSite);
-        SamusState samus = runtime.Player.IntroducedSamus;
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.LandingSite);
+        SamusState samus = runtime.Player.Samus;
         samus.Control.Unlock();
         samus.Pose = SamusPoseId.FacingLeftNormalPose;
         SamusPoseMetadata.RefreshCollisionRadii(samus);
         SamusPresentation.InitializeAnimation(samus);
         // Two calls left in the echo hold after the echoes finish circling Samus.
-        samus.Shinespark.Phase = ShinesparkPhase.CrashEchoCircle;
-        samus.Shinespark.StartStopTimer = NativeCountdown.Start(2);
+        PrivateState.Set(samus.Shinespark, nameof(SamusShinesparkState.Phase), ShinesparkPhase.CrashHold);
+        PrivateState.Set(samus.Shinespark, "CrashHoldCountdown", UpdateCountdown.Lasting(2));
         samus.Drained.LetFall(samus);
         AssertEqual(SamusPoseId.DrainedCrouchingLeftPose, samus.Pose, "controller zero installs the drained pose");
 
@@ -48,8 +49,8 @@ internal static class DrainedSparkCrashVerification
         AssertEqual(SamusPoseId.FacingLeftNormalPose, samus.Pose, "the finished crash stands Samus up");
         AssertEqual(DrainedSamusPhase.Inactive, samus.Drained.Phase, "normal movement replaces the drained pose's handler");
         // $90:D482 indexes its angle table with the drained pose, reading $90:D506/$D507.
-        AssertEqual(0xb6, runtime.Projectiles.Slots[3].Variable, "the first echo takes the overread angle $B6");
-        AssertEqual(0x0a, runtime.Projectiles.Slots[4].Variable, "the second echo takes the overread angle $0A");
+        AssertEqual(new TrigonometryAngle(0xb6), runtime.Projectiles.Shots[3].KindStateAs<ShinesparkEchoShotState>().Angle, "the first echo takes the overread angle $B6");
+        AssertEqual(new TrigonometryAngle(0x0a), runtime.Projectiles.Shots[4].KindStateAs<ShinesparkEchoShotState>().Angle, "the second echo takes the overread angle $0A");
         Console.WriteLine("  Drained spark crash: the crash keeps its handler through the drain and stands Samus up.");
     }
 

@@ -1,35 +1,55 @@
-using SuperMetroid.Tooling;
-using System.Text.Json;
+using SuperMetroid.Core.Frontend.Artwork;
+using SuperMetroid.TestSupport.MovieReplay;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.Frontend.Map.Artwork;
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.Core.Frontend.Menus;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
-using static SuperMetroid.Verification.Frontend.InstalledFileSelectMapVerification;
 using static SuperMetroid.Verification.Frontend.Map.MapSpriteCasesVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Frontend.FileSelect;
-using SuperMetroid.Core.Frontend.Map;
 using SuperMetroid.Core.Frontend.Pause;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Frontend.Map.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
-using SuperMetroid.TestSupport.VerificationOracles;
-using SuperMetroid.Diagnostics.SaveStates;
+using SuperMetroid.AssetExtraction.Frontend.Map;
+using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.Core.Rendering;
+using SuperMetroid.TestSupport.FrameRendering;
 
 namespace SuperMetroid.Verification.Frontend.Map;
 
-/// <summary>Checks imported map sprites and editable overrides in file-select and pause presentation.</summary>
+/// <summary>Checks imported map sprites in file-select and pause presentation.</summary>
 internal static class MapSpritesVerification
 {
-    /// <summary>Compares native sprite bytes and clipping, then checks composition and PNG edits through rendered maps.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native OAM tables, native VRAM words")]
-    [CpuBusBoundary("exact bus test: retail ROM oracle for the native map OBJ characters")]
-    internal static void VerifyMapSprites(ISnesAddressSpace bus, string stock, string overrides, AreaMapPresentationCatalog original)
+    /// <summary>
+    /// The sprite set the cartridge draws a map sprite's palette-inheriting parts in, by the shading a file-select draw in
+    /// that colouring publishes (#1512): every colouring the map draws in, the highlighted sprites before the cycle's first
+    /// step, and the highlight cycle's first frame.
+    /// </summary>
+    internal static IReadOnlyDictionary<PictureShading, int> MapSpriteSets { get; } = new Dictionary<PictureShading, int>
+    {
+        [PictureShading.Shaded(MapSpriteShades.Drawn(MapSpriteScreen.FileSelect, MapSpriteColouring.Labels))] = 0,
+        [PictureShading.Shaded(MapSpriteShades.Drawn(MapSpriteScreen.FileSelect, MapSpriteColouring.DimLabels))] = 1,
+        [PictureShading.Shaded(MapSpriteShades.Drawn(MapSpriteScreen.FileSelect, MapSpriteColouring.Highlighted))] = 3,
+        [PictureShading.Shaded(MapSpriteShades.Highlight(MapHighlightFrameConstants.First))] = 3,
+        [PictureShading.Shaded(MapSpriteShades.Drawn(MapSpriteScreen.FileSelect, MapSpriteColouring.DefeatedBossMarker))] = 6,
+        [PictureShading.Shaded(MapSpriteShades.Drawn(MapSpriteScreen.FileSelect, MapSpriteColouring.Markers))] = 7,
+    };
+
+    /// <summary>The shading of every colouring the map draws its sprites in.</summary>
+    internal static IReadOnlyList<PictureShading> MapSpriteShadings { get; } = [.. MapSpriteSets.Keys];
+
+    /// <summary>Compares native sprite bytes and clipping, and the installed sprites through rendered maps.</summary>
+    internal static void VerifyMapSprites(ISnesAddressSpace bus, InstalledScreenContent original)
     {
         var native = new OamBuffer();
         var installed = new OamBuffer();
-        var authored = ScreenSpritesFixtures.Blank();
-        Suite(nameof(VerifyMapSpriteNativeCompositions), () => VerifyMapSpriteNativeCompositions(bus, original.Sprites));
+        Suite(nameof(VerifyMapSpriteNativeCompositions), () => VerifyMapSpriteNativeCompositions(bus, InstalledFixtures.ImportOf(original).Sprites));
         // Independent coordinate oracle: the native carry/sign test parks wrapped
         // Y at $180/$E0, rather than letting it reappear on the opposite screen edge.
         for (int origin = 0; origin < 256; origin++)
@@ -37,7 +57,7 @@ internal static class MapSpritesVerification
         {
             installed.BeginFrame();
             installed.AddOnScreenSpritePart(SnesSpritemapXWord.Create(-1, true), new SnesSpritemapYByte((byte)offset),
-                SnesObjAttributeWord.Create(3, 2, 1, SnesTileFlipFlags.Horizontal), new Position16<OamPixels>(0, (ushort)origin));
+                SnesObjAttributeWord.Create(3, 2, 1, PictureFlip.Horizontal), new Position16<ScreenPixels>(0, (ushort)origin));
             int sum = origin + offset;
             int signedY = origin + unchecked((sbyte)offset);
             bool hidden = signedY is < -32 or >= 224;
@@ -45,91 +65,32 @@ internal static class MapSpritesVerification
             AssertEqual(hidden ? (byte)224 : (byte)sum, installed.LowTable[1], "typed sprite Y clipping");
             AssertEqual((byte)3, (byte)(installed.HighTable[0] & 3), "typed sprite preserves high X and large size");
         }
-        var vram = new SnesVram(); original.Sprites.LoadArtworkTo(new VramStore(vram).All.Slice(MapSpriteFormat.FileSelectDestination / sizeof(ushort), MapSpriteFormat.ByteCount / sizeof(ushort)));
-        AssertTrue(vram.Bytes.Slice(MapSpriteFormat.FileSelectDestination, MapSpriteFormat.ByteCount).SequenceEqual(
-            RomDataReader.ReadFixedBank(CartridgeImportSource.Require(bus), MapSpriteFormat.SourceAddress, MapSpriteFormat.ByteCount)), "map OBJ PNG round-trips native characters exactly");
-        Suite(nameof(VerifyInstalledFileSelectMenu), () => VerifyInstalledFileSelectMenu(original, original));
+        var vram = new SnesVram(); InstalledFixtures.ImportOf(original).Sprites.LoadArtworkTo(new VramRegion(vram, PpuMemoryLayout.Vram).Slice(MenuVramLayout.MapSpriteByteAddress / sizeof(ushort), MapSpriteFormat.ByteCount / sizeof(ushort)));
+        AssertTrue(vram.Bytes.Slice(MenuVramLayout.MapSpriteByteAddress, MapSpriteFormat.ByteCount).SequenceEqual(
+            RomDataReader.ReadFixedBank(bus, MapSourceDefinitions.Menu.ObjectCharacters, MapSpriteFormat.ByteCount)), "map OBJ PNG round-trips native characters exactly");
+        Suite(nameof(VerifyRenderedSprites), () => VerifyRenderedSprites());
+        Console.WriteLine("Map sprites: 26 native compositions, clipping/capacity/palette parity and guarded file-select/pause sprite pixels pass.");
 
-        Directory.CreateDirectory(overrides);
-        var options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
-        byte[] json = File.ReadAllBytes(Path.Combine(stock, MapSpriteFormat.JsonFile));
-        var document = RequiredJson.Deserialize<MapSpriteDocument>(json, options);
-        string path = Path.Combine(overrides, MapSpriteFormat.JsonFile);
-        var frames = new Dictionary<string, SpriteVisualPart[]>(document.Frames);
-        frames["Marker.Boss"] = [new SpriteVisualPart { OffsetX = 12, OffsetY = -4, TileColumn = 2, TileRow = 3,
-            Size = 16, Priority = 3, Palette = 5, FlipX = true, FlipY = true }];
-        File.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(document with { Frames = frames }, options));
-        var edited = AreaMapPresentationCatalog.Load(stock, overrides);
-        AssertTrue(edited.ContentIdentity != original.ContentIdentity, "composition changes catalog identity");
-        Suite(nameof(VerifyRenderedEdit), () => VerifyRenderedEdit(edited));
-        for (int palette = 0; palette < 8; palette++)
-        {
-            authored.BeginFrame(); edited.Sprites.Draw(MapSpriteId.MarkerBoss, authored, new(100, 100), (ushort)(palette << 9)); authored.FinishFrame();
-            AssertEqual((byte)112, authored.LowTable[0], "authored horizontal offset reaches OAM");
-            AssertEqual((byte)96, authored.LowTable[1], "authored vertical offset reaches OAM");
-            var attributes = new SnesObjAttributeWord(SnesLittleEndian.Word(authored.LowTable[2], authored.LowTable[3]));
-            AssertEqual(50, attributes.TileNumber, "authored tile region reaches OAM");
-            AssertEqual(5, attributes.PaletteIndex, "explicit palette overrides caller blink palette");
-            AssertEqual(3, attributes.Priority, "authored priority reaches OAM");
-            AssertTrue(attributes.FlipHorizontally && attributes.FlipVertically && (authored.HighTable[0] & 2) != 0,
-                "authored flips and large size reach OAM");
-        }
-        frames["Marker.Boss"] = [];
-        File.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(document with { Frames = frames }, options));
-        authored.BeginFrame(); AreaMapPresentationCatalog.Load(stock, overrides).Sprites.Draw(MapSpriteId.MarkerBoss, authored, new(0, 0), 0); authored.FinishFrame();
-        AssertEqual(0, authored.LastFinalizedSpriteCount, "authored empty visual frame is valid");
-        frames.Remove("Marker.Boss");
-        File.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(document with { Frames = frames }, options));
-        AssertThrows<InvalidDataException>(() => AreaMapPresentationCatalog.Load(stock, overrides), "missing semantic sprite frame rejected");
-        foreach (var invalid in new[] { document.Frames["Marker.Boss"][0] with { OffsetX = 256 },
-            document.Frames["Marker.Boss"][0] with { Size = 16, TileColumn = 15 },
-            document.Frames["Marker.Boss"][0] with { Palette = 8 } })
-        {
-            frames["Marker.Boss"] = [invalid];
-            File.WriteAllBytes(path, JsonSerializer.SerializeToUtf8Bytes(document with { Frames = frames }, options));
-            AssertThrows<InvalidDataException>(() => AreaMapPresentationCatalog.Load(stock, overrides), "invalid sprite visual fields rejected");
-        }
-        File.WriteAllBytes(path, json);
-        string pngPath = Path.Combine(overrides, MapSpriteFormat.PngFile);
-        IndexedPngImage image;
-        using (var input = File.OpenRead(Path.Combine(stock, MapSpriteFormat.PngFile)))
-            image = IndexedPng.Read(input, new(MapSpriteFormat.Width, MapSpriteFormat.Height));
-        for (int pixel = 0; pixel < image.Pixels.Length; pixel++) image.Pixels[pixel] = (byte)((image.Pixels[pixel] + 1) % 16);
-        using (var output = File.Create(pngPath)) IndexedPng.Write(output, new(image.Size.X, image.Size.Y), image.Pixels, image.Palette);
-        var pngEdit = AreaMapPresentationCatalog.Load(stock, overrides);
-        AssertTrue(pngEdit.ContentIdentity != original.ContentIdentity, "PNG alone changes selected content identity");
-        Suite(nameof(VerifyRenderedEdit), () => VerifyRenderedEdit(pngEdit));
-        File.WriteAllText(pngPath, "invalid PNG");
-        AssertThrows<InvalidDataException>(() => AreaMapPresentationCatalog.Load(stock, overrides), "corrupt sprite PNG override rejected");
-        File.WriteAllBytes(pngPath, File.ReadAllBytes(Path.Combine(stock, MapSpriteFormat.PngFile)));
-        Console.WriteLine("Map sprites: 26 native compositions, clipping/capacity/palette parity, guarded file-select lifecycle and authored visual fields verified.");
-
-        void VerifyRenderedEdit(AreaMapPresentationCatalog replacement)
+        void VerifyRenderedSprites()
         {
             var guard = NewMapSpriteGuard(bus);
-            var system = new Bank80SystemState(); system.SetAreaMapAcquired(AreaId.WreckedShip);
-            system.LoadExploredMapBytes(Enumerable.Repeat((byte)255, 7 * 256).ToArray());
-            var marker = new FileSelectStationMarker(AreaId.WreckedShip, 0,
-                original.SaveMarkers);
-            var room = new FileSelectRoomMapGraphics(system, AreaId.WreckedShip, mapPresentation: original);
+            var system = new SharedGameState(new SharedRandom()); system.SetAreaMapAcquired(AreaId.WreckedShip);
+            system.Progress.ExploreEveryCell();
+            var marker = new FileSelectStationMarker(LoadStationDefinitions.WreckedShipSave,
+                original.Maps.SaveMarkers);
+            var room = new FileSelectRoomMapGraphics(system, AreaId.WreckedShip, screenContent: original, sheets: MenuSheetFixtures.For(original));
             var nativeRoom = new FileSelectRoomMapGraphics(system,
-                AreaId.WreckedShip, mapPresentation: original);
-            var before = nativeRoom.Render(new(0, 0), marker);
-            AssertTrue(before.SequenceEqual(room.Render(new(0, 0), marker)), "stock map sprite pixels match with source reads blocked");
-            room.BindMapPresentation(replacement);
-            AssertTrue(!before.SequenceEqual(room.Render(new(0, 0), marker)), "independent sprite resource edit changes file-select pixels");
-            using var capture = new MemoryStream(); DebuggerObjectGraphSerializer.Serialize(capture, room); capture.Position = 0;
-            room = DebuggerObjectGraphSerializer.Deserialize<FileSelectRoomMapGraphics>(capture);
-            room.BindMapPresentation(original);
-            AssertTrue(before.SequenceEqual(room.Render(new(0, 0), marker)), "restored sprite resources bind current content");
-            var pauseNative = new PauseMenuState(new PauseMenuEntry { Samus = new SamusState(), System = system, AreaIndex = AreaId.WreckedShip, RoomMapPosition = new(19, 20), MapPresentation = original });
-            var pause = new PauseMenuState(new PauseMenuEntry { Samus = new SamusState(), System = system, AreaIndex = AreaId.WreckedShip, RoomMapPosition = new(19, 20), MapPresentation = original });
-            var pauseBefore = pauseNative.Render();
-            AssertTrue(pauseBefore.SequenceEqual(pause.Render()), "pause map sprite pixels match with source reads blocked");
-            pause.BindMapPresentation(replacement);
-            AssertTrue(!pauseBefore.SequenceEqual(pause.Render()), "independent sprite resource edit changes pause pixels");
-            pause.BindMapPresentation(original);
-            AssertTrue(pauseBefore.SequenceEqual(pause.Render()), "pause sprite rebind restores stock pixels");
+                AreaId.WreckedShip, screenContent: original, sheets: MenuSheetFixtures.For(original));
+            // Each comparison draws only scenes whose descriptions differ (#1532).
+            LayeredScene before = nativeRoom.ComposeScene(new(0, 0), marker);
+            AssertTrue(ScenePixels.Same(before, room.ComposeScene(new(0, 0), marker)), "stock map sprite pixels match with source reads blocked");
+            // The capture names the installed content by path, as a host's store does, instead of copying it (#1532).
+            room = SuperMetroid.Verification.Harness.GraphDigestVerification.RoundTrip(room);
+            room.BindFixtureArtwork(original);
+            AssertTrue(ScenePixels.Same(before, room.ComposeScene(new(0, 0), marker)), "restored sprite resources keep the installed pixels");
+            var pauseNative = new PauseMenuState(new PauseMenuEntry { Audio = AudioQueues.Standalone(), Samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()), System = system, Area = AreaId.WreckedShip, RoomMapPosition = new(19, 21), ScreenContent = original, SpriteSheets = MenuSheetFixtures.For(original), GameplayHud = global::SuperMetroid.Core.Hud.ShownHud.Nothing, MapRevealMode = global::SuperMetroid.Core.Map.MapRevealMode.None });
+            var pause = new PauseMenuState(new PauseMenuEntry { Audio = AudioQueues.Standalone(), Samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()), System = system, Area = AreaId.WreckedShip, RoomMapPosition = new(19, 21), ScreenContent = original, SpriteSheets = MenuSheetFixtures.For(original), GameplayHud = global::SuperMetroid.Core.Hud.ShownHud.Nothing, MapRevealMode = global::SuperMetroid.Core.Map.MapRevealMode.None });
+            AssertTrue(ScenePixels.Same(pauseNative.ComposeScene(), pause.ComposeScene()), "pause map sprite pixels match with source reads blocked");
         }
     }
 
@@ -138,23 +99,22 @@ internal static class MapSpritesVerification
     /// OAM cannot read immutable cartridge sprites after installation.
     /// </summary>
     internal static void DrawImportedSpritemap(ISnesAddressSpace bus, OamBuffer oam,
-        int address, Position16<OamPixels> origin, ushort paletteBits,
+        int address, Position16<ScreenPixels> origin, ushort paletteBits,
         bool originIsOnScreen = true) => ImportedSpritemapOracle.DrawGeneric(
-            CartridgeImportSource.Require(bus), oam, address, origin,
+            bus, oam, address, origin,
             paletteBits, originIsOnScreen);
 
     /// <summary>Forbids runtime reads of installed map characters and every native map sprite pointer and body.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle reading the native map spritemap pointers to forbid every migrated sprite source")]
     private static MutableCartridgeReadGuard NewMapSpriteGuard(ISnesAddressSpace source)
     {
-        IImportCartridgeSource cartridge = CartridgeImportSource.Require(source);
+        IImportCartridgeSource cartridge = source;
         var forbidden = new HashSet<int>();
-        Add(MapSpriteFormat.SourceAddress, MapSpriteFormat.ByteCount);
-        Add(FileSelectMapRomData.LabelSpritemapBase, 2);
-        foreach (var frame in MapSpriteDefinitions.Frames)
+        Add(MapSourceDefinitions.Menu.ObjectCharacters, MapSpriteFormat.ByteCount);
+        Add(MapSourceDefinitions.FileSelectMap.LabelSpritemaps, 2);
+        foreach (var frame in MapSpriteArtwork.FrameNames)
         {
-            int entry = FileSelectMapRomData.SpritemapPointerTableAddress + (int)frame.Id * 2;
-            int pointer = FileSelectMapRomData.MenuObjectBank | RomDataReader.ReadWordFixedBank(cartridge, entry);
+            int entry = MapSourceDefinitions.Menu.SpritemapPointers + (int)frame.Id * 2;
+            int pointer = MapSourceDefinitions.Menu.ObjectBank | RomDataReader.ReadWordFixedBank(cartridge, entry);
             Add(entry, 2); Add(pointer, 2 + 5 * RomDataReader.ReadWordFixedBank(cartridge, pointer));
         }
         void Add(int start, int count) { for (int index = 0; index < count; index++) forbidden.Add(start + index); }

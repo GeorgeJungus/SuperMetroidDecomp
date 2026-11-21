@@ -1,17 +1,15 @@
 namespace SuperMetroid.Core.Progression;
 
 /// <summary>
-/// WRAM reserve-health mode (#1323): zero until the first reserve tank, then AUTO or MANUAL. Pickups and refills
-/// write only one, the pause menu toggles between one and two, and AUTO is the only mode with bit zero set, so the
-/// cartridge's bit-zero tests are AUTO tests.
+/// Reserve-health mode (#1323): none until the first reserve tank, then AUTO or MANUAL. Pickups and refills set only
+/// AUTO, and the pause menu toggles between AUTO and MANUAL; the game's reserve-mode checks ask whether the mode is AUTO.
 /// </summary>
-public enum ReserveTankMode : ushort
+public enum ReserveTankMode
 {
     /// <summary>No reserve tank collected.</summary>
-    None = 0,
-    /// <summary>Reserves refill health automatically ($82:AB47 labels it AUTO).</summary>
-    Auto = 1,
-    /// <summary>Reserves are transferred from the pause menu ($82:AEA9 stores two when leaving AUTO).</summary>
-    Manual = 2,
+    None,
+    /// <summary>Reserves refill health automatically; the pause menu labels it AUTO.</summary>
+    Auto,
+    /// <summary>Reserves are transferred by hand from the pause menu, which selects MANUAL when leaving AUTO.</summary>
+    Manual,
 }
-

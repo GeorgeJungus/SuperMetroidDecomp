@@ -1,135 +1,100 @@
-using SuperMetroid.Core.Programs;
-using K = SuperMetroid.Core.Enemies.Platforms.PlatformCueKind;
-using P = SuperMetroid.Core.Enemies.Platforms.PlatformProgram;
+using SuperMetroid.Core.Animation;
+using P = SuperMetroid.Core.Enemies.Platforms.PlatformSegment;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Platforms;
 
 /// <summary>
-/// The Tripper's and Kamer's vertically moving and still platform loops as typed programs (#641), in place of their bank-$A3 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="PlatformFrame"/> pose and each callback becomes a <see cref="PlatformCue"/> with its typed operands.
+/// The Tripper's and the suspensor platform's vertically moving and still platform loops (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and each cue is a <see cref="PlatformCue"/> naming what it does.
 /// </summary>
 internal static class PlatformAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<PlatformProgram, PlatformFrame, PlatformCue> Programs { get; } = new(
-        new Dictionary<PlatformProgram, AnimationProgramStep<PlatformProgram, PlatformFrame, PlatformCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<PlatformSegment, EnemyFrameId, PlatformCue> Segments { get; } = new(
+        new Dictionary<PlatformSegment, AnimationBeat<EnemyFrameId, PlatformCue>[]>
     {
-        [P.KamerMovingLeft] =
+        [P.SuspensorPlatformHeadingLeft] =
         [
-            Cue(new(K.MoveLeft)),
-            FallInto(P.KamerMovingLeftLoop),
+            Cue(new(HorizontalDirection.Left)),
         ],
-        [P.KamerMovingLeftLoop] =
+        [P.SuspensorPlatformLights] =
         [
-            Show(12, 10),
-            Show(13, 10),
-            Show(14, 10),
-            Show(15, 10),
-            GoTo(P.KamerMovingLeftLoop),
+            Show(EnemyFrameId.PlatformLightDark, 10),
+            Show(EnemyFrameId.PlatformLightDim, 10),
+            Show(EnemyFrameId.PlatformLightLit, 10),
+            Show(EnemyFrameId.PlatformLightBright, 10),
         ],
-        [P.KamerMovingRight] =
+        [P.SuspensorPlatformHeadingRight] =
         [
-            Cue(new(K.MoveRight)),
-            FallInto(P.KamerMovingRightLoop),
-        ],
-        [P.KamerMovingRightLoop] =
-        [
-            Show(12, 10),
-            Show(13, 10),
-            Show(14, 10),
-            Show(15, 10),
-            GoTo(P.KamerMovingRightLoop),
-        ],
-        [P.KamerStillLeft] =
-        [
-            Cue(new(K.MoveLeft)),
-            FallInto(P.KamerStillLeftLoop),
-        ],
-        [P.KamerStillLeftLoop] =
-        [
-            Show(12, 10),
-            Show(13, 10),
-            Show(14, 10),
-            Show(15, 10),
-            GoTo(P.KamerStillLeftLoop),
-        ],
-        [P.KamerStillRight] =
-        [
-            Cue(new(K.MoveRight)),
-            FallInto(P.KamerStillRightLoop),
-        ],
-        [P.KamerStillRightLoop] =
-        [
-            Show(12, 10),
-            Show(13, 10),
-            Show(14, 10),
-            Show(15, 10),
-            GoTo(P.KamerStillRightLoop),
+            Cue(new(HorizontalDirection.Right)),
         ],
         [P.TripperMovingLeft] =
         [
-            Cue(new(K.MoveLeft)),
-            FallInto(P.TripperMovingLeftLoop),
+            Cue(new(HorizontalDirection.Left)),
         ],
-        [P.TripperMovingLeftLoop] =
+        [P.TripperHoveringLeft] =
         [
-            Show(0, 7),
-            Show(1, 8),
-            Show(0, 7),
-            Show(2, 8),
-            GoTo(P.TripperMovingLeftLoop),
+            Show(EnemyFrameId.TripperHoveringFacingLeftJetShort, 7),
+            Show(EnemyFrameId.TripperHoveringFacingLeftJetLong, 8),
         ],
         [P.TripperMovingRight] =
         [
-            Cue(new(K.MoveRight)),
-            FallInto(P.TripperMovingRightLoop),
+            Cue(new(HorizontalDirection.Right)),
         ],
-        [P.TripperMovingRightLoop] =
+        [P.TripperHoveringRight] =
         [
-            Show(3, 7),
-            Show(4, 8),
-            Show(3, 7),
-            Show(5, 8),
-            GoTo(P.TripperMovingRightLoop),
+            Show(EnemyFrameId.TripperHoveringFacingRightJetShort, 7),
+            Show(EnemyFrameId.TripperHoveringFacingRightJetLong, 8),
         ],
         [P.TripperStillMovingLeft] =
         [
-            Cue(new(K.MoveLeft)),
-            FallInto(P.TripperStillMovingLeftLoop),
+            Cue(new(HorizontalDirection.Left)),
         ],
-        [P.TripperStillMovingLeftLoop] =
+        [P.TripperThrustingLeft] =
         [
-            Show(6, 7),
-            Show(7, 8),
-            Show(6, 7),
-            Show(8, 8),
-            GoTo(P.TripperStillMovingLeftLoop),
+            Show(EnemyFrameId.TripperThrustingLeftJetMedium, 7),
+            Show(EnemyFrameId.TripperThrustingLeftJetShort, 8),
+            Show(EnemyFrameId.TripperThrustingLeftJetMedium, 7),
+            Show(EnemyFrameId.TripperThrustingLeftJetLong, 8),
         ],
         [P.TripperStillMovingRight] =
         [
-            Cue(new(K.MoveRight)),
-            FallInto(P.TripperStillMovingRightLoop),
+            Cue(new(HorizontalDirection.Right)),
         ],
-        [P.TripperStillMovingRightLoop] =
+        [P.TripperThrustingRight] =
         [
-            Show(9, 7),
-            Show(10, 8),
-            Show(9, 7),
-            Show(11, 8),
-            GoTo(P.TripperStillMovingRightLoop),
+            Show(EnemyFrameId.TripperThrustingRightJetMedium, 7),
+            Show(EnemyFrameId.TripperThrustingRightJetShort, 8),
+            Show(EnemyFrameId.TripperThrustingRightJetMedium, 7),
+            Show(EnemyFrameId.TripperThrustingRightJetLong, 8),
         ],
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<PlatformProgram, PlatformFrame, PlatformCue> Show(int pose, int duration) => AnimationProgramStep<PlatformProgram, PlatformFrame, PlatformCue>.Show(new(pose), duration);
+    /// <summary>
+    /// The animation that starts at each segment an owner can start or restart at: its heading cue, then the lights, hover or
+    /// thrust it loops, which only run on from the animations that start them (#2061, #2276). A hover flickers its jet
+    /// <see cref="HoverFlickers"/> times a loop (#2439).
+    /// </summary>
+    private static Dictionary<PlatformSegment, Animation<PlatformSegment>> StartingAt { get; } = new Dictionary<PlatformSegment, Animation<PlatformSegment>>
+    {
+        [P.SuspensorPlatformHeadingLeft] = Animation<PlatformSegment>.LeadingInto([Segments.Whole(P.SuspensorPlatformHeadingLeft)], [Segments.Whole(P.SuspensorPlatformLights)]),
+        [P.SuspensorPlatformHeadingRight] = Animation<PlatformSegment>.LeadingInto([Segments.Whole(P.SuspensorPlatformHeadingRight)], [Segments.Whole(P.SuspensorPlatformLights)]),
+        [P.TripperMovingLeft] = Animation<PlatformSegment>.LeadingInto([Segments.Whole(P.TripperMovingLeft)], [Segments.Repeated(P.TripperHoveringLeft, HoverFlickers)]),
+        [P.TripperMovingRight] = Animation<PlatformSegment>.LeadingInto([Segments.Whole(P.TripperMovingRight)], [Segments.Repeated(P.TripperHoveringRight, HoverFlickers)]),
+        [P.TripperStillMovingLeft] = Animation<PlatformSegment>.LeadingInto([Segments.Whole(P.TripperStillMovingLeft)], [Segments.Whole(P.TripperThrustingLeft)]),
+        [P.TripperStillMovingRight] = Animation<PlatformSegment>.LeadingInto([Segments.Whole(P.TripperStillMovingRight)], [Segments.Whole(P.TripperThrustingRight)]),
+    };
+
+    /// <summary>The flickers of its jet, short then long, a hovering Tripper's loop shows (#2439).</summary>
+    private const int HoverFlickers = 2;
+
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<PlatformSegment> StartingWith(PlatformSegment segment) => StartingAt[segment];
+
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, PlatformCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, PlatformCue>.Frame(frame, duration);
 
     /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<PlatformProgram, PlatformFrame, PlatformCue> Cue(PlatformCue cue) => AnimationProgramStep<PlatformProgram, PlatformFrame, PlatformCue>.Publish(cue);
-
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<PlatformProgram, PlatformFrame, PlatformCue> GoTo(PlatformProgram program) => AnimationProgramStep<PlatformProgram, PlatformFrame, PlatformCue>.GoTo(program);
-
-    /// <summary>Runs on into <paramref name="program"/>, authored next.</summary>
-    private static AnimationProgramStep<PlatformProgram, PlatformFrame, PlatformCue> FallInto(PlatformProgram program) => AnimationProgramStep<PlatformProgram, PlatformFrame, PlatformCue>.FallInto(program);
-
+    private static AnimationBeat<EnemyFrameId, PlatformCue> Cue(PlatformCue cue) => new AnimationBeat<EnemyFrameId, PlatformCue>.Event(cue);
 }

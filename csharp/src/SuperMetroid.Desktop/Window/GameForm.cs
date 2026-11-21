@@ -1,7 +1,6 @@
-using SuperMetroid.Core.Frontend;
 using SuperMetroid.AssetExtraction.Installation;
-using SuperMetroid.Core.Frontend.Recording;
 using SuperMetroid.Desktop.Diagnostics;
+using SuperMetroid.Diagnostics.Configuration;
 
 namespace SuperMetroid.Desktop.Window;
 
@@ -9,19 +8,23 @@ namespace SuperMetroid.Desktop.Window;
 internal sealed class GameForm : Form
 {
     /// <summary>Owns the playable surface and renderer for this desktop window.</summary>
-    internal readonly PlayableGameControl gameControl;
+    private readonly PlayableGameControl gameControl;
     /// <summary>Prevents a second asynchronous renderer stop while close is pending.</summary>
     private bool closingRenderer;
     /// <summary>Allows the second close request after the renderer has stopped.</summary>
-    internal bool rendererStopped;
+    private bool rendererStopped;
 
     /// <summary>The normal ROM-independent host path after asset installation.</summary>
-    public GameForm(
+    /// <param name="installation">The installed content and player data directory.</param>
+    /// <param name="hostOptions">Host options retained through in-window restarts.</param>
+    /// <param name="driver">A recorded timeline that drives the game and its input, or null for live play.</param>
+    /// <param name="errorReporter">Recoverable error reporter, or null to fail at the first frame error.</param>
+    internal GameForm(
         GameInstallation installation,
-        SuperMetroidGameOptions gameOptions,
-        ControllerInputRecording? replay = null,
+        HostOptions hostOptions,
+        IHostFrameDriver? driver = null,
         GitHubErrorReporter? errorReporter = null)
-        : this(new PlayableGameControl(installation, gameOptions, replay, errorReporter))
+        : this(new PlayableGameControl(installation, hostOptions, driver, errorReporter))
     {
     }
 

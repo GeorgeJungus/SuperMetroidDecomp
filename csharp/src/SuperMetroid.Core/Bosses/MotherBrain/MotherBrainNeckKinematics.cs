@@ -1,206 +1,193 @@
-using System.Collections.Immutable;
-
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
 /// <summary>
-/// Shared translation of Mother Brain's bank-$A9 neck math. Both the live room-enemy actor
-/// and the later rainbow-beam sequence use these exact angle handlers; keeping them here
-/// prevents the two encounter halves from slowly acquiring different articulation rules.
+/// How Mother Brain's neck bobs, lowers and raises, by the same angle steps in the fight and in the rainbow beam's
+/// sequence.
 /// </summary>
 internal static class MotherBrainNeckKinematics
 {
     /// <summary>Lowest angle the lower neck bobs down to before reversing upward.</summary>
-    private static readonly SnesAngle LowerBobFloor = SnesAngle.FromRaw(10240);
+    private static readonly RotationAngle LowerBobFloor = RotationAngle.FromSteps(40);
 
     /// <summary>Highest angle the lower neck reaches, both bobbing up and raising one way.</summary>
-    private static readonly SnesAngle LowerCeiling = SnesAngle.FromRaw(36864);
+    private static readonly RotationAngle LowerCeiling = RotationAngle.FromSteps(144);
 
     /// <summary>Angle at which a one-way lowering of the lower neck stops.</summary>
-    private static readonly SnesAngle LowerFloor = SnesAngle.FromRaw(12288);
+    private static readonly RotationAngle LowerFloor = RotationAngle.FromSteps(48);
 
     /// <summary>Lowest angle the upper neck reaches, both bobbing down and lowering one way.</summary>
-    private static readonly SnesAngle UpperFloor = SnesAngle.FromRaw(8192);
+    private static readonly RotationAngle UpperFloor = RotationAngle.FromSteps(32);
 
-    /// <summary>How far the upper neck's raised limit leads the lower neck's angle, in 8.8 angle units.</summary>
-    private const int UpperLeadOverLower = 2048;
+    /// <summary>How far the upper neck's raised limit leads the lower neck's angle: a thirty-second of a turn.</summary>
+    private static readonly RotationAngle UpperLeadOverLower = RotationAngle.FromSteps(8);
 
-    /// <summary>Advances the lower and upper neck angles through bobbing or one-way raise/lower movement at <c>$A9:9072-$91B7</c>.</summary>
-    /// <remarks>The upper dispatcher runs second and observes the lower angle and movement state changed in the same frame.</remarks>
+    /// <summary>
+    /// Advances the lower and upper neck angles through bobbing or one-way raise/lower movement, each turning by
+    /// <paramref name="turn"/> an update.
+    /// </summary>
+    /// <remarks>The upper step runs second and observes the lower angle and movement state changed in the same frame.</remarks>
     internal static void StepAngles(
-        ref SnesAngle lowerAngle,
-        ref SnesAngle upperAngle,
-        ref MotherBrainNeckMovement lowerMovementIndex,
-        ref MotherBrainNeckMovement upperMovementIndex,
-        int angleDelta,
-        ushort brainY,
-        ushort samusY)
+        ref RotationAngle lowerAngle,
+        ref RotationAngle upperAngle,
+        ref MotherBrainNeckMovement lowerMovement,
+        ref MotherBrainNeckMovement upperMovement,
+        RotationAngle turn,
+        int brainY,
+        int samusY)
     {
-        switch (lowerMovementIndex)
+        switch (lowerMovement)
         {
             case MotherBrainNeckMovement.None:
                 break;
-            case MotherBrainNeckMovement.BobDown: // Bob down to $2800, then reverse.
+            case MotherBrainNeckMovement.BobDown: // Bob down to the bob's floor, then reverse.
             {
-                SnesAngle candidate = lowerAngle.AddRaw(-angleDelta);
+                RotationAngle candidate = lowerAngle - turn;
                 if (candidate.CompareTo(LowerBobFloor) < 0)
                 {
                     candidate = LowerBobFloor;
-                    lowerMovementIndex = MotherBrainNeckMovement.BobUp;
+                    lowerMovement = MotherBrainNeckMovement.BobUp;
                 }
                 lowerAngle = candidate;
                 break;
             }
-            case MotherBrainNeckMovement.BobUp: // Bob up to $9000 unless the brain is already above Y=$3C.
-                if (unchecked((short)(brainY - 60)) < 0)
+            case MotherBrainNeckMovement.BobUp: // Bob up to the lower neck's ceiling unless the brain is already above its highest bob.
+                if (brainY < MotherBrainNeckJointDefinitions.BobUpHighestBrainY)
                 {
-                    lowerMovementIndex = MotherBrainNeckMovement.BobDown;
+                    lowerMovement = MotherBrainNeckMovement.BobDown;
                 }
                 else
                 {
-                    SnesAngle candidate = lowerAngle.AddRaw(angleDelta);
+                    RotationAngle candidate = lowerAngle + turn;
                     if (candidate.CompareTo(LowerCeiling) >= 0)
                     {
                         candidate = LowerCeiling;
-                        lowerMovementIndex = MotherBrainNeckMovement.BobDown;
+                        lowerMovement = MotherBrainNeckMovement.BobDown;
                     }
                     lowerAngle = candidate;
                 }
                 break;
             case MotherBrainNeckMovement.Lower: // One-way lower used by beam setup and the resurrection stretch.
             {
-                SnesAngle candidate = lowerAngle.AddRaw(-angleDelta);
+                RotationAngle candidate = lowerAngle - turn;
                 if (candidate.CompareTo(LowerFloor) < 0)
                 {
                     candidate = LowerFloor;
-                    lowerMovementIndex = MotherBrainNeckMovement.None;
+                    lowerMovement = MotherBrainNeckMovement.None;
                 }
                 lowerAngle = candidate;
                 break;
             }
             case MotherBrainNeckMovement.Raise: // One-way raise used by fake-death ascent and Baby interruptions.
             {
-                SnesAngle candidate = lowerAngle.AddRaw(angleDelta);
+                RotationAngle candidate = lowerAngle + turn;
                 if (candidate.CompareTo(LowerCeiling) >= 0)
                 {
                     candidate = LowerCeiling;
-                    lowerMovementIndex = MotherBrainNeckMovement.None;
+                    lowerMovement = MotherBrainNeckMovement.None;
                 }
                 lowerAngle = candidate;
                 break;
             }
             default:
                 throw new InvalidOperationException(
-                    $"Unsupported lower-neck movement index ${(int)lowerMovementIndex:X4}.");
+                    $"Unsupported lower-neck movement {lowerMovement}.");
         }
 
-        // Native runs the upper dispatcher after the lower dispatcher, so it observes the
-        // lower angle and movement-index mutations made immediately above on this frame.
-        switch (upperMovementIndex)
+        // The upper neck moves after the lower neck and sees its new angle and movement.
+        switch (upperMovement)
         {
             case MotherBrainNeckMovement.None:
                 break;
             case MotherBrainNeckMovement.BobDown: // Bob down; Samus below the brain forces both halves back upward.
-                if (unchecked((short)(brainY + 4 - samusY)) >= 0)
+                if (brainY + MotherBrainNeckJointDefinitions.BobDownSamusBelowBrain >= samusY)
                 {
-                    lowerMovementIndex = MotherBrainNeckMovement.BobUp;
-                    upperMovementIndex = MotherBrainNeckMovement.BobUp;
+                    lowerMovement = MotherBrainNeckMovement.BobUp;
+                    upperMovement = MotherBrainNeckMovement.BobUp;
                 }
                 else
                 {
-                    SnesAngle candidate = upperAngle.AddRaw(-angleDelta);
+                    RotationAngle candidate = upperAngle - turn;
                     if (candidate.CompareTo(UpperFloor) < 0)
                     {
                         candidate = UpperFloor;
-                        upperMovementIndex = MotherBrainNeckMovement.BobUp;
+                        upperMovement = MotherBrainNeckMovement.BobUp;
                     }
                     upperAngle = candidate;
                 }
                 break;
-            case MotherBrainNeckMovement.BobUp: // Follow eight angle units above the newly updated lower segment.
+            case MotherBrainNeckMovement.BobUp: // Follow the upper neck's lead above the newly updated lower segment.
             {
-                SnesAngle target = lowerAngle.AddRaw(UpperLeadOverLower);
-                SnesAngle candidate = upperAngle.AddRaw(angleDelta);
+                RotationAngle target = lowerAngle + UpperLeadOverLower;
+                RotationAngle candidate = upperAngle + turn;
                 if (candidate.CompareTo(target) >= 0)
                 {
                     candidate = target;
-                    upperMovementIndex = MotherBrainNeckMovement.BobDown;
+                    upperMovement = MotherBrainNeckMovement.BobDown;
                 }
                 upperAngle = candidate;
                 break;
             }
-            case MotherBrainNeckMovement.Lower: // One-way lower to $2000.
+            case MotherBrainNeckMovement.Lower: // One-way lower to the upper neck's floor.
             {
-                SnesAngle candidate = upperAngle.AddRaw(-angleDelta);
+                RotationAngle candidate = upperAngle - turn;
                 if (candidate.CompareTo(UpperFloor) < 0)
                 {
                     candidate = UpperFloor;
-                    upperMovementIndex = MotherBrainNeckMovement.None;
+                    upperMovement = MotherBrainNeckMovement.None;
                 }
                 upperAngle = candidate;
                 break;
             }
-            case MotherBrainNeckMovement.Raise: // One-way raise to lower angle + $0800.
+            case MotherBrainNeckMovement.Raise: // One-way raise to the lower angle plus the upper neck's lead.
             {
-                SnesAngle target = lowerAngle.AddRaw(UpperLeadOverLower);
-                SnesAngle candidate = upperAngle.AddRaw(angleDelta);
+                RotationAngle target = lowerAngle + UpperLeadOverLower;
+                RotationAngle candidate = upperAngle + turn;
                 if (candidate.CompareTo(target) >= 0)
                 {
                     candidate = target;
-                    upperMovementIndex = MotherBrainNeckMovement.None;
+                    upperMovement = MotherBrainNeckMovement.None;
                 }
                 upperAngle = candidate;
                 break;
             }
             default:
                 throw new InvalidOperationException(
-                    $"Unsupported upper-neck movement index ${(int)upperMovementIndex:X4}.");
+                    $"Unsupported upper-neck movement {upperMovement}.");
         }
     }
 
-    /// <summary>Ports all five signed sine/cosine position writes at $A9:91B8-$92AA: each joint's room-pixel position, indexed by joint.</summary>
+    /// <summary>
+    /// Places every joint of <paramref name="neck"/>: each lower joint at its distance from the lower neck's root on
+    /// <paramref name="lowerAngle"/>, then each upper joint at its distance from the last lower joint on
+    /// <paramref name="upperAngle"/>.
+    /// </summary>
+    /// <param name="neck">The neck whose joints are placed.</param>
     /// <param name="body">The body's position.</param>
     /// <param name="lowerAngle">The angle the lower joints hang at.</param>
     /// <param name="upperAngle">The angle the upper joints hang at.</param>
-    /// <param name="distances">Each joint's distance from its anchor, indexed by joint.</param>
-    internal static ImmutableArray<Position16<RoomPixels>> CalculateGeometry(Position16<RoomPixels> body, SnesAngle lowerAngle, SnesAngle upperAngle, IReadOnlyList<int> distances)
+    internal static void PlaceJoints(MotherBrainNeck neck, Position16<RoomPixels> body, RotationAngle lowerAngle, RotationAngle upperAngle)
     {
-        // `$7E:7814/16` is a deliberately offset body reference point. Adding $70/$FFA0
-        // below reduces it to body+($20,-$32), but retaining the two native stages makes the
-        // individual segment equations auditable against the disassembly.
-        Position16<RoomPixels> reference = body + new Offset16<RoomPixels>(-80, 46);
-        byte lower = lowerAngle.TableIndex;
-        byte upper = upperAngle.TableIndex;
-
-        var joints = new Position16<RoomPixels>[MotherBrainNeckJointDefinitions.Count];
-        for (int joint = 0; joint < MotherBrainNeckJointDefinitions.LowerCount; joint++)
-            joints[joint] = CalculateLowerSegment(reference, new SnesByteAngle(lower), distances[joint]);
-        for (int joint = MotherBrainNeckJointDefinitions.LowerCount; joint < MotherBrainNeckJointDefinitions.Count; joint++)
-            joints[joint] = joints[MotherBrainNeckJointDefinitions.UpperAnchor] + CalculatePolarOffset(new SnesByteAngle(upper), distances[joint]);
-        return [.. joints];
+        Position16<RoomPixels> root = body + MotherBrainNeckJointDefinitions.LowerNeckRoot;
+        TrigonometryAngle lower = lowerAngle.ToTrigonometryAngle();
+        TrigonometryAngle upper = upperAngle.ToTrigonometryAngle();
+        foreach (MotherBrainNeckJoint joint in neck.Lower)
+            joint.Position = root + CalculatePolarOffset(lower, joint.Distance);
+        Position16<RoomPixels> upperRoot = neck.UpperAnchor.Position;
+        foreach (MotherBrainNeckJoint joint in neck.Upper)
+            joint.Position = upperRoot + CalculatePolarOffset(upper, joint.Distance);
     }
-
-    /// <summary>Places a lower-neck joint from the body-relative reference point and its signed polar displacement.</summary>
-    private static Position16<RoomPixels> CalculateLowerSegment(
-        Position16<RoomPixels> reference,
-        SnesByteAngle angle,
-        int distance) =>
-        reference + new Offset16<RoomPixels>(112, -96) + CalculatePolarOffset(angle, distance);
 
     /// <summary>
-    /// One joint's displacement: <c>$A9:C46C</c> for the angle (X) and the angle plus a
-    /// quarter turn (Y), each added to the anchor with 16-bit wrap.
+    /// One joint's displacement from its anchor: its distance along the angle's sine across (X) and along the sine of the
+    /// angle a quarter turn on down (Y).
     /// </summary>
-    private static Offset16<RoomPixels> CalculatePolarOffset(SnesByteAngle angle, int distance) =>
+    private static Offset16<RoomPixels> CalculatePolarOffset(TrigonometryAngle angle, int distance) =>
         new(CalculateSignedComponent(angle, distance),
-            CalculateSignedComponent(angle.AddTableUnits(SnesByteAngle.QuarterTurn.RawValue), distance));
+            CalculateSignedComponent(angle.TurnedBy(TrigonometryAngle.QuarterTurn), distance));
 
-    /// <summary>Exact signed multiply/high-word behavior of <c>$A9:C46C</c>.</summary>
-    internal static short CalculateSignedComponent(
-        SnesByteAngle angle,
-        int distance)
-    {
-        short sine = EnemyTrigonometryTables.SignedSine(angle);
-        int product = sine * unchecked((sbyte)distance);
-        return unchecked((short)SnesEightEight.WholeOf(product));
-    }
+    /// <summary>
+    /// One axis of a joint's displacement: its distance times the angle's sine, in whole pixels rounded down.
+    /// </summary>
+    private static int CalculateSignedComponent(TrigonometryAngle angle, int distance) =>
+        UnitComponent.SineOf(angle).ReachRoundedDownOf(distance);
 }

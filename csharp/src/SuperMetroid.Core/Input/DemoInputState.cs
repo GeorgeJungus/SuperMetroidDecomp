@@ -1,166 +1,141 @@
-using SuperMetroid.Core.Programs;
-
 namespace SuperMetroid.Core.Input;
 
 /// <summary>
-/// Bank-$91's demo-controller object (<c>$91:834E..8463</c>), running a typed <see cref="DemoInputProgram"/> (#1300).
+/// A demo's recorded-input playback, playing a <see cref="DemoRecording"/> (#1300, #1600).
 /// </summary>
 /// <remarks>
-/// The object's pre-instruction is the owner's: each step hands it to the owner's callback, which may redirect the
-/// object, and the program's cues go to the owner as the object's private routines did. The object's own instruction
-/// timer gates the program, so each input lasts exactly as long as its native record.
+/// The playback holds only the recording: where it is, how long the current input lasts and the actions it presses in
+/// the player's place. Its owner may switch it to another recording before a step while <see cref="IsPlaying"/> (the
+/// diagonal shinespark's demonstration continues into its second recording on its first step that plays), and then
+/// steps it; the cue a recording gives as it ends goes to the owner (an intro scene ends on it). The playback's own frame
+/// hold gates the recording, so each input lasts exactly as long as its recorded input.
 /// </remarks>
 public sealed class DemoInputState
 {
-    /// <summary>High-bit enable flag installed by <c>$91:834E</c>.</summary>
+    /// <summary>Whether the playback runs: set when a demo starts, cleared when its recording ends the demo's input.</summary>
     public bool Enabled { get; private set; }
 
-    /// <summary>Object-specific routine its owner runs before the shared instruction timer.</summary>
-    public DemoInputPreInstruction PreInstruction { get; private set; }
+    /// <summary>Where the recording resumes; null once the recording has ended.</summary>
+    private DemoPlaybackPosition? Position { get; set; }
 
-    /// <summary>Where the object's program resumes; null once the object is deleted.</summary>
-    internal AnimationProgramCursor<DemoInputProgram>? Cursor { get; private set; }
-
-    /// <summary>Frames remaining in the active input record, with native word wrapping.</summary>
-    public NativeCountdown InstructionTimer { get; private set; }
-
-    /// <summary>General loop timer of instructions <c>$844F/$8459</c>; no demo program counts it.</summary>
-    public NativeCountdown Timer { get; private set; }
-
-    /// <summary>Controller word currently replacing player-held input.</summary>
-    public SnesButton Held { get; private set; }
-
-    /// <summary>Controller edge word currently replacing newly pressed input.</summary>
-    public SnesButton NewlyPressed { get; private set; }
-
-    /// <summary>Previous demo-held word retained by <c>$91:83D3</c>'s publication seam.</summary>
-    public SnesButton PreviousHeld { get; private set; }
-
-    /// <summary>Previous demo-edge word retained by <c>$91:83D9</c>'s publication seam.</summary>
-    public SnesButton PreviousNewlyPressed { get; private set; }
+    /// <summary>Whether the next <see cref="Step"/> plays the recording: the playback runs and its recording has not ended.</summary>
+    public bool IsPlaying => Enabled && Position is not null;
 
     /// <summary>
-    /// Prior held word published to <c>joypad1_input_samusfilter</c> for this handler call.
+    /// The active demo input's hold, counted once each step: running while the recording plays, since every recorded input
+    /// lasts at least one update (<see cref="DemoInput.Duration"/>), and over once the recording has ended or been cleared.
     /// </summary>
-    public SnesButton PublishedPreviousHeld { get; private set; }
+    private readonly UpdateCountdown _frameHold = UpdateCountdown.Ended();
+
+    /// <summary>The actions the demo newly pressed on the previous step, handed to the drawing-input history on the next.</summary>
+    private GameplayAction _previousNewlyPressed;
+
+    /// <summary>The actions the demo currently holds in place of the player's held actions.</summary>
+    public GameplayAction Held { get; private set; }
+
+    /// <summary>The actions the demo currently presses anew in place of the player's newly pressed actions.</summary>
+    public GameplayAction NewlyPressed { get; private set; }
+
+    /// <summary>The newly pressed actions pressed before this step, which Samus's input filter reads as the previous new input.</summary>
+    public GameplayAction PublishedPreviousNewlyPressed { get; private set; }
 
     /// <summary>
-    /// Prior edge word published to <c>joypad1_newinput_samusfilter</c> for this call.
-    /// </summary>
-    public SnesButton PublishedPreviousNewlyPressed { get; private set; }
-
-    /// <summary>
-    /// Clears every demo-input WRAM word exactly as <c>$91:8370</c> does.
+    /// Clears every demo-input value, as ending a demo's input does.
     /// </summary>
     public void Clear()
     {
         Enabled = false;
-        PreInstruction = DemoInputPreInstruction.None;
-        Cursor = null;
-        InstructionTimer = NativeCountdown.Start(0);
-        Timer = NativeCountdown.Start(0);
-        Held = 0;
-        NewlyPressed = 0;
-        PreviousHeld = 0;
-        PreviousNewlyPressed = 0;
-        PublishedPreviousHeld = 0;
-        PublishedPreviousNewlyPressed = 0;
+        Position = null;
+        _frameHold.End();
+        Held = GameplayAction.None;
+        NewlyPressed = GameplayAction.None;
+        _previousNewlyPressed = GameplayAction.None;
+        PublishedPreviousNewlyPressed = GameplayAction.None;
     }
 
-    /// <summary>Models <c>$91:834E</c>; loading and enabling remain separate native steps.</summary>
+    /// <summary>Starts the playback; loading and enabling remain separate steps.</summary>
     public void Enable() => Enabled = true;
 
-    /// <summary>Models <c>$91:835F</c> without destroying the loaded object's RAM.</summary>
+    /// <summary>Stops the playback without discarding its loaded recording.</summary>
     public void Disable() => Enabled = false;
 
     /// <summary>
-    /// Loads an object as <c>$91:8395</c> does: its pre-instruction and program, with the first record due on the next
-    /// step. Every object's initializer is the return-only <c>$91:83BF</c>, so no initialization parameter is kept.
-    /// </summary>
-    public void Load(DemoInputObjectDefinition definition)
-    {
-        PreInstruction = definition.PreInstruction;
-        Cursor = AnimationProgramCursor<DemoInputProgram>.Start(definition.Program);
-        InstructionTimer = NativeCountdown.Start(1);
-        Timer = NativeCountdown.Start(0);
-    }
-
-    /// <summary>
-    /// Applies an object-specific pre-instruction redirect to the shared object words.
+    /// Loads <paramref name="recording"/>, with its first input due on the next step: the playback's first recording, or
+    /// the one its owner switches it to before a step.
     /// </summary>
     /// <remarks>
-    /// Routines such as $91:864F update all three words synchronously. Providing one method
-    /// prevents a host callback from publishing a new list with a stale countdown for one
-    /// frame, a state the native routine cannot expose.
+    /// The recording and its countdown change together, so a switch never publishes the new recording with the old
+    /// countdown for one step, a state the game cannot expose.
     /// </remarks>
-    public void Redirect(DemoInputPreInstruction preInstruction, DemoInputProgram program, ushort instructionTimer = 1)
+    public void Load(DemoInputRecordingId recording)
     {
-        PreInstruction = preInstruction;
-        Cursor = AnimationProgramCursor<DemoInputProgram>.Start(program);
-        InstructionTimer = NativeCountdown.FromRaw(instructionTimer);
+        Position = DemoPlaybackPosition.Start(recording);
+        _frameHold.Restart(1);
     }
 
     /// <summary>
-    /// Executes <c>$91:83C0/$83F2</c> once and publishes the resulting controller words. The owner runs the object's
-    /// pre-instruction in <paramref name="preInstruction"/> and its private routines in <paramref name="cue"/>.
+    /// Plays one step of the recording and presses the resulting actions in the player's place. The owner acts on the cue
+    /// a recording gives as it ends in <paramref name="cue"/>.
     /// </summary>
-    public void Step(Action<DemoInputState, DemoInputPreInstruction> preInstruction, Action<DemoInputCue> cue)
+    public void Step(Action<DemoInputCue> cue)
     {
-        Ensure.NotNull(preInstruction);
         Ensure.NotNull(cue);
-        if (!Enabled || Cursor is not { } cursor)
+        if (!Enabled || Position is not { } position)
             return;
 
-        preInstruction(this, PreInstruction);
-        cursor = Cursor ?? throw new InvalidOperationException("A demo pre-instruction deleted its object.");
+        if (_frameHold.StepEnds())
+            PlayNextInput(position, cue);
+        RememberPressed();
+    }
 
-        // DEC is a 16-bit 65C816 operation. In particular, a zero duration wraps and lasts
-        // 65,536 handler calls; using an int countdown would quietly change malformed or
-        // intentionally unusual ROM data.
-        NativeWordCounterStep instructionTimer = InstructionTimer.Decrement();
-        InstructionTimer = instructionTimer.Remaining;
-        if (instructionTimer.IsZero)
+    /// <summary>
+    /// Hands the demo's previous actions to the drawing-input history and remembers the actions this step pressed, as
+    /// every step that plays ends.
+    /// </summary>
+    private void RememberPressed()
+    {
+        PublishedPreviousNewlyPressed = _previousNewlyPressed;
+        _previousNewlyPressed = NewlyPressed;
+    }
+
+    /// <summary>
+    /// Plays the input <paramref name="position"/> names, or ends the recording as it says once its inputs have run out:
+    /// a held last input plays again at once, and a signal reaches the owner in <paramref name="cue"/> before the input ends.
+    /// </summary>
+    private void PlayNextInput(DemoPlaybackPosition position, Action<DemoInputCue> cue)
+    {
+        DemoRecording recording = DemoInputRecordings.Of(position.Recording);
+        if (position.NextInput >= recording.Inputs.Count)
         {
-            NativeCountdown timer = Timer;
-            AnimationProgramAdvance<DemoInputFrame> advance = DemoInputAnimations.Programs.Advance(ref cursor, ref timer,
-                (published, _) =>
-                {
-                    cue(published);
-                    return null;
-                });
-            Timer = timer;
-            switch (advance)
+            switch (recording.End)
             {
-                case AnimationProgramAdvance<DemoInputFrame>.Show shown:
-                    InstructionTimer = NativeCountdown.FromRaw((ushort)shown.Duration);
-                    Held = shown.Frame.Held;
-                    NewlyPressed = shown.Frame.NewlyPressed;
-                    Cursor = cursor;
+                case DemoRecordingEnd.HoldLastInput:
+                    position = position with { NextInput = recording.Inputs.Count - 1 };
                     break;
-                case AnimationProgramAdvance<DemoInputFrame>.Stop:
-                    Cursor = null;
-                    Held = 0;
-                    NewlyPressed = 0;
-                    break;
+                case DemoRecordingEnd.Signal signal:
+                    cue(signal.Cue);
+                    EndInput();
+                    return;
+                case DemoRecordingEnd.Stop:
+                    EndInput();
+                    return;
                 default:
-                    throw new InvalidOperationException($"Demo-input program {cursor.Program} ended its advance with {advance}.");
+                    throw new InvalidOperationException($"Demo recording {position.Recording} has undefined end {recording.End}.");
             }
         }
 
-        // $91:83D3 publishes the old demo words to the drawing-input history before it
-        // replaces the live joypad words and remembers the newly produced pair.
-        PublishedPreviousHeld = PreviousHeld;
-        PublishedPreviousNewlyPressed = PreviousNewlyPressed;
-        PreviousHeld = Held;
-        PreviousNewlyPressed = NewlyPressed;
+        DemoInput input = recording.Inputs[position.NextInput];
+        _frameHold.Restart(input.Duration);
+        Held = input.Held;
+        NewlyPressed = input.NewlyPressed;
+        Position = position with { NextInput = position.NextInput + 1 };
     }
 
-    /// <summary>
-    /// The pre-instruction of an object whose owner has none of its own: only the return-only routine may be installed.
-    /// </summary>
-    public static void RunReturnOnlyPreInstruction(DemoInputState _, DemoInputPreInstruction preInstruction)
+    /// <summary>Ends the demo's input: the recording is done and the demo releases every action.</summary>
+    private void EndInput()
     {
-        if (preInstruction != DemoInputPreInstruction.ReturnOnly)
-            throw new InvalidOperationException($"Demo-input pre-instruction {preInstruction} was not supplied by the owning object.");
+        Position = null;
+        Held = GameplayAction.None;
+        NewlyPressed = GameplayAction.None;
     }
 }

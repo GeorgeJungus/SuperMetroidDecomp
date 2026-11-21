@@ -1,35 +1,12 @@
-using System.Collections.Immutable;
-
 namespace SuperMetroid.Core.Bosses.Phantoon;
 
 /// <summary>
-/// Phantoon's wave on BG2 as an effect model (#1353): the wave channel's mode and the sine phase, amplitude and base
-/// scroll its last pass built from. A display builds the per-line BG2 horizontal scrolls from it; nothing keeps a table.
+/// Phantoon's wave as it stands (#1353, #1468, #1858, #2031): his body where it is placed, rippled sideways down the whole
+/// screen by a sine wave of this amplitude whose angle at the screen's first line is <see cref="Phase"/> and which repeats
+/// every <see cref="Period"/> lines. The display draws it as a scroll wave about his body's placement; the boss keeps no
+/// table of lines.
 /// </summary>
-/// <param name="Mode">The channel's nonzero mode from its setup; bit zero selects the 128-line cycle.</param>
-/// <param name="Phase">The sine phase the last pass built from.</param>
-/// <param name="Amplitude">The amplitude the last pass built from; zero is the flat base scroll death fills.</param>
-/// <param name="BaseScroll">The BG2 horizontal scroll the wave displaces.</param>
-public sealed record PhantoonWave(int Mode, int Phase, int Amplitude, int BaseScroll)
-{
-    /// <summary>One whole cycle of horizontal scrolls, one per line, as the wave's HDMA data repeats it down the screen.</summary>
-    public ushort[] Cycle()
-    {
-        int half = (Mode & PhantoonWaveRomData.LongWaveModeBit) != 0
-            ? PhantoonWaveRomData.LongHalfCycle : PhantoonWaveRomData.ShortHalfCycle;
-        var cycle = new ushort[half * 2];
-        PhantoonWaveTable.Build(checked((ushort)Mode), checked((ushort)Phase), checked((ushort)Amplitude), checked((ushort)BaseScroll), cycle);
-        return cycle;
-    }
-
-    /// <summary>The BG2 horizontal scroll of each gameplay line below the HUD.</summary>
-    public ImmutableArray<ushort> GameplayScrolls()
-    {
-        ushort[] cycle = Cycle();
-        int lines = SnesPpuLayout.ScreenHeightPixels - SnesPpuLayout.GameplayHudHeightPixels;
-        var scrolls = new ushort[lines];
-        for (int line = 0; line < lines; line++)
-            scrolls[line] = cycle[(line + SnesPpuLayout.GameplayHudHeightPixels) % cycle.Length];
-        return ImmutableArray.Create(scrolls);
-    }
-}
+/// <param name="Amplitude">The wave's peak displacement.</param>
+/// <param name="Phase">The wave's angle at the screen's first line.</param>
+/// <param name="Period">The screen lines of one whole cycle, as the wave's length selects.</param>
+public sealed record PhantoonWave(UnsignedSixteenSixteen Amplitude, TrigonometryAngle Phase, int Period);

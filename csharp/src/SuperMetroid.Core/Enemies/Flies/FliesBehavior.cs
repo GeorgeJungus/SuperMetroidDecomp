@@ -1,18 +1,19 @@
-﻿using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Flies.Artwork;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Enemies.Artwork;
+using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Enemies.Flies;
 
-/// <summary>The Flies species owner: its per-room state, AI routines and the interactions it registers.</summary>
-internal sealed class FliesBehavior : IEnemySpecies, IEnemyEntityFactory
+/// <summary>The Flies species owner: its per-room state, behaviour and the interactions it registers.</summary>
+[RoomLifetime]
+internal sealed class FliesBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawnSettings>
 {
     /// <inheritdoc/>
-    public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Mella, EnemyDefinitionId.Mellow, EnemyDefinitionId.Menu];
+    public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Mella, EnemyDefinitionId.Mellow, EnemyDefinitionId.MaridiaFly];
 
     /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new FliesEntity(this, slot, common);
+    public EnemyOccupant Create(RoomEnemyOccupant occupant, EnemySpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) => EnemyOccupant.Running(new FliesEntity(this, occupant, place, common));
 
     /// <summary>Provides the shared room RNG whose advance is part of each fly AI update.</summary>
     private readonly EnemyRoomBinding _room;
@@ -23,154 +24,157 @@ internal sealed class FliesBehavior : IEnemySpecies, IEnemyEntityFactory
         _room = room;
     }
 
-    /// <summary>Maximum horizontal Samus distance, in pixels, that triggers an attack from circular flight.</summary>
-    private const int FlyAttackHorizontalRange = 112;
 
-    /// <summary>Starts a newly loaded fly at angle zero with its flight instruction and clockwise motion.</summary>
-    internal static void InitializeFly(RoomEnemySlot slot)
+    /// <summary>Starts a newly loaded fly at angle zero with its flight animation and clockwise motion.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static FlyEnemyState InitializeFly(RoomEnemyPlace place)
     {
-        var state = new FlyEnemyState
+        var state = new FlyEnemyState(FlyAction.Circling)
         {
-            Angle = SnesAngle.Zero,
-            Function = FlyEnemyFunction.ClockwiseCircle,
+            Angle = RotationAngle.Zero,
+            Rotation = RotationDirection.Clockwise,
         };
-        slot.SetSpeciesState(state, state.ClearWithRecord);
-        state.Program = AnimationProgramCursor<FlyProgram>.Start(FlyProgram.Flight);
-        slot.Frame = EnemyFrameId.Empty;
-        slot.InstructionTimer = NativeCountdown.Start(1);
+        state.Playback = new(FlyAnimations.StartingWith(FlySegment.Flight), AnimationPlace.StartOfAnimation);
+        place.Frame = EnemyFrameId.PointAtOrigin;
+        place.AnimationClock.StepOnNextUpdate();
+        return state;
     }
 
-    /// <summary>Advances room RNG and dispatches a fly's circle, attack, or retreat phase.</summary>
-    private void RunFlyMain(RoomEnemySlot slot, SamusState? samus)
+    /// <summary>Advances room RNG and runs a fly's circle, attack or retreat phase.</summary>
+    private void RunFlyMain(RoomEnemyPlace place, FlyEnemyState state, SamusState samus)
     {
-        if (samus is null)
-            throw new InvalidOperationException("Fly AI requires the active Samus actor.");
-
-        // $A2:B11F advances the global RNG even though this family does not consume the
-        // returned word. The side effect matters when several random enemies share a room.
+        // The flies advance the global RNG even though this family does not consume the
+        // returned number. The side effect matters when several random enemies share a room.
         _room.Random.Generate();
-        FlyEnemyState state = slot.RequireSpeciesState<FlyEnemyState>();
-        switch (state.Function)
+        switch (state.Action)
         {
-            case FlyEnemyFunction.ClockwiseCircle:
-                RunFlyCircle(slot, state, samus, rotation: RotationDirection.Clockwise);
+            case FlyAction.Circling:
+                RunFlyCircle(place, state, samus);
                 return;
-            case FlyEnemyFunction.AntiClockwiseCircle:
-                RunFlyCircle(slot, state, samus, rotation: RotationDirection.Counterclockwise);
+            case FlyAction.AttackSamus:
+                RunFlyAttack(place, state);
                 return;
-            case FlyEnemyFunction.AttackSamus:
-                RunFlyAttack(slot, state);
-                return;
-            case FlyEnemyFunction.Retreat:
-                MoveFlyAccordingToVelocities(slot, state);
-                state.RetreatTimer = state.RetreatTimer.Decrement().Remaining;
-                if (state.RetreatTimer.IsNegative)
+            case FlyAction.Retreat:
+                MoveFlyAccordingToVelocities(place, state);
+                if (state.RetreatUpdatesLeft.Count())
                 {
-                    state.RetreatTimer = NativeCountdown.Start(24);
-                    state.Function = FlyEnemyFunction.ClockwiseCircle;
+                    state.CooldownUpdatesLeft = UpdateCountdown.For(FlyMotionDefinitions.AttackCooldown);
+                    state.Action = FlyAction.Circling;
+                    state.Rotation = RotationDirection.Clockwise;
                 }
                 return;
             default:
                 throw new InvalidDataException(
-                    $"Fly function {state.Function?.ToString() ?? "none"} is not translated.");
+                    $"Fly has no behaviour for action {state.Action}.");
         }
     }
 
     /// <summary>Rotates a fly around its flight path, reversing direction each revolution or diving when Samus enters range.</summary>
     private static void RunFlyCircle(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         FlyEnemyState state,
-        SamusState samus,
-        RotationDirection rotation)
+        SamusState samus)
     {
-        if (!state.RetreatTimer.IsZero)
+        if (state.CooldownUpdatesLeft.IsRunning)
         {
-            state.RetreatTimer = state.RetreatTimer.Decrement().Remaining;
+            state.CooldownUpdatesLeft.Count();
         }
-        else if (Math.Abs(unchecked((short)(slot.Position.X.Whole - samus.Position.X.Whole))) <
-            FlyAttackHorizontalRange)
+        else if (Math.Abs(place.Position.X.Whole - samus.Position.X.Whole) <
+            FlyMotionDefinitions.AttackHorizontalRange)
         {
-            SetFlyToAttackSamus(slot, state, samus);
+            SetFlyToAttackSamus(place, state, samus);
             return;
         }
 
-        MoveFlyAccordingToAngle(slot, state);
-        state.AdvanceCircle(rotation == RotationDirection.Clockwise);
-        if (state.Angle == SnesAngle.Zero)
+        MoveFlyAccordingToAngle(place, state);
+        state.AdvanceCircle();
+        if (state.Angle == RotationAngle.Zero)
         {
-            state.Function = rotation == RotationDirection.Clockwise
-                ? FlyEnemyFunction.AntiClockwiseCircle
-                : FlyEnemyFunction.ClockwiseCircle;
+            state.Rotation = state.Rotation == RotationDirection.Clockwise
+                ? RotationDirection.Counterclockwise
+                : RotationDirection.Clockwise;
         }
     }
 
     /// <summary>Aims an asymmetric horizontal and vertical dive toward Samus's current position.</summary>
     private static void SetFlyToAttackSamus(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         FlyEnemyState state,
         SamusState samus)
     {
-        byte angle = EnemyMath.CalculateCartridgeAngle(
-            new(unchecked((short)(samus.Position.X.Whole - slot.Position.X.Whole)), unchecked((short)(samus.Position.Y.Whole - slot.Position.Y.Whole)))).ReinterpretAsTableAngle().RawValue;
-        state.Velocity = new(
-            unchecked((short)(ReadSignedSineCosine(angle + 64) * 2)),
-            unchecked((short)(ReadSignedSineCosine(angle) * 4)));
-        state.TargetHeight = new Position16<RoomPixels>(0, samus.Position.Y.Whole);
-        state.Function = FlyEnemyFunction.AttackSamus;
+        // A fly retreats one update longer than it dives, so each attack leaves it a step higher, and nothing stops it
+        // rising through the ceiling: one that has climbed above the room's top keeps a wrapped height and dives down
+        // the short way to Samus, as DistanceAcrossRoomEdge.Apart gives it. Across, a dive ends above Samus and a circle is a few pixels wide, so
+        // it never passes the room's left edge.
+        TrigonometryAngle angle = EnemyMath.CalculateAimAngle(
+            new(samus.Position.X.Whole - place.Position.X.Whole, DistanceAcrossRoomEdge.Apart(samus.Position.Y.Whole, place.Position.Y.Whole)));
+        state.Velocity = DiveVelocity(angle);
+        state.TargetY = samus.Position.Y.Whole;
+        state.Dive.Restart();
+        state.Action = FlyAction.AttackSamus;
     }
 
     /// <summary>Continues the dive until it crosses Samus's captured height, then reverses vertical speed into retreat.</summary>
-    private static void RunFlyAttack(RoomEnemySlot slot, FlyEnemyState state)
+    private static void RunFlyAttack(RoomEnemyPlace place, FlyEnemyState state)
     {
-        MoveFlyAccordingToVelocities(slot, state);
-        state.RetreatTimer = NativeCountdown.FromRaw(unchecked((ushort)(state.RetreatTimer.RawValue + 1)));
+        MoveFlyAccordingToVelocities(place, state);
+        state.Dive.Count();
 
-        bool crossedTarget = state.Velocity.Y.SignedRawValue < 0
-            ? slot.Position.Y.Whole < state.TargetHeight.Y
-            : slot.Position.Y.Whole >= state.TargetHeight.Y;
+        bool crossedTarget = state.Velocity.Y.IsNegative
+            ? place.Position.Y.Whole < state.TargetY
+            : place.Position.Y.Whole >= state.TargetY;
         if (!crossedTarget)
             return;
 
         state.Velocity = state.Velocity.ReversedY();
-        state.Function = FlyEnemyFunction.Retreat;
+        state.RetreatUpdatesLeft = UpdateCountdown.For(state.Dive.Age + FlyMotionDefinitions.RetreatBeyondDive);
+        state.Action = FlyAction.Retreat;
     }
 
-    /// <summary>Applies the sine and phase-offset cosine table deltas for circular flight.</summary>
-    private static void MoveFlyAccordingToAngle(RoomEnemySlot slot, FlyEnemyState state)
+    /// <summary>
+    /// The dive toward Samus along <paramref name="angle"/>, her aim: the dive's speed across along its cosine and its speed
+    /// down along its negative sine (the sine a half turn ahead), since the aim counts up and rooms count down.
+    /// </summary>
+    private static PixelVelocity<RoomPixels> DiveVelocity(TrigonometryAngle angle) => new(
+        EnemyMath.SineVelocity(angle + TrigonometryAngle.QuarterTurn, FlyMotionDefinitions.DiveAcrossSpeed),
+        EnemyMath.SineVelocity(angle + TrigonometryAngle.HalfTurn, FlyMotionDefinitions.DiveDownSpeed));
+
+    /// <summary>
+    /// One update's step around the circle at <paramref name="angle"/>: one pixel along its sine across and one along its
+    /// sine a quarter turn behind (the negative cosine) down.
+    /// </summary>
+    private static PixelVelocity<RoomPixels> CircleStep(TrigonometryAngle angle) => new(
+        EnemyMath.SineVelocity(angle, 1),
+        EnemyMath.SineVelocity(angle - TrigonometryAngle.QuarterTurn, 1));
+
+    /// <summary>Steps the fly around its circle at its angle, across before down.</summary>
+    private static void MoveFlyAccordingToAngle(RoomEnemyPlace place, FlyEnemyState state)
     {
-        int tableIndex = state.Angle.TableIndex;
-        slot.Position = slot.Position.AdvanceX(new SnesSignedEightEight(unchecked((ushort)ReadSignedSineCosine(tableIndex + 64))).ToSixteenSixteenDelta());
-        slot.Position = slot.Position.AdvanceY(new SnesSignedEightEight(unchecked((ushort)ReadSignedSineCosine(tableIndex))).ToSixteenSixteenDelta());
+        PixelVelocity<RoomPixels> step = CircleStep(state.Angle.ToTrigonometryAngle());
+        place.Position = place.Position.AdvanceX(step.X.ToSixteenSixteenDelta());
+        place.Position = place.Position.AdvanceY(step.Y.ToSixteenSixteenDelta());
     }
 
-    /// <summary>Applies the fixed-point dive or retreat velocity to the enemy position.</summary>
-    private static void MoveFlyAccordingToVelocities(RoomEnemySlot slot, FlyEnemyState state)
+    /// <summary>Moves the fly by its dive or retreat velocity, to a fraction of a pixel.</summary>
+    private static void MoveFlyAccordingToVelocities(RoomEnemyPlace place, FlyEnemyState state)
     {
-        slot.Position = slot.Position.Advance(state.Velocity.ToSixteenSixteen());
-    }
-
-    /// <summary>Reads the cartridge's negative-cosine table, including the phase-offset range used for horizontal motion.</summary>
-    internal static short ReadSignedSineCosine(int index)
-    {
-        // The backing table begins with negative cosine at index zero, sine at index 64,
-        // and continues far enough for every byte angle plus the cosine phase offset.
-        return EnemyTrigonometryTables.SignedNegativeCosineWord(index);
+        place.Position = place.Position.Advance(state.Velocity.ToDisplacement());
     }
 
     /// <summary>Advances Flies's typed animation.</summary>
-    internal static void AdvanceFliesTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
+    internal static void AdvanceFliesTypedAnimation(RoomEnemyPlace place, FlyEnemyState state)
     {
-        if (!EnemyProgramAnimation.Expire(slot))
+        if (!place.AnimationClock.Expire())
             return;
-        FlyEnemyState state = slot.RequireSpeciesState<FlyEnemyState>();
-        AnimationProgramCursor<FlyProgram> cursor = state.Program;
-        EnemyProgramAnimation.Run(slot, FlyAnimations.Programs, ref cursor, FlyFrameDefinitions.ShownFrames.Of);
-        state.Program = cursor;
+        AnimationPlayback<FlySegment> playback = state.Playback;
+        EnemyAnimationPlayback.Play(place, FlyAnimations.Segments, ref playback,
+            static cue => throw new InvalidOperationException($"A cue-free fly animation raised {cue}."));
+        state.Playback = playback;
     }
 
-    /// <summary>Ports Flies's main AI.</summary>
-    internal void RunFliesMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
+    /// <summary>Runs Flies's main AI.</summary>
+    internal void RunFliesMainAi(RoomEnemyPlace place, FlyEnemyState flyEnemyState, IEnemyAiFrame frame)
     {
-        RunFlyMain(slot, frame.Samus);
+        RunFlyMain(place, flyEnemyState, frame.Samus);
     }
 }

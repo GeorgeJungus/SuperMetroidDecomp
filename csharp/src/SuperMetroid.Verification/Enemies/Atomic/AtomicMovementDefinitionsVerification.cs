@@ -1,10 +1,12 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.TestSupport.MovieReplay;
+using SuperMetroid.Core.Animation;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Atomic;
 using SuperMetroid.Core.Enemies.Atomic.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.Enemies;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies.Atomic;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -13,47 +15,46 @@ using SuperMetroid.Core.World;
 internal static class AtomicMovementDefinitionsVerification
 {
     /// <summary>Matches four initial direction selectors against the retail table and rejects out-of-range values.</summary>
-    private static void VerifyAtomicInitialProgramSelection(SuperMetroidAddressSpace rom)
+    private static void VerifyAtomicInitialProgramSelection(CartridgeImportAddressSpace rom)
     {
         for (ushort selector = 0; selector < 4; selector++)
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWordFixedBank(0xa80000 | ((ushort)(0xe380 + 2 * selector))),
-                NativeEnemyProgramOracle.EntryOf(AtomicNativeListAddresses.Entries, AtomicMovementDefinitions.InitialProgram(selector)),
+            AssertEqual(rom.ReadCartridgeWordFixedBank(0xa80000 | ((ushort)(0xe380 + 2 * selector))),
+                NativeEnemyAnimationOracle.EntryOf(AtomicNativeListAddresses.Entries, DecodedSpin(selector)),
                 "Atomic native direction program");
         foreach (ushort selector in new ushort[] { 4, 5, 0x7fff, 0xffff })
-            AssertThrows<InvalidDataException>(() => AtomicMovementDefinitions.InitialProgram(selector),
+            AssertThrows<InvalidDataException>(() => DecodedSpin(selector),
                 "Atomic invalid direction selector");
     }
 
+    /// <summary>The spinning animation the import decodes from a first parameter word.</summary>
+    private static AtomicSegment DecodedSpin(int parameter1) =>
+        ((AtomicSpawnSettings)EnemySpawnSettingsCodec.Decode(EnemyDefinitionId.Atomic, PopulationWords.Parameters(parameter1, 0))).Spin;
+
     /// <summary>Runs the initializers and all four spinning loops with the selector table forbidden, checking native speeds.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for atomic movement definitions")]
-    internal static void VerifyAtomicMovementDefinitions(SuperMetroidAddressSpace rom)
+    internal static void VerifyAtomicMovementDefinitions(CartridgeImportAddressSpace rom)
     {
         Suite(nameof(VerifyAtomicInitialProgramSelection), () => VerifyAtomicInitialProgramSelection(rom));
 
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-        slot.Bind(EnemyDefinitionId.Atomic, slot.Definition);
-        slot.Bind(slot.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = AtomicFrameToolingDefinitions.Bank });
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+        place.Bind(EnemyDefinitionId.Atomic, place.KeptDefinition);
+        place.Bind(place.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
 
         for (ushort selector = 0; selector < 4; selector++)
         {
-            slot.SetSpawnParameter1(selector);
-            slot.SetSpawnParameter2((ushort)(selector * 7));
-            AtomicBehavior.InitializeAtomic(slot);
+            place.SetSpawnParameter1(EnemyDefinitionId.Atomic, selector);
+            place.SetSpawnParameter2(EnemyDefinitionId.Atomic, (ushort)(selector * 7));
+            AtomicBehavior.InitializeAtomic(place.HeldOccupant().SpawnSettings<AtomicSpawnSettings>(), place);
             AtomicEnemyState state = enemies.AtomicStates[0] ?? throw new InvalidOperationException("Verification requires enemies.AtomicStates[0].");
-            AtomicProgram program = AtomicMovementDefinitions.InitialProgram(selector);
-            AssertEqual(AnimationProgramCursor<AtomicProgram>.Start(program), state.Program,
+            AtomicSegment program = DecodedSpin(selector);
+            AssertEqual(new AnimationPlayback<AtomicSegment>(AtomicAnimations.StartingWith(program), AnimationPlace.StartOfAnimation), state.Playback,
                 $"Atomic initializer animation {selector}");
 
-            ushort speedOffset = (ushort)(slot.Spawn.Population.Parameter2 * 8);
-            SnesSignedSixteenSixteen positive = EnemyLinearSpeedDefinitions.Read(speedOffset);
-            SnesSignedSixteenSixteen negative = EnemyLinearSpeedDefinitions.Read((ushort)(speedOffset + 4));
-            AssertEqual(positive, state.Speed, $"Atomic positive speed {selector}");
-            AssertEqual(negative, state.NegativeSpeed, $"Atomic negative speed {selector}");
+            AssertEqual(EnemyLinearSpeedTable.Speed(selector * 7), place.HeldOccupant().SpawnSettings<AtomicSpawnSettings>().Speed, $"Atomic speed {selector}");
 
-            slot.InstructionTimer = NativeCountdown.Start(1);
-            AssertEqual(EnemyInstructionRunner.ExpectedLoop(AtomicAnimations.Programs, program, AtomicFrameToolingDefinitions.Spritemap),
-                EnemyInstructionRunner.ShownFrames(slot, EnemyInstructionRunner.LoopUpdates(AtomicAnimations.Programs, program)),
+            place.AnimationClock.StepOnNextUpdate();
+            AssertEqual(EnemyInstructionRunner.ExpectedLoop(AtomicAnimations.Segments, program, AtomicFrameToolingDefinitions.Spritemap),
+                EnemyInstructionRunner.ShownFrames(place, EnemyInstructionRunner.LoopUpdates(AtomicAnimations.Segments, program)),
                 $"Atomic spinning loop {selector}");
         }
 
@@ -67,7 +68,7 @@ internal static class AtomicMovementDefinitionsVerification
     [VerificationCommand("--atomic-instruction-mechanics")]
     internal static int AtomicInstructionMechanicsCommand()
     {
-        SuperMetroidAddressSpace rom =
+        CartridgeImportAddressSpace rom =
             SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         Suite(nameof(VerifyAtomicMovementDefinitions), () => VerifyAtomicMovementDefinitions(rom));
         Suite(nameof(AtomicAnimationsVerification.VerifyAtomicAnimations), () => AtomicAnimationsVerification.VerifyAtomicAnimations(rom));

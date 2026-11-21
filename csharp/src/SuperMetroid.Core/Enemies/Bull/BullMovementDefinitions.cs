@@ -1,63 +1,45 @@
+using SuperMetroid.Core.Samus.Projectiles;
+
 namespace SuperMetroid.Core.Enemies.Bull;
 
-/// <summary>Immutable authored Bull movement parameters; live timers remain enemy state.</summary>
+/// <summary>How a Bull accelerates, waits, retargets and reacts to a shot (#2279); live timers remain enemy state.</summary>
 public static class BullMovementDefinitions
 {
+    /// <summary>How much each acceleration or deceleration tick changes a Bull's acceleration.</summary>
+    internal static readonly SignedEightEight AccelerationStep = SignedEightEight.FromPixelFraction(3, 32);
 
-    /// <summary>Number of authored maximum-speed selectors.</summary>
-    public const int MaximumSpeedCount = 8;
+    /// <summary>The acceleration an immune shot's kick starts the Bull's braking with: a pixel an update.</summary>
+    internal static readonly SignedEightEight ShotKickAcceleration = SignedEightEight.FromPixels(1);
 
-    /// <summary>Number of authored acceleration/deceleration selectors.</summary>
-    public const int IntervalCount = 13;
+    /// <summary>The speed an immune shot kicks the Bull away at: six pixels an update.</summary>
+    internal static readonly SignedEightEight ShotKickSpeed = SignedEightEight.FromPixels(6);
 
-    /// <summary>Returns the authored 8.8 speed selected by population parameter two.</summary>
-    /// <remarks>
-    /// #625 / #648 exact NTSC J/U v1.0 algorithm: for selector i in 0..7,
-    /// the unsigned word at $A8:D885 + 2*i is $03FF + i*$0100. All eight
-    /// words match the pinned ROM and bank-A8 disassembly. The native initializer
-    /// doubles parameter two for a word offset; selector 8 would read the
-    /// adjacent acceleration table and is outside the speed domain.
-    /// VerifyCompiledBullMovement covers all eight values through 104 real
-    /// initializer combinations and rejects selector 8 without a ROM bus.
-    /// </remarks>
-    public static ushort MaximumSpeed(ushort selector)
-    {
-        if (selector >= MaximumSpeedCount)
-            throw new InvalidDataException($"Bull maximum-speed selector {selector} has no compiled authored entry.");
-        return (ushort)(0x03ff + selector * 0x0100);
-    }
-
-    /// <summary>Returns the authored frame intervals selected by population parameter one.</summary>
-    /// <remarks>
-    /// #625 / #649: the acceleration field in each four-byte record at
-    /// $A8:D895-$D8C8 is exactly selector+3 for selector 0..12. All 13 first
-    /// words match the pinned NTSC J/U v1.0 ROM and bank-A8 disassembly.
-    /// The native initializer multiplies parameter one by four and copies this
-    /// word to both the timer reset and live timer. Selector 13 would read the
-    /// following code and is rejected.
-    /// Deceleration at $A8:D897+4*selector advances every two selectors, with
-    /// the two-frame interval held once more at selector four. Calculate the
-    /// two half-rate segments on either side of that hold.
-    /// VerifyCompiledBullMovement covers all 13 values through 104 real
-    /// initializer combinations without a ROM bus.
-    /// </remarks>
-    public static BullSpeedIntervals Intervals(ushort selector)
-    {
-        if (selector >= IntervalCount)
-            throw new InvalidDataException($"Bull interval selector {selector} has no compiled authored entry.");
-        int deceleration = selector < 4 ? (selector + 2) / 2 : (selector + 1) / 2;
-        return new BullSpeedIntervals((ushort)(selector + 3), (ushort)deceleration);
-    }
     /// <summary>
-    /// $A8:D871 BullConstants_AngleToMove: convert the ten facing-dependent
-    /// projectile directions to eight compass angles. Down occupies two slots;
-    /// up appears at both ends. Each distinct direction advances a 32-unit octant.
+    /// The halvings that take a Bull's step along an axis from its speed's share along that axis (#2532): a Bull covers
+    /// half its speed along its heading in each update.
     /// </summary>
-    internal static ushort ShotAngle(int direction)
-    {
-        if ((uint)direction >= 10)
-            throw new InvalidDataException($"Bull immune-shot reaction received invalid projectile direction {direction}.");
-        int octant = direction - (direction >= 5 ? 1 : 0);
-        return (ushort)((0xc0 + 0x20 * octant) & 0xff);
-    }
+    internal const int StepHalvings = 1;
+
+    /// <summary>How long a Bull waits before it retargets Samus, in updates.</summary>
+    internal const int MovementDelay = 16;
+
+    /// <summary>How long a Bull ignores further shots after a shot kicks it, in updates.</summary>
+    internal const int ShotReactionGuardDuration = 48;
+
+    /// <summary>The turn from a Bull's heading to Samus's bearing from which it is off target and brakes: 48 steps.</summary>
+    internal static TrigonometryAngle OffTargetTurn { get; } = TrigonometryAngle.Zero.TurnedBySteps(48);
+
+    /// <summary>
+    /// The compass angle a shot in each direction moves the Bull at: up and down whichever way Samus faces, and each
+    /// distinct direction an eighth of a turn from its neighbours.
+    /// </summary>
+    internal static readonly SamusProjectileDirectionMap<TrigonometryAngle> ShotAngles = new(
+        UpFacingRight: new(192), UpRight: new(224), Right: new(0), DownRight: new(32), DownFacingRight: new(64),
+        DownFacingLeft: new(64), DownLeft: new(96), Left: new(128), UpLeft: new(160), UpFacingLeft: new(192));
+
+    /// <summary>
+    /// The compass angle a bomb that leaves the Bull unhurt kicks it at: straight up, as a shot fired straight up does,
+    /// whichever side of the Bull the bomb burns on.
+    /// </summary>
+    internal static readonly TrigonometryAngle BombKickAngle = ShotAngles.UpFacingRight;
 }

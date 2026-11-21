@@ -1,11 +1,13 @@
+using SuperMetroid.Core.Gameplay;
+using SuperMetroid.AssetExtraction.Bosses;
+using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Enemies.BossBodies;
 using SuperMetroid.Core.Bosses.Draygon;
-using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Runtime;
 using SuperMetroid.Verification.Harness;
-using SuperMetroid.Core.Gameplay;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 
@@ -15,42 +17,43 @@ namespace SuperMetroid.Verification.Bosses.Draygon;
 internal static class DraygonBodyPublicationVerification
 {
     /// <summary>
-    /// A constructed Draygon at two body positions publishes his body image and the placement the drawing hook derives
-    /// from the final camera, without touching the room's BG2 scroll; the capture shows the image at that placement.
+    /// A constructed Draygon at two body positions publishes his body image placed at his position as the frame ends (#2031),
+    /// without touching the room's BG2 scroll; the capture shows the image there, its area lying where the cartridge placed
+    /// it, 62 pixels left of and 64 above him.
     /// </summary>
     internal static void VerifyDraygonBodyPublication()
     {
         var runtime = CreateRetailRuntimeFixture();
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.FrameBoundary.BeginAcceptedFrame(0);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.Draygon);
-        DraygonEnemyState draygon = runtime.Enemies.DraygonBehavior.Parts.Draygon
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.Draygon);
+        DraygonEnemyState draygon = runtime.Enemies.Draygon
             ?? throw new InvalidOperationException("Draygon's room loads Draygon.");
-        Position16<Bg2Pixels> roomScroll = runtime.BackgroundScroll.Bg2Scroll;
+        Offset16<BackgroundPixels> roomScroll = runtime.BackgroundScroll.BackgroundScroll;
 
         foreach (Position16<RoomPixels> body in new Position16<RoomPixels>[] { new(256, 160), new(352, 288) })
         {
             draygon.Body.Position = draygon.Body.Position.WithWhole(body);
-            runtime.ActorDrawing.DrawGameplayActors(runtime.Room.LoadedScope, SamusDrawOwner.Gameplay, SamusPaletteEffects.Hold);
-            Position16<RoomPixels> camera = runtime.Room.LoadedCamera.PixelPosition;
-            var expected = new Position16<Bg2Pixels>(
-                unchecked((ushort)(draygon.BodyGraphicsDisplacement.X + camera.X - body.X - 450)),
-                unchecked((ushort)(draygon.BodyGraphicsDisplacement.Y + camera.Y - body.Y - 192)));
+            // His body is placed at his position, moved by his body graphics' displacement (#1940, #2031).
+            Position16<RoomPixels> expected = body + global::SuperMetroid.Core.PrivateState.Get<global::SuperMetroid.Core.Bosses.Draygon.DraygonEnemyState, global::SuperMetroid.Core.Spatial.Offset16<global::SuperMetroid.Core.Spatial.RoomPixels>>(draygon, "BodyPictureShift");
             runtime.FrameBoundary.BeginAcceptedFrame(0);
-            DraygonBodyPlacement placement = runtime.Display.Latched.Bosses.DraygonBody
-                ?? throw new InvalidOperationException("Draygon publishes his body placement.");
-            AssertEqual(new DraygonBodyPlacement(body, expected, false), placement, $"Draygon at {body} publishes his body position and placement");
-            AssertEqual(roomScroll, runtime.BackgroundScroll.Bg2Scroll, "Draygon leaves the room's BG2 scroll alone");
-            EnemyBg2ImageSnapshot image = runtime.Display.Latched.Bosses.EnemyBg2
-                ?? throw new InvalidOperationException("Draygon publishes his enemy BG2 image.");
-            var drawn = (OrdinaryGameplayRenderLayer)GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame()).Layers[0];
-            AssertTrue(drawn.Rooms.BossBg2 is { } shown && shown.Words.AsSpan().SequenceEqual(image.Words.AsSpan(0, shown.Words.Length)),
-                $"Draygon at {body} shows his body image on BG2");
-            AssertEqual(expected + runtime.Display.Latched.Ppu.RoomShake.Bg2, drawn.Registers.Bg2Scroll, $"Draygon at {body} places the image at his body");
-            AssertEqual(placement.VisibleLines(runtime.Display.Latched.Ppu.Layer1Position),
-                new DraygonBodyScanlines(drawn.Registers.Bg2FirstScanline, drawn.Registers.Bg2EndScanline), $"Draygon at {body} shows BG2 on the scanlines around his body");
+            AssertEqual<Position16<RoomPixels>?>(expected, runtime.Display.LatchedOrdinaryRoom.Bosses?.Placement, $"Draygon at {body} publishes his body's placement");
+            AssertTrue(!runtime.Display.LatchedOrdinaryRoom.BossBodyHidden, $"Draygon at {body} shows his body");
+            // Each of his installed frames lies where the cartridge's layer put it: its area 62 left of and 64 above him.
+            AssertEqual(new Offset16<RoomPixels>(-62, -64), BossBodySourceDefinitions.AreaFromBoss[BossBodyOwner.Draygon],
+                "his body's area lay 62 pixels left of and 64 above him");
+            AssertEqual(roomScroll, runtime.BackgroundScroll.BackgroundScroll, "Draygon leaves the room's BG2 scroll alone");
+            _ = runtime.Display.LatchedOrdinaryRoom.Bosses?.Body
+                ?? throw new InvalidOperationException("Draygon publishes his body layer.");
+            var drawn = (GameplaySceneLayer)GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame()).Layers[0];
+            AssertTrue(BossBodyDisplay.ShowsLatchedBody(drawn, runtime), $"Draygon at {body} shows his body image on BG2");
+            // The view shows the body row below where his body lies against the frame's camera at the screen's top (#1514, #1617).
+            AssertEqual(RoomView.Shown(BossBodyPlacement.Shown(expected, runtime.Display.LatchedRoomFrame.Scrolls.ForegroundPosition)
+                + runtime.Display.LatchedRoomFrame.Scrolls.RoomShake.Background), (drawn.BossBody ?? throw new InvalidOperationException("Draygon's room shows his body.")).Scroll,
+                $"Draygon at {body} places the image at his body");
+            AssertTrue(drawn.View.ShownLayers.HasFlag(ScreenLayers.Background), $"Draygon at {body} shows his body layer");
         }
         Console.WriteLine("  Draygon body: the body image publishes at two body positions through Draygon's own placement.");
     }

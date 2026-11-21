@@ -1,48 +1,59 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using K = SuperMetroid.Core.Enemies.Choot.ChootCueKind;
-using P = SuperMetroid.Core.Enemies.Choot.ChootProgram;
+using P = SuperMetroid.Core.Enemies.Choot.ChootSegment;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Choot;
 
 /// <summary>
-/// Choot's idle, jumping and falling animations as typed programs (#641), in place of their bank-$A2 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="ChootFrame"/> pose and each callback becomes a <see cref="ChootCue"/> with its typed operands.
+/// Choot's idle, jumping and falling animations (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and each cue is a <see cref="ChootCue"/> naming what it does.
 /// </summary>
 internal static class ChootAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<ChootProgram, ChootFrame, ChootCue> Programs { get; } = new(
-        new Dictionary<ChootProgram, AnimationProgramStep<ChootProgram, ChootFrame, ChootCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<ChootSegment, EnemyFrameId, ChootCue> Segments { get; } = new(
+        new Dictionary<ChootSegment, AnimationBeat<EnemyFrameId, ChootCue>[]>
     {
         [P.Idle] =
         [
             Cue(new(K.StopProcessingOffScreen)),
-            Show(0, 1),
-            Hold,
+            Hold(EnemyFrameId.ChootLyingFlat),
         ],
         [P.Jumping] =
         [
             Cue(new(K.ProcessOffScreen)),
-            Show(1, 8),
-            Show(2, 1),
-            Hold,
+            Show(EnemyFrameId.ChootSpringing, 8),
+            Hold(EnemyFrameId.ChootFolded),
         ],
         [P.Falling] =
         [
             Cue(new(K.ProcessOffScreen)),
-            Show(1, 8),
-            Show(3, 1),
-            Hold,
+            Show(EnemyFrameId.ChootSpringing, 8),
+            Hold(EnemyFrameId.ChootSpreadOut),
         ],
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<ChootProgram, ChootFrame, ChootCue> Show(int pose, int duration) => AnimationProgramStep<ChootProgram, ChootFrame, ChootCue>.Show(new(pose), duration);
+    /// <summary>
+    /// The animation that starts at each segment an owner can start or restart at: each switches off-screen processing and
+    /// ends on a still picture (#2275).
+    /// </summary>
+    private static Dictionary<ChootSegment, Animation<ChootSegment>> StartingAt { get; } = new Dictionary<ChootSegment, Animation<ChootSegment>>
+    {
+        [P.Idle] = new([Segments.Whole(P.Idle)], AnimationEnd.Holds),
+        [P.Jumping] = new([Segments.Whole(P.Jumping)], AnimationEnd.Holds),
+        [P.Falling] = new([Segments.Whole(P.Falling)], AnimationEnd.Holds),
+    };
+
+    /// <summary>A still picture (#2275): <paramref name="frame"/>, held from the update it shows.</summary>
+    private static AnimationBeat<EnemyFrameId, ChootCue> Hold(EnemyFrameId frame) => new AnimationBeat<EnemyFrameId, ChootCue>.HeldFrame(frame);
+
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<ChootSegment> StartingWith(ChootSegment segment) => StartingAt[segment];
+
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, ChootCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, ChootCue>.Frame(frame, duration);
 
     /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<ChootProgram, ChootFrame, ChootCue> Cue(ChootCue cue) => AnimationProgramStep<ChootProgram, ChootFrame, ChootCue>.Publish(cue);
-
-    /// <summary>Holds the last frame, as the native sleep does.</summary>
-    private static AnimationProgramStep<ChootProgram, ChootFrame, ChootCue> Hold => AnimationProgramStep<ChootProgram, ChootFrame, ChootCue>.Hold;
-
+    private static AnimationBeat<EnemyFrameId, ChootCue> Cue(ChootCue cue) => new AnimationBeat<EnemyFrameId, ChootCue>.Event(cue);
 }

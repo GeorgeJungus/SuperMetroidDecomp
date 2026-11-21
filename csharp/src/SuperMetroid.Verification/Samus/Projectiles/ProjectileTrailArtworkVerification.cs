@@ -1,3 +1,4 @@
+using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Tooling;
@@ -5,180 +6,165 @@ using System.Text;
 using System.Text.Json.Nodes;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Samus.Artwork.ProjectileTrailAtlasVerification;
-using static SuperMetroid.Verification.Harness.RetailGameFixtureVerification;
-using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Samus.Projectiles;
-using SuperMetroid.Core.Samus.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Samus;
-using SuperMetroid.Core.Rendering;
-using SuperMetroid.Core.Frontend;
 namespace SuperMetroid.Verification.Samus.Projectiles;
 
 using SuperMetroid.Verification.Harness;
-using SuperMetroid.Core.Runtime;
-using SuperMetroid.Core.Progression;
-using SuperMetroid.Core.Gameplay;
 
 /// <summary>Retail OAM, compiled program, live override, and mutable-memory checks for projectile trails.</summary>
 internal static class ProjectileTrailArtworkVerification
 {
-    /// <summary>Compares stock and edited trail appearance through production drawing while keeping timing, movement, and program control cartridge-owned.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native OAM tables")]
-    [CpuBusBoundary("exact bus test: retail ROM oracle for compiled projectile trail program and frame attribute words")]
+    /// <summary>Compares stock trail appearance through production drawing while keeping timing, movement, and program control cartridge-owned.</summary>
     internal static void VerifyProjectileTrailArtwork(ISnesAddressSpace bus)
     {
         Suite(nameof(VerifyProjectileTrailAtlas), () => VerifyProjectileTrailAtlas(bus));
         byte[] json = ProjectileTrailExtractor.Extract(bus);
-        // Runtime binding composes projectile pages from the catalog's characters, so the fixture carries the installed ones.
-        ProjectileTrailAtlas installedTrailTiles = InstalledFixtures.Projectiles.Trails.Tiles
-            ?? throw new InvalidOperationException("The installation has no trail characters.");
-        var catalog = ProjectileTrailCatalog.Load(new MemoryStream(json), installedTrailTiles);
         var encountered = new HashSet<ushort>();
         foreach (ushort start in new[] { ProjectileTrailDefinitions.LeftIce, ProjectileTrailDefinitions.RightIce, ProjectileTrailDefinitions.Wave, ProjectileTrailDefinitions.Missile })
         {
             ushort cursor = start;
             while (true)
             {
-                ushort word = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), SamusProjectileRomData.Banks.Movement | cursor);
+                ushort word = RomDataReader.ReadWordFixedBank(bus, SamusSourceDefinitions.MovementBank.Value | cursor);
                 if (word == 0) break;
                 if (word < 0x8000) { encountered.Add(cursor); cursor += 4; }
                 else { cursor += 2; }
             }
-            var nativeSystem = new SamusProjectileSystem(new BeamChargeState(), SamusProjectileResidue.None); var authoredSystem = new SamusProjectileSystem(new BeamChargeState(), SamusProjectileResidue.None);
-            foreach (var system in new[] { nativeSystem, authoredSystem })
-            {
-                var pair = system.TrailSlots[0];
-                foreach (var side in new[] { pair.Left, pair.Right })
-                { side.InstructionPointer = start; side.InstructionTimer = NativeCountdown.Start(1); side.Position = side.Position.WithX(100).WithY(100); }
-            }
+            var authoredSystem = new SamusProjectileSystem(GameplayAudioRequests.Standalone(), new BeamChargeState(), InstalledFixtures.SamusOverreads, new LeftBeamStartFromLastShot(SamusProjectileSystem.PlaceCount), new SamusShotCount(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork(), new global::SuperMetroid.Core.Fx.RoomEarthquake());
+            // The native interpreter's own trail, run beside the port's for the same two sparkles, and the cartridge's
+            // retained tile words it keeps. Native keeps each picture's corner, the port the sparkle with its picture drawn
+            // centred on it (#2573), so equal OAM is the port's pictures landing where native draws them.
+            var nativeTrail = new NativeTrail(NativeTrailSide.StartingAt(start, Position16<RoomPixels>.Of(100, 100)), NativeTrailSide.StartingAt(start, Position16<RoomPixels>.Of(100, 100)));
+            SamusProjectileTrail authoredTrail = authoredSystem.AddTrail(Position16<RoomPixels>.Of(100, 100));
+            var nativeWords = new Dictionary<NativeTrailSide, ushort>();
+            foreach (var side in new[] { authoredTrail.Left, authoredTrail.Right })
+                side.RestoreNative(start, 1, shownPose: null);
             for (int frame = 0; frame < 80; frame++)
             {
                 var nativeOam = new OamBuffer();
                 bool frozenFrame = frame % 5 == 0;
-                DrawNativeTrailFrame(bus, nativeSystem.TrailSlots[0], nativeOam, frozenFrame);
+                DrawNativeTrailFrame(bus, nativeTrail, nativeWords, nativeOam, frozenFrame);
                 OamBuffer authoredOam = SpriteFrameBuffer.DrawnOam(sprites =>
                 {
-                    authoredSystem.AdvanceTrails(frozenFrame, catalog);
-                    authoredSystem.DrawTrails(sprites, Position16<RoomPixels>.Zero, catalog, InstalledFixtures.ProjectileArtwork());
+                    authoredSystem.AdvanceTrails(frozenFrame);
+                    authoredSystem.DrawTrails(sprites, Position16<RoomPixels>.Zero, InstalledFixtures.ProjectileArtwork());
                 });
                 AssertTrue(nativeOam.LowTable.SequenceEqual(authoredOam.LowTable), "Trail catalog preserves live command/termination/freeze frame output");
-                foreach (var sides in new[] { new VerifyProjectileTrailArtworkCase(nativeSystem.TrailSlots[0].Left, authoredSystem.TrailSlots[0].Left), new VerifyProjectileTrailArtworkCase(nativeSystem.TrailSlots[0].Right, authoredSystem.TrailSlots[0].Right) })
+                foreach (var sides in new[] { new VerifyProjectileTrailArtworkCase(nativeTrail.Left, authoredTrail.Left), new VerifyProjectileTrailArtworkCase(nativeTrail.Right, authoredTrail.Right) })
                 {
-                    AssertEqual(sides.First.InstructionPointer, sides.Second.InstructionPointer, "Trail artwork cannot change instruction cursor");
-                    AssertEqual(sides.First.InstructionTimer.RawValue, sides.Second.InstructionTimer.RawValue, "Trail artwork cannot change live timing");
-                    AssertEqual(sides.First.Position.Y, sides.Second.Position.Y, "Trail artwork cannot change sibling-targeted movement");
+                    // A sparkle whose animation has ended has no place: the pointer the native one leaves behind is not
+                    // state (#2348).
+                    AssertEqual(sides.First.FrameHold == 0, sides.Second.HasEnded, "Trail artwork cannot change when a sparkle ends");
+                    if (sides.First.FrameHold != 0)
+                        AssertEqual(sides.First.InstructionPointer, sides.Second.InstructionPointer, "Trail artwork cannot change instruction cursor");
+                    AssertEqual(sides.First.FrameHold, sides.Second.FrameHold, "Trail artwork cannot change live timing");
+                    AssertEqual(sides.First.Sparkle.Y, authoredTrail.Origin.Y + sides.Second.Offset.Y, "Trail artwork cannot change sibling-targeted movement");
                 }
             }
         }
-        AssertTrue(encountered.SetEquals(ProjectileTrailVisualDefinitions.Frames.ToArray()), "Independent native stream walk finds exactly the catalog's appearance records");
+        AssertTrue(encountered.SetEquals(ProjectileTrailNative.RecordAddresses), "Independent native stream walk finds exactly the catalog's appearance records");
         int programWords = 0;
         for (int address = 0x90b4c8; address <= 0x90b5b3; address++)
         {
-            if (ProjectileTrailProgramDefinitions.TryRead(address, out _))
+            if (ProjectileTrailSparkleAnimations.TryRead(address, out _))
             {
-                AssertEqual(RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), address), ProjectileTrailProgramDefinitions.Read(address), "Compiled trail program preserves every authored mechanics word");
+                AssertEqual(RomDataReader.ReadWordFixedBank(bus, address), ProjectileTrailSparkleAnimations.Read(address), "Compiled trail program preserves every authored mechanics word");
                 programWords++;
             }
             else
             {
                 int rejectedAddress = address;
-                AssertThrows<InvalidDataException>(() => ProjectileTrailProgramDefinitions.Read(rejectedAddress), "Trail program rejects presentation gaps, odd addresses and unrelated high-bank words");
+                AssertThrows<InvalidDataException>(() => ProjectileTrailSparkleAnimations.Read(rejectedAddress), "Trail program rejects presentation gaps, odd addresses and unrelated high-bank words");
             }
         }
         AssertEqual(67, programWords, "All 42 durations, 20 movement commands and five terminators are compiled");
-        AssertThrows<InvalidDataException>(() => ProjectileTrailProgramDefinitions.Read(0x91b4c9), "Trail program rejects a wrong-bank alias");
+        AssertThrows<InvalidDataException>(() => ProjectileTrailSparkleAnimations.Read(0x91b4c9), "Trail program rejects a wrong-bank alias");
         int draws = 0;
-        foreach (ushort frame in ProjectileTrailVisualDefinitions.Frames)
+        foreach (ProjectileTrailFrame pose in Enum.GetValues<ProjectileTrailFrame>())
         foreach (ushort coordinate in new ushort[] { 0, 1, 255, 256, 65535 })
         {
-            ushort attributes = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), SamusProjectileRomData.Banks.Movement | (frame + 2));
-            var system = new SamusProjectileSystem(new BeamChargeState(), SamusProjectileResidue.None);
-            var side = system.TrailSlots[SamusProjectileSystem.TrailSlotCount - 1].Left;
-            side.InstructionPointer = (ushort)(frame + 4); side.InstructionTimer = NativeCountdown.Start(3);
-            side.Position = side.Position.WithX(coordinate).WithY(coordinate); side.TileNumberAttributes = attributes;
-            // The OAM capacity stop is a dropped presentation quirk (#1308); culling and every byte remain.
-            OamBuffer native = SpriteFrameBuffer.DrawnOam(sprites =>
+            // The coordinate is where native keeps and draws the picture's corner; the port's sparkle stands half the
+            // picture down and right of it, its picture drawn centred on it (#2573).
+            ushort sparkle = unchecked((ushort)(coordinate + NativeTrailSide.PictureHalf));
+            ushort frame = ProjectileTrailNative.Address(pose);
+            ushort attributes = RomDataReader.ReadWordFixedBank(bus, SamusSourceDefinitions.MovementBank.Value | (frame + 2));
+            var system = new SamusProjectileSystem(GameplayAudioRequests.Standalone(), new BeamChargeState(), InstalledFixtures.SamusOverreads, new LeftBeamStartFromLastShot(SamusProjectileSystem.PlaceCount), new SamusShotCount(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork(), new global::SuperMetroid.Core.Fx.RoomEarthquake());
+            var side = system.AddTrail(Position16<RoomPixels>.Of(sparkle, sparkle)).Left;
+            side.RestoreNative((ushort)(frame + 4), 3, pose);
+            // The OAM capacity stop is a dropped presentation quirk (#1308), and so is the off-screen cull (#1541):
+            // a trail on the screen draws its native sprite, and one off it is published where it lies for the
+            // display to clip.
+            var sprites = new SpriteFrameBuffer();
+            sprites.BeginFrame();
+            system.AdvanceTrails(true);
+            system.DrawTrails(sprites, Position16<RoomPixels>.Zero, InstalledFixtures.ProjectileArtwork());
+            OamBuffer authored = sprites.FinalizeAsOam();
+            AssertEqual(1, sprites.Draws.Length, $"Trail pose {pose} at {coordinate} is published once");
+            AssertEqual(Position16<ScreenPixels>.Of(sparkle, sparkle) - Position16<ScreenPixels>.Zero, sprites.Draws[0].Origin,
+                $"Trail pose {pose} at {coordinate} is published where its sparkle lies");
+            if (coordinate < 256)
             {
-                system.AdvanceTrails(true, null);
-                system.DrawTrails(sprites, Position16<RoomPixels>.Zero, null, InstalledFixtures.ProjectileArtwork());
-            });
-            OamBuffer authored = SpriteFrameBuffer.DrawnOam(sprites =>
-            {
-                system.AdvanceTrails(true, catalog);
-                system.DrawTrails(sprites, Position16<RoomPixels>.Zero, catalog, InstalledFixtures.ProjectileArtwork());
-            });
-            AssertTrue(native.ImageEquals(authored), "Trail catalog preserves native culling and complete OAM bytes");
-            AssertEqual(native.LastFinalizedSpriteCount, authored.LastFinalizedSpriteCount, "Trail catalog retains its sprite count");
-            AssertEqual(3, side.InstructionTimer.RawValue, "Frozen draw cannot advance trail animation");
-            AssertEqual(attributes, side.TileNumberAttributes, "Artwork selection does not mutate stored trail attributes");
+                var native = new OamBuffer();
+                native.AddProjectileTrailSprite(new Position16<ScreenPixels>((byte)coordinate, (byte)coordinate), attributes);
+                AssertTrue(native.LowTable.SequenceEqual(authored.LowTable), $"Trail pose {pose} draws its native sprite");
+                AssertEqual(native.NextByteOffset / 4, authored.LastFinalizedSpriteCount, "Trail sheet retains its sprite count");
+            }
+            AssertEqual(3, side.FrameHold, "Frozen draw cannot advance trail animation");
+            AssertEqual(pose, side.ShownPose, "Drawing does not change the shown pose");
             draws++;
         }
         var document = RequiredJson.Parse(json);
-        ushort first = ProjectileTrailVisualDefinitions.Frames[0];
-        var part = document.Required("frames").Required(ProjectileTrailVisualDefinitions.Name(first));
-        part["flipX"] = !part.Required("flipX").GetValue<bool>();
-        var edited = Load(document);
-        Suite(nameof(VerifyRuntimeTrailBinding), () => VerifyRuntimeTrailBinding(catalog, edited));
-        AssertEqual((ushort)(catalog.Resolve(first) ^ 0x4000), edited.Resolve(first), "Trail flip edit changes only horizontal-flip bit");
-        var animation = new SamusProjectileSystem(new BeamChargeState(), SamusProjectileResidue.None);
-        var trail = animation.TrailSlots[SamusProjectileSystem.TrailSlotCount - 1].Left;
-        trail.InstructionPointer = first; trail.InstructionTimer = NativeCountdown.Start(1); trail.Position = trail.Position.WithX(100).WithY(100);
+        ProjectileTrailFrame first = ProjectileTrailFrame.IceSparkleClustered;
+        var animation = new SamusProjectileSystem(GameplayAudioRequests.Standalone(), new BeamChargeState(), InstalledFixtures.SamusOverreads, new LeftBeamStartFromLastShot(SamusProjectileSystem.PlaceCount), new SamusShotCount(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork(), new global::SuperMetroid.Core.Fx.RoomEarthquake());
+        var trail = animation.AddTrail(Position16<RoomPixels>.Of(100, 100)).Left;
+        trail.RestoreNative(ProjectileTrailNative.Address(first), 1, shownPose: null);
         OamBuffer frozen = SpriteFrameBuffer.DrawnOam(sprites =>
         {
-            animation.AdvanceTrails(true, edited);
-            animation.DrawTrails(sprites, Position16<RoomPixels>.Zero, edited, InstalledFixtures.ProjectileArtwork());
+            animation.AdvanceTrails(true);
+            animation.DrawTrails(sprites, Position16<RoomPixels>.Zero, InstalledFixtures.ProjectileArtwork());
         });
-        AssertEqual(0, frozen.GetEntry(0).TileNumber, "New frozen trail retains native uninitialized tile rather than starting artwork early");
-        animation.AdvanceTrails(false, catalog);
-        OamBuffer original = SpriteFrameBuffer.DrawnOam(sprites =>
-        {
-            animation.AdvanceTrails(true, catalog);
-            animation.DrawTrails(sprites, Position16<RoomPixels>.Zero, catalog, InstalledFixtures.ProjectileArtwork());
-        });
-        OamBuffer changed = SpriteFrameBuffer.DrawnOam(sprites =>
-        {
-            animation.AdvanceTrails(true, edited);
-            animation.DrawTrails(sprites, Position16<RoomPixels>.Zero, edited, InstalledFixtures.ProjectileArtwork());
-        });
-        AssertTrue(original.GetEntry(0).FlipX != changed.GetEntry(0).FlipX, "Edited trail flip reaches production draw");
-        AssertEqual(1, trail.InstructionTimer.RawValue, "Rebound art retains current timer");
-        document.Required("frames").Required(ProjectileTrailVisualDefinitions.Name(first))["duration"] = 0;
+        // A sparkle that has shown no pose draws nothing, rather than a picture its program never names (#1625).
+        AssertEqual(0, frozen.LastFinalizedSpriteCount, "New frozen trail draws nothing before its first pose");
+        AssertEqual(1, trail.FrameHold, "New frozen trail keeps its start timer");
+        document.Required("frames").Required(ProjectileTrailNative.Name(first))["duration"] = 0;
         AssertThrows<InvalidDataException>(() => Load(document), "Trail art cannot change duration");
         document = JsonNode.Parse(json);
-        (document ?? throw new InvalidOperationException("Verification requires document.")).Required("frames").AsObject().Remove(ProjectileTrailVisualDefinitions.Name(first));
+        (document ?? throw new InvalidOperationException("Verification requires document.")).Required("frames").AsObject().Remove(ProjectileTrailNative.Name(first));
         AssertThrows<InvalidDataException>(() => Load(document), "Missing trail art rejected");
         document = JsonNode.Parse(json);
-        (document ?? throw new InvalidOperationException("Verification requires document.")).Required("frames").Required(ProjectileTrailVisualDefinitions.Name(first))["palette"] = 8;
+        (document ?? throw new InvalidOperationException("Verification requires document.")).Required("frames").Required(ProjectileTrailNative.Name(first))["palette"] = 8;
         AssertThrows<InvalidDataException>(() => Load(document), "Invalid trail palette rejected");
-        Console.WriteLine($"Trail artwork: {draws} native OAM comparisons, frozen-start preservation, live edit isolation and strict metadata rejection pass.");
-        // Round-trip an edited frame node through the same JSON catalog validation as installed assets.
-        ProjectileTrailCatalog Load(JsonNode document) => ProjectileTrailCatalog.Load(new MemoryStream(Encoding.UTF8.GetBytes(document.ToJsonString())), installedTrailTiles);
+        Console.WriteLine($"Trail artwork: {draws} native pose comparisons, frozen-start preservation and strict metadata rejection pass.");
+        // Round-trip a malformed frame node through the same JSON catalog validation as installed assets.
+        InstalledProjectileTrails Load(JsonNode document) => InstalledProjectileTrails.Load(new MemoryStream(Encoding.UTF8.GetBytes(document.ToJsonString())));
     }
 
-    /// <summary>Interprets the native trail words and sibling-targeted movement as an independent OAM and timer reference.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for trail frame")]
+    /// <summary>
+    /// Interprets the native trail words and sibling-targeted movement as an independent OAM and timer reference. A side
+    /// that has read no tile word yet draws nothing, as the port's sparkle that has shown no pose (#1625).
+    /// </summary>
     private static void DrawNativeTrailFrame(ISnesAddressSpace rom,
-        SamusProjectileTrailSlot pair, OamBuffer oam, bool frozen)
+        NativeTrail pair, Dictionary<NativeTrailSide, ushort> words, OamBuffer oam, bool frozen)
     {
-        foreach (SamusProjectileTrailSide side in new[] { pair.Left, pair.Right })
+        foreach (NativeTrailSide side in new[] { pair.Left, pair.Right })
         {
-            if (side.InstructionTimer.IsZero) continue;
-            if (!frozen && (side.InstructionTimer = side.InstructionTimer.Decrement().Remaining).IsZero)
+            if (side.FrameHold == 0) continue;
+            if (!frozen && --side.FrameHold == 0)
             {
                 ushort cursor = checked((ushort)side.InstructionPointer);
                 for (int operations = 0; ; operations++)
                 {
                     AssertTrue(operations < 16, "native trail reaches a timed frame or terminator");
-                    ushort command = CartridgeImportSource.Require(rom).ReadCartridgeWordFixedBank(0x900000 | cursor);
+                    ushort command = rom.ReadCartridgeWordFixedBank(0x900000 | cursor);
                     if (command < 0x8000)
                     {
-                        side.InstructionTimer = NativeCountdown.FromRaw(command);
+                        side.FrameHold = command;
                         if (command != 0)
                         {
-                            side.TileNumberAttributes = CartridgeImportSource.Require(rom).ReadCartridgeWordFixedBank(0x900000 | (unchecked((ushort)(cursor + 2))));
+                            words[side] = rom.ReadCartridgeWordFixedBank(0x900000 | (unchecked((ushort)(cursor + 2))));
                             side.InstructionPointer = unchecked((ushort)(cursor + 4));
                         }
                         break;
@@ -192,76 +178,11 @@ internal static class ProjectileTrailArtworkVerification
                         default: throw new InvalidDataException($"Unknown native trail command ${command:X4}.");
                     }
                 }
-                if (side.InstructionTimer.IsZero) continue;
+                if (side.FrameHold == 0) continue;
             }
-            if (side.Position.X < 256 && side.Position.Y < 256)
-                oam.AddProjectileTrailSprite(new Position16<OamPixels>((byte)side.Position.X, (byte)side.Position.Y),
-                    side.TileNumberAttributes);
+            if (side.Position.X < 256 && side.Position.Y < 256 && words.TryGetValue(side, out ushort word))
+                oam.AddProjectileTrailSprite(new Position16<ScreenPixels>((byte)side.Position.X, (byte)side.Position.Y), word);
         }
-    }
-    /// <summary>Checks runtime art rebinding changes OAM but leaves saved trail timing and serialized game state intact.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native OAM tables")]
-    private static void VerifyRuntimeTrailBinding(ProjectileTrailCatalog stock, ProjectileTrailCatalog edited)
-    {
-        var random = new CartridgeRandom();
-        var runtime = CreateRetailRuntimeFixture(random: random);
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
-        runtime.RoomLoader.InitializeStartingCeresRoom(); runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.Freeze.GameplayTimeFrozen = true;
-        var side = runtime.Projectiles.TrailSlots[0].Left;
-        side.InstructionPointer = (ushort)(ProjectileTrailVisualDefinitions.Frames[0] + 4);
-        side.InstructionTimer = NativeCountdown.Start(3); side.TileNumberAttributes = stock.Resolve(ProjectileTrailVisualDefinitions.Frames[0]);
-        side.Position = side.Position.WithX((ushort)(runtime.Room.LoadedCamera.PixelPosition.X + 100)).WithY((ushort)(runtime.Room.LoadedCamera.PixelPosition.Y + 100));
-        var game = CreateRetailGameFixture(new SuperMetroid.Core.Saves.SaveSlotStore(), random: random);
-        game.AdoptRuntime(runtime);
-        // The fixture game has no host artwork of its own; adopting the runtime cleared its projectile sheets.
-        InstalledFixtures.BindProjectileArtwork(runtime);
-        // Run the gameplay actor draw pass into a fresh OAM frame and capture its low table.
-        byte[] Draw(SuperMetroid.Core.Runtime.SuperMetroidRuntime target)
-        {
-            target.Sprites.BeginFrame();
-            target.ActorDrawing.DrawGameplayActors(target.Room.LoadedScope, SamusDrawOwner.Gameplay, SamusPaletteEffects.Hold);
-            target.Sprites.FinalizeFrame();
-            return target.Sprites.FinalizedAsOam().LowTable.ToArray();
-        }
-        byte[] native = Draw(runtime);
-        game.BindArtwork(game.Artwork with
-        {
-            TrailArtwork = stock,
-        });
-        AssertTrue(native.SequenceEqual(Draw(runtime)), "Runtime trail stock binding preserves native OAM");
-        game.BindArtwork(game.Artwork with
-        {
-            TrailArtwork = edited,
-        });
-        AssertTrue(!native.SequenceEqual(Draw(runtime)), "Runtime actor pass consumes edited trail appearance");
-        game.BindArtwork(game.Artwork with
-        {
-            TrailArtwork = null,
-        });
-        using var without = new MemoryStream();
-        SuperMetroid.Diagnostics.SaveStates.DebuggerObjectGraphSerializer.Serialize(without, game);
-        game.BindArtwork(game.Artwork with
-        {
-            TrailArtwork = stock,
-        });
-        using var with = new MemoryStream();
-        SuperMetroid.Diagnostics.SaveStates.DebuggerObjectGraphSerializer.Serialize(with, game);
-        AssertTrue(without.WrittenBytes().SequenceEqual(with.WrittenBytes()), "Trail catalogs are excluded from both frontend and runtime snapshots");
-        with.Position = 0;
-        var restored = SuperMetroid.Diagnostics.SaveStates.DebuggerObjectGraphSerializer.Deserialize<SuperMetroid.Core.Frontend.SuperMetroidGame>(with);
-        var restoredRuntime = restored.Session.GameplayRuntime;
-        AssertTrue(restoredRuntime.Artwork.TrailArtwork is null, "Restored trail catalog requires host rebind");
-        BindRetailRuntimeFixture(restoredRuntime);
-        restored.BindArtwork(restored.Artwork with
-        {
-            TrailArtwork = edited,
-        }); game.BindArtwork(game.Artwork with
-{
-    TrailArtwork = edited,
-});
-        AssertTrue(Draw(runtime).SequenceEqual(Draw(restoredRuntime)), "Old state draws current selected trail appearance after rebind");
-        AssertEqual(3, restoredRuntime.Projectiles.TrailSlots[0].Left.InstructionTimer.RawValue, "Trail rebind preserves saved timing");
     }
     /// <summary>Runs the cartridge-backed trail art and mechanics comparison from its command-line switch.</summary>
     [VerificationCommand("--projectile-trail-artwork-fixture")]

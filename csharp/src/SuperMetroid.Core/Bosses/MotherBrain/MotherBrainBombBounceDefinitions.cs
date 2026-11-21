@@ -1,32 +1,46 @@
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
 /// <summary>
-/// $86:C550-C563, the Mother Brain bomb's per-bounce Y acceleration selected by its bounce stage.
-/// Stage zero uses the ordinary fall gravity of 7; each later bounce's gravity grows by sixteen
-/// times the bounce number, capped at 64 per bounce (16, 32, 64, 112, 176, 240, 304, 368); the
-/// stage after the eighth bounce is the zero expiry sentinel.
+/// The Mother Brain bomb's Y acceleration while it falls and bounces, and the sideways speed each bounce restores. Before its first bounce it falls at the ordinary
+/// gravity (<see cref="FallAcceleration"/>); each later bounce's gravity grows with the bounce number, up to a cap. The bomb
+/// expires once it lands from its last bounce.
 /// </summary>
 internal static class MotherBrainBombBounceDefinitions
 {
-    /// <summary>Stages zero through nine, including the expiry sentinel.</summary>
-    internal const int StageCount = 10;
-    /// <summary>The ordinary fall gravity, also used before the first bounce.</summary>
-    internal const ushort FallAcceleration = 0x0007;
+    /// <summary>The ordinary fall gravity, used before the first bounce.</summary>
+    internal static readonly SignedEightEight FallAcceleration = SignedEightEight.FromPixelFraction(7, 256);
 
-    /// <summary>Base gravity increment accumulated after each bounce.</summary>
-    private const int GrowthUnit = 16;
-    /// <summary>Caps each later bounce's additional increment at four growth units.</summary>
-    private const int MaximumGrowthSteps = 4;
+    /// <summary>The bomb's sideways speed as it leaves her mouth: seven eighths of a pixel an update, rightward.</summary>
+    internal static readonly SignedEightEight LaunchSpeedX = SignedEightEight.FromPixelFraction(7, 8);
 
-    /// <summary>Returns native acceleration for stages zero through eight, then zero for expiry at stage nine.</summary>
-    internal static ushort YAcceleration(int stage)
-    {
-        if ((uint)stage >= StageCount) throw new ArgumentOutOfRangeException(nameof(stage));
-        if (stage == 0) return FallAcceleration;
-        if (stage == StageCount - 1) return 0;
-        int acceleration = GrowthUnit;
-        for (int bounce = 1; bounce < stage; bounce++)
-            acceleration += GrowthUnit * Math.Min(bounce, MaximumGrowthSteps);
-        return (ushort)acceleration;
-    }
+    /// <summary>The bomb's vertical speed as it leaves her mouth: a pixel an update, downward.</summary>
+    internal static readonly SignedEightEight LaunchSpeedY = SignedEightEight.FromPixels(1);
+
+    /// <summary>The upward speed each floor bounce restarts the bomb's fall at: two pixels an update.</summary>
+    internal static readonly SignedEightEight BounceRise = SignedEightEight.FromPixels(-2);
+
+    /// <summary>The X at or right of which the bomb bounces off the arena's right wall.</summary>
+    internal const int RightWallX = 240;
+
+    /// <summary>The height of the floor the bomb bounces on.</summary>
+    internal const int FloorY = 208;
+
+    /// <summary>The drag taken from the bomb's sideways speed on every update of its first fall, stopping at rest.</summary>
+    internal static readonly SignedEightEight FallDrag = SignedEightEight.FromPixelFraction(1, 128);
+
+    /// <summary>The sideways speed a Mother Brain bomb's floor bounce restores, without its direction.</summary>
+    internal static readonly SignedEightEight BounceSpeed = SignedEightEight.FromPixelFraction(7, 16);
+
+    /// <summary>The gravity after each bounce, from the first to the last, each update.</summary>
+    internal static readonly SignedEightEight[] BounceAccelerations =
+    [
+        SignedEightEight.FromPixelFraction(1, 16),
+        SignedEightEight.FromPixelFraction(1, 8),
+        SignedEightEight.FromPixelFraction(1, 4),
+        SignedEightEight.FromPixelFraction(7, 16),
+        SignedEightEight.FromPixelFraction(11, 16),
+        SignedEightEight.FromPixelFraction(15, 16),
+        SignedEightEight.FromPixelFraction(19, 16),
+        SignedEightEight.FromPixelFraction(23, 16),
+    ];
 }

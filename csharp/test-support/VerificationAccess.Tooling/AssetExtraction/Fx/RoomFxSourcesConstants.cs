@@ -7,9 +7,10 @@ namespace SuperMetroid.AssetExtraction.Fx;
 internal static class RoomFxSourcesConstants
 {
     /// <summary>The header pointer of <paramref name="fx"/>.</summary>
-    public static ushort PointerOf(RoomFxDefinition fx)
+    public static ushort PointerOf(RoomFxSelection fx)
     {
         Ensure.NotNull(fx);
-        return RoomFxSourceDefinitions.ByPointer.Single(pair => Object.ReferenceEquals(pair.Value, fx)).Key;
+        // The cartridge stores the quicksand shafts' one selection twice; its first header serves.
+        return RoomFxSourceDefinitions.ByPointer.Where(pair => Object.ReferenceEquals(pair.Value, fx)).Min(pair => pair.Key);
     }
 }

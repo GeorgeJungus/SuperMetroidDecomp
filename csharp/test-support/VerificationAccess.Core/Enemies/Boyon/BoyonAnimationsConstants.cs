@@ -1,5 +1,6 @@
-﻿using SuperMetroid.Core.Programs;
+﻿using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Boyon.Artwork;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Boyon;
 
@@ -7,8 +8,8 @@ namespace SuperMetroid.Core.Enemies.Boyon;
 internal static class BoyonAnimationsConstants
 {
     /// <summary>The spritemaps <paramref name="programs"/> show, in authored order with repeats.</summary>
-    internal static IEnumerable<ushort> Spritemaps(params BoyonProgram[] programs) =>
-        programs.SelectMany(program => BoyonAnimations.Programs.Steps(program))
-            .OfType<AnimationProgramStep<BoyonProgram, BoyonFrame, BoyonCue>.ShowStep>()
-            .Select(step => BoyonFrameToolingDefinitions.Spritemap(step.Frame));
+    internal static IEnumerable<ushort> Spritemaps(params BoyonSegment[] programs) =>
+        programs.SelectMany(program => BoyonAnimations.Segments.Beats(program))
+            .OfType<AnimationBeat<EnemyFrameId, BoyonCue>.Frame>()
+            .Select(frame => BoyonFrameToolingDefinitions.Spritemap(frame.Shown));
 }

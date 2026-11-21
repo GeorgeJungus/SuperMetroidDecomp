@@ -1,4 +1,6 @@
-﻿namespace SuperMetroid.Core.Fx.PaletteFx;
+﻿using SuperMetroid.AssetExtraction.Fx.PaletteFx;
+
+namespace SuperMetroid.Core.Fx.ColourEffects;
 
 /// <summary>Development-tool instance members of <see cref="BrinstarBlueSporePaletteFxColorDefinition"/>.</summary>
 internal static class BrinstarBlueSporePaletteFxColorDefinitionToolingExtensions
@@ -7,6 +9,6 @@ internal static class BrinstarBlueSporePaletteFxColorDefinitionToolingExtensions
     extension(BrinstarBlueSporePaletteFxColorDefinition self)
     {
         /// <summary>Colour <paramref name="color"/> of record <paramref name="frame"/>.</summary>
-        public PaletteFxColorKey Color(int frame, int color) => self.Rows.Color(frame, color);
+        public PaletteFxColorKey Color(int frame, int color) => self.ColorFrames.Color(frame, color);
     }
 }

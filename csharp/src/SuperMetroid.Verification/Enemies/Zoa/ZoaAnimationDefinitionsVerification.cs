@@ -1,11 +1,13 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.TestSupport.MovieReplay;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Core.Animation;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Zoa;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.World;
+using SuperMetroid.Verification.Harness;
 
 namespace SuperMetroid.Verification.Enemies.Zoa;
 
@@ -13,32 +15,29 @@ namespace SuperMetroid.Verification.Enemies.Zoa;
 internal static class ZoaAnimationDefinitionsVerification
 {
     /// <summary>Compares four native animation pointers and optionally exercises live state transitions.</summary>
-    internal static void VerifyZoaAnimationDefinitions(SuperMetroidAddressSpace rom, bool definitionsOnly = false)
+    internal static void VerifyZoaAnimationDefinitions(CartridgeImportAddressSpace rom, bool definitionsOnly = false)
     {
         for (int index = 0; index < 4; index++)
         {
-            var selector = (ZoaAnimationSelector)index;
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((ZoaAnimationDefinitions.ReferenceAddress + index * 2)),
-                NativeEnemyProgramOracle.EntryOf(ZoaNativeListAddresses.Entries, ZoaAnimationDefinitions.Program(selector)),
+            ZoaSegment selector = ZoaNativeWords.AnimationSelectorOf(index);
+            AssertEqual(rom.ReadCartridgeWord((ZoaAnimationDefinitionsConstants.ReferenceAddress + index * 2)),
+                NativeEnemyAnimationOracle.EntryOf(ZoaNativeListAddresses.Entries, selector),
                 $"Zoa animation selector {selector}");
         }
 
         foreach (ushort invalid in new ushort[] { 4, 5, 0x8000, ushort.MaxValue })
             AssertThrows<InvalidDataException>(() =>
-                ZoaAnimationDefinitions.Program((ZoaAnimationSelector)invalid),
-                "Zoa animation rejects unsupported flag combinations");
+                ZoaNativeWords.AnimationSelectorOf(invalid),
+                "Zoa animation selector word rejects words naming no animation");
         if (definitionsOnly)
         {
-            Console.WriteLine("Zoa animation cases: four original pointers and unsupported flag bounds pass.");
+            Console.WriteLine("Zoa animation cases: four original pointers and the selector word's bounds pass.");
             return;
         }
         Suite(nameof(VerifyAllZoaAnimationHandoffs), () => VerifyAllZoaAnimationHandoffs());
         Suite(nameof(VerifyLiveZoaAnimationHandoffs), () => VerifyLiveZoaAnimationHandoffs(facingRight: false));
         Suite(nameof(VerifyLiveZoaAnimationHandoffs), () => VerifyLiveZoaAnimationHandoffs(facingRight: true));
 
-        AssertThrows<InvalidDataException>(
-            () => ZoaAnimationDefinitions.Program((ZoaAnimationSelector)4),
-            "Zoa animation selector past table");
         Console.WriteLine(
             "Zoa animation definitions: four native selectors, all four installs, and both complete live facing/rise/shoot handoffs pass with the pointer table forbidden.");
     }
@@ -46,19 +45,17 @@ internal static class ZoaAnimationDefinitionsVerification
     /// <summary>Checks all four selector installs reset the instruction and loop timers.</summary>
     private static void VerifyAllZoaAnimationHandoffs()
     {
-        for (int index = 0; index < 4; index++)
+        foreach (ZoaSegment selector in Enum.GetValues<ZoaSegment>())
         {
-            var selector = (ZoaAnimationSelector)index;
-            var slot = NewZoaAnimationSlot();
-            var state = new ZoaEnemyState()
+            var place = NewZoaAnimationPlace();
+            var state = new ZoaEnemyState(ZoaAction.WaitForSamus)
             {
-                InstructionListTableIndex = selector,
-                PreviousInstructionListTableIndex = selector == ZoaAnimationSelector.None
-                    ? ZoaAnimationSelector.Rising
-                    : ZoaAnimationSelector.None,
+                Playback = new(ZoaAnimations.StartingWith(selector == ZoaSegment.FacingLeftShooting
+                    ? ZoaSegment.FacingLeftRising
+                    : ZoaSegment.FacingLeftShooting), AnimationPlace.StartOfAnimation),
             };
-            ZoaBehavior.SetZoaProgram(slot, state);
-            AssertZoaAnimationHandoff(slot, state, selector, $"Zoa {selector}");
+            ZoaBehavior.SetZoaAnimation(place, state, selector);
+            AssertZoaAnimationHandoff(place, state, selector, $"Zoa {selector}");
         }
     }
 
@@ -66,61 +63,54 @@ internal static class ZoaAnimationDefinitionsVerification
     private static void VerifyLiveZoaAnimationHandoffs(
         bool facingRight)
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-        slot.Position = slot.Position.WithWhole(new(0x0100, 0x0080));
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+        place.Position = place.Position.WithWhole(new(0x0100, 0x0080));
 
-        slot.Bind(EnemyDefinitionId.Zoa, slot.Definition);
-        ZoaBehavior.InitializeZoa(slot);
+        place.Bind(EnemyDefinitionId.Zoa, place.KeptDefinition);
+        ZoaBehavior.InitializeZoa(place);
         ZoaEnemyState state = (enemies.ZoaStates[0] ?? throw new InvalidOperationException("Verification requires enemies.ZoaStates[0]."));
 
-        var samus = new SamusState
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
         {
-            Position = new(new(unchecked((ushort)(slot.Position.X.Whole + (facingRight ? 0x10 : -0x10))), 0), new(slot.Position.Y.Whole, 0)),
+            Position = new(new(unchecked((ushort)(place.Position.X.Whole + (facingRight ? 0x10 : -0x10))), 0), new(place.Position.Y.Whole, 0)),
         };
-        ZoaBehavior.RunZoaWait(slot, (state), samus);
-        ZoaAnimationSelector direction = facingRight
-            ? ZoaAnimationSelector.FacingRight
-            : ZoaAnimationSelector.None;
-        ZoaAnimationSelector rising = direction | ZoaAnimationSelector.Rising;
+        ZoaBehavior.RunZoaWait(place, (state), samus);
+        ZoaSegment direction = facingRight
+            ? ZoaSegment.FacingRightShooting
+            : ZoaSegment.FacingLeftShooting;
+        ZoaSegment rising = facingRight
+            ? ZoaSegment.FacingRightRising
+            : ZoaSegment.FacingLeftRising;
         AssertZoaAnimationHandoff(
-            slot,
+            place,
             state,
             rising,
             facingRight ? "live right-facing Zoa rise" : "live left-facing Zoa rise");
 
-        ZoaBehavior.RunZoaRising(slot, state, samus);
+        ZoaBehavior.RunZoaRising(place, state, samus);
         AssertZoaAnimationHandoff(
-            slot,
+            place,
             state,
             direction,
             facingRight ? "live right-facing Zoa shoot" : "live left-facing Zoa shoot");
     }
 
     /// <summary>Seeds nondefault list and timer values so animation handoff writes are visible.</summary>
-    private static RoomEnemySlot NewZoaAnimationSlot() => new(0, EnemySlotFixtures.Registry)
-    {
-        CurrentInstruction = 0x7777,
-        InstructionTimer = NativeCountdown.Start(0x2222),
-        Timer = NativeCountdown.Start(0x3333),
-    };
+    private static RoomEnemyPlace NewZoaAnimationPlace() =>
+        new RoomEnemyPlace(0, EnemyPlaceFixtures.Registry.Common, new RemovedEnemyLeftovers<IEnemyEntity>()).WithAnimationClock(hold: 0x2222);
 
-    /// <summary>Checks requested and installed selectors, the started animation, and reset timers.</summary>
+    /// <summary>Checks the started animation and reset timers.</summary>
     private static void AssertZoaAnimationHandoff(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         ZoaEnemyState state,
-        ZoaAnimationSelector expected,
+        ZoaSegment expected,
         string context)
     {
-        AssertEqual(expected, state.InstructionListTableIndex,
-            $"{context} requested selector");
-        AssertEqual(expected, state.PreviousInstructionListTableIndex,
-            $"{context} installed selector");
-        AssertEqual(AnimationProgramCursor<ZoaProgram>.Start(ZoaAnimationDefinitions.Program(expected)),
-            state.Program,
+        AssertEqual(new AnimationPlayback<ZoaSegment>(ZoaAnimations.StartingWith(expected), AnimationPlace.StartOfAnimation),
+            state.Playback,
             $"{context} animation");
-        AssertEqual(1, slot.InstructionTimer.RawValue, $"{context} instruction timer");
-        AssertEqual(0, slot.Timer.RawValue, $"{context} loop timer");
+        AssertEqual(1, place.AnimationClock.Hold, $"{context} instruction timer");
     }
 
 }

@@ -1,84 +1,69 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 namespace SuperMetroid.Core.Enemies.Animals;
 
 /// <summary>
-/// The state of an Etecoon. The values the cartridge keeps in the enemy's common record are emptied with it when the
-/// enemy is killed (<see cref="ClearWithRecord"/>).
+/// The state of an Etecoon, which keeps the route its placement names (#2531) for when it takes it after its first landing.
 /// </summary>
 public sealed class EtecoonEnemyState
 {
-    /// <summary>Where the typed animation (#641) resumes, in place of the native instruction pointer.</summary>
-    internal AnimationProgramCursor<EtecoonProgram> Program { get; set; }
+    /// <summary>Starts the state in <paramref name="action"/>, to take <paramref name="route"/>.</summary>
+    internal EtecoonEnemyState(EtecoonAction action, EtecoonRoute route)
+    {
+        Action = action;
+        Route = route;
+        Heading = HorizontalDirection.Left;
+    }
+
+    /// <summary>The route the Etecoon takes after its first landing, as its placement names it.</summary>
+    internal EtecoonRoute Route { get; }
+
+    /// <summary>The animation the enemy plays and where it stands in it (#1600).</summary>
+    internal AnimationPlayback<EtecoonSegment> Playback { get; set; }
 
     /// <summary>
-    /// Signed 16.16 velocity in room pixels per update.
+    /// The Etecoon's velocity in room pixels per update, positive right and down.
     /// </summary>
     public FixedVector<RoomPixels> Velocity { get; internal set; }
 
-    /// <summary>Wrapped countdown.</summary>
-    public NativeCountdown FunctionTimer { get; internal set; }
+    /// <summary>
+    /// The current behaviour's wait, at most <see cref="EtecoonTimingDefinitions.FlexDuration"/>: every behaviour that
+    /// waits starts its wait on entry and moves on in the update its wait ends, so the wait is never counted once over.
+    /// </summary>
+    public UpdateCountdown ActionTimer { get; internal set; } = UpdateCountdown.Ended();
 
-    /// <summary>Bank-$A7 function address; none once a kill has emptied the record.</summary>
-    public EtecoonAiFunction? Function { get; internal set; }
+    /// <summary>The main-AI behaviour.</summary>
+    public EtecoonAction Action { get; internal set; }
 
     /// <summary>
-    /// The authored route, parameter two's low byte: zero runs left and one right to the teaching start, two starts
-    /// teaching at once and loops its hops; bit one also allows the long run.
+    /// The updates an earthquake still suspends the Etecoon for: an earthquake starts
+    /// <see cref="EtecoonQuakeDefinitions.QuakePauseFrames"/>, and an Etecoon is placed with none.
     /// </summary>
-    public int Route
-    {
-        get;
-        internal set => field = Ensure.BetweenInclusive(0, byte.MaxValue, value);
-    }
+    public UpdateCountdown QuakePauseFrames { get; internal set; } = UpdateCountdown.Ended();
 
-    /// <summary>The updates an earthquake still suspends the Etecoon for, 0 through 255 (parameter two's high byte).</summary>
-    public int QuakePauseFrames
-    {
-        get;
-        internal set => field = Ensure.BetweenInclusive(0, byte.MaxValue, value);
-    }
+    /// <summary>
+    /// The way the Etecoon is heading (#2277): it is placed heading left, until it first takes a heading of its own.
+    /// </summary>
+    /// <remarks>
+    /// The teaching hops never change which way the Etecoon heads: every state that tests the heading is reached only
+    /// after the Etecoon has taken a heading (<see cref="Head"/>), which empties <see cref="TeachingHops"/>, and the
+    /// teaching hops that count again always end in the return run, whose wall takes a heading before the next test.
+    /// </remarks>
+    public HorizontalDirection Heading { get; internal set; }
 
-    /// <summary>Whether the Etecoon is heading right (parameter one's low byte is nonzero).</summary>
-    public bool HeadingRight { get; internal set; }
-
-    /// <summary>Teaching hops taken since the counter was last cleared, 0 through 255 (parameter one's high byte).</summary>
+    /// <summary>
+    /// Teaching hops taken since the count was last emptied, none when the Etecoon is placed: the count empties on reaching
+    /// <see cref="EtecoonRouteDefinitions.TeachingHopsPerLesson"/>.
+    /// </summary>
     public int TeachingHops
     {
         get;
-        internal set => field = Ensure.BetweenInclusive(0, byte.MaxValue, value);
+        internal set => field = Ensure.BetweenInclusive(0, EtecoonRouteDefinitions.TeachingHopsPerLesson, value);
     }
 
-    /// <summary>
-    /// Whether parameter one's word is nonzero, the cartridge's test for heading right: a hop count left in the high
-    /// byte also passes it.
-    /// </summary>
-    internal bool HeadsRightOrCountsHops => HeadingRight || TeachingHops != 0;
-
-    /// <summary>Stores a heading the way the cartridge stores the whole parameter word, which also clears the hop count.</summary>
+    /// <summary>Takes a heading, which also empties the teaching-hop count.</summary>
     internal void Head(HorizontalDirection side)
     {
-        HeadingRight = side == HorizontalDirection.Right;
-        TeachingHops = 0;
-    }
-
-    /// <summary>Installs the authored route and heading from the spawn parameters.</summary>
-    internal void InstallSpawnParameters(RoomEnemyPopulationRecord population)
-    {
-        HeadingRight = SnesLittleEndian.LowByte(population.Parameter1) != 0;
-        TeachingHops = SnesLittleEndian.HighByte(population.Parameter1);
-        Route = SnesLittleEndian.LowByte(population.Parameter2);
-        QuakePauseFrames = SnesLittleEndian.HighByte(population.Parameter2);
-    }
-
-    /// <summary>Empties the values the cartridge keeps in the enemy's common record.</summary>
-    internal void ClearWithRecord()
-    {
-        Velocity = FixedVector<RoomPixels>.Zero;
-        FunctionTimer = NativeCountdown.Start(0);
-        Function = null;
-        Route = 0;
-        QuakePauseFrames = 0;
-        HeadingRight = false;
+        Heading = side;
         TeachingHops = 0;
     }
 }

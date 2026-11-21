@@ -1,479 +1,455 @@
+using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Deaths;
 using SuperMetroid.Core.Enemies.Projectiles;
-using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Grapple;
-using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Enemies;
 
 /// <summary>
 /// Enemy deaths and item drops: generic death explosions, respawn placeholders, drop selection and scatter,
-/// and pickup collection with its resource restoration.
+/// and pickup collection with its resource restoration. It is the death explosions' and pickups' projectile behaviour
+/// (#1801): it runs the projectiles it spawns.
 /// </summary>
+[RoomLifetime]
 internal sealed class EnemyDeathsAndDrops
+    : EnemyProjectileMotionBehavior<SingleMotion>, IEnemyProjectileBranchingCues<EnemyDeathAndDropSegment, EnemyDeathAndDropCue>
 {
+    /// <summary>The enemy each death explosion came from and that enemy's definition, given as the enemy dies.</summary>
+    private EnemyProjectileStates<EnemyDeathExplosionState> Explosions { get; } = new();
+
+    /// <summary>What each pickup is, how long it has left and the enemy it came from, given as it drops.</summary>
+    private EnemyProjectileStates<EnemyPickupState> Pickups { get; } = new();
+
     /// <summary>Tracks the room's cumulative enemy-kill count.</summary>
     private readonly EnemyRoomStatus _roomStatus;
     /// <summary>Allocates death explosions and direct item-drop projectiles.</summary>
     private readonly EnemyProjectileEngine _projectiles;
-    /// <summary>Supplies RNG and enemy header definitions for drop selection.</summary>
+    /// <summary>Supplies RNG and enemy definitions for drop selection.</summary>
     private readonly EnemyRoomBinding _room;
-    /// <summary>Finds a retained enemy slot when a death actor executes respawn.</summary>
-    private readonly EnemySlotTable _slotTable;
-    /// <summary>Reinitializes a respawned enemy from its saved population record.</summary>
-    private readonly IEnemyDispatch _dispatch;
+    /// <summary>Reinitializes a respawned enemy from its saved population entry.</summary>
+    private readonly IEnemyLifecycle _lifecycle;
+    /// <summary>Receives the pickup and death sounds, each queued as the drop or death animation makes it.</summary>
+    private readonly EnemyAudioQueue _audio;
 
     /// <summary>Connects death animation, pickup, and respawn processing to the room systems.</summary>
-    internal EnemyDeathsAndDrops(EnemyRoomStatus roomStatus, EnemyProjectileEngine projectiles, EnemyRoomBinding room, EnemySlotTable slotTable, IEnemyDispatch dispatch)
+    internal EnemyDeathsAndDrops(EnemyRoomStatus roomStatus, EnemyProjectileEngine projectiles, EnemyRoomBinding room,
+        IEnemyLifecycle lifecycle, PowerBombRadiusAfterKill powerBombRadius, EnemyAudioQueue audio)
+        : base(StartingMotions)
     {
+        _audio = audio;
         _roomStatus = roomStatus;
         _projectiles = projectiles;
         _room = room;
-        _slotTable = slotTable;
-        _dispatch = dispatch;
+        _lifecycle = lifecycle;
+        _powerBombRadius = powerBombRadius;
     }
-    /// <summary>Bank-$86 callback that checks pickup lifetime, Grapple, and Samus contact.</summary>
-    private const EnemyProjectilePreInstruction EnemyPickupPreInstruction =
-        EnemyProjectilePreInstruction.Pickup;
-    /// <summary>Frames a newly spawned enemy pickup remains collectible.</summary>
-    private const ushort EnemyPickupLifetime = 400;
-    /// <summary>Initial pickup frames during which a Grapple endpoint cannot collect it.</summary>
-    private const ushort EnemyPickupGrappleDelay = 16;
-
-    /// <summary>Live Samus owner needed when a dying grappled enemy drops the beam.</summary>
-    internal SamusState? SamusForEnemyDrops { get; private set; }
-
-    /// <summary>Binds the live Samus owner for the room load or enemy frame that follows.</summary>
-    internal void BindSamus(SamusState? samus) => SamusForEnemyDrops = samus;
-
-    /// <summary>Last library-two sound requested by a collected enemy pickup this frame.</summary>
-    public SoundEffectId? LastEnemyPickupSoundEffect { get; internal set; }
-
-    /// <summary>
-    /// Last library-two sound requested by the shared death/pickup instruction lists this
-    /// frame: the enemy-killed cry, the small explosion or the contact-killed sound, each
-    /// authored directly in bank $86.
-    /// </summary>
-    public SoundEffectId? LastEnemyDeathSoundEffectLibrary2 { get; internal set; }
-
-    /// <summary>The library-two enemy-killed cry that <c>EprojInstr_QueueSfx2_9</c> ($86:EE8B) queues.</summary>
-    internal static readonly SoundEffectId EnemyKilledSound = new(SoundEffectLibrary.Library2, 9);
-
-    /// <summary>
-    /// Scratch word `$12` as last written by <c>EnemyDeath</c> ($A0:A3E6) or
-    /// <c>RinkaDeath</c> ($A0:A437): the dying actor's respawn property bit as its word,
-    /// zero or 16384 (<see cref="RespawnScratchWord"/> is the only producer). The
-    /// power-bomb walker at $A0:A306 keeps its horizontal radius in that same word, so a
-    /// kill inside its loop resizes the explosion for every lower slot that frame; the
-    /// walker reads it back as an ordinary radius, so no wider value can reach it.
-    /// </summary>
-    private int? _enemyDeathRespawnScratch;
-
-    /// <summary>Records a dying actor's respawn word in scratch <c>$12</c>, as <c>EnemyDeath</c> and <c>RinkaDeath</c> do.</summary>
-    internal void RecordRespawnScratch(RoomEnemySlot enemy) => _enemyDeathRespawnScratch = RespawnScratchWord(enemy);
-
-    /// <summary>Clears scratch <c>$12</c>'s death record.</summary>
-    internal void ClearRespawnScratch() => _enemyDeathRespawnScratch = null;
-
-    /// <summary>Takes the death record a kill left in scratch <c>$12</c>, clearing it.</summary>
-    internal int? TakeRespawnScratch()
+    /// <summary>A pickup starts counting its lifetime; a death explosion holds still while its animation plays.</summary>
+    private static readonly Dictionary<RoomEnemyProjectileKind, SingleMotion?> StartingMotions = new()
     {
-        int? scratch = _enemyDeathRespawnScratch;
-        _enemyDeathRespawnScratch = null;
-        return scratch;
-    }
+        [RoomEnemyProjectileKind.EnemyDeathPickup] = SingleMotion.Moving,
+        [RoomEnemyProjectileKind.EnemyDeathExplosion] = null,
+    };
+
+    /// <summary>Requests a collected drop's sound; it joins the queue only when the sound queue is idle.</summary>
+    private void RequestPickupSound(SoundEffectId sound) =>
+        _audio.QueueEnemySound(sound, priority: SoundRequestPriority.WhenIdle);
 
     /// <summary>
-    /// Ports <c>EnemyDeathAnimation</c> at $A0:A3AF. The enemy is cleared immediately,
-    /// while projectile $F345 retains the header, position, and optional respawn index until
-    /// its ROM animation reaches opcode $EEAF and becomes a pickup.
+    /// Requests a death animation's sound (the enemy-killed cry, the small explosion or the contact-killed sound); it joins
+    /// the queue only when the sound queue is idle.
     /// </summary>
+    private void RequestDeathSound(SoundEffectId sound) =>
+        _audio.QueueEnemySound(sound, priority: SoundRequestPriority.WhenIdle);
+
+    /// <summary>The enemy-library enemy-killed cry the death explosion queues.</summary>
+    internal static readonly SoundEffectId EnemyKilledSound = EnemySound.EnemyKilled;
+
+    /// <summary>Tells a power bomb's sweep in progress of each kill, which resizes its horizontal reach.</summary>
+    private readonly PowerBombRadiusAfterKill _powerBombRadius;
+
+    /// <summary>
+    /// Tells a power bomb's sweep in progress that <paramref name="enemy"/> is dying, as every death does when it starts
+    /// (<see cref="PowerBombRadiusAfterKill"/>).
+    /// </summary>
+    internal void RecordKill(RoomEnemyPlace enemy) =>
+        _powerBombRadius.RecordKill(enemy.Presence.HasAny(EnemyPresence.RespawnsIfKilled));
+
+    /// <summary>
+    /// Starts an enemy's generic death. The enemy is cleared immediately,
+    /// while the death explosion keeps the killed enemy, its position and whether it respawns until
+    /// its authored animation reaches its become-pickup cue.
+    /// </summary>
+    /// <param name="killed">The dying enemy, whose place its death empties.</param>
+    /// <param name="deathAnimation">The explosion it dies in.</param>
+    /// <param name="samus">Samus, whose grapple a grappled enemy's death drops.</param>
     internal void StartGenericEnemyDeath(
-        RoomEnemySlot enemy,
-        int deathAnimation)
+        RoomEnemyOccupant killed,
+        EnemyDeathExplosion deathAnimation,
+        SamusState samus)
     {
-        RecordRespawnScratch(enemy);
-        // $A0:A3AF installs the dropped-grapple function before clearing the enemy.
-        // Equality is deliberate: this is not a general test for any set grapple bit.
+        Ensure.NotNull(samus);
+        RoomEnemyPlace enemy = Ensure.NotNull(killed).Place;
+        RecordKill(enemy);
+        // The death puts the grapple into its dropped phase before clearing the enemy.
+        // Only an enemy the grapple kills outright counts, not one it reacts to otherwise.
         if (enemy.AiStates == EnemyAiStates.Grappled)
-        {
-            if (SamusForEnemyDrops is null)
-                throw new InvalidOperationException("Grapple enemy death requires the live Samus owner.");
-            SamusForEnemyDrops.Grapple.Phase = GrapplePhase.Dropped;
-        }
-        if (deathAnimation >= 5)
-            deathAnimation = 0;
-
-        bool respawns = enemy.Properties.HasAny(EnemyProperties.RespawnIfKilled);
-        RoomEnemySpawnSnapshot survivingSpawn = enemy.Spawn;
-        RoomEnemyProjectileSlot? explosion = _projectiles.AllocateEnemyProjectile();
-        if (explosion is not null)
-        {
-            EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
-                explosion,
-                RoomEnemyProjectileKind.EnemyDeathExplosion,
-                graphicsIndex: 0);
-            explosion.Position = explosion.Position.WithWhole(enemy.Position.Whole);
-            explosion.EnemyHeaderPointer = enemy.EnemyDefinitionPointer;
-            explosion.KilledEnemyNativeIndex = respawns
-                ? unchecked((ushort)(enemy.NativeIndex | KilledEnemyIndexMasks.RespawnMarker))
-                : enemy.NativeIndex;
-            explosion.StartAnimation(new EnemyDeathProjectileAnimation(EnemyDeathExplosionDefinitions.Program(deathAnimation)));
-        }
-
-        enemy.Clear();
-        enemy.Spawn = survivingSpawn;
-        if (respawns)
-        {
-            // The native post-memset marker keeps the physical slot unavailable until the
-            // projectile's $EF10 instruction reconstructs it from the population record.
-            InstallRespawnPlaceholder(enemy);
-        }
+            samus.Grapple.Phase = GrapplePhase.Dropped;
+        RemoveKilledEnemy(killed, deathAnimation, respawns: enemy.Presence.HasAny(EnemyPresence.RespawnsIfKilled));
         _roomStatus.RecordKill();
     }
 
     /// <summary>
-    /// Publishes the dying enemy's respawn property bit, as the word the cartridge stores, into the shared scratch
-    /// word: 16384 for a respawning enemy, otherwise zero.
+    /// Removes a killed enemy from its place, the one removal every death runs (#2256): its death explosion starts where
+    /// it stood, naming the enemy and whether it respawns, and the place is emptied. The enemy's population entry survives
+    /// the kill (<see cref="RoomEnemyPlace.Clear"/>); a respawning enemy's place stays taken until the explosion's respawn
+    /// cue rebuilds the enemy from that entry. When every projectile place is held the explosion is lost, and with it the
+    /// enemy's drop and its only respawn cue.
     /// </summary>
-    internal static int RespawnScratchWord(RoomEnemySlot enemy) =>
-        enemy.Properties.HasAny(EnemyProperties.RespawnIfKilled)
-            ? EnemyProperties.RespawnIfKilled.ToNativeWord()
-            : 0;
-
-    /// <summary>Keeps a killed respawning slot occupied by replacing its header with the respawn placeholder.</summary>
-    internal void InstallRespawnPlaceholder(RoomEnemySlot enemy)
+    /// <param name="killed">The killed enemy, whose place is emptied.</param>
+    /// <param name="deathAnimation">The explosion it dies in.</param>
+    /// <param name="respawns">Whether the explosion's respawn cue rebuilds the enemy.</param>
+    internal void RemoveKilledEnemy(RoomEnemyOccupant killed, EnemyDeathExplosion deathAnimation, bool respawns)
     {
-        // The cartridge reads the header through the new pointer on every dispatch.
-        // Our cached definition must follow that pointer even during the death frame.
-        enemy.Bind(EnemyDefinitionId.Respawn, _room.LoadedDefinitions.ReadEnemyDefinition(EnemyDefinitionId.Respawn));
+        RoomEnemyPlace enemy = Ensure.NotNull(killed).Place;
+        EnemyProjectile? explosion = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.EnemyDeathExplosion, ExplosionsAndPickups, graphics: SpriteGraphics.SharedStandard);
+        Position16<RoomPixels> killedAt = enemy.Position.Whole;
+        // A second death of an occupant already killed finds its place holding none, and its explosion drops nothing.
+        RoomEnemyOccupant? dropper = enemy.Occupant;
+        PopulatedEnemyPlace killedIn = killed.Kill(respawns);
+        if (explosion is not null)
+        {
+            explosion.Position = explosion.Position.WithWhole(killedAt);
+            Explosions.Start(explosion, new EnemyDeathExplosionState(KilledEnemy.Of(killedIn, respawns), dropper));
+            explosion.StartAnimation(new EnemyDeathAndDropAnimation(this, EnemyDeathExplosions.Animation(deathAnimation)));
+        }
     }
 
-    /// <summary>Chooses header death art, upgrading a small explosion for Super Missile kills.</summary>
-    internal static ushort SelectNormalShotDeathAnimation(
-        RoomEnemySlot enemy,
-        SamusProjectileTypeWord projectileType,
+    /// <summary>Chooses the definition's death explosion, raising the smaller ones for Super Missile kills.</summary>
+    internal static EnemyDeathExplosion ShotKillExplosion(
+        RoomEnemyOccupant enemy,
+        SamusProjectileType projectileType,
         ShotDeathAnimationRule rule = ShotDeathAnimationRule.ByProjectile)
     {
         if (rule == ShotDeathAnimationRule.PirateBigExplosion)
-            return 4;
+            return EnemyDeathExplosion.Big;
 
-        ushort causeOfDeath = (ushort)SamusProjectileFamilies.IndexOf(projectileType.Raw);
-        if (causeOfDeath != 2)
-            return enemy.Definition.DeathAnimation;
-
-        // A Super Missile raises headers zero, one and two to explosion two and keeps three
-        // and four: $A0:A67B loads Y = 2, and the signed `< 3` branch at $A0:A698 keeps it.
-        return enemy.Definition.DeathAnimation < 3
-            ? (ushort)2
-            : enemy.Definition.DeathAnimation;
+        return projectileType.Family == SamusProjectileFamily.SuperMissile
+            ? EnemyDeathExplosions.RaisedBySuperMissile(enemy.Definition.DeathExplosion)
+            : enemy.Definition.DeathExplosion;
     }
 
     /// <summary>
-    /// Shared implementation of the twelve <c>Enemy_ItemDrop_*</c> routines at
-    /// $A0:B8EE-$BB9A. Each iteration advances RNG once for both coordinates; allocation
-    /// and drop selection then advance it independently inside pickup $F337.
+    /// Spawns <paramref name="count"/> drops scattered around a base, each placed by one random sample.
+    /// Each pickup advances RNG once for both coordinates; spawning the pickup
+    /// and choosing its drop then advance it on their own inside the pickup. Both scatters read
+    /// their fields from the one sample.
     /// </summary>
     internal void SpawnEnemyDropScatter(
-        EnemyDefinitionId enemyHeaderPointer,
+        EnemyDefinitionId definitionId,
         int count,
-        ushort xBase,
-        ushort xMask,
-        ushort yBase,
-        ushort yMask)
+        int xBase,
+        RandomSampleField xScatter,
+        int yBase,
+        RandomSampleField yScatter,
+        SamusState samus) =>
+        ScatterDrops(count, xBase, xScatter, yBase, yScatter, position => SpawnEnemyDropFromDefinition(position, definitionId, samus));
+
+    /// <summary>
+    /// Spawns <paramref name="count"/> drops that each roll <paramref name="dropChances"/> (#2244): a fight whose drops
+    /// roll a table of their own rather than an enemy's.
+    /// </summary>
+    internal void SpawnEnemyDropScatter(
+        EnemyDropChances dropChances,
+        int count,
+        int xBase,
+        RandomSampleField xScatter,
+        int yBase,
+        RandomSampleField yScatter,
+        SamusState samus) =>
+        ScatterDrops(count, xBase, xScatter, yBase, yScatter, position => SpawnEnemyDropFromChanceTable(position, dropChances, samus));
+
+    /// <summary>
+    /// Spawns <paramref name="count"/> drops by <paramref name="spawn"/>, each at the base plus the two scatters of one
+    /// random sample drawn before it spawns. The base is a corner of a boss's arena and the scatters only add, so every
+    /// drop lies in the room.
+    /// </summary>
+    private void ScatterDrops(
+        int count,
+        int xBase,
+        RandomSampleField xScatter,
+        int yBase,
+        RandomSampleField yScatter,
+        Func<Position16<RoomPixels>, EnemyProjectile?> spawn)
     {
         for (int drop = 0; drop < count; drop++)
         {
             int random = _room.Random.Generate();
-            ushort x = unchecked((ushort)((random & xMask) + xBase));
-            ushort y = unchecked((ushort)(SnesLittleEndian.HighByte(unchecked((ushort)(random & yMask))) + yBase));
-            SpawnEnemyDropFromEnemyHeader(new(x, y), enemyHeaderPointer);
+            _ = spawn(new(xScatter.Of(random) + xBase, yScatter.Of(random) + yBase));
         }
     }
 
-    /// <summary>Scatters drops within a 32-pixel square around a defeated actor.</summary>
+    /// <summary>
+    /// Scatters drops within a 32-pixel square around a defeated actor: the gold ninja Pirate or Fake Kraid, each of which
+    /// dies well inside its room, so every drop lies in the room.
+    /// </summary>
     internal void SpawnEnemyDropScatterAround(
-        EnemyDefinitionId enemyHeaderPointer,
+        EnemyDefinitionId definitionId,
         int count,
-        Position16<RoomPixels> origin)
+        Position16<RoomPixels> origin,
+        SamusState samus)
     {
         for (int drop = 0; drop < count; drop++)
         {
             int random = _room.Random.Generate();
-            ushort x = unchecked((ushort)(origin.X + (random & EnemyDropMasks.ScatterBits) - 16));
-            ushort y = unchecked((ushort)(origin.Y + ((SnesLittleEndian.HighByte(random) & EnemyDropMasks.ScatterBits)) - 16));
-            SpawnEnemyDropFromEnemyHeader(new(x, y), enemyHeaderPointer);
+            SpawnEnemyDropFromDefinition(new(
+                origin.X + EnemyDropScatterDefinitions.HorizontalScatter.Of(random) - EnemyDropScatterDefinitions.ScatterCentring,
+                origin.Y + EnemyDropScatterDefinitions.VerticalScatter.Of(random) - EnemyDropScatterDefinitions.ScatterCentring), definitionId, samus);
         }
     }
 
     /// <summary>
-    /// Allocates pickup projectile $F337 using an ordinary bank-$A0 enemy header. The
-    /// allocation search, slot-zero failure, random selection, and no-drop tail all match
-    /// <c>SpawnEprojWithRoomGfx</c> followed by <c>InitAI_EnemyProjectile_Pickup</c>.
+    /// Spawns a pickup whose drop chances an enemy definition gives: it takes a free projectile place as any enemy
+    /// projectile does, none when no place is free, and rolls its drop, lying dormant when nothing drops.
     /// </summary>
-    internal RoomEnemyProjectileSlot? SpawnEnemyDropFromEnemyHeader(
+    internal EnemyProjectile? SpawnEnemyDropFromDefinition(
         Position16<RoomPixels> position,
-        EnemyDefinitionId enemyHeaderPointer)
+        EnemyDefinitionId definitionId,
+        SamusState samus)
     {
-        _room.EnsureLoaded();
-        RoomEnemyProjectileSlot? pickup = _projectiles.AllocateEnemyProjectile();
+        EnemyProjectile? pickup = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.EnemyDeathPickup, ExplosionsAndPickups, graphics: SpriteGraphics.SharedStandard);
         if (pickup is null)
             return null;
 
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
-            pickup,
-            RoomEnemyProjectileKind.EnemyDeathPickup,
-            graphicsIndex: 0);
         pickup.Position = pickup.Position.WithWhole(position);
-        pickup.EnemyHeaderPointer = enemyHeaderPointer;
-        pickup.KilledEnemyNativeIndex = KilledEnemyIndexMasks.None;
-        InitializeDirectEnemyPickup(pickup);
+        InitializeDirectEnemyPickup(pickup, _room.Definitions.ReadEnemyDefinition(definitionId).Drops, samus);
         return pickup;
     }
 
     /// <summary>
-    /// Allocates pickup $F337 from a bank-$B4 chance table already selected by specialized
-    /// boss code. This represents routines such as Botwoon's Draygon-eye drop instruction
-    /// without manufacturing a fake enemy header solely to get back to the same six bytes.
+    /// Allocates a pickup from a chance table a fight chose itself, such as the Torizos' orbs and Spore Spawn's spores,
+    /// without manufacturing a fake enemy definition solely to reach the same six chances.
     /// </summary>
-    internal RoomEnemyProjectileSlot? SpawnEnemyDropFromChanceTable(
+    internal EnemyProjectile? SpawnEnemyDropFromChanceTable(
         Position16<RoomPixels> position,
-        ushort itemDropChancesPointer)
+        EnemyDropChances dropChances,
+        SamusState samus)
     {
-        _room.EnsureLoaded();
-        RoomEnemyProjectileSlot? pickup = _projectiles.AllocateEnemyProjectile();
+        EnemyProjectile? pickup = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.EnemyDeathPickup, ExplosionsAndPickups, graphics: SpriteGraphics.SharedStandard);
         if (pickup is null)
             return null;
 
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
-            pickup,
-            RoomEnemyProjectileKind.EnemyDeathPickup,
-            graphicsIndex: 0);
         pickup.Position = pickup.Position.WithWhole(position);
-        pickup.DropChancesOverride = itemDropChancesPointer == 0 ? null : EnemyDropChanceDefinitions.At(itemDropChancesPointer);
-        pickup.KilledEnemyNativeIndex = KilledEnemyIndexMasks.None;
-        InitializeDirectEnemyPickup(pickup);
+        InitializeDirectEnemyPickup(pickup, EnemyDrops.Rolling(dropChances), samus);
         return pickup;
     }
 
-    /// <summary>Rolls a direct drop and either starts its pickup list or the no-drop tail.</summary>
-    private void InitializeDirectEnemyPickup(RoomEnemyProjectileSlot pickup)
+    /// <summary>
+    /// Rolls a direct drop's <paramref name="dropChances"/>, none when its enemy drops nothing, and either starts its
+    /// pickup animation or the ending it plays when nothing drops.
+    /// </summary>
+    private void InitializeDirectEnemyPickup(EnemyProjectile pickup, EnemyDrops drops, SamusState samus)
     {
-        EnemyPickupKind kind = SelectRandomEnemyDrop(pickup);
+        EnemyDropRoll roll = SelectRandomEnemyDrop(drops, samus);
 
-        // $86:EF29 also branches on the X that Random_Drop_Routine restores, but on this
-        // path X still holds the spawn routine's projectile ID ($F337), never zero, so any
-        // slot can become a pickup. Its `...,X` header store therefore lands at $7F:E6FF,
-        // intro/credits tilemap scratch, and the drop roll reads it back from there.
-        pickup.StartAnimation(new EnemyDeathProjectileAnimation(kind is EnemyPickupKind.None or EnemyPickupKind.NoDrop
-            ? ConfigureDormantPickup(pickup)
-            : ConfigurePickup(pickup, kind)));
+        // Unlike a finished death explosion, a direct drop becomes a pickup in any place for
+        // an enemy projectile, the first included. The roll reads the drop's definition straight back from
+        // the pickup that holds it.
+        pickup.StartAnimation(new EnemyDeathAndDropAnimation(this, roll is EnemyDropRoll.PickupDrops drop
+            ? ConfigurePickup(pickup, drop.Kind)
+            : ConfigureDormantPickup(pickup)));
     }
 
     /// <summary>
-    /// Converts a completed enemy-death explosion in place and returns the program it continues at: its drop's, or the
-    /// respawn tail's. Keeping the actor in its existing slot preserves both the slot-zero bug and the retained respawn
-    /// index: $86:EEAF branches on the restored projectile index, so slot zero never converts.
+    /// Converts a completed enemy-death explosion in place and returns the animation it continues at: its drop's, or the
+    /// respawn pause's. Keeping the actor in its existing place keeps both its retained killed enemy and whether it drops
+    /// at all: an explosion in the first place never converts (<see cref="FirstPlaceExplosionLeavesNoPickup"/>).
     /// </summary>
-    internal EnemyDeathProjectileProgram ConvertEnemyDeathExplosionToPickup(RoomEnemyProjectileSlot projectile)
+    /// <param name="projectile">The finished death explosion.</param>
+    /// <param name="samus">Samus, whose energy and ammunition the drop's roll reads.</param>
+    private EnemyDeathAndDropSegment ConvertEnemyDeathExplosionToPickup(EnemyProjectile projectile, SamusState samus)
     {
-        EnemyPickupKind kind = SelectRandomEnemyDrop(projectile);
-        return projectile.SlotIndex == 0 || kind is EnemyPickupKind.None or EnemyPickupKind.NoDrop
-            ? ConfigureDormantPickup(projectile)
-            : ConfigurePickup(projectile, kind);
+        EnemyDeathExplosionState explosion = Explosions.Of(Ensure.NotNull(projectile));
+        EnemyDropRoll roll = SelectRandomEnemyDrop(
+            explosion.Dropper is { } dropper ? _room.Definitions.ReadEnemyDefinition(dropper.DefinitionId).Drops : EnemyDrops.Nothing, samus);
+        return FirstPlaceExplosionLeavesNoPickup.BecomesPickup(projectile.Place) && roll is EnemyDropRoll.PickupDrops drop
+            ? ConfigurePickup(projectile, drop.Kind)
+            : ConfigureDormantPickup(projectile);
     }
 
-    /// <summary>Gives the projectile the selected pickup's identity, 400-frame life and collision callback, and returns its program.</summary>
-    internal static EnemyDeathProjectileProgram ConfigurePickup(RoomEnemyProjectileSlot projectile, EnemyPickupKind kind)
-    {
-        EnemyPickupAnimationDefinition animation = EnemyPickupDefinitions.Animation(kind);
-        projectile.Variable0 = animation.TableOffset;
-        projectile.Variable1 = EnemyPickupLifetime;
-        projectile.PreInstruction = EnemyPickupPreInstruction;
+    /// <summary>
+    /// Gives the projectile the selected pickup's identity, life (<see cref="EnemyPickupDefinitions.Lifetime"/>) and collision reaction, and
+    /// returns its animation.
+    /// </summary>
+    private EnemyDeathAndDropSegment ConfigurePickup(EnemyProjectile projectile, EnemyPickupKind kind) =>
+        ConfigurePickup(projectile, kind, new EnemyPickupState(kind, EnemyPickupDefinitions.Lifetime));
 
-        // $86:EEAF clears property $4000 but retains the other definition bits. The typed
-        // representation stores the three collision flags separately from the low damage.
+    /// <summary>Gives the projectile the pickup <paramref name="state"/> of <paramref name="kind"/> and its animation.</summary>
+    private EnemyDeathAndDropSegment ConfigurePickup(EnemyProjectile projectile, EnemyPickupKind kind, EnemyPickupState state)
+    {
+        EnemyPickupAnimationDefinition animation = EnemyPickups.Animation(kind);
+        Pickups.Start(projectile, state);
+        projectile.StartMotion(this, SingleMotion.Moving);
+
+        // A pickup is gone when Samus touches it; it keeps the explosion's other behaviours.
         projectile.PersistsOnSamusContact = false;
-        return animation.Program ?? throw new InvalidOperationException($"Enemy pickup kind {kind} has no drop program.");
+        return animation.Animation;
     }
 
-    /// <summary>Switches a consumed or rejected drop to the blank, non-interactive deletion tail.</summary>
-    private static void MakeEnemyPickupDormant(RoomEnemyProjectileSlot projectile) =>
-        projectile.StartAnimation(new EnemyDeathProjectileAnimation(ConfigureDormantPickup(projectile)));
+    /// <summary>Leaves a collected or expired drop blank and harmless until it is removed.</summary>
+    private void MakeEnemyPickupDormant(EnemyProjectile projectile) =>
+        projectile.StartAnimation(new EnemyDeathAndDropAnimation(this, ConfigureDormantPickup(projectile)));
 
-    /// <summary>Makes the projectile a blank, non-interactive drop and returns the deletion tail it runs.</summary>
-    private static EnemyDeathProjectileProgram ConfigureDormantPickup(RoomEnemyProjectileSlot projectile)
+    /// <summary>Makes the projectile a blank, harmless drop and returns the respawn pause it shows until it is removed.</summary>
+    private static EnemyDeathAndDropSegment ConfigureDormantPickup(EnemyProjectile projectile)
     {
-        // The blank map lasts 64 frames before $EF10 handles a retained respawning enemy
-        // and $8154 deletes the actor. Collection and natural expiry use this same tail.
-        projectile.PreInstruction = EnemyProjectilePreInstruction.RTS_86EFDF;
+        // The blank frame lasts its respawn pause before a retained respawning enemy respawns and the drop is removed. A
+        // collected or expired pickup ends the same way.
+        projectile.HoldStill();
         projectile.CanDamageSamus = false;
         projectile.PersistsOnSamusContact = false;
         projectile.BlocksSamusProjectiles = false;
-        return EnemyDeathExplosionDefinitions.NoDropTail;
+        return EnemyDeathExplosionDefinitions.NoDropPause;
     }
 
     /// <summary>
-    /// Exact byte-accumulator translation of $86:F106. Minor drops are renormalized into
-    /// the budget left after enabled super/PB chances; the two major drops retain their raw
-    /// table probabilities. All additions which occurred in eight-bit accumulator mode are
-    /// explicitly wrapped here.
+    /// The random drop selection, whose chances are counts out of <see cref="EnemyDropSelectionDefinitions.FullWeightBudget"/>. Minor drops are renormalized into the budget
+    /// left after the offered Super Missile and Power Bomb chances; the two major drops retain their own chances. Every
+    /// authored table's chances sum to the whole budget, so the accumulated chances stay within twice it (#1620). The
+    /// drops Samus can use are offered in order, the <see cref="EnemyDropSelectionDefinitions.MinorDrops"/> first and then
+    /// the <see cref="EnemyDropSelectionDefinitions.MajorDrops"/>, and the first whose accumulated chance reaches the random
+    /// draw is chosen; the draw is read before anything else, as the game reads it.
     /// </summary>
-    internal EnemyPickupKind SelectRandomEnemyDrop(RoomEnemyProjectileSlot projectile)
+    /// <param name="drops">What the drop's enemy drops: nothing, with no roll made, or the chances rolled.</param>
+    /// <param name="samus">Samus, whose energy and ammunition decide which drops are offered.</param>
+    private EnemyDropRoll SelectRandomEnemyDrop(EnemyDrops drops, SamusState samus)
     {
-        SamusState samus = SamusForEnemyDrops ?? throw new InvalidOperationException(
-            "Enemy drop selection requires the active Samus state.");
-        if (ResolveEnemyDropChances(projectile) is not { } table)
-            return EnemyPickupKind.NoDrop;
+        Ensure.NotNull(samus);
+        if (drops is not EnemyDrops.Rolled { Chances: var table })
+            return EnemyDropRoll.Nothing;
+        // Every authored table's chances sum to the whole budget, so the pooled weights and the budget left for the major
+        // drops stay within it (#1620).
+        if (table.Total > EnemyDropSelectionDefinitions.FullWeightBudget)
+            throw new InvalidDataException($"A drop table's chances sum to {table.Total}, past the {EnemyDropSelectionDefinitions.FullWeightBudget} every chance is out of.");
 
-        Span<byte> chances = stackalloc byte[EnemyDropChanceDefinitions.RecordSize];
-        table.CopyTo(chances);
-
-        byte random;
+        int sample;
         do
         {
-            random = unchecked((byte)_room.Random.Generate());
+            sample = _room.Random.Generate();
         }
-        while (random == 0);
+        while (EnemyDropSelectionDefinitions.DropRollDrawnAgain.IsTakenBy(sample));
+        int random = EnemyDropSelectionDefinitions.DropRoll.Of(sample);
 
-        byte majorAdjustedBudget = byte.MaxValue;
-        ushort accumulated = 0;
-        ushort combinedEnergy = unchecked((ushort)(
-            samus.Health + samus.ReserveEnergy));
-        if (combinedEnergy < 30)
+        int majorAdjustedBudget = EnemyDropSelectionDefinitions.FullWeightBudget;
+        int accumulated = 0;
+        int combinedEnergy = samus.Health + samus.ReserveEnergy;
+        if (combinedEnergy < EnemyDropSelectionDefinitions.CriticalEnergy)
             _room.Session.CriticalEnergyDropBias = true;
-        else if (combinedEnergy >= 50)
+        else if (combinedEnergy >= EnemyDropSelectionDefinitions.RecoveredEnergy)
             _room.Session.CriticalEnergyDropBias = false;
-        // Values 30..49 deliberately retain the previous flag: this is the cartridge's
+        // Energy between the two deliberately retains the previous flag: this is the game's
         // hysteresis/grace period, not an omitted assignment.
 
-        byte pooledMinorWeight;
-        byte enabledMask;
+        int pooledMinorWeight;
+        var offered = new HashSet<EnemyDropRoll>();
         if (_room.Session.CriticalEnergyDropBias)
         {
-            pooledMinorWeight = unchecked((byte)(chances[0] + chances[1]));
-            enabledMask = EnemyDropMasks.Energy;
+            pooledMinorWeight = table.SmallEnergy + table.BigEnergy;
+            offered.Add(EnemyDropRoll.Pickup(EnemyPickupKind.SmallEnergy));
+            offered.Add(EnemyDropRoll.Pickup(EnemyPickupKind.BigEnergy));
         }
         else
         {
-            pooledMinorWeight = chances[3];
-            enabledMask = EnemyDropMasks.Nothing;
+            pooledMinorWeight = table.Nothing;
+            offered.Add(EnemyDropRoll.Nothing);
             if (samus.Health != samus.MaxHealth ||
                 samus.ReserveEnergy != samus.MaxReserveEnergy)
             {
-                pooledMinorWeight = unchecked((byte)(
-                    pooledMinorWeight + chances[0] + chances[1]));
-                enabledMask |= EnemyDropMasks.Energy;
+                pooledMinorWeight += table.SmallEnergy + table.BigEnergy;
+                offered.Add(EnemyDropRoll.Pickup(EnemyPickupKind.SmallEnergy));
+                offered.Add(EnemyDropRoll.Pickup(EnemyPickupKind.BigEnergy));
             }
             if (samus.Missiles != samus.MaxMissiles)
             {
-                pooledMinorWeight = unchecked((byte)(pooledMinorWeight + chances[2]));
-                enabledMask |= EnemyDropMasks.Missile;
+                pooledMinorWeight += table.Missile;
+                offered.Add(EnemyDropRoll.Pickup(EnemyPickupKind.Missile));
             }
             if (samus.SuperMissiles != samus.MaxSuperMissiles)
             {
-                majorAdjustedBudget = unchecked((byte)(
-                    majorAdjustedBudget - chances[4]));
-                enabledMask |= EnemyDropMasks.SuperMissile;
+                majorAdjustedBudget -= table.SuperMissile;
+                offered.Add(EnemyDropRoll.Pickup(EnemyPickupKind.SuperMissile));
             }
             if (samus.PowerBombs != samus.MaxPowerBombs)
             {
-                majorAdjustedBudget = unchecked((byte)(
-                    majorAdjustedBudget - chances[5]));
-                enabledMask |= EnemyDropMasks.PowerBomb;
+                majorAdjustedBudget -= table.PowerBomb;
+                offered.Add(EnemyDropRoll.Pickup(EnemyPickupKind.PowerBomb));
             }
         }
 
-        int accumulatorIndex = 0;
+        // With no pooled minor weight the minor drops are passed over and the major drops are offered alone.
         if (pooledMinorWeight != 0)
         {
-            for (; accumulatorIndex < 4; accumulatorIndex++)
+            foreach (EnemyDropRoll outcome in EnemyDropSelectionDefinitions.MinorDrops)
             {
-                bool enabled = (enabledMask & 1) != 0;
-                enabledMask >>= 1;
-                if (!enabled)
+                if (!offered.Contains(outcome))
                     continue;
 
-                // The SNES multiply result is sixteen bits and division truncates toward
-                // zero. Inputs are bytes, so ordinary integer arithmetic is identical.
-                accumulated = unchecked((ushort)(accumulated +
-                    majorAdjustedBudget * chances[accumulatorIndex] / pooledMinorWeight));
+                // A minor drop's share of the budget the major drops leave, rounded down; the shares and the major chances
+                // sum to at most the whole budget twice over.
+                accumulated += majorAdjustedBudget * table.Of(outcome) / pooledMinorWeight;
                 if (accumulated >= random)
-                    return EnemyDropSelectionDefinitions.ForProbabilityColumn(accumulatorIndex);
+                    return outcome;
             }
         }
-        else
-        {
-            // The assembly jumps directly to major index four after shifting away all four
-            // minor availability bits when their pooled divisor is zero.
-            enabledMask >>= 4;
-            accumulatorIndex = 4;
-        }
 
-        for (; accumulatorIndex < 6; accumulatorIndex++)
+        foreach (EnemyDropRoll outcome in EnemyDropSelectionDefinitions.MajorDrops)
         {
-            bool enabled = (enabledMask & 1) != 0;
-            enabledMask >>= 1;
-            if (!enabled)
+            if (!offered.Contains(outcome))
                 continue;
 
-            accumulated = unchecked((ushort)(accumulated + chances[accumulatorIndex]));
+            accumulated += table.Of(outcome);
             if (accumulated >= random)
-                return EnemyDropSelectionDefinitions.ForProbabilityColumn(accumulatorIndex);
+                return outcome;
         }
 
-        return EnemyPickupKind.NoDrop;
-    }
-
-    /// <summary>
-    /// Uses an explicit boss chance table, a saved enemy header's, or none: the cleared-header overread pointer and a
-    /// zero header pointer both mean no drop.
-    /// </summary>
-    private EnemyDropChances? ResolveEnemyDropChances(RoomEnemyProjectileSlot projectile)
-    {
-        if (projectile.DropChancesOverride is { } table)
-            return table;
-        ushort pointer = projectile.EnemyHeaderPointer == 0
-            ? EnemyDropChanceDefinitions.ClearedHeaderPointer
-            : _room.LoadedDefinitions.ReadEnemyDefinition(projectile.EnemyHeaderPointer).ItemDropChancesPointer;
-        return pointer == 0 ? null : EnemyDropChanceDefinitions.At(pointer);
+        return EnemyDropRoll.Nothing;
     }
 
     /// <summary>Decrements pickup lifetime, then tests Grapple endpoint and strict Samus body overlap.</summary>
-    internal void RunEnemyPickupPreInstruction(
-        RoomEnemyProjectileSlot projectile,
-        SamusState? samus)
+    private void TendEnemyPickup(
+        EnemyProjectile projectile,
+        SamusState samus)
     {
-        // The lifetime is decremented first; the pickup expires on the update it reaches zero.
-        NativeWordCounterStep lifetime = NativeCountdown.FromRaw(checked((ushort)projectile.Variable1)).Decrement();
-        projectile.Variable1 = lifetime.Value;
-        if (lifetime.IsZero)
+        // The lifetime is counted first; the pickup expires on the update it ends.
+        EnemyPickupState pickup = Pickups.Of(projectile);
+        if (pickup.Lifetime.Count())
         {
             MakeEnemyPickupDormant(projectile);
             return;
         }
 
-        if (samus is null)
-            return;
-
-        // Command $0D reports any non-inactive grapple function. A pickup is immune to its
-        // endpoint for the first sixteen decrements, then uses strict 16-pixel axis tests.
+        // A pickup appears where its enemy died, and an enemy can die above or left of the room's origin: a fly that has
+        // climbed through the ceiling, or a Bull braking past Samus, struck by a shot that lives on past the view's edge.
+        // The grapple's endpoint and Samus reach such a pickup from the room's top row or left column the short way, as
+        // DistanceAcrossRoomEdge.Between gives it.
+        // The grapple query reports any grapple phase but inactive. A pickup is immune to its
+        // endpoint for its grapple delay's decrements, then uses strict axis tests.
         if (samus.Grapple.Phase != GrapplePhase.Inactive &&
-            projectile.Variable1 < EnemyPickupLifetime - EnemyPickupGrappleDelay &&
-            AbsoluteWrappedDelta(projectile.Position.X.Whole, samus.Grapple.Anchor.X) < 16 &&
-            AbsoluteWrappedDelta(projectile.Position.Y.Whole, samus.Grapple.Anchor.Y) < 16)
+            pickup.Lifetime.UpdatesLeft < EnemyPickupDefinitions.Lifetime - EnemyPickupDefinitions.GrappleDelay &&
+            DistanceAcrossRoomEdge.Between(projectile.Position.X.Whole, samus.Grapple.Anchor.X) < EnemyPickupDefinitions.GrappleReach &&
+            DistanceAcrossRoomEdge.Between(projectile.Position.Y.Whole, samus.Grapple.Anchor.Y) < EnemyPickupDefinitions.GrappleReach)
         {
             CollectEnemyPickup(projectile, samus);
             return;
         }
 
-        // $86:F057's subtract/borrow formulation is exactly strict radius-sum overlap for
-        // valid actor radii. Equality is not contact, matching the BCS exits in both axes.
-        if (AbsoluteWrappedDelta(samus.Position.X.Whole, projectile.Position.X.Whole) >=
+        // The pickup touches Samus only while both axes' distances are strictly less than their
+        // radii's sum. Equality is not contact in either axis.
+        if (DistanceAcrossRoomEdge.Between(samus.Position.X.Whole, projectile.Position.X.Whole) >=
                 samus.Kinematics.Radius.X + projectile.Radius.X ||
-            AbsoluteWrappedDelta(samus.Position.Y.Whole, projectile.Position.Y.Whole) >=
+            DistanceAcrossRoomEdge.Between(samus.Position.Y.Whole, projectile.Position.Y.Whole) >=
                 samus.Kinematics.Radius.Y + projectile.Radius.Y)
         {
             return;
@@ -484,45 +460,42 @@ internal sealed class EnemyDeathsAndDrops
 
     /// <summary>Applies health or ammo from a touched pickup, publishes its sound, and makes it dormant.</summary>
     private void CollectEnemyPickup(
-        RoomEnemyProjectileSlot projectile,
+        EnemyProjectile projectile,
         SamusState samus)
     {
-        EnemyPickupKind kind = ClosedNativeWords.Decode<EnemyPickupKind>(
-            (ushort)(projectile.Variable0 >> 1), "enemy pickup kind");
+        EnemyPickupKind kind = Pickups.Of(projectile).Kind;
         switch (kind)
         {
             case EnemyPickupKind.SmallEnergy:
-                RestoreEnemyDropEnergy(samus, 5);
-                LastEnemyPickupSoundEffect = SoundEffectLibrary2Sounds.SmallEnergyPickup;
+                RestoreEnemyDropEnergy(samus, EnemyPickupDefinitions.SmallEnergyAmount);
+                RequestPickupSound(EnemySound.SmallEnergyPickup);
                 break;
             case EnemyPickupKind.BigEnergy:
-                RestoreEnemyDropEnergy(samus, 20);
-                LastEnemyPickupSoundEffect = SoundEffectLibrary2Sounds.BigEnergyPickup;
+                RestoreEnemyDropEnergy(samus, EnemyPickupDefinitions.BigEnergyAmount);
+                RequestPickupSound(EnemySound.BigEnergyPickup);
                 break;
             case EnemyPickupKind.PowerBomb:
-                RestoreEnemyDropPowerBombs(samus, 1);
-                LastEnemyPickupSoundEffect = SoundEffectLibrary2Sounds.PowerBombPickup;
+                RestoreEnemyDropPowerBombs(samus, EnemyPickupDefinitions.PowerBombAmount);
+                RequestPickupSound(EnemySound.PowerBombPickup);
                 break;
             case EnemyPickupKind.Missile:
-                RestoreEnemyDropMissiles(samus, 2);
-                LastEnemyPickupSoundEffect = SoundEffectLibrary2Sounds.MissilePickup;
+                RestoreEnemyDropMissiles(samus, EnemyPickupDefinitions.MissileAmount);
+                RequestPickupSound(EnemySound.MissilePickup);
                 break;
             case EnemyPickupKind.SuperMissile:
-                RestoreEnemyDropSuperMissiles(samus, 1);
-                LastEnemyPickupSoundEffect = SoundEffectLibrary2Sounds.SuperMissilePickup;
+                RestoreEnemyDropSuperMissiles(samus, EnemyPickupDefinitions.SuperMissileAmount);
+                RequestPickupSound(EnemySound.SuperMissilePickup);
                 break;
-            case EnemyPickupKind.None:
-            case EnemyPickupKind.NoDrop:
             default:
                 throw new InvalidDataException(
-                    $"Enemy pickup slot {projectile.SlotIndex} contains invalid type ${projectile.Variable0:X4}.");
+                    $"The enemy pickup in place {projectile.Place} holds no restorable pickup ({kind}).");
         }
 
         MakeEnemyPickupDormant(projectile);
     }
 
     /// <summary>Fills health first, spilling excess into capped reserves and enabling reserve auto mode.</summary>
-    private static void RestoreEnemyDropEnergy(SamusState samus, ushort amount)
+    private static void RestoreEnemyDropEnergy(SamusState samus, int amount)
     {
         int restored = samus.Health + amount;
         samus.Health = restored;
@@ -538,23 +511,12 @@ internal sealed class EnemyDeathsAndDrops
         samus.Health = samus.MaxHealth;
     }
 
-    /// <summary>Fills missiles first, spilling excess into reserves capped by inventory and 99.</summary>
-    private static void RestoreEnemyDropMissiles(SamusState samus, ushort amount)
-    {
-        int restored = samus.Missiles + amount;
-        samus.Missiles = restored;
-        if (restored < samus.MaxMissiles)
-            return;
-
-        samus.ReserveMissiles += restored - samus.MaxMissiles;
-        int reserveCap = Math.Min(samus.MaxMissiles, 99);
-        if (samus.ReserveMissiles >= reserveCap)
-            samus.ReserveMissiles = reserveCap;
-        samus.Missiles = samus.MaxMissiles;
-    }
+    /// <summary>Adds missiles and caps them at Samus's capacity.</summary>
+    private static void RestoreEnemyDropMissiles(SamusState samus, int amount) =>
+        samus.Missiles = Math.Min(samus.Missiles + amount, samus.MaxMissiles);
 
     /// <summary>Adds a Super Missile and clamps it to the owned maximum.</summary>
-    private static void RestoreEnemyDropSuperMissiles(SamusState samus, ushort amount)
+    private static void RestoreEnemyDropSuperMissiles(SamusState samus, int amount)
     {
         int restored = samus.SuperMissiles + amount;
         samus.SuperMissiles = restored;
@@ -565,7 +527,7 @@ internal sealed class EnemyDeathsAndDrops
     }
 
     /// <summary>Adds a Power Bomb and clamps it to the owned maximum.</summary>
-    private static void RestoreEnemyDropPowerBombs(SamusState samus, ushort amount)
+    private static void RestoreEnemyDropPowerBombs(SamusState samus, int amount)
     {
         int restored = samus.PowerBombs + amount;
         samus.PowerBombs = restored;
@@ -575,99 +537,96 @@ internal sealed class EnemyDeathsAndDrops
         }
     }
 
-    /// <summary>Measures the absolute distance between native 16-bit coordinates.</summary>
-    private static int AbsoluteWrappedDelta(ushort left, ushort right) =>
-        Math.Abs((int)unchecked((short)(left - right)));
-
-    /// <summary>Queues this frame's published sound effects through the shared enemy audio queue, in the retail queue limits.</summary>
-    internal void QueueLegacySounds(EnemyAudioQueue audio)
-    {
-        if (LastEnemyPickupSoundEffect is { } pickupSound)
-            audio.QueueEnemySound(pickupSound, maximumQueued: 1);
-        if (LastEnemyDeathSoundEffectLibrary2 is { } deathSound)
-            audio.QueueEnemySound(deathSound, maximumQueued: 1);
-    }
-
     /// <summary>
-    /// Executes instruction $86:EF10 for the high-bit enemy index retained by a death actor.
-    /// The method is deliberately population/snapshot based so later respawning families can
-    /// share it without acquiring a Rinka-specific reconstruction path.
+    /// Runs the respawn cue for the respawning enemy a death actor retains: the enemy is set up again from the population
+    /// entry its place keeps when the cue runs (#1542).
     /// </summary>
-    internal void RespawnEnemyFromSnapshot(ushort nativeIndex)
+    internal void RespawnEnemyFromSnapshot(PopulatedEnemyPlace killedIn)
     {
-        RoomEnemySlot slot = _slotTable.SlotFromNativeIndex(nativeIndex);
-        RoomEnemySpawnSnapshot spawn = slot.Spawn;
-        if (spawn.Population.DefinitionPointer == 0)
-        {
-            throw new InvalidDataException(
-                $"Enemy slot ${nativeIndex:X4} has no surviving population snapshot to respawn.");
-        }
-
-        RoomEnemyDefinition definition = _room.LoadedDefinitions.ReadEnemyDefinition(spawn.Population.DefinitionPointer);
-        // Unlike Initialise_Enemies ($A0:8B93) and Spawn_Enemy ($A0:93D9), Respawn_Enemy
-        // ($86:F264) never writes the spritemap: the actor keeps EnemyDeath's cleared word,
-        // or what its init AI wrote, until its first instruction. A zero spritemap is also
-        // $A0:A08C's contact gate, so the respawned actor cannot touch Samus before then.
-        _dispatch.InitializeSlotFromDefinition(slot, spawn.Population, definition);
-        _dispatch.RunInitializationAi(slot, EnemySpawnSurroundings.None);
+        RoomEnemyPlace place = killedIn.Place;
+        // The place keeps the entry of its latest occupant, bound to the creation that built it (#2554). Only an entry whose
+        // species a respawn builds lets its enemy respawn, as its binding checks.
+        EnemySpawn spawn = killedIn.LatestOccupant.Entry;
+        if (spawn.Respawn is not { } rebuild)
+            return;
+        RoomEnemyDefinition definition = _room.Definitions.ReadEnemyDefinition(spawn.Placement.DefinitionId);
+        // A respawned enemy keeps the empty frame its death left unless its setup chooses one, until its first cue. An
+        // empty frame also keeps the respawned enemy from touching Samus before then.
+        _lifecycle.SetUpSpawnedEnemy(_lifecycle.InitializePlaceFromDefinition(place, spawn, definition), rebuild);
     }
-
-    /// <summary>Connects pickup lifetime and contact handling to the projectile engine.</summary>
-    internal void RegisterPickupPreInstruction(EnemyProjectileHandlerTable table)
-    {
-        table.RegisterPreInstruction(context =>
-        {
-            // Lifetime, grapple endpoint, then Samus body.
-            RunEnemyPickupPreInstruction(context.Projectile, context.Samus);
-        }, EnemyProjectilePreInstruction.Pickup);
-    }
-
-    /// <summary>Queues the library-two enemy-killed sound 9, as <c>EprojInstr_QueueSfx2_9</c> ($86:EE8B) does.</summary>
-    internal void QueueEnemyKilledSound() => LastEnemyDeathSoundEffectLibrary2 = EnemyKilledSound;
-
-    /// <summary>Connects the death and drop programs' cues: sprite spawns, sounds, drop conversion and respawn.</summary>
-    internal void RegisterDeathExplosionInstructions(EnemyProjectileHandlerTable table) =>
-        table.RegisterBranchingCue<EnemyDeathProjectileProgram, EnemyDeathProjectileCue>((context, cue) => ApplyEnemyDeathProjectileCue(context.Projectile, cue));
 
     /// <summary>
-    /// Carries out one cue of the death and drop programs, returning the program a converted explosion continues at, or
+    /// The death explosions and the pickups they and direct drops become (#1760). Each spawner starts the explosion or
+    /// pickup animation it chooses.
+    /// </summary>
+    private EnemyDeathsAndDrops ExplosionsAndPickups => this;
+
+    /// <summary>
+    /// Moves a pickup, the one kind here that moves: it counts its lifetime, then tests its grapple endpoint, then Samus's
+    /// body contact, and is collected on contact. A death explosion, and a pickup gone dormant, hold still.
+    /// </summary>
+    /// <param name="context">The projectile and what its pass hands every motion.</param>
+    /// <param name="motion">The pickup's one motion.</param>
+    internal override void Move(EnemyProjectileMotionContext context, SingleMotion motion) =>
+        TendEnemyPickup(context.Projectile, context.Samus);
+
+    /// <summary>
+    /// Carries out a cue of the death and drop animations (sprite spawns, sounds, drop conversion and respawn), returning
+    /// where a converted explosion continues (the start of the drop's animation), or null to run on.
+    /// </summary>
+    /// <param name="context">The projectile, Samus and the camera of the pass running the animation.</param>
+    /// <param name="cue">The cue the animation published.</param>
+    /// <param name="pastCue">The place just past the cue; a converted explosion starts its drop's animation instead.</param>
+    public AnimationContinuation<EnemyDeathAndDropSegment>? RunCue(EnemyProjectileCueContext context, EnemyDeathAndDropCue cue,
+        AnimationPlayback<EnemyDeathAndDropSegment> pastCue) =>
+        ApplyEnemyDeathAndDropCue(context.Projectile, cue, context.Samus) is { } converted
+            ? new(EnemyDeathAndDropAnimations.StartingAt[converted], AnimationPlace.StartOfAnimation)
+            : null;
+
+    /// <summary>Queues the enemy-killed sound, as the death explosion's cue does.</summary>
+    internal void QueueEnemyKilledSound() => RequestDeathSound(EnemyKilledSound);
+
+    /// <summary>
+    /// Carries out one cue of the death and drop animations, returning the segment a converted explosion continues at, or
     /// null to run on.
     /// </summary>
-    private EnemyDeathProjectileProgram? ApplyEnemyDeathProjectileCue(RoomEnemyProjectileSlot projectile, EnemyDeathProjectileCue cue)
+    private EnemyDeathAndDropSegment? ApplyEnemyDeathAndDropCue(EnemyProjectile projectile, EnemyDeathAndDropCue cue,
+        SamusState samus)
     {
-        switch (cue.Kind)
+        if (cue is EnemyDeathAndDropCue.SpawnEffectActor spawn)
         {
-            case EnemyDeathProjectileCueKind.Delete:
-                projectile.Clear();
+            _projectiles.SpawnRandomEnemyDeathSprite(projectile, spawn.EffectActor, spawn.Spread);
+            return null;
+        }
+        EnemyDeathAndDropCueKind kind = ((EnemyDeathAndDropCue.Signal)cue).Kind;
+        switch (kind)
+        {
+            case EnemyDeathAndDropCueKind.Delete:
+                projectile.Delete();
                 return null;
-            case EnemyDeathProjectileCueKind.SpawnSpriteWithin32:
-                _projectiles.SpawnRandomEnemyDeathSprite(projectile, cue.SpriteObject, mask: 63, center: 32);
-                return null;
-            case EnemyDeathProjectileCueKind.SpawnSpriteWithin16:
-                _projectiles.SpawnRandomEnemyDeathSprite(projectile, cue.SpriteObject, mask: 31, center: 16);
-                return null;
-            case EnemyDeathProjectileCueKind.PlayEnemyKilledSound:
-                // EprojInstr_QueueSfx2_9 returns the pointer it was passed, so the following duration starts the next frame.
+            case EnemyDeathAndDropCueKind.PlayEnemyKilledSound:
+                // The sound-queueing cue continues to the next cue, so the following duration starts the next frame.
                 QueueEnemyKilledSound();
                 return null;
-            case EnemyDeathProjectileCueKind.PlaySmallExplosionSound:
-                LastEnemyDeathSoundEffectLibrary2 = SoundEffectId.FromCartridge(
-                    SoundEffectLibrary.Library2, EnemySoundEffectDefinitions.DeathSmallExplosionSound);
+            case EnemyDeathAndDropCueKind.PlaySmallExplosionSound:
+                RequestDeathSound(EnemySoundEffectDefinitions.DeathSmallExplosionSound);
                 return null;
-            case EnemyDeathProjectileCueKind.PlayContactKilledSound:
-                LastEnemyDeathSoundEffectLibrary2 = SoundEffectId.FromCartridge(
-                    SoundEffectLibrary.Library2, EnemySoundEffectDefinitions.DeathContactKilledSound);
+            case EnemyDeathAndDropCueKind.PlayContactKilledSound:
+                RequestDeathSound(EnemySoundEffectDefinitions.DeathContactKilledSound);
                 return null;
-            case EnemyDeathProjectileCueKind.BecomePickup:
+            case EnemyDeathAndDropCueKind.BecomePickup:
                 if (projectile.Kind != RoomEnemyProjectileKind.EnemyDeathExplosion)
-                    throw new InvalidDataException($"Enemy projectile {projectile.Kind} reached the death-drop command $EEAF.");
-                return ConvertEnemyDeathExplosionToPickup(projectile);
-            case EnemyDeathProjectileCueKind.HandleRespawningEnemy:
-                if (unchecked((short)projectile.KilledEnemyNativeIndex) <= -2)
-                    RespawnEnemyFromSnapshot(unchecked((ushort)(projectile.KilledEnemyNativeIndex & KilledEnemyIndexMasks.IndexBits)));
+                    throw new InvalidDataException($"Enemy projectile {projectile.Kind} reached the become-pickup cue, which only a death explosion runs.");
+                return ConvertEnemyDeathExplosionToPickup(projectile, samus);
+            case EnemyDeathAndDropCueKind.RespawnEnemy:
+                // A death explosion rebuilds the enemy it came from when that enemy respawns; a drop came from no enemy,
+                // whatever an earlier projectile in its place came from.
+                if (projectile.Kind == RoomEnemyProjectileKind.EnemyDeathExplosion &&
+                    Explosions.Of(projectile).KilledEnemy is { Respawns: true } killed)
+                    RespawnEnemyFromSnapshot(killed.Enemy);
                 return null;
             default:
-                throw new InvalidOperationException($"Undefined {nameof(EnemyDeathProjectileCueKind)} {cue.Kind}.");
+                throw new InvalidOperationException($"Undefined {nameof(EnemyDeathAndDropCueKind)} {kind}.");
         }
     }
 }

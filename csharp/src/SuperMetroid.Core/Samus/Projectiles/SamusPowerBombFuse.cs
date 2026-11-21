@@ -1,32 +1,37 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 namespace SuperMetroid.Core.Samus.Projectiles;
 
-/// <summary>$90:C157 fuse transition, independent of which projectile array half owns the slot.</summary>
+/// <summary>The fuse transition, the same whether a Power Bomb or a Chainsaw shot runs it.</summary>
 public static class SamusPowerBombFuse
 {
     /// <summary>
-    /// Computes the native timer/list writes and requests the caller's existing explosion
-    /// or deletion operation. Collision consumes the expiration sentinel after this call;
-    /// it must not be folded into the fuse, because other callbacks can reach this routine.
+    /// Computes the fuse and animation changes and asks for the bomb's explosion or deletion. The step that burns the fuse
+    /// out starts the explosion; the bomb's boundary reactions wait for the update after it, because other bombs' updates
+    /// can reach this step.
     /// </summary>
-    public static PowerBombFuseStep Step(NativeCountdown timer, bool explosionArmed)
+    /// <param name="fuse">The fuse, counted once by this step while it burns and over once it has burned out.</param>
+    /// <param name="explosionArmed">Whether a Power Bomb's blast is under way.</param>
+    public static PowerBombFuseStep Step(UpdateCountdown fuse, bool explosionArmed)
     {
-        // LDA, BEQ: a stopped fuse is left alone. Otherwise DEC, BNE: reaching zero
-        // expires the fuse, and the fast-list switch tests the decremented count.
-        if (timer.IsZero)
-            return new(timer, FastAnimation: false, SpawnExplosion: false, DeleteProjectile: !explosionArmed);
-        NativeWordCounterStep fuse = timer.Decrement();
-        if (fuse.IsZero)
-            return new(NativeCountdown.FromRaw(SamusPowerBombFuseData.ExplosionStartedSentinel), FastAnimation: false,
-                SpawnExplosion: true, DeleteProjectile: false);
-        return new(fuse.Remaining, FastAnimation: fuse.Remaining.RawValue == SamusPowerBombFuseData.FastAnimationTimer,
+        // A burned-out fuse is left alone. Otherwise the fuse counts one update: its last burns it out and starts the
+        // explosion, and the fast-animation switch is the named point of the updates it has left.
+        Ensure.NotNull(fuse);
+        if (fuse.IsOver)
+            return new(0, FastAnimation: false, SpawnExplosion: false, DeleteProjectile: !explosionArmed);
+        if (fuse.Count())
+            return new(0, FastAnimation: false, SpawnExplosion: true, DeleteProjectile: false);
+        return new(fuse.UpdatesLeft, FastAnimation: fuse.UpdatesLeft == SamusPowerBombFuseData.FastAnimationTimer,
             SpawnExplosion: false, DeleteProjectile: false);
     }
 
-    /// <summary>
-    /// Switches a list to its fast-animation counterpart $1C bytes on, as the fuse's add to the live instruction pointer
-    /// does; the slow and fast lists share their layout, so the phase carries over.
-    /// </summary>
-    internal static AnimationProgramCursor<SamusProjectileProgram>? FastAnimation(AnimationProgramCursor<SamusProjectileProgram>? cursor) =>
-        cursor is { } live ? SamusProjectileProgramAddresses.Offset(live, SamusPowerBombFuseData.FastAnimationOffset) : null;
+    /// <summary>Switches a bomb or Power Bomb's live animation onto the same frame of its fast animation.</summary>
+    /// <exception cref="InvalidDataException">The animation is not at a slow bomb or Power Bomb place.</exception>
+    internal static void SwitchToFastAnimation(AnimationPlayer<SamusProjectileSegment, SamusProjectileFrameId, NoAnimationCue> live)
+    {
+        Ensure.NotNull(live);
+        SamusProjectileSegmentBeat at = SamusProjectilePlayback.BeatOf(live.Playback);
+        live.GoOnFrom(SamusPowerBombFuseData.FastCounterparts.TryGetValue(at, out SamusProjectileSegmentBeat fast)
+            ? SamusProjectilePlayback.PlaybackAt(fast)
+            : throw new InvalidDataException($"{at} has no fast-animation counterpart."));
+    }
 }

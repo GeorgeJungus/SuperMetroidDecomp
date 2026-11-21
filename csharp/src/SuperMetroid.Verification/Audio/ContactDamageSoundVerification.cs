@@ -16,7 +16,7 @@ internal static class ContactDamageSoundVerification
 {
     /// <summary>
     /// When a speed-boosting, sparking or screw-attacking Samus damages an enemy by touch,
-    /// NormalEnemyTouchAI queues library-two $0B with QueueSound_Lib2_Max1 ($A0:A55A). In the
+    /// OrdinaryTouchAI queues library-two $0B with QueueSound_Lib2_Max1 ($A0:A55A). In the
     /// 13% movie Samus speed-boosts through an enemy before a door; the queued sound holds
     /// the door's sound wait for an extra frame.
     /// </summary>
@@ -24,21 +24,22 @@ internal static class ContactDamageSoundVerification
     {
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         SuperMetroidRuntime runtime = CreateRetailRuntimeFixture();
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.MtEverest);
-        SamusState samus = runtime.Player.IntroducedSamus;
-        samus.HorizontalSpeed.ContactDamageIndex = SamusContactDamageIndex.SpeedBooster;
-        RoomEnemySlot sciser = runtime.Enemies.SlotTable.Slots.First(slot => slot.EnemyDefinitionPointer == EnemyDefinitionId.Sciser);
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.MtEverest);
+        SamusState samus = runtime.Player.Samus;
+        samus.HorizontalSpeed.BodyAttack = SamusBodyAttack.SpeedBooster;
+        RoomEnemyPlace sciser = runtime.Enemies.Places.InUpdateOrder.First(place => place.Holds(EnemyDefinitionId.Sciser));
         int healthBefore = sciser.Health;
 
-        runtime.Enemies.Collision.ResolveNormalEnemyTouch(sciser, samus, TouchDeathAnimation.Play);
+        runtime.AudioRequests.BeginRecordedUpdate();
+        runtime.Enemies.Collision.ResolveOrdinaryTouch(sciser.HeldOccupant(), samus, RoomEnemyFrameFixtures.StandalonePseudoScrew(), TouchDeathAnimation.Play);
 
         AssertTrue(sciser.Health < healthBefore, "the speed booster damages the Sciser");
         SoundRequest request = runtime.Enemies.Audio.SoundRequests.Single();
-        AssertEqual(SoundEffectLibrary2Sounds.EnemyContactDamaged, request.SoundEffect, "the hit queues library-two $0B");
-        AssertEqual(1, request.MaximumQueued, "through QueueSound_Lib2_Max1");
+        AssertEqual(EnemySound.ContactKill, request.SoundEffect, "the hit queues library-two $0B");
+        AssertEqual(1, request.Priority.Requests, "through QueueSound_Lib2_Max1");
         Console.WriteLine("  Contact-damage sound: Samus's damaging touch queues library-two $0B.");
     }
 

@@ -1,81 +1,90 @@
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
+using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Owtch;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.World;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Verification.Harness;
 namespace SuperMetroid.Verification.Enemies.Owtch;
-/// <summary>Checks Owtch timer and travel-distance definitions through real initialization.</summary>
+/// <summary>Checks the Owtch travel distances and underground waits the import decodes, and the patrol they give.</summary>
 internal static class OwtchMovementDefinitionsVerification
 {
-    /// <summary>Checks 144 wrapped initial positions while compiled movement-table reads are forbidden.</summary>
-    internal static void VerifyOwtchMovementDefinitions(SuperMetroidAddressSpace rom)
+    /// <summary>
+    /// Checks the decoded tables against the cartridge and the patrol limits 144 production initializers give at spawn
+    /// columns from the shipped placements' range.
+    /// </summary>
+    internal static void VerifyOwtchMovementDefinitions(CartridgeImportAddressSpace rom)
     {
 
         Suite(nameof(VerifyOwtchTravelDistanceAlgorithm), () => VerifyOwtchTravelDistanceAlgorithm(rom));
         Suite(nameof(VerifyOwtchUndergroundTimerAlgorithm), () => VerifyOwtchUndergroundTimerAlgorithm(rom));
 
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        Action<RoomEnemySlot> initialize = OwtchBehavior.InitializeOwtch;
-        RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-        slot.Bind(EnemyDefinitionId.Owtch, slot.Definition);
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        Action<RoomEnemyPlace> initialize = fixturePlace => OwtchBehavior.InitializeOwtch(fixturePlace.HeldOccupant().SpawnSettings<OwtchSpawnSettings>(), fixturePlace);
+        RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+        place.Bind(EnemyDefinitionId.Owtch, place.KeptDefinition);
 
-        foreach (ushort spawnX in new ushort[] { 0, 0x0100, ushort.MaxValue })
+        // Spawn columns from the shipped placements' range: the left edge's nearest, a middle one and the farthest right.
+        foreach (int spawnX in new[] { 64, 0x0100, 888 })
         {
             for (byte timerIndex = 0; timerIndex < 6; timerIndex++)
             {
                 for (byte distanceIndex = 0; distanceIndex < 8; distanceIndex++)
                 {
-                    byte initialState = (byte)((timerIndex + distanceIndex) % 5);
-                    slot.SetSpawnParameter1(SnesLittleEndian.Word(initialState, timerIndex));
-                    slot.SetSpawnParameter2((ushort)(distanceIndex << 8));
-                    slot.Position = slot.Position.WithWhole(new(spawnX, 0x0100));
-                    initialize(slot);
+                    // A placement starts an Owtch walking either way, buried or sinking, never rising (#2474).
+                    byte initialState = (byte)((timerIndex + distanceIndex) % 4);
+                    place.SetSpawnParameter1(EnemyDefinitionId.Owtch, LittleEndianBytes.Word(initialState, timerIndex));
+                    place.SetSpawnParameter2(EnemyDefinitionId.Owtch, (ushort)(distanceIndex << 8));
+                    place.Position = place.Position.WithWhole(new(spawnX, 0x0100));
+                    initialize(place);
 
                     OwtchEnemyState state = (enemies.OwtchStates[0] ?? throw new InvalidOperationException("Verification requires enemies.OwtchStates[0]."));
-                    ushort distance = OwtchMovementDefinitions.TravelDistance(distanceIndex);
-                    AssertEqual(OwtchMovementDefinitions.UndergroundTimer(timerIndex),
-                        state.UndergroundTimer.RawValue,
+                    int distance = EnemySpawnSelectors.OwtchTravelDistance(distanceIndex);
+                    AssertEqual(EnemySpawnSelectors.OwtchUndergroundWait(timerIndex),
+                        state.UndergroundTimer.UpdatesLeft,
                         $"Owtch production timer {spawnX:X4}/{timerIndex}/{distanceIndex}");
-                    AssertEqual(unchecked((ushort)(spawnX - distance)), state.MinimumPosition.X,
+                    AssertEqual(spawnX - distance, state.MinimumX,
                         $"Owtch minimum X {spawnX:X4}/{timerIndex}/{distanceIndex}");
-                    AssertEqual(unchecked((ushort)(spawnX + distance)), state.MaximumPosition.X,
+                    AssertEqual(spawnX + distance, state.MaximumX,
                         $"Owtch maximum X {spawnX:X4}/{timerIndex}/{distanceIndex}");
                 }
             }
         }
 
         Console.WriteLine(
-            "Owtch movement definitions: fourteen native words and 144 wrapped production initializers pass with table reads forbidden.");
+            "Owtch movement definitions: fourteen native words and 144 production initializers pass.");
     }
 
-    /// <summary>Compares eight indexed travel distances with their original cartridge words.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Owtch travel distance algorithm")]
-    private static void VerifyOwtchTravelDistanceAlgorithm(SuperMetroidAddressSpace rom)
+    /// <summary>Compares the eight decoded travel distances with their cartridge words; the import rejects a selector past them.</summary>
+    private static void VerifyOwtchTravelDistanceAlgorithm(CartridgeImportAddressSpace rom)
     {
-        AssertThrows<InvalidDataException>(() => OwtchMovementDefinitions.TravelDistance(8), "Owtch distance upper bound");
-        AssertThrows<InvalidDataException>(() => OwtchMovementDefinitions.TravelDistance(byte.MaxValue), "Owtch distance maximum invalid input");
+        AssertThrows<InvalidDataException>(() => EnemySpawnSettingsCodec.Decode(EnemyDefinitionId.Owtch, PopulationWords.Parameters(0, 8 << 8)),
+            "the import rejects Owtch distance selector eight");
+        AssertThrows<InvalidDataException>(() => EnemySpawnSettingsCodec.Decode(EnemyDefinitionId.Owtch, PopulationWords.Parameters(0, byte.MaxValue << 8)),
+            "the import rejects the largest Owtch distance selector");
         for (byte index = 0; index < 8; index++)
         {
             int address = OwtchMovementDefinitions.DistanceReferenceAddress + index * 2;
-            ushort native = CartridgeImportSource.Require(rom).ReadCartridgeWord(address);
-            AssertEqual(native, OwtchMovementDefinitions.TravelDistance(index),
-                $"compiled Owtch travel distance {index}");
+            ushort native = rom.ReadCartridgeWord(address);
+            AssertEqual(native, EnemySpawnSelectors.OwtchTravelDistance(index),
+                $"decoded Owtch travel distance {index}");
         }
     }
 
-    /// <summary>Compares six underground timers with their original cartridge words.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Owtch underground timer algorithm")]
-    private static void VerifyOwtchUndergroundTimerAlgorithm(SuperMetroidAddressSpace rom)
+    /// <summary>Compares the six decoded underground waits with their cartridge words; the import rejects a selector past them.</summary>
+    private static void VerifyOwtchUndergroundTimerAlgorithm(CartridgeImportAddressSpace rom)
     {
-        AssertThrows<InvalidDataException>(() => OwtchMovementDefinitions.UndergroundTimer(6), "Owtch timer upper bound");
-        AssertThrows<InvalidDataException>(() => OwtchMovementDefinitions.UndergroundTimer(byte.MaxValue), "Owtch timer maximum invalid input");
+        AssertThrows<InvalidDataException>(() => EnemySpawnSettingsCodec.Decode(EnemyDefinitionId.Owtch, PopulationWords.Parameters(6 << 8, 0)),
+            "the import rejects Owtch underground-wait selector six");
+        AssertThrows<InvalidDataException>(() => EnemySpawnSettingsCodec.Decode(EnemyDefinitionId.Owtch, PopulationWords.Parameters(byte.MaxValue << 8, 0)),
+            "the import rejects the largest Owtch underground-wait selector");
         for (byte index = 0; index < 6; index++)
         {
             int address = OwtchMovementDefinitions.TimerReferenceAddress + index * 2;
-            ushort native = CartridgeImportSource.Require(rom).ReadCartridgeWord(address);
-            AssertEqual(native, OwtchMovementDefinitions.UndergroundTimer(index),
-                $"compiled Owtch underground timer {index}");
+            ushort native = rom.ReadCartridgeWord(address);
+            AssertEqual(native, EnemySpawnSelectors.OwtchUndergroundWait(index),
+                $"decoded Owtch underground wait {index}");
         }
     }
 

@@ -1,10 +1,13 @@
-﻿namespace SuperMetroid.Core.Bosses.MotherBrain;
+namespace SuperMetroid.Core.Bosses.MotherBrain;
 
 /// <summary>Mother Brain reviving and killing the Baby Metroid: signs of life, waking, walking up and the attacks on the baby.</summary>
 internal sealed class MotherBrainRevivalPhases
 {
-    /// <summary>The state every late-fight phase reads and writes: the body function and its timer, the neck and head programs, the brain's flags and the earthquake, with the walking and posture requests they share.</summary>
+    /// <summary>The late fight's own state, with the walking and standing every late-fight phase shares.</summary>
     private readonly MotherBrainLateFightState _state;
+
+    /// <summary>The encounter the late fight runs, the one owner of the state these phases read and write.</summary>
+    private MotherBrainEnemyState Encounter => _state.Encounter;
 
     /// <summary>Builds the component from the collaborators it uses.</summary>
     internal MotherBrainRevivalPhases(MotherBrainLateFightState state)
@@ -12,247 +15,237 @@ internal sealed class MotherBrainRevivalPhases
         _state = state;
     }
 
-    /// <summary>Records a body-AI write to the breath flag so a later brain-list opcode can remain a separate writer.</summary>
-    private void EnableSmallPurpleBreathGeneration()
-    {
-        _state.SmallPurpleBreathGenerationEnabled = true;
-        _state.SmallPurpleBreathGenerationWriteCount++;
-    }
-
     /// <summary>
-    /// Saturating `$00-$0C` counter incremented by head instruction `$A9:9EA3` at the start
-    /// of each four-ring attack against the Baby. It also selects the intended cry pitch.
+    /// How many onion-ring attacks Mother Brain has begun against the Baby, from none up to its limit, where it stays; one
+    /// attack is made without her attack cry (<see cref="MotherBrainFightDefinitions.SilentBabyAttackCount"/>).
     /// </summary>
     public int BabyMetroidAttackCounter { get; internal set; }
 
     /// <summary>
-    /// Runs the second phase revive inanimate grey body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Starts her inanimate wait as a grey corpse; the wait starts on the next update. True when her next phase runs on
+    /// in this same update.
     /// </summary>
-    internal bool RunSecondPhaseReviveInanimateGrey()
+    internal bool LieInanimate()
     {
-        // `$C059` only installs the next function and its `$0300` timer. It does not
-        // fall through, so the first pre-decrement belongs to the following call.
-        _state.Phase = MotherBrainBodyFunction.SecondPhaseReviveShowSignsOfLife;
-        _state.FunctionTimer = NativeCountdown.Start(768);
+        // The grey body only moves on to its signs of life, whose wait starts on the next update.
+        Encounter.RevivalPhase = MotherBrainRevivalPhase.ShowSignsOfLife;
+        Encounter.PhaseTimer.LastFor(MotherBrainLateFightDefinitions.InanimateUpdates);
         return false;
     }
 
     /// <summary>
-    /// Runs the second phase revive show signs of life body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// As her inanimate wait runs out, starts her breath and drool again and her colour's return. True when her next
+    /// phase runs on in this same update.
     /// </summary>
-    internal bool RunSecondPhaseReviveShowSignsOfLife()
+    internal bool ShowSignsOfLife()
     {
-        // BPL accepts zero: 768 reaches zero without advancing and only the 769th
-        // call underflows to `$FFFF`. Revival then re-enables both breath producers,
-        // seeds `$E0`, and falls through two function installations to `$C08F`.
-        _state.FunctionTimer = _state.FunctionTimer.Decrement().Remaining;
-        if (_state.FunctionTimer.IsNegative)
+        // As her inanimate wait runs out, her breath and drool start again and the transition from grey starts, its first
+        // update this same update.
+        if (Encounter.PhaseTimer.StepRunsOut())
         {
-            EnableSmallPurpleBreathGeneration();
-            _state.DroolGenerationEnabled = true;
-            _state.Phase = MotherBrainBodyFunction.SecondPhaseReviveTransitionFromGrey;
-            _state.FunctionTimer = NativeCountdown.Start(224);
-            _state.GreyTransitionCounter = 0;
+            Encounter.SmallPurpleBreathGenerationEnabled = true;
+            Encounter.DroolGenerationEnabled = true;
+            Encounter.RevivalPhase = MotherBrainRevivalPhase.TransitionFromGrey;
+            Encounter.RevivalFromGrey.StartAfter(MotherBrainLateFightDefinitions.RevivalFirstGreyStepUpdates);
             return true;
         }
         return false;
     }
 
     /// <summary>
-    /// Runs the second phase revive transition from grey body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Brings her colour back through the revival's fade; the update the fade is over wakes her. True when her next phase
+    /// runs on in this same update.
     /// </summary>
-    internal bool RunSecondPhaseReviveTransitionFromGrey(MotherBrainRainbowBeamStepRequests requests)
+    internal bool RegainColour(MotherBrainRainbowBeamStepRequests requests)
     {
-        _state.FunctionTimer = _state.FunctionTimer.Decrement().Remaining;
-        if (_state.FunctionTimer.IsNegative)
+        // The revival reverses the greying the drain showed; the update after its last image's hold shows no new colours
+        // and completes the revival into her waking up.
+        if (Encounter.RevivalFromGrey.Step() is { } image)
+            requests.RevivalColourImage = image;
+        else if (Encounter.RevivalFromGrey.IsOver)
         {
-            _state.FunctionTimer = NativeCountdown.Start(16);
-
-            // `$AD:ED9C` reverses the same eight grey palettes used by the corpse
-            // transition and follows them with zero. The body counter is incremented
-            // before the old index is passed, so index eight is a terminating probe
-            // with no copy. The existing result flag exposes each real copy cadence.
-            int paletteIndex = _state.GreyTransitionCounter;
-            _state.GreyTransitionCounter++;
-            requests.PaletteRequested = paletteIndex < 8;
-            if (paletteIndex >= 8)
-            {
-                _state.BrainPaletteHandlingEnabled = true;
-                _state.Phase = MotherBrainBodyFunction.SecondPhaseReviveWakeUp;
-                return true;
-            }
+            Encounter.RevivalPhase = MotherBrainRevivalPhase.WakeUp;
+            return true;
         }
         return false;
     }
 
     /// <summary>
-    /// Runs the second phase revive wake up body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Stands her up from her corpse pose, then lowers her neck and starts her stretch. True when her next phase runs
+    /// on in this same update.
     /// </summary>
-    internal bool RunSecondPhaseReviveWakeUp(MotherBrainRainbowBeamStepRequests requests)
+    internal bool WakeUp()
     {
-        // `$C670` returns carry only when pose zero was already visible at entry.
-        // A corpse pose therefore installs `$99C6` and waits for the ordinary body
-        // instruction stage to publish standing before setting the neck/timer words.
-        bool stoodUp = _state.MakeBodyStandUp(out bool postureRequested);
-        requests.BodyPostureRequested = postureRequested;
+        // She counts as standing only once her standing pose already shows. From her corpse pose she starts
+        // standing up, and the neck and timer are set once her body animation shows her standing.
+        bool stoodUp = _state.MakeBodyStandUp();
         if (stoodUp)
         {
-            _state.LowerNeckMovementIndex = MotherBrainNeckMovement.Lower;
-            _state.UpperNeckMovementIndex = MotherBrainNeckMovement.Lower;
-            _state.NeckAngleDelta = 1280;
-            _state.NeckMovementEnabled = true;
-            _state.Phase = MotherBrainBodyFunction.SecondPhaseReviveWakeUpStretch;
-            _state.FunctionTimer = NativeCountdown.Start(16);
+            Encounter.LowerNeckMovement = MotherBrainNeckMovement.Lower;
+            Encounter.UpperNeckMovement = MotherBrainNeckMovement.Lower;
+            Encounter.NeckTurnPerUpdate = MotherBrainNeckTurnDefinitions.Fast;
+            Encounter.NeckMovementEnabled = true;
+            Encounter.RevivalPhase = MotherBrainRevivalPhase.WakeUpStretch;
+            Encounter.PhaseTimer.LastFor(MotherBrainLateFightDefinitions.WakeUpStretchUpdates);
             return true;
         }
         return false;
     }
 
     /// <summary>
-    /// Runs the second phase revive wake up stretch body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Stretches until the wait runs out, then starts the wait before she walks up to the Baby. True when her next
+    /// phase runs on in this same update.
     /// </summary>
-    internal bool RunSecondPhaseReviveWakeUpStretch()
+    internal bool Stretch()
     {
-        _state.FunctionTimer = _state.FunctionTimer.Decrement().Remaining;
-        if (_state.FunctionTimer.IsNegative)
+        if (Encounter.PhaseTimer.StepRunsOut())
         {
-            _state.SetHeadProgram(MotherBrainHeadProgram.StretchingPhase3);
-            _state.Phase = MotherBrainBodyFunction.SecondPhaseReviveWalkUpToBaby;
-            _state.FunctionTimer = NativeCountdown.Start(128);
+            _state.SetHeadAnimation(MotherBrainHeadSegment.StretchingPhase3);
+            Encounter.RevivalPhase = MotherBrainRevivalPhase.WalkUpToBaby;
+            Encounter.PhaseTimer.LastFor(MotherBrainLateFightDefinitions.BeforeWalkUpToBabyUpdates);
             return true;
         }
         return false;
     }
 
     /// <summary>
-    /// Runs the second phase revive walk up to baby body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Walks her forward fast until she is past the Baby's walk target, then her colours follow her health again. True
+    /// when her next phase runs on in this same update.
     /// </summary>
-    internal bool RunSecondPhaseReviveWalkUpToBaby(MotherBrainRainbowBeamStepRequests requests)
+    internal bool WalkUpToBaby()
     {
-        // Once `$80` underflows, the timer deliberately remains negative and the
-        // helper is retried after every body-program call until X has overshot `$50`.
-        _state.FunctionTimer = _state.FunctionTimer.Decrement().Remaining;
-        if (_state.FunctionTimer.IsNegative)
+        // Once the wait has run out it stays run out, and she asks to walk forward on every update until she is past the
+        // walk's target.
+        if (Encounter.PhaseTimer.StepRunsOut())
         {
-            requests.BodyWalkRequested = _state.RequestWalkForward(80, 4).Requested;
-            bool reachedWalkTarget = unchecked((short)(80 - _state.Body.Position.X)) < 0 ||
-                MotherBrainLateFightState.NativeAtLeast(_state.Body.Position.X, 128);
+            _state.RequestWalkForward(MotherBrainLateFightDefinitions.BabyWalkUpX, MotherBrainWalkSpeed.Fast);
+            // Past the walk's target she has overshot it; the walk's front limit lies beyond it.
+            bool reachedWalkTarget = _state.BodyPosition.X > MotherBrainLateFightDefinitions.BabyWalkUpX;
             if (reachedWalkTarget)
             {
                 _state.Phase2CorpseState = MotherBrainPhase2CorpseState.Revived;
-                _state.HealthBasedPaletteHandlingEnabled = true;
-                _state.Phase = MotherBrainBodyFunction.SecondPhaseRevivePrepareNeckForBabyDeath;
+                _state.HealthColoursEnabled = true;
+                Encounter.RevivalPhase = MotherBrainRevivalPhase.PrepareNeckForBabyDeath;
             }
         }
         return false;
     }
 
     /// <summary>
-    /// Runs the second phase revive prepare neck for baby death body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Starts her neck's slow bob and her count of attacks on the Baby. True when her next phase runs on in this same
+    /// update.
     /// </summary>
-    internal bool RunSecondPhaseRevivePrepareNeckForBabyDeath()
+    internal bool BobNeckToAttackBaby()
     {
-        // `$C11E` is a one-call setup function which immediately falls into `$C147`.
-        // The separate body instruction stage may still be finishing the last walk.
+        // Starting the neck's bob for the Baby's death takes one update and moves on in that same update; her body may
+        // still be finishing the last walk.
         BabyMetroidAttackCounter = 0;
-        _state.NeckMovementEnabled = true;
-        _state.LowerNeckMovementIndex = MotherBrainNeckMovement.BobDown;
-        _state.UpperNeckMovementIndex = MotherBrainNeckMovement.BobUp;
-        _state.NeckAngleDelta = 64;
-        _state.Phase = MotherBrainBodyFunction.SecondPhaseReviveFinishPreparingForBabyDeath;
+        Encounter.NeckMovementEnabled = true;
+        Encounter.LowerNeckMovement = MotherBrainNeckMovement.BobDown;
+        Encounter.UpperNeckMovement = MotherBrainNeckMovement.BobUp;
+        Encounter.NeckTurnPerUpdate = MotherBrainNeckTurnDefinitions.Slow;
+        Encounter.RevivalPhase = MotherBrainRevivalPhase.FinishPreparingForBabyDeath;
         return true;
     }
 
     /// <summary>
-    /// Runs the second phase revive finish preparing for baby death body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Stands her up, then starts her really slow walk and her attacks. True when her next phase runs on in this same
+    /// update.
     /// </summary>
-    internal bool RunSecondPhaseReviveFinishPreparingForBabyDeath(MotherBrainRainbowBeamStepRequests requests)
+    internal bool StandToAttackBaby()
     {
-        bool stoodUp = _state.MakeBodyStandUp(out bool postureRequested);
-        requests.BodyPostureRequested = postureRequested;
+        bool stoodUp = _state.MakeBodyStandUp();
         if (stoodUp)
         {
-            _state.Phase = MotherBrainBodyFunction.SecondPhaseMurderBabyAttack;
-            requests.BodyWalkRequested = _state.RequestWalkForward(80, 10).Requested;
+            Encounter.RevivalPhase = MotherBrainRevivalPhase.MurderBabyAttack;
+            _state.RequestWalkForward(MotherBrainLateFightDefinitions.BabyWalkUpX, MotherBrainWalkSpeed.ReallySlow);
             return true;
         }
         return false;
     }
 
     /// <summary>
-    /// Runs the second phase murder baby attack body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Fires her volley at the Baby, or at Samus before the Baby appears, when her chance to fire comes. True when her
+    /// next phase runs on in this same update.
     /// </summary>
-    internal bool RunSecondPhaseMurderBabyAttack(RainbowBeamAttackFrame frame, MotherBrainRainbowBeamStepRequests requests)
+    internal bool AttackBaby(RainbowBeamAttackFrame frame)
     {
-        requests.BodyPostureRequested = _state.MaybeRequestStandUpOrLeanDown(frame.RandomNumberSeed);
-        if (frame.RandomNumberSeed.IsNegative)
+        _state.MaybeRequestStandUpOrLeanDown(frame.RandomNumberSeed);
+        if (frame.RandomNumberSeed.Takes(MotherBrainRandomDefinitions.BabyVolleyFires))
         {
-            // A nonzero Baby enemy index selects `$9DB1`; zero instead targets Samus.
-            // This translated cutscene owns a spawned Baby, so retain the live actor
-            // condition instead of unconditionally substituting the desired list.
-            _state.SetHeadProgram(_state.BabyMetroidSpawned
-                ? MotherBrainHeadProgram.AttackingBabyMetroid
-                : MotherBrainHeadProgram.AttackingSamusFourOnionRingsPhase3);
-            _state.Phase = MotherBrainBodyFunction.SecondPhaseMurderBabyAttackCooldown;
-            _state.FunctionTimer = NativeCountdown.Start(64);
+            // She fires her volley at the Baby once the Baby has appeared; before that, at Samus.
+            _state.SetHeadAnimation(_state.BabyMetroidSpawned
+                ? MotherBrainHeadSegment.AttackingBabyMetroid
+                : MotherBrainHeadSegment.AttackingSamusFourOnionRingsPhase3);
+            Encounter.RevivalPhase = MotherBrainRevivalPhase.MurderBabyAttackCooldown;
+            Encounter.PhaseTimer.LastFor(MotherBrainLateFightDefinitions.BabyAttackCooldownUpdates);
         }
         return false;
     }
 
     /// <summary>
-    /// Runs the second phase murder baby attack cooldown body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Waits out the attack's cooldown, then attacks again. True when her next phase runs on in this same update.
     /// </summary>
-    internal bool RunSecondPhaseMurderBabyAttackCooldown()
+    internal bool CoolDownFromBabyAttack()
     {
-        _state.FunctionTimer = _state.FunctionTimer.Decrement().Remaining;
-        if (_state.FunctionTimer.IsNegative)
-            _state.Phase = MotherBrainBodyFunction.SecondPhaseMurderBabyAttack;
+        if (Encounter.PhaseTimer.StepRunsOut())
+            Encounter.RevivalPhase = MotherBrainRevivalPhase.MurderBabyAttack;
         return false;
     }
 
     /// <summary>
-    /// Runs the second phase prepare for final baby attack body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Stands her and walks her back fast toward her retreat until the Baby moves her on. True when her next phase runs
+    /// on in this same update.
     /// </summary>
-    internal bool RunSecondPhasePrepareForFinalBabyAttack(MotherBrainRainbowBeamStepRequests requests)
+    internal bool BackAwayForFinalBabyAttack()
     {
-        // This native function has no state transition. It requests stand-up and a
-        // fast backward walk toward `$40` every call until the Baby overwrites it.
-        _state.MakeBodyStandUp(out bool postureRequested);
-        requests.BodyPostureRequested = postureRequested;
-        requests.BodyWalkRequested |= _state.RequestWalkBackward(64, 4).Requested;
+        // This phase never moves on itself: it asks her to stand and walk back fast toward its retreat on every update until
+        // the Baby moves her on.
+        _state.MakeBodyStandUp();
+        _state.RequestWalkBackward(MotherBrainLateFightDefinitions.FinalBabyAttackRetreatX, MotherBrainWalkSpeed.Fast);
         return false;
     }
 
     /// <summary>
-    /// Runs the second phase execute final baby attack body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Fires her last volley at the Baby. True when her next phase runs on in this same update.
     /// </summary>
-    internal bool RunSecondPhaseExecuteFinalBabyAttack()
+    internal bool FireFinalBabyAttack()
     {
-        _state.SetHeadProgram(MotherBrainHeadProgram.AttackingBabyMetroid);
-        _state.Phase = MotherBrainBodyFunction.SecondPhaseFinalBabyAttackHolding;
+        _state.SetHeadAnimation(MotherBrainHeadSegment.AttackingBabyMetroid);
+        Encounter.RevivalPhase = MotherBrainRevivalPhase.FinalBabyAttackHolding;
         return false;
     }
 
     /// <summary>
-    /// Runs the second phase final baby attack holding body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Holds after her last volley while the volley and the Baby finish. True when her next phase runs on in this same
+    /// update.
     /// </summary>
-    internal static bool RunSecondPhaseFinalBabyAttackHolding()
+    internal static bool HoldFinalBabyAttack()
     {
-        // `$C1A6` is the installed RTS. The last ring volley owns the remaining
+        // The final attack's holding step is empty. The last ring volley owns the remaining
         // health reduction and the Baby actor owns its death/recovery sequence.
         return false;
     }
+
+    /// <summary>
+    /// Runs the body's current <see cref="MotherBrainRevivalPhase"/> phase. True when it moves to the next body phase and the game runs on
+    /// into it in the same update.
+    /// </summary>
+    internal bool Run(RainbowBeamAttackFrame frame, MotherBrainRainbowBeamStepRequests requests) => Encounter.RevivalPhase switch
+    {
+        MotherBrainRevivalPhase.InanimateGrey => LieInanimate(),
+        MotherBrainRevivalPhase.ShowSignsOfLife => ShowSignsOfLife(),
+        MotherBrainRevivalPhase.TransitionFromGrey => RegainColour(requests),
+        MotherBrainRevivalPhase.WakeUp => WakeUp(),
+        MotherBrainRevivalPhase.WakeUpStretch => Stretch(),
+        MotherBrainRevivalPhase.WalkUpToBaby => WalkUpToBaby(),
+        MotherBrainRevivalPhase.PrepareNeckForBabyDeath => BobNeckToAttackBaby(),
+        MotherBrainRevivalPhase.FinishPreparingForBabyDeath => StandToAttackBaby(),
+        MotherBrainRevivalPhase.MurderBabyAttack => AttackBaby(frame),
+        MotherBrainRevivalPhase.MurderBabyAttackCooldown => CoolDownFromBabyAttack(),
+        MotherBrainRevivalPhase.PrepareForFinalBabyAttack => BackAwayForFinalBabyAttack(),
+        MotherBrainRevivalPhase.ExecuteFinalBabyAttack => FireFinalBabyAttack(),
+        MotherBrainRevivalPhase.FinalBabyAttackHolding => HoldFinalBabyAttack(),
+        _ => throw new InvalidOperationException($"Undefined {nameof(MotherBrainRevivalPhase)} {Encounter.RevivalPhase}."),
+    };
 }

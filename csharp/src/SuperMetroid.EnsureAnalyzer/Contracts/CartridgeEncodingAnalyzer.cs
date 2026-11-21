@@ -9,7 +9,7 @@ namespace SuperMetroid.EnsureAnalyzer.Contracts;
 /// Reports cartridge encoding in repository code (#641, #223, #1323, #1324) at every site: raw hexadecimal literals,
 /// address-valued pointer dispatch, opaque word arrays, raw storage-width operations, hand-written countdowns,
 /// [Flags] primitive casts and narrow storage members. There is no baseline; an intrinsic encoded value carries a
-/// same-line '// cartridge-encoding: allow(Class) - reason' review and an encoding owner carries [SnesEncodingOwner].
+/// same-line '// cartridge-encoding: allow(Class) - reason' review and an encoding owner carries [EncodingOwner].
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
 public sealed class CartridgeEncodingAnalyzer : DiagnosticAnalyzer
@@ -35,8 +35,11 @@ public sealed class CartridgeEncodingAnalyzer : DiagnosticAnalyzer
     /// <summary>A <c>[Flags]</c> enum value cast to its storage primitive in functional code (#1323).</summary>
     public const string FlagsPrimitiveCastId = "SME6346";
 
-    /// <summary>A <c>byte</c> or <c>ushort</c> instance member in functional code (#1323).</summary>
+    /// <summary>A narrow integral declaration holding gameplay state in Core (#1323, #1419).</summary>
     public const string NarrowStorageMemberId = "SME6347";
+
+    /// <summary>An inline cast to a narrow integral type outside its wrapping or encoding owner (#1480).</summary>
+    public const string NarrowingCastId = "SME6453";
 
     /// <summary>Guidance appended to each encoding diagnostic so users can find the reviewed exception policy.</summary>
     private const string Guide = "see docs/cartridge-encoding.md";
@@ -79,32 +82,32 @@ public sealed class CartridgeEncodingAnalyzer : DiagnosticAnalyzer
     private static readonly DiagnosticDescriptor RawWidthRule = new(
         RawWidthId,
         "Raw storage-width or layout operation",
-        "{0}; name what it means: a byte lane (SnesLittleEndian), an 8.8 or 16.16 fixed-point part (SnesSignedEightEight, " +
-            "SnesSignedSixteenSixteen, SnesFixedPosition), a bank and offset (SnesAddress), a packed field, a screen or tile " +
+        "{0}; name what it means: a byte lane (SnesLittleEndian), an 8.8 or 16.16 fixed-point part (SignedEightEight, " +
+            "SignedSixteenSixteen, FixedCoordinate), a bank and offset (SnesAddress), a packed field, a screen or tile " +
             "conversion, or a fraction scale; the same shift can mean any of these, so choose the actual one ({1})",
         "Design",
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
         description: "A shift by 8, 16 or 24 or a byte/word/bank mask does not say why the width exists. Call a named " +
-            "operation on the type that owns the encoding ([SnesEncodingOwner]) instead; an intrinsic exception carries a " +
+            "operation on the type that owns the encoding ([EncodingOwner]) instead; an intrinsic exception carries a " +
             "same-line '// cartridge-encoding: allow(Class) - reason' review.");
 
     private static readonly DiagnosticDescriptor CountdownSignTestRule = new(
         CountdownSignTestId,
         "Hand-written countdown sign test",
-        "{0}; store the timer as NativeCountdown and test the NativeWordCounterStep its Decrement returns " +
+        "{0}; store the timer as WrappingCountdown and test the CountdownStep its Decrement returns " +
             "(IsNegative, IsNonNegative, IsZeroOrNegative) or the countdown's IsNegative ({1})",
         "Design",
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
         description: "A countdown's '& 0x8000', '& 0x80', comparison with $8000 or $80, or '(short)t < 0' restates the " +
-            "65C816 N flag by hand. NativeCountdown and NativeWordCounterStep name the native branch instead.");
+            "65C816 N flag by hand. WrappingCountdown and CountdownStep name the native branch instead.");
 
     private static readonly DiagnosticDescriptor CountdownSelfDecrementRule = new(
         CountdownSelfDecrementId,
         "Hand-written wrapping decrement",
-        "{0}; use NativeCountdown.Decrement (DEC then BPL/BEQ/BMI), DecrementToZero (LDA, BEQ, DEC) or " +
-            "NativeWordCounter.DecrementLowByte (8-bit DEC of a packed low byte) ({1})",
+        "{0}; use WrappingCountdown.Decrement (DEC then BPL/BEQ/BMI), DecrementToZero (LDA, BEQ, DEC) or " +
+            "WrappingCounter.DecrementLowByte (8-bit DEC of a packed low byte) ({1})",
         "Design",
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
@@ -114,12 +117,12 @@ public sealed class CartridgeEncodingAnalyzer : DiagnosticAnalyzer
     private static readonly DiagnosticDescriptor FlagsPrimitiveCastRule = new(
         FlagsPrimitiveCastId,
         "[Flags] enum cast to a primitive word",
-        "{0}; keep the typed flags and convert only at the encoding boundary, with the type's ToNativeWord ({1})",
+        "{0}; keep the typed flags and convert only at the encoding boundary, with the type's codec ToWord ({1})",
         "Design",
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
         description: "Gameplay state holds [Flags] enums as their type. Casting one to ushort or byte moves the bits back " +
-            "into an untyped word; only codecs and [SnesEncodingOwner] types convert to the native word.");
+            "into an untyped word; only codecs and [EncodingOwner] types convert to the native word.");
 
     private static readonly DiagnosticDescriptor NarrowStorageMemberRule = new(
         NarrowStorageMemberId,
@@ -129,18 +132,36 @@ public sealed class CartridgeEncodingAnalyzer : DiagnosticAnalyzer
         "Design",
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
-        description: "A byte or ushort field or property stores gameplay state at the cartridge register width. Widen " +
-            "quantities whose wrap does not matter and name the wrap that does (#1323, docs/cartridge-encoding.md).");
+        description: "A byte, sbyte, short or ushort field, property, parameter or local holds gameplay state at a cartridge " +
+            "register width. Widen quantities whose wrap does not matter; a wrap the game observes lives in a named " +
+            "wrapping stub of the Compatibility module, and a width an encoding needs in its [EncodingOwner] codec. An enum " +
+            "declared with an explicit byte, sbyte, short or ushort underlying type is reported too: an identity's width is " +
+            "never gameplay, so the declaration drops it and any native word lives in the codec (#1452) " +
+            "(#1323, #1419, docs/cartridge-encoding.md).");
+
+    /// <summary>Warns on a narrowing cast that reproduces a register's wrap or sign inline (#1480).</summary>
+    private static readonly DiagnosticDescriptor NarrowingCastRule = new(
+        NarrowingCastId,
+        "Inline narrowing cast",
+        "{0}; state the wrap or sign the game observes in a named wrapping type or coordinate rule, or keep the value at its " +
+            "domain width ({1})",
+        "Design",
+        DiagnosticSeverity.Warning,
+        isEnabledByDefault: true,
+        description: "A cast to byte, sbyte, short or ushort reproduces a register width inline: a 16-bit wrap or a sign " +
+            "reinterpretation spread across call sites. A wrap the game observes is stated once, in a wrapping stub of the " +
+            "Compatibility module or a coordinate rule; a width an encoding needs belongs to its [EncodingOwner] codec; " +
+            "anything else stays at its domain width (#1480, docs/cartridge-encoding.md).");
 
     /// <inheritdoc />
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics =>
         [RawHexRule, PointerDispatchRule, OpaqueWordArrayRule, RawWidthRule, CountdownSignTestRule, CountdownSelfDecrementRule,
-            FlagsPrimitiveCastRule, NarrowStorageMemberRule];
+            FlagsPrimitiveCastRule, NarrowStorageMemberRule, NarrowingCastRule];
 
     /// <inheritdoc />
     public override void Initialize(AnalysisContext context)
     {
-        context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.None);
+        context.ConfigureGeneratedCodeAnalysis(GeneratedCodeAnalysisFlags.Analyze | GeneratedCodeAnalysisFlags.ReportDiagnostics);
         context.EnableConcurrentExecution();
         context.RegisterCompilationStartAction(start =>
         {
@@ -174,6 +195,7 @@ public sealed class CartridgeEncodingAnalyzer : DiagnosticAnalyzer
                 CountdownSelfDecrementId => CountdownSelfDecrementRule,
                 FlagsPrimitiveCastId => FlagsPrimitiveCastRule,
                 NarrowStorageMemberId => NarrowStorageMemberRule,
+                NarrowingCastId => NarrowingCastRule,
                 null => null,
                 var id => throw new InvalidOperationException($"Unmapped cartridge-encoding rule id {id}."),
             };

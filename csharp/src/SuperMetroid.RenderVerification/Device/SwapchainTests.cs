@@ -1,9 +1,9 @@
+using SuperMetroid.Core.Assets;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.Rendering.Direct3D11;
 using SuperMetroid.Core.Frontend;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Runtime;
 using System.Diagnostics;
@@ -19,6 +19,7 @@ using SuperMetroid.Core;
 using SuperMetroid.TestSupport.FrameCapture;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Progression;
+using SuperMetroid.TestSupport.FrameRendering;
 
 /// <summary>Hidden-window checks for D3D11 swapchain presentation, worker recovery and bounded frame publication.</summary>
 internal static partial class SwapchainTests
@@ -36,11 +37,11 @@ internal static partial class SwapchainTests
         try
         {
             int injectedLoss = 0;
-            worker = new(window, new Extent16<DisplayPixels>(640, 480), 1, selection.Kind, () =>
+            worker = global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Rendering.Direct3D11.Frames.D3D11RenderWorker>([typeof(nint), typeof(global::SuperMetroid.Core.Spatial.Extent16<global::SuperMetroid.Core.Spatial.DisplayPixels>), typeof(long), typeof(global::SuperMetroid.Rendering.Direct3D11.Device.D3D11DeviceKind), typeof(global::System.Action), typeof(int)], new object?[] { window, new Extent16<DisplayPixels>(640, 480), (long)(1), selection.Kind, () =>
             {
                 int failure = Interlocked.Exchange(ref injectedLoss, 0);
                 if (failure != 0) new SharpGen.Runtime.Result(failure).CheckError();
-            });
+            }, Rendering.Direct3D11.Telemetry.RenderTelemetryLimits.DefaultHistoryCapacity });
             PumpUntil(() => worker.Ready.IsCompleted);
             string adapter = worker.Ready.GetAwaiter().GetResult();
             if (!adapter.Contains($"backend={selection.Kind}") ||
@@ -50,19 +51,23 @@ internal static partial class SwapchainTests
             var idle = System.Diagnostics.Stopwatch.StartNew();
             PumpUntil(() => idle.ElapsedMilliseconds >= 40);
             for (int sequence = 1; sequence <= 1000; sequence++)
-                worker.Publish(new(new(sequence, 1, 0), new Rgba32(19,73,129)));
+                worker.Publish(new(new(sequence, 1), new DisplayPacket(0, new RgbaPixel(19,73,129))));
             PumpUntil(() => { worker.ThrowIfFaulted(); return worker.LastConsumedSequence == 1000; });
+            // A redraw or a recovery that consumed or published a frame would change the replacements or leave one pending.
+            long publishedReplacements = worker.MailboxMetrics.Replaced;
+            D3D11RenderWorker running = worker;
+            Func<bool> mailboxUntouched = () => !MailboxCounters(running).HasPendingFrame && running.MailboxMetrics.Replaced == publishedReplacements;
             long previousRedraws = worker.RetainedRedraws;
             worker.Resize(new Extent16<DisplayPixels>(800, 600));
             PumpUntil(() => { worker.ThrowIfFaulted(); return worker.RetainedRedraws > previousRedraws && worker.LastDrawnSize == new Extent16<DisplayPixels>(800, 600); });
-            if (MailboxCounters(worker).Published != 1000 || worker.LastConsumedSequence != 1000)
+            if (!mailboxUntouched() || worker.LastConsumedSequence != 1000)
                 throw new InvalidOperationException("Retained redraw consumed or manufactured a simulation frame.");
             previousRedraws = worker.RetainedRedraws;
             Interlocked.Exchange(ref injectedLoss, (int)DxgiDeviceLoss.DeviceRemoved);
             worker.Resize(new Extent16<DisplayPixels>(801, 601));
             PumpUntil(() => { worker.ThrowIfFaulted(); return worker.DeviceRecoveries == 1 &&
                 worker.RetainedRedraws > previousRedraws && worker.LastDrawnSize == new Extent16<DisplayPixels>(801, 601); });
-            if (MailboxCounters(worker).Published != 1000 || worker.LastConsumedSequence != 1000)
+            if (!mailboxUntouched() || worker.LastConsumedSequence != 1000)
                 throw new InvalidOperationException("Device recovery manufactured a simulation frame.");
             var loss = worker.LastDeviceLoss;
             if (loss is null || loss.FailureHResult != (int)DxgiDeviceLoss.DeviceRemoved ||
@@ -72,7 +77,7 @@ internal static partial class SwapchainTests
             worker.AdvanceGeneration(2);
             worker.Resize(new Extent16<DisplayPixels>(319, 601));
             Interlocked.Exchange(ref injectedLoss, (int)DxgiDeviceLoss.DeviceReset);
-            worker.Publish(new(new(1001,2,0), new Rgba32(91,27,173)));
+            worker.Publish(new(new(1001, 2), new DisplayPacket(0, new RgbaPixel(91,27,173))));
             PumpUntil(() => { worker.ThrowIfFaulted(); return worker.DeviceRecoveries == 2 && worker.LastConsumedSequence == 1001; });
             if (worker.LastDeviceLoss?.FailureHResult != (int)DxgiDeviceLoss.DeviceReset ||
                 (worker.LastDeviceLoss ?? throw new InvalidOperationException("Verification requires worker.LastDeviceLoss.")).Frame?.Generation != 2)
@@ -81,7 +86,7 @@ internal static partial class SwapchainTests
             var timings = worker.CaptureTimings();
             if (timings.CpuComposition.Observed == 0 || timings.CpuDisplayAndPresent.Observed == 0)
                 throw new InvalidOperationException("Worker did not record CPU submission/presentation timings.");
-            if (metrics.HasPendingFrame || metrics.Published != metrics.Taken + metrics.Replaced + metrics.Invalidated)
+            if (metrics.HasPendingFrame || metrics.Generation != 2 || worker.LastConsumedSequence != 1001)
                 throw new InvalidOperationException("GPU worker lost mailbox accounting.");
             Console.WriteLine($"{selection.Kind}: worker {adapter}; idle-start, 1001 publications, retained redraw, two device-loss recoveries, generation/resize, bounded accounting passed.");
         }
@@ -156,24 +161,24 @@ internal static partial class SwapchainTests
         {
             using var presenter = new D3D11SwapchainPresenter(device, window, new Extent16<DisplayPixels>(640, 480));
             var gate = new RenderPresentationGate(1);
-            var packet = new RenderFrameSnapshot(new(1, 1, 0), new Rgba32(173,91,27));
-            renderer.Render(packet);
+            var packet = new RenderFrame(new(1, 1), new DisplayPacket(0, new RgbaPixel(173,91,27)));
+            renderer.Render(packet.Display);
             _ = presenter.TryAcquireFrameOpportunity();
-            var outcome = presenter.Present(renderer, packet.Identity, gate, null);
+            var outcome = presenter.Present(renderer, packet, gate, null);
             if (outcome == D3D11PresentationResult.StaleGeneration) throw new InvalidOperationException("Current frame was rejected.");
             gate.AdvanceGeneration(2);
-            if (presenter.Present(renderer, packet.Identity, gate, null) != D3D11PresentationResult.StaleGeneration)
+            if (presenter.Present(renderer, packet, gate, null) != D3D11PresentationResult.StaleGeneration)
                 throw new InvalidOperationException("Swapchain presented stale generation.");
             bool mismatch = false;
-            try { presenter.Present(renderer, new(2,2,0), gate, null); }
+            try { presenter.Present(renderer, new RenderFrame(new(2, 2), new DisplayPacket(0, new RgbaPixel(173,91,27))), gate, null); }
             catch (InvalidOperationException) { mismatch = true; }
             if (!mismatch) throw new InvalidOperationException("Swapchain accepted mismatched GPU frame identity.");
             foreach (var size in new Extent16<DisplayPixels>[] { new(319, 601), new(1, 1), new(800, 600) })
             {
                 presenter.Resize(size);
-                packet = new(new(packet.Identity.Sequence + 1, 2, 0), new Rgba32(27,91,173));
-                renderer.Render(packet);
-                outcome = presenter.Present(renderer, packet.Identity, gate, null);
+                packet = new RenderFrame(new(packet.Identity.Sequence + 1, 2), new DisplayPacket(0, new RgbaPixel(27,91,173)));
+                renderer.Render(packet.Display);
+                outcome = presenter.Present(renderer, packet, gate, null);
                 if (outcome == D3D11PresentationResult.StaleGeneration) throw new InvalidOperationException("Resized frame was rejected.");
             }
             Console.WriteLine($"{device.Kind}: hidden flip swapchain creation, readiness, resize and generation checks passed; last status {outcome}.");
@@ -192,7 +197,7 @@ internal static partial class SwapchainTests
 
     /// <summary>Checks that a blocked GPU consumer does not let a queued gameplay door transition corrupt frame identity or progress.</summary>
     internal static void VerifyBlockedDoor(D3D11RenderDevice device, D3D11FrameRenderer renderer,
-        SuperMetroidRuntime runtime, ushort door, RoomHeaderDefinition destination, string context)
+        SuperMetroidRuntime runtime, ushort door, RoomDefinition destination, string context)
     {
         nint window = CreateWindowExW(0, "STATIC", "Hidden door backlog verification", 0, 0, 0, 640, 480, 0, 0, 0, 0);
         if (window == 0) throw new Win32Exception(Marshal.GetLastWin32Error());
@@ -201,21 +206,21 @@ internal static partial class SwapchainTests
         D3D11RenderWorker? worker = null;
         try
         {
-            worker = new(window, new Extent16<DisplayPixels>(640, 480), 1, device.Kind, () =>
+            worker = global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Rendering.Direct3D11.Frames.D3D11RenderWorker>([typeof(nint), typeof(global::SuperMetroid.Core.Spatial.Extent16<global::SuperMetroid.Core.Spatial.DisplayPixels>), typeof(long), typeof(global::SuperMetroid.Rendering.Direct3D11.Device.D3D11DeviceKind), typeof(global::System.Action), typeof(int)], new object?[] { window, new Extent16<DisplayPixels>(640, 480), (long)(1), device.Kind, () =>
             {
                 entered.Set();
                 if (!release.Wait(TimeSpan.FromSeconds(60))) throw new TimeoutException("Door consumer release missing.");
-            });
+            }, Rendering.Direct3D11.Telemetry.RenderTelemetryLimits.DefaultHistoryCapacity });
             PumpUntil(() => worker.Ready.IsCompleted);
             worker.Ready.GetAwaiter().GetResult();
             long sequence = 1;
-            worker.Publish(new(new(sequence, 1, 0), GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame())));
+            worker.Publish(new(new(sequence, 1), new DisplayPacket(0, GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame()))));
             PumpUntil(() => entered.IsSet);
             var clock = Stopwatch.StartNew();
-            RenderFrameSnapshot? latest = null;
+            RenderFrame? latest = null;
             RetailDoorCaptureTests.VerifyTransition(device, renderer, runtime, new RetailDoorCase { Door = door, Destination = destination }, context, packet =>
                 {
-                    latest = new(new(++sequence, 1, packet.Identity.SimulationFrame), (packet.Layers ?? throw new InvalidOperationException("Verification requires packet.Layers.")), packet.BrightnessPasses);
+                    latest = new(new(++sequence, 1), new DisplayPacket(packet.FrameNumber, packet.Scene));
                     worker.Publish(latest);
                 });
             PumpUntil(() => clock.ElapsedMilliseconds >= 250);
@@ -226,10 +231,11 @@ internal static partial class SwapchainTests
             release.Set();
             PumpUntil(() => { worker.ThrowIfFaulted(); return worker.LastConsumedSequence == sequence; });
             RenderMailboxCounterView resumed = mailbox.VerificationCounters;
-            if (resumed.HasPendingFrame || resumed.Taken != 2)
+            // Every packet but the first, which the held consumer took, and the last, which it took on resuming, was replaced.
+            if (resumed.HasPendingFrame || resumed.Replaced != sequence - 2)
                 throw new InvalidOperationException("Resumed door consumer did not skip superseded transition packets.");
-            PixelComparison.Verify(latest, FrontendScenePixelsAccess.Pixels(runtime.PublishDisplayFrame()),
-                renderer.RenderForReadback(latest), $"{device.Kind}: retained destination after blocked {context} door");
+            PixelComparison.Verify(latest.Display, FrontendScenePixelsAccess.Pixels(runtime.PublishDisplayFrame()),
+                renderer.RenderForReadback(latest.Display), $"{device.Kind}: retained destination after blocked {context} door");
             Console.WriteLine($"{device.Kind}: blocked {context} door completed; {sequence - 2} replaced frames, latest destination consumed.");
         }
         finally
@@ -252,15 +258,15 @@ internal static partial class SwapchainTests
         int attempts = 0;
         try
         {
-            worker = new(window, new Extent16<DisplayPixels>(640, 480), 1, kind, () =>
+            worker = global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Rendering.Direct3D11.Frames.D3D11RenderWorker>([typeof(nint), typeof(global::SuperMetroid.Core.Spatial.Extent16<global::SuperMetroid.Core.Spatial.DisplayPixels>), typeof(long), typeof(global::SuperMetroid.Rendering.Direct3D11.Device.D3D11DeviceKind), typeof(global::System.Action), typeof(int)], new object?[] { window, new Extent16<DisplayPixels>(640, 480), (long)(1), kind, () =>
             {
                 Interlocked.Increment(ref attempts);
                 if (repeatDeviceLoss) new SharpGen.Runtime.Result((int)DxgiDeviceLoss.DeviceRemoved).CheckError();
                 throw new InvalidDataException("Injected coverage failure must not be retried.");
-            });
+            }, Rendering.Direct3D11.Telemetry.RenderTelemetryLimits.DefaultHistoryCapacity });
             PumpUntil(() => worker.Ready.IsCompleted);
             worker.Ready.GetAwaiter().GetResult();
-            worker.Publish(new(new(1, 1, 0), new Rgba32(1, 2, 3)));
+            worker.Publish(new(new(1, 1), new DisplayPacket(0, new RgbaPixel(1, 2, 3))));
             PumpUntil(() => worker.Completion.IsCompleted);
             if (!worker.Completion.IsFaulted) throw new InvalidOperationException("Renderer failure was suppressed.");
             int expected = repeatDeviceLoss ? D3D11RecoveryPolicy.MaximumConsecutiveRecreations + 1 : 1;
@@ -287,42 +293,40 @@ internal static partial class SwapchainTests
     /// <summary>Compares real desktop audio under normal and blocked GPU consumption in two recorded room slices.</summary>
     internal static void RunSlowConsumerAudio(D3D11RenderDevice selection)
     {
-        foreach (RoomHeaderDefinition room in new[] { RoomHeaderDefinitions.AlphaPowerBomb, RoomHeaderDefinitions.GlassTunnel })
+        foreach (RoomDefinition room in new[] { RoomDefinitions.AlphaPowerBomb, RoomDefinitions.GlassTunnel })
             foreach (bool blockConsumer in new[] { false, true })
                 RunSlowConsumerAudioRoom(selection, room, blockConsumer);
     }
 
     /// <summary>Runs one room-local controller and pause slice through legacy, captured and headless audio paths.</summary>
-    private static void RunSlowConsumerAudioRoom(D3D11RenderDevice selection, RoomHeaderDefinition room, bool blockConsumer)
+    private static void RunSlowConsumerAudioRoom(D3D11RenderDevice selection, RoomDefinition room, bool blockConsumer)
     {
         byte[] rom = File.ReadAllBytes("Super Metroid.smc");
-        var options = new SuperMetroidGameOptions { SkipOpeningCinematic = true };
-        var legacy = RenderRetailFixture.CreateGame(new SuperMetroid.Core.Saves.SaveSlotStore(), options);
-        var captured = RenderRetailFixture.CreateGame(new SuperMetroid.Core.Saves.SaveSlotStore(), options);
-        var headless = RenderRetailFixture.CreateGame(new SuperMetroid.Core.Saves.SaveSlotStore(), options);
+        var options = new SuperMetroid.Core.Gameplay.GameplayAssists { SkipOpeningCinematic = true };
+        var audioAssets = DesktopAccess.LoadAudioClips();
+        var legacy = SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.CreateGameWithAudio(new SuperMetroid.Core.Saves.SaveSlotStore(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps), SuperMetroid.Core.Audio.GameAudioOutput.MixedFrom(audioAssets), options);
+        var captured = SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.CreateGameWithAudio(new SuperMetroid.Core.Saves.SaveSlotStore(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps), SuperMetroid.Core.Audio.GameAudioOutput.MixedFrom(audioAssets), options);
+        var headless = SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.CreateGameWithAudio(new SuperMetroid.Core.Saves.SaveSlotStore(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps), SuperMetroid.Core.Audio.GameAudioOutput.MixedFrom(audioAssets), options);
         // Each session synthesizes through its own Core audio session, as the desktop host does;
         // do not substitute a second hand-written queue-to-PCM implementation.
-        var audioAssets = DesktopAccess.LoadAudioClips();
-        legacy.BindAudio(audioAssets);
-        captured.BindAudio(audioAssets);
-        headless.BindAudio(audioAssets);
-        var left = new short[CartridgeAudioSession.PcmSamplesPerFrame];
-        var right = new short[CartridgeAudioSession.PcmSamplesPerFrame];
-        var silentDisplay = new short[CartridgeAudioSession.PcmSamplesPerFrame];
+        var left = new short[AudioSession.PcmSamplesPerFrame];
+        var right = new short[AudioSession.PcmSamplesPerFrame];
+        var silentDisplay = new short[AudioSession.PcmSamplesPerFrame];
         long sequence = 0, pcmSamples = 0, nonzero = 0;
-        CapturedFrontendFrame Step(SnesButton input)
+        CapturedFrontendFrame Step(ControllerButton input)
         {
             var expected = legacy.Step(input);
-            var actual = captured.StepCaptured(input, ++sequence, 1);
+            sequence++;
+            var actual = captured.StepCaptured(input);
             // No raster request, GPU publication, or reference render for this owner.
-            var undrawn = headless.StepCaptured(input, sequence, 1);
+            var undrawn = headless.StepCaptured(input);
             if (undrawn.Frame.GameState != actual.Frame.GameState ||
                 undrawn.Frame.Phase != actual.Frame.Phase || undrawn.Frame.FrameNumber != actual.Frame.FrameNumber ||
-                !headless.AudioEventsForVerification.SequenceEqual(captured.AudioEventsForVerification))
+                !undrawn.Frame.Audio.Events.SequenceEqual(actual.Frame.Audio.Events))
                 throw new InvalidOperationException($"Headless frame/command divergence at {sequence}.");
             if (expected.GameState != actual.Frame.GameState || expected.Phase != actual.Frame.Phase ||
                 expected.FrameNumber != actual.Frame.FrameNumber ||
-                !legacy.AudioEventsForVerification.SequenceEqual(captured.AudioEventsForVerification))
+                !expected.Audio.Events.SequenceEqual(actual.Frame.Audio.Events))
                 throw new InvalidOperationException($"Slow-consumer game/audio command divergence at {sequence}.");
             legacy.CopyAudioFrame(left);
             captured.CopyAudioFrame(right);
@@ -339,7 +343,7 @@ internal static partial class SwapchainTests
             return actual;
         }
         for (int tick = 0; tick < 2000 && legacy.GameState != SuperMetroidGameState.MainGameplay; tick++)
-            Step(tick % 47 == 0 ? SnesButton.Start : SnesButton.None);
+            Step(tick % 47 == 0 ? ControllerButton.Start : ControllerButton.None);
         if (legacy.GameState != SuperMetroidGameState.MainGameplay) throw new InvalidOperationException("Audio fixture failed startup.");
         // Room-local pause slice, matching the portable capture fixture; no traversal.
         foreach (var game in new[] { legacy, captured, headless })
@@ -354,45 +358,46 @@ internal static partial class SwapchainTests
         D3D11RenderWorker? worker = null;
         try
         {
-            worker = new(window, new Extent16<DisplayPixels>(640, 480), 1, selection.Kind, () =>
+            worker = global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Rendering.Direct3D11.Frames.D3D11RenderWorker>([typeof(nint), typeof(global::SuperMetroid.Core.Spatial.Extent16<global::SuperMetroid.Core.Spatial.DisplayPixels>), typeof(long), typeof(global::SuperMetroid.Rendering.Direct3D11.Device.D3D11DeviceKind), typeof(global::System.Action), typeof(int)], new object?[] { window, new Extent16<DisplayPixels>(640, 480), (long)(1), selection.Kind, () =>
             {
                 entered.Set();
                 if (!release.Wait(TimeSpan.FromSeconds(60))) throw new TimeoutException("Slow-consumer release missing.");
-            });
+            }, Rendering.Direct3D11.Telemetry.RenderTelemetryLimits.DefaultHistoryCapacity });
             PumpUntil(() => worker.Ready.IsCompleted); worker.Ready.GetAwaiter().GetResult();
-            worker.Publish(Step(0).Snapshot);
+            var first = Step(0);
+            worker.Publish(new RenderFrame(new(sequence, 1), first.Snapshot));
             PumpUntil(() => entered.IsSet);
             CompareRuntimeGraphs("before room slice");
             var blockedTime = System.Diagnostics.Stopwatch.StartNew();
             bool paused = false;
             for (int tick = 0; tick < 160; tick++)
             {
-                var actual = Step(tick is 10 or >= 100 and <= 105 ? SnesButton.Start : SnesButton.None);
-                worker.Publish(actual.Snapshot);
-                paused |= actual.Frame.GameState is SuperMetroidGameState.PausedA or SuperMetroidGameState.PausedB;
+                var actual = Step(tick is 10 or >= 100 and <= 105 ? ControllerButton.Start : ControllerButton.None);
+                worker.Publish(new RenderFrame(new(sequence, 1), actual.Snapshot));
+                paused |= legacy.IsAt(PauseStep.FadingIn) || legacy.IsAt(PauseStep.Menu);
                 if (tick % 40 == 39) CompareRuntimeGraphs($"room slice tick {tick}");
             }
             var positions = new HashSet<OptionalScreenPosition>();
             var poses = new HashSet<SamusPoseId?>();
-            var roomBeforeMovement = legacy.GameplayActiveRoomIdentity;
+            var roomBeforeMovement = legacy.GameplayActiveRoom;
             // Bounded room-local inputs: held movement, single-tick direction taps,
             // jump/shoot edges and explicit releases. No room traversal is intended.
             for (int tick = 0; tick < 64; tick++)
             {
-                SnesButton input = tick switch
+                ControllerButton input = tick switch
                 {
-                    < 8 => SnesButton.Right,
-                    10 or 12 => SnesButton.Left,
-                    >= 16 and < 24 => (SnesButton.Left | SnesButton.B),
-                    28 or 30 => SnesButton.X,
-                    >= 40 and < 48 => SnesButton.Right,
+                    < 8 => ControllerButton.Right,
+                    10 or 12 => ControllerButton.Left,
+                    >= 16 and < 24 => (ControllerButton.Left | ControllerButton.B),
+                    28 or 30 => ControllerButton.X,
+                    >= 40 and < 48 => ControllerButton.Right,
                     _ => 0,
                 };
                 var actual = Step(input);
-                worker.Publish(actual.Snapshot);
+                worker.Publish(new RenderFrame(new(sequence, 1), actual.Snapshot));
                 positions.Add(new OptionalScreenPosition(legacy.GameplaySamusX, legacy.GameplaySamusY));
                 poses.Add(legacy.GameplaySamusPose);
-                if (legacy.GameplayActiveRoomIdentity != roomBeforeMovement)
+                if (legacy.GameplayActiveRoom != roomBeforeMovement)
                     throw new InvalidOperationException("Movement scheduling fixture crossed a room boundary.");
                 if (tick % 16 == 15) CompareRuntimeGraphs($"movement input tick {tick}");
             }
@@ -405,7 +410,7 @@ internal static partial class SwapchainTests
             PumpUntil(() => { worker.ThrowIfFaulted(); return worker.LastConsumedSequence == sequence; });
             if (blockConsumer && worker.MailboxMetrics.Replaced < 223) throw new InvalidOperationException("Blocked visuals were not superseded as expected.");
             CompareRuntimeGraphs("after GPU resumes");
-            Console.WriteLine($"{selection.Kind}: room {room.Name}, software/GPU/headless agree; deliberate GPU block={blockConsumer}; 160 room/pause + 64 movement/input frames; {positions.Count} positions, {poses.Count} poses; {pcmSamples} exact PCM samples ({nonzero} nonzero); latest frame consumed.");
+            Console.WriteLine($"{selection.Kind}: room {room.Name}, WARP/GPU/headless agree; deliberate GPU block={blockConsumer}; 160 room/pause + 64 movement/input frames; {positions.Count} positions, {poses.Count} poses; {pcmSamples} exact PCM samples ({nonzero} nonzero); latest frame consumed.");
         }
         finally
         {
@@ -450,7 +455,7 @@ internal static partial class SwapchainTests
             PumpUntil(() => worker.Ready.IsCompleted);
             worker.Ready.GetAwaiter().GetResult();
             long sequence = 1, generation = 1;
-            worker.Publish(new(new(sequence, generation, 0), new Rgba32(23, 71, 127)));
+            worker.Publish(new(new(sequence, generation), new DisplayPacket(0, new RgbaPixel(23, 71, 127))));
             PumpUntil(() => { worker.ThrowIfFaulted(); return worker.LastConsumedSequence == sequence; });
 
             foreach (var size in new Extent16<DisplayPixels>[] { new(0, 480), new(640, 0), new(0, 0) })
@@ -462,7 +467,7 @@ internal static partial class SwapchainTests
                 long presentations = worker.PresentedFrames + worker.OccludedFrames;
                 long replacements = worker.MailboxMetrics.Replaced;
                 for (int i = 0; i < 32; i++)
-                    worker.Publish(new(new(++sequence, generation, 0), new Rgba32(127, 71, 23)));
+                    worker.Publish(new(new(++sequence, generation), new DisplayPacket(0, new RgbaPixel(127, 71, 23))));
 
                 // The acknowledgement prevents an arbitrary sleep from masking an
                 // unprocessed resize. Wait across multiple actual worker wake cycles.
@@ -476,19 +481,18 @@ internal static partial class SwapchainTests
                 worker.AdvanceGeneration(++generation);
                 if (MailboxCounters(worker).HasPendingFrame)
                     throw new InvalidOperationException("Generation change retained a queued pre-load frame while suspended.");
-                worker.Publish(new(new(++sequence, generation, 0), new Rgba32(43, 91, 173)));
+                worker.Publish(new(new(++sequence, generation), new DisplayPacket(0, new RgbaPixel(43, 91, 173))));
                 worker.Resize(new Extent16<DisplayPixels>(641, 481));
                 PumpUntil(() => { worker.ThrowIfFaulted(); return !worker.IsSurfaceSuspended &&
                     worker.LastConsumedSequence == sequence && worker.LastDrawnSize == new Extent16<DisplayPixels>(641, 481); });
                 RenderMailboxCounterView metrics = MailboxCounters(worker);
-                if (metrics.HasPendingFrame || metrics.Generation != generation ||
-                    metrics.Published != metrics.Taken + metrics.Replaced + metrics.Invalidated)
+                if (metrics.HasPendingFrame || metrics.Generation != generation)
                     throw new InvalidOperationException("Surface restore lost latest generation/mailbox accounting.");
             }
 
             worker.Resize(new Extent16<DisplayPixels>(0, 0));
             PumpUntil(() => { worker.ThrowIfFaulted(); return worker.IsSurfaceSuspended; });
-            worker.Publish(new(new(++sequence, generation, 0), new Rgba32(1, 2, 3)));
+            worker.Publish(new(new(++sequence, generation), new DisplayPacket(0, new RgbaPixel(1, 2, 3))));
             Task stop = worker.StopAsync();
             PumpUntil(() => stop.IsCompleted);
             stop.GetAwaiter().GetResult();

@@ -1,5 +1,6 @@
-﻿using SuperMetroid.Core.Programs;
+﻿using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Zoa.Artwork;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Zoa;
 
@@ -7,8 +8,8 @@ namespace SuperMetroid.Core.Enemies.Zoa;
 internal static class ZoaAnimationsConstants
 {
     /// <summary>The spritemaps <paramref name="programs"/> show, in authored order with repeats.</summary>
-    internal static IEnumerable<ushort> Spritemaps(params ZoaProgram[] programs) =>
-        programs.SelectMany(program => ZoaAnimations.Programs.Steps(program))
-            .OfType<AnimationProgramStep<ZoaProgram, ZoaFrame, ZoaCue>.ShowStep>()
-            .Select(step => ZoaFrameToolingDefinitions.Spritemap(step.Frame));
+    internal static IEnumerable<ushort> Spritemaps(params ZoaSegment[] programs) =>
+        programs.SelectMany(program => ZoaAnimations.Segments.Beats(program))
+            .OfType<AnimationBeat<EnemyFrameId, ZoaCue>.Frame>()
+            .Select(frame => ZoaFrameToolingDefinitions.Spritemap(frame.Shown));
 }

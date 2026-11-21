@@ -1,4 +1,4 @@
-﻿using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
@@ -9,563 +9,502 @@ using SuperMetroid.Core.Progression;
 namespace SuperMetroid.Core.Bosses.Ridley;
 
 /// <summary>
-/// Ridley's bank-$A6 tail: the segment chain, its flight and pogo controllers, whip aiming,
+/// Ridley's tail: the segment chain, its flight and pogo swings, whip aiming,
 /// terrain probing, Samus contact, and the projectile-blocking joints shared by the Ceres and
 /// Lower Norfair encounters.
 /// </summary>
 [RoomLifetime]
 internal sealed class RidleyTail
 {
-    /// <summary>Exposes the five ordinary Samus projectile slots checked by Ceres whip aiming.</summary>
-    private readonly EnemyFrameContext _frameContext;
-    /// <summary>Replaces shots blocked by tail joints with cartridge dust or dud effects.</summary>
+    /// <summary>Replaces shots blocked by tail joints with dust or dud effects.</summary>
     private readonly EnemyProjectileEngine _projectiles;
-    /// <summary>Supplies the current Ridley body and tail state for post-solve Samus contact.</summary>
-    private readonly RidleyEncounter _ridleyEncounter;
-    /// <summary>Provides the live random word sampled by Ceres curl and pogo whip decisions.</summary>
+    /// <summary>Provides the live random number sampled by Ceres curl and pogo whip decisions.</summary>
     private readonly EnemyRoomBinding _room;
-    /// <summary>Resolves Ridley's body in physical enemy slot zero for tail contact gates.</summary>
-    private readonly EnemySlotTable _slotTable;
 
-    /// <summary>Connects tail kinematics, collision, and encounter control to shared room and projectile state.</summary>
-    internal RidleyTail(EnemyFrameContext frameContext, EnemyProjectileEngine projectiles, RidleyEncounter ridleyEncounter, EnemyRoomBinding room, EnemySlotTable slotTable)
+    /// <summary>Connects tail kinematics and collision to shared room and projectile state.</summary>
+    internal RidleyTail(EnemyProjectileEngine projectiles, EnemyRoomBinding room)
     {
-        _frameContext = frameContext;
         _projectiles = projectiles;
-        _ridleyEncounter = ridleyEncounter;
         _room = room;
-        _slotTable = slotTable;
     }
 
     /// <summary>
-    /// Ports the neutral-tail controller at $A6:CBC0-$CCBC, the segment update at $D09F,
-    /// and the position/distance chains at $CEBA/$CF5A. The retail routine deliberately
-    /// adds the preceding segment's low-byte angle when deriving every later offset;
-    /// retaining that documented anomaly is why the tail curls and rotates at the same
-    /// rate as the cartridge.
+    /// Moves the tail: the neutral tail's swing, the segment update,
+    /// and the position/distance chains. The swing adds the preceding segment's direction to
+    /// every later segment's offset, so the tail curls and rotates at the game's rate.
     /// </summary>
+    /// <param name="place">Ridley's body.</param>
+    /// <param name="state">Ridley's state.</param>
+    /// <param name="samus">Samus, whom the tail follows and whips at.</param>
+    /// <param name="samusProjectiles">Samus's beams and missiles, a missile among which the Ceres whip may aim at instead.</param>
     internal void TickRidleyTail(
-        RoomEnemySlot slot,
-        RidleyEnemyState state,
-        SamusState? samus)
+        RoomEnemyPlace place,
+        RidleyEncounterState state,
+        SamusState samus,
+        SamusProjectileSystem samusProjectiles)
     {
-        if (state.TailSegments.Length != 7)
-            throw new InvalidDataException("Ceres Ridley requires seven native tail segments.");
-
-        if (state.TailFunctionIndex != RidleyTailFunction.None)
+        if (state.Tail.Action != RidleyTailAction.None)
         {
-            state.TailMinimumClockwiseAngle = RidleyTailDefinitions.MinimumClockwise(state.FacingDirection);
-            state.TailMaximumCounterClockwiseAngle = RidleyTailDefinitions.MaximumCounterClockwise(state.FacingDirection);
+            state.Tail.MinimumClockwiseAngle = RidleyTailReach.MinimumClockwise(state.Flight.FacingDirection);
+            state.Tail.MaximumCounterClockwiseAngle = RidleyTailReach.MaximumCounterClockwise(state.Flight.FacingDirection);
 
-            if (state.TailFunctionIndex == RidleyTailFunction.Neutral)
+            if (state.Tail.Action == RidleyTailAction.Neutral)
             {
-                HandleCeresRidleyNeutralTailControl(slot, state, samus);
-                for (int index = 0; index < state.TailSegments.Length; index++)
-                    TickRidleyTailSegment(state, index);
+                HandleRidleyNeutralTailControl(place, state, samus, samusProjectiles);
+                foreach (RidleyTailLink link in state.Tail.Links)
+                    TickRidleyTailLink(state.Tail, link);
             }
             else
-                TickRidleyPogoTail(slot, state, samus);
+                TickRidleyPogoTail(place, state, samus);
         }
 
-        // $CAF5 always composes positions, but only the selected tail controller
-        // updates offsets. Function zero and stagger/stop returns retain them.
-        RidleyTailSegment first = state.TailSegments[0];
-        ushort firstY = unchecked((ushort)(slot.Position.Y.Whole + first.Offset.Y + 16));
-        ushort firstX = state.FacingDirection switch
+        // The tail composition always composes positions, but only the selected tail action
+        // updates offsets. With no tail action, and on the stagger and stop returns, the offsets stay.
+        RidleyTailLink tailBase = state.Tail.Base;
+        Position16<RoomPixels> tailRoot = place.Position.Whole + RidleyTailDefinitions.HipBelowBody;
+        tailBase.Position = state.Flight.FacingDirection switch
         {
-            RidleyFacing.Left => unchecked((ushort)(slot.Position.X.Whole + 32 + first.Offset.X)),
-            RidleyFacing.Turning => slot.Position.X.Whole,
-            RidleyFacing.Right => unchecked((ushort)(slot.Position.X.Whole - 32 + first.Offset.X)),
+            RidleyFacing.Left => tailRoot + RidleyTailDefinitions.HipBehindBodyFacingLeft + tailBase.Offset,
+            RidleyFacing.Turning => (tailRoot + tailBase.Offset).WithX(place.Position.X.Whole),
+            RidleyFacing.Right => tailRoot + RidleyTailDefinitions.HipBehindBodyFacingLeft.MirroredX() + tailBase.Offset,
             _ => throw new InvalidOperationException(
-                $"Undefined {nameof(RidleyFacing)} {(int)state.FacingDirection}."),
+                $"Undefined {nameof(RidleyFacing)} {state.Flight.FacingDirection}."),
         };
-        first.Position = new Position16<RoomPixels>(firstX, firstY);
 
-        for (int index = 1; index < state.TailSegments.Length; index++)
+        for (RidleyTailLink previous = tailBase; previous.Next is { } link; previous = link)
         {
-            RidleyTailSegment previous = state.TailSegments[index - 1];
-            RidleyTailSegment current = state.TailSegments[index];
-            Position16<RoomPixels> chained = previous.Position + current.Offset;
-            current.Position = state.FacingDirection == RidleyFacing.Turning
-                ? chained.WithX(slot.Position.X.Whole)
+            Position16<RoomPixels> chained = previous.Position + link.Offset;
+            link.Position = state.Flight.FacingDirection == RidleyFacing.Turning
+                ? chained.WithX(place.Position.X.Whole)
                 : chained;
         }
 
-        UpdateRidleyTailDistances(state);
-        if (samus is not null)
-            ResolveRidleyTailSamusContact(samus);
+        UpdateRidleyTailDistances(state.Tail);
+        ResolveRidleyTailSamusContact(place, state, samus);
     }
 
     /// <summary>
-    /// Replays <c>HandleRidleyTailWhip</c> and <c>HandleRidleyTailFlingTrigger</c>. Ceres
+    /// Runs Ridley's tail whip and its fling trigger. Ceres
     /// disables random/proximity flings only during the swoop, then sets a one-shot request
     /// at its lowest point so the tail snaps toward Samus as Ridley charges back upward.
     /// </summary>
-    internal void HandleCeresRidleyNeutralTailControl(
-        RoomEnemySlot slot,
-        RidleyEnemyState state,
-        SamusState? samus)
+    private void HandleRidleyNeutralTailControl(
+        RoomEnemyPlace place,
+        RidleyEncounterState state,
+        SamusState samus,
+        SamusProjectileSystem samusProjectiles)
     {
-        bool allActive = state.TailSegments.All(segment => segment.Active);
+        bool allActive = state.Tail.Links.All(link => link.Active);
         if (allActive)
         {
-            bool targetsIdle = state.ClockwiseWhipTarget is null && state.CounterClockwiseWhipTarget is null;
-            if (state.TailWhipRequest != 0 && targetsIdle)
+            bool targetsIdle = state.Tail.ClockwiseWhipTarget is null && state.Tail.CounterClockwiseWhipTarget is null;
+            bool ordered = state.Tail.Whip.Take();
+            if (ordered && targetsIdle)
             {
-                AimCeresRidleyTailWhip(state, samus, unchecked(new SnesByteAngle((byte)(state.TailWhipRequest - 1))));
+                AimRidleyTailWhip(state, samus, samusProjectiles, turnsBeyond: 0);
             }
-            else if (state.IdleTailWhipEnabled)
+            else if (state.Tail.IdleWhipEnabled)
             {
-                // Read the existing seed; this branch never advances the cartridge RNG.
-                if ((SnesLittleEndian.LowByte(_room.Random.Read())) >= 240)
-                    AimCeresRidleyTailWhip(state, samus, unchecked(new SnesByteAngle((byte)(state.TailWhipRequest - 1))));
-                else if (samus is not null && Math.Abs((short)(samus.Position.X.Whole - slot.Position.X.Whole)) < 128)
-                    AimCeresRidleyTailWhip(state, samus, additionalAngle: new SnesByteAngle(0));
+                // An idle whip reads the random number as it stands and never advances it.
+                // An idle random whip with no request pending aims one whole turn short of a requested one.
+                if (RidleyRandomDefinitions.TailWhips.IsTakenBy(_room.Random.Read()))
+                    AimRidleyTailWhip(state, samus, samusProjectiles, turnsBeyond: ordered ? 0 : -1);
+                else if (Math.Abs(samus.Position.X.Whole - place.Position.X.Whole) < RidleyTailDefinitions.WhipRange)
+                    AimRidleyTailWhip(state, samus, samusProjectiles, turnsBeyond: 0);
             }
-
-            state.TailWhipRequest = 0;
         }
 
-        if (state.TailSegments.Any(segment => segment.Active))
+        if (state.Tail.Links.Any(link => link.Active))
             return;
 
-        // Once a wave/whip has propagated through all seven parts, neutral AI starts the
-        // next wave at the base and retires both old targets. Samus's X half selects the
-        // exact one- or two-unit angular delta used by `$A6:CC6B-$CC79`.
-        state.TailSegments[0].Active = true;
-        state.ClockwiseWhipTarget = null;
-        state.CounterClockwiseWhipTarget = null;
-        state.TailAngleDelta = samus is not null && samus.Position.X.Whole < 112 ? 1 : 2;
+        // Once a wave/whip has propagated through every link, neutral AI starts the next wave at the base and retires
+        // both old targets. Where Samus stands selects the slow or fast neutral swing.
+        state.Tail.Base.Activate();
+        state.Tail.ClockwiseWhipTarget = null;
+        state.Tail.CounterClockwiseWhipTarget = null;
+        state.Tail.SwingStep = samus.Position.X.Whole < RidleyTailDefinitions.FastNeutralSwingFromX
+            ? RidleyTailDefinitions.SlowNeutralSwing
+            : RidleyTailDefinitions.FastNeutralSwing;
     }
 
-    /// <summary>Aims the Ceres tail at Samus or a nearby missile, clamping targets that would pass through Ridley's body.</summary>
-    internal void AimCeresRidleyTailWhip(
-        RidleyEnemyState state,
-        SamusState? samus,
-        SnesByteAngle additionalAngle)
+    /// <summary>
+    /// Aims the Ceres tail at Samus or a nearby missile, clamping targets that would pass through Ridley's body. The
+    /// target's direction is counted in the turn ending at straight down for a left-facing (clockwise) whip and in the
+    /// turn starting there for a right-facing (counterclockwise) one, then moved <paramref name="turnsBeyond"/> whole
+    /// turns further along the whip's swing; a negative count lies that many turns short. Only the order against the
+    /// root's angle and the turns the whip sweeps change: the target still points the same way.
+    /// </summary>
+    /// <param name="state">Ridley's state.</param>
+    /// <param name="samus">Samus, whom the whip aims at.</param>
+    /// <param name="samusProjectiles">Samus's beams and missiles; a missile near the tail tip draws the whip instead.</param>
+    /// <param name="turnsBeyond">The whole turns the target lies past the whip's swing, or short of it when negative.</param>
+    private static void AimRidleyTailWhip(
+        RidleyEncounterState state,
+        SamusState samus,
+        SamusProjectileSystem samusProjectiles,
+        int turnsBeyond)
     {
-        // Facing direction one is the front-facing transition art. `$A6:D1A4` returns
-        // without installing a target in that state, and fight mode zero likewise blocks
-        // the attack before liftoff.
-        if (samus is null || state.FacingDirection == RidleyFacing.Turning || state.FightMode == RidleyFightMode.NotFighting)
+        // Ridley turning to face the screen aims no whip, and the fight's opening mode likewise blocks the whip before
+        // liftoff.
+        if (state.Flight.FacingDirection == RidleyFacing.Turning || state.FightMode == RidleyFightMode.NotFighting)
             return;
 
-        RidleyTailSegment root = state.TailSegments[0];
-        ushort targetX = samus.Position.X.Whole;
-        ushort targetY = unchecked((ushort)(samus.Position.Y.Whole + 24));
-        // $D242 scans only the five ordinary projectile slots, first match wins.
-        if (_frameContext.SamusProjectiles is { } projectiles && projectiles.SlotTable.ProjectileCounter > 0)
-        {
-            RidleyTailSegment tip = state.TailSegments[6];
-            foreach (var projectile in projectiles.Slots.Take(5))
-            {
-                if (projectile.PackedType.Family is not (SamusProjectileFamily.Missile or SamusProjectileFamily.SuperMissile)) continue;
-                if (Math.Abs((short)(projectile.Position.X.Whole - tip.Position.X)) - projectile.Radius.X >= 64 ||
-                    Math.Abs((short)(projectile.Position.Y.Whole - tip.Position.Y)) - projectile.Radius.Y >= 64) continue;
-                targetX = projectile.Position.X.Whole;
-                targetY = projectile.Position.Y.Whole;
-                break;
-            }
-        }
-        byte targetByte = EnemyMath.CalculateCartridgeAngle(
-            new(unchecked((short)(targetX - root.Position.X)), unchecked((short)(targetY - root.Position.Y)))).ToTableAngle().AddTableUnits(SnesByteAngle.QuarterTurn.RawValue).RawValue;
-        ushort additional = additionalAngle.ToAngle().RawValue;
+        RidleyTailLink root = state.Tail.Base;
+        Position16<RoomPixels> aim = samus.Position.Whole + RidleyTailDefinitions.WhipAimOnSamus;
+        RidleyTailLink tip = state.Tail.Tip;
+        SamusProjectile? missile = RidleyTailMissileTarget.Target(
+            samusProjectiles.Pool.ShotCount.Count,
+            samusProjectiles.Shots,
+            projectile => projectile.Occupant is { } held &&
+                held.Type.Family is SamusProjectileFamily.Missile or SamusProjectileFamily.SuperMissile &&
+                Math.Abs((projectile.Position.Whole - tip.Position).X) - projectile.Radius.X < RidleyTailDefinitions.MissileWhipReach &&
+                Math.Abs((projectile.Position.Whole - tip.Position).Y) - projectile.Radius.Y < RidleyTailDefinitions.MissileWhipReach);
+        if (missile is not null)
+            aim = missile.Position.Whole;
+        TrigonometryAngle targetDirection = EnemyMath.CalculateAimAngle(aim - root.Position).TurnedBy(TrigonometryAngle.QuarterTurn);
 
-        if (state.FacingDirection == RidleyFacing.Left)
+        if (state.Flight.FacingDirection == RidleyFacing.Left)
         {
-            // Facing-left Ridley cannot aim through his own body. Angles inside the
-            // forbidden forward interval clamp to $E8 before bank-$3F expansion.
-            if (targetByte is >= RidleyTailDefinitions.ForbiddenForwardStart and < RidleyTailDefinitions.ForbiddenForwardEnd)
-                targetByte = RidleyTailDefinitions.ForbiddenForwardEnd;
-            ushort target = unchecked((ushort)(RidleyTailDefinitions.LeftWhipTargetBase + targetByte - additional));
+            // Facing-left Ridley cannot aim through his own body. Directions inside the
+            // forbidden forward interval clamp to its end.
+            if (RidleyTailReach.AimsThroughBody(targetDirection))
+                targetDirection = RidleyTailDefinitions.ForbiddenForwardEnd;
+            RidleyTailAngle target = RidleyTailDefinitions.LeftWhipTargetBase
+                .TurnedByWholeTurns(-turnsBeyond)
+                .TurnedCounterclockwise(targetDirection);
             if (target < root.Angle)
             {
-                state.ClockwiseWhipTarget = target;
-                state.TailAngleDelta = 8;
+                state.Tail.ClockwiseWhipTarget = target;
+                state.Tail.SwingStep = RidleyTailDefinitions.WhipSwing;
             }
         }
         else
         {
-            if (targetByte is >= RidleyTailDefinitions.ForbiddenForwardStart and < RidleyTailDefinitions.ForbiddenForwardEnd)
-                targetByte = RidleyTailDefinitions.ForbiddenForwardStart;
-            ushort target = unchecked((ushort)(RidleyTailDefinitions.RightWhipTargetBase + targetByte + additional));
+            if (RidleyTailReach.AimsThroughBody(targetDirection))
+                targetDirection = RidleyTailDefinitions.ForbiddenForwardStart;
+            RidleyTailAngle target = RidleyTailDefinitions.RightWhipTargetBase
+                .TurnedByWholeTurns(turnsBeyond)
+                .TurnedCounterclockwise(targetDirection);
             if (target >= root.Angle)
             {
-                state.CounterClockwiseWhipTarget = target;
-                state.TailAngleDelta = 8;
+                state.Tail.CounterClockwiseWhipTarget = target;
+                state.Tail.SwingStep = RidleyTailDefinitions.WhipSwing;
             }
         }
     }
 
-    /// <summary>Advances one joint's stagger angle and active whip direction toward the shared target.</summary>
-    internal static void TickRidleyTailSegment(RidleyEnemyState state, int index)
+    /// <summary>
+    /// Advances one link's stagger and swing toward the shared target. In both directions a step that lands exactly on
+    /// the limit or target counts as reaching it. A link that has swung its spacing starts the next link swinging its way.
+    /// </summary>
+    private static void TickRidleyTailLink(RidleyTailState tail, RidleyTailLink link)
     {
-        RidleyTailSegment segment = state.TailSegments[index];
-        if (segment.Active)
+        if (link.Active)
         {
-            if (segment.StaggerAngle < state.IdealInterSegmentTailAngle)
+            if (!link.StartedNextLink)
             {
-                segment.StaggerAngle += state.TailAngleDelta;
-                return;
-            }
-
-            if (segment.StaggerAngle != RidleyTailDefinitions.StaggerPropagated)
-            {
-                segment.StaggerAngle = RidleyTailDefinitions.StaggerPropagated;
-                if (index + 1 < state.TailSegments.Length)
+                if (link.Stagger < tail.IdealLinkSpacing)
                 {
-                    state.TailSegments[index + 1].Active = true;
-                    state.TailSegments[index + 1].Clockwise = segment.Clockwise;
+                    link.Stagger += tail.SwingStep;
+                    return;
+                }
+
+                link.Swing = RidleyTailLinkSwing.Swinging;
+                if (link.Next is { } next)
+                {
+                    next.Activate();
+                    next.SwingDirection = link.SwingDirection;
                 }
             }
 
-            if (segment.Clockwise)
+            RotationDirection direction = link.SwingDirection;
+            RidleyTailAngle swung = link.Angle.Turned(direction, tail.SwingStep);
+            RidleyTailAngle limit = tail.SwingLimit(direction);
+            if (tail.WhipTarget(direction) is { } target)
             {
-                if (state.ClockwiseWhipTarget is int clockwiseTarget)
+                link.TargetDistance = RidleyTailDefinitions.WhipDistance;
+                if (swung.Reaches(target, direction))
                 {
-                    segment.TargetDistance = RidleyTailDefinitions.WhipDistance;
-                    int next = segment.Angle - state.TailAngleDelta - 1;
-                    if (next < clockwiseTarget)
+                    // The leading link of the whip stops on its target; a link whose predecessor still swings turns
+                    // back from the limit instead.
+                    if (link.Previous is not { Active: true })
                     {
-                        if (index == 0 || !state.TailSegments[index - 1].Active)
-                        {
-                            segment.Angle = clockwiseTarget;
-                            DeactivateRidleyTailSegment(segment);
-                            return;
-                        }
-                        segment.Clockwise = false;
-                        segment.Angle = state.TailMinimumClockwiseAngle.RawValue;
+                        link.Angle = target;
+                        DeactivateRidleyTailLink(link);
+                        return;
                     }
-                    else
-                    {
-                        segment.Angle = unchecked((ushort)(next + 1));
-                    }
+                    link.SwingDirection = direction.Reversed();
+                    link.Angle = limit;
                 }
                 else
                 {
-                    int next = segment.Angle - state.TailAngleDelta - 1;
-                    if (next < state.TailMinimumClockwiseAngle.RawValue)
-                    {
-                        segment.Clockwise = false;
-                        segment.Angle = state.TailMinimumClockwiseAngle.RawValue;
-                    }
-                    else
-                    {
-                        segment.Angle = unchecked((ushort)(next + 1));
-                    }
+                    link.Angle = swung;
                 }
+            }
+            else if (swung.Reaches(limit, direction))
+            {
+                link.SwingDirection = direction.Reversed();
+                link.Angle = limit;
             }
             else
             {
-                int next = segment.Angle + state.TailAngleDelta;
-                if (state.CounterClockwiseWhipTarget is int counterClockwiseTarget)
-                {
-                    segment.TargetDistance = RidleyTailDefinitions.WhipDistance;
-                    if (next >= counterClockwiseTarget)
-                    {
-                        if (index == 0 || !state.TailSegments[index - 1].Active)
-                        {
-                            segment.Angle = counterClockwiseTarget;
-                            DeactivateRidleyTailSegment(segment);
-                            return;
-                        }
-                        segment.Clockwise = true;
-                        segment.Angle = state.TailMaximumCounterClockwiseAngle.RawValue;
-                    }
-                    else
-                    {
-                        segment.Angle = unchecked((ushort)next);
-                    }
-                }
-                else
-                {
-                    if (next >= state.TailMaximumCounterClockwiseAngle.RawValue)
-                    {
-                        segment.Clockwise = true;
-                        segment.Angle = state.TailMaximumCounterClockwiseAngle.RawValue;
-                    }
-                    else
-                    {
-                        segment.Angle = unchecked((ushort)next);
-                    }
-                }
+                link.Angle = swung;
             }
         }
 
-        UpdateRidleyTailSegmentOffset(state, index);
+        UpdateRidleyTailLinkOffset(link);
     }
 
     /// <summary>
-    /// Converts one segment's current polar angle/distance into the relative Cartesian
-    /// offset consumed by $A6:CEBA. This is deliberately independent of the segment's active
-    /// flag: inactive tail pieces keep their established pose rather than collapsing.
+    /// Converts one link's current polar angle/distance into the relative Cartesian offset the tail composition consumes.
+    /// This is deliberately independent of the link's active flag: inactive links keep their established pose rather
+    /// than collapsing.
     /// </summary>
-    private static void UpdateRidleyTailSegmentOffset(RidleyEnemyState state, int index)
+    private static void UpdateRidleyTailLinkOffset(RidleyTailLink link)
     {
-        RidleyTailSegment segment = state.TailSegments[index];
-        byte angle = unchecked((byte)segment.Angle);
-        if (index != 0)
-            angle = unchecked((byte)(angle + state.TailSegments[index - 1].Angle));
-        int distanceInPixels = SnesEightEight.WholeOf(segment.Distance);
-        // $A9:C46C reads the middle/high bytes of the signed Mode 7 product.
-        // An arithmetic shift preserves its floor for negative fractional pixels.
-        segment.Offset = new Offset16<RoomPixels>(
-            unchecked((short)(SnesEightEight.Multiply(distanceInPixels, EnemyTrigonometryTables.SignedSine(new SnesByteAngle(angle))))),
-            unchecked((short)(SnesEightEight.Multiply(distanceInPixels, EnemyTrigonometryTables.SignedSine(unchecked(new SnesByteAngle((byte)(angle + 64))))))));
+        TrigonometryAngle angle = link.PointingDirection;
+        int distanceInPixels = link.Distance.WholePixels;
+        // Each link's offset is its rotated distance in whole pixels, rounded down:
+        // a negative fractional pixel rounds toward the more negative whole pixel.
+        link.Offset = new Offset16<RoomPixels>(
+            UnitComponent.SineOf(angle).ReachRoundedDownOf(distanceInPixels),
+            UnitComponent.SineOf(angle.TurnedBy(TrigonometryAngle.QuarterTurn)).ReachRoundedDownOf(distanceInPixels));
     }
 
-    /// <summary>Ends a joint's active whip and flips its movement direction for the next activation.</summary>
-    private static void DeactivateRidleyTailSegment(RidleyTailSegment segment)
+    /// <summary>Ends a link's active whip and flips its swing for the next activation.</summary>
+    private static void DeactivateRidleyTailLink(RidleyTailLink link)
     {
-        segment.Active = false;
-        segment.StaggerAngle = 0;
-        segment.Clockwise = !segment.Clockwise;
-    }
-
-    /// <summary>Ports the six extend/shrink records at <c>$A6:CF5A-$D09E</c>.</summary>
-    internal static void UpdateRidleyTailDistances(RidleyEnemyState state)
-    {
-        for (int index = 1; index < state.TailSegments.Length; index++)
-        {
-            RidleyTailSegment segment = state.TailSegments[index];
-            if (segment.TargetDistance != 0)
-            {
-                if (segment.TargetDistance < segment.Distance)
-                    segment.TargetDistance = 0;
-                segment.Distance = Math.Min(
-                    RidleyTailDefinitions.MaximumDistance(index),
-                    segment.Distance + state.TailExtensionSpeed);
-            }
-            else if (segment.Distance > RidleyTailDefinitions.RestDistance(index))
-            {
-                // Half a pixel per update; every rest length is at least two pixels, so a shrinking link never passes zero.
-                segment.Distance -= 128;
-            }
-        }
-    }
-
-    /// <summary>Creates the seven-link tail at its cataloged rest lengths and sequential initial angles.</summary>
-    internal static RidleyTailSegment[] CreateInitialRidleyTailSegments()
-    {
-        // Each successive link begins one ideal angular separation beyond its predecessor.
-        // The chosen base/shaft/tip lengths remain required inputs in the tail catalog.
-        var segments = new RidleyTailSegment[7];
-        for (int index = 0; index < segments.Length; index++)
-        {
-            segments[index] = new RidleyTailSegment
-            {
-                Clockwise = true,
-                Distance = RidleyTailDefinitions.RestDistance(index),
-                Angle = RidleyTailDefinitions.InitialAngle(index),
-                StaggerAngle = 17,
-            };
-        }
-        return segments;
+        link.Swing = RidleyTailLinkSwing.Resting;
+        link.Stagger = RidleyTailTurn.None;
+        link.SwingDirection = link.SwingDirection.Reversed();
     }
 
     /// <summary>
-    /// <c>RandomlyUpdateRidleyTailCurliness</c> ($A6:A2BD): when the live RNG word is at
-    /// least $FF00 (sampled, not advanced), the ideal inter-segment tail angle becomes its
-    /// low nibble plus seven plus the compare's set carry, so $08..$17.
+    /// Extends each shaft link and the tip toward its target distance, up to its longest, or shrinks one longer than its
+    /// rest length back toward it. The base holds its length and takes no part.
     /// </summary>
-    internal void RandomlyUpdateCeresRidleyTailCurliness(RidleyEnemyState state)
+    private static void UpdateRidleyTailDistances(RidleyTailState tail)
+    {
+        foreach (RidleyTailLink link in tail.Links.Skip(1))
+        {
+            if (link.TargetDistance is { } target)
+            {
+                if (target < link.Distance)
+                    link.TargetDistance = null;
+                // The link stops at its longest distance.
+                link.Distance = SignedEightEight.Min(link.LongestDistance, link.Distance + tail.ExtensionSpeed);
+            }
+            else if (link.Distance > link.RestDistance)
+            {
+                // Every rest length is at least two pixels, so a shrinking link never passes zero.
+                link.Distance -= RidleyTailDefinitions.ShrinkStep;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Randomly updates the tail's curliness: when the live random number falls in its roll's top outcome (sampled, not
+    /// advanced), the ideal link spacing becomes the least curly spacing plus the curliness roll.
+    /// </summary>
+    internal void RandomlyUpdateCeresRidleyTailCurliness(RidleyTailState tail)
     {
         int random = _room.Random.Read();
-        if (SnesLittleEndian.HighByte(random) != byte.MaxValue)
+        if (!RidleyRandomDefinitions.TailCurlinessChanges.IsTakenBy(random))
             return;
-        state.IdealInterSegmentTailAngle = random % 16 + 7 + 1;
+        tail.IdealLinkSpacing = RidleyTailDefinitions.LeastCurlyLinkSpacing + RidleyTailTurn.OfSteps(RidleyRandomDefinitions.TailCurliness.Of(random));
     }
 
     /// <summary>Applies tail-tip contact damage after joint positions are solved, unless Ridley carries Samus or collision is disabled.</summary>
-    internal bool ResolveRidleyTailSamusContact(SamusState samus)
+    /// <param name="body">Ridley's body, whose contact decides whether the tail meets Samus.</param>
+    /// <param name="state">Ridley's encounter.</param>
+    /// <param name="samus">Samus.</param>
+    private static void ResolveRidleyTailSamusContact(RoomEnemyPlace body, RidleyEncounterState state, SamusState samus)
     {
-        RoomEnemySlot body = _slotTable.Slots[0];
-        RidleyEnemyState? state = _ridleyEncounter.Ridley;
-        // $A6:CAF5 checks the newly solved tail, independently of the earlier
+        // The tail composition checks the newly solved tail, independently of the earlier
         // extended-body contact pass, and never damages Samus while carrying her.
-        if (state is null || state.GrabState != RidleyGrabState.Released || !samus.InvincibilityTimer.IsZero ||
-            body.Properties.HasAny(EnemyProperties.IgnoreSamusCollision) ||
-            !state.MovementAnimationEnabled || state.TailSegments.Length != 7)
-            return false;
-        RidleyTailSegment tip = state.TailSegments[6];
-        int dx = Math.Abs(unchecked((short)(samus.Position.X.Whole - tip.Position.X)));
-        int dy = Math.Abs(unchecked((short)(samus.Position.Y.Whole - tip.Position.Y)));
-        if (dx >= samus.Kinematics.Radius.X + 14 || dy >= samus.Kinematics.Radius.Y + 14)
-            return false;
-        EnemyCollision.ApplyNormalEnemyTouchDamage(samus, checked((ushort)state.TailDamage), tip.Position.X);
-        return true;
+        if (state.CarriesSamus || !samus.InvincibilityTimer.IsZero ||
+            body.Contact.HasAny(EnemyContact.IgnoresSamus) ||
+            !state.MovementAnimationEnabled)
+            return;
+        RidleyTailLink tip = state.Tail.Tip;
+        // Ceres Ridley's retreat carries his tail above his chamber, so the tip is measured by its displacement from Samus.
+        Offset16<RoomPixels> fromTip = samus.Position.Whole - tip.Position;
+        int dx = Math.Abs(fromTip.X);
+        int dy = Math.Abs(fromTip.Y);
+        if (dx >= samus.Kinematics.Radius.X + RidleyTailDefinitions.TipTouchReach || dy >= samus.Kinematics.Radius.Y + RidleyTailDefinitions.TipTouchReach)
+            return;
+        EnemyCollision.ApplyOrdinaryTouchDamage(samus, state.Tail.Damage, tip.Position.X);
     }
 
-    /// <summary>Probes the tip and four inner joints at their native downward offsets for solid room blocks.</summary>
+    /// <summary>
+    /// Probes the tip and then the four shaft links nearest it, from the tip inward, at their downward offsets for solid
+    /// room blocks.
+    /// </summary>
     internal static bool RidleyTailTouchesTerrain(
-        RidleyEnemyState state,
-        RoomLevelData? level)
+        RidleyTailState tail,
+        RoomLevelData level)
     {
-        if (level is null || state.TailSegments.Length != 7)
-            return false;
-
-        // $B7E7 samples the tip and the next four joints with the exact +16/+18 Y probes.
-        int tipIndex = state.TailSegments.Length - 1;
-        for (int index = tipIndex; index >= 2; index--)
+        // The tail's floor check samples below the tip and below each shaft link, by their floor probes.
+        if (ProbeTouchesTerrain(tail.Tip.Position + RidleyTailDefinitions.TipFloorProbe, level))
+            return true;
+        foreach (RidleyTailLink link in tail.Shaft.Reverse().Take(RidleyTailDefinitions.FloorProbingShaftLinks))
         {
-            RidleyTailSegment segment = state.TailSegments[index];
-            ushort x = segment.Position.X;
-            ushort y = unchecked((ushort)(segment.Position.Y + (index == tipIndex ? 16 : 18)));
-            if ((x >> 4) >= level.Size.X || (y >> 4) >= level.Size.Y)
-                continue;
-            if (level.GetCollisionBlockAtPixel(new Position16<RoomPixels>(x, y)).CollisionType != 0)
+            if (ProbeTouchesTerrain(link.Position + RidleyTailDefinitions.ShaftFloorProbe, level))
                 return true;
         }
         return false;
     }
 
+    /// <summary>Whether <paramref name="probe"/> lies on a solid block inside the room; a probe outside the room touches nothing.</summary>
+    private static bool ProbeTouchesTerrain(Position16<RoomPixels> probe, RoomLevelData level) =>
+        RoomGridConversions.PixelToBlock(probe.X) < level.Size.X && RoomGridConversions.PixelToBlock(probe.Y) < level.Size.Y &&
+        level.GetCollisionBlockAtPixel(probe).CollisionType != RoomCollisionType.Air;
+
     /// <summary>
-    /// Ports $A6:D3F9. A facing instruction restores the seven rest distances before
-    /// reflecting angles around $8000 and setting clockwise movement. The offset words
-    /// remain untouched until the following tail controller update.
+    /// Mirrors the tail. A facing step restores every link's rest length before reflecting its angle about straight down
+    /// and setting it swinging clockwise. The offsets remain untouched until the tail's following update.
     /// </summary>
-    internal static void MirrorRidleyTail(RidleyEnemyState state)
+    internal static void MirrorRidleyTail(RidleyTailState tail)
     {
-        for (int index = 0; index < state.TailSegments.Length; index++)
+        foreach (RidleyTailLink link in tail.Links)
         {
-            RidleyTailSegment segment = state.TailSegments[index];
-            segment.Distance = RidleyTailDefinitions.RestDistance(index);
-            segment.Angle = unchecked((ushort)(RidleyTailDefinitions.MirrorAxisAngle.RawValue - segment.Angle));
-            segment.Clockwise = true;
+            link.Distance = link.RestDistance;
+            link.Angle = link.Angle.Mirrored();
+            link.SwingDirection = RotationDirection.Clockwise;
         }
     }
 
     /// <summary>
-    /// Ports $A6:E088. Only the final two solved tail joints are live in retail code: a
-    /// radius-14 tip followed by a radius-10 inner segment. A hit is snapped to the joint,
-    /// marked consumed, and replaced by the cartridge's dust/dud actor; Ridley's health is
+    /// Resolves shots against the tail. Only the tip and the inner joint block shots, each within its armour's reach
+    /// (<see cref="RidleyTailDefinitions.TipArmourReach"/>, <see cref="RidleyTailDefinitions.InnerJointArmourReach"/>). A hit is snapped to the joint,
+    /// marked consumed, and replaced by the game's dust/dud actor; Ridley's health is
     /// never consulted because the tail is armor rather than another body hitbox.
     /// </summary>
     internal void ResolveRidleyTailProjectileHits(
-        RoomEnemySlot body,
-        RidleyEnemyState state,
+        RoomEnemyPlace body,
+        RidleyTailState tail,
         SamusProjectileSystem projectiles)
     {
-        if (body.Properties.HasAny(EnemyProperties.IgnoreSamusCollision) ||
-            state.TailSegments.Length != 7)
-        {
+        if (body.Contact.HasAny(EnemyContact.IgnoresSamus))
             return;
-        }
 
         if (TryBlockProjectileAtRidleyTailJoint(
-                state.TailSegments[6],
-                radius: 14,
+                tail.Tip,
+                radius: RidleyTailDefinitions.TipArmourReach,
                 projectiles))
         {
             return;
         }
 
         _ = TryBlockProjectileAtRidleyTailJoint(
-            state.TailSegments[5],
-            radius: 10,
+            tail.InnerJoint,
+            radius: RidleyTailDefinitions.InnerJointArmourReach,
             projectiles);
     }
 
-    /// <summary>Consumes the first colliding ordinary beam or missile slot at one armored joint and spawns its impact effect.</summary>
+    /// <summary>Consumes the first colliding ordinary beam or missile at one armored joint and spawns its impact effect.</summary>
     private bool TryBlockProjectileAtRidleyTailJoint(
-        RidleyTailSegment joint,
-        ushort radius,
+        RidleyTailLink joint,
+        int radius,
         SamusProjectileSystem projectiles)
     {
-        // CheckForProjectileCollisionWithRectangle scans the five ordinary native slots in
-        // ascending order. Its signed-type gate admits active beam/missile/super records and
-        // rejects bomb, power-bomb, and already-converted impact families.
-        foreach (SamusProjectileSlot projectile in projectiles.Slots)
+        // Samus's shots are checked in shot-place order: beams, missiles and Super Missiles count; bombs, Power Bombs
+        // and shots already exploding do not.
+        foreach (SamusProjectile projectile in projectiles.Shots)
         {
-            int typeNibble = SamusProjectileFamilies.IndexOf(projectile.PackedType.Raw);
-            if (!projectile.HasEnemyCollisionPayload ||
-                unchecked((short)projectile.Type) >= 0 ||
-                typeNibble >= 3)
+            if (projectile.Occupant is not { HasEnemyCollisionPayload: true } held)
             {
                 continue;
             }
 
-            int xDistance = Math.Abs(unchecked((short)(projectile.Position.X.Whole - joint.Position.X)));
-            int yDistance = Math.Abs(unchecked((short)(projectile.Position.Y.Whole - joint.Position.Y)));
+            Offset16<RoomPixels> fromJoint = projectile.Position.Whole - joint.Position;
+            int xDistance = Math.Abs(fromJoint.X);
+            int yDistance = Math.Abs(fromJoint.Y);
             if (xDistance >= projectile.Radius.X + radius ||
                 yDistance >= projectile.Radius.Y + radius)
             {
                 continue;
             }
 
-            projectile.Position = projectile.Position.WithWhole(joint.Position);
-            projectile.Direction = projectile.PackedDirection.WithCollisionLifecycleState();
+            held.Position = projectile.Position.WithWhole(joint.Position);
+            held.Spend();
 
-            // Missile family one gets the tiny dud and library-one sound $3D. Beams and
-            // supers use the larger smoke variant $0C, exactly as $A6:E126 selects it.
-            MiscDustAnimation dustVariant = typeNibble == 1 ? MiscDustAnimation.DudShotTinyExplosion : MiscDustAnimation.Smoke;
-            _projectiles.SpawnRoomGraphicsDustExplosion(joint.Position, dustVariant);
-            if (typeNibble == 1)
-                _projectiles.LastEnemyProjectileDudSoundEffect = SoundEffectLibrary1Sounds.DudShot;
+            // A missile gets the tiny dud and the dud-shot sound. Beams and supers
+            // use the larger smoke variant, exactly as the tail's shot reaction selects it.
+            bool missile = held.Type.Family == SamusProjectileFamily.Missile;
+            DustExplosionAnimation dustVariant = missile ? DustExplosionAnimation.DudShotTinyExplosion : DustExplosionAnimation.Smoke;
+            _projectiles.SpawnDustOrExplosion(joint.Position, dustVariant);
+            if (missile)
+                _projectiles.QueueDudSound(SoundRequestPriority.Normal);
             return true;
         }
 
         return false;
     }
 
-    /// <summary>Live pogo tail controllers $A6:CB33..CBD3 and $CD24..CE64.</summary>
-    internal void TickRidleyPogoTail(RoomEnemySlot slot, RidleyEnemyState state, SamusState? samus)
+    /// <summary>Runs the live pogo tail.</summary>
+    internal void TickRidleyPogoTail(RoomEnemyPlace place, RidleyEncounterState state, SamusState samus)
     {
-        RidleyTailFunction function = state.TailFunctionIndex;
-        bool pointed = function is RidleyTailFunction.PogoSetup or RidleyTailFunction.PointDown or RidleyTailFunction.Stab;
-        if (!pointed && function is not (RidleyTailFunction.Pogo or RidleyTailFunction.StabSetup))
-            throw new InvalidDataException($"Ridley tail function {function} is not translated.");
+        RidleyTailAction action = state.Tail.Action;
+        bool pointed = action is RidleyTailAction.PogoSetup or RidleyTailAction.PointDown or RidleyTailAction.Stab;
 
-        state.TailMinimumClockwiseAngle = RidleyTailDefinitions.MinimumClockwise(state.FacingDirection);
-        state.TailMaximumCounterClockwiseAngle = RidleyTailDefinitions.MaximumCounterClockwise(state.FacingDirection);
+        state.Tail.MinimumClockwiseAngle = RidleyTailReach.MinimumClockwise(state.Flight.FacingDirection);
+        state.Tail.MaximumCounterClockwiseAngle = RidleyTailReach.MaximumCounterClockwise(state.Flight.FacingDirection);
         if (pointed)
         {
-            state.TailAngleDelta = function == RidleyTailFunction.Stab ? 3 : 8;
-            state.ClockwiseWhipTarget = state.FacingDirection == RidleyFacing.Left ? null : RidleyTailDefinitions.DownAngle.RawValue;
-            state.CounterClockwiseWhipTarget = state.FacingDirection == RidleyFacing.Left ? RidleyTailDefinitions.DownAngle.RawValue : null;
+            state.Tail.SwingStep = action == RidleyTailAction.Stab ? RidleyTailDefinitions.StabSwing : RidleyTailDefinitions.WhipSwing;
+            state.Tail.ClockwiseWhipTarget = state.Flight.FacingDirection == RidleyFacing.Left ? null : RidleyTailDefinitions.DownAngle;
+            state.Tail.CounterClockwiseWhipTarget = state.Flight.FacingDirection == RidleyFacing.Left ? RidleyTailDefinitions.DownAngle : null;
         }
-        HandleRidleyPogoTailControl(slot, state, samus, function == RidleyTailFunction.StabSetup);
-        for (int index = 0; index < state.TailSegments.Length; index++)
-            TickRidleyTailSegment(state, index);
-        if (pointed && !state.TailSegments.Any(segment => segment.Active))
-            state.TailFunctionIndex = RidleyTailFunction.Pogo;
-        // The setup/stab wrappers overwrite the result of the shared pointed-tail routine.
-        if (function == RidleyTailFunction.PogoSetup)
-            state.TailFunctionIndex = RidleyTailFunction.PointDown;
-        else if (function == RidleyTailFunction.Stab)
-            state.TailFunctionIndex = RidleyTailFunction.Stab;
+        bool restsWhileFalling = HandleRidleyPogoTailControl(place, state, samus, action == RidleyTailAction.StabSetup);
+        foreach (RidleyTailLink link in state.Tail.Links)
+            TickRidleyTailLink(state.Tail, link);
+        // The tail's setup points it down next; a tail pointing down becomes a pogo once none of its links is active; a
+        // pogo readies its stab, and a readied stab stabs, once its links rest while Ridley falls; a stab keeps stabbing.
+        state.Tail.Action = action switch
+        {
+            RidleyTailAction.PogoSetup => RidleyTailAction.PointDown,
+            RidleyTailAction.PointDown => state.Tail.Links.Any(link => link.Active) ? RidleyTailAction.PointDown : RidleyTailAction.Pogo,
+            RidleyTailAction.Pogo => restsWhileFalling ? RidleyTailAction.StabSetup : RidleyTailAction.Pogo,
+            RidleyTailAction.StabSetup => restsWhileFalling ? RidleyTailAction.Stab : RidleyTailAction.StabSetup,
+            RidleyTailAction.Stab => RidleyTailAction.Stab,
+            RidleyTailAction.None or RidleyTailAction.Neutral =>
+                throw new InvalidDataException($"Ridley's pogo tail has no behaviour for action {action}."),
+            _ => throw new InvalidOperationException($"Undefined {nameof(RidleyTailAction)} {action}."),
+        };
     }
 
-    /// <summary>Triggers pogo whips from random/proximity gates and extends the tail downward as Ridley descends.</summary>
-    private void HandleRidleyPogoTailControl(RoomEnemySlot slot, RidleyEnemyState state, SamusState? samus, bool stabbing)
+    /// <summary>
+    /// Triggers pogo whips from random/proximity gates and, once the tail's links rest, readies its next swing and, for a
+    /// readied stab while Ridley falls, extends the tail straight down.
+    /// </summary>
+    /// <returns>Whether every link of the tail rests while Ridley falls or hangs still.</returns>
+    private bool HandleRidleyPogoTailControl(RoomEnemyPlace place, RidleyEncounterState state, SamusState samus, bool stabbing)
     {
-        if (state.TailSegments.All(segment => segment.Active) &&
-            ((SnesLittleEndian.LowByte(_room.Random.Read())) >= 240 ||
-             samus is not null && Math.Abs((short)(samus.Position.X.Whole - slot.Position.X.Whole)) < 128) &&
-            state.ClockwiseWhipTarget is null && state.CounterClockwiseWhipTarget is null)
+        if (state.Tail.Links.All(link => link.Active) &&
+            (RidleyRandomDefinitions.TailWhips.IsTakenBy(_room.Random.Read()) ||
+             Math.Abs(samus.Position.X.Whole - place.Position.X.Whole) < RidleyTailDefinitions.WhipRange) &&
+            state.Tail.ClockwiseWhipTarget is null && state.Tail.CounterClockwiseWhipTarget is null)
         {
-            state.ClockwiseWhipTarget = RidleyTailDefinitions.PogoWhipAngle.RawValue;
-            state.TailAngleDelta = 8;
-            return;
+            state.Tail.ClockwiseWhipTarget = RidleyTailDefinitions.PogoWhipAngle;
+            state.Tail.SwingStep = RidleyTailDefinitions.WhipSwing;
+            return false;
         }
-        if (state.TailSegments.Any(segment => segment.Active)) return;
-        if (state.Velocity.Y.SignedRawValue >= 0)
+        if (state.Tail.Links.Any(link => link.Active))
+            return false;
+        bool falling = !state.Flight.Velocity.Y.IsNegative;
+        if (falling && stabbing)
         {
-            state.TailFunctionIndex = stabbing ? RidleyTailFunction.Stab : RidleyTailFunction.StabSetup;
-            if (stabbing)
+            foreach (RidleyTailLink link in state.Tail.Links)
             {
-                foreach (var segment in state.TailSegments)
-                {
-                    segment.TargetDistance = RidleyTailDefinitions.StabDistance;
-                    segment.Angle = RidleyTailDefinitions.DownAngle.RawValue;
-                }
-                state.TailSegments[0].Active = true;
+                link.TargetDistance = RidleyTailDefinitions.StabDistance;
+                link.Angle = RidleyTailDefinitions.DownAngle;
             }
+            state.Tail.Base.Activate();
         }
-        state.ClockwiseWhipTarget = null;
-        state.CounterClockwiseWhipTarget = null;
-        // Native pogoTailActivationTimer is initialized to zero and never assigned
-        // a nonzero value by any live routine; CD90/CE61 therefore write zero here.
-        state.TailAngleDelta = 0;
+        state.Tail.ClockwiseWhipTarget = null;
+        state.Tail.CounterClockwiseWhipTarget = null;
+        state.Tail.SwingStep = RidleyTailDefinitions.PogoSwing;
+        return falling;
     }
 }

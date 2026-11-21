@@ -1,4 +1,4 @@
-﻿using SuperMetroid.Core.Input;
+using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Drawing;
@@ -9,24 +9,22 @@ namespace SuperMetroid.Core.Samus.Poses;
 /// <summary>Samus's posture transitions: crouching and standing, crouch jumps, morphing and unmorphing, and the morph ball's landings, bounces, spring-ball jumps and walk-offs.</summary>
 internal static class SamusPosturePoseTransitions
 {
-    /// <summary>Applies the crouch input tables' direct same-facing exits ($27/$71/$73/$85 to $01, or $28/$72/$74/$86 to $02) after larger-pose collision admits the standing body.</summary>
+    /// <summary>Applies the crouch input transitions' direct same-facing exits (right-facing crouches to right-facing standing, or left-facing to left-facing) after larger-pose collision admits the standing body.</summary>
     /// <param name="samus">The Samus this reads.</param>
     /// <param name="level">Live room block geometry used by the shared pose-expansion resolver.</param>
-    /// <param name="targetPose">Final standing-right $01 or standing-left $02 pose matching the current crouch facing; animated stand-up and cross-facing routes are not accepted.</param>
-    /// <param name="nmiFrameCounter">Native NMI counter supplied to changed-pose block reactions.</param>
-    /// <param name="plms">Optional live PLM owner receiving those collision reactions.</param>
-    /// <returns>True when the final standing pose and animation are installed; false when collision retains the source or substitutes stable crouch, which may change an aimed crouch even on failure.</returns>
-    /// <remarks>These six-byte input records bypass animated $F7–$FC stand-up poses. Accepted expansion applies the whole-pixel Y adjustment but retains the crouching radius until the next alpha pass, matching $91:FDAE's previous-pose radius publication.</remarks>
+    /// <param name="targetPose">Final normal standing-right or standing-left pose matching the current crouch facing; animated stand-up and cross-facing routes are not accepted.</param>
+    /// <param name="frameCounter">The frame counter supplied to changed-pose block reactions.</param>
+    /// <param name="roomObjects">The room's room objects, receiving those collision reactions.</param>
+    /// <remarks>These input transitions bypass the animated aimed stand-up poses. Accepted expansion applies the whole-pixel Y adjustment but retains the crouching radius until Samus's next input phase, matching the larger-radius check's previous-pose radius publication.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="level"/> is null.</exception>
-    /// <exception cref="InvalidOperationException">The source and target are not a same-facing crouch-to-final-standing input-table route.</exception>
-    public static bool TryApplyDirectCrouchToStandingTransition(SamusState samus, 
-
+    /// <exception cref="InvalidOperationException">The source and target are not a same-facing route from a crouch to a final standing pose.</exception>
+    public static void ApplyDirectCrouchToStandingTransition(
+        SamusState samus,
         RoomLevelData level,
         SamusPoseId targetPose,
-        int nmiFrameCounter,
-        ISamusRoomPlms? plms = null)
+        int frameCounter,
+        ISamusRoomObjects roomObjects)
     {
-
         Ensure.NotNull(level);
 
         bool rightRoute = SamusPoseMetadata.IsRightFacingCrouchingPose(samus.Pose) &&
@@ -35,61 +33,53 @@ internal static class SamusPosturePoseTransitions
             targetPose == SamusPoseId.FacingLeftNormalPose;
         if (!rightRoute && !leftRoute)
         {
-            // This entry point is the exact `$27/$28 -> $01/$02` direct-exit route.
-            // Animated stand-ups and cross-facing changes have separate initializers.
+            // This route is only the direct exit from crouching to normal standing.
+            // Animated stand-ups and cross-facing changes have separate setups.
             throw new InvalidOperationException(
-                $"Direct crouch exit ${(int)samus.Pose:X2} -> ${(int)targetPose:X2} is not a ROM-table route.");
+                $"Direct crouch exit {samus.Pose} -> {targetPose} is not one of its input transitions.");
         }
 
         SamusPoseId sourcePose = samus.Pose;
         LargerPoseCollisionOutcome collision = samus.ResolveLargerPoseCollision(
-
                 level,
                 targetPose,
-                nmiFrameCounter,
-                plms,
+                frameCounter,
+                roomObjects,
                 out int centerAdjustment);
         if (collision != LargerPoseCollisionOutcome.Allowed)
         {
-            // $91:FFA7 does not restore an aimed crouch when the attempted standing body
-            // is boxed in. It selects the ordinary stable crouch from facing metadata.
+            // An aimed crouch is not restored when the attempted standing body
+            // is boxed in: Samus takes the ordinary stable crouch for her facing.
             if (collision == LargerPoseCollisionOutcome.CrouchFallback)
                 samus.ApplyPoseChangeCollisionCrouchFallback(sourcePose);
-            return false;
+            return;
         }
 
         samus.Pose = targetPose;
-        // `$91:FDAE` explicitly publishes the previous pose's radius while probing the
-        // enlargement, and this direct transition does not call Samus_SetRadius afterward.
-        // Ordinary alpha publishes the standing radius at the start of the next frame.
-        samus.Kinematics.Position += new Offset16<RoomPixels>(0, unchecked((short)centerAdjustment));
-        SamusPresentation.InitializeAnimation(samus, initialFrame: 0);
-        return true;
+        // Explicitly publishes the previous pose's radius while probing the
+        // enlargement, and this direct transition does not set the radius afterward.
+        // The ordinary input phase publishes the standing radius at the start of the next frame.
+        samus.Kinematics.Position += new Offset16<RoomPixels>(0, centerAdjustment);
+        SamusPresentation.InitializeAnimation(samus);
     }
 
-
     /// <summary>
-    /// Applies the crouching table's `$4B/$4C` jump entry through the native ordering:
-    /// enlarge radius 16 -> 19 with `$91:FDAE`, initialise movement type two, run the
-    /// `$91:FC66` crouch-only Y adjustment, then call `Make_Samus_Jump`.
+    /// Applies the crouch's neutral jump transition in this order:
+    /// enlarge the crouching radius to the jump's with the larger-radius check, initialise normal-jumping movement, run the
+    /// crouch-only Y adjustment, then start the jump.
     /// </summary>
     /// <remarks>
-    /// `$91:FC7D` tests the literal previous pose, not merely movement type five. Therefore
-    /// only ordinary `$27/$28` subtract ten extra pixels; aimed `$71-$74/$85/$86` still
+    /// Tests the literal previous pose, not merely the crouching movement type. Therefore
+    /// only ordinary crouching subtracts its jump lift (<see cref="SamusPoseCollisionDefinitions.CrouchJumpLift"/>); aimed crouches still
     /// jump, but retain only the collision resolver's bottom-alignment adjustment.
     /// </remarks>
-    /// <returns>
-    /// False when expansion is impossible. Simultaneous initial hits select ordinary stable
-    /// crouch; rejection by a compensating opposite-side probe retains the source pose.
-    /// </returns>
-    public static bool TryApplyCrouchJumpTransition(SamusState samus, 
-
+    public static void ApplyCrouchJumpTransition(
+        SamusState samus,
         RoomLevelData level,
         SamusPoseId targetPose,
-        int nmiFrameCounter,
-        ISamusRoomPlms? plms = null)
+        int frameCounter,
+        ISamusRoomObjects roomObjects)
     {
-
         Ensure.NotNull(level);
 
         bool rightRoute = SamusPoseMetadata.IsRightFacingCrouchingPose(samus.Pose) &&
@@ -98,324 +88,343 @@ internal static class SamusPosturePoseTransitions
             targetPose == SamusPoseId.NeutralJumpTransitionLeftPose;
         if (!rightRoute && !leftRoute)
         {
-            // Only the two neutral `$4B/$4C` transition records enter this routine; aimed
+            // Only the two neutral jump-transition poses enter this transition; aimed
             // crouches deliberately reuse the same facing-selected target.
             throw new InvalidOperationException(
-                $"Crouch jump ${(int)samus.Pose:X2} -> ${(int)targetPose:X2} is not a ROM-table route.");
+                $"Crouch jump {samus.Pose} -> {targetPose} is not one of its input transitions.");
         }
 
         SamusPoseId sourcePose = samus.Pose;
         LargerPoseCollisionOutcome collision = samus.ResolveLargerPoseCollision(
-
                 level,
                 targetPose,
-                nmiFrameCounter,
-                plms,
+                frameCounter,
+                roomObjects,
                 out int centerAdjustment);
         if (collision != LargerPoseCollisionOutcome.Allowed)
         {
             if (collision == LargerPoseCollisionOutcome.CrouchFallback)
                 samus.ApplyPoseChangeCollisionCrouchFallback(sourcePose);
-            return false;
+            return;
         }
 
         samus.Pose = targetPose;
-        samus.Kinematics.Position += new Offset16<RoomPixels>(0, unchecked((short)centerAdjustment));
+        samus.Kinematics.Position += new Offset16<RoomPixels>(0, centerAdjustment);
 
-        // Alpha owns the new radius next frame; collision correction and jump setup
+        // The input phase owns the new radius next frame; collision correction and jump setup
         // below must not publish it during this frame's pose-commit stage.
-        // HandleJumpTransition_NormalJumping at $91:FC7D performs this after pose
-        // initialization/collision but before Make_Samus_Jump. It writes only current Y;
-        // the desktop state has no separately exposed PreviousYPosition word to mirror.
-        if (sourcePose is SamusPoseId.CrouchingRightPose or SamusPoseId.CrouchingLeftPose)
-            samus.Kinematics.Position -= new Offset16<RoomPixels>(0, 10);
+        // The jump transition lowers Samus after pose initialization and collision but before the jump starts. It moves
+        // only her current position and records no previous position.
+        if (SamusPoseTraits.IsIn(sourcePose, SamusPoseFamily.PlainCrouching))
+            samus.Kinematics.Position -= new Offset16<RoomPixels>(0, SamusPoseCollisionDefinitions.CrouchJumpLift);
 
-        SamusPresentation.InitializeAnimation(samus, initialFrame: 0);
+        SamusPresentation.InitializeAnimation(samus);
         SamusAerialMovement.InitializeJump(samus);
-        return true;
     }
 
-
     /// <summary>
-    /// Applies the ordinary or aimed crouch-start/stand-start transition records,
-    /// including command seven's bottom alignment and the larger-radius collision branch
-    /// from <c>HandlePoseChangeCollision</c>. The admitted target set is exactly
-    /// `$35/$36/$3B/$3C/$F1-$FC`.
+    /// Applies the ordinary or aimed crouch-start/stand-start transition poses,
+    /// including the posture change's bottom alignment and the larger-radius collision branch
+    /// of the pose-change collision. The admitted target set is exactly
+    /// the unaimed and aimed crouching and standing transitions.
     /// </summary>
-    /// <returns>
-    /// False only when simultaneous floor and ceiling collision leave no verified room to
-    /// expand from radius 16 to radius 21; native behavior then retains the crouching pose.
-    /// </returns>
-    public static bool TryApplyPostureTransition(SamusState samus, 
-
+    public static void ApplyPostureTransition(
+        SamusState samus,
         RoomLevelData level,
         SamusPoseId targetPose,
-        int nmiFrameCounter,
-        ISamusRoomPlms? plms = null)
+        int frameCounter,
+        ISamusRoomObjects roomObjects)
     {
-
         Ensure.NotNull(level);
 
+        SamusFacingDirection targetFacing = SamusPoseMetadata.ReadFacingDirection(targetPose);
+        bool targetFacesRight = targetFacing == SamusFacingDirection.Right;
+        bool targetFacesLeft = targetFacing == SamusFacingDirection.Left;
         bool startsCrouchingRight =
             (SamusPoseMetadata.IsRightFacingStandingPose(samus.Pose) || SamusPoseMetadata.IsRightFacingRunningPose(samus.Pose) ||
              SamusPoseMetadata.IsMoonwalkingFacingRightPose(samus.Pose) ||
              SamusPoseMetadata.IsRightFacingRanIntoWallPose(samus.Pose) ||
              SamusPoseMetadata.IsRightFacingLandingPose(samus.Pose)) &&
-            targetPose is
-                SamusPoseId.CrouchingTransitionRightPose or SamusPoseId.CrouchingTransitionAimUpRightPose or
-                SamusPoseId.CrouchingTransitionAimDiagonalUpRightPose or
-                SamusPoseId.CrouchingTransitionAimDiagonalDownRightPose;
+            SamusPoseMetadata.IsCrouchingTransitionPose(targetPose) && targetFacesRight;
         bool startsCrouchingLeft =
             (SamusPoseMetadata.IsLeftFacingStandingPose(samus.Pose) || SamusPoseMetadata.IsLeftFacingRunningPose(samus.Pose) ||
              SamusPoseMetadata.IsMoonwalkingFacingLeftPose(samus.Pose) ||
              SamusPoseMetadata.IsLeftFacingRanIntoWallPose(samus.Pose) ||
              SamusPoseMetadata.IsLeftFacingLandingPose(samus.Pose)) &&
-            targetPose is
-                SamusPoseId.CrouchingTransitionLeftPose or SamusPoseId.CrouchingTransitionAimUpLeftPose or
-                SamusPoseId.CrouchingTransitionAimDiagonalUpLeftPose or
-                SamusPoseId.CrouchingTransitionAimDiagonalDownLeftPose;
+            SamusPoseMetadata.IsCrouchingTransitionPose(targetPose) && targetFacesLeft;
         bool startsCrouching = startsCrouchingRight || startsCrouchingLeft;
         bool startsStandingRight = SamusPoseMetadata.IsRightFacingCrouchingPose(samus.Pose) &&
-            targetPose is
-                SamusPoseId.StandingTransitionRightPose or SamusPoseId.StandingTransitionAimUpRightPose or
-                SamusPoseId.StandingTransitionAimDiagonalUpRightPose or
-                SamusPoseId.StandingTransitionAimDiagonalDownRightPose;
+            SamusPoseMetadata.IsStandingTransitionPose(targetPose) && targetFacesRight;
         bool startsStandingLeft = SamusPoseMetadata.IsLeftFacingCrouchingPose(samus.Pose) &&
-            targetPose is
-                SamusPoseId.StandingTransitionLeftPose or SamusPoseId.StandingTransitionAimUpLeftPose or
-                SamusPoseId.StandingTransitionAimDiagonalUpLeftPose or
-                SamusPoseId.StandingTransitionAimDiagonalDownLeftPose;
+            SamusPoseMetadata.IsStandingTransitionPose(targetPose) && targetFacesLeft;
         bool startsStanding = startsStandingRight || startsStandingLeft;
         if (!startsCrouching && !startsStanding)
         {
-            // `$91:F7B0/$F7D3` admit exactly the crouch/stand records enumerated above.
+            // Admit exactly the crouch/stand poses enumerated above.
             throw new InvalidOperationException(
-                $"Posture transition ${(int)samus.Pose:X2} -> ${(int)targetPose:X2} is outside the crouch/stand ROM-table family.");
+                $"Posture transition {samus.Pose} -> {targetPose} is outside the crouch and stand transitions.");
         }
 
         if (startsCrouching)
         {
-            // `Samus_CrouchTrans` at `$91:F7B0` samples the high stage byte before later
-            // posture movement can cancel running momentum. A stage-four crouch therefore
-            // banks 180 palette-handler ticks even though the following stable crouch has
+            // The crouching transition samples the boost stage before later
+            // posture movement can cancel running momentum. A crouch at boost stage four therefore
+            // stores a shinespark charge (ShinesparkDefinitions.StoredShineFrames) even though the following stable crouch has
             // no horizontal Speed Booster state of its own.
             if (samus.Shinespark.TryStoreFromSpeedBooster(samus.HorizontalSpeed.SpeedBoostCounter))
             {
-                // The successful native store replaces the shared palette handler
+                // The successful store takes over Samus's special suit colouring
                 // and timer even if an interrupted Flash was keeping them alive.
-                samus.CrystalFlash.RelinquishPaletteHandler();
-                // Reserve Mode keeps only X-Ray's HDMA object. Crouch storage replaces
-                // shared palette handler eight with the stored-shine handler one.
-                samus.Xray.RelinquishPaletteHandler();
+                samus.CrystalFlash.RelinquishSuitColouring();
+                // Reserve Mode keeps only X-Ray's cone effect. Crouch storage replaces
+                // X-ray's suit colouring with the stored shine's.
+                samus.Xray.RelinquishSuitColouring();
             }
 
             samus.Pose = targetPose;
             SamusPoseMetadata.RefreshCollisionRadii(samus);
 
-            // Prospective command seven reads five from $91:ED36, installs the target's
-            // radius 16, then probes those five pixels down through $94:96AB. On level
+            // The posture change installs the target's crouching radius, then probes the crouch's downward entry
+            // distance down through the downward block collision. On level
             // ground the bottom boundary is unchanged; descending a slope, the probe meets
             // the surface first and the shorter clipped distance is what moves center Y.
             BlockMoveResult alignment = samus.ProbeChangedPoseVertical(
-level, SnesSixteenSixteen.FromWhole(SamusPostureDefinitions.CrouchEntryDownwardPixels),
-                (nmiFrameCounter & 1) == 0, targetPose, plms);
-            samus.Kinematics.Position = samus.Kinematics.Position.WithWholeY(unchecked((ushort)(
-                samus.Kinematics.Position.Y.Whole + (SnesSixteenSixteen.WholeOf(alignment.AcceptedDisplacement)))));
-            // Command seven publishes the aligned whole Y before scrolling; the
+                level, SignedSixteenSixteen.FromWholePixels(SamusPostureDefinitions.CrouchEntryDownwardPixels),
+                SamusCadenceDefinitions.BlockScansLeftToRight.IsDue(frameCounter), targetPose, roomObjects);
+            // The crouching body lies inside the standing one, which was clear, so the probe moves her down by at most
+            // its downward entry distance, clear of the terrain that bounds the room: she stays in it.
+            samus.Kinematics.Position = samus.Kinematics.Position.WithWholeY(
+                samus.Kinematics.Position.Y.Whole + alignment.AcceptedDisplacement.WholePixels);
+            // The posture change publishes the aligned whole Y before scrolling; the
             // posture change itself must not become camera movement.
             samus.WritePreviousYPosition(samus.Kinematics.Position.Y.Whole);
-            SamusPresentation.InitializeAnimation(samus, initialFrame: 0);
-            return true;
+            SamusPresentation.InitializeAnimation(samus);
+            return;
         }
 
-        // Expanding from crouch radius 16 to standing-transition radius 21 invokes the
-        // common pose-change collision routine before initialization. The shared helper
-        // reads the target radius from this ROM rather than assuming the ordinary value 21.
+        // Expanding from the crouch radius to the standing-transition radius invokes the
+        // common pose-change collision check before initialization. The check reads the target radius from the pose
+        // definition rather than assuming the ordinary standing radius.
         SamusPoseId sourcePose = samus.Pose;
         LargerPoseCollisionOutcome collision = samus.ResolveLargerPoseCollision(
-
                 level,
                 targetPose,
-                nmiFrameCounter,
-                plms,
+                frameCounter,
+                roomObjects,
                 out int centerAdjustment);
         if (collision != LargerPoseCollisionOutcome.Allowed)
         {
             if (collision == LargerPoseCollisionOutcome.CrouchFallback)
                 samus.ApplyPoseChangeCollisionCrouchFallback(sourcePose);
-            return false;
+            return;
         }
 
         samus.Pose = targetPose;
-        // `$91:FDAE` restores the source radius before returning. The prospective
+        // The collision radius stays the source pose's. The prospective
         // standing-transition geometry was used only by the collision probes above;
-        // ordinary alpha publishes the target radius at the start of the next frame.
+        // the ordinary input phase publishes the target radius at the start of the next frame.
         // Keeping that one-frame handoff is observable when the crouched body is resting
         // on a frozen enemy inside a ceiling, as in the Botwoon-pipe Mochtroid clip.
-        samus.Kinematics.Position += new Offset16<RoomPixels>(0, unchecked((short)centerAdjustment));
-        SamusPresentation.InitializeAnimation(samus, initialFrame: 0);
-        return true;
+        samus.Kinematics.Position += new Offset16<RoomPixels>(0, centerAdjustment);
+        SamusPresentation.InitializeAnimation(samus);
     }
 
-
     /// <summary>
-    /// Applies the ordinary Morph-Ball entry and exit records selected by the crouch and
-    /// ball transition tables. This includes item gating, command-seven bottom alignment,
+    /// Applies the ordinary Morph-Ball entry and exit poses selected by the crouch and
+    /// ball input transitions. This includes item gating, the posture change's bottom alignment,
     /// and the block-only expansion collision used when unmorphing.
     /// </summary>
     /// <remarks>
-    /// `$37/$38` shrink the current humanoid radius to seven and command seven moves center
-    /// Y down by the table's nine-pixel request, clipped against room blocks using the
-    /// new radius. This is not the source/target radius difference. `$3D/$3E` expand 7 to 16 through
-    /// `$91:FDAE`; floor collision normally moves center up nine. If both sides constrain a
-    /// radius-seven body, `$91:FFA7` rejects the target and keeps Samus morphed.
+    /// The morphing transitions shrink the current humanoid radius to the ball's and the posture change moves center
+    /// Y down by the morph's downward entry distance (<see cref="SamusPostureDefinitions.MorphEntryDownwardPixels"/>), clipped against room blocks using the
+    /// new radius. This is not the source/target radius difference. The unmorphing transitions expand the ball's radius
+    /// to the crouching one through the larger-radius check; floor collision normally moves center up by the difference.
+    /// If both sides constrain a ball-sized body, the crouch selector rejects the target and keeps Samus morphed.
     /// </remarks>
-    public static bool TryApplyMorphTransition(SamusState samus, 
-
+    public static void ApplyMorphTransition(
+        SamusState samus,
         RoomLevelData level,
         SamusPoseId targetPose,
-        int nmiFrameCounter,
-        ISamusRoomPlms? plms = null)
+        int frameCounter,
+        ISamusRoomObjects roomObjects)
     {
-
         Ensure.NotNull(level);
 
-        // `$91:F7CE` does not require movement type five. Falling straight-down `$2D/$2E`
-        // and spin-jump input tables can select the same `$37/$38` initializer. The literal
-        // previous-movement-type test below even has a dedicated type-three side effect.
-        // Validate only the facing-preserving relationship guaranteed by the ROM table.
-        byte sourceDirection = SamusPoseMetadata.ReadPoseXDirection(samus);
-        bool startsMorphingRight = sourceDirection == 8 &&
+        // The morph does not require the crouching movement type. Falling straight-down
+        // and spin-jump input transitions can select the same morphing-transition setup. The literal
+        // previous-movement-type test below even has a dedicated spin-jumping side effect.
+        // Validate only the facing-preserving relationship guaranteed by the input transitions.
+        SamusFacingDirection sourceFacing = SamusPoseMetadata.ReadFacingDirection(samus);
+        bool startsMorphingRight = sourceFacing == SamusFacingDirection.Right &&
             targetPose == SamusPoseId.MorphingTransitionRightPose;
-        bool startsMorphingLeft = sourceDirection == 4 &&
+        bool startsMorphingLeft = sourceFacing == SamusFacingDirection.Left &&
             targetPose == SamusPoseId.MorphingTransitionLeftPose;
         bool startsMorphing = startsMorphingRight || startsMorphingLeft;
-        bool startsUnmorphingRight =
-            samus.Pose is SamusPoseId.MorphBallGroundRightPose or SamusPoseId.MorphBallMovingRightPose or
-                SamusPoseId.MorphBallFallingRightPose or SamusPoseId.SpringBallGroundRightPose or
-                SamusPoseId.SpringBallMovingRightPose or SamusPoseId.SpringBallFallingRightPose or
-                SamusPoseId.SpringBallJumpRightPose &&
+        // Unmorphing starts from a stable ball pose, ordinary or Spring Ball, and keeps that pose's own facing.
+        bool sourceIsStableBall = SamusPoseMetadata.IsStableBallPose(samus.Pose);
+        SamusFacingDirection sourcePoseFacing = SamusPoseMetadata.ReadFacingDirection(samus.Pose);
+        bool startsUnmorphingRight = sourceIsStableBall && sourcePoseFacing == SamusFacingDirection.Right &&
             targetPose == SamusPoseId.UnmorphingTransitionRightPose;
-        bool startsUnmorphingLeft =
-            samus.Pose is SamusPoseId.MorphBallGroundLeftPose or SamusPoseId.MorphBallMovingLeftPose or
-                SamusPoseId.MorphBallFallingLeftPose or SamusPoseId.SpringBallGroundLeftPose or
-                SamusPoseId.SpringBallMovingLeftPose or SamusPoseId.SpringBallFallingLeftPose or
-                SamusPoseId.SpringBallJumpLeftPose &&
+        bool startsUnmorphingLeft = sourceIsStableBall && sourcePoseFacing == SamusFacingDirection.Left &&
             targetPose == SamusPoseId.UnmorphingTransitionLeftPose;
         bool startsUnmorphing = startsUnmorphingRight || startsUnmorphingLeft;
         if (!startsMorphing && !startsUnmorphing)
         {
-            // Morph and unmorph use a closed, facing-preserving table. Other ball pose
+            // Morph and unmorph keep their facing and take only these routes. Other ball pose
             // changes are handled by ApplyMorphBallPoseChange and must not enter here.
             throw new InvalidOperationException(
-                $"Morph transition ${(int)samus.Pose:X2} -> ${(int)targetPose:X2} is not a ROM-table route.");
+                $"Morph transition {samus.Pose} -> {targetPose} is not one of its input transitions.");
         }
 
         if (startsMorphing)
         {
-            // InitializeSamusPose_MorphingTransition at $91:F7CE restores PreviousPose and
-            // returns carry set when bit $0004 is absent. No radius, animation, or position
-            // write from the rejected prospective pose survives that native frame.
+            // The morphing-transition setup restores PreviousPose and
+            // rejects the morph when Samus lacks the Morph Ball. No radius, animation, or position
+            // write from the rejected prospective pose survives that frame.
             if (!samus.EquippedItems.HasAny(SamusEquipmentFlags.MorphBall))
-                return false;
+                return;
 
             SamusMovementType previousMovementType = SamusPoseMetadata.ReadMovementType(samus);
-            ushort previousRadius = samus.Kinematics.Radius.Y;
+            int previousRadius = samus.Kinematics.Radius.Y;
             samus.Pose = targetPose;
             SamusPoseMetadata.RefreshCollisionRadii(samus);
             if (samus.Kinematics.Radius.Y > previousRadius)
             {
                 throw new InvalidDataException(
-                    $"Morph entry ${(int)targetPose:X2} expanded radius {previousRadius} -> {samus.Kinematics.Radius.Y}.");
+                    $"Morph entry {targetPose} expanded radius {previousRadius} -> {samus.Kinematics.Radius.Y}.");
             }
             BlockMoveResult alignment = samus.ProbeChangedPoseVertical(
-level, SnesSixteenSixteen.FromWhole(SamusPostureDefinitions.MorphEntryDownwardPixels),
-                (nmiFrameCounter & 1) == 0, targetPose, plms);
-            samus.Kinematics.Position = samus.Kinematics.Position.WithWholeY(unchecked((ushort)(
-                samus.Kinematics.Position.Y.Whole + (SnesSixteenSixteen.WholeOf(alignment.AcceptedDisplacement)))));
-            // Command seven ($91:ED0E) replaces the previous whole-Y checkpoint
+                level, SignedSixteenSixteen.FromWholePixels(SamusPostureDefinitions.MorphEntryDownwardPixels),
+                SamusCadenceDefinitions.BlockScansLeftToRight.IsDue(frameCounter), targetPose, roomObjects);
+            // The ball lies inside the body it shrank from, which was clear, so the probe moves her down by at most its
+            // downward entry distance, clear of the terrain that bounds the room: she stays in it.
+            samus.Kinematics.Position = samus.Kinematics.Position.WithWholeY(
+                samus.Kinematics.Position.Y.Whole + alignment.AcceptedDisplacement.WholePixels);
+            // The posture change replaces the previous whole-Y checkpoint
             // after alignment, so the camera does not count pose displacement as motion.
             samus.WritePreviousYPosition(samus.Kinematics.Position.Y.Whole);
 
-            // `$91:F7D6-$F7E4` deliberately recognizes a spin-jump source and forces mode
-            // two so the compact body retains decelerating aerial momentum after morphing.
+            // Morphing from a spin jump sets
+            // SamusAccelerationMode.Decelerating so the compact body retains decelerating aerial momentum after morphing.
             if (previousMovementType == SamusMovementType.SpinJumping)
                 samus.HorizontalSpeed.AccelerationMode = SamusAccelerationMode.Decelerating;
 
-            // This is `$91:F7E7`, not the arm-cannon flare counter. Bomb-spread charging is
+            // This is the bomb-spread charge timeout, not the arm-cannon flare counter. Bomb-spread charging is
             // invalid once the body has entered either ordinary or Spring Ball form.
-            samus.BombSpreadChargeTimeoutCounter = 0;
+            samus.BombSpreadCharge = UpdateCountdown.Lasting(Projectiles.MorphBallBombDefinitions.DownChargeTimeoutUpdates);
 
-            // Prospective command seven also cancels an active bounce before starting the
-            // transition. Ordinary crouch entry normally sees zero, but retaining the
-            // literal writes makes externally stimulated debugger states deterministic.
+            // The posture change also cancels any bounce before starting the transition; an ordinary crouch has none
+            // to cancel.
             CancelBounceForPostureTransition(samus);
-            SamusPresentation.InitializeAnimation(samus, initialFrame: 0);
-            return true;
+            SamusPresentation.InitializeAnimation(samus);
+            return;
         }
 
         SamusPoseId sourcePose = samus.Pose;
         LargerPoseCollisionOutcome collision = samus.ResolveLargerPoseCollision(
-
             level,
             targetPose,
-            nmiFrameCounter,
-            plms,
+            frameCounter,
+            roomObjects,
             out int centerAdjustment);
         if (collision != LargerPoseCollisionOutcome.Allowed)
         {
-            // A morph source can only produce RetainSource here. Keep the defensive branch
-            // explicit so a future caller cannot accidentally apply non-morph crouch fallback.
+            // A Morph Ball source can only keep its pose here; a crouch applies only if the outcome asks for one.
             if (collision == LargerPoseCollisionOutcome.CrouchFallback)
                 samus.ApplyPoseChangeCollisionCrouchFallback(sourcePose);
-            return false;
+            return;
         }
 
         samus.Pose = targetPose;
-        samus.Kinematics.Position += new Offset16<RoomPixels>(0, unchecked((short)centerAdjustment));
+        samus.Kinematics.Position += new Offset16<RoomPixels>(0, centerAdjustment);
         samus.WritePreviousYPosition(samus.Kinematics.Position.Y.Whole);
-        // Unmorph uses the same prospective command seven as morph. Its zero
-        // alignment-table entry does not bypass the subsequent bounce cancellation.
+        // Unmorph uses the same posture change as morph. Its zero
+        // alignment does not bypass the subsequent bounce cancellation.
         // The prospective collision probes used the target radius, but the live
-        // word remains unchanged until alpha's Samus_SetRadius next frame. This
+        // radius remains unchanged until the input phase sets the radius next frame. This
         // matters to the later enemy-projectile pickup overlap tests.
         CancelBounceForPostureTransition(samus);
-        SamusPresentation.InitializeAnimation(samus, initialFrame: 0);
-        return true;
+        SamusPresentation.InitializeAnimation(samus);
     }
-
-
-    /// <summary>Shared bounce cancellation in native prospective command seven.</summary>
-    private static void CancelBounceForPostureTransition(SamusState samus)
-    {
-        if (samus.MorphBallBounceState == SamusBallBounceState.None)
-            return;
-        samus.MorphBallBounceState = SamusBallBounceState.None;
-        samus.Kinematics.YSpeed = default;
-        samus.Kinematics.YDirection = SamusVerticalDirection.None;
-    }
-
 
     /// <summary>
-    /// Applies a same-facing falling pose selected while the `$3D/$3E` unmorph animation
+    /// Applies the stand-up Up chooses from the Draygon-held ball the Baby's Hyper Beam freeze can install (#1535, #2516).
+    /// The stand-up's own setup does nothing and its movement type has no jump-transition handling, so the pose change only
+    /// makes room for the larger body through the larger-pose collision and starts the stand-up's animation.
+    /// </summary>
+    /// <param name="samus">The Samus this changes.</param>
+    /// <param name="level">Live room block geometry used by the shared pose-expansion resolver.</param>
+    /// <param name="targetPose">The Draygon-held stand-up, the only pose the ball's input transitions choose.</param>
+    /// <param name="frameCounter">The frame counter supplied to changed-pose block reactions.</param>
+    /// <param name="roomObjects">The room's room objects, receiving those collision reactions.</param>
+    /// <remarks>
+    /// As for the stand transitions, the collision radius stays the ball's until the input phase publishes the stand-up's
+    /// at the start of the next frame.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="level"/> is null.</exception>
+    /// <exception cref="InvalidOperationException">The source and target are not the Draygon-held ball and its stand-up.</exception>
+    public static void ApplyDraygonHoldStandUp(
+        SamusState samus,
+        RoomLevelData level,
+        SamusPoseId targetPose,
+        int frameCounter,
+        ISamusRoomObjects roomObjects)
+    {
+        Ensure.NotNull(level);
+
+        SamusPoseId sourcePose = samus.Pose;
+        if (sourcePose != SamusPoseId.DraygonHeldBallLeftPose || targetPose != SamusPoseId.DraygonHeldStandingUpLeftPose)
+        {
+            throw new InvalidOperationException(
+                $"Draygon-held stand-up {sourcePose} -> {targetPose} is not the ball's input transition.");
+        }
+
+        LargerPoseCollisionOutcome collision = samus.ResolveLargerPoseCollision(
+            level,
+            targetPose,
+            frameCounter,
+            roomObjects,
+            out int centerAdjustment);
+        if (collision != LargerPoseCollisionOutcome.Allowed)
+        {
+            if (collision == LargerPoseCollisionOutcome.CrouchFallback)
+                samus.ApplyPoseChangeCollisionCrouchFallback(sourcePose);
+            return;
+        }
+
+        samus.Pose = targetPose;
+        samus.Kinematics.Position += new Offset16<RoomPixels>(0, centerAdjustment);
+        SamusPresentation.InitializeAnimation(samus);
+    }
+
+    /// <summary>Shared bounce cancellation of the posture change.</summary>
+    private static void CancelBounceForPostureTransition(SamusState samus)
+    {
+        if (samus.MorphBallBounceState is null)
+            return;
+        samus.MorphBallBounceState = null;
+        samus.Kinematics.VerticalVelocity = SamusVerticalVelocity.Still;
+    }
+
+    /// <summary>
+    /// Applies a same-facing falling pose selected while the unmorph animation
     /// is still active, without replacing the live aerial velocity.
     /// </summary>
     /// <remarks>
-    /// The cartridge's unmorph input table remains active before animation command `$FD`
-    /// reaches its normal `$27/$28` crouch endpoint. Up, aim, and Fire input can therefore
-    /// interrupt the transition with an ordinary movement-type-six falling record. This is
-    /// not a fresh jump or an animation-completion shortcut: it enters the shared bank-$91
-    /// changed-pose initializer, makes room for the target body's potentially larger radius,
-    /// and preserves the existing X/Y speed words that describe Samus's current fall.
+    /// The game's unmorph input transitions remain active before the animation's transition cue
+    /// reaches its normal crouch endpoint. Up, aim, and Fire input can therefore
+    /// interrupt the transition with an ordinary <see cref="SamusMovementType.Falling"/> pose. This is
+    /// not a fresh jump or an animation-completion shortcut: it enters the shared
+    /// changed-pose setup, makes room for the target body's potentially larger radius,
+    /// and preserves the existing horizontal and vertical speeds that describe Samus's current fall.
     /// </remarks>
-    public static bool TryApplyUnmorphToFallingTransition(SamusState samus, 
-
+    public static void ApplyUnmorphToFallingTransition(
+        SamusState samus,
         RoomLevelData level,
         SamusPoseId targetPose,
-        int nmiFrameCounter,
-        ISamusRoomPlms? plms = null)
+        int frameCounter,
+        ISamusRoomObjects roomObjects)
     {
-
         Ensure.NotNull(level);
 
         SamusPoseId sourcePose = samus.Pose;
@@ -425,46 +434,43 @@ level, SnesSixteenSixteen.FromWhole(SamusPostureDefinitions.MorphEntryDownwardPi
             SamusPoseMetadata.IsLeftFacingFallingPose(targetPose);
         if (!rightFacingRoute && !leftFacingRoute)
         {
-            // `$91:A3F6/$91:A476` expose only the falling family matching the active
-            // unmorph body's direction. Rejecting every other pairing keeps this helper
-            // from silently becoming a catch-all for unrelated movement initializers.
+            // Expose only the falling family matching the active
+            // unmorph body's direction. Rejecting every other pairing keeps this step
+            // from silently becoming a catch-all for unrelated movement setups.
             throw new InvalidOperationException(
-                $"Unmorph-to-falling transition ${(int)sourcePose:X2} -> ${(int)targetPose:X2} is not a same-facing retail route.");
+                $"Unmorph-to-falling transition {sourcePose} -> {targetPose} is not a same-facing route.");
         }
 
         LargerPoseCollisionOutcome collision = samus.ResolveLargerPoseCollision(
-
             level,
             targetPose,
-            nmiFrameCounter,
-            plms,
+            frameCounter,
+            roomObjects,
             out int centerAdjustment);
         if (collision != LargerPoseCollisionOutcome.Allowed)
         {
-            // Radius sixteen is already non-ball geometry. If both sides constrain an
-            // attempted full-height falling body, `$91:FFA7` selects stable crouch just as
+            // The crouching radius is already non-ball geometry. If both sides constrain an
+            // attempted full-height falling body, the crouch selector selects stable crouch just as
             // it does for aimed crouch and compact-aerial expansion. A failed compensating
-            // probe instead retains the visible unmorph frame and all live speed words.
+            // probe instead retains the visible unmorph frame and all of Samus's live speeds.
             if (collision == LargerPoseCollisionOutcome.CrouchFallback)
                 samus.ApplyPoseChangeCollisionCrouchFallback(sourcePose);
-            return false;
+            return;
         }
 
         samus.Pose = targetPose;
         SamusPoseMetadata.RefreshCollisionRadii(samus);
-        samus.Kinematics.Position += new Offset16<RoomPixels>(0, unchecked((short)centerAdjustment));
+        samus.Kinematics.Position += new Offset16<RoomPixels>(0, centerAdjustment);
 
-        // InitializeAnimation resets only the target art stream. In particular, do not call
-        // Make_Samus_Jump or clear YDirection/YSpeed/YSubspeed: the input record can occur
-        // halfway through an actual fall, as it does when leaving Parlor's Morph Ball tunnel.
-        SamusPresentation.InitializeAnimation(samus, initialFrame: 0);
-        return true;
+        // Only the target's animation restarts: the transition neither starts a jump nor clears Samus's vertical
+        // direction and speed, because it can occur halfway through a fall, as it does when leaving Parlor's Morph Ball
+        // tunnel.
+        SamusPresentation.InitializeAnimation(samus);
     }
 
-
     /// <summary>
-    /// Installs a stable ordinary Morph-Ball pose while preserving the shared eight-frame
-    /// rolling animation exactly as <c>InitializeSamusPose_MorphBall</c> requests.
+    /// Installs a stable ordinary Morph-Ball pose while preserving the shared
+    /// rolling animation exactly as the morph-ball pose setup requests.
     /// </summary>
     public static void ApplyMorphBallPoseChange(SamusState samus, SamusPoseId targetPose)
     {
@@ -473,22 +479,20 @@ level, SnesSixteenSixteen.FromWhole(SamusPostureDefinitions.MorphEntryDownwardPi
         if (!sourceSupported || !targetSupported)
         {
             throw new InvalidOperationException(
-                $"Stable Morph-Ball transition ${(int)samus.Pose:X2} -> ${(int)targetPose:X2} requires stable ball endpoints.");
+                $"Stable Morph-Ball transition {samus.Pose} -> {targetPose} requires stable ball endpoints.");
         }
 
         SamusFacingDirection previousDirection = SamusPoseMetadata.ReadFacingDirection(samus);
-        int previousDelayList = samus.AnimationDelayListAddress;
+        SamusPoseId sourcePose = samus.Pose;
         samus.Pose = targetPose;
         SamusPoseMetadata.RefreshCollisionRadii(samus);
 
-        // All ordinary ball poses point at `$91:B378`. Native writes $8000 to the new-frame
-        // selector, causing `$91:FB5C` to return without changing frame OR timer. Assert the
-        // table identity instead of depending on that retail-data fact silently.
-        int targetDelayList = SamusPresentation.ResolveAnimationDelayList(samus);
-        if (previousDelayList != targetDelayList)
+        // All ordinary ball poses share one animation, and the change keeps the frame and timer running.
+        // Assert the shared animation instead of depending on that fact silently.
+        if (!ReferenceEquals(SamusAnimationDelays.AnimationForPose(sourcePose), SamusAnimationDelays.AnimationForPose(targetPose)))
         {
             throw new InvalidDataException(
-                $"Morph-Ball transition selected mismatched animation lists ${previousDelayList:X6}/${targetDelayList:X6}.");
+                $"Morph-Ball transition {sourcePose} -> {targetPose} selected different animations.");
         }
 
         SamusFacingDirection currentDirection = SamusPoseMetadata.ReadFacingDirection(samus);
@@ -496,155 +500,135 @@ level, SnesSixteenSixteen.FromWhole(SamusPostureDefinitions.MorphEntryDownwardPi
             (previousDirection == SamusFacingDirection.Left && currentDirection == SamusFacingDirection.Right);
         if (reversed)
         {
-            // `$91:FA32-$91:FA52` folds run momentum into base speed with one 16-bit carry,
-            // clears the extra words, and selects mode one so displacement initially keeps
+            // Reversing folds the run momentum into the base speed, the fraction carrying into the whole pixels,
+            // clears the extra speeds, and selects SamusAccelerationMode.Turning so displacement initially keeps
             // travelling in the old direction while the ball decelerates through its turn.
-            uint combined = unchecked(samus.HorizontalSpeed.BaseFixed +
-                SnesSixteenSixteen.Compose(samus.HorizontalSpeed.ExtraRunSpeed.Whole,
-                    samus.HorizontalSpeed.ExtraRunSpeed.Fraction));
-            samus.HorizontalSpeed.BaseSpeed = SnesUnsignedSixteenSixteen.FromRaw(combined);
-            // `$91:FA4C` invokes `Samus_CancelSpeedBoost` between the 16.16 fold and the
-            // explicit extra-word clear. Preserve that ordering even for ordinary Dash.
+            samus.HorizontalSpeed.BaseSpeed += samus.HorizontalSpeed.ExtraRunSpeed;
+            // The speed boost is cancelled between folding the extra run speed into the base speed and the
+            // explicit extra-speed clear, in that order even for ordinary Dash.
             samus.HorizontalSpeed.CancelRunningMomentum(currentDirection);
             samus.HorizontalSpeed.ExtraRunSpeed = default;
             samus.HorizontalSpeed.AccelerationMode = SamusAccelerationMode.Turning;
         }
     }
 
-
     /// <summary>
-    /// Applies the winning solid-ceiling transition at $91:EFDF. Call after higher
+    /// Applies the winning solid-ceiling transition. Call after higher
     /// priority animation and hit interruptions, not from the collision scan.
     /// </summary>
     public static void ApplySolidCeilingCollision(SamusState samus)
     {
-        samus.Kinematics.YSpeed = default;
-        samus.Kinematics.YDirection = SamusVerticalDirection.Down;
+        samus.Kinematics.VerticalVelocity = SamusVerticalVelocity.FallFromRest;
     }
 
-
     /// <summary>
-    /// Resolves an ordinary Morph-Ball downward collision through `$91:EA07` and
-    /// `$91:F1FC`, including both automatic rebounds and the final grounded pose.
+    /// Resolves an ordinary Morph-Ball downward collision through the solid-vertical transition and
+    /// the ball bounce, including both automatic rebounds and the final grounded pose.
     /// </summary>
-    /// <returns>True only when the collision ends grounded; false means another rebound.</returns>
-    public static bool ApplyMorphBallLanding(SamusState samus)
+    public static void ApplyMorphBallLanding(SamusState samus)
     {
         if (!SamusPoseMetadata.IsAirborneMorphBallPose(samus.Pose) && !SamusPoseMetadata.IsGroundedMorphBallPose(samus.Pose))
-            throw new InvalidOperationException($"Morph-Ball landing requires airborne pose $31/$32, not ${(int)samus.Pose:X2}.");
+            throw new InvalidOperationException($"Morph-Ball landing requires an airborne morph-ball pose, not {samus.Pose}.");
 
-        // The cartridge tests the sign of a word subtraction, not an unsigned
-        // magnitude. Moonfall's negative velocity therefore lands without a rebound.
-        if (samus.MorphBallBounceState == SamusBallBounceState.None &&
-            unchecked((short)(samus.Kinematics.YSpeed.Whole - SamusMovementRomData.FirstBallBounceMinimumSpeed)) >= 0)
+        // A rising ball, as in Moonfall, lands without a rebound.
+        if (samus.MorphBallBounceState is null &&
+            SamusSpeedMagnitude.IsAtLeast(samus.Kinematics.VerticalVelocity.Speed.Whole, SamusMovementDefinitions.FirstBallBounceMinimumSpeed))
         {
-            samus.MorphBallBounceState = SamusBallBounceState.FirstRebound;
-            samus.Kinematics.YDirection = SamusVerticalDirection.Up;
-            samus.Kinematics.YSpeed = SamusVerticalMotionDefinitions.BallBounceSpeed;
-            return false;
+            samus.MorphBallBounceState = SamusBallBounce.MorphBallFirst;
+            samus.Kinematics.VerticalVelocity = SamusVerticalVelocity.Rising(SamusVerticalMotionDefinitions.BallBounceSpeed);
+            return;
         }
 
-        if (samus.MorphBallBounceState == SamusBallBounceState.FirstRebound)
+        if (samus.MorphBallBounceState is { Ball: SamusBouncingBall.MorphBall, Rebound: SamusBallRebound.First })
         {
-            samus.MorphBallBounceState = SamusBallBounceState.SecondRebound;
-            samus.Kinematics.YDirection = SamusVerticalDirection.Up;
-            samus.Kinematics.YSpeed = SamusVerticalMotionDefinitions.BallBounceSpeed.WithWhole(unchecked((ushort)(SamusVerticalMotionDefinitions.BallBounceSpeed.Whole - 1)));
-            return false;
+            samus.MorphBallBounceState = SamusBallBounce.MorphBallSecond;
+            samus.Kinematics.VerticalVelocity = SamusVerticalVelocity.Rising(SamusVerticalMotionDefinitions.SecondBallBounceSpeed);
+            return;
         }
 
-        samus.MorphBallBounceState = SamusBallBounceState.None;
-        samus.Kinematics.YDirection = SamusVerticalDirection.None;
-        samus.Kinematics.YSpeed = default;
+        samus.MorphBallBounceState = null;
+        samus.Kinematics.VerticalVelocity = SamusVerticalVelocity.Still;
         SamusPoseId groundedPose = SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Left)
             ? SamusPoseId.MorphBallGroundLeftPose
             : SamusPoseId.MorphBallGroundRightPose;
         ApplyMorphBallPoseChange(samus, groundedPose);
-        // $91:F02D-$F033 clears base momentum only when the bounce handler returns
-        // carry clear. Both airborne rebounds above retain their horizontal speed.
+        // The base speed is cleared only when the bounce ends with the ball on the
+        // ground. Both airborne rebounds above retain their horizontal speed.
         samus.HorizontalSpeed.AccelerationMode = SamusAccelerationMode.Accelerating;
         samus.HorizontalSpeed.BaseSpeed = default;
-        return true;
     }
 
-
     /// <summary>
-    /// Resolves `$91:F25E` for Spring Ball. Holding Jump immediately calls the same
-    /// cartridge-backed jump initializer as a grounded Spring Ball press; otherwise the
-    /// low bounce byte advances through two rebounds while high byte `$0600` records the
-    /// native Spring Ball bounce family.
+    /// Resolves the Spring Ball bounce. Holding Jump immediately calls the same
+    /// jump setup as a grounded Spring Ball press; otherwise the
+    /// bounce advances through the Spring Ball family's two rebounds.
     /// </summary>
-    public static bool ApplySpringBallLanding(SamusState samus, SnesButton controllerInput)
+    public static void ApplySpringBallLanding(SamusState samus, GameplayAction controllerInput)
     {
         if (!SamusPoseMetadata.IsAirborneSpringBallPose(samus.Pose) && !SamusPoseMetadata.IsGroundedSpringBallPose(samus.Pose))
-            throw new InvalidOperationException($"Spring-Ball landing requires pose $7D-$80, not ${(int)samus.Pose:X2}.");
+            throw new InvalidOperationException($"Spring-Ball landing requires an airborne Spring Ball pose, not {samus.Pose}.");
 
-        if ((controllerInput & SnesButton.A) != 0)
+        if ((controllerInput & GameplayAction.Jump) != GameplayAction.None)
         {
-            samus.MorphBallBounceState = SamusBallBounceState.None;
+            samus.MorphBallBounceState = null;
             SamusAerialMovement.InitializeJump(samus);
-            // Native landing relaunch only initializes velocity. It retains the
+            // The landing relaunch only initializes velocity. It retains the
             // current airborne pose/animation, unlike a fresh grounded Jump input.
             // Changing pose here also selects a different next-frame movement path.
-            return false;
+            return;
         }
 
-        // $91:F26E dispatches on the low (rebound) byte only, so an ordinary-ball
+        // The bounce is chosen by the rebound count only, so an ordinary-ball
         // rebound left over from a Spring Ball toggle selects the same rebound step.
-        if (samus.MorphBallBounceState == SamusBallBounceState.None &&
-            unchecked((short)(samus.Kinematics.YSpeed.Whole - SamusMovementRomData.FirstBallBounceMinimumSpeed)) >= 0)
+        if (samus.MorphBallBounceState is null &&
+            SamusSpeedMagnitude.IsAtLeast(samus.Kinematics.VerticalVelocity.Speed.Whole, SamusMovementDefinitions.FirstBallBounceMinimumSpeed))
         {
-            samus.MorphBallBounceState = SamusBallBounceState.SpringBallFirstRebound;
-            samus.Kinematics.YDirection = SamusVerticalDirection.Up;
-            samus.Kinematics.YSpeed = SamusVerticalMotionDefinitions.BallBounceSpeed;
-            return false;
+            samus.MorphBallBounceState = SamusBallBounce.SpringBallFirst;
+            samus.Kinematics.VerticalVelocity = SamusVerticalVelocity.Rising(SamusVerticalMotionDefinitions.BallBounceSpeed);
+            return;
         }
 
-        if (samus.MorphBallBounceState is SamusBallBounceState.FirstRebound or SamusBallBounceState.SpringBallFirstRebound)
+        if (samus.MorphBallBounceState is { Rebound: SamusBallRebound.First })
         {
-            samus.MorphBallBounceState = SamusBallBounceState.SpringBallSecondRebound;
-            samus.Kinematics.YDirection = SamusVerticalDirection.Up;
-            samus.Kinematics.YSpeed = SamusVerticalMotionDefinitions.BallBounceSpeed.WithWhole(unchecked((ushort)(SamusVerticalMotionDefinitions.BallBounceSpeed.Whole - 1)));
-            return false;
+            samus.MorphBallBounceState = SamusBallBounce.SpringBallSecond;
+            samus.Kinematics.VerticalVelocity = SamusVerticalVelocity.Rising(SamusVerticalMotionDefinitions.SecondBallBounceSpeed);
+            return;
         }
 
-        samus.MorphBallBounceState = SamusBallBounceState.None;
-        samus.Kinematics.YDirection = SamusVerticalDirection.None;
-        samus.Kinematics.YSpeed = default;
+        samus.MorphBallBounceState = null;
+        samus.Kinematics.VerticalVelocity = SamusVerticalVelocity.Still;
         SamusPoseId groundPose = SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Left)
             ? SamusPoseId.SpringBallGroundLeftPose
             : SamusPoseId.SpringBallGroundRightPose;
         ApplyMorphBallPoseChange(samus, groundPose);
-        // The common landing caller clears base speed when the bounce routine
-        // returns carry clear. Spring Ball shares this with ordinary ball landing.
+        // The common landing clears base speed when the bounce ends with
+        // the ball on the ground. Spring Ball shares this with ordinary ball landing.
         samus.HorizontalSpeed.AccelerationMode = SamusAccelerationMode.Accelerating;
         samus.HorizontalSpeed.BaseSpeed = default;
-        return true;
     }
 
-
     /// <summary>
-    /// Applies `$91:FC18` when grounded Spring Ball `$79/$7A` changes to `$7F/$80`.
-    /// Moving-ground poses first pass through the same table-selected target, but the
-    /// initializer only launches when the previous movement type was exactly `$11`.
+    /// Applies the Spring Ball jump when grounded Spring Ball changes to the Spring Ball jump.
+    /// Moving-ground poses first pass through the same input-selected target, but the
+    /// setup only launches when the previous movement type was exactly grounded Spring Ball.
     /// </summary>
     public static void ApplySpringBallJump(SamusState samus, SamusPoseId targetPose)
     {
-        bool validTarget = targetPose is SamusPoseId.SpringBallJumpRightPose or SamusPoseId.SpringBallJumpLeftPose;
+        bool validTarget = SamusPoseTraits.IsIn(targetPose, SamusPoseFamily.SpringBallJump);
         if (!SamusPoseMetadata.IsGroundedSpringBallPose(samus.Pose) || !validTarget)
             throw new InvalidOperationException(
-                $"Spring-Ball jump ${(int)samus.Pose:X2} -> ${(int)targetPose:X2} is outside the grounded-to-airborne Spring-Ball route.");
+                $"Spring-Ball jump {samus.Pose} -> {targetPose} is outside the grounded-to-airborne Spring-Ball route.");
 
         ApplyMorphBallPoseChange(samus, targetPose);
-        samus.MorphBallBounceState = SamusBallBounceState.None;
+        samus.MorphBallBounceState = null;
         SamusAerialMovement.InitializeJump(samus);
     }
 
-
     /// <summary>
-    /// Applies `$91:E8F2` after a bomb-jump frame moved down without a floor. Only the pose
-    /// changes: the airborne ball's initializer leaves vertical speed for the next
-    /// handler frame, whose underflow test turns the jump downward. Movement types whose
-    /// `$90:E65A` entry is "no change" keep their pose.
+    /// Applies the walk-off transition after a bomb-jump frame moved down without a floor. Only the pose
+    /// changes: the airborne ball's setup leaves vertical speed for the next
+    /// bomb-jump frame, whose passing-zero test turns the jump downward. Movement types whose
+    /// falling entry is "no change" keep their pose.
     /// </summary>
     public static void ApplyBombJumpFallingPose(SamusState samus)
     {
@@ -656,25 +640,23 @@ level, SnesSixteenSixteen.FromWhole(SamusPostureDefinitions.MorphEntryDownwardPi
         else if (SamusPoseMetadata.ReadMovementType(samus) is SamusMovementType.Standing or SamusMovementType.Running or
                  SamusMovementType.Crouching or SamusMovementType.Moonwalking or SamusMovementType.RanIntoWall)
             throw new InvalidOperationException(
-                $"Bomb-jump falling result for humanoid pose ${(int)samus.Pose:X2} ($91:E8F2 airborne) is not translated.");
+                $"Bomb-jump falling result for humanoid pose {samus.Pose} (airborne walk-off) has no walk-off falling result.");
     }
 
-
     /// <summary>
-    /// Applies `$91:E8F2`'s type-four walk-off endpoint, retaining the rolling animation
-    /// while changing to ordinary airborne pose `$31/$32` and starting dry-air gravity.
+    /// Applies the walk-off transition's morph-ball endpoint, retaining the rolling animation
+    /// while changing to ordinary airborne <see cref="SamusPoseId.MorphBallFallingRightPose"/> and <see cref="SamusPoseId.MorphBallFallingLeftPose"/> and starting the gravity of the medium she moves in.
     /// </summary>
     public static void ApplyMorphBallWalkOff(SamusState samus)
     {
         bool springBall = SamusPoseMetadata.IsGroundedSpringBallPose(samus.Pose);
         if (!SamusPoseMetadata.IsGroundedMorphBallPose(samus.Pose) && !springBall)
-            throw new InvalidOperationException($"Morph-Ball walk-off requires grounded pose, not ${(int)samus.Pose:X2}.");
+            throw new InvalidOperationException($"Morph-Ball walk-off requires grounded pose, not {samus.Pose}.");
 
         SamusPoseId fallingPose = SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Left)
             ? springBall ? SamusPoseId.SpringBallFallingLeftPose : SamusPoseId.MorphBallFallingLeftPose
             : springBall ? SamusPoseId.SpringBallFallingRightPose : SamusPoseId.MorphBallFallingRightPose;
-        samus.Kinematics.YSpeed = default;
-        samus.Kinematics.YDirection = SamusVerticalDirection.Down;
+        samus.Kinematics.VerticalVelocity = SamusVerticalVelocity.FallFromRest;
         SamusAerialMovement.ConfigureEnvironmentGravity(samus);
         ApplyMorphBallPoseChange(samus, fallingPose);
     }

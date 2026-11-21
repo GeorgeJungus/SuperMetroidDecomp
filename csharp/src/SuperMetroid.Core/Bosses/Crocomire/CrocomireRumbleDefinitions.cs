@@ -1,91 +1,21 @@
 using System.Collections.Immutable;
 namespace SuperMetroid.Core.Bosses.Crocomire;
 
-/// <summary>Fixed hidden-wall rumble schedule from <c>$A4:98CA-$A4:9909</c>.</summary>
+/// <summary>Fixed hidden-wall rumble schedule.</summary>
 internal static class CrocomireRumbleDefinitions
 {
-    /// <summary>$A4:9902-9909: sentinel words ending the hidden-wall waveform.</summary>
-    private const ushort EndMarker = 0x8080;
-    /// <summary>$A4:9867 installs this completed rumble cursor at the terminator.</summary>
-    private const ushort CompletedCursor = 0x0080;
-
-    /// <summary>$A4:98D0-9900: seven negative targets in the native waveform.</summary>
-    private const int PhaseCount = 7;
-
     /// <summary>
-    /// $A4:98FA: selected final repeat counter3 in the shake/sound performance.
-    /// This counts completed oscillations, not elapsed frames. The consumer adds
-    /// one final traversal before loading the next phase.
+    /// The rumble's oscillations in the order it plays them (#1879): the swing grows from one pixel to four over the
+    /// first five, faster and more often in the middle, then dies away. The rumble ends when the last finishes.
     /// </summary>
-    private const ushort FinalDecayHold = 3;
-
-    /// <summary>
-    /// $A4:98D4-98FC: six live approach deltas rise from one to two for the middle
-    /// pair, then return to one; the seventh phase carries the terminal marker.
-    /// </summary>
-    private static ushort ApproachDelta(int phase) => phase == PhaseCount - 1
-        ? EndMarker : (ushort)(1 + Math.Min(phase, 5 - phase) / 2);
-
-    /// <summary>
-    /// $A4:98D2-98FA: cooldown rises by four from eight, saturates at sixteen for
-    /// two cycles, then halves. The final selected repeat count belongs to the authored shake cadence.
-    /// </summary>
-    private static ushort Cooldown(int phase) => phase switch
-    {
-        PhaseCount - 1 => EndMarker,
-        PhaseCount - 2 => FinalDecayHold,
-        _ => (ushort)(phase <= 3 ? Math.Min(8 + 4 * phase, 16) : 16 >> (phase - 3)),
-    };
-
-    /// <summary>
-    /// Negative extrema in $A4:98D0-9900 double after each two-cycle buildup,
-    /// reaching amplitude4 at phase4, then halve each phase through phase6.
-    /// </summary>
-    private static short NegativeTarget(int phase) =>
-        (short)-(1 << (phase <= 4 ? phase / 2 : 6 - phase));
-
-    /// <summary>$A4:98CA: exact copied prefix word4, accepted as a target by the
-    /// preserved restored-cursor domain. Native entry starts at byte offset4;
-    /// this is compatibility content, not a claimed normal-entry amplitude.</summary>
-    private const short CopiedPrefixTarget0 = 4;
-    /// <summary>$A4:98CC: second exact prefix word1. Its original normal-entry
-    /// purpose is not established; preserving it does not invent a physical rule.</summary>
-    private const short CopiedPrefixTarget1 = 1;
-
-    /// <summary>
-    /// $A4:98CA-9909 stores one-word nonnegative targets and three-word negative
-    /// targets. After the initial zero, seven oscillations each occupy eight bytes:
-    /// one positive return target followed by the negative target and next timing.
-    /// </summary>
-    internal static ImmutableArray<CrocomireRumbleDefinition> All { get; } = Targets();
-
-    /// <summary>Calculates the prefix, oscillation and terminator targets in native table order.</summary>
-    private static ImmutableArray<CrocomireRumbleDefinition> Targets()
-    {
-        var targets = ImmutableArray.CreateBuilder<CrocomireRumbleDefinition>(4 + PhaseCount * 2);
-        targets.Add(new(CopiedPrefixTarget0, 2, 0, 0, false));
-        targets.Add(new(CopiedPrefixTarget1, 4, 0, 0, false));
-        for (int phase = 0; phase < PhaseCount; phase++)
-        {
-            int offset = 4 + phase * 8;
-            targets.Add(new(phase == 0 ? (short)0 : (short)ApproachDelta(phase - 1), (ushort)(offset + 2), 0, 0, false));
-            targets.Add(new(NegativeTarget(phase), (ushort)(offset + 8), Cooldown(phase), ApproachDelta(phase), false));
-        }
-        targets.Add(new(unchecked((short)EndMarker), CompletedCursor, 0, 0, true));
-        targets.Add(new(unchecked((short)EndMarker), CompletedCursor, 0, 0, true));
-        return targets.MoveToImmutable();
-    }
-
-    /// <summary>Rejects the timing operands while resolving every native target cursor.</summary>
-    internal static CrocomireRumbleDefinition AtOffset(int tableOffset)
-    {
-        if (tableOffset is 0 or 2) return All[tableOffset / 2];
-        int terminatorOffset = 4 + PhaseCount * 8;
-        if (tableOffset == terminatorOffset || tableOffset == terminatorOffset + 2)
-            return All[All.Length - 2 + (tableOffset - terminatorOffset) / 2];
-        int offset = tableOffset - 4;
-        if (offset >= 0 && offset < PhaseCount * 8 && offset % 8 is 0 or 2)
-            return All[2 + offset / 8 * 2 + offset % 8 / 2];
-        throw new InvalidDataException("Crocomire rumble offset $" + tableOffset.ToString("X4") + " is not an authored target word.");
-    }
+    internal static ImmutableArray<CrocomireRumbleOscillation> Oscillations { get; } =
+    [
+        new(ReturnOffset: 0, ExtremeOffset: -1, Repeats: 10, Speed: 1),
+        new(ReturnOffset: 1, ExtremeOffset: -1, Repeats: 8, Speed: 1),
+        new(ReturnOffset: 1, ExtremeOffset: -2, Repeats: 12, Speed: 1),
+        new(ReturnOffset: 2, ExtremeOffset: -2, Repeats: 16, Speed: 2),
+        new(ReturnOffset: 2, ExtremeOffset: -4, Repeats: 16, Speed: 2),
+        new(ReturnOffset: 1, ExtremeOffset: -2, Repeats: 8, Speed: 1),
+        new(ReturnOffset: 1, ExtremeOffset: -1, Repeats: 3, Speed: 1),
+    ];
 }

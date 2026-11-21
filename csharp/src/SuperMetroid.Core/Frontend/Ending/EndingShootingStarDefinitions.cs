@@ -1,46 +1,87 @@
+using SuperMetroid.Core.Frontend.Ending.Artwork;
+using static SuperMetroid.Core.Frontend.Ending.EndingShootingStarDefinition;
+
 namespace SuperMetroid.Core.Frontend.Ending;
 
-/// <summary>Native post-credits star motion and animation data.</summary>
+/// <summary>Post-credits star motion and animation data.</summary>
 internal static class EndingShootingStarDefinitions
 {
-    /// <summary>$8B:E80B / Initialize_ShootingStars creates forty sixteen-byte records.</summary>
-    internal const int Count = 40;
-    /// <summary>$8B:E7F2 and $E983 initialize/reset both coordinates to the screen center.</summary>
-    internal const ushort Origin = 0x80;
-    /// <summary>$8B:E7EB and $E97D initialize/reset the invisible animation lead-in.</summary>
-    internal const ushort InitialTimer = 0x20;
-    /// <summary>$8B:E84A doubles acceleration from the second visible animation frame.</summary>
-    internal const int DoubleAccelerationFrame = 2;
-    /// <summary>$8B:E90B/$E91F center each small OBJ four pixels before its position.</summary>
-    internal const ushort SpriteOffset = 4;
+    /// <summary>The looks whose stars accelerate at their definition's rate; a star in any other look accelerates at twice it.</summary>
+    internal static readonly EndingShootingStarLook[] SteadyLooks = [EndingShootingStarLook.LeadIn, EndingShootingStarLook.FaintSpeck];
+
+    /// <summary>The colouring every star draws in.</summary>
+    internal const EndingSpriteColouring Colouring = EndingSpriteColouring.ShootingStars;
+    /// <summary>The stars the shooting-star setup creates.</summary>
+    internal static int Count => stars.Length;
+    /// <summary>Initialization and reset put both coordinates at the screen center.</summary>
+    internal const int Origin = 128;
+    /// <summary>The updates of the hidden lead-in each flight starts with, at the origin.</summary>
+    internal const int LeadInDuration = 32;
+    /// <summary>How far before its position each small sprite is centered.</summary>
+    internal const int SpriteOffset = 4;
+    /// <summary>
+    /// The last pixel of the square field the stars fly in, on both axes: the screen's width, so a star leaving through
+    /// the bottom of the screen flies on until it is as far down as the right edge is across. A star past it, or nearer
+    /// the top or left than <see cref="SpriteOffset"/>, returns to the origin.
+    /// </summary>
+    internal const int FieldFarEdge = ScreenGeometry.ScreenWidthPixels - 1;
     /// <summary>The <see cref="SpriteOffset"/> centering applied on both axes.</summary>
-    internal static Offset16<ScreenPixels> SpriteCenter => new((short)SpriteOffset, (short)SpriteOffset);
-    /// <summary>$8B:E9CF / ShootingStar_Table: X/Y acceleration, animation period, initial delay.</summary>
-    private static readonly EndingShootingStarDefinition[] records = [
-        new(new(16, -16), 6, 8), new(new(12, -1), 6, 0), new(new(13, -10), 6, 6), new(new(8, -16), 6, 0),
-        new(new(2, -14), 6, 8), new(new(16, -8), 6, 0), new(new(2, -1), 0x0f00, 0), new(new(1, -2), 0x0f00, 0),
-        new(new(0, -3), 0x0f00, 0), new(new(2, -5), 32, 4), new(new(15, 16), 6, 8), new(new(2, 9), 8, 0),
-        new(new(12, 8), 6, 0), new(new(16, 4), 6, 8), new(new(8, 12), 8, 0), new(new(2, 8), 8, 0),
-        new(new(2, 4), 0x0f00, 0), new(new(2, 1), 0x0f00, 0), new(new(-13, 13), 4, 8), new(new(-14, 8), 4, 0),
-        new(new(-7, 14), 6, 0), new(new(-5, 16), 4, 8), new(new(-4, 5), 32, 0), new(new(-2, 3), 0x0f00, 0),
-        new(new(-2, 4), 0x0f00, 0), new(new(-3, 1), 0x0f00, 0), new(new(-12, 2), 4, 0), new(new(-6, 5), 32, 0),
-        new(new(-3, 8), 32, 0), new(new(-14, -9), 4, 8), new(new(-8, -12), 4, 0), new(new(-6, -14), 6, 0),
-        new(new(-12, -16), 4, 8), new(new(-8, -4), 32, 0), new(new(-3, -6), 32, 0), new(new(-7, -8), 32, 0),
-        new(new(-2, -3), 0x0f00, 0), new(new(-4, -4), 0x0f00, 0), new(new(-8, -2), 0x0f00, 0), new(new(-8, -4), 0x0f00, 0)
+    internal static Offset16<ScreenPixels> SpriteCenter => Offset16<ScreenPixels>.Of(SpriteOffset, SpriteOffset);
+    /// <summary>The shooting stars: X/Y acceleration, animation period (none for a still star), initial delay.</summary>
+    private static readonly EndingShootingStarDefinition[] stars = [
+        Animated(new PixelVelocity<ScreenPixels>(SignedEightEight.FromPixelFraction(1, 16), SignedEightEight.FromPixelFraction(-1, 16)), 6, 8),
+        Animated(new PixelVelocity<ScreenPixels>(SignedEightEight.FromPixelFraction(3, 64), SignedEightEight.FromPixelFraction(-1, 256)), 6, 0),
+        Animated(new PixelVelocity<ScreenPixels>(SignedEightEight.FromPixelFraction(13, 256), SignedEightEight.FromPixelFraction(-5, 128)), 6, 6),
+        Animated(new PixelVelocity<ScreenPixels>(SignedEightEight.FromPixelFraction(1, 32), SignedEightEight.FromPixelFraction(-1, 16)), 6, 0),
+        Animated(new PixelVelocity<ScreenPixels>(SignedEightEight.FromPixelFraction(1, 128), SignedEightEight.FromPixelFraction(-7, 128)), 6, 8),
+        Animated(new PixelVelocity<ScreenPixels>(SignedEightEight.FromPixelFraction(1, 16), SignedEightEight.FromPixelFraction(-1, 32)), 6, 0),
+        Still(new PixelVelocity<ScreenPixels>(SignedEightEight.FromPixelFraction(1, 128), SignedEightEight.FromPixelFraction(-1, 256)), 0),
+        Still(new PixelVelocity<ScreenPixels>(SignedEightEight.FromPixelFraction(1, 256), SignedEightEight.FromPixelFraction(-1, 128)), 0),
+        Still(new PixelVelocity<ScreenPixels>(SignedEightEight.Zero, SignedEightEight.FromPixelFraction(-3, 256)), 0),
+        Animated(new PixelVelocity<ScreenPixels>(SignedEightEight.FromPixelFraction(1, 128), SignedEightEight.FromPixelFraction(-5, 256)), 32, 4),
+        Animated(new PixelVelocity<ScreenPixels>(SignedEightEight.FromPixelFraction(15, 256), SignedEightEight.FromPixelFraction(1, 16)), 6, 8),
+        Animated(new PixelVelocity<ScreenPixels>(SignedEightEight.FromPixelFraction(1, 128), SignedEightEight.FromPixelFraction(9, 256)), 8, 0),
+        Animated(new PixelVelocity<ScreenPixels>(SignedEightEight.FromPixelFraction(3, 64), SignedEightEight.FromPixelFraction(1, 32)), 6, 0),
+        Animated(new PixelVelocity<ScreenPixels>(SignedEightEight.FromPixelFraction(1, 16), SignedEightEight.FromPixelFraction(1, 64)), 6, 8),
+        Animated(new PixelVelocity<ScreenPixels>(SignedEightEight.FromPixelFraction(1, 32), SignedEightEight.FromPixelFraction(3, 64)), 8, 0),
+        Animated(new PixelVelocity<ScreenPixels>(SignedEightEight.FromPixelFraction(1, 128), SignedEightEight.FromPixelFraction(1, 32)), 8, 0),
+        Still(new PixelVelocity<ScreenPixels>(SignedEightEight.FromPixelFraction(1, 128), SignedEightEight.FromPixelFraction(1, 64)), 0),
+        Still(new PixelVelocity<ScreenPixels>(SignedEightEight.FromPixelFraction(1, 128), SignedEightEight.FromPixelFraction(1, 256)), 0),
+        Animated(new PixelVelocity<ScreenPixels>(SignedEightEight.FromPixelFraction(-13, 256), SignedEightEight.FromPixelFraction(13, 256)), 4, 8),
+        Animated(new PixelVelocity<ScreenPixels>(SignedEightEight.FromPixelFraction(-7, 128), SignedEightEight.FromPixelFraction(1, 32)), 4, 0),
+        Animated(new PixelVelocity<ScreenPixels>(SignedEightEight.FromPixelFraction(-7, 256), SignedEightEight.FromPixelFraction(7, 128)), 6, 0),
+        Animated(new PixelVelocity<ScreenPixels>(SignedEightEight.FromPixelFraction(-5, 256), SignedEightEight.FromPixelFraction(1, 16)), 4, 8),
+        Animated(new PixelVelocity<ScreenPixels>(SignedEightEight.FromPixelFraction(-1, 64), SignedEightEight.FromPixelFraction(5, 256)), 32, 0),
+        Still(new PixelVelocity<ScreenPixels>(SignedEightEight.FromPixelFraction(-1, 128), SignedEightEight.FromPixelFraction(3, 256)), 0),
+        Still(new PixelVelocity<ScreenPixels>(SignedEightEight.FromPixelFraction(-1, 128), SignedEightEight.FromPixelFraction(1, 64)), 0),
+        Still(new PixelVelocity<ScreenPixels>(SignedEightEight.FromPixelFraction(-3, 256), SignedEightEight.FromPixelFraction(1, 256)), 0),
+        Animated(new PixelVelocity<ScreenPixels>(SignedEightEight.FromPixelFraction(-3, 64), SignedEightEight.FromPixelFraction(1, 128)), 4, 0),
+        Animated(new PixelVelocity<ScreenPixels>(SignedEightEight.FromPixelFraction(-3, 128), SignedEightEight.FromPixelFraction(5, 256)), 32, 0),
+        Animated(new PixelVelocity<ScreenPixels>(SignedEightEight.FromPixelFraction(-3, 256), SignedEightEight.FromPixelFraction(1, 32)), 32, 0),
+        Animated(new PixelVelocity<ScreenPixels>(SignedEightEight.FromPixelFraction(-7, 128), SignedEightEight.FromPixelFraction(-9, 256)), 4, 8),
+        Animated(new PixelVelocity<ScreenPixels>(SignedEightEight.FromPixelFraction(-1, 32), SignedEightEight.FromPixelFraction(-3, 64)), 4, 0),
+        Animated(new PixelVelocity<ScreenPixels>(SignedEightEight.FromPixelFraction(-3, 128), SignedEightEight.FromPixelFraction(-7, 128)), 6, 0),
+        Animated(new PixelVelocity<ScreenPixels>(SignedEightEight.FromPixelFraction(-3, 64), SignedEightEight.FromPixelFraction(-1, 16)), 4, 8),
+        Animated(new PixelVelocity<ScreenPixels>(SignedEightEight.FromPixelFraction(-1, 32), SignedEightEight.FromPixelFraction(-1, 64)), 32, 0),
+        Animated(new PixelVelocity<ScreenPixels>(SignedEightEight.FromPixelFraction(-3, 256), SignedEightEight.FromPixelFraction(-3, 128)), 32, 0),
+        Animated(new PixelVelocity<ScreenPixels>(SignedEightEight.FromPixelFraction(-7, 256), SignedEightEight.FromPixelFraction(-1, 32)), 32, 0),
+        Still(new PixelVelocity<ScreenPixels>(SignedEightEight.FromPixelFraction(-1, 128), SignedEightEight.FromPixelFraction(-3, 256)), 0),
+        Still(new PixelVelocity<ScreenPixels>(SignedEightEight.FromPixelFraction(-1, 64), SignedEightEight.FromPixelFraction(-1, 64)), 0),
+        Still(new PixelVelocity<ScreenPixels>(SignedEightEight.FromPixelFraction(-1, 32), SignedEightEight.FromPixelFraction(-1, 128)), 0),
+        Still(new PixelVelocity<ScreenPixels>(SignedEightEight.FromPixelFraction(-1, 32), SignedEightEight.FromPixelFraction(-1, 64)), 0)
     ];
-    /// <summary>Exposes the forty native $8B:E9CF star records in order for initialization and motion updates.</summary>
-    internal static ReadOnlySpan<EndingShootingStarDefinition> Records => records;
-    /// <summary>The animation frames $8B:E9A7 (Handle_ShootingStars.tilemapValues) gives attributes for.</summary>
-    internal const int FrameCount = 20;
+    /// <summary>The stars in order, for their setup and their flights.</summary>
+    internal static ReadOnlySpan<EndingShootingStarDefinition> Stars => stars;
 
     /// <summary>
-    /// $8B:E9A7 / Handle_ShootingStars.tilemapValues: frame 0 is the blank word, frames 1 to 3 grow through characters
-    /// $1F0 to $1F2, and every later frame holds the full star at $1F3, all in sprite palette 4.
+    /// The name each picture a visible star shows is installed under (#2202): a faint speck, a bright speck, a dim star and
+    /// the full star.
     /// </summary>
-    internal static SnesObjAttributeWord Attribute(int frame) => frame switch
+    internal static readonly IReadOnlyDictionary<EndingShootingStarLook, string> SheetFrameNames = new Dictionary<EndingShootingStarLook, string>
     {
-        0 => default,
-        > 0 and < FrameCount => SnesObjAttributeWord.Create(SnesCharacterGrid.Cell(31, Math.Min(frame - 1, 3)), 4, 0),
-        _ => throw new ArgumentOutOfRangeException(nameof(frame)),
+        [EndingShootingStarLook.FaintSpeck] = "ShootingStar.FaintSpeck",
+        [EndingShootingStarLook.BrightSpeck] = "ShootingStar.BrightSpeck",
+        [EndingShootingStarLook.DimStar] = "ShootingStar.DimStar",
+        [EndingShootingStarLook.FullStar] = "ShootingStar.FullStar",
     };
 }

@@ -1,16 +1,16 @@
+using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Frontend;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Runtime;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
 using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Grapple;
-using SuperMetroid.TestSupport.RepositoryInstallation;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Diagnostics.SaveStates;
 namespace SuperMetroid.Verification.Samus.Grapple;
@@ -22,58 +22,56 @@ internal static class GrappleHurtFeedbackVerification
     /// <summary>Verifies contact damage starts a single hurt flash and gasp without detaching Grapple or adding knockback.</summary>
     internal static void VerifyGrappleHurtFeedback()
     {
-        var installation=RepositoryInstallation.Installation;
-        var bus=installation.OpenRuntimeAddressSpace();
-        var game=new SuperMetroidGame(new SuperMetroid.Core.Saves.SaveSlotStore());
+        var game=SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.CreateGame(new SuperMetroid.Core.Saves.SaveSlotStore(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps));
         InstalledFixtures.BindGame(game);
         game.Session.CreateGameplayRuntime(GameplayRuntimePurpose.SelectedGame);
         var runtime = game.Session.GameplayRuntime;
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
-        runtime.RoomLoader.InitializeStartingCeresRoom();runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.System.SetEvent(EventNumber.ZebesAwake);
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.Parlor);
-        foreach (var enemy in runtime.Enemies.SlotTable.Slots) enemy.Clear();
-        var level = CreateRoom(new(32, 16), new ushort[512], new byte[512]);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
+        runtime.RoomLoader.InitializeStartingCeresRoom();runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.System.SetEvent(StoryEvent.ZebesAwake);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.Parlor);
+        foreach (var enemy in runtime.Enemies.Places.InUpdateOrder) enemy.Clear();
+        var level = CreateRoom(new(32, 16), new RoomTerrainBlock[512], new RoomBlockBehavior[512]);
         runtime.Room.Adopt((runtime.Room.Scope ?? throw new InvalidOperationException("Verification requires a loaded room.")) with { LevelData = level });
-        var samus = runtime.Player.IntroducedSamus;
+        var samus = runtime.Player.Samus;
         samus.Control.Unlock();
         samus.EquippedItems = SamusEquipmentFlags.GrappleBeam;
         samus.SelectedHudItem = HudItem.Grapple;
-        runtime.Artwork.BindGrapplePresentation();
-        SamusGrappleMovement.ConnectUnobstructedSwing(bus, samus, new Position16<RoomPixels>(160, 64), 52,
-            SnesAngle.QuarterTurn, 0, faceRight: true);
+
+        SamusGrappleMovement.ConnectUnobstructedSwing(samus, new Position16<RoomPixels>(160, 64), 52,
+            RotationAngle.QuarterTurn, AngularSpeed.Zero, faceRight: true);
         samus.CommitPoseHistory();
-        runtime.StepFrame(SnesButton.X);
-        AssertEqual(0, samus.HurtFlashCounter, "undamaged hanging Samus has no hurt flash");
+        runtime.StepFrame(ControllerButton.X);
+        AssertEqual(0, samus.HurtFlash.Count, "undamaged hanging Samus has no hurt flash");
         AssertEqual(GrapplePhase.ConnectedSwinging, samus.Grapple.Phase, "fixture is hanging from an attached grapple");
-        var target = runtime.Enemies.SlotTable.Slots[0];
-        target.Bind(EnemyDefinitionId.Ripper, target.Definition);
-        target.Bind(target.EnemyDefinitionPointer, RoomEnemyDefinitionCatalog.Get(target.EnemyDefinitionPointer));
+        var target = runtime.Enemies.Places.InUpdateOrder[0];
+        target.Bind(EnemyDefinitionId.Ripper, target.KeptDefinition);
+        target.Bind(target.HeldOccupant().DefinitionId, RoomEnemyDefinitionLookup.Get(target.HeldOccupant().DefinitionId));
         target.Position = target.Position.WithWhole(samus.Position.Whole);
         target.Radius = new(8, 8);
-        target.SpritemapPointer = 1;
-        var interactive = (List<int>)runtime.Enemies.ProcessingWindow.InteractiveEnemyIndexes;
+        target.Frame = EnemyFrameId.RipperFlyingLeftEyeLit; // Contact admits only an enemy showing a frame.
+        var interactive = (List<RoomEnemyOccupant>)runtime.Enemies.ProcessingWindow.InteractiveEnemies;
         interactive.Clear();
-        interactive.Add(target.NativeIndex);
+        interactive.Add(target.HeldOccupant());
         int health = samus.Health;
-        AssertTrue(runtime.Enemies.Collision.ResolveOrdinarySamusContact(samus, SnesButton.X), "ordinary enemy contact hits hanging Samus");
+        runtime.Enemies.Collision.ResolveOrdinarySamusContact(samus, RoomEnemyFrameFixtures.StandalonePseudoScrew(), GameplayAction.Shoot, runtime.Room.LoadedLevelData, target.HeldOccupant(), Position16<RoomPixels>.Zero);
         AssertEqual((ushort)(health - target.Definition.Damage), samus.Health, "native contact reduces health");
         target.Clear();
-        runtime.StepFrame(SnesButton.X);
+        runtime.StepFrame(ControllerButton.X);
         AssertEqual(GrapplePhase.ConnectedSwinging, samus.Grapple.Phase, "damage preserves the attached grapple");
         AssertTrue(!samus.KnockbackActive, "grapple suppresses the knockback mover");
-        AssertEqual(1, samus.HurtFlashCounter, "post-draw health loss starts hurt feedback independently of knockback");
-        runtime.StepFrame(SnesButton.X);
-        AssertEqual(2, samus.HurtFlashCounter, "first hurt palette call advances the counter");
+        AssertEqual(1, samus.HurtFlash.Count, "post-draw health loss starts hurt feedback independently of knockback");
+        runtime.StepFrame(ControllerButton.X);
+        AssertEqual(2, samus.HurtFlash.Count, "first hurt palette call advances the counter");
         samus.Health--; // Existing feedback must not restart on further health loss.
-        runtime.StepFrame(SnesButton.X);
-        AssertEqual(3, samus.HurtFlashCounter, "active hurt feedback does not restart");
+        runtime.StepFrame(ControllerButton.X);
+        AssertEqual(3, samus.HurtFlash.Count, "active hurt feedback does not restart");
         AssertEqual(1, samus.LiquidPhysics.SoundRequests.Count(request =>
-            request.SoundEffect.Library == SoundEffectLibrary.Library1 && request.SoundEffect.Value == 0x35 && request.MaximumQueued == 6),
-            "counter two queues exactly one native gasp with Max6");
-        runtime.StepFrame(SnesButton.X);
+            request.SoundEffect == SamusSound.SamusDamaged && request.Priority == SoundRequestPriority.Normal),
+            "counter two requests exactly one gasp at normal priority");
+        runtime.StepFrame(ControllerButton.X);
         AssertEqual(0, samus.LiquidPhysics.SoundRequests.Count(request =>
-            request.SoundEffect.Library == SoundEffectLibrary.Library1 && request.SoundEffect.Value == 0x35),
+            request.SoundEffect == SamusSound.SamusDamaged),
             "unchanged health does not repeat the gasp");
         Suite(nameof(VerifyHurtHealthHistoryRestoration), () => VerifyHurtHealthHistoryRestoration());
         Console.WriteLine("Grapple hurt feedback: real enemy contact retains hanging/no knockback and starts one native counter-two gasp.");
@@ -82,14 +80,14 @@ internal static class GrappleHurtFeedbackVerification
     /// <summary>Checks pending health-loss history survives current saves, and that an older capture layout is rejected (#1270).</summary>
     private static void VerifyHurtHealthHistoryRestoration()
     {
-        var state = new SamusState { Health = 77, PreviousHealthForHurtCheck = 99 };
+        var state = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Health = 77, PreviousHealthForHurtCheck = 99 };
         using var current = new MemoryStream();
         DebuggerObjectGraphSerializer.Serialize(current, state);
         current.Position = 0;
         var restored = DebuggerObjectGraphSerializer.Deserialize<SamusState>(current);
         AssertEqual(99, restored.PreviousHealthForHurtCheck, "current captures preserve pending health-loss history");
         SamusInputSnapshot.UpdateHurtFlashFromHealthLoss(restored);
-        AssertEqual(1, restored.HurtFlashCounter, "restored pending health loss starts feedback");
+        AssertEqual(1, restored.HurtFlash.Count, "restored pending health loss starts feedback");
 
         // Construct the immediately preceding graph layout by removing only this
         // primitive field. Reference IDs remain unchanged by primitive values.

@@ -1,18 +1,17 @@
 using SuperMetroid.Core.Areas.Ceres.Artwork;
 using SuperMetroid.Core.Enemies.Projectiles;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 
 namespace SuperMetroid.Core.Areas.Ceres;
 
 /// <summary>A Ceres falling tile's typed animation.</summary>
-internal sealed class CeresFallingDebrisAnimation(CeresFallingDebrisProgram program)
-    : EnemyProjectileProgramAnimation<CeresFallingDebrisProgram, CeresFallingDebrisProgram, NoAnimationCue>(program)
+internal sealed class CeresFallingDebrisAnimation(CeresFallingDebrisSegment segment)
+    : EnemyProjectileSilentAnimation<CeresFallingDebrisSegment, CeresFallingDebrisLook>(segment, CeresFallingDebrisAnimations.StartingWith(segment))
 {
     /// <inheritdoc/>
-    private protected override AnimationProgramSet<CeresFallingDebrisProgram, CeresFallingDebrisProgram, NoAnimationCue> Programs =>
-        CeresFallingDebrisAnimations.Programs;
+    private protected override AnimationSegments<CeresFallingDebrisSegment, CeresFallingDebrisLook, NoAnimationCue> Segments => CeresFallingDebrisAnimations.Segments;
 
     /// <inheritdoc/>
-    private protected override EnemyProjectileFrameId Present(CeresFallingDebrisProgram frame) =>
+    private protected override EnemyProjectileFrameId Present(CeresFallingDebrisLook frame) =>
         CeresFallingDebrisVisualDefinitions.ShownProjectileFrames[frame];
 }

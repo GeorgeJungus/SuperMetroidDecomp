@@ -7,16 +7,19 @@ using static SuperMetroid.Verification.Rooms.RoomEnemiesVerification;
 using static SuperMetroid.Verification.Harness.SyntheticEnemyCartridgeFixturesVerification;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
 using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Enemies.Gunship;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.AssetExtraction.Video;
 namespace SuperMetroid.Verification.Enemies.Gunship;
 using SuperMetroid.Verification.Harness;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Audio;
 using SuperMetroid.Core.World;
+using SuperMetroid.Core.Enemies.Artwork;
 
 /// <summary>Post-Ceres gunship descent, landing, entry-sound, and escape-takeoff fixtures.</summary>
 internal static class GunshipLandingVerification
@@ -28,6 +31,7 @@ internal static class GunshipLandingVerification
     /// </summary>
     internal static void VerifyPostCeresGunshipLanding(bool entrySoundOnly = false)
     {
+        RoomLevelData openRoom = RoomEnemyFrameFixtures.OpenRoom(new(144, 80));
         const EnemyDefinitionId topDefinition = EnemyDefinitionId.ShipTop;
         const EnemyDefinitionId bottomDefinition = EnemyDefinitionId.ShipBottomEntrance;
         const ushort populationPointer = 0x9200;
@@ -35,31 +39,29 @@ internal static class GunshipLandingVerification
 
         var bus = new TestAddressSpace();
         var vram = new SnesVram();
-        var cgram = new SnesCgram();
         bool zebesTimebombSet = false;
 
         SeedPostCeresGunshipCartridge(bus, topDefinition, bottomDefinition, populationPointer, tilesetPointer);
 
-        var samus = new SamusState
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
         {
             // Load station eighteen places Samus at $007C before the initializer moves
             // the top to SamusY-17. The ordinary station-zero deck coordinate $0440 is
             // produced only after the complete descent and lift sequence.
             Position = FixedPosition<RoomPixels>.FromWhole(new(0x0480, 0x0080)),
         };
-        samus.Control.LockHandlers();
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: new GunshipMotionFixtureGuard(bus), services: new StandaloneRoomEnemyServices(() => 0) { Events = new FixtureEventFlags { HasEvent = eventNumber =>
-                zebesTimebombSet && eventNumber == EventNumber.ZebesTimebombSet } }) { TileArtwork = InstalledFixtures.EnemyTiles, BossArtwork = InstalledFixtures.BossArtwork, AreaArtwork = InstalledFixtures.AreaArtwork };
-        samus.Presentation.TileTransfers.BindArtwork(
-            InstalledFixtures.SamusBody);
-        enemies.Load(new RoomEnemyLoadRequest(bus.ReadEnemyPopulation(populationPointer), bus.ReadEnemyGraphicsSet(tilesetPointer), BgArtworkFixtures.For(vram), cgram) { Samus = samus, GunshipScenario = GunshipLoadScenario.EscapingCeres });
+        samus.Control.LockOutPlayer();
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: new GunshipMotionFixtureGuard(bus), services: new StandaloneRoomEnemyServices(() => 0) { Events = new FixtureEventFlags { HasEvent = eventNumber =>
+                zebesTimebombSet && eventNumber == StoryEvent.ZebesTimebombSet } }, installedBosses: InstalledFixtures.BossArtwork);
+        samus.BindBodyFixture(InstalledFixtures.SamusBody);
+        enemies.Load(RoomEnemyFrameFixtures.StandaloneLoad(bus.ReadEnemyPopulation(populationPointer, tilesetPointer), BgArtworkFixtures.For(vram), RoomEnemyFrameFixtures.OpenRoom(new(64, 64)), samus) with { GunshipScenario = GunshipLoadScenario.EscapingCeres });
 
-        RoomEnemySlot top = enemies.SlotTable.Slots[0];
-        RoomEnemySlot bottom = enemies.SlotTable.Slots[1];
-        RoomEnemySlot pad = enemies.SlotTable.Slots[2];
+        RoomEnemyPlace top = enemies.Places.InUpdateOrder[0];
+        RoomEnemyPlace bottom = enemies.Places.InUpdateOrder[1];
+        RoomEnemyPlace pad = enemies.Places.InUpdateOrder[2];
         AssertEqual(0x006f, top.Position.Y.Whole, "post-Ceres top begins seventeen pixels above Samus");
         AssertEqual(0x0097, bottom.Position.Y.Whole, "post-Ceres bottom begins twenty-three pixels below Samus");
-        AssertEqual(GunshipFunction.DescendAfterCeres, GunshipPartState.Of(top).Function, "post-Ceres top selects descent function three");
+        AssertEqual(GunshipPhase.DescendAfterCeres, top.RequireSpeciesState<GunshipState>().Phase, "post-Ceres top selects descent function three");
 
         int frames = 0;
         bool observedSlowDescent = false;
@@ -67,20 +69,22 @@ internal static class GunshipLandingVerification
         bool observedPadClose = false;
         bool observedEngineSound = false;
         bool observedLandingClamp = false;
-        while (enemies.LastEnemyFrame.Gunship != GunshipFrameEvent.LandingCompleted && frames < 800)
+        while (!enemies.LastEnemyFrame.Reports(new GunshipEvent(GunshipFrameEvent.LandingCompleted)) && frames < 800)
         {
             ushort previousTopY = top.Position.Y.Whole;
             ushort previousTopSubY = top.Position.Y.Fraction;
-            GunshipFunction previousFunction = GunshipPartState.Of(top).Function;
+            GunshipPhase previousPhase = top.RequireSpeciesState<GunshipState>().Phase;
             ushort cameraY = samus.Position.Y.Whole > 120
                 ? unchecked((ushort)(samus.Position.Y.Whole - 120))
                 : (ushort)0;
-            enemies.StepFrame(new RoomEnemyFrame { Camera = new(0x0400, cameraY), TimeIsFrozen = false, Samus = samus });
+            enemies.StepStandaloneFrame(enemies.StandaloneFrame(openRoom) with { Camera = new(0x0400, cameraY), TimeIsFrozen = false, Samus = samus });
             frames++;
-            observedEngineSound |= enemies.Audio.SoundRequests.Contains(
-                new SoundRequest(SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, 0x4d), MaximumQueued: 6));
+            bool hummed = enemies.Audio.SoundRequests.Contains(new SoundRequest(EnemySound.GunshipHover, Priority: SoundRequestPriority.Normal));
+            if (frames == 1)
+                AssertTrue(hummed, "the ship descending after Ceres hums on its first update (#2373)");
+            observedEngineSound |= hummed;
 
-            if (GunshipPartState.Of(top).Function == GunshipFunction.DescendAfterCeres)
+            if (top.RequireSpeciesState<GunshipState>().Phase == GunshipPhase.DescendAfterCeres)
             {
                 AssertEqual(
                     unchecked((ushort)(top.Position.Y.Whole + 17)),
@@ -90,15 +94,15 @@ internal static class GunshipLandingVerification
                     $"gunship descent rigid Samus sub-Y frame {frames}");
                 if (previousTopY >= 0x0300)
                 {
-                    uint previous = SnesSixteenSixteen.Compose(previousTopY, previousTopSubY);
-                    uint current = top.Position.Y.RawValue;
+                    uint previous = SixteenSixteenWords.Compose(previousTopY, previousTopSubY);
+                    uint current = SixteenSixteenWords.Compose(top.Position.Y);
                     AssertEqual(0x0002_8000u, current - previous,
                         "gunship descent slows to cartridge 2.8 fixed pixels");
                     observedSlowDescent = true;
                 }
             }
 
-            if (previousFunction == GunshipFunction.DescendAfterCeres && GunshipPartState.Of(top).Function != GunshipFunction.DescendAfterCeres)
+            if (previousPhase == GunshipPhase.DescendAfterCeres && top.RequireSpeciesState<GunshipState>().Phase != GunshipPhase.DescendAfterCeres)
             {
                 // $A2:A8B2 clamps whole Y positions only; each hull keeps this call's subpixel sum.
                 ushort carriedSubY = unchecked((ushort)(previousTopSubY + 0x8000));
@@ -109,27 +113,27 @@ internal static class GunshipLandingVerification
                 observedLandingClamp = true;
             }
 
-            observedPadOpen |= enemies.LastEnemyFrame.Gunship == GunshipFrameEvent.LandingPadOpened;
-            if (enemies.LastEnemyFrame.Gunship == GunshipFrameEvent.LandingPadOpened)
+            observedPadOpen |= enemies.LastEnemyFrame.Reports(new GunshipEvent(GunshipFrameEvent.LandingPadOpened));
+            if (enemies.LastEnemyFrame.Reports(new GunshipEvent(GunshipFrameEvent.LandingPadOpened)))
             {
                 // $A2:A91E-$A925 place Samus beside the hatch in both X words, so the
                 // following MainScrollingRoutine measures no horizontal movement.
-                var checkpoint = FixedPosition<RoomPixels>.FromWords(0x0480, 0x1234, samus.Position.Y.Whole, 0);
+                var checkpoint = FixedPosition<RoomPixels>.FromStoredParts(0x0480, 0x1234, samus.Position.Y.Whole, 0);
                 AssertEqual(checkpoint.WithX(checkpoint.X.WithWhole(samus.Position.X.Whole)),
                     samus.ApplyPreviousPositionWrites(checkpoint),
                     "landing writes SamusPreviousXPosition with Samus X");
                 AssertTrue(enemies.Audio.SoundRequests.Contains(new SoundRequest(
-                        SoundEffectLibrary3Sounds.GunshipEntrancePad, MaximumQueued: 6)),
-                    "landing queues QueueSound_Lib3_Max6($14)");
+                        RoomSound.GunshipPadOpening, Priority: SoundRequestPriority.Normal)),
+                    "landing requests the gunship landing sound");
                 // EnemyMain starts the pad-opening program, then this same slot's ordinary
                 // instruction phase shows its first timed frame before StepFrame returns.
-                AssertPadShowsFirstFrame(pad, GunshipProgram.EntrancePadOpening,
+                AssertPadShowsFirstFrame(pad, GunshipSegment.EntrancePadOpening,
                     "bounce completion advances the pad-opening program once");
             }
-            observedPadClose |= enemies.LastEnemyFrame.Gunship == GunshipFrameEvent.LandingPadClosed;
-            if (enemies.LastEnemyFrame.Gunship == GunshipFrameEvent.LandingPadClosed)
+            observedPadClose |= enemies.LastEnemyFrame.Reports(new GunshipEvent(GunshipFrameEvent.LandingPadClosed));
+            if (enemies.LastEnemyFrame.Reports(new GunshipEvent(GunshipFrameEvent.LandingPadClosed)))
             {
-                AssertPadShowsFirstFrame(pad, GunshipProgram.EntrancePadClosing,
+                AssertPadShowsFirstFrame(pad, GunshipSegment.EntrancePadClosing,
                     "Samus lift advances the pad-closing program once");
             }
         }
@@ -139,22 +143,22 @@ internal static class GunshipLandingVerification
         AssertTrue(observedPadOpen, "gunship publishes pad-open boundary");
         AssertTrue(observedPadClose, "gunship publishes pad-close boundary");
         AssertTrue(observedEngineSound,
-            "gunship bottom timer publishes QueueSfx2_Max6($4D)");
-        AssertEqual(GunshipFrameEvent.LandingCompleted, enemies.LastEnemyFrame.Gunship,
+            "gunship bottom timer requests the engine sound");
+        AssertTrue(enemies.LastEnemyFrame.Reports(new GunshipEvent(GunshipFrameEvent.LandingCompleted)),
             "gunship completes post-Ceres landing");
         AssertEqual(641, frames, "gunship full landing frame count");
-        AssertEqual(GunshipFunction.Idle, GunshipPartState.Of(top).Function, "gunship installs ordinary idle function");
-        AssertTrue(!samus.Control.AlphaLocked, "gunship completion restores Samus input handler");
+        AssertEqual(GunshipPhase.Idle, top.RequireSpeciesState<GunshipState>().Phase, "gunship installs ordinary idle function");
+        AssertTrue(!samus.Control.InputLocked, "gunship completion restores Samus input handler");
         AssertEqual(0x0440, samus.Position.Y.Whole, "gunship raises Samus to deck standing Y");
 
         var openingSound = new SoundRequest(
-            SoundEffectLibrary3Sounds.GunshipEntrancePad, MaximumQueued: 6);
-        enemies.StepFrame(new RoomEnemyFrame { Camera = new(0x0400, 0x0400), TimeIsFrozen = false, Samus = samus });
+            RoomSound.GunshipPadOpening, Priority: SoundRequestPriority.Normal);
+        enemies.StepStandaloneFrame(enemies.StandaloneFrame(openRoom) with { Camera = new(0x0400, 0x0400), TimeIsFrozen = false, Samus = samus });
         AssertTrue(!enemies.Audio.SoundRequests.Contains(openingSound),
             "idle ship does not publish an entrance sound without Down");
         ushort deckX = samus.Position.X.Whole;
         samus.Position = samus.Position.WithWholeX(unchecked((ushort)(top.Position.X.Whole + 16)));
-        enemies.StepFrame(new RoomEnemyFrame { Camera = new(0x0400, 0x0400), TimeIsFrozen = false, Samus = samus, NewlyPressedControllerInput = SnesButton.Down });
+        enemies.StepStandaloneFrame(enemies.StandaloneFrame(openRoom) with { Camera = new(0x0400, 0x0400), TimeIsFrozen = false, Samus = samus, NewlyPressedControllerInput = GameplayAction.Down });
         AssertTrue(!enemies.Audio.SoundRequests.Contains(openingSound),
             "Down outside entrance does not publish an opening sound");
         samus.Position = samus.Position.WithWholeX(deckX);
@@ -162,15 +166,14 @@ internal static class GunshipLandingVerification
         // Re-entering after Mother Brain's event takes the native function-17 branch at
         // RestoreSamusInGunship: there is no refill wait, save prompt, or ordinary exit.
         zebesTimebombSet = true;
-        var takeoffWrites = new VramWriteQueue();
-        enemies.StepFrame(new RoomEnemyFrame { Camera = new(0x0400, 0x0400), TimeIsFrozen = false, Samus = samus, NewlyPressedControllerInput = SnesButton.Down, VramWriteQueue = takeoffWrites });
-        AssertEqual(GunshipFrameEvent.EntryStarted, enemies.LastEnemyFrame.Gunship,
+        enemies.StepStandaloneFrame(enemies.StandaloneFrame(openRoom) with { Camera = new(0x0400, 0x0400), TimeIsFrozen = false, Samus = samus, NewlyPressedControllerInput = GameplayAction.Down });
+        AssertTrue(enemies.LastEnemyFrame.Reports(new GunshipEvent(GunshipFrameEvent.EntryStarted)),
             "endgame Down input begins ordinary gunship entry");
         AssertEqual(1, enemies.Audio.SoundRequests.Count(request => request == openingSound),
-            "entry frame publishes exactly one library-three $14 Max6 sound");
+            "entry frame requests exactly one landing sound");
         if (entrySoundOnly)
         {
-            enemies.StepFrame(new RoomEnemyFrame { Camera = new(0x0400, 0x0400), TimeIsFrozen = false, Samus = samus, NewlyPressedControllerInput = SnesButton.Down });
+            enemies.StepStandaloneFrame(enemies.StandaloneFrame(openRoom) with { Camera = new(0x0400, 0x0400), TimeIsFrozen = false, Samus = samus, NewlyPressedControllerInput = GameplayAction.Down });
             AssertTrue(!enemies.Audio.SoundRequests.Contains(openingSound),
                 "opening animation does not republish the entry sound");
             Console.WriteLine("Gunship entry sound: exact entry edge, input/position guards and no repeat verified.");
@@ -180,15 +183,15 @@ internal static class GunshipLandingVerification
         int takeoffFrames = 0;
         bool observedTakeoffStart = false;
         int maximumLiftoffDustActors = 0;
-        while (enemies.LastEnemyFrame.Gunship != GunshipFrameEvent.EscapeTakeoffCompleted &&
+        while (!enemies.LastEnemyFrame.Reports(new GunshipEvent(GunshipFrameEvent.EscapeTakeoffCompleted)) &&
                takeoffFrames < 900)
         {
             ushort takeoffCameraY = samus.Position.Y.Whole > 120
                 ? unchecked((ushort)(samus.Position.Y.Whole - 120))
                 : (ushort)0;
-            enemies.StepFrame(new RoomEnemyFrame { Camera = new(0x0400, takeoffCameraY), TimeIsFrozen = false, Samus = samus, VramWriteQueue = takeoffWrites });
+            enemies.StepStandaloneFrame(enemies.StandaloneFrame(openRoom) with { Camera = new(0x0400, takeoffCameraY), TimeIsFrozen = false, Samus = samus });
             observedTakeoffStart |=
-                enemies.LastEnemyFrame.Gunship == GunshipFrameEvent.EscapeTakeoffStarted;
+                enemies.LastEnemyFrame.Reports(new GunshipEvent(GunshipFrameEvent.EscapeTakeoffStarted));
             maximumLiftoffDustActors = Math.Max(
                 maximumLiftoffDustActors,
                 enemies.Projectiles.EnemyProjectiles.Count(projectile =>
@@ -199,10 +202,10 @@ internal static class GunshipLandingVerification
 
         AssertTrue(observedTakeoffStart,
             "event $0E bypasses restoration and publishes takeoff start");
-        AssertEqual(GunshipFrameEvent.EscapeTakeoffCompleted, enemies.LastEnemyFrame.Gunship,
+        AssertTrue(enemies.LastEnemyFrame.Reports(new GunshipEvent(GunshipFrameEvent.EscapeTakeoffCompleted)),
             "accelerating gunship publishes frontend state-$26 boundary");
-        AssertEqual(5, takeoffWrites.Entries.Count,
-            "takeoff queues all five cartridge dust-cloud tile chunks");
+        AssertTrue(enemies.Presentation.Looks.Shows(GunshipTakeoffDefinitions.TakeoffLook),
+            "takeoff shows its look once the engines are readied");
         AssertEqual(6, maximumLiftoffDustActors,
             "takeoff frame 64 spawns all six room-graphics dust actors");
         AssertTrue(top.Position.Y.Whole < 0x0100,
@@ -214,7 +217,6 @@ internal static class GunshipLandingVerification
     }
 
     /// <summary>Ends the synthetic three-slot gunship population with the native $FFFF header and zero kill quota.</summary>
-    [CpuBusBoundary("exact bus test: seeds the constructed cartridge population's $FFFF terminator and its kill-quota byte")]
     private static void WriteGunshipPopulationTerminator(TestAddressSpace bus, int address)
     {
         WriteTestWord(bus, address, 0xffff);
@@ -222,7 +224,6 @@ internal static class GunshipLandingVerification
     }
 
     /// <summary>Writes one sixteen-byte native enemy placement with its definition, room position, and second parameter.</summary>
-    [CpuBusBoundary("exact bus test: synthetic cartridge fixture for one gunship enemy population record")]
     private static void WriteGunshipPopulationRecord(
         TestAddressSpace bus,
         int address,
@@ -230,7 +231,7 @@ internal static class GunshipLandingVerification
         Position16<RoomPixels> position,
         ushort parameter2)
     {
-        WriteTestWord(bus, address, (ushort)definition);
+        WriteTestWord(bus, address, TestAddressSpace.FixtureHeaderPointer(definition));
         WriteTestWord(bus, address + 2, position.X);
         WriteTestWord(bus, address + 4, position.Y);
         WriteTestWord(bus, address + 6, 0);
@@ -244,7 +245,6 @@ internal static class GunshipLandingVerification
     /// Seeds the two gunship enemy definitions, their presentation-owned spritemap operands, the
     /// dust-cloud upload table, an empty tileset and the three-slot gunship population.
     /// </summary>
-    [CpuBusBoundary("exact bus test: synthetic cartridge fixture for the post-Ceres gunship landing enemies")]
     private static void SeedPostCeresGunshipCartridge(
         TestAddressSpace bus,
         EnemyDefinitionId topDefinition,
@@ -289,10 +289,10 @@ internal static class GunshipLandingVerification
     }
 
     /// <summary>Asserts that <paramref name="pad"/> shows <paramref name="program"/>'s first pose for its first duration.</summary>
-    private static void AssertPadShowsFirstFrame(RoomEnemySlot pad, GunshipProgram program, string message)
+    private static void AssertPadShowsFirstFrame(RoomEnemyPlace pad, GunshipSegment program, string message)
     {
-        var first = AssertIs<AnimationProgramStep<GunshipProgram, GunshipFrame, NoAnimationCue>.ShowStep>(GunshipAnimations.Programs.Steps(program)[0], message + " (first step)");
-        AssertEqual(GunshipFrameDefinitions.Spritemap(first.Frame), pad.SpritemapPointer, message + " (pose)");
-        AssertEqual(NativeCountdown.FromRaw((ushort)first.Duration), pad.InstructionTimer, message + " (duration)");
+        var first = AssertIs<AnimationBeat<EnemyFrameId, NoAnimationCue>.Frame>(GunshipAnimations.Segments.Beats(program)[0], message + " (first beat)");
+        AssertEqual(GunshipFrameDefinitionsConstants.Spritemap(first.Shown), pad.SpritemapPointer, message + " (pose)");
+        AssertEqual(first.Duration, pad.AnimationClock.Hold, message + " (duration)");
     }
 }

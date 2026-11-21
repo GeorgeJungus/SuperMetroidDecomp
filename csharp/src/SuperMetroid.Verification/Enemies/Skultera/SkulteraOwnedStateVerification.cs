@@ -1,49 +1,48 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Enemies;
+using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Skultera;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies.Skultera;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
 
-/// <summary>Checks the Skultera state the species owns: its oscillation phase wrap, speeds and the cleared record.</summary>
+/// <summary>Checks the Skultera state the species owns: its oscillation phase wrap and speeds.</summary>
 internal static class SkulteraOwnedStateVerification
 {
     /// <summary>
     /// Initializes a Skultera and confirms its speeds are the linear-speed record's halves, its radius and angle step
-    /// come from parameter two, the phase wraps through a full turn in both directions as the cartridge's low-byte
-    /// sum does, and a kill empties the values kept in the common record.
+    /// come from parameter two, and the phase wraps through a full turn in both directions as the cartridge's
+    /// low-byte sum does.
     /// </summary>
     internal static void VerifySkulteraOwnedState()
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-        slot.Bind(EnemyDefinitionId.Skultera, slot.Definition);
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+        place.Bind(EnemyDefinitionId.Skultera, place.KeptDefinition);
         const int speedRecord = 3;
-        slot.SetSpawnParameter1(speedRecord);
-        slot.SetSpawnParameter2(SnesLittleEndian.Word(20, 10));
-        SkulteraBehavior.InitializeSkultera(slot);
+        place.SetSpawnParameter1(EnemyDefinitionId.Skultera, speedRecord);
+        place.SetSpawnParameter2(EnemyDefinitionId.Skultera, LittleEndianBytes.Word(20, 10));
+        place.SetSpeciesState(SkulteraBehavior.InitializeSkultera(place.HeldOccupant().SpawnSettings<SkulteraSpawnSettings>()));
         SkulteraEnemyState state = enemies.SkulteraStates[0]
             ?? throw new InvalidOperationException("The initialized Skultera has no state.");
 
-        SnesSignedSixteenSixteen right = EnemyLinearSpeedDefinitions.Read(speedRecord * EnemyLinearSpeedDefinitions.RecordSize);
-        SnesSignedSixteenSixteen left = EnemyLinearSpeedDefinitions.Read(speedRecord * EnemyLinearSpeedDefinitions.RecordSize + 4);
-        AssertEqual(right, state.RightVelocity, "rightward speed");
-        AssertEqual(left, state.LeftVelocity, "leftward speed");
-        AssertEqual(new VerifySkulteraOwnedStateCase(20, 10), new VerifySkulteraOwnedStateCase(state.Radius, state.AngleDelta), "radius and angle step come from parameter two");
+        SignedSixteenSixteen right = EnemyLinearSpeedTable.Speed(speedRecord);
+        SignedSixteenSixteen left = -right;
+        AssertEqual(right, SkulteraBehavior.SwimVelocity(place.HeldOccupant(), HorizontalDirection.Right), "rightward speed");
+        AssertEqual(left, SkulteraBehavior.SwimVelocity(place.HeldOccupant(), HorizontalDirection.Left), "leftward speed");
+        SkulteraSpawnSettings settings = place.HeldOccupant().SpawnSettings<SkulteraSpawnSettings>();
+        AssertEqual(new VerifySkulteraOwnedStateCase(20, 10), new VerifySkulteraOwnedStateCase(settings.Radius, settings.AngleStep.ToTrigonometryAngle().RawValue), "radius and angle step come from parameter two");
 
-        state.Angle = SnesAngle.FromTableIndex(250);
-        state.AdvanceAngle();
-        AssertEqual((byte)4, state.Angle.TableIndex, "the phase wraps forward through a full turn");
-        state.AngleDelta = -state.AngleDelta;
-        state.AdvanceAngle();
-        AssertEqual((byte)250, state.Angle.TableIndex, "the phase wraps backward through a full turn");
-
-        slot.Clear();
-        AssertEqual(null, state.Function, "a kill empties the function");
-        AssertEqual(SnesSignedSixteenSixteen.Zero, state.RightVelocity, "a kill empties the rightward speed");
-        AssertEqual(SnesAngle.Zero, state.Angle, "a kill empties the phase");
-        AssertEqual(20, state.Radius, "the radius outlives the kill");
-        Console.WriteLine("Skultera owned state: speeds, phase wrap and the cleared record match.");
+        // The wave steps forward while the Skultera swims the way it started and backward once a turn has brought it
+        // the other way (#2450).
+        global::SuperMetroid.Core.PrivateState.Set(state, "Angle", RotationAngle.FromSteps(250));
+        state.AdvanceAngle(settings);
+        AssertEqual((byte)4, state.Angle.ToTrigonometryAngle().RawValue, "the phase wraps forward through a full turn");
+        state.Heading = settings.StartDirection == HorizontalDirection.Left ? HorizontalDirection.Right : HorizontalDirection.Left;
+        state.AdvanceAngle(settings);
+        AssertEqual((byte)250, state.Angle.ToTrigonometryAngle().RawValue, "the phase wraps backward through a full turn");
+        Console.WriteLine("Skultera owned state: speeds and phase wrap match.");
     }
 
     /// <summary>Runs the focused Skultera owned-state check.</summary>

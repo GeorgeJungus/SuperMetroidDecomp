@@ -1,84 +1,65 @@
 namespace SuperMetroid.Core.Enemies.Shaktool;
 
-/// <summary>Compiled mechanics and callback metadata for Shaktool's linked body records.</summary>
+/// <summary>
+/// Shaktool's seven linked body segments, leading saw first. Every segment animates and moves off screen, and the five
+/// between the saws ignore Samus's touch. Each starts around the one before it, the chain curled a little more at each
+/// joint from the leading saw on, and curls each update by a sixty-fourth of the turn by which its start falls short of
+/// a full turn. Both saws start as their primary pieces, the head facing down and the four arms as their normal pieces;
+/// the leading saw anchors the chain, and the head, the final saw and the arms each move their own way. As the chain
+/// recovers from striking a wall, the saws bob as their primary and final pieces, the head bobs, and each arm bobs as the
+/// back or front piece of its side.
+/// </summary>
 internal static class ShaktoolSegmentDefinitions
 {
+    /// <summary>How every segment is processed: each animates and moves off screen.</summary>
+    internal static readonly EnemyProcessing Processing = EnemyProcessing.OffScreen | EnemyProcessing.Animates;
 
-    /// <summary>Integrates symmetric joint increments 1,2,3,4,3,2 using triangular counts across the seven validated segments.</summary>
-    private static int IntegratedJointStep(int index) => index <= 4
-        ? index * (index + 1) / 2
-        : 16 - (7 - index) * (8 - index) / 2;
+    /// <summary>The leading saw: the chain's fixed anchor, in its first place.</summary>
+    internal static readonly ShaktoolSegmentDefinition LeadingSaw =
+        new(EnemyContact.None,
+            RotationAngle.Zero, ShaktoolSegment.SawHandPrimaryPiece,
+            ShaktoolSegmentMotion.Idle, RotationAngle.Zero, ShaktoolSegment.SawHandHeadBobPrimaryPiece, AnchorsChain: true, IsSaw: true);
 
-    /// <summary>$AA:DEB1 initialNeighborAngle: -2048 times the integrated joint
-    /// step, wrapped to a 16-bit turn. All seven words match the original NTSC data.</summary>
-    private static SnesAngle InitialAngleForSegment(int index) =>
-        SnesAngle.FromRaw(unchecked((ushort)(-2048 * IntegratedJointStep(index))));
+    /// <summary>The outer arm on the leading saw's side, next to the saw.</summary>
+    internal static readonly ShaktoolSegmentDefinition LeadingOuterArm =
+        new(EnemyContact.IgnoresSamus,
+            RotationAngle.FromSteps(248), ShaktoolSegment.ArmPieceNormal,
+            ShaktoolSegmentMotion.OrbitPreviousSegment, RotationAngle.FromStepFraction(1, 8), ShaktoolSegment.ArmPieceHeadBobBack);
 
-    /// <summary>$AA:DEE9 initialCurlingNeighborAngleDelta: 32 times the integrated
-    /// joint step. This is the same curvature at 1/64 of the initial angle magnitude;
-    /// initialization and orbit-target synchronization use these exact seven rates.</summary>
-    private static ushort AngularVelocityForSegment(int index) =>
-        (ushort)(32 * IntegratedJointStep(index));
+    /// <summary>The inner arm on the leading saw's side, next to the head.</summary>
+    internal static readonly ShaktoolSegmentDefinition LeadingInnerArm =
+        new(EnemyContact.IgnoresSamus,
+            RotationAngle.FromSteps(232), ShaktoolSegment.ArmPieceNormal,
+            ShaktoolSegmentMotion.OrbitPreviousSegment, RotationAngle.FromStepFraction(3, 8), ShaktoolSegment.ArmPieceHeadBobFront);
 
-    /// <summary>
-    /// $AA:DE95 properties: end saws 0/6 have $2800, the five internal pieces $2C00.
-    /// Independently checked against NTSC J/U v1.0 and pinned bank_AA.asm for #1165.
-    /// Input has already been validated as segment 0..6; native initialization ORs it.
-    /// </summary>
-    private static EnemyProperties PropertiesForSegment(int index) => index is 0 or 6
-        ? EnemyProperties.ProcessInstructions | EnemyProperties.ProcessOffScreen
-        : EnemyProperties.ProcessInstructions | EnemyProperties.ProcessOffScreen | EnemyProperties.IgnoreSamusCollision;
+    /// <summary>The head at the chain's centre, which orients itself along the chain.</summary>
+    internal static readonly ShaktoolSegmentDefinition Head =
+        new(EnemyContact.IgnoresSamus,
+            RotationAngle.FromSteps(208), ShaktoolSegment.HeadAimingDown,
+            ShaktoolSegmentMotion.OrbitAndOrientCenter, RotationAngle.FromStepFraction(3, 4), ShaktoolSegment.HeadHeadBob);
 
-    /// <summary>
-    /// $AA:DEA3 RAMOffset: 64*index for validated segment 0..6, the native enemy-record
-    /// stride. Independently checked for #1165; caller subtracts with ushort wrap.
-    /// </summary>
-    private static ushort OwnerOffsetForSegment(int index) => (ushort)(64 * index);
+    /// <summary>The inner arm on the trailing saw's side, next to the head.</summary>
+    internal static readonly ShaktoolSegmentDefinition TrailingInnerArm =
+        new(EnemyContact.IgnoresSamus,
+            RotationAngle.FromSteps(176), ShaktoolSegment.ArmPieceNormal,
+            ShaktoolSegmentMotion.OrbitPreviousSegment, RotationAngle.FromStepFraction(5, 4), ShaktoolSegment.ArmPieceHeadBobFront);
 
-    /// <summary>
-    /// $AA:DEBF initialInstListPointer: both saws select their primary-piece list,
-    /// center segment 3 the head-down list, and the four arms the normal arm list.
-    /// Independently checked for #1165 against every original NTSC word and named
-    /// disassembly target; indices are validated before this case selection.
-    /// </summary>
-    private static ShaktoolProgram InstructionForSegment(int index) => index switch
-    {
-        0 or 6 => ShaktoolProgram.SawHandPrimaryPiece,
-        3 => ShaktoolProgram.HeadAimingDown,
-        _ => ShaktoolProgram.ArmPieceNormal,
-    };
+    /// <summary>The outer arm on the trailing saw's side, next to the saw.</summary>
+    internal static readonly ShaktoolSegmentDefinition TrailingOuterArm =
+        new(EnemyContact.IgnoresSamus,
+            RotationAngle.FromSteps(152), ShaktoolSegment.ArmPieceNormal,
+            ShaktoolSegmentMotion.OrbitPreviousSegment, RotationAngle.FromStepFraction(13, 8), ShaktoolSegment.ArmPieceHeadBobBack);
 
-    /// <summary>
-    /// $AA:DECD layerControl: saws and head (0,3,6) use layer 2; arms use layer 4.
-    /// Independently checked for #1165 against all seven NTSC words. This is a
-    /// part-role selection, not permission to wrap indices modulo three.
-    /// </summary>
-    private static ushort LayerForSegment(int index) => index is 0 or 3 or 6 ? (ushort)2 : (ushort)4;
+    /// <summary>The trailing saw, which drives the chain and reverses it at walls.</summary>
+    internal static readonly ShaktoolSegmentDefinition TrailingSaw =
+        new(EnemyContact.None,
+            RotationAngle.FromSteps(136), ShaktoolSegment.SawHandPrimaryPiece,
+            ShaktoolSegmentMotion.DriveTailAndReverseAtWalls, RotationAngle.FromStepFraction(15, 8), ShaktoolSegment.SawHandHeadBobFinalPiece, IsSaw: true);
 
-    /// <summary>
-    /// $AA:DEDB functionPointer: fixed anchor, head, final saw and ordinary arms
-    /// have distinct roles. Independently checked for #1165 against NTSC words and
-    /// pinned bank_AA.asm; both initialization and group reset use this selection.
-    /// </summary>
-    private static ShaktoolPreInstruction CallbackForSegment(int index) => index switch
-    {
-        0 => ShaktoolPreInstruction.IdleHead,
-        3 => ShaktoolPreInstruction.OrbitAndOrientCenter,
-        6 => ShaktoolPreInstruction.DriveTailAndReverseAtWalls,
-        _ => ShaktoolPreInstruction.OrbitPreviousSegment,
-    };
+    /// <summary>The seven segments in chain order, leading saw first.</summary>
+    internal static readonly ShaktoolSegmentDefinition[] Segments =
+        [LeadingSaw, LeadingOuterArm, LeadingInnerArm, Head, TrailingInnerArm, TrailingOuterArm, TrailingSaw];
 
-    /// <summary>Returns one of the seven physical linked-segment definitions.</summary>
-    internal static ShaktoolSegmentDefinition ForIndex(int index)
-    {
-        if ((uint)index >= 7)
-        {
-            throw new InvalidDataException(
-                $"Shaktool segment {index} is outside the seven native definition records.");
-        }
-
-        return new(PropertiesForSegment(index), OwnerOffsetForSegment(index),
-            InitialAngleForSegment(index), InstructionForSegment(index), LayerForSegment(index),
-            CallbackForSegment(index), AngularVelocityForSegment(index));
-    }
+    /// <summary>How the room lists Shaktool (#2556): its seven segments together, in chain order.</summary>
+    internal static readonly EnemyComposite<ShaktoolSegmentDefinition> Chain = new(Segments);
 }

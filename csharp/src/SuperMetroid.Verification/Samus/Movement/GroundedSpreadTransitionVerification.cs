@@ -1,3 +1,4 @@
+using SuperMetroid.Diagnostics.Input;
 using SuperMetroid.Core.Samus.Drawing;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Input;
@@ -7,6 +8,7 @@ using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus.Poses;
+using SuperMetroid.AssetExtraction.Samus;
 namespace SuperMetroid.Verification.Samus.Movement;
 
 using SuperMetroid.Verification.Harness;
@@ -31,10 +33,10 @@ internal static class GroundedSpreadTransitionVerification
     private static void VerifyGroundedSpreadTransitionCase(bool left, int scenario, StreamReader? trace)
     {
         var runtime = CreateRetailRuntimeFixture();
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.LandingSite);
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.LandingSite);
         var level = runtime.Room.LoadedLevelData;
         // A local flat clearing isolates the input/pose/charge path from slopes,
         // gunship interaction and scenery. The actual runtime still drives each tick.
@@ -42,11 +44,11 @@ internal static class GroundedSpreadTransitionVerification
         for (int x = 24; x < 40; x++)
         {
             int index = y * level.Size.X + x;
-            level.SetForegroundEntry(index, RoomLevelWord.Create(0, 0,
-                y >= 32 ? RoomCollisionType.SolidBlock : RoomCollisionType.Air).Raw);
-            level.SetBehavior(index, 0);
+            level.SetTerrain(index, RoomTerrainBlock.Of(0, BlockMirroring.None,
+                y >= 32 ? RoomCollisionType.SolidBlock : RoomCollisionType.Air));
+            level.SetBehavior(index, RoomBlockBehavior.None);
         }
-        var samus = runtime.Player.IntroducedSamus;
+        var samus = runtime.Player.Samus;
         samus.Control.Unlock();
         samus.Pose = left ? SamusPoseId.FacingLeftNormalPose : SamusPoseId.FacingRightNormalPose;
         samus.EquippedItems = (SamusEquipmentFlags.MorphBall | SamusEquipmentFlags.Bombs);
@@ -58,30 +60,29 @@ internal static class GroundedSpreadTransitionVerification
         SamusPresentation.InitializeAnimation(samus);
         for (int frame = 0; frame < 120; frame++)
         {
-            SnesButton input = runtime.Options.ControllerBindings.Shoot;
-            if (frame is >= 70 and < 110 and not 75) input |= SnesButton.Down;
+            ControllerButton input = runtime.Options.ControllerBindings[SuperMetroid.Core.Input.ControllerAction.Shoot];
+            if (frame is >= 70 and < 110 and not 75) input |= ControllerButton.Down;
             if (frame == 100)
             {
-                if (scenario != 3) input |= runtime.Options.ControllerBindings.Jump;
-                if (scenario == 1) input &= ~SnesButton.Down;
-                if (scenario == 2) input &= ~runtime.Options.ControllerBindings.Shoot;
+                if (scenario != 3) input |= runtime.Options.ControllerBindings[SuperMetroid.Core.Input.ControllerAction.Jump];
+                if (scenario == 1) input &= ~ControllerButton.Down;
+                if (scenario == 2) input &= ~runtime.Options.ControllerBindings[SuperMetroid.Core.Input.ControllerAction.Shoot];
             }
             runtime.StepFrame(input);
             if (trace is not null)
-                AssertEqual(trace.ReadLine(), $"{(left ? 1 : 0)},{scenario},{frame},{input:X},{(int)samus.Pose:X4},{samus.Position.Y.Whole:X4},{samus.ProjectileFlareCounter:X4},{samus.BombSpreadChargeTimeoutCounter:X4},{runtime.BombProjectiles.BombCounter:X4}",
+                AssertEqual(trace.ReadLine(), $"{(left ? 1 : 0)},{scenario},{frame},{ControllerWordCodec.ToJoypadWord(input):X8},{(int)SamusPoseNumbers.Number(samus.Pose):X4},{samus.Position.Y.Whole:X4},{samus.BeamCharge.UpdatesHeld:X4},{samus.BombSpreadCharge.Age:X4},{runtime.BombProjectiles.BombCounter:X4}",
                     $"native/runtime charge-preserving unmorph frame {frame}");
-            AssertEqual(samus.ProjectileFlareCounter, runtime.Projectiles.Charge.FlareCounter, "runtime charge mirror stays synchronized");
             if (frame == 99)
             {
-                AssertEqual(77, samus.ProjectileFlareCounter, "beam charge earned before morph stays intact while holding Down");
-                AssertEqual(17, samus.BombSpreadChargeTimeoutCounter, "hold counter advances only after morph animation");
+                AssertEqual(77, samus.BeamCharge.UpdatesHeld, "beam charge earned before morph stays intact while holding Down");
+                AssertEqual(17, samus.BombSpreadCharge.Age, "hold counter advances only after morph animation");
             }
             if (frame is >= 100 and <= 105 && scenario != 3)
                 AssertEqual(left ? SamusPoseId.UnmorphingTransitionLeftPose : SamusPoseId.UnmorphingTransitionRightPose,
                     samus.Pose, "native posture input dispatcher cannot interrupt the six-frame unmorph");
             if (frame == 100)
             {
-                AssertEqual((ushort)(scenario is 1 or 2 ? 0 : 77), samus.ProjectileFlareCounter, "same-frame release decides charge consumption before unmorph");
+                AssertEqual((ushort)(scenario is 1 or 2 ? 0 : 77), samus.BeamCharge.UpdatesHeld, "same-frame release decides charge consumption before unmorph");
                 AssertEqual((ushort)(scenario == 1 ? 5 : 0), runtime.BombProjectiles.BombCounter, "releasing Down creates spread even on the unmorph input frame");
             }
             if (frame == 106 && scenario != 3)

@@ -1,59 +1,49 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core;
+using SuperMetroid.Core.Animation;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.FuneNamihe;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies.FuneNamihe;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
 
-/// <summary>Checks Fune's waiting count against its cooldown time, including the count's wrap and signed comparison.</summary>
+/// <summary>Checks Fune's waiting count against its cooldown time (#2045: a plain count up to the cooldown).</summary>
 internal static class FuneNamiheCooldownVerification
 {
     /// <summary>The cooldown time the cases wait for.</summary>
     private const int CooldownTime = 16;
 
     /// <summary>
-    /// Each waiting update counts up, then ends the wait only when the count minus the cooldown time is not negative as
-    /// a signed word: a count short of the time keeps waiting, a count that wraps from the top of the word to zero keeps
-    /// waiting, and a count that crosses the signed boundary ends the wait, installs the active program and resets the
-    /// count to zero.
+    /// Each waiting update counts the cooldown, which ends on its cooldown time's update: a wait short of its end keeps
+    /// waiting, and the update that ends it installs the active program and starts the wait again.
     /// </summary>
     internal static void VerifyFuneNamiheCooldown()
     {
-        FuneNamiheEnemyState waiting = Wait(CooldownTime - 2);
-        AssertEqual(CooldownTime - 1, waiting.CooldownTimer, "a count short of the cooldown time advances by one");
-        AssertEqual(FuneNamiheEnemyFunction.FuneWaitForCooldown, waiting.Function, "a count short of the cooldown time keeps waiting");
+        FuneEnemyState waiting = Wait(CooldownTime - 2);
+        AssertEqual(CooldownTime - 1, waiting.Cooldown.Age, "a wait short of the cooldown time advances by one");
+        AssertEqual(FuneAction.WaitForCooldown, waiting.Action, "a count short of the cooldown time keeps waiting");
 
-        FuneNamiheEnemyState wrapped = Wait(ushort.MaxValue);
-        AssertEqual(0, wrapped.CooldownTimer, "the count wraps from the top of the word to zero");
-        AssertEqual(FuneNamiheEnemyFunction.FuneWaitForCooldown, wrapped.Function, "a count wrapped to zero keeps waiting");
-
-        FuneNamiheEnemyState crossed = Wait(short.MaxValue);
-        AssertEqual(0, crossed.CooldownTimer, "ending the wait resets the count");
-        AssertEqual(FuneNamiheEnemyFunction.FuneActivityNoOp, crossed.Function, "a count crossing the signed boundary ends the wait");
-        AssertTrue(crossed.ShowsActiveAnimation && !crossed.FacingRight, "ending the wait selects the active animation for the same facing");
-        AssertEqual(AnimationProgramCursor<FuneNamiheProgram>.Start(FuneNamiheProgram.FuneActiveLeft), crossed.Program,
+        FuneEnemyState reached = Wait(CooldownTime - 1);
+        AssertEqual(0, reached.Cooldown.Age, "ending the wait starts it again");
+        AssertEqual(FuneAction.Spitting, reached.Action, "a count reaching the cooldown time ends the wait");
+        AssertTrue(reached.IsSpitting, "ending the wait selects the active animation");
+        AssertEqual(new AnimationPlayback<FuneNamiheSegment>(FuneNamiheAnimations.StartingWith(FuneNamiheSegment.FuneActiveLeft), AnimationPlace.StartOfAnimation), reached.Playback,
             "ending the wait installs the active program for the same facing");
-        Console.WriteLine("  Fune cooldown: short, wrapped and signed-boundary counts pass.");
+
+        Console.WriteLine("  Fune cooldown: short and reached counts pass.");
     }
 
     /// <summary>Runs one waiting update of a left-facing Fune whose count stands at <paramref name="count"/>.</summary>
-    private static FuneNamiheEnemyState Wait(int count)
+    private static FuneEnemyState Wait(int count)
     {
-        var enemies = new RoomEnemySystem(new EnemySession());
-        RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-        slot.Bind(EnemyDefinitionId.Fune, slot.Definition);
-        var state = new FuneNamiheEnemyState
-        {
-            ShowsActiveAnimation = false,
-            FacingRight = false,
-            Function = FuneNamiheEnemyFunction.FuneWaitForCooldown,
-            VariantIndex = 0,
-            CooldownTime = CooldownTime,
-            CooldownTimer = count,
-        };
-        slot.SetSpeciesState(state);
-        FuneNamiheBehavior.RunFuneNamiheMain(slot, state, null);
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom());
+        RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+        place.Bind(EnemyDefinitionId.Fune, place.KeptDefinition);
+        place.SetSpawnSettings(new FuneSpawnSettings(Facing: HorizontalDirection.Left, CooldownTime: CooldownTime, LaunchSpeed: SignedEightEight.Zero));
+        var state = new FuneEnemyState(FuneAction.WaitForCooldown) { Cooldown = UpdateCountdownAccess.AtAge(CooldownTime, count) };
+        place.SetSpeciesState(state);
+        FuneNamiheBehavior.RunFuneMain(place.HeldOccupant().SpawnSettings<FuneNamiheSpawnSettings>(), place.HeldOccupant().SpawnSettings<FuneSpawnSettings>(), place, state);
         return state;
     }
 

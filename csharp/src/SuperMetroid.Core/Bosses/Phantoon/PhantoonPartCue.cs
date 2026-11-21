@@ -1,14 +1,14 @@
 namespace SuperMetroid.Core.Bosses.Phantoon;
 
-/// <summary>The gameplay cues Phantoon's part programs publish: the routines their native lists call through <c>Instruction_CommonA7_CallFunctionInY</c>.</summary>
+/// <summary>The gameplay cues Phantoon's part animations publish: the behaviours their animations call.</summary>
 internal enum PhantoonPartCue
 {
-    /// <summary>Queues the next materialization sound (<c>PlayPhantoonMaterializationSFX</c>, $A7:CEED).</summary>
+    /// <summary>Queues the next materialization sound.</summary>
     PlayMaterializationSound,
-    /// <summary>Gives the body its eye hitbox and starts the eye tracking Samus (<c>SetupEyeOpenPhantoonState</c>, $A7:D03F).</summary>
+    /// <summary>Gives the body its eye hitbox and starts the eye tracking Samus.</summary>
     BeginEyeTracking,
-    /// <summary>Picks the next round's flame and swoop pattern (<c>PickNewPhantoonPattern</c>, $A7:D076).</summary>
+    /// <summary>Picks the next round's flame and swoop pattern.</summary>
     PickNewPattern,
-    /// <summary>Spawns a casual flame from the mouth (<c>SpawnCasualFlame</c>, $A7:CF5E).</summary>
+    /// <summary>Spawns a casual flame from the mouth.</summary>
     SpawnCasualFlame,
 }

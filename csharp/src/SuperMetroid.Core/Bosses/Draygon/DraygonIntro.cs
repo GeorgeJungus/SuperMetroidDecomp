@@ -1,11 +1,7 @@
-﻿using SuperMetroid.Core.Bosses.Artwork;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Rooms;
-using SuperMetroid.Core.Rooms.SpriteObjects;
 using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Enemies.Drawing;
-using SuperMetroid.Core.Enemies.Artwork;
-using SuperMetroid.Core.Enemies.SpriteObjects;
+using SuperMetroid.Core.Enemies.EffectActors;
 
 namespace SuperMetroid.Core.Bosses.Draygon;
 
@@ -13,112 +9,84 @@ namespace SuperMetroid.Core.Bosses.Draygon;
 [RoomLifetime]
 internal sealed class DraygonIntro
 {
-    /// <summary>Provides the active room bus, random source, and persistent boss state.</summary>
-    private readonly EnemyRoomBinding _room;
     /// <summary>Allocates breath bubbles, death smoke, and burial Evir sprites.</summary>
-    private readonly RoomSpriteObjectPool _spriteObjects;
-    /// <summary>Updates the body and eye palette bands used by Draygon's presentation.</summary>
-    private readonly EnemyPresentation _presentation;
+    private readonly RoomEffectActors _effectActors;
     /// <summary>The wall turrets' firing cadence during Draygon's fight.</summary>
     private readonly DraygonTurrets _turrets;
 
     /// <summary>Builds the component from the collaborators it uses.</summary>
-    internal DraygonIntro(EnemyRoomBinding room, RoomSpriteObjectPool spriteObjects, EnemyPresentation presentation, DraygonTurrets turrets)
+    internal DraygonIntro(RoomEffectActors effectActors, DraygonTurrets turrets)
     {
-        _room = room;
-        _spriteObjects = spriteObjects;
-        _presentation = presentation;
+        _effectActors = effectActors;
         _turrets = turrets;
     }
 
-    /// <summary>Ports the opening 256-frame delay at <c>$A5:871B</c>.</summary>
+    /// <summary>Waits out the opening (<see cref="DraygonArenaDefinitions.IntroUpdates"/>).</summary>
     internal void RunDraygonIntroInitialDelay(
         DraygonEnemyState state,
-        SamusState? samus,
-        byte frameCounterLow)
+        SamusState samus,
+        int frameCounter)
     {
-        _turrets.ObserveDraygonTurretCadence(state, samus, frameCounterLow);
-        if (state.FunctionTimer.RawValue < 256)
+        _turrets.ObserveDraygonTurretCadence(samus, frameCounter);
+        if (state.IntroStage.IsRunning)
         {
-            if (state.FunctionTimer.IsZero)
+            if (state.IntroStage.IsUncounted)
             {
-                RoomEnemyDefinition evir = RoomEnemyDefinitionCatalog.Get(EnemyDefinitionId.Evir);
-                if ((evir.TileDataSize & short.MaxValue) !=
-                    DraygonIntroPresentationDefinitions.EvirTilesByteCount)
-                    throw new InvalidDataException(
-                        "Draygon opening Evir sheet no longer has the compiled transfer length.");
-                if (_room.Artwork?.TryResolve(evir.TileDataAddress,
-                        DraygonIntroPresentationDefinitions.EvirTilesByteCount, out _) != true)
-                    throw new InvalidDataException(
-                        "Installed Evir graphics are missing for Draygon's opening transfer.");
-                _presentation.ObjCharacters.RecordUpload(BossVram.DraygonEvirTilesDma,
-                    DraygonIntroPresentationDefinitions.EvirTilesByteCount, new EnemyTileCharacters(EnemyDefinitionId.Evir));
-                state.IntroEvirGraphicsLoaded = true;
-
-                // CreateSpriteAtPos searches descending, so these become native indexes
-                // $3E,$3C,$3A,$38—the exact four slots later traversed by $A5:A13E.
-                for (int actor = 0; actor < 4; actor++)
+                // Each Evir the dance spawns carries its own start delay; the dance moves exactly these.
+                foreach (int startDelay in DraygonIntroDanceDefinitions.DancerStartDelays)
                 {
-                    if (_spriteObjects.SpawnRoomSpriteObject(
-                            new(16, 384),
-                            RoomSpriteObjectKind.DraygonIntroEvir,
-                            EnemyPaletteBits.Palette7) is not null)
-                    {
-                        state.IntroEvirsSpawned++;
-                    }
+                    RoomEffectActor sprite = _effectActors.SpawnRoomEffectActor(
+                        DraygonArenaDefinitions.IntroEvirEntry,
+                        RoomEffectActorKind.EvirFacingLeft,
+                        SpriteGraphics.SharedIn(DraygonColours.Evirs));
+                    state.IntroDancers.Add(new DraygonIntroDancer(sprite, startDelay));
                 }
             }
-            state.FunctionTimer = NativeCountdown.FromRaw(unchecked((ushort)(state.FunctionTimer.RawValue + 1)));
+            state.IntroStage.Count();
             return;
         }
 
-        state.Function = DraygonAiFunction.IntroDance;
-        state.FunctionTimer = NativeCountdown.Start(0);
+        state.Step = DraygonPhaseSteps.IntroDance();
+        state.IntroStage = UpdateCountdown.Lasting(DraygonIntroDanceDefinitions.DurationFrames);
         state.LeftSideReset = state.Body.Position.Whole;
-        state.RightSideReset = state.LeftSideReset + DraygonBehavior.DraygonRightSideResetDistance;
+        // The left-side place is where the room places Draygon, left of and above the arena, so the right-side place
+        // counts on from a place before the room.
+        state.RightSideResetX = OffRoomPlaces.Place(state.LeftSideReset.X + DraygonArenaDefinitions.RightSideResetDistance);
         state.Body.Position = state.Body.Position.WithWhole(state.LeftSideReset);
-        state.SwoopAcceleration = DraygonBehavior.DraygonInitialSwoopAcceleration;
+        state.SwoopAcceleration = DraygonSwoopDefinitions.InitialAcceleration;
     }
 
-    /// <summary>Ports the 1,232-frame Evir dance at <c>$A5:878B/A13E</c>.</summary>
+    /// <summary>Runs the Evir dance (<see cref="DraygonIntroDanceDefinitions.DurationFrames"/>).</summary>
     internal void RunDraygonIntroDance(
         DraygonEnemyState state,
-        SamusState? samus,
-        byte frameCounterLow)
+        SamusState samus,
+        int frameCounter)
     {
-        _turrets.ObserveDraygonTurretCadence(state, samus, frameCounterLow);
-        if (state.FunctionTimer.RawValue >= DraygonIntroDanceDefinitions.DurationFrames)
+        _turrets.ObserveDraygonTurretCadence(samus, frameCounter);
+        if (state.IntroStage.IsOver)
         {
-            state.Function = DraygonAiFunction.SwoopRightSetup;
-            state.FunctionTimer = NativeCountdown.Start(0);
+            state.Step = DraygonPhaseSteps.RightSwoopSetup();
+            state.PassDirection = HorizontalDirection.Right;
             return;
         }
 
-        // The native routine processes only object indexes $3E..$38. Its latency lookup
-        // unexpectedly uses the first four of eight entries, producing 128 inert frames;
-        // retain that retail quirk rather than choosing the seemingly intended entries.
-        for (int slotIndex = 31; slotIndex >= 28; slotIndex--)
+        // The dance moves the Evirs it spawned, in the order they spawned, each once it has waited out its start delay.
+        foreach (DraygonIntroDancer dancer in state.IntroDancers)
         {
-            RoomSpriteObjectSlot sprite = _spriteObjects.Slots[slotIndex];
-            int streamIndex = state.FightIntroDanceIndex +
-                DraygonIntroDanceDefinitions.MovementLatencyForSlot(slotIndex);
-            if (streamIndex < 0 || !sprite.IsActive)
+            RoomEffectActor sprite = dancer.Sprite;
+            int step = state.IntroStage.Age - dancer.StartDelay;
+            if (step < 0 || !sprite.IsActive)
                 continue;
 
-            DraygonIntroMovement movement =
-                DraygonIntroDanceDefinitions.ResolveMovement(checked((ushort)streamIndex));
-
-            if (movement.DeletesSprite)
+            if (DraygonIntroDance.HasDanced(step))
             {
-                sprite.Clear();
+                sprite.End();
                 continue;
             }
 
-            sprite.Position += movement.Delta;
+            sprite.Position += DraygonIntroDance.Move(step);
         }
 
-        state.FightIntroDanceIndex += DraygonIntroDanceDefinitions.StreamIndexAdvance;
-        state.IntroDanceFrames++;
-        state.FunctionTimer = NativeCountdown.FromRaw(unchecked((ushort)(state.FunctionTimer.RawValue + 1)));
+        state.IntroStage.Count();
     }
 }

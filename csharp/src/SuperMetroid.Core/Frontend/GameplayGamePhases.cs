@@ -1,351 +1,185 @@
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Runtime;
-using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Enemies.Gunship;
-using SuperMetroid.Core.Frontend.Ending;
-using SuperMetroid.Core.Frontend.Menus;
 using SuperMetroid.Core.Frontend.Pause;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Saves;
-using SuperMetroid.Core.Frontend.CeresCinematics;
-using SuperMetroid.Core.Fx.PaletteFx;
-using SuperMetroid.Core.Gameplay;
-using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Frontend;
 
-/// <summary>The gameplay phases: main gameplay, the pause and unpause fades, time-up, reserve tanks and the Ceres and Zebes departures.</summary>
+/// <summary>
+/// The gameplay phases: the first room's fade-in, main gameplay with the transitions its update makes, and the reserve
+/// tanks' refill. The pause's brightening and the time-up's white-out run the same main gameplay update.
+/// </summary>
 /// <param name="session">The frontend session these phases run against.</param>
 internal sealed class GameplayGamePhases(FrontendSession session)
 {
-    /// <summary>Runs one dispatch of <see cref="SuperMetroidGameState.MadeItToCeresElevator"/>.</summary>
-    internal void DispatchMadeItToCeresElevator(SnesButton controllerInput, GameplayAudioFramePublication gameplayAudio)
+    /// <summary>Runs one update of <see cref="SuperMetroidGameState.GameplayFadeIn"/>.</summary>
+    internal void RunGameplayFadeIn(ControllerButton controllerInput, LoadedGameplay live)
     {
-        session.GameplayRuntime.StepFrame(controllerInput, new RuntimeFrameRequest { Policy = RuntimeFramePolicy.Gameplay with { AllowCeresElevatorDeparture = false }, Audio = gameplayAudio.GameplayFrameAudio(session.GameplayRuntime) });
-        session.display.PublishGameplay(session.GameplayRuntime);
-        // State $20 is only the departure hold. The arrival descent runs in
-        // ordinary state eight while the bank-$86 elevator objects lock Samus.
-        if (session.ceresDeparture.Phase != CeresDeparturePhase.HoldingOnElevator)
-            throw new InvalidOperationException("State $20 requires the Ceres departure hold.");
-        if (session.ceresDeparture.StepHoldAfterGameplay())
-            session.GameState = SuperMetroidGameState.BlackoutFromCeres;
+        live.Runtime.StepFrame(controllerInput, new RuntimeFrameRequest { Owner = GameplayUpdateOwner.FadeIn }, live.Room);
+        session.display.PublishGameplay(live);
+        session.SetDisplayBrightness(session.GameplayFadeIn.Level);
+        session.HandleGunshipLandingSave(live);
+        if (session.GameplayFadeIn.Brighten())
+            session.FinishGameplayFadeIn();
     }
 
-    /// <summary>Runs one dispatch of <see cref="SuperMetroidGameState.MainGameplay"/>.</summary>
-    internal void DispatchMainGameplay(SnesButton controllerInput, GameplayAudioFramePublication gameplayAudio)
+    /// <summary>Runs one update of <see cref="SuperMetroidGameState.MainGameplay"/>.</summary>
+    internal void RunMainGameplay(ControllerButton controllerInput, LoadedGameplay live)
     {
-        RunMainGameplayState(controllerInput, gameplayAudio);
+        RunMainGameplayUpdate(controllerInput, GameplayUpdateOwner.MainGameplay, live);
     }
 
-    /// <summary>Runs one dispatch of <see cref="SuperMetroidGameState.ReserveTanksAuto"/>.</summary>
-    internal void DispatchReserveTanksAuto(SnesButton controllerInput, GameplayAudioFramePublication gameplayAudio)
+    /// <summary>Runs one update of <see cref="SuperMetroidGameState.ReserveTankRefill"/>.</summary>
+    internal void RunReserveTankRefill(ControllerButton controllerInput, LoadedGameplay live)
     {
+        // The refill begins from main gameplay, whose updates all run with Samus, and no update replaces her (#2503).
+        SamusState samus = live.Runtime.Player.Samus;
         SamusReserveAutoRecoveryStep reserveStep = default;
-        session.GameplayRuntime.StepFrame(controllerInput, new RuntimeFrameRequest { Audio = gameplayAudio.GameplayFrameAudio(session.GameplayRuntime), AfterAcceptedNmi = () =>
+        RuntimeFrameOutcome outcome = live.Runtime.StepFrame(controllerInput, new RuntimeFrameRequest { Owner = GameplayUpdateOwner.ReserveRefill, AfterFrameBoundary = refillOwner =>
             {
-                SamusState samus = session.GameplayRuntime.Player.Samus
-                    ?? throw new InvalidOperationException(
-                        "Reserve recovery requires a live Samus state.");
-                reserveStep = session.reserveRecovery.StepAfterNmi(
+                reserveStep = session.reserveRecovery.StepAfterFrame(
                     samus,
-                    session.GameplayRuntime.Clock.Counter);
+                    live.Runtime.Clock.Counter);
                 if (reserveStep.RefillSoundRequested)
-                    session.audio.QueueSoundAndGetAccumulator(SoundEffectLibrary3Sounds.ReserveRefill, 3,
-                        soundSuppressed: session.GameplayRuntime.PowerBombExplosionSuppressesSounds);
-                // $82:DC18-$DC24 clears the freeze and restores state eight
-                // BEFORE calling gameplay. Unfreezing after StepFrame lets
-                // Samus resume while projectiles/enemies remain a frame behind.
-                if (reserveStep.Completed)
-                {
-                    session.GameplayRuntime.Freeze.GameplayTimeFrozen = false;
-                    session.GameState = SuperMetroidGameState.MainGameplay;
-                }
-            } });
-        session.display.PublishGameplay(session.GameplayRuntime);
-        // $82:DC2B invokes the external low-health check even while the
-        // locked Samus beta handler omits it. Publish prior gameplay sounds
-        // first; their native queue occupancy affects this final Max6 call.
-        session.CollectTranslatedAudioRequests(gameplayAudio);
-        session.GameplayRuntime.Player.IntroducedSamus.HealthWarning.Update(session.GameplayRuntime.Player.IntroducedSamus.Health, session.audio,
-            soundSuppressed: session.GameplayRuntime.PowerBombExplosionSuppressesSounds);
-    }
-
-    /// <summary>Runs one dispatch of <see cref="SuperMetroidGameState.PausingDarkening"/>.</summary>
-    internal void DispatchPausingDarkening(SnesButton controllerInput, GameplayAudioFramePublication gameplayAudio)
-    {
-        // State $0C continues running ordinary gameplay while INIDISP darkens.
-        // This matters for moving enemies/projectiles and is why pause cannot be
-        // represented as a desktop-only frozen bitmap.
-        session.GameplayRuntime.StepFrame(controllerInput, new RuntimeFrameRequest { Audio = gameplayAudio.GameplayFrameAudio(session.GameplayRuntime) });
-        session.display.PublishGameplay(session.GameplayRuntime);
-        if (session.GameplayRuntime.RoomLoader.HasPendingDoorTransition)
-            session.GameState = SuperMetroidGameState.HitDoorBlock;
-        if (session.GameplayRuntime.ConsumeTimeUpRequest())
-            BeginTimeUp();
-        if (session.StepScreenFadeOut() == 0)
-        {
-            // $82:8CEA increments the state written by gameplay, including a
-            // door hit on this final fade frame ($09 becomes $0A).
-            session.screenFade.Clear();
-            session.GameState = session.GameState.Next();
-        }
-    }
-
-    /// <summary>Runs one dispatch of <see cref="SuperMetroidGameState.Unpausing"/>.</summary>
-    internal void DispatchUnpausing(SnesButton controllerInput, GameplayAudioFramePublication gameplayAudio)
-    {
-        // `$82:93A4` runs the whole state-eight routine behind the INIDISP fade, so
-        // its out-of-health, pause, door and other publications all apply here.
-        RunMainGameplayState(controllerInput, gameplayAudio);
-        if (session.StepScreenFadeIn() == PauseFadeTiming.FullyLit)
-        {
-            // $82:93BB explicitly restores state eight on the terminal frame.
-            session.screenFade.Clear();
-            session.GameState = SuperMetroidGameState.MainGameplay;
-        }
-    }
-
-    /// <summary>Runs one dispatch of <see cref="SuperMetroidGameState.BlackoutFromCeres"/>.</summary>
-    internal void DispatchBlackoutFromCeres(SnesButton controllerInput, GameplayAudioFramePublication gameplayAudio)
-    {
-        session.GameplayRuntime.StepFrame(controllerInput, new RuntimeFrameRequest { Policy = RuntimeFramePolicy.Gameplay with { AllowCeresElevatorDeparture = false }, Audio = gameplayAudio.GameplayFrameAudio(session.GameplayRuntime) });
-        session.display.PublishGameplay(session.GameplayRuntime);
-        bool ceresReachedForcedBlank = session.ceresDeparture.StepFadeAfterGameplay();
-        session.ApplyDisplayBrightness(checked((byte)session.ceresDeparture.Brightness));
-        if (ceresReachedForcedBlank)
-        {
-            // GameState_33 saves the live area-six/station-zero slot only after
-            // INIDISP reaches forced blank. This is the durable post-Ridley Ceres
-            // checkpoint the retail loader later replaces with Zebes arrival.
-            AutomaticCheckpointSaver.SaveCeresDeparture(session.saves, session.GameplayRuntime, session.SelectedSaveSlot);
-            session.RaiseSaveRamChanged();
-            session.GameplayRuntime.EnemySession.CeresStatus = CeresEscapeStatus.RidleyNotEscaped;
-            session.GameplayRuntime.EscapeTimer.Clear();
-            // $82:83F3-$840B: stop music and silence all three sound libraries.
-            session.audio.QueueMusicDelayed8(MusicCommand.Stop);
-            session.audio.QueueSound(SoundEffectLibrary1Sounds.CancelAll, maximumQueued: 15);
-            session.audio.QueueSound(SoundEffectLibrary2Sounds.CancelAll, maximumQueued: 15);
-            session.audio.QueueSound(SoundEffectLibrary3Sounds.CancelAll, maximumQueued: 15);
-            session.Show(new CeresDestructionCinematicState(
-                session.audio, session.Artwork.MapPresentation?.PowerBombFixedColors,
-                session.Artwork.IntroCinematicArt, session.Artwork.MapPresentation?.RoomPaletteFx));
-            session.GameState = SuperMetroidGameState.CeresGoesBoom;
-            session.display.PublishBlack();
-        }
-    }
-
-    /// <summary>Runs one dispatch of <see cref="SuperMetroidGameState.TimeUp"/>.</summary>
-    internal void DispatchTimeUp(SnesButton controllerInput, GameplayAudioFramePublication gameplayAudio)
-    {
-        // `$82:8411` runs the whole state-eight routine, then advances every palette
-        // toward the white target with denominator eight.
-        RunMainGameplayState(controllerInput, gameplayAudio);
-        if ((session.TimeUpPaletteFade ?? throw new InvalidOperationException(
-                "Time-up white-out started without its target palette.")).Step(session.GameplayRuntime.Cgram))
-        {
-            session.GameState = SuperMetroidGameState.WhitingOutFromTimeUp;
-            session.screenFade.Clear();
-        }
-        session.display.PublishGameplay(session.GameplayRuntime);
-    }
-
-    /// <summary>Runs one dispatch of <see cref="SuperMetroidGameState.SamusEscapesFromZebes"/>.</summary>
-    internal void DispatchSamusEscapesFromZebes(SnesButton controllerInput, GameplayAudioFramePublication gameplayAudio)
-    {
-        // State $26 calls the complete state-eight gameplay coroutine before
-        // HandleFadeOut. The fleeing gunship, room animations, and APU publishers
-        // therefore continue behind every darkening frame.
-        session.GameplayRuntime.StepFrame(controllerInput, new RuntimeFrameRequest { Policy = RuntimeFramePolicy.Gameplay with { AdvanceGameTime = false }, Audio = gameplayAudio.GameplayFrameAudio(session.GameplayRuntime) });
-        session.display.PublishGameplay(session.GameplayRuntime);
-        // HandleFadingOut ($80:8924) reloads the counter from ScreenFadeDelay, which
-        // $A2:AD26 zeroed, so the brightness falls one step on every call.
-        session.ApplyDisplayBrightness(session.EscapeFade.Darken());
-        if (session.EscapeFade.Brightness == 0)
-        {
-            // $82:84D3-$8527 resets PPU ownership, stops the escape timer/music,
-            // cancels all three SFX libraries, and publishes state $27. The new
-            // state performs its own cartridge-backed setup on the following call.
-            session.audio.QueueMusicDelayed8(MusicCommand.Stop);
-            session.audio.QueueSound(SoundEffectLibrary1Sounds.CancelAll, maximumQueued: 15);
-            session.audio.QueueSound(SoundEffectLibrary2Sounds.CancelAll, maximumQueued: 15);
-            session.audio.QueueSound(SoundEffectLibrary3Sounds.CancelAll, maximumQueued: 15);
-            SamusState endingSamus = session.GameplayRuntime.Player.Samus ??
-                throw new InvalidOperationException(
-                    "Ending inventory calculation requires the live Samus state.");
-            session.Show(new EndingCreditsState(session.audio, new EndingCreditsSetup { GameTimeHours = session.ConfiguredOptions.EndingTimeOverrideMinutes is { } endingMinutes ? (ushort)(endingMinutes / 60) : session.GameplayRuntime.GameTime.Hours, GameTimeMinutes = session.ConfiguredOptions.EndingTimeOverrideMinutes is { } totalMinutes ? (ushort)(totalMinutes % 60) : session.GameplayRuntime.GameTime.Minutes, Inventory = new EndingInventorySnapshot(
-                    endingSamus.MaxHealth,
-                    endingSamus.MaxReserveEnergy,
-                    endingSamus.MaxMissiles,
-                    endingSamus.MaxSuperMissiles,
-                    endingSamus.MaxPowerBombs,
-                    endingSamus.CollectedItems,
-                    endingSamus.CollectedBeams), JapaneseText = session.GameplayRuntime.JapaneseText, CrittersEscaped = session.GameplayRuntime.System.HasEvent(EventNumber.CrittersEscaped) }));
-            session.ActiveEndingCredits.InstalledArtwork.BindEndingText(session.Artwork.MapPresentation?.EndingText);
-            session.ActiveEndingCredits.Flyaway.BindFlightArtwork(session.Artwork.IntroCinematicArt?.CeresFlight);
-            session.ActiveEndingCredits.Stage.BindMode7Artwork(session.Artwork.EndingMode7Art);
-            session.ActiveEndingCredits.InstalledArtwork.BindObjectArtwork(session.Artwork.EndingObjectArt);
-            session.ActiveEndingCredits.InstalledArtwork.BindPaletteArtwork(session.Artwork.EndingPaletteArt);
-            session.ActiveEndingCredits.InstalledArtwork.BindPaletteFxColors(session.Artwork.MapPresentation?.RoomPaletteFx);
-            session.ActiveEndingCredits.Stage.BindEndingFont(session.Artwork.MapPresentation?.EndingFont);
-            session.ActiveEndingCredits.InstalledArtwork.BindStaffCredits(session.Artwork.MapPresentation?.StaffCredits);
-            session.GameState = SuperMetroidGameState.EndingAndCredits;
-            session.display.PublishBlack();
-        }
-    }
-
-    /// <summary>Checks the native state-eight pause gate, including Samus handler locks and new Start input.</summary>
-    [IndependentFlag("Message-box ownership and the frame-start input lock are separate runtime states read from the frame.")]
-    private bool CanEnterPause(
-        bool messageBoxOwnedFrame,
-        bool samusInputLockedAtFrameStart)
-    {
-        if (session.Runtime?.Player.Samus is not SamusState samus || session.Runtime.Room.ActiveRoom is null)
-            return false;
-
-        // `$90:EA45` only runs from SamusNewStateHandler_Normal. Station command six
-        // replaces that handler with the inert `$90:E8D6`, so its entire insertion,
-        // message/data-load, and retraction sequence bypasses pause-check even though game
-        // state remains eight. The locked alpha installed with it stands for that handler
-        // replacement; the remaining clauses are the predicate inside EA45 itself.
-        return session.GameState == SuperMetroidGameState.MainGameplay &&
-               !messageBoxOwnedFrame &&
-               !session.Runtime.MessageBox.IsActive &&
-               !samusInputLockedAtFrameStart &&
-               !samus.Control.AlphaLocked &&
-               session.Runtime.PowerBombExplosionStatus == 0 &&
-               !samus.Xray.TimeIsFrozen &&
-               !session.Runtime.RoomLoader.HasPendingDoorTransition &&
-               session.Runtime.Room.ActiveRoom.AreaIndex != AreaId.Ceres &&
-               (session.Runtime.Controller1.NewlyPressed & SnesButton.Start) != 0;
-    }
-
-    /// <summary>
-    /// <c>GameState_8_MainGameplay</c>: one gameplay frame and the state publications its
-    /// routines make. State $12 (<c>$82:93A1</c>) calls the same routine before fading in.
-    /// </summary>
-    private void RunMainGameplayState(SnesButton controllerInput, GameplayAudioFramePublication gameplayAudio)
-    {
-        // DisplayMessageBox is a nested NMI-waiting coroutine inside gameplay
-        // state eight. Its final acknowledgement returns below the normal bank-$90
-        // pause-check call site, so Start may neither enter pause while the box is
-        // visible nor on the exact frame it closes. Preserve entry state before
-        // StepFrame consumes the acknowledgement; checking IsActive afterward alone
-        // misses that final suspended frame.
-        bool messageBoxOwnedFrame = session.GameplayRuntime.MessageBox.IsActive;
-        bool mapStationMessageOwnedFrame = messageBoxOwnedFrame &&
-            session.GameplayRuntime.MessageBox.MessageId == GameplayMessageIds.MapDataAccessCompleted;
-        // Station command six installs an inert new-state handler before this
-        // frame. Retraction can restore normal input later in StepFrame, after the
-        // cartridge's Samus-handler call site has already passed pause-check.
-        bool samusInputLockedAtFrameStart = session.GameplayRuntime.Player.Samus?.Control.AlphaLocked == true;
-        session.GameplayRuntime.StepFrame(controllerInput, new RuntimeFrameRequest { Audio = gameplayAudio.GameplayFrameAudio(session.GameplayRuntime) });
-        bool timeUp = session.GameplayRuntime.ConsumeTimeUpRequest();
-        HandleSaveStationPersistence();
-        session.display.PublishGameplay(session.GameplayRuntime);
-        session.HandleGunshipLandingSave();
-        if (RouteOutOfHealth())
-        {
-            // `$82:DB69` publishes the next outer state at the end of this already-
-            // completed gameplay call. Nothing else may replace it on the trigger
-            // frame—not pause, an elevator handoff, or a pending ordinary door.
-        }
-        else if (timeUp)
-        {
-            // `$90:E0EC` wrote state $23 inside Samus's handler, after her movement's
-            // door hits and before pause-check, which then sees a state other than eight.
-            BeginTimeUp();
-        }
-        else if (session.GameplayRuntime.EnemyFrameResults.LastEnemyFrame.Gunship == GunshipFrameEvent.EscapeTakeoffCompleted)
-        {
-            session.BeginZebesEscapeFade();
-        }
-        else if (mapStationMessageOwnedFrame && !session.GameplayRuntime.MessageBox.IsActive)
-        {
-            // Bank $85's message-close return explicitly selects state $0C
-            // for map acquisition, independently of Start or station input lock.
-            // Keep this separate from admission of a manual pause request.
-            session.Close<PauseMenuState>();
-            session.GameState = SuperMetroidGameState.PausingDarkening;
-        }
-        else if (CanEnterPause(messageBoxOwnedFrame, samusInputLockedAtFrameStart))
-        {
-            // Samus_PauseCheck at `$90:EA45` executes during the already-completed
-            // state-eight frame. It initializes both fade counters and publishes
-            // state $0C; the following dispatcher call consumes the first delay.
-            session.screenFade.Reload();
-            session.Close<PauseMenuState>();
-            session.GameState = SuperMetroidGameState.PausingDarkening;
-        }
-        else if (session.GameplayRuntime.RoomMains.LastCeresElevatorShaftRoomMain.DepartureRequestedThisFrame)
-        {
-            // `$89:ACC3` has already selected standing pose, locked Samus, and
-            // published game state $20. The following dispatcher call owns the
-            // 60-frame hold; do not decrement it on this trigger frame.
-            session.ceresDeparture.Begin();
-            session.GameState = SuperMetroidGameState.MadeItToCeresElevator;
-        }
-        else if (session.GameplayRuntime.RoomLoader.HasPendingDoorTransition && !session.GameplayRuntime.MessageBox.IsActive)
-        {
-            // `$94:938B/$93CE` changes WRAM game_state during the gameplay call.
-            // The already-produced gameplay image remains this frame's image; the
-            // following dispatcher call begins state `$09` from that publication.
-            // A message box opened later in the same call (a station's completion
-            // notice in the PLM handler) suspends that call in bank $85 until it
-            // closes, so the door's state waits for the box's final frame.
-            session.GameState = SuperMetroidGameState.HitDoorBlock;
-        }
-    }
-
-    /// <summary>Freezes gameplay and enters reserve recovery or death after Samus reaches zero health.</summary>
-    private bool RouteOutOfHealth()
-    {
-        if (session.Runtime?.Player.Samus is not SamusState samus || samus.Health > 0)
-            return false;
-
-        session.Runtime.Freeze.GameplayTimeFrozen = true;
-        if (samus.ReserveTankMode == ReserveTankMode.Auto && samus.ReserveEnergy != 0)
-        {
-            session.reserveRecovery.Begin(samus);
-            session.GameState = SuperMetroidGameState.ReserveTanksAuto;
-        }
-        else
-        {
-            // CallSomeSamusCode($11) disables palette effects and installs fatal-input and
-            // fatal-draw handlers. Input locking is the shared translated representation;
-            // the following named death states own palette and animation side effects.
-            samus.Control.LockHandlers();
-            session.GameState = SuperMetroidGameState.DeathSequenceStart;
-        }
-        return true;
-    }
-
-    /// <summary>
-    /// <c>$90:E0EC-$E106</c>: the escape countdown expired. Every target color becomes white
-    /// for state $23's gradual change through the shared <c>$7E:C400</c> numerator.
-    /// </summary>
-    private void BeginTimeUp()
-    {
-        if (session.Runtime is null)
-            throw new InvalidOperationException("Time-up requires a gameplay runtime.");
-        var white = new Bgr555[CgramPalettes.ColorCount];
-        Array.Fill(white, TimeUpRomData.WhiteColor);
-        session.BeginTimeUpPaletteFade(new CartridgePaletteTransition(white, TimeUpRomData.WhiteOutDenominator,
-            session.Runtime.EnemySession.GradualColorChange));
-        session.GameState = SuperMetroidGameState.TimeUp;
-    }
-
-    /// <summary>Consumes a confirmed station save and writes the selected SRAM slot.</summary>
-    private void HandleSaveStationPersistence()
-    {
-        if (session.Runtime?.MessageBoxes.ConsumeSaveStationPersistenceRequest() is not { } request)
+                    session.audio.QueueSound(RoomSound.IncrementalEnergy, SoundRequestPriority.Low);
+                if (!reserveStep.Completed)
+                    return refillOwner;
+                // The reserve refill's end unfreezes the game and returns to main gameplay before the update's gameplay,
+                // so Samus, her projectiles and the enemies resume on the same update, which is main gameplay's own: its
+                // pause check, the Ceres elevator and Samus's death see the game in main gameplay (#2526).
+                live.Runtime.Freeze.GameplayTimeFrozen = false;
+                session.Enter(session.Phases.MainGameplay);
+                return GameplayUpdateOwner.MainGameplay;
+            } }, live.Room);
+        session.WriteCompletedSave(outcome, live.Runtime);
+        session.display.PublishGameplay(live);
+        // The reserve refill invokes the external low-health check even while the
+        // locked Samus movement mode omits it, after the update's gameplay, whose sounds are
+        // already queued; the queue occupancy they leave decides whether this final
+        // normal-priority request joins.
+        samus.HealthWarning.Update(samus.Health, live.Runtime.AudioRequests);
+        // Damage on the completion update, whose gameplay runs unfrozen, can empty Samus again; with the reserves spent
+        // her death begins on that update (#2517). The update's own out-of-health check sending Samus to the refill keeps
+        // the update in it.
+        if (RouteOutOfHealth(samus, outcome.OutOfHealth))
             return;
-        SamusState samus = session.Runtime.Player.Samus
-            ?? throw new InvalidOperationException(
-                "A confirmed save station has no live Samus state.");
-        session.saves.SaveSlot(
-            session.SelectedSaveSlot,
-            SuperMetroidSaveSnapshot.Capture(samus, session.Runtime.System, new SaveSnapshotContext { Area = request.AreaIndex, SaveStation = request.StationIndex, GameTime = session.Runtime.GameTime, ControllerBindings = session.Runtime.Options.ControllerBindings, MoonwalkEnabled = session.Runtime.Options.MoonwalkEnabled, IconCancelEnabled = session.Runtime.Options.IconCancelEnabled, JapaneseText = session.Runtime.JapaneseText }));
-        session.RaiseSaveRamChanged();
+        // The update the refill completes on is main gameplay's, and the game moves on to whatever its steps started: a
+        // pause, a door, the Ceres elevator, leaving Zebes or the time-up (#2526). The refill's locked Samus holds the escape
+        // timer (#2504), so only that update counts it.
+        if (reserveStep.Completed)
+        {
+            EnterUpdateTransition(outcome.Transition, live);
+            return;
+        }
+        // The refill's own updates, frozen with Samus locked, start nothing but the time-up: once the Zebes time bomb is
+        // set, a refill that took an update from the time-up returns to it on its next update, the refill unfinished, with
+        // Samus locked and gameplay frozen (#2518).
+        if (outcome.StartsTimeUp)
+            session.BeginTimeUp(live.Runtime);
+    }
+
+    /// <summary>
+    /// The main gameplay update: one gameplay frame and the transitions its steps make. The pause's brightening and the
+    /// time-up's white-out run the same update behind their fades and own it in main gameplay's place (#2509, #2517).
+    /// </summary>
+    /// <param name="controllerInput">The update's controller buttons.</param>
+    /// <param name="owner">
+    /// Main gameplay, the pause's brightening or the time-up's white-out, whichever runs the update; the update enters the
+    /// refill or the death its out-of-health check sends Samus to whichever it is (#2519).
+    /// </param>
+    /// <param name="live">The loaded gameplay the update runs on.</param>
+    internal void RunMainGameplayUpdate(ControllerButton controllerInput, GameplayUpdateOwner owner, LoadedGameplay live)
+    {
+        // Every gameplay update runs with Samus, and no update replaces her (#2503).
+        SamusState samus = live.Runtime.Player.Samus;
+        RuntimeFrameOutcome outcome = live.Runtime.StepFrame(controllerInput,
+            new RuntimeFrameRequest { Owner = owner }, live.Room);
+        session.WriteCompletedSave(outcome, live.Runtime);
+        session.display.PublishGameplay(live);
+        session.HandleGunshipLandingSave(live);
+        // The death begins only on an update none of whose steps started another game state, and the AUTO reserves'
+        // refill takes the update from whatever its steps started (#2517).
+        if (RouteOutOfHealth(samus, outcome.OutOfHealth))
+            return;
+        EnterUpdateTransition(outcome.Transition, live);
+    }
+
+    /// <summary>Enters the game state a main-gameplay update's steps moved the game to (#2517).</summary>
+    private void EnterUpdateTransition(GameplayUpdateTransition transition, LoadedGameplay live)
+    {
+        switch (transition)
+        {
+            case GameplayUpdateTransition.Stays:
+                break;
+            case GameplayUpdateTransition.TimeUp:
+                // The escape countdown started the time-up during Samus's update, after her movement's door hits and
+                // before pause-check, which then sees the game no longer in main gameplay. Once the Zebes time bomb is
+                // set, Samus's draw returns the game to the time-up a run-out countdown started (#2518).
+                session.BeginTimeUp(live.Runtime);
+                break;
+            case GameplayUpdateTransition.LeavesZebes:
+                session.BeginZebesEscapeFade();
+                break;
+            case GameplayUpdateTransition.MapStationPause:
+                // The message box's close explicitly starts the pause for map acquisition, independently of Start or the
+                // station's input lock. Keep this separate from admission of a manual pause request.
+                session.Close<PauseMenuState>();
+                session.EnterPause(PauseGameSequence.Stage.Stateless.DarkeningGameplay);
+                break;
+            case GameplayUpdateTransition.Pause:
+                // Samus's pause check runs during the main-gameplay update just completed. It sets the pause fade's wait
+                // before each step and starts the pause; the following update spends the first wait.
+                session.screenFade.SetCadence(PauseFadeTiming.WaitBeforeEachStep, PauseFadeTiming.WaitBeforeEachStep);
+                session.Close<PauseMenuState>();
+                session.EnterPause(PauseGameSequence.Stage.Stateless.DarkeningGameplay);
+                break;
+            case GameplayUpdateTransition.CeresDeparture:
+                // The elevator has already selected standing pose and locked Samus. The following update owns the
+                // elevator hold (CeresElevatorDepartureDefinitions.DepartureHoldFrames); this update does not count it down.
+                session.ceresDeparture.Begin();
+                session.Enter(session.Phases.CeresDeparture);
+                break;
+            case GameplayUpdateTransition.Door door:
+                // A door hit enters the door transition during the gameplay update. The already-produced gameplay image
+                // remains this frame's image; the following update reaches the door from that publication.
+                session.EnterDoor(door.Entered);
+                break;
+            default:
+                throw new InvalidOperationException($"Undefined {nameof(GameplayUpdateTransition)} {transition}.");
+        }
+    }
+
+    /// <summary>
+    /// Enters the reserve tanks' refill or death where the update's out-of-health check sent Samus; the check already froze
+    /// gameplay for either (#2519).
+    /// </summary>
+    /// <returns>Whether the refill or the death takes the update.</returns>
+    internal bool RouteOutOfHealth(SamusState samus, SamusOutOfHealthRoute route)
+    {
+        switch (route)
+        {
+            case SamusOutOfHealthRoute.HasHealth:
+                return false;
+            case SamusOutOfHealthRoute.NotChecked:
+                // A message box suspended the update before its check, which the update the box closes on makes.
+                return false;
+            case SamusOutOfHealthRoute.DeathWithheld:
+                // Another game state owns the update: it goes on with Samus out of health, and the check froze nothing.
+                return false;
+            case SamusOutOfHealthRoute.ReserveRefill:
+                session.reserveRecovery.Begin(samus);
+                session.Enter(session.Phases.ReserveTankRefill);
+                return true;
+            case SamusOutOfHealthRoute.Death:
+                // Samus's death disables colour effects and locks her input and drawing.
+                // Locking the player out is the shared representation;
+                // the death sequence's steps own colour and animation side effects.
+                samus.Control.LockOutPlayer();
+                session.EnterDeath(DeathGameSequence.Stage.Stateless.FinalGameplayPass);
+                return true;
+            default:
+                throw new InvalidOperationException($"Undefined {nameof(SamusOutOfHealthRoute)} {route}.");
+        }
     }
 }

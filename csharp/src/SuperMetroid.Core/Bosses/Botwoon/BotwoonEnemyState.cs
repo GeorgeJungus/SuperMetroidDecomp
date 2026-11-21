@@ -1,149 +1,133 @@
+using SuperMetroid.Core.Bosses.Botwoon.Artwork;
 using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Animation;
 
 namespace SuperMetroid.Core.Bosses.Botwoon;
 
 /// <summary>
-/// Debugger-facing projection of Botwoon's large extra-RAM allocation. The original uses several disjoint WRAM pages
-/// and aliases thirteen segment records through enemy-shaped structures. Named host fields retain those exact meanings
-/// without pretending the words belong to thirteen ordinary enemy slots. The values the cartridge keeps in the head's
-/// common record are emptied with it when the head is killed (<see cref="ClearWithRecord"/>).
+/// Botwoon's state beyond what his head shares with every enemy, including its body segments, which are not
+/// ordinary enemies and so are kept here rather than spawned as enemies.
 /// </summary>
+[ArchitectureReview("context-bag", "Botwoon's fight state: every member is a wait, stage, band, path or segment of his own fight that he owns for the room (his spit cooldown, pre-fall and explosion waits, speed stage and health band, #2266, #2267), not a service carried through.")]
 public sealed class BotwoonEnemyState
 {
     /// <summary>
-    /// The bank-$B3 main-function pointer, owning initial waiting, traversal/spitting, and synchronized death
-    /// progression; none once a kill has emptied the record.
+    /// The fight's phase, owning initial waiting, traversal/spitting, and synchronized death progression; the fight
+    /// starts in its opening delay.
     /// </summary>
-    public BotwoonEnemyFunction? Function { get; internal set; }
+    public BotwoonPhase Phase { get; internal set; } = BotwoonPhase.InitialDelay;
 
     /// <summary>
-    /// The independent bank-$B3 movement callback, choosing direct hole movement or descriptor-driven signed path
-    /// samples; none once a kill has emptied the record.
+    /// The independent movement behaviour, choosing direct hole movement or an authored path, which holds the walk he
+    /// chose; he starts moving toward his target hole.
     /// </summary>
-    public BotwoonMovementFunction? MovementFunction { get; internal set; }
+    public BotwoonMovement Movement { get; internal set; } = BotwoonMovement.MoveTowardHole;
 
     /// <summary>
-    /// The independent bank-$B3 head callback, controlling movement orientation, aiming, spit-frame admission, and
-    /// cooldown; none once a kill has emptied the record.
+    /// The independent head behaviour, controlling movement orientation, aiming, spit-frame admission, and cooldown; the
+    /// head starts animating from his movement.
     /// </summary>
-    public BotwoonHeadFunction? HeadFunction { get; internal set; }
+    public BotwoonHeadAction HeadAction { get; internal set; } = BotwoonHeadAction.AnimateFromMovement;
 
-    /// <summary>Cursor 0-255 into the X/Y history ring; each moving frame writes its head position and advances modulo 256.</summary>
+    /// <summary>The trail ring's next place (<see cref="BotwoonTrailRing"/>); each moving update writes the head's position there and moves on one place.</summary>
     public int RingIndex { get; internal set; }
-    /// <summary>History-entry distance between successive body samples, selected inversely to movement speed: 6, 4, or 3.</summary>
-    public int SegmentSpacingEntries { get; internal set; }
-    /// <summary>Initial unsigned countdown, seeded to 256 and decremented until zero before normal traversal begins.</summary>
-    public NativeCountdown InitialDelayTimer { get; internal set; }
-    /// <summary>Spit-action cooldown, seeded to 48 for the stationary attack and decremented to signed underflow by the head callback before being pinned to zero.</summary>
-    public NativeCountdown AttackTimer { get; internal set; }
     /// <summary>
-    /// Pre-fall death count: seeded to 240 once the tail completes the hole transition and incremented once per update
-    /// until it reaches 256, when the head starts falling; it stays within 240..256.
+    /// His wait in his hole before his first traversal (#2538): his setup starts it for
+    /// <see cref="BotwoonFightDefinitions.OpeningDelay"/>, and he chooses his first action on the update after it runs out.
     /// </summary>
-    public int DeathTimer { get; internal set; }
+    public BossCountdown OpeningWait { get; } = new();
     /// <summary>
-    /// Head-fall acceleration in 256ths of a quadratic-speed step: each still-airborne update adds 192, and the whole
-    /// steps select the fall speed. The fall reaches the floor before the speed table runs out, so it stays well below
-    /// 95 whole steps.
+    /// His head's cooldown after a spit volley (#2267): it lasts the volley's <see cref="BotwoonSpitVolley.CooldownUpdates"/>,
+    /// and when it runs out his head follows his movement again.
     /// </summary>
-    public int DeathFallAccumulator { get; internal set; }
-    /// <summary>Elapsed wall-explosion update count 0 through 192, also used as the vertical progression of randomized explosion positions.</summary>
-    public int WallExplosionFrame { get; internal set; }
-    /// <summary>Large wall-explosion countdown, active from update 64 and reloaded to 12 after signed underflow.</summary>
-    public NativeCountdown LargeExplosionTimer { get; internal set; }
-    /// <summary>Small wall-explosion countdown, active from update 64 and reloaded to four after signed underflow to emit a pair of effects.</summary>
-    public NativeCountdown SmallExplosionTimer { get; internal set; }
-    /// <summary>Health-selected movement magnitude 2, 3, or 4: pixels per direct-vector update or signed path samples consumed per authored-path update.</summary>
-    public int Speed { get; internal set; }
-    /// <summary>The hole, zero through three, that direct movement targets and the next path choice starts from.</summary>
-    public int TargetHoleIndex { get; internal set; }
-    /// <summary>Wrapping movement angle in 256ths of a turn: a quarter turn minus the clamped head-to-hole angle, consumed by the signed fixed-point vector helper.</summary>
-    public SnesAngle MovementAngle { get; internal set; }
-    /// <summary>Wrapping spit angle in 256ths of a turn: a quarter turn minus the head-to-Samus angle; volley children add their spread offsets to it.</summary>
-    public SnesAngle SpitAngle { get; internal set; }
+    public BossCountdown SpitCooldown { get; } = new();
     /// <summary>
-    /// The authored path chosen next, zero through 31: one of four random variants for the target hole, in the visible
-    /// half of the table or, from inside a hole, the hidden half.
+    /// His wait before his head falls (#2267): it starts once his tail has finished crossing into the wall after the fatal
+    /// hit and lasts <see cref="BotwoonDeathDefinitions.PreFallWaitUpdates"/>, his head falling from the update after.
     /// </summary>
-    public int PathChoice { get; internal set; }
-    /// <summary>The next movement sample of the current path, advanced or reversed by one sample per step.</summary>
-    public int PathSampleIndex { get; internal set; }
-    /// <summary>Signed descriptor direction: negative walks the samples backward and negates accumulated displacements; nonnegative walks forward.</summary>
-    [NativeWord("signed path descriptor word; only its sign is read, choosing backward or forward sample order")]
-    public short PathDirection { get; internal set; }
-    /// <summary>The head animation the AI last installed; reinstalling the same program does not restart it.</summary>
-    internal BotwoonHeadProgram HeadProgram { get; set; } = BotwoonHeadProgram.Hidden;
-    /// <summary>The next step of the head animation's timeline.</summary>
-    internal int HeadAnimationPosition { get; set; }
-    /// <summary>CGRAM destination color; retail initialization targets color $F0, the start of OBJ palette seven.</summary>
-    public int PaletteDestinationColor { get; internal set; }
-    /// <summary>Band 0 through 7 selecting the next health threshold/palette; 8 marks completion of all eight palette steps.</summary>
-    public int PalettePhase { get; internal set; }
-    /// <summary>Head health retained from initialization, independently of subsequent damage and the palette threshold table.</summary>
-    public int MaximumHealth { get; internal set; }
-    /// <summary>Initial maximum health shifted right one, used as the strict threshold for movement health phase 1.</summary>
-    public int HalfHealth { get; internal set; }
-    /// <summary>Initial maximum health shifted right two, used as the strict threshold for the fastest movement health phase.</summary>
-    public int QuarterHealth { get; internal set; }
-    /// <summary>Native previous-health extended-word snapshot, initialized from the head's spawn health separately from its maximum/threshold fields.</summary>
-    public int PreviousHealth { get; internal set; }
-    /// <summary>Movement/spit speed record index 0, 1, or 2, refreshed when choosing a path outside a hole according to half/quarter-health thresholds.</summary>
-    [IntegerQuantity("count of health thresholds passed, zero through two, indexing the speed records")]
-    public int HealthPhase { get; internal set; }
+    public BossCountdown PreFallWait { get; } = new();
+    /// <summary>
+    /// Head-fall place along the quadratic speed curve: each still-airborne update moves it on by the head's fall step,
+    /// and the whole marks choose the fall speed. The head reaches the floor well before the curve ends.
+    /// </summary>
+    public QuadraticSpeedCurvePlace FallPlace { get; internal set; }
+    /// <summary>
+    /// The wall sequence, lasting <see cref="BotwoonDeathDefinitions.WallExplosionDuration"/>; the band its explosions
+    /// burst in moves down the wall with its age.
+    /// </summary>
+    public UpdateCountdown WallSequence { get; internal set; } = UpdateCountdown.Ended();
+    /// <summary>
+    /// The wait for the next large wall explosion (#2267): from <see cref="BotwoonDeathDefinitions.WallExplosionsBegin"/> one bursts at once, then one
+    /// every <see cref="BotwoonDeathDefinitions.LargeExplosionInterval"/>.
+    /// </summary>
+    public BossCountdown LargeExplosionWait { get; } = new();
+    /// <summary>
+    /// The wait for the next pair of small wall explosions (#2267): from <see cref="BotwoonDeathDefinitions.WallExplosionsBegin"/> a pair bursts at
+    /// once, then a pair every <see cref="BotwoonDeathDefinitions.SmallExplosionInterval"/>.
+    /// </summary>
+    public BossCountdown SmallExplosionWait { get; } = new();
+    /// <summary>
+    /// His speed stage (#2266): how fast he moves and spits and how far apart his body trails, refreshed from his health
+    /// each time he chooses a walk outside a hole; he starts at full speed.
+    /// </summary>
+    public BotwoonSpeedStage SpeedStage { get; internal set; } = BotwoonSpeedStageDefinitions.Full;
+    /// <summary>The hole that direct movement targets and the next walk starts from.</summary>
+    public BotwoonHole TargetHole { get; internal set; }
+    /// <summary>The direction he moves in toward his target hole: the bearing from his head to it, its distance clamped on each axis.</summary>
+    public RotationAngle MovementAngle { get; internal set; }
+    /// <summary>The direction his spits fly: the bearing from his head to Samus, to which a volley's other spits add their spread.</summary>
+    public RotationAngle SpitAngle { get; internal set; }
+    /// <summary>The head animation the AI last installed and where it stands; reinstalling the same animation does not restart it.</summary>
+    internal AnimationPlayback<BotwoonHeadAnimationSegment> HeadPlayback { get; set; } =
+        new(BotwoonAnimations.HeadStartingWith(BotwoonHeadAnimationSegment.Hidden), AnimationPlace.StartOfAnimation);
+    /// <summary>The shading his head and body show: the health band he shows, or his own colours before any (#1512).</summary>
+    internal PictureShading BodyShading => HealthBand is { } band
+        ? PictureShading.Shaded(BotwoonShades.Health(band))
+        : PictureShading.Standard;
+    /// <summary>The health band his head and body show (#2266), or null while he still shows his own colours.</summary>
+    public BotwoonHealthBand? HealthBand { get; internal set; }
+    /// <summary>The health his living setup starts him with, before combat can change it.</summary>
+    public int StartingHealth { get; internal set; }
+    /// <summary>Half his starting health, rounded down: below it he moves at <see cref="BotwoonSpeedStageDefinitions.BelowHalf"/>.</summary>
+    internal int HalfHealth => StartingHealth / BotwoonFightDefinitions.FasterBelowShareOfHealth;
+    /// <summary>A quarter of his starting health, rounded down: below it he moves at <see cref="BotwoonSpeedStageDefinitions.BelowQuarter"/>.</summary>
+    internal int QuarterHealth => StartingHealth / BotwoonFightDefinitions.FastestBelowShareOfHealth;
     /// <summary>Whether the head travels within the wall/hole; crossing a hole rectangle toggles this state and hidden movement disables collision.</summary>
     public bool InsideHole { get; internal set; }
-    /// <summary>Inside-hole state observed by the direct-movement callback on its previous call; a difference marks that traversal complete.</summary>
+    /// <summary>Inside-hole state observed by the direct-movement behaviour on its previous update; a difference marks that traversal complete.</summary>
     public bool PreviousInsideHole { get; internal set; }
-    /// <summary>Suppresses repeated rectangle-trigger toggles until the last body point reaches the saved ring offset or a new hidden traversal clears it.</summary>
+    /// <summary>Keeps the hole his head crossed from toggling his hole state again until his tail reaches the place the head crossed at, or a new walk starts inside the wall.</summary>
     public bool HoleLatch { get; internal set; }
-    /// <summary>Initial-action latch forcing the first completed hole traversal into authored movement rather than consuming the normal spit-choice RNG.</summary>
+    /// <summary>Set until his first crossing: it sends him on a walk without drawing his next action at random.</summary>
     public bool InitialAction { get; internal set; }
-    /// <summary>Movement completion signal, raised by a path terminator or observed hole-state transition and consumed by the main action dispatcher.</summary>
-    public bool PathComplete { get; internal set; }
-    /// <summary>Flag set by the head animation's private spit opcode; the five-projectile callback consumes and clears it on emission.</summary>
-    public bool SpitFrameReached { get; internal set; }
-    /// <summary>Fatal-hit request that preserves ongoing traversal until the final body point completes the next outward hole transition.</summary>
-    public bool PendingDeath { get; internal set; }
-    /// <summary>Tail synchronization signal set when body argument zero crosses the saved history offset while the head is outside, permitting pending death to begin.</summary>
+    /// <summary>
+    /// How far his death has gone (#2560): alive; fatally hit, keeping on his walk until his tail has next crossed out of the
+    /// wall; or dying, each body segment having stopped following his head to start its own delay before it falls.
+    /// </summary>
+    public BotwoonDeathProgress Death { get; internal set; }
+    /// <summary>Set when his tail crosses the place his head crossed at while the head is outside the wall, letting a fatal hit's death begin.</summary>
     public bool ExitTransitionComplete { get; internal set; }
-    /// <summary>Shared death-start flag observed by all thirteen independent body-projectile turns to replace their normal animation with staggered falling.</summary>
-    public bool BodyDeathStarted { get; internal set; }
-    /// <summary>Landing signal from retained body argument zero, releasing the head's wait-for-body phase into wall crumbling and specialized drops.</summary>
+    /// <summary>Landing signal from the tail segment, releasing the head's wait-for-body phase into wall crumbling and specialized drops.</summary>
     public bool LastBodySegmentLanded { get; internal set; }
-    /// <summary>Witness that the specialized sixteen-pickup request sequence has been emitted after the final body landing.</summary>
-    public bool DropRequested { get; internal set; }
-    /// <summary>Witness that initialization or death requested the appropriate bank-$84 Botwoon wall-clear/crumble PLM.</summary>
-    public bool WallCrumbleRequested { get; internal set; }
-    /// <summary>Whether defeat persistence has been recognized or written; live death sets the area miniboss bit only after the complete wall-explosion phase.</summary>
-    public bool BossBitSet { get; internal set; }
-    /// <summary>Ring index saved at a head hole crossing so delayed body samples toggle at the same position; null (native $FFFF) means no crossing remains pending.</summary>
+    /// <summary>Ring index saved at a head hole crossing so delayed body samples toggle at the same position; null means no crossing remains pending.</summary>
     public int? SavedHoleRingIndex { get; internal set; }
 
-    /// <summary>Thirteen actors, indexed by native spawn argument 0,2,...24 divided by two.</summary>
-    public RoomEnemyProjectileSlot?[] BodySegments { get; } =
-        new RoomEnemyProjectileSlot?[13];
-
-    /// <summary>The spawned body segment at <paramref name="index"/>; body movement runs only after all thirteen spawn.</summary>
-    internal RoomEnemyProjectileSlot Segment(int index) => BodySegments[index] ??
-        throw new InvalidOperationException($"Botwoon body segment {index} has not spawned or lost its projectile slot.");
-
     /// <summary>
-    /// Native variable 10 for each aliased segment record. One means that body point is travelling inside the
-    /// wall/hole; crossing the head's saved ring offset toggles it.
+    /// His body segments, from the tail (zero) to the segment behind the head (#2178): each segment's projectile, its phase
+    /// and whether it travels inside the wall are its own (<see cref="BotwoonSegmentState"/>). He starts with none; his
+    /// setup spawns all <see cref="BotwoonFightDefinitions.BodySegments"/> of them, each holding this state, unless he is
+    /// already defeated, when he spawns no body (#2554).
     /// </summary>
-    internal bool[] SegmentInsideHole { get; } = new bool[13];
+    internal IReadOnlyList<BotwoonSegmentState> Body { get; private set; } = [];
 
-    /// <summary>One kilobyte of native position history, represented as 256 whole-pixel positions.</summary>
-    internal Position16<RoomPixels>[] History { get; } = new Position16<RoomPixels>[256];
+    /// <summary>Holds the <paramref name="body"/> his setup spawned.</summary>
+    /// <param name="body">His body segments from the tail to the segment behind the head.</param>
+    internal void HoldBody(IReadOnlyList<BotwoonSegmentState> body) => Body = Ensure.NotNull(body);
 
-    /// <summary>Four delayed head positions used to choose the visible head orientation.</summary>
-    internal Position16<RoomPixels>[] HeadHistory { get; } = new Position16<RoomPixels>[4];
+    /// <summary>The head's last moving positions, one for each of the trail ring's places (<see cref="BotwoonTrailRing"/>), all at the room's origin as he spawns.</summary>
+    internal Position16<RoomPixels>[] History { get; } = new Position16<RoomPixels>[BotwoonTrailRing.Places];
 
-    /// <summary>Empties the values the cartridge keeps in the enemy's common record.</summary>
-    internal void ClearWithRecord()
-    {
-        Function = null;
-        MovementFunction = null;
-        HeadFunction = null;
-    }
+    /// <summary>The head's delayed positions, newest first, the oldest of which chooses the visible head orientation.</summary>
+    internal Position16<RoomPixels>[] HeadHistory { get; } = new Position16<RoomPixels>[BotwoonFightDefinitions.HeadHistoryLength];
 }

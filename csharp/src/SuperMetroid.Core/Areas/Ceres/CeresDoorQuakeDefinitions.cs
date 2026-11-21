@@ -1,27 +1,30 @@
 namespace SuperMetroid.Core.Areas.Ceres;
 
 /// <summary>
-/// Physical X offsets used by Ridley's private Ceres-door draw hook. The native
-/// <c>$A6:A2FF-A30D</c> caller selects only phases 0..3 with <c>timer &amp; 3</c>
-/// and reads overlapping 16-bit words at <c>$A6:A321 + phase</c>. In the pinned
-/// NTSC J/U v1.0 ROM those words are $0000, $FC00, $FFFC, and $FFFF.
-/// OAM keeps only nine X bits, so the effective signed offsets are exactly
-/// 0, 0, -4, and -1. This decodes the consumed bytes directly from the native word
-/// reads and OAM packing; all 65,536 timer values alias those four phases.
-/// The ninth X bit of each overlapping word agrees with sign extension of its low
-/// byte: the high bytes are 00, FC, FF, FF. Phase 3 consumes the first byte at $A6:A325;
-/// bytes $A6:A326-A328 are not read by this caller.
+/// How far Ceres Ridley's scene shakes the escape door it draws (<see cref="CeresDoorQuake"/>): one horizontal offset per
+/// phase of the earthquake's frame count, as authored, how the door's own earthquake chooses its strength and how its
+/// destruction's explosions choose their animation.
 /// </summary>
 internal static class CeresDoorQuakeDefinitions
 {
-    /// <summary>$A6:A323 is the negative four-pixel quake impulse, following the neutral word at $A6:A321.</summary>
-    private const short Impulse = -4;
+    /// <summary>
+    /// The door's earthquake strength, read from the current random number without drawing (#1619): one roll in 32
+    /// starts the stronger quake; the rest the light one.
+    /// </summary>
+    internal static readonly RandomChance StrongQuake = RandomChance.Lowest(128, RandomSampleField.OneOf(4096));
 
-    /// <summary>Returns the signed offset selected by the earthquake timer's low two bits.</summary>
-    internal static sbyte XOffset(ushort earthquakeTimer)
-    {
-        int phase = earthquakeTimer & 3;
-        int word = phase < sizeof(ushort) ? 0 : Impulse;
-        return unchecked((sbyte)(word >> (8 * (phase & 1))));
-    }
+    /// <summary>The updates the station's strong escape quake shakes before a door chooses the next.</summary>
+    internal const int StrongQuakeFrames = 4;
+
+    /// <summary>The updates the station's light escape quake shakes before a door chooses the next.</summary>
+    internal const int LightQuakeFrames = 2;
+
+    /// <summary>
+    /// The animation of each explosion of the elevator door's destruction (#1619): one explosion in four bursts as
+    /// smoke, the rest as small explosions.
+    /// </summary>
+    internal static readonly RandomChance RumbleExplosion = RandomChance.Lowest(1, RandomSampleField.RangePart(4));
+
+    /// <summary>The door's horizontal offset in pixels, rightward positive, for each earthquake phase in order.</summary>
+    internal static readonly int[] PhaseOffsets = [0, -4, -1, 3];
 }

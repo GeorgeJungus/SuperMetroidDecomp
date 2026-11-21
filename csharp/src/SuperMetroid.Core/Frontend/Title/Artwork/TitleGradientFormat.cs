@@ -1,12 +1,15 @@
 namespace SuperMetroid.Core.Frontend.Title.Artwork;
 
-/// <summary>Published filename and schema dimensions for the expanded title fixed-color gradient, independently editable without native HDMA pointers.</summary>
+/// <summary>The title's gradients: how many there are and the zoom range each covers.</summary>
 public static class TitleGradientFormat
 {
-    /// <summary>Installed JSON filename selected by the title presentation catalog.</summary>
-    public const string FileName = "title-gradient.json";
-    /// <summary>Revision 1 of the sixteen-variant, per-scanline RGB5/control-byte schema.</summary>
-    public const int Version = 1;
-    /// <summary>Sixteen variants covering every value of the native zoom word's bits 4 through 7.</summary>
+    /// <summary>Sixteen gradients, one for each zoom range, in order of zoom from no zoom up.</summary>
     public const int VariantCount = 16;
+
+    /// <summary>
+    /// How wide a zoom range each gradient covers (#1781): the sixteen ranges
+    /// together cover every zoom from no zoom up to just below the floor's own size.
+    /// </summary>
+    public static FloorZoomStep ZoomRangeWidth { get; } = FloorZoomStep.FromFloorPixelsPerScreenPixel(1, 16);
+
 }

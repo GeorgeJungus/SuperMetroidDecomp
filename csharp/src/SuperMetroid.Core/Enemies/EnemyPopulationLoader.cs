@@ -1,10 +1,10 @@
-﻿using SuperMetroid.Core.Enemies.Artwork;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies;
 
 /// <summary>
-/// Room enemy population loading: the bank-$A1 population and kill quota, and resolution of enemy definitions,
-/// populations and graphics sets from the room state.
+/// Room enemy population loading: the population and kill quota, and resolution of enemy definitions and
+/// populations from the room state.
 /// </summary>
 internal sealed class EnemyPopulationLoader
 {
@@ -12,69 +12,73 @@ internal sealed class EnemyPopulationLoader
     private readonly EnemyRoomBinding _room;
     /// <summary>Receives the boss identity declared by an initialized population entry.</summary>
     private readonly EnemyRoomStatus _roomStatus;
-    /// <summary>Holds the 32 native enemy slots and their published occupied range.</summary>
-    private readonly EnemySlotTable _slotTable;
-    /// <summary>Applies enemy definitions and runs each slot's initialization AI.</summary>
-    private readonly IEnemyDispatch _dispatch;
+    /// <summary>Holds the room's enemy places and the extent the population fills.</summary>
+    private readonly EnemyPlaces _places;
+    /// <summary>Applies enemy definitions and runs each place's initialization AI.</summary>
+    private readonly IEnemyLifecycle _lifecycle;
 
-    /// <summary>Binds room artwork, status, slot storage, and AI dispatch for a population load.</summary>
-    internal EnemyPopulationLoader(EnemyRoomBinding room, EnemyRoomStatus roomStatus, EnemySlotTable slotTable, IEnemyDispatch dispatch)
+    /// <summary>Binds room artwork, status, place storage, and the enemy lifecycle for a population load.</summary>
+    internal EnemyPopulationLoader(EnemyRoomBinding room, EnemyRoomStatus roomStatus, EnemyPlaces places, IEnemyLifecycle lifecycle)
     {
         _room = room;
         _roomStatus = roomStatus;
-        _slotTable = slotTable;
-        _dispatch = dispatch;
+        _places = places;
+        _lifecycle = lifecycle;
     }
-    /// <summary>Required room kill count from the nonempty population's terminator for enemy-clear triggers; native empty-population initialization retains the previous quota. 0 through 255.</summary>
+    /// <summary>
+    /// The kills that clear the room for its grey doors and clearance watches: the room population's own quota
+    /// (<see cref="PlacedRoomEnemyPopulationDefinition.DeathQuota"/>) when the room places enemies; a room that places none
+    /// keeps the quota of the last room that did.
+    /// </summary>
     public int DeathQuota
     {
         get => _room.Session.DeathQuota;
         private set => _room.Session.DeathQuota = value;
     }
 
-    /// <summary>Initializes each bank-$A1 population slot, runs its AI, and publishes count and kill quota for nonempty populations.</summary>
+    /// <summary>
+    /// Binds each population entry to its species, which checks its settings once (#2554), initializes its place, runs its
+    /// AI, and publishes count and kill quota for nonempty populations.
+    /// </summary>
     internal void LoadPopulation(
+        EnemySpeciesRegistry species,
         IRoomEnemyDefinitionSource definitions,
         RoomEnemyPopulationDefinition populationDefinition,
-        EnemySpawnSurroundings surroundings)
+        EnemyPopulationSurroundings surroundings)
     {
-        ReadOnlySpan<RoomEnemyPopulationRecord> records = populationDefinition.Records.Span;
-        for (int slotIndex = 0; slotIndex < records.Length; slotIndex++)
+        ReadOnlySpan<RoomEnemyPlacement> placements = populationDefinition.Placements.Span;
+        for (int ordinal = 0; ordinal < placements.Length; ordinal++)
         {
-            RoomEnemyPopulationRecord population = records[slotIndex];
-            EnemyDefinitionId definitionPointer = population.DefinitionPointer;
-            if (slotIndex == EnemySlotTable.MaximumEnemyCount)
+            RoomEnemyPlacement population = placements[ordinal];
+            EnemyDefinitionId enemy = population.DefinitionId;
+            if (ordinal == EnemyPlaceOrder.Capacity)
             {
                 throw new InvalidDataException(
-                    $"Enemy population {populationDefinition.Name} has more than 32 records.");
+                    $"Enemy population {populationDefinition.Name} has more placements than a room holds enemies.");
             }
 
-            RoomEnemyDefinition definition = definitions.ReadEnemyDefinition(definitionPointer);
-            RoomEnemySlot slot = _slotTable.Slots[slotIndex];
-            _dispatch.InitializeSlotFromDefinition(slot, population, definition);
-            if (definition.BossId != 0)
-                _roomStatus.BossId = definition.BossId;
-            _dispatch.RunInitializationAi(slot, surroundings);
+            RoomEnemyDefinition definition = definitions.ReadEnemyDefinition(enemy);
+            PopulationEnemySpawn spawn = species.Bind(population);
+            RoomEnemyPlace place = _places.InUpdateOrder[ordinal];
+            RoomEnemyOccupant occupant = _lifecycle.InitializePlaceFromDefinition(place, spawn, definition);
+            if (definition.Boss is { } boss)
+                _roomStatus.Boss = boss;
+            _lifecycle.SetUpEnemy(occupant, spawn, surroundings);
 
-            // InitializeEnemies deliberately clears the init routine's immediate map.
-            // Disable-Samus-collision actors receive the canonical empty map until their
-            // first instruction-list tick replaces it. Gunship properties contain $2000.
-            slot.Frame = slot.Properties.HasAny(EnemyProperties.ProcessInstructions)
-                ? slot.ExtraProperties.HasAny(EnemyExtraProperties.UsesExtendedSpritemap)
-                    ? EnemyFrameId.EmptyExtended
-                    : EnemyFrameId.Empty
+            // Loading replaces whatever frame the initialization AI showed: an animated enemy shows the empty frame until
+            // its first animation tick replaces it, and one that collides by its frames' hitboxes collides at the point
+            // at its origin meanwhile. An enemy without an animation shows no frame.
+            place.Frame = place.Processing.HasAny(EnemyProcessing.Animates)
+                ? EnemyFrameId.PointAtOrigin
                 : null;
 
         }
 
-        // InitializeEnemies returns early for an initially empty population. It has
-        // already zeroed both enemy counters, but does not rewrite the previous
-        // first-free index or death quota. Nonempty populations publish these after
-        // all initialization callbacks, exactly as the native terminator path does.
-        if (records.IsEmpty)
+        // An empty population has no quota: it leaves the enemy count at zero and keeps the previous room's
+        // death quota. One that places enemies publishes both after every initialization has run.
+        if (populationDefinition is not PlacedRoomEnemyPopulationDefinition placed)
             return;
-        DeathQuota = populationDefinition.DeathQuota;
-        _slotTable.EnemyCount = unchecked((ushort)records.Length);
-        _slotTable.FirstFreeEnemyIndex = unchecked((ushort)(records.Length * EnemySlotTable.NativeSlotSize));
+        DeathQuota = placed.DeathQuota;
+        _places.EnemyCount = placements.Length;
     }
 }

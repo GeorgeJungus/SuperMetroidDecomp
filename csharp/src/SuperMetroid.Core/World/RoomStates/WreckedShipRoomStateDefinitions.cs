@@ -1,168 +1,168 @@
-﻿using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Rooms.LevelData;
+using SuperMetroid.Core.Rooms.Scrolling;
 
 namespace SuperMetroid.Core.World.RoomStates;
 
-/// <summary>The initialization settings of each Wrecked Ship room state, named by the disassembly's RoomState_ labels.</summary>
-[NumberedIdentities("Each numbered state is one state of its room, chosen by its own event condition; the number tells the states apart and no caller indexes them.")]
+/// <summary>The initialization settings of each Wrecked Ship room state, named for their rooms.</summary>
 public static class WreckedShipRoomStateDefinitions
 {
 
-    /// <summary>The disassembly's RoomState_BowlingAlley_0.</summary>
-    public static CartridgeRoomState BowlingAlley0 { get; } =
-        new(nameof(BowlingAlley0), 0xC48322, 0x05, 0x30, 0x03, SuperMetroid.Core.Fx.RoomFxDefinitions.BowlingAlleyState0, Enemies.RoomEnemyPopulationDefinitions.BowlingAlley0, Enemies.RoomEnemyGraphicsSetDefinitions.BowlingAlley0, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x00, 0x00), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.BowlingAlley, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.BowlingAlleyState0, null, RoomSetupCallback.OrdinaryReturn);
+    /// <summary>The Bowling Alley room's default state.</summary>
+    public static RoomStateSettings BowlingAlleyDefault { get; } =
+        new("BowlingAlleyDefault", RoomLevelDefinitions.BowlingAlley, RoomGraphicsSet.WreckedShipPowerOff, new RoomMusic(MusicDataSet.WreckedShip, RoomMusicTrack.Plays(MusicTrack.Elevator)), SuperMetroid.Core.Fx.RoomFxDefinitions.BowlingAlleyDefault, RoomEnemyPopulationDefinitions.BowlingAlleyDefault, new BackgroundScrollModes(BackgroundAxisScroll.FollowsForeground, BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.BowlingAlley, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.BowlingAlleyDefault, null, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_BowlingAlley_1.</summary>
-    public static CartridgeRoomState BowlingAlley1 { get; } =
-        new(nameof(BowlingAlley1), 0xC48322, 0x04, 0x30, 0x03, SuperMetroid.Core.Fx.RoomFxDefinitions.BowlingAlleyState1, Enemies.RoomEnemyPopulationDefinitions.BowlingAlley1, Enemies.RoomEnemyGraphicsSetDefinitions.BowlingAlley1, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x00, 0x00), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.BowlingAlley, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.BowlingAlleyState1, null, RoomSetupCallback.OrdinaryReturn);
+    /// <summary>The Bowling Alley room's state once the area's boss is dead.</summary>
+    public static RoomStateSettings BowlingAlleyWhenAreaBossDead { get; } =
+        new("BowlingAlleyWhenAreaBossDead", RoomLevelDefinitions.BowlingAlley, RoomGraphicsSet.WreckedShipPowerOn, new RoomMusic(MusicDataSet.WreckedShip, RoomMusicTrack.Plays(MusicTrack.Elevator)), SuperMetroid.Core.Fx.RoomFxDefinitions.BowlingAlleyWhenAreaBossDead, RoomEnemyPopulationDefinitions.BowlingAlleyWhenAreaBossDead, new BackgroundScrollModes(BackgroundAxisScroll.FollowsForeground, BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.BowlingAlley, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.BowlingAlleyWhenAreaBossDead, null, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_WreckedShipEntrance_0.</summary>
-    public static CartridgeRoomState WreckedShipEntrance0 { get; } =
-        new(nameof(WreckedShipEntrance0), 0xC49D2E, 0x05, 0x30, 0x05, SuperMetroid.Core.Fx.RoomFxDefinitions.WreckedShipEntranceState0, Enemies.RoomEnemyPopulationDefinitions.WreckedShipEntrance0, Enemies.RoomEnemyGraphicsSetDefinitions.WreckedShipEntrance0, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.WreckedShipEntranceState0, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.WreckedShip45EntranceHall, RoomSetupCallback.OrdinaryReturn);
+    /// <summary>The Wrecked Ship Entrance room's default state.</summary>
+    public static RoomStateSettings WreckedShipEntranceDefault { get; } =
+        new("WreckedShipEntranceDefault", RoomLevelDefinitions.WreckedShipEntrance, RoomGraphicsSet.WreckedShipPowerOff, new RoomMusic(MusicDataSet.WreckedShip, RoomMusicTrack.Plays(MusicTrack.WreckedShipPoweredDown)), SuperMetroid.Core.Fx.RoomFxDefinitions.WreckedShipEntranceDefault, RoomEnemyPopulationDefinitions.WreckedShipEntranceDefault, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.WreckedShipEntranceDefault, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.WreckedShipEntranceHall, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_WreckedShipEntrance_1.</summary>
-    public static CartridgeRoomState WreckedShipEntrance1 { get; } =
-        new(nameof(WreckedShipEntrance1), 0xC49D2E, 0x04, 0x30, 0x06, SuperMetroid.Core.Fx.RoomFxDefinitions.WreckedShipEntranceState1, Enemies.RoomEnemyPopulationDefinitions.WreckedShipEntrance1, Enemies.RoomEnemyGraphicsSetDefinitions.WreckedShipEntrance1, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.WreckedShipEntranceState1, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.WreckedShip45EntranceHall, RoomSetupCallback.OrdinaryReturn);
+    /// <summary>The Wrecked Ship Entrance room's state once the area's boss is dead.</summary>
+    public static RoomStateSettings WreckedShipEntranceWhenAreaBossDead { get; } =
+        new("WreckedShipEntranceWhenAreaBossDead", RoomLevelDefinitions.WreckedShipEntrance, RoomGraphicsSet.WreckedShipPowerOn, new RoomMusic(MusicDataSet.WreckedShip, RoomMusicTrack.Plays(MusicTrack.WreckedShipPoweredUp)), SuperMetroid.Core.Fx.RoomFxDefinitions.WreckedShipEntranceWhenAreaBossDead, RoomEnemyPopulationDefinitions.WreckedShipEntranceWhenAreaBossDead, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.WreckedShipEntranceWhenAreaBossDead, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.WreckedShipEntranceHall, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_Attic_0.</summary>
-    public static CartridgeRoomState Attic0 { get; } =
-        new(nameof(Attic0), 0xC49EAE, 0x05, 0x30, 0x05, SuperMetroid.Core.Fx.RoomFxDefinitions.AtticState0, Enemies.RoomEnemyPopulationDefinitions.Attic0, Enemies.RoomEnemyGraphicsSetDefinitions.Attic0, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xFF), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.Attic, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.AtticState0, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.WreckedShip45ExperimentRoom, RoomSetupCallback.OrdinaryReturn);
+    /// <summary>The Attic room's default state.</summary>
+    public static RoomStateSettings AtticDefault { get; } =
+        new("AtticDefault", RoomLevelDefinitions.AtticDefault, RoomGraphicsSet.WreckedShipPowerOff, new RoomMusic(MusicDataSet.WreckedShip, RoomMusicTrack.Plays(MusicTrack.WreckedShipPoweredDown)), SuperMetroid.Core.Fx.RoomFxDefinitions.AtticDefault, RoomEnemyPopulationDefinitions.AtticDefault, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(127, 128)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.Attic, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.AtticDefault, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.WreckedShipExperimentRoom, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_Attic_1.</summary>
-    public static CartridgeRoomState Attic1 { get; } =
-        new(nameof(Attic1), 0xC4A2E7, 0x04, 0x30, 0x06, SuperMetroid.Core.Fx.RoomFxDefinitions.AtticState1, Enemies.RoomEnemyPopulationDefinitions.Attic1, Enemies.RoomEnemyGraphicsSetDefinitions.Attic1, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xFF), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.Attic, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.AtticState1, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.WreckedShip45ExperimentRoom, RoomSetupCallback.OrdinaryReturn);
+    /// <summary>The Attic room's state once the area's boss is dead.</summary>
+    public static RoomStateSettings AtticWhenAreaBossDead { get; } =
+        new("AtticWhenAreaBossDead", RoomLevelDefinitions.AtticWhenAreaBossDead, RoomGraphicsSet.WreckedShipPowerOn, new RoomMusic(MusicDataSet.WreckedShip, RoomMusicTrack.Plays(MusicTrack.WreckedShipPoweredUp)), SuperMetroid.Core.Fx.RoomFxDefinitions.AtticWhenAreaBossDead, RoomEnemyPopulationDefinitions.AtticWhenAreaBossDead, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(127, 128)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.Attic, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.AtticWhenAreaBossDead, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.WreckedShipExperimentRoom, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_AssemblyLine_0.</summary>
-    public static CartridgeRoomState AssemblyLine0 { get; } =
-        new(nameof(AssemblyLine0), 0xC4A720, 0x05, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.AssemblyLineState0, Enemies.RoomEnemyPopulationDefinitions.AssemblyLine0, Enemies.RoomEnemyGraphicsSetDefinitions.AssemblyLine0, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.AssemblyLineState0, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.WreckedShip45PanelsVentsVertical, RoomSetupCallback.OrdinaryReturn);
+    /// <summary>The Assembly Line room's default state.</summary>
+    public static RoomStateSettings AssemblyLineDefault { get; } =
+        new("AssemblyLineDefault", RoomLevelDefinitions.AssemblyLine, RoomGraphicsSet.WreckedShipPowerOff, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.AssemblyLineDefault, RoomEnemyPopulationDefinitions.AssemblyLineDefault, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.AssemblyLineDefault, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.WreckedShipPanelsVentsVertical, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_AssemblyLine_1.</summary>
-    public static CartridgeRoomState AssemblyLine1 { get; } =
-        new(nameof(AssemblyLine1), 0xC4A720, 0x04, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.AssemblyLineState1, Enemies.RoomEnemyPopulationDefinitions.AssemblyLine1, Enemies.RoomEnemyGraphicsSetDefinitions.AssemblyLine1, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.AssemblyLineState1, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.WreckedShip45PanelsVentsVertical, RoomSetupCallback.OrdinaryReturn);
+    /// <summary>The Assembly Line room's state once the area's boss is dead.</summary>
+    public static RoomStateSettings AssemblyLineWhenAreaBossDead { get; } =
+        new("AssemblyLineWhenAreaBossDead", RoomLevelDefinitions.AssemblyLine, RoomGraphicsSet.WreckedShipPowerOn, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.AssemblyLineWhenAreaBossDead, RoomEnemyPopulationDefinitions.AssemblyLineWhenAreaBossDead, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.AssemblyLineWhenAreaBossDead, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.WreckedShipPanelsVentsVertical, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_WreckedShipMainShaft_0.</summary>
-    public static CartridgeRoomState WreckedShipMainShaft0 { get; } =
-        new(nameof(WreckedShipMainShaft0), 0xC4A9AC, 0x05, 0x30, 0x05, SuperMetroid.Core.Fx.RoomFxDefinitions.WreckedShipMainShaftState0, Enemies.RoomEnemyPopulationDefinitions.WreckedShipMainShaft0, Enemies.RoomEnemyGraphicsSetDefinitions.WreckedShipMainShaft0, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.WreckedShipMainShaft, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.WreckedShipMainShaft, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.WreckedShip45PanelsVentsHorizontal, RoomSetupCallback.OrdinaryReturn);
+    /// <summary>The Wrecked Ship Main Shaft room's default state.</summary>
+    public static RoomStateSettings WreckedShipMainShaftDefault { get; } =
+        new("WreckedShipMainShaftDefault", RoomLevelDefinitions.WreckedShipMainShaftDefault, RoomGraphicsSet.WreckedShipPowerOff, new RoomMusic(MusicDataSet.WreckedShip, RoomMusicTrack.Plays(MusicTrack.WreckedShipPoweredDown)), SuperMetroid.Core.Fx.RoomFxDefinitions.WreckedShipMainShaftDefault, RoomEnemyPopulationDefinitions.WreckedShipMainShaftDefault, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.WreckedShipMainShaft, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.WreckedShipMainShaft, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.WreckedShipPanelsVentsHorizontal, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_WreckedShipMainShaft_1.</summary>
-    public static CartridgeRoomState WreckedShipMainShaft1 { get; } =
-        new(nameof(WreckedShipMainShaft1), 0xC4BDC0, 0x04, 0x30, 0x06, SuperMetroid.Core.Fx.RoomFxDefinitions.WreckedShipMainShaftState1, Enemies.RoomEnemyPopulationDefinitions.WreckedShipMainShaft1, Enemies.RoomEnemyGraphicsSetDefinitions.WreckedShipMainShaft1, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.WreckedShipMainShaft, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.WreckedShipMainShaft, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.WreckedShip45PanelsVentsHorizontal, RoomSetupCallback.OrdinaryReturn);
+    /// <summary>The Wrecked Ship Main Shaft room's state once the area's boss is dead.</summary>
+    public static RoomStateSettings WreckedShipMainShaftWhenAreaBossDead { get; } =
+        new("WreckedShipMainShaftWhenAreaBossDead", RoomLevelDefinitions.WreckedShipMainShaftWhenAreaBossDead, RoomGraphicsSet.WreckedShipPowerOn, new RoomMusic(MusicDataSet.WreckedShip, RoomMusicTrack.Plays(MusicTrack.WreckedShipPoweredUp)), SuperMetroid.Core.Fx.RoomFxDefinitions.WreckedShipMainShaftWhenAreaBossDead, RoomEnemyPopulationDefinitions.WreckedShipMainShaftWhenAreaBossDead, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.WreckedShipMainShaft, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.WreckedShipMainShaft, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.WreckedShipPanelsVentsHorizontal, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_SpikyDeath_0.</summary>
-    public static CartridgeRoomState SpikyDeath0 { get; } =
-        new(nameof(SpikyDeath0), 0xC4D187, 0x05, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.SpikyDeathState0, Enemies.RoomEnemyPopulationDefinitions.SpikyDeath0, Enemies.RoomEnemyGraphicsSetDefinitions.SpikyDeath0, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.SpikyDeathState0, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.WreckedShip45ColumnsTubes, RoomSetupCallback.OrdinaryReturn);
+    /// <summary>The Spiky Death room's default state.</summary>
+    public static RoomStateSettings SpikyDeathDefault { get; } =
+        new("SpikyDeathDefault", RoomLevelDefinitions.SpikyDeath, RoomGraphicsSet.WreckedShipPowerOff, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.SpikyDeathDefault, RoomEnemyPopulationDefinitions.SpikyDeathDefault, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.SpikyDeathDefault, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.WreckedShipColumnsTubes, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_SpikyDeath_1.</summary>
-    public static CartridgeRoomState SpikyDeath1 { get; } =
-        new(nameof(SpikyDeath1), 0xC4D187, 0x04, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.SpikyDeathState1, Enemies.RoomEnemyPopulationDefinitions.SpikyDeath1, Enemies.RoomEnemyGraphicsSetDefinitions.SpikyDeath1, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.SpikyDeathState1, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.WreckedShip45ColumnsTubes, RoomSetupCallback.OrdinaryReturn);
+    /// <summary>The Spiky Death room's state once the area's boss is dead.</summary>
+    public static RoomStateSettings SpikyDeathWhenAreaBossDead { get; } =
+        new("SpikyDeathWhenAreaBossDead", RoomLevelDefinitions.SpikyDeath, RoomGraphicsSet.WreckedShipPowerOn, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.SpikyDeathWhenAreaBossDead, RoomEnemyPopulationDefinitions.SpikyDeathWhenAreaBossDead, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.SpikyDeathWhenAreaBossDead, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.WreckedShipColumnsTubes, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_ElectricDeath_0.</summary>
-    public static CartridgeRoomState ElectricDeath0 { get; } =
-        new(nameof(ElectricDeath0), 0xC4D3EE, 0x05, 0x30, 0x05, SuperMetroid.Core.Fx.RoomFxDefinitions.ElectricDeathState0, Enemies.RoomEnemyPopulationDefinitions.ElectricDeath0, Enemies.RoomEnemyGraphicsSetDefinitions.ElectricDeath0, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.ElectricDeath, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.ElectricDeathState0, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.WreckedShip45PanelsVentsHorizontal, RoomSetupCallback.OrdinaryReturn);
+    /// <summary>The Electric Death room's default state.</summary>
+    public static RoomStateSettings ElectricDeathDefault { get; } =
+        new("ElectricDeathDefault", RoomLevelDefinitions.ElectricDeath, RoomGraphicsSet.WreckedShipPowerOff, new RoomMusic(MusicDataSet.WreckedShip, RoomMusicTrack.Plays(MusicTrack.WreckedShipPoweredDown)), SuperMetroid.Core.Fx.RoomFxDefinitions.ElectricDeathDefault, RoomEnemyPopulationDefinitions.ElectricDeathDefault, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.ElectricDeath, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.ElectricDeathDefault, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.WreckedShipPanelsVentsHorizontal, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_ElectricDeath_1.</summary>
-    public static CartridgeRoomState ElectricDeath1 { get; } =
-        new(nameof(ElectricDeath1), 0xC4D3EE, 0x04, 0x30, 0x06, SuperMetroid.Core.Fx.RoomFxDefinitions.ElectricDeathState1, Enemies.RoomEnemyPopulationDefinitions.ElectricDeath1, Enemies.RoomEnemyGraphicsSetDefinitions.ElectricDeath1, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.ElectricDeath, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.ElectricDeathState1, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.WreckedShip45PanelsVentsHorizontal, RoomSetupCallback.OrdinaryReturn);
+    /// <summary>The Electric Death room's state once the area's boss is dead.</summary>
+    public static RoomStateSettings ElectricDeathWhenAreaBossDead { get; } =
+        new("ElectricDeathWhenAreaBossDead", RoomLevelDefinitions.ElectricDeath, RoomGraphicsSet.WreckedShipPowerOn, new RoomMusic(MusicDataSet.WreckedShip, RoomMusicTrack.Plays(MusicTrack.WreckedShipPoweredUp)), SuperMetroid.Core.Fx.RoomFxDefinitions.ElectricDeathWhenAreaBossDead, RoomEnemyPopulationDefinitions.ElectricDeathWhenAreaBossDead, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.ElectricDeath, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.ElectricDeathWhenAreaBossDead, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.WreckedShipPanelsVentsHorizontal, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_WreckedShipETank_0.</summary>
-    public static CartridgeRoomState WreckedShipETank0 { get; } =
-        new(nameof(WreckedShipETank0), 0xC4D883, 0x05, 0x00, 0x03, SuperMetroid.Core.Fx.RoomFxDefinitions.WreckedShipETankState0, Enemies.RoomEnemyPopulationDefinitions.WreckedShipETank0, Enemies.RoomEnemyGraphicsSetDefinitions.WreckedShipETank0, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC0, 0x00), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.WreckedShipETankState0, null, RoomSetupCallback.OrdinaryReturn);
+    /// <summary>The Wrecked Ship Energy Tank room's default state.</summary>
+    public static RoomStateSettings WreckedShipEnergyTankDefault { get; } =
+        new("WreckedShipEnergyTankDefault", RoomLevelDefinitions.WreckedShipEnergyTank, RoomGraphicsSet.WreckedShipPowerOff, new RoomMusic(null, RoomMusicTrack.Plays(MusicTrack.Elevator)), SuperMetroid.Core.Fx.RoomFxDefinitions.WreckedShipEnergyTankDefault, RoomEnemyPopulationDefinitions.WreckedShipEnergyTankDefault, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.WreckedShipEnergyTankDefault, null, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_WreckedShipETank_1.</summary>
-    public static CartridgeRoomState WreckedShipETank1 { get; } =
-        new(nameof(WreckedShipETank1), 0xC4D883, 0x04, 0x00, 0x03, SuperMetroid.Core.Fx.RoomFxDefinitions.WreckedShipETankState1, Enemies.RoomEnemyPopulationDefinitions.WreckedShipETank1, Enemies.RoomEnemyGraphicsSetDefinitions.WreckedShipETank1, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC0, 0x00), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.WreckedShipETankState1, null, RoomSetupCallback.OrdinaryReturn);
+    /// <summary>The Wrecked Ship Energy Tank room's state once the area's boss is dead.</summary>
+    public static RoomStateSettings WreckedShipEnergyTankWhenAreaBossDead { get; } =
+        new("WreckedShipEnergyTankWhenAreaBossDead", RoomLevelDefinitions.WreckedShipEnergyTank, RoomGraphicsSet.WreckedShipPowerOn, new RoomMusic(null, RoomMusicTrack.Plays(MusicTrack.Elevator)), SuperMetroid.Core.Fx.RoomFxDefinitions.WreckedShipEnergyTankWhenAreaBossDead, RoomEnemyPopulationDefinitions.WreckedShipEnergyTankWhenAreaBossDead, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.WreckedShipEnergyTankWhenAreaBossDead, null, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_Basement_0.</summary>
-    public static CartridgeRoomState Basement0 { get; } =
-        new(nameof(Basement0), 0xC4E14E, 0x05, 0x30, 0x05, SuperMetroid.Core.Fx.RoomFxDefinitions.BasementState0, Enemies.RoomEnemyPopulationDefinitions.Basement0, Enemies.RoomEnemyGraphicsSetDefinitions.Basement0, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.Basement, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.BasementState0, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.WreckedShip45ColumnsTubes, RoomSetupCallback.SpawnPrePhantoonRoomEnemyProjectile);
+    /// <summary>The Basement room's default state.</summary>
+    public static RoomStateSettings BasementDefault { get; } =
+        new("BasementDefault", RoomLevelDefinitions.Basement, RoomGraphicsSet.WreckedShipPowerOff, new RoomMusic(MusicDataSet.WreckedShip, RoomMusicTrack.Plays(MusicTrack.WreckedShipPoweredDown)), SuperMetroid.Core.Fx.RoomFxDefinitions.BasementDefault, RoomEnemyPopulationDefinitions.BasementDefault, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.Basement, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.BasementDefault, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.WreckedShipColumnsTubes, RoomSetupBehavior.HoldPrePhantoonProjectilePlace);
 
 
-    /// <summary>The disassembly's RoomState_Basement_1.</summary>
-    public static CartridgeRoomState Basement1 { get; } =
-        new(nameof(Basement1), 0xC4E14E, 0x04, 0x30, 0x06, SuperMetroid.Core.Fx.RoomFxDefinitions.BasementState1, Enemies.RoomEnemyPopulationDefinitions.Basement1, Enemies.RoomEnemyGraphicsSetDefinitions.Basement1, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0x01), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.Basement, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.BasementState1, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.WreckedShip45ColumnsTubes, RoomSetupCallback.SpawnPrePhantoonRoomEnemyProjectile);
+    /// <summary>The Basement room's state once the area's boss is dead.</summary>
+    public static RoomStateSettings BasementWhenAreaBossDead { get; } =
+        new("BasementWhenAreaBossDead", RoomLevelDefinitions.Basement, RoomGraphicsSet.WreckedShipPowerOn, new RoomMusic(MusicDataSet.WreckedShip, RoomMusicTrack.Plays(MusicTrack.WreckedShipPoweredUp)), SuperMetroid.Core.Fx.RoomFxDefinitions.BasementWhenAreaBossDead, RoomEnemyPopulationDefinitions.BasementWhenAreaBossDead, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.Fixed, RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.Basement, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.BasementWhenAreaBossDead, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.WreckedShipColumnsTubes, RoomSetupBehavior.HoldPrePhantoonProjectilePlace);
 
 
-    /// <summary>The disassembly's RoomState_WreckedShipMap_0.</summary>
-    public static CartridgeRoomState WreckedShipMap0 { get; } =
-        new(nameof(WreckedShipMap0), 0xCE83C3, 0x16, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.WreckedShipMapState0, Enemies.RoomEnemyPopulationDefinitions.WreckedShipMap0, Enemies.RoomEnemyGraphicsSetDefinitions.WreckedShipMap0, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x00, 0x00), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.WreckedShipMapState0, null, RoomSetupCallback.BossRoomReturn);
+    /// <summary>The Wrecked Ship Map room's default state.</summary>
+    public static RoomStateSettings WreckedShipMapDefault { get; } =
+        new("WreckedShipMapDefault", RoomLevelDefinitions.MapStationRoomDoorOnRight, RoomGraphicsSet.WreckedShipMapPowerOff, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.WreckedShipMapDefault, RoomEnemyPopulationDefinitions.WreckedShipMapDefault, new BackgroundScrollModes(BackgroundAxisScroll.FollowsForeground, BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.WreckedShipMapDefault, null, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_WreckedShipMap_1.</summary>
-    public static CartridgeRoomState WreckedShipMap1 { get; } =
-        new(nameof(WreckedShipMap1), 0xCE83C3, 0x15, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.WreckedShipMapState1, Enemies.RoomEnemyPopulationDefinitions.WreckedShipMap1, Enemies.RoomEnemyGraphicsSetDefinitions.WreckedShipMap1, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x00, 0x00), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.WreckedShipMapState1, null, RoomSetupCallback.BossRoomReturn);
+    /// <summary>The Wrecked Ship Map room's state once the area's boss is dead.</summary>
+    public static RoomStateSettings WreckedShipMapWhenAreaBossDead { get; } =
+        new("WreckedShipMapWhenAreaBossDead", RoomLevelDefinitions.MapStationRoomDoorOnRight, RoomGraphicsSet.MapStatues, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.WreckedShipMapWhenAreaBossDead, RoomEnemyPopulationDefinitions.WreckedShipMapWhenAreaBossDead, new BackgroundScrollModes(BackgroundAxisScroll.FollowsForeground, BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.WreckedShipMapWhenAreaBossDead, null, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_Phantoon_0.</summary>
-    public static CartridgeRoomState Phantoon0 { get; } =
-        new(nameof(Phantoon0), 0xC4E58C, 0x05, 0x27, 0x06, SuperMetroid.Core.Fx.RoomFxDefinitions.PhantoonState0, Enemies.RoomEnemyPopulationDefinitions.Phantoon0, Enemies.RoomEnemyGraphicsSetDefinitions.Phantoon0, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x01, 0x01), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.Phantoon, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.Phantoon, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.PhantoonState0, RoomSetupCallback.BossRoomReturn);
+    /// <summary>The Phantoon room's default state.</summary>
+    public static RoomStateSettings PhantoonDefault { get; } =
+        new("PhantoonDefault", RoomLevelDefinitions.Phantoon, RoomGraphicsSet.WreckedShipPowerOff, new RoomMusic(MusicDataSet.KraidAndPhantoonBattles, RoomMusicTrack.Plays(MusicTrack.BossRoomTension)), SuperMetroid.Core.Fx.RoomFxDefinitions.PhantoonDefault, RoomEnemyPopulationDefinitions.PhantoonDefault, new BackgroundScrollModes(BackgroundAxisScroll.Fixed, BackgroundAxisScroll.Fixed, RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.Phantoon, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.Phantoon, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.BossBody, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_Phantoon_1.</summary>
-    public static CartridgeRoomState Phantoon1 { get; } =
-        new(nameof(Phantoon1), 0xC4E58C, 0x04, 0x00, 0x03, SuperMetroid.Core.Fx.RoomFxDefinitions.PhantoonState1, Enemies.RoomEnemyPopulationDefinitions.Phantoon1, Enemies.RoomEnemyGraphicsSetDefinitions.Phantoon1, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x01, 0x01), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.Phantoon, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.Phantoon, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.PhantoonDraygonState1, RoomSetupCallback.BossRoomReturn);
+    /// <summary>The Phantoon room's state once the area's boss is dead.</summary>
+    public static RoomStateSettings PhantoonWhenAreaBossDead { get; } =
+        new("PhantoonWhenAreaBossDead", RoomLevelDefinitions.Phantoon, RoomGraphicsSet.WreckedShipPowerOn, new RoomMusic(null, RoomMusicTrack.Plays(MusicTrack.Elevator)), SuperMetroid.Core.Fx.RoomFxDefinitions.PhantoonWhenAreaBossDead, RoomEnemyPopulationDefinitions.PhantoonWhenAreaBossDead, new BackgroundScrollModes(BackgroundAxisScroll.Fixed, BackgroundAxisScroll.Fixed, RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.Phantoon, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.Phantoon, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.Cleared, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_SpongeBath_0.</summary>
-    public static CartridgeRoomState SpongeBath0 { get; } =
-        new(nameof(SpongeBath0), 0xC4E6A5, 0x05, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.SpongeBathState0, Enemies.RoomEnemyPopulationDefinitions.SpongeBath0, Enemies.RoomEnemyGraphicsSetDefinitions.SpongeBath0, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.SpongeBath, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.SpongeBathState0, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.WreckedShip45PanelsVents, RoomSetupCallback.BossRoomReturn);
+    /// <summary>The Sponge Bath room's default state.</summary>
+    public static RoomStateSettings SpongeBathDefault { get; } =
+        new("SpongeBathDefault", RoomLevelDefinitions.SpongeBath, RoomGraphicsSet.WreckedShipPowerOff, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.SpongeBathDefault, RoomEnemyPopulationDefinitions.SpongeBathDefault, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.SpongeBath, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.SpongeBathDefault, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.WreckedShipPanelsVents, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_SpongeBath_1.</summary>
-    public static CartridgeRoomState SpongeBath1 { get; } =
-        new(nameof(SpongeBath1), 0xC4E6A5, 0x04, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.SpongeBathState1, Enemies.RoomEnemyPopulationDefinitions.SpongeBath1, Enemies.RoomEnemyGraphicsSetDefinitions.SpongeBath1, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.SpongeBath, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.SpongeBathState1, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.WreckedShip45PanelsVents, RoomSetupCallback.BossRoomReturn);
+    /// <summary>The Sponge Bath room's state once the area's boss is dead.</summary>
+    public static RoomStateSettings SpongeBathWhenAreaBossDead { get; } =
+        new("SpongeBathWhenAreaBossDead", RoomLevelDefinitions.SpongeBath, RoomGraphicsSet.WreckedShipPowerOn, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.SpongeBathWhenAreaBossDead, RoomEnemyPopulationDefinitions.SpongeBathWhenAreaBossDead, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.SpongeBath, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.SpongeBathWhenAreaBossDead, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.WreckedShipPanelsVents, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_WSWestSuper_0.</summary>
-    public static CartridgeRoomState WSWestSuper0 { get; } =
-        new(nameof(WSWestSuper0), 0xC4E94E, 0x05, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.WSWestSuperState0, Enemies.RoomEnemyPopulationDefinitions.WSWestSuper0, Enemies.RoomEnemyGraphicsSetDefinitions.WSWestSuper0, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.WSWestSuper, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.WSWestSuperState0, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.WreckedShip45PanelsVents, RoomSetupCallback.BossRoomReturn);
+    /// <summary>The Wrecked Ship West Super room's default state.</summary>
+    public static RoomStateSettings WreckedShipWestSuperDefault { get; } =
+        new("WreckedShipWestSuperDefault", RoomLevelDefinitions.WreckedShipWestSuper, RoomGraphicsSet.WreckedShipPowerOff, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.WreckedShipWestSuperDefault, RoomEnemyPopulationDefinitions.WreckedShipWestSuperDefault, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.WreckedShipWestSuper, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.WreckedShipWestSuperDefault, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.WreckedShipPanelsVents, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_WSWestSuper_1.</summary>
-    public static CartridgeRoomState WSWestSuper1 { get; } =
-        new(nameof(WSWestSuper1), 0xC4E94E, 0x04, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.WSWestSuperState1, Enemies.RoomEnemyPopulationDefinitions.WSWestSuper1, Enemies.RoomEnemyGraphicsSetDefinitions.WSWestSuper1, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.WSWestSuper, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.WSWestSuperState1, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.WreckedShip45PanelsVents, RoomSetupCallback.BossRoomReturn);
+    /// <summary>The Wrecked Ship West Super room's state once the area's boss is dead.</summary>
+    public static RoomStateSettings WreckedShipWestSuperWhenAreaBossDead { get; } =
+        new("WreckedShipWestSuperWhenAreaBossDead", RoomLevelDefinitions.WreckedShipWestSuper, RoomGraphicsSet.WreckedShipPowerOn, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.WreckedShipWestSuperWhenAreaBossDead, RoomEnemyPopulationDefinitions.WreckedShipWestSuperWhenAreaBossDead, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.WreckedShipWestSuper, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.WreckedShipWestSuperWhenAreaBossDead, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.WreckedShipPanelsVents, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_WSEastSuper_0.</summary>
-    public static CartridgeRoomState WSEastSuper0 { get; } =
-        new(nameof(WSEastSuper0), 0xC4EA8F, 0x05, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.VariousRoomsState0839C74, Enemies.RoomEnemyPopulationDefinitions.WSEastSuper0, Enemies.RoomEnemyGraphicsSetDefinitions.WSEastSuper0, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.WSEastSuper, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.WSEastSuperState0, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.WreckedShip45PanelsVentsHorizontal, RoomSetupCallback.BossRoomReturn);
+    /// <summary>The Wrecked Ship East Super room's default state.</summary>
+    public static RoomStateSettings WreckedShipEastSuperDefault { get; } =
+        new("WreckedShipEastSuperDefault", RoomLevelDefinitions.WreckedShipEastSuperDefault, RoomGraphicsSet.WreckedShipPowerOff, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.WreckedShipUntinted, RoomEnemyPopulationDefinitions.WreckedShipEastSuperDefault, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.WreckedShipEastSuper, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.WreckedShipEastSuperDefault, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.WreckedShipPanelsVentsHorizontal, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_WSEastSuper_1.</summary>
-    public static CartridgeRoomState WSEastSuper1 { get; } =
-        new(nameof(WSEastSuper1), 0xC4ED98, 0x04, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.WSEastSuperState1, Enemies.RoomEnemyPopulationDefinitions.WSEastSuper1, Enemies.RoomEnemyGraphicsSetDefinitions.WSEastSuper1, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0xC1, 0xC1), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.WSEastSuper, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.WSEastSuperState1, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.WreckedShip45PanelsVents, RoomSetupCallback.BossRoomReturn);
+    /// <summary>The Wrecked Ship East Super room's state once the area's boss is dead.</summary>
+    public static RoomStateSettings WreckedShipEastSuperWhenAreaBossDead { get; } =
+        new("WreckedShipEastSuperWhenAreaBossDead", RoomLevelDefinitions.WreckedShipEastSuperWhenAreaBossDead, RoomGraphicsSet.WreckedShipPowerOn, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.WreckedShipEastSuperWhenAreaBossDead, RoomEnemyPopulationDefinitions.WreckedShipEastSuperWhenAreaBossDead, new BackgroundScrollModes(BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), BackgroundAxisScroll.ParallaxAt(ParallaxRate.Of(3, 4)), RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.WreckedShipEastSuper, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.WreckedShipEastSuperWhenAreaBossDead, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.WreckedShipPanelsVents, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_GravitySuit_0.</summary>
-    public static CartridgeRoomState GravitySuit0 { get; } =
-        new(nameof(GravitySuit0), 0xC4F0A1, 0x05, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.VariousRoomsState0839C74, Enemies.RoomEnemyPopulationDefinitions.GravitySuit0, Enemies.RoomEnemyGraphicsSetDefinitions.GravitySuit0, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x01, 0x01), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.GravitySuitState0WreckedShipSaveState0, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.WreckedShip45PanelsVents, RoomSetupCallback.BossRoomReturn);
+    /// <summary>The Gravity Suit room's default state.</summary>
+    public static RoomStateSettings GravitySuitDefault { get; } =
+        new("GravitySuitDefault", RoomLevelDefinitions.GravitySuit, RoomGraphicsSet.WreckedShipPowerOff, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.WreckedShipUntinted, RoomEnemyPopulationDefinitions.GravitySuitDefault, new BackgroundScrollModes(BackgroundAxisScroll.Fixed, BackgroundAxisScroll.Fixed, RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.GravitySuitAndWreckedShipSavePoweredDown, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.WreckedShipPanelsVents, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_GravitySuit_1.</summary>
-    public static CartridgeRoomState GravitySuit1 { get; } =
-        new(nameof(GravitySuit1), 0xC4F0A1, 0x04, 0x00, 0x00, SuperMetroid.Core.Fx.RoomFxDefinitions.GravitySuitState1WreckedShipSaveState1, Enemies.RoomEnemyPopulationDefinitions.GravitySuit1, Enemies.RoomEnemyGraphicsSetDefinitions.GravitySuit1, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x01, 0x01), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.GravitySuitState1, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundProgramDefinitions.WreckedShip45PanelsVents, RoomSetupCallback.BossRoomReturn);
+    /// <summary>The Gravity Suit room's state once the area's boss is dead.</summary>
+    public static RoomStateSettings GravitySuitWhenAreaBossDead { get; } =
+        new("GravitySuitWhenAreaBossDead", RoomLevelDefinitions.GravitySuit, RoomGraphicsSet.WreckedShipPowerOn, RoomMusic.Inherited, SuperMetroid.Core.Fx.RoomFxDefinitions.WreckedShipGreenLights, RoomEnemyPopulationDefinitions.GravitySuitWhenAreaBossDead, new BackgroundScrollModes(BackgroundAxisScroll.Fixed, BackgroundAxisScroll.Fixed, RoomBackgroundSource.Placed), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.GravitySuitWhenAreaBossDead, SuperMetroid.Core.Rooms.Backgrounds.LibraryBackgroundDefinitions.WreckedShipPanelsVents, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_WreckedShipSave_0.</summary>
-    public static CartridgeRoomState WreckedShipSave0 { get; } =
-        new(nameof(WreckedShipSave0), 0xCE95C2, 0x16, 0x30, 0x05, SuperMetroid.Core.Fx.RoomFxDefinitions.VariousRoomsState0839C74, Enemies.RoomEnemyPopulationDefinitions.WreckedShipSave0, Enemies.RoomEnemyGraphicsSetDefinitions.WreckedShipSave0, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x00, 0x00), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.GravitySuitState0WreckedShipSaveState0, null, RoomSetupCallback.None);
+    /// <summary>The Wrecked Ship Save room's default state.</summary>
+    public static RoomStateSettings WreckedShipSaveDefault { get; } =
+        new("WreckedShipSaveDefault", RoomLevelDefinitions.SaveRoomDoorOnLeft, RoomGraphicsSet.WreckedShipMapPowerOff, new RoomMusic(MusicDataSet.WreckedShip, RoomMusicTrack.Plays(MusicTrack.WreckedShipPoweredDown)), SuperMetroid.Core.Fx.RoomFxDefinitions.WreckedShipUntinted, RoomEnemyPopulationDefinitions.WreckedShipSaveDefault, new BackgroundScrollModes(BackgroundAxisScroll.FollowsForeground, BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.GravitySuitAndWreckedShipSavePoweredDown, null, RoomSetupBehavior.None);
 
 
-    /// <summary>The disassembly's RoomState_WreckedShipSave_1.</summary>
-    public static CartridgeRoomState WreckedShipSave1 { get; } =
-        new(nameof(WreckedShipSave1), 0xCE95C2, 0x15, 0x30, 0x06, SuperMetroid.Core.Fx.RoomFxDefinitions.GravitySuitState1WreckedShipSaveState1, Enemies.RoomEnemyPopulationDefinitions.WreckedShipSave1, Enemies.RoomEnemyGraphicsSetDefinitions.WreckedShipSave1, SuperMetroid.Core.Rooms.Scrolling.Layer2ScrollModes.FromHeader(0x00, 0x00), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.GreenWithBlueBottomRow, null, RoomMainCallback.None, SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinitions.WreckedShipSaveState1, null, RoomSetupCallback.BossRoomReturn);
+    /// <summary>The Wrecked Ship Save room's state once the area's boss is dead.</summary>
+    public static RoomStateSettings WreckedShipSaveWhenAreaBossDead { get; } =
+        new("WreckedShipSaveWhenAreaBossDead", RoomLevelDefinitions.SaveRoomDoorOnLeft, RoomGraphicsSet.MapStatues, new RoomMusic(MusicDataSet.WreckedShip, RoomMusicTrack.Plays(MusicTrack.WreckedShipPoweredUp)), SuperMetroid.Core.Fx.RoomFxDefinitions.WreckedShipGreenLights, RoomEnemyPopulationDefinitions.WreckedShipSaveWhenAreaBossDead, new BackgroundScrollModes(BackgroundAxisScroll.FollowsForeground, BackgroundAxisScroll.FollowsForeground, RoomBackgroundSource.Level), SuperMetroid.Core.Rooms.Scrolling.RoomScrollDefinitions.OpenWithTopAlignedBottomRow, null, RoomMainBehavior.None, SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulationDefinitions.WreckedShipSaveWhenAreaBossDead, null, RoomSetupBehavior.None);
 }

@@ -1,8 +1,9 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.AssetExtraction.Cartridge;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Yard;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies.Yard;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -18,58 +19,61 @@ internal static class YardInstructionProgramDefinitionsVerification
     }
 
     /// <summary>
-    /// Every program runs for 80 forced updates; a hiding Yard's repeat cue keeps re-showing the pose before it, while a
-    /// visible Yard with an even random draw runs on into the hidden animation; the program oracle matches bank $A3.
+    /// Every program runs for 80 forced updates; a hiding Yard keeps its shell closed update after update, while a visible
+    /// Yard with an even random draw runs on into the hidden animation; the program oracle matches bank $A3.
     /// </summary>
-    internal static void VerifyYardInstructionProgramDefinitions(SuperMetroidAddressSpace rom)
+    internal static void VerifyYardInstructionProgramDefinitions(CartridgeImportAddressSpace rom)
     {
-        RoomEnemySystem enemies = CreateYardInstructionSystem(out RoomEnemySlot yard);
-        YardEnemyState state = enemies.SlotTable.Slots[0].EntityState<YardEntity, YardEnemyState>() ?? throw new InvalidOperationException("The Yard has no state.");
-        foreach (YardProgram program in Enum.GetValues<YardProgram>())
+        RoomEnemySystem enemies = CreateYardInstructionSystem(out RoomEnemyPlace yard);
+        YardEnemyState state = enemies.Places.InUpdateOrder[0].EntityState<YardEntity, YardEnemyState>() ?? throw new InvalidOperationException("The Yard has no state.");
+        foreach (YardSegment program in YardAnimations.StartingAt.Keys)
         {
-            state.Program = AnimationProgramCursor<YardProgram>.Start(program);
+            state.Playback = new(YardAnimations.StartingWith(program), AnimationPlace.StartOfAnimation);
             RunYard(yard, 80);
         }
 
-        // Hiding: the repeat cue resumes at the pose before it however often it runs.
-        ushort repeatedPose = YardAnimations.Spritemaps(YardProgram.HidingUpsideUpMovingLeft).Last();
+        // Hiding: the closed shell shows again however often its update ends (#2180).
+        ushort repeatedPose = YardAnimationsConstants.Spritemaps(YardSegment.ShellClosedOnFloorMovingLeft).First();
         state.Behavior = YardBehavior.Hiding;
-        state.Program = AnimationProgramCursor<YardProgram>.Start(YardProgram.HidingUpsideUpMovingLeft);
+        state.Playback = new(YardAnimations.StartingWith(YardSegment.HidingOnFloorMovingLeft), AnimationPlace.StartOfAnimation);
         RunYard(yard, 20);
-        AssertEqual(YardProgram.HidingUpsideUpMovingLeft, state.Program.Program, "a hiding Yard stays in its hiding animation");
-        AssertEqual(repeatedPose, yard.SpritemapPointer, "a hiding Yard keeps re-showing the pose before the repeat cue");
+        AssertEqual(YardSegment.ShellClosedOnFloorMovingLeft, StandsIn(state.Playback), "a hiding Yard stays in its closed shell");
+        AssertEqual(repeatedPose, yard.SpritemapPointer, "a hiding Yard keeps showing its closed shell");
 
-        // Visible, with the fixture's even random draw: the cue runs on into the hidden animation.
+        // Visible, with the fixture's even random draw: the hide runs on into the hidden animation.
         state.Behavior = YardBehavior.NormalCrawling;
-        state.Program = AnimationProgramCursor<YardProgram>.Start(YardProgram.HidingUpsideUpMovingLeft);
+        state.Playback = new(YardAnimations.StartingWith(YardSegment.HidingOnFloorMovingLeft), AnimationPlace.StartOfAnimation);
         RunYard(yard, 3);
-        AssertEqual(YardProgram.HiddenUpsideUpMovingLeft, state.Program.Program, "a visible Yard's even draw runs on into the hidden animation");
+        AssertEqual(YardSegment.HiddenOnFloorMovingLeft, StandsIn(state.Playback), "a visible Yard's even draw runs on into the hidden animation");
 
         Suite(nameof(YardAnimationsVerification.VerifyYardAnimations), () => YardAnimationsVerification.VerifyYardAnimations(rom));
-        Console.WriteLine("Yard: all 38 programs run, and the repeat cue holds a hiding Yard and runs a visible one on.");
+        Console.WriteLine("Yard: all 38 programs run, and the closed shell holds a hiding Yard and runs a visible one on.");
     }
 
+    /// <summary>The segment a playback stands in: the segment of the phase it plays.</summary>
+    private static YardSegment StandsIn(AnimationPlayback<YardSegment> playback) => playback.Animation.Phases[playback.Place.Phase].Segment;
+
     /// <summary>Forces the requested number of animation updates.</summary>
-    private static void RunYard(RoomEnemySlot yard, int updates)
+    private static void RunYard(RoomEnemyPlace yard, int updates)
     {
         for (int update = 0; update < updates; update++)
         {
-            yard.InstructionTimer = NativeCountdown.Start(1);
-            EnemyInstructionInterpreter.ProcessInstructions(yard, null, null, Position16<RoomPixels>.Zero, 0);
+            yard.AnimationClock.StepOnNextUpdate();
+            EnemyAnimationPlayer.AdvanceAnimation(yard, RoomEnemyFrameFixtures.StandaloneSamus(), RoomEnemyFrameFixtures.OpenRoom(new(64, 64)), Position16<RoomPixels>.Zero, 0);
         }
     }
 
     /// <summary>Creates a bank A3 Yard slot with deterministic random input and its behavior state installed.</summary>
     internal static RoomEnemySystem CreateYardInstructionSystem(
-        out RoomEnemySlot yard)
+        out RoomEnemyPlace yard)
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
         enemies.VerificationServices().NextRandom = () => 0;
 
-        yard = enemies.SlotTable.Slots[0];
-        yard.Bind(EnemyDefinitionId.Yard, yard.Definition);
-        yard.Bind(yard.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = 0xa3 });
-        var state = new YardEnemyState() { Program = AnimationProgramCursor<YardProgram>.Start(YardProgram.CrawlingUpsideUpMovingLeft) };
+        yard = enemies.Places.InUpdateOrder[0];
+        yard.Bind(EnemyDefinitionId.Yard, yard.KeptDefinition);
+        yard.Bind(yard.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
+        var state = new YardEnemyState { Playback = new(YardAnimations.StartingWith(YardSegment.CrawlingOnFloorMovingLeft), AnimationPlace.StartOfAnimation) };
         yard.SetSpeciesState(state);
         return enemies;
     }

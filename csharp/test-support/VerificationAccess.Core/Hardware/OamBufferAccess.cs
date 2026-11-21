@@ -1,4 +1,7 @@
-﻿namespace SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.Enemies;
+
+namespace SuperMetroid.Core.Hardware;
 
 /// <summary>Verification access to <see cref="OamBuffer"/> members production does not use.</summary>
 internal static class OamBufferAccess
@@ -15,9 +18,8 @@ internal static class OamBufferAccess
         /// Unlike menu parts, it neither parks vertically wrapped parts nor stops at capacity.
         /// The caller owns whole-projectile viewport admission.
         /// </summary>
-        [PpuLayoutBoundary("exact hardware test: native OAM oracle for projectile parts")]
         public void AddProjectileSpritePart(SnesSpritemapXWord xOffset, byte yOffset,
-            SnesObjAttributeWord attributes, Position16<OamPixels> origin)
+            SnesObjAttributeWord attributes, Position16<ScreenPixels> origin)
         {
             ushort x = unchecked((ushort)(origin.X + xOffset.Raw));
             byte y = unchecked((byte)(origin.Y + yOffset));
@@ -40,8 +42,7 @@ internal static class OamBufferAccess
         /// coordinates have zero high bytes, so the cleared high-OAM pair already describes a
         /// small object at X 0..255 and is deliberately left untouched.
         /// </remarks>
-        [PpuLayoutBoundary("exact hardware test: native OAM oracle for projectile trails")]
-        public void AddProjectileTrailSprite(Position16<OamPixels> position, SnesObjAttributeWord attributes)
+        public void AddProjectileTrailSprite(Position16<ScreenPixels> position, SnesObjAttributeWord attributes)
         {
             if (self.NextByteOffset >= OamBuffer.LowTableByteCount)
                 return;
@@ -56,35 +57,48 @@ internal static class OamBufferAccess
         /// <summary>Draws an installed enemy frame without reading visual records from ROM.</summary>
         public void AddEnemySpritemap(
             ReadOnlySpan<SpritemapPart> parts,
-            Position16<OamPixels> origin,
+            Position16<ScreenPixels> origin,
             ushort paletteBits,
             ushort baseTileIndex,
             bool clipVerticalWrap = false,
             bool originYIsOnScreen = true)
         {
-            _ = SnesObjAttributeWord.FromPaletteBits(paletteBits);
+            _ = SnesObjAttributeWordConstants.FromPaletteBits(paletteBits);
             foreach (SpritemapPart part in parts)
                 self.AppendEnemySpritemapPart(part, origin, paletteBits,
                     baseTileIndex, clipVerticalWrap, originYIsOnScreen);
         }
 
+        /// <summary>Draws installed enemy parts, encoded back to their spritemap records, as the native writer does.</summary>
+        public void AddEnemySpritemap(
+            ReadOnlySpan<SpritePart> parts,
+            Position16<ScreenPixels> origin,
+            ushort paletteBits,
+            ushort baseTileIndex,
+            bool clipVerticalWrap = false,
+            bool originYIsOnScreen = true)
+        {
+            _ = SnesObjAttributeWordConstants.FromPaletteBits(paletteBits);
+            foreach (SpritePart part in parts)
+                self.AppendEnemySpritemapPart(SpritemapPart.From(part), origin, paletteBits,
+                    baseTileIndex, clipVerticalWrap, originYIsOnScreen);
+        }
+
         /// <summary>Appends an installed enemy composition in its original drawing order, as the native writer does.</summary>
-        [PpuLayoutBoundary("exact hardware test: native OAM oracle for enemy compositions")]
         public void AddEnemySpritemap(EnemySpritemapParts parts,
-            Position16<OamPixels> origin, ushort paletteBits, ushort baseTileIndex,
+            Position16<ScreenPixels> origin, ushort paletteBits, ushort baseTileIndex,
             bool clipVerticalWrap = false, bool originYIsOnScreen = true)
         {
             Ensure.NotNull(parts);
-            _ = SnesObjAttributeWord.FromPaletteBits(paletteBits);
+            _ = SnesObjAttributeWordConstants.FromPaletteBits(paletteBits);
             for (int index = 0; index < parts.Count; index++)
-                self.AppendEnemySpritemapPart(parts[index], origin, paletteBits,
+                self.AppendEnemySpritemapPart(SpritemapPart.From(parts[index]), origin, paletteBits,
                     baseTileIndex, clipVerticalWrap, originYIsOnScreen);
         }
 
         /// <summary>Packs an enemy part after adding its tile base, palette, and optional vertical clipping.</summary>
-        [PpuLayoutBoundary("exact hardware test: native OAM oracle for enemy parts")]
         internal void AppendEnemySpritemapPart(SpritemapPart part,
-            Position16<OamPixels> origin, ushort paletteBits, ushort baseTileIndex,
+            Position16<ScreenPixels> origin, ushort paletteBits, ushort baseTileIndex,
             bool clipVerticalWrap, bool originYIsOnScreen)
         {
             SnesSpritemapXWord encodedXOffset = part.X;
@@ -109,7 +123,7 @@ internal static class OamBufferAccess
             }
             SnesObjAttributeWord finalAttributes = part.Attributes
                 .AddPackedTileBase(baseTileIndex)
-                .Or(SnesObjAttributeWord.FromPaletteBits(paletteBits));
+                .Or(SnesObjAttributeWordConstants.FromPaletteBits(paletteBits));
 
             int spriteIndex = self.NextByteOffset >> 2;
             int lowOffset = self.NextByteOffset;
@@ -120,19 +134,16 @@ internal static class OamBufferAccess
             self.NextByteOffset = (self.NextByteOffset + 4) % OamBuffer.LowTableByteCount;
         }
         /// <summary>Raw 512-byte low OAM table used by PPU DMA.</summary>
-        [PpuLayoutAccess]
         public ReadOnlySpan<byte> LowTable => self.LowTableBytes;
         /// <summary>Raw 32-byte high OAM table used by PPU DMA.</summary>
-        [PpuLayoutAccess]
         public ReadOnlySpan<byte> HighTable => self.HighTableBytes;
         /// <summary>Sprites appended since <see cref="OamBuffer.BeginFrame"/>, counted by the record cursor (a wrapped cursor counts from zero again).</summary>
         public int AppendedSpriteCount => self.NextByteOffset / OamBuffer.LowRecordByteCount;
         /// <summary>
-        /// Restores a complete physical OAM image for a software render consumer. The
-        /// physical image has no construction cursor. Retain the producer's modeled
-        /// sprite count because existing raster kernels deliberately stop at that count.
+        /// Restores a complete physical OAM image for a fixture. The physical image has no
+        /// construction cursor, so the producer's modeled sprite count is retained: it bounds
+        /// the sprites read from the image.
         /// </summary>
-        [PpuLayoutAccess]
         public void LoadUploadPayload(ReadOnlySpan<byte> payload, int modeledSpriteCount)
         {
             if ((uint)modeledSpriteCount > OamBuffer.SpriteCount)

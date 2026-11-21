@@ -1,46 +1,30 @@
 namespace SuperMetroid.Core.Frontend.Ending;
 
-/// <summary>Post-credits BG3 scroll program and artwork identities.</summary>
+/// <summary>The post-credits wave that ripples Samus sideways while the backdrop waits, and how it moves.</summary>
 internal static class EndingWavySamusDefinitions
 {
-    /// <summary>$8B:8400 / Setup_PPU_Credits selects the transformation map at VRAM word $2400.</summary>
-    internal const ushort TilemapWord = 0x2400;
-    /// <summary>$8B:8413 / Setup_PPU_Credits selects BG3 characters at VRAM word $2000.</summary>
-    internal const ushort CharacterWord = 0x2000;
-    /// <summary>$88:EC48 / Spawn_WavySamus_HDMAObject seeds unsigned 8.8 amplitude $4000.</summary>
-    private const int Amplitude = 0x4000;
-    /// <summary>$88:EC4E / Spawn_WavySamus_HDMAObject seeds phase delta eight, doubled to a byte index.</summary>
-    private const int PhaseByteStep = 8 * 2;
-    /// <summary>$88:ECA2 / Instruction_Setup_WavySamus initializes the phase to minus two.</summary>
-    private const int InitialPhase = -2;
-    /// <summary>$88:ECD1 / PreInstruction_WavySamus advances four sine-table bytes per first-half sample.</summary>
-    private const int SampleByteStep = 4;
-    /// <summary>$88:ECD6 / PreInstruction_WavySamus produces 64 words and a sign-inverted second half.</summary>
-    private const int HalfCycle = 64;
-    /// <summary>$8B:E193 / CinematicFunction_PostCredits_WavySamus advances BG3Y by two per call.</summary>
-    private const int VerticalStep = 2;
-
-    /// <summary>Reconstructs all 224 BG3 scanline offsets from cinematic age, retaining the setup-only first pass and native sine phase.</summary>
-    internal static Position16<BgPlanePixels>[] ScrollsAtAge(int age)
-    {
-        var result = new Position16<BgPlanePixels>[224];
-        // Global HDMA precedes the cinematic dispatcher. Age one executes setup only;
-        // age two is the first pre-instruction. Derive this deterministic owner from
-        // the existing cinematic countdown so debugger restores retain exact phase.
-        int phase = InitialPhase + PhaseByteStep * (age - 1);
-        for (int line = 0; line < result.Length; line++)
-        {
-            int displacement = 0;
-            if (age >= 2)
-            {
-                int sample = line % HalfCycle;
-                short sine = EnemyTrigonometryTables.SignedSine(unchecked(new SnesByteAngle((byte)((phase + sample * SampleByteStep) >> 1))));
-                int magnitude = SnesSixteenSixteen.Multiply(Math.Abs((int)sine), Amplitude);
-                displacement = sine < 0 ? -magnitude : magnitude;
-                if ((line / HalfCycle & 1) != 0) displacement = -displacement;
-            }
-            result[line] = new(unchecked((ushort)displacement), unchecked((ushort)(age * VerticalStep)));
-        }
-        return result;
-    }
+    /// <summary>The wavy Samus effect: the wave's peak displacement.</summary>
+    internal static UnsignedSixteenSixteen Amplitude { get; } = UnsignedSixteenSixteen.FromWholePixels(64);
+    /// <summary>
+    /// The wavy Samus effect: the sine steps the wave's angle advances each frame, so the ripple travels up
+    /// the screen.
+    /// </summary>
+    internal const int AngleStepPerFrame = 8;
+    /// <summary>
+    /// The wavy-Samus setup: the wave's angle at screen line zero before its first advance, one step short of a whole
+    /// turn, so the first advance carries it past the turn's start (#1627).
+    /// </summary>
+    internal static TrigonometryAngle InitialAngle { get; } = TrigonometryAngle.Wrapped(-1);
+    /// <summary>
+    /// The wavy Samus's motion: the screen lines of one whole cycle of the wave, a half cycle and its sign-inverted
+    /// mirror.
+    /// </summary>
+    internal const int Period = 128;
+    /// <summary>
+    /// The frame the wave first shows: the frame it starts on only sets it up (the wavy-Samus setup), and the
+    /// following frame is its first advance.
+    /// </summary>
+    internal const int FirstWaveAge = 2;
+    /// <summary>How far the wavy Samus scene advances the wave's vertical scroll each update.</summary>
+    internal const int VerticalStep = 2;
 }

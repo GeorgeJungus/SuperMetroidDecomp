@@ -1,22 +1,23 @@
-using SuperMetroid.Core.Samus.Projectiles;
-
 namespace SuperMetroid.Core.Enemies;
 
 /// <summary>
-/// The pass-through callbacks of Spark (`$A8:E70E`) and the Blue Brinstar face block (`$A8:E91D`). They never enter common
-/// shot AI: they only clear direction bit $10 on the colliding projectile or bomb, so the beam or missile continues instead
-/// of becoming an impact. The shot stage must run before TryStartEnemyImpact, which would rewrite the family to $0700.
+/// The pass-through reactions of Spark and the Blue Brinstar face block. A shot deals them no damage: the colliding
+/// projectile or bomb flies on as though it had struck nothing (#2562), so the beam or missile continues instead of becoming
+/// an impact, even a shot an earlier collision this update spent, as the game's reaction does. The shot stage must run
+/// before <see cref="Samus.Projectiles.ProjectileEnemyImpacts.TryStartEnemyImpact"/>, which would turn it into an impact.
 /// </summary>
 internal static class ProjectilePassThrough
 {
-    /// <summary>Clears the projectile's spent bit after the super-missile quake.</summary>
+    /// <summary>
+    /// Has the projectile fly on (<see cref="Samus.Projectiles.SamusProjectileOccupant.FlyOn"/>) after the super-missile quake.
+    /// </summary>
     internal static readonly EnemyShotStage Shot = (in EnemyShotContext c) =>
     {
-        c.Projectile.Direction = unchecked((ushort)(c.Projectile.Direction & ~SamusProjectileDirectionMasks.Spent));
+        c.Shot.FlyOn();
         return true;
     };
 
-    /// <summary>Undoes the spent mark the bomb walker installed just before.</summary>
+    /// <summary>Has the bomb fly on (<see cref="Samus.Projectiles.SamusBombOccupant.FlyOn"/>) past the enemy its collision met.</summary>
     internal static readonly Action<EnemyBombContext> Bomb =
-        c => c.Bomb.Direction = unchecked((ushort)(c.Bomb.Direction & ~SamusProjectileDirectionMasks.Spent));
+        c => c.PlacedBomb.FlyOn();
 }

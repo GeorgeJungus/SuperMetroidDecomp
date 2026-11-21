@@ -100,7 +100,9 @@ internal static class TypeInventory
             .Where(attribute => attribute.AttributeClass?.Name == ReviewAttributeName && attribute.ConstructorArguments.Length == 2)
             .Select(attribute => new ArchitectureReview(
                 attribute.ConstructorArguments[0].Value as string ?? "",
-                attribute.ConstructorArguments[1].Value as string ?? ""))
+                attribute.ConstructorArguments[1].Value as string ?? "",
+                attribute.ApplicationSyntaxReference ??
+                    throw new InvalidOperationException($"{key}: an [ArchitectureReview] has no source location.")))
             .ToList();
         return new TypeEntry(key, kind, scope, [.. assemblies], [.. files], partial,
             parameterObject ? "constructor-parameters" : Disposition(type, kind, partial), flags, reviews);
@@ -179,7 +181,7 @@ internal static class TypeInventory
             foreach (SyntaxReference reference in creator.DeclaringSyntaxReferences)
             {
                 SyntaxNode declaration = reference.GetSyntax();
-                SemanticModel model = compilation.GetSemanticModel(declaration.SyntaxTree);
+                SemanticModel model = SemanticModels.Of(compilation, declaration.SyntaxTree);
                 foreach (BaseObjectCreationExpressionSyntax creation in declaration.DescendantNodes().OfType<BaseObjectCreationExpressionSyntax>())
                 {
                     if (creation.ArgumentList is not { } arguments ||
@@ -274,12 +276,10 @@ internal static class TypeInventory
     /// <summary>Classifies declarations as product, tool, or test from their files and assemblies.</summary>
     private static string Scope(IReadOnlyCollection<string> assemblies, IReadOnlyCollection<string> files)
     {
-        if (files.Any(file => file.StartsWith("csharp/test-support/", StringComparison.Ordinal)) ||
+        if (files.Any(ProjectScope.IsTestSupport) ||
             assemblies.All(assembly => assembly.EndsWith("Verification", StringComparison.Ordinal)))
             return "test";
-        if (assemblies.All(assembly => assembly is "SuperMetroid.DebugRunner" or "SuperMetroid.Tooling" or "SuperMetroid.AssetExtractor"
-                or "SuperMetroid.RoomViewer" or "SuperMetroid.EnsureAnalyzer" or "SuperMetroid.EnsureAnalyzer.CodeFixes"
-            || assembly.EndsWith("Audit", StringComparison.Ordinal)))
+        if (assemblies.All(ProjectScope.IsTool))
             return "tool";
         return "product";
     }

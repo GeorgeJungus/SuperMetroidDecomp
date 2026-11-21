@@ -1,5 +1,5 @@
-using SuperMetroid.Core.Areas;
-using SuperMetroid.Core.Bosses.Artwork;
+using SuperMetroid.TestSupport.MovieReplay;
+using SuperMetroid.TestSupport.VerificationOracles;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Hardware.ImportedSpritemapsVerification;
@@ -7,38 +7,33 @@ using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Enemies.Corpses;
-using SuperMetroid.Core.Rooms.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Rendering;
-using SuperMetroid.TestSupport.CpuBusTestDoubles;
-using SuperMetroid.TestSupport.VerificationOracles;
-using SuperMetroid.Core.World;
+using SuperMetroid.AssetExtraction.Rooms.Artwork;
+using SuperMetroid.AssetExtraction.Enemies.Artwork;
 
 namespace SuperMetroid.Verification.Enemies.Corpses;
 
 /// <summary>Checks installed Tourian corpse tile staging and OAM against independent retail layouts.</summary>
 internal static class DeadTourianCorpseArtworkVerification
 {
-    /// <summary>Compares all corpse initializer variants against native WRAM and confirms a sidehopper PNG edit reaches live staging.</summary>
-    internal static void VerifyInstalledDeadTourianCorpseArtwork(
-        string directory, InstalledEnemyArtwork stock)
+    /// <summary>Compares all corpse initializer variants against native WRAM.</summary>
+    internal static void VerifyInstalledDeadTourianCorpseArtwork(ImportEnemyArtwork stock)
     {
         Suite(nameof(VerifyDeadTourianCorpseVisuals), () => VerifyDeadTourianCorpseVisuals(stock.Enemies));
         // Compare the installed initialization callbacks with independent native
         // copy layouts. The installed path forbids reads from the visual source bank.
+        // The character rot oracle stages each corpse as the cartridge's initializers do (#1392, #1531); the runtime
+        // stages nothing. Compare its staged characters with independent native copies.
         foreach (ushort parameter in new ushort[] { 0, 2 })
         {
             var nativeBus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc");
-            var installedBus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc");
-            var native = new EnemyStagingSurfaces();
-            ReferenceDeadTourianCorpseGraphics(nativeBus, native, EnemyDefinitionId.CorpseSidehopper, parameter / 2);
-            EnemyStagingSurfaces installed = InitializeDeadSidehopperArtwork(installedBus, stock, parameter);
-            for (int offset = 0; offset < 0x1000; offset++)
-                AssertEqual(native.CorpseTiles[offset],
-                    installed.CorpseTiles[offset],
-                    $"dead-sidehopper parameter {parameter} installed corpse staging parity");
+            var native = new NativeEnemyStaging();
+            DeadTorizoArtworkCopy[] copies = ReferenceDeadTourianCorpseGraphics(nativeBus, native, EnemyDefinitionId.CorpseSidehopper, parameter / 2);
+            AssertStagedParity(native, InitializeDeadSidehopperArtwork(stock, parameter), copies,
+                $"dead-sidehopper parameter {parameter} installed corpse staging parity");
         }
 
         foreach ((EnemyDefinitionId definition, int variantCount) in new VerifyInstalledDeadTourianCorpseArtworkCase[]
@@ -51,80 +46,42 @@ internal static class DeadTourianCorpseArtworkVerification
             for (int variant = 0; variant < variantCount; variant++)
             {
                 var nativeBus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc");
-                var installedBus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc");
-                var native = new EnemyStagingSurfaces();
-                ReferenceDeadTourianCorpseGraphics(nativeBus, native, definition, variant);
-                EnemyStagingSurfaces installed = InitializeDeadTourianCorpseArtwork(installedBus, stock, definition, variant);
-                for (int offset = 0; offset < 0x1000; offset++)
-                    AssertEqual(native.CorpseTiles[offset],
-                        installed.CorpseTiles[offset],
-                        $"dead ${(int)definition:X4} variant {variant} installed corpse staging parity");
+                var native = new NativeEnemyStaging();
+                DeadTorizoArtworkCopy[] copies = ReferenceDeadTourianCorpseGraphics(nativeBus, native, definition, variant);
+                AssertStagedParity(native, InitializeDeadTourianCorpseArtwork(stock, definition, variant), copies,
+                    $"dead {definition} variant {variant} installed corpse staging parity");
             }
         }
 
-        var missing = new InstalledEnemyArtwork(EnemyTileArtworkCatalog.FromArtworkForVerification(new EnemyTileArtworkParts { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>() }), new BossArtworkCatalog(), new AreaArtworkCatalog());
-        AssertThrows<InvalidDataException>(() => InitializeDeadSidehopperArtwork(
-                SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc"), missing, 0),
+        var missing = new ImportEnemyArtwork(EnemyTileSourceArtwork.FromArtworkForVerification(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.EnemyArtworkParts with { Sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>(), Palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>() }), SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.BossArtwork, SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.AreaArtwork);
+        AssertThrows<InvalidDataException>(() => InitializeDeadSidehopperArtwork(missing, 0),
             "bound dead-sidehopper art cannot silently fall back to ROM");
 
-        string fileName = EnemyTileArtworkFormat.FileName(EnemyDefinitionId.CorpseSidehopper);
-        using var source = new MemoryStream(File.ReadAllBytes(Path.Combine(directory, fileName)));
-        int tileCount = RoomCharacterAtlasFormat.ValidateTileCount(0x0e00);
-        int columns = Math.Min(RoomCharacterAtlasFormat.TileColumns, tileCount);
-        int rows = (tileCount + columns - 1) / columns;
-        IndexedPngImage image = IndexedPng.Read(source, new(checked((ushort)(columns * 8)), checked((ushort)(rows * 8))));
-        // The first copy starts at source offset $0040, tile 2. Its first
-        // pixel becomes the high bit at WRAM $7E:2040.
-        image.Pixels[2 * 8] ^= 1;
-        string overrideDirectory = Path.Combine(directory, "dead-sidehopper-overrides");
-        Directory.CreateDirectory(overrideDirectory);
-        using (var output = File.Create(Path.Combine(overrideDirectory, fileName)))
-            IndexedPng.Write(output, new(image.Size.X, image.Size.Y), image.Pixels, image.Palette);
-        var stockBus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc");
-        var editedBus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc");
-        EnemyStagingSurfaces stockStaging = InitializeDeadSidehopperArtwork(stockBus, stock, 0);
-        EnemyStagingSurfaces editedStaging = InitializeDeadSidehopperArtwork(editedBus,
-            EnemyTileArtworkFiles.Load(directory, overrideDirectory), 0);
-        AssertEqual((byte)(stockStaging.CorpseTiles[0x40] ^ 0x80),
-            editedStaging.CorpseTiles[0x40],
-            "dead-sidehopper PNG pixel edit reaches live corpse staging");
-        for (int offset = 0; offset < 0x1000; offset++)
-        {
-            if (offset == 0x40)
-                continue;
-            AssertEqual(stockStaging.CorpseTiles[offset],
-                editedStaging.CorpseTiles[offset],
-                "dead-sidehopper PNG edit leaves other corpse bytes unchanged");
-        }
-        var reloadedBus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc");
-        EnemyStagingSurfaces reloadedStaging = InitializeDeadSidehopperArtwork(reloadedBus,
-            EnemyTileArtworkFiles.Load(directory, overrideDirectory), 0);
-        AssertEqual(editedStaging.CorpseTiles[0x40], reloadedStaging.CorpseTiles[0x40],
-            "dead-sidehopper PNG edit survives catalog reload");
-
-        Console.WriteLine("  Tourian corpse artwork: ten guarded sidehopper/Zoomer/Ripper/Skree variants match cartridge WRAM; a PNG edit and reload reach the live buffer.");
+        Console.WriteLine("  Tourian corpse artwork: ten guarded sidehopper/Zoomer/Ripper/Skree variants match cartridge WRAM.");
     }
 
     /// <summary>Matches the installed OAM compositions of every corpse pose the typed programs show to retail spritemaps.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native OAM tables")]
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Dead Tourian corpse visuals")]
     private static void VerifyDeadTourianCorpseVisuals(
-        EnemyTileArtworkCatalog stock)
+        EnemyTileSourceArtwork stock)
     {
         var rom = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc");
-        DeadTourianProgram[] corpsePrograms =
+        // A frame the dead Sidehopper draws from the large Sidehopper's tiles, which Big Boy's room loads after its own, is
+        // the large Sidehopper's composition drawn from where those tiles land (#2327).
+        GraphicsSetCharacterLayout bigBoy = GraphicsSetCharacterLayout.Of(RoomEnemyGraphicsSetLists.MembersOf(RoomEnemyGraphicsSetDefinitions.BigBoy));
+        // One pose per way a corpse lies (#1810): a variant showing an earlier variant's picture is that pose.
+        DeadTourianSegment[] corpsePrograms =
         [
-            DeadTourianProgram.ZoomerCorpse0, DeadTourianProgram.ZoomerCorpse1, DeadTourianProgram.ZoomerCorpse2,
-            DeadTourianProgram.RipperCorpse0, DeadTourianProgram.RipperCorpse1,
-            DeadTourianProgram.SkreeCorpse0, DeadTourianProgram.SkreeCorpse1, DeadTourianProgram.SkreeCorpse2,
+            DeadTourianSegment.ZoomerCorpseOnItsBack, DeadTourianSegment.ZoomerCorpseUpright,
+            DeadTourianSegment.RipperCorpseLevel, DeadTourianSegment.RipperCorpseTilted,
+            DeadTourianSegment.SkreeCorpse,
         ];
         AssertEqual(DeadTourianCorpseVisualDefinitions.CorpseFrameCount, corpsePrograms.Length,
-            "every dead Tourian corpse program has an editable composition");
-        foreach (DeadTourianProgram program in corpsePrograms)
+            "every dead Tourian corpse pose has an editable composition");
+        foreach (DeadTourianSegment program in corpsePrograms)
             VerifyInstalledPose(DeadTourianAnimationsConstants.Spritemaps(program).Single(), $"dead Tourian corpse {program}");
         ushort[] sidehopperPointers = DeadTourianAnimationsConstants.Spritemaps(
-            DeadTourianProgram.SidehopperHopping, DeadTourianProgram.SidehopperIdle,
-            DeadTourianProgram.SidehopperCorpse, DeadTourianProgram.SidehopperInitiallyDead).Distinct().ToArray();
+            DeadTourianSegment.SidehopperHopping, DeadTourianSegment.SidehopperIdle,
+            DeadTourianSegment.SidehopperCorpse, DeadTourianSegment.SidehopperInitiallyDead).Distinct().ToArray();
         foreach (ushort pointer in sidehopperPointers)
             VerifyInstalledPose(pointer, $"dead Sidehopper ${pointer:X4}");
         AssertEqual(DeadTourianCorpseVisualDefinitions.SidehopperFrameCount, sidehopperPointers.Length,
@@ -136,21 +93,25 @@ internal static class DeadTourianCorpseArtworkVerification
             AssertTrue((stock.Spritemaps ?? throw new InvalidOperationException("Verification requires stock.Spritemaps.")).TryGetDisplay(
                     DeadTourianCorpseVisualDefinitions.Bank, pointer, out EnemySpritemapParts installedParts),
                 $"{context} has installed OAM");
+            EnemyFrameId shown = EnemyFrameCartridgeLookupTooling.TryFrameAt(DeadTourianCorpseVisualDefinitions.Bank, pointer)
+                ?? throw new InvalidOperationException($"{context} shows no installed frame.");
+            ushort drawnFrom = checked((ushort)(bigBoy.TileBaseOf(EnemyDefinitionId.CorpseSidehopper, shown)
+                - bigBoy.TileBaseOf(EnemyDefinitionId.CorpseSidehopper)));
             var nativeOam = new OamBuffer();
             var installedOam = new OamBuffer();
             DrawImportedEnemySpritemap(rom, nativeOam, new NativeEnemySpritemapDraw { Bank = DeadTourianCorpseVisualDefinitions.Bank, Pointer = pointer, Origin = new(128, 128), PaletteBits = 0, BaseTileIndex = 0 });
-            installedOam.AddEnemySpritemap(installedParts, new Position16<OamPixels>(128, 128), 0, 0);
+            installedOam.AddEnemySpritemap(installedParts, new Position16<ScreenPixels>(128, 128), 0, drawnFrom);
             AssertTrue(nativeOam.ImageEquals(installedOam) && nativeOam.NextByteOffset == installedOam.NextByteOffset,
                 $"{context} installed OAM matches cartridge");
         }
-        Console.WriteLine("  Dead Tourian corpses: eight Zoomer/Ripper/Skree poses and five Sidehopper compositions are editable native-parity OAM frames.");
+        Console.WriteLine("  Dead Tourian corpses: five Zoomer/Ripper/Skree poses and five Sidehopper compositions are editable native-parity OAM frames.");
     }
 
     /// <summary>Stages corpse tiles with independent pinned A9 copy spans for the retail WRAM oracle.</summary>
     /// <remarks>Independent copy spans from the pinned sm_a9.c corpse initializers $A9:DEC1-$E052. Keep these separate
     /// from the runtime's layout definitions.</remarks>
-    private static void ReferenceDeadTourianCorpseGraphics(
-        SuperMetroidAddressSpace bus, EnemyStagingSurfaces staging, EnemyDefinitionId definition, int variant)
+    private static DeadTorizoArtworkCopy[] ReferenceDeadTourianCorpseGraphics(
+        CartridgeImportAddressSpace bus, NativeEnemyStaging staging, EnemyDefinitionId definition, int variant)
     {
         DeadTorizoArtworkCopy[] copies = new DeadTourianCorpseArtworkCopy(definition, variant) switch
         {
@@ -171,48 +132,44 @@ internal static class DeadTourianCorpseArtworkVerification
                 [new DeadTorizoArtworkCopy(224, 0x740, 0x40), new DeadTorizoArtworkCopy(736, 0x780, 0x40), new DeadTorizoArtworkCopy(1248, 0x7c0, 0x40), new DeadTorizoArtworkCopy(1760, 0x800, 0x40)],
             (EnemyDefinitionId.CorpseSkree, 2) =>
                 [new DeadTorizoArtworkCopy(448, 0x840, 0x40), new DeadTorizoArtworkCopy(960, 0x880, 0x40), new DeadTorizoArtworkCopy(1472, 0x8c0, 0x40), new DeadTorizoArtworkCopy(1984, 0x900, 0x40)],
-            _ => throw new InvalidDataException($"Unknown native corpse fixture {(ushort)definition:X4}/{variant}."),
+            _ => throw new InvalidDataException($"Unknown native corpse fixture {definition}/{variant}."),
         };
         StagingByteView tiles = staging.CorpseTiles;
         foreach (var copy in copies)
             for (int offset = 0; offset < copy.Length; offset++)
                 tiles[copy.Destination + offset] = ReadNativeDeadTourianCorpseSheetByte(bus, copy.Source + offset);
+        return copies;
     }
 
     /// <summary>Reads a retail corpse-sheet byte for the independent staging oracle.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for the dead Tourian corpse tile sheet at $B7:C000")]
-    private static byte ReadNativeDeadTourianCorpseSheetByte(ISnesAddressSpace rom, int sheetOffset) =>
+    private static byte ReadNativeDeadTourianCorpseSheetByte(CartridgeImportAddressSpace rom, int sheetOffset) =>
         rom.ReadCartridgeByte(0xb7c000 + sheetOffset);
 
-    /// <summary>Runs the real sidehopper initializer with corpse-sheet ROM reads forbidden; returns the staging it wrote.</summary>
-    private static EnemyStagingSurfaces InitializeDeadSidehopperArtwork(
-        SuperMetroidAddressSpace bus, InstalledEnemyArtwork artwork, ushort parameter)
+    /// <summary>The Sidehopper corpse of population parameter <paramref name="parameter"/> as the character rot oracle stages it from installed art.</summary>
+    private static CorpseStaging InitializeDeadSidehopperArtwork(ImportEnemyArtwork artwork, ushort parameter) =>
+        CorpseStaging.Sidehopper(Atlas(artwork), parameter);
+
+    /// <summary>A Zoomer, Ripper or Skree corpse variant as the character rot oracle stages it from installed art.</summary>
+    private static CorpseStaging InitializeDeadTourianCorpseArtwork(ImportEnemyArtwork artwork, EnemyDefinitionId definition, int variant) =>
+        CorpseStaging.Tourian(Atlas(artwork), DeadTourianCorpseStagingDefinitions.Variants(DeadTourianBehavior.SpeciesOf(definition))[variant]);
+
+    /// <summary>The installed corpse sheet, which the character rot oracle stages every Tourian corpse from.</summary>
+    private static ReadOnlySpan<byte> Atlas(ImportEnemyArtwork artwork) =>
+        artwork.Enemies.TilesOf(CorpseSheets.DeadMonsterSheet) is { Length: CorpseSheets.DeadMonsterSheetByteCount } tiles
+            ? tiles.Span : throw new InvalidDataException("Installed Tourian corpse sheet enemy-ed7f-tiles.png has the wrong size.");
+
+    /// <summary>Compares each natively copied run of staged corpse characters with the extraction's.</summary>
+    private static void AssertStagedParity(NativeEnemyStaging native, CorpseStaging installed, DeadTorizoArtworkCopy[] copies, string context)
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = artwork.Enemies, BossArtwork = artwork.Bosses, AreaArtwork = artwork.Areas };
-        ISnesAddressSpace source = NewDeadTourianCorpseArtworkReadGuard(bus);
-        RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-        slot.SetSpawnParameter1(parameter);
-        new Action<RoomEnemySlot>(enemies.DeadSidehopperBehavior.InitializeDeadSidehopper)(slot);
-        return enemies.Room.Staging;
+        foreach (DeadTorizoArtworkCopy copy in copies)
+        {
+            byte[] staged = Staged(installed, copy.Destination, copy.Length);
+            for (int offset = 0; offset < copy.Length; offset++)
+                AssertEqual(native.CorpseTiles[copy.Destination + offset], staged[offset], context);
+        }
     }
 
-    /// <summary>Runs a Zoomer, Ripper, or Skree corpse initializer using installed artwork under a source read guard; returns the staging it wrote.</summary>
-    private static EnemyStagingSurfaces InitializeDeadTourianCorpseArtwork(
-        SuperMetroidAddressSpace bus, InstalledEnemyArtwork artwork,
-        EnemyDefinitionId definition, int variant)
-    {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = artwork.Enemies, BossArtwork = artwork.Bosses, AreaArtwork = artwork.Areas };
-        ISnesAddressSpace source = NewDeadTourianCorpseArtworkReadGuard(bus);
-        RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-        slot.Bind(definition, slot.Definition);
-        slot.SetSpawnParameter1(checked((ushort)(variant * 2)));
-        new Action<RoomEnemySlot>(enemies.DeadTourianBehavior.InitializeDeadTourianCorpse)(slot);
-        return enemies.Room.Staging;
-    }
-
-    /// <summary>Rejects fallback reads of the bank-$B7 corpse character sheet.</summary>
-    private static CartridgeReadGuard NewDeadTourianCorpseArtworkReadGuard(ISnesAddressSpace source) =>
-        new CartridgeReadGuard(source)
-            .Forbid(address => address is >= 0xb7c000 and < 0xb7ce00,
-                address => $"Tourian corpse read installed artwork from ROM at ${address:X6}.");
+    /// <summary>The <paramref name="length"/> staged bytes from <paramref name="offset"/>.</summary>
+    private static byte[] Staged(CorpseStaging staging, int offset, int length) =>
+        staging.Upload(new CorpseRotRow(0, CorpseWorkMemory.EnemyBg2Staging + offset, length, 0));
 }

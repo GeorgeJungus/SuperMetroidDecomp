@@ -1,18 +1,14 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Bosses.SporeSpawn.Artwork;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Projectiles;
 
 namespace SuperMetroid.Core.Bosses.SporeSpawn;
 
 /// <summary>A Spore Spawn spore's, emitter's or stalk segment's typed animation.</summary>
-internal sealed class SporeSpawnProjectileAnimation(SporeSpawnProjectileProgram program)
-    : EnemyProjectileProgramAnimation<SporeSpawnProjectileProgram, SporeSpawnProjectileFrame, SporeSpawnProjectileCue>(program)
+/// <param name="owner">The family's cue owner, which carries out the events the animation raises (#2571).</param>
+/// <param name="segment">Where the animation starts.</param>
+internal sealed class SporeSpawnProjectileAnimation(IEnemyProjectileCues<SporeSpawnProjectileCue> owner, SporeSpawnProjectileSegment segment)
+    : EnemyProjectileFrameAnimation<SporeSpawnProjectileSegment, SporeSpawnProjectileCue>(segment, SporeSpawnProjectileAnimations.StartingWith(segment), EnemyProjectileCueRunner<SporeSpawnProjectileSegment, SporeSpawnProjectileCue>.By(owner))
 {
     /// <inheritdoc/>
-    private protected override AnimationProgramSet<SporeSpawnProjectileProgram, SporeSpawnProjectileFrame, SporeSpawnProjectileCue> Programs =>
-        SporeSpawnProjectileAnimations.Programs;
-
-    /// <inheritdoc/>
-    private protected override EnemyProjectileFrameId Present(SporeSpawnProjectileFrame frame) =>
-        SporeSpawnProjectileVisualDefinitions.ShownProjectileFrames[frame];
+    private protected override AnimationSegments<SporeSpawnProjectileSegment, EnemyProjectileFrameId, SporeSpawnProjectileCue> Segments => SporeSpawnProjectileAnimations.Segments;
 }

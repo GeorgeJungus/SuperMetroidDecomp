@@ -1,187 +1,175 @@
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus.Poses;
-using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Samus.Movement;
 
 /// <summary>
-/// Samus position, subposition, radius, and vertical-speed WRAM words consumed by bank-$94
-/// room collision.
+/// Samus's position, to a fraction of a pixel, her radius and vertical speed, which room collision
+/// reads.
 /// </summary>
 /// <remarks>
-/// Positions keep their native whole and subpixel words because collision intentionally
-/// overwrites individual halves (for example, a right wall sets X subposition to $FFFF).
+/// Positions keep their whole pixels and fractions of a pixel apart because collision intentionally
+/// sets each on its own (for example, a right wall puts Samus at the largest fraction of her pixel).
 /// Collapsing this state to floats would erase those observable edge semantics.
 /// </remarks>
 public sealed class SamusKinematicsState
 {
     /// <summary>
-    /// WRAM $7E:182C-$1833 retains each direction's solid-enemy hit until EnemyMain's
-    /// tail clears all four words; dead-monster AI observes this delayed result.
+    /// The solid enemy Samus met moving in each direction, holding no entry for a direction where she met none, kept until
+    /// the end of the enemy pass clears them; the corpses' and idle shutters' contact tests observe this delayed result.
+    /// They name enemies of the room they were made in, which forgets them when it unloads (#1702).
     /// </summary>
-    private readonly ushort[] _solidEnemyCollisionIndexes =
-        [ushort.MaxValue, ushort.MaxValue, ushort.MaxValue, ushort.MaxValue];
+    private readonly Dictionary<SamusCollisionDirection, ISolidEnemy> _solidEnemyContacts = [];
 
     /// <summary>
-    /// Contact-damage snapshot for ownerless geometry probes. Sand still reads this
-    /// native collision input even when a probe deliberately cannot mutate the full owner.
+    /// The solid enemy Samus's latest wall jump launched from, which the next enemy pass shakes. Each wall-jump check
+    /// withdraws a waiting launch before it looks for a new one; it names an enemy of the room it was made in, which
+    /// withdraws it when it unloads.
     /// </summary>
-    internal SamusContactDamageIndex? ProbeContactDamageIndex { get; init; }
+    internal WallJumpLaunchShake<ISolidEnemy> WallJumpLaunch { get; } = new();
 
-    /// <summary>The captured contact mode of an ownerless probe, otherwise <paramref name="owner"/>'s live mode.</summary>
-    internal SamusContactDamageIndex CollisionContactDamageIndex(SamusState? owner) =>
-        ProbeContactDamageIndex ?? owner?.HorizontalSpeed.ContactDamageIndex ?? SamusContactDamageIndex.None;
-
-    /// <summary>Constructs an ownerless kinematics fixture for block-only probes.</summary>
+    /// <summary>Constructs kinematics with no owner, for block collision that moves no Samus.</summary>
     public SamusKinematicsState()
     {
     }
 
     /// <summary>
-    /// A copy of this body's collision geometry for a bank-$94 probe that must not move
-    /// Samus. The probe keeps the Samus owner, because native block reactions reached by
+    /// A copy of this body's collision geometry for a probe that must not move
+    /// Samus. The probe keeps the Samus owner, because block reactions reached by
     /// such probes (spike damage, speed-block setup) act on the real Samus.
     /// </summary>
     internal SamusKinematicsState CreateCollisionProbe()
     {
-        var probe = new SamusKinematicsState { ProbeContactDamageIndex = ProbeContactDamageIndex };
-        probe.CollisionPose = CollisionPose;
+        var probe = new SamusKinematicsState();
         probe.Position = Position;
         probe.Radius = Radius;
-        probe.YSpeed = YSpeed;
-        probe.YDirection = YDirection;
-        probe.SandCollisionArea = SandCollisionArea;
+        probe.VerticalVelocity = VerticalVelocity;
         probe.YAcceleration = YAcceleration;
-        probe.HorizontalSlopeCollisionEnable = HorizontalSlopeCollisionEnable;
         probe.PositionAdjustedBySlope = PositionAdjustedBySlope;
-        // Probes still call the native solid-enemy detector before blocks. The
+        // Probes still call the solid-enemy detector before blocks. The
         // per-frame actor snapshots are immutable, so the probe shares them.
         probe.InteractiveEnemies = InteractiveEnemies;
         return probe;
     }
 
     /// <summary>
-    /// Current pose byte sampled by bank-$94 collision. Door collision is mostly geometric,
-    /// but the elevator pseudo-door handlers admit only poses below $09 before publishing
-    /// <c>elevator_flags</c>. Keeping that byte beside the geometry lets every shared block
-    /// mover preserve the native test without guessing which higher-level movement caller
-    /// happened to reach it.
-    /// </summary>
-    /// <remarks>Unsampled state reads as $FF, above every pose the elevator pseudo-doors admit.</remarks>
-    public SamusPoseId CollisionPose { get; internal set; } = (SamusPoseId)byte.MaxValue;
-
-    /// <summary>
-    /// Current native-order snapshot of WRAM <c>InteractiveEnemyIndices</c> and the collision
-    /// words of the referenced enemy slots.
+    /// Current snapshot, in the game's order, of the interactive enemies and the collision
+    /// values of the enemies it lists.
     /// </summary>
     /// <remarks>
-    /// Movement owns this snapshot because every ordinary bank-$90 movement wrapper probes
-    /// solid/frozen enemies before dispatching to bank-$94 room blocks. Empty remains the
-    /// correct default for translated rooms whose enemy actor loader has not run. Keeping the
-    /// list explicit prevents decorative render sprites from accidentally becoming physics.
+    /// The enemies Samus's movement collides with, solid or frozen, which every ordinary movement meets before room
+    /// blocks; a room whose enemies have not been placed has none.
     /// </remarks>
     public IReadOnlyList<SolidEnemyCollisionBody> InteractiveEnemies { get; set; } =
         Array.Empty<SolidEnemyCollisionBody>();
 
-    /// <summary>
-    /// Native left/right/up/down collision-index words. <c>$FFFF</c> means that direction did
-    /// not encounter a solid enemy.
-    /// </summary>
-    public IReadOnlyList<ushort> SolidEnemyCollisionIndexes => _solidEnemyCollisionIndexes;
+    /// <summary>The solid enemies Samus met moving in any direction since the enemy pass last cleared them.</summary>
+    public IEnumerable<ISolidEnemy> SolidEnemyContacts => _solidEnemyContacts.Values;
 
     /// <summary>
-    /// Room-pixel 16.16 position: X at WRAM <c>$0AF6.$0AF8</c>, Y at <c>$0AFA.$0AFC</c>.
-    /// Collision deliberately overwrites individual halves (a right wall sets the X
-    /// subposition to <c>$FFFF</c>), which the half-word operations preserve.
+    /// Room position, to a fraction of a pixel.
+    /// Collision deliberately overwrites the whole pixels or the fraction on their own (a right wall puts Samus at the
+    /// largest fraction of her pixel), which the operations on each part preserve.
     /// </summary>
     public FixedPosition<RoomPixels> Position { get; set; }
 
     /// <summary>
-    /// External signed 16.16 displacement: X at WRAM <c>$0B58.$0B56</c>, Y at
-    /// <c>$0B5C.$0B5A</c>. Enemy/PLM producers write it independently of Samus's own speeds;
-    /// it persists until its producer clears it, and bank `$90` neither consumes nor zeroes it.
+    /// The displacement things outside Samus give her.
+    /// Enemy/room-object producers write it independently of Samus's own speeds;
+    /// it persists until its producer clears it, and Samus's movement neither consumes nor zeroes it.
     /// </summary>
     public FixedVector<RoomPixels> ExtraDisplacement { get; set; }
 
     /// <summary>
-    /// Collision half-extents: X is always five (<c>Samus_SetRadius</c>); Y is the
-    /// pose-defined radius at WRAM <c>$0B00</c>.
+    /// Collision half-extents: X is always every pose's horizontal radius
+    /// (<see cref="SamusPoseCollisionDefinitions.HorizontalRadius"/>); Y is the pose-defined radius.
     /// </summary>
-    public Extent16<RoomPixels> Radius { get; set; } = new(5, 0);
-
-    /// <summary>Vertical speed magnitude; its direction is <see cref="YDirection"/>.</summary>
-    public SnesUnsignedSixteenSixteen YSpeed { get; set; }
+    public Extent16<RoomPixels> Radius { get; set; } = new(SamusPoseCollisionDefinitions.HorizontalRadius, 0);
 
     /// <summary>
-    /// Vertical direction at WRAM <c>$0B36</c>: zero is none, one is upward, and two is
-    /// downward. The native game stores speed as a magnitude and uses this separate word;
-    /// treating upward velocity as a negative host number would lose the underflow quirks
-    /// in <c>$90:90E2</c> and the jump-release test in <c>$90:8FB3</c>.
+    /// Her vertical velocity (#2569): one value holding how fast she moves vertically and which way, whose rest and apex
+    /// readings the vertical moves and the jump-release test depend on (<see cref="SamusVerticalVelocity"/>).
     /// </summary>
-    public SamusVerticalDirection YDirection { get; set; }
+    public SamusVerticalVelocity VerticalVelocity { get; set; }
 
-    /// <summary>Area-table selector used by bank-$94 sand reactions; refreshed before movement.</summary>
-    public AreaId SandCollisionArea { get; set; }
-
-    /// <summary>The gravity applied to vertical speed at WRAM <c>$0B34</c>/<c>$0B32</c>.</summary>
-    public SnesUnsignedSixteenSixteen YAcceleration { get; set; }
-
-    /// <summary>Native <c>enable_horiz_slope_coll</c>; bit 1 enables post-X Y alignment.</summary>
-    public int HorizontalSlopeCollisionEnable
+    /// <summary>
+    /// Turns Samus at her apex (#2557): an upward speed that has passed zero becomes a stationary downward one on this same
+    /// update; it returns whether she turned.
+    /// </summary>
+    internal bool TurnAtApex()
     {
-        get;
-        set => field = Ensure.BetweenInclusive(0, ushort.MaxValue, value);
-    } = 3;
+        if (!VerticalVelocity.HasPassedApex)
+            return false;
+        VerticalVelocity = SamusVerticalVelocity.FallFromRest;
+        return true;
+    }
 
-    /// <summary>Native flag set when square collision or non-square alignment changes Y.</summary>
-    public bool PositionAdjustedBySlope { get; set; }
-
-    /// <summary>Current vertical speed as an unsigned native high/low pair.</summary>
-    public uint VerticalSpeedFixed => YSpeed.RawValue;
+    /// <summary>The gravity applied to vertical speed.</summary>
+    public UnsignedSixteenSixteen YAcceleration { get; set; }
 
     /// <summary>
-    /// Top-centre point of the collision box: Samus's whole X and her whole-pixel top
-    /// boundary, wrapping in room space. Liquid code deliberately samples this separately
-    /// from Samus's feet.
+    /// Whether a slope supports her: a downward square-slope clip or a horizontal move's slope alignment leaves her supported,
+    /// which the next vertical move without speed reads for its one-pixel grounding probe, and the next terrain Y move of
+    /// some distance ends.
     /// </summary>
-    public Position16<RoomPixels> TopBoundary =>
-        new(Position.X.Whole, unchecked((ushort)(Position.Y.Whole - Radius.Y)));
+    public bool PositionAdjustedBySlope { get; private set; }
 
     /// <summary>
     /// Exclusive bottom collision boundary. Unlike the occupied bottom pixel returned by
-    /// <c>$90:EC3E</c>, this does not subtract one. The native addition wraps at 16 bits.
+    /// the bottom-boundary check, this does not subtract one. It wraps in room space.
     /// </summary>
-    public int BottomBoundary => unchecked((ushort)(Position.Y.Whole + Radius.Y));
+    public int BottomBoundary => TerrainScanEdges.Edge(Position.Y.Whole + Radius.Y);
 
     /// <summary>
     /// Bottom-centre occupied point: Samus's whole X and the last pixel row her collision box
     /// covers, one above the exclusive bottom boundary, wrapping in room space.
     /// </summary>
     public Position16<RoomPixels> BottomPixel =>
-        new(Position.X.Whole, unchecked((ushort)(BottomBoundary - 1)));
+        new(Position.X.Whole, TerrainScanEdges.Edge(BottomBoundary - 1));
 
-    /// <summary>Publishes the result of one directional bank-$A0 solid-enemy probe.</summary>
+    /// <summary>A downward square-slope clip, or a horizontal move's alignment that adjusted her height, leaves her supported.</summary>
+    internal void RestOnSlope() => PositionAdjustedBySlope = true;
+
+    /// <summary>A terrain Y move of some distance ends the slope's support.</summary>
+    internal void LeaveSlope() => PositionAdjustedBySlope = false;
+
+    /// <summary>Publishes the result of one directional solid-enemy probe: the enemy met, or null.</summary>
     internal void RecordSolidEnemyCollision(
         SamusCollisionDirection direction,
-        int? nativeEnemyIndex)
+        ISolidEnemy? solidEnemy)
     {
-        if ((uint)direction > (uint)SamusCollisionDirection.Down)
-            throw new ArgumentOutOfRangeException(nameof(direction));
-        _solidEnemyCollisionIndexes[(int)direction] = checked((ushort)(nativeEnemyIndex ?? ushort.MaxValue));
+        if (solidEnemy is null)
+            _solidEnemyContacts.Remove(RequireContactDirection(direction));
+        else
+            _solidEnemyContacts[RequireContactDirection(direction)] = solidEnemy;
     }
 
-    /// <summary>Tests the four collision words exactly as dead-monster wait AI does.</summary>
-    internal bool DidCollideWithSolidEnemy(int nativeEnemyIndex)
+    /// <summary><paramref name="direction"/>, which must be one Samus can meet an enemy moving in.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="direction"/> is not left, right, up or down.</exception>
+    private static SamusCollisionDirection RequireContactDirection(SamusCollisionDirection direction) => direction switch
     {
-        foreach (ushort index in _solidEnemyCollisionIndexes)
-        {
-            if (index == nativeEnemyIndex)
-                return true;
-        }
-        return false;
+        SamusCollisionDirection.Left or SamusCollisionDirection.Right or SamusCollisionDirection.Up or SamusCollisionDirection.Down => direction,
+        _ => throw new ArgumentOutOfRangeException(nameof(direction)),
+    };
+
+    /// <summary>Whether Samus met <paramref name="enemy"/> in any direction, as the corpses' wait for her contact tests.</summary>
+    internal bool DidCollideWithSolidEnemy(ISolidEnemy enemy)
+    {
+        Ensure.NotNull(enemy);
+        return _solidEnemyContacts.Values.Any(contact => ReferenceEquals(contact, enemy));
     }
 
-    /// <summary>Ports EnemyMain's end-of-frame clear of <c>$182C-$1833</c>.</summary>
-    internal void ClearSolidEnemyCollisionIndexes() =>
-        Array.Fill(_solidEnemyCollisionIndexes, ushort.MaxValue);
+    /// <summary>Forgets every direction's contact, as the end of the enemy pass does.</summary>
+    internal void ClearSolidEnemyCollisions() => _solidEnemyContacts.Clear();
+
+    /// <summary>
+    /// Forgets the enemies of a room that unloads (#1697, #1702): a waiting launch shake and every direction's contact
+    /// name enemies that leave with it. A door's source room runs its enemy pass, which clears the contacts, before the
+    /// destination loads; a game, demo or Ceres-to-Zebes load starts in a room none of whose enemies reads them.
+    /// </summary>
+    internal void ForgetUnloadedRoomEnemies()
+    {
+        WallJumpLaunch.Withdraw();
+        ClearSolidEnemyCollisions();
+    }
 }

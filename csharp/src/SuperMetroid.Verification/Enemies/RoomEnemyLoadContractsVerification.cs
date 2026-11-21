@@ -1,8 +1,6 @@
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Chozo;
-using SuperMetroid.Core.Enemies.Gunship;
 using SuperMetroid.Core.Progression;
 namespace SuperMetroid.Verification.Enemies;
 using SuperMetroid.Verification.Harness;
@@ -12,8 +10,8 @@ internal static class RoomEnemyLoadContractsVerification
 {
     /// <summary>
     /// #633: the room-enemy load contract is the union of its children's contracts, each child contract
-    /// exposes only its own capabilities, the concrete request rejects missing required capabilities, and
-    /// standalone services fail at an uninstalled dependency instead of returning a default.
+    /// exposes only its own capabilities, and standalone services fail at an uninstalled dependency instead of returning a
+    /// default. Every member of the concrete request is required (#2379), which the compiler enforces.
     /// </summary>
     internal static void VerifyRoomEnemyLoadContracts()
     {
@@ -33,17 +31,13 @@ internal static class RoomEnemyLoadContractsVerification
             "the Mother Brain contract exposes only its room effects and the scroll zones");
 
         var services = new StandaloneRoomEnemyServices(() => 0x1234);
-        AssertEqual(GunshipLoadScenario.Ordinary, new RoomEnemyLoadRequest(
-            RoomEnemyPopulationDefinitions.DraygonState1MotherBrainState2, RoomEnemyGraphicsSetDefinitions.Draygon1MotherBrain2, BgArtworkFixtures.For(new SnesVram()), new SnesCgram()).GunshipScenario,
-            "the ordinary gunship scenario is the named default");
-
         AssertEqual(0x1234, services.Random.Generate(), "the standalone RNG generates through its installed generator");
         AssertThrows<InvalidOperationException>(() => services.Random.Read(), "an uninstalled RNG read fails at the dependency");
-        AssertThrows<InvalidOperationException>(() => services.Events.Has(EventNumber.ZebesAwake), "uninstalled event bits fail at the dependency");
+        AssertThrows<InvalidOperationException>(() => services.Events.Has(StoryEvent.ZebesAwake), "uninstalled event bits fail at the dependency");
         int seed = 0;
         var seeded = new StandaloneRoomEnemyServices(() => 0) { ReadRandom = () => seed, SeedRandom = value => seed = value };
-        seeded.Random.Seed(0x0017);
-        AssertEqual(0x0017, seeded.Random.Read(), "installed RNG seed reads and writes share the word");
+        seeded.Random.Reseed(SpeciesRandomReseed.BeetomPlacement);
+        AssertEqual(SpeciesRandomReseed.BeetomPlacement.Seed.Value, seeded.Random.Read(), "installed RNG seed reads and writes share the word");
     }
 
     /// <summary>Runs the focused room-enemy load and service contract check.</summary>

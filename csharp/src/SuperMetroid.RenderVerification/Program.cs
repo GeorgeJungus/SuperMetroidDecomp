@@ -1,7 +1,7 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Runtime;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.RenderVerification.Bosses;
 using SuperMetroid.RenderVerification.Device;
 using SuperMetroid.RenderVerification.Enemies;
@@ -18,18 +18,26 @@ using SuperMetroid.TestSupport.RenderFixtures;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.TestSupport.RepositoryInstallation;
 using SuperMetroid.TestSupport.WindowsConsole;
+using SuperMetroid.TestSupport.FrameRendering;
 
 /// <summary>
-/// Direct3D 11 renderer verification against the software renderer.
+/// Direct3D 11 renderer verification against the WARP reference device.
 /// </summary>
 internal static class Program
 {
-    /// <summary>Dispatches focused D3D11/software parity checks and reports failures through the console process boundary.</summary>
+    /// <summary>Dispatches focused D3D11 graphics-device/WARP parity checks and reports failures through the console process boundary.</summary>
     private static void Main(string[] args)
     {
         try
         {
             NativeConsoleErrors.DisableDialogs();
+            SuperMetroid.TestSupport.RunTimeLimit.VerificationRunTimeLimit.Start("SuperMetroid.RenderVerification " + string.Join(' ', args));
+            SuperMetroid.TestSupport.RunTimeLimit.VerificationRunTimeLimit.Activity = string.Join(' ', args);
+            if (args is ["--packet-input"])
+            {
+                DisplayPacketInputTests.Run();
+                return;
+            }
             if (args is ["--ending-shooting-stars"])
             {
                 foreach (D3D11DeviceKind kind in Enum.GetValues<D3D11DeviceKind>())
@@ -37,6 +45,26 @@ internal static class Program
                     using var device = new D3D11RenderDevice(kind);
                     using var renderer = new D3D11FrameRenderer(device);
                     EndingShootingStarsTests.Run(device, renderer);
+                }
+                return;
+            }
+            if (args is ["--title-colour-fades"])
+            {
+                foreach (D3D11DeviceKind kind in Enum.GetValues<D3D11DeviceKind>())
+                {
+                    using var device = new D3D11RenderDevice(kind);
+                    using var renderer = new D3D11FrameRenderer(device);
+                    TitleColourFadeTests.Run(device, renderer);
+                }
+                return;
+            }
+            if (args is ["--cinematic-colour-effects"])
+            {
+                foreach (D3D11DeviceKind kind in Enum.GetValues<D3D11DeviceKind>())
+                {
+                    using var device = new D3D11RenderDevice(kind);
+                    using var renderer = new D3D11FrameRenderer(device);
+                    CinematicColourEffectTests.Run(device, renderer);
                 }
                 return;
             }
@@ -83,29 +111,6 @@ internal static class Program
                 InstalledPowerBombIsolationTests.Run(RepositoryInstallation.Installation.Root);
                 return;
             }
-            if (args is ["--installed-samus-file-contracts"])
-            {
-                InstalledSamusFileContractTests.Run(RepositoryInstallation.Installation.Root);
-                return;
-            }
-            if (args is ["--installed-samus-isolation"])
-            {
-                string samusInstallationRoot = RepositoryInstallation.Installation.Root;
-                using var fixture = new InstalledSamusArtworkFixture(samusInstallationRoot, editLayout: true);
-                InstalledSamusIsolationTests.Run(fixture, samusInstallationRoot);
-                return;
-            }
-            if (args is ["--installed-samus-artwork"])
-            {
-                using var fixture = new InstalledSamusArtworkFixture(RepositoryInstallation.Installation.Root);
-                foreach (D3D11DeviceKind kind in Enum.GetValues<D3D11DeviceKind>())
-                {
-                    using var device = new D3D11RenderDevice(kind);
-                    using var renderer = new D3D11FrameRenderer(device);
-                    InstalledSamusArtworkTests.Run(fixture, device, renderer);
-                }
-                return;
-            }
             if (args is ["--background-mosaic"])
             {
                 foreach (D3D11DeviceKind kind in Enum.GetValues<D3D11DeviceKind>())
@@ -125,14 +130,15 @@ internal static class Program
                     long sequence = 0;
                     MinimapBlinkAudit.Run(runtime =>
                     {
-                        var packet = new RenderFrameSnapshot(new(++sequence, 1, runtime.Clock.Counter),
+                        sequence++;
+                        var packet = new DisplayPacket(runtime.Clock.Counter,
                             GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame()));
                         var pixels = renderer.RenderForReadback(packet);
                         PixelComparison.Verify(packet, FrontendScenePixelsAccess.Pixels(runtime.PublishDisplayFrame()), pixels,
                             $"{kind}: minimap blink frame {sequence}");
                         return pixels;
                     });
-                    Console.WriteLine($"{kind}: {sequence} full frames match software and preserve visible minimap flashing.");
+                    Console.WriteLine($"{kind}: {sequence} full frames match the WARP reference and preserve visible minimap flashing.");
                 }
                 return;
             }
@@ -149,6 +155,11 @@ internal static class Program
                 return;
             }
             if (args.Length == 1 && RetailSceneTests.TryRun(args[0])) return;
+            if (args is ["--presentation-handoff"])
+            {
+                PresentationHandoffTests.Run();
+                return;
+            }
             if (args.Length == 1 && args[0] == "--profile-simulation")
             {
                 SimulationProfile.Run();
@@ -180,30 +191,31 @@ internal static class Program
                 try { renderer.Readback(); } catch (InvalidOperationException) { rejected = true; }
                 if (!rejected) throw new InvalidOperationException("Readback before submission was accepted.");
                 ComparisonArtifactTests.Run(device, renderer);
-                RenderFrameSnapshot? last = null;
+                DisplayPacket? last = null;
                 for (int i = 0; i < 64; i++)
                 {
-                    last = new(new(i + 1, 1, 0), new Rgba32((byte)i, 73, 129));
+                    last = new(i, new RgbaPixel((byte)i, 73, 129));
                     renderer.Render(last);
                 }
-                PixelComparison.Verify((last ?? throw new InvalidOperationException("Verification requires last.")), SoftwareFrameSnapshotRenderer.Render((last)), renderer.Readback(),
+                PixelComparison.Verify((last ?? throw new InvalidOperationException("Verification requires last.")), DisplayRendering.Render((last)), renderer.Readback(),
                     $"{kind}: 64 submissions with deferred readback");
-                PixelComparison.Verify(last, SoftwareFrameSnapshotRenderer.Render(last), renderer.Readback(),
+                PixelComparison.Verify(last, DisplayRendering.Render(last), renderer.Readback(),
                     $"{kind}: repeat deferred readback");
                 Console.WriteLine($"{kind}: deferred submission/readback and uninitialized readback guard passed.");
                 int samples = 0;
                 foreach (byte alpha in new byte[] { 0, 1, 128, 255 })
                 for (byte brightness = 0; brightness <= 15; brightness++)
                 {
-                    var frame = new RenderFrameSnapshot(new(++samples, 1, 0), new Rgba32(231, 123, 47, alpha), new byte[] { brightness, 11 });
-                    Rgba32[] expected = SoftwareFrameSnapshotRenderer.Render(frame);
-                    Rgba32[] actual = renderer.RenderForReadback(frame);
+                    samples++;
+                    var frame = global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Rendering.DisplayPacket>([typeof(int), typeof(global::SuperMetroid.Core.Assets.RgbaPixel), typeof(global::SuperMetroid.Core.Rendering.DisplayBrightness)], new object?[] { 0, new RgbaPixel(231, 123, 47, alpha), DisplayBrightness.Combine(DisplayBrightness.StepsAbove(brightness), DisplayBrightness.StepsAbove(11)) });
+                    RgbaPixel[] expected = DisplayRendering.Render(frame);
+                    RgbaPixel[] actual = renderer.RenderForReadback(frame);
                     PixelComparison.Verify(frame, expected, actual, $"{kind}: solid compute sample {samples}");
                 }
                 // A wrong-thread call must fail before issuing any D3D context operation.
                 Exception? wrongThread = Task.Run(() =>
                 {
-                    try { renderer.RenderForReadback(new(new(1, 1, 0), new Rgba32(0, 0, 0))); return null; }
+                    try { renderer.RenderForReadback(new(0, new RgbaPixel(0, 0, 0))); return null; }
                     catch (Exception exception) { return exception; }
                 }).GetAwaiter().GetResult();
                 if (wrongThread is not InvalidOperationException) throw new InvalidOperationException("Missing render-owner thread guard.");

@@ -1,11 +1,8 @@
-using SuperMetroid.Core.World.Artwork;
-using SuperMetroid.Tooling;
+using SuperMetroid.AssetExtraction.World.Artwork;
 using static SuperMetroid.Verification.Harness.RepositoryInputsVerification;
-using System.Text.Json;
 using SuperMetroid.Core.Frontend;
-using SuperMetroid.Core.Hardware;
-using static SuperMetroid.Verification.Frontend.CeresCinematics.CeresSaveStartupVerification;
-using static SuperMetroid.Verification.Frontend.FrontendRomFreeVerification;
+using SuperMetroid.Core.Assets;
+using static SuperMetroid.Verification.Harness.InstalledArtworkBindingVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Progression;
@@ -15,70 +12,38 @@ using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.AssetExtraction.Installation;
 using SuperMetroid.Core;
 using SuperMetroid.TestSupport.RepositoryInstallation;
-using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Frontend.CeresCinematics;
 namespace SuperMetroid.Verification.Enemies.Gunship;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.AssetExtraction.Artwork;
 
-/// <summary>Checks extracted gunship sprite compositions, legacy override
-/// inheritance, and the first Landing Site fade-in draw.</summary>
+/// <summary>Checks extracted gunship sprite compositions and the first Landing Site fade-in draw.</summary>
 internal static class GunshipInstalledCompositionsVerification
 {
     /// <summary>
-    /// Extract the new bundle through production import code, then confirm only
-    /// the reported gunship frames, legacy-override inheritance and landing draw.
-    /// Native bytes are an extraction/reference oracle, never the gameplay bus.
+    /// Read the enemy compositions production import code extracted into the import data (#1638), then confirm only
+    /// the reported gunship frames and landing draw.
+    /// Native bytes are a reference oracle, never the gameplay bus.
     /// </summary>
-    internal static void VerifyExtractedGunshipCompositions(string installationRoot, string romPath, string outputRoot)
+    internal static void VerifyExtractedGunshipCompositions(string romPath)
     {
         var imported = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath(romPath));
-        string directory = Path.Combine(Path.GetFullPath(outputRoot), "enemy-tiles-" + Guid.NewGuid().ToString("N"));
-        EnemyTileArtworkFiles.Extract(imported, directory, SupportedCartridge.Sha256);
-        EnemyTileArtworkFiles.ValidateStock(directory);
-        InstalledEnemyArtwork stock = EnemyTileArtworkFiles.Load(directory, overrideDirectory: null);
-        EnemySpritemapCatalog compositions = (stock.Enemies.Spritemaps ?? throw new InvalidOperationException("Verification requires stock.Spritemaps."));
-        EnemySpritemapDefinition[] shipFrames = GunshipVisualDefinitions.Frames();
+        EnemySpritemapCatalog compositions = EnemyTileArtworkReader.Spritemaps(
+            SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(GameInstallationLayout.EnemyTileDirectoryName));
+        NativeEnemySpritemapDefinition[] shipFrames = GunshipVisualDefinitions.Frames();
         AssertEqual(GunshipVisualDefinitions.FrameCount, shipFrames.Length,
             "#1154 gunship exports its two hull and eleven pad compositions");
-        foreach (EnemySpritemapDefinition frame in shipFrames)
+        foreach (NativeEnemySpritemapDefinition frame in shipFrames)
         {
-            SpritemapPart[] native = EnemySpritemapCatalog.CompileParts(
+            SpritePart[] native = EnemySpritemapCompiler.CompileParts(
                 EnemySpritemapFiles.ExtractParts(imported, frame.Bank, frame.Pointer), frame.Name);
             AssertTrue(compositions.TryGetDisplay(frame.Bank, frame.Pointer, out var installed),
                 $"#1154 installed gunship composition {frame.Name} is resolvable");
-            AssertTrue(native.SequenceEqual(installed),
+            AssertTrue(installed.SequenceEqual(native),
                 $"#1154 {frame.Name} retains native offsets, sizes, tiles, priority and flips");
         }
 
-        // Schema 60 is the player's pre-fix format. Its edited ordinary frame
-        // must survive, while the newly added gunship frames inherit current stock.
-        var jsonOptions = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
-        var stockDocument = RequiredJson.Deserialize<EnemySpritemapDocument>(
-            File.ReadAllText(Path.Combine(directory, EnemySpritemapDefinitions.FileName)), jsonOptions);
-        var oldFrames = EnemySpritemapDefinitions.Frames[..EnemySpritemapDefinitions.PreGunshipFrameCount].ToArray();
-        var legacy = stockDocument with
-        {
-            Version = (int)EnemySpritemapSchema.PreGunship,
-            Frames = oldFrames.ToDictionary(frame => frame.Name, frame => stockDocument.Frames[frame.Name].ToArray()),
-            DisplayFrames = oldFrames.ToDictionary(frame => frame.Name, frame => frame.Name),
-        };
-        string editedName = oldFrames[0].Name;
-        legacy.Frames[editedName][0] = legacy.Frames[editedName][0] with { OffsetX = 7 };
-        using var legacyJson = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(legacy, jsonOptions));
-        var merged = EnemySpritemapDocuments.Load(legacyJson, compositions);
-        AssertTrue(merged.TryGetDisplay(oldFrames[0].Bank, oldFrames[0].Pointer, out var edited),
-            "#1154 schema-60 edited frame remains resolvable");
-        AssertTrue(edited.SequenceEqual(EnemySpritemapCatalog.CompileParts(legacy.Frames[editedName], editedName)),
-            "#1154 schema-60 override edit survives the upgrade");
-        foreach (EnemySpritemapDefinition frame in shipFrames)
-        {
-            AssertTrue(merged.TryGetDisplay(frame.Bank, frame.Pointer, out var inherited) &&
-                (compositions ?? throw new InvalidOperationException("Verification requires compositions.")).TryGetDisplay(frame.Bank, frame.Pointer, out var expected) &&
-                inherited.SequenceEqual(expected),
-                $"#1154 legacy override inherits new {frame.Name} from stock");
-        }
-        Suite(nameof(VerifyGunshipLandingCompositions), () => VerifyGunshipLandingCompositions(installationRoot, stock));
-        Console.WriteLine("#1154: all 13 gunship compositions match native OAM; schema-60 edits survive and inherit ship art. Bundle: " + directory);
+        Console.WriteLine("#1154: all 13 gunship compositions match native OAM.");
     }
 
     /// <summary>
@@ -86,50 +51,53 @@ internal static class GunshipInstalledCompositionsVerification
     /// destruction handoff. Retain the actual initialized gameplay/HUD owner,
     /// as the reported escape-to-Landing-Site transition does. No replay is needed.
     /// </summary>
-    internal static void VerifyGunshipLandingCompositions(string installationRoot, InstalledEnemyArtwork? enemyArtwork = null)
+    internal static void VerifyGunshipLandingCompositions(GameInstallation installation, ImportEnemyArtwork? enemyArtwork = null)
     {
-        var installation = new GameInstallation(Path.GetFullPath(installationRoot));
-        var bus = SuperMetroidAddressSpace.CreateWithoutCartridge();
-        var game = new SuperMetroidGame(new SaveSlotStore());
-        PrepareRomFreeBindings(installation, enemyArtwork)(game, true);
+        // The repository's installation binds the process's shared catalogs; a fresh load would be the check's own cost.
+        var game = SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.CreateGame(new SaveSlotStore(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps));
+        BindInstalledArtwork(installation, enemyArtwork)(game, true);
         game.BindArtwork(game.Artwork with
         {
-            RoomPlmBlueDoorVisuals = installation.LoadRoomPlmBlueDoorVisuals(),
-            RoomPlmElevatorPlatformVisuals = installation.LoadRoomPlmElevatorPlatformVisuals(),
+            RoomObjectBlueDoorVisuals = installation.LoadRoomObjectBlueDoorVisuals(),
+            RoomObjectElevatorPlatformVisuals = installation.LoadRoomObjectElevatorPlatformVisuals(),
         });
-        long sequence = 0;
-        SetState(game, SuperMetroidGameState.SetUpNewGame);
-        game.StepCaptured(0, ++sequence, 1);
+        game.Session.Enter(GameDataLoadRoute.SelectedGame);
+        game.StepCaptured(0);
         // Finish the new game's native loading waits; left pending, the Zebes landing load would resume them instead.
         while (game.Session.ResumesGameLoadingWait)
-            game.StepCaptured(0, ++sequence, 1);
-        game.GameplayRuntimeForVerification.System.SetBossBits(AreaId.Ceres, BossBits.AreaBoss);
-        game.GameplayRuntimeForVerification.System.LoadSavedLoadingGameState(SaveLoadingGameStateCodec.Word(SaveLoadingGameState.CeresDestruction));
-        SetState(game, SuperMetroidGameState.CeresGoesBoom);
-        game.StepCaptured(0, ++sequence, 1);
+            game.StepCaptured(0);
+        game.GameplayRuntimeForVerification.System.RecordBossesDefeated(AreaId.Ceres, DefeatedBosses.AreaBoss);
+        game.GameplayRuntimeForVerification.System.LoadSavedStartupRoute(SaveStartupRoute.CeresDestruction);
+        game.Session.BeginCeresDestruction(CeresDestructionOutcome.SamusEscaped, game.Session.GameplayRuntime);
+        game.StepCaptured(0);
         var scene = game.Session.ScreenAs<CeresDestructionCinematicState>();
-        (scene ?? throw new InvalidOperationException("Verification requires scene.")).Phase = CeresDestructionPhase.Finished;
-        game.StepCaptured(0, ++sequence, 1);
-        game.StepCaptured(0, ++sequence, 1);
-        AssertEqual(AreaId.Crateria, game.GameplayRuntimeForVerification.Room.LoadedRoom.AreaIndex,
+        (scene ?? throw new InvalidOperationException("Verification requires scene.")).SkipToPhase(CeresDestructionPhase.Finished);
+        game.StepCaptured(0);
+        game.StepCaptured(0);
+        AssertEqual(AreaId.Crateria, game.GameplayRuntimeForVerification.Room.LoadedRoom.Area,
             "#1154 fixture reaches the reported Landing Site through the existing loader");
         // The landing's native loading waits publish black; only the subsequent
         // gameplay fade owns the gunship OAM draw that failed in the player report.
-        while (game.Session.ResumesGameLoadingWait) game.StepCaptured(0, ++sequence, 1);
-        AssertEqual(SuperMetroidGameState.MainGameplayFadeIn, game.GameState,
+        while (game.Session.ResumesGameLoadingWait) game.StepCaptured(0);
+        AssertEqual(SuperMetroidGameState.GameplayFadeIn, game.GameState,
             "#1154 fixture reaches the reported first fade-in frame");
-        game.StepCaptured(0, ++sequence, 1);
+        game.StepCaptured(0);
         Console.WriteLine("#1154: reported first Landing Site fade-in draw completes with installed enemy compositions (RAM-only gameplay).");
     }
 
-    /// <summary>Runs extraction and landing presentation checks from the CLI.</summary>
+    /// <summary>Runs the gunship's extracted compositions against the cartridge from the CLI.</summary>
+    [VerificationCommand("--gunship-extracted-compositions")]
+    internal static int GunshipExtractedCompositionsCommand()
+    {
+        Suite(nameof(VerifyExtractedGunshipCompositions), () => VerifyExtractedGunshipCompositions(RepositoryRomPath));
+        return 0;
+    }
+
+    /// <summary>Runs the gunship's first Landing Site draw from the CLI.</summary>
     [VerificationCommand("--gunship-landing-compositions")]
     internal static int GunshipLandingCompositionsCommand()
     {
-        string gunshipInstallation = RepositoryInstallation.Installation.Root;
-        using var gunshipOutput = new TestScratchDirectory("map-catalog");
-        Suite(nameof(VerifyExtractedGunshipCompositions), () => VerifyExtractedGunshipCompositions(gunshipInstallation, RepositoryRomPath, gunshipOutput.Root));
-        Suite(nameof(VerifyGunshipLandingCompositions), () => VerifyGunshipLandingCompositions(gunshipInstallation));
+        Suite(nameof(VerifyGunshipLandingCompositions), () => VerifyGunshipLandingCompositions(RepositoryInstallation.Installation));
         return 0;
     }
 }

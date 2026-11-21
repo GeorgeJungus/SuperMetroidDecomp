@@ -1,16 +1,18 @@
+using SuperMetroid.Core.Progression;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using static SuperMetroid.Verification.Frontend.FileSelect.FileMapSnapshotTestsVerification;
 using static SuperMetroid.Verification.Frontend.FrontendCompletionVerification;
 using static SuperMetroid.Verification.Hud.MessageSnapshotTestsVerification;
-using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rendering;
 using static SuperMetroid.Verification.Harness.RetailPresentationFixtureVerification;
 using SuperMetroid.Core.Frontend.FileSelect;
 using SuperMetroid.Core.Frontend.Options;
 using SuperMetroid.Core.Saves;
-using SuperMetroid.Core.Hardware;
 namespace SuperMetroid.Verification.Frontend.FileSelect;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.TestSupport.FrameRendering;
+using static SuperMetroid.Verification.Harness.GraphDigestVerification;
 
 /// <summary>Checks retained file-select and options render packets through native menu flows.</summary>
 internal static class FileMenuSnapshotTestsVerification
@@ -20,83 +22,76 @@ internal static class FileMenuSnapshotTestsVerification
     {
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var saveRam = new SuperMetroid.Core.Saves.SaveSlotStore(RetailPresentationFixture());
-        saveRam.SaveSlot(0, new SuperMetroidSaveSnapshot { Health = 99, MaxHealth = 99 });
+        saveRam.SaveSlot(SaveSlot.A, SaveSnapshotFixtures.NewGame);
         int comparisons = 0;
 
         // Use private in-memory saves. Copy/clear validation must never edit player saves.
         foreach (bool clear in new[] { false, true })
         {
-            var menu = new FileSelectMenuState(saveRam, mapPresentation: RetailPresentationFixture());
-            void Tick(SnesButton input = SnesButton.None) => Check(menu.Render, menu.CaptureRenderSnapshot, () => menu.Step(input));
-            void Press(SnesButton input) { Tick(); Tick(input); }
+            var menu = new FileSelectMenuState(saveRam, AudioQueues.Standalone(), screenContent: RetailPresentationFixture(), spriteSheets: MenuSheetFixtures.For(RetailPresentationFixture()));
+            void Tick(ControllerButton input = ControllerButton.None) => Check(menu.ComposeScene, () => menu.Step(input));
+            void Press(ControllerButton input) { Tick(); Tick(input); }
             void Until(FileSelectPhase phase)
             {
                 for (int i = 0; i < 90 && menu.Phase != phase; i++) Tick();
                 AssertEqual(phase, menu.Phase, "file snapshot fixture phase");
             }
             Until(FileSelectPhase.Main);
-            for (int i = 0; i < (clear ? 4 : 3); i++) Press(SnesButton.Down);
-            Press(SnesButton.A);
+            for (int i = 0; i < (clear ? 4 : 3); i++) Press(ControllerButton.Down);
+            Press(ControllerButton.A);
             Until(clear ? FileSelectPhase.ClearSelectSlot : FileSelectPhase.CopySelectSource);
-            Press(SnesButton.A);
-            if (!clear) Press(SnesButton.A);
+            Press(ControllerButton.A);
+            if (!clear) Press(ControllerButton.A);
             AssertEqual(clear ? FileSelectPhase.ClearConfirm : FileSelectPhase.CopyConfirm,
                 menu.Phase, "file snapshot confirmation");
-            Press(SnesButton.A);
+            Press(ControllerButton.A);
             AssertEqual(clear ? FileSelectPhase.ClearCompleted : FileSelectPhase.CopyCompleted,
                 menu.Phase, "file snapshot completed operation");
             Tick();
         }
 
-        var options = new GameOptionsMenuState(mapPresentation: RetailPresentationFixture());
-        void OptionTick(SnesButton input = 0) => Check(options.Render, options.CaptureRenderSnapshot,
-            () => options.Step(input));
-        void OptionPress(SnesButton input) { OptionTick(); OptionTick(input); }
-        void OptionUntil(GameOptionsPhase phase)
+        var options = new GameOptionsMenuState(AudioQueues.Standalone(), screenContent: RetailPresentationFixture(), spriteSheets: MenuSheetFixtures.For(RetailPresentationFixture()), controllerBindings: SuperMetroid.Core.Input.ControllerBindings.Default, iconCancelEnabled: false, moonwalkEnabled: false, language: TextLanguage.English);
+        void OptionTick(ControllerButton input = 0) => Check(options.ComposeScene, () => options.Step(input));
+        void OptionPress(ControllerButton input) { OptionTick(); OptionTick(input); }
+        void OptionUntil(GameOptionsPage page)
         {
-            for (int i = 0; i < 100 && options.Phase != phase; i++) OptionTick();
-            AssertEqual(phase, options.Phase, "options snapshot fixture phase");
+            for (int i = 0; i < 100 && !(options.Phase == GameOptionsPhase.Browsing && options.Page == page); i++) OptionTick();
+            AssertTrue(options.Phase == GameOptionsPhase.Browsing && options.Page == page, $"options snapshot fixture browses the {page} page");
         }
-        OptionUntil(GameOptionsPhase.Main);
-        for (int i = 0; i < 3; i++) OptionPress(SnesButton.Down);
-        OptionPress(SnesButton.A);
-        OptionUntil(GameOptionsPhase.ControllerSettings);
-        OptionPress(SnesButton.R);
+        OptionUntil(GameOptionsPage.Primary);
+        for (int i = 0; i < 3; i++) OptionPress(ControllerButton.Down);
+        OptionPress(ControllerButton.A);
+        OptionUntil(GameOptionsPage.Controller);
+        OptionPress(ControllerButton.R);
         for (int i = 0; i < 7; i++)
         {
-            OptionPress(SnesButton.Down);
-            OptionUntil(GameOptionsPhase.ControllerSettings);
+            OptionPress(ControllerButton.Down);
+            OptionUntil(GameOptionsPage.Controller);
         }
-        OptionPress(SnesButton.A);
-        OptionUntil(GameOptionsPhase.Main);
-        for (int i = 0; i < 4; i++) OptionPress(SnesButton.Down);
-        OptionPress(SnesButton.A);
-        OptionUntil(GameOptionsPhase.SpecialSettings);
-        OptionPress(SnesButton.A);
-        OptionPress(SnesButton.Down);
-        OptionPress(SnesButton.Right);
+        OptionPress(ControllerButton.A);
+        OptionUntil(GameOptionsPage.Primary);
+        for (int i = 0; i < 4; i++) OptionPress(ControllerButton.Down);
+        OptionPress(ControllerButton.A);
+        OptionUntil(GameOptionsPage.Special);
+        OptionPress(ControllerButton.A);
+        OptionPress(ControllerButton.Down);
+        OptionPress(ControllerButton.Right);
         OptionTick();
         Console.WriteLine($"  File/options snapshots: {comparisons} retail frames match through COPY/CLEAR, controller scrolling, special settings and fades.");
 
-        void Check(Func<Rgba32[]> legacy, Func<LayeredRenderSnapshot> capture, Action step)
+        // The live menu's own frame and a repeated capture are compared with the held snapshot for the pixels they show,
+        // which draws them only when their descriptions differ; the held snapshot's whole description, every value it
+        // reaches through owned or shared state, is digested before the menu advances and again after (#1532).
+        void Check(Func<LayeredScene> capture, Action step)
         {
-            Rgba32[] expected = legacy();
-            LayeredRenderSnapshot snapshot = capture();
-            Match(expected, SoftwareFrameSnapshotRenderer.Render(
-                new RenderFrameSnapshot(new(comparisons + 1, 1, (ushort)comparisons), snapshot)));
-            Match(expected, SoftwareLayeredSnapshotRenderer.Render(snapshot));
-            Match(expected, SoftwareLayeredSnapshotRenderer.Render(capture()));
+            LayeredScene snapshot = capture();
+            byte[] held = GraphDigest(snapshot);
+            AssertTrue(ScenePixels.Same(new DisplayPacket(0, capture()), new DisplayPacket((ushort)comparisons, snapshot)),
+                $"File/options snapshot sample {comparisons} shows the live menu's pixels");
+            AssertTrue(ScenePixels.Same(capture(), snapshot), $"File/options snapshot sample {comparisons} repeats its capture");
             step();
-            Match(expected, SoftwareLayeredSnapshotRenderer.Render(snapshot));
+            AssertTrue(held.AsSpan().SequenceEqual(GraphDigest(snapshot)), $"File/options snapshot sample {comparisons} survives the menu update unchanged");
             comparisons++;
-        }
-
-        void Match(Rgba32[] expected, Rgba32[] actual)
-        {
-            AssertEqual(expected.Length, actual.Length, "menu snapshot geometry");
-            for (int i = 0; i < expected.Length; i++)
-                if (expected[i] != actual[i])
-                    throw new InvalidOperationException($"File/options snapshot sample {comparisons}, pixel ({i % FrontendFrame.Width},{i / FrontendFrame.Width}): expected {expected[i]}, got {actual[i]}.");
         }
     }
 

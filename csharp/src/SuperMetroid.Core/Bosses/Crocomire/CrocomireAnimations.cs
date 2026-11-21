@@ -1,73 +1,106 @@
-using SuperMetroid.Core.Programs;
-using ProjectileStep = SuperMetroid.Core.Programs.AnimationProgramStep<SuperMetroid.Core.Bosses.Crocomire.CrocomireProjectileFrameKind, SuperMetroid.Core.Bosses.Crocomire.CrocomireProjectileFrame, SuperMetroid.Core.Bosses.Crocomire.CrocomireProjectileCue>;
-using TongueStep = SuperMetroid.Core.Programs.AnimationProgramStep<SuperMetroid.Core.Bosses.Crocomire.CrocomireTongueProgram, SuperMetroid.Core.Bosses.Crocomire.CrocomireTongueFrame, SuperMetroid.Core.Programs.NoAnimationCue>;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.Artwork;
+using SuperMetroid.Core.Enemies.Projectiles;
 
 namespace SuperMetroid.Core.Bosses.Crocomire;
 
-/// <summary>Crocomire's typed tongue and projectile animations (#641), in place of their native lists.</summary>
+/// <summary>Crocomire's typed tongue and projectile animations (#641, #1600, #2011).</summary>
 internal static class CrocomireAnimations
 {
-    /// <summary>Frames in the mouth projectile's looping flight.</summary>
-    internal const int MouthPhaseCount = 6;
-    /// <summary>Frames in the shot projectile's explosion.</summary>
-    internal const int ShotPhaseCount = 5;
-    /// <summary>The bridge and spike frames last the native maximum, so their loops never advance in play.</summary>
-    private const int StillFrameDuration = 32767;
+    /// <summary>The shot's flare burst pictures (#2557).</summary>
+    private static FlareBurst ShotBurst { get; } = new(EnemyProjectileFrameId.CrocomireShotSpark, EnemyProjectileFrameId.CrocomireShotFlareBall, EnemyProjectileFrameId.CrocomireShotFlareRingCored,
+        EnemyProjectileFrameId.CrocomireShotFlareRing, EnemyProjectileFrameId.CrocomireShotFlareRingFading);
 
-    /// <summary>The tongue's programs: the fight loop, the hidden tongue's bare sleep, and the melting loop.</summary>
-    internal static AnimationProgramSet<CrocomireTongueProgram, CrocomireTongueFrame, NoAnimationCue> TonguePrograms { get; } = new(
-        new Dictionary<CrocomireTongueProgram, TongueStep[]>
+    /// <summary>The fight tongue's frames, five updates each (#1885).</summary>
+    private static readonly EnemyFrameId[] FightTongueFrames =
+    [
+        EnemyFrameId.CrocomireTongueCurlingDown, EnemyFrameId.CrocomireTongueFlatRaised, EnemyFrameId.CrocomireTongueCurlingUp,
+        EnemyFrameId.CrocomireTongueFlat,
+    ];
+
+    /// <summary>The melting tongue's frames, five updates each (#1885).</summary>
+    private static readonly EnemyFrameId[] MeltingTongueFrames =
+    [
+        EnemyFrameId.CrocomireArmAloneBent, EnemyFrameId.CrocomireArmAloneRaised,
+        EnemyFrameId.CrocomireArmAloneOutstretched, EnemyFrameId.CrocomireArmAloneLowering,
+        EnemyFrameId.CrocomireArmAloneReturning,
+    ];
+
+    /// <summary>
+    /// The tongue's segments, each beat naming the installed frame it shows (#1885): the fight loop's frames, none for the
+    /// hidden tongue, and the melting loop's frames.
+    /// </summary>
+    internal static AnimationSegments<CrocomireTongueSegment, EnemyFrameId, NoAnimationCue> TongueSegments { get; } = new(
+        new Dictionary<CrocomireTongueSegment, AnimationBeat<EnemyFrameId, NoAnimationCue>[]>
         {
-            [CrocomireTongueProgram.Fight] =
+            [CrocomireTongueSegment.Fight] = [.. FightTongueFrames.Select(frame => TongueFrame(frame, 5))],
+            [CrocomireTongueSegment.Hidden] = [],
+            [CrocomireTongueSegment.Melting] = [.. MeltingTongueFrames.Select(frame => TongueFrame(frame, 5))],
+        });
+
+    /// <summary>The tongue's animations: the fight and melting frames loop, and the hidden tongue rests.</summary>
+    internal static IReadOnlyDictionary<CrocomireTongueSegment, Animation<CrocomireTongueSegment>> TongueStartingAt { get; } =
+        new Dictionary<CrocomireTongueSegment, Animation<CrocomireTongueSegment>>
+        {
+            [CrocomireTongueSegment.Fight] = Animation<CrocomireTongueSegment>.Looping([TongueSegments.Whole(CrocomireTongueSegment.Fight)]),
+            [CrocomireTongueSegment.Hidden] = new([], AnimationEnd.Holds),
+            [CrocomireTongueSegment.Melting] = Animation<CrocomireTongueSegment>.Looping([TongueSegments.Whole(CrocomireTongueSegment.Melting)]),
+        };
+
+    /// <summary>The tongue animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<CrocomireTongueSegment> TongueStartingWith(CrocomireTongueSegment segment) => TongueStartingAt[segment];
+
+    /// <summary>
+    /// The projectile segments, one per projectile kind, each beat the installed <see cref="EnemyProjectileFrameId"/> it shows
+    /// (#2011): the fight projectile's six three-update frames; the bridge fragment's and spike-wall piece's one still frame,
+    /// held for good (#1627); the
+    /// shot fight projectile's five four-update explosion frames, then a drop with Crocomire's chances and deletion.
+    /// </summary>
+    internal static AnimationSegments<CrocomireProjectileSegment, EnemyProjectileFrameId, CrocomireProjectileCue> ProjectileSegments { get; } = new(
+        new Dictionary<CrocomireProjectileSegment, AnimationBeat<EnemyProjectileFrameId, CrocomireProjectileCue>[]>
+        {
+            [CrocomireProjectileSegment.Mouth] =
             [
-                .. new[] { CrocomireTongueFrame.Fight0, CrocomireTongueFrame.Fight1, CrocomireTongueFrame.Fight2, CrocomireTongueFrame.Fight3 }
-                    .Select(frame => TongueStep.Show(frame, 5)),
-                TongueStep.GoTo(CrocomireTongueProgram.Fight),
+                ProjectileFrame(EnemyProjectileFrameId.CrocomireMouthBallSmall, 3),
+                ProjectileFrame(EnemyProjectileFrameId.CrocomireMouthBallMedium, 3),
+                ProjectileFrame(EnemyProjectileFrameId.CrocomireMouthBallLarge, 3),
+                ProjectileFrame(EnemyProjectileFrameId.CrocomireMouthBallLargest, 3),
+                ProjectileFrame(EnemyProjectileFrameId.CrocomireMouthBallLarge, 3),
+                ProjectileFrame(EnemyProjectileFrameId.CrocomireMouthBallMedium, 3),
             ],
-            [CrocomireTongueProgram.Sleep] = [TongueStep.Hold],
-            [CrocomireTongueProgram.Melting] =
+            [CrocomireProjectileSegment.BridgeFragment] =
+                [new AnimationBeat<EnemyProjectileFrameId, CrocomireProjectileCue>.HeldFrame(EnemyProjectileFrameId.CrocomireBridgeFragment)],
+            [CrocomireProjectileSegment.SpikeWallPiece] =
+                [new AnimationBeat<EnemyProjectileFrameId, CrocomireProjectileCue>.HeldFrame(EnemyProjectileFrameId.CrocomireSpikeWallPiece)],
+            [CrocomireProjectileSegment.Shot] =
             [
-                .. new[]
-                {
-                    CrocomireTongueFrame.MeltingPose0, CrocomireTongueFrame.MeltingPose1, CrocomireTongueFrame.MeltingPose2,
-                    CrocomireTongueFrame.MeltingPose3, CrocomireTongueFrame.MeltingPose4,
-                }.Select(frame => TongueStep.Show(frame, 5)),
-                TongueStep.GoTo(CrocomireTongueProgram.Melting),
+                .. FlareBurst.Steady<CrocomireProjectileCue>(ShotBurst, 4),
+                new AnimationBeat<EnemyProjectileFrameId, CrocomireProjectileCue>.Event(CrocomireProjectileCue.SpawnDrops),
+                new AnimationBeat<EnemyProjectileFrameId, CrocomireProjectileCue>.Event(CrocomireProjectileCue.Delete),
             ],
         });
 
     /// <summary>
-    /// The projectile programs, one per projectile kind: <c>InstList_EnemyProjectile_CrocomiresProjectile</c> ($86:8FCF)
-    /// loops six three-update frames; the bridge fragment ($86:8FEB) and spike-wall piece ($86:8FF3) loop one still frame;
-    /// <c>InstList_EnemyProjectile_Shot_CrocomiresProjectile</c> ($86:9007) shows five four-update explosion frames, then a
-    /// drop with Crocomire's chances and deletion.
+    /// The projectile animations: the mouth projectile loops its frames, the bridge fragment and spike-wall piece rest on
+    /// their held frame, and the shot holds after its deletion.
     /// </summary>
-    internal static AnimationProgramSet<CrocomireProjectileFrameKind, CrocomireProjectileFrame, CrocomireProjectileCue> ProjectilePrograms { get; } = new(
-        new Dictionary<CrocomireProjectileFrameKind, ProjectileStep[]>
+    internal static IReadOnlyDictionary<CrocomireProjectileSegment, Animation<CrocomireProjectileSegment>> ProjectileStartingAt { get; } =
+        new Dictionary<CrocomireProjectileSegment, Animation<CrocomireProjectileSegment>>
         {
-            [CrocomireProjectileFrameKind.Mouth] =
-            [
-                .. Enumerable.Range(0, MouthPhaseCount)
-                    .Select(phase => ProjectileStep.Show(new(CrocomireProjectileFrameKind.Mouth, phase), 3)),
-                ProjectileStep.GoTo(CrocomireProjectileFrameKind.Mouth),
-            ],
-            [CrocomireProjectileFrameKind.BridgeFragment] =
-            [
-                ProjectileStep.Show(new(CrocomireProjectileFrameKind.BridgeFragment, 0), StillFrameDuration),
-                ProjectileStep.GoTo(CrocomireProjectileFrameKind.BridgeFragment),
-            ],
-            [CrocomireProjectileFrameKind.SpikeWallPiece] =
-            [
-                ProjectileStep.Show(new(CrocomireProjectileFrameKind.SpikeWallPiece, 0), StillFrameDuration),
-                ProjectileStep.GoTo(CrocomireProjectileFrameKind.SpikeWallPiece),
-            ],
-            [CrocomireProjectileFrameKind.Shot] =
-            [
-                .. Enumerable.Range(0, ShotPhaseCount)
-                    .Select(phase => ProjectileStep.Show(new(CrocomireProjectileFrameKind.Shot, phase), 4)),
-                ProjectileStep.Publish(CrocomireProjectileCue.SpawnDrops),
-                ProjectileStep.Publish(CrocomireProjectileCue.Delete),
-                ProjectileStep.Hold,
-            ],
-        });
+            [CrocomireProjectileSegment.Mouth] = Animation<CrocomireProjectileSegment>.Looping([ProjectileSegments.Whole(CrocomireProjectileSegment.Mouth)]),
+            [CrocomireProjectileSegment.BridgeFragment] = new([ProjectileSegments.Whole(CrocomireProjectileSegment.BridgeFragment)], AnimationEnd.Holds),
+            [CrocomireProjectileSegment.SpikeWallPiece] = new([ProjectileSegments.Whole(CrocomireProjectileSegment.SpikeWallPiece)], AnimationEnd.Holds),
+            [CrocomireProjectileSegment.Shot] = new([ProjectileSegments.Whole(CrocomireProjectileSegment.Shot)], AnimationEnd.Holds),
+        };
+
+    /// <summary>The projectile animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<CrocomireProjectileSegment> ProjectileStartingWith(CrocomireProjectileSegment segment) => ProjectileStartingAt[segment];
+
+    /// <summary>Shows tongue frame <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue> TongueFrame(EnemyFrameId frame, int duration) =>
+        new AnimationBeat<EnemyFrameId, NoAnimationCue>.Frame(frame, duration);
+
+    /// <summary>Shows projectile frame <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, CrocomireProjectileCue> ProjectileFrame(EnemyProjectileFrameId frame, int duration) =>
+        new AnimationBeat<EnemyProjectileFrameId, CrocomireProjectileCue>.Frame(frame, duration);
 }

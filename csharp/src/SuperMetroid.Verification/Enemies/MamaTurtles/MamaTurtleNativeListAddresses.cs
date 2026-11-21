@@ -1,4 +1,4 @@
-using SuperMetroid.Verification.Bosses.MotherBrain;
+using SuperMetroid.TestSupport.MovieReplay;
 using SuperMetroid.Core.Enemies.MamaTurtles;
 
 namespace SuperMetroid.Verification.Enemies.MamaTurtles;
@@ -13,35 +13,48 @@ internal static class MamaTurtleNativeListAddresses
     /// <summary>The lists' bank.</summary>
     internal const byte Bank = 0xa2;
 
-    /// <summary>Each typed program's native entry point, in authored order.</summary>
-    internal static readonly NativeProgramEntry<MamaTurtleProgram>[] Entries =
+    /// <summary>Each of the Mama Turtle's typed programs' native entry point, in authored order.</summary>
+    internal static readonly NativeProgramEntry<MamaTurtleSegment>[] Entries =
     [
-        new NativeProgramEntry<MamaTurtleProgram>(MamaTurtleProgram.BabyCrawlingLeft, 0x8b80),
-        new NativeProgramEntry<MamaTurtleProgram>(MamaTurtleProgram.BabySpinning, 0x8bd2),
-        new NativeProgramEntry<MamaTurtleProgram>(MamaTurtleProgram.MamaSpinning, 0x8c02),
-        new NativeProgramEntry<MamaTurtleProgram>(MamaTurtleProgram.MamaEnterShellLeft, 0x8c1c),
-        new NativeProgramEntry<MamaTurtleProgram>(MamaTurtleProgram.BabyHidingLeft, 0x8c30),
-        new NativeProgramEntry<MamaTurtleProgram>(MamaTurtleProgram.MamaAsleep, 0x8c44),
-        new NativeProgramEntry<MamaTurtleProgram>(MamaTurtleProgram.MamaLeaveShellLeft, 0x8c4a),
-        new NativeProgramEntry<MamaTurtleProgram>(MamaTurtleProgram.BabyLeaveShellLeft, 0x8c62),
-        new NativeProgramEntry<MamaTurtleProgram>(MamaTurtleProgram.BabyCrawlingRight, 0x8c72),
-        new NativeProgramEntry<MamaTurtleProgram>(MamaTurtleProgram.MamaEnterShellRight, 0x8d00),
-        new NativeProgramEntry<MamaTurtleProgram>(MamaTurtleProgram.BabyHidingRight, 0x8d14),
-        new NativeProgramEntry<MamaTurtleProgram>(MamaTurtleProgram.MamaLeaveShellRight, 0x8d28),
-        new NativeProgramEntry<MamaTurtleProgram>(MamaTurtleProgram.BabyLeaveShellRight, 0x8d40),
+        new NativeProgramEntry<MamaTurtleSegment>(MamaTurtleSegment.Spinning, 0x8c02),
+        new NativeProgramEntry<MamaTurtleSegment>(MamaTurtleSegment.EnterShellLeft, 0x8c1c),
+        new NativeProgramEntry<MamaTurtleSegment>(MamaTurtleSegment.Asleep, 0x8c44),
+        new NativeProgramEntry<MamaTurtleSegment>(MamaTurtleSegment.LeaveShellLeft, 0x8c4a),
+        new NativeProgramEntry<MamaTurtleSegment>(MamaTurtleSegment.EnterShellRight, 0x8d00),
+        new NativeProgramEntry<MamaTurtleSegment>(MamaTurtleSegment.LeaveShellRight, 0x8d28),
     ];
 
-    /// <summary>Each owner instruction the lists use, keyed by its native routine: its cue and operand roles.</summary>
+    /// <summary>Each of the baby turtles' typed programs' native entry point, in authored order.</summary>
+    internal static readonly NativeProgramEntry<BabyTurtleSegment>[] BabyEntries =
+    [
+        new NativeProgramEntry<BabyTurtleSegment>(BabyTurtleSegment.CrawlingLeft, 0x8b80),
+        new NativeProgramEntry<BabyTurtleSegment>(BabyTurtleSegment.CrawlingLeftLegsTrailing, 0x8ba8),
+        new NativeProgramEntry<BabyTurtleSegment>(BabyTurtleSegment.Spinning, 0x8bd2),
+        new NativeProgramEntry<BabyTurtleSegment>(BabyTurtleSegment.HidingLeft, 0x8c30),
+        new NativeProgramEntry<BabyTurtleSegment>(BabyTurtleSegment.LeaveShell, 0x8c62),
+        new NativeProgramEntry<BabyTurtleSegment>(BabyTurtleSegment.CrawlingRight, 0x8c72),
+        new NativeProgramEntry<BabyTurtleSegment>(BabyTurtleSegment.CrawlingRightLegsTrailing, 0x8c9a),
+        new NativeProgramEntry<BabyTurtleSegment>(BabyTurtleSegment.HidingRight, 0x8d14),
+        new NativeProgramEntry<BabyTurtleSegment>(BabyTurtleSegment.LeaveShell, 0x8d40),
+    ];
+
+    /// <summary>Each owner instruction the Mama Turtle's lists use, keyed by its native routine: its cue and operand roles.</summary>
     internal static readonly Dictionary<ushort, MamaTurtleNativeListAddressesInstruction> Instructions = new()
     {
-        [0x9381] = new MamaTurtleNativeListAddressesInstruction(MamaTurtleCueKind.Crawl, ""),
-        [0x9412] = new MamaTurtleNativeListAddressesInstruction(MamaTurtleCueKind.LoopOrTurnAround, ""),
-        [0x9447] = new MamaTurtleNativeListAddressesInstruction(MamaTurtleCueKind.EnterShell, ""),
-        [0x9451] = new MamaTurtleNativeListAddressesInstruction(MamaTurtleCueKind.RiseToHoverRightwards, ""),
-        [0x946b] = new MamaTurtleNativeListAddressesInstruction(MamaTurtleCueKind.RiseToHoverLeftwards, ""),
-        [0x9485] = new MamaTurtleNativeListAddressesInstruction(MamaTurtleCueKind.LeaveShell, ""),
-        [0x94a1] = new MamaTurtleNativeListAddressesInstruction(MamaTurtleCueKind.LeftShell, ""),
-        [0x94c7] = new MamaTurtleNativeListAddressesInstruction(MamaTurtleCueKind.SetSpinningStoppable, ""),
-        [0x94d1] = new MamaTurtleNativeListAddressesInstruction(MamaTurtleCueKind.PlaySpinningSound, ""),
+        [0x9447] = new MamaTurtleNativeListAddressesInstruction(new MamaTurtleCue.Signal(MamaTurtleCueKind.EnterShell), ""),
+        [0x9451] = new MamaTurtleNativeListAddressesInstruction(new MamaTurtleCue.RiseToHover(HorizontalDirection.Left), ""),
+        [0x946b] = new MamaTurtleNativeListAddressesInstruction(new MamaTurtleCue.RiseToHover(HorizontalDirection.Right), ""),
+        [0x94d1] = new MamaTurtleNativeListAddressesInstruction(new MamaTurtleCue.Signal(MamaTurtleCueKind.PlaySpinningSound), ""),
+    };
+
+    /// <summary>Each owner instruction the baby turtles' lists use, keyed by its native routine: its cue and operand roles.</summary>
+    internal static readonly Dictionary<ushort, BabyTurtleNativeListAddressesInstruction> BabyInstructions = new()
+    {
+        [0x9381] = new BabyTurtleNativeListAddressesInstruction(new BabyTurtleCue(BabyTurtleCueKind.Crawl), ""),
+        [0x9412] = new BabyTurtleNativeListAddressesInstruction(new BabyTurtleCue(BabyTurtleCueKind.LoopOrTurnAround), ""),
+        [0x9485] = new BabyTurtleNativeListAddressesInstruction(new BabyTurtleCue(BabyTurtleCueKind.LeaveShell), ""),
+        [0x94a1] = new BabyTurtleNativeListAddressesInstruction(new BabyTurtleCue(BabyTurtleCueKind.LeftShell), ""),
+        [0x94c7] = new BabyTurtleNativeListAddressesInstruction(new BabyTurtleCue(BabyTurtleCueKind.SetSpinningStoppable), ""),
+        [0x94d1] = new BabyTurtleNativeListAddressesInstruction(new BabyTurtleCue(BabyTurtleCueKind.PlaySpinningSound), ""),
     };
 }

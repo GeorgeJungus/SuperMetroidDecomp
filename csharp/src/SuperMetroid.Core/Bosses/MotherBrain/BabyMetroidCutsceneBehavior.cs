@@ -1,347 +1,239 @@
-using SuperMetroid.Core.Bosses.Artwork;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Enemies.Drawing;
 using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Enemies.Drawing;
 
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
-/// <summary>The Baby Metroid cutscene species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>The Baby Metroid cutscene species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class BabyMetroidCutsceneBehavior : IEnemyEntityFactory
+internal sealed class BabyMetroidCutsceneBehavior : IEnemyEntityFactory, IEnemyJoiningFactory<BabyMetroidCutsceneState, EnemySpawnSettings>
 {
-    /// <inheritdoc/>
-    public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.BabyMetroidCutscene];
+    /// <summary>The cutscene Baby, only spawned joining the late fight that makes it (<see cref="SpawnMotherBrainBabyMetroid"/>).</summary>
+    /// <param name="registrar">The room's registry being composed.</param>
+    public void OfferCreations(EnemySpeciesRegistrar registrar) => Ensure.NotNull(registrar).Joins([EnemyDefinitionId.BabyMetroidCutscene]);
 
-    /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new BabyMetroidCutsceneEntity(this, slot, common);
+    /// <summary>The Baby its late fight made in its place, which it holds from its setup (#2218, #2471, #2554).</summary>
+    public EnemyOccupant CreateJoining(RoomEnemyOccupant occupant, EnemySpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common,
+        BabyMetroidCutsceneState encounter) =>
+        EnemyOccupant.Running(new BabyMetroidCutsceneEntity(this, occupant, place, common, encounter));
 
-    /// <summary>Initializes the dynamically allocated Baby through ordinary enemy dispatch.</summary>
-    private readonly IEnemyDispatch _dispatch;
-    /// <summary>Supplies current room bus, RNG, and installed Baby artwork.</summary>
+    /// <summary>Initializes the dynamically allocated Baby through the ordinary enemy lifecycle.</summary>
+    private readonly IEnemyLifecycle _lifecycle;
+    /// <summary>The loaded room's bindings: its game-state services, random source and installed Baby artwork.</summary>
     private readonly EnemyRoomBinding _room;
-    /// <summary>Queues healing, death, and cutscene cues with native queue limits.</summary>
+    /// <summary>Queues healing, death, and cutscene cues with queue limits.</summary>
     private readonly EnemyAudioQueue _audio;
-    /// <summary>Allocates the Baby in the first free native enemy slot.</summary>
-    private readonly EnemySlotTable _slotTable;
-    /// <summary>Applies Baby and Mother Brain color changes to live CGRAM.</summary>
-    private readonly EnemyPresentation _presentation;
+    /// <summary>Allocates the Baby in the first free enemy place.</summary>
+    private readonly EnemyPlaces _places;
     /// <summary>Supplies the enemy-frame counter used to gate incremental healing sound.</summary>
     private readonly EnemyFrameContext _frameContext;
     /// <summary>Spawns release dust and Baby death explosions.</summary>
     private readonly EnemyProjectileEngine _projectiles;
 
-    /// <summary>Shares physical body, head, rainbow sequence, and requested music state with Mother Brain.</summary>
+    /// <summary>Shares Mother Brain's body, head, rainbow sequence, and requested music state with her.</summary>
     private readonly MotherBrainEncounter _motherBrainEncounter;
-    /// <summary>The session's installed boss artwork.</summary>
-    private readonly BossArtworkBinding _bossArtwork;
 
 
     /// <summary>Connects the cutscene Baby to its Mother Brain encounter and room services.</summary>
     internal BabyMetroidCutsceneBehavior(BabyMetroidCutsceneBehaviorDependencies dependencies)
     {
-        _bossArtwork = dependencies.BossArtwork;
         _motherBrainEncounter = dependencies.MotherBrainEncounter;
-        _dispatch = dependencies.Dispatch;
+        _lifecycle = dependencies.Lifecycle;
         _room = dependencies.Room;
         _audio = dependencies.Audio;
-        _slotTable = dependencies.SlotTable;
-        _presentation = dependencies.Presentation;
+        _places = dependencies.Places;
         _frameContext = dependencies.FrameContext;
         _projectiles = dependencies.Projectiles;
     }
 
-    /// <summary>Allocates the Baby in the first free native slot, runs its initializer, and preserves the post-init empty map until its first scheduled turn.</summary>
-    internal void SpawnMotherBrainBabyMetroid(MotherBrainEnemyState state)
+    /// <summary>
+    /// Makes <paramref name="lateFight"/>'s Baby in the first free place of the room's enemies, runs its setup, and leaves
+    /// it undrawn until its first scheduled turn.
+    /// </summary>
+    internal void SpawnMotherBrainBabyMetroid(MotherBrainRainbowBeamAttackSequence lateFight)
     {
-        if (state.BabyMetroidSlot is { EnemyDefinitionPointer: not 0 })
-        {
-            throw new InvalidOperationException(
-                "Mother Brain attempted to allocate the cutscene Baby more than once.");
-        }
+        Ensure.NotNull(lateFight);
 
-        // `$A0:9275` searches from native slot zero for the first consecutive free run.
-        // The Baby header declares one part, so the first zero ID is the exact result.
-        int slotIndex = _slotTable.FindFreeSlotIndex();
-        if (slotIndex < 0)
-            return; // Generic SpawnEnemy returns $FFFF and X=$0800 when the pool is full.
+        // The spawn takes the first free place; the Baby is a single part. A full room spawns nothing.
+        if (_places.FindFreePlace() is not { } babyPlace)
+            return;
 
-        RoomEnemyPopulationRecord population =
-            MotherBrainBabyMetroidDefinitions.SpawnPopulation;
-        if (population.DefinitionPointer != EnemyDefinitionId.BabyMetroidCutscene)
-        {
-            throw new InvalidDataException(
-                "Mother Brain Baby spawn record " +
-                $"names enemy ${(int)population.DefinitionPointer:X4}, not $ECBF.");
-        }
+        RoomEnemyPlacement population = MotherBrainBabyMetroidDefinitions.SpawnPopulation;
 
-        RoomEnemySlot babySlot = _slotTable.Slots[slotIndex];
-        RoomEnemyDefinition definition = _room.LoadedDefinitions.ReadEnemyDefinition(population.DefinitionPointer);
-        _dispatch.InitializeSlotFromDefinition(babySlot, population, definition);
-        _dispatch.RunInitializationAi(babySlot, EnemySpawnSurroundings.None);
+        RoomEnemyDefinition definition = _room.Definitions.ReadEnemyDefinition(population.DefinitionId);
+        // The Baby holds the Baby its late fight makes in its place, from its setup (#2218, #2471, #2554).
+        var spawn = new JoiningEnemySpawn<BabyMetroidCutsceneState, EnemySpawnSettings>(population, population.SpawnSettings, this, lateFight.MakeBaby(babyPlace));
+        _lifecycle.SetUpSpawnedEnemy(_lifecycle.InitializePlaceFromDefinition(babyPlace, spawn, definition), spawn);
 
-        // SpawnEnemy installs the canonical empty map after init when property $2000 is set.
-        // The actor's list is still live and produces its first visible map on its first
-        // scheduled turn; the active-index array was frozen before this allocation.
-        babySlot.Frame = babySlot.Properties.HasAny(EnemyProperties.ProcessInstructions)
-            ? EnemyFrameId.Empty
+        // Spawning leaves the Baby undrawn after its setup while it animates.
+        // Its animation is still live and shows its first visible frame on its first
+        // scheduled turn; this update's list of running enemies was fixed before the Baby was placed.
+        babyPlace.Frame = babyPlace.Processing.HasAny(EnemyProcessing.Animates)
+            ? EnemyFrameId.PointAtOrigin
             : null;
-        _slotTable.EnemyCount = unchecked((ushort)Math.Max(_slotTable.EnemyCount, slotIndex + 1));
-        _slotTable.FirstFreeEnemyIndex = unchecked((ushort)((slotIndex + 1) * EnemySlotTable.NativeSlotSize));
+        _places.CoverSpawn(babyPlace);
     }
 
-    /// <summary>Creates the physical Baby only after the rainbow sequence exists and installs its first list and fifteen nontransparent palette colors.</summary>
-    internal void InitializeMotherBrainBabyMetroid(RoomEnemySlot slot)
+    /// <summary>Sets the Baby up and starts its first animation, showing its own colours as it arrives.</summary>
+    /// <returns><paramref name="baby"/>, which the Baby holds from its setup.</returns>
+    internal static BabyMetroidCutsceneState InitializeMotherBrainBabyMetroid(RoomEnemyPlace place, BabyMetroidCutsceneState baby)
     {
-        MotherBrainEnemyState state = _motherBrainEncounter.MotherBrain ?? throw new InvalidDataException(
-            "The cutscene Baby was initialized without Mother Brain's physical records.");
-        if (state.RainbowBeamSequence is null)
-        {
-            throw new InvalidDataException(
-                "The cutscene Baby was initialized before the final rainbow sequence.");
-        }
+        MotherBrainEnemyState state = baby.LateFight.Encounter;
+        // The place keeps its previous occupant's fractions, which the Baby starts from (BabyMetroidArrivalFractions).
+        baby.Arrive();
+        // The place owns the Baby's contact, processing and presence (#2310): initialization makes it block the Plasma
+        // Beam and starts its animation; its population entry's presence stands.
+        place.Contact = place.Contact.With(EnemyContact.BlocksPlasmaBeam);
+        place.Processing = place.Processing.With(EnemyProcessing.Animates);
 
-        var baby = new BabyMetroidCutsceneState();
-        baby.Initialize(slot.Position, slot.Properties);
-        state.BabyMetroidSlot = slot;
-        state.BabyMetroid = baby;
-        state.BabyAppliedProgram = baby.Program;
-        state.BabyCursor = AnimationProgramCursor<MotherBrainBabyProgram>.Start(baby.Program);
+        ShowBabyMetroidShading(place, baby, state.Colours);
+        // The Baby's opening pulse, which it is made playing, plays its first step on the next update.
+        place.AnimationClock.Restart();
 
-        CopyBabyMetroidActorToPhysicalSlot(slot, baby);
-        slot.InstructionTimer = baby.InstructionTimer;
-        slot.Timer = NativeCountdown.Start(0);
-
-        // The writer receives byte index $01E2 and count $000F. Color zero is deliberately
-        // skipped at source `$94D2+2`, preserving the room's transparent backdrop entry.
-        LoadBabyMetroidCutsceneInitialPalette();
+        // The Baby arrives in its own colours; where it is transparent the room's backdrop shows.
+        ShowBabyMetroidArrival(state.Colours);
+        return baby;
     }
 
-    /// <summary>Copies installed Baby start colors while leaving CGRAM's transparent entry untouched.</summary>
-    internal void LoadBabyMetroidCutsceneInitialPalette()
-    {
-        var colors = _bossArtwork.Artwork?.BabyMetroidCutsceneColors ?? throw new InvalidOperationException(
-            "Baby Metroid cutscene requires installed colors.");
-        for (int color = 0; color < BabyMetroidCutsceneColorRomData.InitialColorCount; color++)
-            _presentation.BossPalettes().BabyMetroidCutscene.Write(color, colors.InitialColor(color));
-    }
+    /// <summary>Shows the Baby's arrival colours.</summary>
+    private static void ShowBabyMetroidArrival(MotherBrainColours colours) =>
+        Ensure.NotNull(colours).ShowBabyArrived();
 
-    /// <summary>Advances the later Baby slot, publishes cries/healing, and writes body and Baby list changes for their next ordered enemy turns.</summary>
-    internal void RunMotherBrainBabyMetroidMain(
-        RoomEnemySlot slot,
-        SamusState? samus,
+    /// <summary>Advances the later Baby place, publishes cries/healing, and writes body and Baby animation changes for their next ordered enemy turns.</summary>
+    private void RunMotherBrainBabyMetroidMain(
+        RoomEnemyPlace place, BabyMetroidCutsceneState baby,
+        SamusState samus,
         Position16<RoomPixels> camera)
     {
-        MotherBrainEnemyState state = _motherBrainEncounter.MotherBrain ?? throw new InvalidOperationException(
-            "The cutscene Baby lost Mother Brain's encounter state.");
-        BabyMetroidCutsceneState baby = state.BabyMetroid ??
-            throw new InvalidOperationException("The physical Baby has no cutscene state.");
-        if (!ReferenceEquals(slot, state.BabyMetroidSlot))
-        {
-            throw new InvalidDataException(
-                $"Baby state names slot {state.BabyMetroidSlot?.SlotIndex}, but dispatcher " +
-                $"ran slot {slot.SlotIndex}.");
-        }
+        MotherBrainEnemyState state = baby.LateFight.Encounter;
 
-        MotherBrainRainbowBeamAttackSequence sequence = state.RainbowBeamSequence ??
-            throw new InvalidOperationException("The cutscene Baby lost the rainbow sequence.");
-        SamusState target = samus ?? throw new InvalidOperationException(
-            "The cutscene Baby requires the live Samus actor.");
-
-        slot.ShakeTimer = NativeCountdown.Start(0);
+        place.Shake.End();
         if (state.PendingBabyCryCount != 0 &&
             baby.Phase is BabyMetroidCutscenePhase.HealSamusToFullHealth or
                 BabyMetroidCutscenePhase.IdleUntilNoHealth)
         {
-            // `$A9:C7B7` clears the complete shared word and queues only one `$72`, even
-            // when several rings incremented it before this later enemy slot ran.
+            // However many rings struck it since its last turn, the Baby cries once, and every one of those cries is spent.
             state.PendingBabyCryCount = 0;
-            state.LastSoundEffect = ShitroidSoundDefinitions.DrainCry;
+            _motherBrainEncounter.RequestBodySound(BabyMetroidSoundDefinitions.DrainCry);
         }
         BabyMetroidCutsceneStepResult step = baby.Step(
-            target,
-            sequence,
+            samus,
             state.Head.Position.Whole,
-            layer1: camera,
-            enemyFrameCounter: slot.FrameCounter,
+            cameraPosition: camera,
+            enemyFrameCounter: place.FrameCounter,
             randomNumber: _room.Random.Read());
-        // Both outcomes of the native heal helper call the sound helper after the
-        // energy write. Use the phase that ran, including its final full-health call.
+        // Both outcomes of healing Samus queue the energy sound after her energy rises.
+        // Use the phase that ran, including its final full-health update.
         if (step.PhaseBefore == BabyMetroidCutscenePhase.HealSamusToFullHealth &&
-            target.Health >= MotherBrainHealthSounds.MinimumEnergy &&
-            (_frameContext.RandomEnemyCounter & MotherBrainHealthSounds.EnemyClockMask) == 0)
-            _audio.QueueEnemySound(MotherBrainHealthSounds.IncrementalEnergy, maximumQueued: 3);
+            samus.Health >= MotherBrainHealthSounds.MinimumEnergy &&
+            MotherBrainCadenceDefinitions.BabyHealSound.IsDue(_frameContext.EnemyPassCount))
+            _audio.QueueEnemySound(RoomSound.IncrementalEnergy, priority: SoundRequestPriority.Low);
 
-        // `$A9:C879` writes the body enemy's instruction words from this later Baby slot.
-        // The reusable sequence retains the requested list, but the physical body already
-        // completed its AI/instruction pass earlier this frame; install the list here so it
-        // begins on the next increasing-slot enemy pass exactly like the cross-WRAM write.
-        if (step.BodyStumbleRequested)
-        {
-            MotherBrainBodyProgram bodyProgram = sequence.RequestedBodyProgram ?? throw new InvalidDataException(
-                "Baby requested Mother Brain body movement without a body program.");
-            MotherBrainEncounterAccess.SetMotherBrainBodyProgram(state, bodyProgram);
-        }
 
-        // Cross-enemy writes happen during the later Baby slot and become visible in the
-        // body record immediately, though body AI cannot execute them until the next frame.
-        state.Function = sequence.State.Phase ?? throw new InvalidDataException("The live Mother Brain rainbow sequence has no body function yet.");
-
-        if (baby.Program != state.BabyAppliedProgram)
-            SetBabyMetroidCutsceneProgram(state, slot, baby.Program);
-        CopyBabyMetroidActorToPhysicalSlot(slot, baby);
-        ApplyBabyMetroidFrameEffects(state, step);
-    }
-
-    /// <summary>Copies cutscene position, property, palette, tile, and health state into the live enemy record.</summary>
-    private static void CopyBabyMetroidActorToPhysicalSlot(
-        RoomEnemySlot slot,
-        BabyMetroidCutsceneState baby)
-    {
-        slot.Position = baby.Position;
-        slot.Properties = baby.Properties;
-        slot.PaletteIndex = baby.HitFlashPaletteShown ? (ushort)0 : EnemyPaletteBits.Palette7;
-        slot.VramTilesIndex = baby.GraphicsOffset.Raw;
-        slot.Health = baby.Health;
-    }
-
-    /// <summary>Applies one step's music, sounds, dust, palette, attack-tile, and recovery-light requests to room systems.</summary>
-    internal void ApplyBabyMetroidFrameEffects(
-        MotherBrainEnemyState state,
-        BabyMetroidCutsceneStepResult step)
-    {
-        if (step.FatalBlowStarted)
-        {
-            _audio.QueueEnemySound(SoundEffectLibrary3Sounds.BabyMetroidDeathCry, maximumQueued: 6);
-            SuperMetroid.Core.Bosses.MotherBrain.Artwork.MotherBrainRoomColorPresentation.ApplyBabyMetroidDeathBlackout(_presentation.Cgram);
-            state.RequestMusic(MusicCommand.Stop, MusicCommandDelay.EightFrames);
-        }
-        if (step.SamusThemeStarted)
-        {
-            state.RequestMusic(MusicCommand.LoadData(MotherBrainBabyMetroidDefinitions.SamusThemeMusicData),
-                MusicCommandDelay.EightFrames);
-            state.RequestMusic(MusicCommand.SelectTrack(MotherBrainBabyMetroidDefinitions.SamusThemeMusicTrack),
-                MusicCommandDelay.EightFrames);
-        }
-        if (step.LatchSoundQueued)
-            state.LastSoundEffectLibrary1 = MotherBrainSoundDefinitions.StartRainbowDrain;
-        if (step.AmbientCrySoundQueued)
-            state.LastSoundEffect = ShitroidSoundDefinitions.RemorseCry;
-
-        foreach (BabyMetroidReleaseDustRequest dust in step.ReleaseDustClouds)
-            _projectiles.SpawnRoomGraphicsDustExplosion(dust.Position, dust.Animation);
-
-        if (step.DeathExplosion is { } explosion)
-        {
-            _projectiles.SpawnRoomGraphicsDustExplosion(explosion.Position, explosion.Animation);
-            // $A9:CDF4 queues the explosion through QueueSound_Lib3_Max3.
-            state.LastSoundEffectLibrary3 = explosion.SoundEffect;
-        }
-
-        if (step.BabyPaletteTransfer is { } palette)
-            LoadBabyMetroidCutsceneFadePalette(palette);
-
-        if (step.AttackTileTransfer is { } attackTiles)
-            _motherBrainEncounter.ApplyMotherBrainRainbowTileTransfer(attackTiles);
-
-        if (step.BackgroundPaletteTransfer is { } roomPalette)
-            LoadMotherBrainRecoveryLights(roomPalette);
-    }
-
-    /// <summary>Requires the native two-destination recovery-light transfer layout before applying installed room colors.</summary>
-    internal void LoadMotherBrainRecoveryLights(
-        MotherBrainBackgroundPaletteTransferRequest request)
-    {
-        if (request.PaletteIndex >= MotherBrainRoomColorRomData.RecoveryLightsFrames ||
-            request.SourceAddress != (uint)MotherBrainRoomColorRomData.RecoveryLightsSource(
-                request.PaletteIndex) ||
-            request.FirstDestinationColorIndex !=
-                MotherBrainRoomColorRomData.RecoveryLightsFirstColor * sizeof(ushort) ||
-            request.SecondDestinationColorIndex !=
-                MotherBrainRoomColorRomData.RecoveryLightsSecondColor * sizeof(ushort) ||
-            request.ColorsPerDestination !=
-                MotherBrainRoomColorRomData.RecoveryLightsColorsPerDestination)
-            throw new InvalidDataException(
-                $"Mother Brain recovery-light request {request.PaletteIndex} has a non-native transfer layout.");
-
-        (_bossArtwork.MotherBrainRoomColors ?? throw new InvalidOperationException(
-            "Mother Brain recovery requires installed room colors."))
-            .ApplyRecoveryLights(_presentation.Cgram, request.PaletteIndex);
-    }
-
-    /// <summary>Requires the native fade source, destination, and color count before copying installed Baby shades to CGRAM.</summary>
-    internal void LoadBabyMetroidCutsceneFadePalette(
-        BabyMetroidPaletteTransferRequest palette)
-    {
-        int expectedSource = BabyMetroidCutsceneColorRomData.FadeSource(
-            palette.PaletteIndex);
-        if (palette.SourceAddress != expectedSource ||
-            palette.DestinationColorIndex !=
-                BabyMetroidCutsceneColorRomData.DestinationByteIndex ||
-            palette.ColorCount != BabyMetroidCutsceneColorRomData.FadeColorCount)
-            throw new InvalidDataException(
-                $"Cutscene Baby fade {palette.PaletteIndex} has a non-native transfer layout.");
-
-        var colors = _bossArtwork.Artwork?.BabyMetroidCutsceneColors ?? throw new InvalidOperationException(
-            "Baby Metroid fade requires installed colors.");
-        for (int color = 0; color < palette.ColorCount; color++)
-            _presentation.BossPalettes().BabyMetroidCutscene.Write(color,
-                colors.FadeColor(palette.PaletteIndex, color));
-    }
-
-    /// <summary>Ports BabyMetroidCutscene's main AI.</summary>
-    internal void RunBabyMetroidCutsceneMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
-    {
-        RunMotherBrainBabyMetroidMain(slot, frame.Samus, frame.Camera);
+        if (step.StartedAnimation is { } started)
+            baby.Playback = EnemyAnimationPlayback.Start(place, MotherBrainBabyAnimations.StartingAt[started]);
+        ShowBabyMetroidShading(place, baby, state.Colours);
+        ShowOrDeleteBabyMetroid(place, step);
+        ApplyBabyMetroidFrameEffects(state.Colours, step);
     }
 
     /// <summary>
-    /// Runs the Baby's program where the enemy instruction interpreter would: the frame expires on the update its
-    /// native timer would, and a newly shown frame raises the new-frame flag.
+    /// Shows, hides or deletes the Baby's place as <paramref name="step"/> asks: its death's flicker and finished fade
+    /// show and hide it, and the cutscene's end deletes it (#2310).
     /// </summary>
-    internal void AdvanceBabyMetroidCutsceneAnimation(RoomEnemySlot slot)
+    private static void ShowOrDeleteBabyMetroid(RoomEnemyPlace place, BabyMetroidCutsceneStepResult step)
     {
-        MotherBrainEnemyState state = _motherBrainEncounter.MotherBrain ?? throw new InvalidDataException(
-            "The cutscene Baby's program ran without Mother Brain's encounter state.");
-        ushort oldTimer = slot.InstructionTimer.RawValue;
-        slot.InstructionTimer = NativeCountdown.FromRaw(unchecked((ushort)(oldTimer - 1)));
-        if (oldTimer != 1)
+        switch (step.Visibility)
         {
-            slot.ExtraProperties = slot.ExtraProperties.Without(EnemyExtraProperties.NewInstructionFrame);
-            return;
-        }
-
-        AnimationProgramCursor<MotherBrainBabyProgram> cursor = state.BabyCursor;
-        NativeCountdown counter = slot.Timer;
-        AnimationProgramAdvance<BabyMetroidFrame> advance = MotherBrainBabyAnimations.Programs.Advance(ref cursor, ref counter,
-            (cue, continuation) => throw new InvalidOperationException($"The cutscene Baby's programs publish no cue {cue}."));
-        slot.Timer = counter;
-        state.BabyCursor = cursor;
-        switch (advance)
-        {
-            case AnimationProgramAdvance<BabyMetroidFrame>.Show shown:
-                slot.InstructionTimer = NativeCountdown.FromRaw((ushort)shown.Duration);
-                slot.Frame = BabyMetroidVisualDefinitions.ShownFrames.Of(shown.Frame);
-                slot.ExtraProperties = slot.ExtraProperties.With(EnemyExtraProperties.NewInstructionFrame);
-                return;
-            case AnimationProgramAdvance<BabyMetroidFrame>.Hold:
-                // The native sleep: the timer wraps from zero and the last frame stays.
-                return;
+            case BabyMetroidVisibilityRequest.Show:
+                place.Presence = place.Presence.Without(EnemyPresence.Hidden);
+                break;
+            case BabyMetroidVisibilityRequest.Hide:
+                place.Presence = place.Presence.With(EnemyPresence.Hidden);
+                break;
+            case BabyMetroidVisibilityRequest.Unchanged:
+                break;
             default:
-                throw new InvalidOperationException($"The cutscene Baby's programs have no {advance} step.");
+                throw new InvalidOperationException($"Unsupported Baby visibility request {step.Visibility}.");
         }
+        if (step.BabyDeleted)
+            place.Presence = place.Presence.With(EnemyPresence.Deleted);
     }
 
-    /// <summary>Restarts the Baby's slot on <paramref name="program"/>, as the native set-list helper does.</summary>
-    private static void SetBabyMetroidCutsceneProgram(MotherBrainEnemyState state, RoomEnemySlot slot, MotherBrainBabyProgram program)
+    /// <summary>Shows the Baby in its own colours, or in the hurt flash's while an onion ring's hit flashes it.</summary>
+    private static void ShowBabyMetroidShading(
+        RoomEnemyPlace place,
+        BabyMetroidCutsceneState baby,
+        MotherBrainColours colours) =>
+        place.Shading = baby.HurtFlashShown ? EnemyShades.HurtFlashLook : colours.BabyShading;
+
+    /// <summary>Applies one step's music, sounds, dust, fade and recovery-light requests to room systems.</summary>
+    private void ApplyBabyMetroidFrameEffects(MotherBrainColours colours, BabyMetroidCutsceneStepResult step)
     {
-        state.BabyCursor = AnimationProgramCursor<MotherBrainBabyProgram>.Start(program);
-        state.BabyAppliedProgram = program;
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
+        Ensure.NotNull(colours);
+        if (step.FatalBlowStarted)
+        {
+            _audio.QueueEnemySound(RoomSound.BabyMetroidDeath, priority: SoundRequestPriority.Normal);
+            colours.ShowLightsOut();
+            _motherBrainEncounter.RequestMusic(MusicRequest.Stop, MusicQueueDelay.Shortest);
+        }
+        if (step.SamusThemeStarted)
+        {
+            _motherBrainEncounter.RequestMusic(MusicRequest.LoadDataSet(MusicDataSet.SamusThemeUpperCrateria),
+                MusicQueueDelay.Shortest);
+            _motherBrainEncounter.RequestMusic(MusicRequest.SelectTrack(MotherBrainBabyMetroidDefinitions.SamusThemeMusicTrack),
+                MusicQueueDelay.Shortest);
+        }
+        if (step.LatchSoundQueued)
+            _motherBrainEncounter.RequestRainbowBeamSound(MotherBrainSoundDefinitions.StartRainbowDrain);
+        if (step.AmbientCrySoundQueued)
+            _motherBrainEncounter.RequestBodySound(BabyMetroidSoundDefinitions.RemorseCry);
+
+        foreach (BabyMetroidReleaseDustRequest dust in step.ReleaseDustClouds)
+            _projectiles.SpawnDustOrExplosion(dust.Position, dust.Animation);
+
+        if (step.DeathExplosion is { } explosion)
+        {
+            _projectiles.SpawnDustOrExplosion(explosion.Position, explosion.Animation);
+            // The explosion competes at low priority (MotherBrainEncounter.RequestCueSound).
+            _motherBrainEncounter.RequestCueSound(explosion.SoundEffect);
+        }
+
+        if (step.BabyFadeImage is { } image)
+            ShowBabyMetroidFade(colours, image);
+
+        if (step.RecoveryLightsImage is { } lights)
+            colours.ShowLightsRecovering(lights);
+    }
+
+    /// <summary>Shows <paramref name="image"/> of the Baby's fade to black from its installed colours.</summary>
+    /// <exception cref="ArgumentException">The image is not one of the Baby's fade's.</exception>
+    private static void ShowBabyMetroidFade(MotherBrainColours colours, MotherBrainFadeImage image) =>
+        Ensure.NotNull(colours).ShowBabyFade(image);
+
+    /// <summary>Runs BabyMetroidCutscene's main AI.</summary>
+    internal void RunBabyMetroidCutsceneMainAi(RoomEnemyPlace place, BabyMetroidCutsceneState babyMetroidCutsceneState, IEnemyAiFrame frame)
+    {
+        RunMotherBrainBabyMetroidMain(place, babyMetroidCutsceneState, frame.Samus, frame.Camera);
+    }
+
+    /// <summary>
+    /// Plays the Baby's animation where the shared enemy animation runs: the frame expires on the update its
+    /// timer would, and the clock notes each newly shown frame. A held pose rests: the last frame stays and the clock
+    /// stops.
+    /// </summary>
+    internal static void AdvanceBabyMetroidCutsceneAnimation(RoomEnemyPlace place, BabyMetroidCutsceneState baby)
+    {
+        if (!place.AnimationClock.Expire())
+            return;
+        AnimationPlayback<MotherBrainBabySegment> playback = baby.Playback;
+        EnemyAnimationPlayback.Play(place, MotherBrainBabyAnimations.Segments, ref playback, BabyMetroidVisualDefinitions.ShownFrames.Of,
+            cue => throw new InvalidOperationException($"The cutscene Baby's animations raise no event {cue}."));
+        baby.Playback = playback;
     }
 }

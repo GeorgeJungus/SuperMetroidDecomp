@@ -1,3 +1,4 @@
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Samus.Drawing;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Input;
@@ -40,8 +41,8 @@ internal static class ReserveModeVerification
         ordinary.Xray.StepBeam(ordinary, controllerInput: 0);
         AssertTrue(!ordinary.Xray.IsActive && !ordinary.Xray.IsReserveMode,
             "ordinary frozen X-Ray phase five performs cartridge cleanup");
-        AssertTrue(ordinary.Xray.ConsumeDeactivationSoundRequest(),
-            "ordinary X-Ray cleanup publishes its sound request");
+        AssertEqual(1, ordinary.AudioRequests.CountOf(SamusSound.XrayEnd),
+            "ordinary X-Ray cleanup queues its sound");
 
         SamusState reserve = CreateXrayReserveFixture(reserveEnergy: 5);
         var recovery = new SamusReserveAutoRecoveryState();
@@ -49,8 +50,8 @@ internal static class ReserveModeVerification
         AssertTrue(!reserve.Xray.OwnsSamusControl && reserve.Xray.TimeIsFrozen,
             "command $1B replaces X-Ray Samus handlers but retains shared freeze");
         for (ushort frame = 0; recovery.IsActive; frame++)
-            recovery.StepAfterNmi(reserve, frame);
-        AssertTrue(reserve.Xray.IsReserveMode && reserve.Control.Mode.Beta != SamusBetaHandler.ScriptLocked,
+            recovery.StepAfterFrame(reserve, frame);
+        AssertTrue(reserve.Xray.IsReserveMode && reserve.Control.Mode.Movement != SamusMovementMode.ScriptLocked,
             "reserve exhaustion restores normal control under the live X-Ray object");
 
         AdvanceXrayToFinish(reserve);
@@ -59,7 +60,7 @@ internal static class ReserveModeVerification
             "cleared shared freeze strands X-Ray in phase five");
         AssertEqual(XrayBeamPhase.Finish, reserve.Xray.BeamPhase,
             "Reserve Mode keeps X-Ray cleanup dispatcher at phase five");
-        AssertTrue(!reserve.Xray.ConsumeDeactivationSoundRequest(),
+        AssertEqual(0, reserve.AudioRequests.CountOf(SamusSound.XrayEnd),
             "stranded phase five does not invent X-Ray teardown sound");
 
         // Crystal Flash replaces shared palette handler eight with handler seven without
@@ -70,14 +71,12 @@ internal static class ReserveModeVerification
         reserve.Missiles = reserve.SuperMissiles = reserve.PowerBombs = 10;
         AssertTrue(reserve.CrystalFlash.TryBegin(
                 reserve,
-                (SnesButton.Down | SnesButton.L | SnesButton.R | SnesButton.X)),
+                (GameplayAction.Down | GameplayAction.AimDown | GameplayAction.AimUp | GameplayAction.Shoot)),
             "Crystal Flash admits under Reserve Mode");
         AssertTrue(reserve.Xray.IsReserveMode,
             "Crystal Flash retains Reserve Mode HDMA ownership");
-        AssertEqual(SamusSpecialPaletteType.None, reserve.Xray.SpecialPaletteKind,
-            "Crystal Flash replaces stranded X-Ray palette handler");
-        AssertEqual(SamusSpecialPaletteType.CrystalFlash, reserve.CrystalFlash.SpecialPaletteKind,
-            "Crystal Flash owns shared palette handler seven");
+        AssertEqual(SamusSpecialColouringKind.CrystalFlash, reserve.SpecialColouring.Holder,
+            "Crystal Flash's colouring replaces the stranded X-ray visor's");
 
         // The non-CF route stores a shine by crouching after Reserve Mode is established.
         // Use the real posture transition so palette ownership changes at the native
@@ -86,25 +85,21 @@ internal static class ReserveModeVerification
         var secondRecovery = new SamusReserveAutoRecoveryState();
         secondRecovery.Begin(knockbackVariant);
         while (secondRecovery.IsActive)
-            secondRecovery.StepAfterNmi(knockbackVariant, 0);
+            secondRecovery.StepAfterFrame(knockbackVariant, 0);
         knockbackVariant.Pose = SamusPoseId.FacingRightNormalPose;
         SamusPoseMetadata.RefreshCollisionRadii(knockbackVariant);
         SamusPresentation.InitializeAnimation(knockbackVariant);
-        knockbackVariant.HorizontalSpeed.SpeedBoostCounter = new SamusSpeedBoostCounter(
-            SamusSpecialSequenceRomData.Shinespark.ActiveSpeedBoostCounter);
-        var level = new RoomLevelData(new Extent16<RoomBlocks>(16, 16), new RoomLevelPlanes(new ushort[256], new byte[256], new ushort[256]), new byte[8]);
-        AssertTrue(SamusPosturePoseTransitions.TryApplyPostureTransition(knockbackVariant, 
+        knockbackVariant.HorizontalSpeed.SpeedBoostCounter = SamusSpeedBoostCounter.AtFullStage;
+        var level = new RoomLevelData(new Extent16<RoomBlocks>(16, 16), new RoomLevelPlanes(new RoomTerrainBlock[256], new RoomBlockBehavior[256], new RoomBlockAppearance[256]), RoomLevelData.NothingBeyondGrid(), []);
+        SamusPosturePoseTransitions.ApplyPostureTransition(knockbackVariant, 
 
                 level,
                 SamusPoseId.CrouchingTransitionRightPose,
-                nmiFrameCounter: 0),
-            "Reserve Mode non-CF route admits cartridge crouch storage");
+                frameCounter: 0, roomObjects: SamusRoomObjectFixtures.Uninstalled);
         AssertEqual(ShinesparkPhase.Stored, knockbackVariant.Shinespark.Phase,
             "Reserve Mode crouch installs stored-shine owner");
-        AssertEqual(SamusSpecialPaletteType.SpeedBoosterShine, knockbackVariant.Shinespark.PaletteType,
-            "Reserve Mode crouch installs stored-shine palette handler");
-        AssertEqual(SamusSpecialPaletteType.None, knockbackVariant.Xray.SpecialPaletteKind,
-            "stored shine replaces stranded X-Ray palette handler");
+        AssertEqual(SamusSpecialColouringKind.SpeedBoosterShine, knockbackVariant.SpecialColouring.Holder,
+            "the Reserve Mode crouch's stored shine replaces the stranded X-ray visor's colouring");
         AssertTrue(knockbackVariant.Xray.IsReserveMode,
             "stored shine retains the stranded greyout HDMA object");
 
@@ -116,7 +111,7 @@ internal static class ReserveModeVerification
     private static SamusState CreateXrayReserveFixture(
         ushort reserveEnergy)
     {
-        var samus = new SamusState
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
         {
             Pose = SamusPoseId.FacingRightNormalPose,
             Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128)),
@@ -129,15 +124,15 @@ internal static class ReserveModeVerification
         };
         SamusPoseMetadata.RefreshCollisionRadii(samus);
         SamusPresentation.InitializeAnimation(samus);
-        AssertTrue(samus.Xray.TryBegin(samus, SamusMovementType.Standing, new XrayBeginConditions { GameState = SuperMetroidGameState.MainGameplay }),
+        AssertTrue(samus.Xray.TryBeginAndActivate(samus, SamusMovementType.Standing, new XrayBeginConditions { GameState = SuperMetroidGameState.MainGameplay, PowerBombExplosionActive = false, ProjectileCooldownTimer = 0, BombCounter = 0 }),
             "X-Ray fixture activation");
         return samus;
     }
 
-    /// <summary>Advances the live X-Ray object through setup and beam phases to its cleanup entry.</summary>
+    /// <summary>Advances the live X-Ray object through its warm-up and beam phases to its cleanup entry.</summary>
     private static void AdvanceXrayToFinish(SamusState samus)
     {
-        while (samus.Xray.SetupStage != XraySetupStage.Complete)
+        while (!samus.Xray.WarmUp.IsOver)
             samus.Xray.StepBeam(samus, controllerInput: 0);
         while (samus.Xray.BeamPhase != XrayBeamPhase.Finish)
             samus.Xray.StepBeam(samus, controllerInput: 0);

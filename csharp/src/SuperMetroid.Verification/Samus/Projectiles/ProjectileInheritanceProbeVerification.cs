@@ -1,5 +1,7 @@
+using SuperMetroid.AssetExtraction.Samus;
+using SuperMetroid.TestSupport.MovieReplay;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Samus.Drawing;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Runtime;
@@ -12,8 +14,8 @@ using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Samus.Projectiles;
+using SuperMetroid.Core.Progression;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Diagnostics.SaveStates;
 namespace SuperMetroid.Verification.Samus.Projectiles;
 
 using SuperMetroid.Verification.Harness;
@@ -46,8 +48,9 @@ internal static class ProjectileInheritanceProbeVerification
     /// <summary>Replays initialized WRAM snapshots through power-beam velocity setup and confirms live movement and weapon launches.</summary>
     internal static void ProbeProjectileVelocityInheritance()
     {
-        var initialize = new Action<ProjectileInheritanceRecords, SamusProjectileSlot>(BeamFiring.InitializePowerBeamVelocity);
-        var inheritance = new ProjectileInheritanceRecords();
+        var initialize = new Action<ProjectileLaunchInheritance, SamusProjectile>((launchRecords, launched) =>
+            BeamFiring.InitializePowerBeamVelocity(launchRecords, launched.HeldShot(), InstalledFixtures.SamusOverreads.Projectiles.UnauthoredBeamFiring));
+        var inheritance = new ProjectileLaunchInheritance();
         var records = new ProjectileInheritanceRecordsAccess(inheritance);
         int failures = 0;
         ushort[][] snapshots = InheritanceSnapshots;
@@ -60,12 +63,14 @@ internal static class ProjectileInheritanceProbeVerification
             for (ushort direction = 0; direction < 10; direction++)
             {
                 int baseSpeed = direction is 1 or 3 or 6 or 8 ? DiagonalBaseSpeed : StraightBaseSpeed;
-                var slot = new SamusProjectileSlot(0) { Direction = direction };
+                var slot = SuperMetroid.Core.Samus.Projectiles.SamusProjectileFixtureOccupancy.ShotPlace(SuperMetroid.Core.Progression.SamusProjectileType.Beam(SuperMetroid.Core.Progression.SamusBeamCombination.Power, charged: false));
+                slot.HeldShot().Direction = SuperMetroid.AssetExtraction.Samus.SamusProjectileWordCodec.DecodeDirection(direction);
+                // The launched beam holds its place as an uncharged Power beam, whose speed rows the probe reads.
                 initialize(inheritance, slot);
                 // Direct transcription of loads/LSR/ORA/ADC at $90:B218..B2F5.
                 // Do not replace these overlapping reads with idealized fixed-point math.
                 ushort upWord = records.WordBefore(SamusCollisionDirection.Up);
-                int up = (SnesLittleEndian.HighByteInPlace(upWord)) == 0 ? 0 : (upWord >> 2) | UpwardShiftSignFill;
+                int up = (LittleEndianBytes.HighByteInPlace(upWord)) == 0 ? 0 : (upWord >> 2) | UpwardShiftSignFill;
                 short expectedX = unchecked((short)(direction switch
                 {
                     1 or 2 or 3 => baseSpeed + records.WordBefore(SamusCollisionDirection.Right),
@@ -78,15 +83,15 @@ internal static class ProjectileInheritanceProbeVerification
                     3 or 4 or 5 or 6 => baseSpeed + records.WordBefore(SamusCollisionDirection.Down),
                     _ => 0,
                 }));
-                if (slot.Velocity.X.SignedRawValue == expectedX && slot.Velocity.Y.SignedRawValue == expectedY) continue;
+                if (slot.Velocity.X.InTwoHundredFiftySixthsOfPixel == expectedX && slot.Velocity.Y.InTwoHundredFiftySixthsOfPixel == expectedY) continue;
                 failures++;
-                Console.WriteLine($"Snapshot {sample}, direction {direction}: native ({expectedX:X4},{expectedY:X4}), port ({slot.Velocity.X.SignedRawValue:X4},{slot.Velocity.Y.SignedRawValue:X4})");
+                Console.WriteLine($"Snapshot {sample}, direction {direction}: native ({expectedX:X4},{expectedY:X4}), port ({slot.Velocity.X.InTwoHundredFiftySixthsOfPixel:X4},{slot.Velocity.Y.InTwoHundredFiftySixthsOfPixel:X4})");
             }
         }
         AssertEqual(0, failures, "Projectile initialization must inherit native movement/camera overlapping words");
         Suite(nameof(VerifyProjectileInheritanceRecordedWords), () => VerifyProjectileInheritanceRecordedWords());
         Suite(nameof(VerifyProjectileInheritanceMovement), () => VerifyProjectileInheritanceMovement());
-        for (ushort weapon = 0; weapon < 3; weapon++) VerifyProjectileInheritanceRuntime(weapon);
+        VerifyProjectileInheritanceRuntime();
         Console.WriteLine("Projectile inheritance: original 50 cases, live movement writes and preceding-frame runtime shot pass.");
     }
 
@@ -96,30 +101,30 @@ internal static class ProjectileInheritanceProbeVerification
         ushort[][] snapshots = InheritanceSnapshots;
         foreach (ushort[] snapshot in snapshots)
         {
-            var inheritance = new ProjectileInheritanceRecords { CameraYSubspeed = snapshot[0] };
-            inheritance.Record(SamusCollisionDirection.Left, unchecked((int)SnesSixteenSixteen.Compose(snapshot[1], snapshot[2])));
-            inheritance.Record(SamusCollisionDirection.Right, unchecked((int)SnesSixteenSixteen.Compose(snapshot[3], snapshot[4])));
-            inheritance.Record(SamusCollisionDirection.Up, unchecked((int)SnesSixteenSixteen.Compose(snapshot[5], snapshot[6])));
-            inheritance.Record(SamusCollisionDirection.Down, unchecked((int)SnesSixteenSixteen.Compose(snapshot[7], snapshot[8])));
+            var inheritance = new ProjectileLaunchInheritance { CameraVerticalSpeed = SignedSixteenSixteen.FromParts(0, snapshot[0]) };
+            inheritance.Record(HorizontalDirection.Left, SixteenSixteenWords.ToDisplacement(unchecked((int)SixteenSixteenWords.Compose(snapshot[1], snapshot[2]))));
+            inheritance.Record(HorizontalDirection.Right, SixteenSixteenWords.ToDisplacement(unchecked((int)SixteenSixteenWords.Compose(snapshot[3], snapshot[4]))));
+            inheritance.Record(VerticalDirection.Up, SixteenSixteenWords.ToDisplacement(unchecked((int)SixteenSixteenWords.Compose(snapshot[5], snapshot[6]))));
+            inheritance.Record(VerticalDirection.Down, SixteenSixteenWords.ToDisplacement(unchecked((int)SixteenSixteenWords.Compose(snapshot[7], snapshot[8]))));
             for (ushort direction = 0; direction < 10; direction++)
             {
                 short speed = (short)(direction is 1 or 3 or 6 or 8 ? DiagonalBaseSpeed : StraightBaseSpeed);
                 // These overlapping words are a native load across adjacent fields, not net displacement.
-                int upward = SnesLittleEndian.Word(SnesLittleEndian.HighByte(snapshot[4]), unchecked((byte)snapshot[5]));
-                int up = SnesLittleEndian.HighByte(unchecked((ushort)upward)) == 0 ? 0 : (unchecked((ushort)upward) >> 2) | UpwardShiftSignFill;
+                int upward = LittleEndianBytes.Word(LittleEndianBytes.HighByte(snapshot[4]), unchecked((byte)snapshot[5]));
+                int up = LittleEndianBytes.HighByte(unchecked((ushort)upward)) == 0 ? 0 : (unchecked((ushort)upward) >> 2) | UpwardShiftSignFill;
                 short x = unchecked((short)(direction switch
                 {
-                    1 or 2 or 3 => speed + SnesLittleEndian.Word(SnesLittleEndian.HighByte(snapshot[2]), unchecked((byte)snapshot[3])),
-                    6 or 7 or 8 => -speed + SnesLittleEndian.Word(SnesLittleEndian.HighByte(snapshot[0]), unchecked((byte)snapshot[1])),
+                    1 or 2 or 3 => speed + LittleEndianBytes.Word(LittleEndianBytes.HighByte(snapshot[2]), unchecked((byte)snapshot[3])),
+                    6 or 7 or 8 => -speed + LittleEndianBytes.Word(LittleEndianBytes.HighByte(snapshot[0]), unchecked((byte)snapshot[1])),
                     _ => 0,
                 }));
                 short y = unchecked((short)(direction switch
                 {
                     0 or 1 or 8 or 9 => -speed + up,
-                    3 or 4 or 5 or 6 => speed + SnesLittleEndian.Word(SnesLittleEndian.HighByte(snapshot[6]), unchecked((byte)snapshot[7])),
+                    3 or 4 or 5 or 6 => speed + LittleEndianBytes.Word(LittleEndianBytes.HighByte(snapshot[6]), unchecked((byte)snapshot[7])),
                     _ => 0,
                 }));
-                AssertEqual(new EightEightVector<RoomPixels>(x, y), inheritance.ReadVelocity(direction, speed),
+                AssertEqual(new PixelVelocity<RoomPixels>(SignedEightEight.FromTwoHundredFiftySixthsOfPixel(x), SignedEightEight.FromTwoHundredFiftySixthsOfPixel(y)), BeamFiring.LaunchVelocity(inheritance, SamusProjectileDirectionCodec.FromAimIndex(direction), SignedEightEight.FromTwoHundredFiftySixthsOfPixel(speed)),
                     "projectile inheritance preserves each directional overlapping word");
             }
         }
@@ -129,61 +134,67 @@ internal static class ProjectileInheritanceProbeVerification
     private static void VerifyProjectileInheritanceMovement()
     {
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        var samus = new SamusState { Position = FixedPosition<RoomPixels>.FromWhole(new(64, 64)) };
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Position = FixedPosition<RoomPixels>.FromWhole(new(64, 64)) };
         samus.Kinematics.Radius = new(5, 5);
-        var level = CreateRoom(new(16, 16), new ushort[256], new byte[256]);
+        var level = CreateRoom(new(16, 16), new RoomTerrainBlock[256], new RoomBlockBehavior[256]);
         samus.ProjectileInheritance.ClearMovement();
-        SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level }, samus.Kinematics, samus, new HorizontalBlockMove { Displacement = 0x00031234 });
-        AssertEqual((short)0x0300, samus.ProjectileInheritance.ReadVelocity(2, 0).X.SignedRawValue,
+        SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, samus.Kinematics, samus, samus.Pose, new HorizontalBlockMove { Displacement = SignedSixteenSixteen.FromParts(3, 4660) });
+        AssertEqual(0x0300, BeamFiring.LaunchVelocity(samus.ProjectileInheritance, SamusProjectileDirection.Right, SignedEightEight.Zero).X.InTwoHundredFiftySixthsOfPixel,
             "Live movement publishes right integer displacement");
-        SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level }, samus.Kinematics, samus, new HorizontalBlockMove { Displacement = -0x00018000 });
-        AssertEqual(unchecked((short)0xfe00), samus.ProjectileInheritance.ReadVelocity(7, 0).X.SignedRawValue,
+        SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, samus.Kinematics, samus, samus.Pose, new HorizontalBlockMove { Displacement = SignedSixteenSixteen.FromParts(-2, 32768) });
+        AssertEqual(unchecked((short)0xfe00), BeamFiring.LaunchVelocity(samus.ProjectileInheritance, SamusProjectileDirection.Left, SignedEightEight.Zero).X.InTwoHundredFiftySixthsOfPixel,
             "Negative movement preserves two's-complement integer half");
-        AssertEqual((short)0x0380, samus.ProjectileInheritance.ReadVelocity(2, 0).X.SignedRawValue,
+        AssertEqual(0x0380, BeamFiring.LaunchVelocity(samus.ProjectileInheritance, SamusProjectileDirection.Right, SignedEightEight.Zero).X.InTwoHundredFiftySixthsOfPixel,
             "Opposite direction fraction leaks into rightward velocity, not net displacement");
-        SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level }, samus.Kinematics, samus, new HorizontalBlockMove { Displacement = 0x00020000 });
-        AssertEqual((short)0x0280, samus.ProjectileInheritance.ReadVelocity(2, 0).X.SignedRawValue,
+        SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, samus.Kinematics, samus, samus.Pose, new HorizontalBlockMove { Displacement = SignedSixteenSixteen.FromWholePixels(2) });
+        AssertEqual(0x0280, BeamFiring.LaunchVelocity(samus.ProjectileInheritance, SamusProjectileDirection.Right, SignedEightEight.Zero).X.InTwoHundredFiftySixthsOfPixel,
             "Second move overwrites one directional record instead of accumulating");
         var records = new ProjectileInheritanceRecordsAccess(samus.ProjectileInheritance);
         byte[] beforeProbe = records.Capture();
-        SamusBlockCollision.ProbeWallHorizontal(level, samus.Kinematics, samus, 1 << 16);
+        SamusBlockCollision.ProbeWallHorizontal(level, samus.Kinematics, samus, samus.Pose, SignedSixteenSixteen.FromParts(1, 0), roomObjects: SamusRoomObjectFixtures.Uninstalled);
         AssertTrue(beforeProbe.SequenceEqual(records.Capture()),
             "Wall observation cannot replace live movement inheritance");
-        level.SetForegroundEntry(4 * 16 + 5, RoomLevelWord.Create(0, 0, RoomCollisionType.SolidBlock).Raw);
-        var clipped = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level }, samus.Kinematics, samus, new HorizontalBlockMove { Displacement = 20 << 16 });
+        level.SetTerrain(4 * 16 + 5, RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.SolidBlock));
+        var clipped = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, samus.Kinematics, samus, samus.Pose, new HorizontalBlockMove { Displacement = SignedSixteenSixteen.FromWholePixels(20) });
         AssertTrue(clipped.Collided, "Inheritance fixture actually reaches its solid wall");
-        AssertEqual(SnesFixedPosition.WholeOf(clipped.AcceptedDisplacement),
+        AssertEqual(clipped.AcceptedDisplacement.UnsignedWholePixels,
             records.DistanceInteger(SamusCollisionDirection.Right),
             "Collision publishes clipped displacement, not the twenty-pixel request");
-        samus.ProjectileInheritance.CameraYSubspeed = 0xabcd;
+        samus.ProjectileInheritance.CameraVerticalSpeed = SignedSixteenSixteen.FromParts(0, 0xabcd);
         samus.ProjectileInheritance.ClearMovement();
-        AssertEqual(unchecked((short)0xfcab), samus.ProjectileInheritance.ReadVelocity(7, 0x400).X.SignedRawValue,
+        AssertEqual(unchecked((short)0xfcab), BeamFiring.LaunchVelocity(samus.ProjectileInheritance, SamusProjectileDirection.Left, SignedEightEight.FromTwoHundredFiftySixthsOfPixel(0x400)).X.InTwoHundredFiftySixthsOfPixel,
             "Alpha reset preserves camera fractional high byte");
         AssertTrue(records.CaptureDistanceRecords().All(value => value == 0),
             "Alpha reset clears exactly all eight directional words");
     }
 
-    /// <summary>Fires a beam, missile, or Super Missile after controller-driven movement and verifies the prior-frame record survives save restoration.</summary>
-    private static void VerifyProjectileInheritanceRuntime(ushort weapon)
+    /// <summary>
+    /// Fires a beam, a missile and a Super Missile after controller-driven movement and verifies the prior-frame record
+    /// survives save restoration. The room and the movement are prepared once and captured once (#1680): a runtime's
+    /// debugger graph is over a hundred megabytes, and capturing one per weapon allocated over a gigabyte. The live runtime
+    /// fires the beam it moved with; each weapon is then selected and fired by its own restore of the one capture, so
+    /// every weapon still launches from the same preceding-frame record, now from a resumed runtime for all three.
+    /// </summary>
+    private static void VerifyProjectileInheritanceRuntime()
     {
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var runtime = CreateRetailRuntimeFixture();
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.LandingSite);
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.LandingSite);
         var level = runtime.Room.LoadedLevelData;
         for (int y = 16; y < 36; y++)
         for (int x = 16; x < 48; x++)
         {
             int index = y * level.Size.X + x;
-            level.SetForegroundEntry(index, RoomLevelWord.Create(0, 0,
-                y >= 32 ? RoomCollisionType.SolidBlock : RoomCollisionType.Air).Raw);
-            level.SetBehavior(index, 0);
+            level.SetTerrain(index, RoomTerrainBlock.Of(0, BlockMirroring.None,
+                y >= 32 ? RoomCollisionType.SolidBlock : RoomCollisionType.Air));
+            level.SetBehavior(index, RoomBlockBehavior.None);
         }
-        var samus = runtime.Player.IntroducedSamus;
+        var samus = runtime.Player.Samus;
         samus.Control.Unlock();
-        samus.SelectedHudItem = HudItems.Decode(weapon);
+        samus.SelectedHudItem = SuperMetroid.Diagnostics.Saves.SaveSlotNumbering.SavedHudItem(0);
         samus.Missiles = samus.MaxMissiles = 10;
         samus.SuperMissiles = samus.MaxSuperMissiles = 10;
         samus.Pose = SamusPoseId.FacingRightNormalPose;
@@ -191,25 +202,14 @@ internal static class ProjectileInheritanceProbeVerification
         runtime.Room.LoadedCamera.SetPosition(new Position16<RoomPixels>(400, 350));
         SamusPoseMetadata.RefreshCollisionRadii(samus);
         SamusPresentation.InitializeAnimation(samus);
-        for (int frame = 0; frame < 20; frame++) runtime.StepFrame(SnesButton.Right);
+        for (int frame = 0; frame < 20; frame++) runtime.StepFrame(ControllerButton.Right);
         var records = new ProjectileInheritanceRecordsAccess(samus.ProjectileInheritance);
         ushort inherited = records.WordBefore(SamusCollisionDirection.Right);
-        AssertTrue((SnesLittleEndian.HighByteInPlace(inherited)) != 0, "Controller-driven beta publishes nonzero preceding-frame movement");
-        short expected = unchecked((short)(inherited +
-            (weapon == 0 ? ReadPowerBeamLaunchSpeedSum(bus) : 0x0100)));
-        using var stateStream = new MemoryStream();
-        DebuggerObjectGraphSerializer.Serialize(stateStream, runtime);
-        stateStream.Position = 0;
-        var restored = DebuggerObjectGraphSerializer.Deserialize<SuperMetroidRuntime>(stateStream);
-        // The host rebinds nonserialized presentation assets after debugger restore.
-        BindRetailRuntimeFixture(restored);
-        runtime.StepFrame((SnesButton.Right | runtime.Options.ControllerBindings.Shoot));
-        restored.StepFrame((SnesButton.Right | restored.Options.ControllerBindings.Shoot));
-        var shot = runtime.Projectiles.Slots.First(slot => slot.IsActive);
-        AssertEqual(expected, shot.Velocity.X.SignedRawValue,
+        AssertTrue((LittleEndianBytes.HighByteInPlace(inherited)) != 0, "Controller-driven beta publishes nonzero preceding-frame movement");
+        byte[] captured = SuperMetroid.Verification.Harness.GraphDigestVerification.SerializeGraph(runtime, InstalledFixtures.BoundContent);
+        runtime.StepFrame((ControllerButton.Right | runtime.Options.ControllerBindings[SuperMetroid.Core.Input.ControllerAction.Shoot]));
+        AssertEqual(unchecked((short)(inherited + ReadPowerBeamLaunchSpeedSum(bus))), runtime.Projectiles.Shots.First(slot => slot.IsActive).Velocity.X.InTwoHundredFiftySixthsOfPixel,
             "Next alpha fires using prior beta displacement before reset and this-frame movement");
-        AssertEqual(expected, restored.Projectiles.Slots.First(slot => slot.IsActive).Velocity.X.SignedRawValue,
-            "Debugger graph round trip retains native WRAM inheritance for resumed launch");
         AssertEqual(runtime.Room.LoadedCamera.Speed.Y.Fraction, records.CameraYSubspeed,
             "Runtime publishes camera Y subspeed into the native shared record");
         byte[] beforeFreeze = records.CaptureDistanceRecords();
@@ -218,17 +218,34 @@ internal static class ProjectileInheritanceProbeVerification
         AssertTrue(beforeFreeze.SequenceEqual(records.CaptureDistanceRecords()),
             "Frozen gameplay skips the projectile alpha and preserves directional records");
         runtime.Freeze.GameplayTimeFrozen = false;
-        samus.Control.LockHandlers();
+        samus.Control.LockOutPlayer();
         runtime.StepFrame(0);
         AssertTrue(records.CaptureDistanceRecords().All(value => value == 0),
             "Input-locked projectile alpha still clears directional movement records");
+
+        foreach ((ushort weapon, SamusProjectileFamily family, int launchSpeed) in new[]
+        {
+            ((ushort)0, SamusProjectileFamily.Beam, ReadPowerBeamLaunchSpeedSum(bus)),
+            ((ushort)1, SamusProjectileFamily.Missile, 0x0100),
+            ((ushort)2, SamusProjectileFamily.SuperMissile, 0x0100),
+        })
+        {
+            var restored = SuperMetroid.Verification.Harness.GraphDigestVerification.RestoreGraph<SuperMetroidRuntime>(captured, InstalledFixtures.BoundContent);
+            // The host binds a restored runtime to its content as it binds a new one.
+            BindRetailRuntimeFixture(restored);
+            restored.Player.Samus.SelectedHudItem = SuperMetroid.Diagnostics.Saves.SaveSlotNumbering.SavedHudItem(weapon);
+            restored.StepFrame((ControllerButton.Right | restored.Options.ControllerBindings[SuperMetroid.Core.Input.ControllerAction.Shoot]));
+            var shot = restored.Projectiles.Shots.First(slot => slot.IsActive);
+            AssertEqual(family, shot.HeldShot().Type.Family, "Each resumed runtime fires the weapon it selected");
+            AssertEqual(unchecked((short)(inherited + launchSpeed)), shot.Velocity.X.InTwoHundredFiftySixthsOfPixel,
+                "Debugger graph round trip retains native WRAM inheritance for resumed launch");
+        }
     }
 
     /// <summary>The two retail speed words the uncharged power beam adds to inherited launch velocity.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for the power beam launch speed words")]
     private static int ReadPowerBeamLaunchSpeedSum(ISnesAddressSpace rom)
     {
-        return CartridgeImportSource.Require(rom).ReadCartridgeWord(0x90c2d1) + CartridgeImportSource.Require(rom).ReadCartridgeWord(0x90c357);
+        return rom.ReadCartridgeWord(0x90c2d1) + rom.ReadCartridgeWord(0x90c357);
     }
 
     /// <summary>Runs the projectile velocity inheritance verification command.</summary>

@@ -1,5 +1,4 @@
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Audio.Synthesis;
 namespace SuperMetroid.Verification.Audio;
@@ -9,9 +8,6 @@ using SuperMetroid.Verification.Harness;
 internal static class SpcPanInterpolationVerification
 {
     /// <summary>Compares both DSP volume registers for the failing descending pair and all 16-bit pan inputs.</summary>
-    [DspRegisterBoundary("exact register test: checks S-DSP register behaviour")]
-    [CpuBusBoundary("exact bus test: retail ROM oracle for SPC pan interpolation")]
-    [SpcMemoryBoundary("exact APU memory test: fills APU RAM with the pan interpolation table")]
     internal static void VerifySpcPanInterpolation()
     {
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
@@ -19,7 +15,7 @@ internal static class SpcPanInterpolationVerification
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Pan interpolation oracle revision");
         byte Instruction(int address) => rom.ReadCartridgeByte(0xcf6c08 + address);
         var player = new ManagedSpcPlayer();
-        byte[] ram = player.ram;
+        SpcRam ram = player.ram;
         Action<ManagedSpcMusicChannel, int> write = player.Voices.WriteVolume;
         var channel = new ManagedSpcMusicChannel { FinalVolume = 255 };
         for (int index = 0; index <= 256; index++)
@@ -49,7 +45,7 @@ internal static class SpcPanInterpolationVerification
             // Execute the original straight-line interpolation block, not a second
             // copy of the host expression. X=0 selects this fixture's first channel.
             ram[0x10] = (byte)pan;
-            ram[0x11] = SnesLittleEndian.HighByte(pan);
+            ram[0x11] = LittleEndianBytes.HighByte(pan);
             ram[0x321] = checked((byte)channel.FinalVolume);
             byte a = 0, y = 0;
             bool carry = false;
@@ -69,7 +65,7 @@ internal static class SpcPanInterpolationVerification
                     case 0xcf: // MUL YA
                         int product = y * a;
                         a = unchecked((byte)product);
-                        y = SnesLittleEndian.HighByte(unchecked((ushort)product));
+                        y = LittleEndianBytes.HighByte(unchecked((ushort)product));
                         break;
                     case 0xdd: a = y; break; // MOV A,Y
                     case 0x60: carry = false; break; // CLRC
@@ -86,7 +82,7 @@ internal static class SpcPanInterpolationVerification
             AssertEqual(0x1c67, pc, "native interpolation block boundary");
             return y;
 
-            int Word() => SnesLittleEndian.Word(Instruction(pc++), Instruction(pc++));
+            int Word() => LittleEndianBytes.Word(Instruction(pc++), Instruction(pc++));
         }
     }
 

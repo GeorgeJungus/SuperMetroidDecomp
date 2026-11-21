@@ -1,36 +1,73 @@
-using SuperMetroid.Core.Hardware;
-using static SuperMetroid.Verification.Rooms.Doors.DoorDefinitionsVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Rooms.Doors;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.AssetExtraction.Rooms;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.TestSupport.VerificationImporters;
 
 namespace SuperMetroid.Verification.Rooms.Doors;
 
 /// <summary>Checks compiled door-header identities and each physical bank-$83 record field.</summary>
+/// <remarks>
+/// Since #1414 the compiled doors hold domain values: the orientation, Samus speed and setup routine checks decode the
+/// cartridge field through the import codec and assert it equals the compiled door's value, rather than asserting the
+/// raw byte or word.
+/// </remarks>
 internal static class LookupRetailDoorHeadersVerification
 {
     /// <summary>Runs the full set of focused retail door-header field comparisons.</summary>
-    internal static void VerifyRetailDoorHeaders(SuperMetroidAddressSpace rom)
+    internal static void VerifyRetailDoorHeaders(CartridgeImportAddressSpace rom)
     {
         Suite(nameof(VerifyDoorHeaderIdentities), () => VerifyDoorHeaderIdentities());
         Suite(nameof(VerifyDoorHeaderDestinationRoomPointer), () => VerifyDoorHeaderDestinationRoomPointer(rom));
         Suite(nameof(VerifyDoorHeaderOrientation), () => VerifyDoorHeaderOrientation(rom));
-        Suite(nameof(VerifyDoorHeaderPlmX), () => VerifyDoorHeaderPlmX(rom));
-        Suite(nameof(VerifyDoorHeaderPlmY), () => VerifyDoorHeaderPlmY(rom));
+        Suite(nameof(VerifyDoorHeaderObjectX), () => VerifyDoorHeaderObjectX(rom));
+        Suite(nameof(VerifyDoorHeaderObjectY), () => VerifyDoorHeaderObjectY(rom));
         Suite(nameof(VerifyDoorHeaderDestinationScreenX), () => VerifyDoorHeaderDestinationScreenX(rom));
         Suite(nameof(VerifyDoorHeaderDestinationScreenY), () => VerifyDoorHeaderDestinationScreenY(rom));
-        Suite(nameof(VerifyDoorHeaderSamusDistance), () => VerifyDoorHeaderSamusDistance(rom));
-        Suite(nameof(VerifyDoorHeaderSetupCodePointer), () => VerifyDoorHeaderSetupCodePointer(rom));
+        Suite(nameof(VerifyDoorHeaderSamusSpeed), () => VerifyDoorHeaderSamusSpeed(rom));
+        Suite(nameof(VerifyDoorHeaderSetupRoutine), () => VerifyDoorHeaderSetupRoutine(rom));
+        Suite(nameof(VerifyDoorSamusSpeedDecoding), () => VerifyDoorSamusSpeedDecoding());
     }
 
-    /// <summary>Accepts exactly the 597 physical door headers and rejects pseudo-doors and interior bytes.</summary>
+    /// <summary>
+    /// #1414: the Samus-distance word decodes to the push the transition applied before: a negative word is the axis
+    /// default (384/256 pixel per step vertically, 200/256 horizontally), any other word is its own push.
+    /// </summary>
+    private static void VerifyDoorSamusSpeedDecoding()
+    {
+        AssertEqual(DoorSamusSpeed.AxisDefault, DoorRecordCodec.DecodeSamusSpeed(0x8000), "a negative distance word is the axis default");
+        AssertEqual(SignedEightEight.FromTwoHundredFiftySixthsOfPixel(384), DoorSamusSpeed.AxisDefault.Step(DoorDirection.Up), "vertical axis default push");
+        AssertEqual(SignedEightEight.FromTwoHundredFiftySixthsOfPixel(384), DoorSamusSpeed.AxisDefault.Step(DoorDirection.Down), "vertical axis default push");
+        AssertEqual(SignedEightEight.FromTwoHundredFiftySixthsOfPixel(200), DoorSamusSpeed.AxisDefault.Step(DoorDirection.Left), "horizontal axis default push");
+        AssertEqual(SignedEightEight.FromTwoHundredFiftySixthsOfPixel(200), DoorSamusSpeed.AxisDefault.Step(DoorDirection.Right), "horizontal axis default push");
+        AssertEqual(DoorSamusSpeed.PixelsPerStep(1, 3, 4), DoorRecordCodec.DecodeSamusSpeed(0x01c0), "a door's own distance word");
+        AssertEqual(SignedEightEight.FromTwoHundredFiftySixthsOfPixel(0x01c0), DoorRecordCodec.DecodeSamusSpeed(0x01c0).Step(DoorDirection.Up), "a door's own push ignores the axis");
+        AssertEqual(DoorSamusSpeed.None, DoorRecordCodec.DecodeSamusSpeed(0), "a zero distance word is no push");
+        AssertEqual(SignedEightEight.Zero, DoorSamusSpeed.None.Step(DoorDirection.Left), "no push");
+    }
+
+    /// <summary>
+    /// Accepts exactly the 594 door headers the game holds, each a physical record of one of the two bank-$83 door blocks,
+    /// and rejects pseudo-doors and interior bytes.
+    /// </summary>
     private static void VerifyDoorHeaderIdentities()
     {
-        // Original physical record regions are independently documented in bank83. The
-        // 88FC and A18A elevator pseudo-doors are door-list entries, not headers.
-        var original = EnumerateRetailDoorPointers().ToHashSet();
-        AssertEqual(597, original.Count, "Original physical header domain");
+        // The 88FC and A18A elevator pseudo-doors are door-list entries, not headers.
+        var original = RetailDoorHeaderCatalog.EnumeratePointers().ToHashSet();
+        AssertEqual(594, original.Count, "Held door header domain");
+        foreach (ushort pointer in original)
+        {
+            int start = pointer >= DoorHeaderRomDataConstants.PostFxBlockStart
+                ? DoorHeaderRomDataConstants.PostFxBlockStart
+                : DoorHeaderRomDataConstants.PreFxBlockStart;
+            int end = pointer >= DoorHeaderRomDataConstants.PostFxBlockStart
+                ? DoorHeaderRomDataConstants.PostFxBlockEnd
+                : DoorHeaderRomDataConstants.PreFxBlockEnd;
+            AssertTrue(pointer >= start && pointer <= end && (pointer - start) % DoorHeaderRomDataConstants.RecordByteCount == 0,
+                $"Held door {pointer:X4} is a physical record of a bank-$83 door block");
+        }
         for (int value = 0; value <= ushort.MaxValue; value++)
         {
             ushort pointer = (ushort)value;
@@ -43,40 +80,54 @@ internal static class LookupRetailDoorHeadersVerification
     }
 
     /// <summary>Matches each door's two-byte destination room pointer at record offset zero.</summary>
-    private static void VerifyDoorHeaderDestinationRoomPointer(SuperMetroidAddressSpace rom) => VerifyDoorHeaderField(rom, 0, 2, header => RoomHeaderDefinitions.PointerOf(header.DestinationRoom));
-    /// <summary>Matches the encoded orientation byte at door-header offset three.</summary>
-    private static void VerifyDoorHeaderOrientation(SuperMetroidAddressSpace rom) => VerifyDoorHeaderField(rom, 3, 1, header => header.Orientation.Encode());
+    private static void VerifyDoorHeaderDestinationRoomPointer(CartridgeImportAddressSpace rom) =>
+        VerifyDoorHeaderField<int>(rom, 0, 2, raw => raw, header => RoomDefinitions.PointerOf(header.DestinationRoom));
+    /// <summary>The orientation byte at offset three decodes to the compiled direction and closing behavior.</summary>
+    private static void VerifyDoorHeaderOrientation(CartridgeImportAddressSpace rom) =>
+        VerifyDoorHeaderField(rom, 3, 1, raw => DoorRecordCodec.DecodeOrientation(checked((byte)raw)), header => header.Orientation);
     /// <summary>Matches the door PLM's horizontal block coordinate at offset four.</summary>
-    private static void VerifyDoorHeaderPlmX(SuperMetroidAddressSpace rom) => VerifyDoorHeaderField(rom, 4, 1, header => header.PlmBlock.X);
+    private static void VerifyDoorHeaderObjectX(CartridgeImportAddressSpace rom) => VerifyDoorHeaderField<int>(rom, 4, 1, raw => raw, header => header.RoomObjectBlock?.X ?? 0);
     /// <summary>Matches the door PLM's vertical block coordinate at offset five.</summary>
-    private static void VerifyDoorHeaderPlmY(SuperMetroidAddressSpace rom) => VerifyDoorHeaderField(rom, 5, 1, header => header.PlmBlock.Y);
+    private static void VerifyDoorHeaderObjectY(CartridgeImportAddressSpace rom) => VerifyDoorHeaderField<int>(rom, 5, 1, raw => raw, header => header.RoomObjectBlock?.Y ?? 0);
     /// <summary>Matches the destination screen's horizontal coordinate at offset six.</summary>
-    private static void VerifyDoorHeaderDestinationScreenX(SuperMetroidAddressSpace rom) => VerifyDoorHeaderField(rom, 6, 1, header => header.DestinationScreen.X);
+    private static void VerifyDoorHeaderDestinationScreenX(CartridgeImportAddressSpace rom) => VerifyDoorHeaderField<int>(rom, 6, 1, raw => raw, header => header.DestinationScreen.X);
     /// <summary>Matches the destination screen's vertical coordinate at offset seven.</summary>
-    private static void VerifyDoorHeaderDestinationScreenY(SuperMetroidAddressSpace rom) => VerifyDoorHeaderField(rom, 7, 1, header => header.DestinationScreen.Y);
-    /// <summary>Matches the two-byte Samus transition distance at offset eight.</summary>
-    private static void VerifyDoorHeaderSamusDistance(SuperMetroidAddressSpace rom) => VerifyDoorHeaderField(rom, 8, 2, header => header.SamusDistance);
-    /// <summary>Matches the setup-code word and the Ceres Mode 7 selection predicate at offset ten.</summary>
-    private static void VerifyDoorHeaderSetupCodePointer(SuperMetroidAddressSpace rom) => VerifyDoorHeaderField(rom, 10, 2, header => (ushort)header.SetupCodePointer);
+    private static void VerifyDoorHeaderDestinationScreenY(CartridgeImportAddressSpace rom) => VerifyDoorHeaderField<int>(rom, 7, 1, raw => raw, header => header.DestinationScreen.Y);
+    /// <summary>The two-byte Samus-distance word at offset eight decodes to the compiled push speed.</summary>
+    private static void VerifyDoorHeaderSamusSpeed(CartridgeImportAddressSpace rom) =>
+        VerifyDoorHeaderField(rom, 8, 2, raw => DoorRecordCodec.DecodeSamusSpeed(checked((ushort)raw)), header => header.SamusSpeed);
 
-    /// <summary>Reads one physical field for every door and compares the compiled typed projection.</summary>
-    private static void VerifyDoorHeaderField(SuperMetroidAddressSpace rom, int offset, int width,
-        Func<CartridgeDoorHeader, int> field)
+    /// <summary>
+    /// The setup word at offset ten names the compiled setup routine, and only the Ceres elevator shaft's routine
+    /// selects the turning-floor view.
+    /// </summary>
+    private static void VerifyDoorHeaderSetupRoutine(CartridgeImportAddressSpace rom)
     {
-        foreach (ushort pointer in EnumerateRetailDoorPointers())
+        VerifyDoorHeaderField(rom, 10, 2,
+            raw => DoorIdentityWords.SetupRoutines.Decode(checked((ushort)raw), "door setup routine"), header => header.Setup);
+        foreach (ushort pointer in RetailDoorHeaderCatalog.EnumeratePointers())
+        {
+            DoorDefinition door = DoorDefinitions.Get(pointer);
+            AssertEqual(door.Setup == DoorSetupDefinitions.CeresElevatorShowsTurningFloor,
+                door.Setup.RoomEvent == DoorRoomEvent.ShowsTurningFloor,
+                "only the Ceres elevator door's setup shows the shaft as a turning floor");
+        }
+    }
+
+    /// <summary>Reads one physical field for every door, decodes it, and compares the compiled typed projection.</summary>
+    private static void VerifyDoorHeaderField<T>(CartridgeImportAddressSpace rom, int offset, int width,
+        Func<int, T> decode, Func<DoorDefinition, T> field)
+    {
+        foreach (ushort pointer in RetailDoorHeaderCatalog.EnumeratePointers())
         {
             int address = (0x830000 | pointer) + offset;
-            int expected = DoorHeaderFieldRomByte(rom, address);
-            if (width == 2) expected |= SnesLittleEndian.Word(0, DoorHeaderFieldRomByte(rom, address + 1));
-            CartridgeDoorHeader actual = DoorDefinitions.Get(pointer);
-            AssertEqual(expected, field(actual), $"Door {pointer:X4} native field at {offset}");
-            if (offset == 10)
-                AssertEqual(expected == 0xe4e0, actual.UsesCeresElevatorMode7,
-                    "Door setup selection preserves the Ceres Mode7 consumer predicate");
+            int raw = DoorHeaderFieldRomByte(rom, address);
+            if (width == 2) raw |= LittleEndianBytes.Word(0, DoorHeaderFieldRomByte(rom, address + 1));
+            DoorDefinition actual = DoorDefinitions.Get(pointer);
+            AssertEqual(decode(raw), field(actual), $"Door {pointer:X4} native field at {offset}");
         }
     }
 
     /// <summary>Reads one original door-header byte for field-level comparison.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for door header field")]
-    private static byte DoorHeaderFieldRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
+    private static byte DoorHeaderFieldRomByte(CartridgeImportAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
 }

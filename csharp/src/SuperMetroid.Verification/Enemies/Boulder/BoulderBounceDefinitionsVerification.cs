@@ -1,9 +1,10 @@
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Boulder;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.World;
+using SuperMetroid.Verification.Harness;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 
 namespace SuperMetroid.Verification.Enemies.Boulder;
 
@@ -11,39 +12,41 @@ namespace SuperMetroid.Verification.Enemies.Boulder;
 internal static class BoulderBounceDefinitionsVerification
 {
     /// <summary>Compares the three native words and verifies the zero-counter bounce enters rolling with Y position preserved.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for compiled Boulder bounces")]
-    internal static void VerifyCompiledBoulderBounces(SuperMetroidAddressSpace rom)
+    internal static void VerifyCompiledBoulderBounces(CartridgeImportAddressSpace rom)
     {
-        var enemies = new RoomEnemySystem(new EnemySession());
-        Action<RoomEnemySlot, BoulderEnemyState, RoomLevelData> fall = enemies.BoulderBehavior.RunBoulderFalling;
-        var blocks = new ushort[64];
-        Array.Fill(blocks, (ushort)0x8000, 32, 32);
-        var level = new RoomLevelData(new Extent16<RoomBlocks>(8, 8), new RoomLevelPlanes(blocks, new byte[64], new ushort[64]), new byte[8]);
-        RoomEnemySlot actor = enemies.SlotTable.Slots[0];
-        var state = new BoulderEnemyState();
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom());
+        Action<RoomEnemyPlace, BoulderEnemyState, RoomLevelData> fall = (fixturePlace, fixtureArg1, fixtureArg2) => enemies.BoulderBehavior.RunBoulderFalling(fixturePlace.HeldOccupant(), fixturePlace, fixtureArg1, fixtureArg2);
+        RoomLevelData level = VerificationHelpersVerification.CreateSolidRowsRoom(new(8, 8), firstSolidRow: 4, solidRowCount: 4);
+        RoomEnemyPlace actor = enemies.Places.InUpdateOrder[0];
+        var state = new BoulderEnemyState(BoulderAction.WaitingForSamus);
+        // The fall reads the placement's roll where it uses it (#2476): an ordinary boulder, which bounces at each impact.
+        actor.BindPlaced(EnemyDefinitionId.Boulder, new BoulderSpawnSettings(TriggerHeight: 8, TriggerReach: 8, Start: new BoulderStart.FallsFrom(1), Roll: HorizontalDirection.Right, FirstImpact: BoulderImpact.BouncesOn));
         actor.Position = actor.Position.WithWholeX(40);
         actor.Radius = new(8, 8);
-        for (ushort counter = 0; counter <= 2; counter++)
+        for (int impactsSoFar = 0; impactsSoFar < BoulderBounces.ImpactCount; impactsSoFar++)
         {
-            int address = 0xa686f1 + (counter - 1) * 2;
-            ushort expected = CartridgeImportSource.Require(rom).ReadCartridgeWord(address);
-            AssertEqual(expected, BoulderBounceDefinitions.SpeedIndex(counter), "Boulder native leading-zero/bounce word");
+            // The cartridge's table is indexed by the bounces left, two for the first impact and zero for the last.
+            int bouncesLeft = BoulderBounces.ImpactCount - 1 - impactsSoFar;
+            int address = 0xa686f1 + (bouncesLeft - 1) * 2;
+            ushort expected = rom.ReadCartridgeWord(address);
+            AssertEqual(expected, BoulderBounces.RestartPlace(impactsSoFar).InTwoHundredFiftySixthsOfMark, "Boulder native leading-zero/bounce word");
             actor.Position = actor.Position.WithY(new(55, 0));
-            state.BounceCounter = NativeCountdown.FromRaw(counter);
-            state.BounceSpeedAccumulator = 0x2000;
-            state.Function = BoulderAiFunction.Falling;
+            state.ImpactsSoFar = impactsSoFar;
+            state.BounceCurvePlace = QuadraticSpeedCurvePlace.FromMarks(32);
+            state.Action = BoulderAction.Falling;
             fall(actor, state, level);
-            AssertEqual(expected, state.BounceSpeedAccumulator, "Boulder real collision installs compiled sample without bus");
-            AssertEqual(unchecked((ushort)(counter - 1)), state.BounceCounter.RawValue, "Boulder native bounce underflow");
-            AssertEqual(counter == 0 ? BoulderAiFunction.Rolling : BoulderAiFunction.Rebound,
-                state.Function, "Boulder last collision enters rolling");
-            if (counter == 0)
+            AssertEqual(expected, state.BounceCurvePlace.InTwoHundredFiftySixthsOfMark, "Boulder real collision installs compiled sample without bus");
+            AssertEqual(impactsSoFar + 1, state.ImpactsSoFar, "Boulder counts the impact");
+            bool last = impactsSoFar == BoulderBounces.ImpactCount - 1;
+            AssertEqual(last ? BoulderAction.Rolling : BoulderAction.Rebound,
+                state.Action, "Boulder last collision enters rolling");
+            if (last)
             {
                 AssertEqual(actor.Position.Y, state.PreviousY, "Boulder rolling Y and subpixel handoff");
             }
         }
-        AssertThrows<ArgumentOutOfRangeException>(() => BoulderBounceDefinitions.SpeedIndex(3), "Boulder unsupported bounce count");
-        AssertThrows<ArgumentOutOfRangeException>(() => BoulderBounceDefinitions.SpeedIndex(ushort.MaxValue), "Boulder underflow is not another bounce");
-        Console.WriteLine("Boulder bounce definitions: all three native words and real solid-floor collisions match without a bus, including zero-to-FFFF rolling handoff.");
+        AssertThrows<ArgumentOutOfRangeException>(() => BoulderBounces.RestartPlace(BoulderBounces.ImpactCount), "Boulder has no impact after rolling");
+        AssertThrows<ArgumentOutOfRangeException>(() => BoulderBounces.RestartPlace(-1), "Boulder has no impact before the first");
+        Console.WriteLine("Boulder bounce definitions: all three native words and real solid-floor collisions match without a bus, including the zero-to-minus-one rolling handoff.");
     }
 }

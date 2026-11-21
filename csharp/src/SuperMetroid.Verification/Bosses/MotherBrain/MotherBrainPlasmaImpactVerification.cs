@@ -1,5 +1,4 @@
 using SuperMetroid.Verification.Samus.Projectiles;
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
 using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.Core.Enemies;
@@ -11,6 +10,7 @@ namespace SuperMetroid.Verification.Bosses.MotherBrain;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.World;
+using SuperMetroid.Core.Progression;
 
 /// <summary>Checks Mother Brain head damage and shot removal after a charged Plasma impact.</summary>
 internal static class MotherBrainPlasmaImpactVerification
@@ -18,73 +18,76 @@ internal static class MotherBrainPlasmaImpactVerification
     /// <summary>Confirms one accepted hit, recoil, immunity, first-form restriction, and later Hyper Beam behavior.</summary>
     internal static int VerifyMotherBrainPlasmaImpact()
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        var head = enemies.SlotTable.Slots[1];
-        head.Bind(EnemyDefinitionId.MotherBrainHead, head.Definition);
-        head.Bind(head.EnemyDefinitionPointer, RoomEnemyDefinitionCatalog.Get(head.EnemyDefinitionPointer));
-        head.Properties = head.Properties.With(EnemyProperties.BlocksPlasmaBeam);
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        var head = enemies.Places.InUpdateOrder[1];
+        head.Bind(EnemyDefinitionId.MotherBrainHead, head.KeptDefinition);
+        head.Bind(head.HeldOccupant().DefinitionId, RoomEnemyDefinitionLookup.Get(head.HeldOccupant().DefinitionId));
+        head.Contact = head.Contact.With(EnemyContact.BlocksPlasmaBeam);
         head.Position = head.Position.WithWhole(new(128, 128));
         head.Radius = new(16, 16);
-        head.Frame = EnemyFrameId.MotherBrainBodyOamInitialDummy;
+        head.Frame = EnemyFrameId.MotherBrainBrainHitArea;
         head.Health = 18000;
-        var state = new MotherBrainEnemyState(enemies.SlotTable.Slots[0]) { Head = head, Form = MotherBrainForm.SecondPhase, WalkCounter = MotherBrainWalkCredit.Of(4096) };
-        enemies.MotherBrainEncounter.MotherBrain = state;
-        ((List<int>)enemies.ProcessingWindow.InteractiveEnemyIndexes).Add(head.NativeIndex);
-        var samus = new SamusState();
-        var shots = new SamusProjectileSystem(new BeamChargeState(), SamusProjectileResidue.None) { Animation = { FrameBindings = InstalledFixtures.Projectiles.FrameBindings } };
-        var bombs = new SamusBombProjectileSystem();
-        var shot = shots.Slots[0];
+        var state = new MotherBrainEnemyState(enemies.Places.InUpdateOrder[0].BoundFor(EnemyDefinitionId.MotherBrainBody), head, new MotherBrainWalkCounter(), new MotherBrainBurstCycle(), new MotherBrainBrainAnimation(), RoomWarningFixtures.Zebes()) { Form = MotherBrainForm.SecondPhase, WalkCounter = MotherBrainWalkCredit.Of(4096) };
+        enemies.MotherBrainEncounter.BeginAsSetUp(state, head);
+        ((List<RoomEnemyOccupant>)enemies.ProcessingWindow.InteractiveEnemies).Add(head.HeldOccupant());
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork());
+        var shots = new SamusProjectileSystem(GameplayAudioRequests.Standalone(), new BeamChargeState(), InstalledFixtures.SamusOverreads, new LeftBeamStartFromLastShot(SamusProjectileSystem.PlaceCount), new SamusShotCount(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork(projectileFrames: InstalledFixtures.Projectiles.FrameBindings), new global::SuperMetroid.Core.Fx.RoomEarthquake());
+        var bombs = new SamusBombProjectileSystem(GameplayAudioRequests.Standalone(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork());
+        var shot = shots.Shots[0];
         SeedChargedPlasma();
-        AssertEqual(1, Hit(), "Charged Plasma produces one accepted head impact");
+        Hit();
         AssertEqual(17550, head.Health, "Native charged vulnerability applies exactly one 450-damage hit");
         // The bank-$A0 walker only marks the shot; the next projectile pass removes it (#1269).
-        AssertTrue(shot.PackedDirection.HasLowByteLifecycleState,
+        AssertTrue(shot.IsSpent,
             "Mother Brain plasma-blocking property marks the shot for removal");
         AssertEqual(MotherBrainWalkCredit.Of(4096 - MotherBrainWalkCredit.StepCredit), state.WalkCounter,
             "Accepted beam spends one step of walk credit");
-        AssertEqual(EnemyShotTiming.PlasmaInvincibilityFrames, head.InvincibilityTimer.RawValue,
+        AssertEqual(EnemyCollisionDefinitions.PlasmaShotInvincibilityUpdates, head.Invincibility.UpdatesLeft,
             "The no-death damage tail grants Plasma's hit immunity");
-        var level = CreateRoom(new(16, 16), new ushort[256], new byte[256]);
+        var level = CreateEmptyRoom(new(16, 16));
         for (int frame = 0; frame < 3; frame++)
         {
-            shots.StepFrame(new SamusTerrain { Level = level }, samus, new ProjectileButtonInput { ControllerInput = 0, ControllerNewInput = 0 }, Position16<RoomPixels>.Zero, bombs, projectileProducerEnabled: false);
-            AssertEqual(0, Hit(), "The same shot cannot damage the head on a subsequent frame");
+            shots.HandleShots(new SamusTerrain { Level = level, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, samus, Position16<RoomPixels>.Zero, bombs, new SharedGameState(new SharedRandom()));
+            Hit();
             AssertEqual(17550, head.Health, "Later overlap preserves health after the one impact");
             AssertEqual(MotherBrainWalkCredit.Of(4096 - MotherBrainWalkCredit.StepCredit), state.WalkCounter,
                 "Later overlap does not spend walk credit again");
         }
         // Later checks are new shots after that immunity has run out.
-        head.InvincibilityTimer = NativeCountdown.Start(0);
+        head.Invincibility.End();
         state.Form = MotherBrainForm.Glass;
         SeedChargedPlasma();
         Hit();
         AssertEqual(17550, head.Health, "First form retains its missile-only damage restriction");
-        head.InvincibilityTimer = NativeCountdown.Start(0);
+        head.Invincibility.End();
         state.Form = MotherBrainForm.ThirdPhase;
-        state.RainbowBeamSequence = new MotherBrainRainbowBeamAttackSequence();
-        state.RainbowBeamSequence.State.Body.Form = MotherBrainForm.ThirdPhase;
+        MotherBrainRainbowBeamAttackSequence lateFight = state.BeginLateFight();
+        lateFight.Encounter.Form = MotherBrainForm.ThirdPhase;
         // The sequence shares the encounter's walk credit (#1388); recoil needs less than the Hyper Beam's cost.
         state.WalkCounter = MotherBrainWalkCredit.Empty;
-        SeedChargedPlasma();
-        shot.Type = 0x9018; shot.Damage = 1000; shot.PreInstruction = SamusProjectilePreInstruction.HyperBeam;
+        Seed(1000);
+        shot.HeldShot().Behavior = SamusShotBehaviors.HyperBeam;
         // The first case's Plasma hit left the head invincible; $A0:A17C skips it until the
         // timer expires, so this case starts once that immunity has run out.
-        head.InvincibilityTimer = NativeCountdown.Start(0);
-        AssertEqual(1, Hit(), "Hyper Beam still accepts its later-form damage callback");
+        head.Invincibility.End();
+        Hit();
         AssertEqual(16550, head.Health, "Hyper Beam retains its native charged damage selection");
-        AssertEqual(MotherBrainPhase3NeckPhase.SetupHyperBeamRecoil, state.RainbowBeamSequence.ThirdPhaseFight.Phase3NeckPhase,
+        AssertEqual(MotherBrainPhase3NeckPhase.StartHyperBeamRecoil, global::SuperMetroid.Core.PrivateState.Get<global::SuperMetroid.Core.Bosses.MotherBrain.MotherBrainThirdPhaseFight, global::SuperMetroid.Core.Bosses.MotherBrain.MotherBrainPhase3NeckPhase>(lateFight.ThirdPhaseFight, "Phase3NeckPhase"),
             "Hyper Beam retains its phase-three recoil transition");
-        AssertTrue(shot.PackedDirection.HasLowByteLifecycleState, "Hyper Beam also obeys the head collision property");
+        AssertTrue(shot.IsSpent, "Hyper Beam also obeys the head collision property");
         Console.WriteLine("Mother Brain Plasma: one charged impact/damage event, no later-frame repeats, recoil and first-form restriction passed.");
         return 0;
 
-        int Hit() => enemies.Collision.ResolveOrdinaryProjectileHits(shots, bombs, samus);
-        void SeedChargedPlasma()
+        void Hit() => enemies.ResolveShotsOnInteractiveEnemies(shots, bombs, SuperMetroid.Core.Progression.AreaId.Crateria, samus);
+        void SeedChargedPlasma() => Seed(450);
+        void Seed(int damage)
         {
-            shot.Type = 0x8018; shot.Damage = 450; shot.Direction = 2;
-            shot.Position = shot.Position.WithWhole(new(128, 128)); shot.Radius = new(4, 4);
-            shot.Cursor = ProjectileFixtureCursors.Active; shot.InstructionTimer = NativeCountdown.Start(1);
-            shot.PreInstruction = SamusProjectilePreInstruction.NoWaveBeam;
+            // Each case fires a new shot into the place, ending the one the last case left flying.
+            shot.End();
+            shot.Occupy(SamusProjectileType.Beam(SamusBeamCombination.Plasma, charged: true), damage); shot.HeldShot().Direction = SamusProjectileDirection.Right;
+            shot.HeldShot().Position = shot.Position.WithWhole(new(128, 128)); shot.HeldShot().Radius = new(4, 4);
+            shot.HeldShot().Animation = ProjectileFixturePlaybacks.Active();
+            shot.HeldShot().Behavior = SamusShotBehaviors.Beam;
         }
     }
 

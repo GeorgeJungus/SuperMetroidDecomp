@@ -1,63 +1,65 @@
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Rooms;
 namespace SuperMetroid.Core.Fx;
 
 /// <summary>
-/// FX $24's state: the flash clock that <c>$88:B07C</c> initializes and its pre-instruction <c>$88:B0BC</c> steps, and
-/// the darkness level the dying Firefleas advance. The cartridge keeps these in WRAM (<c>$7E:1778</c>, <c>$177A</c>,
-/// <c>$177E</c>); the room FX state owns them for the session, so a room load does not reset them.
+/// The Fireflea room effect's state: where its flash stands (<see cref="FirefleaFlashAnimations"/>), which its per-frame
+/// behaviour plays on, the darkness the dying Firefleas bring, and the shade it publishes (<see cref="Tint"/>). A Fireflea
+/// room's effect creates it as the room loads, showing its flash's first look in an undarkened room, and it lives as long
+/// as that room (#2053, #2367).
 /// </summary>
+[RoomLifetime]
 public sealed class FirefleaFxState
 {
+    /// <summary>Where the flash plays on from while the darkness holds it: its brightest look.</summary>
+    private static readonly AnimationPlace HeldFlash = FirefleaFlashAnimations.Segments.PlaceOfFrame(
+        FirefleaFlashAnimations.Flashing, FirefleaFlashSegment.Flashing, FirefleaFlashShade.Brightest);
+
     /// <summary>
-    /// <c>FirefleaFlashing_Timer</c>: frames until the next flashing-index step, held while time is frozen. A step
-    /// that reaches zero restarts it; one that starts from zero, before the FX initializes, wraps instead.
+    /// The flash's animation (#2488), played by the shared player: each look shows for its updates, which frozen time holds.
     /// </summary>
-    public NativeCountdown Timer { get; private set; }
+    private readonly ShowingAnimationPlayer<FirefleaFlashSegment, FirefleaFlashShade, NoAnimationCue> flash =
+        ShowingAnimationPlayer<FirefleaFlashSegment, FirefleaFlashShade, NoAnimationCue>.StartShowing(FirefleaFlashAnimations.Segments, FirefleaFlashAnimations.Flashing);
 
-    /// <summary><c>FirefleaFlashing_Index</c>: the current flashing-table element index, 0 through 11.</summary>
-    public int Index { get; private set; }
+    /// <summary>Starts the flash on its first look, held for its updates, in a room no Fireflea death has darkened.</summary>
+    public FirefleaFxState() => Tint = Shade(Flash, Darkness);
 
-    /// <summary><c>FirefleaFlashing_DarknessLevel</c>: the level published from the enemy-owned death counter, an even darkness-table byte offset 0 through 12.</summary>
-    public int Darkness { get; private set; }
+    /// <summary>The flash's look the room shows: it brightens over its first looks and dims over its last.</summary>
+    private FirefleaFlashShade Flash => flash.Showing;
 
-    /// <summary>Seeds the initial flash duration, first shade index, and undarkened room state.</summary>
-    internal void Initialize()
+    /// <summary>The darkness published from the enemies' count of Firefleas killed.</summary>
+    private FirefleaDarkness Darkness { get; set; }
+
+    /// <summary>
+    /// The shade Fireflea darkness subtracts from the room, grey on the game's fade scale: the flash's look plus the
+    /// darkness's level, as the last unfrozen step chose it. A frozen step keeps it.
+    /// </summary>
+    public RgbColor Tint { get; private set; }
+
+    /// <summary>
+    /// Samples the enemies' darkness, and unless frozen plays the flash on and chooses the room's <see cref="Tint"/> from the
+    /// flash's look and the darkness's level. When the flash's next look is due once the darkness holds the flash, the room
+    /// shows its brightest look, from which a flash that resumes plays on.
+    /// </summary>
+    internal void Step(bool frozen, FirefleaDarkness darkness)
     {
-        Timer = NativeCountdown.Start(FirefleaFxDefinitions.FlashDuration);
-        Index = 0;
-        Darkness = 0;
+        Darkness = darkness;
+        if (frozen) return;
+        if (darkness.HoldsFlash)
+            flash.StepPlayingOnFrom(HeldFlash);
+        else
+            flash.Step();
+
+        Tint = Shade(Flash, darkness);
     }
 
     /// <summary>
-    /// Samples enemy-owned darkness, advances the flash clock unless frozen, and writes the shared fixed colour using
-    /// native 16-bit shade addition, including the seventh offset value.
+    /// The grey of <paramref name="flash"/> deepened by <paramref name="darkness"/>: the two fade levels add, and their sum
+    /// never passes the scale's full level.
     /// </summary>
-    internal void Step(FixedColorState fixedColor, bool frozen, int darkness)
+    private static RgbColor Shade(FirefleaFlashShade flash, FirefleaDarkness darkness)
     {
-        Ensure.NotNull(fixedColor);
-        Darkness = darkness;
-        if (frozen) return;
-        NativeWordCounterStep step = Timer.Decrement();
-        NativeCountdown timer = step.Remaining;
-        int index = Index;
-        if (step.IsZero)
-        {
-            timer = NativeCountdown.Start(FirefleaFxDefinitions.FlashDuration);
-            if (unchecked((short)(darkness - FirefleaFxDefinitions.SteadyDarknessThreshold)) < 0)
-            {
-                index++;
-                if (index >= FirefleaFxDefinitions.FlashCount) index = 0;
-            }
-            else index = FirefleaFxDefinitions.SteadyFlashIndex;
-            Index = index;
-        }
-        Timer = timer;
-
-        ushort combined = unchecked((ushort)(
-            FirefleaFxDefinitions.FlashingShade(index) +
-            FirefleaFxDefinitions.DarknessShade(darkness)));
-        byte shade = SnesLittleEndian.HighByte(combined);
-        fixedColor.Green = (byte)(shade | FirefleaFxDefinitions.FixedColorGreenBits);
-        fixedColor.Blue = (byte)(shade | FirefleaFxDefinitions.FixedColorBlueBits);
-        fixedColor.Red = (byte)(shade | FirefleaFxDefinitions.FixedColorRedBits);
+        return FadeLevelColour.Grey(flash.Level + darkness.Level).ToColour();
     }
 }

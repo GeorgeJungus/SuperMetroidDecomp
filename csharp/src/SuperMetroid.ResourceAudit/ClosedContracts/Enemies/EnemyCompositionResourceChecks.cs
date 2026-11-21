@@ -1,18 +1,18 @@
-using SuperMetroid.Core.World.Artwork;
+using SuperMetroid.AssetExtraction.World.Artwork;
 using System.Text.Json;
-using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Enemies.Artwork;
+using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.Core.Enemies.Drawing;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.Cartridge;
 
 namespace SuperMetroid.ResourceAudit.ClosedContracts.Enemies;
 
 /// <summary>Shared focused confirmation for identified ordinary enemy composition omissions.</summary>
 internal static class EnemyCompositionResourceChecks
 {
-    /// <summary>Checks a compiled enemy family has every selected composition and legacy overrides inherit new stock art.</summary>
-    public static void Run(string family, byte bank, ReadOnlySpan<ushort> operands,
-        int familyFrameCount, int previousVersion, int previousFrameCount, int? familyStart = null)
+    /// <summary>Checks a compiled enemy family has every selected composition.</summary>
+    public static void Run(string family, byte bank, ReadOnlySpan<ushort> operands, int familyFrameCount)
     {
         // Construct only presentation data. The dependency is selected by the
         // compiled program, not by a room probe or an animation search.
@@ -23,76 +23,60 @@ internal static class EnemyCompositionResourceChecks
                 $"compiled {family} visual operand {operand:X4} must resolve");
             spritemaps.Add(pointer);
         }
-        RunSpritemaps(family, bank, spritemaps, familyFrameCount, previousVersion, previousFrameCount, familyStart);
+        RunSpritemaps(family, bank, spritemaps, familyFrameCount);
     }
 
     /// <summary>Checks the compositions a typed program shows (#641), as <see cref="Run"/> does for resolved operands.</summary>
-    public static void RunSpritemaps(string family, byte bank, IEnumerable<ushort> spritemaps,
-        int familyFrameCount, int previousVersion, int previousFrameCount, int? familyStart = null)
+    public static void RunSpritemaps(string family, byte bank, IEnumerable<ushort> spritemaps, int familyFrameCount)
     {
         var pointers = new HashSet<ushort>();
         foreach (ushort pointer in spritemaps)
         {
-            if (CommonEnemyEmptyExtendedFrameDefinitions.HasEmptySpritemap(bank, pointer)) continue;
+            if (CommonEnemyEmptyFrameToolingDefinitions.HasEmptySpritemap(bank, pointer)) continue;
             pointers.Add(pointer);
         }
-        EnemySpritemapDefinition[] expected = EnemySpritemapDefinitions.Frames.ToArray();
+        EnemyFrameName[] expected = EnemySpritemapDefinitions.Frames.ToArray();
         var document = new EnemySpritemapDocument
         {
-            Version = (int)EnemySpritemapSchema.Current,
+            Version = EnemySpritemapSchema.Revision,
             Frames = expected.ToDictionary(frame => frame.Name,
                 frame => new[] { Part(frame.Pointer & 0x7f) }, StringComparer.Ordinal),
             DisplayFrames = expected.ToDictionary(frame => frame.Name, frame => frame.Name, StringComparer.Ordinal),
         };
         EnemySpritemapCatalog stock = Load(document);
+        // A record that stores another family's picture again shows that frame's composition, stored at the frame's own
+        // record (#2327); the family's own frames are the records it shows that are their frames' own.
+        var own = new HashSet<ushort>();
         foreach (ushort pointer in pointers)
         {
             Require(stock.TryGetDisplay(bank, pointer, out var parts),
                 $"{family} sprite {bank:X2}:{pointer:X4} must load through the production display binding");
-            Require(parts.Length == 1 && parts[0].X.SignedOffset == (pointer & 0x7f),
+            SnesAddress stored = EnemyFrameCartridgeLookup.Of(EnemyFrameCartridgeLookupTooling.TryFrameAt(bank, pointer)
+                ?? throw new InvalidOperationException($"{family} sprite {bank:X2}:{pointer:X4} shows no installed frame."));
+            Require(parts.Length == 1 && parts[0].Offset.X == (stored.Offset & 0x7f),
                 $"{family} sprite {pointer:X4} must retain its selected composition");
+            if (stored.Bank == bank && stored.Offset == pointer)
+                own.Add(pointer);
         }
-        Require(pointers.Count == familyFrameCount,
+        Require(own.Count == familyFrameCount,
             "the selected frame set must match the documented native family");
-        int firstFamilyFrame = familyStart ?? previousFrameCount;
-        Require(expected.Skip(firstFamilyFrame).Take(familyFrameCount).All(frame =>
-            frame.Bank == bank && pointers.Contains(frame.Pointer)) &&
-            expected.Skip(firstFamilyFrame).Take(familyFrameCount).Select(frame => frame.Pointer).Distinct().Count() == pointers.Count,
-            "the family's schema append must contain exactly the identified missing identities");
-        EnemySpritemapDefinition edited = expected[0];
-        EnemySpritemapDefinition[] previous = expected[..previousFrameCount];
-        var legacy = document with
-        {
-            Version = previousVersion,
-            Frames = previous.ToDictionary(frame => frame.Name,
-                frame => frame == edited ? new[] { Part(-1) } : document.Frames[frame.Name], StringComparer.Ordinal),
-            DisplayFrames = previous.ToDictionary(frame => frame.Name, frame => frame.Name, StringComparer.Ordinal),
-        };
-        EnemySpritemapCatalog merged = Load(legacy, stock);
-        Require(merged.TryGetDisplay(edited.Bank, edited.Pointer, out var oldParts) &&
-            oldParts[0].X.SignedOffset == -1, "previous-schema edits must survive inheritance");
-        foreach (ushort pointer in pointers)
-            Require(merged.TryGetDisplay(bank, pointer, out var parts) &&
-                parts[0].X.SignedOffset == (pointer & 0x7f), "legacy overrides must inherit every new stock frame");
-        bool rejected = false;
-        try { _ = Load(legacy); }
-        catch (InvalidDataException) { rejected = true; }
-        Require(rejected, "incomplete previous-schema stock must request repair rather than silently omit frames");
-        Console.WriteLine($"{family} resources: all {pointers.Count} compositions load; legacy edits survive, new stock inherits, incomplete stock is rejected.");
+        // The document holds the family's frames by name (#2556): each of its own records is one frame of the document.
+        Require(expected.Where(frame => frame.Bank == bank && own.Contains(frame.Pointer)).Select(frame => frame.Pointer).Distinct().Count() == own.Count,
+            "the document must hold a frame for each of the family's own records");
+        Console.WriteLine($"{family} resources: all {pointers.Count} compositions load, {own.Count} of them the family's own.");
     }
 
     /// <summary>Creates one distinguishable synthetic sprite part for a composition binding.</summary>
     private static SpriteVisualPart Part(int x) => new()
     {
-        OffsetX = x, OffsetY = 0, Size = 8, Priority = 2, Palette = 0,
+        OffsetX = x, OffsetY = 0, Size = 8, Depth = SuperMetroid.Core.Assets.ActorDepth.BehindFrontParts, Palette = 0,
         TileColumn = 0, TileRow = 0, FlipX = false, FlipY = false,
     };
 
-    /// <summary>Loads a constructed composition document, optionally merging missing entries from stock.</summary>
-    private static EnemySpritemapCatalog Load(EnemySpritemapDocument document,
-        EnemySpritemapCatalog? stock = null) =>
+    /// <summary>Loads a constructed composition document.</summary>
+    private static EnemySpritemapCatalog Load(EnemySpritemapDocument document) =>
         EnemySpritemapDocuments.Load(new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(document,
-            new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase })), stock);
+            new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase })));
 
     /// <summary>Reports a failed composition resource contract with its specific reason.</summary>
     private static void Require(bool condition, string message)

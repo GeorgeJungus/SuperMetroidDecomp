@@ -1,4 +1,4 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Cartridge;
 
 namespace SuperMetroid.Core.Samus.Movement;
 
@@ -18,11 +18,10 @@ internal static class SamusAerialMovementAccess
             Ensure.NotNull(bus);
             Ensure.NotNull(samus);
 
-            samus.Kinematics.YSpeed =
-                SamusVerticalMotionDefinitions.Launch(SamusLiquidMedium.Air, highJump: false, kind: SamusLaunchKind.Jump);
+            samus.Kinematics.VerticalVelocity = SamusVerticalVelocity.Rising(
+                SamusVerticalMotion.Launch(SamusLiquidMedium.Air, highJump: false, kind: SamusLaunchKind.Jump));
             SamusAerialMovement.ApplyEquippedSpeedBoosterJumpBonus(samus);
             SamusAerialMovement.ConfigureDryAirGravity(bus, samus);
-            samus.Kinematics.YDirection = SamusVerticalDirection.Up;
         }
 
         /// <summary>
@@ -35,7 +34,7 @@ internal static class SamusAerialMovementAccess
             Ensure.NotNull(bus);
             Ensure.NotNull(samus);
             samus.Kinematics.YAcceleration =
-                SamusVerticalMotionDefinitions.Gravity(SamusLiquidMedium.Air);
+                SamusVerticalMotion.Gravity(SamusLiquidMedium.Air);
         }
     }
 }

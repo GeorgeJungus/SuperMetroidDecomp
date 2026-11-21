@@ -1,168 +1,93 @@
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.Frontend.Cinematics;
 using SuperMetroid.Core;
 using System.Security.Cryptography;
 using System.Text.Json;
-using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Spatial;
-using SuperMetroid.Core.Frontend.Ending;
 using SuperMetroid.Core.Frontend.Ending.Artwork;
-using SuperMetroid.Core.Frontend.Intro.Artwork;
-using SuperMetroid.Core.Rooms.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.AssetExtraction.Frontend.Intro;
 using SuperMetroid.AssetExtraction.Rooms;
+using SuperMetroid.AssetExtraction.Frontend.Ending.Artwork;
+using SuperMetroid.AssetExtraction.Frontend.Intro.Artwork;
+using SuperMetroid.AssetExtraction.Rooms.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Frontend.Ending;
 
-/// <summary>Extracts ending/reward character PNGs and the waiting-scene BG2 tilemap.</summary>
-[CpuBusBoundary("codec: ROM ending/reward OBJ characters and waiting-scene BG2 tilemap → ending object artwork")]
+/// <summary>
+/// Extracts the ending/reward character pages (#1636) and the maps and sprite compositions, whose entries are the original's
+/// packed tile and sprite placements (#1638), and their manifest (#1693), into the component's import data, which only the
+/// import reads; the installation holds only the pictures composed from them.
+/// </summary>
 public static class EndingObjectArtworkFiles
 {
-    /// <summary>Creates ending/reward PNG transports, BG2 map JSON, sprite-composition JSON, and a hashed manifest, checking character and map transfers round-trip to native bytes.</summary>
+    /// <summary>Creates ending/reward PNG transports, BG2 map JSON, sprite-composition JSON, and a hashed manifest.</summary>
     /// <param name="bus">Cartridge import source for compressed character/map streams and native cloud, explosion, text, reward, and logo spritemaps.</param>
-    /// <param name="directory">Destination directory, created if absent; artwork files and manifest must not already exist.</param>
+    /// <param name="directory">The component's directory; every file goes to its import-data directory, created if absent, and must not already exist there.</param>
     /// <param name="sourceCartridgeSha256">Source identity recorded in the manifest; installation loading requires the supported cartridge identity.</param>
-    /// <exception cref="InvalidDataException">A native source is too short, a PNG/map transfer changes its native bytes, or a sprite composition is invalid.</exception>
+    /// <exception cref="InvalidDataException">A native source is too short or a sprite composition is invalid.</exception>
     public static void Extract(ISnesAddressSpace bus, string directory,
         string sourceCartridgeSha256)
     {
         Ensure.NotNull(bus);
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceCartridgeSha256);
-        Directory.CreateDirectory(directory);
+        string importData = SuperMetroid.AssetExtraction.Installation.ImportDataDirectory.Of(directory);
+        Directory.CreateDirectory(importData);
         var hashes = new Dictionary<string, string>(StringComparer.Ordinal);
         Export(EndingObjectArtworkFormat.CloudFileName,
-            EndingCreditsRomData.Assets.EscapeCloudCharacters,
+            EndingSourceDefinitions.Artwork.EscapeCloudCharacters,
             EndingObjectArtworkFormat.CloudByteCount);
         Export(EndingObjectArtworkFormat.ExplosionFileName,
-            EndingCreditsRomData.Assets.EndingObjectCharacters,
+            EndingSourceDefinitions.Artwork.ExplosionObjectCharacters,
             EndingObjectArtworkFormat.ExplosionByteCount);
-        for (int index = 0; index < EndingObjectArtworkFormat.FragmentCount; index++)
-            Export(EndingObjectArtworkFormat.FragmentFileName(index),
-                EndingCreditsRomData.Assets.ObjectFragmentSource((EndingObjectFragmentId)index), EndingObjectArtworkFormat.FragmentByteCount);
+        foreach (EndingExplosionPicture picture in Ensure.EveryMemberOnce(EndingObjectArtworkFormat.ExplosionPictures))
+            ExportMap(EndingObjectArtworkFormat.FragmentFileName(picture),
+                EndingArtworkSources.ObjectFragment(picture), EndingObjectArtworkFormat.FragmentByteCount);
         Export(EndingObjectArtworkFormat.WaitingSamusFileName,
-            EndingCreditsRomData.Assets.WaitingForCreditsCharacters,
+            EndingSourceDefinitions.Artwork.WaitingForCreditsCharacters,
             EndingObjectArtworkFormat.RewardByteCount);
         Export(EndingObjectArtworkFormat.ShootingScreenFileName,
-            EndingCreditsRomData.Assets.ShootingScreenCharacters,
+            EndingSourceDefinitions.Artwork.ShootingScreenCharacters,
             EndingObjectArtworkFormat.RewardByteCount);
         Export(EndingObjectArtworkFormat.SuitlessSamusFileName,
-            EndingCreditsRomData.Assets.SuitlessSamusCharacters,
+            EndingSourceDefinitions.Artwork.SuitlessSamusCharacters,
             EndingObjectArtworkFormat.RewardByteCount);
         ExportMap(EndingObjectArtworkFormat.WaitingTilemapFileName,
-            EndingCreditsRomData.Assets.WaitingForCreditsTilemap,
+            EndingSourceDefinitions.Artwork.WaitingForCreditsTilemap,
             EndingObjectArtworkFormat.WaitingTilemapByteCount);
-        Export(EndingObjectArtworkFormat.PostCreditsFragmentAFileName,
-            EndingCreditsRomData.Assets.PostCreditsTileFragmentA,
-            EndingObjectArtworkFormat.PostCreditsFragmentAByteCount);
-        Export(EndingObjectArtworkFormat.PostCreditsFragmentBFileName,
-            EndingCreditsRomData.Assets.PostCreditsTileFragmentB,
-            EndingObjectArtworkFormat.PostCreditsFragmentBByteCount);
+        Export(EndingObjectArtworkFormat.TransformationCharactersFileName,
+            EndingSourceDefinitions.Artwork.TransformationCharacters,
+            EndingObjectArtworkFormat.TransformationCharactersByteCount);
+        ExportMap(EndingObjectArtworkFormat.TransformationMapFileName,
+            EndingSourceDefinitions.Artwork.TransformationTilemap,
+            EndingObjectArtworkFormat.TransformationMapByteCount);
         Export(EndingObjectArtworkFormat.PostShotLogoTileFileName,
-            EndingPostShotDefinitions.LogoTiles,
+            EndingSourceDefinitions.Artwork.PostShotLogoTiles,
             EndingObjectArtworkFormat.PostShotLogoTileByteCount);
         ExportMap(EndingObjectArtworkFormat.PostShotLogoMapFileName,
-            EndingPostShotDefinitions.LogoMap,
+            EndingSourceDefinitions.Artwork.PostShotLogoMap,
             EndingObjectArtworkFormat.PostShotLogoMapByteCount);
 
-        var cloudFrames = new Dictionary<string, SpriteVisualPart[]>(StringComparer.Ordinal);
-        foreach (SpriteFrameDefinition definition in EndingCloudSpriteDefinitions.Frames)
-            cloudFrames.Add(definition.Name, IntroCinematicSpriteFrameExtractor.Extract(
-                bus, definition.Pointer, definition.StockPartCount, definition.Name));
-        using (var sprites = new MemoryStream())
-        {
-            EndingCloudSpritePresentation.Write(sprites, new EndingCloudSpriteDocument
+        // Each sprite family's frames are its definitions' spritemaps; the completion text's typed steps come first, then the
+        // digits and the colon, as the editable file lists them.
+        WriteSprites(EndingCloudSpriteFormat.FileName, stream => EndingCloudSpritePresentation.Write(stream,
+            new EndingCloudSpriteDocument { Version = EndingCloudSpriteFormat.Version, Frames = Frames(EndingCloudSpriteDefinitions.Frames) }));
+        WriteSprites(EndingExplosionSpriteFormat.FileName, stream => EndingExplosionSpritePresentation.Write(stream,
+            new EndingExplosionSpriteDocument { Version = EndingExplosionSpriteFormat.Version, Frames = Frames(EndingExplosionSpriteDefinitions.Frames) }));
+        WriteSprites(EndingCompletionTextSpriteFormat.FileName, stream => EndingCompletionTextSpritePresentation.Write(stream,
+            new EndingCompletionTextSpriteDocument
             {
-                Version = EndingCloudSpriteFormat.Version,
-                Frames = cloudFrames,
-            });
-            byte[] file = sprites.ToArray();
-            string name = EndingCloudSpriteFormat.FileName;
-            using (var output = new FileStream(Path.Combine(directory, name),
-                       FileMode.CreateNew, FileAccess.Write))
-                output.Write(file);
-            hashes.Add(name, Convert.ToHexString(SHA256.HashData(file)));
-        }
-        var explosionFrames = new Dictionary<string, SpriteVisualPart[]>(StringComparer.Ordinal);
-        foreach (SpriteFrameDefinition definition in
-            EndingExplosionSpriteDefinitions.Frames)
-            explosionFrames.Add(definition.Name, IntroCinematicSpriteFrameExtractor.Extract(
-                bus, definition.Pointer, definition.StockPartCount, definition.Name));
-        using (var sprites = new MemoryStream())
-        {
-            EndingExplosionSpritePresentation.Write(sprites,
-                new EndingExplosionSpriteDocument
-                {
-                    Version = EndingExplosionSpriteFormat.Version,
-                    Frames = explosionFrames,
-                });
-            byte[] file = sprites.ToArray();
-            string name = EndingExplosionSpriteFormat.FileName;
-            using (var output = new FileStream(Path.Combine(directory, name),
-                       FileMode.CreateNew, FileAccess.Write))
-                output.Write(file);
-            hashes.Add(name, Convert.ToHexString(SHA256.HashData(file)));
-        }
-        var completionFrames = new Dictionary<string, SpriteVisualPart[]>(StringComparer.Ordinal);
-        foreach (SpriteFrameDefinition definition in
-            EndingCompletionTextSpriteDefinitions.Frames)
-            completionFrames.Add(definition.Name, IntroCinematicSpriteFrameExtractor.Extract(
-                bus, definition.Pointer, definition.StockPartCount, definition.Name));
-        using (var sprites = new MemoryStream())
-        {
-            EndingCompletionTextSpritePresentation.Write(sprites,
-                new EndingCompletionTextSpriteDocument
-                {
-                    Version = EndingCompletionTextSpriteFormat.Version,
-                    Frames = completionFrames,
-                });
-            byte[] file = sprites.ToArray();
-            string name = EndingCompletionTextSpriteFormat.FileName;
-            using (var output = new FileStream(Path.Combine(directory, name),
-                       FileMode.CreateNew, FileAccess.Write))
-                output.Write(file);
-            hashes.Add(name, Convert.ToHexString(SHA256.HashData(file)));
-        }
-        var rewardFrames = new Dictionary<string, SpriteVisualPart[]>(StringComparer.Ordinal);
-        foreach (SpriteFrameDefinition definition in EndingRewardSpriteDefinitions.Frames)
-            rewardFrames.Add(definition.Name, IntroCinematicSpriteFrameExtractor.Extract(
-                bus, definition.Pointer, definition.StockPartCount, definition.Name));
-        using (var sprites = new MemoryStream())
-        {
-            EndingRewardSpritePresentation.Write(sprites,
-                new EndingRewardSpriteDocument
-                {
-                    Version = EndingRewardSpriteFormat.Version,
-                    Frames = rewardFrames,
-                });
-            byte[] file = sprites.ToArray();
-            string name = EndingRewardSpriteFormat.FileName;
-            using (var output = new FileStream(Path.Combine(directory, name),
-                       FileMode.CreateNew, FileAccess.Write))
-                output.Write(file);
-            hashes.Add(name, Convert.ToHexString(SHA256.HashData(file)));
-        }
-        var logoFrames = new Dictionary<string, SpriteVisualPart[]>(StringComparer.Ordinal);
-        foreach (SpriteFrameDefinition definition in EndingLogoSpriteDefinitions.Frames)
-            logoFrames.Add(definition.Name, IntroCinematicSpriteFrameExtractor.Extract(
-                bus, definition.Pointer, definition.StockPartCount, definition.Name));
-        using (var sprites = new MemoryStream())
-        {
-            EndingLogoSpritePresentation.Write(sprites,
-                new EndingLogoSpriteDocument
-                {
-                    Version = EndingLogoSpriteFormat.Version,
-                    Frames = logoFrames,
-                });
-            byte[] file = sprites.ToArray();
-            string name = EndingLogoSpriteFormat.FileName;
-            using (var output = new FileStream(Path.Combine(directory, name),
-                       FileMode.CreateNew, FileAccess.Write))
-                output.Write(file);
-            hashes.Add(name, Convert.ToHexString(SHA256.HashData(file)));
-        }
+                Version = EndingCompletionTextSpriteFormat.Version,
+                Frames = TypedFrames(EndingCompletionTextSpriteDefinitions.Typings, EndingCompletionTextSpriteDefinitions.Frames),
+            }));
+        WriteSprites(EndingRewardSpriteFormat.FileName, stream => EndingRewardSpritePresentation.Write(stream,
+            new EndingRewardSpriteDocument { Version = EndingRewardSpriteFormat.Version, Frames = Frames(EndingRewardSpriteDefinitions.Frames) }));
+        WriteSprites(EndingLogoSpriteFormat.FileName, stream => EndingLogoSpritePresentation.Write(stream,
+            new EndingLogoSpriteDocument { Version = EndingLogoSpriteFormat.Version, Frames = Frames(EndingLogoSpriteDefinitions.Frames) }));
 
-        using var manifest = new FileStream(Path.Combine(directory,
+        using var manifest = new FileStream(Path.Combine(importData,
             EndingObjectArtworkFormat.ManifestFileName), FileMode.CreateNew,
             FileAccess.Write);
         JsonSerializer.Serialize(manifest,
@@ -171,8 +96,8 @@ public static class EndingObjectArtworkFiles
 
         void Export(string name, int source, int count)
         {
-            byte[] decompressed = RomDataReader.Decompress(CartridgeImportSource.Require(bus), source,
-                EndingCreditsRomData.Rendering.DecompressionLimit);
+            byte[] decompressed = RomDataReader.Decompress(bus, source,
+                EndingSourceDefinitions.Artwork.DecompressionLimit);
             if (decompressed.Length < count)
                 throw new InvalidDataException($"Ending OBJ source ${source:X6} is shorter than {name}'s native DMA.");
             byte[] native = decompressed.AsSpan(0, count).ToArray();
@@ -180,46 +105,96 @@ public static class EndingObjectArtworkFiles
                 IntroCinematicArtworkFormat.TileColumns, out Extent16<ImagePixels> size);
             using var png = new MemoryStream();
             IndexedPng.Write(png, size, pixels, SnesGraphics.DiagnosticPalette(16));
-            byte[] file = png.ToArray();
-            RoomCharacterAtlas compiled = RoomCharacterAtlas.Load(
-                new MemoryStream(file, writable: false), count);
-            if (!compiled.Transfer.Span.SequenceEqual(native))
-                throw new InvalidDataException($"Ending OBJ PNG {name} changed native character bytes.");
-            using (var output = new FileStream(Path.Combine(directory, name),
-                       FileMode.CreateNew, FileAccess.Write))
-                output.Write(file);
-            hashes.Add(name, Convert.ToHexString(SHA256.HashData(file)));
+            WriteFile(name, png.ToArray());
         }
 
         void ExportMap(string name, int source, int count)
         {
-            byte[] decoded = RomDataReader.Decompress(CartridgeImportSource.Require(bus), source,
-                EndingCreditsRomData.Rendering.DecompressionLimit);
+            byte[] decoded = RomDataReader.Decompress(bus, source,
+                EndingSourceDefinitions.Artwork.DecompressionLimit);
             if (decoded.Length < count)
                 throw new InvalidDataException($"Ending map source ${source:X6} is shorter than {name}'s native DMA.");
             byte[] native = decoded.AsSpan(0, count).ToArray();
-            byte[] json = RoomBackgroundTilemapExtractor.Encode(native);
-            RoomBackgroundTilemapAtlas compiled = RoomBackgroundTilemapAtlas.Load(
-                new MemoryStream(json, writable: false), count);
-            if (!compiled.Transfer.Span.SequenceEqual(native))
-                throw new InvalidDataException($"Ending map JSON {name} changed native BG2 words.");
-            using (var output = new FileStream(Path.Combine(directory, name),
-                       FileMode.CreateNew, FileAccess.Write))
-                output.Write(json);
-            hashes.Add(name, Convert.ToHexString(SHA256.HashData(json)));
+            WriteFile(name, RoomBackgroundTilemapExtractor.Encode(native));
+        }
+
+        // Each frame of a sprite family, in order, from the spritemap its definition's pose names.
+        Dictionary<string, SpriteVisualPart[]> Frames(IEnumerable<CinematicSpriteFrameDefinition> definitions) =>
+            TypedFrames([], definitions);
+
+        // Each typed step's frame, then each other frame of the family, in order, from the spritemaps they name.
+        Dictionary<string, SpriteVisualPart[]> TypedFrames(IEnumerable<EndingTypedStepDefinition> typings,
+            IEnumerable<CinematicSpriteFrameDefinition> definitions)
+        {
+            var frames = new Dictionary<string, SpriteVisualPart[]>(StringComparer.Ordinal);
+            foreach (EndingTypedStepDefinition step in typings)
+                frames.Add(step.Name, IntroCinematicSpriteFrameExtractor.Extract(
+                    bus, CinematicSpritemapSources.Of(step.Typed), step.StockPartCount, step.Name));
+            foreach (CinematicSpriteFrameDefinition definition in definitions)
+                frames.Add(definition.Name, IntroCinematicSpriteFrameExtractor.Extract(
+                    bus, CinematicSpritemapSources.Of(definition.Pose), definition.StockPartCount, definition.Name));
+            return frames;
+        }
+
+        // A sprite family's document as <paramref name="write"/> serializes it.
+        void WriteSprites(string name, Action<Stream> write)
+        {
+            using var sprites = new MemoryStream();
+            write(sprites);
+            WriteFile(name, sprites.ToArray());
+        }
+
+        // Writes a new import-data file and records its digest.
+        void WriteFile(string name, byte[] file)
+        {
+            using (var output = new FileStream(Path.Combine(importData, name), FileMode.CreateNew, FileAccess.Write))
+                output.Write(file);
+            hashes.Add(name, Convert.ToHexString(SHA256.HashData(file)));
         }
     }
 
-    /// <summary>Checks the complete stock manifest and file digests, then compiles per-file ending artwork and sprite-composition selections without cartridge access.</summary>
-    /// <param name="stockDirectory">Stock directory containing the ending/reward sheets, raw-fragment PNG transports, BG2 maps, sprite JSON, and provenance/digest manifest.</param>
-    /// <param name="overrideDirectory">Optional directory with independently selected replacement files; every absent file falls back to verified stock.</param>
-    /// <returns>The selected artwork and OAM-composition catalog, retaining fixed transfer sizes while actor instructions, timing, and palette selection remain engine-owned.</returns>
-    /// <exception cref="InvalidDataException">Manifest provenance or coverage, a stock digest, or a selected sheet, map, or sprite composition is invalid.</exception>
-    public static EndingObjectArtworkCatalog Load(string stockDirectory,
-        string? overrideDirectory)
+    /// <summary>
+    /// Checks the manifest's provenance and coverage, then compiles the ending's maps and sprite compositions with its
+    /// object characters from the component's import data <paramref name="importData"/> (#1636, #1693).
+    /// </summary>
+    /// <param name="importData">The component's import-data directory, holding the manifest, the character pages, maps and sprite JSON.</param>
+    /// <exception cref="InvalidDataException">Manifest provenance or coverage, or a page, map or sprite composition is invalid.</exception>
+    public static ImportEndingObjectArtwork LoadForImport(string importData)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(stockDirectory);
-        string manifestPath = Path.Combine(stockDirectory,
+        ArgumentException.ThrowIfNullOrWhiteSpace(importData);
+        EndingObjectArtworkParts parts = ReadParts(importData);
+        return new ImportEndingObjectArtwork(parts, new EndingObjectCharacters(
+            LoadSheet(EndingObjectArtworkFormat.CloudFileName, EndingObjectArtworkFormat.CloudByteCount),
+            LoadSheet(EndingObjectArtworkFormat.ExplosionFileName, EndingObjectArtworkFormat.ExplosionByteCount),
+            LoadSheet(EndingObjectArtworkFormat.WaitingSamusFileName, EndingObjectArtworkFormat.RewardByteCount),
+            LoadSheet(EndingObjectArtworkFormat.ShootingScreenFileName, EndingObjectArtworkFormat.RewardByteCount),
+            LoadSheet(EndingObjectArtworkFormat.SuitlessSamusFileName, EndingObjectArtworkFormat.RewardByteCount),
+            LoadSheet(EndingObjectArtworkFormat.TransformationCharactersFileName, EndingObjectArtworkFormat.TransformationCharactersByteCount),
+            LoadSheet(EndingObjectArtworkFormat.PostShotLogoTileFileName, EndingObjectArtworkFormat.PostShotLogoTileByteCount)));
+
+        RoomCharacterAtlas LoadSheet(string name, int expectedBytes)
+        {
+            string path = Path.Combine(importData, name);
+            try
+            {
+                return RoomCharacterAtlasPng.Read(new MemoryStream(File.ReadAllBytes(path), writable: false), expectedBytes);
+            }
+            catch (InvalidDataException error)
+            {
+                throw new InvalidDataException($"Invalid ending OBJ page {path}: {error.Message}", error);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Checks the manifest's provenance and coverage, then reads the maps and sprite compositions, all from the import data
+    /// <paramref name="importData"/> (#1638, #1693).
+    /// </summary>
+    /// <exception cref="InvalidDataException">Manifest provenance or coverage, or a map or sprite composition is invalid.</exception>
+    private static EndingObjectArtworkParts ReadParts(string importData)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(importData);
+        string manifestPath = Path.Combine(importData,
             EndingObjectArtworkFormat.ManifestFileName);
         Manifest manifest;
         try
@@ -235,14 +210,13 @@ public static class EndingObjectArtworkFiles
         [
             EndingObjectArtworkFormat.CloudFileName,
             EndingObjectArtworkFormat.ExplosionFileName,
-            .. Enumerable.Range(0, EndingObjectArtworkFormat.FragmentCount)
-                .Select(EndingObjectArtworkFormat.FragmentFileName),
+            .. EndingObjectArtworkFormat.ExplosionPictures.Select(EndingObjectArtworkFormat.FragmentFileName),
             EndingObjectArtworkFormat.WaitingSamusFileName,
             EndingObjectArtworkFormat.ShootingScreenFileName,
             EndingObjectArtworkFormat.SuitlessSamusFileName,
             EndingObjectArtworkFormat.WaitingTilemapFileName,
-            EndingObjectArtworkFormat.PostCreditsFragmentAFileName,
-            EndingObjectArtworkFormat.PostCreditsFragmentBFileName,
+            EndingObjectArtworkFormat.TransformationCharactersFileName,
+            EndingObjectArtworkFormat.TransformationMapFileName,
             EndingObjectArtworkFormat.PostShotLogoTileFileName,
             EndingObjectArtworkFormat.PostShotLogoMapFileName,
             EndingCloudSpriteFormat.FileName,
@@ -258,201 +232,46 @@ public static class EndingObjectArtworkFiles
             names.Any(name => !manifest.StockSha256.ContainsKey(name)))
             throw new InvalidDataException($"Ending OBJ manifest {manifestPath} does not describe this installation.");
 
-        return new EndingObjectArtworkCatalog(new EndingObjectArtworkParts { Clouds = LoadSheet(EndingObjectArtworkFormat.CloudFileName,
-                EndingObjectArtworkFormat.CloudByteCount), Explosion = LoadSheet(EndingObjectArtworkFormat.ExplosionFileName,
-                EndingObjectArtworkFormat.ExplosionByteCount), Fragments = Enumerable.Range(0, EndingObjectArtworkFormat.FragmentCount)
-                .Select(index => LoadSheet(EndingObjectArtworkFormat.FragmentFileName(index),
-                    EndingObjectArtworkFormat.FragmentByteCount))
-                .ToArray(), WaitingSamus = LoadSheet(EndingObjectArtworkFormat.WaitingSamusFileName,
-                EndingObjectArtworkFormat.RewardByteCount), ShootingScreen = LoadSheet(EndingObjectArtworkFormat.ShootingScreenFileName,
-                EndingObjectArtworkFormat.RewardByteCount), SuitlessSamus = LoadSheet(EndingObjectArtworkFormat.SuitlessSamusFileName,
-                EndingObjectArtworkFormat.RewardByteCount), WaitingTilemap = LoadMap(EndingObjectArtworkFormat.WaitingTilemapFileName,
-                EndingObjectArtworkFormat.WaitingTilemapByteCount), PostCreditsFragmentA = LoadSheet(EndingObjectArtworkFormat.PostCreditsFragmentAFileName,
-                EndingObjectArtworkFormat.PostCreditsFragmentAByteCount), PostCreditsFragmentB = LoadSheet(EndingObjectArtworkFormat.PostCreditsFragmentBFileName,
-                EndingObjectArtworkFormat.PostCreditsFragmentBByteCount), PostShotLogoTiles = LoadSheet(EndingObjectArtworkFormat.PostShotLogoTileFileName,
-                EndingObjectArtworkFormat.PostShotLogoTileByteCount), PostShotLogoMap = LoadMap(EndingObjectArtworkFormat.PostShotLogoMapFileName,
-                EndingObjectArtworkFormat.PostShotLogoMapByteCount), CloudSprites = LoadCloudSprites(), ExplosionSprites = LoadExplosionSprites(), CompletionTextSprites = LoadCompletionTextSprites(), RewardSprites = LoadRewardSprites(), LogoSprites = LoadLogoSprites() });
+        return new EndingObjectArtworkParts { Fragments = EndingObjectArtworkFormat.ExplosionPictures
+                .ToDictionary(picture => picture, picture => LoadMap(EndingObjectArtworkFormat.FragmentFileName(picture),
+                    EndingObjectArtworkFormat.FragmentByteCount)), WaitingTilemap = LoadMap(EndingObjectArtworkFormat.WaitingTilemapFileName,
+                EndingObjectArtworkFormat.WaitingTilemapByteCount), TransformationMap = LoadMap(EndingObjectArtworkFormat.TransformationMapFileName,
+                EndingObjectArtworkFormat.TransformationMapByteCount), PostShotLogoMap = LoadMap(EndingObjectArtworkFormat.PostShotLogoMapFileName,
+                EndingObjectArtworkFormat.PostShotLogoMapByteCount), CloudSprites = LoadSprites(EndingCloudSpriteFormat.FileName, "cloud", EndingCloudSpritePresentation.Load),
+            ExplosionSprites = LoadSprites(EndingExplosionSpriteFormat.FileName, "explosion", EndingExplosionSpritePresentation.Load),
+            CompletionTextSprites = LoadSprites(EndingCompletionTextSpriteFormat.FileName, "completion text", EndingCompletionTextSpritePresentation.Load),
+            RewardSprites = LoadSprites(EndingRewardSpriteFormat.FileName, "reward", EndingRewardSpritePresentation.Load),
+            LogoSprites = LoadSprites(EndingLogoSpriteFormat.FileName, "logo", EndingLogoSpritePresentation.Load) };
 
-        EndingCloudSpritePresentation LoadCloudSprites()
+        // A sprite family's file, read by the family's presentation and named in a failure as <paramref name="what"/>.
+        T LoadSprites<T>(string name, string what, Func<Stream, T> load)
         {
-            string name = EndingCloudSpriteFormat.FileName;
-            string stockPath = Path.Combine(stockDirectory, name);
-            byte[] stock = File.ReadAllBytes(stockPath);
-            if (!string.Equals(Convert.ToHexString(SHA256.HashData(stock)),
-                    manifest.StockSha256[name], StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException(
-                    $"Stock ending cloud sprites {stockPath} failed its manifest hash.");
-            string? overridePath = overrideDirectory is null ? null :
-                Path.Combine(overrideDirectory, name);
-            string selectedPath = overridePath is not null && File.Exists(overridePath)
-                ? overridePath : stockPath;
+            string installedPath = Path.Combine(importData, name);
             try
             {
-                return EndingCloudSpritePresentation.Load(new MemoryStream(
-                    selectedPath == stockPath ? stock : File.ReadAllBytes(selectedPath),
-                    writable: false));
+                return load(new MemoryStream(File.ReadAllBytes(installedPath), writable: false));
             }
             catch (InvalidDataException error)
             {
-                throw new InvalidDataException(
-                    $"Invalid ending cloud sprites {selectedPath}: {error.Message}", error);
-            }
-        }
-
-        EndingExplosionSpritePresentation LoadExplosionSprites()
-        {
-            string name = EndingExplosionSpriteFormat.FileName;
-            string stockPath = Path.Combine(stockDirectory, name);
-            byte[] stock = File.ReadAllBytes(stockPath);
-            if (!string.Equals(Convert.ToHexString(SHA256.HashData(stock)),
-                    manifest.StockSha256[name], StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException(
-                    $"Stock ending explosion sprites {stockPath} failed its manifest hash.");
-            string? overridePath = overrideDirectory is null ? null :
-                Path.Combine(overrideDirectory, name);
-            string selectedPath = overridePath is not null && File.Exists(overridePath)
-                ? overridePath : stockPath;
-            try
-            {
-                return EndingExplosionSpritePresentation.Load(new MemoryStream(
-                    selectedPath == stockPath ? stock : File.ReadAllBytes(selectedPath),
-                    writable: false));
-            }
-            catch (InvalidDataException error)
-            {
-                throw new InvalidDataException(
-                    $"Invalid ending explosion sprites {selectedPath}: {error.Message}", error);
-            }
-        }
-
-        EndingCompletionTextSpritePresentation LoadCompletionTextSprites()
-        {
-            string name = EndingCompletionTextSpriteFormat.FileName;
-            string stockPath = Path.Combine(stockDirectory, name);
-            byte[] stock = File.ReadAllBytes(stockPath);
-            if (!string.Equals(Convert.ToHexString(SHA256.HashData(stock)),
-                    manifest.StockSha256[name], StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException(
-                    $"Stock ending completion text sprites {stockPath} failed its manifest hash.");
-            string? overridePath = overrideDirectory is null ? null :
-                Path.Combine(overrideDirectory, name);
-            string selectedPath = overridePath is not null && File.Exists(overridePath)
-                ? overridePath : stockPath;
-            try
-            {
-                return EndingCompletionTextSpritePresentation.Load(new MemoryStream(
-                    selectedPath == stockPath ? stock : File.ReadAllBytes(selectedPath),
-                    writable: false));
-            }
-            catch (InvalidDataException error)
-            {
-                throw new InvalidDataException(
-                    $"Invalid ending completion text sprites {selectedPath}: {error.Message}", error);
-            }
-        }
-
-        EndingRewardSpritePresentation LoadRewardSprites()
-        {
-            string name = EndingRewardSpriteFormat.FileName;
-            string stockPath = Path.Combine(stockDirectory, name);
-            byte[] stock = File.ReadAllBytes(stockPath);
-            if (!string.Equals(Convert.ToHexString(SHA256.HashData(stock)),
-                    manifest.StockSha256[name], StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException(
-                    $"Stock ending reward sprites {stockPath} failed its manifest hash.");
-            string? overridePath = overrideDirectory is null ? null :
-                Path.Combine(overrideDirectory, name);
-            string selectedPath = overridePath is not null && File.Exists(overridePath)
-                ? overridePath : stockPath;
-            try
-            {
-                return EndingRewardSpritePresentation.Load(new MemoryStream(
-                    selectedPath == stockPath ? stock : File.ReadAllBytes(selectedPath),
-                    writable: false));
-            }
-            catch (InvalidDataException error)
-            {
-                throw new InvalidDataException(
-                    $"Invalid ending reward sprites {selectedPath}: {error.Message}", error);
-            }
-        }
-
-        EndingLogoSpritePresentation LoadLogoSprites()
-        {
-            string name = EndingLogoSpriteFormat.FileName;
-            string stockPath = Path.Combine(stockDirectory, name);
-            byte[] stock = File.ReadAllBytes(stockPath);
-            if (!string.Equals(Convert.ToHexString(SHA256.HashData(stock)),
-                    manifest.StockSha256[name], StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException(
-                    $"Stock ending logo sprites {stockPath} failed its manifest hash.");
-            string? overridePath = overrideDirectory is null ? null :
-                Path.Combine(overrideDirectory, name);
-            string selectedPath = overridePath is not null && File.Exists(overridePath)
-                ? overridePath : stockPath;
-            try
-            {
-                return EndingLogoSpritePresentation.Load(new MemoryStream(
-                    selectedPath == stockPath ? stock : File.ReadAllBytes(selectedPath),
-                    writable: false));
-            }
-            catch (InvalidDataException error)
-            {
-                throw new InvalidDataException(
-                    $"Invalid ending logo sprites {selectedPath}: {error.Message}", error);
-            }
-        }
-
-        RoomCharacterAtlas LoadSheet(string name, int expectedBytes)
-        {
-            string stockPath = Path.Combine(stockDirectory, name);
-            byte[] stock = File.ReadAllBytes(stockPath);
-            if (!string.Equals(Convert.ToHexString(SHA256.HashData(stock)),
-                    manifest.StockSha256[name], StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException($"Stock ending OBJ PNG {stockPath} failed its manifest hash.");
-            string? overridePath = overrideDirectory is null ? null :
-                Path.Combine(overrideDirectory, name);
-            string selectedPath = overridePath is not null && File.Exists(overridePath)
-                ? overridePath : stockPath;
-            try
-            {
-                return RoomCharacterAtlas.Load(new MemoryStream(
-                    selectedPath == stockPath ? stock : File.ReadAllBytes(selectedPath),
-                    writable: false), expectedBytes);
-            }
-            catch (InvalidDataException error)
-            {
-                throw new InvalidDataException($"Invalid ending OBJ PNG {selectedPath}: {error.Message}", error);
+                throw new InvalidDataException($"Invalid ending {what} sprites {installedPath}: {error.Message}", error);
             }
         }
 
         RoomBackgroundTilemapAtlas LoadMap(string name, int expectedBytes)
         {
-            string stockPath = Path.Combine(stockDirectory, name);
-            byte[] stock = File.ReadAllBytes(stockPath);
-            if (!string.Equals(Convert.ToHexString(SHA256.HashData(stock)),
-                    manifest.StockSha256[name], StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException($"Stock ending map {stockPath} failed its manifest hash.");
-            string? overridePath = overrideDirectory is null ? null :
-                Path.Combine(overrideDirectory, name);
-            string selectedPath = overridePath is not null && File.Exists(overridePath)
-                ? overridePath : stockPath;
+            string installedPath = Path.Combine(importData, name);
             try
             {
                 return RoomBackgroundTilemapAtlas.Load(new MemoryStream(
-                    selectedPath == stockPath ? stock : File.ReadAllBytes(selectedPath),
+                    File.ReadAllBytes(installedPath),
                     writable: false), expectedBytes);
             }
             catch (InvalidDataException error)
             {
-                throw new InvalidDataException($"Invalid ending map {selectedPath}: {error.Message}", error);
+                throw new InvalidDataException($"Invalid ending map {installedPath}: {error.Message}", error);
             }
         }
     }
-
-    /// <summary>Validates stock provenance, complete file coverage and digests, and compilation of every ending/reward sheet, map, and sprite composition; ignores overrides.</summary>
-    /// <param name="directory">Installed stock ending object-artwork directory.</param>
-    public static void ValidateStock(string directory) => _ = Load(directory, null);
 
     /// <summary>Stable manifest serialization options shared by extraction and installed-artwork loading.</summary>
     private static readonly JsonSerializerOptions JsonOptions = new()

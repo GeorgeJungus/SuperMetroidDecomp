@@ -25,17 +25,24 @@ internal static class ParameterContractsTests
             "INoobTubeProjectileSpawner noob = effects; IEyeDoorProjectileSpawner eye = effects; " +
             "IOldTourianWallExplosion wall = effects; IDraygonCannonControl cannon = effects;");
         VerifyContract("a PLM family cannot reach another family's effect", "noobTube.DisableDraygonCannon(0);", "CS1061");
-        VerifyContract("PLM boss reads are read-only", "bossReader.SetDefeated(BossBits.AreaTorizo);", "CS1061");
-        VerifyContract("area boss flags satisfy the PLM reader", "IAreaBossFlagReader reader = bosses;");
-        VerifyContract("PLM services require Samus", "_ = new RoomPlmServices { Bosses = bossReader };", "CS9035");
+        VerifyContract("PLM boss reads are read-only", "bossReader.SetDefeated(DefeatedBosses.AreaTorizo);", "CS1061");
+        VerifyContract("area boss flags satisfy the PLM reader", "IDefeatedBossesReader reader = bosses;");
+        VerifyContract("PLM services require Samus", "_ = new RoomObjectServices { Bosses = bossReader, Events = events, " +
+            "TourianStatue = statue, RoomFx = fx, Earthquake = earthquake, Enemies = effects };", "CS9035");
+        VerifyContract("PLM services require the room's FX (#2015)", "_ = new RoomObjectServices { Samus = samus, " +
+            "Bosses = bossReader, Events = events, TourianStatue = statue, Earthquake = earthquake, Enemies = effects };", "CS9035");
         VerifyContract("PLM services accept their required capabilities",
-            "_ = new RoomPlmServices { Samus = samus, Bosses = bossReader };");
+            "_ = new RoomObjectServices { Samus = samus, Bosses = bossReader, Events = events, TourianStatue = statue, " +
+            "RoomFx = fx, Earthquake = earthquake, Enemies = effects };");
 
-        // Runtime frames: the request composes its policy; audio scenarios are named, not delegates.
-        VerifyContract("a runtime frame request composes its policy",
-            "_ = new RuntimeFrameRequest { Policy = RuntimeFramePolicy.Gameplay with { AdvanceGameTime = false } };");
-        VerifyContract("runtime frame audio has no public delegate members",
-            "_ = RuntimeFrameAudio.Deferred.QueueEchoSound;", "CS1061");
+        // Runtime frames: the request names the game state that owns the update, and only the owners themselves state what
+        // each permits (#2542).
+        VerifyContract("a runtime frame request names its update's owner",
+            "_ = new RuntimeFrameRequest { Owner = GameplayUpdateOwner.PauseDarkening };");
+        VerifyContract("a caller cannot compose an update owner's permissions (#2542)",
+            "_ = new GameplayUpdateOwner();", "CS1729");
+        VerifyContract("a runtime frame request carries no audio options beside its owner (#2499)",
+            "_ = new RuntimeFrameRequest().Audio;", "CS1061");
         VerifyContract("the gameplay runtime is reachable only from Core and its friends (#1327)",
             "SuperMetroidRuntime? hidden = null;", "CS0122");
 
@@ -50,20 +57,20 @@ internal static class ParameterContractsTests
             using SuperMetroid.Core.Bosses.MotherBrain;
             using SuperMetroid.Core.Enemies;
             using SuperMetroid.Core.Enemies.Chozo;
-            using SuperMetroid.Core.Hardware;
             using SuperMetroid.Core.Input;
             using SuperMetroid.Core.Progression;
             using SuperMetroid.Core.Rooms;
             using SuperMetroid.Core.Rooms.Doors;
-            using SuperMetroid.Core.Rooms.Plms;
+            using SuperMetroid.Core.Rooms.RoomObjects;
             using SuperMetroid.Core.Runtime;
             using SuperMetroid.Core.World;
             class ContractCaller
             {
                 void Run(IRoomEnemyServices enemies, IChozoStatueRoomServices chozo, IMotherBrainRoomServices motherBrain,
-                    IRoomPlmEnemyEffects effects, INoobTubeProjectileSpawner noobTube, IAreaBossFlags bosses,
-                    IAreaBossFlagReader bossReader, IRoomSamusAccess samus,
-                    DemoInputState demo, ISnesAddressSpace bus)
+                    IRoomObjectEnemyEffects effects, INoobTubeProjectileSpawner noobTube, IDefeatedBossesRecorder bosses,
+                    IDefeatedBossesReader bossReader, IRoomSamusAccess samus, IStoryEvents events,
+                    ITourianStatueProgress statue, IRoomObjectFx fx, IRoomEarthquakeWriter earthquake,
+                    DemoInputState demo)
                 {
                     {{statement}}
                 }

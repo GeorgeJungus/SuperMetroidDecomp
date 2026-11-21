@@ -34,25 +34,24 @@ internal static class HostIndependentAudioAcknowledgementsVerification
     /// </summary>
     internal static void VerifyHostIndependentAudioAcknowledgements()
     {
-        var assets = RepositoryInstallation.Installation.LoadAudioClips();
+        var assets = RepositoryInstallation.Installation.LoadAudioClips().Clips;
         var oracle = new ClipAudioBackend(assets);
-        SuperMetroidGame silent = CreateLandingSiteSession();
-        SuperMetroidGame playing = CreateLandingSiteSession();
-        playing.BindAudio(assets);
+        SuperMetroidGame silent = CreateLandingSiteSession(SuperMetroid.Core.Audio.GameAudioOutput.Silent);
+        SuperMetroidGame playing = CreateLandingSiteSession(SuperMetroid.Core.Audio.GameAudioOutput.MixedFrom(assets));
         SuperMetroidGame[] subjects = [silent, playing];
         SuperMetroidGame[] sessions = subjects;
-        var pcm = new short[CartridgeAudioSession.PcmSamplesPerFrame];
-        var expectedPcm = new short[CartridgeAudioSession.PcmSamplesPerFrame];
+        var pcm = new short[AudioSession.PcmSamplesPerFrame];
+        var expectedPcm = new short[AudioSession.PcmSamplesPerFrame];
         int update = 0;
 
         void StepAll()
         {
-            silent.Step(0);
-            playing.Step(0);
-            AssertSequenceEqual(silent.AudioEventsForVerification, playing.AudioEventsForVerification, $"published audio events after update {update}");
+            FrontendFrame silentFrame = silent.Step(0);
+            FrontendFrame playingFrame = playing.Step(0);
+            AssertSequenceEqual(silentFrame.Audio.Events, playingFrame.Audio.Events, $"published audio events after update {update}");
             AssertEqual(silent.AudioAcknowledgementsForVerification, playing.AudioAcknowledgementsForVerification,
                 $"session acknowledgements after update {update}");
-            oracle.Render(new AudioFrameEvents(silent.AudioEventsForVerification), expectedPcm);
+            oracle.Render(silentFrame.Audio, expectedPcm);
             playing.CopyAudioFrame(pcm);
             AssertTrue(pcm.SequenceEqual(expectedPcm), $"session PCM after update {update}");
             update++;
@@ -61,10 +60,11 @@ internal static class HostIndependentAudioAcknowledgementsVerification
         // The first frame carries the reset upload, as a booted session's does.
         StepAll();
         foreach (SuperMetroidGame game in sessions)
-            game.AudioForVerification.QueueSound(SoundEffectLibrary2Sounds.DoorOpening, 6);
+            game.AudioForVerification.QueueSound(EnemySound.DudShot, SoundRequestPriority.Normal);
         StepAll();
         foreach (SuperMetroidGame game in sessions)
-            AssertEqual((byte)1, game.AudioForVerification.SoundQueueForVerification(1).State,
+            AssertEqual(SoundRequestHandshakes<SoundEffectLibrary, SoundEffectId>.Phase.AwaitingAcceptance,
+                game.AudioForVerification.SoundQueueForVerification(SoundEffectLibrary.Enemies).State,
                 "library 2 waits for its echo before the door");
 
         foreach (SuperMetroidGame game in sessions)
@@ -77,10 +77,10 @@ internal static class HostIndependentAudioAcknowledgementsVerification
                 $"door phase after door frame {frame}");
             AssertEqual(silent.AudioForVerification.HasQueuedSounds, playing.AudioForVerification.HasQueuedSounds,
                 $"queued sounds after door frame {frame}");
-            for (int library = 0; library < 3; library++)
+            foreach (SoundEffectLibrary library in SoundEffectLibraries.InQueueOrder)
                 AssertEqual(silent.AudioForVerification.SoundQueueForVerification(library),
                     playing.AudioForVerification.SoundQueueForVerification(library),
-                    $"library {library + 1} queue after door frame {frame}");
+                    $"{library} library queue after door frame {frame}");
             if (silentLeftSoundWait < 0 && silent.DoorTransitionPhaseForVerification > DoorTransitionPhase.WaitForSoundQueues)
                 silentLeftSoundWait = frame;
         }
@@ -89,19 +89,21 @@ internal static class HostIndependentAudioAcknowledgementsVerification
     }
 
     /// <summary>Builds a retail gameplay session standing in the Landing Site with a reset audio queue.</summary>
-    private static SuperMetroidGame CreateLandingSiteSession()
+    private static SuperMetroidGame CreateLandingSiteSession(SuperMetroid.Core.Audio.GameAudioOutput audioOutput)
     {
-        var random = new CartridgeRandom();
-        SuperMetroidRuntime runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true, random: random);
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        var random = new SharedRandom();
+        var game = SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.CreateGameWithAudio(
+            new SuperMetroid.Core.Saves.SaveSlotStore(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps), audioOutput,
+            renderGameplayFrames: false, random: random);
+        SuperMetroidRuntime runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true, random: random, audio: game.AudioForVerification);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.LandingSite);
-        runtime.Player.IntroducedSamus.Control.LockHandlers();
-        var game = CreateRetailGameFixture(new SuperMetroid.Core.Saves.SaveSlotStore(), renderGameplayFrames: false, random: random);
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.LandingSite);
+        runtime.Player.Samus.Control.LockOutPlayer();
         game.AdoptRuntime(runtime);
-        game.Session.LastAudioRoomState = runtime.Room.LoadedRoom.State;
-        game.GameState = SuperMetroidGameState.MainGameplay;
+        global::SuperMetroid.Core.PrivateState.Set(game.Session, "LastAudioRoomState", (global::SuperMetroid.Core.World.RoomStates.RoomStateSettings?)(runtime.Room.LoadedRoom.State));
+        game.Session.Enter(SuperMetroidGameState.MainGameplay);
         game.AudioForVerification.Reset();
         return game;
     }
@@ -116,8 +118,9 @@ internal static class HostIndependentAudioAcknowledgementsVerification
         {
             var block = level.GetCollisionBlock(new(checked((ushort)x), checked((ushort)y)));
             if (block.CollisionType != RoomCollisionType.DoorBlock) continue;
-            level.ResolveDoorCollision(block.Bts.Value, runtime.Player.IntroducedSamus.Pose.ForRoomCollision(), true);
-            game.GameState = SuperMetroidGameState.HitDoorBlock;
+            runtime.MeetDoorBlock(block, runtime.Player.Samus.Pose.ForRoomCollision());
+            game.Session.EnterDoor(runtime.RoomObjects.DoorContacts.EnteredDoor
+                ?? throw new InvalidOperationException("Verification requires the door block Samus met to be entered."));
             return;
         }
         throw new InvalidDataException("Landing Site has no door block.");

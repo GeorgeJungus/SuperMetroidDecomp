@@ -1,8 +1,13 @@
-﻿namespace SuperMetroid.Core.Enemies.KiHunters.Artwork;
+﻿using SuperMetroid.AssetExtraction.Enemies;
+using SuperMetroid.Core.Enemies.Artwork;
 
-/// <summary>Development-tool members of <see cref="KiHunterFrameDefinitions"/>; never linked by player hosts.</summary>
+namespace SuperMetroid.Core.Enemies.KiHunters.Artwork;
+
+/// <summary>Development-tool members of <see cref="KiHunterAnimations"/>; never linked by player hosts.</summary>
 internal static class KiHunterFrameToolingDefinitions
 {
     /// <summary>The bank holding the spritemaps.</summary>
     internal const byte Bank = 0xa8;
+    /// <summary>The spritemap <paramref name="frame"/> shows.</summary>
+    internal static ushort Spritemap(EnemyFrameId frame) => EnemyFrameCartridgeLookupTooling.Word(frame);
 }

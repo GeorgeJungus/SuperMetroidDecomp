@@ -1,8 +1,8 @@
-using SuperMetroid.Core.Hardware;
-using static SuperMetroid.Verification.Fx.AnimatedTileInstructionCodesVerification;
+using SuperMetroid.AssetExtraction.Cartridge;
 using static SuperMetroid.Verification.Rooms.Doors.DoorDefinitionsVerification;
 using SuperMetroid.Core.Enemies.WreckedShip;
 using SuperMetroid.Core.Fx;
+using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Verification.Fx;
 
@@ -28,15 +28,22 @@ internal static class LookupTreadmillMechanicsVerification
         }
     }
 
-    /// <summary>Resolves a native treadmill object header to its compiled direction definition.</summary>
-    internal static WreckedShipTreadmillObjectDefinition TreadmillDefinition(ushort header)
+    /// <summary>Resolves a native treadmill object header to its compiled loop, which waits for the area's boss.</summary>
+    internal static BlockAnimation TreadmillDefinition(ushort header)
     {
-        AssertTrue(WreckedShipTreadmillMechanicsDefinitions.TryResolve((AnimatedTileObject)header, out var definition), "Native treadmill resolves");
-        return (definition ?? throw new InvalidOperationException("Verification requires definition."));
+        BlockAnimation loop = FxNativeWords.AnimatedTileObjects.Decode(header, "animated-tile object");
+        AssertTrue(BlockAnimationLoops.HasLoop(loop), "Native treadmill resolves");
+        AssertTrue(BlockAnimationLoops.WaitsForAreaBoss(loop), "Native treadmill waits for the area's boss");
+        return loop;
     }
 
+    /// <summary>The belt direction whose entrance door starts the native treadmill object <paramref name="header"/>.</summary>
+    internal static WreckedShipTreadmillDirection TreadmillDirection(ushort header) =>
+        Enum.GetValues<WreckedShipTreadmillDirection>()
+            .Single(direction => BlockAnimationLoops.Treadmill(direction) == TreadmillDefinition(header));
+
     /// <summary>Checks that a compiled mechanics word is owned and equals the cartridge word.</summary>
-    private static void AssertTreadmillNativeWord(ISnesAddressSpace rom, WreckedShipTreadmillObjectDefinition definition, ushort pointer)
+    private static void AssertTreadmillNativeWord(ISnesAddressSpace rom, BlockAnimation definition, ushort pointer)
     {
         AssertTrue(definition.TryReadMechanicsWord(pointer, out ushort actual), "Native treadmill mechanics word is owned");
         AssertEqual(ReadVerificationWord(rom, 0x870000 | pointer), actual, "Native treadmill field value");
@@ -45,31 +52,21 @@ internal static class LookupTreadmillMechanicsVerification
     /// <summary>Checks both header identities, direction mapping, and rejection of unsupported inputs.</summary>
     internal static void VerifyTreadmillHeaderSelection()
     {
-        var all = WreckedShipTreadmillMechanicsDefinitions.All.ToArray();
-        AssertEqual(2, all.Length, "Two native treadmill headers");
         for (int index = 0; index < 2; index++)
         {
             ushort header = index == 0 ? (ushort)0x8275 : (ushort)0x827b;
             var direction = index == 0 ? WreckedShipTreadmillDirection.Rightwards : WreckedShipTreadmillDirection.Leftwards;
-            AssertEqual(header, (ushort)all[index].ObjectPointer, "Original enumeration identity/order");
-            AssertEqual(direction, all[index].Direction, "Original direction association");
-            AssertEqual(header, (ushort)WreckedShipTreadmillMechanicsDefinitions.ForDirection(direction).ObjectPointer, "Named direction selects header");
-            AssertEqual(direction, TreadmillDefinition(header).Direction, "Header selects named direction");
+            AssertEqual(header, FxNativeWords.AnimatedTileObjects.Word(BlockAnimationLoops.Treadmill(direction)), "Named direction selects header");
+            AssertEqual(BlockAnimationLoops.Treadmill(direction), TreadmillDefinition(header), "Header selects named direction");
         }
-        foreach (AnimatedTileObject header in Enum.GetValues<AnimatedTileObject>())
+        foreach (BlockAnimation header in Enum.GetValues<BlockAnimation>())
         {
-            ushort value = (ushort)header;
-            bool found = WreckedShipTreadmillMechanicsDefinitions.TryResolve(header, out var definition);
-            AssertEqual(value is 0x8275 or 0x827b, found, "Complete header domain");
-            if (found) AssertEqual(value, (ushort)(definition ?? throw new InvalidOperationException("Verification requires definition.")).ObjectPointer, "Resolved identity");
-            else AssertTrue(definition is null, "Unknown header returns null");
+            ushort value = FxNativeWords.AnimatedTileObjects.Word(header);
+            bool waits = BlockAnimationLoops.HasLoop(header) && BlockAnimationLoops.WaitsForAreaBoss(header);
+            AssertEqual(value is 0x8275 or 0x827b, waits, "Exactly the treadmill headers wait for the area's boss");
         }
-        foreach (ushort undefined in UndefinedAnimatedTileObjects)
-            AssertThrows<InvalidOperationException>(
-                () => WreckedShipTreadmillMechanicsDefinitions.TryResolve((AnimatedTileObject)undefined, out _),
-                "Undefined treadmill header is rejected at the typed boundary");
         foreach (int value in new[] { int.MinValue, -1, 2, 3, 255, 65535, int.MaxValue })
-            AssertThrows<InvalidDataException>(() => WreckedShipTreadmillMechanicsDefinitions.ForDirection(
+            AssertThrows<InvalidDataException>(() => BlockAnimationLoops.Treadmill(
                 (WreckedShipTreadmillDirection)value), "Unknown direction rejects");
     }
 

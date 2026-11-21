@@ -21,16 +21,16 @@ internal static class MotherBrainTubeTimingVerification
     {
         var bus = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true);
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.MotherBrain);
-        MotherBrainEnemyState state = runtime.Enemies.MotherBrainEncounter.MotherBrain
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.MotherBrain);
+        MotherBrainEnemyState state = runtime.Enemies.BossEncounters.MotherBrain
             ?? throw new InvalidOperationException("Mother Brain's room has no encounter state.");
         const EnemyDefinitionId fallingTube = EnemyDefinitionId.MotherBrainTubes;
-        int Tubes() => runtime.Enemies.SlotTable.Slots.Count(slot => slot.EnemyDefinitionPointer == fallingTube);
+        int Tubes() => runtime.Enemies.Places.InUpdateOrder.Count(place => place.Occupant?.DefinitionId == fallingTube);
 
-        state.TubeCollapseFunction = MotherBrainTubeCollapseFunction.WaitForFourFreeProjectileSlots;
+        state.TubeCollapse = MotherBrainTubeCollapseProgress.Start;
         int firstSpawn = -1, secondSpawn = -1;
         for (int frame = 0; frame < 200 && secondSpawn < 0; frame++)
         {

@@ -1,17 +1,12 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Skree.Artwork;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Projectiles;
 
 namespace SuperMetroid.Core.Enemies.Skree;
 
 /// <summary>Skree/Metaree particle's typed animation.</summary>
-internal sealed class SkreeMetareeParticleAnimation(SkreeMetareeParticleProgram program)
-    : EnemyProjectileProgramAnimation<SkreeMetareeParticleProgram, SkreeMetareeParticleFrame, EnemyProjectileCommonCue>(program)
+internal sealed class SkreeMetareeParticleAnimation(SkreeMetareeParticleSegment segment)
+    : EnemyProjectileFrameAnimation<SkreeMetareeParticleSegment, EnemyProjectileCommonCue>(segment, SkreeMetareeParticleAnimations.StartingAt[segment], EnemyProjectileCueRunners.Common<SkreeMetareeParticleSegment>())
 {
     /// <inheritdoc/>
-    private protected override AnimationProgramSet<SkreeMetareeParticleProgram, SkreeMetareeParticleFrame, EnemyProjectileCommonCue> Programs => SkreeMetareeParticleAnimations.Programs;
-
-    /// <inheritdoc/>
-    private protected override EnemyProjectileFrameId Present(SkreeMetareeParticleFrame frame) =>
-        SkreeMetareeParticleFrameDefinitions.ShownProjectileFrames[frame];
+    private protected override AnimationSegments<SkreeMetareeParticleSegment, EnemyProjectileFrameId, EnemyProjectileCommonCue> Segments => SkreeMetareeParticleAnimations.Segments;
 }

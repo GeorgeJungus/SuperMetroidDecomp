@@ -1,5 +1,6 @@
 using static SuperMetroid.Verification.Harness.RepositoryInputsVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
+using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Samus.Projectiles.ProjectileCompositionsVerification;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
@@ -11,7 +12,6 @@ using SuperMetroid.Verification.Harness;
 internal static class ProjectileVisualPartsVerification
 {
     /// <summary>Exhausts X/size words across wrapped origins while preserving Y, attributes, and OAM high bits.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native OAM tables")]
     internal static void VerifyProjectileVisualParts()
     {
         var parts = new OamBuffer();
@@ -27,15 +27,15 @@ internal static class ProjectileVisualPartsVerification
             ushort attribute = unchecked((ushort)~rawX);
             int index = count % OamBuffer.SpriteCount;
             SeedSinglePartProjectileSpritemap(bus, (ushort)rawX, yOffset, attribute);
-            parts.AddProjectileSpritePart(new((ushort)rawX), yOffset, new(attribute), new Position16<OamPixels>(origin, origin));
+            parts.AddProjectileSpritePart(new((ushort)rawX), yOffset, new(attribute), new Position16<ScreenPixels>(origin, origin));
             DrawImportedProjectileSpritemap(bus, packed, 0xf700, new(origin, origin));
             ushort expectedX = unchecked((ushort)(origin + rawX));
             int offset = index * 4;
             AssertEqual((byte)expectedX, parts.LowTable[offset], "Projectile X wraps without clipping");
             AssertEqual(unchecked((byte)(origin + yOffset)), parts.LowTable[offset + 1], "Projectile Y wraps rather than parking");
             AssertEqual((byte)attribute, parts.LowTable[offset + 2], "Projectile attributes preserve low byte");
-            AssertEqual(SnesLittleEndian.HighByte(attribute), parts.LowTable[offset + 3], "Projectile attributes preserve palette/priority/flip bits");
-            int expectedPair = ((SnesLittleEndian.HighByte(expectedX)) & 1) | ((rawX & 0x8000) != 0 ? 2 : 0);
+            AssertEqual(LittleEndianBytes.HighByte(attribute), parts.LowTable[offset + 3], "Projectile attributes preserve palette/priority/flip bits");
+            int expectedPair = ((LittleEndianBytes.HighByte(expectedX)) & 1) | ((rawX & 0x8000) != 0 ? 2 : 0);
             AssertEqual(expectedPair, (parts.HighTable[index / 4] >> ((index % 4) * 2)) & 3, "Projectile high OAM preserves size and X bit eight");
             AssertEqual(((index + 1) * 4) & 0x1ff, parts.NextByteOffset, "Projectile OAM write pointer wraps at 128 parts");
             AssertTrue(parts.ImageEquals(packed), "Authored part and packed-ROM draw paths publish identical OAM");
@@ -48,7 +48,6 @@ internal static class ProjectileVisualPartsVerification
     /// Seeds the one-part packed projectile spritemap at <c>$93:F700</c>: a part count of one,
     /// then the X/size word, Y offset byte and attribute word of that part.
     /// </summary>
-    [CpuBusBoundary("exact bus test: synthetic cartridge fixture for a one-part bank-$93 projectile spritemap")]
     private static void SeedSinglePartProjectileSpritemap(TestAddressSpace bus, ushort rawX, byte yOffset, ushort attribute)
     {
         WriteTestWord(bus, 0x93f700, 1);
@@ -65,8 +64,7 @@ internal static class ProjectileVisualPartsVerification
         var source = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(
             Path.GetFullPath(projectileRom));
         Suite(nameof(VerifyProjectileVisualParts), () => VerifyProjectileVisualParts());
-        Suite(nameof(VerifyProjectileCompositions), () => VerifyProjectileCompositions(source, compositionOnly: true,
-            sourceRom: projectileRom));
+        Suite(nameof(VerifyProjectileCompositions), () => VerifyProjectileCompositions(source, compositionOnly: true));
         return 0;
     }
 }

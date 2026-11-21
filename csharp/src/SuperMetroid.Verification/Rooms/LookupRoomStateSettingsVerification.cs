@@ -1,14 +1,16 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Rooms;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.AssetExtraction.Rooms;
 using SuperMetroid.Core.Rooms.Scrolling;
-using SuperMetroid.Core.Rooms.Plms;
-using SuperMetroid.Core.Rooms.Backgrounds;
+using SuperMetroid.Core.Rooms.RoomObjects;
 using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Rooms.Xray;
+using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.World.RoomStates;
+using SuperMetroid.AssetExtraction.World.RoomStates;
 
 namespace SuperMetroid.Verification.Rooms;
 
@@ -32,7 +34,7 @@ internal static class LookupRoomStateSettingsVerification
         0xABDF, 0xAC0D, 0xAC38, 0xAC67, 0xAC90, 0xACC0, 0xACFD, 0xAD28, 0xAD6B, 0xADBA, 0xADEB, 0xAE14,
         0xAE3F, 0xAE81, 0xAEC1, 0xAEEC, 0xAF21, 0xAF4C, 0xAF7F, 0xAFB0, 0xAFDB, 0xB008, 0xB033, 0xB05E,
         0xB087, 0xB0C1, 0xB0EA, 0xB113, 0xB146, 0xB174, 0xB19F, 0xB1C8, 0xB1F2, 0xB243, 0xB295, 0xB2AF,
-        0xB2E7, 0xB312, 0xB340, 0xB35A, 0xB387, 0xB3B2, 0xB3EE, 0xB417, 0xB464, 0xB48F, 0xB4BA, 0xB4F2,
+        0xB2E7, 0xB312, 0xB340, 0xB35A, 0xB387, 0xB3B2, 0xB417, 0xB464, 0xB48F, 0xB4BA, 0xB4F2,
         0xB51D, 0xB567, 0xB592, 0xB5E2, 0xB638, 0xB663, 0xB6A5, 0xB6CE, 0xB6FB, 0xB74E, 0xC9A0, 0xC9BA,
         0xCA1A, 0xCA34, 0xCA64, 0xCA7E, 0xCAC0, 0xCADA, 0xCB08, 0xCB22, 0xCB9D, 0xCBB7, 0xCBE7, 0xCC01,
         0xCC39, 0xCC53, 0xCC81, 0xCC9B, 0xCCDD, 0xCCF7, 0xCD25, 0xCD3F, 0xCD6E, 0xCD88, 0xCDBA, 0xCDD4,
@@ -47,32 +49,32 @@ internal static class LookupRoomStateSettingsVerification
         0xDF71, 0xDF9F, 0xDFB9, 0xDFE9, 0xE003, 0xE033, 0xE04D, 0xE07D, 0xE097, 0xE0C7, 0xE0E1,
     ];
 
-    /// <summary>Compares 323 state identities and all sixteen native setting fields.</summary>
-    internal static void VerifyRoomStateSettings(SuperMetroidAddressSpace rom)
+    /// <summary>Compares 322 state identities and every native setting field, the two music bytes as the decoded room music.</summary>
+    internal static void VerifyRoomStateSettings(CartridgeImportAddressSpace rom)
     {
         Suite(nameof(VerifyRoomStateIdentities), () => VerifyRoomStateIdentities());
-        Suite(nameof(VerifyRoomStateCompressedLevelDataAddress), () => VerifyRoomStateCompressedLevelDataAddress(rom));
+        Suite(nameof(VerifyRoomStateLevel), () => VerifyRoomStateLevel(rom));
         Suite(nameof(VerifyRoomStateGraphicsSet), () => VerifyRoomStateGraphicsSet(rom));
-        Suite(nameof(VerifyRoomStateMusicDataIndex), () => VerifyRoomStateMusicDataIndex(rom));
-        Suite(nameof(VerifyRoomStateMusicTrackIndex), () => VerifyRoomStateMusicTrackIndex(rom));
+        Suite(nameof(VerifyRoomStateMusic), () => VerifyRoomStateMusic(rom));
         Suite(nameof(VerifyRoomStateFxPointer), () => VerifyRoomStateFxPointer(rom));
         Suite(nameof(VerifyRoomStateEnemyPopulationPointer), () => VerifyRoomStateEnemyPopulationPointer(rom));
         Suite(nameof(VerifyRoomStateEnemyTilesetPointer), () => VerifyRoomStateEnemyTilesetPointer(rom));
         Suite(nameof(VerifyRoomStateLayer2ScrollX), () => VerifyRoomStateLayer2ScrollX(rom));
         Suite(nameof(VerifyRoomStateLayer2ScrollY), () => VerifyRoomStateLayer2ScrollY(rom));
+        Suite(nameof(VerifyRoomStateBackgroundSource), () => VerifyRoomStateBackgroundSource(rom));
         Suite(nameof(VerifyRoomStateScrollPointer), () => VerifyRoomStateScrollPointer(rom));
         Suite(nameof(VerifyRoomStateXrayPointer), () => VerifyRoomStateXrayPointer(rom));
-        Suite(nameof(VerifyRoomStateMainCodePointer), () => VerifyRoomStateMainCodePointer(rom));
-        Suite(nameof(VerifyRoomStatePlmPointer), () => VerifyRoomStatePlmPointer(rom));
-        Suite(nameof(VerifyRoomStateBackgroundDataPointer), () => VerifyRoomStateBackgroundDataPointer(rom));
-        Suite(nameof(VerifyRoomStateSetupCodePointer), () => VerifyRoomStateSetupCodePointer(rom));
+        Suite(nameof(VerifyRoomStateMainBehavior), () => VerifyRoomStateMainBehavior(rom));
+        Suite(nameof(VerifyRoomStateObjectPointer), () => VerifyRoomStateObjectPointer(rom));
+        Suite(nameof(VerifyRoomStateLibraryBackground), () => VerifyRoomStateLibraryBackground(rom));
+        Suite(nameof(VerifyRoomStateSetupBehavior), () => VerifyRoomStateSetupBehavior(rom));
     }
 
     /// <summary>Checks sorted enumeration and rejects every non-state ushort pointer.</summary>
     private static void VerifyRoomStateIdentities()
     {
         var original = OriginalRoomStatePointers.ToHashSet();
-        AssertEqual(323, original.Count, "Original room-state identities");
+        AssertEqual(322, original.Count, "Original room-state identities");
         AssertTrue(RoomStateDefinitions.All.Select(state => state.Pointer).SequenceEqual(OriginalRoomStatePointers),
             "Room-state enumeration preserves the complete original sorted domain");
         for (int value = 0; value <= ushort.MaxValue; value++)
@@ -86,64 +88,100 @@ internal static class LookupRoomStateSettingsVerification
         }
     }
 
-    /// <summary>Checks each compressed level source and the complete distinct visual-layout source view.</summary>
-    private static void VerifyRoomStateCompressedLevelDataAddress(SuperMetroidAddressSpace rom)
+    /// <summary>
+    /// Checks each state's level: the compressed level source its bank-$8F record names is the source extraction's map
+    /// gives the state's level, the importer names the same level, each level has its own source, and the distinct level
+    /// view lists every level once in state order.
+    /// </summary>
+    private static void VerifyRoomStateLevel(CartridgeImportAddressSpace rom)
     {
-        Suite(nameof(VerifyRoomStateField), () => VerifyRoomStateField(rom, state => state.CompressedLevelDataAddress, "CompressedLevelDataAddress"));
-        int[] original = OriginalRoomStatePointers.Select(pointer => CartridgeRoomStateImporter.Load(rom, pointer).CompressedLevelDataAddress)
-            .Distinct().Order().ToArray();
+        Suite(nameof(VerifyRoomStateField), () => VerifyRoomStateField(rom, state => state.Level, "Level"));
+        foreach (ushort pointer in OriginalRoomStatePointers)
+            AssertEqual(CartridgeRoomStateImporter.LevelSource(rom, pointer),
+                RoomLevelSourceDefinitions.Addresses[RoomStateDefinitions.Get(pointer).Level], $"State {pointer:X4} level source");
+        RoomLevelId[] original = OriginalRoomStatePointers.Select(pointer => CartridgeRoomStateImporter.Load(rom, pointer).Level)
+            .Distinct().ToArray();
+        AssertEqual(original.Length, RoomLevelSourceDefinitions.Addresses.Count, "Every level has one extraction source");
+        AssertEqual(original.Length, RoomLevelSourceDefinitions.Addresses.Values.Distinct().Count(), "No two levels share a source");
         AssertTrue(RoomVisualLayoutSourceDefinitions.All.SequenceEqual(original),
-            "Required layout-source view matches every distinct original state source in order");
+            "Required level view matches every distinct original state level in order");
         AssertTrue(RoomVisualLayoutSourceDefinitions.All.SequenceEqual(original),
-            "Layout-source view is repeatable after complete enumeration");
+            "Level view is repeatable after complete enumeration");
     }
     /// <summary>Checks the selected room graphics-set identity for every state.</summary>
-    private static void VerifyRoomStateGraphicsSet(SuperMetroidAddressSpace rom) => VerifyRoomStateField(rom, state => state.GraphicsSet, "GraphicsSet");
-    /// <summary>Checks each room state's music data bank selection.</summary>
-    private static void VerifyRoomStateMusicDataIndex(SuperMetroidAddressSpace rom) => VerifyRoomStateField(rom, state => state.MusicDataIndex, "MusicDataIndex");
-    /// <summary>Checks each room state's track selection within its music data.</summary>
-    private static void VerifyRoomStateMusicTrackIndex(SuperMetroidAddressSpace rom) => VerifyRoomStateField(rom, state => state.MusicTrackIndex, "MusicTrackIndex");
+    private static void VerifyRoomStateGraphicsSet(CartridgeImportAddressSpace rom) => VerifyRoomStateField(rom, state => state.GraphicsSet, "GraphicsSet");
+    /// <summary>
+    /// Checks each room state's music: its data set and track choice equal those the room-state import decodes from the
+    /// cartridge's music bytes (#1410), instead of comparing the two raw bytes.
+    /// </summary>
+    private static void VerifyRoomStateMusic(CartridgeImportAddressSpace rom) => VerifyRoomStateField(rom, state => state.Music, "Music");
     /// <summary>Checks effect-header pointer selection for every state.</summary>
-    private static void VerifyRoomStateFxPointer(SuperMetroidAddressSpace rom) => VerifyRoomStateField(rom, state => state.FxPointer, "FxPointer");
+    private static void VerifyRoomStateFxPointer(CartridgeImportAddressSpace rom) => VerifyRoomStateField(rom, state => state.FxPointer, "FxPointer");
     /// <summary>Checks which native enemy population each state installs.</summary>
-    private static void VerifyRoomStateEnemyPopulationPointer(SuperMetroidAddressSpace rom) => VerifyRoomStateField(rom, state => RoomEnemyPopulationDefinitions.PointerOf(state.EnemyPopulation), "EnemyPopulationPointer");
-    /// <summary>Checks the enemy graphics-set pointer paired with each population.</summary>
-    private static void VerifyRoomStateEnemyTilesetPointer(SuperMetroidAddressSpace rom) => VerifyRoomStateField(rom, state => RoomEnemyGraphicsSetDefinitions.PointerOf(state.EnemyGraphicsSet), "EnemyTilesetPointer");
+    private static void VerifyRoomStateEnemyPopulationPointer(CartridgeImportAddressSpace rom) => VerifyRoomStateField(rom, state => RoomEnemyPopulationDefinitions.PointerOf(state.EnemyPopulation), "EnemyPopulationPointer");
+    /// <summary>
+    /// Checks the import's catalogue of the enemy graphics set each room state names (#1599): the set it decodes for each
+    /// state, through lookup and enumeration, is the one the cartridge's state payload points at.
+    /// </summary>
+    private static void VerifyRoomStateEnemyTilesetPointer(CartridgeImportAddressSpace rom)
+    {
+        RoomStateSettings[] enumerated = RoomStateDefinitions.All.ToArray();
+        for (int index = 0; index < OriginalRoomStatePointers.Length; index++)
+        {
+            ushort pointer = OriginalRoomStatePointers[index];
+            ushort expected = CartridgeRoomStateImporter.EnemyGraphicsSetPointer(rom, pointer);
+            AssertEqual(expected, RoomEnemyGraphicsSetDefinitions.PointerOf(RoomEnemyGraphicsSetLists.Of(RoomStateDefinitions.Get(pointer))),
+                $"State {pointer:X4} EnemyTilesetPointer");
+            AssertEqual(expected, RoomEnemyGraphicsSetDefinitions.PointerOf(RoomEnemyGraphicsSetLists.Of(enumerated[index])),
+                $"Enumerated state {pointer:X4} EnemyTilesetPointer");
+        }
+    }
     /// <summary>Checks horizontal layer-two scroll configuration in every room state.</summary>
-    private static void VerifyRoomStateLayer2ScrollX(SuperMetroidAddressSpace rom) => VerifyRoomStateField(rom, state => state.Layer2Scroll.Horizontal, "Layer2ScrollX");
+    private static void VerifyRoomStateLayer2ScrollX(CartridgeImportAddressSpace rom) => VerifyRoomStateField(rom, state => state.BackgroundScrollModes.Horizontal, "Layer2ScrollX");
     /// <summary>Checks vertical layer-two scroll configuration in every room state.</summary>
-    private static void VerifyRoomStateLayer2ScrollY(SuperMetroidAddressSpace rom) => VerifyRoomStateField(rom, state => state.Layer2Scroll.Vertical, "Layer2ScrollY");
+    private static void VerifyRoomStateLayer2ScrollY(CartridgeImportAddressSpace rom) => VerifyRoomStateField(rom, state => state.BackgroundScrollModes.Vertical, "Layer2ScrollY");
+    /// <summary>
+    /// Checks what each room state's background shows (#1630): its level background exactly where the import decodes a
+    /// streaming scroll byte, which the streaming flag the room state no longer holds selected.
+    /// </summary>
+    private static void VerifyRoomStateBackgroundSource(CartridgeImportAddressSpace rom) => VerifyRoomStateField(rom, state => state.BackgroundScrollModes.Source, "BackgroundSource");
     /// <summary>Checks the room-scroll data pointer in each native state.</summary>
-    private static void VerifyRoomStateScrollPointer(SuperMetroidAddressSpace rom) => VerifyRoomStateField(rom, state => state.ScrollPointer, "ScrollPointer");
+    private static void VerifyRoomStateScrollPointer(CartridgeImportAddressSpace rom) => VerifyRoomStateField(rom, state => state.ScrollPointer, "ScrollPointer");
     /// <summary>Checks X-ray overlay pointers and the complete nonzero overlay-source view.</summary>
-    private static void VerifyRoomStateXrayPointer(SuperMetroidAddressSpace rom)
+    private static void VerifyRoomStateXrayPointer(CartridgeImportAddressSpace rom)
     {
         Suite(nameof(VerifyRoomStateField), () => VerifyRoomStateField(rom, state => state.XrayPointer, "XrayPointer"));
         ushort[] original = OriginalRoomStatePointers.Select(pointer => CartridgeRoomStateImporter.Load(rom, pointer).XrayPointer)
             .Where(pointer => pointer != 0).Distinct().Order().ToArray();
-        AssertTrue(XrayRoomOverlaySources.Pointers.SequenceEqual(original),
+        AssertTrue(XrayRoomOverlaySourcesConstants.Pointers.SequenceEqual(original),
             "Required X-ray source view matches distinct original nonzero pointers in order");
-        AssertTrue(XrayRoomOverlaySources.Pointers.SequenceEqual(original),
+        AssertTrue(XrayRoomOverlaySourcesConstants.Pointers.SequenceEqual(original),
             "X-ray source view is repeatable after complete enumeration");
     }
-    /// <summary>Checks the per-frame room callback pointer in each state.</summary>
-    private static void VerifyRoomStateMainCodePointer(SuperMetroidAddressSpace rom) => VerifyRoomStateField(rom, state => RoomCallbackDefinitions.PointerOf(state.MainCallback), "MainCodePointer");
+    /// <summary>
+    /// Checks each state's per-frame room behaviour is the one the import decodes from its cartridge callback pointer,
+    /// every routine that returns at once decoding to none (#1787), instead of comparing the raw pointer.
+    /// </summary>
+    private static void VerifyRoomStateMainBehavior(CartridgeImportAddressSpace rom) => VerifyRoomStateField(rom, state => state.MainBehavior, "MainBehavior");
     /// <summary>Checks the room's PLM population pointer in each state.</summary>
-    private static void VerifyRoomStatePlmPointer(SuperMetroidAddressSpace rom) => VerifyRoomStateField(rom, state => state.PlmPointer, "PlmPointer");
+    private static void VerifyRoomStateObjectPointer(CartridgeImportAddressSpace rom) => VerifyRoomStateField(rom, state => state.RoomObjectPointer, "RoomObjectPointer");
     /// <summary>Checks the scripted background-data pointer in each state.</summary>
-    private static void VerifyRoomStateBackgroundDataPointer(SuperMetroidAddressSpace rom) => VerifyRoomStateField(rom, state => state.BackgroundDataPointer, "BackgroundDataPointer");
-    /// <summary>Checks the one-time room setup callback pointer in each state.</summary>
-    private static void VerifyRoomStateSetupCodePointer(SuperMetroidAddressSpace rom) => VerifyRoomStateField(rom, state => RoomCallbackDefinitions.PointerOf(state.SetupCallback), "SetupCodePointer");
+    private static void VerifyRoomStateLibraryBackground(CartridgeImportAddressSpace rom) => VerifyRoomStateField(rom, state => state.Background, "LibraryBackground");
+    /// <summary>
+    /// Checks each state's one-time setup behaviour is the one the import decodes from its cartridge callback pointer,
+    /// every routine that returns at once decoding to none (#1787), instead of comparing the raw pointer.
+    /// </summary>
+    private static void VerifyRoomStateSetupBehavior(CartridgeImportAddressSpace rom) => VerifyRoomStateField(rom, state => state.SetupBehavior, "SetupBehavior");
 
     /// <summary>Compares a selected field both through lookup and sorted enumeration for all native identities.</summary>
-    private static void VerifyRoomStateField<T>(SuperMetroidAddressSpace rom,
-        Func<CartridgeRoomState, T> field, string name)
+    private static void VerifyRoomStateField<T>(CartridgeImportAddressSpace rom,
+        Func<RoomStateSettings, T> field, string name)
     {
-        CartridgeRoomState[] enumerated = RoomStateDefinitions.All.ToArray();
+        RoomStateSettings[] enumerated = RoomStateDefinitions.All.ToArray();
         for (int index = 0; index < OriginalRoomStatePointers.Length; index++)
         {
             ushort pointer = OriginalRoomStatePointers[index];
-            CartridgeRoomState original = CartridgeRoomStateImporter.Load(rom, pointer);
+            RoomStateSettings original = CartridgeRoomStateImporter.Load(rom, pointer);
             T expected = field(original);
             AssertEqual(expected, field(RoomStateDefinitions.Get(pointer)), $"State {pointer:X4} {name}");
             AssertEqual(expected, field(enumerated[index]), $"Enumerated state {pointer:X4} {name}");

@@ -1,1057 +1,820 @@
+using System.Collections.Immutable;
 using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rendering;
-using SuperMetroid.Core.Frontend.Menus;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Artwork;
 using SuperMetroid.Core.Samus.Movement;
-using SuperMetroid.Core.Samus.Palettes;
+using SuperMetroid.Core.Samus.Colours;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Frontend.Intro.Artwork;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Progression;
+using SuperMetroid.Core.Fx;
+using SuperMetroid.Core.Fx.ColourEffects;
 
 namespace SuperMetroid.Core.Frontend.Intro;
 
 /// <summary>
-/// Opening-cinematic state $1E, beginning with “The last Metroid is in captivity”.
+/// The opening cinematic state, beginning with “The last Metroid is in captivity”.
 /// </summary>
 /// <remarks>
-/// Construction ports the complete graphics setup at $8B:A395. The visible state machine
+/// Construction runs the complete graphics setup. The visible state machine
 /// continues through the first narration card, the complete first illustrated/typewriter
-/// page, and the native palette transition into the Mother Brain gameplay flashback.
+/// page, and the colour transition into the Mother Brain gameplay flashback.
 /// </remarks>
-[RoomScopeBoundary("A cinematic scene that owns its own flashback level and Samus projectiles for the scene's lifetime; no gameplay room is loaded.")]
+[RoomScopeBoundary("A cinematic scene that owns its own flashback level, Samus projectiles and colour effects for the scene's lifetime; no gameplay room is loaded.")]
 public sealed class IntroCinematicState : IFrontendScreen
 {
     /// <inheritdoc/>
-    void IFrontendScreen.BindArtwork(GameArtwork previous, GameArtwork artwork, SuperMetroidGameState state)
+    void IFrontendScreen.BindArtwork(GameArtwork previous, GameArtwork artwork)
     {
         Ensure.NotNull(previous);
         Ensure.NotNull(artwork);
-        if (!ReferenceEquals(previous.MapPresentation, artwork.MapPresentation))
+        if (!ReferenceEquals(previous.ScreenContent, artwork.ScreenContent))
         {
-            NarrationPresentation = artwork.MapPresentation?.IntroNarration;
-            BindIntroFont(artwork.MapPresentation?.IntroFont);
-            BindSamusHurtColors(artwork.MapPresentation?.SamusHurtColors);
+            NarrationPresentation = artwork.ScreenContent.IntroNarration;
         }
         if (!ReferenceEquals(previous.IntroCinematicArt, artwork.IntroCinematicArt))
             BindCharacterArtwork(artwork.IntroCinematicArt);
         if (!ReferenceEquals(previous.SamusBodyArt, artwork.SamusBodyArt))
             BindSamusBodyArtwork(artwork.SamusBodyArt);
-        if (!ReferenceEquals(previous.ProjectileCompositions, artwork.ProjectileCompositions))
-            ProjectileCompositions = artwork.ProjectileCompositions;
         if (!ReferenceEquals(previous.ProjectileFrameBindings, artwork.ProjectileFrameBindings))
-            ProjectileFrameBindings = artwork.ProjectileFrameBindings;
-        // A completed intro remains in a restored object graph, but its VRAM and beam DMA are no longer displayed or
-        // advanced during gameplay. Rebinding that dormant scene would replay an unrelated cartridge read while loading a
-        // gameplay debugger state.
-        if (!ReferenceEquals(previous.BeamArtwork, artwork.BeamArtwork) && state == SuperMetroidGameState.IntroCinematic)
-            BindBeamArtwork(artwork.BeamArtwork);
-        if (!ReferenceEquals(previous.TrailArtwork, artwork.TrailArtwork))
-            TrailArtwork = artwork.TrailArtwork;
+            flashbackSamusArtwork.ProjectileFrames = artwork.ProjectileFrameBindings;
+        if (!ReferenceEquals(previous.SpriteSheets, artwork.SpriteSheets))
+            BindSpriteSheets(artwork.SpriteSheets);
     }
 
-    /// <summary>Host-owned trail artwork; the flashback projectile pages bind its characters.</summary>
-    [field: NonSerialized]     public ProjectileTrailCatalog? TrailArtwork
+    /// <summary>Binds the installed sprite sheets the flashbacks' Samus and projectiles draw from.</summary>
+    private void BindSpriteSheets(InstalledSpriteSheets sheets)
     {
-        get;
-        set { field = value; BindProjectileObjects(); }
+        SceneSheets = Ensure.NotNull(sheets);
+        projectileSheets = ProjectileSheets.IntroFlashbacks(sheets);
+        flashbackSamusArtwork.Sheets = sheets;
+        CurrentCeresFlight?.BindSheets(sheets);
     }
-    /// <summary>The intro OBJ page with the power beam's and both trails' characters, which flashback projectiles draw from.</summary>
-    [NonSerialized] private ProjectileObjectPages? projectilePages;
+
+    /// <summary>Draws <paramref name="family"/>'s frames from the intro sheet.</summary>
+    private CinematicSpriteSheet IntroSprites(CinematicSpriteFamily family) =>
+        new(SceneSheets.Get(SpriteSheetId.IntroSprites), family, crossfade.ActorShading);
+
+    /// <summary>The intro's projectile sheet, which the flashbacks' projectiles, bombs and trails draw from.</summary>
+    private ProjectileSheets projectileSheets;
+
+    /// <summary>The session's random number generator, which the demo Samus's animation draws from.</summary>
+    public required SharedRandom Random { get; init; }
+
+    /// <summary>The session's unauthored Speed Booster cadence, bound into the flashback Samus.</summary>
+    public required UnauthoredBoostCadence UnauthoredBoostCadence { get; init; }
+
+    /// <summary>The opening's installed backdrops and the Ceres scenes' placements (#1616).</summary>
+    private IntroCinematicArtwork CharacterArtwork { get; set; }
+    /// <summary>The installed Samus artwork the flashbacks' Samus draws from, rebound with the host's artwork.</summary>
+    private readonly SamusArtworkBinding flashbackSamusArtwork;
     /// <summary>
-    /// Recomposes <see cref="projectilePages"/>: `$8B:A3AC` leaves the power beam's characters and the standard upload
-    /// leaves the trail characters over the intro and cinematic OBJ sheets for both gameplay flashbacks.
+    /// The flashback Samus's colour state (#1512): her suit and beams in the opening's colours, which her hurt flash
+    /// changes as gameplay's does. Her draws publish its shading.
     /// </summary>
-    private void BindProjectileObjects()
-    {
-        if (characterArtwork is not { } sheets || beamArtwork is not { } beams || TrailArtwork?.Tiles is not { } trails)
-        {
-            projectilePages = null;
-            return;
-        }
-        projectilePages = new ProjectileObjectPages(IntroObjectPage(sheets), beams, trails);
-    }
-
-    /// <summary>The intro OBJ page: the intro sheet with the cinematic sheet uploaded over its tail.</summary>
-    private static SpriteArtwork IntroObjectPage(IntroCinematicArtworkCatalog sheets)
-    {
-        var id = new SpriteArtworkId(SpriteArtworkKind.IntroObjects);
-        return ObjCharacterPage.With(id, ObjCharacterPage.Create(id, sheets.IntroObjectCharacters.Transfer.Span),
-            sheets.CinematicObjectCharacters.Transfer.Span, ProjectileObjectPageDefinitions.IntroCinematicObjectsFirstCharacter);
-    }
-    /// <summary>The session's random-number word, which the demo Samus's animation draws from.</summary>
-    public required CartridgeRandom Random { get; init; }
-
-    /// <summary>The session's Mode 7 transfer queue residue, bound into the flashback Samus.</summary>
-    public SuperMetroid.Core.Hardware.Mode7TransferQueueResidue? Mode7QueueResidue { get; init; }
-
-    /// <summary>Current timed-projectile composition selected by the host.</summary>
-    [field: NonSerialized]
-    public ProjectileSpriteCatalog? ProjectileCompositions { get; set; }
-    /// <summary>Host-owned frame artwork for the Mother Brain flashback projectile slots.</summary>
-    public ProjectileFrameBindingCatalog? ProjectileFrameBindings
-    {
-        get => flashbackProjectiles.Animation.FrameBindings;
-        set => flashbackProjectiles.Animation.FrameBindings = value;
-    }
-
-    /// <summary>Installed first-font transfer rebound after debugger restoration.</summary>
-    [NonSerialized] private IntroFontAtlas? introFont;
-    /// <summary>Installed background, object, and palette content for the intro scenes.</summary>
-    [NonSerialized] private IntroCinematicArtworkCatalog? characterArtwork;
-    /// <summary>Installed beam tiles left resident for gameplay flashbacks.</summary>
-    [NonSerialized] private BeamTileCatalog? beamArtwork;
-    /// <summary>Installed Samus body graphics rebound into active flashback actors.</summary>
-    [NonSerialized] private SamusBodyArtworkCatalog? samusBodyArtwork;
-    /// <summary>Host-owned hurt-flash colors consumed by the shared Samus palette handler.</summary>
-    [NonSerialized] private SamusHurtColorCatalog? samusHurtColors;
-    /// <summary>Editable suit-flash colors used by the cinematic's ordinary Samus hurt handler.</summary>
-    public void BindSamusHurtColors(SamusHurtColorCatalog? value) => samusHurtColors = value;
+    private readonly SamusColours flashbackSamusColours = IntroSamusColours();
     /// <summary>Rebinds installed Samus pixels to active and later intro flashbacks.</summary>
-    public void BindSamusBodyArtwork(SamusBodyArtworkCatalog? value)
+    public void BindSamusBodyArtwork(InstalledSamusBodyArtwork value)
     {
-        samusBodyArtwork = value;
-        CurrentFlashbackSamus?.Presentation.TileTransfers.BindArtwork(value);
-        CurrentBabyDiscovery?.Samus.Presentation.TileTransfers.BindArtwork(value);
+        flashbackSamusArtwork.Body = Ensure.NotNull(value);
+        flashbackSamusArtwork.ArmCannon = value.ArmCannon;
     }
-    /// <summary>Current host-owned narration content; debugger states retain only playback state.</summary>
-    [field: NonSerialized]     public IntroNarrationPresentation? NarrationPresentation
+    /// <summary>The installed narration content, rebound with the host's artwork.</summary>
+    public required IntroNarrationPresentation NarrationPresentation
     {
         get;
         set
         {
-            field = value;
-            CurrentObjects?.BindNarration(value);
+            field = Ensure.NotNull(value);
+            CurrentNarration?.BindNarration(value);
         }
     }
-    /// <summary>Current host-owned opening font; restored states must explicitly rebind it.</summary>
-    public void BindIntroFont(IntroFontAtlas? value)
+    /// <summary>Binds the opening's installed backdrops and the Ceres scenes' placements when the game is bound to its installed content.</summary>
+    private void BindCharacterArtwork(IntroCinematicArtwork value)
     {
-        if (value is not null)
-            IntroScreenImage.RequireFont(value.Transfer.Span);
-        introFont = value;
-        characters = null;
-    }
-    /// <summary>Rebinds the beam DMA left resident under the opening OBJ sheets.</summary>
-    public void BindBeamArtwork(BeamTileCatalog? value)
-    {
-        beamArtwork = value;
-        BindProjectileObjects();
-    }
-    /// <summary>Rebinds installed BG and OBJ pixels after restoring emulated state.</summary>
-    public void BindCharacterArtwork(IntroCinematicArtworkCatalog? value)
-    {
-        characterArtwork = value;
-        BindProjectileObjects();
-        CurrentCeresFlight?.BindArtwork(value?.CeresFlight);
-        if (value is not null)
-        {
-            // A restored fade keeps its current CGRAM/accumulators, but later scene
-            // targets must use the currently selected installed palette.
-            var baseline = new ScreenPalette();
-            value.Palette.LoadTo(baseline);
-            new CgramPalettes(baseline).Image.CopyTo(introPalette);
-            if (Phase is IntroCinematicPhase.Initial or IntroCinematicPhase.WaitForInitialMusicQueue)
-                value.Palette.LoadTo(palette);
-            if (Phase is >= IntroCinematicPhase.WaitForPageOneMusicQueue and
-                < IntroCinematicPhase.CeresFlight)
-            {
-                // The divider occupies only rows 24-27. Preserve live typewriter
-                // words and caret state in every other row on debugger rebind.
-                value.FinalLine.Words.Span.CopyTo(textTilemap.AsSpan(
-                    IntroCinematicRomData.Text.FinalLineDestinationStart,
-                    IntroCinematicRomData.Text.FinalLineWordCount));
-                value.FinalLine.Words.Span.CopyTo(tilemaps.Narration[IntroCinematicRomData.Text.FinalLineDestinationStart..]);
-            }
-            characters = null;
-            objectSprites.BindArtwork(IntroObjectPage(value));
-            tilemaps.LoadPortrait(value.PortraitTilemap.Span);
-            // The active eye rectangle overlays the base portrait after its VRAM upload.
-            CurrentObjects?.BindEyeArtwork(value.EyeFrames);
-            // $8B:A66F replaces the initial BG3 card with live typewriter words
-            // when page one begins. Never overwrite that current state on restore.
-            if (InitialNarrationCardResident)
-                tilemaps.LoadNarration(value.InitialNarrationTilemap.Span);
-        }
-        else
-            CurrentObjects?.BindEyeArtwork(null);
+        CharacterArtwork = Ensure.NotNull(value);
+        CurrentCeresFlight?.BindArtwork(value.CeresFlight);
+        // Rebinding keeps a restored fade's levels and the live letters and caret: the pictures show the installed sheets'
+        // shades of the levels (#1512), and the first card and the final line are installed pictures the narration plane
+        // places (#1467).
     }
 
     /// <summary>
-    /// BG1VOFS inherited by both gameplay flashbacks from the first illustrated page ($8B:A66F).
-    /// Their actor coordinates remain screen-relative and are not shifted with the background.
+    /// The room picture's vertical scroll in both gameplay flashbacks, in pixels: the screen shows the picture from this
+    /// row down. Their actors' places are on the screen and do not move with the picture.
     /// </summary>
-    internal const ushort GameplayFlashbackBg1VerticalScroll = 8;
+    internal const int GameplayFlashbackVerticalScroll = 8;
 
     /// <summary>Owns queued cinematic music and sound effects when installed.</summary>
-    private readonly CartridgeAudioState? audio;
-    /// <summary>The portrait and narration tilemaps the intro shows across narration and flashback scenes (#1358).</summary>
-    internal readonly IntroTilemaps tilemaps = new();
-    /// <summary>The intro's colors, including the palette ranges changed by scene crossfades (#1358).</summary>
-    internal readonly ScreenPalette palette = new();
-    /// <summary>The cinematic actors' sprite entries over the intro OBJ page (#1358).</summary>
-    internal readonly ScreenSprites objectSprites;
-    /// <summary>Whether <c>BlankOut_JapanText_Tiles</c> has blanked the optional Japanese glyph characters.</summary>
-    private bool japaneseGlyphsBlanked;
-    /// <summary>The composed character image of the bound artwork and font, until a rebind or the Japanese blanking changes it.</summary>
-    [NonSerialized] private byte[]? characters;
+    private readonly AudioQueues audio;
+    /// <summary>The narration text the intro shows across narration and flashback scenes (#1467).</summary>
+    private readonly IntroNarrationText narrationText = new();
+    /// <summary>The cinematic actors' sprites over the intro sprite page (#1358).</summary>
+    internal readonly ScreenSprites screenSprites;
     /// <summary>Tracks the current physical button edges alongside scripted demo input.</summary>
     private readonly ControllerInputState controller = new();
     /// <summary>Runs ordinary beam projectiles during gameplay-style flashbacks.</summary>
-    internal readonly SamusProjectileSystem flashbackProjectiles = new(new BeamChargeState(), SamusProjectileResidue.None);
+    private readonly SamusProjectileSystem flashbackProjectiles;
+    /// <summary>The installed services reproducing Samus's glitch reads, handed to the flashbacks' Samus and projectiles.</summary>
+    private readonly SamusOverreadServices samusOverreads;
+    /// <summary>The installed steps the egg's shell fragments fall by past their gravity curve, handed to the discovery scene.</summary>
+    private readonly ShellFragmentFallPastCurve shellFallPastCurve;
     /// <summary>Runs the shared bomb owner, including projectile cooldown, in flashbacks.</summary>
-    private readonly SamusBombProjectileSystem flashbackBombProjectiles = new();
-    /// <summary>Staging words for progressively written BG3 narration pages.</summary>
-    private readonly ushort[] textTilemap =
-        new ushort[IntroCinematicRomData.Layers.TextTilemapWordCount];
-    /// <summary>Target palette restored by transitions back from gameplay flashbacks.</summary>
-    private readonly Bgr555[] introPalette = new Bgr555[CgramPalettes.ColorCount];
-    /// <summary>Persistent bank-$8C actor and caret walker for illustrated pages.</summary>
-    internal IntroCinematicObjectSystem? CurrentObjects { get; private set; }
-    /// <summary>The intro's sprite objects, which exist from the first text page onward.</summary>
-    internal IntroCinematicObjectSystem Objects => CurrentObjects ??
-        throw new InvalidOperationException("The intro's sprite objects have not been created; the text pages create them.");
+    private readonly SamusBombProjectileSystem flashbackBombProjectiles;
+    /// <summary>
+    /// The update's audio requests the flashbacks' Samus, shots and bombs join, which go straight on into the frontend's
+    /// queues (#2057): her missiles' firing sounds. The cinematic's own suppressions keep the rest away from the queues:
+    /// missile impacts in a cinematic frame and her landing, footstep and liquid sounds while a cinematic is active.
+    /// </summary>
+    private readonly GameplaySoundRequests flashbackAudioRequests;
+    /// <summary>Persistent narration actor and the caret that moves along the text of illustrated pages.</summary>
+    private IntroNarrationActors? CurrentNarration { get; set; }
     /// <summary>Applies the selected Japanese subtitle treatment to narration pages.</summary>
     private readonly IntroJapaneseSubtitles subtitles;
-    /// <summary>Interpolates selected CGRAM spans during text and scene crossfades.</summary>
-    private CinematicPaletteFader? paletteFader;
-    /// <summary>The intro's palette fader, which exists while the intro's scenes run.</summary>
-    private CinematicPaletteFader PaletteFader => paletteFader ??
-        throw new InvalidOperationException("The intro's palette fader has not been created.");
-    /// <summary>Samus gameplay state shared by the Mother Brain and SR388 flashbacks.</summary>
-    internal SamusState? CurrentFlashbackSamus { get; private set; }
-    /// <summary>Samus in the Mother Brain flashback, which exists while the flashback runs.</summary>
-    internal SamusState FlashbackSamus => CurrentFlashbackSamus ??
-        throw new InvalidOperationException("The Mother Brain flashback has not introduced Samus.");
-    /// <summary>$1A57 during the Mother Brain flashback: $8B:AF65 sets it, $8B:B842 clears it.</summary>
+    /// <summary>
+    /// The current crossfade between the narration and a flashback scene (#1512, #1597); every scene shows at full until
+    /// the first crossfade.
+    /// </summary>
+    private IntroCrossfade crossfade = new();
+    /// <summary>
+    /// The illustration the screen shows (#2489): from the crossfade into it until the next page's crossfade out of it ends;
+    /// null while only the narration shows.
+    /// </summary>
+    private IntroIllustration? illustration;
+    /// <summary>
+    /// The opening's colour effects (#1733): the old Mother Brain fight's background lights, from the end of the crossfade
+    /// into the fight until page two's crossfade recolours the room.
+    /// </summary>
+    private ColourEffectSystem ColourEffects { get; set; } = ColourEffectSystem.ForScreen();
+    /// <summary>
+    /// The Mother Brain flashback while it runs, from its setup until the discovery's setup carries its Samus on and
+    /// releases it; none outside it.
+    /// </summary>
+    private IntroMotherBrainFlashback? MotherBrainFlashback { get; set; }
+    /// <summary>How the Mother Brain flashback shows Samus: the flashback shows her, and deleting Mother Brain hides her.</summary>
     private IntroSamusDisplay flashbackSamusDisplay;
-    /// <summary>Mother Brain animation state active only in the first gameplay flashback.</summary>
-    internal IntroMotherBrainSpriteState? CurrentFlashbackMotherBrain { get; private set; }
-    /// <summary>Mother Brain's sprite in the flashback, which exists while the flashback runs.</summary>
-    internal IntroMotherBrainSpriteState FlashbackMotherBrain => CurrentFlashbackMotherBrain ??
-        throw new InvalidOperationException("The Mother Brain flashback is not running.");
-    /// <summary>Explosion actors shown after the Mother Brain demo input ends.</summary>
-    internal IntroMotherBrainExplosionSystem? FlashbackMotherBrainExplosions { get; set; }
-    /// <summary>Rinka actors and collision for the Mother Brain scene.</summary>
-    internal IntroRinkaSystem? FlashbackRinkas { get; set; }
     /// <summary>Egg and baby actors in the SR388 discovery flashback.</summary>
-    internal IntroBabyDiscoveryState? CurrentBabyDiscovery { get; private set; }
-    /// <summary>The Baby Metroid discovery scene, which exists while that scene runs.</summary>
-    internal IntroBabyDiscoveryState BabyDiscovery => CurrentBabyDiscovery ??
-        throw new InvalidOperationException("The Baby Metroid discovery scene is not running.");
+    private IntroBabyDiscoveryState? CurrentBabyDiscovery { get; set; }
     /// <summary>Laboratory actors shared by delivery and examination scenes.</summary>
     internal IntroScientistCutsceneState? CurrentScientistCutscene { get; private set; }
-    /// <summary>The scientist cutscene, which exists while that scene runs.</summary>
-    internal IntroScientistCutsceneState ScientistCutscene => CurrentScientistCutscene ??
-        throw new InvalidOperationException("The scientist cutscene is not running.");
     /// <summary>Final SPACE COLONY flight sequence after the narrated pages.</summary>
-    internal IntroCeresFlightState? CurrentCeresFlight { get; set; }
-    /// <summary>The flight to Ceres, which exists while that scene runs.</summary>
-    internal IntroCeresFlightState CeresFlight => CurrentCeresFlight ??
-        throw new InvalidOperationException("The Ceres flight is not running.");
-    /// <summary>Scripted controller stream for the Mother Brain gameplay demonstration.</summary>
-    internal DemoInputState? CurrentFlashbackDemoInput { get; private set; }
-    /// <summary>The flashback's scripted controller input, which exists while the flashback runs.</summary>
-    internal DemoInputState FlashbackDemoInput => CurrentFlashbackDemoInput ??
-        throw new InvalidOperationException("The Mother Brain flashback is not running.");
-    /// <summary>Collision data for the gameplay-style flashback room.</summary>
-    internal RoomLevelData? CurrentFlashbackLevel { get; private set; }
-    /// <summary>The flashback room's collision, which exists while the flashback runs.</summary>
-    internal RoomLevelData FlashbackLevel => CurrentFlashbackLevel ??
-        throw new InvalidOperationException("The Mother Brain flashback room is not loaded.");
-    /// <summary>Cinematic-function countdown for the active palette transition.</summary>
-    private NativeCountdown crossfadeCounter;
-    /// <summary>Alternate transition countdown retained between scientist and text phases.</summary>
-    private NativeCountdown introCrossfadeCounter;
+    private IntroCeresFlightState? CurrentCeresFlight { get; set; }
     /// <summary>
-    /// Updates the cinematic has run, counted from zero at its creation; the shared Samus systems receive it through
-    /// <see cref="NmiFrameWord"/> as their frame-counter word.
+    /// What the running crossfade did on this update (#1980), or null on an update no crossfade runs: the actors the
+    /// crossfade's finish ends react to it after the cinematic phase has advanced it.
     /// </summary>
-    private int elapsedUpdates;
-    /// <summary>$51: the INIDISP byte the cinematic fades; the intro starts in forced blank.</summary>
-    private int inidisp = ScreenFade.ForcedBlank;
-    /// <summary>The INIDISP brightness and forced-blank word the cinematic publishes.</summary>
-    internal int Inidisp { get => inidisp; set => inidisp = value; }
-    /// <summary>Controls master INIDISP fades at cinematic entry and exit.</summary>
-    private readonly ScreenFade fade = new();
-    /// <summary>Fallback music-queue delay when no cartridge audio state is installed.</summary>
-    private int timer = 8;
+    private IntroCrossfadeTick? crossfadeTick;
+    /// <summary>
+    /// The updates the cinematic has run, counted from zero at its creation, which Samus's systems read.
+    /// </summary>
+    private int frameCounter;
+    /// <summary>
+    /// How bright the narration screen is and the cadence of its fades at cinematic entry, between pages and at exit; the
+    /// intro starts black.
+    /// </summary>
+    private readonly ScreenFade fade = new(DisplayBrightness.Black);
+    /// <summary>The running narration hold.</summary>
+    private UpdateCountdown timer = UpdateCountdown.Ended();
 
-    /// <summary>Creates the opening cinematic and performs its initial native graphics and music setup.</summary>
-    /// <param name="audio">Optional cartridge audio state that owns queued music and sound effects.</param>
-    /// <param name="introFont">The installed opening-cinematic font atlas.</param>
-    /// <param name="characterArtwork">The installed opening-cinematic BG and OBJ artwork.</param>
-    /// <param name="beamArtwork">Optional installed beam graphics used by gameplay flashbacks.</param>
-    /// <param name="samusBodyArtwork">Optional installed Samus body artwork used by gameplay flashbacks.</param>
-    /// <param name="japaneseText">The options menu's Japanese text setting (native <c>AltText</c>).</param>
+    /// <summary>Creates the opening cinematic and performs its initial graphics and music setup.</summary>
+    /// <param name="overreads">
+    /// The installed services reproducing Samus's glitch reads, for the flashbacks' Samus and projectiles, and the steps
+    /// the egg's shell fragments fall by past their gravity curve.
+    /// </param>
+    /// <param name="audio">The audio state that owns queued music and sound effects; the cinematic waits on its music queue.</param>
+    /// <param name="samusArtwork">
+    /// The installed Samus artwork the flashbacks' Samus draws from; its sprite sheets are the ones the flashbacks' Samus
+    /// and projectiles draw from until <see cref="BindSpriteSheets"/> binds others.
+    /// </param>
+    /// <param name="characterArtwork">The installed opening-cinematic background and sprite artwork.</param>
+    /// <param name="language">The options menu's text language.</param>
     public IntroCinematicState(
-
-        CartridgeAudioState? audio = null,
-        IntroFontAtlas? introFont = null,
-        IntroCinematicArtworkCatalog? characterArtwork = null,
-        BeamTileCatalog? beamArtwork = null,
-        SamusBodyArtworkCatalog? samusBodyArtwork = null,
-        bool japaneseText = false)
+        IntroCinematicOverreads overreads,
+        AudioQueues audio,
+        SamusArtworkBinding samusArtwork,
+        IntroCinematicArtwork characterArtwork,
+        TextLanguage language)
     {
+        flashbackSamusArtwork = Ensure.NotNull(samusArtwork);
+        SceneSheets = samusArtwork.Sheets;
+        projectileSheets = ProjectileSheets.IntroFlashbacks(samusArtwork.Sheets);
+        Ensure.NotNull(overreads);
+        samusOverreads = Ensure.NotNull(overreads.Samus);
+        shellFallPastCurve = Ensure.NotNull(overreads.ShellFall);
+        flashbackAudioRequests = new GameplaySoundRequests(new CinematicSoundQueues(Ensure.NotNull(audio)));
+        flashbackBombProjectiles = new SamusBombProjectileSystem(flashbackAudioRequests, samusArtwork);
+        // The flashback's shots shake an earthquake of their own, which nothing in the flashback shows.
+        flashbackProjectiles = new SamusProjectileSystem(flashbackAudioRequests, new BeamChargeState(), samusOverreads,
+            new LeftBeamStartFromLastShot(SamusProjectileSystem.PlaceCount), new SamusShotCount(), samusArtwork, new RoomEarthquake());
 
-        subtitles = new IntroJapaneseSubtitles(japaneseText);
-        this.audio = audio;
-        this.introFont = introFont ?? throw new InvalidOperationException(
-            "Opening cinematic requires the installed font atlas.");
-        this.characterArtwork = characterArtwork ?? throw new InvalidOperationException(
-            "Opening cinematic requires installed artwork.");
-        this.beamArtwork = beamArtwork;
-        BindProjectileObjects();
-        this.samusBodyArtwork = samusBodyArtwork;
-        characterArtwork.Palette.LoadTo(palette);
-        new CgramPalettes(palette).Image.CopyTo(introPalette);
+        subtitles = new IntroJapaneseSubtitles(language);
+        this.audio = Ensure.NotNull(audio);
+        CharacterArtwork = Ensure.NotNull(characterArtwork);
 
-        RequireMinimum(characterArtwork.BackgroundCharacters.Transfer.Length, IntroCinematicRomData.Vram.BackgroundCharacterBytes,
-            "intro BG1/BG2 characters");
-        RequireMinimum(introFont.Transfer.Length, IntroCinematicRomData.Vram.FontOneBytes, "intro font one");
-        RequireMinimum(characterArtwork.PortraitTilemap.Length, IntroCinematicRomData.Vram.SamusHeadTilemapBytes,
-            "Samus-head BG2 tilemap");
-        RequireMinimum(characterArtwork.BackgroundPages.Length, IntroCinematicRomData.Vram.BackgroundPageTilemapBytes,
-            "intro BG1 page tilemaps");
-        RequireMinimum(characterArtwork.CinematicObjectCharacters.Transfer.Length, IntroCinematicRomData.Vram.ObjectCharacterBytes,
-            "intro OBJ characters");
-        RequireMinimum(characterArtwork.InitialNarrationTilemap.Length, IntroCinematicRomData.Vram.NarrationTilemapBytes,
-            "first narration BG3 tilemap");
-        IntroScreenImage.RequireFont(introFont.Transfer.Span);
+        // Setup loads the sprite sheets the intro binds; the narration, the first narration card, the scene pages and
+        // the portrait are installed pictures (#1467).
+        screenSprites = new ScreenSprites();
 
-        // `$8B:A469-$A529` upload the characters, font, background pages and OBJ sheets the intro binds,
-        // and the portrait and first narration card it keeps as its own tilemaps.
-        objectSprites = new ScreenSprites(IntroObjectPage(characterArtwork), ObjectSelectionCodec.Sizes(MenuRenderDefinitions.ObjectSelection));
-        tilemaps.LoadPortrait(characterArtwork.PortraitTilemap.Span);
-        tilemaps.LoadNarration(characterArtwork.InitialNarrationTilemap.Span);
+        // The game's setup loads the ordinary beam colours before the full intro colours replace them, so the flashback
+        // Samus shows the opening's colours from the start (her intro shades); the flashback projectile pages bind the
+        // beam's pictures.
 
-        // $8B:A3AC performs the ordinary beam palette load before copying the full intro palette, which
-        // replaces it; the flashback projectile pages bind the beam's characters.
-        SamusProjectileSystem.LoadBeamPalette(palette, equippedBeams: 0, beamArtwork?.Palettes);
-        characterArtwork.Palette.LoadTo(palette);
-
-        // The PPU loads above are invisible: the intro stays in forced blank until its fade.
-        // $8B:A395 itself runs as the next dispatch's cinematic function.
-        Phase = IntroCinematicPhase.Initial;
+        // The loads above are invisible: the intro stays black until its fade.
+        // The setup update itself runs as the next update's cinematic phase.
+        step = new IntroCinematicStep.Initial();
     }
 
-    /// <summary>
-    /// True until $8B:A66F replaces the initial BG3 card. The setup phases appended to the
-    /// enum precede it in time even though they follow it numerically.
-    /// </summary>
-    private bool InitialNarrationCardResident =>
-        Phase is IntroCinematicPhase.Initial or IntroCinematicPhase.SetupPageOne or
-        < IntroCinematicPhase.WaitForPageOneMusicQueue;
+    /// <summary>The cinematic's step, carrying what its phase runs on.</summary>
+    private IntroCinematicStep step;
 
     /// <summary>Gets the current opening-cinematic state-machine phase.</summary>
-    public IntroCinematicPhase Phase { get; private set; }
+    public IntroCinematicPhase Phase => step.Phase;
 
-    /// <summary>True after the final narration fade hands control to the Ceres flight.</summary>
-    public bool NarrationFinished { get; private set; }
+    /// <summary>
+    /// The narration page the intro has reached (#2489): the page <see cref="IntroCinematicPhase.PageText"/>,
+    /// <see cref="IntroCinematicPhase.PageAwaitingInput"/> and <see cref="IntroCinematicPhase.PageCrossfade"/> show, and
+    /// the one the illustration it turned to has followed.
+    /// </summary>
+    private IntroNarrationPageId Page { get; set; } = IntroNarrationPageDefinitions.FirstPage;
 
     /// <summary>True when the SPACE COLONY caption and its final fade have completed.</summary>
     public bool CeresFlightFinished => CurrentCeresFlight?.Finished ?? false;
 
     /// <summary>Advances the opening cinematic by one gameplay update.</summary>
-    /// <param name="controllerInput">The current raw controller-held word.</param>
-    public void Step(SnesButton controllerInput)
+    /// <param name="controllerInput">The current raw held controller buttons.</param>
+    public void Step(ControllerButton controllerInput)
     {
         flashbackProjectiles.ImpactAudio.BeginImpactAudioFrame(context: ImpactAudioContext.Cinematic);
-        // Cinematic functions consume joypad1_newkeys, not the raw held word. Latching at
+        // Cinematic phases consume the newly pressed buttons, not the raw held ones. Latching at
         // this state boundary preserves a one-frame edge and prevents a held A/Start from
         // skipping both the options menu and the first narration page.
         controller.Latch(controllerInput);
-        bool explosionsExistedBeforeThisFrame = FlashbackMotherBrainExplosions is not null;
-        elapsedUpdates = unchecked(elapsedUpdates + 1);
-        switch (Phase)
+        bool explosionsExistedBeforeThisFrame = MotherBrainFlashback?.Explosions is not null;
+        frameCounter++;
+        crossfadeTick = null;
+        switch (step)
         {
-            case IntroCinematicPhase.Initial:
-                // $8B:A59B-$A5A2: stop the music, then load the opening music data.
-                audio?.QueueMusicDelayed8(MusicCommand.Stop);
-                audio?.QueueMusicDelayed8(
-                    MusicCommand.LoadData(IntroCinematicRomData.Music.OpeningDataIndex));
-                Phase = IntroCinematicPhase.WaitForInitialMusicQueue;
+            case IntroCinematicStep.Initial:
+                // Stop the music, then load the opening music data.
+                audio.QueueMusic(MusicRequest.Stop);
+                audio.QueueMusic(
+                    MusicRequest.LoadDataSet(MusicDataSet.LastMetroidInCaptivity));
+                step = new IntroCinematicStep.WaitForInitialMusicQueue();
                 break;
 
-            case IntroCinematicPhase.WaitForInitialMusicQueue:
-                // QueueMusic_Delayed8 owns an eight-frame delay before HasQueuedMusic clears.
+            case IntroCinematicStep.WaitForInitialMusicQueue:
+                // A request queued with the shortest delay waits out that delay before HasQueuedMusic clears.
                 if (MusicQueueFinished())
                 {
-                    // $8B:A5A7 seeds both fade words with two.
-                    Phase = IntroCinematicPhase.FadeInFirstNarration;
-                    fade.SetTiming(IntroCinematicRomData.Fade.NarrationSlowFade, IntroCinematicRomData.Fade.NarrationSlowFade);
+                    step = new IntroCinematicStep.FadeInFirstNarration();
+                    fade.StepEvery(IntroCinematicDefinitions.Fade.NarrationUpdatesPerStep);
                 }
                 break;
 
-            case IntroCinematicPhase.FadeInFirstNarration:
-                if (fade.AdvanceSlowFadeIn(ref inidisp))
+            case IntroCinematicStep.FadeInFirstNarration:
+                if (fade.Brighten())
                 {
-                    Phase = IntroCinematicPhase.LastMetroidIsInCaptivity;
-                    timer = 60;
+                    step = new IntroCinematicStep.LastMetroidIsInCaptivity();
+                    timer = UpdateCountdown.For(IntroCinematicDefinitions.Timing.FirstLineHold);
                 }
                 break;
 
-            case IntroCinematicPhase.LastMetroidIsInCaptivity:
-                if (--timer <= 0)
+            case IntroCinematicStep.LastMetroidIsInCaptivity:
+                if (timer.Step())
                 {
-                    audio?.QueueMusicDelayed8(MusicCommand.SelectTrack(5));
-                    Phase = IntroCinematicPhase.GalaxyIsAtPeace;
-                    timer = 200;
+                    audio.QueueMusic(MusicRequest.SelectTrack(IntroCinematicDefinitions.Music.CaptivityLineSong));
+                    step = new IntroCinematicStep.GalaxyIsAtPeace();
+                    timer = UpdateCountdown.For(IntroCinematicDefinitions.Timing.CaptivityLineHold);
                 }
                 break;
 
-            case IntroCinematicPhase.GalaxyIsAtPeace:
-                if (--timer <= 0)
+            case IntroCinematicStep.GalaxyIsAtPeace:
+                if (timer.Step())
                 {
-                    // The next music commands wait for APU acknowledgement before the
-                    // documented four-second hold. Eight frames models their delayed slot.
-                    audio?.QueueMusicDelayed8(MusicCommand.Stop);
-                    audio?.QueueMusicDelayed8(
-                        MusicCommand.LoadData(IntroCinematicRomData.Music.MotherBrainDataIndex));
-                    audio?.QueueMusicDelayed(
-                        MusicCommand.SelectTrack(IntroCinematicRomData.Music.SceneTrack),
-                        MusicCommandDelay.FromDelayedYArgument(
-                            IntroCinematicRomData.Music.SceneTrackDelayArgument));
-                    Phase = IntroCinematicPhase.WaitForSecondMusicQueue;
-                    timer = 8;
+                    // The next music requests wait on the music queue before the
+                    // documented four-second hold; they take the shortest delay.
+                    audio.QueueMusic(MusicRequest.Stop);
+                    audio.QueueMusic(
+                        MusicRequest.LoadDataSet(MusicDataSet.GalaxyAtPeace));
+                    audio.ScheduleMusic(
+                        MusicRequest.SelectTrack(IntroCinematicDefinitions.Music.PeaceLineSong),
+                        IntroCinematicDefinitions.Music.SceneTrackDelay);
+                    step = new IntroCinematicStep.WaitForSecondMusicQueue();
                 }
                 break;
 
-            case IntroCinematicPhase.WaitForSecondMusicQueue:
+            case IntroCinematicStep.WaitForSecondMusicQueue:
                 if (MusicQueueFinished())
                 {
-                    Phase = IntroCinematicPhase.FourSecondHold;
-                    timer = 240;
+                    step = new IntroCinematicStep.HoldFirstNarration();
+                    timer = UpdateCountdown.For(IntroCinematicDefinitions.Timing.PeaceLineHold);
                 }
                 break;
 
-            case IntroCinematicPhase.FourSecondHold:
-                if (--timer <= 0)
+            case IntroCinematicStep.HoldFirstNarration:
+                if (timer.Step())
                 {
-                    // $8B:A64C seeds both fade words with two.
-                    Phase = IntroCinematicPhase.FadeOutFirstNarration;
-                    fade.SetTiming(IntroCinematicRomData.Fade.NarrationSlowFade, IntroCinematicRomData.Fade.NarrationSlowFade);
+                    step = new IntroCinematicStep.FadeOutFirstNarration();
+                    fade.StepEvery(IntroCinematicDefinitions.Fade.NarrationUpdatesPerStep);
                 }
                 break;
 
-            case IntroCinematicPhase.FadeOutFirstNarration:
-                // $8B:A663 installs $8B:A66F, which sets up page one in the next dispatch.
-                if (fade.AdvanceSlowFadeOut(ref inidisp))
-                    Phase = IntroCinematicPhase.SetupPageOne;
+            case IntroCinematicStep.FadeOutFirstNarration:
+                // The first page is set up on the update after the fade-out reaches black.
+                if (fade.Darken())
+                    step = new IntroCinematicStep.SetupFirstPage();
                 break;
 
-            case IntroCinematicPhase.SetupPageOne:
+            case IntroCinematicStep.SetupFirstPage:
                 SetupFirstIllustratedPage();
                 break;
 
-            case IntroCinematicPhase.WaitForPageOneMusicQueue:
-                // QueueMusic_DelayedY(track 5, $0E) is the longest command issued by
-                // $8B:A66F, so HasQueuedMusic becomes clear after fourteen update slots.
+            case IntroCinematicStep.WaitForFirstPageMusicQueue waiting:
+                // The scene song scheduled its track delay ahead is the longest request issued by
+                // the first page's setup, so HasQueuedMusic becomes clear once that delay has passed.
                 if (MusicQueueFinished())
                 {
-                    Objects.StartEnglishPageOne();
-                    // $8B:A82B seeds both fade words with two.
-                    Phase = IntroCinematicPhase.FadeInPageOne;
-                    fade.SetTiming(IntroCinematicRomData.Fade.NarrationSlowFade, IntroCinematicRomData.Fade.NarrationSlowFade);
+                    waiting.Narration.StartPage(Page);
+                    step = new IntroCinematicStep.FadeInFirstPage(waiting.Narration);
+                    fade.StepEvery(IntroCinematicDefinitions.Fade.NarrationUpdatesPerStep);
                 }
                 break;
 
-            case IntroCinematicPhase.FadeInPageOne:
-                if (fade.AdvanceSlowFadeIn(ref inidisp))
-                    Phase = IntroCinematicPhase.PageOneText;
+            case IntroCinematicStep.FadeInFirstPage fadingIn:
+                if (fade.Brighten())
+                    step = new IntroCinematicStep.PageText(fadingIn.Narration);
                 break;
 
-            case IntroCinematicPhase.PageOneText:
+            case IntroCinematicStep.PageText:
                 break;
 
-            case IntroCinematicPhase.PageOneAwaitingInput:
-                if (!subtitles.HoldInputWait() && controller.NewlyPressed != 0)
-                    SetupMotherBrainFlashback();
+            case IntroCinematicStep.PageAwaitingInput awaiting:
+                if (!subtitles.HoldInputWait() && controller.NewlyPressed != ControllerButton.None)
+                    TurnPage(awaiting.Narration);
                 break;
 
-            case IntroCinematicPhase.MotherBrainCrossfade:
-                StepMotherBrainCrossfade();
+            case IntroCinematicStep.MotherBrainCrossfade flashbackCrossfade:
+                StepMotherBrainCrossfade(flashbackCrossfade.Narration);
                 break;
 
-            case IntroCinematicPhase.MotherBrainFlashback:
-                if (CurrentFlashbackMotherBrain?.PageTwoRequested == true)
-                    SetupPageTwoCrossfade();
-                break;
-
-            case IntroCinematicPhase.PageTwoCrossfade:
-                StepPageTwoCrossfade();
-                break;
-
-            case IntroCinematicPhase.PageTwoText:
-                break;
-
-            case IntroCinematicPhase.PageTwoAwaitingInput:
-                if (!subtitles.HoldInputWait() && controller.NewlyPressed != 0)
-                    SetupBabyDiscoveryCrossfade();
-                break;
-
-            case IntroCinematicPhase.BabyDiscoveryCrossfade:
-                StepBabyDiscoveryCrossfade();
-                break;
-
-            case IntroCinematicPhase.BabyDiscovery:
-                if (CurrentBabyDiscovery?.PageThreeRequested == true)
-                    SetupPageThreeCrossfade();
-                break;
-
-            case IntroCinematicPhase.PageThreeCrossfade:
-                StepPageThreeCrossfade();
-                break;
-
-            case IntroCinematicPhase.PageThreeText:
-                break;
-
-            case IntroCinematicPhase.PageThreeAwaitingInput:
-                if (!subtitles.HoldInputWait() && controller.NewlyPressed != 0)
-                    SetupBabyMetroidDelivery();
-                break;
-
-            case IntroCinematicPhase.BabyMetroidDeliveryCrossfade:
-                StepBabyMetroidDeliveryCrossfade();
-                break;
-
-            case IntroCinematicPhase.BabyMetroidDelivery:
-                if (CurrentScientistCutscene?.PageFourRequested == true)
-                    SetupPageFourCrossfade();
-                break;
-
-            case IntroCinematicPhase.PageFourCrossfade:
-                StepPageFourCrossfade();
-                break;
-
-            case IntroCinematicPhase.PageFourText:
-                break;
-
-            case IntroCinematicPhase.PageFourAwaitingInput:
-                if (!subtitles.HoldInputWait() && controller.NewlyPressed != 0)
-                    SetupBabyMetroidExamination();
-                break;
-
-            case IntroCinematicPhase.BabyMetroidExaminationCrossfade:
-                StepBabyMetroidExaminationCrossfade();
-                break;
-
-            case IntroCinematicPhase.BabyMetroidExamination:
-                if (CurrentScientistCutscene?.PageFiveRequested == true)
-                    SetupPageFiveCrossfade();
-                break;
-
-            case IntroCinematicPhase.PageFiveCrossfade:
-                StepPageFiveCrossfade();
-                break;
-
-            case IntroCinematicPhase.PageFiveText:
-                break;
-
-            case IntroCinematicPhase.PageFiveAwaitingInput:
-                if (!subtitles.HoldInputWait() && controller.NewlyPressed != 0)
-                    SetupPageSix();
-                break;
-
-            case IntroCinematicPhase.StartPageSix:
-                StartPageSix();
-                break;
-
-            case IntroCinematicPhase.PageSixText:
-                break;
-
-            case IntroCinematicPhase.IntroFadeOut:
-                // $8B:B72F fades through HandleFadingOut and finishes once forced blank is set.
-                fade.FadeOut(ref inidisp);
-                if (ScreenFade.IsForcedBlank(Inidisp))
+            case IntroCinematicStep.MotherBrainFlashback flashbackPage:
+                if (MotherBrainFlashback?.MotherBrain.NextPageRequested == true)
                 {
-                    NarrationFinished = true;
-                    // $8B:BCA0 immediately replaces the narration PPU setup with the
-                    // Ceres Mode 7 scene. Give that scene its own VRAM, CGRAM, and
-                    // brightness owner: the narration has just deliberately reached
-                    // INIDISP zero, while $8B:BDE4 restores full brightness only after
-                    // the fourteen-frame delayed music command has completed.
-                    CurrentCeresFlight = new IntroCeresFlightState(audio
-                        ?? throw new InvalidOperationException("The Ceres flight waits on the cartridge music queue."),
-                        characterArtwork?.CeresFlight, subtitles.Enabled);
-                    Phase = IntroCinematicPhase.CeresFlight;
+                    // The crossfade recolours the room, so the fight lights' last colours stop showing.
+                    ColourEffects = ColourEffectSystem.ForScreen();
+                    StartPageCrossfade(flashbackPage.Narration, IntroCrossfadeScene.Flashback, IntroIllustration.MotherBrainFlashback);
                 }
                 break;
 
-            case IntroCinematicPhase.CeresFlight:
-                CeresFlight.Step();
+            case IntroCinematicStep.PageCrossfade pageCrossfade:
+                // The reverse crossfade undoes the one into the illustration exactly: the narration and the portrait fade in
+                // while the illustration, its projectiles and its sprites fade out, which keep running beneath it.
+                if (AdvanceCrossfade())
+                {
+                    illustration = null;
+                    step = new IntroCinematicStep.PageText(pageCrossfade.Narration);
+                }
+                break;
+
+            case IntroCinematicStep.BabyDiscoveryCrossfade discoveryCrossfade:
+                StepBabyDiscoveryCrossfade(discoveryCrossfade.Narration, discoveryCrossfade.Discovery);
+                break;
+
+            case IntroCinematicStep.BabyDiscovery discoveryPage:
+                if (CurrentBabyDiscovery?.NextPageRequested == true)
+                    StartPageCrossfade(discoveryPage.Narration, IntroCrossfadeScene.Flashback, IntroIllustration.BabyDiscovery);
+                break;
+
+            case IntroCinematicStep.BabyMetroidDeliveryCrossfade deliveryCrossfade:
+                if (StepTextToScientistCrossfade())
+                    step = new IntroCinematicStep.BabyMetroidDelivery(deliveryCrossfade.Narration);
+                break;
+
+            case IntroCinematicStep.BabyMetroidDelivery delivery:
+                if (CurrentScientistCutscene?.NextPageRequested == true)
+                    StartPageCrossfade(delivery.Narration, IntroCrossfadeScene.Laboratory, IntroIllustration.BabyDelivery);
+                break;
+
+            case IntroCinematicStep.BabyMetroidExamination examination:
+                if (CurrentScientistCutscene?.NextPageRequested == true)
+                    StartPageCrossfade(examination.Narration, IntroCrossfadeScene.Laboratory, IntroIllustration.BabyExamination);
+                break;
+
+            case IntroCinematicStep.BabyMetroidExaminationCrossfade examinationCrossfade:
+                if (StepTextToScientistCrossfade())
+                    step = new IntroCinematicStep.BabyMetroidExamination(examinationCrossfade.Narration);
+                break;
+
+            case IntroCinematicStep.StartFinalPage finalPage:
+                StartFinalPage(finalPage.Narration);
+                break;
+
+            case IntroCinematicStep.IntroFadeOut fadingOut:
+                // The intro's end fades out and finishes once the screen is black.
+                if (fade.Darken())
+                {
+                    // The Ceres approach immediately replaces the narration display setup with the
+                    // Ceres turning-floor scene. Give that scene its own display, colour, and
+                    // brightness owner: the narration has just deliberately reached
+                    // a blanked screen, while the approach restores full brightness only after
+                    // the delayed music request has completed.
+                    CurrentCeresFlight = new IntroCeresFlightState(audio,
+                        CharacterArtwork.CeresFlight,
+                        SceneSheets, subtitles.Language);
+                    step = new IntroCinematicStep.CeresFlight(CurrentCeresFlight);
+                }
+                break;
+
+            case IntroCinematicStep.CeresFlight flight:
+                flight.Flight.Step();
                 break;
             default:
-                throw new InvalidOperationException($"Undefined {nameof(IntroCinematicPhase)} {Phase}.");
+                throw new InvalidOperationException($"Undefined intro step {step}.");
         }
 
-        if (CurrentObjects is not null)
+        if (CurrentNarration is not null)
         {
-            CurrentObjects.Step(controller.NewlyPressed);
-            if (CurrentObjects.PageOneAwaitingInput)
+            CurrentNarration.Step(controller.NewlyPressed);
+            // The page's text phase becomes its input wait once the narration's wait for that page starts.
+            if (step is IntroCinematicStep.PageText typing && CurrentNarration.AwaitingInputPage == Page)
+                step = new IntroCinematicStep.PageAwaitingInput(typing.Narration);
+            if (CurrentNarration.FinalHoldEnded && step is IntroCinematicStep.PageText lastPage)
             {
-                if (Phase == IntroCinematicPhase.PageOneText)
-                    Phase = IntroCinematicPhase.PageOneAwaitingInput;
-            }
-            if (CurrentObjects.PageTwoAwaitingInput && Phase == IntroCinematicPhase.PageTwoText)
-                Phase = IntroCinematicPhase.PageTwoAwaitingInput;
-            if (CurrentObjects.PageThreeAwaitingInput && Phase == IntroCinematicPhase.PageThreeText)
-                Phase = IntroCinematicPhase.PageThreeAwaitingInput;
-            if (CurrentObjects.PageFourAwaitingInput && Phase == IntroCinematicPhase.PageFourText)
-                Phase = IntroCinematicPhase.PageFourAwaitingInput;
-            if (CurrentObjects.PageFiveAwaitingInput && Phase == IntroCinematicPhase.PageFiveText)
-                Phase = IntroCinematicPhase.PageFiveAwaitingInput;
-            if (CurrentObjects.IntroFinishRequested && Phase == IntroCinematicPhase.PageSixText)
-            {
-                // $B240 selects the ordinary fade-out owner with delay/counter one. The
-                // framebuffer on this request frame is still full-brightness page six.
-                fade.SetTiming(IntroCinematicRomData.Fade.FinishFade, IntroCinematicRomData.Fade.FinishFade);
-                Phase = IntroCinematicPhase.IntroFadeOut;
+                // The last page starts the final fade-out; the screen on this request frame is still the full-brightness
+                // last page.
+                fade.StepEvery(IntroCinematicDefinitions.Fade.FinishUpdatesPerStep);
+                step = new IntroCinematicStep.IntroFadeOut(lastPage.Narration);
             }
         }
 
-        // $8B:8E0D runs Samus's handlers, ahead of the sprite pass, only while $1A57 is set.
-        if (CurrentFlashbackSamus is not null && flashbackSamusDisplay != IntroSamusDisplay.Hidden)
-        {
-            // Intro-demo alpha refreshes the live radius before projectiles and beta movement.
-            // Pose commits at the end of the previous frame deliberately leave it unchanged.
-            SamusPoseMetadata.RefreshCollisionRadii(CurrentFlashbackSamus);
+        // The cinematic step runs Samus's input and movement phases, ahead of the sprite pass, only while the intro shows her.
+        if (MotherBrainFlashback is { } flashback)
+            StepMotherBrainFlashbackActors(flashback, explosionsExistedBeforeThisFrame);
 
-            // $90:E91D runs DemoInputObjectHandler inside Samus's current-state handler,
-            // after the cinematic function, so a demo loaded by $8B:AEB8 plays its first
-            // entry in the same dispatch, ahead of the Samus pose input that consumes it.
-            if (CurrentFlashbackDemoInput is not null)
-                StepMotherBrainDemo();
+        // The cinematic sprites update after the cinematic phase, so the
+        // actors a scene setup spawns take their first step in that same update.
+        CurrentBabyDiscovery?.Step(frameCounter, CrossfadeFinishing);
+        CurrentScientistCutscene?.Step(crossfadeTick);
 
-            StepMotherBrainFlashbackSamus();
-        }
-
-        // Game state $25 handles cinematic sprites after the active cinematic function and
-        // after Samus/projectiles. Mother Brain can therefore consume a missile at its new
-        // position during this same frame, exactly as $8B:B786 does.
-        if (CurrentFlashbackMotherBrain is not null)
-        {
-            CurrentFlashbackMotherBrain.RunPreInstruction(
-                palette,
-                introPalette,
-                NmiFrameWord(elapsedUpdates),
-                crossfadeCounter.RawValue);
-            // $8B:B842: deleting Mother Brain after the page-two crossfade hides Samus from
-            // the next dispatch on.
-            if (!CurrentFlashbackMotherBrain.IsVisible)
-                flashbackSamusDisplay = IntroSamusDisplay.Hidden;
-            if (CurrentFlashbackMotherBrain.TakeMissileHit(flashbackProjectiles.EnemyImpacts, flashbackBombProjectiles))
-            {
-                FlashbackMotherBrainExplosions = new IntroMotherBrainExplosionSystem();
-                FlashbackMotherBrainExplosions.SpawnFourthHitExplosions();
-            }
-        }
-
-        if (FlashbackRinkas is not null && CurrentFlashbackSamus is not null)
-        {
-            FlashbackRinkas.Step(
-                CurrentFlashbackSamus,
-                motherBrainExploding: CurrentFlashbackMotherBrain?.ExplosionStarted == true,
-                explosionsAllocated: FlashbackMotherBrainExplosions is not null);
-        }
-
-        // This ordering makes a newly spawned timer-one object select its first spritemap
-        // on the same accepted frame as the page-one input transition.
-        CurrentFlashbackMotherBrain?.Step();
-        if (explosionsExistedBeforeThisFrame)
-        {
-            // The eight actors are allocated while object zero is already being processed,
-            // so their first generic-handler call occurs on the following frame. Hit count
-            // four is reached on the spawn frame, after the handler passed their free slots.
-            FlashbackMotherBrainExplosions?.Step(crossfadeCounter.RawValue);
-        }
-
-        // Handle_CinematicSpriteObjects ($8B:93EF) runs after the cinematic function, so the
-        // actors a scene setup spawns take their first step in that same dispatch.
-        CurrentBabyDiscovery?.Step(NmiFrameWord(elapsedUpdates), crossfadeCounter.RawValue);
-        CurrentScientistCutscene?.Step(crossfadeCounter.RawValue, introCrossfadeCounter.RawValue);
-    }
-
-    /// <summary>Installs Mother Brain room collision, actors, Samus demo state, and the incoming gameplay palette.</summary>
-    internal void SetupMotherBrainFlashback()
-    {
-        // Shared native setup $8B:B018 moves the persistent narration caret to Y=$F8.
-        // It remains alive and will be restored by the next text-page setup.
-        Objects.PlaceCaretOffScreen();
-
-        // $8B:AEB8 changes BG1SC to $50. The corresponding 32x32 visual map was already
-        // uploaded by the initial $96:FF14 decompression; $8C:BEC3 below is gameplay
-        // collision data and must never be expanded as a visual block map.
-        CurrentFlashbackSamus = new SamusState
-        {
-            Mode7QueueResidue = Mode7QueueResidue,
-            Pose = SamusPoseId.FacingLeftNormalPose,
-            Position = FixedPosition<RoomPixels>.FromWhole(new(155, 115)),
-            SelectedHudItem = HudItem.Missile,
-            Missiles = 900,
-            MaxMissiles = 900,
-        };
-        // Shared Samus handlers read the nonzero cinematic-function word to select
-        // intro palette restoration and suppress gameplay-only sound/landing effects.
-        CurrentFlashbackSamus.LiquidPhysics.CinematicFunctionActive = true;
-        CurrentFlashbackSamus.Presentation.TileTransfers.BindArtwork(samusBodyArtwork);
-        SamusPoseMetadata.RefreshCollisionRadii(CurrentFlashbackSamus);
-        SamusPresentation.InitializeAnimation(CurrentFlashbackSamus);
-        CurrentFlashbackSamus.CommitPoseHistory();
-        CurrentFlashbackSamus.Presentation.PrimeGraphics(CurrentFlashbackSamus);
-        // The native NMI consumes the freshly selected top/bottom definitions before the
-        // next displayed OAM image. Apply that dedicated DMA now so the first host-rendered
-        // flashback frame names initialized OBJ characters rather than stale intro art.
-        CurrentFlashbackMotherBrain = new IntroMotherBrainSpriteState();
-        FlashbackMotherBrainExplosions = null;
-        FlashbackRinkas = new IntroRinkaSystem();
-
-        // Retain the exact 224-word level-data copy as debugger-visible state. The later
-        // $91:8784 demo movement/collision translation will consume this array; loading it
-        // now proves the visual BG1 screen is not standing in for the collision contract.
-        MotherBrainLevelData = IntroMotherBrainCollisionDefinitions.CopySourceBytes();
-        CurrentFlashbackLevel = CreateMotherBrainLevel(MotherBrainLevelData);
-        flashbackProjectiles.Reset();
-        CurrentFlashbackDemoInput = new DemoInputState();
-        CurrentFlashbackDemoInput.Clear();
-        CurrentFlashbackDemoInput.Enable();
-        CurrentFlashbackDemoInput.Load(IntroDemoInputObjectDefinitions.IntroMotherBrainFlashback);
-        // $8B:AF62: Samus is processed, and drawn ahead of the cinematic objects.
-        flashbackSamusDisplay = IntroSamusDisplay.SamusFirst;
-
-        // $8B:B018 replaces the target palette with kPalettes_Intro, decomposes every
-        // component, clears only the incoming gameplay ranges, and immediately composes.
-        paletteFader = new CinematicPaletteFader(introPalette);
-        ClearPaletteSpans(IntroCinematicRomData.Palette.Narration);
-        paletteFader.ComposeInto(palette);
-
-        // The sprite setup stored 127 in both cinematic_var13 and (through sprite object
-        // $CE55's setup) cinematic_var4. $B250 tests the old counter, then decrements it.
-        crossfadeCounter = NativeCountdown.Start(IntroCinematicRomData.Palette.CrossfadeInitialCounter);
-        Phase = IntroCinematicPhase.MotherBrainCrossfade;
+        // The fight lights end on the update Mother Brain starts page two: their last colours stay until page two's
+        // crossfade recolours the room on the next update (#1733).
+        if (Phase != IntroCinematicPhase.MotherBrainFlashback || MotherBrainFlashback?.MotherBrain.NextPageRequested != true)
+            ColourEffects.StepScreen();
     }
 
     /// <summary>
-    /// Exact 448-byte $8C:BEC3 room-collision image copied by the Mother Brain setup.
-    /// Null until page one has accepted its input edge.
+    /// Runs the flashback's Samus, then its cinematic actors, in the cinematic's order: Samus's input and movement phases
+    /// while the intro shows her, Mother Brain's behaviour and the Rinkas, then Mother Brain's sprite and the explosions
+    /// her fourth hit spawned on an earlier update.
     /// </summary>
-    public byte[]? MotherBrainLevelData { get; private set; }
-
-    /// <summary>Advances 32 component updates of the text-to-gameplay fade before exposing the Mother Brain room.</summary>
-    private void StepMotherBrainCrossfade()
+    /// <param name="flashback">The running flashback.</param>
+    /// <param name="explosionsExistedBeforeThisFrame">Whether her fourth hit spawned the explosions before this update.</param>
+    private void StepMotherBrainFlashbackActors(IntroMotherBrainFlashback flashback, bool explosionsExistedBeforeThisFrame)
     {
-        // $8B:B250 updates only when the pre-decrement counter is divisible by four.
-        // Values 124..0 therefore yield exactly 32 component updates.
-        if ((crossfadeCounter.RawValue & IntroCinematicRomData.Palette.StepEveryFourFramesMask) == 0)
+        // The cinematic step runs Samus's input and movement phases, ahead of the sprite pass, only while the intro shows her.
+        if (flashbackSamusDisplay != IntroSamusDisplay.Hidden)
         {
-            FadeOutPaletteSpans(IntroCinematicRomData.Palette.Gameplay);
-            FadeInPaletteSpans(IntroCinematicRomData.Palette.Narration);
-            PaletteFader.ComposeInto(palette);
+            // The intro demo's input phase refreshes the live radius before projectiles and movement.
+            // Pose commits at the end of the previous frame deliberately leave it unchanged.
+            SamusPoseMetadata.RefreshCollisionRadii(flashback.Samus);
+
+            // Samus's update for her current state runs the demo input,
+            // after the cinematic phase, so a demo loaded by the scene setup plays its first
+            // entry in the same update, ahead of the Samus pose input that consumes it.
+            StepMotherBrainDemo(flashback);
+
+            StepMotherBrainFlashbackSamus(flashback);
         }
 
-        crossfadeCounter = crossfadeCounter.Decrement().Remaining;
-        if (!crossfadeCounter.IsNegative)
+        // The cinematic's sprites update after the active cinematic phase and after Samus and her shots, so Mother
+        // Brain can take a missile at its new position this same update.
+        IntroMotherBrainSpriteState motherBrain = flashback.MotherBrain;
+        motherBrain.RunBehavior(
+            frameCounter,
+            CrossfadeFinishing);
+        // Deleting Mother Brain after the page-two crossfade hides Samus from
+        // the next update on.
+        if (!motherBrain.IsVisible)
+            flashbackSamusDisplay = IntroSamusDisplay.Hidden;
+        if (motherBrain.TakeMissileHit(flashbackProjectiles.EnemyImpacts, flashbackBombProjectiles))
+        {
+            var explosions = new IntroMotherBrainExplosionSystem();
+            flashback.Explosions = explosions;
+            explosions.SpawnFourthHitExplosions();
+        }
+
+        flashback.Rinkas.Step(
+            flashback.Samus,
+            motherBrainExploding: motherBrain.ExplosionStarted,
+            explosionsAllocated: flashback.Explosions is not null);
+
+        // Mother Brain's sprite steps last, so one spawned on this update shows its first frame on the
+        // same update as the first page's input transition.
+        motherBrain.Step();
+        if (explosionsExistedBeforeThisFrame)
+        {
+            // The eight explosions first animate on the update after they spawn; the fourth hit comes on the update
+            // they spawn.
+            flashback.Explosions?.Step(CrossfadeFinishing);
+        }
+    }
+
+    /// <summary>Installs Mother Brain room collision, actors, Samus demo state, and the incoming gameplay colours.</summary>
+    /// <param name="narration">The narration actors the pages run with.</param>
+    private void SetupMotherBrainFlashback(IntroNarrationActors narration)
+    {
+        Ensure.NotNull(narration);
+        // The shared scene setup places the persistent narration caret off screen.
+        // It remains alive and will be restored by the next text-page setup. Starting the cross-fade turns the page,
+        // which deletes the Japanese text's next-page arrow.
+        narration.HideCaret();
+        narration.AcceptPageTurn();
+
+        // The discovery shows the Mother Brain room's installed page picture; the room's blocks below are its terrain,
+        // which Samus collides with, not what the room shows.
+        var samus = new SamusState(flashbackAudioRequests, samusOverreads.FramesBeyondAnimation, UnauthoredBoostCadence,
+            SamusCompatibility.ForNewSamus(), flashbackProjectiles.Charge, flashbackSamusArtwork)
+        {
+            Pose = SamusPoseId.FacingLeftNormalPose,
+            Position = FixedPosition<RoomPixels>.FromWhole(IntroCinematicDefinitions.Flashback.SamusPosition),
+            SelectedHudItem = HudItem.Missile,
+            Missiles = IntroCinematicDefinitions.Flashback.Missiles,
+            MaxMissiles = IntroCinematicDefinitions.Flashback.Missiles,
+        };
+        // Samus's shared frame phases read the active cinematic phase to select
+        // intro colour restoration and suppress gameplay-only sounds.
+        samus.Presentation.PresentInCinematic();
+        SamusPoseMetadata.RefreshCollisionRadii(samus);
+        SamusPresentation.InitializeAnimation(samus);
+        samus.CommitPoseHistory();
+        var motherBrain = new IntroMotherBrainSpriteState();
+        var rinkas = new IntroRinkaSystem();
+
+        // The flashback's collision room is built from its own terrain blocks, so the
+        // visual room page never stands in for the collision contract.
+        RoomLevelData level = CreateMotherBrainLevel();
+        var progression = new SharedGameState(Random);
+        flashbackProjectiles.Reset();
+        var demoInput = new DemoInputState();
+        demoInput.Clear();
+        demoInput.Enable();
+        demoInput.Load(DemoInputRecordingId.IntroMotherBrainFlashback);
+        MotherBrainFlashback = new IntroMotherBrainFlashback(samus, motherBrain, rinkas, level, progression, demoInput);
+        // Samus is processed, and drawn ahead of the cinematic actors.
+        flashbackSamusDisplay = IntroSamusDisplay.InFrontOfActors;
+
+        // The scene setup starts the crossfade from the narration into the flashback, which starts black.
+        crossfade = new IntroCrossfade(IntroCrossfadeScene.Narration, IntroCrossfadeScene.Flashback);
+        illustration = IntroIllustration.MotherBrainFlashback;
+
+        step = new IntroCinematicStep.MotherBrainCrossfade(narration);
+    }
+
+    /// <summary>Advances the steps of the crossfade from the narration to the Mother Brain room, then shows the room.</summary>
+    /// <param name="narration">The narration actors the pages run with.</param>
+    private void StepMotherBrainCrossfade(IntroNarrationActors narration)
+    {
+        if (!AdvanceCrossfade())
             return;
 
-        // Transition completion sets TM=$15 and clears English words 128..767 to tile
-        // $002F. The top/bottom ornamental rows survive because the loop starts at $80.
+        // Transition completion selects the visible layers and blanks the English narration text. The
+        // ornamental top and bottom rows survive.
         ClearVisibleNarrationText();
-        Phase = IntroCinematicPhase.MotherBrainFlashback;
+        StartFightLightsIfSamusDrawsFirst(flashbackSamusDisplay);
+        step = new IntroCinematicStep.MotherBrainFlashback(narration);
     }
 
-    /// <summary>Starts the second narration page while restoring its caret and fading back from gameplay colors.</summary>
-    private void SetupPageTwoCrossfade()
+    /// <summary>
+    /// The end of a crossfade into a flashback starts the old Mother Brain fight's background lights (#1733) while
+    /// <paramref name="display"/>, how the intro shows Samus, has Samus draw first: the Mother Brain flashback sets it so, the
+    /// discovery's setup has its actors draw first.
+    /// </summary>
+    private void StartFightLightsIfSamusDrawsFirst(IntroSamusDisplay display)
     {
-        // $8B:B35F spawns page-two's bank-$8C BG object, selects the reverse gameplay-to-
-        // text palette routine, and restores the already allocated caret object.
-        Objects.StartEnglishPageTwo();
-        paletteFader = new CinematicPaletteFader(introPalette);
-        ClearPaletteSpans(IntroCinematicRomData.Palette.GameplayClear);
-        paletteFader.ComposeInto(palette);
-        crossfadeCounter = NativeCountdown.Start(IntroCinematicRomData.Palette.CrossfadeInitialCounter);
-        Phase = IntroCinematicPhase.PageTwoCrossfade;
+        if (display == IntroSamusDisplay.InFrontOfActors)
+            ColourEffects.StartScreen(IntroCinematicDefinitions.FightLights);
     }
 
-    /// <summary>Completes the Mother Brain-to-page-two palette transition.</summary>
-    private void StepPageTwoCrossfade()
+    /// <summary>
+    /// Turns the page whose input wait accepted a press (#2489): it starts the illustration the page turns to, or the next
+    /// page at once when it turns to none.
+    /// </summary>
+    /// <param name="narration">The narration actors the pages run with.</param>
+    private void TurnPage(IntroNarrationActors narration)
     {
-        // $8B:B3F4 is the exact inverse of the earlier transition: text/portrait ranges
-        // fade in while Mother Brain gameplay, projectile, and OBJ ranges fade out.
-        StepReverseGameplayToTextCrossfade(IntroCinematicPhase.PageTwoText);
-    }
-
-    /// <summary>Fades gameplay and projectile ranges out while restoring portrait and text ranges.</summary>
-    private void StepReverseGameplayToTextCrossfade(IntroCinematicPhase completedPhase)
-    {
-        if ((crossfadeCounter.RawValue & IntroCinematicRomData.Palette.StepEveryFourFramesMask) == 0)
+        IntroIllustration? next = IntroNarrationPageDefinitions.Pages[Page].TurnsTo;
+        switch (next)
         {
-            FadeInPaletteSpans(IntroCinematicRomData.Palette.GameplayClear);
-            FadeOutPaletteSpans(IntroCinematicRomData.Palette.Narration);
-            PaletteFader.ComposeInto(palette);
+            case IntroIllustration.MotherBrainFlashback:
+                SetupMotherBrainFlashback(narration);
+                return;
+            case IntroIllustration.BabyDiscovery when MotherBrainFlashback is { } flashback:
+                SetupBabyDiscoveryCrossfade(narration, flashback);
+                return;
+            case IntroIllustration.BabyDiscovery:
+                throw new InvalidOperationException("The discovery follows the Mother Brain flashback, whose Samus it carries on.");
+            case IntroIllustration.BabyDelivery:
+                SetupBabyMetroidDelivery(narration);
+                return;
+            case IntroIllustration.BabyExamination:
+                SetupBabyMetroidExamination(narration);
+                return;
+            case null:
+                SetupFinalPage(narration);
+                return;
+            default:
+                throw new InvalidOperationException($"Undefined {nameof(IntroIllustration)} {next}.");
         }
-
-        crossfadeCounter = crossfadeCounter.Decrement().Remaining;
-        if (crossfadeCounter.IsNegative)
-            Phase = completedPhase;
     }
 
-    /// <summary>Replaces Mother Brain actors with SR388 egg and baby owners and selects the second gameplay room page.</summary>
-    internal void SetupBabyDiscoveryCrossfade()
+    /// <summary>
+    /// Starts the page <paramref name="shown"/>, the illustration showing, leads into (#2489): its narration spawns and
+    /// restores the caret, and the crossfade from <paramref name="from"/> back to the narration starts while the
+    /// illustration's actors keep running beneath it.
+    /// </summary>
+    /// <param name="narration">The narration actors the pages run with.</param>
+    /// <param name="from">The scene the crossfade leaves.</param>
+    /// <param name="shown">The illustration showing, whose actor asked for the next page.</param>
+    private void StartPageCrossfade(IntroNarrationActors narration, IntroCrossfadeScene from, IntroIllustration shown)
     {
-        Objects.PlaceCaretOffScreen();
+        Page = IntroNarrationPageDefinitions.PageAfter[shown];
+        narration.StartPage(Page);
+        crossfade = new IntroCrossfade(from, IntroCrossfadeScene.Narration);
+        step = new IntroCinematicStep.PageCrossfade(narration);
+    }
 
-        // $8B:AF7B selects BG1SC=$54 (the second cartridge-authored room page), declares a
-        // 32x16 collision room, carries Samus into new egg/baby/demo owners, and reuses the same
-        // text-to-gameplay palette crossfade as the Mother Brain scene.
-        CurrentBabyDiscovery = new IntroBabyDiscoveryState(Random, audio, CurrentFlashbackSamus
-            ?? throw new InvalidOperationException("Discovery setup requires the preceding flashback Samus state."));
+    /// <summary>Replaces the Mother Brain flashback with the discovery scene: the SR388 egg and baby.</summary>
+    /// <param name="narration">The narration actors the pages run with.</param>
+    /// <param name="flashback">The Mother Brain flashback the discovery replaces, whose Samus it carries on.</param>
+    private void SetupBabyDiscoveryCrossfade(IntroNarrationActors narration, IntroMotherBrainFlashback flashback)
+    {
+        Ensure.NotNull(narration);
+        Ensure.NotNull(flashback);
+        narration.HideCaret();
+        narration.AcceptPageTurn();
 
-        // The old gameplay objects have reached their delete lists. Releasing the scoped
-        // references prevents their projectile/collision handlers from running behind the
-        // new scene while preserving the shared VRAM and CGRAM they intentionally reuse.
-        CurrentFlashbackSamus = null;
-        CurrentFlashbackMotherBrain = null;
-        FlashbackMotherBrainExplosions = null;
-        FlashbackRinkas = null;
-        CurrentFlashbackDemoInput = null;
-        CurrentFlashbackLevel = null;
+        // The discovery setup shows the second authored room page, declares a
+        // collision room, carries Samus into new egg/baby/demo owners, and reuses the same
+        // text-to-gameplay colour crossfade as the Mother Brain scene.
+        var discovery = new IntroBabyDiscoveryState(Random, flashback.Samus, shellFallPastCurve, audio);
+        CurrentBabyDiscovery = discovery;
+
+        // The old gameplay actors have reached their delete animations. Releasing the scoped
+        // references prevents their projectile and collision steps from running behind the
+        // new scene while preserving the shared artwork and colours they intentionally reuse.
+        MotherBrainFlashback = null;
         flashbackProjectiles.Reset();
 
-        paletteFader = new CinematicPaletteFader(introPalette);
-        ClearPaletteSpans(IntroCinematicRomData.Palette.Narration);
-        paletteFader.ComposeInto(palette);
-        crossfadeCounter = NativeCountdown.Start(IntroCinematicRomData.Palette.CrossfadeInitialCounter);
-        Phase = IntroCinematicPhase.BabyDiscoveryCrossfade;
+        crossfade = new IntroCrossfade(IntroCrossfadeScene.Narration, IntroCrossfadeScene.Flashback);
+        illustration = IntroIllustration.BabyDiscovery;
+        step = new IntroCinematicStep.BabyDiscoveryCrossfade(narration, discovery);
     }
 
     /// <summary>Reuses the text-to-gameplay fade before showing the SR388 discovery room alone.</summary>
-    internal void StepBabyDiscoveryCrossfade()
+    /// <param name="narration">The narration actors the pages run with.</param>
+    /// <param name="discovery">The discovery scene the crossfade shows.</param>
+    private void StepBabyDiscoveryCrossfade(IntroNarrationActors narration, IntroBabyDiscoveryState discovery)
     {
-        if ((crossfadeCounter.RawValue & IntroCinematicRomData.Palette.StepEveryFourFramesMask) == 0)
-        {
-            FadeOutPaletteSpans(IntroCinematicRomData.Palette.Gameplay);
-            FadeInPaletteSpans(IntroCinematicRomData.Palette.Narration);
-            PaletteFader.ComposeInto(palette);
-        }
-
-        crossfadeCounter = crossfadeCounter.Decrement().Remaining;
-        if (!crossfadeCounter.IsNegative)
+        if (!AdvanceCrossfade())
             return;
 
-        // $8B:B29F leaves TM=$15 and clears the English text region after the final fade
-        // update. BG1SC already points at $54, so the SR388 room becomes the sole BG1 page.
+        // The crossfade's end clears the English text region after the final fade update. The
+        // second room page is already shown, so the SR388 room becomes the sole room page.
         ClearVisibleNarrationText();
-        Phase = IntroCinematicPhase.BabyDiscovery;
+        StartFightLightsIfSamusDrawsFirst(discovery.SamusDisplay);
+        step = new IntroCinematicStep.BabyDiscovery(narration);
     }
 
-    /// <summary>Starts the third narration page while SR388 actors continue updating beneath its text fade.</summary>
-    private void SetupPageThreeCrossfade()
+    /// <summary>Starts the first laboratory scene with its rightward page pan and separate scientist fade timer.</summary>
+    /// <param name="narration">The narration actors the pages run with.</param>
+    internal void SetupBabyMetroidDelivery(IntroNarrationActors narration)
     {
-        // Egg opcode $B33E selects page three. On the next cinematic-function call $B370
-        // spawns its bank-$8C text object and enters the same gameplay-to-text palette
-        // routine used after Mother Brain. The SR388 actors continue running beneath it.
-        Objects.StartEnglishPageThree();
-        paletteFader = new CinematicPaletteFader(introPalette);
-        ClearPaletteSpans(IntroCinematicRomData.Palette.GameplayClear);
-        paletteFader.ComposeInto(palette);
-        crossfadeCounter = NativeCountdown.Start(IntroCinematicRomData.Palette.CrossfadeInitialCounter);
-        Phase = IntroCinematicPhase.PageThreeCrossfade;
-    }
-
-    /// <summary>Runs the shared gameplay-to-text transition for the SR388 discovery scene.</summary>
-    private void StepPageThreeCrossfade()
-    {
-        // $B3F4 is shared byte-for-byte by pages two and three. The named outer phase keeps
-        // rendering the SR388 actors until its final decrement switches TM back to text.
-        StepReverseGameplayToTextCrossfade(IntroCinematicPhase.PageThreeText);
-    }
-
-    /// <summary>Starts the first laboratory scene with its rightward BG1 pan and separate scientist fade timer.</summary>
-    internal void SetupBabyMetroidDelivery()
-    {
-        // Scientist crossfades use the sibling native setup at $8B:B151, which performs
+        Ensure.NotNull(narration);
+        // Scientist crossfades use the sibling setup, which performs
         // the same off-screen caret move before changing the visible layer configuration.
-        Objects.PlaceCaretOffScreen();
+        narration.HideCaret();
+        narration.AcceptPageTurn();
 
-        // $B0F2 selects BG1SC=$58, starts it 32 pixels right with vertical scroll eight,
-        // seeds IntroCrossFadeTimer, and spawns definition $CE61 before configuring the
-        // scientist palette transition. Its tilemap is already in the $96:FF14 payload.
+        // The delivery setup shows the laboratory page, starts it scrolled right and down, and
+        // spawns the delivered baby before starting the crossfade into the laboratory. Its picture is already in the
+        // intro's artwork.
         CurrentScientistCutscene = IntroScientistCutsceneState.CreateDelivery();
         CurrentBabyDiscovery = null;
 
-        paletteFader = new CinematicPaletteFader(introPalette);
-        ClearPaletteSpans(IntroCinematicRomData.Palette.Discovery);
-        paletteFader.ComposeInto(palette);
-
-        // The native intro alternates two adjacent WRAM counters. Page-three setup left
-        // CinematicFunctionTimer at $007F; this setup writes the separate intro counter.
-        crossfadeCounter = NativeCountdown.Start(IntroCinematicRomData.Palette.CrossfadeInitialCounter);
-        introCrossfadeCounter = NativeCountdown.Start(IntroCinematicRomData.Palette.CrossfadeInitialCounter);
-        Phase = IntroCinematicPhase.BabyMetroidDeliveryCrossfade;
-    }
-
-    /// <summary>Fades page-three text and portrait ranges into the delivery laboratory palette.</summary>
-    internal void StepBabyMetroidDeliveryCrossfade()
-    {
-        // $B2D2 fades the portrait/text ranges away while bringing in laboratory BG/OBJ
-        // palettes. Only CinematicFunctionTimer is decremented on this direction.
-        StepTextToScientistCrossfade(IntroCinematicPhase.BabyMetroidDelivery);
-    }
-
-    /// <summary>Advances the text-to-laboratory palette spans using the cinematic-function countdown.</summary>
-    private void StepTextToScientistCrossfade(IntroCinematicPhase completedPhase)
-    {
-        if ((crossfadeCounter.RawValue & IntroCinematicRomData.Palette.StepEveryFourFramesMask) == 0)
-        {
-            FadeOutPaletteSpans(IntroCinematicRomData.Palette.Gameplay);
-            FadeInPaletteSpans(IntroCinematicRomData.Palette.Discovery);
-            PaletteFader.ComposeInto(palette);
-        }
-
-        crossfadeCounter = crossfadeCounter.Decrement().Remaining;
-        if (!crossfadeCounter.IsNegative)
-            return;
-
-        ClearVisibleNarrationText();
-        Phase = completedPhase;
-    }
-
-    /// <summary>Starts page four and the alternate-timer fade back from the delivery laboratory.</summary>
-    private void SetupPageFourCrossfade()
-    {
-        // Actor opcode $B346 selects page four. $B381 starts its text stream and seeds the
-        // cinematic-function counter, while the reverse routine deliberately consumes the
-        // still-$007F IntroCrossFadeTimer set by the delivery scene.
-        Objects.StartEnglishPageFour();
-        paletteFader = new CinematicPaletteFader(introPalette);
-        ClearPaletteSpans(IntroCinematicRomData.Palette.GameplayClear);
-        paletteFader.ComposeInto(palette);
-        crossfadeCounter = NativeCountdown.Start(IntroCinematicRomData.Palette.CrossfadeInitialCounter);
-        Phase = IntroCinematicPhase.PageFourCrossfade;
-    }
-
-    /// <summary>Restores text and portrait colors while fading the delivery laboratory out.</summary>
-    private void StepPageFourCrossfade()
-    {
-        // $B458 is the scientist-specific inverse: text/portrait colors fade in as the
-        // laboratory BG and its nine OBJ colors fade out. It consumes the alternate counter.
-        StepScientistToTextCrossfade(IntroCinematicPhase.PageFourText);
-    }
-
-    /// <summary>Advances the laboratory-to-text palette ranges using the retained intro countdown.</summary>
-    private void StepScientistToTextCrossfade(IntroCinematicPhase completedPhase)
-    {
-        if ((introCrossfadeCounter.RawValue & 3) == 0)
-        {
-            FadeInPaletteSpans(IntroCinematicRomData.Palette.GameplayClear);
-            FadeOutPaletteSpans(IntroCinematicRomData.Palette.Discovery);
-            PaletteFader.ComposeInto(palette);
-        }
-
-        introCrossfadeCounter = introCrossfadeCounter.Decrement().Remaining;
-        if (introCrossfadeCounter.IsNegative)
-            Phase = completedPhase;
-    }
-
-    /// <summary>Starts the second laboratory scene on its vertically offset BG1 page.</summary>
-    private void SetupBabyMetroidExamination()
-    {
-        Objects.PlaceCaretOffScreen();
-
-        // $B123 selects BG1SC=$5C, starts the page at Y=-24, and spawns definition $CE67.
-        // Its setup is otherwise the same two-counter scientist crossfade as delivery.
-        CurrentScientistCutscene = IntroScientistCutsceneState.CreateExamination();
-        paletteFader = new CinematicPaletteFader(introPalette);
-        ClearPaletteSpans(IntroCinematicRomData.Palette.Discovery);
-        paletteFader.ComposeInto(palette);
-        crossfadeCounter = NativeCountdown.Start(IntroCinematicRomData.Palette.CrossfadeInitialCounter);
-        introCrossfadeCounter = NativeCountdown.Start(IntroCinematicRomData.Palette.CrossfadeInitialCounter);
-        Phase = IntroCinematicPhase.BabyMetroidExaminationCrossfade;
-    }
-
-    /// <summary>Reuses the text-to-scientist fade for the examination scene.</summary>
-    private void StepBabyMetroidExaminationCrossfade() =>
-        StepTextToScientistCrossfade(IntroCinematicPhase.BabyMetroidExamination);
-
-    /// <summary>Starts page five after the baby examination scene and selects the reverse palette transition.</summary>
-    private void SetupPageFiveCrossfade()
-    {
-        Objects.StartEnglishPageFive();
-        paletteFader = new CinematicPaletteFader(introPalette);
-        ClearPaletteSpans(IntroCinematicRomData.Palette.GameplayClear);
-        paletteFader.ComposeInto(palette);
-        crossfadeCounter = NativeCountdown.Start(IntroCinematicRomData.Palette.CrossfadeInitialCounter);
-        Phase = IntroCinematicPhase.PageFiveCrossfade;
-    }
-
-    /// <summary>Reuses the scientist-to-text fade for the fifth narration page.</summary>
-    private void StepPageFiveCrossfade() =>
-        StepScientistToTextCrossfade(IntroCinematicPhase.PageFiveText);
-
-    /// <summary>Seeds the final narration page's timer, preserving the English/Japanese dispatch difference.</summary>
-    private void SetupPageSix()
-    {
-        // $8B:B1EB seeds IntroCrossFadeTimer. English takes B1F4's direct fall-through into
-        // B207; Japanese text selects B207 as the next dispatch's cinematic function.
-        introCrossfadeCounter = NativeCountdown.Start(IntroCinematicRomData.Palette.CrossfadeInitialCounter);
-        if (subtitles.Enabled)
-            Phase = IntroCinematicPhase.StartPageSix;
-        else
-            StartPageSix();
-    }
-
-    /// <summary>Replaces the text stream, caret, and eye animation without a palette transition.</summary>
-    private void StartPageSix()
-    {
-        // $8B:B207 has no palette transition. Only the English text region, caret, eye
-        // stream, and final page object are replaced.
-        Objects.StartEnglishPageSix();
-        CurrentScientistCutscene = null;
-        Phase = IntroCinematicPhase.PageSixText;
-    }
-
-    /// <summary>Runs the scripted Samus gameplay, projectiles, collisions, and palette updates for the Mother Brain flashback.</summary>
-    internal void StepMotherBrainDemo()
-    {
-        FlashbackDemoInput.Step(DemoInputState.RunReturnOnlyPreInstruction, HandleMotherBrainDemoCue);
-
-        // HandleHUDSpecificBehaviorAndProjectiles calls the shared cooldown owner before
-        // its ordinary-projectile half. Standing pose two cannot place bombs, but running
-        // the real owner is still required for missile admission timing.
-        flashbackBombProjectiles.StepFrame(new SamusTerrain { Level = FlashbackLevel }, FlashbackSamus, FlashbackDemoInput.Held, FlashbackDemoInput.NewlyPressed);
-        flashbackProjectiles.StepFrame(new SamusTerrain { Level = FlashbackLevel }, FlashbackSamus, new ProjectileButtonInput { ControllerInput = FlashbackDemoInput.Held, ControllerNewInput = FlashbackDemoInput.NewlyPressed, ControllerPreviousNewInput = FlashbackDemoInput.PublishedPreviousNewlyPressed }, layer1: Position16<RoomPixels>.Zero, sharedProjectiles: flashbackBombProjectiles);
-        if (flashbackProjectiles.LastFrameResult.QueuedSoundEffect is { } soundEffect)
-        {
-            audio?.QueueSound(
-                soundEffect,
-                flashbackProjectiles.LastFrameResult.QueuedSoundMaximum);
-        }
-
-        // $90:E70D/$90:E71C: both the demo and locked handlers end with
-        // ResetMovementAndPoseChangeVariables, so a later missile inherits only the
-        // movement recorded in its own dispatch.
-        SamusAerialPoseTransitions.ClearPoseTransitionShotDirection(FlashbackSamus);
-        FlashbackSamus.ProjectileInheritance.ClearMovement();
+        crossfade = new IntroCrossfade(IntroCrossfadeScene.Narration, IntroCrossfadeScene.Laboratory);
+        illustration = IntroIllustration.BabyDelivery;
+        step = new IntroCinematicStep.BabyMetroidDeliveryCrossfade(narration);
     }
 
     /// <summary>
-    /// Runs the movement/animation/interruption/palette slice of the native intro-demo
-    /// handler at <c>$90:E833-$90:E84D</c>, followed by the timer owner at <c>$8B:8E1A</c>.
+    /// Advances the crossfade from the narration into the laboratory: the narration fades away while the laboratory and its
+    /// scientists come in. True once it has ended, which clears the narration's text.
     /// </summary>
-    private void StepMotherBrainFlashbackSamus()
+    private bool StepTextToScientistCrossfade()
     {
-        SamusState samus = FlashbackSamus;
-        RoomLevelData level = FlashbackLevel;
-        SnesButton demoInput = CurrentFlashbackDemoInput?.Held ?? 0;
+        if (!AdvanceCrossfade())
+            return false;
 
-        // Accepted NMI transfers the definitions selected by the previous Samus draw. This
-        // is what makes pose/frame changes use their corresponding ROM graphics rather than
-        // interpreting stale standing tiles as a hurt body on the next visible frame.
+        ClearVisibleNarrationText();
+        return true;
+    }
+
+    /// <summary>
+    /// Advances the running crossfade by one update and publishes what it did to this update's actors (#1980); true once
+    /// it has ended.
+    /// </summary>
+    private bool AdvanceCrossfade()
+    {
+        IntroCrossfadeTick tick = crossfade.Advance();
+        crossfadeTick = tick;
+        return tick.Ended;
+    }
+
+    /// <summary>Whether the running crossfade reached its final update on this update (#1980).</summary>
+    private bool CrossfadeFinishing => crossfadeTick?.Finishing == true;
+
+    /// <summary>Starts the second laboratory scene on its vertically offset page.</summary>
+    /// <param name="narration">The narration actors the pages run with.</param>
+    private void SetupBabyMetroidExamination(IntroNarrationActors narration)
+    {
+        narration.HideCaret();
+        narration.AcceptPageTurn();
+
+        // The examination setup shows the examination page, starts the page scrolled up, and spawns the examined baby.
+        // Its setup is otherwise the same scientist crossfade as delivery.
+        CurrentScientistCutscene = IntroScientistCutsceneState.CreateExamination();
+        crossfade = new IntroCrossfade(IntroCrossfadeScene.Narration, IntroCrossfadeScene.Laboratory);
+        illustration = IntroIllustration.BabyExamination;
+        step = new IntroCinematicStep.BabyMetroidExaminationCrossfade(narration);
+    }
+
+    /// <summary>Seeds the last narration page's timer, preserving the English and Japanese pages' difference in timing.</summary>
+    /// <param name="narration">The narration actors the pages run with.</param>
+    private void SetupFinalPage(IntroNarrationActors narration)
+    {
+        // The last page's setup turns the page before it, which deletes the Japanese text's next-page arrow. English
+        // starts the last page in this same update; Japanese text starts it on the next update.
+        narration.AcceptPageTurn();
+        if (subtitles.Enabled)
+            step = new IntroCinematicStep.StartFinalPage(narration);
+        else
+            StartFinalPage(narration);
+    }
+
+    /// <summary>Replaces the page text, caret, and eye animation without a colour transition.</summary>
+    /// <param name="narration">The narration actors the pages run with.</param>
+    private void StartFinalPage(IntroNarrationActors narration)
+    {
+        // The last page has no colour transition. Only the English text region, caret, eye
+        // animation, and final page are replaced.
+        Page = IntroNarrationPageDefinitions.FinalPage;
+        narration.StartPage(Page);
+        CurrentScientistCutscene = null;
+        step = new IntroCinematicStep.PageText(narration);
+    }
+
+    /// <summary>Runs the scripted Samus gameplay, projectiles, collisions, and colour updates for the Mother Brain flashback.</summary>
+    /// <param name="flashback">The running flashback.</param>
+    private void StepMotherBrainDemo(IntroMotherBrainFlashback flashback)
+    {
+        DemoInputState demoInput = flashback.DemoInput;
+        SamusState samus = flashback.Samus;
+        demoInput.Step(cue => HandleMotherBrainDemoCue(flashback, cue));
+
+        // The HUD and projectile step counts down the shared firing cooldown before
+        // Samus's shots update. Standing facing left she cannot place bombs, but the cooldown
+        // still decides when a missile may fire.
+        flashbackBombProjectiles.StepFrame(new SamusTerrain { Level = flashback.Level, RoomObjects = IntroCollisionRoomObjects.Instance }, samus, demoInput.Held, demoInput.NewlyPressed);
+        // A missile's firing sound joins the frontend's queues as the shot fires.
+        flashbackProjectiles.StepFrame(new SamusTerrain { Level = flashback.Level, RoomObjects = IntroCollisionRoomObjects.Instance }, samus, new ProjectileButtonInput { ControllerInput = demoInput.Held, ControllerNewInput = demoInput.NewlyPressed, ControllerPreviousNewInput = demoInput.PublishedPreviousNewlyPressed }, cameraPosition: Position16<RoomPixels>.Zero, samusBombs: flashbackBombProjectiles, progression: flashback.Progression);
+
+        // Both the demo and locked movement modes end by resetting the
+        // movement and pose-change state, so a later missile inherits only the
+        // movement recorded in its own update.
+        SamusAerialPoseTransitions.DropTransitionShot(samus);
+        samus.ProjectileInheritance.ClearMovement();
+    }
+
+    /// <summary>
+    /// Runs the movement/animation/interruption/colour slice of the intro demo's
+    /// movement phase, followed by the timer owner.
+    /// </summary>
+    private void StepMotherBrainFlashbackSamus(IntroMotherBrainFlashback flashback)
+    {
+        SamusState samus = flashback.Samus;
+        RoomLevelData level = flashback.Level;
+        DemoInputState flashbackInput = flashback.DemoInput;
+        GameplayAction demoInput = flashbackInput.Held;
+
+        // Each frame shows the definitions selected by the previous Samus draw. This
+        // is what makes pose/frame changes use their corresponding artwork rather than
+        // reading stale standing pictures as a hurt body on the next visible frame.
 
         AerialMovementResult? fallingMovement = null;
         BlockMoveResult? hurtEndingProbe = null;
@@ -1059,252 +822,243 @@ public sealed class IntroCinematicState : IFrontendScreen
         bool groundedDemoStepped = false;
         if (samus.KnockbackActive)
         {
-            // `$90:E83C` dispatches the installed `$90:DF38` movement handler. Its shared
-            // vertical calculation now carries the eleven-frame Rinka arc through its apex.
-            SamusKnockbackMovement.Step(level, samus, NmiFrameWord(elapsedUpdates));
+            // The intro demo's movement phase runs the knockback movement that owns Samus. Its shared
+            // vertical calculation now carries the Rinka knockback's arc through its apex.
+            SamusKnockbackMovement.Step(level, samus, frameCounter, IntroCollisionRoomObjects.Instance);
         }
-        else if (samus.Pose is SamusPoseId.KnockbackRightPose or SamusPoseId.KnockbackLeftPose)
+        else if (SamusPoseMetadata.IsKnockbackPose(samus.Pose))
         {
-            hurtEndingProbe = SamusGroundedMovement.StepKnockbackOrCrystalFlashEnding(
-level, samus, NmiFrameWord(elapsedUpdates));
+            hurtEndingProbe = SamusGroundedMovement.StepKnockbackEnding(
+                level, samus, frameCounter, IntroCollisionRoomObjects.Instance);
         }
-        else if (CurrentFlashbackDemoInput?.Enabled == true &&
+        else if (flashbackInput.Enabled &&
             (SamusPoseMetadata.IsLeftFacingStandingPose(samus.Pose) || SamusPoseMetadata.IsLeftFacingRunningPose(samus.Pose)))
         {
-            // The demo's later run/jump records use the same alpha/beta order as the
+            // The demo's later run/jump records use the same input/movement order as the
             // discovery scene. This coordinator already animates and commits its pose.
             IntroSamusDemoMovement.StepGroundedLeft(level, samus, demoInput,
-                CurrentFlashbackDemoInput.NewlyPressed, NmiFrameWord(elapsedUpdates), Random);
+                flashbackInput.NewlyPressed, frameCounter, Random);
             groundedDemoStepped = true;
         }
         else if (samus.Pose == SamusPoseId.SpinJumpLeftPose)
         {
             fallingMovement = SamusAerialMovement.StepSpinJump(level, samus,
-                demoInput, NmiFrameWord(elapsedUpdates), CurrentFlashbackDemoInput?.NewlyPressed ?? 0);
+                demoInput, frameCounter, flashbackInput.NewlyPressed, IntroCollisionRoomObjects.Instance);
         }
         else if (SamusPoseMetadata.IsLeftFacingNormalJumpPose(samus.Pose))
         {
             fallingMovement = SamusAerialMovement.StepNormalJump(level, samus,
-                demoInput, NmiFrameWord(elapsedUpdates));
+                demoInput, frameCounter, IntroCollisionRoomObjects.Instance);
         }
-        else if (samus.Pose is SamusPoseId.FallingRightPose or SamusPoseId.FallingLeftPose)
+        else if (SamusPoseTraits.IsIn(samus.Pose, SamusPoseFamily.PlainFallingOnly))
         {
-            // When `$90:DDE9` ends humanoid knockback it selects pose $29/$2A and restores
-            // normal movement. The following frames therefore execute the ordinary type-6
-            // fall until the cartridge collision layer reports the original laboratory floor.
+            // When knockback ends humanoid knockback it selects the right or left falling pose and restores
+            // normal movement. The following frames therefore run Samus's ordinary fall until the room's
+            // collision reports the laboratory floor.
             fallingMovement = SamusAerialMovement.StepFalling(
 
                 level,
                 samus,
                 demoInput,
-                NmiFrameWord(elapsedUpdates));
+                frameCounter,
+                IntroCollisionRoomObjects.Instance);
         }
 
-        // Intro-demo state is not an animation shortcut. `$90:E83F` advances the same
-        // cartridge delay programs as gameplay, including every visible hurt/fall frame.
+        // Intro-demo state is not an animation shortcut. The intro demo's movement phase advances the same
+        // animation delays as gameplay, including every visible hurt/fall frame.
         if (!groundedDemoStepped)
-            SamusPresentation.AnimateNoFx(samus, new SamusAnimationStep { ControllerInput = demoInput, NmiFrameCounter = NmiFrameWord(elapsedUpdates), Random = Random });
+            SamusPresentation.Animate(samus, new SamusAnimationStep { Ground = IntroCinematicDefinitions.Flashback.Ground, ControllerInput = demoInput, FrameCounter = frameCounter, Random = Random });
 
-        // Delay opcodes `$F8/$FD` publish a prospective pose; they are not ordinary frame
-        // delays. `$90:E849` consumes that publication before the byte following the opcode
+        // The pose animation's transition steps publish a prospective pose; they are not ordinary frame
+        // delays. The intro demo's movement phase consumes that publication before the value following the step
         // can ever be misread as another animation duration. This completes landing art's
-        // native A5 -> 02 transition instead of walking beyond its ROM delay list.
-        bool animationTransitionApplied = SamusPoseTransitions.ApplyPendingVerifiedAnimationTransition(samus);
+        // transition from NormalLandingLeftPose to FacingLeftNormalPose instead of walking beyond its pose animation.
+        bool animationTransitionApplied = SamusPoseTransitions.ApplyPendingAnimationTransition(samus);
         animationTransitionApplied |= SamusKnockbackMovement.TryFinishExpiredHitInterruption(samus);
         transitionAccepted |= animationTransitionApplied;
 
         if (!animationTransitionApplied && hurtEndingProbe is { IsUnobstructedDownwardMovement: true })
         {
-            SamusPoseTransitions.ApplyWalkedOffFloorTransition(samus, level, SamusPoseTransitions.SelectFallingPoseForCurrentAim(samus), NmiFrameWord(elapsedUpdates));
+            SamusPoseTransitions.ApplyWalkedOffFloorTransition(samus, level, SamusPoseTransitions.SelectFallingPoseForCurrentAim(samus), frameCounter, IntroCollisionRoomObjects.Instance);
             animationTransitionApplied = transitionAccepted = true;
         }
 
-        // The normal new-state handler resolves a downward collision only after animation.
+        // Samus's ordinary update resolves a downward collision only after animation.
         // Apply the shared landing transition here so pose, radii, feet alignment, and the
-        // next animation list all come from the same bank-$91 implementation as gameplay.
+        // next animation all come from the same landing implementation as gameplay.
         if (!animationTransitionApplied && fallingMovement is { Landed: true })
         {
             SamusPoseTransitions.ApplyAerialLanding(samus, wasSpinning: samus.Pose == SamusPoseId.SpinJumpLeftPose, demoInput);
             transitionAccepted = true;
         }
 
-        // `$90:E842` consumes the timer published by Rinka zero on the preceding cinematic-
-        // sprite pass. Keeping this after animation matches SamusNewStateHandler_IntroDemo:
-        // the hit frame finishes its standing animation before command one installs $53/$54.
-        if (!samus.KnockbackActive &&
-            !samus.KnockbackTimer.IsZero &&
-            samus.KnockbackDirection == Samus.Movement.SamusKnockbackDirection.None)
+        // The intro demo's movement phase consumes the knockback timer the first Rinka's hit published on the
+        // preceding cinematic-sprite pass. Keeping this after animation matches Samus's update during the intro demo:
+        // the hit frame finishes its standing animation before the knockback start installs the knockback pose.
+        if (samus.KnockbackPending)
         {
-            SamusKnockbackMovement.Start(samus, demoInput, KnockbackLaunch.FromPendingHit(samus));
+            SamusKnockbackMovement.Start(samus, demoInput, KnockbackLaunch.FromHurtState(samus), poseCollision: null);
             transitionAccepted = true;
         }
 
-        // The intro uses the ordinary transition epilogue after movement, animation,
-        // and hurt interruption. Publish only the final accepted pose, once per slot;
+        // The intro finishes its pose transition as ordinary gameplay does, after movement, animation,
+        // and hurt interruption. Publish only the final accepted pose, once per update;
         // an unchanged animation frame must not erase the preceding transition history.
         if (transitionAccepted)
             samus.CommitPoseHistory();
 
-        // `$90:E84D` runs the ordinary Samus palette handler even in intro-demo state.
-        // This supplies the alternating hurt colors and eventual suit-palette restoration;
+        // The intro demo runs Samus's ordinary colouring even in intro-demo state.
+        // This supplies the alternating hurt colors and eventual suit-colour restoration;
         // invincibility flicker remains independently enforced by Samus.Draw.
-        SamusHurtFlashPalette.Update(palette, samus, demoInput, samusHurtColors);
+        SamusHurtFlash.Update(flashbackSamusColours, samus, demoInput);
 
-        // `$8B:8E0D` ages the two hit words after both Samus state handlers, but before the
-        // cinematic-object walker can publish a new Rinka collision later in this frame.
+        // The cinematic ages Samus's two hurt timers after both of her state updates, but before the
+        // cinematic's actors can publish a new Rinka collision later in this frame.
         samus.DecrementHurtTimers();
     }
 
-    /// <summary>Runs the Mother Brain demo's end routine, freezing input after its prescribed Samus pose change.</summary>
-    private void HandleMotherBrainDemoCue(DemoInputCue cue)
+    /// <summary>Runs the Mother Brain demo's end step, freezing input after its prescribed Samus pose change.</summary>
+    private static void HandleMotherBrainDemoCue(IntroMotherBrainFlashback flashback, DemoInputCue cue)
     {
         if (cue != DemoInputCue.EndIntroMotherBrainFlashback)
-            throw new InvalidOperationException($"The Mother Brain flashback demo calls no {cue} routine.");
+            throw new InvalidOperationException($"The Mother Brain flashback demo handles no {cue} cue.");
 
-        // $91:8739 locks Samus in pose two, reinitializes the pose/animation bookkeeping,
-        // disables demo publication, and then returns to the bytecode interpreter. The next
-        // physical word is shared delete opcode $8427, so the object is removed in the same
-        // handler call. State-handler function pointers are not independently dispatched by
-        // this scoped frontend yet; freezing input after the exact pose change has the same
-        // observable contract for the remaining Mother Brain explosion frames.
-        FlashbackSamus.Pose = SamusPoseId.FacingLeftNormalPose;
-        SamusPoseMetadata.RefreshCollisionRadii(FlashbackSamus);
-        // $91:874B: a Samus already in pose two keeps her running animation.
-        SamusPresentation.SetAnimationFrameIfPoseChanged(FlashbackSamus);
-        FlashbackSamus.CommitPoseHistory();
-        FlashbackDemoInput.Disable();
+        // The flashback's end stops the demo on this update, with Samus standing facing left and her pose and its
+        // animation started afresh; she shows standing through the rest of Mother Brain's explosions.
+        SamusState samus = flashback.Samus;
+        samus.Pose = SamusPoseId.FacingLeftNormalPose;
+        SamusPoseMetadata.RefreshCollisionRadii(samus);
+        // A Samus already standing facing left keeps her running animation.
+        SamusPresentation.SetAnimationFrameIfPoseChanged(samus);
+        samus.CommitPoseHistory();
+        flashback.DemoInput.Disable();
     }
 
-    /// <summary>Builds the flashback's 224-word collision room with native-cleared BTS storage.</summary>
-    private static RoomLevelData CreateMotherBrainLevel(ReadOnlySpan<byte> source)
-    {
-        const int width = 16;
-        const int height = 16;
-        var foreground = new ushort[width * height];
-        for (int byteOffset = 0; byteOffset < source.Length; byteOffset += 2)
-        {
-            foreground[byteOffset / 2] = unchecked(
-                SnesLittleEndian.Word(source[byteOffset], source[byteOffset + 1]));
-        }
+    /// <summary>Builds the flashback's room: collision only, which the flashback's own pictures show.</summary>
+    private static RoomLevelData CreateMotherBrainLevel() => RoomLevelData.CollisionOnly(
+        new Extent16<RoomBlocks>(IntroMotherBrainCollisionDefinitions.Columns, IntroMotherBrainCollisionDefinitions.RoomRows),
+        IntroMotherBrainCollision.CreateCollision());
 
-        // $8B:AF30 clears the complete 512-byte word-addressable BTS allocation. BG2 and
-        // block-definition data are irrelevant to bank-$94 collision in this visual room;
-        // their arrays exist only to satisfy the shared RoomLevelData ownership contract.
-        return new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(foreground, new byte[width * height], new ushort[width * height]), Array.Empty<byte>());
+    /// <summary>The flashback Samus's starting colour state: her suit and beams in the opening's own colours (#1512).</summary>
+    private static SamusColours IntroSamusColours()
+    {
+        var colours = new SamusColours();
+        colours.ShowSuit(SamusShades.IntroSuit);
+        colours.ShowBeams(SamusShades.IntroBeams);
+        return colours;
     }
 
     /// <summary>
-    /// Prepares Mother Brain OAM once per display; trail drawing advances state, so a captured frame cannot be redrawn through this path.
+    /// Prepares Mother Brain's sprites once per display; trail drawing advances state, so a captured frame cannot be redrawn through this path.
     /// </summary>
-    internal SpriteFrameBuffer PrepareMotherBrainSprites()
+    /// <param name="flashback">The running flashback.</param>
+    private SpriteFrameBuffer PrepareMotherBrainSprites(IntroMotherBrainFlashback flashback)
     {
         // Both direct rendering and detached capture enter here once per display.
         var sprites = new SpriteFrameBuffer();
         sprites.BeginFrame();
-        objectSprites.BeginFrame();
-        // $8B:8E2D: a negative $1A57 draws Samus and both projectile passes before the
-        // cinematic objects; once $B842 clears it, only the objects remain.
+        screenSprites.BeginFrame();
+        // Samus shown over the cinematic actors draws her and both projectile passes before the
+        // cinematic actors; once deleting Mother Brain clears it, only the actors remain.
         if (flashbackSamusDisplay != IntroSamusDisplay.Hidden)
         {
-            FlashbackSamus.Presentation.Draw(FlashbackSamus, sprites, layer1: Position16<RoomPixels>.Zero, NmiFrameWord(elapsedUpdates));
-            // The flashback's VRAM holds the power beam's characters whatever beam its Samus fires.
-            var projectileArtwork = new ProjectileDrawArtwork(ProjectileCompositions, projectilePages, EquippedBeams: 0);
-            flashbackProjectiles.DrawLiveProjectiles(sprites, Position16<RoomPixels>.Zero, NmiFrameWord(elapsedUpdates), projectileArtwork);
-            flashbackProjectiles.AdvanceTrails(timeIsFrozen: false, TrailArtwork);
-            flashbackProjectiles.DrawTrails(sprites, Position16<RoomPixels>.Zero, TrailArtwork, projectileArtwork);
+            flashback.Samus.Presentation.Draw(flashback.Samus, sprites, cameraPosition: Position16<RoomPixels>.Zero, frameCounter);
+            // The flashback's artwork holds the power beam's pictures whatever beam its Samus fires.
+            var projectileArtwork = new ProjectileDrawArtwork(projectileSheets);
+            flashbackProjectiles.DrawLiveProjectiles(sprites, Position16<RoomPixels>.Zero, projectileArtwork);
+            flashbackProjectiles.AdvanceTrails(timeIsFrozen: false);
+            flashbackProjectiles.DrawTrails(sprites, Position16<RoomPixels>.Zero, projectileArtwork);
             flashbackProjectiles.DrawExplosions(sprites, Position16<RoomPixels>.Zero, projectileArtwork);
         }
-        FlashbackRinkas?.Draw(objectSprites, characterArtwork?.RinkaSprites);
-        FlashbackMotherBrainExplosions?.Draw(objectSprites,
-            (characterArtwork ?? throw new InvalidOperationException(
-                "Intro Mother Brain explosions require installed character artwork.")).MotherBrainExplosionSprites);
-        // The blank pose's spritemap draws nothing.
-        if (FlashbackMotherBrain.IsVisible && FlashbackMotherBrain.Pose is { } motherBrainPose &&
-            CinematicSpritePoseDefinitions.Spritemap(motherBrainPose) is var motherBrainSpritemap &&
-            motherBrainSpritemap != 0)
+        flashback.Rinkas.Draw(screenSprites, IntroSprites(CinematicSpriteFamily.IntroRinka));
+        flashback.Explosions?.Draw(screenSprites, IntroSprites(CinematicSpriteFamily.IntroMotherBrainExplosion));
+        // A hidden Mother Brain shows no pose and draws nothing.
+        IntroMotherBrainSpriteState motherBrain = flashback.MotherBrain;
+        if (motherBrain.IsVisible && motherBrain.Pose is { } motherBrainPose)
         {
-            // cinematic_var15=$FFFF makes DrawIntroSprites draw Samus first and cinematic
-            // actors afterward. Retaining that OAM insertion order preserves overlap wins.
-            (characterArtwork ?? throw new InvalidOperationException(
-                "Intro Mother Brain sprites require installed character artwork.")).MotherBrainSprites.Draw(
-                motherBrainSpritemap, objectSprites,
-                IntroMotherBrainSpriteState.Position.ToOam(),
-                IntroMotherBrainSpriteState.PaletteBits);
+            // Samus shown over the cinematic actors makes the intro's sprite draw put Samus first and cinematic
+            // actors afterward. Retaining that drawing order preserves overlap wins.
+            IntroSprites(CinematicSpriteFamily.IntroMotherBrain).Draw(
+                motherBrainPose, screenSprites,
+                IntroMotherBrainSpriteState.Position,
+                motherBrain.Shading(crossfade.ActorShading(IntroMotherBrainSpriteState.Colouring)));
         }
-        objectSprites.FinishFrame();
-        foreach (SpriteDraw draw in objectSprites.Draws)
+        screenSprites.FinishFrame();
+        foreach (SpriteDraw draw in screenSprites.Draws)
             sprites.Add(draw);
         sprites.FinalizeFrame();
 
         return sprites;
     }
 
-    /// <summary>Orders Samus and discovery actors by the cinematic display flag before finalizing OBJ data.</summary>
-    internal SpriteFrameBuffer PrepareBabyDiscoverySprites()
+    /// <summary>Orders Samus and discovery actors by how the intro shows Samus before finalizing sprite data.</summary>
+    /// <param name="discovery">The discovery scene shown.</param>
+    internal SpriteFrameBuffer PrepareBabyDiscoverySprites(IntroBabyDiscoveryState discovery)
     {
         var sprites = new SpriteFrameBuffer();
         sprites.BeginFrame();
-        // $8B:8E2D orders Samus against the cinematic objects by $1A57's sign.
-        IntroSamusDisplay display = BabyDiscovery.SamusDisplay;
-        if (display == IntroSamusDisplay.SamusFirst)
-            DrawBabyDiscoverySamus(sprites);
-        objectSprites.BeginFrame();
-        BabyDiscovery.DrawActors(objectSprites, characterArtwork?.EggEffectSprites,
-            characterArtwork?.DiscoveryActorSprites);
-        objectSprites.FinishFrame();
-        foreach (SpriteDraw draw in objectSprites.Draws)
+        // The cinematic draw layers Samus and the cinematic actors by how the intro shows her.
+        IntroSamusDisplay display = discovery.SamusDisplay;
+        if (display == IntroSamusDisplay.InFrontOfActors)
+            DrawBabyDiscoverySamus(discovery, sprites);
+        screenSprites.BeginFrame();
+        discovery.DrawActors(screenSprites, IntroSprites(CinematicSpriteFamily.IntroEggEffect),
+            IntroSprites(CinematicSpriteFamily.IntroDiscoveryActor));
+        screenSprites.FinishFrame();
+        foreach (SpriteDraw draw in screenSprites.Draws)
             sprites.Add(draw);
-        if (display == IntroSamusDisplay.ObjectsFirst)
-            DrawBabyDiscoverySamus(sprites);
+        if (display == IntroSamusDisplay.BehindActors)
+            DrawBabyDiscoverySamus(discovery, sprites);
         sprites.FinalizeFrame();
 
         return sprites;
     }
 
     /// <summary>Draws Samus in screen-relative coordinates as the demo brings her in from the right.</summary>
-    private void DrawBabyDiscoverySamus(SpriteFrameBuffer sprites)
+    private void DrawBabyDiscoverySamus(IntroBabyDiscoveryState discovery, SpriteFrameBuffer sprites)
     {
-        // This cinematic deliberately keeps layer1_x_pos at zero. Samus starts at $178,
-        // outside the 256-pixel viewport, and the demo makes her enter from the right; the
-        // $54 BG1 screen-base selects different art, not a hidden +$100 camera coordinate.
-        BabyDiscovery.Samus.Presentation.Draw(BabyDiscovery.Samus, sprites, layer1: Position16<RoomPixels>.Zero, NmiFrameWord(elapsedUpdates));
+        // This cinematic deliberately keeps the camera's X at zero. Samus starts right of
+        // the viewport, and the demo makes her enter from the right; the second room page
+        // shows different art, not a hidden camera coordinate a screen to the right.
+        discovery.Samus.Presentation.Draw(discovery.Samus, sprites, cameraPosition: Position16<RoomPixels>.Zero, frameCounter);
     }
 
-    /// <summary>Collects scientist-scene objects for the current cinematic display.</summary>
-    internal SpriteFrameBuffer PrepareScientistSprites()
+    /// <summary>Collects the scientist scene's actors for the current cinematic display.</summary>
+    /// <param name="cutscene">The scientist scene shown.</param>
+    internal SpriteFrameBuffer PrepareScientistSprites(IntroScientistCutsceneState cutscene)
     {
         var sprites = new SpriteFrameBuffer();
         sprites.BeginFrame();
-        objectSprites.BeginFrame();
-        ScientistCutscene.Draw(objectSprites, characterArtwork?.ScientistSprites);
-        objectSprites.FinishFrame();
-        foreach (SpriteDraw draw in objectSprites.Draws)
+        screenSprites.BeginFrame();
+        cutscene.Draw(screenSprites, IntroSprites(CinematicSpriteFamily.IntroScientist));
+        screenSprites.FinishFrame();
+        foreach (SpriteDraw draw in screenSprites.Draws)
             sprites.Add(draw);
         sprites.FinalizeFrame();
         return sprites;
     }
 
-    /// <summary>Collects the persistent caret and illustrated-page cinematic objects in display order.</summary>
-    internal SpriteFrameBuffer PrepareIllustratedPageSprites()
+    /// <summary>Collects the persistent caret, the Japanese text's next-page arrow and illustrated-page cinematic actors in display order.</summary>
+    /// <param name="narration">The narration actors the pages run with.</param>
+    private SpriteFrameBuffer PrepareIllustratedPageSprites(IntroNarrationActors narration)
     {
+        Ensure.NotNull(narration);
         var sprites = new SpriteFrameBuffer();
         sprites.BeginFrame();
-        objectSprites.BeginFrame();
-        // The caret's blank pose, shown while it blinks off, draws nothing.
-        if (Objects.CaretPose is { } caretPose &&
-            CinematicSpritePoseDefinitions.Spritemap(caretPose) is var caretSpritemap && caretSpritemap != 0)
+        screenSprites.BeginFrame();
+        // The caret blinks off by hiding, showing no pose.
+        if (narration.CaretPose is { } caretPose)
         {
-            // The persistent caret begins at (8,24), moves to (8,$F8) during illustrated
+            // The persistent caret begins at its narration place, goes off screen during illustrated
             // crossfades, and is restored when the next narration page starts.
-            // The spritemap itself lives in bank $8C and OBSEL=$03 selects word $6000 as
-            // the OBJ character base, matching the initial $9A:D200 -> VMADD $6000 DMA.
-            (characterArtwork ?? throw new InvalidOperationException(
-                "Intro caret sprites require installed character artwork.")).CaretSprites.Draw(
-                caretSpritemap, objectSprites, Objects.Caret.ToOam(),
-                IntroCinematicRomData.Objects.ScientistPalette.Raw);
+            IntroSprites(CinematicSpriteFamily.IntroCaret).Draw(
+                caretPose, screenSprites, narration.Caret,
+                IntroShades.Drawn(IntroSpriteColouring.CrossFadeActors));
         }
-        objectSprites.FinishFrame();
-        foreach (SpriteDraw draw in objectSprites.Draws)
+        // The Japanese text's next-page arrow is drawn after the caret, which comes first (#1655).
+        narration.NextPageArrow?.Draw(screenSprites, installedArt: IntroSprites(CinematicSpriteFamily.IntroNextPageArrow));
+        screenSprites.FinishFrame();
+        foreach (SpriteDraw draw in screenSprites.Draws)
             sprites.Add(draw);
         sprites.FinalizeFrame();
 
@@ -1313,184 +1067,129 @@ level, samus, NmiFrameWord(elapsedUpdates));
 
 
     /// <summary>Builds the portrait page, clears optional Japanese glyphs, and seeds progressive narration and caret state.</summary>
-    internal void SetupFirstIllustratedPage()
+    private void SetupFirstIllustratedPage()
     {
-        // BlankOut_JapanText_Tiles writes the same 16-byte 2-bpp character 96 times to
-        // $7E:4000, then DMA copies the resulting $600 bytes to VMADD $4180 (byte $8300).
-        // English still performs this clear; omitting it exposes stale font glyphs in the
-        // otherwise empty lower margin.
-        japaneseGlyphsBlanked = true;
-        characters = null;
-
-        // ClearCinematicBgObjects($2F) fills the complete $7E:3000 staging tilemap. The
-        // native border then replaces four 32-tile rows at the top and bottom.
-        Array.Fill(textTilemap, IntroCinematicRomData.Text.Blank.Raw);
-        for (int index = 0;
-             index < IntroCinematicRomData.Text.GameplayBlankStartIndex;
-             index++)
-        {
-            textTilemap[index] = IntroCinematicRomData.Text.JapaneseBlank.Raw;
-            textTilemap[index + IntroCinematicRomData.Text.JapaneseBlankBottomDelta] =
-                IntroCinematicRomData.Text.JapaneseBlank.Raw;
-        }
-
-        // $8B:A72B maps Japanese subtitle glyph staging into BG3 rows 24-27.
-        (characterArtwork ?? throw new InvalidOperationException(
-            "Opening cinematic requires installed artwork."))
-            .FinalLine.Words.Span.CopyTo(textTilemap.AsSpan(
-                IntroCinematicRomData.Text.FinalLineDestinationStart,
-                IntroCinematicRomData.Text.FinalLineWordCount));
-
-        // `menu.menu_tilemap` begins $600 bytes into the same WRAM union. Its byte offset
-        // $11E therefore aliases words 911/912 of the staging map; both receive $1C29.
-        textTilemap[IntroCinematicRomData.Text.FinalBlankLeftIndex] =
-            IntroCinematicRomData.Text.FinalBlank.Raw;
-        textTilemap[IntroCinematicRomData.Text.FinalBlankRightIndex] =
-            IntroCinematicRomData.Text.FinalBlank.Raw;
-
-        textTilemap.CopyTo(tilemaps.Narration);
-        CurrentObjects = new IntroCinematicObjectSystem(
-            tilemaps,
-            textTilemap,
+        // The pages show blank text rows over the installed final line, drawn with the Japanese glyphs blanked (#1467).
+        narrationText.ClearText();
+        var narration = new IntroNarrationActors(
+            narrationText,
             subtitles,
             audio,
-            NarrationPresentation,
-            characterArtwork.EyeFrames);
-        audio?.QueueMusicDelayed8(MusicCommand.Stop);
-        audio?.QueueMusicDelayed8(
-            MusicCommand.LoadData(IntroCinematicRomData.Music.DiscoveryDataIndex));
-        audio?.QueueMusicDelayed(
-            MusicCommand.SelectTrack(IntroCinematicRomData.Music.SceneTrack),
-            MusicCommandDelay.FromDelayedYArgument(
-                IntroCinematicRomData.Music.SceneTrackDelayArgument));
-        timer = IntroCinematicRomData.Music.DiscoveryInitialTimer;
-        Phase = IntroCinematicPhase.WaitForPageOneMusicQueue;
+            NarrationPresentation);
+        CurrentNarration = narration;
+        audio.QueueMusic(MusicRequest.Stop);
+        audio.QueueMusic(
+            MusicRequest.LoadDataSet(MusicDataSet.Intro));
+        audio.ScheduleMusic(
+            MusicRequest.SelectTrack(IntroCinematicDefinitions.Music.IntroductionSong),
+            IntroCinematicDefinitions.Music.SceneTrackDelay);
+        step = new IntroCinematicStep.WaitForFirstPageMusicQueue(narration);
     }
+
+    /// <summary>Whether the music queue has sent every request the cinematic queued.</summary>
+    private bool MusicQueueFinished() => !audio.HasQueuedMusic;
+
+    /// <summary>Clears the narration's text rows.</summary>
+    private void ClearVisibleNarrationText() => narrationText.ClearText();
+
 
     /// <summary>
-    /// Production follows bank $80's real HasQueuedMusic result. Standalone actor tests do
-    /// not own an APU queue, so they retain the previously explicit local countdown.
+    /// The Mother Brain room's shading: the crossfade's, with the record the fight's background lights last showed laid
+    /// over it while they run (#1733).
     /// </summary>
-    private bool MusicQueueFinished() => audio is null ? --timer <= 0 : !audio.HasQueuedMusic;
+    private PictureShading FightRoomShading =>
+        ColourEffects.FrameOf(ColourEffectColours.OldMotherBrainBackgroundLights) is { } lights
+            ? crossfade.SceneShading.With(ColourEffectShades.Of(ColourEffectColours.OldMotherBrainBackgroundLights, lights))
+            : crossfade.SceneShading;
 
-    /// <summary>Clears the gameplay rows of BG3 and publishes the same native DMA range.</summary>
-    private void ClearVisibleNarrationText()
+    /// <summary>Prepares the current display once, holding everything the display needs to draw it.</summary>
+    internal LayeredScene ComposeScene()
     {
-        Array.Fill(
-            textTilemap,
-            IntroCinematicRomData.Text.Blank.Raw,
-            startIndex: IntroCinematicRomData.Text.GameplayBlankStartIndex,
-            count: IntroCinematicRomData.Text.GameplayBlankWordCount);
-        textTilemap.AsSpan(0, IntroCinematicRomData.Layers.VisibleTextTransferWordCount).CopyTo(tilemaps.Narration);
-    }
+        if (step is IntroCinematicStep.CeresFlight flight)
+            return flight.Flight.ComposeScene();
 
-    /// <summary>Clears selected CGRAM spans before an incoming scene palette begins crossfading.</summary>
-    private void ClearPaletteSpans(IReadOnlyList<IntroPaletteSpan> spans)
-    {
-        foreach (IntroPaletteSpan span in spans)
-            PaletteFader.Clear(span);
-    }
-
-    /// <summary>Raises selected CGRAM components toward the prepared palette target for the incoming scene.</summary>
-    private void FadeInPaletteSpans(IReadOnlyList<IntroPaletteSpan> spans)
-    {
-        foreach (IntroPaletteSpan span in spans)
-            PaletteFader.FadeIn(span);
-    }
-
-    /// <summary>Reduces selected palette components during a scene-to-text or text-to-scene fade.</summary>
-    private void FadeOutPaletteSpans(IReadOnlyList<IntroPaletteSpan> spans)
-    {
-        foreach (IntroPaletteSpan span in spans)
-            PaletteFader.FadeOut(span);
-    }
-
-    /// <summary>Rejects truncated installed graphics before their native-sized VRAM transfers.</summary>
-    private static void RequireMinimum(int length, int minimum, string name)
-    {
-        if (length < minimum)
-            throw new InvalidDataException($"The {name} stream expanded to ${length:X}, expected at least ${minimum:X}.");
-    }
-
-    /// <summary>Prepares the current display once and owns all inputs needed by a detached renderer.</summary>
-    internal LayeredRenderSnapshot CaptureTranslatedRenderSnapshot()
-    {
-        if (CurrentCeresFlight is not null && Phase == IntroCinematicPhase.CeresFlight)
-            return CurrentCeresFlight.CaptureRenderSnapshot();
-
-        SpriteFrameBuffer oam;
-        Bg4BppRenderLayer room;
-        if (Phase is IntroCinematicPhase.MotherBrainCrossfade or
-            IntroCinematicPhase.MotherBrainFlashback or IntroCinematicPhase.PageTwoCrossfade)
+        SpriteFrameBuffer sprites;
+        PicturedPlaneLayer room;
+        if (illustration == IntroIllustration.MotherBrainFlashback && MotherBrainFlashback is { } flashback)
         {
-            oam = PrepareMotherBrainSprites();
-            room = Plane(IntroCinematicRomData.Layers.SceneBg1TilemapWord,
-                (CurrentFlashbackMotherBrain?.Background ??
-                    new Position16<RoomPixels>(0, GameplayFlashbackBg1VerticalScroll)).AsBgPlaneScroll());
+            sprites = PrepareMotherBrainSprites(flashback);
+            room = Plane(IntroScenePictures.PagePlane(SceneSheets, IntroScenePage.MotherBrainRoom, FightRoomShading),
+                flashback.MotherBrain.Background.AsPlaneOffset());
         }
-        else if (Phase is IntroCinematicPhase.BabyDiscoveryCrossfade or
-            IntroCinematicPhase.BabyDiscovery or IntroCinematicPhase.PageThreeCrossfade)
+        else if (illustration == IntroIllustration.BabyDiscovery && CurrentBabyDiscovery is { } discovery)
         {
-            oam = PrepareBabyDiscoverySprites();
-            room = Plane(IntroCinematicRomData.Layers.SceneBg2TilemapWord, new(0, GameplayFlashbackBg1VerticalScroll));
+            sprites = PrepareBabyDiscoverySprites(discovery);
+            room = Plane(IntroScenePictures.PagePlane(SceneSheets, IntroScenePage.BabyDiscoveryRoom, crossfade.SceneShading), new(0, GameplayFlashbackVerticalScroll));
         }
-        else if (Phase is IntroCinematicPhase.BabyMetroidDeliveryCrossfade or
-            IntroCinematicPhase.BabyMetroidDelivery or IntroCinematicPhase.PageFourCrossfade or
-            IntroCinematicPhase.BabyMetroidExaminationCrossfade or
-            IntroCinematicPhase.BabyMetroidExamination or IntroCinematicPhase.PageFiveCrossfade)
+        else if (illustration is IntroIllustration.BabyDelivery or IntroIllustration.BabyExamination && CurrentScientistCutscene is { } cutscene)
         {
-            oam = PrepareScientistSprites();
-            room = Plane(IntroVram.LaboratoryTilemapWord(ScientistCutscene.Scene), ScientistCutscene.Background.AsBgPlaneScroll());
+            sprites = PrepareScientistSprites(cutscene);
+            room = Plane(IntroScenePictures.PagePlane(SceneSheets, IntroScenePages.Laboratory(cutscene.Scene), crossfade.SceneShading), cutscene.Background);
         }
-        else if (CurrentObjects is null)
+        else if (CurrentNarration is { } narration)
         {
-            oam = new SpriteFrameBuffer();
-            oam.BeginFrame();
-            oam.FinalizeFrame();
-            // The first card is opaque and unscrolled; later text is transparent
-            // and cropped one tile down. Do not conflate those two PPU setups.
-            return new(new PpuMemorySnapshot(Image(), palette.Colors, oam.Draws),
-                new RenderLayer[] { new Bg2BppViewportRenderLayer(
-                    IntroCinematicRomData.Layers.NarrationTilemapWord,
-                    IntroCinematicRomData.Layers.FontCharacterBaseWord, 0, false, null) },
-                MenuRenderDefinitions.ObjectSelection, ScreenFade.Displayed(Inidisp));
+            sprites = PrepareIllustratedPageSprites(narration);
+            room = Plane(IntroScenePictures.PortraitPlane(SceneSheets, narration.EyeFrame, crossfade.SceneShading), new(0, GameplayFlashbackVerticalScroll));
         }
         else
         {
-            oam = PrepareIllustratedPageSprites();
-            room = Plane(IntroCinematicRomData.Layers.PortraitTilemapWord, new(0, GameplayFlashbackBg1VerticalScroll));
+            // The first card is opaque and unscrolled and shows no sprites; later text is transparent
+            // and cropped down by GameplayFlashbackVerticalScroll. Do not conflate those two display setups.
+            return new(new FramePaint(Backdrop),
+                new DisplayLayer[] { new PicturedPlaneLayer(IntroNarrationPictures.FirstCardPlane(SceneSheets, crossfade.SceneShading), default) { DrawsOpaque = true } },
+                fade.Level);
         }
 
-        var text = new Bg2BppViewportRenderLayer(IntroCinematicRomData.Layers.NarrationTilemapWord,
-            IntroCinematicRomData.Layers.FontCharacterBaseWord, GameplayFlashbackBg1VerticalScroll, true, false);
-        // Mode 1 with high-priority BG3: preserve both the OBJ winner and the
-        // insertion points of text/room priority planes during palette crossfades.
-        return new(new PpuMemorySnapshot(Image(), palette.Colors, oam.Draws), new RenderLayer[]
+        var text = new PicturedPlaneLayer(IntroNarrationPictures.PagesPlane(SceneSheets, narrationText, crossfade.SceneShading, crossfade.NarrationShading), default);
+        // Back to front (#1514): the page's room, the flashback's actors over it, and the narration over both. Each picture
+        // and sprite is drawn whole at its layer's place, in its layer's order.
+        return new(new FramePaint(Backdrop), new DisplayLayer[]
         {
-            new ObjPriorityRenderLayer(0), text, new ObjPriorityRenderLayer(1), room,
-            new ObjPriorityRenderLayer(2), room with { Priority = true },
-            new ObjPriorityRenderLayer(3), text with { Priority = true },
-        }, MenuRenderDefinitions.ObjectSelection, ScreenFade.Displayed(Inidisp));
+            room, new SpritesLayer(FlashbackDraws(sprites.Draws)), text,
+        }, fade.Level);
     }
 
-    /// <summary>The memory image the intro shows: its bound characters with its portrait and narration tilemaps over them.</summary>
-    internal byte[] Image()
+
+    /// <summary>
+    /// The colour the opening shows where nothing is drawn (#1512): the installed backdrop at the narration's level, as the
+    /// backdrop fades with the narration.
+    /// </summary>
+    private ShownColour Backdrop
     {
-        IntroCinematicArtworkCatalog artwork = characterArtwork ?? throw new InvalidOperationException(
-            "Opening cinematic rendering requires installed artwork.");
-        IntroFontAtlas font = introFont ?? throw new InvalidOperationException(
-            "Opening cinematic rendering requires the installed font atlas.");
-        characters ??= IntroScreenImage.Characters(artwork, font.Transfer.Span, japaneseGlyphsBlanked);
-        return IntroScreenImage.Compose(characters, tilemaps);
+        get
+        {
+            RgbColor installed = CharacterArtwork.Backdrop;
+            int level = crossfade.LevelOf(IntroCrossfadeScene.Narration);
+            return level == IntroCrossfade.Levels ? installed : new ShownColour.Faded(installed, new FadeLevel(level, IntroCrossfade.Levels));
+        }
     }
 
     /// <summary>
-    /// The shared Samus systems' frame-counter word after <paramref name="elapsedUpdates"/> updates: its low sixteen
-    /// bits, which return to zero every 65536 updates exactly as the cartridge's sixteen-bit counter does.
+    /// <paramref name="draws"/> with the flashback Samus's draws in her shading (#1512), and every draw shown in her beams'
+    /// shade also at the level the crossfade shows her beam colours at: the shading, not the kind of draw, says which
+    /// draws show the faded beam colours.
     /// </summary>
-    internal static ushort NmiFrameWord(int elapsedUpdates) => unchecked((ushort)elapsedUpdates);
+    private ImmutableArray<ImageSpriteDraw> FlashbackDraws(ImmutableArray<SpriteDraw> draws)
+    {
+        ImmutableArray<ImageSpriteDraw> shaded = flashbackSamusColours.ShadeOwnDraws(draws);
+        int level = crossfade.LevelOf(IntroCrossfadeScene.Narration);
+        if (level == IntroCrossfade.Levels)
+            return shaded;
+        var beamLevel = new ColourLevel(new FadeLevel(level, IntroCrossfade.Levels));
+        var faded = ImmutableArray.CreateBuilder<ImageSpriteDraw>(shaded.Length);
+        foreach (ImageSpriteDraw draw in shaded)
+        {
+            faded.Add(draw.Shading.Shades.Contains(SamusShades.IntroBeams)
+                ? draw with { Shading = draw.Shading.With(beamLevel) }
+                : draw);
+        }
+        return faded.MoveToImmutable();
+    }
 
-    /// <summary>Defines a four-bit background plane at the selected tilemap and source scroll.</summary>
-    private static Bg4BppRenderLayer Plane(ushort tilemap, Position16<BgPlanePixels> scroll) =>
-        new(tilemap, 0, scroll, new Extent16<TilemapCells>(32, 32), false);
+    /// <summary>The scene plane showing <paramref name="pictures"/> at the selected scroll (#1467).</summary>
+    private static PicturedPlaneLayer Plane(PicturedPlane pictures, Offset16<PlanePixels> scroll) => new(pictures, scroll);
+
+    /// <summary>The installed sheets the scene pictures are drawn from.</summary>
+    private InstalledSpriteSheets SceneSheets { get; set; }
+
 }

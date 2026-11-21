@@ -1,8 +1,9 @@
+using SuperMetroid.Core.Samus.Movement;
+using SuperMetroid.Core;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Frontend;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Runtime;
 using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Samus;
@@ -11,8 +12,11 @@ using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Gameplay;
 using SuperMetroid.Desktop.Audio;
 using SuperMetroid.Desktop.Diagnostics;
-using SuperMetroid.Core.Progression;
+using SuperMetroid.AssetExtraction;
+using SuperMetroid.AssetExtraction.Artwork;
 
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.AssetExtraction.Assets;
 namespace SuperMetroid.DesktopVerification.Diagnostics;
 
 /// <summary>Deterministic audit of stable fingerprints and both deduplication layers.</summary>
@@ -29,16 +33,16 @@ public static class GitHubErrorReporterSmokeTest
 
         string repeatedFingerprint;
         string duplicateFingerprint;
-        using (var reporter = new GitHubErrorReporter("owner/private-repository", client))
+        using (var reporter = global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Desktop.Diagnostics.GitHubErrorReporter>([typeof(string), typeof(global::SuperMetroid.Desktop.Diagnostics.IGitHubIssueClient)], new object?[] { "owner/private-repository", client }))
         {
             var context = new GitHubErrorContext(
                 "smoke-test frame boundary",
                 FrameNumber: 42,
                 GameState: "$08 MainGameplay",
                 Phase: "Gameplay",
-                ControllerInput: SnesButton.A,
+                ControllerInput: ControllerButton.A,
                 Room: "Climb",
-                Door: "Flyway0",
+                Door: "FlywayToParlor",
                 InputRecordingPath: "fixture.smrec",
                 FrameDiagnostics: frameDiagnostics);
             Require(GitHubErrorReporter.CreateFingerprint(repeated, context) ==
@@ -48,11 +52,11 @@ public static class GitHubErrorReporterSmokeTest
             repeatedFingerprint = reporter.Report(repeated, context);
             duplicateFingerprint = reporter.Report(repeated, context);
             _ = reporter.Report(existing, context);
-            var firstDispatch = new SuperMetroid.Core.Hardware.CartridgeDispatchException(
+            var firstDispatch = new SuperMetroid.Core.UnsupportedGameStateException(
                 "grapple/type-C/bts-45", "block 12 (2,3)");
-            var movedDispatch = new SuperMetroid.Core.Hardware.CartridgeDispatchException(
+            var movedDispatch = new SuperMetroid.Core.UnsupportedGameStateException(
                 "grapple/type-C/bts-45", "block 99 (4,5)");
-            var otherDispatch = new SuperMetroid.Core.Hardware.CartridgeDispatchException(
+            var otherDispatch = new SuperMetroid.Core.UnsupportedGameStateException(
                 "grapple/type-C/bts-4F", "block 12 (2,3)");
             var otherRoom = context with { Room = "Draygon", InputRecordingPath = "new-run.smrec" };
             Require(GitHubErrorReporter.CreateFingerprint(firstDispatch, context) == GitHubErrorReporter.CreateFingerprint(movedDispatch, otherRoom),
@@ -83,7 +87,7 @@ public static class GitHubErrorReporterSmokeTest
                 StringComparison.Ordinal),
             "Created issue body omitted its machine-readable fingerprint marker.");
         Require(created.Body.Contains("- Room: Climb", StringComparison.Ordinal) &&
-                created.Body.Contains("- Door: Flyway0", StringComparison.Ordinal) &&
+                created.Body.Contains("- Door: FlywayToParlor", StringComparison.Ordinal) &&
                 created.Body.Contains(repeated.ToString(), StringComparison.Ordinal),
             "Created issue omitted frame context or the complete exception.");
         Require(created.Body.Contains(frameDiagnostics, StringComparison.Ordinal),
@@ -96,35 +100,35 @@ public static class GitHubErrorReporterSmokeTest
     }
 
     /// <summary>Captures before and failed-frame Samus state and checks replay, build, and input details in the report.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
     private static string VerifyFrameFailureSnapshot()
     {
-        var bus = SuperMetroidAddressSpace.CreateWithoutCartridge();
-        var colors = GameplayBasePaletteCatalog.Load(new MemoryStream(GameplayBasePaletteCatalog.Write(
+        var colors = GameplayBasePaletteFiles.Read(new MemoryStream(GameplayBasePaletteFiles.Write(
             new GameplayBasePaletteDocument(GameplayBasePaletteFormat.Version,
                 Enumerable.Range(0, SnesCgram.ColorCount).Select(_ => new PaletteRgb5 { Red = 0, Green = 0, Blue = 0 }).ToArray(),
                 Enumerable.Range(0, GameplayBasePaletteFormat.SpriteColorCount).Select(_ => new PaletteRgb5 { Red = 0, Green = 0, Blue = 0 }).ToArray()))));
-        var random = new CartridgeRandom();
-        var runtime = SuperMetroid.Core.Runtime.SuperMetroidRuntime.Create(HostGameplayOverrides.None, initialPaletteArt: colors, random: random);
-        var samus = new SamusState { Pose = SamusPoseId.MovingRightNormalPose, Position = FixedPosition<RoomPixels>.FromWhole(new(100, 200)) };
+        var random = new SharedRandom();
+        var game = SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.CreateGame(new SuperMetroid.Core.Saves.SaveSlotStore(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps), hostServices: SuperMetroidGameHostServices.Default, random: random);
+        var runtime = SuperMetroid.Core.Runtime.SuperMetroidRuntime.Create(GameplayAssists.None, InstalledFixtures.GameArtwork.Gameplay, random: random, audio: game.AudioForVerification);
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Pose = SamusPoseId.MovingRightNormalPose, Position = FixedPosition<RoomPixels>.FromWhole(new(100, 200)) };
         runtime.Player.Samus = samus;
-        samus.Drained.GetUpHandler = DrainedGetUpHandler.UnableToStand;
-        SamusPresentation.SetAnimationFrameFromSpecialHandler(samus, 8, 1);
-        samus.LiquidPhysics.FxType = RoomFxType.Acid;
-        samus.LiquidPhysics.LavaAcidYPosition = 100;
-        var game = new SuperMetroid.Core.Frontend.SuperMetroidGame(new SuperMetroid.Core.Saves.SaveSlotStore(), null, SuperMetroid.Core.Frontend.SuperMetroidGameHostServices.Default, random);
+        PrivateState.Set(samus.Drained, nameof(SamusDrainedState.GetUpCheck), DrainedGetUpCheck.UnableToStand);
+        SamusPresentation.SetAnimationFrameFromMovementOwner(samus, samus.AnimationFrameNumbered(8), 1);
+        PrivateState.Set(samus.LiquidPhysics, nameof(SamusLiquidPhysicsState.FxType), RoomFxType.Acid);
+        global::SuperMetroid.Core.PrivateState.Set(samus.LiquidPhysics, "Surface", new global::SuperMetroid.Core.Samus.Movement.SamusLiquidSurface.LavaOrAcid(100));
         game.AdoptRuntime(runtime);
-        string before = game.CaptureGameplayFailureContext();
-        SamusPresentation.SetAnimationFrameFromSpecialHandler(samus, 18, 1);
-        string after = game.CaptureGameplayFailureContext();
+        GameplaySnapshot beforeSnapshot = game.CaptureGameplaySnapshot();
+        string before = GameplayFrameFailureDiagnostics.Describe(beforeSnapshot);
+        SamusPresentation.SetAnimationFrameFromMovementOwner(samus, samus.AnimationFrameNumbered(18), 1);
+        GameplaySnapshot afterSnapshot = game.CaptureGameplaySnapshot();
+        string after = GameplayFrameFailureDiagnostics.Describe(afterSnapshot);
         Require(before.Contains("animationFrame=8;") && !before.Contains("animationFrame=18;"),
             "Before-frame snapshot changed with mutable Samus state.");
         Require(after.Contains("animationFrame=18;") && after.Contains("animationTimer=1;") &&
-            after.Contains("drainedHandler=UnableToStand;") && after.Contains("pose=$09;") && after.Contains("fx=Acid;"),
+            after.Contains("drainedHandler=UnableToStand;") && after.Contains("pose=MovingRightNormalPose;") && after.Contains("fx=Acid;"),
             "Failed-frame snapshot omitted the reported invalid animation and its installed handler.");
-        string diagnostics = GameplayFrameFailureDiagnostics.Format(before, after, SnesButton.Up | SnesButton.A, "fixture.smrec", 70000);
+        string diagnostics = GameplayFrameFailureDiagnostics.Format(beforeSnapshot, afterSnapshot, ControllerButton.Up | ControllerButton.A, "fixture.smrec", 70000);
         Require(diagnostics.Contains("Build:") && diagnostics.Contains("Core build ID:") &&
-            diagnostics.Contains("Host build ID:") && diagnostics.Contains("Attempted input: $0880") &&
+            diagnostics.Contains("Host build ID:") && diagnostics.Contains("Attempted input: Up, A") &&
             diagnostics.Contains("zero-based): 70000") && diagnostics.Contains("fixture.smrec") &&
             diagnostics.Contains("Before frame:") && diagnostics.Contains("may be partially mutated"),
             "Failure diagnostic omitted build/replay provenance or snapshot ordering.");
@@ -136,7 +140,7 @@ public static class GitHubErrorReporterSmokeTest
     {
         var recovery = new AudioFrameRecovery();
         var client = new RecordingIssueClient();
-        using var reporter = new GitHubErrorReporter("owner/private-repository", client);
+        using var reporter = global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Desktop.Diagnostics.GitHubErrorReporter>([typeof(string), typeof(global::SuperMetroid.Desktop.Diagnostics.IGitHubIssueClient)], new object?[] { "owner/private-repository", client });
         var context = new GitHubErrorContext("audio rendering/submission after completed gameplay frame");
         int completedFrames = 0;
         for (int frame = 0; frame < 3; frame++)

@@ -1,22 +1,26 @@
+using SuperMetroid.AssetExtraction.Frontend.CeresCinematics.Artwork;
+using SuperMetroid.AssetExtraction.Frontend.Map.Artwork;
+using SuperMetroid.AssetExtraction.Frontend.Title.Artwork;
 using SuperMetroid.Tooling;
 using System.Text.Json.Nodes;
-using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Assets.PaletteJsonContractsVerification;
 using SuperMetroid.Core.Bosses.MotherBrain;
-using SuperMetroid.Core.Fx.PaletteFx;
 using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
-using SuperMetroid.Core.Frontend.Ending.Artwork;
-using SuperMetroid.Core.Frontend.Intro.Artwork;
-using SuperMetroid.Core.Frontend.Map.Artwork;
-using SuperMetroid.Core.Frontend.Title.Artwork;
-using SuperMetroid.Core.Fx.Artwork;
-using SuperMetroid.Core.Rooms.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Fx;
-using SuperMetroid.Core.Frontend.CeresCinematics.Artwork;
 using SuperMetroid.Core.Progression;
-
+using SuperMetroid.Core.Fx.ColourEffects;
+using SuperMetroid.AssetExtraction;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.Rooms;
+using SuperMetroid.AssetExtraction.Frontend.Map;
+using SuperMetroid.AssetExtraction.Frontend.Intro;
+using SuperMetroid.AssetExtraction.Areas.Ceres;
+using SuperMetroid.AssetExtraction.Frontend.Title;
+using SuperMetroid.AssetExtraction.Bosses.MotherBrain;
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.AssetExtraction.Assets;
+using SuperMetroid.AssetExtraction.Bosses.MotherBrain.Artwork;
 namespace SuperMetroid.Verification.Assets;
 
 /// <summary>Constructs valid palette JSON baselines for the shared schema-mutation checks.</summary>
@@ -32,87 +36,85 @@ internal static class PaletteJsonContractsFixturesVerification
         .Select(row => PaletteContractColors(colors, row)).ToArray();
 
     /// <summary>Supplies one valid document per supported palette family, including native frame and CGRAM dimensions.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
     internal static IEnumerable<PaletteJsonContract> PaletteJsonContracts()
     {
         yield return new("room static", PaletteContractDocument(new RoomStaticPaletteDocument
         { Version = RoomStaticPaletteFormat.Version, Colors = PaletteContractColors(RoomStaticPaletteFormat.ColorCount) }),
-            json => _ = RoomStaticPalette.Load(json), CaseInsensitive: true);
+            json => _ = RoomStaticPaletteFile.Read(json), CaseInsensitive: true);
         yield return new("gameplay base", PaletteContractDocument(new GameplayBasePaletteDocument(
             GameplayBasePaletteFormat.Version, PaletteContractColors(SnesCgram.ColorCount),
             PaletteContractColors(GameplayBasePaletteFormat.SpriteColorCount))),
-            json => _ = GameplayBasePaletteCatalog.Load(json), CaseInsensitive: true);
+            json => _ = GameplayBasePaletteFiles.Read(json), CaseInsensitive: true);
         yield return new("map static", PaletteContractDocument(new MapStaticPalettesDocument
         {
             Version = MapStaticPalettesFormat.Version, Pause = PaletteContractColors(SnesCgram.ColorCount),
-            FileSelect = PaletteContractColors(SnesCgram.ColorCount), World = Enum.GetValues<AreaId>()
+            FileSelect = PaletteContractColors(SnesCgram.ColorCount), World = AreaIds.All
                 .Where(area => area != AreaId.Ceres).ToDictionary(area => area.ToString(), _ => PaletteContractColors(SnesCgram.ColorCount)),
-        }), json => _ = MapStaticPalettes.Load(json));
+        }), json => _ = MapStaticPalettesFile.Read(json));
         yield return new("map cycle", PaletteContractDocument(new MapPaletteCycleDocument
         {
-            Version = MapPaletteCycleFormat.Version, Frames = Enumerable.Range(0, 3).Select(frame => new MapPaletteCycleFrame
-            { DurationTicks = frame + 2, Colors = PaletteContractColors(MapPaletteCycleFormat.ColorCount, frame) }).ToArray(),
-        }), json => _ = MapPaletteCycle.Load(json));
+            Version = MapPaletteCycleFile.Version, Frames = Enumerable.Range(0, 3).Select(frame => new MapPaletteCycleFrame
+            { DurationTicks = frame + 2, Highlight = PaletteContractColors(1, frame)[0] }).ToArray(),
+        }), json => _ = MapPaletteCycleFile.Read(json));
         yield return new("Ceres flight", PaletteContractDocument(new CeresFlightPaletteDocument
         { Version = CeresFlightPaletteFormat.Version, Colors = PaletteContractColors(SnesCgram.ColorCount) }),
-            json => _ = CeresFlightPalette.Load(json));
+            json => _ = CeresFlightPaletteFile.Read(json));
         yield return new("intro", PaletteContractDocument(new IntroCinematicPaletteDocument
-        { Version = IntroCinematicPaletteFormat.Version, Colors = PaletteContractColors(SnesCgram.ColorCount) }),
-            json => _ = IntroCinematicPalette.Load(json));
-        foreach (EndingPaletteId id in Enum.GetValues<EndingPaletteId>())
-            yield return new($"ending {id}", PaletteContractDocument(new EndingPaletteDocument
-            { Version = EndingPaletteDefinitions.Version, Colors = PaletteContractColors(EndingPaletteDefinitions.ColorCount(id)) }),
-                json => _ = EndingPalette.Load(json, id));
-        var tube = TitleScreenAmbientPaletteFxColorDefinitions.All.Single(
-            item => item.Owner == TitleScreenAmbientPaletteFxProgramOwner.BabyMetroidTubeLight);
-        var displays = TitleScreenAmbientPaletteFxColorDefinitions.All.Single(
-            item => item.Owner == TitleScreenAmbientPaletteFxProgramOwner.FlickeringDisplays);
+        { Version = IntroCinematicPaletteFile.Version, Colors = PaletteContractColors(SnesCgram.ColorCount) }),
+            json => _ = IntroCinematicPaletteFile.Read(json));
+        var tube = TitleScreenAmbientPaletteOwners.All.Single(
+            item => item.Effect == ColourEffectId.TitleScreenBabyMetroidTubeLight);
+        var displays = TitleScreenAmbientPaletteOwners.All.Single(
+            item => item.Effect == ColourEffectId.TitleScreenFlickeringDisplays);
         yield return new("title", PaletteContractDocument(new TitlePaletteDocument
         {
             Version = TitlePaletteFormat.Version, Colors = PaletteContractColors(SnesCgram.ColorCount),
             BabyMetroidTubeLight = PaletteContractRows(tube.FrameCount, tube.ColorsPerFrame),
             FlickeringDisplays = PaletteContractRows(displays.FrameCount, displays.ColorsPerFrame),
-            SkipCopyrightWhite = PaletteContractColors(1)[0], SkipCopyrightRed = PaletteContractColors(1, 1)[0],
-        }), json => _ = TitlePalettePresentation.Load(json));
+            SkipCopyrightWhite = PaletteContractColors(1)[0], SkipCopyrightTint = PaletteContractColors(1, 1)[0],
+        }), json => _ = TitlePaletteFile.Read(json));
         yield return new("Mother Brain health", PaletteContractDocument(new MotherBrainHealthPaletteDocument
-        { Version = MotherBrainHealthPaletteFormat.Version,
-            Body = PaletteContractRows(MotherBrainHealthPaletteFormat.StateCount, MotherBrainRainbowPaletteRomData.ColorCount),
-            BackLegs = PaletteContractRows(MotherBrainHealthPaletteFormat.StateCount, MotherBrainRainbowPaletteRomData.ColorCount) }),
-            json => _ = MotherBrainHealthPalettePresentation.Load(json));
+        { Version = MotherBrainHealthPaletteFile.Version,
+            HealthBands = SuperMetroid.Core.Bosses.MotherBrain.MotherBrainHealthBandDefinitions.HighestFirst.Select((band, row) => KeyValuePair.Create(band.Key,
+                new MotherBrainBodyColoursDocument
+                {
+                    Body = PaletteContractColors(MotherBrainRainbowPaletteGeometry.ColorCount, row),
+                    BackLegs = PaletteContractColors(MotherBrainRainbowPaletteGeometry.ColorCount, row + 4),
+                })).ToDictionary() }),
+            json => _ = MotherBrainHealthPaletteFile.Read(json));
         yield return new("Mother Brain room", PaletteContractDocument(new MotherBrainRoomColorDocument
         {
             Version = MotherBrainRoomColorFormat.Version,
-            Flash = PaletteContractRows(MotherBrainRoomPaletteProgramDefinitions.PresentationWordCount, MotherBrainRoomColorRomData.SliceColors * 2),
-            FinalRoom = PaletteContractColors(MotherBrainRoomColorRomData.SliceColors * 2),
-            PhaseTwoAttack = PaletteContractColors(MotherBrainRoomColorRomData.PhaseTwoColors),
-            PhaseTwoRearLeg = PaletteContractColors(MotherBrainRoomColorRomData.PhaseTwoColors),
-            InitialGlassShard = PaletteContractColors(MotherBrainRoomColorRomData.InitialColors),
-            InitialTubeProjectile = PaletteContractColors(MotherBrainRoomColorRomData.InitialColors),
-            RecoveryLights = PaletteContractRows(MotherBrainRoomColorRomData.RecoveryLightsFrames,
-                MotherBrainRoomColorRomData.RecoveryLightsColorsPerDestination * 2),
-        }), json => _ = MotherBrainRoomColorPresentation.Load(json));
-        MotherBrainRainbowPaletteFrameDocument[] Frames(int count, int body, int legs, bool trailing) => Enumerable.Range(0, count)
+            Flash = PaletteContractRows(MotherBrainRoomFlashDefinitions.FlashFrameCount, MotherBrainRoomColorGeometry.SliceColors * 2),
+            FinalRoom = PaletteContractColors(MotherBrainRoomColorGeometry.SliceColors * 2),
+            PhaseTwoAttack = PaletteContractColors(MotherBrainRoomColorGeometry.PhaseTwoColors),
+            PhaseTwoRearLeg = PaletteContractColors(MotherBrainRoomColorGeometry.PhaseTwoColors),
+            InitialGlassShard = PaletteContractColors(MotherBrainRoomColorGeometry.InitialColors),
+            InitialTubeProjectile = PaletteContractColors(MotherBrainRoomColorGeometry.InitialColors),
+            RecoveryLights = PaletteContractRows(MotherBrainRoomColorDefinitions.RecoveryLightsFrames,
+                MotherBrainRoomColorGeometry.RecoveryLightsSliceColors * 2),
+        }), json => _ = MotherBrainRoomColorFile.Read(json));
+        MotherBrainRainbowPaletteFrameDocument[] Frames(int count, int body, int legs) => Enumerable.Range(0, count)
             .Select(frame => new MotherBrainRainbowPaletteFrameDocument { Body = PaletteContractColors(body, frame),
-                BackLegs = PaletteContractColors(legs, frame), TrailingColor = trailing ? PaletteContractColors(1, frame)[0] : null }).ToArray();
+                BackLegs = PaletteContractColors(legs, frame) }).ToArray();
         yield return new("Mother Brain rainbow", PaletteContractDocument(new MotherBrainRainbowPaletteDocument
         {
-            Version = (int)MotherBrainRainbowPaletteVersion.Current,
-            Rainbow = Frames(MotherBrainRainbowPaletteFormat.RainbowFrameCount, MotherBrainRainbowPaletteRomData.ColorCount,
-                MotherBrainRainbowPaletteRomData.ColorCount, false),
-            ToGrey = Frames(MotherBrainRainbowPaletteFormat.GreyFrameCount, MotherBrainDrainedPaletteRomData.DrainedColors,
-                MotherBrainDrainedPaletteRomData.BackLegCount, true),
-            FromGrey = Frames(MotherBrainRainbowPaletteFormat.GreyFrameCount, MotherBrainDrainedPaletteRomData.RevivalColors,
-                MotherBrainDrainedPaletteRomData.BackLegCount, true),
-            Normal = Frames(1, MotherBrainRainbowPaletteRomData.ColorCount, MotherBrainRainbowPaletteRomData.ColorCount, false)[0],
-            FakeDeathToGrey = PaletteContractRows(MotherBrainFakeDeathPaletteRomData.FrameCount, MotherBrainFakeDeathPaletteRomData.ColorCount),
-            BeamInitial = PaletteContractColors(1)[0], BeamCycle = PaletteContractColors(MotherBrainRainbowPaletteFormat.BeamCycleColorCount),
-        }), json => _ = MotherBrainRainbowPalettePresentation.Load(json));
+            Version = MotherBrainRainbowPaletteFile.Version,
+            Rainbow = Frames(MotherBrainRainbowColourFormat.RainbowFrameCount, MotherBrainRainbowPaletteGeometry.ColorCount,
+                MotherBrainRainbowPaletteGeometry.ColorCount),
+            ToGrey = Frames(MotherBrainRainbowPaletteGeometry.GreyFrameCount, MotherBrainRainbowPaletteGeometry.DrainedColors,
+                MotherBrainRainbowPaletteGeometry.BackLegCount),
+            FromGrey = Frames(MotherBrainRainbowPaletteGeometry.GreyFrameCount, MotherBrainRainbowPaletteGeometry.RevivalColors,
+                MotherBrainRainbowPaletteGeometry.BackLegCount),
+            Normal = Frames(1, MotherBrainRainbowPaletteGeometry.ColorCount, MotherBrainRainbowPaletteGeometry.ColorCount)[0],
+            FakeDeathToGrey = PaletteContractRows(MotherBrainFakeDeathFadeDefinitions.FrameCount, MotherBrainRainbowPaletteGeometry.FakeDeathColors),
+        }), json => _ = MotherBrainRainbowPaletteFile.Read(json));
 
         // Only the extractor sees this constructed image. No retail ROM/file is needed
         // and the imported bytes encode colors, not runtime-readable cartridge data.
         var synthetic = new CartridgeImportAddressSpace(Enumerable.Range(0, CartridgeImportAddressSpace.RetailRomByteCount)
             .Select(index => (byte)(index * 13 + 7)).ToArray());
         yield return new("room effects", (JsonObject)RequiredJson.Parse(RoomPaletteFxPresentationExtractor.Extract(synthetic)),
-            json => _ = RoomPaletteFxPresentation.Load(json));
+            json => _ = RoomPaletteFxPresentationFile.Read(json));
     }
 }

@@ -1,54 +1,64 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using CK = SuperMetroid.Core.Enemies.Projectiles.EnemyProjectileCommonCueKind;
-using P = SuperMetroid.Core.Enemies.FallingSparks.FallingSparkProgram;
+using P = SuperMetroid.Core.Enemies.FallingSparks.FallingSparkSegment;
 using SuperMetroid.Core.Enemies.Projectiles;
 
 namespace SuperMetroid.Core.Enemies.FallingSparks;
 
 /// <summary>
-/// The falling spark's programs (#641), in place of their bank-$86 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="FallingSparkFrame"/> pose and each command becomes a <see cref="EnemyProjectileCommonCue"/> with its typed operands.
+/// The falling spark's animations (#641). Each
+/// frame shows a <see cref="EnemyProjectileFrameId"/> and each cue is a <see cref="EnemyProjectileCommonCue"/> with the values it acts on.
 /// </summary>
 internal static class FallingSparkAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<FallingSparkProgram, FallingSparkFrame, EnemyProjectileCommonCue> Programs { get; } = new(
-        new Dictionary<FallingSparkProgram, AnimationProgramStep<FallingSparkProgram, FallingSparkFrame, EnemyProjectileCommonCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<FallingSparkSegment, EnemyProjectileFrameId, EnemyProjectileCommonCue> Segments { get; } = new(
+        new Dictionary<FallingSparkSegment, AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue>[]>
     {
         [P.Falling] =
         [
-            Show(0, 3),
-            Show(1, 3),
-            Show(2, 3),
-            GoTo(P.Falling),
+            Show(EnemyProjectileFrameId.FallingSparkUpright, 3),
+            Show(EnemyProjectileFrameId.FallingSparkDiagonal, 3),
+            Show(EnemyProjectileFrameId.FallingSparkUprightSmall, 3),
         ],
         [P.HitFloor] =
         [
-            Show(3, 1),
-            Show(4, 1),
-            Show(5, 1),
-            Show(6, 1),
-            Show(7, 1),
-            Show(8, 1),
-            Show(9, 1),
-            Show(10, 1),
-            Show(11, 1),
-            Show(12, 1),
-            Show(13, 1),
-            Cue(new EnemyProjectileCommonCue.Command(CK.Delete)),
-            Hold,
+            .. Flickering(EnemyProjectileFrameId.FallingSparkUpright, FloorFlickers),
+            .. Flickering(EnemyProjectileFrameId.FallingSparkDiagonal, FloorFlickers),
+            .. Flickering(EnemyProjectileFrameId.FallingSparkUprightSmall, 1),
+            Show(EnemyProjectileFrameId.FallingSparkUprightSmall, 1),
+            Cue(new EnemyProjectileCommonCue.Signal(CK.Delete)),
         ],
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<FallingSparkProgram, FallingSparkFrame, EnemyProjectileCommonCue> Show(int pose, int duration) => AnimationProgramStep<FallingSparkProgram, FallingSparkFrame, EnemyProjectileCommonCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    internal static IReadOnlyDictionary<FallingSparkSegment, Animation<FallingSparkSegment>> StartingAt { get; } = new Dictionary<FallingSparkSegment, Animation<FallingSparkSegment>>
+    {
+        [P.Falling] = Animation<FallingSparkSegment>.Looping([Segments.Whole(P.Falling)]),
+        [P.HitFloor] = new([Segments.Whole(P.HitFloor)], AnimationEnd.Holds),
+    };
+
+    /// <summary>
+    /// How many times a spark that hits the floor flickers in each of its upright and diagonal shapes, before it flickers
+    /// once in its small shape and shows that shape once more as it goes.
+    /// </summary>
+    private const int FloorFlickers = 2;
+
+    /// <summary>
+    /// A spark flickering <paramref name="times"/> times (#2432): <paramref name="frame"/> for an update, then nothing for an
+    /// update.
+    /// </summary>
+    private static IEnumerable<AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue>> Flickering(EnemyProjectileFrameId frame, int times) =>
+        Enumerable.Repeat<AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue>[]>([Show(frame, 1), Hide(1)], times)
+            .SelectMany(flicker => flicker);
+
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue> Show(EnemyProjectileFrameId frame, int duration) => new AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue>.Frame(frame, duration);
+
+    /// <summary>Shows nothing for <paramref name="duration"/> updates (#2558): the projectile is hidden until its next frame.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue> Hide(int duration) =>
+        new AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue>.Hidden(duration);
 
     /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<FallingSparkProgram, FallingSparkFrame, EnemyProjectileCommonCue> Cue(EnemyProjectileCommonCue cue) => AnimationProgramStep<FallingSparkProgram, FallingSparkFrame, EnemyProjectileCommonCue>.Publish(cue);
-
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<FallingSparkProgram, FallingSparkFrame, EnemyProjectileCommonCue> GoTo(FallingSparkProgram program) => AnimationProgramStep<FallingSparkProgram, FallingSparkFrame, EnemyProjectileCommonCue>.GoTo(program);
-
-    /// <summary>Holds the last frame, as the native sleep does.</summary>
-    private static AnimationProgramStep<FallingSparkProgram, FallingSparkFrame, EnemyProjectileCommonCue> Hold => AnimationProgramStep<FallingSparkProgram, FallingSparkFrame, EnemyProjectileCommonCue>.Hold;
+    private static AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue> Cue(EnemyProjectileCommonCue cue) => new AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue>.Event(cue);
 }

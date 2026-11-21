@@ -1,61 +1,58 @@
+using SuperMetroid.AssetExtraction.Frontend.Intro.Artwork;
+using SuperMetroid.Core.Frontend;
 using SuperMetroid.Tooling;
 using static SuperMetroid.Verification.Harness.RepositoryInputsVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using System.Text;
 using System.Text.Json.Nodes;
-using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.RetailGameFixtureVerification;
 using SuperMetroid.Core.Frontend.Intro;
 using SuperMetroid.Core.Frontend.Intro.Artwork;
-using SuperMetroid.Core.Frontend.Map.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
-using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.AssetExtraction;
 namespace SuperMetroid.Verification.Frontend.Intro.Artwork;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.AssetExtraction.Frontend.Intro;
 
 /// <summary>Checks installed opening narration and font artwork through the cinematic's live tilemap and VRAM paths.</summary>
 internal static class IntroNarrationPresentationVerification
 {
-    /// <summary>Compares all six stock pages and the font upload with native data, then checks edits, rebinding, and malformed glyph rejection.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native PPU geometry")]
-    [CpuBusBoundary("exact bus test: retail ROM oracle for the decompressed opening-font planar bytes")]
+    /// <summary>Compares all six stock pages and the font upload with native data, then checks debugger restore and malformed glyph rejection.</summary>
     internal static void VerifyIntroNarrationPresentation(string romPath)
     {
         ISnesAddressSpace nativeBus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
         byte[] extracted = SuperMetroid.AssetExtraction.Frontend.Intro.IntroNarrationExtractor.Extract(nativeBus);
-        IntroNarrationPresentation presentation = IntroNarrationPresentation.Load(
+        IntroNarrationPresentation presentation = IntroNarrationFile.Read(
             new MemoryStream(extracted, writable: false));
         ISnesAddressSpace installedBus = NewIntroNarrationGuard(nativeBus);
 
         byte[] fontPng = SuperMetroid.AssetExtraction.Frontend.Intro.IntroFontAtlasExtractor.Extract(nativeBus);
-        IntroFontAtlas font = IntroFontAtlas.Load(new MemoryStream(fontPng, writable: false));
+        IntroFontCharacters font = IntroFontCharacters.Read(new MemoryStream(fontPng, writable: false));
         byte[] nativeFont = RomDataReader.Decompress(
-            SuperMetroid.AssetExtraction.Cartridge.CartridgeImportSource.Require(nativeBus),
-            IntroCinematicRomData.Assets.FontOne,
-            maximumOutputBytes: IntroCinematicRomData.Vram.FontOneBytes);
-        AssertTrue(font.Transfer.Span.SequenceEqual(
+            nativeBus,
+            IntroCinematicSourceDefinitions.FontOne,
+            maximumOutputBytes: IntroFontAtlasFormat.ByteCount);
+        AssertTrue(font.Characters.Span.SequenceEqual(
             nativeFont.AsSpan(0, IntroFontAtlasFormat.ByteCount)),
             "installed opening-font PNG compiles to exact native planar bytes");
-        var installedIntro = CreateRetailIntroFixture(
-            introFont: font);
-        AssertTrue(installedIntro.CaptureTranslatedRenderSnapshot().Memory.Vram.Slice(
+        var installedIntro = CreateRetailIntroFixture();
+        AssertTrue(installedIntro.ShownVram().AsSpan(
             (IntroVramLayout.FontOne.Offset * 2),
-            IntroFontAtlasFormat.ByteCount).SequenceEqual(font.Transfer.Span),
-            "opening cinematic uploads the installed font without reading its ROM stream");
+            IntroFontAtlasFormat.ByteCount).SequenceEqual(font.Characters.Span),
+            "the opening's shown memory holds the installed font, which compiles to the cartridge's");
 
-        IntroEyeTilemapPresentation eyeArtwork = InstalledFixtures.IntroArtwork.EyeFrames;
         int comparedFrames = 0;
         foreach (IntroNarrationPageId page in Enum.GetValues<IntroNarrationPageId>())
         {
             // The installed page runs to completion with every narration ROM read forbidden;
             // extraction copied its text from the cartridge.
-            ushort[] installedTilemap = CreateBlankIntroTilemap();
-            var installed = new IntroCinematicObjectSystem(
-                new IntroTilemaps(), installedTilemap, new IntroJapaneseSubtitles(enabled: false),
-                narrationPresentation: presentation, eyeArtwork: eyeArtwork);
-            StartPage(installed, page);
+            var installedText = PagesText();
+            var installed = new IntroNarrationActors(
+                installedText, new IntroJapaneseSubtitles(SuperMetroid.Core.Progression.TextLanguage.English), AudioQueues.Standalone(),
+                narrationPresentation: presentation);
+            installed.StartPage(page);
             for (int frame = 0; !IsPageComplete(installed, page); frame++)
             {
                 if (frame == 2048)
@@ -63,191 +60,73 @@ internal static class IntroNarrationPresentationVerification
                 installed.Step(0);
                 comparedFrames++;
             }
-            AssertTrue(installedTilemap.Any(word => word != IntroCinematicRomData.Text.Blank.Raw),
-                $"installed opening narration {page} draws its text");
+            AssertTrue(ShowsAnyLetter(installedText),
+                $"installed opening narration {page} shows its text");
         }
 
-        JsonObject editedDocument = RequiredJson.Parse(extracted).AsObject();
-        editedDocument.Required("pages").Required(IntroNarrationPageId.Page6.ToString()).Required("lines").Required(0)["text"] =
-            "TEST";
-        byte[] editedBytes = Encoding.UTF8.GetBytes(
-            editedDocument.ToJsonString(ArtworkJson.Options));
-        IntroNarrationPresentation edited = IntroNarrationPresentation.Load(
-            new MemoryStream(editedBytes, writable: false));
-        ushort[] editedTilemap = CreateBlankIntroTilemap();
-        var editedState = new IntroCinematicObjectSystem(
-            new IntroTilemaps(), editedTilemap, new IntroJapaneseSubtitles(enabled: false),
-            narrationPresentation: edited, eyeArtwork: eyeArtwork);
-        editedState.StartEnglishPageSix();
-        editedState.Step(0);
-        editedState.Step(0);
-        AssertEqual(IntroNarrationDefinitions.CompileGlyph('T'),
-            editedTilemap[4 * IntroCinematicRomData.Layers.TilemapWidth + 1],
-            "edited UTF-8 opening narration reaches the live tilemap");
-
-        ushort[] reboundTilemap = CreateBlankIntroTilemap();
-        var rebound = new IntroCinematicObjectSystem(
-            new IntroTilemaps(), reboundTilemap, new IntroJapaneseSubtitles(enabled: false),
-            narrationPresentation: presentation, eyeArtwork: eyeArtwork);
-        rebound.StartEnglishPageSix();
-        rebound.Step(0);
-        rebound.BindNarration(edited);
-        rebound.Step(0);
-        AssertEqual(IntroNarrationDefinitions.CompileGlyph('T'),
-            reboundTilemap[4 * IntroCinematicRomData.Layers.TilemapWidth + 1],
-            "active opening narration accepts current replacement content");
-
-        var saved = new IntroCinematicObjectSystem(
-            new IntroTilemaps(), CreateBlankIntroTilemap(), new IntroJapaneseSubtitles(enabled: false),
-            narrationPresentation: presentation, eyeArtwork: eyeArtwork);
-        saved.StartEnglishPageSix();
+        var saved = new IntroNarrationActors(
+            PagesText(), new IntroJapaneseSubtitles(SuperMetroid.Core.Progression.TextLanguage.English), AudioQueues.Standalone(),
+            narrationPresentation: presentation);
+        saved.StartPage(IntroNarrationPageId.CeresUnderAttack);
         saved.Step(0);
-        using var snapshot = new MemoryStream();
-        SuperMetroid.Diagnostics.SaveStates.DebuggerObjectGraphSerializer.Serialize(snapshot, saved);
-        snapshot.Position = 0;
-        var restored = SuperMetroid.Diagnostics.SaveStates.DebuggerObjectGraphSerializer
-            .Deserialize<IntroCinematicObjectSystem>(snapshot);
-        AssertThrows<InvalidOperationException>(() => restored.Step(0),
-            "restored opening narration fails loudly until host content is rebound");
-        restored.BindNarration(presentation);
+        // A debugger state names the bound narration by its path in the installed presentation.
+        var restored = SuperMetroid.Verification.Harness.GraphDigestVerification.RoundTrip(saved, presentation);
         restored.Step(0);
-        AssertEqual((ushort)16, restored.Caret.X,
+        AssertEqual((short)16, restored.Caret.X,
             "restored opening narration resumes at its saved character");
 
-        editedDocument.Required("pages").Required(IntroNarrationPageId.Page6.ToString()).Required("lines").Required(0)["text"] =
+        JsonObject malformedDocument = RequiredJson.Parse(extracted).AsObject();
+        malformedDocument.Required("pages").Required(IntroNarrationPageId.CeresUnderAttack.ToString()).Required("lines").Required(0)["text"] =
             "lowercase";
         byte[] malformed = Encoding.UTF8.GetBytes(
-            editedDocument.ToJsonString(ArtworkJson.Options));
-        AssertThrows<InvalidDataException>(() => IntroNarrationPresentation.Load(
+            malformedDocument.ToJsonString(ArtworkJson.Options));
+        AssertThrows<InvalidDataException>(() => IntroNarrationFile.Read(
             new MemoryStream(malformed, writable: false)),
             "opening narration rejects glyphs absent from the documented font mapping");
 
-        IndexedPngImage editableFont = IndexedPng.Read(
-            new MemoryStream(fontPng, writable: false),
-            new(IntroFontAtlasFormat.Width, IntroFontAtlasFormat.Height));
-        editableFont.Pixels[0] ^= 1;
-        using var editedFontPng = new MemoryStream();
-        IndexedPng.Write(editedFontPng, new(editableFont.Size.X, editableFont.Size.Y),
-            editableFont.Pixels, editableFont.Palette);
-        editedFontPng.Position = 0;
-        IntroFontAtlas editedFont = IntroFontAtlas.Load(editedFontPng);
-        installedIntro.BindIntroFont(editedFont);
-        AssertTrue(installedIntro.CaptureTranslatedRenderSnapshot().Memory.Vram.Slice(
-            (IntroVramLayout.FontOne.Offset * 2),
-            IntroFontAtlasFormat.ByteCount).SequenceEqual(editedFont.Transfer.Span),
-            "active opening cinematic rebinds edited font pixels");
-
         Console.WriteLine(
-            $"Opening narration: six extracted UTF-8 pages and {comparedFrames} stock frames match with narration ROM reads forbidden; caret timing, page completion, edits and glyph validation pass.");
+            $"Opening narration: six extracted UTF-8 pages and {comparedFrames} stock frames match with narration ROM reads forbidden; caret timing, page completion, debugger restore and glyph validation pass.");
         Console.WriteLine(
-            "Opening font: 144 PNG tiles compile to exact native 2-bpp bytes; installed upload, active pixel edit and ROM-read guard pass.");
+            "Opening font: 144 PNG tiles compile to exact native 2-bpp bytes; installed upload and ROM-read guard pass.");
     }
 
-    /// <summary>Starts a text layer filled with the native blank tilemap word.</summary>
-    private static ushort[] CreateBlankIntroTilemap()
-    {
-        var result = new ushort[IntroCinematicRomData.Layers.TextTilemapWordCount];
-        Array.Fill(result, IntroCinematicRomData.Text.Blank.Raw);
-        return result;
-    }
+    /// <summary>Narration text with every place blank, as the first illustrated page leaves it.</summary>
+    private static IntroNarrationText PagesText() => new();
 
-    /// <summary>Calls the cinematic entry point for one of its six English story pages.</summary>
-    private static void StartPage(IntroCinematicObjectSystem state, IntroNarrationPageId page)
+    /// <summary>Whether <paramref name="text"/> shows a letter in any text cell.</summary>
+    private static bool ShowsAnyLetter(IntroNarrationText text)
     {
-        switch (page)
+        for (int row = IntroNarrationText.FirstTextRow; row < IntroNarrationText.FirstTextRow + IntroNarrationText.TextRows; row++)
         {
-            case IntroNarrationPageId.Page1: state.StartEnglishPageOne(); break;
-            case IntroNarrationPageId.Page2: state.StartEnglishPageTwo(); break;
-            case IntroNarrationPageId.Page3: state.StartEnglishPageThree(); break;
-            case IntroNarrationPageId.Page4: state.StartEnglishPageFour(); break;
-            case IntroNarrationPageId.Page5: state.StartEnglishPageFive(); break;
-            case IntroNarrationPageId.Page6: state.StartEnglishPageSix(); break;
-            default: throw new ArgumentOutOfRangeException(nameof(page), page, null);
+            for (int column = 0; column < IntroNarrationText.GlyphColumns; column++)
+            {
+                if (text.ShownAt(column, row).Letter is not null)
+                    return true;
+            }
         }
+        return false;
     }
 
-    /// <summary>Recognizes the page-specific wait or finish state after all typewriter characters display.</summary>
+    /// <summary>Recognizes the page's wait or the intro's finish after all typewriter characters display.</summary>
     private static bool IsPageComplete(
-        IntroCinematicObjectSystem state,
-        IntroNarrationPageId page) => page switch
-    {
-        IntroNarrationPageId.Page1 => state.PageOneAwaitingInput,
-        IntroNarrationPageId.Page2 => state.PageTwoAwaitingInput,
-        IntroNarrationPageId.Page3 => state.PageThreeAwaitingInput,
-        IntroNarrationPageId.Page4 => state.PageFourAwaitingInput,
-        IntroNarrationPageId.Page5 => state.PageFiveAwaitingInput,
-        IntroNarrationPageId.Page6 => state.IntroFinishRequested,
-        _ => throw new ArgumentOutOfRangeException(nameof(page), page, null),
-    };
+        IntroNarrationActors state,
+        IntroNarrationPageId page) =>
+        IntroNarrationPageDefinitions.Pages[page].Closing == IntroNarrationPageClosing.EndsIntro
+            ? state.FinalHoldEnded
+            : state.AwaitingInputPage == page;
 
-    /// <summary>Checks deterministic stock JSON, installed text overrides, identity changes, and corrupt-override failure.</summary>
+    /// <summary>Checks that the installed opening narration is the deterministic cartridge extraction.</summary>
     internal static void VerifyIntroNarrationAssets(
         ISnesAddressSpace bus,
-        string stockDirectory,
-        string overrideDirectory,
-        AreaMapPresentationCatalog stockCatalog)
+        string stockDirectory)
     {
         byte[] deterministic = SuperMetroid.AssetExtraction.Frontend.Intro.IntroNarrationExtractor.Extract(bus);
         AssertTrue(deterministic.SequenceEqual(File.ReadAllBytes(
-            Path.Combine(stockDirectory, IntroNarrationDefinitions.FileName))),
+            Path.Combine(stockDirectory, IntroNarrationFile.FileName))),
             "installed opening narration is the deterministic cartridge extraction");
 
-        Directory.CreateDirectory(overrideDirectory);
-        JsonObject document = RequiredJson.Parse(deterministic).AsObject();
-        document.Required("pages").Required(IntroNarrationPageId.Page1.ToString()).Required("lines").Required(0)["text"] =
-            "TEST";
-        string replacement = Path.Combine(
-            overrideDirectory, IntroNarrationDefinitions.FileName);
-        File.WriteAllText(replacement,
-            document.ToJsonString(ArtworkJson.Options));
-        AreaMapPresentationCatalog edited = AreaMapPresentationCatalog.Load(
-            stockDirectory, overrideDirectory);
-        AssertEqual(IntroNarrationDefinitions.CompileGlyph('T'),
-            edited.IntroNarration.Compile(IntroNarrationPageId.Page1)[0].TilemapWord.Raw,
-            "catalog override changes installed opening narration");
-        AssertTrue(stockCatalog.ContentIdentity != edited.ContentIdentity,
-            "opening-narration override changes catalog content identity");
-
-        File.WriteAllText(replacement, "{ broken opening narration");
-        AssertThrows<InvalidDataException>(() =>
-            AreaMapPresentationCatalog.Load(stockDirectory, overrideDirectory),
-            "corrupt opening-narration override fails loudly");
         Console.WriteLine(
-            "Opening-narration catalog: deterministic stock, override selection/identity and corruption failure pass.");
-    }
-
-    /// <summary>Checks deterministic stock PNG bytes, edited installed VRAM bytes, identity changes, and corrupt-PNG rejection.</summary>
-    internal static void VerifyIntroFontAssets(
-        ISnesAddressSpace bus,
-        string stockDirectory,
-        string overrideDirectory,
-        AreaMapPresentationCatalog stockCatalog)
-    {
-        byte[] deterministic = SuperMetroid.AssetExtraction.Frontend.Intro.IntroFontAtlasExtractor.Extract(bus);
-        AssertTrue(deterministic.SequenceEqual(File.ReadAllBytes(
-            Path.Combine(stockDirectory, IntroFontAtlasFormat.FileName))),
-            "installed opening font is the deterministic cartridge extraction");
-        IndexedPngImage image = IndexedPng.Read(
-            new MemoryStream(deterministic, writable: false),
-            new(IntroFontAtlasFormat.Width, IntroFontAtlasFormat.Height));
-        image.Pixels[0] ^= 1;
-        Directory.CreateDirectory(overrideDirectory);
-        string replacement = Path.Combine(overrideDirectory, IntroFontAtlasFormat.FileName);
-        using (var output = File.Create(replacement))
-            IndexedPng.Write(output, new(image.Size.X, image.Size.Y), image.Pixels, image.Palette);
-        AreaMapPresentationCatalog edited = AreaMapPresentationCatalog.Load(
-            stockDirectory, overrideDirectory);
-        AssertTrue(!edited.IntroFont.Transfer.Span.SequenceEqual(
-            stockCatalog.IntroFont.Transfer.Span),
-            "opening-font override changes installed VRAM bytes");
-        AssertTrue(stockCatalog.ContentIdentity != edited.ContentIdentity,
-            "opening-font override changes catalog content identity");
-        File.WriteAllText(replacement, "not a PNG");
-        AssertThrows<InvalidDataException>(() =>
-            AreaMapPresentationCatalog.Load(stockDirectory, overrideDirectory),
-            "corrupt opening-font override fails loudly");
-        Console.WriteLine(
-            "Opening-font catalog: deterministic stock, PNG override identity and corruption failure pass.");
+            "Opening-narration catalog: deterministic stock passes.");
     }
 
     /// <summary>Rejects cartridge text reads from the English narration's bank-$8C source ranges.</summary>

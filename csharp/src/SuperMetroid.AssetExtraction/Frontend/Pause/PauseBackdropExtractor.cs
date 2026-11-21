@@ -1,15 +1,14 @@
+using SuperMetroid.AssetExtraction.CartridgeTables;
 using System.Buffers.Binary;
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Frontend.Pause.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core.Map;
-using SuperMetroid.Core.Map.Artwork;
+using SuperMetroid.AssetExtraction.Frontend.Map;
+using SuperMetroid.Core.Spatial;
 using SuperMetroid.Core.Progression;
+using SuperMetroid.AssetExtraction.Frontend.Pause.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Frontend.Pause;
 
 /// <summary>Composes the native frame and area lettering once, at import, into editable tile grids.</summary>
-[CpuBusBoundary("codec: ROM pause frame tilemap and area lettering → pause backdrop tile grids")]
 public static class PauseBackdropExtractor
 {
     /// <summary>Combines the native pause frame with each area label, converts every tile word to semantic atlas coordinates, and serializes the shared button strip.</summary>
@@ -17,17 +16,17 @@ public static class PauseBackdropExtractor
     /// <returns>UTF-8 JSON bytes for all area backdrops and pause buttons.</returns>
     public static byte[] Extract(ISnesAddressSpace bus)
     {
-        byte[] frame = RomDataReader.ReadFixedBank(CartridgeImportSource.Require(bus), PauseBackdropDefinitions.FrameSource, PauseBackdropDefinitions.ByteCount);
+        byte[] frame = RomDataReader.ReadFixedBank(bus, PauseMenuSourceDefinitions.PauseFrameTilemap, PauseBackdropDefinitions.ByteCount);
         var areas = new Dictionary<string, PauseBackdropCell[]>();
-        foreach (AreaId area in Enum.GetValues<AreaId>())
+        foreach (AreaId area in AreaIds.All)
         {
             byte[] image = frame.ToArray();
-            ushort label = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), PauseBackdropDefinitions.LabelPointers + AreaIds.ToIndex(area) * 2);
-            RomDataReader.ReadFixedBank(CartridgeImportSource.Require(bus), PauseBackdropDefinitions.LabelBank | label, PauseBackdropDefinitions.LabelWords * 2)
+            int label = RomDataReader.ReadWordFixedBank(bus, PauseMenuSourceDefinitions.PauseAreaLabelPointers.AddWithinBank(SuperMetroid.AssetExtraction.Progression.AreaNumberCodec.Encode(area) * 2));
+            RomDataReader.ReadFixedBank(bus, SnesAddress.InBank(PauseMenuSourceDefinitions.PauseAreaLabelBank.Bank, label), PauseBackdropDefinitions.LabelWords * 2)
                 .CopyTo(image, PauseBackdropDefinitions.LabelCell * 2);
-            areas.Add(area.ToString(), Cells(image, area.ToString()));
+            areas.Add(AreaIdKeys.Installed.Of(area), Cells(image, AreaIdKeys.Installed.Of(area)));
         }
-        var buttons = Cells(RomDataReader.ReadFixedBank(CartridgeImportSource.Require(bus), PauseBackdropDefinitions.ButtonSource,
+        var buttons = Cells(RomDataReader.ReadFixedBank(bus, PauseMenuSourceDefinitions.PauseButtonTilemap,
             PauseBackdropDefinitions.ButtonCells * 2), "Buttons");
         using var output = new MemoryStream();
         PauseBackdropPresentation.Write(output, new() { Version = PauseBackdropDefinitions.Version, Areas = areas, Buttons = buttons });
@@ -48,8 +47,8 @@ public static class PauseBackdropExtractor
                     TileColumn = character % PauseBackdropDefinitions.AtlasColumns,
                     TileRow = character % PauseBackdropDefinitions.AtlasTileCount / PauseBackdropDefinitions.AtlasColumns,
                     Palette = word.PaletteIndex, Priority = word.HasPriority,
-                    FlipX = (word.Raw & MapPresentationFormat.FlipXBit) != 0,
-                    FlipY = (word.Raw & MapPresentationFormat.FlipYBit) != 0,
+                    FlipX = (word.Mirroring & PictureFlip.Horizontal) != PictureFlip.None,
+                    FlipY = (word.Mirroring & PictureFlip.Vertical) != PictureFlip.None,
                 };
             }
             return cells;

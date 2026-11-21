@@ -1,3 +1,4 @@
+using SuperMetroid.AssetExtraction.Rooms;
 using SuperMetroid.Core.Samus.Drawing;
 using System.Globalization;
 using SuperMetroid.Core.Input;
@@ -12,6 +13,7 @@ using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
+using SuperMetroid.Core.Progression;
 namespace SuperMetroid.Verification.Rooms.Doors;
 
 /// <summary>Checks native door-camera alignment steps and the complete retail transition handoff.</summary>
@@ -39,7 +41,7 @@ internal static class DoorAlignmentVerification
             ushort nextFunction = ParseHex(fields[8]);
 
             DoorCameraAlignmentState actual = DoorCameraAlignmentState.Step(
-                (DoorDirection)direction,
+                DoorRecordCodec.DecodeOrientation(checked((byte)direction)).Direction,
                 new Position16<RoomPixels>(beforeX, beforeY));
             string context =
                 $"door alignment direction {direction}, start ${startX:X4}/${startY:X4}, call {call}";
@@ -56,24 +58,22 @@ internal static class DoorAlignmentVerification
         // The scrolling owner replaces only whole position words. Fractional movement
         // survives the complete transition and is therefore available to the first frame
         // in the destination room, which is the basis of alignment-sensitive strategies.
-        var source = FixedPosition<RoomPixels>.FromWords(0x04d2, 0xabcd, 0x0187, 0x2468);
-        var final = FixedPosition<RoomPixels>.FromWords(0x0318, 0xabcd, 0x0218, 0x2468);
+        var source = FixedPosition<RoomPixels>.FromStoredParts(0x04d2, 0xabcd, 0x0187, 0x2468);
         for (int direction = 0; direction < 4; direction++)
         {
-            var door = new CartridgeDoorHeader(
+            var door = new DoorDefinition(
                 Name: "fixture door",
-                DestinationRoom: FixtureRoomHeaders.UnloadedDestination,
-                Orientation: new((DoorDirection)direction, DoorClosingBehavior.None),
-                PlmBlock: new(0, 0),
+                DestinationRoom: FixtureRooms.UnloadedDestination,
+                Orientation: DoorRecordCodec.DecodeOrientation(checked((byte)direction)),
+                RoomObjectBlock: new(0, 0),
                 DestinationScreen: new(3, 2),
-                SamusDistance: 0x0100,
-                SetupCodePointer: DoorSetupCode.None);
+                SamusSpeed: DoorSamusSpeed.PixelsPerStep(1),
+                Setup: DoorSetupDefinitions.None);
             DoorOpeningScrollState transition = DoorOpeningScrollState.Create(
                 door,
                 source,
                 finalCamera: new Position16<RoomPixels>(0x0300, direction == 3 ? (ushort)0x0220 : (ushort)0x0200),
-                finalLayer2: new Position16<Bg2Pixels>(0x0180, 0x0140),
-                finalSamus: final);
+                finalBackground: new Position16<BackgroundPixels>(0x0180, 0x0140));
             while (!transition.Advance())
             {
             }
@@ -82,10 +82,6 @@ internal static class DoorAlignmentVerification
                 $"door direction {direction} retains X subposition during visible scroll");
             AssertEqual(source.Y.Fraction, transition.SamusPosition.Y.Fraction,
                 $"door direction {direction} retains Y subposition during visible scroll");
-            AssertEqual(source.X.Fraction, transition.FinalSamusPosition.X.Fraction,
-                $"door direction {direction} retains X subposition at handoff");
-            AssertEqual(source.Y.Fraction, transition.FinalSamusPosition.Y.Fraction,
-                $"door direction {direction} retains Y subposition at handoff");
         }
 
         Console.WriteLine(
@@ -95,34 +91,29 @@ internal static class DoorAlignmentVerification
     /// <summary>Drives a retail door transition to verify alignment calls, input continuity, game time, and running momentum.</summary>
     private static void VerifyCompleteDoorAlignmentHandoff()
     {
-        RoomHeaderDefinition sourceRoom = RoomHeaderDefinitions.MainHall;
-        RoomHeaderDefinition destinationRoom = RoomHeaderDefinitions.AcidStatue;
-        var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        RoomDefinition sourceRoom = RoomDefinitions.MainHall;
+        RoomDefinition destinationRoom = RoomDefinitions.AcidStatue;
+        _ = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var runtime = CreateRetailRuntimeFixture();
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
         runtime.LoadCartridgeRoomForDebug(sourceRoom);
 
         RoomLevelData level = runtime.Room.LoadedLevelData;
         int doorX = -1;
         int doorY = -1;
-        int behavior = 0;
         for (int y = 0; y < level.Size.Y && doorX < 0; y++)
         for (int x = 0; x < level.Size.X; x++)
         {
             RoomCollisionBlock block = level.GetCollisionBlock(new(checked((ushort)x), checked((ushort)y)));
             if (block.CollisionType != RoomCollisionType.DoorBlock)
                 continue;
-            CartridgeDoorHeader? candidate = level.ResolveDoorCollision(
-                block.Bts.Value,
-                SamusPoseId.MovingRightNormalPose.ForRoomCollision(),
-                publishDoorSideEffects: false).Door;
+            DoorDefinition? candidate = level.DoorExitAt(block).Door;
             if (candidate?.DestinationRoom != destinationRoom)
                 continue;
             doorX = x;
             doorY = y;
-            behavior = block.Bts.Value;
             break;
         }
         AssertTrue(doorX >= 0, "door-alignment route contains its retail destination door");
@@ -130,23 +121,23 @@ internal static class DoorAlignmentVerification
         runtime.LoadCartridgeRoomForDebug(
             sourceRoom,
             camera: new Position16<RoomPixels>((ushort)(doorX / 16 * 256), (ushort)(doorY / 16 * 256)));
-        SamusState samus = runtime.Player.IntroducedSamus;
+        SamusState samus = runtime.Player.Samus;
         samus.Position = samus.Position.WithWhole(new((ushort)(doorX * 16 + 8), (ushort)(doorY * 16 + 8)));
         samus.PoseId = SamusPoseId.MovingRightNormalPose;
-        samus.HorizontalSpeed.BaseSpeed = new SnesUnsignedSixteenSixteen(1, 0x8000);
-        samus.HorizontalSpeed.ExtraRunSpeed = new SnesUnsignedSixteenSixteen(2, 0x4000);
+        samus.HorizontalSpeed.BaseSpeed = new UnsignedSixteenSixteen(1, 0x8000);
+        samus.HorizontalSpeed.ExtraRunSpeed = new UnsignedSixteenSixteen(2, 0x4000);
         samus.HorizontalSpeed.HasRunningMomentum = true;
         SamusPoseMetadata.RefreshCollisionRadii(samus);
         SamusPresentation.InitializeAnimation(samus);
-        runtime.Room.LoadedLevelData.ResolveDoorCollision(behavior, samus.Pose.ForRoomCollision(), true);
+        runtime.MeetDoorBlock(runtime.Room.LoadedLevelData.GetCollisionBlock(new(doorX, doorY)), samus.Pose.ForRoomCollision());
         runtime.Room.LoadedCamera.SetPosition(
             new Position16<RoomPixels>(runtime.Room.LoadedCamera.PixelPosition.X, unchecked((ushort)(runtime.Room.LoadedCamera.PixelPosition.Y + 2))));
-        runtime.GameTime.Load(frames: 58, seconds: 56, minutes: 34, hours: 12);
+        runtime.GameTime.Load(new SuperMetroid.Core.Progression.GameClockReading(frames: 58, seconds: 56, minutes: 34, hours: 12));
 
         var transition = new DoorTransitionState();
         transition.Begin(runtime);
-        var audio = new CartridgeAudioState();
-        const SnesButton heldLeftRight = (SnesButton.Left | SnesButton.Right);
+        var audio = AudioQueues.Standalone();
+        const ControllerButton heldLeftRight = (ControllerButton.Left | ControllerButton.Right);
         int alignmentCalls = 0;
         bool observedDestinationBuild = false;
         for (int frame = 0; transition.IsActive && frame < 500; frame++)
@@ -154,14 +145,14 @@ internal static class DoorAlignmentVerification
             DoorTransitionPhase phaseBeforeStep = transition.Phase;
             if (transition.Phase == DoorTransitionPhase.AlignSourceCamera)
                 alignmentCalls++;
-            transition.Step(runtime, audio, heldLeftRight, SuperMetroid.Core.Rooms.Doors.LagFreeDoorLoaderProgress.Instance);
-            if (phaseBeforeStep == DoorTransitionPhase.BuildDestinationOam &&
-                transition.Phase == DoorTransitionPhase.FadeInDestinationPalette)
+            transition.Step(runtime, audio, heldLeftRight, SuperMetroid.Core.Compatibility.InstantRoomLoad.Instance);
+            if (phaseBeforeStep == DoorTransitionPhase.DrawFirstDestinationFrame &&
+                transition.Phase == DoorTransitionPhase.FadeInDestinationRoom)
             {
                 observedDestinationBuild = true;
-                AssertEqual(heldLeftRight, runtime.Controller1.Current,
+                AssertEqual(GameplayActions.HorizontalDirections, runtime.PlayerActions.Current,
                     "destination OAM handoff retains the live Left+Right sample");
-                AssertEqual(SnesButton.None, runtime.Controller1.NewlyPressed,
+                AssertEqual(GameplayAction.None, runtime.PlayerActions.NewlyPressed,
                     "destination OAM handoff does not synthesize a release or fresh edge");
             }
         }

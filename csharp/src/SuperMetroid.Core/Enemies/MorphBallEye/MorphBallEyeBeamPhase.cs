@@ -1,16 +1,19 @@
 namespace SuperMetroid.Core.Enemies.MorphBallEye;
 
-/// <summary>The translated lifetime of the morph-ball eye's bank-$88 HDMA object.</summary>
+/// <summary>The lifetime of the Morph Ball eye's beam, from its request on; no beam exists before it or after it fades.</summary>
+/// <remarks>
+/// PendingInitialization is a state of its course, not a request another owner stores for it (#2562): a cue, a touch or a shot ends
+/// the state before, and the game acts on it one update later, the state naming where it stands until then; the update
+/// that acts on it moves it on, as every other state's does. The update between is the game's.
+/// </remarks>
 public enum MorphBallEyeBeamPhase
 {
-    /// <summary>No reveal HDMA object is installed; beam accumulators and fixed-color components are at their reset values.</summary>
-    Inactive,
-    /// <summary>The eye AI requested a beam, but its initialization instruction will run in the next HDMA-object pass, before the next enemy AI pass.</summary>
+    /// <summary>The eye AI requested a beam, which appears on the next beam update, before the next enemy AI pass.</summary>
     PendingInitialization,
-    /// <summary>The initialized object accelerates its 16.16 angular half-width until it reaches four of the 256 angle units per full turn.</summary>
+    /// <summary>The beam widens ever faster until it spreads its full half-width (<see cref="MorphBallEyeBeamDefinitions.FullHalfWidth"/>) either side of the eye's aim.</summary>
     Widening,
-    /// <summary>The four-unit half-width beam tracks the body angle and cycles sixteen yellow brightness steps while the body's activation flag remains set.</summary>
+    /// <summary>The beam, spread its full half-width either side of the eye's aim, follows that aim and cycles its yellow brightness steps while the eye stays activated.</summary>
     Full,
-    /// <summary>The object's fixed-color RGB components fade toward zero; reaching the green selector-only value deletes the beam on the following pass.</summary>
+    /// <summary>The beam's colour fades toward black; once its green has faded out the beam is removed on the following update.</summary>
     Deactivating,
 }

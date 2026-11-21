@@ -1,4 +1,4 @@
-﻿using SuperMetroid.Core.Samus.Poses;
+using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Samus.Movement;
@@ -12,7 +12,7 @@ namespace SuperMetroid.Core.Bosses.MotherBrain;
 [RoomLifetime]
 internal sealed class MotherBrainCombat
 {
-    /// <summary>Provides room scratch memory, tiles, palette state, and effects used by the encounter.</summary>
+    /// <summary>Provides room services, pictures, colour state, and effects used by the encounter.</summary>
     private readonly EnemyRoomBinding _room;
     /// <summary>Owns the bombs, glass, beams, turrets, and other encounter projectiles.</summary>
     private readonly EnemyProjectileEngine _projectiles;
@@ -20,167 +20,122 @@ internal sealed class MotherBrainCombat
     private readonly EnemyAudioQueue _audio;
     /// <summary>Resolves the head, body, projectile, and Samus contact bounds.</summary>
     private readonly EnemyCollision _collision;
-    /// <summary>Holds the shared body/head state for the current Mother Brain room.</summary>
-    private readonly MotherBrainEncounter _motherBrainEncounter;
+
+
 
     /// <summary>Builds the component from the collaborators it uses.</summary>
-    internal MotherBrainCombat(EnemyRoomBinding room, EnemyProjectileEngine projectiles, EnemyAudioQueue audio, EnemyCollision collision, MotherBrainEncounter motherBrainEncounter)
+    internal MotherBrainCombat(EnemyRoomBinding room, EnemyProjectileEngine projectiles, EnemyAudioQueue audio, EnemyCollision collision)
     {
         _room = room;
         _projectiles = projectiles;
         _audio = audio;
         _collision = collision;
-        _motherBrainEncounter = motherBrainEncounter;
     }
 
-    /// <summary>Installs the handlers used when Samus's bombs contact Mother Brain.</summary>
-    internal void RegisterMotherBrainBombReactions(EnemySharedReactions table)
+    /// <summary>Runs the head's reaction to a bomb that selects its shot reaction.</summary>
+    internal void ReactToMotherBrainHeadBomb(EnemyBombContext c) =>
+        ResolveMotherBrainHeadNormalBomb(c.Occupant, c.PlacedBomb);
+
+    /// <summary>The body's shot response for each combat phase.</summary>
+    internal EnemyShotReaction BodyShotReaction => field ??= new()
     {
-        table.AddBombSpecial(c => c.Enemy.EnemyDefinitionPointer == EnemyDefinitionId.MotherBrainHead &&
-                                  c.SelectedShotAi == EnemyInteractionCallback.MotherBrainHeadShot,
-            c => ResolveMotherBrainHeadNormalBomb(c.Enemy, c.Bomb));
-    }
+        BeforeSuperMissileQuake = (in EnemyShotContext c) =>
+        {
+            // Every body rectangle's shot reaction is exactly the dud shot; only her brain's rectangle, which her body
+            // shows before its first animation (#2220), could select anything else.
+            if (c.HitboxShot != MotherBrainReactions.BodyShot)
+            {
+                throw new InvalidDataException(
+                    $"Mother Brain's body selected the shot reaction {c.HitboxShot} from " +
+                    $"frame {c.Enemy.Frame}; every body rectangle's shot reaction is the dud shot.");
+            }
+            // A Super Missile still shakes the room first.
+            c.Projectiles.EnemyImpacts.TouchEnemyWithoutImpact(c.Shot, c.MarksCollision);
+            _projectiles.CreateEnemyProjectileDudShot(c.Shot);
+            return true;
+        },
+    };
 
-    /// <summary>Binds head and body shot responses for each combat phase.</summary>
-    internal void RegisterMotherBrainShotReactions(EnemySharedReactions table)
+    /// <summary>The head's shot response for each combat phase.</summary>
+    internal EnemyShotReaction HeadShotReaction => field ??= new()
     {
-        table.AddShot(new EnemyShotReaction(enemy => enemy.EnemyDefinitionPointer == EnemyDefinitionId.MotherBrainBody &&
-                                                     EnemyCollision.ShotAi(enemy) == EnemyInteractionCallback.MotherBrainBodyShot)
+        BeforeSuperMissileQuake = (in EnemyShotContext c) =>
         {
-            BeforeSuperMissileQuake = (in EnemyShotContext c) =>
-            {
-                // Every body rectangle's shot callback is `$A9:B503`, exactly CreateDudShot;
-                // only the dummy root's head-callback list could select anything else.
-                if (c.HitboxShotAi != EnemyInteractionCallback.MotherBrainBodyShot)
-                {
-                    throw new InvalidDataException(
-                        $"Mother Brain's body selected shot AI {c.HitboxShotAi?.ToString() ?? "(unnamed)"} from " +
-                        $"frame $A9:{c.Enemy.Frame}; only $A9:B503 is ported.");
-                }
-                // The common collision prelude still owns Super-Missile quake first.
-                c.Projectiles.EnemyImpacts.ApplyEnemyCollisionPrelude(c.Projectile.SlotIndex, c.MarksCollision);
-                _projectiles.CreateEnemyProjectileDudShot(c.Projectile);
-                return true;
-            },
-        });
-
-        table.AddShot(new EnemyShotReaction(enemy => enemy.EnemyDefinitionPointer == EnemyDefinitionId.MotherBrainHead &&
-                                                     EnemyCollision.ShotAi(enemy) == EnemyInteractionCallback.MotherBrainHeadShot)
-        {
-            BeforeSuperMissileQuake = (in EnemyShotContext c) =>
-            {
-                ResolveMotherBrainHeadShot(c.Enemy, c.Projectile, c.Projectiles, c.ProjectileType, c.ProjectileDamage);
-                return true;
-            },
-        });
-    }
+            ResolveMotherBrainHeadShot(c.Occupant, c.Shot, c.Projectiles, c.ProjectileType, c.ProjectileDamage);
+            return true;
+        },
+    };
 
     /// <summary>
-    /// Ports the first-form branch of head shot AI <c>$A9:B507</c>. The glass encounter
+    /// Reacts to a shot at the head in Mother Brain's first form. The glass encounter
     /// accepts only missile families; beams pass through without being converted into an
-    /// impact, while every accepted missile increments the room PLM argument before common
-    /// vulnerability damage is applied without the ordinary enemy-deletion tail.
+    /// impact, while every accepted missile increments the glass room object's hit count before common
+    /// vulnerability damage is applied, which never deletes the head.
     /// </summary>
     private void ResolveMotherBrainHeadShot(
-        RoomEnemySlot head,
-        SamusProjectileSlot projectile,
+        RoomEnemyOccupant brain,
+        SamusProjectileOccupant held,
         SamusProjectileSystem projectiles,
-        SamusProjectileTypeWord projectileType,
+        SamusProjectileType projectileType,
         int projectileDamage)
     {
-        MotherBrainEnemyState state = _motherBrainEncounter.MotherBrain ?? throw new InvalidOperationException(
-            "Mother Brain head shot AI ran without its multipart encounter state.");
-        if (!ReferenceEquals(state.Head, head))
-        {
-            throw new InvalidOperationException(
-                "Mother Brain head shot AI ran for a slot not linked to the loaded body.");
-        }
+        RoomEnemyPlace head = brain.Place;
+        _ = held.Projectile;
+        MotherBrainEnemyState state = MotherBrainEntity.EncounterOf(head);
         SamusProjectileFamily family = projectileType.Family;
         if (state.Form != MotherBrainForm.Glass)
         {
             ResolveMotherBrainLaterFormHeadShot(
                 state,
-                head,
-                projectile,
+                brain,
+                held,
                 projectiles,
                 projectileType,
                 projectileDamage);
             return;
         }
 
-        // The bank-$A0 walker has marked every overlapping family before this callback;
+        // Every overlapping shot is marked as having struck before this reaction;
         // the next projectile pass consumes the marker, removing a Super Missile's pair too.
-        projectiles.EnemyImpacts.ApplyEnemyCollisionPrelude(
-            projectile.SlotIndex,
-            head.Properties.HasAny(EnemyProperties.BlocksPlasmaBeam) ||
-                !projectileType.BeamCombination.HasPlasma);
-        // `$A9:B519` lets only missiles and Super Missiles reach the glass.
+        TouchHeadWithoutImpact(head, held, projectiles, projectileType);
+        // Only missiles and Super Missiles that strike her head reach the glass.
         if (family is not (SamusProjectileFamily.Missile or SamusProjectileFamily.SuperMissile))
             return;
 
-        _room.Services.MotherBrain.IncrementGlassRoomArgument();
-        _audio.QueueEnemySound(SoundEffectLibrary2Sounds.MotherBrainGlassHit, maximumQueued: 6);
+        _room.Services.MotherBrain.CountHeadShotOnGlass();
+        _audio.QueueEnemySound(EnemySound.ShotMotherBrain, priority: SoundRequestPriority.Normal);
 
-        // `$B52D-$B539` deliberately alternates odd/even flash parity when a second hit
-        // arrives during the existing flash. The common no-death damage helper then owns
-        // health, hurt-AI, and the final ROM-authored hurt duration.
-        head.FlashTimer = NativeCountdown.FromRaw(!head.FlashTimer.IsZero && (head.FlashTimer.RawValue & 1) != 0
-            ? (ushort)14
-            : (ushort)13);
+        // A second hit during a flash keeps the flash white or plain as it was. The common damage of a shot that does
+        // not kill (#2255) then takes her health and starts her hurt reaction for its authored duration.
+        RestartHurtFlash(head);
 
-        byte vulnerability = EnemyCollision.ReadProjectileVulnerability(head, projectileType);
-        if (vulnerability == byte.MaxValue)
-        {
-            head.FrozenTimer = NativeCountdown.Start(400);
-            head.AiStates = head.AiStates | EnemyAiStates.Frozen;
-            head.InvincibilityTimer = NativeCountdown.Start(10);
-            return;
-        }
-
-        int damage = (projectileDamage >> 1) * (vulnerability & 127);
-        if (damage == 0)
-        {
-            _projectiles.CreateEnemyProjectileDudShot(projectile);
-            return;
-        }
-
-        head.FlashTimer = NativeCountdown.Start(head.HurtFlashFrames + 8);
-        head.AiStates = head.AiStates | EnemyAiStates.Hurt;
-        head.Health = damage >= head.Health
-            ? 0
-            : head.Health - damage;
+        _ = _collision.ApplyNormalShotDamage(brain, held, projectileType, projectileDamage, _room.Area);
     }
 
     /// <summary>
-    /// Ports <c>$A9:B54E-B5C4</c> plus the phase-two/three common no-death damage tail.
-    /// Form one (the fake-death interval) still runs the recoil bookkeeping but converts the
-    /// projectile into a dud. Forms two and later apply ordinary vulnerability damage while
-    /// deliberately leaving the multipart boss records alive at zero health for body AI.
+    /// Runs the head's reaction to a shot after the glass phase, with the damage the second and third phases share. In
+    /// <see cref="MotherBrainForm.FakeDeath"/> the shot still costs walk credit but is a dud; in the later forms it deals
+    /// ordinary damage, leaving her parts alive at zero health for her body's phases to end.
     /// </summary>
-    internal void ResolveMotherBrainLaterFormHeadShot(
+    private void ResolveMotherBrainLaterFormHeadShot(
         MotherBrainEnemyState state,
-        RoomEnemySlot head,
-        SamusProjectileSlot projectile,
+        RoomEnemyOccupant brain,
+        SamusProjectileOccupant held,
         SamusProjectileSystem projectiles,
-        SamusProjectileTypeWord projectileType,
+        SamusProjectileType projectileType,
         int projectileDamage)
     {
-        // The bank-$A0 walker marked the projectile before dispatching this callback.
-        projectiles.EnemyImpacts.ApplyEnemyCollisionPrelude(
-            projectile.SlotIndex,
-            head.Properties.HasAny(EnemyProperties.BlocksPlasmaBeam) ||
-                !projectileType.BeamCombination.HasPlasma);
+        RoomEnemyPlace head = brain.Place;
+        _ = held.Projectile;
+        // The shot collision marked the projectile before running this reaction.
+        TouchHeadWithoutImpact(head, held, projectiles, projectileType);
 
-        // `$B58E` indexes its reaction table with the type word's high byte masked to three
-        // bits, so missile explosions (`$08`) alias beams exactly as natively.
-        var reactionProjectile = (MotherBrainProjectileType)((SnesLittleEndian.HighByte(projectileType.Raw)) & 7);
+        SamusProjectileFamily reactionProjectile = projectileType.Family;
         if (state.RainbowBeamSequence is { } sequence)
         {
-            // The attached sequence shares walk counter `$7E:780E` with the encounter. `$B5BA/$B5BD`
-            // clears the body function timer on recoil underflow and `$B5C0` stores the counter
-            // immediately, before common projectile damage runs.
+            // The attached sequence shares the walk counter with the encounter. A shot that takes the walk credit below
+            // zero recoils her at once, ending the body's wait, before the common damage takes effect.
             sequence.ApplyPhase2Or3ShotReaction(reactionProjectile);
-            state.FunctionTimer = sequence.State.FunctionTimer;
         }
         else
         {
@@ -189,137 +144,106 @@ internal sealed class MotherBrainCombat
             if (reaction.HyperBeamRecoil)
             {
                 throw new InvalidOperationException(
-                    "Mother Brain received a form-four beam without its phase-three state owner.");
+                    "Mother Brain took a third-phase Hyper Beam recoil without her third-phase sequence.");
             }
             state.WalkCounter = reaction.WalkCredit;
         }
 
         if (state.Form == MotherBrainForm.FakeDeath)
         {
-            _projectiles.CreateEnemyProjectileDudShot(projectile);
+            _projectiles.CreateEnemyProjectileDudShot(held);
             return;
         }
 
-        // The native callback tail-calls common no-death shot damage. In particular,
-        // charged beams use the separate charged vulnerability byte after the ordinary
-        // beam freeze check; Hyper would otherwise inherit the immune plasma entry.
-        EnemyCollision.NormalShotVulnerability vulnerability = EnemyCollision.ReadNormalShotVulnerability(head, projectileType);
-        if (vulnerability.FreezeImmediately)
-        {
-            head.FrozenTimer = NativeCountdown.Start(400);
-            head.AiStates = head.AiStates | EnemyAiStates.Frozen;
-            head.InvincibilityTimer = NativeCountdown.Start(10);
-            return;
-        }
-
-        int damage = (projectileDamage >> 1) * vulnerability.Multiplier;
-        if (damage == 0)
-        {
-            _projectiles.CreateEnemyProjectileDudShot(projectile);
-            return;
-        }
-
-        head.FlashTimer = NativeCountdown.Start(head.HurtFlashFrames + 8);
-        head.AiStates = head.AiStates | EnemyAiStates.Hurt;
-        // The shared native no-death tail still grants Plasma's hit immunity.
-        // A surviving penetrating beam cannot damage this head again every frame.
-        if (projectileType.BeamCombination.HasPlasma)
-            head.InvincibilityTimer = NativeCountdown.Start(EnemyShotTiming.PlasmaInvincibilityFrames);
-        head.Health = damage >= head.Health
-            ? 0
-            : head.Health - damage;
+        // The reaction ends in common no-death normal-shot damage (#2255). In particular,
+        // charged beams use the separate charged vulnerability after the ordinary
+        // beam freeze check; Hyper would otherwise inherit Plasma's immunity; and Plasma's
+        // hit immunity keeps a surviving penetrating beam from damaging the head every frame.
+        _ = _collision.ApplyNormalShotDamage(brain, held, projectileType, projectileDamage, _room.Area);
     }
 
     /// <summary>
-    /// Ports family <c>$0500</c> through Mother Brain brain callback <c>$A9:B507</c>.
-    /// The first form's eight-entry projectile-family table rejects bombs outright. Later
-    /// forms always run <c>$B562</c>: family five selects reaction zero, subtracting
-    /// <c>$0100</c> from the walk/recoil accumulator with a signed-zero clamp. Fake-death
-    /// form one then creates only a dud, while forms two and later enter common no-death
-    /// damage. The bank-$A0 multibox caller already owns the bomb collision mark.
+    /// The head's shot prelude: the shot touches her head without an impact, passing through when her head blocks Plasma
+    /// or the shot carries none.
+    /// </summary>
+    private static void TouchHeadWithoutImpact(RoomEnemyPlace head, SamusProjectileOccupant held, SamusProjectileSystem projectiles,
+        SamusProjectileType projectileType) =>
+        projectiles.EnemyImpacts.TouchEnemyWithoutImpact(
+            held,
+            head.Contact.HasAny(EnemyContact.BlocksPlasmaBeam) ||
+                !projectileType.BeamCombination.HasPlasma);
+
+    /// <summary>
+    /// Restarts her head's hurt flash: a second hit during a flash keeps the flash white or plain as it was.
+    /// </summary>
+    private static void RestartHurtFlash(RoomEnemyPlace head) =>
+        head.HurtFlash.Restart(head.HurtFlash.IsRunning && MotherBrainCadenceDefinitions.HurtFlashWhite.IsInSecondHalfAt(head.HurtFlash.UpdatesLeft)
+            ? MotherBrainFightDefinitions.HurtFlashKeepingPhase
+            : MotherBrainFightDefinitions.HurtFlash);
+
+    /// <summary>
+    /// Runs a normal bomb through the reaction of Mother Brain's brain. In her glass form a bomb does nothing. In every
+    /// later form it spends one step's walk credit, an overdraw leaving none; her fake death then takes no damage, while
+    /// her later forms take the common no-death bomb damage. The frame-hitbox collision has already marked the bomb.
     /// </summary>
     private void ResolveMotherBrainHeadNormalBomb(
-        RoomEnemySlot head,
-        SamusBombProjectileSlot bomb)
+        RoomEnemyOccupant head,
+        SamusBombOccupant bomb)
     {
-        MotherBrainEnemyState state = _motherBrainEncounter.MotherBrain ?? throw new InvalidOperationException(
-            "Mother Brain head normal-bomb AI ran without its multipart encounter state.");
-        if (!ReferenceEquals(state.Head, head))
-        {
-            throw new InvalidOperationException(
-                "Mother Brain head normal-bomb AI ran for a slot not linked to the loaded body.");
-        }
+        MotherBrainEnemyState state = MotherBrainEntity.EncounterOf(head.Place);
 
         if (state.Form == MotherBrainForm.Glass)
             return;
 
-        // `$A9:B57C`: a bomb is reaction type zero, which spends one step and empties the credit when the result is
-        // negative as a signed word.
+        // A bomb spends one step's credit and empties the credit when it overdraws it.
         state.WalkCounter = state.WalkCounter.SpendForShot(MotherBrainWalkCredit.StepCredit);
         if (state.Form == MotherBrainForm.FakeDeath)
             return;
 
-        _collision.ApplyCommonNormalBombDamage(head, bomb, runGenericDeath: false);
+        _collision.ApplyNormalBombDamage(head, bomb);
     }
 
-    /// <summary>Registers the head-touch reaction for the active body/head pair.</summary>
-    internal static void RegisterMotherBrainHeadTouch(EnemySharedReactions table)
+    /// <summary>Runs the head's touch reaction for the active body/head pair.</summary>
+    internal static void ReactToMotherBrainHeadTouch(EnemyTouchContext context)
     {
-        table.AddTouch(slot => slot.EnemyDefinitionPointer == EnemyDefinitionId.MotherBrainHead &&
-                               EnemyCollision.TouchAi(slot) == EnemyInteractionCallback.MotherBrainHeadTouch,
-            context =>
-            {
-                // `$A9:B5C6` is not ordinary touch damage. A spin-jumping Samus toggles
-                // the head's visible flash length between the cartridge's 13/14-frame
-                // cadence; every other movement type returns without changing either actor.
-                RoomEnemySlot slot = context.Slot;
-                if (SamusPoseMetadata.ReadMovementType(context.Samus) == SamusMovementType.SpinJumping)
-                    slot.FlashTimer = NativeCountdown.FromRaw(!slot.FlashTimer.IsZero && (slot.FlashTimer.RawValue & 1) != 0
-                        ? (ushort)14
-                        : (ushort)13);
-            });
+        // The brain's touch is not ordinary touch damage. A spin-jumping Samus toggles
+        // the head's visible flash length between its two hurt flashes; every other movement type returns without changing either actor.
+        RoomEnemyPlace place = context.Place;
+        if (SamusPoseMetadata.ReadMovementType(context.Samus) == SamusMovementType.SpinJumping)
+            RestartHurtFlash(place);
     }
 
-    /// <summary>Registers body bomb reactions in the native AI dispatch table.</summary>
-    /// <remarks>`$A9:B503` is `CreateDudShot`. The multibox bomb walker has already marked the physical explosion, and
-    /// the body callback performs no health, phase, or multipart-state work of its own.</remarks>
-    internal static void RegisterMotherBrainBodyBombReactions(EnemySharedReactions table)
-    {
-        table.AddBombSpecial(c => c.Enemy.EnemyDefinitionPointer == EnemyDefinitionId.MotherBrainBody &&
-                                  c.SelectedShotAi == EnemyInteractionCallback.MotherBrainBodyShot,
-            static _ => { });
-    }
+    /// <summary>
+    /// The reaction of the first hitbox the probe overlaps on her body's frame: her brain's rectangle until its first
+    /// animation shows a body frame, then what its frame shows. Her body's own entity asks (#2301).
+    /// </summary>
+    internal static EnemyHitboxContact FindMotherBrainBodyHitboxReaction(RoomEnemyPlace enemy, EnemyHitboxProbe probe) =>
+        FindHitboxReaction(enemy, MotherBrainCollision.ComponentsAt(enemy.Frame), probe);
 
-    /// <summary>The callback of the first hitbox the probe overlaps on these frames, or null when they are not this part's.</summary>
-    internal static bool? FindMotherBrainHitboxCallback(RoomEnemySlot enemy, EnemyHitboxProbe probe, out EnemyInteractionCallback? callback)
-    {
-        callback = null;
-        if (!(enemy.EnemyDefinitionPointer is EnemyDefinitionId.MotherBrainBody or EnemyDefinitionId.MotherBrainHead &&
-            enemy.Definition.Bank == MotherBrainCollisionDefinitions.Bank))
-            return null;
+    /// <summary>
+    /// The reaction of the first hitbox the probe overlaps on her head: her brain, whose rectangle it owns (#2220). Her head's
+    /// own entity asks (#2301).
+    /// </summary>
+    internal static EnemyHitboxContact FindMotherBrainHeadHitboxReaction(RoomEnemyPlace enemy, EnemyHitboxProbe probe) =>
+        FindHitboxReaction(enemy, MotherBrainCollisionDefinitions.BrainComponents, probe);
 
-        // Body and head walk the same bank-$A9 roots; the head's dummy list keeps $A320.
-        foreach (MotherBrainCollisionComponent component in
-                 MotherBrainCollisionDefinitions.ComponentsAt(probe.Frames.Spritemap(enemy.Frame)))
+    /// <summary>The reaction of the first of <paramref name="components"/>' hitboxes the probe overlaps, placed from <paramref name="enemy"/>.</summary>
+    private static EnemyHitboxContact FindHitboxReaction(RoomEnemyPlace enemy, ReadOnlySpan<EnemyCollisionComponent> components, EnemyHitboxProbe probe)
+    {
+        foreach (EnemyCollisionComponent component in components)
         {
             Position16<RoomPixels> componentOrigin = enemy.Position.Whole + component.Offset;
-            ushort componentX = componentOrigin.X;
-            ushort componentY = componentOrigin.Y;
-            foreach (MotherBrainCollisionHitbox hitbox in component.Hitboxes)
+            foreach (EnemyCollisionHitbox hitbox in component.Hitboxes)
             {
-                ushort left = unchecked((ushort)(componentX + hitbox.Left));
-                ushort top = unchecked((ushort)(componentY + hitbox.Top));
-                ushort right = unchecked((ushort)(componentX + hitbox.Right));
-                ushort bottom = unchecked((ushort)(componentY + hitbox.Bottom));
-                if (!probe.Overlaps(left, top, right, bottom))
+                if (!probe.Overlaps(
+                        componentOrigin.X + hitbox.Left,
+                        componentOrigin.Y + hitbox.Top,
+                        componentOrigin.X + hitbox.Right,
+                        componentOrigin.Y + hitbox.Bottom))
                     continue;
-                callback = probe.SelectShotCallback
-                    ? MotherBrainHitboxCallbackCodec.ToCallback(hitbox.Shot)
-                    : MotherBrainHitboxCallbackCodec.ToCallback(hitbox.Touch);
-                return true;
+                return EnemyHitboxContact.Struck(probe.Contact == HitboxContactKind.Shot ? hitbox.Shot : hitbox.Touch);
             }
         }
-        return false;
-    
+        return EnemyHitboxContact.Missed;
     }
 }

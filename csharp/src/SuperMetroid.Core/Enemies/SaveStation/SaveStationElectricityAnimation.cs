@@ -1,18 +1,22 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Projectiles;
-using SuperMetroid.Core.Rooms.Plms;
-using SuperMetroid.Core.Enemies.SaveStation.Artwork;
+using SuperMetroid.Core.Rooms.RoomObjects;
 
 namespace SuperMetroid.Core.Enemies.SaveStation;
 
-/// <summary>The save-station electricity's typed animation.</summary>
-internal sealed class SaveStationElectricityAnimation(SaveStationElectricityProgram program)
-    : EnemyProjectileProgramAnimation<SaveStationElectricityProgram, SaveStationElectricityFrame, EnemyProjectileCommonCue>(program)
+/// <summary>
+/// The save-station electricity's typed animation: its discharge (#2061), each frame the place its one band picture is drawn at
+/// (#2557).
+/// </summary>
+internal sealed class SaveStationElectricityAnimation()
+    : EnemyProjectileTypedAnimation<SaveStationElectricitySegment, Offset16<RoomPixels>, EnemyProjectileCommonCue>(SaveStationElectricityAnimations.Discharge.Phases[0].Segment, SaveStationElectricityAnimations.Discharge, EnemyProjectileCueRunners.Common<SaveStationElectricitySegment>())
 {
-    /// <inheritdoc/>
-    private protected override AnimationProgramSet<SaveStationElectricityProgram, SaveStationElectricityFrame, EnemyProjectileCommonCue> Programs => SaveStationElectricityAnimations.Programs;
+    /// <summary>The electricity shows its band wherever its sweep places it.</summary>
+    private protected override EnemyProjectileFrameId Present(Offset16<RoomPixels> frame) => EnemyProjectileFrameId.SaveStationElectricityBand;
+
+    /// <summary>The band is drawn where the sweep's frame places it.</summary>
+    private protected override Offset16<RoomPixels> Placement(Offset16<RoomPixels> frame) => frame;
 
     /// <inheritdoc/>
-    private protected override EnemyProjectileFrameId Present(SaveStationElectricityFrame frame) =>
-        SaveStationElectricityFrameDefinitions.ShownProjectileFrames[frame];
+    private protected override AnimationSegments<SaveStationElectricitySegment, Offset16<RoomPixels>, EnemyProjectileCommonCue> Segments => SaveStationElectricityAnimations.Segments;
 }

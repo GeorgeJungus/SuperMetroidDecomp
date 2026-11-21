@@ -1,5 +1,5 @@
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Verification.Bosses.MotherBrain;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Grapple;
 using SuperMetroid.Core.Samus.Movement;
@@ -12,20 +12,20 @@ internal static class GrappleCompiledMathVerification
 {
     /// <summary>Independent cartridge samples exercise the production radial and
     /// release helpers, including anchor bias, 16-bit wrap and phase-dependent speed.</summary>
-    internal static void VerifyCompiledGrappleMath(SuperMetroidAddressSpace rom)
+    internal static void VerifyCompiledGrappleMath(CartridgeImportAddressSpace rom)
     {
         var native = new short[320];
         for (int i = 0; i < native.Length; i++)
         {
             int address = EnemyMathReferenceData.SignedNegativeCosine + i * 2;
-            native[i] = unchecked((short)(SnesLittleEndian.Word(CompiledGrappleMathRomByte(rom, address), CompiledGrappleMathRomByte(rom, address + 1))));
+            native[i] = unchecked((short)(LittleEndianBytes.Word(CompiledGrappleMathRomByte(rom, address), CompiledGrappleMathRomByte(rom, address + 1))));
         }
 
         // No bus argument is accepted by either production delegate. This makes an
         // accidental ROM dependency a failing contract, not merely equal output.
-        var point = new Func<SamusGrappleState, byte, int, GrappleCollisionPoint>((grapple, angle, distance) => SamusGrappleSwing.CalculateCollisionPoint(grapple, new SnesByteAngle(angle), distance));
+        var point = new Func<SamusGrappleState, byte, int, GrappleCollisionPoint>((grapple, angle, distance) => SamusGrappleSwing.CalculateCollisionPoint(grapple, new TrigonometryAngle(angle), distance));
         var release = new Action<SamusState, SamusGrappleState>(SamusGrappleSwing.PropelSamusFromSwing);
-        var state = new SamusState();
+        var state = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork());
         MotherBrainRinkaDoorSpawnExpected[] anchors = [new MotherBrainRinkaDoorSpawnExpected(0, 0), new MotherBrainRinkaDoorSpawnExpected(7, 8), new MotherBrainRinkaDoorSpawnExpected(128, 255), new MotherBrainRinkaDoorSpawnExpected(4095, 4096), new MotherBrainRinkaDoorSpawnExpected(65520, 65535), new MotherBrainRinkaDoorSpawnExpected(65535, 0)];
         int pointCount = 0;
         foreach (var anchor in anchors)
@@ -51,8 +51,8 @@ internal static class GrappleCompiledMathVerification
         // at doubled-velocity multiples of 512 and both signs at zero cosine.
         int releaseCount = 0;
         for (int angle = 0; angle < 256; angle++)
-        for (int velocity = -SamusGrappleRomData.Physics.MaximumAngularVelocity;
-             velocity <= SamusGrappleRomData.Physics.MaximumAngularVelocity; velocity++)
+        for (int velocity = -GrappleBeamDefinitions.Physics.MaximumAngularVelocity.FractionsOfStep;
+             velocity <= GrappleBeamDefinitions.Physics.MaximumAngularVelocity.FractionsOfStep; velocity++)
         {
             int doubled = 2 * Math.Abs(velocity);
             short vertical = native[angle + 64];
@@ -62,12 +62,12 @@ internal static class GrappleCompiledMathVerification
             SamusVerticalDirection direction = velocity < 0
                 ? vertical < 0 ? SamusVerticalDirection.Down : SamusVerticalDirection.Up
                 : vertical >= 0 ? SamusVerticalDirection.Down : SamusVerticalDirection.Up;
-            state.Grapple.Angle = SnesAngle.FromTableIndex(unchecked((byte)angle)).AddRaw(0xff);
-            state.Grapple.AngularVelocity = (short)velocity;
+            state.Grapple.Angle = RotationAngle.FromSteps(unchecked((byte)angle)).AddRaw(0xff);
+            state.Grapple.AngularVelocity = AngularSpeedConstants.FromFractionsOfStep(velocity);
             release(state, state.Grapple);
-            if (state.Kinematics.YSpeed.Whole != SnesSixteenSixteen.WholeOf(expectedY) || state.Kinematics.YSpeed.Fraction != SnesSixteenSixteen.FractionOf(expectedY) ||
-                state.Kinematics.YDirection != direction || state.HorizontalSpeed.BaseSpeed.Whole != SnesSixteenSixteen.WholeOf(expectedX) ||
-                state.HorizontalSpeed.BaseSpeed.Fraction != SnesSixteenSixteen.FractionOf(expectedX) || state.HorizontalSpeed.AccelerationMode != SamusAccelerationMode.Decelerating)
+            if (state.Kinematics.VerticalVelocity.Speed.Whole != SixteenSixteenWords.WholeOf(expectedY) || state.Kinematics.VerticalVelocity.Speed.Fraction != SixteenSixteenWords.FractionOf(expectedY) ||
+                state.Kinematics.VerticalVelocity.Direction != direction || state.HorizontalSpeed.BaseSpeed.Whole != SixteenSixteenWords.WholeOf(expectedX) ||
+                state.HorizontalSpeed.BaseSpeed.Fraction != SixteenSixteenWords.FractionOf(expectedX) || state.HorizontalSpeed.AccelerationMode != SamusAccelerationMode.Decelerating)
                 throw new InvalidDataException($"Compiled grapple release differs: angle={angle:X2}, velocity={velocity}.");
             releaseCount++;
         }
@@ -75,6 +75,5 @@ internal static class GrappleCompiledMathVerification
     }
 
     /// <summary>Reads original signed trigonometry samples only for the independent oracle.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for compiled grapple math")]
-    private static byte CompiledGrappleMathRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
+    private static byte CompiledGrappleMathRomByte(CartridgeImportAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
 }

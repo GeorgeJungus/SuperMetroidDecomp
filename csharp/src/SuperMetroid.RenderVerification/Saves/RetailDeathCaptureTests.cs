@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Samus.Death;
 using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Runtime;
@@ -10,6 +11,7 @@ using SuperMetroid.TestSupport.FrameCapture;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Progression;
+using SuperMetroid.TestSupport.FrameRendering;
 
 /// <summary>Compares captured death and reserve-recovery frames with the legacy raster and audio path.</summary>
 internal static class RetailDeathCaptureTests
@@ -25,22 +27,21 @@ internal static class RetailDeathCaptureTests
     /// <summary>Checks frame state, audio commands, PCM, and rendered pixels through the selected death path.</summary>
     private static void Run(D3D11RenderDevice device, D3D11FrameRenderer renderer, bool reserveRecovery)
     {
-        var options = new SuperMetroidGameOptions { SkipOpeningCinematic = true };
-        var legacy = InstalledFixtures.CreateGame(new SuperMetroid.Core.Saves.SaveSlotStore(), options);
-        var captured = InstalledFixtures.CreateGame(new SuperMetroid.Core.Saves.SaveSlotStore(), options);
+        var options = new SuperMetroid.Core.Gameplay.GameplayAssists { SkipOpeningCinematic = true };
         var audioAssets = DesktopAccess.LoadAudioClips();
-        legacy.BindAudio(audioAssets);
-        captured.BindAudio(audioAssets);
-        var legacyAudio = new short[CartridgeAudioSession.PcmSamplesPerFrame];
-        var capturedAudio = new short[CartridgeAudioSession.PcmSamplesPerFrame];
+        var legacy = InstalledFixtures.CreateGameWithAudio(new SuperMetroid.Core.Saves.SaveSlotStore(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps), SuperMetroid.Core.Audio.GameAudioOutput.MixedFrom(audioAssets), options);
+        var captured = InstalledFixtures.CreateGameWithAudio(new SuperMetroid.Core.Saves.SaveSlotStore(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps), SuperMetroid.Core.Audio.GameAudioOutput.MixedFrom(audioAssets), options);
+        var legacyAudio = new short[AudioSession.PcmSamplesPerFrame];
+        var capturedAudio = new short[AudioSession.PcmSamplesPerFrame];
         long sequence = 0;
-        void Step(SnesButton input, bool comparePixels)
+        void Step(ControllerButton input, bool comparePixels)
         {
             var expected = legacy.Step(input);
-            var actual = captured.StepCaptured(input, ++sequence, 1);
+            sequence++;
+            var actual = captured.StepCaptured(input);
             if (expected.GameState != actual.Frame.GameState ||
                 expected.Phase != actual.Frame.Phase || expected.FrameNumber != actual.Frame.FrameNumber ||
-                !legacy.AudioEventsForVerification.SequenceEqual(captured.AudioEventsForVerification))
+                !expected.Audio.Events.SequenceEqual(actual.Frame.Audio.Events))
                 throw new InvalidOperationException($"Death capture cadence/commands diverged at {sequence}.");
             legacy.CopyAudioFrame(legacyAudio);
             captured.CopyAudioFrame(capturedAudio);
@@ -50,23 +51,23 @@ internal static class RetailDeathCaptureTests
                 renderer.RenderForReadback(actual.Snapshot), $"{device.Kind}: death frame {sequence}, {expected.GameState}");
         }
         for (int tick = 0; tick < 2000 && legacy.GameState != SuperMetroidGameState.MainGameplay; tick++)
-            Step(tick % 47 == 0 ? SnesButton.Start : SnesButton.None, false);
+            Step(tick % 47 == 0 ? ControllerButton.Start : ControllerButton.None, false);
         if (legacy.GameState != SuperMetroidGameState.MainGameplay) throw new InvalidOperationException("Death fixture startup failed.");
         foreach (var game in new[] { legacy, captured })
         {
-            game.GameplayRuntimeForVerification.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.AlphaPowerBomb, new Position16<RoomPixels>(0, 0));
+            game.GameplayRuntimeForVerification.LoadCartridgeRoomForDebug(RoomDefinitions.AlphaPowerBomb, new Position16<RoomPixels>(0, 0));
             game.GameplayRuntimeForVerification.FrameBoundary.BeginAcceptedFrame(0);
-            game.GameplayRuntimeForVerification.Player.IntroducedSamus.Health = 0;
-            game.GameplayRuntimeForVerification.Player.IntroducedSamus.MaxReserveEnergy = ReserveCaptureFixtureDefinitions.Capacity;
-            game.GameplayRuntimeForVerification.Player.IntroducedSamus.ReserveEnergy = reserveRecovery ? ReserveCaptureFixtureDefinitions.Capacity : (ushort)0;
-            game.GameplayRuntimeForVerification.Player.IntroducedSamus.ReserveTankMode = ReserveCaptureFixtureDefinitions.AutomaticMode;
+            game.GameplayRuntimeForVerification.Player.Samus.Health = 0;
+            game.GameplayRuntimeForVerification.Player.Samus.MaxReserveEnergy = ReserveCaptureFixtureDefinitions.Capacity;
+            game.GameplayRuntimeForVerification.Player.Samus.ReserveEnergy = reserveRecovery ? ReserveCaptureFixtureDefinitions.Capacity : (ushort)0;
+            game.GameplayRuntimeForVerification.Player.Samus.ReserveTankMode = ReserveCaptureFixtureDefinitions.AutomaticMode;
         }
-        var states = new HashSet<SuperMetroidGameState>();
+        var states = new HashSet<object>();
         int frames = 0;
         for (; frames < 2000; frames++)
         {
             Step(0, true);
-            states.Add(legacy.GameState);
+            states.Add(legacy.CurrentStep);
             // The dispatch that enters the game-over menu releases the runtime; both owners must release it together.
             var expectedRuntime = legacy.RuntimeForVerification;
             var actualRuntime = captured.RuntimeForVerification;
@@ -74,29 +75,29 @@ internal static class RetailDeathCaptureTests
                 throw new InvalidOperationException("Death/recovery runtime release diverged between captured and legacy owners.");
             if (expectedRuntime is not null && actualRuntime is not null)
             {
-                var expectedSamus = expectedRuntime.Player.IntroducedSamus;
-                var actualSamus = actualRuntime.Player.IntroducedSamus;
+                var expectedSamus = expectedRuntime.Player.Samus;
+                var actualSamus = actualRuntime.Player.Samus;
                 if (expectedSamus.Health != actualSamus.Health || expectedSamus.ReserveEnergy != actualSamus.ReserveEnergy ||
-                    expectedSamus.Control.AlphaLocked != actualSamus.Control.AlphaLocked ||
+                    expectedSamus.Control.InputLocked != actualSamus.Control.InputLocked ||
                     expectedRuntime.Freeze.GameplayTimeFrozen != actualRuntime.Freeze.GameplayTimeFrozen)
                     throw new InvalidOperationException("Death/recovery state diverged between captured and legacy owners.");
             }
-            if (reserveRecovery && states.Contains(SuperMetroidGameState.ReserveTanksAuto) &&
+            if (reserveRecovery && states.Contains(SuperMetroidGameState.ReserveTankRefill) &&
                 legacy.GameState == SuperMetroidGameState.MainGameplay) break;
             if (legacy.GameState == SuperMetroidGameState.GameOverMenu) break;
         }
         if (reserveRecovery)
         {
-            var samus = legacy.GameplayRuntimeForVerification.Player.IntroducedSamus;
-            if (frames == 2000 || !states.Contains(SuperMetroidGameState.ReserveTanksAuto) ||
+            var samus = legacy.GameplayRuntimeForVerification.Player.Samus;
+            if (frames == 2000 || !states.Contains(SuperMetroidGameState.ReserveTankRefill) ||
                 legacy.GameState != SuperMetroidGameState.MainGameplay || samus.Health == 0 ||
-                samus.ReserveEnergy != 0 || samus.Control.AlphaLocked || legacy.GameplayRuntimeForVerification.Freeze.GameplayTimeFrozen)
+                samus.ReserveEnergy != 0 || samus.Control.InputLocked || legacy.GameplayRuntimeForVerification.Freeze.GameplayTimeFrozen)
                 throw new InvalidOperationException("Reserve fixture missed recovery, depletion or release.");
             Console.WriteLine($"{device.Kind}: {frames + 1} exact automatic reserve recovery frames, matching PCM, energy/lock/freeze state and gameplay handoff.");
             return;
         }
-        if (frames == 2000 || !states.Contains(SuperMetroidGameState.DeathBlackOutSurroundings) ||
-            !states.Contains(SuperMetroidGameState.DeathExplosionWhiteOut) || !states.Contains(SuperMetroidGameState.DeathFinalBlackOut))
+        if (frames == 2000 || !states.Contains(DeathSequenceStep.BlackingOutSurroundings) ||
+            !states.Contains(SamusDeathSequencePhase.SuitExplosion) || !states.Contains(DeathSequenceStep.FinalBlackOut))
             throw new InvalidOperationException("Death fixture missed blackout, explosion or game-over handoff.");
         Console.WriteLine($"{device.Kind}: {frames + 1} exact death frames with matching PCM, blackout/explosion/fade and game-over handoff.");
     }

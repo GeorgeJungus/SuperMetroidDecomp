@@ -3,20 +3,20 @@ using SuperMetroid.Core.Progression;
 namespace SuperMetroid.Core.Samus;
 
 /// <summary>
-/// Game state <c>$1B</c>: automatic reserve-tank recovery from <c>$82:DC10-$82:DC7F</c>.
+/// The game state of automatic reserve-tank recovery.
 /// </summary>
 /// <remarks>
 /// This is an outer game-state owner, not an inventory convenience. It locks Samus, leaves
-/// ordinary state-eight gameplay running under the global time-freeze word, transfers one
-/// energy unit per accepted frame, and publishes the native library-three refill sound on
-/// every eighth accepted NMI.
+/// ordinary main gameplay running under the global time freeze, transfers one
+/// energy unit per frame, and publishes the room-library refill sound at the
+/// refill sound's cadence of the frame counter.
 /// </remarks>
 public sealed class SamusReserveAutoRecoveryState
 {
-    /// <summary>True between Samus command <c>$1B</c> and command <c>$10</c>.</summary>
-    public bool IsActive { get; private set; }
+    /// <summary>True between the control setup that locks her for reserve recovery and the one that restores control.</summary>
+    private bool IsActive { get; set; }
 
-    /// <summary>Starts only the retail automatic-mode path selected by reserve-mode bit zero.</summary>
+    /// <summary>Starts only the game's automatic-mode path, which only the AUTO reserve mode selects.</summary>
     public void Begin(SamusState samus)
     {
         Ensure.NotNull(samus);
@@ -25,13 +25,13 @@ public sealed class SamusReserveAutoRecoveryState
         if (samus.ReserveTankMode != ReserveTankMode.Auto || samus.ReserveEnergy == 0)
             throw new InvalidOperationException("Automatic reserve recovery requires enabled reserves.");
 
-        // CallSomeSamusCode($1B) conditionally installs the ordinary locked handler pair.
+        // The reserve-recovery lock conditionally locks Samus's input and movement.
         // The pair suppresses animation as well as input/movement. A generic input
-        // gate alone leaves AnimateSamus running during the frozen recovery frames.
-        // If X-Ray installed its own pair earlier in this state-eight frame, command
-        // $1B replaces those handlers without deleting the independently running HDMA.
-        // It leaves Mother Brain's rainbow-beam pair in place ($90:F414).
-        bool rainbowBeam = samus.Control.Mode.Beta == SamusBetaHandler.RainbowBeam;
+        // gate alone leaves Samus's animation running during the frozen recovery frames.
+        // If X-Ray installed its own pair earlier in this gameplay frame, the reserve-recovery
+        // lock replaces those modes without ending the independently running cone effect.
+        // It leaves Mother Brain's rainbow-beam pair in place.
+        bool rainbowBeam = samus.Control.Mode.Movement == SamusMovementMode.RainbowBeam;
         if (!rainbowBeam)
             samus.Xray.RelinquishSamusControlForReserveRecovery();
         samus.Xray.FreezeSharedTimeForReserveRecovery();
@@ -40,14 +40,14 @@ public sealed class SamusReserveAutoRecoveryState
         IsActive = true;
     }
 
-    /// <summary>Runs <c>RefillHealthFromReserveTanks</c> once after the frame's accepted NMI.</summary>
-    public SamusReserveAutoRecoveryStep StepAfterNmi(SamusState samus, int nmiFrameCounter)
+    /// <summary>Runs one reserve-tank refill step after the frame's gameplay.</summary>
+    public SamusReserveAutoRecoveryStep StepAfterFrame(SamusState samus, int frameCounter)
     {
         Ensure.NotNull(samus);
         if (!IsActive)
             throw new InvalidOperationException("Reserve recovery has not begun.");
 
-        bool refillSoundRequested = samus.ReserveEnergy != 0 && (nmiFrameCounter & 7) == 0;
+        bool refillSoundRequested = samus.ReserveEnergy != 0 && SamusCadenceDefinitions.ReserveRefillSound.IsDue(frameCounter);
 
         if (samus.ReserveEnergy != 0)
         {
@@ -59,8 +59,7 @@ public sealed class SamusReserveAutoRecoveryState
             }
             else
             {
-                // Native's signed-underflow repair after this decrement handled corrupt reserve words; a count
-                // decremented from a positive value reaches zero first.
+                // The reserve count stops at zero.
                 samus.ReserveEnergy = SamusQuantity.DecrementPositive(samus.ReserveEnergy);
             }
         }
@@ -68,13 +67,13 @@ public sealed class SamusReserveAutoRecoveryState
         bool completed = samus.ReserveEnergy == 0;
         if (completed)
         {
-            // State $1B clears the one shared freeze word before command $10 restores
-            // normal control. X-Ray phase five deliberately checks that word and skips
-            // cleanup when it is zero, which is the cartridge's Reserve Mode glitch.
+            // The reserve recovery lets time run again before it restores normal control.
+            // The X-ray beam's last step (XrayBeamPhase.Finish) skips its cleanup while time
+            // runs, which is the game's Reserve Mode glitch.
             samus.Xray.ClearSharedFreezeForReserveMode();
-            // CallSomeSamusCode($10) restores the ordinary input/movement handlers unless
-            // Mother Brain's rainbow-beam pair holds them ($90:F2E3).
-            if (samus.Control.Mode.Beta != SamusBetaHandler.RainbowBeam)
+            // Restoring Samus's control restores her normal input and movement modes unless
+            // Mother Brain's rainbow-beam pair holds them.
+            if (samus.Control.Mode.Movement != SamusMovementMode.RainbowBeam)
                 samus.Control.Unlock();
             IsActive = false;
         }

@@ -1,5 +1,3 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Runtime;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
@@ -21,26 +19,26 @@ internal static class GoldenTorizoAttackChoiceVerification
         const ushort chozoOrbsFacingLeft = 0xcb41;
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var runtime = CreateRetailRuntimeFixture();
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.GoldenTorizo);
-        var samus = runtime.Player.IntroducedSamus;
-        RoomEnemySlot torizo = runtime.Enemies.SlotTable.Slots.Single(slot =>
-            slot.EnemyDefinitionPointer == EnemyDefinitionId.GoldenTorizo);
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.GoldenTorizo);
+        var samus = runtime.Player.Samus;
+        RoomEnemyPlace torizo = runtime.Enemies.Places.InUpdateOrder.Single(place =>
+            place.Holds(EnemyDefinitionId.GoldenTorizo));
 
         samus.Position = samus.Position.WithWholeX(0x01b8);
         samus.Missiles = 187;
-        TorizoEnemyState state = runtime.Enemies.BombTorizoBehavior.Attacks.GoldenTorizo
-            ?? throw new InvalidOperationException("Verification requires the Golden Torizo state.");
-        state.BodyProgram = AnimationProgramCursor<TorizoBodyProgram>.Start(TorizoNativeListAddresses.ProgramAt(landedFacingLeft)
-            ?? throw new InvalidOperationException("No Torizo program starts at the landing list."));
-        torizo.InstructionTimer = NativeCountdown.Start(1);
-        runtime.Enemies.StepFrame(new RoomEnemyFrame { Camera = new(runtime.Room.LoadedCamera.PixelPosition.X, runtime.Room.LoadedCamera.PixelPosition.Y), TimeIsFrozen = false, Samus = samus, NewlyPressedControllerInput = 0, Level = runtime.Room.LevelData, ControllerInput = 0, SamusProjectiles = runtime.Projectiles, NmiFrameCounter8 = 0x2d, NmiFrameCounter = 0xefd8 });
-        ushort running = TorizoNativeListAddresses.Entry(state.BodyProgram.Program);
+        TorizoEnemyState state = torizo.RequireSpeciesState<TorizoEnemyState>();
+        state.BodyPlayback = TorizoAnimations.Start(TorizoNativeListAddresses.AnimationAt(landedFacingLeft)
+            ?? throw new InvalidOperationException("No Torizo animation starts at the landing list."));
+        torizo.AnimationClock.StepOnNextUpdate();
+        runtime.Enemies.StepStandaloneFrame(runtime.Enemies.StandaloneFrame(runtime.Room.LoadedLevelData) with { Camera = new(runtime.Room.LoadedCamera.PixelPosition.X, runtime.Room.LoadedCamera.PixelPosition.Y), TimeIsFrozen = false, Samus = samus, NewlyPressedControllerInput = 0, ControllerInput = 0, SamusProjectiles = runtime.Projectiles, ShortCounter = new SuperMetroid.Core.Compatibility.ShortFrameCount(0x2d), FrameCounter = 0xefd8 });
+        TorizoAnimation runningAnimation = TorizoAnimations.Playing(state.BodyPlayback);
+        ushort running = TorizoNativeListAddresses.Entry(runningAnimation);
         AssertTrue(running is >= sonicBoomsFacingLeft and < 0xcc57,
             $"NMI_FrameCounter selects the sonic-boom list, not chozo orbs (${chozoOrbsFacingLeft:X4}); " +
-            $"program {state.BodyProgram.Program} at ${running:X4}");
+            $"animation {runningAnimation} at ${running:X4}");
         Console.WriteLine("Golden Torizo attack choice: the landing chooser adds NMI_FrameCounter, not the 8-bit counter.");
     }
 

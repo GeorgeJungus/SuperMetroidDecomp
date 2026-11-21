@@ -1,3 +1,5 @@
+using SuperMetroid.AssetExtraction;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
@@ -20,33 +22,31 @@ internal static class SlopeLandingPoseProbeVerification
     internal static void VerifySlopeLandingZeroDistanceProbe()
     {
         const int Width = 16, Height = 32;
-        var foreground = new ushort[Width * Height];
-        var behavior = new byte[Width * Height];
+        var foreground = new RoomTerrainBlock[Width * Height];
+        var behavior = new RoomBlockBehavior[Width * Height];
         foreach (var (x, y, bts) in new[] { new VerifySlopeLandingZeroDistanceProbeCase(5, 23, 0x55), new VerifySlopeLandingZeroDistanceProbeCase(6, 23, 0x54), new VerifySlopeLandingZeroDistanceProbeCase(5, 24, 0x53), new VerifySlopeLandingZeroDistanceProbeCase(6, 24, 0x55), new VerifySlopeLandingZeroDistanceProbeCase(7, 24, 0x54),
             new VerifySlopeLandingZeroDistanceProbeCase(6, 25, 0x53), new VerifySlopeLandingZeroDistanceProbeCase(7, 25, 0x55), new VerifySlopeLandingZeroDistanceProbeCase(8, 25, 0x54) })
         {
-            foreground[y * Width + x] = 0x1000;
-            behavior[y * Width + x] = (byte)bts;
+            foreground[y * Width + x] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.Slope);
+            behavior[y * Width + x] = RoomBlockBehaviorCodec.Decode(bts);
         }
         RoomLevelData level = CreateRoom(new(Width, Height), foreground, behavior);
 
         SamusState Falling(ushort y, ushort ySubposition)
         {
-            var samus = new SamusState { Pose = SamusPoseId.NeutralJumpRightPose, Position = FixedPosition<RoomPixels>.FromWhole(new(0x69, y)) };
+            var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Pose = SamusPoseId.NeutralJumpRightPose, Position = FixedPosition<RoomPixels>.FromWhole(new(0x69, y)) };
             samus.Kinematics.Position = samus.Kinematics.Position.WithFractionY(ySubposition);
             SamusPoseMetadata.RefreshCollisionRadii(samus);
             return samus;
         }
 
         SamusState clipped = Falling(0x16d, 0x2fff);
-        AssertTrue(!SamusPoseTransitions.TryApplyAerialLanding(clipped, level, wasSpinning: false, controllerInput: 0, nmiFrameCounter: 0),
-            "a zero-distance changed-pose probe still meets slope $54 and rejects the landing");
+        SamusPoseTransitions.ApplyAerialLandingInRoom(clipped, level, wasSpinning: false, controllerInput: 0, frameCounter: 0, roomObjects: SamusRoomObjectFixtures.Uninstalled);
         AssertEqual(SamusPoseId.NeutralJumpRightPose, clipped.Pose, "the falling pose is retained");
         AssertEqual((ushort)0x16d, clipped.Position.Y.Whole, "the rejected landing leaves Y unchanged");
 
         SamusState deeper = Falling(0x16e, 0xb7ff);
-        AssertTrue(SamusPoseTransitions.TryApplyAerialLanding(deeper, level, wasSpinning: false, controllerInput: 0, nmiFrameCounter: 0),
-            "one pixel deeper the landing fits");
+        SamusPoseTransitions.ApplyAerialLandingInRoom(deeper, level, wasSpinning: false, controllerInput: 0, frameCounter: 0, roomObjects: SamusRoomObjectFixtures.Uninstalled);
         AssertEqual(SamusPoseId.NormalLandingRightPose, deeper.Pose, "native update 44759 lands");
         AssertEqual((ushort)0x16d, deeper.Position.Y.Whole, "the landing moves Samus up clear of slope $55");
         Console.WriteLine("Slope landing: a zero-distance pose-change probe rejects the landing on the clipped frame; the next frame lands.");

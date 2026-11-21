@@ -1,534 +1,530 @@
-﻿namespace SuperMetroid.Core.Rooms.Doors;
+namespace SuperMetroid.Core.Rooms.Doors;
 
-/// <summary>The Norfair rooms' doors, named by the room they lead from.</summary>
-[NumberedIdentities("Each numbered door is one door of its room, named by its place in that room's door list; every door has its own destination and is used by name, never iterated or indexed.")]
+/// <summary>The Norfair rooms' doors, each named for the room it leads from and the room it leads to.</summary>
 public static class NorfairDoorDefinitions
 {
-    /// <summary>The <c>Door_IceBeamAcid_0</c> door.</summary>
-    public static CartridgeDoorHeader IceBeamAcid0 { get; } = DoorDefinitions.Find(nameof(IceBeamAcid0));
+    /// <summary>The door from the Ice Beam Acid room to the Ice Beam Gate room.</summary>
+    public static DoorDefinition IceBeamAcidToIceBeamGate { get; } = new("IceBeamAcidToIceBeamGate", RoomDefinitions.IceBeamGate, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(49, 38), new(3, 2), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_IceBeamAcid_1</c> door.</summary>
-    public static CartridgeDoorHeader IceBeamAcid1 { get; } = DoorDefinitions.Find(nameof(IceBeamAcid1));
+    /// <summary>The door from the Ice Beam Acid room to the Ice Beam Snake room.</summary>
+    public static DoorDefinition IceBeamAcidToIceBeamSnake { get; } = new("IceBeamAcidToIceBeamSnake", RoomDefinitions.IceBeamSnake, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(14, 38), new(0, 2), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_Cathedral_0</c> door.</summary>
-    public static CartridgeDoorHeader Cathedral0 { get; } = DoorDefinitions.Find(nameof(Cathedral0));
+    /// <summary>The door from the Cathedral room to the Cathedral Entrance room.</summary>
+    public static DoorDefinition CathedralToCathedralEntrance { get; } = new("CathedralToCathedralEntrance", RoomDefinitions.CathedralEntrance, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(46, 6), new(2, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_Cathedral_1</c> door.</summary>
-    public static CartridgeDoorHeader Cathedral1 { get; } = DoorDefinitions.Find(nameof(Cathedral1));
+    /// <summary>The door from the Cathedral room to the Rising Tide room.</summary>
+    public static DoorDefinition CathedralToRisingTide { get; } = new("CathedralToRisingTide", RoomDefinitions.RisingTide, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_CathedralEntrance_0</c> door.</summary>
-    public static CartridgeDoorHeader CathedralEntrance0 { get; } = DoorDefinitions.Find(nameof(CathedralEntrance0));
+    /// <summary>The door from the Cathedral Entrance room to the Business Center room.</summary>
+    public static DoorDefinition CathedralEntranceToBusinessCenter { get; } = new("CathedralEntranceToBusinessCenter", RoomDefinitions.BusinessCenter, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(14, 54), new(0, 3), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_CathedralEntrance_1</c> door.</summary>
-    public static CartridgeDoorHeader CathedralEntrance1 { get; } = DoorDefinitions.Find(nameof(CathedralEntrance1));
+    /// <summary>The door from the Cathedral Entrance room to the Cathedral room.</summary>
+    public static DoorDefinition CathedralEntranceToCathedral { get; } = new("CathedralEntranceToCathedral", RoomDefinitions.Cathedral, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_BusinessCenter_0</c> door.</summary>
-    public static CartridgeDoorHeader BusinessCenter0 { get; } = DoorDefinitions.Find(nameof(BusinessCenter0));
+    /// <summary>The door from the Business Center room to the Ice Beam Gate room.</summary>
+    public static DoorDefinition BusinessCenterToIceBeamGate { get; } = new("BusinessCenterToIceBeamGate", RoomDefinitions.IceBeamGate, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(110, 38), new(6, 2), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_BusinessCenter_1</c> door.</summary>
-    public static CartridgeDoorHeader BusinessCenter1 { get; } = DoorDefinitions.Find(nameof(BusinessCenter1));
+    /// <summary>The door from the Business Center room to the Cathedral Entrance room.</summary>
+    public static DoorDefinition BusinessCenterToCathedralEntrance { get; } = new("BusinessCenterToCathedralEntrance", RoomDefinitions.CathedralEntrance, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_BusinessCenter_2</c> door.</summary>
-    public static CartridgeDoorHeader BusinessCenter2 { get; } = DoorDefinitions.Find(nameof(BusinessCenter2));
+    /// <summary>The door from the Business Center room to the Hi Jump Energy Tank room.</summary>
+    public static DoorDefinition BusinessCenterToHiJumpEnergyTank { get; } = new("BusinessCenterToHiJumpEnergyTank", RoomDefinitions.HiJumpEnergyTank, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(30, 6), new(1, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_BusinessCenter_3</c> door.</summary>
-    public static CartridgeDoorHeader BusinessCenter3 { get; } = DoorDefinitions.Find(nameof(BusinessCenter3));
+    /// <summary>The door from the Business Center room to the Crocomire Escape room.</summary>
+    public static DoorDefinition BusinessCenterToCrocomireEscape { get; } = new("BusinessCenterToCrocomireEscape", RoomDefinitions.CrocomireEscape, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_BusinessCenter_4</c> door.</summary>
-    public static CartridgeDoorHeader BusinessCenter4 { get; } = DoorDefinitions.Find(nameof(BusinessCenter4));
+    /// <summary>The door from the Business Center room to the Warehouse Entrance room.</summary>
+    public static DoorDefinition BusinessCenterToWarehouseEntrance { get; } = new("BusinessCenterToWarehouseEntrance", RoomDefinitions.WarehouseEntrance, new(DoorDirection.Up, DoorClosingBehavior.None), null, new(0, 0), DoorSamusSpeed.None, DoorSetupDefinitions.None) { ExchangesExploredMaps = true };
 
-    /// <summary>The <c>Door_BusinessCenter_6</c> door.</summary>
-    public static CartridgeDoorHeader BusinessCenter6 { get; } = DoorDefinitions.Find(nameof(BusinessCenter6));
+    /// <summary>The door from the Business Center room to the Frog Save room.</summary>
+    public static DoorDefinition BusinessCenterToFrogSave { get; } = new("BusinessCenterToFrogSave", RoomDefinitions.FrogSave, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_BusinessCenter_7</c> door.</summary>
-    public static CartridgeDoorHeader BusinessCenter7 { get; } = DoorDefinitions.Find(nameof(BusinessCenter7));
+    /// <summary>The door from the Business Center room to the Norfair Map room.</summary>
+    public static DoorDefinition BusinessCenterToNorfairMap { get; } = new("BusinessCenterToNorfairMap", RoomDefinitions.NorfairMap, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(14, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_IceBeamGate_0</c> door.</summary>
-    public static CartridgeDoorHeader IceBeamGate0 { get; } = DoorDefinitions.Find(nameof(IceBeamGate0));
+    /// <summary>The door from the Ice Beam Gate room to the Ice Beam Tutorial room.</summary>
+    public static DoorDefinition IceBeamGateToIceBeamTutorial { get; } = new("IceBeamGateToIceBeamTutorial", RoomDefinitions.IceBeamTutorial, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(30, 6), new(1, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_IceBeamGate_1</c> door.</summary>
-    public static CartridgeDoorHeader IceBeamGate1 { get; } = DoorDefinitions.Find(nameof(IceBeamGate1));
+    /// <summary>The door from the Ice Beam Gate room to the Ice Beam Acid room.</summary>
+    public static DoorDefinition IceBeamGateToIceBeamAcid { get; } = new("IceBeamGateToIceBeamAcid", RoomDefinitions.IceBeamAcid, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(30, 6), new(1, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_IceBeamGate_2</c> door.</summary>
-    public static CartridgeDoorHeader IceBeamGate2 { get; } = DoorDefinitions.Find(nameof(IceBeamGate2));
+    /// <summary>The door from the Ice Beam Gate room to the Business Center room.</summary>
+    public static DoorDefinition IceBeamGateToBusinessCenter { get; } = new("IceBeamGateToBusinessCenter", RoomDefinitions.BusinessCenter, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 54), new(0, 3), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_IceBeamGate_3</c> door.</summary>
-    public static CartridgeDoorHeader IceBeamGate3 { get; } = DoorDefinitions.Find(nameof(IceBeamGate3));
+    /// <summary>The door from the Ice Beam Gate room to the Crumble Shaft room.</summary>
+    public static DoorDefinition IceBeamGateToCrumbleShaft { get; } = new("IceBeamGateToCrumbleShaft", RoomDefinitions.CrumbleShaft, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(14, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_IceBeamTutorial_0</c> door.</summary>
-    public static CartridgeDoorHeader IceBeamTutorial0 { get; } = DoorDefinitions.Find(nameof(IceBeamTutorial0));
+    /// <summary>The door from the Ice Beam Tutorial room to the Ice Beam Snake room.</summary>
+    public static DoorDefinition IceBeamTutorialToIceBeamSnake { get; } = new("IceBeamTutorialToIceBeamSnake", RoomDefinitions.IceBeamSnake, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(14, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_IceBeamTutorial_1</c> door.</summary>
-    public static CartridgeDoorHeader IceBeamTutorial1 { get; } = DoorDefinitions.Find(nameof(IceBeamTutorial1));
+    /// <summary>The door from the Ice Beam Tutorial room to the Ice Beam Gate room.</summary>
+    public static DoorDefinition IceBeamTutorialToIceBeamGate { get; } = new("IceBeamTutorialToIceBeamGate", RoomDefinitions.IceBeamGate, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(49, 6), new(3, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.IceBeamGateOpensScreen3x1);
 
-    /// <summary>The <c>Door_IceBeam_0</c> door.</summary>
-    public static CartridgeDoorHeader IceBeam0 { get; } = DoorDefinitions.Find(nameof(IceBeam0));
+    /// <summary>The door from the Ice Beam room to the Ice Beam Snake room.</summary>
+    public static DoorDefinition IceBeamToIceBeamSnake { get; } = new("IceBeamToIceBeamSnake", RoomDefinitions.IceBeamSnake, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(30, 22), new(1, 1), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.IceBeamSnakeClosesScreen0x1OpensScreen1x1TopAligned);
 
-    /// <summary>The <c>Door_IceBeamSnake_0</c> door.</summary>
-    public static CartridgeDoorHeader IceBeamSnake0 { get; } = DoorDefinitions.Find(nameof(IceBeamSnake0));
+    /// <summary>The door from the Ice Beam Snake room to the Ice Beam Acid room.</summary>
+    public static DoorDefinition IceBeamSnakeToIceBeamAcid { get; } = new("IceBeamSnakeToIceBeamAcid", RoomDefinitions.IceBeamAcid, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_IceBeamSnake_1</c> door.</summary>
-    public static CartridgeDoorHeader IceBeamSnake1 { get; } = DoorDefinitions.Find(nameof(IceBeamSnake1));
+    /// <summary>The door from the Ice Beam Snake room to the Ice Beam Tutorial room.</summary>
+    public static DoorDefinition IceBeamSnakeToIceBeamTutorial { get; } = new("IceBeamSnakeToIceBeamTutorial", RoomDefinitions.IceBeamTutorial, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_IceBeamSnake_2</c> door.</summary>
-    public static CartridgeDoorHeader IceBeamSnake2 { get; } = DoorDefinitions.Find(nameof(IceBeamSnake2));
+    /// <summary>The door from the Ice Beam Snake room to the Ice Beam room.</summary>
+    public static DoorDefinition IceBeamSnakeToIceBeam { get; } = new("IceBeamSnakeToIceBeam", RoomDefinitions.IceBeam, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_CrumbleShaft_0</c> door.</summary>
-    public static CartridgeDoorHeader CrumbleShaft0 { get; } = DoorDefinitions.Find(nameof(CrumbleShaft0));
+    /// <summary>The door from the Crumble Shaft room to the Ice Beam Gate room.</summary>
+    public static DoorDefinition CrumbleShaftToIceBeamGate { get; } = new("CrumbleShaftToIceBeamGate", RoomDefinitions.IceBeamGate, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 54), new(0, 3), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.IceBeamGateOpensScreen3x3TopAligned);
 
-    /// <summary>The <c>Door_CrumbleShaft_1</c> door.</summary>
-    public static CartridgeDoorHeader CrumbleShaft1 { get; } = DoorDefinitions.Find(nameof(CrumbleShaft1));
+    /// <summary>The door from the Crumble Shaft room to the Crocomire Speedway room.</summary>
+    public static DoorDefinition CrumbleShaftToCrocomireSpeedway { get; } = new("CrumbleShaftToCrocomireSpeedway", RoomDefinitions.CrocomireSpeedway, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_CrocomireSpeedway_0</c> door.</summary>
-    public static CartridgeDoorHeader CrocomireSpeedway0 { get; } = DoorDefinitions.Find(nameof(CrocomireSpeedway0));
+    /// <summary>The door from the Crocomire Speedway room to the Crumble Shaft room.</summary>
+    public static DoorDefinition CrocomireSpeedwayToCrumbleShaft { get; } = new("CrocomireSpeedwayToCrumbleShaft", RoomDefinitions.CrumbleShaft, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(14, 54), new(0, 3), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_CrocomireSpeedway_1</c> door.</summary>
-    public static CartridgeDoorHeader CrocomireSpeedway1 { get; } = DoorDefinitions.Find(nameof(CrocomireSpeedway1));
+    /// <summary>The door from the Crocomire Speedway room to the Crocomire Escape room.</summary>
+    public static DoorDefinition CrocomireSpeedwayToCrocomireEscape { get; } = new("CrocomireSpeedwayToCrocomireEscape", RoomDefinitions.CrocomireEscape, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(62, 22), new(3, 1), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_CrocomireSpeedway_2</c> door.</summary>
-    public static CartridgeDoorHeader CrocomireSpeedway2 { get; } = DoorDefinitions.Find(nameof(CrocomireSpeedway2));
+    /// <summary>The door from the Crocomire Speedway room to the Crocomire Save room.</summary>
+    public static DoorDefinition CrocomireSpeedwayToCrocomireSave { get; } = new("CrocomireSpeedwayToCrocomireSave", RoomDefinitions.CrocomireSave, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_CrocomireSpeedway_3</c> door.</summary>
-    public static CartridgeDoorHeader CrocomireSpeedway3 { get; } = DoorDefinitions.Find(nameof(CrocomireSpeedway3));
+    /// <summary>The door from the Crocomire Speedway room to the Acid Snakes Tunnel room.</summary>
+    public static DoorDefinition CrocomireSpeedwayToAcidSnakesTunnel { get; } = new("CrocomireSpeedwayToAcidSnakesTunnel", RoomDefinitions.AcidSnakesTunnel, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_CrocomireSpeedway_4</c> door.</summary>
-    public static CartridgeDoorHeader CrocomireSpeedway4 { get; } = DoorDefinitions.Find(nameof(CrocomireSpeedway4));
+    /// <summary>The door from the Crocomire Speedway room to the Crocomire room.</summary>
+    public static DoorDefinition CrocomireSpeedwayToCrocomire { get; } = new("CrocomireSpeedwayToCrocomire", RoomDefinitions.Crocomire, new(DoorDirection.Down, DoorClosingBehavior.BlueDoorCloses), new(54, 2), new(3, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_Crocomire_0</c> door.</summary>
-    public static CartridgeDoorHeader Crocomire0 { get; } = DoorDefinitions.Find(nameof(Crocomire0));
+    /// <summary>The door from the Crocomire room to the Post Crocomire Farming room.</summary>
+    public static DoorDefinition CrocomireToPostCrocomireFarming { get; } = new("CrocomireToPostCrocomireFarming", RoomDefinitions.PostCrocomireFarming, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(30, 6), new(1, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_Crocomire_1</c> door.</summary>
-    public static CartridgeDoorHeader Crocomire1 { get; } = DoorDefinitions.Find(nameof(Crocomire1));
+    /// <summary>The door from the Crocomire room to the Crocomire Speedway room.</summary>
+    public static DoorDefinition CrocomireToCrocomireSpeedway { get; } = new("CrocomireToCrocomireSpeedway", RoomDefinitions.CrocomireSpeedway, new(DoorDirection.Up, DoorClosingBehavior.BlueDoorCloses), new(198, 45), new(12, 2), DoorSamusSpeed.PixelsPerStep(1, 3, 4), DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_HiJumpBoots_0</c> door.</summary>
-    public static CartridgeDoorHeader HiJumpBoots0 { get; } = DoorDefinitions.Find(nameof(HiJumpBoots0));
+    /// <summary>The door from the Hi Jump Boots room to the Hi Jump Energy Tank room.</summary>
+    public static DoorDefinition HiJumpBootsToHiJumpEnergyTank { get; } = new("HiJumpBootsToHiJumpEnergyTank", RoomDefinitions.HiJumpEnergyTank, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 22), new(0, 1), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.HiJumpEnergyTankOpensScreens0x0And0x1);
 
-    /// <summary>The <c>Door_CrocomireEscape_0</c> door.</summary>
-    public static CartridgeDoorHeader CrocomireEscape0 { get; } = DoorDefinitions.Find(nameof(CrocomireEscape0));
+    /// <summary>The door from the Crocomire Escape room to the Business Center room.</summary>
+    public static DoorDefinition CrocomireEscapeToBusinessCenter { get; } = new("CrocomireEscapeToBusinessCenter", RoomDefinitions.BusinessCenter, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(14, 102), new(0, 6), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_CrocomireEscape_1</c> door.</summary>
-    public static CartridgeDoorHeader CrocomireEscape1 { get; } = DoorDefinitions.Find(nameof(CrocomireEscape1));
+    /// <summary>The door from the Crocomire Escape room to the Crocomire Speedway room.</summary>
+    public static DoorDefinition CrocomireEscapeToCrocomireSpeedway { get; } = new("CrocomireEscapeToCrocomireSpeedway", RoomDefinitions.CrocomireSpeedway, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(193, 6), new(12, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_HiJumpETank_0</c> door.</summary>
-    public static CartridgeDoorHeader HiJumpETank0 { get; } = DoorDefinitions.Find(nameof(HiJumpETank0));
+    /// <summary>The door from the Hi Jump Energy Tank room to the Business Center room.</summary>
+    public static DoorDefinition HiJumpEnergyTankToBusinessCenter { get; } = new("HiJumpEnergyTankToBusinessCenter", RoomDefinitions.BusinessCenter, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 86), new(0, 5), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_HiJumpETank_1</c> door.</summary>
-    public static CartridgeDoorHeader HiJumpETank1 { get; } = DoorDefinitions.Find(nameof(HiJumpETank1));
+    /// <summary>The door from the Hi Jump Energy Tank room to the Hi Jump Boots room.</summary>
+    public static DoorDefinition HiJumpEnergyTankToHiJumpBoots { get; } = new("HiJumpEnergyTankToHiJumpBoots", RoomDefinitions.HiJumpBoots, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(14, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_PostCrocFarming_0</c> door.</summary>
-    public static CartridgeDoorHeader PostCrocFarming0 { get; } = DoorDefinitions.Find(nameof(PostCrocFarming0));
+    /// <summary>The door from the Post Crocomire Farming room to the Crocomire room.</summary>
+    public static DoorDefinition PostCrocomireFarmingToCrocomire { get; } = new("PostCrocomireFarmingToCrocomire", RoomDefinitions.Crocomire, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.CrocomireOpensScreens0x0And1x0TopAligned);
 
-    /// <summary>The <c>Door_PostCrocFarming_1</c> door.</summary>
-    public static CartridgeDoorHeader PostCrocFarming1 { get; } = DoorDefinitions.Find(nameof(PostCrocFarming1));
+    /// <summary>The door from the Post Crocomire Farming room to the Post Crocomire Power Bombs room.</summary>
+    public static DoorDefinition PostCrocomireFarmingToPostCrocomirePowerBombs { get; } = new("PostCrocomireFarmingToPostCrocomirePowerBombs", RoomDefinitions.PostCrocomirePowerBombs, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(14, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_PostCrocFarming_2</c> door.</summary>
-    public static CartridgeDoorHeader PostCrocFarming2 { get; } = DoorDefinitions.Find(nameof(PostCrocFarming2));
+    /// <summary>The door from the Post Crocomire Farming room to the Post Crocomire Shaft room.</summary>
+    public static DoorDefinition PostCrocomireFarmingToPostCrocomireShaft { get; } = new("PostCrocomireFarmingToPostCrocomireShaft", RoomDefinitions.PostCrocomireShaft, new(DoorDirection.Down, DoorClosingBehavior.BlueDoorCloses), new(6, 2), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_PostCrocFarming_3</c> door.</summary>
-    public static CartridgeDoorHeader PostCrocFarming3 { get; } = DoorDefinitions.Find(nameof(PostCrocFarming3));
+    /// <summary>The door from the Post Crocomire Farming room to the Post Crocomire Save room.</summary>
+    public static DoorDefinition PostCrocomireFarmingToPostCrocomireSave { get; } = new("PostCrocomireFarmingToPostCrocomireSave", RoomDefinitions.PostCrocomireSave, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_PostCrocSave_0</c> door.</summary>
-    public static CartridgeDoorHeader PostCrocSave0 { get; } = DoorDefinitions.Find(nameof(PostCrocSave0));
+    /// <summary>The door from the Post Crocomire Save room to the Post Crocomire Farming room.</summary>
+    public static DoorDefinition PostCrocomireSaveToPostCrocomireFarming { get; } = new("PostCrocomireSaveToPostCrocomireFarming", RoomDefinitions.PostCrocomireFarming, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(30, 22), new(1, 1), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_PostCrocPowerBombs_0</c> door.</summary>
-    public static CartridgeDoorHeader PostCrocPowerBombs0 { get; } = DoorDefinitions.Find(nameof(PostCrocPowerBombs0));
+    /// <summary>The door from the Post Crocomire Power Bombs room to the Post Crocomire Farming room.</summary>
+    public static DoorDefinition PostCrocomirePowerBombsToPostCrocomireFarming { get; } = new("PostCrocomirePowerBombsToPostCrocomireFarming", RoomDefinitions.PostCrocomireFarming, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_PostCrocShaft_0</c> door.</summary>
-    public static CartridgeDoorHeader PostCrocShaft0 { get; } = DoorDefinitions.Find(nameof(PostCrocShaft0));
+    /// <summary>The door from the Post Crocomire Shaft room to the Post Crocomire Farming room.</summary>
+    public static DoorDefinition PostCrocomireShaftToPostCrocomireFarming { get; } = new("PostCrocomireShaftToPostCrocomireFarming", RoomDefinitions.PostCrocomireFarming, new(DoorDirection.Up, DoorClosingBehavior.BlueDoorCloses), new(6, 29), new(0, 1), DoorSamusSpeed.PixelsPerStep(1, 3, 4), DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_PostCrocShaft_1</c> door.</summary>
-    public static CartridgeDoorHeader PostCrocShaft1 { get; } = DoorDefinitions.Find(nameof(PostCrocShaft1));
+    /// <summary>The door from the Post Crocomire Shaft room to the Grapple Tutorial 3 room.</summary>
+    public static DoorDefinition PostCrocomireShaftToGrappleTutorial3 { get; } = new("PostCrocomireShaftToGrappleTutorial3", RoomDefinitions.GrappleTutorial3, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(46, 6), new(2, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_PostCrocShaft_2</c> door.</summary>
-    public static CartridgeDoorHeader PostCrocShaft2 { get; } = DoorDefinitions.Find(nameof(PostCrocShaft2));
+    /// <summary>The door from the Post Crocomire Shaft room to the Post Crocomire Missile room.</summary>
+    public static DoorDefinition PostCrocomireShaftToPostCrocomireMissile { get; } = new("PostCrocomireShaftToPostCrocomireMissile", RoomDefinitions.PostCrocomireMissile, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_PostCrocShaft_3</c> door.</summary>
-    public static CartridgeDoorHeader PostCrocShaft3 { get; } = DoorDefinitions.Find(nameof(PostCrocShaft3));
+    /// <summary>The door from the Post Crocomire Shaft room to the Post Crocomire Jump room.</summary>
+    public static DoorDefinition PostCrocomireShaftToPostCrocomireJump { get; } = new("PostCrocomireShaftToPostCrocomireJump", RoomDefinitions.PostCrocomireJump, new(DoorDirection.Down, DoorClosingBehavior.BlueDoorCloses), new(102, 34), new(6, 2), DoorSamusSpeed.PixelsPerStep(1, 1, 4), DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_PostCrocMissile_0</c> door.</summary>
-    public static CartridgeDoorHeader PostCrocMissile0 { get; } = DoorDefinitions.Find(nameof(PostCrocMissile0));
+    /// <summary>The door from the Post Crocomire Missile room to the Post Crocomire Shaft room.</summary>
+    public static DoorDefinition PostCrocomireMissileToPostCrocomireShaft { get; } = new("PostCrocomireMissileToPostCrocomireShaft", RoomDefinitions.PostCrocomireShaft, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(14, 54), new(0, 3), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_GrappleTutorial3_0</c> door.</summary>
-    public static CartridgeDoorHeader GrappleTutorial30 { get; } = DoorDefinitions.Find(nameof(GrappleTutorial30));
+    /// <summary>The door from the Grapple Tutorial 3 room to the Grapple Tutorial 2 room.</summary>
+    public static DoorDefinition GrappleTutorial3ToGrappleTutorial2 { get; } = new("GrappleTutorial3ToGrappleTutorial2", RoomDefinitions.GrappleTutorial2, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(14, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_GrappleTutorial3_1</c> door.</summary>
-    public static CartridgeDoorHeader GrappleTutorial31 { get; } = DoorDefinitions.Find(nameof(GrappleTutorial31));
+    /// <summary>The door from the Grapple Tutorial 3 room to the Post Crocomire Shaft room.</summary>
+    public static DoorDefinition GrappleTutorial3ToPostCrocomireShaft { get; } = new("GrappleTutorial3ToPostCrocomireShaft", RoomDefinitions.PostCrocomireShaft, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_PostCrocJump_0</c> door.</summary>
-    public static CartridgeDoorHeader PostCrocJump0 { get; } = DoorDefinitions.Find(nameof(PostCrocJump0));
+    /// <summary>The door from the Post Crocomire Jump room to the Post Crocomire Shaft room.</summary>
+    public static DoorDefinition PostCrocomireJumpToPostCrocomireShaft { get; } = new("PostCrocomireJumpToPostCrocomireShaft", RoomDefinitions.PostCrocomireShaft, new(DoorDirection.Up, DoorClosingBehavior.BlueDoorCloses), new(6, 77), new(0, 4), DoorSamusSpeed.PixelsPerStep(1, 3, 4), DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_PostCrocJump_1</c> door.</summary>
-    public static CartridgeDoorHeader PostCrocJump1 { get; } = DoorDefinitions.Find(nameof(PostCrocJump1));
+    /// <summary>The door from the Post Crocomire Jump room to the Grapple Beam room.</summary>
+    public static DoorDefinition PostCrocomireJumpToGrappleBeam { get; } = new("PostCrocomireJumpToGrappleBeam", RoomDefinitions.GrappleBeam, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(14, 38), new(0, 2), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_GrappleTutorial2_0</c> door.</summary>
-    public static CartridgeDoorHeader GrappleTutorial20 { get; } = DoorDefinitions.Find(nameof(GrappleTutorial20));
+    /// <summary>The door from the Grapple Tutorial 2 room to the Grapple Tutorial 1 room.</summary>
+    public static DoorDefinition GrappleTutorial2ToGrappleTutorial1 { get; } = new("GrappleTutorial2ToGrappleTutorial1", RoomDefinitions.GrappleTutorial1, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(30, 6), new(1, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_GrappleTutorial2_1</c> door.</summary>
-    public static CartridgeDoorHeader GrappleTutorial21 { get; } = DoorDefinitions.Find(nameof(GrappleTutorial21));
+    /// <summary>The door from the Grapple Tutorial 2 room to the Grapple Tutorial 3 room.</summary>
+    public static DoorDefinition GrappleTutorial2ToGrappleTutorial3 { get; } = new("GrappleTutorial2ToGrappleTutorial3", RoomDefinitions.GrappleTutorial3, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_GrappleTutorial1_0</c> door.</summary>
-    public static CartridgeDoorHeader GrappleTutorial10 { get; } = DoorDefinitions.Find(nameof(GrappleTutorial10));
+    /// <summary>The door from the Grapple Tutorial 1 room to the Grapple Beam room.</summary>
+    public static DoorDefinition GrappleTutorial1ToGrappleBeam { get; } = new("GrappleTutorial1ToGrappleBeam", RoomDefinitions.GrappleBeam, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(14, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_GrappleTutorial1_1</c> door.</summary>
-    public static CartridgeDoorHeader GrappleTutorial11 { get; } = DoorDefinitions.Find(nameof(GrappleTutorial11));
+    /// <summary>The door from the Grapple Tutorial 1 room to the Grapple Tutorial 2 room.</summary>
+    public static DoorDefinition GrappleTutorial1ToGrappleTutorial2 { get; } = new("GrappleTutorial1ToGrappleTutorial2", RoomDefinitions.GrappleTutorial2, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 38), new(0, 2), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_GrappleBeam_0</c> door.</summary>
-    public static CartridgeDoorHeader GrappleBeam0 { get; } = DoorDefinitions.Find(nameof(GrappleBeam0));
+    /// <summary>The door from the Grapple Beam room to the Post Crocomire Jump room.</summary>
+    public static DoorDefinition GrappleBeamToPostCrocomireJump { get; } = new("GrappleBeamToPostCrocomireJump", RoomDefinitions.PostCrocomireJump, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 22), new(0, 1), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_GrappleBeam_1</c> door.</summary>
-    public static CartridgeDoorHeader GrappleBeam1 { get; } = DoorDefinitions.Find(nameof(GrappleBeam1));
+    /// <summary>The door from the Grapple Beam room to the Grapple Tutorial 1 room.</summary>
+    public static DoorDefinition GrappleBeamToGrappleTutorial1 { get; } = new("GrappleBeamToGrappleTutorial1", RoomDefinitions.GrappleTutorial1, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_NorfairReserveTank</c> door.</summary>
-    public static CartridgeDoorHeader NorfairReserveTank { get; } = DoorDefinitions.Find(nameof(NorfairReserveTank));
+    /// <summary>The Norfair Reserve Tank room's door.</summary>
+    public static DoorDefinition NorfairReserveTankToGreenBubblesMissiles { get; } = new("NorfairReserveTankToGreenBubblesMissiles", RoomDefinitions.GreenBubblesMissiles, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.GreenBubblesMissilesOpensScreen0x0TopAligned);
 
-    /// <summary>The <c>Door_GreenBubblesMissiles_0</c> door.</summary>
-    public static CartridgeDoorHeader GreenBubblesMissiles0 { get; } = DoorDefinitions.Find(nameof(GreenBubblesMissiles0));
+    /// <summary>The door from the Green Bubbles Missiles room to the Bubble Mountain room.</summary>
+    public static DoorDefinition GreenBubblesMissilesToBubbleMountain { get; } = new("GreenBubblesMissilesToBubbleMountain", RoomDefinitions.BubbleMountain, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_GreenBubblesMissiles_1</c> door.</summary>
-    public static CartridgeDoorHeader GreenBubblesMissiles1 { get; } = DoorDefinitions.Find(nameof(GreenBubblesMissiles1));
+    /// <summary>The door from the Green Bubbles Missiles room to the Norfair Reserve Tank room.</summary>
+    public static DoorDefinition GreenBubblesMissilesToNorfairReserveTank { get; } = new("GreenBubblesMissilesToNorfairReserveTank", RoomDefinitions.NorfairReserveTank, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(30, 6), new(1, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_BubbleMountain_0</c> door.</summary>
-    public static CartridgeDoorHeader BubbleMountain0 { get; } = DoorDefinitions.Find(nameof(BubbleMountain0));
+    /// <summary>The door from the Bubble Mountain room to the Green Bubbles Missiles room.</summary>
+    public static DoorDefinition BubbleMountainToGreenBubblesMissiles { get; } = new("BubbleMountainToGreenBubblesMissiles", RoomDefinitions.GreenBubblesMissiles, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(30, 6), new(1, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_BubbleMountain_1</c> door.</summary>
-    public static CartridgeDoorHeader BubbleMountain1 { get; } = DoorDefinitions.Find(nameof(BubbleMountain1));
+    /// <summary>The door from the Bubble Mountain room to the Rising Tide room.</summary>
+    public static DoorDefinition BubbleMountainToRisingTide { get; } = new("BubbleMountainToRisingTide", RoomDefinitions.RisingTide, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(78, 6), new(4, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_BubbleMountain_2</c> door.</summary>
-    public static CartridgeDoorHeader BubbleMountain2 { get; } = DoorDefinitions.Find(nameof(BubbleMountain2));
+    /// <summary>The door from the Bubble Mountain room to the Upper Norfair Farming room.</summary>
+    public static DoorDefinition BubbleMountainToUpperNorfairFarming { get; } = new("BubbleMountainToUpperNorfairFarming", RoomDefinitions.UpperNorfairFarming, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(30, 6), new(1, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_BubbleMountain_3</c> door.</summary>
-    public static CartridgeDoorHeader BubbleMountain3 { get; } = DoorDefinitions.Find(nameof(BubbleMountain3));
+    /// <summary>The door from the Bubble Mountain room to the Purple Shaft room.</summary>
+    public static DoorDefinition BubbleMountainToPurpleShaft { get; } = new("BubbleMountainToPurpleShaft", RoomDefinitions.PurpleShaft, new(DoorDirection.Down, DoorClosingBehavior.BlueDoorCloses), new(6, 2), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.PurpleShaftClosesScreen0x1OpensScreen0x0TopAligned);
 
-    /// <summary>The <c>Door_BubbleMountain_4</c> door.</summary>
-    public static CartridgeDoorHeader BubbleMountain4 { get; } = DoorDefinitions.Find(nameof(BubbleMountain4));
+    /// <summary>The door from the Bubble Mountain room to the Single Chamber room.</summary>
+    public static DoorDefinition BubbleMountainToSingleChamber { get; } = new("BubbleMountainToSingleChamber", RoomDefinitions.SingleChamber, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_BubbleMountain_5</c> door.</summary>
-    public static CartridgeDoorHeader BubbleMountain5 { get; } = DoorDefinitions.Find(nameof(BubbleMountain5));
+    /// <summary>The door from the Bubble Mountain room to the Bat Cave room.</summary>
+    public static DoorDefinition BubbleMountainToBatCave { get; } = new("BubbleMountainToBatCave", RoomDefinitions.BatCave, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 22), new(0, 1), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_BubbleMountain_6</c> door.</summary>
-    public static CartridgeDoorHeader BubbleMountain6 { get; } = DoorDefinitions.Find(nameof(BubbleMountain6));
+    /// <summary>The door from the Bubble Mountain room to the Bubble Mountain Save room.</summary>
+    public static DoorDefinition BubbleMountainToBubbleMountainSave { get; } = new("BubbleMountainToBubbleMountainSave", RoomDefinitions.BubbleMountainSave, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(14, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_SpeedBoosterHall_0</c> door.</summary>
-    public static CartridgeDoorHeader SpeedBoosterHall0 { get; } = DoorDefinitions.Find(nameof(SpeedBoosterHall0));
+    /// <summary>The door from the Speed Booster Hall room to the Bat Cave room.</summary>
+    public static DoorDefinition SpeedBoosterHallToBatCave { get; } = new("SpeedBoosterHallToBatCave", RoomDefinitions.BatCave, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(14, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.BatCaveClosesScreen0x1OpensScreen0x0TopAligned);
 
-    /// <summary>The <c>Door_SpeedBoosterHall_1</c> door.</summary>
-    public static CartridgeDoorHeader SpeedBoosterHall1 { get; } = DoorDefinitions.Find(nameof(SpeedBoosterHall1));
+    /// <summary>The door from the Speed Booster Hall room to the Speed Booster room.</summary>
+    public static DoorDefinition SpeedBoosterHallToSpeedBooster { get; } = new("SpeedBoosterHallToSpeedBooster", RoomDefinitions.SpeedBooster, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_SpeedBooster_0</c> door.</summary>
-    public static CartridgeDoorHeader SpeedBooster0 { get; } = DoorDefinitions.Find(nameof(SpeedBooster0));
+    /// <summary>The door from the Speed Booster room to the Speed Booster Hall room.</summary>
+    public static DoorDefinition SpeedBoosterToSpeedBoosterHall { get; } = new("SpeedBoosterToSpeedBoosterHall", RoomDefinitions.SpeedBoosterHall, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(190, 22), new(11, 1), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_SingleChamber_0</c> door.</summary>
-    public static CartridgeDoorHeader SingleChamber0 { get; } = DoorDefinitions.Find(nameof(SingleChamber0));
+    /// <summary>The door from the Single Chamber room to the Bubble Mountain room.</summary>
+    public static DoorDefinition SingleChamberToBubbleMountain { get; } = new("SingleChamberToBubbleMountain", RoomDefinitions.BubbleMountain, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(30, 22), new(1, 1), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_SingleChamber_1</c> door.</summary>
-    public static CartridgeDoorHeader SingleChamber1 { get; } = DoorDefinitions.Find(nameof(SingleChamber1));
+    /// <summary>The door from the Single Chamber room to the Double Chamber room, arriving at its upper doorway.</summary>
+    public static DoorDefinition SingleChamberToDoubleChamberUpper { get; } = new("SingleChamberToDoubleChamberUpper", RoomDefinitions.DoubleChamber, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_SingleChamber_2</c> door.</summary>
-    public static CartridgeDoorHeader SingleChamber2 { get; } = DoorDefinitions.Find(nameof(SingleChamber2));
+    /// <summary>The door from the Single Chamber room to the Double Chamber room, arriving at its lower doorway.</summary>
+    public static DoorDefinition SingleChamberToDoubleChamberLower { get; } = new("SingleChamberToDoubleChamberLower", RoomDefinitions.DoubleChamber, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 22), new(0, 1), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_SingleChamber_3</c> door.</summary>
-    public static CartridgeDoorHeader SingleChamber3 { get; } = DoorDefinitions.Find(nameof(SingleChamber3));
+    /// <summary>The door from the Single Chamber room to the Spiky Platforms Tunnel room.</summary>
+    public static DoorDefinition SingleChamberToSpikyPlatformsTunnel { get; } = new("SingleChamberToSpikyPlatformsTunnel", RoomDefinitions.SpikyPlatformsTunnel, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_SingleChamber_4</c> door.</summary>
-    public static CartridgeDoorHeader SingleChamber4 { get; } = DoorDefinitions.Find(nameof(SingleChamber4));
+    /// <summary>The door from the Single Chamber room to the Three Musketeers room.</summary>
+    public static DoorDefinition SingleChamberToThreeMusketeers { get; } = new("SingleChamberToThreeMusketeers", RoomDefinitions.ThreeMusketeers, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(17, 6), new(1, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_DoubleChamber_0</c> door.</summary>
-    public static CartridgeDoorHeader DoubleChamber0 { get; } = DoorDefinitions.Find(nameof(DoubleChamber0));
+    /// <summary>The door from the Double Chamber room to the Single Chamber room, arriving at its upper doorway.</summary>
+    public static DoorDefinition DoubleChamberToSingleChamberUpper { get; } = new("DoubleChamberToSingleChamberUpper", RoomDefinitions.SingleChamber, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(14, 22), new(0, 1), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_DoubleChamber_1</c> door.</summary>
-    public static CartridgeDoorHeader DoubleChamber1 { get; } = DoorDefinitions.Find(nameof(DoubleChamber1));
+    /// <summary>The door from the Double Chamber room to the Single Chamber room, arriving at its lower doorway.</summary>
+    public static DoorDefinition DoubleChamberToSingleChamberLower { get; } = new("DoubleChamberToSingleChamberLower", RoomDefinitions.SingleChamber, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(14, 38), new(0, 2), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_DoubleChamber_2</c> door.</summary>
-    public static CartridgeDoorHeader DoubleChamber2 { get; } = DoorDefinitions.Find(nameof(DoubleChamber2));
+    /// <summary>The door from the Double Chamber room to the Wave Beam room.</summary>
+    public static DoorDefinition DoubleChamberToWaveBeam { get; } = new("DoubleChamberToWaveBeam", RoomDefinitions.WaveBeam, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_WaveBeam_0</c> door.</summary>
-    public static CartridgeDoorHeader WaveBeam0 { get; } = DoorDefinitions.Find(nameof(WaveBeam0));
+    /// <summary>The door from the Wave Beam room to the Double Chamber room.</summary>
+    public static DoorDefinition WaveBeamToDoubleChamber { get; } = new("WaveBeamToDoubleChamber", RoomDefinitions.DoubleChamber, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(62, 6), new(3, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_SpikyPlatformsTunnel_0</c> door.</summary>
-    public static CartridgeDoorHeader SpikyPlatformsTunnel0 { get; } = DoorDefinitions.Find(nameof(SpikyPlatformsTunnel0));
+    /// <summary>The door from the Spiky Platforms Tunnel room to the Single Chamber room.</summary>
+    public static DoorDefinition SpikyPlatformsTunnelToSingleChamber { get; } = new("SpikyPlatformsTunnelToSingleChamber", RoomDefinitions.SingleChamber, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(14, 54), new(0, 3), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_SpikyPlatformsTunnel_1</c> door.</summary>
-    public static CartridgeDoorHeader SpikyPlatformsTunnel1 { get; } = DoorDefinitions.Find(nameof(SpikyPlatformsTunnel1));
+    /// <summary>The door from the Spiky Platforms Tunnel room to the Volcano room.</summary>
+    public static DoorDefinition SpikyPlatformsTunnelToVolcano { get; } = new("SpikyPlatformsTunnelToVolcano", RoomDefinitions.Volcano, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(33, 6), new(2, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_Volcano_0</c> door.</summary>
-    public static CartridgeDoorHeader Volcano0 { get; } = DoorDefinitions.Find(nameof(Volcano0));
+    /// <summary>The door from the Volcano room to the Spiky Platforms Tunnel room.</summary>
+    public static DoorDefinition VolcanoToSpikyPlatformsTunnel { get; } = new("VolcanoToSpikyPlatformsTunnel", RoomDefinitions.SpikyPlatformsTunnel, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(62, 6), new(3, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_Volcano_1</c> door.</summary>
-    public static CartridgeDoorHeader Volcano1 { get; } = DoorDefinitions.Find(nameof(Volcano1));
+    /// <summary>The door from the Volcano room to the Kronic Boost room.</summary>
+    public static DoorDefinition VolcanoToKronicBoost { get; } = new("VolcanoToKronicBoost", RoomDefinitions.KronicBoost, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(30, 6), new(1, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_KronicBoost_0</c> door.</summary>
-    public static CartridgeDoorHeader KronicBoost0 { get; } = DoorDefinitions.Find(nameof(KronicBoost0));
+    /// <summary>The door from the Kronic Boost room to the Magdollite Tunnel room.</summary>
+    public static DoorDefinition KronicBoostToMagdolliteTunnel { get; } = new("KronicBoostToMagdolliteTunnel", RoomDefinitions.MagdolliteTunnel, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(46, 6), new(2, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_KronicBoost_1</c> door.</summary>
-    public static CartridgeDoorHeader KronicBoost1 { get; } = DoorDefinitions.Find(nameof(KronicBoost1));
+    /// <summary>The door from the Kronic Boost room to the Volcano room.</summary>
+    public static DoorDefinition KronicBoostToVolcano { get; } = new("KronicBoostToVolcano", RoomDefinitions.Volcano, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 38), new(0, 2), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.VolcanoClosesScreen2x2OpensScreens0x2And1x2TopAligned);
 
-    /// <summary>The <c>Door_KronicBoost_2</c> door.</summary>
-    public static CartridgeDoorHeader KronicBoost2 { get; } = DoorDefinitions.Find(nameof(KronicBoost2));
+    /// <summary>The door from the Kronic Boost room to the Lava Dive room.</summary>
+    public static DoorDefinition KronicBoostToLavaDive { get; } = new("KronicBoostToLavaDive", RoomDefinitions.LavaDive, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(62, 6), new(3, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_KronicBoost_3</c> door.</summary>
-    public static CartridgeDoorHeader KronicBoost3 { get; } = DoorDefinitions.Find(nameof(KronicBoost3));
+    /// <summary>The door from the Kronic Boost room to the Spiky Acid Snakes Tunnel room.</summary>
+    public static DoorDefinition KronicBoostToSpikyAcidSnakesTunnel { get; } = new("KronicBoostToSpikyAcidSnakesTunnel", RoomDefinitions.SpikyAcidSnakesTunnel, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(62, 6), new(3, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_MagdolliteTunnel_0</c> door.</summary>
-    public static CartridgeDoorHeader MagdolliteTunnel0 { get; } = DoorDefinitions.Find(nameof(MagdolliteTunnel0));
+    /// <summary>The door from the Magdollite Tunnel room to the Purple Shaft room.</summary>
+    public static DoorDefinition MagdolliteTunnelToPurpleShaft { get; } = new("MagdolliteTunnelToPurpleShaft", RoomDefinitions.PurpleShaft, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(14, 38), new(0, 2), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_MagdolliteTunnel_1</c> door.</summary>
-    public static CartridgeDoorHeader MagdolliteTunnel1 { get; } = DoorDefinitions.Find(nameof(MagdolliteTunnel1));
+    /// <summary>The door from the Magdollite Tunnel room to the Kronic Boost room.</summary>
+    public static DoorDefinition MagdolliteTunnelToKronicBoost { get; } = new("MagdolliteTunnelToKronicBoost", RoomDefinitions.KronicBoost, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(17, 6), new(1, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_PurpleShaft_0</c> door.</summary>
-    public static CartridgeDoorHeader PurpleShaft0 { get; } = DoorDefinitions.Find(nameof(PurpleShaft0));
+    /// <summary>The door from the Purple Shaft room to the Bubble Mountain room.</summary>
+    public static DoorDefinition PurpleShaftToBubbleMountain { get; } = new("PurpleShaftToBubbleMountain", RoomDefinitions.BubbleMountain, new(DoorDirection.Up, DoorClosingBehavior.BlueDoorCloses), new(6, 61), new(0, 3), DoorSamusSpeed.PixelsPerStep(1, 3, 4), DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_PurpleShaft_1</c> door.</summary>
-    public static CartridgeDoorHeader PurpleShaft1 { get; } = DoorDefinitions.Find(nameof(PurpleShaft1));
+    /// <summary>The door from the Purple Shaft room to the Magdollite Tunnel room.</summary>
+    public static DoorDefinition PurpleShaftToMagdolliteTunnel { get; } = new("PurpleShaftToMagdolliteTunnel", RoomDefinitions.MagdolliteTunnel, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_PurpleShaft_2</c> door.</summary>
-    public static CartridgeDoorHeader PurpleShaft2 { get; } = DoorDefinitions.Find(nameof(PurpleShaft2));
+    /// <summary>The door from the Purple Shaft room to the Purple Farming room.</summary>
+    public static DoorDefinition PurpleShaftToPurpleFarming { get; } = new("PurpleShaftToPurpleFarming", RoomDefinitions.PurpleFarming, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_LavaDive_0</c> door.</summary>
-    public static CartridgeDoorHeader LavaDive0 { get; } = DoorDefinitions.Find(nameof(LavaDive0));
+    /// <summary>The door from the Lava Dive room to the Kronic Boost room.</summary>
+    public static DoorDefinition LavaDiveToKronicBoost { get; } = new("LavaDiveToKronicBoost", RoomDefinitions.KronicBoost, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(17, 38), new(1, 2), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_LavaDive_1</c> door.</summary>
-    public static CartridgeDoorHeader LavaDive1 { get; } = DoorDefinitions.Find(nameof(LavaDive1));
+    /// <summary>The door from the Lava Dive room to the Lower Norfair Elevator room.</summary>
+    public static DoorDefinition LavaDiveToLowerNorfairElevator { get; } = new("LavaDiveToLowerNorfairElevator", RoomDefinitions.LowerNorfairElevator, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(14, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_LowerNorfairElev_0</c> door.</summary>
-    public static CartridgeDoorHeader LowerNorfairElev0 { get; } = DoorDefinitions.Find(nameof(LowerNorfairElev0));
+    /// <summary>The door from the Lower Norfair Elevator room to the Lava Dive room.</summary>
+    public static DoorDefinition LowerNorfairElevatorToLavaDive { get; } = new("LowerNorfairElevatorToLavaDive", RoomDefinitions.LavaDive, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_LowerNorfairElev_1</c> door.</summary>
-    public static CartridgeDoorHeader LowerNorfairElev1 { get; } = DoorDefinitions.Find(nameof(LowerNorfairElev1));
+    /// <summary>The door from the Lower Norfair Elevator room to the Main Hall room.</summary>
+    public static DoorDefinition LowerNorfairElevatorToMainHall { get; } = new("LowerNorfairElevatorToMainHall", RoomDefinitions.MainHall, new(DoorDirection.Down, DoorClosingBehavior.None), null, new(4, 0), DoorSamusSpeed.None, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_LowerNorfairElev_3</c> door.</summary>
-    public static CartridgeDoorHeader LowerNorfairElev3 { get; } = DoorDefinitions.Find(nameof(LowerNorfairElev3));
+    /// <summary>The door from the Lower Norfair Elevator room to the Lower Norfair Elevator Save room.</summary>
+    public static DoorDefinition LowerNorfairElevatorToLowerNorfairElevatorSave { get; } = new("LowerNorfairElevatorToLowerNorfairElevatorSave", RoomDefinitions.LowerNorfairElevatorSave, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(14, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_UpperNorfairFarming_0</c> door.</summary>
-    public static CartridgeDoorHeader UpperNorfairFarming0 { get; } = DoorDefinitions.Find(nameof(UpperNorfairFarming0));
+    /// <summary>The door from the Upper Norfair Farming room to the Frog Speedway room.</summary>
+    public static DoorDefinition UpperNorfairFarmingToFrogSpeedway { get; } = new("UpperNorfairFarmingToFrogSpeedway", RoomDefinitions.FrogSpeedway, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(126, 6), new(7, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_UpperNorfairFarming_1</c> door.</summary>
-    public static CartridgeDoorHeader UpperNorfairFarming1 { get; } = DoorDefinitions.Find(nameof(UpperNorfairFarming1));
+    /// <summary>The door from the Upper Norfair Farming room to the Bubble Mountain room.</summary>
+    public static DoorDefinition UpperNorfairFarmingToBubbleMountain { get; } = new("UpperNorfairFarmingToBubbleMountain", RoomDefinitions.BubbleMountain, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 54), new(0, 3), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_UpperNorfairFarming_2</c> door.</summary>
-    public static CartridgeDoorHeader UpperNorfairFarming2 { get; } = DoorDefinitions.Find(nameof(UpperNorfairFarming2));
+    /// <summary>The door from the Upper Norfair Farming room to the Red Pirate Shaft room.</summary>
+    public static DoorDefinition UpperNorfairFarmingToRedPirateShaft { get; } = new("UpperNorfairFarmingToRedPirateShaft", RoomDefinitions.RedPirateShaft, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(14, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_RisingTide_0</c> door.</summary>
-    public static CartridgeDoorHeader RisingTide0 { get; } = DoorDefinitions.Find(nameof(RisingTide0));
+    /// <summary>The door from the Rising Tide room to the Cathedral room.</summary>
+    public static DoorDefinition RisingTideToCathedral { get; } = new("RisingTideToCathedral", RoomDefinitions.Cathedral, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(46, 22), new(2, 1), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_RisingTide_1</c> door.</summary>
-    public static CartridgeDoorHeader RisingTide1 { get; } = DoorDefinitions.Find(nameof(RisingTide1));
+    /// <summary>The door from the Rising Tide room to the Bubble Mountain room.</summary>
+    public static DoorDefinition RisingTideToBubbleMountain { get; } = new("RisingTideToBubbleMountain", RoomDefinitions.BubbleMountain, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 38), new(0, 2), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_AcidSnakesTunnel_0</c> door.</summary>
-    public static CartridgeDoorHeader AcidSnakesTunnel0 { get; } = DoorDefinitions.Find(nameof(AcidSnakesTunnel0));
+    /// <summary>The door from the Acid Snakes Tunnel room to the Crocomire Speedway room.</summary>
+    public static DoorDefinition AcidSnakesTunnelToCrocomireSpeedway { get; } = new("AcidSnakesTunnelToCrocomireSpeedway", RoomDefinitions.CrocomireSpeedway, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(206, 38), new(12, 2), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_AcidSnakesTunnel_1</c> door.</summary>
-    public static CartridgeDoorHeader AcidSnakesTunnel1 { get; } = DoorDefinitions.Find(nameof(AcidSnakesTunnel1));
+    /// <summary>The door from the Acid Snakes Tunnel room to the Upper Norfair Refill room.</summary>
+    public static DoorDefinition AcidSnakesTunnelToUpperNorfairRefill { get; } = new("AcidSnakesTunnelToUpperNorfairRefill", RoomDefinitions.UpperNorfairRefill, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_AcidSnakesTunnel_2</c> door.</summary>
-    public static CartridgeDoorHeader AcidSnakesTunnel2 { get; } = DoorDefinitions.Find(nameof(AcidSnakesTunnel2));
+    /// <summary>The door from the Acid Snakes Tunnel room to the Red Pirate Shaft room.</summary>
+    public static DoorDefinition AcidSnakesTunnelToRedPirateShaft { get; } = new("AcidSnakesTunnelToRedPirateShaft", RoomDefinitions.RedPirateShaft, new(DoorDirection.Up, DoorClosingBehavior.BlueDoorCloses), new(6, 45), new(0, 2), DoorSamusSpeed.PixelsPerStep(2), DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_SpikyAcidSnakesTunnel_0</c> door.</summary>
-    public static CartridgeDoorHeader SpikyAcidSnakesTunnel0 { get; } = DoorDefinitions.Find(nameof(SpikyAcidSnakesTunnel0));
+    /// <summary>The door from the Spiky Acid Snakes Tunnel room to the Upper Norfair Refill room.</summary>
+    public static DoorDefinition SpikyAcidSnakesTunnelToUpperNorfairRefill { get; } = new("SpikyAcidSnakesTunnelToUpperNorfairRefill", RoomDefinitions.UpperNorfairRefill, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(14, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_SpikyAcidSnakesTunnel_1</c> door.</summary>
-    public static CartridgeDoorHeader SpikyAcidSnakesTunnel1 { get; } = DoorDefinitions.Find(nameof(SpikyAcidSnakesTunnel1));
+    /// <summary>The door from the Spiky Acid Snakes Tunnel room to the Kronic Boost room.</summary>
+    public static DoorDefinition SpikyAcidSnakesTunnelToKronicBoost { get; } = new("SpikyAcidSnakesTunnelToKronicBoost", RoomDefinitions.KronicBoost, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 22), new(0, 1), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.KronicBoostClosesScreen1x1OpensScreen0x1TopAligned);
 
-    /// <summary>The <c>Door_UpperNorfairRefill_0</c> door.</summary>
-    public static CartridgeDoorHeader UpperNorfairRefill0 { get; } = DoorDefinitions.Find(nameof(UpperNorfairRefill0));
+    /// <summary>The door from the Upper Norfair Refill room to the Acid Snakes Tunnel room.</summary>
+    public static DoorDefinition UpperNorfairRefillToAcidSnakesTunnel { get; } = new("UpperNorfairRefillToAcidSnakesTunnel", RoomDefinitions.AcidSnakesTunnel, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(62, 6), new(3, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_UpperNorfairRefill_1</c> door.</summary>
-    public static CartridgeDoorHeader UpperNorfairRefill1 { get; } = DoorDefinitions.Find(nameof(UpperNorfairRefill1));
+    /// <summary>The door from the Upper Norfair Refill room to the Spiky Acid Snakes Tunnel room.</summary>
+    public static DoorDefinition UpperNorfairRefillToSpikyAcidSnakesTunnel { get; } = new("UpperNorfairRefillToSpikyAcidSnakesTunnel", RoomDefinitions.SpikyAcidSnakesTunnel, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_PurpleFarming_0</c> door.</summary>
-    public static CartridgeDoorHeader PurpleFarming0 { get; } = DoorDefinitions.Find(nameof(PurpleFarming0));
+    /// <summary>The door from the Purple Farming room to the Purple Shaft room.</summary>
+    public static DoorDefinition PurpleFarmingToPurpleShaft { get; } = new("PurpleFarmingToPurpleShaft", RoomDefinitions.PurpleShaft, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(14, 22), new(0, 1), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_BatCave_0</c> door.</summary>
-    public static CartridgeDoorHeader BatCave0 { get; } = DoorDefinitions.Find(nameof(BatCave0));
+    /// <summary>The door from the Bat Cave room to the Bubble Mountain room.</summary>
+    public static DoorDefinition BatCaveToBubbleMountain { get; } = new("BatCaveToBubbleMountain", RoomDefinitions.BubbleMountain, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(30, 6), new(1, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_BatCave_1</c> door.</summary>
-    public static CartridgeDoorHeader BatCave1 { get; } = DoorDefinitions.Find(nameof(BatCave1));
+    /// <summary>The door from the Bat Cave room to the Speed Booster Hall room.</summary>
+    public static DoorDefinition BatCaveToSpeedBoosterHall { get; } = new("BatCaveToSpeedBoosterHall", RoomDefinitions.SpeedBoosterHall, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_NorfairMap_0</c> door.</summary>
-    public static CartridgeDoorHeader NorfairMap0 { get; } = DoorDefinitions.Find(nameof(NorfairMap0));
+    /// <summary>The door from the Norfair Map room to the Business Center room.</summary>
+    public static DoorDefinition NorfairMapToBusinessCenter { get; } = new("NorfairMapToBusinessCenter", RoomDefinitions.BusinessCenter, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 70), new(0, 4), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_BubbleMountainSave_0</c> door.</summary>
-    public static CartridgeDoorHeader BubbleMountainSave0 { get; } = DoorDefinitions.Find(nameof(BubbleMountainSave0));
+    /// <summary>The door from the Bubble Mountain Save room to the Bubble Mountain room.</summary>
+    public static DoorDefinition BubbleMountainSaveToBubbleMountain { get; } = new("BubbleMountainSaveToBubbleMountain", RoomDefinitions.BubbleMountain, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 22), new(0, 1), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_FrogSpeedway_0</c> door.</summary>
-    public static CartridgeDoorHeader FrogSpeedway0 { get; } = DoorDefinitions.Find(nameof(FrogSpeedway0));
+    /// <summary>The door from the Frog Speedway room to the Frog Save room.</summary>
+    public static DoorDefinition FrogSpeedwayToFrogSave { get; } = new("FrogSpeedwayToFrogSave", RoomDefinitions.FrogSave, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(14, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_FrogSpeedway_1</c> door.</summary>
-    public static CartridgeDoorHeader FrogSpeedway1 { get; } = DoorDefinitions.Find(nameof(FrogSpeedway1));
+    /// <summary>The door from the Frog Speedway room to the Upper Norfair Farming room.</summary>
+    public static DoorDefinition FrogSpeedwayToUpperNorfairFarming { get; } = new("FrogSpeedwayToUpperNorfairFarming", RoomDefinitions.UpperNorfairFarming, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_RedPirateShaft_0</c> door.</summary>
-    public static CartridgeDoorHeader RedPirateShaft0 { get; } = DoorDefinitions.Find(nameof(RedPirateShaft0));
+    /// <summary>The door from the Red Pirate Shaft room to the Upper Norfair Farming room.</summary>
+    public static DoorDefinition RedPirateShaftToUpperNorfairFarming { get; } = new("RedPirateShaftToUpperNorfairFarming", RoomDefinitions.UpperNorfairFarming, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 22), new(0, 1), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_RedPirateShaft_1</c> door.</summary>
-    public static CartridgeDoorHeader RedPirateShaft1 { get; } = DoorDefinitions.Find(nameof(RedPirateShaft1));
+    /// <summary>The door from the Red Pirate Shaft room to the Acid Snakes Tunnel room.</summary>
+    public static DoorDefinition RedPirateShaftToAcidSnakesTunnel { get; } = new("RedPirateShaftToAcidSnakesTunnel", RoomDefinitions.AcidSnakesTunnel, new(DoorDirection.Down, DoorClosingBehavior.BlueDoorCloses), new(54, 2), new(3, 0), DoorSamusSpeed.PixelsPerStep(1, 1, 4), DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_FrogSave_0</c> door.</summary>
-    public static CartridgeDoorHeader FrogSave0 { get; } = DoorDefinitions.Find(nameof(FrogSave0));
+    /// <summary>The door from the Frog Save room to the Frog Speedway room.</summary>
+    public static DoorDefinition FrogSaveToFrogSpeedway { get; } = new("FrogSaveToFrogSpeedway", RoomDefinitions.FrogSpeedway, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_FrogSave_1</c> door.</summary>
-    public static CartridgeDoorHeader FrogSave1 { get; } = DoorDefinitions.Find(nameof(FrogSave1));
+    /// <summary>The door from the Frog Save room to the Business Center room.</summary>
+    public static DoorDefinition FrogSaveToBusinessCenter { get; } = new("FrogSaveToBusinessCenter", RoomDefinitions.BusinessCenter, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(14, 86), new(0, 5), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_CrocomireSave_0</c> door.</summary>
-    public static CartridgeDoorHeader CrocomireSave0 { get; } = DoorDefinitions.Find(nameof(CrocomireSave0));
+    /// <summary>The door from the Crocomire Save room to the Crocomire Speedway room.</summary>
+    public static DoorDefinition CrocomireSaveToCrocomireSpeedway { get; } = new("CrocomireSaveToCrocomireSpeedway", RoomDefinitions.CrocomireSpeedway, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(174, 22), new(12, 1), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_LNElevSave_0</c> door.</summary>
-    public static CartridgeDoorHeader LNElevSave0 { get; } = DoorDefinitions.Find(nameof(LNElevSave0));
+    /// <summary>The door from the Lower Norfair Elevator Save room to the Lower Norfair Elevator room.</summary>
+    public static DoorDefinition LowerNorfairElevatorSaveToLowerNorfairElevator { get; } = new("LowerNorfairElevatorSaveToLowerNorfairElevator", RoomDefinitions.LowerNorfairElevator, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_AcidStatue_0</c> door.</summary>
-    public static CartridgeDoorHeader AcidStatue0 { get; } = DoorDefinitions.Find(nameof(AcidStatue0));
+    /// <summary>The door from the Acid Statue room to the Golden Torizo room.</summary>
+    public static DoorDefinition AcidStatueToGoldenTorizo { get; } = new("AcidStatueToGoldenTorizo", RoomDefinitions.GoldenTorizo, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.GoldenTorizoClosesScreens1x0And0x1And1x1OpensScreen0x0TopAligned);
 
-    /// <summary>The <c>Door_AcidStatue_1</c> door.</summary>
-    public static CartridgeDoorHeader AcidStatue1 { get; } = DoorDefinitions.Find(nameof(AcidStatue1));
+    /// <summary>The door from the Acid Statue room to the Main Hall room.</summary>
+    public static DoorDefinition AcidStatueToMainHall { get; } = new("AcidStatueToMainHall", RoomDefinitions.MainHall, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 38), new(0, 2), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_MainHall_0</c> door.</summary>
-    public static CartridgeDoorHeader MainHall0 { get; } = DoorDefinitions.Find(nameof(MainHall0));
+    /// <summary>The door from the Main Hall room to the Acid Statue room.</summary>
+    public static DoorDefinition MainHallToAcidStatue { get; } = new("MainHallToAcidStatue", RoomDefinitions.AcidStatue, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(30, 6), new(1, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_MainHall_1</c> door.</summary>
-    public static CartridgeDoorHeader MainHall1 { get; } = DoorDefinitions.Find(nameof(MainHall1));
+    /// <summary>The door from the Main Hall room to the Fast Pillars Setup room.</summary>
+    public static DoorDefinition MainHallToFastPillarsSetup { get; } = new("MainHallToFastPillarsSetup", RoomDefinitions.FastPillarsSetup, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 22), new(0, 1), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_MainHall_2</c> door.</summary>
-    public static CartridgeDoorHeader MainHall2 { get; } = DoorDefinitions.Find(nameof(MainHall2));
+    /// <summary>The door from the Main Hall room to the Lower Norfair Elevator room.</summary>
+    public static DoorDefinition MainHallToLowerNorfairElevator { get; } = new("MainHallToLowerNorfairElevator", RoomDefinitions.LowerNorfairElevator, new(DoorDirection.Up, DoorClosingBehavior.None), null, new(0, 0), DoorSamusSpeed.None, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_GoldenTorizo_0</c> door.</summary>
-    public static CartridgeDoorHeader GoldenTorizo0 { get; } = DoorDefinitions.Find(nameof(GoldenTorizo0));
+    /// <summary>The door from the Golden Torizo room to the Acid Statue room.</summary>
+    public static DoorDefinition GoldenTorizoToAcidStatue { get; } = new("GoldenTorizoToAcidStatue", RoomDefinitions.AcidStatue, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(46, 38), new(2, 2), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.AcidStatueClosesScreens0x1And1x1OpensScreens0x2And1x2And2x2TopAligned);
 
-    /// <summary>The <c>Door_GoldenTorizo_1</c> door.</summary>
-    public static CartridgeDoorHeader GoldenTorizo1 { get; } = DoorDefinitions.Find(nameof(GoldenTorizo1));
+    /// <summary>The door from the Golden Torizo room to the Screw Attack room.</summary>
+    public static DoorDefinition GoldenTorizoToScrewAttack { get; } = new("GoldenTorizoToScrewAttack", RoomDefinitions.ScrewAttack, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 38), new(0, 2), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_FastRipper_0</c> door.</summary>
-    public static CartridgeDoorHeader FastRipper0 { get; } = DoorDefinitions.Find(nameof(FastRipper0));
+    /// <summary>The door from the Fast Ripper room to the Screw Attack room.</summary>
+    public static DoorDefinition FastRipperToScrewAttack { get; } = new("FastRipperToScrewAttack", RoomDefinitions.ScrewAttack, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(14, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_FastRipper_1</c> door.</summary>
-    public static CartridgeDoorHeader FastRipper1 { get; } = DoorDefinitions.Find(nameof(FastRipper1));
+    /// <summary>The door from the Fast Ripper room to the Fast Pillars Setup room.</summary>
+    public static DoorDefinition FastRipperToFastPillarsSetup { get; } = new("FastRipperToFastPillarsSetup", RoomDefinitions.FastPillarsSetup, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 38), new(0, 2), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.FastPillarsSetupClosesScreen0x1OpensScreen0x2TopAligned);
 
-    /// <summary>The <c>Door_GTEnergyRefill_0</c> door.</summary>
-    public static CartridgeDoorHeader GTEnergyRefill0 { get; } = DoorDefinitions.Find(nameof(GTEnergyRefill0));
+    /// <summary>The door from the Golden Torizo Energy Refill room to the Screw Attack room.</summary>
+    public static DoorDefinition GoldenTorizoEnergyRefillToScrewAttack { get; } = new("GoldenTorizoEnergyRefillToScrewAttack", RoomDefinitions.ScrewAttack, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(14, 22), new(0, 1), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_Ridley_0</c> door.</summary>
-    public static CartridgeDoorHeader Ridley0 { get; } = DoorDefinitions.Find(nameof(Ridley0));
+    /// <summary>The door from the Ridley room to the Ridley Energy Tank room.</summary>
+    public static DoorDefinition RidleyToRidleyEnergyTank { get; } = new("RidleyToRidleyEnergyTank", RoomDefinitions.RidleyEnergyTank, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(14, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_Ridley_1</c> door.</summary>
-    public static CartridgeDoorHeader Ridley1 { get; } = DoorDefinitions.Find(nameof(Ridley1));
+    /// <summary>The door from the Ridley room to the Lower Norfair Farming room.</summary>
+    public static DoorDefinition RidleyToLowerNorfairFarming { get; } = new("RidleyToLowerNorfairFarming", RoomDefinitions.LowerNorfairFarming, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_LNFarming_0</c> door.</summary>
-    public static CartridgeDoorHeader LNFarming0 { get; } = DoorDefinitions.Find(nameof(LNFarming0));
+    /// <summary>The door from the Lower Norfair Farming room to the Ridley room.</summary>
+    public static DoorDefinition LowerNorfairFarmingToRidley { get; } = new("LowerNorfairFarmingToRidley", RoomDefinitions.Ridley, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(14, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_LNFarming_1</c> door.</summary>
-    public static CartridgeDoorHeader LNFarming1 { get; } = DoorDefinitions.Find(nameof(LNFarming1));
+    /// <summary>The door from the Lower Norfair Farming room to the Plowerhouse room.</summary>
+    public static DoorDefinition LowerNorfairFarmingToPlowerhouse { get; } = new("LowerNorfairFarmingToPlowerhouse", RoomDefinitions.Plowerhouse, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_FastPillarsSetup_0</c> door.</summary>
-    public static CartridgeDoorHeader FastPillarsSetup0 { get; } = DoorDefinitions.Find(nameof(FastPillarsSetup0));
+    /// <summary>The door from the Fast Pillars Setup room to the Main Hall room.</summary>
+    public static DoorDefinition FastPillarsSetupToMainHall { get; } = new("FastPillarsSetupToMainHall", RoomDefinitions.MainHall, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(126, 38), new(7, 2), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_FastPillarsSetup_1</c> door.</summary>
-    public static CartridgeDoorHeader FastPillarsSetup1 { get; } = DoorDefinitions.Find(nameof(FastPillarsSetup1));
+    /// <summary>The door from the Fast Pillars Setup room to the Mickey Mouse room.</summary>
+    public static DoorDefinition FastPillarsSetupToMickeyMouse { get; } = new("FastPillarsSetupToMickeyMouse", RoomDefinitions.MickeyMouse, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 54), new(0, 3), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_FastPillarsSetup_2</c> door.</summary>
-    public static CartridgeDoorHeader FastPillarsSetup2 { get; } = DoorDefinitions.Find(nameof(FastPillarsSetup2));
+    /// <summary>The door from the Fast Pillars Setup room to the Fast Ripper room.</summary>
+    public static DoorDefinition FastPillarsSetupToFastRipper { get; } = new("FastPillarsSetupToFastRipper", RoomDefinitions.FastRipper, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(62, 6), new(3, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_FastPillarsSetup_3</c> door.</summary>
-    public static CartridgeDoorHeader FastPillarsSetup3 { get; } = DoorDefinitions.Find(nameof(FastPillarsSetup3));
+    /// <summary>The door from the Fast Pillars Setup room to the Pillar room.</summary>
+    public static DoorDefinition FastPillarsSetupToPillar { get; } = new("FastPillarsSetupToPillar", RoomDefinitions.Pillar, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_FastPillarsSetup_4</c> door.</summary>
-    public static CartridgeDoorHeader FastPillarsSetup4 { get; } = DoorDefinitions.Find(nameof(FastPillarsSetup4));
+    /// <summary>The door from the Mickey Mouse room to the Fast Pillars Setup room.</summary>
+    public static DoorDefinition MickeyMouseToFastPillarsSetup { get; } = new("MickeyMouseToFastPillarsSetup", RoomDefinitions.FastPillarsSetup, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(14, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_MickeyMouse_0</c> door.</summary>
-    public static CartridgeDoorHeader MickeyMouse0 { get; } = DoorDefinitions.Find(nameof(MickeyMouse0));
+    /// <summary>The door from the Mickey Mouse room to the Worst Room In The Game room.</summary>
+    public static DoorDefinition MickeyMouseToWorstRoomInTheGame { get; } = new("MickeyMouseToWorstRoomInTheGame", RoomDefinitions.WorstRoomInTheGame, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.WorstRoomInTheGameOpensScreen0x0);
 
-    /// <summary>The <c>Door_MickeyMouse_1</c> door.</summary>
-    public static CartridgeDoorHeader MickeyMouse1 { get; } = DoorDefinitions.Find(nameof(MickeyMouse1));
+    /// <summary>The door from the Pillar room to the Fast Pillars Setup room.</summary>
+    public static DoorDefinition PillarToFastPillarsSetup { get; } = new("PillarToFastPillarsSetup", RoomDefinitions.FastPillarsSetup, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(14, 38), new(0, 2), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.FastPillarsSetupClosesScreen0x1OpensScreen0x2TopAligned);
 
-    /// <summary>The <c>Door_Pillar_0</c> door.</summary>
-    public static CartridgeDoorHeader Pillar0 { get; } = DoorDefinitions.Find(nameof(Pillar0));
+    /// <summary>The door from the Pillar room to the Worst Room In The Game room.</summary>
+    public static DoorDefinition PillarToWorstRoomInTheGame { get; } = new("PillarToWorstRoomInTheGame", RoomDefinitions.WorstRoomInTheGame, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 86), new(0, 5), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_Pillar_1</c> door.</summary>
-    public static CartridgeDoorHeader Pillar1 { get; } = DoorDefinitions.Find(nameof(Pillar1));
+    /// <summary>The door from the Plowerhouse room to the Lower Norfair Farming room.</summary>
+    public static DoorDefinition PlowerhouseToLowerNorfairFarming { get; } = new("PlowerhouseToLowerNorfairFarming", RoomDefinitions.LowerNorfairFarming, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(46, 6), new(2, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_Plowerhouse_0</c> door.</summary>
-    public static CartridgeDoorHeader Plowerhouse0 { get; } = DoorDefinitions.Find(nameof(Plowerhouse0));
+    /// <summary>The door from the Plowerhouse room to the Metal Pirates room.</summary>
+    public static DoorDefinition PlowerhouseToMetalPirates { get; } = new("PlowerhouseToMetalPirates", RoomDefinitions.MetalPirates, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_Plowerhouse_1</c> door.</summary>
-    public static CartridgeDoorHeader Plowerhouse1 { get; } = DoorDefinitions.Find(nameof(Plowerhouse1));
+    /// <summary>The door from the Worst Room In The Game room to the Mickey Mouse room.</summary>
+    public static DoorDefinition WorstRoomInTheGameToMickeyMouse { get; } = new("WorstRoomInTheGameToMickeyMouse", RoomDefinitions.MickeyMouse, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(62, 6), new(3, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.MickeyMouseClosesScreen2x3);
 
-    /// <summary>The <c>Door_WorstRoomInTheGame_0</c> door.</summary>
-    public static CartridgeDoorHeader WorstRoomInTheGame0 { get; } = DoorDefinitions.Find(nameof(WorstRoomInTheGame0));
+    /// <summary>The door from the Worst Room In The Game room to the Amphitheatre room.</summary>
+    public static DoorDefinition WorstRoomInTheGameToAmphitheatre { get; } = new("WorstRoomInTheGameToAmphitheatre", RoomDefinitions.Amphitheatre, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 22), new(0, 1), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_WorstRoomInTheGame_1</c> door.</summary>
-    public static CartridgeDoorHeader WorstRoomInTheGame1 { get; } = DoorDefinitions.Find(nameof(WorstRoomInTheGame1));
+    /// <summary>The door from the Worst Room In The Game room to the Pillar room.</summary>
+    public static DoorDefinition WorstRoomInTheGameToPillar { get; } = new("WorstRoomInTheGameToPillar", RoomDefinitions.Pillar, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(62, 6), new(3, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_WorstRoomInTheGame_2</c> door.</summary>
-    public static CartridgeDoorHeader WorstRoomInTheGame2 { get; } = DoorDefinitions.Find(nameof(WorstRoomInTheGame2));
+    /// <summary>The door from the Amphitheatre room to the Worst Room In The Game room.</summary>
+    public static DoorDefinition AmphitheatreToWorstRoomInTheGame { get; } = new("AmphitheatreToWorstRoomInTheGame", RoomDefinitions.WorstRoomInTheGame, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(14, 22), new(0, 1), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_Amphitheatre_0</c> door.</summary>
-    public static CartridgeDoorHeader Amphitheatre0 { get; } = DoorDefinitions.Find(nameof(Amphitheatre0));
+    /// <summary>The door from the Amphitheatre room to the Red Kihunter Shaft room.</summary>
+    public static DoorDefinition AmphitheatreToRedKihunterShaft { get; } = new("AmphitheatreToRedKihunterShaft", RoomDefinitions.RedKihunterShaft, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.RedKihunterShaftClosesScreen0x1OpensScreen0x0TopAligned);
 
-    /// <summary>The <c>Door_Amphitheatre_1</c> door.</summary>
-    public static CartridgeDoorHeader Amphitheatre1 { get; } = DoorDefinitions.Find(nameof(Amphitheatre1));
+    /// <summary>The door from the Lower Norfair Spring Ball Maze room to the Three Musketeers room.</summary>
+    public static DoorDefinition LowerNorfairSpringBallMazeToThreeMusketeers { get; } = new("LowerNorfairSpringBallMazeToThreeMusketeers", RoomDefinitions.ThreeMusketeers, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(62, 38), new(3, 2), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_LNSpringBallMaze_0</c> door.</summary>
-    public static CartridgeDoorHeader LNSpringBallMaze0 { get; } = DoorDefinitions.Find(nameof(LNSpringBallMaze0));
+    /// <summary>The door from the Lower Norfair Spring Ball Maze room to the Lower Norfair Fireflea room.</summary>
+    public static DoorDefinition LowerNorfairSpringBallMazeToLowerNorfairFireflea { get; } = new("LowerNorfairSpringBallMazeToLowerNorfairFireflea", RoomDefinitions.LowerNorfairFireflea, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.LowerNorfairFirefleaClosesScreen1x1OpensScreens0x0And1x0TopAligned);
 
-    /// <summary>The <c>Door_LNSpringBallMaze_1</c> door.</summary>
-    public static CartridgeDoorHeader LNSpringBallMaze1 { get; } = DoorDefinitions.Find(nameof(LNSpringBallMaze1));
+    /// <summary>The door from the Lower Norfair Spring Ball Maze room to the Lower Norfair Escape Power Bombs room.</summary>
+    public static DoorDefinition LowerNorfairSpringBallMazeToLowerNorfairEscapePowerBombs { get; } = new("LowerNorfairSpringBallMazeToLowerNorfairEscapePowerBombs", RoomDefinitions.LowerNorfairEscapePowerBombs, new(DoorDirection.Down, DoorClosingBehavior.BlueDoorCloses), new(6, 2), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_LNSpringBallMaze_2</c> door.</summary>
-    public static CartridgeDoorHeader LNSpringBallMaze2 { get; } = DoorDefinitions.Find(nameof(LNSpringBallMaze2));
+    /// <summary>The door from the Lower Norfair Escape Power Bombs room to the Lower Norfair Fireflea room.</summary>
+    public static DoorDefinition LowerNorfairEscapePowerBombsToLowerNorfairFireflea { get; } = new("LowerNorfairEscapePowerBombsToLowerNorfairFireflea", RoomDefinitions.LowerNorfairFireflea, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(30, 6), new(1, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.LowerNorfairFirefleaClosesScreen1x1OpensScreen1x0TopAligned);
 
-    /// <summary>The <c>Door_LNEscapePowerBombs_0</c> door.</summary>
-    public static CartridgeDoorHeader LNEscapePowerBombs0 { get; } = DoorDefinitions.Find(nameof(LNEscapePowerBombs0));
+    /// <summary>The door from the Lower Norfair Escape Power Bombs room to the Lower Norfair Spring Ball Maze room.</summary>
+    public static DoorDefinition LowerNorfairEscapePowerBombsToLowerNorfairSpringBallMaze { get; } = new("LowerNorfairEscapePowerBombsToLowerNorfairSpringBallMaze", RoomDefinitions.LowerNorfairSpringBallMaze, new(DoorDirection.Up, DoorClosingBehavior.BlueDoorCloses), new(70, 13), new(4, 0), DoorSamusSpeed.PixelsPerStep(1, 3, 4), DoorSetupDefinitions.LowerNorfairSpringBallMazeClosesScreen1x1OpensScreen4x0OpensScreens1x0And2x0And3x0TopAligned);
 
-    /// <summary>The <c>Door_LNEscapePowerBombs_1</c> door.</summary>
-    public static CartridgeDoorHeader LNEscapePowerBombs1 { get; } = DoorDefinitions.Find(nameof(LNEscapePowerBombs1));
+    /// <summary>The door from the Red Kihunter Shaft room to the Wasteland room.</summary>
+    public static DoorDefinition RedKihunterShaftToWasteland { get; } = new("RedKihunterShaftToWasteland", RoomDefinitions.Wasteland, new(DoorDirection.Down, DoorClosingBehavior.BlueDoorCloses), new(86, 2), new(5, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_RedKihunterShaft_0</c> door.</summary>
-    public static CartridgeDoorHeader RedKihunterShaft0 { get; } = DoorDefinitions.Find(nameof(RedKihunterShaft0));
+    /// <summary>The door from the Red Kihunter Shaft room to the Amphitheatre room.</summary>
+    public static DoorDefinition RedKihunterShaftToAmphitheatre { get; } = new("RedKihunterShaftToAmphitheatre", RoomDefinitions.Amphitheatre, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(62, 6), new(3, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_RedKihunterShaft_1</c> door.</summary>
-    public static CartridgeDoorHeader RedKihunterShaft1 { get; } = DoorDefinitions.Find(nameof(RedKihunterShaft1));
+    /// <summary>The door from the Red Kihunter Shaft room to the Lower Norfair Fireflea room.</summary>
+    public static DoorDefinition RedKihunterShaftToLowerNorfairFireflea { get; } = new("RedKihunterShaftToLowerNorfairFireflea", RoomDefinitions.LowerNorfairFireflea, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(17, 54), new(1, 3), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_RedKihunterShaft_2</c> door.</summary>
-    public static CartridgeDoorHeader RedKihunterShaft2 { get; } = DoorDefinitions.Find(nameof(RedKihunterShaft2));
+    /// <summary>The door from the Red Kihunter Shaft room to the Lower Norfair Save room.</summary>
+    public static DoorDefinition RedKihunterShaftToLowerNorfairSave { get; } = new("RedKihunterShaftToLowerNorfairSave", RoomDefinitions.LowerNorfairSave, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_RedKihunterShaft_3</c> door.</summary>
-    public static CartridgeDoorHeader RedKihunterShaft3 { get; } = DoorDefinitions.Find(nameof(RedKihunterShaft3));
+    /// <summary>The door from the Wasteland room to the Metal Pirates room.</summary>
+    public static DoorDefinition WastelandToMetalPirates { get; } = new("WastelandToMetalPirates", RoomDefinitions.MetalPirates, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(46, 6), new(2, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_Wasteland_0</c> door.</summary>
-    public static CartridgeDoorHeader Wasteland0 { get; } = DoorDefinitions.Find(nameof(Wasteland0));
+    /// <summary>The door from the Wasteland room to the Red Kihunter Shaft room.</summary>
+    public static DoorDefinition WastelandToRedKihunterShaft { get; } = new("WastelandToRedKihunterShaft", RoomDefinitions.RedKihunterShaft, new(DoorDirection.Up, DoorClosingBehavior.BlueDoorCloses), new(38, 77), new(2, 4), DoorSamusSpeed.PixelsPerStep(2), DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_Wasteland_1</c> door.</summary>
-    public static CartridgeDoorHeader Wasteland1 { get; } = DoorDefinitions.Find(nameof(Wasteland1));
+    /// <summary>The door from the Metal Pirates room to the Plowerhouse room.</summary>
+    public static DoorDefinition MetalPiratesToPlowerhouse { get; } = new("MetalPiratesToPlowerhouse", RoomDefinitions.Plowerhouse, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(46, 6), new(2, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_MetalPirates_0</c> door.</summary>
-    public static CartridgeDoorHeader MetalPirates0 { get; } = DoorDefinitions.Find(nameof(MetalPirates0));
+    /// <summary>The door from the Metal Pirates room to the Wasteland room.</summary>
+    public static DoorDefinition MetalPiratesToWasteland { get; } = new("MetalPiratesToWasteland", RoomDefinitions.Wasteland, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(17, 38), new(1, 2), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.WastelandOpensScreen1x1);
 
-    /// <summary>The <c>Door_MetalPirates_1</c> door.</summary>
-    public static CartridgeDoorHeader MetalPirates1 { get; } = DoorDefinitions.Find(nameof(MetalPirates1));
+    /// <summary>The door from the Three Musketeers room to the Single Chamber room.</summary>
+    public static DoorDefinition ThreeMusketeersToSingleChamber { get; } = new("ThreeMusketeersToSingleChamber", RoomDefinitions.SingleChamber, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(94, 6), new(5, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_ThreeMusketeers_0</c> door.</summary>
-    public static CartridgeDoorHeader ThreeMusketeers0 { get; } = DoorDefinitions.Find(nameof(ThreeMusketeers0));
+    /// <summary>The door from the Three Musketeers room to the Lower Norfair Spring Ball Maze room.</summary>
+    public static DoorDefinition ThreeMusketeersToLowerNorfairSpringBallMaze { get; } = new("ThreeMusketeersToLowerNorfairSpringBallMaze", RoomDefinitions.LowerNorfairSpringBallMaze, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_ThreeMusketeers_1</c> door.</summary>
-    public static CartridgeDoorHeader ThreeMusketeers1 { get; } = DoorDefinitions.Find(nameof(ThreeMusketeers1));
+    /// <summary>The door from the Ridley Energy Tank room to the Ridley room.</summary>
+    public static DoorDefinition RidleyEnergyTankToRidley { get; } = new("RidleyEnergyTankToRidley", RoomDefinitions.Ridley, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 22), new(0, 1), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_RidleyETank_0</c> door.</summary>
-    public static CartridgeDoorHeader RidleyETank0 { get; } = DoorDefinitions.Find(nameof(RidleyETank0));
+    /// <summary>The door from the Screw Attack room to the Fast Ripper room.</summary>
+    public static DoorDefinition ScrewAttackToFastRipper { get; } = new("ScrewAttackToFastRipper", RoomDefinitions.FastRipper, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_ScrewAttack_0</c> door.</summary>
-    public static CartridgeDoorHeader ScrewAttack0 { get; } = DoorDefinitions.Find(nameof(ScrewAttack0));
+    /// <summary>The door from the Screw Attack room to the Golden Torizo Energy Refill room.</summary>
+    public static DoorDefinition ScrewAttackToGoldenTorizoEnergyRefill { get; } = new("ScrewAttackToGoldenTorizoEnergyRefill", RoomDefinitions.GoldenTorizoEnergyRefill, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_ScrewAttack_1</c> door.</summary>
-    public static CartridgeDoorHeader ScrewAttack1 { get; } = DoorDefinitions.Find(nameof(ScrewAttack1));
+    /// <summary>The door from the Screw Attack room to the Golden Torizo room.</summary>
+    public static DoorDefinition ScrewAttackToGoldenTorizo { get; } = new("ScrewAttackToGoldenTorizo", RoomDefinitions.GoldenTorizo, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(30, 22), new(1, 1), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_ScrewAttack_2</c> door.</summary>
-    public static CartridgeDoorHeader ScrewAttack2 { get; } = DoorDefinitions.Find(nameof(ScrewAttack2));
+    /// <summary>The door from the Lower Norfair Fireflea room to the Lower Norfair Spring Ball Maze room.</summary>
+    public static DoorDefinition LowerNorfairFirefleaToLowerNorfairSpringBallMaze { get; } = new("LowerNorfairFirefleaToLowerNorfairSpringBallMaze", RoomDefinitions.LowerNorfairSpringBallMaze, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(30, 22), new(1, 1), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_LNFireflea_0</c> door.</summary>
-    public static CartridgeDoorHeader LNFireflea0 { get; } = DoorDefinitions.Find(nameof(LNFireflea0));
+    /// <summary>The door from the Lower Norfair Fireflea room to the Lower Norfair Escape Power Bombs room.</summary>
+    public static DoorDefinition LowerNorfairFirefleaToLowerNorfairEscapePowerBombs { get; } = new("LowerNorfairFirefleaToLowerNorfairEscapePowerBombs", RoomDefinitions.LowerNorfairEscapePowerBombs, new(DoorDirection.Right, DoorClosingBehavior.BlueDoorCloses), new(1, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 
-    /// <summary>The <c>Door_LNFireflea_1</c> door.</summary>
-    public static CartridgeDoorHeader LNFireflea1 { get; } = DoorDefinitions.Find(nameof(LNFireflea1));
+    /// <summary>The door from the Lower Norfair Fireflea room to the Red Kihunter Shaft room.</summary>
+    public static DoorDefinition LowerNorfairFirefleaToRedKihunterShaft { get; } = new("LowerNorfairFirefleaToRedKihunterShaft", RoomDefinitions.RedKihunterShaft, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(14, 6), new(0, 0), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.RedKihunterShaftClosesScreen0x1OpensScreen0x0TopAligned);
 
-    /// <summary>The <c>Door_LNFireflea_2</c> door.</summary>
-    public static CartridgeDoorHeader LNFireflea2 { get; } = DoorDefinitions.Find(nameof(LNFireflea2));
-
-    /// <summary>The <c>Door_LNSave_0</c> door.</summary>
-    public static CartridgeDoorHeader LNSave0 { get; } = DoorDefinitions.Find(nameof(LNSave0));
+    /// <summary>The door from the Lower Norfair Save room to the Red Kihunter Shaft room.</summary>
+    public static DoorDefinition LowerNorfairSaveToRedKihunterShaft { get; } = new("LowerNorfairSaveToRedKihunterShaft", RoomDefinitions.RedKihunterShaft, new(DoorDirection.Left, DoorClosingBehavior.BlueDoorCloses), new(14, 54), new(0, 3), DoorSamusSpeed.AxisDefault, DoorSetupDefinitions.None);
 }

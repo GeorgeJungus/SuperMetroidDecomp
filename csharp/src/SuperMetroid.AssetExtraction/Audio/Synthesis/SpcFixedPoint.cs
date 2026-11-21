@@ -1,4 +1,3 @@
-using SuperMetroid.Core.Hardware;
 
 using SuperMetroid.Core;
 namespace SuperMetroid.AssetExtraction.Audio.Synthesis;
@@ -9,7 +8,7 @@ namespace SuperMetroid.AssetExtraction.Audio.Synthesis;
 /// fraction byte low. The driver scales one value by another with <c>MUL YA</c> and keeps the product's high byte:
 /// a multiplication by a fraction of 256.
 /// </summary>
-[SnesEncodingOwner]
+[EncodingOwner("sound driver 8.8 volume, pitch and tempo words")]
 internal static class SpcFixedPoint
 {
     /// <summary>Fraction bits below the whole byte.</summary>
@@ -28,10 +27,10 @@ internal static class SpcFixedPoint
     public static byte Fraction(int value) => unchecked((byte)value);
 
     /// <summary>The 8.8 word with whole part <paramref name="whole"/> and no fraction.</summary>
-    public static ushort FromWhole(int whole) => unchecked((ushort)(SnesEightEight.FromWhole(whole)));
+    public static ushort FromWhole(int whole) => unchecked((ushort)(whole << FractionBits));
 
     /// <summary>The 8.8 word with whole part <paramref name="whole"/> and fraction <paramref name="fraction"/>.</summary>
-    public static ushort Compose(int whole, int fraction) => unchecked((ushort)((SnesEightEight.FromWhole(whole)) | fraction));
+    public static ushort Compose(int whole, int fraction) => unchecked((ushort)((whole << FractionBits) | fraction));
 
     /// <summary>Replaces only the whole byte, as the driver's single-byte stores to a word's high half do.</summary>
     public static ushort WithWhole(int value, int whole) => Compose(whole, Fraction(value));

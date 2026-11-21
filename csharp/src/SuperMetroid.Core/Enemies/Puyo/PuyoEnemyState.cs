@@ -1,84 +1,84 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 namespace SuperMetroid.Core.Enemies.Puyo;
 
-/// <summary>
-/// The state of one Puyo. The vertical speed index, hop cooldown, both functions and the selected hop record are
-/// values the cartridge keeps in the enemy's common record, so they are emptied with that record when the enemy is
-/// killed (<see cref="ClearWithRecord"/>); the rest outlive the kill.
-/// </summary>
+/// <summary>The state of one Puyo.</summary>
 public sealed class PuyoEnemyState
 {
-    /// <summary>Where the typed animation (#641) resumes.</summary>
-    internal AnimationProgramCursor<PuyoProgram> Program { get; set; }
+    /// <summary>Starts the state in <paramref name="action"/>.</summary>
+    internal PuyoEnemyState(PuyoAction action) => Action = action;
+
+    /// <summary>The animation the enemy plays and where it stands in it (#1600).</summary>
+    internal AnimationPlayback<PuyoSegment> Playback { get; set; }
 
     /// <summary>
-    /// Unsigned 8.8 index whose whole part chooses a row of the shared quadratic speed table, from 0 through $7FFF:
-    /// a hop starts below $6000, and any step that would leave the range restarts the fall at zero
-    /// (<see cref="StepAirborneIndex"/>).
+    /// The Puyo's place along the shared quadratic speed curve, whose whole marks choose its vertical speed: a hop starts
+    /// below its 96th mark and rises back to the curve's start, where it falls from (<see cref="StepAirbornePlace"/>).
     /// </summary>
-    public int YSpeedTableIndex { get; internal set; }
+    public QuadraticSpeedCurvePlace YSpeedCurvePlace { get; internal set; }
 
-    /// <summary>Grounded-frame countdown copied from population parameter one.</summary>
-    public NativeCountdown HopCooldownTimer { get; internal set; }
+    /// <summary>
+    /// The grounded updates left before the next hop, the one it hops on included: its placement's hop cooldown and the
+    /// update it runs out on (<see cref="EnemyWaitDefinitions.RunOutUpdate"/>, #2281).
+    /// </summary>
+    public UpdateCountdown HopCooldownTimer { get; internal set; } = UpdateCountdown.Ended();
 
-    /// <summary>Whether the Puyo is grounded or airborne; none once a kill has emptied the record.</summary>
-    public PuyoEnemyFunction? Function { get; internal set; }
+    /// <summary>Whether the Puyo is grounded, or airborne rising or falling (#2512).</summary>
+    public PuyoAction Action { get; internal set; }
 
-    /// <summary>The current hop's airborne behaviour; none until the first hop, and once a kill has emptied the record.</summary>
-    public PuyoAirborneFunction? AirborneFunction { get; internal set; }
+    /// <summary>The current hop's airborne behaviour, chosen as each hop starts.</summary>
+    public PuyoAirborneMovement AirborneMovement { get; internal set; }
 
-    /// <summary>The selected record of the seven-record hop table (0 through 6), kept when a collision changes the hop type.</summary>
-    public int HopRecord { get; internal set; }
+    /// <summary>
+    /// The hop being made, whose definition drives the airborne motion; it is kept when a collision changes <see
+    /// cref="HopType"/>.
+    /// </summary>
+    public PuyoHopType CurrentHop { get; internal set; }
 
-    /// <summary>The record selected for the next hop.</summary>
+    /// <summary>The hop selected for the next launch.</summary>
     public PuyoHopType HopType { get; internal set; }
 
-    /// <summary>
-    /// The name is inherited from the disassembly: true means the hopping pose is still active, while false permits
-    /// the grounded-list handoff.
-    /// </summary>
-    public bool HoppingAnimationActive { get; internal set; }
-
     /// <summary>The direction of the current hop.</summary>
-    public PuyoDirection Direction { get; internal set; }
-
-    /// <summary>Selects positive gravity-table rows.</summary>
-    public bool Falling { get; internal set; }
-
-    /// <summary>A terrain collision requests that the next hop use the precomputed opposite direction instead of re-aiming at Samus.</summary>
-    public bool InvertDirection { get; internal set; }
-
-    /// <summary>Opposite direction captured when Puyo strikes a wall or ceiling.</summary>
-    public PuyoDirection InvertedDirection { get; internal set; }
-
-    /// <summary>Three-quarter point of the initial vertical speed index.</summary>
-    public int InitialYSpeedTableIndexThreeQuarters { get; internal set; }
-
-    /// <summary>One-half point of the initial vertical speed index.</summary>
-    public int InitialYSpeedTableIndexHalf { get; internal set; }
+    public HorizontalDirection Direction { get; internal set; }
 
     /// <summary>
-    /// One airborne update's change to the speed index: rising lowers it by <paramref name="delta"/>, falling raises it.
-    /// A step that leaves 0 through $7FFF (the cartridge tests its word's sign bit) restarts the fall at zero: the apex
-    /// while rising, and a restart of an overlong fall.
+    /// The way the next hop goes after a wall, or a ceiling that turns it back, cut this one short: the way back from the
+    /// hop it was making (#2450). None while the next hop aims at Samus; the hop that takes it clears it.
     /// </summary>
-    /// <param name="delta">The hop record's 8.8 index step, at most $300.</param>
-    internal void StepAirborneIndex(int delta)
-    {
-        YSpeedTableIndex = Falling ? YSpeedTableIndex + delta : YSpeedTableIndex - delta;
-        if (YSpeedTableIndex is >= 0 and <= short.MaxValue)
-            return;
-        Falling = true;
-        YSpeedTableIndex = 0;
-    }
+    public HorizontalDirection? TurnBack { get; internal set; }
 
-    /// <summary>Empties the values the cartridge keeps in the enemy's common record, when a kill empties that record.</summary>
-    internal void ClearWithRecord()
+    /// <summary>Three-quarter point of the initial vertical speed-curve place.</summary>
+    public QuadraticSpeedCurvePlace InitialYSpeedCurvePlaceThreeQuarters { get; internal set; }
+
+    /// <summary>One-half point of the initial vertical speed-curve place.</summary>
+    public QuadraticSpeedCurvePlace InitialYSpeedCurvePlaceHalf { get; internal set; }
+
+    /// <summary>
+    /// One airborne update's change to the speed-curve place: rising lowers it by <paramref name="delta"/>, and a rise
+    /// past the curve's start is the hop's apex, where it falls from the start; falling raises it, and an overlong fall
+    /// starts again from rest (<see cref="PuyoFallRestart"/>).
+    /// </summary>
+    /// <param name="delta">The hop's step along the curve, at most three whole marks.</param>
+    /// <exception cref="InvalidOperationException">The Puyo is grounded.</exception>
+    internal void StepAirbornePlace(QuadraticSpeedCurvePlace delta)
     {
-        YSpeedTableIndex = 0;
-        HopCooldownTimer = NativeCountdown.Start(0);
-        Function = null;
-        AirborneFunction = null;
-        HopRecord = 0;
+        switch (Action)
+        {
+            case PuyoAction.Falling:
+                YSpeedCurvePlace += delta;
+                if (PuyoFallRestart.StartsOver(YSpeedCurvePlace.WholeMarks))
+                    YSpeedCurvePlace = QuadraticSpeedCurvePlace.Start;
+                return;
+            case PuyoAction.Rising:
+                YSpeedCurvePlace -= delta;
+                if (!YSpeedCurvePlace.IsNegative)
+                    return;
+                Action = PuyoAction.Falling;
+                YSpeedCurvePlace = QuadraticSpeedCurvePlace.Start;
+                return;
+            case PuyoAction.Grounded:
+                throw new InvalidOperationException("A grounded Puyo has no airborne place to step.");
+            default:
+                throw new InvalidDataException($"Undefined {nameof(PuyoAction)} {Action}.");
+        }
     }
 }

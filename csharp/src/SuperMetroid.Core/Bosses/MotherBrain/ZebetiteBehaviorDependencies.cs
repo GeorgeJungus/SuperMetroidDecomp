@@ -1,7 +1,5 @@
-using SuperMetroid.Core.Bosses.Artwork;
+using SuperMetroid.Core.Rooms.Doors;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Enemies.Elevator;
-using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Rooms;
 
@@ -11,33 +9,33 @@ namespace SuperMetroid.Core.Bosses.MotherBrain;
 [RoomLifetime]
 internal sealed record ZebetiteBehaviorDependencies
 {
-    /// <summary>Dispatch.</summary>
-    public required IEnemyDispatch Dispatch { get; init; }
+    /// <summary>Sets up enemies in their places, spawns them and runs their AI.</summary>
+    public required IEnemyLifecycle Lifecycle { get; init; }
 
-    /// <summary>Room.</summary>
+    /// <summary>The room the Zebetites are in: its area, its enemy definitions and the game services and random numbers its enemies use.</summary>
     public required EnemyRoomBinding Room { get; init; }
 
-    /// <summary>Projectiles.</summary>
-    public required EnemyProjectileEngine Projectiles { get; init; }
-
-    /// <summary>Earthquake.</summary>
+    /// <summary>The room's earthquake, whose shaking the Zebetites read.</summary>
     public required RoomEarthquake Earthquake { get; init; }
 
-    /// <summary>Slot table.</summary>
-    public required EnemySlotTable SlotTable { get; init; }
+    /// <summary>The room's enemy places.</summary>
+    public required EnemyPlaces Places { get; init; }
 
-    /// <summary>Presentation.</summary>
-    public required EnemyPresentation Presentation { get; init; }
+    /// <summary>Samus's passage through a door, during which a newly initialized Zebetite stays inert.</summary>
+    public required DoorPassage DoorPassage { get; init; }
 
-    /// <summary>Elevator behavior.</summary>
-    public required ElevatorBehavior ElevatorBehavior { get; init; }
-
-    /// <summary>Room status.</summary>
+    /// <summary>The room-wide enemy state the game reads, which the Zebetites set.</summary>
     public required EnemyRoomStatus RoomStatus { get; init; }
 
-    /// <summary>Collision.</summary>
+    /// <summary>The enemies' touches, shots and bombs with Samus, which the Zebetites react to.</summary>
     public required EnemyCollision Collision { get; init; }
 
-    /// <summary>The session's installed boss artwork.</summary>
-    public required BossArtworkBinding BossArtwork { get; init; }
+    /// <summary>The enemy update's sound and music requests.</summary>
+    public required EnemyAudioQueue Audio { get; init; }
+
+    /// <summary>The enemy deaths, whose death explosion a dying half leaves.</summary>
+    public required EnemyDeathsAndDrops DeathsAndDrops { get; init; }
+
+    /// <summary>The fade step count every gradual fade shares, past whose start the Zebetites' pulse holds.</summary>
+    public required SharedFadeStepCount FadeStepCount { get; init; }
 }

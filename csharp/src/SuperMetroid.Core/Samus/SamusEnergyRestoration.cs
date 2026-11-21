@@ -2,15 +2,15 @@ using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Samus;
 
-/// <summary>Shared cartridge energy restoration, including overflow into reserve tanks.</summary>
+/// <summary>Shared energy restoration, including overflow into reserve tanks.</summary>
 public static class SamusEnergyRestoration
 {
     /// <summary>
-    /// Implements Restore_A_Energy_ToSamus ($91:DF12). Fill regular energy first, spill
+    /// Restores energy to Samus. Fill regular energy first, spill
     /// only the excess into reserves, and enable auto reserve only from disabled mode.
-    /// Gunship and crystal-flash restoration both call this native routine.
+    /// Gunship and crystal-flash restoration both call this.
     /// </summary>
-    public static void Restore(SamusState samus, ushort amount)
+    public static void Restore(SamusState samus, int amount)
     {
         Ensure.NotNull(samus);
         int restored = samus.Health + amount;

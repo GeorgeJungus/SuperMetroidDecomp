@@ -2,19 +2,25 @@ using SuperMetroid.Core.Enemies;
 
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
-/// <summary>One BabyMetroidCutscene occupant: its own AI handlers, with the shared reactions.</summary>
+/// <summary>
+/// The cutscene Baby: its own AI, with the shared reactions. It holds the Baby its late fight made in its place, which it
+/// joins as it is built (#2218, #2554).
+/// </summary>
 /// <param name="species">The BabyMetroidCutscene species owner.</param>
-/// <param name="slot">The slot the enemy occupies.</param>
+/// <param name="occupant">The occupant the entity is created for, which carries its identity.</param>
+/// <param name="place">The place the enemy occupies.</param>
 /// <param name="common">The shared participation.</param>
-internal sealed class BabyMetroidCutsceneEntity(BabyMetroidCutsceneBehavior species, RoomEnemySlot slot, EnemyCommonParticipation common)
-    : CommonParticipationEnemyEntity(slot, common), IEnemyInitialization, IEnemyMainAi, IEnemyTypedAnimation
+/// <param name="baby">The Baby its late fight made in its place.</param>
+internal sealed class BabyMetroidCutsceneEntity(BabyMetroidCutsceneBehavior species, RoomEnemyOccupant occupant, RoomEnemyPlace place, EnemyCommonParticipation common,
+    BabyMetroidCutsceneState baby)
+    : CommonParticipationEnemyEntity(occupant, place, common), IEnemyAi, IEnemyTypedAnimation
 {
-    /// <inheritdoc/>
-    public EnemyInitializationAiHandler? FindInitialization() => species.InitializeMotherBrainBabyMetroid;
+    /// <summary>The Baby, set up as it arrives.</summary>
+    internal BabyMetroidCutsceneState Baby { get; } = BabyMetroidCutsceneBehavior.InitializeMotherBrainBabyMetroid(place, baby);
 
     /// <inheritdoc/>
-    public EnemyMainAiHandler? FindMain() => species.RunBabyMetroidCutsceneMainAi;
+    public void RunMainAi(IEnemyAiFrame frame) => species.RunBabyMetroidCutsceneMainAi(Place, Baby, frame);
 
     /// <inheritdoc/>
-    public Action<RoomEnemySlot, EnemyInstructionContext>? FindTypedAnimation() => (enemy, _) => species.AdvanceBabyMetroidCutsceneAnimation(enemy);
+    public void AdvanceTypedAnimation(EnemyAnimationCueContext context) => BabyMetroidCutsceneBehavior.AdvanceBabyMetroidCutsceneAnimation(Place, Baby);
 }

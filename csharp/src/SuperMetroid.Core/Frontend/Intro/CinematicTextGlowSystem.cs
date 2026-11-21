@@ -1,61 +1,39 @@
+using SuperMetroid.Core.Animation;
+
 namespace SuperMetroid.Core.Frontend.Intro;
 
-/// <summary>Ports $8B:97F7/$9828/$9849: eight independently aging glyph rectangles.</summary>
+/// <summary>
+/// The glows of typed narration letters, each aging on its own (#1625): every typed letter starts one, and none is
+/// dropped or displaces another. Each recolours only its own letter, so the order they step in is not observable. Each
+/// glow plays <see cref="IntroTextGlowAnimations.Glowing"/> on the shared animation player (#2488).
+/// </summary>
 internal sealed class CinematicTextGlowSystem
 {
-    /// <summary>Eight native glow records age independently and are allocated from the highest free slot.</summary>
-    private readonly GlowSlot[] slots = new GlowSlot[CinematicTextGlowRomData.SlotCount];
+    /// <summary>The glows still running, oldest first.</summary>
+    private readonly List<Glow> glows = [];
 
-    /// <summary>Starts a glow over the text-tilemap rectangle at <paramref name="cell"/>; an occupied eight-slot pool silently drops the request.</summary>
-    public void Spawn(Position16<TilemapCells> cell, Extent16<TilemapCells> size)
+    /// <summary>Starts a glow over the letter at <paramref name="column"/> of row <paramref name="row"/>, which shows its first step on its first update.</summary>
+    public void Spawn(int column, int row) => glows.Add(new Glow(column, row,
+        AnimationPlayer<IntroTextGlowSegment, IntroTextGlowStep, NoAnimationCue>.Starting(IntroTextGlowAnimations.Segments, IntroTextGlowAnimations.Glowing)));
+
+    /// <summary>
+    /// Runs each glow one update, giving the letter it covers each step the glow shows anew while keeping the letter, and
+    /// ends each glow once it rests on its last step.
+    /// </summary>
+    public void Step(IntroNarrationText text)
     {
-        for (int i = slots.Length - 1; i >= 0; i--)
+        Ensure.NotNull(text);
+        foreach (Glow glow in glows)
         {
-            if (slots[i].Active) continue;
-            slots[i] = new GlowSlot { Active = true, Cell = cell, Size = size, Timer = NativeCountdown.Start(1) };
-            return;
+            if (glow.Steps.StepToNewFrame() is { } step)
+                text.Recolour(glow.Column, glow.Row, step);
         }
+        _ = glows.RemoveAll(glow => glow.Steps.IsResting);
     }
 
-    /// <summary>Advances active glyph rectangles when their WRAM timers expire, rewriting palette bits while preserving tile identity and ending after the final palette.</summary>
-    public void Step(Span<ushort> tilemap)
-    {
-        for (int i = slots.Length - 1; i >= 0; i--)
-        {
-            ref GlowSlot slot = ref slots[i];
-            if (!slot.Active || !(slot.Timer = slot.Timer.Decrement().Remaining).IsZero) continue;
-            for (int row = 0; row < slot.Size.Y; row++)
-            for (int column = 0; column < slot.Size.X; column++)
-            {
-                int index = (slot.Cell.Y + row) * CinematicTextGlowRomData.RowWidth + slot.Cell.X + column;
-                // Only the palette changes: the glyph's character, priority and flips are kept.
-                tilemap[index] = new SnesBgTilemapWord(tilemap[index]).WithPaletteIndex(slot.Palette).Raw;
-            }
-            if (slot.Palette == CinematicTextGlowRomData.FinalPalette)
-                slot.Active = false;
-            else
-            {
-                slot.Palette++;
-                slot.Timer = NativeCountdown.Start(CinematicTextGlowRomData.PaletteDuration);
-            }
-        }
-    }
-
-    /// <summary>One independently timed tilemap rectangle in the cinematic glow pool.</summary>
-    private struct GlowSlot
-    {
-        /// <summary>Whether this native slot currently participates in text glow updates.</summary>
-        public bool Active;
-        /// <summary>Upper-left text tilemap cell of the glow rectangle.</summary>
-        public Position16<TilemapCells> Cell;
-        /// <summary>Number of text cells recolored along each axis.</summary>
-        public Extent16<TilemapCells> Size;
-        /// <summary>Frames until this rectangle's next palette phase.</summary>
-        public NativeCountdown Timer;
-        /// <summary>
-        /// Current palette written to the rectangle's tilemap cells: zero when the glow starts, raised by one each
-        /// phase up to <see cref="CinematicTextGlowRomData.FinalPalette"/>, where the glow ends.
-        /// </summary>
-        public int Palette;
-    }
+    /// <summary>One independently timed letter glow.</summary>
+    /// <param name="Column">The glowing letter's column of the narration's text rows.</param>
+    /// <param name="Row">The glowing letter's row, counted from the narration's top.</param>
+    /// <param name="Steps">The glow's steps as they play.</param>
+    private sealed record Glow(int Column, int Row, AnimationPlayer<IntroTextGlowSegment, IntroTextGlowStep, NoAnimationCue> Steps);
 }

@@ -18,17 +18,17 @@ internal static class DeadTorizoCollisionVerification
         var installation = RepositoryInstallation.Installation;
         foreach (string trigger in new[] { "contact", "shot", "power bomb", "solid collision delay" })
         {
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null)) { TileArtwork = InstalledFixtures.EnemyTiles, BossArtwork = InstalledFixtures.BossArtwork, AreaArtwork = InstalledFixtures.AreaArtwork };
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(InstalledFixtures.EnemyTiles), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null), installedBosses: InstalledFixtures.BossArtwork);
             enemies.VerificationServices().ReadRandom = () => 0;
-            var slot = enemies.SlotTable.Slots[0];
-            slot.Bind(EnemyDefinitionId.CorpseTorizo, slot.Definition);
-            slot.Position = slot.Position.WithWhole(new(120, 100));
-            slot.Radius = new(16, 32);
-            enemies.DeadTorizoBehavior.InitializeDeadTorizo(slot);
+            var place = enemies.Places.InUpdateOrder[0];
+            place.Bind(EnemyDefinitionId.CorpseTorizo, place.KeptDefinition);
+            place.Position = place.Position.WithWhole(new(120, 100));
+            place.Radius = new(16, 32);
+            enemies.DeadTorizoBehavior.InitializeDeadTorizo(place);
             Require(IsInteractive(), "The intact corpse must initially be interactive.");
-            Require(slot.Properties.HasAny(EnemyProperties.SolidToSamus),
+            Require(place.Contact.HasAny(EnemyContact.SolidToSamus),
                 "Native initial solidity must be retained.");
-            var samus = new SamusState();
+            var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork());
             samus.Kinematics.Position = samus.Kinematics.Position.WithWhole(new(90, 100));
             samus.Kinematics.Radius = new(8, 16);
             Require(Probe().Collided, "Approaching the intact corpse must initially collide.");
@@ -36,44 +36,44 @@ internal static class DeadTorizoCollisionVerification
             {
                 case "contact":
                     samus.Kinematics.Position = samus.Kinematics.Position.WithWholeX(120);
-                    enemies.DeadTorizoBehavior.RunDeadTorizoMain(slot, samus);
+                    enemies.DeadTorizoBehavior.RunDeadTorizoMain(place, samus);
                     Require(samus.Kinematics.ExtraDisplacement.X.WholePixels >= 4 &&
                         samus.Kinematics.ExtraDisplacement.Y.WholePixels == 4,
                         "The custom touch rectangles must publish native displacement.");
                     break;
-                case "shot": enemies.DeadTorizoBehavior.TriggerDeadTorizoRotting(slot); break;
-                case "power bomb": enemies.DeadTorizoBehavior.TriggerDeadTorizoPowerBomb(slot); break;
+                case "shot": DeadTorizoBehavior.TriggerDeadTorizoRotting(place); break;
+                case "power bomb": DeadTorizoBehavior.TriggerDeadTorizoPowerBomb(place); break;
                 default:
                     samus.Kinematics.Position = samus.Kinematics.Position.WithWholeX(500); // Exercise solid-contact delay independently of custom overlap.
-                    samus.Kinematics.RecordSolidEnemyCollision(SamusCollisionDirection.Right, slot.NativeIndex);
-                    // The wait handler reads Samus's collision indexes.
-                    enemies.DeadTorizoBehavior.RunDeadTorizoMain(slot, samus);
-                    for (int frame = 0; frame < 15; frame++) enemies.DeadTorizoBehavior.RunDeadTorizoMain(slot, null);
+                    samus.Kinematics.RecordSolidEnemyCollision(SamusCollisionDirection.Right, place);
+                    // The wait handler reads which enemies Samus met.
+                    enemies.DeadTorizoBehavior.RunDeadTorizoMain(place, samus);
+                    for (int frame = 0; frame < 15; frame++) enemies.DeadTorizoBehavior.RunDeadTorizoMain(place, RoomEnemyFrameFixtures.StandaloneSamus());
                     Require(IsInteractive(), "The native 16-frame pre-rot delay must retain collision.");
-                    enemies.DeadTorizoBehavior.RunDeadTorizoMain(slot, null);
+                    enemies.DeadTorizoBehavior.RunDeadTorizoMain(place, RoomEnemyFrameFixtures.StandaloneSamus());
                     break;
             }
-            Require(slot.Properties.HasAny(EnemyProperties.IgnoreSamusCollision),
+            Require(place.Contact.HasAny(EnemyContact.IgnoresSamus),
                 $"{trigger}: rotting must set the native ignore-collision bit.");
             Require(!IsInteractive(), $"{trigger}: rotting corpse must leave the interaction list.");
             samus.Kinematics.Position = samus.Kinematics.Position.WithWholeX(90);
             Require(!Probe().Collided, $"{trigger}: the same movement must pass the rotting corpse.");
-            DeadTorizoEnemyState corpse = slot.SpeciesState<DeadTorizoEnemyState>()
+            DeadTorizoEnemyState corpse = place.SpeciesState<DeadTorizoEnemyState>()
                 ?? throw new InvalidOperationException("The initialized corpse has no state.");
-            DeadTorizoFunction? phase = corpse.Function;
-            corpse.Function = DeadTorizoFunction.NoOperation;
-            enemies.DeadTorizoBehavior.TriggerDeadTorizoPowerBomb(slot);
-            Require(corpse.Function == DeadTorizoFunction.NoOperation, "An ignored corpse must not restart from another power bomb.");
-            Require(phase == DeadTorizoFunction.Rotting, "Each trigger must enter the native rotting phase.");
+            CorpsePhase? phase = corpse.Phase;
+            corpse.Phase = CorpsePhase.Finished;
+            DeadTorizoBehavior.TriggerDeadTorizoPowerBomb(place);
+            Require(corpse.Phase == CorpsePhase.Finished, "An ignored corpse must not restart from another power bomb.");
+            Require(phase == CorpsePhase.Rotting, "Each trigger must enter the native rotting phase.");
 
             bool IsInteractive()
             {
                 enemies.ProcessingWindow.DetermineWhichEnemiesToProcess(Position16<RoomPixels>.Zero);
-                return enemies.ProcessingWindow.InteractiveEnemyIndexes.Contains(slot.NativeIndex);
+                return enemies.ProcessingWindow.InteractiveEnemies.Any(occupant => occupant.Place == place);
             }
             SolidEnemyCollisionResult Probe() => SamusSolidEnemyCollision.Probe(samus.Kinematics,
-                IsInteractive() ? [new SolidEnemyCollisionBody(slot.SlotIndex, slot.NativeIndex, slot.Position.Whole, new(slot.Radius.X, slot.Radius.Y), !slot.FrozenTimer.IsZero || slot.Properties.HasAny(EnemyProperties.SolidToSamus))] : [],
-                SamusCollisionDirection.Right, 16, 0);
+                IsInteractive() ? [new SolidEnemyCollisionBody(place, place.Position.Whole, new(place.Radius.X, place.Radius.Y), place.Freeze.IsRunning || place.Contact.HasAny(EnemyContact.SolidToSamus))] : [],
+                SamusCollisionDirection.Right, UnsignedSixteenSixteen.FromWholePixels(16));
         }
         Console.WriteLine("Dead Torizo: contact, shot, power bomb and delayed solid contact release collision correctly.");
         return 0;

@@ -1,126 +1,116 @@
+using SuperMetroid.Core.Frontend.Artwork;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Frontend.Menus;
 using SuperMetroid.Core.Progression;
-using SuperMetroid.Core.Frontend.Map.Artwork;
+using SuperMetroid.Core.Frontend.Map;
 using SuperMetroid.Core.Map;
 using SuperMetroid.Core.Assets;
 
 namespace SuperMetroid.Core.Frontend.FileSelect;
 
-/// <summary>Room-select BG1 map and BG2 frame installed by $81:A725 and $82:9517.</summary>
+/// <summary>Room-select map and its frame.</summary>
 /// <remarks>Owns graphics only; selection, scrolling, windows and station markers belong to the menu state.</remarks>
 public sealed class FileSelectRoomMapGraphics
 {
-    /// <summary>The room map's menu screen: its artwork, tilemaps, palette and sprite entries.</summary>
+    /// <summary>The room map's menu screen: its artwork, pictures, colours and sprites.</summary>
     internal readonly MenuScreen screen;
     /// <summary>Map landmarks, stations, and boss icons drawn around the saved-station marker.</summary>
     private readonly FileSelectMapIcons icons;
-    /// <summary>Installed map sprite compositions used when drawing the marker and animated arrows.</summary>
-    [NonSerialized] private MapSpriteCatalog? sprites;
-    /// <summary>The room map's palette, initialized from file-select presentation colors and subsequently updated by the menu's palette-animation owner.</summary>
-    public ScreenPalette Palette => screen.Palette;
-    /// <summary>Persistent downloaded-map and explored-cell state held by the icon owner.</summary>
-    internal Bank80SystemState MapSystem => icons.MapSystem;
 
-    /// <summary>Installs one area's revealed BG1 map and fixed BG2 frame into a separate menu PPU owner, following $81:A725/$82:9517 without choosing a load station or advancing menu timing.</summary>
+    /// <summary>The installed map sprite sheet the icons, marker and arrows draw from.</summary>
+    private SpriteSheet mapSheet;
+    /// <summary>The installed room-map pictures the map's cells and the frame draw from (#1467).</summary>
+    private SpriteSheet roomPictures;
+    /// <summary>How the room map shows the area's cells (#1466, #1467).</summary>
+    private ShownAreaMap AreaMap { get; set; }
+    /// <summary>Persistent downloaded-map and explored-cell state held by the icon owner.</summary>
+    internal SharedGameState MapSystem => icons.MapSystem;
+
+    /// <summary>Installs one area's revealed map and fixed frame into a separate menu display owner, without choosing a load station or advancing menu timing.</summary>
     /// <param name="system">Persistence owner supplying downloaded-map, explored-cell, boss, and station visibility state; it is not replaced or cleared.</param>
     /// <param name="area">One of the six Zebes map areas, excluding Ceres.</param>
-    /// <param name="revealMode">Optional presentation reveal override when projecting installed map cells; ordinary selection uses persistence-driven visibility.</param>
-    /// <param name="mapPresentation">Required installed map tiles, palettes, screens, and sprite/layout resources, despite the optional parameter syntax.</param>
-    public FileSelectRoomMapGraphics(Bank80SystemState system, AreaId area,
-        MapRevealMode revealMode = MapRevealMode.None, AreaMapPresentationCatalog? mapPresentation = null)
+    /// <param name="screenContent">The installed screen content, whose area maps supply the stations and landmarks.</param>
+    /// <param name="sheets">The installed sprite sheets: the map sprites and the background pictures.</param>
+    public FileSelectRoomMapGraphics(SharedGameState system, AreaId area, InstalledScreenContent screenContent,
+        InstalledSpriteSheets sheets)
     {
         Ensure.NotNull(system);
-        if (mapPresentation is null)
-            throw new InvalidOperationException(
-                "Room-map graphics require installed map presentation assets.");
-        icons = new FileSelectMapIcons(system, area);
-        icons.BindStations(mapPresentation.Stations);
-        icons.BindLandmarks(mapPresentation.Landmarks);
-        sprites = mapPresentation.Sprites;
-        icons.BindSprites(sprites);
-        int index = AreaIds.ToIndex(area);
-        if (index >= FileSelectMapRomData.AreaCount)
-            throw new ArgumentOutOfRangeException(nameof(area));
-        screen = new MenuScreen(mapPresentation.Tiles, mapPresentation.Palettes,
-            mapPresentation.WorldArtwork, sprites);
-        MapTileWord hidden = system.HasAreaMap(area)
-            ? MapTileWords.PauseBlank : MapTileWords.FileSelectUndownloadedBlank;
-        MenuTilemaps.Load(screen.Tilemaps.AreaMap,
-            AreaMapTilemapBuilder.Build(mapPresentation.Get(area), system, hidden, revealMode));
-
-        LoadFrame(mapPresentation.Screens, area);
+        Ensure.NotNull(screenContent);
+        InstalledSpriteSheets installed = Ensure.NotNull(sheets);
+        mapSheet = installed.Get(SpriteSheetId.MapSprites);
+        roomPictures = installed.Get(SpriteSheetId.RoomMapPictures);
+        icons = new FileSelectMapIcons(system, area, screenContent.Maps.Stations, screenContent.Maps.Landmarks, mapSheet);
+        if (!AreaIds.IsZebes(area))
+            throw new ArgumentOutOfRangeException(nameof(area), area, "Ceres has no room map on the saved-game map.");
+        screen = new MenuScreen(screenContent.Backdrops.Menus, installed);
+        AreaMap = AreaMapProjection.Project(screenContent.Get(area), system);
     }
 
-    /// <summary>Installs the selected area's fixed BG2 room frame into menu VRAM.</summary>
-    private void LoadFrame(MapScreenPresentation? screens, AreaId area)
+    /// <summary>Rebinds the installed sheets: the map sprites the icons, marker and arrows draw from, and the background pictures.</summary>
+    internal void BindSheets(InstalledSpriteSheets sheets)
     {
-        (screens ?? throw new InvalidOperationException(
-            "Room-map frame requires installed map-screen assets."))
-            .LoadTo(screen.Tilemaps.Bg2, MapScreenDefinitions.RoomFrame(area));
+        InstalledSpriteSheets installed = Ensure.NotNull(sheets);
+        mapSheet = installed.Get(SpriteSheetId.MapSprites);
+        roomPictures = installed.Get(SpriteSheetId.RoomMapPictures);
+        icons.BindSprites(mapSheet);
+        screen.BindScreenPictures(installed);
     }
 
     /// <summary>Reprojects current host artwork without resetting menu animation or scroll state.</summary>
-    internal void BindMapPresentation(AreaMapPresentationCatalog? catalog)
+    internal void BindScreenContent(InstalledScreenContent catalog)
     {
-        icons.BindStations(catalog?.Stations);
-        icons.BindLandmarks(catalog?.Landmarks);
-        sprites = catalog?.Sprites;
-        icons.BindSprites(sprites);
-        screen.BindMapSprites(sprites);
-        if (catalog is not null)
-            new CgramPalettes(screen.Palette).LoadImageExcept(catalog.Palettes.FileSelect, FrontendPaletteLayout.MapHighlightCycle);
-        screen.BindMapTiles((catalog ?? throw new InvalidOperationException(
-            "Room-map graphics require installed map presentation assets.")).Tiles);
+        Ensure.NotNull(catalog);
+        icons.BindStations(catalog.Maps.Stations);
+        icons.BindLandmarks(catalog.Maps.Landmarks);
+        screen.Backdrop = catalog.Backdrops.Menus;
         var system = icons.MapSystem;
         var area = icons.MapArea;
-        screen.BindWorldArtwork(catalog.WorldArtwork);
-        LoadFrame(catalog.Screens, area);
-        MapTileWord hidden = system.HasAreaMap(area)
-            ? MapTileWords.PauseBlank : MapTileWords.FileSelectUndownloadedBlank;
-        MenuTilemaps.Load(screen.Tilemaps.AreaMap,
-            AreaMapTilemapBuilder.Build(catalog.Get(area), system, hidden));
+        AreaMap = AreaMapProjection.Project(catalog.Get(area), system);
     }
 
-    /// <summary>Composes landmarks, the saved-station marker, and arrows in native order without advancing animations.</summary>
-    private void PrepareIcons(Position16<MapPixels> scroll, FileSelectStationMarker marker,
+    /// <summary>Composes landmarks, the saved-station marker, and arrows in drawing order without advancing animations.</summary>
+    private void PrepareIcons(Offset16<MapPixels> scroll, FileSelectStationMarker marker,
         FileSelectMapAnimations? animations)
     {
-        ScreenSprites entries = screen.Objects;
+        ScreenSprites entries = screen.Sprites;
         entries.BeginFrame();
+        SpriteSheet sheet = mapSheet;
         icons.DrawBeforeMarker(entries, scroll);
-        marker.Draw(entries, scroll, sprites);
+        marker.Draw(entries, scroll, sheet);
         icons.DrawAfterMarker(entries, scroll,
-            animations is null ? null : () => animations.DrawArrows(entries, sprites));
+            animations is null ? null : () => animations.DrawArrows(entries, animations.HighlightShading, sheet));
         entries.FinishFrame();
     }
 
     /// <summary>Captures the installed room map/frame and optional marker/arrows without advancing any animation.</summary>
-    [PpuLayoutBoundary("codec: file-select room-map render packet layers")]
-    public LayeredRenderSnapshot CaptureRenderSnapshot(Position16<MapPixels> scroll = default,
+    public LayeredScene ComposeScene(Offset16<MapPixels> scroll = default,
         FileSelectStationMarker? marker = null, FileSelectMapAnimations? animations = null, RoomMapContent content = RoomMapContent.Scene)
     {
-        var layers = new List<RenderLayer>();
-        if (content == RoomMapContent.FrameOnly)
-            layers.Add(new Bg4BppRenderLayer(MenuVramLayout.Bg2TilemapWord, FileSelectMapRomData.RoomCharacters, new Position16<BgPlanePixels>(0, FileSelectMapRomData.RoomFrameVerticalScroll), new Extent16<TilemapCells>(32, 32), null));
-        else
-            foreach (bool priority in new[] { false, true })
-            {
-                layers.Add(new Bg4BppRenderLayer(MenuVramLayout.Bg2TilemapWord, FileSelectMapRomData.RoomCharacters, new Position16<BgPlanePixels>(0, FileSelectMapRomData.RoomFrameVerticalScroll), new Extent16<TilemapCells>(32, 32), priority));
-                layers.Add(new Bg4BppRenderLayer(MenuVramLayout.Bg1TilemapWord, FileSelectMapRomData.RoomCharacters,
-                    scroll.AsBgPlaneScroll(), new Extent16<TilemapCells>(64, 32), priority));
-            }
+        var layers = new List<DisplayLayer>();
+        // The frame is the area's installed room-frame picture and the map a grid of its cells' pictures (#1467).
+        SpriteSheet pictures = roomPictures;
+        // A room frame the sheet holds as showing nothing is not placed (#1513).
+        string roomFrame = AreaMapPictures.RoomFrameName(icons.MapArea);
+        PlacedPlanePicture[] framePictures = pictures.ShowsNothing(roomFrame) ? []
+            : [new PlacedPlanePicture(pictures.Frame(roomFrame), Offset16<PlanePixels>.Zero, PictureShading.Standard)];
+        var frame = new PicturedPlane([.. framePictures]);
+        var frameScroll = new Offset16<PlanePixels>(0, FileSelectMapDefinitions.RoomFrameVerticalScroll);
+        // The room map scrolls through its frame's opening, the frame's border around it (#1514): each picture is drawn
+        // whole, the map in front of the frame.
+        layers.Add(new PicturedPlaneLayer(frame, frameScroll));
+        if (content != RoomMapContent.FrameOnly)
+            layers.Add(new PictureGridLayer(AreaMapPictures.Grid(AreaMap, pictures), scroll.AsPlaneOffset()) { Window = MapFrameOpening.Window(frameScroll) });
         if (marker is not null && content != RoomMapContent.FrameOnly)
         {
             PrepareIcons(scroll, marker, animations);
-            layers.Add(new ObjRenderLayer());
+            layers.Add(screen.SpriteLayer());
         }
         else
         {
-            screen.Objects.BeginFrame();
-            screen.Objects.FinishFrame();
+            screen.Sprites.BeginFrame();
+            screen.Sprites.FinishFrame();
         }
-        return new(MenuScreenImage.Capture(screen), layers.ToArray(), FileSelectMapRomData.ObjectSelection,
-            SnesPpuLayout.MaximumMasterBrightness);
+        return new(screen.Paint(), layers.ToArray(),
+            DisplayBrightness.Full);
     }
 }

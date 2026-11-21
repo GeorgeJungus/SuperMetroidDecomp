@@ -57,17 +57,16 @@ internal sealed class SamusRoomView(SamusState samus) : IRoomSamus
     public SamusEquipmentFlags CollectedItems { get => samus.CollectedItems; set => samus.CollectedItems = value; }
 
     /// <inheritdoc/>
-    public int ProjectileFlareCounter { get => samus.ProjectileFlareCounter; set => samus.ProjectileFlareCounter = value; }
+    public void ClearBeamCharge() => samus.BeamCharge.ClearCount();
 
     /// <inheritdoc/>
-    public NativeCountdown InvincibilityTimer { get => samus.InvincibilityTimer; set => samus.InvincibilityTimer = value; }
+    public WrappingCountdown InvincibilityTimer { get => samus.InvincibilityTimer; set => samus.InvincibilityTimer = value; }
 
     /// <inheritdoc/>
     public IRoomSamusControl Control => samus.Control;
 
     /// <inheritdoc/>
-    public bool IsShinesparking =>
-        samus.Pose is >= SamusPoseId.ShinesparkHorizontalRightPose and <= SamusPoseId.ShinesparkDiagonalLeftPose;
+    public bool IsShinesparking => SamusPoseMetadata.IsShinesparkPose(samus.Pose);
 
     /// <inheritdoc/>
     public bool IsActivelySpeedBoosting => samus.HorizontalSpeed.IsActivelySpeedBoosting;
@@ -76,5 +75,5 @@ internal sealed class SamusRoomView(SamusState samus) : IRoomSamus
     public void FaceForward() => SamusPoseMetadata.ApplyForwardFacingPoseSetup(samus);
 
     /// <inheritdoc/>
-    public void TakePeriodicDamage(ushort subDamage, ushort wholeDamage) => samus.LiquidPhysics.AccumulatePeriodicDamage(subDamage, wholeDamage);
+    public void TakePeriodicDamage(EnergyAmount damage) => samus.PeriodicDamage.Accumulate(damage);
 }

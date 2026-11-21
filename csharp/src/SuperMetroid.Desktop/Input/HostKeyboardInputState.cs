@@ -3,13 +3,13 @@ using SuperMetroid.Core.Input;
 namespace SuperMetroid.Desktop.Input;
 
 /// <summary>
-/// Converts Windows key messages into the single cartridge-format controller word consumed
-/// by the emulated NMI.
+/// Converts Windows key messages into the controller's held buttons, which the game reads
+/// once per update.
 /// </summary>
 /// <remarks>
 /// This state belongs above individual child controls. A canvas-only KeyDown handler stops
 /// receiving Enter and the arrows as soon as a debugger toolbar item owns focus, allowing
-/// WinForms dialog/navigation behavior to mutate the host UI instead of the SNES pad.
+/// WinForms dialog/navigation behavior to mutate the host UI instead of the game's controller.
 /// </remarks>
 internal sealed class HostKeyboardInputState
 {
@@ -26,7 +26,7 @@ internal sealed class HostKeyboardInputState
         SystemKeyUp = 0x0105,
     }
 
-    /// <summary>Event-owned keys currently held by Windows, independent of the polled gamepad word.</summary>
+    /// <summary>Event-owned keys currently held by Windows, independent of the polled gamepad buttons.</summary>
     private readonly HashSet<Keys> heldKeys = [];
 
     /// <summary>
@@ -61,28 +61,28 @@ internal sealed class HostKeyboardInputState
     public void Clear() => heldKeys.Clear();
 
     /// <summary>Merges the keyboard producer into an already-polled gamepad sample.</summary>
-    public SnesButton BuildControllerWord(SnesButton gamepadInput)
+    public ControllerButton BuildControllerWord(ControllerButton gamepadInput)
     {
-        SnesButton input = gamepadInput;
-        if (heldKeys.Contains(Keys.Left)) input |= SnesButton.Left;
-        if (heldKeys.Contains(Keys.Right)) input |= SnesButton.Right;
-        if (heldKeys.Contains(Keys.Up)) input |= SnesButton.Up;
-        if (heldKeys.Contains(Keys.Down)) input |= SnesButton.Down;
-        if (heldKeys.Contains(Keys.Z)) input |= SnesButton.B;
+        ControllerButton input = gamepadInput;
+        if (heldKeys.Contains(Keys.Left)) input |= ControllerButton.Left;
+        if (heldKeys.Contains(Keys.Right)) input |= ControllerButton.Right;
+        if (heldKeys.Contains(Keys.Up)) input |= ControllerButton.Up;
+        if (heldKeys.Contains(Keys.Down)) input |= ControllerButton.Down;
+        if (heldKeys.Contains(Keys.Z)) input |= ControllerButton.B;
 
         // Space is a discoverable desktop jump alias; X retains the compact four-face-
-        // button layout printed below the viewport. Both become the retail SNES A bit.
-        if (heldKeys.Contains(Keys.X) || heldKeys.Contains(Keys.Space)) input |= SnesButton.A;
-        if (heldKeys.Contains(Keys.A)) input |= SnesButton.Y;
-        if (heldKeys.Contains(Keys.S)) input |= SnesButton.X;
-        if (heldKeys.Contains(Keys.Q)) input |= SnesButton.L;
-        if (heldKeys.Contains(Keys.W)) input |= SnesButton.R;
-        if (heldKeys.Contains(Keys.Enter)) input |= SnesButton.Start;
-        if (heldKeys.Contains(Keys.ShiftKey)) input |= SnesButton.Select;
+        // button layout printed below the viewport. Both press the controller's A button.
+        if (heldKeys.Contains(Keys.X) || heldKeys.Contains(Keys.Space)) input |= ControllerButton.A;
+        if (heldKeys.Contains(Keys.A)) input |= ControllerButton.Y;
+        if (heldKeys.Contains(Keys.S)) input |= ControllerButton.X;
+        if (heldKeys.Contains(Keys.Q)) input |= ControllerButton.L;
+        if (heldKeys.Contains(Keys.W)) input |= ControllerButton.R;
+        if (heldKeys.Contains(Keys.Enter)) input |= ControllerButton.Start;
+        if (heldKeys.Contains(Keys.ShiftKey)) input |= ControllerButton.Select;
         return input;
     }
 
-    /// <summary>Limits message interception to the keys mapped to SNES controls.</summary>
+    /// <summary>Limits message interception to the keys mapped to the controller's buttons.</summary>
     private static bool IsGameplayKey(Keys key) => key is
         Keys.Left or Keys.Right or Keys.Up or Keys.Down or
         Keys.Z or Keys.X or Keys.Space or Keys.A or Keys.S or Keys.Q or Keys.W or

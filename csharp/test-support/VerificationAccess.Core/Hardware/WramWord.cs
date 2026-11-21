@@ -1,10 +1,11 @@
+using SuperMetroid.AssetExtraction.Cartridge;
+
 namespace SuperMetroid.Core.Hardware;
 
 /// <summary>
 /// One little-endian WRAM word at a fixed CPU address; the high byte wraps within the bank as the
 /// 65C816 does for a fixed-bank access. Constructed only by domain memory views.
 /// </summary>
-[CpuBusAccess]
 internal readonly struct WramWord
 {
     /// <summary>Mutable CPU bus supplying the word's bank-wrapped byte accesses.</summary>
@@ -29,6 +30,6 @@ internal readonly struct WramWord
     public void Write(ushort value)
     {
         bus.WriteByte(address, (byte)value);
-        bus.WriteByte(SnesAddressMath.AddWithinBank(address, 1), SnesLittleEndian.HighByte(value));
+        bus.WriteByte(SnesAddressMath.AddWithinBank(address, 1), LittleEndianBytes.HighByte(value));
     }
 }

@@ -1,22 +1,21 @@
+using SuperMetroid.Core;
+using SuperMetroid.AssetExtraction.Progression;
+using SuperMetroid.Diagnostics.Saves;
 using SuperMetroid.Tooling;
 using System.Text.Json.Nodes;
 using SuperMetroid.Core.Frontend;
-using SuperMetroid.Core.Hardware;
-using static SuperMetroid.Verification.Rooms.Plms.CollectiblesVerification;
 using static SuperMetroid.Verification.Saves.GameSaveJsonVerification;
 using static SuperMetroid.Verification.Harness.RetailPresentationFixtureVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
 using SuperMetroid.Core.Frontend.Ending;
 using SuperMetroid.Core.Progression;
-using SuperMetroid.Core.Rooms.Plms;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Saves;
+using SuperMetroid.Core.Runtime.Attract;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.AssetExtraction.Frontend.Ending.Artwork;
 namespace SuperMetroid.Verification.Saves;
-using SuperMetroid.Verification.Harness;
-using SuperMetroid.Core.World;
-
 /// <summary>Checks named save-schema translation, legacy precedence, rejection paths, and backup-preserving upgrade.</summary>
 internal static class SaveSchemaTranslationVerification
 {
@@ -24,64 +23,296 @@ internal static class SaveSchemaTranslationVerification
     internal static void VerifySaveSchemaTranslation()
     {
         // Isolated arrays only; no player save file is read or changed.
-        var bus = SuperMetroidAddressSpace.CreateWithoutCartridge();
         var ram = new SaveSlotStore(RetailPresentationFixture());
-        var samus = new SamusState { ReserveMissiles = 27 };
-        var system = new Bank80SystemState { LoadedItemCount = 65535 };
-        ram.SaveSlot(0, SuperMetroidSaveSnapshot.Capture(samus, system, new SaveSnapshotContext { Area = 0, SaveStation = 0, JapaneseText = true }));
-        ram.SetGameCompleted(true);
-        ram.SelectSlot(0);
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
+        {
+            // A selection and mode other than the first of each, which schema six kept as numbers (#1605).
+            SelectedHudItem = HudItem.PowerBomb,
+            ReserveTankMode = ReserveTankMode.Manual,
+        };
+        var system = new SharedGameState(new SharedRandom());
+        // Progress in every set schema two listed by table position, so its upgrade is exercised (#1475).
+        system.RecordBossesDefeated(AreaId.Brinstar, DefeatedBosses.AreaBoss | DefeatedBosses.AreaTorizo);
+        system.MarkSaveStationUsed(LoadStationDefinitions.CrocomireSave);
+        system.Progress.UsedStations.Add(LoadStationDefinitions.MaridiaElevator);
+        system.SetAreaMapAcquired(AreaId.WreckedShip);
+        system.SetCollectedItemBit(23);
+        system.SetOpenedDoorBit(31);
+        // A Zebetite count and the Baby Metroid-approach event, which schema four listed as counter events and by number (#1527).
+        system.Progress.ZebetitesDestroyed = 3;
+        system.SetEvent(StoryEvent.BabyMetroidEncounterMusicSkipped);
+        ram.SaveSlot(SaveSlot.A, SuperMetroidSaveSnapshot.Capture(samus, system, SaveSnapshotFixtures.At(SuperMetroid.Core.Progression.LoadStationDefinitions.Gunship) with { Language = SuperMetroid.Core.Progression.TextLanguage.Japanese }));
+        ram.CompleteGame();
+        ram.SelectSlot(SaveSlot.A);
         string json = GameSaveJsonCodec.Serialize(GameSaveJsonCodec.Capture(ram));
         AssertTrue(!json.Contains("preservedUntranslatedSram", StringComparison.Ordinal) &&
-            json.Contains("\"gameCompleted\": true", StringComparison.Ordinal) &&
-            json.Contains("\"reserveMissiles\": 27", StringComparison.Ordinal) &&
-            json.Contains("\"loadedItemCount\": 65535", StringComparison.Ordinal) &&
+            json.Contains("\"history\": \"gameCompleted\"", StringComparison.Ordinal) &&
+            !json.Contains("reserveMissiles", StringComparison.Ordinal) &&
+            !json.Contains("loadedItemCount", StringComparison.Ordinal) &&
             json.Contains("\"japaneseText\": true", StringComparison.Ordinal), "schema two contains named missing state and no SRAM blob");
-        var target = SuperMetroidAddressSpace.CreateWithoutCartridge();
         SaveSlotStore targetSaves = GameSaveJsonCodec.ToStore(GameSaveJsonCodec.Deserialize(json), RetailPresentationFixture());
         AssertSameBytes(SaveRamCodec.Encode(targetSaves, RetailPresentationFixture()), SaveRamCodec.Encode(ram, RetailPresentationFixture()),
             "named schema rebuilds the canonical SRAM image");
-        var loaded = targetSaves.ReadSlot(0);
-        var restoredSamus = new SamusState();
-        var restoredSystem = new Bank80SystemState();
+        var loaded = targetSaves.ReadSlot(SaveSlot.A);
+        var restoredSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork());
+        var restoredSystem = new SharedGameState(new SharedRandom());
         (loaded ?? throw new InvalidOperationException("Verification requires loaded.")).ApplyTo(restoredSamus, restoredSystem);
-        AssertEqual(27, restoredSamus.ReserveMissiles, "reserve missiles reach the live Samus owner");
-        AssertEqual(65535, restoredSystem.LoadedItemCount, "item load count reaches live progression owner");
-        AssertTrue(loaded.JapaneseText && targetSaves.HasCompletedGame, "language and completion survive save load");
+        AssertTrue(loaded.Language == TextLanguage.Japanese && targetSaves.HasCompletedGame, "language and completion survive save load");
 
         Suite(nameof(VerifyNamedSaveRuntime), () => VerifyNamedSaveRuntime(ram));
 
+        // A schema-two save lists bosses by the eight area slots, stations and maps by table bit; it upgrades to the same store.
+        JsonObject schemaTwo = SaveSchemaFixtures.AtSchema(json, 2);
+        ToSchemaFourProgression(schemaTwo);
+        ToSchemaTwoProgression(schemaTwo);
+        GameSaveJsonDocument upgradedTwo = LegacyGameSaveJson.Deserialize(schemaTwo.ToJsonString(), "game save", out bool migratedTwo);
+        AssertTrue(migratedTwo, "a schema-two save is upgraded");
+        AssertEqual(GameSaveJsonFormat.SchemaVersion, upgradedTwo.SchemaVersion, "schema two becomes the current schema");
+        AssertSameBytes(SaveRamCodec.Encode(GameSaveJsonCodec.ToStore(upgradedTwo, RetailPresentationFixture()), RetailPresentationFixture()),
+            SaveRamCodec.Encode(ram, RetailPresentationFixture()), "a schema-two save upgrades to the same saves");
+
+        // A schema-twelve save keeps each slot's reserve-missile count, which nothing in the game reads (#2364): the current
+        // schema's strict reader rejects it, and the save upgrades to the same saves without it.
+        JsonObject schemaTwelve = SaveSchemaFixtures.AtSchema(json, 12);
+        schemaTwelve.Required("slots").Required(0).Required("resources")["reserveMissiles"] = 27;
+        JsonObject twelveAsCurrent = SaveSchemaFixtures.AsCurrent(schemaTwelve);
+        AssertInvalidJsonSave(twelveAsCurrent.ToJsonString(), "reserveMissiles");
+        GameSaveJsonDocument upgradedTwelve = LegacyGameSaveJson.Deserialize(schemaTwelve.ToJsonString(), "game save", out bool migratedTwelve);
+        AssertTrue(migratedTwelve, "a schema-twelve save is upgraded");
+        AssertSameBytes(SaveRamCodec.Encode(GameSaveJsonCodec.ToStore(upgradedTwelve, RetailPresentationFixture()), RetailPresentationFixture()),
+            SaveRamCodec.Encode(ram, RetailPresentationFixture()), "a schema-twelve save upgrades to the same saves, dropping its reserve-missile count");
+
+        // A schema-three save keeps the cartridge's loading-state word; it upgrades to the startup route that word selects
+        // (#1523), and a word the cartridge does not name, or no word at all, resumes the main game.
+        UpgradesSchemaThree(0x0022, SaveStartupRoute.CeresDestruction);
+        UpgradesSchemaThree(0x0880, SaveStartupRoute.MainGame);
+        UpgradesSchemaThree(null, SaveStartupRoute.MainGame);
+        void UpgradesSchemaThree(int? word, SaveStartupRoute route)
+        {
+            JsonObject schemaThree = SaveSchemaFixtures.AtSchema(json, 3);
+            ToSchemaFourProgression(schemaThree);
+            JsonObject threeSlot = schemaThree.Required("slots").Required(0).AsObject();
+            threeSlot.Remove("startupRoute");
+            if (word is { } loadingState)
+                threeSlot["loadingGameState"] = loadingState;
+            GameSaveJsonDocument upgradedThree = LegacyGameSaveJson.Deserialize(schemaThree.ToJsonString(), "game save", out bool migratedThree);
+            AssertTrue(migratedThree, "a schema-three save is upgraded");
+            AssertEqual(route, upgradedThree.Slots[SlotA].StartupRoute,
+                $"schema three's loading-state word ${word:X4} becomes its startup route");
+        }
+
+        // A schema-eight save names its checkpoint and used stations by their numbers in each area's station list (#1723);
+        // the current schema's strict reader rejects the numbers, and the save upgrades to the stations' names: the same
+        // save as the current schema writes, and the same saves. A checkpoint number naming no load station is rejected.
+        AssertTrue(json.Contains($"\"checkpoint\": \"{nameof(LoadStationDefinitions.Gunship)}\"", StringComparison.Ordinal) &&
+            json.Contains($"\"{nameof(LoadStationDefinitions.CrocomireSave)}\"", StringComparison.Ordinal) &&
+            json.Contains($"\"{nameof(LoadStationDefinitions.MaridiaElevator)}\"", StringComparison.Ordinal),
+            "the current schema names the checkpoint and used stations by their load stations");
+        JsonObject schemaEight = SaveSchemaFixtures.AtSchema(json, 8);
+        ToSchemaEightSlots(schemaEight);
+        AssertEqual(0, schemaEight.Required("slots").Required(0).Required("checkpoint").Required("saveStation").GetValue<int>(),
+            "the schema-eight fixture numbers the gunship as Crateria's station list does");
+        JsonObject eightAsCurrent = SaveSchemaFixtures.AsCurrent(schemaEight);
+        AssertInvalidJsonSave(eightAsCurrent.ToJsonString(), "checkpoint");
+        GameSaveJsonDocument upgradedEight = LegacyGameSaveJson.Deserialize(schemaEight.ToJsonString(), "game save", out bool migratedEight);
+        AssertTrue(migratedEight, "a schema-eight save is upgraded");
+        AssertEqual(json, GameSaveJsonCodec.Serialize(upgradedEight), "a schema-eight save upgrades to the save the current schema writes");
+        AssertSameBytes(SaveRamCodec.Encode(GameSaveJsonCodec.ToStore(upgradedEight, RetailPresentationFixture()), RetailPresentationFixture()),
+            SaveRamCodec.Encode(ram, RetailPresentationFixture()), "a schema-eight save upgrades to the same saves");
+        JsonObject badEight = RequiredJson.Parse(schemaEight.ToJsonString()).AsObject();
+        badEight.Required("slots").Required(0).Required("checkpoint")["saveStation"] = 7;
+        AssertInvalidLegacyJsonSave(badEight.ToJsonString(), "which is no load station");
+
+        // A schema-nine save could list the equipment bit no item records, which Golden Torizo's item code set and nothing
+        // reads (#1778); the save upgrades without it, and a list it alone made up becomes no item.
+        JsonObject schemaNine = SaveSchemaFixtures.AtSchema(json, 9);
+        JsonObject nineInventory = schemaNine.Required("slots").Required(0).Required("inventory").AsObject();
+        nineInventory["collectedItems"] = "springBall, unassignedItem";
+        nineInventory["equippedItems"] = "unassignedItem";
+        GameSaveJsonDocument upgradedNine = LegacyGameSaveJson.Deserialize(schemaNine.ToJsonString(), "game save", out bool migratedNine);
+        AssertTrue(migratedNine, "a schema-nine save is upgraded");
+        SaveInventoryJsonDocument nineItems = upgradedNine.Slots[SlotA].Inventory;
+        AssertEqual(SamusEquipmentFlags.SpringBall, nineItems.CollectedItems, "schema nine's unused item bit is not carried among collected items");
+        AssertEqual(SamusEquipmentFlags.None, nineItems.EquippedItems, "an equipped list of only the unused item bit becomes no item");
+
+        // A schema-ten save names item locations and doors after the disassembly's abbreviated room labels (#2103); the
+        // current schema's strict reader rejects those names, and the save upgrades to the rooms' spelled-out names.
+        JsonObject schemaTen = SaveSchemaFixtures.AtSchema(json, 10);
+        JsonObject tenProgression = schemaTen.Required("slots").Required(0).Required("progression").AsObject();
+        tenProgression["collectedItems"] = new JsonArray("BlueBrinstarETankExposedMissileTank");
+        tenProgression["openedDoors"] = new JsonArray("RedBinstarElevYellowDoorFacingDown");
+        JsonObject tenAsCurrent = SaveSchemaFixtures.AsCurrent(schemaTen);
+        AssertInvalidJsonSave(tenAsCurrent.ToJsonString(), "BlueBrinstarETankExposedMissileTank");
+        GameSaveJsonDocument upgradedTen = LegacyGameSaveJson.Deserialize(schemaTen.ToJsonString(), "game save", out bool migratedTen);
+        AssertTrue(migratedTen, "a schema-ten save is upgraded");
+        SaveProgressionJsonDocument tenProgress = upgradedTen.Slots[SlotA].Progression;
+        AssertTrue(tenProgress.CollectedItems.SequenceEqual([ItemLocationDefinitions.BlueBrinstarEnergyTankExposedMissileTank.Name]),
+            "schema ten's abbreviated item location becomes its room's spelled-out name");
+        AssertTrue(tenProgress.OpenedDoors.SequenceEqual([LockedDoorDefinitions.RedBrinstarElevatorYellowDoorFacingDown.Name]),
+            "schema ten's misspelt, abbreviated door becomes its room's spelled-out name");
+
+        // A schema-thirteen save names some item locations after the room state that first places them (#2491); the current
+        // schema's strict reader rejects those names, and the save upgrades to the rooms' names. A schema-ten name that
+        // schema eleven spelled out with its room state upgrades through both.
+        JsonObject schemaThirteen = SaveSchemaFixtures.AtSchema(json, 13);
+        schemaThirteen.Required("slots").Required(0).Required("progression")["collectedItems"] =
+            new JsonArray("BombTorizoDefaultOrWhenAreaTorizoDeadChozoBombs", "MorphBallDefaultExposedMorphBall");
+        JsonObject thirteenAsCurrent = SaveSchemaFixtures.AsCurrent(schemaThirteen);
+        AssertInvalidJsonSave(thirteenAsCurrent.ToJsonString(), "BombTorizoDefaultOrWhenAreaTorizoDeadChozoBombs");
+        GameSaveJsonDocument upgradedThirteen = LegacyGameSaveJson.Deserialize(schemaThirteen.ToJsonString(), "game save", out bool migratedThirteen);
+        AssertTrue(migratedThirteen, "a schema-thirteen save is upgraded");
+        AssertTrue(upgradedThirteen.Slots[SlotA].Progression.CollectedItems
+                .SequenceEqual([ItemLocationDefinitions.BombTorizoChozoBombs.Name, ItemLocationDefinitions.MorphBallExposedMorphBall.Name]),
+            "schema thirteen's item locations named for a room state become their rooms' names");
+        tenProgression["collectedItems"] = new JsonArray("WSEastSuperWhenAreaBossDeadExposedSuperMissileTank");
+        GameSaveJsonDocument upgradedTenThroughThirteen = LegacyGameSaveJson.Deserialize(schemaTen.ToJsonString(), "game save", out _);
+        AssertTrue(upgradedTenThroughThirteen.Slots[SlotA].Progression.CollectedItems
+                .SequenceEqual([ItemLocationDefinitions.WreckedShipEastSuperExposedSuperMissileTank.Name]),
+            "schema ten's abbreviated, state-named item location becomes its room's name");
+
+        // A schema-fourteen save names some doors after the room states that place them (#2501); the current schema's
+        // strict reader rejects those names, and the save upgrades to the rooms' names: the Attic's two grey doors on one
+        // block are told apart by their conditions, and the Climb's escape door by its state.
+        JsonObject schemaFourteen = SaveSchemaFixtures.AtSchema(json, 14);
+        schemaFourteen.Required("slots").Required(0).Required("progression")["openedDoors"] = new JsonArray(
+            "ClimbWhenZebesTimebombSetGreyDoorFacingLeftAt46x6", "AtticDefaultGreyDoorFacingRight", "AtticWhenAreaBossDeadGreyDoorFacingRight");
+        JsonObject fourteenAsCurrent = SaveSchemaFixtures.AsCurrent(schemaFourteen);
+        AssertInvalidJsonSave(fourteenAsCurrent.ToJsonString(), "ClimbWhenZebesTimebombSetGreyDoorFacingLeftAt46x6");
+        GameSaveJsonDocument upgradedFourteen = LegacyGameSaveJson.Deserialize(schemaFourteen.ToJsonString(), "game save", out bool migratedFourteen);
+        AssertTrue(migratedFourteen, "a schema-fourteen save is upgraded");
+        AssertTrue(upgradedFourteen.Slots[SlotA].Progression.OpenedDoors
+                .SequenceEqual([LockedDoorDefinitions.ClimbGreyDoorFacingLeftAt46x6WhenZebesTimebombSet.Name,
+                    LockedDoorDefinitions.AtticGreyDoorFacingRightUntilAreaBossDead.Name, LockedDoorDefinitions.AtticGreyDoorFacingRightUntilEnemiesKilled.Name]),
+            "schema fourteen's doors named for room states become their rooms' names");
+
+        // A schema-seven save carries the count of item set-ups, which nothing in the game reads (#1691); the current
+        // schema's strict reader rejects it, and the save upgrades to the same saves without it.
+        JsonObject schemaSeven = SaveSchemaFixtures.AtSchema(json, 7);
+        ToSchemaSevenSlots(schemaSeven);
+        JsonObject sevenAsCurrent = RequiredJson.Parse(json).AsObject();
+        sevenAsCurrent.Required("slots").Required(SlotA)["loadedItemCount"] = 65535;
+        AssertInvalidJsonSave(sevenAsCurrent.ToJsonString(), "loadedItemCount");
+        GameSaveJsonDocument upgradedSeven = LegacyGameSaveJson.Deserialize(schemaSeven.ToJsonString(), "game save", out bool migratedSeven);
+        AssertTrue(migratedSeven, "a schema-seven save is upgraded");
+        AssertTrue(!GameSaveJsonCodec.Serialize(upgradedSeven).Contains("loadedItemCount", StringComparison.Ordinal),
+            "a schema-seven save's item set-up count is not carried");
+        AssertSameBytes(SaveRamCodec.Encode(GameSaveJsonCodec.ToStore(upgradedSeven, RetailPresentationFixture()), RetailPresentationFixture()),
+            SaveRamCodec.Encode(ram, RetailPresentationFixture()), "a schema-seven save upgrades to the same saves");
+
+        // A schema-six save keeps the HUD selection and reserve-tank mode as numbers and carries the debug build's
+        // placement setting and the never-read new-file word (#1605); it upgrades to the names and the same saves,
+        // whatever the two unread words held, and a number naming no selection or mode is rejected.
+        JsonObject schemaSix = SaveSchemaFixtures.AtSchema(json, 6);
+        ToSchemaSixSlots(schemaSix);
+        JsonObject sixSlot = schemaSix.Required("slots").Required(0).AsObject();
+        sixSlot["cartridgeDebugFlag"] = 0;
+        sixSlot["newFileMarker"] = 65535;
+        // The current schema's strict reader never takes schema six's numbers in place of the names.
+        JsonObject sixAsCurrent = RequiredJson.Parse(json).AsObject();
+        sixAsCurrent.Required("slots").Required(SlotA)["reserveMode"] = sixSlot.Required("reserveMode").DeepClone();
+        AssertInvalidJsonSave(sixAsCurrent.ToJsonString(), "reserveMode");
+        GameSaveJsonDocument upgradedSix = LegacyGameSaveJson.Deserialize(schemaSix.ToJsonString(), "game save", out bool migratedSix);
+        AssertTrue(migratedSix, "a schema-six save is upgraded");
+        GameSaveSlotJsonDocument upgradedSixSlot = upgradedSix.Slots[SlotA];
+        AssertEqual(HudItem.PowerBomb, upgradedSixSlot.HudItem, "schema six's HUD selection number becomes the selection");
+        AssertEqual(ReserveTankMode.Manual, upgradedSixSlot.ReserveMode, "schema six's reserve-mode number becomes the mode");
+        AssertSameBytes(SaveRamCodec.Encode(GameSaveJsonCodec.ToStore(upgradedSix, RetailPresentationFixture()), RetailPresentationFixture()),
+            SaveRamCodec.Encode(ram, RetailPresentationFixture()),
+            "a schema-six save upgrades to the same saves, without the words the game never reads");
+        JsonObject badSix = RequiredJson.Parse(schemaSix.ToJsonString()).AsObject();
+        badSix.Required("slots").Required(0)["hudItem"] = 6;
+        AssertInvalidLegacyJsonSave(badSix.ToJsonString(), "HUD selection number 6");
+        badSix = RequiredJson.Parse(schemaSix.ToJsonString()).AsObject();
+        badSix.Required("slots").Required(0)["reserveMode"] = 3;
+        AssertInvalidLegacyJsonSave(badSix.ToJsonString(), "Reserve-tank mode number 3");
+
+        // A schema-five save lists event bits no story event uses by number, broken Chozo orbs, and item locations and
+        // doors by room-data number, including numbers no retail placement has (#1553); it upgrades to the same saves,
+        // without the bits nothing reads.
+        JsonObject schemaFive = SaveSchemaFixtures.AtSchema(json, 5);
+        ToSchemaFiveProgression(schemaFive);
+        JsonObject fiveProgression = schemaFive.Required("slots").Required(0).Required("progression").AsObject();
+        JsonArray fiveEvents = fiveProgression.Required("events").AsArray();
+        fiveEvents.Add("0x3F");
+        fiveProgression["brokenChozoOrbs"] = new JsonArray(17, 91);
+        JsonArray fiveItems = fiveProgression.Required("collectedItems").AsArray();
+        fiveItems.Add(511);
+        JsonArray fiveDoors = fiveProgression.Required("openedDoors").AsArray();
+        fiveDoors.Add(511);
+        GameSaveJsonDocument upgradedFive = LegacyGameSaveJson.Deserialize(schemaFive.ToJsonString(), "game save", out bool migratedFive);
+        AssertTrue(migratedFive, "a schema-five save is upgraded");
+        AssertSameBytes(SaveRamCodec.Encode(GameSaveJsonCodec.ToStore(upgradedFive, RetailPresentationFixture()), RetailPresentationFixture()),
+            SaveRamCodec.Encode(ram, RetailPresentationFixture()),
+            "a schema-five save upgrades to the same saves, keeping every named event, item location and door");
+
+        // A schema-four save lists the Zebetite count as the three counter events and names the Baby Metroid-approach event
+        // after its number (#1527); it upgrades to the count, the event's name and the same saves.
+        JsonObject schemaFour = SaveSchemaFixtures.AtSchema(json, 4);
+        ToSchemaFourProgression(schemaFour);
+        GameSaveJsonDocument upgradedFour = LegacyGameSaveJson.Deserialize(schemaFour.ToJsonString(), "game save", out bool migratedFour);
+        AssertTrue(migratedFour, "a schema-four save is upgraded");
+        SaveSlotStore upgradedFourSaves = GameSaveJsonCodec.ToStore(upgradedFour, RetailPresentationFixture());
+        SuperMetroidSaveSlot upgradedFourSlot = upgradedFourSaves.ReadSlot(SaveSlot.A) ??
+            throw new InvalidOperationException("The upgraded schema-four save lost slot 0.");
+        AssertEqual(3, upgradedFourSlot.Progression.ZebetitesDestroyed, "schema four's counter events become the Zebetite count");
+        AssertTrue(upgradedFourSlot.Progression.Events.Members.SequenceEqual([StoryEvent.BabyMetroidEncounterMusicSkipped]),
+            "schema four's Unused14 becomes ShitroidEncounterMusicSkipped and its counter events leave the story events");
+        AssertSameBytes(SaveRamCodec.Encode(upgradedFourSaves, RetailPresentationFixture()), SaveRamCodec.Encode(ram, RetailPresentationFixture()),
+            "a schema-four save upgrades to the same saves");
+        // SpaceTime can leave the counter past four; the Zebetites treat every such value as all four destroyed.
+        JsonObject overfullFour = RequiredJson.Parse(schemaFour.ToJsonString()).AsObject();
+        overfullFour.Required("slots").Required(0).Required("progression")["events"] =
+            new JsonArray("ZebetiteDestroyedBit0", "ZebetiteDestroyedBit1", "ZebetiteDestroyedBit2");
+        GameSaveJsonDocument upgradedOverfull = LegacyGameSaveJson.Deserialize(overfullFour.ToJsonString(), "game save", out _);
+        AssertEqual(PersistentProgress.ZebetiteCount,
+            (GameSaveJsonCodec.ToStore(upgradedOverfull, RetailPresentationFixture()).ReadSlot(SaveSlot.A) ??
+                throw new InvalidOperationException("The upgraded overfull save lost slot 0.")).Progression.ZebetitesDestroyed,
+            "a schema-four counter of seven becomes all four Zebetites destroyed");
+
         // Build a genuine old envelope independently: old named fields override its raw mirror.
-        JsonObject legacy = RequiredJson.Parse(json).AsObject();
-        legacy["schemaVersion"] = 1;
+        JsonObject legacy = SaveSchemaFixtures.AtSchema(json, 1);
+        ToSchemaFourProgression(legacy);
+        ToSchemaTwoProgression(legacy);
         legacy.Remove("gameCompleted");
+        legacy.Remove("powerOnFoundNoValidSave");
         JsonObject slot = legacy.Required("slots").Required(0).AsObject();
         slot.Remove("japaneseText"); slot.Remove("loadedItemCount");
-        slot.Required("resources").AsObject().Remove("reserveMissiles");
         slot.Required("resources")["health"] = 42; // Deliberately differs from native image health 99.
         byte[] native = SaveRamCodec.Encode(ram, RetailPresentationFixture());
         native[0x1a00] = 0xa5; // Unused SRAM, outside all slots and metadata.
+        // The image's item set-up count, which schema one read from the image, is not carried (#1691).
+        byte[] countedPayload = SaveRamCodec.EncodePayload(SaveRamCodec.ToSnapshot(ram.ReadSlot(SaveSlot.A) ??
+            throw new InvalidOperationException("Verification requires slot 0.")), RetailPresentationFixture());
+        countedPayload[SaveRamLayout.LoadedItemCountOffset] = 0x21;
+        countedPayload[SaveRamLayout.LoadedItemCountOffset + 1] = 0x43;
+        // Nor is its missile reserve, which schema one read from the image (#2364).
+        countedPayload[SaveRamLayout.ReserveMissilesOffset] = 27;
+        SaveRamCodec.WriteSlot(native, 0, countedPayload);
         var pages = new JsonArray();
         for (int offset = 0; offset < native.Length; offset += 256)
             pages.Add(new JsonObject { ["offset"] = $"0x{offset:X4}", ["bytes"] = Convert.ToHexString(native.AsSpan(offset, 256)) });
         legacy["preservedUntranslatedSram"] = pages;
         string oldJson = legacy.ToJsonString();
-        var upgraded = GameSaveJsonCodec.Deserialize(oldJson);
-        AssertEqual(2, upgraded.SchemaVersion, "schema-one import becomes schema two");
+        var upgraded = LegacyGameSaveJson.Deserialize(oldJson, "game save", out _);
+        AssertEqual(GameSaveJsonFormat.SchemaVersion, upgraded.SchemaVersion, "schema-one import becomes the current schema");
         SaveSlotStore importedSaves = GameSaveJsonCodec.ToStore(upgraded, RetailPresentationFixture());
-        var imported = importedSaves.ReadSlot(0);
-        AssertEqual(42, (imported ?? throw new InvalidOperationException("Verification requires imported.")).Health, "legacy named health overrides stale raw image");
-        AssertEqual(27, imported.ReserveMissiles, "legacy importer decodes reserve missile word");
-        AssertEqual(65535, imported.LoadedItemCount, "legacy importer decodes item load word");
-        AssertTrue(imported.JapaneseText && importedSaves.HasCompletedGame, "legacy importer decodes language and completion");
+        var imported = importedSaves.ReadSlot(SaveSlot.A);
+        AssertEqual(42, (imported ?? throw new InvalidOperationException("Verification requires imported.")).Inventory.Health, "legacy named health overrides stale raw image");
+        AssertEqual(SaveRamLayout.ReserveMissilesSavedWord,
+            SaveRamCodec.ReadSlotWord(SaveRamCodec.Encode(importedSaves, RetailPresentationFixture()), 0, SaveRamLayout.ReserveMissilesOffset),
+            "legacy importer does not carry the image's reserve-missile count");
+        AssertEqual(SaveRamLayout.LoadedItemCountSavedWord,
+            SaveRamCodec.ReadSlotWord(SaveRamCodec.Encode(importedSaves, RetailPresentationFixture()), 0, SaveRamLayout.LoadedItemCountOffset),
+            "legacy importer does not carry the image's item set-up count");
+        AssertTrue(imported.Language == TextLanguage.Japanese && importedSaves.HasCompletedGame, "legacy importer decodes language and completion");
         AssertEqual(0, SaveRamCodec.Encode(importedSaves, RetailPresentationFixture())[0x1a00], "confirmed unused bytes are not perpetuated");
         AssertTrue(!GameSaveJsonCodec.Serialize(upgraded).Contains("preservedUntranslatedSram", StringComparison.Ordinal), "legacy import never re-emits its blob");
         var bad = RequiredJson.Parse(oldJson).AsObject();
         bad.Required("preservedUntranslatedSram").Required(0)["bytes"] = "not hex";
-        AssertInvalidJsonSave(bad.ToJsonString(), "not hexadecimal");
+        AssertInvalidLegacyJsonSave(bad.ToJsonString(), "not hexadecimal");
         bad = RequiredJson.Parse(oldJson).AsObject();
         bad.Required("preservedUntranslatedSram").AsArray().RemoveAt(0);
-        AssertInvalidJsonSave(bad.ToJsonString(), "32 pages");
+        AssertInvalidLegacyJsonSave(bad.ToJsonString(), "32 pages");
         AssertInvalidJsonSave("{\"schemaVersion\":\"two\"}", "schemaVersion");
         var illegalV2 = RequiredJson.Parse(json).AsObject();
         illegalV2["preservedUntranslatedSram"] = new JsonArray();
@@ -97,56 +328,241 @@ internal static class SaveSchemaTranslationVerification
             GameSaveLoadResult upgradedLoad = GameSaveFileStore.LoadOrMigrate(path, Path.Combine(fixtureDirectory, "absent.srm"), RetailPresentationFixture());
             AssertEqual(oldJson, File.ReadAllText(path + ".bak"), "automatic upgrade backs up the exact original schema-one JSON");
             AssertTrue(!File.ReadAllText(path).Contains("preservedUntranslatedSram", StringComparison.Ordinal), "automatic upgrade replaces old format with named schema");
-            AssertEqual(42, (upgradedLoad.Saves.ReadSlot(0) ?? throw new InvalidOperationException("Verification requires the upgraded slot 0.")).Health, "automatic upgrade applies named values");
+            AssertEqual(42, (upgradedLoad.Saves.ReadSlot(SaveSlot.A) ?? throw new InvalidOperationException("Verification requires the upgraded slot 0.")).Inventory.Health, "automatic upgrade applies named values");
         }
         finally { Directory.Delete(fixtureDirectory, recursive: true); }
         Console.WriteLine("Schema two: named missing state, runtime restoration, legacy JSON conversion, precedence, padding removal, strict failures and backed-up upgrade pass.");
     }
-    /// <summary>Confirms translated completion and item-load fields are consumed by the live frontend.</summary>
+
+    /// <summary>The name the current schema keys slot A by, the slot the fixtures save.</summary>
+    internal static string SlotA => GameSaveJsonFormat.SlotKey(SaveSlot.A);
+
+    /// <summary>
+    /// Rewrites each slot's current progression as schema four wrote it: the Zebetite count as the bits of the counter
+    /// events <c>ZebetiteDestroyedBit0</c> through <c>ZebetiteDestroyedBit2</c> (the game's events three through five),
+    /// listed in event order, and <see cref="StoryEvent.BabyMetroidEncounterMusicSkipped"/> under its schema-four name <c>Unused14</c>.
+    /// </summary>
+    private static void ToSchemaFourProgression(JsonObject root)
+    {
+        ToSchemaFiveProgression(root);
+        foreach (JsonNode? slotNode in root.Required("slots").AsArray())
+        {
+            if (slotNode is null) continue;
+            JsonObject progression = slotNode.Required("progression").AsObject();
+            int count = progression.Required("zebetitesDestroyed").GetValue<int>();
+            progression.Remove("zebetitesDestroyed");
+            var byNumber = new SortedDictionary<int, string>();
+            foreach (JsonNode? entry in progression.Required("events").AsArray())
+            {
+                string key = entry?.GetValue<string>() ?? "";
+                if (!StoryEventKeys.Installed.TryParse(key, out StoryEvent named))
+                    throw new InvalidDataException($"The saved event {key} is no story event's key.");
+                byNumber.Add(named.Number(), named == StoryEvent.BabyMetroidEncounterMusicSkipped ? "Unused14" : StoryEventKeys.Installed.Of(named));
+            }
+            for (int bit = 0; bit < 3; bit++)
+            {
+                if ((count & (1 << bit)) != 0)
+                    byNumber.Add(3 + bit, $"ZebetiteDestroyedBit{bit}");
+            }
+            var events = new JsonArray();
+            foreach (string name in byNumber.Values)
+                events.Add(name);
+            progression["events"] = events;
+        }
+    }
+
+    /// <summary>
+    /// Rewrites each slot as schema eight wrote it (#1723): the checkpoint as its area and its number in the area's station
+    /// list, and the used stations as one entry per area in area order, each listing its stations' numbers ascending.
+    /// </summary>
+    internal static void ToSchemaEightSlots(JsonObject root)
+    {
+        foreach (JsonNode? slotNode in root.Required("slots").AsArray())
+        {
+            if (slotNode is null) continue;
+            JsonObject slot = slotNode.AsObject();
+            string checkpointName = slot.Required("checkpoint").GetValue<string>();
+            LoadStation checkpoint = LoadStationDefinitions.All.Single(station => station.Name == checkpointName);
+            slot["checkpoint"] = new JsonObject
+            {
+                ["area"] = System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(checkpoint.Area.ToString()),
+                ["saveStation"] = LoadStationNumberCodec.Number(checkpoint),
+            };
+            JsonObject progression = slot.Required("progression").AsObject();
+            LoadStation[] used = [.. progression.Required("usedStations").AsArray().Select(entry =>
+                LoadStationDefinitions.Usable.Single(station => station.Name == entry?.GetValue<string>()))];
+            var areas = new JsonArray();
+            foreach (AreaId area in AreaIds.All)
+            {
+                var numbers = new JsonArray();
+                foreach (int number in used.Where(station => station.Area == area).Select(LoadStationNumberCodec.Number).Order())
+                    numbers.Add(number);
+                areas.Add(new JsonObject
+                {
+                    ["area"] = System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(area.ToString()),
+                    ["stations"] = numbers,
+                });
+            }
+            progression["usedStations"] = areas;
+        }
+    }
+
+    /// <summary>
+    /// Rewrites each slot as schema eight wrote it (<see cref="ToSchemaEightSlots"/>), then as schema seven wrote it
+    /// (#1691): with the count of item set-ups, here the largest a save field holds.
+    /// </summary>
+    private static void ToSchemaSevenSlots(JsonObject root)
+    {
+        ToSchemaEightSlots(root);
+        foreach (JsonNode? slotNode in root.Required("slots").AsArray())
+        {
+            if (slotNode is null) continue;
+            slotNode.AsObject()["loadedItemCount"] = 65535;
+        }
+    }
+
+    /// <summary>
+    /// Rewrites each slot as schema seven wrote it (<see cref="ToSchemaSevenSlots"/>), then as schema six wrote it (#1605): the HUD selection as its place in the selection ring, the
+    /// reserve-tank mode as none, auto or manual counted from zero, and the two words a new file sets, holding the one
+    /// a new file stores.
+    /// </summary>
+    private static void ToSchemaSixSlots(JsonObject root)
+    {
+        ToSchemaSevenSlots(root);
+        foreach (JsonNode? slotNode in root.Required("slots").AsArray())
+        {
+            if (slotNode is null) continue;
+            JsonObject slot = slotNode.AsObject();
+            slot["hudItem"] = Enum.Parse<HudItem>(slot.Required("hudItem").GetValue<string>(), ignoreCase: true).SavedNumber();
+            slot["reserveMode"] = Enum.Parse<ReserveTankMode>(slot.Required("reserveMode").GetValue<string>(), ignoreCase: true).SavedNumber();
+            slot["cartridgeDebugFlag"] = 1;
+            slot["newFileMarker"] = 1;
+        }
+    }
+
+    /// <summary>
+    /// Rewrites each slot as schema six wrote it (<see cref="ToSchemaSixSlots"/>), then its progression as schema five
+    /// wrote it (#1553): the item locations and doors by the numbers room data gives them, and an empty list of broken
+    /// Chozo orbs.
+    /// </summary>
+    private static void ToSchemaFiveProgression(JsonObject root)
+    {
+        ToSchemaSixSlots(root);
+        foreach (JsonNode? slotNode in root.Required("slots").AsArray())
+        {
+            if (slotNode is null) continue;
+            JsonObject progression = slotNode.Required("progression").AsObject();
+            var items = new JsonArray();
+            foreach (JsonNode? entry in progression.Required("collectedItems").AsArray())
+            {
+                string name = entry?.GetValue<string>() ?? "";
+                items.Add(SuperMetroid.AssetExtraction.Progression.RoomPlacementNumbers.Number(ItemLocationDefinitions.All.Single(location => location.Name == name)));
+            }
+            var doors = new JsonArray();
+            foreach (JsonNode? entry in progression.Required("openedDoors").AsArray())
+            {
+                string name = entry?.GetValue<string>() ?? "";
+                doors.Add(SuperMetroid.AssetExtraction.Progression.RoomPlacementNumbers.Number(LockedDoorDefinitions.All.Single(door => door.Name == name)));
+            }
+            progression["brokenChozoOrbs"] = new JsonArray();
+            progression["collectedItems"] = items;
+            progression["openedDoors"] = doors;
+        }
+    }
+
+    /// <summary>
+    /// Rewrites each slot's current progression lists as schema two wrote them: bosses for eight area slots, used stations
+    /// as bit positions of the sixteen-byte station table, acquired maps as every bit of each area's map-station byte, and
+    /// the orb, item and door lists under their schema-two names.
+    /// </summary>
+    private static void ToSchemaTwoProgression(JsonObject root)
+    {
+        foreach (JsonNode? slotNode in root.Required("slots").AsArray())
+        {
+            if (slotNode is null) continue;
+            JsonObject progression = slotNode.Required("progression").AsObject();
+            var bosses = new JsonArray();
+            foreach (JsonNode? entry in progression.Required("defeatedBosses").AsArray())
+                bosses.Add(entry?.Required("bosses").DeepClone());
+            bosses.Add("none");
+            var stations = new JsonArray();
+            foreach (JsonNode? entry in progression.Required("usedStations").AsArray())
+            {
+                int area = AreaNumberCodec.Encode(Enum.Parse<AreaId>(entry?.Required("area").GetValue<string>() ?? "", ignoreCase: true));
+                // Schema two gave each area sixteen used-station bits, one per number its station list can give a station.
+                foreach (JsonNode? station in entry?.Required("stations").AsArray() ?? [])
+                    stations.Add(area * 16 + (station?.GetValue<int>() ?? 0));
+            }
+            var maps = new JsonArray();
+            foreach (JsonNode? entry in progression.Required("acquiredMaps").AsArray())
+            {
+                int area = AreaNumberCodec.Encode(Enum.Parse<AreaId>(entry?.GetValue<string>() ?? "", ignoreCase: true));
+                for (int bit = 0; bit < 8; bit++)
+                    maps.Add(area * 8 + bit);
+            }
+            progression["roomChozoBits"] = progression.Required("brokenChozoOrbs").DeepClone();
+            progression["collectedItemBits"] = progression.Required("collectedItems").DeepClone();
+            progression["openedDoorBits"] = progression.Required("openedDoors").DeepClone();
+            foreach (string name in new[] { "defeatedBosses", "usedStations", "acquiredMaps", "brokenChozoOrbs", "collectedItems", "openedDoors" })
+                progression.Remove(name);
+            progression["bossFlagsByAreaIndex"] = bosses;
+            progression["usedSaveStationBits"] = stations;
+            progression["acquiredMapStationBits"] = maps;
+        }
+    }
+
+    /// <summary>Confirms the translated completion field is consumed by the live frontend.</summary>
     private static void VerifyNamedSaveRuntime(SaveSlotStore ram)
     {
         // Confirm the translated completion bit is consumed and produced by the frontend.
-        var frontend = new SuperMetroidGame(ram);
-        frontend.BindArtwork(frontend.Artwork with
+        var frontend = SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.CreateGame(ram);
+        frontend.BindArtwork(InstalledFixtures.GameArtwork with
         {
-            MapPresentation = RetailPresentationFixture(),
+            ScreenContent = RetailPresentationFixture(),
         });
-        // $80:8261 fixes the demo-set count at boot, so each marker state boots a session.
-        ram.SelectSlot(2);
-        ram.SetGameCompleted(false);
-        AssertEqual(3, new SuperMetroidGame(ram).Session.AvailableDemoSetCount(), "incomplete save exposes three demo sets");
-        ram.SetGameCompleted(true);
-        AssertEqual(4, new SuperMetroidGame(ram).Session.AvailableDemoSetCount(), "completed save exposes fourth demo set");
-        AssertEqual(2, ram.ReadSelectedSlot(), "twelve-byte completion signature preserves selected slot");
-        ram.SetGameCompleted(false);
+        // Boot fixes the demo playlist, so each marker state boots a session.
+        ram.SelectSlot(SaveSlot.C);
+        ram.RestoreHistory(SaveFileHistory.None);
+        AssertEqual(StockAttractDemoScenes.OrdinaryPlaylist, SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.CreateGame(ram).Session.DemoPlaylist, "incomplete save plays the ordinary demo sets");
+        ram.CompleteGame();
+        AssertEqual(StockAttractDemoScenes.CompletedGamePlaylist, SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.CreateGame(ram).Session.DemoPlaylist, "completed save unlocks the completion demo set");
+        AssertEqual(SaveSlot.C, ram.ReadSelectedSlot(), "twelve-byte completion signature preserves selected slot");
+        ram.RestoreHistory(SaveFileHistory.None);
         var native = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        var text = SuperMetroid.Core.Frontend.Ending.Artwork.EndingTextPresentation.Load(new MemoryStream(
-            SuperMetroid.AssetExtraction.Frontend.Ending.EndingTextExtractor.Extract(native), writable: false));
-        var ending = new EndingCreditsState(new SuperMetroid.Core.Audio.CartridgeAudioState(), new EndingCreditsSetup { GameTimeHours = 0, GameTimeMinutes = 0, EndingText = text });
-        ending.InstalledArtwork.BindPaletteFxColors(SuperMetroid.Core.Fx.Artwork.RoomPaletteFxPresentation.Load(new MemoryStream(
-            SuperMetroid.AssetExtraction.Fx.RoomPaletteFxPresentationExtractor.Extract(native), writable: false)));
-        ending.Stage.Phase = EndingCreditsPhase.ItemPercentageScrollDown;
-        ending.Stage.PhaseTimer = 1;
+        var text = SuperMetroid.AssetExtraction.Frontend.Ending.Artwork.EndingTextPresentation.TypewriterOf(
+            SuperMetroid.AssetExtraction.Frontend.Ending.EndingTextExtractor.Extract(native));
+        // The game binds the installed sheets with the ending, which draws its stars from them.
+        var ending = new EndingCreditsState(SuperMetroid.Core.Audio.AudioQueues.Standalone(), new EndingCreditsSetup { GameTimeHours = 0, GameTimeMinutes = 0, Inventory = default, Language = SuperMetroid.Core.Progression.TextLanguage.English, CrittersEscaped = false },
+            text, InstalledFixtures.EndingBackdrops, InstalledFixtures.SpriteSheets);
+        // The ending stands on the item percentage's last move-down update, below the final logo.
+        _ = ending.CreditsRoll.StartItemPercentage();
+        PrivateState.Set(ending, nameof(EndingCreditsState.Scene), new EndingLogoScene(new EndingLogo(ending.Stage, () => { }), EndingCreditsPhase.ItemPercentageScrollDown));
+        PrivateState.Set(ending, nameof(EndingCreditsState.PhaseHold), UpdateCountdown.Lasting(1));
         frontend.Session.Show(ending);
-        frontend.GameState = SuperMetroidGameState.EndingAndCredits;
+        frontend.Session.Enter(EndingStep.Credits);
         int writes = 0;
-        frontend.SaveRamChanged += () => writes++;
+        frontend.SavesChanged += () => writes++;
         frontend.Step(0);
         AssertTrue(ram.HasCompletedGame, "ending final-message transition persists completion");
         AssertEqual(1, writes, "ending requests durable save exactly on completion transition");
         frontend.Step(0);
         AssertEqual(1, writes, "final-message idle does not repeatedly save");
 
-        var fixtureBus = new TestAddressSpace();
-        SeedCollectibleRom(fixtureBus);
-        // One representative for each native setup path; precollected items still count.
-        var exposed = LoadCollectible(fixtureBus, 0xeed7, 0, precollected: false);
-        var shot = LoadCollectible(fixtureBus, 0xef7f, 0, precollected: true);
-        AssertEqual(1, exposed.System.LoadedItemCount, "exposed item setup increments saved counter");
-        AssertEqual(1, shot.System.LoadedItemCount, "collected shot-block setup increments saved counter");
-        shot.System.LoadedItemCount = ushort.MaxValue;
-        shot.Plms.PopulationLoader.LoadRoomPopulation(new PlmRoom(shot.Level, BgArtworkFixtures.For(new SnesVram()), shot.System, AreaId.Crateria), SuperMetroid.TestSupport.VerificationImporters.RoomPlmPopulationImporter.Read(fixtureBus, 0x9000), new RoomPlmServices { Samus = new FixtureRoomSamus(() => shot.Samus), Bosses = new FixtureAreaBossFlags { IsTorizoDefeated = () => false } });
-        AssertEqual(0, shot.System.LoadedItemCount, "saved item-load counter wraps as a native word");
-        ram.SelectSlot(0);
+        ram.SelectSlot(SaveSlot.A);
+    }
+
+    /// <summary>Confirms a malformed schema-one save is rejected by the hosts' upgrade with a diagnostic naming the invalid value.</summary>
+    internal static void AssertInvalidLegacyJsonSave(string json, string expectedMessagePart)
+    {
+        try
+        {
+            _ = LegacyGameSaveJson.Deserialize(json, "invalid legacy JSON save fixture", out _);
+            throw new InvalidOperationException($"Invalid legacy JSON save containing '{expectedMessagePart}' was accepted.");
+        }
+        catch (InvalidDataException exception)
+        {
+            AssertTrue(exception.Message.Contains(expectedMessagePart, StringComparison.OrdinalIgnoreCase),
+                $"invalid legacy JSON save identifies '{expectedMessagePart}'");
+        }
     }
 }

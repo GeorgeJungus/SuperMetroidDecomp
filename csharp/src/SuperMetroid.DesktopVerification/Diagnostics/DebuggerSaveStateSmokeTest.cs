@@ -1,12 +1,14 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Assets;
+using SuperMetroid.Diagnostics.Saves;
+using SuperMetroid.Diagnostics.Sessions;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Frontend;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Installation;
 using SuperMetroid.Core;
 using SuperMetroid.Diagnostics;
+using SuperMetroid.TestSupport.RepositoryInstallation;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
-using SuperMetroid.Core.Frontend.Recording;
 using SuperMetroid.Diagnostics.Recording;
 using SuperMetroid.Diagnostics.SaveStates;
 
@@ -15,9 +17,9 @@ namespace SuperMetroid.DesktopVerification.Diagnostics;
 /// <summary>Headless save/advance/load deterministic-continuation audit.</summary>
 public static class DebuggerSaveStateSmokeTest
 {
-    /// <summary>Uses a temporary installation to check content/build warnings, exact saved continuation, and wrong-ROM/schema rejection.</summary>
+    /// <summary>Uses the repository installation to check content/build warnings, exact saved continuation, and wrong-ROM/schema rejection.</summary>
     /// <param name="romPath">Retail cartridge path.</param>
-    /// <remarks>Deletes the temporary installation and state slots afterward; mismatches throw rather than returning a failed result.</remarks>
+    /// <remarks>Deletes the temporary state slots afterward; mismatches throw rather than returning a failed result.</remarks>
     public static DebuggerSaveStateSmokeTestResult Run(string romPath)
     {
         string fullRomPath = Path.GetFullPath(romPath);
@@ -27,12 +29,10 @@ public static class DebuggerSaveStateSmokeTest
         Directory.CreateDirectory(temporaryDirectory);
         try
         {
-            GameInstallation installation = GameAssetInstaller.Install(fullRomPath,
-                Path.Combine(temporaryDirectory, "installed"));
+            GameInstallation installation = RepositoryInstallation.Installation;
             var maps = installation.LoadMaps();
-            var game = GameSessionComposer.Create(new SuperMetroid.Core.Saves.SaveSlotStore(), new SuperMetroidGameOptions(),
-                GameArtwork.Unbound with { MapPresentation = maps });
-            game.BindAudio(installation.LoadAudioClips());
+            var content = new InstalledSessionContent(installation.LoadGameArtwork(maps, installation.LoadProjectiles(), installation.LoadEnemyTiles(), installation.LoadSamusBody()), installation.LoadAudioClips().Clips);
+            var game = GameSessionComposer.Create(new SuperMetroid.Core.Saves.SaveSlotStore(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps), SuperMetroid.Core.Gameplay.GameplayAssists.None, content, storage: null);
             for (int frame = 0; frame < 90; frame++)
                 game.Step(0);
             GameContentIdentity contentIdentity = GameContentIdentity.Create(
@@ -41,21 +41,22 @@ public static class DebuggerSaveStateSmokeTest
                 new string('C', 64),
                 Guid.Parse("01234567-89ab-cdef-0123-456789abcdef"),
                 new Dictionary<string, string> { ["room-layouts"] = new string('E', 64) });
-            var store = DebuggerSaveStateStoreTooling.ForCartridge(fullRomPath, bus.Rom, contentIdentity, temporaryDirectory);
+            var store = DebuggerSaveStateStoreTooling.ForCartridge(fullRomPath, bus.Rom, contentIdentity, content, temporaryDirectory);
             bool emptySlotReported = !store.TryLoad(9, out _);
             if (!emptySlotReported)
                 throw new InvalidDataException("An empty debugger slot was reported as occupied.");
-            DebuggerSaveStateMetadata saved = store.Save(0, bus, game);
+            DebuggerSaveStateMetadata saved = store.Save(0, game);
             if (store.Load(0).Warnings.Count != 0)
                 throw new InvalidDataException("Same-build debugger state emitted a build warning.");
             DebuggerSaveStateLoadResult installedLoad = DebuggerSaveStateStore.ForInstalledGame(
                 temporaryDirectory,
                 hostOptions: null,
                 contentIdentity,
+                content,
                 directoryOverride: temporaryDirectory).Load(0);
             if (installedLoad.Warnings.Count != 0)
                 throw new InvalidDataException("Installer-verified debugger state identity did not match the retail source revision.");
-            VerifyInstalledRecorder(temporaryDirectory, SuperMetroid.Core.Saves.SaveRamCodec.Encode(game.Saves, maps), contentIdentity);
+            VerifyInstalledRecorder(temporaryDirectory, SuperMetroid.Diagnostics.Saves.SaveRamCodec.Encode(game.Saves, maps), contentIdentity);
             // Change only the two build IDs: the exact graph must remain loadable and its
             // deterministic continuation below must still match, including PCM and pixels.
             using (var changedBuild = new FileStream(saved.Path, FileMode.Open, FileAccess.Write))
@@ -67,26 +68,23 @@ public static class DebuggerSaveStateSmokeTest
             long stateBytes = new FileInfo(saved.Path).Length;
             const int continuationFrames = 45;
             var expected = new FrontendFrame[continuationFrames];
-            var expectedPixels = new Rgba32[continuationFrames][];
+            var expectedPixels = new RgbaPixel[continuationFrames][];
             var expectedPcm = new short[continuationFrames][];
-            var expectedAcknowledgements = new CartridgeAudioAcknowledgements[continuationFrames];
-            var expectedAudioEvents = new AudioEvent[continuationFrames][];
+            var expectedAcknowledgements = new SoundAcknowledgements<SoundEffectLibrary, SoundEffectId>[continuationFrames];
             for (int frame = 0; frame < continuationFrames; frame++)
             {
                 expected[frame] = game.Step(0);
                 expectedPixels[frame] = game.PublishedPixels();
-                expectedPcm[frame] = new short[CartridgeAudioSession.PcmSamplesPerFrame];
+                expectedPcm[frame] = new short[AudioSession.PcmSamplesPerFrame];
                 game.CopyAudioFrame(expectedPcm[frame]);
                 expectedAcknowledgements[frame] = game.AudioAcknowledgementsForVerification;
-                expectedAudioEvents[frame] = [.. game.AudioEventsForVerification];
             }
 
             DebuggerSaveStateLoadResult loaded = store.Load(0);
             if (loaded.Warnings.Count != 2)
                 throw new InvalidDataException("Compatible cross-build state did not emit both build warnings.");
-            // The real hosts rebind nonserialized installed catalogs after restoration.
-            // The audit must use that contract too, not an implicit cartridge fallback.
-            GameSessionComposer.Rebind(loaded.Game, GameArtwork.Unbound with { MapPresentation = maps });
+            // The real hosts bind a restored game to its content and save storage as they bind a new one.
+            loaded.BindGame(content, new GameSaveFile(Path.Combine(temporaryDirectory, "SuperMetroid.save.json")));
 
             GameContentIdentity changedAudioIdentity = GameContentIdentity.Create(
                 new string('D', 64),
@@ -95,15 +93,13 @@ public static class DebuggerSaveStateSmokeTest
                 contentIdentity.CompiledDefinitionsBuildId,
                 contentIdentity.AdditionalContentSha256);
             DebuggerSaveStateLoadResult changedAudio = DebuggerSaveStateStoreTooling.ForCartridge(
-                fullRomPath, bus.Rom, changedAudioIdentity, temporaryDirectory).Load(0);
+                fullRomPath, bus.Rom, changedAudioIdentity, content, temporaryDirectory).Load(0);
             if (changedAudio.Warnings.Count != 3 ||
                 !changedAudio.Warnings.Any(warning => warning.Contains("audio", StringComparison.Ordinal)))
             {
                 throw new InvalidDataException(
                     "Selected-audio drift did not supplement the two assembly-build warnings.");
             }
-            // The player is restored inside the game graph; the host rebinds only the catalog.
-            loaded.Game.BindAudio(installation.LoadAudioClips());
             if (loaded.Game.FrameNumber != saved.FrameNumber)
             {
                 throw new InvalidDataException(
@@ -112,18 +108,18 @@ public static class DebuggerSaveStateSmokeTest
             for (int frame = 0; frame < continuationFrames; frame++)
             {
                 FrontendFrame actual = loaded.Game.Step(0);
-                var actualPcm = new short[CartridgeAudioSession.PcmSamplesPerFrame];
+                var actualPcm = new short[AudioSession.PcmSamplesPerFrame];
                 loaded.Game.CopyAudioFrame(actualPcm);
-                CartridgeAudioAcknowledgements actualAcknowledgements =
+                SoundAcknowledgements<SoundEffectLibrary, SoundEffectId> actualAcknowledgements =
                     loaded.Game.AudioAcknowledgementsForVerification;
                 FrontendFrame wanted = expected[frame];
                 if (actual.GameState != wanted.GameState ||
                     actual.FrameNumber != wanted.FrameNumber ||
                     actual.Phase != wanted.Phase ||
                     !loaded.Game.PublishedPixels().SequenceEqual(expectedPixels[frame]) ||
-                    !loaded.Game.AudioEventsForVerification.SequenceEqual(expectedAudioEvents[frame]) ||
+                    !actual.Audio.Events.SequenceEqual(wanted.Audio.Events) ||
                     !actualPcm.SequenceEqual(expectedPcm[frame]) ||
-                    actualAcknowledgements != expectedAcknowledgements[frame])
+                    !actualAcknowledgements.Equals(expectedAcknowledgements[frame]))
                 {
                     throw new InvalidDataException(
                         $"Debugger-state continuation diverged on relative frame {frame} " +
@@ -134,7 +130,7 @@ public static class DebuggerSaveStateSmokeTest
 
             byte[] wrongRom = bus.Rom.ToArray();
             wrongRom[0] ^= 1;
-            var wrongStore = DebuggerSaveStateStoreTooling.ForCartridge(fullRomPath, wrongRom, contentIdentity, temporaryDirectory);
+            var wrongStore = DebuggerSaveStateStoreTooling.ForCartridge(fullRomPath, wrongRom, contentIdentity, content, temporaryDirectory);
             bool wrongRomRejected = false;
             try
             {
@@ -199,22 +195,25 @@ public static class DebuggerSaveStateSmokeTest
         using (ControllerInputRecorder recorder = ControllerInputRecorder.StartInstalled(
                    recorderRoot,
                    saveRam,
-                   new SuperMetroidGameOptions(),
+                   new SuperMetroid.Diagnostics.Configuration.SuperMetroidGameOptions(),
                    contentIdentity))
         {
             recordingPath = recorder.Path;
-            recorder.RecordFrame((SnesButton)0x1234);
+            recorder.RecordFrame(RecordedButtons);
         }
 
         ControllerInputRecording recording = ControllerInputRecording.Read(recordingPath);
         if (!recording.RomSha256.SequenceEqual(SupportedCartridge.CreateSha256Digest()) ||
-            recording.ControllerInputs is not [0x1234] ||
+            recording.ControllerInputs.Length != 1 || recording.InputAt(0) != RecordedButtons ||
             recording.ContentIdentity is null)
         {
             throw new InvalidDataException(
                 "Installed recorder did not persist the verified source and selected-content identities.");
         }
     }
+
+    /// <summary>The buttons the installed recorder check records and reads back.</summary>
+    private const ControllerButton RecordedButtons = ControllerButton.R | ControllerButton.L | ControllerButton.Left | ControllerButton.Start;
 
     /// <summary>Provides a named generic method whose identity can be compared after debugger-state serialization.</summary>
     private static T Identity<T>(T value) => value;

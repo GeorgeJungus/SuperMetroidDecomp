@@ -1,15 +1,23 @@
+using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.Rooms;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.AssetExtraction.Samus;
 namespace SuperMetroid.Verification.Harness;
 
 /// <summary>Shared assertion and sparse-cartridge-fixture helpers for byte-accurate movement, rendering and instruction checks.</summary>
 internal static class VerificationHelpersVerification
 {
+    /// <summary>A plain solid block showing block zero, unmirrored: what synthetic floors and filled rooms are built from.</summary>
+    private static readonly RoomTerrainBlock PlainSolid = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.SolidBlock);
+
     /// <summary>Compares two memory images, reporting the first differing byte offset and values.</summary>
     internal static void AssertSameBytes(ReadOnlySpan<byte> expected, ReadOnlySpan<byte> actual, string context)
     {
@@ -73,9 +81,8 @@ internal static class VerificationHelpersVerification
     /// This replaces loops whose copy/pasted index arithmetic was harder to audit than the
     /// palette behavior they were meant to prove.
     /// </summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
     internal static void AssertPaletteSlice(
-        SnesCgram actual,
+        IPaletteColors actual,
         int destinationIndex,
         ReadOnlySpan<ushort> expected,
         string context)
@@ -97,8 +104,6 @@ internal static class VerificationHelpersVerification
     /// written and synthesizes no mirrors. Tests use it to construct synthetic cartridge
     /// records and programs field by field.
     /// </summary>
-    [CpuBusBoundary("exact bus test: seeds one byte of the sparse synthetic CPU address space fixture")]
-    [CpuBusAccess]
     internal static void WriteTestByte(TestAddressSpace bus, int address, byte value)
     {
         Ensure.NotNull(bus);
@@ -110,20 +115,16 @@ internal static class VerificationHelpersVerification
     /// describe cartridge words as words; repeating two byte stores obscures both width and
     /// byte order.
     /// </summary>
-    [CpuBusBoundary("exact bus test: seeds one little-endian word of the sparse synthetic CPU address space fixture")]
-    [CpuBusAccess]
     internal static void WriteTestWord(TestAddressSpace bus, int address, ushort value)
     {
         WriteTestByte(bus, address, (byte)value);
-        WriteTestByte(bus, address + 1, SnesLittleEndian.HighByte(value));
+        WriteTestByte(bus, address + 1, LittleEndianBytes.HighByte(value));
     }
 
     /// <summary>
     /// Writes consecutive native words without repeating address-stride arithmetic in every
     /// fixture. Each element still routes through the endian-aware primitive above.
     /// </summary>
-    [CpuBusBoundary("exact bus test: seeds consecutive little-endian words of the sparse synthetic CPU address space fixture")]
-    [CpuBusAccess]
     internal static void WriteTestWords(TestAddressSpace bus, int address, params ushort[] values)
     {
         Ensure.NotNull(values);
@@ -137,7 +138,6 @@ internal static class VerificationHelpersVerification
     /// still-unknown bytes must remain byte-for-byte fixture evidence. This helper owns only
     /// the verified table base, record stride, and record-width invariant.
     /// </summary>
-    [CpuBusBoundary("exact bus test: synthetic cartridge fixture for one bank-$91 Samus pose definition record")]
     internal static void WritePoseDefinition(
         TestAddressSpace bus,
         int pose,
@@ -148,7 +148,7 @@ internal static class VerificationHelpersVerification
         Ensure.LengthEqual(definition, 8);
 
         bus.WriteBytes(
-            SamusMovementRomData.Poses.Definitions + pose * SamusMovementRomData.Poses.DefinitionByteCount,
+            SamusSourceDefinitions.PoseDefinitions.Value + pose * SamusSourceDefinitions.PoseDefinitionByteCount,
             definition);
     }
 
@@ -156,7 +156,6 @@ internal static class VerificationHelpersVerification
     /// Replaces one byte of a previously installed pose definition. This is used only when
     /// a test intentionally varies one discriminator while retaining the rest of its fixture.
     /// </summary>
-    [CpuBusBoundary("exact bus test: synthetic cartridge fixture for one byte of a bank-$91 Samus pose definition record")]
     internal static void WritePoseDefinitionByte(TestAddressSpace bus, int pose, int byteOffset, byte value)
     {
         if ((uint)pose > byte.MaxValue)
@@ -166,7 +165,7 @@ internal static class VerificationHelpersVerification
 
         WriteTestByte(
             bus,
-            SamusMovementRomData.Poses.Definitions + pose * SamusMovementRomData.Poses.DefinitionByteCount + byteOffset,
+            SamusSourceDefinitions.PoseDefinitions.Value + pose * SamusSourceDefinitions.PoseDefinitionByteCount + byteOffset,
             value);
     }
 
@@ -174,16 +173,14 @@ internal static class VerificationHelpersVerification
     /// Points one pose's entry in the bank-$91 animation-delay pointer table
     /// (<c>$91:B010</c>, one same-bank word per pose) at a synthetic delay stream.
     /// </summary>
-    [CpuBusBoundary("exact bus test: synthetic cartridge fixture for one bank-$91 Samus animation-delay pointer")]
     internal static void WritePoseAnimationDelayPointer(TestAddressSpace bus, SamusPoseId pose, ushort stream) =>
-        WriteTestWord(bus, SamusAnimationDelayDefinitions.PointerTableAddress + (int)pose * sizeof(ushort), stream);
+        WriteTestWord(bus, SamusAnimationDelayDefinitions.PointerTableAddress + SamusPoseNumbers.Number(pose) * sizeof(ushort), stream);
 
     /// <summary>Installs one synthetic animation-delay stream at a bank-$91 offset.</summary>
-    [CpuBusBoundary("exact bus test: synthetic cartridge fixture for one bank-$91 Samus animation-delay stream")]
     internal static void WriteAnimationDelayStream(TestAddressSpace bus, ushort stream, ReadOnlySpan<byte> delays)
     {
         Ensure.NotNull(bus);
-        bus.WriteBytes(SamusMovementRomData.Banks.Pose | stream, delays);
+        bus.WriteBytes(SamusSourceDefinitions.PoseBank.Value | stream, delays);
     }
 
     /// <summary>
@@ -201,29 +198,28 @@ internal static class VerificationHelpersVerification
     }
 
     /// <summary>
-    /// Creates a synthetic room while supplying cleared planes that the individual test does
-    /// not care about. Foreground and BTS remain mandatory because silently inventing either
-    /// collision input would make physics fixtures ambiguous.
+    /// Creates a synthetic room while supplying a cleared background that the individual test does
+    /// not care about. Foreground terrain and behaviours remain mandatory because silently inventing
+    /// either collision input would make physics fixtures ambiguous.
     /// </summary>
     internal static RoomLevelData CreateRoom(
         Extent16<RoomBlocks> size,
-        ReadOnlySpan<ushort> foreground,
-        ReadOnlySpan<byte> behavior,
-        ReadOnlySpan<ushort> background = default,
-        ReadOnlySpan<byte> blockDefinitions = default)
+        ReadOnlySpan<RoomTerrainBlock> foreground,
+        ReadOnlySpan<RoomBlockBehavior> behavior,
+        ReadOnlySpan<RoomBlockAppearance> background = default,
+        IReadOnlyCollection<RoomDoorBlock>? doorBlocks = null)
     {
         int blockCount = checked(size.X * size.Y);
-        ushort[] clearedBackground = background.IsEmpty
-            ? new ushort[blockCount]
+        RoomBlockAppearance[] clearedBackground = background.IsEmpty
+            ? new RoomBlockAppearance[blockCount]
             : background.ToArray();
 
-        // One cleared definition is sufficient when a fixture never expands a nonzero
-        // visual block. Rendering tests pass their cartridge-authored definition table.
-        byte[] clearedDefinitions = blockDefinitions.IsEmpty
-            ? new byte[8]
-            : blockDefinitions.ToArray();
-
-        return new RoomLevelData(size, new RoomLevelPlanes(foreground, behavior, clearedBackground), clearedDefinitions);
+        // Like a retail room, the fixture's level space continues past its grid with solid blocks, so room objects and
+        // probes that reach past the grid find what the game's prefilled level space holds (#1469).
+        var beyond = new TerrainBeyondRoom<RoomTerrainBlock, RoomBlockBehavior>([],
+            Math.Max(0, RoomLevelSpaceDefinitions.PrefilledWordCount - blockCount), RoomTerrainBlocks.EdgeSolid,
+            RoomBlockBehavior.None);
+        return new RoomLevelData(size, new RoomLevelPlanes(foreground, behavior, clearedBackground), beyond, doorBlocks ?? []);
     }
 
     /// <summary>
@@ -235,8 +231,21 @@ internal static class VerificationHelpersVerification
         int blockCount = checked(size.X * size.Y);
         return CreateRoom(
             size,
-            new ushort[blockCount],
-            new byte[blockCount]);
+            new RoomTerrainBlock[blockCount],
+            new RoomBlockBehavior[blockCount]);
+    }
+
+    /// <summary>
+    /// Creates a room of open air in which <paramref name="solidRowCount"/> whole rows, starting at
+    /// <paramref name="firstSolidRow"/>, are plain solid blocks. No block has a behaviour and the background is cleared:
+    /// the floor, lower half or filled room that enemy movement fixtures stand on. Rows outside the room fail.
+    /// </summary>
+    internal static RoomLevelData CreateSolidRowsRoom(Extent16<RoomBlocks> size, int firstSolidRow, int solidRowCount)
+    {
+        int blockCount = checked(size.X * size.Y);
+        var terrain = new RoomTerrainBlock[blockCount];
+        terrain.AsSpan(checked(firstSolidRow * size.X), checked(solidRowCount * size.X)).Fill(PlainSolid);
+        return CreateRoom(size, terrain, new RoomBlockBehavior[blockCount]);
     }
 
     /// <summary>
@@ -244,7 +253,7 @@ internal static class VerificationHelpersVerification
     /// and whole-pixel position are assigned; all other fields retain production defaults
     /// unless the test changes them explicitly afterward.
     /// </summary>
-    internal static SamusState CreateSamus(SamusPoseId pose, Position16<RoomPixels> position) => new()
+    internal static SamusState CreateSamus(SamusPoseId pose, Position16<RoomPixels> position) => new(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), artwork: global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Pose = pose,
         Position = FixedPosition<RoomPixels>.FromWhole(position),

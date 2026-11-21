@@ -1,4 +1,3 @@
-﻿using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Fx;
@@ -15,322 +14,702 @@ namespace SuperMetroid.Core.Bosses.MotherBrain;
 [RoomLifetime]
 internal sealed class MotherBrainProjectiles
 {
-    /// <summary>Provides room scratch memory, tiles, palette state, and effects used by the encounter.</summary>
+    /// <summary>Provides room services, pictures, colour state, and effects used by the encounter.</summary>
     private readonly EnemyRoomBinding _room;
     /// <summary>Owns the bombs, glass, beams, turrets, and other encounter projectiles.</summary>
     private readonly EnemyProjectileEngine _projectiles;
-    /// <summary>Publishes screen shake during the encounter's collapse and attacks.</summary>
-    private readonly RoomEarthquake _earthquake;
-    /// <summary>Applies the encounter's damage and death/drop rules.</summary>
-    private readonly EnemyDeathsAndDrops _deathsAndDrops;
-    /// <summary>Holds the shared body/head state for the current Mother Brain room.</summary>
-    private readonly MotherBrainEncounter _motherBrainEncounter;
-    /// <summary>The other actors in the room: the Baby, the Rinkas, the Pirate laser and the afterburn.</summary>
-    private readonly IMotherBrainRoomActors _roomActors;
+    /// <summary>What Mother Brain's projectile behaviour is constructed with.</summary>
+    private readonly MotherBrainProjectileDependencies _behaviorDependencies;
 
     /// <summary>Builds the component from the collaborators it uses.</summary>
     internal MotherBrainProjectiles(EnemyRoomBinding room, EnemyProjectileEngine projectiles, RoomEarthquake earthquake, EnemyDeathsAndDrops deathsAndDrops, MotherBrainEncounter motherBrainEncounter, IMotherBrainRoomActors roomActors)
     {
         _room = room;
         _projectiles = projectiles;
-        _earthquake = earthquake;
-        _deathsAndDrops = deathsAndDrops;
-        _motherBrainEncounter = motherBrainEncounter;
-        _roomActors = roomActors;
+        _behaviorDependencies = new MotherBrainProjectileDependencies
+        {
+            Room = room,
+            Projectiles = projectiles,
+            Earthquake = earthquake,
+            DeathsAndDrops = deathsAndDrops,
+            Encounter = motherBrainEncounter,
+            RoomActors = roomActors,
+        };
     }
 
-    /// <summary>Carries out one cue of Mother Brain's effect programs.</summary>
-    private void ApplyMotherBrainEffectCue(RoomEnemyProjectileSlot projectile, MotherBrainEffectCue cue)
+    /// <summary>
+    /// Mother Brain's projectiles other than the onion rings and the turrets' bullets (#1760): her bombs, drool, breath,
+    /// beams, glass, tubes, turrets, explosions, door fragments and escape subtitle. Their spawners start their animations.
+    /// </summary>
+    internal MotherBrainProjectileBehavior Projectile => field ??= new MotherBrainProjectileBehavior(_behaviorDependencies, TurretBullet);
+
+    /// <summary>
+    /// An onion ring (#1760): its spawner starts its animation, and touching Samus runs its typed impact animation, the
+    /// animation its definition names.
+    /// </summary>
+    internal MotherBrainProjectileBehavior OnionRing => field ??= new MotherBrainProjectileBehavior(_behaviorDependencies, TurretBullet,
+        spawned: Projectile, touch: MotherBrainEffectSegment.OnionRingHit);
+
+    /// <summary>
+    /// A room turret's bullet (#1760): its spawner starts its animation, and a shot or Samus's touch runs the turret
+    /// family's smoke, the animation its definition names for both.
+    /// </summary>
+    private TurretBulletBehavior TurretBullet { get; } = new();
+
+    /// <summary>
+    /// A room turret's bullet: it flies, flickering its vulnerability, until it meets a solid block, and handles its turret
+    /// animation's cues. It needs nothing of the encounter.
+    /// </summary>
+    internal sealed class TurretBulletBehavior()
+        : EnemyProjectileMotionBehavior<SingleMotion>(SingleMotion.Moving), IEnemyProjectileCues<MotherBrainTurretCue>
+    {
+        /// <inheritdoc/>
+        internal override EnemyProjectileAnimation ShotAnimation() => new MotherBrainTurretAnimation(this, MotherBrainTurretPose.BulletImpact);
+
+        /// <inheritdoc/>
+        internal override EnemyProjectileAnimation TouchAnimation() => new MotherBrainTurretAnimation(this, MotherBrainTurretPose.BulletImpact);
+
+        /// <summary>Flies the bullet, flickering its vulnerability, until it meets a solid block.</summary>
+        /// <param name="context">The projectile and what its pass hands every motion.</param>
+        /// <param name="motion">The bullet's one motion.</param>
+        internal override void Move(EnemyProjectileMotionContext context, SingleMotion motion) =>
+            FlyMotherBrainTurretBullet(context.Projectile, context.Level);
+
+        /// <inheritdoc/>
+        public void RunCue(EnemyProjectileCueContext context, MotherBrainTurretCue cue) => RunTurretCue(context.Projectile, cue);
+    }
+
+    /// <summary>Carries out a turret cue, a turret's or its bullet's: stopping, or deletion.</summary>
+    private static void RunTurretCue(EnemyProjectile projectile, MotherBrainTurretCue cue)
     {
         switch (cue)
         {
-            case MotherBrainEffectCue.SetRadius setRadius:
-                projectile.Radius = setRadius.Radius;
-                break;
-            case MotherBrainEffectCue.Command { Kind: MotherBrainEffectCueKind.UsePaletteZero }:
-                projectile.GraphicsIndex = 0;
-                break;
-            case MotherBrainEffectCue.Command { Kind: MotherBrainEffectCueKind.DropDrool }:
-                // After changing to the falling pre-instruction, the released drool drops twelve pixels before its first
-                // falling frame.
-                projectile.Position = projectile.Position.WithWholeY(unchecked((ushort)(projectile.Position.Y.Whole + 12)));
-                break;
-            case MotherBrainEffectCue.Command { Kind: MotherBrainEffectCueKind.EndSmallPurpleBreath }:
-                (_motherBrainEncounter.MotherBrain ?? throw new InvalidOperationException(
-                    "Mother Brain's small purple breath ran without its encounter state."))
-                    .SmallPurpleBreathActive = false;
-                break;
-            case MotherBrainEffectCue.SetPreInstruction setPreInstruction:
-                projectile.PreInstruction = setPreInstruction.PreInstruction;
-                break;
-            case MotherBrainEffectCue.Command { Kind: MotherBrainEffectCueKind.ClearPreInstruction }:
-                projectile.PreInstruction = EnemyProjectilePreInstruction.RTS_868170;
-                break;
-            case MotherBrainEffectCue.Command { Kind: MotherBrainEffectCueKind.Delete }:
-                projectile.Clear();
-                break;
+            case MotherBrainTurretCue.StopMoving:
+                projectile.HoldStill();
+                return;
+            case MotherBrainTurretCue.Delete:
+                projectile.Delete();
+                return;
             default:
-                throw new InvalidOperationException($"Undefined {nameof(MotherBrainEffectCueKind)} {cue}.");
+                throw new InvalidOperationException($"Undefined {nameof(MotherBrainTurretCue)} {cue}.");
         }
     }
 
-    /// <summary>Registers the encounter-owned bombs, glass, beams, rings, turrets, tubes, and effects.</summary>
-    internal void RegisterMotherBrainProjectiles(EnemyProjectileHandlerTable table)
+    /// <summary>
+    /// One of Mother Brain's projectiles: every motion of her bombs, glass, beams, rings, turrets, tubes and
+    /// effects, and the cues of her turret, glass, effect and hand-beam animations.
+    /// </summary>
+    /// <param name="dependencies">The room, projectiles, earthquake, drops, Mother Brain's fight state and the room's other actors.</param>
+    /// <param name="turretBullet">The behaviour the bullets a turret fires run.</param>
+    /// <param name="spawned">The behaviour the sparkles and hand beams these spawn run; null for this behaviour itself.</param>
+    /// <param name="touch">Where the effect touching Samus starts begins, or null when the kind has no touch animation of its own.</param>
+    internal sealed class MotherBrainProjectileBehavior(
+        MotherBrainProjectileDependencies dependencies,
+        TurretBulletBehavior turretBullet,
+        MotherBrainProjectileBehavior? spawned = null,
+        MotherBrainEffectSegment? touch = null)
+        : EnemyProjectileMotionBehavior<MotherBrainProjectileMotion>(StartingMotions),
+        IEnemyProjectileCues<MotherBrainTurretCue>,
+        IEnemyProjectileCues<MotherBrainGlassCue>,
+        IEnemyProjectileCues<MotherBrainEffectCue>,
+        IEnemyProjectileCues<MotherBrainHandBeamCue>
     {
-        table.RegisterTouchAnimation(RoomEnemyProjectileKind.MotherBrainRoomTurretBullet, () => new MotherBrainTurretAnimation());
-        table.RegisterShotAnimation(RoomEnemyProjectileKind.MotherBrainRoomTurretBullet, () => new MotherBrainTurretAnimation());
-        table.RegisterCue<MotherBrainTurretCue>((context, cue) =>
+        /// <summary>The Mother Brain each of her beams, breaths and rainbow charges belongs to, given as she sets it off.</summary>
+        internal EnemyProjectileStates<MotherBrainProjectileState> MotherBrains { get; } = new();
+
+        /// <summary>Each bomb's Mother Brain, bounce speed and afterburns, given as she fires it.</summary>
+        internal EnemyProjectileStates<MotherBrainBombState> Bombs { get; } = new();
+
+        /// <summary>Each onion ring's Mother Brain and its wait at her mouth, given as she breathes it.</summary>
+        internal EnemyProjectileStates<MotherBrainOnionRingState> OnionRings { get; } = new();
+
+        /// <summary>Each drool's Mother Brain and the mouth it hangs from, given as she drools it.</summary>
+        internal EnemyProjectileStates<MotherBrainDroolState> Drools { get; } = new();
+
+        /// <summary>Each room turret's Mother Brain, its arc, its way and its timers, given as the room raises it.</summary>
+        internal EnemyProjectileStates<MotherBrainTurretState> Turrets { get; } = new();
+
+        /// <summary>Each body explosion's Mother Brain and its place on her, given as it goes off.</summary>
+        internal EnemyProjectileStates<MotherBrainBodyExplosionState> BodyExplosions { get; } = new();
+
+        /// <summary>Each escape door fragment's fall, given as the door breaks.</summary>
+        internal EnemyProjectileStates<MotherBrainDoorFragmentState> DoorFragments { get; } = new();
+
+        /// <summary>Each falling top tube's drop, given as it breaks away.</summary>
+        internal EnemyProjectileStates<MotherBrainTopTubeState> TopTubes { get; } = new();
+
+        /// <summary>Where each rainbow explosion sits from Samus, given as it goes off.</summary>
+        internal EnemyProjectileStates<MotherBrainFollowingExplosionState> FollowingExplosions { get; } = new();
+
+        /// <inheritdoc/>
+        internal override EnemyProjectileAnimation? TouchAnimation() =>
+            touch is { } segment ? new MotherBrainEffectAnimation(this, segment) : null;
+
+        /// <summary>The behaviour the glass sparkles and hand beams this spawns run: Mother Brain's own projectiles'.</summary>
+        private MotherBrainProjectileBehavior Spawned => spawned ?? this;
+
+        /// <summary>The motion each of her projectiles starts with; the glass sparkles, hand beams and purple breath hold still.</summary>
+        private static readonly Dictionary<RoomEnemyProjectileKind, MotherBrainProjectileMotion?> StartingMotions = new()
         {
-            RoomEnemyProjectileSlot projectile = context.Projectile;
-            switch (cue)
+            [RoomEnemyProjectileKind.MotherBrainRoomTurret] = MotherBrainProjectileMotion.TurretAiming,
+            [RoomEnemyProjectileKind.MotherBrainGlassShard] = MotherBrainProjectileMotion.GlassShardFlying,
+            [RoomEnemyProjectileKind.MotherBrainBomb] = MotherBrainProjectileMotion.BombBouncing,
+            [RoomEnemyProjectileKind.MotherBrainRainbowBeamCharging] = MotherBrainProjectileMotion.RainbowBeamCharging,
+            [RoomEnemyProjectileKind.MotherBrainDrool] = MotherBrainProjectileMotion.DroolHanging,
+            [RoomEnemyProjectileKind.MotherBrainDyingDrool] = MotherBrainProjectileMotion.DroolHanging,
+            [RoomEnemyProjectileKind.MotherBrainRainbowBeamExplosion] = MotherBrainProjectileMotion.RainbowImpactTracking,
+            [RoomEnemyProjectileKind.MotherBrainTopRightTube] = MotherBrainProjectileMotion.TubeFalling,
+            [RoomEnemyProjectileKind.MotherBrainTopLeftTube] = MotherBrainProjectileMotion.TubeFalling,
+            [RoomEnemyProjectileKind.MotherBrainTopMiddleLeftTube] = MotherBrainProjectileMotion.TubeFalling,
+            [RoomEnemyProjectileKind.MotherBrainTopMiddleRightTube] = MotherBrainProjectileMotion.TubeFalling,
+            [RoomEnemyProjectileKind.MotherBrainDeathExplosion] = MotherBrainProjectileMotion.DeathExplosionTracking,
+            [RoomEnemyProjectileKind.MotherBrainEscapeDoorFragment] = MotherBrainProjectileMotion.DoorFragmentFalling,
+            [RoomEnemyProjectileKind.MotherBrainEscapeSubtitle] = MotherBrainProjectileMotion.SubtitleHeld,
+            [RoomEnemyProjectileKind.MotherBrainOnionRing] = MotherBrainProjectileMotion.OnionRingFlying,
+            [RoomEnemyProjectileKind.MotherBrainGlassSparkle] = null,
+            [RoomEnemyProjectileKind.MotherBrainHandBeamCharging] = null,
+            [RoomEnemyProjectileKind.MotherBrainHandBeamFired] = null,
+            [RoomEnemyProjectileKind.MotherBrainPurpleBreathBig] = null,
+            [RoomEnemyProjectileKind.MotherBrainPurpleBreathSmall] = null,
+        };
+
+        /// <inheritdoc/>
+        internal override void Move(EnemyProjectileMotionContext context, MotherBrainProjectileMotion motion)
+        {
+            EnemyProjectile projectile = context.Projectile;
+            switch (motion)
             {
-                case MotherBrainTurretCue.UsePaletteZero:
-                    projectile.GraphicsIndex = 0;
-                    return;
-                case MotherBrainTurretCue.ClearPreInstruction:
-                    projectile.PreInstruction = EnemyProjectilePreInstruction.RTS_868170;
-                    return;
-                case MotherBrainTurretCue.Delete:
-                    projectile.Clear();
-                    return;
+                case MotherBrainProjectileMotion.TurretAiming:
+                    OperateMotherBrainTurret(projectile, context.Camera);
+                    break;
+                case MotherBrainProjectileMotion.GlassShardFlying:
+                    MoveMotherBrainGlassShard(projectile);
+                    break;
+                case MotherBrainProjectileMotion.TubeFalling:
+                    DropMotherBrainTopTube(projectile);
+                    break;
+                case MotherBrainProjectileMotion.DroolHanging:
+                    HoldMotherBrainDroolAtMouth(projectile);
+                    break;
+                case MotherBrainProjectileMotion.DroolFalling:
+                    DropMotherBrainDrool(this, projectile);
+                    break;
+                case MotherBrainProjectileMotion.OnionRingFlying:
+                    FlyMotherBrainOnionRing(projectile, context.Samus, context.Camera.X);
+                    break;
+                case MotherBrainProjectileMotion.BombBouncing:
+                    BounceMotherBrainBomb(projectile, context.SamusBombs, context.Samus);
+                    break;
+                case MotherBrainProjectileMotion.RainbowBeamCharging:
+                    PinMotherBrainRainbowCharge(projectile);
+                    break;
+                case MotherBrainProjectileMotion.RainbowImpactTracking:
+                    AdvanceMotherBrainRainbowExplosion(this, projectile, context.Samus);
+                    break;
+                case MotherBrainProjectileMotion.DeathExplosionTracking:
+                    RunMotherBrainDeathExplosion(projectile);
+                    break;
+                case MotherBrainProjectileMotion.DoorFragmentFalling:
+                    RunMotherBrainDoorFragment(projectile);
+                    break;
+                case MotherBrainProjectileMotion.SubtitleHeld:
+                    PinMotherBrainEscapeSubtitle(projectile);
+                    break;
                 default:
-                    throw new InvalidOperationException($"Undefined {nameof(MotherBrainTurretCue)} {cue}.");
+                    throw new InvalidOperationException($"Undefined {nameof(MotherBrainProjectileMotion)} {motion}.");
             }
-        });
-        table.RegisterCue<MotherBrainGlassCue>((context, cue) =>
+        }
+
+        /// <summary>Carries out a turret cue: stopping, or deletion.</summary>
+        public void RunCue(EnemyProjectileCueContext context, MotherBrainTurretCue cue) => RunTurretCue(context.Projectile, cue);
+
+        /// <summary>Carries out a glass cue: deletion.</summary>
+        public void RunCue(EnemyProjectileCueContext context, MotherBrainGlassCue cue)
         {
-            RoomEnemyProjectileSlot projectile = context.Projectile;
             switch (cue)
             {
                 case MotherBrainGlassCue.Delete:
-                    projectile.Clear();
+                    context.Projectile.Delete();
                     return;
                 default:
                     throw new InvalidOperationException($"Undefined {nameof(MotherBrainGlassCue)} {cue}.");
             }
-        });
-        table.RegisterPreInstruction(context =>
-        {
-            RunMotherBrainTurretPreInstruction(context.Projectile, context.Camera);
-        }, EnemyProjectilePreInstruction.MotherBrainsTurrets);
+        }
 
-        table.RegisterPreInstruction(context =>
-        {
-            RunMotherBrainTurretBulletPreInstruction(context.Projectile, context.Level);
-        }, EnemyProjectilePreInstruction.MotherBrainsTurretBullets);
+        /// <summary>Carries out an effect cue.</summary>
+        public void RunCue(EnemyProjectileCueContext context, MotherBrainEffectCue cue) =>
+            ApplyMotherBrainEffectCue(context.Projectile, cue);
 
-        table.RegisterPreInstruction(context =>
+        /// <summary>Carries out a hand-beam cue: the next beam's spawn, or deletion.</summary>
+        public void RunCue(EnemyProjectileCueContext context, MotherBrainHandBeamCue cue)
         {
-            RunMotherBrainGlassShardPreInstruction(context.Projectile);
-        }, EnemyProjectilePreInstruction.MotherBrainGlassShattering_Shard);
-
-        table.RegisterPreInstruction(context =>
-        {
-            RunMotherBrainTopTubePreInstruction(context.Projectile);
-        }, EnemyProjectilePreInstruction.MotherBrainsTubeFalling);
-
-        table.RegisterPreInstruction(context =>
-        {
-            RunMotherBrainAttachedDroolPreInstruction(context.Projectile);
-        }, EnemyProjectilePreInstruction.MotherBrainsDrool);
-
-        table.RegisterPreInstruction(context =>
-        {
-            RunMotherBrainFallingDroolPreInstruction(context.Projectile);
-        }, EnemyProjectilePreInstruction.MotherBrainsDrool_Falling);
-
-        table.RegisterPreInstruction(context =>
-        {
-            RunMotherBrainOnionRingPreInstruction(
-                context.Projectile,
-                context.Samus,
-                context.Camera.X);
-        }, EnemyProjectilePreInstruction.MotherBrainsOnionRings);
-
-        table.RegisterPreInstruction(context =>
-        {
-            RunMotherBrainBombPreInstruction(context.Projectile, context.SamusBombs);
-        }, EnemyProjectilePreInstruction.MotherBrainsBomb);
-
-        table.RegisterPreInstruction(context =>
-        {
-            RunMotherBrainRainbowChargingPreInstruction(context.Projectile);
-        }, EnemyProjectilePreInstruction.MotherBrainRainbowBeam_Charging);
-
-        table.RegisterPreInstruction(context =>
-        {
-            RunMotherBrainRainbowExplosionPreInstruction(context.Projectile, context.Samus);
-        }, EnemyProjectilePreInstruction.MotherBrainsRainbowBeamExplosion);
-
-        table.RegisterPreInstruction(context =>
-        {
-            RunMotherBrainDeathExplosion(context.Projectile);
-        }, EnemyProjectilePreInstruction.MotherBrainDeathExplosionPreInstruction);
-
-        table.RegisterPreInstruction(context =>
-        {
-            RunMotherBrainDoorFragment(context.Projectile);
-        }, EnemyProjectilePreInstruction.MotherBrainDeathDoorFragmentPreInstruction);
-
-        table.RegisterPreInstruction(context =>
-        {
-            PinMotherBrainEscapeSubtitle(context.Projectile);
-        }, EnemyProjectilePreInstruction.MotherBrainDeathSubtitlePreInstruction);
-
-        table.RegisterCue<MotherBrainEffectCue>((context, cue) => ApplyMotherBrainEffectCue(context.Projectile, cue));
-        // A touched onion ring runs its typed impact program, the list its definition names.
-        table.RegisterTouchAnimation(RoomEnemyProjectileKind.MotherBrainOnionRing,
-            () => new MotherBrainEffectAnimation(MotherBrainEffectProgram.OnionRingHit));
-
-        table.RegisterCue<MotherBrainHandBeamCue>((context, cue) =>
-        {
-            RoomEnemyProjectileSlot projectile = context.Projectile;
             switch (cue)
             {
                 case MotherBrainHandBeamCue.SpawnNextBeam:
-                    SpawnMotherBrainHandBeamFired(checked((ushort)projectile.Variable0));
+                    SpawnMotherBrainHandBeamFired(MotherBrains.Of(context.Projectile).MotherBrain);
                     return;
                 case MotherBrainHandBeamCue.Delete:
-                    projectile.Clear();
+                    context.Projectile.Delete();
                     return;
                 default:
                     throw new InvalidOperationException($"Undefined {nameof(MotherBrainHandBeamCue)} {cue}.");
             }
-        });
-    }
-
-    /// <summary>Ports pre-instruction <c>$86:C4C8-C604</c>.</summary>
-    internal void RunMotherBrainBombPreInstruction(
-        RoomEnemyProjectileSlot bomb,
-        SamusBombProjectileSystem? samusBombs)
-    {
-        MotherBrainEnemyState state = _motherBrainEncounter.MotherBrain ?? throw new InvalidOperationException(
-            "Mother Brain bomb ran without its multipart encounter state.");
-        if (TryDestroyMotherBrainBombWithSamusBomb(bomb, state, samusBombs))
-            return;
-
-        ushort acceleration;
-        if (bomb.Variable1 == 0)
-        {
-            // Only the initial fall applies two units of horizontal drag. Native takes the
-            // absolute value, subtracts, clamps by the wrapped sign flag, then restores sign.
-            bool movingLeft = unchecked((short)bomb.Velocity.X.RawValue) < 0;
-            ushort magnitude = movingLeft
-                ? unchecked((ushort)-bomb.Velocity.X.RawValue)
-                : bomb.Velocity.X.RawValue;
-            ushort slowed = unchecked((ushort)(magnitude - 2));
-            if (unchecked((short)slowed) < 0)
-                slowed = 0;
-            bomb.Velocity = bomb.Velocity.WithX(new SnesSignedEightEight(movingLeft ? unchecked((ushort)-slowed) : slowed));
-            acceleration = MotherBrainBombBounceDefinitions.FallAcceleration;
         }
-        else
+
+        /// <summary>Carries out one cue of Mother Brain's effect animations.</summary>
+        private void ApplyMotherBrainEffectCue(EnemyProjectile projectile, MotherBrainEffectCue cue)
         {
-            int accelerationIndex = bomb.Variable1 >> 1;
-            if ((uint)accelerationIndex >= MotherBrainBombBounceDefinitions.StageCount)
+            switch (cue)
             {
-                throw new InvalidDataException(
-                    $"Mother Brain bomb bounce-table offset ${bomb.Variable1:X4} is outside " +
-                    "$86:C550-C563.");
+                case MotherBrainEffectCue.SetRadius setRadius:
+                    projectile.Radius = setRadius.Radius;
+                    break;
+                case MotherBrainEffectCue.Signal { Kind: MotherBrainEffectCueKind.DropDrool }:
+                    // After its release starts its fall, the released drool drops before its first falling frame.
+                    projectile.Position = projectile.Position.WithWholeY(projectile.Position.Y.Whole + MotherBrainFightDefinitions.DroolReleaseDrop);
+                    break;
+                case MotherBrainEffectCue.Signal { Kind: MotherBrainEffectCueKind.EndSmallPurpleBreath }:
+                    MotherBrains.Of(projectile).MotherBrain.SmallPurpleBreathActive = false;
+                    break;
+                case MotherBrainEffectCue.Signal { Kind: MotherBrainEffectCueKind.ReleaseDrool }:
+                    projectile.StartMotion(this, MotherBrainProjectileMotion.DroolFalling);
+                    break;
+                case MotherBrainEffectCue.Signal { Kind: MotherBrainEffectCueKind.StopMoving }:
+                    projectile.HoldStill();
+                    break;
+                case MotherBrainEffectCue.Signal { Kind: MotherBrainEffectCueKind.Delete }:
+                    projectile.Delete();
+                    break;
+                default:
+                    throw new InvalidOperationException($"Undefined {nameof(MotherBrainEffectCueKind)} {cue}.");
+            }
+        }
+
+        /// <summary>Moves the bomb.</summary>
+        private void BounceMotherBrainBomb(
+            EnemyProjectile bomb,
+            SamusBombProjectileSystem samusBombs,
+            SamusState samus)
+        {
+            MotherBrainBombState bombState = Bombs.Of(bomb);
+            MotherBrainEnemyState state = bombState.MotherBrain;
+            if (TryDestroyMotherBrainBombWithSamusBomb(bomb, state, samusBombs, samus))
+                return;
+
+            SignedEightEight acceleration;
+            if (bombState.Bounces == 0)
+            {
+                // Only the initial fall applies its horizontal drag: the speed loses it, stopping at rest, and keeps its
+                // direction.
+                bomb.Velocity = bomb.Velocity.WithX(bomb.Velocity.X.SlowedBy(MotherBrainBombBounceDefinitions.FallDrag));
+                acceleration = MotherBrainBombBounceDefinitions.FallAcceleration;
+            }
+            else
+            {
+                if (MotherBrainBombBounces.HasExpired(bombState.Bounces))
+                {
+                    ExpireMotherBrainBomb(bomb, state);
+                    return;
+                }
+
+                acceleration = MotherBrainBombBounces.YAcceleration(bombState.Bounces);
             }
 
-            acceleration = MotherBrainBombBounceDefinitions.YAcceleration(accelerationIndex);
-            if (acceleration == 0)
+            if (MoveMotherBrainBomb(this, bomb, acceleration))
+                bombState.Bounces++;
+        }
+
+        /// <summary>Consumes an overlapping Samus bomb and resolves the Mother Brain bomb explosion.</summary>
+        private bool TryDestroyMotherBrainBombWithSamusBomb(
+            EnemyProjectile bomb,
+            MotherBrainEnemyState state,
+            SamusBombProjectileSystem samusBombs,
+            SamusState samus)
+        {
+            if (samusBombs.BombCounter == 0)
+                return false;
+
+            foreach (SamusBomb samusBomb in samusBombs.Bombs)
             {
-                ExpireMotherBrainBomb(bomb, state);
+                if (samusBomb.Occupant is not { } placed ||
+                    placed.Type.Family != SamusProjectileFamily.Bomb ||
+                    !samusBomb.HasBurnedOut ||
+                    !MotherBrainBombStrictOverlap(
+                        bomb.Position.Whole,
+                        bomb.Radius,
+                        samusBomb.Position.Whole,
+                        samusBomb.Radius))
+                {
+                    continue;
+                }
+
+                Position16<RoomPixels> position = bomb.Position.Whole;
+                DeleteMotherBrainBomb(bomb, state);
+                dependencies.Projectiles.SpawnDustOrExplosion(position, DustExplosionAnimation.SmallDustCloud);
+                dependencies.DeathsAndDrops.SpawnEnemyDropFromDefinition(
+                    position,
+                    EnemyDefinitionId.MotherBrainHead,
+                    samus);
+                return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>Removes an expired bomb and emits the associated explosion effect.</summary>
+        private void ExpireMotherBrainBomb(
+            EnemyProjectile bomb,
+            MotherBrainEnemyState state)
+        {
+            Position16<RoomPixels> impact = bomb.Position.Whole;
+            int afterburnCount = Bombs.Of(bomb).Afterburns;
+            DeleteMotherBrainBomb(bomb, state);
+
+            // The bomb is gone before its afterburns and explosion appear, so they can take its place among the room's
+            // projectiles this update. Its afterburn pair flies left and right.
+            dependencies.RoomActors.SpawnAfterburnCenter(
+                Axis.Horizontal,
+                impact,
+                afterburnCount);
+            dependencies.Projectiles.SpawnDustOrExplosion(impact, DustExplosionAnimation.SmallExplosion);
+            dependencies.Encounter.RequestCueSound(MotherBrainSoundDefinitions.Explosion);
+        }
+
+        /// <summary>Keeps a death explosion riding with her body, placed at the explosion's offset from her body's position.</summary>
+        internal void RunMotherBrainDeathExplosion(EnemyProjectile projectile)
+        {
+            MotherBrainBodyExplosionState explosion = BodyExplosions.Of(projectile);
+            projectile.Position = projectile.Position.WithWhole(explosion.MotherBrain.Body.Position.Whole + explosion.Offset);
+        }
+
+        /// <summary>Updates a door fragment's fall and expiration after the room collapse.</summary>
+        private void RunMotherBrainDoorFragment(EnemyProjectile fragment)
+        {
+            // The speed loses the drag, stopping at rest, and keeps its direction.
+            fragment.Velocity = fragment.Velocity.WithX(fragment.Velocity.X.SlowedBy(MotherBrainDeathDefinitions.DoorFragmentDrag));
+            // A fragment falls for its lifetime at most, so its gravity adds at most a few pixels an update.
+            fragment.Velocity = fragment.Velocity.WithY(fragment.Velocity.Y + MotherBrainDeathDefinitions.DoorFragmentGravity);
+            fragment.Position = fragment.Position.Advance(fragment.Velocity.ToDisplacement());
+            // The fragment turns to dust as its lifetime runs out.
+            MotherBrainDoorFragmentState fragmentState = DoorFragments.Of(fragment);
+            if (fragmentState.Lifetime.StepKeepsRunning()) return;
+            Position16<RoomPixels> dust = fragment.Position.Whole - new Offset16<RoomPixels>(0, MotherBrainDeathDefinitions.DoorDustYOffset);
+            fragment.Delete();
+            dependencies.Projectiles.SpawnDustOrExplosion(dust, MotherBrainDeathDefinitions.DoorFragmentDust);
+        }
+
+        /// <summary>Moves the four falling ceiling-tube pieces.</summary>
+        private void DropMotherBrainTopTube(EnemyProjectile projectile)
+        {
+            MotherBrainTopTubeState tube = TopTubes.Of(projectile);
+            if (tube.DustPending)
+            {
+                dependencies.Projectiles.SpawnDustOrExplosion(
+                    new(projectile.Position.X.Whole, projectile.Position.Y.Whole + MotherBrainTubeCollapseDefinitions.CeilingTubeDustBelow),
+                    DustExplosionAnimation.SmallDustCloud);
+                tube.DustPending = false;
+            }
+
+            // A tube falls from the ceiling to its floor and is removed there, so its speed stays a few pixels an update.
+            projectile.Velocity = projectile.Velocity.WithY(projectile.Velocity.Y + MotherBrainTubeCollapseDefinitions.TubeGravity);
+            projectile.Position = projectile.Position.AdvanceY(projectile.Velocity.Y.ToSixteenSixteenDelta());
+            if (projectile.Position.Y.Whole < MotherBrainTubeCollapseDefinitions.CeilingTubeFloorY)
+                return;
+
+            Position16<RoomPixels> position = projectile.Position.Whole;
+            projectile.Delete();
+            dependencies.Projectiles.SpawnDustOrExplosion(position, DustExplosionAnimation.Smoke);
+        }
+
+        /// <summary>Moves the glass shard.</summary>
+        private void MoveMotherBrainGlassShard(EnemyProjectile shard)
+        {
+            shard.Position = shard.Position.Advance(shard.Velocity.ToDisplacement());
+
+            // A shard is deleted as soon as it falls out of the room's top screen, rather than by camera visibility; X may
+            // freely leave the viewport. It flies at most sixty-four pixels above its emitter, far below the room's top.
+            if (shard.Position.Y.Whole >= MotherBrainGlassShardDefinitions.TopScreenBottomY)
+            {
+                shard.Delete();
                 return;
             }
+
+            // A shard is removed once it falls below the room's top screen, so it falls at most that far and its speed stays a
+            // few pixels an update above its launch speed.
+            shard.Velocity = shard.Velocity.WithY(shard.Velocity.Y + MotherBrainGlassShardDefinitions.ShardGravity);
+
+            // The condition itself consumes one random value every live shard frame; a successful
+            // sparkle consumes two more below.
+            if (MotherBrainRandomRolls.ShardSparkles.IsTakenBy(dependencies.Room.Random.Generate()))
+                SpawnMotherBrainGlassSparkle(shard);
         }
 
-        if (MoveMotherBrainBomb(bomb, acceleration))
-            bomb.Variable1 = unchecked((ushort)(bomb.Variable1 + 2));
-    }
-
-    /// <summary>Consumes an overlapping Samus bomb and resolves the Mother Brain bomb explosion.</summary>
-    private bool TryDestroyMotherBrainBombWithSamusBomb(
-        RoomEnemyProjectileSlot bomb,
-        MotherBrainEnemyState state,
-        SamusBombProjectileSystem? samusBombs)
-    {
-        if (samusBombs is null || samusBombs.BombCounter == 0)
-            return false;
-
-        foreach (SamusBombProjectileSlot samusBomb in samusBombs.Slots)
+        /// <summary>Makes a sparkle appear near the shard <paramref name="source"/>.</summary>
+        private void SpawnMotherBrainGlassSparkle(EnemyProjectile source)
         {
-            if (samusBomb.PackedType.Family != SamusProjectileFamily.Bomb ||
-                !samusBomb.BombTimer.IsZero ||
-                !MotherBrainBombStrictOverlap(
-                    bomb.Position.Whole,
-                    bomb.Radius,
-                    samusBomb.Position.Whole,
-                    samusBomb.Radius))
+            EnemyProjectile? sparkle = dependencies.Projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.MotherBrainGlassSparkle, Spawned, graphics: SpriteGraphics.SharedStandard);
+            if (sparkle is null)
+                return;
+
+            sparkle.StartAnimation(new MotherBrainGlassAnimation(Spawned, MotherBrainGlassSegment.Sparkle));
+            // A shard near the top of the room may sparkle above it, so the sparkle's place is its shard's moved by its
+            // offset, which continues past the room's edge as positions do.
+            int sparkleX = dependencies.Room.Random.Next(MotherBrainGlassShardDefinitions.SparkleOffset) - MotherBrainGlassShardDefinitions.SparkleOffsetCentre;
+            int sparkleY = dependencies.Room.Random.Next(MotherBrainGlassShardDefinitions.SparkleOffset) - MotherBrainGlassShardDefinitions.SparkleOffsetCentre;
+            sparkle.Position = sparkle.Position.WithWhole(source.Position.Whole + new Offset16<RoomPixels>(sparkleX, sparkleY));
+            sparkle.Graphics = MotherBrainGlassShardDefinitions.Graphics(MotherBrainColours.GlassAndTubes);
+        }
+
+        /// <summary>
+        /// Runs the fired child's setup. Each child first advances the
+        /// shared aimed start position, then receives a randomized secondary displacement used only for
+        /// its spawn frame. Surviving actors become stationary animated emitters; out-of-bounds
+        /// children turn into the game's large impact dust and earthquake.
+        /// </summary>
+        private void SpawnMotherBrainHandBeamFired(MotherBrainEnemyState state)
+        {
+            EnemyProjectile? beam = dependencies.Projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.MotherBrainHandBeamFired, Spawned, graphics: SpriteGraphics.SharedStandard);
+            if (beam is null)
+                return;
+
+            beam.Position = state.HandBeamNextPosition;
+            beam.Velocity = state.HandBeamNextVelocity;
+
+            beam.Position = beam.Position.Advance(beam.Velocity.ToDisplacement());
+            state.HandBeamNextPosition = beam.Position;
+
+            int angleRandom = dependencies.Room.Random.Generate();
+            TrigonometryAngle scatterAngle = state.HandBeamNextAngle.TurnedBySteps(MotherBrainRandomDefinitions.HandBeamScatterTurn.Of(angleRandom));
+            int speedRandom = dependencies.Room.Random.Generate();
+            SignedEightEight scatterSpeed = SignedEightEight.FromPixels(MotherBrainRandomDefinitions.HandBeamScatterSpeed.Of(speedRandom));
+            beam.Velocity = beam.Velocity.WithX(EnemyMath.SineSpeed(scatterSpeed, scatterAngle));
+            beam.Velocity = beam.Velocity.WithY(EnemyMath.SineSpeed(
+                scatterSpeed,
+                scatterAngle.TurnedBy(TrigonometryAngle.QuarterTurn)));
+            beam.Position = beam.Position.Advance(beam.Velocity.ToDisplacement());
+
+            if (IsMotherBrainHandBeamOutsideArena(beam))
             {
-                continue;
+                Position16<RoomPixels> impact = beam.Position.Whole;
+                beam.Delete();
+                dependencies.Projectiles.SpawnDustOrExplosion(
+                    impact,
+                    DustExplosionAnimation.BigExplosion);
+                dependencies.Encounter.RequestCueSound(MotherBrainSoundDefinitions.Explosion);
+                dependencies.Earthquake.Start(MotherBrainFightDefinitions.ProjectileExplosionShake, MotherBrainFightDefinitions.ProjectileExplosionShakeUpdates);
+                return;
             }
 
-            ushort x = bomb.Position.X.Whole;
-            ushort y = bomb.Position.Y.Whole;
-            DeleteMotherBrainBomb(bomb, state);
-            _projectiles.SpawnRoomGraphicsDustExplosion(new(x, y), MiscDustAnimation.SmallDustCloud);
-            _deathsAndDrops.SpawnEnemyDropFromEnemyHeader(
-                new(x, y),
-                state.Head.EnemyDefinitionPointer);
-            return true;
+            beam.Velocity = PixelVelocity<RoomPixels>.Zero;
+            Spawned.MotherBrains.Start(beam, new MotherBrainProjectileState(state));
+            beam.StartAnimation(new MotherBrainHandBeamAnimation(Spawned));
         }
 
-        return false;
+        /// <summary>Holds Mother Brain's drool at its point on her mouth as her head moves.</summary>
+        internal void HoldMotherBrainDroolAtMouth(
+            EnemyProjectile drool)
+        {
+            MotherBrainDroolState droolState = Drools.Of(drool);
+            RoomEnemyPlace head = droolState.MotherBrain.Head;
+            Offset16<RoomPixels> mouth = droolState.MouthPoint;
+
+            drool.Position = drool.Position.WithWhole(head.Position.Whole + mouth);
+            drool.Velocity = PixelVelocity<RoomPixels>.Zero;
+        }
+
+        /// <summary>
+        /// Moves the onion ring. During her third phase a ring meets the Baby before Samus and the room's edges.
+        /// </summary>
+        private void FlyMotherBrainOnionRing(
+            EnemyProjectile ring,
+            SamusState samus,
+            int cameraX)
+        {
+            // The ring stays pinned to the mouth while its attach delay runs out.
+            MotherBrainOnionRingState ringState = OnionRings.Of(ring);
+            MotherBrainEnemyState state = ringState.MotherBrain;
+            if (ringState.MouthWait.StepKeepsRunning())
+            {
+                PinMotherBrainOnionRingToMouth(ring, state);
+                return;
+            }
+
+            ring.Position = ring.Position.Advance(ring.Velocity.ToDisplacement());
+
+            // The rings meet the Baby once her late fight's final beam has made it in its place in the room, until it
+            // deletes itself.
+            if (state.RainbowBeamSequence is { Baby: { IsDeleted: false } baby })
+            {
+                // The ring deletes every later ring as soon as the still-registered Baby
+                // reaches zero health, without an explosion.
+                if (baby.Health == 0)
+                {
+                    ring.Delete();
+                    return;
+                }
+
+                if (MotherBrainOnionRingOverlapsBaby(ring, baby))
+                {
+                    state.PendingBabyCryCount++;
+                    // The ring lowers the health the Baby's place holds on this projectile pass.
+                    baby.ApplyMotherBrainOnionRingHit(MotherBrainAttackDamage.OnionRing);
+                    ExplodeMotherBrainOnionRing(ring, ring.Position.Whole);
+                    return;
+                }
+            }
+
+            // This private collision path intentionally ignores Samus's current invincibility
+            // timer. It writes a fresh invincibility only after applying suit-divided damage.
+            if (MotherBrainOnionRingOverlapsSamus(ring, samus))
+            {
+                Position16<RoomPixels> ringPosition = ring.Position.Whole;
+                SamusSuitDamage.Hurt(samus, MotherBrainAttackDamage.OnionRing);
+                samus.RequestKnockback(EnemyCollisionDefinitions.SamusProjectileHitInvincibilityUpdates,
+                    EnemyCollisionDefinitions.SamusTouchKnockbackUpdates, samus.Position.X.Whole >= SignedPlace(ring).X
+                        ? KnockbackHorizontalDirection.Right
+                        : KnockbackHorizontalDirection.Left);
+                ExplodeMotherBrainOnionRing(ring, ringPosition);
+                return;
+            }
+
+            // A ring flies on past the room's top and left, where it lies at negative heights and columns.
+            Offset16<RoomPixels> ringPlace = SignedPlace(ring);
+            int screenX = ringPlace.X - cameraX;
+            if (ringPlace.Y < MotherBrainOnionRingDefinitions.ArenaTopY || ringPlace.Y >= MotherBrainOnionRingDefinitions.ArenaFloorY || ringPlace.X < 0 ||
+                screenX < 0 || screenX >= MotherBrainOnionRingDefinitions.ScreenRightEdgeX)
+            {
+                dependencies.Earthquake.Start(MotherBrainFightDefinitions.ProjectileExplosionShake, MotherBrainFightDefinitions.ProjectileExplosionShakeUpdates);
+                ExplodeMotherBrainOnionRing(ring, ring.Position.Whole);
+            }
+        }
+
+        /// <summary>Ends a ring on contact and spawns its explosion effect.</summary>
+        private void ExplodeMotherBrainOnionRing(
+            EnemyProjectile ring,
+            Position16<RoomPixels> position)
+        {
+            // The ring's impact removes the ring before its small explosion spawns. When the explosion takes the
+            // ring's own place, the enemy projectiles' update reaches it in this same update and advances it.
+            ring.Delete();
+            dependencies.Projectiles.SpawnDustOrExplosion(position, DustExplosionAnimation.SmallExplosion);
+            dependencies.Encounter.RequestCueSound(MotherBrainSoundDefinitions.Explosion);
+        }
+
+        /// <summary>Runs one of Mother Brain's turrets per frame.</summary>
+        private void OperateMotherBrainTurret(
+            EnemyProjectile turret,
+            Position16<RoomPixels> camera)
+        {
+            MotherBrainEnemyState state = Turrets.Of(turret).MotherBrain;
+            bool onScreen = MotherBrainTurretIsOnScreen(turret, camera);
+
+            // Off-screen turrets deliberately freeze both timers until scrolled into view. Once
+            // the shared deletion flag is set they disappear silently off-screen, but visible
+            // turrets replace themselves with the dust animation's smoke.
+            if (!onScreen)
+            {
+                if (state.DeleteTurretsAndRinkas)
+                    turret.Delete();
+                return;
+            }
+            if (state.DeleteTurretsAndRinkas)
+            {
+                Position16<RoomPixels> position = turret.Position.Whole;
+                turret.Delete();
+                dependencies.Projectiles.SpawnDustOrExplosion(position, DustExplosionAnimation.Smoke);
+                return;
+            }
+
+            // Each wait starts again as it runs out.
+            MotherBrainTurretState turretState = Turrets.Of(turret);
+            if (turretState.RotationWait.StepRunsOut())
+            {
+                ResetMotherBrainTurretRotationTimer(turret);
+                SelectNextMotherBrainTurretDirection(this, turret);
+                turret.StartAnimation(new MotherBrainTurretAnimation(this, MotherBrainTurretPose.Turret(turretState.Direction)));
+            }
+
+            if (turretState.FiringWait.StepRunsOut())
+            {
+                ResetMotherBrainTurretCooldown(turret);
+                SpawnMotherBrainTurretBullet(turret);
+            }
+        }
+
+        /// <summary>Restarts the turret's wait before it chooses another firing direction.</summary>
+        internal void ResetMotherBrainTurretRotationTimer(EnemyProjectile turret)
+        {
+            int sample = dependencies.Room.Random.Next(MotherBrainRandomDefinitions.TurretRotationWait);
+            Turrets.Of(turret).RotationWait.LastFor(Math.Max(sample, MotherBrainTurretDefinitions.MinimumRotationDelay));
+        }
+
+        /// <summary>Restarts the turret's pause between fired bullets.</summary>
+        internal void ResetMotherBrainTurretCooldown(EnemyProjectile turret)
+        {
+            int sample = dependencies.Room.Random.Next(MotherBrainRandomDefinitions.TurretFiringWait);
+            Turrets.Of(turret).FiringWait.LastFor(Math.Max(sample, MotherBrainTurretDefinitions.MinimumFiringCooldown));
+        }
+
+        /// <summary>Runs turret-bullet initialization.</summary>
+        private void SpawnMotherBrainTurretBullet(EnemyProjectile turret)
+        {
+            EnemyProjectile? bullet = dependencies.Projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.MotherBrainRoomTurretBullet, turretBullet, MotherBrainTurretDefinitions.Graphics);
+            if (bullet is null)
+                return;
+
+            MotherBrainTurretDirection direction = Turrets.Of(turret).Direction;
+            MotherBrainTurretDirectionDefinition definition =
+                MotherBrainTurrets.ForDirection(direction);
+            bullet.Velocity = definition.BulletVelocity;
+            bullet.Position = bullet.Position.WithWhole(turret.Position.Whole + definition.BulletOffset);
+            // The bullet animation's first cue jumps to the pose for this direction.
+            bullet.StartAnimation(new MotherBrainTurretAnimation(turretBullet, MotherBrainTurretPose.Bullet(direction)));
+        }
+
+        /// <summary>Pins the charging effect to the head while the beam winds up.</summary>
+        internal void PinMotherBrainRainbowCharge(
+            EnemyProjectile projectile)
+        {
+            RoomEnemyPlace head = MotherBrains.Of(projectile).MotherBrain.Head;
+            projectile.Position = projectile.Position.WithWhole(head.Position.Whole);
+        }
     }
 
-    /// <summary>Advances a bomb through its native trajectory and reports arena-boundary expiry.</summary>
+    /// <summary>Moves a bomb along its trajectory and reports whether it bounced off the floor.</summary>
+    /// <param name="owner">The bomb's behaviour, which keeps its bounce speed.</param>
+    /// <param name="bomb">The bomb.</param>
+    /// <param name="acceleration">The bomb's vertical acceleration this update.</param>
     private static bool MoveMotherBrainBomb(
-        RoomEnemyProjectileSlot bomb,
-        ushort acceleration)
+        MotherBrainProjectileBehavior owner,
+        EnemyProjectile bomb,
+        SignedEightEight acceleration)
     {
-        bomb.Velocity = bomb.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(bomb.Velocity.Y.RawValue + acceleration))));
-        bomb.Position = bomb.Position.Advance(bomb.Velocity.ToSixteenSixteen());
+        // Every floor bounce restarts the fall at the bounce's upward speed, and between bounces the bomb falls back no
+        // further than from the height its launch reaches to its floor, so the speed stays within a few pixels an update.
+        bomb.Velocity = bomb.Velocity.WithY(bomb.Velocity.Y + acceleration);
+        bomb.Position = bomb.Position.Advance(bomb.Velocity.ToDisplacement());
 
-        // Both boundaries are signed CMP/BMI tests. X reflects without clamping; the floor
-        // clamps Y to $D0 and resets the two authored bounce velocities.
-        if (unchecked((short)(bomb.Position.X.Whole - 240)) >= 0)
-            bomb.Velocity = bomb.Velocity.WithX(new SnesSignedEightEight(unchecked((ushort)-bomb.Velocity.X.RawValue)));
-        if (unchecked((short)(bomb.Position.Y.Whole - 208)) < 0)
+        // A bomb bounces between her and the right wall, well inside the room. X reflects without clamping; the floor
+        // clamps Y to its height and resets the two authored bounce velocities.
+        if (bomb.Position.X.Whole >= MotherBrainBombBounceDefinitions.RightWallX)
+            bomb.Velocity = bomb.Velocity.WithX(bomb.Velocity.X.Negated());
+        if (bomb.Position.Y.Whole < MotherBrainBombBounceDefinitions.FloorY)
             return false;
 
-        bomb.Position = bomb.Position.WithWholeY(208);
-        bomb.Velocity = new(new SnesSignedEightEight(unchecked((short)bomb.Velocity.X.RawValue) < 0
-            ? unchecked((ushort)-bomb.Variable0)
-            : checked((ushort)bomb.Variable0)), SnesSignedEightEight.FromSignedRaw(-512));
+        bomb.Position = bomb.Position.WithWholeY(MotherBrainBombBounceDefinitions.FloorY);
+        SignedEightEight bounceSpeed = owner.Bombs.Of(bomb).BounceSpeed;
+        bomb.Velocity = new(bounceSpeed.AlongDirectionOf(bomb.Velocity.X), MotherBrainBombBounceDefinitions.BounceRise);
         return true;
     }
 
-    /// <summary>Removes an expired bomb and emits the associated explosion effect.</summary>
-    private void ExpireMotherBrainBomb(
-        RoomEnemyProjectileSlot bomb,
-        MotherBrainEnemyState state)
-    {
-        Position16<RoomPixels> impact = bomb.Position.Whole;
-        byte afterburnCount = unchecked((byte)bomb.Position.X.Fraction);
-        DeleteMotherBrainBomb(bomb, state);
-
-        // `$C50B-$C54B` clears the source slot before both allocations. They therefore use
-        // the normal descending shared-pool competition, including legitimate same-slot
-        // replacement that the outer scheduler will continue processing on this pass.
-        _roomActors.SpawnAfterburnCenter(
-            RoomEnemyProjectileKind.CeresRidleyHorizontalAfterburnCenter,
-            impact,
-            afterburnCount);
-        _projectiles.SpawnRoomGraphicsDustExplosion(impact, MiscDustAnimation.SmallExplosion);
-        state.LastSoundEffectLibrary3 = MotherBrainSoundDefinitions.Explosion;
-    }
-
-    /// <summary>Clears a bomb slot when its native lifetime or collision ends.</summary>
+    /// <summary>Deletes a bomb when its lifetime or collision ends.</summary>
     private static void DeleteMotherBrainBomb(
-        RoomEnemyProjectileSlot bomb,
+        EnemyProjectile bomb,
         MotherBrainEnemyState state)
     {
         state.RecordBombRemoved();
-        bomb.Velocity = new(new SnesSignedEightEight(0), new SnesSignedEightEight(0));
-        bomb.Clear();
+        bomb.Velocity = PixelVelocity<RoomPixels>.Zero;
+        bomb.Delete();
     }
 
     /// <summary>Uses strict hitbox intersection for bomb-to-bomb contact.</summary>
@@ -339,545 +718,169 @@ internal sealed class MotherBrainProjectiles
         Extent16<RoomPixels> firstRadius,
         Position16<RoomPixels> second,
         Extent16<RoomPixels> secondRadius) =>
-        EnemyMath.WrappedMagnitude(unchecked((ushort)(first.X - second.X))) <
-            firstRadius.X + secondRadius.X &&
-        EnemyMath.WrappedMagnitude(unchecked((ushort)(first.Y - second.Y))) <
-            firstRadius.Y + secondRadius.Y;
+        StrictlyOverlap(first - second, firstRadius, secondRadius);
 
-    /// <summary>Advances a death explosion projectile through its installed program.</summary>
-    internal void RunMotherBrainDeathExplosion(RoomEnemyProjectileSlot projectile)
-    {
-        var body = _motherBrainEncounter.MotherBrain?.Body ?? throw new InvalidOperationException("Body-relative death explosion has no Mother Brain owner.");
-        projectile.Position = projectile.Position.WithWhole(new(unchecked((ushort)(body.Position.X.Whole + projectile.Velocity.X.RawValue)), unchecked((ushort)(body.Position.Y.Whole + projectile.Velocity.Y.RawValue))));
-    }
-
-    /// <summary>Updates a door fragment's fall and expiration after the room collapse.</summary>
-    internal void RunMotherBrainDoorFragment(RoomEnemyProjectileSlot fragment)
-    {
-        bool negative = unchecked((short)fragment.Velocity.X.RawValue) < 0;
-        ushort magnitude = negative ? unchecked((ushort)-fragment.Velocity.X.RawValue) : fragment.Velocity.X.RawValue;
-        short slowed = unchecked((short)(magnitude - MotherBrainDeathRomData.DoorFragmentDrag));
-        int speed = Math.Max(0, (int)slowed);
-        fragment.Velocity = fragment.Velocity.WithX(new SnesSignedEightEight(unchecked((ushort)(negative ? -speed : speed))));
-        fragment.Velocity = fragment.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(fragment.Velocity.Y.RawValue + MotherBrainDeathRomData.DoorFragmentGravity))));
-        fragment.Position = fragment.Position.Advance(fragment.Velocity.ToSixteenSixteen());
-        // The fragment's lifetime counts down in variable zero and expires when it passes zero.
-        NativeWordCounterStep lifetime = NativeCountdown.FromRaw(checked((ushort)fragment.Variable0)).Decrement();
-        fragment.Variable0 = lifetime.Remaining.RawValue;
-        if (lifetime.IsNonNegative) return;
-        ushort x = fragment.Position.X.Whole, y = unchecked((ushort)(fragment.Position.Y.Whole - MotherBrainDeathRomData.DoorDustYOffset));
-        fragment.Clear();
-        _projectiles.SpawnRoomGraphicsDustExplosion(new(x, y), MotherBrainDeathRomData.DoorDustParameter);
-    }
+    /// <summary>
+    /// Whether two hit areas strictly overlap: their centres lie <paramref name="apart"/>, closer on each axis than the sum
+    /// of their radii, <paramref name="firstRadius"/> and <paramref name="secondRadius"/>.
+    /// </summary>
+    private static bool StrictlyOverlap(Offset16<RoomPixels> apart, Extent16<RoomPixels> firstRadius, Extent16<RoomPixels> secondRadius) =>
+        Math.Abs(apart.X) < firstRadius.X + secondRadius.X && Math.Abs(apart.Y) < firstRadius.Y + secondRadius.Y;
 
     /// <summary>Keeps the escape subtitle projectile fixed to its screen position.</summary>
-    internal static void PinMotherBrainEscapeSubtitle(RoomEnemyProjectileSlot subtitle)
+    internal static void PinMotherBrainEscapeSubtitle(EnemyProjectile subtitle)
     {
-        subtitle.Velocity = new(new SnesSignedEightEight(0), new SnesSignedEightEight(0));
-        subtitle.Position = subtitle.Position.WithWhole(new(MotherBrainDeathRomData.SubtitleX, MotherBrainDeathRomData.SubtitleY));
-    }
-
-    /// <summary>Runs pre-instruction $86:CBE7 for the four falling ceiling-tube actors.</summary>
-    internal void RunMotherBrainTopTubePreInstruction(RoomEnemyProjectileSlot projectile)
-    {
-        if (projectile.Variable0 == (ushort)MotherBrainTopTubeFunction.SpawnDust)
-        {
-            _projectiles.SpawnRoomGraphicsDustExplosion(
-                new(projectile.Position.X.Whole, unchecked((ushort)(projectile.Position.Y.Whole + 8))),
-                MiscDustAnimation.SmallDustCloud);
-            projectile.Variable0 = (ushort)MotherBrainTopTubeFunction.Fall;
-        }
-        else if (projectile.Variable0 != (ushort)MotherBrainTopTubeFunction.Fall)
-        {
-            throw new InvalidDataException(
-                $"Mother Brain ceiling tube function {projectile.Variable0} is not translated.");
-        }
-
-        projectile.Velocity = projectile.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(projectile.Velocity.Y.RawValue + 6))));
-        projectile.Position = projectile.Position.AdvanceY(projectile.Velocity.Y.ToSixteenSixteenDelta());
-        if (projectile.Position.Y.Whole < 208)
-            return;
-
-        ushort x = projectile.Position.X.Whole;
-        ushort y = projectile.Position.Y.Whole;
-        projectile.Clear();
-        _projectiles.SpawnRoomGraphicsDustExplosion(new(x, y), MiscDustAnimation.Smoke);
+        subtitle.Velocity = PixelVelocity<RoomPixels>.Zero;
+        subtitle.Position = subtitle.Position.WithWhole(new(MotherBrainDeathDefinitions.SubtitleX, MotherBrainDeathDefinitions.SubtitleY));
     }
 
     /// <summary>
-    /// Consumes one request emitted by PLM instruction <c>$D30B</c>. The request retains the
-    /// executing PLM's block origin because initializer <c>$CDC5</c> calls
-    /// <c>CalculatePlmBlockCoords(plm_id)</c> after the shared projectile allocator runs.
+    /// Spawns one shard the breaking glass asked for. The request keeps the glass's block, from which the shard takes
+    /// its starting position once it has its own place among the enemy projectiles.
     /// </summary>
     public void SpawnMotherBrainGlassProjectile(MotherBrainGlassProjectileRequest request)
     {
-        _room.EnsureLoaded();
-        if (request.Kind != RoomEnemyProjectileKind.MotherBrainGlassShard)
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(request),
-                $"Mother Brain glass requested unsupported projectile {request.Kind}.");
-        }
-        if (!Enum.IsDefined(request.Shard))
-        {
-            throw new InvalidDataException(
-                $"Mother Brain glass shard {request.Shard} is not one of the three emitters.");
-        }
-
-        RoomEnemyProjectileSlot? shard = _projectiles.AllocateEnemyProjectile();
+        EnemyProjectile? shard = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.MotherBrainGlassShard, Projectile, graphics: SpriteGraphics.SharedStandard);
         if (shard is null)
-            return; // SpawnEprojInner silently loses actors when all eighteen slots are full.
+            return; // The shard is lost when the room has no place left for an enemy projectile.
 
-        MotherBrainProjectileStarts.Initialize(
-            shard,
-            RoomEnemyProjectileKind.MotherBrainGlassShard,
-            graphicsIndex: 0);
 
-        // `$86:CDC5` doubles the complete RNG word and masks it to an even nine-bit angle.
-        // The low eight-bit angle selects signed sine/cosine velocities; bits 5..8 choose
-        // one of sixteen ROM-authored shard animation lists.
-        ushort doubledRandom = unchecked((ushort)(_room.Random.Generate() * 2));
-        ushort angleOffset = unchecked((ushort)(doubledRandom & 510));
-        int angle = angleOffset >> 1;
-        shard.Variable0 = angleOffset;
-        shard.Velocity = shard.Velocity.WithX(new SnesSignedEightEight(ReadSignedSineSample(angle + 64)));
-        shard.Velocity = shard.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(
-            unchecked((short)ReadSignedSineSample(angle)) * 4))));
-        int animationIndex = ((angleOffset >> 4) & 30) >> 1;
-        shard.StartAnimation(new MotherBrainGlassAnimation(MotherBrainGlassAnimations.ShardProgram(animationIndex)));
-        shard.GraphicsIndex = MotherBrainGlassShardDefinitions.GraphicsIndex;
+        // The shard launches at a random angle, any step of the turn. It selects signed sine/cosine velocities and the
+        // shard's spin animation.
+        var angle = new TrigonometryAngle(MotherBrainGlassShardDefinitions.LaunchAngle.Of(_room.Random.Generate()));
+        shard.Velocity = shard.Velocity.WithX(EnemyMath.SineVelocity(angle, MotherBrainGlassShardDefinitions.LaunchAcrossSpeed));
+        // The vertical speed follows the negative cosine, the sine a quarter turn back.
+        shard.Velocity = shard.Velocity.WithY(EnemyMath.SineVelocity(angle - TrigonometryAngle.QuarterTurn,
+            MotherBrainGlassShardDefinitions.LaunchDownSpeed));
+        shard.StartAnimation(new MotherBrainGlassAnimation(Projectile, MotherBrainGlassAnimations.ShardAnimations.At(angle)));
+        shard.Graphics = MotherBrainGlassShardDefinitions.Graphics(MotherBrainColours.GlassAndTubes);
 
         MotherBrainGlassShardPlacement placement =
-            MotherBrainGlassShardDefinitions.Placement((ushort)request.Shard);
-        shard.Position = shard.Position.WithWhole(request.PlmBlock.ToRoomPixels() + placement.Offset);
+            MotherBrainGlassShards.Placement(request.Shard);
+        shard.Position = shard.Position.WithWhole(request.RoomObjectBlock.ToRoomPixels() + placement.Offset);
 
         // Position jitter consumes two additional RNG samples in this order. It is not
         // cosmetic randomness: later turret and sparkle behavior observes the advanced seed.
-        shard.Position = shard.Position.WithWholeX(unchecked((ushort)(
-            shard.Position.X.Whole + (_room.Random.Generate() % 16) - 8)));
-        shard.Position = shard.Position.WithWholeY(unchecked((ushort)(
-            shard.Position.Y.Whole + (_room.Random.Generate() % 16) - 8)));
+        shard.Position = shard.Position.WithWholeX(
+            shard.Position.X.Whole + _room.Random.Next(MotherBrainGlassShardDefinitions.ShardJitter) - MotherBrainGlassShardDefinitions.ShardJitterCentre);
+        shard.Position = shard.Position.WithWholeY(
+            shard.Position.Y.Whole + _room.Random.Next(MotherBrainGlassShardDefinitions.ShardJitter) - MotherBrainGlassShardDefinitions.ShardJitterCentre);
     }
-
-    /// <summary>Ports glass-shard pre-instruction <c>$86:CE9B</c>.</summary>
-    internal void RunMotherBrainGlassShardPreInstruction(RoomEnemyProjectileSlot shard)
-    {
-        shard.Position = shard.Position.Advance(shard.Velocity.ToSixteenSixteen());
-
-        // Native tests the whole-coordinate high byte rather than camera visibility. A shard
-        // is deleted as soon as wrapped Y leaves page zero; X may freely leave the viewport.
-        if (SnesLittleEndian.HighByte(shard.Position.Y.Whole) != 0)
-        {
-            shard.Clear();
-            return;
-        }
-
-        shard.Velocity = shard.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(shard.Velocity.Y.RawValue + 32))));
-
-        // The masked test succeeds for 1/16 of samples. The condition itself consumes one
-        // random value every live shard frame; a successful sparkle consumes two more below.
-        // Bits 5 and 10 of the random word both clear: one sample in four.
-        if ((_room.Random.Generate() & 1056) == 0)
-            SpawnMotherBrainGlassSparkle(shard);
-    }
-
-    /// <summary>Ports sparkle initializer <c>$86:CE6D</c> using the spawning shard as parameter.</summary>
-    internal void SpawnMotherBrainGlassSparkle(RoomEnemyProjectileSlot source)
-    {
-        RoomEnemyProjectileSlot? sparkle = _projectiles.AllocateEnemyProjectile();
-        if (sparkle is null)
-            return;
-
-        MotherBrainProjectileStarts.Initialize(
-            sparkle,
-            RoomEnemyProjectileKind.MotherBrainGlassSparkle,
-            graphicsIndex: 0);
-        sparkle.StartAnimation(new MotherBrainGlassAnimation(MotherBrainGlassProgram.Sparkle));
-        sparkle.Position = sparkle.Position.WithWhole(new(unchecked((ushort)(
-            source.Position.X.Whole + (_room.Random.Generate() % 32) - 16)), unchecked((ushort)(
-            source.Position.Y.Whole + (_room.Random.Generate() % 32) - 16))));
-        sparkle.GraphicsIndex = MotherBrainGlassShardDefinitions.GraphicsIndex;
-    }
-
-    /// <summary>Reads the native signed sine table as its raw two-byte sample.</summary>
-    internal static ushort ReadSignedSineSample(int index) =>
-        unchecked((ushort)EnemyTrigonometryTables.SignedNegativeCosineWord(index));
 
     /// <summary>
-    /// Ports fired-child initializer <c>$86:C684-C75C</c>. Each child first advances the
-    /// shared aimed cursor, then receives a randomized secondary displacement used only for
-    /// its spawn frame. Surviving actors become stationary animated emitters; out-of-bounds
-    /// children turn into the cartridge's large impact dust and earthquake.
+    /// Detects when a fired hand beam has crossed the fight arena's bounds
+    /// (<see cref="MotherBrainHandBeamDefinitions.ArenaTopLeft"/>, <see cref="MotherBrainHandBeamDefinitions.ArenaBottomRight"/>).
+    /// A beam that has passed the room's top or left lies at a far height or column, past the arena's bottom right, so it is
+    /// outside too.
     /// </summary>
-    internal void SpawnMotherBrainHandBeamFired(ushort parentParameter)
-    {
-        MotherBrainEnemyState state = _motherBrainEncounter.MotherBrain ?? throw new InvalidOperationException(
-            "Mother Brain hand-beam bytecode ran without its encounter state.");
-        RoomEnemyProjectileSlot? beam = _projectiles.AllocateEnemyProjectile();
-        if (beam is null)
-            return;
-
-        MotherBrainProjectileStarts.Initialize(
-            beam,
-            RoomEnemyProjectileKind.MotherBrainHandBeamFired,
-            graphicsIndex: 0);
-        beam.Position = state.HandBeamNextPosition;
-        beam.Velocity = state.HandBeamNextVelocity;
-
-        beam.Position = beam.Position.Advance(beam.Velocity.ToSixteenSixteen());
-        state.HandBeamNextPosition = beam.Position;
-
-        int angleRandom = _room.Random.Generate();
-        byte scatterAngle = unchecked((byte)(
-            state.HandBeamNextAngle + unchecked((byte)angleRandom)));
-        int speedRandom = _room.Random.Generate();
-        // Bits 8 to 10 of the random word: a whole speed of zero to seven.
-        ushort scatterSpeed = SnesLittleEndian.Word(0, (byte)(SnesLittleEndian.HighByte(speedRandom) & 7));
-        beam.Velocity = beam.Velocity.WithX(new SnesSignedEightEight(EnemyMath.MultiplyCartridgeSinCos(scatterSpeed, new SnesByteAngle(scatterAngle))));
-        beam.Velocity = beam.Velocity.WithY(new SnesSignedEightEight(EnemyMath.MultiplyCartridgeSinCos(
-            scatterSpeed,
-            new SnesByteAngle(scatterAngle).AddTableUnits(SnesByteAngle.QuarterTurn.RawValue))));
-        beam.Position = beam.Position.Advance(beam.Velocity.ToSixteenSixteen());
-
-        if (IsMotherBrainHandBeamOutsideArena(beam))
-        {
-            ushort impactX = beam.Position.X.Whole;
-            ushort impactY = beam.Position.Y.Whole;
-            beam.Clear();
-            _projectiles.SpawnRoomGraphicsDustExplosion(
-                new(impactX, impactY),
-                MiscDustAnimation.BigExplosion);
-            state.LastSoundEffectLibrary3 = MotherBrainSoundDefinitions.Explosion;
-            _earthquake.EarthquakeTimer = NativeCountdown.Start(10);
-            _earthquake.EarthquakeType = 5;
-            return;
-        }
-
-        beam.Variable0 = unchecked((ushort)((parentParameter + 1) & 3));
-        beam.Variable1 = 0;
-        beam.Velocity = new(new SnesSignedEightEight(0), new SnesSignedEightEight(0));
-        beam.StartAnimation(new MotherBrainHandBeamAnimation());
-    }
-
-    /// <summary>Detects when a fired hand beam has crossed the fight arena's bounds.</summary>
     private static bool IsMotherBrainHandBeamOutsideArena(
-        RoomEnemyProjectileSlot beam) =>
-        unchecked((short)(beam.Position.Y.Whole - 34)) < 0 ||
-        unchecked((short)(beam.Position.Y.Whole - 206)) >= 0 ||
-        unchecked((short)(beam.Position.X.Whole - 2)) < 0 ||
-        unchecked((short)(beam.Position.X.Whole - 238)) >= 0;
-
-    /// <summary>Exact six-position mouth attachment table at <c>$86:C86E-C885</c>.</summary>
-    internal void RunMotherBrainAttachedDroolPreInstruction(
-        RoomEnemyProjectileSlot drool)
-    {
-        MotherBrainEnemyState state = _motherBrainEncounter.MotherBrain ?? throw new InvalidOperationException(
-            "Mother Brain drool ran without its multipart encounter state.");
-        RoomEnemySlot head = state.Head;
-        int parameter = drool.Variable0;
-        if ((uint)parameter >= 6)
-        {
-            throw new InvalidDataException(
-                $"Mother Brain drool offset parameter {parameter} is outside 0..5.");
-        }
-
-        drool.Position = drool.Position.WithWhole(head.Position.Whole + MotherBrainBehavior.MotherBrainDroolOffsets[parameter]);
-        drool.Velocity = new(new SnesSignedEightEight(0), new SnesSignedEightEight(0));
-    }
+        EnemyProjectile beam) =>
+        beam.Position.Y.Whole < MotherBrainHandBeamDefinitions.ArenaTopLeft.Y ||
+        beam.Position.Y.Whole >= MotherBrainHandBeamDefinitions.ArenaBottomRight.Y ||
+        beam.Position.X.Whole < MotherBrainHandBeamDefinitions.ArenaTopLeft.X ||
+        beam.Position.X.Whole >= MotherBrainHandBeamDefinitions.ArenaBottomRight.X;
 
     /// <summary>
-    /// Ports <c>$86:C886-C8AF</c>. The native actor uses signed 8.8 velocity, adds twelve
-    /// units of gravity per frame, and switches to its four-map splash at world Y $D7.
+    /// Moves the falling drool: it falls at its velocity, gains its gravity each update, and switches to its
+    /// splash at the floor.
     /// </summary>
-    internal static void RunMotherBrainFallingDroolPreInstruction(
-        RoomEnemyProjectileSlot drool)
+    /// <param name="owner">The drool's behaviour, which carries out its splash's events.</param>
+    /// <param name="drool">The falling drool.</param>
+    private static void DropMotherBrainDrool(
+        MotherBrainProjectileBehavior owner,
+        EnemyProjectile drool)
     {
-        drool.Velocity = drool.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(drool.Velocity.Y.RawValue + 12))));
+        // The drool splashes once it falls to the floor, so its speed stays a few pixels an update.
+        drool.Velocity = drool.Velocity.WithY(drool.Velocity.Y + MotherBrainFightDefinitions.DroolGravity);
         drool.Position = drool.Position.AdvanceY(drool.Velocity.Y.ToSixteenSixteenDelta());
-        if (drool.Position.Y.Whole < 215)
+        if (drool.Position.Y.Whole < MotherBrainFightDefinitions.DroolFloorY)
             return;
 
-        drool.Position = drool.Position.WithWholeY(unchecked((ushort)(drool.Position.Y.Whole - 4)));
-        drool.StartAnimation(new MotherBrainEffectAnimation(MotherBrainEffectProgram.DroolHitFloor));
-    }
-
-    /// <summary>
-    /// Ports <c>$86:C335-C431</c>. A live Baby slot is tested before Samus and the room,
-    /// matching the private projectile's cross-enemy collision order during phase three.
-    /// </summary>
-    internal void RunMotherBrainOnionRingPreInstruction(
-        RoomEnemyProjectileSlot ring,
-        SamusState? samus,
-        ushort cameraX)
-    {
-        MotherBrainEnemyState state = _motherBrainEncounter.MotherBrain ?? throw new InvalidOperationException(
-            "Mother Brain onion ring ran without its multipart encounter state.");
-
-        // The ring stays pinned to the mouth while its attach delay in variable zero runs out.
-        NativeCountdown attachDelay = NativeCountdown.FromRaw(checked((ushort)ring.Variable0));
-        if (!attachDelay.IsZero)
-        {
-            ring.Variable0 = attachDelay.DecrementToZero().RawValue;
-            PinMotherBrainOnionRingToMouth(ring, state);
-            return;
-        }
-
-        ring.Position = ring.Position.Advance(ring.Velocity.ToSixteenSixteen());
-
-        BabyMetroidCutsceneState? baby = state.BabyMetroid;
-        if (baby is { IsDeleted: false })
-        {
-            // `$C3B1-$C3C8` deletes every later ring as soon as the still-registered Baby
-            // reaches zero health. Native clears only the projectile ID on this branch.
-            if (baby.Health == 0)
-            {
-                ring.Kind = RoomEnemyProjectileKind.None;
-                return;
-            }
-
-            if (MotherBrainOnionRingOverlapsBaby(ring, baby))
-            {
-                state.PendingBabyCryCount++;
-                _ = baby.ApplyMotherBrainOnionRingHit();
-                // `$86:C399-$C3A5` writes the Baby slot's Enemy.health from this projectile
-                // pass; it must not wait for the Baby's next AI turn to publish it.
-                RoomEnemySlot babySlot = state.BabyMetroidSlot ?? throw new InvalidDataException(
-                    "A Mother Brain onion ring hit the Baby without its physical slot.");
-                babySlot.Health = baby.Health;
-                ExplodeMotherBrainOnionRing(ring, state, ring.Position.Whole);
-                return;
-            }
-        }
-
-        // This private collision path intentionally ignores Samus's current invincibility
-        // timer. It writes a fresh $60 only after applying suit-divided damage.
-        if (samus is not null && MotherBrainOnionRingOverlapsSamus(ring, samus))
-        {
-            Position16<RoomPixels> ringPosition = ring.Position.Whole;
-            ushort damage = samus.EquippedItems.HasAny(SamusEquipmentFlags.GravitySuit)
-                ? (ushort)(80 >> 2)
-                : samus.EquippedItems.HasAny(SamusEquipmentFlags.VariaSuit)
-                    ? (ushort)(80 >> 1)
-                    : (ushort)80;
-            samus.Health = samus.Health <= damage
-                ? 0
-                : samus.Health - damage;
-            samus.InvincibilityTimer = NativeCountdown.Start(96);
-            samus.KnockbackTimer = NativeCountdown.Start(5);
-            samus.KnockbackXDirection = unchecked((short)(samus.Position.X.Whole - ringPosition.X)) >= 0
-                ? KnockbackHorizontalDirection.Right
-                : KnockbackHorizontalDirection.Left;
-            ExplodeMotherBrainOnionRing(ring, state, ringPosition);
-            return;
-        }
-
-        short signedY = unchecked((short)ring.Position.Y.Whole);
-        short signedX = unchecked((short)ring.Position.X.Whole);
-        short screenX = unchecked((short)(ring.Position.X.Whole - cameraX));
-        if (signedY < 32 || ring.Position.Y.Whole >= 216 || signedX < 0 ||
-            screenX < 0 || screenX >= 248)
-        {
-            _earthquake.EarthquakeTimer = NativeCountdown.Start(10);
-            _earthquake.EarthquakeType = 5;
-            ExplodeMotherBrainOnionRing(ring, state, ring.Position.Whole);
-        }
+        drool.Position = drool.Position.WithWholeY(drool.Position.Y.Whole - MotherBrainFightDefinitions.DroolSplashRise);
+        drool.StartAnimation(new MotherBrainEffectAnimation(owner, MotherBrainEffectSegment.DroolHitFloor));
     }
 
     /// <summary>Positions an unlaunched ring at the moving head's mouth.</summary>
     internal static void PinMotherBrainOnionRingToMouth(
-        RoomEnemyProjectileSlot ring,
+        EnemyProjectile ring,
         MotherBrainEnemyState state)
     {
-        RoomEnemySlot head = state.Head;
-        ring.Position = ring.Position.WithWhole(new(unchecked((ushort)(head.Position.X.Whole + 10)), unchecked((ushort)(head.Position.Y.Whole + 16))));
+        RoomEnemyPlace head = state.Head;
+        ring.Position = ring.Position.WithWhole(head.Position.Whole + MotherBrainFightDefinitions.MouthOffset);
     }
 
     /// <summary>Checks ring contact against Samus's current hitbox.</summary>
     private static bool MotherBrainOnionRingOverlapsSamus(
-        RoomEnemyProjectileSlot ring,
+        EnemyProjectile ring,
         SamusState samus) =>
-        EnemyMath.WrappedMagnitude(unchecked((ushort)(ring.Position.X.Whole - samus.Position.X.Whole))) <
-            ring.Radius.X + samus.Kinematics.Radius.X &&
-        EnemyMath.WrappedMagnitude(unchecked((ushort)(ring.Position.Y.Whole - samus.Position.Y.Whole))) <
-            ring.Radius.Y + samus.Kinematics.Radius.Y;
+        StrictlyOverlap(new(SignedPlace(ring).X - samus.Position.X.Whole, SignedPlace(ring).Y - samus.Position.Y.Whole),
+            ring.Radius, samus.Kinematics.Radius);
 
     /// <summary>Checks ring contact against the Baby Metroid's current hitbox.</summary>
     private static bool MotherBrainOnionRingOverlapsBaby(
-        RoomEnemyProjectileSlot ring,
+        EnemyProjectile ring,
         BabyMetroidCutsceneState baby) =>
-        EnemyMath.WrappedMagnitude(unchecked((ushort)(ring.Position.X.Whole - baby.Position.X.Whole))) <
-            ring.Radius.X + BabyMetroidCutsceneState.XHitboxRadius &&
-        EnemyMath.WrappedMagnitude(unchecked((ushort)(ring.Position.Y.Whole - baby.Position.Y.Whole))) <
-            ring.Radius.Y + BabyMetroidCutsceneState.YHitboxRadius;
+        StrictlyOverlap(SignedPlace(ring) - baby.SignedPlace,
+            ring.Radius, new(BabyMetroidCutsceneState.XHitboxRadius, BabyMetroidCutsceneState.YHitboxRadius));
 
-    /// <summary>Ends a ring on contact and spawns its explosion effect.</summary>
-    private void ExplodeMotherBrainOnionRing(
-        RoomEnemyProjectileSlot ring,
-        MotherBrainEnemyState state,
-        Position16<RoomPixels> position)
+    /// <summary>
+    /// Where a ring or turret lies from the room's origin: one that has flown or sits above or left of the room lies at a
+    /// negative height or column.
+    /// </summary>
+    private static Offset16<RoomPixels> SignedPlace(EnemyProjectile projectile) =>
+        OffRoomPlaces.Signed(projectile.Position.Whole);
+
+    /// <summary>Turns the turret one direction the way it turns, or back the other way when that leaves its arc.</summary>
+    private static void SelectNextMotherBrainTurretDirection(MotherBrainProjectileBehavior owner, EnemyProjectile turret)
     {
-        // `$C410` clears the source before allocating parameter-three room dust. If the
-        // allocator reuses this physical slot, the outer projectile scheduler will advance
-        // the newborn dust list during the same pass, matching EprojRunOne's original X.
-        ring.Clear();
-        _projectiles.SpawnRoomGraphicsDustExplosion(position, MiscDustAnimation.SmallExplosion);
-        state.LastSoundEffectLibrary3 = MotherBrainSoundDefinitions.Explosion;
-    }
-
-    /// <summary>Ports <c>PreInstruction_EnemyProjectile_MotherBrainsTurrets</c>.</summary>
-    internal void RunMotherBrainTurretPreInstruction(
-        RoomEnemyProjectileSlot turret,
-        Position16<RoomPixels> camera)
-    {
-        MotherBrainEnemyState state = _motherBrainEncounter.MotherBrain ??
-            throw new InvalidDataException("A Mother Brain turret has no owning encounter state.");
-        bool onScreen = MotherBrainTurretIsOnScreen(turret, camera);
-
-        // Off-screen turrets deliberately freeze both timers until scrolled into view. Once
-        // the shared deletion flag is set they disappear silently off-screen, but visible
-        // turrets replace themselves with dust animation parameter $C.
-        if (!onScreen)
+        MotherBrainTurretState state = owner.Turrets.Of(turret);
+        MotherBrainTurretDirection candidate = MotherBrainTurrets.Turned(state.Direction, state.Turning);
+        if (MotherBrainTurrets.IsRotationAllowed(state.Turret, candidate))
         {
-            if (state.DeleteTurretsAndRinkas)
-                turret.Clear();
-            return;
-        }
-        if (state.DeleteTurretsAndRinkas)
-        {
-            ushort x = turret.Position.X.Whole;
-            ushort y = turret.Position.Y.Whole;
-            turret.Clear();
-            _projectiles.SpawnRoomGraphicsDustExplosion(new(x, y), MiscDustAnimation.Smoke);
+            state.Direction = candidate;
             return;
         }
 
-        turret.Velocity = turret.Velocity.WithX(new SnesSignedEightEight(unchecked((ushort)(turret.Velocity.X.RawValue - 1))));
-        if (turret.Velocity.X.RawValue == 0)
-        {
-            ResetMotherBrainTurretRotationTimer(turret);
-            SelectNextMotherBrainTurretDirection(turret);
-            MotherBrainTurretDirection direction =
-                (MotherBrainTurretDirection)unchecked((byte)turret.Position.Y.Fraction);
-            turret.StartAnimation(new MotherBrainTurretAnimation(MotherBrainTurretProgram.TurretPose, direction));
-        }
-
-        turret.Velocity = turret.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(turret.Velocity.Y.RawValue - 1))));
-        if (turret.Velocity.Y.RawValue == 0)
-        {
-            ResetMotherBrainTurretCooldown(turret);
-            SpawnMotherBrainTurretBullet(turret);
-        }
+        // A turn out of the arc reverses the way round and immediately turns one direction the other way, with no
+        // second arc test. Every turret's arc spans at least three directions, so the turn back stays inside it.
+        state.Turning = state.Turning.Reversed();
+        state.Direction = MotherBrainTurrets.Turned(state.Direction, state.Turning);
     }
 
-    /// <summary>Ports the signed direction-delta and allowed-rotation test at $86:C050.</summary>
-    internal static void SelectNextMotherBrainTurretDirection(RoomEnemyProjectileSlot turret)
-    {
-        byte currentDirection = unchecked((byte)turret.Position.Y.Fraction);
-        sbyte rotationDelta = unchecked((sbyte)SnesLittleEndian.HighByte(turret.Position.Y.Fraction));
-        byte candidate = unchecked((byte)((currentDirection + rotationDelta) & 7));
-        bool allowed = MotherBrainTurretDefinitions.IsRotationAllowed(
-            turret.Position.X.Fraction,
-            (MotherBrainTurretDirection)candidate);
-
-        if (allowed)
-        {
-            turret.Position = turret.Position.WithFractionY(SnesLittleEndian.Word(candidate, SnesLittleEndian.HighByte(turret.Position.Y.Fraction)));
-            return;
-        }
-
-        // A disallowed next step reverses the signed high-byte delta and immediately takes
-        // one step in the new direction. The cartridge does not perform a second mask test.
-        rotationDelta = unchecked((sbyte)-rotationDelta);
-        byte reversedDirection = unchecked((byte)(currentDirection + rotationDelta));
-        turret.Position = turret.Position.WithFractionY(unchecked(
-            SnesLittleEndian.Word(reversedDirection, unchecked((byte)rotationDelta))));
-    }
-
-    /// <summary>Restarts the turret's wait before it chooses another firing direction.</summary>
-    internal void ResetMotherBrainTurretRotationTimer(RoomEnemyProjectileSlot turret)
-    {
-        ushort sample = unchecked((byte)_room.Random.Generate());
-        turret.Velocity = turret.Velocity.WithX(new SnesSignedEightEight(Math.Max(sample, MotherBrainTurretDefinitions.MinimumRotationDelay)));
-    }
-
-    /// <summary>Restarts the turret's pause between fired bullets.</summary>
-    internal void ResetMotherBrainTurretCooldown(RoomEnemyProjectileSlot turret)
-    {
-        ushort sample = unchecked((byte)_room.Random.Generate());
-        turret.Velocity = turret.Velocity.WithY(new SnesSignedEightEight(Math.Max(sample, MotherBrainTurretDefinitions.MinimumFiringCooldown)));
-    }
-
-    /// <summary>Ports the asymmetric viewport bounds at $86:C0B4.</summary>
+    /// <summary>Runs the asymmetric viewport bounds.</summary>
     private static bool MotherBrainTurretIsOnScreen(
-        RoomEnemyProjectileSlot turret,
+        EnemyProjectile turret,
         Position16<RoomPixels> camera)
     {
-        if (unchecked((short)turret.Position.Y.Whole) < 0 ||
-            unchecked((short)(turret.Position.Y.Whole + 16 - camera.Y)) < 0 ||
-            unchecked((ushort)(turret.Position.Y.Whole + 16 - camera.Y)) >= 256)
-        {
+        // A turret may sit above or left of the room's origin, at a negative height or column.
+        Offset16<RoomPixels> place = SignedPlace(turret);
+        int viewY = place.Y + MotherBrainTurretDefinitions.ViewOffset.Y - camera.Y;
+        if (place.Y < 0 || viewY < 0 || viewY >= EnemyView.Extent)
             return false;
-        }
 
-        return unchecked((short)turret.Position.X.Whole) >= 0 &&
-            unchecked((short)(turret.Position.X.Whole + 4 - camera.X)) >= 0 &&
-            unchecked((ushort)(turret.Position.X.Whole + 4 - camera.X)) < 264;
+        int viewX = place.X + MotherBrainTurretDefinitions.ViewOffset.X - camera.X;
+        return place.X >= 0 && viewX >= 0 && viewX < MotherBrainTurretDefinitions.ViewWidth;
     }
 
-    /// <summary>Ports turret-bullet initialization at $86:BF59.</summary>
-    internal void SpawnMotherBrainTurretBullet(RoomEnemyProjectileSlot turret)
-    {
-        RoomEnemyProjectileSlot? bullet = _projectiles.AllocateEnemyProjectile();
-        if (bullet is null)
-            return;
-
-        MotherBrainProjectileStarts.Initialize(
-            bullet,
-            RoomEnemyProjectileKind.MotherBrainRoomTurretBullet,
-            MotherBrainTurretDefinitions.GraphicsIndex);
-        MotherBrainTurretDirection direction =
-            (MotherBrainTurretDirection)unchecked((byte)turret.Position.Y.Fraction);
-        MotherBrainTurretDirectionDefinition definition =
-            MotherBrainTurretDefinitions.ForDirection(direction);
-        bullet.DirectionParameter = (byte)direction;
-        bullet.Variable0 = unchecked((ushort)((byte)direction * 2));
-        bullet.Variable1 = 0;
-        bullet.Velocity = definition.BulletVelocity;
-        bullet.Position = bullet.Position.WithWhole(turret.Position.Whole + definition.BulletOffset);
-        // The bullet list's first instruction (`$86:C173`) jumps to the pose for this direction.
-        bullet.StartAnimation(new MotherBrainTurretAnimation(MotherBrainTurretProgram.BulletPose, direction));
-    }
-
-    /// <summary>Ports the bullet property flicker, 8.8 movement, and point collision.</summary>
-    internal static void RunMotherBrainTurretBulletPreInstruction(
-        RoomEnemyProjectileSlot bullet,
+    /// <summary>Moves the bullet: it blocks Samus's shots every other update and flies until it hits a wall.</summary>
+    internal static void FlyMotherBrainTurretBullet(
+        EnemyProjectile bullet,
         RoomLevelData level)
     {
-        // Property $8000 is toggled before the projectile-vs-projectile pass every frame,
-        // reproducing the bullet's alternating vulnerability rather than a visual alpha hack.
+        // The bullet blocks Samus's shots on every other update, switching before her shots meet it.
         bullet.BlocksSamusProjectiles = !bullet.BlocksSamusProjectiles;
-        bullet.Position = bullet.Position.Advance(bullet.Velocity.ToSixteenSixteen());
+        bullet.Position = bullet.Position.Advance(bullet.Velocity.ToDisplacement());
 
         if (EnemyProjectileEngine.NonAirBlockAt(level, bullet.Position.Whole))
-            bullet.Clear();
+            bullet.Delete();
     }
 
-    /// <summary>Pins the charging effect to the head while the beam winds up.</summary>
-    internal void RunMotherBrainRainbowChargingPreInstruction(
-        RoomEnemyProjectileSlot projectile)
+    /// <summary>Keeps the rainbow impact following Samus, placed at the impact's offset from her position.</summary>
+    internal static void AdvanceMotherBrainRainbowExplosion(
+        MotherBrainProjectileBehavior owner,
+        EnemyProjectile projectile,
+        SamusState samus)
     {
-        RoomEnemySlot head = _motherBrainEncounter.MotherBrain?.Head ?? throw new InvalidOperationException(
-            "Mother Brain rainbow charge ran without the physical head slot.");
-        projectile.Position = projectile.Position.WithWhole(head.Position.Whole);
-    }
-
-    /// <summary>Advances the rainbow impact effect through its timed lifetime.</summary>
-    internal static void RunMotherBrainRainbowExplosionPreInstruction(
-        RoomEnemyProjectileSlot projectile,
-        SamusState? samus)
-    {
-        SamusState target = samus ?? throw new InvalidOperationException(
-            "Mother Brain rainbow explosion requires the live Samus actor.");
-        projectile.Position = projectile.Position.WithWhole(new(unchecked((ushort)(target.Position.X.Whole + projectile.Velocity.X.RawValue)), unchecked((ushort)(target.Position.Y.Whole + projectile.Velocity.Y.RawValue))));
+        projectile.Position = projectile.Position.WithWhole(samus.Position.Whole + owner.FollowingExplosions.Of(projectile).Offset);
     }
 }

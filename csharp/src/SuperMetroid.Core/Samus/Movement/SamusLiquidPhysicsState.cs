@@ -1,57 +1,54 @@
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Fx;
-using SuperMetroid.Core.Fx.PaletteFx;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Samus.Poses;
-using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Samus.Drawing;
 
 namespace SuperMetroid.Core.Samus.Movement;
 
 /// <summary>
-/// The room-FX words and derived liquid state consulted by Samus's bank-$90/$91 physics.
+/// The room's liquid surfaces and derived liquid state consulted by Samus's physics.
 /// </summary>
 /// <remarks>
-/// Super Metroid does not have one universal "underwater" flag. Different native routines
-/// compare either Samus's top, bottom, or bottom-minus-one boundary against the live FX
-/// surface, and <c>$0AD2</c> remembers the medium selected by the animation/room-load pass.
-/// Keeping the literal source words here lets each translated caller reproduce its own
-/// comparison instead of sharing a convenient but incorrect host-side boolean.
+/// Super Metroid does not have one universal "underwater" flag. Different checks
+/// compare either Samus's top, bottom, or bottom-minus-one boundary against the live
+/// surface, and the remembered medium records the medium selected by the animation/room-load pass.
+/// Keeping each surface here lets each liquid check reproduce its own
+/// comparison instead of sharing a convenient but incorrect single boolean.
 /// </remarks>
 public sealed class SamusLiquidPhysicsState
 {
     /// <summary>
-    /// Takes the selected room FX into Samus's native liquid words. Room rendering and
-    /// movement therefore consume one cartridge-owned surface instead of independently
-    /// configured debug values.
+    /// Takes the room's selected effect into Samus's liquid state, so what the room shows and how Samus moves read one
+    /// liquid surface.
     /// </summary>
-    public void ConfigureFor(RoomLayer3FxState fx)
+    public void ConfigureFor(RoomFxOverlayState fx)
     {
         Ensure.NotNull(fx);
         switch (fx.Type)
         {
             case RoomFxType.Water:
             case RoomFxType.TourianEntranceStatue:
-                ConfigureWater(fx.Surface.Y, fx.LiquidOptions, fx.Type);
+                ConfigureWater(LiveSurface(fx), fx.Liquid is RoomWater { IgnoresSurfaceUntilEnabled: true }, fx.Type);
                 return;
             case RoomFxType.Lava:
-                ConfigureLavaAcid(fx.Surface.Y);
+                ConfigureLavaAcid(LiveSurface(fx));
                 return;
             case RoomFxType.Acid:
-                ConfigureLavaAcid(fx.Surface.Y, RoomFxType.Acid);
+                ConfigureLavaAcid(LiveSurface(fx), RoomFxType.Acid);
                 return;
             case RoomFxType.None:
             case RoomFxType.Spores:
             case RoomFxType.Rain:
             case RoomFxType.Fog:
             case RoomFxType.ScrollingSky:
-            case RoomFxType.UnusedScrollingSky:
             case RoomFxType.Fireflea:
             case RoomFxType.CeresRidley:
             case RoomFxType.CeresElevator:
             case RoomFxType.CeresHaze:
-                // Non-liquid FX still own $196E. Preserve that identity for atmospheric
-                // effects while restoring both liquid positions to their negative sentinel.
+                // Non-liquid FX still own the FX type, which atmospheric effects keep while the
+                // room has neither liquid surface.
                 ConfigureNonLiquidRoomFx(fx.Type);
                 return;
             default:
@@ -59,134 +56,104 @@ public sealed class SamusLiquidPhysicsState
         }
     }
 
-    /// <summary>$8002: a negative atmospheric timer, so the slot neither moves nor draws while it holds.</summary>
-    private const ushort BreathBubbleHeldTimer = SamusAtmosphericEffectsState.DelayedStartMarker | 2;
-
-    /// <summary>Audio requests published by movement, liquid effects, and landing during one Samus handler frame.</summary>
-    private readonly List<SoundRequest> _soundRequests = [];
-    /// <summary>Transient Power Bomb state that suppresses selected sounds without entering saved Samus state.</summary>
-    [NonSerialized] private SamusPowerBombExplosionState? _audioPowerBomb;
+    /// <summary>
+    /// The room effect's liquid surface as Samus's physics sees it: none when the effect has no surface, or when a tide
+    /// carries it above the room, where no surface shows.
+    /// </summary>
+    private static int? LiveSurface(RoomFxOverlayState fx) => fx.Surface is >= 0 ? fx.Surface : null;
 
     /// <summary>
-    /// Exclusive FX dispatcher identity stored at WRAM <c>$196E</c>. Values two and four
-    /// are lava/acid, six is water, and zero is the no-FX handler.
+    /// Starts Samus's liquid state with the waits her breath bubbles and lava spray keep and the particles her presentation
+    /// shows, both of which live as long as she does.
     /// </summary>
-    public RoomFxType FxType { get; set; }
-
-    /// <summary>
-    /// General FX surface Y at WRAM <c>$195E</c>. A negative 16-bit value tells movement
-    /// routines to consult <see cref="LavaAcidYPosition"/> instead of the water surface.
-    /// </summary>
-    public int FxYPosition
+    /// <param name="effectWaits">The waits her breath bubbles and lava spray keep for the effects that shared their places.</param>
+    /// <param name="particles">The splashes, bubbles, spray and dust her presentation shows.</param>
+    /// <param name="audioRequests">Samus's audio requests, which her liquid, landing and footstep sounds join.</param>
+    /// <param name="periodicDamage">Samus's periodic damage, which her liquids add to and a dry room's configuration drops.</param>
+    internal SamusLiquidPhysicsState(
+        BreathBubbleAndLavaSprayWaits effectWaits,
+        SamusParticles particles,
+        GameplaySoundRequests audioRequests,
+        SamusPeriodicDamage periodicDamage)
     {
-        get;
-        set => field = Ensure.BetweenInclusive(0, ushort.MaxValue, value);
-    } = ushort.MaxValue;
-
-    /// <summary>Lava/acid surface Y at WRAM <c>$1962</c>; negative means absent.</summary>
-    public int LavaAcidYPosition
-    {
-        get;
-        set => field = Ensure.BetweenInclusive(0, ushort.MaxValue, value);
-    } = ushort.MaxValue;
-
-    /// <summary>
-    /// The room's liquid options (WRAM <c>$197E</c>). The water-physics option disables water
-    /// interaction even when the geometric surface comparison says Samus is below it.
-    /// </summary>
-    public RoomLiquidOptions LiquidOptions { get; set; }
-
-    /// <summary>
-    /// Remembered native medium at WRAM <c>$0AD2</c>. This is intentionally stateful:
-    /// Space Jump reads it, and the animation handlers use changes to detect entry/exit.
-    /// </summary>
-    public SamusLiquidMedium LiquidPhysicsType { get; internal set; }
-
-    /// <summary>The four native water/lava/footstep particle slots and their OAM renderer.</summary>
-    public SamusAtmosphericEffectsState AtmosphericEffects { get; } = new();
-
-    /// <summary>
-    /// Sound-library requests emitted by the current Samus animation call. A host audio
-    /// backend may consume these without moving sound policy out of the translated routines.
-    /// </summary>
-    public IReadOnlyList<SoundRequest> SoundRequests => _soundRequests;
-
-    /// <summary>
-    /// Starts one native Samus-handler sound-publication window. Runtime calls this before
-    /// movement because landing audio is emitted by collision at <c>$91:F046</c>, before
-    /// <c>AnimateSamus</c>. Standalone animation calls retain their convenient default of
-    /// beginning a window themselves.
-    /// </summary>
-    public void BeginFrameSoundRequests(SamusPowerBombExplosionState? powerBomb = null)
-    {
-        _soundRequests.Clear();
-        // One live owner spans movement, animation and post-draw calls. Capture its
-        // value on each request because a bomb may activate between those stages.
-        _audioPowerBomb = powerBomb;
+        AudioRequests = Ensure.NotNull(audioRequests);
+        _periodicDamage = Ensure.NotNull(periodicDamage);
+        EffectWaits = Ensure.NotNull(effectWaits);
+        _particles = Ensure.NotNull(particles);
     }
 
+    /// <summary>The splashes, bubbles, spray and dust Samus's presentation shows.</summary>
+    private readonly SamusParticles _particles;
+
+    /// <summary>Samus's periodic damage, which lava, acid and heat-free liquid damage join.</summary>
+    private readonly SamusPeriodicDamage _periodicDamage;
+
     /// <summary>
-    /// Publishes a sound selected by a movement routine into the same per-frame Samus queue
-    /// used by liquid entry, footsteps, and landing impact.
+    /// The waits her breath bubbles and lava spray keep for the effects that shared their places, which decide whether a
+    /// bubble draws its random number and requests its sound and whether a spray requests its sound.
     /// </summary>
-    /// <remarks>
-    /// This is intentionally not a general audio backend. Bank-$90 movement owns a handful
-    /// of exact queue calls—most notably underwater Space Jump's library-one sound $2F—and
-    /// the runtime already begins one shared publication window before movement.
-    /// </remarks>
-    public void QueueMovementSound(SoundEffectId soundEffect, int maximumQueued) =>
-        QueueSound(soundEffect, maximumQueued);
+    public BreathBubbleAndLavaSprayWaits EffectWaits { get; }
 
-    /// <summary>WRAM <c>$0A4E</c>, the fractional half of pending periodic damage, 0 through 65535.</summary>
-    public int PeriodicSubDamage
-    {
-        get;
-        internal set => field = Ensure.BetweenInclusive(0, ushort.MaxValue, value);
-    }
+    /// <summary>
+    /// The update's audio requests her liquid, landing and footstep sounds join as they are made: Samus's (#2057).
+    /// </summary>
+    private GameplaySoundRequests AudioRequests { get; }
 
-    /// <summary>WRAM <c>$0A50</c>, the whole-energy half of pending periodic damage, 0 through 65535.</summary>
-    public int PeriodicDamage
-    {
-        get;
-        internal set => field = Ensure.BetweenInclusive(0, ushort.MaxValue, value);
-    }
+    /// <summary>
+    /// The room's effect: lava, acid or water, which Samus moves in, or one of the effects that are no liquid, or none.
+    /// </summary>
+    public RoomFxType FxType { get; private set; }
 
-    /// <summary>Logical room pair consumed by area/room-specific footstep graphics.</summary>
-    public RoomIdentity RoomIdentity { get; set; }
+    /// <summary>The room's liquid surface: none, water with whether Samus ignores it, or lava or acid (#2560).</summary>
+    private SamusLiquidSurface Surface { get; set; } = SamusLiquidSurface.None;
 
-    /// <summary>Validated retail-area projection used by area-only consumers.</summary>
-    public AreaId AreaIndex => RoomIdentity.Area;
+    /// <summary>
+    /// The water surface's room Y, a line of the room, zero or more, or none when the room has no water surface; movement behaviours then
+    /// consult <see cref="LavaAcidSurfaceY"/> instead.
+    /// </summary>
+    public int? WaterSurfaceY => Surface is SamusLiquidSurface.Water water ? water.Line : null;
 
-    /// <summary>Nonzero cinematic-function state suppresses ordinary footstep audio.</summary>
-    public bool CinematicFunctionActive { get; set; }
+    /// <summary>The lava or acid surface's room Y, a line of the room, zero or more, or none when the room has no lava or acid surface.</summary>
+    public int? LavaAcidSurfaceY => Surface is SamusLiquidSurface.LavaOrAcid lavaOrAcid ? lavaOrAcid.Line : null;
 
-    /// <summary>Configures water words while preserving the ordinary or statue room's native FX identity.</summary>
-    public void ConfigureWater(int surfaceY, RoomLiquidOptions liquidOptions = RoomLiquidOptions.None, RoomFxType type = RoomFxType.Water)
+    /// <summary>
+    /// The room place the diving splash stands on: the water surface, or, in a room with no water surface, the place
+    /// <see cref="AbsentWaterSurfaceLine.SplashPlace"/> gives.
+    /// </summary>
+    internal int UntestedWaterSurfaceLine => WaterSurfaceY is int surface ? OffRoomPlaces.Place(surface) : AbsentWaterSurfaceLine.SplashPlace;
+
+    /// <summary>
+    /// Remembered medium. This is intentionally stateful:
+    /// Space Jump reads it, and the animation's liquid steps use changes to detect entry/exit.
+    /// </summary>
+    public SamusLiquidMedium MediumLastEntered { get; private set; }
+
+    /// <summary>
+    /// Configures the water surface, or none, and whether Samus ignores it, while preserving the ordinary or statue room's
+    /// FX identity; the room has no lava or acid surface.
+    /// </summary>
+    private void ConfigureWater(int? surfaceY, bool ignoresSurface, RoomFxType type)
     {
         if (!RoomFxTypes.UsesWater(type))
-            throw new ArgumentOutOfRangeException(nameof(type), type, "A water configuration requires a water FX dispatcher.");
+            throw new ArgumentOutOfRangeException(nameof(type), type, "A water configuration requires a water effect.");
         FxType = type;
-        FxYPosition = surfaceY;
-        LavaAcidYPosition = ushort.MaxValue;
-        LiquidOptions = liquidOptions;
+        Surface = surfaceY is int line ? new SamusLiquidSurface.Water(line, ignoresSurface) : SamusLiquidSurface.None;
     }
 
-    /// <summary>Configures the exact room-FX words for a lava (type two) or acid (type four) surface.</summary>
+    /// <summary>Configures a lava or acid surface, or none; the room has no water surface.</summary>
     /// <exception cref="ArgumentOutOfRangeException"><paramref name="type"/> is neither lava nor acid.</exception>
-    public void ConfigureLavaAcid(int surfaceY, RoomFxType type = RoomFxType.Lava)
+    private void ConfigureLavaAcid(int? surfaceY, RoomFxType type = RoomFxType.Lava)
     {
         FxType = type is RoomFxType.Lava or RoomFxType.Acid ? type : throw new ArgumentOutOfRangeException(nameof(type), type, "Only lava or acid has a lava/acid surface.");
-        FxYPosition = ushort.MaxValue;
-        LavaAcidYPosition = surfaceY;
-        LiquidOptions = RoomLiquidOptions.None;
+        Surface = surfaceY is int line ? new SamusLiquidSurface.LavaOrAcid(line) : SamusLiquidSurface.None;
     }
 
     /// <summary>
-    /// Selects a non-liquid room FX while restoring the two negative liquid sentinels.
-    /// Rain and other atmospheric owners still need their cartridge type in <c>$196E</c>,
+    /// Selects a non-liquid room FX, which leaves the room with neither liquid surface.
+    /// Rain and other atmospheric owners still need their FX type,
     /// so clearing the entire state would discard observable animation behavior.
     /// </summary>
-    public void ConfigureNonLiquidRoomFx(RoomFxType type)
+    private void ConfigureNonLiquidRoomFx(RoomFxType type)
     {
         if (type is RoomFxType.Water or RoomFxType.TourianEntranceStatue or RoomFxType.Lava or RoomFxType.Acid)
             throw new ArgumentOutOfRangeException(nameof(type), type, "Use the liquid-specific configuration method.");
@@ -194,43 +161,39 @@ public sealed class SamusLiquidPhysicsState
         FxType = type;
     }
 
-    /// <summary>Restores the no-FX sentinel state used by dry rooms.</summary>
+    /// <summary>Restores the no-FX state of a dry room, which has neither liquid surface.</summary>
     public void Clear()
     {
         FxType = RoomFxType.None;
-        FxYPosition = ushort.MaxValue;
-        LavaAcidYPosition = ushort.MaxValue;
-        LiquidOptions = RoomLiquidOptions.None;
-        LiquidPhysicsType = SamusLiquidMedium.Air;
-        PeriodicSubDamage = 0;
-        PeriodicDamage = 0;
-        _soundRequests.Clear();
-        AtmosphericEffects.Clear();
+        Surface = SamusLiquidSurface.None;
+        MediumLastEntered = SamusLiquidMedium.Air;
+        _periodicDamage.Clear();
+        EffectWaits.Clear();
+        _particles.Clear();
     }
 
     /// <summary>
-    /// Selects air/water/lava physics for routines that test Samus's bottom boundary and
-    /// bypass all liquid behavior when Gravity Suit bit <c>$0020</c> is equipped.
+    /// Selects air/water/lava physics for steps that test Samus's bottom boundary and
+    /// bypass all liquid behavior when the Gravity Suit is equipped.
     /// </summary>
     public SamusLiquidMedium DetermineMovementMedium(SamusState samus)
     {
         Ensure.NotNull(samus);
         if (samus.EquippedItems.HasAny(SamusEquipmentFlags.GravitySuit))
             return SamusLiquidMedium.Air;
-        // Samus_GetBottom_R18 samples the current pose definition, even before the next
+        // Samus's bottom boundary samples the current pose definition, even before the next
         // movement pass publishes its radius to the live collision state.
-        ushort bottom = unchecked((ushort)(samus.Position.Y.Whole + SamusPoseCollisionDefinitions.ReadVerticalRadius(samus.Pose) - 1));
-        return DetermineRawMediumAtBoundary(bottom);
+        return DetermineRawMediumAtBoundary(PoseBottomPixel(samus));
     }
 
     /// <summary>
-    /// True when the spin routine's top-boundary test at <c>$90:A449-$A469</c> finds Samus
-    /// fully under water/lava. The caller performs the Gravity-Suit palette-bit exemption.
+    /// True when the spin's top-boundary test finds Samus
+    /// fully under water/lava. The spin applies the Gravity Suit's exemption itself.
     /// </summary>
     public bool IsTopBoundarySubmerged(SamusState samus)
     {
         Ensure.NotNull(samus);
-        return DetermineRawMediumAtBoundary(samus.Kinematics.TopBoundary.Y) != SamusLiquidMedium.Air;
+        return DetermineRawMediumAtBoundary(TopLine(samus)) != SamusLiquidMedium.Air;
     }
 
     /// <summary>
@@ -238,14 +201,10 @@ public sealed class SamusLiquidPhysicsState
     /// lava/acid surface, without applying the Gravity Suit exemption.
     /// </summary>
     /// <remarks>
-    /// This is the exact environmental question asked by the Samus palette handler at
-    /// <c>$91:D9BA-$D9D8</c>. It deliberately differs from
-    /// <see cref="DetermineMovementMedium"/>: the native palette routine tests the Gravity
-    /// Suit bit first, then performs the raw bottom-boundary liquid test. Keeping those two
-    /// decisions separate lets the caller reproduce both the submerged Power/Varia early
-    /// return and Gravity Suit's unconditional palette-animation bypass. Water option bit
-    /// two still disables water, while a negative general-FX surface falls through to the
-    /// independent lava/acid surface exactly as the cartridge does.
+    /// The question Samus's suit colouring asks, apart from <see cref="DetermineMovementMedium"/>: the suit colouring
+    /// checks for the Gravity Suit first, then tests her bottom boundary against the liquid, so a submerged Power or
+    /// Varia Suit and the Gravity Suit's colour animation each colour as the game shows them. Water whose surface Samus
+    /// ignores still reads as dry, while a room with no water surface goes on to test the lava or acid surface.
     /// </remarks>
     public bool IsBottomBoundarySubmerged(SamusState samus)
     {
@@ -254,602 +213,454 @@ public sealed class SamusLiquidPhysicsState
     }
 
     /// <summary>
-    /// Reproduces the liquid-flag update at <c>$9B:C4BE-$C4EA</c>, which runs after the
-    /// current grapple function and therefore affects the following grapple frame.
+    /// Whether the grapple treats Samus as submerged, which the following grapple update reads: without the Gravity
+    /// Suit, in a room with a liquid effect, while the water's surface lies above her bottom.
     /// </summary>
     /// <remarks>
-    /// This test is intentionally not the ordinary movement-medium selector. Native grapple
-    /// checks the suit-palette Gravity bit, requires a nonzero FX type, and compares only the
-    /// general FX Y word against Samus's bottom. It does not consult liquid-options bit two
-    /// and never falls back to the lava/acid Y word. Those quirks are retained rather than
-    /// replacing the cartridge's single flag with a friendlier host notion of “submerged.”
+    /// The grapple compares only the water's surface, even where she ignores it, and never the lava's or
+    /// acid's.
     /// </remarks>
     public bool DetermineGrappleSubmersion(SamusState samus)
     {
         Ensure.NotNull(samus);
         return !samus.EquippedItems.HasAny(SamusEquipmentFlags.GravitySuit) &&
             FxType != RoomFxType.None &&
-            IsBelowSurface(FxYPosition, samus.Kinematics.BottomBoundary);
+            IsBelowSurface(WaterSurfaceY, samus.Kinematics.BottomBoundary);
     }
 
     /// <summary>
-    /// Returns the extra animation delay used by <c>$91:FB08</c> while installing a changed
-    /// pose. That routine samples <c>Y + radius - 1</c>, not the normal bottom boundary.
+    /// Returns the extra animation delay the pose setup gives a changed pose (#2286): the liquid's delay, or the
+    /// slowdown level on dry ground. That step samples <c>Y + radius - 1</c>, not the normal bottom boundary.
     /// </summary>
-    public ushort DeterminePoseChangeAnimationBuffer(SamusState samus)
+    public int DeterminePoseChangeExtraAnimationDelay(SamusState samus)
     {
         Ensure.NotNull(samus);
         if (samus.EquippedItems.HasAny(SamusEquipmentFlags.GravitySuit))
-            return checked((ushort)samus.XSpeedDivisor);
+            return samus.SlowdownLevel;
 
-        ushort bottomMinusOne = unchecked((ushort)(
-            samus.Position.Y.Whole + SamusPoseCollisionDefinitions.ReadVerticalRadius(samus.Pose) - 1));
-        SamusLiquidMedium medium = DetermineRawMediumAtBoundary(bottomMinusOne);
+        SamusLiquidMedium medium = DetermineRawMediumAtBoundary(PoseBottomPixel(samus));
         return medium switch
         {
-            SamusLiquidMedium.Water => 3,
-            SamusLiquidMedium.LavaOrAcid => 2,
-            SamusLiquidMedium.Air => checked((ushort)samus.XSpeedDivisor),
+            SamusLiquidMedium.Water => SamusAnimationDelayDefinitions.WaterAnimationDelay,
+            SamusLiquidMedium.LavaOrAcid => SamusAnimationDelayDefinitions.LavaOrAcidAnimationDelay,
+            SamusLiquidMedium.Air => samus.SlowdownLevel,
             _ => throw new InvalidOperationException($"Undefined SamusLiquidMedium {medium}."),
         };
     }
 
     /// <summary>
-    /// Runs <c>Samus_Animate</c>'s complete bank-$90 FX dispatch before the generic animation
+    /// Runs the animation's complete liquid step before the generic animation
     /// timer: liquid delay, medium changes, four particle producers, sound requests, and
-    /// lava/acid fixed-point damage accumulation.
+    /// lava/acid damage accumulation.
     /// </summary>
-    [IndependentFlag("The liquid sound request frame and boss presence are independent facts of the frame.")]
+    [IndependentFlag("Boss presence is an independent fact of the room the frame runs in.")]
     public void PrepareAnimationFrame(
         SamusState samus,
-        CartridgeRandom random,
-        int nmiFrameCounter = 0,
-        bool beginSoundRequestFrame = true,
-        bool bossPresent = false)
+        RoomGround ground,
+        SharedRandom random,
+        int frameCounter,
+        bool bossPresent)
     {
         Ensure.NotNull(samus);
 
-        // Direct verifier/debugger calls begin a publication window here. The full runtime
-        // begins it before movement and passes false, preserving collision sounds queued by
-        // `$91:F046` before this bank-$90 animation phase. Visual slots and damage words are
-        // persistent WRAM and therefore are never cleared merely because a frame began.
-        if (beginSoundRequestFrame)
-            BeginFrameSoundRequests();
-
         SamusMovementType movementType = SamusPoseMetadata.ReadMovementType(samus);
-        TrySpawnRunningFootsteps(samus, movementType, bossPresent);
+        TrySpawnRunningFootsteps(samus, ground, movementType, bossPresent);
 
-        // Samus_Animate's FX handlers call $90:EC3E, whose occupied bottom
-        // pixel is Y + pose radius - 1. The exclusive collision boundary would
+        // The animation's liquid steps read Samus's occupied bottom pixel, Y + pose radius - 1.
+        // The exclusive collision boundary would
         // enter liquid one frame early and can prematurely cancel lava momentum.
-        ushort bottom = samus.Kinematics.BottomPixel.Y;
-        ushort top = samus.Kinematics.TopBoundary.Y;
+        int bottom = samus.Kinematics.BottomPixel.Y;
         RoomFxType fxKind = FxType;
         bool gravitySuit = samus.EquippedItems.HasAny(SamusEquipmentFlags.GravitySuit);
 
         if (RoomFxTypes.UsesWater(fxKind) && WaterAffectsBoundary(bottom))
         {
-            // `$90:80B8` publishes delay three before testing the remembered medium. A
-            // transition into water queues sound $0D and creates either a diving splash or
-            // two grounded splashes; every submerged call then gets the bubble opportunity.
-            bool enteredWater = LiquidPhysicsType != SamusLiquidMedium.Water;
-            LiquidPhysicsType = SamusLiquidMedium.Water;
-            samus.AnimationFrameBuffer = 3;
+            // Water's animation delay is published before the remembered medium is tested. A
+            // transition into water queues the splash sound and creates either a diving splash or
+            // two grounded splashes; every submerged update then gets the bubble opportunity.
+            bool enteredWater = MediumLastEntered != SamusLiquidMedium.Water;
+            MediumLastEntered = SamusLiquidMedium.Water;
+            samus.ExtraAnimationDelay = SamusAnimationDelayDefinitions.WaterAnimationDelay;
             if (enteredWater)
             {
-                QueueSound(SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, 13), maximumQueued: 6);
+                QueueSound(EnemySound.SplashIn, priority: SoundRequestPriority.Normal);
                 SpawnWaterSplash(samus, movementType, bottom);
             }
 
             TrySpawnAirBubbles(
                 samus,
-                top,
-                nmiFrameCounter,
+                frameCounter,
                 random);
 
-            // Standing forward `$00`, backward `$9B`, and every Gravity-Suit pose clear the
-            // buffer in Spawn_AirBubbles after all particle/audio side effects have run.
-            if (samus.Pose is SamusPoseId.ForwardFacingPowerSuitPose or
-                SamusPoseId.ForwardFacingSuitedPose || gravitySuit)
-                samus.AnimationFrameBuffer = 0;
+            // Both forward-facing poses and every Gravity-Suit pose clear the
+            // extra animation delay while spawning air bubbles, after all particle/audio side effects have run.
+            if (SamusPoseMetadata.IsForwardFacingPose(samus.Pose) || gravitySuit)
+                samus.ExtraAnimationDelay = 0;
             return;
         }
 
         if (fxKind is RoomFxType.Lava or RoomFxType.Acid &&
-            IsBelowSurface(LavaAcidYPosition, bottom))
+            LavaAcidSurfaceY is int lavaSurface && IsBelowSurface(lavaSurface, bottom))
         {
-            if (fxKind == RoomFxType.Lava && samus.HorizontalSpeed.SpeedBoostCounter != default)
+            if (fxKind == RoomFxType.Lava && samus.HorizontalSpeed.SpeedBoostCounter.IsBuilding)
             {
-                // Lava alone executes `$90:81C9-$81D5` before the Gravity-Suit branch.
-                // Cancel_SpeedBoosting owns the momentum/counter/palette/echo transition;
-                // the two extra-run words are then cleared explicitly by the FX handler.
-                // Acid deliberately skips all three writes.
+                // Lava cancels the speed boost and Samus's extra run speed, before the Gravity Suit is considered; acid
+                // cancels neither.
                 samus.HorizontalSpeed.CancelRunningMomentum(SamusPoseMetadata.ReadFacingDirection(samus));
                 samus.HorizontalSpeed.ExtraRunSpeed = default;
             }
 
             if (fxKind == RoomFxType.Lava && gravitySuit)
             {
-                // Lava's Gravity-Suit branch returns before damage and before surface spray.
+                // Lava does nothing more to a Gravity Suit: no damage and no surface spray.
                 // Acid intentionally has no equivalent early exit and still hurts at quarter
-                // strength when HandlePeriodicDamage runs later in the same Samus handler.
-                LiquidPhysicsType = SamusLiquidMedium.LavaOrAcid;
-                samus.AnimationFrameBuffer = 0;
+                // strength when periodic damage runs later in the same movement phase.
+                MediumLastEntered = SamusLiquidMedium.LavaOrAcid;
+                samus.ExtraAnimationDelay = 0;
                 return;
             }
 
-            SamusLiquidDamageRate damageRate = fxKind == RoomFxType.Lava
+            _periodicDamage.Accumulate(fxKind == RoomFxType.Lava
                 ? SamusLiquidDamageDefinitions.Lava
-                : SamusLiquidDamageDefinitions.Acid;
-            AccumulatePeriodicDamage(checked((ushort)damageRate.SubDamage), checked((ushort)damageRate.WholeDamage));
-            if ((nmiFrameCounter & 7) == 0 && samus.Health >= 71)
-                QueueSound(SoundEffectId.FromCartridge(SoundEffectLibrary.Library3, 45), maximumQueued: 3);
+                : SamusLiquidDamageDefinitions.Acid);
+            if (SamusCadenceDefinitions.LiquidDamageSound.IsDue(frameCounter) &&
+                samus.Health >= SamusLiquidDamageDefinitions.DamageSoundLeastEnergy)
+                QueueSound(RoomSound.IncrementalEnergy, priority: SoundRequestPriority.Low);
 
-            // Both lava and acid now share `$90:824C`'s delay-two submerged path.
-            LiquidPhysicsType = SamusLiquidMedium.LavaOrAcid;
-            samus.AnimationFrameBuffer = 2;
-            TrySpawnLavaSurfaceSpray(samus, top, nmiFrameCounter);
-            if (samus.Pose is SamusPoseId.ForwardFacingPowerSuitPose or
-                SamusPoseId.ForwardFacingSuitedPose || gravitySuit)
-                samus.AnimationFrameBuffer = 0;
+            // Both lava and acid now share one submerged delay.
+            MediumLastEntered = SamusLiquidMedium.LavaOrAcid;
+            samus.ExtraAnimationDelay = SamusAnimationDelayDefinitions.LavaOrAcidAnimationDelay;
+            TrySpawnLavaSurfaceSpray(samus, lavaSurface, frameCounter);
+            if (SamusPoseMetadata.IsForwardFacingPose(samus.Pose) || gravitySuit)
+                samus.ExtraAnimationDelay = 0;
             return;
         }
 
-        // `$90:8078` publishes the X-speed divisor and clears the remembered medium. Only
-        // water (bit zero set) owns an exit splash; lava/acid simply clears `$0AD2`.
-        samus.AnimationFrameBuffer = checked((ushort)samus.XSpeedDivisor);
-        bool exitedWater = LiquidPhysicsType == SamusLiquidMedium.Water;
-        LiquidPhysicsType = SamusLiquidMedium.Air;
+        // Out of liquid the slowdown level becomes the extra animation delay and the remembered medium is cleared. Only
+        // water owns an exit splash; lava/acid simply clears the remembered medium.
+        samus.ExtraAnimationDelay = samus.SlowdownLevel;
+        bool exitedWater = MediumLastEntered == SamusLiquidMedium.Water;
+        MediumLastEntered = SamusLiquidMedium.Air;
         if (exitedWater)
         {
-            QueueSound(SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, 14), maximumQueued: 6);
+            QueueSound(EnemySound.SplashOut, priority: SoundRequestPriority.Normal);
             if (!gravitySuit && movementType is
                 SamusMovementType.SpinJumping or SamusMovementType.WallJumping)
-                QueueSound(SoundEffectId.FromCartridge(SoundEffectLibrary.Library1, 48), maximumQueued: 6);
+                QueueSound(SamusSound.ResumedSpinJump, priority: SoundRequestPriority.Normal);
             SpawnWaterSplash(samus, movementType, bottom);
             TrySpawnAirBubbles(
                 samus,
-                top,
-                nmiFrameCounter,
+                frameCounter,
                 random);
         }
     }
 
     /// <summary>
-    /// Ports <c>HandleLandingSoundEffectsAndGraphics</c> and all area handlers at
-    /// <c>$91:F046-$F1D2</c>. Call this after downward collision has placed Samus against the
+    /// Plays the landing's sound and effects, then each area's landing reaction.
+    /// Call this after downward collision has placed Samus against the
     /// surface but before animation and pose-change cleanup erase the impact velocity/radius.
     /// </summary>
     public void HandleLandingSoundEffectsAndGraphics(
         SamusState samus,
+        RoomGround ground,
         SamusMovementType previousMovementType,
         SamusPoseId previousPose,
-        SnesUnsignedSixteenSixteen impactYSpeed)
+        UnsignedSixteenSixteen impactYSpeed)
     {
         Ensure.NotNull(samus);
 
-        // `$91:F046-$F074` ends the spin-loop sound separately from the impact. The test is
+        // A landing ends the spin-loop sound separately from the impact. The test is
         // on PREVIOUS movement type and pose because landing selection has not run yet.
-        // Cinematics suppress both the ordinary-spin `$32` and Screw Attack `$34` requests.
-        if (!CinematicFunctionActive && previousMovementType is
+        // Cinematics suppress both the ordinary-spin and Screw Attack end-sound requests.
+        bool cinematic = samus.Presentation.Mode == SamusPresentationMode.Cinematic;
+        if (!cinematic && previousMovementType is
             SamusMovementType.SpinJumping or SamusMovementType.WallJumping)
         {
-            QueueSound(previousPose is SamusPoseId.ScrewAttackRightPose or
-                    SamusPoseId.ScrewAttackLeftPose
-                        ? SoundEffectLibrary1Sounds.StopScrewAttack
-                        : SoundEffectLibrary1Sounds.StopSpinJump,
-                maximumQueued: 6);
+            QueueSound(SamusPoseMetadata.IsScrewAttackPose(previousPose)
+                        ? SamusSound.ScrewAttackEnd
+                        : SamusSound.SpinJumpEnd,
+                priority: SoundRequestPriority.Normal);
         }
 
-        // `$91:F078-$F085`: a nonzero whole speed passing CMP #$0005/BPL, a signed test, is a hard
-        // landing. Anything else, including a whole speed of $8005 or more, falls to the
-        // sub-speed test: with no sub-speed it returns before both sound and graphics, and
-        // otherwise it is a soft landing.
-        bool hardLanding = impactYSpeed.Whole != 0 && unchecked((short)(impactYSpeed.Whole - 5)) >= 0;
-        if (!hardLanding && impactYSpeed.Fraction == 0)
+        // A landing that is not hard and has no fraction of speed returns before both sound and graphics; otherwise it
+        // is a soft landing.
+        bool hardLanding = SamusSpeedMagnitude.IsHardLanding(impactYSpeed, SamusMovementDefinitions.HardLandingSpeed);
+        if (!hardLanding && impactYSpeed.IsWholePixels)
             return;
 
-        if (!CinematicFunctionActive)
+        if (!cinematic)
         {
             QueueSound(hardLanding
-                    ? SoundEffectLibrary3Sounds.HardLanding
-                    : SoundEffectLibrary3Sounds.SoftLanding,
-                maximumQueued: 6);
+                    ? RoomSound.HardLanding
+                    : RoomSound.Landing,
+                priority: SoundRequestPriority.Normal);
         }
 
-        HandleLandingGraphics(samus);
+        HandleLandingGraphics(samus, ground);
     }
 
-    /// <summary>Selects landing dust or splash by area and room while leaving impact sound policy to the caller.</summary>
-    private void HandleLandingGraphics(SamusState samus)
+    /// <summary>
+    /// Raises the landing's splash on wet ground and its dust on dry ground whose landings raise dust, and otherwise shows
+    /// nothing; the landing chooses its impact sound itself.
+    /// </summary>
+    private void HandleLandingGraphics(SamusState samus, RoomGround ground)
     {
-        // `$91:F0AA` is an eight-entry area jump table. Invalid area bytes would execute
-        // unrelated bank-$91 data on hardware; fail loudly instead of manufacturing output.
-        switch (AreaIndex)
-        {
-            case AreaId.Crateria:
-                HandleCrateriaLandingGraphics(samus);
-                return;
-
-            case AreaId.Brinstar:
-                // Retail code's apparent missing RTS is real: room eight branches directly
-                // to dust, while every other Brinstar room falls through Tourian's room set.
-                if (RoomIdentity == RoomIdentities.BrinstarDirectLandingDust ||
-                    RoomIdentities.UsesTourianStyleLandingDust(RoomIdentity))
-                    SpawnLandingPairUnlessSubmerged(samus, type: 6);
-                else
-                    DeleteLandingPair();
-                return;
-
-            case AreaId.Norfair:
-            case AreaId.WreckedShip:
-                SpawnLandingPairUnlessSubmerged(samus, type: 6);
-                return;
-
-            case AreaId.Maridia:
-                SpawnLandingPairUnlessSubmerged(samus, type: 1);
-                return;
-
-            case AreaId.Tourian:
-                if (RoomIdentities.UsesTourianStyleLandingDust(RoomIdentity))
-                    SpawnLandingPairUnlessSubmerged(samus, type: 6);
-                else
-                    DeleteLandingPair();
-                return;
-
-            case AreaId.Ceres:
-                DeleteLandingPair();
-                return;
-
-            default:
-                throw new InvalidDataException($"Landing graphics area {(byte)AreaIndex} is outside the seven retail areas.");
-        }
+        if (IsWet(samus, ground.Wetness))
+            SpawnLandingPairUnlessSubmerged(samus, SamusParticleKind.SurfaceSplash);
+        else if (ground.DryLandingsRaiseDust)
+            SpawnLandingPairUnlessSubmerged(samus, SamusParticleKind.Dust);
+        else
+            EndLandingEffectWait();
     }
 
-    /// <summary>Applies Crateria's cinematic, rain, entrance-depth, and room-index landing particle branches.</summary>
-    private void HandleCrateriaLandingGraphics(SamusState samus)
+    /// <summary>
+    /// Whether ground of <paramref name="wetness"/> is wet where Samus stands: the Landing Site only while it rains, which
+    /// is not a generic water test, and the Wrecked Ship entrance at and below its waterline.
+    /// </summary>
+    private bool IsWet(SamusState samus, RoomGroundWetness wetness) => wetness switch
     {
-        // Crateria's cinematic path deletes both landing-owned slots before consulting room
-        // data. This is distinct from the sound suppression already applied by the caller.
-        if (CinematicFunctionActive)
-        {
-            DeleteLandingPair();
-            return;
-        }
+        RoomGroundWetness.Dry => false,
+        RoomGroundWetness.Wet => true,
+        RoomGroundWetness.WetWhileRaining => FxType == RoomFxType.Rain,
+        RoomGroundWetness.WetBelowWaterline => samus.Position.Y.Whole >= SamusAtmosphericEffectDefinitions.WreckedShipEntranceWaterlineY,
+        _ => throw new InvalidOperationException($"Undefined ground wetness {wetness}."),
+    };
 
-        // Room `$1C` (space-pirate shaft) bypasses the 16-byte classification table and
-        // always chooses the dry-dust handler, still subject to live liquid submersion.
-        if (RoomIdentity == RoomIdentities.CrateriaSpacePirateShaft)
-        {
-            SpawnLandingPairUnlessSubmerged(samus, type: 6);
-            return;
-        }
-
-        if (RoomIdentity.RoomIndex >= 16)
-        {
-            DeleteLandingPair();
-            return;
-        }
-
-        // The cartridge duplicates this room policy for running footsteps and landing
-        // effects. Preserve its BIT priority even though retail rows contain one bit each.
-        CrateriaAtmosphericEffectFlags roomFlags =
-            SamusAtmosphericEffectDefinitions.ForCrateriaRoom(RoomIdentity.RoomIndex);
-        if ((roomFlags & CrateriaAtmosphericEffectFlags.LandingSite) != 0)
-        {
-            // Landing Site creates splashes only for FX type `$000A`; its normal scrolling-
-            // sky type deletes the pair. This exact comparison is not a generic water test.
-            if (FxType == RoomFxType.Rain)
-                SpawnLandingPairUnlessSubmerged(samus, type: 1);
-            else
-                DeleteLandingPair();
-            return;
-        }
-
-        if ((roomFlags & CrateriaAtmosphericEffectFlags.WreckedShipEntrance) != 0)
-        {
-            // Above Y=$03B0 the entrance is dry and deletes; at/below it, use wet splashes.
-            if (samus.Position.Y.Whole >= 944)
-                SpawnLandingPairUnlessSubmerged(samus, type: 1);
-            else
-                DeleteLandingPair();
-            return;
-        }
-
-        if ((roomFlags & CrateriaAtmosphericEffectFlags.WetFootsteps) != 0)
-        {
-            SpawnLandingPairUnlessSubmerged(samus, type: 1);
-            return;
-        }
-
-        DeleteLandingPair();
-    }
-
-    /// <summary>Writes landing-owned particle slots two and three when Samus's last occupied pixel is above active liquid.</summary>
-    private void SpawnLandingPairUnlessSubmerged(SamusState samus, byte type)
+    /// <summary>
+    /// Starts the landing's pair of dust or splash particles when Samus's last occupied pixel is above active liquid; the
+    /// right-hand particle holds up breath bubbles while it shows.
+    /// </summary>
+    private void SpawnLandingPairUnlessSubmerged(SamusState samus, SamusParticleKind kind)
     {
-        // GetBottom_R18 uses the current pose definition and includes the last
+        // The bottom boundary uses the current pose definition and includes the last
         // occupied pixel; the live collision radius can still belong to the old pose.
-        ushort bottom = unchecked((ushort)(samus.Position.Y.Whole +
-            SamusPoseCollisionDefinitions.ReadVerticalRadius(samus.Pose) - 1));
+        int bottom = PoseBottomPixel(samus);
 
-        // Both `$91:F116` and `$91:F166` suppress their particles when Samus's current
-        // bottom is genuinely below active water or lava/acid. `DetermineRawMedium...`
-        // preserves the signed surface sentinels and water option-bit-two exemption used by
-        // those routines. Importantly, suppression RETURNS and leaves old slot data intact.
+        // Both landing particle steps suppress their particles when Samus's current
+        // bottom is genuinely below active water or lava/acid. The raw-medium determination
+        // preserves the absent surfaces and the water whose surface Samus ignores used by those steps. Importantly, suppression RETURNS and leaves the effect waits as they were.
         if (DetermineRawMediumAtBoundary(bottom) != SamusLiquidMedium.Air)
             return;
 
-        ushort rightOffset = type == 1 ? (ushort)4 : (ushort)8;
-        ushort leftSeparation = type == 1 ? (ushort)7 : (ushort)16;
-        ushort firstX = unchecked((ushort)(samus.Position.X.Whole + rightOffset));
-        ushort secondX = unchecked((ushort)(firstX - leftSeparation));
-        ushort y = type == 1 ? unchecked((ushort)(bottom - 4)) : bottom;
+        SamusLandingParticlePair pair = kind == SamusParticleKind.SurfaceSplash
+            ? SamusLiquidParticleDefinitions.LandingSplashes
+            : SamusLiquidParticleDefinitions.LandingDust;
+        int firstX = samus.Position.X.Whole + pair.Right.X;
+        int secondX = firstX - pair.Separation;
+        int y = bottom + pair.Right.Y;
 
-        // Landing owns WRAM slots two and three (byte offsets +4/+6), not the running-foot
-        // slots zero/one. Both begin immediately on frame zero with timer three.
-        AtmosphericEffects.SetSlot(2, type, 0, 3, new(firstX, y));
-        AtmosphericEffects.SetSlot(3, type, 0, 3, new(secondX, y));
-    }
-
-    /// <summary>Clears only the packed frame/type words of the two landing slots, preserving their timers and positions.</summary>
-    private void DeleteLandingPair()
-    {
-        // Native STZ writes only the packed frame/type words; timers and coordinates survive.
-        AtmosphericEffects.ClearFrameAndType(2);
-        AtmosphericEffects.ClearFrameAndType(3);
+        // Both begin immediately on their first step, which shows for its start's updates.
+        EffectWaits.HoldBubbles(SpawnParticle(kind, Position16<RoomPixels>.Of(firstX, y), SamusLiquidParticleDefinitions.AtOnce));
+        _particles.Spawn(kind, Position16<RoomPixels>.Of(secondX, y), SamusLiquidParticleDefinitions.AtOnce);
     }
 
     /// <summary>
-    /// Ports <c>HandlePeriodicDamageToSamus</c> at <c>$90:E9CE</c>. The producer above adds
-    /// raw fixed-point damage; this consumer applies Varia's half or Gravity's quarter,
-    /// subtracts with the original borrow chain, clamps fatal underflow, and clears the pair.
+    /// A landing that shows no effect ends the wait its predecessor's right-hand particle kept on breath bubbles, as the
+    /// game's landing cleared both of its effects; particles already shown run out on their own.
     /// </summary>
-    public void ApplyPeriodicDamage(SamusState samus, bool timeIsFrozen)
+    private void EndLandingEffectWait() => EffectWaits.ReleaseBubbles();
+
+    /// <summary>Starts a particle on its first step and returns the updates it is shown, which a wait it holds lasts.</summary>
+    private int SpawnParticle(SamusParticleKind kind, Position16<RoomPixels> position, SamusParticleStart start)
     {
-        Ensure.NotNull(samus);
-        if (timeIsFrozen)
-        {
-            PeriodicSubDamage = 0;
-            PeriodicDamage = 0;
-            return;
-        }
-
-        ushort appliedSubDamage = checked((ushort)PeriodicSubDamage);
-        ushort appliedDamage = checked((ushort)PeriodicDamage);
-        int divisorShift = samus.EquippedItems.HasAny(SamusEquipmentFlags.GravitySuit)
-            ? 2
-            : samus.EquippedItems.HasAny(SamusEquipmentFlags.VariaSuit)
-                ? 1
-                : 0;
-        if (divisorShift != 0)
-        {
-            // Native reads the overlapping word `$0A4D`: fractional high byte followed by
-            // whole-damage low byte. Shifting that 8.8 quantity and splitting it back is not
-            // equivalent to independently shifting both 16-bit words when a carry crosses.
-            ushort overlappingDamage = unchecked(
-                SnesLittleEndian.Word(SnesLittleEndian.HighByte(appliedSubDamage), SnesLittleEndian.LowByte(appliedDamage)));
-            overlappingDamage = unchecked((ushort)(overlappingDamage >> divisorShift));
-            appliedSubDamage = SnesLittleEndian.Word(0, SnesLittleEndian.LowByte(overlappingDamage));
-            appliedDamage = unchecked(SnesLittleEndian.HighByte(overlappingDamage));
-        }
-
-        // `$90:EA11` deliberately jumps to the native crash handler if the signed whole
-        // word is negative. Reachable environmental rates never do this; throwing retains
-        // the corruption/overflow guard instead of converting it into plausible damage.
-        if (unchecked((short)appliedDamage) < 0)
-            throw new InvalidDataException("Periodic whole damage overflowed into the signed-negative range.");
-
-        samus.TakeFractionalEnergyDamage(appliedSubDamage, appliedDamage);
-
-        PeriodicSubDamage = 0;
-        PeriodicDamage = 0;
-    }
-
-    /// <summary>
-    /// Adds one native 16.16 periodic-damage contribution to WRAM `$0A4E.$0A50`.
-    /// </summary>
-    /// <remarks>
-    /// Liquid damage reads its operands from ROM, while block and enemy reactions supply
-    /// literal values. They all use the same 65816 <c>CLC/ADC/STA; LDA/ADC/STA</c> carry
-    /// chain, so keeping that operation here prevents each producer from quietly dropping
-    /// a fractional overflow into the whole-energy word.
-    /// </remarks>
-    public void AccumulatePeriodicDamage(ushort subDamage, ushort wholeDamage)
-    {
-        uint fractional = (uint)PeriodicSubDamage + subDamage;
-        PeriodicSubDamage = unchecked((ushort)fractional);
-        PeriodicDamage = unchecked((ushort)(
-            PeriodicDamage + wholeDamage + SnesCarry.OutOfWord(fractional)));
+        _particles.Spawn(kind, position, start);
+        return SamusParticle.UpdatesUntilFinished(kind, AnimationPlace.StartOfAnimation, start);
     }
 
     /// <summary>Creates either the diving surface particle or paired shallow splashes selected by movement type.</summary>
-    internal void SpawnWaterSplash(
+    private void SpawnWaterSplash(
         SamusState samus,
         SamusMovementType movementType,
-        ushort bottom)
+        int bottom)
     {
-        if (SamusAtmosphericEffectDefinitions.WaterSplashFor(movementType) ==
+        if (SamusAtmosphericEffects.WaterSplashFor(movementType) ==
             WaterSplashKind.Diving)
         {
-            AtmosphericEffects.SetSlot(
-                0, type: 3, animationFrame: 0, animationTimer: 2,
-                new(samus.Position.X.Whole, checked((ushort)FxYPosition)));
+            // A splash takes the spray's leading place and does not hold it up.
+            _particles.Spawn(SamusParticleKind.DivingSplash, new(samus.Position.X.Whole, UntestedWaterSurfaceLine),
+                SamusLiquidParticleDefinitions.DivingSplashStart);
+            EffectWaits.ReleaseSpray();
             return;
         }
 
-        AtmosphericEffects.SetSlot(
-            0, type: 1, animationFrame: 0, animationTimer: 3,
-            new(unchecked((ushort)(samus.Position.X.Whole + 4)), unchecked((ushort)(bottom - 4))));
-        AtmosphericEffects.SetSlot(
-            1, type: 1, animationFrame: 0, animationTimer: 3,
-            new(unchecked((ushort)(samus.Position.X.Whole - 3)), unchecked((ushort)(bottom - 4))));
+        foreach (Offset16<RoomPixels> splash in SamusLiquidParticleDefinitions.ShallowSplashes)
+            _particles.Spawn(SamusParticleKind.SurfaceSplash,
+                new(samus.Position.X.Whole + splash.X, bottom + splash.Y), SamusLiquidParticleDefinitions.AtOnce);
+        EffectWaits.ReleaseSpray();
     }
 
-    /// <summary>Creates a bubble every 128 accepted NMIs only when Samus's mouth is underwater and particle slot two is free.</summary>
+    /// <summary>Creates a bubble at the breath cadence only when Samus's mouth is underwater and nothing holds bubbles up.</summary>
     private void TrySpawnAirBubbles(
         SamusState samus,
-        ushort top,
-        int nmiFrameCounter,
-        CartridgeRandom random)
+        int frameCounter,
+        SharedRandom random)
     {
-        ushort mouthY = unchecked((ushort)(top - 24));
-        if (unchecked((short)(mouthY - FxYPosition)) < 0 ||
-            (nmiFrameCounter & 127) != 0 ||
-            AtmosphericEffects.Slots[2].FrameAndType != 0)
+        // Leaving water for a room configured without a water surface still runs this test, which then finds the mouth
+        // under water unless it lies above the room (AbsentWaterSurfaceLine).
+        int top = TopLine(samus);
+        int mouthY = top - SamusLiquidParticleDefinitions.BreathTestAboveTop;
+        bool mouthUnderWater = WaterSurfaceY is int surface ? mouthY >= surface : AbsentWaterSurfaceLine.MouthIsUnder(mouthY);
+        if (!mouthUnderWater ||
+            !SamusCadenceDefinitions.BreathBubble.IsDue(frameCounter) ||
+            !EffectWaits.BubbleCanForm)
         {
             return;
         }
 
-        AtmosphericEffects.SetSlot(
-            2, type: 5, animationFrame: 0, animationTimer: 3,
-            new(samus.Position.X.Whole, unchecked((ushort)(top + 6))));
+        EffectWaits.HoldBubbles(SpawnParticle(SamusParticleKind.Bubbles,
+            new(samus.Position.X.Whole, top + SamusLiquidParticleDefinitions.BubbleBelowTop), SamusLiquidParticleDefinitions.AtOnce));
         int sample = random.Generate();
-        QueueSound(SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, (byte)((sample & 1) != 0 ? 15 : 17)), maximumQueued: 6);
+        QueueSound(SamusBreathBubbleDefinitions.SoundsLow.IsTakenBy(sample) ? EnemySound.LowBubbles : EnemySound.HighBubbles, priority: SoundRequestPriority.Normal);
     }
 
-    /// <summary>Starts the four-slot lava spray while Samus's top is above the surface and the previous spray has cleared.</summary>
+    /// <summary>Starts the four-particle lava spray while Samus's top is above the surface and nothing holds the spray up.</summary>
     private void TrySpawnLavaSurfaceSpray(
         SamusState samus,
-        ushort top,
-        int nmiFrameCounter)
+        int surface,
+        int frameCounter)
     {
-        if (unchecked((short)(top - LavaAcidYPosition)) >= 0 ||
-            (AtmosphericEffects.Slots[0].FrameAndType & 1 << 10) != 0)
-        {
+        // The spray runs only while Samus is below the lava or acid surface.
+        if (TopLine(samus) >= surface || !EffectWaits.SprayCanStart)
             return;
-        }
 
-        ushort[] xPositions =
-        [
-            unchecked((ushort)(samus.Position.X.Whole + 6)),
-            samus.Position.X.Whole,
-            samus.Position.X.Whole,
-            unchecked((ushort)(samus.Position.X.Whole - 6)),
-        ];
-        ushort[] timers = [3, BreathBubbleHeldTimer, BreathBubbleHeldTimer, 3];
-        for (int slot = 0; slot < SamusAtmosphericEffectsState.SlotCount; slot++)
-        {
-            AtmosphericEffects.SetSlot(
-                slot, type: 4, animationFrame: 0, timers[slot],
-                new(xPositions[slot], checked((ushort)LavaAcidYPosition)));
-        }
+        // The outer particles show at once and the middle two one update late; the first two drift right and the last two
+        // left. The first holds up the next spray while it shows, and the third holds up breath bubbles.
+        int x = samus.Position.X.Whole;
+        _particles.SpawnLavaSpray(new(x + SamusLiquidParticleDefinitions.LavaSprayOuterOffset, surface), SamusLiquidParticleDefinitions.AtOnce, HorizontalDirection.Right);
+        EffectWaits.HoldSpray(SamusParticle.UpdatesUntilFinished(SamusParticleKind.LavaSpray, AnimationPlace.StartOfAnimation, SamusLiquidParticleDefinitions.AtOnce));
+        _particles.SpawnLavaSpray(new(x, surface), SamusLiquidParticleDefinitions.OneUpdateLate, HorizontalDirection.Right);
+        _particles.SpawnLavaSpray(new(x, surface), SamusLiquidParticleDefinitions.OneUpdateLate, HorizontalDirection.Left);
+        EffectWaits.HoldBubbles(SamusParticle.UpdatesUntilFinished(SamusParticleKind.LavaSpray, AnimationPlace.StartOfAnimation, SamusLiquidParticleDefinitions.OneUpdateLate));
+        _particles.SpawnLavaSpray(new(x - SamusLiquidParticleDefinitions.LavaSprayOuterOffset, surface), SamusLiquidParticleDefinitions.AtOnce, HorizontalDirection.Left);
 
-        if ((nmiFrameCounter & 1) == 0)
-            QueueSound(SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, 16), maximumQueued: 6);
+        if (SamusCadenceDefinitions.LavaSpraySound.IsDue(frameCounter))
+            QueueSound(EnemySound.LiquidDamage, priority: SoundRequestPriority.Normal);
     }
 
-    /// <summary>Emits room-dependent wet or boosted footstep art at running contact frames and applies native sound suppression.</summary>
+    /// <summary>Emits wet-ground or boosted footstep art at running contact frames and applies the game's sound suppression.</summary>
     private void TrySpawnRunningFootsteps(
         SamusState samus,
+        RoomGround ground,
         SamusMovementType movementType,
         bool bossPresent)
     {
         if (movementType != SamusMovementType.Running ||
-            samus.AnimationFrameTimer.RawValue != 1 ||
-            !SamusAtmosphericEffectDefinitions.IsRunningFootContact(samus.AnimationFrame))
+            !samus.AnimationFrameTimer.IsAt(1) ||
+            !SamusAtmosphericEffects.IsRunningFootContact(samus.RunStrideFrame))
         {
             return;
         }
 
-        bool useWetFootsteps = AreaIndex == AreaId.Maridia;
-        if (AreaIndex == AreaId.Crateria)
-        {
-            if (CinematicFunctionActive)
-            {
-                useWetFootsteps = false;
-            }
-            else if (RoomIdentity.RoomIndex < 16)
-            {
-                CrateriaAtmosphericEffectFlags specialType =
-                    SamusAtmosphericEffectDefinitions.ForCrateriaRoom(RoomIdentity.RoomIndex);
-                // The three BIT branches have strict priority. Retail records contain one
-                // flag apiece, but retaining priority also reproduces corrupted/debug data.
-                if ((specialType & CrateriaAtmosphericEffectFlags.LandingSite) != 0)
-                    useWetFootsteps = FxType == RoomFxType.Rain;
-                else if ((specialType & CrateriaAtmosphericEffectFlags.WreckedShipEntrance) != 0)
-                    useWetFootsteps = samus.Position.Y.Whole >= 944;
-                else if ((specialType & CrateriaAtmosphericEffectFlags.WetFootsteps) != 0)
-                    useWetFootsteps = true;
-            }
-        }
-
-        if (useWetFootsteps)
-            SpawnFootstepPair(samus, type: 1);
-        else if (samus.HorizontalSpeed.IsFullSpeedBoost &&
+        bool cinematic = samus.Presentation.Mode == SamusPresentationMode.Cinematic;
+        if (IsWet(samus, ground.Wetness))
+            SpawnFootstepPair(samus, SamusParticleKind.SurfaceSplash);
+        else if (samus.HorizontalSpeed.IsActivelySpeedBoosting &&
                  DetermineRawMediumAtBoundary(samus.Kinematics.BottomBoundary) == SamusLiquidMedium.Air)
-            SpawnFootstepPair(samus, type: 7);
+            SpawnFootstepPair(samus, SamusParticleKind.Dust);
 
-        // Graphics are independent of the ordinary step sound. Cinematics, bosses, an
-        // a stored shinespark, and boost stage four each suppress library-three sound $06.
-        // This is $0A68, not $0AD0: the latter is already nonzero during boost buildup.
-        if (!CinematicFunctionActive &&
+        // The footstep particles show whatever the sound does. A cinematic, a boss, a held shine and the boost's full
+        // stage each silence the footsteps; the boost's cycle shade timer, already nonzero while the boost builds, does not.
+        if (!cinematic &&
             !bossPresent &&
-            SamusInputSnapshot.SharedShineTimer(samus) == 0 &&
-            !samus.HorizontalSpeed.SpeedBoostCounter.HasActiveStageBit)
+            !SamusInputSnapshot.HoldsShine(samus) &&
+            !samus.HorizontalSpeed.SpeedBoostCounter.IsAtFullStage)
         {
-            QueueSound(SoundEffectId.FromCartridge(SoundEffectLibrary.Library3, 6), maximumQueued: 6);
+            QueueSound(RoomSound.Footsteps, priority: SoundRequestPriority.Normal);
         }
     }
 
     /// <summary>Places the two running-footstep particles on opposite sides of Samus according to facing.</summary>
-    private void SpawnFootstepPair(SamusState samus, byte type)
+    /// <remarks>
+    /// The leading particle, which shows one update late, takes the spray's leading place: boosted dust holds the spray up
+    /// while it shows, and a wet footstep's splash ends any wait there.
+    /// </remarks>
+    private void SpawnFootstepPair(SamusState samus, SamusParticleKind kind)
     {
-        bool directionIsFour = SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Left);
-        ushort firstX = directionIsFour
-            ? unchecked((ushort)(samus.Position.X.Whole - 12))
-            : unchecked((ushort)(samus.Position.X.Whole + 12));
-        ushort secondX = directionIsFour
-            ? unchecked((ushort)(samus.Position.X.Whole + 8))
-            : unchecked((ushort)(samus.Position.X.Whole - 8));
-        ushort y = unchecked((ushort)(samus.Position.Y.Whole + 16));
-        AtmosphericEffects.SetSlot(0, type, 0, BreathBubbleHeldTimer, new(firstX, y));
-        AtmosphericEffects.SetSlot(1, type, 0, 3, new(secondX, y));
+        bool facingLeft = SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Left);
+        int firstX = facingLeft
+            ? samus.Position.X.Whole - SamusLiquidParticleDefinitions.FootstepLeadingAhead
+            : samus.Position.X.Whole + SamusLiquidParticleDefinitions.FootstepLeadingAhead;
+        int secondX = facingLeft
+            ? samus.Position.X.Whole + SamusLiquidParticleDefinitions.FootstepTrailingBehind
+            : samus.Position.X.Whole - SamusLiquidParticleDefinitions.FootstepTrailingBehind;
+        int y = samus.Position.Y.Whole + SamusLiquidParticleDefinitions.FootstepBelowCentre;
+        int leadingUpdates = SpawnParticle(kind, Position16<RoomPixels>.Of(firstX, y), SamusLiquidParticleDefinitions.OneUpdateLate);
+        _particles.Spawn(kind, Position16<RoomPixels>.Of(secondX, y), SamusLiquidParticleDefinitions.AtOnce);
+        if (kind == SamusParticleKind.Dust)
+            EffectWaits.HoldSpray(leadingUpdates);
+        else
+            EffectWaits.ReleaseSpray();
     }
 
-    /// <summary>Publishes a bounded sound request marked for suppression while a Power Bomb is active.</summary>
-    private void QueueSound(SoundEffectId soundEffect, int maximumQueued) =>
-        _soundRequests.Add(new SoundRequest(soundEffect, maximumQueued,
-            SoundSuppressed: _audioPowerBomb?.IsActive == true));
+    /// <summary>Queues a bounded sound request now.</summary>
+    private void QueueSound(SoundEffectId soundEffect, SoundRequestPriority priority) =>
+        AudioRequests.QueueSound(soundEffect, priority);
 
     /// <summary>
-    /// Native movement routines distinguish water from lava by the sign of `$195E`, then
-    /// perform signed 16-bit subtraction against the selected surface. Retain that exact
-    /// ordering so sentinel and wraparound behavior stay debugger-visible.
+    /// Movement tells water from lava by whether the room has a water surface, then tests whether the boundary lies
+    /// below that surface (<see cref="IsBelowSurface"/>).
     /// </summary>
     private SamusLiquidMedium DetermineRawMediumAtBoundary(int boundary)
     {
-        if (unchecked((short)FxYPosition) >= 0)
+        if (WaterSurfaceY is not null)
             return WaterAffectsBoundary(boundary) ? SamusLiquidMedium.Water : SamusLiquidMedium.Air;
-        return IsBelowSurface(LavaAcidYPosition, boundary) ? SamusLiquidMedium.LavaOrAcid : SamusLiquidMedium.Air;
+        return IsBelowSurface(LavaAcidSurfaceY, boundary) ? SamusLiquidMedium.LavaOrAcid : SamusLiquidMedium.Air;
     }
 
-    /// <summary>Applies the room's water-disable option before comparing a boundary with the water surface.</summary>
-    internal bool WaterAffectsBoundary(int boundary) =>
-        (LiquidOptions & RoomLiquidOptions.WaterPhysicsDisabledOrHorizontalHeatWave) == 0 &&
-        IsBelowSurface(FxYPosition, boundary);
+    /// <summary>Applies whether Samus ignores the water's surface before comparing a boundary with it.</summary>
+    private bool WaterAffectsBoundary(int boundary) =>
+        Surface is SamusLiquidSurface.Water { IgnoredUntilEnabled: false, Line: var line } &&
+        IsBelowSurface(line, boundary);
 
-    /// <summary>Uses native signed 16-bit subtraction and rejects a negative absent-surface sentinel.</summary>
-    internal static bool IsBelowSurface(int surface, int boundary) =>
-        unchecked((short)surface) >= 0 &&
-        unchecked((short)(surface - boundary)) < 0;
+    /// <summary>
+    /// Whether <paramref name="boundary"/>, a line of Samus's body, lies below a present surface; no surface is never above
+    /// it. A surface is a line of the room. So is her bottom, whose feet are still in the top row as a departing
+    /// up-elevator leaves, and her top's line is less than zero where it lies above the room (<see cref="TopLine"/>), so
+    /// the two compare plainly.
+    /// </summary>
+    private static bool IsBelowSurface(int? surface, int boundary) =>
+        surface is int y &&
+        y < boundary;
 
-    /// <summary>Ports $91:FA76's pose-entry dust writes, shared by ordinary and grapple wall jumps.</summary>
+    /// <summary>
+    /// The last pixel row the current pose's body covers: Samus's centre plus that pose's radius, less one. The movement,
+    /// pose-change, landing and wall-jump tests read it while the live radius can still be the previous pose's.
+    /// </summary>
+    /// <remarks>
+    /// Her centre lies in the room whenever these run: only a departing up-elevator carries it above the room's top, and
+    /// that ride moves her facing forward, which runs none of her own movement and changes no pose, lands nowhere and
+    /// jumps off no wall. Her bottom therefore lies in the room too.
+    /// </remarks>
+    private static int PoseBottomPixel(SamusState samus) =>
+        samus.Position.Y.Whole + SamusPoseMetadata.ReadPoseYRadius(samus.Pose) - 1;
+
+    /// <summary>
+    /// The line of Samus's top, her centre less her live radius: a line of the room, or less than zero where her top lies
+    /// above the room's top.
+    /// </summary>
+    /// <remarks>
+    /// Her centre lies in the room whenever her top is tested: only a departing up-elevator carries it above the room's
+    /// top, and that ride faces her forward, so she neither spins nor jumps off a wall, and rises clear of every liquid long
+    /// before her centre reaches the top row, so no breath bubble or lava spray is tried.
+    /// </remarks>
+    private static int TopLine(SamusState samus) => samus.Position.Y.Whole - samus.Kinematics.Radius.Y;
+
+    /// <summary>
+    /// Kicks up the wall jump's dust as its pose starts, shared by ordinary and grapple wall jumps. The dust holds nothing up.
+    /// </summary>
     internal void SpawnWallJumpDust(SamusState samus)
     {
-        // Get_Samus_Bottom_Boundary ($90:EC3E) uses the last occupied pixel of the current
-        // pose's definition radius, not live $0B00, which keeps the spin body's radius
-        // through the wall-jump frame. Liquid suppression leaves all previous slot words
-        // intact, even when Gravity Suit makes movement itself behave as though the room
-        // were dry.
-        ushort bottom = unchecked((ushort)(samus.Position.Y.Whole + SamusPoseMetadata.ReadPoseYRadius(samus.Pose) - 1));
+        // Samus's bottom boundary uses the last occupied pixel of the current
+        // pose's definition radius, not the live collision radius, which keeps the spin body's radius
+        // through the wall-jump frame. Liquid suppresses the dust even when Gravity Suit makes movement itself behave as
+        // though the room were dry.
+        int bottom = PoseBottomPixel(samus);
         if (DetermineRawMediumAtBoundary(bottom) != SamusLiquidMedium.Air)
             return;
-        int offset = SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Right)
-            ? -SamusWallJumpDustDefinitions.HorizontalOffset
-            : SamusWallJumpDustDefinitions.HorizontalOffset;
-        AtmosphericEffects.SetSlot(SamusWallJumpDustDefinitions.Slot,
-            SamusWallJumpDustDefinitions.Type, 0, SamusWallJumpDustDefinitions.InitialTimer,
-            new(unchecked((ushort)(samus.Position.X.Whole + offset)), bottom));
+        int offset = SamusWallJumpDustDefinitions.HorizontalOffset.Toward(
+            SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Right) ? HorizontalDirection.Left : HorizontalDirection.Right);
+        _particles.Spawn(SamusWallJumpDustDefinitions.Kind,
+            Position16<RoomPixels>.Of(samus.Position.X.Whole + offset, bottom),
+            SamusParticleStart.Shown(SamusWallJumpDustDefinitions.FirstStepUpdates));
     }
 }

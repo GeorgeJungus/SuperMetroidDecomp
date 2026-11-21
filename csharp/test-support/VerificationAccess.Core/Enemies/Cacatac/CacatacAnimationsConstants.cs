@@ -1,5 +1,6 @@
-﻿using SuperMetroid.Core.Programs;
+﻿using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Cacatac.Artwork;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Cacatac;
 
@@ -7,8 +8,8 @@ namespace SuperMetroid.Core.Enemies.Cacatac;
 internal static class CacatacAnimationsConstants
 {
     /// <summary>The spritemaps <paramref name="programs"/> show, in authored order with repeats.</summary>
-    internal static IEnumerable<ushort> Spritemaps(params CacatacProgram[] programs) =>
-        programs.SelectMany(program => CacatacAnimations.Programs.Steps(program))
-            .OfType<AnimationProgramStep<CacatacProgram, CacatacFrame, CacatacCue>.ShowStep>()
-            .Select(step => CacatacFrameToolingDefinitions.Spritemap(step.Frame));
+    internal static IEnumerable<ushort> Spritemaps(params CacatacSegment[] programs) =>
+        programs.SelectMany(program => CacatacAnimations.Segments.Beats(program))
+            .OfType<AnimationBeat<EnemyFrameId, CacatacCue>.Frame>()
+            .Select(frame => CacatacFrameToolingDefinitions.Spritemap(frame.Shown));
 }

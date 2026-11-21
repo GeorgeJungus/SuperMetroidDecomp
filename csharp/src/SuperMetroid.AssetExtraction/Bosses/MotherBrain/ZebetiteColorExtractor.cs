@@ -1,14 +1,14 @@
-using SuperMetroid.Core;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Bosses.MotherBrain;
-using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.Core;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.AssetExtraction.Bosses.MotherBrain.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Bosses.MotherBrain;
 
 /// <summary>Extracts only Zebetite's eight authored pulse images from the pinned cartridge.</summary>
-[CpuBusBoundary("codec: ROM Zebetite pulse color images → ZebetiteColorCatalog")]
 public static class ZebetiteColorExtractor
 {
     /// <summary>Exports the eight two-color Zebetite pulse images from $A6:FD87 in native frame order.</summary>
@@ -25,18 +25,13 @@ public static class ZebetiteColorExtractor
             frames[frame] = new PaletteRgb5[ZebetiteColorFormat.ColorsPerFrame];
             for (int color = 0; color < frames[frame].Length; color++)
             {
-                int address = ZebetiteDefinitions.PaletteSource +
-                    (frame * ZebetiteColorFormat.ColorsPerFrame + color) * sizeof(ushort);
-                ushort word = CartridgeImportSource.Require(bus).ReadCartridgeWord(address);
-                frames[frame][color] = new PaletteRgb5
-                {
-                    Red = word & 31,
-                    Green = word >> 5 & 31,
-                    Blue = word >> 10 & 31,
-                };
+                int address = MotherBrainSourceDefinitions.Zebetite.PulseColors +
+                    (frame * ZebetiteColorFormat.ColorsPerFrame + color) * MotherBrainSourceDefinitions.ColorWordBytes;
+                int word = bus.ReadCartridgeWord(address);
+                frames[frame][color] = PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(word));
             }
         }
-        return ZebetiteColorCatalog.Write(new() { Version = ZebetiteColorFormat.Version,
+        return ZebetiteColorFile.Write(new() { Version = ZebetiteColorFile.Version,
             Frames = frames });
     }
 }

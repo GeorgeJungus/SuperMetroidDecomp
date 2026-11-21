@@ -1,33 +1,32 @@
+using SuperMetroid.Core.Enemies.Artwork;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Bosses.Ridley;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Bosses.Ridley;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
-using SuperMetroid.Core.World.Artwork;
+using SuperMetroid.AssetExtraction.World.Artwork;
 
 /// <summary>Retail oracle checks for Ceres and Norfair Ridley body hitboxes and both production collision walkers.</summary>
 internal static class RidleyCollisionDefinitionsVerification
 {
     /// <summary>Compares eleven frame component lists and seventeen hitbox lists with bank $A6, then checks touch, shot, and Ceres projectile edge overlaps without runtime ROM reads.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Ridley collision definitions")]
     internal static void VerifyRidleyCollisionDefinitions()
     {
         var rom = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(
             Path.GetFullPath("Super Metroid.smc"));
         var denied = NewRidleyCollisionNoReadBus();
-        var compiled = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        var nativeSlot = new RoomEnemySlot(0, EnemySlotFixtures.Registry);
-        RoomEnemySlot compiledSlot = compiled.SlotTable.Slots[0];
-        compiledSlot.Bind(compiledSlot.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = RidleyCollisionDefinitions.Bank });
+        var compiled = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        var nativePlace = new RoomEnemyPlace(0, EnemyPlaceFixtures.Registry.Common, new RemovedEnemyLeftovers<IEnemyEntity>());
+        RoomEnemyPlace compiledPlace = compiled.Places.InUpdateOrder[0];
+        compiledPlace.Bind(EnemyDefinitionId.Ridley, EnemyDefinitionFixtures.Blank);
         // The reference slot is read by the independent test-side cartridge
         // walker. The installed definition selects the new compiled Ridley branch.
-        nativeSlot.Bind((EnemyDefinitionId)0xffff, nativeSlot.Definition);
-        compiledSlot.Bind(EnemyDefinitionId.Ridley, compiledSlot.Definition);
+        compiledPlace.Bind(EnemyDefinitionId.Ridley, compiledPlace.KeptDefinition);
         AssertEqual(11, RidleyCollisionDefinitions.FramePointers.Length,
             "all Ceres/Norfair Ridley body frames have fixed collision");
 
@@ -45,7 +44,7 @@ internal static class RidleyCollisionDefinitionsVerification
                         selected.Pointer == frame),
                 $"Ridley collision frame $A6:{frame:X4} is selected artwork identity");
             var components =
-                RidleyCollisionDefinitions.ComponentsAt(frame);
+                RidleyCollision.ComponentsAt(frame);
             AssertEqual(rom.ReadCartridgeByte(0xa60000 | frame), components.Length,
                 $"Ridley frame $A6:{frame:X4} native component count");
             for (int componentIndex = 0; componentIndex < components.Length;
@@ -72,14 +71,14 @@ internal static class RidleyCollisionDefinitionsVerification
                 componentsChecked++;
             }
 
-            compiledSlot.SpritemapPointer = frame;
+            compiledPlace.SpritemapPointer = frame;
             foreach ((ushort originX, ushort originY) in
                      new VerifyRidleyCollisionDefinitionsCase[]
                      {
                          new VerifyRidleyCollisionDefinitionsCase(0x0100, 0x0100), new VerifyRidleyCollisionDefinitionsCase(0x0004, 0x0006), new VerifyRidleyCollisionDefinitionsCase(0xfffc, 0xfffa),
                      })
             {
-                compiledSlot.Position = compiledSlot.Position.WithWhole(new(originX, originY));
+                compiledPlace.Position = compiledPlace.Position.WithWhole(new(originX, originY));
                 foreach (RidleyCollisionComponent component in components)
                 foreach (EnemyHitboxRectangle hitbox in component.Hitboxes)
                 {
@@ -110,15 +109,15 @@ internal static class RidleyCollisionDefinitionsVerification
                         ushort radiusX = unchecked((ushort)((xi + yi) & 1));
                         ushort radiusY = unchecked((ushort)((xi + yi * 2) & 1));
                         object?[] compiledArguments =
-                        [compiledSlot, new Position16<RoomPixels>(xs[xi], ys[yi]), new Extent16<RoomPixels>(radiusX, radiusY), shot != 0, (ushort)0];
+                        [compiledPlace, new Position16<RoomPixels>(xs[xi], ys[yi]), new Extent16<RoomPixels>(radiusX, radiusY), shot != 0, (ushort)0];
                         bool nativeHit = NativeCallback(frame, new Position16<RoomPixels>(originX, originY), new Position16<RoomPixels>(xs[xi], ys[yi]),
                             new Extent16<RoomPixels>(radiusX, radiusY), shot != 0, out ushort nativeCallback);
-                        bool compiledHit = ExtendedHitboxWalker.Find(compiled, compiledArguments);
+                        bool compiledHit = ExtendedHitboxWalker.Find(compiledArguments);
                         AssertEqual(nativeHit, compiledHit,
                             $"Ridley $A6:{frame:X4} overlap {xi},{yi}, shot={shot}");
-                        AssertEqual(nativeCallback,
-                            (ushort)(compiledArguments[^1] ?? throw new InvalidOperationException("Verification requires compiledArguments[^1].")),
-                            $"Ridley $A6:{frame:X4} callback {xi},{yi}, shot={shot}");
+                        AssertEqual(EnemyReactionAccess.Of(0xa6, nativeCallback, shot != 0),
+                            ExtendedHitboxWalker.Reaction(compiledArguments),
+                            $"Ridley $A6:{frame:X4} reaction {xi},{yi}, shot={shot}");
                         if (shot == 1)
                         {
                             // The Ceres encounter's private projectile walker has its
@@ -126,8 +125,8 @@ internal static class RidleyCollisionDefinitionsVerification
                             // component/list data without invoking an unrelated callback.
                             bool expectedCeres = NativeCeresOverlap(frame, new Position16<RoomPixels>(originX, originY),
                                 new Position16<RoomPixels>(xs[xi], ys[yi]), new Extent16<RoomPixels>(radiusX, radiusY));
-                            bool actualCeres = CeresRidleyHits.ExtendedSpritemapOverlapsRectangle(
-                                EnemyFrames.Installed, compiledSlot, new Position16<RoomPixels>(xs[xi], ys[yi]), new Extent16<RoomPixels>(radiusX, radiusY));
+                            bool actualCeres = CeresRidleyHits.FrameHitboxesOverlapRectangle(
+                                compiledPlace, new Position16<RoomPixels>(xs[xi], ys[yi]), new Extent16<RoomPixels>(radiusX, radiusY));
                             AssertEqual(expectedCeres, actualCeres,
                                 $"Ceres private Ridley projectile overlap $A6:{frame:X4}");
                         }
@@ -157,16 +156,16 @@ internal static class RidleyCollisionDefinitionsVerification
                 AssertEqual(unchecked((short)rom.ReadCartridgeWord((record + 6))), box.Bottom,
                     "Ridley native bottom bound");
                 // Every native rectangle carries the same touch and shot callbacks, which is why the
-                // compiled rectangles hold none and the codec supplies Ridley's one reaction of each kind.
-                AssertEqual(rom.ReadCartridgeWord((record + 8)), RidleyHitboxCallbackCodec.TouchCallbackWord,
-                    "Ridley native touch callback");
-                AssertEqual(rom.ReadCartridgeWord((record + 10)), RidleyHitboxCallbackCodec.ShotCallbackWord,
-                    "Ridley native shot callback");
+                // compiled rectangles hold none and the definitions name Ridley's one reaction of each kind.
+                AssertEqual(EnemyReactionAccess.Of(0xa6, rom.ReadCartridgeWord((record + 8)), shot: false),
+                    (EnemyReaction?)RidleyCollisionDefinitions.BodyTouchReaction, "Ridley native touch reaction");
+                AssertEqual(EnemyReactionAccess.Of(0xa6, rom.ReadCartridgeWord((record + 10)), shot: true),
+                    (EnemyReaction?)RidleyCollisionDefinitions.BodyShotReaction, "Ridley native shot reaction");
                 boxesChecked++;
             }
         }
         AssertThrows<InvalidDataException>(
-            () => RidleyCollisionDefinitions.ComponentsAt(0x8000),
+            () => RidleyCollision.ComponentsAt(0x8000),
             "unknown Ridley body frame fails loudly");
         AssertEqual(0, denied.ForbiddenReadAttempts,
             "both installed Ridley collision walkers never read cartridge bytes");

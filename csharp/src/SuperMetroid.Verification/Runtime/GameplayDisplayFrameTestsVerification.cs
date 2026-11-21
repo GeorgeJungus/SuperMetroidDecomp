@@ -1,3 +1,8 @@
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Core.Rooms.RoomObjects;
+using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Enemies.BossBodies;
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Gameplay;
 using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Bosses.Kraid;
@@ -6,17 +11,15 @@ using SuperMetroid.Core.Bosses.Ridley;
 using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Samus.Abilities;
-using SuperMetroid.Core.Rooms.Scrolling;
 using SuperMetroid.Verification.Harness;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Runtime;
-using SuperMetroid.Core.Rooms.Backgrounds;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-namespace SuperMetroid.Verification.Runtime;
+using SuperMetroid.TestSupport.FrameRendering;
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.Core.World;namespace SuperMetroid.Verification.Runtime;
 
 /// <summary>
 /// Confirms the published gameplay display frame (#1307): repainting never advances or changes it,
@@ -26,10 +29,8 @@ namespace SuperMetroid.Verification.Runtime;
 internal static class GameplayDisplayFrameTestsVerification
 {
     /// <summary>A WOBJLOG value used to mark which accepted NMI published a frame's latch.</summary>
-    private const byte LatchMarker = 90;
 
-    /// <summary>The BG3 character base word Kraid's room selects.</summary>
-    private const ushort KraidHudCharacterWord = 8192;
+
 
     /// <summary>A layer-one Y position the scrolling sky mirrors into BG2VOFS.</summary>
     private const ushort SkyLayer1Y = 291;
@@ -38,12 +39,12 @@ internal static class GameplayDisplayFrameTestsVerification
     internal static void VerifyGameplayDisplayFrame()
     {
         var runtime = CreateRetailRuntimeFixture();
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.FrameBoundary.BeginAcceptedFrame(0);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
         VerifyCeresModeTiming(runtime);
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.AlphaPowerBomb, new Position16<RoomPixels>(0, 0));
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.AlphaPowerBomb, new Position16<RoomPixels>(0, 0));
         runtime.FrameBoundary.BeginAcceptedFrame(0);
 
         VerifyRepaintAndImmutability(runtime);
@@ -54,225 +55,215 @@ internal static class GameplayDisplayFrameTestsVerification
     }
 
     /// <summary>Publishing twice without stepping, and capturing one frame twice, yield identical pictures that later simulation cannot change.</summary>
-    [PpuLayoutBoundary("exact hardware test: replaces PPU memory after publication")]
     private static void VerifyRepaintAndImmutability(SuperMetroidRuntime runtime)
     {
         GameplayDisplayFrame frame = runtime.PublishDisplayFrame();
-        Rgba32[] pixels = SoftwareLayeredSnapshotRenderer.Render(GameplayDisplayCapture.Capture(frame));
-        AssertTrue(pixels.SequenceEqual(SoftwareLayeredSnapshotRenderer.Render(GameplayDisplayCapture.Capture(frame))),
+        RgbaPixel[] pixels = DisplayRendering.Render(GameplayDisplayCapture.Capture(frame));
+        AssertTrue(pixels.SequenceEqual(DisplayRendering.Render(GameplayDisplayCapture.Capture(frame))),
             "capturing one published frame twice is identical");
-        AssertTrue(pixels.SequenceEqual(SoftwareLayeredSnapshotRenderer.Render(GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame()))),
+        AssertTrue(pixels.SequenceEqual(DisplayRendering.Render(GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame()))),
             "publishing again without stepping is identical");
 
         // Mutate frame-end sources, NMI-latched sources and PPU memory after publication.
         GameplayFrameEndDisplayInputs frameEnd = frame.FrameEnd;
-        GameplayNmiDisplayLatch latched = frame.Latched;
+        GameplayDisplayLatch latched = frame.Latched;
         SamusPowerBombExplosionState explosion = runtime.BombProjectiles.PowerBombExplosion;
         explosion.Arm();
         explosion.Spawn(new(128, 120));
-        for (int i = 0; i < 20; i++) explosion.StepFrame();
-        runtime.Room.Adopt((runtime.Room.Scope ?? throw new InvalidOperationException("Verification requires a loaded room.")) with { ScrollingSky = new ScrollingSkyState(ScrollingSkyChunkTable.Land) });
-        runtime.Display.GameplayHudCharacterBaseWord = KraidHudCharacterWord;
-        runtime.Vram.LoadBytes(0, new byte[SnesPpuLayout.VramByteCount]);
-        for (int color = 0; color < SnesPpuLayout.CgramColorCount; color++) runtime.Cgram.SetColor(color, new Bgr555(31, 0, 31));
+        for (int i = 0; i < 20; i++) explosion.StepFrame(runtime.Artwork.SamusArtwork.PowerBombGlowColors);
+        // A sky room installs a live sky the published frame never had (#1403).
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.LandingSite, new Position16<RoomPixels>(0, 0));
         runtime.FrameBoundary.BeginAcceptedFrame(0);
+        // Wiping VRAM unbinds the room's artwork, so it follows the next frame's latch; the room reloads below.
+        runtime.Vram.LoadBytes(0, new byte[SnesVram.ByteCount]);
         AssertTrue(ReferenceEquals(frameEnd, frame.FrameEnd) && ReferenceEquals(latched, frame.Latched),
             "a published frame keeps its own latch and frame-end inputs");
         AssertEqual(false, frame.FrameEnd.PowerBomb.IsActive, "published power bomb inputs are a value copy");
         AssertTrue(frame.FrameEnd.ScrollingSky is null, "published sky layer is not the live owner");
-        AssertTrue(pixels.SequenceEqual(SoftwareLayeredSnapshotRenderer.Render(GameplayDisplayCapture.Capture(frame))),
+        AssertTrue(pixels.SequenceEqual(DisplayRendering.Render(GameplayDisplayCapture.Capture(frame))),
             "a published frame survives later simulation, latch and PPU memory changes");
 
         explosion.Reset();
-        runtime.Room.Adopt((runtime.Room.Scope ?? throw new InvalidOperationException("Verification requires a loaded room.")) with { ScrollingSky = null });
-        runtime.Display.GameplayHudCharacterBaseWord = GameplayVramLayout.HudCharacterWord;
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.AlphaPowerBomb, new Position16<RoomPixels>(0, 0));
         runtime.FrameBoundary.BeginAcceptedFrame(0);
     }
 
     /// <summary>Kraid's body on BG2 (#1352) and Mother Brain's BG2 register shadows publish with the accepted NMI's latch.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks PPU register numbers")]
     private static void VerifyBossBackgroundTiming(SuperMetroidRuntime runtime)
     {
-        OrdinaryGameplayRegisters before = Registers(runtime);
-        var kraid = new KraidEnemyState { OwnsBg2Tilemap = true, Bg2Scroll = new Position16<Bg2Pixels>(320, 88) };
-        runtime.Enemies.KraidBehavior.Access.Kraid = kraid;
-        MarkMainLoopWrite(runtime);
-        AssertPending(runtime, registers => registers.Bg2MapSize == before.Bg2MapSize &&
-            registers.Bg2Scroll == before.Bg2Scroll, "Kraid's body on BG2");
-        AssertPublished(runtime, registers => registers.Bg2MapSize == new Extent16<TilemapCells>(64, 64) &&
-            registers.Bg2Scroll == kraid.Bg2Scroll, "Kraid's body on BG2");
-        runtime.Enemies.KraidBehavior.Access.Kraid = null;
+        // Each boss's body shows in its own room, whose artwork pictures it (#1392).
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.Kraid, new Position16<RoomPixels>(0, 0));
+        runtime.FrameBoundary.BeginAcceptedFrame(0);
+        GameplaySceneView before = Registers(runtime);
+        KraidEnemyState kraid = runtime.Enemies.Kraid ?? throw new InvalidOperationException("Kraid's room loads Kraid.");
+        RoomEnemyPlace kraidBody = kraid.Parts.Body;
+        kraidBody.Position = kraidBody.Position.WithWhole(new(320, 88));
+        Offset16<BackgroundPixels>? bodyBefore = runtime.PublishDisplayFrame().OrdinaryBase.Room.BossBody?.Scroll;
+        kraid.ShowsBodyLayer = true;
+        AssertEqual(bodyBefore, runtime.PublishDisplayFrame().OrdinaryBase.Room.BossBody?.Scroll,
+            "Kraid's body layer written by the main loop waits for the NMI");
+        // His body's layer shows the body row below where his body lies against the frame's camera at the screen's top
+        // (#1514, #1617, #2573).
+        runtime.FrameBoundary.BeginAcceptedFrame(0);
+        AssertEqual<Offset16<BackgroundPixels>?>(RoomView.Shown(BossBodyPlacement.Shown(kraidBody.Position.Whole,
+            runtime.Display.LatchedRoomFrame.Scrolls.ForegroundPosition)), runtime.PublishDisplayFrame().OrdinaryBase.Room.BossBody?.Scroll,
+            "the accepted NMI publishes Kraid's body layer");
+        kraid.ShowsBodyLayer = false;
         runtime.FrameBoundary.BeginAcceptedFrame(0);
 
-        var motherBrain = new MotherBrainEnemyState(runtime.Enemies.SlotTable.Slots[0]) { HasBg2ScrollOverride = true, DeathBg2Hidden = true };
-        runtime.Enemies.MotherBrainEncounter.MotherBrain = motherBrain;
-        MarkMainLoopWrite(runtime);
-        AssertPending(runtime, registers => registers.Bg2MapSize == before.Bg2MapSize &&
-            registers.MainScreenLayers == before.MainScreenLayers, "Mother Brain BG2SC and TM BG2 bit");
-        AssertPublished(runtime, registers => registers.Bg2MapSize == new Extent16<TilemapCells>(32, 32) &&
-            registers.MainScreenLayers == (SnesMainScreenLayers.Bg1 | SnesMainScreenLayers.Obj), "Mother Brain BG2SC and TM BG2 bit");
-        AssertEqual(motherBrain.RainbowBeamHdma.Color, runtime.PublishDisplayFrame().Latched.FixedColors.RainbowBeam,
-            "rainbow beam COLDATA is latched with Mother Brain's registers");
-        runtime.Enemies.MotherBrainEncounter.MotherBrain = null;
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.MotherBrain, new Position16<RoomPixels>(0, 0));
+        runtime.FrameBoundary.BeginAcceptedFrame(0);
+        before = Registers(runtime);
+        var motherBrain = new MotherBrainEnemyState(runtime.Enemies.Places.InUpdateOrder[0].HeldOccupant(), runtime.Enemies.Places.InUpdateOrder[1], new MotherBrainWalkCounter(), new MotherBrainBurstCycle(), new MotherBrainBrainAnimation(), RoomWarningFixtures.Zebes()) { BodyPlacement = MotherBrainBodyPlacement.FollowsBody, DeathHidesBodyLayer = true };
+        runtime.Enemies.MotherBrainEncounter.BeginAsSetUp(motherBrain);
+        // The room's display reads the body the encounter attached as it set up (#2194): this one's.
+        runtime.Enemies.Presentation.AttachBossBody(BossBodyParts.Hidden(BossBodyOwner.MotherBrain, motherBrain));
+        AssertPending(runtime, registers => registers.ShownLayers == before.ShownLayers, "Mother Brain's hidden background");
+        runtime.FrameBoundary.BeginAcceptedFrame(0);
+        AssertTrue(!Registers(runtime).ShownLayers.HasFlag(ScreenLayers.BossBody), "the accepted NMI publishes Mother Brain's hidden body");
+        AssertEqual(motherBrain.RainbowBeam.Color, motherBrain.RainbowBeam.DisplayedColor,
+            "the rainbow beam's colour is latched with Mother Brain's registers");
+        motherBrain.DeathHidesBodyLayer = false;
+        motherBrain.BodyPlacement = MotherBrainBodyPlacement.Unplaced;
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.AlphaPowerBomb, new Position16<RoomPixels>(0, 0));
         runtime.FrameBoundary.BeginAcceptedFrame(0);
     }
 
-    /// <summary>BG34NBA, the FX blend selectors and the scrolling sky's BG2 shadows publish with the accepted NMI's latch.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks PPU register numbers")]
+    /// <summary>The scrolling sky's background scroll publishes with the accepted frame's latch.</summary>
     private static void VerifySceneRegisterTiming(SuperMetroidRuntime runtime)
     {
-        OrdinaryGameplayRegisters before = Registers(runtime);
-        runtime.Display.GameplayHudCharacterBaseWord = KraidHudCharacterWord;
-        MarkMainLoopWrite(runtime);
-        AssertPending(runtime, registers => registers.HudCharacterWord == before.HudCharacterWord, "BG34NBA");
-        AssertPublished(runtime, registers => registers.HudCharacterWord == KraidHudCharacterWord, "BG34NBA");
-        runtime.Display.GameplayHudCharacterBaseWord = GameplayVramLayout.HudCharacterWord;
-        runtime.FrameBoundary.BeginAcceptedFrame(0);
-
-        RoomFxType originalFx = runtime.RoomLayer3Fx.Type;
-        runtime.RoomLayer3Fx.Type = RoomFxType.TourianEntranceStatue;
-        MarkMainLoopWrite(runtime);
-        AssertPending(runtime, registers => registers.Bg2MapSize == before.Bg2MapSize, "FX-selected BG2SC");
-        AssertPublished(runtime, registers => registers.Bg2MapSize == new Extent16<TilemapCells>(32, 64), "FX-selected BG2SC");
-        runtime.RoomLayer3Fx.Type = originalFx;
-        runtime.FrameBoundary.BeginAcceptedFrame(0);
-
+        GameplaySceneView before;
         // $88:AFB2 writes the BG2VOFS mirror while the same pass rebuilds the band table.
-        // HDMA reads the table during display; the mirror waits for the NMI upload.
-        var sky = new ScrollingSkyState(ScrollingSkyChunkTable.Land);
-        runtime.Room.Adopt((runtime.Room.Scope ?? throw new InvalidOperationException("Verification requires a loaded room.")) with { ScrollingSky = sky });
-        sky.ProcessFrame(SkyLayer1Y, timeIsFrozen: false);
-        MarkMainLoopWrite(runtime);
+        // HDMA reads the table during display; the mirror waits for the NMI upload. A sky room installs its sky, and
+        // the sky's image, as it loads (#1403).
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.LandingSite, new Position16<RoomPixels>(0, 0));
+        runtime.FrameBoundary.BeginAcceptedFrame(0);
+        before = Registers(runtime);
+        ScrollingSkyState sky = runtime.Room.ScrollingSky ?? throw new InvalidOperationException("The Landing Site installs its scrolling sky.");
+        sky.ProcessFrame(new Position16<RoomPixels>(0, SkyLayer1Y), timeIsFrozen: false);
         AssertTrue(runtime.PublishDisplayFrame().FrameEnd.ScrollingSky is not null,
             "sky bands are read live during display");
-        AssertPending(runtime, registers => registers.Bg2Scroll.Y == before.Bg2Scroll.Y &&
-            registers.Bg2MapSize == before.Bg2MapSize, "sky BG2VOFS and BG2SC");
-        AssertPublished(runtime, registers => registers.Bg2Scroll.Y == SkyLayer1Y &&
-            registers.Bg2MapSize == new Extent16<TilemapCells>(32, 64), "sky BG2VOFS and BG2SC");
-        runtime.Room.Adopt((runtime.Room.Scope ?? throw new InvalidOperationException("Verification requires a loaded room.")) with { ScrollingSky = null });
+        AssertPending(runtime, registers => registers.BackgroundScroll.Y == before.BackgroundScroll.Y, "the sky's vertical scroll");
+        // The view shows the sky row below the published scroll at the screen's top (#1514).
+        AssertPublished(runtime, registers => registers.BackgroundScroll.Y == RoomView.ShownRow(SkyLayer1Y), "the sky's vertical scroll");
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.AlphaPowerBomb, new Position16<RoomPixels>(0, 0));
         runtime.FrameBoundary.BeginAcceptedFrame(0);
     }
 
-    /// <summary>COLDATA shadows publish at the accepted NMI while the same effect's window table is read live.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks PPU register numbers")]
+    /// <summary>Each effect's tint publishes at the accepted frame while the same effect's window table is read live.</summary>
     private static void VerifyFixedColorTiming(SuperMetroidRuntime runtime)
     {
-        // Fireflea darkness: FX selector and the shared COLDATA shadows.
-        RoomFxType originalFx = runtime.RoomLayer3Fx.Type;
-        FixedColorState fixedColor = runtime.RoomLayer3Fx.FixedColors;
-        runtime.RoomLayer3Fx.Type = RoomFxType.Fireflea;
-        fixedColor.Red = 32 + 9; fixedColor.Green = 64 + 9; fixedColor.Blue = 128 + 9;
-        MarkMainLoopWrite(runtime);
-        AssertTrue(GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame()).Layers[0] is OrdinaryGameplayRenderLayer,
-            "Fireflea blend selector waits for the NMI");
+        // Fireflea darkness: the effect and the shade it publishes. From the first flash shade (level zero), a step at darkness
+        // offset six shades level eighteen and one at offset two level six.
+        RoomFxType originalFx = runtime.RoomFxOverlay.Type;
+        FirefleaFxState fireflea = runtime.RoomFxOverlay.StartFirefleaDarknessForCheck();
+        fireflea.Step(frozen: false, global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Fx.FirefleaDarkness>([typeof(int)], new object?[] { 3 }));
+        AssertTrue(GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame()).Layers[0] is GameplaySceneLayer,
+            "Fireflea darkness waits for the accepted frame");
         runtime.FrameBoundary.BeginAcceptedFrame(0);
-        var darkness = (GameplayColorMathRenderLayer)GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame()).Layers[0];
-        AssertEqual(9, darkness.FixedRed, "Fireflea COLDATA publishes with its blend selector");
-        AssertEqual(LatchMarker, darkness.Gameplay.Registers.Windows.ObjectColorLogic, "Fireflea COLDATA publishes with the frame's window latch");
-        fixedColor.Red = 32 + 4;
-        AssertEqual(9, ((GameplayColorMathRenderLayer)GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame()).Layers[0]).FixedRed,
-            "a main-loop COLDATA write waits for the next accepted NMI");
+        var darkness = (GameplayBlendLayer)GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame()).Layers[0];
+        AssertEqual(18, ((FirefleaDarknessBlend)darkness.Blend).Shade.FadeLevels.Red, "Fireflea's shade publishes with its blend");
+        fireflea.Step(frozen: false, global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Fx.FirefleaDarkness>([typeof(int)], new object?[] { 1 }));
+        AssertEqual(18, ((FirefleaDarknessBlend)((GameplayBlendLayer)GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame()).Layers[0]).Blend).Shade.FadeLevels.Red,
+            "a shade chosen in the main loop waits for the next accepted frame");
         runtime.FrameBoundary.BeginAcceptedFrame(0);
-        AssertEqual(4, ((GameplayColorMathRenderLayer)GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame()).Layers[0]).FixedRed,
-            "the next accepted NMI publishes the COLDATA write");
-        runtime.RoomLayer3Fx.Type = originalFx;
-        fixedColor.Red = 32; fixedColor.Green = 64; fixedColor.Blue = 128;
+        AssertEqual(6, ((FirefleaDarknessBlend)((GameplayBlendLayer)GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame()).Layers[0]).Blend).Shade.FadeLevels.Red,
+            "the next accepted frame publishes the chosen shade");
+        runtime.RoomFxOverlay.EndFirefleaDarknessForCheck(originalFx);
         runtime.FrameBoundary.BeginAcceptedFrame(0);
+        AssertEqual<LatchedFirefleaDarkness?>(null, runtime.PublishDisplayFrame().OrdinaryLatch.Fireflea,
+            "a room whose effect is not Fireflea darkness publishes no Fireflea shade");
 
         // Power bomb: the window table is built during the main loop and read live; the
         // pre-instruction's COLDATA write reaches the screen at the following NMI.
         SamusPowerBombExplosionState explosion = runtime.BombProjectiles.PowerBombExplosion;
         explosion.Arm();
         explosion.Spawn(new(128, 120));
-        for (int i = 0; i < 4; i++) explosion.StepFrame();
+        for (int i = 0; i < 4; i++) explosion.StepFrame(runtime.Artwork.SamusArtwork.PowerBombGlowColors);
         runtime.FrameBoundary.BeginAcceptedFrame(0);
-        int latchedRed = explosion.FixedColorRed;
+        int latchedRed = explosion.Blast.GlowColor.FadeLevels.Red;
         int steps = 0;
-        while (explosion.FixedColorRed == latchedRed && steps++ < 64) explosion.StepFrame();
-        AssertTrue(explosion.FixedColorRed != latchedRed, "fixture reaches a power-bomb COLDATA change");
+        while (explosion.Blast.GlowColor.FadeLevels.Red == latchedRed && steps++ < 64) explosion.StepFrame(runtime.Artwork.SamusArtwork.PowerBombGlowColors);
+        AssertTrue(explosion.Blast.GlowColor.FadeLevels.Red != latchedRed, "fixture reaches a power-bomb COLDATA change");
         GameplayDisplayFrame pending = runtime.PublishDisplayFrame();
-        AssertEqual(explosion.RenderedPhase, pending.FrameEnd.PowerBomb.RenderedPhase, "power-bomb window table is read live");
-        AssertEqual(latchedRed, GameplayDisplayCapture.PowerBomb(pending).FixedColorRed, "power-bomb COLDATA waits for the NMI");
+        AssertEqual(explosion.ShownOval.Radii, pending.FrameEnd.PowerBomb.Oval.Radii, "power-bomb oval is read live");
+        AssertEqual(latchedRed, pending.PowerBomb.Oval.Colour.FadeLevels.Red, "power-bomb COLDATA waits for the NMI");
         runtime.FrameBoundary.BeginAcceptedFrame(0);
-        AssertEqual(explosion.FixedColorRed, GameplayDisplayCapture.PowerBomb(runtime.PublishDisplayFrame()).FixedColorRed,
+        AssertEqual(explosion.Blast.GlowColor.FadeLevels.Red, runtime.PublishDisplayFrame().PowerBomb.Oval.Colour.FadeLevels.Red,
             "the accepted NMI publishes power-bomb COLDATA");
         explosion.Reset();
         runtime.FrameBoundary.BeginAcceptedFrame(0);
 
         // Suit pickup: the light beam is a live HDMA window; its COLDATA follows the NMI.
-        SamusState samus = runtime.Player.IntroducedSamus;
+        SamusState samus = runtime.Player.Samus;
         runtime.SuitPickup.Begin(samus, new(0, 0), SamusSuitPickupKind.Varia);
-        runtime.SuitPickup.Step(samus, runtime.Cgram);
-        FixedColorRegisterSnapshot suitBefore = runtime.PublishDisplayFrame().Latched.FixedColors.SuitPickup;
+        runtime.SuitPickup.Step(samus, runtime.Player.Colours);
+        RgbColor suitBefore = runtime.PublishDisplayFrame().RoomLatch.Tints.SuitPickup;
         AssertTrue(runtime.PublishDisplayFrame().FrameEnd.SuitPickupBeam is not null, "suit light beam window is read live");
-        AssertEqual(suitBefore.Red, (GameplayDisplayCapture.SuitPickup(runtime.PublishDisplayFrame())
-            ?? throw new InvalidOperationException("Active suit pickup has no flash.")).Color.Red, "suit COLDATA waits for the NMI");
+        AssertEqual(suitBefore.FadeLevels.Red, (runtime.PublishDisplayFrame().SuitPickup
+            ?? throw new InvalidOperationException("Active suit pickup has no flash.")).Color.FadeLevels.Red, "suit COLDATA waits for the NMI");
         runtime.FrameBoundary.BeginAcceptedFrame(0);
-        AssertEqual(runtime.SuitPickup.FixedColorRed, (GameplayDisplayCapture.SuitPickup(runtime.PublishDisplayFrame())
-            ?? throw new InvalidOperationException("Active suit pickup has no flash.")).Color.Red, "the accepted NMI publishes suit COLDATA");
+        AssertEqual(runtime.SuitPickup.BeamColor.FadeLevels.Red, (runtime.PublishDisplayFrame().SuitPickup
+            ?? throw new InvalidOperationException("Active suit pickup has no flash.")).Color.FadeLevels.Red, "the accepted NMI publishes suit COLDATA");
     }
 
-    /// <summary>Door setup publishes BGMODE with its Mode 7 matrix; room setup BG12NBA and Ridley's matrix follow the NMI.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks PPU register numbers")]
+    /// <summary>
+    /// The shaft's floor its door's setup shows, its removal and Ridley's floor all reach the display at the accepted frame
+    /// after they are set, which alone latches the display (#2498).
+    /// </summary>
     private static void VerifyCeresModeTiming(SuperMetroidRuntime runtime)
     {
-        GameplayNmiDisplayLatch shaft = runtime.PublishDisplayFrame().Latched;
-        AssertTrue(shaft.Scene.CeresElevatorMode7 && shaft.SamusMode7Transform is not null,
-            "door setup $8F:E4E0 publishes BGMODE with its Mode 7 matrix");
-
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.CeresRidley, new Position16<RoomPixels>(0, 0));
-        GameplayNmiDisplayLatch arena = runtime.PublishDisplayFrame().Latched;
-        AssertTrue(!arena.Scene.CeresElevatorMode7 && arena.SamusMode7Transform is null,
-            "door setup $8F:E513 clears BGMODE with its Mode 7 matrix");
-        AssertTrue(arena.Rooms?.Characters != RoomBackgroundCharacters.ObjectCharacterPage, "room setup BG12NBA waits for the NMI");
+        AssertTrue(runtime.PublishDisplayFrame().Latched is LatchBeforeFirstRoom,
+            "the shaft's door setup shows nothing before the accepted frame");
         runtime.FrameBoundary.BeginAcceptedFrame(0);
-        AssertEqual(GameplayRenderDefinitions.CeresCharacterWord, Registers(runtime).Bg1CharacterWord,
-            "the accepted NMI publishes the Ceres Ridley BG12NBA");
+        AssertTrue(runtime.PublishDisplayFrame().Latched is PerspectiveFloorFrameLatch { BackgroundBand: null },
+            "the accepted frame after the shaft's door setup shows the elevator shaft's floor filling the view");
 
-        RidleyEnemyState getaway = runtime.Enemies.RidleyEncounter.CeresRidley
-            ?? throw new InvalidOperationException("Ceres Ridley room has no Ridley.");
-        getaway.Mode7Active = true;
-        getaway.Mode7MatrixA = SnesSignedEightEight.FromSignedRaw(240); getaway.Mode7MatrixB = SnesSignedEightEight.FromSignedRaw(33);
-        getaway.Mode7MatrixC = SnesSignedEightEight.FromSignedRaw(-33); getaway.Mode7MatrixD = SnesSignedEightEight.FromSignedRaw(240);
-        getaway.Mode7Center = new Position16<Mode7Pixels>(128, 120);
-        getaway.Mode7Offset = new Offset16<Mode7Pixels>(7, 19);
-        AssertTrue(GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame()).Layers[0] is OrdinaryGameplayRenderLayer,
-            "Ridley's M7A..M7Y and fake BGMODE wait for the NMI");
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.CeresRidley, new Position16<RoomPixels>(0, 0));
+        AssertTrue(runtime.PublishDisplayFrame().Latched is PerspectiveFloorFrameLatch,
+            "leaving the shaft keeps its floor until the accepted frame");
         runtime.FrameBoundary.BeginAcceptedFrame(0);
-        var mode7 = (Mode7GameplayRenderLayer)GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame()).Layers[0];
-        AssertEqual((short)240, mode7.Registers.MatrixA, "the accepted NMI publishes Ridley's M7A");
-        AssertEqual((short)33, mode7.Registers.MatrixB, "the accepted NMI publishes Ridley's M7B");
-        AssertTrue(mode7.Floor is not null, "the accepted NMI publishes Ridley's mixed Mode 7 band");
-        getaway.Mode7Active = false;
+        AssertTrue(runtime.PublishDisplayFrame().Latched is OrdinaryRoomFrameLatch,
+            "the accepted frame shows Ceres Ridley's room without the elevator shaft's floor");
+
+        // The station's escape owns the getaway's floor (#2228).
+        CeresTurningFloor getaway = runtime.Enemies.CeresEscape.Floor;
+        global::SuperMetroid.Core.PrivateState.Set(runtime.Enemies.CeresEscape, "Stage", CeresEscapeStage.Getaway);
+        getaway.Angle = RotationAngle.FromSteps(5);
+        getaway.Zoom = FloorZoomConstants.FromTwoHundredFiftySixths(240);
+        getaway.Center = new Offset16<FloorPixels>(128, 120);
+        getaway.Offset = new Offset16<FloorPixels>(7, 19);
+        AssertTrue(GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame()).Layers[0] is GameplaySceneLayer,
+            "Ridley's floor and fake BGMODE wait for the NMI");
+        runtime.FrameBoundary.BeginAcceptedFrame(0);
+        var mode7 = (TurningRoomLayer)GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame()).Layers[0];
+        AssertEqual(RotationAngle.FromSteps(5).Radians, mode7.Transform.Angle, "the accepted NMI publishes Ridley's floor angle");
+        AssertEqual(240 / 256.0, mode7.Transform.Scale, "the accepted NMI publishes Ridley's floor zoom");
+        AssertTrue(mode7.LowerBand is not null, "the accepted NMI publishes Ridley's mixed Mode 7 band");
+        global::SuperMetroid.Core.PrivateState.Set(runtime.Enemies.CeresEscape, "Stage", CeresEscapeStage.SelfDestruct);
         runtime.FrameBoundary.BeginAcceptedFrame(0);
     }
 
-    /// <summary>Writes a WOBJLOG marker as the same main loop's write, so publication can be tied to one NMI latch.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks PPU register numbers")]
-    private static void MarkMainLoopWrite(SuperMetroidRuntime runtime) =>
-        runtime.GameplayWindows.Cache.WriteByte(GameplayWindowRegisterAddresses.ObjectColorLogic, LatchMarker);
 
     /// <summary>Asserts a main-loop write is not yet displayed.</summary>
-    private static void AssertPending(SuperMetroidRuntime runtime, Func<OrdinaryGameplayRegisters, bool> unchanged, string input)
+    private static void AssertPending(SuperMetroidRuntime runtime, Func<GameplaySceneView, bool> unchanged, string input)
     {
         AssertTrue(unchanged(Registers(runtime)), $"{input} written by the main loop waits for the NMI");
     }
 
-    /// <summary>Asserts an accepted NMI publishes the write in the same latch as the marked window register.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks PPU register numbers")]
-    private static void AssertPublished(SuperMetroidRuntime runtime, Func<OrdinaryGameplayRegisters, bool> published, string input)
+    /// <summary>Asserts an accepted NMI publishes the write.</summary>
+    private static void AssertPublished(SuperMetroidRuntime runtime, Func<GameplaySceneView, bool> published, string input)
     {
-        AssertTrue(Registers(runtime).Windows.ObjectColorLogic != LatchMarker, $"{input}: marker is not yet displayed");
+
         runtime.FrameBoundary.BeginAcceptedFrame(0);
-        OrdinaryGameplayRegisters registers = Registers(runtime);
+        GameplaySceneView registers = Registers(runtime);
         AssertTrue(published(registers), $"the accepted NMI publishes {input}");
-        AssertEqual(LatchMarker, registers.Windows.ObjectColorLogic, $"{input} publishes with the same NMI's window latch");
-        runtime.GameplayWindows.Cache.WriteByte(GameplayWindowRegisterAddresses.ObjectColorLogic, 0);
+
     }
 
     /// <summary>The ordinary gameplay registers of a freshly published frame.</summary>
-    private static OrdinaryGameplayRegisters Registers(SuperMetroidRuntime runtime) =>
-        ((OrdinaryGameplayRenderLayer)GameplayDisplayCapture.CaptureOrdinaryBase(runtime.PublishDisplayFrame()).Layers[0]).Registers;
+    private static GameplaySceneView Registers(SuperMetroidRuntime runtime) =>
+        (runtime.PublishDisplayFrame().OrdinaryBase.Room).View;
 
     /// <summary>Runs the focused gameplay display frame confirmation.</summary>
     [VerificationCommand("--gameplay-display-frame")]

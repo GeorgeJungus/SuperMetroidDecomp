@@ -1,69 +1,61 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 namespace SuperMetroid.Core.Enemies.Shutters;
 
 /// <summary>
-/// The state of a growing shutter: its behaviour, the four independently positioned 16-pixel growth sections' origins,
-/// its growth level and its extended movement state. The values the cartridge keeps in the enemy's common record are
-/// emptied with it when the enemy is killed (<see cref="ClearWithRecord"/>).
+/// The state of a growing shutter: its behaviour, its spawn row and growth direction, from which its growth
+/// sections' origins follow, its growth level and its extended movement state. It reads how near Samus must come and how
+/// fast it grows from its spawn settings where it uses them (#2450).
 /// </summary>
 public sealed class GrowingShutterEnemyState
 {
     /// <summary>Pixels between consecutive growth sections' origins along the growth direction.</summary>
-    private const short SectionOriginSpacing = 8;
+    private const int SectionOriginSpacing = 8;
 
     /// <summary>The number of growth sections, each with a stored origin; a fully grown shutter is at this level.</summary>
     internal const int SectionCount = 4;
 
-    /// <summary>The shutter's slot, whose position the state reads.</summary>
-    private readonly RoomEnemySlot _slot;
-
-    /// <summary>Each growth section's stored origin row, indexed by growth level; the column is always the shutter's own.</summary>
-    private readonly Position16<RoomPixels>[] _sectionOrigins = new Position16<RoomPixels>[SectionCount];
-
-    /// <summary>Creates the state for a room-owned shutter slot.</summary>
-    internal GrowingShutterEnemyState(RoomEnemySlot slot) => _slot = slot;
-
-    /// <summary>Where the typed animation (#641) resumes, in place of the native instruction pointer.</summary>
-    internal AnimationProgramCursor<ShutterProgram> Program { get; set; }
-
     /// <summary>
-    /// The bank-$A2 dispatcher behaviour; initialization selects a wait function and activation replaces it with a
-    /// growth function. None once a kill has emptied the record.
+    /// Creates the state of a shutter spawned at row <paramref name="spawnY"/> growing <paramref name="growth"/>, starting in
+    /// <paramref name="action"/>.
     /// </summary>
-    public GrowingShutterFunction? Function { get; internal set; }
-
-    /// <summary>The authored activation word, parameter one: a timer-mode wait or a proximity-mode distance.</summary>
-    private int _activationWord;
-
-    /// <summary>
-    /// The timer-mode activation wait: tested for expiry before each decrement, so a wait of N activates on call N + 1
-    /// and an expired wait stays expired instead of wrapping.
-    /// </summary>
-    public NativeCountdown ActivationTimer
+    internal GrowingShutterEnemyState(GrowingShutterAction action, int spawnY, VerticalDirection growth)
     {
-        get => NativeCountdown.FromRaw(checked((ushort)_activationWord));
-        internal set => _activationWord = value.RawValue;
+        Action = action;
+        SpawnY = spawnY;
+        Growth = growth;
     }
 
-    /// <summary>The proximity-mode distance in pixels: the shutter activates once Samus is horizontally within it.</summary>
-    public int ActivationDistance
-    {
-        get => _activationWord;
-        internal set => _activationWord = Ensure.BetweenInclusive(0, ushort.MaxValue, value);
-    }
+    /// <summary>The row the shutter spawned at, the first section's origin (#2183).</summary>
+    public int SpawnY { get; private set; }
+
+    /// <summary>The way the shutter grows, from its spawn row.</summary>
+    public VerticalDirection Growth { get; }
+
+    /// <summary>The animation the enemy plays and where it stands in it (#1600).</summary>
+    internal AnimationPlayback<ShutterSegment> Playback { get; set; }
 
     /// <summary>
-    /// The origin of the section grown at <paramref name="level"/>, indexed by growth level: level 0 is the spawn position
-    /// and each later level is eight pixels further along the growth direction, wrapping at the room coordinate's sixteen
-    /// bits. A growing shutter only ever moves vertically, so every section origin shares the shutter's own column.
+    /// The current behaviour; initialization selects a wait action and activation replaces it with growth, which grows
+    /// the shutter the way <see cref="Growth"/> says (#2512).
     /// </summary>
-    /// <param name="level">The growth level, 0 through 3.</param>
-    public Position16<RoomPixels> SectionOrigin(int level) => new(_slot.Position.X.Whole, _sectionOrigins[level].Y);
+    public GrowingShutterAction Action { get; internal set; }
 
-    /// <summary>Stores the origin row of the section grown at <paramref name="level"/>.</summary>
-    /// <param name="level">The growth level, 0 through 3.</param>
-    /// <param name="origin">The section's origin; only its row is kept.</param>
-    internal void SetSectionOrigin(int level, Position16<RoomPixels> origin) => _sectionOrigins[level] = new(0, origin.Y);
+    /// <summary>
+    /// The timer-mode wait before the shutter grows: it grows on the update after its placement's wait
+    /// (<see cref="EnemyWaitDefinitions.RunOutUpdate"/>) (#2281).
+    /// </summary>
+    public UpdateCountdown ActivationTimer { get; internal set; } = UpdateCountdown.Ended();
+
+    /// <summary>
+    /// The origin row of the section grown at <paramref name="level"/>, derived from the spawn row (#2183): level 0 is the
+    /// spawn row and each later level is <see cref="SectionOriginSpacing"/> further along the growth direction, down or
+    /// up. A growing shutter only ever moves vertically, so a section's origin is a row
+    /// in the shutter's own column.
+    /// </summary>
+    /// <param name="level">The growth level, from the spawn row's onward.</param>
+    private int SectionOriginY(int level) =>
+        SpawnY + Ensure.BetweenInclusive(0, SectionCount - 1, level) *
+            (SectionOriginSpacing.Toward(Growth));
 
     /// <summary>Number of completed growth sections: zero through four, where four is the fully grown terminal state.</summary>
     public int GrowthLevel
@@ -72,39 +64,11 @@ public sealed class GrowingShutterEnemyState
         internal set => field = Ensure.BetweenInclusive(0, SectionCount, value);
     }
 
-    /// <summary>Positive 16.16 growth speed in pixels per update; upward growth applies its exact negation.</summary>
-    public SnesSignedSixteenSixteen GrowthSpeed { get; internal set; }
+    /// <summary>Whether every section has grown (#2182): the shutter grows no further.</summary>
+    internal bool IsFullyGrown => GrowthLevel == SectionCount;
 
-    /// <summary>The shutter's whole-pixel position immediately before its current upward move, used to derive Samus's carry.</summary>
-    public Position16<RoomPixels> PreviousPosition { get; internal set; }
-
-    /// <summary>
-    /// Places the four section origins from the shutter's current (spawn) position, each eight pixels further along the
-    /// growth direction, wrapping at the room coordinate's sixteen bits as the cartridge's origins do.
-    /// </summary>
-    internal void PlaceSectionOrigins(bool growsUp)
-    {
-        Position16<RoomPixels> spawn = _slot.Position.Whole;
-        var spacing = new Offset16<RoomPixels>(0, growsUp ? (short)-SectionOriginSpacing : SectionOriginSpacing);
-        Position16<RoomPixels> origin = spawn;
-        for (int level = 0; level < SectionCount; level++)
-        {
-            SetSectionOrigin(level, origin);
-            origin += spacing;
-        }
-    }
-
-    /// <summary>Selects the current growth section's stored origin; level four has no next section.</summary>
-    internal Position16<RoomPixels> OriginForLevel() => GrowthLevel < SectionCount
-        ? SectionOrigin(GrowthLevel)
+    /// <summary>Selects the current growth section's stored origin row; a fully grown shutter has no next section.</summary>
+    internal int OriginYForLevel() => GrowthLevel < SectionCount
+        ? SectionOriginY(GrowthLevel)
         : throw new InvalidOperationException($"Growing shutter level {GrowthLevel} has no section origin.");
-
-    /// <summary>Empties the values the cartridge keeps in the enemy's common record: no behaviour, no origins, level zero.</summary>
-    internal void ClearWithRecord()
-    {
-        _activationWord = 0;
-        Function = null;
-        Array.Clear(_sectionOrigins);
-        GrowthLevel = 0;
-    }
 }

@@ -13,6 +13,7 @@ namespace SuperMetroid.RenderVerification.Rooms;
 using SuperMetroid.TestSupport.FrameCapture;
 using SuperMetroid.TestSupport.RepositoryInstallation;
 using SuperMetroid.Core.Progression;
+using SuperMetroid.TestSupport.FrameRendering;
 
 /// <summary>Room-local upward elevator handoff using the existing Blue Brinstar regression route.</summary>
 internal static class RetailElevatorReturnTests
@@ -29,20 +30,20 @@ internal static class RetailElevatorReturnTests
     {
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var runtime = RepositoryInstallation.CreateRuntime();
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.FrameBoundary.BeginAcceptedFrame(0);
-        runtime.RoomLoader.InitializeStartingCeresRoom(); runtime.RoomLoader.InitializeCeresStartSamus();
-        var samus = runtime.Player.IntroducedSamus;
+        runtime.RoomLoader.InitializeStartingCeresRoom(); runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        var samus = runtime.Player.Samus;
         samus.CollectedItems |= SamusEquipmentFlags.MorphBall;
         samus.EquippedItems |= SamusEquipmentFlags.MorphBall;
         samus.MaxMissiles = samus.Missiles = 5;
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.MorphBall);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.MorphBall);
         // This persistent native word is carried from the preceding downward ride.
         // Stage only that source state; the door coroutine and destination actor run normally.
-        runtime.Enemies.ElevatorBehavior.SetElevatorStatusForDebugging((ushort)ElevatorActorStatus.Departing);
+        runtime.Enemies.ElevatorBehavior.SetElevatorStatusForDebugging(ElevatorActorStatus.Departing);
         RetailDoorCaptureTests.PublishDoor(runtime, DoorPointers.BlueBrinstarElevatorFromMorphBall);
         var transition = new DoorTransitionState();
-        var audio = new CartridgeAudioState();
+        var audio = AudioQueues.Standalone();
         transition.Begin(runtime);
         int samples = 0, scrolling = 0, arrivalFrames = 0;
         var cameraPositions = new HashSet<ushort>();
@@ -52,38 +53,39 @@ internal static class RetailElevatorReturnTests
             var expected = FrontendScenePixelsAccess.Pixels(runtime.PublishDisplayFrame());
             var capture = GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame())
                 ?? throw new InvalidOperationException("Elevator return omitted its display capture.");
-            var packet = new RenderFrameSnapshot(new(++samples, 1, (ushort)samples), capture);
+            samples++;
+            var packet = new DisplayPacket((ushort)samples, capture);
             PixelComparison.Verify(packet, expected, renderer.RenderForReadback(packet),
                 $"{device.Kind}: upward elevator {phase}, sample={samples}");
         }
         while (transition.IsActive && samples < 512)
         {
             if (transition.Phase == DoorTransitionPhase.WaitForDoorOpeningScroll) scrolling++;
-            transition.Step(runtime, audio, 0, SuperMetroid.Core.Rooms.Doors.LagFreeDoorLoaderProgress.Instance);
+            transition.Step(runtime, audio, 0, SuperMetroid.Core.Compatibility.InstantRoomLoad.Instance);
             Compare(transition.Phase.ToString());
         }
         if (transition.IsActive || scrolling < 12 ||
-            runtime.Room.ActiveRoom?.Definition != RoomHeaderDefinitions.ElevToBlueBrinstar)
+            runtime.Room.ActiveRoom?.Definition != RoomDefinitions.ElevatorToBlueBrinstar)
             throw new InvalidOperationException("Elevator fixture missed its vertical door transition.");
         while (runtime.Enemies.ElevatorBehavior.ElevatorStatus != ElevatorActorStatus.Inactive && arrivalFrames < 1200)
         {
             runtime.StepFrame(0);
             arrivalFrames++;
             cameraPositions.Add(runtime.Room.LoadedCamera.PixelPosition.Y);
-            var actor = runtime.Enemies.SlotTable.Slots.First(slot => slot.EnemyDefinitionPointer == EnemyDefinitionId.Elevator);
+            var actor = runtime.Enemies.Places.InUpdateOrder.First(place => place.Holds(EnemyDefinitionId.Elevator));
             actorPositions.Add(actor.Position.Y.Whole);
             Compare("return");
         }
-        if (runtime.Enemies.ElevatorBehavior.ElevatorStatus != ElevatorActorStatus.Inactive || samus.Control.AlphaLocked ||
+        if (runtime.Enemies.ElevatorBehavior.ElevatorStatus != ElevatorActorStatus.Inactive || samus.Control.InputLocked ||
             cameraPositions.Count < 2 || actorPositions.Count < 2)
             throw new InvalidOperationException("Elevator fixture missed camera/actor movement or control release.");
         for (int tick = 0; tick < 8; tick++) { runtime.StepFrame(0); Compare("settled"); }
         // Preserve the existing cartridge-derived regression endpoint, not a forced
         // screen origin: front-facing Samus selects the room's up-scroller target.
-        ushort expectedCameraY = unchecked((ushort)(samus.Position.Y.Whole - runtime.Room.ActiveRoom.UpScroller));
+        ushort expectedCameraY = unchecked((ushort)(samus.Position.Y.Whole - runtime.Room.ActiveRoom.FallingCameraOffset));
         if (runtime.Room.LoadedCamera.PixelPosition.Y != expectedCameraY || runtime.Room.LoadedCamera.IdealPosition.Y != expectedCameraY ||
-            runtime.BackgroundScroll.Layer1Position.Y != expectedCameraY ||
-            runtime.BackgroundScroll.Bg1Scroll.Y != unchecked((ushort)(expectedCameraY + runtime.BackgroundScroll.Bg1Offset.Y)))
+            runtime.BackgroundScroll.ForegroundPosition.Y != expectedCameraY ||
+            runtime.BackgroundScroll.ForegroundScroll.Y != CoordinateAxis.AsSigned(expectedCameraY))
             throw new InvalidOperationException("Settled elevator camera and BG1 disagree with the room up-scroller target.");
         Console.WriteLine($"{device.Kind}: upward elevator {samples} exact frames, {scrolling} scroll frames, " +
             $"{arrivalFrames} return frames, {cameraPositions.Count} camera positions; control released.");

@@ -1,52 +1,58 @@
 using SuperMetroid.Core.Enemies.Projectiles;
-using SuperMetroid.Core.Programs;
-using D = SuperMetroid.Core.Enemies.OldTourianWall.OldTourianEscapeShaftWallExplosionInstructionProgramDefinitions;
-using Step = SuperMetroid.Core.Programs.AnimationProgramStep<SuperMetroid.Core.Rooms.Plms.OldTourianWallExplosionProgram, int, SuperMetroid.Core.Rooms.Plms.OldTourianWallExplosionCue>;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Animation;
+using D = SuperMetroid.Core.Enemies.OldTourianWall.OldTourianEscapeShaftWallExplosionAnimationDefinitions;
+using Beat = SuperMetroid.Core.Animation.AnimationBeat<SuperMetroid.Core.Enemies.Projectiles.EnemyProjectileFrameId, SuperMetroid.Core.Rooms.RoomObjects.OldTourianWallExplosionCue>;
+using SuperMetroid.Core.Rooms.RoomObjects;
 
 namespace SuperMetroid.Core.Enemies.OldTourianWall;
 
-/// <summary>The old Tourian escape-shaft fake-wall explosion's typed program, in place of its bank-$86 list.</summary>
-internal sealed class OldTourianWallExplosionAnimation(OldTourianWallExplosionProgram program)
-    : EnemyProjectileProgramAnimation<OldTourianWallExplosionProgram, int, OldTourianWallExplosionCue>(program)
+/// <summary>The old Tourian escape-shaft fake-wall explosion's typed animation.</summary>
+/// <param name="owner">The family's cue owner, which carries out the events the animation raises (#2571).</param>
+/// <param name="segment">Where the animation starts.</param>
+internal sealed class OldTourianWallExplosionAnimation(IEnemyProjectileCues<OldTourianWallExplosionCue> owner, OldTourianWallExplosionSegment segment)
+    : EnemyProjectileTypedAnimation<OldTourianWallExplosionSegment, EnemyProjectileFrameId, OldTourianWallExplosionCue>(segment, AllAnimations[segment], EnemyProjectileCueRunner<OldTourianWallExplosionSegment, OldTourianWallExplosionCue>.By(owner))
 {
-    /// <summary>Both programs: the setup, then the counted burst.</summary>
-    internal static AnimationProgramSet<OldTourianWallExplosionProgram, int, OldTourianWallExplosionCue> AllPrograms { get; } = new(
-        new Dictionary<OldTourianWallExplosionProgram, AnimationProgramStep<OldTourianWallExplosionProgram, int, OldTourianWallExplosionCue>[]>
+    /// <summary>
+    /// The segments' beats: the setup that stops the movement, the burst that scatters, plays its sound and shows the six
+    /// pictures of a small explosion, and the deletion after the burst's last picture (#2276).
+    /// </summary>
+    private static AnimationSegments<OldTourianWallExplosionSegment, EnemyProjectileFrameId, OldTourianWallExplosionCue> AllSegments { get; } = new(
+        new Dictionary<OldTourianWallExplosionSegment, Beat[]>
         {
-            [OldTourianWallExplosionProgram.Start] =
+            [OldTourianWallExplosionSegment.Start] =
             [
-                Step.Publish(OldTourianWallExplosionCue.ClearPreInstruction),
-                Step.SetCounter(D.BurstCount),
-                Step.FallInto(OldTourianWallExplosionProgram.Burst),
+                new Beat.Event(OldTourianWallExplosionCue.StopMoving),
             ],
-            [OldTourianWallExplosionProgram.Burst] =
+            [OldTourianWallExplosionSegment.Burst] =
             [
-                Step.Publish(OldTourianWallExplosionCue.Scatter),
-                Step.Publish(OldTourianWallExplosionCue.ExplosionSound),
-                .. Enumerable.Range(0, D.FrameDurations.Length).Select(frame => Step.Show(frame, D.FrameDurations[frame])),
-                Step.RepeatWhileCounting(OldTourianWallExplosionProgram.Burst),
-                Step.Publish(OldTourianWallExplosionCue.Delete),
-                Step.Hold,
+                new Beat.Event(OldTourianWallExplosionCue.Scatter),
+                new Beat.Event(OldTourianWallExplosionCue.ExplosionSound),
+                .. D.Beats.Select(beat => new Beat.Frame(beat.Frame, beat.Duration)),
+            ],
+            [OldTourianWallExplosionSegment.Deletion] =
+            [
+                new Beat.Event(OldTourianWallExplosionCue.Delete),
             ],
         });
 
-    /// <inheritdoc/>
-    private protected override AnimationProgramSet<OldTourianWallExplosionProgram, int, OldTourianWallExplosionCue> Programs => AllPrograms;
-
-    /// <inheritdoc/>
-    private protected override EnemyProjectileFrameId Present(int frame) =>
-        ShownProjectileFrames[frame];
-
-    /// <summary>The projectile frame each frame of the family shows.</summary>
-    internal static IReadOnlyDictionary<int, EnemyProjectileFrameId> ShownProjectileFrames { get; } =
-        new Dictionary<int, EnemyProjectileFrameId>
+    /// <summary>
+    /// The explosion's animation: the setup, the burst once, then the deletion, holding after it; each phase plays its
+    /// segment whole.
+    /// </summary>
+    internal static IReadOnlyDictionary<OldTourianWallExplosionSegment, Animation<OldTourianWallExplosionSegment>> AllAnimations { get; } =
+        new Dictionary<OldTourianWallExplosionSegment, Animation<OldTourianWallExplosionSegment>>
         {
-            [0] = EnemyProjectileFrameId.OldTourianEscapeWallExplosionFrame00,
-            [1] = EnemyProjectileFrameId.OldTourianEscapeWallExplosionFrame01,
-            [2] = EnemyProjectileFrameId.OldTourianEscapeWallExplosionFrame02,
-            [3] = EnemyProjectileFrameId.OldTourianEscapeWallExplosionFrame03,
-            [4] = EnemyProjectileFrameId.OldTourianEscapeWallExplosionFrame04,
-            [5] = EnemyProjectileFrameId.OldTourianEscapeWallExplosionFrame05,
+            [OldTourianWallExplosionSegment.Start] = new(
+            [
+                AllSegments.Whole(OldTourianWallExplosionSegment.Start),
+                AllSegments.Whole(OldTourianWallExplosionSegment.Burst),
+                AllSegments.Whole(OldTourianWallExplosionSegment.Deletion),
+            ], AnimationEnd.Holds),
         };
+
+    /// <inheritdoc/>
+    private protected override AnimationSegments<OldTourianWallExplosionSegment, EnemyProjectileFrameId, OldTourianWallExplosionCue> Segments => AllSegments;
+
+    /// <inheritdoc/>
+    private protected override EnemyProjectileFrameId Present(EnemyProjectileFrameId frame) => frame;
 }

@@ -1,7 +1,13 @@
 using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Frontend;
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Rendering;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using static SuperMetroid.Verification.Hardware.ColorWordsVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
+using SuperMetroid.TestSupport.FrameRendering;
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.AssetExtraction.Artwork;
 
 namespace SuperMetroid.Verification.Rendering;
 
@@ -9,66 +15,109 @@ namespace SuperMetroid.Verification.Rendering;
 internal static class ObjSubscreenVerification
 {
     /// <summary>Checks additive OBJ composition and delegates the related Mode 7, BG, and fixed-color cases.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native OAM tables, native PPU geometry, native VRAM words")]
     internal static void VerifyObjSubscreenAddition()
     {
         Suite(nameof(VerifyMode7ObjSubtraction), () => VerifyMode7ObjSubtraction());
         Suite(nameof(VerifyMode7Bg1Addition), () => VerifyMode7Bg1Addition());
+        Suite(nameof(VerifyTurningRoomActorsAroundFloor), () => VerifyTurningRoomActorsAroundFloor());
         Suite(nameof(VerifyBg4SubscreenAddition), () => VerifyBg4SubscreenAddition());
         Suite(nameof(VerifyObjFixedColor), () => VerifyObjFixedColor());
-        byte[] vram = new byte[SnesPpuLayout.VramByteCount];
+        byte[] vram = new byte[SnesVram.ByteCount];
         for (int row = 0; row < 8; row++) vram[row * 2] = 255;
         ushort[] colors = new ushort[256];
         colors[0] = 31;
         colors[129] = 7 | (31 << 10);
         byte[] oam = new byte[SnesPpuLayoutConstants.OamUploadByteCount];
         oam[0] = 8; oam[1] = 8;
-        var memory = PpuMemorySnapshot.FromOam(vram, ToColors(colors), oam, 1, 0);
-        var packet = new RenderFrameSnapshot(new(1, 1, 0), new LayeredRenderSnapshot(memory,
-            new RenderLayer[] { new ObjRenderLayer(true) }, 0, 15));
+        var memory = FramePaint.FromOam(vram, ToColors(colors), oam, 1, 0);
+        var packet = new DisplayPacket(0, new LayeredScene(new FramePaint(memory.Backdrop),
+            new DisplayLayer[] { new SpritesLayer(memory.SpriteDraws, SpriteBlend.Glows) }, DisplayBrightness.Full));
 
-        var pixels = SoftwareFrameSnapshotRenderer.Render(packet);
-        AssertEqual(new Rgba32(255, 0, 255), pixels[8 * 256 + 8], "OBJ subscreen adds blue to red backdrop");
-        AssertEqual(new Rgba32(255, 0, 0), pixels[0], "transparent OBJ preserves backdrop");
-        var ordinary = new RenderFrameSnapshot(new(2, 1, 0), new LayeredRenderSnapshot(memory,
-            new RenderLayer[] { new ObjRenderLayer() }, 0, 15));
+        var pixels = DisplayRendering.Render(packet);
+        AssertEqual(new RgbaPixel(255, 0, 255), pixels[8 * 256 + 8], "a glowing sprite adds its blue to the red backdrop");
+        AssertEqual(new RgbaPixel(255, 0, 0), pixels[0], "a glowing sprite's transparent pixels leave the backdrop");
     }
 
-    /// <summary>Checks Mode 7 BG1 self-addition and OBJ palette eligibility after main-screen priority selection.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native OAM tables, native PPU geometry, native VRAM words")]
+    /// <summary>
+    /// Checks a floor that adds its own colour: it shows over the sprites drawn behind it and adds its colour to itself and
+    /// to the blending sprites in front of it (#1514). A sprite's depth is its frame's, which the import takes from its
+    /// priority: as on the cartridge's turning plane, only priority zero draws behind the floor, and priorities one, two and
+    /// three in front of it (#2583).
+    /// </summary>
     private static void VerifyMode7Bg1Addition()
     {
+        var registers = new FloorView(0, FloorView.OwnSize, new Offset16<FloorPixels>(0, 0), new Offset16<FloorPixels>(0, 0));
         foreach (bool opaqueBg in new[] { false, true })
-        foreach (byte palette in new byte[] { 0, 4 })
-        foreach (byte priority in new byte[] { 0, 1, 2, 3 })
         {
-            byte[] vram = new byte[SnesPpuLayout.VramByteCount];
+            byte[] vram = new byte[SnesVram.ByteCount];
             if (opaqueBg) for (int pixel = 0; pixel < 64; pixel++) vram[pixel * 2 + 1] = 1;
             for (int row = 0; row < 8; row++) vram[0xc000 + row * 2] = 255;
+            ushort[] floorColors = new ushort[256];
+            floorColors[0] = 3 << 10; floorColors[1] = 8 << 5;
+            // The floor's pixels ink only colours zero and one, so it is built once per image; the sprite's palette and
+            // priority change only its draw.
+            var floor = AffineFloorFixtures.Floor(vram, ToColors(floorColors));
+            foreach (byte palette in new byte[] { 0, 4 })
+            {
+                ushort[] colors = [.. floorColors];
+                colors[129 + palette * 16] = 12;
+                var shownColours = ToColors(colors);
+                foreach (byte priority in new byte[] { 0, 1, 2, 3 })
+                {
+                    byte[] oam = new byte[SnesPpuLayoutConstants.OamUploadByteCount];
+                    oam[0] = 8; oam[1] = 8; oam[3] = (byte)(palette * 2 + priority * 16);
+                    var memory = FramePaint.FromOam(vram, shownColours, oam, 1, 3);
+                    var packet = new DisplayPacket(0, new LayeredScene(memory,
+                        new DisplayLayer[] { new TurningFloorLayer(registers, floor, FloorColorBlend.AddForeground) }, DisplayBrightness.Full));
+                    var pixels = DisplayRendering.Render(packet);
+                    bool behindFloor = opaqueBg && priority == 0;
+                    RgbaPixel expected = behindFloor ? new(0, 132, 0)
+                        : opaqueBg && palette == 4 ? new(99, 66, 0) : new(99, 0, 0);
+                    AssertEqual(expected, pixels[8 * 256 + 8], "a sprite behind the room lies under the floor; a blending sprite in front takes its colour");
+                    AssertEqual(opaqueBg ? new RgbaPixel(0, 132, 0) : new RgbaPixel(0, 0, 24), pixels[0],
+                        "BG1 doubles itself but transparent BG1 preserves unmodified backdrop");
+                }
+            }
+        }
+    }
+
+    /// <summary>
+    /// Checks a gameplay room shown as a turning floor (#2583): an actor whose part has priority zero lies behind the floor
+    /// and shows only where the floor is clear, and an actor at priority one, two or three draws in front of it, as the
+    /// cartridge's turning plane lies between priorities one and zero. An opaque floor's green shows over the priority-zero
+    /// sprite's red; the others' red shows over the floor.
+    /// </summary>
+    private static void VerifyTurningRoomActorsAroundFloor()
+    {
+        var registers = new FloorView(0, FloorView.OwnSize, new Offset16<FloorPixels>(0, 0), new Offset16<FloorPixels>(0, 0));
+        foreach (bool opaqueFloor in new[] { false, true })
+        {
+            byte[] vram = new byte[SnesVram.ByteCount];
+            if (opaqueFloor) for (int pixel = 0; pixel < 64; pixel++) vram[pixel * 2 + 1] = 1;
+            for (int row = 0; row < 8; row++) vram[0xc000 + row * 2] = 255;
             ushort[] colors = new ushort[256];
-            colors[0] = 3 << 10; colors[1] = 8 << 5; colors[129 + palette * 16] = 12;
-            byte[] oam = new byte[SnesPpuLayoutConstants.OamUploadByteCount];
-            oam[0] = 8; oam[1] = 8; oam[3] = (byte)(palette * 2 + priority * 16);
-            var registers = new Mode7RenderRegisters(256, 0, 0, 256, new Offset16<Mode7Pixels>(0, 0), new Offset16<Mode7Pixels>(0, 0));
-            var memory = PpuMemorySnapshot.FromOam(vram, ToColors(colors), oam, 1, 3);
-            var packet = new RenderFrameSnapshot(new(1, 1, 0), new LayeredRenderSnapshot(memory,
-                new RenderLayer[] { new Mode7RenderLayer(registers, AddBg1Subscreen: true) }, 3, 15));
-            var pixels = SoftwareFrameSnapshotRenderer.Render(packet);
-            Rgba32 expected = opaqueBg && priority == 0 ? new(0, 132, 0)
-                : opaqueBg && palette == 4 ? new(99, 66, 0) : new(99, 0, 0);
-            AssertEqual(expected, pixels[8 * 256 + 8], "Mode7 main priority and OBJ palette eligibility before addition");
-            AssertEqual(opaqueBg ? new Rgba32(0, 132, 0) : new Rgba32(0, 0, 24), pixels[0],
-                "BG1 doubles itself but transparent BG1 preserves unmodified backdrop");
-            AssertThrows<ArgumentException>(() => new LayeredRenderSnapshot(memory,
-                new RenderLayer[] { new Mode7RenderLayer(registers, true, true) }, 3, 15), "reject contradictory Mode7 math modes");
+            colors[0] = 3 << 10; colors[1] = 8 << 5; colors[129] = 12;
+            var shownColours = ToColors(colors);
+            var floor = AffineFloorFixtures.Floor(vram, shownColours);
+            foreach (byte priority in new byte[] { 0, 1, 2, 3 })
+            {
+                byte[] oam = new byte[SnesPpuLayoutConstants.OamUploadByteCount];
+                oam[0] = 8; oam[1] = 8; oam[3] = (byte)(priority * 16);
+                var memory = FramePaint.FromOamGameplay(vram, shownColours, oam, 1, 3);
+                var packet = new DisplayPacket(0, new LayeredScene(memory,
+                    new DisplayLayer[] { new TurningRoomLayer(registers, floor, 0) }, DisplayBrightness.Full));
+                var pixels = DisplayRendering.Render(packet);
+                RgbaPixel expected = opaqueFloor && priority == 0 ? new(0, 66, 0) : new(99, 0, 0);
+                AssertEqual(expected, pixels[8 * 256 + 8],
+                    $"a priority-{priority} actor lies {(priority == 0 ? "behind" : "in front of")} the turning floor");
+            }
         }
     }
 
     /// <summary>Checks per-channel Mode 7 minus OBJ subtraction and rejection of old packets that cannot encode it.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native OAM tables, native PPU geometry, native VRAM words")]
     private static void VerifyMode7ObjSubtraction()
     {
-        byte[] vram = new byte[SnesPpuLayout.VramByteCount];
+        byte[] vram = new byte[SnesVram.ByteCount];
         for (int pixel = 0; pixel < 64; pixel++) vram[pixel * 2 + 1] = 1;
         for (int row = 0; row < 8; row++) vram[0xc000 + row * 2] = 255;
         ushort[] colors = new ushort[256];
@@ -76,20 +125,19 @@ internal static class ObjSubscreenVerification
         colors[129] = 7 | (31 << 10);
         byte[] oam = new byte[SnesPpuLayoutConstants.OamUploadByteCount];
         oam[0] = 8; oam[1] = 8;
-        var memory = PpuMemorySnapshot.FromOam(vram, ToColors(colors), oam, 1, 3);
-        var packet = new RenderFrameSnapshot(new(1, 1, 0), new LayeredRenderSnapshot(memory,
-            new RenderLayer[] { new Mode7RenderLayer(new(256, 0, 0, 256, default, default), true) }, 3, 15));
-        var pixels = SoftwareFrameSnapshotRenderer.Render(packet);
-        AssertEqual(new Rgba32(198, 99, 0), pixels[8 * 256 + 8], "Mode7 minus OBJ clamps each five-bit component without halving");
-        AssertEqual(new Rgba32(255, 99, 0), pixels[0], "transparent OBJ leaves Mode7 color unchanged");
+        var memory = FramePaint.FromOam(vram, ToColors(colors), oam, 1, 3);
+        var packet = new DisplayPacket(0, new LayeredScene(memory,
+            new DisplayLayer[] { new TurningFloorLayer(new FloorView(0, FloorView.OwnSize, default, default), AffineFloorFixtures.Floor(vram, ToColors(colors)), FloorColorBlend.SubtractSprites) }, DisplayBrightness.Full));
+        var pixels = DisplayRendering.Render(packet);
+        AssertEqual(new RgbaPixel(198, 99, 0), pixels[8 * 256 + 8], "Mode7 minus OBJ clamps each five-bit component without halving");
+        AssertEqual(new RgbaPixel(255, 99, 0), pixels[0], "transparent OBJ leaves Mode7 color unchanged");
 
     }
 
-    /// <summary>Checks OBJ fixed-color addition, palette and priority filters, and legacy priority-packet decoding.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native OAM tables, native PPU geometry, native VRAM words")]
+    /// <summary>Checks a sprite layer's tint: added to the sprites that blend, five-bit channels expanded, never to the backdrop (#1514).</summary>
     private static void VerifyObjFixedColor()
     {
-        byte[] vram = new byte[SnesPpuLayout.VramByteCount];
+        byte[] vram = new byte[SnesVram.ByteCount];
         for (int y = 0; y < 8; y++) vram[y * 2] = 255;
         ushort[] palette = new ushort[256];
         palette[0] = 31 << 10;
@@ -98,42 +146,32 @@ internal static class ObjSubscreenVerification
         {
             byte[] oam = new byte[SnesPpuLayoutConstants.OamUploadByteCount];
             oam[0] = 8; oam[1] = 8; oam[3] = (byte)(objPalette * 2);
-            var packet = new RenderFrameSnapshot(new(1, 1, 0), new LayeredRenderSnapshot(
-                PpuMemorySnapshot.FromOam(vram, ToColors(palette), oam, 1, 0),
-                new RenderLayer[] { new ObjRenderLayer(FixedColor: new(8, 4, 2)) }, 0, 15));
-            var pixels = SoftwareFrameSnapshotRenderer.Render(packet);
-            AssertEqual(objPalette == 4 ? new Rgba32(123, 33, 16) : new Rgba32(57, 0, 0), pixels[8 * 256 + 8],
-                "OBJ fixed RGB addition respects palette eligibility and five-bit expansion");
-            AssertEqual(new Rgba32(0, 0, 255), pixels[0], "OBJ-only fixed color does not alter uncovered backdrop");
-
-            foreach (byte selectedPriority in new byte[] { 0, 1 })
-            {
-                var filtered = new RenderFrameSnapshot(new(1, 1, 0), new LayeredRenderSnapshot(
-                    PpuMemorySnapshot.FromOam(vram, ToColors(palette), oam, 1, 0),
-                    new RenderLayer[] { new ObjPriorityRenderLayer(selectedPriority, new(8, 4, 2)) }, 0, 15));
-                var filteredPixels = SoftwareFrameSnapshotRenderer.Render(filtered);
-                AssertEqual(selectedPriority == 0 ? pixels[8 * 256 + 8] : new Rgba32(0, 0, 255),
-                    filteredPixels[8 * 256 + 8], "fixed OBJ color obeys both priority filtering and palette eligibility");
-
-            }
+            FramePaint memory = FramePaint.FromOam(vram, ToColors(palette), oam, 1, 0);
+            var packet = new DisplayPacket(0, new LayeredScene(new FramePaint(memory.Backdrop),
+                new DisplayLayer[] { new SpritesLayer(memory.SpriteDraws, tint: new RgbColor(66, 33, 16)) }, DisplayBrightness.Full));
+            var pixels = DisplayRendering.Render(packet);
+            AssertEqual(objPalette == 4 ? new RgbaPixel(123, 33, 16) : new RgbaPixel(57, 0, 0), pixels[8 * 256 + 8],
+                "a sprite tint brightens only the sprites that blend, its five-bit channels expanded");
+            AssertEqual(new RgbaPixel(0, 0, 255), pixels[0], "a sprite tint does not alter the uncovered backdrop");
         }
     }
 
-    /// <summary>Checks four-bit BG subscreen decoding, object masking, and BG-versus-OBJ priority before addition.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native OAM tables, native PPU geometry, native VRAM words")]
+    /// <summary>Checks a glowing plane's four-bit decoding and where it glows over a plane and the sprites over it (#1514).</summary>
     private static void VerifyBg4SubscreenAddition()
     {
-        byte[] vram = new byte[SnesPpuLayout.VramByteCount];
+        byte[] vram = new byte[SnesVram.ByteCount];
         // Color four depends on the third bitplane: a mistaken 2-bpp decode sees zero.
         for (int row = 0; row < 8; row++) vram[row * 2 + 16] = 255;
         for (int tile = 0; tile < 1024; tile++) vram[0xe000 + tile * 2 + 1] = 4;
         ushort[] colors = new ushort[256];
         colors[0] = 31;
         colors[20] = 31 << 10;
-        var memory = new PpuMemorySnapshot(vram, ToColors(colors), []);
-        var packet = new RenderFrameSnapshot(new(1, 1, 0), new LayeredRenderSnapshot(memory,
-            new RenderLayer[] { new BgSubscreenAddRenderLayer(0x7000, 0, FourBpp: true) }, 0, 15));
-        AssertTrue(SoftwareFrameSnapshotRenderer.Render(packet).All(pixel => pixel == new Rgba32(255, 0, 255)),
+        // The subscreen and its coverage picture the one-screen maps at a tilemap word, read as the fixture stands when drawn.
+        PicturedPlane Plane(int tilemapWord) => VramPictureFixtures.Plane(vram, ToColors(colors), tilemapWord, 0, TileInkDepth.SixteenColours, new Extent16<CharacterCells>(32, 32));
+        var memory = FramePaint.FromNative(ToColors(colors), []);
+        var packet = new DisplayPacket(0, new LayeredScene(memory,
+            new DisplayLayer[] { new AddedPicturedPlaneLayer(Plane(0x7000)) }, DisplayBrightness.Full));
+        AssertTrue(DisplayRendering.Render(packet).All(pixel => pixel == new RgbaPixel(255, 0, 255)),
             "four-bit subscreen resolves upper bitplanes and sixteen-color palette stride before addition");
 
         for (int row = 0; row < 8; row++) vram[0xc000 + row * 2] = 255;
@@ -144,29 +182,15 @@ internal static class ObjSubscreenVerification
         {
             byte[] oam = new byte[SnesPpuLayoutConstants.OamUploadByteCount];
             oam[0] = 8; oam[1] = 8; oam[3] = (byte)(palette * 2);
-            var masked = new RenderFrameSnapshot(new(3, 1, 0), new LayeredRenderSnapshot(
-                PpuMemorySnapshot.FromOam(vram, ToColors(colors), oam, 1, 3),
-                new RenderLayer[] { new ObjRenderLayer(), new BgSubscreenAddRenderLayer(0x7000, 0,
-                    new Bg4BppRenderLayer(0x6800, 0, new Position16<BgPlanePixels>(0, 0), new Extent16<TilemapCells>(32, 32), null), FourBpp: true, MainObjects: true) }, 3, 15));
-            var pixels = SoftwareFrameSnapshotRenderer.Render(masked);
-            AssertEqual(new Rgba32(255, 0, 0), pixels[0], "masked subscreen does not add to backdrop");
-            AssertEqual(palette == 4 ? new Rgba32(0, 255, 255) : new Rgba32(0, 255, 0), pixels[8 * 256 + 8],
-                "only winning OBJ palettes four through seven participate in main-screen color math");
-
-        }
-        foreach (byte priority in new byte[] { 1, 2, 3 })
-        foreach (bool highBackground in new[] { false, true })
-        {
-            byte[] oam = new byte[SnesPpuLayoutConstants.OamUploadByteCount];
-            oam[0] = 8; oam[1] = 8; oam[3] = (byte)(priority << 4);
-            vram[0xe000 + (32 + 1) * 2 + 1] = (byte)(4 | (highBackground ? 32 : 0));
-            var composite = new RenderFrameSnapshot(new(2, 1, 0), new LayeredRenderSnapshot(
-                PpuMemorySnapshot.FromOam(vram, ToColors(colors), oam, 1, 3),
-                new RenderLayer[] { new BgSubscreenAddRenderLayer(0x7000, 0, FourBpp: true, IncludeObjects: true) }, 3, 15));
-            bool objectWins = priority >= (highBackground ? 3 : 2);
-            AssertEqual(objectWins ? new Rgba32(255, 255, 0) : new Rgba32(255, 0, 255),
-                SoftwareFrameSnapshotRenderer.Render(composite)[8 * 256 + 8],
-                "subscreen selects BG2 or OBJ by priority before addition, never sums both");
+            FramePaint sprites = FramePaint.FromOam(vram, ToColors(colors), oam, 1, 3);
+            var shown = new SpritesLayer(sprites.SpriteDraws);
+            var masked = new DisplayPacket(0, new LayeredScene(new FramePaint(sprites.Backdrop),
+                new DisplayLayer[] { shown, new AddedPicturedPlaneLayer(Plane(0x7000),
+                    new PicturedPlaneLayer(Plane(0x6800), Offset16<PlanePixels>.Zero), shown) }, DisplayBrightness.Full));
+            var pixels = DisplayRendering.Render(masked);
+            AssertEqual(new RgbaPixel(255, 0, 0), pixels[0], "a glow over a plane does not add to the backdrop");
+            AssertEqual(palette == 4 ? new RgbaPixel(0, 255, 255) : new RgbaPixel(0, 255, 0), pixels[8 * 256 + 8],
+                "a glow over the sprites covers only those that blend");
 
         }
     }

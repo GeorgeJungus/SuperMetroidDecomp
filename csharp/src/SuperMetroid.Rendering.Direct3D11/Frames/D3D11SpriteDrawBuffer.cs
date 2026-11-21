@@ -1,35 +1,45 @@
 using SuperMetroid.Core;
 using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Spatial;
 using Vortice.Direct3D11;
 
 namespace SuperMetroid.Rendering.Direct3D11.Frames;
 
 /// <summary>
-/// The shader's <c>SpriteDraws</c> buffer: one frame's whole-frame sprite draws packed as Objects.hlsli reads them.
-/// Word 0 holds the part count, then three words per part in front-to-back order, then each bound artwork's
-/// characters once. The GPU buffer grows to fit the largest frame seen.
+/// The shaders' <c>SpriteDraws</c> buffer (#1408, #1512): one frame's whole-frame sprite draws, each an instanced quad that
+/// Sprites.hlsl draws from its image in the image texture. Word 0 holds the record count, then six words per draw in
+/// front-to-back order (position, extent, flags with the draw's depth among the room's layers (#1514), the image's place in
+/// the texture, the first colour word, the first corpse-row word), then, for each draw whose shading changes its picture's colours, the colour of each of its
+/// sheet's colour keys under that shading (#1633), then, for each rotting corpse's draw (#1539), its table of rows: the image row each
+/// of the image's rows shows across the whole image, or <see cref="ClearedRow"/> where the rot has cleared it. Which of a sprite's pixels blend
+/// is what its frame and its sheet's blend map say (#1633), or every pixel where its shading blends. The GPU buffer grows to fit the largest frame seen.
 /// </summary>
 internal sealed class D3D11SpriteDrawBuffer : IDisposable
 {
-    /// <summary>Words of the header holding the part count.</summary>
+    /// <summary>Words of the header holding the record count.</summary>
     private const int HeaderWords = 1;
-    /// <summary>Words per packed part: position, shape and flags, first character word.</summary>
-    private const int PartWords = 3;
-    /// <summary>Words per four-bit planar character.</summary>
-    private const int CharacterWords = SpriteArtwork.CharacterByteCount / sizeof(uint);
+    /// <summary>Words per packed record: position, extent, flags, the image's place, first colour word, first corpse-row word.</summary>
+    private const int RecordWords = 6;
+    /// <summary>A rotting-row word naming a row the rot has cleared, which draws nothing.</summary>
+    private const uint ClearedRow = uint.MaxValue;
     /// <summary>Allocation for a frame with no or few draws; larger frames grow it.</summary>
     private const int InitialWords = 1024;
-    /// <summary>Flags-byte bit mirroring a part horizontally (shape-word bit 16).</summary>
-    private const byte FlipXFlag = 1;
-    /// <summary>Flags-byte bit mirroring a part vertically (shape-word bit 17).</summary>
-    private const byte FlipYFlag = 2;
-    /// <summary>Flags-byte position of the three-bit OBJ palette (shape-word bits 18..20).</summary>
-    private const int PaletteShift = 2;
-    /// <summary>Flags-byte position of the two-bit priority (shape-word bits 21..22).</summary>
-    private const int PriorityShift = 5;
+    /// <summary>Flags bit mirroring a record horizontally.</summary>
+    private const uint FlipXFlag = 1;
+    /// <summary>Flags bit mirroring a record vertically.</summary>
+    private const uint FlipYFlag = 2;
+    /// <summary>Flags bit marking a draw whose pixels show the colours its shading gives their keys rather than their own.</summary>
+    private const uint RecolourFlag = 1 << 9;
+    /// <summary>Flags bit marking a draw whose shading blends over every part (#1512).</summary>
+    private const uint ShadingBlendsFlag = 1 << 10;
+    /// <summary>Where the flags keep the draw's depth among the room's layers (#1514), two bits; Sprites.hlsl's SpriteDepthShift.</summary>
+    private const int DepthShift = 3;
 
     /// <summary>Device that owns the buffer.</summary>
     private readonly ID3D11Device device;
+
+    /// <summary>The colour each key of each shaded draw's sheet shows, as the last <see cref="Pack"/> packed them; reused across frames.</summary>
+    private readonly List<RgbColor[]?> shadedColours = [];
 
     /// <summary>Creates the initial buffer on the render owner's device.</summary>
     internal D3D11SpriteDrawBuffer(ID3D11Device device)
@@ -44,48 +54,126 @@ internal sealed class D3D11SpriteDrawBuffer : IDisposable
     internal ID3D11Buffer Buffer { get; private set; }
     /// <summary>Shader view bound at register t1.</summary>
     internal ID3D11ShaderResourceView View { get; private set; }
+    /// <summary>The draws the last <see cref="Pack"/> packed.</summary>
+    internal int Count { get; private set; }
 
-    /// <summary>Packs a frame's draws in emission order, growing the buffer first when they do not fit.</summary>
-    internal void Pack(ReadOnlySpan<SpriteDraw> draws)
+    /// <summary>Adds the image each draw shows to <paramref name="needed"/>.</summary>
+    internal static void Collect(ReadOnlySpan<ImageSpriteDraw> draws, ISet<SpriteSheetFrame> needed)
     {
-        int parts = 0;
-        var artworkWords = new Dictionary<SpriteArtwork, int>(ReferenceEqualityComparer.Instance);
-        foreach (SpriteDraw draw in draws)
-            parts += draw.Frame.Parts.Length;
-        int words = HeaderWords + parts * PartWords;
-        foreach (SpriteDraw draw in draws)
-            if (artworkWords.TryAdd(draw.Artwork, words))
-                words += draw.Artwork.CharacterCount * CharacterWords;
+        foreach (ImageSpriteDraw draw in draws)
+            needed.Add(draw.Image);
+    }
+
+    /// <summary>
+    /// Packs the draws in the order given, each at its depth among the room's layers (#1514), growing the buffer first when
+    /// they do not fit.
+    /// </summary>
+    /// <param name="draws">The frame's draws, each naming its shading.</param>
+    /// <param name="depths">The depth each draw is packed at.</param>
+    /// <param name="atlas">The texture holding every image the draws show.</param>
+    /// <exception cref="ArgumentException">The depths are not one for each draw.</exception>
+    internal void Pack(ReadOnlySpan<ImageSpriteDraw> draws, ReadOnlySpan<ActorDepth> depths, D3D11ImageAtlas atlas)
+    {
+        if (depths.Length != draws.Length)
+            throw new ArgumentException("Each packed sprite draw needs its depth.", nameof(depths));
+        int words = HeaderWords + draws.Length * RecordWords;
+        shadedColours.Clear();
+        foreach (ImageSpriteDraw image in draws)
+        {
+            // A draw in its picture's own colours shows the image's pixels as they are and packs no colours.
+            RgbColor[]? keyColours = image.Shading.IsStandard ? null : image.Shading.KeyColours(image.Image.Sheet, D3D11ColourBlend.Instance);
+            shadedColours.Add(keyColours);
+            words += (keyColours?.Length ?? 0) + CorpseRotWords(image);
+        }
         if (words > Upload.Length)
         {
             Dispose();
             Create(Math.Max(words, Upload.Length * 2));
         }
-
         Span<uint> upload = Upload;
-        upload.Clear();
-        upload[0] = (uint)parts;
+        upload[0] = (uint)draws.Length;
+        Count = draws.Length;
         int record = HeaderWords;
-        foreach (SpriteDraw draw in draws)
+        int colourWords = HeaderWords + draws.Length * RecordWords;
+        // Each rotting corpse's table of rows follows every draw's colours.
+        int rowWords = colourWords;
+        foreach (RgbColor[]? keyColours in shadedColours)
+            rowWords += keyColours?.Length ?? 0;
+        for (int index = 0; index < draws.Length; index++)
         {
-            int artwork = artworkWords[draw.Artwork];
-            for (int index = 0; index < draw.Frame.Parts.Length; index++)
+            ImageSpriteDraw image = draws[index];
+            int colours = 0;
+            if (shadedColours[index] is { } keyColours)
             {
-                SpriteScreenPart part = draw.Place(index);
-                upload[record] = D3D11ConstantPacking.Halves(unchecked((ushort)part.Position.X), unchecked((ushort)part.Position.Y));
-                byte flags = (byte)((part.FlipX ? FlipXFlag : 0) | (part.FlipY ? FlipYFlag : 0)
-                    | part.Palette << PaletteShift | part.Priority << PriorityShift);
-                upload[record + 1] = D3D11ConstantPacking.Bytes(checked((byte)part.Size.X), checked((byte)part.Size.Y), flags, 0);
-                upload[record + 2] = (uint)(artwork + part.Character * CharacterWords);
-                record += PartWords;
+                colours = colourWords;
+                for (int key = 0; key < keyColours.Length; key++)
+                {
+                    RgbaPixel shown = keyColours[key].ToRgbaPixel();
+                    upload[colourWords + key] = D3D11ConstantPacking.Bytes(shown.R, shown.G, shown.B, byte.MaxValue);
+                }
+                colourWords += keyColours.Length;
             }
+            int rows = 0;
+            if (CorpseRotOf(image) is { } rot)
+            {
+                rows = rowWords;
+                for (int row = 0; row < rot.Rows; row++)
+                    upload[rowWords + row] = rot.Shown(row) is int shown ? (uint)shown : ClearedRow;
+                rowWords += CorpseRotWords(image);
+            }
+            PackImage(upload.Slice(record, RecordWords), image, depths[index], atlas.Place(image.Image), colours, rows);
+            record += RecordWords;
         }
-        foreach ((SpriteArtwork artwork, int offset) in artworkWords)
-            System.Runtime.InteropServices.MemoryMarshal.Cast<byte, uint>(artwork.Characters)
-                .CopyTo(upload[offset..]);
     }
 
-    /// <summary>Creates the GPU buffer, its view and the CPU words for <paramref name="words"/> words.</summary>
+    /// <summary>
+    /// Packs one image draw: its screen rectangle, mirroring, recolouring and depth, its image's place in the texture, for a
+    /// recoloured draw its colours' first word, and for a rotting corpse's draw its rows' first word; zero names none,
+    /// since the header holds word zero.
+    /// </summary>
+    private static void PackImage(Span<uint> record, ImageSpriteDraw draw, ActorDepth depth, uint place, int colourWords, int rowWords)
+    {
+        Offset16<ScreenPixels> corner = draw.Corner;
+        SpriteSheetFrame frame = draw.Image;
+        record[0] = D3D11ConstantPacking.Halves(unchecked((ushort)corner.X), unchecked((ushort)corner.Y));
+        record[1] = D3D11ConstantPacking.Halves(frame.Size.X, frame.Size.Y);
+        record[2] = ((draw.Mirror & SpriteMirror.Horizontal) != 0 ? FlipXFlag : 0) | ((draw.Mirror & SpriteMirror.Vertical) != 0 ? FlipYFlag : 0)
+            | (colourWords != 0 ? RecolourFlag : 0) | (ShadingBlends(draw) ? ShadingBlendsFlag : 0)
+            | D3D11FrameRenderer.DepthWord(depth) << DepthShift;
+        record[3] = place;
+        record[4] = (uint)colourWords;
+        record[5] = (uint)rowWords;
+    }
+
+    /// <summary>
+    /// How a rotting corpse's <paramref name="draw"/> shows its image (#1539): one table of rows as tall as its image; none
+    /// for any other draw.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The table is not as tall as the image.</exception>
+    private static CorpseRotPicture? CorpseRotOf(ImageSpriteDraw draw)
+    {
+        if (draw.CorpseRot is not { } rot)
+            return null;
+        return rot.Rows == draw.Image.Size.Y ? rot
+            : throw new InvalidDataException($"Sprite draw {draw} shows {rot.Rows} rotting rows over an image {draw.Image.Size.Y} rows tall.");
+    }
+
+    /// <summary>The words a rotting corpse's <paramref name="draw"/> packs: a word for each of its rows; none for any other draw.</summary>
+    private static int CorpseRotWords(ImageSpriteDraw draw) => CorpseRotOf(draw) is { } rot ? rot.Rows : 0;
+
+    /// <summary>Whether a shade of <paramref name="draw"/>'s shading blends over the draw's every part.</summary>
+    private static bool ShadingBlends(ImageSpriteDraw draw)
+    {
+        foreach (PictureShade shade in draw.Shading.Shades)
+        {
+            if (draw.Image.Sheet.Shades.TryGetValue(shade, out PictureRecolouring? recolouring) && recolouring.Blends)
+                return true;
+        }
+        return false;
+    }
+
+
+    /// <summary>Allocates the GPU buffer, its view and the CPU upload words.</summary>
     [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(Buffer), nameof(View), nameof(Upload))]
     private void Create(int words)
     {

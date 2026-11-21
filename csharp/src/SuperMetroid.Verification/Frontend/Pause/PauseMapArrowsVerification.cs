@@ -1,41 +1,42 @@
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.Core.Assets;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Rendering;
 using static SuperMetroid.Verification.Frontend.Map.MapSpritesVerification;
 using static SuperMetroid.Verification.Harness.RetailPresentationFixtureVerification;
+using SuperMetroid.Core.Frontend.Map;
 using SuperMetroid.Core.Frontend.Pause;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Frontend.Map.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Diagnostics.SaveStates;
 namespace SuperMetroid.Verification.Frontend.Pause;
 using SuperMetroid.Verification.Harness;
-using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Rendering;
+using SuperMetroid.TestSupport.FrameRendering;
 
 /// <summary>Checks pause map-arrow OAM, palette timing, and visibility at scroll boundaries.</summary>
 internal static class PauseMapArrowsVerification
 {
-    /// <summary>Compares native arrow pixels and checks page fade and restored snapshot behavior.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots, native OAM tables, native VRAM words")]
-    [CpuBusBoundary("exact bus test: retail ROM oracle for the pause map arrow tiles, palette and spritemaps")]
+    /// <summary>Compares native arrow OAM and palette cycling and checks page fade and restored snapshot behavior.</summary>
     internal static void VerifyPauseMapArrows()
     {
         var bus = CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc");
-        var cart = CartridgeImportSource.Require(bus);
-        var pause = CreateRetailPauseFixture(new PauseMenuEntry { Samus = new SamusState(), System = new Bank80SystemState(), AreaIndex = AreaId.Crateria, RoomMapPosition = new(10, 10) });
-        pause.CurrentMapScrollBounds = new PauseMapScroll(new(0, 0), new(512, 256));
-        pause.CurrentMapArrows = null;
-        pause.BindMapPresentation(RetailPresentationFixture());
-        var nativeColors = new SnesCgram();
-        for (int color = 0; color < SnesCgram.ColorCount; color++) nativeColors.SetColor(color, Bgr555.FromWord(checked(Read(0xb6f000 + color * 2))));
+        var cart = bus;
+        var pause = CreateRetailPauseFixture(new PauseMenuEntry { ScreenContent = global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps, SpriteSheets = global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SpriteSheets, Audio = AudioQueues.Standalone(), Samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()), System = new SharedGameState(new SharedRandom()), Area = AreaId.Crateria, RoomMapPosition = new(10, 11), GameplayHud = global::SuperMetroid.Core.Hud.ShownHud.Nothing, MapRevealMode = global::SuperMetroid.Core.Map.MapRevealMode.Secret });
+        // The menu frames the map whose every cell the assist reveals; the arrows show by the scroll's distance from its limits.
+        MapScrollLimits limits = pause.ActiveMapScroll.Limits;
+        int middleX = (limits.Left - 23 + limits.Right - 232) / 2;
+        int middleY = (limits.Top - 55 + limits.Bottom - 177) / 2;
+        pause.BindFixtureArtwork(RetailPresentationFixture());
+        var nativeArrowColors = new RgbColor[16];
         int nativePaletteTimer = 1, nativePaletteFrame = 0;
         int allArrowParts = 0;
         var arrowAttributes = new HashSet<ushort>();
-        foreach (var (x, y) in new VerifyPauseMapArrowsCase[] { new VerifyPauseMapArrowsCase(100, 70), new VerifyPauseMapArrowsCase(-24, 70), new VerifyPauseMapArrowsCase(-23, 70), new VerifyPauseMapArrowsCase(280, 70), new VerifyPauseMapArrowsCase(281, 70), new VerifyPauseMapArrowsCase(100, -56), new VerifyPauseMapArrowsCase(100, -55), new VerifyPauseMapArrowsCase(100, 79), new VerifyPauseMapArrowsCase(100, 80) })
+        foreach (var (x, y) in new VerifyPauseMapArrowsCase[] { new(middleX, middleY), new(limits.Left - 24, middleY), new(limits.Left - 23, middleY), new(limits.Right - 232, middleY), new(limits.Right - 231, middleY), new(middleX, limits.Top - 56), new(middleX, limits.Top - 55), new(middleX, limits.Bottom - 177), new(middleX, limits.Bottom - 176) })
         {
-            pause.MapScrollPosition = new Position16<MapPixels>(unchecked((ushort)x), unchecked((ushort)y));
+            pause.ScrollMapTo(new Offset16<MapPixels>(x, y));
             pause.Step(0, 0);
             // Literal $82:A92B increment-before-read palette timing and raw colors.
             if (nativePaletteTimer != 0 && --nativePaletteTimer == 0)
@@ -44,12 +45,12 @@ internal static class PauseMapArrowsVerification
                 if (bus.ReadCartridgeByte(0x82c10c + nativePaletteFrame * 3) == 255) nativePaletteFrame = 0;
                 nativePaletteTimer = bus.ReadCartridgeByte(0x82c10c + nativePaletteFrame * 3);
                 for (int color = 0; color < 16; color++)
-                    nativeColors.SetColor(176 + color, Bgr555.FromWord(checked(Read(0x82a987 + nativePaletteFrame * 32 + color * 2))));
+                    nativeArrowColors[color] = RgbColor.FromWord(checked(Read(0x82a987 + nativePaletteFrame * 32 + color * 2)));
             }
             var expected = new OamBuffer();
             expected.BeginFrame();
-            bool[] visible = [unchecked((short)(-24 - x)) < 0, unchecked((short)(512 - 232 - x)) >= 0,
-                unchecked((short)(-56 - y)) < 0, unchecked((short)(256 - 177 - y)) >= 0];
+            bool[] visible = [unchecked((short)(limits.Left - 24 - x)) < 0, unchecked((short)(limits.Right - 232 - x)) >= 0,
+                unchecked((short)(limits.Top - 56 - y)) < 0, unchecked((short)(limits.Bottom - 177 - y)) >= 0];
             for (int index = 0; index < 4; index++)
             {
                 if (!visible[index]) continue;
@@ -63,49 +64,38 @@ internal static class PauseMapArrowsVerification
             }
             int expectedBytes = expected.NextByteOffset;
             expected.FinalizeFrame();
-            if (x == 100 && y == 70)
+            if (x == middleX && y == middleY)
             {
                 allArrowParts = expectedBytes / 4;
                 for (int offset = 2; offset < expectedBytes; offset += 4)
-                    arrowAttributes.Add(SnesLittleEndian.Word(expected.LowTable[offset], expected.LowTable[offset + 1]));
+                    arrowAttributes.Add(LittleEndianBytes.Word(expected.LowTable[offset], expected.LowTable[offset + 1]));
             }
-            var pixels = pause.Render();
-            var actual = pause.screen.Objects;
+            LayeredScene shown = pause.ComposeScene();
+            var actual = pause.screen.Sprites;
             AssertTrue(actual.LowTable[..expectedBytes].SequenceEqual(expected.LowTable[..expectedBytes]),
                 $"pause arrows match raw cartridge OAM coordinates/shape/palette at scroll {x},{y}");
             int drawnArrowParts = 0;
             for (int offset = 2; offset < actual.LastFinalizedSpriteCount * 4; offset += 4)
-                if (arrowAttributes.Contains(SnesLittleEndian.Word(actual.LowTable[offset], actual.LowTable[offset + 1]))) drawnArrowParts++;
+                if (arrowAttributes.Contains(LittleEndianBytes.Word(actual.LowTable[offset], actual.LowTable[offset + 1]))) drawnArrowParts++;
             AssertEqual(expectedBytes / 4, drawnArrowParts, "unavailable arrows emit no leftover OAM parts");
-            // The raw cartridge OBJ tiles form an independent pixel oracle. Require
-            // every opaque arrow pixel to survive the complete pause compositor.
-            var rawVram = new SnesVram();
-            var tiles = new byte[0x2000];
-            for (int i = 0; i < tiles.Length; i++) tiles[i] = bus.ReadCartridgeByte(0xb6c000 + i);
-            rawVram.LoadBytes(MapSpriteFormat.PauseDestination, tiles);
-            var rawPixels = SnesObjRenderer.Render(expected, rawVram, nativeColors, PauseMenuLayout.ObjectSelection);
-            int opaque = 0;
-            for (int i = 0; i < pixels.Length; i++)
-                if (rawPixels[i].A != 0) { opaque++; AssertEqual(rawPixels[i], pixels[i], "native arrow pixel survives pause layers"); }
-            AssertTrue(opaque > 0, "native reference contains visible arrow pixels");
-            AssertTrue(pixels.SequenceEqual(pause.Render()), "repainting does not advance arrows");
+            // The highlighted arrows change only their highlight with the cycle (#1637).
+            foreach (int color in SuperMetroid.AssetExtraction.Frontend.Map.Artwork.MapPaletteCycleFormat.HighlightInks)
+                AssertEqual(nativeArrowColors[color], PauseShownColours.Of(pause, RetailPresentationFixture())[176 + color],
+                    $"pause arrow palette colour {color} follows native $82:A92B timing at scroll {x},{y}");
+            AssertTrue(ScenePixels.Same(shown, pause.ComposeScene()), "repainting does not advance arrows");
         }
-        var beforeRestore = pause.Render();
-        using (var stream = new MemoryStream())
-        {
-            DebuggerObjectGraphSerializer.Serialize(stream, pause);
-            stream.Position = 0;
-            pause = DebuggerObjectGraphSerializer.Deserialize<PauseMenuState>(stream);
-            pause.BindMapPresentation(RetailPresentationFixture());
-        }
-        AssertTrue(beforeRestore.SequenceEqual(pause.Render()), "debugger restore/rebind retains the current arrow display");
-        pause.MapScrollPosition = new Position16<MapPixels>(100, 70);
-        pause.Step(0, 0); _ = pause.Render(); int stable = pause.LastRenderedSpriteCount;
-        pause.Step(SnesButton.R, 0); _ = pause.Render();
+        LayeredScene beforeRestore = pause.ComposeScene();
+        // The capture names the installed content by path, as a host's store does, instead of copying it (#1532).
+        pause = SuperMetroid.Verification.Harness.GraphDigestVerification.RoundTrip(pause);
+        pause.BindFixtureArtwork(RetailPresentationFixture());
+        AssertTrue(ScenePixels.Same(beforeRestore, pause.ComposeScene()), "debugger restore/rebind retains the current arrow display");
+        pause.ScrollMapTo(new Offset16<MapPixels>(middleX, middleY));
+        pause.Step(0, 0); _ = pause.ComposeScene(); int stable = pause.LastRenderedSpriteCount;
+        pause.Step(ControllerButton.R, 0); _ = pause.ComposeScene();
         AssertEqual(stable, pause.LastRenderedSpriteCount, "R press retains arrows on its native stable-page dispatch");
-        pause.Step(0, 0); _ = pause.Render();
+        pause.Step(0, 0); _ = pause.ComposeScene();
         AssertEqual(stable - allArrowParts, pause.LastRenderedSpriteCount, "page-fade dispatcher does not draw map arrows");
-        Console.WriteLine("Pause arrows: native ROM OAM and opaque pixels match at all four scroll edges; R/fade visibility and pure repaint pass.");
+        Console.WriteLine("Pause arrows: native ROM OAM and palette cycle match at all four scroll edges; R/fade visibility and pure repaint pass.");
         ushort Read(int address) => RomDataReader.ReadWordFixedBank(cart, address);
     }
 

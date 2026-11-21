@@ -1,4 +1,3 @@
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Audio.Synthesis;
@@ -26,35 +25,34 @@ internal static class SpcSoundLibrary2PointersVerification
     internal static void VerifySpcSoundStream3(ISnesAddressSpace rom) => VerifySpcSoundStreams(rom, 2, 47, 0xcfba97);
 
     /// <summary>Compares native pointers and command bounds, then checks driver acknowledgement and rejection timing.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for SPC sound streams")]
     private static void VerifySpcSoundStreams(ISnesAddressSpace rom, int library, int count, int source)
     {
-        AssertEqual(count, SpcSoundEffectTables.CommandCount(library), "native sound command extent");
+        AssertEqual(count, SpcSoundEffectTables.CommandCount(SuperMetroid.AssetExtraction.Audio.SoundLibraryNumbers.FromDriverIndex(library)), "native sound command extent");
         for (int command = 1; command <= count; command++)
         {
             int address = source + (command - 1) * sizeof(ushort);
-            ushort native = CartridgeImportSource.Require(rom).ReadCartridgeWord(address);
-            AssertEqual(native, SpcSoundEffectTables.StreamPointer(library, command), "original sound stream dispatch");
+            ushort native = rom.ReadCartridgeWord(address);
+            AssertEqual(native, SpcSoundEffectTables.StreamPointer(SuperMetroid.AssetExtraction.Audio.SoundLibraryNumbers.FromDriverIndex(library), command), "original sound stream dispatch");
         }
         foreach (int invalid in new[] { int.MinValue, -1, 0, count + 1, 256, int.MaxValue })
-            AssertThrows<ArgumentOutOfRangeException>(() => SpcSoundEffectTables.StreamPointer(library, invalid), "unsupported stream command");
+            AssertThrows<ArgumentOutOfRangeException>(() => SpcSoundEffectTables.StreamPointer(SuperMetroid.AssetExtraction.Audio.SoundLibraryNumbers.FromDriverIndex(library), invalid), "unsupported stream command");
         foreach (int invalid in new[] { int.MinValue, -1, 3, int.MaxValue })
         {
-            AssertThrows<ArgumentOutOfRangeException>(() => SpcSoundEffectTables.StreamPointer(invalid, 1), "unsupported stream library");
-            AssertThrows<ArgumentOutOfRangeException>(() => SpcSoundEffectTables.CommandCount(invalid), "unsupported command-count library");
+            AssertThrows<ArgumentOutOfRangeException>(() => SpcSoundEffectTables.StreamPointer((SuperMetroid.Core.Audio.SoundEffectLibrary)99, 1), "unsupported stream library");
+            AssertThrows<ArgumentOutOfRangeException>(() => SpcSoundEffectTables.CommandCount((SuperMetroid.Core.Audio.SoundEffectLibrary)99), "unsupported command-count library");
         }
 
         short[] pcm = new short[SpcDriverDefinitions.HostStereoFramesPerVideoFrame * 2];
         var zero = new PortDrivenSpcPlayer();
-        zero.WritePort(ApuPorts.ForSoundLibrary(library), 0);
+        zero.RequestSound(library, 0);
         zero.GenerateFrame(pcm);
-        AssertEqual((byte)0, zero.ReadPort(ApuPorts.ForSoundLibrary(library)),
+        AssertEqual((byte)0, zero.Acknowledgement(library),
             "zero sound command is a valid acknowledged no-sound sentinel");
 
         // #1269: the driver reads a request on one service and dispatches it on the next, so
         // the undefined command is rejected on the second frame, before its stream dispatch.
         var invalidPlayer = new PortDrivenSpcPlayer();
-        invalidPlayer.WritePort(ApuPorts.ForSoundLibrary(library), (byte)(count + 1));
+        invalidPlayer.RequestSound(library, (byte)(count + 1));
         invalidPlayer.GenerateFrame(pcm);
         AssertThrows<InvalidDataException>(() => invalidPlayer.GenerateFrame(pcm),
             "runtime rejects the first undefined sound command before stream dispatch");

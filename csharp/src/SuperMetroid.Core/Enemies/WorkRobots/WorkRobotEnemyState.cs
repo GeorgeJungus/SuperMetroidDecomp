@@ -1,46 +1,31 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 namespace SuperMetroid.Core.Enemies.WorkRobots;
 
 /// <summary>
-/// The state of bank-$A8's Work Robot: the laser velocity is a signed 8.8 value and the falling speed a signed 16.16
-/// value. The values the cartridge keeps in the enemy's common record are emptied with it when the enemy is killed
-/// (<see cref="ClearWithRecord"/>).
+/// The state of a powered Work Robot (#2179): the way it faces, its laser cooldown and its fall. An unpowered robot keeps
+/// <see cref="UnpoweredWorkRobotEnemyState"/> instead.
 /// </summary>
 public sealed class WorkRobotEnemyState
 {
-    /// <summary>Where the typed animation (#641) resumes, in place of the native instruction pointer.</summary>
-    internal AnimationProgramCursor<WorkRobotProgram> Program { get; set; }
+    /// <summary>The animation the enemy plays and where it stands in it (#1600).</summary>
+    internal AnimationPlayback<WorkRobotSegment> Playback { get; set; }
+
+    /// <summary>The way the robot faces, which its walking steps and ledges set and its lasers fly (#1845).</summary>
+    public HorizontalDirection Facing { get; internal set; }
 
     /// <summary>
-    /// True only when definition $E8FF saw the area's boss bit during initialization. Definition $E8FF can therefore
-    /// own a deactivated state before Phantoon is defeated.
+    /// The wait before the robot's next laser (#2380): its steps and laser tries count it down, stopping at zero, and a try
+    /// at zero fires and starts a new wait. A turn at a wall or ledge and each shot or bomb that makes the robot recoil
+    /// lengthen it, and a lengthening carried past 65535 wraps to a short wait, as the game's did. That wrap is reachable in
+    /// play, so the wait stays a wrapping countdown: every recoiling hit adds <see cref="WorkRobotLaserDefinitions.RecoilDelay"/>, and nothing bounds the hits a powered robot
+    /// takes (a beam without plasma leaves it no invincibility between hits), so a thousand or so shots landing faster than its
+    /// steps count them off carry it over the top and the robot fires sooner.
     /// </summary>
-    public bool Powered { get; internal set; }
+    public WrappingCountdown LaserCooldown { get; internal set; }
 
     /// <summary>
-    /// The signed 8.8 velocity, in pixels per update, given to newly fired robot lasers; only its X is meaningful, and
-    /// its sign is the robot's facing.
+    /// The robot's falling speed each update: it starts at rest, and gravity raises it every update nothing
+    /// holds the robot up.
     /// </summary>
-    public EightEightVector<RoomPixels> LaserVelocity { get; internal set; }
-
-    /// <summary>The wrapping countdown that gates the next laser attempt.</summary>
-    public NativeCountdown LaserCooldown { get; internal set; }
-
-    /// <summary>The whole-pixel room position saved during a temporary ledge probe.</summary>
-    public Position16<RoomPixels> BackupPosition { get; internal set; }
-
-    /// <summary>
-    /// Variables E (fraction) and F (whole pixels): an unpowered robot's signed 16.16 falling speed in pixels per
-    /// update, which gravity accumulates with the cartridge's carry and wraparound.
-    /// </summary>
-    public SnesSignedSixteenSixteen FallVelocity { get; internal set; }
-
-    /// <summary>Empties the values the cartridge keeps in the enemy's common record.</summary>
-    internal void ClearWithRecord()
-    {
-        LaserVelocity = default;
-        LaserCooldown = NativeCountdown.Start(0);
-        BackupPosition = Position16<RoomPixels>.Zero;
-        FallVelocity = SnesSignedSixteenSixteen.Zero;
-    }
+    public SignedSixteenSixteen FallVelocity { get; internal set; }
 }

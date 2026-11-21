@@ -1,588 +1,463 @@
-using SuperMetroid.Core.Programs;
-using P = SuperMetroid.Core.Bosses.Draygon.DraygonProgram;
-using SuperMetroid.Core.Rooms.SpriteObjects;
+using SuperMetroid.Core.Animation;
+using F = SuperMetroid.Core.Enemies.Artwork.EnemyFrameId;
+using SuperMetroid.Core.Enemies.Artwork;
+using P = SuperMetroid.Core.Bosses.Draygon.DraygonSegment;
+using SuperMetroid.Core.Enemies.EffectActors;
 
 namespace SuperMetroid.Core.Bosses.Draygon;
 
-/// <summary>Draygon's typed programs (#641), in place of its bank-$A5 instruction lists.</summary>
+/// <summary>
+/// Draygon's typed animations (#641, #1600): each body, eye, tail and arms segment's beats, the animation starting at
+/// each, which plays each of its segments whole (#2296), and his tail's final whips, which play its whip four times and
+/// which his grab starts by name (#2399). The idle eye shows each of its pictures for one beat of the picture's whole
+/// duration, and his body shows the eye's picture as it changes (#2573). His tail's lashes are written
+/// once over a facing's poses (#2465): his whips and his fake whip lash out shifting his body's picture, his flail lashes
+/// with it still, and every lash recoils and swings back the same way.
+/// </summary>
 internal static class DraygonAnimations
 {
-    /// <summary>Every body, eye, tail and arms program.</summary>
-    internal static AnimationProgramSet<DraygonProgram, DraygonFrame, DraygonCue> Programs { get; } = new(
-        new Dictionary<DraygonProgram, AnimationProgramStep<DraygonProgram, DraygonFrame, DraygonCue>[]>
+    /// <summary>Every body, eye, tail and arms segment's beats.</summary>
+    internal static AnimationSegments<DraygonSegment, EnemyFrameId, DraygonCue> Segments { get; } = new(
+        new Dictionary<DraygonSegment, AnimationBeat<EnemyFrameId, DraygonCue>[]>
     {
-        [P.Sleep] =
+        [P.Rest] =
         [
-            Hold,
         ],
         [P.BodyFacingLeftReset] =
         [
-            Cue(new DraygonCue.StartPartPrograms(P.BodyFacingLeftIdle, P.EyeFacingLeftIdle, P.TailFacingLeftIdle, P.ArmsFacingLeftIdle)),
-            Cue(DraygonCue.BeginHudDraw.Instance),
-            Cue(new DraygonCue.SetEyeFunction(DraygonEyeFunction.FacingLeft)),
-            Show(22, 1),
-            Hold,
+            Cue(new DraygonCue.StartPartAnimations(P.BodyFacingLeftIdle, P.EyeFacingLeftIdle, P.TailFacingLeftIdle, P.ArmsFacingLeftIdle)),
+            Cue(new DraygonCue.TrackWithEye(HorizontalDirection.Left)),
+            Show(F.DraygonBodyFacingLeftJawShut, 1),
         ],
         [P.BodyFacingRightReset] =
         [
-            Cue(new DraygonCue.StartPartPrograms(P.BodyFacingRightIdle, P.EyeFacingRightIdle, P.TailFacingRightIdle, P.ArmsFacingRightIdle)),
-            Cue(DraygonCue.BeginHudDraw.Instance),
-            Cue(new DraygonCue.SetEyeFunction(DraygonEyeFunction.FacingRight)),
-            Show(63, 1),
-            Hold,
+            Cue(new DraygonCue.StartPartAnimations(P.BodyFacingRightIdle, P.EyeFacingRightIdle, P.TailFacingRightIdle, P.ArmsFacingRightIdle)),
+            Cue(new DraygonCue.TrackWithEye(HorizontalDirection.Right)),
+            Show(F.DraygonBodyFacingRightJawShut, 1),
         ],
-        [P.ArmsFacingLeftIdle] =
-        [
-            Show(0, 5),
-            Show(1, 5),
-            Show(2, 5),
-            Show(3, 5),
-            Show(4, 5),
-            Show(5, 5),
-            GoTo(P.ArmsFacingLeftIdle),
-        ],
-        [P.ArmsFacingLeftNearSwoopApex] =
-        [
-            Show(23, 1),
-            Show(24, 1),
-            Show(25, 1),
-            Show(26, 64),
-            Hold,
-        ],
-        [P.ArmsFacingLeftGrab] =
-        [
-            Show(23, 1),
-            Show(24, 1),
-            Show(25, 1),
-            Show(26, 8),
-            Show(25, 1),
-            Show(24, 1),
-            Show(23, 1),
-            Show(24, 1),
-            Hold,
-        ],
-        [P.ArmsFacingLeftDying] =
-        [
-            Show(6, 5),
-            Show(7, 5),
-            Show(8, 5),
-            Show(9, 5),
-            GoTo(P.BodyDying),
-        ],
+        [P.ArmsFacingLeftIdle] = ArmsIdle(DraygonFacingPoses.Left),
+        [P.ArmsFacingLeftNearSwoopApex] = ArmsNearSwoopApex(DraygonFacingPoses.Left),
+        [P.ArmsFacingLeftGrab] = ArmsGrab(DraygonFacingPoses.Left),
+        [P.BodyFacingLeftDying] = BodyDying(DraygonFacingPoses.Left),
         [P.BodyFacingLeftIdle] =
         [
-            Cue(DraygonCue.BeginHudDraw.Instance),
-            Cue(new DraygonCue.SetEyeFunction(DraygonEyeFunction.FacingLeft)),
-            Show(22, 1),
-            Hold,
+            Cue(new DraygonCue.TrackWithEye(HorizontalDirection.Left)),
+            Show(F.DraygonBodyFacingLeftJawShut, 1),
         ],
-        [P.BodyDying] =
+        [P.BodyDyingCry] =
         [
             Cue(new DraygonCue.QueueSound(DraygonSoundDefinitions.DyingCry)),
             Cue(DraygonCue.SetBodyIntangible.Instance),
-            SetCounter(8),
-            FallInto(P.BodyDyingExplosions),
         ],
-        [P.BodyDyingExplosions] =
+        [P.BodyDyingExplosions] = DyingExplosions(12),
+        [P.BodyDyingParalysis] =
         [
-            Wait(12),
-            Cue(new DraygonCue.SpawnDyingObject(RoomSpriteObjectKind.BotwoonLargeExplosion)),
-            Cue(new DraygonCue.SpawnDyingObject(RoomSpriteObjectKind.SporeSpawnDyingExplosion)),
-            Cue(new DraygonCue.SpawnDyingObject(RoomSpriteObjectKind.DustCloud)),
-            Cue(new DraygonCue.SpawnDyingObject(RoomSpriteObjectKind.DraygonBreathBubble)),
-            Cue(new DraygonCue.QueueSound(DraygonSoundDefinitions.Explosion)),
-            RepeatWhileCounting(P.BodyDyingExplosions),
             Wait(1),
             Cue(DraygonCue.ParalyseTailAndArms.Instance),
-            FallInto(P.BodyDyingExplosionsLoop),
         ],
-        [P.BodyDyingExplosionsLoop] =
-        [
-            Wait(16),
-            Cue(new DraygonCue.SpawnDyingObject(RoomSpriteObjectKind.BotwoonLargeExplosion)),
-            Cue(new DraygonCue.SpawnDyingObject(RoomSpriteObjectKind.SporeSpawnDyingExplosion)),
-            Cue(new DraygonCue.SpawnDyingObject(RoomSpriteObjectKind.DustCloud)),
-            Cue(new DraygonCue.SpawnDyingObject(RoomSpriteObjectKind.DraygonBreathBubble)),
-            Cue(new DraygonCue.QueueSound(DraygonSoundDefinitions.Explosion)),
-            GoTo(P.BodyDyingExplosionsLoop),
-        ],
+        [P.BodyDyingExplosionLoop] = DyingExplosions(16),
         [P.Delete] =
         [
-            Stop,
         ],
-        [P.BodyFacingLeftFireGoop] =
-        [
-            Show(10, 1),
-            Show(11, 2),
-            Show(12, 3),
-            Cue(new DraygonCue.SpawnGoop(HorizontalDirection.Left)),
-            Cue(new DraygonCue.QueueSound(DraygonSoundDefinitions.GoopSpit)),
-            Show(13, 3),
-            Show(12, 2),
-            Show(11, 2),
-            Show(10, 1),
-            Hold,
-        ],
-        [P.BodyFacingLeftRoar] =
-        [
-            Cue(new DraygonCue.QueueSound(DraygonSoundDefinitions.Roar)),
-            Show(10, 6),
-            Show(11, 6),
-            Show(12, 6),
-            Show(13, 6),
-            Show(12, 6),
-            Show(11, 6),
-            Show(10, 6),
-            Hold,
-        ],
-        [P.EyeFacingLeftIdle] =
-        [
-            Show(14, 21),
-            Show(15, 5),
-            Show(16, 5),
-            Show(15, 10),
-            Show(18, 10),
-            Show(18, 10),
-            Show(20, 10),
-            Show(20, 10),
-            Show(21, 10),
-            Show(16, 5),
-            Show(15, 5),
-            Show(14, 5),
-            Cue(new DraygonCue.SetOwnEyeFunction(DraygonEyeFunction.FacingLeft)),
-            Hold,
-        ],
-        [P.EyeFacingLeftDying] =
-        [
-            SetCounter(4),
-            FallInto(P.EyeFacingLeftDyingLoop),
-        ],
-        [P.EyeFacingLeftDyingLoop] =
-        [
-            Show(18, 4),
-            Show(20, 4),
-            Show(19, 4),
-            Show(21, 4),
-            RepeatWhileCounting(P.EyeFacingLeftDyingLoop),
-            Show(17, 32),
-            Show(16, 16),
-            Hold,
-        ],
-        [P.EyeFacingLeftDead] =
-        [
-            Show(17, 32),
-            Show(16, 32),
-            Show(15, 32),
-            Show(14, 1),
-            Hold,
-        ],
+        [P.BodyFacingLeftFireGoop] = BodyFireGoop(DraygonFacingPoses.Left),
+        [P.BodyFacingLeftRoar] = BodyRoar(DraygonFacingPoses.Left),
+        [P.EyeFacingLeftIdle] = EyeIdle(DraygonFacingPoses.Left),
+        [P.EyeFacingLeftDying] = EyeDying(DraygonFacingPoses.Left),
+        [P.EyeFacingLeftDyingStare] = EyeDyingStare(DraygonFacingPoses.Left),
+        [P.EyeFacingLeftDead] = EyeDead(DraygonFacingPoses.Left),
         [P.EyeFacingLeftLookingLeft] =
         [
-            Show(18, 1),
-            Hold,
+            Show(F.DraygonEyeFacingLeftOpen, 1),
         ],
         [P.EyeFacingLeftLookingRight] =
         [
-            Show(19, 1),
-            Hold,
+            Show(F.DraygonEyeFacingLeftBloodshot, 1),
         ],
         [P.EyeFacingLeftLookingUp] =
         [
-            Show(20, 1),
-            Hold,
+            Show(F.DraygonEyeFacingLeftNarrowing, 1),
         ],
         [P.EyeFacingLeftLookingDown] =
         [
-            Show(21, 1),
-            Hold,
+            Show(F.DraygonEyeFacingLeftClosing, 1),
         ],
-        [P.TailFacingLeftIdle] =
-        [
-            Show(27, 8),
-            Show(28, 7),
-            Show(29, 6),
-            Show(30, 6),
-            Show(31, 6),
-            Show(32, 6),
-            Show(33, 6),
-            Show(32, 6),
-            Show(31, 6),
-            Show(30, 6),
-            Show(29, 6),
-            Show(28, 7),
-            GoTo(P.TailFacingLeftIdle),
-        ],
+        [P.TailFacingLeftIdle] = TailIdle(DraygonTailPoses.Left),
         [P.TailFacingLeftInitialFakeWhip] =
         [
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(-1, -1))),
-            Show(29, 16),
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(-2, -2))),
-            Show(34, 6),
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(-3, -3))),
-            Show(35, 5),
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(-4, -4))),
-            Show(36, 4),
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(-5, -5))),
-            Show(37, 3),
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(-6, -6))),
-            Show(38, 2),
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(-8, -8))),
-            Show(39, 1),
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(0, 0))),
-            Show(40, 16),
-            Show(39, 1),
-            Show(38, 2),
-            Show(37, 3),
-            Show(36, 4),
-            Show(35, 5),
-            Show(34, 6),
-            GoTo(P.TailFacingLeftIdle),
+            .. ShiftingLash(DraygonTailPoses.Left, FakeWhipTipOutUpdates),
+            .. Recoil(DraygonTailPoses.Left, FakeWhipRecoilUpdates),
         ],
-        [P.TailFacingLeftFinalWhips] =
+        [P.TailFacingLeftReleaseSamus] =
         [
-            SetCounter(4),
-            FallInto(P.TailFacingLeftFinalWhipsLoop),
-        ],
-        [P.TailFacingLeftFinalWhipsLoop] =
-        [
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(-1, -1))),
-            Show(29, 2),
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(-2, -2))),
-            Show(34, 6),
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(-3, -3))),
-            Show(35, 5),
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(-4, -4))),
-            Show(36, 4),
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(-5, -5))),
-            Show(37, 3),
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(-6, -6))),
-            Show(38, 2),
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(-8, -8))),
-            Show(39, 1),
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(0, 0))),
-            Cue(DraygonCue.TailWhipHit.Instance),
-            Cue(new DraygonCue.QueueSound(DraygonSoundDefinitions.Explosion)),
-            Show(40, 3),
-            Show(39, 1),
-            Show(38, 2),
-            Show(37, 3),
-            Show(36, 4),
-            Show(35, 5),
-            Show(34, 6),
-            RepeatWhileCounting(P.TailFacingLeftFinalWhipsLoop),
-            Cue(new DraygonCue.SetBodyFunction(DraygonAiFunction.ReleaseSamus)),
-            GoTo(P.TailFacingLeftIdle),
+            Cue(DraygonCue.ReleaseSamus.Instance),
         ],
         [P.TailFacingLeftWhip] =
         [
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(-1, -1))),
-            Show(29, 2),
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(-2, -2))),
-            Show(34, 6),
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(-3, -3))),
-            Show(35, 5),
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(-4, -4))),
-            Show(36, 4),
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(-5, -5))),
-            Show(37, 3),
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(-6, -6))),
-            Show(38, 2),
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(-8, -8))),
-            Show(39, 1),
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(0, 0))),
+            .. ShiftingLash(DraygonTailPoses.Left, LashTipOutUpdates),
             Cue(DraygonCue.TailWhipHit.Instance),
             Cue(new DraygonCue.QueueSound(DraygonSoundDefinitions.Explosion)),
-            Show(40, 3),
-            Show(39, 1),
-            Show(38, 2),
-            Show(37, 3),
-            Show(36, 4),
-            Show(35, 5),
-            Show(34, 6),
-            GoTo(P.TailFacingLeftIdle),
+            .. Recoil(DraygonTailPoses.Left, LashRecoilUpdates),
         ],
         [P.TailFacingLeftFlail] =
         [
-            Show(29, 2),
-            Show(34, 6),
-            Show(35, 5),
-            Show(36, 4),
-            Show(37, 3),
-            Show(38, 2),
-            Show(39, 1),
+            .. Lash(DraygonTailPoses.Left),
             Cue(new DraygonCue.QueueSound(DraygonSoundDefinitions.Explosion)),
-            Show(40, 3),
-            Show(39, 1),
-            Show(38, 2),
-            Show(37, 3),
-            Show(36, 4),
-            Show(35, 5),
-            Show(34, 6),
-            GoTo(P.TailFacingLeftIdle),
+            .. Recoil(DraygonTailPoses.Left, LashRecoilUpdates),
         ],
-        [P.ArmsFacingRightIdle] =
-        [
-            Show(41, 5),
-            Show(42, 5),
-            Show(43, 5),
-            Show(44, 5),
-            Show(45, 5),
-            Show(46, 5),
-            GoTo(P.ArmsFacingRightIdle),
-        ],
-        [P.ArmsFacingRightNearSwoopApex] =
-        [
-            Show(64, 1),
-            Show(65, 1),
-            Show(66, 1),
-            Show(67, 64),
-            Hold,
-        ],
-        [P.ArmsFacingRightGrab] =
-        [
-            Show(64, 1),
-            Show(65, 1),
-            Show(66, 1),
-            Show(67, 8),
-            Show(66, 1),
-            Show(65, 1),
-            Show(64, 1),
-            Show(65, 1),
-            Hold,
-        ],
-        [P.ArmsFacingRightDying] =
-        [
-            Show(47, 5),
-            Show(48, 5),
-            Show(49, 5),
-            Show(50, 5),
-            GoTo(P.BodyDying),
-        ],
+        [P.ArmsFacingRightIdle] = ArmsIdle(DraygonFacingPoses.Right),
+        [P.ArmsFacingRightNearSwoopApex] = ArmsNearSwoopApex(DraygonFacingPoses.Right),
+        [P.ArmsFacingRightGrab] = ArmsGrab(DraygonFacingPoses.Right),
+        [P.BodyFacingRightDying] = BodyDying(DraygonFacingPoses.Right),
         [P.BodyFacingRightIdle] =
         [
-            Cue(DraygonCue.BeginHudDraw.Instance),
-            Cue(new DraygonCue.SetEyeFunction(DraygonEyeFunction.FacingRight)),
-            Show(63, 1),
-            Hold,
+            Cue(new DraygonCue.TrackWithEye(HorizontalDirection.Right)),
+            Show(F.DraygonBodyFacingRightJawShut, 1),
         ],
-        [P.BodyFacingRightFireGoop] =
-        [
-            Show(51, 1),
-            Show(52, 2),
-            Show(53, 3),
-            Cue(new DraygonCue.SpawnGoop(HorizontalDirection.Right)),
-            Cue(new DraygonCue.QueueSound(DraygonSoundDefinitions.GoopSpit)),
-            Show(54, 3),
-            Show(53, 2),
-            Show(52, 2),
-            Show(51, 1),
-            Hold,
-        ],
-        [P.BodyFacingRightRoar] =
-        [
-            Cue(new DraygonCue.QueueSound(DraygonSoundDefinitions.Roar)),
-            Show(51, 6),
-            Show(52, 6),
-            Show(53, 6),
-            Show(54, 6),
-            Show(53, 6),
-            Show(52, 6),
-            Show(51, 6),
-            Hold,
-        ],
-        [P.EyeFacingRightIdle] =
-        [
-            Show(55, 21),
-            Show(56, 5),
-            Show(57, 5),
-            Show(56, 10),
-            Show(59, 10),
-            Show(59, 10),
-            Show(61, 10),
-            Show(61, 10),
-            Show(62, 10),
-            Show(57, 5),
-            Show(56, 5),
-            Show(55, 5),
-            Cue(new DraygonCue.SetOwnEyeFunction(DraygonEyeFunction.FacingLeft)),
-            Hold,
-        ],
-        [P.EyeFacingRightDying] =
-        [
-            SetCounter(4),
-            FallInto(P.EyeFacingRightDyingLoop),
-        ],
-        [P.EyeFacingRightDyingLoop] =
-        [
-            Show(59, 4),
-            Show(61, 4),
-            Show(60, 4),
-            Show(62, 4),
-            RepeatWhileCounting(P.EyeFacingRightDyingLoop),
-            Show(58, 32),
-            Show(57, 16),
-            Hold,
-        ],
-        [P.EyeFacingRightDead] =
-        [
-            Show(58, 32),
-            Show(57, 32),
-            Show(56, 32),
-            Show(55, 1),
-            Hold,
-        ],
+        [P.BodyFacingRightFireGoop] = BodyFireGoop(DraygonFacingPoses.Right),
+        [P.BodyFacingRightRoar] = BodyRoar(DraygonFacingPoses.Right),
+        [P.EyeFacingRightIdle] = EyeIdle(DraygonFacingPoses.Right),
+        [P.EyeFacingRightDying] = EyeDying(DraygonFacingPoses.Right),
+        [P.EyeFacingRightDyingStare] = EyeDyingStare(DraygonFacingPoses.Right),
+        [P.EyeFacingRightDead] = EyeDead(DraygonFacingPoses.Right),
         [P.EyeFacingRightLookingRight] =
         [
-            Show(59, 1),
-            Hold,
+            Show(F.DraygonEyeFacingRightOpen, 1),
         ],
         [P.EyeFacingRightLookingLeft] =
         [
-            Show(60, 1),
-            Hold,
+            Show(F.DraygonEyeFacingRightBloodshot, 1),
         ],
         [P.EyeFacingRightLookingUp] =
         [
-            Show(61, 1),
-            Hold,
+            Show(F.DraygonEyeFacingRightNarrowing, 1),
         ],
         [P.EyeFacingRightLookingDown] =
         [
-            Show(62, 1),
-            Hold,
+            Show(F.DraygonEyeFacingRightClosing, 1),
         ],
-        [P.TailFacingRightIdle] =
+        [P.TailFacingRightIdle] = TailIdle(DraygonTailPoses.Right),
+        [P.TailFacingRightReleaseSamus] =
         [
-            Show(68, 8),
-            Show(69, 7),
-            Show(70, 6),
-            Show(71, 6),
-            Show(72, 6),
-            Show(73, 6),
-            Show(74, 6),
-            Show(73, 6),
-            Show(72, 6),
-            Show(71, 6),
-            Show(70, 6),
-            Show(69, 7),
-            GoTo(P.TailFacingRightIdle),
-        ],
-        [P.TailFacingRightFinalWhips] =
-        [
-            SetCounter(4),
-            FallInto(P.TailFacingRightFinalWhipsLoop),
-        ],
-        [P.TailFacingRightFinalWhipsLoop] =
-        [
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(1, -1))),
-            Show(70, 2),
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(2, -2))),
-            Show(75, 6),
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(3, -3))),
-            Show(76, 5),
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(4, -4))),
-            Show(77, 4),
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(5, -5))),
-            Show(78, 3),
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(6, -6))),
-            Show(79, 2),
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(8, -8))),
-            Show(80, 1),
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(0, 0))),
-            Cue(DraygonCue.TailWhipHit.Instance),
-            Cue(new DraygonCue.QueueSound(DraygonSoundDefinitions.Explosion)),
-            Show(81, 3),
-            Show(80, 1),
-            Show(79, 2),
-            Show(78, 3),
-            Show(77, 4),
-            Show(76, 5),
-            Show(75, 6),
-            RepeatWhileCounting(P.TailFacingRightFinalWhipsLoop),
-            Cue(new DraygonCue.SetBodyFunction(DraygonAiFunction.ReleaseSamus)),
-            GoTo(P.TailFacingRightIdle),
+            Cue(DraygonCue.ReleaseSamus.Instance),
         ],
         [P.TailFacingRightWhip] =
         [
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(1, -1))),
-            Show(70, 2),
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(2, -2))),
-            Show(75, 6),
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(3, -3))),
-            Show(76, 5),
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(4, -4))),
-            Show(77, 4),
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(5, -5))),
-            Show(78, 3),
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(6, -6))),
-            Show(79, 2),
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(8, -8))),
-            Show(80, 1),
-            Cue(new DraygonCue.DisplaceBodyGraphics(new(0, 0))),
+            .. ShiftingLash(DraygonTailPoses.Right, LashTipOutUpdates),
             Cue(DraygonCue.TailWhipHit.Instance),
             Cue(new DraygonCue.QueueSound(DraygonSoundDefinitions.Explosion)),
-            Show(81, 3),
-            Show(80, 1),
-            Show(79, 2),
-            Show(78, 3),
-            Show(77, 4),
-            Show(76, 5),
-            Show(75, 6),
-            GoTo(P.TailFacingRightIdle),
+            .. Recoil(DraygonTailPoses.Right, LashRecoilUpdates),
         ],
         [P.TailFacingRightFlail] =
         [
-            Show(70, 2),
-            Show(75, 6),
-            Show(76, 5),
-            Show(77, 4),
-            Show(78, 3),
-            Show(79, 2),
-            Show(80, 1),
+            .. Lash(DraygonTailPoses.Right),
             Cue(new DraygonCue.QueueSound(DraygonSoundDefinitions.Explosion)),
-            Show(81, 3),
-            Show(80, 1),
-            Show(79, 2),
-            Show(78, 3),
-            Show(77, 4),
-            Show(76, 5),
-            Show(75, 6),
-            GoTo(P.TailFacingRightIdle),
-        ],    });
+            .. Recoil(DraygonTailPoses.Right, LashRecoilUpdates),
+        ],
+    });
 
-    /// <summary>Shows the catalog frame <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<DraygonProgram, DraygonFrame, DraygonCue> Show(int frame, int duration) =>
-        AnimationProgramStep<DraygonProgram, DraygonFrame, DraygonCue>.Show(new(frame), duration);
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    private static Dictionary<DraygonSegment, Animation<DraygonSegment>> StartingAt { get; } = new Dictionary<DraygonSegment, Animation<DraygonSegment>>
+    {
+        [P.Rest] = new([], AnimationEnd.Holds),
+        [P.BodyFacingLeftReset] = new([Segments.Whole(P.BodyFacingLeftReset)], AnimationEnd.Holds),
+        [P.BodyFacingRightReset] = new([Segments.Whole(P.BodyFacingRightReset)], AnimationEnd.Holds),
+        [P.ArmsFacingLeftIdle] = Animation<DraygonSegment>.Looping([Segments.Whole(P.ArmsFacingLeftIdle)]),
+        [P.ArmsFacingLeftNearSwoopApex] = new([Segments.Whole(P.ArmsFacingLeftNearSwoopApex)], AnimationEnd.Holds),
+        [P.ArmsFacingLeftGrab] = new([Segments.Whole(P.ArmsFacingLeftGrab)], AnimationEnd.Holds),
+        [P.BodyFacingLeftDying] = Animation<DraygonSegment>.LeadingInto([Segments.Whole(P.BodyFacingLeftDying), Segments.Whole(P.BodyDyingCry), Segments.Repeated(P.BodyDyingExplosions, 8), Segments.Whole(P.BodyDyingParalysis)], [Segments.Whole(P.BodyDyingExplosionLoop)]),
+        [P.BodyFacingLeftIdle] = new([Segments.Whole(P.BodyFacingLeftIdle)], AnimationEnd.Holds),
+        [P.Delete] = new([], AnimationEnd.Stops),
+        [P.BodyFacingLeftFireGoop] = new([Segments.Whole(P.BodyFacingLeftFireGoop)], AnimationEnd.Holds),
+        [P.BodyFacingLeftRoar] = new([Segments.Whole(P.BodyFacingLeftRoar)], AnimationEnd.Holds),
+        [P.EyeFacingLeftIdle] = new([Segments.Whole(P.EyeFacingLeftIdle)], AnimationEnd.Holds),
+        [P.EyeFacingLeftDying] = new([Segments.Repeated(P.EyeFacingLeftDying, 4), Segments.Whole(P.EyeFacingLeftDyingStare)], AnimationEnd.Holds),
+        [P.EyeFacingLeftDead] = new([Segments.Whole(P.EyeFacingLeftDead)], AnimationEnd.Holds),
+        [P.EyeFacingLeftLookingLeft] = new([Segments.Whole(P.EyeFacingLeftLookingLeft)], AnimationEnd.Holds),
+        [P.EyeFacingLeftLookingRight] = new([Segments.Whole(P.EyeFacingLeftLookingRight)], AnimationEnd.Holds),
+        [P.EyeFacingLeftLookingUp] = new([Segments.Whole(P.EyeFacingLeftLookingUp)], AnimationEnd.Holds),
+        [P.EyeFacingLeftLookingDown] = new([Segments.Whole(P.EyeFacingLeftLookingDown)], AnimationEnd.Holds),
+        [P.TailFacingLeftIdle] = Animation<DraygonSegment>.Looping([Segments.Whole(P.TailFacingLeftIdle)]),
+        [P.TailFacingLeftInitialFakeWhip] = Animation<DraygonSegment>.LeadingInto([Segments.Whole(P.TailFacingLeftInitialFakeWhip)], [Segments.Whole(P.TailFacingLeftIdle)]),
+        [P.TailFacingLeftWhip] = Animation<DraygonSegment>.LeadingInto([Segments.Whole(P.TailFacingLeftWhip)], [Segments.Whole(P.TailFacingLeftIdle)]),
+        [P.TailFacingLeftFlail] = Animation<DraygonSegment>.LeadingInto([Segments.Whole(P.TailFacingLeftFlail)], [Segments.Whole(P.TailFacingLeftIdle)]),
+        [P.ArmsFacingRightIdle] = Animation<DraygonSegment>.Looping([Segments.Whole(P.ArmsFacingRightIdle)]),
+        [P.ArmsFacingRightNearSwoopApex] = new([Segments.Whole(P.ArmsFacingRightNearSwoopApex)], AnimationEnd.Holds),
+        [P.ArmsFacingRightGrab] = new([Segments.Whole(P.ArmsFacingRightGrab)], AnimationEnd.Holds),
+        [P.BodyFacingRightDying] = Animation<DraygonSegment>.LeadingInto([Segments.Whole(P.BodyFacingRightDying), Segments.Whole(P.BodyDyingCry), Segments.Repeated(P.BodyDyingExplosions, 8), Segments.Whole(P.BodyDyingParalysis)], [Segments.Whole(P.BodyDyingExplosionLoop)]),
+        [P.BodyFacingRightIdle] = new([Segments.Whole(P.BodyFacingRightIdle)], AnimationEnd.Holds),
+        [P.BodyFacingRightFireGoop] = new([Segments.Whole(P.BodyFacingRightFireGoop)], AnimationEnd.Holds),
+        [P.BodyFacingRightRoar] = new([Segments.Whole(P.BodyFacingRightRoar)], AnimationEnd.Holds),
+        [P.EyeFacingRightIdle] = new([Segments.Whole(P.EyeFacingRightIdle)], AnimationEnd.Holds),
+        [P.EyeFacingRightDying] = new([Segments.Repeated(P.EyeFacingRightDying, 4), Segments.Whole(P.EyeFacingRightDyingStare)], AnimationEnd.Holds),
+        [P.EyeFacingRightDead] = new([Segments.Whole(P.EyeFacingRightDead)], AnimationEnd.Holds),
+        [P.EyeFacingRightLookingRight] = new([Segments.Whole(P.EyeFacingRightLookingRight)], AnimationEnd.Holds),
+        [P.EyeFacingRightLookingLeft] = new([Segments.Whole(P.EyeFacingRightLookingLeft)], AnimationEnd.Holds),
+        [P.EyeFacingRightLookingUp] = new([Segments.Whole(P.EyeFacingRightLookingUp)], AnimationEnd.Holds),
+        [P.EyeFacingRightLookingDown] = new([Segments.Whole(P.EyeFacingRightLookingDown)], AnimationEnd.Holds),
+        [P.TailFacingRightIdle] = Animation<DraygonSegment>.Looping([Segments.Whole(P.TailFacingRightIdle)]),
+        [P.TailFacingRightWhip] = Animation<DraygonSegment>.LeadingInto([Segments.Whole(P.TailFacingRightWhip)], [Segments.Whole(P.TailFacingRightIdle)]),
+        [P.TailFacingRightFlail] = Animation<DraygonSegment>.LeadingInto([Segments.Whole(P.TailFacingRightFlail)], [Segments.Whole(P.TailFacingRightIdle)]),
+    };
+
+    /// <summary>
+    /// The look his eye takes facing each way toward each straight direction Samus lies nearest (#2557): up, right, down or
+    /// left, each facing's own.
+    /// </summary>
+    internal static IReadOnlyDictionary<DraygonEyeLook, DraygonSegment> EyeLooks { get; } = new Dictionary<DraygonEyeLook, DraygonSegment>
+    {
+        [new(HorizontalDirection.Left, CompassDirection.Up)] = P.EyeFacingLeftLookingUp,
+        [new(HorizontalDirection.Left, CompassDirection.Right)] = P.EyeFacingLeftLookingRight,
+        [new(HorizontalDirection.Left, CompassDirection.Down)] = P.EyeFacingLeftLookingDown,
+        [new(HorizontalDirection.Left, CompassDirection.Left)] = P.EyeFacingLeftLookingLeft,
+        [new(HorizontalDirection.Right, CompassDirection.Up)] = P.EyeFacingRightLookingUp,
+        [new(HorizontalDirection.Right, CompassDirection.Right)] = P.EyeFacingRightLookingRight,
+        [new(HorizontalDirection.Right, CompassDirection.Down)] = P.EyeFacingRightLookingDown,
+        [new(HorizontalDirection.Right, CompassDirection.Left)] = P.EyeFacingRightLookingLeft,
+    };
+
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<DraygonSegment> StartingWith(DraygonSegment segment) => StartingAt[segment];
+
+    /// <summary>How many times his tail whips in its final whips before it releases Samus.</summary>
+    private const int FinalWhips = 4;
+
+    /// <summary>
+    /// His tail's final whips facing left (#2399): his whip played <see cref="FinalWhips"/> times, the release of Samus, then
+    /// his idle tail for good. His grab starts it by this name.
+    /// </summary>
+    internal static Animation<DraygonSegment> TailFacingLeftFinalWhips { get; } = Animation<DraygonSegment>.LeadingInto(
+        [Segments.Repeated(P.TailFacingLeftWhip, FinalWhips), Segments.Whole(P.TailFacingLeftReleaseSamus)], [Segments.Whole(P.TailFacingLeftIdle)]);
+
+    /// <summary>His tail's final whips facing right (#2399), as <see cref="TailFacingLeftFinalWhips"/> plays them facing left.</summary>
+    internal static Animation<DraygonSegment> TailFacingRightFinalWhips { get; } = Animation<DraygonSegment>.LeadingInto(
+        [Segments.Repeated(P.TailFacingRightWhip, FinalWhips), Segments.Whole(P.TailFacingRightReleaseSamus)], [Segments.Whole(P.TailFacingRightIdle)]);
+
+    /// <summary>The updates his tail's tip shows swung out before a whip or a flail lashes.</summary>
+    private const int LashTipOutUpdates = 2;
+
+    /// <summary>The updates his tail shows recoiling after a whip or a flail lashes.</summary>
+    private const int LashRecoilUpdates = 3;
+
+    /// <summary>The updates his tail's tip shows swung out before his fake whip lashes, a long wind-up.</summary>
+    private const int FakeWhipTipOutUpdates = 16;
+
+    /// <summary>The updates his tail shows recoiling after his fake whip lashes, a long hold.</summary>
+    private const int FakeWhipRecoilUpdates = 16;
+
+    /// <summary>
+    /// His tail lashing out on <paramref name="poses"/> (#2465): its tip swung out for <paramref name="tipOutUpdates"/>, then
+    /// from cocked to curled, each pose a beat shorter, while his body's picture shifts back from the way he faces and
+    /// down a pixel further each pose, two at the curl, and settles as the lash ends. His whips and his fake whip lash so.
+    /// </summary>
+    private static AnimationBeat<EnemyFrameId, DraygonCue>[] ShiftingLash(DraygonTailPoses poses, int tipOutUpdates) =>
+    [
+        Cue(new DraygonCue.ShiftBodyPicture(BackFrom(poses.Facing, 1))),
+        Show(poses.TipOut, tipOutUpdates),
+        Cue(new DraygonCue.ShiftBodyPicture(BackFrom(poses.Facing, 2))),
+        Show(poses.Cocking, 6),
+        Cue(new DraygonCue.ShiftBodyPicture(BackFrom(poses.Facing, 3))),
+        Show(poses.Raising, 5),
+        Cue(new DraygonCue.ShiftBodyPicture(BackFrom(poses.Facing, 4))),
+        Show(poses.HangingLong, 4),
+        Cue(new DraygonCue.ShiftBodyPicture(BackFrom(poses.Facing, 5))),
+        Show(poses.Swinging, 3),
+        Cue(new DraygonCue.ShiftBodyPicture(BackFrom(poses.Facing, 6))),
+        Show(poses.LashedOut, 2),
+        Cue(new DraygonCue.ShiftBodyPicture(BackFrom(poses.Facing, 8))),
+        Show(poses.Curling, 1),
+        Cue(new DraygonCue.ShiftBodyPicture(new(0, 0))),
+    ];
+
+    /// <summary>
+    /// His tail lashing out on <paramref name="poses"/> as <see cref="ShiftingLash"/> lashes it after a short wind-up, but
+    /// with his body's picture still (#2465): his flail lashes so.
+    /// </summary>
+    private static AnimationBeat<EnemyFrameId, DraygonCue>[] Lash(DraygonTailPoses poses) =>
+    [
+        Show(poses.TipOut, LashTipOutUpdates),
+        Show(poses.Cocking, 6),
+        Show(poses.Raising, 5),
+        Show(poses.HangingLong, 4),
+        Show(poses.Swinging, 3),
+        Show(poses.LashedOut, 2),
+        Show(poses.Curling, 1),
+    ];
+
+    /// <summary>
+    /// His tail recoiling on <paramref name="poses"/> (#2465): recoiling for <paramref name="recoilingUpdates"/>, then
+    /// swinging back from curled to cocked through the lash's poses, each a beat longer. Every lash ends so.
+    /// </summary>
+    private static AnimationBeat<EnemyFrameId, DraygonCue>[] Recoil(DraygonTailPoses poses, int recoilingUpdates) =>
+    [
+        Show(poses.Recoiling, recoilingUpdates),
+        Show(poses.Curling, 1),
+        Show(poses.LashedOut, 2),
+        Show(poses.Swinging, 3),
+        Show(poses.HangingLong, 4),
+        Show(poses.Raising, 5),
+        Show(poses.Cocking, 6),
+    ];
+
+    /// <summary>
+    /// The shift of his body's picture <paramref name="pixels"/> back from the way he faces, <paramref name="facing"/>, and
+    /// as many down.
+    /// </summary>
+    private static Offset16<RoomPixels> BackFrom(HorizontalDirection facing, int pixels) =>
+        DraygonParts.TowardFacing(new(-pixels, pixels), facing);
+
+    /// <summary>His arms' idle sway over a facing's poses (#2557).</summary>
+    private static AnimationBeat<EnemyFrameId, DraygonCue>[] ArmsIdle(DraygonFacingPoses poses) =>
+    [
+        Show(poses.ArmsForward, 5),
+        Show(poses.ArmsLowering, 5),
+        Show(poses.ArmsDown, 5),
+        Show(poses.ArmsDownStretched, 5),
+        Show(poses.ArmsRaising, 5),
+        Show(poses.ArmsReaching, 5),
+    ];
+
+    /// <summary>His arms closing and tucking near the top of a swoop, over a facing's poses (#2557).</summary>
+    private static AnimationBeat<EnemyFrameId, DraygonCue>[] ArmsNearSwoopApex(DraygonFacingPoses poses) =>
+    [
+        Show(poses.ArmsSpreadWide, 1),
+        Show(poses.ArmsClosing, 1),
+        Show(poses.ArmsGathering, 1),
+        Show(poses.ArmsTucked, 64),
+    ];
+
+    /// <summary>His arms' grab, over a facing's poses (#2557).</summary>
+    private static AnimationBeat<EnemyFrameId, DraygonCue>[] ArmsGrab(DraygonFacingPoses poses) =>
+    [
+        Show(poses.ArmsSpreadWide, 1),
+        Show(poses.ArmsClosing, 1),
+        Show(poses.ArmsGathering, 1),
+        Show(poses.ArmsTucked, 8),
+        Show(poses.ArmsGathering, 1),
+        Show(poses.ArmsClosing, 1),
+        Show(poses.ArmsSpreadWide, 1),
+        Show(poses.ArmsClosing, 1),
+    ];
+
+    /// <summary>His limp arm dropping as he dies, over a facing's poses (#2557).</summary>
+    private static AnimationBeat<EnemyFrameId, DraygonCue>[] BodyDying(DraygonFacingPoses poses) =>
+    [
+        Show(poses.LimpArmClawRaised, 5),
+        Show(poses.LimpArmClawDropping, 5),
+        Show(poses.LimpArmClawDropped, 5),
+        Show(poses.LimpArmClawCurled, 5),
+    ];
+
+    /// <summary>His jaw opening to spit goop the way he faces and closing again, over a facing's poses (#2557).</summary>
+    private static AnimationBeat<EnemyFrameId, DraygonCue>[] BodyFireGoop(DraygonFacingPoses poses) =>
+    [
+        Show(poses.BodyJawShut, 1),
+        Show(poses.BodyJawParting, 2),
+        Show(poses.BodyJawOpen, 3),
+        Cue(new DraygonCue.SpawnGoop(poses.Facing)),
+        Cue(new DraygonCue.QueueSound(DraygonSoundDefinitions.GoopSpit)),
+        Show(poses.BodyJawWide, 3),
+        Show(poses.BodyJawOpen, 2),
+        Show(poses.BodyJawParting, 2),
+        Show(poses.BodyJawShut, 1),
+    ];
+
+    /// <summary>His roar: the sound and his jaw opening and closing, six updates a picture, over a facing's poses (#2557).</summary>
+    private static AnimationBeat<EnemyFrameId, DraygonCue>[] BodyRoar(DraygonFacingPoses poses) =>
+    [
+        Cue(new DraygonCue.QueueSound(DraygonSoundDefinitions.Roar)),
+        Show(poses.BodyJawShut, 6),
+        Show(poses.BodyJawParting, 6),
+        Show(poses.BodyJawOpen, 6),
+        Show(poses.BodyJawWide, 6),
+        Show(poses.BodyJawOpen, 6),
+        Show(poses.BodyJawParting, 6),
+        Show(poses.BodyJawShut, 6),
+    ];
+
+    /// <summary>
+    /// His eye's idle blink over a facing's poses (#2557), tracking with it as it ends as if facing left, whichever way he
+    /// faces, as the game's right-facing blink does.
+    /// </summary>
+    private static AnimationBeat<EnemyFrameId, DraygonCue>[] EyeIdle(DraygonFacingPoses poses) =>
+    [
+        Show(poses.EyeShut, 21),
+        Show(poses.EyeOpening, 5),
+        Show(poses.EyeHalfOpen, 5),
+        Show(poses.EyeOpening, 10),
+        Show(poses.EyeOpen, 20),
+        Show(poses.EyeNarrowing, 20),
+        Show(poses.EyeClosing, 10),
+        Show(poses.EyeHalfOpen, 5),
+        Show(poses.EyeOpening, 5),
+        Show(poses.EyeShut, 5),
+        Cue(new DraygonCue.TrackWithEye(HorizontalDirection.Left)),
+    ];
+
+    /// <summary>His eye rolling as he dies, over a facing's poses (#2557).</summary>
+    private static AnimationBeat<EnemyFrameId, DraygonCue>[] EyeDying(DraygonFacingPoses poses) =>
+    [
+        Show(poses.EyeOpen, 4),
+        Show(poses.EyeNarrowing, 4),
+        Show(poses.EyeBloodshot, 4),
+        Show(poses.EyeClosing, 4),
+    ];
+
+    /// <summary>His dying eye's stare, over a facing's poses (#2557).</summary>
+    private static AnimationBeat<EnemyFrameId, DraygonCue>[] EyeDyingStare(DraygonFacingPoses poses) =>
+    [
+        Show(poses.EyeWide, 32),
+        Show(poses.EyeHalfOpen, 16),
+    ];
+
+    /// <summary>His dead eye closing for good, over a facing's poses (#2557).</summary>
+    private static AnimationBeat<EnemyFrameId, DraygonCue>[] EyeDead(DraygonFacingPoses poses) =>
+    [
+        Show(poses.EyeWide, 32),
+        Show(poses.EyeHalfOpen, 32),
+        Show(poses.EyeOpening, 32),
+        Show(poses.EyeShut, 1),
+    ];
+
+    /// <summary>His tail's idle swing, out to its farthest and back, over a facing's poses (#2557).</summary>
+    private static AnimationBeat<EnemyFrameId, DraygonCue>[] TailIdle(DraygonTailPoses poses) =>
+    [
+        Show(poses.TipCurledIn, 8),
+        Show(poses.TipSwingingOut, 7),
+        Show(poses.TipOut, 6),
+        Show(poses.TipFurtherOut, 6),
+        Show(poses.TipFarthestOut, 6),
+        Show(poses.TipReturning, 6),
+        Show(poses.TipBack, 6),
+        Show(poses.TipReturning, 6),
+        Show(poses.TipFarthestOut, 6),
+        Show(poses.TipFurtherOut, 6),
+        Show(poses.TipOut, 6),
+        Show(poses.TipSwingingOut, 7),
+    ];
+
+    /// <summary>
+    /// One round of his dying explosions after <paramref name="wait"/> updates (#2557): a big and a small explosion, a dust
+    /// cloud and breath bubbles, with the explosion sound.
+    /// </summary>
+    private static AnimationBeat<EnemyFrameId, DraygonCue>[] DyingExplosions(int wait) =>
+    [
+        Wait(wait),
+        Cue(new DraygonCue.SpawnDyingEffect(RoomEffectActorKind.BigExplosion)),
+        Cue(new DraygonCue.SpawnDyingEffect(RoomEffectActorKind.SmallExplosion)),
+        Cue(new DraygonCue.SpawnDyingEffect(RoomEffectActorKind.BigDustCloud)),
+        Cue(new DraygonCue.SpawnDyingEffect(RoomEffectActorKind.DraygonBreathBubbles)),
+        Cue(new DraygonCue.QueueSound(DraygonSoundDefinitions.Explosion)),
+    ];
+
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, DraygonCue> Show(EnemyFrameId frame, int duration) =>
+        new AnimationBeat<EnemyFrameId, DraygonCue>.Frame(frame, duration);
 
     /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<DraygonProgram, DraygonFrame, DraygonCue> Cue(DraygonCue cue) =>
-        AnimationProgramStep<DraygonProgram, DraygonFrame, DraygonCue>.Publish(cue);
-
-    /// <summary>Continues at the start of <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<DraygonProgram, DraygonFrame, DraygonCue> GoTo(DraygonProgram program) =>
-        AnimationProgramStep<DraygonProgram, DraygonFrame, DraygonCue>.GoTo(program);
-
-    /// <summary>Runs on into <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<DraygonProgram, DraygonFrame, DraygonCue> FallInto(DraygonProgram program) =>
-        AnimationProgramStep<DraygonProgram, DraygonFrame, DraygonCue>.FallInto(program);
+    private static AnimationBeat<EnemyFrameId, DraygonCue> Cue(DraygonCue cue) =>
+        new AnimationBeat<EnemyFrameId, DraygonCue>.Event(cue);
 
     /// <summary>Keeps the current frame for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<DraygonProgram, DraygonFrame, DraygonCue> Wait(int duration) =>
-        AnimationProgramStep<DraygonProgram, DraygonFrame, DraygonCue>.Wait(duration);
-
-    /// <summary>Loads the part's loop counter with <paramref name="count"/>.</summary>
-    private static AnimationProgramStep<DraygonProgram, DraygonFrame, DraygonCue> SetCounter(int count) =>
-        AnimationProgramStep<DraygonProgram, DraygonFrame, DraygonCue>.SetCounter(count);
-
-    /// <summary>Repeats <paramref name="program"/> while the loop counter counts down.</summary>
-    private static AnimationProgramStep<DraygonProgram, DraygonFrame, DraygonCue> RepeatWhileCounting(DraygonProgram program) =>
-        AnimationProgramStep<DraygonProgram, DraygonFrame, DraygonCue>.RepeatWhileCounting(program);
-
-    /// <summary>Holds the last frame: the native sleep.</summary>
-    private static AnimationProgramStep<DraygonProgram, DraygonFrame, DraygonCue> Hold =>
-        AnimationProgramStep<DraygonProgram, DraygonFrame, DraygonCue>.Hold;
-
-    /// <summary>Stops the part and deletes it.</summary>
-    private static AnimationProgramStep<DraygonProgram, DraygonFrame, DraygonCue> Stop =>
-        AnimationProgramStep<DraygonProgram, DraygonFrame, DraygonCue>.Stop;
+    private static AnimationBeat<EnemyFrameId, DraygonCue> Wait(int duration) =>
+        new AnimationBeat<EnemyFrameId, DraygonCue>.Pause(duration);
 }

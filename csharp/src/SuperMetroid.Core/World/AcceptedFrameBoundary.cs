@@ -1,304 +1,259 @@
-using SuperMetroid.Core.Bosses.Ridley;
-using System.Collections.Immutable;
+using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.World.RoomStates;
+using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Bosses.Phantoon;
 using SuperMetroid.Core.Rooms.Scrolling;
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Rooms;
-using SuperMetroid.Core.Bosses.Draygon;
-using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Enemies.MorphBallEye;
+using SuperMetroid.Core.Enemies.BossBodies;
 using SuperMetroid.Core.Fx;
+using SuperMetroid.Core.Rooms.Artwork;
 using SuperMetroid.Core.Rooms.Backgrounds;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Hud;
-using SuperMetroid.Core.Hud.Artwork;
-using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.Core.Gameplay;
+using SuperMetroid.Core.Enemies.MorphBallEye;
 
 namespace SuperMetroid.Core.World;
 
 /// <summary>
-/// The NMI: controller latching, frame-counter advance, accepted and forced-blank transfers, hardware-wait NMIs,
-/// and the display captures published at the NMI.
+/// The frame boundary at the start of each update: the previous update's frame becomes visible, the controllers are
+/// latched and the frame counters advance; the display captures are published here.
 /// </summary>
 internal sealed class AcceptedFrameBoundary
 {
     /// <summary>Latches the controllers and advances the frame counters after publication.</summary>
     private readonly AcceptedFrameInput _input;
-    /// <summary>Publishes rebound HUD, beam, and trail art after accepted VRAM transfers.</summary>
-    private readonly RuntimeArtwork _artwork;
-    /// <summary>Captures the BG1 and BG2 scroll registers visible with the accepted NMI.</summary>
+    /// <summary>Captures the foreground's and the background's scrolls visible with the frame boundary.</summary>
     private readonly BackgroundScrollState _backgroundScroll;
-    /// <summary>Retains the accepted-NMI display latch.</summary>
+    /// <summary>Retains the frame-boundary display latch.</summary>
     private readonly GameplayDisplayState _display;
-    /// <summary>Sprite frame made visible at each accepted NMI.</summary>
+    /// <summary>Sprite frame made visible at each frame boundary.</summary>
     private readonly SpriteFrameBuffer _displayedSprites;
-    /// <summary>The session's OBJ character table, which the displayed gameplay object page binds.</summary>
-    private readonly EnemySession _enemySession;
 
-    /// <summary>
-    /// The loading or loaded room's enemy displays, whose bosses the publication latches; null before the gameplay
-    /// runtime's first room, when no enemy is displayed.
-    /// </summary>
-    private IEnemyDisplaySources? Displays => _room.Enemies?.DisplaySources;
-    /// <summary>Window register cache latched with the accepted frame.</summary>
-    private readonly GameplayWindowRegisters _gameplayWindows;
-    /// <summary>Sprite frame the main loop finalized for the next NMI.</summary>
+    /// <summary>The layers shown, latched with the accepted frame.</summary>
+    private readonly GameplayScreenLayers _screenLayers;
+    /// <summary>Sprite frame the update finalized for the next frame boundary.</summary>
     private readonly SpriteFrameBuffer _sprites;
-    /// <summary>Supplies Samus graphics DMA for accepted NMI transfers.</summary>
+    /// <summary>Supplies Samus's per-frame graphics for the frame boundary.</summary>
     private readonly SamusFrameState _player;
-    /// <summary>Supplies the session COLDATA shadows.</summary>
-    private readonly RoomFxSession _roomFx;
-    /// <summary>The HUD whose rows the BG3 plane shows.</summary>
+    /// <summary>The HUD whose images each frame boundary latches.</summary>
     private readonly HudState _hud;
-    /// <summary>Supplies the loaded room, door, and scrolling sky whose register shadows are latched.</summary>
-    private readonly ActiveRoomState _room;
-    /// <summary>Supplies the suit pickup whose COLDATA color is latched.</summary>
-    private readonly SamusSuitPickupState _suitPickup;
-    /// <summary>Supplies the frozen X-ray reveal map the publication latches.</summary>
-    private readonly XrayReveal _xray;
-    /// <summary>Executes the queued video transfers, whose address-sourced entries read live memory.</summary>
-    private readonly Action _drainQueuedVramWrites;
+    /// <summary>
+    /// The pictures of the HUD's images in the room's HUD picture sheet, looked up once per sheet (#1466, #1731): a lookup of the bound
+    /// sheet's frames, remade from the sheet when absent, not game state.
+    /// </summary>
+    [NonSerialized]
+    private HudPictures? _hudPictures;
+    /// <summary>Supplies the loaded room, door, and scrolling sky whose scroll and display settings the accepted frame captures.</summary>
+    private readonly ActiveRoomState room;
 
-    /// <summary>Connects controller, PPU, sprite, video-queue, and frame-clock owners to the NMI boundary.</summary>
+    /// <summary>Supplies the suit pickup whose colour is latched.</summary>
+    private readonly SamusSuitPickupState _suitPickup;
+    /// <summary>Builds what the X-ray reveals when a frame shows it.</summary>
+    private readonly XrayReveal _xray;
+
+    /// <summary>Connects the controller, display, sprite and frame-clock owners to the frame boundary.</summary>
     internal AcceptedFrameBoundary(AcceptedFrameBoundaryDependencies dependencies)
     {
         _input = dependencies.Input;
-        _artwork = dependencies.Artwork;
         _backgroundScroll = dependencies.BackgroundScroll;
         _display = dependencies.Display;
         _displayedSprites = dependencies.DisplayedSprites;
-        _enemySession = dependencies.EnemySession;
-        _gameplayWindows = dependencies.GameplayWindows;
+        _screenLayers = dependencies.ScreenLayers;
         _sprites = dependencies.Sprites;
         _player = dependencies.Player;
-        _room = dependencies.Room;
-        _roomFx = dependencies.RoomFx;
+        room = dependencies.Room;
         _hud = dependencies.Hud;
         _suitPickup = dependencies.SuitPickup;
         _xray = dependencies.Xray;
-        _drainQueuedVramWrites = dependencies.DrainQueuedVramWrites;
     }
 
     /// <summary>
-    /// Monotonic host sequence advanced only after a complete state-eight gameplay owner
-    /// pass has published its per-frame audio requests.
+    /// Runs the frame boundary: publication, the controller latch, then the frame counters. Every update shows exactly
+    /// one frame.
     /// </summary>
-    /// <remarks>
-    /// Door transitions and other frontend coroutines can run accepted NMIs without
-    /// running enemy, projectile, or PLM owners. Consumers must distinguish those waits
-    /// from a fresh gameplay publication; otherwise the last request is re-enqueued on
-    /// every transition NMI and the native sound-queue drain can never finish.
-    /// </remarks>
-    public ulong CompletedGameplayAudioPublication { get; internal set; }
-
-    /// <summary>
-    /// Runs the accepted NMI portion currently translated from <c>$80:9583</c>: publication, the controller latch, then
-    /// the frame counters. The port has no lagged NMIs; hardware lag is eliminated.
-    /// </summary>
-    /// <param name="controller1Input">Host-provided raw SNES controller word.</param>
-    public void BeginAcceptedFrame(SnesButton controller1Input)
+    /// <param name="playerInput">The host's controller buttons.</param>
+    public void BeginAcceptedFrame(ControllerButton playerInput)
     {
-        PublishAcceptedFrameTransfers();
-        _input.Latch(controller1Input);
+        PublishAcceptedFrame();
+        _input.Latch(playerInput);
     }
 
     /// <summary>
-    /// Applies queued graphics while a loading dispatch holds forced blank with NMI
-    /// disabled. Native loaders write these directly; no NMI runs, so neither the
-    /// controller latch nor any NMI counter changes.
+    /// Publishes the display while a loading update keeps the screen dark. No frame is shown, so neither the
+    /// controller latch nor any frame counter changes.
     /// </summary>
-    internal void PublishForcedBlankTransfers() => PublishAcceptedFrameTransfers();
+    internal void PublishWhileLoading() => PublishAcceptedFrame();
 
-    /// <summary>The OAM, Samus, video-queue and register publication of $80:959E..$80:95DE.</summary>
-    private void PublishAcceptedFrameTransfers()
+    /// <summary>
+    /// Latches what the frame shows, every picture resolved as it is latched (#2498): its finished sprites, its shown
+    /// layers, the HUD, and once a room is loaded the room's frame as the kind of frame the room shows.
+    /// </summary>
+    private void PublishAcceptedFrame()
     {
-        // Preserve $80:95A1 -> $80:95D0 -> $80:95E1 order: dedicated Samus graphics
-        // DMA precedes the general video queue, and both precede controller latching.
-        // $80:959E uploads the finalized main-loop OAM image immediately before that
-        // Samus DMA. `$80:95A7` subsequently copies the Mode 7 shadow words to
-        // $211B..$2120. Retain both displayed values so software rendering sees one
-        // coherent PPU phase instead of combining old OAM with a newer room-main matrix.
+        // The whole display is latched before the controller is, and the finished sprites first among it, so rendering
+        // sees one coherent frame instead of combining old sprites with a newer room main's turning floor.
         _displayedSprites.LatchFrom(_sprites);
-        _gameplayWindows.Cache.LatchNmi();
-        var ppu = new GameplayPpuRenderSnapshot(
-            _backgroundScroll.Layer1Position,
-            _backgroundScroll.Bg1Scroll,
-            _backgroundScroll.Bg2Scroll,
-            // Before the first room no enemy earthquake shakes the room.
-            _room.Enemies?.Earthquake.LastRoomShake ?? default);
-        RoomLayer3FxRenderSnapshot? roomLayer3Fx = _room.Layer3Fx?.CaptureForDisplay();
-        Displays?.Phantoon?.Wave.LatchDisplay();
-        if (Displays?.Phantoon is { } phantoonDisplay)
-            phantoonDisplay.Blending.LatchDisplay(phantoonDisplay.MosaicBlockSize);
-        _room.TourianStatues?.LatchDisplay();
-        _display.Latched = new GameplayNmiDisplayLatch(
-            ppu,
-            _gameplayWindows.DisplayedGameplayWindowRegisters,
-            _display.ActiveSamusMode7Transform,
-            roomLayer3Fx,
-            CaptureMorphBallEyeBeamForDisplay(),
-            Displays?.Phantoon is { } phantoon ? PhantoonDisplaySnapshot.Capture(phantoon) : null,
-            // Before the first room there are no statues, so no descent is displayed.
-            _room.TourianStatues?.DisplayedVerticalOffset ?? 0,
-            CaptureSceneRegisters(),
-            CaptureBossBackgrounds(),
-            CaptureFixedColors(),
-            CaptureXrayRevealTilemap(),
-            CaptureRoomBackgrounds());
-        _artwork.PublishReboundHudArtwork();
-        _drainQueuedVramWrites();
-        // The displayed enemy-format draws show the OBJ characters this frame's uploads bound, as the OAM it latched
-        // reads the VRAM those uploads wrote.
-        if (_displayedSprites.Shows(SpriteArtworkKind.GameplayObjects))
-            _displayedSprites.RebindArtwork(SpriteArtworkKind.GameplayObjects, _artwork.GameplayObjectPage(_enemySession.ObjCharacters));
-        // A rebound snapshot may retain old CGRAM and legacy queued transfers.
-        // Apply current content only at this accepted NMI, after those writes.
-        _artwork.PublishReboundBeamPalette();
+        _screenLayers.Latch();
+        // The HUD's images as gameplay last placed them, which this frame boundary shows.
+        ShownHud hud = _hud.Shown();
+        // Before the first room no room shows, and no room's effect has a display of its own to latch.
+        _display.Latched = room.Scope is { } scope ? LatchRoomFrame(scope, hud) : new LatchBeforeFirstRoom(hud);
     }
 
     /// <summary>
-    /// Room-level register shadows uploaded by <c>$80:91EE</c>: BGMODE (Ceres elevator Mode 7), BG34NBA,
-    /// the layer-blending selectors behind TM/TS/CGWSEL/CGADSUB (<c>$88:8000</c>), and the sky's
-    /// BG2SC and BG2VOFS mirror (<c>$88:AFB2</c>).
+    /// The frame of the loaded room (#2498): the effects that keep their own displayed state latch it, then the views'
+    /// scrolls, the room effect's state, the Morph Ball eye's beam, the HUD's pictures and the glows' tints are latched
+    /// with the room as it shows: as a Ceres perspective floor while one shows, otherwise as its ordinary layers.
     /// </summary>
-    private GameplayLatchedSceneRegisters CaptureSceneRegisters()
+    /// <param name="scope">The loaded room.</param>
+    /// <param name="hud">The HUD's images this frame boundary shows.</param>
+    private RoomFrameLatch LatchRoomFrame(RoomScope scope, ShownHud hud)
     {
-        var room = _room.ActiveRoom;
-        return new(
-            _room.ActiveDoor?.UsesCeresElevatorMode7 == true,
-            _display.GameplayHudCharacterBaseWord,
-            // Before the first room no FX record is selected and no blending is configured.
-            _room.Layer3Fx?.Type ?? RoomFxType.None,
-            _room.Layer3Fx?.LayerBlendConfiguration ?? LayerBlendingConfiguration.Unconfigured,
-            ScrollingSkyRegisterSnapshot.Capture(_room.ScrollingSky),
-            room?.Definition,
-            // Before the first room no boss is loaded.
-            _room.Enemies?.RoomStatus.BossId ?? 0);
-    }
-
-    /// <summary>
-    /// Boss BG register shadows: Ceres Ridley's M7A..M7Y (written by room main <c>$A6:AAAF</c>,
-    /// uploaded with BGMODE's fake Mode 7 HDMA byte by <c>$80:91EE</c>), Kraid's body on BG2 (#1352), Crocomire's
-    /// BG2SC/BG2HOFS/BG2VOFS, and Mother Brain's BG2SC and TM BG2 bit.
-    /// </summary>
-    private GameplayLatchedBossBackgrounds CaptureBossBackgrounds()
-    {
-        CeresRidleyMode7Snapshot? ridley = CeresRidleyMode7Snapshot.Capture(Displays?.CeresRidley);
-        var motherBrain = Displays?.MotherBrain;
-        return new(
-            ridley,
-            Displays?.KraidBody,
-            Displays?.EnemyBg2,
-            Displays?.Draygon is { } draygon
-                ? new DraygonBodyPlacement(draygon.Body.Position.Whole, draygon.BodyBg2Scroll, draygon.Body.Properties.HasAny(EnemyProperties.Deleted))
-                : null,
-            Displays?.CrocomireBg2Scroll,
-            motherBrain is { HasBg2ScrollOverride: true } or { DeathBg2Hidden: true }
-                ? new MotherBrainBodyPlacement(motherBrain.HasBg2ScrollOverride ? motherBrain.Bg2Scroll : null, motherBrain.DeathBg2Hidden)
-                : null);
-    }
-
-    /// <summary>
-    /// The room backgrounds this NMI displays (#1346): BG1 from the level plane through the BG1 offset, BG2 from the
-    /// layer-2 plane when that layer streams (otherwise BG2 shows the tilemap its owner loaded), the source screen of a
-    /// door's opening scroll, and the room's BG1 overlay. The planes are shared until gameplay changes level data.
-    /// </summary>
-    private RoomBackgrounds? CaptureRoomBackgrounds()
-    {
-        // Before the first room no background is shown.
-        if (_room.Scope is not { } scope)
-            return null;
+        IEnemyDisplaySources displays = scope.Enemies.DisplaySources;
+        var scrolls = new GameplayRenderSnapshot(
+            _backgroundScroll.ForegroundPosition,
+            _backgroundScroll.ForegroundScroll,
+            _backgroundScroll.BackgroundScroll,
+            scope.Enemies.Earthquake.LastRoomShake);
+        RoomFxOverlayRenderSnapshot? roomFxOverlay = scope.FxOverlay.CaptureForDisplay();
+        // Every displayed state the room keeps apart from its live state latches with the rest of the frame, whatever kind
+        // of frame the room shows: the enemies' and the room's own (#2571).
+        foreach (IDisplayLatch latch in scope.DisplayLatches)
+            latch.LatchDisplay();
+        MorphBallEyeBeamCone? eyeBeam = displays.LatchedBeamCone;
+        GameplayLatchedScene scene = CaptureScene(scope);
+        XrayRevealedBlocks? reveal = CaptureXrayReveal(scope, scene);
+        // The room's pictures are named by what gameplay showed over its load, the frames its animations selected and, in
+        // the Ceres Ridley arena, Ridley's looks (#1466, #1791).
+        var appearance = new RoomAppearanceView(scope.Appearance, scope.ArtworkFrames, scope.Looks);
         RoomLevelData level = scope.LevelData;
-        Layer2ScrollModes layer2 = _backgroundScroll.Layer2Scroll;
-        return new RoomBackgrounds(
-            new RoomBackgroundLayer(level.ForegroundPlane, _backgroundScroll.Bg1Offset.AsBgPlaneOffset()),
-            layer2.Horizontal.Streams || layer2.Vertical.Streams
-                ? new RoomBackgroundLayer(level.BackgroundPlane, _backgroundScroll.Bg2Offset.AsBgPlaneOffset())
-                : null,
-            CaptureLayer3Plane(),
-            _room.DoorSourceBackground,
-            scope.Bg1Overlay,
-            Bg2Overlay: scope.Bg2Overlay,
-            Mode7: scope.Mode7Map?.Publish(),
-            // Setup ASM $8F:C97B points the Ceres Ridley arena's BG1 and BG2 at the object character page (#1357).
-            Characters: _room.ActiveRoom?.State.SetupCallback == RoomSetupCallback.SetCeresRidleyBgCharacterBaseAndSpawnHaze
-                ? RoomBackgroundCharacters.ObjectCharacterPage
-                : RoomBackgroundCharacters.Tileset);
-    }
-
-    /// <summary>
-    /// The BG3 plane this NMI displays (#1348): the HUD's static top row and its three rows as this NMI uploads them,
-    /// over the room effect's area. A state import that resumes inside pause takes the plane gameplay would have latched
-    /// from it (#1351).
-    /// </summary>
-    internal Layer3Plane CaptureLayer3Plane()
-    {
-        var hudRows = new ushort[Layer3Plane.HudRows * Layer3Plane.Columns];
-        // Without installed HUD artwork the HUD shows the stock top row, as the bus-sourced upload does.
-        ushort[] topRow = _artwork.MapPresentation?.GameplayHud.TopRow() ?? GameplayHudDefinitions.StockTopRow();
-        topRow.CopyTo(hudRows, 0);
-        _hud.MutableRows.CopyTo(hudRows.AsSpan(Layer3Plane.Columns));
-        return Layer3Plane.Compose(hudRows, _room.Layer3Fx?.EffectPageWords() ?? []);
-    }
-
-    /// <summary>COLDATA shadows the HDMA pre-instructions wrote during the previous main loop.</summary>
-    private GameplayLatchedFixedColors CaptureFixedColors()
-    {
-        // Before the first room exists there is no explosion; its COLDATA shadow is the cleared one.
-        FixedColorRegisterSnapshot powerBomb = _room.BombProjectiles?.PowerBombExplosion is { } explosion
-            ? new(explosion.FixedColorRed, explosion.FixedColorGreen, explosion.FixedColorBlue)
-            : default;
-        return new(
-            _roomFx.FixedColors.Snapshot(),
-            powerBomb,
-            new FixedColorRegisterSnapshot(_suitPickup.FixedColorRed, _suitPickup.FixedColorGreen, _suitPickup.FixedColorBlue),
-            Displays?.MotherBrain?.RainbowBeamHdma.Color);
-    }
-
-    /// <summary>
-    /// The reveal tilemap the X-ray setup calls queue for VRAM upload. It is copied while X-ray
-    /// is active; otherwise the displayed BG2 tilemap is the room's own.
-    /// </summary>
-    private ImmutableArray<ushort>? CaptureXrayRevealTilemap() =>
-        _player.Samus?.Xray.IsActive == true
-            ? ImmutableArray.Create(_xray.RevealTilemap.ToArray())
-            : null;
-
-    /// <summary>
-    /// Captures the exact eye-body and HDMA-object values that become visible alongside
-    /// this NMI's OAM upload. Retail hard-codes body slot one; retaining the translated
-    /// slot reference here also makes corrupt actor ownership fail at publication time.
-    /// </summary>
-    internal MorphBallEyeBeamRenderSnapshot? CaptureMorphBallEyeBeamForDisplay()
-    {
-        // Before the first room no eye beam is shown.
-        if (_room.Enemies is not { } enemies)
-            return null;
-        MorphBallEyeBeamState beam = enemies.DisplaySources.MorphBallEyeBeam;
-        if (beam.Phase == MorphBallEyeBeamPhase.Inactive)
-            return null;
-
-        int bodyIndex = beam.BodySlotIndex;
-        if ((uint)bodyIndex >= enemies.SlotTable.Slots.Count ||
-            (uint)bodyIndex >= enemies.DisplaySources.MorphBallEyeStates.Count ||
-            enemies.DisplaySources.MorphBallEyeStates[bodyIndex] is not { } eyeState)
+        // The HUD's images draw from the HUD's own sheet, on the HUD's own layer (#1466, #1731).
+        PicturedHud picturedHud = HudPicturesIn(scope.HudPictures.Sheet).Pictured(hud);
+        // The room effect's liquid or atmosphere draws from the effect overlay sheet's pictures, as the effects' animations
+        // select them; the overlay holds nothing else (#1466, #1706, #2505).
+        RoomEffectOverlay effectOverlay = RoomEffectOverlay.Latch(roomFxOverlay, scope.FxOverlayPictures, appearance);
+        GameplayLatchedTints tints = CaptureTints(scope);
+        // Only a room with a turning floor shows one in perspective, and the frame shows that floor (#1349, #1467, #2513).
+        if (scope.Floor is { } floor)
         {
-            throw new InvalidDataException(
-                $"Active Morph Ball eye beam names invalid body slot {bodyIndex}.");
+            // The floor Ceres Ridley's getaway flies over shows while he flies it (his room main computes it), with the
+            // chamber's walls around it and the room's background plane in a band below it (#1545).
+            if (displays.FlownFloor is { } flown)
+            {
+                RoomLevelPlane band = level.BackgroundPlane;
+                return new PerspectiveFloorFrameLatch(hud, picturedHud, scrolls, roomFxOverlay, effectOverlay, eyeBeam, tints,
+                    CeresPerspectiveFloors.RidleyGetaway(flown, displays.FlownFloorWalls), floor.Publish(),
+                    new RoomBackgroundLayer(band.Cells, BlockPictures(scope, appearance, band, reveal)));
+            }
+            // The elevator shaft's floor shows while the shaft has its transform, which exists exactly while the room was
+            // entered through the shaft's door; it fills the gameplay view.
+            if (_display.ActiveTurningFloor is { } shaft)
+            {
+                return new PerspectiveFloorFrameLatch(hud, picturedHud, scrolls, roomFxOverlay, effectOverlay, eyeBeam, tints,
+                    CeresPerspectiveFloors.ElevatorShaft(shaft, scrolls.ForegroundScroll), floor.Publish(), BackgroundBand: null);
+            }
         }
-
-        RoomEnemySlot body = enemies.SlotTable.Slots[bodyIndex];
-        return new MorphBallEyeBeamRenderSnapshot(
-            beam.Phase,
-            body.Position.Whole,
-            eyeState.Angle,
-            beam.AngularWidth,
-            checked((byte)beam.Red),
-            checked((byte)beam.Green),
-            checked((byte)beam.Blue));
+        // The background shows the background plane when the room state shows its level background; otherwise it shows
+        // what its owner places there.
+        RoomLevelPlane? backgroundPlane = _backgroundScroll.BackgroundScrollModes.Source == RoomBackgroundSource.Level
+            ? level.BackgroundPlane
+            : null;
+        RoomBlockPictureTable pictures = BlockPictures(scope, appearance, backgroundPlane, reveal);
+        RoomBackgroundLayer? background = backgroundPlane is { } shownPlane ? new RoomBackgroundLayer(shownPlane.Cells, pictures) : null;
+        GameplayLatchedBossBody? bosses = GameplayLatchedBossBody.Of(displays.BossBody);
+        return new OrdinaryRoomFrameLatch(hud, picturedHud, scrolls, roomFxOverlay, effectOverlay, eyeBeam, tints,
+            _screenLayers.Displayed,
+            RoomBackgroundsOf(scope, appearance, new RoomBackgroundLayer(level.ForegroundPlane.Cells, pictures), background, bosses?.Body),
+            scene,
+            bosses,
+            displays.BossBody is { HidesBodyLayer: true },
+            displays.WavingBody,
+            scope.FxOverlay.Fireflea is { } fireflea ? new LatchedFirefleaDarkness(fireflea.Tint) : null,
+            // Only the statue room has statues, so only its frames carry a descent (#2385). The descent stops at its
+            // authored distance, which holds the offset between minus that distance and zero (#1627).
+            scope.TourianStatues?.DisplayedVerticalOffset,
+            reveal is { } revealed ? new XrayRevealPlane(revealed.Origin, revealed.Grid, pictures) : null);
     }
+
+    /// <summary>The room's part of the scene: the room's blending, the sky's vertical scroll, and the room and its boss.</summary>
+    private static GameplayLatchedScene CaptureScene(RoomScope scope) => new(
+        scope.FxOverlay.Blend,
+        LatchedScrollingSky.Capture(scope.Sky?.State),
+        scope.Room.Definition,
+        scope.Enemies.RoomStatus.Boss);
+
+    /// <summary>
+    /// The pictures the room's planes and the X-ray reveal's blocks show for the values the room's appearance inputs take
+    /// now (#1392, #1431, #1466): the foreground's, the background's where <paramref name="backgroundPlane"/> shows, and
+    /// <paramref name="reveal"/>'s. The elevator shaft's screen is its turning floor alone: it draws none of its level's
+    /// blocks (#1647).
+    /// </summary>
+    private static RoomBlockPictureTable BlockPictures(RoomScope scope, RoomAppearanceView appearance, RoomLevelPlane? backgroundPlane,
+        XrayRevealedBlocks? reveal) =>
+        scope.Room.State.TurningFloor.HidesLevelBlocks
+            ? RoomBlockPictureTable.NoneDrawn(scope.BlockPictures.Sheet)
+            : scope.BlockPictures.Resolve(scope.LevelData.ForegroundPlane, backgroundPlane, appearance,
+                reveal?.Grid.Blocks.OfType<RevealedBlock>().Select(block => block.Picture) ?? []);
+
+    /// <summary>
+    /// The room backgrounds an ordinary frame of <paramref name="scope"/> displays (#1346, #1555): <paramref name="foreground"/>
+    /// and <paramref name="background"/>, the source screen of a door's opening scroll, the sky's rows, the room's library background, the text an escape shows over either layer, the room's turning floor and
+    /// the boss's body, each with its pictures.
+    /// </summary>
+    /// <param name="scope">The loaded room.</param>
+    /// <param name="appearance">The values the room's appearance inputs take now.</param>
+    /// <param name="foreground">The foreground's level plane with its pictures.</param>
+    /// <param name="background">The background's level plane with its pictures, or null when the background shows a loaded picture.</param>
+    /// <param name="body">The body the room's boss shows, or null; the background shows nothing behind it.</param>
+    private RoomBackgrounds RoomBackgroundsOf(RoomScope scope, RoomAppearanceView appearance, RoomBackgroundLayer foreground,
+        RoomBackgroundLayer? background, BossBodyLayer? body)
+    {
+        // A sky room's background shows the sky's rows, drawn from their image (#1392, #1403), once the room has configured the
+        // sky's bands; without them, background shows the room's own background.
+        SkyPictures? sky = scope.Sky is { State.HasBands: true, Image: var skyImage }
+            ? new SkyPictures(skyImage.Resolve(appearance, RoomBackgroundImagePlacement.Whole(skyImage.Image)))
+            : null;
+        // The background shows one thing (#2544): nothing behind a boss's body, which is its own layer where the background
+        // would show (#2573); otherwise the room's background plane where the room shows its level background, else the sky's
+        // rows. Where the background shows the room's library background as its own picture, it
+        // draws the background's image (#1392, #1649), one period of what the background shows, as its room shows it, repeated
+        // across and down (#1651, #1617). A library background the player sees as something else draws no picture, and the
+        // background shows nothing.
+        ShownRoomBackground shown = body is not null ? ShownRoomBackground.Nothing
+            : background is not null ? new RoomPlaneBackground(background)
+            : sky is not null ? new SkyBackground(sky)
+            : scope.BackgroundImage is RoomLibraryBackgroundPicture.Drawn { Image: var backgroundImage }
+                ? new LibraryImageBackground(backgroundImage.Resolve(appearance, RoomBackgroundImagePlacement.Whole(backgroundImage.Image)))
+            : ShownRoomBackground.Nothing;
+        // The warning an escape shows in the room, as its sequence describes it (#1555, #2573): one at the background's depth,
+        // one at the foreground's, each drawn from the warning picture sheet's frames for the inputs they depend on (#1466).
+        // A room shows one escape's warning at most.
+        ShownRoomWarning? backgroundWarning = scope.Warnings?.WithBackground.Shown(appearance);
+        ShownRoomWarning? foregroundWarning = scope.Warnings?.WithForeground.Shown(appearance);
+        if (backgroundWarning is not null && foregroundWarning is not null)
+            throw new InvalidOperationException($"{scope.Room.Definition.Name} shows warnings at both the background's and the foreground's depths.");
+        // The planes are shared until gameplay changes level data.
+        return new RoomBackgrounds(foreground, shown, room.DoorSourceBackground, backgroundWarning ?? foregroundWarning, scope.Floor?.Publish());
+    }
+
+    /// <summary>The pictures of the HUD's images in <paramref name="sheet"/>, the room's HUD picture sheet.</summary>
+    private HudPictures HudPicturesIn(SpriteSheet sheet) =>
+        _hudPictures is { } shown && ReferenceEquals(shown.Sheet, sheet) ? shown : _hudPictures = new HudPictures(sheet);
+
+    /// <summary>The tints the glows chose during the previous update, each from its own effect.</summary>
+    private GameplayLatchedTints CaptureTints(RoomScope scope) =>
+        new(scope.BombProjectiles.PowerBombExplosion.Blast.GlowColor, _suitPickup.BeamColor);
+
+    /// <summary>
+    /// What the X-ray reveals in the frame this boundary shows (#1431, #1514), built from the room as it is now, while
+    /// X-ray is active in a room it reveals blocks in; otherwise null, and the background is the room's own.
+    /// </summary>
+    private XrayRevealedBlocks? CaptureXrayReveal(RoomScope scope, GameplayLatchedScene scene) =>
+        // Where X-ray preserves the backgrounds it reveals no blocks: the pictures are another room's.
+        _player.Samus.Xray.IsActive && XrayBlockRevealRules.RevealsBlocks(scene.Room, scene.Boss)
+            ? _xray.Reveal(scope)
+            : null;
 }

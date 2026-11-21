@@ -1,14 +1,15 @@
-using SuperMetroid.Core.Areas.Ceres;
+using SuperMetroid.Core.Enemies;
+using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Bosses.Ridley;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Hud;
+using SuperMetroid.Core.Gameplay;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Rooms.Backgrounds;
 using SuperMetroid.Core.Runtime;
-using SuperMetroid.Verification.Harness;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
+using SuperMetroid.Core.Rooms.Artwork;
 
 namespace SuperMetroid.Verification.Bosses.Ridley;
 
@@ -17,50 +18,64 @@ internal static class CeresRidleyBodyPublicationVerification
 {
     /// <summary>
     /// Ridley's getaway at two rotations publishes his simulation transform and the body frames his transfers drew
-    /// into the room's Mode 7 map, which the Mode 7 capture draws; the arena's backgrounds draw from the object
-    /// character page as room state, not a latched register.
+    /// into the room's Mode 7 map, which the Mode 7 capture draws; the arena publishes its blocks' pictures, which the import
+    /// composed over what the arena loads (#1791).
     /// </summary>
     internal static void VerifyCeresRidleyBodyPublication()
     {
         var runtime = CreateRetailRuntimeFixture();
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.FrameBoundary.BeginAcceptedFrame(0);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.CeresRidley, new Position16<RoomPixels>(0, 0));
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.CeresRidley, new Position16<RoomPixels>(0, 0));
         runtime.FrameBoundary.BeginAcceptedFrame(0);
-        AssertEqual(RoomBackgroundCharacters.ObjectCharacterPage, runtime.Display.Latched.Rooms?.Characters,
-            "the arena's backgrounds draw from the object character page");
+        AssertTrue(runtime.Display.Latched is OrdinaryRoomFrameLatch, "the arena shows its ordinary layers, its blocks' pictures among them, before the getaway");
 
-        RidleyEnemyState ridley = runtime.Enemies.RidleyEncounter.CeresRidley
-            ?? throw new InvalidOperationException("The Ceres Ridley room loads Ridley.");
-        ridley.Mode7Active = true;
-        ridley.Mode7Angle = SnesAngle.FromRaw(1);
-        ridley.Mode7Offset = new Offset16<Mode7Pixels>(-128, 32);
-        ridley.Mode7Center = new Position16<Mode7Pixels>(64, 64);
-        // The getaway setup's starting table position and animation frames ($A6:A2E3).
-        ridley.Mode7TableIndex = 0;
-        ridley.Mode7BabyFrame = 0;
-        ridley.Mode7WingFrame = 0;
-        SnesAngle? previousAngle = null;
-        foreach ((int nmiFrame, CeresMode7TransferList wings) in new[] { new VerifyCeresRidleyBodyPublicationCase(0, CeresMode7TransferList.WingFrame1), new VerifyCeresRidleyBodyPublicationCase(8, CeresMode7TransferList.WingFrame0) })
+        AssertTrue(runtime.Enemies.CeresRidley() is not null, "The Ceres Ridley room loads Ridley.");
+        // The station's escape flies the getaway (#2228). Its setup places the floor's scroll (-128, 32), its centre
+        // (64, 64), the starting table position and animation frames ($A6:A2E3); the check turns it from one step.
+        CeresEscape escape = runtime.Enemies.CeresEscape;
+        escape.BeginGetaway();
+        escape.Floor.Angle = RotationAngleConstants.FromRaw(1);
+        RotationAngle? previousAngle = null;
+        foreach ((int nmiFrame, CeresFloorActorPicture wings) in new[] { new VerifyCeresRidleyBodyPublicationCase(0, CeresFloorActorPicture.WingsLowered), new VerifyCeresRidleyBodyPublicationCase(8, CeresFloorActorPicture.WingsRaised) })
         {
-            runtime.Enemies.CeresRidleyBehavior.Getaway.TickCeresRidleyMode7Getaway(ridley, null, nmiFrame);
+            escape.RunGetawayRoomMain(runtime.Player.Samus, runtime.Room.LoadedScope.Floor ?? throw new InvalidOperationException("Ridley's arena shows his floor."), nmiFrame);
             runtime.FrameBoundary.BeginAcceptedFrame(0);
-            AssertTrue(previousAngle is not { } previous || ridley.Mode7Angle != previous, "the getaway turns Ridley between the two frames");
-            previousAngle = ridley.Mode7Angle;
-            CeresRidleyMode7Snapshot transform = runtime.Display.Latched.Bosses.CeresRidleyMode7
-                ?? throw new InvalidOperationException("Ridley's getaway publishes his Mode 7 transform.");
-            AssertEqual(CeresRidleyMode7Snapshot.Capture(ridley), transform, $"angle {ridley.Mode7Angle} publishes Ridley's transform");
-            Mode7MapSnapshot map = runtime.Display.Latched.Rooms?.Mode7
-                ?? throw new InvalidOperationException("The arena publishes its Mode 7 map.");
-            foreach (CeresMode7Transfer transfer in CeresMode7TransferDefinitions.Get(wings))
-                AssertTrue(map.Cells.Slice(transfer.DestinationWord, transfer.TileNumbers.Count).SequenceEqual(transfer.TileNumbers.ToArray()),
-                    $"angle {ridley.Mode7Angle} publishes his {wings} body frame");
-            var mode7 = (Mode7GameplayRenderLayer)GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame()).Layers[0];
-            AssertTrue(mode7.Map.Cells.SequenceEqual(map.Cells), $"angle {ridley.Mode7Angle} draws his published body");
+            AssertTrue(previousAngle is not { } previous || escape.Floor.Angle != previous, "the getaway turns Ridley between the two frames");
+            previousAngle = escape.Floor.Angle;
+            PerspectiveFloorFrameLatch getaway = runtime.Display.LatchedPerspectiveFloor;
+            AssertEqual(escape.ShownFloor
+                ?? throw new InvalidOperationException("Ridley flies his getaway."), getaway.Floor.Transform, $"angle {escape.Floor.Angle} publishes Ridley's floor");
+            AssertTrue(getaway.BackgroundBand is not null, "the getaway shows the room's background below its floor");
+            AffineFloor map = getaway.FloorMap;
+            RoomFloorSheet sheet = (runtime.Room.LoadedScope.Floor ?? throw new InvalidOperationException("The arena shows a floor.")).Sheet;
+            AssertTrue(map.DrawnOver.Contains(sheet.Picture(wings)),
+                $"angle {escape.Floor.Angle} publishes his {wings} body frame");
+            var mode7 = (TurningRoomLayer)GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame()).Layers[0];
+            AssertTrue(mode7.Floor.Equals(map), $"angle {escape.Floor.Angle} draws his published body");
+            VerifyChamberWalls(mode7, runtime.Display.LatchedRoomFrame.Scrolls.ForegroundPosition);
         }
         Console.WriteLine("  Ceres Ridley body: two getaway rotations publish his transform and body frames on the Mode 7 layer.");
+    }
+
+    /// <summary>
+    /// The getaway shows the chamber's two walls behind its turning floor (#1545), each picture's origin on its wall's room
+    /// point, on a plane scrolled with the camera the actors are drawn against.
+    /// </summary>
+    private static void VerifyChamberWalls(TurningRoomLayer mode7, Position16<RoomPixels> camera)
+    {
+        TurningRoomScenery walls = mode7.Scenery ?? throw new InvalidOperationException("The getaway shows the chamber's walls.");
+        Position16<RoomPixels>[] points = [CeresGetawayChamberWallDefinitions.LeftWall, CeresGetawayChamberWallDefinitions.RightWall];
+        AssertEqual(points.Length, walls.Plane.Pictures.Length, "the getaway shows the chamber's two walls");
+        for (int wall = 0; wall < points.Length; wall++)
+        {
+            PlacedPlanePicture placed = walls.Plane.Pictures[wall];
+            AssertEqual(new Offset16<PlanePixels>(points[wall].X - placed.Picture.Origin.X, points[wall].Y - placed.Picture.Origin.Y),
+                placed.Corner, $"wall {wall}'s picture places its origin on the wall's room point");
+        }
+        AssertEqual(camera.AsPlaneOffset(), walls.Scroll, "the walls scroll with the actors' camera");
     }
 
     /// <summary>Runs the Ceres Ridley body publication check.</summary>

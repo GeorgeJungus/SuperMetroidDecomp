@@ -1,103 +1,120 @@
-using SuperMetroid.Core.Samus.Palettes;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Samus.Artwork;
+using SuperMetroid.Core.Samus.Colours;
 
 namespace SuperMetroid.Core.Samus.Projectiles;
 
-/// <summary>Beam charge state: the flare counter $0CD0, the previous charge $0DC2, the charged-shot glow timer $0B18, the charge palette index $0B62 and the three flare components' frames and timers.</summary>
+/// <summary>
+/// Beam charge state: the charge count and the Hyper Beam's flare, the charge sampled before the charge input, the
+/// charged-shot glow, the charge pulse and each flare component's animation.
+/// </summary>
 internal sealed class BeamChargeState
 {
-
-    /// <summary>WRAM <c>$0CD0</c>, 0 through 65535; 60 frames arms a charged shot, 120 is the SBA clamp.</summary>
-    [IntegerQuantity("updates the charge flare has shown")]
-    public int FlareCounter
-    {
-        get;
-        internal set => field = Ensure.BetweenInclusive(0, ushort.MaxValue, value);
-    }
-
-    /// <summary>WRAM <c>$0DC2</c>, 0 through 65535; sampled before the current charge-input update.</summary>
-    public int PreviousBeamChargeCounter
-    {
-        get;
-        internal set => field = Ensure.BetweenInclusive(0, ushort.MaxValue, value);
-    }
+    /// <summary>
+    /// Clears the charge, its count and the Hyper Beam's flare alike, as a Varia or Gravity Suit's pickup does (#1577)
+    /// and every shot, special attack and cancellation that ends a charge does.
+    /// </summary>
+    internal void ClearCount() => Level = BeamChargeLevel.None;
 
     /// <summary>
-    /// WRAM <c>$0B18</c>. Ordinary charged shots use values four through zero for three
-    /// white frames and a fourth-call suit restore. Hyper Beam uses `$8014` through `$8000`
-    /// for ten ROM palettes held two calls each before the same restore path.
+    /// The updates Samus has held the charge: <see cref="BeamChargeDefinitions.FullyChargedCounter"/> arms a charged shot and
+    /// <see cref="BeamChargeDefinitions.SpecialAttackCounter"/> is the special-attack clamp, past which the
+    /// charge advances no further. Zero while the Hyper Beam's flare shows.
     /// </summary>
-    public NativeCountdown ChargedShotGlowTimer { get; internal set; }
+    public int UpdatesHeld => Level.UpdatesHeld;
+
+    /// <summary>Counts one update of the charge held.</summary>
+    /// <exception cref="InvalidOperationException">
+    /// The charge has already reached the special-attack clamp, or the Hyper Beam's flare shows, which counts nothing.
+    /// </exception>
+    internal void CountChargeUpdate() => Level = Level is BeamChargeLevel.CountedCharge { Updates: var updates } &&
+        updates < BeamChargeDefinitions.SpecialAttackCounter
+        ? BeamChargeLevel.Charged(updates + 1)
+        : throw new InvalidOperationException($"A {Level} charge counts no further update.");
 
     /// <summary>
-    /// WRAM <c>$0B62</c>, a byte offset into the active six-word charge-palette list.
-    /// Native values are exactly 0, 2, 4, 6, 8, and 10; the sixth call wraps to zero. An imported value is 0 through
-    /// 65535.
+    /// The charge as its tests read it now (#2560): the updates Samus has held it, counted once each update she holds it
+    /// up to <see cref="BeamChargeDefinitions.SpecialAttackCounter"/>, whose named stages arm the charged shot, start the
+    /// charging sound and show the flare's components; or the Hyper Beam's flare (#1682), which a Hyper Beam shot starts in
+    /// place of the charge and which ends when the flare's fast sparks show their last frame or anything clears the charge.
     /// </summary>
-    public int SamusChargePaletteIndex
+    public BeamChargeLevel Level { get; private set; } = BeamChargeLevel.None;
+
+    /// <summary>Whether any charge is held: a counted charge or the Hyper Beam's flare.</summary>
+    internal bool IsCharging => Level.IsCharging;
+
+    /// <summary>Whether the charge has reached <paramref name="updates"/>; the Hyper Beam's flare has reached every count.</summary>
+    /// <param name="updates">The charge threshold, in updates held.</param>
+    internal bool HasCharged(int updates) => Level.HasCharged(updates);
+
+    /// <summary>The charge sampled before the current charge-input update.</summary>
+    public BeamChargeLevel PreviousCharge { get; internal set; } = BeamChargeLevel.None;
+
+    /// <summary>The glow Samus's suit shows after a charged shot, or null while it shows none.</summary>
+    public ChargedShotGlow? ChargedShotGlow { get; internal set; }
+
+    /// <summary>
+    /// Where the charge pulse stands (#2351): just past the shade it showed last, or its start. Every pulse runs its six
+    /// shades alike (<see cref="SamusGlowAnimationDefinitions.ChargePulses"/>), so a change of suit or of charge kind goes
+    /// on from the same place in the other pulse.
+    /// </summary>
+    private AnimationPlace ChargePulse { get; set; } = AnimationPlace.StartOfAnimation;
+
+    /// <summary>
+    /// Plays the charge pulse on by one update for <paramref name="kind"/> in <paramref name="suit"/> and returns the
+    /// shade it shows; after its last shade it starts again.
+    /// </summary>
+    internal PictureShade PlayChargePulse(SamusChargeKind kind, SamusSuit suit)
     {
-        get;
-        internal set => field = Ensure.BetweenInclusive(0, ushort.MaxValue, value);
+        AnimationPlace place = ChargePulse;
+        PictureShade shown = SamusGlowPlay.NextShade(SamusGlowSegment.In(SamusGlowAnimationDefinitions.ChargePulses[kind], suit), ref place).Shown;
+        ChargePulse = place;
+        return shown;
     }
 
-    /// <summary>The most recent `$91:D743` charged-shot palette sub-handler result, which survives room loads.</summary>
-    internal SamusBeamChargePaletteStepResult LastBeamChargePaletteStep { get; set; }
+    /// <summary>Restarts the charge pulse, so its next update shows its first shade.</summary>
+    internal void RestartChargePulse() => ChargePulse = AnimationPlace.StartOfAnimation;
 
-    /// <summary>The nested `$91:D83F` visor palette result, which survives room loads.</summary>
-    internal SamusVisorPaletteStepResult LastVisorPaletteStep { get; set; }
+    /// <summary>Each flare component's animation: the picture it shows and the wait it holds it for.</summary>
+    private readonly Dictionary<ChargeFlareComponent, ChargeFlareComponentState> _flare =
+        Enum.GetValues<ChargeFlareComponent>().ToDictionary(component => component, component => new ChargeFlareComponentState(component));
 
-    /// <summary>Current animation frame for each of the three flare components.</summary>
-    internal readonly ushort[] FlareFrames = new ushort[3];
-    /// <summary>Countdown to each flare component's next authored frame.</summary>
-    internal readonly NativeCountdown[] FlareTimers = new NativeCountdown[3];
+    /// <summary>Flare <paramref name="component"/>'s animation.</summary>
+    internal ChargeFlareComponentState Flare(ChargeFlareComponent component) =>
+        _flare.TryGetValue(component, out ChargeFlareComponentState? flare)
+            ? flare
+            : throw new ArgumentOutOfRangeException(nameof(component), component, $"Undefined {nameof(ChargeFlareComponent)}.");
 
-    /// <summary>The current animation frame of flare <paramref name="component"/>.</summary>
-    internal ushort FlareFrame(int component) => FlareFrames[component];
-
-    /// <summary>Sets flare <paramref name="component"/>'s animation frame.</summary>
-    internal void SetFlareFrame(int component, ushort frame) => FlareFrames[component] = frame;
-
-    /// <summary>Restarts flare <paramref name="component"/>'s countdown to its next frame.</summary>
-    internal void StartFlareTimer(int component, int frames) => FlareTimers[component] = NativeCountdown.Start(frames);
-
-    /// <summary>Counts one call of flare <paramref name="component"/>'s countdown, keeping what remains.</summary>
-    internal NativeWordCounterStep DecrementFlareTimer(int component)
-    {
-        NativeWordCounterStep step = FlareTimers[component].Decrement();
-        FlareTimers[component] = step.Remaining;
-        return step;
-    }
-
-    /// <summary>The ordinary charge flare's first call: every frame at zero, the three countdowns at 3, 5 and 4.</summary>
+    /// <summary>The ordinary charge flare's first update: every component starts its animation at its first picture.</summary>
     internal void StartChargeFlare()
     {
-        Array.Clear(FlareFrames);
-        StartFlareTimer(0, 3);
-        StartFlareTimer(1, 5);
-        StartFlareTimer(2, 4);
+        foreach (ChargeFlareComponent component in Enum.GetValues<ChargeFlareComponent>())
+            Flare(component).Start();
     }
 
-    /// <summary>Hyper Beam's literal stores at <c>$90:BD29-$BD52</c>: frames 29, 5 and 5, each countdown at 3.</summary>
+    /// <summary>The Hyper Beam's shot: every component shows its last picture, to count its pictures backward from there.</summary>
     internal void StartHyperBeamFlare()
     {
-        FlareFrames[0] = 29;
-        FlareFrames[1] = 5;
-        FlareFrames[2] = 5;
-        StartFlareTimer(0, 3);
-        StartFlareTimer(1, 3);
-        StartFlareTimer(2, 3);
+        Level = BeamChargeLevel.HyperBeam;
+        foreach (ChargeFlareComponent component in Enum.GetValues<ChargeFlareComponent>())
+            Flare(component).StartBackward();
     }
 
-    /// <summary>Clears every flare frame and countdown.</summary>
+    /// <summary>Clears every flare component to its first picture with no wait.</summary>
     internal void ClearFlare()
     {
-        Array.Clear(FlareFrames);
-        Array.Clear(FlareTimers);
+        foreach (ChargeFlareComponentState flare in _flare.Values)
+            flare.Clear();
     }
 
-    /// <summary>Projectile_Func7_Shinespark's charge teardown when spark windup begins: the flare counter and every flare component clear.</summary>
-    internal void CancelForShinespark()
+    /// <summary>
+    /// Clears the charge and its whole flare, as the shinespark windup and the grapple wall jump's launch do: the count
+    /// and every flare component (#1577).
+    /// </summary>
+    internal void ClearChargeAndFlare()
     {
-        FlareCounter = 0;
+        ClearCount();
         ClearFlare();
     }
 }

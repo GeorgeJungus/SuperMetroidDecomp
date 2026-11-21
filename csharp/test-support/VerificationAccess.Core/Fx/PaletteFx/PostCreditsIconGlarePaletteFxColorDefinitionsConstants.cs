@@ -1,5 +1,6 @@
+using SuperMetroid.AssetExtraction.Fx.PaletteFx;
 
-namespace SuperMetroid.Core.Fx.PaletteFx;
+namespace SuperMetroid.Core.Fx.ColourEffects;
 
 /// <summary>Cartridge values of <see cref="PostCreditsIconGlarePaletteFxColorDefinitions"/> that only verification reads.</summary>
 internal static class PostCreditsIconGlarePaletteFxColorDefinitionsConstants
@@ -13,12 +14,12 @@ internal static class PostCreditsIconGlarePaletteFxColorDefinitionsConstants
     extension(PostCreditsIconGlarePaletteFxColorDefinitions)
     {
         /// <summary>The complete icon glare lasts fourteen frames.</summary>
-        internal static int CycleFrames => PostCreditsIconGlarePaletteFxColorDefinitions.FrameCount * PostCreditsIconGlarePaletteFxColorDefinitionsConstants.FrameDuration;
+        internal static int CycleFrames => PostCreditsIconGlarePaletteFxColorDefinitions.ColorFrames.FrameCount * PostCreditsIconGlarePaletteFxColorDefinitionsConstants.FrameDuration;
         /// <inheritdoc cref="PostCreditsIconGlarePaletteFxColorDefinitionsConstants.DefinitionPointer"/>
         internal static ushort DefinitionPointer => PostCreditsIconGlarePaletteFxColorDefinitionsConstants.DefinitionPointer;
     }
     /// <summary>The instruction-list entry at <c>$8D:DF94</c>.</summary>
     public const ushort ProgramStart = 0xdf94;
-    /// <summary>The glare writes CGRAM from byte index <c>$01E0</c>.</summary>
-    public const ushort ColorByteIndex = 0x01e0;
+    /// <summary>Colour <paramref name="color"/> of record <paramref name="frame"/>.</summary>
+    public static PaletteFxColorKey Color(int frame, int color) => PostCreditsIconGlarePaletteFxColorDefinitions.ColorFrames.Color(frame, color);
 }

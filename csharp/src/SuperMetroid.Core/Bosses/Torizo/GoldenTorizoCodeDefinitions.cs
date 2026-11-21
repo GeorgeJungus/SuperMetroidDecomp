@@ -2,23 +2,32 @@ using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Progression;
 namespace SuperMetroid.Core.Bosses.Torizo;
 
-/// <summary>Literal inventory writes in InitAI_Torizo.GTCode at $AA:C917-C95A.</summary>
+/// <summary>The loadout Golden Torizo grants as he appears when the player holds his secret chord.</summary>
 internal static class GoldenTorizoCodeDefinitions
 {
-    /// <summary>$AA:C919 CMP operand: exactly held A+B+X+Y, with no other controller bits.</summary>
-    internal const SnesButton ControllerChord = SnesButton.A | SnesButton.B | SnesButton.X | SnesButton.Y;
-    /// <summary>$AA:C91E immediate: current and maximum energy, exactly 700 rather than 799.</summary>
-    internal const ushort Energy = 700;
-    /// <summary>$AA:C927 immediate: current and maximum reserve energy; reserve mode is not written.</summary>
-    internal const ushort ReserveEnergy = 300;
-    /// <summary>$AA:C930 immediate: current and maximum missiles.</summary>
-    internal const ushort Missiles = 100;
-    /// <summary>$AA:C939 immediate: current and maximum Super Missiles.</summary>
-    internal const ushort SuperMissiles = 20;
-    /// <summary>$AA:C942 immediate: current and maximum Power Bombs.</summary>
-    internal const ushort PowerBombs = 20;
-    /// <summary>$AA:C94B immediate: replaces collected and equipped item words without merging prior upgrades.</summary>
-    internal const SuperMetroid.Core.Progression.SamusEquipmentFlags Items = (SamusEquipmentFlags)0xf337;
-    /// <summary>$AA:C954 immediate: native collected/equipped beams, including simultaneous Spazer and Plasma.</summary>
-    internal const SuperMetroid.Core.Progression.SamusBeamFlags Beams = (SamusBeamFlags)0x100f;
+    /// <summary>The secret chord: exactly Jump, Dash, Shoot and item cancel held, with no other action.</summary>
+    private const GameplayAction ControllerChord = GameplayAction.Jump | GameplayAction.Dash | GameplayAction.Shoot | GameplayAction.ItemCancel;
+    /// <summary>Current and maximum energy.</summary>
+    internal const int Energy = 700;
+    /// <summary>Current and maximum reserve energy; the reserve mode stays as it was.</summary>
+    internal const int ReserveEnergy = 300;
+    /// <summary>Current and maximum missiles.</summary>
+    internal const int Missiles = 100;
+    /// <summary>Current and maximum Super Missiles.</summary>
+    internal const int SuperMissiles = 20;
+    /// <summary>Current and maximum Power Bombs.</summary>
+    internal const int PowerBombs = 20;
+    /// <summary>
+    /// Every item but the Screw Attack, replacing the collected and equipped items without merging
+    /// prior upgrades.
+    /// </summary>
+    private const SamusEquipmentFlags Items = SamusEquipmentFlags.VariaSuit | SamusEquipmentFlags.SpringBall |
+        SamusEquipmentFlags.MorphBall | SamusEquipmentFlags.GravitySuit | SamusEquipmentFlags.HiJumpBoots |
+        SamusEquipmentFlags.SpaceJump | SamusEquipmentFlags.Bombs | SamusEquipmentFlags.SpeedBooster |
+        SamusEquipmentFlags.GrappleBeam | SamusEquipmentFlags.XrayScope;
+    /// <summary>Every beam, collected and equipped, including simultaneous Spazer and Plasma.</summary>
+    private const SamusBeamFlags Beams = SamusBeamFlags.Wave | SamusBeamFlags.Ice | SamusBeamFlags.Spazer |
+        SamusBeamFlags.Plasma | SamusBeamFlags.Charge;
+    /// <summary>The whole loadout and the chord that grants it (#2410).</summary>
+    internal static TorizoSecretCode Code { get; } = new(ControllerChord, Energy, ReserveEnergy, Missiles, SuperMissiles, PowerBombs, Items, Beams);
 }

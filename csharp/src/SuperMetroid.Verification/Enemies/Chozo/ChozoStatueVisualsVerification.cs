@@ -1,157 +1,97 @@
-using SuperMetroid.Verification.Rooms.Plms;
+using SuperMetroid.Verification.Rooms.RoomObjects;
 using SuperMetroid.Core;
-using SuperMetroid.Tooling;
-using System.Text.Json.Nodes;
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Enemies.Chozo.LookupChozoStockVerification;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
 using SuperMetroid.Core.Enemies.Chozo;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Rooms.RoomObjects;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Installation;
 using SuperMetroid.AssetExtraction.Rooms;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.World;
 namespace SuperMetroid.Verification.Enemies.Chozo;
 
-/// <summary>Checks extracted Chozo statue draw data, editable visual overrides, and compiled PLM execution.</summary>
+/// <summary>Checks extracted Chozo statue draw data and compiled PLM execution with the installed art.</summary>
 internal static class ChozoStatueVisualsVerification
 {
-    /// <summary>Verifies stock words against the cartridge, then exercises edited slope art through the room tilemap.</summary>
+    /// <summary>
+    /// Verifies the installed stock words against the cartridge, runs the compiled Chozo PLMs with the installed art and
+    /// checks that a malformed installed visual file fails loudly where it is read.
+    /// </summary>
     internal static void VerifyChozoStatueVisualInstallation(
-        SuperMetroidAddressSpace rom)
+        CartridgeImportAddressSpace rom)
     {
-        using var testRootScratch = new TestScratchDirectory("chozo-statue-visual");
-        string testRoot = testRootScratch.Root;
-        try
+        // A private installation copy, whose stock file is tampered below.
+        using (PrivateInstallationCopy copy = InstalledFixtures.CreatePrivateCopyOf(layout => layout.RoomObjectChozoStatueVisualDirectory))
         {
-            var installation = new GameInstallation(testRoot);
-            // Extraction checks every physical word, run direction and offset
-            // against the pinned cartridge before writing editable art.
-            RoomPlmChozoStatueVisualFiles.Extract(rom,
-                installation.RoomPlmChozoStatueVisualDirectory,
-                SupportedCartridge.Sha256);
-            RoomPlmChozoStatueVisualFiles.ValidateStock(
-                installation.RoomPlmChozoStatueVisualDirectory);
-            VerifyChozoStatueStockMapping(rom, installation.LoadRoomPlmChozoStatueVisuals());
+            GameInstallation installation = copy.Installation;
+            RoomObjectChozoStatueVisualFilesConstants.ValidateStock(
+                installation.RoomObjectChozoStatueVisualDirectory);
+            InstalledRoomObjectPictures installed = installation.LoadRoomObjectChozoStatueVisuals();
+            VerifyChozoStatueStockMapping(rom, installed);
 
-            string stockPath = Path.Combine(
-                installation.RoomPlmChozoStatueVisualDirectory,
-                RoomPlmChozoStatueVisualFiles.VisualFileName);
-            JsonNode document = JsonNode.Parse(File.ReadAllText(stockPath))
-                ?? throw new InvalidDataException("Extracted Chozo JSON is empty.");
-            JsonNode clearSlope = document.Required("entries").AsArray().RequiredElements().Single(entry =>
-                entry.Required("id").GetValue<string>() ==
-                "wrecked-ship-clear-slope-access");
-            clearSlope.Required("blocks")[0] = 0x0053;
-            JsonNode blockSlope = document.Required("entries").AsArray().RequiredElements().Single(entry =>
-                entry.Required("id").GetValue<string>() ==
-                "wrecked-ship-block-slope-access");
-            blockSlope.Required("blocks")[0] = 0x0054;
-            Directory.CreateDirectory(
-                installation.RoomPlmChozoStatueVisualOverrideDirectory);
-            string overridePath = Path.Combine(
-                installation.RoomPlmChozoStatueVisualOverrideDirectory,
-                RoomPlmChozoStatueVisualFiles.VisualFileName);
-            File.WriteAllText(overridePath, document.ToJsonString());
-            var selected = installation.LoadRoomPlmChozoStatueVisuals();
-            AssertEqual((ushort)0x0053, selected.GetWord(
-                (ushort)ChozoStatueDraw.ClearSlopeAccess, 0, 0),
-                "Chozo art override selects its edited first block");
-
-            // Run both real Chozo PLM instruction lists. The bus refuses reads
-            // of compiled draw bytes, so the production dispatcher must reach
-            // each extracted override without falling back to ROM data.
+            // Run both real Chozo PLM instruction lists. The bus refuses reads of compiled draw bytes, so the
+            // production dispatcher must reach the installed art without falling back to ROM data.
             const int width = 32;
-            var blockDefinitions = new byte[0x400 * 8];
-            blockDefinitions[0x53 * 8] = 0x53;
-            blockDefinitions[0x54 * 8] = 0x54;
             var guarded = NewChozoProgramAndDrawReadGuard(rom);
-            foreach ((PlmHeaderId header, ushort physical, ushort visual) in new[]
+            foreach ((ChozoStatueRoomObject header, RoomTerrainBlock physical) in new[]
             {
-                new VerifyChozoStatueVisualInstallationCase(PlmHeaderId.ClearSlopeAccessForWreckedShipChozo, 0x012b, 0x0053),
-                new VerifyChozoStatueVisualInstallationCase(PlmHeaderId.BlockSlopeAccessForWreckedShipChozo, 0xa12b, 0x0054),
+                new VerifyChozoStatueVisualInstallationCase(ChozoStatueRoomObject.SlopeAccessOpening, RoomTerrainBlock.Of(0x12b, BlockMirroring.None, RoomCollisionType.Air)),
+                new VerifyChozoStatueVisualInstallationCase(ChozoStatueRoomObject.SlopeAccessClosing, RoomTerrainBlock.Of(0x12b, BlockMirroring.None, RoomCollisionType.SpikeBlock)),
             })
             {
-                var level = CreateRoom(new(width, 16),
-                    new ushort[width * 16], new byte[width * 16],
-                    blockDefinitions: blockDefinitions);
-                var plms = PlmFixtures.Unbound(new PlmShotBlockVisuals { RoomPlmChozoStatueVisuals = selected });
-                AssertTrue(plms.ChozoStatue.TrySpawnChozoStatuePlm(level,
-                    new ChozoStatuePlmRequest(header, new Position16<RoomBlocks>(3, 4), IsHardcoded: false)),
-                    $"Chozo actor ${(int)header:X4} spawns in a bounded test room");
-                plms.Step(level);
+                var level = CreateEmptyRoom(new(width, 16));
+                var roomObjects = RoomObjectFixtures.Unbound(RoomObjectFixtures.Installed with { RoomObjectChozoStatueVisuals = installed });
+                roomObjects.ChozoStatue.SpawnChozoStatueObject(level,
+                    new RoomObjectSpawnRequest<ChozoStatueRoomObject>(new Position16<RoomBlocks>(3, 4), header));
+                roomObjects.Step(level);
                 int origin = 4 * width + 3;
                 AssertEqual(physical,
-                    level.GetCollisionBlockByIndex(origin).PackedWord.Raw,
-                    $"edited Chozo art retains native physical word for ${(int)header:X4}");
-                AssertEqual(visual,
-                    level.DisplayedBlockTiles(origin).TopLeft.Raw,
-                    $"edited Chozo art reaches streamed tilemap for ${(int)header:X4}");
+                    level.GetCollisionBlockByIndex(origin).Terrain,
+                    $"Chozo art retains native physical block for {header}");
             }
             AssertEqual(0, guarded.ForbiddenReadAttempts,
                 "Chozo slope PLMs did not reread compiled program or draw bytes");
 
-            var crumbleLevel = CreateRoom(new(width, 16),
-                new ushort[width * 16], new byte[width * 16],
-                blockDefinitions: blockDefinitions);
-            var crumblePlms = PlmFixtures.Unbound();
-            AssertTrue(crumblePlms.ChozoStatue.TrySpawnChozoStatuePlm(crumbleLevel,
-                new ChozoStatuePlmRequest(PlmHeaderId.CrumbleLowerNorfairChozoRoomPlug,
-                    new Position16<RoomBlocks>(3, 4), IsHardcoded: false)),
-                "Chozo crumble plug spawns in a bounded test room");
-            var seenCrumbleWords = new HashSet<ushort>();
+            var crumbleLevel = CreateEmptyRoom(new(width, 16));
+            var crumbleObjects = RoomObjectFixtures.Unbound();
+            crumbleObjects.ChozoStatue.SpawnChozoStatueObject(crumbleLevel,
+                new RoomObjectSpawnRequest<ChozoStatueRoomObject>(new Position16<RoomBlocks>(3, 4), ChozoStatueRoomObject.PlugCrumbleUnderFootstep));
+            var seenCrumbleBlocks = new HashSet<RoomTerrainBlock>();
             for (int frame = 0; frame < 15; frame++)
             {
-                crumblePlms.Step(crumbleLevel);
-                seenCrumbleWords.Add(crumbleLevel.GetCollisionBlock(new(3, 4)).PackedWord.Raw);
+                crumbleObjects.Step(crumbleLevel);
+                seenCrumbleBlocks.Add(crumbleLevel.GetCollisionBlock(new(3, 4)).Terrain);
             }
-            foreach (ushort word in new ushort[] { 0x0053, 0x0054, 0x0055, 0x00ff })
-                AssertTrue(seenCrumbleWords.Contains(word),
-                    $"Chozo crumble program draws frame ${word:X4}");
+            foreach (int block in new[] { 0x53, 0x54, 0x55 })
+                AssertTrue(seenCrumbleBlocks.Contains(RoomTerrainBlock.Of(block, BlockMirroring.None, RoomCollisionType.Air)),
+                    $"Chozo crumble program draws air block ${block:X3}");
+            // The crumble ends on open space, which shows nothing (#2100).
+            AssertTrue(seenCrumbleBlocks.Contains(new RoomTerrainBlock(RoomBlockAppearance.Nothing, RoomCollisionType.Air)),
+                "Chozo crumble program ends on air that shows nothing");
             AssertEqual(0, guarded.ForbiddenReadAttempts,
                 "Chozo crumble PLM did not reread compiled program or draw bytes");
 
-            var wreckedHandLevel = CreateRoom(new(width, 16),
-                new ushort[width * 16], new byte[width * 16],
-                blockDefinitions: blockDefinitions);
-            var wreckedHandPlms = PlmFixtures.Unbound();
-            AssertTrue(wreckedHandPlms.ChozoStatue.TrySpawnChozoStatuePlm(wreckedHandLevel,
-                new ChozoStatuePlmRequest(PlmHeaderId.WreckedShipChozoHand,
-                    new Position16<RoomBlocks>(3, 4), IsHardcoded: false)),
-                "Wrecked Ship hand spawns from its compiled header");
-            wreckedHandPlms.Step(wreckedHandLevel);
-            AssertTrue(wreckedHandPlms.PopulationSlots.Count == 0,
+            var wreckedHandLevel = CreateEmptyRoom(new(width, 16));
+            var wreckedHandObjects = RoomObjectFixtures.Unbound();
+            wreckedHandObjects.ChozoStatue.SpawnChozoStatueHand(wreckedHandLevel,
+                new RoomObjectSpawnRequest<ChozoStatueHandObject>(new Position16<RoomBlocks>(3, 4), ChozoStatueHandObject.WreckedShip),
+                ChozoStatueHandFixtures.Placed(ChozoStatueSite.WreckedShip));
+            wreckedHandObjects.Step(wreckedHandLevel);
+            AssertTrue(wreckedHandObjects.PopulationPlaces.Count == 0,
                 "Wrecked Ship hand executes the shared compiled delete list");
             AssertEqual(0, guarded.ForbiddenReadAttempts,
                 "shared delete list did not reread its bank-$84 bytes");
 
-            string refreshed = Path.Combine(testRoot, "refreshed-stock");
-            RoomPlmChozoStatueVisualFiles.Extract(rom, refreshed,
-                SupportedCartridge.Sha256);
-            AssertEqual((ushort)0x0053,
-                RoomPlmChozoStatueVisualFiles.Load(refreshed,
-                    installation.RoomPlmChozoStatueVisualOverrideDirectory)
-                    .GetWord((ushort)ChozoStatueDraw.ClearSlopeAccess, 0, 0),
-                "Chozo override survives stock replacement");
-
-            clearSlope.Required("blocks")[0] = 0xf053;
-            File.WriteAllText(overridePath, document.ToJsonString());
-            AssertThrows<InvalidDataException>(
-                () => installation.LoadRoomPlmChozoStatueVisuals(),
-                "Chozo override rejects physical collision bits");
+            string stockPath = Path.Combine(
+                installation.RoomObjectChozoStatueVisualDirectory,
+                RoomObjectChozoStatueVisualFiles.VisualFileName);
             File.WriteAllText(stockPath, "{}");
             AssertThrows<InvalidDataException>(
-                () => RoomPlmChozoStatueVisualFiles.ValidateStock(
-                    installation.RoomPlmChozoStatueVisualDirectory),
-                "tampered Chozo stock fails manifest validation");
-        }
-        finally
-        {
-            if (Directory.Exists(testRoot))
-                Directory.Delete(testRoot, recursive: true);
+                () => RoomObjectChozoStatueVisualFilesConstants.ValidateStock(
+                    installation.RoomObjectChozoStatueVisualDirectory),
+                "tampered Chozo stock fails loudly where it is read");
         }
     }
 
@@ -159,22 +99,23 @@ internal static class ChozoStatueVisualsVerification
     internal static CartridgeReadGuard NewChozoProgramAndDrawReadGuard(ISnesAddressSpace source) =>
         new MutableCartridgeReadGuard(source)
             .Forbid(address =>
-                    (address >= (0x840000 | ChozoStatuePlmProgramDefinitions.CrumblePlugStart) &&
-                     address <= (0x840000 | ChozoStatuePlmProgramDefinitions.CrumblePlugEnd)) ||
-                    (address >= (0x840000 | ChozoStatuePlmProgramDefinitions.LowerNorfairHandStart) &&
-                     address <= (0x840000 | ChozoStatuePlmProgramDefinitions.LowerNorfairHandEnd)) ||
-                    (address >= (0x840000 | ChozoStatuePlmProgramDefinitions.ClearSlopeStart) &&
-                     address <= (0x840000 | ChozoStatuePlmProgramDefinitions.ClearSlopeEnd)) ||
-                    (address >= (0x840000 | ChozoStatuePlmProgramDefinitions.BlockSlopeStart) &&
-                     address <= (0x840000 | ChozoStatuePlmProgramDefinitions.BlockSlopeEnd)) ||
-                    (address >= (0x840000 | PlmProgramStartOracle.SharedDeleteEntry) &&
-                     address <= (0x840000 | (PlmProgramStartOracle.SharedDeleteEntry + 1))) ||
-                    ChozoStatuePlmDrawDefinitions.All.Any(draw =>
+                    (address >= (0x840000 | ChozoStatueObjectProgramDefinitions.CrumblePlugStart) &&
+                     address <= (0x840000 | ChozoStatueObjectProgramDefinitions.CrumblePlugEnd)) ||
+                    (address >= (0x840000 | ChozoStatueObjectProgramDefinitions.LowerNorfairHandStart) &&
+                     address <= (0x840000 | ChozoStatueObjectProgramDefinitions.LowerNorfairHandEnd)) ||
+                    (address >= (0x840000 | ChozoStatueObjectProgramDefinitions.ClearSlopeStart) &&
+                     address <= (0x840000 | ChozoStatueObjectProgramDefinitions.ClearSlopeEnd)) ||
+                    (address >= (0x840000 | ChozoStatueObjectProgramDefinitions.BlockSlopeStart) &&
+                     address <= (0x840000 | ChozoStatueObjectProgramDefinitions.BlockSlopeEnd)) ||
+                    (address >= (0x840000 | RoomObjectNativeListAddresses.DeleteList) &&
+                     address <= (0x840000 | (RoomObjectNativeListAddresses.DeleteList + 1))) ||
+                    RoomObjectChozoStatueVisualFiles.All.Any(draw =>
                     {
-                        int first = 0x840000 | draw.Pointer;
+                        int first = 0x840000 | RoomObjectDrawAddressCodec.Of(draw.Draw);
                         int length = draw.Runs.Span.Sum(run =>
-                            4 + run.LevelWords.Length * 2);
+                            4 + run.Count * 2);
                         return address >= first && address < first + length;
                     }),
                 address => $"Chozo PLM reread compiled program or draw byte ${address:X6}.");
+
 }

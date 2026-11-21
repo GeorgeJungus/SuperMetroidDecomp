@@ -1,56 +1,41 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 namespace SuperMetroid.Core.Enemies.Skultera;
 
 /// <summary>
-/// The state of one Skultera (spelled <c>Skulltera</c> in the upstream symbols; the enemy header and the game's
-/// visible name use <c>Skultera</c>). The function, both swimming speeds and the oscillation angle are values the
-/// cartridge keeps in the enemy's common record, so they are emptied with that record when the enemy is killed
-/// (<see cref="ClearWithRecord"/>); the rest outlive the kill.
+/// The state of one Skultera. It reads its speed, its wave's height and its wave's step from its spawn settings where it
+/// uses them (#2450).
 /// </summary>
 public sealed class SkulteraEnemyState
 {
-    /// <summary>Where the typed animation (#641) resumes.</summary>
-    internal AnimationProgramCursor<SkulteraProgram> Program { get; set; }
+    /// <summary>Starts the state in <paramref name="action"/> toward <paramref name="heading"/>.</summary>
+    internal SkulteraEnemyState(SkulteraAction action, HorizontalDirection heading)
+    {
+        Action = action;
+        Heading = heading;
+    }
 
-    /// <summary>The swimming or turning behaviour dispatched by main AI; none once a kill has emptied the record.</summary>
-    public SkulteraEnemyFunction? Function { get; internal set; }
+    /// <summary>The animation the enemy plays and where it stands in it (#1600).</summary>
+    internal AnimationPlayback<SkulteraSegment> Playback { get; set; }
 
-    /// <summary>Signed 16.16 room-pixel displacement per swimming update to the right, from the positive half of the population's linear-speed record.</summary>
-    public SnesSignedSixteenSixteen RightVelocity { get; internal set; }
+    /// <summary>The swimming or turning behaviour main AI runs.</summary>
+    public SkulteraAction Action { get; internal set; }
 
-    /// <summary>Signed 16.16 room-pixel displacement per swimming update to the left, from the negative half of the population's linear-speed record.</summary>
-    public SnesSignedSixteenSixteen LeftVelocity { get; internal set; }
+    /// <summary>The way the Skultera swims, or turns to swim (#2165).</summary>
+    public HorizontalDirection Heading { get; internal set; }
 
-    /// <summary>The vertical oscillation's phase; only its table index is meaningful, and it wraps after a full turn.</summary>
-    public SnesAngle Angle { get; internal set; }
-
-    /// <summary>Vertical oscillation radius in pixels, population parameter two's low byte (0 through 255).</summary>
-    public int Radius { get; internal set; }
-
-    /// <summary>Published by the turn animation's last cue after a complete turn.</summary>
-    public bool TurnFinished { get; internal set; }
+    /// <summary>The vertical oscillation's phase, carried on around the circle.</summary>
+    public RotationAngle Angle { get; private set; }
 
     /// <summary>
-    /// Signed angle step per unobstructed swimming update, in table units: population parameter two's high byte
-    /// (0 through 255), negated at every completed turn.
+    /// Oscillation offset retained from the preceding movement attempt, in pixels (at most the radius either way): each
+    /// update bobs the Skultera by its new offset's difference from this one (#2512).
     /// </summary>
-    public int AngleDelta { get; internal set; }
-
-    /// <summary>Oscillation offset retained from the preceding movement attempt, in pixels (at most the radius either way).</summary>
     public int PreviousYOffset { get; internal set; }
 
-    /// <summary>Current oscillation offset in pixels (at most the radius either way).</summary>
-    public int CurrentYOffset { get; internal set; }
-
-    /// <summary>Advances the oscillation phase by <see cref="AngleDelta"/>, wrapping after a full turn.</summary>
-    internal void AdvanceAngle() => Angle = Angle.AddTableUnits(AngleDelta);
-
-    /// <summary>Empties the values the cartridge keeps in the enemy's common record, when a kill empties that record.</summary>
-    internal void ClearWithRecord()
-    {
-        Function = null;
-        RightVelocity = SnesSignedSixteenSixteen.Zero;
-        LeftVelocity = SnesSignedSixteenSixteen.Zero;
-        Angle = SnesAngle.Zero;
-    }
+    /// <summary>
+    /// Advances the oscillation phase by the wave's step of <paramref name="settings"/>, around the circle: forward while
+    /// the Skultera swims the way it started, backward once a turn has brought it the other way (#2450).
+    /// </summary>
+    internal void AdvanceAngle(SkulteraSpawnSettings settings) =>
+        Angle = Heading == Ensure.NotNull(settings).StartDirection ? Angle + settings.AngleStep : Angle - settings.AngleStep;
 }

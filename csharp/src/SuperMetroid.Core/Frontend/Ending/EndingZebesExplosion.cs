@@ -1,107 +1,74 @@
-﻿using SuperMetroid.Core.Frontend.Ending.Artwork;
+using SuperMetroid.Core.Frontend.Ending.Artwork;
+using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Frontend.Ending;
 
-/// <summary>Zebes exploding in the ending: the finale and burst displays and the crossfade between them.</summary>
-[RoomScopeBoundary("A cinematic scene that owns its own palette FX for the scene's lifetime; no gameplay room is loaded.")]
+/// <summary>Zebes exploding in the ending: its setup and the colour crossfade into it.</summary>
+[RoomScopeBoundary("A cinematic scene that owns its own colour effects for the scene's lifetime; no gameplay room is loaded.")]
 internal sealed class EndingZebesExplosion
 {
-    /// <summary>The ending's screen: its palette and the graphics transfers its scenes have made (#1358).</summary>
+    /// <summary>The ending's screen: its colours and the final page's lower text (#1358, #1515).</summary>
     private readonly EndingScreen screen ;
-    /// <summary>Dynamic cinematic actors in native slot traversal order.</summary>
+    /// <summary>The ending's actors in their running order, in which they step and draw (<see cref="EndingCastOrderDefinitions"/>).</summary>
     private readonly List<EndingSprite> sprites ;
-    /// <summary>What every ending scene draws on: brightness, the phase timer, the Mode 7 view, palettes, the shared sprites and stars, and the artwork they share.</summary>
+    /// <summary>What every ending scene draws on: brightness, the turning-floor view, colours, the shared sprites and stars, and the artwork they share.</summary>
     private readonly EndingStage _stage;
-    /// <summary>The gunship's flight from Zebes: the planet escape's speeds, the stars, the fade and the flight artwork's uploads.</summary>
-    private readonly EndingFlyaway _flyaway;
-    /// <summary>The ending's installed artwork: its text, font, staff credits, Mode 7, object and palette assets and their loads.</summary>
-    private readonly EndingArtwork _artwork;
 
     /// <summary>Builds the component from the collaborators it uses.</summary>
-    internal EndingZebesExplosion(EndingScreen screen, List<EndingSprite> sprites, EndingStage stage, EndingFlyaway flyaway, EndingArtwork artwork)
+    internal EndingZebesExplosion(EndingScreen screen, List<EndingSprite> sprites, EndingStage stage)
     {
         this.screen = screen;
         this.sprites = sprites;
         _stage = stage;
-        _flyaway = flyaway;
-        _artwork = artwork;
     }
 
-    /// <summary>Loads the planet explosion's Mode-7 and OBJ art and starts its palette crossfade.</summary>
+    /// <summary>Starts the planet explosion's colour crossfade and spawns its actors.</summary>
     internal void SetupZebesExplosion()
     {
-        _stage.LoadMode7(EndingMode7SceneId.PlanetExplosion);
-        _artwork.LoadEndingObjectCharacters();
-        _stage.LoadStaticPalette(EndingPaletteId.Explosion,
-            EndingCreditsRomData.Rendering.PaletteHalfBytes,
-            EndingCreditsRomData.Rendering.PaletteHalfBytes,
-            EndingCreditsRomData.Rendering.PaletteHalfBytes);
+        _stage.LoadColours(EndingColourLoad.Explosion);
         sprites.Clear();
-        _stage.SpawnSprite(EndingCreditsRomData.Sprites.ExplodingZebes, EndingSpriteRole.ExplodingZebes);
-        _stage.SpawnSprite(EndingCreditsRomData.Sprites.ExplosionLava, EndingSpriteRole.ExplosionLava);
-        _stage.SpawnSprite(EndingCreditsRomData.Sprites.ExplosionGlow, EndingSpriteRole.ExplosionGlow);
-        _stage.SpawnSprite(EndingCreditsRomData.Sprites.ExplosionStars, EndingSpriteRole.ExplosionStars);
-        _stage.Mode7 = new(_stage.Mode7.X.WithWhole(0), default);
-        _stage.Mode7Zoom = EndingCreditsRomData.Motion.EscapeInitialScale;
-        _stage.Mode7Angle = SnesAngle.Zero;
-        _stage.Brightness = 0;
-        _stage.RestartFadeCadence();
+        _stage.SpawnSprite(EndingActorDefinitions.ExplodingZebes, EndingSpriteRole.ExplodingZebes);
+        _stage.SpawnSprite(EndingActorDefinitions.ExplosionLava, EndingSpriteRole.ExplosionLava);
+        _stage.SpawnSprite(EndingActorDefinitions.ExplosionGlow, EndingSpriteRole.ExplosionGlow);
+        _stage.SpawnSprite(EndingActorDefinitions.ExplosionStars, EndingSpriteRole.ExplosionStars);
+        _stage.Floor.SetUp(Offset16<FloorPixels>.Zero, EndingMotionDefinitions.EscapeInitialZoom, RotationAngle.Zero);
+        _stage.Fade.Show(DisplayBrightness.Black);
+        _stage.StartFastFade();
         BeginExplosionCrossfade();
-        _stage.Phase = EndingCreditsPhase.FadeInZebesExplosion;
     }
 
-    /// <summary>CGRAM snapshot taken before the planet explosion's object/background crossfade.</summary>
-    private Bgr555[] explosionFadeSource = [];
+    /// <summary>
+    /// The explosion's colour crossfade (#2488): a step at the end of each run of <see cref="EndingCadenceDefinitions.ExplosionCrossfadeUpdatesPerStep"/>, its last ending the crossfade.
+    /// The explosion's setup shows its start; only the explosion's crossfading phases take its steps.
+    /// </summary>
+    private readonly PacedFadeSteps crossfade = new(EndingExplosionFadeDefinitions.Steps,
+        EndingCadenceDefinitions.ExplosionCrossfadeUpdatesPerStep, firstStepUpdate: EndingCadenceDefinitions.ExplosionCrossfadeUpdatesPerStep);
 
-    /// <summary>Current native palette interpolation step during the explosion crossfade.</summary>
-    private int explosionFadeStep;
-
-    /// <summary>Whether the explosion's palette interpolation still owns CGRAM writes.</summary>
-    internal bool ExplosionCrossfadeActive => _stage.Phase is EndingCreditsPhase.FadeInZebesExplosion
-        or EndingCreditsPhase.ZebesExplosionPaletteCrossfade;
-
-    /// <summary>Stops cloud palette effects, captures CGRAM and seeds the planet object's first fade step.</summary>
+    /// <summary>Stops cloud colour effects and shows the planet's first fade step.</summary>
     private void BeginExplosionCrossfade()
     {
-        // Func115 clears the previous cloud palette programs before taking its source
-        // snapshot; otherwise their next instruction can overwrite the new OBJ fade.
-        _stage.ResetPaletteFx();
-        explosionFadeSource = new CgramPalettes(screen.Palette).Image.ToArray();
-        explosionFadeStep = 0;
-        ApplyExplosionFade(EndingExplosionFadeDefinitions.FirstObjectStart, 0);
-        ApplyExplosionFade(EndingExplosionFadeDefinitions.SecondObjectStart, 0);
-        _stage.PhaseTimer = EndingExplosionFadeDefinitions.InitialCountdown;
+        // The cloud colour effects end before the crossfade begins; otherwise their next step would show over it.
+        // The crossfade fades the escape's far background out and the explosion's planet and lava in, from colours the
+        // import scales at every level (#1512).
+        _stage.ResetColourEffects();
+        screen.Colours.Fade(EndingFade.ExplosionLava, 0);
+        screen.Colours.Fade(EndingFade.ExplodingPlanet, 0);
     }
 
-    /// <summary>Interpolates explosion palettes on alternating calls and enters the sixteen-chunk flyaway transfer.</summary>
-    internal void StepExplosionCrossfade()
+    /// <summary>
+    /// Crossfades the explosion's colours at the crossfade's pace while zooming the floor out.
+    /// </summary>
+    /// <returns>Whether the crossfade has taken its last step, which ends it.</returns>
+    internal bool StepExplosionCrossfade()
     {
-        _stage.Mode7Zoom += EndingExplosionFadeDefinitions.ZoomStep;
-        if ((_stage.PhaseTimer & 1) == 0)
+        _stage.Floor.Widen(EndingExplosionFadeDefinitions.ZoomStep);
+        if (crossfade.AdvanceTakingStep())
         {
-            explosionFadeStep++;
-            ApplyExplosionFade(EndingExplosionFadeDefinitions.BackgroundStart,
-                EndingExplosionFadeDefinitions.Steps - explosionFadeStep);
-            ApplyExplosionFade(EndingExplosionFadeDefinitions.FirstObjectStart, explosionFadeStep);
-            ApplyExplosionFade(EndingExplosionFadeDefinitions.SecondObjectStart, explosionFadeStep);
+            screen.Colours.Fade(EndingFade.ExplosionBackground, crossfade.Left);
+            screen.Colours.Fade(EndingFade.ExplosionLava, crossfade.Taken);
+            screen.Colours.Fade(EndingFade.ExplodingPlanet, crossfade.Taken);
         }
-        if (--_stage.PhaseTimer < 0)
-        {
-            _stage.PhaseTimer = 16;
-            _flyaway.PrepareFlyawayUploads();
-            _stage.Phase = EndingCreditsPhase.ZebesExplosionTileUpload;
-        }
-    }
-
-    /// <summary>Scales one native explosion palette range from the captured CGRAM source by the current fade factor.</summary>
-    [PpuLayoutBoundary("codec: native ending fade over its CGRAM index range")]
-    private void ApplyExplosionFade(int start, int factor)
-    {
-        for (int i = start; i < start + EndingExplosionFadeDefinitions.Colors; i++)
-        {
-            new CgramPalettes(screen.Palette).All.Write(i, explosionFadeSource[i].Map((_, channel) =>
-                channel * factor / EndingExplosionFadeDefinitions.Steps));
-        }
+        return crossfade.IsComplete;
     }
 }

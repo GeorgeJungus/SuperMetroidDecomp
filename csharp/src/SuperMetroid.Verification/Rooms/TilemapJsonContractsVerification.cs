@@ -1,3 +1,4 @@
+using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.Tooling;
 using System.Buffers.Binary;
 using System.Text;
@@ -5,9 +6,10 @@ using System.Text.Json.Nodes;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using static SuperMetroid.Verification.Rooms.TilemapJsonContractsEnvironmentVerification;
-using SuperMetroid.Core.Bosses.Kraid;
-using SuperMetroid.Core.Bosses.Kraid.Artwork;
 using SuperMetroid.Core.Rooms.Artwork;
+using SuperMetroid.Core.Assets;
+using SuperMetroid.AssetExtraction.Bosses;
+using SuperMetroid.AssetExtraction.Rooms;
 namespace SuperMetroid.Verification.Rooms;
 using SuperMetroid.Verification.Harness;
 
@@ -32,10 +34,10 @@ internal static class TilemapJsonContractsVerification
                     .Take(RoomBackgroundTilemapFormat.CellsPerPage).ToArray() }).ToArray(),
             };
             using var output = new MemoryStream();
-            RoomBackgroundTilemapAtlas.Write(output, document, native.Length);
+            RoomBackgroundTilemapAtlas.Write(output, document);
             string json = Encoding.UTF8.GetString(output.ToArray());
             void Load(string text) => AssertTrue(RoomBackgroundTilemapAtlas.Load(
-                TilemapContractStream(text), native.Length).Transfer.Span.SequenceEqual(native),
+                TilemapContractStream(text), native.Length).Bytes.Span.SequenceEqual(native),
                 "room map preserves every tile/palette/priority/flip bit and page order");
             Load(json);
             Load(TilemapContractHistoricalCasing(json));
@@ -54,11 +56,11 @@ internal static class TilemapJsonContractsVerification
             }
         }
 
-        byte[] headWords = TilemapContractWords(KraidBackgroundRomData.HeadTilemapWords);
-        string headJson = Encoding.UTF8.GetString(KraidHeadTilemapAtlas.Encode(headWords));
+        byte[] headWords = TilemapContractWords(KraidWorkingMapDefinitions.HeadImageCells);
+        string headJson = Encoding.UTF8.GetString(KraidHeadTilemapFiles.Encode(headWords));
         void LoadHead(string text)
         {
-            ReadOnlySpan<ushort> actual = KraidHeadTilemapAtlas.Load(TilemapContractStream(text)).Words.Span;
+            ReadOnlySpan<ushort> actual = BackgroundTileWordBytes.Words(KraidHeadTilemapAtlas.Load(TilemapContractStream(text)).Tiles.Span);
             for (int word = 0; word < actual.Length; word++)
                 AssertEqual(BinaryPrimitives.ReadUInt16LittleEndian(headWords.AsSpan(word * 2)),
                     actual[word], "head map preserves every tile/palette/priority/flip bit");

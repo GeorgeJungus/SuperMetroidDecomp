@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Samus.Movement;
@@ -6,184 +7,178 @@ using SuperMetroid.Core.Samus.Poses;
 namespace SuperMetroid.Core.Samus;
 
 /// <summary>
-/// Exact Samus-owned half of the grabbed-by-Draygon route at `$90:E23B-$E359` and
-/// movement type `$1A` at `$90:A7D2`.
+/// Samus's half of Draygon's hold (<see cref="SamusMovementOwner.DraygonHold"/>) and
+/// the Draygon-held movement type.
 /// </summary>
 /// <remarks>
-/// Draygon is an enemy actor, so bank `$A5` computes the boss's flight position and then
-/// calls <c>MoveSamusWithDraygon</c>. This object deliberately accepts that actor position
-/// as an explicit input. It does not fabricate an enemy trajectory inside Samus physics.
-/// Everything after that boundary—the signed claw offset, pose family, escape counter,
-/// release pose, velocity cleanup, and movement-type side effect—is translated here.
+/// Draygon is an enemy actor, so its AI computes the boss's flight position and then
+/// carries Samus to it. This object takes that position as an input; Samus's movement
+/// computes no flight of Draygon's own.
+/// This object places her at the claw's offset and keeps her pose family, her escape presses, her release pose,
+/// the speeds her release clears and the movement type's side effect.
 /// </remarks>
 public sealed class SamusDraygonGrabbedState
 {
-    /// <summary>Native escape threshold stored at `$90:E095`.</summary>
-    public const ushort EscapeButtonCounterTarget = 60;
-
-    /// <summary>True while `$90:E2A1` is installed as Samus's timer/hack handler.</summary>
-    public bool IsActive { get; private set; }
-
-    /// <summary>Another callback replaced the RTS movement pointer without removing grab gamma.</summary>
-    public bool MovementHandlerReplaced { get; private set; }
-
-    /// <summary>True only while the grab's RTS still owns beta movement.</summary>
-    public bool OwnsMovement => IsActive && !MovementHandlerReplaced;
-
-    /// <summary>Preserves grab gamma while a newer movement callback replaces RTS.</summary>
-    internal void RelinquishMovementHandler() => MovementHandlerReplaced = true;
+    /// <summary>Where Samus is in Draygon's hold: free, held, held while another owner moves her, or released unseen.</summary>
+    private SamusDraygonHoldPhase Phase { get; set; }
 
     /// <summary>
-    /// D-pad presses counted toward escaping, 0 through 65535. The counter shares one storage word with Crystal
-    /// Flash's ammo countdown and the suit pickup's stage number, which mirror their writes into it, so it holds any
-    /// value those owners leave, including a wrapped countdown. It advances as a sixteen-bit counter and the release
-    /// test is the cartridge's signed comparison against the target; other values are rejected.
+    /// True while Draygon holds Samus: from the grab until her release, the escape check runs after each of her
+    /// movements and counts her presses of the directions.
     /// </summary>
-    public int EscapeButtonCounter { get; private set => field = Ensure.BetweenInclusive(0, ushort.MaxValue, value); }
+    public bool IsActive => Phase is SamusDraygonHoldPhase.Held or SamusDraygonHoldPhase.HeldMovementTakenOver;
 
-    /// <summary>Mirrors another owner's write to the shared counter word: Crystal Flash's countdown or a suit pickup stage.</summary>
-    internal void SetSharedEscapeCounter(int value) => EscapeButtonCounter = value;
-
-    /// <summary>The counter after one counted press: the shared word advances with sixteen-bit wraparound.</summary>
-    private static int CountPress(int counter) => unchecked((ushort)(counter + 1));
+    /// <summary>True only while the hold still keeps Samus still, before any other owner takes her movement.</summary>
+    public bool OwnsMovement => Phase == SamusDraygonHoldPhase.Held;
 
     /// <summary>
-    /// Whether a counted press reached the target. The cartridge compares the shared word with a signed subtraction,
-    /// so a word of 32828 or more, left by another owner, reads as below it.
+    /// Ends the hold's keeping Samus still when a newer owner takes her movement (<see cref="SamusMovementHandOver"/>),
+    /// while the hold and its escape check continue. A hold that does not keep her still has nothing to give up.
     /// </summary>
-    private static bool ReachedEscapeTarget(int counter) =>
-        unchecked((short)(counter - EscapeButtonCounterTarget)) >= 0;
+    internal void RelinquishMovement()
+    {
+        if (Phase == SamusDraygonHoldPhase.Held)
+            Phase = SamusDraygonHoldPhase.HeldMovementTakenOver;
+    }
+
+    /// <summary>The count of escape presses, which Crystal Flash's ammunition drain and the suit pickup's stage share.</summary>
+    private readonly SharedEscapeAndDrainCount<SamusSuitPickupStage> escapePresses;
+
+    /// <summary>Creates a Draygon-held owner whose escape presses count on Samus's shared escape and drain count.</summary>
+    /// <param name="escapePresses">Samus's shared escape and drain count.</param>
+    internal SamusDraygonGrabbedState(SharedEscapeAndDrainCount<SamusSuitPickupStage> escapePresses) => this.escapePresses = Ensure.NotNull(escapePresses);
 
     /// <summary>
-    /// WRAM <c>DraygonEscapePreviousDpadInput</c>. Native stores the entire masked D-pad
-    /// nibble, not merely one direction, so a different diagonal chord is also a new input.
+    /// The directions newly pressed at the last counted press of Draygon's escape. The whole set of directions counts, not
+    /// one of them, so a different diagonal is a new press too.
     /// </summary>
-    public SnesButton PreviousDpadInput { get; private set; }
+    public GameplayAction PreviousDirectionsPressed { get; private set; }
 
     /// <summary>
-    /// Set by release exactly like grapple-connected-flags bit one at `$90:E353`. Draygon's
-    /// next <c>MoveSamusWithDraygon</c> call consumes the signal and starts flying upward.
+    /// Sets Samus into the grabbed-by-Draygon pose.
     /// </summary>
-    public bool ReleasePublishedToOwner { get; private set; }
-
-    /// <summary>Most recently supplied whole-pixel Draygon body position.</summary>
-    public Position16<RoomPixels> OwnerPosition { get; private set; }
-
-    /// <summary>Direction word used by bank `$A5`: false/zero left, true/nonzero right.</summary>
-    public bool OwnerFacingRight { get; private set; }
-
-    /// <summary>
-    /// Ports <c>SetSamusIntoTheGrabbedByDraygonPose</c> at `$90:E23B`.
-    /// </summary>
-    public void Begin(SamusState samus, bool draygonFacingRight)
+    public void Begin(SamusState samus, HorizontalDirection draygonFacing)
     {
         Ensure.NotNull(samus);
 
-        samus.Pose = draygonFacingRight
+        samus.Pose = draygonFacing == HorizontalDirection.Right
             ? SamusPoseId.DraygonGrabbedNeutralRightPose
             : SamusPoseId.DraygonGrabbedNeutralLeftPose;
         SamusPoseMetadata.RefreshCollisionRadii(samus);
-        SamusPresentation.InitializeAnimation(samus, initialFrame: 0);
+        SamusPresentation.InitializeAnimation(samus);
 
-        IsActive = true;
-        MovementHandlerReplaced = false;
-        EscapeButtonCounter = 0;
-        samus.CrystalFlash.SetSharedAmmoCounter(EscapeButtonCounter);
-        // Grab installs RTS movement, but leaves the Flash palette and its shared
-        // shine-timer word alive. A later release must not resume Flash draining.
-        samus.CrystalFlash.RelinquishMovementHandler();
-        PreviousDpadInput = 0;
-        ReleasePublishedToOwner = false;
-        OwnerFacingRight = draygonFacingRight;
-        // Forced grab owns its history shift; no ordinary input slot is consumed.
+        Phase = SamusDraygonHoldPhase.Held;
+        escapePresses.ClearEscapePresses();
+        // The grab takes Samus's movement and keeps her still, but leaves the Flash shade and its shared
+        // shine timer alive. A later release must not resume Flash draining.
+        SamusMovementHandOver.To(samus, SamusMovementOwner.DraygonHold);
+        PreviousDirectionsPressed = GameplayAction.None;
+        // Forced grab owns its history shift; no ordinary input transition is consumed.
         samus.CommitPoseHistory();
-        // `$90:E289-$E295` empties every prospective-pose slot. The super-special one is Samus's;
-        // the runtime clears the others after EnemyMain (EnemyRoomStatus publishes the grab).
-        samus.PendingTransitionalPose = null;
+        // The grab clears every pending pose. The pose the animation left pending is Samus's to clear; the runtime clears the
+        // others after the enemy update, which publishes the grab.
+        samus.CuePose.Forget();
     }
 
     /// <summary>
-    /// Ports <c>MoveSamusWithDraygon</c> at `$A5:94A9` after enemy AI has updated the
-    /// boss body. Facing left places Samus eight pixels left; facing right places her eight
-    /// pixels right; both place her 40 pixels below the body center. Draygon also places a
-    /// Samus who has just escaped, until it consumes the escape bit right after this placement.
+    /// Places Samus where Draygon carries her, after enemy AI has updated the
+    /// boss body. Facing left places Samus to his left and facing right to his right, by
+    /// <see cref="SamusDraygonHoldDefinitions.HeldAhead"/>; both place her below the body center by
+    /// <see cref="SamusDraygonHoldDefinitions.HeldBelow"/>. Draygon keeps placing her until he sees her release
+    /// (<see cref="SamusDraygonHoldPhase.ReleasedUnseen"/>).
     /// </summary>
-    public DraygonOwnerPlacement ApplyOwnerPosition(
+    /// <returns>Whether she had broken free since his last carry, which this carry has him see.</returns>
+    public bool CarryTo(
         SamusState samus,
         Position16<RoomPixels> ownerPosition,
-        bool draygonFacingRight)
+        HorizontalDirection draygonFacing)
     {
         Ensure.NotNull(samus);
-        if (!IsActive && !ReleasePublishedToOwner)
+        if (Phase == SamusDraygonHoldPhase.Inactive)
         {
             throw new InvalidOperationException(
                 "Draygon places only a held Samus or one whose escape it has not yet seen.");
         }
 
-        OwnerPosition = ownerPosition;
-        OwnerFacingRight = draygonFacingRight;
+        samus.Position = samus.Position.WithWhole(ownerPosition + new Offset16<RoomPixels>(
+            SamusDraygonHoldDefinitions.HeldAhead.Toward(draygonFacing),
+            SamusDraygonHoldDefinitions.HeldBelow));
 
-        short xOffset = draygonFacingRight ? (short)8 : (short)-8;
-        samus.Position = samus.Position.WithWhole(ownerPosition + new Offset16<RoomPixels>(xOffset, 40));
-
-        // The native routine writes whole positions only. It does not clear subpositions,
-        // so preserving the split low words is intentional even though the actor overwrites
-        // the visible whole coordinates on every owner update.
-        return new DraygonOwnerPlacement();
+        // The placement writes whole positions only. Where Samus lies within a pixel stays, even though the actor
+        // overwrites the visible whole coordinates on every owner update.
+        if (Phase != SamusDraygonHoldPhase.ReleasedUnseen)
+            return false;
+        Phase = SamusDraygonHoldPhase.Inactive;
+        return true;
     }
 
     /// <summary>
-    /// Ports movement type `$1A`. Its entire normal beta handler is one <c>STZ</c>; enemy
-    /// AI has already supplied position through <see cref="ApplyOwnerPosition"/>.
+    /// Runs <see cref="SamusMovementType.DraygonHeld"/> movement for every pose of that movement type: the grabbed poses,
+    /// whose position enemy AI has already supplied through <see cref="CarryTo"/>, and the Draygon-held ball the
+    /// Baby's Hyper Beam freeze can install without Draygon (#1535), which therefore stays where it is. Her movement only
+    /// clears her vertical collision with a solid.
     /// </summary>
-    public static DraygonGrabbedMovementResult StepMovement(SamusState samus)
+    public static void StepMovement(SamusState samus)
     {
         Ensure.NotNull(samus);
-        EnsureGrabbedPose(samus);
+        EnsureDraygonHeldMovement(samus);
 
-        samus.SolidVerticalCollisionResult = SamusVerticalCollisionResult.None;
-        return new DraygonGrabbedMovementResult();
+        samus.ForgetVerticalCollisionResult();
     }
 
     /// <summary>
-    /// Ports `$90:E2A1`: optionally suppress the already-selected input transition while a
-    /// grapple is locked in place, then count a newly pressed D-pad pattern only when it is
-    /// nonzero and different from the last counted pattern.
+    /// Runs the escape check after Samus's movement: a press counts when at least one direction is newly pressed and it
+    /// differs from the last counted press, and Samus is released once the count reaches its target.
     /// </summary>
-    public DraygonEscapeResult StepEscapeHandler(
+    /// <returns>Whether the check released her.</returns>
+    public bool CheckDraygonEscape(
         SamusState samus,
-        SnesButton newlyPressedInput,
-        bool grappleLockedInPlace)
+        GameplayAction newlyPressedInput)
     {
         Ensure.NotNull(samus);
-        EnsureActiveGrabbedPose();
+        EnsureGrabbed();
 
-        SnesButton newlyPressed = newlyPressedInput;
-        SnesButton dpad = newlyPressed & SnesButtons.DirectionalPad;
+        GameplayAction directions = newlyPressedInput & GameplayActions.Directions;
         bool counted = false;
-        if (dpad != SnesButton.None && dpad != PreviousDpadInput)
+        if (directions != GameplayAction.None && directions != PreviousDirectionsPressed)
         {
-            PreviousDpadInput = dpad;
-            EscapeButtonCounter = CountPress(EscapeButtonCounter);
-            samus.CrystalFlash.SetSharedAmmoCounter(EscapeButtonCounter);
+            PreviousDirectionsPressed = directions;
+            escapePresses.CountEscapePress();
             counted = true;
         }
 
-        // Native tests the signed difference only on a newly counted D-pad edge.
-        bool released = counted && ReachedEscapeTarget(EscapeButtonCounter);
+        // The game tests the count against the target only on a newly counted press of the directions.
+        bool released = counted && escapePresses.EscapePressesReach(SamusDraygonHoldDefinitions.EscapePresses);
         if (released)
             Release(samus);
-
-        return new DraygonEscapeResult(
-            grappleLockedInPlace,
-            released);
+        return released;
     }
 
     /// <summary>
-    /// Ports `$90:E2DE-$E359`. The release keeps extra run speed exactly as native does,
-    /// but clears base X speed, all vertical velocity, bounce state, and acceleration mode.
+    /// Releases Samus as she breaks free: the release Draygon has not yet seen, which his next carry of her reports
+    /// (<see cref="CarryTo"/>).
     /// </summary>
-    public void Release(SamusState samus)
+    private void Release(SamusState samus)
+    {
+        LetGo(samus);
+        Phase = SamusDraygonHoldPhase.ReleasedUnseen;
+    }
+
+    /// <summary>
+    /// Draygon releases Samus himself, as his final whips end or he dies: he sees his own release, so his next carry has no
+    /// escape to report. Death releases her even when she was never grabbed.
+    /// </summary>
+    public void ReleaseByDraygon(SamusState samus)
+    {
+        LetGo(samus);
+        Phase = SamusDraygonHoldPhase.Inactive;
+    }
+
+    /// <summary>
+    /// Runs the release: it keeps her extra run speed but clears her base X speed, all vertical velocity, her bounce
+    /// and her acceleration mode.
+    /// </summary>
+    private static void LetGo(SamusState samus)
     {
         Ensure.NotNull(samus);
 
@@ -193,54 +188,41 @@ public sealed class SamusDraygonGrabbedState
             : SamusPoseId.FacingRightNormalPose;
         SamusPoseMetadata.RefreshCollisionRadii(samus);
         if (samus.Pose != samus.PoseHistory.PreviousPose)
-            SamusPresentation.InitializeAnimation(samus, initialFrame: 0);
-        // Death calls this even when Samus was never grabbed. Installing normal
-        // movement interrupts a spark without resetting its independent boost/palette.
-        samus.Shinespark.RelinquishMovementHandler();
-        samus.CrystalFlash.RelinquishMovementHandler();
+            SamusPresentation.InitializeAnimation(samus);
+        // Death calls this even when Samus was never grabbed. Returning her movement to her
+        // pose interrupts a spark without resetting its independent boost/shade.
+        SamusMovementHandOver.BackToPose(samus, SamusMovementOwner.DraygonHold);
 
         // Release clears pending input transitions, so commit here rather than
-        // relying on the normal pose dispatcher to observe the standing pose.
+        // relying on the normal pose step to observe the standing pose.
         samus.CommitPoseHistory();
 
         samus.HorizontalSpeed.BaseSpeed = default;
-        samus.Kinematics.YSpeed = default;
-        samus.Kinematics.YDirection = SamusVerticalDirection.None;
-        samus.MorphBallBounceState = SamusBallBounceState.None;
+        samus.Kinematics.VerticalVelocity = SamusVerticalVelocity.Still;
+        samus.MorphBallBounceState = null;
         samus.HorizontalSpeed.AccelerationMode = SamusAccelerationMode.Accelerating;
-
-        IsActive = false;
-        ReleasePublishedToOwner = true;
     }
 
-    /// <summary>Consumes the bank-$A5-facing release bit exactly once.</summary>
-    public bool ConsumeOwnerReleaseSignal()
-    {
-        bool published = ReleasePublishedToOwner;
-        ReleasePublishedToOwner = false;
-        return published;
-    }
-
-    /// <summary>Rejects escape-handler calls before Draygon installs Samus's grab state.</summary>
-    private void EnsureActiveGrabbedPose()
+    /// <summary>Rejects escape checks before Draygon grabs Samus.</summary>
+    private void EnsureGrabbed()
     {
         if (!IsActive)
         {
             throw new InvalidOperationException(
-                "Draygon owner/hack handling requires SetSamusIntoTheGrabbedByDraygonPose first.");
+                "Draygon's escape check requires Draygon to have grabbed Samus first.");
         }
 
-        // Gamma and the enemy's placement callback are independent of the pose
-        // and movement handler. Crystal Flash can replace both while still held.
+        // The escape check and the enemy's placement of Samus are independent of her pose
+        // and of who moves her. Crystal Flash can take both while she is still held.
     }
 
-    /// <summary>Requires one of the native grabbed pose families before running movement type $1A.</summary>
-    private static void EnsureGrabbedPose(SamusState samus)
+    /// <summary>Requires a pose of the Draygon-held movement type before running Draygon-held movement.</summary>
+    private static void EnsureDraygonHeldMovement(SamusState samus)
     {
-        if (!SamusPoseMetadata.IsDraygonGrabbedPose(samus.Pose))
+        if (SamusPoseMetadata.ReadMovementType(samus.Pose) != SamusMovementType.DraygonHeld)
         {
             throw new InvalidOperationException(
-                $"Draygon movement requires pose $BA-$BE/$EC-$F0, not ${(int)samus.Pose:X2}.");
+                $"Draygon-held movement requires a pose of the Draygon-held movement type, not {samus.Pose}.");
         }
     }
 }

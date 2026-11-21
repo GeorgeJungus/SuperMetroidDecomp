@@ -1,10 +1,10 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Metroids;
 using SuperMetroid.Core.Enemies.Metroids.Artwork;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies.Metroids;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -18,26 +18,30 @@ internal static class MetroidBehaviorVerification
     /// </summary>
     internal static void VerifyMetroidBehavior()
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
-        RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-        slot.Bind(EnemyDefinitionId.Metroid, slot.Definition);
-        slot.Bind(slot.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = MetroidFrameToolingDefinitions.Bank });
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
+        RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+        place.Bind(EnemyDefinitionId.Metroid, place.KeptDefinition);
+        place.Bind(place.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
         // The room spawn primes the instruction timer before the species initializer runs.
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        enemies.MetroidBehavior.InitializeMetroid(slot);
+        place.AnimationClock.StepOnNextUpdate();
+        place.SetSpawnWords(EnemyDefinitionId.Metroid, words => words);
+        enemies.MetroidBehavior.InitializeMetroid(place.HeldOccupant(), place.HeldOccupant().SpawnSettings<MetroidSpawnSettings>(), place);
         MetroidEnemyState state = enemies.MetroidStates[0] ?? throw new InvalidOperationException("The Metroid has no state.");
-        AssertEqual(AnimationProgramCursor<MetroidProgram>.Start(MetroidProgram.ChasingSamus), state.Program, "the Metroid starts chasing");
+        AssertEqual(new AnimationPlayback<MetroidSegment>(MetroidAnimations.StartingWith(MetroidSegment.ChasingSamus), AnimationPlace.StartOfAnimation),
+            state.Playback, "the Metroid starts chasing");
 
-        foreach ((MetroidProgram loop, int cries) in new[] { new VerifyMetroidBehaviorCase(MetroidProgram.ChasingSamus, 1), new VerifyMetroidBehaviorCase(MetroidProgram.DrainingSamus, 0) })
+        foreach ((MetroidSegment loop, int cries) in new[] { new VerifyMetroidBehaviorCase(MetroidSegment.ChasingSamus, 1), new VerifyMetroidBehaviorCase(MetroidSegment.DrainingSamus, 0) })
         {
             int randomCalls = 0;
             enemies.VerificationServices().NextRandom = () => { randomCalls++; return 0; };
-            state.Program = AnimationProgramCursor<MetroidProgram>.Start(loop);
-            slot.InstructionTimer = NativeCountdown.Start(1);
-            AssertEqual(EnemyInstructionRunner.ExpectedLoop(MetroidAnimations.Programs, loop, MetroidFrameToolingDefinitions.Spritemap),
-                EnemyInstructionRunner.ShownFrames(slot, EnemyInstructionRunner.LoopUpdates(MetroidAnimations.Programs, loop)), $"Metroid {loop} loop");
+            state.Playback = new(MetroidAnimations.StartingWith(loop), AnimationPlace.StartOfAnimation);
+            place.AnimationClock.StepOnNextUpdate();
+            // The chasing loop pulses four times before its cry (#2337), the draining loop once before its sound.
+            AssertEqual(EnemyInstructionRunner.ExpectedAnimationLoop(MetroidAnimations.Segments, MetroidAnimations.StartingWith(loop), MetroidFrameToolingDefinitions.Spritemap),
+                EnemyInstructionRunner.ShownFrames(place, EnemyInstructionRunner.AnimationLoopUpdates(MetroidAnimations.Segments, MetroidAnimations.StartingWith(loop))),
+                $"Metroid {loop} loop");
             AssertEqual(cries, randomCalls, $"Metroid {loop} loop's RNG use");
-            AssertTrue(enemies.MetroidBehavior.LastMetroidSoundEffectLibrary2 is not null, $"Metroid {loop} loop plays its sound");
+            AssertTrue(enemies.Audio.LatestSound is not null, $"Metroid {loop} loop plays its sound");
         }
         Console.WriteLine("  Metroid behavior: the chasing start and both pulse loops with their sound and RNG cues pass.");
     }
@@ -46,7 +50,7 @@ internal static class MetroidBehaviorVerification
     [VerificationCommand("--metroid-instruction-mechanics")]
     internal static int MetroidBehaviorCommand()
     {
-        SuperMetroidAddressSpace rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        CartridgeImportAddressSpace rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         Suite(nameof(VerifyMetroidBehavior), () => VerifyMetroidBehavior());
         Suite(nameof(MetroidAnimationsVerification.VerifyMetroidAnimations), () => MetroidAnimationsVerification.VerifyMetroidAnimations(rom));
         return 0;

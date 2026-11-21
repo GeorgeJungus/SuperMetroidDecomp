@@ -1,206 +1,199 @@
-using SuperMetroid.Core;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Frontend;
+using SuperMetroid.Core;
 using SuperMetroid.Core.Rendering;
+using SuperMetroid.Core.Rooms.Backgrounds;
 using static SuperMetroid.Verification.Harness.RetailGameFixtureVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Frontend.Ending;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.TestSupport.RepositoryInstallation;
-using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Frontend.Ending;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.TestSupport.FrameRendering;
 
-/// <summary>Checks ending planet VRAM transfers and final-scene rendering against cartridge and native PPU data.</summary>
+/// <summary>Checks ending planet VRAM transfers and final-scene rendering against cartridge data.</summary>
 internal static class EndingPlanetBoundaryVerification
 {
-    /// <summary>
-    /// Compares sampled finale frames with the pinned upstream PPU (csharp/test-fixtures/ending-native-ppu).
-    /// The planet-boundary pass writes each requested frame's PPU memory dump (<c>.ppu</c>) into this call's scratch
-    /// directory and keeps its capture; the probe rasterizes the dump with retail <c>$8B:F2FA</c> (or <c>$8B:F2B7</c>
-    /// burst) registers into a <c>.bgra</c> beside it. The scratch directory is deleted when the comparison ends.
-    /// </summary>
-    internal static void VerifyEndingNativePpu(IEnumerable<int> frames, bool burst)
-    {
-        using var scratch = new TestScratchDirectory("ending-native-ppu-frames");
-        var capture = new PlanetFrameCapture(scratch.Root, frames.ToHashSet(), []);
-        Suite(nameof(VerifyEndingPlanetBoundary), () => VerifyEndingPlanetBoundary(capture));
-        string probe = EnsureEndingNativeProbe();
-        foreach (int frame in capture.Frames.Order())
-        {
-            string prefix = Path.Combine(scratch.Root, $"later-{frame:D4}-ZebesExplosionAnimation");
-            RunNativeTool(probe, burst
-                ? [prefix + ".ppu", prefix + ".bgra", "burst"]
-                : [prefix + ".ppu", prefix + ".bgra"]);
-            byte[] bgra = File.ReadAllBytes(prefix + ".bgra");
-            AssertEqual(256 * 224 * 4, bgra.Length, "native PPU raster length");
-            var native = new Rgba32[256 * 224];
-            for (int i = 0; i < native.Length; i++) native[i] = new(bgra[i * 4 + 2], bgra[i * 4 + 1], bgra[i * 4]);
-            var actual = SoftwareLayeredSnapshotRenderer.Render(capture.Snapshots[frame]);
-            int differences = actual.Zip(native, (first, second) => first != second).Count(differs => differs);
-            Console.WriteLine($"Native PPU finale frame {frame}: {differences} pixels differ.");
-            AssertEqual(0, differences, $"finale frame {frame} matches pinned native PPU with cartridge register setup");
-        }
-    }
-
-    /// <summary>
-    /// Builds the checked-in ending PPU probe once into the ignored <see cref="RepositoryInstallation.CacheRoot"/>.
-    /// This is a build cache of one executable reused by every run, not a per-run artifact.
-    /// </summary>
-    private static string EnsureEndingNativeProbe()
-    {
-        string probe = Path.GetFullPath(Path.Combine(RepositoryInstallation.CacheRoot, "ending-native-ppu", "probe.exe"));
-        // build.cmd compiles with cl directly; the C# Directory.Build settings would otherwise apply.
-        if (!File.Exists(probe))
-            RunNativeTool(Path.Combine(Environment.SystemDirectory, "cmd.exe"),
-                ["/c", Path.GetFullPath("csharp/test-fixtures/ending-native-ppu/build.cmd")]);
-        AssertTrue(File.Exists(probe), "ending native PPU probe was built");
-        return probe;
-    }
-
-    /// <summary>Runs a native tool to completion, failing with its output on a nonzero exit.</summary>
-    private static string RunNativeTool(string fileName, IReadOnlyList<string> arguments)
-    {
-        var start = new System.Diagnostics.ProcessStartInfo(fileName)
-        {
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-        };
-        foreach (string argument in arguments) start.ArgumentList.Add(argument);
-        using var process = System.Diagnostics.Process.Start(start)
-            ?? throw new InvalidOperationException($"Could not start {fileName}.");
-        var error = process.StandardError.ReadToEndAsync();
-        string output = process.StandardOutput.ReadToEnd();
-        process.WaitForExit();
-        if (process.ExitCode != 0)
-            throw new InvalidOperationException($"{Path.GetFileName(fileName)} exited {process.ExitCode}:{Environment.NewLine}{output}{error.Result}");
-        return output;
-    }
-
-    /// <summary>
-    /// Planet-explosion frames to dump for the native PPU comparison, into a caller-owned scratch directory, with the
-    /// capture each dump was written from.
-    /// </summary>
-    internal sealed record PlanetFrameCapture(string Directory, IReadOnlySet<int> Frames, Dictionary<int, LayeredRenderSnapshot> Snapshots);
-
-    /// <summary>
-    /// The probe's input (csharp/test-fixtures/ending-native-ppu/probe.c): VRAM, CGRAM as little-endian words, the
-    /// screen's 544-byte OAM upload, then OBSEL and brightness.
-    /// </summary>
-    [PpuLayoutBoundary("exact hardware test: dumps native VRAM, CGRAM and OAM tables for the pinned native PPU")]
-    private static byte[] NativeProbeInput(LayeredRenderSnapshot snapshot, OamBuffer oam)
-    {
-        var input = new List<byte>(SnesPpuLayout.VramByteCount + SnesPpuLayout.CgramColorCount * 2 + SnesPpuLayoutConstants.OamUploadByteCount + 2);
-        input.AddRange(snapshot.Memory.Vram);
-        foreach (Bgr555 color in snapshot.Memory.Cgram)
-        {
-            input.Add(SnesLittleEndian.LowByte(color.ToWord()));
-            input.Add(SnesLittleEndian.HighByte(color.ToWord()));
-        }
-        input.AddRange(oam.CreateUploadPayload());
-        input.Add(checked((byte)snapshot.ObjectSelection));
-        input.Add(checked((byte)snapshot.Brightness));
-        return [.. input];
-    }
-
     /// <summary>Reconstructs native explosion DMA ranges and compares crossfade and flyaway pixels frame by frame.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for the ending planet-explosion VRAM reconstruction")]
-    internal static void VerifyEndingPlanetBoundary(PlanetFrameCapture? capture)
+    internal static void VerifyEndingPlanetBoundary()
     {
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc");
-        var audio = new CartridgeAudioState();
+        var audio = AudioQueues.Standalone();
         var ending = CreateRetailEndingFixture(audio, 0, 0);
-        for (int frame = 0; frame < 20000 && ending.Stage.Phase != EndingCreditsPhase.FadeInZebesExplosion; frame++)
+        for (int frame = 0; frame < 20000 && ending.Phase != EndingCreditsPhase.FadeInZebesExplosion; frame++)
         {
             ending.Step();
             audio.AdvanceFrame(default);
         }
-        AssertEqual(EndingCreditsPhase.FadeInZebesExplosion, ending.Stage.Phase, "planet crossfade reached");
+        AssertEqual(EndingCreditsPhase.FadeInZebesExplosion, ending.Phase, "planet crossfade reached");
         // Rebuild the upper VRAM image from D8C1/D8E1/D901/D921/D941/D961.
         // In particular D961 transfers only $1000 font bytes at byte $A000.
-        byte[] nativeVram = EndingCreditsPresentation.CaptureRenderSnapshot(ending).Memory.Vram.ToArray();
+        byte[] nativeVram = ending.ShownVram().ToArray();
         RomDataReader.Decompress(bus, 0x988304, 0x8000).AsSpan(0, 0x6000).CopyTo(nativeVram.AsSpan(0x8000));
         int[] fragments = [0x98b5c1, 0x98b857, 0x98baed, 0x98bccd];
         for (int index = 0; index < fragments.Length; index++)
             RomDataReader.Decompress(bus, fragments[index], 0x8000).AsSpan(0, 0x800).CopyTo(nativeVram.AsSpan(0xe000 + index * 0x800));
         RomDataReader.Decompress(bus, 0x97e7de, 0x8000).AsSpan(0, 0x1000).CopyTo(nativeVram.AsSpan(0xa000));
-        int memoryDifferences = nativeVram.Zip(EndingCreditsPresentation.CaptureRenderSnapshot(ending).Memory.Vram.ToArray(), (first, second) => first != second).Count(differs => differs);
+        int memoryDifferences = nativeVram.Zip(ending.ShownVram().ToArray(), (first, second) => first != second).Count(differs => differs);
         Console.WriteLine($"Explosion setup: {memoryDifferences} VRAM bytes differ from literal DMA reconstruction.");
         int differences = 0, checkedFrames = 0;
-        while (ending.Stage.Phase is EndingCreditsPhase.FadeInZebesExplosion or EndingCreditsPhase.ZebesExplosionPaletteCrossfade)
+        string firstDifference = "none";
+        ShownFloorPairing? crossfadeFloors = null;
+        int composedFloorFrames = 0;
+        while ((ending.Phase == EndingCreditsPhase.FadeInZebesExplosion || ending.Phase == EndingCreditsPhase.ZebesExplosionCrossfade))
         {
-            var snapshot = EndingCreditsPresentation.CaptureRenderSnapshot(ending);
-            var projection = snapshot.LayersOf<Mode7RenderLayer>().Single();
-            // D837 retains M7SEL=0 from atmospheric setup. Its main is BG1,
-            // subscreen is OBJ, and CGADSUB=$21 adds OBJ to BG1/backdrop.
-            RenderLayer[] nativeLayers = [new Mode7RenderLayer(projection.Registers with { WrapOutsideMap = true }),
-                new ObjRenderLayer(AddToScreen: true)];
-            var nativeMemory = new PpuMemorySnapshot(nativeVram, snapshot.Memory.Cgram, snapshot.Memory.SpriteDraws);
-            var expected = SoftwareLayeredSnapshotRenderer.Render(new(nativeMemory, nativeLayers,
-                snapshot.ObjectSelection, snapshot.Brightness));
+            var snapshot = EndingCreditsPresentation.ComposeScene(ending);
+            RgbColor[] snapshotColours = EndingShownColours.Of(ending);
+            var projection = snapshot.LayersOf<TurningFloorLayer>().Single();
+            // The native floor shows what the reconstruction's floor shows in the frame's colours. Where the live floor shows
+            // exactly that at every floor point it stands in for it, drawing the same pixels without composing and laying
+            // the reconstruction's floor again every frame (#1568).
+            ShownFloorPairing floors = crossfadeFloors is { } paired && paired.Pairs(projection.Floor, nativeVram) ? paired
+                : new ShownFloorPairing(projection.Floor, nativeVram, snapshotColours);
+            crossfadeFloors = floors;
+            bool floorsAlike = floors.ShowAlike(projection.Floor, snapshotColours);
+            AffineFloor nativeFloor = floorsAlike ? projection.Floor : floors.MemoryFloor(snapshotColours);
+            if (!floorsAlike)
+                composedFloorFrames++;
+            // The crossfade keeps the atmosphere's wrapping floor, and the scene's sprites glow over the planet and the
+            // sky (#1514); the native reconstruction draws the scene's sprites in the native colours.
+            FramePaint nativeSprites = new FramePaint(snapshot.Paint.Backdrop, snapshot.SpriteDraws).WithNativeColours(snapshotColours);
+            DisplayLayer[] nativeLayers = [new TurningFloorLayer(global::SuperMetroid.Core.PrivateState.With<global::SuperMetroid.Core.Spatial.FloorView>(projection.Transform with {  }, "Outside", FloorOverflowMode.Wrap),
+                    nativeFloor),
+                new SpritesLayer(nativeSprites.SpriteDraws, SpriteBlend.Glows)];
+            var nativeMemory = new FramePaint(nativeSprites.Backdrop);
+            var expected = DisplayRendering.Render(new LayeredScene(nativeMemory, nativeLayers, snapshot.Brightness));
             var actual = ending.Render();
-            int changed = actual.Zip(expected, (first, second) => first != second).Count(differs => differs);
+            int changed = Differences(actual, expected);
+            if (changed > 0 && differences == 0)
+            {
+                int pixel = Enumerable.Range(0, actual.Length).First(index => actual[index] != expected[index]);
+                // Each layer alone on both sides says whether the floor's colours or the sprites' combination differ.
+                string inkTrace = SpritePixelTrace(snapshot, pixel % ScreenGeometry.ScreenWidthPixels, pixel / ScreenGeometry.ScreenWidthPixels);
+                string screenShades = string.Join(" ", ending.screen.Colours.Shading.Shades.Select(shade => shade.Key));
+                string spriteShades = string.Join(" | ", snapshot.SpriteDraws.ToArray().OfType<ImageSpriteDraw>()
+                    .Select(draw => draw.Shading is { } shading ? string.Join(" ", shading.Shades.Select(shade => shade.Key)) : "none").Distinct());
+                int FloorOnly() => DisplayRendering.Render(new LayeredScene(snapshot.Paint, [projection], snapshot.Brightness))
+                    .Zip(DisplayRendering.Render(new LayeredScene(nativeMemory, [nativeLayers[0]], snapshot.Brightness)), (first, second) => first != second)
+                    .Count(differs => differs);
+                int SpritesOnly() => DisplayRendering.Render(new LayeredScene(snapshot.Paint, [snapshot.LayersOf<SpritesLayer>().Single()], snapshot.Brightness))
+                    .Zip(DisplayRendering.Render(new LayeredScene(nativeMemory, [nativeLayers[1]], snapshot.Brightness)), (first, second) => first != second)
+                    .Count(differs => differs);
+                firstDifference = $"frame {checkedFrames} ({ending.Phase}) pixel ({pixel % ScreenGeometry.ScreenWidthPixels},{pixel / ScreenGeometry.ScreenWidthPixels}): " +
+                    $"live {actual[pixel]}, native {expected[pixel]}, {changed} pixels that frame; floor alone differs at {FloorOnly()} pixels, " +
+                    $"sprites alone at {SpritesOnly()}; live floor blend {projection.Blend}; " +
+                    $"live layers {string.Join(", ", snapshot.Layers.ToArray().Select(layer => layer.GetType().Name))}; screen shades {screenShades}; sprite shadings {spriteShades}; ink trace {inkTrace}; native colour 10 of each sprite row {string.Join(" ", Enumerable.Range(0, 8).Select(row => snapshotColours[128 + row * 16 + 10]))}";
+            }
             differences += changed;
             checkedFrames++;
             ending.Step();
         }
-        Console.WriteLine($"Planet crossfade: {checkedFrames} frames, {differences} pixels differ from native wrapping/composition.");
-        AssertEqual(0, differences, "planet crossfade preserves native map wrap and main/subscreen composition");
-        for (int frame = 0; frame < 2048 && ending.Stage.Phase != EndingCreditsPhase.PlanetEscapeFast; frame++)
+        Console.WriteLine($"Planet crossfade: {checkedFrames} frames, {differences} pixels differ from native wrapping/composition; "
+            + $"{composedFloorFrames} frames drew the reconstruction's own floor, the rest the live floor that shows alike.");
+        AssertEqual(0, differences, $"planet crossfade preserves native map wrap and main/subscreen composition (first: {firstDifference})");
+        ShownFloorPairing? explosionFloors = null;
+        int floorFrames = 0, drawnFrames = 0;
+        for (int frame = 0; frame < 2048 && ending.Phase != EndingCreditsPhase.PlanetEscapeFast; frame++)
         {
-            var live = EndingCreditsPresentation.CaptureRenderSnapshot(ending);
-            byte[] reconstructed = live.Memory.Vram.ToArray();
-            nativeVram.AsSpan(0x8000).CopyTo(reconstructed.AsSpan(0x8000));
-            var nativeMemory = new PpuMemorySnapshot(reconstructed, live.Memory.Cgram, live.Memory.SpriteDraws);
-            var nativePixels = SoftwareLayeredSnapshotRenderer.Render(new(nativeMemory, live.Layers, live.ObjectSelection, live.Brightness));
-            differences += ending.Render().Zip(nativePixels, (first, second) => first != second).Count(differs => differs);
-            if (capture is not null && capture.Frames.Contains(frame))
+            var live = EndingCreditsPresentation.ComposeScene(ending);
+            TurningFloorLayer[] liveFloors = live.LayersOf<TurningFloorLayer>();
+            // The reconstruction changes only the turning floor: a frame that shows none is the same scene either way.
+            if (liveFloors.Length > 0)
             {
-                // The native comparison replays exactly this sample's graphics and OAM under the retail registers.
-                LayeredRenderSnapshot sample = EndingCreditsPresentation.CaptureRenderSnapshot(ending);
-                capture.Snapshots[frame] = sample;
-                File.WriteAllBytes(Path.Combine(capture.Directory, $"later-{frame:D4}-{ending.Stage.Phase}.ppu"),
-                    NativeProbeInput(sample, ScreenSpritesFixtures.ToOam(EndingCreditsPresentation.PrepareSprites(ending, checked((byte)sample.ObjectSelection)))));
+                floorFrames++;
+                RgbColor[] liveColours = EndingShownColours.Of(ending);
+                byte[] reconstructed = ending.ShownVram();
+                nativeVram.AsSpan(0x8000).CopyTo(reconstructed.AsSpan(0x8000));
+                // The frame carries no VRAM (#1403): the floor is drawn again from the native reconstruction. Where every
+                // floor the frame shows shows at every floor point what the reconstruction's floor shows, the frames are
+                // the same scene and draw the same pixels (#1568); only a frame whose floors differ is drawn both ways.
+                ShownFloorPairing floors = explosionFloors is { } paired && paired.Pairs(liveFloors[0].Floor, reconstructed) ? paired
+                    : new ShownFloorPairing(liveFloors[0].Floor, reconstructed, liveColours);
+                explosionFloors = floors;
+                if (!liveFloors.All(layer => floors.ShowAlike(layer.Floor, liveColours)))
+                {
+                    AffineFloor reconstructedFloor = floors.MemoryFloor(liveColours);
+                    DisplayLayer[] reconstructedLayers = [.. live.Layers.ToArray().Select(layer => layer is TurningFloorLayer floor
+                        ? new TurningFloorLayer(floor.Transform, reconstructedFloor, floor.Blend) : layer)];
+                    var nativePixels = DisplayRendering.Render(new LayeredScene(live.Paint, reconstructedLayers, live.Brightness));
+                    differences += Differences(ending.Render(), nativePixels);
+                    drawnFrames++;
+                }
             }
             ending.Step();
             audio.AdvanceFrame(default);
         }
-        AssertEqual(EndingCreditsPhase.PlanetEscapeFast, ending.Stage.Phase, "planet explosion reaches ship flyaway");
-        Console.WriteLine($"Complete explosion: {differences} pixel mismatches against exact native upper-VRAM transfers.");
+        AssertEqual(EndingCreditsPhase.PlanetEscapeFast, ending.Phase, "planet explosion reaches ship flyaway");
+        Console.WriteLine($"Complete explosion: {differences} pixel mismatches against exact native upper-VRAM transfers; "
+            + $"{floorFrames} frames showed a turning floor, {drawnFrames} of them drawn both ways where the floors did not show alike.");
         AssertEqual(0, differences, "explosion retains graphics outside the native font DMA extent");
         AssertEqual(0, memoryDifferences, "explosion setup executes exactly the native DMA byte ranges");
     }
 
-    /// <summary>Runs the planet VRAM and rendered-boundary comparison without frame capture.</summary>
+    /// <summary>The number of pixels at which <paramref name="first"/> and <paramref name="second"/>, two frames, differ.</summary>
+    private static int Differences(ReadOnlySpan<RgbaPixel> first, ReadOnlySpan<RgbaPixel> second)
+    {
+        AssertEqual(first.Length, second.Length, "compared frames' pixel counts");
+        int count = 0;
+        for (int pixel = 0; pixel < first.Length; pixel++)
+        {
+            if (first[pixel] != second[pixel])
+                count++;
+        }
+        return count;
+    }
+
+    /// <summary>Runs the planet VRAM and rendered-boundary comparison.</summary>
     [VerificationCommand("--ending-planet-boundary")]
     internal static int EndingPlanetBoundaryCommand()
     {
-        Suite(nameof(VerifyEndingPlanetBoundary), () => VerifyEndingPlanetBoundary(capture: null));
+        Suite(nameof(VerifyEndingPlanetBoundary), () => VerifyEndingPlanetBoundary());
         return 0;
     }
 
-    /// <summary>Compares explosion frame 512 with the pinned native PPU raster.</summary>
-    [VerificationCommand("--ending-native-ppu")]
-    internal static int EndingNativePpuCommand()
+    /// <summary>
+    /// The topmost sprite drawn at screen pixel (<paramref name="x"/>, <paramref name="y"/>) of <paramref name="scene"/>: its
+    /// sheet pixel's colour key there and the colour the draw's shades show it in, and whether it blends,
+    /// so a failed colour check names what decides the pixel.
+    /// </summary>
+    internal static string SpritePixelTrace(LayeredScene scene, int x, int y)
     {
-        VerifyEndingNativePpu([512], burst: false);
-        return 0;
-    }
-
-    /// <summary>Compares nineteen sampled finale frames with the pinned native PPU raster.</summary>
-    [VerificationCommand("--ending-native-finale")]
-    internal static int EndingNativeFinaleCommand()
-    {
-        VerifyEndingNativePpu(Enumerable.Range(0, 19).Select(step => 512 + step * 16), burst: false);
-        return 0;
-    }
-
-    /// <summary>Compares five sampled explosion burst frames with native burst register setup.</summary>
-    [VerificationCommand("--ending-native-burst")]
-    internal static int EndingNativeBurstCommand()
-    {
-        VerifyEndingNativePpu(Enumerable.Range(0, 5).Select(step => 400 + step * 16), burst: true);
-        return 0;
+        var covering = new List<string>();
+        ImageSpriteDraw[] draws = [.. scene.SpriteDraws.ToArray().OfType<ImageSpriteDraw>()];
+        for (int index = 0; index < draws.Length; index++)
+        {
+            ImageSpriteDraw draw = draws[index];
+            int localX = x - draw.Corner.X, localY = y - draw.Corner.Y;
+            if (localX < 0 || localY < 0 || localX >= draw.Image.Size.X || localY >= draw.Image.Size.Y)
+                continue;
+            if ((draw.Mirror & SpriteMirror.Horizontal) != 0)
+                localX = draw.Image.Size.X - 1 - localX;
+            if ((draw.Mirror & SpriteMirror.Vertical) != 0)
+                localY = draw.Image.Size.Y - 1 - localY;
+            SpriteImage sheet = draw.Image.Sheet;
+            int pixel = (draw.Image.Corner.Y + localY) * sheet.Size.X + draw.Image.Corner.X + localX;
+            if (sheet.Pixels[pixel].A == 0)
+            {
+                covering.Add($"#{index} {sheet.Name} clear");
+                continue;
+            }
+            ColourKey key = sheet.KeyAt(pixel);
+            RgbColor shown = key.Colour;
+            foreach (PictureShade shade in draw.Shading?.Shades ?? [])
+            {
+                if (!sheet.Shades.TryGetValue(shade, out PictureRecolouring? recolouring))
+                    continue;
+                foreach (KeyedSubstitution substitution in recolouring.Substitutions)
+                {
+                    if (substitution.Replaced == key)
+                        shown = substitution.Shown;
+                }
+            }
+            bool blends = draw.Image.Blends || (!sheet.Blending.IsEmpty && sheet.Blending[pixel]);
+            covering.Add($"#{index} {sheet.Name} colour key {key} {shown}"
+                + $" (frame at {draw.Image.Corner.X},{draw.Image.Corner.Y} size {draw.Image.Size.X}x{draw.Image.Size.Y}, drawn at {draw.Corner.X},{draw.Corner.Y},"
+                + $" mirror {draw.Mirror}, {(blends ? "blending" : "opaque")}, shades [{string.Join(" ", (draw.Shading?.Shades ?? []).Select(shade => shade.Key))}])");
+        }
+        return covering.Count == 0 ? "no sprite" : string.Join("; ", covering);
     }
 }

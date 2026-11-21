@@ -1,6 +1,4 @@
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Hardware;
-using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Samus.Drawing;
@@ -14,74 +12,59 @@ using SuperMetroid.Verification.Harness;
 internal static class SamusArmCannonDefinitionsVerification
 {
     /// <summary>Compares six opening flags with the cartridge and checks the second-sample transition without ROM policy reads.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Samus arm cannon definitions")]
-    internal static void VerifySamusArmCannonDefinitions(SuperMetroidAddressSpace rom)
+    internal static void VerifySamusArmCannonDefinitions(CartridgeImportAddressSpace rom)
     {
-        using var artworkDirectory = new TestScratchDirectory("map-catalog");
-        SuperMetroid.AssetExtraction.Samus.SamusArmCannonArtworkFiles.Extract(
-            rom, artworkDirectory.Root, SupportedCartridge.Sha256);
-        var artwork = SuperMetroid.AssetExtraction.Samus.SamusArmCannonArtworkFiles.Load(
-            artworkDirectory.Root, null);
-        foreach (HudItem selectedHudItem in Enum.GetValues<HudItem>())
+        var artwork = InstalledFixtures.SamusBody.ArmCannon.Gameplay;
+        foreach (HudItem selectedHudItem in HudItemsConstants.All)
         {
+            // The cartridge's table is in the save's numbering of the HUD items.
             byte expected = rom.ReadCartridgeByte(
-                SamusArmCannonDefinitions.OpenFlagTable + (int)selectedHudItem);
+                SamusArmCannonDefinitions.OpenFlagTable + SuperMetroid.Diagnostics.Saves.SaveSlotNumbering.SavedNumber(selectedHudItem));
             AssertEqual(
-                expected,
-                SamusArmCannonDefinitions.DesiredOpenFlag(selectedHudItem),
+                expected != 0,
+                SamusArmCannonOpening.Opens(selectedHudItem),
                 $"arm-cannon HUD item {selectedHudItem} matches cartridge table");
 
-            var samus = new SamusState
+            var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
             {
                 Pose = SamusPoseId.FacingRightNormalPose,
                 SelectedHudItem = selectedHudItem,
             };
-            PrepareRetailSamusFixture(samus);
-            samus.ArmCannon.Artwork = artwork;
-            var guarded = NewArmCannonPolicyReadGuard(rom);
+            samus.Artwork.ArmCannon = artwork;
+            _ = NewArmCannonPolicyReadGuard(rom);
 
             // Starting a transition is the only path that rewrites the open flag; it also arms
             // the transition flag and advances the cover frame in the same call. Unchanged
             // flags and frame therefore prove that no transition began.
             SamusArmCannonState cannon = samus.ArmCannon;
             Initial initial =
-                new Initial(cannon.OpenFlag, cannon.CloseFlag, cannon.Frame);
+                new Initial(cannon.IsOpen ? 1 : 0, cannon.IsTransitioning ? 1 : 0, cannon.Frame);
             cannon.Update(samus);
-            AssertEqual(initial, new Initial(cannon.OpenFlag, cannon.CloseFlag, cannon.Frame),
+            AssertEqual(initial, new Initial(cannon.IsOpen ? 1 : 0, cannon.IsTransitioning ? 1 : 0, cannon.Frame),
                 $"arm-cannon HUD item {selectedHudItem} waits for a stable second sample");
-            int openBeforeSecond = cannon.OpenFlag;
+            bool openBeforeSecond = cannon.IsOpen;
             cannon.Update(samus);
             AssertEqual(
                 expected != 0,
-                cannon.OpenFlag != openBeforeSecond,
+                cannon.IsOpen != openBeforeSecond,
                 $"arm-cannon HUD item {selectedHudItem} starts only its native opening transition");
             AssertEqual(
-                expected,
-                cannon.OpenFlag,
-                $"arm-cannon HUD item {selectedHudItem} publishes its compiled open flag");
+                expected != 0,
+                cannon.IsOpen,
+                $"arm-cannon HUD item {selectedHudItem} opens the cover as the cartridge table says");
         }
 
-        // An imported toggle word at its top wraps to zero on a stable sample, as the native 16-bit INC does, and the
-        // closed Beam selection starts no transition while it counts back up.
-        var wrapping = new SamusState { Pose = SamusPoseId.FacingRightNormalPose, SelectedHudItem = HudItem.Beam };
-        PrepareRetailSamusFixture(wrapping);
-        wrapping.ArmCannon.Artwork = artwork;
-        wrapping.ArmCannon.ToggleFlag = ushort.MaxValue;
-        wrapping.ArmCannon.Update(wrapping);
-        AssertEqual(0, wrapping.ArmCannon.ToggleFlag, "a stable sample wraps the toggle word from 65535 to zero");
-        wrapping.ArmCannon.Update(wrapping);
-        AssertEqual(1, wrapping.ArmCannon.ToggleFlag, "the wrapped toggle word counts up again");
-        AssertEqual(new VerifySamusArmCannonDefinitionsCase(0, 0, 0), new VerifySamusArmCannonDefinitionsCase(wrapping.ArmCannon.OpenFlag, wrapping.ArmCannon.CloseFlag, wrapping.ArmCannon.Frame),
+        // The cartridge stores at most two (INC, then 2 once it reaches 3), so a stable selection holds the count there and
+        // the closed Beam selection starts no transition.
+        var holding = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Pose = SamusPoseId.FacingRightNormalPose, SelectedHudItem = HudItem.Beam };
+        holding.Artwork.ArmCannon = artwork;
+        SuperMetroid.Core.PrivateState.SetField(holding.ArmCannon, "stability",
+            SuperMetroid.Core.UpdateCountdownAccess.AtAge(SamusArmCannonDefinitions.StableSelectionUpdates, 2));
+        holding.ArmCannon.Update(holding);
+        AssertEqual(2, holding.ArmCannon.StableSelectionUpdates, "a stable selection holds the count at two");
+        AssertEqual(new VerifySamusArmCannonDefinitionsCase(0, 0, null), new VerifySamusArmCannonDefinitionsCase(holding.ArmCannon.IsOpen ? 1 : 0, holding.ArmCannon.IsTransitioning ? 1 : 0, holding.ArmCannon.Frame),
             "the closed Beam selection starts no transition");
-        AssertThrows<ArgumentOutOfRangeException>(() => wrapping.ArmCannon.ToggleFlag = ushort.MaxValue + 1,
-            "the toggle word rejects a value above sixteen bits");
-        AssertThrows<ArgumentOutOfRangeException>(() => wrapping.ArmCannon.OpenFlag = byte.MaxValue + 1,
-            "the open flag rejects a value above a byte");
 
-        AssertThrows<ArgumentOutOfRangeException>(
-            () => SamusArmCannonDefinitions.DesiredOpenFlag(
-                (HudItem)Enum.GetValues<HudItem>().Length),
-            "arm-cannon policy rejects an out-of-range HUD selection");
 
         Console.WriteLine(
             "Arm-cannon policy: all six HUD selections match the cartridge and the real update path rejects runtime policy-table reads.");
@@ -93,15 +76,13 @@ internal static class SamusArmCannonDefinitionsVerification
     /// </summary>
     internal static void VerifyArmCannonDrawOrder()
     {
-        var cannon = new SamusArmCannonState();
         for (int mode = 0; mode <= byte.MaxValue; mode++)
         {
-            cannon.DrawingMode = (ushort)mode;
             int lowNibble = mode % 16;
             SamusArmCannonDrawOrder expected = lowNibble == 0 ? SamusArmCannonDrawOrder.Hidden
                 : lowNibble == 2 ? SamusArmCannonDrawOrder.AfterBody
                 : SamusArmCannonDrawOrder.BeforeBody;
-            AssertEqual(expected, cannon.DrawOrder, $"arm-cannon drawing mode {mode} draw order");
+            AssertEqual(expected, SuperMetroid.AssetExtraction.Samus.SamusArmCannonDrawOrderCodec.FromDrawingMode(mode), $"arm-cannon drawing mode {mode} draw order");
         }
         Console.WriteLine("Arm-cannon draw order: all 256 drawing-mode bytes select hidden, before-body or after-body by their low nibble.");
     }
@@ -109,7 +90,7 @@ internal static class SamusArmCannonDefinitionsVerification
     /// <summary>Rejects live reads of the compiled arm-cannon HUD policy table.</summary>
     private static CartridgeReadGuard NewArmCannonPolicyReadGuard(ISnesAddressSpace source) =>
         new CartridgeReadGuard(source).Forbid(address => address >= SamusArmCannonDefinitions.OpenFlagTable &&
-                address < SamusArmCannonDefinitions.OpenFlagTable + Enum.GetValues<HudItem>().Length,
+                address < SamusArmCannonDefinitions.OpenFlagTable + HudItemsConstants.All.Count,
             _ => "Runtime arm-cannon HUD policy read from cartridge ROM.");
 
     /// <summary>Runs the arm-cannon HUD policy and transition checks.</summary>

@@ -1,4 +1,5 @@
 using SuperMetroid.Core.Audio;
+using SuperMetroid.Core.Compatibility;
 namespace SuperMetroid.AssetExtraction.Audio.Synthesis;
 
 /// <summary>
@@ -9,7 +10,7 @@ namespace SuperMetroid.AssetExtraction.Audio.Synthesis;
 internal interface ISpcDriverObserver
 {
     /// <summary>Called before the driver services <paramref name="tick"/>.</summary>
-    void TickStarting(SpcDriverTick tick);
+    void TickStarting(SoundClockStep<SoundEffectLibrary, byte> tick);
 
     /// <summary>Called when the music sequencer is about to read its next top-level record (the native NextPhrase).</summary>
     void PhraseStarting();

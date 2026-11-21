@@ -1,7 +1,6 @@
 namespace SuperMetroid.Core.Bosses.Phantoon;
 
-/// <summary>The wave parameters the Phantoon wave HDMA table was last built from.</summary>
+/// <summary>The wave parameters the wave of Phantoon's body was last built from.</summary>
 /// <param name="Phase">The wave's phase.</param>
-/// <param name="Amplitude">The wave's amplitude.</param>
-/// <param name="BaseScroll">The scroll the wave offsets.</param>
-internal readonly record struct PhantoonWaveShape(int Phase, int Amplitude, int BaseScroll);
+/// <param name="Amplitude">The wave's peak displacement.</param>
+internal readonly record struct PhantoonWaveShape(RotationAngle Phase, UnsignedSixteenSixteen Amplitude);

@@ -1,462 +1,405 @@
-﻿using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Fx;
-using SuperMetroid.Core.Progression;
-using SuperMetroid.Core.Bosses.Kraid.Artwork;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Earthquakes;
 
 namespace SuperMetroid.Core.Bosses.Kraid;
 
-/// <summary>Kraid's arm and foot: their setup, programs, lunges, retreats and walks.</summary>
+/// <summary>Kraid's arm and foot: their setup, animations, lunges, retreats and walks.</summary>
 [RoomLifetime]
 internal sealed class KraidLimbs
 {
-    /// <summary>Room scratch memory, services, and tilemap state used throughout the Kraid fight.</summary>
+    /// <summary>Room services used throughout the Kraid fight.</summary>
     private readonly EnemyRoomBinding _room;
     /// <summary>Publishes arena shake during growth, death, and heavy movement.</summary>
     private readonly RoomEarthquake _earthquake;
-    /// <summary>Provides the native body and seven part slots.</summary>
-    private readonly EnemySlotTable _slotTable;
-    /// <summary>Kraid's state and part lookups, part programs, function timer, random numbers and the sound he last requested.</summary>
+    /// <summary>Kraid's part animations and states, random numbers and his sound and music requests.</summary>
     private readonly KraidEncounterAccess _access;
 
     /// <summary>Builds the component from the collaborators it uses.</summary>
-    internal KraidLimbs(EnemyRoomBinding room, RoomEarthquake earthquake, EnemySlotTable slotTable, KraidEncounterAccess access)
+    internal KraidLimbs(EnemyRoomBinding room, RoomEarthquake earthquake, KraidEncounterAccess access)
     {
         _room = room;
         _earthquake = earthquake;
-        _slotTable = slotTable;
         _access = access;
     }
 
-    /// <summary>Installs the arm part in its native slot with the rising-or-sinking program.</summary>
-    internal void InitializeKraidArm(RoomEnemySlot arm)
+    /// <summary>Installs the arm part in its place with the rising-or-sinking animation.</summary>
+    /// <returns>The encounter the arm joins, which it holds from its setup.</returns>
+    internal KraidEnemyState InitializeKraidArm(RoomEnemyPlace arm, KraidEnemyState state)
     {
-        KraidEnemyState state = _access.RequireKraidState(arm);
-        if (_room.Services.Bosses.IsDefeated(BossBits.AreaBoss))
+        // The arm joins the encounter its body began, which it holds from here (#2218).
+        Ensure.NotNull(state);
+        if (_room.Services.Bosses.IsDefeated(DefeatedBosses.AreaBoss))
         {
             KraidEncounterAccess.MarkKraidPartDead(arm);
-            return;
+            return state;
         }
-        KraidEncounterAccess.EnsureKraidSlot(arm, 1, "arm");
-        KraidEncounterAccess.RegisterKraidPart(arm, state);
-        arm.PaletteIndex = _slotTable.Slots[0].PaletteIndex;
-        state.Parts[arm.SlotIndex].Function = KraidAiFunction.NoOperation;
-        _access.StartKraidPartProgram(arm, KraidPartProgram.ArmRisingOrSinking);
-        state.Parts[arm.SlotIndex].NextFunction = KraidAiFunction.NoOperation;
+        arm.Shading = state.Parts.Body.Shading;
+        state.ArmState.StartAnimation(KraidPartSegment.ArmRisingOrSinking);
+        return state;
     }
 
     /// <summary>Installs a foot part with its initial animation and shared body state.</summary>
-    internal void InitializeKraidFoot(RoomEnemySlot foot)
+    /// <returns>The encounter the foot joins, which it holds from its setup.</returns>
+    internal KraidEnemyState InitializeKraidFoot(RoomEnemyPlace foot, KraidEnemyState state)
     {
-        KraidEnemyState state = _access.RequireKraidState(foot);
-        if (_room.Services.Bosses.IsDefeated(BossBits.AreaBoss))
+        // The foot joins the encounter its body began, which it holds from here (#2218).
+        Ensure.NotNull(state);
+        if (_room.Services.Bosses.IsDefeated(DefeatedBosses.AreaBoss))
         {
             KraidEncounterAccess.MarkKraidPartDead(foot);
-            return;
+            return state;
         }
-        KraidEncounterAccess.EnsureKraidSlot(foot, 5, "foot");
-        KraidEncounterAccess.RegisterKraidPart(foot, state);
-        foot.PaletteIndex = _slotTable.Slots[0].PaletteIndex;
-        _access.StartKraidPartProgram(foot, KraidPartProgram.FootInitial);
-        state.Parts[foot.SlotIndex].Function = KraidAiFunction.NoOperation;
-        state.Parts[foot.SlotIndex].NextFunction = 0;
+        foot.Shading = state.Parts.Body.Shading;
+        state.FootState.StartAnimation(KraidPartSegment.FootInitial);
+        state.FootState.Phase = KraidFootPhase.Resting;
+        return state;
     }
 
     /// <summary>
-    /// The program a part's stored cursor belongs to. A cursor resting on a fall-through already belongs to the next
-    /// program, as the native instruction pointer then points into it.
+    /// Runs a Kraid part's animation where the shared enemy animation runs: the frame expires on the update
+    /// its timer would, and the clock notes each newly shown frame.
     /// </summary>
-    private KraidPartProgram KraidPartResidentProgram(RoomEnemySlot part) =>
-        KraidAnimations.Programs.ResidentProgram(_access.RequireKraidState(part).Parts[part.SlotIndex].Cursor);
-
-    /// <summary>
-    /// Runs a Kraid part's program where the enemy instruction interpreter would: the frame expires on the update
-    /// its native timer would, and a newly shown frame raises the new-frame flag.
-    /// </summary>
-    internal void AdvanceKraidPartAnimation(RoomEnemySlot part)
+    internal void AdvanceKraidPartAnimation(KraidAnimatedPartState partState)
     {
-        if (!EnemyProgramAnimation.Expire(part))
+        RoomEnemyPlace part = partState.Place;
+        if (!part.AnimationClock.Expire())
             return;
-        KraidPartState partState = _access.RequireKraidState(part).Parts[part.SlotIndex];
-        AnimationProgramCursor<KraidPartProgram> cursor = partState.Cursor;
-        EnemyProgramAnimation.Run(part, KraidAnimations.Programs, ref cursor, KraidPartFrameDefinitions.ShownFrames.Of,
-            (cue, continuation) => ApplyKraidPartCue(cue));
-        partState.Cursor = cursor;
+        AnimationPlayback<KraidPartSegment> playback = partState.Playback;
+        EnemyAnimationPlayback.Play(part, KraidAnimations.Segments, ref playback, partState.Show,
+            cue => ApplyKraidPartCue(partState.Kraid, cue) is { } started ? partState.ContinueWith(started) : null);
+        partState.Playback = playback;
     }
 
-    /// <summary>Carries out one cue of a Kraid part program.</summary>
-    /// <returns>The slow arm program when the speed cue switches the arm; otherwise null.</returns>
-    private KraidPartProgram? ApplyKraidPartCue(KraidPartCue cue)
+    /// <summary>Carries out one cue of a Kraid part animation.</summary>
+    /// <returns>The slow arm animation when the speed cue switches the arm; otherwise null.</returns>
+    private KraidPartSegment? ApplyKraidPartCue(KraidEnemyState state, KraidPartCue cue)
     {
-        RoomEnemySlot body = _slotTable.Slots[0];
+        RoomEnemyPlace body = state.Parts.Body;
         switch (cue)
         {
             case KraidPartCue.RaiseBody:
-                body.Position = body.Position.WithWholeY(unchecked((ushort)(body.Position.Y.Whole - 1)));
+                body.Position = body.Position.WithWholeY(body.Position.Y.Whole - 1);
                 return null;
             case KraidPartCue.LowerBodyAndShake:
-                body.Position = body.Position.WithWholeY(unchecked((ushort)(body.Position.Y.Whole + 1)));
-                _earthquake.EarthquakeType = 1;
-                _earthquake.EarthquakeTimer = NativeCountdown.Start(10);
+                body.Position = body.Position.WithWholeY(body.Position.Y.Whole + 1);
+                _earthquake.Start(new EarthquakeShake(EarthquakeStrength.Light, EarthquakeDirection.Vertical, EarthquakeReach.RoomBlocks), KraidArenaDefinitions.StepShakeUpdates);
                 return null;
             case KraidPartCue.StepSound:
-                _access.LastKraidSoundEffect = new KraidSoundRequest(KraidSoundDefinitions.Footstep);
+                _access.RequestKraidSound(KraidSoundDefinitions.Footstep);
                 return null;
             case KraidPartCue.StepLeft:
-                body.Position = body.Position.WithWholeX(unchecked((ushort)(body.Position.X.Whole - 3)));
+                body.Position = body.Position.WithWholeX(body.Position.X.Whole - KraidArenaDefinitions.StepPixels);
                 return null;
             case KraidPartCue.StepRight:
-                body.Position = body.Position.WithWholeX(unchecked((ushort)(body.Position.X.Whole + 3)));
+                body.Position = body.Position.WithWholeX(body.Position.X.Whole + KraidArenaDefinitions.StepPixels);
                 return null;
             case KraidPartCue.SlowArmBelowHalfHealth:
-                return SelectKraidArmSpeedProgram();
+                return SelectKraidArmSpeedAnimation(state);
+            case KraidPartCue.ArmSwingBegins:
+                state.ArmState.BeginSwing();
+                return null;
+            case KraidPartCue.ArmReachesPause:
+                state.ArmState.ReachPause();
+                return null;
+            case KraidPartCue.WalkReachesEnd:
+                state.FootState.ReachWalkEnd();
+                return null;
+            case KraidPartCue.WalkPlaysOn:
+                state.FootState.PlayWalkOn();
+                return null;
             default:
                 throw new InvalidOperationException($"Undefined {nameof(KraidPartCue)} {cue}.");
         }
     }
 
-    /// <summary>Counts down the grown body's think delay before opening the mouth for its next attack.</summary>
-    internal static void RunKraidSecondPhaseThinking(RoomEnemySlot body, KraidEnemyState state)
+    /// <summary>Runs the grown body's thinking, and on its last update opens the mouth for its next attack.</summary>
+    internal static void RunKraidSecondPhaseThinking(KraidEnemyState state, KraidStageRun.Fighting fight)
     {
-        if (!state.ThinkingTimer.IsZero && (state.ThinkingTimer = state.ThinkingTimer.Decrement().Remaining).IsZero)
+        if (state.ThinkingWait.StepRunsOut())
         {
-            state.Parts[body.SlotIndex].Function = KraidAiFunction.MouthOpenReaction;
-            state.HeadProgram = KraidHeadAnimations.RoarAfterEntryFrame;
-            state.Parts[body.SlotIndex].HeadTimer = KraidHeadAnimations.RoarEntryDuration;
+            fight.Phase = KraidFightPhase.MouthOpenReaction;
+            fight.Head.Start(KraidHeadSegment.Roar, state.HeadHold);
         }
     }
 
     /// <summary>Starts growth only after the small-form transition requirements are met.</summary>
-    internal bool TryBeginKraidGrowth(RoomEnemySlot body, KraidEnemyState state)
+    internal bool TryBeginKraidGrowth(RoomEnemyPlace body, KraidEnemyState state)
     {
-        if (body.Health >= state.HealthEighthThreshold(6))
+        // His foot's first-phase lunges, which look for his growth, run only while he fights his first phase.
+        if (body.Health >= state.SevenEighthsHealth || state.BodyState.Run is not KraidStageRun.Fighting fight)
             return false;
 
-        state.Parts[body.SlotIndex].Function = KraidAiFunction.ProcessHeadInstructionAndTimer;
-        state.Parts[body.SlotIndex].FunctionTimer = 180;
-        state.Parts[0].NextFunction = KraidAiFunction.GrowReleaseCamera;
+        fight.Phase = KraidFightPhase.HeadAnimationBeforeGrowth;
+        state.BodyState.PhaseWait.LastFor(KraidArenaDefinitions.GrowthHeadAnimationUpdates);
 
-        KraidHeadGrowthResume resume = KraidHeadAnimations.ReadsAt(state.HeadProgram).Growth;
-        state.HeadProgram = KraidHeadAnimations.GrowthResumeCursor(resume);
-        state.Parts[body.SlotIndex].HeadTimer = checked((ushort)KraidHeadAnimations.GrowthResumeDelay(resume));
-        _earthquake.EarthquakeType = 4;
-        _earthquake.EarthquakeTimer = NativeCountdown.Start(340);
-
-        RoomEnemySlot foot = _slotTable.Slots[5];
-        _access.StartKraidPartProgram(foot, KraidPartProgram.FootInitial);
-        state.Parts[foot.SlotIndex].Function = KraidAiFunction.NoOperation;
-        RoomEnemySlot arm = _slotTable.Slots[1];
-        _access.StartKraidPartProgram(arm, KraidPartProgram.ArmNormal);
-        for (int lintSlot = 2; lintSlot <= 4; lintSlot++)
-            _slotTable.Slots[lintSlot].Properties = _slotTable.Slots[lintSlot].Properties.With(EnemyProperties.Invisible);
-        arm.Properties = arm.Properties.With(EnemyProperties.IgnoreSamusCollision);
+        // His growth resumes the roar from where his head's animation stands.
+        fight.Head.ResumeRoarForGrowth(state.HeadHold);
+        _earthquake.Start(new EarthquakeShake(EarthquakeStrength.Medium, EarthquakeDirection.Vertical, EarthquakeReach.RoomBlocks), KraidArenaDefinitions.GrowthShakeUpdates);
+        state.FootState.StartAnimation(KraidPartSegment.FootInitial);
+        state.FootState.Phase = KraidFootPhase.Resting;
+        RoomEnemyPlace arm = state.Parts.Arm;
+        state.ArmState.StartAnimation(KraidPartSegment.ArmNormal);
+        foreach (RoomEnemyPlace lint in state.Parts.Lints)
+            lint.Presence = lint.Presence.With(EnemyPresence.Hidden);
+        arm.Contact = arm.Contact.With(EnemyContact.IgnoresSamus);
         return true;
     }
 
     /// <summary>
-    /// Ports <c>$A7:8A8F</c>: below half health the arm switches to its slow swing, unless its stored program is
-    /// already the slow one or a later program.
+    /// Below half health the arm switches to its slow swing, but only while it swings normally.
     /// </summary>
-    private KraidPartProgram? SelectKraidArmSpeedProgram()
-    {
-        RoomEnemySlot body = _slotTable.Slots[0];
-        RoomEnemySlot arm = _slotTable.Slots[1];
-        int halfHealth = _access.RequireKraidState(body).HealthEighthThreshold(3);
-        return body.Health < halfHealth && KraidPartResidentProgram(arm) < KraidPartProgram.ArmSlow
-            ? KraidPartProgram.ArmSlow
+    private static KraidPartSegment? SelectKraidArmSpeedAnimation(KraidEnemyState state) =>
+        state.Parts.Body.Health < state.HalfHealth && state.ArmState.SwingsNormally
+            ? KraidPartSegment.ArmSlow
             : null;
-    }
 
     /// <summary>Keeps the arm aligned to the body and advances its animation.</summary>
-    internal void RunKraidArmMain(RoomEnemySlot arm, ushort cameraY)
+    internal static void RunKraidArmMain(RoomEnemyPlace arm, KraidEnemyState state, int cameraY)
     {
-        KraidEnemyState state = _access.RequireKraidState(arm);
-        RoomEnemySlot body = _slotTable.Slots[0];
-        arm.Position = arm.Position.WithWhole(new(body.Position.X.Whole, unchecked((ushort)(body.Position.Y.Whole - 44))));
+        RoomEnemyPlace body = state.Parts.Body;
+        arm.Position = arm.Position.WithWhole(body.Position.Whole + KraidArenaDefinitions.ArmOffset);
 
-        // `$B7D3-$B7F0` hides only the arm when its anchor leaves the 224-line gameplay
-        // viewport. This is actor visibility, not BG priority, so preserve property $0100.
-        bool onScreen = unchecked((short)(arm.Position.Y.Whole - cameraY)) >= 0 &&
-            unchecked((short)(arm.Position.Y.Whole - cameraY - 224)) < 0;
-        arm.Properties = onScreen
-            ? arm.Properties.Without(EnemyProperties.Invisible)
-            : arm.Properties.With(EnemyProperties.Invisible);
+        ShowWithinGameplayView(arm, cameraY);
 
-        // While mouth reopens are pending, incrementing the timer here cancels the common
-        // interpreter's later decrement and freezes the selected arm map.
+        // While mouth reopens are pending the arm's swing waits on the frame it shows, its hold kept, and runs on from there
+        // once none is pending.
         if (state.PendingMouthReopens != 0)
-            arm.InstructionTimer = NativeCountdown.FromRaw(unchecked((ushort)(arm.InstructionTimer.RawValue + 1)));
+            arm.AnimationClock.Suspend();
+        else
+            arm.AnimationClock.Resume();
     }
 
-    /// <summary>Dispatches the foot's lunge, retreat, and grown-form walking functions.</summary>
-    internal void RunKraidFootMain(RoomEnemySlot foot, ushort cameraY)
+    /// <summary>
+    /// Hides <paramref name="limb"/> only while its anchor lies outside the screen's gameplay view below
+    /// <paramref name="cameraY"/> (#2557): it is hidden, not drawn behind anything. The arm and the foot are shown so.
+    /// </summary>
+    private static void ShowWithinGameplayView(RoomEnemyPlace limb, int cameraY)
     {
-        KraidEnemyState state = _access.RequireKraidState(foot);
-        RoomEnemySlot body = _slotTable.Slots[0];
-        foot.Position = foot.Position.WithWhole(new(body.Position.X.Whole, unchecked((ushort)(body.Position.Y.Whole + 100))));
-        bool onScreen = unchecked((short)(foot.Position.Y.Whole - cameraY)) >= 0 &&
-            unchecked((short)(foot.Position.Y.Whole - 224 - cameraY)) < 0;
-        foot.Properties = onScreen
-            ? foot.Properties.Without(EnemyProperties.Invisible)
-            : foot.Properties.With(EnemyProperties.Invisible);
+        bool onScreen = limb.Position.Y.Whole >= cameraY &&
+            limb.Position.Y.Whole - cameraY < ScreenGeometry.ScreenHeightPixels;
+        limb.Presence = onScreen
+            ? limb.Presence.Without(EnemyPresence.Hidden)
+            : limb.Presence.With(EnemyPresence.Hidden);
+    }
 
-        KraidPartState part = state.Parts[5];
-        switch (state.Parts[foot.SlotIndex].Function)
+    /// <summary>Runs the foot's lunge, retreat, and grown-form walking phases.</summary>
+    internal void RunKraidFootMain(RoomEnemyPlace foot, KraidFootState part, int cameraY)
+    {
+        KraidEnemyState state = part.Kraid;
+        RoomEnemyPlace body = part.Kraid.Parts.Body;
+        foot.Position = foot.Position.WithWhole(body.Position.Whole + KraidArenaDefinitions.FootOffset);
+        ShowWithinGameplayView(foot, cameraY);
+
+        switch (part.Phase)
         {
-            case KraidAiFunction.NoOperation:
+            case KraidFootPhase.Resting:
                 return;
-            case KraidAiFunction.FootFirstPhaseThinking:
+            case KraidFootPhase.FirstPhaseThinking:
                 if (TryBeginKraidGrowth(body, state))
                     return;
-                KraidEncounterAccess.TickKraidFunctionTimer(part);
+                if (part.PhaseWait.StepRunsOut())
+                    part.Phase = KraidFootPhase.PrepareFirstPhaseLunge;
                 return;
-            case KraidAiFunction.FootPrepareFirstPhaseLunge:
-                PrepareKraidFirstPhaseLunge(body, foot);
+            case KraidFootPhase.PrepareFirstPhaseLunge:
+                PrepareKraidFirstPhaseLunge(body, part);
                 return;
-            case KraidAiFunction.FootFirstPhaseLunge:
+            case KraidFootPhase.FirstPhaseLunge:
                 RunKraidFirstPhaseLunge(body, foot, part);
                 return;
-            case KraidAiFunction.DecrementFunctionTimerAndStartWalk:
-                TickKraidFootTransitionTimer(foot, part);
+            case KraidFootPhase.WaitBeforeRetreat:
+                if (part.PhaseWait.StepRunsOut())
+                {
+                    part.Phase = KraidFootPhase.FirstPhaseRetreat;
+                    state.FootState.StartAnimation(KraidPartSegment.FootWalkingBackward);
+                }
                 return;
-            case KraidAiFunction.HandleFunctionTimer:
-                KraidEncounterAccess.TickKraidFunctionTimer(part);
+            case KraidFootPhase.WaitBeforeSecondPhase:
+                if (part.PhaseWait.StepRunsOut())
+                    part.Phase = KraidFootPhase.SecondPhaseInitialize;
                 return;
-            case KraidAiFunction.FootFirstPhaseRetreat:
-                RunKraidFirstPhaseRetreat(body, foot, part);
+            case KraidFootPhase.FirstPhaseRetreat:
+                RunKraidFirstPhaseRetreat(body, part);
                 return;
-            case KraidAiFunction.FootSecondPhaseWalkToStart:
-                RunKraidSecondPhaseWalkToStart(body, foot, part);
+            case KraidFootPhase.SecondPhaseWalkToStart:
+                RunKraidSecondPhaseWalkToStart(body, part);
                 return;
-            case KraidAiFunction.FootSecondPhaseInitialize:
-                SetKraidWalking(foot, part, targetX: 352, thinkTimer: 180, rightward: true);
+            case KraidFootPhase.SecondPhaseInitialize:
+                SetKraidWalking(part, targetX: KraidMovementChoices.StartingX, thinkUpdates: KraidArenaDefinitions.SecondPhaseFirstThinkUpdates, direction: HorizontalDirection.Right);
                 return;
-            case KraidAiFunction.FootSecondPhaseThinking:
-                RunKraidSecondPhaseThinking(body, foot, part);
+            case KraidFootPhase.SecondPhaseThinking:
+                RunKraidSecondPhaseThinking(body, part);
                 return;
-            case KraidAiFunction.FootSecondPhaseWalkingRight:
-                RunKraidSecondPhaseWalkingRight(body, foot);
+            case KraidFootPhase.SecondPhaseWalkingRight:
+                RunKraidSecondPhaseWalkingRight(body, part);
                 return;
-            case KraidAiFunction.FootSecondPhaseWalkingLeft:
-                RunKraidSecondPhaseWalkingLeft(body, foot);
+            case KraidFootPhase.SecondPhaseWalkingLeft:
+                RunKraidSecondPhaseWalkingLeft(body, part);
                 return;
-            case KraidAiFunction.GrowBreakCeilingPlatforms:
-            case KraidAiFunction.GrowSetBg2Priority:
-            case KraidAiFunction.GrowFinishBg2Update:
-            case KraidAiFunction.GrowDrawRoomBackground:
-            case KraidAiFunction.GrowFadeInRoomBackground:
-            case KraidAiFunction.MainloopThinking:
-            case KraidAiFunction.SecondPhaseThinking:
-            case KraidAiFunction.MouthOpenReaction:
-            case KraidAiFunction.InitializeEyeGlow:
-            case KraidAiFunction.GlowEye:
-            case KraidAiFunction.UnglowEye:
-            case KraidAiFunction.LintInactive:
-            case KraidAiFunction.LintProduce:
-            case KraidAiFunction.LintCharge:
-            case KraidAiFunction.LintFire:
-            case KraidAiFunction.FingernailWaitForLint:
-            case KraidAiFunction.AlignPartToKraid:
-            case KraidAiFunction.ProcessHeadInstructionAndTimer:
-            case KraidAiFunction.MainAttackWithMouthOpen:
-            case KraidAiFunction.FingernailInitialize:
-            case KraidAiFunction.FingernailFire:
-            case KraidAiFunction.GrowReleaseCamera:
-            case KraidAiFunction.DeathInitialize:
-            case KraidAiFunction.DeathFadeOut:
-            case KraidAiFunction.DeathUpdateTopTilemap:
-            case KraidAiFunction.DeathUpdateBottomTilemap:
-            case KraidAiFunction.DeathSink:
-            case KraidAiFunction.DeathClearTopTilemap:
-            case KraidAiFunction.DeathClearBottomTilemap:
-            case KraidAiFunction.DeathLoadBg3Quarter1:
-            case KraidAiFunction.DeathLoadBg3Quarter2:
-            case KraidAiFunction.DeathLoadBg3Quarter3:
-            case KraidAiFunction.DeathLoadBg3Quarter4:
-            case KraidAiFunction.DeathFadeInBackground:
-            case KraidAiFunction.DeathFinishedWasAlive:
-            case KraidAiFunction.DeathFinishedWasDead:
-            case KraidAiFunction.RestrictSamusToFirstScreen:
-            case KraidAiFunction.RaiseKraidThroughFloor:
-            case KraidAiFunction.RaiseLoadBottomTilemap:
-            case KraidAiFunction.RaiseRocksEvery16Frames:
-            case KraidAiFunction.RaiseRocksEvery8Frames:
-            case KraidAiFunction.RaiseBody:
             default:
-                throw new InvalidDataException(
-                    $"Kraid foot function {state.Parts[foot.SlotIndex].Function} is not translated.");
+                throw new InvalidDataException($"Undefined {nameof(KraidFootPhase)} {part.Phase}.");
         }
     }
 
     /// <summary>Waits for the arm before starting the small-form foot lunge, or begins growth.</summary>
-    private void PrepareKraidFirstPhaseLunge(RoomEnemySlot body, RoomEnemySlot foot)
+    private void PrepareKraidFirstPhaseLunge(RoomEnemyPlace body, KraidFootState part)
     {
-        if (TryBeginKraidGrowth(body, _access.RequireKraidState(body)))
+        KraidEnemyState state = part.Kraid;
+        if (TryBeginKraidGrowth(body, state))
             return;
-        RoomEnemySlot arm = _slotTable.Slots[1];
-        if (KraidPartResidentProgram(arm) < KraidPartProgram.ArmNormalPause)
+        if (state.ArmState.YetToPause)
             return;
-        _access.StartKraidPartProgram(arm, KraidPartProgram.ArmDyingOrPreparingToLunge);
-        _access.StartKraidPartProgram(foot, KraidPartProgram.FootLungeForward);
-        _access.Part(foot).Function = KraidAiFunction.FootFirstPhaseLunge;
-        _access.Part(foot).FunctionTimer = 0;
+        state.ArmState.StartAnimation(KraidPartSegment.ArmDyingOrPreparingToLunge);
+        state.FootState.StartAnimation(KraidPartSegment.FootLungeForward);
+        part.Phase = KraidFootPhase.FirstPhaseLunge;
     }
 
     /// <summary>Moves the small-form foot and body through the forward lunge.</summary>
     private void RunKraidFirstPhaseLunge(
-        RoomEnemySlot body,
-        RoomEnemySlot foot,
-        KraidPartState part)
+        RoomEnemyPlace body,
+        RoomEnemyPlace foot,
+        KraidFootState part)
     {
-        if (TryBeginKraidGrowth(body, _access.RequireKraidState(body)))
+        if (TryBeginKraidGrowth(body, part.Kraid))
             return;
-        if (unchecked((short)(body.Position.X.Whole - 92)) < 0)
-            body.Position = body.Position.WithWholeX(92);
-        if (KraidPartResidentProgram(foot) != KraidPartProgram.FootLungeForwardFinished)
+        if (body.Position.X.Whole < KraidArenaDefinitions.LungeReachX)
+            body.Position = body.Position.WithWholeX(KraidArenaDefinitions.LungeReachX);
+        if (!part.ShowsWalkEnd)
             return;
-        if (body.Position.X.Whole == 92)
+        if (body.Position.X.Whole == KraidArenaDefinitions.LungeReachX)
         {
-            part.NextFunction = KraidAiFunction.FootFirstPhaseRetreat;
-            _access.Part(foot).Function = KraidAiFunction.DecrementFunctionTimerAndStartWalk;
-            _access.Part(foot).FunctionTimer = 1;
-            _access.SetKraidPartProgram(foot, KraidPartProgram.FootNeutral);
+            part.Phase = KraidFootPhase.WaitBeforeRetreat;
+            part.PhaseWait.LastFor(KraidArenaDefinitions.LungeReachPauseUpdates);
+            part.SetAnimation(KraidPartSegment.FootNeutral);
         }
         else
         {
-            _access.SetKraidPartProgram(foot, KraidPartProgram.FootLungeForward);
+            part.SetAnimation(KraidPartSegment.FootLungeForward);
         }
-        foot.InstructionTimer = NativeCountdown.Start(1);
-    }
-
-    /// <summary>Counts down a foot phase and installs its next function at zero.</summary>
-    private void TickKraidFootTransitionTimer(RoomEnemySlot foot, KraidPartState part)
-    {
-        NativeCountdown phaseTimer = NativeCountdown.FromRaw(checked((ushort)_access.Part(foot).FunctionTimer));
-        if (phaseTimer.IsZero)
-            return;
-        NativeWordCounterStep step = phaseTimer.Decrement();
-        _access.Part(foot).FunctionTimer = step.Remaining.RawValue;
-        if (step.IsZero)
-        {
-            _access.Part(foot).Function = part.NextFunction;
-            _access.StartKraidPartProgram(foot, KraidPartProgram.FootWalkingBackward);
-        }
+        foot.AnimationClock.StepOnNextUpdate();
     }
 
     /// <summary>Returns the foot and body after the small-form lunge.</summary>
     private void RunKraidFirstPhaseRetreat(
-        RoomEnemySlot body,
-        RoomEnemySlot foot,
-        KraidPartState part)
+        RoomEnemyPlace body,
+        KraidFootState part)
     {
-        if (TryBeginKraidGrowth(body, _access.RequireKraidState(body)))
+        KraidEnemyState state = part.Kraid;
+        if (TryBeginKraidGrowth(body, state))
             return;
-        if (unchecked((short)(body.Position.X.Whole - 176)) >= 0)
-            body.Position = body.Position.WithWholeX(176);
-        if (KraidPartResidentProgram(foot) < KraidPartProgram.FootWalkingBackwardLoop)
+        if (body.Position.X.Whole >= KraidArenaDefinitions.FirstPhaseX)
+            body.Position = body.Position.WithWholeX(KraidArenaDefinitions.FirstPhaseX);
+        if (!part.ShowsWalkEnd)
             return;
-        if (body.Position.X.Whole == 176)
+        if (body.Position.X.Whole == KraidArenaDefinitions.FirstPhaseX)
         {
-            RoomEnemySlot arm = _slotTable.Slots[1];
-            _access.StartKraidPartProgram(arm, KraidPartProgram.ArmNormal);
-            _access.StartKraidPartProgram(foot, KraidPartProgram.FootNeutral);
-            _access.Part(foot).Function = KraidAiFunction.FootFirstPhaseThinking;
-            _access.Part(foot).FunctionTimer = 300;
-            part.NextFunction = KraidAiFunction.FootPrepareFirstPhaseLunge;
+            state.ArmState.StartAnimation(KraidPartSegment.ArmNormal);
+            state.FootState.StartAnimation(KraidPartSegment.FootNeutral);
+            part.Phase = KraidFootPhase.FirstPhaseThinking;
+            part.PhaseWait.LastFor(KraidArenaDefinitions.LungeDelayUpdates);
         }
         else
         {
-            _access.StartKraidPartProgram(foot, KraidPartProgram.FootWalkingBackward);
+            state.FootState.StartAnimation(KraidPartSegment.FootWalkingBackward);
         }
     }
 
     /// <summary>Positions the grown-form foot before its walking cycle begins.</summary>
-    private void RunKraidSecondPhaseWalkToStart(
-        RoomEnemySlot body,
-        RoomEnemySlot foot,
-        KraidPartState part)
+    private static void RunKraidSecondPhaseWalkToStart(
+        RoomEnemyPlace body,
+        KraidFootState part)
     {
-        Position16<RoomPixels> target = _access.RequireKraidState(body).WalkTarget;
-        if (target.X != body.Position.X.Whole)
+        int targetX = part.Kraid.WalkTargetX;
+        if (targetX != body.Position.X.Whole)
         {
-            if ((target - body.Position.Whole).X >= 0)
+            if (targetX >= body.Position.X.Whole)
                 return;
-            body.Position = body.Position.WithWholeX(target.X);
+            body.Position = body.Position.WithWholeX(targetX);
         }
-        if (KraidPartResidentProgram(foot) < KraidPartProgram.FootWalkingBackwardLoop)
+        if (!part.ShowsWalkEnd)
             return;
-        _access.Part(foot).Function = KraidAiFunction.HandleFunctionTimer;
-        _access.Part(foot).FunctionTimer = 180;
-        part.NextFunction = KraidAiFunction.FootSecondPhaseInitialize;
-        _access.StartKraidPartProgram(foot, KraidPartProgram.FootNeutral);
+        part.Phase = KraidFootPhase.WaitBeforeSecondPhase;
+        part.PhaseWait.LastFor(KraidArenaDefinitions.SecondPhaseStartDelayUpdates);
+        part.StartAnimation(KraidPartSegment.FootNeutral);
     }
 
-    /// <summary>Chooses the grown foot's next walking target and direction after its think timer ends.</summary>
-    internal void RunKraidSecondPhaseThinking(
-        RoomEnemySlot body,
-        RoomEnemySlot foot,
-        KraidPartState part)
+    /// <summary>Chooses the grown foot's next walking target and direction on the last update of its thinking.</summary>
+    private void RunKraidSecondPhaseThinking(
+        RoomEnemyPlace body,
+        KraidFootState part)
     {
-        part.ThinkTimer = part.ThinkTimer.Decrement().Remaining;
-        if (!part.ThinkTimer.IsZero)
+        if (part.ThinkWait.StepKeepsRunning())
             return;
 
-        (int targetX, int thinkTimer) = KraidMovementChoices.Select(body.Position.X.Whole, _access.ReadKraidRandomNumber());
-        SetKraidWalking(foot, part, checked((ushort)targetX), checked((ushort)thinkTimer), rightward: unchecked((short)(targetX - body.Position.X.Whole)) >= 0);
+        (int targetX, int thinkUpdates) = KraidMovementChoices.Select(body.Position.X.Whole, _access.ReadKraidRandomNumber());
+        SetKraidWalking(part, targetX, thinkUpdates,
+            targetX >= body.Position.X.Whole ? HorizontalDirection.Right : HorizontalDirection.Left);
     }
 
     /// <summary>
-    /// Stores a walk target and starts the foot's walking animation: walking right steps the foot backward, walking left
-    /// steps it forward.
+    /// Stores a walk target and the thinking that follows the walk, and starts the foot's walking animation: walking right
+    /// steps the foot backward, walking left steps it forward.
     /// </summary>
-    private void SetKraidWalking(
-        RoomEnemySlot foot,
-        KraidPartState part,
-        ushort targetX,
-        ushort thinkTimer,
-        bool rightward)
+    private static void SetKraidWalking(
+        KraidFootState part,
+        int targetX,
+        int thinkUpdates,
+        HorizontalDirection direction)
     {
-        _access.RequireKraidState(foot).WalkTarget = new Position16<RoomPixels>(targetX, 0);
-        part.ThinkTimer = NativeCountdown.FromRaw(thinkTimer);
-        _access.Part(foot).Function = rightward ? KraidAiFunction.FootSecondPhaseWalkingRight : KraidAiFunction.FootSecondPhaseWalkingLeft;
-        _access.StartKraidPartProgram(foot, rightward ? KraidPartProgram.FootWalkingBackward : KraidPartProgram.FootWalkingForward);
+        part.Kraid.WalkTargetX = targetX;
+        part.ThinkWait.LastFor(thinkUpdates);
+        switch (direction)
+        {
+            case HorizontalDirection.Right:
+                part.Phase = KraidFootPhase.SecondPhaseWalkingRight;
+                part.StartAnimation(KraidPartSegment.FootWalkingBackward);
+                break;
+            case HorizontalDirection.Left:
+                part.Phase = KraidFootPhase.SecondPhaseWalkingLeft;
+                part.StartAnimation(KraidPartSegment.FootWalkingForward);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(direction), direction, "Undefined walk direction.");
+        }
     }
 
     /// <summary>Moves the body and foot toward the selected rightward target.</summary>
-    private void RunKraidSecondPhaseWalkingRight(RoomEnemySlot body, RoomEnemySlot foot)
+    private static void RunKraidSecondPhaseWalkingRight(RoomEnemyPlace body, KraidFootState part)
     {
-        Position16<RoomPixels> target = _access.RequireKraidState(body).WalkTarget;
-        if (target.X != body.Position.X.Whole)
+        int targetX = part.Kraid.WalkTargetX;
+        if (targetX != body.Position.X.Whole)
         {
-            if ((target - body.Position.Whole).X >= 0)
+            if (targetX >= body.Position.X.Whole)
                 return;
-            body.Position = body.Position.WithWholeX(target.X);
+            body.Position = body.Position.WithWholeX(targetX);
         }
-        if (KraidPartResidentProgram(foot) >= KraidPartProgram.FootWalkingBackwardLoop)
+        if (part.ShowsWalkEnd)
         {
-            _access.Part(foot).Function = KraidAiFunction.FootSecondPhaseThinking;
-            _access.StartKraidPartProgram(foot, KraidPartProgram.FootNeutral);
+            part.Phase = KraidFootPhase.SecondPhaseThinking;
+            part.StartAnimation(KraidPartSegment.FootNeutral);
         }
     }
 
     /// <summary>Moves the body and foot toward the selected leftward target.</summary>
-    private void RunKraidSecondPhaseWalkingLeft(RoomEnemySlot body, RoomEnemySlot foot)
+    private static void RunKraidSecondPhaseWalkingLeft(RoomEnemyPlace body, KraidFootState part)
     {
-        Position16<RoomPixels> target = _access.RequireKraidState(body).WalkTarget;
-        if ((target - body.Position.Whole).X < 0)
+        int targetX = part.Kraid.WalkTargetX;
+        if (targetX < body.Position.X.Whole)
         {
-            if (KraidPartResidentProgram(foot) == KraidPartProgram.FootWalkingForwardFinished)
+            if (part.ShowsWalkEnd)
             {
-                _access.StartKraidPartProgram(foot, KraidPartProgram.FootWalkingForward);
+                part.StartAnimation(KraidPartSegment.FootWalkingForward);
             }
             return;
         }
-        body.Position = body.Position.WithWholeX(target.X);
-        if (KraidPartResidentProgram(foot) == KraidPartProgram.FootWalkingForwardFinished)
+        body.Position = body.Position.WithWholeX(targetX);
+        if (part.ShowsWalkEnd)
         {
-            _access.Part(foot).Function = KraidAiFunction.FootSecondPhaseThinking;
-            _access.StartKraidPartProgram(foot, KraidPartProgram.FootNeutral);
+            part.Phase = KraidFootPhase.SecondPhaseThinking;
+            part.StartAnimation(KraidPartSegment.FootNeutral);
         }
     }
 }

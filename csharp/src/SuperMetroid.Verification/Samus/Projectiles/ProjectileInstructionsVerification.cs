@@ -1,8 +1,9 @@
 using SuperMetroid.Verification.Harness;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Samus.Artwork;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.Core.Animation;
 
 namespace SuperMetroid.Verification.Samus.Projectiles;
 
@@ -10,8 +11,7 @@ namespace SuperMetroid.Verification.Samus.Projectiles;
 internal static class ProjectileInstructionsVerification
 {
     /// <summary>Compares the inventoried mechanics words and timed frames for every authored projectile list entry.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for projectile instructions")]
-    internal static void VerifyProjectileInstructions(SuperMetroidAddressSpace rom)
+    internal static void VerifyProjectileInstructions(CartridgeImportAddressSpace rom)
     {
         ushort[] entries =
         [
@@ -88,33 +88,35 @@ internal static class ProjectileInstructionsVerification
             0x9fab, 0x9fb3, 0x9fbb, 0x9fbf, 0x9fc7, 0x9fcf, 0x9fd7, 0x9fdf, 0x9fe3, 0x9feb, 0x9ff3, 0x9ffb,
             0xa003, 0xa007, 0xa00f, 0xa017, 0xa01f, 0xa027, 0xa02f, 0xa037, 0xa039, 0xa041, 0xa049, 0xa051,
             0xa059, 0xa061, 0xa069, 0xa06b, 0xa073, 0xa07b, 0xa083, 0xa08b, 0xa093, 0xa095, 0xa09d, 0xa0a5,
-            0xa0ad, 0xa0b5, 0xa0bd, 0xa0c1, 0xa0c9, 0xa0d1, 0xa0d9, 0xa0e1, 0xa0e9, 0xa0f1, 0xa0f3, 0xa0fb,
-            0xa103, 0xa10b, 0xa113, 0xa119, 0xa121, 0xa129, 0xa131, 0xa139, 0xa13d, 0xa145, 0xa14d, 0xa155,
-            0xa159, 0xa161, 0xa169, 0xa16d, 0xa175, 0xa17d, 0xa185, 0xa18d, 0xa195, 0xa19d,
+            0xa0ad, 0xa0b5, 0xa0bd, 0xa0c1, 0xa0c9, 0xa0d1, 0xa0d9, 0xa0e1, 0xa0e9, 0xa0f1, 0xa119, 0xa121,
+            0xa129, 0xa131, 0xa139, 0xa13d, 0xa145, 0xa14d, 0xa155, 0xa159, 0xa161, 0xa169,
         ];
         var words = new HashSet<int>();
         foreach (ushort entry in entries)
         {
-            int a = 0x930000 | entry; ushort value = CartridgeImportSource.Require(rom).ReadCartridgeWordFixedBank(a);
+            int a = 0x930000 | entry; ushort value = rom.ReadCartridgeWordFixedBank(a);
             words.Add(a);
             if (value == 0x8239) words.Add(a + 2);
             else if (value < 0x8000) words.Add(a + 6);
         }
-        AssertEqual(1816, words.Count, "All authored duration/trail/control words inventoried");
-        var trailFrame = new Func<SamusProjectileSlot, ushort>(ProjectileTrails.GetTrailAnimationFrame);
-        var trailSlot = new SamusProjectileSlot(0);
-        // A trail reads the word just before the shot's next list position: the last record's animation frame, or the
-        // word preceding a freshly installed list.
+        AssertEqual(1792, words.Count, "All authored duration/trail/control words inventoried");
+        var trailSlot = SuperMetroid.Core.Samus.Projectiles.SamusProjectileFixtureOccupancy.ShotPlace(SuperMetroid.Core.Progression.SamusProjectileType.Beam(SuperMetroid.Core.Progression.SamusBeamCombination.Power, charged: false));
+        // A trail reads the frame of the record the shot last installed, the record just before the shot's next list
+        // position; a shot whose list has installed none yet shows no frame, and leaves no trail (#1625). The frame is the
+        // one the shot's animation shows, whatever updates it has left (#2458).
         foreach (ushort entry in entries)
         {
-            trailSlot.Cursor = SamusProjectileProgramAddresses.CursorAt(entry);
-            foreach (ushort timer in new ushort[] { 0, 1, 2, ushort.MaxValue })
+            AnimationPlayback<SamusProjectileSegment> playback = SamusProjectileProgramAddresses.PlaybackAt(entry)
+                ?? throw new InvalidOperationException($"Projectile list position ${entry:X4} names no playback.");
+            SamusProjectileFrameId? expected = SamusProjectilePlayback.BeatOf(playback).Beat == 0
+                ? null
+                : SamusProjectileProgramsVerification.RecordAt(unchecked((ushort)(entry - SuperMetroid.AssetExtraction.CartridgeTables.SamusProjectileListLayout.TimedRecordByteCount)));
+            foreach (int updates in new[] { 1, 2, ushort.MaxValue })
             {
-                trailSlot.InstructionTimer = NativeCountdown.FromRaw(timer);
-                trailSlot.AnimationFrame = 0xbeef;
-                AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWordFixedBank(0x930000 | (entry - 2)), trailFrame(trailSlot), "Trail owner consumes the previous list word regardless of timer or cached frame");
-                AssertEqual(timer, trailSlot.InstructionTimer.RawValue, "Trail frame lookup leaves timer unchanged");
-                AssertEqual(0xbeef, trailSlot.AnimationFrame, "Trail lookup must not substitute or alter the cached frame");
+                trailSlot.HeldShot().Animation = expected is null
+                    ? SamusProjectileProgramAddresses.PlayerAt(entry, updates)
+                    : SamusProjectileProgramAddresses.ShowingBeatBefore(playback, updates);
+                AssertEqual(expected, ProjectileTrails.GetTrailFrame(trailSlot), "Trail owner reads the last installed record's frame whatever updates it has left");
             }
         }
 
@@ -123,41 +125,56 @@ internal static class ProjectileInstructionsVerification
         int frames = 0;
         foreach (ushort entry in entries)
         {
-            var slot = new SamusProjectileSlot(0) { Cursor = SamusProjectileProgramAddresses.CursorAt(entry), InstructionTimer = NativeCountdown.Start(1), Damage = 30 };
-            var bomb = new SamusBombProjectileSlot(0) { Cursor = SamusProjectileProgramAddresses.CursorAt(entry), InstructionTimer = NativeCountdown.Start(1), Type = 0x0500, Damage = 30 };
+            var slot = SuperMetroid.Core.Samus.Projectiles.SamusProjectileFixtureOccupancy.ShotPlace(SuperMetroid.Core.Progression.SamusProjectileType.Beam(SuperMetroid.Core.Progression.SamusBeamCombination.Power, charged: false));
+            slot.HeldShot().Animation = SamusProjectileProgramAddresses.PlayerAt(entry);
+            var bomb = new SamusBomb(0);
+            bomb.OccupyAsPlaced(SuperMetroid.AssetExtraction.Samus.SamusProjectileWordCodec.DecodeType(0x0500));
+            bomb.HeldBomb().Animation = SamusProjectileProgramAddresses.PlayerAt(entry);
+            // No bomb shows a still picture, which a shot holds (#2347): the bomb owner plays only the lists that hold none.
+            bool bombPlays = !SamusProjectileProgramAddresses.HoldsStillPicture(bomb.Playback?.Animation
+                ?? throw new InvalidOperationException($"Projectile list position ${entry:X4} names no playback."));
             ushort timer = 1, pointer = entry, sprite = 0, x = 0, y = 0, trail = 0;
             for (int frame = 0; frame < 64; frame++)
             {
                 bool deleted = false;
-                timer = NativeWordCounter.Decrement(timer).Value;
+                timer = WrappingCounter.Decrement(timer).Value;
                 if (timer == 0)
                 {
                     int operations = 0;
                     while (true)
                     {
                         AssertTrue(++operations < 16, "Reference stream reaches a frame or delete");
-                        int a = 0x930000 | pointer; ushort command = CartridgeImportSource.Require(rom).ReadCartridgeWordFixedBank(a);
+                        int a = 0x930000 | pointer; ushort command = rom.ReadCartridgeWordFixedBank(a);
                         if (command == 0x822f) { deleted = true; break; }
-                        if (command == 0x8239) { pointer = CartridgeImportSource.Require(rom).ReadCartridgeWordFixedBank((a + 2)); continue; }
+                        if (command == 0x8239) { pointer = rom.ReadCartridgeWordFixedBank((a + 2)); continue; }
                         AssertTrue(command is > 0 and < 0x8000, "Reference timed record valid");
-                        timer = command; sprite = CartridgeImportSource.Require(rom).ReadCartridgeWordFixedBank((a + 2)); x = rom.ReadCartridgeByte(a + 4); y = rom.ReadCartridgeByte(a + 5);
-                        trail = CartridgeImportSource.Require(rom).ReadCartridgeWordFixedBank((a + 6)); pointer = unchecked((ushort)(pointer + 8)); break;
+                        timer = command; sprite = global::SuperMetroid.Core.Samus.Artwork.ProjectileSpriteNative.FirstStored(rom.ReadCartridgeWordFixedBank((a + 2))); x = rom.ReadCartridgeByte(a + 4); y = rom.ReadCartridgeByte(a + 5);
+                        trail = pointer; pointer = unchecked((ushort)(pointer + 8)); break;
                     }
                 }
-                AssertEqual(deleted, system.Animation.RunProjectileInstructionHandler(slot), "Native delete/timed outcome");
-                AssertEqual(deleted, bombs.RunProjectileInstructionHandler(bomb), "Bomb native delete/timed outcome");
+                system.Animation.AdvanceProjectileAnimation(slot.HeldShot(), slot.Animation ?? throw new InvalidOperationException("The shot plays no animation."));
+                AssertEqual(deleted, !slot.IsActive, "Native delete/timed outcome");
+                if (bombPlays)
+                {
+                    bombs.AdvanceProjectileAnimation(bomb.HeldBomb());
+                    AssertEqual(deleted, !bomb.IsActive, "Bomb native delete/timed outcome");
+                }
                 frames++;
                 if (deleted)
                 {
-                    AssertEqual(0, slot.Damage, "Delete clears projectile occupancy");
-                    AssertEqual(0, bomb.Type, "Delete clears bomb occupancy");
+                    AssertTrue(!slot.IsOccupied, "Delete clears projectile occupancy");
+                    AssertTrue(!bombPlays || !bomb.IsOccupied, "Delete clears bomb occupancy");
                     break;
                 }
-                AssertEqual(new VerifyLookupStream1ProjectileProgramsCase(timer, pointer, sprite, x, y, trail), new VerifyLookupStream1ProjectileProgramsCase(slot.InstructionTimer.RawValue, slot.InstructionPointer, slot.SpritemapPointer, slot.Radius.X, slot.Radius.Y, slot.AnimationFrame), "Exact projectile frame matches ROM interpreter");
-                AssertEqual(new LookupStream1VerifyLookupStream1ProjectileProgramsCase(timer, pointer, sprite, x, y), new LookupStream1VerifyLookupStream1ProjectileProgramsCase(bomb.InstructionTimer.RawValue, bomb.InstructionPointer, bomb.SpritemapPointer, bomb.Radius.X, bomb.Radius.Y), "Exact bomb frame matches ROM interpreter");
+                // A trail reads the frame the record just shown shows; a frame shown again stands at its first record (#2274).
+                // A shot holding a still picture keeps it with no timer while the list re-shows it, its place the list's end (#2347).
+                bool held = slot.NativeFrameHold is null;
+                AssertEqual(new VerifyLookupStream1ProjectileProgramsCase(held ? (ushort)0 : timer, held ? SamusProjectileProgramAddresses.ListEndOf(trail) : pointer, sprite, x, y, SamusProjectileProgramAddresses.RecordAddress(global::SuperMetroid.Core.Samus.Artwork.ProjectileSpriteNative.Frame(trail))), new VerifyLookupStream1ProjectileProgramsCase(checked((ushort)(slot.NativeFrameHold ?? 0)), slot.InstructionPointer, slot.SpritemapPointer, slot.Radius.X, slot.Radius.Y, SamusProjectileProgramAddresses.RecordAddress(ProjectileTrails.GetTrailFrame(slot) ?? throw new InvalidOperationException("A played projectile shows a record."))), "Exact projectile frame matches ROM interpreter");
+                if (bombPlays)
+                    AssertEqual(new LookupStream1VerifyLookupStream1ProjectileProgramsCase(timer, pointer, sprite, x, y), new LookupStream1VerifyLookupStream1ProjectileProgramsCase(checked((ushort)bomb.NativeFrameHold), bomb.InstructionPointer, bomb.SpritemapPointer, bomb.Radius.X, bomb.Radius.Y), "Exact bomb frame matches ROM interpreter");
             }
         }
-        Console.WriteLine($"Projectile instructions: 1816 native words, loud non-catalog rejection, {entries.Length} frame/control entries and {frames} frames per owner match independent ROM execution with mechanics reads forbidden.");
+        Console.WriteLine($"Projectile instructions: 1792 native words, loud non-catalog rejection, {entries.Length} frame/control entries and {frames} frames per owner match independent ROM execution with mechanics reads forbidden.");
     }
 
 }

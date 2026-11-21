@@ -1,5 +1,6 @@
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Core.Rooms.LevelData;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Runtime;
@@ -7,7 +8,7 @@ using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Hud;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Rooms.RoomObjects;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
@@ -27,57 +28,58 @@ internal static class WrapShotEnemiesVerification
         {
             var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
             var runtime = CreateRetailRuntimeFixture();
-            runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+            runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
             runtime.RoomLoader.InitializeStartingCeresRoom();
-            runtime.RoomLoader.InitializeCeresStartSamus();
-            runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.RedTower);
-            var enemy = runtime.Enemies.SlotTable.Slots.First(slot => slot.EnemyDefinitionPointer == EnemyDefinitionId.Ripper);
-            foreach (var other in runtime.Enemies.SlotTable.Slots) if (!ReferenceEquals(other, enemy)) other.Clear();
-            enemy.Properties = enemy.Properties.With(EnemyProperties.ProcessOffScreen);
+            runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+            runtime.LoadCartridgeRoomForDebug(RoomDefinitions.RedTower);
+            var enemy = runtime.Enemies.Places.InUpdateOrder.First(place => place.Holds(EnemyDefinitionId.Ripper));
+            foreach (var other in runtime.Enemies.Places.InUpdateOrder) if (!ReferenceEquals(other, enemy)) other.Clear();
+            enemy.Processing = enemy.Processing.With(EnemyProcessing.OffScreen);
             // Run the first real animation entry before freezing; a never-drawn
             // zero spritemap is intentionally ineligible for native shot hits.
             for (int warmup = 0; warmup < 32 && enemy.SpritemapPointer is 0 or 0x804d; warmup++)
-                runtime.Enemies.StepFrame(new RoomEnemyFrame { Camera = new((ushort)Math.Max(0, enemy.Position.X.Whole - 128), (ushort)Math.Max(0, enemy.Position.Y.Whole - 128)), TimeIsFrozen = false, Level = runtime.Room.LevelData });
+                runtime.Enemies.StepStandaloneFrame(runtime.Enemies.StandaloneFrame(runtime.Room.LoadedLevelData) with { Camera = new((ushort)Math.Max(0, enemy.Position.X.Whole - 128), (ushort)Math.Max(0, enemy.Position.Y.Whole - 128)), TimeIsFrozen = false });
             AssertTrue(enemy.SpritemapPointer is not (0 or 0x804d), "Real enemy animation has published a collision-eligible spritemap");
             int target = left ? 0x123f : 0x0280;
             enemy.Position = enemy.Position.WithWhole(new((ushort)((target % 64) * 16 + 8), (ushort)((target / 64) * 16 + 8)));
-            enemy.Properties = enemy.Properties.With(EnemyProperties.ProcessOffScreen);
-            enemy.InvincibilityTimer = NativeCountdown.Start(0);
+            enemy.Processing = enemy.Processing.With(EnemyProcessing.OffScreen);
+            enemy.Invincibility.End();
             // Populate the real interactive list while freezing AI movement. The
             // remote enemy must be eligible, not silently excluded as offscreen.
-            runtime.Enemies.StepFrame(new RoomEnemyFrame { Camera = new(0, 0), TimeIsFrozen = true, Level = runtime.Room.LevelData });
-            AssertTrue(runtime.Enemies.InteractiveEnemyIndexes.Contains(enemy.NativeIndex), "Remote control enemy is collision-eligible");
+            runtime.Enemies.StepStandaloneFrame(runtime.Enemies.StandaloneFrame(runtime.Room.LoadedLevelData) with { Camera = new(0, 0), TimeIsFrozen = true });
+            AssertTrue(runtime.Enemies.InteractiveEnemies.Any(occupant => occupant.Place == enemy), "Remote control enemy is collision-eligible");
 
-            var words = new ushort[64 * 128];
+            var words = new RoomTerrainBlock[64 * 128];
             for (int row = 0; row < 128; row++)
             {
-                words[row * 64 + (left ? 63 : 0)] = 0x4000;
-                words[row * 64 + (left ? 0 : 63)] = 0x8000;
+                words[row * 64 + (left ? 63 : 0)] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.ShootableAir);
+                words[row * 64 + (left ? 0 : 63)] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.SolidBlock);
             }
-            var level = CreateRoom(new(64, 128), words, new byte[words.Length]);
-            var samus = new SamusState { Position = FixedPosition<RoomPixels>.FromWhole(new((ushort)(left ? 32 : 992), 128)),
+            var level = CreateRoom(new(64, 128), words, new RoomBlockBehavior[words.Length]);
+            var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Position = FixedPosition<RoomPixels>.FromWhole(new((ushort)(left ? 32 : 992), 128)),
                 PoseId = left ? SamusPoseId.StandingAimDiagonalDownLeftPose : SamusPoseId.StandingAimDiagonalDownRightPose,
                 EquippedBeams = SamusBeamFlags.Wave };
             var shots = CreateProjectileFixture();
             var bombs = CreateBombFixture();
-            var plms = PlmFixtures.Unbound();
+            var roomObjects = RoomObjectFixtures.Unbound();
             int health = enemy.Health;
             for (int frame = 0; frame <= (left ? 3 : 4); frame++)
             {
-                SnesButton input = frame == 0 ? SnesButton.X : 0;
-                bombs.StepFrame(new SamusTerrain { Level = level }, samus, input, input);
-                shots.StepFrame(new SamusTerrain { Level = level, Plms = plms }, samus, new ProjectileButtonInput { ControllerInput = input, ControllerNewInput = input }, new((ushort)(left ? 0 : 768), 0), bombs);
-                AssertEqual(0, runtime.Enemies.Collision.ResolveOrdinaryProjectileHits(shots, bombs), "Tile alias does not redirect the projectile enemy hitbox");
+                GameplayAction input = frame == 0 ? GameplayAction.Shoot : 0;
+                bombs.StepFrame(new SamusTerrain { Level = level, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, samus, input, input);
+                shots.StepFrame(new SamusTerrain { Level = level, RoomObjects = roomObjects }, samus, new ProjectileButtonInput { ControllerInput = input, ControllerNewInput = input, ControllerPreviousNewInput = GameplayAction.None }, new((ushort)(left ? 0 : 768), 0), bombs, new SharedGameState(new SharedRandom()));
+                runtime.Enemies.ResolveShotsOnInteractiveEnemies(shots, bombs, runtime.Room.LoadedRoom.Area, runtime.Player.Samus);
             }
-            AssertEqual(0x0052, level.GetCollisionBlockByIndex(target).PackedWord.Raw, "Same shot actually triggers the remote tile");
+            AssertEqual(RoomTerrainBlock.Of(0x052, BlockMirroring.None, RoomCollisionType.Air), level.GetCollisionBlockByIndex(target).Terrain, "Same shot actually triggers the remote tile");
             AssertEqual(health, enemy.Health, "Remote enemy health is unchanged");
-            AssertEqual(0, enemy.FlashTimer.RawValue, "Remote enemy receives no impact flash");
+            AssertEqual(0, enemy.HurtFlash.UpdatesLeft, "Remote enemy receives no impact flash");
 
             // Positive control: move only the eligible enemy onto the unchanged
             // live projectile. A real collision proves the negative was spatial,
             // not a dead projectile, inactive enemy or disabled collision path.
-            enemy.Position = enemy.Position.WithWhole(shots.Slots[0].Position.Whole);
-            AssertEqual(1, runtime.Enemies.Collision.ResolveOrdinaryProjectileHits(shots, bombs), "World-space overlap reaches the same enemy collision dispatcher");
+            enemy.Position = enemy.Position.WithWhole(shots.Shots[0].Position.Whole);
+            runtime.Enemies.ResolveShotsOnInteractiveEnemies(shots, bombs, runtime.Room.LoadedRoom.Area, runtime.Player.Samus);
+            AssertTrue(shots.Shots[0].IsSpent, "World-space overlap reaches the same enemy collision dispatcher: the shot is spent on it");
         }
         Console.WriteLine("PASS wrap-shot enemy separation: both remote tile hits spare eligible enemies; world-space controls collide.");
     }

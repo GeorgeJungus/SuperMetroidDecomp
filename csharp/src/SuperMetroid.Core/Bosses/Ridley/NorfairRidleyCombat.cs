@@ -1,4 +1,4 @@
-﻿using SuperMetroid.Core.Bosses.Artwork;
+using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Fx;
@@ -7,24 +7,21 @@ using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Projectiles;
-using SuperMetroid.Core.Enemies.Drawing;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Bosses.Ridley;
 
-/// <summary>Norfair Ridley's arrival and fight: hovering, swoops, pogo and ground attacks, and grabbing Samus.</summary>
+/// <summary>Norfair Ridley's arrival and fight: hovering, swoops, the wall sweep, the pogo attack and grabbing Samus.</summary>
 [RoomLifetime]
 internal sealed class NorfairRidleyCombat
 {
-    /// <summary>Room services, level state, and native RNG for the Norfair fight.</summary>
+    /// <summary>Room services, level state, and RNG for the Norfair fight.</summary>
     private readonly EnemyRoomBinding _room;
     /// <summary>Publishes tail-impact tremors to the room earthquake state.</summary>
     private readonly RoomEarthquake _earthquake;
-    /// <summary>Queues roars, tail impacts, and other enemy-bank sounds.</summary>
+    /// <summary>Queues roars, tail impacts, and other enemy sounds.</summary>
     private readonly EnemyAudioQueue _audio;
-    /// <summary>Publishes Ridley's health and transition palettes.</summary>
-    private readonly EnemyPresentation _presentation;
-    /// <summary>Owns fight state shared with cutscenes and room transitions.</summary>
+    /// <summary>The room's view of Ridley's encounters, which he records beginning his in.</summary>
     private readonly RidleyEncounter _ridleyEncounter;
     /// <summary>Advances Ridley's independent tail segments and their hit checks.</summary>
     private readonly RidleyTail _ridleyTail;
@@ -32,622 +29,564 @@ internal sealed class NorfairRidleyCombat
     private readonly RidleyProjectiles _ridleyProjectiles;
     /// <summary>Raises the arena liquid during Ridley's reveal.</summary>
     private readonly EnemyRoomFx _roomFx;
-    /// <summary>The session's installed boss artwork.</summary>
-    private readonly BossArtworkBinding _bossArtwork;
-
+    /// <summary>Shows Ridley's colours over the room once he has begun his encounter.</summary>
+    private readonly EnemyPresentation _presentation;
 
     /// <summary>Builds the component from the collaborators it uses.</summary>
     internal NorfairRidleyCombat(NorfairRidleyCombatDependencies dependencies)
     {
-        _bossArtwork = dependencies.BossArtwork;
         _room = dependencies.Room;
         _earthquake = dependencies.Earthquake;
         _audio = dependencies.Audio;
-        _presentation = dependencies.Presentation;
         _ridleyEncounter = dependencies.RidleyEncounter;
         _ridleyTail = dependencies.RidleyTail;
         _ridleyProjectiles = dependencies.RidleyProjectiles;
         _roomFx = dependencies.RoomFx;
+        _presentation = dependencies.Presentation;
     }
 
     /// <summary>
-    /// Ports the area-two branch of the shared initializer at $A6:A0F5. A defeated Ridley
-    /// is deleted before any shared workspace or palette side effects, matching the native
-    /// boss-bit gate; a live fight begins in layer five below the visible arena.
+    /// Sets Lower Norfair Ridley up and begins his encounter, which his body holds from then on
+    /// (#2231). A defeated Ridley is deleted before his encounter or his colours begin, as every defeated boss is, and
+    /// begins none; a live fight begins with Ridley below the visible arena.
     /// </summary>
-    internal void InitializeNorfairRidley(RoomEnemySlot slot)
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal NorfairRidleyState InitializeNorfairRidley(RoomEnemyPlace place)
     {
-        if (slot.SlotIndex != 0)
+        var ridley = new NorfairRidleyState { Motion = RidleyMotion.Running };
+        if (_room.Services.Bosses.IsDefeated(DefeatedBosses.AreaBoss))
         {
-            throw new InvalidDataException(
-                $"Lower Norfair Ridley requires native enemy slot zero, not slot {slot.SlotIndex}.");
+            place.Contact = place.Contact.With(EnemyContact.IgnoresSamus);
+            place.Presence = place.Presence.With(EnemyPresence.Deleted | EnemyPresence.Hidden);
+            return ridley;
         }
+        place.CollidesByFrameHitboxes = true;
 
-        if (_room.Services.Bosses.IsDefeated(BossBits.AreaBoss))
-        {
-            slot.Properties = slot.Properties.With(
-                EnemyProperties.IgnoreSamusCollision |
-                EnemyProperties.Deleted |
-                EnemyProperties.Invisible);
-            return;
-        }
-        slot.PaletteIndex = EnemyPaletteBits.Palette7;
-        slot.ExtraProperties = slot.ExtraProperties.With(EnemyExtraProperties.UsesExtendedSpritemap);
+        // Ridley's body stops a Plasma Beam from passing through him.
+        place.Contact = place.Contact.With(EnemyContact.BlocksPlasmaBeam);
+        place.Contact = place.Contact.With(EnemyContact.IgnoresSamus);
+        place.Position = place.Position.WithWhole(NorfairRidleyArenaDefinitions.Spawn);
 
-        // Native property $1000 blocks Plasma Beam penetration. Its meaning is established
-        // only for this boss, so preserve the raw bit instead of widening the shared enum.
-        slot.Properties = slot.Properties.With(EnemyProperties.BlocksPlasmaBeam);
-        slot.Properties = slot.Properties.With(EnemyProperties.IgnoreSamusCollision);
-        slot.Position = slot.Position.WithWhole(new(96, 394));
-        slot.Layer = 5;
+        _ridleyEncounter.BeginLowerNorfair();
+        RidleyFlight.StartAnimation(ridley.Flight, place, RidleyAnimations.Standing);
 
-        _ridleyEncounter.Ridley = new RidleyEnemyState
-        {
-            Function = RidleyAiFunction.WaitForDoorTransition,
-            FightMode = RidleyFightMode.NotFighting,
-            SpritemapPaletteIndex = SnesObjPalettes.Palette(7),
-            CommonDrawPaletteIndex = SnesObjPalettes.Palette(7),
-            MovementAnimationEnabled = true,
-            FacingDirection = RidleyFacing.Right,
-            IdleTailWhipEnabled = false,
-            TailDamage = 120,
-            MovementMinimum = new Position16<RoomPixels>(64, 64),
-            MovementMaximum = new Position16<RoomPixels>(224, 416),
-            WingFrame = 0,
-            WingAnimationTimer = NativeCountdown.Start(0),
-            WingAnimationTimerDelta = 0,
-            TailFunctionIndex = RidleyTailFunction.None,
-            TailAngleDelta = 1,
-            TailMinimumClockwiseAngle = RidleyTailDefinitions.InitialMinimumClockwise,
-            TailMaximumCounterClockwiseAngle = RidleyTailDefinitions.InitialMaximumCounterClockwise,
-            ClockwiseWhipTarget = null,
-            CounterClockwiseWhipTarget = null,
-            TailExtensionSpeed = 240,
-            IdealInterSegmentTailAngle = RidleyTailDefinitions.IdealInterSegmentSpacing,
-            TailSegments = RidleyTail.CreateInitialRidleyTailSegments(),
-        };
-        CeresRidleyFlight.StartRidleyProgram(_ridleyEncounter.Ridley, slot, RidleyBodyProgram.Initial);
-
-        // WriteColorsToTargetPalette($140, $A6:E1CF, $20) installs both body and manual
-        // tail/wing source palettes. The following loops clear the two fifteen-color OBJ
-        // ranges that the reveal gradually fills; color zero remains transparent.
-        (_bossArtwork.Artwork?.NorfairRidleyColors ?? throw new InvalidOperationException(
-            "Norfair Ridley requires installed colors."))
-            .ApplyInitial(_presentation.Cgram);
-        _presentation.BossPalettes().NorfairRidleyBody.Fill(Bgr555.Black);
-        _presentation.BossPalettes().NorfairRidleyTail.Fill(Bgr555.Black);
+        // He arrives in his own colours, his body and tail hidden in black, and his arena hidden for its reveal.
+        ridley.Colours.ShowNorfairArrival();
+        _presentation.BossShadings.Show(BossShadingLayer.Ridley, ridley.Colours);
+        return ridley;
     }
 
+    /// <summary>Lower Norfair Ridley's lift-off hands control to the fight: he flies into the arena.</summary>
+    /// <param name="state">Ridley's state.</param>
+    internal static void LiftOff(NorfairRidleyState state) => Ensure.NotNull(state).Phase = NorfairRidleyPhase.EnterArena;
+
     /// <summary>
-    /// $A6:A478 advances an area-two-only fourteen-color fade every third dispatcher call.
-    /// A zero pointer terminates the table and activates the shared tail/wing composition.
+    /// Plays one update of the arena reveal Ridley holds his roar through (#2409): a Norfair-only fade of
+    /// <see cref="NorfairRidleyRevealDefinitions.RevealStepCount"/> colour steps, each held <see cref="NorfairRidleyRevealDefinitions.RevealStepUpdates"/>. The update after
+    /// the last step's raises the battle's liquid and ends the hold.
     /// </summary>
-    internal void TickNorfairRidleyArenaReveal(RoomEnemySlot slot, RidleyEnemyState state)
+    /// <returns>Whether the reveal ended this update, so he takes off.</returns>
+    internal bool TickNorfairRidleyArenaReveal(NorfairRidleyState state)
     {
-        state.FunctionTimer = state.FunctionTimer.Decrement().Remaining;
-        if (!state.FunctionTimer.IsNegative)
-            return;
+        if (state.ArenaReveal.StepToNewFrame() is { } image)
+            state.Colours.ShowArenaReveal(image);
+        if (!state.ArenaReveal.IsResting)
+            return false;
 
-        state.FunctionTimer = NativeCountdown.Start(2);
-        int row = state.FadePaletteOffset;
-        bool hasPalette;
-        var colors = _bossArtwork.Artwork?.NorfairRidleyColors ?? throw new InvalidOperationException(
-            "Norfair Ridley reveal requires installed colors.");
-        if (row > NorfairRidleyPaletteRomData.RevealRowCount)
-            throw new InvalidDataException($"Norfair Ridley reveal row {row} escaped its native terminator.");
-        hasPalette = row < NorfairRidleyPaletteRomData.RevealRowCount;
-        if (hasPalette)
-            colors.ApplyReveal(_presentation.Cgram, row);
-        state.FadePaletteOffset++;
-        if (hasPalette)
-            return;
-
-        RidleyLiquidMotion.Publish(_roomFx, state, RidleyLiquidRomData.BattleHeight,
-            RidleyLiquidRomData.RiseVelocity, RidleyLiquidRomData.RiseDelay);
-        state.FadePaletteOffset = 0;
-        CeresRidleyFlight.StartRidleyProgram(state, slot, RidleyBodyProgram.TransitionToFlying);
-        state.WingAnimationTimer = NativeCountdown.Start(8);
-        state.WingAnimationTimerDelta = 8;
-        foreach (RidleyTailSegment segment in state.TailSegments)
-            segment.Active = true;
-        state.TailFunctionIndex = RidleyTailFunction.Neutral;
-        state.Function = RidleyAiFunction.ClearVelocity;
+        RidleyLiquidMotion.Publish(_roomFx, RidleyLiquidDefinitions.BattleHeight,
+            RidleyLiquidDefinitions.RiseVelocity, RidleyLiquidDefinitions.RiseDelay);
+        return true;
     }
 
     /// <summary>Steers Ridley to the facing-dependent hover point until timeout or arrival.</summary>
-    internal static void TickNorfairRidleyHover(RoomEnemySlot slot, RidleyEnemyState state)
+    internal static void TickNorfairRidleyHover(RoomEnemyPlace place, NorfairRidleyState state)
     {
-        if (NorfairRidleyMovement.TickRidleyFunctionTimer(state))
+        if (state.PhaseTimer.StepRunsOut())
         {
-            state.Function = RidleyAiFunction.NorfairSelectAttack;
+            state.Phase = NorfairRidleyPhase.SelectAttack;
             return;
         }
 
-        ushort targetX = state.FacingDirection != RidleyFacing.Left ? (ushort)96 : (ushort)192;
+        Position16<RoomPixels> target = new(RidleyMovementTargets.Hover.For(state.Flight.FacingDirection), NorfairRidleyArenaDefinitions.FlightLineY);
         NorfairRidleyMovement.MoveNorfairRidleyToward(
-            slot,
-            state,
-            new Position16<RoomPixels>(targetX, 256),
-            ReadRidleyHealthMovementDivisorIndex(state));
-        if (CeresRidleyFlight.IsWithinRidleyRectangle(slot, new(targetX, 256), new(8, 8)))
-            state.Function = RidleyAiFunction.NorfairSelectAttack;
+            place,
+            state.Flight,
+            target,
+            ReadRidleyHealthMovementDivisor(state));
+        if (RidleyFlight.IsWithinRectangle(place, target, NorfairRidleyArenaDefinitions.FlightTargetReach))
+            state.Phase = NorfairRidleyPhase.SelectAttack;
     }
 
     /// <summary>Moves to the high side point and initializes the swoop angle timer.</summary>
-    internal static void TickNorfairRidleySwoopMoveToStart(RoomEnemySlot slot, RidleyEnemyState state)
+    internal static void TickNorfairRidleySwoopMoveToStart(RoomEnemyPlace place, NorfairRidleyState state)
     {
-        ushort targetX = state.FacingDirection != RidleyFacing.Left ? (ushort)64 : (ushort)192;
-        NorfairRidleyMovement.MoveNorfairRidleyToward(slot, state, new Position16<RoomPixels>(targetX, 128), divisorIndex: 1);
-        if (!CeresRidleyFlight.IsWithinRidleyRectangle(slot, new(targetX, 128), new(8, 8)))
+        Position16<RoomPixels> target = new(RidleyMovementTargets.SwoopStart.For(state.Flight.FacingDirection), NorfairRidleyArenaDefinitions.SwoopStartY);
+        NorfairRidleyMovement.MoveNorfairRidleyToward(place, state.Flight, target, divisor: NorfairRidleyMotionDefinitions.SwoopStartDivisor);
+        if (!RidleyFlight.IsWithinRectangle(place, target, NorfairRidleyArenaDefinitions.FlightTargetReach))
             return;
 
-        state.Function = RidleyAiFunction.NorfairSwoopAimDown;
-        state.SwoopPhaseTimer = NativeCountdown.Start(32);
-        state.SwoopAngleAccumulator = SnesAngle.Zero;
+        state.Phase = NorfairRidleyPhase.SwoopAimDown;
+        state.SwoopPhaseTimer.LastFor(NorfairRidleyMotionDefinitions.SwoopDiveUpdates);
+        state.Flight.SwoopHeading = RotationAngle.Zero;
     }
 
-    /// <summary>Advances the swoop velocity arc and changes phase when its timer expires.</summary>
+    /// <summary>Advances the swoop velocity arc and changes phase, for <paramref name="nextUpdates"/>, as its countdown runs out.</summary>
     internal static bool TickNorfairRidleySwoopPhase(
-        RidleyEnemyState state,
-        int angleDelta,
-        int targetAngle,
-        int targetMagnitude,
-        RidleyAiFunction nextFunction,
-        ushort nextTimer)
+        NorfairRidleyState state,
+        TurnStep turn,
+        RotationAngle targetAngle,
+        SignedEightEight targetSpeed,
+        NorfairRidleyPhase nextPhase,
+        int nextUpdates)
     {
-        CeresRidleyFlight.UpdateRidleySwoopVelocity(state, angleDelta, targetAngle, targetMagnitude);
-        if (!state.SwoopPhaseTimer.IsZero)
-        {
-            state.SwoopPhaseTimer = state.SwoopPhaseTimer.Decrement().Remaining;
+        RidleyFlight.UpdateSwoopVelocity(state.Flight, turn, targetAngle, targetSpeed);
+        if (state.SwoopPhaseTimer.StepKeepsRunning())
             return false;
-        }
 
-        state.Function = nextFunction;
-        state.SwoopPhaseTimer = NativeCountdown.FromRaw(nextTimer);
+        state.Phase = nextPhase;
+        state.SwoopPhaseTimer.LastFor(nextUpdates);
         return true;
     }
 
     /// <summary>
-    /// Ports $B5E5/$B613. These two states alternate side targets while Samus is spin
-    /// jumping; any other movement type immediately advances into the low arena attack.
+    /// Runs the wall sweep: Ridley sweeps between the walls behind and ahead of him at Samus's height while she spin
+    /// jumps; any other movement starts the pogo attack at once.
     /// </summary>
-    internal void TickNorfairRidleyPogo(
-        RoomEnemySlot slot,
-        RidleyEnemyState state,
-        SamusState? samus,
-        VerticalDirection direction)
+    internal void TickNorfairRidleyWallSweep(
+        RoomEnemyPlace place,
+        NorfairRidleyState state,
+        SamusState samus,
+        RidleyWallSweepTarget wall)
     {
-        RidleyFacing facing = state.FacingDirection;
-        ushort targetX = direction == VerticalDirection.Down ? RidleyMovementTargets.DescendingPogoX(facing)
-            : RidleyMovementTargets.AscendingPogoX(facing);
-        ushort targetY = samus is null ? (ushort)352 : Math.Min(samus.Position.Y.Whole, (ushort)352);
+        RidleyFacing facing = state.Flight.FacingDirection;
         NorfairRidleyMovement.MoveNorfairRidleyToward(
-            slot,
-            state,
-            new Position16<RoomPixels>(targetX, targetY),
-            ReadRidleyHealthMovementDivisorIndex(state));
-        state.TailWhipRequest = 1;
+            place,
+            state.Flight,
+            new Position16<RoomPixels>(
+                (wall == RidleyWallSweepTarget.WallBehind ? RidleyMovementTargets.WallBehind : RidleyMovementTargets.WallAhead).For(facing),
+                int.Min(samus.Position.Y.Whole, NorfairRidleyArenaDefinitions.PogoZoneTopY)),
+            ReadRidleyHealthMovementDivisor(state));
+        state.Tail.Whip.Give();
 
-        if (samus is null || SamusPoseMetadata.ReadMovementType(samus) != SamusMovementType.SpinJumping)
+        if (SamusPoseMetadata.ReadMovementType(samus) != SamusMovementType.SpinJumping)
         {
-            BeginNorfairRidleyGroundAttack(state);
+            BeginNorfairRidleyPogoAttack(state);
             return;
         }
 
-        // $A6:B669 uses the existing RNG byte; it does not advance the generator.
-        if ((SnesLittleEndian.LowByte(_room.Random.Read())) >= 128 && !state.Roaring && state.FacingDirection != RidleyFacing.Turning)
-            CeresRidleyFlight.StartRidleyProgram(state, slot, RidleyBodyProgram.Fireballing);
+        // The fireball choice uses the current random number; it does not draw a new one.
+        if (RidleyRandomDefinitions.WallSweepFireballs.IsTakenBy(_room.Random.Read()) && !state.Flight.Roaring && state.Flight.FacingDirection != RidleyFacing.Turning)
+            RidleyFlight.StartAnimation(state.Flight, place, RidleyAnimations.Fireballing);
 
-        if (!NorfairRidleyMovement.TickRidleyFunctionTimer(state))
+        if (!state.PhaseTimer.StepRunsOut())
             return;
 
-        state.Function = direction == VerticalDirection.Down
-            ? RidleyAiFunction.NorfairPogoAscending
-            : RidleyAiFunction.NorfairPogoDescending;
-        state.FunctionTimer = NativeCountdown.Start(128);
-        SelectNorfairRidleyFacingInstruction(slot, state);
+        state.Phase = wall == RidleyWallSweepTarget.WallBehind
+            ? NorfairRidleyPhase.SweepToWallAhead
+            : NorfairRidleyPhase.SweepToWallBehind;
+        state.PhaseTimer.LastFor(NorfairRidleyMotionDefinitions.WallSweepLegUpdates);
+        SelectNorfairRidleyFacingAnimation(place, state);
     }
 
-    /// <summary>Resets tail extension and enters the ground fireball/pogo setup.</summary>
-    internal static void BeginNorfairRidleyGroundAttack(RidleyEnemyState state)
+    /// <summary>Resets tail extension and starts the pogo attack by moving Ridley to its side of the arena.</summary>
+    internal static void BeginNorfairRidleyPogoAttack(NorfairRidleyState state)
     {
-        state.TailExtensionSpeed = 240;
-        state.IdealInterSegmentTailAngle = 16;
-        state.TailFunctionIndex = RidleyTailFunction.Neutral;
-        state.Function = RidleyAiFunction.NorfairFireballMoveToSide;
+        state.Tail.ExtensionSpeed = RidleyTailDefinitions.StandardExtensionSpeed;
+        state.Tail.IdealLinkSpacing = RidleyTailDefinitions.StandardLinkSpacing;
+        state.Tail.Action = RidleyTailAction.Neutral;
+        state.Phase = NorfairRidleyPhase.PogoMoveToSide;
     }
 
-    /// <summary>Moves Ridley toward the facing-dependent side before descending to attack height.</summary>
-    internal void TickNorfairRidleyGroundAttackMoveToSide(
-        RoomEnemySlot slot,
-        RidleyEnemyState state,
-        SamusState? samus)
+    /// <summary>Moves Ridley toward the facing-dependent side before descending to the pogo height.</summary>
+    internal void TickNorfairRidleyPogoMoveToSide(
+        RoomEnemyPlace place,
+        NorfairRidleyState state,
+        SamusState samus)
     {
-        if (unchecked((short)(slot.Position.Y.Whole - 288)) < 0)
+        if (place.Position.Y.Whole < NorfairRidleyArenaDefinitions.PogoHeightY)
         {
-            SelectNorfairRidleyFacingInstruction(slot, state);
-            state.Function = RidleyAiFunction.NorfairFireballMoveToHeight;
-            state.FunctionTimer = NativeCountdown.Start(32);
-            TickNorfairRidleyGroundAttackMoveToHeight(slot, state, samus);
+            SelectNorfairRidleyFacingAnimation(place, state);
+            state.Phase = NorfairRidleyPhase.PogoMoveToHeight;
+            state.PhaseTimer.LastFor(NorfairRidleyMotionDefinitions.PogoSettleUpdates);
+            TickNorfairRidleyPogoMoveToHeight(place, state, samus);
             return;
         }
 
-        ushort targetX = RidleyMovementTargets.GroundAttackX(state.FacingDirection);
-        NorfairRidleyMovement.MoveNorfairRidleyToward(slot, state, new Position16<RoomPixels>(targetX, 288), divisorIndex: 0);
+        NorfairRidleyMovement.MoveNorfairRidleyToward(
+            place, state.Flight, new Position16<RoomPixels>(RidleyMovementTargets.PogoSide.For(state.Flight.FacingDirection), NorfairRidleyArenaDefinitions.PogoHeightY), divisor: NorfairRidleyMotionDefinitions.PogoSetupDivisor);
     }
 
-    /// <summary>Settles at Y=288, sets the pogo tail, and starts a randomized attack timer.</summary>
-    internal void TickNorfairRidleyGroundAttackMoveToHeight(
-        RoomEnemySlot slot,
-        RidleyEnemyState state,
-        SamusState? samus)
+    /// <summary>Settles at the pogo's height, sets the pogo tail, and starts the pogo's random time limit.</summary>
+    internal void TickNorfairRidleyPogoMoveToHeight(
+        RoomEnemyPlace place,
+        NorfairRidleyState state,
+        SamusState samus)
     {
-        NorfairRidleyMovement.MoveNorfairRidleyToward(slot, state, slot.Position.Whole.WithY(288), divisorIndex: 0);
-        if (!NorfairRidleyMovement.TickRidleyFunctionTimer(state))
+        NorfairRidleyMovement.MoveNorfairRidleyToward(place, state.Flight, place.Position.Whole.WithY(NorfairRidleyArenaDefinitions.PogoHeightY), divisor: NorfairRidleyMotionDefinitions.PogoSetupDivisor);
+        if (!state.PhaseTimer.StepRunsOut())
             return;
 
-        state.TailFunctionIndex = RidleyTailFunction.PogoSetup;
-        _ridleyTail.TickRidleyPogoTail(slot, state, samus);
+        state.Tail.Action = RidleyTailAction.PogoSetup;
+        _ridleyTail.TickRidleyPogoTail(place, state, samus);
+        // The first bounce heads the way his settling left him moving, rightward when it left him still.
+        state.PogoBounce = state.Flight.Velocity.X.IsNegative ? HorizontalDirection.Left : HorizontalDirection.Right;
         InitializeNorfairRidleyPogoVelocity(state);
-        state.Function = RidleyAiFunction.NorfairFireballAttack;
-        state.FunctionTimer = NativeCountdown.FromRaw(unchecked((ushort)(_room.Random.Read() % 64 + 128)));
+        state.Phase = NorfairRidleyPhase.PogoFall;
+        state.PhaseTimer.LastFor(RidleyRandomDefinitions.PogoTimer.Of(_room.Random.Read()) + NorfairRidleyMotionDefinitions.PogoLeastUpdates);
     }
 
     /// <summary>Checks claw grab, accelerates downward, and bounces the tail on terrain contact.</summary>
-    internal void TickNorfairRidleyGroundAttack(
-        RoomEnemySlot slot,
-        RidleyEnemyState state,
-        SamusState? samus,
-        RoomLevelData? level)
+    internal void TickNorfairRidleyPogoFall(
+        RoomEnemyPlace place,
+        NorfairRidleyState state,
+        SamusState samus,
+        RoomLevelData level)
     {
-        if (samus is not null && SamusMovementUsesRidleyGrab(samus) &&
-            RidleyClawOverlapsSamus(slot, state, samus, new Extent16<RoomPixels>(4, 4)))
+        if (SamusMovementUsesRidleyGrab(samus) &&
+            RidleyClawOverlapsSamus(place, state, samus, NorfairRidleyArenaDefinitions.PogoClawReach))
         {
-            state.Velocity = state.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)-Math.Max(
-                512,
-                Math.Abs((int)state.Velocity.Y.SignedRawValue)))));
-            state.TailFunctionIndex = RidleyTailFunction.Neutral;
-            state.TailAngleDelta = 1;
-            BeginNorfairRidleyGrab(slot, state, samus);
+            // Every acceleration clamps Ridley's speed to a few pixels an update, so it always has a magnitude.
+            state.Flight.Velocity = state.Flight.Velocity.WithY(-SignedEightEight.Max(NorfairRidleyMotionDefinitions.GrabLiftMinimumSpeed, state.Flight.Velocity.Y.Magnitude()));
+            state.Tail.Action = RidleyTailAction.Neutral;
+            state.Tail.SwingStep = RidleyTailDefinitions.SlowNeutralSwing;
+            BeginNorfairRidleyGrab(place, state, samus);
             return;
         }
 
-        int nextVertical = state.Velocity.Y.SignedRawValue + state.PogoDownwardAcceleration;
-        state.Velocity = state.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)Math.Min(nextVertical, 1536))));
+        // The fall is capped at the pogo's fastest fall.
+        state.Flight.Velocity = state.Flight.Velocity.WithY(SignedEightEight.Min(state.Flight.Velocity.Y + state.PogoDownwardAcceleration, NorfairRidleyMotionDefinitions.PogoMaximumFallSpeed));
 
-        if (!RidleyTail.RidleyTailTouchesTerrain(state, level))
+        if (!RidleyTail.RidleyTailTouchesTerrain(state.Tail, level))
             return;
 
-        RidleyTailSegment tip = state.TailSegments[6];
-        _ridleyProjectiles.SpawnRidleyDust(tip.Position + new Offset16<RoomPixels>(0, 12), variant: 9);
-        _audio.QueueEnemySound(SoundEffectLibrary2Sounds.RidleyTailTerrainImpact, maximumQueued: 6);
-        _earthquake.EarthquakeType = 13;
-        _earthquake.EarthquakeTimer = NativeCountdown.Start(4);
-        SetRidleyPogoHorizontalDirection(slot, state, samus);
+        RidleyTailLink tip = state.Tail.Tip;
+        _ridleyProjectiles.SpawnRidleyDust(tip.Position + NorfairRidleyArenaDefinitions.PogoDustBelowTip, DustExplosionAnimation.SmallDustCloud);
+        _audio.QueueEnemySound(EnemySound.Quake, priority: SoundRequestPriority.Normal);
+        _earthquake.Start(NorfairRidleyArenaDefinitions.PogoBounceQuake, NorfairRidleyArenaDefinitions.PogoBounceQuakeUpdates);
+        SetRidleyPogoHorizontalDirection(place, state, samus);
         InitializeNorfairRidleyPogoVelocity(state);
-        for (int index = 0; index < state.TailSegments.Length; index++)
+        foreach (RidleyTailLink link in state.Tail.Links)
         {
-            state.TailSegments[index].Distance = RidleyTailDefinitions.RestDistance(index);
-            state.TailSegments[index].TargetDistance = RidleyTailDefinitions.BounceDistance;
+            link.Distance = link.RestDistance;
+            link.TargetDistance = RidleyTailDefinitions.BounceDistance;
         }
-        state.TailFunctionIndex = RidleyTailFunction.Pogo;
+        state.Tail.Action = RidleyTailAction.Pogo;
         state.PogoBounceCount++;
-        if (state.PogoBounceCount >= 2)
+        if (state.PogoBounceCount >= NorfairRidleyMotionDefinitions.PogoBouncesPerFireballing)
         {
             state.PogoBounceCount = 0;
-            if (state.FacingDirection != RidleyFacing.Turning)
-                CeresRidleyFlight.StartRidleyProgram(state, slot, RidleyBodyProgram.Fireballing);
+            if (state.Flight.FacingDirection != RidleyFacing.Turning)
+                RidleyFlight.StartAnimation(state.Flight, place, RidleyAnimations.Fireballing);
         }
-        state.Function = RidleyAiFunction.NorfairFireballRecover;
+        state.Phase = NorfairRidleyPhase.PogoRise;
     }
 
-    /// <summary>Recovers upward after a pogo impact or returns to attack selection.</summary>
-    internal static void TickNorfairRidleyGroundAttackRecovery(
-        RidleyEnemyState state,
-        SamusState? samus)
+    /// <summary>Rises after a pogo bounce or returns to attack selection.</summary>
+    internal static void TickNorfairRidleyPogoRise(
+        NorfairRidleyState state,
+        SamusState samus)
     {
-        if (samus is null || samus.Position.Y.Whole < 352 || NorfairRidleyMovement.TickRidleyFunctionTimer(state))
+        if (samus.Position.Y.Whole < NorfairRidleyArenaDefinitions.PogoZoneTopY || state.PhaseTimer.StepRunsOut())
         {
-            state.TailFunctionIndex = RidleyTailFunction.Neutral;
-            state.TailAngleDelta = 1;
-            state.Function = RidleyAiFunction.NorfairSelectAttack;
+            state.Tail.Action = RidleyTailAction.Neutral;
+            state.Tail.SwingStep = RidleyTailDefinitions.SlowNeutralSwing;
+            state.Phase = NorfairRidleyPhase.SelectAttack;
             return;
         }
 
-        int nextVertical = state.Velocity.Y.SignedRawValue + state.PogoUpwardAcceleration;
-        if (nextVertical >= 0)
+        // The rise slows toward rest and stops at its peak.
+        SignedEightEight nextVertical = state.Flight.Velocity.Y + state.PogoUpwardAcceleration;
+        if (!nextVertical.IsNegative)
         {
-            state.Velocity = state.Velocity.WithY(new SnesSignedEightEight(0));
-            state.Function = RidleyAiFunction.NorfairFireballAttack;
+            state.Flight.Velocity = state.Flight.Velocity.WithY(SignedEightEight.Zero);
+            state.Phase = NorfairRidleyPhase.PogoFall;
         }
         else
         {
-            state.Velocity = state.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)nextVertical)));
+            state.Flight.Velocity = state.Flight.Velocity.WithY(nextVertical);
         }
     }
 
     /// <summary>
-    /// Ports the four ROM-selected velocity tables consumed by $A6:B90F. The signedness
-    /// of the previous horizontal velocity chooses direction; magnitudes and both vertical
-    /// accelerations are compiled cartridge definitions indexed by Ridley's health stage.
+    /// Launches a pogo bounce: one of the health band's four launches, chosen by the current random number, its sideways
+    /// speed taken toward the bounce's side (<see cref="NorfairRidleyState.PogoBounce"/>).
     /// </summary>
-    internal void InitializeNorfairRidleyPogoVelocity(RidleyEnemyState state)
+    private void InitializeNorfairRidleyPogoVelocity(NorfairRidleyState state)
     {
-        // The native routine samples the current word; it does not advance shared RNG.
-        int randomIndex = _room.Random.Read() & 3;
-        var definition = RidleyPogoDefinitions.Read(randomIndex, Math.Min(state.HealthStage, 3) + 2);
+        // The pogo choice samples the current random number; it does not advance shared RNG.
+        RidleyPogoDefinition definition = state.HealthBand.PogoLaunch.Choose(_room.Random.Read());
         state.PogoUpwardAcceleration = definition.UpwardAcceleration;
         state.PogoDownwardAcceleration = definition.DownwardAcceleration;
-        state.Velocity = state.Velocity.WithY(definition.Velocity.Y);
-        ushort horizontalMagnitude = definition.Velocity.X.RawValue;
-        state.Velocity = state.Velocity.WithX(new SnesSignedEightEight(state.Velocity.X.SignedRawValue < 0
-            ? unchecked((ushort)-(short)horizontalMagnitude)
-            : horizontalMagnitude));
+        state.Flight.Velocity = new(definition.Velocity.X.Toward(state.PogoBounce), definition.Velocity.Y);
     }
 
     /// <summary>Lunges toward a grabbable Samus, ending on passage, boundary, height, or claw contact.</summary>
-    internal void TickNorfairRidleyGrabApproach(
-        RoomEnemySlot slot,
-        RidleyEnemyState state,
-        SamusState? samus)
+    /// <param name="place">Ridley's body.</param>
+    /// <param name="state">Ridley's state.</param>
+    /// <param name="samus">Samus, whom the lunge grabs.</param>
+    /// <param name="powerBomb">The power bomb explosion of the pass's bombs, which a missed lunge dodges.</param>
+    internal static void TickNorfairRidleyGrabApproach(
+        RoomEnemyPlace place,
+        NorfairRidleyState state,
+        SamusState samus,
+        SamusPowerBombExplosionState powerBomb)
     {
-        if (samus is null || !SamusMovementUsesRidleyGrab(samus))
+        if (!SamusMovementUsesRidleyGrab(samus))
         {
-            HandleNorfairRidleyMissedLunge(slot, state);
+            HandleNorfairRidleyMissedLunge(place, state, powerBomb);
             return;
         }
 
-        // The native lunge is a passing attack, not indefinite pursuit. Test the
+        // The lunge is a passing attack, not indefinite pursuit. Test the
         // previous movement's boundary result before applying another acceleration.
-        short deltaX = unchecked((short)(slot.Position.X.Whole - samus.Position.X.Whole));
-        bool passedSamus = state.FacingDirection == RidleyFacing.Right ? deltaX >= 0 : deltaX < 0;
-        if (state.HitRoomBoundary ||
-            (passedSamus && unchecked((short)(Math.Abs((int)deltaX) - RidleyLungeDefinitions.PassDistance)) >= 0) ||
-            unchecked((short)(slot.Position.Y.Whole + RidleyLungeDefinitions.ClawHeight - samus.Position.Y.Whole)) >= 0)
+        int deltaX = place.Position.X.Whole - samus.Position.X.Whole;
+        bool passedSamus = state.Flight.FacingDirection == RidleyFacing.Right ? deltaX >= 0 : deltaX < 0;
+        if (state.Flight.HitRoomBoundary ||
+            (passedSamus && Math.Abs(deltaX) >= RidleyLungeDefinitions.PassDistance) ||
+            place.Position.Y.Whole + RidleyClawOffsets.Below.For(RidleyClawHeight.Standing) >= samus.Position.Y.Whole)
         {
-            HandleNorfairRidleyMissedLunge(slot, state);
+            HandleNorfairRidleyMissedLunge(place, state, powerBomb);
             return;
         }
 
-        int sideOffset = state.FacingDirection != RidleyFacing.Left ? 16 : -16;
-        ushort targetY = unchecked((ushort)(samus.Position.Y.Whole - 4));
-        int divisorIndex = RidleyMovementTargets.GrabDivisorIndexes(Math.Min(state.HealthStage, 3));
+        Offset16<RoomPixels> besideSamus = state.Flight.FacingDirection != RidleyFacing.Left
+            ? NorfairRidleyArenaDefinitions.LungeAimBesideSamus
+            : NorfairRidleyArenaDefinitions.LungeAimBesideSamus.MirroredX();
         NorfairRidleyMovement.MoveNorfairRidleyToward(
-            slot,
-            state,
-            new Position16<RoomPixels>(unchecked((ushort)(samus.Position.X.Whole + sideOffset)), targetY),
-            divisorIndex);
+            place,
+            state.Flight,
+            samus.Position.Whole + besideSamus,
+            state.HealthBand.GrabDivisor);
 
-        if (RidleyClawOverlapsSamus(slot, state, samus, new Extent16<RoomPixels>(8, 12)))
+        if (RidleyClawOverlapsSamus(place, state, samus, NorfairRidleyArenaDefinitions.LungeClawReach))
         {
-            // $A6:BB56-$BB5D reverses the lunge before the carry setup accelerates.
-            state.Velocity = state.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)-state.Velocity.Y.RawValue)));
-            BeginNorfairRidleyGrab(slot, state, samus);
+            // The grabbing lunge reverses its vertical speed before the carry accelerates.
+            state.Flight.Velocity = state.Flight.Velocity.WithY(state.Flight.Velocity.Y.Negated());
+            BeginNorfairRidleyGrab(place, state, samus);
         }
     }
 
     /// <summary>Locks Samus to the claw and enters carry or the zero-health death approach.</summary>
     private static void BeginNorfairRidleyGrab(
-        RoomEnemySlot slot,
-        RidleyEnemyState state,
+        RoomEnemyPlace place,
+        NorfairRidleyState state,
         SamusState samus)
     {
-        ushort clawX = GetNorfairRidleyClawX(slot, state);
-        ushort clawY = GetNorfairRidleyClawY(slot, state);
-        state.GrabOffset = samus.Position.Whole - new Position16<RoomPixels>(clawX, clawY);
+        state.GrabOffset = samus.Position.Whole - NorfairRidleyClaw(place, state);
         state.GrabState = RidleyGrabState.CarryingSamus;
         samus.Control.LockStationary();
-        slot.Properties = slot.Properties.With(EnemyProperties.IgnoreSamusCollision);
-        if (slot.Health == 0)
+        place.Contact = place.Contact.With(EnemyContact.IgnoresSamus);
+        if (place.Health == 0)
         {
-            StartNorfairRidleyDeathSequence(slot, state);
-            // $A6:BB8C tail-jumps to $C538 on the same successful zero-health grab.
-            TickNorfairRidleyMoveToDeathSpot(slot, state);
+            StartNorfairRidleyDeathSequence(place, state);
+            // At zero health the grab moves him on toward his death spot in this same update.
+            TickNorfairRidleyMoveToDeathSpot(place, state);
             return;
         }
-        // $BB8F falls through $BBC4 on the grabbing update.
-        BeginNorfairRidleyCarry(slot, state);
+        // The carry starts on the grabbing update.
+        BeginNorfairRidleyCarry(place, state);
     }
 
-    /// <summary>Chooses a facing-dependent carry anchor and starts Ridley's 32-frame move.</summary>
-    internal static void BeginNorfairRidleyCarry(RoomEnemySlot slot, RidleyEnemyState state)
+    /// <summary>Chooses a facing-dependent carry anchor and starts Ridley's move, a countdown whose first step is this update.</summary>
+    internal static void BeginNorfairRidleyCarry(RoomEnemyPlace place, NorfairRidleyState state)
     {
         state.Target = new Position16<RoomPixels>(
-            RidleyMovementTargets.CarryAnchorX(state.FacingDirection),
-            unchecked((short)(slot.Position.Y.Whole - 320)) < 0
-                ? (ushort)256
-                : unchecked((ushort)(slot.Position.Y.Whole - 64)));
-        state.Function = RidleyAiFunction.NorfairCarryMoveToAnchor;
-        state.FunctionTimer = NativeCountdown.Start(32);
-        NorfairRidleyMovement.MoveNorfairRidleyToward(slot, state, state.Target, 0);
-        NorfairRidleyMovement.TickRidleyFunctionTimer(state);
+            RidleyMovementTargets.CarryAnchor.For(state.Flight.FacingDirection),
+            place.Position.Y.Whole < NorfairRidleyArenaDefinitions.CarryHighLineY
+                ? NorfairRidleyArenaDefinitions.FlightLineY
+                : place.Position.Y.Whole - NorfairRidleyArenaDefinitions.CarryLift);
+        state.Phase = NorfairRidleyPhase.CarryMoveToAnchor;
+        state.PhaseTimer.LastFor(NorfairRidleyMotionDefinitions.CarryToAnchorUpdates);
+        NorfairRidleyMovement.MoveNorfairRidleyToward(place, state.Flight, state.Target, NorfairRidleyMotionDefinitions.CarryDivisor);
+        state.PhaseTimer.StepRunsOut();
     }
 
     /// <summary>Decays Samus's grab offset and positions her at Ridley's moving claw.</summary>
     internal static void UpdateNorfairRidleyGrabbedSamus(
-        RoomEnemySlot slot,
-        RidleyEnemyState state,
+        RoomEnemyPlace place,
+        NorfairRidleyState state,
         SamusState samus)
     {
         state.GrabOffset = new Offset16<RoomPixels>(
             DecayRidleyGrabOffset(state.GrabOffset.X),
             DecayRidleyGrabOffset(state.GrabOffset.Y));
-        samus.Position = samus.Position.WithWhole(
-            new Position16<RoomPixels>(GetNorfairRidleyClawX(slot, state), GetNorfairRidleyClawY(slot, state)) +
-            state.GrabOffset);
+        samus.Position = samus.Position.WithWhole(NorfairRidleyClaw(place, state) + state.GrabOffset);
     }
 
-    /// <summary>Moves one signed grab-offset component four pixels toward zero.</summary>
-    private static short DecayRidleyGrabOffset(short offset)
+    /// <summary>Moves one signed grab-offset component its decay toward zero.</summary>
+    private static int DecayRidleyGrabOffset(int offset)
     {
         if (offset > 0)
-            return (short)Math.Max(0, offset - 4);
+            return Math.Max(0, offset - NorfairRidleyMotionDefinitions.GrabOffsetDecay);
         if (offset < 0)
-            return (short)Math.Min(0, offset + 4);
-        return offset;
+            return Math.Min(0, offset + NorfairRidleyMotionDefinitions.GrabOffsetDecay);
+        return 0;
     }
 
     /// <summary>Tests Samus's radius against the facing and foot-frame adjusted claw point.</summary>
-    internal static bool RidleyClawOverlapsSamus(
-        RoomEnemySlot slot,
-        RidleyEnemyState state,
+    private static bool RidleyClawOverlapsSamus(
+        RoomEnemyPlace place,
+        NorfairRidleyState state,
         SamusState samus,
-        Extent16<RoomPixels> radius) =>
-        Math.Abs(unchecked((short)(samus.Position.X.Whole - GetNorfairRidleyClawX(slot, state)))) <
-            samus.Kinematics.Radius.X + radius.X &&
-        Math.Abs(unchecked((short)(samus.Position.Y.Whole - GetNorfairRidleyClawY(slot, state)))) <
-            samus.Kinematics.Radius.Y + radius.Y;
-
-    /// <summary>Applies the facing-dependent claw X offset to Ridley's body position.</summary>
-    private static ushort GetNorfairRidleyClawX(RoomEnemySlot slot, RidleyEnemyState state) =>
-        unchecked((ushort)(slot.Position.X.Whole + RidleyClawOffsets.ReadX(state.FacingDirection)));
-
-    /// <summary>Applies the current feet-frame claw Y offset to Ridley's body position.</summary>
-    private static ushort GetNorfairRidleyClawY(RoomEnemySlot slot, RidleyEnemyState state) =>
-        unchecked((ushort)(slot.Position.Y.Whole + RidleyClawOffsets.ReadY(state.FeetDistanceIndex)));
-
-    /// <summary>Starts a turn only when Ridley faces away from the arena half identified by X bit seven.</summary>
-    internal static void SelectNorfairRidleyFacingInstruction(RoomEnemySlot slot, RidleyEnemyState state)
+        Extent16<RoomPixels> radius)
     {
-        if (state.FacingDirection == RidleyFacing.Turning)
-            return;
-        // D955 reads the word at Enemy.XPosition-1: its sign is bit 7 of
-        // the low X byte, not the sign of the full coordinate. Keep an inward
-        // facing actor's current animation and timer untouched.
-        bool rightHalf = SnesLittleEndian.LowByte(slot.Position.X.Whole) >= 128;
-        if (state.FacingDirection == RidleyFacing.Left ? rightHalf : !rightHalf)
-            return;
-        CeresRidleyFlight.StartRidleyProgram(
-            state,
-            slot,
-            state.FacingDirection == RidleyFacing.Left
-                ? RidleyBodyProgram.TurnFromLeftToRight
-                : RidleyBodyProgram.TurnFromRightToLeft);
-        slot.InstructionTimer = NativeCountdown.Start(2);
+        Offset16<RoomPixels> fromClaw = samus.Position.Whole - NorfairRidleyClaw(place, state);
+        return Math.Abs(fromClaw.X) < samus.Kinematics.Radius.X + radius.X &&
+            Math.Abs(fromClaw.Y) < samus.Kinematics.Radius.Y + radius.Y;
     }
 
-    /// <summary>Selects a hover acceleration divisor from Ridley's capped health stage.</summary>
-    internal static int ReadRidleyHealthMovementDivisorIndex(RidleyEnemyState state) =>
-        RidleyMovementTargets.HoverDivisorIndexes(Math.Min(state.HealthStage, 3));
+    /// <summary>Ridley's claw: his body's place moved by the claw offsets for the way he faces and his feet's height.</summary>
+    private static Position16<RoomPixels> NorfairRidleyClaw(RoomEnemyPlace place, NorfairRidleyState state) =>
+        place.Position.Whole + new Offset16<RoomPixels>(
+            RidleyClawOffsets.Across.For(state.Flight.FacingDirection),
+            RidleyClawOffsets.Below.For(state.Flight.ClawHeight));
+
+    /// <summary>Starts a turn only when Ridley faces away from the half of his arena he lies in.</summary>
+    internal static void SelectNorfairRidleyFacingAnimation(RoomEnemyPlace place, NorfairRidleyState state)
+    {
+        if (state.Flight.FacingDirection == RidleyFacing.Turning)
+            return;
+        // Keep an inward facing actor's current animation and timer untouched.
+        bool rightHalf = place.Position.X.Whole >= NorfairRidleyArenaDefinitions.CentreX;
+        if (state.Flight.FacingDirection == RidleyFacing.Left ? rightHalf : !rightHalf)
+            return;
+        RidleyFlight.StartAnimationAfter(
+            state.Flight,
+            place,
+            state.Flight.FacingDirection == RidleyFacing.Left
+                ? RidleyBodySegment.TurnFromLeftToRight
+                : RidleyBodySegment.TurnFromRightToLeft,
+            NorfairRidleyMotionDefinitions.TurnStartUpdates);
+    }
+
+    /// <summary>The hover acceleration divisor of Ridley's health band.</summary>
+    private static int ReadRidleyHealthMovementDivisor(NorfairRidleyState state) => state.HealthBand.HoverDivisor;
 
     /// <summary>Checks the validated pose movement type against Ridley's grabbable states.</summary>
-    internal static bool SamusMovementUsesRidleyGrab(SamusState? samus)
+    internal static bool SamusMovementUsesRidleyGrab(SamusState samus)
     {
-        if (samus is null)
-            return false;
         SamusMovementType movement = SamusPoseMetadata.ReadMovementType(samus);
-        return RidleySamusInteractionDefinitions.CanGrab(movement);
+        return RidleyGrabs.CanGrab(movement);
     }
 
     /// <summary>
-    /// <c>LungeIfPowerBombActiveAndNotHoldingSamus</c> at $A6:BD2C, run before the function on
-    /// every main and even hurt frame. It reads $0CEE, which is set as soon as a power bomb is
+    /// Lunges when a power bomb is active and Ridley is not holding Samus, run before the phase on
+    /// every main and even hurt frame. It reads the power-bomb state, which is set as soon as a power bomb is
     /// laid, so Ridley lunges in the same frame Samus lays one.
     /// </summary>
     internal static void PrepareNorfairRidleyCombatFrame(
-        RidleyEnemyState state,
-        SamusBombProjectileSystem sharedProjectiles)
+        NorfairRidleyState state,
+        SamusBombProjectileSystem samusBombs)
     {
         if (state.FightMode is RidleyFightMode.NotFighting or RidleyFightMode.Dying or RidleyFightMode.PowerBombDodge)
             return;
-        if (!sharedProjectiles.PowerBombExplosion.IsArmed || state.GrabState != RidleyGrabState.Released)
+        if (!samusBombs.PowerBombExplosion.IsArmed || state.GrabState != RidleyGrabState.Released)
             return;
 
-        // Function $B84D resets both tail control words before the lunge.
-        state.TailFunctionIndex = RidleyTailFunction.Neutral;
-        state.TailAngleDelta = 1;
-        state.Function = RidleyAiFunction.NorfairGrabApproach;
+        // The power-bomb lunge resets both tail controls before the lunge.
+        state.Tail.Action = RidleyTailAction.Neutral;
+        state.Tail.SwingStep = RidleyTailDefinitions.SlowNeutralSwing;
+        state.Phase = NorfairRidleyPhase.GrabApproach;
     }
 
     /// <summary>On zero health, makes Ridley intangible and enters the Samus-release death state.</summary>
     private static void StartNorfairRidleyDeathSequence(
-        RoomEnemySlot body,
-        RidleyEnemyState state)
+        RoomEnemyPlace body,
+        NorfairRidleyState state)
     {
         if (body.Health != 0 || state.FightMode == RidleyFightMode.Dying)
             return;
 
         state.FightMode = RidleyFightMode.Dying;
-        body.Properties = body.Properties.With(EnemyProperties.IgnoreSamusCollision);
-        state.Function = RidleyAiFunction.NorfairReleaseSamus;
+        body.Contact = body.Contact.With(EnemyContact.IgnoresSamus);
+        state.Phase = NorfairRidleyPhase.MoveToDeathSpot;
     }
 
     /// <summary>
-    /// $A6:C538 keeps the already-grabbed Samus attached while accelerating Ridley toward
-    /// the four-pixel rectangle centered at (128,328). Reaching it immediately tail-calls
-    /// the roar setup instead of spending a host-only transition frame.
+    /// Keeps the already-grabbed Samus attached while accelerating Ridley toward
+    /// the small rectangle centered on his death spot. Reaching it goes straight on to
+    /// the roar setup instead of spending an extra transition frame.
     /// </summary>
     internal static void TickNorfairRidleyMoveToDeathSpot(
-        RoomEnemySlot body,
-        RidleyEnemyState state)
+        RoomEnemyPlace body,
+        NorfairRidleyState state)
     {
-        NorfairRidleyMovement.MoveNorfairRidleyToward(body, state, new Position16<RoomPixels>(128, 328),
-            RidleyInertiaDefinitions.DeathDivisorIndex, RidleyInertiaDefinitions.DeathReversalBoost);
-        if (CeresRidleyFlight.IsWithinRidleyRectangle(body, new(128, 328), new(4, 4)))
+        NorfairRidleyMovement.MoveNorfairRidleyToward(body, state.Flight, NorfairRidleyArenaDefinitions.DeathSpot,
+            RidleyInertiaDefinitions.DeathDivisor, RidleyInertiaDefinitions.DeathReversalBoost);
+        if (RidleyFlight.IsWithinRectangle(body, NorfairRidleyArenaDefinitions.DeathSpot, NorfairRidleyArenaDefinitions.DeathSpotReach))
             BeginNorfairRidleyDeathRoar(body, state);
     }
 
-    /// <summary>Ports $A6:C53E: select the death-roar list and arm its 32-frame move.</summary>
+    /// <summary>Selects the death-roar animation and arms its move's countdown.</summary>
     internal static void BeginNorfairRidleyDeathRoar(
-        RoomEnemySlot body,
-        RidleyEnemyState state)
+        RoomEnemyPlace body,
+        NorfairRidleyState state)
     {
-        CeresRidleyFlight.StartRidleyProgram(state, body, RidleyBodyProgram.DeathRoar);
-        state.Function = RidleyAiFunction.NorfairDeathExplosions;
-        state.FunctionTimer = NativeCountdown.Start(32);
+        RidleyFlight.StartAnimation(state.Flight, body, RidleyAnimations.DeathRoar);
+        state.Phase = NorfairRidleyPhase.DeathRoar;
+        state.PhaseTimer.LastFor(NorfairRidleyMotionDefinitions.DeathRoarUpdates);
     }
 
-    /// <summary>Ports $A6:BA85: death has priority over power-bomb dodge and ordinary retreat.</summary>
-    private void HandleNorfairRidleyMissedLunge(RoomEnemySlot slot, RidleyEnemyState state)
+    /// <summary>Handles a missed lunge: death has priority over power-bomb dodge and ordinary retreat.</summary>
+    private static void HandleNorfairRidleyMissedLunge(RoomEnemyPlace place, NorfairRidleyState state, SamusPowerBombExplosionState powerBomb)
     {
         if (state.ZeroHealthLungeCount >= RidleyLungeDefinitions.DeathLungeLimit)
         {
-            StartNorfairRidleyDeathSequence(slot, state);
-            BeginNorfairRidleyDeathRoar(slot, state);
+            StartNorfairRidleyDeathSequence(place, state);
+            BeginNorfairRidleyDeathRoar(place, state);
             return;
         }
-        if (_audio.PowerBomb is { IsArmed: true })
+        if (powerBomb.IsArmed)
         {
-            state.Function = RidleyAiFunction.NorfairReturnToArena;
-            TickNorfairRidleyPowerBombDodge(slot, state);
+            state.Phase = NorfairRidleyPhase.PowerBombDodge;
+            TickNorfairRidleyPowerBombDodge(place, state, powerBomb);
             return;
         }
-        state.Function = RidleyAiFunction.NorfairHoverSetup;
-        state.TailWhipRequest = 1;
+        state.Phase = NorfairRidleyPhase.HoverSetup;
+        state.Tail.Whip.Give();
     }
 
-    /// <summary>Ports $A6:BD4E, the power-bomb branch of missed-lunge recovery.</summary>
-    internal void TickNorfairRidleyPowerBombDodge(RoomEnemySlot slot, RidleyEnemyState state)
+    /// <summary>Recovers from a missed lunge with a Power Bomb out.</summary>
+    /// <param name="place">Ridley's body.</param>
+    /// <param name="state">Ridley's state.</param>
+    /// <param name="bomb">The power bomb explosion of the pass's bombs, which Ridley dodges while it is armed.</param>
+    internal static void TickNorfairRidleyPowerBombDodge(RoomEnemyPlace place, NorfairRidleyState state, SamusPowerBombExplosionState bomb)
     {
-        if (_audio.PowerBomb is not { IsArmed: true } bomb)
+        if (!bomb.IsArmed)
         {
             state.FightMode = RidleyFightMode.Fighting;
-            state.Function = state.GrabState == RidleyGrabState.Released
-                ? RidleyAiFunction.NorfairSelectAttack : RidleyAiFunction.NorfairCarrySetup;
+            state.Phase = state.GrabState == RidleyGrabState.Released
+                ? NorfairRidleyPhase.SelectAttack : NorfairRidleyPhase.CarrySetup;
             return;
         }
         state.FightMode = RidleyFightMode.PowerBombDodge;
-        ushort targetX = unchecked((short)(bomb.Position.X - RidleyLungeDefinitions.DodgeSplitX)) >= 0
-            ? RidleyLungeDefinitions.DodgeLeftX : RidleyLungeDefinitions.DodgeRightX;
-        ushort targetY = unchecked((short)(bomb.Position.Y - RidleyLungeDefinitions.DodgeSplitY)) >= 0
-            ? RidleyLungeDefinitions.DodgeUpperY : RidleyLungeDefinitions.DodgeLowerY;
-        NorfairRidleyMovement.MoveNorfairRidleyToward(slot, state, new Position16<RoomPixels>(targetX, targetY), ReadRidleyHealthMovementDivisorIndex(state));
+        Position16<RoomPixels> target = new(
+            bomb.Position.X >= RidleyLungeDefinitions.DodgeSplitX
+                ? RidleyLungeDefinitions.DodgeLeftX : RidleyLungeDefinitions.DodgeRightX,
+            bomb.Position.Y >= RidleyLungeDefinitions.DodgeSplitY
+                ? RidleyLungeDefinitions.DodgeUpperY : RidleyLungeDefinitions.DodgeLowerY);
+        NorfairRidleyMovement.MoveNorfairRidleyToward(place, state.Flight, target, ReadRidleyHealthMovementDivisor(state));
     }
 
-    /// <summary>$A6:B8A9 chooses the next bounce's direction from position and the current seed.</summary>
-    internal void SetRidleyPogoHorizontalDirection(RoomEnemySlot slot, RidleyEnemyState state, SamusState? samus)
+    /// <summary>
+    /// Chooses the next bounce's side from position and the current seed: a bounce that left him no sideways speed heads
+    /// for the arena's centre, one past his movement bounds heads back inside them, and otherwise the seed decides whether
+    /// the bounce heads toward Samus or away.
+    /// </summary>
+    private void SetRidleyPogoHorizontalDirection(RoomEnemyPlace place, NorfairRidleyState state, SamusState samus)
     {
-        if (state.Velocity.X.RawValue == 0)
-            state.Velocity = state.Velocity.WithX(SnesSignedEightEight.FromSignedRaw(SnesLittleEndian.LowByte(slot.Position.X.Whole) < 128 ? (short)192 : (short)-192));
-        bool negative = state.Velocity.X.SignedRawValue < 0;
+        int x = place.Position.X.Whole;
+        if (state.Flight.Velocity.X.IsZero)
+            state.PogoBounce = x < NorfairRidleyArenaDefinitions.CentreX ? HorizontalDirection.Right : HorizontalDirection.Left;
         bool reverse;
-        if ((short)(slot.Position.X.Whole - state.MovementMinimum.X) < 0) reverse = negative;
-        else if ((short)(slot.Position.X.Whole - state.MovementMaximum.X) >= 0) reverse = !negative;
+        if (x < state.Flight.MovementMinimum.X) reverse = state.PogoBounce == HorizontalDirection.Left;
+        else if (x >= state.Flight.MovementMaximum.X) reverse = state.PogoBounce == HorizontalDirection.Right;
         else
         {
-            bool oppositeSigns = ((ushort)(slot.Position.X.Whole - (samus?.Position.X.Whole ?? 0)) ^ state.Velocity.X.RawValue) > short.MaxValue;
-            reverse = oppositeSigns ? _room.Random.Read() < 1365 : _room.Random.Read() >= 1365;
+            HorizontalDirection towardSamus = x < samus.Position.X.Whole ? HorizontalDirection.Right : HorizontalDirection.Left;
+            bool headsAway = RidleyRandomDefinitions.PogoBounceHeadsAwayFromSamus.IsTakenBy(_room.Random.Read());
+            reverse = state.PogoBounce == towardSamus ? headsAway : !headsAway;
         }
-        if (reverse) state.Velocity = state.Velocity.WithX(new SnesSignedEightEight(unchecked((ushort)-state.Velocity.X.RawValue)));
+        if (reverse) state.PogoBounce = state.PogoBounce.Reversed();
     }
 }

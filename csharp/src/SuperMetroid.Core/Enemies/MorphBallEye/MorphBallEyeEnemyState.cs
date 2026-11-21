@@ -1,39 +1,42 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.Artwork;
 namespace SuperMetroid.Core.Enemies.MorphBallEye;
 
 /// <summary>
-/// The state of retail enemy <c>$E6BF</c>. The mount and eye body share a definition, but parameter two's sign selects
-/// their role. The values the cartridge keeps in the enemy's common record are emptied with it when the enemy is killed
-/// (<see cref="ClearWithRecord"/>).
+/// The state of the Morph Ball eye's body. Its beam mount shares the definition and keeps a
+/// <see cref="MorphBallEyeMountState"/> of its own (#2164).
 /// </summary>
 public sealed class MorphBallEyeEnemyState
 {
-    /// <summary>Where the typed animation (#641) resumes, in place of the native instruction pointer.</summary>
-    internal AnimationProgramCursor<MorphBallEyeProgram> Program { get; set; }
+    /// <summary>Starts the state in <paramref name="action"/>.</summary>
+    internal MorphBallEyeEnemyState(MorphBallEyeAction action) => Action = action;
+
+    /// <summary>The animation the enemy plays and where it stands in it (#1600): the eyelid's.</summary>
+    internal AnimationPlayback<MorphBallEyeSegment> Playback { get; set; }
 
     /// <summary>
-    /// Whether the eye is activated (<c>Eye.activatedFlag</c>): set once the beam object has initialized, cleared once
+    /// The pose the open eye looks along while it tracks Samus (#2070), chosen from its angle on each update it tracks; null
+    /// while its eyelid animation shows instead.
+    /// </summary>
+    internal EnemyFrameId? Aim { get; set; }
+
+    /// <summary>
+    /// Whether the eye is activated: set once its beam appears, cleared once
     /// the body starts closing. The beam keeps cycling its colours only while it is set.
     /// </summary>
     public bool IsActivated { get; internal set; }
 
     /// <summary>
-    /// Zero-up, clockwise, 1/256-turn aim angle.
+    /// The aim angle, zero up and turning clockwise.
     /// </summary>
-    public SnesAngle Angle { get; internal set; }
+    public RotationAngle Angle { get; internal set; }
 
-    /// <summary>Activation/deactivation countdown.</summary>
-    public NativeCountdown FunctionTimer { get; internal set; }
+    /// <summary>
+    /// The updates left of the eye's opening or closing, the one it ends on included: each starts at
+    /// <see cref="MorphBallEyeWatchDefinitions.TransitionDuration"/>, and the update that takes it to zero ends it (#2340).
+    /// </summary>
+    public UpdateCountdown ActionTimer { get; internal set; } = UpdateCountdown.Ended();
 
-    /// <summary>Indirect bank-$A8 function word; none once a kill has emptied the record.</summary>
-    public MorphBallEyeAiFunction? Function { get; internal set; }
-
-    /// <summary>Empties the values the cartridge keeps in the enemy's common record.</summary>
-    internal void ClearWithRecord()
-    {
-        IsActivated = false;
-        Angle = SnesAngle.FromTableIndex(0);
-        FunctionTimer = NativeCountdown.Start(0);
-        Function = null;
-    }
+    /// <summary>The action the eye performs.</summary>
+    public MorphBallEyeAction Action { get; internal set; }
 }

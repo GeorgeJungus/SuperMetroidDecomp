@@ -1,47 +1,53 @@
+using SuperMetroid.Core.Assets;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.AssetExtraction.Frontend.Cinematics;
 using SuperMetroid.Tooling;
 using System.Text.Json;
-using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.Cartridge;
 using static SuperMetroid.Verification.Frontend.Intro.IntroCinematicArtworkVerification;
 using static SuperMetroid.Verification.Frontend.Intro.IntroRinkaSpriteArtworkVerification;
 using static SuperMetroid.Verification.Frontend.Map.MapSpritesVerification;
-using static SuperMetroid.Verification.Harness.RetailGameFixtureVerification;
 using SuperMetroid.Core.Frontend.Intro;
 using SuperMetroid.Core.Frontend.Intro.Artwork;
-using SuperMetroid.AssetExtraction.Installation;
 using SuperMetroid.Core.Rendering;
+using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.AssetExtraction.Frontend.Intro;
+using SuperMetroid.AssetExtraction.Frontend.Intro.Artwork;
 
 namespace SuperMetroid.Verification.Frontend.Intro;
 
 /// <summary>Checks installed scientist and delivered-Baby sprites in intro scenes against native OAM.</summary>
 internal static class IntroScientistSpriteArtworkVerification
 {
-    /// <summary>Compares ten frames, an edited delivery-scene override, rebinding, and missing-frame rejection.</summary>
-    internal static void VerifyIntroScientistSpriteArtwork(SuperMetroidAddressSpace bus,
-        IntroCinematicArtworkCatalog stock, GameInstallation installation)
+    /// <summary>Compares six frames and the live examination actor with native OAM, and checks missing-frame rejection.</summary>
+    internal static void VerifyIntroScientistSpriteArtwork(CartridgeImportAddressSpace bus,
+        ImportIntroCinematicArtwork stock)
     {
         const ushort x = 120;
-        ushort palette = IntroBabyActorDefinitions.DeliveredBaby.PaletteBits;
-        foreach (IntroSpriteFrameDefinition definition in
+        PictureShade palette = IntroShades.Drawn(IntroBabyActorDefinitions.DeliveredBaby.Colouring);
+        ushort paletteBits = SnesObjAttributeWord.Create(0, IntroDrawnShadeChecks.InstalledRow(palette), 0).PaletteBits;
+        foreach (CinematicSpriteFrameDefinition definition in
             IntroScientistSpriteDefinitions.Frames)
         {
             foreach (ushort y in new ushort[] { 0x0048, 0xfff8 })
             {
                 bool onScreen =
-                    ((y & CinematicSpriteDrawDefinitions.OriginYHighByteMask)) == 0;
-                int source = (int)new SnesAddress(IntroCinematicRomData.Banks.Spritemaps,
-                    definition.Pointer);
+                    (short)y >= 0;
+                int source = (int)new SnesAddress(IntroCinematicSourceDefinitions.SpritemapBank,
+                    CinematicSpritemapSources.Of(definition.Pose));
                 var native = new OamBuffer();
                 native.BeginFrame();
                 if (onScreen)
-                    DrawImportedSpritemap(bus, native, source, new(x, y), palette);
+                    DrawImportedSpritemap(bus, native, source, new(x, y), paletteBits);
                 else
-                    DrawImportedSpritemap(bus, native, source, new(x, y), palette, originIsOnScreen: false);
+                    DrawImportedSpritemap(bus, native, source, new(x, y), paletteBits, originIsOnScreen: false);
                 native.FinalizeFrame();
                 var installed = ScreenSpritesFixtures.Blank();
                 installed.BeginFrame();
-                stock.ScientistSprites.Draw(definition.Pointer, installed, new(x, y),
-                    palette, onScreen);
+                CinematicSheetFixtures.Drawer(stock.Sprites.Scientist).Draw(definition.Pose, installed, Offset16<ScreenPixels>.Wrapped(x, y),
+                    palette);
                 installed.FinalizeFrame();
                 AssertTrue(installed.ImageEquals(native) &&
                         installed.LastFinalizedSpriteCount == native.LastFinalizedSpriteCount,
@@ -49,49 +55,17 @@ internal static class IntroScientistSpriteArtworkVerification
             }
         }
 
-        Directory.CreateDirectory(installation.IntroCinematicOverrideDirectory);
-        string name = IntroScientistSpriteFormat.FileName;
         IntroScientistSpriteDocument document =
             RequiredJson.Deserialize<IntroScientistSpriteDocument>(
-                File.ReadAllBytes(Path.Combine(installation.IntroCinematicDirectory, name)),
+                File.ReadAllBytes(Path.Combine(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.IntroCinematicDirectoryName), IntroScientistSpriteFormat.FileName)),
                 new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-        document.Frames["delivered-baby-1"] = document.Frames["delivered-baby-1"]
-            .Select(part => part with { OffsetX = part.OffsetX + 1 }).ToArray();
-        string overridePath = Path.Combine(installation.IntroCinematicOverrideDirectory, name);
-        using (var output = File.Create(overridePath))
-            IntroScientistSpritePresentation.Write(output, document);
-        IntroCinematicArtworkCatalog edited = installation.LoadIntroCinematicArt();
 
         var guarded = NewIntroArtworkSourceReadGuard(bus, IntroArtworkSources.IntroScientistSprites);
-        var stockState = CreateRetailIntroFixture(characterArtwork: stock);
-        var editedState = CreateRetailIntroFixture(characterArtwork: edited);
-        foreach (IntroCinematicState state in new[] { stockState, editedState })
-        {
-            state.SetupFirstIllustratedPage();
-            state.SetupMotherBrainFlashback();
-            state.SetupBabyDiscoveryCrossfade();
-            state.SetupBabyMetroidDelivery();
-            for (int frame = 0; frame < 128 &&
-                state.Phase == IntroCinematicPhase.BabyMetroidDeliveryCrossfade; frame++)
-                state.StepBabyMetroidDeliveryCrossfade();
-            AssertEqual(IntroCinematicPhase.BabyMetroidDelivery, state.Phase,
-                "scientist sprite probe reached the lit delivery scene");
-            var scientist = state.CurrentScientistCutscene;
-            (scientist ?? throw new InvalidOperationException("Verification requires scientist.")).Step(0, introCrossfadeTimer: 0x007f);
-        }
-        Rgba32[] stockPixels = stockState.RenderScientistCutscene();
-        Rgba32[] editedPixels = editedState.RenderScientistCutscene();
-        AssertTrue(!stockPixels.SequenceEqual(editedPixels),
-            "scientist sprite override changes visible delivery-scene pixels");
-        stockState.BindCharacterArtwork(edited);
-        AssertTrue((stockState.RenderScientistCutscene()).SequenceEqual(editedPixels),
-            "restored scientist scene rebinds selected baby artwork");
-
         var examination = IntroScientistCutsceneState.CreateExamination();
-        examination.Step(0, introCrossfadeTimer: 0x007f);
+        examination.Step(new IntroCrossfadeTick(IntroCrossfadeScene.Narration, IntroCrossfadeScene.Laboratory, 1));
         var installedExamination = ScreenSpritesFixtures.Blank();
         installedExamination.BeginFrame();
-        examination.Draw(installedExamination, stock.ScientistSprites);
+        examination.Draw(installedExamination, CinematicSheetFixtures.Drawer(stock.Sprites.Scientist));
         installedExamination.FinalizeFrame();
         var nativeExamination = new OamBuffer();
         nativeExamination.BeginFrame();
@@ -100,14 +74,14 @@ internal static class IntroScientistSpriteArtworkVerification
         AssertTrue(installedExamination.ImageEquals(nativeExamination),
             "installed examination actor preserves live native OAM");
         AssertEqual(0, guarded.ForbiddenReadAttempts,
-            "production scientist scenes never reread ten native spritemaps");
+            "production scientist scenes never reread six native spritemaps");
 
-        document.Frames.Remove("delivered-baby-1");
+        document.Frames.Remove("delivered-baby-pulse-low");
         AssertThrows<InvalidDataException>(() =>
         {
             using var malformed = new MemoryStream();
             IntroScientistSpritePresentation.Write(malformed, document);
-        }, "scientist sprite artwork rejects a missing named frame");
-        File.Delete(overridePath);
+            _ = IntroScientistSpritePresentation.Load(new MemoryStream(malformed.ToArray(), writable: false));
+        }, "scientist sprite artwork rejects a missing named frame on read");
     }
 }

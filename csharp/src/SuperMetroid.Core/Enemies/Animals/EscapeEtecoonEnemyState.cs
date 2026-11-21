@@ -1,30 +1,44 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 namespace SuperMetroid.Core.Enemies.Animals;
 
-/// <summary>
-/// The state of the escape Etecoon (<c>$B3:E655-$E730</c>). Its walking velocity and pre-instruction are values the
-/// cartridge keeps in the enemy's common record, so a kill empties them with that record
-/// (<see cref="ClearWithRecord"/>).
-/// </summary>
+/// <summary>The state of the escape Etecoon.</summary>
 public sealed class EscapeEtecoonEnemyState
 {
-    /// <summary>The actor's typed program cursor, in place of its native instruction-list pointer.</summary>
-    internal AnimationProgramCursor<EscapeEtecoonProgram> Program { get; set; }
+    /// <summary>Starts the state in <paramref name="action"/>.</summary>
+    internal EscapeEtecoonEnemyState(EscapeEtecoonAction action) => Action = action;
 
+    /// <summary>The animation the enemy plays and where it stands in it (#1600).</summary>
+    internal AnimationPlayback<EscapeEtecoonSegment> Playback { get; set; }
+
+
+    /// <summary>The way the Etecoon walks (#2369); a wall turns it around.</summary>
+    public HorizontalDirection Direction { get; private set; }
+
+    /// <summary>How far the Etecoon walks each update toward its <see cref="Direction"/>.</summary>
+    private SignedEightEight Speed { get; set; }
+
+    /// <summary>The Etecoon's horizontal velocity: its <see cref="Speed"/> toward its <see cref="Direction"/>.</summary>
+    internal SignedEightEight Velocity => Speed.Toward(Direction);
+
+    /// <summary>What the Etecoon is doing.</summary>
+    public EscapeEtecoonAction Action { get; private set; }
 
     /// <summary>
-    /// The signed 8.8 walking velocity in pixels per update consumed by <c>$B3:E680</c>; only its X is meaningful. A
-    /// wall reverses it by negating it.
+    /// Sets the Etecoon walking toward <paramref name="direction"/> at <paramref name="speed"/>, as its setup does once it
+    /// stays in the room.
     /// </summary>
-    public EightEightVector<RoomPixels> Velocity { get; set; }
-
-    /// <summary>The installed pre-instruction; none once a kill has emptied the record.</summary>
-    public EscapeEtecoonPreInstruction? PreInstruction { get; set; }
-
-    /// <summary>Empties the values the cartridge keeps in the enemy's common record: no velocity and no pre-instruction.</summary>
-    internal void ClearWithRecord()
+    internal void StartWalking(HorizontalDirection direction, SignedEightEight speed)
     {
-        Velocity = default;
-        PreInstruction = null;
+        Direction = direction;
+        Speed = speed;
     }
+
+    /// <summary>Reverses the walk, as a wall does.</summary>
+    internal void TurnAround() => Direction = Direction.Reversed();
+
+    /// <summary>Starts the Etecoon's escape, as its animation's escape cue does.</summary>
+    internal void Escape() => Action = EscapeEtecoonAction.Escaping;
+
+    /// <summary>Starts the Etecoon's gratitude, as its animation's gratitude cue does.</summary>
+    internal void ExpressGratitude() => Action = EscapeEtecoonAction.ExpressingGratitude;
 }

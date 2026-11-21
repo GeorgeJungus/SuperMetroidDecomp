@@ -1,5 +1,4 @@
-﻿using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Animals.Artwork;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
@@ -8,20 +7,20 @@ using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Enemies.Animals;
 
-/// <summary>The escape animals species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>The escape animals species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
 internal sealed class EscapeAnimalsBehavior : IEnemySpecies, IEnemyEntityFactory
 {
     /// <inheritdoc/>
-    public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [.. EscapeAnimalsPartDefinitions.Parts.Keys];
-
-    /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => EscapeAnimalsPartDefinitions.Parts[slot.EnemyDefinitionPointer] switch
+    /// <summary>An escaping Etecoon, from its settings, or the escaping Dachora (#2146).</summary>
+    /// <param name="registrar">The room's registry being composed.</param>
+    public void OfferCreations(EnemySpeciesRegistrar registrar)
     {
-        EscapeAnimalsPart.EtecoonEscape => new EscapeEtecoonEntity(this, slot, common),
-        EscapeAnimalsPart.DachoraEscape => new EscapeDachoraEntity(this, slot, common),
-        _ => throw new InvalidOperationException($"Escape animals do not own {slot.EnemyDefinitionPointer}."),
-    };
+        Ensure.NotNull(registrar).Spawns<EscapeEtecoonSpawnSettings>([EnemyDefinitionId.EtecoonEscape], (occupant, settings, place, common) =>
+            EnemyOccupant.Running(new EscapeEtecoonEntity(this, occupant, place, common, settings)));
+        registrar.Spawns<EnemySpawnSettings>([EnemyDefinitionId.DachoraEscape], (occupant, _, place, common) =>
+            EnemyOccupant.PlacedOnly(new EscapeDachoraEntity(this, occupant, place, common)));
+    }
 
     /// <summary>Provides room events and live Samus state used by both escape-animal branches.</summary>
     private readonly EnemyRoomBinding _room;
@@ -35,216 +34,208 @@ internal sealed class EscapeAnimalsBehavior : IEnemySpecies, IEnemyEntityFactory
         _terrain = terrain;
     }
 
-    /// <summary>Whole-pixel horizontal step used by each Dachora movement-list callback.</summary>
-    private const ushort EscapeDachoraPixelsPerCallback = 6;
-    /// <summary>Lava Y threshold tested by both families' acid-height branch instructions.</summary>
-    private const ushort EscapeAnimalLavaBranchY = 206;
-    /// <summary>One unit of 16.16 downward acceleration applied during Etecoon's exit.</summary>
-    private const int EscapeEtecoonGravity = 1 << 16;
-    /// <summary>Signed 16.16 horizontal speed, 3.5 pixels, used when Etecoon exits without a wall collision.</summary>
-    private const int EscapeEtecoonUncollidedExitSpeed = (7 << 16) / 2;
-
-    /// <summary>Ports <c>EscapeEtecoon_Init</c> at <c>$B3:E6CB</c>.</summary>
-    internal void InitializeEscapeEtecoon(RoomEnemySlot slot)
+    /// <summary>Initializes the escape Etecoon.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal EscapeEtecoonEnemyState InitializeEscapeEtecoon(EscapeEtecoonSpawnSettings escapeEtecoonSpawnSettings, RoomEnemyPlace place)
     {
-        var state = new EscapeEtecoonEnemyState();
-        slot.SetSpeciesState(state, state.ClearWithRecord);
-
-        // Event $0F means the animals already escaped on an earlier visit. Native code
-        // deletes the actor before changing any animation, position, palette, or AI fields.
-        if (HasCrittersEscaped())
-        {
-            slot.Properties = slot.Properties.With(EnemyProperties.Deleted);
-            return;
-        }
-
-        // In the original property vocabulary, $2000 disables ordinary Samus collision and
-        // $0400 marks the actor tangible. In this port those bits retain their independently
-        // observed scheduler/collision meanings as ProcessInstructions and
-        // IgnoreSamusCollision. Raw $8000 remains unnamed because this family never proves
-        // its broader engine-wide meaning.
-        slot.Properties = slot.Properties.With(
-            EnemyProperties.ProcessInstructions | EnemyProperties.IgnoreSamusCollision);
-        slot.Properties = slot.Properties.With(EnemyProperties.SolidToSamus);
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-        slot.PaletteIndex = 0;
-
         EscapeEtecoonInitialization initialization =
-            EscapeEtecoonDefinitions.Initialization(checked((ushort)slot.Spawn.Population.Parameter1));
-        slot.Position = slot.Position.WithWhole(initialization.Position);
-        state.PreInstruction = initialization.PreInstruction;
-        state.Program = AnimationProgramCursor<EscapeEtecoonProgram>.Start(initialization.Program);
-        state.Velocity = initialization.Velocity;
-    }
+            EscapeEtecoons.Initialization(escapeEtecoonSpawnSettings.Role);
+        var state = new EscapeEtecoonEnemyState(initialization.Action);
 
-    /// <summary>Ports <c>EscapeDachora_Init</c> at <c>$B3:EAE5</c>.</summary>
-    internal void InitializeEscapeDachora(RoomEnemySlot slot)
-    {
-        slot.SetSpeciesState(new EscapeDachoraEnemyState());
+        // The critters-escaped event means the animals already escaped on an earlier visit, so the animal leaves the
+        // room before it shows, moves or acts.
         if (HasCrittersEscaped())
         {
-            slot.Properties = slot.Properties.With(EnemyProperties.Deleted);
-            return;
+            place.Presence = place.Presence.With(EnemyPresence.Deleted);
+            return state;
         }
 
-        // Dachora's population already supplies $2400, but the initializer ORs $2000 again.
-        // Expressing the idempotent write documents the executable routine and keeps a
-        // synthetic/debug population faithful to retail initialization.
-        slot.Properties = slot.Properties.With(EnemyProperties.ProcessInstructions);
-        slot.Frame = EnemyFrameId.Empty;
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-        slot.RequireSpeciesState<EscapeDachoraEnemyState>().Program = AnimationProgramCursor<EscapeDachoraProgram>.Start(EscapeDachoraProgram.RunningAroundLowTide);
+        // An escaping animal runs its animation, is left out of the ordinary touch pass against Samus and
+        // stands solid to her.
+        place.Processing = place.Processing.With(EnemyProcessing.Animates);
+        place.Contact = place.Contact.With(EnemyContact.IgnoresSamus | EnemyContact.SolidToSamus);
+        place.AnimationClock.Restart();
+
+        place.Position = place.Position.WithWhole(initialization.Position);
+        state.Playback = new(EscapeEtecoonAnimations.StartingWith(initialization.Animation), AnimationPlace.StartOfAnimation);
+        state.StartWalking(initialization.Direction, initialization.Speed);
+        return state;
     }
 
-    /// <summary>Ports <c>EscapeEtecoon_Main</c> and its complete indirect dispatch.</summary>
-    private void RunEscapeEtecoonMain(
-        RoomEnemySlot slot,
-        EscapeEtecoonEnemyState state,
-        RoomLevelData? level)
+    /// <summary>Initializes the escape Dachora.</summary>
+    /// <returns>The state the Dachora holds from its setup.</returns>
+    internal EscapeDachoraEnemyState InitializeEscapeDachora(RoomEnemyPlace place)
     {
-        switch (state.PreInstruction)
+        var state = new EscapeDachoraEnemyState();
+        if (HasCrittersEscaped())
         {
-            case EscapeEtecoonPreInstruction.Cleared:
+            place.Presence = place.Presence.With(EnemyPresence.Deleted);
+            return state;
+        }
+
+        // Dachora's placement already animates and keeps it from touching Samus; the setup makes it animate again.
+        place.Processing = place.Processing.With(EnemyProcessing.Animates);
+        place.Frame = EnemyFrameId.PointAtOrigin;
+        place.AnimationClock.Restart();
+        state.Playback = new(EscapeDachoraAnimations.RunningAroundLowTide, AnimationPlace.StartOfAnimation);
+        return state;
+    }
+
+    /// <summary>Runs an escaping Etecoon's action.</summary>
+    private void RunEscapeEtecoonMain(
+        RoomEnemyPlace place,
+        EscapeEtecoonEnemyState state,
+        RoomLevelData level)
+    {
+        switch (state.Action)
+        {
+            case EscapeEtecoonAction.ExpressingGratitude:
                 return;
 
-            case EscapeEtecoonPreInstruction.EscapeRight:
-                AddEscapeAnimalX(slot, EscapeEtecoonUncollidedExitSpeed);
+            case EscapeEtecoonAction.Escaping:
+                AddEscapeAnimalX(place, EscapeAnimalMotionDefinitions.EtecoonExitSpeed);
                 return;
 
-            case EscapeEtecoonPreInstruction.WaitForEscapeEvent:
-                // $B3:E670 changes only the list pointer. It deliberately leaves the
-                // existing instruction timer intact, so the new list begins on the same
-                // scheduler boundary the SNES would observe.
+            case EscapeEtecoonAction.AwaitingEscape:
+                // The wait changes only the animation. It deliberately leaves the
+                // existing frame hold intact, so the new animation begins on the same
+                // update boundary the game observes.
                 if (HasCrittersEscaped())
-                    state.Program = AnimationProgramCursor<EscapeEtecoonProgram>.Start(EscapeEtecoonProgram.ExpressGratitudeThenEscape);
+                    state.Playback = new(EscapeEtecoonAnimations.StartingWith(EscapeEtecoonSegment.ExpressGratitudeThenEscape), AnimationPlace.StartOfAnimation);
                 return;
 
-            case EscapeEtecoonPreInstruction.WalkAndFall:
-                RunEscapeEtecoonWalking(slot, state, level);
+            case EscapeEtecoonAction.Walking:
+                RunEscapeEtecoonWalking(place, state, level);
                 return;
 
             default:
-                throw new InvalidDataException(
-                    $"Escape Etecoon pre-instruction {state.PreInstruction?.ToString() ?? "none"} " +
-                    "is not translated.");
+                throw new InvalidDataException($"Escape Etecoon has no behaviour for action {state.Action}.");
         }
     }
 
-    /// <summary>Ports <c>$B3:E680</c>, including its collision-only event branch.</summary>
+    /// <summary>Walks and falls, including the collision-only event branch.</summary>
     private void RunEscapeEtecoonWalking(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         EscapeEtecoonEnemyState state,
-        RoomLevelData? level)
+        RoomLevelData level)
     {
-        if (level is null)
-            throw new InvalidOperationException("Escape Etecoon walking requires room collision data.");
-
-        // The stored speed is signed 8.8; Enemy_MoveRight_IgnoreSlopes receives signed
-        // 16.16, hence the exact eight-bit shift. The event test is inside the collision
-        // branch in the retail routine and must not turn an animal around in open space.
-        int horizontalDisplacement = state.Velocity.X.ToSixteenSixteenDelta().RawValue;
-        if (_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, slot, horizontalDisplacement))
+        // The animal moves horizontally by its speed, ignoring slopes that are not square. The event test is made only
+        // when that move collides, so it never turns an animal around in open space.
+        SignedSixteenSixteen horizontalDisplacement = state.Velocity.ToSixteenSixteenDelta();
+        if (_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, place, horizontalDisplacement))
         {
-            slot.InstructionTimer = NativeCountdown.Start(1);
-            state.Velocity = state.Velocity.ReversedX();
-            state.Program = AnimationProgramCursor<EscapeEtecoonProgram>.Start(HasCrittersEscaped()
-                ? EscapeEtecoonProgram.RunningForEscape
-                : state.Velocity.X.SignedRawValue < 0
-                    ? EscapeEtecoonProgram.RunningLeftLowTide
-                    : EscapeEtecoonProgram.RunningRightLowTide);
+            place.AnimationClock.StepOnNextUpdate();
+            state.TurnAround();
+            state.Playback = new(EscapeEtecoonAnimations.StartingWith(HasCrittersEscaped()
+                ? EscapeEtecoonSegment.RunningForEscape
+                : state.Direction == HorizontalDirection.Left
+                    ? EscapeEtecoonSegment.RunningLeftLowTide
+                    : EscapeEtecoonSegment.RunningRightLowTide), AnimationPlace.StartOfAnimation);
         }
 
-        // Enemy_MoveDown is called even after horizontal collision, and its carry result is
-        // ignored. This one-pixel probe lets the common collision helper settle the actor on
-        // the room's actual floor without introducing a bespoke ground model.
-        _ = _terrain.MoveEnemyVertically(level, slot, EscapeEtecoonGravity);
+        // The animal moves down by its gravity even after meeting a wall, whether or not it meets the floor: the
+        // one-pixel move settles it on the room's floor.
+        _ = _terrain.MoveEnemyVertically(level, place, EscapeAnimalMotionDefinitions.EtecoonGravity);
     }
 
-    /// <summary>Runs an escaping Etecoon's or Dachora's typed program where the enemy instruction interpreter would.</summary>
-    private void AdvanceEscapeAnimal(RoomEnemySlot slot, SamusState? samus)
+    /// <summary>Runs an escaping Etecoon's typed animation where the shared enemy animation would.</summary>
+    internal static void AdvanceEscapeEtecoonTypedAnimation(RoomEnemyPlace place, EscapeEtecoonEnemyState state, EnemyAnimationCueContext context)
     {
-        if (!EnemyProgramAnimation.Expire(slot))
+        if (!place.AnimationClock.Expire())
             return;
-        if (slot.EnemyDefinitionPointer == EnemyDefinitionId.EtecoonEscape)
-        {
-            EscapeEtecoonEnemyState state = slot.RequireSpeciesState<EscapeEtecoonEnemyState>();
-            AnimationProgramCursor<EscapeEtecoonProgram> cursor = state.Program;
-            EnemyProgramAnimation.Run(slot, EscapeEtecoonAnimations.Programs, ref cursor, EscapeEtecoonFrameDefinitions.ShownFrames.Of,
-                (cue, _) => ApplyEscapeEtecoonCue(slot, state, samus, cue));
-            state.Program = cursor;
-            return;
-        }
-        EscapeDachoraEnemyState dachora = slot.RequireSpeciesState<EscapeDachoraEnemyState>();
-        AnimationProgramCursor<EscapeDachoraProgram> dachoraCursor = dachora.Program;
-        EnemyProgramAnimation.Run(slot, EscapeDachoraAnimations.Programs, ref dachoraCursor, EscapeDachoraFrameDefinitions.ShownFrames.Of,
-            (cue, _) => ApplyEscapeDachoraCue(slot, samus, cue));
-        dachora.Program = dachoraCursor;
+        AnimationPlayback<EscapeEtecoonSegment> playback = state.Playback;
+        EnemyAnimationPlayback.Play(place, EscapeEtecoonAnimations.Segments, ref playback,
+            cue => ApplyEscapeEtecoonCue(place, state, context.Samus, cue) is { } target
+                ? new AnimationContinuation<EscapeEtecoonSegment>(EscapeEtecoonAnimations.StartingWith(target), AnimationPlace.StartOfAnimation)
+                : null);
+        state.Playback = playback;
     }
 
-    /// <summary>Carries out one cue of an Etecoon's program, returning the program a branch continues at, or null to run on.</summary>
-    private static EscapeEtecoonProgram? ApplyEscapeEtecoonCue(RoomEnemySlot slot, EscapeEtecoonEnemyState state, SamusState? samus, EscapeEtecoonCue cue)
+    /// <summary>Runs the escaping Dachora's typed animation where the shared enemy animation would.</summary>
+    internal void AdvanceEscapeDachoraTypedAnimation(RoomEnemyPlace place, EscapeDachoraEnemyState state, EnemyAnimationCueContext context)
+    {
+        if (!place.AnimationClock.Expire())
+            return;
+        AnimationPlayback<EscapeDachoraSegment> playback = state.Playback;
+        EnemyAnimationPlayback.Play(place, EscapeDachoraAnimations.Segments, ref playback,
+            cue => ApplyEscapeDachoraCue(place, context.Samus, cue));
+        state.Playback = playback;
+    }
+
+    /// <summary>Carries out one cue of an Etecoon's animation, returning the segment a branch continues at, or null to run on.</summary>
+    private static EscapeEtecoonSegment? ApplyEscapeEtecoonCue(RoomEnemyPlace place, EscapeEtecoonEnemyState state, SamusState samus, EscapeEtecoonCue cue)
     {
         switch (cue)
         {
-            case EscapeEtecoonCue.SetPreInstruction setPreInstruction:
-                state.PreInstruction = setPreInstruction.PreInstruction;
+            case EscapeEtecoonCue.Signal { Kind: EscapeEtecoonCueKind.Escapes }:
+                state.Escape();
                 return null;
-            case EscapeEtecoonCue.Command { Kind: EscapeEtecoonCueKind.ClearPreInstruction }:
-                state.PreInstruction = EscapeEtecoonPreInstruction.Cleared;
+            case EscapeEtecoonCue.Signal { Kind: EscapeEtecoonCueKind.ExpressesGratitude }:
+                state.ExpressGratitude();
                 return null;
-            case EscapeEtecoonCue.GoToIfAcidHigh goToIfAcidHigh:
-                return EscapeAnimalLavaY(samus) >= EscapeAnimalLavaBranchY ? null : goToIfAcidHigh.Target;
+            case EscapeEtecoonCue.LowTideRunStarts lowTide:
+                return IsAcidLow(samus) ? null : HighTideRun(lowTide.Running);
             case EscapeEtecoonCue.Move move:
-                slot.Position = slot.Position.WithWholeX(unchecked((ushort)(slot.Position.X.Whole + move.Offset)));
+                place.Position = place.Position.WithWholeX(place.Position.X.Whole + move.Offset);
                 return null;
             default:
-                throw new InvalidOperationException($"Undefined {nameof(EscapeEtecoonCueKind)} {cue}.");
+                throw new InvalidOperationException($"Undefined {nameof(EscapeEtecoonCue)} {cue}.");
         }
     }
 
-    /// <summary>Carries out one cue of the Dachora's program, returning the program a branch continues at, or null to run on.</summary>
-    private EscapeDachoraProgram? ApplyEscapeDachoraCue(RoomEnemySlot slot, SamusState? samus, EscapeDachoraCue cue)
+    /// <summary>The run an escaping Etecoon starts the way it runs once the rising acid is high (#2167).</summary>
+    private static EscapeEtecoonSegment HighTideRun(HorizontalDirection running) =>
+        running == HorizontalDirection.Left ? EscapeEtecoonSegment.RunningLeftHighTide : EscapeEtecoonSegment.RunningRightHighTide;
+
+    /// <summary>
+    /// Carries out one cue of the Dachora's animation, returning where the rising tide or the critters' escape takes the
+    /// play at a lap's end, or null to run on.
+    /// </summary>
+    private AnimationContinuation<EscapeDachoraSegment>? ApplyEscapeDachoraCue(RoomEnemyPlace place, SamusState samus, EscapeDachoraCue cue)
     {
-        switch (cue.Kind)
+        switch (cue)
         {
-            case EscapeDachoraCueKind.GoToIfAcidHigh:
-                return EscapeAnimalLavaY(samus) >= EscapeAnimalLavaBranchY ? null : cue.Target;
-            case EscapeDachoraCueKind.GoToIfCrittersEscaped:
-                return HasCrittersEscaped() ? cue.Target : null;
-            case EscapeDachoraCueKind.MoveLeft:
-                slot.Position = slot.Position.WithWholeX(unchecked((ushort)(slot.Position.X.Whole - EscapeDachoraPixelsPerCallback)));
+            case EscapeDachoraCue.Move move:
+                place.Position = place.Position.WithWholeX(place.Position.X.Whole + move.Offset);
                 return null;
-            case EscapeDachoraCueKind.MoveRight:
-                slot.Position = slot.Position.WithWholeX(unchecked((ushort)(slot.Position.X.Whole + EscapeDachoraPixelsPerCallback)));
-                return null;
+            case EscapeDachoraCue.LowTideLapEnds lowTide:
+                return IsAcidLow(samus) ? null : RisingTideTakesOver(lowTide.Lap);
+            case EscapeDachoraCue.LapEnds lap:
+                return HasCrittersEscaped() ? EscapeTakesOver(lap.Lap) : null;
             default:
-                throw new InvalidOperationException($"Undefined {nameof(EscapeDachoraCueKind)} {cue.Kind}.");
+                throw new InvalidOperationException($"Undefined {nameof(EscapeDachoraCue)} {cue}.");
         }
     }
 
-    /// <summary>Samples event $0F for Dachora's instruction-list branch and room revisit handling.</summary>
-    private bool HasCrittersEscaped() => _room.Services.Events.Has(EventNumber.CrittersEscaped);
+    /// <summary>
+    /// Where the rising tide takes the escaping Dachora at the end of a low-tide lap the way <paramref name="lap"/> ran
+    /// (#2167): the end of the high-tide lap that way, counting on the laps the low-tide run had left.
+    /// </summary>
+    private static AnimationContinuation<EscapeDachoraSegment> RisingTideTakesOver(HorizontalDirection lap) =>
+        lap == HorizontalDirection.Left ? EscapeDachoraAnimations.HighTideLapsAfterLeftLap : EscapeDachoraAnimations.HighTideLapsAfterRightLap;
 
-    /// <summary>Treats absent Samus/liquid context as the native maximum Y for acid-height branches.</summary>
-    private static int EscapeAnimalLavaY(SamusState? samus) =>
-        samus?.LiquidPhysics.LavaAcidYPosition ?? ushort.MaxValue;
+    /// <summary>
+    /// Where the critters' escape takes the escaping Dachora at the end of a lap the way <paramref name="lap"/> ran (#2167):
+    /// the run for the escape, from its pause after a lap to the left and from its acceleration after one to the right.
+    /// </summary>
+    private static AnimationContinuation<EscapeDachoraSegment> EscapeTakesOver(HorizontalDirection lap) =>
+        lap == HorizontalDirection.Left ? EscapeDachoraAnimations.EscapeAfterLeftLap : EscapeDachoraAnimations.EscapeAfterRightLap;
 
-    /// <summary>Adds a signed 16.16 displacement with native 32-bit wraparound to the actor's X position.</summary>
-    private static void AddEscapeAnimalX(RoomEnemySlot slot, int displacement)
-    {
-        uint fixedPosition = slot.Position.X.RawValue;
-        fixedPosition = unchecked(fixedPosition + (uint)displacement);
-        slot.Position = slot.Position.WithX(SnesFixedPosition.FromRaw(unchecked(fixedPosition)));
-    }
+    /// <summary>Whether the critters have escaped, which both escaping animals read.</summary>
+    private bool HasCrittersEscaped() => _room.Services.Events.Has(StoryEvent.CrittersEscaped);
 
-    /// <summary>Ports the escape Etecoon's main AI.</summary>
-    internal void RunEscapeEtecoonMainAi(RoomEnemySlot slot, IEnemyAiFrame frame) =>
-        RunEscapeEtecoonMain(slot, slot.RequireSpeciesState<EscapeEtecoonEnemyState>(), frame.Level);
+    /// <summary>
+    /// Whether the escaping animals find the acid low: at or below
+    /// <see cref="EscapeAnimalMotionDefinitions.LowAcidSurfaceY"/>, or absent from Samus's room.
+    /// </summary>
+    private static bool IsAcidLow(SamusState samus) =>
+        samus.LiquidPhysics.LavaAcidSurfaceY is not int surface || surface >= EscapeAnimalMotionDefinitions.LowAcidSurfaceY;
 
-    /// <summary>Advances either escape animal's typed animation.</summary>
-    internal void AdvanceEscapeAnimalTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext context) =>
-        AdvanceEscapeAnimal(slot, context.Samus);
+    /// <summary>Moves the animal horizontally by <paramref name="displacement"/>.</summary>
+    private static void AddEscapeAnimalX(RoomEnemyPlace place, SignedSixteenSixteen displacement) =>
+        place.Position = place.Position.WithX(place.Position.X.MovedBy(displacement));
 
+    /// <summary>Runs the escape Etecoon's main AI.</summary>
+    internal void RunEscapeEtecoonMainAi(RoomEnemyPlace place, EscapeEtecoonEnemyState escapeEtecoonEnemyState, IEnemyAiFrame frame) =>
+        RunEscapeEtecoonMain(place, escapeEtecoonEnemyState, frame.Level);
 }

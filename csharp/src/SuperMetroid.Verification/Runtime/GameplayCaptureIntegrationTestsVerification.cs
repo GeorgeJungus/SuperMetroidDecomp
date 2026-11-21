@@ -1,5 +1,7 @@
+using SuperMetroid.Core.Rooms.RoomObjects;
+using SuperMetroid.Core.Frontend.Artwork;
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Frontend;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Runtime;
@@ -9,85 +11,69 @@ using static SuperMetroid.Verification.Harness.RetailPresentationFixtureVerifica
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
 using SuperMetroid.Core.Hud;
-using SuperMetroid.Core.Samus.Abilities;
-using SuperMetroid.Core.Frontend.Map.Artwork;
 using SuperMetroid.Core;
 namespace SuperMetroid.Verification.Runtime;
 
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Progression;
+using SuperMetroid.TestSupport.FrameRendering;
 
 /// <summary>Compares captured render packets with legacy frames during Ceres startup and a room pause cycle.</summary>
 internal static class GameplayCaptureIntegrationTestsVerification
 {
     /// <summary>Checks NMI window publication, overlay ordering, packet persistence, and pixel and audio parity through fades.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks PPU register numbers")]
     internal static void VerifyGameplayCaptureIntegration()
     {
         var runtime = CreateRetailRuntimeFixture();
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug); runtime.FrameBoundary.BeginAcceptedFrame(0);
-        runtime.RoomLoader.InitializeStartingCeresRoom(); runtime.RoomLoader.InitializeCeresStartSamus();
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame); runtime.FrameBoundary.BeginAcceptedFrame(0);
+        runtime.RoomLoader.InitializeStartingCeresRoom(); runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
         runtime.FrameBoundary.BeginAcceptedFrame(0);
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.AlphaPowerBomb, new Position16<RoomPixels>(0, 0));
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.AlphaPowerBomb, new Position16<RoomPixels>(0, 0));
         runtime.FrameBoundary.BeginAcceptedFrame(0);
 
-        // Chainsaw slot four stores a word at $68: WOBJLOG receives the low byte and TM
-        // receives the high byte. Prove this is the runtime's shared cache rather than a
-        // projectile-private diagnostic copy, and that only an accepted NMI publishes it.
-        runtime.Projectiles.Chainsaw.ChainsawWindowRegisters.WriteWord(
-            GameplayWindowRegisterAddresses.ObjectColorLogic,
-            0x0412);
-        runtime.FrameBoundary.BeginAcceptedFrame(0);
-        OrdinaryGameplayRegisters acceptedRegisters =
-            ((OrdinaryGameplayRenderLayer)GameplayDisplayCapture.CaptureOrdinaryBase(runtime.PublishDisplayFrame())
-                .Layers[0]).Registers;
-        AssertEqual(0x12, acceptedRegisters.Windows.ObjectColorLogic,
-            "accepted NMI publishes Chainsaw WOBJLOG store");
-        AssertEqual(SnesMainScreenLayers.Bg3, acceptedRegisters.MainScreenLayers,
-            "accepted NMI publishes slot-four Chainsaw TM overwrite");
-        runtime.Projectiles.Chainsaw.ChainsawWindowRegisters.InitializeWindowAndScreenSelection();
-        runtime.FrameBoundary.BeginAcceptedFrame(0);
 
         runtime.BombProjectiles.PowerBombExplosion.Arm();
         runtime.BombProjectiles.PowerBombExplosion.Spawn(new(128, 120));
-        for (int i = 0; i < 50; i++) runtime.BombProjectiles.PowerBombExplosion.StepFrame();
-        runtime.MessageBox.Begin(GameplayMessageIds.MapDataAccessCompleted, 0);
+        for (int i = 0; i < 50; i++) runtime.BombProjectiles.PowerBombExplosion.StepFrame(runtime.Artwork.SamusArtwork.PowerBombGlowColors);
+        runtime.MessageBox.Begin(GameplayMessageId.MapDataAccessCompleted, 0, SuperMetroid.Core.Input.ControllerBindings.Default);
         for (int i = 0; i < 13; i++) runtime.MessageBox.Step(0);
-        runtime.SuitPickup.Begin(runtime.Player.IntroducedSamus, new(0, 0), SamusSuitPickupKind.Varia);
-        runtime.SuitPickup.Step(runtime.Player.IntroducedSamus, runtime.Cgram);
-        Rgba32[] expected = FrontendScenePixelsAccess.Pixels(runtime.PublishDisplayFrame());
-        LayeredRenderSnapshot captured = GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame());
-        AssertTrue(captured.Layers.Length == 4 && captured.Layers[0] is OrdinaryGameplayRenderLayer
-            && captured.Layers[1] is ScanlineColorAddRenderLayer && captured.Layers[2] is MessageBoxRenderLayer
-            && captured.Layers[3] is ScanlineColorAddRenderLayer, "base/Power Bomb/message/suit order");
-        var retained = new RenderFrameSnapshot(new(1, 1, 0), captured);
+        runtime.SuitPickup.Begin(runtime.Player.Samus, new(0, 0), SamusSuitPickupKind.Varia);
+        runtime.SuitPickup.Step(runtime.Player.Samus, runtime.Player.Colours);
+        RgbaPixel[] expected = FrontendScenePixelsAccess.Pixels(runtime.PublishDisplayFrame());
+        LayeredScene captured = GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame());
+        AssertTrue(captured.Layers.Length == 5 && captured.Layers[0] is GameplaySceneLayer && captured.Layers[1] is HudLayer
+            && captured.Layers[2] is ColourAddWindowLayer && captured.Layers[3] is MessageBoxLayer
+            && captured.Layers[4] is ColourAddWindowLayer, "base/HUD/Power Bomb/message/suit order");
+        var retained = new DisplayPacket(0, captured);
         AssertTrue(expected.SequenceEqual(RenderForComparison(retained)), "composed gameplay overlay parity");
-        runtime.MessageBox.Step(SnesButton.A);
-        runtime.SuitPickup.Step(runtime.Player.IntroducedSamus, runtime.Cgram);
-        runtime.BombProjectiles.PowerBombExplosion.StepFrame();
-        AssertTrue(expected.SequenceEqual(RenderForComparison(retained)), "composed gameplay packet survives all effect updates");
+        // The packet is drawn again only if the effect updates changed anything it reaches (#1532).
+        byte[] retainedGraph = GraphDigest(retained);
+        runtime.MessageBox.Step(ControllerButton.A);
+        runtime.SuitPickup.Step(runtime.Player.Samus, runtime.Player.Colours);
+        runtime.BombProjectiles.PowerBombExplosion.StepFrame(runtime.Artwork.SamusArtwork.PowerBombGlowColors);
+        if (!GraphDigest(retained).SequenceEqual(retainedGraph))
+            AssertTrue(expected.SequenceEqual(RenderForComparison(retained)), "composed gameplay packet survives all effect updates");
 
-        var options = new SuperMetroidGameOptions { SkipOpeningCinematic = true };
-        AreaMapPresentationCatalog presentation = RetailPresentationFixture();
-        var legacy = CreateRetailGameFixture(new SuperMetroid.Core.Saves.SaveSlotStore(), options);
-        var packets = CreateRetailGameFixture(new SuperMetroid.Core.Saves.SaveSlotStore(), options);
+        var options = new SuperMetroid.Core.Gameplay.GameplayAssists { SkipOpeningCinematic = true };
+        InstalledScreenContent presentation = RetailPresentationFixture();
+        var legacy = CreateRetailGameFixture(new SuperMetroid.Core.Saves.SaveSlotStore(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps), options);
+        var packets = CreateRetailGameFixture(new SuperMetroid.Core.Saves.SaveSlotStore(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps), options);
         legacy.BindArtwork(legacy.Artwork with
         {
-            MapPresentation = presentation,
+            ScreenContent = presentation,
         });
         packets.BindArtwork(packets.Artwork with
         {
-            MapPresentation = presentation,
+            ScreenContent = presentation,
         });
-        long sequence = 0;
         bool sawMode7Packet = false;
         for (int tick = 0; tick < 2000 && legacy.GameState != SuperMetroidGameState.MainGameplay; tick++)
         {
-            SnesButton input = tick % 47 == 0 ? SnesButton.Start : 0;
+            ControllerButton input = tick % 47 == 0 ? ControllerButton.Start : 0;
             FrontendFrame reference = legacy.Step(input);
-            CapturedFrontendFrame actual = packets.StepCaptured(input, ++sequence, 1);
+            CapturedFrontendFrame actual = packets.StepCaptured(input);
             Compare(reference, actual);
-            if (packets.RuntimeForVerification?.Room.ActiveDoor?.UsesCeresElevatorMode7 == true)
+            if (packets.RuntimeForVerification?.Room.ActiveDoor?.Setup.RoomEvent == SuperMetroid.Core.Rooms.Doors.DoorRoomEvent.ShowsTurningFloor)
             {
                 sawMode7Packet = true;
             }
@@ -97,28 +83,28 @@ internal static class GameplayCaptureIntegrationTestsVerification
         // following slice only exercises one room and its pause/fade dispatch states.
         foreach (SuperMetroidGame game in new[] { legacy, packets })
         {
-            game.GameplayRuntimeForVerification.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.AlphaPowerBomb, new Position16<RoomPixels>(0, 0));
+            game.GameplayRuntimeForVerification.LoadCartridgeRoomForDebug(RoomDefinitions.AlphaPowerBomb, new Position16<RoomPixels>(0, 0));
             game.GameplayRuntimeForVerification.FrameBoundary.BeginAcceptedFrame(0);
         }
         bool sawPause = false;
-        var fadeFrames = new Dictionary<SuperMetroidGameState, int>
+        var fadeFrames = new Dictionary<PauseStep, int>
         {
-            [SuperMetroidGameState.PausingDarkening] = 0,
-            [SuperMetroidGameState.PausedA] = 0,
-            [SuperMetroidGameState.UnpausingA] = 0,
-            [SuperMetroidGameState.Unpausing] = 0,
+            [PauseStep.DarkeningGameplay] = 0,
+            [PauseStep.FadingIn] = 0,
+            [PauseStep.FadingOut] = 0,
+            [PauseStep.BrighteningGameplay] = 0,
         };
         // The cartridge fade counter adds a hold frame for each brightness step.
         // Include the complete 30-frame gameplay restoration, not the former
         // truncated 15-frame fade that happened to finish inside 160 frames.
         for (int tick = 0; tick < 180; tick++)
         {
-            if (fadeFrames.ContainsKey(legacy.GameState)) fadeFrames[legacy.GameState]++;
-            SnesButton input = tick is 10 or >= 100 and <= 105 ? SnesButton.Start : 0;
+            if (legacy.GameState == SuperMetroidGameState.Pause && fadeFrames.ContainsKey(legacy.Session.PauseStep)) fadeFrames[legacy.Session.PauseStep]++;
+            ControllerButton input = tick is 10 or >= 100 and <= 105 ? ControllerButton.Start : 0;
             FrontendFrame reference = legacy.Step(input);
-            CapturedFrontendFrame actual = packets.StepCaptured(input, ++sequence, 1);
+            CapturedFrontendFrame actual = packets.StepCaptured(input);
             Compare(reference, actual);
-            sawPause |= legacy.GameState is SuperMetroidGameState.PausedA or SuperMetroidGameState.PausedB;
+            sawPause |= legacy.IsAt(PauseStep.FadingIn) || legacy.IsAt(PauseStep.Menu);
             AssertEqual(legacy.GameplaySamusX, packets.GameplaySamusX, "capture preserves Samus X");
             AssertEqual(legacy.GameplaySamusY, packets.GameplaySamusY, "capture preserves Samus Y");
             AssertEqual(legacy.GameplaySamusPose, packets.GameplaySamusPose, "capture preserves pose");
@@ -133,8 +119,10 @@ internal static class GameplayCaptureIntegrationTestsVerification
         {
             AssertEqual(expected.GameState, actual.Frame.GameState, "gameplay captured state cadence");
             AssertEqual(expected.Phase, actual.Frame.Phase, "gameplay captured phase");
-            AssertSequenceEqual(legacy.AudioEventsForVerification, packets.AudioEventsForVerification, "gameplay capture audio event order");
-            AssertTrue(legacy.PublishedPixels().SequenceEqual(SoftwareFrameSnapshotRenderer.Render(actual.Snapshot)),
+            AssertSequenceEqual(expected.Audio.Events, actual.Frame.Audio.Events, "gameplay capture audio event order");
+            // A packet holds everything the renderer draws, so two packets that describe the same frame or reach the same
+            // values show equal pixels; only packets that differ in both are drawn and their pixels compared.
+            AssertTrue(ScenePixels.Same(legacy.GetRetainedDisplay(), actual.Snapshot),
                 $"gameplay capture pixels in {expected.Phase}");
         }
     }

@@ -1,7 +1,8 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Cartridge;
 using static SuperMetroid.Verification.Rooms.Doors.DoorDefinitionsVerification;
 using SuperMetroid.Core.Fx;
-using SuperMetroid.Core.Fx.Artwork;
+
+using SuperMetroid.AssetExtraction.Fx;
 
 namespace SuperMetroid.Verification.Fx;
 
@@ -24,20 +25,19 @@ internal static class LookupFxTilemapSourcesVerification
                 "Original read-only type list bounds");
     }
 
-    /// <summary>Compares the seven admitted bank-$8A source addresses and rejects all other 16-bit FX identities.</summary>
+    /// <summary>Compares the seven admitted bank-$8A source addresses and rejects every other room effect type.</summary>
     internal static void VerifyFxTilemapSourceAddresses(ISnesAddressSpace rom)
     {
         var original = OriginalFxTilemapTypes.ToDictionary(type => type,
-            type => 0x8a0000 | ReadVerificationWord(rom, 0x83abf0 + (ushort)type));
+            type => 0x8a0000 | ReadVerificationWord(rom, 0x83abf0 + SuperMetroid.AssetExtraction.CartridgeTables.RoomFxRecordWords.Types.Word(type)));
         original.Add(RoomFxType.TourianEntranceStatue, 0x8a0000 | ReadVerificationWord(rom, 0x83ac16));
-        for (int value = 0; value <= ushort.MaxValue; value++)
+        foreach (RoomFxType type in Enum.GetValues<RoomFxType>())
         {
-            var type = (RoomFxType)value;
             if (original.TryGetValue(type, out int expected))
-                AssertEqual(expected, RoomFxLayer3TilemapFormat.SourceAddress(type), "Original page pointer");
+                AssertEqual(expected, RoomFxLayer3TilemapSources.Page(type).Value, "Original page pointer");
             else
-                AssertThrows<InvalidDataException>(() => RoomFxLayer3TilemapFormat.SourceAddress(type),
-                    "All unsupported ushort identities reject, including odd types");
+                AssertThrows<InvalidDataException>(() => RoomFxLayer3TilemapSources.Page(type).Value,
+                    $"room effect type {type} shows no page");
         }
     }
 }

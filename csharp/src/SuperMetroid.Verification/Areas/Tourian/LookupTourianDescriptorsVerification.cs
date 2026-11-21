@@ -1,9 +1,11 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Fx;
+using SuperMetroid.AssetExtraction.Cartridge;
 using static SuperMetroid.Verification.Fx.AnimatedTileInstructionCodesVerification;
 using static SuperMetroid.Verification.Rooms.Doors.DoorDefinitionsVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Areas.Tourian;
 using SuperMetroid.Core.Fx;
+using SuperMetroid.AssetExtraction.Areas.Tourian;
 
 namespace SuperMetroid.Verification.Areas.Tourian;
 
@@ -29,45 +31,46 @@ internal static class LookupTourianDescriptorsVerification
     private static void VerifyTourianStatueObjectDomain()
     {
         AssertTrue(OriginalTourianObjects.SequenceEqual(
-            TourianStatueAnimatedTileMechanicsDefinitions.All.Select(x => (ushort)x.ObjectPointer)),
+            TourianStatueAnimatedTilePrograms.All.Select(x => FxNativeWords.AnimatedTileObjects.Word(TourianStatueAnimatedTilePrograms.ObjectOf(x.Statue)))),
             "Original statue descriptor enumeration order");
         var original = OriginalTourianObjects.ToHashSet();
-        foreach (AnimatedTileObject header in Enum.GetValues<AnimatedTileObject>())
+        foreach (BlockAnimation header in Enum.GetValues<BlockAnimation>())
         {
-            ushort pointer = (ushort)header;
-            bool found = TourianStatueAnimatedTileMechanicsDefinitions.TryResolveObjectHeader(header, out var definition);
+            ushort pointer = FxNativeWords.AnimatedTileObjects.Word(header);
+            bool found = TourianStatueNativeWords.TryResolveStatue(header, out var definition);
             AssertEqual(original.Contains(pointer), found, "Complete statue object identity domain");
-            if (found) AssertEqual(pointer, (ushort)(definition ?? throw new InvalidOperationException("Verification requires definition.")).ObjectPointer, "Selected statue identity");
+            if (found) AssertEqual(pointer, FxNativeWords.AnimatedTileObjects.Word(TourianStatueAnimatedTilePrograms.ObjectOf((definition ?? throw new InvalidOperationException("Verification requires definition.")).Statue)), "Selected statue identity");
             else AssertTrue(definition is null, "Unknown statue preserves false/null contract");
         }
         foreach (ushort undefined in UndefinedAnimatedTileObjects)
             AssertThrows<InvalidOperationException>(
-                () => TourianStatueAnimatedTileMechanicsDefinitions.TryResolveObjectHeader((AnimatedTileObject)undefined, out _),
+                () => TourianStatueNativeWords.TryResolveStatue((BlockAnimation)undefined, out _),
                 "Undefined statue object is rejected at the typed boundary");
     }
 
-    /// <summary>Compares each statue's transfer byte count with the second word of its native header.</summary>
+    /// <summary>Compares the import's statue picture size with the second word of each statue's native header.</summary>
     private static void VerifyTourianStatueTransferSizes(ISnesAddressSpace rom)
     {
         foreach (ushort header in OriginalTourianObjects)
-            AssertEqual(HeaderWord(rom, header, 1), Resolve(header).TransferByteCount, "Original statue transfer size");
+            AssertEqual(HeaderWord(rom, header, 1), RoomFxBlockAnimationPictures.TourianStatuePictureByteCount(Resolve(header).Statue),
+                "Original statue transfer size");
     }
 
     /// <summary>Compares each statue's encoded VRAM destination with the third word of its native header.</summary>
     private static void VerifyTourianStatueVramDestinations(ISnesAddressSpace rom)
     {
         foreach (ushort header in OriginalTourianObjects)
-            AssertEqual(HeaderWord(rom, header, 2), Resolve(header).EncodedVramDestination, "Original statue VRAM destination");
+            AssertEqual(HeaderWord(rom, header, 2), AnimatedTileVramDestinations.WordOf(TourianStatueAnimatedTilePrograms.ObjectOf(Resolve(header).Statue)), "Original statue VRAM destination");
     }
 
     /// <summary>Word <paramref name="index"/> of the native animated-tile object header at <paramref name="header"/>.</summary>
     private static ushort HeaderWord(ISnesAddressSpace rom, ushort header, int index) =>
-        ReadVerificationWord(rom, RoomFxRomData.Banks.AnimatedTiles | (header + index * sizeof(ushort)));
+        ReadVerificationWord(rom, RoomFxNativeSources.AnimatedTilesBank | (header + index * sizeof(ushort)));
 
-    /// <summary>The production definition for a native statue header, which must resolve.</summary>
-    internal static TourianStatueAnimatedTileProgramDefinition Resolve(ushort header)
+    /// <summary>The production animation of the statue a native statue header copies the pictures of, which must resolve.</summary>
+    internal static TourianStatueAnimationDefinition Resolve(ushort header)
     {
-        AssertTrue(TourianStatueAnimatedTileMechanicsDefinitions.TryResolveObjectHeader((AnimatedTileObject)header,
+        AssertTrue(TourianStatueNativeWords.TryResolveStatue(FxNativeWords.AnimatedTileObjects.Decode(header, "animated-tile object"),
             out var definition), "Native statue descriptor resolves");
         return definition ?? throw new InvalidOperationException("Verification requires definition.");
     }

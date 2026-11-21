@@ -1,76 +1,65 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using CK = SuperMetroid.Core.Enemies.Projectiles.EnemyProjectileCommonCueKind;
-using P = SuperMetroid.Core.Enemies.Chozo.ChozoTourianDustProgram;
+using P = SuperMetroid.Core.Enemies.Chozo.ChozoTourianDustSegment;
 using SuperMetroid.Core.Enemies.Projectiles;
 
 namespace SuperMetroid.Core.Enemies.Chozo;
 
 /// <summary>
-/// The Wrecked Ship Chozo's footstep and explosion dust and the Tourian statue's descent dust (#641), in place of their bank-$86 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="ChozoTourianDustFrame"/> pose and each command becomes a <see cref="EnemyProjectileCommonCue"/> with its typed operands.
+/// The Wrecked Ship Chozo's footstep dust and the Tourian statue's descent dust (#641). Each
+/// frame shows a <see cref="EnemyProjectileFrameId"/> and each cue is a <see cref="EnemyProjectileCommonCue"/> with the values it acts on.
 /// </summary>
 internal static class ChozoTourianDustAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<ChozoTourianDustProgram, ChozoTourianDustFrame, EnemyProjectileCommonCue> Programs { get; } = new(
-        new Dictionary<ChozoTourianDustProgram, AnimationProgramStep<ChozoTourianDustProgram, ChozoTourianDustFrame, EnemyProjectileCommonCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<ChozoTourianDustSegment, EnemyProjectileFrameId, EnemyProjectileCommonCue> Segments { get; } = new(
+        new Dictionary<ChozoTourianDustSegment, AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue>[]>
     {
         [P.Footsteps] =
         [
-            Cue(new EnemyProjectileCommonCue.Scatter(Spread: new(Range: new(15, 15), Center: new(0, 3)))),
-            Show(0, 2),
-            Show(1, 2),
-            Show(2, 2),
-            Show(3, 2),
-            Cue(new EnemyProjectileCommonCue.Command(CK.Delete)),
-            Hold,
-        ],
-        [P.SpikeClearingExplosions] =
-        [
-            Cue(new EnemyProjectileCommonCue.Scatter(Spread: new(Range: new(15, 15), Center: new(0, 3)))),
-            Show(4, 5),
-            Show(5, 5),
-            Show(6, 5),
-            Show(7, 5),
-            Show(8, 5),
-            Show(9, 5),
-            Cue(new EnemyProjectileCommonCue.Command(CK.Delete)),
-            Hold,
+            Cue(new EnemyProjectileCommonCue.Scatter(Spread: new(Span: new(16, 16), Center: new(0, 3)))),
+            .. PuffToCloud,
+            Cue(new EnemyProjectileCommonCue.Signal(CK.Delete)),
         ],
         [P.TourianDescentDust] =
         [
-            SetCounter(64),
-            FallInto(P.TourianDescentDustLoop),
+            Cue(new EnemyProjectileCommonCue.Signal(CK.ReturnToOrigin)),
+            Cue(new EnemyProjectileCommonCue.Scatter(Spread: new(Span: new(64, 4), Center: new(0, 0)))),
+            .. PuffToCloud,
         ],
-        [P.TourianDescentDustLoop] =
+        [P.TourianDescentDustEnd] =
         [
-            Cue(new EnemyProjectileCommonCue.Command(CK.ReturnToOrigin)),
-            Cue(new EnemyProjectileCommonCue.Scatter(Spread: new(Range: new(63, 3), Center: new(0, 0)))),
-            Show(10, 2),
-            Show(11, 2),
-            Show(12, 2),
-            Show(13, 2),
-            RepeatWhileCounting(P.TourianDescentDustLoop),
-            Cue(new EnemyProjectileCommonCue.Command(CK.Delete)),
-            Hold,
+            Cue(new EnemyProjectileCommonCue.Signal(CK.Delete)),
         ],
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<ChozoTourianDustProgram, ChozoTourianDustFrame, EnemyProjectileCommonCue> Show(int pose, int duration) => AnimationProgramStep<ChozoTourianDustProgram, ChozoTourianDustFrame, EnemyProjectileCommonCue>.Show(new(pose), duration);
+    /// <summary>The dust's puff growing to a dense cloud, two updates a picture, which both the footsteps and the descent raise.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue>[] PuffToCloud =>
+    [
+        Show(EnemyProjectileFrameId.ChozoDustPuff, 2),
+        Show(EnemyProjectileFrameId.ChozoDustPuffPair, 2),
+        Show(EnemyProjectileFrameId.ChozoDustPuffTrio, 2),
+        Show(EnemyProjectileFrameId.ChozoDustCloudsDense, 2),
+    ];
+
+    /// <summary>How many puffs the Tourian statue's descent dust raises before it is deleted.</summary>
+    private const int DescentDustPuffs = 64;
+
+    /// <summary>The animation that starts at each segment an owner can start or restart at: the footstep dust's.</summary>
+    internal static IReadOnlyDictionary<ChozoTourianDustSegment, Animation<ChozoTourianDustSegment>> StartingAt { get; } = new Dictionary<ChozoTourianDustSegment, Animation<ChozoTourianDustSegment>>
+    {
+        [P.Footsteps] = new([Segments.Whole(P.Footsteps)], AnimationEnd.Holds),
+    };
+
+    /// <summary>
+    /// The dust the Tourian statue raises as it sinks (#2061): sixty-four puffs scattered about its origin, then deleted.
+    /// </summary>
+    internal static Animation<ChozoTourianDustSegment> TourianDescentDust { get; } =
+        new([Segments.Repeated(P.TourianDescentDust, DescentDustPuffs), Segments.Whole(P.TourianDescentDustEnd)], AnimationEnd.Holds);
+
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue> Show(EnemyProjectileFrameId frame, int duration) => new AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue>.Frame(frame, duration);
 
     /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<ChozoTourianDustProgram, ChozoTourianDustFrame, EnemyProjectileCommonCue> Cue(EnemyProjectileCommonCue cue) => AnimationProgramStep<ChozoTourianDustProgram, ChozoTourianDustFrame, EnemyProjectileCommonCue>.Publish(cue);
-
-    /// <summary>Loads the loop counter with <paramref name="count"/>.</summary>
-    private static AnimationProgramStep<ChozoTourianDustProgram, ChozoTourianDustFrame, EnemyProjectileCommonCue> SetCounter(int count) => AnimationProgramStep<ChozoTourianDustProgram, ChozoTourianDustFrame, EnemyProjectileCommonCue>.SetCounter(count);
-
-    /// <summary>Repeats from <paramref name="program"/> while the loop counter counts down.</summary>
-    private static AnimationProgramStep<ChozoTourianDustProgram, ChozoTourianDustFrame, EnemyProjectileCommonCue> RepeatWhileCounting(ChozoTourianDustProgram program) => AnimationProgramStep<ChozoTourianDustProgram, ChozoTourianDustFrame, EnemyProjectileCommonCue>.RepeatWhileCounting(program);
-
-    /// <summary>Runs on into <paramref name="program"/>, authored next.</summary>
-    private static AnimationProgramStep<ChozoTourianDustProgram, ChozoTourianDustFrame, EnemyProjectileCommonCue> FallInto(ChozoTourianDustProgram program) => AnimationProgramStep<ChozoTourianDustProgram, ChozoTourianDustFrame, EnemyProjectileCommonCue>.FallInto(program);
-
-    /// <summary>Holds the last frame, as the native sleep does.</summary>
-    private static AnimationProgramStep<ChozoTourianDustProgram, ChozoTourianDustFrame, EnemyProjectileCommonCue> Hold => AnimationProgramStep<ChozoTourianDustProgram, ChozoTourianDustFrame, EnemyProjectileCommonCue>.Hold;
+    private static AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue> Cue(EnemyProjectileCommonCue cue) => new AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue>.Event(cue);
 }

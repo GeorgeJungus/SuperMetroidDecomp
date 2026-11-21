@@ -1,6 +1,6 @@
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Skree;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.World;
 
 namespace SuperMetroid.Verification.Enemies.Skree;
@@ -11,4 +11,4 @@ namespace SuperMetroid.Verification.Enemies.Skree;
 /// <param name="Third">The third.</param>
 /// <param name="Fourth">The fourth.</param>
 /// <param name="Fifth">The fifth.</param>
-internal readonly record struct SkreeMetareeBehaviorCreateResult(RoomEnemySystem First, RoomEnemySlot Second, Func<AnimationProgramCursor<SkreeMetareeProgram>> Third, Action<SkreeMetareeProgram> Fourth, Func<bool> Fifth);
+internal readonly record struct SkreeMetareeBehaviorCreateResult(RoomEnemySystem First, RoomEnemyPlace Second, Func<AnimationPlayback<SkreeMetareeSegment>> Third, Action<SkreeMetareeSegment> Fourth, Func<bool> Fifth);

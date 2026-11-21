@@ -1,48 +1,37 @@
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Puyo;
 namespace SuperMetroid.Verification.Enemies.Puyo;
-using SuperMetroid.Verification.Harness;
-using SuperMetroid.Core.World;
 
-/// <summary>Checks the Puyo state the species owns: the airborne index's two sign-bit restarts and the cleared record.</summary>
+using SuperMetroid.Verification.Harness;
+
+/// <summary>Checks the Puyo state the species owns: the airborne place's two sign-bit restarts.</summary>
 internal static class PuyoOwnedStateVerification
 {
     /// <summary>
     /// Confirms a rising step landing on zero keeps rising, one that passes below zero restarts the fall at zero (the
     /// apex), a falling step that reaches $8000 restarts the fall at zero as the cartridge's sign test does, an
-    /// ordinary falling step accumulates, and a kill empties the values kept in the common record.
+    /// ordinary falling step accumulates.
     /// </summary>
     internal static void VerifyPuyoOwnedState()
     {
-        var hop = new PuyoEnemyState { YSpeedTableIndex = 0x0200 };
-        hop.StepAirborneIndex(0x0200);
-        AssertEqual(new VerifyPuyoOwnedStateCase(0, false), new VerifyPuyoOwnedStateCase(hop.YSpeedTableIndex, hop.Falling), "a rising step landing on zero keeps rising");
-        hop.StepAirborneIndex(0x0200);
-        AssertEqual(new VerifyPuyoOwnedStateCase(0, true), new VerifyPuyoOwnedStateCase(hop.YSpeedTableIndex, hop.Falling), "a rising step below zero is the apex");
-        hop.StepAirborneIndex(0x01c0);
-        AssertEqual(new VerifyPuyoOwnedStateCase(0x01c0, true), new VerifyPuyoOwnedStateCase(hop.YSpeedTableIndex, hop.Falling), "a falling step accumulates");
-        hop.YSpeedTableIndex = 0x7f00;
-        hop.StepAirborneIndex(0x0100);
-        AssertEqual(new VerifyPuyoOwnedStateCase(0, true), new VerifyPuyoOwnedStateCase(hop.YSpeedTableIndex, hop.Falling), "a falling step reaching the sign bit restarts the fall");
-        hop.YSpeedTableIndex = 0x7e00;
-        hop.StepAirborneIndex(0x0100);
-        AssertEqual(new VerifyPuyoOwnedStateCase(0x7f00, true), new VerifyPuyoOwnedStateCase(hop.YSpeedTableIndex, hop.Falling), "a falling step below the sign bit keeps falling");
-
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-        slot.Bind(EnemyDefinitionId.Puyo, slot.Definition);
-        slot.SetSpawnParameter1(5);
-        PuyoBehavior.InitializePuyo(slot);
-        PuyoEnemyState state = enemies.PuyoStates[0]
-            ?? throw new InvalidOperationException("The initialized Puyo has no state.");
-        AssertEqual(null, state.AirborneFunction, "a fresh Puyo has no airborne behaviour");
-        state.HopRecord = 3;
-        state.YSpeedTableIndex = 0x1234;
-        slot.Clear();
-        AssertEqual(new PuyoOwnedStateVerifyPuyoOwnedStateCase(0, 0, 0), new PuyoOwnedStateVerifyPuyoOwnedStateCase(state.HopRecord, state.YSpeedTableIndex, state.HopCooldownTimer.RawValue),
-            "a kill empties the hop record, speed index and cooldown");
-        AssertEqual(null, state.Function, "a kill empties the function");
-        Console.WriteLine("Puyo owned state: the apex, the overlong-fall restart and the cleared record match.");
+        static QuadraticSpeedCurvePlace Place(int twoHundredFiftySixths) => QuadraticSpeedCurvePlace.FromTwoHundredFiftySixthsOfMark(twoHundredFiftySixths);
+        var hop = new PuyoEnemyState(PuyoAction.Rising) { YSpeedCurvePlace = Place(0x0200) };
+        hop.StepAirbornePlace(Place(0x0200));
+        AssertEqual(new VerifyPuyoOwnedStateCase(0, PuyoAction.Rising), new VerifyPuyoOwnedStateCase(hop.YSpeedCurvePlace.InTwoHundredFiftySixthsOfMark, hop.Action), "a rising step landing on zero keeps rising");
+        hop.StepAirbornePlace(Place(0x0200));
+        AssertEqual(new VerifyPuyoOwnedStateCase(0, PuyoAction.Falling), new VerifyPuyoOwnedStateCase(hop.YSpeedCurvePlace.InTwoHundredFiftySixthsOfMark, hop.Action), "a rising step below zero is the apex");
+        hop.StepAirbornePlace(Place(0x01c0));
+        AssertEqual(new VerifyPuyoOwnedStateCase(0x01c0, PuyoAction.Falling), new VerifyPuyoOwnedStateCase(hop.YSpeedCurvePlace.InTwoHundredFiftySixthsOfMark, hop.Action), "a falling step accumulates");
+        hop.YSpeedCurvePlace = Place(0x7f00);
+        hop.StepAirbornePlace(Place(0x0100));
+        AssertEqual(new VerifyPuyoOwnedStateCase(0, PuyoAction.Falling), new VerifyPuyoOwnedStateCase(hop.YSpeedCurvePlace.InTwoHundredFiftySixthsOfMark, hop.Action), "a falling step reaching the sign bit restarts the fall");
+        hop.YSpeedCurvePlace = Place(0x7e00);
+        hop.StepAirbornePlace(Place(0x0100));
+        AssertEqual(new VerifyPuyoOwnedStateCase(0x7f00, PuyoAction.Falling), new VerifyPuyoOwnedStateCase(hop.YSpeedCurvePlace.InTwoHundredFiftySixthsOfMark, hop.Action), "a falling step below the sign bit keeps falling");
+        hop.YSpeedCurvePlace = Place(0x7f00);
+        hop.StepAirbornePlace(Place(0x00ff));
+        AssertEqual(new VerifyPuyoOwnedStateCase(0x7fff, PuyoAction.Falling), new VerifyPuyoOwnedStateCase(hop.YSpeedCurvePlace.InTwoHundredFiftySixthsOfMark, hop.Action), "a falling step to the last place before the sign bit keeps falling");
+        Console.WriteLine("Puyo owned state: the apex and the overlong-fall restart match.");
     }
 
     /// <summary>Runs the focused Puyo owned-state check.</summary>

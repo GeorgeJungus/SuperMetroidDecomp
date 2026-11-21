@@ -1,0 +1,45 @@
+namespace SuperMetroid.Core.Rendering;
+
+/// <summary>
+/// A plane rippled sideways by a sine wave (#1468): every screen line shows the plane at <see cref="BaseScroll"/>, and
+/// each line from <see cref="FirstLine"/> up to <see cref="EndLine"/> is pushed sideways by the wave at that line. The
+/// backend's shader evaluates the wave line by line; nothing keeps a table of lines.
+/// </summary>
+/// <remarks>
+/// The wave's angle at screen line <c>y</c> is <see cref="Phase"/> advanced by <c>y</c> of <see cref="Period"/>'s whole
+/// turn, in the angle's 256 steps rounded down. Its displacement is the game's signed sine sample at that angle
+/// (<see cref="Trigonometry.SignedSine"/>) scaled by <see cref="Amplitude"/>, rounded toward zero, so the ripple has the
+/// shape the game's other sine motion has.
+/// </remarks>
+/// <param name="BaseScroll">
+/// The horizontal scroll every line shows before its displacement, any whole number of pixels: the plane repeats across
+/// its width, so a scroll and the same scroll a whole number of plane widths on show the same lines.
+/// </param>
+/// <param name="Amplitude">The wave's peak displacement.</param>
+/// <param name="Phase">The wave's angle at screen line zero.</param>
+/// <param name="Period">The screen lines of one whole cycle of the wave, at least one.</param>
+/// <param name="FirstLine">The first screen line the wave displaces, 0 through the screen's height.</param>
+/// <param name="EndLine">The screen line after the last the wave displaces, <paramref name="FirstLine"/> through the screen's height.</param>
+public sealed record ScrollWave(int BaseScroll, UnsignedSixteenSixteen Amplitude, TrigonometryAngle Phase, int Period, int FirstLine, int EndLine) : LineScroll
+{
+    /// <summary>The screen lines of one whole cycle of the wave, at least one.</summary>
+    public int Period
+    {
+        get;
+        init => field = Ensure.BetweenInclusive(1, int.MaxValue, value);
+    } = Ensure.BetweenInclusive(1, int.MaxValue, Period);
+
+    /// <summary>The first screen line the wave displaces.</summary>
+    public int FirstLine
+    {
+        get;
+        init => field = Ensure.BetweenInclusive(0, ScreenGeometry.ScreenHeightPixels, value);
+    } = Ensure.BetweenInclusive(0, ScreenGeometry.ScreenHeightPixels, FirstLine);
+
+    /// <summary>The screen line after the last the wave displaces; lines from it down show <see cref="BaseScroll"/>.</summary>
+    public int EndLine
+    {
+        get;
+        init => field = Ensure.BetweenInclusive(FirstLine, ScreenGeometry.ScreenHeightPixels, value);
+    } = Ensure.BetweenInclusive(FirstLine, ScreenGeometry.ScreenHeightPixels, EndLine);
+}

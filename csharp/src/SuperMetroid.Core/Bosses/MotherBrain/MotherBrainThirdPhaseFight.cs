@@ -1,35 +1,37 @@
-﻿namespace SuperMetroid.Core.Bosses.MotherBrain;
+namespace SuperMetroid.Core.Bosses.MotherBrain;
 
 /// <summary>Mother Brain's third phase: recovering, setting up and fighting Samus after the baby cutscene.</summary>
 internal sealed class MotherBrainThirdPhaseFight
 {
-    /// <summary>The state every late-fight phase reads and writes: the body function and its timer, the neck and head programs, the brain's flags and the earthquake, with the walking and posture requests they share.</summary>
+    /// <summary>The late fight's own state, with the walking and standing every late-fight phase shares.</summary>
     private readonly MotherBrainLateFightState _state;
 
+    /// <summary>The encounter the late fight runs, the one owner of the state these phases read and write.</summary>
+    private MotherBrainEnemyState Encounter => _state.Encounter;
+
     /// <summary>Builds the component from the collaborators it uses.</summary>
-    internal MotherBrainThirdPhaseFight(MotherBrainLateFightState state)
+    /// <param name="state">The state every late-fight phase reads and writes.</param>
+    /// <param name="walk">The walk credit of the encounter the sequence is attached to.</param>
+    internal MotherBrainThirdPhaseFight(MotherBrainLateFightState state, MotherBrainWalkCounter walk)
     {
         _state = state;
+        _walk = Ensure.NotNull(walk);
     }
 
     /// <summary>
-    /// Phase-three walking function selected through native long word <c>$7E:801E</c>.
-    /// This is deliberately separate from the visible body instruction list: the function
-    /// decides what Mother Brain wants to do only while the bytecode-owned pose is standing.
+    /// Mother Brain's phase-three walking.
+    /// Apart from the visible body animation, the walking decides what Mother Brain wants to do only while her animated
+    /// pose is standing.
     /// </summary>
     public MotherBrainPhase3WalkingPhase Phase3WalkingPhase { get; private set; } =
         MotherBrainPhase3WalkingPhase.Inactive;
 
-    /// <summary>
-    /// The walk-credit word <c>$7E:780E</c>, which an encounter shares with the sequence it attaches; a standalone
-    /// sequence keeps its own.
-    /// </summary>
-    private MotherBrainWalkCounter _walk = new();
+    /// <summary>The walk credit of the encounter the sequence is attached to, which its walking and shot reactions also read and write.</summary>
+    private readonly MotherBrainWalkCounter _walk;
 
     /// <summary>
-    /// Mother Brain's walk credit (<c>$7E:780E</c>) as the sequence uses it. Ordinary projectiles subtract
-    /// <c>$0100</c>; Hyper Beam subtracts <c>$010A</c>; the walking function adds
-    /// <c>$0020</c> whenever it gets a standing AI call.
+    /// Mother Brain's walk credit as the sequence uses it. Ordinary projectiles and the Hyper Beam each
+    /// subtract their cost, and the walking adds credit on each update she spends standing (<see cref="MotherBrainWalkCredit"/>).
     /// </summary>
     public MotherBrainWalkCredit Phase3WalkCounter
     {
@@ -37,95 +39,92 @@ internal sealed class MotherBrainThirdPhaseFight
         internal set => _walk.Credit = value;
     }
 
-    /// <summary>Current phase-three walking target X in room pixels (<c>$7E:803A</c>), within a pixel of the body's walking range.</summary>
+    /// <summary>Current phase-three walking target X in room pixels, within a pixel of the body's walking range.</summary>
     public int Phase3TargetXPosition { get; private set; }
 
-    /// <summary>Phase-three neck function selected through native long word <c>$7E:801A</c>.</summary>
-    public MotherBrainPhase3NeckPhase Phase3NeckPhase { get; internal set; } =
+    /// <summary>Mother Brain's phase-three neck movement.</summary>
+    internal MotherBrainPhase3NeckPhase Phase3NeckPhase { private get; set; } =
         MotherBrainPhase3NeckPhase.Inactive;
 
-    /// <summary>Signed-underflow timer shared by the two phase-three recoil functions.</summary>
-    public NativeCountdown Phase3NeckFunctionTimer { get; private set; }
+    /// <summary>The wait of her neck's recoil from a Hyper Beam hit (#2469), which its recoil phase runs out.</summary>
+    public BossCountdown HyperBeamRecoilWait { get; } = new();
+
+    /// <summary>The wait of her neck's recovery after a recoil (#2469), which its recovery phase runs out.</summary>
+    public BossCountdown RecoilRecoveryWait { get; } = new();
 
     /// <summary>
-    /// Whether phase-three attacks are suspended (<c>$7E:803E</c>). Hyper Beam recoil sets it
-    /// and the recoil timer clears it before the recovery pose begins.
+    /// Whether phase-three attacks are suspended: while her neck recoils from the Hyper Beam, as its phase records
+    /// (#2560), until the recoil timer ends it before the recovery pose begins.
     /// </summary>
-    public bool Phase3DisableAttacks { get; private set; }
+    public bool Phase3DisableAttacks => Phase3NeckPhase == MotherBrainPhase3NeckPhase.HyperBeamRecoil;
 
     /// <summary>Schedules phase-three inching and two retreat speeds only while the body is standing.</summary>
-    private bool StepPhase3WalkingHandler(MotherBrainRandomSample randomNumberSeed)
+    private void StepPhase3Walk(MotherBrainRandomSample randomNumberSeed)
     {
-        // `$C25A` refuses to call the walking function while body bytecode advertises any
-        // nonzero pose. This makes each request edge-triggered: the requested walk runs to
-        // its standing opcode before the scheduler is allowed to inspect its target again.
-        if (_state.Body.Pose != MotherBrainBodyPose.Standing)
-            return false;
+        // The walking waits while her body shows any pose but standing, so each walk she asks for runs until it
+        // stands her again before the walking looks at its target again.
+        if (Encounter.Pose != MotherBrainBodyPose.Standing)
+            return;
 
         switch (Phase3WalkingPhase)
         {
             case MotherBrainPhase3WalkingPhase.Inactive:
-                return false;
+                return;
 
             case MotherBrainPhase3WalkingPhase.TryToInchForward:
                 if (Phase3WalkCounter.IsEmpty)
                 {
-                    // Zero credit does not merely pause. `$C2A1` chooses a point fourteen
-                    // pixels left, installs the quick-retreat function, and falls into it.
-                    Phase3TargetXPosition = _state.Body.Position.X - 14;
+                    // With no credit left she retreats: she picks a point her retreat's distance left and starts retreating
+                    // quickly in this same update.
+                    Phase3TargetXPosition = _state.BodyPosition.X - MotherBrainLateFightDefinitions.Phase3RetreatPixels;
                     Phase3WalkingPhase = MotherBrainPhase3WalkingPhase.RetreatQuickly;
                     goto case MotherBrainPhase3WalkingPhase.RetreatQuickly;
                 }
 
-                // Native ADC/CMP is unsigned here. A wrapped counter can therefore spend
-                // more calls below `$0100`; no host integer widening or saturation belongs.
-                Phase3WalkCounter = Phase3WalkCounter.AddCredit(32);
+                // Past the count's top the credit starts again from zero, and spends more updates below a whole
+                // step.
+                Phase3WalkCounter = Phase3WalkCounter.AddCredit(MotherBrainLateFightDefinitions.Phase3CreditPerTurn);
                 if (Phase3WalkCounter.BelowStep)
-                    return false;
+                    return;
 
-                Phase3TargetXPosition = _state.Body.Position.X + 1;
-                int forwardDelay = (randomNumberSeed.HasBit(1) ? 2 : 0) + 4;
+                Phase3TargetXPosition = _state.BodyPosition.X + 1;
+                MotherBrainWalkSpeed forwardSpeed = randomNumberSeed.Takes(MotherBrainRandomDefinitions.ForwardInchWaitsLonger)
+                    ? MotherBrainWalkSpeed.Medium
+                    : MotherBrainWalkSpeed.Fast;
 
-                // MakeMotherBrainWalkForwards reports carry only for a strictly overshot
-                // target or the independent X `$80` limit. Equality still requests a walk.
-                bool reachedForwardTarget =
-                    unchecked((short)(Phase3TargetXPosition - _state.Body.Position.X)) < 0 ||
-                    MotherBrainLateFightState.NativeAtLeast(_state.Body.Position.X, 128);
+                // The forward walk reports arrival for an overshot target or at the arena's front limit. The target lies one
+                // pixel ahead of her, which she has not overshot, so only the limit reports it here.
+                bool reachedForwardTarget = _state.BodyPosition.X >= MotherBrainFightDefinitions.FrontLimitX;
                 if (reachedForwardTarget)
                 {
-                    Phase3WalkCounter = MotherBrainWalkCredit.Of(128);
-                    return false;
+                    Phase3WalkCounter = MotherBrainWalkCredit.Of(MotherBrainFightDefinitions.AfterStepCredit);
+                    return;
                 }
 
-                return _state.RequestWalkForward(Phase3TargetXPosition, forwardDelay).Requested;
+                _state.RequestWalkForward(Phase3TargetXPosition, forwardSpeed);
+                return;
 
             case MotherBrainPhase3WalkingPhase.RetreatQuickly:
-                MotherBrainWalkResult quickRetreat =
-                    _state.RequestWalkBackward(Phase3TargetXPosition, animationDelay: 2);
-                if (!quickRetreat.ReachedTarget)
-                    return quickRetreat.Requested;
+                if (!_state.RequestWalkBackward(Phase3TargetXPosition, MotherBrainWalkSpeed.ReallyFast))
+                    return;
 
-                // Reaching the first target chooses another point fourteen pixels left but
-                // does not fall through to the slow request. That request starts only on the
-                // next standing AI call.
-                Phase3TargetXPosition = _state.Body.Position.X - 14;
+                // Reaching the first target picks another point a retreat's step left; the slow retreat to it starts
+                // on the next update she spends standing.
+                Phase3TargetXPosition = _state.BodyPosition.X - MotherBrainLateFightDefinitions.Phase3RetreatPixels;
                 Phase3WalkingPhase = MotherBrainPhase3WalkingPhase.RetreatSlowly;
-                return false;
+                return;
 
             case MotherBrainPhase3WalkingPhase.RetreatSlowly:
-                MotherBrainWalkResult slowRetreat =
-                    _state.RequestWalkBackward(Phase3TargetXPosition, animationDelay: 4);
-                if (!slowRetreat.ReachedTarget)
-                    return slowRetreat.Requested;
+                if (!_state.RequestWalkBackward(Phase3TargetXPosition, MotherBrainWalkSpeed.Fast))
+                    return;
 
-                // `$C313` writes all three words: forty walk-credit, the inch-forward
-                // function, and a one-pixel-ahead target used by later calls.
-                SetPhase3WalkingToTryToInchForward(64);
-                return false;
+                // She goes back to inching forward with her after-retreat credit toward a point one pixel ahead.
+                SetPhase3WalkingToTryToInchForward(MotherBrainLateFightDefinitions.Phase3AfterRetreatCredit);
+                return;
 
             default:
                 throw new InvalidOperationException(
-                    $"Unsupported phase-three walking function {Phase3WalkingPhase}.");
+                    $"Unsupported phase-three walking phase {Phase3WalkingPhase}.");
         }
     }
 
@@ -134,11 +133,11 @@ internal sealed class MotherBrainThirdPhaseFight
     {
         Phase3WalkCounter = MotherBrainWalkCredit.Of(credit);
         Phase3WalkingPhase = MotherBrainPhase3WalkingPhase.TryToInchForward;
-        Phase3TargetXPosition = _state.Body.Position.X + 1;
+        Phase3TargetXPosition = _state.BodyPosition.X + 1;
     }
 
     /// <summary>Advances normal neck motion and the timed recovery after regular or hyper-beam recoil.</summary>
-    private void StepPhase3NeckHandler()
+    private void StepPhase3Neck()
     {
         switch (Phase3NeckPhase)
         {
@@ -146,165 +145,155 @@ internal sealed class MotherBrainThirdPhaseFight
                 return;
 
             case MotherBrainPhase3NeckPhase.Normal:
-                // `$C330` briefly writes lower index one and immediately overwrites it with
-                // two before any other code can observe the word. Preserve the observable
-                // result while documenting the retail no-op (`>_<` in the disassembly).
-                _state.NeckAngleDelta = 128;
-                _state.LowerNeckMovementIndex = MotherBrainNeckMovement.BobDown;
-                _state.UpperNeckMovementIndex = MotherBrainNeckMovement.BobUp;
+                // The neck goes back to its ordinary bob.
+                Encounter.NeckTurnPerUpdate = MotherBrainNeckTurnDefinitions.Bobbing;
+                Encounter.LowerNeckMovement = MotherBrainNeckMovement.BobDown;
+                Encounter.UpperNeckMovement = MotherBrainNeckMovement.BobUp;
                 Phase3NeckPhase = MotherBrainPhase3NeckPhase.Inactive;
                 return;
 
-            case MotherBrainPhase3NeckPhase.SetupRecoilRecovery:
-                _state.NeckMovementEnabled = true;
-                _state.NeckAngleDelta = 1280;
-                _state.LowerNeckMovementIndex = MotherBrainNeckMovement.Lower;
-                _state.UpperNeckMovementIndex = MotherBrainNeckMovement.Lower;
+            case MotherBrainPhase3NeckPhase.StartRecoilRecovery:
+                Encounter.NeckMovementEnabled = true;
+                Encounter.NeckTurnPerUpdate = MotherBrainNeckTurnDefinitions.Fast;
+                Encounter.LowerNeckMovement = MotherBrainNeckMovement.Lower;
+                Encounter.UpperNeckMovement = MotherBrainNeckMovement.Lower;
                 Phase3NeckPhase = MotherBrainPhase3NeckPhase.RecoilRecovery;
-                Phase3NeckFunctionTimer = NativeCountdown.Start(16);
+                RecoilRecoveryWait.LastFor(MotherBrainLateFightDefinitions.RecoilRecoveryUpdates);
 
-                // `$C354` falls directly into `$C37B`; the newly loaded sixteen is already
-                // fifteen when this single handler call returns.
+                // The recovery's first update is this same update.
                 goto case MotherBrainPhase3NeckPhase.RecoilRecovery;
 
             case MotherBrainPhase3NeckPhase.RecoilRecovery:
-                if (!Phase3NeckFunctionTimer.IsZero)
-                {
-                    Phase3NeckFunctionTimer = Phase3NeckFunctionTimer.Decrement().Remaining;
+                if (RecoilRecoveryWait.StepKeepsRunning())
                     return;
-                }
 
-                // DEC of zero branches negative without storing `$FFFF`, so the readable
-                // timer remains zero while the four-ring recovery list is installed.
-                _state.SetHeadProgram(MotherBrainHeadProgram.AttackingSamusFourOnionRingsPhase3);
+                // On the recovery's last update the four-ring recovery animation starts.
+                _state.SetHeadAnimation(MotherBrainHeadSegment.AttackingSamusFourOnionRingsPhase3);
                 Phase3NeckPhase = MotherBrainPhase3NeckPhase.Normal;
                 return;
 
-            case MotherBrainPhase3NeckPhase.SetupHyperBeamRecoil:
-                _state.NeckMovementEnabled = true;
-                Phase3DisableAttacks = true;
-                _state.SetHeadProgram(MotherBrainHeadProgram.HyperBeamRecoil);
-                _state.BrainMainShakeTimer = NativeCountdown.Start(50);
-                _state.NeckAngleDelta = 2304;
-                _state.LowerNeckMovementIndex = MotherBrainNeckMovement.Raise;
-                _state.UpperNeckMovementIndex = MotherBrainNeckMovement.Raise;
+            case MotherBrainPhase3NeckPhase.StartHyperBeamRecoil:
+                Encounter.NeckMovementEnabled = true;
+                _state.SetHeadAnimation(MotherBrainHeadSegment.HyperBeamRecoil);
+                Encounter.BrainShake.ShakeFor(MotherBrainFightDefinitions.BrainShakeUpdates);
+                Encounter.NeckTurnPerUpdate = MotherBrainNeckTurnDefinitions.HyperBeamRecoil;
+                Encounter.LowerNeckMovement = MotherBrainNeckMovement.Raise;
+                Encounter.UpperNeckMovement = MotherBrainNeckMovement.Raise;
                 Phase3NeckPhase = MotherBrainPhase3NeckPhase.HyperBeamRecoil;
-                Phase3NeckFunctionTimer = NativeCountdown.Start(11);
+                HyperBeamRecoilWait.LastFor(MotherBrainLateFightDefinitions.HyperBeamRecoilUpdates);
 
-                // Setup also falls through, making the externally visible first timer `$0A`.
+                // The recoil's first update is this same update.
                 goto case MotherBrainPhase3NeckPhase.HyperBeamRecoil;
 
             case MotherBrainPhase3NeckPhase.HyperBeamRecoil:
-                if (!Phase3NeckFunctionTimer.IsZero)
-                {
-                    Phase3NeckFunctionTimer = Phase3NeckFunctionTimer.Decrement().Remaining;
+                if (HyperBeamRecoilWait.StepKeepsRunning())
                     return;
-                }
 
-                _state.NeckAngleDelta = 128;
-                Phase3DisableAttacks = false;
-                Phase3NeckPhase = MotherBrainPhase3NeckPhase.SetupRecoilRecovery;
+                Encounter.NeckTurnPerUpdate = MotherBrainNeckTurnDefinitions.Bobbing;
+                Phase3NeckPhase = MotherBrainPhase3NeckPhase.StartRecoilRecovery;
                 return;
 
             default:
                 throw new InvalidOperationException(
-                    $"Unsupported phase-three neck function {Phase3NeckPhase}.");
+                    $"Unsupported phase-three neck phase {Phase3NeckPhase}.");
         }
     }
 
     /// <summary>
-    /// Runs the third phase recover make some distance body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Changes her to her third phase's form, walks her back quickly and starts the wait before she fights. True when
+    /// her next phase runs on in this same update.
     /// </summary>
-    internal bool RunThirdPhaseRecoverMakeSomeDistance(MotherBrainRainbowBeamStepRequests requests)
+    internal bool RecoverAndBackAway()
     {
-        // `$C1CF` changes form before installing the setup wait. Its backward-walk
-        // request uses target X-14 and delay index two; the ordinary helper may
-        // legitimately reject it at the arena's hard left limit.
-        _state.Body.Form = MotherBrainForm.ThirdPhase;
-        _state.Phase = MotherBrainBodyFunction.ThirdPhaseRecoverSetupForFighting;
-        _state.FunctionTimer = NativeCountdown.Start(32);
-        requests.BodyWalkRequested = _state.RequestWalkBackward(
-            unchecked((ushort)(_state.Body.Position.X - 14)),
-            animationDelay: 2).Requested;
+        // The recovery changes her form before the wait to fight, and she walks back her retreat's distance quickly; at
+        // the arena's left limit she stays where she is.
+        Encounter.Form = MotherBrainForm.ThirdPhase;
+        Encounter.Phase3FightPhase = MotherBrainPhase3FightPhase.RecoverSetupForFighting;
+        Encounter.PhaseTimer.LastFor(MotherBrainLateFightDefinitions.RecoverSetupUpdates);
+        _state.RequestWalkBackward(
+            _state.BodyPosition.X - MotherBrainLateFightDefinitions.Phase3RetreatPixels,
+            MotherBrainWalkSpeed.ReallyFast);
         return false;
     }
 
     /// <summary>
-    /// Runs the third phase recover setup for fighting body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Waits out the one-update recovery, then starts the fight with her neck and walking at their start. True when her
+    /// next phase runs on in this same update.
     /// </summary>
-    internal bool RunThirdPhaseRecoverSetupForFighting()
+    internal bool WaitToFight()
     {
-        // `$20` remains valid through zero and expires only when DEC wraps negative,
-        // yielding 33 setup calls after the one-frame `$C1CF` producer above.
-        _state.FunctionTimer = _state.FunctionTimer.Decrement().Remaining;
-        if (_state.FunctionTimer.IsNegative)
+        // The wait to fight starts on the update after the one-update recovery.
+        if (Encounter.PhaseTimer.StepRunsOut())
         {
-            _state.Phase = MotherBrainBodyFunction.ThirdPhaseFightingMain;
+            Encounter.Phase3FightPhase = MotherBrainPhase3FightPhase.FightingMain;
             Phase3NeckPhase = MotherBrainPhase3NeckPhase.Normal;
             Phase3WalkingPhase = MotherBrainPhase3WalkingPhase.TryToInchForward;
 
-            // `$C1F0-$C205` has no RTS after installing the three function pointers;
-            // execution falls directly into `$C209` on this same enemy AI call.
+            // The fight itself starts in this same update.
             return true;
         }
         return false;
     }
 
     /// <summary>
-    /// Runs the third phase fighting main body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Fights: moves her neck, walks and chooses whether to attack, until her health runs out. True when her next phase
+    /// runs on in this same update.
     /// </summary>
-    internal bool RunThirdPhaseFightingMain(RainbowBeamAttackFrame frame, MotherBrainRainbowBeamStepRequests requests)
+    internal bool Fight(RainbowBeamAttackFrame frame)
     {
-        // `$C209` tests death before either sub-handler. It installs the translated
-        // `$AEE1` explosion/fade sequence without executing that function's property
-        // writes until the following body turn; no phase-two behavior leaks through.
-        if (_state.BrainHealth == 0)
+        // The fight checks for her death before the neck or the walking steps. Her death starts on the next update;
+        // nothing of the fight runs in between.
+        if (Encounter.Head.Health == 0)
         {
-            _state.Phase = MotherBrainBodyFunction.ThirdPhaseDeathMoveToBackOfRoom;
+            Encounter.DeathPhase = MotherBrainDeathPhase.MoveToBackOfRoom;
             return false;
         }
 
-        StepPhase3NeckHandler();
-        requests.BodyWalkRequested = StepPhase3WalkingHandler(frame.RandomNumberSeed);
+        StepPhase3Neck();
+        StepPhase3Walk(frame.RandomNumberSeed);
 
-        // Walking bytecode changes pose later in the enemy instruction stage. The
-        // AI therefore still sees pose zero on the call that requests a walk and may
-        // also select an attack, exactly as the source's post-handler `$C21B` load.
-        if (_state.Body.Pose != MotherBrainBodyPose.Standing || Phase3DisableAttacks ||
-            !frame.RandomNumberSeed.IsNegative)
+        // Her walking animation changes her pose later in the update, so on the update she asks to walk she still
+        // stands and may also choose an attack.
+        if (Encounter.Pose != MotherBrainBodyPose.Standing || Phase3DisableAttacks ||
+            !frame.RandomNumberSeed.Takes(MotherBrainRandomDefinitions.ThirdPhaseAttacks))
             return false;
 
-        if (frame.RandomNumberSeed.LowByte < 128)
+        if (frame.RandomNumberSeed.Takes(MotherBrainRandomDefinitions.ThirdPhaseBombs))
         {
-            _state.SetHeadProgram(MotherBrainHeadProgram.BombPhase3);
+            _state.SetHeadAnimation(MotherBrainHeadSegment.BombPhase3);
         }
         else
         {
-            _state.SetHeadProgram(MotherBrainHeadProgram.AttackingSamusFourOnionRingsPhase3);
+            _state.SetHeadAnimation(MotherBrainHeadSegment.AttackingSamusFourOnionRingsPhase3);
         }
 
-        _state.Phase = MotherBrainBodyFunction.ThirdPhaseFightingAttackCooldown;
-        _state.FunctionTimer = NativeCountdown.Start(64);
+        Encounter.Phase3FightPhase = MotherBrainPhase3FightPhase.FightingAttackCooldown;
+        Encounter.PhaseTimer.LastFor(MotherBrainLateFightDefinitions.Phase3AttackCooldownUpdates);
         return false;
     }
 
     /// <summary>
-    /// Runs the third phase fighting attack cooldown body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Waits out an attack's cooldown, then fights again. True when her next phase runs on in this same update.
     /// </summary>
-    internal bool RunThirdPhaseFightingAttackCooldown()
+    internal bool CoolDownFromAttack()
     {
-        // `$C24E` accepts timer zero and returns to main only after underflow. It
-        // does not fall through, so neck and walking handlers pause for all 65 calls.
-        _state.FunctionTimer = _state.FunctionTimer.Decrement().Remaining;
-        if (_state.FunctionTimer.IsNegative)
-            _state.Phase = MotherBrainBodyFunction.ThirdPhaseFightingMain;
+        // The attack's cooldown ends on its last update and the fight resumes on the next, so the neck and the walking
+        // pause for every update of the cooldown.
+        if (Encounter.PhaseTimer.StepRunsOut())
+            Encounter.Phase3FightPhase = MotherBrainPhase3FightPhase.FightingMain;
         return false;
     }
 
-    /// <summary>Shares the walk counter the room's Mother Brain state keeps with the third-phase walk.</summary>
-    internal void ShareWalkCounter(MotherBrainWalkCounter walk) => _walk = walk;
+    /// <summary>
+    /// Runs the body's current <see cref="MotherBrainPhase3FightPhase"/> phase. True when it moves to the next body phase and the game runs on
+    /// into it in the same update.
+    /// </summary>
+    internal bool Run(RainbowBeamAttackFrame frame) => Encounter.Phase3FightPhase switch
+    {
+        MotherBrainPhase3FightPhase.RecoverMakeSomeDistance => RecoverAndBackAway(),
+        MotherBrainPhase3FightPhase.RecoverSetupForFighting => WaitToFight(),
+        MotherBrainPhase3FightPhase.FightingMain => Fight(frame),
+        MotherBrainPhase3FightPhase.FightingAttackCooldown => CoolDownFromAttack(),
+        _ => throw new InvalidOperationException($"Undefined {nameof(MotherBrainPhase3FightPhase)} {Encounter.Phase3FightPhase}."),
+    };
 }

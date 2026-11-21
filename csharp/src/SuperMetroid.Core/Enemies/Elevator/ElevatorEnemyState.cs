@@ -1,29 +1,16 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 namespace SuperMetroid.Core.Enemies.Elevator;
 
-/// <summary>
-/// The state of the elevator enemy. Its resting height and direction are values the cartridge keeps in the enemy's
-/// common record, so they are emptied with that record when the slot is cleared (<see cref="ClearWithRecord"/>);
-/// the global elevator status survives travel to the destination room.
-/// </summary>
+/// <summary>The state of the elevator enemy.</summary>
 public sealed class ElevatorEnemyState
 {
-    /// <summary>Where the typed animation (#641) resumes.</summary>
-    internal AnimationProgramCursor<ElevatorProgram> Program { get; set; }
-
-    /// <summary>The room-side resting height, captured before an arriving actor is moved to parameter 2; only Y is meaningful.</summary>
-    public Position16<RoomPixels> RestingHeight { get; internal set; }
+    /// <summary>The animation the enemy plays and where it stands in it (#1600).</summary>
+    internal AnimationPlayback<ElevatorSegment> Playback { get; set; }
 
     /// <summary>
-    /// Population parameter 1 doubled, wrapping at sixteen bits (0 through 65534): the byte offset of the direction's
-    /// input mask in a two-entry table, zero for down and two for up; any nonzero offset travels upward.
+    /// The room-side resting room Y, captured before an arriving actor is moved to its arrival height. Which way the
+    /// elevator departs, which input starts it and which way an arrival returns to rest are its spawn settings' direction,
+    /// which it reads where it uses it (#2476).
     /// </summary>
-    public int DirectionTableByteOffset { get; internal set; }
-
-    /// <summary>Empties the resting height and direction, when the slot's common record is emptied.</summary>
-    internal void ClearWithRecord()
-    {
-        RestingHeight = Position16<RoomPixels>.Zero;
-        DirectionTableByteOffset = 0;
-    }
+    public int RestingY { get; internal set; }
 }

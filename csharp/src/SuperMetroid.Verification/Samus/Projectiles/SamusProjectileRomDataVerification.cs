@@ -1,6 +1,6 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 using static SuperMetroid.Verification.Samus.Projectiles.ProjectileSoundRoutingVerification;
-using static SuperMetroid.Verification.Samus.Movement.SamusMovementRomDataVerification;
+using static SuperMetroid.Verification.Samus.Movement.SamusMovementDefinitionsVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.AssetExtraction.Cartridge;
@@ -14,12 +14,9 @@ internal static class SamusProjectileRomDataVerification
     /// Validates projectile table shapes plus every beam data-to-instruction indirection
     /// against the retail cartridge, catching both wrong bases and wrong record strides.
     /// </summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Samus projectile ROM data")]
     internal static void VerifySamusProjectileRomData()
     {
-        AssertEqual(12, SamusProjectileRomData.Beams.CombinationCount,
-            "retail beam-combination table count");
-        AssertEqual(39, SamusProjectileRomData.Trails.InstructionPointerCount,
+        AssertEqual(39, SamusProjectileRomDataTrailsConstants.InstructionPointerCount,
             "retail trail pointer count");
 
         string romPath = Path.GetFullPath("Super Metroid.smc");
@@ -29,72 +26,72 @@ internal static class SamusProjectileRomDataVerification
             return;
         }
 
-        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
+        CartridgeImportAddressSpace bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
         Suite(nameof(VerifyProjectileSoundRoutingDefinitions), () => VerifyProjectileSoundRoutingDefinitions(bus));
         foreach (int originTable in new[]
         {
-            SamusProjectileRomData.Origins.DefaultX,
-            SamusProjectileRomData.Origins.DefaultY,
-            SamusProjectileRomData.Origins.RunningX,
-            SamusProjectileRomData.Origins.RunningY,
-            SamusProjectileRomData.Origins.FlareDefaultX,
-            SamusProjectileRomData.Origins.FlareDefaultY,
-            SamusProjectileRomData.Origins.FlareRunningX,
-            SamusProjectileRomData.Origins.FlareRunningY,
+            SamusSourceDefinitionsConstants.DefaultXOrigins,
+            SamusSourceDefinitionsConstants.DefaultYOrigins,
+            SamusSourceDefinitionsConstants.RunningXOrigins,
+            SamusSourceDefinitionsConstants.RunningYOrigins,
+            SamusSourceDefinitions.ChargeFlareDefaultXOffsets.Value,
+            SamusSourceDefinitions.ChargeFlareDefaultYOffsets.Value,
+            SamusSourceDefinitions.ChargeFlareRunningXOffsets.Value,
+            SamusSourceDefinitions.ChargeFlareRunningYOffsets.Value,
         })
         {
             TouchRange(bus, originTable,
-                SamusProjectileRomData.Origins.DirectionCount * sizeof(ushort),
+                SamusSourceDefinitionsConstants.FiringDirectionCount * sizeof(ushort),
                 $"projectile origin table ${originTable:X6}");
         }
 
-        TouchRange(bus, SamusProjectileRomData.Beams.UnchargedCooldowns,
-            SamusProjectileRomData.Beams.ChargedRowOffset +
-                SamusProjectileRomData.Beams.CombinationCount,
-            "uncharged beam cooldown rows");
-        TouchRange(bus, SamusProjectileRomData.Beams.AutoFireCooldowns,
-            SamusProjectileRomData.Beams.CombinationCount, "beam auto-fire cooldowns");
-        TouchRange(bus, SamusProjectileRomData.Beams.UnchargedSounds,
-            SamusProjectileRomData.Beams.CombinationCount * sizeof(ushort),
+        TouchRange(bus, SamusSourceDefinitionsConstants.UnchargedCooldowns,
+            SamusSourceDefinitionsConstants.ChargedCooldowns - SamusSourceDefinitionsConstants.UnchargedCooldowns +
+                SamusSourceDefinitionsConstants.RetailBeamCombinationCount,
+            "uncharged and charged beam cooldown rows");
+        TouchRange(bus, SamusSourceDefinitionsConstants.HeldFireCooldowns,
+            SamusSourceDefinitionsConstants.RetailBeamCombinationCount, "beam held-fire cooldowns");
+        TouchRange(bus, SamusProjectileBeamTables.UnchargedSounds,
+            SamusSourceDefinitionsConstants.RetailBeamCombinationCount * sizeof(ushort),
             "uncharged beam sounds");
-        TouchRange(bus, SamusProjectileRomData.Beams.ChargedSounds,
-            SamusProjectileRomData.Beams.CombinationCount * sizeof(ushort),
+        TouchRange(bus, SamusProjectileBeamTables.ChargedSounds,
+            SamusSourceDefinitionsConstants.RetailBeamCombinationCount * sizeof(ushort),
             "charged beam sounds");
-        TouchRange(bus, SamusProjectileRomData.Beams.XAccelerations,
-            SamusProjectileRomData.Origins.DirectionCount * sizeof(ushort),
+        TouchRange(bus, SamusSourceDefinitionsConstants.BeamXAccelerations,
+            SamusSourceDefinitionsConstants.FiringDirectionCount * sizeof(ushort),
             "beam X accelerations");
-        TouchRange(bus, SamusProjectileRomData.Beams.YAccelerations,
-            SamusProjectileRomData.Origins.DirectionCount * sizeof(ushort),
+        TouchRange(bus, SamusSourceDefinitionsConstants.BeamYAccelerations,
+            SamusSourceDefinitionsConstants.FiringDirectionCount * sizeof(ushort),
             "beam Y accelerations");
-        TouchRange(bus, SamusProjectileRomData.Beams.TilePointers,
-            SamusProjectileRomData.Beams.CombinationCount * sizeof(ushort),
+        TouchRange(bus, SamusSourceDefinitions.TilePointers.Value,
+            SamusSourceDefinitionsConstants.RetailBeamCombinationCount * sizeof(ushort),
             "beam tile pointers");
-        TouchRange(bus, SamusProjectileRomData.Beams.PalettePointers,
-            SamusProjectileRomData.Beams.CombinationCount * sizeof(ushort),
+        TouchRange(bus, SamusSourceDefinitions.PalettePointers.Value,
+            SamusSourceDefinitionsConstants.RetailBeamCombinationCount * sizeof(ushort),
             "beam palette pointers");
 
         foreach (int dataPointerTable in new[]
         {
-            SamusProjectileRomData.Beams.UnchargedDataPointers,
-            SamusProjectileRomData.Beams.ChargedDataPointers,
+            SamusProjectileBeamTables.UnchargedDataPointers,
+            SamusProjectileBeamTables.ChargedDataPointers,
         })
         {
             TouchRange(bus, dataPointerTable,
-                SamusProjectileRomData.Beams.CombinationCount * sizeof(ushort),
+                SamusSourceDefinitionsConstants.RetailBeamCombinationCount * sizeof(ushort),
                 $"beam data-pointer table ${dataPointerTable:X6}");
-            for (int beam = 0; beam < SamusProjectileRomData.Beams.CombinationCount; beam++)
+            for (int beam = 0; beam < SamusSourceDefinitionsConstants.RetailBeamCombinationCount; beam++)
             {
                 ushort dataPointer = ReadProjectileWord(
                     bus,
                     dataPointerTable + beam * sizeof(ushort));
                 AssertTrue(dataPointer >= 0x8000,
                     $"beam {beam} data record remains in bank $93 ROM");
-                int dataAddress = SamusProjectileRomData.Banks.Projectile | dataPointer;
-                TouchRange(bus, dataAddress, SamusProjectileRomData.Beams.DataRecordByteCount,
+                int dataAddress = SamusSourceDefinitions.ProjectileDataBank.Value | dataPointer;
+                TouchRange(bus, dataAddress, SamusProjectileBeamTables.DataRecordByteCount,
                     $"beam {beam} data record");
 
                 for (int direction = 0;
-                    direction < SamusProjectileRomData.Origins.DirectionCount;
+                    direction < SamusSourceDefinitionsConstants.FiringDirectionCount;
                     direction++)
                 {
                     ushort instructionPointer = ReadProjectileWord(
@@ -104,41 +101,41 @@ internal static class SamusProjectileRomDataVerification
                         $"beam {beam} direction {direction} instruction remains in bank $93 ROM");
                     TouchRange(
                         bus,
-                        SamusProjectileRomData.Banks.Projectile | instructionPointer,
-                        SamusProjectileRomData.Beams.InstructionRecordByteCount,
+                        SamusSourceDefinitions.ProjectileDataBank.Value | instructionPointer,
+                        SamusProjectileBeamTables.InstructionRecordByteCount,
                         $"beam {beam} direction {direction} instruction record");
                 }
             }
         }
 
-        TouchRange(bus, SamusProjectileRomData.NonBeam.DataPointers,
-            (SamusProjectileRomData.NonBeam.SuperMissileLinkDataPointers -
-                SamusProjectileRomData.NonBeam.DataPointers),
+        TouchRange(bus, SamusProjectileNonBeamTables.DataPointers,
+            (SamusProjectileNonBeamTables.SuperMissileLinkDataPointers -
+                SamusProjectileNonBeamTables.DataPointers),
             "non-beam data-pointer table");
-        TouchRange(bus, SamusProjectileRomData.NonBeam.MissileAccelerations,
-            SamusProjectileRomData.Origins.DirectionCount *
-                SamusProjectileRomData.NonBeam.AccelerationRecordByteCount,
+        TouchRange(bus, SamusSourceDefinitionsConstants.MissileAccelerations,
+            SamusSourceDefinitionsConstants.FiringDirectionCount *
+                SamusProjectileNonBeamTables.AccelerationRecordByteCount,
             "missile acceleration records");
-        TouchRange(bus, SamusProjectileRomData.NonBeam.SuperMissileAccelerations,
-            SamusProjectileRomData.Origins.DirectionCount *
-                SamusProjectileRomData.NonBeam.AccelerationRecordByteCount,
+        TouchRange(bus, SamusSourceDefinitionsConstants.SuperMissileAccelerations,
+            SamusSourceDefinitionsConstants.FiringDirectionCount *
+                SamusProjectileNonBeamTables.AccelerationRecordByteCount,
             "Super Missile acceleration records");
 
-        TouchRange(bus, SamusProjectileRomData.Trails.LeftInstructionPointers,
-            SamusProjectileRomData.Trails.InstructionPointerCount * sizeof(ushort),
+        TouchRange(bus, SamusProjectileRomDataTrailsConstants.LeftInstructionPointers,
+            SamusProjectileRomDataTrailsConstants.InstructionPointerCount * sizeof(ushort),
             "left trail instruction pointers");
-        TouchRange(bus, SamusProjectileRomData.Trails.RightInstructionPointers,
-            SamusProjectileRomData.Trails.InstructionPointerCount * sizeof(ushort),
+        TouchRange(bus, SamusProjectileRomDataTrailsConstants.RightInstructionPointers,
+            SamusProjectileRomDataTrailsConstants.InstructionPointerCount * sizeof(ushort),
             "right trail instruction pointers");
         foreach (int offsets in new[]
         {
-            SamusProjectileRomData.Trails.UnchargedOffsetFamilies,
-            SamusProjectileRomData.Trails.ChargedOffsetFamilies,
-            SamusProjectileRomData.Trails.SpazerSbaOffsetFamilies,
+            SamusProjectileRomDataTrailsConstants.UnchargedOffsetFamilies,
+            SamusProjectileRomDataTrailsConstants.ChargedOffsetFamilies,
+            SamusProjectileRomDataTrailsConstants.SpazerSpecialAttackOffsetFamilies,
         })
         {
             TouchRange(bus, offsets,
-                SamusProjectileRomData.Beams.CombinationCount * sizeof(ushort),
+                SamusSourceDefinitionsConstants.RetailBeamCombinationCount * sizeof(ushort),
                 $"trail offset-family table ${offsets:X6}");
         }
 
@@ -146,15 +143,13 @@ internal static class SamusProjectileRomDataVerification
             32 * 16, "projectile non-square slope profiles");
         TouchRange(bus, SamusProjectileRomDataCollision.SquareSlopeDefinitions,
             4, "projectile square-slope quadrants");
-        bus.ReadCartridgeByte(SamusProjectileRomData.Banks.Movement |
-            (ushort)ProjectileTrailInstruction.MoveLeftDown);
-        bus.ReadCartridgeByte(SamusProjectileRomData.Banks.Movement |
-            (ushort)ProjectileTrailInstruction.MoveRightDown);
-        bus.ReadCartridgeByte(SamusProjectileRomData.Banks.Movement |
-            (ushort)ProjectileTrailInstruction.MoveLeftUp);
-        bus.ReadCartridgeByte(SamusProjectileRomData.Banks.Projectile |
+        bus.ReadCartridgeByte(SamusSourceDefinitions.MovementBank.Value |
+            ProjectileTrailNative.InstructionAddress(ProjectileTrailCue.MoveLeftDown));
+        bus.ReadCartridgeByte(SamusSourceDefinitions.MovementBank.Value |
+            ProjectileTrailNative.InstructionAddress(ProjectileTrailCue.MoveRightDown));
+        bus.ReadCartridgeByte(SamusSourceDefinitions.ProjectileDataBank.Value |
             (ushort)SamusProjectileInstruction.Delete);
-        bus.ReadCartridgeByte(SamusProjectileRomData.Banks.Projectile |
+        bus.ReadCartridgeByte(SamusSourceDefinitions.ProjectileDataBank.Value |
             (ushort)SamusProjectileInstruction.GoTo);
 
         Console.WriteLine(
@@ -163,7 +158,6 @@ internal static class SamusProjectileRomDataVerification
     }
 
     /// <summary>Reads a projectile table word from the retail cartridge as the audit's address oracle.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Samus projectile data words")]
-    internal static ushort ReadProjectileWord(SuperMetroidAddressSpace bus, int address) =>
-        CartridgeImportSource.Require(bus).ReadCartridgeWord(address);
+    internal static ushort ReadProjectileWord(CartridgeImportAddressSpace bus, int address) =>
+        bus.ReadCartridgeWord(address);
 }

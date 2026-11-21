@@ -1,6 +1,6 @@
-using SuperMetroid.Core.Audio;
+using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Compatibility;
 namespace SuperMetroid.AssetExtraction.Audio.Synthesis;
 
 /// <summary>
@@ -8,20 +8,25 @@ namespace SuperMetroid.AssetExtraction.Audio.Synthesis;
 /// It consumes replaceable decoded PCM while retaining cartridge-accurate Gaussian
 /// interpolation, envelopes, pitch/noise modulation, and the shared FIR echo buffer. The
 /// music driver continues to write the ordinary DSP registers, so samples remain data rather
-/// than pre-rendered sound effects.
+/// than pre-rendered sound effects. It is the chip model: the byte register file, the signed eight-bit volumes and
+/// the sixteen-bit sample arithmetic whose clamps and wraps the output reproduces live here at the chip's widths.
 /// </summary>
-[DspRegisterBoundary("implementation: the S-DSP register file and mixer")]
+[EncodingOwner("S-DSP register file and its signed sample arithmetic")]
 public sealed class ManagedSnesDsp
 {
     /// <summary>Native 32.04-kHz stereo frames accumulated for each 60-Hz gameplay update.</summary>
-    public const int NativeStereoFramesPerVideoFrame = SpcPortDefinitions.NativeStereoFramesPerVideoFrame;
+    public const int NativeStereoFramesPerVideoFrame = SoundClockTiming.SamplesPerUpdate;
     /// <summary>Number of independent hardware S-DSP voices.</summary>
     public const int VoiceCount = 8;
+    /// <summary>The register-file address of ENDX, whose bits each voice sets when its sample ends or loops.</summary>
+    private static readonly int endFlagsAddress = SnesDspRegisterLayout.AddressOf(DspGlobalRegister.EndFlags);
+    /// <summary>The register-file address of DIR, the page of the BRR sample directory.</summary>
+    private static readonly int sourceDirectoryAddress = SnesDspRegisterLayout.AddressOf(DspGlobalRegister.SourceDirectory);
 
     /// <summary>Shared 64-KiB audio RAM holding BRR directories and the echo ring.</summary>
-    private readonly byte[] apuRam;
+    private readonly SpcRam apuRam;
     /// <summary>Mirrored DSP registers, including values published by each sample cycle.</summary>
-    internal readonly byte[] registers = new byte[SnesDspRegisterLayout.RegisterFileSize];
+    private readonly byte[] registers = new byte[SnesDspRegisterLayout.RegisterFileSize];
     /// <summary>Eight independent pitch, envelope, and PCM windows mixed each cycle.</summary>
     private readonly Voice[] voices = Enumerable.Range(0, VoiceCount)
         .Select(_ => new Voice())
@@ -35,8 +40,11 @@ public sealed class ManagedSnesDsp
     /// <summary>Recent right echo samples addressed by the FIR ring cursor.</summary>
     private readonly short[] firBufferRight = new short[8];
 
-    /// <summary>Replaceable decoded PCM selected by key-on and loop directory reads.</summary>
-    private ManagedPcmSampleBank? sampleBank;
+    /// <summary>
+    /// Replaceable decoded PCM selected by key-on and loop directory reads: until the first upload installs one, a bank that
+    /// maps no source, so a key-on before it is rejected by the bank as any unmapped source is.
+    /// </summary>
+    private ManagedPcmSampleBank sampleBank = new("no upload installed", default, new Dictionary<int, ManagedPcmSample>());
     /// <summary>FLG mute bit applied after voice and echo mixing.</summary>
     private bool mute;
     /// <summary>FLG reset bit forcing voice envelopes into release.</summary>
@@ -71,11 +79,9 @@ public sealed class ManagedSnesDsp
     private int firBufferIndex;
 
     /// <summary>Creates a reset DSP bound to the supplied complete 64-KiB APU RAM image.</summary>
-    public ManagedSnesDsp(byte[] apuRam)
+    internal ManagedSnesDsp(SpcRam apuRam)
     {
-        Ensure.NotNull(apuRam);
-        Ensure.LengthEqual(apuRam, SpcDriverDefinitions.ApuRamSize);
-        this.apuRam = apuRam;
+        this.apuRam = Ensure.NotNull(apuRam);
         Reset();
     }
 
@@ -93,7 +99,7 @@ public sealed class ManagedSnesDsp
     public void Reset()
     {
         Array.Clear(registers);
-        registers[(byte)DspGlobalRegister.EndFlags] = byte.MaxValue;
+        registers[endFlagsAddress] = byte.MaxValue;
         foreach (Voice voice in voices)
             voice.Reset();
         mute = true;
@@ -128,7 +134,6 @@ public sealed class ManagedSnesDsp
         sampleBank = Ensure.NotNull(bank);
 
     /// <summary>Applies one SPC write to the mirrored S-DSP register file.</summary>
-    [DspRegisterAccess]
     public void WriteRegister(byte address, byte value)
     {
         if (address >= SnesDspRegisterLayout.RegisterFileSize)
@@ -146,36 +151,35 @@ public sealed class ManagedSnesDsp
                 voice.VolumeRight = unchecked((sbyte)value);
                 break;
             case DspVoiceRegister.PitchLow:
-                voice.Pitch = SnesLittleEndian.HighByteInPlace(checked((ushort)voice.Pitch)) & SnesDspRegisterLayout.Fields.PitchMask | value;
+                voice.Pitch = LittleEndianBytes.HighByteInPlace(checked((ushort)voice.Pitch)) & SnesDspRegisterLayout.Fields.PitchMask | value;
                 break;
             case DspVoiceRegister.PitchHigh:
-                voice.Pitch = SnesLittleEndian.Word(SnesLittleEndian.LowByte(checked((ushort)voice.Pitch)), value) & SnesDspRegisterLayout.Fields.PitchMask;
+                voice.Pitch = LittleEndianBytes.Word(LittleEndianBytes.LowByte(checked((ushort)voice.Pitch)), value) & SnesDspRegisterLayout.Fields.PitchMask;
                 break;
             case DspVoiceRegister.SourceNumber:
                 voice.SourceNumber = value;
                 break;
             case DspVoiceRegister.Adsr1:
-                voice.AdsrRates[0] = SnesDspTables.RatePeriod(
+                voice.AttackRate = SnesDspTables.RatePeriod(
                     (value & SnesDspRegisterLayout.Fields.AdsrAttackMask) * 2 + 1);
-                voice.AdsrRates[1] = SnesDspTables.RatePeriod(
+                voice.DecayRate = SnesDspTables.RatePeriod(
                     ((value & SnesDspRegisterLayout.Fields.AdsrDecayMask) >>
                         SnesDspRegisterLayout.Fields.AdsrDecayShift) * 2 + 16);
-                voice.UseGain = (value & SnesDspRegisterLayout.Fields.AdsrEnabled) == 0;
+                voice.Envelope = (value & SnesDspRegisterLayout.Fields.AdsrEnabled) == 0 ? EnvelopeSource.Gain : EnvelopeSource.Adsr;
                 break;
             case DspVoiceRegister.Adsr2:
-                voice.AdsrRates[2] = SnesDspTables.RatePeriod(
+                voice.SustainRate = SnesDspTables.RatePeriod(
                     value & SnesDspRegisterLayout.Fields.AdsrSustainRateMask);
                 voice.SustainLevel = unchecked((ushort)((((value &
                     SnesDspRegisterLayout.Fields.AdsrSustainLevelMask) >>
                     SnesDspRegisterLayout.Fields.AdsrSustainLevelShift) + 1) * SnesDspRegisterLayout.SustainLevelStep));
                 break;
             case DspVoiceRegister.Gain:
-                voice.DirectGain = (value & SnesDspRegisterLayout.Fields.AdsrEnabled) == 0;
-                if ((value & SnesDspRegisterLayout.Fields.AdsrEnabled) != 0)
+                voice.GainForm = (value & SnesDspRegisterLayout.Fields.AdsrEnabled) == 0 ? GainForm.Direct : GainForm.Stepped;
+                if (voice.GainForm == GainForm.Stepped)
                 {
-                    voice.GainMode = unchecked((byte)((value & SnesDspRegisterLayout.Fields.GainModeMask) >>
-                        SnesDspRegisterLayout.Fields.GainModeShift));
-                    voice.AdsrRates[3] = SnesDspTables.RatePeriod(
+                    voice.GainMode = SteppedGainModeOf(value);
+                    voice.GainRate = SnesDspTables.RatePeriod(
                         value & SnesDspRegisterLayout.Fields.AdsrSustainRateMask);
                 }
                 else
@@ -256,7 +260,7 @@ public sealed class ManagedSnesDsp
                 // source IDs. Preserve the register mirror because software can read it back.
                 break;
             case DspGlobalRegister.EchoBufferAddress:
-                echoBufferAddress = SnesLittleEndian.Word(0, value);
+                echoBufferAddress = LittleEndianBytes.Word(0, value);
                 break;
             case DspGlobalRegister.EchoDelay:
                 echoDelay = unchecked((ushort)((value & SnesDspRegisterLayout.Fields.EchoDelayMask) * 512));
@@ -314,11 +318,9 @@ public sealed class ManagedSnesDsp
     /// <summary>Starts a PCM source at its beginning and resets the selected voice envelope.</summary>
     private void KeyOn(Voice voice)
     {
-        ManagedPcmSampleBank bank = sampleBank ?? throw new InvalidOperationException(
-            "S-DSP received key-on before an extracted PCM sample bank was installed.");
-        voice.PreviousFlags = 0;
+        voice.PreviousFlags = BrrBlockEnd.None;
         voice.ReleasedBrrCursor = null;
-        voice.Sample = bank.Resolve(voice.SourceNumber);
+        voice.Source = new VoiceSource.Keyed(sampleBank.Resolve(voice.SourceNumber));
         voice.SampleCursor = 0;
         Array.Clear(voice.DecodeBuffer);
         // Hardware key-on restarts the interpolation position, so every note starts its waveform
@@ -327,7 +329,7 @@ public sealed class ManagedSnesDsp
         voice.PitchCounter = 0;
         voice.RateCounter = 0;
         voice.Gain = 0;
-        voice.AdsrState = voice.UseGain ? EnvelopeState.Gain : EnvelopeState.Attack;
+        voice.AdsrState = voice.Envelope == EnvelopeSource.Gain ? EnvelopeState.Gain : EnvelopeState.Attack;
     }
 
     /// <summary>Advances one voice's pitch, decoded window, interpolation, and envelope output.</summary>
@@ -340,28 +342,28 @@ public sealed class ManagedSnesDsp
             int factor = (voices[index - 1].SampleOutput >> 4) + SnesDspRegisterLayout.PitchModulationBias;
             pitch = Math.Min(SnesDspRegisterLayout.Fields.PitchMask, (pitch * factor) >> 10);
         }
-        ManagedPcmSample? sampleSource = voice.Sample;
+        VoiceSource source = voice.Source;
         // A stock 32-kHz WAV is numerically identical to decoded BRR. Scaling the phase step
         // lets an HD replacement use a different sample rate without changing musical pitch.
-        long scaledPitch = sampleSource is null
+        long scaledPitch = source is not VoiceSource.Keyed { Sample: var sampleSource }
             ? pitch
-            : ((long)pitch * sampleSource.SampleRate + PcmSampleFormat.StockSampleRate / 2) /
-                PcmSampleFormat.StockSampleRate;
+            : ((long)pitch * sampleSource.SampleRate + InstrumentSampleFormat.StockSampleRate / 2) /
+                InstrumentSampleFormat.StockSampleRate;
         long nextCounter = voice.PitchCounter + scaledPitch;
         while (nextCounter > ushort.MaxValue)
         {
-            if (sampleSource is null)
+            if (source is not VoiceSource.Keyed keyed)
             {
                 throw new InvalidOperationException(
                     $"S-DSP voice {index} advanced without a key-on PCM sample.");
             }
-            DecodePcm(index);
+            DecodePcm(index, keyed.Sample);
             nextCounter -= ushort.MaxValue + 1L;
         }
         voice.PitchCounter = unchecked((ushort)nextCounter);
         short sample = voice.UseNoise
             ? noiseSample
-            : sampleSource is null
+            : source is VoiceSource.Silent
                 ? (short)0
                 : GetInterpolatedSample(voice, voice.PitchCounter >> 12, unchecked((byte)(voice.PitchCounter >> 4)));
 
@@ -370,10 +372,10 @@ public sealed class ManagedSnesDsp
             voice.AdsrState = EnvelopeState.Release;
             voice.Gain = 0;
         }
-        bool direct = voice.AdsrState != EnvelopeState.Release && voice.UseGain && voice.DirectGain;
+        bool direct = voice.AdsrState != EnvelopeState.Release && voice.Envelope == EnvelopeSource.Gain && voice.GainForm == GainForm.Direct;
         ushort rate = voice.AdsrState == EnvelopeState.Release
             ? (ushort)0
-            : voice.AdsrRates[(int)voice.AdsrState];
+            : voice.RateOf(voice.AdsrState);
         if (voice.AdsrState != EnvelopeState.Release && !direct && rate != 0)
             voice.RateCounter = SpcDriverWrap.Word(voice.RateCounter + 1);
         if (voice.AdsrState == EnvelopeState.Release ||
@@ -400,37 +402,37 @@ public sealed class ManagedSnesDsp
         {
             case EnvelopeState.Attack:
                 voice.Gain = unchecked((ushort)(voice.Gain +
-                    (voice.AdsrRates[(int)EnvelopeState.Attack] == 1 ? 1024 : 32)));
+                    (voice.AttackRate == 1 ? 1024 : 32)));
                 if (voice.Gain >= SnesDspRegisterLayout.AttackEndLevel)
                     voice.AdsrState = EnvelopeState.Decay;
                 if (voice.Gain > SnesDspRegisterLayout.EnvelopeMaximum)
                     voice.Gain = SnesDspRegisterLayout.EnvelopeMaximum;
                 break;
             case EnvelopeState.Decay:
-                voice.Gain = unchecked((ushort)(voice.Gain - (SnesEightEight.WholeOf(voice.Gain - 1) + 1)));
+                voice.Gain = unchecked((ushort)(voice.Gain - ExponentialDecayStep(voice.Gain)));
                 if (voice.Gain < voice.SustainLevel)
                     voice.AdsrState = EnvelopeState.Sustain;
                 break;
             case EnvelopeState.Sustain:
-                voice.Gain = unchecked((ushort)(voice.Gain - (SnesEightEight.WholeOf(voice.Gain - 1) + 1)));
+                voice.Gain = unchecked((ushort)(voice.Gain - ExponentialDecayStep(voice.Gain)));
                 break;
             case EnvelopeState.Gain:
                 switch (voice.GainMode)
                 {
-                    case 0:
+                    case SteppedGainMode.LinearDecrease:
                         voice.Gain = unchecked((ushort)(voice.Gain - 32));
                         if (voice.Gain > SnesDspRegisterLayout.EnvelopeMaximum)
                             voice.Gain = 0;
                         break;
-                    case 1:
-                        voice.Gain = unchecked((ushort)(voice.Gain - (SnesEightEight.WholeOf(voice.Gain - 1) + 1)));
+                    case SteppedGainMode.ExponentialDecrease:
+                        voice.Gain = unchecked((ushort)(voice.Gain - ExponentialDecayStep(voice.Gain)));
                         break;
-                    case 2:
+                    case SteppedGainMode.LinearIncrease:
                         voice.Gain = unchecked((ushort)(voice.Gain + 32));
                         if (voice.Gain > SnesDspRegisterLayout.EnvelopeMaximum)
                             voice.Gain = SnesDspRegisterLayout.EnvelopeMaximum;
                         break;
-                    case 3:
+                    case SteppedGainMode.BentLineIncrease:
                         voice.Gain = unchecked((ushort)(voice.Gain + (voice.Gain < SnesDspRegisterLayout.BentLineThreshold ? 32 : 8)));
                         if (voice.Gain > SnesDspRegisterLayout.EnvelopeMaximum)
                             voice.Gain = SnesDspRegisterLayout.EnvelopeMaximum;
@@ -462,7 +464,7 @@ public sealed class ManagedSnesDsp
     }
 
     /// <summary>Refills a voice's PCM window and follows live loop-directory changes at BRR end.</summary>
-    private void DecodePcm(int voiceIndex)
+    private void DecodePcm(int voiceIndex, ManagedPcmSample keyed)
     {
         Voice voice = voices[voiceIndex];
         if (voice.ReleasedBrrCursor is int releasedCursor)
@@ -470,18 +472,17 @@ public sealed class ManagedSnesDsp
             AdvanceReleasedBrr(voiceIndex, releasedCursor);
             return;
         }
-        ManagedPcmSample sample = voice.Sample ?? throw new InvalidOperationException(
-            $"S-DSP voice {voiceIndex} cannot decode without a PCM sample.");
+        ManagedPcmSample sample = keyed;
         voice.DecodeBuffer[0] = voice.DecodeBuffer[16];
         voice.DecodeBuffer[1] = voice.DecodeBuffer[17];
         voice.DecodeBuffer[2] = voice.DecodeBuffer[18];
-        if (voice.PreviousFlags is 1 or 3)
+        if (voice.PreviousFlags.HasFlag(BrrBlockEnd.End))
         {
             // END/LOOP re-reads DIR + SRCN in the native decoder, without a new
             // KON. The sound driver can restore an instrument during release.
             // Preserve the old interpolation window above, then follow the live
             // source for the next window rather than retaining the key-on source.
-            ManagedPcmSampleBank bank = sampleBank ?? throw new InvalidOperationException("PCM loop has no installed sample bank.");
+            ManagedPcmSampleBank bank = sampleBank;
             if (!bank.Samples.ContainsKey(voice.SourceNumber) &&
                 voice.AdsrState == EnvelopeState.Release && voice.Gain == 0)
             {
@@ -496,30 +497,30 @@ public sealed class ManagedSnesDsp
                 return;
             }
             (sample, voice.SampleCursor) = bank.ResolveLoopEntry(voice.SourceNumber);
-            voice.Sample = sample;
-            if (voice.PreviousFlags == 1)
+            voice.Source = new VoiceSource.Keyed(sample);
+            if (voice.PreviousFlags == BrrBlockEnd.End)
             {
                 voice.AdsrState = EnvelopeState.Release;
                 voice.Gain = 0;
             }
-            registers[(byte)DspGlobalRegister.EndFlags] |= unchecked((byte)(1 << voiceIndex));
+            registers[endFlagsAddress] |= unchecked((byte)(1 << voiceIndex));
         }
 
         ReadOnlySpan<short> source = sample.Samples.Span;
-        voice.PreviousFlags = 0;
-        for (int sampleIndex = 0; sampleIndex < PcmSampleFormat.StreamingWindowSampleCount; sampleIndex++)
+        voice.PreviousFlags = BrrBlockEnd.None;
+        for (int sampleIndex = 0; sampleIndex < InstrumentSampleFormat.StreamingWindowSampleCount; sampleIndex++)
         {
             if (voice.SampleCursor >= source.Length)
             {
                 if (sample.LoopSampleIndex is int loop)
                 {
                     voice.SampleCursor = loop;
-                    registers[(byte)DspGlobalRegister.EndFlags] |=
+                    registers[endFlagsAddress] |=
                         unchecked((byte)(1 << voiceIndex));
                 }
                 else
                 {
-                    voice.PreviousFlags = 1;
+                    voice.PreviousFlags = BrrBlockEnd.End;
                     voice.DecodeBuffer[sampleIndex + 3] = 0;
                     continue;
                 }
@@ -527,14 +528,13 @@ public sealed class ManagedSnesDsp
             voice.DecodeBuffer[sampleIndex + 3] = source[voice.SampleCursor++];
         }
         if (voice.SampleCursor == source.Length)
-            voice.PreviousFlags = sample.LoopSampleIndex.HasValue ? (byte)3 : (byte)1;
+            voice.PreviousFlags = sample.LoopSampleIndex.HasValue ? BrrBlockEnd.End | BrrBlockEnd.Loop : BrrBlockEnd.End;
     }
 
     /// <summary>Reads a source's loop pointer from the live BRR directory in audio RAM.</summary>
-    [SpcMemoryBoundary("DSP hardware: reads and writes audio RAM sample directory loop pointers")]
     private ushort ReadLoopAddress(int source)
     {
-        int directory = SnesLittleEndian.Word(0, registers[(byte)DspGlobalRegister.SourceDirectory]) +
+        int directory = LittleEndianBytes.Word(0, registers[sourceDirectoryAddress]) +
             source * DspBrrLayout.DirectoryEntryBytes + DspBrrLayout.LoopPointerOffset;
         return SpcRamWords.Read(apuRam, directory);
     }
@@ -547,12 +547,12 @@ public sealed class ManagedSnesDsp
     private void AdvanceReleasedBrr(int index, int cursor)
     {
         Voice voice = voices[index];
-        if ((voice.PreviousFlags & DspBrrLayout.EndFlag) != 0)
+        if (voice.PreviousFlags.HasFlag(BrrBlockEnd.End))
         {
             cursor = ReadLoopAddress(voice.SourceNumber);
-            registers[(byte)DspGlobalRegister.EndFlags] |= unchecked((byte)(1 << index));
+            registers[endFlagsAddress] |= unchecked((byte)(1 << index));
         }
-        voice.PreviousFlags = unchecked((byte)(apuRam[cursor] & DspBrrLayout.HeaderFlagsMask));
+        voice.PreviousFlags = DspBrrLayout.EndOf(apuRam[cursor]);
         voice.ReleasedBrrCursor = SpcDriverWrap.Word(cursor + DspBrrLayout.BlockBytes);
     }
 
@@ -623,15 +623,61 @@ public sealed class ManagedSnesDsp
     }
 
     /// <summary>Reads a wrapped little-endian DSP word from shared audio RAM.</summary>
-    [SpcMemoryBoundary("DSP hardware: reads and writes audio RAM BRR directory and echo-buffer words")]
     private ushort ReadWord(int address) => SpcRamWords.Read(apuRam, address);
 
     /// <summary>Writes a wrapped little-endian echo word into shared audio RAM.</summary>
-    [SpcMemoryBoundary("DSP hardware: reads and writes audio RAM echo-buffer samples")]
     private void WriteWord(int address, ushort value) => SpcRamWords.Write(apuRam, address, value);
+
+    /// <summary>
+    /// How far an exponential envelope falls in one step from <paramref name="gain"/>: a 256th of the level below it,
+    /// rounded toward negative infinity, plus one, so a level of zero stays where it is.
+    /// </summary>
+    private static int ExponentialDecayStep(int gain) => ((gain - 1) >> 8) + 1;
 
     /// <summary>Clamps an intermediate mix or echo sum to signed 16-bit amplitude.</summary>
     private static int Clamp16(int value) => Math.Clamp(value, short.MinValue, short.MaxValue);
+
+    /// <summary>The stepped gain mode a GAIN register byte's mode field selects (#2560), decoded once at the write.</summary>
+    private static SteppedGainMode SteppedGainModeOf(int value) =>
+        ((value & SnesDspRegisterLayout.Fields.GainModeMask) >> SnesDspRegisterLayout.Fields.GainModeShift) switch
+        {
+            0 => SteppedGainMode.LinearDecrease,
+            1 => SteppedGainMode.ExponentialDecrease,
+            2 => SteppedGainMode.LinearIncrease,
+            3 => SteppedGainMode.BentLineIncrease,
+            var field => throw new InvalidDataException($"Unknown S-DSP gain mode {field}."),
+        };
+
+    /// <summary>Which envelope a voice runs at key-on, as ADSR1's enable bit selects (#2560).</summary>
+    private enum EnvelopeSource : byte
+    {
+        /// <summary>The attack, decay and sustain rates.</summary>
+        Adsr,
+        /// <summary>The GAIN register's direct level or stepped mode.</summary>
+        Gain,
+    }
+
+    /// <summary>Which form the GAIN register's top bit selects (#2560).</summary>
+    private enum GainForm : byte
+    {
+        /// <summary>A constant level applied at once.</summary>
+        Direct,
+        /// <summary>A timed step in one of the four stepped modes.</summary>
+        Stepped,
+    }
+
+    /// <summary>The four stepped GAIN modes (#2560).</summary>
+    private enum SteppedGainMode : byte
+    {
+        /// <summary>Lowers the envelope by a fixed step, stopping at silence.</summary>
+        LinearDecrease,
+        /// <summary>Lowers the envelope by a step proportional to its level.</summary>
+        ExponentialDecrease,
+        /// <summary>Raises the envelope by a fixed step, stopping at its maximum.</summary>
+        LinearIncrease,
+        /// <summary>Raises the envelope quickly, then slowly past the bent-line threshold.</summary>
+        BentLineIncrease,
+    }
 
     /// <summary>The S-DSP envelope phases selected by ADSR, gain mode, and key-off.</summary>
     private enum EnvelopeState : byte
@@ -648,6 +694,21 @@ public sealed class ManagedSnesDsp
         Release,
     }
 
+    /// <summary>What a voice plays: nothing since reset, or the decoded source its last key-on or loop bound.</summary>
+    private abstract record VoiceSource
+    {
+        /// <summary>No source since reset: the voice outputs silence and has no block to decode.</summary>
+        internal sealed record Silent : VoiceSource
+        {
+            /// <summary>The one silent source.</summary>
+            internal static Silent Instance { get; } = new();
+        }
+
+        /// <summary>The decoded source a key-on or loop bound.</summary>
+        /// <param name="Sample">The decoded PCM.</param>
+        internal sealed record Keyed(ManagedPcmSample Sample) : VoiceSource;
+    }
+
     /// <summary>One hardware voice's interpolation window, pitch, envelope, and routing state.</summary>
     private sealed class Voice
     {
@@ -661,31 +722,37 @@ public sealed class ManagedSnesDsp
         public short[] DecodeBuffer { get; } = new short[19];
         /// <summary>Live BRR directory source number used at key-on and loop boundaries.</summary>
         public int SourceNumber;
-        /// <summary>Decoded PCM source currently bound to this voice.</summary>
-        public ManagedPcmSample? Sample;
+        /// <summary>The decoded PCM source bound to this voice, or none since reset.</summary>
+        public VoiceSource Source = VoiceSource.Silent.Instance;
         /// <summary>Next sample index within the bound PCM source.</summary>
         public int SampleCursor;
-        /// <summary>Previous BRR END and LOOP flags used when the next window starts.</summary>
-        public int PreviousFlags;
+        /// <summary>How the previous window's last block ended its sample, read when the next window starts.</summary>
+        public BrrBlockEnd PreviousFlags;
         /// <summary>BRR header cursor for a silent released voice whose PCM mapping vanished.</summary>
         public int? ReleasedBrrCursor;
         /// <summary>Routes the shared noise sample into this voice instead of PCM.</summary>
         public bool UseNoise;
-        /// <summary>Rate periods for attack, decay, sustain, and gain modes.</summary>
-        public ushort[] AdsrRates { get; } = new ushort[4];
+        /// <summary>The attack's rate period, from ADSR1.</summary>
+        public ushort AttackRate;
+        /// <summary>The decay's rate period, from ADSR1.</summary>
+        public ushort DecayRate;
+        /// <summary>The sustain's rate period, from ADSR2.</summary>
+        public ushort SustainRate;
+        /// <summary>The stepped GAIN mode's rate period, from GAIN.</summary>
+        public ushort GainRate;
         /// <summary>Cycles accumulated toward the next non-release envelope step.</summary>
         public int RateCounter;
         /// <summary>Current attack, decay, sustain, gain, or release phase.</summary>
         public EnvelopeState AdsrState;
         /// <summary>Gain threshold at which decay changes to sustain.</summary>
         public int SustainLevel;
-        /// <summary>Selects GAIN behavior instead of ADSR rates.</summary>
-        public bool UseGain;
-        /// <summary>Stepped GAIN mode selected by the GAIN register.</summary>
-        public int GainMode;
-        /// <summary>Applies a constant gain immediately instead of using a rate counter.</summary>
-        public bool DirectGain;
-        /// <summary>Constant envelope level selected by direct GAIN mode.</summary>
+        /// <summary>Which envelope the voice runs at key-on, from ADSR1 (#2560).</summary>
+        public EnvelopeSource Envelope;
+        /// <summary>The stepped GAIN mode the GAIN register last selected; kept while the register holds a direct level.</summary>
+        public SteppedGainMode GainMode;
+        /// <summary>Whether the GAIN register holds a direct level or a stepped mode (#2560).</summary>
+        public GainForm GainForm;
+        /// <summary>Constant envelope level the GAIN register last selected; kept while the register holds a stepped mode.</summary>
         public int GainValue;
         /// <summary>Current eleven-bit envelope amplitude.</summary>
         public int Gain;
@@ -698,6 +765,21 @@ public sealed class ManagedSnesDsp
         /// <summary>Includes this voice in the shared echo input.</summary>
         public bool EchoEnable;
 
+        /// <summary>
+        /// The rate period of a timed envelope phase (#2567): each phase names its own rate, so no rate is found by the
+        /// phase's place in a list.
+        /// </summary>
+        /// <exception cref="InvalidDataException">The phase is the release, which steps every cycle and has no rate.</exception>
+        public ushort RateOf(EnvelopeState phase) => phase switch
+        {
+            EnvelopeState.Attack => AttackRate,
+            EnvelopeState.Decay => DecayRate,
+            EnvelopeState.Sustain => SustainRate,
+            EnvelopeState.Gain => GainRate,
+            EnvelopeState.Release => throw new InvalidDataException("The S-DSP release steps every cycle and has no rate."),
+            _ => throw new InvalidDataException($"Unknown S-DSP envelope phase {phase}."),
+        };
+
         /// <summary>Clears all voice registers, PCM cursors, and envelope state for DSP reset.</summary>
         public void Reset()
         {
@@ -705,18 +787,18 @@ public sealed class ManagedSnesDsp
             PitchModulation = false;
             Array.Clear(DecodeBuffer);
             SourceNumber = 0;
-            Sample = null;
+            Source = VoiceSource.Silent.Instance;
             SampleCursor = 0;
-            PreviousFlags = 0;
+            PreviousFlags = BrrBlockEnd.None;
             ReleasedBrrCursor = null;
             UseNoise = false;
-            Array.Clear(AdsrRates);
+            AttackRate = DecayRate = SustainRate = GainRate = 0;
             RateCounter = 0;
             AdsrState = EnvelopeState.Attack;
             SustainLevel = 0;
-            UseGain = false;
-            GainMode = 0;
-            DirectGain = false;
+            Envelope = EnvelopeSource.Adsr;
+            GainMode = SteppedGainMode.LinearDecrease;
+            GainForm = GainForm.Stepped;
             GainValue = Gain = 0;
             SampleOutput = 0;
             VolumeLeft = VolumeRight = 0;

@@ -1,91 +1,102 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using K = SuperMetroid.Core.Enemies.Hibashi.HibashiCueKind;
-using P = SuperMetroid.Core.Enemies.Hibashi.HibashiProgram;
-using SuperMetroid.Core.Enemies.Hibashi.Artwork;
+using P = SuperMetroid.Core.Enemies.Hibashi.HibashiSegment;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Hibashi;
 
 /// <summary>
-/// The Hibashi fire pillar's eruption graphics and its collision part as typed programs (#641), in place of their bank-$A6 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="HibashiFrame"/> pose and each callback becomes a <see cref="HibashiCue"/> with its typed operands.
+/// The Hibashi fire pillar's erupting flame and its collision part as typed animations (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and each cue is a <see cref="HibashiCue"/> with the values it acts on.
 /// </summary>
 internal static class HibashiAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<HibashiProgram, HibashiFrame, HibashiCue> Programs { get; } = new(
-        new Dictionary<HibashiProgram, AnimationProgramStep<HibashiProgram, HibashiFrame, HibashiCue>[]>
+    /// <summary>How far the flame's top rises with each step of its eruption, in pixels.</summary>
+    private const int EruptionRise = 5;
+
+    /// <summary>The eruption's pictures from the ember to the flame's top vanishing, each with how long it shows.</summary>
+    private static readonly HibashiEruptionPicture[] EruptionPictures =
+    [
+        new(EnemyFrameId.HibashiEmber, 2),
+        new(EnemyFrameId.HibashiFlameBursting, 2),
+        new(EnemyFrameId.HibashiFlameSparking, 2),
+        new(EnemyFrameId.HibashiFlameSpitting, 2),
+        new(EnemyFrameId.HibashiFlameChurning, 1),
+        new(EnemyFrameId.HibashiFlameClimbing, 1),
+        new(EnemyFrameId.HibashiFlameSplashing, 1),
+        new(EnemyFrameId.HibashiFlameSpraying, 1),
+        new(EnemyFrameId.HibashiFlameSwirling, 2),
+        new(EnemyFrameId.HibashiFlameLifting, 2),
+        new(EnemyFrameId.HibashiFlameTrailing, 2),
+        new(EnemyFrameId.HibashiFlameStreaming, 2),
+        new(EnemyFrameId.HibashiFlameFlaring, 2),
+        new(EnemyFrameId.HibashiFlameSoaring, 2),
+        new(EnemyFrameId.HibashiFlameReaching, 2),
+        new(EnemyFrameId.HibashiFlameFullHeight, 2),
+        new(EnemyFrameId.HibashiFlameFullHeightSparking, 4),
+        new(EnemyFrameId.HibashiFlameFullHeightCharring, 4),
+        new(EnemyFrameId.HibashiFlameFullHeightGuttering, 4),
+        new(EnemyFrameId.HibashiFlameTopBreakingUp, 4),
+        new(EnemyFrameId.HibashiFlameTopScattering, 4),
+        new(EnemyFrameId.HibashiFlameTopThinning, 4),
+        new(EnemyFrameId.HibashiFlameTopVanishing, 4),
+    ];
+
+    /// <summary>
+    /// The flame's hit area's half-height after each step of its rise: its full 24 pixels until its top breaks up, then
+    /// shrinking as the top scatters, thins and vanishes.
+    /// </summary>
+    private static readonly int[] EruptionHalfHeights = [.. DefinitionRun.Repeated(24, 18), 20, 16, 12, 8];
+
+    /// <summary>
+    /// Every segment's beats. The hidden collision part's held frame is never drawn, but an enemy showing no frame takes
+    /// no part in Samus's collision, so its hold is what admits the part's hit area from its first update on (#2566).
+    /// </summary>
+    internal static AnimationSegments<HibashiSegment, EnemyFrameId, HibashiCue> Segments { get; } = new(
+        new Dictionary<HibashiSegment, AnimationBeat<EnemyFrameId, HibashiCue>[]>
     {
-        [P.Graphics] =
-        [
-            Cue(new(K.PlayEruptionSound)),
-            Show(0, 2),
-            Cue(new(K.ActivityFrame, Value: 0)),
-            Show(1, 2),
-            Cue(new(K.ActivityFrame, Value: 1)),
-            Show(2, 2),
-            Cue(new(K.ActivityFrame, Value: 2)),
-            Show(3, 2),
-            Cue(new(K.ActivityFrame, Value: 3)),
-            Show(4, 1),
-            Cue(new(K.ActivityFrame, Value: 4)),
-            Show(5, 1),
-            Cue(new(K.ActivityFrame, Value: 5)),
-            Show(6, 1),
-            Cue(new(K.ActivityFrame, Value: 6)),
-            Show(7, 1),
-            Cue(new(K.ActivityFrame, Value: 7)),
-            Show(8, 2),
-            Cue(new(K.ActivityFrame, Value: 8)),
-            Show(9, 2),
-            Cue(new(K.ActivityFrame, Value: 9)),
-            Show(10, 2),
-            Cue(new(K.ActivityFrame, Value: 10)),
-            Show(11, 2),
-            Cue(new(K.ActivityFrame, Value: 11)),
-            Show(12, 2),
-            Cue(new(K.ActivityFrame, Value: 12)),
-            Show(13, 2),
-            Cue(new(K.ActivityFrame, Value: 13)),
-            Show(14, 2),
-            Cue(new(K.ActivityFrame, Value: 14)),
-            Show(15, 2),
-            Cue(new(K.ActivityFrame, Value: 15)),
-            Show(16, 4),
-            Cue(new(K.ActivityFrame, Value: 16)),
-            Show(17, 4),
-            Cue(new(K.ActivityFrame, Value: 17)),
-            Show(18, 4),
-            Cue(new(K.ActivityFrame, Value: 18)),
-            Show(19, 4),
-            Cue(new(K.ActivityFrame, Value: 19)),
-            Show(20, 4),
-            Cue(new(K.ActivityFrame, Value: 20)),
-            Show(21, 4),
-            Cue(new(K.ActivityFrame, Value: 21)),
-            Show(22, 4),
-            Cue(new(K.FinishActivity)),
-            Hold,
-        ],
+        [P.Flame] = Eruption,
         [P.Hitbox] =
         [
-            Show(0, 2),
-            Hold,
+            Hold(EnemyFrameId.HibashiEmber),
         ],
     });
 
-    /// <summary>The spritemaps <paramref name="programs"/> show, in authored order with repeats.</summary>
-    internal static IEnumerable<ushort> Spritemaps(params HibashiProgram[] programs) =>
-        programs.SelectMany(program => Programs.Steps(program))
-            .OfType<AnimationProgramStep<P, HibashiFrame, HibashiCue>.ShowStep>()
-            .Select(step => HibashiFrameDefinitions.Spritemap(step.Frame));
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    private static Dictionary<HibashiSegment, Animation<HibashiSegment>> StartingAt { get; } = new Dictionary<HibashiSegment, Animation<HibashiSegment>>
+    {
+        [P.Flame] = new([Segments.Whole(P.Flame)], AnimationEnd.Holds),
+        [P.Hitbox] = new([Segments.Whole(P.Hitbox)], AnimationEnd.Holds),
+    };
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<HibashiProgram, HibashiFrame, HibashiCue> Show(int pose, int duration) => AnimationProgramStep<HibashiProgram, HibashiFrame, HibashiCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<HibashiSegment> StartingWith(HibashiSegment segment) => StartingAt[segment];
+
+    /// <summary>
+    /// The flame's eruption: its sound, then each of <see cref="EruptionPictures"/>, the flame's top rising
+    /// <see cref="EruptionRise"/> pixels with each step between them, its hit area as tall as <see cref="EruptionHalfHeights"/>
+    /// says and its width restored at the first step, and the activity finishing after the last.
+    /// </summary>
+    private static AnimationBeat<EnemyFrameId, HibashiCue>[] Eruption =>
+    [
+        Cue(new HibashiCue.Signal(K.PlayEruptionSound)),
+        Show(EruptionPictures[0].Picture, EruptionPictures[0].Updates),
+        Cue(new HibashiCue.EruptionStep(new(YOffset: EruptionRise, YRadius: EruptionHalfHeights[0], HibashiStepWidth.Restored))),
+        .. Enumerable.Range(1, EruptionHalfHeights.Length - 1).SelectMany(step => new[]
+        {
+            Show(EruptionPictures[step].Picture, EruptionPictures[step].Updates),
+            Cue(new HibashiCue.EruptionStep(new(YOffset: EruptionRise * (step + 1), YRadius: EruptionHalfHeights[step]))),
+        }),
+        Show(EruptionPictures[^1].Picture, EruptionPictures[^1].Updates),
+        Cue(new HibashiCue.Signal(K.FinishActivity)),
+    ];
+
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, HibashiCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, HibashiCue>.Frame(frame, duration);
+
+    /// <summary>Shows <paramref name="frame"/> for good (#2337): the collision part's still picture rests on it.</summary>
+    private static AnimationBeat<EnemyFrameId, HibashiCue> Hold(EnemyFrameId frame) => new AnimationBeat<EnemyFrameId, HibashiCue>.HeldFrame(frame);
 
     /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<HibashiProgram, HibashiFrame, HibashiCue> Cue(HibashiCue cue) => AnimationProgramStep<HibashiProgram, HibashiFrame, HibashiCue>.Publish(cue);
-
-    /// <summary>Holds the last frame, as the native sleep does.</summary>
-    private static AnimationProgramStep<HibashiProgram, HibashiFrame, HibashiCue> Hold => AnimationProgramStep<HibashiProgram, HibashiFrame, HibashiCue>.Hold;
-
+    private static AnimationBeat<EnemyFrameId, HibashiCue> Cue(HibashiCue cue) => new AnimationBeat<EnemyFrameId, HibashiCue>.Event(cue);
 }

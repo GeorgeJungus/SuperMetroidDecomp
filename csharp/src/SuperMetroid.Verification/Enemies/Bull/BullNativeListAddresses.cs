@@ -1,4 +1,4 @@
-using SuperMetroid.Verification.Bosses.MotherBrain;
+using SuperMetroid.TestSupport.MovieReplay;
 using SuperMetroid.Core.Enemies.Bull;
 
 namespace SuperMetroid.Verification.Enemies.Bull;
@@ -13,11 +13,13 @@ internal static class BullNativeListAddresses
     internal const byte Bank = 0xa8;
 
     /// <summary>Each typed program's native entry point, in authored order.</summary>
-    internal static readonly NativeProgramEntry<BullProgram>[] Entries =
+    internal static readonly NativeProgramEntry<BullSegment>[] Entries =
     [
-        new NativeProgramEntry<BullProgram>(BullProgram.Normal, 0xd841),
-        new NativeProgramEntry<BullProgram>(BullProgram.Shot, 0xd855),
-        new NativeProgramEntry<BullProgram>(BullProgram.ShotLoop, 0xd859),
+        new NativeProgramEntry<BullSegment>(BullSegment.Idle, 0xd841),
+        new NativeProgramEntry<BullSegment>(BullSegment.Shot, 0xd859),
     ];
+
+    /// <summary>The native entry the shot reaction starts at (#2061): it loads the quick cycle's count and runs on into it.</summary>
+    internal const ushort ShotStart = 0xd855;
 
 }

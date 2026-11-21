@@ -1,3 +1,5 @@
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.Core.Hardware;
 
 /// <summary>Verification access to <see cref="SnesVram"/> members production does not use.</summary>
@@ -19,7 +21,6 @@ internal static class SnesVramAccess
         /// <param name="encodedDestination">
         /// Initial VMADD word plus this model's VMAIN-column marker in bit 15.
         /// </param>
-        [PpuLayoutBoundary("exact hardware test: drives one general-purpose DMA into VRAM")]
         internal void ExecuteHardwareMemoryDmaWrite(
             ISnesMutableMemory memory,
             int sourceAddress,
@@ -42,7 +43,6 @@ internal static class SnesVramAccess
         /// <param name="sourceAddress">Fixed source bank plus initial 16-bit offset.</param>
         /// <param name="sizeInBytes">Number of source bytes copied, 1 through 65535.</param>
         /// <param name="encodedDestination">Initial VMADD word plus this model's VMAIN-column marker in bit 15.</param>
-        [CpuBusBoundary("exact bus test: a queued DMA channel 1 transfer from live WRAM")]
         internal void ExecuteQueuedMemoryWrite(ISnesMutableMemory memory, int sourceAddress, int sizeInBytes, ushort encodedDestination)
         {
             Ensure.NotNull(memory);
@@ -58,10 +58,9 @@ internal static class SnesVramAccess
         /// high byte by the destination's step, and read each source byte from WRAM. A cartridge source needs installed
         /// artwork, and an unmapped one is rejected.
         /// </summary>
-        [CpuBusBoundary("exact bus test: a DMA channel's A-bus source reads, classified per byte")]
         internal void ExecuteDmaWrite(ISnesMutableMemory memory, SnesAddress sourceAddress, int sizeInBytes, ushort encodedDestination)
         {
-            if (sizeInBytes is <= 0 or > SnesBusLayout.BankBytes)
+            if (sizeInBytes is <= 0 or > SnesBusLayoutConstants2.BankBytes)
                 throw new ArgumentOutOfRangeException(nameof(sizeInBytes));
             VramDmaDestination destination = VramDmaDestination.FromNative(encodedDestination);
             int destinationWord = destination.Word;
@@ -83,6 +82,24 @@ internal static class SnesVramAccess
                 if (writesHighByte)
                     destinationWord = (destinationWord + destination.WordIncrement) & (SnesVram.WordCount - 1);
             }
+        }
+        /// <summary>The current image, read through the capture the display takes; writes pass through the DMA-aware methods.</summary>
+        public ReadOnlySpan<byte> Bytes => self.CaptureImage();
+        /// <summary>Reads a byte by physical VRAM byte offset, through the word that holds it.</summary>
+        public byte ReadByte(int byteOffset)
+        {
+            if ((uint)byteOffset >= SnesVram.ByteCount)
+                throw new ArgumentOutOfRangeException(nameof(byteOffset));
+            return (byte)(self.ReadWord(byteOffset / 2) >> byteOffset % 2 * 8);
+        }
+        /// <summary>Fills Mode 7 low bytes as repeated writes to $2118 do.</summary>
+        public void FillFloorMapBytes(byte value, int wordCount, ushort destinationWord = 0)
+        {
+            if ((uint)wordCount > SnesVram.WordCount)
+                throw new ArgumentOutOfRangeException(nameof(wordCount));
+            var bytes = new byte[wordCount];
+            bytes.AsSpan().Fill(value);
+            self.LoadFloorMapBytes(bytes, destinationWord);
         }
     }
 }

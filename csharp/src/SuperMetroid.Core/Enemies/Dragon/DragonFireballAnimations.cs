@@ -1,48 +1,45 @@
-using SuperMetroid.Core.Programs;
-using P = SuperMetroid.Core.Enemies.Dragon.DragonFireballProgram;
+using SuperMetroid.Core.Animation;
+using P = SuperMetroid.Core.Enemies.Dragon.DragonFireballSegment;
 using SuperMetroid.Core.Enemies.Projectiles;
 
 namespace SuperMetroid.Core.Enemies.Dragon;
 
 /// <summary>
-/// Dragon's rising and falling fireball programs (#641), in place of their bank-$86 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="DragonFireballFrame"/> pose and each command becomes a <see cref="EnemyProjectileCommonCue"/> with its typed operands.
+/// Dragon's rising and falling fireball animations (#641). Each
+/// frame shows a <see cref="EnemyProjectileFrameId"/> and each cue is a <see cref="EnemyProjectileCommonCue"/> with the values it acts on.
 /// </summary>
 internal static class DragonFireballAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<DragonFireballProgram, DragonFireballFrame, EnemyProjectileCommonCue> Programs { get; } = new(
-        new Dictionary<DragonFireballProgram, AnimationProgramStep<DragonFireballProgram, DragonFireballFrame, EnemyProjectileCommonCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<DragonFireballSegment, EnemyProjectileFrameId, EnemyProjectileCommonCue> Segments { get; } = new(
+        new Dictionary<DragonFireballSegment, AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue>[]>
     {
         [P.RisingLeft] =
         [
-            Show(0, 5),
-            Show(1, 5),
-            GoTo(P.RisingLeft),
+            Show(EnemyProjectileFrameId.DragonFireballRisingLeftFlaring, 5),
+            Show(EnemyProjectileFrameId.DragonFireballRisingLeftCompact, 5),
         ],
         [P.RisingRight] =
         [
-            Show(2, 5),
-            Show(3, 5),
-            GoTo(P.RisingRight),
+            Show(EnemyProjectileFrameId.DragonFireballRisingRightFlaring, 5),
+            Show(EnemyProjectileFrameId.DragonFireballRisingRightCompact, 5),
         ],
         [P.FallingLeft] =
         [
-            Show(4, 5),
-            Show(5, 5),
-            GoTo(P.FallingLeft),
+            Show(EnemyProjectileFrameId.DragonFireballFallingLeftFlaring, 5),
+            Show(EnemyProjectileFrameId.DragonFireballFallingLeftCompact, 5),
         ],
         [P.FallingRight] =
         [
-            Show(6, 5),
-            Show(7, 5),
-            GoTo(P.FallingRight),
+            Show(EnemyProjectileFrameId.DragonFireballFallingRightFlaring, 5),
+            Show(EnemyProjectileFrameId.DragonFireballFallingRightCompact, 5),
         ],
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<DragonFireballProgram, DragonFireballFrame, EnemyProjectileCommonCue> Show(int pose, int duration) => AnimationProgramStep<DragonFireballProgram, DragonFireballFrame, EnemyProjectileCommonCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    internal static IReadOnlyDictionary<DragonFireballSegment, Animation<DragonFireballSegment>> StartingAt { get; } = Segments.EachLooping(
+        P.RisingLeft, P.RisingRight, P.FallingLeft, P.FallingRight);
 
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<DragonFireballProgram, DragonFireballFrame, EnemyProjectileCommonCue> GoTo(DragonFireballProgram program) => AnimationProgramStep<DragonFireballProgram, DragonFireballFrame, EnemyProjectileCommonCue>.GoTo(program);
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue> Show(EnemyProjectileFrameId frame, int duration) => new AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue>.Frame(frame, duration);
 }

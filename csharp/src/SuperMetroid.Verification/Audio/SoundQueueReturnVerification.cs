@@ -1,3 +1,4 @@
+using SuperMetroid.AssetExtraction.Audio;
 using System.Globalization;
 
 namespace SuperMetroid.Verification.Audio;
@@ -19,38 +20,51 @@ internal static class SoundQueueReturnVerification
             ushort expectedAccumulator = ushort.Parse(fields[2], NumberStyles.HexNumber);
             int expectedCount = int.Parse(fields[3], CultureInfo.InvariantCulture);
             int expectedNewSound = int.Parse(fields[4], CultureInfo.InvariantCulture);
-            var queue = new CartridgeAudioState();
+            var gameplay = new CheckGameplaySoundState();
+            var queue = AudioQueues.Standalone(gameplay);
             queue.AdvanceFrame(default);
             for (int index = 0; index < occupancy; index++)
-                queue.QueueSound(SoundEffectId.FromCartridge(SoundEffectLibrary.Library3, 0x22), 15);
-            ushort actual = queue.QueueSoundAndGetAccumulator(
-                SoundEffectId.FromCartridge(SoundEffectLibrary.Library3, 3), 6, suppressed);
-            AssertEqual(expectedAccumulator, actual, $"native sound return {row}");
+                queue.QueueSound(RoomSound.CrocomireAcidDamage, SoundRequestPriority.Essential);
+            // A suppressed row is a request the queue turns away after its occupancy test, as it does while a power bomb explodes.
+            gameplay.PowerBombExploding = suppressed;
+            SoundQueueAdmission actual = queue.QueueSound(RoomSound.SpeedBooster, SoundRequestPriority.Normal);
+            gameplay.PowerBombExploding = false;
+            // The recorded accumulator holds the occupancy in its high byte and the request in its low byte when the
+            // threshold admits the request, and the two swapped when it rejects it; the check now asserts the outcome
+            // that word encodes instead of the word itself.
+            int high = expectedAccumulator >> 8;
+            int low = expectedAccumulator & 0xff;
+            AssertTrue(high == occupancy || low == occupancy, $"native sound return {row} carries the occupancy");
+            SoundQueueAdmission expected = occupancy < 6 && high == occupancy
+                ? SoundQueueAdmission.Admitted(occupancy)
+                : SoundQueueAdmission.Rejected(occupancy);
+            AssertEqual(expected, actual, $"native sound return {row}");
 
             // Observe queue mutation through real dequeue/acknowledge port writes,
-            // independently of the newly exposed accumulator calculation.
-            var sounds = new List<byte>();
-            byte acknowledgement = 0;
+            // independently of the queue call's outcome.
+            var sounds = new List<SoundEffectId>();
+            SoundEffectId? acknowledgement = null;
             for (int frame = 0; frame < 256; frame++)
             {
-                foreach (var command in queue.AdvanceFrame(new CartridgeAudioAcknowledgements(0, 0, 0, acknowledgement)))
+                foreach (var command in queue.AdvanceFrame(new SoundAcknowledgements<SoundEffectLibrary, SoundEffectId>([SoundEffectLibrary.Room], _ => SoundAcknowledgement<SoundEffectId>.Of(acknowledgement is null ? null : new RequestedSound<SoundEffectId>(acknowledgement)))))
                 {
-                    if (command == new CartridgeAudioCommand.WritePort(ApuPort.SoundLibrary3, 0)) acknowledgement = 0;
-                    else if (command == new CartridgeAudioCommand.WritePort(ApuPort.SoundLibrary3, 0x22))
+                    if (command == new AudioRequest.ClearSoundRequest(SoundEffectLibrary.Room)) acknowledgement = null;
+                    else if (command == new AudioRequest.RequestSound(RoomSound.CrocomireAcidDamage))
                     {
-                        acknowledgement = 0x22;
-                        sounds.Add(0x22);
+                        acknowledgement = RoomSound.CrocomireAcidDamage;
+                        sounds.Add(RoomSound.CrocomireAcidDamage);
                     }
-                    else if (command == new CartridgeAudioCommand.WritePort(ApuPort.SoundLibrary3, 3))
+                    else if (command == new AudioRequest.RequestSound(RoomSound.SpeedBooster))
                     {
-                        acknowledgement = 3;
-                        sounds.Add(3);
+                        acknowledgement = RoomSound.SpeedBooster;
+                        sounds.Add(RoomSound.SpeedBooster);
                     }
                     else throw new InvalidDataException($"Unexpected sound-queue port command: {command}");
                 }
             }
             AssertEqual(expectedCount, sounds.Count, $"native queue write count {row}");
-            AssertEqual(expectedNewSound == 3 ? 1 : 0, sounds.Count(sound => sound == 3),
+            AssertEqual(expectedNewSound == SoundEffectCommands.Command(RoomSound.SpeedBooster) ? 1 : 0,
+                sounds.Count(sound => sound == RoomSound.SpeedBooster),
                 $"native queue accepted sound {row}");
         }
     }

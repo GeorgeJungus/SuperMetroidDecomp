@@ -1,9 +1,9 @@
+using SuperMetroid.Core.Animation;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Waver;
-using SuperMetroid.Core.Enemies.Waver.Artwork;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies.Waver;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -16,32 +16,32 @@ internal static class WaverBehaviorVerification
     /// </summary>
     internal static void VerifyWaverBehavior()
     {
-        foreach (WaverAnimationSelector selector in new[]
+        foreach (WaverSegment selector in new[]
                  {
-                     WaverAnimationSelector.None, WaverAnimationSelector.FacingRight,
-                     WaverAnimationSelector.Spinning, WaverAnimationSelector.Spinning | WaverAnimationSelector.FacingRight,
+                     WaverSegment.SteadyFacingLeft, WaverSegment.SteadyFacingRight,
+                     WaverSegment.SpinningFacingLeft, WaverSegment.SpinningFacingRight,
                  })
         {
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-            RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-            slot.Bind(EnemyDefinitionId.Waver, slot.Definition);
-            slot.Bind(slot.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = WaverFrameToolingDefinitions.Bank });
-            WaverBehavior.InitializeWaver(slot);
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+            RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+            place.Bind(EnemyDefinitionId.Waver, place.KeptDefinition);
+            place.Bind(place.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
+            place.SetSpawnWords(EnemyDefinitionId.Waver, words => words);
+            WaverBehavior.InitializeWaver(place.HeldOccupant().SpawnSettings<WaverSpawnSettings>(), place);
             WaverEnemyState state = enemies.WaverStates[0] ?? throw new InvalidOperationException("Verification requires enemies.WaverStates[0].");
-            state.CurrentInstructionListIndex = selector == WaverAnimationSelector.None ? WaverAnimationSelector.FacingRight : WaverAnimationSelector.None;
-            state.RequestedInstructionListIndex = selector;
-            state.SpinFinished = false;
-            WaverBehavior.SetWaverProgram(slot, state);
+            state.Playback = new(WaverAnimations.StartingWith(selector == WaverSegment.SteadyFacingLeft ? WaverSegment.SteadyFacingRight : WaverSegment.SteadyFacingLeft),
+                AnimationPlace.StartOfAnimation);
+            WaverBehavior.SetWaverAnimation(place, state, selector);
 
-            WaverProgram program = WaverAnimationDefinitions.Program(selector);
+            WaverSegment program = selector;
             ushort[] frames = WaverAnimationsConstants.Spritemaps(program).ToArray();
-            // A one-update frame is still flagged new when the sleep runs on the next update; an eight-update frame's flag
-            // has cleared by then.
+            // A steady pose is held (#2276): it is new only on the update it shows; a spin shows each eight-update frame.
             int duration = frames.Length == 1 ? 1 : 8;
-            ushort[] shown = duration == 1 ? [.. frames, frames[^1]] : frames;
+            ushort[] shown = frames;
             string expected = EnemyInstructionRunner.ExpectedFrames(shown, shown.Select(_ => duration));
-            AssertEqual(expected, EnemyInstructionRunner.ShownFrames(slot, frames.Length * duration + 2), $"Waver {selector} animation");
-            AssertEqual(selector.HasFlag(WaverAnimationSelector.Spinning), state.SpinFinished, $"Waver {selector} spin-completion cue");
+            AssertEqual(expected, EnemyInstructionRunner.ShownFrames(place, frames.Length * duration + 2), $"Waver {selector} animation");
+            AssertEqual(selector is WaverSegment.SpinningFacingLeft or WaverSegment.SpinningFacingRight ? WaverAction.SpinFinished : WaverAction.Gliding,
+                state.Action, $"Waver {selector} spin-completion cue");
         }
         Console.WriteLine("  Waver behavior: both steady poses and both spins run, and only the spins report completion.");
     }
@@ -50,7 +50,7 @@ internal static class WaverBehaviorVerification
     [VerificationCommand("--waver-instruction-mechanics")]
     internal static int WaverBehaviorCommand()
     {
-        SuperMetroidAddressSpace rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        CartridgeImportAddressSpace rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         Suite(nameof(VerifyWaverBehavior), () => VerifyWaverBehavior());
         Suite(nameof(WaverAnimationsVerification.VerifyWaverAnimations), () => WaverAnimationsVerification.VerifyWaverAnimations(rom));
         return 0;

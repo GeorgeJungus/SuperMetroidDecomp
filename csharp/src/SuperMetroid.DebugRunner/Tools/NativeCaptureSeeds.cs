@@ -1,3 +1,4 @@
+using SuperMetroid.AssetExtraction;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Runtime;
 namespace SuperMetroid.DebugRunner.Tools;
@@ -22,8 +23,8 @@ internal static class NativeCaptureSeeds
             var scenario = new BombSpreadTransitionScenario(RepositoryInstallation.CreateRuntime(), left, timingCase, wallRoute);
             for (int frame = 0; frame < scenario.FrameCount; frame++, frames++)
             {
-                SnesButton input = scenario.Input(frame);
-                scenario.Runtime.StepFrame(input, new RuntimeFrameRequest());
+                ControllerButton input = scenario.Input(frame);
+                ScenarioRooms.Step(scenario.Runtime, input, new RuntimeFrameRequest());
                 output.WriteLine(scenario.Row(frame, input));
                 if (!scenario.RecordsBombs(frame))
                     continue;
@@ -42,19 +43,22 @@ internal static class NativeCaptureSeeds
     internal static int ExportShallowWaterJumpSeed()
     {
         var scenario = new ShallowWaterJumpScenario(RepositoryInstallation.CreateRuntime(playerInvincibilityEnabled: true));
-        var level = scenario.Runtime.Room.LoadedLevelData;
+        var level = ScenarioRooms.LoadedLevelData(scenario.Runtime);
         string output = Path.GetFullPath("csharp/test-temp/issue-1258-water-jump");
         Directory.CreateDirectory(output);
         using (var writer = new BinaryWriter(File.Create(Path.Combine(output, "room.bin"))))
         {
             writer.Write(level.Size.X); writer.Write(level.Size.Y);
-            foreach (ushort tile in level.ForegroundEntries.Span) writer.Write(tile);
-            writer.Write(level.BehaviorBytes);
+            // The native capture reads the room as the cartridge's level words and behaviour bytes.
+            for (int index = 0; index < level.Size.Area; index++)
+                writer.Write(RoomLevelWordEncoder.Encode(level.GetCollisionBlock(level.Size.CellAtRowMajorIndex(index)).Terrain));
+            for (int index = 0; index < level.Size.Area; index++)
+                writer.Write(checked((byte)RoomBlockBehaviorCodec.Encode(level.GetCollisionBlock(level.Size.CellAtRowMajorIndex(index)).Behavior)));
         }
         File.WriteAllText(Path.Combine(output, "seed.txt"), scenario.TakeoffSeed());
         var (rows, apex) = scenario.Jump();
         File.WriteAllLines(Path.Combine(output, "managed.csv"), rows);
-        Console.WriteLine($"{output}: room, takeoff seed and {rows.Count - 1} managed jump frames; apex={apex:X8}.");
+        Console.WriteLine($"{output}: room, takeoff seed and {rows.Count - 1} managed jump frames; apex={apex.Whole:X4}{apex.Fraction:X4}.");
         return 0;
     }
 }

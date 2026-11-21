@@ -1,5 +1,4 @@
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Runtime;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using SuperMetroid.Core.Areas.Maridia;
@@ -20,9 +19,9 @@ internal static class ElevatubeScrollingVerification
         foreach (bool fromNorth in new[] { true, false })
         {
             var runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true);
-            runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+            runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
             runtime.RoomLoader.InitializeStartingCeresRoom();
-            runtime.RoomLoader.InitializeCeresStartSamus();
+            runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
             var door = SuperMetroid.AssetExtraction.Rooms.CartridgeDoorHeaderImporter.Load(bus, fromNorth
                 ? DoorPointers.MaridiaElevatubeFromNorth : DoorPointers.MaridiaElevatubeFromSouth);
             // Clear the constructor's Ceres arrival fixture before applying the real
@@ -30,25 +29,25 @@ internal static class ElevatubeScrollingVerification
             runtime.LoadCartridgeRoomForDebug(door.DestinationRoom);
             runtime.LoadCartridgeRoomThroughDoorForVerification(door,
                 camera: new Position16<RoomPixels>(0, fromNorth ? (ushort)0 : (ushort)2304));
-            var samus = runtime.Player.IntroducedSamus;
+            var samus = runtime.Player.Samus;
             var camera = runtime.Room.LoadedCamera;
-            samus.Position = samus.Position.WithWholeX(MaridiaElevatubeRomData.SamusCenterX);
-            samus.Position = samus.Position.WithWholeY(fromNorth ? MaridiaElevatubeRomData.NorthStartingPosition
-                : MaridiaElevatubeRomData.SouthStartingPosition);
+            samus.Position = samus.Position.WithWholeX(MaridiaElevatubeDefinitions.SamusCenterX);
+            samus.Position = samus.Position.WithWholeY(fromNorth ? MaridiaElevatubeDefinitions.FromNorth.StartingY
+                : MaridiaElevatubeDefinitions.FromSouth.StartingY);
             uint? previousScrollY = null;
             for (int frame = 0; frame < 180; frame++)
             {
-                uint beforeY = samus.Kinematics.Position.Y.RawValue;
-                uint expectedY = unchecked(beforeY + (uint)(SnesSixteenSixteen.FromEightEight(runtime.MaridiaElevatube.Velocity.SignedRawValue)));
-                AssertTrue(samus.Control.Mode.Beta == SamusBetaHandler.ScriptLocked,
+                uint beforeY = SixteenSixteenWords.Compose(samus.Kinematics.Position.Y);
+                uint expectedY = unchecked(beforeY + (uint)(EightEightOracle.ToSixteenSixteen(runtime.MaridiaElevatube.Velocity.InTwoHundredFiftySixthsOfPixel)));
+                AssertTrue(samus.Control.Mode.Movement == SamusMovementMode.ScriptLocked,
                     "both tube entry callbacks install native command-zero ownership");
                 runtime.StepFrame(0);
-                AssertEqual(expectedY, samus.Kinematics.Position.Y.RawValue,
+                AssertEqual(SixteenSixteenWords.ToCoordinate(expectedY), samus.Kinematics.Position.Y,
                     "tube displacement contains only room-main velocity, not ordinary falling");
-                var checkpoint = (camera.PreviousSamusPoint ?? throw new InvalidOperationException("Verification requires camera.PreviousSamusPoint."));
-                uint savedY = checkpoint.Y.RawValue;
+                var checkpoint = camera.PreviousSamusPoint is SuperMetroid.Core.Samus.Movement.SamusScrolledCheckpoint { Point: var scrolled } ? scrolled : throw new InvalidOperationException("Verification requires a scrolled camera.PreviousSamusPoint.");
+                uint savedY = SixteenSixteenWords.Compose(checkpoint.Y);
                 AssertEqual(beforeY, savedY, "scroll checkpoint precedes elevatube room-main movement");
-                AssertTrue(samus.Kinematics.Position.Y.RawValue != savedY,
+                AssertTrue(samus.Kinematics.Position.Y != checkpoint.Y,
                     "room-main displacement remains pending for next scrolling pass");
                 if (previousScrollY is { } previous)
                 {

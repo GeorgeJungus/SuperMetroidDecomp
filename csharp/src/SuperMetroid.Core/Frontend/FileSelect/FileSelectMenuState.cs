@@ -1,3 +1,5 @@
+using SuperMetroid.Core.Frontend.Artwork;
+using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Input;
@@ -5,159 +7,153 @@ using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Frontend.Menus;
 using SuperMetroid.Core.Saves;
 using SuperMetroid.Core.Frontend.FileSelect.Artwork;
-using SuperMetroid.Core.Frontend.Map.Artwork;
-using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Frontend.FileSelect;
 
 /// <summary>
-/// Cartridge-backed implementation of the file-select path at
-/// <c>$81:944E-$81:A32A</c>.
+/// The file-select menu: slot choice, copy, clear and the
+/// helmet turn before loading.
 /// </summary>
 /// <remarks>
-/// This class deliberately models the native menu index and brightness transitions instead
-/// of replacing the screen with desktop widgets. Its tile graphics, starfield, text, palette,
-/// border, helmets, and selection missile all come from the supplied retail ROM. Slot
-/// validity and displayed energy/time are decoded from the cartridge's redundant SRAM
-/// checksum layout rather than from host-authored metadata.
+/// The menu's steps and brightness transitions are the game's; its pictures, starfield, text, colours,
+/// border, helmets, and selection missile all come from the installed artwork. Slot
+/// validity and displayed energy/time are read from the saves themselves
+/// rather than from separately authored metadata.
 /// </remarks>
-public sealed class FileSelectMenuState : IFrontendScreen
+public sealed class FileSelectMenuState : IMenuFrontendScreen, IComposedFrontendScene<LayeredScene>
 {
+    /// <summary>The buttons that confirm a choice throughout the menu: Start or A.</summary>
+    private const ControllerButton ConfirmButtons = ControllerButton.Start | ControllerButton.A;
+
     /// <inheritdoc/>
-    void IFrontendScreen.BindArtwork(GameArtwork previous, GameArtwork artwork, SuperMetroidGameState state)
+    [MemberNotNull(nameof(spriteSheets))]
+    public void BindSpriteSheets(InstalledSpriteSheets sheets)
     {
-        Ensure.NotNull(previous);
-        Ensure.NotNull(artwork);
-        if (!ReferenceEquals(previous.MapPresentation, artwork.MapPresentation))
-            BindMapPresentation(artwork.MapPresentation);
+        spriteSheets = Ensure.NotNull(sheets);
+        screen.BindScreenPictures(sheets);
     }
 
-    /// <summary>Receives menu sound requests when audio is available.</summary>
-    private readonly CartridgeAudioState? audio;
-    /// <summary>Reads and mutates the cartridge's checksummed three-slot SRAM layout.</summary>
-    private readonly SaveSlotStore saves;
-    /// <summary>The menu screen file select draws: its artwork, tilemaps, palette and sprite entries.</summary>
-    internal readonly MenuScreen screen;
-    /// <summary>Tracks button edges used by native menu navigation and confirmation.</summary>
-    private readonly ControllerInputState controller = new();
-    /// <summary>Host-owned file-select artwork rebound after debugger-state restoration.</summary>
-    [NonSerialized] private AreaMapPresentationCatalog? mapPresentation;
-    /// <summary>Staging buffer for the complete 32-by-32 BG1 menu tilemap.</summary>
-    internal readonly ushort[] bg1Tilemap = new ushort[32 * 32];
-    /// <summary>Decoded slots whose null entries failed or lacked native SRAM checksums.</summary>
-    private readonly SuperMetroidSaveSlot?[] saveSlots = new SuperMetroidSaveSlot?[3];
-    /// <summary>The selection missile's frame cycle.</summary>
-    private readonly MenuMissileAnimation missile = new();
-    /// <summary>Updates remaining in the selected helmet's current turn frame.</summary>
-    private int helmetAnimationTimer;
-    /// <summary>Selected helmet turn frame retained through the options fade.</summary>
-    internal int HelmetAnimationFrame { get; private set; }
-    /// <summary>$51 INIDISP byte: forced-blank bit plus brightness nibble.</summary>
-    private int brightness;
-    /// <summary>Advances the native brightness timing for entry and submenu transitions.</summary>
-    private readonly ScreenFade screenFade = new();
-    /// <summary>Installed page identifier rebuilt after save data or debugger bindings change.</summary>
-    private FileSelectPage currentPresentationPage = FileSelectPage.MainEmpty;
+    /// <summary>The installed sprite sheets the borders, cursor, helmets and copy arrows draw from; artwork, never saved.</summary>
+    private InstalledSpriteSheets spriteSheets;
 
-    /// <summary>Performs menu indices zero through two, including every native ROM transfer.</summary>
-    public FileSelectMenuState(SaveSlotStore saves, CartridgeAudioState? audio = null,
-        AreaMapPresentationCatalog? mapPresentation = null)
+    /// <summary>Receives the menu's sound requests.</summary>
+    private readonly AudioQueues audio;
+    /// <summary>Reads and changes the three save slots.</summary>
+    private readonly SaveSlotStore saves;
+    /// <summary>The menu screen file select draws: its artwork, pictures, colours and sprites.</summary>
+    private readonly MenuScreen screen;
+    /// <summary>Tracks button edges used by menu navigation and confirmation.</summary>
+    private readonly ControllerInputState controller = new();
+    /// <summary>Installed file-select artwork, bound when the game is bound to its installed content.</summary>
+    private InstalledScreenContent screenContent;
+    /// <summary>Each slot's save; a null entry is an empty or invalid slot.</summary>
+    private readonly Dictionary<SaveSlot, SuperMetroidSaveSlot?> saveSlots = [];
+    /// <summary>The selection missile's roll.</summary>
+    private readonly MenuMissileAnimation missile;
+    /// <summary>The selected slot's helmet turn, whose picture the helmet keeps through the options fade.</summary>
+    private readonly FileSelectHelmetAnimation selectedHelmet;
+    /// <summary>The selected slot's helmet picture, retained through the options fade.</summary>
+    private FileSelectHelmetFrame HelmetAnimationFrame => selectedHelmet.Frame;
+    /// <summary>The screen's brightness and the cadence of its entry and submenu fades; the menu opens black.</summary>
+    private readonly ScreenFade screenFade = new(DisplayBrightness.Black);
+    /// <summary>The opening's black hold (<see cref="FileSelectPhase.BlackHold"/>), counted once each update.</summary>
+    private readonly UpdateCountdown blackHold = UpdateCountdown.Lasting(FileSelectLayout.BlackHoldUpdates);
+    /// <summary>The page file select has selected, which it shows with its slots as they are now.</summary>
+    private FileSelectPage selectedPage = FileSelectPage.MainEmpty;
+    /// <summary>The page shown, with its slots' fields and the slots its prompt names (#1467).</summary>
+    private ShownFileSelectPage ShownPage { get; set; } = new(FileSelectPage.MainEmpty,
+        SaveSlots.All.ToImmutableDictionary(slot => slot, _ => (ShownFileSelectSave?)null), FileSelectSlotChoice.Unchosen);
+
+    /// <summary>Reads the saves and readies the menu to open from black.</summary>
+    public FileSelectMenuState(SaveSlotStore saves, AudioQueues audio,
+        InstalledScreenContent screenContent, InstalledSpriteSheets spriteSheets)
     {
-        this.audio = audio;
-        this.mapPresentation = mapPresentation;
-        if (mapPresentation is null)
-            throw new InvalidOperationException("File select requires installed menu presentation assets.");
-        screen = new MenuScreen(mapPresentation.Tiles, mapPresentation.Palettes,
-            mapPresentation.WorldArtwork, mapPresentation.Sprites);
-        mapPresentation.FileSelect.LoadBackground(screen.Tilemaps);
+        this.audio = Ensure.NotNull(audio);
+        this.screenContent = Ensure.NotNull(screenContent);
+        missile = new MenuMissileAnimation(screenContent.FileSelect.CursorFrameDuration);
+        selectedHelmet = new FileSelectHelmetAnimation(screenContent.FileSelect.HelmetFrameDuration);
+        screen = new MenuScreen(screenContent.Backdrops.Menus, Ensure.NotNull(spriteSheets));
+        BindSpriteSheets(spriteSheets);
 
         this.saves = Ensure.NotNull(saves);
-        for (int slot = 0; slot < saveSlots.Length; slot++)
+        foreach (SaveSlot slot in SaveSlots.All)
             saveSlots[slot] = saves.ReadSlot(slot);
         SelectedItem = FileSelectItemRows.ForSaveSlot(saves.ReadSelectedSlot());
 
-        BuildSaveTilemap();
-        bg1Tilemap.CopyTo(screen.Tilemaps.Bg1);
+        ShowMainPage();
 
-        // Host-side loading above is atomic, but the native dispatches are not: indices
-        // zero and two each wait for an NMI inside their dispatch before returning.
+        // The slots are read at once, but the menu opens over updates: the blanking and unblanking steps each wait out one
+        // more update.
         Phase = FileSelectPhase.EnterBlankScreen;
-        brightness = ScreenFade.ForcedBlank;
     }
 
-    /// <summary>Native main-menu selection: slots A-C, Copy, Clear, or Exit.</summary>
-    public FileSelectItem SelectedItem { get; private set; }
+    /// <summary>Main-menu selection: slots A-C, Copy, Clear, or Exit.</summary>
+    private FileSelectItem SelectedItem { get; set; }
 
-    /// <summary>Current translated native menu phase.</summary>
+    /// <summary>Current menu phase.</summary>
     public FileSelectPhase Phase { get; private set; }
 
-    /// <summary>True once a selected slot, empty or occupied, finishes its helmet turn and fade-out, requesting the game-options screen.</summary>
-    public bool NewGameRequested { get; private set; }
+    /// <summary>
+    /// How the menu hands off to its host (#2562): the game options or the title, kept once it reaches one; absent while
+    /// the menu runs, before it has reached either (#2587).
+    /// </summary>
+    public FileSelectMenuOutcome? Outcome { get; private set; }
 
-    /// <summary>Selected physical SRAM slot, restricted to A-C once a game is requested; a command row reads as slot C.</summary>
-    public int SelectedSaveSlot =>
-        FileSelectItemRows.TryGetSaveSlot(SelectedItem, out int slot) ? slot : FileSelectLayout.SaveSlotCount - 1;
+    /// <summary>The selected save slot, which a requested game always names (#1976).</summary>
+    /// <exception cref="InvalidDataException">A command row is selected, which names no save slot.</exception>
+    public SaveSlot SelectedSaveSlot => FileSelectItemRows.SaveSlotOf(SelectedItem);
 
-    /// <summary>Whether the selected A-C slot passed either native checksum directory.</summary>
+    /// <summary>Whether the selected A-C slot holds a valid save.</summary>
     public bool SelectedSlotContainsSave =>
-        FileSelectItemRows.TryGetSaveSlot(SelectedItem, out int slot) && saveSlots[slot] is not null;
+        FileSelectItemRows.TryGetSaveSlot(SelectedItem, out SaveSlot slot) && saveSlots[slot] is not null;
 
-    /// <summary>True when Exit/B completes the native fade back toward reset.</summary>
-    public bool TitleRequested { get; private set; }
-
-    /// <summary>True only on the frame in which Copy or Clear mutated cartridge SRAM.</summary>
-    public bool SaveRamChangedThisFrame { get; private set; }
 
     /// <summary>
-    /// True when the next update resumes a native dispatch after its internal NMI wait
-    /// rather than entering a new main-loop dispatch, so the main loop's RNG call is absent.
+    /// True while the menu's current step waits out a frame of the display: the next update finishes that step instead
+    /// of starting a new update of the menu (<see cref="DisplayFrameWaitContinuation"/>).
     /// </summary>
-    internal bool ResumesAfterNmiWait => Phase is
-        FileSelectPhase.EnterBlankScreenAfterNmi or FileSelectPhase.InitializeMainAfterNmi;
-    /// <summary>Advances one native menu frame from a raw SNES controller word.</summary>
-    public void Step(SnesButton controllerInput)
+    internal bool IsWaitingOutDisplayFrame => Phase is
+        FileSelectPhase.EnterBlankScreenAfterFrameWait or FileSelectPhase.InitializeMainAfterFrameWait;
+    /// <summary>Advances one menu frame from the held controller buttons.</summary>
+    /// <returns>What the update did to the saves: a copy, a clear, or nothing.</returns>
+    public FileSelectSaveChange Step(ControllerButton controllerInput)
     {
-        SaveRamChangedThisFrame = false;
         controller.Latch(controllerInput);
-        SnesButton pressed = controller.NewlyPressed;
+        ControllerButton pressed = controller.NewlyPressed;
+        FileSelectSaveChange saveChange = FileSelectSaveChange.None;
 
         if (!IsEntryPhase)
-            missile.Step(mapPresentation?.FileSelect.CursorFrameDuration);
+            missile.Step();
         switch (Phase)
         {
             case FileSelectPhase.EnterBlankScreen:
-                // $81:944E: finish any fade-out, then SetForceBlankAndWaitForNMI.
-                screenFade.FadeOut(ref brightness);
-                if ((brightness & ScreenFade.FullyLit) != 0)
+                // Finish any fade-out, then blank the display and wait out one update.
+                if (!screenFade.Darken())
                     break;
-                brightness = ScreenFade.ForcedBlank;
-                Phase = FileSelectPhase.EnterBlankScreenAfterNmi;
+                Phase = FileSelectPhase.EnterBlankScreenAfterFrameWait;
                 break;
 
-            case FileSelectPhase.EnterBlankScreenAfterNmi:
-                Phase = FileSelectPhase.LoadBackground;
+            case FileSelectPhase.EnterBlankScreenAfterFrameWait:
+                Phase = FileSelectPhase.BlackHold;
                 break;
 
-            case FileSelectPhase.LoadBackground:
-                // $81:9E93 queues the Zebes/stars BG2 tilemap.
-                Phase = FileSelectPhase.InitializeMain;
+            case FileSelectPhase.BlackHold:
+                if (blackHold.StepEnds())
+                    Phase = FileSelectPhase.InitializeMain;
                 break;
 
             case FileSelectPhase.InitializeMain:
-                // $81:9ED6 sets both fade words to one, then ClearForceBlankAndWaitForNMI.
-                screenFade.SetTiming(1, 1);
-                brightness &= ~ScreenFade.ForcedBlank;
-                Phase = FileSelectPhase.InitializeMainAfterNmi;
+                // The fades step at the menu's fade pace from here; the display then waits out one update.
+                screenFade.StepEvery(FileSelectLayout.FadeUpdatesPerStep);
+                Phase = FileSelectPhase.InitializeMainAfterFrameWait;
                 break;
 
-            case FileSelectPhase.InitializeMainAfterNmi:
+            case FileSelectPhase.InitializeMainAfterFrameWait:
                 Phase = FileSelectPhase.FadeIn;
                 break;
 
             case FileSelectPhase.FadeIn:
-                // $81:A058 index three.
-                screenFade.FadeIn(ref brightness);
-                if (brightness == ScreenFade.FullyLit)
+                if (screenFade.Brighten())
                     Phase = FileSelectPhase.Main;
                 break;
 
@@ -165,7 +161,8 @@ public sealed class FileSelectMenuState : IFrontendScreen
                 StepMainMenu(pressed);
                 break;
 
-            case FileSelectPhase.FadeOutToDataManagement:
+            case FileSelectPhase.FadeOutToCopy:
+            case FileSelectPhase.FadeOutToClear:
             case FileSelectPhase.FadeOutToMain:
             case FileSelectPhase.FadeInFromDataManagement:
                 StepDataManagementFade();
@@ -178,174 +175,168 @@ public sealed class FileSelectMenuState : IFrontendScreen
             case FileSelectPhase.ClearSelectSlot:
             case FileSelectPhase.ClearConfirm:
             case FileSelectPhase.ClearCompleted:
-                StepDataManagement(pressed);
+                saveChange = StepDataManagement(pressed);
                 break;
 
             case FileSelectPhase.TurnSelectedHelmet:
-                StepSelectedHelmet();
-                // $81:9D91: Start/A ends the turn early; otherwise it ends once the
-                // final frame has also used up its own timer, which then reads zero.
-                if ((pressed & (SnesButton.Start | SnesButton.A)) != 0 ||
-                    (HelmetAnimationFrame == FileSelectHelmetAnimation.FrameCount - 1 && helmetAnimationTimer == 0))
+                selectedHelmet.Step();
+                // Start/A ends the turn early; otherwise it ends once its last picture has shown for its whole hold.
+                if ((pressed & ConfirmButtons) != ControllerButton.None || selectedHelmet.HasFinished)
                     Phase = FileSelectPhase.FadeOutToOptions;
                 break;
 
             case FileSelectPhase.FadeOutToOptions:
-                screenFade.FadeOut(ref brightness);
-                if (ScreenFade.IsForcedBlank(brightness))
-                    NewGameRequested = true;
+                if (screenFade.Darken())
+                    Outcome = FileSelectMenuOutcome.NewGame;
                 break;
 
             case FileSelectPhase.FadeOutToTitle:
-                screenFade.FadeOut(ref brightness);
-                if (ScreenFade.IsForcedBlank(brightness))
-                    TitleRequested = true;
+                if (screenFade.Darken())
+                    Outcome = FileSelectMenuOutcome.Title;
                 break;
             default:
                 throw new InvalidOperationException($"Undefined {nameof(FileSelectPhase)} {Phase}.");
         }
+        return saveChange;
     }
 
-    /// <summary>Captures file-menu display state after simulation-owned OAM preparation.</summary>
-    public LayeredRenderSnapshot CaptureRenderSnapshot()
+    /// <summary>Captures file-menu display state after simulation-owned sprite preparation.</summary>
+    public LayeredScene ComposeScene()
     {
         PrepareRenderSprites();
-        return MenuRenderSnapshotCapture.Capture(screen, 0, ScreenFade.Displayed(brightness));
+        FileSelectPresentation presentation = screenContent.FileSelect;
+        // The backdrop, the page, its slots' fields and its slot letters are the menus' pictures (#1467).
+        return MenuSceneComposer.Capture(screen, screen.PagePictures(FileSelectParts.BackgroundFrame),
+            screen.PlacedPictures(ShownPage.Pictures(presentation)), 0, screenFade.Level);
     }
 
-    /// <summary>Builds the current border, missile, helmet, and optional copy-arrow sprite entries from menu phase.</summary>
+    /// <summary>Draws the border, the missile, the helmets and the copy arrow, as the menu's step shows them, among the
+    /// screen's sprites.</summary>
     private void PrepareRenderSprites()
     {
-        ScreenSprites sprites = screen.Objects;
+        ScreenSprites sprites = screen.Sprites;
         sprites.BeginFrame();
-        bool mainScreen = IsMainScreenPhase;
-        FileSelectPresentation presentation = (mapPresentation ?? throw new InvalidOperationException(
-            "File-select sprites require installed menu presentation assets.")).FileSelect;
-        FileSelectBorder borderName = IsCopyPhase
-            ? FileSelectBorder.Copy
-            : IsClearPhase
-                ? FileSelectBorder.Clear
-                : FileSelectBorder.Main;
-        presentation.DrawBorder(sprites, borderName);
+        bool mainPage = IsMainPagePhase;
+        FileSelectPresentation presentation = screenContent.FileSelect;
+        FileSelectBorder borderName = ShownBorder;
+        SpriteSheet sheet = spriteSheets.Get(SpriteSheetId.FileSelect);
+        presentation.DrawBorder(sprites, sheet, borderName);
         if (ShouldDrawSelectionMissile)
-            presentation.DrawCursor(sprites, missile.Frame, GetSelectionMissilePosition(presentation));
-        for (int slot = 0; mainScreen && slot < 3; slot++)
+            FileSelectPresentation.DrawCursor(sprites, sheet, missile.Frame, GetSelectionMissilePosition(presentation));
+        // The helmets stand beside the slots on the main page only.
+        IReadOnlyList<SaveSlot> helmetSlots = mainPage ? SaveSlots.All : [];
+        foreach (SaveSlot slot in helmetSlots)
         {
-            // Menu index 32 fades with the completed (or Start-shortened) helmet turn
-            // still resident in OAM. Resetting to the first frame during the fade produces
-            // a one-frame-visible head snap immediately before loading.
-            int frame = FileSelectItemRows.ForSaveSlot(slot) == SelectedItem && Phase is
-                    FileSelectPhase.TurnSelectedHelmet or FileSelectPhase.FadeOutToOptions
+            // The selected helmet keeps its last turned picture, the completed (or Start-shortened) turn, through the
+            // fade out.
+            FileSelectHelmetFrame frame = FileSelectItemRows.ForSaveSlot(slot) == SelectedItem &&
+                    FileSelectPhaseDefinitions.SelectedHelmetTurnPhases.Contains(Phase)
                 ? HelmetAnimationFrame
-                : 0;
-            presentation.DrawHelmet(sprites, Math.Min(frame, FileSelectHelmetAnimation.FrameCount - 1), slot);
+                : FileSelectHelmetFrame.TurnedAway;
+            presentation.DrawHelmet(sprites, sheet, frame, slot);
         }
-        if (Phase == FileSelectPhase.CopyConfirm)
+        if (FileSelectPhaseDefinitions.CopyArrowPhases.Contains(Phase))
         {
-            (int shape, int y) = FileCopyArrowDefinitions.Select(operationSourceSlot, operationDestinationSlot);
-            foreach (CompiledSpritePart part in FileCopyArrowDefinitions.Parts(shape))
-                sprites.AddPart(part.X, part.Y, part.Attributes, new Position16<OamPixels>(FileCopyArrowDefinitions.OriginX, checked((ushort)y)));
+            (FileCopyArrowShape shape, int y) = FileCopyArrows.Select(ChosenSource, ChosenTarget);
+            sprites.AddImage(sheet.Frame(FileCopyArrowDefinitions.FrameName(shape)),
+                new Offset16<ScreenPixels>(FileCopyArrowDefinitions.OriginX, y),
+                shading: PictureShading.Shaded(FileCopyArrowShades.Rotation(CopyArrowRotation)));
         }
         sprites.FinishFrame();
     }
 
-    /// <summary>Builds the main page from decoded slots, hiding Copy and Clear when every slot is empty.</summary>
-    private void BuildSaveTilemap()
-    {
-        currentPresentationPage = HasAnySave
-            ? FileSelectPage.MainWithData
-            : FileSelectPage.MainEmpty;
-        RebuildInstalledPresentationPage();
-    }
+    /// <summary>Shows the main page, without its Copy and Clear entries when every slot is empty.</summary>
+    private void ShowMainPage() => ShowPage(HasAnySave ? FileSelectPage.MainWithData : FileSelectPage.MainEmpty);
 
     /// <summary>
-    /// $81:9DE4 timer step for the selected helmet: each frame lasts the reload duration,
-    /// and advancing past the last frame stops the timer at zero on that frame instead.
+    /// Shows <paramref name="page"/>: the main menu, a copy page naming its source and destination slots, or a clear page
+    /// naming its slot, with each slot's field as it is now.
     /// </summary>
-    private void StepSelectedHelmet()
+    private void ShowPage(FileSelectPage page)
     {
-        if (helmetAnimationTimer == 0 || --helmetAnimationTimer != 0)
-            return;
-        helmetAnimationTimer = mapPresentation?.FileSelect.HelmetFrameDuration ?? FileSelectHelmetAnimation.FrameDuration;
-        int next = HelmetAnimationFrame + 1;
-        if (next >= FileSelectHelmetAnimation.FrameCount)
-        {
-            helmetAnimationTimer = 0;
-            next = FileSelectHelmetAnimation.FrameCount - 1;
-        }
-        HelmetAnimationFrame = next;
+        selectedPage = page;
+        RefreshShownPage();
     }
 
-    /// <summary>Copy or Clear mode selected on the main page before its fade finishes.</summary>
-    private FileSelectDataMode pendingDataMode;
     /// <summary>Submenu phase entered once the newly built page reaches full brightness.</summary>
     private FileSelectPhase phaseAfterFadeIn;
-    /// <summary>Chooses submenu border and cursor layout during cross-page fade phases.</summary>
-    private bool showDataManagementScreen;
     /// <summary>Selected slot or Exit row in source, destination, and clear menus.</summary>
     private FileSelectItem submenuSelection;
-    /// <summary>Source slot retained while choosing a copy destination or confirming a clear.</summary>
-    private int operationSourceSlot;
-    /// <summary>Copy target retained through confirmation and completion pages.</summary>
-    private int operationDestinationSlot;
+    /// <summary>
+    /// The slots the copy or clear has chosen: the source retained while choosing a copy destination or confirming a clear,
+    /// and the copy target retained through confirmation and completion pages.
+    /// </summary>
+    private FileSelectSlotChoice slotChoice = FileSelectSlotChoice.Unchosen;
+
+    /// <summary>The chosen source slot, which the pages after choosing it read.</summary>
+    private SaveSlot ChosenSource => slotChoice.ChosenSource;
+
+    /// <summary>The chosen copy target, which the pages after choosing it read.</summary>
+    private SaveSlot ChosenTarget => slotChoice.ChosenTarget;
     /// <summary>Yes or No row selected on the copy or clear confirmation page.</summary>
     private YesNoChoice confirmationSelection;
-    /// <summary>Updates remaining before the copy arrow rotates its CGRAM colors.</summary>
-    private int copyArrowPaletteTimer;
+    /// <summary>The wait before the copy arrow rotates its colors; over while the glow is stopped.</summary>
+    private readonly UpdateCountdown copyArrowGlow = UpdateCountdown.Ended();
+    /// <summary>
+    /// The step the copy arrows' colour rotation shows
+    /// (#1512). The rotation runs on from where it stopped each time a copy is confirmed, as the game's colours keep it.
+    /// </summary>
+    private FileCopyArrowRotationStep CopyArrowRotation { get; set; } = FileCopyArrowRotationStep.Unrotated;
 
     /// <summary>Controls whether the main page exposes Copy and Clear navigation.</summary>
-    private bool HasAnySave => saveSlots.Any(slot => slot is not null);
+    private bool HasAnySave => saveSlots.Values.Any(slot => slot is not null);
+
+    /// <summary>
+    /// The border the shown page draws in: the main page's, or the Copy or Clear border of a data-management page, which the
+    /// pages keep through their fades, the swap between them coming at black.
+    /// </summary>
+    private FileSelectBorder ShownBorder => selectedPage switch
+    {
+        FileSelectPage.MainWithData or FileSelectPage.MainEmpty => FileSelectBorder.Main,
+        FileSelectPage.CopySource or FileSelectPage.CopyDestination or FileSelectPage.CopyConfirm or
+            FileSelectPage.CopyCompleted => FileSelectBorder.Copy,
+        FileSelectPage.ClearSelection or FileSelectPage.ClearConfirm or FileSelectPage.ClearCompleted => FileSelectBorder.Clear,
+        _ => throw new InvalidOperationException($"Undefined {nameof(FileSelectPage)} {selectedPage}."),
+    };
 
     /// <summary>Chooses main-page border, helmets, and missile coordinates, including fades.</summary>
-    private bool IsMainScreenPhase => !showDataManagementScreen;
-
-    /// <summary>Chooses the Copy border while its submenu remains visible.</summary>
-    private bool IsCopyPhase =>
-        showDataManagementScreen && pendingDataMode == FileSelectDataMode.Copy;
-
-    /// <summary>Chooses the Clear border while its submenu remains visible.</summary>
-    private bool IsClearPhase =>
-        showDataManagementScreen && pendingDataMode == FileSelectDataMode.Clear;
+    private bool IsMainPagePhase => ShownBorder == FileSelectBorder.Main;
 
     /// <summary>Suppresses cursor animation before the initialized main page begins fading in.</summary>
-    private bool IsEntryPhase => Phase is FileSelectPhase.EnterBlankScreen or
-        FileSelectPhase.EnterBlankScreenAfterNmi or FileSelectPhase.LoadBackground or
-        FileSelectPhase.InitializeMain or FileSelectPhase.InitializeMainAfterNmi;
+    private bool IsEntryPhase => FileSelectPhaseDefinitions.EntryPhases.Contains(Phase);
 
     /// <summary>Hides the selection missile during entry and on completed data-operation pages.</summary>
-    private bool ShouldDrawSelectionMissile => !IsEntryPhase && Phase is not
-        FileSelectPhase.CopyCompleted and not FileSelectPhase.ClearCompleted;
+    private bool ShouldDrawSelectionMissile => !IsEntryPhase && !FileSelectPhaseDefinitions.CompletedOperationPhases.Contains(Phase);
 
     /// <summary>Handles slot selection, hidden data-management rows, and options or title handoffs.</summary>
-    private void StepMainMenu(SnesButton pressed)
+    private void StepMainMenu(ControllerButton pressed)
     {
-        if ((pressed & SnesButton.Up) != 0)
+        if ((pressed & ControllerButton.Up) != ControllerButton.None)
         {
             MoveMainSelection(direction: VerticalDirection.Up);
             QueueCursorSound();
         }
-        else if ((pressed & SnesButton.Down) != 0)
+        else if ((pressed & ControllerButton.Down) != ControllerButton.None)
         {
             MoveMainSelection(direction: VerticalDirection.Down);
             QueueCursorSound();
         }
 
-        if ((pressed & SnesButton.B) != 0)
+        if ((pressed & ControllerButton.B) != ControllerButton.None)
         {
             QueueCursorSound();
             QueueCursorSound();
             Phase = FileSelectPhase.FadeOutToTitle;
             return;
         }
-        if ((pressed & (SnesButton.Start | SnesButton.A)) == 0)
+        if ((pressed & ConfirmButtons) == ControllerButton.None)
             return;
 
         if (FileSelectItemRows.TryGetSaveSlot(SelectedItem, out _))
         {
-            audio?.QueueSound(SoundEffectLibrary1Sounds.FileSelectSwoosh, maximumQueued: 6);
-            // `menu_index += 27` enters index 31 and enables only the selected helmet.
-            HelmetAnimationFrame = 0;
-            helmetAnimationTimer = 1;
+            audio.QueueSound(SamusSound.FileSelected, priority: SoundRequestPriority.Normal);
+            // The menu moves on to the helmet turn, which turns only the selected helmet.
+            selectedHelmet.Restart();
             Phase = FileSelectPhase.TurnSelectedHelmet;
             return;
         }
@@ -354,8 +345,7 @@ public sealed class FileSelectMenuState : IFrontendScreen
             if (!HasAnySave)
                 throw new InvalidOperationException("Hidden data-management item became selectable.");
             QueueCursorSound();
-            pendingDataMode = SelectedItem == FileSelectItem.Copy ? FileSelectDataMode.Copy : FileSelectDataMode.Clear;
-            Phase = FileSelectPhase.FadeOutToDataManagement;
+            Phase = SelectedItem == FileSelectItem.Copy ? FileSelectPhase.FadeOutToCopy : FileSelectPhase.FadeOutToClear;
             return;
         }
         if (SelectedItem == FileSelectItem.Exit)
@@ -367,161 +357,148 @@ public sealed class FileSelectMenuState : IFrontendScreen
         throw new InvalidDataException($"Invalid file-select main item {SelectedItem}.");
     }
 
-    /// <summary>Moves through main-page entries while skipping Copy and Clear for empty SRAM.</summary>
+    /// <summary>Moves through main-page entries while skipping Copy and Clear when no save exists.</summary>
     private void MoveMainSelection(VerticalDirection direction) =>
         SelectedItem = FileSelectMainNavigation.Move(SelectedItem, HasAnySave, direction);
 
-    /// <summary>Swaps main and data pages only at forced blank, then enters the saved phase after fade-in.</summary>
+    /// <summary>Swaps main and data pages only once the screen is black, then enters the saved phase after fade-in.</summary>
     private void StepDataManagementFade()
     {
-        if (Phase is FileSelectPhase.FadeOutToDataManagement or FileSelectPhase.FadeOutToMain)
+        bool toDataManagement = FileSelectPhaseDefinitions.DataManagementFadeOuts.TryGetValue(Phase, out FileSelectDataMode mode);
+        if (toDataManagement || FileSelectPhaseDefinitions.MainPageFadeOuts.Contains(Phase))
         {
-            screenFade.FadeOut(ref brightness);
-            if (!ScreenFade.IsForcedBlank(brightness))
+            if (!screenFade.Darken())
                 return;
 
-            if (Phase == FileSelectPhase.FadeOutToDataManagement)
+            if (toDataManagement)
             {
-                showDataManagementScreen = true;
-                InitializeDataManagementScreen();
+                InitializeDataManagementScreen(mode);
             }
             else
             {
-                showDataManagementScreen = false;
-                BuildSaveTilemap();
-                UploadBg1Tilemap();
+                ShowMainPage();
                 phaseAfterFadeIn = FileSelectPhase.Main;
             }
             Phase = FileSelectPhase.FadeInFromDataManagement;
             return;
         }
 
-        screenFade.FadeIn(ref brightness);
-        if (brightness == ScreenFade.FullyLit)
+        if (screenFade.Brighten())
             Phase = phaseAfterFadeIn;
     }
 
-    /// <summary>Starts Copy or Clear on the first occupied slot and builds the corresponding page.</summary>
-    private void InitializeDataManagementScreen()
+    /// <summary>Starts <paramref name="mode"/> on the first occupied slot and builds its page.</summary>
+    private void InitializeDataManagementScreen(FileSelectDataMode mode)
     {
         submenuSelection = FileSelectItemRows.ForSaveSlot(FindFirstNonemptySlot());
-        operationSourceSlot = 0;
-        operationDestinationSlot = 0;
+        slotChoice = FileSelectSlotChoice.Unchosen;
         confirmationSelection = YesNoChoice.Yes;
-        if (pendingDataMode == FileSelectDataMode.Copy)
+        if (mode == FileSelectDataMode.Copy)
         {
-            BuildCopySourceTilemap();
+            ShowPage(FileSelectPage.CopySource);
             phaseAfterFadeIn = FileSelectPhase.CopySelectSource;
         }
         else
         {
-            BuildClearSelectionTilemap();
+            ShowPage(FileSelectPage.ClearSelection);
             phaseAfterFadeIn = FileSelectPhase.ClearSelectSlot;
         }
-        UploadBg1Tilemap();
     }
 
-    /// <summary>Dispatches Copy and Clear selection, confirmation, and completed-page input.</summary>
-    private void StepDataManagement(SnesButton pressed)
+    /// <summary>Runs Copy and Clear selection, confirmation, and completed-page input.</summary>
+    /// <returns>What the update did to the saves.</returns>
+    private FileSelectSaveChange StepDataManagement(ControllerButton pressed)
     {
         switch (Phase)
         {
             case FileSelectPhase.CopySelectSource:
                 StepSlotSelection(pressed, FileSelectDataMode.Copy);
-                break;
+                return FileSelectSaveChange.None;
             case FileSelectPhase.CopySelectDestination:
                 StepCopyDestination(pressed);
-                break;
+                return FileSelectSaveChange.None;
             case FileSelectPhase.CopyConfirm:
-                StepCopyArrowPalette();
-                StepConfirmation(pressed, FileSelectDataMode.Copy);
-                break;
+                StepCopyArrowGlow();
+                return StepConfirmation(pressed, FileSelectDataMode.Copy);
             case FileSelectPhase.ClearSelectSlot:
                 StepSlotSelection(pressed, FileSelectDataMode.Clear);
-                break;
+                return FileSelectSaveChange.None;
             case FileSelectPhase.ClearConfirm:
-                StepConfirmation(pressed, FileSelectDataMode.Clear);
-                break;
+                return StepConfirmation(pressed, FileSelectDataMode.Clear);
             case FileSelectPhase.CopyCompleted:
             case FileSelectPhase.ClearCompleted:
-                if (pressed != SnesButton.None)
+                if (pressed != ControllerButton.None)
                 {
                     QueueCursorSound();
                     SelectedItem = FileSelectItemRows.ForSaveSlot(saves.ReadSelectedSlot());
                     Phase = FileSelectPhase.FadeOutToMain;
                 }
-                break;
+                return FileSelectSaveChange.None;
             case FileSelectPhase.FadeIn:
             case FileSelectPhase.Main:
-            case FileSelectPhase.FadeOutToDataManagement:
+            case FileSelectPhase.FadeOutToCopy:
+            case FileSelectPhase.FadeOutToClear:
             case FileSelectPhase.FadeInFromDataManagement:
             case FileSelectPhase.FadeOutToMain:
             case FileSelectPhase.TurnSelectedHelmet:
             case FileSelectPhase.FadeOutToOptions:
             case FileSelectPhase.FadeOutToTitle:
             case FileSelectPhase.EnterBlankScreen:
-            case FileSelectPhase.EnterBlankScreenAfterNmi:
-            case FileSelectPhase.LoadBackground:
+            case FileSelectPhase.EnterBlankScreenAfterFrameWait:
+            case FileSelectPhase.BlackHold:
             case FileSelectPhase.InitializeMain:
-            case FileSelectPhase.InitializeMainAfterNmi:
+            case FileSelectPhase.InitializeMainAfterFrameWait:
             default:
                 throw new InvalidDataException($"Invalid data-management phase {Phase}.");
         }
     }
 
     /// <summary>Chooses an occupied source or clear slot, then opens destination or confirmation.</summary>
-    private void StepSlotSelection(SnesButton pressed, FileSelectDataMode mode)
+    private void StepSlotSelection(ControllerButton pressed, FileSelectDataMode mode)
     {
-        int occupiedSlots = 0;
-        for (int slot = 0; slot < FileSelectLayout.SaveSlotCount; slot++)
-            if (saveSlots[slot] is not null) occupiedSlots |= 1 << slot;
         MoveSubmenuSelection(FileSelectDataNavigation.MoveSourceOrClear(
-            submenuSelection, occupiedSlots, pressed));
+            submenuSelection, SaveSlots.All.Where(slot => saveSlots[slot] is not null).ToHashSet(), pressed));
 
-        if ((pressed & SnesButton.B) != 0 ||
-            ((pressed & (SnesButton.Start | SnesButton.A)) != 0 && submenuSelection == FileSelectItem.Exit))
+        if ((pressed & ControllerButton.B) != ControllerButton.None ||
+            ((pressed & ConfirmButtons) != ControllerButton.None && submenuSelection == FileSelectItem.Exit))
         {
             QueueCursorSound();
             Phase = FileSelectPhase.FadeOutToMain;
             return;
         }
-        if ((pressed & (SnesButton.Start | SnesButton.A)) == 0)
+        if ((pressed & ConfirmButtons) == ControllerButton.None)
             return;
 
         QueueCursorSound();
-        operationSourceSlot = FileSelectItemRows.SaveSlot(submenuSelection);
+        slotChoice = new FileSelectSourceChosen(FileSelectItemRows.SaveSlotOf(submenuSelection));
         if (mode == FileSelectDataMode.Copy)
         {
-            submenuSelection = FileSelectItemRows.ForSaveSlot(Enumerable.Range(0, FileSelectLayout.SaveSlotCount)
-                .First(slot => slot != operationSourceSlot));
-            BuildCopyDestinationTilemap();
-            UploadBg1Tilemap();
+            submenuSelection = FileSelectItemRows.ForSaveSlot(SaveSlots.All.First(slot => slot != ChosenSource));
+            ShowPage(FileSelectPage.CopyDestination);
             Phase = FileSelectPhase.CopySelectDestination;
         }
         else
         {
             confirmationSelection = YesNoChoice.Yes;
-            BuildClearConfirmationTilemap();
-            UploadBg1Tilemap();
+            ShowPage(FileSelectPage.ClearConfirm);
             Phase = FileSelectPhase.ClearConfirm;
         }
     }
 
     /// <summary>Chooses any slot other than the copy source, preserving B navigation back to source selection.</summary>
-    private void StepCopyDestination(SnesButton pressed)
+    private void StepCopyDestination(ControllerButton pressed)
     {
         MoveSubmenuSelection(FileSelectDataNavigation.MoveCopyDestination(
-            submenuSelection, operationSourceSlot, pressed));
-        if ((pressed & SnesButton.B) != 0)
+            submenuSelection, ChosenSource, pressed));
+        if ((pressed & ControllerButton.B) != ControllerButton.None)
         {
             QueueCursorSound();
-            submenuSelection = FileSelectItemRows.ForSaveSlot(operationSourceSlot);
-            BuildCopySourceTilemap();
-            UploadBg1Tilemap();
+            submenuSelection = FileSelectItemRows.ForSaveSlot(ChosenSource);
+            ShowPage(FileSelectPage.CopySource);
             Phase = FileSelectPhase.CopySelectSource;
             return;
         }
-        if ((pressed & (SnesButton.Start | SnesButton.A)) == 0)
+        if ((pressed & ConfirmButtons) == ControllerButton.None)
             return;
         QueueCursorSound();
         if (submenuSelection == FileSelectItem.Exit)
@@ -529,87 +506,77 @@ public sealed class FileSelectMenuState : IFrontendScreen
             Phase = FileSelectPhase.FadeOutToMain;
             return;
         }
-        operationDestinationSlot = FileSelectItemRows.SaveSlot(submenuSelection);
+        slotChoice = new FileSelectCopyChosen(ChosenSource, FileSelectItemRows.SaveSlotOf(submenuSelection));
         confirmationSelection = YesNoChoice.Yes;
-        copyArrowPaletteTimer = FileCopyArrowDefinitions.InitialPaletteDelay;
-        BuildCopyConfirmationTilemap();
-        UploadBg1Tilemap();
+        copyArrowGlow.Restart(FileCopyArrowDefinitions.InitialGlowDelay);
+        ShowPage(FileSelectPage.CopyConfirm);
         Phase = FileSelectPhase.CopyConfirm;
     }
 
-    /// <summary>Rotates the copy arrow palette colors when its native CGRAM animation timer expires.</summary>
-    private void StepCopyArrowPalette()
+    /// <summary>Moves the copy arrows' glow on one colour when its timer expires.</summary>
+    private void StepCopyArrowGlow()
     {
-        if (copyArrowPaletteTimer == 0 || --copyArrowPaletteTimer != 0)
+        if (!copyArrowGlow.StepEnds())
             return;
-        copyArrowPaletteTimer = FileCopyArrowDefinitions.PaletteDelay;
-        CgramPalette arrow = new FrontendPalettes(screen.Palette).FileCopyArrow;
-        int last = arrow.Count - 1;
-        Bgr555 color = arrow[0];
-        for (int index = 0; index < last; index++)
-            arrow.Write(index, arrow[index + 1]);
-        arrow.Write(last, color);
+        copyArrowGlow.Restart(FileCopyArrowDefinitions.GlowDelay);
+        CopyArrowRotation = CopyArrowRotation.Next;
     }
 
-    /// <summary>Accepts Yes or No and mutates checksummed SRAM only after explicit Yes confirmation.</summary>
-    private void StepConfirmation(SnesButton pressed, FileSelectDataMode mode)
+    /// <summary>Accepts Yes or No and changes the saves only after explicit Yes confirmation.</summary>
+    /// <returns>What the confirmation did to the saves.</returns>
+    private FileSelectSaveChange StepConfirmation(ControllerButton pressed, FileSelectDataMode mode)
     {
-        if ((pressed & (SnesButton.Up | SnesButton.Down)) != 0)
+        if ((pressed & (ControllerButton.Up | ControllerButton.Down)) != ControllerButton.None)
         {
             confirmationSelection = confirmationSelection == YesNoChoice.Yes ? YesNoChoice.No : YesNoChoice.Yes;
             QueueCursorSound();
-            return;
+            return FileSelectSaveChange.None;
         }
-        if ((pressed & SnesButton.B) != 0)
+        if ((pressed & ControllerButton.B) != ControllerButton.None)
         {
             QueueCursorSound();
             ReturnFromConfirmation(mode);
-            return;
+            return FileSelectSaveChange.None;
         }
-        if ((pressed & (SnesButton.Start | SnesButton.A)) == 0)
-            return;
+        if ((pressed & ConfirmButtons) == ControllerButton.None)
+            return FileSelectSaveChange.None;
 
-        audio?.QueueSound(SoundEffectLibrary1Sounds.MenuConfirm, maximumQueued: 6);
+        audio.QueueSound(SamusSound.MenuConfirm, priority: SoundRequestPriority.Normal);
         if (confirmationSelection != YesNoChoice.Yes)
         {
             ReturnFromConfirmation(mode);
-            return;
+            return FileSelectSaveChange.None;
         }
 
         if (mode == FileSelectDataMode.Copy)
         {
-            saves.CopySlot(operationSourceSlot, operationDestinationSlot);
-            saveSlots[operationDestinationSlot] = saves.ReadSlot(operationDestinationSlot)
-                ?? throw new InvalidDataException("Copied SRAM slot failed its copied checksums.");
-            BuildCopyCompletedTilemap();
+            saves.CopySlot(ChosenSource, ChosenTarget);
+            saveSlots[ChosenTarget] = saves.ReadSavedSlot(ChosenTarget);
+            ShowPage(FileSelectPage.CopyCompleted);
             Phase = FileSelectPhase.CopyCompleted;
+            return FileSelectSaveChange.Copied;
         }
-        else
-        {
-            saves.ClearSlot(operationSourceSlot);
-            saveSlots[operationSourceSlot] = null;
-            BuildClearCompletedTilemap();
-            Phase = FileSelectPhase.ClearCompleted;
-        }
-        UploadBg1Tilemap();
-        SaveRamChangedThisFrame = true;
+        saves.ClearSlot(ChosenSource);
+        saveSlots[ChosenSource] = null;
+        ShowPage(FileSelectPage.ClearCompleted);
+        Phase = FileSelectPhase.ClearCompleted;
+        return FileSelectSaveChange.Cleared;
     }
 
     /// <summary>Restores the prior source or destination selection page after B or No.</summary>
     private void ReturnFromConfirmation(FileSelectDataMode mode)
     {
-        submenuSelection = FileSelectItemRows.ForSaveSlot(mode == FileSelectDataMode.Copy ? operationDestinationSlot : operationSourceSlot);
+        submenuSelection = FileSelectItemRows.ForSaveSlot(mode == FileSelectDataMode.Copy ? ChosenTarget : ChosenSource);
         if (mode == FileSelectDataMode.Copy)
         {
-            BuildCopyDestinationTilemap();
+            ShowPage(FileSelectPage.CopyDestination);
             Phase = FileSelectPhase.CopySelectDestination;
         }
         else
         {
-            BuildClearSelectionTilemap();
+            ShowPage(FileSelectPage.ClearSelection);
             Phase = FileSelectPhase.ClearSelectSlot;
         }
-        UploadBg1Tilemap();
     }
 
     /// <summary>Updates a changed submenu row and queues one cursor sound.</summary>
@@ -621,195 +588,47 @@ public sealed class FileSelectMenuState : IFrontendScreen
         QueueCursorSound();
     }
 
-    /// <summary>Builds the Copy page that asks which occupied save to use as source.</summary>
-    private void BuildCopySourceTilemap()
-    {
-        currentPresentationPage = FileSelectPage.CopySource;
-        RebuildInstalledPresentationPage();
-    }
-
-    /// <summary>Builds the destination prompt and inserts the chosen source slot letter.</summary>
-    private void BuildCopyDestinationTilemap()
-    {
-        currentPresentationPage = FileSelectPage.CopyDestination;
-        RebuildInstalledPresentationPage();
-    }
-
-    /// <summary>Builds the Yes/No prompt with both source and destination slot letters.</summary>
-    private void BuildCopyConfirmationTilemap()
-    {
-        currentPresentationPage = FileSelectPage.CopyConfirm;
-        RebuildInstalledPresentationPage();
-    }
-
-    /// <summary>Displays the completed copy page after SRAM and decoded slots have been updated.</summary>
-    private void BuildCopyCompletedTilemap()
-    {
-        currentPresentationPage = FileSelectPage.CopyCompleted;
-        RebuildInstalledPresentationPage();
-    }
-
-    /// <summary>Builds the Clear page that asks which occupied slot to erase.</summary>
-    private void BuildClearSelectionTilemap()
-    {
-        currentPresentationPage = FileSelectPage.ClearSelection;
-        RebuildInstalledPresentationPage();
-    }
-
-    /// <summary>Builds the erase Yes/No prompt with the selected source slot letter.</summary>
-    private void BuildClearConfirmationTilemap()
-    {
-        currentPresentationPage = FileSelectPage.ClearConfirm;
-        RebuildInstalledPresentationPage();
-    }
-
-    /// <summary>Displays the cleared page with refreshed slot data after SRAM is erased.</summary>
-    private void BuildClearCompletedTilemap()
-    {
-        currentPresentationPage = FileSelectPage.ClearCompleted;
-        RebuildInstalledPresentationPage();
-    }
-
     /// <summary>Finds the initial data-management selection and rejects entry with no occupied slot.</summary>
-    private int FindFirstNonemptySlot()
+    private SaveSlot FindFirstNonemptySlot()
     {
-        int slot = Array.FindIndex(saveSlots, save => save is not null);
-        return slot >= 0 ? slot : throw new InvalidOperationException(
-            "Data-management screen requires at least one nonempty save slot.");
+        foreach (SaveSlot slot in SaveSlots.All)
+        {
+            if (saveSlots[slot] is not null)
+                return slot;
+        }
+        throw new InvalidOperationException("Data-management screen requires at least one nonempty save slot.");
     }
 
     /// <summary>Places the cursor on the active main, slot, or confirmation row at the installed presentation's anchor.</summary>
-    private Position16<OamPixels> GetSelectionMissilePosition(FileSelectPresentation presentation)
+    private Offset16<ScreenPixels> GetSelectionMissilePosition(FileSelectPresentation presentation)
     {
-        FileSelectCursorPage page = IsMainScreenPhase ? FileSelectCursorPage.Main
-            : Phase is FileSelectPhase.CopyConfirm or FileSelectPhase.ClearConfirm ? FileSelectCursorPage.Confirmation
-            : FileSelectCursorPage.DataManagement;
-        int row = page switch
-        {
-            FileSelectCursorPage.Main => FileSelectItemRows.MainRow(SelectedItem),
-            FileSelectCursorPage.Confirmation => confirmationSelection == YesNoChoice.Yes ? 0 : 1,
-            FileSelectCursorPage.DataManagement => FileSelectItemRows.DataRow(submenuSelection),
-            _ => throw new InvalidOperationException($"Undefined {nameof(FileSelectCursorPage)} {page}."),
-        };
-        return presentation.CursorPosition(page, row);
+        if (IsMainPagePhase)
+            return presentation.CursorPosition(FileSelectCursorPage.Main, SelectedItem);
+        return FileSelectPhaseDefinitions.ConfirmationPhases.Contains(Phase)
+            ? presentation.CursorPosition(confirmationSelection)
+            : presentation.CursorPosition(FileSelectCursorPage.DataManagement, submenuSelection);
     }
 
-    /// <summary>Copies the staged BG1 menu page into menu VRAM.</summary>
-    private void UploadBg1Tilemap() =>
-        bg1Tilemap.CopyTo(screen.Tilemaps.Bg1);
-
-    /// <summary>Queues the menu cursor sound with the native six-request limit.</summary>
+    /// <summary>Queues the menu cursor sound at normal priority.</summary>
     private void QueueCursorSound() =>
-        audio?.QueueSound(SoundEffectLibrary1Sounds.MenuCursor, maximumQueued: 6);
+        audio.QueueSound(SamusSound.MenuCursor, priority: SoundRequestPriority.Normal);
 
-    /// <summary>Rebinds host-owned file-select visuals after debugger-state restoration.</summary>
-    internal void BindMapPresentation([NotNull] AreaMapPresentationCatalog? catalog)
+    /// <summary>Binds the installed file-select artwork when the game is bound to its installed content.</summary>
+    public void BindScreenContent(InstalledScreenContent catalog)
     {
-        if (catalog is null)
-            throw new InvalidOperationException("File-select requires installed map presentation assets.");
-        mapPresentation = catalog;
-        screen.BindWorldArtwork(catalog.WorldArtwork);
-        screen.BindMapTiles(catalog.Tiles);
-        screen.BindMapSprites(catalog.Sprites);
-        screen.BindMapPalettes(catalog.Palettes);
-        catalog.FileSelect.LoadBackground(screen.Tilemaps);
-        RebuildInstalledPresentationPage();
-        UploadBg1Tilemap();
+        screenContent = Ensure.NotNull(catalog);
+        missile.Rebind(catalog.FileSelect.CursorFrameDuration);
+        selectedHelmet.Rebind(catalog.FileSelect.HelmetFrameDuration);
+        screen.Backdrop = catalog.Backdrops.Menus;
+        RefreshShownPage();
     }
 
-    /// <summary>Copies the installed page and overlays live save data and dynamic source/destination letters.</summary>
-    private void RebuildInstalledPresentationPage()
-    {
-        FileSelectPresentation presentation = mapPresentation?.FileSelect ??
-            throw new InvalidOperationException("File-select presentation is not bound.");
-        presentation.CopyPage(currentPresentationPage, bg1Tilemap);
-        bool main = currentPresentationPage is
-            FileSelectPage.MainWithData or
-            FileSelectPage.MainEmpty;
-        for (int slot = 0; slot < saveSlots.Length; slot++)
-            DrawInstalledSlot(saveSlots[slot], presentation.Slot(!main, slot));
-
-        switch (currentPresentationPage)
-        {
-            case FileSelectPage.CopyDestination:
-                presentation.WriteSlotLetter(bg1Tilemap,
-                    presentation.DynamicAnchor(
-                        FileSelectAnchor.CopyDestinationSource),
-                    operationSourceSlot);
-                break;
-            case FileSelectPage.CopyConfirm:
-            case FileSelectPage.CopyCompleted:
-                presentation.WriteSlotLetter(bg1Tilemap,
-                    presentation.DynamicAnchor(
-                        FileSelectAnchor.CopyConfirmSource),
-                    operationSourceSlot);
-                presentation.WriteSlotLetter(bg1Tilemap,
-                    presentation.DynamicAnchor(
-                        FileSelectAnchor.CopyConfirmDestination),
-                    operationDestinationSlot);
-                break;
-            case FileSelectPage.ClearConfirm:
-            case FileSelectPage.ClearCompleted:
-                presentation.WriteSlotLetter(bg1Tilemap,
-                    presentation.DynamicAnchor(
-                        FileSelectAnchor.ClearConfirmSource),
-                    operationSourceSlot);
-                break;
-            case FileSelectPage.MainWithData:
-            case FileSelectPage.MainEmpty:
-            case FileSelectPage.CopySource:
-            case FileSelectPage.ClearSelection:
-                break;
-            default:
-                throw new InvalidOperationException($"Undefined file-select page {currentPresentationPage}.");
-        }
-    }
-
-    /// <summary>Overlays NO DATA or the slot's health, energy tanks, and clamped time onto an installed page.</summary>
-    private void DrawInstalledSlot(
-        SuperMetroid.Core.Saves.SuperMetroidSaveSlot? slot,
-        FileSelectSlotFieldDocument layout)
-    {
-        FileSelectPresentation presentation = mapPresentation?.FileSelect ??
-            throw new InvalidOperationException("File-select presentation is not bound.");
-        if (slot is null)
-        {
-            presentation.ApplyPatch(bg1Tilemap,
-                FileSelectPatch.NoData, layout.NoDataAnchor);
-            return;
-        }
-
-        presentation.ApplyPatch(bg1Tilemap,
-            FileSelectPatch.Energy, layout.EnergyAnchor);
-        int health = slot.Health % 100;
-        presentation.WriteDigit(bg1Tilemap, layout.HealthAnchor, 0, health / 10);
-        presentation.WriteDigit(bg1Tilemap, layout.HealthAnchor, 1, health % 10);
-        int tankCell = (layout.EnergyAnchor.Y + FileSelectEnergyTankDefinitions.RowOffset) *
-            FileSelectPresentationDefinitions.Width + layout.EnergyAnchor.X + FileSelectEnergyTankDefinitions.ColumnOffset;
-        int rowRemaining = FileSelectEnergyTankDefinitions.FirstRowCount;
-        int filledTanks = slot.Health / FileSelectEnergyTankDefinitions.EnergyPerTank;
-        ushort palette = (ushort)(bg1Tilemap[layout.HealthAnchor.Y * FileSelectPresentationDefinitions.Width +
-            layout.HealthAnchor.X] & FileSelectEnergyTankDefinitions.PaletteMask);
-        for (int tank = 0; tank < slot.MaxHealth / FileSelectEnergyTankDefinitions.EnergyPerTank; tank++)
-        {
-            if ((uint)tankCell >= bg1Tilemap.Length)
-                throw new InvalidDataException("File-select energy tanks escaped the menu tilemap.");
-            bg1Tilemap[tankCell++] = (ushort)(palette | (tank < filledTanks
-                ? FileSelectEnergyTankDefinitions.FilledTile : FileSelectEnergyTankDefinitions.EmptyTile));
-            if (--rowRemaining == 0)
-            {
-                tankCell -= FileSelectEnergyTankDefinitions.RowRewindCells;
-                rowRemaining = FileSelectEnergyTankDefinitions.WrappedRowCount;
-            }
-        }
-        int hours = Math.Min(slot.GameTimeHours, 99);
-        int minutes = Math.Min(slot.GameTimeMinutes, 99);
-        presentation.WriteDigit(bg1Tilemap, layout.TimeValueAnchor, 0, hours / 10);
-        presentation.WriteDigit(bg1Tilemap, layout.TimeValueAnchor, 1, hours % 10);
-        presentation.ApplyPatch(bg1Tilemap,
-            FileSelectPatch.TimeColon,
-            new(checked((ushort)(layout.TimeValueAnchor.X + 2)), layout.TimeValueAnchor.Y));
-        presentation.WriteDigit(bg1Tilemap, layout.TimeValueAnchor, 3, minutes / 10);
-        presentation.WriteDigit(bg1Tilemap, layout.TimeValueAnchor, 4, minutes % 10);
-    }
+    /// <summary>
+    /// Shows the selected page with each slot's field and the slots its copy or clear prompt names, as they are now: the
+    /// game redraws the page only where file select selects it or its slots change (#1467).
+    /// </summary>
+    private void RefreshShownPage() =>
+        ShownPage = new ShownFileSelectPage(selectedPage,
+            SaveSlots.All.ToImmutableDictionary(slot => slot, slot => saveSlots[slot] is { } save ? ShownFileSelectSave.Of(save) : null),
+            slotChoice);
 }

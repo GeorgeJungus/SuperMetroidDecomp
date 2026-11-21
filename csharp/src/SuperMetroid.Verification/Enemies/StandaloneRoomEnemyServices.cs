@@ -1,11 +1,9 @@
 using SuperMetroid.Core;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Progression;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Rooms.RoomObjects;
 using SuperMetroid.Core.Rooms.Scrolling;
 using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Rooms.Backgrounds;
 
 namespace SuperMetroid.Verification.Enemies;
 
@@ -14,19 +12,11 @@ namespace SuperMetroid.Verification.Enemies;
 /// tools. The RNG generator is required; each other service is installed explicitly, and an AI routine
 /// that reaches an uninstalled one fails at that exact dependency instead of reading a false default.
 /// </summary>
+[ArchitectureReview("context-bag", "A verification host's implementation of the room enemy services contract, which is a set of service capabilities by definition; each capability is installed explicitly or fails at the dependency.")]
 internal sealed class StandaloneRoomEnemyServices : IRoomEnemyServices
 {
     /// <summary>Only RNG generation is mandatory; reading or seeding its current word needs explicit delegates.</summary>
     private readonly RandomNumbers random;
-
-    /// <summary>The installed target of words written over BG1, or null when the host provides none.</summary>
-    private readonly Action<int, ushort[]>? bg1Overlay;
-
-    /// <summary>The installed target of words written over BG2, or null when the host provides none.</summary>
-    private readonly Action<int, ushort[]>? bg2Overlay;
-
-    /// <summary>The installed Mode 7 map, or null when the host provides none.</summary>
-    private readonly Mode7Map? mode7Map;
 
     /// <summary>Services whose RNG advances with <paramref name="generate"/>.</summary>
     public StandaloneRoomEnemyServices(Func<int> generate) => random = new RandomNumbers(Ensure.NotNull(generate));
@@ -35,13 +25,16 @@ internal sealed class StandaloneRoomEnemyServices : IRoomEnemyServices
     public IEnemyRandomNumbers Random => random;
 
     /// <inheritdoc />
-    public IGlobalEventFlags Events { get; init; } = Unavailable.Instance;
+    public IStoryEvents Events { get; init; } = Unavailable.Instance;
 
     /// <inheritdoc />
-    public IAreaBossFlags Bosses { get; init; } = Unavailable.Instance;
+    public IZebetiteProgress ZebetiteProgress { get; init; } = Unavailable.Instance;
 
     /// <inheritdoc />
-    public IRoomPlmPresence Plms { get; init; } = Unavailable.Instance;
+    public IDefeatedBossesRecorder Bosses { get; init; } = Unavailable.Instance;
+
+    /// <inheritdoc />
+    public IRoomObjectPresence RoomObjects { get; init; } = Unavailable.Instance;
 
     /// <inheritdoc />
     public IRoomScrollZoneAccess RoomScroll { get; init; } = Unavailable.Instance;
@@ -58,27 +51,6 @@ internal sealed class StandaloneRoomEnemyServices : IRoomEnemyServices
     /// <summary>Installs the RNG seed write.</summary>
     public Action<int> SeedRandom { init => random.Write = Ensure.NotNull(value); }
 
-    /// <summary>Installs the target of words written over BG1, which the Ceres escape's warning text writes.</summary>
-    public Action<int, ushort[]> DrawBg1OverlayWords { init => bg1Overlay = Ensure.NotNull(value); }
-
-    /// <inheritdoc />
-    public void DrawBg1Overlay(int firstWord, ReadOnlySpan<ushort> words) =>
-        (bg1Overlay ?? throw Unavailable.Missing("write words over BG1"))(firstWord, words.ToArray());
-
-    /// <summary>Installs the Mode 7 map the Ceres door and Ridley's getaway write.</summary>
-    public Mode7Map Mode7Map { init => mode7Map = Ensure.NotNull(value); }
-
-    /// <inheritdoc />
-    public void DrawMode7Map(int firstCell, ReadOnlySpan<byte> tiles) =>
-        (mode7Map ?? throw Unavailable.Missing("write the room's Mode 7 map")).Write(firstCell, tiles);
-
-    /// <summary>Installs the target of words written over BG2, which the Zebes escape typewriter writes.</summary>
-    public Action<int, ushort[]> DrawBg2OverlayWords { init => bg2Overlay = Ensure.NotNull(value); }
-
-    /// <inheritdoc />
-    public void DrawBg2Overlay(int firstWord, ReadOnlySpan<ushort> words) =>
-        (bg2Overlay ?? throw Unavailable.Missing("write words over BG2"))(firstWord, words.ToArray());
-
     /// <summary>Routes generated values through a required fixture callback and current-word access through optional callbacks.</summary>
     private sealed class RandomNumbers(Func<int> generate) : IEnemyRandomNumbers
     {
@@ -90,16 +62,20 @@ internal sealed class StandaloneRoomEnemyServices : IRoomEnemyServices
         /// <summary>Advances the host-supplied RNG generator exactly once.</summary>
         public int Generate() => generate();
 
+        /// <summary>Advances the host-supplied RNG generator exactly once, its value unread.</summary>
+        public void Advance() => _ = generate();
+
         /// <summary>Reads a configured seed source or fails at the missing RNG dependency.</summary>
         int IEnemyRandomNumbers.Read() => (Read ?? throw Unavailable.Missing("read the current random-number word"))();
 
-        /// <summary>Writes through a configured seed sink or fails at the missing RNG dependency.</summary>
-        public void Seed(int value) => (Write ?? throw Unavailable.Missing("seed the random-number word"))(value);
+        /// <summary>Writes a species' seed through a configured seed sink or fails at the missing RNG dependency.</summary>
+        public void Reseed(SpeciesRandomReseed reseed) =>
+            (Write ?? throw Unavailable.Missing("seed the random-number word"))(Ensure.NotNull(reseed).Seed.Value);
     }
 
     /// <summary>The services a standalone host does not provide: every call fails at the dependency.</summary>
-    private sealed class Unavailable : IGlobalEventFlags, IAreaBossFlags, IRoomPlmPresence, IRoomScrollZoneAccess,
-        ISamusControlLock, IMotherBrainRoomEffects
+    private sealed class Unavailable : IStoryEvents, IZebetiteProgress, IDefeatedBossesRecorder, IRoomObjectPresence,
+        IRoomScrollZoneAccess, ISamusControlLock, IMotherBrainRoomEffects
     {
         /// <summary>Shared failure object for every cartridge-state capability absent from this standalone host.</summary>
         internal static readonly Unavailable Instance = new();
@@ -110,29 +86,30 @@ internal sealed class StandaloneRoomEnemyServices : IRoomEnemyServices
             "the required cartridge-state service.");
 
         /// <summary>Fails when an actor queries event bits without an installed event service.</summary>
-        public bool Has(EventNumber eventNumber) => throw Missing("read global event bits");
+        public bool Has(StoryEvent storyEvent) => throw Missing("read story events");
         /// <summary>Fails when an actor tries to publish an event without an installed service.</summary>
-        public void Set(EventNumber eventNumber) => throw Missing("set a global event bit");
-        /// <summary>Fails when an actor tries to clear an event without an installed service.</summary>
-        public void Clear(EventNumber eventNumber) => throw Missing("clear a global event bit");
+        public void Set(StoryEvent storyEvent) => throw Missing("mark a story event");
+        /// <summary>Fails when a Zebetite reads or advances the Zebetite count without an installed progress service.</summary>
+        public int ZebetitesDestroyed
+        {
+            get => throw Missing("read the Zebetites destroyed");
+            set => throw Missing("advance the Zebetites destroyed");
+        }
         /// <summary>Fails when boss status is read without an installed area-boss service.</summary>
-        public bool IsDefeated(BossBits bits) => throw Missing($"read the area {bits} flag");
+        public bool IsDefeated(DefeatedBosses bosses) => throw Missing($"read the area {bosses} flag");
         /// <summary>Fails when boss status is written without an installed area-boss service.</summary>
-        public void SetDefeated(BossBits bits) => throw Missing($"set the area {bits} flag");
-        /// <summary>Fails when AI inspects room PLM population without an installed presence service.</summary>
-        public bool HasActiveHeader(PlmHeaderId header) => throw Missing("query the active room PLM population");
-        /// <summary>Fails when AI reads scroll-zone state without an installed room-scroll service.</summary>
-        public RoomScrollState Read(int index) => throw Missing("read a room scroll state");
-        /// <summary>Fails when AI changes a scroll zone without an installed room-scroll service.</summary>
-        public void Write(int index, RoomScrollState state) => throw Missing("write a room scroll state");
+        public void SetDefeated(DefeatedBosses bosses) => throw Missing($"set the area {bosses} flag");
+        /// <summary>Fails when AI asks after the statue's hand without an installed room-object service.</summary>
+        public bool BombTorizoHandRemains => throw Missing("ask whether the statue's hand still stands");
+        /// <summary>Fails when AI reads a screen's scroll state without an installed room-scroll service.</summary>
+        public RoomScrollState Read(Position16<RoomScreens> screen) => throw Missing("read a screen's scroll state");
+        /// <summary>Fails when AI changes a screen's scroll state without an installed room-scroll service.</summary>
+        public void Write(Position16<RoomScreens> screen, RoomScrollState state) => throw Missing("write a screen's scroll state");
         /// <summary>Fails when AI enables Samus's controls without an installed lock service.</summary>
         public void EnableControls() => throw Missing("enable Samus's controls");
         /// <summary>Fails when AI disables Samus's controls without an installed lock service.</summary>
         public void DisableControls() => throw Missing("disable Samus's controls");
         /// <summary>Fails when Mother Brain glass setup lacks its room-effects service.</summary>
-        public void IncrementGlassRoomArgument() => throw Missing("advance Mother Brain's glass-room argument");
-        /// <summary>Fails when Mother Brain changes blending without an installed room-effects service.</summary>
-        public void SetLayerBlendingDefault(LayerBlendingConfiguration configuration) =>
-            throw Missing("write Mother Brain's layer-blending configuration");
+        public void CountHeadShotOnGlass() => throw Missing("count a head shot on Mother Brain's glass");
     }
 }

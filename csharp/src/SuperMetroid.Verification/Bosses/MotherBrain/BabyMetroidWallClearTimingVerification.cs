@@ -1,10 +1,10 @@
 using SuperMetroid.Core.Samus.Drawing;
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Runtime;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using SuperMetroid.Core.Bosses.MotherBrain;
+using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
@@ -26,34 +26,34 @@ internal static class BabyMetroidWallClearTimingVerification
     internal static void VerifyBabyMetroidWallClearTiming()
     {
         SuperMetroidRuntime runtime = CreateRetailRuntimeFixture();
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.BigBoy);
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.BigBoy);
         RoomLevelData level = runtime.Room.LoadedLevelData;
         const int WallColumn = 0x30, WallRow = 11;
         // The wall as Baby Metroid's earlier create request leaves it: rows 9-12 solid.
         for (int row = 9; row <= 12; row++)
-            level.SetForegroundEntry(row * level.Size.X + WallColumn,
-                RoomLevelWord.Create(0x00ff, 0, RoomCollisionType.SolidBlock).Raw);
+            level.SetTerrain(row * level.Size.X + WallColumn,
+                new RoomTerrainBlock(RoomBlockAppearance.Nothing, RoomCollisionType.SolidBlock));
 
-        var shitroid = runtime.Enemies.ShitroidBehavior.Shitroid ?? throw new InvalidOperationException("Verification requires runtime.Enemies.ShitroidBehavior._shitroid.");
-        shitroid.Function = ShitroidAiFunction.RiseAfterFeeding;
-        shitroid.StateTimer = NativeCountdown.Start(0);
+        BabyMetroidEnemyState babyMetroid = runtime.Enemies.BabyMetroid;
+        babyMetroid.Action = BabyMetroidAction.RiseAfterFeeding;
+        babyMetroid.StateTimer.LastFor(1);
 
         // A dash like the movie's: the wall's left edge is three pixels ahead and she moves 2.F000.
-        SamusState samus = runtime.Player.IntroducedSamus;
+        SamusState samus = runtime.Player.Samus;
         samus.Control.Unlock();
         samus.Pose = SamusPoseId.MovingRightNormalPose;
         samus.Position = samus.Position.WithWhole(new(0x02f9, 0x00bb));
         SamusPoseMetadata.RefreshCollisionRadii(samus);
         SamusPresentation.InitializeAnimation(samus);
         samus.HorizontalSpeed.BaseSpeed = samus.HorizontalSpeed.BaseSpeed.WithFraction(0x3000);
-        samus.HorizontalSpeed.ExtraRunSpeed = new SnesUnsignedSixteenSixteen(2, 0xc000);
+        samus.HorizontalSpeed.ExtraRunSpeed = new UnsignedSixteenSixteen(2, 0xc000);
         runtime.Room.LoadedCamera.SetPosition(new Position16<RoomPixels>(0x0200, 0x0000));
-        runtime.StepFrame(unchecked((SnesButton.Right | SnesButton.B)));
+        runtime.StepFrame(unchecked((ControllerButton.Right | ControllerButton.B)));
 
-        AssertEqual(ShitroidAiFunction.HoverNearSamus, shitroid.Function, "Baby Metroid finished rising this frame");
+        AssertEqual(BabyMetroidAction.HoverNearSamus, babyMetroid.Action, "Baby Metroid finished rising this frame");
         AssertEqual(RoomCollisionType.Air, level.GetCollisionBlock(new(WallColumn, WallRow)).CollisionType,
             "the wall is cleared");
         AssertEqual(SamusPoseId.MovingRightNormalPose, samus.Pose, "Samus keeps running");

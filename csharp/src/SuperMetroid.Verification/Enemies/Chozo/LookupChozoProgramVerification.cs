@@ -1,5 +1,4 @@
-using SuperMetroid.Core.Hardware;
-using static SuperMetroid.Verification.Rooms.Plms.SamusEaterPlmDefinitionsVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.SamusEaterObjectDefinitionsVerification;
 using SuperMetroid.Core.Enemies.Chozo;
 using SuperMetroid.AssetExtraction.Cartridge;
 
@@ -9,18 +8,18 @@ namespace SuperMetroid.Verification.Enemies.Chozo;
 internal static class LookupChozoProgramVerification
 {
     /// <summary>Checks command and duration ownership across the full 16-bit address space.</summary>
-    internal static void VerifyChozoProgramControls(SuperMetroidAddressSpace rom) => VerifyChozoProgramField(rom, 0);
+    internal static void VerifyChozoProgramControls(CartridgeImportAddressSpace rom) => VerifyChozoProgramField(rom, 0);
     /// <summary>Checks the seven interleaved statue drawing words against retail bytes.</summary>
-    internal static void VerifyChozoProgramDraws(SuperMetroidAddressSpace rom) => VerifyChozoProgramField(rom, 1);
+    internal static void VerifyChozoProgramDraws(CartridgeImportAddressSpace rom) => VerifyChozoProgramField(rom, 1);
     /// <summary>Checks the program's target-address word against the native record.</summary>
-    internal static void VerifyChozoProgramTargets(SuperMetroidAddressSpace rom) => VerifyChozoProgramField(rom, 2);
+    internal static void VerifyChozoProgramTargets(CartridgeImportAddressSpace rom) => VerifyChozoProgramField(rom, 2);
     /// <summary>Checks the statue callback operand against the native record.</summary>
-    internal static void VerifyChozoProgramCallback(SuperMetroidAddressSpace rom) => VerifyChozoProgramField(rom, 3);
+    internal static void VerifyChozoProgramCallback(CartridgeImportAddressSpace rom) => VerifyChozoProgramField(rom, 3);
     /// <summary>Checks the event operand against the native record.</summary>
-    internal static void VerifyChozoProgramEvent(SuperMetroidAddressSpace rom) => VerifyChozoProgramField(rom, 4);
+    internal static void VerifyChozoProgramEvent(CartridgeImportAddressSpace rom) => VerifyChozoProgramField(rom, 4);
 
     /// <summary>Checks byte and overlapping word ownership while comparing one selected field family.</summary>
-    private static void VerifyChozoProgramField(SuperMetroidAddressSpace rom, int field)
+    private static void VerifyChozoProgramField(CartridgeImportAddressSpace rom, int field)
     {
         int[] draws = [0xd0f8,0xd0fc,0xd100,0xd104,0xd151,0xd3d1,0xd3ee];
         int FieldAt(int a) => draws.Any(start => a == start || a == start + 1) ? 1 :
@@ -31,8 +30,8 @@ internal static class LookupChozoProgramVerification
             ushort address = (ushort)raw;
             bool ownsByte = raw is >= 0xd0f6 and <= 0xd107 or >= 0xd13f and <= 0xd154 or >= 0xd3cf and <= 0xd3d6 or >= 0xd3ec and <= 0xd3f3;
             bool ownsWord = ownsByte && raw is not (0xd107 or 0xd154 or 0xd3d6 or 0xd3f3);
-            AssertEqual(ownsByte, ChozoStatuePlmProgramDefinitions.TryReadMechanicsByte(address, out byte b), "ChozoProgram byte domain");
-            AssertEqual(ownsWord, ChozoStatuePlmProgramDefinitions.TryReadMechanicsWord(address, out ushort w), "ChozoProgram word domain");
+            AssertEqual(ownsByte, ChozoStatueObjectProgramDefinitions.TryReadMechanicsByte(address, out byte b), "ChozoProgram byte domain");
+            AssertEqual(ownsWord, ChozoStatueObjectProgramDefinitions.TryReadMechanicsWord(address, out ushort w), "ChozoProgram word domain");
             if (!ownsByte) AssertEqual((byte)0, b, "ChozoProgram rejected byte output");
             else if (FieldAt(raw) == field)
             {
@@ -45,7 +44,7 @@ internal static class LookupChozoProgramVerification
             {
                 int mask = (FieldAt(raw) == field ? 0xff : 0) | (FieldAt(raw + 1) == field ? 0xff00 : 0);
                 if (mask == 0) continue;
-                int expected = ReadSamusEaterPlmWord(rom, 0x840000 | raw) & mask;
+                int expected = ReadSamusEaterObjectWord(rom, 0x840000 | raw) & mask;
                 AssertEqual(expected, w & mask, "ChozoProgram native overlapping field");
             }
         }
@@ -53,6 +52,5 @@ internal static class LookupChozoProgramVerification
     }
 
     /// <summary>Reads one retail PLM byte for the selected field's source comparison.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Chozo program field")]
-    private static byte ChozoProgramFieldRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
+    private static byte ChozoProgramFieldRomByte(CartridgeImportAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
 }

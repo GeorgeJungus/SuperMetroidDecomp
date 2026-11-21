@@ -1,29 +1,31 @@
-using P = SuperMetroid.Core.Enemies.Corpses.DeadTorizoProgram;
-using SuperMetroid.Core.Programs;
+using P = SuperMetroid.Core.Enemies.Corpses.DeadTorizoSegment;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Corpses;
 
 /// <summary>
-/// Dead Torizo's stationary corpse pose as a typed program (#641), in place of their bank-$A9 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="DeadTorizoFrame"/> pose and its lists use no owner callbacks.
+/// Dead Torizo's stationary corpse pose as a typed animation (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and no beat raises a cue for its owner.
 /// </summary>
 internal static class DeadTorizoAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<DeadTorizoProgram, DeadTorizoFrame, NoAnimationCue> Programs { get; } = new(
-        new Dictionary<DeadTorizoProgram, AnimationProgramStep<DeadTorizoProgram, DeadTorizoFrame, NoAnimationCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<DeadTorizoSegment, EnemyFrameId, NoAnimationCue> Segments { get; } = new(
+        new Dictionary<DeadTorizoSegment, AnimationBeat<EnemyFrameId, NoAnimationCue>[]>
     {
-        [P.Stationary] =
-        [
-            Show(0, 1),
-            Hold,
-        ],
+        [P.Stationary] = [Hold(EnemyFrameId.DeadTorizoStanding)],
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<DeadTorizoProgram, DeadTorizoFrame, NoAnimationCue> Show(int pose, int duration) => AnimationProgramStep<DeadTorizoProgram, DeadTorizoFrame, NoAnimationCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    private static Dictionary<DeadTorizoSegment, Animation<DeadTorizoSegment>> StartingAt { get; } = new Dictionary<DeadTorizoSegment, Animation<DeadTorizoSegment>>
+    {
+        [P.Stationary] = new([Segments.Whole(P.Stationary)], AnimationEnd.Holds),
+    };
 
-    /// <summary>Holds the last frame, as the native sleep does.</summary>
-    private static AnimationProgramStep<DeadTorizoProgram, DeadTorizoFrame, NoAnimationCue> Hold => AnimationProgramStep<DeadTorizoProgram, DeadTorizoFrame, NoAnimationCue>.Hold;
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<DeadTorizoSegment> StartingWith(DeadTorizoSegment segment) => StartingAt[segment];
 
+    /// <summary>A still picture (#2275): <paramref name="frame"/>, held from the update it shows.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue> Hold(EnemyFrameId frame) => new AnimationBeat<EnemyFrameId, NoAnimationCue>.HeldFrame(frame);
 }

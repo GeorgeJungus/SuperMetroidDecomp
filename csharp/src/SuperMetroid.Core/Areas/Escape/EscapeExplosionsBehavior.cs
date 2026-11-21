@@ -1,40 +1,39 @@
-﻿using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Rooms.SpriteObjects;
+using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Escape;
-using SuperMetroid.Core.Enemies.SpriteObjects;
+using SuperMetroid.Core.Enemies.EffectActors;
 
 namespace SuperMetroid.Core.Areas.Escape;
 
-/// <summary>The escape explosions species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>The Zebes escape's explosions: each goes off as an effect actor and, when its draw names one, plays its sound.</summary>
+[RoomLifetime]
 internal sealed class EscapeExplosionsBehavior
 {
-    /// <summary>Shared queue that applies native enemy sound limits to each explosion sound.</summary>
+    /// <summary>Shared queue that applies enemy sound limits to each explosion sound.</summary>
     private readonly EnemyAudioQueue _audio;
-    /// <summary>Room pool that owns the emitted explosion sprite objects.</summary>
-    private readonly RoomSpriteObjectPool _spriteObjects;
+    /// <summary>The room's effect actors, which the explosions join.</summary>
+    private readonly RoomEffectActors _effectActors;
 
     /// <summary>Connects the escape explosion publisher to the room's shared sound and sprite owners.</summary>
-    internal EscapeExplosionsBehavior(EnemyAudioQueue audio, RoomSpriteObjectPool spriteObjects)
+    internal EscapeExplosionsBehavior(EnemyAudioQueue audio, RoomEffectActors effectActors)
     {
         _audio = audio;
-        _spriteObjects = spriteObjects;
+        _effectActors = effectActors;
     }
 
-    /// <summary>Native $8F:C1A9 sprite/sound publication through the shared object pool.</summary>
-    /// <remarks>A random low nibble of eight or more leaves the inherited X selector unchanged; the caller may supply zero or a block offset.</remarks>
-    public void SpawnEscapeExplosion(Position16<RoomPixels> position, int random, ushort inheritedX)
+    /// <summary>Spawns an escape explosion's effect actor and requests its sound.</summary>
+    /// <param name="position">Where the explosion goes off.</param>
+    /// <param name="random">The random sample that draws the explosion.</param>
+    /// <param name="kindLeftOpen">The kind the explosion's place gives it when the draw names no explosion; such an explosion makes no sound.</param>
+    public void SpawnEscapeExplosion(Position16<RoomPixels> position, int random, RoomEffectActorKind kindLeftOpen)
     {
-        int choice = random & 15;
-        // Preserve the cartridge's unchanged-X branch, not the upstream C port's bugfix.
-        if (choice < 8)
+        RoomEffectActorKind kind = kindLeftOpen;
+        if (ZebesEscapeExplosionDefinitions.Draw.Choose(random) is ZebesEscapeExplosionDraw.Named { Explosion: var drawn })
         {
-            inheritedX = (ushort)choice;
-            byte sound = ZebesEscapeExplosionDefinitions.ForIndex(choice).SoundEffect;
-            if (sound != 0)
-                _audio.QueueEnemySound(SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, sound), 6);
+            kind = drawn.SpriteKind;
+            if (drawn.SoundEffect is SoundEffectId sound)
+                _audio.QueueEnemySound(sound, SoundRequestPriority.Normal);
         }
-        RoomSpriteObjectKind kind =
-            ZebesEscapeExplosionDefinitions.ForIndex(inheritedX & 7).SpriteKind;
-        _spriteObjects.SpawnRoomSpriteObject(position, kind, 0);
+        _effectActors.SpawnRoomEffectActor(position, kind, default);
     }
 }

@@ -1,6 +1,5 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Hardware;
-using static SuperMetroid.Verification.Hardware.ColorWordsVerification;
+using SuperMetroid.Core;
+using SuperMetroid.Core.Animation;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Frontend.Intro;
 using SuperMetroid.AssetExtraction.Cartridge;
@@ -15,7 +14,6 @@ using SuperMetroid.Core.Progression;
 internal static class IntroMotherBrainDefinitionsVerification
 {
     /// <summary>Compares actor records, explosion offsets, fourth-hit timing, page-two transition, and actor deletion.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
     internal static void VerifyIntroMotherBrainDefinitions()
     {
         var retail = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
@@ -24,48 +22,42 @@ internal static class IntroMotherBrainDefinitionsVerification
         // initial instruction list is the record's third word.
         IntroMotherBrainDefinitionsActor[] actors =
         [
-            new IntroMotherBrainDefinitionsActor(0xce55, IntroMotherBrainDefinitions.MotherBrain),
-            new IntroMotherBrainDefinitionsActor(0xcf15, IntroMotherBrainDefinitions.BigExplosionActor),
-            new IntroMotherBrainDefinitionsActor(0xcf1b, IntroMotherBrainDefinitions.SmallExplosionActor),
+            new IntroMotherBrainDefinitionsActor(0xce55, IntroMotherBrainDefinitions.MotherBrain.Animation),
+            new IntroMotherBrainDefinitionsActor(0xcf15, IntroMotherBrainDefinitions.BigExplosionActor.Animation),
+            new IntroMotherBrainDefinitionsActor(0xcf1b, IntroMotherBrainDefinitions.SmallExplosionActor.Animation),
         ];
         for (int index = 0; index < actors.Length; index++)
         {
-            (ushort pointer, IntroMotherBrainActorDefinition actual) = actors[index];
+            (ushort pointer, Enum actual) = actors[index];
             int address = IntroMotherBrainDefinitions.NativeBank | pointer;
-            AssertEqual(CartridgeImportSource.Require(retail).ReadCartridgeWord((address + 4)), CinematicSpriteNativeListAddresses.Entry(actual.Program),
+            AssertEqual(retail.ReadCartridgeWord((address + 4)), CinematicSpriteNativeListAddresses.Start(actual),
                 $"intro Mother Brain actor {index} instruction list");
         }
 
-        for (int index = 0; index < IntroMotherBrainDefinitions.BigExplosionCount; index++)
+        // The native tables list each size's explosions in spawn order (#1979: each placement is named).
+        AssertEqual(5, IntroMotherBrainDefinitions.BigExplosions.Count, "intro Mother Brain big explosion count");
+        AssertEqual(3, IntroMotherBrainDefinitions.SmallExplosions.Count, "intro Mother Brain small explosion count");
+        for (int index = 0; index < IntroMotherBrainDefinitions.BigExplosions.Count; index++)
         {
-            IntroMotherBrainExplosionPlacement actual = IntroMotherBrainDefinitions.BigExplosion(index);
-            AssertEqual(unchecked((short)CartridgeImportSource.Require(retail).ReadCartridgeWord((IntroMotherBrainDefinitions.BigXOffsetReferenceAddress + index * 2))),
+            IntroMotherBrainExplosionPlacement actual = IntroMotherBrainDefinitions.BigExplosions[index];
+            AssertEqual(unchecked((short)retail.ReadCartridgeWord((IntroMotherBrainDefinitions.BigXOffsetReferenceAddress + index * 2))),
                 actual.Offset.X, $"intro Mother Brain big explosion {index} X offset");
-            AssertEqual(unchecked((short)CartridgeImportSource.Require(retail).ReadCartridgeWord((IntroMotherBrainDefinitions.BigYOffsetReferenceAddress + index * 2))),
+            AssertEqual(unchecked((short)retail.ReadCartridgeWord((IntroMotherBrainDefinitions.BigYOffsetReferenceAddress + index * 2))),
                 actual.Offset.Y, $"intro Mother Brain big explosion {index} Y offset");
-            AssertEqual(CartridgeImportSource.Require(retail).ReadCartridgeWord((IntroMotherBrainDefinitions.BigTimerReferenceAddress + index * 2)),
+            AssertEqual(retail.ReadCartridgeWord((IntroMotherBrainDefinitions.BigTimerReferenceAddress + index * 2)),
                 actual.StartDelayFrames, $"intro Mother Brain big explosion {index} timer");
         }
 
-        for (int index = 0; index < IntroMotherBrainDefinitions.SmallExplosionCount; index++)
+        for (int index = 0; index < IntroMotherBrainDefinitions.SmallExplosions.Count; index++)
         {
-            IntroMotherBrainExplosionPlacement actual = IntroMotherBrainDefinitions.SmallExplosion(index);
-            AssertEqual(unchecked((short)CartridgeImportSource.Require(retail).ReadCartridgeWord((IntroMotherBrainDefinitions.SmallXOffsetReferenceAddress + index * 2))),
+            IntroMotherBrainExplosionPlacement actual = IntroMotherBrainDefinitions.SmallExplosions[index];
+            AssertEqual(unchecked((short)retail.ReadCartridgeWord((IntroMotherBrainDefinitions.SmallXOffsetReferenceAddress + index * 2))),
                 actual.Offset.X, $"intro Mother Brain small explosion {index} X offset");
-            AssertEqual(unchecked((short)CartridgeImportSource.Require(retail).ReadCartridgeWord((IntroMotherBrainDefinitions.SmallYOffsetReferenceAddress + index * 2))),
+            AssertEqual(unchecked((short)retail.ReadCartridgeWord((IntroMotherBrainDefinitions.SmallYOffsetReferenceAddress + index * 2))),
                 actual.Offset.Y, $"intro Mother Brain small explosion {index} Y offset");
-            AssertEqual(CartridgeImportSource.Require(retail).ReadCartridgeWord((IntroMotherBrainDefinitions.SmallTimerReferenceAddress + index * 2)),
+            AssertEqual(retail.ReadCartridgeWord((IntroMotherBrainDefinitions.SmallTimerReferenceAddress + index * 2)),
                 actual.StartDelayFrames, $"intro Mother Brain small explosion {index} timer");
         }
-
-        AssertThrows<ArgumentOutOfRangeException>(
-            () => IntroMotherBrainDefinitions.BigExplosion(
-                IntroMotherBrainDefinitions.BigExplosionCount),
-            "intro Mother Brain big explosion definition boundary");
-        AssertThrows<ArgumentOutOfRangeException>(
-            () => IntroMotherBrainDefinitions.SmallExplosion(
-                IntroMotherBrainDefinitions.SmallExplosionCount),
-            "intro Mother Brain small explosion definition boundary");
 
         var guarded = NewIntroMotherBrainDefinitionGuard(retail);
         var motherBrain = new IntroMotherBrainSpriteState();
@@ -76,40 +68,39 @@ internal static class IntroMotherBrainDefinitionsVerification
         for (int frame = 0; frame < 80; frame++)
         {
             motherBrain.Step();
-            int record = CinematicSpriteNativeListAddresses.Entry(CinematicSpriteProgram.IntroMotherBrain) +
+            int record = CinematicSpriteNativeListAddresses.Start(IntroMotherBrainAnimation.Pulsing) +
                 ((frame / 16) % 4) * 4;
-            ushort expected = CartridgeImportSource.Require(retail).ReadCartridgeWord((IntroMotherBrainDefinitions.NativeBank | (record + 2)));
+            ushort expected = retail.ReadCartridgeWord((IntroMotherBrainDefinitions.NativeBank | (record + 2)));
             AssertEqual(expected, CinematicSpritePoseSpritemaps.Of(motherBrain.Pose),
                 $"intro Mother Brain normal frame {frame} selects its native spritemap");
         }
         for (int hit = 0; hit < 4; hit++)
-            AssertEqual(hit == 3, motherBrain.RegisterMissileHit(),
+            AssertEqual(hit == 3, motherBrain.RecordMissileHit(),
                 $"intro Mother Brain hit {hit + 1} starts explosion only on the fourth hit");
-        var cgram = new SnesCgram();
-        var palette = new ushort[SnesCgram.ColorCount];
         for (ushort frame = 1; frame <= 128; frame++)
         {
-            motherBrain.RunPreInstruction(cgram, ToColors(palette), frame, introCrossfadeTimer: 1);
+            motherBrain.RunBehavior(frame, crossfadeFinishing: false);
             motherBrain.Step();
             if (frame < 128)
-                AssertTrue(!motherBrain.PageTwoRequested,
+                AssertTrue(!motherBrain.NextPageRequested,
                     $"intro Mother Brain does not request page two before explosion frame {frame}");
         }
-        AssertTrue(motherBrain.PageTwoRequested,
+        AssertTrue(motherBrain.NextPageRequested,
             "intro Mother Brain page-two callback runs at explosion frame 128");
         for (int frame = 0; frame < 64; frame++)
         {
-            motherBrain.RunPreInstruction(cgram, ToColors(palette), (ushort)(129 + frame),
-                introCrossfadeTimer: 1);
+            motherBrain.RunBehavior((ushort)(129 + frame),
+                crossfadeFinishing: false);
             motherBrain.Step();
-            int record = CinematicSpriteNativeListAddresses.Entry(CinematicSpriteProgram.IntroMotherBrainPageTwo) +
+            // Page two's list follows the page-two start's owner instruction and cross-fade install, six bytes in, and loops by itself.
+            int record = CinematicSpriteNativeListAddresses.Start(IntroMotherBrainAnimation.StartingNextPage) + 6 +
                 (((frame + 1) / 16) % 4) * 4;
-            ushort expected = CartridgeImportSource.Require(retail).ReadCartridgeWord((IntroMotherBrainDefinitions.NativeBank | (record + 2)));
+            ushort expected = retail.ReadCartridgeWord((IntroMotherBrainDefinitions.NativeBank | (record + 2)));
             AssertEqual(expected, CinematicSpritePoseSpritemaps.Of(motherBrain.Pose),
                 $"intro Mother Brain page-two frame {frame} preserves native loop");
         }
-        motherBrain.RunPreInstruction(cgram, ToColors(palette), cinematicFrameCounter: 193,
-            introCrossfadeTimer: 0);
+        motherBrain.RunBehavior(cinematicFrameCounter: 193,
+            crossfadeFinishing: true);
         AssertTrue(!motherBrain.IsVisible,
             "intro Mother Brain page-two crossfade deletes the actor at timer zero");
 
@@ -119,17 +110,17 @@ internal static class IntroMotherBrainDefinitionsVerification
         var explosionActors = explosions.actors;
         for (int frame = 0; frame < 192; frame++)
         {
-            explosions.Step(introCrossfadeTimer: 1);
-            int smallPhase = frame % LoopFrames(CinematicSpriteProgram.IntroMotherBrainExplosionSmall);
-            int bigPhase = frame % LoopFrames(CinematicSpriteProgram.IntroMotherBrainExplosionBig);
+            explosions.Step(crossfadeFinishing: false);
+            int smallPhase = frame % LoopFrames(IntroMotherBrainExplosionAnimation.Small);
+            int bigPhase = frame % LoopFrames(IntroMotherBrainExplosionAnimation.Big);
             ushort expectedSmall = smallPhase < 18
-                ? CartridgeImportSource.Require(retail).ReadCartridgeWord((IntroMotherBrainDefinitions.NativeBank |
-                    (CinematicSpriteNativeListAddresses.Entry(CinematicSpriteProgram.IntroMotherBrainExplosionSmall) +
+                ? retail.ReadCartridgeWord((IntroMotherBrainDefinitions.NativeBank |
+                    (CinematicSpriteNativeListAddresses.Start(IntroMotherBrainExplosionAnimation.Small) +
                         (smallPhase / 3) * 4 + 2)))
                 : (ushort)0;
             ushort expectedBig = bigPhase < 36
-                ? CartridgeImportSource.Require(retail).ReadCartridgeWord((IntroMotherBrainDefinitions.NativeBank |
-                    (CinematicSpriteNativeListAddresses.Entry(CinematicSpriteProgram.IntroMotherBrainExplosionBig) +
+                ? retail.ReadCartridgeWord((IntroMotherBrainDefinitions.NativeBank |
+                    (CinematicSpriteNativeListAddresses.Start(IntroMotherBrainExplosionAnimation.Big) +
                         (bigPhase / 6) * 4 + 2)))
                 : (ushort)0;
             AssertEqual(expectedSmall, CinematicSpritePoseSpritemaps.Of(explosionActors[0].Pose),
@@ -139,7 +130,7 @@ internal static class IntroMotherBrainDefinitionsVerification
         }
         AssertEqual(8, explosions.ActiveCount,
             "intro Mother Brain explosion actors survive until page-two crossfade completion");
-        explosions.Step(introCrossfadeTimer: 0);
+        explosions.Step(crossfadeFinishing: true);
         AssertEqual(0, explosions.ActiveCount,
             "intro Mother Brain explosion actors delete at page-two crossfade completion");
         AssertEqual(0, guarded.ForbiddenReadAttempts,
@@ -168,21 +159,21 @@ internal static class IntroMotherBrainDefinitionsVerification
     internal static void VerifyIntroMotherBrainMissilesAfterFourthHit()
     {
         var motherBrain = new IntroMotherBrainSpriteState();
-        var shots = new SamusProjectileSystem(new BeamChargeState(), SamusProjectileResidue.None)
-        {
-            Animation = { FrameBindings = InstalledFixtures.Projectiles.FrameBindings },
-        };
-        var bombs = new SamusBombProjectileSystem();
-        SamusProjectileSlot missile = shots.Slots[0];
+        var shots = new SamusProjectileSystem(GameplayAudioRequests.Standalone(), new BeamChargeState(), InstalledFixtures.SamusOverreads, new LeftBeamStartFromLastShot(SamusProjectileSystem.PlaceCount), new SamusShotCount(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork(projectileFrames: InstalledFixtures.Projectiles.FrameBindings), new global::SuperMetroid.Core.Fx.RoomEarthquake());
+        var bombs = new SamusBombProjectileSystem(GameplayAudioRequests.Standalone(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork());
         for (int hit = 1; hit <= 5; hit++)
         {
-            missile.Type = 0x0100;
-            missile.Position = missile.Position.WithWhole(new(0x40, 0x80));
+            // Each missile takes a place no projectile holds, as a fired missile does: a killed missile's explosion keeps
+            // its place until its animation ends, and the cartridge's test ($8B:B786) passes over it as no missile. The
+            // missile holds its place with its type and damage (#2558).
+            SamusProjectile missile = shots.Shots[hit - 1];
+            missile.Occupy(SamusProjectileType.Of(SamusProjectileFamily.Missile), SamusProjectileDamage.Read(SamusProjectileSelection.NonBeam(SamusProjectileFamily.Missile)));
+            missile.HeldShot().Position = missile.Position.WithWhole(new(0x40, 0x80));
             bool fourth = motherBrain.TakeMissileHit(shots.EnemyImpacts, bombs);
             AssertEqual(hit == 4, fourth, $"missile {hit} starts the explosion only on the fourth hit");
-            AssertEqual(hit <= 4, missile.PackedType.IsFamily(SamusProjectileFamily.MissileExplosion),
+            AssertEqual(hit <= 4, missile.HeldShot().Type.IsFamily(SamusProjectileFamily.MissileExplosion),
                 $"missile {hit} is killed only while $8B:B786 tests missiles");
-            AssertEqual(Math.Min(hit, 4), motherBrain.HitCount, $"missile {hit} leaves the hit count at most four");
+            AssertEqual(Math.Min(hit, 4), PrivateState.Field<IntroMotherBrainSpriteState, int>(motherBrain, "hitCount"), $"missile {hit} leaves the hit count at most four");
         }
         Console.WriteLine("Intro Mother Brain: four missiles hit and the fourth starts the explosion; a fifth passes through uncounted.");
     }
@@ -197,6 +188,13 @@ internal static class IntroMotherBrainDefinitionsVerification
     }
 
     /// <summary>The updates one pass of looping <paramref name="program"/> lasts: the sum of its frames' durations.</summary>
-    private static int LoopFrames(CinematicSpriteProgram program) =>
-        CinematicSpriteAnimations.Programs.Steps(program).OfType<AnimationProgramStep<CinematicSpriteProgram, CinematicSpritePose, CinematicSpriteCue>.ShowStep>().Sum(step => step.Duration);
+    private static int LoopFrames(IntroMotherBrainExplosionAnimation program) =>
+        IntroMotherBrainAnimations.Explosions.Segments.Beats(program).Sum(beat => beat switch
+        {
+            // A loop lasts its shown frames, its pauses and the updates it hides the actor; a cue takes no update.
+            AnimationBeat<CinematicSpritePose, NoAnimationCue>.Frame frame => frame.Duration,
+            AnimationBeat<CinematicSpritePose, NoAnimationCue>.Hidden hidden => hidden.Duration,
+            AnimationBeat<CinematicSpritePose, NoAnimationCue>.Pause pause => pause.Duration,
+            _ => 0,
+        });
 }

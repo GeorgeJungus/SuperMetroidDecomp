@@ -1,270 +1,185 @@
-﻿using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Kzan.Artwork;
+using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Samus;
 
 namespace SuperMetroid.Core.Enemies.Kzan;
 
-/// <summary>The Kzan species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>The Kzan species owner: its per-room state, behaviour and the interactions it registers.</summary>
+[RoomLifetime]
 internal sealed class KzanBehavior : IEnemySpecies, IEnemyEntityFactory
 {
     /// <inheritdoc/>
-    public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [.. KzanPartDefinitions.Parts.Keys];
-
-    /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new KzanEntity(this, slot, common);
-
-    /// <summary>Lets the lower actor mirror the immediately preceding top actor's position.</summary>
-    private readonly EnemySlotTable _slotTable;
-
-    /// <summary>Uses native slot adjacency to couple each Kzan bottom to its top.</summary>
-    internal KzanBehavior(EnemySlotTable slotTable)
+    /// <summary>A Kzan's top, from its settings, or the bottom that follows it (#2146).</summary>
+    /// <param name="registrar">The room's registry being composed.</param>
+    public void OfferCreations(EnemySpeciesRegistrar registrar)
     {
-        _slotTable = slotTable;
+        Ensure.NotNull(registrar).Spawns<KzanSpawnSettings>([EnemyDefinitionId.KzanTop], (occupant, settings, place, common) =>
+            EnemyOccupant.Running(new KzanTopEntity(this, occupant, place, common, settings)));
+        registrar.Spawns<EnemySpawnSettings>([EnemyDefinitionId.KzanBottom], (occupant, _, place, common) =>
+            EnemyOccupant.Of(new KzanBottomEntity(this, occupant, place, common)));
     }
 
-    /// <summary>NTSC pause at the bottom before the top begins to rise.</summary>
-    private const ushort KzanNtscRiseWaitFrames = 64;
-    /// <summary>Fractional pixels subtracted each rising actor update.</summary>
-    private const ushort KzanNtscRisingSubspeed = unchecked((ushort)-32768);
-    /// <summary>Last speed-table offset permitted during falling acceleration.</summary>
-    private const int KzanMaximumFallingSpeedTableOffset = 512;
+    /// <summary>The room's enemy places, where each bottom finds its top when it is placed.</summary>
+    private readonly EnemyPlaces _places;
 
-    /// <summary>Speed-table bytes per falling step: one logical speed's positive and negative pair.</summary>
-    private const int KzanFallingSpeedTableStride = 8;
+    /// <summary>Receives the species' sound requests, each queued as the species makes it.</summary>
+    private readonly EnemyAudioQueue _audio;
 
-    /// <summary>The library-two landing sound published when the falling top reaches its target.</summary>
-    private static readonly SoundEffectId KzanLandingSound =
-        SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, EnemySoundEffectDefinitions.KzanLandingSoundEffect);
-
-    /// <summary>The words each physical slot keeps across Kzan occupants for the current room.</summary>
-    private readonly KzanExtensionWords[] _extensions = NewExtensions();
-
-    /// <summary>Fresh, zeroed extension words for every physical slot.</summary>
-    private static KzanExtensionWords[] NewExtensions() =>
-        [.. Enumerable.Range(0, EnemySlotTable.MaximumEnemyCount).Select(_ => new KzanExtensionWords())];
-
-    /// <summary>Initializes the top's idle list, wrapped speed-table index, fall distance, and low-byte wait timer from its two parameters.</summary>
-    internal void InitializeKzanTop(RoomEnemySlot slot)
+    /// <summary>Couples each Kzan bottom to the top its room lists before it.</summary>
+    internal KzanBehavior(EnemyPlaces places, EnemyAudioQueue audio)
     {
-        var state = new KzanEnemyState(_extensions[slot.SlotIndex]);
-        slot.SetSpeciesState(state, state.ClearWithRecord);
-
-        state.Program = AnimationProgramCursor<KzanProgram>.Start(KzanProgram.Idle);
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-        state.Function = KzanEnemyFunction.WaitingToFall;
-
-        // init0's low byte is a logical speed-table index; the cartridge multiplies it by
-        // eight (its byte offset, at most 2040) before reading the table. Retail values
-        // include 64, selecting its final NTSC entry.
-        int speedTableOffset = SnesLittleEndian.LowByte(slot.Spawn.Population.Parameter1) * KzanFallingSpeedTableStride;
-        state.FallingYSpeedTableIndex = speedTableOffset;
-        state.InitialFallingSpeed = EnemyMath.ReadLinearEnemySpeed(checked((ushort)speedTableOffset));
-
-        // init1 packs two unrelated bytes: the high byte is fall distance in pixels and the
-        // low byte is the top wait countdown. A zero countdown deliberately wraps to $FFFF
-        // on its first DEC rather than triggering immediately.
-        var spawn = new Position16<RoomPixels>(0, slot.Position.Y.Whole);
-        state.FallingTarget = spawn + new Offset16<RoomPixels>(0, SnesLittleEndian.HighByte(slot.Spawn.Population.Parameter2));
-        state.RisingTarget = spawn;
-        state.FallWaitTimerResetValue = SnesLittleEndian.LowByte(slot.Spawn.Population.Parameter2);
-        state.FallWaitTimer = NativeCountdown.Start(state.FallWaitTimerResetValue);
+        _audio = audio;
+        _places = places;
     }
 
-    /// <summary>Places the lower actor twelve pixels below the preceding top during setup.</summary>
-    internal void InitializeKzanBottom(RoomEnemySlot slot) => FollowKzanTop(slot);
+    /// <summary>Initializes the top's idle animation, fall speed, fall distance and wait timer from its spawn settings.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static KzanEnemyState InitializeKzanTop(KzanSpawnSettings kzanSpawnSettings, RoomEnemyPlace place)
+    {
+        var state = new KzanEnemyState(KzanAction.WaitingToFall);
 
-    /// <summary>Keeps the lower actor twelve pixels below the top on every enemy update.</summary>
-    internal void RunKzanBottomMain(RoomEnemySlot slot) => FollowKzanTop(slot);
+        state.Playback = EnemyAnimationPlayback.Start(place, KzanAnimations.StartingWith(KzanSegment.Idle));
+
+        // The spawn settings name the speed the fall starts at. Placements include the fastest the fall
+        // reaches.
+        state.FallingSpeed = kzanSpawnSettings.FallSpeed;
+
+        // The spawn settings name the fall distance in pixels and the top's wait. A wait of zero does not run out at
+        // once: it runs the full countdown (WrappingCountdown).
+        int spawnY = place.Position.Y.Whole;
+        state.FallingTargetY = spawnY + kzanSpawnSettings.FallDistance;
+        state.RisingTargetY = spawnY;
+        state.FallWaitTimer = WrappingCountdown.Start(kzanSpawnSettings.FallWait);
+        return state;
+    }
+
+    /// <summary>The place of the top <paramref name="bottom"/> follows, the enemy its room lists directly before it.</summary>
+    internal RoomEnemyPlace TopOf(RoomEnemyPlace bottom) =>
+        _places.Member(bottom, KzanPartListingDefinitions.Listing, EnemyDefinitionId.KzanBottom, EnemyDefinitionId.KzanTop);
 
     /// <summary>
-    /// Reproduces the literal <c>Enemy[-1]</c> reads. Retail populations always place the
-    /// bottom immediately after its top; only slot zero is rejected because there is no
-    /// managed representation of the unrelated WRAM that malformed data would under-read.
+    /// Keeps the lower actor below <paramref name="top"/> (<see cref="KzanMotionDefinitions.BottomBelowTop"/>), the top it
+    /// found when it was placed, whatever that place holds now: as it is set up and on every enemy update.
     /// </summary>
-    private void FollowKzanTop(RoomEnemySlot bottom)
+    internal static void FollowKzanTop(RoomEnemyPlace bottom, RoomEnemyPlace top)
     {
-        if (bottom.SlotIndex == 0)
-            throw new InvalidDataException("Kzan bottom cannot occupy enemy slot zero.");
-
-        RoomEnemySlot precedingSlot = _slotTable.Slots[bottom.SlotIndex - 1];
-        bottom.Position = bottom.Position.WithWhole(new(precedingSlot.Position.X.Whole, unchecked((ushort)(precedingSlot.Position.Y.Whole + 12))));
+        bottom.Position = bottom.Position.WithWhole(new(top.Position.X.Whole, top.Position.Y.Whole + KzanMotionDefinitions.BottomBelowTop));
     }
 
-    /// <summary>Dispatches the top actor through fall wait, accelerated descent, rise wait, and half-pixel ascent.</summary>
+    /// <summary>Runs the top actor through fall wait, accelerated descent, rise wait, and slow ascent.</summary>
     private void RunKzanTopMain(
-        RoomEnemySlot slot,
+        KzanSpawnSettings kzanSpawnSettings, RoomEnemyPlace place,
         KzanEnemyState state,
-        SamusState? samus)
+        SamusState samus)
     {
-        switch (state.Function)
+        switch (state.Action)
         {
-            case KzanEnemyFunction.WaitingToFall:
-                RunKzanWaitingToFall(slot, state);
+            case KzanAction.WaitingToFall:
+                RunKzanWaitingToFall(kzanSpawnSettings, state);
                 return;
 
-            case KzanEnemyFunction.Falling:
-                RunKzanFalling(slot, state, samus);
+            case KzanAction.Falling:
+                RunKzanFalling(place, state, samus);
                 return;
 
-            case KzanEnemyFunction.WaitingToRise:
+            case KzanAction.WaitingToRise:
                 RunKzanWaitingToRise(state);
                 return;
 
-            case KzanEnemyFunction.Rising:
-                RunKzanRising(slot, state, samus);
+            case KzanAction.Rising:
+                RunKzanRising(place, state, samus);
                 return;
 
             default:
                 throw new InvalidDataException(
-                    $"Kzan function {state.Function?.ToString() ?? "none"} is not translated.");
+                    $"Kzan has no behaviour for action {state.Action}.");
         }
     }
 
-    /// <summary>Decrements the wrapping top wait and resets the fall-speed index when descent begins.</summary>
-    private static void RunKzanWaitingToFall(RoomEnemySlot slot, KzanEnemyState state)
+    /// <summary>Decrements the wrapping top wait and resets the fall speed when descent begins.</summary>
+    private static void RunKzanWaitingToFall(KzanSpawnSettings kzanSpawnSettings, KzanEnemyState state)
     {
         state.FallWaitTimer = state.FallWaitTimer.Decrement().Remaining;
         if (!state.FallWaitTimer.IsZero)
             return;
 
-        state.FallWaitTimer = NativeCountdown.Start(state.FallWaitTimerResetValue);
-        state.FallingYSpeedTableIndex = SnesLittleEndian.LowByte(slot.Spawn.Population.Parameter1) * KzanFallingSpeedTableStride;
-        state.Function = KzanEnemyFunction.Falling;
+        state.FallWaitTimer = WrappingCountdown.Start(kzanSpawnSettings.FallWait);
+        state.FallingSpeed = kzanSpawnSettings.FallSpeed;
+        state.Action = KzanAction.Falling;
     }
 
-    /// <summary>Applies table-driven downward speed, clamps to the target using signed wrapped comparison, carries Samus, and advances the speed index.</summary>
+    /// <summary>Applies the downward speed, stops at the target, carries Samus, and accelerates the fall.</summary>
     private void RunKzanFalling(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         KzanEnemyState state,
-        SamusState? samus)
-    {
-        state.PreviousPosition = slot.Position.Whole;
-        slot.Position = slot.Position.AdvanceY(EnemyMath.ReadLinearEnemySpeed(checked((ushort)state.FallingYSpeedTableIndex)));
-
-        // CMP/BMI tests only the sign of the wrapped subtraction, which the spatial difference
-        // keeps: coordinates near the room's edge retain the same cartridge behavior.
-        if ((slot.Position.Whole - state.FallingTarget).Y >= 0)
-        {
-            state.RiseWaitTimer = NativeCountdown.Start(KzanNtscRiseWaitFrames);
-            state.Function = KzanEnemyFunction.WaitingToRise;
-            slot.Position = slot.Position.WithWholeY(state.FallingTarget.Y);
-            LastKzanSoundEffect = KzanLandingSound;
-        }
-
-        CarrySamusWithKzanIfTouchingFromBelow(slot, state, samus);
-
-        // The cartridge caps the offset by the sign of its word difference from the cap; both
-        // stay far below the word's sign bit, so that is the ordinary minimum.
-        state.FallingYSpeedTableIndex = Math.Min(
-            state.FallingYSpeedTableIndex + KzanFallingSpeedTableStride,
-            KzanMaximumFallingSpeedTableOffset);
-    }
-
-    /// <summary>Counts down the 64-frame NTSC landing hold before switching to ascent.</summary>
-    private static void RunKzanWaitingToRise(KzanEnemyState state)
-    {
-        state.RiseWaitTimer = state.RiseWaitTimer.Decrement().Remaining;
-        if (state.RiseWaitTimer.IsZero)
-            state.Function = KzanEnemyFunction.Rising;
-    }
-
-    /// <summary>Subtracts one-half pixel per update, stops at the original height, and carries Samus by the whole-pixel step.</summary>
-    private static void RunKzanRising(
-        RoomEnemySlot slot,
-        KzanEnemyState state,
-        SamusState? samus)
-    {
-        state.PreviousPosition = slot.Position.Whole;
-
-        // The NTSC build rises by exactly 0.8000h pixels per actor frame. Perform the same
-        // split SEC/SBC so a fractional borrow decrements the whole position word.
-        SubtractKzanY(slot, wholeSpeed: 0, KzanNtscRisingSubspeed);
-        if ((slot.Position.Whole - state.RisingTarget).Y < 0)
-        {
-            state.Function = KzanEnemyFunction.WaitingToFall;
-            slot.Position = slot.Position.WithWholeY(state.RisingTarget.Y);
-        }
-
-        CarrySamusWithKzanIfTouchingFromBelow(slot, state, samus);
-    }
-
-    /// <summary>Subtracts the native <c>[$14].[$12]</c> split pair from enemy Y.</summary>
-    private static void SubtractKzanY(
-        RoomEnemySlot slot,
-        ushort wholeSpeed,
-        ushort fractionalSpeed)
-    {
-        bool borrowed = slot.Position.Y.Fraction < fractionalSpeed;
-        slot.Position = slot.Position.WithFractionY(unchecked((ushort)(slot.Position.Y.Fraction - fractionalSpeed)));
-        slot.Position = slot.Position.WithWholeY(unchecked((ushort)(
-            slot.Position.Y.Whole - wholeSpeed - (borrowed ? 1 : 0))));
-    }
-
-    /// <summary>
-    /// Ports Kzan's private copy of <c>CheckIfEnemyIsTouchingSamusFromBelow</c>. Its only
-    /// difference from the common helper is the five-pixel shifted Y sample. Horizontal
-    /// overlap is strict; vertical tangency is accepted after the shifted center test.
-    /// </summary>
-    private static bool IsKzanTouchingSamusFromBelow(
-        RoomEnemySlot slot,
         SamusState samus)
     {
-        int xDistance = Math.Abs(unchecked((short)(samus.Position.X.Whole - slot.Position.X.Whole)));
-        if (xDistance >= samus.Kinematics.Radius.X + slot.Radius.X)
-            return false;
+        int previousY = place.Position.Y.Whole;
+        place.Position = place.Position.AdvanceY(state.FallingSpeed);
 
-        short shiftedYDelta = unchecked((short)(
-            unchecked((ushort)(samus.Position.Y.Whole + 5 - slot.Position.Y.Whole))));
-        if (shiftedYDelta >= 0)
-            return false;
+        // The top lands once it reaches its falling target.
+        if (place.Position.Y.Whole >= state.FallingTargetY)
+        {
+            state.RiseWaitTimer = UpdateCountdown.For(KzanMotionDefinitions.RiseWait);
+            state.Action = KzanAction.WaitingToRise;
+            place.Position = place.Position.WithWholeY(state.FallingTargetY);
+            _audio.QueueEnemySound(EnemySoundEffectDefinitions.KzanLandingSoundEffect, priority: SoundRequestPriority.Normal);
+        }
 
-        int yDistance = Math.Abs((int)shiftedYDelta);
-        if (yDistance < samus.Kinematics.Radius.Y)
-            return true;
+        CarrySamusWithKzanIfTouchingFromBelow(place, previousY, samus);
 
-        return yDistance - samus.Kinematics.Radius.Y <= slot.Radius.Y;
+        state.FallingSpeed = SignedSixteenSixteen.Min(state.FallingSpeed + KzanMotionDefinitions.FallAcceleration, KzanMotionDefinitions.FastestFall);
+    }
+
+    /// <summary>Counts down the landing hold (<see cref="KzanMotionDefinitions.RiseWait"/>) before switching to ascent.</summary>
+    private static void RunKzanWaitingToRise(KzanEnemyState state)
+    {
+        if (state.RiseWaitTimer.StepEnds())
+            state.Action = KzanAction.Rising;
+    }
+
+    /// <summary>Rises by <see cref="KzanMotionDefinitions.RisingStep"/> each update, stops at the spawn height, and carries Samus by the whole-pixel step.</summary>
+    private static void RunKzanRising(
+        RoomEnemyPlace place,
+        KzanEnemyState state,
+        SamusState samus)
+    {
+        int previousY = place.Position.Y.Whole;
+
+        // The Kzan rises by exactly its rising step each update.
+        place.Position = place.Position.WithY(place.Position.Y.MovedBy(KzanMotionDefinitions.RisingStep));
+        if (place.Position.Y.Whole < state.RisingTargetY)
+        {
+            state.Action = KzanAction.WaitingToFall;
+            place.Position = place.Position.WithWholeY(state.RisingTargetY);
+        }
+
+        CarrySamusWithKzanIfTouchingFromBelow(place, previousY, samus);
     }
 
     /// <summary>
-    /// Adds only the accepted whole-pixel Kzan delta to WRAM-equivalent <c>$0B5C</c>.
-    /// Native code deliberately leaves extra Y subdisplacement untouched.
+    /// Carries Samus, standing on the Kzan, by the whole pixels it moved this update from <paramref name="previousY"/>,
+    /// its room Y before the move (#2473); her fraction of a pixel is left as it is.
     /// </summary>
     private static void CarrySamusWithKzanIfTouchingFromBelow(
-        RoomEnemySlot slot,
-        KzanEnemyState state,
-        SamusState? samus)
+        RoomEnemyPlace place,
+        int previousY,
+        SamusState samus)
     {
-        if (samus is null || !IsKzanTouchingSamusFromBelow(slot, samus))
+        if (!EnemyCollision.IsSamusStandingOn(place, samus, KzanMotionDefinitions.SamusStandingBias))
             return;
 
-        samus.Kinematics.ExtraDisplacement += new Offset16<RoomPixels>(0, (slot.Position.Whole - state.PreviousPosition).Y);
+        samus.Kinematics.ExtraDisplacement += new Offset16<RoomPixels>(0, place.Position.Y.Whole - previousY);
     }
 
     /// <summary>Advances Kzan's typed animation.</summary>
-    internal static void AdvanceKzanTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
-        EnemyProgramAnimation.Advance(slot, KzanAnimations.Programs, KzanFrameDefinitions.ShownFrames.Of,
-            static (KzanEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor);
+    internal static void AdvanceKzanTypedAnimation(RoomEnemyPlace place, KzanEnemyState kzanEnemyState) =>
+        EnemyAnimationPlayback.Advance(place, kzanEnemyState, KzanAnimations.Segments,
+            static (KzanEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback,
+            static (_, cue) => throw new InvalidOperationException($"A cue-free Kzan animation raised {cue}."));
 
-    /// <summary>Ports KzanTop's main AI.</summary>
-    internal void RunKzanTopMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
+    /// <summary>Runs KzanTop's main AI.</summary>
+    internal void RunKzanTopMainAi(KzanSpawnSettings kzanSpawnSettings, RoomEnemyPlace place, KzanEnemyState kzanEnemyState, IEnemyAiFrame frame)
     {
-        RunKzanTopMain(slot, slot.RequireSpeciesState<KzanEnemyState>(), frame.Samus);
-    }
-
-    /// <summary>Last library-two Kzan landing sound this enemy pass, using the Max6 queue entry; cleared at the next enemy-frame boundary.</summary>
-    public SoundEffectId? LastKzanSoundEffect { get; private set; }
-
-    /// <inheritdoc/>
-    public void BeginEnemyFrame(RoomEnemyFrame frame)
-    {
-        LastKzanSoundEffect = null;
-    }
-
-    /// <summary>Queues this frame's published sound effects through the shared enemy audio queue, in the retail queue limits.</summary>
-    internal void QueueLegacySounds(EnemyAudioQueue audio)
-    {
-        if (LastKzanSoundEffect is SoundEffectId sound)
-            audio.QueueEnemySound(sound, maximumQueued: 6);
+        RunKzanTopMain(kzanSpawnSettings, place, kzanEnemyState, frame.Samus);
     }
 }

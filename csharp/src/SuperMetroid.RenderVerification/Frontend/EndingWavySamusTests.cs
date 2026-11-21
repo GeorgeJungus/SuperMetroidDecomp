@@ -1,5 +1,6 @@
+using SuperMetroid.Core.Progression;
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Frontend.Ending;
 using SuperMetroid.AssetExtraction.Cartridge;
@@ -9,97 +10,83 @@ namespace SuperMetroid.RenderVerification.Frontend;
 
 using SuperMetroid.TestSupport.FrameCapture;
 using SuperMetroid.TestSupport.RepositoryInstallation;
+using SuperMetroid.TestSupport.FrameRendering;
 
-/// <summary>Checks post-credits Samus wave HDMA, color addition, and serialized rendering.</summary>
+/// <summary>Checks the post-credits Samus wave's description (#1468), its visible color addition, and repeatable rendering.</summary>
 internal static class EndingWavySamusTests
 {
-    /// <summary>Compares all 180 wave frames with native scroll math and selected frames with independent pixels.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots, native OAM tables, native VRAM words")]
+    /// <summary>
+    /// Checks all 180 wave frames' described wave and vertical scroll (#1468): its parameters, and that the wave the shader
+    /// evaluates gives every line the cartridge's scroll; and that selected frames visibly add and move the wave.
+    /// </summary>
     internal static void Run(D3D11RenderDevice device, D3D11FrameRenderer renderer)
     {
         var installed = RepositoryInstallation.Installation;
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom("Super Metroid.smc");
         var maps = installed.LoadMaps();
-        var scene = new EndingCreditsState(new CartridgeAudioState(), new EndingCreditsSetup { GameTimeHours = 2, GameTimeMinutes = 0 });
-        scene.InstalledArtwork.BindObjectArtwork(installed.LoadEndingObjectArt());
-        scene.InstalledArtwork.BindPaletteArtwork(installed.LoadEndingPalettes());
-        scene.InstalledArtwork.BindPaletteFxColors(maps.RoomPaletteFx);
-        scene.Stage.BindEndingFont(maps.EndingFont);
-        scene.InstalledArtwork.BindEndingText(maps.EndingText);
-        scene.InstalledArtwork.LoadCreditsAndPostCreditsAssets();
+        var scene = new EndingCreditsState(AudioQueues.Standalone(), new EndingCreditsSetup { GameTimeHours = 2, GameTimeMinutes = 0, Inventory = default, Language = TextLanguage.English, CrittersEscaped = false }, maps.EndingText,
+            installed.LoadEndingBackdrops(), SuperMetroid.TestSupport.RepositoryInstallation.Verification.EndingSheetFixtures.WithEnding(
+                SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.EndingObjects));
+        scene.InstalledArtwork.ShowCreditsColours();
         scene.CreditsRoll.SetupPostCreditsBlank();
-        scene.Stage.Phase = EndingCreditsPhase.PostCreditsShootingStars;
-        scene.Stage.PhaseTimer = 1;
-        scene.Stage.Brightness = 15;
-        Require(!EndingCreditsPresentation.CaptureRenderSnapshot(scene).LayersOf<BgSubscreenAddRenderLayer>().Any(), "Wave must not start during the palette fade");
+        // The ending stands on the backdrop fade's last update.
+        var lastFadeUpdate = UpdateCountdown.Lasting(EndingSequenceDefinitions.Timing.WaitingBackdropFadeSteps);
+        PrivateState.Set(lastFadeUpdate, nameof(UpdateCountdown.Age), EndingSequenceDefinitions.Timing.WaitingBackdropFadeSteps - 1);
+        scene.ShowCastPhase(EndingCreditsPhase.PostCreditsShootingStars);
+        PrivateState.Set(scene, nameof(EndingCreditsState.PhaseHold), lastFadeUpdate);
+        scene.Stage.Fade.Show(DisplayBrightness.Full);
+        Require(!EndingCreditsPresentation.ComposeScene(scene).LayersOf<AddedPicturedPlaneLayer>().Any(), "Wave must not start during the palette fade");
         scene.Step();
-        Rgba32[]? previous = null;
+        RgbaPixel[]? previous = null;
         for (int age = 0; age < 180; age++)
         {
-            Require(scene.Stage.Phase == EndingCreditsPhase.PostCreditsWaitingBackdrop, "Native wave lasts exactly the 180-frame hold");
-            var snapshot = EndingCreditsPresentation.CaptureRenderSnapshot(scene);
-            var wave = snapshot.LayersOf<BgSubscreenAddRenderLayer>().Single();
-            for (int line = 0; line < 224; line++)
+            Require(scene.Phase == EndingCreditsPhase.PostCreditsWaitingBackdrop, "Native wave lasts exactly the 180-frame hold");
+            var snapshot = EndingCreditsPresentation.ComposeScene(scene);
+            var added = snapshot.LayersOf<AddedPicturedPlaneLayer>().Single();
+            Require(added.VerticalScroll == age * 2, $"Native vertical scroll age {age}");
+            if (age < 2) Require(added.HorizontalWave is null, $"The setup-only frames show no wave, age {age}");
+            else
             {
-                Require(wave.Scrolls[line].X == NativeX(age, line), $"Native HDMA X age {age}, line {line}");
-                Require(wave.Scrolls[line].Y == age * 2, $"Native vertical scroll age {age}");
+                ScrollWave wave = added.HorizontalWave ?? throw new InvalidDataException($"The wave shows from age 2, age {age}");
+                Require(wave.BaseScroll == 0 && wave.Amplitude == new UnsignedSixteenSixteen(64, 0) && wave.Period == 128, $"Wave base, amplitude and period, age {age}");
+                Require(wave.FirstLine == 0 && wave.EndLine == 224, $"Wave band, age {age}");
+                Require(wave.Phase.RawValue == (byte)((-2 + (age - 1) * 16) >> 1), $"Wave phase advances eight sine steps a frame, age {age}");
+                for (int line = 0; line < 224; line++)
+                    Require(ScrollShapeLines.WaveScroll(wave, line) == NativeX(age, line), $"Described wave gives native HDMA X age {age}, line {line}");
             }
             if (age is 0 or 1 or 2 or 3 or 179)
             {
-                var vram = new SnesVram(); vram.LoadBytes(0, snapshot.Memory.Vram);
-                var cgram = new SnesCgram();
-                for (int i = 0; i < 256; i++) cgram.SetColor(i, snapshot.Memory.Cgram[i]);
-                var main = SnesBgTilemapRenderer.Render4BppViewport(vram, cgram, new BgVramAddresses { TilemapBaseWord = 0x4c00, CharacterBaseWord = 0x5000 }, new BgViewport { Scroll = new Position16<BgPlanePixels>(0, 0), Size = new Extent16<ScreenPixels>(256, 224), TilemapSize = new Extent16<TilemapCells>(32, 32) });
-                var sub = SnesBgTilemapRenderer.Render2Bpp(vram, cgram, 0x2400, 0x2000, rowCount: 32, transparentColorZero: true);
-                var expected = SnesLayerCompositor.CreateBackdrop(cgram, 256 * 224);
-                SnesLayerCompositor.Composite(expected, SnesObjRenderer.Render(snapshot.Memory.SpriteDraws, cgram));
-                int changed = 0;
-                for (int y = 0; y < 224; y++)
-                for (int x = 0; x < 256; x++)
-                {
-                    int index = y * 256 + x;
-                    if (main[index].A == 0) continue; // CGADSUB enables BG2, not backdrop.
-                    Rgba32 first = main[index], second = sub[unchecked((byte)(y + age * 2)) * 256 + unchecked((byte)(x + NativeX(age, y)))];
-                    expected[index] = second.A == 0 ? first : new(Add(first.R, second.R), Add(first.G, second.G), Add(first.B, second.B));
-                    if (expected[index] != first) changed++;
-                }
-                Require(changed > 0, "Native artwork must visibly add the blue transformation effect");
-                var packet = new RenderFrameSnapshot(new(age + 1, 1, (ushort)age), snapshot);
-                PixelComparison.Verify(packet, expected, scene.Render(), "Ending direct render matches native BG3 addition");
-                PixelComparison.Verify(packet, expected, renderer.RenderForReadback(packet), "Ending wave frame on the GPU matches native BG3 addition");
+                // The same frame without the wave's addition shows what the addition changes.
+                DisplayLayer[] unwaved = [.. snapshot.Layers.ToArray().Where(layer => layer is not AddedPicturedPlaneLayer)];
+                RgbaPixel[] withoutWave = DisplayRendering.Render(new LayeredScene(snapshot.Paint, unwaved, snapshot.Brightness));
+                RgbaPixel[] expected = DisplayRendering.Render(snapshot);
+                Require(!expected.SequenceEqual(withoutWave), "Native artwork must visibly add the blue transformation effect");
+                var packet = new DisplayPacket((ushort)age, snapshot);
+                PixelComparison.Verify(packet, expected, renderer.RenderForReadback(packet), "Ending wave frame on this device matches the WARP reference device");
                 PixelComparison.Verify(packet, expected, renderer.RenderForReadback(packet), "Repeated wave rendering does not advance simulation");
-                if (age == 0)
-                {
-                    var supplied = wave.Scrolls.ToArray();
-                    var owned = wave.WithScrolls(supplied);
-                    supplied[0] = new(123, 123);
-                    Require(owned.Scrolls[0] == new Position16<BgPlanePixels>(0, 0), "Captured line scrolls own their input memory");
-                }
                 if (age == 3) Require(previous is not null && !expected.SequenceEqual(previous), "Wave changes visible pixels between consecutive frames");
                 previous = expected;
             }
             scene.Step();
         }
-        Require(scene.Stage.Phase == EndingCreditsPhase.PostCreditsWaitingSamus, "Result panel replaces the wave after its wait");
-        Require(!EndingCreditsPresentation.CaptureRenderSnapshot(scene).LayersOf<BgSubscreenAddRenderLayer>().Any(), "Result panel disables BG3 addition");
-        Console.WriteLine($"{device.Kind}: ending wave native scrolls, moving blue pixels, BG2-only addition and 180-frame lifecycle passed.");
+        Require(scene.Phase == EndingCreditsPhase.PostCreditsWaitingSamus, "Result panel replaces the wave after its wait");
+        Require(!EndingCreditsPresentation.ComposeScene(scene).LayersOf<AddedPicturedPlaneLayer>().Any(), "Result panel disables BG3 addition");
+        Console.WriteLine($"{device.Kind}: ending wave description and native line scrolls, moving blue pixels and 180-frame lifecycle passed.");
 
         ushort NativeX(int age, int line)
         {
             if (age < 2) return 0;
             int offset = (-2 + (age - 1) * 16 + (line % 64) * 4) & 0x1ff;
             short sample = NativeWaveSample(rom, offset);
-            int displacement = SnesSixteenSixteen.Multiply(Math.Abs((int)sample), 0x4000);
+            int displacement = ScrollShapeLines.TimesSixteenSixteen(Math.Abs((int)sample), 0x4000);
             if (sample < 0) displacement = -displacement;
             if ((line / 64 & 1) != 0) displacement = -displacement;
             return unchecked((ushort)displacement);
         }
-        static byte Add(byte first, byte second) { int value = Math.Min(31, (first >> 3) + (second >> 3)); return (byte)((value << 3) | (value >> 2)); }
         static void Require(bool condition, string message) { if (!condition) throw new InvalidDataException(message); }
     }
 
     /// <summary>Reads a signed native sine sample used by the independent wave-scroll calculation.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for the ending wave sine table at $A0:B443")]
     private static short NativeWaveSample(SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace rom, int offset) =>
         unchecked((short)rom.ReadCartridgeWord(0xa0b443 + offset));
 }

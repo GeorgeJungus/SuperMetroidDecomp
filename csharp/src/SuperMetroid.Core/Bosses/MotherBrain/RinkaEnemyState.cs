@@ -1,44 +1,47 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
-/// <summary>
-/// The state of a Rinka. The values the cartridge keeps in the enemy's common record are emptied with it when the enemy
-/// is killed (<see cref="ClearWithRecord"/>).
-/// </summary>
+/// <summary>The state of a Rinka.</summary>
 public sealed class RinkaEnemyState
 {
-    /// <summary>Where the typed animation (#641) resumes, in place of the native instruction pointer.</summary>
-    internal AnimationProgramCursor<RinkaProgram> Program { get; set; }
+    /// <summary>The typed animation (#641, #1600) and where it stands.</summary>
+    internal AnimationPlayback<RinkaSegment> Playback { get; set; }
 
     /// <summary>
-    /// Same-bank $A2 routine word dispatched by main AI, changed by initialization, the fire instruction, aim
-    /// completion, or the special death tail; none once a kill has emptied the record.
+    /// Starts the state in <paramref name="action"/>, playing the animation starting at <paramref name="animation"/>
+    /// (#2319), spawning as <paramref name="spawning"/> says: a special Rinka shares Mother Brain's room's spawn points from
+    /// the one it starts at.
     /// </summary>
-    public RinkaEnemyFunction? Function { get; internal set; }
+    internal RinkaEnemyState(RinkaAction action, RinkaSegment animation, RinkaSpawnSettings spawning)
+    {
+        Action = action;
+        Playback = Starting(animation);
+        SharedSpawn = Ensure.NotNull(spawning) is RinkaSpawnSettings.SharingPoints sharing ? new RinkaSharedSpawn(sharing.Start) : null;
+    }
 
-    /// <summary>Signed 8.8 velocity: X produced by Math_MultBySin, Y by Math_MultByCos.</summary>
-    public EightEightVector<RoomPixels> Velocity { get; internal set; }
+    /// <summary>The Rinka's animation starting at <paramref name="segment"/>, before its first play.</summary>
+    internal static AnimationPlayback<RinkaSegment> Starting(RinkaSegment segment) =>
+        new(RinkaAnimations.StartingWith(segment), AnimationPlace.StartOfAnimation);
 
     /// <summary>
-    /// Reservation token of the spawn location a special Mother Brain Rinka holds: one of the even tokens 2 through 22
-    /// from $A2:B75B, or zero when it holds none.
+    /// The behaviour the Rinka runs each update, changed by initialization, the fire step, aim completion, or its own
+    /// death.
     /// </summary>
-    public int SpawnResourceToken
-    {
-        get;
-        internal set => field = checked((ushort)value);
-    }
+    public RinkaAction Action { get; internal set; }
 
-    /// <summary>Wrapping 16-bit countdown used both before flight and before special respawn.</summary>
-    public NativeCountdown DelayTimer { get; internal set; }
+    /// <summary>Velocity, aimed at where Samus stood as the aim delay ran out.</summary>
+    public PixelVelocity<RoomPixels> Velocity { get; internal set; }
 
-    /// <summary>Empties the values the cartridge keeps in the enemy's common record.</summary>
-    internal void ClearWithRecord()
-    {
-        Function = null;
-        Velocity = default;
-        SpawnResourceToken = 0;
-        DelayTimer = NativeCountdown.Start(0);
-    }
+    /// <summary>
+    /// How a special Mother Brain Rinka shares the room's spawn points (#2256): the one it appears and respawns at, and the
+    /// one it holds. An ordinary Rinka, which returns to its own placement, shares none.
+    /// </summary>
+    public RinkaSharedSpawn? SharedSpawn { get; }
+
+    /// <summary>The wait before the Rinka aims at Samus, which each life starts (#2253, #2572).</summary>
+    public BossCountdown AimDelay { get; } = new();
+
+    /// <summary>The wait before a special Rinka killed by Samus respawns, which its death starts (#2253, #2572).</summary>
+    public BossCountdown RespawnDelay { get; } = new();
 }

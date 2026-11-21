@@ -1,38 +1,22 @@
 namespace SuperMetroid.Core.Enemies.MamaTurtles;
 
-/// <summary>One MamaTurtle occupant: its own AI handlers, with the shared reactions.</summary>
-/// <param name="species">The MamaTurtle species owner.</param>
-/// <param name="slot">The slot the enemy occupies.</param>
+/// <summary>The mama turtle (#2146): her hover, fall and crawl, her animation's cues and her own touch.</summary>
+/// <param name="species">The mama turtle species owner.</param>
+/// <param name="occupant">The occupant the entity is created for, which carries its identity.</param>
+/// <param name="place">The place she occupies.</param>
 /// <param name="common">The shared participation.</param>
-internal sealed class MamaTurtleEntity(MamaTurtleBehavior species, RoomEnemySlot slot, EnemyCommonParticipation common)
-    : CommonParticipationEnemyEntity(slot, common), IEnemyInitialization, IEnemyMainAi, IEnemyTypedAnimation, IEnemyPrivateShotCallback
+internal sealed class MamaTurtleEntity(MamaTurtleBehavior species, RoomEnemyOccupant occupant, RoomEnemyPlace place, EnemyCommonParticipation common)
+    : TurtleEntity(species, occupant, place, common)
 {
-    /// <inheritdoc/>
-    public EnemyInitializationAiHandler? FindInitialization() => MamaTurtlePartDefinitions.Parts[Slot.EnemyDefinitionPointer] switch
-    {
-        MamaTurtlePart.MamaTurtle => MamaTurtleBehavior.InitializeMamaTurtle,
-        MamaTurtlePart.BabyTurtle => MamaTurtleBehavior.InitializeBabyTurtle,
-        _ => throw new InvalidOperationException($"MamaTurtle entity bound to {Slot.EnemyDefinitionPointer}."),
-    };
+    /// <summary>The enemy's state, which its setup builds as the enemy is built (#2554).</summary>
+    internal MamaTurtleEnemyState State { get; } = MamaTurtleBehavior.InitializeMamaTurtle(place);
 
     /// <inheritdoc/>
-    public EnemyMainAiHandler? FindMain() => MamaTurtlePartDefinitions.Parts[Slot.EnemyDefinitionPointer] switch
-    {
-        MamaTurtlePart.MamaTurtle => species.RunMamaTurtleMainAi,
-        MamaTurtlePart.BabyTurtle => species.RunBabyTurtleMainAi,
-        _ => throw new InvalidOperationException($"MamaTurtle entity bound to {Slot.EnemyDefinitionPointer}."),
-    };
+    public override void RunMainAi(IEnemyAiFrame frame) => Species.RunMamaTurtleMainAi(Occupant, State, frame);
 
     /// <inheritdoc/>
-    public Action<RoomEnemySlot, EnemyInstructionContext>? FindTypedAnimation() => MamaTurtlePartDefinitions.Parts[Slot.EnemyDefinitionPointer] switch
-    {
-        MamaTurtlePart.MamaTurtle => species.AdvanceMamaTurtleTypedAnimation,
-        MamaTurtlePart.BabyTurtle => species.AdvanceBabyTurtleTypedAnimation,
-        _ => throw new InvalidOperationException($"MamaTurtle entity bound to {Slot.EnemyDefinitionPointer}."),
-    };
+    public override void AdvanceTypedAnimation(EnemyAnimationCueContext context) => Species.AdvanceMamaTurtleTypedAnimation(Place, State);
 
-    /// <summary>The baby turtle's own shot callback, which normal bombs dispatch like the common one.</summary>
-    /// <param name="callback">The named callback the selected pointer decodes to, or null.</param>
-    public bool OwnsPrivateShotCallback(EnemyInteractionCallback? callback) =>
-        Slot.EnemyDefinitionPointer == EnemyDefinitionId.BabyTurtle && callback == EnemyInteractionCallback.BabyTurtleShot;
+    /// <inheritdoc/>
+    protected override void ReactToOwnTouch(EnemyTouchContext context) => Species.ReactToMamaTurtleTouch(context, State);
 }

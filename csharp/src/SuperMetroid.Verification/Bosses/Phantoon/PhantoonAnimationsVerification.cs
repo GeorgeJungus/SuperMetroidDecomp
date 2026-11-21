@@ -1,21 +1,24 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Rooms.LevelData;
+using SuperMetroid.TestSupport.MovieReplay;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Core.Animation;
 using static SuperMetroid.Verification.Bosses.Phantoon.PhantoonNativeListAddresses;
 using static SuperMetroid.Verification.Harness.RepositoryInputsVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Bosses.Phantoon;
 using SuperMetroid.Core.Bosses.Phantoon.Artwork;
+using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
-using SuperMetroid.Core.Rooms.Backgrounds;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.Enemies;
 namespace SuperMetroid.Verification.Bosses.Phantoon;
 
-using SuperMetroid.Verification.Enemies;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core;
 using SuperMetroid.Core.World;
+using SuperMetroid.TestSupport.MovieReplay.Verification;
 
 /// <summary>
 /// #1286: Phantoon's typed body, eye, tentacle, mouth and flame programs against the retail cartridge. The part
@@ -27,119 +30,69 @@ internal static class PhantoonAnimationsVerification
     /// <summary>Creates the four linked Phantoon parts and a deterministic random source.</summary>
     internal static RoomEnemySystem CreatePhantoonSystem()
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
         enemies.VerificationServices().NextRandom = () => 0;
-        RoomEnemySlot body = enemies.SlotTable.Slots[0];
-        RoomEnemySlot eye = enemies.SlotTable.Slots[1];
-        RoomEnemySlot tentacles = enemies.SlotTable.Slots[2];
-        RoomEnemySlot mouth = enemies.SlotTable.Slots[3];
-        body.Bind(EnemyDefinitionId.PhantoonBody, body.Definition);
-        eye.Bind(EnemyDefinitionId.PhantoonEye, eye.Definition);
-        tentacles.Bind(EnemyDefinitionId.PhantoonTentacles, tentacles.Definition);
-        mouth.Bind(EnemyDefinitionId.PhantoonMouth, mouth.Definition);
-        enemies.PhantoonBehavior.Combat.Phantoon = new PhantoonEnemyState(body)
-        {
-            Eye = eye,
-            Tentacles = tentacles,
-            Mouth = mouth,
-        };
+        RoomEnemyPlace body = enemies.Places.InUpdateOrder[0];
+        RoomEnemyPlace eye = enemies.Places.InUpdateOrder[1];
+        RoomEnemyPlace tentacles = enemies.Places.InUpdateOrder[2];
+        RoomEnemyPlace mouth = enemies.Places.InUpdateOrder[3];
+        body.Bind(EnemyDefinitionId.PhantoonBody, body.KeptDefinition);
+        eye.Bind(EnemyDefinitionId.PhantoonEye, eye.KeptDefinition);
+        tentacles.Bind(EnemyDefinitionId.PhantoonTentacles, tentacles.KeptDefinition);
+        mouth.Bind(EnemyDefinitionId.PhantoonMouth, mouth.KeptDefinition);
+        enemies.BeginPhantoonAsSetUp(new PhantoonEnemyState(body.HeldOccupant(), body, eye, tentacles, mouth));
         return enemies;
     }
 
-    /// <summary>The program a Phantoon part is running.</summary>
-    internal static PhantoonPartProgram PartProgram(RoomEnemySystem enemies, RoomEnemySlot part) =>
-        RequireState(enemies).PartProgram(part).Program;
+    /// <summary>The program a Phantoon part is playing: its own part of the encounter's, which its setup installed.</summary>
+    internal static PhantoonPartSegment PartProgram(RoomEnemySystem enemies, RoomEnemyPlace part)
+    {
+        _ = RequireState(enemies);
+        return part.RequireSpeciesState<PhantoonPart>().PlayingProgram();
+    }
 
     /// <summary>The system's Phantoon state.</summary>
     private static PhantoonEnemyState RequireState(RoomEnemySystem enemies) =>
-        enemies.PhantoonBehavior.Combat.Phantoon ?? throw new InvalidOperationException("Verification requires Phantoon's state.");
+        enemies.BossEncounters.Phantoon ?? throw new InvalidOperationException("Verification requires Phantoon's state.");
 
     /// <summary>
-    /// Every part program's typed steps equal its native list, and the eye-opening and mouth programs run their
-    /// callbacks through the production interpreter as the native lists do.
+    /// Every part segment's beats equal its native list and every part animation the lists' control flow, and the
+    /// eye-opening and mouth animations raise their events through the production runner as the native lists do.
     /// </summary>
-    internal static void VerifyPhantoonPartAnimations(SuperMetroidAddressSpace rom)
+    internal static void VerifyPhantoonPartAnimations(CartridgeImportAddressSpace rom)
     {
-        IImportCartridgeSource cartridge = CartridgeImportSource.Require(rom);
-        AssertEqual(Enum.GetValues<PhantoonPartProgram>().Length, PartEntries.Length, "every typed Phantoon part program has a native entry");
-        for (int index = 0; index < PartEntries.Length; index++)
-            AssertEqual((PhantoonPartProgram)index, PartEntries[index].Program, "the Phantoon part programs are declared in authored order");
+        IImportCartridgeSource cartridge = rom;
         AssertTrue(PartEntriesAscend, "native Phantoon part entries ascend");
 
-        int stepCount = 0;
-        foreach ((PhantoonPartProgram program, ushort entry) in PartEntries)
-            stepCount += CompareProgram(cartridge, program, entry);
+        int stepCount = NativeEnemyAnimationOracle.CompareAll(cartridge, PartBankNumber, PartEntries, PhantoonAnimations.Segments,
+            PhantoonAnimations.StartingAt, PhantoonPartFramesConstants.Spritemap,
+            new NativeEnemyCueRules<PhantoonPartCue>(word => word == CallFunctionInY ? 1 : null, (word, operands, cue, at) =>
+            {
+                AssertTrue(PartCallbacks.TryGetValue(operands[0], out PhantoonPartCue native), $"{at}: native routine ${operands[0]:X4} is known");
+                AssertEqual(native, cue, $"{at}: event");
+            }, PicturedAt: PicturedAt));
         for (int ordinal = 0; ordinal < 8; ordinal++)
-            AssertEqual(PhantoonPartProgram.EyeLookingUp + ordinal, PhantoonAnimationsConstants.Gaze(ordinal), $"gaze {ordinal} selects its program");
+            AssertEqual(PhantoonPartSegment.EyeLookingUp + ordinal, PhantoonAnimationsConstants.Gaze(ordinal), $"gaze {ordinal} selects its program");
 
         VerifyEyeOpening();
         VerifyMouthFlame();
-        Console.WriteLine($"  Phantoon part programs: {PartEntries.Length} programs and {stepCount} steps match bank $A7; eye-opening and mouth callbacks run as the native lists do.");
+        Console.WriteLine($"  Phantoon part animations: {PartEntries.Length} segments and {stepCount} beats match bank $A7; eye-opening and mouth callbacks run as the native lists do.");
     }
 
-    /// <summary>Compares one typed part program with its native list and returns its typed step count.</summary>
-    private static int CompareProgram(IImportCartridgeSource cartridge, PhantoonPartProgram program, ushort entry)
-    {
-        var steps = PhantoonAnimations.Programs.Steps(program);
-        ushort cursor = entry;
-        int index = 0;
-        for (int command = 0; command < 64; command++)
-        {
-            string at = $"Phantoon {program} step {index}";
-            if (cursor != entry && PartProgramAt(cursor) is { } next)
-            {
-                var fallInto = AssertIs<AnimationProgramStep<PhantoonPartProgram, PhantoonPartFrame, PhantoonPartCue>.FallIntoStep>(steps[index], $"{at}: runs on into the next authored program");
-                AssertEqual(next, fallInto.Target, $"{at}: fall-through target");
-                AssertEqual(steps.Count, index + 1, $"{at}: fall-through ends the program");
-                return steps.Count;
-            }
-            int address = (PartBankNumber << 16) | cursor;
-            ushort word = cartridge.ReadCartridgeWord(address);
-            ushort operand = cartridge.ReadCartridgeWord(address + 2);
-            switch (NativeEnemyListDefinitions.Classify(word))
-            {
-                case NativeEnemyListDefinitions.WordKind.Frame:
-                    var show = AssertIs<AnimationProgramStep<PhantoonPartProgram, PhantoonPartFrame, PhantoonPartCue>.ShowStep>(steps[index], $"{at}: frame");
-                    AssertEqual(word, show.Duration, $"{at}: duration");
-                    AssertEqual(operand, PhantoonPartFrameSpritemapsConstants.Spritemap(show.Frame), $"{at}: spritemap");
-                    cursor = unchecked((ushort)(cursor + 4));
-                    index++;
-                    continue;
-                case NativeEnemyListDefinitions.WordKind.GoTo:
-                    var goTo = AssertIs<AnimationProgramStep<PhantoonPartProgram, PhantoonPartFrame, PhantoonPartCue>.GoToStep>(steps[index], $"{at}: goto");
-                    AssertEqual(PartProgramAt(operand), goTo.Target, $"{at}: goto target");
-                    AssertEqual(steps.Count, index + 1, $"{at}: goto ends the program");
-                    return steps.Count;
-                case NativeEnemyListDefinitions.WordKind.Sleep:
-                    AssertTrue(steps[index] is AnimationProgramStep<PhantoonPartProgram, PhantoonPartFrame, PhantoonPartCue>.HoldStep, $"{at}: sleep");
-                    AssertEqual(steps.Count, index + 1, $"{at}: sleep ends the program");
-                    return steps.Count;
-                case NativeEnemyListDefinitions.WordKind.Callback:
-                    AssertEqual(CallFunctionInY, word, $"{at}: Phantoon's callbacks use the common call-function command");
-                    AssertTrue(PartCallbacks.TryGetValue(operand, out PhantoonPartCue cue), $"{at}: native routine ${operand:X4} is known");
-                    var cueStep = AssertIs<AnimationProgramStep<PhantoonPartProgram, PhantoonPartFrame, PhantoonPartCue>.CueStep>(steps[index], $"{at}: callback");
-                    AssertEqual(cue, cueStep.Cue, $"{at}: cue");
-                    cursor = unchecked((ushort)(cursor + 4));
-                    index++;
-                    continue;
-                case NativeEnemyListDefinitions.WordKind.Stop:
-                case NativeEnemyListDefinitions.WordKind.SetCounter:
-                case NativeEnemyListDefinitions.WordKind.RepeatWhileCounting:
-                case NativeEnemyListDefinitions.WordKind.Wait:
-                    throw new InvalidDataException($"{at}: Phantoon's part lists use no stops, counters or waits.");
-                default:
-                    throw new InvalidOperationException($"Undefined {nameof(NativeEnemyListDefinitions.WordKind)}.");
-            }
-        }
-        throw new InvalidDataException($"Phantoon {program} ran past its native list.");
-    }
+    /// <summary>
+    /// The native frame word an installed part frame is read from, for a word whose record repeats another's picture
+    /// (#2249): his eye lists show the closed eye and the open eye looking ahead from two records each.
+    /// </summary>
+    private static ushort PicturedAt(ushort word) =>
+        PhantoonPartFramesConstants.Spritemap(RoomEnemyPlaceFrameAccess.FrameAt(PartBankNumber, word)
+            ?? throw new InvalidDataException($"Phantoon's part lists show no frame at ${PartBankNumber:X2}:{word:X4}."));
 
     /// <summary>Runs one part update, optionally expiring the current frame first.</summary>
-    private static void Pass(RoomEnemySlot part, bool forceExpiry = false)
+    private static void Pass(RoomEnemyPlace part, bool forceExpiry = false)
     {
         if (forceExpiry)
-            part.InstructionTimer = NativeCountdown.Start(1);
-        EnemyInstructionInterpreter.ProcessInstructions(part, samus: null, level: null, Position16<RoomPixels>.Zero, controllerInput: 0);
+            part.AnimationClock.StepOnNextUpdate();
+        EnemyAnimationPlayer.AdvanceAnimation(part, samus: RoomEnemyFrameFixtures.StandaloneSamus(), level: RoomEnemyFrameFixtures.OpenRoom(new(64, 64)), Position16<RoomPixels>.Zero, controllerInput: 0);
     }
 
     /// <summary>
@@ -150,37 +103,43 @@ internal static class PhantoonAnimationsVerification
     {
         RoomEnemySystem enemies = CreatePhantoonSystem();
         PhantoonEnemyState state = RequireState(enemies);
-        RoomEnemySlot eye = state.Eye;
-        state.PartProgram(eye) = AnimationProgramCursor<PhantoonPartProgram>.Start(PhantoonPartProgram.EyeOpen);
-        eye.InstructionTimer = NativeCountdown.Start(1);
+        RoomEnemyPlace eye = state.Eye;
+        eye.RequireSpeciesState<PhantoonPart>().Playback = PhantoonPart.Starting(PhantoonPartSegment.EyeOpen);
+        eye.AnimationClock.StepOnNextUpdate();
         for (int frame = 0; frame < 3; frame++)
         {
             Pass(eye, forceExpiry: true);
-            AssertEqual(PhantoonPartFrameSpritemapsConstants.Spritemap(new PhantoonPartFrame(PhantoonPartFrameKind.OpeningEye, frame)), eye.SpritemapPointer, $"opening eye frame {frame}");
+            AssertEqual(PhantoonPartFramesConstants.Spritemap(OpeningEyeFrames[frame]), eye.SpritemapPointer, $"opening eye frame {frame}");
         }
-        AssertTrue(state.LastMaterializationSound is null, "the materialization sound waits for the last frame to expire");
+        AssertTrue(enemies.Audio.LatestSound is null, "the materialization sound waits for the last frame to expire");
         Pass(eye, forceExpiry: true);
-        AssertTrue(state.LastMaterializationSound.HasValue, "the opened eye queues its materialization sound");
-        AssertEqual(PhantoonPartProgram.EyeHitboxBody, PartProgram(enemies, state.Body), "the opened eye installs the eye-only body hitbox");
-        AssertEqual(PhantoonPartProgram.EyeOpen, PartProgram(enemies, eye), "the list's sleep keeps the eye on its opened program");
-        AssertEqual(PhantoonPartFrameSpritemapsConstants.Spritemap(new PhantoonPartFrame(PhantoonPartFrameKind.OpeningEye, 2)), eye.SpritemapPointer, "the opened eye keeps its last frame");
-        AssertEqual((ushort)1, eye.InstructionTimer.RawValue, "the callback's one-update timer survives the sleep");
+        AssertTrue(enemies.Audio.LatestSound is not null, "the opened eye queues its materialization sound");
+        AssertEqual(PhantoonPartSegment.Body, PartProgram(enemies, state.Body), "the opened eye restarts the body's picture");
+        state.BodyPictureShown();
+        AssertEqual(PhantoonBodyHitArea.EyeOnly, state.BodyHitArea, "the opened eye installs the eye-only body hitbox as his body's picture shows");
+        AssertEqual(PhantoonPartSegment.EyeOpen, PartProgram(enemies, eye), "the list's sleep keeps the eye on its opened program");
+        AssertEqual(PhantoonPartFramesConstants.Spritemap(EnemyFrameId.PhantoonEyeballCentered), eye.SpritemapPointer, "the opened eye keeps its last frame");
+        AssertEqual(1, eye.AnimationClock.Hold, "the callback's one-update timer survives the sleep");
     }
+
+    /// <summary>The eye's three opening frames, in the order the eyelid opens.</summary>
+    private static readonly EnemyFrameId[] OpeningEyeFrames =
+        [EnemyFrameId.PhantoonEyeClosed, EnemyFrameId.PhantoonEyeHalfOpen, EnemyFrameId.PhantoonEyeballCentered];
 
     /// <summary>The mouth's flame program spawns one casual flame and runs on into its initial frame.</summary>
     private static void VerifyMouthFlame()
     {
         RoomEnemySystem enemies = CreatePhantoonSystem();
         PhantoonEnemyState state = RequireState(enemies);
-        RoomEnemySlot mouth = state.Mouth;
-        state.PartProgram(mouth) = AnimationProgramCursor<PhantoonPartProgram>.Start(PhantoonPartProgram.MouthSpawnFlame);
+        RoomEnemyPlace mouth = state.Mouth;
+        mouth.RequireSpeciesState<PhantoonPart>().Playback = PhantoonPart.Starting(PhantoonPartSegment.MouthSpawnFlame);
         Pass(mouth, forceExpiry: true);
         Pass(mouth, forceExpiry: true);
         AssertEqual(0, ActiveFlames(enemies), "the mouth opens before it spawns");
         Pass(mouth, forceExpiry: true);
         AssertEqual(1, ActiveFlames(enemies), "the mouth spawns one casual flame");
-        AssertEqual(PhantoonPartProgram.MouthInitial, PartProgram(enemies, mouth), "the mouth runs on into its initial program");
-        AssertEqual(PhantoonPartFrameSpritemapsConstants.Spritemap(new PhantoonPartFrame(PhantoonPartFrameKind.Mouth, 0)), mouth.SpritemapPointer, "the mouth shows its closed frame at once");
+        AssertEqual(PhantoonPartSegment.MouthInitial, PartProgram(enemies, mouth), "the mouth runs on into its initial program");
+        AssertEqual(PhantoonPartFramesConstants.Spritemap(EnemyFrameId.PhantoonMouthOpen), mouth.SpritemapPointer, "the mouth shows its closed frame at once");
     }
 
     /// <summary>Active Phantoon destroyable flames.</summary>
@@ -189,100 +148,109 @@ internal static class PhantoonAnimationsVerification
 
     /// <summary>
     /// The real flame producers start the typed programs their native lists start, and every flame program matches
-    /// its bank-$86 list update by update: frames, timers, the falling loop counter, the drop request and deletion.
+    /// its bank-$86 list update by update: frames, timers, the falling plays left (#2006), the drop request and deletion.
     /// </summary>
-    internal static void VerifyPhantoonFlameAnimations(SuperMetroidAddressSpace rom)
+    internal static void VerifyPhantoonFlameAnimations(CartridgeImportAddressSpace rom)
     {
-        IImportCartridgeSource cartridge = CartridgeImportSource.Require(rom);
+        IImportCartridgeSource cartridge = rom;
         VerifyFlameProducers();
-        foreach ((PhantoonFlameProgram program, ushort entry) in FlameEntries)
+        // A resting flame and a rain impact run on into the dying flame's poses (#2166), and their plays match its native
+        // list; the shot flame's animation dies, drops and deletes from its own (#2405).
+        foreach ((PhantoonFlameSegment program, ushort entry) in FlameEntries)
         {
             RoomEnemySystem enemies = NewFlameSystem();
-            RoomEnemyProjectileSlot flame = SpawnDestroyable(enemies, PhantoonFlameSpawnType.Enraged);
-            flame.StartAnimation(new PhantoonFlameAnimation(program));
-            var native = new NativeEnemyProjectileListDefinitions.Reader(entry, flame.InstructionTimer.RawValue);
+            EnemyProjectile flame = SpawnDestroyable(enemies, SpawnRageFlame, "rage");
+            flame.StartAnimation(new PhantoonFlameAnimation(enemies.PhantoonBehavior.Combat.DestroyableFlame, program));
+            var native = new NativeEnemyProjectileListReader(entry, flame.FrameHold.RawValue);
             int drops = 0;
             for (int update = 0; update < 64 && !native.Deleted; update++)
             {
-                enemies.Projectiles.ProcessEnemyProjectileInstructions(flame, new SamusState(), Position16<RoomPixels>.Zero);
+                enemies.Projectiles.AdvanceEnemyProjectileAnimations(flame, new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()), Position16<RoomPixels>.Zero, shortCounter: SuperMetroid.Core.Compatibility.ShortFrameCount.Zero);
                 native.Step(cartridge);
                 drops += native.Callbacks.Count;
                 string at = $"Phantoon flame {program} update {update}";
                 AssertEqual(!native.Deleted, flame.IsActive, $"{at}: deletion");
                 if (native.Deleted)
                     break;
-                AssertEqual(native.Timer, flame.InstructionTimer.RawValue, $"{at}: timer");
-                AssertEqual(native.Operand, flame.PresentationOperandAddress, $"{at}: frame");
-                AssertEqual(native.Counter, flame.GeneralTimer, $"{at}: loop counter");
+                SuperMetroid.Verification.Enemies.NativeEnemyProjectileParity.AssertFrameHold(native.Timer, flame, at);
+                // A list that shows a pose again from an operand of its own shows the pose's one installed frame (#2249).
+                AssertEqual(EnemyProjectileProgramFrameOperands.ShownAt(native.Operand, flame.Graphics.Owner), flame.Frame, $"{at}: frame");
+                if (NativeEnemyAnimationOracle.NativePlaysLeft(AssertIs<PhantoonFlameAnimation>(flame.Animation, $"{at}: flame animation").Playback) is { } playsLeft)
+                    AssertEqual<int>(native.Counter, playsLeft, $"{at}: plays left");
             }
-            AssertEqual(drops, enemies.PhantoonFlameDropRequests.Count, $"Phantoon flame {program}: drop requests");
-            bool deletes = program is PhantoonFlameProgram.CasualResting or PhantoonFlameProgram.Dying or PhantoonFlameProgram.RainImpact
-                or PhantoonFlameProgram.Delete or PhantoonFlameProgram.DestroyableShot;
+            AssertEqual(drops, enemies.ActiveEnemyDropPickups, $"Phantoon flame {program}: drop requests");
+            bool deletes = program is PhantoonFlameSegment.CasualResting or PhantoonFlameSegment.RainImpact
+                or PhantoonFlameSegment.Delete or PhantoonFlameSegment.Dying;
             AssertEqual(deletes, native.Deleted, $"Phantoon flame {program}: deletion matches the native list");
         }
 
-        AssertEqual(PhantoonFlameVisualDefinitions.ProjectileFrameCount, PhantoonFlameVisualDefinitions.ProjectileFrames.Count, "the flame catalog lists every frame");
         VerifyPrePhantoonRoomAnimation(cartridge);
         Console.WriteLine($"  Phantoon flame programs: {FlameEntries.Length} programs match bank $86 every update, with the falling counter, drop request and deletion.");
     }
 
-    /// <summary>A projectile system whose drops have a Samus to read.</summary>
+    /// <summary>A projectile system whose flames' drops roll for the Samus each projectile pass hands them.</summary>
     private static RoomEnemySystem NewFlameSystem()
     {
         RoomEnemySystem enemies = CreatePhantoonSystem();
         enemies.VerificationServices().NextRandom = () => 128;
-        enemies.DeathsAndDrops.BindSamus(new SamusState { Health = 99, MaxHealth = 99 });
-        RoomEnemySlot body = enemies.SlotTable.Slots[0];
+        RoomEnemyPlace body = enemies.Places.InUpdateOrder[0];
         body.Position = body.Position.WithWhole(new(128, 96));
         return enemies;
     }
 
     /// <summary>Spawns one destroyable flame through the real producer.</summary>
-    private static RoomEnemyProjectileSlot SpawnDestroyable(RoomEnemySystem enemies, PhantoonFlameSpawnType type)
+    private static EnemyProjectile SpawnDestroyable(RoomEnemySystem enemies, Action<PhantoonPatterns, PhantoonEnemyState> spawn, string producer)
     {
-        AssertTrue(enemies.PhantoonBehavior.Patterns.SpawnPhantoonDestroyableFlame(enemies.SlotTable.Slots[0], type, 0), $"the real {type} producer allocates a flame");
-        return enemies.Projectiles.EnemyProjectiles.Single(item => item.IsActive && item.Kind == RoomEnemyProjectileKind.PhantoonDestroyableFlame);
+        spawn(enemies.PhantoonBehavior.Patterns, RequireState(enemies));
+        return enemies.Projectiles.EnemyProjectiles.SingleOrDefault(item => item.IsActive && item.Kind == RoomEnemyProjectileKind.PhantoonDestroyableFlame)
+            ?? throw new InvalidOperationException($"The real {producer} producer allocates no flame.");
     }
 
     /// <summary>The starting, casual and rage producers start the programs their native initializers install.</summary>
     private static void VerifyFlameProducers()
     {
         RoomEnemySystem starting = NewFlameSystem();
-        AssertTrue(starting.PhantoonBehavior.Opening.SpawnPhantoonStartingFlame(starting.SlotTable.Slots[0], 0), "the real starting producer allocates a flame");
+        starting.PhantoonBehavior.Opening.SpawnPhantoonStartingFlame(RequireState(starting), PhantoonFlameSpawns.StartingFlameStarts[0]);
         AssertStarted(starting.Projectiles.EnemyProjectiles.Single(item => item.Kind == RoomEnemyProjectileKind.PhantoonStartingFlame),
-            PhantoonFlameProgram.StartingFlame, "starting flame");
+            PhantoonFlameSegment.StartingFlame, "starting flame");
         RoomEnemySystem casual = NewFlameSystem();
-        AssertStarted(SpawnDestroyable(casual, PhantoonFlameSpawnType.Casual), PhantoonFlameProgram.CasualFalling0, "casual flame");
+        AssertStarted(SpawnDestroyable(casual, (patterns, phantoon) => patterns.SpawnPhantoonCasualFlame(phantoon.Body.HeldOccupant(), phantoon.Body), "casual"), PhantoonFlameSegment.CasualFallingKindling, "casual flame");
         RoomEnemySystem rage = NewFlameSystem();
-        AssertStarted(SpawnDestroyable(rage, PhantoonFlameSpawnType.Enraged), PhantoonFlameProgram.DestroyableIdle, "rage flame");
+        AssertStarted(SpawnDestroyable(rage, SpawnRageFlame, "rage"), PhantoonFlameSegment.Burning, "rage flame");
     }
 
+    /// <summary>Spawns the last flame of an even rage wave, the one the cartridge's first rage parameter starts.</summary>
+    private static void SpawnRageFlame(PhantoonPatterns patterns, PhantoonEnemyState phantoon) =>
+        patterns.SpawnPhantoonRageFlame(phantoon, PhantoonFlameSpawns.EvenRageWave[^1]);
+
     /// <summary>Requires <paramref name="flame"/> to run <paramref name="program"/> from its start.</summary>
-    private static void AssertStarted(RoomEnemyProjectileSlot flame, PhantoonFlameProgram program, string label) =>
-        AssertTrue(flame.Animation is PhantoonFlameAnimation started && started.Cursor == AnimationProgramCursor<PhantoonFlameProgram>.Start(program),
+    private static void AssertStarted(EnemyProjectile flame, PhantoonFlameSegment program, string label) =>
+        AssertTrue(flame.Animation is PhantoonFlameAnimation started
+                && started.Playback == new AnimationPlayback<PhantoonFlameSegment>(PhantoonFlameAnimations.StartingWith(program), AnimationPlace.StartOfAnimation),
             $"the {label} starts the {program} program");
 
-    /// <summary>The pre-Phantoon room projectile's blank hold and deletion match $86:A3AA update by update.</summary>
+    /// <summary>
+    /// The pre-Phantoon room's held place stays taken until the update $86:A3AA deletes the cartridge's blank projectile
+    /// (#2561, #2556): no projectile stands in it, and the projectile pass counts its hold at its turn.
+    /// </summary>
     private static void VerifyPrePhantoonRoomAnimation(IImportCartridgeSource cartridge)
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        var scroll = new BackgroundScrollState();
-        enemies.PrePhantoonRoomBehavior.SpawnPrePhantoonRoomProjectile(scroll);
-        RoomEnemyProjectileSlot projectile = enemies.Projectiles.EnemyProjectiles.Single(item => item.Kind == RoomEnemyProjectileKind.PrePhantoonRoom);
-        AssertTrue(projectile.Animation is PrePhantoonRoomAnimation, "the room setup starts the typed room animation");
-        var native = new NativeEnemyProjectileListDefinitions.Reader(PrePhantoonRoomEntry, projectile.InstructionTimer.RawValue);
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        int places = SuperMetroid.Core.Compatibility.EnemyProjectilePlaces.Capacity;
+        enemies.PrePhantoonRoomBehavior.HoldPrePhantoonRoomProjectilePlace();
+        AssertEqual(places - 1, enemies.Projectiles.FreePlaceCount, "the room setup holds one place");
+        AssertTrue(!enemies.Projectiles.EnemyProjectiles.Any(), "no projectile stands in the held place");
+        // A spawned projectile reads its list's first instruction, the blank frame, on its first update.
+        const ushort SpawnedListUpdatesToFirstInstruction = 1;
+        var native = new NativeEnemyProjectileListReader(PrePhantoonRoomEntry, SpawnedListUpdatesToFirstInstruction);
+        RoomLevelData level = RoomLevelData.CollisionOnly(new(1, 1), [RoomCollisionType.Air]);
         for (int update = 0; update < 40 && !native.Deleted; update++)
         {
-            enemies.Projectiles.ProcessEnemyProjectileInstructions(projectile, null, Position16<RoomPixels>.Zero);
+            enemies.Projectiles.RunPass(level, RoomEnemyFrameFixtures.StandaloneSamus(), Position16<RoomPixels>.Zero,
+                SuperMetroid.Core.Compatibility.ShortFrameCount.Zero, InstalledFixtures.CreateBombSystem(), frameCounter: 0);
             native.Step(cartridge);
-            AssertEqual(!native.Deleted, projectile.IsActive, $"pre-Phantoon room update {update}: deletion");
-            if (native.Deleted)
-                break;
-            AssertEqual(native.Timer, projectile.InstructionTimer.RawValue, $"pre-Phantoon room update {update}: timer");
-            // The native operand selects the empty projectile spritemap, which has no installed program frame.
-            AssertEqual(cartridge.ReadCartridgeWord(NativeEnemyProjectileListDefinitions.ProjectileBank | native.Operand), projectile.SpritemapPointer,
-                $"pre-Phantoon room update {update}: spritemap");
-            AssertTrue(projectile.Frame == EnemyProjectileFrameId.Blank, $"pre-Phantoon room update {update}: the blank frame, no program frame");
+            AssertEqual(native.Deleted ? places : places - 1, enemies.Projectiles.FreePlaceCount,
+                $"pre-Phantoon room update {update}: the place is held until the cartridge's projectile deletes itself");
         }
         AssertTrue(native.Deleted, "the pre-Phantoon room projectile deletes itself");
     }

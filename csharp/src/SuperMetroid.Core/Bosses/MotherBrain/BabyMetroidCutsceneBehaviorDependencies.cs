@@ -1,4 +1,3 @@
-using SuperMetroid.Core.Bosses.Artwork;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Rooms;
@@ -9,30 +8,24 @@ namespace SuperMetroid.Core.Bosses.MotherBrain;
 [RoomLifetime]
 internal sealed record BabyMetroidCutsceneBehaviorDependencies
 {
-    /// <summary>Dispatch.</summary>
-    public required IEnemyDispatch Dispatch { get; init; }
+    /// <summary>Sets up enemies in their places, spawns them and runs their AI.</summary>
+    public required IEnemyLifecycle Lifecycle { get; init; }
 
-    /// <summary>Room.</summary>
+    /// <summary>The room the Baby Metroid's cutscene is in: its area, its enemy definitions and the game services and random numbers its enemies use.</summary>
     public required EnemyRoomBinding Room { get; init; }
 
-    /// <summary>Audio.</summary>
+    /// <summary>The enemy update's sound and music requests.</summary>
     public required EnemyAudioQueue Audio { get; init; }
 
-    /// <summary>Slot table.</summary>
-    public required EnemySlotTable SlotTable { get; init; }
+    /// <summary>The room's enemy places.</summary>
+    public required EnemyPlaces Places { get; init; }
 
-    /// <summary>Presentation.</summary>
-    public required EnemyPresentation Presentation { get; init; }
-
-    /// <summary>Frame context.</summary>
+    /// <summary>The enemy update's random number, frame counter and flags.</summary>
     public required EnemyFrameContext FrameContext { get; init; }
 
-    /// <summary>Projectiles.</summary>
+    /// <summary>The enemy projectiles the Baby Metroid's cutscene fires and spawns.</summary>
     public required EnemyProjectileEngine Projectiles { get; init; }
 
-    /// <summary>Mother brain encounter.</summary>
+    /// <summary>The Mother Brain encounter state shared across Tourian.</summary>
     public required MotherBrainEncounter MotherBrainEncounter { get; init; }
-
-    /// <summary>The session's installed boss artwork.</summary>
-    public required BossArtworkBinding BossArtwork { get; init; }
 }

@@ -12,8 +12,15 @@ namespace SuperMetroid.ReachabilityAudit.Removal;
 /// Deletes the declarations of the selected finding categories from repository source. Every
 /// part of a partial declaration is removed; a field declaration only when all of its variables
 /// are removed. A positional record parameter is removed together with the matching argument of
-/// every construction, record base call and <c>with</c> initializer. Removed instance fields, including auto-property backing fields, are
-/// listed so persisted debugger-state layouts can retire them.
+/// every construction, record base call and <c>with</c> initializer; one only its base call reads becomes a constructor
+/// parameter of a record that loses its parameter list, and one read anywhere else goes too, so the build fails at the
+/// read (#2599). Removed instance fields, including auto-property backing fields, are listed so persisted debugger-state
+/// layouts can retire them.
+/// <para>
+/// Nothing selected is kept: a removal that leaves the code not compiling is applied, and the build fails where the
+/// developer has a choice to make (#2599). Documentation that cites a removed declaration keeps its name as code text, which
+/// SME6454 rejects in Core where a sentence must be reworded.
+/// </para>
 /// </summary>
 internal static class SymbolRemover
 {
@@ -45,7 +52,7 @@ internal static class SymbolRemover
                 string path = Path.GetFullPath(tree.FilePath);
                 if (!processed.Add(path))
                     continue;
-                var model = compilation.GetSemanticModel(tree);
+                var model = SemanticModels.Of(compilation, tree);
                 var root = tree.GetRoot();
                 var removals = new List<SyntaxNode>();
                 if (parameterEdits.TryGetValue(tree, out var positional))
@@ -67,7 +74,7 @@ internal static class SymbolRemover
                         && !outermost.Any(n => n.FullSpan.Contains(element.Span))
                         && Removed(SymbolIdentity.Normalize(model.GetSymbolInfo(cref.Cref).Symbol), identity, targets))
                     .ToList();
-                if (outermost.Count == 0 && orphanedLinks.Count == 0)
+                if (outermost.Count == 0 && orphanedLinks.Count == 0 && positional?.Conversions.Count is not > 0)
                     continue;
                 // Removing an enum member must not renumber the members after it: each surviving
                 // implicitly valued member that follows a removed one gets its value written out.
@@ -95,7 +102,10 @@ internal static class SymbolRemover
                 string text = (edited ?? throw new InvalidOperationException($"{path}: removing members deleted the whole syntax tree."))
                     .ToFullString();
                 if (positional is not null)
+                {
                     text = RemoveParameterDocumentation(text, positional.DocumentedParameters);
+                    text = PositionalRecordConversion.Apply(text, (CSharpParseOptions)tree.Options, positional.Conversions, path);
+                }
                 File.WriteAllText(path, text, new UTF8Encoding(bom));
             }
         }
@@ -113,43 +123,85 @@ internal static class SymbolRemover
         return false;
     }
 
-    /// <summary>The syntax a set of positional-parameter removals takes out of one file.</summary>
-    private sealed record PositionalEdits(List<SyntaxNode> Nodes, List<RecordParameter> DocumentedParameters);
+    /// <summary>The syntax a set of positional-parameter removals takes out of one file, and the records it converts.</summary>
+    private sealed record PositionalEdits(List<SyntaxNode> Nodes, List<RecordParameter> DocumentedParameters, List<RecordConversion> Conversions);
 
     /// <summary>
     /// For every targeted positional record parameter: the parameter itself and the matching
     /// argument of each primary-constructor call, record base call and <c>with</c> initializer.
     /// </summary>
+    /// <remarks>
+    /// A positional parameter is also a constructor parameter, and code of its record can read it as one (#2599): the
+    /// base call, an initializer, a member. A dead generated property whose parameter is read is retired without the
+    /// read: when every positional property of the record is dead and only the base call reads parameters, the record
+    /// becomes one without a parameter list whose constructor takes the parameters read and passes them to its base
+    /// (<see cref="PositionalRecordConversion"/>). Otherwise the parameter goes anyway, and the build fails at each read
+    /// (CS0103): moving the code that reads it into a constructor is a rewrite of the record, a choice the developer makes
+    /// where the build stops, and the prune never keeps a site it was asked to remove. The cleanup of 0ea41f339b deleted
+    /// <c>KraidColours.BandShade</c>'s parameter <c>Shade</c>, which its base call <c>: BodyShown(Shade)</c> read, and the
+    /// tree no longer compiled (CS0103): that shape is the conversion's. An argument passed to a removed parameter whose
+    /// evaluation calls code or writes state stays as written, so the call fails to compile there (CS1729, or CS1739 for
+    /// a named one) instead of the effect silently going with the argument.
+    /// </remarks>
     private static Dictionary<SyntaxTree, PositionalEdits> PositionalParameterEdits(
         CompiledTree[] trees, SymbolIdentity identity, HashSet<string> targets,
         SortedSet<string> retired)
     {
         var edits = new Dictionary<SyntaxTree, PositionalEdits>();
-        PositionalEdits For(SyntaxTree tree) => edits.TryGetValue(tree, out var e) ? e : edits[tree] = new([], []);
+        PositionalEdits For(SyntaxTree tree) => edits.TryGetValue(tree, out var e) ? e : edits[tree] = new([], [], []);
 
         // Primary constructor documentation id -> its removed parameter ordinals.
         var removedByConstructor = new Dictionary<string, HashSet<int>>(StringComparer.Ordinal);
         foreach (var (tree, compilation) in trees)
         {
-            var model = compilation.GetSemanticModel(tree);
-            foreach (var parameter in tree.GetRoot().DescendantNodes().OfType<ParameterSyntax>())
+            var model = SemanticModels.Of(compilation, tree);
+            foreach (var record in tree.GetRoot().DescendantNodes().OfType<RecordDeclarationSyntax>())
             {
-                if (parameter.Parent?.Parent is not RecordDeclarationSyntax record ||
-                    model.GetDeclaredSymbol(parameter) is not IParameterSymbol symbol ||
-                    symbol.ContainingSymbol is not IMethodSymbol constructor)
+                if (record.ParameterList is not { } list || model.GetDeclaredSymbol(record) is not INamedTypeSymbol type)
                     continue;
-                var property = constructor.ContainingType.GetMembers(symbol.Name).OfType<IPropertySymbol>().FirstOrDefault();
-                if (property is null || identity.Key(property) is not { } key || !targets.Contains(key))
+                // A record removed whole takes its parameters and their reads with it.
+                bool removedWhole = Removed(type, identity, targets);
+                var targeted = new List<(ParameterSyntax Syntax, IParameterSymbol Symbol, IPropertySymbol Property, string Key)>();
+                foreach (var parameter in list.Parameters)
+                {
+                    if (model.GetDeclaredSymbol(parameter) is not IParameterSymbol symbol ||
+                        type.GetMembers(symbol.Name).OfType<IPropertySymbol>().FirstOrDefault() is not { } property ||
+                        identity.Key(property) is not { } key || !targets.Contains(key))
+                        continue;
+                    targeted.Add((parameter, symbol, property, key));
+                }
+                if (targeted.Count == 0)
                     continue;
-                For(tree).Nodes.Add(parameter);
-                For(tree).DocumentedParameters.Add(new RecordParameter(record.Identifier.Text, symbol.Name));
-                string id = constructor.GetDocumentationCommentId()
-                    ?? throw new InvalidOperationException($"{constructor.ToDisplayString()} has no documentation id.");
-                if (!removedByConstructor.TryGetValue(id, out var ordinals))
-                    removedByConstructor[id] = ordinals = [];
-                ordinals.Add(symbol.Ordinal);
-                if (RetiredField(property) is { } field)
-                    retired.Add($"{RuntimeName(field.ContainingType)}\t{field.Name}");
+                var reads = targeted.ToDictionary(entry => entry.Symbol.Name, entry => ParameterReads(entry.Symbol, type, compilation), StringComparer.Ordinal);
+                var baseCall = record.BaseList?.Types.OfType<PrimaryConstructorBaseTypeSyntax>().SingleOrDefault();
+                bool InBaseCall(SyntaxNode read) => baseCall is not null && read.SyntaxTree == tree && baseCall.ArgumentList.Span.Contains(read.Span);
+                bool converts = !removedWhole && reads.Values.Any(found => found.Count > 0) && type.DeclaringSyntaxReferences.Length == 1 &&
+                    targeted.Count == list.Parameters.Count && reads.Values.All(found => found.All(InBaseCall));
+                if (converts)
+                {
+                    For(tree).Conversions.Add(new RecordConversion(record.Identifier.Text, [.. list.Parameters.Select(parameter => parameter.Identifier.Text)],
+                        reads.Where(entry => entry.Value.Count > 0).Select(entry => entry.Key).ToHashSet(StringComparer.Ordinal)));
+                    Console.WriteLine($"Converted record {type.ToDisplayString()}: its dead properties are retired and the constructor keeps " +
+                        $"what its base call reads ({string.Join(", ", reads.Where(entry => entry.Value.Count > 0).Select(entry => entry.Key))})");
+                }
+                foreach (var (parameter, symbol, property, _) in targeted)
+                {
+                    if (RetiredField(property) is { } field)
+                        retired.Add($"{RuntimeName(field.ContainingType)}\t{field.Name}");
+                    if (converts && reads[symbol.Name].Count > 0)
+                        continue;
+                    if (!converts)
+                    {
+                        For(tree).Nodes.Add(parameter);
+                        For(tree).DocumentedParameters.Add(new RecordParameter(record.Identifier.Text, symbol.Name));
+                    }
+                    var constructor = (IMethodSymbol)symbol.ContainingSymbol;
+                    string id = constructor.GetDocumentationCommentId()
+                        ?? throw new InvalidOperationException($"{constructor.ToDisplayString()} has no documentation id.");
+                    if (!removedByConstructor.TryGetValue(id, out var ordinals))
+                        removedByConstructor[id] = ordinals = [];
+                    ordinals.Add(symbol.Ordinal);
+                }
             }
         }
         if (removedByConstructor.Count == 0)
@@ -157,15 +209,17 @@ internal static class SymbolRemover
 
         foreach (var (tree, compilation) in trees)
         {
-            var model = compilation.GetSemanticModel(tree);
+            var model = SemanticModels.Of(compilation, tree);
             foreach (var node in tree.GetRoot().DescendantNodes())
             {
                 if (node is WithExpressionSyntax with)
                 {
-                    // `record with { P = value }` writes a removed property: drop that assignment.
+                    // `record with { P = value }` writes a removed property: drop that assignment, unless its value calls code
+                    // or writes state, which stays and fails to compile there.
                     foreach (var assignment in with.Initializer.Expressions.OfType<AssignmentExpressionSyntax>())
                         if (model.GetSymbolInfo(assignment.Left).Symbol is IPropertySymbol property &&
-                            identity.Key(property) is { } key && targets.Contains(key))
+                            identity.Key(property) is { } key && targets.Contains(key) &&
+                            !assignment.Right.DescendantNodesAndSelf().Any(HasEffect))
                             For(tree).Nodes.Add(assignment);
                     continue;
                 }
@@ -188,15 +242,23 @@ internal static class SymbolRemover
                         : index;
                     if (!removed.Contains(ordinal))
                         continue;
-                    if (argument.Expression.DescendantNodesAndSelf().Any(HasEffect))
-                        Console.WriteLine($"REVIEW removed argument with a call or write: {argument} " +
-                            $"({identity.Relative(Path.GetFullPath(tree.FilePath))}:{argument.GetLocation().GetLineSpan().StartLinePosition.Line + 1})");
-                    For(tree).Nodes.Add(argument);
+                    // An argument with an effect stays, and the call no longer compiles: dropping it would drop the effect.
+                    if (!argument.Expression.DescendantNodesAndSelf().Any(HasEffect))
+                        For(tree).Nodes.Add(argument);
                 }
             }
         }
         return edits;
     }
+
+    /// <summary>Every read of a positional parameter, as a constructor parameter, in its record's declarations.</summary>
+    private static List<SyntaxNode> ParameterReads(IParameterSymbol parameter, INamedTypeSymbol record, Compilation compilation) =>
+        [.. record.DeclaringSyntaxReferences.SelectMany(reference =>
+        {
+            var model = SemanticModels.Of(compilation, reference.SyntaxTree);
+            return reference.GetSyntax().DescendantNodes().OfType<IdentifierNameSyntax>()
+                .Where(name => SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(name).Symbol, parameter));
+        })];
 
     /// <summary>Whether evaluating this expression node could call code or write state.</summary>
     private static bool HasEffect(SyntaxNode node) => node is InvocationExpressionSyntax or AssignmentExpressionSyntax

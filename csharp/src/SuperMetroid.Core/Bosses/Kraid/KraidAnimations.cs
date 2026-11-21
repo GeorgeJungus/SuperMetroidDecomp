@@ -1,365 +1,315 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
+using static SuperMetroid.Core.DefinitionRun;
 using K = SuperMetroid.Core.Bosses.Kraid.KraidPartCue;
-using P = SuperMetroid.Core.Bosses.Kraid.KraidPartProgram;
-using SuperMetroid.Core.Bosses.Kraid.Artwork;
+using P = SuperMetroid.Core.Bosses.Kraid.KraidPartSegment;
+using F = SuperMetroid.Core.Enemies.Artwork.EnemyFrameId;
+using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Bosses.Kraid;
 
-/// <summary>Kraid's typed part programs (#641), in place of their bank-$A7 instruction lists.</summary>
+/// <summary>
+/// Kraid's typed part animations (#641, #1600, #1885): each foot, arm, lint and fingernail segment's beats, each beat naming
+/// the pose it shows (#2210): an installed picture, the foot's step from where its walk first shows that picture, and the
+/// depth of the parts Kraid shows while he rises; and the animation starting at each, which plays its segments whole. A
+/// pose the foot shows again straight after itself is one beat of both durations (#2296). The arm's normal swing marks
+/// its start and its last frame, and
+/// each walk its last frame and the backward walk each lap's start (#2301): the moments Kraid's lunges and walks wait on.
+/// </summary>
 internal static class KraidAnimations
 {
-    /// <summary>Every foot, arm, lint and fingernail program.</summary>
-    internal static AnimationProgramSet<KraidPartProgram, KraidPartFrame, KraidPartCue> Programs { get; } = new(
-        new Dictionary<KraidPartProgram, AnimationProgramStep<KraidPartProgram, KraidPartFrame, KraidPartCue>[]>
+    /// <summary>Every foot, arm, lint and fingernail segment's beats.</summary>
+    internal static AnimationSegments<KraidPartSegment, KraidPartPose, KraidPartCue> Segments { get; } = new(
+        new Dictionary<KraidPartSegment, AnimationBeat<KraidPartPose, KraidPartCue>[]>
     {
         [P.FootInitial] =
         [
-            Show(FootStanding(), 32767),
-            Hold,
+            HoldSunk(F.KraidFootPlanted),
         ],
         [P.FootNeutral] =
         [
-            Show(Foot(0), 32767),
-            Hold,
+            Hold(F.KraidFootPlanted),
         ],
         [P.FootWalkingForward] =
         [
-            Show(Foot(0), 4),
-            Show(Foot(1), 4),
-            Show(Foot(2), 4),
-            Show(Foot(3), 4),
-            Show(Foot(4), 4),
-            Show(Foot(5), 4),
-            Show(Foot(6), 4),
-            Show(Foot(7), 4),
-            Show(Foot(8), 4),
-            Show(Foot(9), 4),
-            Show(Foot(10), 4),
-            Show(Foot(11), 3),
-            Show(Foot(12), 1),
-            Show(Foot(13), 1),
-            Show(Foot(14), 1),
-            Show(Foot(15), 1),
-            Show(Foot(16), 1),
-            Show(Foot(17), 16),
-            Cue(K.RaiseBody),
+            .. ForwardStep(WalkStepDurations),
             Cue(K.StepLeft),
-            Show(Foot(18), 1),
-            Cue(K.RaiseBody),
-            Cue(K.StepLeft),
-            Show(Foot(19), 1),
-            Show(Foot(19), 3),
-            Cue(K.RaiseBody),
-            Cue(K.StepLeft),
-            Show(Foot(19), 1),
-            Show(Foot(19), 3),
-            Cue(K.RaiseBody),
-            Cue(K.StepLeft),
-            Show(Foot(21), 1),
-            Show(Foot(21), 3),
-            Cue(K.LowerBodyAndShake),
-            Cue(K.StepLeft),
-            Show(Foot(22), 1),
-            Cue(K.LowerBodyAndShake),
-            Cue(K.StepLeft),
-            Show(Foot(23), 1),
-            Cue(K.LowerBodyAndShake),
-            Cue(K.StepLeft),
-            Show(Foot(24), 1),
-            Cue(K.LowerBodyAndShake),
-            Cue(K.StepLeft),
-            Cue(K.StepSound),
-            Show(Foot(25), 1),
-            Cue(K.StepLeft),
-            Show(Foot(26), 1),
-            Cue(K.StepLeft),
-            Show(Foot(27), 1),
-            Cue(K.StepLeft),
-            Show(Foot(28), 1),
-            Cue(K.StepLeft),
-            Show(Foot(29), 1),
-            Cue(K.StepLeft),
-            Show(Foot(30), 1),
-            Cue(K.StepLeft),
-            Show(Foot(31), 1),
-            Show(Foot(0), 1),
-            FallInto(P.FootWalkingForwardFinished),
-        ],
-        [P.FootWalkingForwardFinished] =
-        [
-            Hold,
+            Step(F.KraidFootPlanted, new(-6, 0), 1),
+            Mark(K.WalkReachesEnd),
+            Show(F.KraidFootPlanted, 1),
         ],
         [P.FootLungeForward] =
         [
-            Show(Foot(0), 1),
-            Show(Foot(1), 1),
-            Show(Foot(2), 1),
-            Show(Foot(3), 1),
-            Show(Foot(4), 1),
-            Show(Foot(5), 1),
-            Show(Foot(6), 1),
-            Show(Foot(7), 1),
-            Show(Foot(8), 1),
-            Show(Foot(9), 1),
-            Show(Foot(10), 1),
-            Show(Foot(11), 1),
-            Show(Foot(12), 1),
-            Show(Foot(13), 1),
-            Show(Foot(14), 1),
-            Show(Foot(15), 1),
-            Show(Foot(16), 1),
-            Show(Foot(17), 4),
-            Cue(K.RaiseBody),
+            .. ForwardStep(LungeStepDurations),
+            Step(F.KraidFootPlanted, new(-6, 0), 1),
             Cue(K.StepLeft),
-            Show(Foot(18), 1),
-            Cue(K.RaiseBody),
-            Cue(K.StepLeft),
-            Show(Foot(19), 1),
-            Show(Foot(19), 1),
-            Cue(K.RaiseBody),
-            Cue(K.StepLeft),
-            Show(Foot(19), 1),
-            Show(Foot(19), 1),
-            Cue(K.RaiseBody),
-            Cue(K.StepLeft),
-            Show(Foot(21), 1),
-            Show(Foot(21), 1),
-            Cue(K.LowerBodyAndShake),
-            Cue(K.StepLeft),
-            Show(Foot(22), 1),
-            Cue(K.LowerBodyAndShake),
-            Cue(K.StepLeft),
-            Show(Foot(23), 1),
-            Cue(K.LowerBodyAndShake),
-            Cue(K.StepLeft),
-            Show(Foot(24), 1),
-            Cue(K.LowerBodyAndShake),
-            Cue(K.StepLeft),
-            Cue(K.StepSound),
-            Show(Foot(25), 1),
-            Cue(K.StepLeft),
-            Show(Foot(26), 1),
-            Cue(K.StepLeft),
-            Show(Foot(27), 1),
-            Cue(K.StepLeft),
-            Show(Foot(28), 1),
-            Cue(K.StepLeft),
-            Show(Foot(29), 1),
-            Cue(K.StepLeft),
-            Show(Foot(30), 1),
-            Show(Foot(31), 1),
-            Cue(K.StepLeft),
-            Show(Foot(0), 1),
-            FallInto(P.FootLungeForwardFinished),
-        ],
-        [P.FootLungeForwardFinished] =
-        [
-            Hold,
+            Mark(K.WalkReachesEnd),
+            Show(F.KraidFootPlanted, 1),
         ],
         [P.FootWalkingBackward] =
         [
+            Mark(K.WalkPlaysOn),
             Cue(K.StepRight),
-            Show(Foot(33), 4),
+            Show(F.KraidFootPlanted, 4),
             Cue(K.StepRight),
-            Show(Foot(32), 1),
+            Step(F.KraidFootPlanted, new(-4, 0), 1),
             Cue(K.StepRight),
-            Show(Foot(30), 1),
+            Step(F.KraidFootLifting, new(2, 5), 1),
             Cue(K.StepRight),
-            Show(Foot(29), 1),
+            Step(F.KraidFootLifting, new(0, 5), 1),
             Cue(K.StepRight),
-            Show(Foot(28), 1),
+            Step(F.KraidFootLifting, new(-2, 5), 1),
             Cue(K.StepRight),
-            Show(Foot(27), 1),
+            Step(F.KraidFootLifting, new(-4, 5), 1),
             Cue(K.StepRight),
-            Show(Foot(26), 1),
+            Step(F.KraidFootLifting, new(-6, 5), 1),
             Cue(K.RaiseBody),
             Cue(K.StepRight),
-            Show(Foot(25), 1),
+            Step(F.KraidFootLifting, new(-8, 5), 1),
             Cue(K.RaiseBody),
             Cue(K.StepRight),
-            Show(Foot(24), 1),
+            Step(F.KraidFootLifting, new(-10, 5), 1),
             Cue(K.RaiseBody),
             Cue(K.StepRight),
-            Show(Foot(23), 1),
+            Step(F.KraidFootLifting, new(-12, 5), 1),
             Cue(K.RaiseBody),
             Cue(K.StepRight),
-            Show(Foot(22), 1),
+            Step(F.KraidFootRaised, new(-4, 11), 1),
             Cue(K.LowerBodyAndShake),
             Cue(K.StepRight),
-            Show(Foot(21), 1),
+            Step(F.KraidFootRaised, new(-6, 11), 1),
             Cue(K.LowerBodyAndShake),
             Cue(K.StepRight),
-            Show(Foot(20), 1),
+            Step(F.KraidFootReaching, new(4, 0), 1),
             Cue(K.LowerBodyAndShake),
             Cue(K.StepRight),
-            Show(Foot(19), 1),
+            Step(F.KraidFootReaching, new(2, 0), 1),
             Cue(K.LowerBodyAndShake),
             Cue(K.StepSound),
-            Show(Foot(18), 1),
-            Show(Foot(17), 20),
-            Show(Foot(16), 4),
-            Show(Foot(15), 4),
-            Show(Foot(14), 4),
-            Show(Foot(13), 4),
-            Show(Foot(12), 4),
-            Show(Foot(11), 4),
-            Show(Foot(10), 4),
-            Show(Foot(9), 4),
-            Show(Foot(8), 1),
-            Show(Foot(7), 1),
-            Show(Foot(6), 1),
-            Show(Foot(5), 1),
-            Show(Foot(4), 1),
-            Show(Foot(3), 1),
-            Show(Foot(2), 1),
-            Show(Foot(1), 1),
-            FallInto(P.FootWalkingBackwardLoop),
-        ],
-        [P.FootWalkingBackwardLoop] =
-        [
-            GoTo(P.FootWalkingBackward),
+            Show(F.KraidFootReaching, 1),
+            Step(F.KraidFootSwinging, new(-12, 12), 20),
+            Step(F.KraidFootSwinging, new(-10, 10), 4),
+            Step(F.KraidFootSwinging, new(-8, 8), 4),
+            Step(F.KraidFootSwinging, new(-6, 6), 4),
+            Step(F.KraidFootSwinging, new(-4, 4), 4),
+            Step(F.KraidFootSwinging, new(-2, 2), 4),
+            Show(F.KraidFootSwinging, 4),
+            Show(F.KraidFootRaised, 4),
+            Step(F.KraidFootLifting, new(-8, -4), 4),
+            Step(F.KraidFootLifting, new(-6, -3), 1),
+            Step(F.KraidFootLifting, new(-4, -2), 1),
+            Step(F.KraidFootLifting, new(-2, -1), 1),
+            Show(F.KraidFootLifting, 1),
+            Step(F.KraidFootPlanted, new(-8, -4), 1),
+            Step(F.KraidFootPlanted, new(-6, -3), 1),
+            Step(F.KraidFootPlanted, new(-4, -2), 1),
+            Mark(K.WalkReachesEnd),
+            Step(F.KraidFootPlanted, new(-2, -1), 1),
         ],
         [P.ArmNormal] =
         [
-            Show(Arm(0), 6),
-            Show(Arm(1), 6),
-            Show(Arm(2), 6),
-            Show(Arm(3), 6),
-            Show(Arm(4), 6),
-            Show(Arm(5), 6),
-            Show(Arm(6), 6),
-            Show(Arm(7), 6),
-            Show(Arm(8), 6),
-            Show(Arm(9), 6),
-            Show(Arm(7), 6),
-            Show(Arm(6), 6),
-            Show(Arm(5), 6),
-            Show(Arm(4), 6),
-            Show(Arm(3), 6),
-            Show(Arm(2), 6),
-            Show(Arm(1), 6),
-            FallInto(P.ArmNormalPause),
+            Mark(K.ArmSwingBegins),
+            .. ArmSwing(6, null),
+            Mark(K.ArmReachesPause),
+            Show(F.KraidArmRaisedClawOpen, 6),
         ],
         [P.ArmNormalPause] =
         [
-            Show(Arm(0), 32),
+            Show(F.KraidArmRaisedClawClosed, 32),
             Cue(K.SlowArmBelowHalfHealth),
-            GoTo(P.ArmNormal),
         ],
         [P.ArmSlow] =
         [
-            Show(Arm(0), 8),
-            Show(Arm(1), 8),
-            Show(Arm(2), 8),
-            Show(Arm(3), 8),
-            Show(Arm(4), 8),
-            Show(Arm(5), 8),
-            Show(Arm(6), 8),
-            Show(Arm(7), 8),
-            Show(Arm(8), 8),
-            Show(Arm(9), 8),
-            Show(Arm(7), 8),
-            Show(Arm(6), 8),
-            Show(Arm(5), 8),
-            Show(Arm(4), 8),
-            Show(Arm(3), 8),
-            Show(Arm(2), 8),
-            Show(Arm(1), 8),
-            Show(Arm(0), 48),
+            .. ArmSwing(8, null),
+            Show(F.KraidArmRaisedClawOpen, 8),
+            Show(F.KraidArmRaisedClawClosed, 48),
             Cue(K.SlowArmBelowHalfHealth),
-            GoTo(P.ArmSlow),
         ],
         [P.ArmRisingOrSinking] =
         [
-            Show(Arm(10), 6),
-            Show(Arm(11), 6),
-            Show(Arm(12), 6),
-            Show(Arm(13), 6),
-            Show(Arm(14), 6),
-            Show(Arm(15), 6),
-            Show(Arm(16), 6),
-            Show(Arm(17), 6),
-            Show(Arm(18), 6),
-            Show(Arm(19), 6),
-            Show(Arm(17), 6),
-            Show(Arm(16), 6),
-            Show(Arm(15), 6),
-            Show(Arm(14), 6),
-            Show(Arm(13), 6),
-            Show(Arm(12), 6),
-            Show(Arm(11), 6),
-            Show(Arm(10), 32),
-            GoTo(P.ArmRisingOrSinking),
+            .. ArmSwing(6, ActorDepth.BehindFrontParts),
+            Sunk(F.KraidArmRaisedClawOpen, 6),
+            Sunk(F.KraidArmRaisedClawClosed, 32),
         ],
         [P.ArmDyingOrPreparingToLunge] =
         [
-            Show(Arm(0), 6),
-            Show(Arm(20), 6),
-            Show(Arm(21), 32767),
-            Hold,
+            Show(F.KraidArmRaisedClawClosed, 6),
+            Show(F.KraidArmDroopingDiagonal, 6),
+            Hold(F.KraidArmOutstretched),
         ],
         [P.LintInitial] =
         [
-            Show(Lint(0), 32767),
-            Hold,
+            Hold(F.KraidLintBudding),
         ],
         [P.LintPostGrowth] =
         [
-            Show(Lint(1), 32767),
-            Hold,
+            Hold(F.KraidLintGrown),
         ],
         [P.NailLoop] =
         [
-            Show(Nail(0), 3),
-            Show(Nail(1), 3),
-            Show(Nail(2), 3),
-            Show(Nail(3), 3),
-            Show(Nail(4), 3),
-            Show(Nail(5), 3),
-            Show(Nail(6), 3),
-            Show(Nail(7), 3),
-            GoTo(P.NailLoop),
+            Show(F.KraidNailTurned0, 3),
+            Show(F.KraidNailTurned45, 3),
+            Show(F.KraidNailTurned90, 3),
+            Show(F.KraidNailTurned135, 3),
+            Show(F.KraidNailTurned180, 3),
+            Show(F.KraidNailTurned225, 3),
+            Show(F.KraidNailTurned270, 3),
+            Show(F.KraidNailTurned315, 3),
         ],
     });
 
-    /// <summary>The spritemaps the <paramref name="programs"/> show, in step order, repeats included.</summary>
-    internal static IEnumerable<ushort> Spritemaps(params KraidPartProgram[] programs) =>
-        programs.SelectMany(program => Programs.Steps(program))
-            .OfType<AnimationProgramStep<P, KraidPartFrame, K>.ShowStep>()
-            .Select(step => KraidPartFrameDefinitions.Spritemap(step.Frame));
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    private static Dictionary<KraidPartSegment, Animation<KraidPartSegment>> StartingAt { get; } = new Dictionary<KraidPartSegment, Animation<KraidPartSegment>>
+    {
+        [P.FootInitial] = new([Segments.Whole(P.FootInitial)], AnimationEnd.Holds),
+        [P.FootNeutral] = new([Segments.Whole(P.FootNeutral)], AnimationEnd.Holds),
+        [P.FootWalkingForward] = new([Segments.Whole(P.FootWalkingForward)], AnimationEnd.Holds),
+        [P.FootLungeForward] = new([Segments.Whole(P.FootLungeForward)], AnimationEnd.Holds),
+        [P.FootWalkingBackward] = Animation<KraidPartSegment>.Looping([Segments.Whole(P.FootWalkingBackward)]),
+        [P.ArmNormal] = Animation<KraidPartSegment>.Looping([Segments.Whole(P.ArmNormal), Segments.Whole(P.ArmNormalPause)]),
+        [P.ArmNormalPause] = Animation<KraidPartSegment>.Looping([Segments.Whole(P.ArmNormalPause), Segments.Whole(P.ArmNormal)]),
+        [P.ArmSlow] = Animation<KraidPartSegment>.Looping([Segments.Whole(P.ArmSlow)]),
+        [P.ArmRisingOrSinking] = Animation<KraidPartSegment>.Looping([Segments.Whole(P.ArmRisingOrSinking)]),
+        [P.ArmDyingOrPreparingToLunge] = new([Segments.Whole(P.ArmDyingOrPreparingToLunge)], AnimationEnd.Holds),
+        [P.LintInitial] = new([Segments.Whole(P.LintInitial)], AnimationEnd.Holds),
+        [P.LintPostGrowth] = new([Segments.Whole(P.LintPostGrowth)], AnimationEnd.Holds),
+        [P.NailLoop] = Animation<KraidPartSegment>.Looping([Segments.Whole(P.NailLoop)]),
+    };
 
-    /// <summary>The foot's standing pose.</summary>
-    private static KraidPartFrame FootStanding() => new(KraidPartFrameKind.FootStanding, 0);
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<KraidPartSegment> StartingWith(KraidPartSegment segment) => StartingAt[segment];
 
-    /// <summary>A foot pose.</summary>
-    private static KraidPartFrame Foot(int index) => new(KraidPartFrameKind.Foot, index);
+    /// <summary>
+    /// The arm's swing from raised to its lowered hook and back (#2557), its pictures listed once: the normal, slow and sunk
+    /// swings each show them at their own duration and depth.
+    /// </summary>
+    private static AnimationBeat<KraidPartPose, KraidPartCue>[] ArmSwing(int duration, ActorDepth? depth) =>
+    [
+        Pose(F.KraidArmRaisedClawClosed, duration, depth),
+        Pose(F.KraidArmRaisedClawOpen, duration, depth),
+        Pose(F.KraidArmLoweringClawHooked, duration, depth),
+        Pose(F.KraidArmLevelClawHooked, duration, depth),
+        Pose(F.KraidArmLevelClawHangingDown, duration, depth),
+        Pose(F.KraidArmLevelClawCurlingUnder, duration, depth),
+        Pose(F.KraidArmLevelClawTucked, duration, depth),
+        Pose(F.KraidArmLevelClawTuckedTight, duration, depth),
+        Pose(F.KraidArmLevelClawFolded, duration, depth),
+        Pose(F.KraidArmLevelClawFoldedFlat, duration, depth),
+        Pose(F.KraidArmLevelClawTuckedTight, duration, depth),
+        Pose(F.KraidArmLevelClawTucked, duration, depth),
+        Pose(F.KraidArmLevelClawCurlingUnder, duration, depth),
+        Pose(F.KraidArmLevelClawHangingDown, duration, depth),
+        Pose(F.KraidArmLevelClawHooked, duration, depth),
+        Pose(F.KraidArmLoweringClawHooked, duration, depth),
+    ];
 
-    /// <summary>An arm pose.</summary>
-    private static KraidPartFrame Arm(int index) => new(KraidPartFrameKind.Arm, index);
+    /// <summary>Shows <paramref name="picture"/> at <paramref name="depth"/>, where none is the part's own, for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<KraidPartPose, KraidPartCue> Pose(EnemyFrameId picture, int duration, ActorDepth? depth) =>
+        new AnimationBeat<KraidPartPose, KraidPartCue>.Frame(new KraidPartPose(picture) { Depth = depth }, duration);
 
-    /// <summary>A belly-lint pose.</summary>
-    private static KraidPartFrame Lint(int index) => new(KraidPartFrameKind.Lint, index);
+    /// <summary>The durations of the foot's forward step as he walks, beat by beat (#2557).</summary>
+    private static int[] WalkStepDurations => [.. Repeated(4, 11), 3, .. Repeated(1, 5), 16, 1, .. Repeated(4, 3), .. Repeated(1, 9)];
 
-    /// <summary>A fingernail pose.</summary>
-    private static KraidPartFrame Nail(int index) => new(KraidPartFrameKind.Nail, index);
+    /// <summary>The durations of the foot's forward step as he lunges, beat by beat (#2557).</summary>
+    private static int[] LungeStepDurations => [.. Repeated(1, 17), 4, 1, .. Repeated(2, 3), .. Repeated(1, 9)];
 
-    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<KraidPartProgram, KraidPartFrame, KraidPartCue> Show(KraidPartFrame frame, int duration) =>
-        AnimationProgramStep<KraidPartProgram, KraidPartFrame, KraidPartCue>.Show(frame, duration);
+    /// <summary>
+    /// The foot's forward step (#2557): its poses, placements and cues in order, each beat lasting the duration
+    /// <paramref name="durations"/> gives it, the walk's or the lunge's.
+    /// </summary>
+    private static AnimationBeat<KraidPartPose, KraidPartCue>[] ForwardStep(int[] durations) =>
+    [
+        Show(F.KraidFootPlanted, durations[0]),
+        Step(F.KraidFootPlanted, new(-2, -1), durations[1]),
+        Step(F.KraidFootPlanted, new(-4, -2), durations[2]),
+        Step(F.KraidFootPlanted, new(-6, -3), durations[3]),
+        Step(F.KraidFootPlanted, new(-8, -4), durations[4]),
+        Show(F.KraidFootLifting, durations[5]),
+        Step(F.KraidFootLifting, new(-2, -1), durations[6]),
+        Step(F.KraidFootLifting, new(-4, -2), durations[7]),
+        Step(F.KraidFootLifting, new(-6, -3), durations[8]),
+        Step(F.KraidFootLifting, new(-8, -4), durations[9]),
+        Show(F.KraidFootRaised, durations[10]),
+        Show(F.KraidFootSwinging, durations[11]),
+        Step(F.KraidFootSwinging, new(-2, 2), durations[12]),
+        Step(F.KraidFootSwinging, new(-4, 4), durations[13]),
+        Step(F.KraidFootSwinging, new(-6, 6), durations[14]),
+        Step(F.KraidFootSwinging, new(-8, 8), durations[15]),
+        Step(F.KraidFootSwinging, new(-10, 10), durations[16]),
+        Step(F.KraidFootSwinging, new(-12, 12), durations[17]),
+        Cue(K.RaiseBody),
+        Cue(K.StepLeft),
+        Show(F.KraidFootReaching, durations[18]),
+        Cue(K.RaiseBody),
+        Cue(K.StepLeft),
+        Step(F.KraidFootReaching, new(2, 0), durations[19]),
+        Cue(K.RaiseBody),
+        Cue(K.StepLeft),
+        Step(F.KraidFootReaching, new(2, 0), durations[20]),
+        Cue(K.RaiseBody),
+        Cue(K.StepLeft),
+        Step(F.KraidFootRaised, new(-6, 11), durations[21]),
+        Cue(K.LowerBodyAndShake),
+        Cue(K.StepLeft),
+        Step(F.KraidFootRaised, new(-4, 11), durations[22]),
+        Cue(K.LowerBodyAndShake),
+        Cue(K.StepLeft),
+        Step(F.KraidFootLifting, new(-12, 5), durations[23]),
+        Cue(K.LowerBodyAndShake),
+        Cue(K.StepLeft),
+        Step(F.KraidFootLifting, new(-10, 5), durations[24]),
+        Cue(K.LowerBodyAndShake),
+        Cue(K.StepLeft),
+        Cue(K.StepSound),
+        Step(F.KraidFootLifting, new(-8, 5), durations[25]),
+        Cue(K.StepLeft),
+        Step(F.KraidFootLifting, new(-6, 5), durations[26]),
+        Cue(K.StepLeft),
+        Step(F.KraidFootLifting, new(-4, 5), durations[27]),
+        Cue(K.StepLeft),
+        Step(F.KraidFootLifting, new(-2, 5), durations[28]),
+        Cue(K.StepLeft),
+        Step(F.KraidFootLifting, new(0, 5), durations[29]),
+        Cue(K.StepLeft),
+        Step(F.KraidFootLifting, new(2, 5), durations[30]),
+    ];
+
+    /// <summary>Shows <paramref name="picture"/> where the part stands for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<KraidPartPose, KraidPartCue> Show(EnemyFrameId picture, int duration) =>
+        new AnimationBeat<KraidPartPose, KraidPartCue>.Frame(new KraidPartPose(picture), duration);
+
+    /// <summary>
+    /// Shows the foot's <paramref name="picture"/> moved by <paramref name="step"/> from where its walk first shows it, its
+    /// collision moved with it, for <paramref name="duration"/> updates.
+    /// </summary>
+    private static AnimationBeat<KraidPartPose, KraidPartCue> Step(EnemyFrameId picture, Offset16<RoomPixels> step, int duration) =>
+        new AnimationBeat<KraidPartPose, KraidPartCue>.Frame(new KraidPartPose(picture) { Placement = step }, duration);
+
+    /// <summary>
+    /// Shows <paramref name="picture"/> behind the room's front tiles, as Kraid shows his arm while he rises or sinks, for
+    /// <paramref name="duration"/> updates.
+    /// </summary>
+    private static AnimationBeat<KraidPartPose, KraidPartCue> Sunk(EnemyFrameId picture, int duration) =>
+        new AnimationBeat<KraidPartPose, KraidPartCue>.Frame(new KraidPartPose(picture) { Depth = ActorDepth.BehindFrontParts }, duration);
+
+    /// <summary>
+    /// Shows <paramref name="picture"/> for good (#1627, #2213): the part rests on it until its owner starts another animation.
+    /// The feet's standing poses, the belly lints' poses and the arm's last lunge-ready pose are held: nothing waits on a
+    /// part's frame running out or showing anew, and every lunge and the death start the arm's next animation long before
+    /// any frame duration could run out.
+    /// </summary>
+    private static AnimationBeat<KraidPartPose, KraidPartCue> Hold(EnemyFrameId picture) =>
+        new AnimationBeat<KraidPartPose, KraidPartCue>.HeldFrame(new KraidPartPose(picture));
+
+    /// <summary>Holds <paramref name="picture"/> behind the room's front tiles, as Kraid shows his foot before his rise ends.</summary>
+    private static AnimationBeat<KraidPartPose, KraidPartCue> HoldSunk(EnemyFrameId picture) =>
+        new AnimationBeat<KraidPartPose, KraidPartCue>.HeldFrame(new KraidPartPose(picture) { Depth = ActorDepth.BehindFrontParts });
 
     /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<KraidPartProgram, KraidPartFrame, KraidPartCue> Cue(KraidPartCue cue) =>
-        AnimationProgramStep<KraidPartProgram, KraidPartFrame, KraidPartCue>.Publish(cue);
+    private static AnimationBeat<KraidPartPose, KraidPartCue> Cue(KraidPartCue cue) =>
+        new AnimationBeat<KraidPartPose, KraidPartCue>.Event(cue);
 
-    /// <summary>Continues at the start of <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<KraidPartProgram, KraidPartFrame, KraidPartCue> GoTo(KraidPartProgram program) =>
-        AnimationProgramStep<KraidPartProgram, KraidPartFrame, KraidPartCue>.GoTo(program);
-
-    /// <summary>Runs on into <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<KraidPartProgram, KraidPartFrame, KraidPartCue> FallInto(KraidPartProgram program) =>
-        AnimationProgramStep<KraidPartProgram, KraidPartFrame, KraidPartCue>.FallInto(program);
-
-    /// <summary>Holds the last frame: the native sleep.</summary>
-    private static AnimationProgramStep<KraidPartProgram, KraidPartFrame, KraidPartCue> Hold =>
-        AnimationProgramStep<KraidPartProgram, KraidPartFrame, KraidPartCue>.Hold;
+    /// <summary>Marks the moment <paramref name="moment"/> names (#2301), which the part's state notes and which plays nothing.</summary>
+    private static AnimationBeat<KraidPartPose, KraidPartCue> Mark(KraidPartCue moment) =>
+        new AnimationBeat<KraidPartPose, KraidPartCue>.Marker(moment);
 }

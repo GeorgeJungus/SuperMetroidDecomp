@@ -1,9 +1,8 @@
 namespace SuperMetroid.Core.Samus.Death;
 
-/// <summary>One native death game-state call, including draw and NMI-transfer requests.</summary>
-[IndependentFlag("independent facts of one death step: what to draw and whether it completed")]
+/// <summary>One update of Samus's death: what it draws of her and whether it completed the sequence.</summary>
+/// <param name="Draws">What the update draws of Samus.</param>
+/// <param name="Completed">Whether the update completed the sequence.</param>
 public readonly record struct SamusDeathSequenceStepResult(
-    SamusDeathSequencePhase PhaseAfterStep,
-    bool DrawPose,
-    bool DrawExplosion,
+    SamusDeathDraw Draws,
     bool Completed);

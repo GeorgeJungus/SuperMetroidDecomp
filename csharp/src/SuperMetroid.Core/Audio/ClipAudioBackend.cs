@@ -1,89 +1,101 @@
 namespace SuperMetroid.Core.Audio;
 
 /// <summary>
-/// Plays pre-rendered clips (#1305) from the session's audio events, reproducing the driver's
-/// command semantics from the session's events.
+/// The clip player (#1305, #1478): plays the pre-rendered songs and sounds from the session's audio events.
 /// <list type="bullet">
-/// <item>A music-port write is latched and consumed at the next music tick: a carry of the tempo
-/// accumulator, which the driver advances by the playing clip's tempo on every driver tick.</item>
-/// <item>Writing the playing track is ignored. A track that ends returns the port to zero, so the
-/// same track can then restart. Zero stops the music.</item>
-/// <item>Each library accepts a request by its clip's policy (priority, low-health mode, exempt
-/// requests); the sound holds the library until its logical end.</item>
-/// <item>An upload stops the music and silences each playing sound until its next key-on, then
-/// continues it in the new bank context.</item>
-/// <item>A cut clip fades over one key-off release.</item>
+/// <item>A song change waits for the music's next beat: every sound clock step plays the clip frames it accounts for of
+/// the beat, at the playing song's beat length (or, while none plays, the last song's), and the change takes effect
+/// when the beat completes.</item>
+/// <item>Requesting the song that plays changes nothing. A song that ends leaves none playing, so the same song can then
+/// restart. A stop silences the music.</item>
+/// <item>Each library accepts a sound by its clip's policy (priority, low-health mode, exempt sounds); the sound holds
+/// the library until its logical end.</item>
+/// <item>A clip-set switch stops the song; the sounds play on, each the same in every clip set (#2057).</item>
+/// <item>A cut clip fades out over <see cref="ReleaseFrames"/> frames.</item>
 /// </list>
-/// Clips mix in the native 32.04-kHz domain and resample to 48 kHz exactly as the emulated DSP's
-/// output does, so a clip-only update matches it byte for byte.
+/// Clips mix at their own rate (<see cref="AudioSession.SampleRate"/>), whose frames are the sound clock's samples, and the
+/// host resamples the mix to its device. Audio output is presentation: nothing here reaches a gameplay update.
 /// </summary>
 public sealed class ClipAudioBackend
 {
-    /// <summary>Frames of the key-off release a cut clip fades over: the S-DSP's 8-ms release from full envelope.</summary>
+    /// <summary>Frames a cut clip fades out over: eight milliseconds.</summary>
     internal const int ReleaseFrames = 256;
 
-    /// <summary>Native stereo frames in one update.</summary>
-    private const int FramesPerUpdate = SpcPortDefinitions.NativeStereoFramesPerVideoFrame;
+    /// <summary>Clip frames in one update.</summary>
+    private const int FramesPerUpdate = AudioSession.StereoFramesPerUpdate;
+
+    /// <summary>Clip frames one sound clock step period accounts for.</summary>
+    private const int FramesPerStep = SoundClockTiming.SamplesPerStep;
 
     /// <summary>The installed clips.</summary>
-    private readonly ClipAudioCatalog catalog;
+    private readonly ClipAudioLibrary catalog;
 
     /// <summary>Clip samples already read, by clip (a replacement may share a stock clip's relative path).</summary>
     private readonly Dictionary<AudioClipFile, short[]> samples = [];
 
-    /// <summary>The update's native mix.</summary>
-    private readonly short[] native = new short[FramesPerUpdate * PcmSampleFormat.StereoChannelCount];
+    /// <summary>The update's mix, at the clips' own rate.</summary>
+    private readonly short[] mix = new short[FramesPerUpdate * PcmSampleFormat.StereoChannelCount];
 
     /// <summary>Creates a backend over <paramref name="catalog"/>, continuing <paramref name="state"/> (a restored session's) or starting from power-on.</summary>
     /// <exception cref="ArgumentNullException"><paramref name="catalog"/> is null.</exception>
-    public ClipAudioBackend(ClipAudioCatalog catalog, ClipPlaybackState? state = null)
+    public ClipAudioBackend(ClipAudioLibrary catalog, ClipPlaybackState? state = null)
     {
         this.catalog = Ensure.NotNull(catalog);
-        State = state ?? new ClipPlaybackState();
+        State = state ?? new ClipPlaybackState(catalog.InitialBeat);
     }
 
     /// <summary>The playback state this backend advances.</summary>
-    public ClipPlaybackState State { get; }
+    private ClipPlaybackState State { get; }
 
-    /// <summary>Applies one update's events in order and writes its interleaved 48-kHz stereo PCM.</summary>
+    /// <summary>Applies one update's events in order and writes its interleaved stereo PCM at the clips' rate.</summary>
     /// <exception cref="InvalidDataException">
-    /// An event is malformed or out of order, a pause or resume command arrives, a track is
-    /// requested with no music bank loaded, or a requested sound has no clip in the bank context.
+    /// An event is malformed or out of order, a song is requested with no clip set loaded, or a
+    /// requested sound has no clip in the clip set.
     /// </exception>
-    public void Render(in AudioFrameEvents frame, Span<short> stereo48k)
+    public void Render(in AudioFrameEvents frame, Span<short> stereo)
     {
         IReadOnlyList<AudioEvent> events = Ensure.NotNull(frame.Events);
         long frameStart = State.Sample;
         int cursor = 0;
-        bool ticked = false;
-        int lastTick = -1;
-        bool lastPolled = false;
+        bool stepped = false;
+        // The sample offset of the update's last clock step, none before its first.
+        int? lastStep = null;
+        bool lastChecked = false;
         foreach (AudioEvent audioEvent in events)
         {
             switch (audioEvent)
             {
-                case AudioEvent.LoadAudioBank loadAudioBank:
-                    RequireBeforeTicks(ticked, audioEvent);
-                    Upload(loadAudioBank.Bank, frameStart);
+                case AudioEvent.ChangeMusicDataSet change:
+                    RequireBeforeSteps(stepped, audioEvent);
+                    SwitchClipSet(change.DataSet, frameStart);
                     break;
-                case AudioEvent.WriteMusicPort writeMusicPort:
-                    RequireBeforeTicks(ticked, audioEvent);
-                    State.LatchMusic(LatchedMusicCommand(writeMusicPort.Music));
+                case AudioEvent.InstallSharedSounds:
+                    RequireBeforeSteps(stepped, audioEvent);
+                    ReleaseMusic(frameStart);
+                    State.StopMusic();
                     break;
-                case AudioEvent.DriverTick driverTick:
-                    if (driverTick.DspCycleOffset < cursor || driverTick.DspCycleOffset >= FramesPerUpdate)
-                        throw new InvalidDataException($"Driver tick at DSP cycle {driverTick.DspCycleOffset} is out of order or outside the update.");
-                    Mix(frameStart, cursor, driverTick.DspCycleOffset);
-                    cursor = driverTick.DspCycleOffset;
-                    ticked = true;
-                    lastTick = driverTick.DspCycleOffset;
-                    lastPolled = driverTick.SoundEffectsPolled;
-                    Tick(frameStart + cursor, driverTick.Ticks, driverTick.SoundEffectsPolled);
+                case AudioEvent.SelectMusicTrack selection:
+                    RequireBeforeSteps(stepped, audioEvent);
+                    State.SongChange.Hold(new SongChange.Play(selection.Track));
+                    break;
+                case AudioEvent.StopMusic:
+                    RequireBeforeSteps(stepped, audioEvent);
+                    State.SongChange.Hold(new SongChange.Stop());
+                    break;
+                case AudioEvent.ClockStep step:
+                    if (step.SampleOffset < cursor || step.SampleOffset >= FramesPerUpdate)
+                        throw new InvalidDataException($"Clock step at sample {step.SampleOffset} is out of order or outside the update.");
+                    Mix(frameStart, cursor, step.SampleOffset);
+                    cursor = step.SampleOffset;
+                    stepped = true;
+                    lastStep = step.SampleOffset;
+                    lastChecked = step.ChecksRequests;
+                    Step(frameStart + cursor, step.Steps, step.ChecksRequests);
                     break;
                 case AudioEvent.StartSoundEffect startSoundEffect:
-                    if (!lastPolled || lastTick != startSoundEffect.DspCycleOffset)
-                        throw new InvalidDataException($"{audioEvent} does not follow its polling driver tick.");
-                    StartSoundEffect(startSoundEffect.SoundEffect, frameStart + startSoundEffect.DspCycleOffset);
+                    if (!lastChecked || lastStep != startSoundEffect.SampleOffset)
+                        throw new InvalidDataException($"{audioEvent} does not follow its request-checking clock step.");
+                    StartSoundEffect(startSoundEffect.SoundEffect, frameStart + startSoundEffect.SampleOffset);
                     break;
                 default:
                     throw new InvalidDataException($"Unknown audio event {audioEvent}.");
@@ -91,99 +103,105 @@ public sealed class ClipAudioBackend
         }
         Mix(frameStart, cursor, FramesPerUpdate);
         State.RenderedTo(frameStart + FramesPerUpdate);
-        PcmFrameResampler.ResampleStereoLinear(native, stereo48k[..CartridgeAudioSession.PcmSamplesPerFrame]);
+        mix.CopyTo(stereo[..AudioSession.PcmSamplesPerFrame]);
     }
 
-    /// <summary>An upload stops the music, clears the music latch and silences each playing sound until its next key-on in the new context.</summary>
-    private void Upload(AudioBank bank, long now)
+    /// <summary>A clip-set switch stops the song and drops the waiting song change; the sounds play on.</summary>
+    private void SwitchClipSet(MusicDataSet clipSet, long now)
     {
         ReleaseMusic(now);
-        State.Upload(bank == AudioAssetCatalogDefinitions.Common.Bank ? null : bank);
-        for (int index = 0; index < State.Libraries.Length; index++)
-        {
-            ClipLibraryState library = State.Libraries[index];
-            if (library.Sound is not SoundEffectClipEntry sound)
-                continue;
-            ReleaseSound(library, now);
-            if (!library.Active)
-            {
-                library.Clear();
-                continue;
-            }
-            SoundEffectClipEntry continued = catalog.GetSoundEffect(State.Context, sound.Library, sound.Command);
-            long position = now - library.Start;
-            library.Continue(continued, [.. continued.Layers.Select(layer => NextKeyOn(layer, position))]);
-        }
+        State.SwitchClipSet(clipSet);
     }
 
-    /// <summary>Services one driver tick: sound logical ends at a poll, then the tempo timer and, on a carry, the music latch.</summary>
-    private void Tick(long now, int ticks, bool polled)
+    /// <summary>Plays one clock step: sounds past their logical end release their library at a request check, then the beat advances and, when it completes, the waiting song change takes effect.</summary>
+    private void Step(long now, int steps, bool checksRequests)
     {
-        if (polled)
+        if (checksRequests)
         {
-            // A sound ends at the poll after its logical end; a request at the end poll itself still meets it.
-            foreach (ClipLibraryState library in State.Libraries)
+            // A sound ends at the check after its logical end; a request at that check itself still meets it.
+            foreach (ClipLibraryState library in State.Libraries.Values)
                 library.EndIfFinished(now);
         }
 
-        if (State.Music is MusicClipEntry music && music.LoopStart is null && now - State.MusicStart >= music.Clip.Frames)
-        {
-            // The track reached its $0000 terminator: the driver returned the port to zero.
-            State.EndTrack(TempoAt(music, music.Clip.Frames));
-        }
-
-        if (State.AdvanceTempo(ticks * CurrentTempo(now)))
-            MusicTick(now);
+        if (AdvanceMusicBeat(now, steps))
+            OnBeat(now);
     }
 
-    /// <summary>Consumes the latched music command at a music tick.</summary>
-    private void MusicTick(long now)
+    /// <summary>
+    /// Plays the music's beat over a clock step at <paramref name="now"/> that accounts for <paramref name="steps"/> step
+    /// periods: a song past its end first stops, leaving its last beat length held, then the beat plays the step's clip
+    /// frames at the beat length in force. Reports whether the beat completed.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="steps"/> is negative.</exception>
+    private bool AdvanceMusicBeat(long now, int steps)
     {
-        if (State.TakeMusicLatch() is not int command || command == State.MusicPort)
-            return;
-        if (State.Music is MusicClipEntry playing)
-            State.HoldTempo(TempoAt(playing, now - State.MusicStart));
-        ReleaseMusic(now);
-        if (command == 0)
-        {
-            State.SelectTrack(command, null, now);
-            return;
-        }
-        AudioBank bank = State.Context ?? throw new InvalidDataException($"Track {command} was requested with no music bank loaded.");
-        State.SelectTrack(command, catalog.GetMusic(bank, command), now);
+        if (State.Song is MusicClipEntry song && song.LoopStart is null && now - State.SongStart >= song.Clip.Frames)
+            State.EndSong(BeatLengthAt(song, song.Clip.Frames));
+        return State.Beat.Advance((long)Ensure.AtLeastZero(steps) * FramesPerStep, CurrentBeatLength(now));
     }
 
-    /// <summary>Applies a sound start at its poll: the library's policy decides acceptance; an accepted sound replaces the library's sound.</summary>
+    /// <summary>Applies the song change waiting for this beat, unless it asks for what already plays.</summary>
+    private void OnBeat(long now)
+    {
+        if (State.SongChange.Take() is not SongChange change)
+            return;
+        // A change to what already plays, the same track or the silence, changes nothing.
+        if (change is SongChange.Play { Track: var asked } ? asked == State.PlayingTrack : State.Song is null)
+            return;
+        if (State.Song is MusicClipEntry playing)
+            State.Beat.Hold(BeatLengthAt(playing, now - State.SongStart));
+        ReleaseMusic(now);
+        if (change is not SongChange.Play { Track: var track })
+        {
+            State.StopSong();
+            return;
+        }
+        State.PlaySong(catalog.GetMusic(State.ClipSet, track), now);
+    }
+
+    /// <summary>Applies a sound start at its request check: the library's policy decides acceptance; an accepted sound replaces the library's sound.</summary>
     private void StartSoundEffect(SoundEffectId soundEffect, long now)
     {
-        int index = SoundEffectLibraries.ToQueueIndex(soundEffect.Library);
-        ClipLibraryState library = State.Libraries[index];
-        SoundEffectClipPolicy policy = catalog.GetPolicy(soundEffect.Library, soundEffect.Value);
-        if (library.Rejects(policy))
+        ClipLibraryState library = State.Libraries[soundEffect.Library];
+        SoundEffectClipEntry sound = catalog.GetSoundEffect(soundEffect);
+        if (library.Rejects(sound.Policy))
             return;
 
-        SoundEffectClipEntry sound = catalog.GetSoundEffect(State.Context, soundEffect.Library, soundEffect.Value);
         ReleaseSound(library, now);
-        library.Play(sound, now, policy);
+        library.Play(sound, now, sound.Policy);
     }
 
-    /// <summary>Fades the playing music clip over one release.</summary>
+    /// <summary>Fades the playing song out.</summary>
     private void ReleaseMusic(long now)
     {
-        if (State.Music is MusicClipEntry music && Position(music.Clip.Frames, music.LoopStart, now - State.MusicStart) is not null)
-            State.Releasing.Add(new ReleasingClip(music.Clip, music.LoopStart, State.MusicStart, ReleaseFrames));
+        if (State.Song is MusicClipEntry song && Position(song.Clip.Frames, song.LoopStart, now - State.SongStart) is not null)
+            State.Releasing.Add(new ReleasingClip(song.Clip, song.LoopStart, State.SongStart, ReleaseFrames));
     }
 
-    /// <summary>Fades each audible layer of a library's sound over one release.</summary>
+    /// <summary>Fades each audible layer of a library's sound out.</summary>
     private void ReleaseSound(ClipLibraryState library, long now)
     {
-        if (library.Sound is not SoundEffectClipEntry sound)
+        if (library.Playback is not { } playback)
             return;
-        for (int layer = 0; layer < sound.Layers.Count; layer++)
+        switch (playback.Sound.Shape)
         {
-            SoundEffectClipLayer clip = sound.Layers[layer];
-            if (now - library.Start >= library.SilencedUntil[layer] && Position(clip.Clip.Frames, clip.LoopStart, now - library.Start) is not null)
-                State.Releasing.Add(new ReleasingClip(clip.Clip, clip.LoopStart, library.Start, ReleaseFrames));
+            case OneShotSoundEffectClip { Clip: { } clip }:
+                Release(clip, null);
+                break;
+            case LoopingSoundEffectClip looping:
+                foreach (LoopingSoundEffectLayer layer in looping.Layers)
+                    Release(layer.Clip, layer.LoopStart);
+                break;
+            case OneShotSoundEffectClip:
+                break;
+            default:
+                throw new InvalidOperationException($"Undefined sound effect shape {playback.Sound.Shape}.");
+        }
+
+        void Release(AudioClipFile clip, long? loopStart)
+        {
+            if (Position(clip.Frames, loopStart, now - playback.Start) is not null)
+                State.Releasing.Add(new ReleasingClip(clip, loopStart, playback.Start, ReleaseFrames));
         }
     }
 
@@ -195,17 +213,19 @@ public sealed class ClipAudioBackend
             long now = frameStart + index;
             int left = 0;
             int right = 0;
-            if (State.Music is MusicClipEntry music)
-                Add(music.Clip, music.LoopStart, now - State.MusicStart, 1, 1, ref left, ref right);
-            foreach (ClipLibraryState library in State.Libraries)
+            if (State.Song is MusicClipEntry song)
+                Add(song.Clip, song.LoopStart, now - State.SongStart, 1, 1, ref left, ref right);
+            foreach (ClipLibraryState library in State.Libraries.Values)
             {
-                if (library.Sound is not SoundEffectClipEntry sound)
+                if (library.Playback is not { } playback)
                     continue;
-                long position = now - library.Start;
-                for (int layer = 0; layer < sound.Layers.Count; layer++)
+                long position = now - playback.Start;
+                if (playback.Sound.Shape is OneShotSoundEffectClip { Clip: { } clip })
+                    Add(clip, null, position, 1, 1, ref left, ref right);
+                else if (playback.Sound.Shape is LoopingSoundEffectClip looping)
                 {
-                    if (position >= library.SilencedUntil[layer])
-                        Add(sound.Layers[layer].Clip, sound.Layers[layer].LoopStart, position, 1, 1, ref left, ref right);
+                    foreach (LoopingSoundEffectLayer layer in looping.Layers)
+                        Add(layer.Clip, layer.LoopStart, position, 1, 1, ref left, ref right);
                 }
             }
             for (int release = State.Releasing.Count - 1; release >= 0; release--)
@@ -217,8 +237,8 @@ public sealed class ClipAudioBackend
                 else
                     State.Releasing[release] = clip with { Remaining = clip.Remaining - 1 };
             }
-            native[index * 2] = Clamp16(left);
-            native[index * 2 + 1] = Clamp16(right);
+            mix[index * 2] = Clamp16(left);
+            mix[index * 2 + 1] = Clamp16(right);
         }
     }
 
@@ -244,52 +264,29 @@ public sealed class ClipAudioBackend
         return loop + (position - loop) % (frames - loop);
     }
 
-    /// <summary>The unwrapped position of a layer's first key-on at or after <paramref name="position"/>; never for a layer with none ahead.</summary>
-    private static long NextKeyOn(SoundEffectClipLayer layer, long position)
-    {
-        long frames = layer.Clip.Frames;
-        if (Position(frames, layer.LoopStart, position) is not long frame)
-            return long.MaxValue;
-        foreach (long keyOn in layer.KeyOnFrames)
-        {
-            if (keyOn >= frame)
-                return position + (keyOn - frame);
-        }
-        if (layer.LoopStart is long loopStart)
-        {
-            foreach (long keyOn in layer.KeyOnFrames)
-            {
-                if (keyOn >= loopStart)
-                    return position + (frames - frame) + (keyOn - loopStart);
-            }
-        }
-        return long.MaxValue;
-    }
-
-    /// <summary>The tempo at a driver tick: the playing clip's tempo before this tick, or the held tempo.</summary>
-    private int CurrentTempo(long now) =>
-        State.Music is MusicClipEntry music ? TempoAt(music, now - State.MusicStart) : State.Tempo;
+    /// <summary>How long the beat lasts at a clock step now: the playing song's beat length before this step, or the held one.</summary>
+    private BeatLength CurrentBeatLength(long now) =>
+        State.Song is MusicClipEntry song ? BeatLengthAt(song, now - State.SongStart) : State.Beat.Held;
 
     /// <summary>
-    /// The tempo a driver tick at clip position <paramref name="position"/> adds: the clip's last
-    /// tempo change before that frame, wrapped into the loop. The driver state at the loop start
-    /// equals the state at the clip's end, so the same lookup holds in every pass. Before the
-    /// clip's first change the held tempo applies.
+    /// How long the beat lasts at a clock step at song position <paramref name="position"/>: the song's last beat length
+    /// change before that frame, wrapped into the loop. The song at its loop start is as it was at its end, so the same
+    /// lookup holds in every pass. Before the song's first change the held beat length applies.
     /// </summary>
-    private int TempoAt(MusicClipEntry music, long position)
+    private BeatLength BeatLengthAt(MusicClipEntry song, long position)
     {
-        long frame = Position(music.Clip.Frames, music.LoopStart, position) ?? music.Clip.Frames;
-        int tempo = State.Tempo;
-        foreach (MusicTempoSegment segment in music.TempoSegments)
+        long frame = Position(song.Clip.Frames, song.LoopStart, position) ?? song.Clip.Frames;
+        BeatLength length = State.Beat.Held;
+        foreach (SongTempo segment in song.TempoSegments)
         {
             if (segment.Frame >= frame)
                 break;
-            tempo = segment.Tempo;
+            length = segment.Beat;
         }
-        return tempo;
+        return length;
     }
 
-    /// <summary>A clip's samples, read and hash-checked on first use.</summary>
+    /// <summary>A clip's samples, read and checked against the manifest's frame count on first use.</summary>
     private short[] Samples(AudioClipFile clip)
     {
         if (!samples.TryGetValue(clip, out short[]? pcm))
@@ -297,23 +294,13 @@ public sealed class ClipAudioBackend
         return pcm;
     }
 
-    /// <summary>
-    /// The value a music-port write leaves in the driver's latch: the port carries the command's low byte,
-    /// and the driver's empty marker in that byte means no command is pending.
-    /// </summary>
-    private static int? LatchedMusicCommand(MusicCommand command)
+    /// <summary>Clip-set switches and song changes precede the update's clock steps; one after a step is malformed.</summary>
+    private static void RequireBeforeSteps(bool stepped, AudioEvent audioEvent)
     {
-        int written = command.DataIndex;
-        return written == SpcPortDefinitions.MusicLatchEmpty ? null : written;
+        if (stepped)
+            throw new InvalidDataException($"{audioEvent} follows a clock step; it must precede the update's steps.");
     }
 
-    /// <summary>Bank loads and music commands precede the update's ticks; one after a tick is malformed.</summary>
-    private static void RequireBeforeTicks(bool ticked, AudioEvent audioEvent)
-    {
-        if (ticked)
-            throw new InvalidDataException($"{audioEvent} follows a driver tick; it must precede the update's ticks.");
-    }
-
-    /// <summary>Saturates a mixed sample to signed 16 bits, as the DSP's output stage does.</summary>
-    private static short Clamp16(int value) => (short)Math.Clamp(value, short.MinValue, short.MaxValue);
+    /// <summary>Clamps a mixed sample to the sample range.</summary>
+    private static short Clamp16(int value) => (short)Math.Clamp(value, short.MinValue, short.MaxValue); // cartridge-encoding: allow(HostPcmSample) - the host's signed PCM mix sample, -32768 through 32767
 }

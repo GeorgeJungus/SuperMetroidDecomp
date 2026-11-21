@@ -1,145 +1,238 @@
-﻿using SuperMetroid.Core.Areas.Tourian.Artwork;
+using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Areas.Tourian.Artwork;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Fx.ColourEffects;
 
 namespace SuperMetroid.Core.Areas.Tourian;
 
-/// <summary>The Tourian entrance statue species owner: its per-room state, AI routines and the interactions it registers.</summary>
-internal sealed class TourianEntranceStatueBehavior : IEnemySpecies, IEnemyEntityFactory
+/// <summary>
+/// The Tourian entrance statue scene: the statues, their decorations and unlock effects, and the eye glows, blacked-out
+/// eyes and greys the released statues show. Only the statue room builds one, with that room (#2382, #2426).
+/// </summary>
+[RoomLifetime]
+internal sealed class TourianEntranceStatueBehavior : IEnemySpecies, IEnemySpawnFactory<TourianEntranceStatueSpawnSettings>, IGameplayShadingSource
 {
     /// <inheritdoc/>
+    /// <remarks>Only the statue room can place these.</remarks>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.TourianStatue];
 
     /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new TourianEntranceStatueEntity(this, slot, common);
+    public EnemyOccupant Create(RoomEnemyOccupant occupant, TourianEntranceStatueSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) => EnemyOccupant.WithoutMainAi(new TourianEntranceStatueEntity(this, occupant, place, common, settings));
 
-    /// <summary>Allocates the three fixed statue decoration actors in native reverse-slot order.</summary>
+    /// <summary>Spawns the scene's decorations and its unlock effects.</summary>
     private readonly EnemyProjectileEngine _projectiles;
-    /// <summary>Supplies visible CGRAM for the entrance statue's initial palette rows.</summary>
-    private readonly EnemyPresentation _presentation;
-    /// <summary>The session's installed area artwork.</summary>
-    private readonly AreaArtworkBinding _areaArtwork;
+    /// <summary>
+    /// The scene's placements that have initialized and not yet left their places, in the order they initialized; each
+    /// shows the scene's look, and each drops out as it leaves (#2356, #2426).
+    /// </summary>
+    private readonly List<TourianEntranceStatueEntity> _occupants = [];
+    /// <summary>The scene's projectiles spawned this room, its decorations and its unlock effects; each still active shows the scene's look.</summary>
+    private readonly List<EnemyProjectile> _sceneProjectiles = [];
 
+    /// <summary>The eye glow the statues' eyes show, the last a released boss lit; none before any.</summary>
+    private PictureShade? _eyeGlow;
 
-    /// <summary>Binds room state, projectile allocation, and installed presentation to the statue species.</summary>
-    internal TourianEntranceStatueBehavior(EnemyProjectileEngine projectiles, EnemyPresentation presentation, AreaArtworkBinding areaArtwork)
+    /// <summary>
+    /// The released sprite statues' blacked-out eyes, grey-out frames and greys, in the order they were shown; a
+    /// grey-out's frame replaces the one before it.
+    /// </summary>
+    private readonly List<PictureShade> _statueLooks = [];
+
+    /// <summary>The released statues drawn in the room's background: their blacked-out eyes and greys, in the order shown.</summary>
+    private readonly List<PictureShade> _roomLooks = [];
+
+    /// <summary>Binds projectile allocation and the room's statue room to the statue species.</summary>
+    /// <param name="projectiles">Spawns the scene's decorations and its unlock effects.</param>
+    /// <param name="statueRoom">The statue room, which tells the decorations how far the statue has sunk.</param>
+    internal TourianEntranceStatueBehavior(EnemyProjectileEngine projectiles, ITourianStatueRoom statueRoom)
     {
-        _areaArtwork = areaArtwork;
         _projectiles = projectiles;
-        _presentation = presentation;
+        StatueRoom = Ensure.NotNull(statueRoom);
+        Decorations = new DecorationBehavior(StatueRoom.Animation, StatueRoom);
     }
 
-    /// <summary>
-    /// Native <c>tourian_entrance_statue_finished</c> bit $8000. The translated enemy-
-    /// projectile pre-instruction publishes the same completion latch for debugger hosts.
-    /// </summary>
-    public bool TourianEntranceStatueFinished { get; internal set; }
-    /// <summary>Signed BG2 displacement owned by $88:DC69; OBJ follows the same sinking statue.</summary>
-    public short TourianEntranceStatueVerticalOffset { get; internal set; }
+    /// <summary>The statue room, which tells the decorations how far the statue has sunk and which the unlock effects splash in.</summary>
+    internal ITourianStatueRoom StatueRoom { get; }
 
     /// <summary>
-    /// The statues' shared animation state, set and cleared by the statue tile programs and the descent;
-    /// <see cref="TourianStatueAnimationState.None"/> is the room-load state.
+    /// The statue scene's look (#1512): its standard colours until the statue initializes, then its entrance colours,
+    /// the last eye glow a released boss lit, and each released statue's blacked-out eyes and grey. The scene's
+    /// placements and every projectile of the scene show it alike.
     /// </summary>
-    public TourianStatueAnimationState TourianEntranceStatueAnimationState { get; internal set; }
+    private PictureShading SceneShading { get; set; } = PictureShading.Standard;
 
-    /// <summary>The words each physical slot keeps across TourianEntranceStatue occupants for the current room.</summary>
-    internal readonly TourianEntranceStatueExtensionWords[] Extensions = NewExtensions();
+    /// <summary>The graphics a statue scene projectile spawns with: the shared sheet in the scene's look.</summary>
+    internal SpriteGraphics SceneGraphics => SpriteGraphics.SharedIn(SceneShading);
 
-    /// <summary>Fresh, zeroed extension words for every physical slot.</summary>
-    private static TourianEntranceStatueExtensionWords[] NewExtensions() =>
-        [.. Enumerable.Range(0, EnemySlotTable.MaximumEnemyCount).Select(_ => new TourianEntranceStatueExtensionWords())];
-
-    /// <summary>Installs one of three animations and lets only the first statue record spawn the fixed decorative actors.</summary>
-    internal void InitializeTourianEntranceStatue(RoomEnemySlot statue)
+    /// <summary>Lights a released boss statue's eye <paramref name="glow"/>, over the last.</summary>
+    internal void ShowEyeGlow(PictureShade glow)
     {
-        if (statue.Spawn.Population.Parameter1 is not (0 or 2 or 4))
-        {
-            throw new InvalidDataException(
-                $"Tourian entrance statue parameter one ${statue.Spawn.Population.Parameter1:X4} " +
-                "is outside the three-entry instruction table.");
-        }
-
-        statue.PaletteIndex = 0;
-        statue.InstructionTimer = NativeCountdown.Start(1);
-        statue.Timer = NativeCountdown.Start(0);
-        Extensions[statue.SlotIndex].Program = AnimationProgramCursor<TourianEntranceStatueProgram>.Start(
-            TourianEntranceStatueAnimationDefinitions.InitialProgram(checked((ushort)statue.Spawn.Population.Parameter1)));
-
-        // Only the first of the three enemy records creates the fixed screen actors. The
-        // native allocator searches from slot $22 down, so this exact call order gives the
-        // decoration, Ridley, and Phantoon their retail OAM ordering.
-        if (statue.Spawn.Population.Parameter1 == 0)
-        {
-            SpawnTourianEntranceStatueProjectile(
-                RoomEnemyProjectileKind.TourianStatueBaseDecoration,
-                position: new(120, 184));
-            SpawnTourianEntranceStatueProjectile(
-                RoomEnemyProjectileKind.TourianStatueRidley,
-                position: new(142, 85));
-            SpawnTourianEntranceStatueProjectile(
-                RoomEnemyProjectileKind.TourianStatuePhantoon,
-                position: new(132, 136));
-        }
-
-        // Statue init writes target palette rows $F and $A from $AA:D785/$D765.
-        // This runtime exposes the currently visible CGRAM buffer, so install those rows
-        // directly while retaining every cartridge color word.
-        (_areaArtwork.Artwork?.TourianStatueColors ?? throw new InvalidDataException(
-            "Tourian entrance statues require installed palette artwork.")).ApplyEntrance(_presentation.Cgram);
+        _eyeGlow = glow;
+        ShowScene();
     }
 
-    /// <summary>Allocates a decorative projectile when a slot is free and retains its authored position in variable words.</summary>
-    internal void SpawnTourianEntranceStatueProjectile(
+    /// <summary>
+    /// Shows a released statue's look, its blacked-out eyes or its grey: over the room's pictures for a statue
+    /// <paramref name="drawnInRoomBackground"/>, otherwise over the scene's sprites.
+    /// </summary>
+    internal void ShowStatueLook(PictureShade look, bool drawnInRoomBackground)
+    {
+        if (drawnInRoomBackground)
+        {
+            _roomLooks.Add(look);
+            return;
+        }
+        _statueLooks.Add(look);
+        ShowScene();
+    }
+
+    /// <summary>
+    /// Shows <paramref name="frame"/> of the grey-out of the sprite statue <paramref name="statue"/> over the scene's sprites
+    /// (#1512): each frame replaces the one its grey-out showed before.
+    /// </summary>
+    internal void ShowStatueGreyOut(TourianSpriteStatue statue, ColourEffectFrame frame)
+    {
+        PictureShade shade = ColourEffectShades.Of(TourianSpriteStatueDefinitions.Colours[statue], frame);
+        _statueLooks.RemoveAll(earlier => earlier.Effect == shade.Effect);
+        _statueLooks.Add(shade);
+        ShowScene();
+    }
+
+    /// <summary>Lays the looks of the released statues drawn in the room's background over the room's pictures (#1512).</summary>
+    public void ShadeGameplay(GameplayShadingBuilder frame)
+    {
+        Ensure.NotNull(frame);
+        foreach (PictureShade look in _roomLooks)
+            frame.Shade(GameplayPictures.Room, look);
+    }
+
+    /// <summary>
+    /// Recomposes the scene's look and shows it on the scene's placements still in their places and on its projectiles
+    /// still active (#2356).
+    /// </summary>
+    private void ShowScene()
+    {
+        PictureShading shading = PictureShading.Shaded(TourianStatueShades.Entrance);
+        if (_eyeGlow is { } glow)
+            shading = shading.With(glow);
+        foreach (PictureShade look in _statueLooks)
+            shading = shading.With(look);
+        SceneShading = shading;
+        foreach (TourianEntranceStatueEntity occupant in _occupants)
+            occupant.OccupiedPlace.Shading = shading;
+        foreach (EnemyProjectile projectile in _sceneProjectiles)
+        {
+            if (projectile.IsActive)
+                projectile.Graphics = projectile.Graphics.In(shading);
+        }
+    }
+
+    /// <summary>
+    /// Holds <paramref name="projectile"/>, a decoration or an unlock effect just spawned in the scene's look, as one of the
+    /// scene's projectiles: the scene shows each later look on it while it lasts.
+    /// </summary>
+    internal void HoldSceneProjectile(EnemyProjectile projectile)
+    {
+        Ensure.NotNull(projectile);
+        // A projectile that has ended shows no later look; one spawned since in its place is a projectile of its own.
+        _sceneProjectiles.RemoveAll(ended => !ended.IsActive);
+        _sceneProjectiles.Add(projectile);
+    }
+
+
+    /// <summary>
+    /// Initializes one of the statue scene's three placements (#2014): the first spawns the scene's decorations, and each
+    /// shows the scene's entrance look until it leaves its place.
+    /// </summary>
+    internal void InitializeTourianEntranceStatue(TourianEntranceStatueEntity occupant, TourianEntranceStatueSpawnSettings tourianEntranceStatueSpawnSettings)
+    {
+        Ensure.NotNull(occupant);
+        _ = occupant.OccupiedPlace;
+        DecorationBehavior decorations = Decorations;
+        if (!_occupants.Contains(occupant))
+            _occupants.Add(occupant);
+        if (tourianEntranceStatueSpawnSettings.Role == TourianEntranceStatueRole.SpawnsDecorations)
+        {
+            foreach (TourianStatueDecoration decoration in TourianStatueDecorationDefinitions.SpawnOrder)
+                SpawnTourianEntranceStatueProjectile(decoration.Kind, decoration.Segment, decoration.Place, decorations);
+        }
+
+        // The statues and their decorations show the scene's entrance shade from the start (#1512).
+        ShowScene();
+    }
+
+    /// <summary>
+    /// Allocates a decorative projectile of <paramref name="kind"/>, starting its animation at <paramref name="start"/>,
+    /// when a place is free tied to its authored position.
+    /// </summary>
+    private void SpawnTourianEntranceStatueProjectile(
         RoomEnemyProjectileKind kind,
-        Position16<RoomPixels> position)
+        TourianStatueProjectileSegment start,
+        Position16<RoomPixels> position,
+        DecorationBehavior decorations)
     {
-        RoomEnemyProjectileSlot? projectile = _projectiles.AllocateEnemyProjectile();
+        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(kind, decorations, graphics: SceneGraphics);
         if (projectile is null)
             return;
 
-        TourianStatueProjectileStarts.Initialize(projectile, kind, graphicsIndex: 0);
+        HoldSceneProjectile(projectile);
+        projectile.StartAnimation(new TourianStatueProjectileAnimation(decorations, start));
         projectile.Position = projectile.Position.WithWhole(position);
-        // The projectile's two general words retain the authored spawn coordinates.
-        projectile.Variable0 = position.X;
-        projectile.Variable1 = position.Y;
+        // The decoration stays tied to its authored spawn point as the statue descends.
+        projectile.Anchor = position;
     }
 
-    /// <summary>Tracks the BG2 statue's vertical displacement and publishes the base decoration's completion latch.</summary>
-    internal void PositionTourianEntranceStatueProjectile(RoomEnemyProjectileSlot projectile)
+    /// <summary>Drops <paramref name="occupant"/>, which has left its place: the scene shows no later look on its place.</summary>
+    internal void Leave(TourianEntranceStatueEntity occupant) => _occupants.Remove(Ensure.NotNull(occupant));
+
+    /// <summary>
+    /// The behaviour of the statue's base decoration, Ridley and Phantoon (#1760, #2382): their spawner starts their
+    /// animations, and they follow the statue room's statue down.
+    /// </summary>
+    private DecorationBehavior Decorations { get; }
+
+    /// <summary>A decoration: it follows the statue's reveal and descent, and settles at its place.</summary>
+    /// <param name="statue">The statues' shared animation state, whose rest finishes the statue's sinking.</param>
+    /// <param name="statueRoom">The statue room, which says how far the statue has sunk.</param>
+    internal sealed class DecorationBehavior(TourianStatueAnimation statue, ITourianStatueRoom statueRoom)
+        : TourianStatueProjectileBehavior<TourianStatueDecorationMotion>(TourianStatueDecorationMotion.Settled)
     {
-        if (projectile.PreInstruction == EnemyProjectilePreInstruction.TourianStatueBaseDecoration_AllowProcess &&
-            TourianEntranceStatueAnimationState == TourianStatueAnimationState.None)
+        /// <summary>The base decoration's animation starts it following the statue's reveal.</summary>
+        /// <param name="projectile">The base decoration.</param>
+        private protected override void FollowReveal(EnemyProjectile projectile) =>
+            projectile.StartMotion(this, TourianStatueDecorationMotion.FollowingReveal);
+
+        /// <inheritdoc/>
+        internal override void Move(EnemyProjectileMotionContext context, TourianStatueDecorationMotion motion)
         {
-            TourianEntranceStatueFinished = true;
+            switch (motion)
+            {
+                case TourianStatueDecorationMotion.FollowingReveal:
+                case TourianStatueDecorationMotion.Settled:
+                    PositionTourianEntranceStatueProjectile(context.Projectile);
+                    break;
+                default:
+                    throw new InvalidOperationException($"Undefined {nameof(TourianStatueDecorationMotion)} {motion}.");
+            }
         }
 
-        projectile.Position = projectile.Position.WithWholeX(checked((ushort)projectile.Variable0));
-
-        // $86:BA42 adds layer1_y_pos and subtracts HDMA's layer1_y_pos + displacement.
-        // The camera terms cancel here; ordinary OBJ drawing subtracts the camera once.
-        // This keeps all sprite pieces attached to the descending BG2 statue artwork.
-        projectile.Position = projectile.Position.WithWholeY(unchecked((ushort)(projectile.Variable1 - TourianEntranceStatueVerticalOffset)));
-    }
-
-    /// <summary>Registers the shared pre-instruction for base, Ridley, and Phantoon decoration actors.</summary>
-    internal void RegisterTourianEntranceStatueProjectiles(EnemyProjectileHandlerTable table)
-    {
-        table.RegisterPreInstruction(context =>
+        /// <summary>Follows the statue down as it sinks and, for the base decoration, marks the sinking finished once the statues rest.</summary>
+        private void PositionTourianEntranceStatueProjectile(EnemyProjectile projectile)
         {
-            PositionTourianEntranceStatueProjectile(context.Projectile);
-        }, EnemyProjectilePreInstruction.TourianStatueBaseDecoration_AllowProcess, EnemyProjectilePreInstruction.TourianStatue_Ridley_Phantoon_BaseDecor);
-    }
+            if (projectile.MovesBy(TourianStatueDecorationMotion.FollowingReveal) &&
+                statue.AtRest)
+            {
+                statue.FinishSinking();
+            }
 
-    /// <summary>Advances TourianEntranceStatue's typed animation.</summary>
-    internal void AdvanceTourianEntranceStatueTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
-    {
-        if (!EnemyProgramAnimation.Expire(slot))
-            return;
-        AnimationProgramCursor<TourianEntranceStatueProgram> cursor = Extensions[slot.SlotIndex].Program ??
-            throw new InvalidOperationException($"Tourian entrance statue slot {slot.SlotIndex} has no animation.");
-        EnemyProgramAnimation.Run(slot, TourianEntranceStatueAnimations.Programs, ref cursor, TourianEntranceStatueFrameDefinitions.ShownFrames.Of);
-        Extensions[slot.SlotIndex].Program = cursor;
+            Position16<RoomPixels> anchor = projectile.Anchor;
+            projectile.Position = projectile.Position.WithWholeX(anchor.X);
+
+            // A decoration stands at its place less how far the statue has sunk, which keeps its pictures on the sinking
+            // statue drawn in the room's background.
+            projectile.Position = projectile.Position.WithWholeY(anchor.Y - statueRoom.StatueOffset);
+        }
     }
 }

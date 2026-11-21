@@ -1,20 +1,19 @@
 using SuperMetroid.Core.Bosses.Artwork;
-using SuperMetroid.Core.Areas;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Areas.Ceres;
-using SuperMetroid.Core.Areas.Maridia;
-using SuperMetroid.Core.Bosses.Ridley;
 using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Enemies.Beetom;
+using SuperMetroid.Core.Enemies.Bull;
 using SuperMetroid.Core.Enemies.Elevator;
 using SuperMetroid.Core.Enemies.Gunship;
 using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Progression;
+using SuperMetroid.Core.Rooms.Artwork;
 using SuperMetroid.Core.Rooms.Backgrounds;
 using SuperMetroid.Core.Rooms.Doors;
-using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Rooms.RoomObjects;
 using SuperMetroid.Core.Rooms.Scrolling;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Poses;
@@ -23,7 +22,7 @@ using SuperMetroid.Core.Saves;
 using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Gameplay;
 using SuperMetroid.Core.Map;
-using SuperMetroid.Core.Fx.PaletteFx;
+using SuperMetroid.Core.Fx.ColourEffects;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.World.RoomStates;
 using SuperMetroid.Core.Samus.Movement;
@@ -31,76 +30,85 @@ using SuperMetroid.Core.Samus.Movement;
 namespace SuperMetroid.Core.World;
 
 /// <summary>
-/// Room loading: saved games and new sessions, cartridge rooms and doors, room setup, palettes, the HUD minimap,
-/// enemies and PLMs of the loaded room.
+/// Room loading: saved games and new sessions, rooms and doors, room setup, colours, the HUD minimap,
+/// enemies and room objects of the loaded room.
 /// </summary>
-[RoomScopeBoundary("Builds each room's scope in the native load order.")]
+[RoomScopeBoundary("Builds each room's scope in the game's load order.")]
 internal sealed class RoomLoader
 {
-    /// <summary>Supplies decoded graphics and palette assets for the room being entered.</summary>
+    /// <summary>Supplies decoded graphics and colour assets for the room being entered.</summary>
     private readonly RuntimeArtwork _artwork;
     /// <summary>Tracks both background layers' scroll positions across door loading.</summary>
     private readonly BackgroundScrollState _backgroundScroll;
-    /// <summary>Receives room and player palette data during a load.</summary>
-    private readonly SnesCgram _cgram;
     /// <summary>Retains controller state needed when a room transition begins.</summary>
-    private readonly ControllerInputState _controller1;
+    private readonly GameplayActionInput _playerActions;
     /// <summary>Publishes the display setup for a newly active room.</summary>
     private readonly GameplayDisplayState _display;
-    /// <summary>Coordinates the native door loader's staged transition states.</summary>
+    /// <summary>Coordinates the door loader's transition steps.</summary>
     private readonly DoorTransitionRunner _doorTransition;
-    /// <summary>The enemy words and installed enemy artwork that outlive each room; each room's enemies are built over it.</summary>
+    /// <summary>The enemy state and installed enemy artwork that outlive each room; each room's enemies are built over it.</summary>
     private readonly EnemySession _enemySession;
 
     /// <summary>The session's installed boss artwork, which each room's bosses read.</summary>
     private readonly BossArtworkBinding _bossArtwork;
 
-    /// <summary>The session's installed area artwork, which each room's area actors read.</summary>
-    private readonly AreaArtworkBinding _areaArtwork;
-    /// <summary>The session's BG tilemap staging, which library-background programs fill.</summary>
-    private readonly Bg2TilemapStaging _bg2TilemapStaging;
     /// <summary>Applies room-scoped visual effects driven by enemies.</summary>
     private readonly EnemyRoomEffects _enemyRoomEffects;
-    /// <summary>Installs escape-specific room behavior when entering the relevant room.</summary>
-    private readonly EscapeRoomEffects _escapeEffects;
     /// <summary>Restores the save slot's accumulated game time.</summary>
     private readonly GameTimeState _gameTime;
     /// <summary>Holds HUD values carried into the loaded room.</summary>
     private readonly HudState _hud;
-    /// <summary>Initializes the HUD presentation after room assets are available.</summary>
-    private readonly GameplayHudSetup _hudSetup;
-    /// <summary>Receives the door IRQ's request to advance the NMI counter.</summary>
+
+    /// <summary>The frame counters: the minimap reads the short one, and a door's scroll restarts it.</summary>
     private readonly FrameClock _clock;
+    /// <summary>Whether the door transition's scroll is restarting the enemies' short update count.</summary>
+    private readonly DoorTransitionFrameCounting _doorFrameCounting;
     /// <summary>Restores the saved controller and movement options.</summary>
     private readonly GameplayOptions _options;
     /// <summary>Holds Samus and her load-time presentation state.</summary>
     private readonly SamusFrameState _player;
-    /// <summary>The session's room scroll allocation; it outlives each room so implicit tables keep the previous room's tail.</summary>
-    private readonly RoomScrollStorage _scrollStorage = new();
-    /// <summary>Constructs room PLMs after persistent state has been restored.</summary>
-    private readonly PlmShotBlockVisuals _shotBlockVisuals;
+    /// <summary>The session's kept scroll cells; they outlive each room, so an implicit layout keeps the previous room's cells past its own.</summary>
+    private readonly ScrollCellsKeptAcrossRooms<RoomScrollState, AreaId> _scrollCells;
+    /// <summary>The installed pictures of the room objects' blocks, which each room's room-object system draws with.</summary>
+    private readonly RoomObjectVisuals _roomObjectVisuals;
     /// <summary>Resets Samus projectiles for the destination room.</summary>
     private readonly BeamChargeState _beamCharge;
+    /// <summary>The runtime's audio requests, which every room system and every Samus built here queue theirs into.</summary>
+    private readonly GameplayAudioRequests _audioRequests;
+    /// <summary>The installed services reproducing Samus's glitch reads, handed to every Samus and projectile system built here.</summary>
+    private readonly SamusOverreadServices _samusOverreads;
+    /// <summary>The installed cells each explicit scroll layout's load writes past the room's screens.</summary>
+    private readonly ScrollCellsPastRoomScreens<RoomScrollState> _scrollCellsPastRoomScreens;
+    /// <summary>
+    /// The session's unauthored Speed Booster cadence, handed to every Samus built here and to every room's enemies, whose
+    /// Ceres Ridley getaway leaves its delays behind.
+    /// </summary>
+    private readonly UnauthoredBoostCadence _unauthoredBoostCadence;
+    /// <summary>
+    /// The camera fractions the previous game left, which the runtime's first room's camera starts from
+    /// (<see cref="CameraFractionsKeptAcrossGames"/>); later rooms carry the outgoing camera's own.
+    /// </summary>
+    private readonly CameraFractionsKeptAcrossGames _cameraFractions;
+    /// <summary>
+    /// The runtime's shared fade step count, handed to every room's enemies, whose backdrop and body fades count their steps
+    /// on it with the runtime's door, death and time-up fades.
+    /// </summary>
+    private readonly SharedFadeStepCount _fadeStepCount;
+    /// <summary>The runtime's camera measure a kicked Yard flies off with, handed to every room's enemies.</summary>
+    private readonly YardKickTrackingDistance _yardKickDistance;
+
+    /// <summary>Initialises each new Samus the loader sets up.</summary>
+    private readonly SamusInitialization _samusInitialization;
     /// <summary>Holds the active room, camera, selected door, and load-station identity.</summary>
     private readonly ActiveRoomState _room;
-    /// <summary>The shared window-register cache each room's Chainsaw callback writes.</summary>
-    private readonly GameplayWindowRegisters _gameplayWindows;
-    /// <summary>The Fireflea state, COLDATA shadows and installed FX artwork each room's layer-3 FX reads.</summary>
-    private readonly RoomFxSession _roomFx;
-    /// <summary>The palette-FX handler state each room's palette FX reads.</summary>
-    private readonly PaletteFxSessionState _paletteFxSession;
+    /// <summary>Whether the colour effects run, and the heat phases, which each room's colour effects read.</summary>
+    private readonly ColourEffectSessionState _colourEffectSession;
     /// <summary>The session owners each room's Tourian statue sequence is built over.</summary>
     private readonly TourianStatueSequenceDependencies _tourianStatueDependencies;
-    /// <summary>Provides persistent event and boss bits used by room-state selectors.</summary>
-    private readonly Bank80SystemState _system;
-    /// <summary>Applies tester inventory overrides after saved state is restored.</summary>
-    private readonly TesterTools _tester;
-    /// <summary>Receives the initial tile and sprite graphics uploads.</summary>
-    private readonly SnesVram _vram;
-    /// <summary>The background character artwork the room binds (#1350).</summary>
-    private readonly BgArtworkBindings _backgrounds;
-    /// <summary>Queues VRAM writes that must occur at the next display boundary.</summary>
-    private readonly VramWriteQueue _vramWrites;
+    /// <summary>Provides persistent events and defeated bosses used by room-state selectors.</summary>
+    private readonly SharedGameState _system;
+    /// <summary>Grants the assisted loadout and resets saved encounters after a save is restored.</summary>
+    private readonly ActiveAssists _assists;
 
 
     /// <summary>Captures the owners of room, player, graphics, and door state used by the loader.</summary>
@@ -108,550 +116,469 @@ internal sealed class RoomLoader
     {
         _artwork = dependencies.Artwork;
         _backgroundScroll = dependencies.BackgroundScroll;
-        _cgram = dependencies.Cgram;
-        _controller1 = dependencies.Controller1;
+        _playerActions = dependencies.PlayerActions;
         _display = dependencies.Display;
         _doorTransition = dependencies.DoorTransition;
         _enemySession = dependencies.EnemySession;
         _bossArtwork = dependencies.BossArtwork;
-        _areaArtwork = dependencies.AreaArtwork;
-        _bg2TilemapStaging = dependencies.Bg2TilemapStaging;
         _enemyRoomEffects = dependencies.EnemyRoomEffects;
-        _escapeEffects = dependencies.EscapeEffects;
         _gameTime = dependencies.GameTime;
         _hud = dependencies.Hud;
-        _hudSetup = dependencies.HudSetup;
+
         _clock = dependencies.Clock;
+        _doorFrameCounting = Ensure.NotNull(dependencies.DoorFrameCounting);
         _options = dependencies.Options;
         _player = dependencies.Player;
-        _shotBlockVisuals = dependencies.ShotBlockVisuals;
+        _roomObjectVisuals = dependencies.RoomObjectVisuals;
         _beamCharge = dependencies.BeamCharge;
+        _audioRequests = Ensure.NotNull(dependencies.AudioRequests);
+        _samusOverreads = Ensure.NotNull(dependencies.SamusOverreads);
+        _scrollCellsPastRoomScreens = Ensure.NotNull(dependencies.ScrollCellsPastRoomScreens);
+        _unauthoredBoostCadence = Ensure.NotNull(dependencies.UnauthoredBoostCadence);
+        _cameraFractions = Ensure.NotNull(dependencies.CameraFractions);
+        _fadeStepCount = Ensure.NotNull(dependencies.FadeStepCount);
+        _yardKickDistance = Ensure.NotNull(dependencies.YardKickDistance);
+        _samusInitialization = Ensure.NotNull(dependencies.SamusInitialization);
         _room = dependencies.Room;
-        _gameplayWindows = dependencies.GameplayWindows;
-        _roomFx = dependencies.RoomFx;
-        _paletteFxSession = dependencies.PaletteFxSession;
+        _colourEffectSession = dependencies.ColourEffectSession;
         _tourianStatueDependencies = dependencies.TourianStatueDependencies;
         _system = dependencies.System;
-        _tester = dependencies.Tester;
-        _vram = dependencies.Vram;
-        _backgrounds = dependencies.Backgrounds;
-        _vramWrites = dependencies.VramWrites;
+        _assists = dependencies.Assists;
+        _scrollCells = RoomScrollGrid.KeepCellsAcrossRooms(_system.StoredExploredMaps);
 
     }
     /// <summary>
-    /// Whether the active door IRQ requests the native NMI-counter reset while state
-    /// $0B waits in <c>LoadMoreThings</c>.
+    /// Where an arriving elevator places Samus, set up on the destination's loading update but applied only once loading
+    /// has reached that enemy's setup (<see cref="IRoomLoadProgress"/>).
     /// </summary>
-    private bool _doorScrollingIrqRequestsNmi;
-    /// <summary>The four-pixel IRQ trajectory retained across atomic room construction.</summary>
-    private DoorOpeningScrollState? _doorOpeningScroll;
-    /// <summary>
-    /// Elevator placement produced by the atomic room load but deferred until the native
-    /// door loader reaches that enemy's initialization slot.
-    /// </summary>
-    private LoaderSamusPlacement? _pendingLoaderSamusPlacement;
-    /// <summary>Source-room PPU scroll retained until door-opening IRQ offsets are installed.</summary>
-    private DoorOpeningPpuScroll? _pendingDoorOpeningPpuScroll;
+    private LoaderSamusPlacement? _elevatorPlacementAwaitingSetup;
 
     /// <summary>
-    /// Executes the data-loading portion of native loading-state $1F: area six, station
-    /// zero, the station-selected room, and its fresh-save state-selection branch.
+    /// Loads a new game: Ceres's starting room, at its elevator, in the state a fresh save chooses.
     /// </summary>
-    public InitialViewportResult InitializeStartingCeresRoom()
+    public RoomScope InitializeStartingCeresRoom()
     {
-        // `InitAndLoadGameData_Async` writes these exact indexes before calling
-        // LoadFromLoadStation. The compiled catalog preserves that general lookup rather
-        // than duplicating the Ceres room/door/placement at this call site.
-        LoadStationEntry station = LoadStationDefinitions.Get(
-            areaIndex: AreaId.Ceres,
-            stationIndex: 0);
-        CartridgeDoorHeader door = station.Door ?? throw new InvalidDataException("The load station has no door.");
-        if (door.DestinationRoom != station.Room)
+        // A new game loads at the Ceres start; the station names the door into its room and the placement.
+        LoadStation station = LoadStationDefinitions.CeresElevator;
+        DoorDefinition door = station.Placement.Door;
+        // A new game loads Ceres before it sets Samus up (InitializeCeresStartSamus): the room is chosen and loads with
+        // the Samus the runtime started with, as initialization leaves her, unless a restored Ceres-elevator save has
+        // already set her up, as the game holds her state through every load. Ceres's room choice reads none of her
+        // equipment, so a new game's Ceres is the one an uninitialized Samus would choose.
+        SelectedRoom room = LoadSelectedRoom(door.DestinationRoom);
+        if (room.Area != AreaId.Ceres)
         {
             throw new InvalidDataException(
-                $"Ceres station room {station.Room?.Name} disagrees with door " +
-                $"{door.Name}'s destination {door.DestinationRoom.Name}.");
+                $"Fresh Ceres station targets {room.Area}, expected {AreaId.Ceres}.");
         }
 
-        CartridgeRoomHeader room = LoadCartridgeRoomHeader(door.DestinationRoom);
-        if (room.AreaIndex != AreaId.Ceres)
-        {
-            throw new InvalidDataException(
-                $"Fresh Ceres station targets area ${(byte)room.AreaIndex:X2}, expected area $06.");
-        }
-
-        return LoadCartridgeRoom(
+        return LoadRoom(
             door,
             room,
-            station.CameraPosition,
+            station.Placement.CameraPosition,
             RoomViewportLoadMode.DisplayInitialViewport,
-            new RoomEntry { LoadStation = station });
+            new RoomEntry.AtStation(station));
     }
 
     /// <summary>
-    /// Restores an existing slot through the cartridge's area/load-station tables and
+    /// Restores an existing save slot at its area's load station and
     /// enters the normal playable state at the station-authored Samus coordinates.
     /// </summary>
     /// <remarks>
-    /// Native startup displays a short front-facing Samus appearance before settling into
-    /// ordinary standing control. That presentation coroutine is not a room-loading
-    /// responsibility, so this method establishes its deterministic endpoint rather than
-    /// replaying guessed timing. Room selection, coordinates, inventory, progression bits,
-    /// enemies, PLMs, graphics, beam upload, and camera all remain cartridge driven.
+    /// The room loads with the save's progress, inventory and position, and Samus starts her front-facing appearance
+    /// with her suit's glow and her control locked; the appearance gives her control back when it ends.
     /// </remarks>
-    public InitialViewportResult InitializeSavedGame(SuperMetroidSaveSlot slot, bool resetBossesOnLoad = false)
+    public RoomScope InitializeSavedGame(SuperMetroidSaveSlot slot)
     {
         Ensure.NotNull(slot);
-        if (slot.Area > byte.MaxValue || slot.SaveStation > byte.MaxValue)
+        LoadStation station = slot.Checkpoint;
+        AreaId requestedArea = station.Area;
+        DoorDefinition door = station.Placement.Door;
+
+        // The save's progress applies before the room is built: the enemies' and room objects' setups, the room's state
+        // and the beam's pictures all read it, so a save past the Morph Ball loads Blue Brinstar as it now is.
+        RestoreSavedPlayerState(slot);
+        _player.Samus.Position = _player.Samus.Position.WithWholeX(station.Placement.SamusPosition.X);
+        _player.Samus.Position = _player.Samus.Position.WithWholeY(station.Placement.SamusPosition.Y);
+        SelectedRoom room = LoadSelectedRoom(door.DestinationRoom);
+        if (room.Area != requestedArea)
         {
             throw new InvalidDataException(
-                $"Save slot {slot.Slot} contains an invalid area/station pair " +
-                $"{slot.Area}:{slot.SaveStation}.");
+                $"Load station {station} targets room area " +
+                $"{room.Area}.");
         }
-
-        AreaId requestedArea = AreaIds.FromCartridge(
-            unchecked((byte)slot.Area),
-            $"Save slot {slot.Slot}");
-        byte stationIndex = unchecked((byte)slot.SaveStation);
-
-        LoadStationEntry station = LoadStationDefinitions.Get(
-            requestedArea,
-            stationIndex);
-        CartridgeDoorHeader door = station.Door ?? throw new InvalidDataException("The load station has no door.");
-        if (door.DestinationRoom != station.Room)
-        {
-            throw new InvalidDataException(
-                $"Load station {requestedArea}:{stationIndex} room {station.Room?.Name} " +
-                $"disagrees with door {door.Name}'s destination " +
-                $"{door.DestinationRoom.Name}.");
-        }
-
-        // Apply progression before room construction. Enemy and PLM initialization query
-        // boss/event/item bytes synchronously, while room-state selection and beam graphics
-        // depend on those same words. In particular, loading a post-Morph-Ball save must not
-        // accidentally construct the untouched new-game version of Blue Brinstar.
-        RestoreSavedPlayerState(slot, resetBossesOnLoad);
-        _player.IntroducedSamus.Position = _player.IntroducedSamus.Position.WithWholeX(station.SamusPosition.X);
-        _player.IntroducedSamus.Position = _player.IntroducedSamus.Position.WithWholeY(station.SamusPosition.Y);
-        CartridgeRoomHeader room = LoadCartridgeRoomHeader(door.DestinationRoom);
-        if (room.AreaIndex != requestedArea)
-        {
-            throw new InvalidDataException(
-                $"Load station {requestedArea}:{stationIndex} targets room area " +
-                $"{room.AreaIndex}.");
-        }
-        InitialViewportResult viewport = LoadCartridgeRoom(
+        RoomScope loaded = LoadRoom(
             door,
             room,
-            station.CameraPosition,
+            station.Placement.CameraPosition,
             RoomViewportLoadMode.DisplayInitialViewport,
-            new RoomEntry { LoadStation = station });
-        // LoadFromLoadStation writes `$1E75 = 1`. Without this room-entry lockout, the
-        // first standing floor probe after loading directly on a save pod immediately
-        // reopens its confirmation message.
-        _room.LoadedScope.Plms.Stations.LockSaveStationForCurrentRoomEntry();
+            new RoomEntry.AtStation(station));
+        // Loading at a save station locks that station until Samus leaves it, so standing on the pod does not reopen
+        // its confirmation message.
+        loaded.RoomObjects.Stations.LockSaveStationForCurrentRoomEntry();
 
-        // Command nine does not begin at its endpoint. It selects a front-facing pose,
-        // frame two/timer three, a suit-specific bank-$8D palette object, and the 360-call
-        // appearance handler before restoring ordinary input.
-        _player.IntroducedSamus.Presentation.LoadSuitPalette(_player.IntroducedSamus, _cgram);
-        SamusPoseMetadata.ApplyZebesStartPoseSetup(_player.IntroducedSamus);
-        SamusPresentation.SetAnimationFrameFromSpecialHandler(_player.IntroducedSamus, frame: 2, timer: 3);
-        _player.IntroducedSamus.LiquidPhysics.RoomIdentity = room.Identity;
-        _player.IntroducedSamus.Presentation.PrimeGraphics(_player.IntroducedSamus);
-        PaletteFxObject loadAppearance =
-            _player.IntroducedSamus.EquippedItems.HasAny(SamusEquipmentFlags.GravitySuit)
-                ? RoomLoadingRomData.GravitySuitLoadPaletteFx
-                : _player.IntroducedSamus.EquippedItems.HasAny(SamusEquipmentFlags.VariaSuit)
-                    ? RoomLoadingRomData.VariaSuitLoadPaletteFx
-                    : RoomLoadingRomData.PowerSuitLoadPaletteFx;
-        _player.BeginLoadAppearance(loadAppearance, NativeCountdown.Start(RoomLoadingRomData.SavedGameAppearanceFrameCount));
-        _room.LoadedScope.PaletteFx.SpawnDefinition(
+        // The Zebes start setup does not begin at its endpoint. It shows Samus facing forward
+        // in her suit's colours at the saved game's appearance (<see cref="SavedGameAppearanceDefinitions"/>)
+        // before restoring ordinary input.
+        SuperMetroid.Core.Samus.Colours.SamusSuitShade.Show(_player.Colours, _player.Samus.EquippedItems);
+        SamusPoseMetadata.ApplyZebesStartPoseSetup(_player.Samus);
+        SamusPresentation.SetAnimationFrameFromMovementOwner(_player.Samus, SamusAnimationFrames.ZebesAppearance,
+            timer: SavedGameAppearanceDefinitions.FirstFrameTimer);
+        ColourEffectId loadAppearance =
+            _player.Samus.EquippedItems.HasAny(SamusEquipmentFlags.GravitySuit)
+                ? SavedGameAppearanceDefinitions.GravitySuitGlow
+                : _player.Samus.EquippedItems.HasAny(SamusEquipmentFlags.VariaSuit)
+                    ? SavedGameAppearanceDefinitions.VariaSuitGlow
+                    : SavedGameAppearanceDefinitions.PowerSuitGlow;
+        _player.BeginLoadAppearance(SavedGameAppearanceDefinitions.FrameCount);
+        loaded.ColourEffects.Start(
             loadAppearance,
-            _player.IntroducedSamus.EquippedItems,
-            _system.HasAnyBossBits(room.AreaIndex, BossBits.AreaMiniBoss));
-        _player.IntroducedSamus.Control.LockHandlers();
-        _player.PreviousMovementTypeForXray = SamusPoseMetadata.ReadMovementType(_player.IntroducedSamus);
+            _player.Samus.EquippedItems,
+            _system.HasDefeatedAnyOf(room.Area, DefeatedBosses.AreaMiniBoss));
+        _player.Samus.Control.LockOutPlayer();
+        _player.PreviousMovementTypeForXray = SamusPoseMetadata.ReadMovementType(_player.Samus);
         _player.GroundedSamusMovementEnabled = false;
-        return viewport;
+        return loaded;
     }
+
+    /// <summary>Initialises a new Samus (<see cref="SamusInitialization"/>).</summary>
+    internal SamusState InitializeSamus() => _samusInitialization.Initialize();
 
     /// <summary>
     /// Restores the player and persistent mirror before selecting rooms or a saved
     /// cinematic. A Ceres-destruction checkpoint has no playable Ceres room to load;
     /// its inventory must nevertheless survive into the Zebes landing sequence.
     /// </summary>
-    internal void RestoreSavedPlayerState(SuperMetroidSaveSlot slot, bool resetBossesOnLoad = false)
+    internal void RestoreSavedPlayerState(SuperMetroidSaveSlot slot)
     {
         Ensure.NotNull(slot);
-        _player.Samus = new SamusState
-        {
-            Mode7QueueResidue = _enemySession.Mode7QueueResidue,
-            Pose = SamusPoseId.FacingRightNormalPose,
-            AnimationFrame = 0,
-        };
-        _artwork.BindSamusPalettePresentation();
+        SamusState samus = InitializeSamus();
+        samus.Pose = SamusPoseId.FacingRightNormalPose;
+        samus.AnimationFrame = SamusAnimationDelays.AnimationForPose(samus.Pose).Start;
+        _player.Samus = samus;
         slot.ApplyTo(_player.Samus, _system);
-        if (resetBossesOnLoad) _tester.ResetSavedEncounters();
-        _tester.ApplyTesterInventory();
-        // $91:E00D clears both persisted HUD selection words after mirror restore.
-        // Otherwise the arm-cannon cover can leak into the front-facing load pose.
-        _player.Samus.SelectedHudItem = HudItem.Beam;
-        _player.Samus.AutoCancelHudItemIndex = HudItem.Beam;
+        // Loading the save sets the stored explored maps from it; the live map is loaded only at file select.
+        StoredExploredMapLoads.LoadFile(_system.StoredExploredMaps, slot.Progression);
+        _assists.ResetSavedEncounters();
+        _assists.GrantLoadoutToNewSamus(samus);
+        // Loading a save selects the beam again, whatever the save held, so the front-facing load pose shows no
+        // weapon's arm cannon.
+        _player.Samus.SelectBeam();
+        // The save holds the player's controls and options; loading it restores them.
         _options.ControllerBindings = slot.ControllerBindings;
         _options.MoonwalkEnabled = slot.MoonwalkEnabled;
         _options.IconCancelEnabled = slot.IconCancelEnabled;
-        _gameTime.Load(slot.GameTimeFrames, slot.GameTimeSeconds,
-            slot.GameTimeMinutes, slot.GameTimeHours);
+        _gameTime.Load(slot.GameTime);
     }
 
     /// <summary>
-    /// Executes loading state <c>$06</c>'s special <c>loading_game_state=$22</c> branch:
-    /// Crateria area zero, load-station eighteen, with the airborne Landing Site gunship.
+    /// Loads the game's arrival on Zebes after Ceres:
+    /// Crateria, the Zebes arrival, with the airborne Landing Site gunship.
     /// </summary>
-    public InitialViewportResult InitializePostCeresZebesRoom()
+    public void InitializePostCeresZebesRoom()
     {
-        SamusState carried = _player.Samus
-            ?? throw new InvalidOperationException(
-                "The Ceres escape must retain its live Samus state through the cinematic.");
+        // The Ceres escape keeps its live Samus through the cinematic.
+        SamusState carried = _player.Samus;
 
-        // `$82:8057` InitializeSamus clears all of Samus RAM, including the speeds and pose
+        // Initializing Samus clears all of her state, including the speeds and pose
         // state the escape left behind; only the inventory below it survives. The player is
-        // the same one, so a tester grant already applied to her is not repeated.
-        // $91:E12F clears Pose; the port's constructor defaults to the right-facing pose.
-        var samus = new SamusState { Mode7QueueResidue = _enemySession.Mode7QueueResidue, Pose = 0, AnimationFrame = 0 };
-        samus.CopyInventoryFrom(carried);
+        // the same one, so a loadout already granted to her is not granted again.
+        // Initialization faces Samus forward in the Power Suit.
+        SamusState samus = InitializeSamus();
+        samus.Pose = SamusPoseId.ForwardFacingPowerSuitPose;
+        samus.AnimationFrame = SamusAnimationDelays.AnimationForPose(samus.Pose).Start;
+        samus.Inventory = carried.Inventory;
         _player.Samus = samus;
-        _tester.CarryInventoryGrant(carried, samus);
-        _artwork.BindSamusPalettePresentation();
+        _assists.CarryLoadoutGrant(carried, samus);
 
-        // `$82:8038-$8048` assigns these indexes immediately before LoadFromLoadStation.
-        // Station eighteen is a cutscene-only entry high above Landing Site; station zero
-        // is not selected until GunshipTop_7 finishes the landing and performs the save.
-        LoadStationEntry station = LoadStationDefinitions.Get(
-            areaIndex: AreaId.Crateria,
-            stationIndex: 18);
-        CartridgeDoorHeader door = station.Door ?? throw new InvalidDataException("The load station has no door.");
-        if (door.DestinationRoom != station.Room)
+        // The arrival on Zebes is a cutscene-only entry high above Landing Site; the gunship is
+        // not the checkpoint until the gunship's landing finishes and performs the save.
+        LoadStation station = LoadStationDefinitions.ZebesArrival;
+        DoorDefinition door = station.Placement.Door;
+        SelectedRoom room = LoadSelectedRoom(door.DestinationRoom);
+        if (room.Area != AreaId.Crateria)
         {
             throw new InvalidDataException(
-                $"Post-Ceres station room {station.Room?.Name} disagrees with " +
-                $"door {door.Name}'s destination {door.DestinationRoom.Name}.");
+                $"Post-Ceres station {station} targets area {room.Area}, expected Crateria.");
         }
 
-        CartridgeRoomHeader room = LoadCartridgeRoomHeader(door.DestinationRoom);
-        if (room.AreaIndex != AreaId.Crateria)
-        {
-            throw new InvalidDataException(
-                $"Post-Ceres station eighteen targets area {room.AreaIndex}, expected Crateria.");
-        }
-
-        // CADF refilled health on the preceding cinematic frame; $91:E164 then seeds the
-        // hurt check from it. The $22 branch locks Samus's state handlers.
+        // The cinematic refilled health on the preceding frame; the Ceres start then seeds the
+        // hurt check from it. The Ceres start's control setup locks the player out.
         samus.Health = samus.MaxHealth;
         samus.PreviousHealthForHurtCheck = samus.Health;
-        samus.Kinematics.Position = samus.Kinematics.Position.WithX(new SnesFixedPosition(station.SamusPosition.X, 0)).WithY(new SnesFixedPosition(station.SamusPosition.Y, 0));
-        samus.Control.LockHandlers();
+        samus.Kinematics.Position = samus.Kinematics.Position.WithX(FixedCoordinate.FromWhole(station.Placement.SamusPosition.X)).WithY(FixedCoordinate.FromWhole(station.Placement.SamusPosition.Y));
+        samus.Control.LockOutPlayer();
 
-        // The special loader still executes the normal room-object teardown before it
-        // constructs Landing Site. CeresElevatorArrival models two bank-$86 projectiles
-        // of the abandoned station room, so Landing Site's scope ends them; retaining them
-        // would let their delayed Y=$0048 completion overwrite the Samus position currently
-        // carried by the gunship.
-        InitialViewportResult viewport = LoadCartridgeRoom(
+        // The arrival moves the game to Crateria and loads the live explored map from
+        // Crateria's stored one before the room loads.
+        _system.StoredExploredMaps.LoadLiveMap(AreaId.Crateria);
+
+        // Arriving on Zebes ends the Ceres room's objects and projectiles before Landing Site loads, the two of the Ceres
+        // elevator's arrival among them, so the gunship alone carries Samus.
+        _ = LoadRoom(
             door,
             room,
-            station.CameraPosition,
+            station.Placement.CameraPosition,
             RoomViewportLoadMode.DisplayInitialViewport,
-            new RoomEntry { GunshipScenario = GunshipLoadScenario.EscapingCeres, LoadStation = station });
-        samus.Presentation.LoadSuitPalette(samus, _cgram);
+            new RoomEntry.AtStation(station, GunshipLoadScenario.EscapingCeres));
+        SuperMetroid.Core.Samus.Colours.SamusSuitShade.Show(_player.Colours, samus.EquippedItems);
         SamusPoseMetadata.RefreshCollisionRadii(samus);
         SamusPresentation.InitializeAnimation(samus);
-        samus.LiquidPhysics.RoomIdentity = room.Identity;
-        samus.Presentation.PrimeGraphics(samus);
         _player.PreviousMovementTypeForXray = SamusPoseMetadata.ReadMovementType(samus);
         _player.GroundedSamusMovementEnabled = false;
-        return viewport;
     }
 
     /// <summary>
-    /// True after bank-$94's type-$9 handler has selected a normal destination door and
-    /// before the frontend's states $09-$0B consume it.
+    /// Takes one update of the source room's alignment at the start of a door transition. Horizontal doors move the
+    /// camera's Y toward the nearest screen boundary; vertical doors move X, one pixel per update: a camera past the middle
+    /// of its screen moves on to the next screen's edge and one before it back to its own, so one pixel either side of
+    /// the boundary reaches it in one step.
     /// </summary>
-    public bool HasPendingDoorTransition => _room.LevelData?.PendingDoorTransition is not null;
-
-    /// <summary>The unconsumed bank-$83 door selected by the type-$9 collision handler.</summary>
-    public CartridgeDoorHeader? PendingDoorTransition => _room.LevelData?.PendingDoorTransition;
-
-    /// <summary>
-    /// Runs one <c>$82:E310</c> source-room alignment call. Horizontal doors converge the
-    /// camera Y low byte; vertical doors converge X. Signed low-byte motion deliberately
-    /// takes <c>$FF -> $00</c> and <c>$01 -> $00</c> in one-pixel steps.
-    /// </summary>
-    /// <returns>True only when the relevant low byte was already zero on entry.</returns>
-    public bool AlignPendingDoorCameraOnePixel()
+    /// <param name="door">The door the transition goes through.</param>
+    /// <param name="loaded">The loaded room the step acts on.</param>
+    /// <returns>True only when the camera already lay on that screen boundary on entry.</returns>
+    public bool AlignDoorCameraOnePixel(DoorDefinition door, RoomScope loaded)
     {
-        CartridgeDoorHeader door = PendingDoorTransition
-            ?? throw new InvalidOperationException("No pending door exists to align.");
-        if (_room.Camera is null)
-            throw new InvalidOperationException("Door alignment requires an active camera.");
+        Ensure.NotNull(door);
+        ScrollBoundaryCamera camera = loaded.Camera;
 
         DoorCameraAlignmentState alignment = DoorCameraAlignmentState.Step(
             door.Orientation.Direction,
-            _room.Camera.PixelPosition);
+            camera.PixelPosition);
         if (alignment.Completed)
             return true;
 
-        // $82:E327-$E340 INC/DEC the whole layer-one word only; fractions, the ideal
+        // The alignment increments or decrements the whole camera position only; fractions, the ideal
         // camera position and Samus's previous position are untouched.
-        _room.Camera.SetDoorTransitionPosition(alignment.CameraPosition);
+        camera.SetDoorTransitionPosition(alignment.CameraPosition);
 
-        // CalculateLayer2PosAndScrollsWhenScrolling updates the PPU mirrors on every
+        // The game updates the background's position and scroll on every
         // convergence step; the gameplay scroll owner performs the same parallax math.
-        _backgroundScroll.Layer1Position = _room.Camera.PixelPosition;
-        _backgroundScroll.StepScrolling();
+        _backgroundScroll.ForegroundPosition = camera.PixelPosition;
+        _backgroundScroll.StepScrolling(timeIsFrozen: false);
         return false;
     }
 
     /// <summary>
-    /// The axis aligned by $82:E310, perpendicular to travel: right/left converge camera Y,
-    /// while down/up converge camera X. This literal branch matters because aligning the
-    /// travel axis instead moves a horizontal door frame by a tile row while its room
-    /// scroll is being staged.
+    /// The axis the door aligns the camera on, across its direction of travel: right and left doors align the camera's
+    /// Y, down and up doors its X, so the door frame stays where it is while the room's scroll is placed.
     /// </summary>
     internal static bool DoorTransitionAlignsX(DoorDirection direction) => direction.IsVertical();
 
-    /// <summary>Whether the pending door's destination room header selects the isolated door transition.</summary>
-    public bool PendingDoorDestinationUsesIsolatedDoorTransition => PendingDoorTransition is { } door
-        ? LoadCartridgeRoomHeader(door.DestinationRoom).UsesIsolatedDoorTransition
-        : throw new InvalidOperationException("No pending door destination exists.");
+    /// <summary>Whether <paramref name="door"/>'s destination room definition selects the isolated door transition.</summary>
+    /// <param name="door">The door the transition goes through.</param>
+    public bool DestinationUsesIsolatedDoorTransition(DoorDefinition door) =>
+        LoadSelectedRoom(Ensure.NotNull(door).DestinationRoom).UsesIsolatedDoorTransition;
 
     /// <summary>
-    /// Applies the layer designation shared by start, horizontal, and vertical door IRQs.
-    /// BG2 is always disabled; BG1 is also disabled when either adjacent room requests the
-    /// cartridge's CRE transition path.
+    /// Chooses the layers a door transition shows below the HUD for its whole scroll. The
+    /// background layer is always hidden; the foreground is hidden too when either room
+    /// selects the isolated door transition.
     /// </summary>
     [IndependentFlag("Whether the source and destination rooms are isolated are independent room properties.")]
-    internal void BeginDoorTransitionIrqDisplay(bool sourceIsolated, bool destinationIsolated)
+    internal void BeginDoorTransitionDisplay(bool sourceIsolated, bool destinationIsolated)
     {
-        if (_room.DoorTransitionMainScreenLayers is not null)
-            throw new InvalidOperationException("Door-transition IRQ display is already active.");
-
-        bool suppressBg1 = sourceIsolated || destinationIsolated;
-        _room.DoorTransitionMainScreenLayers = suppressBg1
-            ? SnesMainScreenLayers.Obj
-            : SnesMainScreenLayers.Bg1 | SnesMainScreenLayers.Obj;
+        bool suppressForeground = sourceIsolated || destinationIsolated;
+        _room.DoorTransitionShownLayers = suppressForeground
+            ? ScreenLayers.Sprites
+            : ScreenLayers.Foreground | ScreenLayers.Sprites;
     }
 
-    /// <summary>Returns main-screen ownership to the room's ordinary gameplay IRQ.</summary>
-    internal void EndDoorTransitionIrqDisplay()
+    /// <summary>Returns the screen to the destination room's ordinary layers.</summary>
+    internal void EndDoorTransitionDisplay()
     {
-        if (_room.DoorTransitionMainScreenLayers is null)
-            throw new InvalidOperationException("Door-transition IRQ display is not active.");
-        // The final door scanout still uses the installed end-drawing command;
-        // the new gameplay IRQ takes ownership on the following frame.
-        PublishDoorScrollingIrqNmiRequest();
-        _room.DoorTransitionMainScreenLayers = null;
-        _doorScrollingIrqRequestsNmi = false;
-    }
-
-    /// <summary>Publishes the door scanout's end-of-drawing IRQ, which clears the 8-bit frame counter ($80:97BA/$9823).</summary>
-    internal void PublishDoorScrollingIrqNmiRequest()
-    {
-        if (_doorScrollingIrqRequestsNmi) _clock.ClearCounter8ForDoorIrq();
+        // The update that hands the screen back still counts as a scrolling update; the
+        // room's ordinary display takes over on the following frame.
+        RestartShortCounterDuringDoorScroll();
+        _room.DoorTransitionShownLayers = null;
+        _doorFrameCounting.EndScroll();
     }
 
     /// <summary>
-    /// Publishes setup's Samus displacement before destination-coordinate rebasing.
-    /// The later atomic room constructor uses the captured pre-setup coordinates.
+    /// Restarts the enemies' short update count on an update of the door scroll, from the update that places Samus for
+    /// the destination's
+    /// loading on (<see cref="DoorTransitionFrameCounting"/>); enemies and projectiles that read the counter see the
+    /// restart.
     /// </summary>
-    internal void ApplyDoorScrollingSetupMovement()
+    internal void RestartShortCounterDuringDoorScroll()
     {
-        CartridgeDoorHeader door = PendingDoorTransition
-            ?? throw new InvalidOperationException("No pending door destination exists.");
-        if (_player.Samus is null)
-            throw new InvalidOperationException("Door scrolling requires Samus.");
-        _player.Samus.Position = DoorOpeningScrollState.ApplySetupMovement(door, _player.Samus.Position);
-        PublishDoorCameraPosition(DoorOpeningScrollState.GetSetupCamera(door));
+        if (_doorFrameCounting.RestartsShortCounter) _clock.RestartShortCounter();
     }
 
     /// <summary>
-    /// <c>$82:E37F</c>: the door's room-setup step runs <c>$88:82C1</c>, whose BG34NBA=$04 returns the HUD's characters
-    /// to word $4000 before the destination's tiles upload. Kraid's room moves them to $2000, which those tiles
-    /// overwrite; selecting the base only with the destination drew one frame of room tiles as the HUD (#1428).
+    /// Moves Samus and the camera by the door scroll's first movement, before her position is rebased into the destination;
+    /// the destination's load starts the scroll from where she stood before this movement.
     /// </summary>
-    internal void SelectDoorDestinationHudCharacterBase() => _hudSetup.SelectGameplayHudCharacterBase();
-
-    /// <summary>Rebases Samus and publishes the first moving IRQ during tile loading.</summary>
-    internal void PlaceSamusForDoorTileLoading()
+    /// <param name="door">The door the transition goes through.</param>
+    /// <param name="loaded">The loaded room the step acts on.</param>
+    internal void ApplyDoorScrollingSetupMovement(DoorDefinition door, RoomScope loaded)
     {
-        CartridgeDoorHeader door = PendingDoorTransition
-            ?? throw new InvalidOperationException("No pending door destination exists.");
-        if (_player.Samus is null || _room.Camera is null)
-            throw new InvalidOperationException("Door tile loading requires Samus and camera.");
-        FixedPosition<RoomPixels> position = DoorOpeningScrollState.RebaseSamus(door, _player.Samus.Position);
-        _room.Camera.PublishDoorSamusPosition(position.Whole);
-        _player.Samus.Position = DoorOpeningScrollState.AdvanceSamus(door, position);
+        Ensure.NotNull(door);
+        SamusState samus = _player.Samus;
+        samus.Position = DoorOpeningScrollState.ApplySetupMovement(door, samus.Position);
+        PublishDoorCameraPosition(DoorOpeningScrollState.GetSetupCamera(door), loaded);
+    }
+
+
+    /// <summary>Rebases Samus and publishes the scroll's first moving step during the destination's loading.</summary>
+    /// <param name="door">The door the transition goes through.</param>
+    /// <param name="loaded">The loaded room the step acts on.</param>
+    internal void PlaceSamusForDestinationLoading(DoorDefinition door, RoomScope loaded)
+    {
+        Ensure.NotNull(door);
+        SamusState samus = _player.Samus;
+        ScrollBoundaryCamera camera = loaded.Camera;
+        FixedPosition<RoomPixels> position = DoorOpeningScrollState.RebaseSamus(door, samus.Position);
+        camera.PublishDoorSamusPosition(position.Whole);
+        samus.Position = DoorOpeningScrollState.AdvanceSamus(door, position);
         DoorDirection direction = door.Orientation.Direction;
-        short delta = direction is DoorDirection.Right or DoorDirection.Down ? (short)4 : (short)-4;
-        bool vertical = direction.IsVertical();
-        Offset16<RoomPixels> firstStep = vertical ? new(0, delta) : new(delta, 0);
-        PublishDoorCameraPosition(DoorOpeningScrollState.GetSetupCamera(door) + firstStep);
-        _room.Camera.PublishDoorSamusTravelAxis(vertical, _player.Samus.Position.Whole);
-        _doorScrollingIrqRequestsNmi = true;
-        PublishDoorScrollingIrqNmiRequest();
+        PublishDoorCameraPosition(DoorOpeningScrollState.GetSetupCamera(door) + DoorOpeningScrollState.LayerStep<RoomPixels>(direction), loaded);
+        camera.PublishDoorSamusTravelAxis(direction.TravelAxis(), samus.Position.Whole);
+        _doorFrameCounting.BeginScroll();
+        RestartShortCounterDuringDoorScroll();
     }
 
     /// <summary>
-    /// Rewinds an atomically loaded destination to the position established by
-    /// <c>DoorTransitionScrollingSetup</c> and <c>PlaceSamusLoadTiles</c>.
+    /// Starts the door's opening scroll in the loaded destination from where the scroll's first movement and Samus's
+    /// placement for the destination's loading left it.
     /// </summary>
     /// <remarks>
-    /// The room constructor necessarily loads tiles, PLMs, FX, and enemies in one host
-    /// operation. Native code performs those operations while the door-opening IRQ is
-    /// already active. Capturing the source fixed coordinates before that constructor and
-    /// rewinding only the four IRQ-owned coordinate pairs preserves the same observable
-    /// trajectory without pretending the loader itself is incremental.
+    /// The destination's blocks, room objects, FX and enemies are set up on its loading update, while the door's scroll is
+    /// already moving: the scroll starts from Samus's place in the source room and takes the steps it took while loading
+    /// ran, so Samus, the camera and both layers follow the same path; how far loading had progressed on each scroll update
+    /// is <see cref="IRoomLoadProgress"/>'s.
     /// </remarks>
-    internal void BeginDoorOpeningScroll(
-        CartridgeDoorHeader door,
+    /// <param name="door">The door the transition goes through.</param>
+    /// <param name="sourceSamus">Samus's place in the source room, which the scroll starts from.</param>
+    /// <param name="sourceScroll">What the source room showed as its destination's load began.</param>
+    /// <param name="loaderProgress">How far the destination's load has progressed on each scroll update.</param>
+    /// <param name="completedLoadingScrollUpdates">The scroll updates the destination's load already took.</param>
+    /// <param name="loaded">The loaded room the step acts on.</param>
+    /// <returns>The scroll, which the transition holds until <see cref="FinishDoorOpeningScroll"/>.</returns>
+    internal DoorOpeningScrollState BeginDoorOpeningScroll(
+        DoorDefinition door,
         FixedPosition<RoomPixels> sourceSamus,
-        IDoorLoaderProgressSource loaderProgress,
-        int completedLoadingIrqSteps = 0)
+        DoorOpeningSourceView sourceScroll,
+        IRoomLoadProgress loaderProgress,
+        int completedLoadingScrollUpdates,
+        RoomScope loaded)
     {
-        if (_room.Camera is null || _player.Samus is null)
-            throw new InvalidOperationException("A loaded destination and Samus are required.");
-        if (_doorOpeningScroll is not null)
-            throw new InvalidOperationException("A door-opening scroll is already active.");
-        if (_room.LoadedScope.Enemies.Elevator.ConsumeElevatorArrivalPlacementSlot() is int placementSlot)
-            _pendingLoaderSamusPlacement = new LoaderSamusPlacement(placementSlot, _player.Samus.Position.Whole);
+        SamusState samus = _player.Samus;
+        ScrollBoundaryCamera camera = loaded.Camera;
+        if (loaded.Enemies.Elevator.ArrivalElevator is { } elevator)
+            _elevatorPlacementAwaitingSetup = new LoaderSamusPlacement(elevator, samus.Position.Whole);
 
-        _doorOpeningScroll = DoorOpeningScrollState.Create(
+        DoorOpeningScrollState scroll = DoorOpeningScrollState.Create(
             door,
             sourceSamus,
-            _room.Camera.PixelPosition,
-            _backgroundScroll.Layer2Position,
-            _player.Samus.Position);
+            camera.PixelPosition,
+            _backgroundScroll.BackgroundPosition);
         DoorDirection direction = door.Orientation.Direction;
-        DoorOpeningPpuScroll sourceScroll = _pendingDoorOpeningPpuScroll
-            ?? throw new InvalidOperationException(
-                "Door-opening scroll lost the source-room PPU scroll snapshot.");
-        // The offsets derive from the layer-one words staged before setup's first call:
-        // horizontal setups had not yet taken their four-pixel step, and up's
-        // FixDoorsMovingUp path stages layer one five (layer two four) pixels lower.
-        Offset16<RoomPixels> layer1Staging = direction switch
-        {
-            DoorDirection.Right => new(-4, 0),
-            DoorDirection.Left => new(4, 0),
-            DoorDirection.Down => Offset16<RoomPixels>.Zero,
-            DoorDirection.Up => new(0, 5),
-            _ => throw new InvalidOperationException($"Undefined door direction {direction}."),
-        };
-        Position16<RoomPixels> stagedLayer1 = _doorOpeningScroll.CameraPosition + layer1Staging;
-        Position16<RoomPixels> retainedBg1Scroll = direction == DoorDirection.Down
-            ? sourceScroll.Bg1Scroll + new Offset16<RoomPixels>(0, 1)
-            : sourceScroll.Bg1Scroll;
-        _backgroundScroll.ConfigureDoorOpeningOffsets(retainedBg1Scroll, stagedLayer1);
-        _pendingDoorOpeningPpuScroll = null;
-        // The source screen stays where it was while the destination scrolls in around it.
-        _room.DoorSourceBackground = RoomDoorBackground.Begin(sourceScroll.SourceBackground, sourceScroll.Bg1Scroll.AsBgPlaneScroll());
-        PublishDoorOpeningLayers(_doorOpeningScroll);
-        // Each native directional setup immediately invokes its first DoorTransition_*
-        // step, which recomputes the scroll registers from the already-advanced layer
-        // positions. Down's frame-zero probe restores the registers it moved, so only the
-        // horizontal and upward setups leave new registers behind.
+        // The offsets derive from where the foreground stands before setup's first update.
+        Position16<RoomPixels> openingForeground = scroll.CameraPosition +
+            Ensure.Listed(DoorOpeningScrollDefinitions.OpeningForegroundOffsets, direction);
+        _backgroundScroll.BeginDoorOpeningViews(openingForeground);
+        // The source screen stays where it was on the screen, lying where the destination's view begins, while the
+        // destination scrolls in around it.
+        _room.DoorSourceBackground = RoomDoorBackground.Begin(sourceScroll.SourceForeground, sourceScroll.ForegroundScroll.AsPlaneScroll(),
+            openingForeground.AsPlaneScroll(), direction == DoorDirection.Down);
+        PublishDoorOpeningLayers(scroll, loaded);
+        // Each directional setup immediately takes its first step, which recomputes the
+        // layer scrolls from the already-advanced layer positions. Down's first update
+        // restores the scrolls it moved, so only the horizontal and upward setups leave
+        // new scrolls behind.
         if (direction != DoorDirection.Down)
-            _backgroundScroll.CalculateScrollRegisters();
-        _player.Samus.Position = _doorOpeningScroll.SamusPosition;
-        _room.Camera.PublishDoorSamusPosition(_player.Samus.Position.Whole);
-        // Recreate the VRAM producer requests for IRQ progress already published
-        // before the atomic destination load. Those steps do not consume more input.
-        for (int step = 0; step < completedLoadingIrqSteps; step++)
-            StepDoorOpeningScroll(loaderProgress);
+            _backgroundScroll.CalculateLayerScrolls();
+        samus.Position = scroll.SamusPosition;
+        camera.PublishDoorSamusPosition(samus.Position.Whole);
+        // The scroll takes the steps it took while the destination loaded; they read no input.
+        for (int step = 0; step < completedLoadingScrollUpdates; step++)
+            StepDoorOpeningScroll(scroll, loaderProgress, loaded);
+        return scroll;
     }
 
     /// <summary>
-    /// Runs one <c>Irq_FollowDoorTransition</c> coordinate update. True means the IRQ set
-    /// bit $8000 in <c>door_transition_flag</c> on this call.
+    /// Runs one update of the door's scroll. True means this update finished the scroll.
     /// </summary>
-    internal bool StepDoorOpeningScroll(IDoorLoaderProgressSource loaderProgress)
+    /// <param name="state">The door's opening scroll.</param>
+    /// <param name="loaderProgress">How far the destination's load has progressed.</param>
+    /// <param name="loaded">The loaded room the step acts on.</param>
+    internal bool StepDoorOpeningScroll(DoorOpeningScrollState state, IRoomLoadProgress loaderProgress, RoomScope loaded)
     {
-        DoorOpeningScrollState state = _doorOpeningScroll
-            ?? throw new InvalidOperationException("No door-opening scroll is active.");
-        if (_room.Camera is null || _player.Samus is null)
-            throw new InvalidOperationException("Door-opening scroll lost its room actors.");
+        Ensure.NotNull(state);
+        SamusState samus = _player.Samus;
+        ScrollBoundaryCamera camera = loaded.Camera;
         bool completed = state.Advance();
-        PublishDoorOpeningLayers(state);
-        // The IRQ recomputes the scroll registers after each four-pixel step, except
-        // during an upward door's first frames.
-        if (state.RecalculatesScrollAfterAdvance)
-            _backgroundScroll.CalculateScrollRegisters();
+        PublishDoorOpeningLayers(state, loaded);
+        // Each scroll step recomputes the layer scrolls, so the layers show where the camera stands on every update
+        // (#2573).
+        _backgroundScroll.CalculateLayerScrolls();
 
         if (completed)
         {
-            // `$80:AE4E` calls the direction routine first. That routine performs the
-            // last `$80:A3A0` register calculation using the stepped coordinates.
-            // The wrapper then snaps only layer one to the exact destination without
-            // recalculating PPU scroll.
-            state.SnapLayerOneToDestination();
-            PublishDoorCameraPosition(state.CameraPosition);
+            // The final directional step has already recalculated the layer scrolls from
+            // the stepped coordinates; only the camera snaps to the exact destination,
+            // without another scroll calculation.
+            state.SnapCameraToDestination();
+            PublishDoorCameraPosition(state.CameraPosition, loaded);
         }
-        // The IRQ runs at the start of the update; the loader's main-thread work follows.
-        if (_pendingLoaderSamusPlacement is { } placement)
+        // The scroll moves at the start of the update; room loading's progress follows.
+        if (_elevatorPlacementAwaitingSetup is { } placement)
         {
-            if (loaderProgress.HasInitializedEnemySlot(placement.EnemySlot))
+            if (loaderProgress.HasInitialized(placement.Elevator))
             {
                 state.PlaceSamusOnElevator(placement.Position);
-                _pendingLoaderSamusPlacement = null;
+                _elevatorPlacementAwaitingSetup = null;
             }
             else if (completed)
             {
                 throw new InvalidDataException(
-                    $"The door scroll finished before the loader initialized elevator slot {placement.EnemySlot}.");
+                    $"The door scroll finished before the loader initialized the arriving elevator in place {placement.Elevator.Ordinal}.");
             }
         }
-        _room.LoadedScope.Enemies.LoaderHooks.CompleteRinkaLoaderTimeCameraReads(loaderProgress.HasInitializedEnemySlot, _room.Camera.PixelPosition);
-        if (completed && _room.LoadedScope.Enemies.LoaderHooks.HasDeferredRinkaLoaderTimeCameraReads)
-            throw new InvalidDataException("The door scroll finished before the loader initialized every special Rinka.");
-        _player.Samus.Position = state.SamusPosition;
-        _room.Camera.PublishDoorSamusTravelAxis(state.Direction.IsVertical(), _player.Samus.Position.Whole);
+        loaded.Enemies.LoaderHooks.CompleteLoaderTimeCameraReads(loaderProgress.InitializedPlaces(), camera.PixelPosition);
+        if (completed && loaded.Enemies.LoaderHooks.HasDeferredLoaderTimeCameraReads)
+            throw new InvalidDataException("The door scroll finished before the loader initialized every enemy whose setup reads its camera.");
+        samus.Position = state.SamusPosition;
+        camera.PublishDoorSamusTravelAxis(state.Direction.TravelAxis(), samus.Position.Whole);
         return completed;
     }
 
     /// <summary>
-    /// Publishes the IRQ-owned layer-one and layer-two words to the camera (whose fraction
-    /// words the IRQ never writes) and to the background-scroll owner.
+    /// Publishes the scroll's camera and second-layer positions to the camera (whose
+    /// fractions the scroll never writes) and to the background-scroll owner.
     /// </summary>
-    private void PublishDoorOpeningLayers(DoorOpeningScrollState state)
+    private void PublishDoorOpeningLayers(DoorOpeningScrollState state, RoomScope loaded)
     {
-        PublishDoorCameraPosition(state.CameraPosition);
-        _backgroundScroll.Layer2Position = state.Layer2Position;
+        PublishDoorCameraPosition(state.CameraPosition, loaded);
+        _backgroundScroll.BackgroundPosition = state.BackgroundPosition;
     }
 
-    /// <summary>Publishes a door-owned layer-one position to both the camera and the scroll owner.</summary>
-    private void PublishDoorCameraPosition(Position16<RoomPixels> camera)
+    /// <summary>Publishes a door-owned camera position to both the camera and the scroll owner.</summary>
+    private void PublishDoorCameraPosition(Position16<RoomPixels> camera, RoomScope loaded)
     {
-        _room.LoadedCamera.SetDoorTransitionPosition(camera);
-        _backgroundScroll.Layer1Position = camera;
+        loaded.Camera.SetDoorTransitionPosition(camera);
+        _backgroundScroll.ForegroundPosition = camera;
     }
 
     /// <summary>
-    /// Applies <c>$82:E544</c>'s horizontal eight-pixel alignment after the
-    /// post-scroll NMI, before the music wait and the later narrow-door nudges.
+    /// Applies the horizontal eight-pixel doorway alignment on the update after the
+    /// scroll ends, before the music wait and the later narrow-door nudges.
     /// </summary>
-    internal void AlignSamusAfterDoorLoading()
+    /// <param name="state">The door's opening scroll, which has finished.</param>
+    internal void AlignSamusAfterDoorLoading(DoorOpeningScrollState state)
     {
-        DoorOpeningScrollState state = _doorOpeningScroll
-            ?? throw new InvalidOperationException("No door-opening scroll is active.");
-        if (state.RemainingFrames != 0 || _player.Samus is null)
+        Ensure.NotNull(state);
+        if (state.Scroll.IsRunning)
             throw new InvalidOperationException("Door loading has not finished scrolling.");
+        SamusState samus = _player.Samus;
         switch (state.Direction)
         {
             case DoorDirection.Right:
-                _player.Samus.Position = _player.Samus.Position.WithWholeX(unchecked((ushort)(_player.Samus.Position.X.Whole | (7))));
+                samus.Position = samus.Position.WithWholeX(RoomGridConversions.HalfBlockEnd(samus.Position.X.Whole));
                 break;
             case DoorDirection.Left:
-                _player.Samus.Position = _player.Samus.Position.WithWholeX(unchecked((ushort)(_player.Samus.Position.X.Whole & ~7)));
+                samus.Position = samus.Position.WithWholeX(RoomGridConversions.HalfBlockStart(samus.Position.X.Whole));
                 break;
             case DoorDirection.Down:
             case DoorDirection.Up:
@@ -662,625 +589,564 @@ internal sealed class RoomLoader
     }
 
     /// <summary>
-    /// Applies <c>$82:E6A2</c> after music has drained: the doorway nudges to Samus's live
-    /// position, then an elevator door's Samus command (7 going down, 0 going up). Releases
-    /// the temporary IRQ-owned trajectory. This is deliberately later than the scroll.
+    /// Applies the doorway nudges after music has drained: the nudges to Samus's live
+    /// position, then an elevator door's control setup (the elevator setup going down, the lock going up). Releases
+    /// the scroll's trajectory. This is deliberately later than the scroll.
     /// </summary>
-    internal void FinishDoorOpeningScroll()
+    /// <param name="state">The door's opening scroll, which has finished.</param>
+    /// <param name="loaded">The loaded room the step acts on.</param>
+    internal void FinishDoorOpeningScroll(DoorOpeningScrollState state, RoomScope loaded)
     {
-        DoorOpeningScrollState state = _doorOpeningScroll
-            ?? throw new InvalidOperationException("No door-opening scroll is active.");
-        if (state.RemainingFrames != 0 || _player.Samus is null)
+        Ensure.NotNull(state);
+        if (state.Scroll.IsRunning)
             throw new InvalidOperationException("Door-opening scroll has not reached its endpoint.");
-        if (_pendingLoaderSamusPlacement is not null)
+        SamusState samus = _player.Samus;
+        if (_elevatorPlacementAwaitingSetup is not null)
             throw new InvalidOperationException("The door loader's Samus placement is still pending.");
 
-        ushort x = NudgeOffScreenRightEdge(NudgeOffScreenLeftEdge(_player.Samus.Position.X.Whole));
-        ushort y = NudgeOffScreenLeftEdge(_player.Samus.Position.Y.Whole);
-        _player.Samus.Position = _player.Samus.Position.WithWhole(new(x, y));
+        samus.Position = samus.Position.WithWhole(new(
+            NudgeOffScreenRightEdge(NudgeOffScreenLeftEdge(samus.Position.X.Whole)),
+            NudgeOffScreenLeftEdge(samus.Position.Y.Whole)));
 
-        if (_room.LoadedScope.Enemies.Elevator.ElevatorFlags != ElevatorJourneyFlag.None)
+        if (loaded.Enemies.Elevator.DoorArming != ElevatorArming.None)
         {
-            if (!_room.LoadedScope.Enemies.Elevator.ElevatorTravelsUpward)
-                SamusPoseMetadata.SetupForElevator(_player.Samus);
+            if (loaded.Enemies.Elevator.ElevatorTravel == VerticalDirection.Down)
+                SamusPoseMetadata.SetupForElevator(samus);
             else
-                _player.Samus.Control.LockHandlers();
+                samus.Control.LockOutPlayer();
         }
-        _doorOpeningScroll = null;
         _room.DoorSourceBackground = null;
     }
 
     /// <summary>
-    /// Loads state $0B's destination without destroying the source-room VRAM ring. The
-    /// following door IRQ replaces that ring incrementally while the screen slides.
+    /// Loads the door's destination while the source room stays on screen; the following scroll updates slide the
+    /// destination in, starting from Samus's place in the source room.
     /// </summary>
-    internal InitialViewportResult LoadPendingDoorDestinationForTransition(FixedPosition<RoomPixels> sourceSamus)
+    /// <param name="door">The door Samus entered, which the transition goes through.</param>
+    /// <param name="sourceSamus">Samus's place in the source room, which the door's opening scroll starts from.</param>
+    /// <param name="loaded">The loaded room the step acts on.</param>
+    /// <returns>
+    /// What the source room showed as its destination's load began, which the door's opening scroll keeps, and the loaded
+    /// destination room.
+    /// </returns>
+    internal DoorDestinationLoad LoadPendingDoorDestinationForTransition(DoorDefinition door,
+        FixedPosition<RoomPixels> sourceSamus, RoomScope loaded)
     {
-        return LoadPendingDoorDestination(RoomViewportLoadMode.StreamThroughDoor, sourceSamus);
-    }
+        Ensure.NotNull(door);
+        SamusState samus = _player.Samus;
 
-    /// <summary>
-    /// Builds the selected door's destination while preserving the source position needed
-    /// to replay door-opening scroll when the viewport is streamed rather than replaced.
-    /// </summary>
-    private InitialViewportResult LoadPendingDoorDestination(
-        RoomViewportLoadMode viewportLoadMode, FixedPosition<RoomPixels>? sourcePosition = null)
-    {
-        if (_room.LevelData is null || _player.Samus is null)
-            throw new InvalidOperationException("A live room and Samus are required for a door transition.");
+        RoomDoorContacts sourceDoors = loaded.RoomObjects.DoorContacts;
+        DoorTransitionPlacement placement = CalculateDoorTransitionPlacement(door, sourceSamus);
+        SelectedRoom room = LoadSelectedRoom(door.DestinationRoom);
 
-        RoomLevelData sourceLevel = _room.LevelData;
-        CartridgeDoorHeader door = sourceLevel.PendingDoorTransition
-            ?? throw new InvalidOperationException("No type-$9 door collision is pending.");
-        DoorTransitionPlacement placement = CalculateDoorTransitionPlacement(door, sourcePosition ?? _player.Samus.Position);
-        CartridgeRoomHeader room = LoadCartridgeRoomHeader(door.DestinationRoom);
-
-        // Native transition teardown deletes direct G-Mode's stranded X-Ray HDMA object,
-        // but it does not restore the four subsystem enable words. Destination room setup
+        // The transition's teardown deletes direct G-Mode's stranded X-ray beam,
+        // but it does not restore the four suspended subsystems. Destination room setup
         // therefore begins in indirect G-Mode and cannot create a visible gate actor.
-        _player.Samus.Xray.TransitionDirectGModeToIndirect();
+        samus.Xray.TransitionDirectGModeToIndirect();
 
-        // The desktop's opt-in error reporter resumes at the next emulated-frame boundary.
-        // Cartridge code cannot throw, but translated room construction can still reject an
-        // unsupported definition. Build the read-only asset graph before consuming the
-        // source room's pending door so such a failure remains retryable instead of leaving
-        // state $0B with no destination on the following frame.
-        CartridgeRoomAssets assets = CartridgeRoomAssets.Load(_scrollStorage, room, RequireRoomAssetCatalogs());
-        CartridgeDoorHeader consumedDoor = sourceLevel.ConsumePendingDoorTransition()
-            ?? throw new InvalidOperationException(
-                "Pending door disappeared while its destination assets were prepared.");
-        if (consumedDoor != door)
+        // The destination's assets load before the transition goes through the source room's entered door, so a
+        // destination that fails to load leaves the door entered.
+        LoadedRoomAssets assets = LoadedRoomAssets.Load(_scrollCells, room, RequireRoomAssetCatalogs());
+        sourceDoors.GoThroughEnteredDoor(door);
+
+        // A door that exchanges explored maps stores the live map as the departed area's,
+        // then, with the destination's definition loaded, loads the live map from the entered area's.
+        if (door.ExchangesExploredMaps)
         {
-            throw new InvalidOperationException(
-                $"Pending door changed from {door.Name} to " +
-                $"{consumedDoor.Name} while its destination assets were prepared.");
+            _system.StoredExploredMaps.StoreLiveMap(loaded.Room.Area);
+            _system.StoredExploredMaps.LoadLiveMap(room.Area);
         }
 
-        // `$82:E8DD/$82:EB93` promotes a departing elevator's global status from one to
-        // two after the destination PLMs, door ASM, and setup ASM have been created. Our
-        // room constructor initializes enemies in one host call, so publish that carried
-        // status immediately before Enemies.Load: the destination elevator initializer
-        // must see two and place itself at parameter 2 instead of clearing the journey.
-        bool arrivingByElevator = _room.LoadedScope.Enemies.Elevator.ElevatorStatus == ElevatorActorStatus.Departing;
+        // An elevator departing the source room arrives in the destination: the door transition turns its departure
+        // into an arrival after the destination's room objects and door setup exist. The room load sets up enemies in
+        // the same update, so the arrival is handed to the destination's elevator just before they load: it places
+        // itself at its arrival height instead of ending the journey.
+        bool arrivingByElevator = loaded.Enemies.Elevator.ElevatorStatus == ElevatorActorStatus.Departing;
         if (arrivingByElevator)
-            _room.LoadedScope.Enemies.Elevator.PrepareElevatorArrival();
+            loaded.Enemies.Elevator.PrepareElevatorArrival();
 
-        // The load-station record established only the first room. Once bank $94 publishes
-        // a door definition, that definition and its destination header become authoritative:
-        // the destination's scope is built without a load station.
+        // The load station chose only the first room; a door's destination is built without one.
 
-        // State $0B's door IRQ has already placed Samus before LoadMoreThings constructs
-        // the destination room. This ordering is observable for elevator arrivals:
-        // Elevator_Init sees status two, moves the platform to parameter 2, and then pins
-        // Samus to it. Applying the generic placement after Enemies.Load used to overwrite
-        // that native attachment and exposed the upward arrival one row too low.
-        _player.Samus.Position = placement.SamusPosition;
-        // Door IRQ travel has its own speed words. Ordinary jump velocity survives
-        // native room loading and the final nudge; clearing it here restarts a fall
-        // at its apex and lets horizontal momentum carry Samus too far after exit.
-        _player.Samus.Kinematics.ExtraDisplacement = FixedVector<RoomPixels>.Zero;
+        // The door's scroll has already placed Samus before the destination room is
+        // constructed. This ordering is observable for elevator arrivals:
+        // The elevator's initialization sees the arrival, moves the platform to its arrival height, and then pins
+        // Samus to it, so the door's placement comes first and never moves her off the platform.
+        samus.Position = placement.SamusPosition;
+        // The door's scroll moves Samus at its own speed. The door clears the external displacement enemies added; her
+        // own velocity, an ordinary jump's included, survives room loading and the final nudge.
+        samus.Kinematics.ExtraDisplacement = FixedVector<RoomPixels>.Zero;
 
-        InitialViewportResult viewport = LoadCartridgeRoom(
+        // The source screen is captured as the destination's load begins.
+        var sourceView = new DoorOpeningSourceView(_backgroundScroll.ForegroundScroll,
+            new RoomBackgroundLayer(loaded.LevelData.ForegroundPlane.Cells, SourceScreenPictures(loaded)));
+        RoomScope destination = LoadRoom(
             door,
             room,
             placement.CameraPosition,
-            viewportLoadMode,
-            new RoomEntry { RunDoorClosingPlm = true, PreloadedAssets = assets });
+            RoomViewportLoadMode.KeepSourceScreenWhileScrollingIn,
+            new RoomEntry.ThroughDoor(assets));
 
-        // `$82:E4B6` calls Samus_LoadSuitTargetPalette after room/enemy palettes have been
-        // loaded and before state $0B captures the destination fade target. The source fade
-        // has already driven OBJ palette four to black at this point. Omitting this shared
-        // reload therefore retained valid OAM and tile data but rendered Samus as a solid
-        // black silhouette after every ordinary desktop door transition.
-        _player.Samus.Presentation.LoadSuitPalette(_player.Samus, _cgram);
+        // After a door's fade to black, Samus shows her suit's colours again before the destination fades in, after the
+        // room's and enemies' colours.
+        SuperMetroid.Core.Samus.Colours.SamusSuitShade.Show(_player.Colours, samus.EquippedItems);
 
-        // The door loader writes no SamusYRadius; the next unlocked alpha's SetSamusRadius
+        // The door loader sets no Samus radius; the next unlocked input mode's radius update
         // does, so an elevator rider keeps the boarding pose's radius through the door.
-        _player.Samus.LiquidPhysics.RoomIdentity = room.Identity;
-        _player.Samus.Presentation.PrimeGraphics(_player.Samus);
         _player.GroundedSamusMovementEnabled = true;
-        return viewport;
+        return new DoorDestinationLoad(sourceView, destination);
     }
 
-    /// <summary>Shared cartridge room/state/graphics load used by stations and doors.</summary>
-    internal InitialViewportResult LoadCartridgeRoom(
-        CartridgeDoorHeader door,
-        CartridgeRoomHeader room,
+    /// <summary>Loads the selected room, its state and its graphics, entered neither at a load station nor through a door's transition.</summary>
+    internal RoomScope LoadRoom(
+        DoorDefinition door,
+        SelectedRoom room,
+        Position16<RoomPixels> camera,
+        RoomViewportLoadMode viewportLoadMode) =>
+        LoadRoom(door, room, camera, viewportLoadMode, RoomEntry.Plain);
+
+    /// <summary>Loads the selected room, its state and its graphics; shared by stations, doors and the attract demo.</summary>
+    internal RoomScope LoadRoom(
+        DoorDefinition door,
+        SelectedRoom room,
         Position16<RoomPixels> camera,
         RoomViewportLoadMode viewportLoadMode,
-        RoomEntry entry = default)
+        RoomEntry entry)
     {
-        DoorOpeningPpuScroll? doorOpeningPpuScroll = viewportLoadMode switch
-        {
-            RoomViewportLoadMode.DisplayInitialViewport => null,
-            RoomViewportLoadMode.StreamThroughDoor => new DoorOpeningPpuScroll(_backgroundScroll.Bg1Scroll,
-                new RoomBackgroundLayer(_room.LoadedLevelData.ForegroundPlane, _backgroundScroll.Bg1Offset.AsBgPlaneOffset())),
-            _ => throw new ArgumentOutOfRangeException(
-                nameof(viewportLoadMode), viewportLoadMode, "Unknown room viewport load mode."),
-        };
-        CartridgeRoomAssets assets = entry.PreloadedAssets ??
-            CartridgeRoomAssets.Load(_scrollStorage, room, RequireRoomAssetCatalogs());
+        Ensure.NotNull(entry);
+        if (viewportLoadMode is not (RoomViewportLoadMode.DisplayInitialViewport or RoomViewportLoadMode.KeepSourceScreenWhileScrollingIn))
+            throw new ArgumentOutOfRangeException(nameof(viewportLoadMode), viewportLoadMode, "Unknown room viewport load mode.");
+        LoadedRoomAssets assets = entry.PreloadedAssets ??
+            LoadedRoomAssets.Load(_scrollCells, room, RequireRoomAssetCatalogs());
 
         // The destination reads the outgoing room only through this capture; from here on the room views show the
         // destination's parts as each step builds them.
-        var carryOver = new RoomTransitionCarryOver(_room.Camera, _room.InheritedLayer1Position,
-            _room.Scope is { } outgoing ? SamusProjectileResidue.Of(outgoing.Projectiles) : SamusProjectileResidue.None,
-            _room.Scope is { } gated
-                ? new EnemyDoorTransitionGates(gated.Enemies.RoomStatus.EnemyDoorTransitionActive,
-                    gated.Enemies.Elevator.ElevatorDoorTransitionActive)
-                : default,
-            _room.Scope is { } previous ? EnemyRoomResidue.Of(previous.Enemies) : EnemyRoomResidue.None);
-        RoomScopeConstruction scope = _room.BeginConstruction(door, room, assets, entry.LoadStation);
-        // Gameplay PPU initialization selects BG34NBA=$04 for every ordinary room load.
-        // A later library-background command eight may override it to $02 for Kraid.
-        _hudSetup.SelectGameplayHudCharacterBase();
-        var wreckedShipTreadmill = new WreckedShipTreadmillAnimatedTilesState();
-        scope.WreckedShipTreadmill = wreckedShipTreadmill;
-        var maridiaElevatube = new MaridiaElevatubeRoomMainState(
-            active: room.State.MainCallback == RoomMainCallback.MaridiaElevatube);
-        scope.MaridiaElevatube = maridiaElevatube;
-        var ceresElevatorShaft = new CeresElevatorShaftRoomMainState(
-            active: room.State.MainCallback == RoomMainCallback.CeresElevatorShaft &&
-                door.UsesCeresElevatorMode7,
-            _room.RoomMainScratch);
-        scope.CeresElevatorShaft = ceresElevatorShaft;
-        // Door setup `$8F:E4E0` writes these exact five registers before the fresh Ceres
-        // elevator room becomes visible. Publishing the immutable transform here gives
-        // Samus, her projectiles, and parameter-four/five steam a single authoritative
-        // producer. Ordinary doors clear it so stale Mode-7 math cannot leak across rooms.
-        SamusMode7Transform? initialMode7Transform = door.UsesCeresElevatorMode7
-            ? new SamusMode7Transform(
-                MatrixA: 256, // 1.0 in Mode 7's 8.8 fixed point.
-                MatrixB: 0,
-                MatrixC: 0,
-                Center: CeresElevatorShaftRoomMainState.CeresShaftMode7Center)
-            : null;
-        _display.ActiveSamusMode7Transform = initialMode7Transform;
-        // `$8F:E4E0` writes the initial matrix as part of door setup before the shaft is
-        // exposed. Initialize the displayed copy as well; subsequent room-main changes
-        // reach it only through RunNmi, matching the normal shadow-register path.
-        _display.PublishDoorMode7(initialMode7Transform);
-        scope.LevelData = assets.LevelData;
-        ScrollBoundaryCamera? previousCamera = carryOver.PreviousCamera;
+        var carryOver = new RoomTransitionCarryOver(_room.Camera);
+        // The outgoing room's shots and enemy projectiles leave what the next room's start from (RoomHandOver).
+        if (_room.Scope is { } outgoing)
+        {
+            outgoing.Projectiles.HandOverTo(_room.HandOver);
+            outgoing.Enemies.HandOverTo(_room.HandOver);
+        }
+        // The destination's camera and bombs are built new before its load begins: none of the outgoing room's bombs
+        // reaches into the destination, and the camera step below places the camera.
         var destinationCamera = new ScrollBoundaryCamera(assets.Scrolls);
-        scope.Camera = destinationCamera;
-        if (viewportLoadMode == RoomViewportLoadMode.StreamThroughDoor)
+        var bombs = new SamusBombProjectileSystem(_audioRequests, _artwork.SamusArtwork);
+        RoomScopeConstruction scope = _room.BeginConstruction(door, room, assets, entry.LoadStation, destinationCamera, bombs);
+        // The room's block animations: those the door-selected effect lists, and the treadmill a door's setup may start.
+        var blockAnimations = new RoomBlockAnimations(room.State.Fx, door);
+        // The room's pictures carry its tileset's colours (#1512), so the load colours nothing.
+        // The elevator shaft and Ceres Ridley's arena show their tileset's turning floor, which the shaft's door and Ridley
+        // then draw over (#1349, #1467); every other room shows none (#1649). Ridley's getaway's main shows its frames.
+        scope.Floor = assets.CreateFloor();
+        // The door's room event composes what the room shows from its first frame (#2485): Ceres's elevator door shows the
+        // shaft level about its centre and starts the shaft's turn there before the fresh room becomes visible. Publishing
+        // the immutable transform here gives Samus, her projectiles, and the rotating elevator's steam a single
+        // authoritative producer. Every other door shows the ordinary display, so stale rotating-view math cannot leak
+        // across rooms. The display shows it from the next frame boundary, which alone latches the display (#2498), like
+        // every later floor change; the screen is dark while the door loads.
+        door.Setup.RoomEvent.Compose(scope);
+        _display.ActiveTurningFloor = scope.ShownTurningFloor;
+        ScrollBoundaryCamera? previousCamera = carryOver.PreviousCamera;
+        if (viewportLoadMode == RoomViewportLoadMode.KeepSourceScreenWhileScrollingIn)
         {
             if (previousCamera is not null) destinationCamera.InheritTrackingState(previousCamera);
-            destinationCamera.SetDoorTransitionPosition(camera, previousCamera?.Position ?? carryOver.InheritedLayer1Position);
+            destinationCamera.SetDoorTransitionPosition(camera, previousCamera?.Position ?? _cameraFractions.Fractions);
         }
         else
         {
             destinationCamera.SetPosition(camera);
             if (previousCamera is not null)
-                destinationCamera.RetainSubpositions(previousCamera);
+                destinationCamera.RetainFractions(previousCamera);
             else
-                destinationCamera.RetainSubpositions(carryOver.InheritedLayer1Position);
+                destinationCamera.RetainFractions(_cameraFractions.Fractions);
         }
-        _backgroundScroll.Layer2Scroll = room.State.Layer2Scroll;
+        _backgroundScroll.BackgroundScrollModes = room.State.BackgroundScrollModes;
         if (viewportLoadMode == RoomViewportLoadMode.DisplayInitialViewport)
             _backgroundScroll.CalculateScrolls();
         else
         {
-            // Up calculates BG2 from destination+$1F before changing the IRQ's layer-one
-            // endpoint to destination+$20. Keeping those adjacent words distinct prevents
+            // Up calculates background from the destination plus one pixel short of the upward snap before changing the
+            // scroll's camera endpoint to the destination plus the snap. Keeping those adjacent positions distinct prevents
             // a parallax room from accumulating a one-pixel layer mismatch at the snap.
             Position16<RoomPixels> parallaxBasis = door.Orientation.Direction == DoorDirection.Up
-                ? camera - new Offset16<RoomPixels>(0, 1)
+                ? camera + DoorOpeningScrollDefinitions.UpwardParallaxBasis
                 : camera;
             _backgroundScroll.PrepareDoorOpeningDestination(camera, parallaxBasis);
         }
 
-        // The main callback runs even in Crateria's rock room, whose BG2 stays its own background.
-        // Horizontal motion and BG2SC=$4A belong to the separately spawned sky HDMA object
-        // ($88:A7D8 / $88:ADC2), not to the tilemap callback ($88:AFA3).
-        RoomFxRecordDefinition? selectedFx = room.State.Fx?.Select(door);
-        bool skyHdmaConfigured =
-            selectedFx?.Type == (byte)RoomFxType.ScrollingSky ||
-            room.State.SetupCallback is RoomSetupCallback.ScrollingSkyLand or
-                RoomSetupCallback.ScrollingSkyOcean or RoomSetupCallback.ShakeScreenAndCallScrollingSkyLandDuringEscape;
-        scope.ScrollingSky = ScrollingSkyState.IsScrollingSkyRoomMain(room.State.MainCallback)
-            ? new ScrollingSkyState(ScrollingSkyState.VariantOf(room.State.MainCallback), skyHdmaConfigured)
-            : null;
-
-        assets.LoadGraphics(_backgrounds, _cgram);
-        // Ceres rooms draw Mode 7 from their own map, which the door and Ridley then patch (#1349).
-        scope.Mode7Map = room.Definition.AreaIndex == AreaId.Ceres ? assets.CreateMode7Map() : null;
-
-        // `$82:E139` is part of every retail room-load/door-transition pipeline. It
-        // replaces OBJ palette zero with `kCommonSpritesPalette1` before enemy setup;
-        // bank-$86 actors created with SpawnEprojWithRoomGfx (graphics index zero) depend
-        // on this row for lasers, death debris, and pickups. The old host loader restored
-        // enemy, beam, and Samus palettes but left this row at a stale fade/menu value,
-        // turning otherwise valid common projectiles solid black after a door.
-        LoadGameplaySpritePalettes();
-
-        // LoadFXHeader selects the door-specific sixteen-byte record, applies its palette
-        // blend, chooses the effect page the BG3 plane shows, and creates the type-owned HDMA/
-        // animtile state before palette-FX objects and enemies begin running.
-        var roomLayer3Fx = RoomLayer3FxState.ForRoom(
-            _roomFx,
-            _cgram,
+        // Loading the room's effect chooses the entering door's own effect where it has one, applies its colour blend,
+        // chooses the picture its overlay shows, and creates its distortion and block animation state before colour
+        // effects and enemies begin running.
+        var roomFxOverlay = RoomFxOverlayState.ForRoom(
             room.State.Fx,
             door,
             _system.RandomNumber,
+            _audioRequests,
             room.Definition);
-        scope.Layer3Fx = roomLayer3Fx;
-        roomLayer3Fx.PrimeViewport(destinationCamera.PixelPosition);
-        scope.CeresHaze = new CeresHazeState(RoomCallbackDefinitions.SpawnsCeresHaze(room.State.SetupCallback),
-            _system.HasAnyBossBits(room.AreaIndex, BossBits.AreaBoss),
-            viewportLoadMode == RoomViewportLoadMode.DisplayInitialViewport);
-        scope.SandTiles = new RoomSandAnimatedTilesState(room.State.Fx, door,
-            room.AreaIndex);
-        scope.SpikeTiles = new RoomSpikeAnimatedTilesState(room.State.Fx, door,
-            room.AreaIndex);
-        scope.TreadmillTiles = new RoomTreadmillAnimatedTilesState(room.State.Fx, door,
-            room.AreaIndex);
-        if (_player.Samus is not null)
-            _player.Samus.LiquidPhysics.ConfigureFor(roomLayer3Fx);
+        roomFxOverlay.PrimeViewport(destinationCamera.PixelPosition);
+        // The room's setup composes its own parts, the sky's bands, the Ceres haze or the statues' room, which only the
+        // rooms whose setups spawn them have (#2287, #2485). The room then composes the main its state names, with the
+        // state that main keeps: the elevatube's ride, which the door's setup below starts, the elevator shaft's main over
+        // the turn its door started, a sky, debris or a diagonal quake (#2287).
+        room.State.SetupBehavior.Compose(new RoomSetupComposition
+        {
+            Scope = scope,
+            System = _system,
+            FxOverlay = roomFxOverlay,
+            ViewportLoadMode = viewportLoadMode,
+        });
+        room.State.MainBehavior.Compose(scope);
+        // Every room loads with Samus: a new game's Ceres start has initialized her before its first room loads.
+        SamusState loadingSamus = _player.Samus;
+        loadingSamus.LiquidPhysics.ConfigureFor(roomFxOverlay);
 
-        // `$82:E4A9` calls LoadFXHeader after room setup and before enemies. Its selected
-        // sixteen-byte record owns two independent object bitsets. The bank-$8D half must
-        // be created on every shared room-load path; Landing Site bit zero replaces CGRAM
-        // colors used by the scrolling-sky horizon on the first gameplay handler call.
-        var roomPaletteFx = RoomPaletteFxSystem.ForRoom(
-            _paletteFxSession,
+        // Loading reads the room's effect after room setup and before enemies. The chosen effect names two independent
+        // lists, its overlay's effects and its colour effects. The colour effects must be created on every shared
+        // room-load path; Landing Site's lightning replaces the colours the scrolling sky's horizon shows on the first
+        // gameplay update.
+        var roomColourEffects = ColourEffectSystem.ForRoom(
+            _colourEffectSession,
             room.State.Fx,
             door,
-            room.AreaIndex,
-            _player.Samus?.EquippedItems ?? 0,
-            _system.HasAnyBossBits(room.AreaIndex, BossBits.AreaMiniBoss));
-        scope.PaletteFx = roomPaletteFx;
+            loadingSamus.EquippedItems,
+            _system.HasDefeatedAnyOf(room.Area, DefeatedBosses.AreaMiniBoss),
+            _audioRequests);
 
-        // A room state's library-background program runs through bank $82's command interpreter.
-        // Rooms whose layer-2 scroll mode is fixed/odd rely on this list as their only BG2 source;
-        // it must run before the initial BG1 fill so a door cannot expose the previous
-        // room's tilemap. Ceres $DF8D, for example, decompresses the Tourian statue hall to
-        // $7E:4000 and copies it to both VRAM $4800 and $4C00.
-        if (room.State.Background is { } background)
-        {
-            LibraryBackgroundExecutionResult backgroundResult = LibraryBackgroundLoader.ExecuteProgram(new LibraryBackgroundStaging(_bg2TilemapStaging, _enemySession.Staging), _vram, background, door, new LibraryBackgroundArtwork { TilemapArt = _artwork.RoomBackgroundTilemapArt, SkyArt = _artwork.RoomSkyTilemapArt, HudArt = _artwork.MapPresentation?.HudTiles, CharacterArt = _artwork.RoomCharacterArt, Backgrounds = _backgrounds });
-            if (backgroundResult.SelectsKraidHudCharacters)
-                _display.SelectKraidHudCharacterBase();
-        }
 
-        // `$82:E43A-$E472` destroys room-owned objects before constructing the destination: the
-        // destination's projectiles and bombs are built new here, before Load/beam upload, so no
-        // stale index addresses its arrays; its PLM system is built with the population below.
-        // The held beam charge survives on the session; Samus's own echo storage is cleared.
-        if (_player.Samus is { } loadingSamus)
-        {
-            loadingSamus.HorizontalSpeed.ResetSpeedEchoPositionsForRoomTransition();
-            loadingSamus.Shinespark.ResetProjectileEchoStorage();
-        }
-        var bombs = new SamusBombProjectileSystem();
-        var projectiles = new SamusProjectileSystem(_beamCharge, carryOver.ProjectileResidue);
-        scope.BombProjectiles = bombs;
-        scope.Projectiles = projectiles;
-        _artwork.BindProjectiles(projectiles, bombs);
-        _gameplayWindows.BindGameplayWindowRegisters(projectiles);
-        _player.Samus?.Shinespark.BindProjectileOwners(_beamCharge, bombs.PowerBombExplosion);
+        // The destination's shots start fresh, before its pictures load, and its room objects are built with the
+        // population below. The held beam charge survives on the session; Samus's own echoes are cleared.
+        loadingSamus.HorizontalSpeed.ClearSpeedEchoes();
+        loadingSamus.Shinespark.ForgetCrashEchoes();
+        // Each room's shot places start keeping nothing; TakeOverFrom then hands them what the outgoing room's kept.
+        // The room's earthquake is composed with the room: Super Missile impacts and the room's enemies start it.
+        var earthquake = new RoomEarthquake();
+        var projectiles = new SamusProjectileSystem(_audioRequests, _beamCharge, _samusOverreads,
+            new LeftBeamStartFromLastShot(SamusProjectileSystem.PlaceCount), new SamusShotCount(), _artwork.SamusArtwork, earthquake);
+        projectiles.TakeOverFrom(_room.HandOver);
 
-        // `$82:EB6C` walks this zero-terminated list once. Each six-byte record allocates
-        // the highest free one of forty IDs before its bank-$84 setup executes. Immediate
-        // deletion can therefore free that same ID for the next ROM record, and enemy code
-        // can observe the resulting physical header/argument ordering. All room families
-        // enter through this one parser; an unsupported header throws with complete record
-        // context instead of being skipped by a collection of sibling scans.
-        // The room's PLM system is built with its bindings, then one set of runtime services
-        // serves the room's PLMs and enemies.
-        var progress = new RoomAreaProgress(_system, room.AreaIndex);
-        var plmServices = new RoomPlmRuntimeServices(scope, _player, _room, _system);
-        var plmRoom = new PlmRoom(assets.LevelData, _backgrounds, _system, room.AreaIndex);
-        var plmBindings = new RoomPlmServices
+        // The room-object loader walks the room's placements once. Each placement takes the first free place in update
+        // order among the room's room objects before its setup runs, so a room object its setup deletes at once frees that place for the
+        // next placement, and enemies can observe which room object holds which place. Every room-object family enters
+        // through this one loader; an unsupported placement throws, naming it, instead of being skipped.
+        // The room objects the enemies reach are built first, then the enemies, then the room-object system whose room
+        // objects call on them; the enemies set up only once the room's room objects, the door's setup and the room's
+        // setup have run, below.
+        var progress = new RoomAreaProgress(_system, room.Area);
+        var roomObjectSamus = new RoomObjectSamusAccess(_player);
+        var reachedByEnemies = new RoomObjectsReachedByEnemies(roomObjectSamus, progress, progress, _audioRequests);
+        var areaServices = new RoomEnemyRuntimeServices(_system, destinationCamera.Scrolls, _player, reachedByEnemies, _display, progress);
+        // Each enemy system gets its own compatibility services: the sweep, the places and the effect-actor places start
+        // with no earlier kill, occupant or taken place, and a Puyo's ceiling turn starts from what loading the beams'
+        // colours below leaves. The fade step count, the boost cadence and the Yard kick's camera measure outlive the room
+        // and are handed on.
+        var compatibility = new RoomEnemyCompatibility
         {
-            Samus = plmServices,
+            PowerBombRadius = new PowerBombRadiusAfterKill(),
+            BullInheritance = new PlaceInheritance<BullEnemyState>(EnemyPlaceOrder.Capacity),
+            BeetomInheritance = new PlaceInheritance<BeetomEnemyState>(EnemyPlaceOrder.Capacity),
+            PuyoCeilingTurn = new PuyoCeilingTurnFromLastDraw(),
+            EffectActorPlaces = new EffectActorPlaces(),
+            FadeStepCount = _fadeStepCount,
+            UnauthoredBoostCadence = _unauthoredBoostCadence,
+            YardKickDistance = _yardKickDistance,
+            FallingSparkFloorProbe = new FallingSparkFloorProbe(),
+        };
+        var enemies = new RoomEnemySystem(new RoomEnemySystemDependencies
+        {
+            Session = _enemySession,
+            Compatibility = compatibility,
+            Looks = scope.Looks,
+            Definitions = CompiledRoomEnemyDefinitions.Instance,
+            Services = areaServices,
+            Area = room.Area,
+            BossArtwork = _bossArtwork,
+            BreakableTerrain = reachedByEnemies.BreakableTerrain,
+            RoomFx = roomFxOverlay,
+            DoorPassage = _doorTransition.Passage,
+            Earthquake = earthquake,
+            Scenery = new RoomEnemyScenery(scope.Floor, scope.CeresElevatorShaft, scope.TourianStatueRoom, scope.Warnings),
+        });
+        var roomObjectServices = new RoomObjectRuntimeServices(enemies, _system);
+        var roomObjectRoom = new RoomObjectRoom(assets.LevelData, _system, room.Area);
+        var roomObjectBindings = new RoomObjectServices
+        {
+            Samus = roomObjectSamus,
             Bosses = progress,
             Events = progress,
-            TourianStatue = plmServices,
-            RoomFx = roomLayer3Fx is { } fx ? new RoomPlmFx(fx, () => _player.Samus) : null,
-            Earthquake = plmServices,
-            Enemies = plmServices,
+            TourianStatue = scope.TourianStatueRoom,
+            RoomFx = new RoomObjectFx(roomFxOverlay, () => _player.Samus),
+            Earthquake = roomObjectServices,
+            Enemies = roomObjectServices,
         };
-        var plms = new RoomPlmSystem(plmRoom, plmBindings, _shotBlockVisuals);
-        scope.Plms = plms;
-        plms.Sounds.BindPowerBombAudio(bombs.PowerBombExplosion.Activity);
-        var areaServices = new RoomEnemyRuntimeServices(_system, _room, _player, plms, _display, progress);
-        scope.Services = areaServices;
-        plms.PopulationLoader.LoadRoomPopulation(plmRoom, room.State.PlmPopulation, plmBindings);
+        // Each room's room objects get their own collectible block pairs, the room's first collectible that shows its own
+        // picture taking the first pair, and their own places, every one free; a cap a shot opened consults the Landing
+        // Site's green door before it closes behind Samus.
+        var roomObjects = new RoomObjectSystem(roomObjectRoom, roomObjectBindings, reachedByEnemies, _roomObjectVisuals,
+            new CollectibleBlockPairs(),
+            new ShotOpenedCapClosing<LockedDoor>(LockedDoorDefinitions.LandingSiteGreenDoorFacingLeft),
+            new RoomObjectThrownProjectileSpawners(roomObjectServices, roomObjectServices));
+        roomObjects.PopulationLoader.LoadRoomPopulation(roomObjectRoom, room.State.ObjectPopulation, roomObjectBindings);
 
-        // `$82:E8DD/$82:EB93` runs the bank-$8F door program only after destination PLMs
-        // exist and before enemy initialization/initial viewport construction. Several of
-        // those programs rewrite the room scroll array, so postponing this call until the
-        // first gameplay frame would already have streamed a viewport with wrong camera
-        // limits.
-        _doorTransition.RunDoorSetupCode(door, plms, wreckedShipTreadmill, ceresElevatorShaft, maridiaElevatube);
-        if (room.State.SetupCallback == RoomSetupCallback.SetupShaktoolRoomPlm)
-            plms.Shaktool.TrySpawnShaktoolRoomController(destinationCamera.Scrolls);
-        if (room.State.SetupCallback == RoomSetupCallback.TurnWallIntoShotBlocksDuringEscape)
-            plms.EscapeAnimals.SetupCrittersEscapeBlock(assets.LevelData,
-                assets.LevelData.GetBlockIndex(new(EscapeAnimalPlmRomData.WallX, EscapeAnimalPlmRomData.WallY)));
-        // `$8F:91A9` spawns the fake-wall PLM; SpawnHardcodedPLM silently drops it when all
-        // forty native slots are occupied.
-        if (room.State.SetupCallback == RoomSetupCallback.AutoDestroyWallDuringEscape)
-            plms.Tourian.TrySpawnOldTourianEscapeShaftWall(assets.LevelData);
-        // `$8F:9194` also spawns this PLM before writing the quake SetupEscapeRoomEffects owns.
-        if (room.State.SetupCallback == RoomSetupCallback.ClearBlocksAfterSavingAnimalsAndShakeScreen)
-            plms.EscapeAnimals.TrySpawnCrateriaMainstreetEscapePassage(assets.LevelData);
-
-        if (entry.RunDoorClosingPlm)
-        {
-            // `$82:E4C9` performs this handoff after destination PLMs, door/room setup,
-            // and FX construction but before enemy initialization. The C# room constructor
-            // groups those owners differently, yet this point preserves the observable
-            // PLM-pool order: every room-authored actor exists before the closer requests
-            // the next highest free slot, and no enemy-authored PLM has run yet.
-            plms.DoorPlms.TrySpawnDoorClosingPlm(assets.LevelData, door, _system);
-        }
-
-        // $82:E4CC updates the entering beam before $82:E4D8 initializes enemies. Golden Torizo's code mutates
-        // equipment during initialization; its grant must not retroactively select the beam loaded for this room.
-        _artwork.UpdateBeamTilesAndPalette(_cgram, _player.Samus?.EquippedBeams ?? 0);
-
-        // `$A0:8A1E` LoadEnemies builds the destination's enemy RAM, with the door-transition gates clear, over the
-        // projectile and first-free words the outgoing room's enemies left.
-        var enemies = new RoomEnemySystem(_enemySession, carryOver.EnemyResidue, CompiledRoomEnemyDefinitions.Instance, areaServices,
-            _bossArtwork, _areaArtwork);
-        scope.Enemies = enemies;
-        projectiles.Earthquakes.BindRoomEarthquake(enemies.Earthquake);
-        enemies.Load(new RoomEnemyLoadRequest(
-            room.State.EnemyPopulation,
-            room.State.EnemyGraphicsSet,
-            _backgrounds,
-            _cgram)
+        // The door's setup runs after the destination's room objects exist and before its enemies and first view are
+        // set up. Several setups change which of the room's screens scroll, and the first view already stands within
+        // those limits.
+        door.Setup.Run(destinationCamera.Scrolls, new DoorSetupRoom
         {
             Level = assets.LevelData,
-            Samus = _player.Samus,
-            ControllerInput = _controller1.Current,
+            Area = room.Area,
+            RoomObjects = roomObjects,
+            BlockAnimations = blockAnimations,
+            Scope = scope,
+            Samus = loadingSamus,
+            Display = _display,
+            System = _system,
+        });
+        // The room state's setup runs right after the door's.
+        room.State.SetupBehavior.PlaceRoomObjects(new RoomSetupPlacing
+        {
+            Room = room,
+            Level = assets.LevelData,
+            RoomObjects = roomObjects,
+            Scrolls = destinationCamera.Scrolls,
+            System = _system,
+        });
+
+        if (entry.RunsDoorClosingObject)
+        {
+            // The door's closing object spawns after the destination's room objects, the door's and the room's setup
+            // and the room's effects, and before the enemies initialize: every room object the room lists exists before
+            // the closer takes the next free place, and no enemy's room object has run yet.
+            roomObjects.DoorObjects.SpawnDoorClosingObject(assets.LevelData, door);
+        }
+
+        // Loading shows the entering beams' colours before it sets the enemies up. Golden Torizo's setup grants
+        // equipment and leaves those colours shown; the shots fired after it show the granted beams' own pictures
+        // (#1586).
+        SamusProjectileSystem.ShowBeamShade(_player.Colours, loadingSamus.EquippedBeams);
+
+        // The destination's enemy projectile places start from what the outgoing room's left (RoomHandOver).
+        enemies.TakeOverFrom(_room.HandOver);
+        // A wall jump's waiting shake and Samus's solid-enemy contacts name enemies of the room being replaced, which
+        // leave with it.
+        loadingSamus.Kinematics.ForgetUnloadedRoomEnemies();
+        enemies.Load(new RoomEnemyLoadRequest(
+            room.State.EnemyPopulation,
+            scope.Appearance)
+        {
+            Level = assets.LevelData,
+            Samus = loadingSamus,
+            ControllerInput = _playerActions.Current,
             Camera = destinationCamera.PixelPosition,
             GunshipScenario = entry.GunshipScenario,
-            DeferLoaderTimeCameraReads = viewportLoadMode == RoomViewportLoadMode.StreamThroughDoor,
+            ViewportLoadMode = viewportLoadMode,
         });
-        // The shared Ridley initializer calls $90:A7E2 only for a live boss.
-        // Ceres also disables the HUD map, but has no matching exploration list.
-        if (enemies.Ceres.RidleyPresent)
+        // A main that acts on one of the room's enemies is composed with it now that the enemies have set up (#2486).
+        if (room.State.MainBehavior is IRoomMainOverRoomEnemies overEnemies)
+            overEnemies.ComposeOverRoomEnemies(scope, enemies);
+        // A present boss whose encounter hides the HUD map hides it and marks the map rows its encounter names explored:
+        // Norfair's Ridley his arena's, Ceres Ridley none (#2485).
+        if (enemies.LoaderHooks.BossHidesMinimap)
         {
             _hud.DisableMinimapForBoss();
-            if (enemies.RoomStatus.BossId == RidleyMapDefinitions.NorfairBossId)
-                for (int row = 0; row < RidleyMapDefinitions.ArenaScreenRows; row++)
-                    _system.MarkExploredMapTile(room.AreaIndex, room.MapPosition + new Offset16<MapTiles>(0, checked((short)(row + 1))));
+            for (int row = 0; row < enemies.LoaderHooks.BossArenaMapRows; row++)
+                _system.MarkExploredMapTile(room.Area, room.MapPosition + new Offset16<MapTiles>(0, row));
         }
-        _escapeEffects.SetupEscapeRoomEffects(room.State.SetupCallback, enemies);
-        // Gate setup runs while the room PLM population is constructed, but Enemies.Load
-        // subsequently clears the shared bank-$86 projectile pool. Consume those setup
-        // requests here—the first point matching the cartridge's completed room teardown—
-        // so the closed actor survives into the initial viewport.
-        _enemyRoomEffects.ApplyPendingDownwardGateProjectileRequests(plms, enemies);
-        // Setup ASM $8F:C8C8 spawns into the pool that Enemies.Load has just cleared.
-        if (room.State.SetupCallback == RoomSetupCallback.SpawnPrePhantoonRoomEnemyProjectile)
-            enemies.LoaderHooks.SpawnPrePhantoonRoomProjectile(_backgroundScroll);
-        _enemyRoomEffects.ApplyEnemyRequestedRoomEffects(enemies.LastEnemyFrame.RoomEffects, plms, roomLayer3Fx, roomPaletteFx, enemies);
-        scope.TourianStatues = new TourianStatueSequence(_tourianStatueDependencies, roomLayer3Fx, roomPaletteFx, plms, enemies);
-        enemies.GraphicsSet.QueueGraphicsUploads(_vramWrites);
-        // The door-transition code that owns $0795/$0797 keeps them over the destination once its enemies are loaded.
-        enemies.ResumeDoorTransitionGates(carryOver.DoorGates);
-
-        if (viewportLoadMode == RoomViewportLoadMode.StreamThroughDoor)
+        // The room state's setup starts its earthquake and its projectile once the enemies are loaded. The pre-Phantoon
+        // room's setup holds its projectile place in the pool that Enemies.Load has just cleared; its room has no gate whose
+        // projectile the step below spawns, so the two never meet (#2287).
+        room.State.SetupBehavior.StartWithRoomEnemies(new RoomSetupEnemiesLoaded
         {
-            // State-$0B never calls DisplayViewablePartOfRoom: the source screen stays
-            // visible while the opening scroll moves the destination in around it.
-            _pendingDoorOpeningPpuScroll = doorOpeningPpuScroll;
-            _room.Adopt(scope.Complete());
-            return new InitialViewportResult();
-        }
+            Enemies = enemies,
+            System = _system,
+            EscapeQuake = _room.RoomMainHandOvers.EscapeQuake,
+        });
+        // Gate setup runs while the room-object population is constructed, but Enemies.Load
+        // subsequently clears the shared projectile pool. Consume those setup
+        // requests here—the first point matching the game's completed room teardown—
+        // so the closed actor survives into the initial viewport.
+        var effectSite = new EnemyRoomEffectSite
+        {
+            Level = assets.LevelData,
+            Scrolls = destinationCamera.Scrolls,
+            Area = room.Area,
+            RoomObjects = roomObjects,
+            FxOverlay = roomFxOverlay,
+            ColourEffects = roomColourEffects,
+            Enemies = enemies,
+            Samus = loadingSamus,
+        };
+        EnemyRoomEffects.ApplyPendingDownwardGateProjectileRequests(effectSite);
+        _enemyRoomEffects.ApplyEnemyRequestedRoomEffects(enemies.LastEnemyFrame, effectSite);
+        // The gunship's placement starts its lights' glow after the room's own colour effects (#1733).
+        EnemyRoomEffects.StartEnemyGlows(enemies.LastEnemyFrame, effectSite);
+        // Only the statue room, whose setup composed the statues' room and whose enemies built the statues over it, has their
+        // sequence (#2287, #2485, #2486).
+        TourianStatueSequence? tourianStatues = enemies.TourianStatue is { } statues
+            ? new TourianStatueSequence(_tourianStatueDependencies, new TourianStatueSequenceRoom
+            {
+                StatueRoom = statues.Room,
+                Statue = statues.Actors,
+                Level = assets.LevelData,
+                Scrolls = destinationCamera.Scrolls,
+                ArtworkFrames = scope.ArtworkFrames,
+                FxOverlay = roomFxOverlay,
+                ColourEffects = roomColourEffects,
+                Earthquake = enemies.Earthquake,
+                RoomObjects = roomObjects,
+            })
+            : null;
 
-        _room.Adopt(scope.Complete());
-        _pendingDoorOpeningPpuScroll = null;
-        _backgroundScroll.Layer1Position = destinationCamera.PixelPosition;
+        RoomScope loaded = _room.Adopt(scope.Complete(blockAnimations, roomFxOverlay, roomColourEffects, projectiles,
+            roomObjects, enemies, tourianStatues));
+        // The door transition never redraws the destination's whole viewport: the source screen stays visible while the
+        // opening scroll moves the destination in around it.
+        if (viewportLoadMode == RoomViewportLoadMode.KeepSourceScreenWhileScrollingIn)
+            return loaded;
+        _backgroundScroll.ForegroundPosition = destinationCamera.PixelPosition;
         _backgroundScroll.CalculateScrolls();
-        return new InitialViewportResult();
+        return loaded;
     }
 
     /// <summary>
-    /// Applies the two ROM-owned OBJ rows written by
-    /// <c>LoadColorsForSpritesBeamsAndEnemies</c> at <c>$82:E139</c>.
+    /// Resolves a room selector against the live saved progress and Samus inventory.
     /// </summary>
     /// <remarks>
-    /// OBJ palette five is not an enemy-specific palette. The cartridge restores it from
-    /// <c>kInitialPalette</c> on every room load and uses it for the common bank-$86 sheet:
-    /// enemy death explosions and drops, Pirate lasers, Ceres steam/timer sprites, and the
-    /// Ceres elevator projectiles. A door fade blackens the live CGRAM row, so omitting this
-    /// copy makes every one of those otherwise-correct objects render solid black after a
-    /// transition. OBJ palette six is deliberately not copied here: native <c>$82:E139</c>
-    /// preserves that row from the current palette buffer before Samus installs her suit
-    /// target palette later in the load sequence.
+    /// The fixed room definition supplies the area whose defeated bosses (DefeatedBosses) the choice reads, and the
+    /// ordered state choice is the room's definition data; every door, save station and attract scene chooses the same
+    /// way.
     /// </remarks>
-    internal void LoadGameplaySpritePalettes()
+    internal SelectedRoom LoadSelectedRoom(RoomDefinition room)
     {
-        GameplayBasePaletteCatalog artwork = _artwork.InitialPaletteArt ?? throw new InvalidOperationException(
-            "Room loading requires the installed gameplay palette catalog.");
-        artwork.LoadCommonSprites(_cgram,
-            RoomLoadingRomData.CommonGameplaySpritePaletteCgramIndex);
-        artwork.LoadEnemyProjectileSprites(_cgram,
-            RoomLoadingRomData.InitialEnemyProjectilePaletteCgramIndex);
-    }
+        AreaId area = Ensure.NotNull(room).Area;
 
-    /// <summary>
-    /// Resolves a compiled room selector against the live SRAM-mirror and Samus inventory.
-    /// </summary>
-    /// <remarks>
-    /// The fixed eleven-byte header still supplies the area index needed to choose that
-    /// area's boss byte. The ordered selector program is application-owned definition data;
-    /// no production path executes bank-$8F selector bytes. Keeping this at the shared loader
-    /// boundary prevents doors, save stations, and attract scenes from choosing differently.
-    /// </remarks>
-    internal CartridgeRoomHeader LoadCartridgeRoomHeader(RoomHeaderDefinition room)
-    {
-        AreaId areaIndex = Ensure.NotNull(room).AreaIndex;
-
-        // RoomStateSelectionContext owns an immutable snapshot. Copying eight bytes is both
-        // cheaper and safer than exposing Bank80SystemState's writable SRAM-mirror arrays.
-        var events = new byte[Bank80SystemState.EventByteCount];
-        for (int byteIndex = 0; byteIndex < events.Length; byteIndex++)
-            events[byteIndex] = _system.GetEventByteRaw(byteIndex);
-
-        SamusState? samus = _player.Samus;
+        // RoomStateSelectionContext owns a detached copy of the events, so selection never
+        // observes or changes the live progress.
+        // Every room is chosen with Samus: a new game's Ceres start initializes her before choosing its first room.
+        SamusState samus = _player.Samus;
         var selection = new RoomStateSelectionContext(
-            events,
-            BossBits: _system.GetBossBits(areaIndex),
+            _system.Progress.Events.Copy(),
+            DefeatedBosses: _system.BossesDefeatedIn(area),
             HasMorphBallAndMissiles:
-                samus is not null &&
                 samus.CollectedItems.HasAny(SamusEquipmentFlags.MorphBall) &&
                 samus.MaxMissiles != 0,
-            HasPowerBombs: samus?.MaxPowerBombs != 0);
-        return CartridgeRoomHeader.LoadUsingCompiledSelection(room, selection);
+            HasPowerBombs: samus.MaxPowerBombs != 0);
+        return SelectedRoom.ForProgress(room, selection);
     }
 
     /// <summary>
-    /// Replays the position arithmetic from <c>$80:AD30-$AF89</c> and <c>$82:E3C0/E6A2</c>
-    /// to obtain the final camera/Samus coordinates after the native scrolling phase.
+    /// Replays the position arithmetic and the door's coordinate rebase
+    /// to obtain the final camera/Samus coordinates after the scrolling phase.
     /// </summary>
     private static DoorTransitionPlacement CalculateDoorTransitionPlacement(
-        CartridgeDoorHeader door,
+        DoorDefinition door,
         FixedPosition<RoomPixels> source)
     {
         DoorDirection direction = door.Orientation.Direction;
 
-        // Setup's first directional call (none for down), then PlaceSamusLoadTiles replaces
-        // both whole positions, then every remaining IRQ call moves along the travel axis.
+        // Setup's first directional update (none for down), then placing Samus for the destination's loading replaces
+        // both whole positions, then every remaining scroll update moves along the travel axis.
         FixedPosition<RoomPixels> samus = DoorOpeningScrollState.RebaseSamus(
             door, DoorOpeningScrollState.ApplySetupMovement(door, source));
         FixedVector<RoomPixels> step = DoorOpeningScrollState.GetSamusStep(door);
-        for (int call = DoorOpeningScrollState.MovingIrqCalls(direction); call > 0; call--)
+        for (int update = DoorOpeningScrollState.MovingScrollUpdates(direction); update > 0; update--)
             samus = samus.Advance(step);
 
-        ushort finalX = samus.X.Whole;
-        ushort finalY = samus.Y.Whole;
-        finalX = NudgeOffScreenRightEdge(NudgeOffScreenLeftEdge(finalX));
-        finalY = NudgeOffScreenLeftEdge(finalY);
+        int finalX = NudgeOffScreenRightEdge(NudgeOffScreenLeftEdge(samus.X.Whole));
 
-        // LoadMoreThings applies this eight-pixel doorway alignment only horizontally.
+        // The room load applies this eight-pixel doorway alignment only horizontally.
         if (!direction.IsVertical())
-            finalX = direction == DoorDirection.Right ? (ushort)(finalX | 7) : unchecked((ushort)(finalX & ~7));
-        samus = samus.WithWhole(new Position16<RoomPixels>(finalX, finalY));
-        // `$80:ADC8` adds $20 to door_destination_y_pos after using the unmodified value
-        // for Samus's setup origin. The IRQ completion later snaps an upward transition's
+            finalX = direction == DoorDirection.Right ? RoomGridConversions.HalfBlockEnd(finalX) : RoomGridConversions.HalfBlockStart(finalX);
+        samus = samus.WithWhole(new Position16<RoomPixels>(finalX, NudgeOffScreenLeftEdge(samus.Y.Whole)));
+        // The door scroll adds the upward snap to the destination Y after using the unmodified value
+        // for Samus's setup origin. The scroll's completion later snaps an upward transition's
         // camera to that adjusted destination; the other three directions retain theirs.
         Position16<RoomPixels> destination = DoorOpeningScrollState.GetDestination(door);
         Position16<RoomPixels> finalCamera = direction == DoorDirection.Up
-            ? destination + new Offset16<RoomPixels>(0, 32)
+            ? destination + DoorOpeningScrollDefinitions.UpwardCameraSnap
             : destination;
         return new DoorTransitionPlacement(finalCamera, samus);
     }
 
     /// <summary>
-    /// Applies $90:F1E9's Ceres-start Samus pose/state after room loading.
+    /// Applies the Ceres-start Samus pose/state after room loading.
     /// </summary>
     /// <remarks>
-    /// The native routine intentionally replaces the load-station Y coordinate with zero;
-    /// elevator platform/projectile motion later carries front-facing Samus into the room.
-    /// That elevator actor is a separate pending subsystem, so this method does not invent a
-    /// floor placement or prematurely unlock controls.
+    /// Samus starts at the top of the room, at the load station's X: the Ceres elevator's arrival carries her down into
+    /// the room, front-facing, and unlocks her movement when it ends.
     /// </remarks>
-    public void InitializeCeresStartSamus()
+    /// <param name="loaded">The runtime's loaded room, the Ceres start's (<see cref="InitializeStartingCeresRoom"/>).</param>
+    public void InitializeCeresStartSamus(RoomScope loaded)
     {
-        if (_room.ActiveRoom is null || _room.ActiveLoadStation is null)
-            throw new InvalidOperationException("The starting Ceres room must be loaded before Samus setup.");
+        Ensure.NotNull(loaded);
+        SelectedRoom room = loaded.Room;
+        // The Ceres start's room is the one its station loads (InitializeStartingCeresRoom).
+        LoadStation station = LoadStationDefinitions.CeresElevator;
 
-        _player.Samus = new SamusState
-        {
-            Mode7QueueResidue = _enemySession.Mode7QueueResidue,
-            Pose = SamusPoseId.ForwardFacingPowerSuitPose,
-            AnimationFrame = 0,
-            Position = FixedPosition<RoomPixels>.FromWhole(_room.ActiveLoadStation.SamusPosition.WithY(0)),
-        };
-        _artwork.BindSamusPalettePresentation();
-        SamusPresentation.LoadPowerSuitPalette(_cgram, _artwork.MapPresentation?.SamusSuitColors);
-        _tester.ApplyTesterInventory();
-
-        // Fresh-game loading has one deliberately non-general palette write after copying
-        // every target color into the live palette: `$82:8190` clears color $DF (CGRAM
-        // color 223) immediately before Samus command $08 spawns the two Ceres elevator
-        // projectiles. The stationary level-data concealer is four solid pixels of common
-        // OBJ tile $20, whose opaque pixel selects precisely color $DF. Leaving the normal
-        // blue value from `Initial_Palette_spritePalette5` in that one entry makes the
-        // elevator landing recess appear pre-filled; the cartridge's zero makes it black
-        // until the moving pad reaches it and both projectiles delete themselves.
-        new NewGamePalettes(_cgram).ClearCeresElevatorConcealer();
+        SamusState samus = InitializeSamus();
+        samus.Pose = SamusPoseId.ForwardFacingPowerSuitPose;
+        samus.AnimationFrame = SamusAnimationDelays.AnimationForPose(samus.Pose).Start;
+        samus.Position = FixedPosition<RoomPixels>.FromWhole(station.Placement.SamusPosition.WithY(0));
+        _player.Samus = samus;
+        SuperMetroid.Core.Samus.Colours.SamusSuitShade.ShowPower(_player.Colours);
+        _assists.GrantLoadoutToNewSamus(samus);
 
         SamusPoseMetadata.RefreshCollisionRadii(_player.Samus);
         SamusPresentation.InitializeAnimation(_player.Samus);
-        _player.Samus.LiquidPhysics.RoomIdentity = _room.ActiveRoom.Identity;
-        _player.Samus.Presentation.PrimeGraphics(_player.Samus);
         _player.PreviousMovementTypeForXray = SamusPoseMetadata.ReadMovementType(_player.Samus);
 
-        // `$90:F21B/$90:F226` use SpawnEprojWithGfx and thus briefly seed both objects
-        // from enemy slot zero. Their shared initializer at `$86:A301`, however, runs
-        // before the first draw and explicitly clears that graphics index. The specialized
-        // arrival model owns that native post-initialization value; passing the transient
-        // enemy word here previously recolored the level-data concealer teal.
-        _room.LoadedScope.BeginCeresElevatorArrival(new CeresElevatorArrivalState(
-            _player.Samus,
-            _enemySession.TileArtwork?.ProjectileSpritemaps));
+        // The Ceres elevator's arrival owns its own state from the first draw, the concealer over the room's level drawn in
+        // the room's own colours.
+        loaded.BeginCeresElevatorArrival(new CeresElevatorArrivalState(_player.Samus));
 
-        // The locked Ceres-start frame handler still publishes the initial minimap. The
-        // ordinary update below used to be gated on GroundedSamusMovementEnabled, leaving
-        // the ROM HUD template's unrelated map glyphs visible for the entire descent. Seed
-        // the real area-six room coordinate now; subsequent normal frames keep updating it.
-        ActiveRoomGeometry roomGeometry = GetActiveRoomGeometry();
-        _hud.UpdateMinimap(_system, new MinimapFrame { AreaIndex = roomGeometry.AreaIndex, RoomMap = roomGeometry.MapPosition, RoomSize = _room.LevelData?.Size ?? _room.ActiveRoom.Size.ToRoomBlocks(), Samus = _player.Samus.Position.Whole, NmiFrameCounter = _clock.Counter8, MapRevealMode = _options.MapRevealMode, PresentationMap = _artwork.MapPresentation?.Get(roomGeometry.AreaIndex) });
+        // The locked Ceres start's frame publishes the initial minimap itself, so the HUD shows Ceres's room from the
+        // descent's first frame; later frames keep updating it.
+        ActiveRoomGeometry roomGeometry = GetActiveRoomGeometry(room);
+        _hud.UpdateMinimap(_system, new MinimapFrame { Area = roomGeometry.Area, RoomMap = roomGeometry.MapPosition, RoomSize = loaded.LevelData.Size, Samus = _player.Samus.Position.Whole, FrameCounter = _clock.ShortCounter, MapRevealMode = _assists.Current.MapReveal, PresentationMap = _artwork.ScreenContent.Get(roomGeometry.Area) });
 
-        // `SamusCode_08_SetupForCeresStart` installs a locked frame handler. Reuse the
-        // existing runtime switch to ensure ordinary movement cannot begin before the
-        // elevator arrival sequence has been translated.
+        // Samus's Ceres-start control setup locks her movement until the elevator's arrival ends.
         _player.GroundedSamusMovementEnabled = false;
     }
 
-    /// <summary>Returns room-header geometry for either supported cartridge room path.</summary>
-    internal ActiveRoomGeometry GetActiveRoomGeometry()
+    /// <summary>Returns <paramref name="room"/>'s geometry.</summary>
+    internal static ActiveRoomGeometry GetActiveRoomGeometry(SelectedRoom room)
     {
-        if (_room.ActiveRoom is not null)
-        {
-            return new ActiveRoomGeometry(
-                _room.ActiveRoom.AreaIndex,
-                _room.ActiveRoom.MapPosition,
-                _room.ActiveRoom.UpScroller,
-                _room.ActiveRoom.DownScroller);
-        }
-
-        if (_room.LandingSiteEntry is not null)
-        {
-            return new ActiveRoomGeometry(
-                _room.LandingSiteEntry.AreaIndex,
-                _room.LandingSiteEntry.RoomMapPosition,
-                _room.LandingSiteEntry.UpScroller,
-                _room.LandingSiteEntry.DownScroller);
-        }
-
-        throw new InvalidOperationException("No cartridge room header is active.");
+        Ensure.NotNull(room);
+        return new ActiveRoomGeometry(room.Area, room.MapPosition, room.FallingCameraOffset, room.RisingCameraOffset);
     }
 
-    /// <summary>The host-bound room catalogs; room loading never substitutes cartridge artwork.</summary>
+    /// <summary>
+    /// The pictures the outgoing room's foreground blocks show as a door begins (#1392), which its screen keeps through the
+    /// door's opening scroll.
+    /// </summary>
+    private static RoomBlockPictureTable SourceScreenPictures(RoomScope scope)
+    {
+        // The elevator shaft's screen is its turning floor, which the door's scroll keeps showing: none of its blocks (#1647).
+        if (scope.Room.State.TurningFloor.HidesLevelBlocks)
+            return RoomBlockPictureTable.NoneDrawn(scope.BlockPictures.Sheet);
+        return scope.BlockPictures.Resolve(scope.LevelData.ForegroundPlane, null,
+            new RoomAppearanceView(scope.Appearance, scope.ArtworkFrames, scope.Looks), []);
+    }
+
+    /// <summary>The host-bound room catalogs; room loading never substitutes artwork.</summary>
     private RoomAssetCatalogs RequireRoomAssetCatalogs() =>
-        _artwork.RoomCharacterArt is { } characters && _artwork.RoomPaletteArt is { } palettes &&
-        _artwork.RoomMetatileArt is { } metatiles && _artwork.RoomVisualLayouts is { } layouts &&
-        _artwork.RoomLevelStreams is { } levelStreams
-            ? new RoomAssetCatalogs(characters, palettes, metatiles, layouts, levelStreams)
-            : throw new InvalidOperationException(
-                "Room loading requires installed character, palette, metatile, visual-layout, and level-stream assets.");
+        new(_artwork.RoomVisualLayouts, _artwork.RoomLevelStreams, _artwork.RoomBlockSheets, _scrollCellsPastRoomScreens);
 
-
-    /// <summary>The 16-pixel block a coordinate lies in within its 256-pixel screen.</summary>
-    private static int BlockInScreen(ushort pixel) => (pixel >> 4) & 15;
 
     /// <summary>
-    /// The doorway nudge of <c>$82:E6A2</c> and <c>LoadMoreThings</c>: a coordinate in its screen's second block moves
-    /// to eight pixels past that block.
+    /// The doorway nudge the door transition and room load apply: a room coordinate in its screen's second block moves
+    /// half a block past that block; any other stays.
     /// </summary>
-    private static ushort NudgeOffScreenLeftEdge(ushort pixel) =>
-        BlockInScreen(pixel) == 1 ? unchecked((ushort)((pixel | 15) + 8)) : pixel;
+    private static int NudgeOffScreenLeftEdge(int pixel) =>
+        RoomGridConversions.BlockRowWithinScreen(pixel) == DoorOpeningScrollDefinitions.DoorwayNudgeNearBlock
+            ? RoomGridConversions.BlockEnd(pixel) + DoorOpeningScrollDefinitions.DoorwayNudgePixels
+            : pixel;
 
-    /// <summary>The doorway nudge's other edge: a coordinate in its screen's fifteenth block moves to eight pixels before it.</summary>
-    private static ushort NudgeOffScreenRightEdge(ushort pixel) =>
-        BlockInScreen(pixel) == 14 ? unchecked((ushort)((pixel & ~15) - 8)) : pixel;
+    /// <summary>
+    /// The doorway nudge's other edge: a room coordinate in its screen's second-to-last block moves half a block before it;
+    /// any other stays.
+    /// </summary>
+    private static int NudgeOffScreenRightEdge(int pixel) =>
+        RoomGridConversions.BlockRowWithinScreen(pixel) == DoorOpeningScrollDefinitions.DoorwayNudgeFarBlock
+            ? RoomGridConversions.BlockStart(pixel) - DoorOpeningScrollDefinitions.DoorwayNudgePixels
+            : pixel;
 }

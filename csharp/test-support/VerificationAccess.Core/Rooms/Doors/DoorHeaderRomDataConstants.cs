@@ -13,5 +13,4 @@ internal static class DoorHeaderRomDataConstants
     public const ushort PreFxBlockStart = 0x88fe;
     /// <summary>Encoded byte length of one physical door record.</summary>
     public const int RecordByteCount = 12;
-
 }

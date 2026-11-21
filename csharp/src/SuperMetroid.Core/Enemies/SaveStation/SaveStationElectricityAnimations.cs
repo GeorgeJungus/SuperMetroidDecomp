@@ -1,48 +1,42 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using CK = SuperMetroid.Core.Enemies.Projectiles.EnemyProjectileCommonCueKind;
-using P = SuperMetroid.Core.Rooms.Plms.SaveStationElectricityProgram;
+using P = SuperMetroid.Core.Rooms.RoomObjects.SaveStationElectricitySegment;
 using SuperMetroid.Core.Enemies.Projectiles;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Rooms.RoomObjects;
 
 namespace SuperMetroid.Core.Enemies.SaveStation;
 
 /// <summary>
-/// The save-station electricity's twenty eight-pose cycles (#1296), in place of their bank-$86 lists ($86:E683..E6AC). Each frame shows a <see cref="SaveStationElectricityFrame"/> pose and each
-/// command becomes an <see cref="EnemyProjectileCommonCue"/>.
+/// The save-station electricity's twenty sweeps (#1296). Each frame is where the electricity's one band picture
+/// (<see cref="EnemyProjectileFrameId.SaveStationElectricityBand"/>) is drawn from its origin (#2557), and each cue is an
+/// <see cref="EnemyProjectileCommonCue"/>.
 /// </summary>
 internal static class SaveStationElectricityAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<SaveStationElectricityProgram, SaveStationElectricityFrame, EnemyProjectileCommonCue> Programs { get; } = new(
-        new Dictionary<SaveStationElectricityProgram, AnimationProgramStep<SaveStationElectricityProgram, SaveStationElectricityFrame, EnemyProjectileCommonCue>[]>
+    /// <summary>Every segment's beats: the cycle sweeps the band down the station, one place an update.</summary>
+    internal static AnimationSegments<SaveStationElectricitySegment, Offset16<RoomPixels>, EnemyProjectileCommonCue> Segments { get; } = new(
+        new Dictionary<SaveStationElectricitySegment, AnimationBeat<Offset16<RoomPixels>, EnemyProjectileCommonCue>[]>
     {
-        [P.Start] =
-        [
-            AnimationProgramStep<SaveStationElectricityProgram, SaveStationElectricityFrame, EnemyProjectileCommonCue>.SetCounter(20),
-            AnimationProgramStep<SaveStationElectricityProgram, SaveStationElectricityFrame, EnemyProjectileCommonCue>.FallInto(P.Cycle),
-        ],
         [P.Cycle] =
         [
-            Show(0, 1),
-            Show(1, 1),
-            Show(2, 1),
-            Show(3, 1),
-            Show(4, 1),
-            Show(5, 1),
-            Show(6, 1),
-            Show(7, 1),
-            AnimationProgramStep<SaveStationElectricityProgram, SaveStationElectricityFrame, EnemyProjectileCommonCue>.RepeatWhileCounting(P.Cycle),
-            Cue(new EnemyProjectileCommonCue.Command(CK.Delete)),
-            Hold,
+            .. Enumerable.Range(0, SaveStationElectricityDefinitions.SweepPlaces).Select(place => Show(Offset16<RoomPixels>.Of(0,
+                SaveStationElectricityDefinitions.SweepStartPixelsBelow + (place * SaveStationElectricityDefinitions.SweepStepPixels)), 1)),
+        ],
+        [P.Deletion] =
+        [
+            Cue(new EnemyProjectileCommonCue.Signal(CK.Delete)),
         ],
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<SaveStationElectricityProgram, SaveStationElectricityFrame, EnemyProjectileCommonCue> Show(int pose, int duration) => AnimationProgramStep<SaveStationElectricityProgram, SaveStationElectricityFrame, EnemyProjectileCommonCue>.Show(new(pose), duration);
+    /// <summary>No animation starts at a segment: the electricity's one animation is started by name (#2061).</summary>
+    internal static IReadOnlyDictionary<SaveStationElectricitySegment, Animation<SaveStationElectricitySegment>> StartingAt { get; } = new Dictionary<SaveStationElectricitySegment, Animation<SaveStationElectricitySegment>>();
+
+    /// <summary>The electricity's discharge (#2061): twenty sweeps, then the deletion.</summary>
+    internal static Animation<SaveStationElectricitySegment> Discharge { get; } = new([Segments.Repeated(P.Cycle, 20), Segments.Whole(P.Deletion)], AnimationEnd.Holds);
+
+    /// <summary>Shows the band at <paramref name="placement"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<Offset16<RoomPixels>, EnemyProjectileCommonCue> Show(Offset16<RoomPixels> placement, int duration) => new AnimationBeat<Offset16<RoomPixels>, EnemyProjectileCommonCue>.Frame(placement, duration);
 
     /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<SaveStationElectricityProgram, SaveStationElectricityFrame, EnemyProjectileCommonCue> Cue(EnemyProjectileCommonCue cue) => AnimationProgramStep<SaveStationElectricityProgram, SaveStationElectricityFrame, EnemyProjectileCommonCue>.Publish(cue);
-
-    /// <summary>Holds the last frame, as the native sleep does.</summary>
-    private static AnimationProgramStep<SaveStationElectricityProgram, SaveStationElectricityFrame, EnemyProjectileCommonCue> Hold => AnimationProgramStep<SaveStationElectricityProgram, SaveStationElectricityFrame, EnemyProjectileCommonCue>.Hold;
+    private static AnimationBeat<Offset16<RoomPixels>, EnemyProjectileCommonCue> Cue(EnemyProjectileCommonCue cue) => new AnimationBeat<Offset16<RoomPixels>, EnemyProjectileCommonCue>.Event(cue);
 }

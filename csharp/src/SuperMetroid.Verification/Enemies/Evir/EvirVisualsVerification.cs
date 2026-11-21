@@ -1,14 +1,18 @@
+using SuperMetroid.TestSupport.MovieReplay;
 using SuperMetroid.AssetExtraction.Enemies;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Evir.Artwork;
 using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Cartridge;
 using static SuperMetroid.Verification.Enemies.Evir.EvirInstructionProgramDefinitionsVerification;
 using static SuperMetroid.Verification.Hardware.ImportedSpritemapsVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Enemies.Evir;
 using SuperMetroid.Core.Rendering;
-using SuperMetroid.TestSupport.VerificationOracles;
 using SuperMetroid.Core.World;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Verification.Harness;
 
 namespace SuperMetroid.Verification.Enemies.Evir;
 
@@ -19,11 +23,10 @@ internal static class EvirVisualsVerification
     /// Checks every pose the Evir's programs show against editable stock spritemaps with cartridge-equivalent OAM, and
     /// that running each program with the stock artwork shows exactly its authored poses.
     /// </summary>
-    [PpuLayoutBoundary("exact hardware test: checks native OAM tables")]
     internal static void VerifyInstalledEvirVisuals(
-        SuperMetroidAddressSpace rom, InstalledEnemyArtwork stock)
+        CartridgeImportAddressSpace rom, ImportEnemyArtwork stock)
     {
-        var shownFrames = EvirAnimationsConstants.Spritemaps(Enum.GetValues<EvirProgram>()).ToHashSet();
+        var shownFrames = EvirAnimationsConstants.Spritemaps(Enum.GetValues<EvirSegment>()).ToHashSet();
         foreach (ushort pointer in shownFrames)
         {
             AssertTrue((stock.Enemies.Spritemaps ?? throw new InvalidOperationException("Verification requires stock.Spritemaps.")).TryGetDisplay(
@@ -33,7 +36,7 @@ internal static class EvirVisualsVerification
             var nativeOam = new OamBuffer();
             var installedOam = new OamBuffer();
             DrawImportedEnemySpritemap(rom, nativeOam, new NativeEnemySpritemapDraw { Bank = EvirVisualDefinitions.Bank, Pointer = pointer, Origin = new(128, 128), PaletteBits = 0, BaseTileIndex = 0 });
-            installedOam.AddEnemySpritemap(installedParts, new Position16<OamPixels>(128, 128), 0, 0);
+            installedOam.AddEnemySpritemap(installedParts, new Position16<ScreenPixels>(128, 128), 0, 0);
             AssertTrue(nativeOam.ImageEquals(installedOam) &&
                        nativeOam.NextByteOffset == installedOam.NextByteOffset,
                 $"Evir pose $A8:{pointer:X4} installed OAM matches cartridge");
@@ -42,16 +45,15 @@ internal static class EvirVisualsVerification
             "the Evir programs show 24 distinct editable OAM frames");
         AssertTrue(EvirVisualDefinitions.Frames().Select(frame => frame.Pointer).ToHashSet().SetEquals(shownFrames),
             "every exported Evir frame is shown by a program");
-        foreach (EvirProgram loop in new[] { EvirProgram.BodyFacingLeft, EvirProgram.ArmsFacingLeft, EvirProgram.BodyFacingRight, EvirProgram.ArmsFacingRight })
+        foreach (EvirSegment loop in new[] { EvirSegment.BodyFacingLeft, EvirSegment.ArmsFacingLeft, EvirSegment.BodyFacingRight, EvirSegment.ArmsFacingRight })
         {
-            RoomEnemySystem enemies = NewEvirInstructionSystem();
-            enemies.TileArtwork = stock.Enemies;
-            enemies.BossArtwork = stock.Bosses;
-            enemies.AreaArtwork = stock.Areas;
-            RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-            PrepareEvirInstructionSlot(slot, EnemyDefinitionId.Evir, loop);
-            AssertEqual(EnemyInstructionRunner.ExpectedLoop(EvirAnimations.Programs, loop, EvirFrameToolingDefinitions.Spritemap),
-                EnemyInstructionRunner.ShownFrames(slot, EnemyInstructionRunner.LoopUpdates(EvirAnimations.Programs, loop)),
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(stock.Enemies), RoomEnemyCompatibilityFixtures.ForNewRoom(),
+                definitions: CompiledRoomEnemyDefinitions.Instance, installedBosses: stock.Bosses);
+            RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+            PrepareEvirBodyLoop(place, loop);
+            Animation<EvirSegment> animation = EvirAnimations.StartingWith(loop);
+            AssertEqual(EnemyInstructionRunner.ExpectedAnimationLoop(EvirAnimations.Segments, animation, EvirFrameToolingDefinitions.Spritemap),
+                EnemyInstructionRunner.ShownFrames(place, EnemyInstructionRunner.AnimationLoopUpdates(EvirAnimations.Segments, animation)),
                 $"installed Evir {loop} shows its authored poses");
         }
         Console.WriteLine(

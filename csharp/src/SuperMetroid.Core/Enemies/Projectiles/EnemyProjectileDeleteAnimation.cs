@@ -1,9 +1,9 @@
 namespace SuperMetroid.Core.Enemies.Projectiles;
 
 /// <summary>
-/// The shared delete reaction, <c>InstList_EnemyProjectile_Delete</c> ($86:84FC): the shot or touch list of every projectile
-/// without a typed reaction of its own. Its single command deletes the projectile on the pass after the reaction starts,
-/// as the native list does.
+/// The shared delete reaction: the shot or touch animation of every projectile
+/// without a typed reaction of its own. Its single step ends it by deleting the projectile on the pass after the reaction
+/// starts, as the game's animation does.
 /// </summary>
 internal sealed class EnemyProjectileDeleteAnimation : EnemyProjectileAnimation
 {
@@ -16,12 +16,6 @@ internal sealed class EnemyProjectileDeleteAnimation : EnemyProjectileAnimation
     }
 
     /// <inheritdoc/>
-    private protected override bool TryShowNextFrame(
-        EnemyProjectileCueContext context, EnemyProjectileHandlerTable handlers, out int duration, out EnemyProjectileFrameId frame)
-    {
-        context.Projectile.Clear();
-        duration = 0;
-        frame = default;
-        return false;
-    }
+    private protected override EnemyProjectileFrameStep NextFrame(EnemyProjectileCueContext context) =>
+        EnemyProjectileFrameStep.Deletes;
 }

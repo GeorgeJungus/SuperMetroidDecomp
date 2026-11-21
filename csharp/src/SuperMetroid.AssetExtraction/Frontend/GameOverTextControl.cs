@@ -1,13 +1,16 @@
-using SuperMetroid.Core.Frontend.GameOver;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 
 namespace SuperMetroid.AssetExtraction.Frontend;
 
-/// <summary>The control words of a game-over text stream; every other word is a tilemap cell.</summary>
-internal enum GameOverTextControl : ushort
+/// <summary>
+/// The control words of a game-over text stream; every other word is a tilemap cell. <see cref="GameOverSourceDefinitions"/>
+/// owns the word that names each.
+/// </summary>
+internal enum GameOverTextControl
 {
     /// <summary>The stream ends.</summary>
-    End = GameOverRomData.TextEnd,
+    End,
 
     /// <summary>The following cells start the next line.</summary>
-    NextLine = GameOverRomData.TextNextLine,
+    NextLine,
 }

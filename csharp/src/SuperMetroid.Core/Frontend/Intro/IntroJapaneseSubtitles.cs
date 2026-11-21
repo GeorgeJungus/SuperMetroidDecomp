@@ -1,154 +1,141 @@
+using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Frontend.Intro.Artwork;
 
 namespace SuperMetroid.Core.Frontend.Intro;
 
 /// <summary>
-/// The opening's Japanese subtitles: bank $8B's three "mode 7 objects" that load each page's
-/// subtitle, and the subtitle timer <c>$1BA3</c> that holds every page's input wait after a
-/// second subtitle appears. English text spawns none of them and leaves the timer at zero.
+/// The opening's Japanese subtitle sequencer: it shows each page's first subtitle as the page begins, and on a page with a
+/// second subtitle waits at the end of the page for a press that shows it, which then holds the page's input wait for
+/// <see cref="SecondSubtitleHoldFrames"/>. English text shows no subtitle and leaves the hold at zero.
 /// </summary>
 /// <remarks>
-/// Game state $1E runs <c>Handle_Mode7Objects</c> ($8B:951D) after the cinematic sprite
-/// objects and before the BG objects whose page instructions spawn these subtitles, so an
-/// object first runs on the frame after its spawn. Slots are searched and processed from
-/// index two down to zero.
+/// At most one subtitle is showing at a time: a page's first subtitle has finished long before the page's text ends,
+/// and the second subtitle starts the input wait that leads to the next page. The intro advances the subtitle after
+/// its cinematic sprites and before the page text that begins and finishes subtitles, so a subtitle first advances on
+/// the frame after it begins. Each of a subtitle's steps takes one update (#2488), so a step is taken on every update
+/// the subtitle shows.
 /// </remarks>
 internal sealed class IntroJapaneseSubtitles
 {
-    /// <summary>$8B:B5B1 and its siblings: frames the second subtitle holds a page's input wait.</summary>
-    public const ushort SecondSubtitleHoldFrames = 60;
+    /// <summary>Frames the second subtitle holds a page's input wait.</summary>
+    public const int SecondSubtitleHoldFrames = 60;
 
-    /// <summary>Three native mode 7 object slots, searched from highest index downward.</summary>
-    private const int SlotCount = 3;
-    /// <summary>Active subtitle objects in native slot order; an empty slot is available for the next page.</summary>
-    private readonly SubtitleObject?[] slots = new SubtitleObject?[SlotCount];
+    /// <summary>The subtitle showing (#2554): its page and what it does on its next update; none while no subtitle shows.</summary>
+    private ShowingSubtitle? showing;
 
     /// <summary>Selects Japanese subtitle handling from the opening's alternate-text setting.</summary>
-    public IntroJapaneseSubtitles(bool enabled) => Enabled = enabled;
+    public IntroJapaneseSubtitles(TextLanguage language) => Language = language;
 
-    /// <summary>Native <c>AltText</c> ($09E2) at the start of the intro.</summary>
-    public bool Enabled { get; }
+    /// <summary>The Japanese text option at the start of the intro.</summary>
+    public bool Enabled => Language == TextLanguage.Japanese;
 
-    /// <summary><c>CinematicSpriteObject_IntroSubtitleTimer</c> ($1BA3), cleared by intro setup at $8B:A56B.</summary>
-    public NativeCountdown Timer { get; private set; }
+    /// <summary>The game's text language, which shows the subtitles in Japanese (#2560).</summary>
+    public TextLanguage Language { get; }
 
     /// <summary>
-    /// <c>Instruction_HandleCreatingSubtitle_PageN</c> ($8B:AE43 and siblings), the first
-    /// instruction of each English page's text list: Japanese text loads the page's first
-    /// subtitle.
+    /// The second subtitle's hold on the page's input wait, counted once by each of the wait's hold checks; over when the
+    /// intro starts.
     /// </summary>
+    private UpdateCountdown inputWaitHold = UpdateCountdown.Ended();
+
+    /// <summary>
+    /// True on the one update the input wait's hold has counted its first update: the second subtitle showed on the update
+    /// before. The next-page arrow hides for the hold from then (#1655).
+    /// </summary>
+    public bool HoldFirstCounted => inputWaitHold.HasCountedOnlyItsFirst;
+
+    /// <summary>Begins <paramref name="page"/>'s text: Japanese text shows the page's first subtitle.</summary>
     public void BeginPage(IntroNarrationPageId page)
     {
         if (Enabled)
-            Spawn(new SubtitleObject(page, SubtitleStage.LoadFirstSubtitle));
+            Show(page, SubtitleStage.ShowFirstSubtitle);
     }
 
     /// <summary>
-    /// <c>Instruction_SpawnBlinkingMarkers_WaitForInput_PageN</c> ($8B:AE5B and siblings).
-    /// Returns true when the page's input wait starts now; on pages two to five Japanese text
-    /// instead waits for a press that shows the second subtitle, and that object starts the wait.
+    /// Finishes <paramref name="page"/>'s text. Returns true when the page's input wait starts now; on a page with a second
+    /// subtitle (<see cref="IntroNarrationPageClosing.AwaitsSecondSubtitle"/>) Japanese text instead waits for a press
+    /// that shows it, and the subtitle starts the wait.
     /// </summary>
     public bool FinishPage(IntroNarrationPageId page)
     {
-        if (!Enabled || page is IntroNarrationPageId.Page1 or IntroNarrationPageId.Page6)
+        if (!Enabled || IntroNarrationPageDefinitions.Pages[page].Closing != IntroNarrationPageClosing.AwaitsSecondSubtitle)
             return true;
-        Spawn(new SubtitleObject(page, SubtitleStage.AwaitSecondSubtitleInput));
+        Show(page, SubtitleStage.AwaitSecondSubtitleInput);
         return false;
     }
 
     /// <summary>
-    /// The timer check at the start of every intro input wait ($8B:AEB8, $AF6C, $B0F2, $B123,
-    /// $B1DA). True while the wait is held: the call consumed one frame of the timer.
+    /// The hold check at the start of every intro input wait, in each page's setup.
+    /// True while the wait is held: this update used one frame of the hold.
     /// </summary>
     public bool HoldInputWait()
     {
-        if (Timer.IsZero)
+        if (inputWaitHold.IsOver)
             return false;
-        Timer = Timer.Decrement().Remaining;
+        inputWaitHold.Count();
         return true;
     }
 
-    /// <summary>Runs <c>Handle_Mode7Objects</c> ($8B:951D) for one frame.</summary>
-    /// <param name="newlyPressed">This frame's controller rising edges ($8F), read by the second subtitle's pre-instruction.</param>
-    /// <param name="startInputWait">Receives each page whose second subtitle has started its input wait.</param>
-    public void Step(SnesButton newlyPressed, Action<IntroNarrationPageId> startInputWait)
+    /// <summary>Takes the showing subtitle's step for this update.</summary>
+    /// <param name="newlyPressed">This frame's newly pressed buttons, which show a waiting page's second subtitle.</param>
+    /// <param name="startInputWait">Receives the page whose second subtitle has started its input wait.</param>
+    public void Step(ControllerButton newlyPressed, Action<IntroNarrationPageId> startInputWait)
     {
-        for (int index = SlotCount - 1; index >= 0; index--)
-            if (slots[index] is { } subtitle && subtitle.Process(this, newlyPressed, startInputWait))
-                slots[index] = null;
-    }
-
-    /// <summary>
-    /// <c>Spawn_Mode7Objects</c> ($8B:94E4) takes the highest free slot. The intro never has
-    /// more than one subtitle alive, so a full table would be a modelling error.
-    /// </summary>
-    private void Spawn(SubtitleObject subtitle)
-    {
-        for (int index = SlotCount - 1; index >= 0; index--)
-        {
-            if (slots[index] is not null) continue;
-            slots[index] = subtitle;
+        if (showing is not { } shown)
             return;
+        SubtitleStage step = shown.Stage;
+        if (step == SubtitleStage.AwaitSecondSubtitleInput && newlyPressed != ControllerButton.None)
+        {
+            // The press shows the second subtitle, holds the input wait it will start, and moves to starting that
+            // wait on this same frame.
+            step = SubtitleStage.StartInputWait;
+            inputWaitHold = UpdateCountdown.Lasting(SecondSubtitleHoldFrames);
         }
-        throw new InvalidOperationException("All three intro subtitle object slots are occupied.");
+        switch (step)
+        {
+            case SubtitleStage.ShowFirstSubtitle:
+                showing = shown with { Stage = SubtitleStage.FinishFirstSubtitle };
+                return;
+            case SubtitleStage.AwaitSecondSubtitleInput:
+                return;
+            case SubtitleStage.FinishFirstSubtitle:
+                showing = null;
+                return;
+            case SubtitleStage.StartInputWait:
+                showing = null;
+                startInputWait(shown.Page);
+                return;
+            default:
+                throw new InvalidOperationException($"Unknown intro subtitle stage {step}.");
+        }
     }
 
-    /// <summary>Instruction-list stages for first-subtitle transfer and second-subtitle input wait.</summary>
+    /// <summary>Starts showing <paramref name="shownPage"/>'s subtitle at <paramref name="firstStage"/>, which its next update takes.</summary>
+    /// <exception cref="InvalidOperationException">Another subtitle is still showing; the intro never shows two.</exception>
+    private void Show(IntroNarrationPageId shownPage, SubtitleStage firstStage)
+    {
+        if (showing is { } other)
+            throw new InvalidOperationException(
+                $"The intro began page {shownPage}'s subtitle while page {other.Page}'s subtitle was still showing.");
+        showing = new ShowingSubtitle(shownPage, firstStage);
+    }
+
+    /// <summary>A subtitle showing: its page and what it does on its next update.</summary>
+    /// <param name="Page">The page whose subtitle shows.</param>
+    /// <param name="Stage">What the subtitle does on its next update.</param>
+    private sealed record ShowingSubtitle(IntroNarrationPageId Page, SubtitleStage Stage);
+
+    /// <summary>The steps of a page's subtitles.</summary>
     private enum SubtitleStage
     {
-        /// <summary>First record of a page's first-subtitle list: load the text, then a one-frame transfer record.</summary>
-        LoadFirstSubtitle,
-        /// <summary>After the transfer record: enable cinematic BG tilemap updates and delete.</summary>
+        /// <summary>The page has begun: show its first subtitle.</summary>
+        ShowFirstSubtitle,
+        /// <summary>The first subtitle is shown: let the page's text continue, then stop showing.</summary>
         FinishFirstSubtitle,
-        /// <summary>The second-subtitle list's one-frame transfer loop, whose pre-instruction watches for a press.</summary>
+        /// <summary>The page's text has finished: wait, an update at a time, for a press that shows the second subtitle.</summary>
         AwaitSecondSubtitleInput,
-        /// <summary>The page's "done input" list: enable tilemap updates, select its input wait and delete.</summary>
+        /// <summary>The second subtitle is shown: start the page's input wait, then stop showing.</summary>
         StartInputWait,
-    }
-
-    /// <summary>One mode 7 object: its instruction timer and position in its subtitle list.</summary>
-    private sealed class SubtitleObject(IntroNarrationPageId page, SubtitleStage stage)
-    {
-        /// <summary>Current native subtitle instruction-list stage.</summary>
-        private SubtitleStage stage = stage;
-        /// <summary>One-frame transfer or wait-loop countdown before the next list action.</summary>
-        private NativeCountdown instructionTimer = NativeCountdown.Start(1);
-
-        /// <summary>
-        /// <c>Process_Mode7Objects_InstList</c> ($8B:9537): the pre-instruction, then the
-        /// instruction list once the timer reaches zero. Returns true when the object deleted itself.
-        /// </summary>
-        public bool Process(IntroJapaneseSubtitles owner, SnesButton newlyPressed, Action<IntroNarrationPageId> startInputWait)
-        {
-            if (stage == SubtitleStage.AwaitSecondSubtitleInput && newlyPressed != 0)
-            {
-                // $8B:B585 and siblings: show the second subtitle, hold the input wait it
-                // will start, and switch to the done-input list on this same frame.
-                stage = SubtitleStage.StartInputWait;
-                instructionTimer = NativeCountdown.Start(1);
-                owner.Timer = NativeCountdown.Start(SecondSubtitleHoldFrames);
-            }
-            if (!(instructionTimer = instructionTimer.Decrement().Remaining).IsZero)
-                return false;
-            switch (stage)
-            {
-                case SubtitleStage.LoadFirstSubtitle:
-                    stage = SubtitleStage.FinishFirstSubtitle;
-                    instructionTimer = NativeCountdown.Start(1);
-                    return false;
-                case SubtitleStage.AwaitSecondSubtitleInput:
-                    // $8B:D39D: one-frame transfer record, then goto itself.
-                    instructionTimer = NativeCountdown.Start(1);
-                    return false;
-                case SubtitleStage.FinishFirstSubtitle:
-                    return true;
-                case SubtitleStage.StartInputWait:
-                    startInputWait(page);
-                    return true;
-                default:
-                    throw new InvalidOperationException($"Unknown intro subtitle stage {stage}.");
-            }
-        }
     }
 }

@@ -1,4 +1,5 @@
 using SuperMetroid.Core.Samus.Drawing;
+using SuperMetroid.Core.Samus.Hud;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus.Movement;
@@ -9,140 +10,105 @@ using SuperMetroid.Core.Progression;
 namespace SuperMetroid.Core.Samus.Grapple;
 
 /// <summary>
-/// Debugger-visible translation of grapple firing, persistent-block acquisition, connected
-/// pendulum terrain interaction, collision kicks, and release from banks $9B and $94.
+/// Grapple firing, persistent-block acquisition, connected
+/// pendulum terrain interaction, collision kicks, and release.
 /// </summary>
 /// <remarks>
-/// The retail game does not run grapple physics through movement type $16's tiny handler at
-/// $90:A780. <c>GrappleBeamHandler</c> in bank $9B updates the pendulum before normal beta
-/// movement, and bank $94 advances its angle while probing room collision. This class keeps
-/// those responsibilities separate from ordinary aerial movement. Firing, persistent grapple
-/// blocks, per-pixel rope adjustment, and the six-point angular terrain sweep are translated
-/// here; solid/frozen-enemy wall-jump probing is shared with ordinary movement and retains
-/// the enemy slot to shake. The firing-only Draygon-turret damage and both BTS-indexed swing
-/// spike-damage tables are translated through the shared periodic-damage words. Breakable
-/// block acquisition now installs the independent bank-$84 PLM lifecycle; enemy acquisition
-/// and the live enemy/shake loop remain explicit later routes rather than being approximated.
-/// Grapple's narrower water flag and persistent environment-selected
-/// release handler are translated rather than collapsed into ordinary aerial movement.
+/// The grapple's swing is not the grappling movement type's own movement: the grapple beam's step swings the
+/// pendulum before the normal movement phase, and the swing's block collision advances its angle as it tests the room's
+/// blocks. Firing, persistent and breakable
+/// grapple blocks, enemy anchors, per-pixel rope adjustment, and the angular terrain sweep over the body's points are
+/// here; solid/frozen-enemy wall-jump probing is shared with ordinary movement and asks the next enemy
+/// pass to shake the enemy launched from. The firing-only Draygon-turret damage and the swing's spike damage, which
+/// depends on the kind of spike block, are applied through the shared periodic damage.
+/// Grapple's narrower test of being submerged and its persistent environment-selected
+/// release are kept apart from ordinary aerial movement.
 /// </remarks>
 public static class SamusGrappleMovement
 {
     /// <summary>
-    /// Ports <c>GrappleBeamFunc_FireGoToCancel</c> at <c>$9B:C51E</c>, stopping immediately
-    /// before its function-pointer return. The current pose supplies all direction/origin
-    /// policy; no host aiming vector is accepted.
+    /// Fires the grapple beam (cancelling it when it cannot fire), stopping immediately
+    /// before its phase returns. The current pose supplies all direction/origin
+    /// policy; no separate aiming vector is accepted.
     /// </summary>
-    public static void BeginFiring(SamusState samus, SnesButton controllerInput = SnesButton.None)
+    public static void BeginFiring(SamusState samus, GameplayAction controllerInput)
     {
         Ensure.NotNull(samus);
         SamusGrappleState grapple = samus.Grapple;
         if (grapple.Phase != GrapplePhase.Inactive)
             throw new InvalidOperationException("A grapple state is already active.");
 
-        bool movingHeld = samus.Pose is SamusPoseId.DraygonGrabbedMovingLeftPose or
-            SamusPoseId.DraygonGrabbedMovingRightPose;
-        byte direction = movingHeld ? ReadDraygonHeldDirection(samus.Pose, controllerInput) : SamusPoseMetadata.ReadShotDirection(samus);
-        if (direction >= 16)
+        bool movingHeld = SamusPoseTraits.IsIn(samus.Pose, SamusPoseFamily.DraygonGrabbedMoving);
+        SamusProjectileDirection? aim = movingHeld ? ReadDraygonHeldDirection(samus.Pose, controllerInput) : SamusPoseMetadata.ReadAimDirection(samus);
+        if (aim is not { } direction)
         {
-            // $9B:C53F-C547 treats ROM sentinel directions as ordinary cancellation,
+            // A pose that aims nowhere (turning, or shooting disabled) cancels the grapple,
             // including a shot arriving while a permitted posture is transitioning.
             grapple.Phase = GrapplePhase.CancelPending;
             return;
         }
-        if (direction >= 10)
-        {
-            throw new InvalidOperationException(
-                $"Pose ${(int)samus.Pose:X2} has no fireable grapple direction (${direction:X2}).");
-        }
 
         grapple.Phase = GrapplePhase.Firing;
-        grapple.FireDirection = (SamusProjectileDirection)direction;
-        grapple.PoseChangeAutoFireTimer = NativeCountdown.Start(SamusGrappleRomData.Firing.PoseChangeAutoFireFrames);
-        var launch = GrappleFiringDefinitions.Launch(direction);
+        grapple.FireDirection = direction;
+        grapple.PoseChangeAutoFireTimer = UpdateCountdown.For(GrappleBeamDefinitions.Firing.PoseChangeAutoFireFrames);
+        var launch = GrappleFiring.Launch(direction);
         grapple.ExtensionVelocity = launch.Velocity;
         grapple.Angle = launch.Angle;
         grapple.MirroredAngle = grapple.Angle;
 
-        // `$9B:C4F0` selects run offsets solely for movement type one. Moonwalking is
-        // distinct type `$10`, so every stable/aimed moonwalk pose naturally takes the
-        // no-run origin and flare tables without a pose-number exception.
-        bool useRunOffsets = SamusPoseMetadata.ReadMovementKind(samus) == SamusMovementType.Running;
-        var origin = GrappleFiringDefinitions.Origin(direction, useRunOffsets);
+        // Firing selects run offsets solely for <see cref="SamusMovementType.Running"/>. Moonwalking is
+        // its own movement type, so every stable/aimed moonwalk pose fires from the standing beam origin and flare,
+        // with no exception for any pose.
+        bool useRunOffsets = SamusPoseMetadata.ReadMovementType(samus) == SamusMovementType.Running;
+        var origin = GrappleFiring.Origin(direction, useRunOffsets);
         var flare = ReadFlareOrigin(grapple, direction, useRunOffsets);
-        sbyte graphicsYOffset = movingHeld ? SamusGrappleRomData.Firing.DraygonMovingGraphicsYOffset : SamusPoseMetadata.ReadGraphicsYOffset(samus);
-        int physicalYOffset = movingHeld ? SamusGrappleRomData.Firing.DraygonMovingGraphicsYOffset :
-            SamusPoseProjectileOriginDefinitions.ReadYOffset(samus.Pose);
+        int artOrigin = movingHeld ? GrappleBeamDefinitions.Firing.DraygonMovingArtOrigin : SamusPoseMetadata.ReadArtOrigin(samus);
+        int physicalYOffset = movingHeld ? GrappleBeamDefinitions.Firing.DraygonMovingArtOrigin :
+            SamusPoseTraits.Of(samus.Pose).ProjectileHeight;
 
-        grapple.OriginOffset = new(origin.X, unchecked((short)(origin.Y - physicalYOffset)));
-        grapple.FlareOffset = new(flare.X, unchecked((short)(flare.Y - graphicsYOffset)));
+        // The hand and flare offsets and the pose's offsets are a few pixels each, so their differences are ordinary.
+        grapple.OriginOffset = new(origin.X, origin.Y - physicalYOffset);
+        grapple.FlareOffset = new(flare.X, flare.Y - artOrigin);
 
-        // The endpoint offset is a signed 16.16 displacement from Samus plus the origin
-        // table. $9B:C51E clears all four words, not merely their whole halves.
+        // The endpoint offset is a displacement from Samus plus the firing
+        // origin. Firing clears both axes, fraction and whole alike.
         grapple.EndpointOffset = FixedVector<RoomPixels>.Zero;
-        // $9B:C651-C65A.
-        grapple.QuarterVelocity = FixedVector<RoomPixels>.Zero;
+        // Firing's shade and sound setup.
+        grapple.ExtensionSubstep = FixedVector<RoomPixels>.Zero;
         grapple.RopeLength = 0;
-        grapple.RopeLengthDelta = 12;
-        grapple.AngularVelocity = 0;
-        grapple.DirectionInputAcceleration = 0;
-        grapple.GravityAcceleration = 0;
-        grapple.VelocityCorrection = 0;
-        grapple.JumpImpulse = 0;
-        grapple.CollisionBounceTimer = NativeCountdown.Start(0);
-        grapple.ValidateAnchorBlock = false;
-        grapple.ValidateAnchorEnemy = false;
-        grapple.SpecialAngleHandling = false;
-        grapple.SlowScrolling = false; // $9B:C66F
-        grapple.WallJumpTimer = NativeCountdown.Start(0);
-        grapple.CancelFromConnectedPose = false;
+        grapple.RopeLengthDelta = GrappleBeamDefinitions.Physics.FiringExtension;
+        grapple.AngularVelocity = AngularSpeed.Zero;
+        ClearSwingForces(grapple);
+        ForgetAnchorContact(grapple);
+        grapple.SwingFreely();
+        grapple.ScrollCameraOrdinarily(); // Firing returns the camera to its ordinary scroll.
+        grapple.WallJumpTimer = UpdateCountdown.Ended();
         SamusGrappleBeamDrawing.InitializeBeamAnimation(grapple);
 
-        QueueGrappleSound(samus, SamusGrappleRomData.Sounds.Fire);
-        // $9B:C6A3-C6AE: firing again ends the released-from-swing movement handler, so
+        QueueGrappleSound(samus, GrappleBeamDefinitions.Sounds.Fire);
+        // The grapple's firing sound, like a beam shot's, cancels a pending resume of the charging sound (#1689).
+        samus.ChargingSound.Cancel();
+        // Firing again ends the released-from-swing movement, so
         // Samus moves with ordinary physics from this same frame.
         grapple.ReleasedMovementActive = false;
-        // Native WRAM has two easily conflated coordinate pairs. Start is the hand/rope
-        // origin used by connection positioning; Flare is the small-OBJ draw origin used
-        // by $94:AFBA. They coincide while swinging but can differ while firing or locked.
+        // The game has two easily conflated coordinate pairs. Start is the hand/rope
+        // origin used by connection positioning; Flare is the small-sprite draw origin used
+        // by the rope draw. They coincide while swinging but can differ while firing or locked.
         grapple.RopeStart = samus.Position.Whole + grapple.OriginOffset;
-        grapple.BeamStart = samus.Position.Whole + grapple.FlareOffset;
+        grapple.FlareOrigin = samus.Position.Whole + grapple.FlareOffset;
         grapple.Anchor = samus.Position.Whole + grapple.OriginOffset;
     }
 
     /// <summary>
-    /// <c>$94:A85E-A879</c> (and its Y twin): the velocity word is stored one byte into the
-    /// four-byte quarter pair, which is then rotated right twice as 32 bits. The pair's low
-    /// and high bytes are last frame's, and the second rotate carries the low bit into the
-    /// top. A negative velocity then sets the top ten bits.
-    /// </summary>
-    private static SnesSignedSixteenSixteen QuarterExtensionVelocity(
-        short velocity, SnesSignedSixteenSixteen previous)
-    {
-        uint pair = ((uint)((ushort)previous.WholePixels & 0xff00) << 16) | // cartridge-encoding: allow(ByteLane) - native ROR over the packed whole-high, velocity, fraction-low bytes
-            ((uint)(ushort)velocity << 8) | // cartridge-encoding: allow(ByteLane) - native ROR over the packed whole-high, velocity, fraction-low bytes
-            (uint)(previous.Fraction & 0x00ff); // cartridge-encoding: allow(ByteLane) - native ROR over the packed whole-high, velocity, fraction-low bytes
-        uint rotated = (pair >> 2) | ((pair & 1) << 31);
-        ushort whole = SnesFixedPosition.WholeOf(unchecked((int)rotated));
-        if (velocity < 0)
-            whole |= ushort.MaxValue & ~63; // The rotate's sign fills the top ten bits.
-        return SnesSignedSixteenSixteen.FromParts(unchecked((short)whole), unchecked((ushort)rotated));
-    }
-
-    /// <summary>
-    /// Ports <c>GrappleBeamFunc_Firing</c> at <c>$9B:C703</c>, including the bank-$A0
-    /// enemy pass which precedes <c>BlockCollGrappleBeam</c> at <c>$94:A85B</c>.
+    /// Advances the extending grapple beam: its test against enemies, then its block collision.
     /// </summary>
     internal static GrappleMovementResult StepFiring(
-
         RoomLevelData level,
         SamusState samus,
-        SnesButton controllerInput,
-        ISamusRoomPlms? plms = null,
-        Func<Position16<RoomPixels>, GrappleEnemyCollision>? enemyCollision = null,
-        GrapplePoseChange connectionPoseChange = GrapplePoseChange.Immediate)
+        GameplayAction controllerInput,
+        ISamusRoomObjects roomObjects,
+        Func<Position16<RoomPixels>, GrappleEnemyCollision?> enemyCollision)
     {
-
         Ensure.NotNull(level);
         Ensure.NotNull(samus);
         SamusGrappleState grapple = samus.Grapple;
@@ -152,99 +118,93 @@ public static class SamusGrappleMovement
         if (HandleFiringPoseChange(level, samus, controllerInput) is { } poseChange)
             return poseChange;
 
-        // The common pose-command tail clamps the camera's previous-position words after
-        // command 9/10 snaps Samus to the accepted rope geometry. Retain the pre-snap body
+        // Finishing the connection clamps the camera's previous position after
+        // the connection pose snaps Samus to the accepted rope geometry. Retain the pre-snap body
         // position even though most firing frames return without consuming this sample.
         Position16<RoomPixels> previousPosition = samus.Position.Whole;
 
-        // $9B:C703 treats release of Shoot as cancellation before length or collision work.
-        if ((controllerInput & SnesButton.X) == 0)
+        // Firing treats release of Shoot as cancellation before length or collision work.
+        if ((controllerInput & GameplayAction.Shoot) == GameplayAction.None)
             return QueueFiringCancellation(grapple);
 
-        grapple.RopeLength += 12;
-        if (grapple.RopeLength >= 128)
+        grapple.RopeLength += GrappleBeamDefinitions.Physics.FiringExtension;
+        if (grapple.RopeLength >= GrappleBeamDefinitions.Physics.FiringCancelLength)
             return QueueFiringCancellation(grapple);
 
-        // `$9B:C73D` tests the current endpoint against ordinary enemies before moving the
-        // beam through its four block-collision substeps. The collision producer sets the
-        // enemy's common grapple-handler bit; this consumer interprets only the header's
-        // seven common reaction indexes. Kill/no-interaction deliberately fall through to
-        // terrain, exactly like the native zero return from their reaction functions.
-        if (enemyCollision is not null)
+        // Firing tests the current endpoint against ordinary enemies before moving the
+        // beam through its four block-collision substeps. The collision reports the
+        // enemy's grapple reaction: the reactions that stop the beam or connect it act here, while Kill and no
+        // interaction let it go on to the room's blocks, exactly like an endpoint that catches no enemy.
+        if (enemyCollision(grapple.Anchor) is { } enemy)
+        switch (enemy.Reaction)
         {
-            GrappleEnemyCollision enemy = enemyCollision(grapple.Anchor);
-            switch (enemy.Reaction)
-            {
-                case GrappleEnemyReaction.Attach:
-                case GrappleEnemyReaction.AttachWithoutInvincibility:
-                case GrappleEnemyReaction.AttachAndParalyze:
-                    grapple.Anchor = enemy.Anchor;
-                    return ConnectAcceptedFiringCore(
-                        samus,
-                        grapple,
-                        previousPosition,
-                        GrappleAnchorKind.Enemy,
-                        connectionPoseChange);
+            case GrappleEnemyReaction.Attach:
+            case GrappleEnemyReaction.AttachWithoutInvincibility:
+            case GrappleEnemyReaction.AttachAndParalyze:
+                grapple.Anchor = enemy.Anchor;
+                return ConnectAcceptedFiringCore(
+                    samus,
+                    grapple,
+                    previousPosition,
+                    GrappleAnchorKind.Enemy);
 
-                case GrappleEnemyReaction.Cancel:
-                    return QueueFiringCancellation(grapple);
+            case GrappleEnemyReaction.Cancel:
+                return QueueFiringCancellation(grapple);
 
-                case GrappleEnemyReaction.HurtSamus:
-                    ApplyGrappleEnemyDamage(
-
-                        samus,
-                        controllerInput,
-                        enemy.EnemyDamage);
-                    return QueueFiringCancellation(grapple);
-                // Kill and no interaction fall through to terrain, like the native zero return.
-                case GrappleEnemyReaction.None:
-                case GrappleEnemyReaction.Kill:
-                    break;
-                default:
-                    throw new InvalidOperationException($"Undefined GrappleEnemyReaction {enemy.Reaction}.");
-            }
+            case GrappleEnemyReaction.HurtSamus:
+                ApplyGrappleEnemyDamage(
+                    samus,
+                    controllerInput,
+                    enemy.EnemyDamage);
+                return QueueFiringCancellation(grapple);
+            // Kill and no interaction go on to the room's blocks, as if the enemy were not there.
+            case GrappleEnemyReaction.None:
+            case GrappleEnemyReaction.Kill:
+                break;
+            // The collision never reports an enemy with no reaction to the beam: reaching one fails there.
+            case GrappleEnemyReaction.Unreactive:
+                throw new InvalidOperationException("The grapple collision reported an enemy with no reaction to the beam.");
+            default:
+                throw new InvalidOperationException($"Undefined GrappleEnemyReaction {enemy.Reaction}.");
         }
 
-        // $94:A85B quarters each velocity and performs four identical probes. The quarter
-        // keeps stale bytes from the previous frame, so the four steps need not add up to
-        // exactly one authored per-frame velocity.
-        grapple.QuarterVelocity = new(
-            QuarterExtensionVelocity(grapple.ExtensionVelocity.X.SignedRawValue, grapple.QuarterVelocity.X),
-            QuarterExtensionVelocity(grapple.ExtensionVelocity.Y.SignedRawValue, grapple.QuarterVelocity.Y));
+        // The rope moves its end in four equal substeps, probing after each; each keeps parts of the
+        // update before's substep, so together they need not add up to the extension speed
+        // (GrappleExtensionStepCarryover).
+        grapple.ExtensionSubstep = new(
+            GrappleExtensionStepCarryover.Step(grapple.ExtensionVelocity.X, grapple.ExtensionSubstep.X),
+            GrappleExtensionStepCarryover.Step(grapple.ExtensionVelocity.Y, grapple.ExtensionSubstep.Y));
         GrappleBlockReaction finalReaction = GrappleBlockReaction.Passes;
-        for (int substep = 0; substep < 4; substep++)
+        for (int substep = 0; substep < GrappleExtensionStepCarryover.Substeps; substep++)
         {
-            grapple.EndpointOffset += grapple.QuarterVelocity;
+            grapple.EndpointOffset += grapple.ExtensionSubstep;
             PublishFiringGeometry(samus, grapple);
 
             GrappleBlockReaction reaction = ReactAtEndpoint(
                 level,
                 samus,
                 grapple.Anchor,
-                plms);
+                roomObjects);
             finalReaction = reaction;
             if (reaction != GrappleBlockReaction.Connects)
                 continue;
 
-            // A connection is the native carry+overflow result. $94:A8DA centers the point in
-            // the accepted 16x16 block before bank $9B chooses the swing/locked pose.
-            grapple.Anchor = new(
-                unchecked((ushort)((grapple.Anchor.X & ~15) | 8)),
-                unchecked((ushort)((grapple.Anchor.Y & ~15) | 8)));
+            // The beam has connected. The collision centers the point in
+            // the accepted 16x16 block before the grapple chooses the swing/locked pose.
+            grapple.Anchor = grapple.Anchor.ToBlockCentre();
             return ConnectAcceptedFiringCore(
                 samus,
                 grapple,
                 previousPosition,
-                GrappleAnchorKind.Block,
-                connectionPoseChange);
+                GrappleAnchorKind.Block);
         }
 
-        // `$94:A85B` does not stop when an intermediate probe returns carry without
-        // overflow. It executes all four quarter-velocity probes and returns only the
-        // fourth reaction to `$9B:C703`. At high running speed a thin solid cell can
-        // therefore be sampled and then cleared before the caller decides whether to
+        // The rope collision does not stop when an intermediate probe reports a solid block it
+        // does not connect to. It runs all four substep probes and returns only the
+        // fourth reaction to the firing step. At high running speed a thin solid cell can
+        // therefore be sampled and then cleared before the grapple decides whether to
         // cancel. Green Hill Zone's Grapple/Speed Booster gate exploit depends on this
-        // general cartridge ordering; it is not a gate-specific collision exception.
+        // general game ordering; it is not a gate-specific collision exception.
         if (finalReaction.Collides())
             return QueueFiringCancellation(grapple);
 
@@ -255,231 +215,181 @@ public static class SamusGrappleMovement
     }
 
     /// <summary>
-    /// Executes the post-function liquid-bit update at <c>$9B:C4B1-$C4EA</c>.
+    /// Executes the post-phase update of whether the grapple is submerged.
     /// </summary>
     /// <remarks>
-    /// Grapple physics reads this bit during a function and the handler rewrites it only
-    /// afterward, so callers invoke this exactly once at the end of the bank-$9B pass. The
-    /// explicit phase set mirrors the native pointer-range test: release, cancel, dropped,
-    /// wall-jump, and inactive functions all clear liquid physics immediately.
+    /// Grapple physics uses whether the grapple is submerged during a phase and the grapple beam's step updates it only
+    /// afterward, so this runs exactly once at the end of the pass. Only a firing, connected or wall-grabbing beam can stay
+    /// submerged: release, cancel, dropped, wall-jump, and inactive phases all clear liquid physics immediately.
     /// </remarks>
     public static void RefreshLiquidPhysicsFlag(SamusState samus)
     {
         Ensure.NotNull(samus);
-        bool functionCanRetainLiquid = samus.Grapple.Phase is
+        bool phaseCanRetainLiquid = samus.Grapple.Phase is
             GrapplePhase.Firing or GrapplePhase.ConnectedSwinging or
             GrapplePhase.ConnectedLocked or GrapplePhase.WallGrab or
             GrapplePhase.WallGrabRelease;
-        samus.Grapple.Submerged = functionCanRetainLiquid &&
+        samus.Grapple.Submerged = phaseCanRetainLiquid &&
             samus.LiquidPhysics.DetermineGrappleSubmersion(samus);
     }
 
     /// <summary>
-    /// Executes one connected grapple-function call. X is the default shoot binding used by
-    /// this runtime; left/right pump the swing, newly pressed up/down adjust rope length.
+    /// Runs one update of the connected grapple. Releasing Shoot lets go of the beam, Left and Right pump the swing, and
+    /// a fresh press of Up or Down adjusts the rope's length.
+    /// A release or drop leaves its pose for the frame's pose update to commit.
     /// </summary>
-    public static GrappleMovementResult Step(SamusTerrain terrain, SamusState samus, SnesButton controllerInput, SnesButton newlyPressedInput, int nmiFrameCounter = 0, Func<Position16<RoomPixels>, GrappleEnemyCollision>? enemyCollision = null, GrapplePoseChange poseChange = GrapplePoseChange.Immediate)
+    internal static GrappleMovementResult Step(SamusTerrain terrain, SamusState samus, GameplayAction controllerInput, GameplayAction newlyPressedInput, Func<Position16<RoomPixels>, GrappleEnemyCollision?> enemyCollision)
     {
-
         Ensure.NotNull(terrain.Level);
         Ensure.NotNull(samus);
         SamusGrappleState grapple = samus.Grapple;
 
         if (grapple.Phase == GrapplePhase.ReleaseFromSwing)
         {
-            // $9B:CB8B executes on the frame after $9B:C79D queued it. The launch velocity
-            // was already published, so this pass changes art/handlers and clears grapple.
-            SamusPoseId? pendingReleasePose = CompleteQueuedRelease(terrain.Level, samus, grapple, poseChange == GrapplePoseChange.Deferred);
+            // The release cleanup executes on the frame after the swing queued it. The launch velocity
+            // was already published, so this pass changes art and movement and clears grapple.
+            SamusPoseId pendingReleasePose = CompleteQueuedRelease(terrain.Level, samus, grapple);
             return new GrappleMovementResult(GrapplePhase.Inactive, PendingReleasePose: pendingReleasePose);
         }
 
-        // These are literal bank-$9B function-pointer phases. Each handler owns the whole
-        // grapple beta pass, so dispatch it before entering ordinary pendulum integration.
+        // These are the game's own grapple phases. Each phase owns the whole
+        // grapple movement phase, so run it before entering ordinary pendulum integration.
         if (grapple.Phase == GrapplePhase.ConnectedLocked)
-            return StepLocked(terrain.Level, samus, controllerInput, enemyCollision);
+            return StepLocked(terrain, samus, controllerInput, enemyCollision);
         if (grapple.Phase == GrapplePhase.WallGrab)
-            return StepWallGrab(terrain.Level, samus, controllerInput, enemyCollision);
+            return StepWallGrab(terrain, samus, controllerInput, enemyCollision);
         if (grapple.Phase == GrapplePhase.WallGrabRelease)
-            return StepWallGrabRelease(terrain.Level, samus, newlyPressedInput);
+            return StepWallGrabRelease(terrain, samus, newlyPressedInput);
         if (grapple.Phase == GrapplePhase.WallJumping)
             return CompleteGrappleWallJump(terrain.Level, samus, grapple);
         if (grapple.Phase == GrapplePhase.Dropped)
-            return CompleteDropped(terrain.Level, samus, grapple, nmiFrameCounter, terrain.Plms, poseChange == GrapplePoseChange.Deferred);
+            return CompleteDropped(terrain.Level, samus, grapple);
 
         if (grapple.Phase != GrapplePhase.ConnectedSwinging)
             throw new InvalidOperationException("Connected grapple movement is not active.");
 
-        // `$9B:BAD5` clamps the camera's previous-position words against the position from
+        // The special-angle snap clamps the camera's previous position against the position from
         // the start of this frame after a special-angle snap. Retain that exact sample now;
-        // the host runtime consumes the optional corrected values returned below.
+        // the runtime consumes the optional corrected values returned below.
         Position16<RoomPixels> previousPosition = samus.Position.Whole;
 
-        // $9B:C79D first checks Shoot. Releasing it does not immediately install jumping
-        // art: it computes velocity and queues the release function for the following frame.
-        if ((controllerInput & SnesButton.X) == 0)
-        {
-            if (grapple.AngularVelocity == 0 && grapple.Angle == SnesAngle.HalfTurn)
-            {
-                grapple.Phase = GrapplePhase.Dropped;
-                return new GrappleMovementResult(
-                    grapple.Phase);
-            }
-
-            SamusGrappleSwing.PropelSamusFromSwing(samus, grapple);
-            // `$9B:C7C1` installs `$90:946E` immediately. The beam function remains in
-            // its one-frame release-cleanup phase, but beta movement already uses the
-            // independent release handler during this same gameplay frame.
-            grapple.ReleasedMovementActive = true;
-            grapple.Phase = GrapplePhase.ReleaseFromSwing;
-            return new GrappleMovementResult(grapple.Phase);
-        }
+        // The swing first checks Shoot. Releasing it does not immediately install jumping
+        // art: it computes velocity and queues the release phase for the following frame.
+        if ((controllerInput & GameplayAction.Shoot) == GameplayAction.None)
+            return ReleaseOrDrop(samus, grapple);
 
         SamusGrappleSwing.ApplyRopeAndDirectionInput(grapple, controllerInput, newlyPressedInput);
-        bool ropeLengthBlocked = SamusGrappleSwing.ApplyRopeLengthDelta(terrain.Level, samus, grapple);
+        SamusGrappleSwing.ApplyRopeLengthDelta(terrain.Level, samus, grapple);
         SamusGrappleSwing.CalculateGravity(grapple);
         SamusGrappleSwing.IntegrateAngularVelocity(grapple);
         SamusGrappleSwing.ApplyJumpImpulse(grapple, newlyPressedInput);
-        GrappleSwingCollisionResult swingCollision = SamusGrappleSwing.AdvanceAngleWithTerrainCollision(
+        SamusGrappleSwing.AdvanceAngleWithTerrainCollision(
             terrain.Level,
             samus,
             grapple);
 
-        // `$9B:BAD5` scans all eight ROM records only when bank $94 raised the close-body
-        // flag. A match replaces pendulum positioning for this frame with the table's exact
-        // pose, anchor-relative body offset, and locked/wallgrab function pointer.
-        if (grapple.SpecialAngleHandling &&
+        // The special-angle snap checks all eight special angles only after a close collision
+        // (RestsCloseToHand). A match replaces pendulum positioning for this frame with that angle's exact
+        // pose, anchor-relative body offset, and locked/wallgrab phase.
+        if (grapple.RestsCloseToHand &&
             TryHandleSpecialAngle(samus,
                 grapple,
                 previousPosition,
                 out GrappleMovementResult special))
         {
-            return special with
-            {
-                TerrainCollided = swingCollision.Collided,
-                CollisionDistanceFromFeet = swingCollision.DistanceFromFeet,
-                RopeLengthBlocked = ropeLengthBlocked,
-            };
+            return special;
         }
 
         bool enemyAnchorHeld = TryRetainEnemyAnchor(grapple, enemyCollision);
-        bool anchorDisconnected = !enemyAnchorHeld &&
-            (grapple.ValidateAnchorEnemy ||
-             grapple.ValidateAnchorBlock &&
-                !SamusGrappleSwing.IsStillConnectedToSupportedBlock(terrain.Level, samus, grapple));
+        bool anchorDisconnected = !enemyAnchorHeld && !IsValidatedAnchorHeld(terrain, samus, grapple);
         if (anchorDisconnected)
         {
-            // The persistent block path normally remains connected forever. Retain the
-            // native validation seam so a future dynamic/breakable PLM cannot leave a rope
-            // attached to air. A motionless straight-down body queues `$C8C5`; a moving
-            // pendulum uses the already translated velocity-preserving release handoff.
-            if (grapple.AngularVelocity == 0 && grapple.Angle == SnesAngle.HalfTurn)
-            {
-                grapple.Phase = GrapplePhase.Dropped;
-                return new GrappleMovementResult(
-                    grapple.Phase,
-                    TerrainCollided: swingCollision.Collided,
-                    CollisionDistanceFromFeet: swingCollision.DistanceFromFeet,
-                    RopeLengthBlocked: ropeLengthBlocked);
-            }
-
-            SamusGrappleSwing.PropelSamusFromSwing(samus, grapple);
-            grapple.ReleasedMovementActive = true;
-            grapple.Phase = GrapplePhase.ReleaseFromSwing;
-            return new GrappleMovementResult(
-                grapple.Phase,
-                TerrainCollided: swingCollision.Collided,
-                CollisionDistanceFromFeet: swingCollision.DistanceFromFeet,
-                RopeLengthBlocked: ropeLengthBlocked);
+            // A block that still stops the beam keeps the rope; one replaced with air (a breakable grapple block that
+            // has crumbled), or an enemy anchor the rope has lost, ends the connection as releasing Shoot does.
+            return ReleaseOrDrop(samus, grapple);
         }
 
         SamusGrappleSwing.PositionSamusFromPendulum(samus, grapple);
 
-        return new GrappleMovementResult(
-            grapple.Phase,
-            TerrainCollided: swingCollision.Collided,
-            CollisionDistanceFromFeet: swingCollision.DistanceFromFeet,
-            RopeLengthBlocked: ropeLengthBlocked);
+        return new GrappleMovementResult(grapple.Phase);
     }
 
     /// <summary>Holds the connected pose while Shoot and the stored block or enemy support the endpoint; otherwise queues cancellation.</summary>
     private static GrappleMovementResult StepLocked(
-        RoomLevelData level,
+        SamusTerrain terrain,
         SamusState samus,
-        SnesButton controllerInput,
-        Func<Position16<RoomPixels>, GrappleEnemyCollision>? enemyCollision)
+        GameplayAction controllerInput,
+        Func<Position16<RoomPixels>, GrappleEnemyCollision?> enemyCollision)
     {
         SamusGrappleState grapple = samus.Grapple;
 
-        // `$9B:C77E` does no pendulum work. It merely retains the frozen pose while Shoot
+        // The locked phase does no pendulum work. It merely retains the frozen pose while Shoot
         // remains held and either an enemy or the stored block still supports the endpoint.
-        bool shootHeld = (controllerInput & SnesButton.X) != 0;
+        bool shootHeld = (controllerInput & GameplayAction.Shoot) != GameplayAction.None;
         bool enemyAnchorHeld = TryRetainEnemyAnchor(grapple, enemyCollision);
-        bool anchorHeld = enemyAnchorHeld || (grapple.ValidateAnchorEnemy
-            ? false
-            : !grapple.ValidateAnchorBlock ||
-                SamusGrappleSwing.IsStillConnectedToSupportedBlock(level, samus, grapple));
+        bool anchorHeld = enemyAnchorHeld || IsValidatedAnchorHeld(terrain, samus, grapple);
         if (shootHeld && anchorHeld)
         {
             return new GrappleMovementResult(
                 grapple.Phase);
         }
 
-        // Both release and block disconnection install `$C856`. Mark the origin because
-        // firing cancellation coexists with ordinary movement, whereas a locked type-$16
-        // body must own this beta pass until its pose-definition fallback is committed.
-        grapple.CancelFromConnectedPose = !samus.DraygonGrabbed.IsActive;
-        grapple.Phase = GrapplePhase.CancelPending;
+        // Both release and block disconnection cancel the grapple. Mark the origin, because a firing cancel goes on
+        // beside ordinary movement, while a locked grapple holds this movement phase until her pose's no-input fallback
+        // takes effect.
+        grapple.Phase = samus.DraygonGrabbed.IsActive
+            ? GrapplePhase.CancelPending
+            : GrapplePhase.CancelPendingFromConnectedPose;
         return new GrappleMovementResult(
             grapple.Phase,
             OwnsMovement: true);
     }
 
     /// <summary>
-    /// Replays the connected-beam enemy test at <c>$9B:C7E4</c>. Any nonzero common
-    /// reaction keeps the connection alive for this frame; attach reactions additionally
-    /// follow a moving actor's center. A missing callback is accepted only for debugger
-    /// states that did not opt into live-enemy validation.
+    /// Whether the anchor the connected beam checks still holds this update when the enemy test retained none
+    /// (<see cref="SamusGrappleState.ValidatedAnchor"/>): an enemy anchor is lost, a block anchor holds while a grapple
+    /// block still stops the beam, and an anchor nothing checks always holds.
+    /// </summary>
+    private static bool IsValidatedAnchorHeld(SamusTerrain terrain, SamusState samus, SamusGrappleState grapple) =>
+        grapple.ValidatedAnchor switch
+        {
+            null => true,
+            GrappleAnchorKind.Block => SamusGrappleSwing.IsStillConnectedToSupportedBlock(terrain, samus, grapple),
+            GrappleAnchorKind.Enemy => false,
+            _ => throw new InvalidOperationException($"Undefined {nameof(GrappleAnchorKind)} {grapple.ValidatedAnchor}."),
+        };
+
+    /// <summary>
+    /// Repeats the connected beam's enemy test. Any reaction of the enemy at the anchor to the grapple beam keeps the
+    /// connection alive for this frame; attach reactions additionally follow a moving actor's center.
     /// </summary>
     private static bool TryRetainEnemyAnchor(
         SamusGrappleState grapple,
-        Func<Position16<RoomPixels>, GrappleEnemyCollision>? enemyCollision)
+        Func<Position16<RoomPixels>, GrappleEnemyCollision?> enemyCollision)
     {
-        if (enemyCollision is null)
-            return false;
-
-        GrappleEnemyCollision enemy = enemyCollision(grapple.Anchor);
-        if (enemy.Reaction == GrappleEnemyReaction.None)
+        if (enemyCollision(grapple.Anchor) is not { Reaction: not GrappleEnemyReaction.None } enemy)
             return false;
 
         if (enemy.Attaches)
         {
             grapple.Anchor = enemy.Anchor;
-            grapple.ValidateAnchorBlock = false;
-            grapple.ValidateAnchorEnemy = true;
+            grapple.ValidatedAnchor = GrappleAnchorKind.Enemy;
         }
         return true;
     }
 
     /// <summary>
-    /// Applies common grapple reaction six. Unlike ordinary body contact, bank $9B selects
-    /// horizontal knockback from Samus's facing direction, but suit division and the
-    /// `$60/$05` hurt lifetimes are the same shared gameplay contracts.
+    /// Applies the common grapple reaction that hurts Samus. Unlike ordinary body contact, the grapple selects
+    /// horizontal knockback from Samus's facing direction; suit division is shared, and the invincibility and knockback
+    /// last <see cref="GrappleBeamDefinitions.Contact"/>'s updates.
     /// </summary>
     private static void ApplyGrappleEnemyDamage(
-
         SamusState samus,
-        SnesButton controllerInput,
+        GameplayAction controllerInput,
         int damageBeforeSuit)
     {
-        int damage = samus.EquippedItems.HasAny(SamusEquipmentFlags.GravitySuit)
-            ? damageBeforeSuit / 4
-            : samus.EquippedItems.HasAny(SamusEquipmentFlags.VariaSuit)
-                ? damageBeforeSuit / 2
-                : damageBeforeSuit;
-        samus.Health = samus.Health <= damage
-            ? 0
-            : samus.Health - damage;
-        samus.InvincibilityTimer = NativeCountdown.Start(96);
+        SamusSuitDamage.Hurt(samus, damageBeforeSuit);
+        samus.InvincibilityTimer = WrappingCountdown.Start(GrappleBeamDefinitions.Contact.HurtInvincibilityFrames);
 
         // Facing left is knocked right and facing right is knocked left. Start owns the
         // authentic pose, animation, vertical speed, contact-damage cancellation, and
@@ -487,76 +397,74 @@ public static class SamusGrappleMovement
         KnockbackHorizontalDirection knockbackXDirection = SamusPoseMetadata.IsFacingLeft(samus.Pose)
             ? KnockbackHorizontalDirection.Right
             : KnockbackHorizontalDirection.Left;
-        SamusKnockbackMovement.Start(samus, controllerInput, new KnockbackLaunch { KnockbackXDirection = knockbackXDirection, KnockbackTimer = NativeCountdown.Start(5) });
+        SamusKnockbackMovement.Start(samus, controllerInput, new KnockbackLaunch { KnockbackXDirection = knockbackXDirection, KnockbackTimer = GrappleBeamDefinitions.Contact.HurtKnockbackFrames },
+            poseCollision: null);
     }
 
-    /// <summary>Keeps the wall-contact pose attached until Shoot or anchor support ends, then opens a 30-update wall-jump window.</summary>
+    /// <summary>Keeps the wall-contact pose attached until Shoot or anchor support ends, then opens the wall-jump window.</summary>
     private static GrappleMovementResult StepWallGrab(
-        RoomLevelData level,
+        SamusTerrain terrain,
         SamusState samus,
-        SnesButton controllerInput,
-        Func<Position16<RoomPixels>, GrappleEnemyCollision>? enemyCollision)
+        GameplayAction controllerInput,
+        Func<Position16<RoomPixels>, GrappleEnemyCollision?> enemyCollision)
     {
         SamusGrappleState grapple = samus.Grapple;
-        bool shootHeld = (controllerInput & SnesButton.X) != 0;
+        bool shootHeld = (controllerInput & GameplayAction.Shoot) != GameplayAction.None;
         bool enemyAnchorHeld = TryRetainEnemyAnchor(grapple, enemyCollision);
-        bool anchorHeld = enemyAnchorHeld || (grapple.ValidateAnchorEnemy
-            ? false
-            : !grapple.ValidateAnchorBlock ||
-                SamusGrappleSwing.IsStillConnectedToSupportedBlock(level, samus, grapple));
+        bool anchorHeld = enemyAnchorHeld || IsValidatedAnchorHeld(terrain, samus, grapple);
         if (shootHeld && anchorHeld)
         {
             return new GrappleMovementResult(
                 grapple.Phase);
         }
 
-        // `$9B:C81B` writes decimal 30 and changes only the grapple function. The contact
+        // The wall-grab opens the window and changes only the grapple phase. The contact
         // pose and beam remain visible throughout the following grace-window probes.
-        grapple.WallJumpTimer = NativeCountdown.Start(30);
+        grapple.WallJumpTimer = UpdateCountdown.For(GrappleBeamDefinitions.WallGrab.WallJumpWindowFrames);
         grapple.Phase = GrapplePhase.WallGrabRelease;
         return new GrappleMovementResult(
             grapple.Phase);
     }
 
-    /// <summary>During the release window, accepts a fresh Jump only when a 16-pixel probe finds a wall or solid enemy.</summary>
+    /// <summary>During the release window, accepts a fresh Jump only when the wall-jump probe finds a wall or solid enemy.</summary>
     private static GrappleMovementResult StepWallGrabRelease(
-
-        RoomLevelData level,
+        SamusTerrain terrain,
         SamusState samus,
-        SnesButton newlyPressedInput)
+        GameplayAction newlyPressedInput)
     {
         SamusGrappleState grapple = samus.Grapple;
 
-        // DEC/BPL at `$9B:C832` gives values 29..0 thirty eligible checks. The next call
-        // wraps zero to `$FFFF`, queues dropped, and deliberately performs no wall probe.
-        grapple.WallJumpTimer = grapple.WallJumpTimer.Decrement().Remaining;
-        if (grapple.WallJumpTimer.IsNegative)
+        // The window gives its eligible checks. The update that finds none left queues dropped and deliberately
+        // performs no wall probe.
+        if (grapple.WallJumpTimer.IsOver)
         {
             grapple.Phase = GrapplePhase.Dropped;
             return new GrappleMovementResult(
                 grapple.Phase);
         }
 
-        // `$90:9CAC` probes solid/frozen enemies first, then 16 pixels of room blocks toward
-        // the wall named by the contact pose's direction byte. The shared probe preserves
-        // square slopes, BTS dispatch, available distance, and enemy identity.
-        int signedProbe = SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Left)
-            ? -(16 << 16)
-            : 16 << 16;
-        BlockMoveResult wall = SamusBlockCollision.ProbeWallHorizontal(
+        grapple.WallJumpTimer.Count();
 
-            level,
-            samus.Kinematics, samus,
-            signedProbe);
-        bool jumpNew = (newlyPressedInput & SnesButton.A) != 0;
+        // Each eligible check first withdraws an earlier launch's enemy shake.
+        samus.Kinematics.WallJumpLaunch.Withdraw();
+
+        // The wall-jump probe tests solid/frozen enemies first, then its reach of room blocks toward
+        // the wall named by the contact pose's facing. The shared probe preserves
+        // square slopes, block behaviour, available distance, and enemy identity.
+        SignedSixteenSixteen signedProbe = SignedSixteenSixteen.FromWholePixels(GrappleBeamDefinitions.WallGrab.WallJumpProbePixels.Toward(
+            SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Left) ? HorizontalDirection.Left : HorizontalDirection.Right));
+        // A bomb block the probe breaks starts its reaction through the room's objects, as any other contact does (#1582).
+        BlockMoveResult wall = SamusBlockCollision.ProbeWallHorizontal(
+            terrain.Level,
+            samus.Kinematics, samus, samus.Pose,
+            signedProbe,
+            terrain.RoomObjects);
+        bool jumpNew = (newlyPressedInput & GameplayAction.Jump) != GameplayAction.None;
         if (wall.Collided && jumpNew)
         {
-            if (wall.EnemyCollision is { EnemySlot: int enemySlot })
-            {
-                // `$90:9D24-$90:9D26` requests the contacted enemy's shake only when the
-                // fresh Jump edge actually accepts the grapple wall jump.
-                samus.EnemySlotToShake = enemySlot;
-            }
+            // Accepted off a solid or frozen enemy, the wall jump asks this update's enemy pass to shake it.
+            if (wall.EnemyCollision is { Enemy: { } launchedFrom })
+                samus.Kinematics.WallJumpLaunch.Launch(launchedFrom);
             grapple.Phase = GrapplePhase.WallJumping;
             return new GrappleMovementResult(
                 grapple.Phase);
@@ -572,101 +480,95 @@ public static class SamusGrappleMovement
         SamusState samus,
         SamusGrappleState grapple)
     {
-        // `$9B:C9CE` runs one frame after `$C832` selected it, matching every other grapple
-        // function-pointer handoff. The Samus helper keeps the peculiar `$B8->$84` and
-        // `$B9->$83` reversal separate from ordinary spin-contact wall jumps.
+        // The wall-jump phase runs one frame after the grace check selected it, matching every other grapple
+        // phase handoff. The wall-jump phase keeps the peculiar reversal of the left
+        // wall-contact pose into the left wall jump, and the right into the right, separate from
+        // ordinary spin-contact wall jumps.
         SamusBlockCollision.EjectAfterGrapple(level, samus.Kinematics);
         SamusAerialPoseTransitions.ApplyGrappleWallJump(samus);
         ClearConnectedGrapple(grapple);
+        SamusHudSelection.ReturnAutoCancelledItem(samus);
         return new GrappleMovementResult(
             GrapplePhase.Inactive,
             WallJumpStarted: true);
     }
 
-    /// <summary>Ends a dropped connection, clears movement speeds, and applies or defers the fall pose for the beta pass.</summary>
+    /// <summary>Ends a dropped connection, clears movement speeds, and leaves the fall pose for the frame's pose update.</summary>
     private static GrappleMovementResult CompleteDropped(
-
         RoomLevelData level,
         SamusState samus,
-        SamusGrappleState grapple,
-        int nmiFrameCounter,
-        ISamusRoomPlms? plms,
-        bool deferPoseChange)
+        SamusGrappleState grapple)
     {
         SamusPoseId targetPose = SelectDroppedPose(samus);
-        QueueGrappleSound(samus, SamusGrappleRomData.Sounds.Stop);
+        QueueGrappleSound(samus, GrappleBeamDefinitions.Sounds.Stop);
         SamusBlockCollision.EjectAfterGrapple(level, samus.Kinematics);
-        // C8C5 clears these words now, but publishes its pose to the transitional
-        // slot. Normal beta movement still runs before that pose is committed.
+        // The drop clears these speeds now, but publishes its pose as the pending pose
+        // change. Normal movement still runs before that pose is committed.
         samus.HorizontalSpeed.BaseSpeed = default;
-        samus.Kinematics.YSpeed = default;
-        bool emptyBeta = SamusPoseMetadata.ReadMovementKind(samus) == SamusMovementType.Grappling;
-        if (!deferPoseChange)
-            SamusAerialPoseTransitions.ApplyGrappleDropTransition(samus, level, targetPose, nmiFrameCounter, plms);
+        samus.Kinematics.VerticalVelocity = samus.Kinematics.VerticalVelocity.Stopped();
+        bool emptyMovement = SamusPoseMetadata.ReadMovementType(samus) == SamusMovementType.Grappling;
         ClearConnectedGrapple(grapple);
+        SamusHudSelection.ReturnAutoCancelledItem(samus);
         return new GrappleMovementResult(
             GrapplePhase.Inactive,
-            OwnsMovement: !deferPoseChange || emptyBeta,
-            PendingDropPose: deferPoseChange ? targetPose : null);
+            OwnsMovement: emptyMovement,
+            PendingDropPose: targetPose);
     }
 
     /// <summary>Chooses the fall pose from shot direction and body radius, with standing exceptions for both swinging poses.</summary>
-    internal static SamusPoseId SelectDroppedPose(SamusState samus)
+    private static SamusPoseId SelectDroppedPose(SamusState samus)
     {
-        // Swinging `$B2/$B3` bypass the direction tables and always fall to ordinary
-        // standing `$01/$02`, even though their live collision radius is compact.
-        if (samus.Pose == SamusPoseId.GrappleSwingRightPose)
-            return SamusPoseId.FacingRightNormalPose;
-        if (samus.Pose == SamusPoseId.GrappleSwingLeftPose)
-            return SamusPoseId.FacingLeftNormalPose;
+        // The swinging poses ignore the shot direction and always fall to ordinary
+        // standing, even though their live collision radius is compact.
+        if (SamusGrappleDropDefinitions.StandingDrops.TryGetValue(samus.Pose, out SamusPoseId standing))
+            return standing;
 
-        byte shotDirection = SamusPoseMetadata.ReadShotDirection(samus);
-        bool ordinaryDirection = shotDirection < 10;
-        if (!ordinaryDirection)
+        if (SamusPoseMetadata.ReadAimDirection(samus) is not { } shotDirection)
         {
-            // `$9B:C8DB/$C93C` use the pose direction when the direction byte is a command
-            // sentinel. Standing selects `$01/$02`; compact bodies select `$27/$28`.
+            // The drop phases use the pose's facing when the pose aims nowhere.
+            // Standing selects the normal standing poses; compact bodies select crouching.
             bool facingLeft = SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Left);
-            return samus.Kinematics.Radius.Y >= 17
+            return samus.Kinematics.Radius.Y >= GrappleBeamDefinitions.Connection.StandingDropRadius
                 ? facingLeft ? SamusPoseId.FacingLeftNormalPose : SamusPoseId.FacingRightNormalPose
                 : facingLeft ? SamusPoseId.CrouchingLeftPose : SamusPoseId.CrouchingRightPose;
         }
 
-        return GrappleConnectionDefinitions.DroppedPose(shotDirection, compact: samus.Kinematics.Radius.Y < 17);
+        return GrappleConnections.DroppedPose(shotDirection, compact: samus.Kinematics.Radius.Y < GrappleBeamDefinitions.Connection.StandingDropRadius);
     }
 
-    /// <summary>Applies an exact special-angle connection record, including its pose and bounded camera displacement.</summary>
-    internal static bool TryHandleSpecialAngle(
+    /// <summary>Applies an exact special-angle connection, including its pose and bounded camera displacement.</summary>
+    private static bool TryHandleSpecialAngle(
         SamusState samus,
         SamusGrappleState grapple,
         Position16<RoomPixels> previousPosition,
         out GrappleMovementResult result)
     {
-        // Preserve the native reverse scan and exact angle equality, not a tolerance
-        // around a wall-grab angle. These records govern collision positioning.
-        for (int record = GrappleConnectionDefinitions.SpecialAngleCount - 1; record >= 0; record--)
+        // Each connection has an angle of its own, and an angle matches only exactly, with no
+        // tolerance around a wall-grab angle. These connections govern collision positioning.
+        IReadOnlyList<GrappleConnectionDefinitions.SpecialConnection> connections = GrappleConnections.SpecialConnections;
+        for (int place = connections.Count - 1; place >= 0; place--)
         {
-            var special = GrappleConnectionDefinitions.SpecialAngle(record);
+            var special = connections[place];
             if (special.Angle != grapple.Angle)
                 continue;
 
-            GrappleConnectionFunction function = special.Function;
-            GrapplePhase phase = function switch
+            GrappleConnectionKind kind = special.Kind;
+            GrapplePhase phase = kind switch
             {
-                GrappleConnectionFunction.LockedInPlace => GrapplePhase.ConnectedLocked,
-                GrappleConnectionFunction.WallGrab => GrapplePhase.WallGrab,
-                GrappleConnectionFunction.Swinging => throw new InvalidDataException(
-                    $"Grapple special-angle record {record} names the swinging function."),
-                _ => throw new InvalidOperationException($"Undefined GrappleConnectionFunction {function}."),
+                GrappleConnectionKind.LockedInPlace => GrapplePhase.ConnectedLocked,
+                GrappleConnectionKind.WallGrab => GrapplePhase.WallGrab,
+                GrappleConnectionKind.Swinging => throw new InvalidDataException(
+                    $"Grapple special connection {special} names the swinging connection."),
+                _ => throw new InvalidOperationException($"The grapple has no connection {kind}."),
             };
 
             samus.Pose = special.Pose;
             samus.Position = samus.Position.WithWhole(grapple.Anchor + special.SamusOffset);
             SamusPoseMetadata.RefreshCollisionRadii(samus);
-            SamusPresentation.InitializeAnimation(samus, initialFrame: 0);
+            SamusPresentation.InitializeAnimation(samus);
             grapple.Phase = phase;
-            grapple.WallJumpTimer = NativeCountdown.Start(0);
-            grapple.SlowScrolling = false; // $9B:BB0D
+            grapple.WallJumpTimer = UpdateCountdown.Ended();
+            grapple.ScrollCameraOrdinarily(); // Connecting returns the camera to its ordinary scroll.
 
             Position16<RoomPixels> cameraPrevious = ClampPreviousPosition(samus.Position.Whole, previousPosition);
             result = new GrappleMovementResult(
@@ -679,26 +581,28 @@ public static class SamusGrappleMovement
         return false;
     }
 
-    /// <summary>Bounds the prior camera position to twelve pixels per axis after a special-angle snap.</summary>
+    /// <summary>Bounds the prior camera position on each axis after a special-angle snap (<see cref="GrappleBeamDefinitions.Connection.MostSnapPreviousLag"/>).</summary>
     private static Position16<RoomPixels> ClampPreviousPosition(
         Position16<RoomPixels> current, Position16<RoomPixels> previous) =>
         new(ClampPreviousAxis(current.X, previous.X), ClampPreviousAxis(current.Y, previous.Y));
 
-    /// <summary>Limits one axis of the previous position to twelve pixels using wrapped 16-bit displacement.</summary>
-    private static ushort ClampPreviousAxis(ushort current, ushort previous)
+    /// <summary>
+    /// Limits one axis of the previous position to the snap's largest lag from the current one. Both are Samus's positions in the
+    /// room, before and after the snap, so a limited previous position lies between them.
+    /// </summary>
+    private static int ClampPreviousAxis(int current, int previous)
     {
-        short displacement = unchecked((short)(current - previous));
-        if (displacement >= 13)
-            return unchecked((ushort)(current - 12));
-        if (displacement < -12)
-            return unchecked((ushort)(current + 12));
+        int displacement = current - previous;
+        if (displacement > GrappleBeamDefinitions.Connection.MostSnapPreviousLag)
+            return current - GrappleBeamDefinitions.Connection.MostSnapPreviousLag;
+        if (displacement < -GrappleBeamDefinitions.Connection.MostSnapPreviousLag)
+            return current + GrappleBeamDefinitions.Connection.MostSnapPreviousLag;
         return previous;
     }
 
     /// <summary>Queues firing cleanup while leaving ordinary Samus movement in control of this update.</summary>
     private static GrappleMovementResult QueueFiringCancellation(SamusGrappleState grapple)
     {
-        grapple.CancelFromConnectedPose = false;
         grapple.Phase = GrapplePhase.CancelPending;
         return new GrappleMovementResult(
             grapple.Phase,
@@ -706,343 +610,290 @@ public static class SamusGrappleMovement
             OwnsMovement: false);
     }
 
-    /// <summary>Publishes rope, physical endpoint, and flare origins with fractional carry from the firing offset.</summary>
+    /// <summary>Publishes the rope, the endpoint, which carries its fraction of a pixel, and the flare's
+    /// origins.</summary>
     private static void PublishFiringGeometry(SamusState samus, SamusGrappleState grapple)
     {
-        // Whole endpoint offsets are the signed upper words of the two 16.16 accumulators.
-        // Arithmetic shift is intentional: a left/up beam must retain sign after fractional
-        // accumulation, exactly like reading `$0DCE/$0DD2` as signed displacement words.
+        // The rope start and the flare sit at whole-pixel offsets from Samus's whole position. The endpoint offsets are
+        // displacements either way, so a left or upward beam keeps its direction as its fraction accumulates.
         grapple.RopeStart = samus.Position.Whole + grapple.OriginOffset;
-        // $94:A8C6-A8F1 adds the offset to Samus's subpixel-inclusive position, so the
-        // fractional carry reaches the endpoint before the whole origin offset is added.
+        // The endpoint adds the offset to Samus's position, its fraction of a pixel included, so the fraction is
+        // carried before the hand's offset is added.
         grapple.Anchor = samus.Position.Advance(grapple.EndpointOffset).Whole + grapple.OriginOffset;
-        grapple.BeamStart = samus.Position.Whole + grapple.FlareOffset;
+        grapple.FlareOrigin = samus.Position.Whole + grapple.FlareOffset;
     }
 
-    /// <summary>Dispatches the endpoint block and extensions, including PLM effects, into the native carry and overflow reaction.</summary>
+    /// <summary>
+    /// Resolves the endpoint block and extensions, including room-object effects, into what the block does to the beam:
+    /// lets it pass, stops it, or connects it.
+    /// </summary>
     internal static GrappleBlockReaction ReactAtEndpoint(
         RoomLevelData level,
         SamusState samus,
         Position16<RoomPixels> endpoint,
-        ISamusRoomPlms? plms = null)
+        ISamusRoomObjects roomObjects)
     {
-        int blockX = endpoint.X >> 4;
-        int blockY = endpoint.Y >> 4;
-        RoomCollisionBlock initialBlock =
-            level.GetCollisionBlockOrPrefilledSolid(new(unchecked((ushort)blockX), unchecked((ushort)blockY)));
-        if (initialBlock.Index < 0)
+        RoomCollisionBlock block = level.GetCollisionBlockOrEdgeSolid(endpoint.ToRoomBlock());
+        if (block.Position is null)
         {
-            // The prefilled `$8000` word dispatches as an ordinary solid endpoint: carry
-            // set, overflow clear, which queues grapple cancellation rather than connecting.
+            // The edge-solid block outside the room reacts as an ordinary solid endpoint: it stops
+            // the beam without connecting, which queues grapple cancellation.
             return GrappleBlockReaction.Solid;
         }
 
-        int index = initialBlock.Index;
-        for (int extensionDepth = 0; extensionDepth <= 16; extensionDepth++)
+        // The block an extension stands for reacts in its stead, and one that leads outside the grid reads the edge-solid
+        // block (ContinuedBlocks); an extension that ends its chain behaves as air, which lets the beam pass.
+        if (level.GrappleBlockStoodFor(block) is not { } stoodFor)
+            return GrappleBlockReaction.Passes;
+        block = stoodFor.Block;
+        return stoodFor.Kind.Read(new EndpointReader(level, samus, roomObjects, block));
+    }
+
+    /// <summary>
+    /// What the whole block at the grapple beam's endpoint does to the beam (#2554), with the room-object reactions it sets
+    /// off: each kind answers whether the beam passes, stops or connects. Air, spike air, special air and unrevealed air let
+    /// the beam pass: it remains live. Slopes and the solid, door and special blocks stop the beam without connecting, which
+    /// makes the firing step queue cancellation rather than establish a rope.
+    /// </summary>
+    /// <param name="level">The room's terrain.</param>
+    /// <param name="samus">Samus, whom a grappled turret spike damages.</param>
+    /// <param name="roomObjects">The room's objects the endpoint's reactions wake or spawn.</param>
+    /// <param name="block">The block the endpoint reached, where a reaction to it takes place.</param>
+    private sealed class EndpointReader(RoomLevelData level, SamusState samus, ISamusRoomObjects roomObjects, RoomCollisionBlock block)
+        : IWholeBlockReader<GrappleBlockReaction>
+    {
+        /// <inheritdoc/>
+        public GrappleBlockReaction Air() => GrappleBlockReaction.Passes;
+
+        /// <inheritdoc/>
+        public GrappleBlockReaction SpikeAir(SpikeReaction reaction) => GrappleBlockReaction.Passes;
+
+        /// <inheritdoc/>
+        public GrappleBlockReaction SpecialAir(SpecialAirReaction reaction) => GrappleBlockReaction.Passes;
+
+        /// <inheritdoc/>
+        public GrappleBlockReaction UnrevealedAir() => GrappleBlockReaction.Passes;
+
+        /// <inheritdoc/>
+        public GrappleBlockReaction Slope() => GrappleBlockReaction.Solid;
+
+        /// <inheritdoc/>
+        public GrappleBlockReaction SolidBlock() => GrappleBlockReaction.Solid;
+
+        /// <inheritdoc/>
+        public GrappleBlockReaction DoorBlock() => GrappleBlockReaction.Solid;
+
+        /// <inheritdoc/>
+        public GrappleBlockReaction SpecialBlock(SpecialBlockReaction reaction) => GrappleBlockReaction.Solid;
+
+        /// <inheritdoc/>
+        public GrappleBlockReaction SpikeBlock(SpikeReaction reaction)
         {
-            RoomCollisionBlock block =
-                level.GetCollisionBlockByIndexOrPrefilledSolid(index);
-            int resolvedX = block.Index < 0 ? -1 : block.Index % level.Size.X;
-            int resolvedY = block.Index < 0 ? -1 : block.Index / level.Size.X;
-            switch (block.CollisionType)
+            // The spike's reaction selects a grapple-reaction room object. A spike that lets the
+            // beam through rejects it. Every other spike uses the empty reaction, which stops the
+            // beam without latching, and immediately deletes; the turret spike alone uses Draygon's
+            // broken-turret setup, which adds one whole periodic-damage unit and latches the beam.
+            if (reaction.LetsGrappleBeamThrough)
+                return GrappleBlockReaction.Passes;
+            if (SamusGrappleSpikeDefinitions.LatchingDamage.TryGetValue(reaction, out EnergyAmount latchDamage))
             {
-                // These four dispatcher entries return clear carry: the beam remains live.
-                case RoomCollisionType.Air:
-                case RoomCollisionType.SpikeAir:
-                case RoomCollisionType.SpecialAir:
-                case RoomCollisionType.UnusedAir:
+                samus.PeriodicDamage.Accumulate(latchDamage);
+                return GrappleBlockReaction.Connects;
+            }
+
+            return GrappleBlockReaction.Solid;
+        }
+
+        /// <inheritdoc/>
+        public GrappleBlockReaction GrappleBlock(GrappleReaction reaction)
+        {
+            switch (reaction)
+            {
+                // A rejecting reaction lets the beam through. The anchors spawn the persistent grapple
+                // room object, whose setup connects the beam.
+                // The persistent room object has no level mutation, so this result is complete.
+                case GrappleReaction.Rejected:
                     return GrappleBlockReaction.Passes;
+                case GrappleReaction.Anchor:
+                case GrappleReaction.UnrevealedAnchor:
+                    return GrappleBlockReaction.Connects;
 
-                // Slopes and these solid-family entries return carry with overflow clear,
-                // which makes $9B:C703 queue cancellation rather than establish a rope.
-                case RoomCollisionType.Slope:
-                case RoomCollisionType.SolidBlock:
-                case RoomCollisionType.DoorBlock:
-                case RoomCollisionType.SpecialBlock:
-                    return GrappleBlockReaction.Solid;
-
-                case RoomCollisionType.SpikeBlock:
-                    // `$94:A7FD` selects a bank-$84 grapple-reaction PLM by the low seven
-                    // BTS bits. A negative BTS rejects the beam. Every ordinary entry uses
-                    // `$84:CFD1` (carry set, overflow clear) and immediately deletes; BTS
-                    // three alone uses Draygon's broken-turret setup `$84:CFD5`, which adds
-                    // one whole periodic-damage unit and returns carry+overflow to connect.
-                    if (block.Bts.RejectsGrappleReaction)
-                        return GrappleBlockReaction.Passes;
-                    if (block.Bts.GrappleReactionIndex == 3)
-                    {
-                        samus.LiquidPhysics.AccumulatePeriodicDamage(
-                            subDamage: 0,
-                            wholeDamage: 1);
-                        return GrappleBlockReaction.Connects;
-                    }
-
-                    return GrappleBlockReaction.Solid;
-
-                case RoomCollisionType.HorizontalExtension:
-                    // Horizontal extensions interpret BTS as a signed block-index delta.
-                    // BTS zero is the native terminator and behaves as air.
-                    if (block.Bts == RoomBlockBehaviorValues.None)
-                        return GrappleBlockReaction.Passes;
-                    index += block.Bts.ExtensionOffset;
-                    continue;
-
-                case RoomCollisionType.VerticalExtension:
-                    // Vertical extension uses the same signed BTS but scales by room width.
-                    if (block.Bts == RoomBlockBehaviorValues.None)
-                        return GrappleBlockReaction.Passes;
-                    index += block.Bts.ExtensionOffset * level.Size.X;
-                    continue;
-
-                case RoomCollisionType.GrappleBlock:
-                    // $94:A7D1 rejects bit-seven BTS. Values zero and three spawn persistent
-                    // grapple PLM $D0D8, whose setup returns processor flags $41 (C=1,V=1).
-                    // The persistent PLM has no level mutation, so this result is complete.
-                    if (block.Bts.RejectsGrappleReaction)
-                        return GrappleBlockReaction.Passes;
-                    if (block.Bts.IsPersistentGrappleReaction)
-                        return GrappleBlockReaction.Connects;
-
-                    // BTS one/two spawn $D0DC/$D0E0. Setup_CFB5 synchronously saves the
-                    // complete level word and clears BTS before returning C+V; the new PLM
-                    // executes its first timer/draw record later in this same gameplay frame.
-                    // A caller which omitted the independent room owner cannot honestly
-                    // preserve that lifecycle, so keep the missing integration seam explicit.
-                    if (block.Bts.IsBreakableGrappleReaction)
-                    {
-                        if (plms is null)
-                        {
-                            throw new InvalidOperationException(
-                                "Breakable grapple acquisition requires a ISamusRoomPlms.");
-                        }
-                        if (!plms.BlockReactions.TrySpawnBreakableGrappleBlock(level, block.Index, block.Bts))
-                        {
-                            throw new InvalidOperationException(
-                                "All 40 native PLM slots are occupied during grapple acquisition.");
-                        }
-
-                        return GrappleBlockReaction.Connects;
-                    }
-
-                    // Nonnegative BTS values beyond the four authored grapple reactions
-                    // would index outside $D0D8-$D0E0 in the native selection table.
-                    throw new InvalidDataException(
-                        $"Invalid grapple block BTS ${block.Bts.Value:X2} at ({resolvedX},{resolvedY}).");
-
-                case RoomCollisionType.ShootableAir:
-                case RoomCollisionType.ShootableBlock:
-                    // `$94:9E55/$9E73` use the same shootable reaction table as ordinary
-                    // projectiles. Grapple owns no projectile family, so weapon-gated
-                    // entries reject it while BTS 0..7 retain their unconditional block
-                    // animation. The collision nibble—not PLM setup—owns carry: type 4 is
-                    // air and type C is solid.
-                    if (plms is null)
+                // Respawning and permanent breakable anchors spawn the breakable grapple room objects. Their setup
+                // synchronously saves the complete terrain block and clears its grapple reaction before connecting
+                // the beam; the new room object runs its first timed step later in this same gameplay frame.
+                case GrappleReaction.RespawningBreakableAnchor:
+                case GrappleReaction.PermanentBreakableAnchor:
+                    if (!roomObjects.BlockReactions.TrySpawnBreakableGrappleBlock(level, block.At, block.Behavior))
                     {
                         throw new InvalidOperationException(
-                            "Shootable grapple reaction requires a ISamusRoomPlms.");
+                            "Every room object is in use during reaction acquisition.");
                     }
-                    // Blue caps occupy the same native table as breakable blocks but
-                    // select door PLMs. Grapple's negative projectile index bypasses the
-                    // power-bomb rejection in Setup_BlueDoor; the ordinary opening owner
-                    // supplies all four cap tiles, timing, collision changes, and sound.
-                    if (block.Bts.TryGetDownwardGateTrigger(out _))
-                        plms.Gates.TrySpawnDownwardGateTrigger(level, block.Index, block.Bts, projectileType: 0);
-                    else if (block.Bts.TryGetBlueDoorOrientation(out _))
-                        plms.DoorPlms.TrySpawnBlueDoorOpening(level, block.Index, block.Bts, projectileType: 0);
-                    else if (block.Bts == RoomBlockBehaviorValues.ResidentPlmProjectileTrigger)
-                    {
-                        // Generic shot-trigger setup also belongs to the grapple table.
-                        // Notify the resident actor with no weapon family; its own native
-                        // pre-instruction decides whether to reject the hit or wake up.
-                        if (!plms.ProjectileTriggers.TryNotifyResidentProjectileHit(block.Index, projectileType: 0))
-                            throw new InvalidOperationException(
-                                $"Grapple trigger block {block.Index} at ({resolvedX},{resolvedY}) has no resident PLM owner.");
-                    }
-                    else if (block.Bts == RoomBlockBehaviorValues.CollectibleTrigger)
-                        plms.CollectiblePlms.TryNotifyCollectibleProjectileHit(block.Index);
-                    else
-                    {
-                        try
-                        {
-                            plms.BlockReactions.TrySpawnProjectileShotBlock(
-                                level,
-                                block.Index,
-                                block.Bts,
-                                projectileType: 0,
-                                solidBlock: block.CollisionType == RoomCollisionType.ShootableBlock);
-                        }
-                        catch (UnsupportedShotBlockReactionException error)
-                        {
-                            throw new CartridgeDispatchException(
-                                $"grapple-shootable/type-{(int)block.CollisionType:X}/bts-{block.Bts.Value:X2}",
-                                $"Grapple shootable dispatch type ${(int)block.CollisionType:X}/BTS ${block.Bts.Value:X2} " +
-                                $"at block {block.Index} ({resolvedX},{resolvedY}) has no translated table entry.",
-                                error);
-                        }
-                    }
-                    return block.CollisionType == RoomCollisionType.ShootableBlock
-                        ? GrappleBlockReaction.Solid
-                        : GrappleBlockReaction.Passes;
-
-                case RoomCollisionType.BombableAir:
-                    // Bombable-air setup `$84:CEDA` immediately deletes its provisional
-                    // PLM for grapple's zero projectile family. Carry remains clear.
-                    return GrappleBlockReaction.Passes;
-
-                case RoomCollisionType.BombableBlock:
-                    // The solid twin performs the same rejected setup but independently
-                    // returns carry set from `$94:9FF4`.
-                    return GrappleBlockReaction.Solid;
-
+                    return GrappleBlockReaction.Connects;
                 default:
-                    throw new InvalidDataException(
-                        $"Grapple block type ${(int)block.CollisionType:X1} escaped the complete " +
-                        $"sixteen-entry dispatcher at ({resolvedX},{resolvedY}).");
+                    throw new InvalidOperationException($"Undefined {nameof(GrappleReaction)} {reaction}.");
             }
         }
 
-        throw new InvalidDataException("Grapple extension chain exceeded sixteen blocks.");
+        /// <inheritdoc/>
+        public GrappleBlockReaction ShootableAir(ShootableReaction reaction) => Shot(GrappleBlockReaction.Passes);
+
+        /// <inheritdoc/>
+        public GrappleBlockReaction ShootableBlock(ShootableReaction reaction) => Shot(GrappleBlockReaction.Solid);
+
+        /// <inheritdoc/>
+        public GrappleBlockReaction BombableAir(BombableReaction reaction)
+        {
+            // The bombable-air setup immediately deletes its provisional
+            // room object, because the grapple is no projectile. The beam passes.
+            return GrappleBlockReaction.Passes;
+        }
+
+        /// <inheritdoc/>
+        public GrappleBlockReaction BombableBlock(BombableReaction reaction)
+        {
+            // The solid twin performs the same rejected setup but independently
+            // reports the block solid to the beam from its collision reaction.
+            return GrappleBlockReaction.Solid;
+        }
+
+        /// <summary>
+        /// What shootable air or a shootable block at the endpoint does to the beam, after the room-object reaction the
+        /// grapple's touch sets off.
+        /// </summary>
+        /// <param name="leavesBeam">
+        /// What the block's collision kind does to the beam: shootable air lets it pass and a shootable block stops it.
+        /// </param>
+        private GrappleBlockReaction Shot(GrappleBlockReaction leavesBeam)
+        {
+            // The shootable block reactions are the same as ordinary
+            // projectiles'. Grapple owns no projectile family, so weapon-gated
+            // reactions reject it while the eight any-weapon breaks retain their unconditional block
+            // animation. The block's collision kind, not the room-object setup, decides whether
+            // the beam stops: shootable air lets it pass and a shootable block stops it.
+            // Blue caps react like breakable blocks but
+            // spawn door room objects. Grapple, which is no shot, bypasses the
+            // blue door setup's power-bomb rejection; the ordinary opening owner
+            // supplies all four cap blocks, timing, collision changes, and sound.
+            if (block.Behavior.TryGetDownwardGateTrigger(out _))
+                roomObjects.Gates.SpawnDownwardGateTrigger(level, block.At, block.Behavior, BlockStrike.GrappleTouch.Instance);
+            else if (block.Behavior.TryGetBlueDoorOrientation(out _))
+                roomObjects.DoorObjects.SpawnBlueDoorOpening(level, block.At, block.Behavior, BlockStrike.GrappleTouch.Instance);
+            else if (block.Behavior.Shootable == ShootableReaction.ResidentObjectTrigger)
+            {
+                // A shot-triggered block also reacts to the grapple: its resident actor hears of a hit with no
+                // weapon, and decides itself whether to refuse the hit or wake up.
+                // A block no object holds any more (the already-broken n00b tube's origin) takes the
+                // touch and nothing happens.
+                roomObjects.ProjectileTriggers.NotifyResidentProjectileHit(block.At, BlockStrike.GrappleTouch.Instance);
+            }
+            else if (block.Behavior.Shootable == ShootableReaction.CollectibleTrigger)
+                roomObjects.CollectibleObjects.NotifyCollectibleProjectileHit(block.At);
+            else
+            {
+                try
+                {
+                    roomObjects.BlockReactions.TrySpawnProjectileShotBlock(
+                        level,
+                        block.At,
+                        block.Behavior,
+                        BlockStrike.GrappleTouch.Instance,
+                        solidBlock: leavesBeam == GrappleBlockReaction.Solid);
+                }
+                catch (UnsupportedShotBlockReactionException error)
+                {
+                    throw new UnsupportedGameStateException(
+                        $"grapple-shootable/type-{block.CollisionType}/behaviour-{block.Behavior.Shootable}",
+                        $"Grapple shootable reaction type {block.CollisionType}/behaviour ({block.Behavior}) " +
+                        $"at block {block.Position} has no grapple reaction.",
+                        error);
+                }
+            }
+            return leavesBeam;
+        }
     }
 
-    /// <summary>Commits attachment, selecting the movement-specific pose and either locked or swinging handling.</summary>
-    internal static GrappleMovementResult ConnectAcceptedFiringCore(
+    /// <summary>
+    /// Commits attachment, selecting the movement-specific pose and either locked or swinging handling; the pose itself
+    /// is left pending for the frame's pose update (<see cref="ApplyPendingConnectionPose"/>).
+    /// </summary>
+    private static GrappleMovementResult ConnectAcceptedFiringCore(
         SamusState samus,
         SamusGrappleState grapple,
         Position16<RoomPixels> previousPosition,
-        GrappleAnchorKind anchor,
-        GrapplePoseChange poseChange)
+        GrappleAnchorKind anchor)
     {
-        QueueGrappleSound(samus, SamusGrappleRomData.Sounds.Attach);
-        // $9B:B98C bypasses ordinary connection pose/position setup while Draygon owns
-        // Samus. Only the beam locks; the enemy continues to place the held body.
+        QueueGrappleSound(samus, GrappleBeamDefinitions.Sounds.Attach);
+        // While Draygon holds Samus the connection leaves her pose and position alone: only the beam locks, and
+        // Draygon keeps placing her.
         SamusMovementType sourceMovementType = SamusPoseMetadata.ReadMovementType(samus);
         if (sourceMovementType == SamusMovementType.DraygonHeld)
         {
             grapple.Phase = GrapplePhase.ConnectedLocked;
-            grapple.ValidateAnchorBlock = anchor == GrappleAnchorKind.Block;
-            grapple.ValidateAnchorEnemy = anchor == GrappleAnchorKind.Enemy;
-            grapple.CancelFromConnectedPose = false;
-            // The helper clears delta, then its firing caller immediately writes -8.
-            grapple.RopeLengthDelta = SamusGrappleRomData.Physics.InitialConnectionRetraction;
+            grapple.ValidatedAnchor = anchor;
+            // Connecting clears the delta, then the firing immediately sets it to the connection's retraction.
+            grapple.RopeLengthDelta = GrappleBeamDefinitions.Physics.InitialConnectionRetraction;
             return new GrappleMovementResult(grapple.Phase, OwnsMovement: false);
         }
 
-        bool movingVertically =
-            samus.Kinematics.YSpeed.Whole != 0 || samus.Kinematics.YSpeed.Fraction != 0;
-        int connectionTable = movingVertically
-            ? SamusGrappleRomData.Connections.MovingVerticallyTable
+        bool movingVertically = samus.Kinematics.VerticalVelocity.IsMoving;
+        GrappleConnectionPolicy policy = movingVertically
+            ? GrappleConnectionPolicy.MovingVertically
             : sourceMovementType == SamusMovementType.Crouching
-                ? SamusGrappleRomData.Connections.CrouchingTable
-                : SamusGrappleRomData.Connections.DefaultTable;
-        int recordAddress = connectionTable + (int)grapple.FireDirection * 4;
-        var connection = GrappleConnectionDefinitions.ResolveConnection(recordAddress);
-        GrappleConnectionFunction nextFunction = connection.Function;
-        GrappleConnectionHandler handler = connection.Handler;
+                ? GrappleConnectionPolicy.Crouching
+                : GrappleConnectionPolicy.Default;
+        var connection = GrappleConnections.ResolveConnection(policy, grapple.FireDirection);
+        // The connection names the pose it installs; it swings exactly when its kind does.
+        SamusPoseId pose = connection.Pose;
 
-        // Each tiny native handler installs one prospective type-$16 pose and then jumps
-        // to either BA61 (swinging) or BA9B (stuck). Keep the handler addresses visible:
-        // pose alone is insufficient to distinguish malformed fallback data from native data.
-        (SamusPoseId pose, bool swinging) = handler switch
-        {
-            GrappleConnectionHandler.SwingClockwise =>
-                new GrappleConnectedPose(SamusPoseId.GrappleSwingRightPose, true),
-            GrappleConnectionHandler.SwingAnticlockwise =>
-                new GrappleConnectedPose(SamusPoseId.GrappleSwingLeftPose, true),
-            GrappleConnectionHandler.StandingUpRight =>
-                new GrappleConnectedPose(SamusPoseId.GrappleStandingRightPose, false),
-            GrappleConnectionHandler.StandingRight =>
-                new GrappleConnectedPose(SamusPoseId.GrappleStandingDownRightPose, false),
-            GrappleConnectionHandler.StandingDown =>
-                new GrappleConnectedPose(SamusPoseId.GrappleStandingDownLeftPose, false),
-            GrappleConnectionHandler.StandingUpLeft =>
-                new GrappleConnectedPose(SamusPoseId.GrappleStandingLeftPose, false),
-            GrappleConnectionHandler.CrouchingUpRight =>
-                new GrappleConnectedPose(SamusPoseId.GrappleCrouchingRightPose, false),
-            GrappleConnectionHandler.CrouchingRight =>
-                new GrappleConnectedPose(SamusPoseId.GrappleCrouchingDownRightPose, false),
-            GrappleConnectionHandler.CrouchingDownLeft =>
-                new GrappleConnectedPose(SamusPoseId.GrappleCrouchingDownLeftPose, false),
-            GrappleConnectionHandler.CrouchingUpLeft =>
-                new GrappleConnectedPose(SamusPoseId.GrappleCrouchingLeftPose, false),
-            _ => throw new InvalidOperationException($"Undefined GrappleConnectionHandler {handler}."),
-        };
-        GrappleConnectionFunction expectedFunction = swinging
-            ? GrappleConnectionFunction.Swinging
-            : GrappleConnectionFunction.LockedInPlace;
-        if (nextFunction != expectedFunction)
-        {
-            throw new InvalidDataException(
-                $"Grapple connection handler {handler} requires function {expectedFunction}, " +
-                $"but the record names {nextFunction}.");
-        }
-
-        // BA61 and BA9B both derive the angle from the body position that fired the beam,
-        // before command 9/10 changes pose and snaps Samus to the rope. The angle is stored
-        // as an integer byte in the high half of the native word; its fraction becomes zero.
-        SnesAngle angle = CalculateAngleFromXY(samus.Position.Whole - grapple.Anchor);
+        // Both the connection and the fired beam derive the angle from the body position that fired the beam,
+        // before the connection pose is installed and snaps Samus to the rope. The angle is a
+        // whole step of the turn, with no fraction.
+        RotationAngle angle = CalculateAngleFromXY(samus.Position.Whole - grapple.Anchor);
         grapple.Angle = angle;
         grapple.MirroredAngle = grapple.Angle;
-        grapple.AngularVelocity = 0;
+        grapple.AngularVelocity = AngularSpeed.Zero;
         grapple.RopeLengthDelta = 0;
-        if (grapple.RopeLength >= 64)
-            grapple.RopeLength -= 24;
+        if (grapple.RopeLength >= GrappleBeamDefinitions.Connection.LongRope)
+            grapple.RopeLength -= GrappleBeamDefinitions.Connection.LongRopeShortening;
 
-        // $94:AC11 publishes the native grapple-beam Start pair from the accepted endpoint,
+        // The connection publishes the grapple-beam Start pair from the accepted endpoint,
         // angle, and possibly shortened rope. This is the hand attachment point, not the
-        // independently authored Flare pair from the firing tables.
+        // flare position authored separately for each firing direction.
         GrappleCollisionPoint ropeStart = SamusGrappleSwing.CalculateCollisionPoint(
             grapple,
-            angle.ToByteAngle(),
+            angle.ToTrigonometryAngle(),
             grapple.RopeLength);
         grapple.RopeStart = ropeStart.Pixel;
-        grapple.Phase = swinging
+        grapple.Phase = connection.Kind is GrappleConnectionKind.Swinging
             ? GrapplePhase.ConnectedSwinging
             : GrapplePhase.ConnectedLocked;
 
         // Block and enemy acquisition share the same connection/pose machinery, but their following-frame validators
         // have different owners; the anchor kind keeps those origins exclusive, so a moving Powamp anchor is never
         // reinterpreted as room terrain.
-        grapple.ValidateAnchorBlock = anchor == GrappleAnchorKind.Block;
-        grapple.ValidateAnchorEnemy = anchor == GrappleAnchorKind.Enemy;
-        grapple.SpecialAngleHandling = false;
-        grapple.WallJumpTimer = NativeCountdown.Start(0);
-        grapple.CancelFromConnectedPose = false;
+        grapple.ValidatedAnchor = anchor;
+        grapple.SwingFreely();
+        grapple.WallJumpTimer = UpdateCountdown.Ended();
 
-        // The connection helper clears delta while choosing the new pose, but its caller
-        // immediately starts automatic retraction. Omitting that caller tail leaves Samus
-        // dangling unless the player explicitly supplies a fresh Up edge. Apply it for
-        // both block and enemy connections, never for an arbitrary restored swing state.
-        grapple.RopeLengthDelta = SamusGrappleRomData.Physics.InitialConnectionRetraction;
+        // Connecting clears the rope's change while choosing the new pose, and the rope then starts retracting, for
+        // block and enemy connections alike.
+        grapple.RopeLengthDelta = GrappleBeamDefinitions.Physics.InitialConnectionRetraction;
 
-        if (poseChange == GrapplePoseChange.Deferred)
-        {
-            // `$9B:BA61/$BA9B` publish special prospective command 9/10. They do not
-            // execute `$91:EF4F/$EF53` inline. A super-special command can therefore keep
-            // the old pose and every speed word while the Grapple function remains live.
-            return new GrappleMovementResult(
-                grapple.Phase,
-                OwnsMovement: false,
-                PendingConnection: new GrapplePendingConnection(
-                    pose,
-                    swinging,
-                    previousPosition));
-        }
-
-        Position16<RoomPixels> cameraPrevious = ApplyPendingConnectionPose(
-            samus,
-            new GrapplePendingConnection(
-                pose,
-                swinging,
-                previousPosition));
+        // A swinging or locked connection publishes the pending connection pose. It does not
+        // install that pose at once. The animation's pending transition pose can therefore keep
+        // the old pose and every one of Samus's speeds while the grapple phase remains live.
         return new GrappleMovementResult(
             grapple.Phase,
-            OwnsMovement: true,
-            CameraPrevious: cameraPrevious);
+            OwnsMovement: false,
+            PendingConnection: new GrapplePendingConnection(
+                pose,
+                connection.Kind,
+                previousPosition));
     }
 
     /// <summary>
-    /// Applies bank $91's accepted Grapple special-pose command after the frame's
-    /// super-special transition owners have declined it.
+    /// Applies the accepted grapple connection pose, when none of the frame's interruptions that outrank it changed
+    /// Samus's pose.
     /// </summary>
     internal static Position16<RoomPixels> ApplyPendingConnectionPose(
         SamusState samus,
@@ -1053,43 +904,79 @@ public static class SamusGrappleMovement
 
         samus.Pose = pending.Pose;
         SamusPoseMetadata.RefreshCollisionRadii(samus);
-        SamusPresentation.InitializeAnimation(samus, initialFrame: 0);
+        SamusPresentation.InitializeAnimation(samus);
 
-        if (pending.Swinging)
+        if (pending.Kind is GrappleConnectionKind.Swinging)
         {
-            // Special pose command 9 runs $9B:BD95. Swinging copies Start into Flare, then
+            // The swinging connection pose runs the swing. Swinging copies Start into Flare, then
             // chooses the angle-authored animation frame and body offsets.
             grapple.Phase = GrapplePhase.ConnectedSwinging;
             SamusGrappleSwing.PositionSamusFromPendulum(samus, grapple);
         }
         else
         {
-            // Special pose command 10 runs $9B:BEEB. The locked body is positioned from
-            // Start minus the raw NO-RUN origin table, then Flare is independently rebuilt
-            // from the raw no-run flare table. Graphics-Y correction does not participate.
-            var origin = GrappleFiringDefinitions.Origin((byte)grapple.FireDirection, running: false);
-            var flare = ReadFlareOrigin(grapple, (byte)grapple.FireDirection, running: false);
-            samus.Position = samus.Position.WithWhole(grapple.RopeStart - new Offset16<RoomPixels>(origin.X, origin.Y));
-            grapple.BeamStart = samus.Position.Whole + new Offset16<RoomPixels>(flare.X, flare.Y);
+            // The locked connection pose runs the locked placement. The locked body is positioned from
+            // Start minus the no-run firing origin, then Flare is independently rebuilt
+            // from the no-run flare origin. Graphics-Y correction does not participate.
+            var origin = GrappleFiring.Origin(grapple.FireDirection, running: false);
+            var flare = ReadFlareOrigin(grapple, grapple.FireDirection, running: false);
+            samus.Position = samus.Position.WithWhole(grapple.RopeStart - origin);
+            grapple.FlareOrigin = samus.Position.Whole + flare;
             grapple.Phase = GrapplePhase.ConnectedLocked;
         }
 
-        // $91:EF53 is shared by connection commands 9 and 10. Speed-booster bookkeeping
-        // has no host field yet, but every modeled speed word cleared there is reset here.
-        // AccelerationMode is deliberately retained: the native common tail does not write it.
+        // A swinging and a locked connection finish connecting the same way: the speed boost is cancelled, the echoes
+        // leaving the way the connection pose faces, then the base, extra-run and vertical speeds are cleared.
+        // AccelerationMode is kept: connecting does not change it.
+        samus.HorizontalSpeed.CancelRunningMomentum(SamusPoseMetadata.ReadFacingDirection(samus));
         samus.HorizontalSpeed.BaseSpeed = default;
         samus.HorizontalSpeed.ExtraRunSpeed = default;
-        samus.Kinematics.YSpeed = default;
+        samus.Kinematics.VerticalVelocity = samus.Kinematics.VerticalVelocity.Stopped();
 
         return ClampPreviousPosition(samus.Position.Whole, pending.Previous);
     }
 
     /// <summary>
-    /// Integer octant translation of <c>CalculateAngleFromXY</c> at <c>$A0:C0B1</c>.
-    /// The return byte is measured clockwise from negative Y: $00 up, $40 right, $80 down,
-    /// and $C0 left. Division truncates exactly as the SNES unsigned divide registers do.
+    /// Settles a firing beam's origins once every move of the update is made (#2573): while the beam is firing and its
+    /// flare shows, its rope start and flare follow Samus's final position (<see cref="RefreshFiringOrigins"/>). The
+    /// grapple moved before Samus's ordinary movement, so a running shot would otherwise lag her by an update. Connected
+    /// phases set their exact rope and flare pair during movement.
     /// </summary>
-    internal static SnesAngle CalculateAngleFromXY(Offset16<RoomPixels> delta)
+    internal static void SettleFiringOrigins(SamusState samus)
+    {
+        SamusGrappleState grapple = Ensure.NotNull(samus).Grapple;
+        if (grapple.Phase == GrapplePhase.Firing && grapple.FlareStage != GrappleFlareStage.None)
+            RefreshFiringOrigins(samus, grapple);
+    }
+
+    /// <summary>
+    /// Recomputes a firing beam's rope start and flare from Samus's final pose and position, the rope start at her
+    /// projectile height and the flare at her picture's art origin.
+    /// </summary>
+    private static void RefreshFiringOrigins(
+        SamusState samus,
+        SamusGrappleState grapple)
+    {
+        bool useRunOffsets = SamusPoseMetadata.ReadMovementType(samus) == SamusMovementType.Running;
+        var origin = GrappleFiring.Origin(grapple.FireDirection, useRunOffsets);
+        var flare = ReadFlareOrigin(grapple, grapple.FireDirection, useRunOffsets);
+        int artOrigin = SamusPoseMetadata.ReadArtOrigin(samus);
+        int physicalYOffset = SamusPoseTraits.Of(samus.Pose).ProjectileHeight;
+
+        // Recompute from the final pose/position, not cached launch offsets. The rope start and the flare remain separate
+        // coordinate pairs.
+        grapple.RopeStart = samus.Position.Whole + new Offset16<RoomPixels>(
+            origin.X, origin.Y - physicalYOffset);
+        grapple.FlareOrigin = samus.Position.Whole + new Offset16<RoomPixels>(
+            flare.X, flare.Y - artOrigin);
+    }
+
+    /// <summary>
+    /// The direction of <paramref name="delta"/> as an angle, worked out in whole numbers one octant at a time.
+    /// The returned angle is measured clockwise from negative Y: zero up, a quarter turn right, a half turn down and three
+    /// quarters left. Each octant's steps are truncated toward zero, as the game's are.
+    /// </summary>
+    internal static RotationAngle CalculateAngleFromXY(Offset16<RoomPixels> delta)
     {
         int x = delta.X;
         int y = delta.Y;
@@ -1098,47 +985,57 @@ public static class SamusGrappleMovement
         int absoluteX = Math.Abs(x);
         int absoluteY = Math.Abs(y);
         if (absoluteX == 0 && absoluteY == 0)
-            return SnesAngle.Zero;
+            return RotationAngle.Zero;
 
-        // The assembly advances its pointer byte offset by four for negative X and two
-        // for negative Y, then indexes a word table. Converted to a zero-based entry index,
-        // those are bit one for X and bit zero for Y—not the more tempting reverse order.
-        int quadrant = (xNegative ? 2 : 0) | (yNegative ? 1 : 0);
+        // A mostly horizontal offset turns from the quarter turn (rightward) or three-quarter turn (leftward), forward when
+        // both components lean the same way; a mostly vertical one turns from the half turn (downward) or zero (upward),
+        // forward when they lean opposite ways.
+        bool leanSameWay = xNegative == yNegative;
         if (absoluteY < absoluteX)
         {
-            int eighths = (SnesEightEight.FromWhole(absoluteY) / absoluteX) >> 3;
-            return SnesAngle.NormalizeTableIndex(quadrant switch
-            {
-                0 => eighths + SnesAngle.QuarterTurn.TableIndex,
-                1 => SnesAngle.QuarterTurn.TableIndex - eighths,
-                2 => SnesAngle.ThreeQuarterTurn.TableIndex - eighths,
-                _ => SnesAngle.ThreeQuarterTurn.TableIndex + eighths,
-            });
+            int steps = OctantSteps(absoluteY, absoluteX);
+            RotationAngle horizontalAxis = xNegative ? RotationAngle.ThreeQuarterTurn : RotationAngle.QuarterTurn;
+            return TurnedClockwiseFromUp(horizontalAxis, steps, leanSameWay ? RotationDirection.Clockwise : RotationDirection.Counterclockwise);
         }
 
-        int reciprocalEighths = (SnesEightEight.FromWhole(absoluteX) / absoluteY) >> 3;
-        return SnesAngle.NormalizeTableIndex(quadrant switch
-        {
-            0 => SnesAngle.HalfTurn.TableIndex - reciprocalEighths,
-            1 => unchecked((byte)reciprocalEighths),
-            2 => reciprocalEighths + SnesAngle.HalfTurn.TableIndex,
-            _ => 256 - reciprocalEighths,
-        });
-    }
-
-    /// <summary>Reads the installed presentation offset for the current shot direction and running state.</summary>
-    internal static Offset16<RoomPixels> ReadFlareOrigin(SamusGrappleState grapple, byte direction, bool running)
-    {
-        var offset = (grapple.FlarePlacement ?? throw new InvalidOperationException(
-            "Grapple flare requires installed placement definitions."))
-            .Resolve(running, direction);
-        return new Offset16<RoomPixels>(offset.X, offset.Y);
+        int reciprocalSteps = OctantSteps(absoluteX, absoluteY);
+        RotationAngle verticalAxis = yNegative ? RotationAngle.Zero : RotationAngle.HalfTurn;
+        return TurnedClockwiseFromUp(verticalAxis, reciprocalSteps, leanSameWay ? RotationDirection.Counterclockwise : RotationDirection.Clockwise);
     }
 
     /// <summary>
-    /// Completes the one-frame cancellation function installed by firing. The native
-    /// routine also clears palette/sound bookkeeping not yet modeled by this runtime;
-    /// every gameplay-visible firing word owned by this class is cleared here.
+    /// <paramref name="axis"/>, an angle measured clockwise from up, turned <paramref name="steps"/> steps the way
+    /// <paramref name="direction"/> turns (#2569): clockwise adds the steps and counterclockwise takes them away.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="direction"/> is neither clockwise nor counterclockwise.</exception>
+    private static RotationAngle TurnedClockwiseFromUp(RotationAngle axis, int steps, RotationDirection direction) => axis.TurnedBySteps(direction switch
+    {
+        RotationDirection.Clockwise => steps,
+        RotationDirection.Counterclockwise => -steps,
+        _ => throw new ArgumentOutOfRangeException(nameof(direction), direction, "Not a rotation direction."),
+    });
+
+    /// <summary>The angle steps in an eighth of a turn.</summary>
+    private const int EighthTurnSteps = RotationAngle.StepsPerTurn / 8;
+
+    /// <summary>
+    /// The angle steps, up to an eighth of a turn, that an offset of <paramref name="minor"/> across and
+    /// <paramref name="major"/> along its octant's axis turns from that axis: the tangent, the minor part over the
+    /// major, read linearly across the eighth of a turn and rounded down.
+    /// </summary>
+    /// <param name="minor">The offset across the axis, 0 through <paramref name="major"/>.</param>
+    /// <param name="major">The offset along the axis, at least one.</param>
+    private static int OctantSteps(int minor, int major) =>
+        Ensure.BetweenInclusive(0, Ensure.BetweenInclusive(1, int.MaxValue, major), minor) * EighthTurnSteps / major;
+
+    /// <summary>Reads the installed presentation offset for the current shot direction and running state.</summary>
+    internal static Offset16<RoomPixels> ReadFlareOrigin(SamusGrappleState grapple, SamusProjectileDirection direction, bool running) =>
+        grapple.Artwork.GrappleFlarePlacement.Resolve(running, new SamusFlareAim.AtMuzzle(direction));
+
+    /// <summary>
+    /// Completes the one-frame cancellation phase entered from firing: the stop sound, the ejection, the fallback
+    /// pose of a cancelled connected pose, every firing value, and the end of an auto-cancelled selection. The equipped
+    /// beams' colours return in the frame's grapple phase, after every grapple ending.
     /// </summary>
     public static GrappleMovementResult CompleteFiringCancellation(
         RoomLevelData level,
@@ -1146,161 +1043,183 @@ public static class SamusGrappleMovement
     {
         Ensure.NotNull(samus);
         SamusGrappleState grapple = samus.Grapple;
-        if (grapple.Phase != GrapplePhase.CancelPending)
+        if (grapple.Phase is not (GrapplePhase.CancelPending or GrapplePhase.CancelPendingFromConnectedPose))
             throw new InvalidOperationException("A grapple firing cancellation is not queued.");
 
-        bool cancelledConnectedPose = grapple.CancelFromConnectedPose;
-        QueueGrappleSound(samus, SamusGrappleRomData.Sounds.Stop);
-        // The held route takes $90:F41E's no-op, not a connected-pose collision exit.
+        bool cancelledConnectedPose = grapple.Phase == GrapplePhase.CancelPendingFromConnectedPose;
+        QueueGrappleSound(samus, GrappleBeamDefinitions.Sounds.Stop);
+        // The held route does nothing here, rather than leave by a connected-pose collision.
         // Draygon, rather than terrain ejection, still owns Samus's coordinates.
         if (!samus.DraygonGrabbed.IsActive)
             SamusBlockCollision.EjectAfterGrapple(level, samus.Kinematics);
         if (cancelledConnectedPose)
         {
-            // `$9B:C856` calls `$91:82D9` while the current movement type is `$16`.
-            // Its command-six table entry kills all X/run momentum and the pose-definition
-            // byte selects the exact standing/crouching body that existed before locking.
-            SamusPoseId fallback = SamusPoseMetadata.ReadNoInputFallbackPose(samus);
-            if (fallback == SamusMovementRomData.Poses.RetainCurrentPoseFallback)
+            // Cancelling from a connected pose takes the pose's no-input fallback while Samus still grapples: it
+            // stops all her horizontal and running speed and returns her to the standing or crouching pose she
+            // held before the beam locked.
+            if (!SamusPoseMetadata.ReadNoInputPose(samus).TryGetPose(out SamusPoseId fallback))
             {
                 throw new InvalidDataException(
-                    $"Connected grapple pose ${(int)samus.Pose:X2} has no cancellation fallback.");
+                    $"Connected grapple pose {samus.Pose} has no cancellation fallback.");
             }
 
             samus.Pose = fallback;
             SamusPoseMetadata.RefreshCollisionRadii(samus);
-            SamusPresentation.InitializeAnimation(samus, initialFrame: 0);
+            SamusPresentation.InitializeAnimation(samus);
             samus.HorizontalSpeed.AccelerationMode = SamusAccelerationMode.Accelerating;
             samus.HorizontalSpeed.BaseSpeed = default;
             samus.HorizontalSpeed.ExtraRunSpeed = default;
         }
 
-        grapple.Phase = GrapplePhase.Inactive;
-        // $9B:C66F/$C884 (cancel) and $90:F4E9 (kill) clear the slow-scroll flag.
-        grapple.SlowScrolling = false;
-        grapple.PoseChangeAutoFireTimer = NativeCountdown.Start(0);
+        EndGrapple(grapple);
+        grapple.PoseChangeAutoFireTimer = UpdateCountdown.Ended();
         grapple.RopeLength = 0;
         grapple.RopeLengthDelta = 0;
-        grapple.ExtensionVelocity = default(EightEightVector<RoomPixels>);
+        grapple.ExtensionVelocity = default(PixelVelocity<RoomPixels>);
         grapple.EndpointOffset = FixedVector<RoomPixels>.Zero;
-        grapple.CancelFromConnectedPose = false;
-        SamusGrappleBeamDrawing.ClearFlareAnimation(grapple);
+        SamusHudSelection.ReturnAutoCancelledItem(samus);
         return new GrappleMovementResult(
             GrapplePhase.Inactive,
             Fired: false,
             OwnsMovement: cancelledConnectedPose);
     }
 
-    /// <summary>$9B:C6B2: held moving poses aim away from Draygon; Down wins over Up.</summary>
-    private static byte ReadDraygonHeldDirection(SamusPoseId pose, SnesButton input)
+    /// <summary>Held moving poses aim away from Draygon; Down wins over Up.</summary>
+    private static SamusProjectileDirection ReadDraygonHeldDirection(SamusPoseId pose, GameplayAction input)
     {
-        bool left = pose == SamusPoseId.DraygonGrabbedMovingLeftPose;
-        bool outward = (input & (left ? SnesButton.Left : SnesButton.Right)) != SnesButton.None;
+        bool left = SamusPoseMetadata.IsFacingLeft(pose);
+        bool outward = (input & (left ? GameplayAction.Left : GameplayAction.Right)) != GameplayAction.None;
         SamusProjectileDirection direction = left ? SamusProjectileDirection.Left : SamusProjectileDirection.Right;
-        if (outward && (input & SnesButton.Down) != 0)
+        if (outward && (input & GameplayAction.Down) != GameplayAction.None)
             direction = left ? SamusProjectileDirection.DownLeft : SamusProjectileDirection.DownRight;
-        else if (outward && (input & SnesButton.Up) != 0)
+        else if (outward && (input & GameplayAction.Up) != GameplayAction.None)
             direction = left ? SamusProjectileDirection.UpLeft : SamusProjectileDirection.UpRight;
-        return (byte)direction;
+        return direction;
     }
 
-    /// <summary>Firing branch of native $9B:C490/$B861, before the selected grapple function runs.</summary>
-    internal static GrappleMovementResult? HandleFiringPoseChange(
-        RoomLevelData level, SamusState samus, SnesButton controllerInput)
+    /// <summary>Changes Samus's pose as she fires the grapple beam, before the grapple's phase runs.</summary>
+    private static GrappleMovementResult? HandleFiringPoseChange(
+        RoomLevelData level, SamusState samus, GameplayAction controllerInput)
     {
         var grapple = samus.Grapple;
-        grapple.PoseChangeAutoFireTimer = grapple.PoseChangeAutoFireTimer.DecrementToZero();
-        byte direction = SamusPoseMetadata.ReadShotDirection(samus);
-        bool banned = GrappleConnectionDefinitions.CancelsFiring(SamusPoseMetadata.ReadMovementType(samus));
-        if (!banned && direction < 16)
+        grapple.PoseChangeAutoFireTimer.Step();
+        SamusProjectileDirection? direction = SamusPoseMetadata.ReadAimDirection(samus);
+        bool banned = GrappleConnections.CancelsFiring(SamusPoseMetadata.ReadMovementType(samus));
+        if (!banned && direction is not null)
         {
-            if (direction == (byte)grapple.FireDirection) return null;
-            if (!grapple.PoseChangeAutoFireTimer.IsZero)
+            if (direction == grapple.FireDirection) return null;
+            if (grapple.PoseChangeAutoFireTimer.IsRunning)
             {
-                // Native changes the function pointer before dispatch: restart from
+                // The game changes the phase before running it: restart from
                 // the current pose and hand position this frame, without extending.
                 // Do not steer an old endpoint or override the pose from held aim keys.
-                QueueGrappleSound(samus, SamusGrappleRomData.Sounds.RestartStop);
+                QueueGrappleSound(samus, GrappleBeamDefinitions.Sounds.RestartStop);
                 grapple.Phase = GrapplePhase.Inactive;
                 BeginFiring(samus, controllerInput);
                 return new GrappleMovementResult(GrapplePhase.Firing, Fired: true, OwnsMovement: false);
             }
         }
-        // Unlike a cancellation requested inside the extension function, this
-        // decision precedes dispatch, so the cancel function runs immediately.
+        // Unlike a cancellation requested inside the extension phase, this
+        // decision precedes running the phase, so the cancel phase runs immediately.
         grapple.Phase = GrapplePhase.CancelPending;
         return CompleteFiringCancellation(level, samus);
     }
 
-    /// <summary>Adds a grapple sound request to Samus's movement sound queue.</summary>
+    /// <summary>Adds a grapple sound request to Samus's audio requests.</summary>
     private static void QueueGrappleSound(SamusState samus, SoundRequest request) =>
-        samus.LiquidPhysics.QueueMovementSound(request.SoundEffect, request.MaximumQueued);
+        samus.AudioRequests.QueueSound(request.SoundEffect, request.Priority);
 
-    /// <returns>
-    /// The release pose when <paramref name="deferPoseChange"/> leaves it for the frame's
-    /// pose commit; otherwise null, the pose having been applied here.
-    /// </returns>
-    private static SamusPoseId? CompleteQueuedRelease(
+    /// <returns>The release pose, which the frame's pose update commits (<see cref="ApplyReleasePose"/>).</returns>
+    private static SamusPoseId CompleteQueuedRelease(
         RoomLevelData level,
         SamusState samus,
-        SamusGrappleState grapple,
-        bool deferPoseChange)
+        SamusGrappleState grapple)
     {
-        QueueGrappleSound(samus, SamusGrappleRomData.Sounds.Stop);
+        QueueGrappleSound(samus, GrappleBeamDefinitions.Sounds.Stop);
         SamusBlockCollision.EjectAfterGrapple(level, samus.Kinematics);
-        // $9B:CB8B bases facing on the angular-velocity word retained from the swing. A
-        // nonnegative value selects left-facing $52; a negative value selects right $51.
-        // It publishes the pose as a super-special prospective pose (command 7), which
-        // bank $91 commits after this frame's hit interruption and movement.
-        SamusPoseId releasePose = grapple.AngularVelocity >= 0
+        // The release bases facing on the angular velocity retained from the swing. A
+        // nonnegative value selects the left-facing forward jump; a negative value selects the right.
+        // It publishes the pose as the pending transition pose, which
+        // Samus's pose handling commits after this frame's hit interruption and movement.
+        SamusPoseId releasePose = !grapple.AngularVelocity.IsNegative
             ? SamusPoseId.NormalJumpForwardLeftPose
             : SamusPoseId.NormalJumpForwardRightPose;
-        if (!deferPoseChange)
-            ApplyReleasePose(samus, releasePose);
-        grapple.Phase = GrapplePhase.Inactive;
-        grapple.SlowScrolling = false; // $9B:CBBA
-        grapple.DirectionInputAcceleration = 0;
-        grapple.GravityAcceleration = 0;
-        grapple.VelocityCorrection = 0;
-        grapple.JumpImpulse = 0;
+        EndGrapple(grapple);
+        ClearSwingForces(grapple);
         grapple.RopeLengthDelta = 0;
-        grapple.CollisionBounceTimer = NativeCountdown.Start(0);
-        grapple.ValidateAnchorBlock = false;
-        grapple.ValidateAnchorEnemy = false;
-        SamusGrappleBeamDrawing.ClearFlareAnimation(grapple);
-        return deferPoseChange ? releasePose : null;
+        ForgetAnchorContact(grapple);
+        SamusHudSelection.ReturnAutoCancelledItem(samus);
+        return releasePose;
     }
 
-    /// <summary>Commits the <c>$9B:CB8B</c> release pose and its radius and animation.</summary>
+    /// <summary>Commits the release pose and its radius and animation.</summary>
     internal static void ApplyReleasePose(SamusState samus, SamusPoseId releasePose)
     {
         samus.Pose = releasePose;
         SamusPoseMetadata.RefreshCollisionRadii(samus);
-        SamusPresentation.InitializeAnimation(samus, initialFrame: 0);
+        SamusPresentation.InitializeAnimation(samus);
     }
 
     /// <summary>Resets grapple-owned movement and rendering state so a later shot cannot inherit connection state.</summary>
     private static void ClearConnectedGrapple(SamusGrappleState grapple)
     {
-        // `$9B:C8C5/$C9CE` share the same long cleanup tail. Palette, sound, and HUD-item
-        // producers live outside this state object; every owned movement/rendering word is
-        // reset here so a later firing edge cannot inherit wall-grace or collision state.
-        grapple.Phase = GrapplePhase.Inactive;
+        // The drop and the wall jump clear the whole grapple: its movement, its drawing, its wall grace and its
+        // collision, so a later firing starts afresh; both end an automatically cancelled selection, and the update's
+        // grapple phase shows the equipped beams' colours again.
+        EndGrapple(grapple);
         grapple.RopeLength = 0;
         grapple.RopeLengthDelta = 0;
-        grapple.AngularVelocity = 0;
-        grapple.DirectionInputAcceleration = 0;
-        grapple.GravityAcceleration = 0;
-        grapple.VelocityCorrection = 0;
-        grapple.JumpImpulse = 0;
-        grapple.CollisionBounceTimer = NativeCountdown.Start(0);
-        grapple.SpecialAngleHandling = false;
-        // $9B:C979 (dropped) and $9B:CA24 (wall jumping) clear the slow-scroll flag.
-        grapple.SlowScrolling = false;
-        grapple.WallJumpTimer = NativeCountdown.Start(0);
-        grapple.CancelFromConnectedPose = false;
-        grapple.ValidateAnchorBlock = false;
-        grapple.ValidateAnchorEnemy = false;
+        grapple.AngularVelocity = AngularSpeed.Zero;
+        ClearSwingForces(grapple);
+        ForgetAnchorContact(grapple);
+        grapple.SwingFreely();
+        grapple.WallJumpTimer = UpdateCountdown.Ended();
+    }
+
+    /// <summary>
+    /// Ends the grapple (#2557): its phase inactive, the camera back on its ordinary scroll and the flare cleared. The
+    /// firing cancellation, the swing's release, the drop and the wall jump all do this, and each then clears what it owns
+    /// besides.
+    /// </summary>
+    private static void EndGrapple(SamusGrappleState grapple)
+    {
+        grapple.Phase = GrapplePhase.Inactive;
+        grapple.ScrollCameraOrdinarily();
         SamusGrappleBeamDrawing.ClearFlareAnimation(grapple);
+    }
+
+    /// <summary>Clears the swing's forces (#2557): the direction input's acceleration, gravity's, the velocity correction and the jump impulse.</summary>
+    private static void ClearSwingForces(SamusGrappleState grapple)
+    {
+        grapple.DirectionInputAcceleration = AngularSpeed.Zero;
+        grapple.GravityAcceleration = AngularSpeed.Zero;
+        grapple.VelocityCorrection = AngularSpeed.Zero;
+        grapple.JumpImpulse = AngularSpeed.Zero;
+    }
+
+    /// <summary>Forgets the anchor's contact (#2557): the collision bounce timer ends and no anchor is validated.</summary>
+    private static void ForgetAnchorContact(SamusGrappleState grapple)
+    {
+        grapple.CollisionBounceTimer = UpdateCountdown.Ended();
+        grapple.ValidatedAnchor = null;
+    }
+
+    /// <summary>
+    /// Lets go of a swing (#2557), whether Shoot is released or the anchor is lost: a motionless straight-down body queues the
+    /// drop; a moving pendulum propels Samus with its velocity and hands her movement at once to the released-from-swing
+    /// movement, while the beam stays in its one-update release cleanup.
+    /// </summary>
+    private static GrappleMovementResult ReleaseOrDrop(SamusState samus, SamusGrappleState grapple)
+    {
+        if (grapple.AngularVelocity == AngularSpeed.Zero && grapple.Angle == RotationAngle.HalfTurn)
+        {
+            grapple.Phase = GrapplePhase.Dropped;
+            return new GrappleMovementResult(grapple.Phase);
+        }
+
+        SamusGrappleSwing.PropelSamusFromSwing(samus, grapple);
+        grapple.ReleasedMovementActive = true;
+        grapple.Phase = GrapplePhase.ReleaseFromSwing;
+        return new GrappleMovementResult(grapple.Phase);
     }
 }

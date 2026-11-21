@@ -1,31 +1,32 @@
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Samus.Projectiles;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.Core.Samus.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 
 namespace SuperMetroid.AssetExtraction.Samus;
 
-/// <summary>Extracts actual native visual offsets, retaining adjacent-row results for unnamed directions.</summary>
-[CpuBusBoundary("codec: ROM charge-flare visual offset tables → charge flare placements")]
+/// <summary>Extracts the native visual offsets of the ten aiming directions and the standing turning placements.</summary>
 public static class ChargeFlarePlacementExtractor
 {
-    /// <summary>Reads signed native charge-flare X/Y offsets for every default and running direction row, including unnamed adjacent-direction results.</summary>
+    /// <summary>JSON resource filename for beam-charge flare drawing offsets; editing these signed pixel placements does not change physical projectile origins or charge timing.</summary>
+    public const string FileName = "charge-flare-placement.json";
+
+    /// <summary>Reads signed native charge-flare X/Y offsets for every named direction of the default and running rows and the default rows' turning placements.</summary>
     /// <param name="bus">Supported-cartridge address space containing both charge-flare placement tables.</param>
     /// <returns>UTF-8 JSON bytes keyed by running state and direction.</returns>
     public static byte[] Extract(ISnesAddressSpace bus)
     {
         var offsets = new Dictionary<string, ChargeFlareOffset>();
-        foreach (bool running in new[] { false, true })
-        for (int direction = 0; direction < ChargeFlarePlacementDefinitions.DirectionCount; direction++)
+        foreach (ChargeFlarePlacement placement in ChargeFlarePlacements.Placements(ChargeFlareSource.Beam))
         {
-            int x = running ? SamusProjectileRomData.Origins.FlareRunningX : SamusProjectileRomData.Origins.FlareDefaultX;
-            int y = running ? SamusProjectileRomData.Origins.FlareRunningY : SamusProjectileRomData.Origins.FlareDefaultY;
-            offsets.Add(ChargeFlarePlacementDefinitions.Key(running, direction), new()
+            int x = placement.Running ? SamusSourceDefinitions.ChargeFlareRunningXOffsets.Value : SamusSourceDefinitions.ChargeFlareDefaultXOffsets.Value;
+            int y = placement.Running ? SamusSourceDefinitions.ChargeFlareRunningYOffsets.Value : SamusSourceDefinitions.ChargeFlareDefaultYOffsets.Value;
+            int row = SamusProjectileDirectionCodec.FlarePlacementRow(placement.Aim);
+            offsets.Add(ChargeFlarePlacementFile.Key(placement), new()
             {
-                X = unchecked((short)RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), x + direction * 2)),
-                Y = unchecked((short)RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), y + direction * 2)),
+                X = unchecked((short)RomDataReader.ReadWordFixedBank(bus, x + row * 2)),
+                Y = unchecked((short)RomDataReader.ReadWordFixedBank(bus, y + row * 2)),
             });
         }
-        return ChargeFlarePlacementCatalog.Write(new() { Version = ChargeFlarePlacementDefinitions.Version, Offsets = offsets });
+        return ChargeFlarePlacementFile.Write(new() { Version = ChargeFlarePlacementFile.Version, Offsets = offsets });
     }
 }

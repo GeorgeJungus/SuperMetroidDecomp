@@ -1,62 +1,59 @@
-using SuperMetroid.Core.Programs;
-using K = SuperMetroid.Core.Enemies.Zoa.ZoaCueKind;
-using P = SuperMetroid.Core.Enemies.Zoa.ZoaProgram;
+using SuperMetroid.Core.Animation;
+using P = SuperMetroid.Core.Enemies.Zoa.ZoaSegment;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Zoa;
 
 /// <summary>
-/// Zoa's shooting and rising animations as typed programs (#641), in place of their bank-$A3 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="ZoaFrame"/> pose and each callback becomes a <see cref="ZoaCue"/> with its typed operands.
+/// Zoa's shooting and rising animations (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and each cue is a <see cref="ZoaCue"/> naming what it does.
 /// </summary>
 internal static class ZoaAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<ZoaProgram, ZoaFrame, ZoaCue> Programs { get; } = new(
-        new Dictionary<ZoaProgram, AnimationProgramStep<ZoaProgram, ZoaFrame, ZoaCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<ZoaSegment, EnemyFrameId, ZoaCue> Segments { get; } = new(
+        new Dictionary<ZoaSegment, AnimationBeat<EnemyFrameId, ZoaCue>[]>
     {
-        [P.FacingLeftShooting] =
-        [
-            Cue(new(K.SetSpeedIndex4)),
-            Show(0, 64),
-            Cue(new(K.SetSpeedIndex8)),
-            Show(1, 8),
-            Cue(new(K.SetSpeedIndex12)),
-            Show(2, 48),
-            GoTo(P.FacingLeftShooting),
-        ],
-        [P.FacingLeftRising] =
-        [
-            Show(4, 4),
-            Show(3, 4),
-            Show(5, 4),
-            GoTo(P.FacingLeftRising),
-        ],
-        [P.FacingRightShooting] =
-        [
-            Cue(new(K.SetSpeedIndex4)),
-            Show(6, 64),
-            Cue(new(K.SetSpeedIndex8)),
-            Show(7, 8),
-            Cue(new(K.SetSpeedIndex12)),
-            Show(8, 48),
-            GoTo(P.FacingRightShooting),
-        ],
-        [P.FacingRightRising] =
-        [
-            Show(10, 4),
-            Show(9, 4),
-            Show(11, 4),
-            GoTo(P.FacingRightRising),
-        ],
+        [P.FacingLeftShooting] = Shooting(EnemyFrameId.ZoaDartingFacingLeftTailTucked, EnemyFrameId.ZoaDartingFacingLeftTailKicking, EnemyFrameId.ZoaDartingFacingLeftTailExtended),
+        [P.FacingLeftRising] = Rising(EnemyFrameId.ZoaSwimmingFacingLeftLegsIn, EnemyFrameId.ZoaSwimmingFacingLeftLegsPaddling, EnemyFrameId.ZoaSwimmingFacingLeftLegsOut),
+        [P.FacingRightShooting] = Shooting(EnemyFrameId.ZoaDartingFacingRightTailTucked, EnemyFrameId.ZoaDartingFacingRightTailKicking, EnemyFrameId.ZoaDartingFacingRightTailExtended),
+        [P.FacingRightRising] = Rising(EnemyFrameId.ZoaSwimmingFacingRightLegsIn, EnemyFrameId.ZoaSwimmingFacingRightLegsPaddling, EnemyFrameId.ZoaSwimmingFacingRightLegsOut),
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<ZoaProgram, ZoaFrame, ZoaCue> Show(int pose, int duration) => AnimationProgramStep<ZoaProgram, ZoaFrame, ZoaCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    private static Dictionary<ZoaSegment, Animation<ZoaSegment>> StartingAt { get; } = new Dictionary<ZoaSegment, Animation<ZoaSegment>>
+    {
+        [P.FacingLeftShooting] = Animation<ZoaSegment>.Looping([Segments.Whole(P.FacingLeftShooting)]),
+        [P.FacingLeftRising] = Animation<ZoaSegment>.Looping([Segments.Whole(P.FacingLeftRising)]),
+        [P.FacingRightShooting] = Animation<ZoaSegment>.Looping([Segments.Whole(P.FacingRightShooting)]),
+        [P.FacingRightRising] = Animation<ZoaSegment>.Looping([Segments.Whole(P.FacingRightRising)]),
+    };
+
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<ZoaSegment> StartingWith(ZoaSegment segment) => StartingAt[segment];
+
+    /// <summary>A Zoa shooting over a facing's poses, <paramref name="tailTucked"/>, <paramref name="tailKicking"/>, <paramref name="tailExtended"/>.</summary>
+    private static AnimationBeat<EnemyFrameId, ZoaCue>[] Shooting(EnemyFrameId tailTucked, EnemyFrameId tailKicking, EnemyFrameId tailExtended) =>
+    [
+        Cue(new(ZoaSpeedDefinitions.SlowLaunchSpeed)),
+        Show(tailTucked, 64),
+        Cue(new(ZoaSpeedDefinitions.MiddleLaunchSpeed)),
+        Show(tailKicking, 8),
+        Cue(new(ZoaSpeedDefinitions.FastLaunchSpeed)),
+        Show(tailExtended, 48),
+    ];
+
+    /// <summary>A Zoa rising over a facing's poses, <paramref name="legsIn"/>, <paramref name="legsPaddling"/>, <paramref name="legsOut"/>.</summary>
+    private static AnimationBeat<EnemyFrameId, ZoaCue>[] Rising(EnemyFrameId legsIn, EnemyFrameId legsPaddling, EnemyFrameId legsOut) =>
+    [
+        Show(legsIn, 4),
+        Show(legsPaddling, 4),
+        Show(legsOut, 4),
+    ];
+
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, ZoaCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, ZoaCue>.Frame(frame, duration);
 
     /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<ZoaProgram, ZoaFrame, ZoaCue> Cue(ZoaCue cue) => AnimationProgramStep<ZoaProgram, ZoaFrame, ZoaCue>.Publish(cue);
-
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<ZoaProgram, ZoaFrame, ZoaCue> GoTo(ZoaProgram program) => AnimationProgramStep<ZoaProgram, ZoaFrame, ZoaCue>.GoTo(program);
-
+    private static AnimationBeat<EnemyFrameId, ZoaCue> Cue(ZoaCue cue) => new AnimationBeat<EnemyFrameId, ZoaCue>.Event(cue);
 }

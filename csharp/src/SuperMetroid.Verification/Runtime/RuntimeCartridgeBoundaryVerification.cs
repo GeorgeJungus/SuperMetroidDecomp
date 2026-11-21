@@ -1,8 +1,10 @@
 using System.Reflection;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
+using SuperMetroid.Core.Runtime;
 using SuperMetroid.Verification.Harness;
 
+using SuperMetroid.AssetExtraction.Video;
 namespace SuperMetroid.Verification.Runtime;
 
 /// <summary>Guards the compiled gameplay assembly's separation from cartridge import and untyped CPU reads.</summary>
@@ -13,42 +15,34 @@ internal static class RuntimeCartridgeBoundaryVerification
     /// payload or call an import-time cartridge reader, even through the bus type.
     /// Reference diagnostics use the separate AssetExtraction assembly instead.
     /// </summary>
+    /// <remarks>
+    /// The gameplay assembly is the one the runtime is compiled into (#1495). The CPU address space and VRAM moved to the
+    /// import pipeline (#1417, #1422) and the VRAM write queue to test support, so Core declares none of them: their
+    /// absence from Core is what is asserted, and the shape checks they once needed as gameplay types (no ROM payload or
+    /// untyped read on the bus, no CPU-bus DMA path in VRAM, no memory source for the queue's drain) no longer guard Core.
+    /// </remarks>
     internal static void VerifyRuntimeAddressSpaceHasNoCartridgeApi()
     {
-        Type runtimeBus = typeof(SuperMetroidAddressSpace);
-        const BindingFlags publicInstance = BindingFlags.Public | BindingFlags.Instance;
-        AssertTrue(!MetadataShape.DeclaresProperty(runtimeBus, "Rom", publicInstance),
-            "runtime address space must not expose cartridge bytes");
-        AssertTrue(!MetadataShape.DeclaresMethod(runtimeBus, "ReadByte", publicInstance),
-            "runtime address space must not expose an untyped CPU read");
-        AssertTrue(!MetadataShape.DeclaresMethod(runtimeBus, "ReadCartridgeByte", publicInstance),
-            "runtime address space must not expose a cartridge read");
-        AssertTrue(!MetadataShape.DeclaresMethod(typeof(ISnesAddressSpace), "ReadByte"),
-            "gameplay bus contract must not expose an untyped read");
-        AssertTrue(!MetadataShape.DeclaresMethod(typeof(ISnesAddressSpace), "ReadCartridgeByte"),
-            "gameplay bus contract must not expose a cartridge read");
-        AssertTrue(!MetadataShape.AssemblyDeclaresType(runtimeBus.Assembly, "SuperMetroid.Core.Hardware.SnesCpuMappedData"),
+        Assembly gameplay = typeof(SuperMetroidRuntime).Assembly;
+        AssertTrue(!gameplay.GetTypes().Any(type =>
+                type.Name is nameof(CartridgeImportAddressSpace) or nameof(ISnesAddressSpace) or nameof(ISnesMutableMemory)),
+            "the CPU address space belongs to the import pipeline, not the gameplay assembly (#1417)");
+        AssertTrue(!gameplay.GetTypes().Any(type => type.Name == nameof(SnesVram)),
+            "VRAM belongs to the import pipeline, not the gameplay assembly (#1422)");
+        AssertTrue(!MetadataShape.AssemblyDeclaresType(gameplay, "SuperMetroid.Core.Hardware.SnesCpuMappedData"),
             "gameplay assembly must not retain a generic dynamic CPU read adapter");
-        AssertTrue(!runtimeBus.Assembly.GetReferencedAssemblies().Any(
+        AssertTrue(!gameplay.GetReferencedAssemblies().Any(
                 name => name.Name == "SuperMetroid.AssetExtraction"),
             "gameplay assembly must not reference the cartridge importer");
-        AssertTrue(!MetadataShape.DeclaresMethod(typeof(SnesVram), "ExecuteQueuedWrite") &&
-                !MetadataShape.DeclaresMethod(typeof(SnesVram), "ExecuteHardwareDmaWrite"),
-            "VRAM must not retain untyped CPU-bus DMA APIs");
-        AssertTrue(!MetadataShape.DeclaresMethod(typeof(SnesVram), "ExecuteQueuedMemoryWrite") &&
-                !MetadataShape.DeclaresMethod(typeof(SnesVram), "ExecuteDmaWrite"),
-            "VRAM must not retain a memory-sourced DMA path; queued transfers come from installed artwork");
-        AssertTrue(!MetadataShape.ParameterTypes(typeof(VramWriteQueue), nameof(VramWriteQueue.DrainTo))
-                .Any(type => typeof(ISnesMemoryBus).IsAssignableFrom(type) || typeof(ISnesMutableMemory).IsAssignableFrom(type)),
-            "NMI queue drainage takes no memory source");
-        AssertTrue(!MetadataShape.DeclaresMethod(typeof(SuperMetroid.Core.World.LibraryBackgroundLoader), "ExecuteNativeForVerification", BindingFlags.Static | BindingFlags.NonPublic),
-            "Core must not contain a native background byte decoder, even behind a diagnostic-only entry point");
-        AssertEqual(typeof(SuperMetroid.Core.Rooms.Plms.RoomPlmPopulationDefinition),
-            MetadataShape.ParameterTypes(typeof(SuperMetroid.Core.World.PlmPopulationLoader), "LoadRoomPopulation")[1],
+        AssertTrue(typeof(SuperMetroid.Core.Rooms.Backgrounds.LibraryBackground).Assembly.GetTypes()
+                .All(type => !type.Name.StartsWith("LibraryBackgroundProgram", StringComparison.Ordinal)),
+            "Core must not contain a library background's command list; only the import pipeline runs it (#1466)");
+        AssertEqual(typeof(SuperMetroid.Core.Rooms.RoomObjects.RoomObjectPopulation),
+            MetadataShape.ParameterTypes(typeof(SuperMetroid.Core.World.RoomObjectPopulationLoader), "LoadRoomPopulation")[1],
             "the sequential PLM allocator requires typed decoded placements, not a native pointer/read flag");
         foreach (string importOnlyType in new[]
                  { "SuperMetroid.AssetExtraction.Compression.SmCompression", "SuperMetroid.AssetExtraction.ReferenceRendering.RoomRenderer" })
-            AssertTrue(runtimeBus.Assembly.GetType(importOnlyType) is null,
+            AssertTrue(gameplay.GetType(importOnlyType) is null,
                 $"Core must not compile the import-only {importOnlyType} type");
     }
 

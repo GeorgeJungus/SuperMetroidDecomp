@@ -1,150 +1,125 @@
+using SuperMetroid.Core.Rendering;
+
 namespace SuperMetroid.Core.Frontend;
 
 /// <summary>
-/// The native screen-fade words $0723 (delay) and $0725 (counter), and the
-/// <c>HandleFadingIn</c> ($80:894D) / <c>HandleFadingOut</c> ($80:8924) steps that use
-/// them to advance an INIDISP brightness byte ($51).
+/// A screen's brightness and the cadence a fade steps it at (#2081): every frontend scene, and the gameplay session's
+/// pause, death, escape and arrival fades, fade with this one type.
 /// </summary>
 /// <remarks>
-/// Each call is one native dispatch. A nonnegative decremented counter consumes the call
-/// without changing brightness; otherwise the counter reloads from the delay and brightness
-/// moves one step. A delay of one therefore changes brightness on every second dispatch.
-/// The brightness byte stays with its screen owner; this type owns only the timing words.
+/// The brightness is a level from black, zero, through <see cref="DisplayBrightness.Full"/>. Each fade update first counts
+/// down the wait: while updates remain to wait it only counts; otherwise it reloads the wait from the step delay and moves
+/// the level by its step, stopping at black and at full. A step delay and first wait of <c>n</c> therefore step on the
+/// update <c>n + 1</c> updates from the start and every <c>n + 1</c> updates after it (<see cref="StepEvery"/>).
 /// </remarks>
 public sealed class ScreenFade
 {
-    /// <summary>INIDISP forced-blank bit with zero brightness, written when a fade-out ends.</summary>
-    public const int ForcedBlank = 1 << 7;
+    /// <summary>A fade at <paramref name="level"/> that steps on every update.</summary>
+    /// <param name="level">The brightness, from black through <see cref="DisplayBrightness.Full"/>.</param>
+    public ScreenFade(DisplayBrightness level) => Show(level);
 
-    /// <summary>INIDISP's fully lit four-bit brightness value.</summary>
-    public const int FullyLit = 15;
-
-    /// <summary>Extracts the INIDISP brightness nibble without the forced-blank flag.</summary>
-    private const int BrightnessMask = 15;
-
-    /// <summary>
-    /// Dispatches skipped between brightness steps. The slow cinematic fades also count its low byte down beside an
-    /// unchanged high byte, so it keeps the exact countdown word.
-    /// </summary>
-    public NativeCountdown Delay { get; private set; }
-
-    /// <summary>
-    /// Dispatches remaining before the next brightness step: a wrapping countdown whose sign after the decrement
-    /// decides whether the dispatch steps brightness.
-    /// </summary>
-    public NativeCountdown Counter { get; private set; }
-
-    /// <summary>Displayed brightness nibble of an INIDISP byte, zero while forced blank is set.</summary>
-    public static byte Displayed(int inidisp) =>
-        (inidisp & ForcedBlank) != 0 ? (byte)0 : (byte)(inidisp & BrightnessMask);
-
-    /// <summary>Completion test documented at $80:8924: forced blank has been set.</summary>
-    public static bool IsForcedBlank(int inidisp) => (inidisp & ForcedBlank) != 0;
-
-    /// <summary>Stores both fade words, as menu setup code does before a fade.</summary>
-    public void SetTiming(ushort delay, ushort counter)
+    /// <summary>A fade at <paramref name="level"/> with the given cadence (<see cref="SetCadence"/>).</summary>
+    /// <param name="level">The brightness, from black through <see cref="DisplayBrightness.Full"/>.</param>
+    /// <param name="stepDelay">The updates waited between one step and the next.</param>
+    /// <param name="firstWait">The updates waited before the first step.</param>
+    public ScreenFade(DisplayBrightness level, int stepDelay, int firstWait)
     {
-        Delay = NativeCountdown.FromRaw(delay);
-        Counter = NativeCountdown.FromRaw(counter);
+        Show(level);
+        SetCadence(stepDelay, firstWait);
     }
 
-    /// <summary>$80:894D: one dispatch of fading in. Completion is <c>inidisp == FullyLit</c>.</summary>
-    public void FadeIn(ref int inidisp)
+    /// <summary>The screen's brightness, from black, zero, through <see cref="DisplayBrightness.Full"/>.</summary>
+    public DisplayBrightness Level { get; private set; }
+
+    /// <summary>The updates waited between one step and the next.</summary>
+    [IntegerQuantity("updates waited between fade steps")]
+    private int stepDelay;
+
+    /// <summary>The updates still to wait before the next step.</summary>
+    [IntegerQuantity("updates still waited before the next fade step")]
+    private readonly UpdateCountdown wait = UpdateCountdown.Ended();
+
+    /// <summary>Whether the screen is black.</summary>
+    public bool IsBlack => Level.IsBlack;
+
+    /// <summary>Whether the screen is fully lit.</summary>
+    private bool IsFullyLit => Level.IsFull;
+
+    /// <summary>Shows the screen at <paramref name="level"/>, leaving the cadence as it is.</summary>
+    /// <param name="level">The brightness, from black through <see cref="DisplayBrightness.Full"/>.</param>
+    public void Show(DisplayBrightness level) => Level = level;
+
+    /// <summary>Sets the cadence: the first step waits <paramref name="firstWait"/> updates, each later one <paramref name="stepDelay"/>.</summary>
+    /// <param name="stepDelay">The updates waited between one step and the next, zero or more.</param>
+    /// <param name="firstWait">The updates waited before the first step, zero or more.</param>
+    public void SetCadence(int stepDelay, int firstWait)
     {
-        if (ConsumeCounter())
-            return;
-        int next = (inidisp + 1) & BrightnessMask;
-        if (next != 0)
-            inidisp = next;
+        this.stepDelay = Ensure.BetweenInclusive(0, int.MaxValue, stepDelay);
+        wait.Restart(firstWait);
     }
 
-    /// <summary>$80:8924: one dispatch of fading out. Completion is <see cref="IsForcedBlank"/>.</summary>
-    public void FadeOut(ref int inidisp)
+    /// <summary>Steps once every <paramref name="updates"/> updates from now, the first step on the last of them.</summary>
+    /// <param name="updates">The updates each step takes, one or more.</param>
+    public void StepEvery(int updates)
     {
-        if (ConsumeCounter())
-            return;
-        int current = inidisp & BrightnessMask;
-        if (current == 0)
-            return;
-        inidisp = current == 1 ? ForcedBlank : current - 1;
+        int waited = Ensure.BetweenInclusive(1, int.MaxValue, updates) - 1;
+        SetCadence(waited, waited);
     }
 
-    /// <summary>
-    /// $8B:911B AdvanceSlowScreenFadeIn: one cinematic dispatch of fading in. Returns the
-    /// native carry, set when this call reached full brightness.
-    /// </summary>
-    /// <remarks>
-    /// Unlike the bank $80 routines, these count down the low byte of $0723 and reload it
-    /// from $0725, stepping when the decrement reaches zero or wraps negative. Equal seeds
-    /// of N therefore step on the Nth call and every N calls after it.
-    /// </remarks>
-    public bool AdvanceSlowFadeIn(ref int inidisp)
+    /// <summary>Shows the screen at <paramref name="level"/> and waits <paramref name="stepDelay"/> updates before each step.</summary>
+    /// <param name="level">The brightness, from black through <see cref="DisplayBrightness.Full"/>.</param>
+    /// <param name="stepDelay">The updates waited before the first step and between each step and the next.</param>
+    public void Restart(DisplayBrightness level, int stepDelay)
     {
-        if (ConsumeSlowDelay())
-            return false;
-        int next = (inidisp + 1) & 31;
-        if ((sbyte)(next - FullyLit) >= 0)
+        Show(level);
+        SetCadence(stepDelay, stepDelay);
+    }
+
+    /// <summary>One update of fading in by one level; returns whether the screen is fully lit after it.</summary>
+    public bool Brighten() => Brighten(1);
+
+    /// <summary>One update of fading in by <paramref name="levels"/> levels a step; returns whether the screen is fully lit after it.</summary>
+    /// <param name="levels">The levels one step brightens by, one or more.</param>
+    public bool Brighten(int levels)
+    {
+        Ensure.BetweenInclusive(1, DisplayBrightness.StepsFromBlackToFull, levels);
+        if (!Waits())
+            Level = Level.Brighter(levels);
+        return IsFullyLit;
+    }
+
+    /// <summary>One update of fading out by one level; returns whether the screen is black after it.</summary>
+    public bool Darken() => Darken(1);
+
+    /// <summary>One update of fading out by <paramref name="levels"/> levels a step; returns whether the screen is black after it.</summary>
+    /// <param name="levels">The levels one step darkens by, one or more.</param>
+    public bool Darken(int levels)
+    {
+        StepDarker(levels);
+        return IsBlack;
+    }
+
+    /// <summary>One update of fading out by one level, for a scene that tests the fade's brightness itself.</summary>
+    public void StepDarker() => StepDarker(1);
+
+    /// <summary>One update of fading out by <paramref name="levels"/> levels a step.</summary>
+    /// <param name="levels">The levels one step darkens by, one or more.</param>
+    private void StepDarker(int levels)
+    {
+        Ensure.BetweenInclusive(1, DisplayBrightness.StepsFromBlackToFull, levels);
+        if (!Waits())
+            Level = Level.Darker(levels);
+    }
+
+    /// <summary>Counts one update of the wait: true while it only waits; otherwise reloads the wait for the next step.</summary>
+    private bool Waits()
+    {
+        if (wait.IsRunning)
         {
-            inidisp = FullyLit;
-            ClearSlowTiming();
+            wait.Count();
             return true;
         }
-        inidisp = next;
-        ReloadSlowDelay();
-        return false;
-    }
-
-    /// <summary>
-    /// $8B:90D5 AdvanceSlowScreenFadeOut: one cinematic dispatch of fading out. Returns the
-    /// native carry, set once brightness is zero (forced blank is written on that call).
-    /// </summary>
-    public bool AdvanceSlowFadeOut(ref int inidisp)
-    {
-        if (ConsumeSlowDelay())
-            return false;
-        int current = inidisp & BrightnessMask;
-        if (current == 0)
-            return true;
-        if (current == 1)
-        {
-            inidisp = ForcedBlank;
-            ClearSlowTiming();
-            return true;
-        }
-        inidisp = current - 1;
-        ReloadSlowDelay();
-        return false;
-    }
-
-    /// <summary>8-bit DEC $0723 with BEQ/BPL: true while the decremented byte stays positive.</summary>
-    private bool ConsumeSlowDelay()
-    {
-        NativeLowByteCounterStep step = NativeWordCounter.DecrementLowByte(Delay.RawValue);
-        Delay = NativeCountdown.FromRaw(step.Remaining);
-        return !step.IsZeroOrNegative;
-    }
-
-    /// <summary>8-bit LDA $0725 : STA $0723.</summary>
-    private void ReloadSlowDelay() => Delay = NativeCountdown.FromRaw(
-        (ushort)(SnesLittleEndian.HighByteInPlace(Delay.RawValue) | SnesLittleEndian.LowByte(Counter.RawValue)));
-
-    /// <summary>8-bit STZ $0723 and $0725 on reaching the fade's end.</summary>
-    private void ClearSlowTiming()
-    {
-        Delay = NativeCountdown.FromRaw((ushort)SnesLittleEndian.HighByteInPlace(Delay.RawValue));
-        Counter = NativeCountdown.FromRaw((ushort)SnesLittleEndian.HighByteInPlace(Counter.RawValue));
-    }
-
-    /// <summary>DEC/BMI on the 16-bit counter; returns true when this dispatch only counts down.</summary>
-    private bool ConsumeCounter()
-    {
-        NativeWordCounterStep step = Counter.Decrement();
-        if (step.IsNonNegative)
-        {
-            Counter = step.Remaining;
-            return true;
-        }
-        Counter = Delay;
+        wait.Restart(stepDelay);
         return false;
     }
 }

@@ -1,46 +1,57 @@
-using SuperMetroid.Core.World.Artwork;
+using SuperMetroid.Core.Assets;
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.AssetExtraction.Bosses.Crocomire;
+using SuperMetroid.AssetExtraction.Bosses.Torizo;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.World.Artwork;
 using SuperMetroid.Core;
+using SuperMetroid.Core.Enemies;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Buffers.Binary;
-using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Spatial;
 using SuperMetroid.Core.Bosses.Crocomire;
-using SuperMetroid.Core.Bosses.Kraid;
-using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Enemies.Artwork;
-using SuperMetroid.Core.Areas.Ceres.Artwork;
-using SuperMetroid.Core.Areas.Tourian.Artwork;
-using SuperMetroid.Core.Bosses.Botwoon.Artwork;
-using SuperMetroid.Core.Bosses.Crocomire.Artwork;
-using SuperMetroid.Core.Bosses.Draygon.Artwork;
-using SuperMetroid.Core.Bosses.Kraid.Artwork;
-using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
-using SuperMetroid.Core.Bosses.Phantoon.Artwork;
-using SuperMetroid.Core.Bosses.Ridley.Artwork;
-using SuperMetroid.Core.Bosses.SporeSpawn.Artwork;
-using SuperMetroid.Core.Bosses.Torizo.Artwork;
-using SuperMetroid.Core.Rooms.Artwork;
-using SuperMetroid.Core.Areas;
-using SuperMetroid.Core.Bosses.Artwork;
 using SuperMetroid.AssetExtraction.Areas.Ceres;
 using SuperMetroid.AssetExtraction.Bosses;
 using SuperMetroid.AssetExtraction.Bosses.MotherBrain;
 using SuperMetroid.AssetExtraction.Bosses.Ridley;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.AssetExtraction.Rooms;
-using SuperMetroid.Core.Escape.Artwork;
-
+using SuperMetroid.AssetExtraction.Areas.Ceres.Artwork;
+using SuperMetroid.AssetExtraction.Areas.Tourian.Artwork;
+using SuperMetroid.AssetExtraction.Rooms.Artwork;
+using SuperMetroid.AssetExtraction.Assets;
+using SuperMetroid.AssetExtraction.Escape.Artwork;
+using SuperMetroid.AssetExtraction.Bosses.Botwoon.Artwork;
+using SuperMetroid.AssetExtraction.Bosses.Crocomire.Artwork;
+using SuperMetroid.AssetExtraction.Bosses.Draygon.Artwork;
+using SuperMetroid.AssetExtraction.Bosses.Kraid.Artwork;
+using SuperMetroid.AssetExtraction.Bosses.MotherBrain.Artwork;
+using SuperMetroid.AssetExtraction.Bosses.Phantoon.Artwork;
+using SuperMetroid.AssetExtraction.Bosses.Ridley.Artwork;
+using SuperMetroid.AssetExtraction.Bosses.SporeSpawn.Artwork;
+using SuperMetroid.AssetExtraction.Enemies.Artwork;
+using SuperMetroid.AssetExtraction.Bosses.Kraid;
+using SuperMetroid.Core.Bosses.Kraid;
+using SuperMetroid.Core.Bosses.Crocomire.Artwork;
 namespace SuperMetroid.AssetExtraction.Enemies;
 
-/// <summary>Exports every retail room-enemy graphics sheet; user PNG overrides live outside stock content.</summary>
-[CpuBusBoundary("codec: ROM enemy graphics sheets, palettes and tile copy programs → enemy tile artwork")]
+/// <summary>
+/// Extracts every retail room-enemy graphics sheet (#1636): the characters and tile pages, and the enemy, boss and area
+/// colour documents only the import pre-colours sheets from (#1637), go to the component's import data
+/// (<see cref="SuperMetroid.AssetExtraction.Installation.ImportDataDirectory"/>), which the sheets compose from and the
+/// installer deletes before it publishes. So do the boss layouts and the enemy compositions only the import composes the
+/// body and enemy sheets from (#1638), whose entries are the original's packed placements; the installation holds the
+/// pictures they compose and the enemy frames' display bindings. So does the manifest of all of them, keyed by the
+/// cartridge's enemy headers (#1693). The game reads only the documents it binds, the frames' displays and Kraid's eye
+/// colours (<see cref="Load"/>), which are installed, and the player edits them in place.
+/// </summary>
 public static class EnemyTileArtworkFiles
 {
     /// <summary>Serializer settings shared by the stock enemy-art manifest and its supplemental JSON resources.</summary>
-    private static readonly JsonSerializerOptions JsonOptions = new()
+    internal static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         PropertyNameCaseInsensitive = true,
@@ -49,107 +60,61 @@ public static class EnemyTileArtworkFiles
 
     /// <summary>Writes the complete retail enemy-art installation: character sheets, palettes, sprite compositions, and supplemental boss and cutscene resources.</summary>
     /// <param name="bus">Non-null cartridge import address space supplying room-enemy graphics definitions and the associated artwork sources.</param>
-    /// <param name="directory">Stock output directory, created if needed; existing resource and manifest files are overwritten.</param>
+    /// <param name="directory">Stock output directory, created if needed; existing resource and manifest files are overwritten. Its pages and the manifest go to its import-data directory.</param>
     /// <param name="sourceCartridgeSha256">Nonempty source-cartridge SHA-256 recorded in the manifest alongside each stock resource's hash.</param>
-    /// <remarks>Deduplicates ordinary sheets by enemy-definition identity and verifies retail coverage and native pixel/color roundtrips. Indexed PNG colors are diagnostic; RGB5 palettes and visual JSON remain separate. Does not read or modify player overrides.</remarks>
-    /// <exception cref="InvalidDataException">Native definitions, coverage, artwork sizes, palette representation, or resource roundtrip validation are invalid.</exception>
-    [PpuLayoutBoundary("codec: native enemy palette CGDATA stream compared with the compiled sheet")]
+    /// <remarks>Deduplicates ordinary sheets by enemy-definition identity and verifies retail coverage. Indexed PNG colors are diagnostic; RGB5 palettes and visual JSON remain separate.</remarks>
+    /// <exception cref="InvalidDataException">Native definitions, coverage, artwork sizes, or palette representation are invalid.</exception>
     public static void Extract(ISnesAddressSpace bus, string directory, string sourceCartridgeSha256)
     {
         Ensure.NotNull(bus);
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceCartridgeSha256);
         Directory.CreateDirectory(directory);
+        string importData = SuperMetroid.AssetExtraction.Installation.ImportDataDirectory.Of(directory);
+        Directory.CreateDirectory(importData);
 
-        var entries = new Dictionary<ushort, EnemyTileFileEntry>();
-        foreach (ushort graphicsSetPointer in RoomStateSources.Pointers
-                     .Select(pointer => RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus),
-                         RoomStateSourceDefinitions.Bank | (pointer + RoomStateSourceDefinitions.EnemySetOffset)))
-                     .Distinct().Order())
+        // The artwork the compiled graphics sets load, each once: every member enemy's, and the artwork three sets load for no
+        // enemy (#1686). A header a set loads only for what nothing shows, as the Reflec's, is not extracted. Each is filed
+        // under its enemy's or artwork's key (#2548); its header pointer only addresses the cartridge.
+        var entries = new Dictionary<string, EnemyTileFileEntry>(StringComparer.Ordinal);
+        var unplacedEntries = new Dictionary<string, EnemyTileFileEntry>(StringComparer.Ordinal);
+        var headers = new List<int>();
+        HashSet<EnemyDefinitionId> tiled = [.. EnemyTileSourceDefinitions.All.Select(source => source.DefinitionId)];
+        foreach (EnemyDefinitionId enemy in Ensure.EveryMemberOnce(EnemyDefinitionIdKeys.ListedOrder).Where(tiled.Contains))
         {
-            int cursor = RoomEnemyRomLayout.TilesetBank | graphicsSetPointer;
-            for (int slot = 0; slot <= 4; slot++, cursor += 4)
-            {
-                ushort headerWord = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), cursor);
-                if (headerWord == CartridgeFormatDefinitions.ListTerminator) break;
-                if (slot == 4)
-                    throw new InvalidDataException($"Enemy graphics set ${graphicsSetPointer:X4} exceeds four entries.");
-                if (entries.ContainsKey(headerWord)) continue;
-                EnemyDefinitionId definitionPointer = EnemyDefinitionIds.FromHeaderPointer(headerWord);
-
-                RoomEnemyDefinition definition = SuperMetroid.AssetExtraction.Enemies.RoomEnemyDefinitionImporter.Load(bus, definitionPointer);
-                int byteCount = definition.TileDataSize & EnemyTileArtworkFormat.TileByteCountMask;
-                int tileCount = RoomCharacterAtlasFormat.ValidateTileCount(byteCount);
-                byte[] planar = RomDataReader.ReadFixedBank(CartridgeImportSource.Require(bus), definition.TileDataAddress, byteCount);
-                int columns = Math.Min(RoomCharacterAtlasFormat.TileColumns, tileCount);
-                byte[] pixels = SnesGraphics.DecodePlanarTiles(planar, 4, columns,
-                    out Extent16<ImagePixels> size);
-                using var png = new MemoryStream();
-                IndexedPng.Write(png, size, pixels, SnesGraphics.DiagnosticPalette(16));
-                byte[] encoded = png.ToArray();
-                RoomCharacterAtlas roundtrip = RoomCharacterAtlas.Load(
-                    new MemoryStream(encoded, writable: false), byteCount);
-                if (!roundtrip.Transfer.Span.SequenceEqual(planar))
-                    throw new InvalidDataException($"Enemy ${headerWord:X4} tile PNG changed native pixels.");
-
-                File.WriteAllBytes(Path.Combine(directory, EnemyTileArtworkFormat.FileName(definitionPointer)), encoded);
-                byte[] nativeColors = RomDataReader.ReadFixedBank(CartridgeImportSource.Require(bus),
-                    ((int)new SnesAddress(definition.Bank, definition.PalettePointer)),
-                    EnemyPaletteSheet.ColorCount * sizeof(ushort));
-                var colors = new PaletteRgb5[EnemyPaletteSheet.ColorCount];
-                for (int color = 0; color < colors.Length; color++)
-                {
-                    ushort word = BinaryPrimitives.ReadUInt16LittleEndian(nativeColors.AsSpan(color * 2));
-                    if (!Bgr555.IsColorWord(word))
-                        throw new InvalidDataException($"Enemy ${headerWord:X4} palette has an unrepresentable high bit.");
-                    colors[color] = new PaletteRgb5
-                    {
-                        Red = word & 31,
-                        Green = word >> 5 & 31,
-                        Blue = word >> 10 & 31,
-                    };
-                }
-                byte[] paletteJson = EnemyPaletteSheet.Write(new EnemyPaletteSheetDocument
-                {
-                    Version = 1,
-                    Colors = colors,
-                });
-                var nativeCgram = new SnesCgram();
-                var compiledCgram = new SnesCgram();
-                new CgramPalettes(nativeCgram).All.LoadPortBytes(nativeColors);
-                EnemyPaletteSheet.Load(new MemoryStream(paletteJson, writable: false))
-                    .LoadTo(new CgramPalettes(compiledCgram).BackgroundRow(0));
-                if (!new CgramPalettes(nativeCgram).Image.SequenceEqual(new CgramPalettes(compiledCgram).Image))
-                    throw new InvalidDataException($"Enemy ${headerWord:X4} palette JSON changed native colors.");
-                File.WriteAllBytes(Path.Combine(directory,
-                    EnemyTileArtworkFormat.PaletteFileName(definitionPointer)), paletteJson);
-                entries.Add(headerWord, new EnemyTileFileEntry(
-                    byteCount, Convert.ToHexString(SHA256.HashData(encoded)),
-                    Convert.ToHexString(SHA256.HashData(paletteJson))));
-            }
+            int headerWord = EnemyDefinitionIds.HeaderPointer(enemy);
+            headers.Add(headerWord);
+            entries.Add(EnemyDefinitionIdKeys.Installed.Of(enemy), ExtractSheet(bus, importData, headerWord, SheetStem(enemy)));
         }
-        if (entries.Count != EnemyTileArtworkFormat.RetailDefinitionCount)
-            throw new InvalidDataException($"Expected {EnemyTileArtworkFormat.RetailDefinitionCount} retail enemy sheets; found {entries.Count}.");
-        ValidateDefinitionIds(entries.Keys);
+        foreach (UnplacedEnemyArtwork artwork in EnemyTileSourceDefinitions.Unplaced)
+        {
+            int headerWord = EnemyHeaderWords.UnplacedArtworkHeaders.WordsByIdentity[artwork].Single();
+            headers.Add(headerWord);
+            unplacedEntries.Add(UnplacedEnemyArtworkKeys.Installed.Of(artwork), ExtractSheet(bus, importData, headerWord, SheetStem(artwork)));
+        }
+        if (entries.Count + unplacedEntries.Count != EnemyTileArtworkFormat.RetailEntryCount)
+            throw new InvalidDataException($"Expected {EnemyTileArtworkFormat.RetailEntryCount} retail enemy sheets; found {entries.Count + unplacedEntries.Count}.");
+        ValidateDefinitionIds(headers);
         byte[] firstMelt = ExtractCrocomireMelt(bus,
-            CrocomireMeltingTransferDefinitions.Passes[0],
-            CrocomireMeltingArtworkFormat.FirstByteCount);
+            CrocomireMeltingIllustration.Flesh,
+            CrocomireMeltingArtworkFormat.FleshByteCount);
         byte[] secondMelt = ExtractCrocomireMelt(bus,
-            CrocomireMeltingTransferDefinitions.Passes[1],
-            CrocomireMeltingArtworkFormat.SecondByteCount);
+            CrocomireMeltingIllustration.BareSkull,
+            CrocomireMeltingArtworkFormat.BareSkullByteCount);
         byte[] firstMeltTilemap = ExtractCrocomireMeltTilemap(bus,
-            (int)CrocomireMeltingTilemapAddress.FirstTilemap);
+            CrocomireMeltingSources.Tilemap(CrocomireMeltingIllustration.Flesh));
         byte[] secondMeltTilemap = ExtractCrocomireMeltTilemap(bus,
-            (int)CrocomireMeltingTilemapAddress.SecondTilemap);
-        File.WriteAllBytes(Path.Combine(directory, CrocomireMeltingArtworkFormat.FirstFileName), firstMelt);
-        File.WriteAllBytes(Path.Combine(directory, CrocomireMeltingArtworkFormat.SecondFileName), secondMelt);
-        File.WriteAllBytes(Path.Combine(directory,
-            CrocomireMeltingArtworkFormat.FirstTilemapFileName), firstMeltTilemap);
-        File.WriteAllBytes(Path.Combine(directory,
-            CrocomireMeltingArtworkFormat.SecondTilemapFileName), secondMeltTilemap);
-        byte[] skeletonPlanar = RomDataReader.ReadFixedBank(CartridgeImportSource.Require(bus),
-            CrocomireSkeletonTransferDefinitions.Frames[0].SourceAddress,
-            CrocomireSkeletonTransferDefinitions.TotalByteCount);
+            CrocomireMeltingSources.Tilemap(CrocomireMeltingIllustration.BareSkull));
+        File.WriteAllBytes(Path.Combine(importData, CrocomireMeltingArtworkFormat.FleshFileName), firstMelt);
+        File.WriteAllBytes(Path.Combine(importData, CrocomireMeltingArtworkFormat.BareSkullFileName), secondMelt);
+        // The melt layouts, like Kraid's, only compose the boss body sheets, whose pictures the installation holds (#1638).
+        File.WriteAllBytes(Path.Combine(importData,
+            CrocomireMeltingArtworkFormat.FleshTilemapFileName), firstMeltTilemap);
+        File.WriteAllBytes(Path.Combine(importData,
+            CrocomireMeltingArtworkFormat.BareSkullTilemapFileName), secondMeltTilemap);
+        byte[] skeletonPlanar = RomDataReader.ReadFixedBank(bus,
+            CrocomireSourceDefinitions.SkeletonChunk(0),
+            CrocomireSkeletonCharacterDefinitions.TotalByteCount);
         byte[] skeletonPixels = SnesGraphics.DecodePlanarTiles(skeletonPlanar, 4,
             RoomCharacterAtlasFormat.TileColumns,
             out Extent16<ImagePixels> skeletonSize);
@@ -157,82 +122,69 @@ public static class EnemyTileArtworkFiles
         IndexedPng.Write(skeletonImage, skeletonSize,
             skeletonPixels, SnesGraphics.DiagnosticPalette(16));
         byte[] skeletonPng = skeletonImage.ToArray();
-        CrocomireSkeletonArtwork skeletonRoundtrip = CrocomireSkeletonArtwork.Load(
-            new MemoryStream(skeletonPng, writable: false));
-        for (int index = 0; index < CrocomireSkeletonTransferDefinitions.Frames.Length; index++)
-        {
-            ReadOnlySpan<byte> expected = skeletonPlanar.AsSpan(
-                index * CrocomireSkeletonTransferDefinitions.ChunkByteCount,
-                CrocomireSkeletonTransferDefinitions.ChunkByteCount);
-            if (!skeletonRoundtrip.Chunk(index).Span.SequenceEqual(expected))
-                throw new InvalidDataException(
-                    $"Crocomire skeleton PNG changed native chunk {index} during extraction.");
-        }
-        File.WriteAllBytes(Path.Combine(directory,
-            CrocomireSkeletonTransferDefinitions.FileName), skeletonPng);
+        File.WriteAllBytes(Path.Combine(importData,
+            CrocomireSkeletonCharacterDefinitions.FileName), skeletonPng);
+        // The enemy compositions only compose the enemy sheets: their parts are packed sprite placements (#1638). The game
+        // reads only their display bindings, which are installed.
         byte[] spritemapJson = EnemySpritemapFiles.Extract(bus);
-        File.WriteAllBytes(Path.Combine(directory, EnemySpritemapDefinitions.FileName),
+        File.WriteAllBytes(Path.Combine(importData, EnemySpritemapDefinitions.FileName),
             spritemapJson);
+        byte[] frameDisplaysJson = EnemyFrameDisplayFiles.Extract();
+        File.WriteAllBytes(Path.Combine(directory, EnemyFrameDisplayFiles.FileName), frameDisplaysJson);
         byte[] projectileSpritemapJson = EnemyProjectileSpritemapFiles.Extract(bus);
-        File.WriteAllBytes(Path.Combine(directory,
+        // The enemy projectiles' compositions only compose the spawned-object sheets: their parts are packed sprite placements (#1638).
+        File.WriteAllBytes(Path.Combine(importData,
             EnemyProjectileSpritemapDefinitions.FileName), projectileSpritemapJson);
         byte[] extendedJson = EnemyExtendedFrameFiles.Extract(bus);
-        File.WriteAllBytes(Path.Combine(directory, EnemyExtendedFrameDefinitions.FileName),
+        File.WriteAllBytes(Path.Combine(importData, EnemyExtendedFrameDefinitions.FileName),
             extendedJson);
         var torizoInstructionHashes = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (TileSheetDefinition page in
-                 TorizoInstructionVramArtworkDefinitions.All)
+        foreach (TorizoTileSheet page in
+                 TorizoSwapArtworkDefinitions.All)
         {
             byte[] png = ExtractTorizoInstructionPage(bus, page);
-            File.WriteAllBytes(Path.Combine(directory, page.FileName), png);
+            File.WriteAllBytes(Path.Combine(importData, page.FileName), png);
             torizoInstructionHashes.Add(page.FileName,
                 Convert.ToHexString(SHA256.HashData(png)));
         }
         var ceresEscapeTileHashes = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (TileSheetDefinition page in
-                 CeresEscapeTileArtworkDefinitions.All)
+        foreach (TileSheetDefinition page in CeresEscapeTileArtworkDefinitions.All)
         {
-            byte[] png = IndexedTilePageExtractor.Extract(bus, page.SourceAddress,
+            byte[] png = IndexedTilePageExtractor.Extract(bus, (int)EscapeSourceDefinitions.CeresEscapePageSources[page],
                 page.ByteCount, $"Ceres escape page {page.FileName}");
-            File.WriteAllBytes(Path.Combine(directory, page.FileName), png);
+            File.WriteAllBytes(Path.Combine(importData, page.FileName), png);
             ceresEscapeTileHashes.Add(page.FileName,
                 Convert.ToHexString(SHA256.HashData(png)));
         }
         byte[] ceresEscapeOverlay = CeresEscapeOverlayTilemapFiles.Extract(bus);
-        File.WriteAllBytes(Path.Combine(directory,
-            CeresEscapeOverlayTilemapDefinitions.FileName), ceresEscapeOverlay);
+        File.WriteAllBytes(Path.Combine(importData,
+            CeresWarningGlyphDefinitions.FileName), ceresEscapeOverlay);
         byte[] phantoonBg2Json = PhantoonBg2FrameFiles.Extract(bus);
-        File.WriteAllBytes(Path.Combine(directory, PhantoonBg2FrameDefinitions.FileName),
+        File.WriteAllBytes(Path.Combine(importData, PhantoonBg2FrameDefinitions.FileName),
             phantoonBg2Json);
         byte[] draygonBg2Json = DraygonBg2FrameFiles.Extract(bus);
-        File.WriteAllBytes(Path.Combine(directory, DraygonBg2FrameDefinitions.FileName),
+        File.WriteAllBytes(Path.Combine(importData, DraygonBg2FrameDefinitions.FileName),
             draygonBg2Json);
         byte[] crocomireBg2Json = CrocomireBg2FrameFiles.Extract(bus);
-        File.WriteAllBytes(Path.Combine(directory, CrocomireBg2FrameDefinitions.FileName),
+        File.WriteAllBytes(Path.Combine(importData, CrocomireBg2FrameDefinitions.FileName),
             crocomireBg2Json);
         byte[] motherBrainBodyBg2Json = MotherBrainBodyBg2FrameFiles.Extract(bus);
-        File.WriteAllBytes(Path.Combine(directory, MotherBrainBodyVisualDefinitions.Bg2FileName),
+        File.WriteAllBytes(Path.Combine(importData, MotherBrainBodyBg2FrameDefinitions.FileName),
             motherBrainBodyBg2Json);
         var gunshipLiftoffHashes = new Dictionary<int, string>();
         for (int index = 0; index < GunshipLiftoffTransferDefinitions.Frames.Length; index++)
         {
-            GunshipLiftoffTransferDefinition transfer =
-                GunshipLiftoffTransferDefinitions.Frames[index];
-            var planar = new byte[GunshipLiftoffTransferDefinitions.ByteCount];
+            int pageSource = EnemySourceDefinitions.GunshipLiftoffPageSource(index);
+            var planar = new byte[GunshipLiftoffCharacterDefinitions.ByteCount];
             for (int offset = 0; offset < planar.Length; offset++)
-                planar[offset] = bus.ReadCartridgeByte(transfer.SourceAddress + offset);
+                planar[offset] = bus.ReadCartridgeByte(pageSource + offset);
             byte[] pixels = SnesGraphics.DecodePlanarTiles(planar, 4,
                 RoomCharacterAtlasFormat.TileColumns, out Extent16<ImagePixels> size);
             using var image = new MemoryStream();
             IndexedPng.Write(image, size, pixels,
                 SnesGraphics.DiagnosticPalette(16));
             byte[] png = image.ToArray();
-            RoomCharacterAtlas roundtrip = RoomCharacterAtlas.Load(
-                new MemoryStream(png, writable: false), planar.Length);
-            if (!roundtrip.Transfer.Span.SequenceEqual(planar))
-                throw new InvalidDataException(
-                    $"Gunship takeoff frame {index} changed native pixels during extraction.");
-            File.WriteAllBytes(Path.Combine(directory,
+            File.WriteAllBytes(Path.Combine(importData,
                 EnemyTileArtworkFormat.GunshipLiftoffFileName(index)), png);
             gunshipLiftoffHashes.Add(index,
                 Convert.ToHexString(SHA256.HashData(png)));
@@ -240,27 +192,22 @@ public static class EnemyTileArtworkFiles
         // This bank-$B7 range is not in any ordinary enemy definition's VRAM set.
         // Preserve the complete tile-aligned source around the right-hand corpse
         // frame so edits can feed the native row-by-row WRAM decay processor.
-        byte[] corpsePlanar = RomDataReader.ReadFixedBank(CartridgeImportSource.Require(bus),
-            MotherBrainCorpseArtworkDefinitions.SourceAddress,
-            MotherBrainCorpseArtworkDefinitions.ByteCount);
+        byte[] corpsePlanar = RomDataReader.ReadFixedBank(bus,
+            MotherBrainSourceDefinitions.Corpse.Characters,
+            MotherBrainCorpseSheet.ByteCount);
         byte[] corpsePixels = SnesGraphics.DecodePlanarTiles(corpsePlanar, 4,
             RoomCharacterAtlasFormat.TileColumns, out Extent16<ImagePixels> corpseSize);
         using var corpseStream = new MemoryStream();
         IndexedPng.Write(corpseStream, corpseSize, corpsePixels,
             SnesGraphics.DiagnosticPalette(16));
         byte[] corpsePng = corpseStream.ToArray();
-        RoomCharacterAtlas corpseRoundtrip = RoomCharacterAtlas.Load(
-            new MemoryStream(corpsePng, writable: false),
-            MotherBrainCorpseArtworkDefinitions.ByteCount);
-        if (!corpseRoundtrip.Transfer.Span.SequenceEqual(corpsePlanar))
-            throw new InvalidDataException("Mother Brain corpse PNG changed native pixels during extraction.");
-        File.WriteAllBytes(Path.Combine(directory, MotherBrainCorpseArtworkDefinitions.FileName),
+        File.WriteAllBytes(Path.Combine(importData, MotherBrainCorpseSheet.FileName),
             corpsePng);
         // The following bank-$B7 pages are a different visual owner: the escape
-        // typewriter characters. Keep their override separate from corpse decay.
-        byte[] escapeTextPlanar = RomDataReader.ReadFixedBank(CartridgeImportSource.Require(bus),
-            EscapeTextArtworkDefinitions.SourceAddress,
-            EscapeTextArtworkDefinitions.ByteCount);
+        // typewriter characters. Keep their file separate from corpse decay.
+        byte[] escapeTextPlanar = RomDataReader.ReadFixedBank(bus,
+            EscapeSourceDefinitions.TextCharacters,
+            EscapeTextSheetFormat.ByteCount);
         byte[] escapeTextPixels = SnesGraphics.DecodePlanarTiles(escapeTextPlanar, 4,
             RoomCharacterAtlasFormat.TileColumns,
             out Extent16<ImagePixels> escapeTextSize);
@@ -268,98 +215,95 @@ public static class EnemyTileArtworkFiles
         IndexedPng.Write(escapeTextStream, escapeTextSize,
             escapeTextPixels, SnesGraphics.DiagnosticPalette(16));
         byte[] escapeTextPng = escapeTextStream.ToArray();
-        RoomCharacterAtlas escapeTextRoundtrip = RoomCharacterAtlas.Load(
-            new MemoryStream(escapeTextPng, writable: false),
-            EscapeTextArtworkDefinitions.ByteCount);
-        if (!escapeTextRoundtrip.Transfer.Span.SequenceEqual(escapeTextPlanar))
-            throw new InvalidDataException(
-                "Mother Brain escape-text PNG changed native pixels during extraction.");
-        File.WriteAllBytes(Path.Combine(directory,
-            EscapeTextArtworkDefinitions.FileName), escapeTextPng);
-        var motherBrainSpecialHashes = new Dictionary<int, string>();
+        File.WriteAllBytes(Path.Combine(importData,
+            EscapeTextSheetFormat.FileName), escapeTextPng);
+        var motherBrainSpecialHashes = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (MotherBrainSpecialSpriteSheetDefinition sheet in
-                 MotherBrainSpecialSpriteArtworkDefinitions.All)
+                 MotherBrainSpecialSpriteSheetDefinitions.All)
         {
             byte[] png = ExtractMotherBrainSpecialSpritePng(bus, sheet);
-            File.WriteAllBytes(Path.Combine(directory, sheet.FileName), png);
-            motherBrainSpecialHashes.Add(sheet.SourceAddress,
+            File.WriteAllBytes(Path.Combine(importData, sheet.FileName), png);
+            motherBrainSpecialHashes.Add(sheet.FileName,
                 Convert.ToHexString(SHA256.HashData(png)));
         }
-        byte[] upperKraid = ExtractKraidTilemap(bus, KraidBackgroundRomData.UpperTilemap);
-        byte[] lowerKraid = ExtractKraidTilemap(bus, KraidBackgroundRomData.LowerTilemap);
-        File.WriteAllBytes(Path.Combine(directory, KraidBackgroundArtworkFormat.UpperFileName),
+        byte[] upperKraid = ExtractKraidTilemap(bus, KraidSourceDefinitions.UpperBodyTilemap);
+        byte[] lowerKraid = ExtractKraidTilemap(bus, KraidSourceDefinitions.LowerBodyTilemap);
+        File.WriteAllBytes(Path.Combine(importData, KraidBackgroundArtworkFormat.UpperFileName),
             upperKraid);
-        File.WriteAllBytes(Path.Combine(directory, KraidBackgroundArtworkFormat.LowerFileName),
+        File.WriteAllBytes(Path.Combine(importData, KraidBackgroundArtworkFormat.LowerFileName),
             lowerKraid);
-        ushort[] headPointers = KraidHeadFrameDefinitions.PresentationKeys.Order().ToArray();
-        var kraidHeadHashes = new Dictionary<ushort, string>();
-        foreach (ushort pointer in headPointers)
+        var kraidHeadHashes = new Dictionary<string, string>();
+        foreach (KraidHeadFrame head in KraidHeadTilemapFormat.HeadsByMouthStage)
         {
-            byte[] native = RomDataReader.ReadFixedBank(CartridgeImportSource.Require(bus),
-                KraidBackgroundRomData.NativeBank | pointer,
-                KraidBackgroundRomData.HeadTilemapWords * sizeof(ushort));
-            byte[] json = KraidHeadTilemapAtlas.Encode(native);
-            File.WriteAllBytes(Path.Combine(directory,
-                KraidBackgroundArtworkFormat.HeadFileName(pointer)), json);
-            kraidHeadHashes.Add(pointer, Convert.ToHexString(SHA256.HashData(json)));
+            byte[] native = RomDataReader.ReadFixedBank(bus,
+                KraidSourceDefinitions.CodeBank | KraidHeadArtworkDefinitions.Address(head),
+                KraidWorkingMapDefinitions.HeadImageCells * sizeof(ushort));
+            byte[] json = KraidHeadTilemapFiles.Encode(native);
+            File.WriteAllBytes(Path.Combine(importData,
+                KraidBackgroundArtworkFormat.HeadFileName(KraidHeadTilemapFormat.ImportKey(head))), json);
+            kraidHeadHashes.Add(KraidHeadTilemapFormat.ImportKey(head), Convert.ToHexString(SHA256.HashData(json)));
         }
         byte[] kraidRoomBackground = ExtractKraidRoomBackground(bus);
-        File.WriteAllBytes(Path.Combine(directory,
+        File.WriteAllBytes(Path.Combine(importData,
             KraidBackgroundArtworkFormat.RoomBackgroundFileName), kraidRoomBackground);
         byte[] kraidColors = ExtractKraidColors(bus);
-        File.WriteAllBytes(Path.Combine(directory, KraidColorFormat.FileName), kraidColors);
+        File.WriteAllBytes(Path.Combine(importData, KraidColorFormat.FileName), kraidColors);
+        // The game works with Kraid's eye colours alone (#1637): they are installed by what they colour.
+        byte[] kraidEyeColours = KraidEyeColourFile.Write(KraidColorFile.Read(new MemoryStream(kraidColors, writable: false)).Eyes());
+        File.WriteAllBytes(Path.Combine(directory, KraidEyeColourFile.FileName), kraidEyeColours);
         (string ceresDoorTilesHash, string ceresDoorColorsHash) =
-            CeresDoorVisualFiles.Extract(bus, directory);
+            CeresDoorVisualFiles.Extract(bus, directory, importData);
         byte[] magdollitePaletteCycle = MagdollitePaletteCycleExtractor.Extract(bus);
         byte[] auxiliaryColors = EnemyAuxiliaryColorFiles.Extract(bus);
-        File.WriteAllBytes(Path.Combine(directory, EnemyAuxiliaryColorFormat.FileName), auxiliaryColors);
-        File.WriteAllBytes(Path.Combine(directory, MagdollitePaletteCycleFormat.FileName),
+        // The enemies', bosses' and areas' colour documents only pre-colour their sheets: they are import data (#1637).
+        File.WriteAllBytes(Path.Combine(importData, EnemyAuxiliaryColorFormat.FileName), auxiliaryColors);
+        File.WriteAllBytes(Path.Combine(importData, MagdollitePaletteCycleFormat.FileName),
             magdollitePaletteCycle);
         byte[] workRobotPaletteCycle = WorkRobotPaletteCycleExtractor.Extract(bus);
-        File.WriteAllBytes(Path.Combine(directory, WorkRobotPaletteCycleFormat.FileName),
+        File.WriteAllBytes(Path.Combine(importData, WorkRobotPaletteCycleFormat.FileName),
             workRobotPaletteCycle);
         byte[] crocomireColors = CrocomireColorExtractor.Extract(bus);
-        File.WriteAllBytes(Path.Combine(directory, CrocomireColorFormat.FileName),
+        File.WriteAllBytes(Path.Combine(importData, CrocomireColorFormat.FileName),
             crocomireColors);
         byte[] draygonColors = DraygonColorExtractor.Extract(bus);
-        File.WriteAllBytes(Path.Combine(directory, DraygonColorFormat.FileName),
+        File.WriteAllBytes(Path.Combine(importData, DraygonColorFormat.FileName),
             draygonColors);
         byte[] phantoonColors = PhantoonColorExtractor.Extract(bus);
-        File.WriteAllBytes(Path.Combine(directory, PhantoonColorFormat.FileName),
+        File.WriteAllBytes(Path.Combine(importData, PhantoonColorFormat.FileName),
             phantoonColors);
         byte[] chozoAndTubeColors = ChozoAndTubeColorExtractor.Extract(bus);
-        File.WriteAllBytes(Path.Combine(directory, ChozoAndTubeColorFormat.FileName),
+        File.WriteAllBytes(Path.Combine(importData, ChozoAndTubeColorFormat.FileName),
             chozoAndTubeColors);
         byte[] sporeSpawnColors = SporeSpawnColorExtractor.Extract(bus);
-        File.WriteAllBytes(Path.Combine(directory, SporeSpawnColorFormat.FileName),
+        File.WriteAllBytes(Path.Combine(importData, SporeSpawnColorFormat.FileName),
             sporeSpawnColors);
         byte[] dachoraColors = DachoraColorExtractor.Extract(bus);
-        File.WriteAllBytes(Path.Combine(directory, DachoraColorFormat.FileName),
+        File.WriteAllBytes(Path.Combine(importData, DachoraColorFormat.FileName),
             dachoraColors);
-        byte[] shitroidColors = ShitroidColorExtractor.Extract(bus);
-        File.WriteAllBytes(Path.Combine(directory, ShitroidColorFormat.FileName),
-            shitroidColors);
+        byte[] babyMetroidColors = BabyMetroidColorExtractor.Extract(bus);
+        File.WriteAllBytes(Path.Combine(importData, BabyMetroidColorFormat.FileName),
+            babyMetroidColors);
         byte[] babyMetroidCutsceneColors =
             BabyMetroidCutsceneColorExtractor.Extract(bus);
-        File.WriteAllBytes(Path.Combine(directory,
+        File.WriteAllBytes(Path.Combine(importData,
             BabyMetroidCutsceneColorFormat.FileName), babyMetroidCutsceneColors);
         byte[] botwoonColors = BotwoonColorExtractor.Extract(bus);
-        File.WriteAllBytes(Path.Combine(directory, BotwoonColorFormat.FileName),
+        File.WriteAllBytes(Path.Combine(importData, BotwoonColorFormat.FileName),
             botwoonColors);
         byte[] motherBrainDeathColors = MotherBrainDeathColorExtractor.Extract(bus);
-        File.WriteAllBytes(Path.Combine(directory,
+        File.WriteAllBytes(Path.Combine(importData,
             MotherBrainDeathColorFormat.FileName), motherBrainDeathColors);
         byte[] zebetiteColors = ZebetiteColorExtractor.Extract(bus);
-        File.WriteAllBytes(Path.Combine(directory, ZebetiteColorFormat.FileName),
+        File.WriteAllBytes(Path.Combine(importData, ZebetiteColorFile.FileName),
             zebetiteColors);
         byte[] norfairRidleyColors = NorfairRidleyColorExtractor.Extract(bus);
-        File.WriteAllBytes(Path.Combine(directory, NorfairRidleyColorFormat.FileName),
+        File.WriteAllBytes(Path.Combine(importData, NorfairRidleyColorFormat.FileName),
             norfairRidleyColors);
         byte[] tourianStatueColors = TourianStatueColorExtractor.Extract(bus);
-        File.WriteAllBytes(Path.Combine(directory, TourianStatueColorFormat.FileName),
+        File.WriteAllBytes(Path.Combine(importData, TourianStatueColorFormat.FileName),
             tourianStatueColors);
         var manifest = new EnemyTileManifest(EnemyTileArtworkFormat.Version,
-            sourceCartridgeSha256, entries,
+            sourceCartridgeSha256, entries, unplacedEntries,
             Convert.ToHexString(SHA256.HashData(firstMelt)),
             Convert.ToHexString(SHA256.HashData(secondMelt)),
             Convert.ToHexString(SHA256.HashData(firstMeltTilemap)),
@@ -367,6 +311,7 @@ public static class EnemyTileArtworkFiles
             Convert.ToHexString(SHA256.HashData(spritemapJson)),
             Convert.ToHexString(SHA256.HashData(projectileSpritemapJson)),
             Convert.ToHexString(SHA256.HashData(extendedJson)),
+            Convert.ToHexString(SHA256.HashData(frameDisplaysJson)),
             Convert.ToHexString(SHA256.HashData(phantoonBg2Json)),
             Convert.ToHexString(SHA256.HashData(draygonBg2Json)),
             Convert.ToHexString(SHA256.HashData(crocomireBg2Json)),
@@ -383,6 +328,7 @@ public static class EnemyTileArtworkFiles
             kraidHeadHashes,
             Convert.ToHexString(SHA256.HashData(kraidRoomBackground)),
             Convert.ToHexString(SHA256.HashData(kraidColors)),
+            Convert.ToHexString(SHA256.HashData(kraidEyeColours)),
             ceresDoorTilesHash, ceresDoorColorsHash,
             Convert.ToHexString(SHA256.HashData(magdollitePaletteCycle)),
             Convert.ToHexString(SHA256.HashData(workRobotPaletteCycle)),
@@ -392,7 +338,7 @@ public static class EnemyTileArtworkFiles
             Convert.ToHexString(SHA256.HashData(chozoAndTubeColors)),
             Convert.ToHexString(SHA256.HashData(sporeSpawnColors)),
             Convert.ToHexString(SHA256.HashData(dachoraColors)),
-            Convert.ToHexString(SHA256.HashData(shitroidColors)),
+            Convert.ToHexString(SHA256.HashData(babyMetroidColors)),
             Convert.ToHexString(SHA256.HashData(babyMetroidCutsceneColors)),
             Convert.ToHexString(SHA256.HashData(botwoonColors)),
             Convert.ToHexString(SHA256.HashData(motherBrainDeathColors)),
@@ -401,819 +347,158 @@ public static class EnemyTileArtworkFiles
             Convert.ToHexString(SHA256.HashData(tourianStatueColors)),
             Convert.ToHexString(SHA256.HashData(skeletonPng)),
             Convert.ToHexString(SHA256.HashData(auxiliaryColors)));
-        File.WriteAllBytes(Path.Combine(directory, EnemyTileArtworkFormat.ManifestFileName),
+        // The manifest names every sheet by its enemy's or artwork's key and pins the import data's hashes: only the import reads it (#1693, #2548).
+        File.WriteAllBytes(Path.Combine(importData, EnemyTileArtworkFormat.ManifestFileName),
             JsonSerializer.SerializeToUtf8Bytes(manifest, JsonOptions));
     }
 
-    /// <summary>Checks stock hashes, then compiles selected PNGs into the enemy, boss and area catalogs without reading a cartridge.</summary>
-    public static InstalledEnemyArtwork Load(string stockDirectory, string? overrideDirectory)
+    /// <summary>
+    /// Reads what the game binds from the installed documents (#1636): every frame's display (#1638) and Kraid's eye colours
+    /// (#1637), with the identity of the documents the directory holds. It opens no manifest (#1693), character page or
+    /// colour document only the import reads; the installation holds none.
+    /// </summary>
+    /// <param name="directory">The installed enemy directory.</param>
+    /// <exception cref="InvalidDataException">An installed document is invalid.</exception>
+    public static InstalledEnemyArtwork Load(string directory)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(stockDirectory);
-        string manifestPath = Path.Combine(stockDirectory, EnemyTileArtworkFormat.ManifestFileName);
-        EnemyTileManifest manifest;
-        try
-        {
-            manifest = JsonSerializer.Deserialize<EnemyTileManifest>(File.ReadAllBytes(manifestPath), JsonOptions)
-                ?? throw new InvalidDataException("Enemy tile manifest is empty.");
-        }
-        catch (JsonException error)
-        {
-            throw new InvalidDataException($"Invalid enemy tile manifest {manifestPath}.", error);
-        }
-        if (manifest.Version != EnemyTileArtworkFormat.Version ||
-            !string.Equals(manifest.SourceCartridgeSha256, SupportedCartridge.Sha256,
-                StringComparison.OrdinalIgnoreCase) ||
-            manifest.Entries is null ||
-            manifest.Entries.Count != EnemyTileArtworkFormat.RetailDefinitionCount ||
-            string.IsNullOrWhiteSpace(manifest.CrocomireFirstSha256) ||
-            string.IsNullOrWhiteSpace(manifest.CrocomireSecondSha256) ||
-            string.IsNullOrWhiteSpace(manifest.CrocomireFirstTilemapSha256) ||
-            string.IsNullOrWhiteSpace(manifest.CrocomireSecondTilemapSha256) ||
-            string.IsNullOrWhiteSpace(manifest.CrocomireSkeletonSha256) ||
-            string.IsNullOrWhiteSpace(manifest.EnemyCompositionsSha256) ||
-            string.IsNullOrWhiteSpace(manifest.EnemyProjectileCompositionsSha256) ||
-            string.IsNullOrWhiteSpace(manifest.EnemyExtendedCompositionsSha256) ||
-            string.IsNullOrWhiteSpace(manifest.PhantoonBg2FramesSha256) ||
-            string.IsNullOrWhiteSpace(manifest.DraygonBg2FramesSha256) ||
-            string.IsNullOrWhiteSpace(manifest.CrocomireBg2FramesSha256) ||
-            string.IsNullOrWhiteSpace(manifest.MotherBrainBodyBg2FramesSha256) ||
-            manifest.GunshipLiftoffSha256 is null ||
-            manifest.GunshipLiftoffSha256.Count !=
-                GunshipLiftoffTransferDefinitions.Frames.Length ||
-            manifest.TorizoInstructionTilesSha256 is null ||
-            manifest.TorizoInstructionTilesSha256.Count !=
-                TorizoInstructionVramArtworkDefinitions.All.Length ||
-            manifest.CeresEscapeTilesSha256 is null ||
-            manifest.CeresEscapeTilesSha256.Count !=
-                CeresEscapeTileArtworkDefinitions.All.Length ||
-            string.IsNullOrWhiteSpace(manifest.CeresEscapeOverlaySha256) ||
-            string.IsNullOrWhiteSpace(manifest.MotherBrainCorpseSha256) ||
-            string.IsNullOrWhiteSpace(manifest.MotherBrainEscapeTextSha256) ||
-            manifest.MotherBrainSpecialSpritesSha256 is null ||
-            manifest.MotherBrainSpecialSpritesSha256.Count !=
-                MotherBrainSpecialSpriteArtworkDefinitions.All.Count ||
-            string.IsNullOrWhiteSpace(manifest.KraidUpperSha256) ||
-            string.IsNullOrWhiteSpace(manifest.KraidLowerSha256) ||
-            manifest.KraidHeadsSha256 is null ||
-            string.IsNullOrWhiteSpace(manifest.KraidRoomBackgroundSha256) ||
-            string.IsNullOrWhiteSpace(manifest.KraidColorsSha256) ||
-            string.IsNullOrWhiteSpace(manifest.CeresDoorTilesSha256) ||
-            string.IsNullOrWhiteSpace(manifest.CeresDoorColorsSha256) ||
-            string.IsNullOrWhiteSpace(manifest.MagdollitePaletteCycleSha256) ||
-            string.IsNullOrWhiteSpace(manifest.AuxiliaryColorsSha256) ||
-            string.IsNullOrWhiteSpace(manifest.WorkRobotPaletteCycleSha256) ||
-            string.IsNullOrWhiteSpace(manifest.CrocomireColorsSha256) ||
-            string.IsNullOrWhiteSpace(manifest.DraygonColorsSha256) ||
-            string.IsNullOrWhiteSpace(manifest.PhantoonColorsSha256) ||
-            string.IsNullOrWhiteSpace(manifest.ChozoAndTubeColorsSha256) ||
-            string.IsNullOrWhiteSpace(manifest.SporeSpawnColorsSha256) ||
-            string.IsNullOrWhiteSpace(manifest.DachoraColorsSha256) ||
-            string.IsNullOrWhiteSpace(manifest.ShitroidColorsSha256) ||
-            string.IsNullOrWhiteSpace(manifest.BabyMetroidCutsceneColorsSha256) ||
-            string.IsNullOrWhiteSpace(manifest.BotwoonColorsSha256) ||
-            string.IsNullOrWhiteSpace(manifest.MotherBrainDeathColorsSha256) ||
-            string.IsNullOrWhiteSpace(manifest.ZebetiteColorsSha256) ||
-            string.IsNullOrWhiteSpace(manifest.NorfairRidleyColorsSha256) ||
-            string.IsNullOrWhiteSpace(manifest.TourianStatueColorsSha256))
-            throw new InvalidDataException($"Enemy tile manifest {manifestPath} does not describe this installation.");
-        ValidateDefinitionIds(manifest.Entries.Keys);
-        ushort[] expectedHeadPointers = KraidHeadFrameDefinitions.PresentationKeys.Order().ToArray();
-        if (!manifest.KraidHeadsSha256.Keys.Order().SequenceEqual(expectedHeadPointers))
-            throw new InvalidDataException("Enemy tile manifest omits or substitutes a Kraid head frame.");
-        if (!manifest.TorizoInstructionTilesSha256.Keys.Order(StringComparer.Ordinal)
-                .SequenceEqual(TorizoInstructionVramArtworkDefinitions.All
-                    .Select(page => page.FileName).Order(StringComparer.Ordinal)))
-            throw new InvalidDataException(
-                "Enemy tile manifest omits or substitutes a Torizo instruction tile page.");
-        if (!manifest.CeresEscapeTilesSha256.Keys.Order(StringComparer.Ordinal)
-                .SequenceEqual(CeresEscapeTileArtworkDefinitions.All
-                    .Select(page => page.FileName).Order(StringComparer.Ordinal)))
-            throw new InvalidDataException(
-                "Enemy tile manifest omits or substitutes a Ceres escape tile page.");
-
-        var sheets = new Dictionary<EnemyDefinitionId, RoomCharacterAtlas>();
-        var palettes = new Dictionary<EnemyDefinitionId, EnemyPaletteSheet>();
-        var dmaSources = new Dictionary<EnemyDefinitionId, int>();
-        foreach ((ushort manifestKey, EnemyTileFileEntry entry) in manifest.Entries)
-        {
-            EnemyDefinitionId definitionPointer = EnemyDefinitionIds.FromHeaderPointer(manifestKey);
-            RoomEnemyDefinition definition = RoomEnemyDefinitionCatalog.Get(definitionPointer);
-            if (entry.NativeByteCount != (definition.TileDataSize & EnemyTileArtworkFormat.TileByteCountMask))
-                throw new InvalidDataException(
-                    $"Enemy ${manifestKey:X4} manifest DMA size differs from retail.");
-            dmaSources.Add(definitionPointer, definition.TileDataAddress);
-            RoomCharacterAtlasFormat.ValidateTileCount(entry.NativeByteCount);
-            string fileName = EnemyTileArtworkFormat.FileName(definitionPointer);
-            string stockPath = Path.Combine(stockDirectory, fileName);
-            byte[] stock = File.ReadAllBytes(stockPath);
-            if (!string.Equals(Convert.ToHexString(SHA256.HashData(stock)), entry.Sha256,
-                    StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException($"Stock enemy tile PNG {stockPath} failed its manifest hash.");
-            string? overridePath = overrideDirectory is null ? null : Path.Combine(overrideDirectory, fileName);
-            string selectedPath = overridePath is not null && File.Exists(overridePath) ? overridePath : stockPath;
-            try
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+        return new(FrameDisplays(directory).Displays(), KraidEyes(directory),
+            SelectedPresentationHash.Create("enemy-directory-v2", content =>
             {
-                byte[] selected = selectedPath == stockPath ? stock : File.ReadAllBytes(selectedPath);
-                sheets.Add(definitionPointer, RoomCharacterAtlas.Load(
-                    new MemoryStream(selected, writable: false), entry.NativeByteCount));
-            }
-            catch (InvalidDataException error)
-            {
-                throw new InvalidDataException($"Invalid enemy tile PNG {selectedPath}: {error.Message}", error);
-            }
-            string paletteName = EnemyTileArtworkFormat.PaletteFileName(definitionPointer);
-            string stockPalettePath = Path.Combine(stockDirectory, paletteName);
-            byte[] stockPalette = File.ReadAllBytes(stockPalettePath);
-            if (!string.Equals(Convert.ToHexString(SHA256.HashData(stockPalette)), entry.PaletteSha256,
-                    StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException($"Stock enemy palette {stockPalettePath} failed its manifest hash.");
-            string? paletteOverridePath = overrideDirectory is null ? null : Path.Combine(overrideDirectory, paletteName);
-            string selectedPalettePath = paletteOverridePath is not null && File.Exists(paletteOverridePath)
-                ? paletteOverridePath : stockPalettePath;
-            try
-            {
-                byte[] selected = selectedPalettePath == stockPalettePath
-                    ? stockPalette : File.ReadAllBytes(selectedPalettePath);
-                palettes.Add(definitionPointer, EnemyPaletteSheet.Load(
-                    new MemoryStream(selected, writable: false)));
-            }
-            catch (InvalidDataException error)
-            {
-                throw new InvalidDataException($"Invalid enemy palette {selectedPalettePath}: {error.Message}", error);
-            }
-        }
-        byte[] first = ReadCrocomireAsset(CrocomireMeltingArtworkFormat.FirstFileName,
-            manifest.CrocomireFirstSha256);
-        byte[] second = ReadCrocomireAsset(CrocomireMeltingArtworkFormat.SecondFileName,
-            manifest.CrocomireSecondSha256);
-        byte[] firstTilemap = ReadCrocomireAsset(
-            CrocomireMeltingArtworkFormat.FirstTilemapFileName,
-            manifest.CrocomireFirstTilemapSha256);
-        byte[] secondTilemap = ReadCrocomireAsset(
-            CrocomireMeltingArtworkFormat.SecondTilemapFileName,
-            manifest.CrocomireSecondTilemapSha256);
-        byte[] skeletonPng = ReadStockOrOverride(
-            CrocomireSkeletonTransferDefinitions.FileName,
-            manifest.CrocomireSkeletonSha256);
-        CrocomireSkeletonArtwork skeleton;
-        try
-        {
-            skeleton = CrocomireSkeletonArtwork.Load(
-                new MemoryStream(skeletonPng, writable: false));
-        }
-        catch (InvalidDataException error)
-        {
-            throw new InvalidDataException(
-                $"Invalid Crocomire skeleton artwork in {overrideDirectory ?? stockDirectory}: " +
-                error.Message, error);
-        }
-        CrocomireMeltingArtwork crocomire;
-        try
-        {
-            crocomire = CrocomireMeltingArtwork.Load(
-                new MemoryStream(first, writable: false),
-                new MemoryStream(second, writable: false),
-                new MemoryStream(firstTilemap, writable: false),
-                new MemoryStream(secondTilemap, writable: false));
-        }
-        catch (InvalidDataException error)
-        {
-            throw new InvalidDataException(
-                $"Invalid Crocomire melt artwork in {overrideDirectory ?? stockDirectory}: {error.Message}", error);
-        }
-        EnemySpritemapCatalog spritemaps;
-        try
-        {
-            // Older overrides cannot know the later Skultera, Waver, and
-            // Skree/Metaree/Zoa, Pipe Bug, Fake Kraid, Kraid nail, Owtch, Stoke, and Ripper identities.
-            // Merge only their validated frames onto verified current stock content,
-            // preserving existing user edits through an extraction upgrade. Stock is
-            // compiled once; without an override that compiled stock is the selection.
-            byte[] stockComposition = ReadVerifiedStock(
-                EnemySpritemapDefinitions.FileName, manifest.EnemyCompositionsSha256);
-            EnemySpritemapCatalog stockSpritemaps = EnemySpritemapDocuments.Load(
-                new MemoryStream(stockComposition, writable: false));
-            spritemaps = OverridePath(EnemySpritemapDefinitions.FileName) is { } compositionOverride
-                ? EnemySpritemapDocuments.Load(
-                    new MemoryStream(File.ReadAllBytes(compositionOverride), writable: false), stockSpritemaps)
-                : stockSpritemaps;
-        }
-        catch (InvalidDataException error)
-        {
-            throw new InvalidDataException(
-                $"Invalid enemy compositions in {overrideDirectory ?? stockDirectory}: {error.Message}",
-                error);
-        }
-        EnemyProjectileSpritemapCatalog projectileSpritemaps;
-        try
-        {
-            EnemyProjectileSpritemapCatalog stockProjectiles =
-                EnemyProjectileSpritemapCatalog.Load(new MemoryStream(ReadVerifiedStock(
-                    EnemyProjectileSpritemapDefinitions.FileName,
-                    manifest.EnemyProjectileCompositionsSha256), writable: false));
-            projectileSpritemaps = OverridePath(EnemyProjectileSpritemapDefinitions.FileName) is { } projectileOverride
-                ? EnemyProjectileSpritemapCatalog.Load(
-                    new MemoryStream(File.ReadAllBytes(projectileOverride), writable: false), stockProjectiles)
-                : stockProjectiles;
-        }
-        catch (InvalidDataException error)
-        {
-            throw new InvalidDataException(
-                "Invalid installed enemy-projectile compositions.", error);
-        }
-        EnemyExtendedFrameCatalog extendedFrames;
-        try
-        {
-            // V1 has walking frames and v2 adds wall frames. Overlay either
-            // validated legacy file onto complete, hash-checked v3 stock so
-            // newly added Ninja art cannot discard the user's existing edits.
-            byte[] stockExtendedJson = ReadVerifiedStock(
-                EnemyExtendedFrameDefinitions.FileName, manifest.EnemyExtendedCompositionsSha256);
-            EnemyExtendedFrameCatalog stockExtended = EnemyExtendedFrameDocuments.Load(
-                new MemoryStream(stockExtendedJson, writable: false));
-            extendedFrames = OverridePath(EnemyExtendedFrameDefinitions.FileName) is { } extendedOverride
-                ? EnemyExtendedFrameDocuments.Load(
-                    new MemoryStream(File.ReadAllBytes(extendedOverride), writable: false), stockExtended)
-                : stockExtended;
-        }
-        catch (InvalidDataException error)
-        {
-            throw new InvalidDataException(
-                $"Invalid extended enemy compositions in {overrideDirectory ?? stockDirectory}: {error.Message}",
-                error);
-        }
-        PhantoonBg2FrameCatalog phantoonBg2Frames;
-        try
-        {
-            byte[] selected = ReadStockOrOverride(
-                PhantoonBg2FrameDefinitions.FileName,
-                manifest.PhantoonBg2FramesSha256);
-            phantoonBg2Frames = PhantoonBg2FrameCatalog.Load(
-                new MemoryStream(selected, writable: false));
-        }
-        catch (InvalidDataException error)
-        {
-            throw new InvalidDataException(
-                $"Invalid Phantoon BG2 frames in {overrideDirectory ?? stockDirectory}: {error.Message}",
-                error);
-        }
-        DraygonBg2FrameCatalog draygonBg2Frames;
-        try
-        {
-            byte[] selected = ReadStockOrOverride(
-                DraygonBg2FrameDefinitions.FileName,
-                manifest.DraygonBg2FramesSha256);
-            draygonBg2Frames = DraygonBg2FrameCatalog.Load(
-                new MemoryStream(selected, writable: false));
-        }
-        catch (InvalidDataException error)
-        {
-            throw new InvalidDataException(
-                $"Invalid Draygon BG2 frames in {overrideDirectory ?? stockDirectory}: {error.Message}",
-                error);
-        }
-        CrocomireBg2FrameCatalog crocomireBg2Frames;
-        try
-        {
-            byte[] selected = ReadStockOrOverride(
-                CrocomireBg2FrameDefinitions.FileName,
-                manifest.CrocomireBg2FramesSha256);
-            crocomireBg2Frames = CrocomireBg2FrameCatalog.Load(
-                new MemoryStream(selected, writable: false));
-        }
-        catch (InvalidDataException error)
-        {
-            throw new InvalidDataException(
-                $"Invalid Crocomire BG2 frames in {overrideDirectory ?? stockDirectory}: {error.Message}",
-                error);
-        }
-        MotherBrainBodyBg2FrameCatalog motherBrainBodyBg2Frames;
-        try
-        {
-            motherBrainBodyBg2Frames = MotherBrainBodyBg2FrameCatalog.Load(new MemoryStream(
-                ReadStockOrOverride(MotherBrainBodyVisualDefinitions.Bg2FileName,
-                    manifest.MotherBrainBodyBg2FramesSha256), writable: false));
-        }
-        catch (InvalidDataException error)
-        {
-            throw new InvalidDataException(
-                $"Invalid Mother Brain body BG2 frames in {overrideDirectory ?? stockDirectory}: {error.Message}", error);
-        }
-        var gunshipFrames = new RoomCharacterAtlas[
-            GunshipLiftoffTransferDefinitions.Frames.Length];
-        for (int index = 0; index < gunshipFrames.Length; index++)
-        {
-            if (!manifest.GunshipLiftoffSha256.TryGetValue(index,
-                    out string? expectedHash) || string.IsNullOrWhiteSpace(expectedHash))
-                throw new InvalidDataException(
-                    $"Enemy tile manifest omits gunship takeoff frame {index}.");
-            string fileName = EnemyTileArtworkFormat.GunshipLiftoffFileName(index);
-            byte[] selected = ReadStockOrOverride(fileName, expectedHash);
-            try
-            {
-                gunshipFrames[index] = RoomCharacterAtlas.Load(
-                    new MemoryStream(selected, writable: false),
-                    GunshipLiftoffTransferDefinitions.ByteCount);
-            }
-            catch (InvalidDataException error)
-            {
-                throw new InvalidDataException(
-                    $"Invalid gunship takeoff PNG {fileName}: {error.Message}", error);
-            }
-        }
-        var gunshipLiftoff = new GunshipLiftoffArtworkCatalog(gunshipFrames);
-        var torizoPages = new RoomCharacterAtlas[
-            TorizoInstructionVramArtworkDefinitions.All.Length];
-        for (int index = 0; index < torizoPages.Length; index++)
-        {
-            TileSheetDefinition page =
-                TorizoInstructionVramArtworkDefinitions.All[index];
-            if (!manifest.TorizoInstructionTilesSha256.TryGetValue(page.FileName,
-                    out string? expectedHash) || string.IsNullOrWhiteSpace(expectedHash))
-                throw new InvalidDataException(
-                    $"Enemy tile manifest omits Torizo page {page.FileName}.");
-            byte[] selected = ReadStockOrOverride(page.FileName, expectedHash);
-            try
-            {
-                torizoPages[index] = RoomCharacterAtlas.Load(
-                    new MemoryStream(selected, writable: false), page.ByteCount);
-            }
-            catch (InvalidDataException error)
-            {
-                throw new InvalidDataException(
-                    $"Invalid Torizo instruction PNG {page.FileName}: {error.Message}",
-                    error);
-            }
-        }
-        var torizoInstructionVram = new TorizoInstructionVramArtwork(torizoPages);
-        var ceresEscapePages = new RoomCharacterAtlas[
-            CeresEscapeTileArtworkDefinitions.All.Length];
-        for (int index = 0; index < ceresEscapePages.Length; index++)
-        {
-            TileSheetDefinition page =
-                CeresEscapeTileArtworkDefinitions.All[index];
-            if (!manifest.CeresEscapeTilesSha256.TryGetValue(page.FileName,
-                    out string? expectedHash) || string.IsNullOrWhiteSpace(expectedHash))
-                throw new InvalidDataException(
-                    $"Enemy tile manifest omits Ceres escape page {page.FileName}.");
-            byte[] selected = ReadStockOrOverride(page.FileName, expectedHash);
-            try
-            {
-                ceresEscapePages[index] = RoomCharacterAtlas.Load(
-                    new MemoryStream(selected, writable: false), page.ByteCount);
-            }
-            catch (InvalidDataException error)
-            {
-                throw new InvalidDataException(
-                    $"Invalid Ceres escape PNG {page.FileName}: {error.Message}",
-                    error);
-            }
-        }
-        var ceresEscapeTiles = new CeresEscapeTileArtwork(ceresEscapePages);
-        CeresEscapeOverlayTilemapCatalog ceresEscapeOverlay;
-        try
-        {
-            byte[] selected = ReadStockOrOverride(
-                CeresEscapeOverlayTilemapDefinitions.FileName,
-                manifest.CeresEscapeOverlaySha256);
-            ceresEscapeOverlay = CeresEscapeOverlayTilemapCatalog.Load(
-                new MemoryStream(selected, writable: false));
-        }
-        catch (InvalidDataException error)
-        {
-            throw new InvalidDataException(
-                "Invalid installed Ceres escape overlay tilemaps.", error);
-        }
-        RoomCharacterAtlas motherBrainCorpse;
-        try
-        {
-            byte[] selected = ReadStockOrOverride(
-                MotherBrainCorpseArtworkDefinitions.FileName,
-                manifest.MotherBrainCorpseSha256);
-            motherBrainCorpse = RoomCharacterAtlas.Load(
-                new MemoryStream(selected, writable: false),
-                MotherBrainCorpseArtworkDefinitions.ByteCount);
-        }
-        catch (InvalidDataException error)
-        {
-            throw new InvalidDataException(
-                $"Invalid Mother Brain corpse PNG {MotherBrainCorpseArtworkDefinitions.FileName}: {error.Message}",
-                error);
-        }
-        RoomCharacterAtlas motherBrainEscapeText;
-        try
-        {
-            byte[] selected = ReadStockOrOverride(
-                EscapeTextArtworkDefinitions.FileName,
-                manifest.MotherBrainEscapeTextSha256);
-            motherBrainEscapeText = RoomCharacterAtlas.Load(
-                new MemoryStream(selected, writable: false),
-                EscapeTextArtworkDefinitions.ByteCount);
-        }
-        catch (InvalidDataException error)
-        {
-            throw new InvalidDataException(
-                $"Invalid Mother Brain escape-text PNG {EscapeTextArtworkDefinitions.FileName}: {error.Message}",
-                error);
-        }
-        var motherBrainSpecialSheets = new Dictionary<int, RoomCharacterAtlas>();
-        foreach (MotherBrainSpecialSpriteSheetDefinition sheet in
-                 MotherBrainSpecialSpriteArtworkDefinitions.All)
-        {
-            if (!manifest.MotherBrainSpecialSpritesSha256.TryGetValue(
-                    sheet.SourceAddress, out string? expectedHash) ||
-                string.IsNullOrWhiteSpace(expectedHash))
-                throw new InvalidDataException(
-                    $"Enemy tile manifest omits {sheet.FileName}.");
-            try
-            {
-                byte[] selected = ReadStockOrOverride(sheet.FileName, expectedHash);
-                motherBrainSpecialSheets.Add(sheet.SourceAddress,
-                    RoomCharacterAtlas.Load(
-                        new MemoryStream(selected, writable: false), sheet.ByteCount));
-            }
-            catch (InvalidDataException error)
-            {
-                throw new InvalidDataException(
-                    $"Invalid Mother Brain sprite PNG {sheet.FileName}: {error.Message}",
-                    error);
-            }
-        }
-        var motherBrainSpecialSprites = new MotherBrainSpecialSpriteArtworkCatalog(
-            motherBrainSpecialSheets);
-        RoomBackgroundTilemapAtlas upperKraid = LoadKraidTilemap(
-            KraidBackgroundArtworkFormat.UpperFileName, manifest.KraidUpperSha256);
-        RoomBackgroundTilemapAtlas lowerKraid = LoadKraidTilemap(
-            KraidBackgroundArtworkFormat.LowerFileName, manifest.KraidLowerSha256);
-        var kraidHeads = new Dictionary<ushort, KraidHeadTilemapAtlas>();
-        foreach ((ushort pointer, string sha256) in manifest.KraidHeadsSha256)
-        {
-            string fileName = KraidBackgroundArtworkFormat.HeadFileName(pointer);
-            byte[] selected = ReadStockOrOverride(fileName, sha256);
-            try
-            {
-                kraidHeads.Add(pointer, KraidHeadTilemapAtlas.Load(
-                    new MemoryStream(selected, writable: false)));
-            }
-            catch (InvalidDataException error)
-            {
-                throw new InvalidDataException(
-                    $"Invalid Kraid head tilemap {fileName}: {error.Message}", error);
-            }
-        }
-        string roomBackgroundName = KraidBackgroundArtworkFormat.RoomBackgroundFileName;
-        byte[] roomBackgroundPng = ReadStockOrOverride(
-            roomBackgroundName, manifest.KraidRoomBackgroundSha256);
-        RoomCharacterAtlas roomBackground;
-        try
-        {
-            roomBackground = RoomCharacterAtlas.Load(
-                new MemoryStream(roomBackgroundPng, writable: false),
-                KraidBackgroundRomData.RoomBackgroundTileBytes);
-        }
-        catch (InvalidDataException error)
-        {
-            throw new InvalidDataException(
-                $"Invalid Kraid room-background PNG {roomBackgroundName}: {error.Message}", error);
-        }
-        KraidColorCatalog kraidColors;
-        try
-        {
-            byte[] selected = ReadStockOrOverride(KraidColorFormat.FileName,
-                manifest.KraidColorsSha256);
-            kraidColors = KraidColorCatalog.Load(new MemoryStream(selected, writable: false));
-        }
-        catch (InvalidDataException error)
-        {
-            throw new InvalidDataException(
-                $"Invalid Kraid color file {KraidColorFormat.FileName}: {error.Message}", error);
-        }
-        CeresDoorVisualCatalog ceresDoorVisual;
-        try
-        {
-            ceresDoorVisual = CeresDoorVisualFiles.Load(
-                ReadStockOrOverride(CeresDoorVisualFormat.TilesFileName,
-                    manifest.CeresDoorTilesSha256),
-                ReadStockOrOverride(CeresDoorVisualFormat.ColorsFileName,
-                    manifest.CeresDoorColorsSha256));
-        }
-        catch (InvalidDataException error)
-        {
-            throw new InvalidDataException("Invalid installed Ceres-door visuals.", error);
-        }
-        MagdollitePaletteCycle magdollitePaletteCycle;
-        try
-        {
-            byte[] selected = ReadStockOrOverride(MagdollitePaletteCycleFormat.FileName,
-                manifest.MagdollitePaletteCycleSha256);
-            magdollitePaletteCycle = MagdollitePaletteCycle.Load(
-                new MemoryStream(selected, writable: false));
-        }
-        catch (InvalidDataException error)
-        {
-            throw new InvalidDataException(
-                $"Invalid Magdollite palette cycle in {overrideDirectory ?? stockDirectory}: {error.Message}",
-                error);
-        }
-        WorkRobotPaletteCycle workRobotPaletteCycle;
-        try
-        {
-            byte[] selected = ReadStockOrOverride(WorkRobotPaletteCycleFormat.FileName,
-                manifest.WorkRobotPaletteCycleSha256);
-            workRobotPaletteCycle = WorkRobotPaletteCycle.Load(
-                new MemoryStream(selected, writable: false));
-        }
-        catch (InvalidDataException error)
-        {
-            throw new InvalidDataException(
-                $"Invalid Work Robot palette cycle in {overrideDirectory ?? stockDirectory}: {error.Message}",
-                error);
-        }
-        CrocomireColorCatalog crocomireColors;
-        try
-        {
-            byte[] selected = ReadStockOrOverride(CrocomireColorFormat.FileName,
-                manifest.CrocomireColorsSha256);
-            crocomireColors = CrocomireColorCatalog.Load(
-                new MemoryStream(selected, writable: false));
-        }
-        catch (InvalidDataException error)
-        {
-            throw new InvalidDataException(
-                $"Invalid Crocomire colors in {overrideDirectory ?? stockDirectory}: {error.Message}",
-                error);
-        }
-        DraygonColorCatalog draygonColors;
-        try
-        {
-            byte[] selected = ReadStockOrOverride(DraygonColorFormat.FileName,
-                manifest.DraygonColorsSha256);
-            draygonColors = DraygonColorCatalog.Load(
-                new MemoryStream(selected, writable: false));
-        }
-        catch (InvalidDataException error)
-        {
-            throw new InvalidDataException(
-                $"Invalid Draygon colors in {overrideDirectory ?? stockDirectory}: {error.Message}",
-                error);
-        }
-        PhantoonColorCatalog phantoonColors;
-        try
-        {
-            byte[] selected = ReadStockOrOverride(PhantoonColorFormat.FileName,
-                manifest.PhantoonColorsSha256);
-            phantoonColors = PhantoonColorCatalog.Load(
-                new MemoryStream(selected, writable: false));
-        }
-        catch (InvalidDataException error)
-        {
-            throw new InvalidDataException(
-                $"Invalid Phantoon colors in {overrideDirectory ?? stockDirectory}: {error.Message}",
-                error);
-        }
-        ChozoAndTubeColorCatalog chozoAndTubeColors;
-        try
-        {
-            byte[] selected = ReadStockOrOverride(ChozoAndTubeColorFormat.FileName,
-                manifest.ChozoAndTubeColorsSha256);
-            chozoAndTubeColors = ChozoAndTubeColorCatalog.Load(
-                new MemoryStream(selected, writable: false));
-        }
-        catch (InvalidDataException error)
-        {
-            throw new InvalidDataException(
-                $"Invalid Chozo/tube colors in {overrideDirectory ?? stockDirectory}: {error.Message}",
-                error);
-        }
-        SporeSpawnColorCatalog sporeSpawnColors;
-        try
-        {
-            byte[] selected = ReadStockOrOverride(SporeSpawnColorFormat.FileName,
-                manifest.SporeSpawnColorsSha256);
-            sporeSpawnColors = SporeSpawnColorCatalog.Load(
-                new MemoryStream(selected, writable: false));
-        }
-        catch (InvalidDataException error)
-        {
-            throw new InvalidDataException(
-                $"Invalid Spore Spawn colors in {overrideDirectory ?? stockDirectory}: {error.Message}",
-                error);
-        }
-        DachoraColorCatalog dachoraColors;
-        try
-        {
-            byte[] selected = ReadStockOrOverride(DachoraColorFormat.FileName,
-                manifest.DachoraColorsSha256);
-            dachoraColors = DachoraColorCatalog.Load(
-                new MemoryStream(selected, writable: false));
-        }
-        catch (InvalidDataException error)
-        {
-            throw new InvalidDataException(
-                $"Invalid Dachora colors in {overrideDirectory ?? stockDirectory}: {error.Message}",
-                error);
-        }
-        ShitroidColorCatalog shitroidColors;
-        try
-        {
-            byte[] selected = ReadStockOrOverride(ShitroidColorFormat.FileName,
-                manifest.ShitroidColorsSha256);
-            shitroidColors = ShitroidColorCatalog.Load(
-                new MemoryStream(selected, writable: false));
-        }
-        catch (InvalidDataException error)
-        {
-            throw new InvalidDataException(
-                $"Invalid Shitroid colors in {overrideDirectory ?? stockDirectory}: {error.Message}",
-                error);
-        }
-        BabyMetroidCutsceneColorCatalog babyMetroidCutsceneColors;
-        try
-        {
-            byte[] selected = ReadStockOrOverride(
-                BabyMetroidCutsceneColorFormat.FileName,
-                manifest.BabyMetroidCutsceneColorsSha256);
-            babyMetroidCutsceneColors = BabyMetroidCutsceneColorCatalog.Load(
-                new MemoryStream(selected, writable: false));
-        }
-        catch (InvalidDataException error)
-        {
-            throw new InvalidDataException(
-                $"Invalid cutscene Baby colors in {overrideDirectory ?? stockDirectory}: {error.Message}",
-                error);
-        }
-        BotwoonColorCatalog botwoonColors;
-        try
-        {
-            byte[] selected = ReadStockOrOverride(BotwoonColorFormat.FileName,
-                manifest.BotwoonColorsSha256);
-            botwoonColors = BotwoonColorCatalog.Load(
-                new MemoryStream(selected, writable: false));
-        }
-        catch (InvalidDataException error)
-        {
-            throw new InvalidDataException(
-                $"Invalid Botwoon colors in {overrideDirectory ?? stockDirectory}: {error.Message}",
-                error);
-        }
-        MotherBrainDeathColorCatalog motherBrainDeathColors;
-        try
-        {
-            byte[] selected = ReadStockOrOverride(
-                MotherBrainDeathColorFormat.FileName,
-                manifest.MotherBrainDeathColorsSha256);
-            motherBrainDeathColors = MotherBrainDeathColorCatalog.Load(
-                new MemoryStream(selected, writable: false));
-        }
-        catch (InvalidDataException error)
-        {
-            throw new InvalidDataException(
-                $"Invalid Mother Brain death colors in {overrideDirectory ?? stockDirectory}: {error.Message}",
-                error);
-        }
-        ZebetiteColorCatalog zebetiteColors;
-        try
-        {
-            byte[] selected = ReadStockOrOverride(ZebetiteColorFormat.FileName,
-                manifest.ZebetiteColorsSha256);
-            zebetiteColors = ZebetiteColorCatalog.Load(
-                new MemoryStream(selected, writable: false));
-        }
-        catch (InvalidDataException error)
-        {
-            throw new InvalidDataException(
-                $"Invalid Zebetite colors in {overrideDirectory ?? stockDirectory}: {error.Message}",
-                error);
-        }
-        NorfairRidleyColorCatalog norfairRidleyColors;
-        try
-        {
-            byte[] selected = ReadStockOrOverride(NorfairRidleyColorFormat.FileName,
-                manifest.NorfairRidleyColorsSha256);
-            norfairRidleyColors = NorfairRidleyColorCatalog.Load(
-                new MemoryStream(selected, writable: false));
-        }
-        catch (InvalidDataException error)
-        {
-            throw new InvalidDataException(
-                $"Invalid Norfair Ridley colors in {overrideDirectory ?? stockDirectory}: {error.Message}",
-                error);
-        }
-        TourianStatueColorCatalog tourianStatueColors;
-        try
-        {
-            byte[] selected = ReadStockOrOverride(TourianStatueColorFormat.FileName,
-                manifest.TourianStatueColorsSha256);
-            tourianStatueColors = TourianStatueColorCatalog.Load(
-                new MemoryStream(selected, writable: false));
-        }
-        catch (InvalidDataException error)
-        {
-            throw new InvalidDataException(
-                $"Invalid Tourian statue colors in {overrideDirectory ?? stockDirectory}: {error.Message}",
-                error);
-        }
-        var auxiliaryColors = EnemyAuxiliaryColorCatalog.Load(new MemoryStream(
-            ReadStockOrOverride(EnemyAuxiliaryColorFormat.FileName, manifest.AuxiliaryColorsSha256), writable: false));
-        return new InstalledEnemyArtwork(
-            EnemyTileArtworkCatalog.FromInstalledArtwork(new EnemyTileArtworkParts
-            {
-                Sheets = sheets, Palettes = palettes, Spritemaps = spritemaps, ExtendedFrames = extendedFrames,
-                GunshipLiftoff = gunshipLiftoff, DmaSources = dmaSources, ProjectileSpritemaps = projectileSpritemaps,
-                MagdollitePaletteCycle = magdollitePaletteCycle, WorkRobotPaletteCycle = workRobotPaletteCycle,
-                ChozoAndTubeColors = chozoAndTubeColors, DachoraColors = dachoraColors, AuxiliaryColors = auxiliaryColors,
-            }),
-            BossArtworkCatalog.FromInstalledArtwork(new BossArtworkCatalog
-            {
-                CrocomireMelting = crocomire, CrocomireSkeleton = skeleton, CrocomireBg2Frames = crocomireBg2Frames,
-                CrocomireColors = crocomireColors, TorizoInstructionVram = torizoInstructionVram,
-                PhantoonBg2Frames = phantoonBg2Frames, PhantoonColors = phantoonColors,
-                DraygonBg2Frames = draygonBg2Frames, DraygonColors = draygonColors,
-                KraidBackground = new KraidBackgroundArtwork(upperKraid, lowerKraid, kraidHeads, roomBackground),
-                KraidColors = kraidColors, MotherBrainBodyBg2Frames = motherBrainBodyBg2Frames,
-                MotherBrainCorpse = motherBrainCorpse, MotherBrainEscapeText = motherBrainEscapeText,
-                MotherBrainSpecialSprites = motherBrainSpecialSprites, MotherBrainDeathColors = motherBrainDeathColors,
-                BabyMetroidCutsceneColors = babyMetroidCutsceneColors, ShitroidColors = shitroidColors,
-                ZebetiteColors = zebetiteColors, SporeSpawnColors = sporeSpawnColors, BotwoonColors = botwoonColors,
-                NorfairRidleyColors = norfairRidleyColors,
-            }),
-            AreaArtworkCatalog.FromInstalledArtwork(new AreaArtworkCatalog
-            {
-                CeresDoorVisual = ceresDoorVisual, CeresEscapeTiles = ceresEscapeTiles,
-                CeresEscapeOverlayTilemaps = ceresEscapeOverlay, TourianStatueColors = tourianStatueColors,
+                // Every installed document, framed by name in name order: the directory holds no character page (#1636).
+                foreach (string path in Directory.EnumerateFiles(directory).Order(StringComparer.Ordinal))
+                    content.Append(Path.GetFileName(path), File.ReadAllBytes(path));
             }));
+    }
 
-        RoomBackgroundTilemapAtlas LoadKraidTilemap(string fileName, string expectedSha256)
+    /// <summary>
+    /// The installed display bindings of every enemy frame in <paramref name="directory"/> (#1638), which the game reads and
+    /// the enemy sheets' frames are named from.
+    /// </summary>
+    /// <exception cref="InvalidDataException">A binding is invalid.</exception>
+    internal static InstalledEnemyFrameDisplays FrameDisplays(string directory)
+    {
+        try
         {
-            byte[] selected = ReadStockOrOverride(fileName, expectedSha256);
-            try
-            {
-                return RoomBackgroundTilemapAtlas.Load(
-                    new MemoryStream(selected, writable: false),
-                    KraidBackgroundRomData.DecompressedTilemapBytes);
-            }
-            catch (InvalidDataException error)
-            {
-                throw new InvalidDataException(
-                    $"Invalid Kraid BG2 tilemap {fileName}: {error.Message}", error);
-            }
+            return EnemyFrameDisplayFiles.Load(new MemoryStream(
+                File.ReadAllBytes(Path.Combine(directory, EnemyFrameDisplayFiles.FileName)), writable: false));
         }
-
-        byte[] ReadCrocomireAsset(string fileName, string expectedSha256)
-            => ReadStockOrOverride(fileName, expectedSha256);
-
-        byte[] ReadStockOrOverride(string fileName, string expectedSha256)
+        catch (InvalidDataException error)
         {
-            byte[] stock = ReadVerifiedStock(fileName, expectedSha256);
-            return OverridePath(fileName) is { } overridePath ? File.ReadAllBytes(overridePath) : stock;
-        }
-
-        byte[] ReadVerifiedStock(string fileName, string expectedSha256)
-        {
-            string stockPath = Path.Combine(stockDirectory, fileName);
-            byte[] stock = File.ReadAllBytes(stockPath);
-            if (!string.Equals(Convert.ToHexString(SHA256.HashData(stock)), expectedSha256,
-                    StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException($"Stock enemy asset {stockPath} failed its manifest hash.");
-            return stock;
-        }
-
-        string? OverridePath(string fileName)
-        {
-            string? overridePath = overrideDirectory is null ? null :
-                Path.Combine(overrideDirectory, fileName);
-            return overridePath is not null && File.Exists(overridePath) ? overridePath : null;
+            throw new InvalidDataException(
+                $"Invalid enemy display bindings in {directory}: {error.Message}",
+                error);
         }
     }
 
-    /// <summary>Validates and compiles the complete installed enemy-art catalog without selecting any player overrides.</summary>
-    /// <param name="stockDirectory">Directory containing the enemy manifest and all ordinary and supplemental stock resources.</param>
-    /// <remarks>Checks the supported cartridge identity, retail definition coverage, manifest hashes, and resource schemas without cartridge access or file writes.</remarks>
-    /// <exception cref="InvalidDataException">Stock provenance, coverage, dimensions, or an artwork document is invalid.</exception>
-    public static void ValidateStock(string stockDirectory) => _ = Load(stockDirectory, null);
+    /// <summary>Kraid's installed eye colours in <paramref name="directory"/>, which gameplay's eye glow reads back (#1512, #1637).</summary>
+    /// <exception cref="InvalidDataException">The installed file is invalid.</exception>
+    private static KraidEyeColours KraidEyes(string directory)
+    {
+        string path = Path.Combine(directory, KraidEyeColourFile.FileName);
+        try
+        {
+            return KraidEyeColourFile.Read(new MemoryStream(File.ReadAllBytes(path), writable: false));
+        }
+        catch (InvalidDataException error)
+        {
+            throw new InvalidDataException($"Invalid Kraid eye colour file {path}: {error.Message}", error);
+        }
+    }
+
+    /// <summary>
+    /// Checks the manifest, then compiles the characters, colour documents, layouts and compositions of the import data
+    /// <paramref name="importData"/> into the enemy, boss and area catalogs the import composes from.
+    /// </summary>
+    /// <param name="importData">The component's import-data directory, holding the manifest, the character and tile pages, the colour documents, the layouts and the compositions.</param>
+    public static ImportEnemyArtwork LoadForImport(string importData) =>
+        EnemyTileArtworkReader.Open(importData).LoadForImport(importData);
+
+    /// <summary>
+    /// SHA-256 of the 121 sorted four-digit bank-$A0 header pointers joined with commas: the headers whose artwork the
+    /// retail room states' enemy graphics sets load and some picture shows, 118 enemies' and three loaded for no enemy (#1686).
+    /// This makes a missing or substituted sheet fail during installation validation.
+    /// </summary>
+    private const string RetailDefinitionIdsSha256 =
+        "26EB49B1B4E24925A9A53D816B9FE5BBFB995EC4AD73B240A766E774E32A3D8B";
+
+    /// <summary>
+    /// Extracts the character page and colours the bank-$A0 header at <paramref name="headerWord"/> names into import data
+    /// filed under <paramref name="stem"/> (#2548), and returns its manifest entry.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The colours hold an unrepresentable high bit.</exception>
+    private static EnemyTileFileEntry ExtractSheet(ISnesAddressSpace bus, string importData, int headerWord, string stem)
+    {
+        int byteCount = SuperMetroid.AssetExtraction.Enemies.RoomEnemyDefinitionImporter.TileSetAt(bus, headerWord).ByteCount;
+        int tileCount = RoomCharacterAtlasFormat.ValidateTileCount(byteCount);
+        byte[] planar = RomDataReader.ReadFixedBank(bus,
+            SuperMetroid.AssetExtraction.Enemies.RoomEnemyDefinitionImporter.TileDataSourceAt(bus, headerWord), byteCount);
+        int columns = Math.Min(RoomCharacterAtlasFormat.TileColumns, tileCount);
+        byte[] pixels = SnesGraphics.DecodePlanarTiles(planar, 4, columns,
+            out Extent16<ImagePixels> size);
+        using var png = new MemoryStream();
+        IndexedPng.Write(png, size, pixels, SnesGraphics.DiagnosticPalette(16));
+        byte[] encoded = png.ToArray();
+
+        File.WriteAllBytes(Path.Combine(importData, FileName(stem)), encoded);
+        byte[] nativeColors = RomDataReader.ReadFixedBank(bus,
+            SuperMetroid.AssetExtraction.Enemies.RoomEnemyDefinitionImporter.PaletteAddressAt(bus, headerWord),
+            EnemyPaletteSheetFile.ColorCount * sizeof(ushort));
+        var colors = new PaletteRgb5[EnemyPaletteSheetFile.ColorCount];
+        for (int color = 0; color < colors.Length; color++)
+        {
+            int word = BinaryPrimitives.ReadUInt16LittleEndian(nativeColors.AsSpan(color * 2));
+            if (!ColourWordCodec.IsColorWord(checked((ushort)word)))
+                throw new InvalidDataException($"Enemy ${headerWord:X4} palette has an unrepresentable high bit.");
+            colors[color] = PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(word));
+        }
+        byte[] paletteJson = EnemyPaletteSheetFile.Write(new EnemyPaletteSheetDocument
+        {
+            Version = 1,
+            Colors = colors,
+        });
+        File.WriteAllBytes(Path.Combine(importData,
+            PaletteFileName(stem)), paletteJson);
+        return new EnemyTileFileEntry(
+            byteCount, Convert.ToHexString(SHA256.HashData(encoded)),
+            Convert.ToHexString(SHA256.HashData(paletteJson)));
+    }
+
+    /// <summary>The name <paramref name="enemy"/>'s character page and colours are filed under in import data (#2548).</summary>
+    internal static string SheetStem(EnemyDefinitionId enemy) => $"enemy-sheet-{EnemyDefinitionIdKeys.Installed.Of(enemy)}";
+
+    /// <summary>The name the character page and colours of <paramref name="artwork"/>, loaded for no enemy, are filed under in import data (#2548).</summary>
+    internal static string SheetStem(UnplacedEnemyArtwork artwork) => $"enemy-unplaced-{UnplacedEnemyArtworkKeys.Installed.Of(artwork)}";
+
+    /// <summary>The indexed-PNG import-data file name of the tiles filed under <paramref name="stem"/>.</summary>
+    internal static string FileName(string stem) => $"{stem}-tiles.png";
+
+    /// <summary>The import-data RGB5 palette JSON file name of the colours filed under <paramref name="stem"/>.</summary>
+    internal static string PaletteFileName(string stem) => $"{stem}-colors.json";
 
     /// <summary>Rejects missing or substituted retail enemy graphics identities using the pinned ordered ID digest.</summary>
-    private static void ValidateDefinitionIds(IEnumerable<ushort> pointers)
+    internal static void ValidateDefinitionIds(IEnumerable<int> pointers)
     {
         string joined = string.Join(",", pointers.Order().Select(pointer => $"{pointer:X4}"));
         string hash = Convert.ToHexString(SHA256.HashData(Encoding.ASCII.GetBytes(joined)));
-        if (!string.Equals(hash, EnemyTileArtworkFormat.RetailDefinitionIdsSha256,
-                StringComparison.Ordinal))
+        if (!string.Equals(hash, RetailDefinitionIdsSha256, StringComparison.Ordinal))
             throw new InvalidDataException("Enemy tile manifest omits or substitutes a retail graphics definition.");
     }
 
-    /// <summary>Reconstructs one Crocomire melt DMA pass as indexed PNG and checks its planar-byte roundtrip.</summary>
-    private static byte[] ExtractCrocomireMelt(ISnesAddressSpace bus,
-        CrocomireMeltingPass pass, int encodedByteCount)
+    /// <summary>Assembles one Crocomire melt image as the cartridge does, as indexed PNG.</summary>
+    private static byte[] ExtractCrocomireMelt(IImportCartridgeSource bus,
+        CrocomireMeltingIllustration illustration, int encodedByteCount)
     {
         var planar = new byte[encodedByteCount];
-        foreach (CrocomireMeltingCopy copy in pass.Copies)
+        int bank = CrocomireMeltingSources.Graphics(illustration).Bank;
+        for (int band = 0; band < CrocomireMeltingDefinitions.MeltImageBandCount; band++)
         {
-            int destination = copy.DestinationWord - CrocomireMeltingDefinitions.DestinationWordBase;
-            for (int index = 0; index < (pass.WordsToCopy + 1) * 2; index++)
+            int imageByte = CrocomireMeltingSources.ImageByte(band);
+            int source = CrocomireMeltingSources.SourceWord(illustration, band);
+            for (int index = 0; index < CrocomireMeltingSourceDefinitions.CopyByteCount; index++)
             {
-                planar[destination + index] = bus.ReadCartridgeByte(
-                    ((int)new SnesAddress(checked((byte)pass.SourceBank), checked((ushort)(copy.SourceWord + index)))));
+                planar[imageByte + index] = bus.ReadCartridgeByte(
+                    ((int)new SnesAddress(checked((byte)bank), checked((ushort)(source + index)))));
             }
         }
         int tileCount = RoomCharacterAtlasFormat.ValidateTileCount(encodedByteCount);
@@ -1222,73 +507,55 @@ public static class EnemyTileArtworkFiles
             out Extent16<ImagePixels> size);
         using var png = new MemoryStream();
         IndexedPng.Write(png, size, pixels, SnesGraphics.DiagnosticPalette(16));
-        byte[] encoded = png.ToArray();
-        RoomCharacterAtlas roundtrip = RoomCharacterAtlas.Load(
-            new MemoryStream(encoded, writable: false), encodedByteCount);
-        if (!roundtrip.Transfer.Span.SequenceEqual(planar))
-            throw new InvalidDataException(
-                $"Crocomire melt pass ${pass.HeaderOffset:X4} PNG changed native graphics bytes.");
-        return encoded;
+        return png.ToArray();
     }
 
     /// <summary>Decompresses a native Kraid background tilemap and writes its editable document form.</summary>
     private static byte[] ExtractKraidTilemap(ISnesAddressSpace bus, int sourceAddress)
     {
-        byte[] native = RomDataReader.Decompress(CartridgeImportSource.Require(bus), sourceAddress,
-            KraidBackgroundRomData.DecompressedTilemapBytes);
+        byte[] native = RomDataReader.Decompress(bus, sourceAddress,
+            KraidWorkingMapDefinitions.SourceTilemapBytes);
         return RoomBackgroundTilemapExtractor.Encode(native);
     }
 
-    /// <summary>Exports Kraid's room background character data to PNG after verifying a lossless planar roundtrip.</summary>
+    /// <summary>Exports Kraid's room background character data to PNG.</summary>
     private static byte[] ExtractKraidRoomBackground(ISnesAddressSpace bus)
     {
-        byte[] planar = RomDataReader.ReadFixedBank(CartridgeImportSource.Require(bus),
-            KraidBackgroundRomData.RoomBackgroundTileAddress,
-            KraidBackgroundRomData.RoomBackgroundTileBytes);
+        byte[] planar = RomDataReader.ReadFixedBank(bus,
+            KraidSourceDefinitions.RoomBackgroundTiles,
+            KraidSourceDefinitions.RoomBackgroundTileBytes);
         byte[] pixels = SnesGraphics.DecodePlanarTiles(planar, 4,
-            KraidBackgroundRomData.RoomBackgroundTileBytes /
+            KraidSourceDefinitions.RoomBackgroundTileBytes /
                 RoomCharacterAtlasFormat.BytesPerTile,
             out Extent16<ImagePixels> size);
         using var png = new MemoryStream();
         IndexedPng.Write(png, size, pixels, SnesGraphics.DiagnosticPalette(16));
-        byte[] encoded = png.ToArray();
-        RoomCharacterAtlas roundtrip = RoomCharacterAtlas.Load(
-            new MemoryStream(encoded, writable: false),
-            KraidBackgroundRomData.RoomBackgroundTileBytes);
-        if (!roundtrip.Transfer.Span.SequenceEqual(planar))
-            throw new InvalidDataException("Kraid room-background PNG changed native tile bytes.");
-        return encoded;
+        return png.ToArray();
     }
 
-    /// <summary>Exports a Mother Brain special sprite sheet and checks that indexed PNG retains native tile bytes.</summary>
+    /// <summary>Exports a Mother Brain special sprite sheet as indexed PNG.</summary>
     private static byte[] ExtractMotherBrainSpecialSpritePng(ISnesAddressSpace bus,
         MotherBrainSpecialSpriteSheetDefinition sheet)
     {
-        byte[] native = RomDataReader.ReadFixedBank(CartridgeImportSource.Require(bus),
-            sheet.SourceAddress, sheet.ByteCount);
+        byte[] native = RomDataReader.ReadFixedBank(bus,
+            MotherBrainSourceDefinitions.SpecialSprites.Sources[sheet.Sheet], sheet.ByteCount);
         byte[] pixels = SnesGraphics.DecodePlanarTiles(native, 4,
             RoomCharacterAtlasFormat.TileColumns, out Extent16<ImagePixels> size);
         using var output = new MemoryStream();
         IndexedPng.Write(output, size, pixels,
             SnesGraphics.DiagnosticPalette(16));
-        byte[] png = output.ToArray();
-        RoomCharacterAtlas roundtrip = RoomCharacterAtlas.Load(
-            new MemoryStream(png, writable: false), sheet.ByteCount);
-        if (!roundtrip.Transfer.Span.SequenceEqual(native))
-            throw new InvalidDataException(
-                $"Mother Brain {sheet.FileName} PNG changed native pixels during extraction.");
-        return png;
+        return output.ToArray();
     }
 
     /// <summary>Exports one Torizo instruction tile page with its definition's source range.</summary>
     private static byte[] ExtractTorizoInstructionPage(ISnesAddressSpace bus,
-        TileSheetDefinition page) =>
-        IndexedTilePageExtractor.Extract(bus, page.SourceAddress, page.ByteCount,
+        TorizoTileSheet page) =>
+        IndexedTilePageExtractor.Extract(bus, TorizoSourceDefinitions.PageSources[page.Page], page.ByteCount,
             $"Torizo instruction page {page.FileName}");
 
     /// <summary>Writes Kraid's backdrop, target, health, secondary, and death-arm palettes as one editable color document.</summary>
     private static byte[] ExtractKraidColors(ISnesAddressSpace bus) =>
-        KraidColorCatalog.Write(new KraidColorDocument
+        KraidColorFile.Write(new KraidColorDocument
         {
             Version = KraidColorFormat.Version,
             RoomBackdrop = ReadKraidColors(bus, KraidPaletteSource.RoomBackdrop),
@@ -1302,22 +569,17 @@ public static class EnemyTileArtworkFiles
     private static PaletteRgb5[] ReadKraidColors(ISnesAddressSpace bus,
         KraidPaletteSource source)
     {
-        int count = KraidPaletteRomData.ColorCount(source);
-        byte[] native = RomDataReader.ReadFixedBank(CartridgeImportSource.Require(bus),
-            KraidPaletteRomData.SourceAddress(source), count * sizeof(ushort));
+        int count = KraidPalettes.ColorCount(source);
+        byte[] native = RomDataReader.ReadFixedBank(bus,
+            KraidPaletteSources.SourceAddress(source), count * sizeof(ushort));
         var colors = new PaletteRgb5[count];
         for (int index = 0; index < count; index++)
         {
-            ushort word = BinaryPrimitives.ReadUInt16LittleEndian(native.AsSpan(index * 2));
-            if (!Bgr555.IsColorWord(word))
+            int word = BinaryPrimitives.ReadUInt16LittleEndian(native.AsSpan(index * 2));
+            if (!ColourWordCodec.IsColorWord(checked((ushort)word)))
                 throw new InvalidDataException(
                     $"Kraid {source} color {index} has an unrepresentable high bit.");
-            colors[index] = new PaletteRgb5
-            {
-                Red = word & 31,
-                Green = word >> 5 & 31,
-                Blue = word >> 10 & 31,
-            };
+            colors[index] = PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(word));
         }
         return colors;
     }
@@ -1331,8 +593,7 @@ public static class EnemyTileArtworkFiles
         for (int index = 0; index < cells.Length; index++)
         {
             int address = sourceAddress + index * 2;
-            ushort raw = CartridgeImportSource.Require(bus).ReadCartridgeWord(address);
-            var word = new SnesBgTilemapWord(raw);
+            var word = new SnesBgTilemapWord(bus.ReadCartridgeWord(address));
             cells[index] = new CrocomireMeltingTilemapCell
             {
                 TileIndex = word.CharacterIndex,
@@ -1343,7 +604,7 @@ public static class EnemyTileArtworkFiles
             };
         }
         int terminator = sourceAddress + cells.Length * 2;
-        if (CartridgeImportSource.Require(bus).ReadCartridgeWord(terminator) != CartridgeFormatDefinitions.ListTerminator)
+        if (bus.ReadCartridgeWord(terminator) != CartridgeFormatDefinitions.ListTerminator)
             throw new InvalidDataException(
                 $"Crocomire melt tilemap ${sourceAddress:X6} lacks its native terminator.");
         using var json = new MemoryStream();
@@ -1358,12 +619,14 @@ public static class EnemyTileArtworkFiles
     }
 
     /// <summary>Records cartridge provenance and hashes for every stock enemy-art resource in the installation.</summary>
-    private sealed record EnemyTileManifest(int Version, string SourceCartridgeSha256,
-        Dictionary<ushort, EnemyTileFileEntry> Entries,
+    internal sealed record EnemyTileManifest(int Version, string SourceCartridgeSha256,
+        Dictionary<string, EnemyTileFileEntry> Entries,
+        Dictionary<string, EnemyTileFileEntry> UnplacedEntries,
         string CrocomireFirstSha256, string CrocomireSecondSha256,
         string CrocomireFirstTilemapSha256, string CrocomireSecondTilemapSha256,
         string EnemyCompositionsSha256, string EnemyProjectileCompositionsSha256,
         string EnemyExtendedCompositionsSha256,
+        string EnemyFrameDisplaysSha256,
         string PhantoonBg2FramesSha256,
         string DraygonBg2FramesSha256,
         string CrocomireBg2FramesSha256,
@@ -1374,11 +637,12 @@ public static class EnemyTileArtworkFiles
         string CeresEscapeOverlaySha256,
         string MotherBrainCorpseSha256,
         string MotherBrainEscapeTextSha256,
-        Dictionary<int, string> MotherBrainSpecialSpritesSha256,
+        Dictionary<string, string> MotherBrainSpecialSpritesSha256,
         string KraidUpperSha256, string KraidLowerSha256,
-        Dictionary<ushort, string> KraidHeadsSha256,
+        Dictionary<string, string> KraidHeadsSha256,
         string KraidRoomBackgroundSha256,
         string KraidColorsSha256,
+        string KraidEyeColoursSha256,
         string CeresDoorTilesSha256,
         string CeresDoorColorsSha256,
         string MagdollitePaletteCycleSha256,
@@ -1389,7 +653,7 @@ public static class EnemyTileArtworkFiles
         string ChozoAndTubeColorsSha256,
         string SporeSpawnColorsSha256,
         string DachoraColorsSha256,
-        string ShitroidColorsSha256,
+        string BabyMetroidColorsSha256,
         string BabyMetroidCutsceneColorsSha256,
         string BotwoonColorsSha256,
         string MotherBrainDeathColorsSha256,
@@ -1400,5 +664,5 @@ public static class EnemyTileArtworkFiles
         string AuxiliaryColorsSha256);
 
     /// <summary>Pairs an enemy sheet's native transfer size with its indexed PNG and palette digests.</summary>
-    private sealed record EnemyTileFileEntry(int NativeByteCount, string Sha256, string PaletteSha256);
+    internal sealed record EnemyTileFileEntry(int NativeByteCount, string Sha256, string PaletteSha256);
 }

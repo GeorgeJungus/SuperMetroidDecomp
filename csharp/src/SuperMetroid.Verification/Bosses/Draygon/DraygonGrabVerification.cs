@@ -1,3 +1,5 @@
+using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Bosses.Draygon;
 using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Rooms;
@@ -22,11 +24,11 @@ internal static class DraygonGrabVerification
     internal static void VerifyDraygonGrabPoseRequests()
     {
         var (runtime, samus, draygon) = GrabSamus(spiralYFraction: 0, pendingPose: SamusPoseId.RunningAimDiagonalUpLeftPose);
-        AssertEqual(draygon.FacingRight ? SamusPoseId.DraygonGrabbedNeutralRightPose : SamusPoseId.DraygonGrabbedNeutralLeftPose,
+        AssertEqual(draygon.Facing == HorizontalDirection.Right ? SamusPoseId.DraygonGrabbedNeutralRightPose : SamusPoseId.DraygonGrabbedNeutralLeftPose,
             samus.Pose, "Draygon grabs Samus");
-        AssertTrue(runtime.Enemies.LastEnemyFrame.DraygonDiscardedSamusPoseRequests,
+        AssertTrue(runtime.Enemies.LastEnemyFrame.Has<PoseRequestsDiscarded>(),
             "the grab publishes that alpha's pose requests are discarded");
-        AssertTrue(samus.PendingTransitionalPose is null, "the grab empties Samus's super-special pose request");
+        AssertTrue(samus.CuePose.Named is null, "the grab empties Samus's super-special pose request");
         Console.WriteLine("Draygon grab pose requests: the grab discards the pose requests alpha chose.");
     }
 
@@ -40,9 +42,38 @@ internal static class DraygonGrabVerification
     {
         const ushort leftoverFraction = 16384;
         var (_, _, draygon) = GrabSamus(spiralYFraction: leftoverFraction, pendingPose: null);
-        AssertEqual(DraygonAiFunction.CarrySamus, draygon.Function, "Draygon carries Samus");
-        AssertEqual(leftoverFraction, draygon.SpiralCenter.Y.Fraction, "the grab keeps the previous spiral's Y fraction");
+        AssertEqual(DraygonPhase.CarrySamus, draygon.Phase, "Draygon carries Samus");
+        AssertEqual(leftoverFraction, draygon.SpiralCenter.Center.Y.Fraction, "the grab keeps the previous spiral's Y fraction");
         Console.WriteLine("Draygon grab spiral fraction: the grab keeps the leftover spiral Y fraction.");
+    }
+
+    /// <summary>
+    /// #2538: a tail whip pauses Draygon's spiral for <see cref="DraygonGrabDefinitions.TailWhipUpdates"/>, 64 updates, as
+    /// the game counted 64 down to zero: his tail starts its whip on the pause's first update, and the spiral resumes on
+    /// its last.
+    /// </summary>
+    internal static void VerifyDraygonTailWhipPause()
+    {
+        var (runtime, samus, draygon) = GrabSamus(spiralYFraction: 0, pendingPose: null);
+        DraygonGrab grab = runtime.Enemies.DraygonBehavior.Grab;
+        var whip = new AnimationPlayback<DraygonSegment>(DraygonAnimations.StartingWith(draygon.Facing == HorizontalDirection.Right
+            ? DraygonSegment.TailFacingRightWhip
+            : DraygonSegment.TailFacingLeftWhip), AnimationPlace.StartOfAnimation);
+        AssertEqual(64, DraygonGrabDefinitions.TailWhipUpdates, "the pause lasts the 64 updates the game counted");
+        AssertTrue(draygon.TailPart.Playback != whip, "the tail shows no whip before the pause");
+
+        draygon.Step = DraygonPhaseSteps.BeginTailWhipWithSamus();
+        grab.BeginDraygonTailWhip(draygon, samus);
+        AssertEqual(DraygonPhase.TailWhipWithSamus, draygon.Phase, "the pause runs on after its first update");
+        AssertEqual(whip, draygon.TailPart.Playback, "the tail starts its whip on the pause's first update");
+        for (int update = 2; update < DraygonGrabDefinitions.TailWhipUpdates; update++)
+        {
+            grab.RunDraygonTailWhip(draygon, samus);
+            AssertEqual(DraygonPhase.TailWhipWithSamus, draygon.Phase, $"the spiral still pauses on update {update} of the whip");
+        }
+        grab.RunDraygonTailWhip(draygon, samus);
+        AssertEqual(DraygonPhase.FlailWithSamus, draygon.Phase, "the spiral resumes on the pause's last update");
+        Console.WriteLine("Draygon tail whip pause: the whip starts on the pause's first update and the spiral resumes on its 64th.");
     }
 
     /// <summary>Loads Draygon's room and has Draygon grab a gooped Samus whose pose requests and spiral fraction are given.</summary>
@@ -50,24 +81,27 @@ internal static class DraygonGrabVerification
         ushort spiralYFraction, SamusPoseId? pendingPose)
     {
         var runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true);
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.Draygon);
-        SamusState samus = runtime.Player.IntroducedSamus;
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.Draygon);
+        SamusState samus = runtime.Player.Samus;
         samus.Pose = SamusPoseId.MovingLeftNormalPose;
-        samus.XSpeedDivisor = 1;
-        samus.PendingTransitionalPose = pendingPose;
-        DraygonEnemyState draygon = runtime.Enemies.DraygonBehavior.Parts.Draygon
+        samus.SlowdownLevel = 1;
+        if (pendingPose is { } cuePose)
+            samus.CuePose.Name(cuePose);
+        else
+            samus.CuePose.Forget();
+        DraygonEnemyState draygon = runtime.Enemies.Draygon
             ?? throw new InvalidOperationException("Draygon's room loads the Draygon encounter.");
-        draygon.Function = DraygonAiFunction.TryGrabSamus;
-        draygon.SpiralCenter = draygon.SpiralCenter.WithFractionY(spiralYFraction);
+        draygon.Step = DraygonPhaseSteps.TryGrabSamus();
+        draygon.SpiralCenter = DraygonRegrabSpiralLift.At(draygon.SpiralCenter.Center.WithFractionY(spiralYFraction));
         // The claw sits eight pixels ahead of the body, on Samus's row.
-        int clawOffset = draygon.FacingRight ? 8 : -8;
+        int clawOffset = draygon.Facing == HorizontalDirection.Right ? 8 : -8;
         draygon.Body.Position = FixedPosition<RoomPixels>.FromWhole(
             new(checked((ushort)(samus.Position.X.Whole - clawOffset)), samus.Position.Y.Whole));
 
-        runtime.Enemies.DraygonBehavior.Grab.ChaseAndTryToGrabSamus(draygon, samus, frameCounterLow: 1);
+        runtime.Enemies.DraygonBehavior.Grab.ChaseAndTryToGrabSamus(draygon, samus, frameCounter: 1);
         return new GrabSamusResult(runtime, samus, draygon);
     }
 
@@ -76,6 +110,14 @@ internal static class DraygonGrabVerification
     internal static int DraygonGrabPoseRequestsCommand()
     {
         Suite(nameof(VerifyDraygonGrabPoseRequests), () => VerifyDraygonGrabPoseRequests());
+        return 0;
+    }
+
+    /// <summary>Runs the Draygon tail-whip pause check from the verification command line.</summary>
+    [VerificationCommand("--draygon-tail-whip-pause")]
+    internal static int DraygonTailWhipPauseCommand()
+    {
+        Suite(nameof(VerifyDraygonTailWhipPause), () => VerifyDraygonTailWhipPause());
         return 0;
     }
 

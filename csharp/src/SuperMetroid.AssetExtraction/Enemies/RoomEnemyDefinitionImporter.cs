@@ -1,63 +1,61 @@
+using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.Core;
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Spatial;
-using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Samus.Grapple;
 using SuperMetroid.AssetExtraction.Cartridge;
 
 namespace SuperMetroid.AssetExtraction.Enemies;
 
 /// <summary>Reads native 64-byte bank-$A0 enemy headers during cartridge import.</summary>
-[CpuBusBoundary("codec: ROM bank-$A0 64-byte enemy headers → RoomEnemyDefinition")]
+[EncodingOwner("cartridge enemy header words")]
 public static class RoomEnemyDefinitionImporter
 {
-    /// <summary>Decodes one fixed 64-byte bank-$A0 enemy definition from cartridge data.</summary>
+
+    /// <summary>The tile set the bank-$A0 header at <paramref name="headerPointer"/> names.</summary>
     /// <param name="bus">Address space that exposes the import-only cartridge source.</param>
-    /// <param name="pointer">Bank-$A0 pointer to the native enemy definition.</param>
-    /// <returns>The decoded enemy definition.</returns>
-    public static RoomEnemyDefinition Load(ISnesAddressSpace bus, EnemyDefinitionId pointer)
+    /// <param name="headerPointer">The header's bank-$A0 pointer; a verification fixture may seed one for an identity no member has.</param>
+    internal static EnemyHeaderTileSet TileSetAt(ISnesAddressSpace bus, int headerPointer)
     {
         Ensure.NotNull(bus);
-        IImportCartridgeSource cartridge = CartridgeImportSource.Require(bus);
-        ushort Word(int offset) => RomDataReader.ReadWordFixedBank(cartridge,
-            RoomEnemyRomLayout.DefinitionBank | unchecked((ushort)((ushort)pointer + offset)));
-        byte Byte(int offset) => cartridge.ReadCartridgeByte(
-            RoomEnemyRomLayout.DefinitionBank | unchecked((ushort)((ushort)pointer + offset)));
-        int Long(int offset) => RomDataReader.ReadLongFixedBank(cartridge,
-            RoomEnemyRomLayout.DefinitionBank | unchecked((ushort)((ushort)pointer + offset)));
-        return new RoomEnemyDefinition(
-            TileDataSize: Word(0),
-            PalettePointer: Word(2),
-            Health: Word(4),
-            Damage: Word(6),
-            Radius: new Extent16<RoomPixels>(Word(8), Word(10)),
-            Bank: Byte(12),
-            HurtAiTime: Byte(13),
-            HurtSoundEffect: Word(14),
-            BossId: Word(16),
-            InitializationAiPointer: Word(18),
-            PartCount: Word(20),
-            Unused16: Word(22),
-            MainAiPointer: Word(24),
-            GrappleAiPointer: ClosedNativeWords.Decode<GrappleAiRoutine>(Word(26), "grapple AI routine"),
-            HurtAiPointer: Word(28),
-            FrozenAiPointer: Word(30),
-            TimeFrozenAiPointer: Word(32),
-            DeathAnimation: Word(34),
-            Unused24: Word(36),
-            Unused26: Word(38),
-            PowerBombReactionPointer: Word(40),
-            VariantIndex: Word(42),
-            Unused2C: Word(44),
-            Unused2E: Word(46),
-            TouchAiPointer: Word(48),
-            ShotAiPointer: Word(50),
-            InitialSpritemapPointer: Word(52),
-            TileDataAddress: Long(54),
-            Layer: Byte(57),
-            ItemDropChancesPointer: Word(58),
-            VulnerabilityPointer: Word(60),
-            NamePointer: Word(62));
+        int tileSize = ReadWord(bus, headerPointer, 0);
+        return new EnemyHeaderTileSet(tileSize & EnemySourceDefinitions.EnemyHeaderTileByteCountBits);
     }
+
+    /// <summary>The long address of the planar tile data the bank-$A0 header at <paramref name="headerPointer"/> names.</summary>
+    /// <param name="bus">Address space that exposes the import-only cartridge source.</param>
+    /// <param name="headerPointer">The header's bank-$A0 pointer.</param>
+    internal static int TileDataSourceAt(ISnesAddressSpace bus, int headerPointer)
+    {
+        Ensure.NotNull(bus);
+        return RomDataReader.ReadLongFixedBank(bus, HeaderAddress(headerPointer, TileDataOffset));
+    }
+
+    /// <summary>Header offset of the 24-bit tile data source.</summary>
+    private const int TileDataOffset = 54;
+
+    /// <summary>The long address of the sixteen-color palette the bank-$A0 header at <paramref name="headerPointer"/> names.</summary>
+    /// <param name="bus">Address space that exposes the import-only cartridge source.</param>
+    /// <param name="headerPointer">The header's bank-$A0 pointer.</param>
+    internal static int PaletteAddressAt(ISnesAddressSpace bus, int headerPointer)
+    {
+        Ensure.NotNull(bus);
+        IImportCartridgeSource cartridge = bus;
+        return (int)new SnesAddress(ReadByte(cartridge, headerPointer, BankOffset), ReadWord(cartridge, headerPointer, PaletteOffset));
+    }
+
+    /// <summary>Header offset of the bank byte that qualifies the header's code and palette words.</summary>
+    private const int BankOffset = 12;
+
+    /// <summary>Header offset of the palette word.</summary>
+    private const int PaletteOffset = 2;
+
+    /// <summary>The long address of the byte <paramref name="offset"/> bytes into the bank-$A0 header at <paramref name="header"/>.</summary>
+    private static int HeaderAddress(int header, int offset) =>
+        EnemySourceDefinitions.EnemyHeaderBank | unchecked((ushort)(header + offset));
+
+    /// <summary>Reads the little-endian header word <paramref name="offset"/> bytes into the header at <paramref name="header"/>.</summary>
+    private static ushort ReadWord(IImportCartridgeSource cartridge, int header, int offset) =>
+        RomDataReader.ReadWordFixedBank(cartridge, HeaderAddress(header, offset));
+
+    /// <summary>Reads the header byte <paramref name="offset"/> bytes into the header at <paramref name="header"/>.</summary>
+    private static byte ReadByte(IImportCartridgeSource cartridge, int header, int offset) =>
+        cartridge.ReadCartridgeByte(HeaderAddress(header, offset));
 }

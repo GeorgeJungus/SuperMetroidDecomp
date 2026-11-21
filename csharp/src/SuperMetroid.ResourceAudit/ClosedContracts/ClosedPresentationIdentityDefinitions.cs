@@ -1,31 +1,38 @@
-using SuperMetroid.Core;
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Bosses.Kraid;
+using SuperMetroid.AssetExtraction;
+using SuperMetroid.AssetExtraction.Frontend.Map;
+using SuperMetroid.AssetExtraction.Frontend.Title.Artwork;
+using SuperMetroid.AssetExtraction.Fx;
 using SuperMetroid.Core.Enemies.Animals;
-using SuperMetroid.Core.Enemies.Artwork;
-using SuperMetroid.Core.Enemies.Projectiles;
-using SuperMetroid.Core.Frontend.Map;
-using SuperMetroid.Core.Rooms.Backgrounds;
-using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Samus.Projectiles;
-using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
 using SuperMetroid.Core.Frontend.Ending.Artwork;
 using SuperMetroid.Core.Frontend.Intro.Artwork;
 using SuperMetroid.Core.Frontend.Pause.Artwork;
-using SuperMetroid.Core.Frontend.Title.Artwork;
-using SuperMetroid.Core.Fx.Artwork;
-using SuperMetroid.Core.Hud.Artwork;
 using SuperMetroid.Core.Samus.Artwork;
+using SuperMetroid.Core.Samus.Colours;
 using SuperMetroid.Core.Escape.Artwork;
-using SuperMetroid.Core.World.RoomStates;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.AssetExtraction.Enemies;
+using SuperMetroid.AssetExtraction.Frontend.Intro.Artwork;
+using SuperMetroid.AssetExtraction.Hud;
+using SuperMetroid.AssetExtraction.World.RoomStates;
+using SuperMetroid.AssetExtraction.Enemies.Artwork;
+using SuperMetroid.AssetExtraction.Bosses.MotherBrain.Artwork;
+using SuperMetroid.AssetExtraction.Bosses.Kraid;
+using SuperMetroid.Core.Rooms.Backgrounds;
+using SuperMetroid.Core.Fx;
+using SuperMetroid.Core.Enemies;
+using SuperMetroid.AssetExtraction.Rooms;
+using SuperMetroid.AssetExtraction.World.Artwork;
 
 namespace SuperMetroid.ResourceAudit.ClosedContracts;
 
 /// <summary>Sparse identities whose ownership cannot be expressed as a contiguous index range.</summary>
 internal static class ClosedPresentationIdentityDefinitions
 {
-    /// <summary>Returns audited finite argument identities for a presentation call, or null when no closed set applies.</summary>
+    /// <summary>
+    /// Returns audited finite argument identities for a presentation call, or null when no closed set applies. An enum
+    /// identity is listed by its own value, not a cartridge number: the audit compares it with the constant value the
+    /// compiler binds for an enum-member argument.
+    /// </summary>
     internal static int[]? Get(string type, string method, string parameter) => new PresentationParameter(type, method, parameter) switch
     {
         ("GameplayMessageTitlePresentation", "Build", "messageId") =>
@@ -36,68 +43,83 @@ internal static class ClosedPresentationIdentityDefinitions
             GameplayMessageNoticeDefinitions.MessageIds.SelectToArray(id => (int)id),
         ("GameplayMessageNoticePresentation", "ApplySelection", "messageId") =>
             [(int)GameplayMessageId.SaveConfirmation, (int)GameplayMessageId.GunshipSaveConfirmation],
-        ("SamusFullBodyCycleColorCatalog", "Apply" or "Resolve", "pointer") => FullBodyPointers(),
-        ("SamusSuitColorCatalog", "Apply" or "Resolve", "suitTableOffset") => [0, 2, 4],
+        ("SamusFullBodyCycleColours", "Apply" or "Resolve", "palette.Family") =>
+            Enum.GetValues<SamusFullBodyCycleFamily>().Select(family => (int)family).ToArray(),
+        ("InstalledSamusSuitColors", "Apply" or "Resolve", "shown" or "suit") =>
+            Enum.GetValues<SamusSuit>().Select(suit => (int)suit).ToArray(),
         ("EnemyAuxiliaryColorCatalog", "Resolve", "palette") => EnemyAuxiliaryColorDefinitions.All
             .Select(definition => (int)definition.Id).ToArray(),
         ("KraidColorCatalog", "Resolve", "source") => Enum.GetValues<KraidPaletteSource>().Select(id => (int)id).ToArray(),
-        ("DachoraColorCatalog", "Resolve", "phase") => Enum.GetValues<DachoraPalettePhase>().Select(id => (int)id).ToArray(),
-        ("ShitroidColorCatalog", "TargetColor", "target") => Enum.GetValues<ShitroidColorTarget>().Select(id => (int)id).ToArray(),
-        ("EscapeTypewriterPresentation", "Get", "id") => Enum.GetValues<EscapeTypewriterProgramId>()
-            .Where(id => id != EscapeTypewriterProgramId.None).Select(id => (int)id).ToArray(),
-        ("IntroNarrationPresentation", "GetLines" or "Compile", "page") =>
+        ("DachoraColorCatalog", "Resolve", "phase") => Enum.GetValues<DachoraColourPhase>().Select(id => (int)id).ToArray(),
+        ("BabyMetroidColorCatalog", "TargetColor", "target") => Enum.GetValues<BabyMetroidColorTarget>().Select(id => (int)id).ToArray(),
+        ("EscapeTypewriterPresentation", "Get", "id") => Enum.GetValues<EscapeTypewriterMessageId>().Select(id => (int)id).ToArray(),
+        ("IntroNarrationPresentation", "Compile", "page") =>
             Enum.GetValues<IntroNarrationPageId>().Select(id => (int)id).ToArray(),
         ("EndingTextPresentation", "Compile", "sequence") => Enum.GetValues<EndingTextSequence>().Select(id => (int)id).ToArray(),
-        ("MapSpriteCatalog", "Draw", "id") => MapSpriteDefinitions.Frames.Select(frame => (int)frame.Id).ToArray(),
-        ("PauseReserveTankPresentation", "Draw", "nativeIdentity") => PauseReserveTankDefinitions.Frames().Select(frame => (int)frame.Id).ToArray(),
-        ("TitleGraphicsPresentation", "DrawSprite", "sprite") => TitleSpriteDefinitions.All.Select(sprite => (int)sprite).ToArray(),
-        ("IntroCaretSpritePresentation", "Draw", "pointer") => IntroCaretSpriteDefinitions.Frames.Select(frame => (int)frame.Pointer).ToArray(),
-        ("IntroMotherBrainSpritePresentation", "Draw", "pointer") => IntroMotherBrainSpriteDefinitions.Frames.Select(frame => (int)frame.Pointer).ToArray(),
-        ("IntroMotherBrainExplosionSpritePresentation", "Draw", "pointer") => IntroMotherBrainExplosionSpriteDefinitions.Frames.Select(frame => (int)frame.Pointer).ToArray(),
-        ("ProjectileTrailCatalog", "Resolve", "frame") => ProjectileTrailVisualDefinitions.Frames.Select(frame => (int)frame).ToArray(),
-        ("ProjectileTrailCatalog", "ResolveCurrent", "nextInstruction") => ProjectileTrailVisualDefinitions.Frames
-            .Select(frame => (int)unchecked((ushort)(frame + 4))).Concat(new[] { (int)ProjectileTrailDefinitions.Empty,
-                ProjectileTrailDefinitions.LeftIce, ProjectileTrailDefinitions.RightIce, ProjectileTrailDefinitions.Wave,
-                ProjectileTrailDefinitions.Missile }).Distinct().ToArray(),
-        ("ProjectileFrameBindingCatalog", "Resolve", "instructionPointer") => SamusProjectileRecordDefinitions.TimedRecordAddresses
-            .Select(pointer => (int)pointer).ToArray(),
-        ("ProjectileSpriteCatalog", "Frame", "id") => ProjectileSpriteDefinitions.NativePointers.Select(pointer => (int)pointer).ToArray(),
-        ("RoomFxLayer3TilemapCatalog", "Resolve", "type") => RoomFxLayer3TilemapFormat.Types.Select(type => (int)type).ToArray(),
-        ("RoomFxPaletteBlendCatalog", "Apply", "selection") => RoomFxPaletteBlendDefinitions.Ids.Select(id => (int)id).Append(0).ToArray(),
-        ("RoomCharacterAtlasCatalog", "Get", "sourceAddress") => TilesetSources(definition => definition.CharacterAddress),
-        ("RoomMetatileCatalog", "Get", "sourceAddress") => TilesetSources(definition => definition.BlockDefinitionsAddress),
-        ("RoomStaticPaletteCatalog", "Get", "sourceAddress") => TilesetSources(definition => definition.PaletteAddress),
-        ("AreaMapPresentationCatalog" or "IGameplayPresentationContent", "Resolve", "asset") =>
-            [(int)VramAssetId.StandardHudTiles, (int)VramAssetId.KraidBg3RestoreQuarter0,
-             (int)VramAssetId.KraidBg3RestoreQuarter1, (int)VramAssetId.KraidBg3RestoreQuarter2,
-             (int)VramAssetId.KraidBg3RestoreQuarter3, (int)VramAssetId.EscapeTimerFirstTiles,
-             (int)VramAssetId.EscapeTimerSecondTiles],
-        ("RoomBackgroundTilemapCatalog", "Get", "sourceAddress") => RoomBackgroundTilemapSources.All.ToArray(),
-        ("RoomVisualLayoutCatalog", "Get", "sourceAddress") => RoomVisualLayoutSourceDefinitions.All.ToArray(),
-        ("RoomLevelStreamCatalog", "Get", "sourceAddress") => RoomVisualLayoutSourceDefinitions.All.ToArray(),
-        ("MotherBrainSpecialSpriteArtworkCatalog", "Get", "sourceAddress") => MotherBrainSpecialSpriteArtworkDefinitions.All
-            .Select(sheet => sheet.SourceAddress).ToArray(),
-        ("EnemyTileArtworkCatalog", "LoadTo" or "LoadPaletteTo", "definitionPointer") => EnemyTileSourceDefinitions.All
-            .Select(definition => (int)definition.DefinitionPointer).ToArray(),
-        ("EnemyProjectileSpritemapCatalog", "Get", "pointer") => EnemyProjectileSpritemapDefinitions.Frames
-            .Select(frame => (int)frame.Pointer).Append(EnemyProjectileSpritemapDefinitions.BlankSpritemap).ToArray(),
-        ("EnemyProjectileSpritemapCatalog", "GetProgramFrame", "operandAddress") => EnemyProjectilePresentationFrameSets.All
-            .SelectToArray(frame => (int)frame.OperandAddress),
+        ("MapSpriteSheet", "Draw", "id") => MapSpriteArtwork.FrameNames.Select(frame => (int)frame.Id).ToArray(),
+        ("PauseReserveTankPresentation", "Draw", "visual") => PauseReserveTankParts.Frames().Select(frame => (int)frame.Id).ToArray(),
+        ("TitleSpriteDrawing", "DrawSprite", "sprite") => TitleGraphicsFormat.Sprites.Select(sprite => (int)sprite).ToArray(),
+        // A drawer does not reveal its family: a pose qualifies when some intro family owns it.
+        ("CinematicSpriteSheet", "Draw", "pose") => IntroCaretSpriteDefinitions.Frames
+            .Concat(IntroNextPageArrowSpriteDefinitions.Frames)
+            .Concat(IntroMotherBrainSpriteDefinitions.Frames).Concat(IntroMotherBrainExplosionSpriteDefinitions.Frames)
+            .Concat(IntroDiscoveryActorSpriteDefinitions.Frames).Concat(IntroEggEffectSpriteDefinitions.Frames)
+            .Concat(IntroRinkaSpriteDefinitions.Frames).Concat(IntroScientistSpriteDefinitions.Frames)
+            .Select(frame => (int)frame.Pose).Distinct().ToArray(),
+        ("InstalledProjectileTrails", "Resolve", "frame") => [.. Enum.GetValues<SuperMetroid.Core.Samus.Projectiles.ProjectileTrailFrame>().Select(frame => (int)frame)],
+        ("InstalledXrayOverlays", "TankBlock", "tank") =>
+            [(int)SuperMetroid.Core.Rooms.RoomObjects.InWorldCollectibleKind.EnergyTank, (int)SuperMetroid.Core.Rooms.RoomObjects.InWorldCollectibleKind.MissileTank,
+                (int)SuperMetroid.Core.Rooms.RoomObjects.InWorldCollectibleKind.SuperMissileTank, (int)SuperMetroid.Core.Rooms.RoomObjects.InWorldCollectibleKind.PowerBombTank],
+        ("RoomFxLayer3Pages", "Resolve", "type") => RoomFxLayer3TilemapFormat.Types.Select(type => (int)type).ToArray(),
+        ("RoomFxBlendInks", "Inks", "selection") => RoomFxPaletteBlendDocumentRules.Ids.Select(id => (int)id).Append(0).ToArray(),
+        ("MotherBrainSpecialSpriteArtworkCatalog", "Get", "sheet") => MotherBrainSpecialSpriteSheetDefinitions.All
+            .Select(sheet => (int)sheet.Sheet).ToArray(),
+        ("EnemyTileSourceArtwork", "LoadTo", "definitionId") => EnemyTileSourceDefinitions.All
+            .Select(definition => (int)definition.DefinitionId).ToArray(),
+        ("EnemyTileSourceArtwork", "PaletteOf" or "TryGetPalette", "enemy") => EnemyTileSourceDefinitions.All
+            .Select(definition => (int)definition.DefinitionId).ToArray(),
+        ("EnemyProjectileSpritemapCatalog", "Get", "frame") => EnemyProjectileSpritemapDefinitions.FrameNames
+            .Select(name => (int)EnemyProjectileFrames.Identity(name)).ToArray(),
+        ("EnemyProjectileSpritemapCatalog", "GetProgramFrame", "frame") => EnemyProjectilePresentationFrameSets.All
+            .SelectToArray(frame => (int)frame.Frame),
+        // The Ceres elevator arrival's every pose has its installed picture (#2425).
+        ("EnemyProjectileSpritemapCatalog", "GetElevatorArrival", "pose") => EnemyProjectileSpritemapDefinitions.ElevatorArrivalFrameNames.Keys
+            .Select(pose => (int)pose).ToArray(),
+        // The import pictures every floor animation frame in every Ceres floor (#1536).
+        ("RoomFloorSheet", "Picture", "frame") => Enum.GetValues<CeresFloorActorPicture>().SelectToArray(frame => (int)frame),
+        // A form's message is one the message box shows, which the import pictures in every form it takes (#1536).
+        ("MessageBoxSheet", "Picture", "shown.Message") => GameplayMessageArtwork.Forms().Select(form => (int)form.Message).Distinct().ToArray(),
+        // Only the effects that show artwork are pictured (#1536, #1706): a liquid's surface and body, an atmosphere's
+        // picture (#2505).
+        ("RoomEffectPictures", "Liquid", "type") => Enum.GetValues<RoomFxType>()
+            .Where(type => RoomFxOverlayState.ShowsOnOverlay(type) && RoomFxTypes.ShowsLiquid(type))
+            .Select(type => (int)type).ToArray(),
+        ("RoomEffectPictures", "Atmosphere", "type") => Enum.GetValues<RoomFxType>()
+            .Where(type => RoomFxOverlayState.ShowsOnOverlay(type) && !RoomFxTypes.ShowsLiquid(type))
+            .Select(type => (int)type).ToArray(),
+        // A sky is installed for each variant some retail room state's scrolling-sky room main reads (#1536).
+        ("InstalledRoomArtwork", "Sky", "sky") => RetailRooms.All.SelectMany(RoomStateLists.GetStates)
+            .Select(state => state.MainBehavior).Where(RoomBehaviorPictureDefinitions.MainSkies.ContainsKey)
+            .Select(main => RoomBehaviorPictureDefinitions.MainSkies[main])
+            .Select(sky => (int)sky).Distinct().ToArray(),
         // Contains is deliberately absent: querying an unowned ID is valid and
         // returns false rather than looking up missing artwork.
         _ => null,
     };
 
-    /// <summary>Enumerates every suit and shade pointer across the four full-body palette animation families.</summary>
-    private static int[] FullBodyPointers() =>
-        new[] { SamusFullBodyCycleFamily.SpeedBooster, SamusFullBodyCycleFamily.ScrewAttack,
-            SamusFullBodyCycleFamily.StoredShine, SamusFullBodyCycleFamily.ActiveShinespark }
-        .SelectMany(family => Enumerable.Range(0, SamusFullBodyCycleColorFormat.SuitCount)
-            .SelectMany(suit => Enumerable.Range(0, SamusFullBodyCycleColorFormat.ShadesPerSuit)
-                .Select(shade => (int)SamusFullBodyCycleColorFormat.Pointer(family, suit, shade))))
-        .Distinct().ToArray();
-
-    /// <summary>Collects distinct cartridge source addresses from the closed room tileset definitions.</summary>
-    private static int[] TilesetSources(Func<TilesetDefinition, int> select) => Enumerable.Range(0, RoomTilesetDefinitions.Count)
-        .Select(index => select(RoomTilesetDefinitions.Get((byte)index))).Distinct().ToArray();
+    /// <summary>Returns audited finite named identities for a presentation call, or null when no closed set applies.</summary>
+    internal static string[]? GetNames(string type, string method, string parameter) => new PresentationParameter(type, method, parameter) switch
+    {
+        ("RoomLevelArtworks", "Get", "level.Name") or ("InstalledRoomLevelStreams", "Get" or "DoorBlocks", "level.Name") =>
+            RoomVisualLayoutSourceDefinitions.All.Select(level => level.Name).ToArray(),
+        // A spawned object draws a frame some spawner's objects show: on its spawner's own sheet, on a set's shared sheet
+        // with every encounter's own frames and every common spawner's objects, or on a sheet of its own (#1536). A picture
+        // of an artwork sequence's step is named after its frame; a constant naming one is not owned here.
+        ("SpawnedObjectSheet", "Frame" or "ShowsNothing", "picture") => SpawnedObjectSheetComposer.FrameNames(SpawnedObjectOwner.Shared,
+                SpawnedObjectFrameDefinitions.ByEnemy.Keys.Concat(EncounterFrameDefinitions.ByEnemy.Keys).Distinct(),
+                SpawnedObjectFrameDefinitions.SharedByEnemy.Keys, CommonSpawners.All)
+            .Concat(SpawnedObjectFrameDefinitions.BySheet.Keys.SelectMany(owner => SpawnedObjectSheetComposer.FrameNames(owner, [], [], [])))
+            .Distinct(StringComparer.Ordinal).ToArray(),
+        _ => null,
+    };
 }

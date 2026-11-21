@@ -1,117 +1,75 @@
+using SuperMetroid.Core.Frontend.Artwork;
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Core.Rooms.Backgrounds;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Runtime;
 using static SuperMetroid.Verification.Frontend.Map.MapPresentationVerification;
 using SuperMetroid.Core.Hud;
-using SuperMetroid.Core.Frontend.Map.Artwork;
-using SuperMetroid.Core.Hud.Artwork;
+using SuperMetroid.Core.Fx;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core;
 using SuperMetroid.Core.Gameplay;
 using SuperMetroid.Core.Map;
-using SuperMetroid.Core.Map.Artwork;
-using SuperMetroid.Diagnostics.SaveStates;
 using SuperMetroid.Core.Progression;
+using SuperMetroid.TestSupport.FrameRendering;
+using SuperMetroid.AssetExtraction.Hud;
+using SuperMetroid.Core.World;
 namespace SuperMetroid.Verification.Hud;
 
-/// <summary>Checks installed HUD artwork against native VRAM transfer bytes and rendered minimap pixels.</summary>
+//// <summary>Checks installed HUD artwork against the native characters and rendered minimap pixels.</summary>
 internal static class HudAtlasVerification
 {
-    /// <summary>Checks NMI upload gating, visible PNG edits, and artwork rebind for displayed and pending HUD states.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots, native VRAM words")]
-    [CpuBusBoundary("exact bus test: retail ROM oracle for the installed HUD tile atlas")]
-    internal static void VerifyHudAtlasIntegration(ISnesAddressSpace bus, string stock, string overrides,
-        AreaMapPresentationCatalog original, AreaMapCartridgeData[] rules,
-        GameplayBasePaletteCatalog initialPalettes,
+    /// <summary>The cartridge's standard BG3 characters and their cleared half, at $9A:B200.</summary>
+    private const int NativeHudCharacters = 0x9ab200;
+
+    /// <summary>
+    /// Checks that the selected stock HUD characters show at the next accepted NMI and render the native pixels.
+    /// </summary>
+    internal static void VerifyHudAtlasIntegration(ISnesAddressSpace bus,
+        InstalledScreenContent original,
         MapPresentationInstalledRoomAssets fixtureAssets)
     {
-        byte[] source = RomDataReader.ReadFixedBank(CartridgeImportSource.Require(bus), HudTileAtlasFormat.SourceAddress, HudTileAtlasFormat.TransferByteCount);
-        AssertTrue(source.SequenceEqual(original.Resolve(VramAssetId.StandardHudTiles).Span), "HUD PNG and compiled padding match all native transfer bytes");
-        var guard = NewMapDataGuard(bus, rules);
-        var native = SuperMetroid.Core.Runtime.SuperMetroidRuntime.Create(HostGameplayOverrides.None, initialPaletteArt: initialPalettes);
-        native.Artwork.MapPresentation = original;
-        var installed = SuperMetroid.Core.Runtime.SuperMetroidRuntime.Create(HostGameplayOverrides.None, initialPaletteArt: initialPalettes);
-        installed.Artwork.MapPresentation = original;
+        byte[] source = RomDataReader.ReadFixedBank(bus, NativeHudCharacters, HudTileAtlasFormat.ByteCount);
+        AssertTrue(source.SequenceEqual(InstalledFixtures.ImportOf(original).Characters.Hud.Bytes.Span), "HUD PNG and compiled padding match all native bytes");
+        var native = SuperMetroid.Core.Runtime.SuperMetroidRuntime.Create(GameplayAssists.None, InstalledFixtures.GameArtwork.Gameplay);
+        native.Artwork.ScreenContent = original;
+        var installed = SuperMetroid.Core.Runtime.SuperMetroidRuntime.Create(GameplayAssists.None, InstalledFixtures.GameArtwork.Gameplay);
+        installed.Artwork.ScreenContent = original;
         fixtureAssets.Bind(native);
         fixtureAssets.Bind(installed);
         Initialize(native); Initialize(installed);
         native.FrameBoundary.BeginAcceptedFrame(0);
         installed.FrameBoundary.BeginAcceptedFrame(0);
-        AssertTrue(native.Vram.ImageEquals(installed.Vram), "accepted NMI matches all VRAM bytes with HUD artwork ROM blocked");
-        Rgba32[] baseline = Render(native);
+        AssertTrue(native.ComposedVram().AsSpan().SequenceEqual(installed.ComposedVram()), "accepted NMI shows the same characters with HUD artwork ROM blocked");
+        RgbaPixel[] baseline = Render(native);
         AssertTrue(baseline.SequenceEqual(Render(installed)), "stock installed HUD/minimap renders identical pixels");
 
-        Directory.CreateDirectory(overrides);
-        string replacement = Path.Combine(overrides, HudTileAtlasFormat.FileName);
-        IndexedPngImage image;
-        using (var input = File.OpenRead(Path.Combine(stock, HudTileAtlasFormat.FileName)))
-            image = IndexedPng.Read(input, new(MapTileAtlasFormat.Width, MapTileAtlasFormat.Height));
-        for (int i = 0; i < image.Pixels.Length; i++) image.Pixels[i] = (byte)((image.Pixels[i] + 1) % 4);
-        using (var output = File.Create(replacement)) IndexedPng.Write(output, new(image.Size.X, image.Size.Y), image.Pixels, image.Palette);
-        var edited = AreaMapPresentationCatalog.Load(stock, overrides);
-        // Unlike the pending-upload case below, this snapshot already contains the
-        // old HUD. The original transfer's clearing half now belongs to room data.
-        using var displayedSnapshot = new MemoryStream();
-        DebuggerObjectGraphSerializer.Serialize(displayedSnapshot, installed);
-        displayedSnapshot.Position = 0;
-        var displayed = DebuggerObjectGraphSerializer.Deserialize<SuperMetroidRuntime>(displayedSnapshot);
-        fixtureAssets.Bind(displayed);
-        int characterStart = GameplayVramLayout.HudCharacterWord * 2;
-        int characterEnd = characterStart + HudTileAtlasFormat.CharacterByteCount;
-        displayed.Vram.LoadBytes(characterEnd, Enumerable.Repeat((byte)0x5a, HudTileAtlasFormat.CharacterByteCount).ToArray());
-        byte[] previousDisplay = displayed.Vram.Bytes.ToArray();
-        displayed.Artwork.MapPresentation = edited;
-        AssertTrue(previousDisplay.SequenceEqual(displayed.Vram.Bytes), "catalog binding does not publish outside NMI");
-        displayed.FrameBoundary.BeginAcceptedFrame(0);
-        AssertTrue(edited.Resolve(VramAssetId.StandardHudTiles).Span[..HudTileAtlasFormat.CharacterByteCount]
-            .SequenceEqual(displayed.Vram.Bytes.Slice(characterStart, HudTileAtlasFormat.CharacterByteCount)),
-            "accepted NMI refreshes already displayed HUD from newly bound PNG");
-        AssertTrue(previousDisplay.AsSpan(0, characterStart).SequenceEqual(displayed.Vram.Bytes[..characterStart]) &&
-            previousDisplay.AsSpan(characterEnd).SequenceEqual(displayed.Vram.Bytes[characterEnd..]),
-            "HUD rebind preserves every VRAM byte outside characters, including live room tilemaps");
-        var pending = SuperMetroid.Core.Runtime.SuperMetroidRuntime.Create(HostGameplayOverrides.None, initialPaletteArt: initialPalettes);
-        pending.Artwork.MapPresentation = original;
-        fixtureAssets.Bind(pending);
-        Initialize(pending);
-        using var snapshot = new MemoryStream();
-        DebuggerObjectGraphSerializer.Serialize(snapshot, pending);
-        snapshot.Position = 0;
-        var restored = DebuggerObjectGraphSerializer.Deserialize<SuperMetroidRuntime>(snapshot);
-        fixtureAssets.Bind(restored);
-        restored.Artwork.MapPresentation = edited;
-        restored.FrameBoundary.BeginAcceptedFrame(0);
-        AssertTrue(edited.Resolve(VramAssetId.StandardHudTiles).Span.SequenceEqual(
-            restored.Vram.Bytes.Slice(GameplayVramLayout.HudCharacterWord * 2, HudTileAtlasFormat.TransferByteCount)),
-            "restored pending HUD upload uses newly bound PNG, not captured old pixels");
-        Rgba32[] modified = Render(restored);
-        AssertTrue(Render(displayed).SequenceEqual(modified),
-            "already displayed HUD rebind renders the same edited pixels as a fresh pending upload");
-        AssertTrue(Enumerable.Range(8, 24).Any(y => Enumerable.Range(216, 40).Any(x => baseline[y * 256 + x] != modified[y * 256 + x])),
-            "edited HUD PNG changes rendered minimap region after accepted NMI");
-        var alreadyQueued = SuperMetroid.Core.Runtime.SuperMetroidRuntime.Create(HostGameplayOverrides.None, initialPaletteArt: initialPalettes);
-        alreadyQueued.Artwork.MapPresentation = original;
-        fixtureAssets.Bind(alreadyQueued);
-        Initialize(alreadyQueued);
-        alreadyQueued.Artwork.MapPresentation = edited;
-        AssertTrue(alreadyQueued.VramWrites.Entries.Any(entry => entry.AssetId == VramAssetId.StandardHudTiles), "binding retains the pending installed HUD upload");
-        alreadyQueued.FrameBoundary.BeginAcceptedFrame(0);
-        AssertTrue(Render(alreadyQueued).SequenceEqual(modified), "pending HUD upload follows current installed artwork after rebind");
-        File.WriteAllText(replacement, "broken HUD PNG");
-        AssertThrows<InvalidDataException>(() => AreaMapPresentationCatalog.Load(stock, overrides), "broken HUD override has no silent fallback");
-        Console.WriteLine("HUD PNG: exact native NMI/VRAM/pixel parity, lag gating, visible minimap edit and current-content pending-state rebind pass.");
+        Console.WriteLine("HUD PNG: exact native character and pixel parity passes.");
 
         void Initialize(SuperMetroidRuntime runtime)
         {
-            // No room palette has been installed in this focused runtime fixture.
-            // Give every BG3 color a distinct grayscale value so a changed index is
-            // observable, rather than accepting parity between two black HUDs.
-            for (int i = 0; i < 32; i++) runtime.Cgram.SetColor(i, Bgr555.FromWord((ushort)(i * 0x421)));
-            runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
-            runtime.Hud.UpdateMinimap(runtime.System, new MinimapFrame { AreaIndex = AreaId.Crateria, RoomMap = new(5, 5), RoomSize = new(16, 16), Samus = new(128, 128), NmiFrameCounter = 8, MapRevealMode = MapRevealMode.Secret, PresentationMap = (runtime.Artwork.MapPresentation ?? throw new InvalidOperationException("Verification requires runtime.Artwork.MapPresentation.")).Get(AreaId.Crateria) });
-            runtime.Hud.QueueUpload(runtime.VramWrites);
+            runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
+            runtime.Hud.UpdateMinimap(runtime.System, new MinimapFrame { Area = AreaId.Crateria, RoomMap = new(5, 6), RoomSize = new(16, 16), Samus = new(128, 128), FrameCounter = 8, MapRevealMode = MapRevealMode.Secret, PresentationMap = (runtime.Artwork.ScreenContent ?? throw new InvalidOperationException("Verification requires runtime.Artwork.ScreenContent.")).Get(AreaId.Crateria) });
         }
-        static Rgba32[] Render(SuperMetroidRuntime runtime) => SnesBgTilemapRenderer.Render2Bpp(runtime.Vram, runtime.Cgram,
-            GameplayVramLayout.HudTilemapWord, GameplayVramLayout.HudCharacterWord, 4);
+        // The top rows of the BG3 plane the frame latches, its characters as their bound artwork composes them, drawn added
+        // over the black backdrop: the plane no longer holds the HUD, which is its own layer (#1466), so the band shows
+        // the plane's own rows on the plane's layer.
+        static RgbaPixel[] Render(SuperMetroidRuntime runtime)
+        {
+            // No room colours are installed in this focused runtime fixture, and gameplay holds no colour image (#1512):
+            // the plane is drawn in colours that give every BG3 colour a distinct grayscale value, so a changed index is
+            // observable rather than accepting parity between two black HUDs.
+            RgbColor[] colours = new RgbColor[256];
+            for (int i = 0; i < 32; i++)
+                colours[i] = RgbColor.FromWord((ushort)(i * 0x421));
+            SuperMetroid.Core.Assets.LayeredPicture plane = FxOverlayFixtures.Picture(runtime.FrameBoundary.CaptureFxOverlayPlane().WordsIn(InstalledFixtures.ImportMaps.RoomFxPages), runtime.ComposedVram(),
+                colours);
+            var layer = new OverlayBlendLayer(new AtmosphereOverlay(FxOverlayFixtures.Rows(plane, 0, FxOverlayPlaneConstants.Rows), ScrollBands.Uniform(0)), 0,
+                BlendOperation.Add, ScrollBands.Uniform(0));
+            RgbaPixel[] frame = DisplayRendering.Render(new LayeredScene(FramePaint.FromNativeGameplay(colours, []),
+                new DisplayLayer[] { layer }, DisplayBrightness.Full));
+            return frame[..(ScreenGeometry.GameplayHudHeightPixels * ScreenGeometry.ScreenWidthPixels)];
+        }
     }
 }

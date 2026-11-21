@@ -1,12 +1,12 @@
 using SuperMetroid.Core.Input;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Enemies.Hibashi;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies.Hibashi;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -15,36 +15,38 @@ using SuperMetroid.Core.World;
 internal static class HibashiDefinitionsVerification
 {
     /// <summary>Exercises all 22 rising hitbox frames, both instruction programs through their terminal sleeps, and compiled mechanics lookup without allocations.</summary>
-    internal static void VerifyHibashiDefinitions(SuperMetroidAddressSpace rom)
+    internal static void VerifyHibashiDefinitions(CartridgeImportAddressSpace rom)
     {
         const int yOffsetTable = 0xa68dbb;
         const int yRadiusTable = 0xa68de7;
 
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        Action<RoomEnemySlot> initialize = HibashiBehavior.InitializeHibashi;
-        Action<RoomEnemySlot, int> applyFrame = enemies.HibashiBehavior.ApplyHibashiActivityFrame;
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        Action<RoomEnemyPlace> initialize = static place => place.InitializeAsPlaced(RoomEnemyFrameFixtures.StandaloneSamus());
+        Action<RoomEnemyPlace, HibashiEruptionStep> applyStep = enemies.HibashiBehavior.ApplyHibashiEruptionStep;
 
-        RoomEnemySlot graphics = enemies.SlotTable.Slots[0];
-        graphics.Bind(EnemyDefinitionId.Hibashi, graphics.Definition);
-        graphics.SetSpawnParameter2(0);
+        RoomEnemyPlace graphics = enemies.Places.InUpdateOrder[0];
+        graphics.SetSpawnParameter2(EnemyDefinitionId.Hibashi, 0);
+        graphics.Bind(EnemyDefinitionId.Hibashi, graphics.KeptDefinition);
         graphics.Position = graphics.Position.WithWholeY(0x0200);
         initialize(graphics);
-        RoomEnemySlot hitbox = enemies.SlotTable.Slots[1];
-        hitbox.Bind(EnemyDefinitionId.Hibashi, hitbox.Definition);
-        hitbox.SetSpawnParameter2(1);
+        RoomEnemyPlace hitbox = enemies.Places.InUpdateOrder[1];
+        hitbox.SetSpawnParameter2(EnemyDefinitionId.Hibashi, 1);
+        hitbox.Bind(EnemyDefinitionId.Hibashi, hitbox.KeptDefinition);
         hitbox.Position = hitbox.Position.WithWholeY(graphics.Position.Y.Whole);
         initialize(hitbox);
 
-        for (int frameIndex = 0; frameIndex < 22; frameIndex++)
+        HibashiEruptionStep[] steps = HibashiAnimationsToolingConstants.EruptionSteps();
+        AssertEqual(22, steps.Length, "Hibashi eruption steps");
+        for (int frameIndex = 0; frameIndex < steps.Length; frameIndex++)
         {
-            HibashiActivityDefinition frame = HibashiDefinitions.ActivityFrame(frameIndex);
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((yOffsetTable + frameIndex * 2)), frame.YOffset,
+            HibashiEruptionStep frame = steps[frameIndex];
+            AssertEqual(rom.ReadCartridgeWord((yOffsetTable + frameIndex * 2)), frame.YOffset,
                 $"Hibashi Y offset {frameIndex}");
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((yRadiusTable + frameIndex * 2)), frame.YRadius,
+            AssertEqual(rom.ReadCartridgeWord((yRadiusTable + frameIndex * 2)), frame.YRadius,
                 $"Hibashi Y radius {frameIndex}");
 
             hitbox.Radius = hitbox.Radius.WithX(0);
-            applyFrame(graphics, frameIndex);
+            applyStep(graphics, frame);
             AssertEqual(unchecked((ushort)(0x0200 - frame.YOffset)), hitbox.Position.Y.Whole,
                 $"Hibashi production Y position {frameIndex}");
             AssertEqual(frame.YRadius, hitbox.Radius.Y,
@@ -53,53 +55,51 @@ internal static class HibashiDefinitionsVerification
                 $"Hibashi production X radius {frameIndex}");
         }
 
-        AssertThrows<ArgumentOutOfRangeException>(() => HibashiDefinitions.ActivityFrame(-1),
-            "Hibashi negative activity index");
-        AssertThrows<ArgumentOutOfRangeException>(() => HibashiDefinitions.ActivityFrame(22),
-            "Hibashi activity index beyond authored table");
-        AssertThrows<ArgumentOutOfRangeException>(() => applyFrame(graphics, 22),
-            "Hibashi production activity index beyond authored table");
 
         var shownSpritemaps = new HashSet<ushort>();
-        var programSystem = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        Action<RoomEnemySlot> initializeProgram = HibashiBehavior.InitializeHibashi;
+        var programSystem = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        Action<RoomEnemyPlace> initializeProgram = static place => place.InitializeAsPlaced(RoomEnemyFrameFixtures.StandaloneSamus());
 
-        RoomEnemySlot programGraphics = programSystem.SlotTable.Slots[0];
-        programGraphics.Bind(EnemyDefinitionId.Hibashi, programGraphics.Definition);
-        programGraphics.Bind(programGraphics.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = 0xa6 });
-        programGraphics.SetSpawnParameter2(0);
+        RoomEnemyPlace programGraphics = programSystem.Places.InUpdateOrder[0];
+        programGraphics.SetSpawnParameter2(EnemyDefinitionId.Hibashi, 0);
+        programGraphics.Bind(EnemyDefinitionId.Hibashi, programGraphics.KeptDefinition);
+        programGraphics.Bind(programGraphics.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
         programGraphics.Position = programGraphics.Position.WithWhole(new(0x0180, 0x0200));
         initializeProgram(programGraphics);
 
-        RoomEnemySlot programHitbox = programSystem.SlotTable.Slots[1];
-        programHitbox.Bind(EnemyDefinitionId.Hibashi, programHitbox.Definition);
-        programHitbox.Bind(programHitbox.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = 0xa6 });
-        programHitbox.SetSpawnParameter2(1);
+        RoomEnemyPlace programHitbox = programSystem.Places.InUpdateOrder[1];
+        programHitbox.SetSpawnParameter2(EnemyDefinitionId.Hibashi, 1);
+        programHitbox.Bind(EnemyDefinitionId.Hibashi, programHitbox.KeptDefinition);
+        programHitbox.Bind(programHitbox.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
         programHitbox.Position = programHitbox.Position.WithWhole(programGraphics.Position.Whole);
         initializeProgram(programHitbox);
 
         // A second geyser erupting in lockstep: its eruption sound is queued in the same frame.
-        RoomEnemySlot twinGraphics = programSystem.SlotTable.Slots[2];
-        twinGraphics.Bind(EnemyDefinitionId.Hibashi, twinGraphics.Definition);
-        twinGraphics.Bind(twinGraphics.EnemyDefinitionPointer, programGraphics.Definition);
-        twinGraphics.SetSpawnParameter2(0);
+        RoomEnemyPlace twinGraphics = programSystem.Places.InUpdateOrder[2];
+        twinGraphics.SetSpawnParameter2(EnemyDefinitionId.Hibashi, 0);
+        twinGraphics.Bind(EnemyDefinitionId.Hibashi, twinGraphics.KeptDefinition);
+        twinGraphics.Bind(twinGraphics.HeldOccupant().DefinitionId, programGraphics.KeptDefinition);
         twinGraphics.Position = twinGraphics.Position.WithWhole(new(448, 512));
         initializeProgram(twinGraphics);
-        RoomEnemySlot twinHitbox = programSystem.SlotTable.Slots[3];
-        twinHitbox.Bind(EnemyDefinitionId.Hibashi, twinHitbox.Definition);
-        twinHitbox.Bind(twinHitbox.EnemyDefinitionPointer, programGraphics.Definition);
-        twinHitbox.SetSpawnParameter2(1);
+        RoomEnemyPlace twinHitbox = programSystem.Places.InUpdateOrder[3];
+        twinHitbox.SetSpawnParameter2(EnemyDefinitionId.Hibashi, 1);
+        twinHitbox.Bind(EnemyDefinitionId.Hibashi, twinHitbox.KeptDefinition);
+        twinHitbox.Bind(twinHitbox.HeldOccupant().DefinitionId, programGraphics.KeptDefinition);
         twinHitbox.Position = twinHitbox.Position.WithWhole(twinGraphics.Position.Whole);
         initializeProgram(twinHitbox);
 
         object?[] graphicsArguments =
-            [programGraphics, null, null, Position16<RoomPixels>.Zero, SnesButton.None];
+            [programGraphics, null, null, Position16<RoomPixels>.Zero, default(GameplayAction)];
         object?[] hitboxArguments =
-            [programHitbox, null, null, Position16<RoomPixels>.Zero, SnesButton.None];
+            [programHitbox, null, null, Position16<RoomPixels>.Zero, default(GameplayAction)];
         object?[] twinGraphicsArguments =
-            [twinGraphics, null, null, Position16<RoomPixels>.Zero, SnesButton.None];
+            [twinGraphics, null, null, Position16<RoomPixels>.Zero, default(GameplayAction)];
         object?[] twinHitboxArguments =
-            [twinHitbox, null, null, Position16<RoomPixels>.Zero, SnesButton.None];
+            [twinHitbox, null, null, Position16<RoomPixels>.Zero, default(GameplayAction)];
+
+        // Both flames erupt, as their AI starts the eruption it plays (#2439).
+        foreach (int flame in (int[])[0, 2])
+            (programSystem.HibashiStates[flame] ?? throw new InvalidOperationException($"Verification requires programSystem.HibashiStates[{flame}].")).Action = HibashiAction.Active;
 
         // The visible stream needs 59 actor frames through its final cue; the margin proves both actors stay asleep.
         for (int frame = 0; frame < 70; frame++)
@@ -112,32 +112,32 @@ internal static class HibashiDefinitionsVerification
             EnemyInstructionRunner.Process(twinHitboxArguments);
         }
         AssertTrue(shownSpritemaps.SetEquals(HibashiVisualDefinitionsTooling.Spritemaps()), "the Hibashi shows every authored pose");
-        AssertEqual(HibashiAnimations.Spritemaps(HibashiProgram.Graphics).Last(), programGraphics.SpritemapPointer,
+        AssertEqual(HibashiAnimationsTooling.Spritemaps(HibashiSegment.Flame).Last(), programGraphics.SpritemapPointer,
             "Hibashi finish retains the last graphics sprite");
         // $A6:8DAF queues per geyser: the contributed lowc movie's two geysers queue two (update 118,130).
-        SoundEffectId eruption = SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, HibashiDefinitions.EruptionSoundEffect);
+        SoundEffectId eruption = HibashiDefinitions.EruptionSoundEffect;
         AssertEqual(2, programSystem.Audio.SoundRequests.Count(request => request.SoundEffect == eruption),
             "each Hibashi graphics program queues its eruption sound");
-        AssertTrue((programSystem.HibashiStates[0] ?? throw new InvalidOperationException("Verification requires programSystem.HibashiStates[0].")).ActivityFinished,
-            "Hibashi graphics program publishes finished activity");
+        AssertEqual(HibashiAction.Finished, (programSystem.HibashiStates[0] ?? throw new InvalidOperationException("Verification requires programSystem.HibashiStates[0].")).Action,
+            "Hibashi graphics program finishes the eruption");
         AssertEqual((ushort)0, programHitbox.Radius.X,
             "Hibashi finished program clears hitbox X radius");
         AssertEqual((ushort)0, programHitbox.Radius.Y,
             "Hibashi finished program clears hitbox Y radius");
-        AssertTrue(programGraphics.Properties.HasAny(EnemyProperties.Invisible),
+        AssertTrue(programGraphics.Presence.HasAny(EnemyPresence.Hidden),
             "Hibashi finished program hides graphics actor");
-        AssertTrue(programHitbox.Properties.HasAny(EnemyProperties.IgnoreSamusCollision),
+        AssertTrue(programHitbox.Contact.HasAny(EnemyContact.IgnoresSamus),
             "Hibashi finished program disables collision actor");
         HibashiEnemyState graphicsState = programSystem.HibashiStates[0] ?? throw new InvalidOperationException("The Hibashi graphics part has no state.");
-        HibashiEnemyState hitboxState = programSystem.HibashiStates[1] ?? throw new InvalidOperationException("The Hibashi hitbox part has no state.");
-        AnimationProgramCursor<HibashiProgram> graphicsAsleep = graphicsState.Program;
-        AnimationProgramCursor<HibashiProgram> hitboxAsleep = hitboxState.Program;
+        HibashiCollisionPartState hitboxState = programSystem.HibashiCollisionPartStates[1] ?? throw new InvalidOperationException("The Hibashi hitbox part has no state.");
+        AnimationPlayback<HibashiSegment> graphicsAsleep = graphicsState.Playback;
+        AnimationPlayback<HibashiSegment> hitboxAsleep = hitboxState.Playback;
         EnemyInstructionRunner.Process(graphicsArguments);
         EnemyInstructionRunner.Process(hitboxArguments);
-        AssertEqual(graphicsAsleep, graphicsState.Program, "Hibashi graphics program sleeps after finishing");
-        AssertEqual(hitboxAsleep, hitboxState.Program, "Hibashi hitbox program sleeps on its one pose");
-        AssertEqual(HibashiProgram.Graphics, graphicsState.Program.Program, "Hibashi graphics part runs the eruption");
-        AssertEqual(HibashiProgram.Hitbox, hitboxState.Program.Program, "Hibashi hitbox part runs the collision-part animation");
+        AssertEqual(graphicsAsleep, graphicsState.Playback, "Hibashi graphics program sleeps after finishing");
+        AssertEqual(hitboxAsleep, hitboxState.Playback, "Hibashi hitbox program sleeps on its one pose");
+        AssertEqual(HibashiSegment.Flame, graphicsState.Playback.Animation.Phases[graphicsState.Playback.Place.Phase].Segment, "Hibashi graphics part runs the eruption");
+        AssertEqual(HibashiSegment.Hitbox, hitboxState.Playback.Animation.Phases[hitboxState.Playback.Place.Phase].Segment, "Hibashi hitbox part runs the collision-part animation");
         Suite(nameof(HibashiAnimationsVerification.VerifyHibashiAnimations), () => HibashiAnimationsVerification.VerifyHibashiAnimations(rom));
 
         Console.WriteLine(

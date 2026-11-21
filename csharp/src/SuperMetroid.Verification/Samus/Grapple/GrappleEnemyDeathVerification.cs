@@ -1,3 +1,5 @@
+using SuperMetroid.Core.Samus;
+using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.World;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Enemies.EnemyDropsVerification;
@@ -9,6 +11,7 @@ using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.AssetExtraction.Samus;
 namespace SuperMetroid.Verification.Samus.Grapple;
 
 using SuperMetroid.Verification.Harness;
@@ -17,7 +20,6 @@ using SuperMetroid.Verification.Harness;
 internal static class GrappleEnemyDeathVerification
 {
     /// <summary>Exercises the native kill route through its visible projectile animation and pickup conversion.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native OAM tables")]
     internal static void VerifyGrappleEnemyDeath()
     {
         Suite(nameof(VerifyGrappleDeathCleanupOrdinaryPoses), () => VerifyGrappleDeathCleanupOrdinaryPoses());
@@ -25,45 +27,44 @@ internal static class GrappleEnemyDeathVerification
         samus.Health = 50;
         samus.Position = samus.Position.WithWhole(new(220, 180));
         var fixture = CreateEnemyDropFixture(samus, [1]);
-        fixture.System.TileArtwork = InstalledFixtures.EnemyTiles;
+        // The fixture room loads no enemy set, so the session's first set stays loaded. Every room with enemies loads a set
+        // whose shared sheet holds their deaths and drops (#1513); load a retail room's, as entering it does.
+        SuperMetroid.TestSupport.RepositoryInstallation.Verification.SpawnedObjectFixtures.LoadSetDrawing(fixture.System, EnemyDefinitionId.Zeela);
         fixture.System.BossArtwork = InstalledFixtures.BossArtwork;
-        fixture.System.AreaArtwork = InstalledFixtures.AreaArtwork;
         SeedGrappleEnemyDeathRetailBanks(fixture.Bus);
-        const ushort header = 0x9000;
-        SeedEnemyDropChancePointer(fixture.Bus, header);
-        var enemy = fixture.System.SlotTable.Slots[0];
-        enemy.Bind((EnemyDefinitionId)header, enemy.Definition);
-        enemy.Bind(enemy.EnemyDefinitionPointer, default(RoomEnemyDefinition) with
+        SeedStandInDropper(fixture.Bus);
+        var enemy = fixture.System.Places.InUpdateOrder[0];
+        enemy.Bind(EnemyPlaceFixtures.StandIn, enemy.KeptDefinition);
+        enemy.Bind(enemy.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank with
         {
-            GrappleAiPointer = GrappleAiRoutine.Kill,
-            DeathAnimation = 4,
+            GrappleResponse = GrappleEnemyReaction.Kill,
+            DeathExplosion = EnemyDeathExplosion.Big,
         });
         enemy.Position = enemy.Position.WithWhole(new(100, 100));
         enemy.Radius = new(8, 8);
         enemy.Health = 500;
-        fixture.System.StepFrame(new RoomEnemyFrame { Camera = new(0, 0), TimeIsFrozen = true, Samus = samus, Level = fixture.Level });
-        var contact = fixture.System.GrappleBehavior.ResolveGrappleEndpoint(new(100, 100));
-        AssertEqual(GrappleEnemyReaction.Kill, contact.Reaction, "header selects grapple kill independently of enemy health");
+        fixture.System.StepStandaloneFrame(fixture.System.StandaloneFrame(fixture.Level) with { Camera = new(0, 0), TimeIsFrozen = true, Samus = samus });
+        GrappleEnemyCollision? contact = fixture.System.GrappleBehavior.ResolveGrappleEndpoint(new(100, 100));
+        AssertEqual<GrappleEnemyReaction?>(GrappleEnemyReaction.Kill, contact?.Reaction, "header selects grapple kill independently of enemy health");
         samus.Grapple.Phase = GrapplePhase.Firing;
-        fixture.System.StepFrame(new RoomEnemyFrame { Camera = new(0, 0), TimeIsFrozen = false, Samus = samus, Level = fixture.Level });
+        fixture.System.StepStandaloneFrame(fixture.System.StandaloneFrame(fixture.Level) with { Camera = new(0, 0), TimeIsFrozen = false, Samus = samus });
         var explosion = fixture.System.Projectiles.EnemyProjectiles.Single(p => p.IsActive);
         AssertEqual(RoomEnemyProjectileKind.EnemyDeathExplosion, explosion.Kind, "grapple kill creates the ordinary death actor");
         AssertEqual(1, fixture.System.RoomStatus.EnemiesKilled, "grapple death increments kill count once");
         AssertEqual(GrapplePhase.Dropped, samus.Grapple.Phase, "native death routine drops the active grapple");
         AssertEqual(100, explosion.Position.X.Whole, "death explosion preserves enemy X");
         AssertEqual(100, explosion.Position.Y.Whole, "death explosion preserves enemy Y");
-        AssertEqual((EnemyDefinitionId)header, explosion.EnemyHeaderPointer, "death actor retains drop-table identity");
+        AssertEqual(EnemyPlaceFixtures.StandIn, fixture.System.DeathsAndDrops.Explosions.Of(explosion).Dropper?.DefinitionId, "death actor retains drop-table identity");
         var spriteFrames = new HashSet<string>();
         bool sawPickup = false;
         bool heardDeath = false;
         for (int frame = 0; frame < 100; frame++)
         {
             fixture.System.StepEnemyProjectiles(fixture.Level, samus);
-            // This focused projectile pass publishes the death sound field; the
-            // full enemy-frame adapter forwards it to the queue with Max1.
-            heardDeath |= fixture.System.DeathsAndDrops.LastEnemyDeathSoundEffectLibrary2 ==
-                new SoundEffectId(SoundEffectLibrary.Library2, 9);
-            if (explosion.Variable0 == (ushort)EnemyPickupKind.SmallEnergy * 2)
+            // The death program queues its cry as the projectile pass runs it.
+            heardDeath |= fixture.System.Audio.LatestSound ==
+                EnemySound.EnemyKilled;
+            if (fixture.System.DeathsAndDrops.Pickups.Of(explosion) is { Kind: EnemyPickupKind.SmallEnergy })
             {
                 AssertEqual(31, frame, "small explosion uses the cartridge's complete 31-frame animation");
                 sawPickup = true;
@@ -82,11 +83,9 @@ internal static class GrappleEnemyDeathVerification
     }
 
     /// <summary>Reads a retail cartridge byte while seeding the focused synthetic death fixture.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for grapple enemy death")]
-    private static byte GrappleEnemyDeathRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
+    private static byte GrappleEnemyDeathRomByte(CartridgeImportAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
 
     /// <summary>Copies the retail enemy-projectile ($86) and sprite-map ($8D) banks into the synthetic cartridge.</summary>
-    [CpuBusBoundary("exact bus test: synthetic cartridge fixture copying retail banks $86 and $8D for grapple enemy death")]
     private static void SeedGrappleEnemyDeathRetailBanks(TestAddressSpace bus)
     {
         var retail = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
@@ -113,30 +112,28 @@ internal static class GrappleEnemyDeathVerification
             samus.Kinematics.Radius = samus.Kinematics.Radius.WithY(17);
             samus.Position = samus.Position.WithWhole(new(220, 100));
             var fixture = CreateEnemyDropFixture(samus, [1]);
-        fixture.System.TileArtwork = InstalledFixtures.EnemyTiles;
         fixture.System.BossArtwork = InstalledFixtures.BossArtwork;
-        fixture.System.AreaArtwork = InstalledFixtures.AreaArtwork;
-            var enemy = fixture.System.SlotTable.Slots[0];
-            enemy.Bind((EnemyDefinitionId)0x9000, enemy.Definition);
-            enemy.Bind(enemy.EnemyDefinitionPointer, default(RoomEnemyDefinition) with
+            var enemy = fixture.System.Places.InUpdateOrder[0];
+            enemy.Bind(EnemyPlaceFixtures.StandIn, enemy.KeptDefinition);
+            enemy.Bind(enemy.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank with
             {
-                GrappleAiPointer = GrappleAiRoutine.Kill,
+                GrappleResponse = GrappleEnemyReaction.Kill,
             });
             enemy.Position = enemy.Position.WithWhole(new(100, 100));
             enemy.Radius = new(8, 8);
             enemy.Health = 500;
-            fixture.System.StepFrame(new RoomEnemyFrame { Camera = new(0, 0), TimeIsFrozen = true, Samus = samus, Level = fixture.Level });
+            fixture.System.StepStandaloneFrame(fixture.System.StandaloneFrame(fixture.Level) with { Camera = new(0, 0), TimeIsFrozen = true, Samus = samus });
             fixture.System.GrappleBehavior.ResolveGrappleEndpoint(new(100, 100));
             samus.Grapple.Phase = GrapplePhase.Firing;
-            fixture.System.StepFrame(new RoomEnemyFrame { Camera = new(0, 0), TimeIsFrozen = false, Samus = samus, Level = fixture.Level });
+            fixture.System.StepStandaloneFrame(fixture.System.StandaloneFrame(fixture.Level) with { Camera = new(0, 0), TimeIsFrozen = false, Samus = samus });
             AssertEqual(GrapplePhase.Dropped, samus.Grapple.Phase, "enemy death queues drop while ordinary pose remains active");
-            var movementRoom = CreateRoom(new(32, 32), new ushort[32 * 32], new byte[32 * 32]);
-            var result = SamusGrappleMovement.Step(new SamusTerrain { Level = movementRoom }, samus, 0, 0);
-            AssertEqual(GrapplePhase.Inactive, result.Phase, $"reported ordinary pose {(int)pose:X2} completes grapple cleanup");
+            var movementRoom = CreateRoom(new(32, 32), new RoomTerrainBlock[32 * 32], new RoomBlockBehavior[32 * 32]);
+            var result = SamusGrappleMovement.StepAndCommit(new SamusTerrain { Level = movementRoom, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, samus, 0, 0, frameCounter: 0, enemyCollision: GrappleEnemyFixtures.NoEnemy);
+            AssertEqual(GrapplePhase.Inactive, result.Phase, $"reported ordinary pose {(int)SamusPoseNumbers.Number(pose):X2} completes grapple cleanup");
             AssertEqual(GrapplePhase.Inactive, samus.Grapple.Phase, "cleanup releases grapple ownership");
             AssertEqual(pose == SamusPoseId.StandingAimDiagonalDownRightPose ? pose : SamusPoseId.FacingRightNormalPose,
                 samus.Pose, "native dropped table selects aim or standing body");
-            AssertEqual(0, samus.Kinematics.YSpeed.Whole, "drop clears vertical speed");
+            AssertEqual(0, samus.Kinematics.VerticalVelocity.Speed.Whole, "drop clears vertical speed");
             AssertEqual(0, samus.HorizontalSpeed.BaseSpeed.Whole, "drop clears base horizontal speed");
         }
         Console.WriteLine("  Grapple enemy-death cleanup: reported 07->07, 51->01, and 01->01 routes pass.");

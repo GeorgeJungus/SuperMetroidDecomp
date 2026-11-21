@@ -3,21 +3,19 @@ using SuperMetroid.AssetExtraction.Installation;
 
 namespace SuperMetroid.AssetExtraction.Frontend.Ending;
 
-/// <summary>Selected ending/credits Mode-7, OBJ/BG artwork, compositions and palette animation.</summary>
+/// <summary>
+/// Selected ending scene backdrops. The ending's object maps and compositions are import data (#1638) and the turning floor's
+/// identity is its composed sheets' (#1555): the sprite sheets' identity covers the pictures composed from both.
+/// </summary>
 public static class EndingPresentationIdentity
 {
-    /// <summary>Captures named identities of the selected ending Mode-7, object, and palette content for installation/replay compatibility metadata.</summary>
-    /// <param name="mode7">Non-null selected ending Mode-7 artwork catalog.</param>
-    /// <param name="objects">Non-null selected ending OBJ/BG character and composition catalog.</param>
-    /// <param name="palettes">Non-null selected ending palette/animation catalog.</param>
-    /// <returns>A new ordinal-keyed dictionary mapping the three installation domain names to their decoded-content identity strings.</returns>
-    /// <remarks>Uses the supplied catalogs, including any already selected overrides; does not load files, retain catalog references, or conflate raw-file hashes with engine-build/cartridge provenance.</remarks>
-    public static IReadOnlyDictionary<string, string> Create(
-        EndingMode7ArtworkCatalog mode7, EndingObjectArtworkCatalog objects, EndingPaletteCatalog palettes) =>
+    /// <summary>Captures named identities of the selected ending object and backdrop content for installation/replay compatibility metadata.</summary>
+    /// <param name="backdrops">Non-null selected ending scene backdrops (#1544).</param>
+    /// <returns>A new ordinal-keyed dictionary mapping the backdrops' installation domain name to their decoded-content identity string.</returns>
+    /// <remarks>Uses the supplied catalogs; does not load files, retain catalog references, or conflate raw-file hashes with engine-build/cartridge provenance.</remarks>
+    public static IReadOnlyDictionary<string, string> Create(EndingBackdrops backdrops) =>
         new Dictionary<string, string>(StringComparer.Ordinal)
         {
-            [GameInstallationLayout.EndingMode7DirectoryName] = mode7.ContentIdentity,
-            [GameInstallationLayout.EndingObjectDirectoryName] = objects.ContentIdentity,
-            [GameInstallationLayout.EndingPaletteDirectoryName] = palettes.ContentIdentity,
+            [GameInstallationLayout.EndingBackdropDirectoryName] = backdrops.ContentIdentity,
         };
 }

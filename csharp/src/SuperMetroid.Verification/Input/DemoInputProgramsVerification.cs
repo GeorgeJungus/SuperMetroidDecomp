@@ -1,7 +1,6 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.TestSupport.SamusNativeCodecs;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Input;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 
@@ -22,83 +21,104 @@ internal static class DemoInputProgramsVerification
     };
 
     /// <summary>Every object and program matches bank $91.</summary>
-    internal static void VerifyDemoInputPrograms(SuperMetroidAddressSpace rom)
+    internal static void VerifyDemoInputPrograms(CartridgeImportAddressSpace rom)
     {
-        IImportCartridgeSource cartridge = CartridgeImportSource.Require(rom);
+        IImportCartridgeSource cartridge = rom;
         ushort Word(int address) => cartridge.ReadCartridgeWord(DemoInputListWords.ListBank | address);
 
-        AssertEqual(Enum.GetValues<DemoInputProgram>().Length, DemoInputNativeListAddresses.Entries.Length, "every typed demo-input program has a native entry");
-        foreach ((ushort header, DemoInputObjectDefinition definition) in DemoInputNativeListAddresses.Objects)
+        AssertEqual(Enum.GetValues<DemoInputRecordingId>().Length, DemoInputNativeListAddresses.Entries.Length, "every demo recording has a native entry");
+        AssertEqual((ushort)DemoInputInstruction.Delete, Word(DemoInputNativeListAddresses.TitleLeavingDeleteList),
+            "the title demonstrations' leave list is the delete alone, which DemoInputState.End stands for");
+        foreach ((ushort header, ushort frameBehavior, DemoInputRecordingId program) in DemoInputNativeListAddresses.Objects)
         {
             AssertEqual(DemoInputRomData.Routines.NoOp, Word(header), $"demo object $91:{header:X4} initializer");
-            AssertEqual(Word(header + 2), DemoInputNativeListAddresses.PreInstructionAddress(definition.PreInstruction), $"demo object $91:{header:X4} pre-instruction");
-            AssertEqual(Word(header + 4), DemoInputNativeListAddresses.Entry(definition.Program), $"demo object $91:{header:X4} list");
+            AssertEqual(Word(header + 2), frameBehavior, $"demo object $91:{header:X4} pre-instruction is the owner's first watch");
+            AssertEqual(Word(header + 4), DemoInputNativeListAddresses.Entry(program), $"demo object $91:{header:X4} list");
         }
 
-        Dictionary<ushort, DemoInputProgram> byEntry = DemoInputNativeListAddresses.Entries.ToDictionary(entry => entry.Entry, entry => entry.Program);
         int records = 0;
-        foreach ((DemoInputProgram program, ushort entry) in DemoInputNativeListAddresses.Entries)
+        foreach ((DemoInputRecordingId id, ushort entry) in DemoInputNativeListAddresses.Entries)
         {
-            var steps = DemoInputAnimations.Programs.Steps(program);
+            DemoRecording recording = DemoInputRecordings.Of(id);
+            DemoInputNativeLoopEntry? loop = DemoInputNativeListAddresses.LoopEntries.Where(candidate => candidate.Recording == id)
+                .Cast<DemoInputNativeLoopEntry?>().SingleOrDefault();
             ushort cursor = entry;
-            for (int index = 0; index < steps.Count; index++)
+            int index = 0;
+            while (true)
             {
-                string at = $"demo {program} step {index} at $91:{cursor:X4}";
-                var step = steps[index];
-                AssertEqual(cursor, DemoInputNativeListAddresses.Address(new AnimationProgramCursor<DemoInputProgram>(program, index)), $"{at}: native address");
-                if (cursor != entry && byEntry.TryGetValue(cursor, out DemoInputProgram next))
-                {
-                    var fallInto = AssertIs<AnimationProgramStep<DemoInputProgram, DemoInputFrame, DemoInputCue>.FallIntoStep>(step, $"{at}: runs on into the next authored list");
-                    AssertEqual(next, fallInto.Target, $"{at}: fall-through target");
-                    AssertEqual(steps.Count, index + 1, $"{at}: the fall-through ends the program");
-                    break;
-                }
+                string at = $"demo {id} input {index} at $91:{cursor:X4}";
+                if (loop is { } authored && cursor == authored.Entry)
+                    AssertEqual(authored.FirstRecord, index, $"{at}: the recording runs on into its loop's list at the loop's first input");
+                AssertEqual(cursor, DemoInputNativeListAddresses.Address(global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Input.DemoPlaybackPosition>([typeof(global::SuperMetroid.Core.Input.DemoInputRecordingId), typeof(int)], new object?[] { id, index })), $"{at}: native address");
                 ushort word = Word(cursor);
                 if (word < DemoInputListWords.RoutineWord)
                 {
-                    var show = AssertIs<AnimationProgramStep<DemoInputProgram, DemoInputFrame, DemoInputCue>.ShowStep>(step, $"{at}: input record");
-                    AssertEqual(word, show.Duration, $"{at}: duration");
-                    AssertEqual(Word(cursor + 2), (ushort)show.Frame.Held, $"{at}: held");
-                    AssertEqual(Word(cursor + 4), (ushort)show.Frame.NewlyPressed, $"{at}: newly pressed");
-                    cursor = unchecked((ushort)(cursor + DemoInputListWords.InputRecordBytes));
-                    records++;
+                    AssertTrue(index < recording.Inputs.Count, $"{at}: the recording holds this input");
+                    DemoInput input = recording.Inputs[index];
+                    ushort held = Word(cursor + 2), newlyPressed = Word(cursor + 4);
+                    AssertEqual(held, GameplayActionWordCodec.ToJoypadWord(input.Held), $"{at}: held");
+                    AssertEqual(newlyPressed, GameplayActionWordCodec.ToJoypadWord(input.NewlyPressed), $"{at}: newly pressed");
+                    // A run of identical consecutive records in the list is the one typed input (#2557): its duration is
+                    // theirs together, and the record map counts them.
+                    int duration = 0, run = 0;
+                    do
+                    {
+                        duration += Word(cursor);
+                        cursor = unchecked((ushort)(cursor + DemoInputListWords.InputRecordBytes));
+                        run++;
+                    }
+                    while (!(loop is { } runOn && cursor == runOn.Entry) && Word(cursor) < DemoInputListWords.RoutineWord
+                        && Word(cursor + 2) == held && Word(cursor + 4) == newlyPressed);
+                    AssertEqual(duration, input.Duration, $"{at}: duration");
+                    AssertEqual(run, DemoInputNativeListAddresses.RecordsOf(id, index), $"{at}: the native records the input stands for");
+                    index++;
+                    records += run;
                     continue;
                 }
+                AssertEqual(recording.Inputs.Count, index, $"{at}: the recording's inputs end where its list's do");
                 if (Routines.TryGetValue(word, out DemoInputCue cue))
                 {
-                    var cueStep = AssertIs<AnimationProgramStep<DemoInputProgram, DemoInputFrame, DemoInputCue>.CueStep>(step, $"{at}: routine");
-                    AssertEqual(cue, cueStep.Cue, $"{at}: routine cue");
-                    cursor = unchecked((ushort)(cursor + 2));
-                    continue;
+                    AssertEqual((ushort)DemoInputInstruction.Delete, Word(cursor + 2), $"{at}: the routine is followed by the delete");
+                    AssertEqual(DemoRecordingEnd.SignalsThenStops(cue), recording.End, $"{at}: the recording signals, then ends");
+                    break;
                 }
                 switch ((DemoInputInstruction)word)
                 {
                     case DemoInputInstruction.Goto:
-                        var goTo = AssertIs<AnimationProgramStep<DemoInputProgram, DemoInputFrame, DemoInputCue>.GoToStep>(step, $"{at}: goto");
-                        AssertEqual(byEntry[Word(cursor + 2)], goTo.Target, $"{at}: goto target");
-                        AssertEqual(steps.Count, index + 1, $"{at}: the goto ends the program");
+                        ushort target = Word(cursor + 2);
+                        int loopsFrom = target == entry ? 0
+                            : loop is { } own && target == own.Entry ? own.FirstRecord
+                            : throw new InvalidDataException($"{at}: goto ${target:X4} leaves the recording.");
+                        AssertEqual(recording.Inputs.Count - 1, loopsFrom, $"{at}: the recording loops its last input");
+                        AssertEqual(DemoRecordingEnd.HoldsLastInput, recording.End, $"{at}: the recording holds its last input");
                         break;
                     case DemoInputInstruction.Delete:
-                        AssertTrue(step is AnimationProgramStep<DemoInputProgram, DemoInputFrame, DemoInputCue>.StopStep, $"{at}: delete");
-                        AssertEqual(steps.Count, index + 1, $"{at}: the delete ends the program");
+                        AssertEqual(DemoRecordingEnd.Stops, recording.End, $"{at}: the recording ends");
                         break;
-                    case DemoInputInstruction.SetPreInstruction:
-                    case DemoInputInstruction.ClearPreInstruction:
+                    case DemoInputInstruction.SetFrameBehavior:
+                    case DemoInputInstruction.ClearFrameBehavior:
                     case DemoInputInstruction.DecrementTimerAndGoto:
                     case DemoInputInstruction.SetTimer:
                     default:
                         throw new InvalidDataException($"{at}: native word ${word:X4} has no typed form.");
                 }
+                break;
             }
         }
-        Console.WriteLine($"  Demo-input programs: {DemoInputNativeListAddresses.Objects.Length} objects and {DemoInputNativeListAddresses.Entries.Length} programs ({records} input records) match bank $91.");
+        AssertTrue(DemoInputNativeListAddresses.Runs.All(run => run.Input < DemoInputRecordings.Of(run.Recording).Inputs.Count),
+            "every authored run names an input of its recording");
+        // Every native duration matched above is at least one, so the playback's plain countdown reaches zero on every input;
+        // a recording refuses an input that would last no update (#2138).
+        AssertThrows<ArgumentException>(() => new DemoRecording([new DemoInput(GameplayAction.None, GameplayAction.None, 0)], DemoRecordingEnd.Stops),
+            "a recording refuses an input that lasts no update");
+        Console.WriteLine($"  Demo-input recordings: {DemoInputNativeListAddresses.Objects.Length} objects and {DemoInputNativeListAddresses.Entries.Length} recordings ({records} input records) match bank $91.");
     }
 
     /// <summary>Runs the demo-input program oracle.</summary>
     [VerificationCommand("--demo-input-programs")]
     internal static int DemoInputProgramsCommand()
     {
-        SuperMetroidAddressSpace rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        CartridgeImportAddressSpace rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         Suite(nameof(VerifyDemoInputPrograms), () => VerifyDemoInputPrograms(rom));
         return 0;
     }

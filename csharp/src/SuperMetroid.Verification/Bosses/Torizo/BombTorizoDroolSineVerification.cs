@@ -1,9 +1,10 @@
+using SuperMetroid.Core.Enemies.Projectiles;
 using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainNeckSineVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Bosses.Torizo;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Bosses.Torizo;
 using SuperMetroid.Verification.Enemies;
 using SuperMetroid.Verification.Harness;
@@ -13,10 +14,10 @@ using SuperMetroid.Core.World;
 internal static class BombTorizoDroolSineVerification
 {
     /// <summary>Checks both facing modes and native velocity table indexes for every drool random value.</summary>
-    internal static void VerifyBombTorizoDroolSine(SuperMetroidAddressSpace rom)
+    internal static void VerifyBombTorizoDroolSine(CartridgeImportAddressSpace rom)
     {
-        Action<RoomEnemySystem, RoomEnemySlot> spawn =
-            (enemies, torizo) => enemies.BombTorizoBehavior.Attacks.SpawnBombTorizoLowHealthDrool(torizo);
+        Action<RoomEnemySystem, RoomEnemyPlace> spawn =
+            (enemies, torizo) => enemies.TorizoBehavior.Attacks.SpawnBombTorizoLowHealthDrool(torizo.HeldOccupant(), torizo, torizo.RequireSpeciesState<TorizoEnemyState>());
 
         for (int random = byte.MinValue; random <= byte.MaxValue; random++)
         {
@@ -60,23 +61,23 @@ internal static class BombTorizoDroolSineVerification
 
     /// <summary>Spawns drool through production behavior with sine ROM reads forbidden and compares its velocity and origin to cartridge words.</summary>
     private static void VerifyBombTorizoDroolSpawn(
-        SuperMetroidAddressSpace rom,
-        Action<RoomEnemySystem, RoomEnemySlot> spawn,
+        CartridgeImportAddressSpace rom,
+        Action<RoomEnemySystem, RoomEnemyPlace> spawn,
         int random,
         ushort parameter1,
         int expectedIndex,
         string scenario)
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
         enemies.VerificationServices().NextRandom = new Queue<ushort>([0, unchecked((ushort)random)]).Dequeue;
 
-        RoomEnemySlot torizo = enemies.SlotTable.Slots[0];
+        RoomEnemyPlace torizo = enemies.Places.InUpdateOrder[0];
         torizo.Position = torizo.Position.WithWhole(new(0x0400, 0x0200));
-        enemies.BombTorizoBehavior.BindFixtureState(torizo, parameter1);
+        torizo.BindTorizoFixtureState(parameter1);
 
         spawn(enemies, torizo);
 
-        RoomEnemyProjectileSlot projectile = enemies.Projectiles.EnemyProjectiles[^1];
+        EnemyProjectile projectile = enemies.Projectiles.SpawnedInPlace(17);
         AssertTrue(projectile.IsActive,
             $"Bomb Torizo {scenario} random {random:X2} allocation");
         // $86:A621/$A628 index the sign-extended sine and negative-cosine tables with the
@@ -96,14 +97,13 @@ internal static class BombTorizoDroolSineVerification
     }
 
     /// <summary>Reads the pinned retail sine or negative-cosine word used solely as this verifier's oracle.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Bomb Torizo drool words")]
     private static ushort ReadBombTorizoDroolWord(
-        SuperMetroidAddressSpace rom,
+        CartridgeImportAddressSpace rom,
         int table,
         int wordOffset)
     {
         int address = table + wordOffset;
-        return CartridgeImportSource.Require(rom).ReadCartridgeWord(address);
+        return rom.ReadCartridgeWord(address);
     }
 
 
@@ -111,7 +111,7 @@ internal static class BombTorizoDroolSineVerification
     [VerificationCommand("--remaining-signed-sine-consumers")]
     internal static int RemainingSignedSineConsumersCommand()
     {
-        SuperMetroidAddressSpace rom =
+        CartridgeImportAddressSpace rom =
             SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         Suite(nameof(VerifyBombTorizoDroolSine), () => VerifyBombTorizoDroolSine(rom));
         Suite(nameof(VerifyMotherBrainNeckSine), () => VerifyMotherBrainNeckSine(rom));

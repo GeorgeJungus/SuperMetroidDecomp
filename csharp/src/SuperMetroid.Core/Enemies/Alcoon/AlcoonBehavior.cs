@@ -1,5 +1,4 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Alcoon.Artwork;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
@@ -7,15 +6,16 @@ using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Enemies.Alcoon;
 
-/// <summary>The Alcoon species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>The Alcoon species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class AlcoonBehavior : IEnemySpecies, IEnemyEntityFactory
+internal sealed class AlcoonBehavior : IEnemySpecies, IEnemyLoadedFactory<EnemySpawnSettings>
 {
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Alcoon];
 
     /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new AlcoonEntity(this, slot, common);
+    public EnemyOccupant CreateLoaded(RoomEnemyOccupant occupant, EnemySpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common,
+        EnemyPopulationSurroundings surroundings) => EnemyOccupant.Running(new AlcoonEntity(this, occupant, place, common, surroundings));
 
     /// <summary>Provides RNG for the randomized post-volley walk count.</summary>
     private readonly EnemyRoomBinding _room;
@@ -24,478 +24,409 @@ internal sealed class AlcoonBehavior : IEnemySpecies, IEnemyEntityFactory
     /// <summary>Spawns the three directed fireball variants.</summary>
     private readonly EnemyProjectileEngine _projectiles;
 
+    /// <summary>Receives the species' sound requests, each queued as the species makes it.</summary>
+    private readonly EnemyAudioQueue _audio;
+
     /// <summary>Connects Alcoon's per-room AI to collision, RNG, and projectile services.</summary>
-    internal AlcoonBehavior(EnemyRoomBinding room, EnemyTerrain terrain, EnemyProjectileEngine projectiles)
+    internal AlcoonBehavior(EnemyRoomBinding room, EnemyTerrain terrain, EnemyProjectileEngine projectiles, EnemyAudioQueue audio)
     {
+        _audio = audio;
         _room = room;
         _terrain = terrain;
         _projectiles = projectiles;
     }
 
     /// <summary>
-    /// Carries out one cue of the Alcoon's animations: spitting a fireball, starting to walk, or stepping. Starting to walk
-    /// always continues at the walk for the Alcoon's facing, and a step that meets a wall turns it round to the other walk.
+    /// Carries out one cue of the Alcoon's animations: spitting a fireball, starting to walk, or taking a stride. Starting to
+    /// walk always continues at the walk for the Alcoon's facing, and a stride that meets a wall turns it round to the other walk.
     /// </summary>
-    private AlcoonProgram? ApplyAlcoonCue(RoomEnemySlot slot, AlcoonEnemyState state, RoomLevelData? level, AlcoonCue cue)
+    private AnimationContinuation<AlcoonSegment>? ApplyAlcoonCue(RoomEnemyOccupant occupant, RoomEnemyPlace place, AlcoonEnemyState state, RoomLevelData level, AlcoonCue cue)
     {
-        switch (cue.Kind)
+        if (cue is AlcoonCue.Fire fire)
         {
-            case AlcoonCueKind.FireUpward:
-                SpawnAlcoonFireball(slot, yVelocityTableByteOffset: 0);
-                LastAlcoonSoundEffect = EnemySoundEffectDefinitions.AlcoonFireSound;
-                return null;
-            case AlcoonCueKind.FireHorizontally:
-                SpawnAlcoonFireball(slot, yVelocityTableByteOffset: 2);
-                LastAlcoonSoundEffect = EnemySoundEffectDefinitions.AlcoonFireSound;
-                return null;
-            case AlcoonCueKind.FireDownward:
-                SpawnAlcoonFireball(slot, yVelocityTableByteOffset: 4);
-                LastAlcoonSoundEffect = EnemySoundEffectDefinitions.AlcoonFireSound;
-                return null;
+            SpawnAlcoonFireball(occupant, place, state, fire.Launch);
+            _audio.QueueEnemySound(EnemySoundEffectDefinitions.AlcoonFireSound, priority: SoundRequestPriority.Normal);
+            return null;
+        }
+        AlcoonCueKind kind = ((AlcoonCue.Signal)cue).Kind;
+        switch (kind)
+        {
             case AlcoonCueKind.StartWalking:
                 return StartAlcoonWalking(state);
-            case AlcoonCueKind.Step:
-                if (!state.StepCounter.IsZero)
-                    state.StepCounter = state.StepCounter.Decrement().Remaining;
-                return MoveAlcoonHorizontally(slot, state, level);
+            case AlcoonCueKind.CompleteWalkCycle:
+                state.WalkCyclesBeforeVolley.Step();
+                return MoveAlcoonHorizontally(place, state, level);
             case AlcoonCueKind.Move:
-                return MoveAlcoonHorizontally(slot, state, level);
+                return MoveAlcoonHorizontally(place, state, level);
             default:
-                throw new InvalidOperationException($"Undefined {nameof(AlcoonCueKind)} {cue.Kind}.");
+                throw new InvalidOperationException($"Undefined {nameof(AlcoonCueKind)} {kind}.");
         }
     }
 
-    /// <summary>Maximum horizontal distance for activation, after the landing-height check.</summary>
-    private const ushort AlcoonEmergeXDistance = 80;
-    /// <summary>Distance from spawn that causes an emerged Alcoon to jump back underground.</summary>
-    private const ushort AlcoonHideXDistance = 112;
-    /// <summary>Guards the initializer's simulated ascent and floor search against invalid room geometry.</summary>
+    /// <summary>Guards the setup's simulated ascent and floor search against invalid room geometry.</summary>
     private const int AlcoonJumpSimulationLimit = 4096;
 
-
-
-    /// <summary>Ports <c>InitAI_Alcoon</c> at <c>$A8:DCCD</c>, including its floor search.</summary>
-    private void InitializeAlcoon(RoomEnemySlot slot, RoomLevelData? level)
+    /// <summary>Initializes the Alcoon, including its floor search.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal AlcoonEnemyState InitializeAlcoon(RoomEnemyPlace place, RoomLevelData level)
     {
-        if (level is null)
-        {
-            throw new InvalidOperationException(
-                "Alcoon initialization requires the room's collision layer to simulate its landing.");
-        }
+        var state = new AlcoonEnemyState(AlcoonAction.WaitingForSamus);
 
-        var state = new AlcoonEnemyState();
-        slot.SetSpeciesState(state, state.ClearWithRecord);
-
-        state.StepCounter = NativeCountdown.Start(0);
-        state.SpawnPosition = slot.Position.Whole;
-        slot.Properties = slot.Properties.With(EnemyProperties.ProcessInstructions);
-        state.Program = AnimationProgramCursor<AlcoonProgram>.Start(AlcoonProgram.WalkingLeft);
-        state.Function = AlcoonEnemyFunction.WaitingForSamus;
+        state.WalkCyclesBeforeVolley = UpdateCountdown.Ended();
+        state.SpawnPosition = place.Position.Whole;
+        place.Processing = place.Processing.With(EnemyProcessing.Animates);
+        state.Playback = new(AlcoonAnimations.StartingWith(AlcoonSegment.WalkingLeft), AnimationPlace.StartOfAnimation);
         SetupAlcoonJumpMovement(state);
 
-        // The original initializer really executes every half-pixel-accelerated ascent
+        // The setup really executes every half-pixel-accelerated ascent
         // step, then every collision-aware descent step. It ultimately restores only the
-        // whole Y coordinate; the collision-produced subposition deliberately survives.
+        // whole Y coordinate; where the collision left it within a pixel stays.
         int iterations = 0;
         do
         {
-            AddAlcoonYVelocity(slot, state);
+            AddAlcoonYVelocity(place, state);
             AccelerateAlcoonY(state);
-            GuardAlcoonJumpSimulation(++iterations, slot);
+            GuardAlcoonJumpSimulation(++iterations, place);
         }
-        while (state.Velocity.Y.WholePixels < 0);
+        while (state.VerticalVelocity.IsNegative);
 
         while (true)
         {
-            int displacement = state.Velocity.Y.RawValue;
-            if (_terrain.MoveEnemyVertically(level, slot, displacement))
+            SignedSixteenSixteen displacement = state.VerticalVelocity;
+            if (_terrain.MoveEnemyVertically(level, place, displacement))
                 break;
             AccelerateAlcoonY(state);
-            GuardAlcoonJumpSimulation(++iterations, slot);
+            GuardAlcoonJumpSimulation(++iterations, place);
         }
 
-        state.LandingPosition = slot.Position.Whole;
-        slot.Position = slot.Position.WithWholeY(state.SpawnPosition.Y);
+        state.LandingY = place.Position.Y.Whole;
+        place.Position = place.Position.WithWholeY(state.SpawnPosition.Y);
+        return state;
     }
 
-    /// <summary>Ports <c>MainAI_Alcoon</c> and all seven indirect targets.</summary>
+    /// <summary>Runs Alcoon for one update through all seven of its actions.</summary>
     private void RunAlcoonMain(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         AlcoonEnemyState state,
-        SamusState? samus,
-        RoomLevelData? level)
+        SamusState samus,
+        RoomLevelData level)
     {
-        switch (state.Function)
+        switch (state.Action)
         {
-            case AlcoonEnemyFunction.WaitingForSamus:
-                WaitForAlcoonActivation(slot, state, samus);
+            case AlcoonAction.WaitingForSamus:
+                WaitForAlcoonActivation(place, state, samus);
                 return;
-            case AlcoonEnemyFunction.EmergingRising:
-                RunAlcoonEmergingRise(slot, state);
+            case AlcoonAction.EmergingRising:
+                RunAlcoonEmergingRise(place, state);
                 return;
-            case AlcoonEnemyFunction.EmergingFalling:
-                RunAlcoonEmergingFall(slot, state, samus, level);
+            case AlcoonAction.EmergingFalling:
+                RunAlcoonEmergingFall(place, state, samus, level);
                 return;
-            case AlcoonEnemyFunction.WalkingAndFiring:
-                RunEmergedAlcoon(slot, state, samus, level);
+            case AlcoonAction.WalkingAndFiring:
+                RunEmergedAlcoon(place, state, samus, level);
                 return;
-            case AlcoonEnemyFunction.WaitingForFireAnimation:
+            case AlcoonAction.WaitingForFireAnimation:
                 return;
-            case AlcoonEnemyFunction.HidingRising:
-                RunAlcoonHidingRise(slot, state);
+            case AlcoonAction.HidingRising:
+                RunAlcoonHidingRise(place, state);
                 return;
-            case AlcoonEnemyFunction.HidingFalling:
-                RunAlcoonHidingFall(slot, state);
+            case AlcoonAction.HidingFalling:
+                RunAlcoonHidingFall(place, state);
                 return;
             default:
                 throw new InvalidDataException(
-                    $"Alcoon function {state.Function?.ToString() ?? "none"} is not translated.");
+                    $"Alcoon has no behaviour for action {state.Action}.");
         }
     }
 
     /// <summary>Starts Alcoon's jump when Samus nears its predicted landing point.</summary>
     private void WaitForAlcoonActivation(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         AlcoonEnemyState state,
-        SamusState? samus)
+        SamusState samus)
     {
-        if (samus is null)
-            throw new InvalidOperationException("Alcoon proximity AI requires the active Samus actor.");
-
-        if (EnemyMath.WrappedMagnitude(unchecked((ushort)(state.LandingPosition.Y - samus.Position.Y.Whole))) >= 32)
+        if (Math.Abs(state.LandingY - samus.Position.Y.Whole) >= AlcoonMotionDefinitions.EmergeYDistance)
             return;
 
-        ushort signedXDistance = unchecked((ushort)(samus.Position.X.Whole - slot.Position.X.Whole));
-        if (EnemyMath.WrappedMagnitude(signedXDistance) >= AlcoonEmergeXDistance)
+        int signedXDistance = samus.Position.X.Whole - place.Position.X.Whole;
+        if (Math.Abs(signedXDistance) >= AlcoonMotionDefinitions.EmergeXDistance)
             return;
 
         SetupAlcoonJumpMovement(state);
-        if (unchecked((short)signedXDistance) < 0)
+        if (signedXDistance < 0)
         {
-            state.Velocity = state.Velocity.WithWholeX(-2);
-            InstallAlcoonInstruction(slot, state, AlcoonProgram.AirborneLeftLookingUp);
+            state.WalkingDirection = AlcoonWalk.Left;
+            StartAlcoonAnimation(place, state, AlcoonSegment.AirborneLeftLookingUp);
         }
         else
         {
-            state.Velocity = state.Velocity.WithWholeX(2);
-            InstallAlcoonInstruction(slot, state, AlcoonProgram.AirborneRightLookingUp);
+            state.WalkingDirection = AlcoonWalk.Right;
+            StartAlcoonAnimation(place, state, AlcoonSegment.AirborneRightLookingUp);
         }
-        state.Function = AlcoonEnemyFunction.EmergingRising;
-        LastAlcoonSoundEffect = EnemySoundEffectDefinitions.AlcoonEmergeSound;
+        state.Action = AlcoonAction.EmergingRising;
+        _audio.QueueEnemySound(EnemySoundEffectDefinitions.AlcoonEmergeSound, priority: SoundRequestPriority.Normal);
     }
 
     /// <summary>Integrates the emerging ascent until vertical velocity ceases to be negative.</summary>
-    private static void RunAlcoonEmergingRise(RoomEnemySlot slot, AlcoonEnemyState state)
+    private static void RunAlcoonEmergingRise(RoomEnemyPlace place, AlcoonEnemyState state)
     {
-        AddAlcoonYVelocity(slot, state);
+        AddAlcoonYVelocity(place, state);
         AccelerateAlcoonY(state);
-        if (state.Velocity.Y.WholePixels < 0)
+        if (state.VerticalVelocity.IsNegative)
             return;
 
-        state.Function = AlcoonEnemyFunction.EmergingFalling;
-        InstallAlcoonInstruction(
-            slot,
+        state.Action = AlcoonAction.EmergingFalling;
+        StartAlcoonAnimation(
+            place,
             state,
-            state.Velocity.X.WholePixels < 0
-                ? AlcoonProgram.AirborneLeftLookingForward
-                : AlcoonProgram.AirborneRightLookingForward);
+            FacesLeft(state)
+                ? AlcoonSegment.AirborneLeftLookingForward
+                : AlcoonSegment.AirborneRightLookingForward);
     }
 
     /// <summary>Applies collision-aware descent, then chooses the initial walking direction toward Samus.</summary>
     private void RunAlcoonEmergingFall(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         AlcoonEnemyState state,
-        SamusState? samus,
-        RoomLevelData? level)
+        SamusState samus,
+        RoomLevelData level)
     {
-        if (samus is null)
-            throw new InvalidOperationException("Alcoon landing direction requires the active Samus actor.");
-        if (level is null)
-            throw new InvalidOperationException("Alcoon falling AI requires room collision data.");
-
-        int displacement = state.Velocity.Y.RawValue;
-        if (!_terrain.MoveEnemyVertically(level, slot, displacement))
+        SignedSixteenSixteen displacement = state.VerticalVelocity;
+        if (!_terrain.MoveEnemyVertically(level, place, displacement))
         {
             AccelerateAlcoonY(state);
             return;
         }
 
-        ushort signedXDistance = unchecked((ushort)(samus.Position.X.Whole - slot.Position.X.Whole));
-        if (unchecked((short)signedXDistance) < 0)
+        if (samus.Position.X.Whole < place.Position.X.Whole)
         {
-            state.Velocity = state.Velocity.WithWholeX(-2);
-            InstallAlcoonInstruction(slot, state, AlcoonProgram.WalkingLeft);
+            state.WalkingDirection = AlcoonWalk.Left;
+            StartAlcoonAnimation(place, state, AlcoonSegment.WalkingLeft);
         }
         else
         {
-            state.Velocity = state.Velocity.WithWholeX(2);
-            InstallAlcoonInstruction(slot, state, AlcoonProgram.WalkingRight);
+            state.WalkingDirection = AlcoonWalk.Right;
+            StartAlcoonAnimation(place, state, AlcoonSegment.WalkingRight);
         }
-        state.Function = AlcoonEnemyFunction.WalkingAndFiring;
-        state.StepCounter = NativeCountdown.Start(1);
+        state.Action = AlcoonAction.WalkingAndFiring;
+        state.WalkCyclesBeforeVolley = UpdateCountdown.Lasting(AlcoonWalkDefinitions.EmergedWalkCycles);
     }
 
     /// <summary>Maintains floor contact, starts a retreat at the spawn-distance limit, or begins a forward volley.</summary>
     private void RunEmergedAlcoon(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         AlcoonEnemyState state,
-        SamusState? samus,
-        RoomLevelData? level)
+        SamusState samus,
+        RoomLevelData level)
     {
-        if (samus is null)
-            throw new InvalidOperationException("Alcoon firing AI requires the active Samus actor.");
-        if (level is null)
-            throw new InvalidOperationException("Alcoon walking AI requires room collision data.");
-
-        // This is a real two-pixel downward move, not merely a floor probe. On ordinary
+        // This is a real downward move, not merely a floor probe. On ordinary
         // floors it collides and keeps Alcoon aligned; if the floor vanishes it lets the
         // walking actor fall by the same amount before the remainder of main AI runs.
-        _terrain.MoveEnemyVertically(level, slot, 2 << 16);
+        _terrain.MoveEnemyVertically(level, place, AlcoonMotionDefinitions.FloorPress);
 
-        ushort spawnDistance = unchecked((ushort)(state.SpawnPosition.X - slot.Position.X.Whole));
-        if (EnemyMath.WrappedMagnitude(spawnDistance) >= AlcoonHideXDistance)
+        if (Math.Abs(state.SpawnPosition.X - place.Position.X.Whole) >= AlcoonMotionDefinitions.HideXDistance)
         {
-            state.Function = AlcoonEnemyFunction.HidingRising;
-            state.Velocity = state.Velocity.WithY(SnesSignedSixteenSixteen.FromParts(-4, 0));
-            InstallAlcoonInstruction(
-                slot,
+            state.Action = AlcoonAction.HidingRising;
+            state.VerticalVelocity = AlcoonMotionDefinitions.HideJumpVelocity;
+            StartAlcoonAnimation(
+                place,
                 state,
-                state.Velocity.X.WholePixels < 0
-                    ? AlcoonProgram.AirborneLeftLookingForward
-                    : AlcoonProgram.AirborneRightLookingForward);
+                FacesLeft(state)
+                    ? AlcoonSegment.AirborneLeftLookingForward
+                    : AlcoonSegment.AirborneRightLookingForward);
             return;
         }
 
-        if (!state.StepCounter.IsZero)
+        if (state.WalkCyclesBeforeVolley.IsRunning)
             return;
 
-        bool samusIsLeft = unchecked((short)(samus.Position.X.Whole - slot.Position.X.Whole)) < 0;
-        bool movingLeft = state.Velocity.X.WholePixels < 0;
+        bool samusIsLeft = samus.Position.X.Whole < place.Position.X.Whole;
+        bool movingLeft = FacesLeft(state);
         if (samusIsLeft != movingLeft)
             return;
 
-        InstallAlcoonInstruction(
-            slot,
+        StartAlcoonAnimation(
+            place,
             state,
             movingLeft
-                ? AlcoonProgram.FireLeft
-                : AlcoonProgram.FireRight);
-        state.Function = AlcoonEnemyFunction.WaitingForFireAnimation;
+                ? AlcoonSegment.FireLeft
+                : AlcoonSegment.FireRight);
+        state.Action = AlcoonAction.WaitingForFireAnimation;
     }
 
     /// <summary>Starts the retreat arc upward until gravity reverses its Y velocity.</summary>
-    private static void RunAlcoonHidingRise(RoomEnemySlot slot, AlcoonEnemyState state)
+    private static void RunAlcoonHidingRise(RoomEnemyPlace place, AlcoonEnemyState state)
     {
-        AddAlcoonYVelocity(slot, state);
+        AddAlcoonYVelocity(place, state);
         AccelerateAlcoonY(state);
-        if (state.Velocity.Y.WholePixels >= 0)
-            state.Function = AlcoonEnemyFunction.HidingFalling;
+        if (!state.VerticalVelocity.IsNegative)
+            state.Action = AlcoonAction.HidingFalling;
     }
 
-    /// <summary>Returns the retreating actor to its whole-pixel spawn position while retaining subpositions.</summary>
-    private static void RunAlcoonHidingFall(RoomEnemySlot slot, AlcoonEnemyState state)
+    /// <summary>Returns the retreating actor to its whole-pixel spawn position, keeping where it lies within a pixel.</summary>
+    private static void RunAlcoonHidingFall(RoomEnemyPlace place, AlcoonEnemyState state)
     {
-        AddAlcoonYVelocity(slot, state);
-        if (unchecked((short)(slot.Position.Y.Whole - state.SpawnPosition.Y)) < 0)
+        AddAlcoonYVelocity(place, state);
+        if (place.Position.Y.Whole < state.SpawnPosition.Y)
         {
             AccelerateAlcoonY(state);
             return;
         }
 
-        // Like the original, the reset snaps only whole coordinates. Both subpositions and
-        // the last animation map remain live while the actor waits underground.
-        slot.Position = slot.Position.WithWhole(state.SpawnPosition);
-        state.Function = AlcoonEnemyFunction.WaitingForSamus;
+        // The reset snaps only whole coordinates. Where it lies within a pixel and the last animation frame stay as
+        // they are while the actor waits underground.
+        place.Position = place.Position.WithWhole(state.SpawnPosition);
+        state.Action = AlcoonAction.WaitingForSamus;
     }
 
-    /// <summary>Resets the jump to a twelve-pixel upward velocity and half-pixel acceleration.</summary>
+    /// <summary>Resets the jump to its upward velocity (<see cref="AlcoonMotionDefinitions.EmergeJumpVelocity"/>).</summary>
     private static void SetupAlcoonJumpMovement(AlcoonEnemyState state)
     {
-        state.Velocity = new FixedVector<RoomPixels>(
-            SnesSignedSixteenSixteen.Zero, SnesSignedSixteenSixteen.FromParts(-12, 0));
-        // The cartridge also clears a record word here that nothing reads.
-        state.YAcceleration = SnesSignedSixteenSixteen.FromRaw(SnesSixteenSixteen.FromWhole(1) / 2);
+        state.WalkingDirection = AlcoonWalk.Undecided;
+        state.VerticalVelocity = AlcoonMotionDefinitions.EmergeJumpVelocity;
     }
 
-    /// <summary>Adds the per-slot 16.16 acceleration to Alcoon's vertical velocity.</summary>
+    /// <summary>Adds the Alcoon's gravity (<see cref="AlcoonMotionDefinitions.Gravity"/>) to its vertical velocity (#2432).</summary>
     private static void AccelerateAlcoonY(AlcoonEnemyState state)
     {
-        state.Velocity = state.Velocity.WithY(state.Velocity.Y + state.YAcceleration);
+        state.VerticalVelocity += AlcoonMotionDefinitions.Gravity;
     }
 
     /// <summary>Integrates vertical velocity without collision during airborne ascent or retreat.</summary>
-    private static void AddAlcoonYVelocity(RoomEnemySlot slot, AlcoonEnemyState state)
+    private static void AddAlcoonYVelocity(RoomEnemyPlace place, AlcoonEnemyState state)
     {
-        slot.Position = slot.Position.AdvanceY(state.Velocity.Y);
+        place.Position = place.Position.AdvanceY(state.VerticalVelocity);
     }
 
-    /// <summary>Rejects an initializer that cannot find a landing floor within the simulation bound.</summary>
-    private static void GuardAlcoonJumpSimulation(int iterations, RoomEnemySlot slot)
+    /// <summary>Rejects a setup that cannot find a landing floor within the simulation bound.</summary>
+    private static void GuardAlcoonJumpSimulation(int iterations, RoomEnemyPlace place)
     {
         if (iterations > AlcoonJumpSimulationLimit)
         {
             throw new InvalidDataException(
-                $"Alcoon slot {slot.SlotIndex} did not find a landing floor within " +
+                $"Alcoon place {place.Ordinal} did not find a landing floor within " +
                 $"{AlcoonJumpSimulationLimit} initialization steps.");
         }
     }
 
     /// <summary>Switches Alcoon's animation so its first step runs on the next update.</summary>
-    private static void InstallAlcoonInstruction(RoomEnemySlot slot, AlcoonEnemyState state, AlcoonProgram program)
+    private static void StartAlcoonAnimation(RoomEnemyPlace place, AlcoonEnemyState state, AlcoonSegment segment)
     {
-        state.Program = AnimationProgramCursor<AlcoonProgram>.Start(program);
-        slot.InstructionTimer = NativeCountdown.Start(1);
+        state.Playback = new(AlcoonAnimations.StartingWith(segment), AnimationPlace.StartOfAnimation);
+        place.AnimationClock.StepOnNextUpdate();
     }
 
-    /// <summary>Implements Alcoon instruction <c>$A8:DF3F</c> and returns the walk the animation continues at.</summary>
-    private AlcoonProgram StartAlcoonWalking(AlcoonEnemyState state)
+    /// <summary>Runs the Alcoon's start-walking cue and returns the walk the animation continues at.</summary>
+    private AnimationContinuation<AlcoonSegment> StartAlcoonWalking(AlcoonEnemyState state)
     {
-        state.Function = AlcoonEnemyFunction.WalkingAndFiring;
-        Func<int> readRandomNumber = _room.Random.Read;
-        ushort count = unchecked((ushort)(readRandomNumber() & 3));
-        state.StepCounter = NativeCountdown.FromRaw(count == 0 ? (ushort)2 : count);
-        return state.Velocity.X.WholePixels < 0
-            ? AlcoonProgram.WalkingLeft
-            : AlcoonProgram.WalkingRight;
+        state.Action = AlcoonAction.WalkingAndFiring;
+        state.WalkCyclesBeforeVolley = UpdateCountdown.For(AlcoonWalkDefinitions.WalkCycles.Choose(_room.Random.Read()));
+        return new(AlcoonAnimations.StartingWith(FacesLeft(state) ? AlcoonSegment.WalkingLeft : AlcoonSegment.WalkingRight),
+            AnimationPlace.StartOfAnimation);
     }
 
     /// <summary>
-    /// Implements both movement bytecodes at <c>$A8:DF63/$DF71</c>: the animation runs on unless a wall turns the Alcoon
+    /// Implements both movement cues: the animation runs on unless a wall turns the Alcoon
     /// round, when it continues at the other walk's first pose.
     /// </summary>
-    private AlcoonProgram? MoveAlcoonHorizontally(
-        RoomEnemySlot slot,
+    private AnimationContinuation<AlcoonSegment>? MoveAlcoonHorizontally(
+        RoomEnemyPlace place,
         AlcoonEnemyState state,
-        RoomLevelData? level)
+        RoomLevelData level)
     {
-        if (level is null)
-            throw new InvalidOperationException("Alcoon movement instruction requires room collision data.");
-
-        int displacement = state.Velocity.X.RawValue;
-        if (!_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, slot, displacement))
+        SignedSixteenSixteen displacement = state.WalkingDirection switch
         {
-            EnemyTerrain.AlignEnemyYWithNonSquareSlope(level, slot);
+            AlcoonWalk.Left => -AlcoonWalkDefinitions.StrideDistance,
+            AlcoonWalk.Right => AlcoonWalkDefinitions.StrideDistance,
+            AlcoonWalk.Undecided => SignedSixteenSixteen.Zero,
+            _ => throw new InvalidOperationException($"Undefined {nameof(AlcoonWalk)} {state.WalkingDirection}."),
+        };
+        if (!_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, place, displacement))
+        {
+            EnemyTerrain.AlignEnemyYWithNonSquareSlope(level, place);
             return null;
         }
 
-        short oldVelocity = state.Velocity.X.WholePixels;
-        state.Velocity = state.Velocity.WithWholeX(unchecked((short)-oldVelocity));
-        return oldVelocity >= 0
-            ? AlcoonProgram.WalkingLeftLoop
-            : AlcoonProgram.WalkingRightLoop;
-    }
-
-    /// <summary>Connects Alcoon fireballs to their bank-$86 movement pre-instruction.</summary>
-    internal static void RegisterAlcoonProjectiles(EnemyProjectileHandlerTable table)
-    {
-        table.RegisterPreInstruction(context =>
+        // A wall turns it round; one that has not picked a side yet keeps walking nowhere and continues at the left walk.
+        bool turnsLeft = !FacesLeft(state);
+        state.WalkingDirection = state.WalkingDirection switch
         {
-            RunAlcoonFireballPreInstruction(context.Projectile, context.Level);
-        }, EnemyProjectilePreInstruction.AlcoonFireball);
+            AlcoonWalk.Left => AlcoonWalk.Right,
+            AlcoonWalk.Right => AlcoonWalk.Left,
+            AlcoonWalk.Undecided => AlcoonWalk.Undecided,
+            _ => throw new InvalidOperationException($"Undefined {nameof(AlcoonWalk)} {state.WalkingDirection}."),
+        };
+        return turnsLeft
+            ? AlcoonAnimations.WalkingLeftFromFirstStride
+            : AlcoonAnimations.WalkingRightFromFirstStride;
     }
 
-    /// <summary>Ports Alcoon's initialization AI.</summary>
-    internal void RunAlcoonInitializationAi(RoomEnemySlot slot, EnemySpawnSurroundings surroundings)
-    {
-        InitializeAlcoon(slot, surroundings.Level);
-    }
+    /// <summary>Whether the Alcoon faces left: it does only once it has picked the left side.</summary>
+    private static bool FacesLeft(AlcoonEnemyState state) => state.WalkingDirection == AlcoonWalk.Left;
 
-    /// <summary>Ports Alcoon's main AI.</summary>
-    internal void RunAlcoonMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
+    /// <summary>An Alcoon fireball (#1760): it flies with vertical, then horizontal, room collision and horizontal drag.</summary>
+    private static readonly EnemyProjectileBehavior Fireball = new SingleMotionProjectileBehavior(
+        context => FlyAlcoonFireball(context.Projectile, context.Level));
+
+    /// <summary>Runs Alcoon's main AI.</summary>
+    internal void RunAlcoonMainAi(RoomEnemyPlace place, AlcoonEnemyState alcoonEnemyState, IEnemyAiFrame frame)
     {
-        RunAlcoonMain(slot, slot.RequireSpeciesState<AlcoonEnemyState>(), frame.Samus, frame.Level);
+        RunAlcoonMain(place, alcoonEnemyState, frame.Samus, frame.Level);
     }
 
     /// <summary>Advances Alcoon's typed animation.</summary>
-    internal void AdvanceAlcoonTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext context) =>
-        EnemyProgramAnimation.Advance(slot, AlcoonAnimations.Programs, AlcoonFrameDefinitions.ShownFrames.Of,
-            static (AlcoonEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor,
-            (state, cue, _) => ApplyAlcoonCue(slot, state, context.Level, cue));
+    internal void AdvanceAlcoonTypedAnimation(RoomEnemyOccupant occupant, RoomEnemyPlace place, AlcoonEnemyState alcoonEnemyState, EnemyAnimationCueContext context) =>
+        EnemyAnimationPlayback.Advance(place, alcoonEnemyState, AlcoonAnimations.Segments,
+            static (AlcoonEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback,
+            (state, cue) => ApplyAlcoonCue(occupant, place, state, context.Level, cue));
 
-    /// <summary>Initial horizontal fireball speed in native 8.8 units.</summary>
-    private const ushort AlcoonFireballGraphicsHorizontalSpeed = 1024;
-    /// <summary>Horizontal speed at which fireball deceleration stops.</summary>
-    private const ushort AlcoonFireballTerminalHorizontalSpeed = 512;
-    /// <summary>Native 8.8 horizontal speed reduction applied per fireball update.</summary>
-    private const ushort AlcoonFireballHorizontalDeceleration = 64;
-
-    /// <summary>
-    /// Ports <c>InitAI_EnemyProjectile_AlcoonFireball</c> at <c>$86:9EB2</c>. The parameter
-    /// is a byte offset (0, 2, or 4), exactly as passed in A by Alcoon's three instructions.
-    /// </summary>
-    internal void SpawnAlcoonFireball(RoomEnemySlot alcoon, ushort yVelocityTableByteOffset)
+    /// <summary>Spits an Alcoon fireball with the vertical speed of <paramref name="launch"/>.</summary>
+    private void SpawnAlcoonFireball(RoomEnemyOccupant occupant, RoomEnemyPlace alcoon, AlcoonEnemyState state, AlcoonFireballLaunch launch)
     {
-        if (yVelocityTableByteOffset is not (0 or 2 or 4))
-        {
-            throw new InvalidDataException(
-                $"Alcoon fireball Y-velocity byte offset {yVelocityTableByteOffset} is invalid.");
-        }
-
-        RoomEnemyProjectileSlot? projectile = _projectiles.AllocateEnemyProjectile();
+        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.AlcoonFireball, Fireball, SpriteGraphics.SpawnedBy(occupant, alcoon.Shading));
         if (projectile is null)
             return;
+        bool movingLeft = FacesLeft(state);
 
-        AlcoonEnemyState state = alcoon.RequireSpeciesState<AlcoonEnemyState>();
-        bool movingLeft = state.Velocity.X.WholePixels < 0;
-
-        // SpawnEnemyProjectileY_ParameterA_XGraphics copies the complete seven-word $9E90
-        // definition before initializer $9EB2 touches position, subposition, and velocity.
-        // Keeping that division exact makes radii, damage, persistence, shot blocking,
-        // animation, and pre-instruction cartridge-owned instead of duplicating them here.
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
-            projectile,
-            RoomEnemyProjectileKind.AlcoonFireball,
-            unchecked((ushort)(alcoon.VramTilesIndex | alcoon.PaletteIndex)));
-        projectile.Position = FixedPosition<RoomPixels>.FromWhole(new(unchecked((ushort)(alcoon.Position.X.Whole + (movingLeft ? -16 : 16))), unchecked((ushort)(alcoon.Position.Y.Whole - 12))));
-        projectile.Velocity = projectile.Velocity.WithX(new SnesSignedEightEight(movingLeft
-            ? unchecked((ushort)-AlcoonFireballGraphicsHorizontalSpeed)
-            : AlcoonFireballGraphicsHorizontalSpeed));
-        projectile.Velocity = projectile.Velocity.WithY(new SnesSignedEightEight(EnemyFireballLaunchDefinitions.AlcoonYVelocity(yVelocityTableByteOffset)));
+        // The fireball takes its radii, damage, persistence, shot blocking, animation and motion from its definition
+        // before its setup sets its position, to a fraction of a pixel, and its velocity.
+        projectile.StartAnimation(new AlcoonFireballAnimation(AlcoonFireballSegment.Spinning));
+        Offset16<RoomPixels> muzzle = AlcoonFireballLaunchDefinitions.MuzzleFacingRight;
+        projectile.Position = FixedPosition<RoomPixels>.FromWhole(alcoon.Position.Whole + (movingLeft ? muzzle.MirroredX() : muzzle));
+        projectile.Velocity = projectile.Velocity.WithX(
+            AlcoonFireballLaunchDefinitions.LaunchSpeed.Toward(movingLeft ? HorizontalDirection.Left : HorizontalDirection.Right));
+        projectile.Velocity = projectile.Velocity.WithY(launch.YVelocity);
     }
 
-    /// <summary>Ports Alcoon fireball pre-instruction <c>$86:9EFF-$9F40</c>.</summary>
-    internal static void RunAlcoonFireballPreInstruction(
-        RoomEnemyProjectileSlot projectile,
+    /// <summary>Flies the Alcoon fireball one update.</summary>
+    internal static void FlyAlcoonFireball(
+        EnemyProjectile projectile,
         RoomLevelData level)
     {
-        // Unlike Ridley's fireball, this definition checks vertical collision first. If
-        // either axis collides, the native routine clears the projectile ID immediately and
-        // never applies horizontal deceleration on that frame.
+        // Unlike Ridley's fireball, Alcoon's fireball moves vertically first. If either move meets a block, the
+        // fireball is gone at once and does not slow horizontally on that update.
         if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Vertical) ||
             EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Horizontal))
         {
-            projectile.Clear();
+            projectile.Delete();
             return;
         }
 
-        short velocity = unchecked((short)projectile.Velocity.X.RawValue);
-        if (velocity < 0)
+        // The speed slows toward the terminal speed and then holds it, starting at the launch speed and only moving toward
+        // the terminal speed.
+        SignedEightEight velocity = projectile.Velocity.X;
+        if (velocity.IsNegative)
         {
-            velocity = unchecked((short)(velocity + AlcoonFireballHorizontalDeceleration));
-            if (velocity >= unchecked(-AlcoonFireballTerminalHorizontalSpeed))
-                velocity = unchecked(-AlcoonFireballTerminalHorizontalSpeed);
+            velocity += AlcoonFireballLaunchDefinitions.Deceleration;
+            if (velocity >= -AlcoonFireballLaunchDefinitions.TerminalSpeed)
+                velocity = -AlcoonFireballLaunchDefinitions.TerminalSpeed;
         }
         else
         {
-            velocity = unchecked((short)(velocity - AlcoonFireballHorizontalDeceleration));
-            if (velocity < AlcoonFireballTerminalHorizontalSpeed)
-                velocity = unchecked((short)AlcoonFireballTerminalHorizontalSpeed);
+            velocity -= AlcoonFireballLaunchDefinitions.Deceleration;
+            if (velocity < AlcoonFireballLaunchDefinitions.TerminalSpeed)
+                velocity = AlcoonFireballLaunchDefinitions.TerminalSpeed;
         }
-        projectile.Velocity = projectile.Velocity.WithX(new SnesSignedEightEight(unchecked((ushort)velocity)));
-    }
-
-    /// <summary>Last library-two Alcoon emerge or volley sound this enemy pass, using the Max6 queue entry; null means no current-pass request.</summary>
-    public SoundEffectId? LastAlcoonSoundEffect { get; private set; }
-
-    /// <inheritdoc/>
-    public void BeginEnemyFrame(RoomEnemyFrame frame)
-    {
-        LastAlcoonSoundEffect = null;
-    }
-
-    /// <summary>Queues this frame's published sound effects through the shared enemy audio queue, in the retail queue limits.</summary>
-    internal void QueueLegacySounds(EnemyAudioQueue audio)
-    {
-        audio.QueueEnemySoundIfAny(LastAlcoonSoundEffect, maximumQueued: 6);
+        projectile.Velocity = projectile.Velocity.WithX(velocity);
     }
 }

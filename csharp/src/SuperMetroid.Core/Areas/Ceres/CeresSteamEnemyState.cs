@@ -1,21 +1,29 @@
+using SuperMetroid.Core.Animation;
+
 namespace SuperMetroid.Core.Areas.Ceres;
 
-/// <summary>
-/// The state of one Ceres steam vent. Its function and activation delay are values the cartridge keeps in the enemy's
-/// common record, so they are emptied with the record when the vent is killed (<see cref="ClearWithRecord"/>).
-/// </summary>
+/// <summary>The state of one Ceres steam vent.</summary>
 internal sealed class CeresSteamEnemyState
 {
-    /// <summary>The bank-$A6 main-AI function the vent's variant selects; none once a kill has emptied the record.</summary>
-    public CeresSteamFunction? Function { get; internal set; }
-
-    /// <summary>The staggered updates before the vent first appears, counted down by its program.</summary>
-    public NativeCountdown ActivationDelay { get; internal set; }
-
-    /// <summary>Empties the values the cartridge keeps in the enemy's common record.</summary>
-    internal void ClearWithRecord()
+    /// <summary>Starts the state with the <paramref name="way"/> the vent blows and its <paramref name="motion"/>.</summary>
+    internal CeresSteamEnemyState(CeresSteamWay way, CeresSteamMotion motion)
     {
-        Function = null;
-        ActivationDelay = NativeCountdown.Start(0);
+        Way = Ensure.NotNull(way);
+        Motion = Ensure.NotNull(motion);
     }
+
+    /// <summary>The way the vent blows, whose pictures its animation shows.</summary>
+    internal CeresSteamWay Way { get; }
+
+    /// <summary>Where the vent is drawn: where it stands, or turned with the elevator shaft it stands in.</summary>
+    public CeresSteamMotion Motion { get; }
+
+    /// <summary>
+    /// The updates the vent stays hidden after its dormant animation hides it, before its first plume, the one it appears
+    /// on included, drawn as it initializes. Its owner holds its animation that long (#2480).
+    /// </summary>
+    public int UpdatesToActivation { get; internal set; }
+
+    /// <summary>The vent's animation and where it stands in it (#1600), set when the vent initializes.</summary>
+    internal AnimationPlayback<CeresSteamSegment> Playback { get; set; }
 }

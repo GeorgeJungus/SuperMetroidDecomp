@@ -1,5 +1,6 @@
 ﻿using SuperMetroid.Core.Enemies.Ripper.Artwork;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Ripper;
 
@@ -7,8 +8,8 @@ namespace SuperMetroid.Core.Enemies.Ripper;
 internal static class RipperAnimationsConstants
 {
     /// <summary>The spritemaps <paramref name="programs"/> show, in authored order with repeats.</summary>
-    internal static IEnumerable<ushort> Spritemaps(params RipperProgram[] programs) =>
-        programs.SelectMany(program => RipperAnimations.Programs.Steps(program))
-            .OfType<AnimationProgramStep<RipperProgram, RipperFrame, NoAnimationCue>.ShowStep>()
-            .Select(step => RipperFrameToolingDefinitions.Spritemap(step.Frame));
+    internal static IEnumerable<ushort> Spritemaps(params RipperSegment[] programs) =>
+        programs.SelectMany(program => RipperAnimations.Segments.Beats(program))
+            .OfType<AnimationBeat<EnemyFrameId, NoAnimationCue>.Frame>()
+            .Select(frame => RipperFrameToolingDefinitions.Spritemap(frame.Shown));
 }

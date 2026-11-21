@@ -1,40 +1,33 @@
+using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Fx.ColourEffects;
+
 namespace SuperMetroid.Core.Areas.Tourian;
 
 /// <summary>The statue sequence's operations over the entrance statue and the unlock effects.</summary>
 /// <param name="statue">The entrance statue.</param>
 /// <param name="unlock">The unlock effects.</param>
+[RoomLifetime]
 internal sealed class TourianStatueActors(TourianEntranceStatueBehavior statue, TourianUnlockBehavior unlock) : ITourianStatueActors
 {
-    /// <inheritdoc/>
-    public TourianStatueAnimationState AnimationState
-    {
-        get => statue.TourianEntranceStatueAnimationState;
-        set => statue.TourianEntranceStatueAnimationState = value;
-    }
+    /// <summary>The unlock effects.</summary>
+    private TourianUnlockBehavior Unlock { get; } = unlock;
 
     /// <inheritdoc/>
-    public short VerticalOffset
-    {
-        get => statue.TourianEntranceStatueVerticalOffset;
-        set => statue.TourianEntranceStatueVerticalOffset = value;
-    }
+    public TourianStatueAnimation Animation => statue.StatueRoom.Animation;
 
     /// <inheritdoc/>
-    public bool Finished
-    {
-        get => statue.TourianEntranceStatueFinished;
-        set => statue.TourianEntranceStatueFinished = value;
-    }
+    public void SpawnEyeGlow(TourianStatueEye eye) => Unlock.SpawnTourianEyeGlow(eye);
 
     /// <inheritdoc/>
-    public Position16<RoomPixels> WaterSurface { get => unlock.TourianStatueWaterSurface; set => unlock.TourianStatueWaterSurface = value; }
+    public void SpawnSoul(TourianStatueEye eye) => Unlock.SpawnTourianSoul(eye);
 
     /// <inheritdoc/>
-    public void SpawnEyeGlow(ushort parameter) => unlock.SpawnTourianEyeGlow(parameter);
+    public void SpawnDescentDust() => Unlock.SpawnTourianDescentDust();
 
     /// <inheritdoc/>
-    public void SpawnSoul(ushort parameter) => unlock.SpawnTourianSoul(parameter);
+    public void ShowStatueLook(PictureShade look, bool drawnInRoomBackground) => statue.ShowStatueLook(look, drawnInRoomBackground);
 
     /// <inheritdoc/>
-    public void SpawnDescentDust() => unlock.SpawnTourianDescentDust();
+    public IGlowingEnemy SpriteStatueGreyOut(TourianSpriteStatue sprite) => new TourianSpriteStatueGreyOut(statue, sprite);
 }

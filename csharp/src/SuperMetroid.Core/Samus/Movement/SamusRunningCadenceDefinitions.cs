@@ -1,149 +1,26 @@
+using static SuperMetroid.Core.DefinitionRun;
 namespace SuperMetroid.Core.Samus.Movement;
 
-/// <summary>NTSC running cadence and boost-stage timing: gameplay rules, not editable art.</summary>
+/// <summary>Running cadence and boost-stage timing: gameplay rules, not editable art.</summary>
 /// <remarks>
-/// Independently reviewed for #1165 against the complete NTSC J/U v1.0 catalog and
-/// pinned bank_91.asm, bank_90 stage advancement, and bank_80 Max6 queue accumulator.
-/// Keep these prior conversions: ordinary frames use two ticks; boost stages use
-/// 3, 2+(frame&amp;1), 2, 1+(frame&amp;1), and 1 tick, respectively. Every stream ends
-/// at frame ten with command $FF. Pointers advance by eleven bytes; reset words are
-/// one for stages0..3 and two for stage4. Separate named proofs cover each logical
-/// mapping and byte view. This is NTSC policy, not a PAL interpolation rule.
-/// Stage5 is a bounded adjacent-data case: pointer $0303 aliases the first two stage0
-/// frames, and reset zero aliases pose0's direction/movement bytes. Its delay remains
-/// mutable WRAM. Wrapped restored indices may reach other compiled catalog bytes or
-/// the low bank; unrelated upper-bank code stays rejected. No stored table remains.
+/// Each cadence times the running frames; the running pose's own animation closes the loop after the last. Ordinary
+/// frames take the same ticks each, and the boost stages quicken from slower than ordinary running to quicker. A stage
+/// advance restarts the boost's countdown at its stage's restart value. Which cadence the boost
+/// restarts on after its echo is <see cref="SuperMetroid.Core.Compatibility.BoostRestartAfterEcho"/>'s; the cadence a
+/// full sound queue selects is not authored, and <see cref="SuperMetroid.Core.Compatibility.UnauthoredBoostCadence"/>
+/// reproduces it (#1473).
 /// </remarks>
 internal static class SamusRunningCadenceDefinitions
 {
-    /// <summary>$91:B5D3 AnimationDelayTable_Running_NoSpeedBooster, eleven cadence/command bytes.</summary>
-    private const int OrdinaryDelays = 0x91b5d3;
-    /// <summary>$91:B5DE AnimationDelayTable_Running_SpeedBooster_pointers, five native bank-$91 pointers.</summary>
-    private const int BoostPointers = 0x91b5de;
-    /// <summary>$91:B5E8..B61E AnimationDelayTable_Running_SpeedBooster_0..4, five eleven-byte cadence streams.</summary>
-    private const int BoostDelays = 0x91b5e8;
-    /// <summary>$91:B61F SpeedBoostTimerResetValues: stages zero through three reset to one, stage four to two.</summary>
-    private const int ResetWords = 0x91b61f;
-    /// <summary>Each native running cadence stream has ten frames followed by the $FF loop instruction.</summary>
-    private const int StreamLength = 11;
-    /// <summary>
-    /// The maximum high-byte selector the real Max6 echo queue can return: admitted
-    /// occupancy zero through five, or rejected sound ID three.
-    /// </summary>
-    internal const byte MaximumSoundQueueSelection = 5;
-
-    /// <summary>Compiled pointer to the ordinary ten-frame/two-tick running cadence.</summary>
-    internal static ushort DefaultRunningDelayListPointer => unchecked((ushort)OrdinaryDelays);
-
-    /// <summary>
-    /// Resolves the speed-stage pointer selected by `$90:853E`. Selection five is the
-    /// native sound-queue clobber: bytes three/three at the first cadence frames become
-    /// mutable low-bank pointer `$0303`.
-    /// </summary>
-    internal static ushort ReadSpeedBoostDelayListPointer(byte selection) => selection switch
-    {
-        <= 4 => unchecked((ushort)(BoostDelays + selection * StreamLength)),
-        MaximumSoundQueueSelection => 0x0303,
-        _ => throw new InvalidDataException(
-            $"Speed Booster sound-queue selection {selection} exceeds the native Max6 result domain."),
-    };
-
-    /// <summary>Resolves the native low-byte reset word selected after a stage advance.</summary>
-    internal static ushort ReadResetWord(byte selection) => selection switch
-    {
-        <= 3 => 1,
-        4 => 2,
-        MaximumSoundQueueSelection => 0,
-        _ => throw new InvalidDataException(
-            $"Speed Booster reset selection {selection} exceeds the native Max6 result domain."),
-    };
-
-    /// <summary>Reads a cadence byte from a typed list pointer plus its native wrapped index.</summary>
-    internal static byte ReadAnimationByte(
-        SuperMetroid.Core.Hardware.Mode7TransferQueueResidue? mode7Residue,
-        ushort listPointer,
-        int byteIndex)
-    {
-        int address = 0x910000 | unchecked((ushort)(listPointer + byteIndex));
-        if (TryReadCompiledByte(address, out byte value))
-            return value;
-
-        // Stage five points at `$91:0303`. This is a genuine cartridge bug: the selected
-        // delay comes from the Mode 7 transfer queue's residue (#1338), not cadence data.
-        SnesAddress sourceAddress = SnesAddress.FromBusAddress(address);
-        if (sourceAddress.Bank == 0x91 && !sourceAddress.IsUpperLoRomWindow)
-            return (mode7Residue ?? throw new InvalidOperationException(
-                "Running-cadence stage five reads the Mode 7 queue residue; bind the session's to this Samus.")).ReadNative(sourceAddress.Offset);
-
-        throw new InvalidDataException(
-            $"Samus running-cadence byte {sourceAddress} is not compiled cadence data " +
-            "or a mutable bank-$91 low-half alias.");
-    }
-
-    /// <summary>The two compiled 16-bit words outside the cadence streams and reset table, valued by address.</summary>
-    private enum StandaloneWord
-    {
-        /// <summary>$91:B5D1, AnimationDelayTable_Running_NoSpeedBooster_pointer: selects ten two-tick frames and a loop command.</summary>
-        OrdinaryPointer = 0x91b5d1,
-        /// <summary>$91:B629-$B62A, the two zero bytes read when the native echo-sound call returns admitted queue occupancy five and the reset lookup crosses into pose zero.</summary>
-        SoundQueueStageFiveReset = 0x91b629,
-    }
-
-    /// <summary>Decodes the ordinary-list pointer or stage-five zero reset word outside the cadence streams.</summary>
-    private static ushort StandaloneWordValue(StandaloneWord word) => word switch
-    {
-        StandaloneWord.OrdinaryPointer => unchecked((ushort)OrdinaryDelays),
-        StandaloneWord.SoundQueueStageFiveReset => 0,
-        _ => throw new InvalidOperationException($"Undefined {nameof(StandaloneWord)} {(int)word}."),
-    };
-
-    /// <summary>Calculates pointer, ten-frame delay, loop marker, and reset bytes in the bounded bank-$91 catalog.</summary>
-    internal static bool TryReadCompiledByte(int address, out byte value)
-    {
-        foreach (StandaloneWord word in Enum.GetValues<StandaloneWord>())
+    /// <summary>Each authored cadence's timing: ordinary running's and each Speed Booster stage's (#2324).</summary>
+    internal static IReadOnlyDictionary<SamusRunningCadence, SamusRunningCadenceTiming> Timings { get; } =
+        new Dictionary<SamusRunningCadence, SamusRunningCadenceTiming>
         {
-            int byteOffset = address - (int)word;
-            if (byteOffset is 0 or 1)
-            {
-                value = unchecked((byte)(StandaloneWordValue(word) >> (byteOffset * 8)));
-                return true;
-            }
-        }
-        if (address is >= OrdinaryDelays and < BoostPointers)
-        {
-            value = address == BoostPointers - 1 ? (byte)0xff : (byte)2;
-            return true;
-        }
-        if (address is >= BoostPointers and < BoostDelays)
-        {
-            int index = address - BoostPointers;
-            ushort pointer = unchecked((ushort)(BoostDelays + (index / 2) * StreamLength));
-            value = unchecked((byte)(pointer >> ((index & 1) * 8)));
-            return true;
-        }
-        if (address is >= BoostDelays and < ResetWords)
-        {
-            int index = address - BoostDelays;
-            int frame = index % StreamLength;
-            if (frame == StreamLength - 1)
-                value = 0xff;
-            else value = (index / StreamLength) switch
-            {
-                0 => 3,
-                1 => (byte)(2 + (frame & 1)),
-                2 => 2,
-                3 => (byte)(1 + (frame & 1)),
-                _ => 1,
-            };
-            return true;
-        }
-        if (address is >= ResetWords and < (ResetWords + 10))
-        {
-            int index = address - ResetWords;
-            value = (index & 1) != 0 ? (byte)0 : index < 8 ? (byte)1 : (byte)2;
-            return true;
-        }
-        value = 0;
-        return false;
-    }
+            [SamusRunningCadence.Ordinary] = new([.. Repeated(2, 10)], Boost: null),
+            [SamusRunningCadence.BoostStage0] = new([.. Repeated(3, 10)], new(Stage: 0, CountdownAfterAdvance: 1)),
+            [SamusRunningCadence.BoostStage1] = new([2, 3, 2, 3, 2, 3, 2, 3, 2, 3], new(Stage: 1, CountdownAfterAdvance: 1)),
+            [SamusRunningCadence.BoostStage2] = new([.. Repeated(2, 10)], new(Stage: 2, CountdownAfterAdvance: 1)),
+            [SamusRunningCadence.BoostStage3] = new([1, 2, 1, 2, 1, 2, 1, 2, 1, 2], new(Stage: 3, CountdownAfterAdvance: 1)),
+            [SamusRunningCadence.BoostStage4] = new([.. Repeated(1, 10)], new(Stage: 4, CountdownAfterAdvance: 2)),
+        };
 }

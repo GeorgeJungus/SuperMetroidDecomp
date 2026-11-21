@@ -1,525 +1,752 @@
+using System.Collections.Immutable;
+using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Rooms.Backgrounds;
 using SuperMetroid.Core.Rendering;
-using SuperMetroid.Core.Frontend.Intro;
-using SuperMetroid.Core.Fx.PaletteFx;
 using SuperMetroid.Core.Frontend.Ending.Artwork;
 using SuperMetroid.Core.Rooms;
-using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Frontend.Ending;
 
 /// <summary>
-/// Bank $8B's state-$27 ending owner, from <c>$8B:D443</c> through the credits and
+/// The ending owner, from the escape's end through the credits and
 /// post-credit result screen.
 /// </summary>
 /// <remarks>
-/// This is deliberately a cinematic state machine rather than a video or a host-authored
-/// slideshow. Backgrounds, character art, palettes, spritemaps, and animation durations
-/// preserve cartridge behavior; editable text and fonts come from installed assets. The named phases merely replace the native
-/// <c>cinematic_function</c> address, making the same coroutine boundaries debuggable in C#.
+/// This is deliberately a cinematic state machine rather than a video or an invented
+/// slideshow. Backgrounds, pictures, colours, sprite frames, and animation durations
+/// preserve the game's behavior; editable text and fonts come from installed assets. Each named phase is one stage of
+/// the ending, and the scene passes from one to the next on the update the game does.
 /// </remarks>
-[RoomScopeBoundary("A cinematic scene that owns its own palette FX for the scene's lifetime; no gameplay room is loaded.")]
-internal sealed class EndingCreditsState : IFrontendScreen
+[RoomScopeBoundary("A cinematic scene that owns its own colour effects for the scene's lifetime; no gameplay room is loaded.")]
+internal sealed class EndingCreditsState : IFrontendScreen, IEndingActorScene
 {
     /// <inheritdoc/>
-    void IFrontendScreen.BindArtwork(GameArtwork previous, GameArtwork artwork, SuperMetroidGameState state)
+    void IFrontendScreen.BindArtwork(GameArtwork previous, GameArtwork artwork)
     {
         Ensure.NotNull(previous);
         Ensure.NotNull(artwork);
-        if (!ReferenceEquals(previous.MapPresentation, artwork.MapPresentation))
-        {
-            InstalledArtwork.BindEndingText(artwork.MapPresentation?.EndingText);
-            InstalledArtwork.BindPaletteFxColors(artwork.MapPresentation?.RoomPaletteFx);
-            Stage.BindEndingFont(artwork.MapPresentation?.EndingFont);
-            InstalledArtwork.BindStaffCredits(artwork.MapPresentation?.StaffCredits);
-        }
-        if (!ReferenceEquals(previous.IntroCinematicArt, artwork.IntroCinematicArt))
-            Flyaway.BindFlightArtwork(artwork.IntroCinematicArt?.CeresFlight);
-        if (!ReferenceEquals(previous.EndingMode7Art, artwork.EndingMode7Art))
-            Stage.BindMode7Artwork(artwork.EndingMode7Art);
-        if (!ReferenceEquals(previous.EndingObjectArt, artwork.EndingObjectArt))
-            InstalledArtwork.BindObjectArtwork(artwork.EndingObjectArt);
-        if (!ReferenceEquals(previous.EndingPaletteArt, artwork.EndingPaletteArt))
-            InstalledArtwork.BindPaletteArtwork(artwork.EndingPaletteArt);
+        if (!ReferenceEquals(previous.ScreenContent, artwork.ScreenContent))
+            InstalledArtwork.BindEndingText(artwork.ScreenContent.EndingText);
+        if (!ReferenceEquals(previous.EndingBackdrops, artwork.EndingBackdrops))
+            InstalledArtwork.BindBackdrops(artwork.EndingBackdrops);
+        if (!ReferenceEquals(previous.SpriteSheets, artwork.SpriteSheets))
+            InstalledArtwork.BindSpriteSheets(artwork.SpriteSheets);
     }
     /// <summary>Queues the authored ending music transitions.</summary>
-    private readonly CartridgeAudioState audio;
-    /// <summary>Collected-item snapshot displayed with the final result.</summary>
-    private readonly EndingInventorySnapshot inventory;
-    /// <summary>Chooses the localized post-credits text asset.</summary>
-    private readonly bool japaneseText;
-    /// <summary>The ending's screen: its palette and the graphics transfers its scenes have made (#1358).</summary>
+    private readonly AudioQueues audio;
+    /// <summary>The ending's screen: its colours and the final page's lower text (#1358, #1515).</summary>
     internal readonly EndingScreen screen = new();
-    /// <summary>Dynamic cinematic actors in native slot traversal order.</summary>
+    /// <summary>The ending's actors in their running order, in which they step and draw (<see cref="EndingCastOrderDefinitions"/>).</summary>
     internal readonly List<EndingSprite> sprites = [];
-    /// <summary>Staging copy of the two-screen post-credits result tilemap.</summary>
-    private readonly ushort[] postCreditsTilemap =
-        new ushort[EndingCreditsRomData.Rendering.TilemapWords];
-    /// <summary>The state of the credits scroll, which exists while that phase runs.</summary>
-    internal CreditsObjectState Credits => InstalledArtwork.CurrentCredits ??
-        throw new InvalidOperationException("The credits scroll is not running.");
-    /// <summary>The state of the post-credits text, which exists while that phase runs.</summary>
-    private EndingBackgroundTextState PostCreditsText => InstalledArtwork.ActivePostCreditsText ??
-        throw new InvalidOperationException("The post-credits text is not running.");
-    /// <summary>NMI waits <c>CinematicFunction_Ending_Setup</c> has made so far.</summary>
-    private int setupNmiWaits;
-    /// <summary>Post-credits suitless or helmet-removal gesture actor.</summary>
-    internal EndingRewardGesture? CurrentRewardGesture { get; private set; }
-    /// <summary>The state of the reward gesture, which exists while that phase runs.</summary>
-    internal EndingRewardGesture RewardGesture => CurrentRewardGesture ??
-        throw new InvalidOperationException("The reward gesture is not running.");
-    /// <summary>The state of the reward jump, which exists while that phase runs.</summary>
-    internal EndingRewardJump RewardJump => CreditsRoll.CurrentRewardJump ??
-        throw new InvalidOperationException("The reward jump is not running.");
-    /// <summary>The state of the reward shot, which exists while that phase runs.</summary>
-    internal EndingPostShot PostShot => CreditsRoll.CurrentPostShot ??
-        throw new InvalidOperationException("The reward shot is not running.");
+    /// <summary>
+    /// The ending's updates so far, counted at the end of each. Only its parity and quarter phase are read: the turning
+    /// floor's every-other-update turn and the planet's every-fourth-update turn.
+    /// </summary>
+    private int cinematicFrame;
 
-    /// <summary>Zebes exploding in the ending: the finale and burst displays and the crossfade between them.</summary>
-    internal EndingZebesExplosion Explosion { get; }
+    /// <summary>
+    /// Current cinematic phase, including terminal display states (#2541): the phase its scene runs, which only the ending's
+    /// own updates change (#2560).
+    /// </summary>
+    public EndingCreditsPhase Phase => Scene.Phase;
 
-    /// <summary>What every ending scene draws on: brightness, the phase timer, the Mode 7 view, palettes, the shared sprites and stars, and the artwork they share.</summary>
+    /// <summary>
+    /// What the ending shows, with the phase it runs, which owns that scene's own actors (#2541, #2560): the cast, the staff
+    /// credits, the reward's reveal, gesture, jump, shot and white flash, or the final logo.
+    /// </summary>
+    internal EndingScene Scene { get; private set; } = new EndingCastScene(EndingCreditsPhase.SetupEscapeFromZebes);
+
+    /// <summary>
+    /// The wait of the phase running now (#2541), begun as the phase is entered: the setup's waits, the explosion's hold and
+    /// whiteout, and the post-credits scenes' holds, the waiting backdrop's age read from it.
+    /// </summary>
+    internal UpdateCountdown PhaseHold { get; private set; } = UpdateCountdown.Lasting(EndingSequenceDefinitions.SetupFrameWaits);
+
+    /// <summary>The turning floor's zoom, which the escape's clouds read.</summary>
+    public FloorZoom FloorZoom => Stage.Floor.Zoom;
+
+    /// <summary>Whether the exploding planet's actor is still shown.</summary>
+    public bool ShowsExplodingPlanet => Stage.ShowsExplodingPlanet;
+
+    /// <summary>What every ending scene draws on: brightness, the turning-floor view, colours, the shared sprites and stars, and the artwork they share.</summary>
     internal EndingStage Stage { get; }
 
-    /// <summary>The gunship's flight from Zebes: the planet escape's speeds, the stars, the fade and the flight artwork's uploads.</summary>
+    /// <summary>The gunship's flight from Zebes: the planet escape's speeds, the white hold, the stars and the fade.</summary>
     internal EndingFlyaway Flyaway { get; }
 
-    /// <summary>The ending's installed artwork: its text, font, staff credits, Mode 7, object and palette assets and their loads.</summary>
+    /// <summary>Zebes exploding in the ending: its setup and the colour crossfade into it.</summary>
+    internal EndingZebesExplosion Explosion { get; }
+
+    /// <summary>The ending's installed artwork: its text, font, staff credits, turning floor, sprite and colour assets.</summary>
     internal EndingArtwork InstalledArtwork { get; }
 
     /// <summary>The ending's escape scenes: their setup, the clouds, and the ending sprites and their cues.</summary>
     internal EndingEscapeScenes EscapeScenes { get; }
 
-    /// <summary>The staff credits and what follows them: the reward copyright and palette, the white flash and the post-credits logo.</summary>
+    /// <summary>The staff credits and what follows them: the shooting stars, the reward's copyright and colours, the white flash and the post-credits logo.</summary>
     internal EndingCreditsRoll CreditsRoll { get; }
 
-    /// <summary>Initializes state-$27 from the saved clear-time and ending setup snapshot.</summary>
-    public EndingCreditsState(CartridgeAudioState audio, EndingCreditsSetup setup)
+    /// <summary>Initializes the ending and credits from the saved clear-time and ending setup snapshot and the installed artwork the ending draws.</summary>
+    /// <param name="audio">The queues the ending's music and sounds go to.</param>
+    /// <param name="setup">The game-completion facts the ending presents.</param>
+    /// <param name="endingText">The installed text the ending types.</param>
+    /// <param name="backdrops">The installed scene backdrops (#1544).</param>
+    /// <param name="spriteSheets">The installed sprite sheets the ending's actors and backgrounds draw from.</param>
+    public EndingCreditsState(AudioQueues audio, EndingCreditsSetup setup, EndingTypewriterText endingText, EndingBackdrops backdrops,
+        InstalledSpriteSheets spriteSheets)
     {
         this.audio = Ensure.NotNull(audio);
-        this.inventory = setup.Inventory;
-        this.japaneseText = setup.JapaneseText;
-        Stage = new EndingStage(setup.GameTimeHours, screen, sprites);
-        InstalledArtwork = new EndingArtwork(screen, Stage);
-        Flyaway = new EndingFlyaway(setup.CrittersEscaped, screen, sprites, Stage);
-        Explosion = new EndingZebesExplosion(screen, sprites, Stage, Flyaway, InstalledArtwork);
+        Ensure.NotNull(setup);
+        Stage = new EndingStage(setup.GameTimeHours, screen, sprites, backdrops);
+        InstalledArtwork = new EndingArtwork(Stage, endingText, spriteSheets);
+        Flyaway = new EndingFlyaway(setup.CrittersEscaped, screen, Stage);
+        Explosion = new EndingZebesExplosion(screen, sprites, Stage);
         EscapeScenes = new EndingEscapeScenes(audio, setup.GameTimeHours, setup.GameTimeMinutes, screen, sprites, Stage, InstalledArtwork);
-        CreditsRoll = new EndingCreditsRoll(inventory, japaneseText, screen, sprites, postCreditsTilemap, Stage, InstalledArtwork);
-        InstalledArtwork.BindEndingText(setup.EndingText);
-        Stage.Phase = EndingCreditsPhase.SetupEscapeFromZebes;
+        CreditsRoll = new EndingCreditsRoll(setup.Inventory, setup.Language, screen, sprites, Stage, InstalledArtwork);
     }
     /// <summary>
-    /// True when the next call resumes inside the setup's NMI wait loop rather than starting
-    /// a MainGameLoop iteration, so it makes no main-loop RNG call.
+    /// True while the ending's setup waits out frames of the display: the next update finishes that wait instead of
+    /// starting a new update of the ending (<see cref="DisplayFrameWaitContinuation"/>).
     /// </summary>
-    internal bool ResumesAfterNmiWait =>
-        Stage.Phase == EndingCreditsPhase.SetupEscapeFromZebes && setupNmiWaits > 0;
+    internal bool IsWaitingOutDisplayFrame =>
+        Phase == EndingCreditsPhase.SetupEscapeFromZebes && PhaseHold.Age > 0;
 
-    /// <summary>Runs one state-$27 dispatcher call.</summary>
+    /// <summary>Enters the cast's <paramref name="phase"/>, which shows the cast in that phase.</summary>
+    private void Enter(EndingCastPhase phase) => Show(new EndingCastScene(phase));
+
+    /// <summary>Enters the cast's <paramref name="phase"/>, which shows the cast in that phase and waits <paramref name="holdUpdates"/> updates.</summary>
+    private void Enter(EndingCastPhase phase, int holdUpdates) => Show(new EndingCastScene(phase), holdUpdates);
+
+    /// <summary>Shows <paramref name="scene"/>, entering the phase it runs.</summary>
+    private void Show(EndingScene scene) => Scene = Ensure.NotNull(scene);
+
+    /// <summary>Shows <paramref name="scene"/>, entering the phase it runs, which waits <paramref name="holdUpdates"/> updates.</summary>
+    private void Show(EndingScene scene, int holdUpdates)
+    {
+        PhaseHold = UpdateCountdown.Lasting(holdUpdates);
+        Show(scene);
+    }
+
+    /// <summary>Runs one update of the ending and credits.</summary>
+    /// <exception cref="InvalidOperationException">The phase is not one the scene showing runs.</exception>
     public void Step()
     {
-        switch (Stage.Phase)
+        if (!Scene.Step(this))
+            return;
+
+        // The cinematic runs its colour effects after actors; the ending's colours show the frame each shows (#1512, #1597).
+        // The screen binds no audio requests, so an effect that made a sound would fail loudly (#2057).
+        Stage.ColourEffects.StepScreen();
+        // The shooting stars fly on every post-credits update, after the colour effects.
+        if (EndingCreditsPhaseGroups.PostCredits.Contains(Phase))
+            CreditsRoll.ShootingStars.Step();
+        cinematicFrame++;
+    }
+
+    /// <summary>Runs one update of the reward's gesture, which hands over to its jump as the gesture ends.</summary>
+    internal void StepGesture(EndingRewardGestureScene scene)
+    {
+        if (scene.Gesture.Step())
+            Show(new EndingRewardJumpScene(new EndingRewardJump(Stage.EndingReward)));
+    }
+
+    /// <summary>Runs one update of the reward's jump, which hands over to its shot, with the shot's sound, as Samus lands.</summary>
+    internal void StepJump(EndingRewardJumpScene scene)
+    {
+        EndingRewardJump jump = scene.Jump;
+        if (jump.Step())
         {
-            case EndingCreditsPhase.SetupEscapeFromZebes:
-                // Each wait ends the call inside the setup function, before the dispatcher's
-                // manual-return tail; the call after the last wait runs the scene setup.
-                if (setupNmiWaits < EndingCreditsRomData.SetupNmiWaits)
-                {
-                    setupNmiWaits++;
-                    return;
-                }
-                EscapeScenes.SetupEscapeSceneA();
-                break;
-
-            case EndingCreditsPhase.WaitForEscapeMusic:
-                if (!audio.HasQueuedMusic)
-                {
-                    Stage.PaletteFxSystem.SpawnDefinition(EndingPaletteFxDefinitions.Lava, 0);
-                    Stage.PaletteFxSystem.SpawnDefinition(EndingPaletteFxDefinitions.Crust, 0);
-                    Stage.Brightness = 0;
-                    Stage.RestartFadeCadence();
-                    Stage.Phase = EndingCreditsPhase.FadeInEscapeSceneA;
-                }
-                break;
-
-            case EndingCreditsPhase.FadeInEscapeSceneA:
-                StepAtmosphericTransform(2);
-                EscapeScenes.StepEscapeClouds();
-                if (Stage.StepFastFadeIn())
-                    Stage.Phase = EndingCreditsPhase.EscapeSceneA;
-                break;
-
-            case EndingCreditsPhase.EscapeSceneA:
-                StepAtmosphericTransform(2);
-                EscapeScenes.StepEscapeClouds();
-                if (Stage.Mode7Zoom >= EndingCreditsRomData.Motion.EscapeEndScale)
-                {
-                    Stage.RestartFadeCadence();
-                    Stage.Phase = EndingCreditsPhase.FadeOutEscapeSceneA;
-                }
-                break;
-
-            case EndingCreditsPhase.FadeOutEscapeSceneA:
-                StepAtmosphericTransform(2);
-                EscapeScenes.StepEscapeClouds();
-                if (Stage.StepFastFadeOut())
-                    EscapeScenes.SetupEscapeSceneB();
-                break;
-
-            case EndingCreditsPhase.FadeInEscapeSceneB:
-                StepAtmosphericTransform(3);
-                EscapeScenes.StepEscapeClouds();
-                if (Stage.StepFastFadeIn())
-                    Stage.Phase = EndingCreditsPhase.EscapeSceneB;
-                break;
-
-            case EndingCreditsPhase.EscapeSceneB:
-                StepAtmosphericTransform(3);
-                EscapeScenes.StepEscapeClouds();
-                if (Stage.Mode7Zoom >= EndingCreditsRomData.Motion.EscapeEndScale)
-                {
-                    Stage.RestartFadeCadence();
-                    Stage.Phase = EndingCreditsPhase.FadeOutEscapeSceneB;
-                }
-                break;
-
-            case EndingCreditsPhase.FadeOutEscapeSceneB:
-                StepAtmosphericTransform(3);
-                EscapeScenes.StepEscapeClouds();
-                if (Stage.StepFastFadeOut())
-                    Explosion.SetupZebesExplosion();
-                break;
-
-            case EndingCreditsPhase.FadeInZebesExplosion:
-                Explosion.StepExplosionCrossfade();
-                EscapeScenes.StepSprites();
-                if (Stage.StepFastFadeIn())
-                    Stage.Phase = EndingCreditsPhase.ZebesExplosionPaletteCrossfade;
-                break;
-
-            case EndingCreditsPhase.ZebesExplosionPaletteCrossfade:
-                Explosion.StepExplosionCrossfade();
-                EscapeScenes.StepSprites();
-                break;
-
-            case EndingCreditsPhase.ZebesExplosionTileUpload:
-                Flyaway.UploadFlyawayChunk(16 - Stage.PhaseTimer);
-                EscapeScenes.StepSprites();
-                if (--Stage.PhaseTimer <= 0)
-                    Stage.Phase = EndingCreditsPhase.ZebesExplosionAnimation;
-                break;
-
-            case EndingCreditsPhase.ZebesExplosionAnimation:
-                // The EE9D actor owns the remaining timing. Its F32B opcode publishes the
-                // exact 120-frame post-explosion music wait, just as on the cartridge.
-                EscapeScenes.StepSprites();
-                break;
-
-            case EndingCreditsPhase.WaitForPlanetEscapeMusic:
-                EscapeScenes.StepSprites();
-                if (--Stage.PhaseTimer <= 0)
-                {
-                    audio.QueueMusicDelayed8(MusicCommand.Stop);
-                    audio.QueueMusicDelayed8(MusicCommand.LoadData(
-                        EndingCreditsRomData.Music.EndingDataIndex));
-                    audio.QueueMusicDelayed(
-                        MusicCommand.SelectTrack(EndingCreditsRomData.Music.Track),
-                        MusicCommandDelay.FromDelayedYArgument(
-                            EndingCreditsRomData.Music.DelayArgument));
-                    Stage.Phase = EndingCreditsPhase.WaitForPlanetEscapeMusicQueue;
-                }
-                break;
-
-            case EndingCreditsPhase.WaitForPlanetEscapeMusicQueue:
-                EscapeScenes.StepSprites();
-                if (!audio.HasQueuedMusic)
-                    Flyaway.SetupPlanetEscape();
-                break;
-
-            case EndingCreditsPhase.PlanetEscapeFast:
-                EscapeScenes.StepSprites();
-                Flyaway.StepPlanetEscapeFast();
-                break;
-
-            case EndingCreditsPhase.PlanetEscapeSlow:
-                EscapeScenes.StepSprites();
-                Flyaway.StepPlanetEscapeSlow();
-                break;
-
-            case EndingCreditsPhase.PlanetEscapeAccelerating:
-                EscapeScenes.StepSprites();
-                Flyaway.StepPlanetEscapeAccelerating();
-                break;
-
-            case EndingCreditsPhase.OperationSuccessfulText:
-                EscapeScenes.StepSprites();
-                break;
-
-            case EndingCreditsPhase.FadeOutToCredits:
-                EscapeScenes.StepSprites();
-                if (Stage.StepFastFadeOut())
-                    CreditsRoll.SetupCredits();
-                break;
-
-            case EndingCreditsPhase.Credits:
-                CreditsObjectStepResult creditsStep = Credits.Step();
-                if (creditsStep.CopiedRow)
-                    Credits.UploadTilemap(screen);
-                if (creditsStep.Finished)
-                    CreditsRoll.SetupPostCreditsBlank();
-                break;
-
-            case EndingCreditsPhase.PostCreditsBlank:
-                if (--Stage.PhaseTimer <= 0)
-                {
-                    Stage.RestartFadeCadence();
-                    Stage.Phase = EndingCreditsPhase.PostCreditsFadeIn;
-                }
-                break;
-
-            case EndingCreditsPhase.PostCreditsFadeIn:
-                if (Stage.StepSlowFadeIn())
-                {
-                    Stage.PhaseTimer = EndingCreditsRomData.Timing.WaitingPaletteFadeFrames;
-                    CreditsRoll.ApplyWaitingBackdropPalette(0);
-                    Stage.Phase = EndingCreditsPhase.PostCreditsShootingStars;
-                }
-                break;
-
-            case EndingCreditsPhase.PostCreditsShootingStars:
-                CreditsRoll.ApplyWaitingBackdropPalette(EndingCreditsRomData.Timing.WaitingPaletteFadeFrames - Stage.PhaseTimer + 1);
-                if (--Stage.PhaseTimer <= 0)
-                {
-                    // Func131 finishes its palette fade, then Func132 holds the waiting
-                    // backdrop for three seconds before displaying the producer panel.
-                    Stage.PhaseTimer = EndingCreditsRomData.Timing.WaitingBackdropFrames;
-                    Stage.Phase = EndingCreditsPhase.PostCreditsWaitingBackdrop;
-                }
-                break;
-
-            case EndingCreditsPhase.PostCreditsWaitingBackdrop:
-                if (--Stage.PhaseTimer <= 0)
-                {
-                    // Function 132 installs the complete $8C:DC9B result panel into rows
-                    // nine through seventeen before the following 180-frame hold.
-                    (InstalledArtwork.EndingText ?? throw new InvalidOperationException(
-                        "Post-credits text requires installed ending text.")).BuildResultPanel().CopyTo(
-                        postCreditsTilemap, EndingCreditsRomData.Text.ResultPanelDestination);
-                    CreditsRoll.UploadPostCreditsTilemap();
-                    Stage.PhaseTimer = 180;
-                    Stage.Phase = EndingCreditsPhase.PostCreditsWaitingSamus;
-                }
-                break;
-
-            case EndingCreditsPhase.PostCreditsWaitingSamus:
-                if (--Stage.PhaseTimer <= 0)
-                {
-                    EscapeScenes.SpawnEndingRewardActors();
-                    CreditsRoll.ResetRewardPalette();
-                    CreditsRoll.ApplyRewardPalette();
-                    Stage.PhaseTimer = EndingCreditsRomData.Timing.RewardRevealHalfFrames;
-                    Stage.Phase = EndingCreditsPhase.PostCreditsReward;
-                }
-                break;
-
-            case EndingCreditsPhase.PostCreditsReward:
-                // E265/E314 test var4 before decrement. Both 64-frame halves advance
-                // their shared palette accumulator on the fourth, eighth, ... calls.
-                if ((Stage.PhaseTimer & 3) == 1)
-                {
-                    CreditsRoll.AdvanceRewardPalette();
-                    CreditsRoll.ApplyRewardPalette();
-                }
-                EscapeScenes.StepSprites();
-                if (--Stage.PhaseTimer <= 0)
-                {
-                    if (!CreditsRoll.RewardCopyrightShown)
-                    {
-                        CreditsRoll.ShowRewardCopyright();
-                        break;
-                    }
-                    // E342 replaces the idle actors with the cartridge gesture lists.
-                    // BG1/BG2 are disabled during this OBJ-only animation.
-                    sprites.Clear();
-                    CurrentRewardGesture = new EndingRewardGesture(Stage.EndingReward);
-                    Stage.Phase = EndingCreditsPhase.PostCreditsGesture;
-                }
-                break;
-
-            case EndingCreditsPhase.PostCreditsGesture:
-                RewardGesture.Step();
-                if (RewardGesture.JumpRequested)
-                {
-                    CurrentRewardGesture = null;
-                    RequireRewardIcon(Stage.Mode7Artwork?.RewardIcon);
-                    InstalledArtwork.BeginRewardIconUpload();
-                    CreditsRoll.CurrentRewardJump = new EndingRewardJump(Stage.EndingReward, InstalledArtwork.UploadRewardGraphic);
-                    Stage.Phase = EndingCreditsPhase.PostCreditsJump;
-                }
-                break;
-
-            case EndingCreditsPhase.PostCreditsJump:
-                RewardJump.Step();
-                if (RewardJump.ShotRequested)
-                {
-                    CreditsRoll.CurrentPostShot = new EndingPostShot(screen.Palette);
-                    audio.QueueSound(EndingPostShotDefinitions.ShotSound, EndingPostShotDefinitions.SoundQueueLimit);
-                    Stage.Phase = EndingCreditsPhase.PostCreditsShot;
-                }
-                break;
-
-            case EndingCreditsPhase.PostCreditsShot:
-                // Cinematic function runs before actors; palette fades and queued
-                // tile replacements therefore precede the next sprite instruction.
-                PostShot.Step(screen);
-                RewardJump.Step();
-                if (PostShot.ReadyForWhiteFlash)
-                    CreditsRoll.BeginPostCreditsWhiteFlash();
-                break;
-
-            case EndingCreditsPhase.PostCreditsWhiteFlash:
-                if (CreditsRoll.WhiteFlashColor > 0) CreditsRoll.WhiteFlashColor--;
-                RewardJump.Step();
-                if (--Stage.PhaseTimer <= 0) CreditsRoll.FinishPostCreditsWhiteFlash();
-                break;
-
-            case EndingCreditsPhase.PostCreditsLogo:
-                CreditsRoll.StepPostCreditsLogo();
-                break;
-
-            case EndingCreditsPhase.PostCreditsCopyright:
-                // The sprite interpreter continues behind TM=$01; hiding the actors
-                // must not reset their instruction lists or their reveal palette state.
-                EscapeScenes.StepSprites();
-                if (--Stage.PhaseTimer <= 0)
-                {
-                    Stage.PhaseTimer = EndingCreditsRomData.Timing.RewardRevealHalfFrames;
-                    Stage.Phase = EndingCreditsPhase.PostCreditsReward;
-                }
-                break;
-
-            case EndingCreditsPhase.ItemPercentage:
-                PostCreditsText.Step(screen);
-                if (PostCreditsText.RequestedItemPercentageScroll && PostCreditsText.Completed)
-                {
-                    Stage.PhaseTimer = 40;
-                    Stage.Phase = EndingCreditsPhase.ItemPercentageScrollDown;
-                }
-                break;
-
-            case EndingCreditsPhase.ItemPercentageScrollDown:
-                // Function 148 moves BG1 down two pixels per call from zero through -80.
-                // The software renderer applies the equivalent scroll while preserving the
-                // already-built tilemap until the final object is spawned.
-                Stage.PostCreditsScroll -= new Offset16<BgPlanePixels>(0, 2);
-                if (--Stage.PhaseTimer <= 0)
-                {
-                    InstalledArtwork.StartPostCreditsText(new EndingBackgroundTextState(new EndingBackgroundTextSetup { Tilemap = postCreditsTilemap, Inventory = inventory, JapaneseText = japaneseText, DestinationTilemap = CreditsRoll.PostCreditsTextTilemap, Presentation = InstalledArtwork.EndingText, InstalledSequence = InstalledArtwork.EndingText is null ? null : EndingTextSequence.FinalMessage }));
-                    Stage.Phase = EndingCreditsPhase.SeeYouNextMission;
-                }
-                break;
-
-            case EndingCreditsPhase.SeeYouNextMission:
-                // Retail parks in the final null cinematic function. There is no hidden
-                // automatic reset: the console remains on this frame until reset/power-off.
-                EscapeScenes.StepSprites();
-                InstalledArtwork.ActivePostCreditsText?.Step(screen);
-                break;
-            default:
-                throw new InvalidOperationException($"Undefined {nameof(EndingCreditsPhase)} {Stage.Phase}.");
+            Show(new EndingPostShotScene(jump, new EndingPostShot()));
+            audio.QueueSound(EndingPostShotDefinitions.ShotSound, EndingPostShotDefinitions.ShotSoundPriority);
         }
-
-        // The native cinematic invokes the shared bank-$8D interpreter after actors.
-        Stage.PaletteFxSystem.Step(screen.Palette, InstalledArtwork.PaletteFxArtwork ?? throw new InvalidOperationException(
-                "Ending palette FX requires installed palette colors."), new PaletteFxConditions { SamusY = 0, EquippedItems = 0, EnemyZeroIsDead = false, AreaMiniBossDefeated = false });
-        if (Stage.PaletteFxSystem.SoundRequests.Count != 0 || Stage.PaletteFxSystem.MusicRequests.Count != 0)
-            throw new InvalidDataException("Ending palette program requested an unhandled audio command.");
-        // $8B:D46B follows cinematic actors even while a text-only TM masks OBJ.
-        // F734 enables the already-initialized records when the credits finish.
-        if (Stage.Phase >= EndingCreditsPhase.PostCreditsBlank)
-            (CreditsRoll.ShootingStars ??= new EndingShootingStars()).Step();
-        Flyaway.CinematicFrame++;
     }
 
-    /// <summary>Requires installed reward-icon artwork that fills the native WRAM upload range.</summary>
-    private static void RequireRewardIcon(EndingRewardIconArtwork? artwork)
+    /// <summary>Runs one update of the reward's shot over the landed Samus, which hands over to the white flash.</summary>
+    internal void StepPostShot(EndingPostShotScene scene)
     {
-        if ((artwork ?? throw new InvalidOperationException(
-            "Ending reward requires installed icon artwork.")).Transfer.Length < EndingRewardGraphicsUploadDefinitions.SourceBytes)
-            throw new InvalidDataException("Post-credits icon graphics do not fill the native WRAM upload range.");
+        EndingRewardJump jump = scene.Jump;
+        EndingPostShot shot = scene.Shot;
+        // The cinematic phase runs before actors; colour fades and queued
+        // picture replacements therefore precede the next sprite cue.
+        shot.Step(screen);
+        jump.Step();
+        if (shot.ReadyForWhiteFlash)
+            Show(new EndingWhiteFlashScene(jump, CreditsRoll.BeginPostCreditsWhiteFlash()),
+                EndingPostShotDefinitions.FadeSteps);
     }
 
-    /// <summary>Rotates Mode 7 every other cinematic call while applying the current zoom delta.</summary>
-    private void StepAtmosphericTransform(int scaleDelta)
+    /// <summary>Runs one update of the white flash over the landed Samus, which hands over to the final logo as its hold ends.</summary>
+    internal void StepWhiteFlash(EndingWhiteFlashScene scene)
     {
-        // Func111/114 run during both fades as well as the fully visible interval.
-        if ((Flyaway.CinematicFrame & 1) == 0)
-            Stage.Mode7Angle = Stage.Mode7Angle.AddTableUnits(-1);
-        Stage.Mode7Zoom += scaleDelta;
+        scene.Flash.Fade();
+        scene.Jump.Step();
+        if (PhaseHold.Count())
+            Show(new EndingLogoScene(CreditsRoll.FinishPostCreditsWhiteFlash(), EndingCreditsPhase.PostCreditsLogo));
     }
 
-    /// <summary>The programs showing the clear-time digits, indexed by digit.</summary>
-    internal static readonly CinematicSpriteProgram[] ClearTimeDigitPrograms =
+    /// <summary>Runs one update of the cast's <see cref="EndingCreditsPhase.SetupEscapeFromZebes"/> phase.</summary>
+    /// <returns>Whether the update goes on past the phase to the ending's colour effects and stars: false for a setup wait.</returns>
+    internal bool CastSetupEscapeFromZebes()
+    {
+        if (!PhaseHold.IsOver)
+        {
+            PhaseHold.Count();
+            return false;
+        }
+        EscapeScenes.SetupSideCloudEscape();
+        Enter(EndingCreditsPhase.WaitForEscapeMusic);
+        return true;
+    }
+
+    /// <summary>Runs one update of the cast's <see cref="EndingCreditsPhase.WaitForEscapeMusic"/> phase.</summary>
+    /// <returns>Whether the update goes on past the phase to the ending's colour effects and stars: false for a setup wait.</returns>
+    internal bool CastWaitForEscapeMusic()
+    {
+        if (!audio.HasQueuedMusic)
+        {
+            Stage.ColourEffects.StartScreen(EndingColourEffectDefinitions.Lava);
+            Stage.ColourEffects.StartScreen(EndingColourEffectDefinitions.Crust);
+            Stage.Fade.Show(DisplayBrightness.Black);
+            Stage.StartFastFade();
+            Enter(EndingCreditsPhase.FadeInSideCloudEscape);
+        }
+        return true;
+    }
+
+    /// <summary>Runs one update of the cast's <see cref="EndingCreditsPhase.FadeInSideCloudEscape"/> phase.</summary>
+    /// <returns>Whether the update goes on past the phase to the ending's colour effects and stars: false for a setup wait.</returns>
+    internal bool CastFadeInSideCloudEscape()
+    {
+        StepAtmosphericTransform(EndingMotionDefinitions.SideCloudEscapeZoomStep);
+        StepActors();
+        if (Stage.Fade.Brighten())
+            Enter(EndingCreditsPhase.SideCloudEscape);
+        return true;
+    }
+
+    /// <summary>Runs one update of the cast's <see cref="EndingCreditsPhase.SideCloudEscape"/> phase.</summary>
+    /// <returns>Whether the update goes on past the phase to the ending's colour effects and stars: false for a setup wait.</returns>
+    internal bool CastSideCloudEscape()
+    {
+        StepAtmosphericTransform(EndingMotionDefinitions.SideCloudEscapeZoomStep);
+        StepActors();
+        if (Stage.Floor.Zoom >= EndingMotionDefinitions.EscapeEndZoom)
+        {
+            Stage.StartFastFade();
+            Enter(EndingCreditsPhase.FadeOutSideCloudEscape);
+        }
+        return true;
+    }
+
+    /// <summary>Runs one update of the cast's <see cref="EndingCreditsPhase.FadeOutSideCloudEscape"/> phase.</summary>
+    /// <returns>Whether the update goes on past the phase to the ending's colour effects and stars: false for a setup wait.</returns>
+    internal bool CastFadeOutSideCloudEscape()
+    {
+        StepAtmosphericTransform(EndingMotionDefinitions.SideCloudEscapeZoomStep);
+        StepActors();
+        if (Stage.Fade.Darken())
+        {
+            EscapeScenes.SetupTopAndBottomCloudEscape();
+            Enter(EndingCreditsPhase.FadeInTopAndBottomCloudEscape);
+        }
+        return true;
+    }
+
+    /// <summary>Runs one update of the cast's <see cref="EndingCreditsPhase.FadeInTopAndBottomCloudEscape"/> phase.</summary>
+    /// <returns>Whether the update goes on past the phase to the ending's colour effects and stars: false for a setup wait.</returns>
+    internal bool CastFadeInTopAndBottomCloudEscape()
+    {
+        StepAtmosphericTransform(EndingMotionDefinitions.TopAndBottomCloudEscapeZoomStep);
+        StepActors();
+        if (Stage.Fade.Brighten())
+            Enter(EndingCreditsPhase.TopAndBottomCloudEscape);
+        return true;
+    }
+
+    /// <summary>Runs one update of the cast's <see cref="EndingCreditsPhase.TopAndBottomCloudEscape"/> phase.</summary>
+    /// <returns>Whether the update goes on past the phase to the ending's colour effects and stars: false for a setup wait.</returns>
+    internal bool CastTopAndBottomCloudEscape()
+    {
+        StepAtmosphericTransform(EndingMotionDefinitions.TopAndBottomCloudEscapeZoomStep);
+        StepActors();
+        if (Stage.Floor.Zoom >= EndingMotionDefinitions.EscapeEndZoom)
+        {
+            Stage.StartFastFade();
+            Enter(EndingCreditsPhase.FadeOutTopAndBottomCloudEscape);
+        }
+        return true;
+    }
+
+    /// <summary>Runs one update of the cast's <see cref="EndingCreditsPhase.FadeOutTopAndBottomCloudEscape"/> phase.</summary>
+    /// <returns>Whether the update goes on past the phase to the ending's colour effects and stars: false for a setup wait.</returns>
+    internal bool CastFadeOutTopAndBottomCloudEscape()
+    {
+        StepAtmosphericTransform(EndingMotionDefinitions.TopAndBottomCloudEscapeZoomStep);
+        StepActors();
+        if (Stage.Fade.Darken())
+        {
+            Explosion.SetupZebesExplosion();
+            Enter(EndingCreditsPhase.FadeInZebesExplosion);
+        }
+        return true;
+    }
+
+    /// <summary>Runs one update of the cast's <see cref="EndingCreditsPhase.FadeInZebesExplosion"/> phase.</summary>
+    /// <returns>Whether the update goes on past the phase to the ending's colour effects and stars: false for a setup wait.</returns>
+    internal bool CastFadeInZebesExplosion()
+    {
+        StepExplosionCrossfade();
+        StepActors();
+        if (Stage.Fade.Brighten())
+            Enter(EndingCreditsPhase.ZebesExplosionCrossfade);
+        return true;
+    }
+
+    /// <summary>Runs one update of the cast's <see cref="EndingCreditsPhase.ZebesExplosionCrossfade"/> phase.</summary>
+    /// <returns>Whether the update goes on past the phase to the ending's colour effects and stars: false for a setup wait.</returns>
+    internal bool CastZebesExplosionCrossfade()
+    {
+        StepExplosionCrossfade();
+        StepActors();
+        return true;
+    }
+
+    /// <summary>Runs one update of the cast's <see cref="EndingCreditsPhase.ZebesExplosionHold"/> phase.</summary>
+    /// <returns>Whether the update goes on past the phase to the ending's colour effects and stars: false for a setup wait.</returns>
+    internal bool CastZebesExplosionHold()
+    {
+        StepActors();
+        if (PhaseHold.Count())
+            Enter(EndingCreditsPhase.ZebesExplosionAnimation);
+        return true;
+    }
+
+    /// <summary>Runs one update of the cast's <see cref="EndingCreditsPhase.ZebesExplosionAnimation"/> phase.</summary>
+    /// <returns>Whether the update goes on past the phase to the ending's colour effects and stars: false for a setup wait.</returns>
+    internal bool CastZebesExplosionAnimation()
+    {
+        // The explosion actor's animation runs the finale: its ending cue whitens the screen and starts the wait
+        // for the planet escape's music (EndingSequenceDefinitions.Timing.PlanetEscapeMusicWaitFrames).
+        StepActors();
+        return true;
+    }
+
+    /// <summary>Runs one update of the cast's <see cref="EndingCreditsPhase.WaitForPlanetEscapeMusic"/> phase.</summary>
+    /// <returns>Whether the update goes on past the phase to the ending's colour effects and stars: false for a setup wait.</returns>
+    internal bool CastWaitForPlanetEscapeMusic()
+    {
+        StepActors();
+        if (PhaseHold.Count())
+        {
+            audio.QueueMusic(MusicRequest.Stop);
+            audio.QueueMusic(MusicRequest.LoadDataSet(MusicDataSet.Credits));
+            audio.ScheduleMusic(
+                MusicRequest.SelectTrack(EndingSequenceDefinitions.Music.CreditsSong),
+                EndingSequenceDefinitions.Music.CreditsSongDelay);
+            Enter(EndingCreditsPhase.WaitForPlanetEscapeMusicQueue);
+        }
+        return true;
+    }
+
+    /// <summary>Runs one update of the cast's <see cref="EndingCreditsPhase.WaitForPlanetEscapeMusicQueue"/> phase.</summary>
+    /// <returns>Whether the update goes on past the phase to the ending's colour effects and stars: false for a setup wait.</returns>
+    internal bool CastWaitForPlanetEscapeMusicQueue()
+    {
+        StepActors();
+        if (!audio.HasQueuedMusic)
+        {
+            Flyaway.SetupPlanetEscape();
+            Enter(EndingCreditsPhase.PlanetEscapeFast);
+        }
+        return true;
+    }
+
+    /// <summary>Runs one update of the cast's <see cref="EndingCreditsPhase.PlanetEscapeFast"/> phase.</summary>
+    /// <returns>Whether the update goes on past the phase to the ending's colour effects and stars: false for a setup wait.</returns>
+    internal bool CastPlanetEscapeFast()
+    {
+        StepActors();
+        if (Flyaway.StepPlanetEscapeFast())
+            Enter(EndingCreditsPhase.PlanetEscapeSlow);
+        return true;
+    }
+
+    /// <summary>Runs one update of the cast's <see cref="EndingCreditsPhase.PlanetEscapeSlow"/> phase.</summary>
+    /// <returns>Whether the update goes on past the phase to the ending's colour effects and stars: false for a setup wait.</returns>
+    internal bool CastPlanetEscapeSlow()
+    {
+        StepActors();
+        if (Flyaway.StepPlanetEscapeSlow())
+        {
+            Enter(EndingCreditsPhase.PlanetEscapeAccelerating);
+            Flyaway.ReleaseEscapedAnimals(this);
+        }
+        return true;
+    }
+
+    /// <summary>Runs one update of the cast's <see cref="EndingCreditsPhase.PlanetEscapeAccelerating"/> phase.</summary>
+    /// <returns>Whether the update goes on past the phase to the ending's colour effects and stars: false for a setup wait.</returns>
+    internal bool CastPlanetEscapeAccelerating()
+    {
+        StepActors();
+        if (Flyaway.StepPlanetEscapeAccelerating(cinematicFrame))
+            Enter(EndingCreditsPhase.OperationSuccessfulText);
+        return true;
+    }
+
+    /// <summary>Runs one update of the cast's <see cref="EndingCreditsPhase.OperationSuccessfulText"/> phase.</summary>
+    /// <returns>Whether the update goes on past the phase to the ending's colour effects and stars: false for a setup wait.</returns>
+    internal bool CastOperationSuccessfulText()
+    {
+        StepActors();
+        return true;
+    }
+
+    /// <summary>Runs one update of the cast's <see cref="EndingCreditsPhase.FadeOutToCredits"/> phase.</summary>
+    /// <returns>Whether the update goes on past the phase to the ending's colour effects and stars: false for a setup wait.</returns>
+    internal bool CastFadeOutToCredits()
+    {
+        StepActors();
+        if (Stage.Fade.Darken())
+            Show(new EndingCreditsRollScene(CreditsRoll.SetupCredits()));
+        return true;
+    }
+
+    /// <summary>Runs one update of the cast's <see cref="EndingCreditsPhase.PostCreditsBlank"/> phase.</summary>
+    /// <returns>Whether the update goes on past the phase to the ending's colour effects and stars: false for a setup wait.</returns>
+    internal bool CastPostCreditsBlank()
+    {
+        if (PhaseHold.Count())
+        {
+            Stage.StartPostCreditsFade();
+            Enter(EndingCreditsPhase.PostCreditsFadeIn);
+        }
+        return true;
+    }
+
+    /// <summary>Runs one update of the cast's <see cref="EndingCreditsPhase.PostCreditsFadeIn"/> phase.</summary>
+    /// <returns>Whether the update goes on past the phase to the ending's colour effects and stars: false for a setup wait.</returns>
+    internal bool CastPostCreditsFadeIn()
+    {
+        if (Stage.Fade.Brighten())
+        {
+            CreditsRoll.FadeWaitingBackdrop(0);
+            Enter(EndingCreditsPhase.PostCreditsShootingStars, EndingSequenceDefinitions.Timing.WaitingBackdropFadeSteps);
+        }
+        return true;
+    }
+
+    /// <summary>Runs one update of the cast's <see cref="EndingCreditsPhase.PostCreditsShootingStars"/> phase.</summary>
+    /// <returns>Whether the update goes on past the phase to the ending's colour effects and stars: false for a setup wait.</returns>
+    internal bool CastPostCreditsShootingStars()
+    {
+        bool faded = PhaseHold.Count();
+        CreditsRoll.FadeWaitingBackdrop(PhaseHold.Age);
+        if (faded)
+        {
+            // The colour fade finishes, then the waiting phase holds the
+            // backdrop for its wait before displaying the producer panel.
+            Enter(EndingCreditsPhase.PostCreditsWaitingBackdrop, EndingSequenceDefinitions.Timing.WaitingBackdropFrames);
+        }
+        return true;
+    }
+
+    /// <summary>Runs one update of the cast's <see cref="EndingCreditsPhase.PostCreditsWaitingBackdrop"/> phase.</summary>
+    /// <returns>Whether the update goes on past the phase to the ending's colour effects and stars: false for a setup wait.</returns>
+    internal bool CastPostCreditsWaitingBackdrop()
+    {
+        if (PhaseHold.Count())
+        {
+            // The backdrop wait's end shows the complete result panel before its hold.
+            InstalledArtwork.PostCreditsText.ShowResultPanel();
+            Enter(EndingCreditsPhase.PostCreditsWaitingSamus, EndingSequenceDefinitions.Timing.ResultPanelHoldFrames);
+        }
+        return true;
+    }
+
+    /// <summary>Runs one update of the cast's <see cref="EndingCreditsPhase.PostCreditsWaitingSamus"/> phase.</summary>
+    /// <returns>Whether the update goes on past the phase to the ending's colour effects and stars: false for a setup wait.</returns>
+    internal bool CastPostCreditsWaitingSamus()
+    {
+        if (PhaseHold.Count())
+        {
+            EscapeScenes.SpawnEndingRewardActors();
+            Show(new EndingRewardRevealScene(CreditsRoll.StartRewardFade(), EndingCreditsPhase.PostCreditsReward),
+                EndingSequenceDefinitions.Timing.RewardRevealHalfFrames);
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// One update of the explosion's colour crossfade; the update that takes its last step enters the explosion's hold,
+    /// as the flyaway's colours are restored.
+    /// </summary>
+    private void StepExplosionCrossfade()
+    {
+        if (!Explosion.StepExplosionCrossfade())
+            return;
+        Flyaway.PrepareFlyaway();
+        Enter(EndingCreditsPhase.ZebesExplosionHold, EndingExplosionFadeDefinitions.HoldUpdates);
+    }
+
+    /// <summary>Runs the cast's actors in running order, their cues answered by <see cref="HandleSceneCue"/>.</summary>
+    private void StepActors() => EscapeScenes.StepSprites(this, HandleSceneCue);
+
+    /// <summary>
+    /// Answers a cast actor's cue: the explosion's end and the completion text's end change the ending's phase, and
+    /// every other cue goes to the escape scenes.
+    /// </summary>
+    private void HandleSceneCue(EndingSprite actor, EndingSceneCue cue)
+    {
+        switch (cue)
+        {
+            case EndingSceneCue.EndZebesExplosion:
+                // The scene hides the sprite layer without deleting the actors: the stars must still
+                // advance and become visible again when the flyaway starts.
+                Stage.Colours.Flash(EndingFlash.ExplosionWhiteout, RgbColor.White);
+                Enter(EndingCreditsPhase.WaitForPlanetEscapeMusic, EndingSequenceDefinitions.Timing.PlanetEscapeMusicWaitFrames);
+                return;
+
+            case EndingSceneCue.TransitionToCredits:
+                Stage.StartFastFade();
+                Enter(EndingCreditsPhase.FadeOutToCredits);
+                return;
+
+            case EndingSceneCue.WaitForFlyaway:
+            case EndingSceneCue.FadeExplosionColours:
+            case EndingSceneCue.SpawnExplosionSilhouette:
+            case EndingSceneCue.StartZebesExplosion:
+            case EndingSceneCue.ExplosionFinale:
+            case EndingSceneCue.SpawnCompletedText:
+            case EndingSceneCue.SpawnClearTime:
+            case EndingSceneCue.SpawnHoursTens:
+            case EndingSceneCue.SpawnHoursUnits:
+            case EndingSceneCue.SpawnColon:
+            case EndingSceneCue.SpawnMinutesTens:
+            case EndingSceneCue.SpawnMinutesUnits:
+                EscapeScenes.HandleSpriteCue(actor, cue);
+                return;
+
+            default:
+                throw new InvalidOperationException($"Undefined {nameof(EndingSceneCue)} {cue}.");
+        }
+    }
+
+    /// <summary>One update of the staff credits, whose end blanks the screen for the post-credits scenes' first hold.</summary>
+    internal void StepCredits(CreditsScroll scroll)
+    {
+        scroll.Step();
+        if (!scroll.Finished)
+            return;
+        CreditsRoll.SetupPostCreditsBlank();
+        Enter(EndingCreditsPhase.PostCreditsBlank, EndingSequenceDefinitions.Timing.PostCreditsBlankFrames);
+    }
+
+    /// <summary>
+    /// One update of the reward's reveal: its two halves fade the reward's colours in, the copyright's hold between them
+    /// showing the copyright alone, and the second half's end starts the reward's gesture.
+    /// </summary>
+    internal void StepRewardReveal(EndingRewardRevealScene reveal)
+    {
+        if (reveal.Phase == EndingCreditsPhase.PostCreditsCopyright)
+        {
+            // The sprites keep animating while only the copyright panel shows; hiding the actors must not reset their
+            // animations or their reveal colour state.
+            StepActors();
+            if (PhaseHold.Count())
+                Show(new EndingRewardRevealScene(reveal.Fade, EndingCreditsPhase.PostCreditsReward), EndingSequenceDefinitions.Timing.RewardRevealHalfFrames);
+            return;
+        }
+        // Both halves advance their shared colour fade on the last update of each of its steps.
+        CreditsRoll.StepRewardFade(reveal.Fade);
+        StepActors();
+        if (!PhaseHold.Count())
+            return;
+        if (!CreditsRoll.RewardCopyrightShown)
+        {
+            // The copyright panel replaces the producer panel. The text alone is shown until the copyright's hold ends.
+            CreditsRoll.ShowRewardCopyright();
+            Show(new EndingRewardRevealScene(reveal.Fade, EndingCreditsPhase.PostCreditsCopyright), EndingSequenceDefinitions.Timing.CopyrightHoldFrames);
+            return;
+        }
+        // The reward step replaces the idle actors with the gesture animations.
+        // The backgrounds are hidden during this sprite-only animation.
+        sprites.Clear();
+        Show(new EndingRewardGestureScene(new EndingRewardGesture(Stage.EndingReward)));
+    }
+
+    /// <summary>
+    /// One update of the final logo: its cues until it completes, which starts the item percentage, and the item
+    /// percentage's move down, whose end starts the final message.
+    /// </summary>
+    internal void StepLogo(EndingLogoScene scene)
+    {
+        if (scene.Phase == EndingCreditsPhase.ItemPercentageScrollDown)
+        {
+            // The item-percentage scroll moves the shown text down by its drop each update before the final
+            // message starts above it.
+            InstalledArtwork.PostCreditsText.Drop += EndingSequenceDefinitions.Timing.TextDropPixelsPerUpdate;
+            if (PhaseHold.Count())
+                Show(new EndingTypingScene(scene.Logo, CreditsRoll.StartFinalMessage(), EndingCreditsPhase.SeeYouNextMission));
+            return;
+        }
+        scene.Logo.Step(Stage.Colours);
+        if (scene.Logo.Completed)
+            Show(new EndingTypingScene(scene.Logo, CreditsRoll.StartItemPercentage(), EndingCreditsPhase.ItemPercentage));
+    }
+
+    /// <summary>
+    /// One update of a post-credits text typing beneath the logo: the item percentage until it asks for its move down, then
+    /// the final message, which the ending stays on.
+    /// </summary>
+    internal void StepTyping(EndingTypingScene scene)
+    {
+        if (scene.Phase == EndingCreditsPhase.SeeYouNextMission)
+        {
+            // The ending stays on this final screen: nothing leaves it until the player resets the game.
+            StepActors();
+            scene.Typing.Step();
+            return;
+        }
+        scene.Typing.Step();
+        if (scene.Typing.TypesItemPercentage && scene.Typing.Completed)
+            Show(new EndingLogoScene(scene.Logo, EndingCreditsPhase.ItemPercentageScrollDown),
+                EndingSequenceDefinitions.Timing.ItemPercentageDropUpdates);
+    }
+
+    /// <summary>
+    /// Rotates the turning floor every other cinematic update while widening its zoom by <paramref name="zoomStep"/>.
+    /// </summary>
+    private void StepAtmosphericTransform(FloorZoomStep zoomStep)
+    {
+        // The floor turns during both fades as well as the fully visible interval.
+        if (EndingCadenceDefinitions.AtmosphereFloorTurn.IsDue(cinematicFrame))
+            Stage.Floor.Turn(EndingMotionDefinitions.AtmosphereTurnSteps);
+        Stage.Floor.Widen(zoomStep);
+    }
+
+    /// <summary>The animations showing the clear-time digits, indexed by digit.</summary>
+    internal static readonly EndingSceneAnimation[] ClearTimeDigitAnimations =
     [
-        CinematicSpriteProgram.ClearTimeDigit0, CinematicSpriteProgram.ClearTimeDigit1, CinematicSpriteProgram.ClearTimeDigit2,
-        CinematicSpriteProgram.ClearTimeDigit3, CinematicSpriteProgram.ClearTimeDigit4, CinematicSpriteProgram.ClearTimeDigit5,
-        CinematicSpriteProgram.ClearTimeDigit6, CinematicSpriteProgram.ClearTimeDigit7, CinematicSpriteProgram.ClearTimeDigit8,
-        CinematicSpriteProgram.ClearTimeDigit9,
+        EndingSceneAnimation.ClearTimeDigit0, EndingSceneAnimation.ClearTimeDigit1, EndingSceneAnimation.ClearTimeDigit2,
+        EndingSceneAnimation.ClearTimeDigit3, EndingSceneAnimation.ClearTimeDigit4, EndingSceneAnimation.ClearTimeDigit5,
+        EndingSceneAnimation.ClearTimeDigit6, EndingSceneAnimation.ClearTimeDigit7, EndingSceneAnimation.ClearTimeDigit8,
+        EndingSceneAnimation.ClearTimeDigit9,
     ];
 
-    /// <summary>Whether the explosion currently uses its dedicated color-math composition.</summary>
-    internal bool UsesExplosionFinaleDisplay => (EscapeScenes.ExplosionFinaleDisplay || EscapeScenes.ExplosionBurstDisplay) && !EndingCreditsPresentation.ExplosionWhiteout(this)
-        && Stage.Phase < EndingCreditsPhase.PlanetEscapeFast;
+    /// <summary>Whether the explosion currently uses its dedicated glow composition.</summary>
+    internal bool UsesExplosionFinaleDisplay => EscapeScenes.ExplosionDisplay != EndingExplosionDisplay.NotStarted && !EndingCreditsPresentation.ExplosionWhiteout(this)
+        && EndingCreditsPhaseGroups.BeforePlanetEscape.Contains(Phase);
 
-    /// <summary>Captures the finale BG priority planes and one winning subscreen color-add layer.</summary>
-    internal LayeredRenderSnapshot CaptureExplosionFinale()
+    /// <summary>
+    /// The turning floor the ending's phase shows (#1515): its shot's installed picture (#1467) in the ending's colours
+    /// (#1512), or none in a phase that shows no floor, when the floor layer shows nothing.
+    /// </summary>
+    internal AffineFloor? Floor()
     {
-        if (!EscapeScenes.ExplosionFinaleDisplay) return CaptureExplosionBurst();
-        // F2FA: TM=BG1|BG2, TS=BG2|OBJ, CGADSUB=$33. Resolve the two
-        // main backgrounds by priority, then add the single winning subscreen pixel.
-        // OBJ is not independently drawn on main, which would punch holes in the glow.
-        RenderLayer[] layers =
-        [
-            Plane(EndingExplosionDisplayDefinitions.FinaleSubMap, BgTilePriority.Low),
-            Plane(EndingExplosionDisplayDefinitions.FinaleMainMap, BgTilePriority.Low),
-            Plane(EndingExplosionDisplayDefinitions.FinaleSubMap, BgTilePriority.High),
-            Plane(EndingExplosionDisplayDefinitions.FinaleMainMap, BgTilePriority.High),
-            new BgSubscreenAddRenderLayer(EndingExplosionDisplayDefinitions.FinaleSubMap,
-                EndingExplosionDisplayDefinitions.Characters, FourBpp: true, IncludeObjects: true,
-                VerticalScroll: EndingExplosionDisplayDefinitions.FirstVisibleBackgroundRow),
-        ];
-        return new(EndingCreditsPresentation.CaptureMemory(this, EndingCreditsPresentation.ObjectSelection(EndingCreditsPresentation.CurrentEscapeObjectSheet(this))), layers,
-            EndingCreditsPresentation.ObjectSelection(EndingCreditsPresentation.CurrentEscapeObjectSheet(this)), checked((byte)Stage.Brightness));
-
-        static Bg4BppRenderLayer Plane(ushort map, BgTilePriority priority) => new(map,
-            EndingExplosionDisplayDefinitions.Characters,
-            new Position16<BgPlanePixels>(0, EndingExplosionDisplayDefinitions.FirstVisibleBackgroundRow),
-            new Extent16<TilemapCells>(32, 32), priority == BgTilePriority.High);
+        return Phase is not IEndingFloorPhase { FloorShot: var shot } ? null : EndingScreenFloor.Of(InstalledArtwork.Sheets, shot)
+            .Shaded(screen.Colours.SceneryShading(EndingFloorDefinitions.Scenery[shot]));
     }
 
-    /// <summary>Captures the burst's BG1/OBJ main screen and BG2 subscreen color math.</summary>
-    private LayeredRenderSnapshot CaptureExplosionBurst()
+    /// <summary>
+    /// Captures the explosion's finale (#1514): the glow's picture behind the planet's, then the glow added over the whole
+    /// screen with the debris glowing over it. The debris is drawn only as glow, never over the planet: the glow and the
+    /// debris both add.
+    /// </summary>
+    internal LayeredScene CaptureExplosionFinale()
     {
-        // F2B7: BG1 and OBJ on main, BG2 on sub, math only for BG1 and
-        // eligible OBJ palettes. Keep the backdrop and OBJ palettes 0–3 unmodified.
-        var main = new Bg4BppRenderLayer(EndingExplosionDisplayDefinitions.InitialMap,
-            EndingExplosionDisplayDefinitions.Characters, new Position16<BgPlanePixels>(0, EndingExplosionDisplayDefinitions.FirstVisibleBackgroundRow), new Extent16<TilemapCells>(32, 32), null);
-        RenderLayer[] layers =
+        if (EscapeScenes.ExplosionDisplay != EndingExplosionDisplay.Finale) return CaptureExplosionBurst();
+        DisplayLayer[] layers =
         [
-            new ObjPriorityRenderLayer(0), new ObjPriorityRenderLayer(1),
-            main with { Priority = false }, new ObjPriorityRenderLayer(2),
-            main with { Priority = true }, new ObjPriorityRenderLayer(3),
-            new BgSubscreenAddRenderLayer(EndingExplosionDisplayDefinitions.BurstSubMap,
-                EndingExplosionDisplayDefinitions.Characters, main, FourBpp: true, MainObjects: true,
-                VerticalScroll: EndingExplosionDisplayDefinitions.FirstVisibleBackgroundRow),
+            Plane(EndingExplosionDisplayDefinitions.FinaleGlow),
+            Plane(EndingExplosionDisplayDefinitions.FinaleExplosion),
+            new AddedPicturedPlaneLayer(ExplosionPlane(EndingExplosionDisplayDefinitions.FinaleGlow)),
+            EndingCreditsPresentation.Sprites(this, blend: SpriteBlend.Glows),
         ];
-        return new(EndingCreditsPresentation.CaptureMemory(this, EndingCreditsPresentation.ObjectSelection(EndingCreditsPresentation.CurrentEscapeObjectSheet(this))), layers,
-            EndingCreditsPresentation.ObjectSelection(EndingCreditsPresentation.CurrentEscapeObjectSheet(this)), checked((byte)Stage.Brightness));
+        return new(EndingCreditsPresentation.Paint(this), layers, Stage.Brightness);
+
+        PicturedPlaneLayer Plane(EndingExplosionPicture picture) => new(ExplosionPlane(picture), Offset16<PlanePixels>.Zero);
     }
 
-    /// <summary>The memory image the ending's transfers leave over the bound artwork.</summary>
-    internal byte[] Image() => screen.Image(new EndingScreenArtwork(Stage.Mode7Artwork, Flyaway.FlightArtwork, Stage.ObjectArtwork, Stage.EndingFont, Stage.EndingReward));
+
+    /// <summary>The ending's installed picture <paramref name="picture"/> of sheet <paramref name="sheet"/>.</summary>
+    private SpriteSheetFrame Picture(SpriteSheetId sheet, string picture) => InstalledArtwork.SpriteSheet(sheet).Frame(picture);
+
+    /// <summary>
+    /// A one-screen plane showing the whole-screen picture <paramref name="picture"/>, which is <paramref name="scenery"/>, in
+    /// its own of the ending's colours (#1467, #1512, #1544): the phase that shows it shows it whole (#1515).
+    /// </summary>
+    internal PicturedPlane ScreenPicture(SpriteSheetId sheet, string picture, EndingScenery scenery) =>
+        new([new PlacedPlanePicture(Picture(sheet, picture), Offset16<PlanePixels>.Zero, screen.Colours.SceneryShading(scenery))]);
+
+    /// <summary>
+    /// The explosion's one-screen picture <paramref name="picture"/> (#1467, #1515), placed whole at the screen's top-left:
+    /// the import pictures it as the screen shows it (#1626).
+    /// </summary>
+    private PicturedPlane ExplosionPlane(EndingExplosionPicture picture) =>
+        new([new PlacedPlanePicture(Picture(SpriteSheetId.EndingExplosionPictures, EndingPictureNames.ExplosionPicture(picture)),
+            Offset16<PlanePixels>.Zero, screen.Colours.SceneryShading(EndingScenery.ExplosionPictures))]);
+
+    /// <summary>
+    /// The wavy Samus's texture (#1555): its one-screen picture in the ending's colours (#1512), repeated across and down
+    /// the plane edge to edge, so the texture covers every screen line as its scroll climbs through the whole hold and
+    /// its wave pushes each line sideways, less than one picture's width either way.
+    /// </summary>
+    internal PicturedPlane WavySamusTexture()
+    {
+        SpriteSheetFrame picture = Picture(SpriteSheetId.EndingWavySamusPicture, EndingPictureNames.WavySamus);
+        PictureShading shading = screen.Colours.SceneryShading(EndingScenery.WavySamus);
+        int width = picture.Size.X, height = picture.Size.Y;
+        int lowestShownLine = EndingWavySamus.VerticalScrollAtAge(EndingSequenceDefinitions.Timing.WaitingBackdropFrames)
+            + ScreenGeometry.ScreenHeightPixels;
+        var placed = ImmutableArray.CreateBuilder<PlacedPlanePicture>();
+        for (int top = 0; top < lowestShownLine; top += height)
+        {
+            for (int left = -width; left <= width; left += width)
+                placed.Add(new PlacedPlanePicture(picture, Offset16<PlanePixels>.Of(left, top), shading));
+        }
+        return new PicturedPlane(placed.ToImmutable());
+    }
+
+    /// <summary>The credits roll's plane: its staff lines' pictures (#1467) in the ending's colours (#1512).</summary>
+    internal PicturedPlane CreditsPlane() => CreditsScroll.Plane(InstalledArtwork.SpriteSheet(SpriteSheetId.EndingCreditsRows),
+        screen.Colours.SceneryShading(EndingScenery.CreditsRows));
+
+    /// <summary>The waiting scene's backdrop (#1467, #1515), in the ending's colours (#1512).</summary>
+    internal PicturedPlane WaitingPlane() => new(
+        [new PlacedPlanePicture(Picture(SpriteSheetId.EndingPostCreditsPictures, EndingPictureNames.WaitingBackdrop), Offset16<PlanePixels>.Zero,
+            screen.Colours.SceneryShading(EndingScenery.WaitingBackdrop))]);
+
+    /// <summary>
+    /// The screen of post-credits text (#1467, #1515, #1555): each piece the text scene shows now at its screen pixel,
+    /// moved down by the scene's drop, in the ending's colours (#1512).
+    /// </summary>
+    internal PicturedPlane PostCreditsTextPlane()
+    {
+        SpriteSheet sheet = InstalledArtwork.SpriteSheet(SpriteSheetId.EndingPostCreditsPictures);
+        PictureShading shading = screen.Colours.SceneryShading(EndingScenery.PostCreditsText);
+        EndingPostCreditsText text = InstalledArtwork.PostCreditsText;
+        return new PicturedPlane([.. text.Shown().Select(shown => new PlacedPlanePicture(sheet.Frame(shown.Picture),
+            Offset16<PlanePixels>.Of(shown.Corner.X, shown.Corner.Y + text.Drop), shading))]);
+    }
+
+    /// <summary>
+    /// Captures the explosion's burst (#1514): the stars behind the planet, the planet, the debris in front of it, and the
+    /// burst's glow added over the planet and the debris that takes part in blends, never over the sky behind them.
+    /// </summary>
+    private LayeredScene CaptureExplosionBurst()
+    {
+        var planet = new PicturedPlaneLayer(ExplosionPlane(EndingExplosionDisplayDefinitions.PlanetExplosion), Offset16<PlanePixels>.Zero);
+        SpritesLayer debris = EndingCreditsPresentation.Sprites(this, EndingSpriteLayer.Actors);
+        DisplayLayer[] layers =
+        [
+            EndingCreditsPresentation.Sprites(this, EndingSpriteLayer.Stars), planet, debris,
+            new AddedPicturedPlaneLayer(ExplosionPlane(EndingExplosionDisplayDefinitions.BurstGlow), planet, debris),
+        ];
+        return new(EndingCreditsPresentation.Paint(this), layers, Stage.Brightness);
+    }
 
     /// <summary>Whether the current cinematic phase leaves its escape or planet backdrop visible.</summary>
-    internal bool EscapeBackgroundEnabled => Stage.Phase is < EndingCreditsPhase.ZebesExplosionTileUpload
-        or >= EndingCreditsPhase.PlanetEscapeFast;
+    internal bool EscapeBackgroundEnabled => EndingCreditsPhaseGroups.BeforeZebesExplosionHold.Contains(Phase)
+        || !EndingCreditsPhaseGroups.BeforePlanetEscape.Contains(Phase);
 }

@@ -1,40 +1,42 @@
-using P = SuperMetroid.Core.Enemies.Kago.KagoProgram;
-using SuperMetroid.Core.Programs;
+using P = SuperMetroid.Core.Enemies.Kago.KagoSegment;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Kago;
 
 /// <summary>
-/// Kago's slow and post-hit animation loops as typed programs (#641), in place of their bank-$A8 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="KagoFrame"/> pose and its lists use no owner callbacks.
+/// Kago's slow and post-hit animation loops (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and no beat raises a cue for its owner.
 /// </summary>
 internal static class KagoAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<KagoProgram, KagoFrame, NoAnimationCue> Programs { get; } = new(
-        new Dictionary<KagoProgram, AnimationProgramStep<KagoProgram, KagoFrame, NoAnimationCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<KagoSegment, EnemyFrameId, NoAnimationCue> Segments { get; } = new(
+        new Dictionary<KagoSegment, AnimationBeat<EnemyFrameId, NoAnimationCue>[]>
     {
-        [P.Slow] =
-        [
-            Show(0, 10),
-            Show(1, 10),
-            Show(2, 10),
-            Show(1, 10),
-            GoTo(P.Slow),
-        ],
-        [P.Fast] =
-        [
-            Show(0, 3),
-            Show(1, 3),
-            Show(2, 3),
-            Show(1, 3),
-            GoTo(P.Fast),
-        ],
+        [P.Slow] = Pulsing(10),
+        [P.Fast] = Pulsing(3),
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<KagoProgram, KagoFrame, NoAnimationCue> Show(int pose, int duration) => AnimationProgramStep<KagoProgram, KagoFrame, NoAnimationCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    private static Dictionary<KagoSegment, Animation<KagoSegment>> StartingAt { get; } = new Dictionary<KagoSegment, Animation<KagoSegment>>
+    {
+        [P.Slow] = Animation<KagoSegment>.Looping([Segments.Whole(P.Slow)]),
+        [P.Fast] = Animation<KagoSegment>.Looping([Segments.Whole(P.Fast)]),
+    };
 
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<KagoProgram, KagoFrame, NoAnimationCue> GoTo(KagoProgram program) => AnimationProgramStep<KagoProgram, KagoFrame, NoAnimationCue>.GoTo(program);
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<KagoSegment> StartingWith(KagoSegment segment) => StartingAt[segment];
 
+    /// <summary>The hive's four poses at rest, swelling, swollen and swelling again, each shown for <paramref name="updates"/>.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue>[] Pulsing(int updates) =>
+    [
+        Show(EnemyFrameId.KagoHiveAtRest, updates),
+        Show(EnemyFrameId.KagoHiveSwelling, updates),
+        Show(EnemyFrameId.KagoHiveSwollen, updates),
+        Show(EnemyFrameId.KagoHiveSwelling, updates),
+    ];
+
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, NoAnimationCue>.Frame(frame, duration);
 }

@@ -1,12 +1,12 @@
+using SuperMetroid.Core.Samus.Colours;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Samus.Artwork;
-using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Verification.Samus.Projectiles;
 
-/// <summary>Checks that Samus's projectile, bomb and trail draws are whole-frame entries over the bound projectile page (#1342).</summary>
+/// <summary>Checks that Samus's projectile, bomb and trail draws are frames of the bound projectile sheet (#1342, #1392).</summary>
 internal static class ProjectileDrawEntriesVerification
 {
     /// <summary>Draws into a fresh frame and returns its finalized draws.</summary>
@@ -20,22 +20,20 @@ internal static class ProjectileDrawEntriesVerification
     }
 
     /// <summary>
-    /// Asserts one entry names its source, the given frame, the page the equipped beams bind and its camera-relative
-    /// position, and that the page shows the equipped combination's beam characters.
+    /// Asserts one entry names its source, shows the named frame of the projectile sheet of the beams it is pictured with
+    /// (#1586) and is placed at its camera-relative position.
     /// </summary>
-    internal static void AssertProjectileEntry(IReadOnlyList<SpriteDraw> draws, SpriteSource source, SpriteFrame frame,
-        ProjectileDrawArtwork artwork, Position16<ScreenPixels> origin, string subject)
+    internal static void AssertProjectileEntry(IReadOnlyList<SpriteDraw> draws, SpriteSource source, string frame,
+        SamusBeamCombination beam, Position16<ScreenPixels> origin, string subject)
     {
         AssertEqual(1, draws.Count, $"{subject} publishes one whole-frame entry");
         SpriteDraw draw = draws[0];
         AssertEqual(source, draw.Source, $"{subject} names its slot as the source");
-        AssertTrue(ReferenceEquals(frame, draw.Frame), $"{subject} shows its composition's frame");
-        AssertTrue(ReferenceEquals(artwork.Page, draw.Artwork), $"{subject} binds the equipped beams' projectile page");
-        AssertEqual(origin, draw.Origin, $"{subject} is placed at its camera-relative position");
-        SamusBeamCombination beam = new SamusBeamLoadoutWord(artwork.EquippedBeams).Combination
-            ?? throw new InvalidOperationException($"{subject} uses an equipped-beam word with no combination.");
-        ReadOnlySpan<byte> expected = InstalledFixtures.Projectiles.BeamTiles.Resolve(BeamTileCatalog.AssetFor(beam)).Span;
-        AssertTrue(draw.Artwork.Characters.Slice(ProjectileObjectPageDefinitions.BeamFirstCharacter * SpriteArtwork.CharacterByteCount,
-            expected.Length).SequenceEqual(expected), $"{subject}'s page shows the {beam} beam characters");
+        AssertTrue(draw is SamusColouredDraw, $"{subject} is drawn from a pre-coloured sheet in Samus's colours");
+        var image = (SamusColouredDraw)draw;
+        SpriteSheet sheet = InstalledFixtures.SpriteSheets.Get(ProjectileSheetFrames.For(beam));
+        AssertTrue(ReferenceEquals(sheet.Image, image.Image.Sheet), $"{subject} is drawn from the {beam} beam's sheet");
+        AssertEqual(sheet.Frame(frame), image.Image, $"{subject} shows its frame {frame}");
+        AssertEqual(origin - Position16<ScreenPixels>.Zero, draw.Origin, $"{subject} is placed at its camera-relative position");
     }
 }

@@ -1,5 +1,7 @@
 
-namespace SuperMetroid.Core.Fx.PaletteFx;
+using SuperMetroid.AssetExtraction.Fx.PaletteFx;
+
+namespace SuperMetroid.Core.Fx.ColourEffects;
 
 /// <summary>Cartridge values of <see cref="ZebesExplosionFinalePaletteFxColorDefinitions"/> that only verification reads.</summary>
 internal static class ZebesExplosionFinalePaletteFxColorDefinitionsConstants
@@ -17,10 +19,8 @@ internal static class ZebesExplosionFinalePaletteFxColorDefinitionsConstants
         /// <inheritdoc cref="ZebesExplosionFinalePaletteFxColorDefinitionsConstants.DefinitionPointer"/>
         internal static ushort DefinitionPointer => ZebesExplosionFinalePaletteFxColorDefinitionsConstants.DefinitionPointer;
     }
-    /// <summary>The finale writes CGRAM from byte index <c>$0002</c>.</summary>
-    public const ushort ColorByteIndex = 0x0002;
     /// <summary>Colour <paramref name="color"/> of record <paramref name="frame"/>.</summary>
-    public static PaletteFxColorKey Color(int frame, int color) => ZebesExplosionFinalePaletteFxColorDefinitions.Rows.Color(frame, color);
+    public static PaletteFxColorKey Color(int frame, int color) => ZebesExplosionFinalePaletteFxColorDefinitions.ColorFrames.Color(frame, color);
     /// <summary>The finale contains 45 timed records.</summary>
-    public static int FrameCount => ZebesExplosionFinalePaletteFxColorDefinitions.Rows.FrameCount;
+    public static int FrameCount => ZebesExplosionFinalePaletteFxColorDefinitions.ColorFrames.FrameCount;
 }

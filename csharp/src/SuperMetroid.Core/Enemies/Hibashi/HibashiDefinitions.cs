@@ -1,21 +1,17 @@
 namespace SuperMetroid.Core.Enemies.Hibashi;
 
-/// <summary>Compiled cartridge definitions for Hibashi/fire pillars.</summary>
+/// <summary>The authored definitions of Hibashi, the fire pillars.</summary>
 internal static class HibashiDefinitions
 {
-
-
-
-    /// <summary>Sound effect $61 in library two, queued when an eruption begins.</summary>
-    internal const ushort EruptionSoundEffect = 0x0061;
+    /// <summary>The half width, in pixels, the first rising step gives the collision part back.</summary>
+    internal const int RestoredHalfWidth = 8;
 
     /// <summary>
-    /// $A6:8DBB/$A6:8DE7, the 22 eruption Y offsets and collision half-heights.
+    /// The updates a newly placed flame waits before its first eruption, the one it erupts on included: it erupts on its
+    /// first update (#2536).
     /// </summary>
-    internal static HibashiActivityDefinition ActivityFrame(int index)
-    {
-        if ((uint)index >= 22)
-            throw new ArgumentOutOfRangeException(nameof(index));
-        return new((ushort)((index + 1) * 5), (ushort)(24 - Math.Max(0, index - 17) * 4));
-    }
+    internal const int FirstWait = 1;
+
+    /// <summary>The fire-spit sound, queued when an eruption begins.</summary>
+    internal static readonly SoundEffectId EruptionSoundEffect = EnemySound.FireSpit;
 }

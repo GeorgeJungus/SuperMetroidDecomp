@@ -6,8 +6,8 @@ using SuperMetroid.EnsureAnalyzer.Modules;
 namespace SuperMetroid.EnsureAnalyzer.Contracts;
 
 /// <summary>
-/// Keeps fixed-point values, angles and carry flags in their named types (#1326). Outside <c>Hardware/</c> and
-/// <c>[SnesEncodingOwner]</c> codec types, Core carries no whole/fraction pair as primitives (SME6351), no angle as a raw
+/// Keeps fixed-point values, angles and carry flags in their named types (#1326). Outside
+/// <c>[EncodingOwner]</c> codec types, Core carries no whole/fraction pair as primitives (SME6351), no angle as a raw
 /// byte or word (SME6352), and no processor-carry protocol (SME6353).
 /// </summary>
 [DiagnosticAnalyzer(LanguageNames.CSharp)]
@@ -23,18 +23,15 @@ public sealed class FixedPointVocabularyAnalyzer : DiagnosticAnalyzer
     public const string CarryProtocolId = "SME6353";
 
     /// <summary>The attribute that marks a type as a codec boundary allowed to hold raw forms.</summary>
-    private const string EncodingOwnerAttribute = "SnesEncodingOwnerAttribute";
+    private const string EncodingOwnerAttribute = "EncodingOwnerAttribute";
 
     /// <summary>Name endings that mark a difference or bit pattern of angles rather than an angle.</summary>
     private static readonly string[] NonAngleSuffixes = ["Step", "Delta", "Mask", "Offset"];
 
-    /// <summary>The Core folder whose hardware vocabulary defines these types.</summary>
-    private const string HardwareFolder = "/" + CoreLayerAnalyzer.CoreAssembly + "/Hardware/";
-
     private static readonly DiagnosticDescriptor SplitFixedPointRule = new(
         SplitFixedPointId,
         "Fixed-point value split into primitives",
-        "'{0}' and '{1}' carry one fixed-point value as two primitives; use SnesSignedSixteenSixteen, SnesUnsignedSixteenSixteen or SnesFixedPosition",
+        "'{0}' and '{1}' carry one fixed-point value as two primitives; use SignedSixteenSixteen, UnsignedSixteenSixteen or FixedCoordinate",
         "Design",
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
@@ -43,20 +40,20 @@ public sealed class FixedPointVocabularyAnalyzer : DiagnosticAnalyzer
     private static readonly DiagnosticDescriptor RawAngleRule = new(
         RawAngleId,
         "Angle held as a raw byte or word",
-        "'{0}' holds an angle as {1}; use SnesAngle, SnesByteAngle or SnesBearing",
+        "'{0}' holds an angle as {1}; use RotationAngle or TrigonometryAngle",
         "Design",
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
-        description: "Angles carry their convention in their type: SnesAngle (8.8), SnesByteAngle (table) or SnesBearing (#1326).");
+        description: "Angles carry their convention in their type: RotationAngle (8.8) or TrigonometryAngle (table) (#1326).");
 
     private static readonly DiagnosticDescriptor CarryProtocolRule = new(
         CarryProtocolId,
-        "Processor-flag protocol outside Hardware",
-        "'{0}' carries a processor flag; use SnesCarry's operations or name what the flag means",
+        "Processor-flag protocol",
+        "'{0}' carries a processor flag; state the rule the carry serves in the value's own terms",
         "Design",
         DiagnosticSeverity.Warning,
         isEnabledByDefault: true,
-        description: "Carry arithmetic lives in SnesCarry; results say what happened rather than which flag was set (#1326).");
+        description: "A carry is stated as the domain rule it serves, such as a fixed-point addition whose fraction overflow moves the whole part; results say what happened rather than which flag was set (#1326, #1479).");
 
     /// <inheritdoc/>
     public override ImmutableArray<DiagnosticDescriptor> SupportedDiagnostics => [SplitFixedPointRule, RawAngleRule, CarryProtocolRule];
@@ -219,14 +216,12 @@ public sealed class FixedPointVocabularyAnalyzer : DiagnosticAnalyzer
     /// <summary>Whether a field is an auto-property's compiler-generated backing store.</summary>
     private static bool IsBackingField(ISymbol member) => member is IFieldSymbol { AssociatedSymbol: not null };
 
-    /// <summary>Whether a type is a codec boundary or declared under <c>Hardware/</c>.</summary>
+    /// <summary>Whether a type or a type containing it is a codec boundary.</summary>
     private static bool IsExempt(INamedTypeSymbol? type)
     {
         for (INamedTypeSymbol? current = type; current is not null; current = current.ContainingType)
         {
             if (current.GetAttributes().Any(attribute => attribute.AttributeClass?.Name == EncodingOwnerAttribute))
-                return true;
-            if (current.Locations.Any(location => location.SourceTree?.FilePath.Replace('\\', '/').IndexOf(HardwareFolder, StringComparison.OrdinalIgnoreCase) >= 0))
                 return true;
         }
         return false;

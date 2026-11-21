@@ -1,26 +1,21 @@
+using SuperMetroid.Core.Bosses;
 using SuperMetroid.Core.Bosses.Crocomire;
-using SuperMetroid.Core.Bosses.MotherBrain;
-using SuperMetroid.Core.Bosses.SporeSpawn;
 using SuperMetroid.Core.Rooms.Scrolling;
-using SuperMetroid.Core.Samus.Movement;
 
 namespace SuperMetroid.Core.World;
 
-/// <summary>The room main hooks over Crocomire, Spore Spawn and the Zebetites.</summary>
-/// <param name="crocomire">Crocomire.</param>
-/// <param name="sporeSpawn">Spore Spawn.</param>
-/// <param name="zebetites">The Zebetites.</param>
-internal sealed class EnemyRoomMainHooks(CrocomireBehavior crocomire, SporeSpawnBehavior sporeSpawn, ZebetiteBehavior zebetites) : IEnemyRoomMainHooks
+/// <summary>The room main hooks over Crocomire and the camera distance and floor the room's bosses request.</summary>
+/// <param name="encounters">The encounters of the room's bosses, Crocomire's among them once his body sets up (#2194).</param>
+/// <param name="cameraDistance">The room camera's distance mode.</param>
+/// <param name="cameraFloor">The room camera's floor.</param>
+internal sealed class EnemyRoomMainHooks(RoomBossEncounters encounters, RoomCameraDistance cameraDistance, RoomCameraFloor cameraFloor) : IEnemyRoomMainHooks
 {
     /// <inheritdoc/>
-    public CrocomireEnemyState? Crocomire => crocomire.Access.Crocomire;
+    public CrocomireEnemyState? Crocomire => encounters.Crocomire;
 
     /// <inheritdoc/>
-    public CrocomireDeathState? CrocomireDeath => crocomire.Access.CrocomireDeath;
+    public RoomCameraFloor CameraFloor => cameraFloor;
 
     /// <inheritdoc/>
-    public void RunSporeSpawnScrollingFinishedHook(ScrollBoundaryCamera camera) => sporeSpawn.RunScrollingFinishedHook(camera);
-
-    /// <inheritdoc/>
-    public CameraDistanceMode ZebetiteCameraDistanceIndex => zebetites.CameraDistanceIndex;
+    public CameraDistanceMode CameraDistance => cameraDistance.Mode;
 }

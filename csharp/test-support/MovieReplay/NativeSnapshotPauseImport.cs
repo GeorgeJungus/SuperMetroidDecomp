@@ -1,0 +1,58 @@
+using SuperMetroid.Core;
+using SuperMetroid.Diagnostics.Input;
+using SuperMetroid.TestSupport.Assertions;
+using SuperMetroid.Core.Assets;
+using SuperMetroid.AssetExtraction.Progression;
+using SuperMetroid.Core.Frontend;
+using SuperMetroid.Core.Runtime;
+using SuperMetroid.Core.Frontend.Pause;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Frontend.Map;
+using SuperMetroid.Core.Frontend.Map.Artwork;
+using SuperMetroid.Core.Input;
+namespace SuperMetroid.TestSupport.MovieReplay;
+
+using SuperMetroid.Core.World.RoomStates;
+
+/// <summary>Restores stable pause-map state from a native WRAM snapshot for frame comparison.</summary>
+internal static class NativeSnapshotPauseImport
+{
+    /// <summary>
+    /// Imports a snapshot taken on the pause menu's stable map page (game state $0F). The
+    /// menu is built as state $0D builds it, then takes the words the native menu has changed
+    /// since: map scroll, animation phases and the delayed-held input filter. Gameplay colors
+    /// come from <c>BackupOfPalettesDuringMenu</c>, where pausing moved them.
+    /// </summary>
+    internal static void ImportNativePauseMenu(SuperMetroidGame game, SuperMetroidRuntime runtime,
+        Func<int, ushort> W, byte[] memory)
+    {
+        VerificationAssertions.AssertTrue(game.IsAt(PauseStep.Menu) && GameStateNumberCodec.IsAt(game, W(NativeSnapshotMemory.GameState)),
+            "pause import covers the stable pause menu");
+        VerificationAssertions.AssertEqual((ushort)0, W(PauseMemory.MenuIndex), "imported pause menu is on its map page");
+        VerificationAssertions.AssertEqual((ushort)0, W(PauseMemory.ButtonLabelMode), "imported pause menu shows map labels");
+
+        SelectedRoom room = runtime.Room.ActiveRoom ?? throw new InvalidDataException("Paused snapshot has no room.");
+        var menu = new PauseMenuState(new PauseMenuEntry { Samus = runtime.Player.Samus ?? throw new InvalidDataException("Paused snapshot has no Samus."), System = runtime.System, Area = room.Area, RoomMapPosition = room.MapPosition, Audio = game.Session.audio, GameplayHud = runtime.Hud.Shown(), MapRevealMode = game.Session.Assists.MapReveal, ScreenContent = game.Artwork.ScreenContent, SpriteSheets = game.Artwork.SpriteSheets });
+        menu.ScrollMapTo(Offset16<MapPixels>.Wrapped(W(PauseMemory.MapHorizontalScroll), W(PauseMemory.MapVerticalScroll)));
+        // The highlight's native timer counts the updates its frame has left, as the player's does.
+        PrivateState.Field<MapHighlightAnimation, AnimationPlayer<MapHighlightSegment, MapHighlightFrame, MapHighlightCue>>(menu.mapHighlight, "player")
+            .ResumeOn(memory[PauseMemory.PaletteAnimationFrame], memory[PauseMemory.PaletteAnimationTimer]);
+        // $0776 is a byte offset into $82:BA25's word tables; the native marker counts its timer down after its frame's
+        // update and moves on at zero, one update short of the player's count.
+        PrivateState.Field<MapIndicatorPulse, AnimationPlayer<MapIndicatorSegment, MapSpriteId, MapIndicatorCue>>(menu.mapIndicator, "player")
+            .ResumeOn(W(PauseMemory.IndicatorAnimationFrame) / 2, W(PauseMemory.IndicatorAnimationTimer) + 1);
+        game.Session.Show(menu);
+        game.Session.screenFade.SetCadence(W(PauseMemory.ScreenFadeDelay), W(PauseMemory.ScreenFadeCounter));
+
+        // The native countdown starts at the reset on a change and is pinned to zero once the repeat fires; the port's repeat
+        // wait counts the unchanged updates instead, over once repeating and absent before the first unchanged update.
+        int delay = W(PauseMemory.TimedHeldReset);
+        VerificationAssertions.AssertEqual(PauseCadenceDefinitions.HeldInputRepeatDelay, delay, "native pause held-input reset");
+        ControllerButton repeating = ControllerWordCodec.FromJoypadWord(W(PauseMemory.TimedHeldInput), "native timed held input");
+        int countdown = Ensure.BetweenInclusive(0, delay, W(PauseMemory.TimedHeldTimer));
+        int unchangedUpdates = repeating == ControllerButton.None ? delay - countdown : delay + 1;
+        PrivateState.SetField(runtime.PauseHeldButtonRepeat, "_repeatWait",
+            unchangedUpdates == 0 ? null : UpdateCountdownAccess.AtAge(delay + 1, unchangedUpdates));
+        PrivateState.Set(runtime.PauseHeldButtonRepeat, nameof(HeldButtonRepeat.Repeating), repeating);
+    }
+}

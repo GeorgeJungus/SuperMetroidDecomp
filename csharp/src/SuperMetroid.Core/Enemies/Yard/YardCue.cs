@@ -1,6 +1,6 @@
-﻿namespace SuperMetroid.Core.Enemies.Yard;
+namespace SuperMetroid.Core.Enemies.Yard;
 
-/// <summary>One cue of the Yard's programs, with the operands its native instruction carries.</summary>
+/// <summary>One cue of the Yard's animations: what it does, with the values it acts on.</summary>
 internal abstract record YardCue
 {
     /// <summary>Closes the hierarchy to the cues declared here.</summary>
@@ -8,24 +8,30 @@ internal abstract record YardCue
     {
     }
 
-    /// <summary>Moves the Yard by a signed pixel offset in X and Y (<c>MoveByPixelsInY</c>, $A3:CC5F).</summary>
-    /// <param name="Offset">The cue's signed pixel offset.</param>
-    /// <param name="OffsetY">The cue's second, vertical signed pixel offset.</param>
-    internal sealed record MoveBy(short Offset, short OffsetY) : YardCue;
+    /// <summary>Moves the Yard by a signed pixel offset in X and Y.</summary>
+    /// <param name="Offset">The cue's signed pixel offset, horizontal and vertical.</param>
+    internal sealed record MoveBy(Offset16<RoomPixels> Offset) : YardCue;
 
-    /// <summary>Sets the attachment direction and the airborne facing it implies (<c>DirectionInY</c>, $A3:CC48).</summary>
-    /// <param name="Direction">The surface direction, 0 through 7, a <see cref="SetDirection"/> cue attaches the Yard in.</param>
-    internal sealed record SetDirection([property: NativeWord("surface orientation word 0-7 an animation opcode installs; YardDirectionDefinitions decodes it")] int Direction) : YardCue;
+    /// <summary>Sets the attachment direction and the airborne facing it implies.</summary>
+    /// <param name="Direction">The surface direction a <see cref="SetDirection"/> cue attaches the Yard in.</param>
+    internal sealed record SetDirection(YardDirection Direction) : YardCue;
 
-    /// <summary>Names the animation the Yard hides with, or none (<c>HidingInstListInY</c>, $A3:CC3F).</summary>
-    /// <param name="OptionalTarget">The program the cue names, or none where the native operand is the $CF5F sentinel.</param>
-    internal sealed record SetHidingProgram(YardProgram? OptionalTarget) : YardCue;
+    /// <summary>Names the animation the Yard hides with, or none.</summary>
+    /// <param name="OptionalTarget">The animation the Yard hides with, or none where it does not hide.</param>
+    internal sealed record SetHidingAnimation(YardSegment? OptionalTarget) : YardCue;
 
-    /// <summary>Selects the movement function main AI runs (<c>MovementFunctionInY</c>, $A3:CC36).</summary>
-    /// <param name="MovementFunction">The cue's MovementFunction operand.</param>
-    internal sealed record SetMovementFunction(YardMovementFunction MovementFunction) : YardCue;
+    /// <summary>The Yard begins crawling <paramref name="Crawl"/> along its surface, as its crawl animation starts.</summary>
+    /// <param name="Crawl">The way the Yard begins to crawl: along which surface, which way.</param>
+    internal sealed record BeginCrawling(YardDirection Crawl) : YardCue;
 
-    /// <summary>A cue that carries no operand.</summary>
+    /// <summary>
+    /// The Yard's shell begins its flight, falling, bouncing and slowing until it lands, and hides with
+    /// <paramref name="Landing"/> once it lands.
+    /// </summary>
+    /// <param name="Landing">The animation the Yard hides with once it lands: the one the airborne animation's facing names.</param>
+    internal sealed record BeginFlight(YardSegment Landing) : YardCue;
+
+    /// <summary>A cue that signals what it does and carries nothing else.</summary>
     /// <param name="Kind">What the cue does.</param>
-    internal sealed record Command(YardCueKind Kind) : YardCue;
+    internal sealed record Signal(YardCueKind Kind) : YardCue;
 }

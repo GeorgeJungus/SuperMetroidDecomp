@@ -11,7 +11,7 @@ namespace SuperMetroid.ResourceAudit.ClosedContracts;
 /// <summary>Confirms only the identified closed-provider adapter contracts, without gameplay or asset files.</summary>
 internal static class ClosedPresentationContractChecks
 {
-    /// <summary>Compiles 44 constructed consumer calls to check reviewed provider classifications, invalid selections, and mutable-source invalidation.</summary>
+    /// <summary>Compiles 26 constructed consumer calls to check reviewed provider classifications, invalid selections, and mutable-source invalidation.</summary>
     internal static void Run()
     {
         string root = Directory.GetCurrentDirectory();
@@ -21,6 +21,15 @@ internal static class ClosedPresentationContractChecks
             .ToList<SyntaxTree>();
         trees.Add(CoreGlobalUsings.Tree());
         const string consumer = """
+            using SuperMetroid.AssetExtraction.Artwork;
+            using SuperMetroid.AssetExtraction.Samus.Artwork;
+            using SuperMetroid.AssetExtraction.Enemies.Artwork;
+            using SuperMetroid.AssetExtraction.Areas.Tourian.Artwork;
+            using SuperMetroid.AssetExtraction.Bosses.Crocomire.Artwork;
+            using SuperMetroid.AssetExtraction.Bosses.Draygon.Artwork;
+            using SuperMetroid.AssetExtraction.Bosses.MotherBrain.Artwork;
+            using SuperMetroid.AssetExtraction.Bosses.Phantoon.Artwork;
+            using SuperMetroid.AssetExtraction.Bosses.SporeSpawn.Artwork;
             using SuperMetroid.Core.Areas.Tourian.Artwork;
             using SuperMetroid.Core.Assets;
             using SuperMetroid.Core.Bosses.Crocomire.Artwork;
@@ -36,68 +45,50 @@ internal static class ClosedPresentationContractChecks
             using SuperMetroid.Core.Frontend.GameOver.Artwork;
             using SuperMetroid.Core.Frontend.Options;
             using SuperMetroid.Core.Frontend.Options.Artwork;
+            using SuperMetroid.AssetExtraction.Frontend.Pause.Artwork;
             using SuperMetroid.Core.Frontend.Pause.Artwork;
-            using SuperMetroid.Core.Hardware;
             using SuperMetroid.Core.Hud.Artwork;
             using SuperMetroid.Core.Samus.Artwork;
             class Consumer {
                 void Inspect(GameplayHudPresentation hud, FileSelectPresentation menu,
                     MotherBrainRoomColorPresentation colors, GameOptionsPresentation options,
-                    GameOverPresentation gameOver, PauseReserveUiPresentation reserve,
-                    BeamPaletteCatalog beam, CeresRidleyColorCatalog ridley, CrocomireColorCatalog crocomire,
+                    GameOverPresentation gameOver, PauseReserveUiPresentation reserve, PauseReserveArrowColours arrow,
+                    InstalledBeamPalettes beam, CrocomireColorCatalog crocomire,
                     SporeSpawnColorCatalog spores, DraygonColorCatalog draygon, PhantoonColorCatalog phantoon,
-                    TourianStatueColorCatalog statues,
-                    MotherBrainRainbowPalettePresentation rainbow, MotherBrainDeathColorCatalog death,
-                    ChozoAndTubeColorCatalog chozo, GameplayBasePaletteCatalog basePalette,
-                    SamusDeathPaletteArtworkCatalog samusDeath,
-                    SnesCgram cgram, Span<ushort> tiles, Span<byte> bytes,
-                    ScreenSprites oam, int dynamicIndex) {
-                    hud.ApplyAmmo(tiles, dynamicIndex, 123);
-                    hud.MinimapCellIndex(new SuperMetroid.Core.Spatial.Position16<SuperMetroid.Core.Spatial.TilemapCells>(99, 0));
-                    menu.DrawCursor(oam, dynamicIndex, new(0,0));
+                    TourianStatuePalettes statues,
+                    MotherBrainDeathColorCatalog death,
+                    ChozoAndTubeColorCatalog chozo,
+                    InstalledSamusDeathPalettes samusDeath,
+                    Span<ushort> tiles, Span<byte> bytes, Span<BackgroundTile> cells,
+                    ScreenSprites oam, SpriteSheet sheet, int dynamicIndex,
+                    SuperMetroid.Core.Rooms.LevelData.InstalledRoomLevelStreams levels, SuperMetroid.Core.Rooms.RoomDefinition room,
+                    SuperMetroid.Core.Rooms.LevelData.RoomLevelId level) {
+                    hud.Ammo((SuperMetroid.Core.Hud.HudAmmoCounter)dynamicIndex, 123);
+                    hud.MinimapCell(new SuperMetroid.Core.Spatial.Position16<SuperMetroid.Core.Spatial.MapTiles>(99, 0), SuperMetroid.Core.Hud.MinimapHiddenCell.Instance);
+                    FileSelectPresentation.DrawCursor(oam, sheet, (SuperMetroid.Core.Frontend.Menus.MenuMissileFrame)dynamicIndex, new(0,0));
                     menu.DynamicAnchor(FileSelectAnchor.CopyConfirmSource);
-                    colors.ApplyRecoveryLights(cgram, dynamicIndex);
-                    colors.ApplyFlash(cgram, 14);
-                    options.CreatePage(GameOptionsTilemap.Primary);
-                    options.ApplySpecialToggle(bytes, dynamicIndex > 0
-                        ? GameOptionsToggle.IconCancel
-                        : GameOptionsToggle.Moonwalk, false);
-                    gameOver.DrawBaby(oam, SuperMetroid.Core.Frontend.GameOver.GameOverBabyFrame.Open);
-                    gameOver.DrawBaby(oam, (SuperMetroid.Core.Frontend.GameOver.GameOverBabyFrame)99);
-                    reserve.ApplyLabel(bytes, dynamicIndex > 0 ? PauseReserveLabel.Auto : PauseReserveLabel.Manual);
-                    reserve.ApplyArrowColors(cgram, true, dynamicIndex, 6, 11);
-                    reserve.ApplyDigit(bytes, 0, 10);
-                    beam.LoadTo(cgram, 0);
-                    beam.LoadTo(cgram, (SuperMetroid.Core.Progression.SamusBeamCombination)12);
-                    ridley.ApplyHealth(cgram, 0);
-                    ridley.ApplyHealth(cgram, 3);
-                    crocomire.ApplyFightBody(cgram);
-                    ridley.ResolveRetreatShared(0);
+                    gameOver.DrawBaby(oam, sheet, SuperMetroid.Core.Frontend.GameOver.GameOverBabyFrame.Open, SuperMetroid.Core.Frontend.GameOver.GameOverBabyColouring.Idle);
+                    gameOver.DrawBaby(oam, sheet, (SuperMetroid.Core.Frontend.GameOver.GameOverBabyFrame)99, SuperMetroid.Core.Frontend.GameOver.GameOverBabyColouring.Idle);
+                    reserve.ApplyLabel(cells, dynamicIndex > 0 ? PauseReserveLabel.Auto : PauseReserveLabel.Manual);
+                    _ = arrow.Shades();
+                    reserve.ApplyDigit(cells, 0, 10);
+                    _ = beam.Colours(0);
+                    _ = beam.Colours(SuperMetroid.Core.Progression.SamusBeamCombination.SpazerPlasma);
                     spores.ResolveSpore(0);
-                    spores.ResolveDeath(SuperMetroid.Core.Bosses.SporeSpawn.SporeSpawnDeathPaletteLayer.Level, 7, 0);
-                    draygon.ApplyHealthBand(cgram, 7);
-                    draygon.ApplyHealthBand(cgram, 8);
-                    draygon.ApplyHurt(cgram, true, 8);
-                    phantoon.ResolvePowerOn(111);
-                    phantoon.ResolvePowerOn(112);
-                    statues.ApplyEye(cgram, 6);
-                    statues.ApplyEye(cgram, 1);
-                    rainbow.TryReadBeamColor(152, out _);
-                    rainbow.TryReadBeamColor(154, out _);
-                    rainbow.ApplyRainbow(cgram, 9);
-                    rainbow.ApplyRainbow(cgram, 10);
-                    rainbow.ApplyFakeDeathToGrey(cgram, 7);
-                    rainbow.ApplyFakeDeathFromGrey(cgram, 8);
+                    phantoon.ResolvePowerOn(SuperMetroid.AssetExtraction.Enemies.Artwork.WreckedShipPoweredPart.Lights, 15);
+                    phantoon.ResolvePowerOn(SuperMetroid.AssetExtraction.Enemies.Artwork.WreckedShipPoweredPart.Lights, 16);
+                    statues.ResolveEye(SuperMetroid.Core.Areas.Tourian.TourianStatue.Kraid, 0);
+                    statues.ResolveEye((SuperMetroid.Core.Areas.Tourian.TourianStatue)99, 0);
                     death.BodyColor(15, 13);
                     death.CorpseColor(8, 0);
-                    chozo.ApplyLowerNorfair(cgram);
+                    chozo.ResolveTubeCracks(31);
                     chozo.ResolveTubeCracks(0);
-                    basePalette.LoadEnemyProjectileSprites(cgram, dynamicIndex);
-                    samusDeath.SuitedColor(2, 9, 15);
-                    samusDeath.SuitedColor(3, 9, 15);
-                    samusDeath.ExplosionPaletteIndex(8);
-                    samusDeath.ExplosionPaletteIndex(9);
-                    rainbow.ApplyFromGrey(cgram, 7);
+                    samusDeath.SuitedColor(SuperMetroid.Core.Samus.Colours.SamusSuit.Gravity, 9, 15);
+                    samusDeath.SuitedColor((SuperMetroid.Core.Samus.Colours.SamusSuit)99, 9, 15);
+                    samusDeath.WhiteoutColor(21);
+                    samusDeath.WhiteoutColor(22);
+                    _ = levels.DoorBlocks(room, level);
+                    _ = levels.DoorBlocks(room, new SuperMetroid.Core.Rooms.LevelData.RoomLevelId("NoSuchLevel"));
                 }
             }
             """;
@@ -105,37 +96,27 @@ internal static class ClosedPresentationContractChecks
         trees.Add(calls);
         string[] platforms = RequiredReflection.TrustedPlatformAssemblies();
         var compilation = CSharpCompilation.Create("ClosedProviderFixture", trees,
-            platforms.Append(typeof(GameplayHudPresentation).Assembly.Location).Distinct()
+            platforms.Append(typeof(GameplayHudPresentation).Assembly.Location)
+                .Append(typeof(SuperMetroid.AssetExtraction.Frontend.Pause.Artwork.PauseReserveUiPresentation).Assembly.Location).Distinct()
                 .Select(path => MetadataReference.CreateFromFile(path)),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        FixtureConsumerBinding.Require(compilation, calls, "ClosedPresentationContractChecks");
         var exports = new ResourceIndex();
         var adapter = new ClosedPresentationAudit(compilation, exports);
         var before = new AuditReport();
         foreach (InvocationExpressionSyntax call in calls.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
             ConsumerAudit.Inspect(call, compilation.GetSemanticModel(calls), exports, before);
-        Require(before.UnresolvedCount == 44, "the fixture must reproduce the identified missing-adapter boundaries first" + " (" + before.Describe() + ")");
+        Require(before.UnresolvedCount == 26, "the fixture must reproduce the identified missing-adapter boundaries first" + " (" + before.Describe() + ")");
         var report = new AuditReport();
         foreach (InvocationExpressionSyntax call in calls.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>())
             ConsumerAudit.Inspect(call, compilation.GetSemanticModel(calls), exports, report, adapter);
-        Require(report.Classifications.Count == 26 && report.MissingCount == 0 && report.UnresolvedCount == 18,
+        Require(report.Classifications.Count == 16 && report.MissingCount == 0 && report.UnresolvedCount == 10,
             $"only reviewed valid-domain operations qualify; invalid selections must fail " +
-            $"(classified {report.Classifications.Count}/26, missing {report.MissingCount}/0, unresolved {report.UnresolvedCount}/18; " +
+            $"(classified {report.Classifications.Count}/16, missing {report.MissingCount}/0, unresolved {report.UnresolvedCount}/10; " +
             $"revoked: {string.Join(", ", adapter.InvalidContracts)}; unresolved: " +
             string.Join(" | ", report.Findings.Where(finding => finding.Code != AuditReport.Missing).Select(finding => finding.Owner + " " + finding.Message)) + ")" + " (" + report.Describe() + ")");
-        Require(report.Consumers.Count == 44, $"classifications must retain every inventoried call (consumers {report.Consumers.Count}/44; unbound: " +
+        Require(report.Consumers.Count == 26, $"classifications must retain every inventoried call (consumers {report.Consumers.Count}/26; unbound: " +
             string.Join(" | ", report.Findings.Where(finding => finding.Message.Contains("could not be bound", StringComparison.Ordinal)).Select(finding => finding.Message)) + ")" + " (" + report.Describe() + ")");
-
-        InvocationExpressionSyntax hudCall = calls.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>().First();
-
-        var extraUse = CSharpSyntaxTree.ParseText("class Mutator { void Change() { " +
-            "SuperMetroid.Core.Hud.Artwork.GameplayHudDefinitions.IconNames[0] = \"Other\"; } }", path: "fixture-mutator.cs");
-        var mutatedCompilation = compilation.AddSyntaxTrees(extraUse);
-        var mutatedExports = new ResourceIndex();
-        var mutated = new ClosedPresentationAudit(mutatedCompilation, mutatedExports);
-        var mutationReport = new AuditReport();
-        ConsumerAudit.Inspect(hudCall, mutatedCompilation.GetSemanticModel(calls), mutatedExports, mutationReport, mutated);
-        Require(mutationReport.UnresolvedCount == 1 && mutationReport.Classifications.Count == 0,
-            "an unreviewed use of the mutable definition array must invalidate closure" + " (" + mutationReport.Describe() + ")");
     }
 
     /// <summary>Reports the exact closed-provider contract predicate that failed.</summary>

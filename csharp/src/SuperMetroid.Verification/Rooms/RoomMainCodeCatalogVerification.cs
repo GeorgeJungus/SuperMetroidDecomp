@@ -1,5 +1,6 @@
+using SuperMetroid.AssetExtraction.Progression;
 using System.Globalization;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Progression;
@@ -19,17 +20,20 @@ internal static class RoomMainCodeCatalogVerification
     }
 
     /// <summary>
-    /// Enumerates every state reachable from every named retail room header and proves
-    /// every nonzero main callback belongs to the dedicated bank-$8F catalog.
+    /// Enumerates every state reachable from every named retail room header and proves every nonzero main callback the
+    /// cartridge stores belongs to the import's bank-$8F catalog, every catalogued routine occurs, each acting
+    /// behaviour has one routine, and exactly the routines that return at once or that the port does not run decode to
+    /// <see cref="RoomMainBehavior.None"/> (#1787, #2287).
     /// </summary>
     internal static void VerifyRoomMainCodeCatalog()
     {
-        ushort[] catalog = Enum.GetValues<RoomMainCallback>()
-            .Where(callback => callback != RoomMainCallback.None)
-            .Select(callback => RoomCallbackDefinitions.PointerOf(callback))
-            .ToArray();
-        AssertEqual(catalog.Length, catalog.Distinct().Count(),
-            "room-main callback catalog has no aliases");
+        IReadOnlyDictionary<ushort, RoomMainBehavior> routines = RoomBehaviorRoutines.MainRoutines;
+        ushort[] catalog = [.. routines.Keys];
+        foreach (RoomMainBehavior acting in RoomMainBehaviorConstants.All.Where(callback => callback != RoomMainBehavior.None))
+        {
+            AssertEqual(1, routines.Values.Count(callback => callback == acting),
+                $"room-main behaviour {acting} is one routine");
+        }
 
         string romPath = Path.GetFullPath("Super Metroid.smc");
         string symbolPath = Path.GetFullPath(
@@ -41,7 +45,7 @@ internal static class RoomMainCodeCatalogVerification
             return;
         }
 
-        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
+        CartridgeImportAddressSpace bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
         ushort[] roomPointers = File.ReadLines(symbolPath)
             .Select(TryParseRoomHeaderPointer)
             .Where(pointer => pointer.HasValue)
@@ -55,12 +59,26 @@ internal static class RoomMainCodeCatalogVerification
         {
             foreach (RoomStateSelectionContext context in contexts)
             {
-                CartridgeRoomState state = SuperMetroid.TestSupport.RoomHeaderImport.CartridgeRoomHeaderImporter.Load(bus, roomPointer, context).State;
+                RoomStateSettings state = SuperMetroid.TestSupport.RoomHeaderImport.CartridgeRoomHeaderImporter.Load(bus, roomPointer, context).State;
                 if (!statePointers.Add(state.Pointer))
                     continue;
-                if (state.MainCallback != RoomMainCallback.None)
-                    retailMainPointers.Add(RoomCallbackDefinitions.PointerOf(state.MainCallback));
+                ushort mainPointer = SuperMetroid.AssetExtraction.Rooms.CartridgeRoomStateImporter.MainCodePointer(bus, state.Pointer);
+                if (mainPointer != 0)
+                    retailMainPointers.Add(mainPointer);
             }
+        }
+
+        foreach ((ushort pointer, RoomMainBehavior callback) in routines)
+        {
+            AssertEqual(callback == RoomMainBehavior.None,
+                SuperMetroid.AssetExtraction.Rooms.CartridgeRoomStateImporter.RoutineReturnsAtOnce(bus, pointer) ||
+                    RoomBehaviorRoutines.UnrunMainRoutines.Contains(pointer),
+                $"room-main routine $8F:{pointer:X4} decodes to no behaviour exactly when it returns at once or the port does not run it");
+        }
+        foreach (ushort pointer in RoomBehaviorRoutines.UnrunMainRoutines)
+        {
+            AssertTrue(!SuperMetroid.AssetExtraction.Rooms.CartridgeRoomStateImporter.RoutineReturnsAtOnce(bus, pointer),
+                $"unrun room-main routine $8F:{pointer:X4} does not return at once");
         }
 
         foreach (ushort pointer in retailMainPointers)
@@ -79,7 +97,7 @@ internal static class RoomMainCodeCatalogVerification
             $"all {retailMainPointers.Count} nonzero callback kinds are catalogued.");
     }
 
-    /// <summary>Extracts a retail room header pointer from a named symbol, excluding the debug room.</summary>
+    /// <summary>Extracts a retail room header pointer from a named symbol, excluding the debug room and the room no door reaches.</summary>
     internal static ushort? TryParseRoomHeaderPointer(string line)
     {
         string[] fields = line.Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -102,31 +120,33 @@ internal static class RoomMainCodeCatalogVerification
 
         // $E82C is the cartridge's developer debug room and deliberately uses area ID 7,
         // outside the seven retail save/map areas accepted by the production room loader.
-        return pointer == 0xe82c ? null : pointer;
+        // $B3E1 is a Norfair room no door list names (#1686), so it is no room of the game.
+        return pointer is 0xe82c or 0xb3e1 ? null : pointer;
     }
 
     /// <summary>Constructs boss, event, and item contexts that expose conditional room states.</summary>
     internal static RoomStateSelectionContext[] BuildRoomStateAuditContexts()
     {
+        ProgressSet<StoryEvent> noEvents = new PersistentProgress().Events;
         var contexts = new List<RoomStateSelectionContext>
         {
-            default,
-            new(Array.Empty<byte>(), BossBits.None, HasMorphBallAndMissiles: true, HasPowerBombs: false),
-            new(Array.Empty<byte>(), BossBits.None, HasMorphBallAndMissiles: false, HasPowerBombs: true),
+            new(noEvents, DefeatedBosses.None, HasMorphBallAndMissiles: false, HasPowerBombs: false),
+            new(noEvents, DefeatedBosses.None, HasMorphBallAndMissiles: true, HasPowerBombs: false),
+            new(noEvents, DefeatedBosses.None, HasMorphBallAndMissiles: false, HasPowerBombs: true),
         };
         for (int bit = 0; bit < 8; bit++)
         {
             contexts.Add(new RoomStateSelectionContext(
-                Array.Empty<byte>(),
-                unchecked((BossBits)(1 << bit)),
+                noEvents,
+                ProgressionTableCodec.StoredBosses(1 << bit),
                 false,
                 false));
         }
-        for (int eventIndex = 0; eventIndex < Bank80SystemState.EventByteCount * 8; eventIndex++)
+        foreach (StoryEvent storyEvent in Enum.GetValues<StoryEvent>())
         {
-            var events = new byte[Bank80SystemState.EventByteCount];
-            events[eventIndex >> 3] = unchecked((byte)(1 << (eventIndex & 7)));
-            contexts.Add(new RoomStateSelectionContext(events, BossBits.None, false, false));
+            ProgressSet<StoryEvent> events = new PersistentProgress().Events;
+            events.Add(storyEvent);
+            contexts.Add(new RoomStateSelectionContext(events, DefeatedBosses.None, false, false));
         }
         return contexts.ToArray();
     }

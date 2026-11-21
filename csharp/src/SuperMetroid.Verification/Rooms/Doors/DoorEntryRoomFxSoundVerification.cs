@@ -29,38 +29,38 @@ internal static class DoorEntryRoomFxSoundVerification
     {
         var bus = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         // Rising Tide's lava rises only under the FX record of a door that requests it.
-        CartridgeDoorHeader entry = RetailDoorHeaderCatalog.EnumeratePointers()
+        DoorDefinition entry = RetailDoorHeaderCatalog.EnumeratePointers()
             .Select(pointer => CartridgeDoorHeaderImporter.Load(bus, pointer))
-            .Where(door => door.DestinationRoom == RoomHeaderDefinitions.RisingTide)
+            .Where(door => door.DestinationRoom == RoomDefinitions.RisingTide)
             .First(door =>
             {
-                var candidate = LoadRisingTide(door, new CartridgeRandom());
+                var candidate = LoadRisingTide(door, new SharedRandom(), audio: null);
                 for (int frame = 0; frame < 4; frame++)
                     candidate.StepFrame(0);
-                return candidate.RoomLayer3Fx.EarthquakeRequest.HasValue;
+                return candidate.RoomFxOverlay.SustainedEarthquake.HasValue;
             });
-        var random = new CartridgeRandom();
-        var runtime = LoadRisingTide(entry, random);
-        var samus = runtime.Player.IntroducedSamus;
-        var game = CreateRetailGameFixture(new SuperMetroid.Core.Saves.SaveSlotStore(), renderGameplayFrames: false, random: random);
+        var random = new SharedRandom();
+        var game = CreateRetailGameFixture(new SuperMetroid.Core.Saves.SaveSlotStore(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps), renderGameplayFrames: false, random: random);
+        var runtime = LoadRisingTide(entry, random, game.AudioForVerification);
+        var samus = runtime.Player.Samus;
         game.AdoptRuntime(runtime);
-        game.Session.LastAudioRoomState = runtime.Room.LoadedRoom.State;
-        game.GameState = SuperMetroidGameState.MainGameplay;
+        global::SuperMetroid.Core.PrivateState.Set(game.Session, "LastAudioRoomState", (global::SuperMetroid.Core.World.RoomStates.RoomStateSettings?)(runtime.Room.LoadedRoom.State));
+        game.Session.Enter(SuperMetroidGameState.MainGameplay);
 
-        SuperMetroid.Core.Runtime.SuperMetroidRuntime LoadRisingTide(CartridgeDoorHeader door, CartridgeRandom random)
+        SuperMetroid.Core.Runtime.SuperMetroidRuntime LoadRisingTide(DoorDefinition door, SharedRandom random, AudioQueues? audio)
         {
-            var loaded = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true, random: random);
-            loaded.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+            var loaded = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true, random: random, audio: audio);
+            loaded.HudSetup.InitializeHud(HudSnapshot.NewGame);
             loaded.RoomLoader.InitializeStartingCeresRoom();
-            loaded.RoomLoader.InitializeCeresStartSamus();
+            loaded.RoomLoader.InitializeCeresStartSamus(loaded.Room.LoadedScope);
             loaded.LoadCartridgeRoomThroughDoorForVerification(door);
-            loaded.Player.IntroducedSamus.Control.LockHandlers();
+            loaded.Player.Samus.Control.LockOutPlayer();
             return loaded;
         }
 
         // Run real frames until the rising lava's rumble timer will fire on the next HDMA pass.
-        StepUntil(() => runtime.RoomLayer3Fx.EarthquakeRequest.HasValue &&
-                runtime.RoomLayer3Fx.EarthquakeSoundTimer.IsZero,
+        StepUntil(() => runtime.RoomFxOverlay.SustainedEarthquake.HasValue &&
+                runtime.RoomFxOverlay.EarthquakeSoundTimer.IsZero,
             _ => game.Step(0), maximumFrames: 600, context: "Rising Tide rumble timer reaches zero");
 
         var level = runtime.Room.LoadedLevelData;
@@ -70,20 +70,22 @@ internal static class DoorEntryRoomFxSoundVerification
         {
             var block = level.GetCollisionBlock(new(checked((ushort)x), checked((ushort)y)));
             if (block.CollisionType != RoomCollisionType.DoorBlock) continue;
-            level.ResolveDoorCollision(block.Bts.Value, samus.Pose.ForRoomCollision(), true);
+            runtime.MeetDoorBlock(block, samus.Pose.ForRoomCollision());
             selected = true;
         }
         AssertTrue(selected, "Rising Tide has an exit");
         var audio = game.AudioForVerification;
-        byte start = audio.SoundQueueForVerification(1).Next;
-        game.GameState = SuperMetroidGameState.HitDoorBlock;
+        SoundRequestsMark start = audio.MarkSoundRequestsForVerification(SoundEffectLibrary.Enemies);
+        game.Session.Enter(DoorTransitionStep.EnteringDoor);
         game.Step(0);
 
         AssertEqual(DoorTransitionPhase.WaitForSoundQueues, game.DoorTransitionPhaseForVerification,
             "the entry frame begins the door sound wait");
-        AssertEqual((byte)0x46, audio.SoundQueueEntryForVerification(1, start),
+        IReadOnlyList<SoundEffectId> queued = audio.SoundsQueuedSinceForVerification(start);
+        AssertTrue(queued.Count >= 2, "the entry frame queues at least the rumble and the door's cancel");
+        AssertEqual<SoundEffectId>(EnemySound.Lavaquake, queued[0],
             "the HDMA pass's rumble is queued first");
-        AssertEqual((byte)0x71, audio.SoundQueueEntryForVerification(1, (start + 1) & 0x0f),
+        AssertEqual<SoundEffectId>(EnemySound.Silence, queued[1],
             "the door's library-two cancel follows it");
         Console.WriteLine("Door entry room-FX sound: the entry frame's rumble precedes the door's cancel and DisableSounds.");
     }

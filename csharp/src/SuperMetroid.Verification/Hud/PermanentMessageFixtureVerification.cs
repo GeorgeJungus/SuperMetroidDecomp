@@ -1,22 +1,29 @@
 using SuperMetroid.Tooling;
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
-using SuperMetroid.Core.Hud;
-using SuperMetroid.Core.Hud.Artwork;
-using SuperMetroid.TestSupport.RepositoryInstallation;
+using SuperMetroid.AssetExtraction.Hud;
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.AssetExtraction;
 
 namespace SuperMetroid.Verification.Hud;
 
-/// <summary>Builds a persistent message fixture with altered title, panel, and notice artwork.</summary>
+/// <summary>Builds message artwork with altered title, panel, and notice documents.</summary>
 internal static class PermanentMessageFixtureVerification
 {
-    /// <summary>Loads installed message documents, changes their border and sample content, and binds all three presentations.</summary>
-    internal static GameplayMessageBoxState CreatePermanentMessageFixture()
+    /// <summary>
+    /// Loads the extracted message documents, import data (#1638), changes their border and sample content, and compiles all
+    /// three presentations.
+    /// </summary>
+    internal static GameplayMessageArtwork CreatePermanentMessageFixture()
     {
-        string directory = RepositoryInstallation.Installation.MapDirectory;
+        string directory = SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(
+            SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.MapDirectoryName);
         JsonNode Read(string name) => RequiredJson.Parse(File.ReadAllText(Path.Combine(directory, name)));
-        static JsonObject Cell(int word) => new() { ["raw"] = word };
+        // Documents store tiles; each cell here is the tile the cartridge word it names places.
+        static JsonNode Cell(int word) => JsonSerializer.SerializeToNode(BackgroundTileWordBytes.Tile(word), ArtworkJson.Options)
+            ?? throw new InvalidOperationException("A message tile serialized to null.");
         static void SetBorder(JsonNode document)
         {
             var border = new JsonArray();
@@ -27,7 +34,7 @@ internal static class PermanentMessageFixtureVerification
 
         var titles = Read(GameplayMessageTitleDefinitions.FileName);
         SetBorder(titles);
-        var energy = titles.Required("titles").Required(GameplayMessageIds.EnergyTank.ToString());
+        var energy = titles.Required("titles").Required(GameplayMessageId.EnergyTank.ToString());
         energy["text"] = "TEST";
         energy["palette"] = 6;
 
@@ -38,20 +45,18 @@ internal static class PermanentMessageFixtureVerification
         {
             bool transparent = cell is < 32 and (< GameplayMessagePanelDefinitions.OuterLeftColumns or
                 >= (32 - GameplayMessagePanelDefinitions.OuterRightColumns));
-            template.Add(Cell(transparent ? GameplayMessageTitleDefinitions.TransparentWord : 0x3801));
+            template.Add(Cell(transparent ? GameplayMessageTitleDefinitions.TransparentTile.PackedWord : 0x3801));
         }
-        panels.Required("panels").Required(GameplayMessageIds.MissileTank.ToString())["template"] = template;
+        panels.Required("panels").Required(GameplayMessageId.MissileTank.ToString())["template"] = template;
 
         var notices = Read(GameplayMessageNoticeDefinitions.FileName);
         SetBorder(notices);
         var noticeTemplate = new JsonArray();
         for (int cell = 0; cell < 96; cell++) noticeTemplate.Add(Cell(0x3820 + cell / 32));
-        notices.Required("notices").Required(GameplayMessageIds.MapDataAccessCompleted.ToString())["template"] = noticeTemplate;
+        notices.Required("notices").Required(GameplayMessageId.MapDataAccessCompleted.ToString())["template"] = noticeTemplate;
 
-        var message = new GameplayMessageBoxState();
-        message.BindPresentation(GameplayMessageTitlePresentation.Load(Stream(titles)),
+        return new GameplayMessageArtwork(GameplayMessageTitlePresentation.Load(Stream(titles)),
             GameplayMessagePanelPresentation.Load(Stream(panels)),
             GameplayMessageNoticePresentation.Load(Stream(notices)));
-        return message;
     }
 }

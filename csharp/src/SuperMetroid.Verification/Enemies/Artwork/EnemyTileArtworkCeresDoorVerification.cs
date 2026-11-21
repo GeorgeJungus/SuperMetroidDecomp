@@ -1,133 +1,88 @@
-using SuperMetroid.Tooling;
-using System.Text.Json;
+using SuperMetroid.TestSupport.VerificationOracles;
+using SuperMetroid.AssetExtraction.Video;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Areas.Ceres;
+using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Areas.Ceres.Artwork;
-using SuperMetroid.Core.Rooms.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Enemies;
-using SuperMetroid.Core.Rendering;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
-
+using SuperMetroid.AssetExtraction.Areas.Ceres;
+using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.AssetExtraction.Areas.Ceres.Artwork;
+using SuperMetroid.Core.Rooms.Backgrounds;
 namespace SuperMetroid.Verification.Enemies.Artwork;
 
 /// <summary>Checks installed Ceres door tiles, color rows, and Mode 7 transfer frames.</summary>
 internal static class EnemyTileArtworkCeresDoorVerification
 {
-    /// <summary>Compares native VRAM and CGRAM, then checks independent PNG, palette, and Mode 7 edits.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots, native VRAM words")]
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Ceres door tiles, palettes and Mode-7 transfer records")]
-    internal static void VerifyInstalledCeresDoorVisuals(ISnesAddressSpace bus,
-        string directory, InstalledEnemyArtwork stock)
+    /// <summary>Compares native VRAM and CGRAM with the installed door art.</summary>
+    internal static void VerifyInstalledCeresDoorVisuals(ISnesAddressSpace bus, ImportEnemyArtwork stock)
     {
-        CeresDoorVisualCatalog visual = stock.Areas.CeresDoorVisual
+        CeresDoorSourceArtwork door = stock.Areas.CeresDoor
             ?? throw new InvalidDataException("Installed Ceres-door visuals are missing.");
-        var vram = new SnesVram();
-        visual.LoadTiles(vram);
-        byte[] nativeTiles = RomDataReader.ReadFixedBank(CartridgeImportSource.Require(bus),
-            CeresDoorVisualRomData.TileSource, CeresDoorVisualRomData.TileByteCount);
-        AssertTrue(vram.Bytes.Slice(CeresDoorVisualRomData.TileVramDestination,
-                CeresDoorVisualRomData.TileByteCount).SequenceEqual(nativeTiles),
+        byte[] nativeTiles = RomDataReader.ReadFixedBank(bus,
+            CeresSourceDefinitions.Door.Characters, CeresDoorVisualFormat.CharacterBytes);
+        CeresDoorVisuals visual = door.Visuals;
+        AssertTrue(door.Characters.Span.SequenceEqual(nativeTiles),
             "installed Ceres-door PNG preserves the complete direct tile DMA");
+        // $A6:F739 copies the characters to VRAM byte $E000, word $7000: OBJ character $100.
+        EncounterArtworkUpload overlay = EncounterLookUploads.Uploads(ComposedEncounter.CeresElevatorDoor,
+            EncounterLookUploadsConstants.IndexOf(ComposedEncounter.CeresElevatorDoor, CeresElevatorDoorLookDefinitions.OverlayLook), new EnemyTileTransfers(stock)).Single();
+        AssertEqual(SpriteArtworkPlacements.TableByte(VramDmaDestination.FromNative(0x7000)), overlay.FirstByte,
+            "the door's characters show where the cartridge's DMA lands them among the OBJ characters");
+        AssertTrue(overlay.Characters.Span.SequenceEqual(nativeTiles), "the door's overlay look shows all its characters");
 
-        var nativeColors = new SnesCgram();
-        var compiledColors = new SnesCgram();
-        SuperMetroid.AssetExtraction.Cartridge.CartridgePaletteImporter.LoadToCgram(nativeColors, bus, CeresDoorVisualRomData.NormalColors,
-            CeresDoorVisualRomData.SetupColorCount, CeresDoorVisualRomData.NormalTargetColor);
-        visual.LoadNormalColors(compiledColors, CeresDoorVisualRomData.NormalTargetColor);
-        AssertTrue(new CgramPalettes(nativeColors).ImageEquals(new CgramPalettes(compiledColors)),
-            "installed Ceres-door normal RGB5 palette matches the cartridge");
-        SuperMetroid.AssetExtraction.Cartridge.CartridgePaletteImporter.LoadToCgram(nativeColors, bus, CeresDoorVisualRomData.EscapeColors,
-            CeresDoorVisualRomData.SetupColorCount, CeresDoorVisualRomData.ActiveTargetColor);
-        visual.LoadEscapeColors(compiledColors, CeresDoorVisualRomData.ActiveTargetColor);
-        AssertTrue(new CgramPalettes(nativeColors).ImageEquals(new CgramPalettes(compiledColors)),
-            "installed Ceres-door escape RGB5 palette matches the cartridge");
-        for (int row = 0; row < CeresDoorVisualRomData.AnimationRowCount; row++)
+        // The installed colours, which the import pre-colours the doors' and elevator room's shades from (#1512), are
+        // the cartridge's words colour for colour.
+        for (int color = 0; color < CeresDoorVisualDefinitions.SetupColorCount; color++)
         {
-            SuperMetroid.AssetExtraction.Cartridge.CartridgePaletteImporter.LoadToCgram(nativeColors, bus,
-                CeresDoorVisualRomData.AnimationColors +
-                    row * CeresDoorVisualRomData.AnimationRowByteStride,
-                CeresDoorVisualRomData.AnimationColorCount,
-                CeresDoorVisualRomData.AnimationTargetColor);
-            visual.LoadAnimationColors(compiledColors, row);
-            AssertTrue(new CgramPalettes(nativeColors).ImageEquals(new CgramPalettes(compiledColors)),
-                $"installed Ceres-door animated RGB5 row {row} matches the cartridge");
+            AssertEqual(Native(bus, CeresSourceDefinitions.Door.NormalColors + color * sizeof(ushort)), visual.NormalColor(color),
+                $"installed Ceres-door normal colour {color} matches the cartridge");
+            AssertEqual(Native(bus, CeresSourceDefinitions.Door.EscapeColors + color * sizeof(ushort)), visual.EscapeColor(color),
+                $"installed Ceres-door escape colour {color} matches the cartridge");
         }
-        for (int frame = 0; frame < CeresDoorVisualRomData.Mode7FrameCount; frame++)
+        for (int row = 0; row < CeresDoorVisualDefinitions.AnimationStepCount; row++)
         {
-            ushort pointer = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus),
+            for (int color = 0; color < CeresDoorVisualDefinitions.AnimationColorCount; color++)
+                AssertEqual(Native(bus, CeresSourceDefinitions.Door.AnimationColors + row * CeresSourceDefinitions.Door.AnimationRowBytes + color * sizeof(ushort)),
+                    visual.AnimationColor(row, color), $"installed Ceres-door animated row {row} colour {color} matches the cartridge");
+        }
+        // The platform's strips are pictures of the room's floor (#1467); the import pictures each from the native transfer.
+        CeresFloorActorPicture[] strips = [CeresFloorActorPicture.ElevatorLight, CeresFloorActorPicture.ElevatorDark];
+        const int stripCells = 4, stripFirstCell = 12 * 128 + 14;
+        for (int frame = 0; frame < strips.Length; frame++)
+        {
+            ushort pointer = RomDataReader.ReadWordFixedBank(bus,
                 EnemyRomTablePointers.Ceres.DoorTransferPointers + frame * sizeof(ushort));
             int record = 0xa60000 | pointer;
             AssertEqual((byte)0x80, CpuBusRegionRead.Read(bus, record),
                 $"Ceres-door Mode-7 transfer {frame} uses the native low-byte DMA");
-            int source = (int)new SnesAddress(CpuBusRegionRead.Read(bus, record + 3), SnesLittleEndian.Word(CpuBusRegionRead.Read(bus, record + 1), CpuBusRegionRead.Read(bus, record + 2)));
-            AssertEqual(frame == 0 ? CeresDoorVisualRomData.Mode7FirstFrameSource :
-                    CeresDoorVisualRomData.Mode7SecondFrameSource,
+            int source = (int)new SnesAddress(CpuBusRegionRead.Read(bus, record + 3), LittleEndianBytes.Word(CpuBusRegionRead.Read(bus, record + 1), CpuBusRegionRead.Read(bus, record + 2)));
+            AssertEqual(frame == 0 ? CeresSourceDefinitionsDoorConstants.PlatformFrames :
+                    CeresSourceDefinitionsDoorConstants.PlatformFrames + CeresSourceDefinitionsDoorConstants.PlatformFrameBytes,
                 source, $"Ceres-door Mode-7 transfer {frame} source");
-            AssertEqual(CeresDoorVisualRomData.Mode7FrameByteCount,
-                RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), record + 4),
+            AssertEqual(stripCells,
+                RomDataReader.ReadWordFixedBank(bus, record + 4),
                 $"Ceres-door Mode-7 transfer {frame} length");
-            AssertEqual(CeresDoorVisualRomData.Mode7DestinationWord,
-                RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), record + 6),
+            AssertEqual(stripFirstCell,
+                RomDataReader.ReadWordFixedBank(bus, record + 6),
                 $"Ceres-door Mode-7 transfer {frame} destination");
             AssertEqual((byte)0, CpuBusRegionRead.Read(bus, record + 8),
                 $"Ceres-door Mode-7 transfer {frame} increment mode");
             AssertEqual((byte)0, CpuBusRegionRead.Read(bus, record + 9),
                 $"Ceres-door Mode-7 transfer {frame} terminator");
-            byte[] nativeFrame = RomDataReader.ReadFixedBank(CartridgeImportSource.Require(bus), source,
-                CeresDoorVisualRomData.Mode7FrameByteCount);
-            AssertTrue(nativeFrame.SequenceEqual(visual.Mode7DoorFrame(frame)),
-                $"installed Ceres-door Mode-7 frame {frame} matches native transfer");
+            byte[] nativeFrame = RomDataReader.ReadFixedBank(bus, source, stripCells);
+            Dictionary<int, int> pictured = CeresFloorDrawings.Cells(strips[frame]);
+            AssertTrue(nativeFrame.Select((tile, cell) => pictured[stripFirstCell + cell] == tile).All(same => same),
+                $"the import pictures Ceres-door floor strip {frame} from the native transfer");
         }
+    }
 
-        string overrides = Path.Combine(directory, "ceres-door-overrides");
-        Directory.CreateDirectory(overrides);
-        string pngPath = Path.Combine(directory, CeresDoorVisualFormat.TilesFileName);
-        byte[] png = File.ReadAllBytes(pngPath);
-        IndexedPngImage image = IndexedPng.Read(new MemoryStream(png),
-            new(RoomCharacterAtlasFormat.TileColumns * 8, 8));
-        image.Pixels[0] ^= 1;
-        using (var output = File.Create(Path.Combine(overrides,
-                   CeresDoorVisualFormat.TilesFileName)))
-            IndexedPng.Write(output, new(image.Size.X, image.Size.Y), image.Pixels,
-                image.Palette);
-        string colorsPath = Path.Combine(directory, CeresDoorVisualFormat.ColorsFileName);
-        CeresDoorVisualDocument document = RequiredJson.Deserialize<CeresDoorVisualDocument>(
-            File.ReadAllBytes(colorsPath),
-            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-        document.Normal[0] = document.Normal[0] with
-        {
-            Red = (document.Normal[0].Red + 1) & 31,
-        };
-        document.Animation[0][0] = document.Animation[0][0] with
-        {
-            Blue = (document.Animation[0][0].Blue + 1) & 31,
-        };
-        document.Mode7DoorFrames[0][0] ^= 1;
-        File.WriteAllBytes(Path.Combine(overrides,
-            CeresDoorVisualFormat.ColorsFileName),
-            CeresDoorVisualCatalog.Write(document));
-        CeresDoorVisualCatalog edited = (EnemyTileArtworkFiles.Load(directory,
-            overrides).Areas.CeresDoorVisual ?? throw new InvalidOperationException("Verification requires EnemyTileArtworkFiles.Load(directory, overrides).CeresDoorVisual."));
-        var editedVram = new SnesVram();
-        edited.LoadTiles(editedVram);
-        AssertEqual((byte)(nativeTiles[0] ^ 0x80),
-            editedVram.Bytes[CeresDoorVisualRomData.TileVramDestination],
-            "Ceres-door PNG override changes the live first tile pixel");
-        var editedCgram = new SnesCgram();
-        edited.LoadNormalColors(editedCgram, CeresDoorVisualRomData.NormalTargetColor);
-        AssertTrue(editedCgram.Colors[CeresDoorVisualRomData.NormalTargetColor] !=
-            compiledColors.Colors[CeresDoorVisualRomData.NormalTargetColor],
-            "Ceres-door palette override changes the live normal color");
-        edited.LoadAnimationColors(editedCgram, 0);
-        var stockAnimationCgram = new SnesCgram();
-        visual.LoadAnimationColors(stockAnimationCgram, 0);
-        AssertTrue(editedCgram.Colors[CeresDoorVisualRomData.AnimationTargetColor] !=
-            stockAnimationCgram.Colors[CeresDoorVisualRomData.AnimationTargetColor],
-            "Ceres-door animation override changes the live selected frame");
-        AssertTrue(!edited.Mode7DoorFrame(0).SequenceEqual(visual.Mode7DoorFrame(0)),
-            "Ceres-door Mode-7 frame override changes the live tilemap");
+    /// <summary>The colour the cartridge's colour word at <paramref name="address"/> holds: five bits each of red, green and blue.</summary>
+    private static RgbColor Native(ISnesAddressSpace bus, int address)
+    {
+        int word = RomDataReader.ReadWordFixedBank(bus, address);
+        return new FadeLevelColour(word & 31, word >> 5 & 31, word >> 10 & 31).ToColour();
     }
 }

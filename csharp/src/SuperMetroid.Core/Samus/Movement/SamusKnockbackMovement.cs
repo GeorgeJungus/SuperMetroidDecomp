@@ -1,269 +1,212 @@
 using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.Core.Samus.Poses;
 
 namespace SuperMetroid.Core.Samus.Movement;
 
 /// <summary>
-/// Literal air/water/lava translation of humanoid and morphed knockback plus the
+/// Samus's humanoid and morphed knockback in air, water and lava, plus the
 /// humanoid-only damage-boost escape route.
 /// </summary>
 /// <remarks>
-/// This code follows `$90:DDE9-$90:DF98`, `$90:99D6`, and `$91:ED4E-$91:EE26`.
-/// Enemy damage calculation is deliberately not invented here: a caller supplies only the
-/// collision result that bank `$A0` would have published, namely whether the source lies to
-/// Samus's left or right. Every pose, speed-table entry, timer value, and subsequent input
-/// transition is then taken from the original cartridge model.
+/// A knockback sends Samus away from what hurt her, from the side it lay on, for the knockback's time, and she leaves
+/// it by its pose's own input.
 /// </remarks>
 public static class SamusKnockbackMovement
 {
     /// <summary>
-    /// Consumes the damage request that terrain collision publishes before bank
-    /// <c>$90:DDE9</c> runs in the normal Samus new-state handler.
+    /// Consumes the damage request that terrain collision publishes before the
+    /// knockback check runs in Samus's ordinary input phase.
     /// </summary>
     /// <remarks>
-    /// Bank $94 deliberately does not install a hurt pose itself. It writes the shared
-    /// knockback timer and horizontal direction; the later hit-interruption routine admits
-    /// or suppresses that request according to the current movement type. Keeping this as
-    /// a shared handoff prevents spike blocks and spike-air from inventing bespoke motion.
+    /// Every hurt source, spike blocks and spike air included, starts the same knockback through the hit interruption,
+    /// which lets it start or holds it back by Samus's current movement.
     /// </remarks>
     internal static bool TryStartPendingHitInterruption(
-
         SamusState samus,
-        SnesButton controllerInput,
+        GameplayAction controllerInput,
         bool timeIsFrozen,
-        RoomLevelData? level = null,
-        int nmiFrameCounter = 0,
-        ISamusRoomPlms? plms = null)
+        KnockbackPoseCollision? poseCollision)
     {
-
         Ensure.NotNull(samus);
 
-        // `$90:DDEC-$DE09` requires a live producer timer, unfrozen time, and zero in the
-        // installed direction word. A nonzero direction means a previous request already
-        // owns the special movement handler; it must finish instead of being restarted.
-        if (samus.KnockbackTimer.IsZero ||
-            timeIsFrozen ||
-            samus.KnockbackDirection != SamusKnockbackDirection.None ||
-            samus.KnockbackActive)
-        {
+        // A knockback starts only with a live producer timer, unfrozen time, and no
+        // knockback direction installed. An installed direction means a previous request already
+        // holds her movement; it must finish instead of being restarted.
+        if (!samus.KnockbackPending || timeIsFrozen)
             return false;
-        }
 
-        return Start(samus, controllerInput, KnockbackLaunch.FromPendingHit(samus), level, nmiFrameCounter, plms);
+        return Start(samus, controllerInput, KnockbackLaunch.FromHurtState(samus), poseCollision);
     }
 
     /// <summary>
-    /// Consumes special prospective command one after bank `$90` has admitted either the
-    /// normal `$53/$54` hurt-pose branch or the pose-preserving Morph/Spring Ball branch.
+    /// Consumes the pending knockback start after the knockback check has admitted either the
+    /// normal knockback-pose branch or the pose-preserving Morph/Spring Ball branch.
     /// </summary>
-    /// <param name="samus">Mutable player owner receiving the hurt pose, timer, movement handler, and cancellation of incompatible movement state.</param>
-    /// <param name="controllerInput">Held SNES button word used for the humanoid forward-held direction test; the Morph/Spring Ball branch ignores this input when selecting direction.</param>
+    /// <param name="samus">Mutable player owner receiving the hurt pose, timer, the knockback's hold on her movement, and cancellation of incompatible movement state.</param>
+    /// <param name="controllerInput">Held actions used for the humanoid forward-held direction test; the Morph/Spring Ball branch ignores this input when selecting direction.</param>
     /// <param name="launch">How a knockback starts: its horizontal direction and timer (#633).</param>
-    /// <param name="level">Optional live room geometry for hurt-pose expansion collision; null leaves that collision pass to explicitly positioned cinematic or diagnostic callers.</param>
-    /// <param name="nmiFrameCounter">Native NMI counter passed to pose-expansion block reactions when room geometry is supplied.</param>
-    /// <param name="plms">Optional live PLM owner receiving those collision reactions.</param>
+    /// <param name="poseCollision">
+    /// The room the hurt pose grows into, or null where the scene places Samus itself and no expansion collision runs:
+    /// the opening cinematic's flashback and a grapple-beam hurt.
+    /// </param>
     /// <returns>
-    /// True when the movement-type table installs the special knockback handler. False for
-    /// native interrupt-suppression entries such as turning, grapple, and shinespark.
+    /// True when her movement lets the knockback take it. False for
+    /// interrupt-suppression entries such as turning, grapple, and shinespark.
     /// </returns>
-    internal static bool Start(SamusState samus, SnesButton controllerInput, KnockbackLaunch launch, RoomLevelData? level = null, int nmiFrameCounter = 0, ISamusRoomPlms? plms = null)
+    internal static bool Start(SamusState samus, GameplayAction controllerInput, KnockbackLaunch launch, KnockbackPoseCollision? poseCollision)
     {
-
         Ensure.NotNull(samus);
         Ensure.NotNull(launch);
         if (!Enum.IsDefined(launch.KnockbackXDirection))
             throw new ArgumentOutOfRangeException(nameof(launch.KnockbackXDirection));
-        if (launch.KnockbackTimer.IsZero)
+        if (launch.KnockbackTimer == 0)
             throw new ArgumentOutOfRangeException(nameof(launch.KnockbackTimer));
-        if (samus.KnockbackActive || samus.KnockbackDirection != SamusKnockbackDirection.None)
+        if (samus.Knockback != SamusKnockback.None)
             throw new InvalidOperationException("Normal knockback is already active or pending.");
 
+        // Every movement type is morphed, upright, the glitch ball or one that refuses knockback
+        // (SamusMovementTypeDefinitions). Any other cannot name another game behaviour; it means Samus carries
+        // corrupt pose metadata rather than a movement family of its own.
         SamusMovementType sourceMovementType = SamusPoseMetadata.ReadMovementType(samus);
-        bool morphed = sourceMovementType is
-            SamusMovementType.MorphBallGround or
-            SamusMovementType.MorphBallFalling or
-            SamusMovementType.UnusedGlitchBallAlternate or
-            SamusMovementType.SpringBallGround or
-            SamusMovementType.SpringBallInAir or
-            SamusMovementType.SpringBallFalling;
-        bool humanoid = sourceMovementType is
-            SamusMovementType.Standing or
-            SamusMovementType.Running or
-            SamusMovementType.NormalJumping or
-            SamusMovementType.SpinJumping or
-            SamusMovementType.Crouching or
-            SamusMovementType.Falling or
-            SamusMovementType.Unused0D or
-            SamusMovementType.Moonwalking or
-            SamusMovementType.WallJumping or
-            SamusMovementType.RanIntoWall;
-        bool unusedMovementSeven = sourceMovementType == SamusMovementType.UnusedGlitchBall;
-        bool suppressesKnockback = sourceMovementType is
-            SamusMovementType.Knockback or
-            SamusMovementType.Unused0B or
-            SamusMovementType.Unused0C or
-            SamusMovementType.TurningOnGround or
-            SamusMovementType.PostureTransition or
-            SamusMovementType.Grappling or
-            SamusMovementType.TurningWhileJumping or
-            SamusMovementType.TurningWhileFalling or
-            SamusMovementType.DamageBoost or
-            SamusMovementType.DraygonHeld or
-            SamusMovementType.Special;
-        if (!morphed && !humanoid && !unusedMovementSeven && !suppressesKnockback)
-        {
-            // Bank `$90:DDE9` contains exactly 28 entries, indexed by the low movement byte.
-            // A larger value cannot name another native behavior; it means the caller supplied
-            // corrupt pose metadata rather than an untranslated movement family.
-            throw new InvalidDataException(
-                $"Movement type ${(byte)sourceMovementType:X2} lies outside the 28-entry knockback table.");
-        }
+        SamusKnockbackResponse response =
+            SamusMovementTypeDefinitions.Movements.TryGetValue(sourceMovementType, out SamusMovementTypeDefinition? definition)
+                ? definition.Knockback
+                : throw new InvalidDataException($"Movement type {sourceMovementType} has no knockback response.");
 
-        // Enemy contact has already established `$18AA` before `$90:DDE9` selects a pose.
-        // Turning, grapple, current knockback, damage boost, and special type-$1B bodies all
-        // return carry clear: they retain the timer/flicker but do not install `$90:DF38`.
-        samus.KnockbackTimer = launch.KnockbackTimer;
-        if (suppressesKnockback)
+        // Enemy contact has already established the knockback timer before the knockback check selects a pose.
+        // Turning, grapple, current knockback, damage boost, and special-movement bodies all
+        // refuse knockback: they retain the timer/flicker but do not give the knockback her movement.
+        samus.KnockbackHold = UpdateCountdown.For(launch.KnockbackTimer);
+        if (response == SamusKnockbackResponse.Refused)
             return false;
 
-        // `$90:DEFA` replaces an ordinary body with `$53/$54`. `$90:DF15`, by contrast,
-        // republishes the exact Morph/Spring Ball pose. Because UpdateSamusPose sees no
-        // pose change in that branch, the rolling animation frame and timer survive.
+        // A hit replaces an ordinary body with a knockback pose. A ball, by contrast, keeps its exact Morph or Spring Ball
+        // pose; since Samus's pose update sees no pose change, the rolling animation frame and timer survive.
         bool facingLeft = SamusPoseMetadata.IsFacingLeft(samus.Pose);
-        if (humanoid)
+        switch (response)
         {
-            SamusPoseId targetPose = facingLeft
-                ? SamusPoseId.KnockbackLeftPose
-                : SamusPoseId.KnockbackRightPose;
-            // Native interrupted poses pass through the same expansion check as ordinary
-            // input poses before command one initializes knockback. Scripted cinematic
-            // callers without room terrain retain their explicitly positioned behavior.
-            if (level is not null && !SamusGroundedPoseTransitions.TryResolveKnockbackPoseCollision(samus, 
-level, targetPose, nmiFrameCounter, plms))
-                return false;
-            samus.Pose = targetPose;
-            // The interrupted pose commits after movement. Alpha publishes its radius
-            // next frame; keep the collision resolver's old live radius through this one.
-        }
-        else if (unusedMovementSeven)
-        {
-            // `$90:DF1D-$DF37` is dead in retail play but fully specified: unlike the ball
-            // path it installs `$33/$34`, then continues through the same command-one hurt
-            // initializer. This preserves the actual table instead of turning an unused
-            // native arm into an exception.
-            samus.Pose = facingLeft
-                ? SamusPoseId.UnusedKnockbackLeftPose
-                : SamusPoseId.UnusedKnockbackRightPose;
-            SamusPoseMetadata.RefreshCollisionRadii(samus);
-            humanoid = true;
+            case SamusKnockbackResponse.Upright:
+                SamusPoseId targetPose = facingLeft
+                    ? SamusPoseId.KnockbackLeftPose
+                    : SamusPoseId.KnockbackRightPose;
+                // Interrupted poses pass through the same expansion check as ordinary
+                // input poses before the knockback start initializes knockback. Scripted cinematic
+                // scenes without room terrain retain their explicitly positioned behavior.
+                if (poseCollision is { } collision && !SamusGroundedPoseTransitions.TryResolveKnockbackPoseCollision(samus,
+                        collision.Terrain.Level, targetPose, collision.FrameCounter, collision.Terrain.RoomObjects))
+                    return false;
+                samus.Pose = targetPose;
+                // The interrupted pose commits after movement. The input phase publishes its radius
+                // next frame; keep the collision resolver's old live radius through this one.
+                break;
+            case SamusKnockbackResponse.GlitchBall:
+                // A hit on the glitch ball, unlike the ball path, installs the glitch ball's knockback pose, then continues
+                // through the same knockback-start hurt setup as a humanoid pose.
+                samus.Pose = facingLeft
+                    ? SamusPoseId.GlitchBallKnockbackLeftPose
+                    : SamusPoseId.GlitchBallKnockbackRightPose;
+                SamusPoseMetadata.RefreshCollisionRadii(samus);
+                break;
+            case SamusKnockbackResponse.Ball:
+                break;
+            case SamusKnockbackResponse.Refused:
+                throw new InvalidOperationException("A refused knockback took her movement.");
+            default:
+                throw new InvalidOperationException($"Undefined knockback response {response}.");
         }
 
-        // `$91:EE27` deliberately ignores both the damage-source side and controller input
-        // when choosing a ball's vertical branch: right-facing ball art always gets up-right
-        // direction two, and left-facing art gets up-left direction one. Humanoid `$91:EDB0`
-        // retains the unusual forward-held selection of down-left/down-right directions.
+        // A ball's knockback ignores both the damage's side and the controller: a ball facing right always goes
+        // SamusKnockbackDirection.UpRight, and one facing left UpLeft. An upright Samus keeps the unusual choice of
+        // down-left or down-right with forward held, and so does the glitch ball once it takes its knockback pose.
         samus.KnockbackXDirection = launch.KnockbackXDirection;
-        if (morphed)
+        SamusKnockbackDirection direction;
+        if (response == SamusKnockbackResponse.Ball)
         {
-            samus.KnockbackDirection = facingLeft ? SamusKnockbackDirection.UpLeft : SamusKnockbackDirection.UpRight;
+            direction = facingLeft ? SamusKnockbackDirection.UpLeft : SamusKnockbackDirection.UpRight;
         }
         else
         {
             bool forwardHeld = facingLeft
-                ? (controllerInput & SnesButton.Left) != 0
-                : (controllerInput & SnesButton.Right) != 0;
-            samus.KnockbackDirection = launch.KnockbackXDirection == KnockbackHorizontalDirection.Left
+                ? (controllerInput & GameplayAction.Left) != GameplayAction.None
+                : (controllerInput & GameplayAction.Right) != GameplayAction.None;
+            direction = launch.KnockbackXDirection == KnockbackHorizontalDirection.Left
                 ? forwardHeld ? SamusKnockbackDirection.DownLeft : SamusKnockbackDirection.UpLeft
                 : forwardHeld ? SamusKnockbackDirection.DownRight : SamusKnockbackDirection.UpRight;
         }
 
-        // Enemy and enemy-projectile collision normally publish five, which is the default
-        // supplied above. The intro Rinka deliberately publishes eleven at `$8B:B918`;
-        // accepting the producer-owned value here prevents this shared initializer from
-        // shortening that visibly longer scripted reaction to ordinary gameplay timing.
-        samus.KnockbackActive = true;
-        // $91:EE1F/EE40 install the knockback movement handler, which replaces the
-        // released-from-grapple-swing handler if that was still running.
+        // The hit's producer owns its hurt countdown, taken above: an enemy's touch supplies the ordinary
+        // one and the intro Rinka's strike a longer one, which this shared start keeps.
+        samus.Knockback = SamusKnockback.Moving(direction);
+        // The knockback takes her movement, ending her flight after letting go of a
+        // grapple swing if that was still running.
         samus.Grapple.ReleasedMovementActive = false;
 
-        // The remainder of `$91:ED4E` runs for both pointer-table families. A pending bomb
+        // The remainder of the knockback setup runs for both the humanoid and the ball. A pending bomb
         // jump cannot coexist with hurt movement, and shinespark/Screw contact damage is
-        // cancelled before the special movement handler begins.
-        samus.BombJumpDirection = 0;
-        // Replacing the movement pointer cancels the bomb mover immediately, but
-        // does not replace its independently locked pose-input pointer yet.
-        samus.BombJumpStarting = false;
-        samus.BombJumpActive = false;
-        samus.HorizontalSpeed.ContactDamageIndex = SamusContactDamageIndex.None;
+        // cancelled before the knockback moves her.
+        samus.BombJump = null;
+        // Taking her movement ends the bomb jump's movement immediately, but
+        // does not yet release its independent lock on her pose input.
+        samus.BombJumpPhase = Projectiles.SamusBombJumpPhase.None;
+        samus.HorizontalSpeed.BodyAttack = SamusBodyAttack.None;
 
-        // `$91:ED63-$91:ED66` writes one to the shared hurt-flash counter after cancelling
-        // bomb-jump/contact damage. This is an independent 60-call palette/audio lifetime,
-        // not the five-frame `$18AA` knockback timer established above.
-        samus.HurtFlashCounter = 1;
+        // The hurt flash starts after bomb-jump/contact damage is cancelled. This is an independent
+        // shade/audio lifetime (SharedHurtFlashCount), not the hurt countdown the hit's producer supplied above.
+        samus.HurtFlash.Start();
 
-        // Hurt launch retains the native bottom-edge and Gravity-Suit selection.
-        samus.Kinematics.YSpeed =
-            SamusVerticalMotionDefinitions.Knockback(samus.LiquidPhysics.DetermineMovementMedium(samus));
-        samus.Kinematics.YDirection = SamusVerticalDirection.Up;
+        // Hurt launch retains the bottom-edge and Gravity-Suit selection.
+        samus.Kinematics.VerticalVelocity = SamusVerticalVelocity.Rising(
+            SamusVerticalMotion.Knockback(samus.LiquidPhysics.DetermineMovementMedium(samus)));
         SamusAerialMovement.ConfigureEnvironmentGravity(samus);
-        if (humanoid)
-            SamusPresentation.InitializeAnimation(samus, initialFrame: 0);
+        if (response is SamusKnockbackResponse.Upright or SamusKnockbackResponse.GlitchBall)
+            SamusPresentation.InitializeAnimation(samus);
         return true;
     }
 
-    /// <summary>Executes one `$90:DF38` special movement-handler frame.</summary>
+    /// <summary>Runs one frame of the knockback's movement.</summary>
     internal static KnockbackMovementResult Step(
-
         RoomLevelData level,
         SamusState samus,
-        int nmiFrameCounter,
-        ISamusRoomPlms? plms = null)
+        int frameCounter,
+        ISamusRoomObjects roomObjects)
     {
-
         Ensure.NotNull(level);
         Ensure.NotNull(samus);
         if (!samus.KnockbackActive)
-            throw new InvalidOperationException("Knockback movement requires the special handler to be active.");
-        if (samus.KnockbackDirection is not (SamusKnockbackDirection.UpLeft or SamusKnockbackDirection.UpRight or SamusKnockbackDirection.DownLeft or SamusKnockbackDirection.DownRight))
-            throw new InvalidOperationException($"Invalid knockback direction {samus.KnockbackDirection}.");
+            throw new InvalidOperationException("Knockback movement requires the knockback to hold Samus's movement.");
 
-        // The movement pointer remains installed even on the zero-timer frame.
+        // The knockback keeps her movement even on the zero-timer frame.
         // Expiry belongs to the post-animation hit interruption, not this mover.
 
         SamusHorizontalSpeedState speed = samus.HorizontalSpeed;
-        speed.SelectEnvironmentSpeedTable(samus.LiquidPhysics.DetermineMovementMedium(samus));
-        // The special handler does not replace the pose's speed-table index.
+        speed.SelectSpeedsFor(samus.LiquidPhysics.DetermineMovementMedium(samus));
+        // The knockback keeps the speeds the pose's movement type selects.
         // Morphed bodies retain their own movement type throughout hurt movement.
-        uint baseSpeed = speed.CalculateBaseSpeed(SamusPoseMetadata.ReadMovementType(samus));
-        var requestedX = SamusHorizontalDisplacement.Toward(samus.KnockbackXDirection == KnockbackHorizontalDirection.Left, samus, baseSpeed);
-        BlockMoveResult horizontal = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, Plms = plms }, samus.Kinematics, samus, new HorizontalBlockMove { Displacement = requestedX.Displacement, CollisionMovementDirection = requestedX.CollisionDirection });
-        // Knockback uses the ordinary left/right wrapper, whose collision branch
-        // cancels X momentum before the vertical pass. Retaining the clipped move's
-        // base speed incorrectly accelerates the next frame away from the obstacle.
-        if (horizontal.Collided)
-            speed.ClearHorizontalMomentum(SamusPoseMetadata.ReadFacingDirection(samus));
+        UnsignedSixteenSixteen baseSpeed = speed.CalculateBaseSpeed(SamusPoseMetadata.ReadMovementType(samus));
+        var requestedX = SamusHorizontalDisplacement.Toward(
+            samus.KnockbackXDirection == KnockbackHorizontalDirection.Left ? HorizontalDirection.Left : HorizontalDirection.Right, samus, baseSpeed);
+        // Knockback moves Samus as her ordinary sideways movement does: hitting a wall ends her horizontal momentum
+        // before the vertical pass, so the next frame does not carry her on from the wall.
+        _ = SamusTerrainMoves.MoveStoppingAtWalls(new SamusTerrain { Level = level, RoomObjects = roomObjects }, samus, requestedX);
 
         BlockMoveResult vertical = samus.KnockbackDirection is SamusKnockbackDirection.UpLeft or SamusKnockbackDirection.UpRight
-            ? MoveWithSharedVerticalSpeedCalculation(level, samus, nmiFrameCounter, plms)
-            : MoveDownWithoutSpeedCalculation(level, samus, nmiFrameCounter, plms);
+            ? MoveWithSharedVerticalSpeedCalculation(level, samus, frameCounter, roomObjects)
+            : MoveDownWithoutSpeedCalculation(level, samus, frameCounter, roomObjects);
 
-        // `$91:F010` observes these words inside downward collision, before `$90:DF6E`
-        // clears them. Preserve the impact snapshot in the typed result so the runtime can
-        // execute the shared landing-presentation routine at the same logical seam.
+        // A downward knockback's landing is read here, before the landing clears these values. The result keeps the
+        // impact so the runtime can run the shared landing presentation at the same point of the update.
         bool landed = samus.KnockbackDirection is SamusKnockbackDirection.DownLeft or SamusKnockbackDirection.DownRight && vertical.Collided;
 
         if (vertical.Collided)
         {
-            // `$90:DF6E` is reached only after the vertical helper, so horizontal wall
-            // contact alone does not clear these vertical words. Bottom alignment is already
-            // represented by bank-$94's accepted displacement against the current radius.
+            // Only a vertical collision stops the knockback, so horizontal wall
+            // contact alone does not clear these vertical values. Bottom alignment is already
+            // represented by the block collision's accepted displacement against the current radius.
             speed.AccelerationMode = SamusAccelerationMode.Accelerating;
             speed.BaseSpeed = default;
-            samus.Kinematics.YSpeed = default;
-            samus.Kinematics.YDirection = SamusVerticalDirection.None;
+            samus.Kinematics.VerticalVelocity = SamusVerticalVelocity.Still;
         }
 
         return new KnockbackMovementResult(
@@ -271,8 +214,8 @@ level, targetPose, nmiFrameCounter, plms))
     }
 
     /// <summary>
-    /// Applies the only cross-family transition in `$91:A8E4/$91:A8EC`: Jump plus the
-    /// direction opposite the knockback pose enters `$50/$4F` and restores normal movement.
+    /// Applies the only cross-family transition in the knockback input transitions: Jump plus the
+    /// direction opposite the knockback pose enters a damage boost and restores normal movement.
     /// </summary>
     public static void ApplyDamageBoostTransition(
         SamusState samus,
@@ -280,59 +223,56 @@ level, targetPose, nmiFrameCounter, plms))
         SamusPoseId targetPose)
     {
         Ensure.NotNull(samus);
-        // Alpha selects a prospective pose; it does not mutate the live movement type.
-        // The owning transition dispatcher must resolve higher-priority expiry first.
+        // The input phase selects a prospective pose; it does not mutate the live movement type.
+        // The owning transition step must resolve higher-priority expiry first.
         bool valid = new SamusPoseChange(sourcePose, targetPose) is
             (SamusPoseId.KnockbackRightPose, SamusPoseId.DamageBoostRightPose) or
             (SamusPoseId.KnockbackLeftPose, SamusPoseId.DamageBoostLeftPose);
         if (!valid)
         {
             throw new InvalidOperationException(
-                $"Damage boost ${(int)sourcePose:X2} -> ${(int)targetPose:X2} is not a retail transition.");
+                $"Damage boost {sourcePose} -> {targetPose} is not a transition.");
         }
 
-        // `$91:F8CB` restores only the normal movement handler. The conditional jump
-        // reset in `$91:8113` does not run for a merely prospective type change.
-        // Preserve velocity and hurt words until the common expiry handoff consumes them.
+        // The damage boost returns only her movement to her pose. The conditional jump
+        // reset in the pose handling does not run for a merely prospective type change.
+        // Preserve velocity and hurt values until the common expiry handoff consumes them.
         samus.Pose = targetPose;
         SamusPoseMetadata.RefreshCollisionRadii(samus);
-        samus.KnockbackActive = false;
-        SamusPresentation.InitializeAnimation(samus, initialFrame: 0);
+        samus.Knockback = samus.Knockback.Released();
+        SamusPresentation.InitializeAnimation(samus);
     }
 
-    /// <summary>Installs a same-family target selected by the two `$91:A3F6/A40A` tables.</summary>
+    /// <summary>Installs the normal jump of the same facing that a damage boost's input selects.</summary>
     /// <param name="samus">The damage-boosting Samus.</param>
-    /// <param name="targetPose">The table's normal-jump exit.</param>
-    /// <param name="controllerNewInput">This frame's newly pressed buttons, which $91:F5CF reads.</param>
+    /// <param name="targetPose">The neutral or forward normal jump the damage boost leaves by.</param>
+    /// <param name="controllerNewInput">This frame's newly pressed actions, which the normal jump reads.</param>
     public static void ApplyDamageBoostPoseTransition(
         SamusState samus,
         SamusPoseId targetPose,
-        SnesButton controllerNewInput)
+        GameplayAction controllerNewInput)
     {
         Ensure.NotNull(samus);
-        bool valid = new SamusPoseChange(samus.Pose, targetPose) is
-            (SamusPoseId.DamageBoostLeftPose,
-                SamusPoseId.NeutralJumpLeftPose or SamusPoseId.NormalJumpForwardLeftPose) or
-            (SamusPoseId.DamageBoostRightPose,
-                SamusPoseId.NeutralJumpRightPose or SamusPoseId.NormalJumpForwardRightPose);
+        bool valid = SamusPoseFamilyDefinitions.DamageBoostJumps.TryGetValue(samus.Pose, out SamusPoseFamily jumps) &&
+            SamusPoseTraits.IsIn(targetPose, jumps);
         if (!valid)
         {
             throw new InvalidOperationException(
-                $"Damage-boost exit ${(int)samus.Pose:X2} -> ${(int)targetPose:X2} is not in the ROM table.");
+                $"Damage-boost exit {samus.Pose} -> {targetPose} is not one of the damage boost's input transitions.");
         }
 
-        // Both target families have the same radius. HandlePoseChange nevertheless runs
-        // their ordinary initializer ($91:F543): it preserves the live 16.16 jump velocity,
+        // Both target families have the same radius. The pose change nevertheless runs
+        // their ordinary setup: it preserves the live jump velocity,
         // reselects the acceleration mode from extra run speed, and can start a spark from
-        // stored shine. The selected target's delay stream starts at frame zero.
+        // stored shine. The selected target's frame delays start at frame zero.
         samus.Pose = targetPose;
         SamusPoseMetadata.RefreshCollisionRadii(samus);
         if (!SamusAerialPoseTransitions.InitializeInstalledNormalJumpPose(samus, SamusMovementType.DamageBoost, controllerNewInput))
-            SamusPresentation.InitializeAnimation(samus, initialFrame: 0);
+            SamusPresentation.InitializeAnimation(samus);
     }
 
     /// <summary>
-    /// Consumes the zero-timer branch of $90:DDE9 and transitional command one
+    /// Finishes the hit once the knockback check finds its timer run out
     /// after movement/animation, including boosts which already restored normal movement.
     /// Returns whether this higher-priority transition superseded ordinary pose input.
     /// </summary>
@@ -347,102 +287,76 @@ level, targetPose, nmiFrameCounter, plms))
     }
 
     /// <summary>
-    /// Samples the zero-timer arm of <c>Samus_HitInterruption</c> at <c>$90:DDE9</c>.
-    /// The result must be retained until bank $91 applies transitions: an animation
-    /// command can clear <c>knockback_dir</c> after this decision without cancelling it.
+    /// Samples the zero-timer arm of the hit interruption.
+    /// The result must be retained until Samus's pose handling applies transitions: an animation's
+    /// pose-transition cue can clear the knockback direction after this decision without cancelling it.
     /// </summary>
     public static bool IsExpiredHitInterruptionPending(SamusState samus)
     {
         Ensure.NotNull(samus);
-        return samus.KnockbackTimer.IsZero && samus.KnockbackDirection != SamusKnockbackDirection.None;
+        return samus.KnockbackHold.IsOver && samus.KnockbackDirection != SamusKnockbackDirection.None;
     }
 
     /// <summary>
-    /// Applies transition command one at <c>$91:F31D</c> for a previously sampled
-    /// hurt-expiry request, including when a higher-priority animation command has
-    /// since replaced the current movement handler.
+    /// Finishes a previously sampled hurt expiry, including when a higher-priority
+    /// pose-transition cue has since taken her movement from the knockback.
     /// </summary>
     public static void FinishExpiredHitInterruption(SamusState samus)
     {
         Ensure.NotNull(samus);
 
-        // Command one always calls `$90:EC7E`, even when command eight first installed
-        // an animation-owned pose. That overlap is observable: a turn from radius 19 to
+        // Finishing the hit always aligns Samus's feet to the new radius, even when a pose-transition cue
+        // first installed an animation-owned pose. That overlap is observable: a turn from radius 19 to
         // radius 10 moves Samus down nine pixels while preserving her feet. Reading the
-        // history record instead of assuming a hurt pose also covers the no-animation
-        // path, where both radii ordinarily match and the alignment is a no-op.
-        ushort previousRadius = SamusPoseMetadata.ReadPoseYRadius(
-            unchecked(samus.PoseHistory.PreviousPose));
-        ushort targetRadius = SamusPoseMetadata.ReadPoseYRadius(samus.Pose);
+        // previous pose instead of assuming a hurt pose also covers the no-animation
+        // path, where both radii ordinarily match and the alignment moves her nowhere.
+        int previousRadius = SamusPoseMetadata.ReadPoseYRadius(samus.PoseHistory.PreviousPose);
+        int targetRadius = SamusPoseMetadata.ReadPoseYRadius(samus.Pose);
         samus.AlignBottomAfterPoseChange(previousRadius, targetRadius);
 
-        // UpdateSamusPose jumps straight to command one without installing its own
-        // proposed falling pose. Any higher-priority command-three pose is already live.
-        EndWithoutPoseChange(samus);
+        // Samus's pose update finishes the hit straight away without installing its own
+        // proposed falling pose. Any pose a higher-priority pose-transition cue installed is already live,
+        // and the kept pose is neither reloaded nor restarted, so an interrupted roll stays continuous.
+        FinishKnockback(samus);
     }
 
-    /// <summary>Finishes a Morph or Spring Ball hit while retaining its current pose, collision radii and rolling animation.</summary>
-    private static KnockbackMovementResult EndWithoutPoseChange(SamusState samus)
+    /// <summary>Restores ordinary input and movement ownership and clears hurt motion values after expiry.</summary>
+    private static void FinishKnockback(SamusState samus)
     {
-        // `$90:DE40` republishes the current pose, so UpdateSamusPose neither reloads its
-        // radii nor resets its animation. This is the detail that keeps an interrupted
-        // rolling Morph/Spring Ball visually continuous across the five hurt frames.
-        return FinishKnockback(samus);
-    }
-
-    /// <summary>Restores ordinary input and movement ownership and clears native hurt motion words after expiry.</summary>
-    private static KnockbackMovementResult FinishKnockback(SamusState samus)
-    {
-        // The native expiry command restores the normal input pointer as well as
+        // Knockback's expiry restores the normal input mode as well as
         // movement, including when hurt interrupted a still-input-locked bomb rise.
         samus.BombJumpPoseInputLocked = false;
-        // `$91:F31D` installs the ordinary movement pointer. A Shinespark windup can
-        // have been initialized after `$90:DDE9` latched this expiry, so replace that
-        // special pointer while retaining its independently owned palette and timer.
-        if (samus.Shinespark.Phase is not (ShinesparkPhase.Inactive or ShinesparkPhase.Stored))
-            samus.Shinespark.RelinquishMovementHandler();
-        // Exact `$91:F31D` cleanup shared by humanoid and morphed completion. The falling
-        // flag has no independent host field yet; Y-direction two is its movement-visible
-        // publication and is consumed by every translated normal/ball dispatcher.
-        samus.KnockbackDirection = SamusKnockbackDirection.None;
-        samus.KnockbackActive = false;
-        samus.MorphBallBounceState = SamusBallBounceState.None;
-        samus.Kinematics.YSpeed = default;
-        samus.Kinematics.YDirection = SamusVerticalDirection.Down;
-        return new KnockbackMovementResult();
+        // The expiry returns her movement to her pose. A Shinespark windup can
+        // have been initialized after the knockback check latched this expiry, so end that
+        // spark's hold while retaining its independently owned shade and timer.
+        SamusMovementHandOver.BackToPose(samus, SamusMovementOwner.Knockback);
+        // The knockback ends with Samus falling, in humanoid and morphed form alike.
+        samus.Knockback = SamusKnockback.None;
+        samus.MorphBallBounceState = null;
+        samus.Kinematics.VerticalVelocity = SamusVerticalVelocity.FallFromRest;
     }
 
-    /// <summary>Uses ordinary aerial vertical speed calculations during rising knockback, including the native direction reversal.</summary>
+    /// <summary>Uses ordinary aerial vertical speed calculations during rising knockback, including the direction reversal.</summary>
     private static BlockMoveResult MoveWithSharedVerticalSpeedCalculation(
-
         RoomLevelData level,
         SamusState samus,
-        int nmiFrameCounter,
-        ISamusRoomPlms? plms)
+        int frameCounter,
+        ISamusRoomObjects roomObjects)
     {
-        // `$90:DF53` calls the exact same `$90:90E2` vertical routine as ordinary aerial
-        // movement, so reuse that translated owner instead of maintaining a subtly narrower
-        // copy. The retail Rinka timer expires while Samus is still rising; her reported
-        // midair hang came from failing to dispatch ordinary falling after that expiry, not
-        // from this calculation. Sharing the routine still preserves the real direction-
-        // reversal behavior for any longer knockback stimulus without inventing a new path.
-        return SamusAerialMovement.StepVerticalWithSpeedCalculations(new SamusTerrain { Level = level, Plms = plms }, samus, nmiFrameCounter, out _, out _);
+        // Knockback runs the same vertical step as ordinary aerial movement, its reversal from rising to falling
+        // included. The Rinka's hurt timer expires while Samus is still rising, and ordinary falling takes over after it.
+        return SamusAerialMovement.StepVerticalWithSpeedCalculations(new SamusTerrain { Level = level, RoomObjects = roomObjects }, samus, frameCounter, out _, out _);
     }
 
     /// <summary>Applies externally supplied downward displacement through the shared vertical collision path without accelerating it.</summary>
     private static BlockMoveResult MoveDownWithoutSpeedCalculation(
-
         RoomLevelData level,
         SamusState samus,
-        int nmiFrameCounter,
-        ISamusRoomPlms? plms)
+        int frameCounter,
+        ISamusRoomObjects roomObjects)
     {
-        // `$90:923F` gives nonzero external Y priority over its normal total-X-plus-one
-        // slope-following probe. This down-knockback path consumes the exact same helper.
-        int requested = SamusExtraDisplacement.CalculateNoSpeedVerticalDisplacement(
-            samus.Kinematics,
-            samus.HorizontalSpeed);
-        return SamusBlockCollision.MoveVertical(new SamusTerrain { Level = level, Plms = plms }, samus.Kinematics, samus, new VerticalBlockMove { Displacement = requested, ScanLeftToRight = (nmiFrameCounter & 1) == 0 });
+        // Any external Y displacement takes priority over the normal total-X-plus-one
+        // slope-following probe, as in every no-speed vertical move; a downward knockback takes the exact same step.
+        return SamusTerrainMoves.ProbeGroundWithoutSpeed(new SamusTerrain { Level = level, RoomObjects = roomObjects }, samus, frameCounter);
     }
-
 }

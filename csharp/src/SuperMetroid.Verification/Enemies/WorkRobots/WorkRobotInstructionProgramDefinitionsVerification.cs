@@ -1,9 +1,10 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.AssetExtraction.Cartridge;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.WorkRobots;
 using SuperMetroid.Core.Rooms.LevelData;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies.WorkRobots;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -22,21 +23,22 @@ internal static class WorkRobotInstructionProgramDefinitionsVerification
     /// Every program runs for 400 forced updates on a floored room with the laser held back, exercising each walk, wall,
     /// ledge, recoil and footstep cue; the program oracle matches bank $A8.
     /// </summary>
-    internal static void VerifyWorkRobotInstructionProgramDefinitions(SuperMetroidAddressSpace rom)
+    internal static void VerifyWorkRobotInstructionProgramDefinitions(CartridgeImportAddressSpace rom)
     {
-        RoomEnemySystem enemies = CreateWorkRobotInstructionSystem(out RoomEnemySlot robot);
+        RoomEnemySystem enemies = CreateWorkRobotInstructionSystem(out RoomEnemyPlace robot);
         RoomLevelData level = CreateWorkRobotInstructionRoom();
         WorkRobotEnemyState state = enemies.WorkRobotStates[0] ?? throw new InvalidOperationException("Verification requires enemies.WorkRobotStates[0].");
 
-        foreach (WorkRobotProgram program in Enum.GetValues<WorkRobotProgram>())
+        // Every animation an owner starts; the recoils run on from the shots (#2166).
+        foreach (WorkRobotSegment program in WorkRobotAnimations.StartingAt.Keys)
         {
-            state.Program = AnimationProgramCursor<WorkRobotProgram>.Start(program);
+            state.Playback = new(WorkRobotAnimations.StartingWith(program), AnimationPlace.StartOfAnimation);
             for (int call = 0; call < 400; call++)
             {
-                robot.InstructionTimer = NativeCountdown.Start(1);
+                robot.AnimationClock.StepOnNextUpdate();
                 robot.Position = robot.Position.WithWhole(new(512, unchecked((ushort)(320 - robot.Radius.Y))));
-                state.LaserCooldown = NativeCountdown.Start(ushort.MaxValue);
-                EnemyInstructionInterpreter.ProcessInstructions(robot, null, level, new Position16<RoomPixels>(384, 192), 0);
+                state.LaserCooldown = WrappingCountdown.Start(ushort.MaxValue);
+                EnemyAnimationPlayer.AdvanceAnimation(robot, RoomEnemyFrameFixtures.StandaloneSamus(), level, new Position16<RoomPixels>(384, 192), 0);
             }
         }
 
@@ -46,30 +48,25 @@ internal static class WorkRobotInstructionProgramDefinitionsVerification
 
     /// <summary>Installs a powered bank A8 robot with deterministic random input for list execution.</summary>
     internal static RoomEnemySystem CreateWorkRobotInstructionSystem(
-        out RoomEnemySlot robot)
+        out RoomEnemyPlace robot)
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
         enemies.VerificationServices().ReadRandom = () => 0;
+        // The powered robot's definition has power once Phantoon is defeated.
+        enemies.VerificationServices().IsAreaBossDefeated = () => true;
 
-        robot = enemies.SlotTable.Slots[0];
-        robot.Bind(EnemyDefinitionId.Robot, robot.Definition);
-        robot.Bind(robot.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = 0xa8 });
+        robot = enemies.Places.InUpdateOrder[0];
+        robot.Bind(EnemyDefinitionId.WorkRobot, robot.KeptDefinition);
+        robot.Bind(robot.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
         robot.Radius = new(8, 16);
-        var state = new WorkRobotEnemyState() { Powered = true, Program = AnimationProgramCursor<WorkRobotProgram>.Start(WorkRobotProgram.Initial) };
+        var state = new WorkRobotEnemyState() { Playback = new(WorkRobotAnimations.StartingWith(WorkRobotSegment.StandingFacingLeft), AnimationPlace.StartOfAnimation) };
         robot.SetSpeciesState(state);
         return enemies;
     }
 
     /// <summary>Builds a wide room with a solid floor for Work Robot movement and fall callbacks.</summary>
-    private static RoomLevelData CreateWorkRobotInstructionRoom()
-    {
-        const int width = 64;
-        const int height = 32;
-        var words = new ushort[width * height];
-        for (int x = 0; x < width; x++)
-            words[20 * width + x] = 0x8000;
-        return new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(words, new byte[words.Length], new ushort[words.Length]), new byte[8]);
-    }
+    private static RoomLevelData CreateWorkRobotInstructionRoom() =>
+        VerificationHelpersVerification.CreateSolidRowsRoom(new(64, 32), firstSolidRow: 20, solidRowCount: 1);
 
     /// <summary>Runs Work Robot instruction checks from the verification command dispatcher.</summary>
     [VerificationCommand("--work-robot-instruction-program-definitions")]

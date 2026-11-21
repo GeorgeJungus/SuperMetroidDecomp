@@ -1,17 +1,13 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 
 namespace SuperMetroid.Core.Enemies.Projectiles;
 
-/// <summary>A Kraid rock's (or the Kago bug's initial) typed animation.</summary>
-/// <param name="program">The program to play.</param>
-internal sealed class KraidRockAnimation(KraidRockProgram program)
-    : EnemyProjectileProgramAnimation<KraidRockProgram, KraidRockFrame, KraidRockCue>(program)
+/// <summary>A Kraid rock's typed animation.</summary>
+/// <param name="segment">The animation to play.</param>
+/// <param name="owner">The family's cue owner, which carries out the events the animation raises (#2571).</param>
+internal sealed class KraidRockAnimation(IEnemyProjectileCues<KraidRockCue> owner, KraidRockSegment segment)
+    : EnemyProjectileFrameAnimation<KraidRockSegment, KraidRockCue>(segment, KraidRockAnimations.StartingWith(segment), EnemyProjectileCueRunner<KraidRockSegment, KraidRockCue>.By(owner))
 {
-
     /// <inheritdoc/>
-    private protected override AnimationProgramSet<KraidRockProgram, KraidRockFrame, KraidRockCue> Programs => KraidRockAnimations.Programs;
-
-    /// <inheritdoc/>
-    private protected override EnemyProjectileFrameId Present(KraidRockFrame frame) =>
-        KraidRockVisualDefinitions.ShownProjectileFrames[frame];
+    private protected override AnimationSegments<KraidRockSegment, EnemyProjectileFrameId, KraidRockCue> Segments => KraidRockAnimations.Segments;
 }

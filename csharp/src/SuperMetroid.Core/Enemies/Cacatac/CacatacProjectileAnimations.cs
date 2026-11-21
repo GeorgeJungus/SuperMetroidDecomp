@@ -1,74 +1,36 @@
-using SuperMetroid.Core.Programs;
-using P = SuperMetroid.Core.Enemies.Cacatac.CacatacProjectileProgram;
+using SuperMetroid.Core.Animation;
+using P = SuperMetroid.Core.Enemies.Cacatac.CacatacSpikeDirection;
 using SuperMetroid.Core.Enemies.Projectiles;
 
 namespace SuperMetroid.Core.Enemies.Cacatac;
 
 /// <summary>
-/// The Cacatac's spike programs, one per launch direction (#641), in place of their bank-$86 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="CacatacProjectileFrame"/> pose and each command becomes a <see cref="EnemyProjectileCommonCue"/> with its typed operands.
+/// The Cacatac's spike animations, one per launch direction, which names it (#641, #2067). Each
+/// frame shows a <see cref="EnemyProjectileFrameId"/> and each cue is a <see cref="EnemyProjectileCommonCue"/> with the values it acts on.
 /// </summary>
 internal static class CacatacProjectileAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<CacatacProjectileProgram, CacatacProjectileFrame, EnemyProjectileCommonCue> Programs { get; } = new(
-        new Dictionary<CacatacProjectileProgram, AnimationProgramStep<CacatacProjectileProgram, CacatacProjectileFrame, EnemyProjectileCommonCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<CacatacSpikeDirection, EnemyProjectileFrameId, EnemyProjectileCommonCue> Segments { get; } = new(
+        new Dictionary<CacatacSpikeDirection, AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue>[]>
     {
-        [P.LeftFacingUp] =
-        [
-            Show(0, 1),
-            Hold,
-        ],
-        [P.UpLeft] =
-        [
-            Show(1, 1),
-            Hold,
-        ],
-        [P.Up] =
-        [
-            Show(2, 1),
-            Hold,
-        ],
-        [P.UpRight] =
-        [
-            Show(3, 1),
-            Hold,
-        ],
-        [P.RightFacingUp] =
-        [
-            Show(4, 1),
-            Hold,
-        ],
-        [P.LeftFacingDown] =
-        [
-            Show(5, 1),
-            Hold,
-        ],
-        [P.DownLeft] =
-        [
-            Show(6, 1),
-            Hold,
-        ],
-        [P.Down] =
-        [
-            Show(7, 1),
-            Hold,
-        ],
-        [P.DownRight] =
-        [
-            Show(8, 1),
-            Hold,
-        ],
-        [P.RightFacingDown] =
-        [
-            Show(9, 1),
-            Hold,
-        ],
+        [P.LeftFacingUp] = [Hold(EnemyProjectileFrameId.CacatacSpikeLeftHigh)],
+        [P.UpLeft] = [Hold(EnemyProjectileFrameId.CacatacSpikeUpLeft)],
+        [P.Up] = [Hold(EnemyProjectileFrameId.CacatacSpikeUp)],
+        [P.UpRight] = [Hold(EnemyProjectileFrameId.CacatacSpikeUpRight)],
+        [P.RightFacingUp] = [Hold(EnemyProjectileFrameId.CacatacSpikeRightHigh)],
+        [P.LeftFacingDown] = [Hold(EnemyProjectileFrameId.CacatacSpikeLeftLow)],
+        [P.DownLeft] = [Hold(EnemyProjectileFrameId.CacatacSpikeDownLeft)],
+        [P.Down] = [Hold(EnemyProjectileFrameId.CacatacSpikeDown)],
+        [P.DownRight] = [Hold(EnemyProjectileFrameId.CacatacSpikeDownRight)],
+        [P.RightFacingDown] = [Hold(EnemyProjectileFrameId.CacatacSpikeRightLow)],
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<CacatacProjectileProgram, CacatacProjectileFrame, EnemyProjectileCommonCue> Show(int pose, int duration) => AnimationProgramStep<CacatacProjectileProgram, CacatacProjectileFrame, EnemyProjectileCommonCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at each segment an owner can start or restart at: each spike a still picture (#2275).</summary>
+    internal static IReadOnlyDictionary<CacatacSpikeDirection, Animation<CacatacSpikeDirection>> StartingAt { get; } = Segments.EachEnding(AnimationEnd.Holds,
+        P.LeftFacingUp, P.UpLeft, P.Up, P.UpRight, P.RightFacingUp, P.LeftFacingDown, P.DownLeft, P.Down, P.DownRight,
+        P.RightFacingDown);
 
-    /// <summary>Holds the last frame, as the native sleep does.</summary>
-    private static AnimationProgramStep<CacatacProjectileProgram, CacatacProjectileFrame, EnemyProjectileCommonCue> Hold => AnimationProgramStep<CacatacProjectileProgram, CacatacProjectileFrame, EnemyProjectileCommonCue>.Hold;
+    /// <summary>A still picture (#2275): <paramref name="frame"/>, held from the update it shows.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue> Hold(EnemyProjectileFrameId frame) => new AnimationBeat<EnemyProjectileFrameId, EnemyProjectileCommonCue>.HeldFrame(frame);
 }

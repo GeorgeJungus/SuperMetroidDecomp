@@ -34,8 +34,10 @@ No reviewed operation loads a further resource or accepts an arbitrary artwork n
   It does not request another resource identity.
 
 The existing `IconNames` field is a mutable array behind a readonly reference. The
-source pass additionally rejects any reference to that field outside the two reviewed
-provider/definition files. It cannot silently accept a new caller that mutates its keys.
+source pass additionally rejects any reference to that field outside the reviewed
+provider, definition and loader files, among them `GameplayHudLayoutFile`, which reads the
+installed layout and requires exactly the five named icons. It cannot silently accept a new
+caller that mutates its keys.
 This scope is the Core source inventory, not arbitrary code in third-party assemblies.
 
 ## File select v1 — 23 original consumer boundaries
@@ -63,8 +65,8 @@ The rule does not assume that every string accepted by a method signature is aut
 ## Mother Brain room colors v3 — five original consumer boundaries
 
 `MotherBrainRoomColorPresentation.Load` requires fourteen complete flash rows, seven
-complete recovery-light rows, and all fixed final/phase-two/room-entry arrays. Legacy
-documents can omit newer fields only when inheriting them from validated current stock.
+complete recovery-light rows, and all fixed final/phase-two/room-entry arrays. Only the
+current document version loads.
 Private construction prevents partially validated providers.
 
 - `ApplyFlash`: aligned timed-entry offsets select only the fourteen installed rows.
@@ -112,9 +114,11 @@ sixteen colors. The only constructor is private.
 
 ## Pause reserve UI v1 — six original consumer boundaries
 
-`PauseReserveUiPresentation.Load` requires all four labels, ten complete digits,
+`PauseReserveUiFile.Read` requires all four labels, ten complete digits,
 ten unique arrow cells, 32 full animation frames and both fixed arrow colors.
-Only its private constructor can publish a provider.
+Only its private constructor can publish a provider. The import's
+`PauseReserveUiPresentation` holds the labels, digits and arrow cells; the arrow's
+colours are Core's `PauseReserveArrowColours`, the only part the game binds (#1467).
 
 - `ApplyDigit`: positions 0..2 and digit values 0..9 are range-checked.
 - `ApplyArrowTilePalettes`: uses the two loaded palette choices and validated offsets.
@@ -142,7 +146,7 @@ argument; these rules prove complete supported resource domains, not caller corr
 | Provider | Original sites | Required domain and reviewed operations |
 | --- | ---: | --- |
 | Beam palette | 5 | All twelve sixteen-color selections; `LoadTo` guards selection 0..11. |
-| Ceres/shared Ridley | 8 | Complete start/retreat arrays; sixteen eye/body/alarm rows, three health rows, four baby rows. Seven `Apply` methods select fixed or range-guarded loaded arrays. Legacy fields inherit only validated stock. |
+| Ceres/shared Ridley | 8 | Complete start/retreat arrays; sixteen eye/body/alarm rows, three health rows, four baby rows. Seven `Apply` methods select fixed or range-guarded loaded arrays. |
 | Crocomire | 4 | Complete fight-body, wall, projectile, skeleton-arm and spike arrays. The four `Apply` methods transfer fixed loaded arrays. Raw resolver methods are not included. |
 | Spore Spawn | 3 | Complete spore row, four health rows, eight death-sprite rows and seven level/background rows, sixteen colors each. `ResolveSpore/Health/Death` guard color/frame/layer domains. Known level/background constants use the narrower seven-row frame constraint. |
 | Draygon | 3 | Complete intro/background/sprite/white-flash arrays and eight four-color health bands. Health indices must be even byte offsets 0..14. `ApplyHurt` does not select a health band on a white-flash frame, so a known ignored index is not falsely reported. |
@@ -206,7 +210,7 @@ their payloads but check against the compiled run lengths before translating a
 run/word tuple into a flat offset. Each proof lists the provider and
 draw-definition sources, including the shared run record definition.
 
-`PlmVisualDomainDefinitions` supplies those exact shapes to the constant selector
+`RoomObjectVisualDomainDefinitions` supplies those exact shapes to the constant selector
 check. A known pointer narrows the shape before run/word checking; a one-word
 shot-block frame cannot borrow the width of another frame to accept word one.
 Unknown pointer/run components use only the union of compatible declared shapes;
@@ -287,7 +291,7 @@ No door transition, attack, pickup, room or gameplay runs; mechanics are unchang
 
 Nine private-constructor loaders validate complete independent arrays before
 publishing a provider: Samus full-body cycles, normal suits, charge/pseudo-Screw,
-hurt/intro, Hyper Beam body colors, visor, Crystal Flash, Power Bomb fixed colors,
+hurt/intro, Hyper Beam body colors, visor, Crystal Flash, Power Bomb glow colours,
 and Hyper Beam projectile FX. Each rule guards the full provider source and
 the underlying palette definition source where used. No palette clocks run.
 
@@ -309,7 +313,7 @@ saves or gameplay were executed. Dynamic caller correctness is not asserted.
 
 Ten separately reviewed private-constructor loaders require their full supported
 arrays: Botwoon health; cutscene Baby initial/fades; Norfair Ridley initial/reveal;
-four auxiliary enemy palettes; Kraid's five sources; Zebetite pulse; Shitroid
+four auxiliary enemy palettes; Kraid's five sources; Zebetite pulse; Baby Metroid
 normal/targets; Ceres Ridley Mode-7 shades; Dachora phases; and Mother Brain health
 pairs. Every proof lists the provider and dimension-definition sources.
 
@@ -317,7 +321,7 @@ Selected dimensions remain distinct. Auxiliary palette constants narrow frame
 and color ranges; Kraid's sixteen-word backdrop cannot borrow its 144-word health
 capacity. Dachora Default owns only frame zero. The Baby's displayed fade index
 is one through six, with fourteen colors rather than its fifteen initial colors.
-Normal versus target Shitroid colors likewise retain separate widths. CGRAM
+Normal versus target Baby Metroid colors likewise retain separate widths. CGRAM
 destinations are placement; direct indexed Norfair rows have CLR bounds checks.
 
 Twenty-eight constructed calls reproduce absent adapters first. Fourteen then
@@ -406,7 +410,7 @@ assets, saves or gameplay runs; mechanics and visual content are unchanged.
 
 Eight guarded providers require all twelve beam sheets, both sixteen-direction
 flare placement rows, 28 flare compositions/54 selectors, 42 trail appearances,
-805 timed projectile bindings, 417 ordinary projectile compositions, four rope
+624 projectile frame bindings, 345 ordinary projectile compositions, four rope
 segment appearances and 256 swing display angles. Sparse identity membership
 and separate parameter bounds remain explicit. Timed trail resolution either
 retains native attributes at an unconsumed list start or selects the installed
@@ -588,6 +592,16 @@ source or a stream without its layer-size word is rejected, and the streams are 
 The rule certifies required-key presence only, not stream contents, collision data,
 binding or caller source selection.
 
+`DoorBlocks` (#2090) joined the catalog without joining its contract, so the root
+audit reported its one room-load call unresolved (#2435). The same constructor now
+also requires the door blocks of exactly every retail room's use of a level
+(`RoomDoorBlockFiles.RetailUses`): an unknown use, a missing use or a null block list
+is rejected, where before only the document loader required them. `DoorBlocks` takes
+only a room and a level its state names and fails for any other key; a constant level
+outside the installed level domain stays unresolved. The self-check's two constructed
+calls fail as missing adapters first; one qualifies and the unknown level stays
+unresolved.
+
 ## Mother Brain special sheets - one additional original boundary
 
 The public constructor formerly checked only the four source keys and admitted
@@ -666,9 +680,7 @@ or gameplay ran. Caller selection, destinations, clocks and pixels are not certi
 
 The private constructor is reached only through Load. Current loading requires
 each direct frame and each current compiled program-operand identity, then copies
-compiled nonnull visual parts into private dictionaries. Older override formats
-start with complete private stock dictionaries; every route to that stock type
-has the same inductive completeness invariant. Get's native blank ID is an empty
+compiled nonnull visual parts into private dictionaries. Get's native blank ID is an empty
 composition, not missing external artwork. Known unowned IDs remain audit findings.
 
 The source-guarded rule covers Get/GetProgramFrame valid resource domains. It
@@ -678,8 +690,8 @@ loader's required set and static identity set; the separate definition inventory
 continues checking compiled program presentation dependencies. This does not prove
 arbitrary slot identities, producer selection, projectile motion, timing or pixels.
 
-Constructed empty visual parts confirm current admission, null/substitution
-rejection, legacy inheritance and incomplete legacy stock rejection. Seven source
+Constructed empty visual parts confirm current admission and null/substitution
+rejection. Seven source
 calls first expose five missing and two unresolved boundaries; five qualify and
 two known unowned IDs remain findings. Changed admission or external definition
 array access revokes the rule. Audit Release build and auditor checks pass; no
@@ -689,8 +701,7 @@ production behavior, ROM, save, installed artwork or gameplay changed.
 
 Both private constructors are reached through complete loaders: every current
 frame and display binding is required, and each target must be an installed
-identity in the same bank (ordinary) or family (extended). Historical overrides
-inherit complete private stock and replace only validated earlier members.
+identity every enemy showing the frame shows (ordinary) or of the same family (extended).
 TryGetDisplay therefore has its own valid-domain resource rule. Extended fallback
 includes the compiled empty extended frame. Known unowned bank/pointer pairs
 remain findings. The total GetDisplayPointer ID projection retains its independent
@@ -768,3 +779,89 @@ respective rule; changed routing or palette query semantics revoke their rule.
 All auditor checks and Release compilation pass. Final static inventory exits
 zero with all 352 consumer sites retained. No ROM, saves, installed artwork,
 cinematic, palette interpreter or gameplay was run.
+
+## Pre-coloured room pictures and spawned-object sheets - eleven additional original boundaries
+
+The pre-coloured sheets of #1513/#1514 left eleven Core lookups with no adapter (#1536). Each is now covered by a
+reviewed rule whose key domain is either a typed identity the import enumerates or a domain the loader checks at
+load. No lookup was excused.
+
+`room-artwork-complete-retail-selections` covers `InstalledRoomArtwork.Get`, `FloorOf`, `MessageBox`, `FxOverlay`,
+`Hud`, `Background` and `Sky`. A room selects them by the tileset its retail room state's graphics set names
+(`LoadedRoomAssets`), by its library background and the picture door it was entered through, by its scrolling sky's
+variant, and, only in a room whose state shows a turning floor (`RoomTurningFloors`, #1649), by its tileset's floor.
+`RoomBlockSheetFiles.Load` builds the block sheets, the HUD's picture sheets and message boxes for every tileset `RoomBlockUploads.Tilesets`
+finds in the retail room states, and before it reads any sheet it requires, failing with `InvalidDataException`: an
+effect overlay picture sheet of every such tileset with the pictures of every effect its states run that shows one
+(`OverlayEffectsOf`), the turning floor of every tileset a retail state that shows one loads (`FloorTilesets`), and
+every background image a retail state shows (`BackgroundNames`: the ordinary picture of each library background the
+player sees as its own picture and the picture of each of its picture doors, and each scrolling sky's rows, in the
+state's tileset). A room selects `Background` only for a background whose `LibraryBackgroundView` is `Picture`
+(`RoomLibraryBackgroundPicture.Of`, #1649); a boss room's, a sky room's or a cleared background has no image and none
+is looked up. `Background` and `Sky` take the typed background, door, sky variant and tileset instead of a name, so no
+free string reaches the lookup; a constant sky variant must be one a retail state's room main reads. The artwork's
+constructor accepts any dictionaries, so a construction outside the reviewed sources revokes the rule.
+
+`room-floor-complete-animation-frames` covers `RoomFloorSheet.Picture`, which takes the floor animation frame. The
+import pictures every `CeresFloorAnimationFrame` value over each installed floor, and the sheet's constructor indexes the
+picture of every value, so loading a floor that lacks one fails. An undefined constant frame remains a finding.
+
+`message-box-complete-shown-forms` covers `MessageBoxSheet.Picture`, which takes the `ShownMessage` form. The form
+moved from the HUD to the rooms module beside the message identity, so the sheet below the message box can name it.
+`GameplayMessageArtwork.Forms` enumerates every form the message box state constructs: each ordinary message, a
+panel once for each glyph button and once unbound, a save confirmation once for each choice. The import pictures
+each form and the loader passes the same forms to the sheet, which indexes the picture of each at load. A constant
+form whose message the message box never shows remains a finding.
+
+`fx-overlay-complete-effect-pages` covers `FxOverlayPagePictures.Page`, the effect overlay's page lookup by
+`RoomFxType`, which replaces the page picture's name. A room's effect page is the type of the effect record it
+loads when that type shows a page; the import pictures, for each tileset, the page of every such effect its retail
+states run, and the loader requires each one. A constant effect that shows no page remains a finding.
+
+`spawned-object-sheet-exact-spawned-pictures` covers `SpawnedObjectSheet.Frame` and `ShowsNothing` (#1732). Its
+picture name is computed from
+several identities: the kind and identity of the frame a spawned object shows and the step of each artwork
+sequence that changes it. The generated `SpawnedObjectFrameDefinitions` list what each enemy, each common spawner
+and each sheet-specific owner spawns, and `EncounterFrameDefinitions` the frames each encounter draws itself.
+`EnemySheetFiles` requires each installed sheet to hold exactly the pictures of the frames its owner's spawners
+spawn, in every step its variations record, and the presentation names the picture it draws from those same
+variations. A constant picture must name a frame some spawner's objects show; a constant naming a step's picture
+is not owned and remains a finding. `ShowsNothing` answers over the same pictures: the loader requires the sheet's
+pictures and its pictures that show nothing (#1538) to be exactly the owner's, and a name outside both throws, so
+its constant domain is `Frame`'s. A construction of a sheet outside the reviewed sources revokes the rule.
+
+The rules certify availability of the selected key in the installed sheets, not caller state, timing, placement or
+pixels. A source that builds the installed room artwork or a spawned-object sheet without naming its type is not
+inspected for the construction escape.
+
+`RoomPicturePresentationContractChecks` compiles the reviewed sources with sixteen consumer calls: all sixteen are
+unresolved without the adapter; with it twelve classify and four known invalid constants (sky, floor frame, message,
+pageless effect) remain findings; a forged construction of the installed room artwork revokes its six lookups.
+`SpawnedObjectSheetContractChecks` compiles three calls each of `Frame` and `ShowsNothing`: a computed picture and
+an owned constant classify, an unowned constant remains a finding, and a forged sheet construction revokes the rule.
+Both run under `--self-check` and `--room-picture-contract-check`.
+
+## Room-object frame pictures - twenty-six additional original boundaries
+
+#1557 replaced the index-based room-object picture contracts with frame pictures keyed by the frame's draw, and the
+drawing's twenty-six `Installed*Visuals.Image` lookups in `RoomObjectBlockDrawing` were left with no adapter. Every
+family now has a reviewed rule (`RoomObjectFrameClosedContractDefinitions`, #1732). The families whose provider only holds
+its draws' pictures share the one provider, `InstalledRoomObjectPictures`, and its one rule,
+`room-object-family-complete-frames`, which reviews every one of their loaders and descriptors (#2557); the families with
+a provider of their own keep a rule named for the family. No lookup was excused.
+
+A family's provider holds the pictures `RoomObjectFrameImageFiles.Load` read for it, and only its loader
+(`RoomObject*VisualFiles.Load`) builds one. The loader's family enumerates every frame the family's descriptor
+describes (`BlueDoorCaps`, `ShotBlockObjectDraws`, the four reveal-and-wall descriptors, ...), and `Load` requires a
+picture of each of those frames and rejects any other frame, cell or block. `Image` rejects a draw its descriptor
+does not describe, and the drawing calls it only on the branch that descriptor accepts, so every frame the drawing
+names has an installed picture. Two families show one frame under a second identity: a closed blue cap drawn solid shows
+its facing's closed cap, and an eye door's mirrored clear shows the shared clear mirrored; each family's loader adds that
+identity's picture, read from the installed frame, when it loads the family. A collectible's block pair is drawn as terrain before its `Image` branch and has no picture of its own. The rule
+reviews each provider, its loader, its descriptor sources and the shared frame-picture, draw and loader sources; the
+providers are loader-built, so a construction outside the reviewed sources revokes the family's rule. The draw is
+always computed: no constant draw reaches a lookup.
+
+`RoomObjectFramePresentationContractChecks` compiles two calls, the Botwoon wall's and the blue door's: both are
+unresolved without the adapter and classify with it, and a forged construction of the Botwoon wall's pictures revokes
+that family's rule alone. It runs under `--self-check`.

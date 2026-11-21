@@ -1,41 +1,38 @@
+using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Frontend.Artwork;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 using System.Text.Json;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Runtime;
 using SuperMetroid.Core.Bosses.Ridley;
-using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Bosses.Ridley.Artwork;
-using SuperMetroid.Core.Frontend.Map.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
-using SuperMetroid.Core.Gameplay;
-using SuperMetroid.Core.World;
-using SuperMetroid.Core.Areas.Ceres;
+using SuperMetroid.AssetExtraction.Bosses.Ridley;
+using SuperMetroid.AssetExtraction.Bosses.Ridley.Artwork;
+using SuperMetroid.AssetExtraction;
 
 namespace SuperMetroid.Verification.Bosses.Ridley;
 
-/// <summary>Checks editable Ceres Ridley Mode 7 zoom palettes and their runtime CGRAM binding.</summary>
+/// <summary>Checks installed Ceres Ridley Mode 7 zoom palettes and their runtime CGRAM binding.</summary>
 internal static class CeresRidleyMode7ColorsVerification
 {
-    /// <summary>Compares native zoom rows, all getaway frames, override repair, and source-read blocking.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
-    internal static void VerifyCeresRidleyMode7ColorOverride(string stockDirectory,
-        string overrideDirectory, AreaMapPresentationCatalog original, ISnesAddressSpace rom,
-        GameplayBasePaletteCatalog initialPalettes)
+    /// <summary>Compares native zoom rows, all getaway frames, and source-read blocking.</summary>
+    internal static void VerifyCeresRidleyMode7Colors(string stockDirectory,
+        InstalledScreenContent original, ISnesAddressSpace rom)
     {
         byte[] extracted = SuperMetroid.AssetExtraction.Bosses.Ridley.CeresRidleyMode7ColorExtractor.Extract(rom);
-        CeresRidleyMode7ColorCatalog native = CeresRidleyMode7ColorCatalog.Load(
+        CeresRidleyFloorColorCatalog native = CeresRidleyMode7ColorFile.Read(
             new MemoryStream(extracted, writable: false));
         var forbidden = new HashSet<int>();
-        for (int row = 0; row < CeresRidleyPaletteRomData.Mode7ZoomRowCount; row++)
+        for (int row = 0; row < CeresRidleyShadeDefinitions.GetawayZoomStepCount; row++)
         {
             ushort nativePointer = unchecked((ushort)(
-                row * CeresRidleyPaletteRomData.Mode7ZoomRowByteStride - 0x4ef9));
-            int rowAddress = CeresRidleyPaletteRomData.Mode7ZoomColors +
-                row * CeresRidleyPaletteRomData.Mode7ZoomRowByteStride;
+                row * RidleySourceDefinitions.Ceres.GetawayZoomRowBytes - 0x4ef9));
+            int rowAddress = RidleySourceDefinitions.Ceres.GetawayZoomColors +
+                row * RidleySourceDefinitions.Ceres.GetawayZoomRowBytes;
             AssertEqual(0xa60000 | nativePointer, rowAddress,
                 $"Mode-7 row {row} matches cartridge wrapped source expression");
-            for (int color = 0; color < CeresRidleyPaletteRomData.Mode7ZoomColorCount; color++)
+            for (int color = 0; color < CeresRidleyColorFormat.GetawayZoomColorCount; color++)
             {
                 int address = rowAddress + color * sizeof(ushort);
                 forbidden.Add(address);
@@ -47,77 +44,45 @@ internal static class CeresRidleyMode7ColorsVerification
 
         CeresRidleyMode7ColorDocument document =
             JsonSerializer.Deserialize<CeresRidleyMode7ColorDocument>(
-                File.ReadAllBytes(Path.Combine(stockDirectory, CeresRidleyMode7ColorFormat.FileName)),
+                File.ReadAllBytes(Path.Combine(stockDirectory, CeresRidleyFloorColorFormat.FileName)),
                 ArtworkJson.Options)
             ?? throw new InvalidDataException("Stock Ceres Mode-7 colors are null.");
-        for (int row = 0; row < document.ZoomRows.Length; row++)
-        {
-            PaletteRgb5 previous = document.ZoomRows[row][1];
-            document.ZoomRows[row][1] = previous with
-            {
-                Blue = previous.Blue == 31 ? 30 : previous.Blue + 1,
-            };
-        }
-        string replacement = Path.Combine(overrideDirectory, CeresRidleyMode7ColorFormat.FileName);
-        File.WriteAllBytes(replacement, CeresRidleyMode7ColorCatalog.Write(document));
-        AreaMapPresentationCatalog edited = AreaMapPresentationCatalog.Load(stockDirectory, overrideDirectory);
-        AssertTrue(edited.ContentIdentity != original.ContentIdentity,
-            "Ceres Mode-7 color edit changes installed identity");
-        var runtime = SuperMetroid.Core.Runtime.SuperMetroidRuntime.Create(HostGameplayOverrides.None, initialPaletteArt: initialPalettes);
-        runtime.Artwork.MapPresentation = edited;
-        AssertTrue(ReferenceEquals(edited.CeresRidleyMode7Colors,
-            runtime.BossArtwork.CeresRidleyMode7Colors),
-            "installed runtime binds Ceres Mode-7 colors to enemy owner");
-        runtime.Artwork.MapPresentation = original;
-        AssertTrue(ReferenceEquals(original.CeresRidleyMode7Colors,
-            runtime.BossArtwork.CeresRidleyMode7Colors),
-            "runtime rebind drops old Ceres Mode-7 colors");
+        var enemies = SuperMetroid.Verification.Harness.EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(),
+            SuperMetroid.Core.World.RoomEnemyCompatibilityFixtures.ForNewRoom());
 
         var guard = NewCeresRidleyMode7ColorReadGuard(rom, forbidden);
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { BossArtworkBinding = { CeresRidleyMode7Colors = edited.CeresRidleyMode7Colors } };
-        var cgram = new SnesCgram();
-        enemies.Presentation.BindCgram(cgram);
-        Action<ushort> select = enemies.CeresRidleyBehavior.Getaway.UpdateCeresRidleyMode7Palette;
+        // The station's escape shows the floor's zoom (#2228); Ceres Ridley's own colours lay nothing here.
+        var ridley = new CeresRidleyState(Position16<RoomPixels>.Zero, RoomWarningFixtures.Ceres());
+        CeresEscape escape = enemies.CeresEscape;
+        Action<FloorZoom> select = escape.ShowFloorZoom;
         var visited = new HashSet<int>();
-        for (int index = 0; index < 112; index++)
+        for (int index = 0; index < CeresRidleyGetawayCurve.Duration; index++)
         {
-            CeresRidleyGetawayFrame frame = CeresRidleyGetawayDefinitions.FromIndex(index);
-            int row = SnesLittleEndian.HighByte(frame.Zoom);
+            FloorZoom zoom = CeresRidleyGetawayCurve.ZoomAt(index);
+            int row = LittleEndianBytes.HighByte(zoom.TwoHundredFiftySixths);
             visited.Add(row);
-            select(checked((ushort)frame.Zoom));
-            for (int color = 0; color < CeresRidleyPaletteRomData.Mode7ZoomColorCount; color++)
-                AssertEqual(edited.CeresRidleyMode7Colors.Resolve(row, color),
-                    cgram.Colors[CeresRidleyPaletteRomData.Mode7ZoomCgramIndex + color],
+            select(zoom);
+            // The colours the encounter shows are the import's shades of the installed colours, laid as the getaway laid them (#1512).
+            RgbColor[] cgram = RidleyLaidColours.Ceres(ridley, escape, original);
+            for (int color = 0; color < CeresRidleyColorFormat.GetawayZoomColorCount; color++)
+                AssertEqual(InstalledFixtures.ImportOf(original).CeresRidleyFloorColors.Resolve(row, color),
+                    cgram[CeresRidleyShadeDefinitionsConstants.Mode7ZoomCgramIndex + color],
                     $"Ceres Mode-7 frame {index}, row {row}, color {color}");
         }
-        AssertEqual(CeresRidleyPaletteRomData.Mode7ZoomRowCount, visited.Count,
+        AssertEqual(CeresRidleyShadeDefinitions.GetawayZoomStepCount, visited.Count,
             "native getaway selects every extracted zoom row");
         AssertEqual(0, guard.ForbiddenReadAttempts,
             "installed Mode-7 zoom cycle avoids source-color ROM reads");
-        foreach (ushort unusualZoom in new ushort[] { 0x0900, 0xff00 })
+        foreach (int unusualFloorPixels in new[] { 9, 255 })
         {
-            AssertThrows<InvalidOperationException>(() => select(unusualZoom),
-                $"non-catalogued zoom ${unusualZoom:X4} fails without a cartridge fallback");
+            AssertThrows<ArgumentOutOfRangeException>(() => select(FloorZoom.FromFloorPixelsPerScreenPixel(unusualFloorPixels)),
+                $"non-catalogued zoom of {unusualFloorPixels} floor pixels per screen pixel fails without a cartridge fallback");
         }
 
         document.ZoomRows[0][0] = document.ZoomRows[0][0] with { Green = 32 };
-        AssertThrows<InvalidDataException>(() => CeresRidleyMode7ColorCatalog.Write(document),
-            "Ceres Mode-7 colors reject invalid RGB5 values");
-        string replacementStock = Path.Combine(
-            Path.GetDirectoryName(stockDirectory) ?? throw new InvalidOperationException("Stock maps have no parent."),
-            "ceres-mode7-reextract");
-        byte[] overrideBeforeRepair = File.ReadAllBytes(replacement);
-        SuperMetroid.AssetExtraction.Frontend.Map.MapPresentationExtractor.Extract(rom, replacementStock, "test-provenance");
-        AreaMapPresentationCatalog repaired = AreaMapPresentationCatalog.Load(replacementStock, overrideDirectory);
-        AssertEqual(edited.ContentIdentity, repaired.ContentIdentity,
-            "stock re-extraction preserves Ceres Mode-7 override");
-        AssertTrue(overrideBeforeRepair.SequenceEqual(File.ReadAllBytes(replacement)),
-            "stock re-extraction does not rewrite Ceres Mode-7 colors");
-        File.Delete(replacement);
-        AssertEqual(original.ContentIdentity,
-            AreaMapPresentationCatalog.Load(stockDirectory, overrideDirectory).ContentIdentity,
-            "removing Ceres Mode-7 override restores stock identity");
-        Console.WriteLine("Ceres Mode-7 colors: 135 stock words and all 112 getaway frames match, with every source color guarded and override repair preserved.");
+        AssertThrows<InvalidDataException>(() => CeresRidleyMode7ColorFile.Read(new MemoryStream(CeresRidleyMode7ColorFile.Write(document), writable: false)),
+            "reading Ceres Mode-7 colors rejects invalid RGB5 values");
+        Console.WriteLine("Ceres Mode-7 colors: 135 stock words and all 112 getaway frames match, with every source color guarded.");
     }
 
     /// <summary>Forbids native color bytes while the installed getaway palette cycle runs.</summary>
@@ -126,7 +91,6 @@ internal static class CeresRidleyMode7ColorsVerification
             .Forbid(forbidden.Contains, address => $"Ceres Mode-7 color reread ${address:X6}.");
 
     /// <summary>Reads one native zoom color for the extracted-palette comparison.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Ceres Ridley's native Mode-7 zoom colors")]
     private static ushort ReadNativeCeresRidleyMode7Color(ISnesAddressSpace rom, int address) =>
-        RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(rom), address);
+        RomDataReader.ReadWordFixedBank(rom, address);
 }

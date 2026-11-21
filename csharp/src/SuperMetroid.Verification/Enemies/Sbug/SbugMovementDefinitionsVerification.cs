@@ -1,10 +1,9 @@
+using SuperMetroid.TestSupport.MovieReplay;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Enemies.Sbug;
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Rooms.LevelData;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.Verification.Enemies.Sbug;
@@ -15,129 +14,109 @@ using SuperMetroid.Core.World;
 internal static class SbugMovementDefinitionsVerification
 {
     /// <summary>Checks compiled Sbug facing, activation, and instruction data against retail words, then runs every facing loop with migrated reads forbidden.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Sbug movement definitions")]
-    internal static void VerifySbugMovementDefinitions(SuperMetroidAddressSpace rom)
+    internal static void VerifySbugMovementDefinitions(CartridgeImportAddressSpace rom)
     {
         const int instructionTable = 0xa3a111;
         const int activationTable = 0xa3a121;
 
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        Action<RoomEnemySlot> initialize = SbugBehavior.InitializeSbug;
-        Action<RoomEnemySlot, SamusState, RoomLevelData?> runMain = enemies.SbugBehavior.RunSbugMain;
-        RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-        slot.Bind(EnemyDefinitionId.Sbug, slot.Definition);
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        Action<RoomEnemyPlace> initialize = fixturePlace => SbugBehavior.InitializeSbug(fixturePlace.HeldOccupant().SpawnSettings<SbugSpawnSettings>(), fixturePlace);
+        Action<RoomEnemyPlace, SamusState> runMain = (fixturePlace, fixtureArg1) => SbugBehavior.RunSbugMain(fixturePlace.HeldOccupant(), fixturePlace, fixtureArg1);
+        RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+        place.Bind(EnemyDefinitionId.Sbug, place.KeptDefinition);
 
         for (int facing = 0; facing < 8; facing++)
         {
             int address = instructionTable + facing * 2;
-            ushort native = CartridgeImportSource.Require(rom).ReadCartridgeWord(address);
-            AssertEqual(native, NativeEnemyProgramOracle.EntryOf(SbugNativeListAddresses.Entries, SbugMovementDefinitions.FacingProgram(facing)),
+            ushort native = rom.ReadCartridgeWord(address);
+            AssertEqual(native, NativeEnemyAnimationOracle.EntryOf(SbugNativeListAddresses.Entries,
+                    SbugMovementDefinitions.Facings.InTurnOrder[facing]),
                 $"compiled Sbug facing selector {facing}");
         }
 
-        for (byte behavior = 0; behavior <= (byte)SbugActivationBehavior.MoveAwayFromSamus; behavior++)
+        foreach (int behavior in AuthoredActivationSelectors)
         {
             int address = activationTable + behavior * 2;
-            var native = (SbugEnemyFunction)CartridgeImportSource.Require(rom).ReadCartridgeWord(address);
-            AssertEqual(native, SbugMovementDefinitions.ActivationFunction((SbugActivationBehavior)behavior),
+            var native = SbugNativeWords.SbugActions.Decode(rom.ReadCartridgeWord(address), "Sbug activation function");
+            var placed = (SbugSpawnSettings)SuperMetroid.AssetExtraction.Enemies.EnemySpawnSettingsCodec.Decode(
+                EnemyDefinitionId.Sbug, SuperMetroid.AssetExtraction.Enemies.PopulationWords.Parameters(0, behavior << 8));
+            AssertEqual(native, SbugMovement.ActivationAction(placed.Behavior),
                 $"compiled Sbug activation selector {behavior}");
+        }
+        // No room places an Sbug with any other selector, so none decodes (#2454).
+        foreach (int behavior in Enumerable.Range(0, 8).Except(AuthoredActivationSelectors))
+        {
+            AssertThrows<InvalidDataException>(
+                () => SuperMetroid.AssetExtraction.Enemies.EnemySpawnSettingsCodec.Decode(
+                    EnemyDefinitionId.Sbug, SuperMetroid.AssetExtraction.Enemies.PopulationWords.Parameters(0, behavior << 8)),
+                $"a placement selecting unplaced activation behaviour {behavior} fails to decode");
         }
 
         for (ushort selector = 0; selector < 8; selector++)
         {
             byte angle = unchecked((byte)(0x30 + selector * 0x20));
-            slot.SetSpawnParameter1((ushort)(angle << 8 | 1));
-            slot.SetSpawnParameter2(1);
-            initialize(slot);
+            place.SetSpawnParameter1(EnemyDefinitionId.Sbug, (ushort)(angle << 8 | 1));
+            place.SetSpawnParameter2(EnemyDefinitionId.Sbug, 1);
+            initialize(place);
 
-            ushort native = CartridgeImportSource.Require(rom).ReadCartridgeWord(instructionTable + selector * 2);
+            ushort native = rom.ReadCartridgeWord(instructionTable + selector * 2);
             SbugEnemyState state = (enemies.SbugStates[0] ?? throw new InvalidOperationException("Verification requires enemies.SbugStates[0]."));
-            AssertEqual(selector, state.ForwardFacing,
+            CompassDirection forward = SbugBehavior.ForwardLeg(place.HeldOccupant()).Facing;
+            AssertEqual(SbugMovementDefinitions.Facings.InTurnOrder[selector], forward,
                 $"Sbug production facing {selector}");
-            AssertEqual(AnimationProgramCursor<SbugProgram>.Start(SbugMovementDefinitions.FacingProgram(selector)), state.Program,
+            AssertEqual(new AnimationPlayback<CompassDirection>(SbugAnimations.StartingWith(forward), AnimationPlace.StartOfAnimation), state.Playback,
                 $"Sbug production facing animation {selector}");
-            AssertEqual(native, NativeEnemyProgramOracle.EntryOf(SbugNativeListAddresses.Entries, state.Program.Program),
+            AssertEqual(native, NativeEnemyAnimationOracle.EntryOf(SbugNativeListAddresses.Entries, state.Playback.Animation.Phases[0].Segment),
                 $"Sbug production facing list {selector}");
             // Each loop shows its four frames five updates apiece, then its goto shows the first again.
-            ushort[] loop = SbugAnimationsConstants.Spritemaps(state.Program.Program).ToArray();
+            ushort[] loop = SbugAnimationsConstants.Spritemaps(state.Playback.Animation.Phases[0].Segment).ToArray();
             AssertEqual(EnemyInstructionRunner.ExpectedFrames([.. loop, loop[0]], [5, 5, 5, 5, 5]),
-                EnemyInstructionRunner.ShownFrames(slot, 21), $"Sbug facing loop {selector}");
+                EnemyInstructionRunner.ShownFrames(place, 21), $"Sbug facing loop {selector}");
         }
 
-        var samus = new SamusState
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
         {
             Position = FixedPosition<RoomPixels>.FromWhole(new(0x1234, 0x5678)),
         };
-        slot.Position = slot.Position.WithWhole(samus.Position.Whole);
-        for (byte behavior = 0; behavior <= (byte)SbugActivationBehavior.MoveAwayFromSamus; behavior++)
+        place.Position = place.Position.WithWhole(samus.Position.Whole);
+        foreach (int behavior in AuthoredActivationSelectors)
         {
+            // The Sbug takes its activation behaviour from its placement when it is placed (#2063).
+            place.SetSpawnParameter2(EnemyDefinitionId.Sbug, (ushort)(behavior << 8 | 1));
+            initialize(place);
+            place.Position = place.Position.WithWhole(samus.Position.Whole);
             SbugEnemyState state = (enemies.SbugStates[0] ?? throw new InvalidOperationException("Verification requires enemies.SbugStates[0]."));
-            state.Function = SbugEnemyFunction.WaitForSamus;
-            slot.SetSpawnParameter2((ushort)(behavior << 8 | 1));
-            runMain(slot, samus, null);
+            state.Action = SbugAction.WaitForSamus;
+            runMain(place, samus);
 
             int address = activationTable + behavior * 2;
-            var native = (SbugEnemyFunction)CartridgeImportSource.Require(rom).ReadCartridgeWord(address);
-            AssertEqual(native, state.Function, $"Sbug production activation {behavior}");
+            var native = SbugNativeWords.SbugActions.Decode(rom.ReadCartridgeWord(address), "Sbug activation function");
+            AssertEqual(native, state.Action, $"Sbug production activation {behavior}");
         }
 
         AssertThrows<InvalidDataException>(
-            () => SbugMovementDefinitions.FacingProgram(8),
-            "Sbug facing selector beyond authored table");
-        AssertThrows<InvalidDataException>(
-            () => SbugMovementDefinitions.FacingProgram(-1),
-            "Sbug facing selector below the authored table");
-        AssertThrows<InvalidDataException>(
-            () => SbugMovementDefinitions.ActivationFunction((SbugActivationBehavior)7),
+            () => SbugMovement.ActivationAction((SbugActivationBehavior)3),
             "Sbug activation selector beyond authored table");
 
         Console.WriteLine(
-            "Sbug movement definitions: eight facing loops, seven activation callbacks and every loop's run pass " +
+            "Sbug movement definitions: eight facing loops, the three placed activation callbacks and every loop's run pass " +
             "with the selector tables forbidden.");
     }
 
+
     /// <summary>
-    /// The production random-direction chooser adds an unsigned byte turn to the custom heading: from heading 240,
-    /// random 96 turns by 32, so the heading wraps around the turn to 16, facing down-right. A later reversal, with Samus at least six blocks away on
-    /// both axes, advances that facing by two and folds it into the first four facings: down-right becomes up-right.
+    /// The activation selectors the game's rooms place Sbugs with: forward, zigzag and forward-then-wait, the first, second
+    /// and sixth of the cartridge's seven.
     /// </summary>
-    internal static void VerifySbugCustomHeadingCarriesAndFolds()
-    {
-        var enemies = new RoomEnemySystem(new EnemySession(), services: new VerificationRoomEnemyServices(null));
-        enemies.VerificationServices().NextRandom = () => 96;
-        RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-        slot.Bind(EnemyDefinitionId.Sbug, slot.Definition);
-        slot.SetSpawnParameter1(1);
-        slot.SetSpawnParameter2(1);
-        slot.Position = slot.Position.WithWhole(new(512, 512));
-        SbugBehavior.InitializeSbug(slot);
-        SbugEnemyState state = slot.RequireSpeciesState<SbugEnemyState>();
-        state.FaceCustomHeading(SnesAngle.FromTableIndex(240));
-        state.Function = SbugEnemyFunction.ChooseRandomDirectionAndReverseWhenFar;
-        var samus = new SamusState { Position = FixedPosition<RoomPixels>.FromWhole(Position16<RoomPixels>.Zero) };
-
-        enemies.SbugBehavior.RunSbugMain(slot, samus, null);
-        AssertEqual(SnesAngle.FromTableIndex(16), state.CustomHeading, "the turn wraps the heading around the turn");
-        AssertEqual(7, state.CustomFacing, "heading 16 faces down-right");
-        AssertEqual(SbugEnemyFunction.MoveStraightAndReverseWhenFar, state.Function, "the chooser starts a reversal-aware leg");
-
-        state.StraightMovementTimer = NativeCountdown.Start(512);
-        enemies.SbugBehavior.RunSbugMain(slot, samus, null);
-        AssertEqual(1, state.CustomFacing, "the reversal folds facing 7 into facing 1");
-        AssertEqual(AnimationProgramCursor<SbugProgram>.Start(SbugMovementDefinitions.FacingProgram(1)), state.Program,
-            "the folded facing installs its loop");
-        Console.WriteLine("  Sbug custom heading: turns carry into the heading word and a reversal folds the facing.");
-    }
-
+    private static readonly int[] AuthoredActivationSelectors = [0, 1, 5];
 
     /// <summary>Runs the retail-backed Sbug movement checks and program oracle.</summary>
     [VerificationCommand("--sbug-instruction-mechanics")]
     internal static int SbugInstructionMechanicsCommand()
     {
-        SuperMetroidAddressSpace rom =
+        CartridgeImportAddressSpace rom =
             SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         Suite(nameof(VerifySbugMovementDefinitions), () => VerifySbugMovementDefinitions(rom));
-        Suite(nameof(VerifySbugCustomHeadingCarriesAndFolds), () => VerifySbugCustomHeadingCarriesAndFolds());
         Suite(nameof(SbugAnimationsVerification.VerifySbugAnimations), () => SbugAnimationsVerification.VerifySbugAnimations(rom));
         return 0;
     }

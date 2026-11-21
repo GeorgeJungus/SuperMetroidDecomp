@@ -1,3 +1,5 @@
+using SuperMetroid.Core.Bosses;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using static SuperMetroid.Verification.Bosses.MotherBrain.BabyMetroidFixtureHeadVerification;
 using static SuperMetroid.Verification.Bosses.MotherBrain.BabyMetroidRouteDefinitionsVerification;
@@ -8,6 +10,7 @@ using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
 using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Poses;
+using SuperMetroid.AssetExtraction.Samus;
 namespace SuperMetroid.Verification.Bosses.MotherBrain;
 using SuperMetroid.Verification.Harness;
 
@@ -47,13 +50,13 @@ internal static void VerifyBabyMetroidCutsceneEntrance()
     // Controller one reads the current `$E9` direction byte, then rebinds the new `$EB`
     // animation pointer without refreshing radii. These are the only Samus ROM fields the
     // entrance consumes; the dedicated drained-controller suite proves their animation.
-    WritePoseDefinition(bus, (int)SamusPoseId.DrainedCrouchingLeftPose,
+    WritePoseDefinition(bus, SamusPoseNumbers.Number(SamusPoseId.DrainedCrouchingLeftPose),
         [0x04, 0x1b, 0xff, 0xff, 0xfc, 0x00, 0x15, 0x00]);
-    WritePoseDefinition(bus, (int)SamusPoseId.DrainedStandingLeftPose,
+    WritePoseDefinition(bus, SamusPoseNumbers.Number(SamusPoseId.DrainedStandingLeftPose),
         [0x04, 0x1b, 0xff, 0xff, 0xfc, 0x00, 0x15, 0x00]);
     SeedSyntheticAnimationDelay(bus, SamusPoseId.DrainedStandingLeftPose, 0xc100, 0x10);
 
-    var samus = new SamusState
+    var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Pose = SamusPoseId.DrainedCrouchingLeftPose,
         Position = FixedPosition<RoomPixels>.FromWhole(new(0x00ca, 0x00c0)),
@@ -68,25 +71,22 @@ internal static void VerifyBabyMetroidCutsceneEntrance()
     // pose radius. Controller one/four intentionally do not refresh it, so initialize that
     // pre-existing WRAM state once rather than widening touch collision in production code.
     SamusPoseMetadata.RefreshCollisionRadii(samus);
-    var motherBrain = new MotherBrainRainbowBeamAttackSequence
-    {
-        State = { BrainPosition = new(0x0040, 0x0060) },
-    };
-    motherBrain.State.Body.Position = new(0x0040, 0x0064);
+    var motherBrain = MotherBrainLateFightFixtures.NewSequence();
+    motherBrain.State.MoveBrainTo(new(0x0040, 0x0060));
+    motherBrain.Encounter.Body.Position = FixedPosition<RoomPixels>.FromWhole(new(0x0040, 0x0064));
     motherBrain.StartAttackCycle(); // Establishes the pre-existing enabled neck flag.
 
-    var baby = new BabyMetroidCutsceneState();
-    baby.Initialize(previousOccupant: FixedPosition<RoomPixels>.Zero);
-    AssertEqual(0x3800, baby.Properties.ToNativeWord(), "Baby population/init property OR");
-    AssertEqual(false, baby.HitFlashPaletteShown, "Baby cutscene shows its own palette, not the hit flash");
-    AssertEqual(SuperMetroid.Core.Hardware.SnesObjAttributeWord.Create(tileNumber: 160, paletteIndex: 0, priority: 0), baby.GraphicsOffset,
-        "Baby draws from transferred tile 160 at the base priority");
-    AssertEqual(MotherBrainBabyProgram.Initial, baby.Program, "Baby initial program");
+    var baby = MotherBrainLateFightFixtures.Arrive(motherBrain, FixedPosition<RoomPixels>.Zero);
+
+    AssertEqual(false, baby.HurtFlashShown, "Baby cutscene shows its own palette, not the hit flash");
+    // The Baby keeps no graphics: its sheet pictures its frames where its tile rows are transferred, and its parts carry
+    // their own palette rows (#1422, #1513).
+    AssertEqual(MotherBrainBabySegment.IdlePulse, baby.Playback.PlayingSegment, "Baby initial program");
     // Whole/subpixel coordinates in native `$0F7A/$0F7C/$0F7E/$0F80` order.
     FixedPosition<RoomPixels> BabyPoint() => baby.Position;
     static FixedPosition<RoomPixels> ExpectedBabyPoint(
         ushort xPosition, ushort xSubposition, ushort yPosition, ushort ySubposition) =>
-        FixedPosition<RoomPixels>.FromWords(xPosition, xSubposition, yPosition, ySubposition);
+        FixedPosition<RoomPixels>.FromStoredParts(xPosition, xSubposition, yPosition, ySubposition);
 
     AssertEqual(ExpectedBabyPoint(0x0140, 0, 0x0060, 0),
         BabyPoint(),
@@ -95,17 +95,17 @@ internal static void VerifyBabyMetroidCutsceneEntrance()
     // `$F8` reaches zero without expiring. This is 248 visibly stationary calls, not an
     // approximate four-second host delay.
     for (int call = 1; call <= 248; call++)
-        baby.Step(samus, motherBrain, HeadOf(motherBrain));
+        baby.Step(samus, HeadOf(motherBrain), Position16<RoomPixels>.Zero, enemyFrameCounter: 0, randomNumber: 0);
     AssertEqual(BabyMetroidCutscenePhase.DashOntoScreen, baby.Phase,
         "Baby dash delay retains function at timer zero");
-    AssertEqual(0, baby.FunctionTimer.RawValue, "Baby dash delay exact zero boundary");
+    AssertEqual(0, baby.PhaseTimer.CartridgeCount, "Baby dash delay exact zero boundary");
     AssertEqual(new Position16<RoomPixels>(0x0140, 0x0060), baby.Position.Whole, "Baby remains still through call 248");
 
-    baby.Step(samus, motherBrain, HeadOf(motherBrain));
+    baby.Step(samus, HeadOf(motherBrain), Position16<RoomPixels>.Zero, enemyFrameCounter: 0, randomNumber: 0);
     AssertEqual(BabyMetroidCutscenePhase.CurveTowardMotherBrainHead, baby.Phase,
         "Baby call 249 falls through into curve function");
-    AssertEqual(SuperMetroid.Core.Hardware.SnesAngle.FromRaw(0xd680), baby.Angle, "Baby first curve angle");
-    AssertEqual(0x0a00, baby.Speed, "Baby first curve speed");
+    AssertEqual(SuperMetroid.Core.Spatial.RotationAngleConstants.FromRaw(0xd680), baby.Angle, "Baby first curve angle");
+    AssertEqual(SignedEightEight.FromPixels(10), baby.Speed, "Baby first curve speed");
     AssertEqual(0xf772, baby.Velocity.X.RawValue, "Baby first ROM sine X velocity");
     AssertEqual(0x051e, baby.Velocity.Y.RawValue, "Baby first ROM cosine Y velocity");
     AssertEqual(ExpectedBabyPoint(0x0137, 0x7200, 0x0065, 0x1e00),
@@ -113,7 +113,8 @@ internal static void VerifyBabyMetroidCutsceneEntrance()
         "Baby first curve fixed-point displacement");
 
     BabyMetroidCutsceneStepResult latch;
-    bool sawBodyStumbleRequest = false;
+    MotherBrainBabySegment? startedAnimation = null;
+
     bool sawMotherBrainInterrupt = false;
     bool sawLatchSound = false;
     int calls = 249;
@@ -121,12 +122,12 @@ internal static void VerifyBabyMetroidCutsceneEntrance()
            calls < 700)
     {
         SamusPoseId samusPoseBeforeStep = samus.Pose;
-        latch = baby.Step(samus, motherBrain, HeadOf(motherBrain));
+        latch = baby.Step(samus, HeadOf(motherBrain), Position16<RoomPixels>.Zero, enemyFrameCounter: 0, randomNumber: 0);
         calls++;
-        sawBodyStumbleRequest |= latch.BodyStumbleRequested;
-        sawMotherBrainInterrupt |= motherBrain.State.Phase ==
-            MotherBrainBodyFunction.SecondPhaseDrainedByBabyTakenAback;
+
+        sawMotherBrainInterrupt |= (motherBrain.Encounter.Stage == MotherBrainBodyStage.DrainedByBaby && motherBrain.Encounter.DrainedPhase == MotherBrainDrainedPhase.TakenAback);
         sawLatchSound |= latch.LatchSoundQueued;
+        startedAnimation = latch.StartedAnimation ?? startedAnimation;
 
         if (calls == 259)
         {
@@ -155,46 +156,45 @@ internal static void VerifyBabyMetroidCutsceneEntrance()
     AssertEqual(422, calls, "Baby entrance reaches exact head pin on call 422");
     AssertEqual(BabyMetroidCutscenePhase.WaitForMotherBrainToTurnToCorpse, baby.Phase,
         "Baby enters corpse-state wait after pin");
-    AssertTrue(sawBodyStumbleRequest, "Baby requests Mother Brain fast backward stumble");
+
     AssertTrue(sawMotherBrainInterrupt, "Baby overwrites Mother Brain final-beam function");
     AssertTrue(sawLatchSound, "Baby latch queues sound library one effect $40");
-    AssertEqual(MotherBrainBabyProgram.DrainingMotherBrain, baby.Program, "Baby pin installs draining animation");
+    AssertEqual<MotherBrainBabySegment?>(MotherBrainBabySegment.DrainingMotherBrain, startedAnimation, "Baby pin starts the draining animation");
     AssertEqual(ExpectedBabyPoint(0x0040, 0xc500, 0x0048, 0xf000),
         BabyPoint(),
         "Baby pin changes whole coordinates but retains native subpositions");
-    AssertEqual(MotherBrainBodyProgram.WalkBackwardReallyFast, motherBrain.State.Body.Program,
+    AssertEqual<MotherBrainBodySegment?>(MotherBrainBodySegment.WalkBackwardReallyFast, motherBrain.Encounter.BodyPlayback?.PlayingSegment,
         "Baby stumble uses animation-delay index two");
-    AssertEqual(MotherBrainBodyFunction.SecondPhaseDrainedByBabyTakenAback,
-        motherBrain.State.Phase,
+    AssertEqual(MotherBrainDrainedPhase.TakenAback, motherBrain.Encounter.DrainedPhase,
         "Baby installs Mother Brain $BE38 for the following actor turn");
 
-    MotherBrainRainbowBeamAttackStepResult takenAback = motherBrain.Step(samus, new RainbowBeamAttackFrame { EnemyFrameCounter = 0, MainEnemyExecutionCounter = 0 });
-    AssertEqual(MotherBrainBodyFunction.SecondPhaseDrainedByBabyRegainBalance,
-        takenAback.PhaseAfter,
+    MotherBrainRainbowBeamAttackStepResult takenAback = motherBrain.Step(samus, MotherBrainLateFightFixtures.QuietFrame(0, 0));
+    AssertTrue(takenAback.Starts(MotherBrainStepEffect.RainbowColours), "the taken-aback setup falls through into regain balance, which runs her rainbow colours");
+    AssertEqual(MotherBrainDrainedPhase.RegainBalance,
+        motherBrain.Encounter.DrainedPhase,
         "Mother Brain taken-aback setup falls through into regain balance");
-    AssertEqual(0x002f, motherBrain.State.FunctionTimer.RawValue,
+    AssertEqual(0x002f, motherBrain.Encounter.PhaseTimer.CartridgeCount,
         "Mother Brain first regain call decrements $30 to $2F");
-    AssertEqual(MotherBrainForm.DrainedByBabyMetroid, motherBrain.State.Body.Form, "Baby drain changes Mother Brain to her drained form");
-    AssertEqual(MotherBrainNeckMovement.Raise, motherBrain.State.LowerNeckMovementIndex,
+    AssertEqual(MotherBrainForm.DrainedByBabyMetroid, motherBrain.Encounter.Form, "Baby drain changes Mother Brain to her drained form");
+    AssertEqual(MotherBrainNeckMovement.Raise, motherBrain.Encounter.LowerNeckMovement,
         "Mother Brain taken-aback lower neck index");
-    AssertEqual(MotherBrainNeckMovement.Raise, motherBrain.State.UpperNeckMovementIndex,
+    AssertEqual(MotherBrainNeckMovement.Raise, motherBrain.Encounter.UpperNeckMovement,
         "Mother Brain taken-aback upper neck index");
-    AssertEqual(0x0700, motherBrain.State.NeckAngleDelta,
+    AssertEqual(RotationAngle.FromSteps(7), motherBrain.Encounter.NeckTurnPerUpdate,
         "Mother Brain taken-aback neck delta");
 
     int regainCalls = 1;
-    while (motherBrain.State.Phase == MotherBrainBodyFunction.SecondPhaseDrainedByBabyRegainBalance)
+    while ((motherBrain.Encounter.Stage == MotherBrainBodyStage.DrainedByBaby && motherBrain.Encounter.DrainedPhase == MotherBrainDrainedPhase.RegainBalance))
     {
-        motherBrain.Step(samus, new RainbowBeamAttackFrame { EnemyFrameCounter = 0, MainEnemyExecutionCounter = 0 });
+        motherBrain.Step(samus, MotherBrainLateFightFixtures.QuietFrame(0, 0));
         regainCalls++;
     }
     AssertEqual(49, regainCalls, "Mother Brain regain balance includes setup fallthrough call");
-    AssertEqual(MotherBrainBodyFunction.SecondPhaseDrainedByBabyFiringRainbowBeam,
-        motherBrain.State.Phase,
+    AssertEqual(MotherBrainDrainedPhase.FiringRainbowBeam, motherBrain.Encounter.DrainedPhase,
         "Mother Brain advances to painful firing function");
-    AssertEqual(MotherBrainNeckMovement.BobDown, motherBrain.State.LowerNeckMovementIndex,
+    AssertEqual(MotherBrainNeckMovement.BobDown, motherBrain.Encounter.LowerNeckMovement,
         "Mother Brain drained firing lower neck index");
-    AssertEqual(MotherBrainNeckMovement.BobUp, motherBrain.State.UpperNeckMovementIndex,
+    AssertEqual(MotherBrainNeckMovement.BobUp, motherBrain.Encounter.UpperNeckMovement,
         "Mother Brain drained firing upper neck index");
 
     Console.WriteLine(
@@ -202,27 +202,28 @@ internal static void VerifyBabyMetroidCutsceneEntrance()
 }
 
     /// <summary>
-    /// The slowing Samus rainbow accumulates 768/65536 of a palette frame per call and advances
-    /// a frame exactly when the cartridge's 16-bit accumulator would carry, keeping the remainder.
+    /// The slowing Samus rainbow accumulates three 256ths of a palette frame per call and advances a frame exactly when
+    /// the fraction completes one, keeping the remainder: the 86th call from a cleared accumulator, as the cartridge's
+    /// 768/65536 accumulator carries on its 86th call.
     /// </summary>
     internal static void VerifySamusRainbowFractionCarry()
     {
-        AssertEqual(new SamusRainbowFractionStep(768, false), BabyMetroidCutsceneState.AdvanceSamusRainbowFraction(0),
-            "one call from a cleared accumulator adds 768 without completing a frame");
-        int fraction = 0;
+        AssertEqual(new SamusRainbowFractionStep(RainbowFramePartConstants.Of(3), false), RainbowFramePart.None.AdvancedByOneUpdate(),
+            "one call from a cleared accumulator adds three 256ths without completing a frame");
+        RainbowFramePart fraction = RainbowFramePart.None;
         for (int call = 1; call <= 85; call++)
         {
-            (int next, bool completed) = BabyMetroidCutsceneState.AdvanceSamusRainbowFraction(fraction);
+            (RainbowFramePart next, bool completed) = fraction.AdvancedByOneUpdate();
             AssertTrue(!completed, $"call {call} stays below a whole frame");
             fraction = next;
         }
-        AssertEqual(65280, fraction, "85 calls accumulate 65280 of the 65536 a frame needs");
-        AssertEqual(new SamusRainbowFractionStep(512, true), BabyMetroidCutsceneState.AdvanceSamusRainbowFraction(fraction),
-            "the 86th call carries into a new frame and keeps the 512 remainder");
-        AssertEqual(new SamusRainbowFractionStep(767, true), BabyMetroidCutsceneState.AdvanceSamusRainbowFraction(65535),
-            "the largest fraction carries and keeps the wrapped remainder");
+        AssertEqual(RainbowFramePartConstants.Of(255), fraction, "85 calls accumulate 255 of the 256 a frame needs");
+        AssertEqual(new SamusRainbowFractionStep(RainbowFramePartConstants.Of(2), true), fraction.AdvancedByOneUpdate(),
+            "the 86th call completes a frame and keeps the two-256ths remainder");
+        AssertEqual(new SamusRainbowFractionStep(RainbowFramePartConstants.Of(1), true), RainbowFramePartConstants.Of(254).AdvancedByOneUpdate(),
+            "a fraction two short of a frame completes it and keeps the remainder");
         AssertThrows<ArgumentOutOfRangeException>(
-            () => BabyMetroidCutsceneState.AdvanceSamusRainbowFraction(65536),
+            () => RainbowFramePartConstants.Of(256),
             "a fraction that is already a whole frame is rejected");
         Console.WriteLine("  Baby Metroid: the slowing Samus rainbow carries exactly at whole frames.");
     }

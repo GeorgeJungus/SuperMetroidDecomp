@@ -2,7 +2,6 @@ using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Projectiles;
-using SuperMetroid.Core.Samus.Drawing;
 
 namespace SuperMetroid.Core.Enemies;
 
@@ -15,28 +14,25 @@ internal sealed class ClockedEnemyAiFrame(RoomEnemyFrame frame, FrameCounters cl
     public Position16<RoomPixels> Camera => frame.Camera;
 
     /// <inheritdoc/>
-    public SamusState? Samus => frame.Samus;
+    public SamusState Samus => frame.Samus;
 
     /// <inheritdoc/>
-    public SnesButton NewlyPressedControllerInput => frame.NewlyPressedControllerInput;
+    public GameplayAction NewlyPressedControllerInput => frame.NewlyPressedControllerInput;
 
     /// <inheritdoc/>
-    public SnesButton ControllerInput => frame.ControllerInput;
+    public GameplayAction ControllerInput => frame.ControllerInput;
 
     /// <inheritdoc/>
-    public RoomLevelData? Level => frame.Level;
+    public RoomLevelData Level => frame.Level;
 
     /// <inheritdoc/>
-    public SamusProjectileSystem? SamusProjectiles => frame.SamusProjectiles;
+    public SamusProjectileSystem SamusProjectiles => frame.SamusProjectiles;
 
     /// <inheritdoc/>
-    public SamusMode7Transform? Mode7Transform => frame.Mode7Transform;
+    public PseudoScrewCharge PseudoScrew => frame.PseudoScrew;
 
     /// <inheritdoc/>
-    public SamusBombProjectileSystem? SharedProjectiles => frame.SharedProjectiles;
-
-    /// <inheritdoc/>
-    public VramWriteQueue? VramWriteQueue => frame.VramWriteQueue;
+    public SamusBombProjectileSystem SamusBombs => frame.SamusBombs;
 
     /// <inheritdoc/>
     public FrameCounters Clock => clock;

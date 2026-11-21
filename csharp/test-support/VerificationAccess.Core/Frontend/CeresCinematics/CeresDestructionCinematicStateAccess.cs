@@ -1,4 +1,4 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Artwork;
 
 namespace SuperMetroid.Core.Frontend.CeresCinematics;
 
@@ -8,24 +8,24 @@ internal static class CeresDestructionCinematicStateAccess
     /// <summary>Reads private cinematic geometry and actor state for focused verification.</summary>
     extension(CeresDestructionCinematicState self)
     {
-        /// <summary>Current Mode-7 scene scale retained by the cinematic, in 1/256 units.</summary>
-        internal int Zoom => self.Zoom;
+        /// <summary>Number of cinematic actors the scene still holds: those over Ceres, or the Zebes reveal's.</summary>
+        internal int ActiveActorCount =>
+            PrivateState.Field<CeresDestructionCinematicState, List<CeresSceneActor>>(self, "ceresActors").Count +
+            PrivateState.Field<CeresDestructionCinematicState, List<ZebesRevealSlider>>(self, "revealSliders").Count +
+            PrivateState.Field<CeresDestructionCinematicState, List<ZebesRevealCaption>>(self, "revealCaptions").Count;
 
-        /// <summary>Current fixed-point origin for the destruction background.</summary>
-        internal FixedPosition<Mode7Pixels> Background => self.Background;
-
-        /// <summary>Number of cinematic actors still held in the actor list.</summary>
-        internal int ActiveActorCount => self.actors.Count;
+        /// <summary>Puts the cinematic at <paramref name="phase"/>, for a check that starts at that step without running the updates that reach it.</summary>
+        internal void SkipToPhase(CeresDestructionPhase phase) =>
+            PrivateFrontendState.Set(self, nameof(CeresDestructionCinematicState.Phase), phase);
 
         /// <summary>
-        /// Reads the low-byte Mode-7 map selected by the cinematic's current native transfers.
+        /// Reads the floor cell the cartridge's map holds for the cinematic's current floor shot.
         /// </summary>
-        [PpuLayoutBoundary("exact hardware test: checks native VRAM words")]
         internal byte ReadMode7MapByte(int mapByteIndex)
         {
-            if ((uint)mapByteIndex >= CeresDestructionRomData.Vram.Mode7MapCapacityBytes)
+            if ((uint)mapByteIndex >= FloorSheetComposer.CellCount)
                 throw new ArgumentOutOfRangeException(nameof(mapByteIndex));
-            return self.Image()[mapByteIndex * 2];
+            return CeresDestructionScreenMemory.Compose(self)[mapByteIndex * 2];
         }
     }
 }

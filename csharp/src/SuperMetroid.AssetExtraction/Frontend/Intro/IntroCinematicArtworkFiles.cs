@@ -1,98 +1,189 @@
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.AssetExtraction.Frontend.Cinematics;
 using SuperMetroid.AssetExtraction.Frontend.Ending;
 using SuperMetroid.Core;
 using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text.Json;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Spatial;
-using SuperMetroid.Core.Frontend.Intro;
-using SuperMetroid.Core.Frontend.Intro.Artwork;
-using SuperMetroid.Core.Rooms.Artwork;
 using SuperMetroid.AssetExtraction.Areas.Ceres;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Rooms;
 using SuperMetroid.Core.Frontend.CeresCinematics.Artwork;
+using SuperMetroid.Core.Frontend.Intro.Artwork;
+using SuperMetroid.Core.Frontend.Intro;
 
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.AssetExtraction.Frontend.Intro.Artwork;
+using SuperMetroid.AssetExtraction.Frontend.CeresCinematics.Artwork;
+using SuperMetroid.AssetExtraction.Rooms.Artwork;
 namespace SuperMetroid.AssetExtraction.Frontend.Intro;
 
-/// <summary>Installs opening-scene PNGs and tilemap JSON separately from player overrides.</summary>
-[CpuBusBoundary("codec: ROM opening-scene graphics, tilemaps and palettes → intro cinematic artwork files")]
+/// <summary>
+/// Installs and loads the opening-scene documents; its character pages (#1636), the opening's and the Ceres approach's
+/// colours (#1637) and its layouts, Mode 7 maps (#1693) and sprite compositions, whose entries are the original's packed
+/// tile and sprite placements (#1638), are import data, which the extraction writes to the component's import-data directory and only
+/// the import's read reads. So is the manifest naming them and the installed documents (#1693): the game reads only the
+/// documents it binds.
+/// </summary>
 public static class IntroCinematicArtworkFiles
 {
-    /// <summary>Manifest revision for the complete opening and Ceres artwork resource set.</summary>
-    private const int FormatVersion = 20;
+    /// <summary>
+    /// Manifest revision for the complete opening and Ceres artwork resource set; 22 installs no character page (#1636),
+    /// 23 installs the Japanese text's next-page arrow compositions (#1655), 24 installs no palette (#1637), 25 installs no
+    /// layout (#1638), 26 installs neither, 27 installs no sprite composition (#1638), 28 installs no manifest (#1693),
+    /// 29 installs no Mode 7 map (#1693), 30 keys the Ceres actor placements by role and names the egg shell's pieces
+    /// (#1768), and 31 names the caret's and the delivered baby's shade for the cross-fading actors (#1977, #2004).
+    /// </summary>
+    private const int FormatVersion = 31;
 
-    /// <summary>Creates the stock opening-cinematic, Ceres-flight, and destruction-scene PNG and JSON resources with their provenance manifest.</summary>
+    /// <summary>
+    /// The component's character pages (#1636) and the colour documents only the import pre-colours sheets from (#1637),
+    /// which the extraction writes to its import-data directory; the manifest lists their hashes.
+    /// </summary>
+    private static readonly string[] ImportDataFiles =
+    [
+        IntroCinematicArtworkFormat.BackgroundFileName, IntroCinematicArtworkFormat.IntroObjectFileName,
+        IntroCinematicArtworkFormat.CinematicObjectFileName, CeresFlightArtworkFileFormat.FloorFileName,
+        CeresFlightArtworkFileFormat.ObjectFileName, ZebesRevealArtworkFormat.CharacterFileName,
+        IntroCinematicPaletteFile.FileName, CeresFlightPaletteFormat.FileName,
+    ];
+
+    /// <summary>
+    /// The component's sprite compositions (#1638), whose parts are the original's packed sprite placements: the opening's,
+    /// the Ceres approach's and the Ceres destruction scene's. The extraction writes them to its import-data directory and
+    /// only the import's read reads them; the manifest lists their hashes.
+    /// </summary>
+    private static readonly string[] CompositionFiles =
+    [
+        IntroCaretSpriteFormat.FileName, IntroNextPageArrowSpriteFormat.FileName, IntroMotherBrainSpriteFormat.FileName,
+        IntroMotherBrainExplosionSpriteFormat.FileName, IntroRinkaSpriteFormat.FileName, IntroEggEffectSpriteFormat.FileName,
+        IntroDiscoveryActorSpriteFormat.FileName, IntroScientistSpriteFormat.FileName, CeresFlightSpriteFormat.FileName,
+        CeresDestructionSpriteFormat.FileName,
+    ];
+
+    /// <summary>
+    /// The component's layouts (#1638): the scene pages, portrait, first narration card, subtitle line, eye rectangles, Zebes
+    /// reveal map and the Ceres approach's and destruction's Mode 7 maps (#1693), whose entries are the original's packed
+    /// tile placements. The extraction writes them to its import-data
+    /// directory and only the import's read reads them; the manifest lists their hashes.
+    /// </summary>
+    private static readonly string[] LayoutFiles =
+    [
+        IntroCinematicArtworkFormat.PortraitTilemapFileName, IntroCinematicArtworkFormat.InitialNarrationTilemapFileName,
+        .. IntroCinematicArtworkFormat.ScenePagesInTransferOrder.Select(IntroCinematicArtworkFormat.BackgroundPageFileName),
+        IntroFinalLineTilemapFormat.FileName, IntroEyeTilemapFormat.FileName, ZebesRevealArtworkFormat.MapFileName,
+        CeresFlightArtworkFileFormat.MapFileName, CeresDestructionMapFormat.FileName,
+    ];
+
+    /// <summary>
+    /// Installs the opening-cinematic, Ceres-flight and destruction-scene documents the game binds, and writes the character
+    /// pages, palettes, layouts, Mode 7 maps and compositions they are pictured from, with the provenance manifest naming
+    /// them, to the component's import data (#1636, #1637, #1638, #1693).
+    /// </summary>
     /// <param name="bus">Non-null cartridge import address space supplying character graphics, tilemaps, palettes, sprites, and scene artwork.</param>
-    /// <param name="directory">Output directory, created if needed; each resource and the manifest require a previously absent filename.</param>
+    /// <param name="directory">Output directory, created if needed; each resource and the manifest require a previously absent filename. The character pages, palettes, layouts, Mode 7 maps, compositions and the manifest go to its import-data directory.</param>
     /// <param name="sourceCartridgeSha256">Nonempty source-cartridge SHA-256 recorded with the generated stock-resource hashes.</param>
-    /// <remarks>Checks native transfer dimensions, eye-frame draw geometry, palette representation, and artwork roundtrips. Scene timing and dispatch remain compiled, and player overrides are not read or modified.</remarks>
-    /// <exception cref="InvalidDataException">Native artwork, geometry, palettes, or an encoded resource fails validation.</exception>
+    /// <remarks>Checks native transfer dimensions, eye-frame draw geometry, and palette representation. Scene timing and dispatch remain compiled.</remarks>
+    /// <exception cref="InvalidDataException">Native artwork, geometry, or palettes fail validation.</exception>
     /// <exception cref="IOException">An output file already exists or filesystem output fails.</exception>
-    [PpuLayoutBoundary("codec: native 512-byte CGRAM image of the opening palette")]
     public static void Extract(ISnesAddressSpace bus, string directory, string sourceCartridgeSha256)
     {
         Ensure.NotNull(bus);
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceCartridgeSha256);
         Directory.CreateDirectory(directory);
+        string importData = SuperMetroid.AssetExtraction.Installation.ImportDataDirectory.Of(directory);
+        Directory.CreateDirectory(importData);
+        // A page, a palette, a layout, a map or a composition goes to the import data, which the installer deletes before it
+        // publishes; a document is installed.
+        string PathOf(string name) => Path.Combine(
+            ImportDataFiles.Contains(name) || LayoutFiles.Contains(name) || CompositionFiles.Contains(name) ? importData : directory, name);
 
         var hashes = new Dictionary<string, string>();
         WriteSheet(IntroCinematicArtworkFormat.BackgroundFileName,
-            RomDataReader.Decompress(CartridgeImportSource.Require(bus), IntroCinematicRomData.Assets.BackgroundCharacters,
+            RomDataReader.Decompress(bus, IntroCinematicSourceDefinitions.BackgroundCharacters,
                 maximumOutputBytes: IntroCinematicArtworkFormat.BackgroundByteCount),
             IntroCinematicArtworkFormat.BackgroundByteCount);
         WriteSheet(IntroCinematicArtworkFormat.IntroObjectFileName,
-            RomDataReader.ReadFixedBank(CartridgeImportSource.Require(bus), IntroCinematicRomData.Assets.IntroObjectCharacters,
+            RomDataReader.ReadFixedBank(bus, IntroCinematicSourceDefinitions.IntroObjectCharacters,
                 IntroCinematicArtworkFormat.IntroObjectByteCount),
             IntroCinematicArtworkFormat.IntroObjectByteCount);
         WriteSheet(IntroCinematicArtworkFormat.CinematicObjectFileName,
-            RomDataReader.Decompress(CartridgeImportSource.Require(bus), IntroCinematicRomData.Assets.ObjectCharacters,
+            RomDataReader.Decompress(bus, IntroCinematicSourceDefinitions.ObjectCharacters,
                 maximumOutputBytes: IntroCinematicArtworkFormat.CinematicObjectByteCount),
             IntroCinematicArtworkFormat.CinematicObjectByteCount);
         WritePage(IntroCinematicArtworkFormat.PortraitTilemapFileName,
-            RomDataReader.Decompress(CartridgeImportSource.Require(bus), IntroCinematicRomData.Assets.SamusHeadTilemap,
+            RomDataReader.Decompress(bus, IntroCinematicSourceDefinitions.SamusHeadTilemap,
                 maximumOutputBytes: IntroCinematicArtworkFormat.BackgroundPageByteCount));
         WritePage(IntroCinematicArtworkFormat.InitialNarrationTilemapFileName,
-            RomDataReader.Decompress(CartridgeImportSource.Require(bus), IntroCinematicRomData.Assets.FirstNarrationTilemap,
+            RomDataReader.Decompress(bus, IntroCinematicSourceDefinitions.FirstNarrationTilemap,
                 maximumOutputBytes: IntroCinematicArtworkFormat.BackgroundPageByteCount));
-        byte[] backgroundPages = RomDataReader.Decompress(CartridgeImportSource.Require(bus),
-            IntroCinematicRomData.Assets.BackgroundPageTilemaps,
+        byte[] backgroundPages = RomDataReader.Decompress(bus,
+            IntroCinematicSourceDefinitions.BackgroundPageTilemaps,
             maximumOutputBytes: IntroCinematicArtworkFormat.BackgroundPageCount *
                 IntroCinematicArtworkFormat.BackgroundPageByteCount);
         if (backgroundPages.Length != IntroCinematicArtworkFormat.BackgroundPageCount *
             IntroCinematicArtworkFormat.BackgroundPageByteCount)
             throw new InvalidDataException("Opening cinematic BG tilemap has the wrong number of pages.");
-        for (int page = 0; page < IntroCinematicArtworkFormat.BackgroundPageCount; page++)
-            WritePage(IntroCinematicArtworkFormat.BackgroundPageFileName(page),
+        foreach ((IntroScenePage scene, int page) in IntroCinematicArtworkFormat.BackgroundPageOf)
+            WritePage(IntroCinematicArtworkFormat.BackgroundPageFileName(scene),
                 backgroundPages.AsSpan(page * IntroCinematicArtworkFormat.BackgroundPageByteCount,
                     IntroCinematicArtworkFormat.BackgroundPageByteCount));
         WriteFinalLine();
         WriteEyeFrames();
-        WriteCaretSprites();
-        WriteMotherBrainSprites();
-        WriteMotherBrainExplosionSprites();
-        WriteRinkaSprites();
-        WriteEggEffectSprites();
-        WriteDiscoveryActorSprites();
-        WriteScientistSprites();
-        WritePalette();
-        foreach ((string name, byte[] file) in CeresFlightArtworkExtractor.Extract(bus))
+        WriteSprites(IntroCaretSpriteFormat.FileName, json => IntroCaretSpritePresentation.Write(json,
+            new IntroCaretSpriteDocument { Version = IntroCaretSpriteVersion.Current.Revision, Frames = Frames(IntroCaretSpriteDefinitions.Frames) }));
+        WriteSprites(IntroNextPageArrowSpriteFormat.FileName, json => IntroNextPageArrowSpritePresentation.Write(json,
+            new IntroNextPageArrowSpriteDocument { Version = IntroNextPageArrowSpriteFormat.Version, Frames = Frames(IntroNextPageArrowSpriteDefinitions.Frames) }));
+        WriteSprites(IntroMotherBrainSpriteFormat.FileName, json => IntroMotherBrainSpritePresentation.Write(json,
+            new IntroMotherBrainSpriteDocument
+            {
+                Version = IntroMotherBrainSpriteFormat.Version,
+                Frames = Frames(IntroMotherBrainSpriteDefinitions.Frames),
+            }));
+        WriteSprites(IntroMotherBrainExplosionSpriteFormat.FileName, json => IntroMotherBrainExplosionSpritePresentation.Write(json,
+            new IntroMotherBrainExplosionSpriteDocument
+            {
+                Version = IntroMotherBrainExplosionSpriteFormat.Version,
+                Frames = Frames(IntroMotherBrainExplosionSpriteDefinitions.Frames),
+            }));
+        WriteSprites(IntroRinkaSpriteFormat.FileName, json => IntroRinkaSpritePresentation.Write(json,
+            new IntroRinkaSpriteDocument
+            {
+                Version = IntroRinkaSpriteFormat.Version,
+                Frames = Frames(IntroRinkaSpriteDefinitions.Frames),
+            }));
+        WriteSprites(IntroEggEffectSpriteFormat.FileName, json => IntroEggEffectSpritePresentation.Write(json,
+            new IntroEggEffectSpriteDocument
+            {
+                Version = IntroEggEffectSpriteFormat.Version,
+                Frames = Frames(IntroEggEffectSpriteDefinitions.Frames),
+            }));
+        WriteSprites(IntroDiscoveryActorSpriteFormat.FileName, json => IntroDiscoveryActorSpritePresentation.Write(json,
+            new IntroDiscoveryActorSpriteDocument { Version = IntroDiscoveryActorSpriteFormat.Version, Frames = Frames(IntroDiscoveryActorSpriteDefinitions.Frames) }));
+        WriteSprites(IntroScientistSpriteFormat.FileName, json => IntroScientistSpritePresentation.Write(json,
+            new IntroScientistSpriteDocument { Version = IntroScientistSpriteFormat.Version, Frames = Frames(IntroScientistSpriteDefinitions.Frames) }));
+        IntroCinematicPalette opening = WritePalette();
+        IReadOnlyDictionary<string, byte[]> flightFiles = CeresFlightArtworkExtractor.Extract(bus);
+        foreach ((string name, byte[] file) in flightFiles)
         {
-            using (var output = new FileStream(Path.Combine(directory, name), FileMode.CreateNew, FileAccess.Write))
-                output.Write(file);
-            hashes.Add(name, Convert.ToHexString(SHA256.HashData(file)));
+            WriteFile(name, file);
         }
+        if (!flightFiles.TryGetValue(CeresFlightPaletteFormat.FileName, out byte[]? flightPalette))
+            throw new InvalidDataException("The Ceres flight extraction wrote no palette.");
+        // The game reads the scenes' backdrops, taken once from their extracted colours, and neither palette (#1544).
+        WriteFile(IntroBackdropFiles.FileName, IntroBackdropFiles.Extract(opening,
+            CeresFlightPaletteFile.Read(new MemoryStream(flightPalette, writable: false))));
         foreach ((string name, byte[] file) in CeresDestructionArtworkExtractor.Extract(bus))
         {
-            using (var output = new FileStream(Path.Combine(directory, name), FileMode.CreateNew, FileAccess.Write))
-                output.Write(file);
-            hashes.Add(name, Convert.ToHexString(SHA256.HashData(file)));
+            WriteFile(name, file);
         }
 
         var manifest = new IntroCinematicArtworkManifest(FormatVersion, sourceCartridgeSha256, hashes);
-        using var stream = new FileStream(Path.Combine(directory, IntroCinematicArtworkFormat.ManifestFileName),
+        using var stream = new FileStream(Path.Combine(importData, IntroCinematicArtworkFormat.ManifestFileName),
             FileMode.CreateNew, FileAccess.Write);
         JsonSerializer.Serialize(stream, manifest, JsonOptions);
         return;
@@ -107,13 +198,7 @@ public static class IntroCinematicArtworkFiles
             using var png = new MemoryStream();
             IndexedPng.Write(png, size, indexes, SnesGraphics.DiagnosticPalette(16));
             byte[] encoded = png.ToArray();
-            RoomCharacterAtlas roundTrip = RoomCharacterAtlas.Load(
-                new MemoryStream(encoded, writable: false), expectedByteCount);
-            if (!roundTrip.Transfer.Span.SequenceEqual(planar))
-                throw new InvalidDataException($"Intro PNG {name} did not round-trip its cartridge tiles.");
-            using (var output = new FileStream(Path.Combine(directory, name), FileMode.CreateNew, FileAccess.Write))
-                output.Write(encoded);
-            hashes.Add(name, Convert.ToHexString(SHA256.HashData(encoded)));
+            WriteFile(name, encoded);
         }
 
         void WritePage(string name, ReadOnlySpan<byte> native)
@@ -121,64 +206,48 @@ public static class IntroCinematicArtworkFiles
             if (native.Length != IntroCinematicArtworkFormat.BackgroundPageByteCount)
                 throw new InvalidDataException($"Intro tilemap {name} must contain one $0800-byte page.");
             byte[] encoded = RoomBackgroundTilemapExtractor.Encode(native);
-            using (var output = new FileStream(Path.Combine(directory, name), FileMode.CreateNew, FileAccess.Write))
+            WriteFile(name, encoded);
+        }
+
+        void WriteFile(string name, byte[] encoded)
+        {
+            using (var output = new FileStream(PathOf(name), FileMode.CreateNew, FileAccess.Write))
                 output.Write(encoded);
             hashes.Add(name, Convert.ToHexString(SHA256.HashData(encoded)));
         }
 
-        void WritePalette()
+        IntroCinematicPalette WritePalette()
         {
             var native = new byte[CgramPalettes.ByteCount];
             for (int index = 0; index < native.Length; index++)
-                native[index] = bus.ReadCartridgeByte(IntroCinematicRomData.Assets.Palette + index);
+                native[index] = bus.ReadCartridgeByte(IntroCinematicSourceDefinitions.Palette + index);
             var colors = new PaletteRgb5[CgramPalettes.ColorCount];
             for (int index = 0; index < colors.Length; index++)
             {
-                ushort word = BinaryPrimitives.ReadUInt16LittleEndian(
+                int word = BinaryPrimitives.ReadUInt16LittleEndian(
                     native.AsSpan(index * sizeof(ushort)));
-                if (!Bgr555.IsColorWord(word))
+                if (!RgbColor.IsColorWord(checked((ushort)word)))
                     throw new InvalidDataException($"Opening palette color {index} has an unrepresentable high bit.");
-                colors[index] = new PaletteRgb5
-                {
-                    Red = word & 31,
-                    Green = word >> 5 & 31,
-                    Blue = word >> 10 & 31,
-                };
+                colors[index] = PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(word));
             }
             using var json = new MemoryStream();
-            IntroCinematicPalette.Write(json, new IntroCinematicPaletteDocument
+            IntroCinematicPaletteFile.Write(json, new IntroCinematicPaletteDocument
             {
-                Version = IntroCinematicPaletteFormat.Version,
+                Version = IntroCinematicPaletteFile.Version,
                 Colors = colors,
             });
             byte[] encoded = json.ToArray();
-            if (!IntroCinematicPalette.Load(new MemoryStream(encoded, writable: false))
-                .Transfer.Span.SequenceEqual(native))
-                throw new InvalidDataException("Opening palette JSON did not round-trip cartridge colors.");
-            string name = IntroCinematicPaletteFormat.FileName;
-            using (var output = new FileStream(Path.Combine(directory, name), FileMode.CreateNew, FileAccess.Write))
-                output.Write(encoded);
-            hashes.Add(name, Convert.ToHexString(SHA256.HashData(encoded)));
+            WriteFile(IntroCinematicPaletteFile.FileName, encoded);
+            return IntroCinematicPaletteFile.Read(new MemoryStream(encoded, writable: false));
         }
 
         void WriteFinalLine()
         {
-            var native = new ushort[IntroFinalLineTilemapFormat.CellCount];
-            var cells = new RoomBackgroundTilemapCell[native.Length];
-            for (int index = 0; index < native.Length; index++)
+            var cells = new RoomBackgroundTilemapCell[IntroFinalLineTilemapFormat.CellCount];
+            for (int index = 0; index < cells.Length; index++)
             {
-                int source = IntroCinematicRomData.Assets.FinalTextLine + index * sizeof(ushort);
-                var word = new SnesBgTilemapWord(CartridgeImportSource.Require(bus).ReadCartridgeWord(source));
-                native[index] = word.Raw;
-                cells[index] = new RoomBackgroundTilemapCell
-                {
-                    TileColumn = word.CharacterIndex % RoomBackgroundTilemapFormat.TileColumns,
-                    TileRow = word.CharacterIndex / RoomBackgroundTilemapFormat.TileColumns,
-                    Palette = word.PaletteIndex,
-                    Priority = word.HasPriority,
-                    FlipX = word.FlipHorizontally,
-                    FlipY = word.FlipVertically,
-                };
+                int source = IntroCinematicSourceDefinitions.FinalTextLine + index * sizeof(ushort);
+                cells[index] = RoomBackgroundTilemapCell.Of(bus.ReadCartridgeWord(source));
             }
             using var json = new MemoryStream();
             IntroFinalLineTilemap.Write(json, new IntroFinalLineTilemapDocument
@@ -187,47 +256,31 @@ public static class IntroCinematicArtworkFiles
                 Cells = cells,
             });
             byte[] encoded = json.ToArray();
-            if (!IntroFinalLineTilemap.Load(new MemoryStream(encoded, writable: false))
-                .Words.Span.SequenceEqual(native))
-                throw new InvalidDataException("Opening divider tilemap JSON did not round-trip cartridge words.");
             string name = IntroFinalLineTilemapFormat.FileName;
-            using (var output = new FileStream(Path.Combine(directory, name), FileMode.CreateNew, FileAccess.Write))
-                output.Write(encoded);
-            hashes.Add(name, Convert.ToHexString(SHA256.HashData(encoded)));
+            WriteFile(name, encoded);
         }
 
         void WriteEyeFrames()
         {
             var frames = new IntroEyeTilemapFrame[IntroEyeTilemapFormat.FrameCount];
-            var native = new ushort[frames.Length][];
-            for (int frame = 0; frame < frames.Length; frame++)
+            for (int place = 0; place < frames.Length; place++)
             {
-                ushort pointer = (ushort)(IntroEyeAnimationDefinitions.FrameStartPointer +
-                    frame * IntroEyeAnimationDefinitions.FrameStride);
-                int source = (int)new SnesAddress(IntroCinematicRomData.Banks.Spritemaps, pointer);
-                ushort function = CartridgeImportSource.Require(bus).ReadCartridgeWord(source);
-                if ((CinematicIndirectInstructionFunction)function != CinematicIndirectInstructionFunction.DrawToPortraitTilemap ||
+                IntroEyeFrame frame = IntroEyeTilemapFormat.Eyes[place];
+                int pointer = FrontendSourceDefinitions.IntroEyeFrameRecords +
+                    Ensure.Listed(FrontendSourceDefinitions.IntroEyeFrameRecordOf, frame) * FrontendSourceDefinitions.IntroEyeFrameRecordStride;
+                int source = (int)SnesAddress.InBank(IntroCinematicSourceDefinitions.SpritemapBank, pointer);
+                int function = bus.ReadCartridgeWord(source);
+                if (function != IntroCinematicSourceDefinitions.PortraitTilemapDrawFunction ||
                     bus.ReadCartridgeByte(source + 2) != IntroEyeTilemapFormat.Columns ||
                     bus.ReadCartridgeByte(source + 3) != IntroEyeTilemapFormat.Rows)
                     throw new InvalidDataException($"Opening eye frame {frame} changed its native draw shape.");
-                native[frame] = new ushort[IntroEyeTilemapFormat.CellsPerFrame];
                 var cells = new RoomBackgroundTilemapCell[IntroEyeTilemapFormat.CellsPerFrame];
                 for (int cellIndex = 0; cellIndex < cells.Length; cellIndex++)
                 {
                     int wordSource = source + 4 + cellIndex * sizeof(ushort);
-                    var word = new SnesBgTilemapWord(CartridgeImportSource.Require(bus).ReadCartridgeWord(wordSource));
-                    native[frame][cellIndex] = word.Raw;
-                    cells[cellIndex] = new RoomBackgroundTilemapCell
-                    {
-                        TileColumn = word.CharacterIndex % RoomBackgroundTilemapFormat.TileColumns,
-                        TileRow = word.CharacterIndex / RoomBackgroundTilemapFormat.TileColumns,
-                        Palette = word.PaletteIndex,
-                        Priority = word.HasPriority,
-                        FlipX = word.FlipHorizontally,
-                        FlipY = word.FlipVertically,
-                    };
+                    cells[cellIndex] = RoomBackgroundTilemapCell.Of(bus.ReadCartridgeWord(wordSource));
                 }
-                frames[frame] = new IntroEyeTilemapFrame
+                frames[place] = new IntroEyeTilemapFrame
                 {
                     Id = IntroEyeTilemapFormat.FrameId(frame),
                     Cells = cells,
@@ -240,171 +293,180 @@ public static class IntroCinematicArtworkFiles
                 Frames = frames,
             });
             byte[] encoded = json.ToArray();
-            IntroEyeTilemapPresentation roundTrip = IntroEyeTilemapPresentation.Load(
-                new MemoryStream(encoded, writable: false));
-            for (int frame = 0; frame < frames.Length; frame++)
-                if (!roundTrip.FrameWords(frame).SequenceEqual(native[frame]))
-                    throw new InvalidDataException($"Opening eye frame {frame} did not round-trip cartridge tile words.");
             string name = IntroEyeTilemapFormat.FileName;
-            using (var output = new FileStream(Path.Combine(directory, name), FileMode.CreateNew, FileAccess.Write))
-                output.Write(encoded);
-            hashes.Add(name, Convert.ToHexString(SHA256.HashData(encoded)));
+            WriteFile(name, encoded);
         }
 
-        void WriteCaretSprites()
+        // A sprite family's document as <paramref name="write"/> serializes it.
+        void WriteSprites(string name, Action<Stream> write)
         {
-            var frames = new Dictionary<string, SpriteVisualPart[]>(StringComparer.Ordinal);
-            foreach (IntroSpriteFrameDefinition definition in IntroCaretSpriteDefinitions.Frames)
-                frames.Add(definition.Name, IntroCinematicSpriteFrameExtractor.Extract(bus,
-                    definition.Pointer, definition.StockPartCount, definition.Name));
             using var json = new MemoryStream();
-            IntroCaretSpritePresentation.Write(json, new IntroCaretSpriteDocument
+            write(json);
+            WriteFile(name, json.ToArray());
+        }
+
+        // Each of a sprite family's definitions' frames, each read with the stock part count it names.
+        Dictionary<string, SpriteVisualPart[]> Frames(IEnumerable<CinematicSpriteFrameDefinition> definitions) =>
+            definitions.ToDictionary(definition => definition.Name, definition => IntroCinematicSpriteFrameExtractor.Extract(bus,
+                CinematicSpritemapSources.Of(definition.Pose), definition.StockPartCount, definition.Name), StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// Checks the manifest's provenance and coverage in the component's import data <paramref name="importData"/> (#1693),
+    /// then loads the opening as the import composes from it: the game's artwork with its characters and Mode 7 maps from the
+    /// same import data (#1636, #1693) and, from there too (#1637), the opening's and the Ceres approach's colours, which only the import
+    /// pre-colours sheets in (#1544).
+    /// </summary>
+    /// <param name="directory">The component's directory, holding the documents.</param>
+    /// <param name="importData">The component's import-data directory, holding the manifest, the character pages, the layouts, the Mode 7 maps, the compositions and the palettes.</param>
+    public static ImportIntroCinematicArtwork LoadForImport(string directory, string importData)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(importData);
+        RequireManifest(importData);
+        IntroCinematicSceneParts parts = ReadParts(directory);
+        return new(parts, ReadSprites(importData), ReadLayouts(importData), ReadCharacters(importData, parts.CeresFlight),
+            ReadColours(importData, IntroCinematicPaletteFile.FileName, "opening palette", IntroCinematicPaletteFile.Read),
+            ReadColours(importData, CeresFlightPaletteFormat.FileName, "Ceres flight palette", CeresFlightPaletteFile.Read));
+    }
+
+    /// <summary>The opening's and the Ceres destruction scene's compositions from the import data <paramref name="importData"/> (#1638).</summary>
+    /// <exception cref="InvalidDataException">A composition document does not decode; the error names its file.</exception>
+    private static IntroCinematicSprites ReadSprites(string importData)
+    {
+        return new IntroCinematicSprites(
+            Sprites(IntroCaretSpriteFormat.FileName, "opening caret sprites", IntroCaretSpritePresentation.Load),
+            Sprites(IntroNextPageArrowSpriteFormat.FileName, "intro next-page arrow sprites", IntroNextPageArrowSpritePresentation.Load),
+            Sprites(IntroMotherBrainSpriteFormat.FileName, "intro Mother Brain sprites", IntroMotherBrainSpritePresentation.Load),
+            Sprites(IntroMotherBrainExplosionSpriteFormat.FileName, "intro Mother Brain explosion sprites", IntroMotherBrainExplosionSpritePresentation.Load),
+            Sprites(IntroRinkaSpriteFormat.FileName, "intro Rinka sprites", IntroRinkaSpritePresentation.Load),
+            Sprites(IntroEggEffectSpriteFormat.FileName, "intro egg effect sprites", IntroEggEffectSpritePresentation.Load),
+            Sprites(IntroDiscoveryActorSpriteFormat.FileName, "intro discovery actor sprites", IntroDiscoveryActorSpritePresentation.Load),
+            Sprites(IntroScientistSpriteFormat.FileName, "intro scientist sprite artwork", IntroScientistSpritePresentation.Load),
+            Sprites(CeresDestructionSpriteFormat.FileName, "destruction sprites", CeresDestructionSpritePresentation.Load));
+
+        T Sprites<T>(string name, string description, Func<Stream, T> read)
+        {
+            string path = Path.Combine(importData, name);
+            try
             {
-                Version = (int)IntroCaretSpriteVersion.Current,
-                Frames = frames,
-            });
-            byte[] encoded = json.ToArray();
-            string name = IntroCaretSpriteFormat.FileName;
-            using (var output = new FileStream(Path.Combine(directory, name), FileMode.CreateNew, FileAccess.Write))
-                output.Write(encoded);
-            hashes.Add(name, Convert.ToHexString(SHA256.HashData(encoded)));
-        }
-
-        void WriteMotherBrainSprites()
-        {
-            var frames = new Dictionary<string, SpriteVisualPart[]>(StringComparer.Ordinal);
-            foreach (SpritemapFrameDefinition definition in
-                IntroMotherBrainSpriteDefinitions.Frames)
-                frames.Add(definition.Name, IntroCinematicSpriteFrameExtractor.Extract(bus,
-                    definition.Pointer, IntroMotherBrainSpriteDefinitions.StockPartCount,
-                    definition.Name));
-            using var json = new MemoryStream();
-            IntroMotherBrainSpritePresentation.Write(json, new IntroMotherBrainSpriteDocument
+                return read(new MemoryStream(File.ReadAllBytes(path), writable: false));
+            }
+            catch (InvalidDataException error)
             {
-                Version = IntroMotherBrainSpriteFormat.Version,
-                Frames = frames,
-            });
-            byte[] encoded = json.ToArray();
-            string name = IntroMotherBrainSpriteFormat.FileName;
-            using (var output = new FileStream(Path.Combine(directory, name), FileMode.CreateNew, FileAccess.Write))
-                output.Write(encoded);
-            hashes.Add(name, Convert.ToHexString(SHA256.HashData(encoded)));
-        }
-
-        void WriteMotherBrainExplosionSprites()
-        {
-            var frames = new Dictionary<string, SpriteVisualPart[]>(StringComparer.Ordinal);
-            foreach (IntroSpriteFrameDefinition definition in
-                IntroMotherBrainExplosionSpriteDefinitions.Frames)
-                frames.Add(definition.Name, IntroCinematicSpriteFrameExtractor.Extract(bus,
-                    definition.Pointer, definition.StockPartCount, definition.Name));
-            using var json = new MemoryStream();
-            IntroMotherBrainExplosionSpritePresentation.Write(json,
-                new IntroMotherBrainExplosionSpriteDocument
-                {
-                    Version = IntroMotherBrainExplosionSpriteFormat.Version,
-                    Frames = frames,
-                });
-            byte[] encoded = json.ToArray();
-            string name = IntroMotherBrainExplosionSpriteFormat.FileName;
-            using (var output = new FileStream(Path.Combine(directory, name),
-                FileMode.CreateNew, FileAccess.Write))
-                output.Write(encoded);
-            hashes.Add(name, Convert.ToHexString(SHA256.HashData(encoded)));
-        }
-
-        void WriteRinkaSprites()
-        {
-            var frames = new Dictionary<string, SpriteVisualPart[]>(StringComparer.Ordinal);
-            foreach (SpritemapFrameDefinition definition in IntroRinkaSpriteDefinitions.Frames)
-                frames.Add(definition.Name, IntroCinematicSpriteFrameExtractor.Extract(bus,
-                    definition.Pointer, IntroRinkaSpriteDefinitions.StockPartCount,
-                    definition.Name));
-            using var json = new MemoryStream();
-            IntroRinkaSpritePresentation.Write(json, new IntroRinkaSpriteDocument
-            {
-                Version = IntroRinkaSpriteFormat.Version,
-                Frames = frames,
-            });
-            byte[] encoded = json.ToArray();
-            string name = IntroRinkaSpriteFormat.FileName;
-            using (var output = new FileStream(Path.Combine(directory, name),
-                FileMode.CreateNew, FileAccess.Write))
-                output.Write(encoded);
-            hashes.Add(name, Convert.ToHexString(SHA256.HashData(encoded)));
-        }
-
-        void WriteEggEffectSprites()
-        {
-            var frames = new Dictionary<string, SpriteVisualPart[]>(StringComparer.Ordinal);
-            foreach (SpritemapFrameDefinition definition in
-                IntroEggEffectSpriteDefinitions.Frames)
-                frames.Add(definition.Name, IntroCinematicSpriteFrameExtractor.Extract(bus,
-                    definition.Pointer, IntroEggEffectSpriteDefinitions.StockPartCount,
-                    definition.Name));
-            using var json = new MemoryStream();
-            IntroEggEffectSpritePresentation.Write(json, new IntroEggEffectSpriteDocument
-            {
-                Version = IntroEggEffectSpriteFormat.Version,
-                Frames = frames,
-            });
-            byte[] encoded = json.ToArray();
-            string name = IntroEggEffectSpriteFormat.FileName;
-            using (var output = new FileStream(Path.Combine(directory, name),
-                FileMode.CreateNew, FileAccess.Write))
-                output.Write(encoded);
-            hashes.Add(name, Convert.ToHexString(SHA256.HashData(encoded)));
-        }
-
-        void WriteDiscoveryActorSprites()
-        {
-            var frames = new Dictionary<string, SpriteVisualPart[]>(StringComparer.Ordinal);
-            foreach (IntroSpriteFrameDefinition definition in
-                IntroDiscoveryActorSpriteDefinitions.Frames)
-                frames.Add(definition.Name, IntroCinematicSpriteFrameExtractor.Extract(bus,
-                    definition.Pointer, definition.StockPartCount, definition.Name));
-            using var json = new MemoryStream();
-            IntroDiscoveryActorSpritePresentation.Write(json,
-                new IntroDiscoveryActorSpriteDocument
-                {
-                    Version = IntroDiscoveryActorSpriteFormat.Version,
-                    Frames = frames,
-                });
-            byte[] encoded = json.ToArray();
-            string name = IntroDiscoveryActorSpriteFormat.FileName;
-            using (var output = new FileStream(Path.Combine(directory, name),
-                FileMode.CreateNew, FileAccess.Write))
-                output.Write(encoded);
-            hashes.Add(name, Convert.ToHexString(SHA256.HashData(encoded)));
-        }
-
-        void WriteScientistSprites()
-        {
-            var frames = new Dictionary<string, SpriteVisualPart[]>(StringComparer.Ordinal);
-            foreach (IntroSpriteFrameDefinition definition in
-                IntroScientistSpriteDefinitions.Frames)
-                frames.Add(definition.Name, IntroCinematicSpriteFrameExtractor.Extract(bus,
-                    definition.Pointer, definition.StockPartCount, definition.Name));
-            using var json = new MemoryStream();
-            IntroScientistSpritePresentation.Write(json, new IntroScientistSpriteDocument
-            {
-                Version = IntroScientistSpriteFormat.Version,
-                Frames = frames,
-            });
-            byte[] encoded = json.ToArray();
-            string name = IntroScientistSpriteFormat.FileName;
-            using (var output = new FileStream(Path.Combine(directory, name),
-                FileMode.CreateNew, FileAccess.Write))
-                output.Write(encoded);
-            hashes.Add(name, Convert.ToHexString(SHA256.HashData(encoded)));
+                throw new InvalidDataException($"Invalid {description} {path}: {error.Message}", error);
+            }
         }
     }
 
-    /// <summary>Checks every stock hash before selecting independently editable PNGs.</summary>
-    public static IntroCinematicArtworkCatalog Load(string stockDirectory, string? overrideDirectory)
+    /// <summary>The opening's layouts and the destruction's Mode 7 maps from the import data <paramref name="importData"/> (#1638, #1693).</summary>
+    /// <exception cref="InvalidDataException">A layout does not decode; the error names its file.</exception>
+    private static IntroCinematicLayouts ReadLayouts(string importData)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(stockDirectory);
-        string manifestPath = Path.Combine(stockDirectory, IntroCinematicArtworkFormat.ManifestFileName);
+        return new IntroCinematicLayouts(
+            [.. IntroCinematicArtworkFormat.ScenePagesInTransferOrder
+                .Select(page => Page(IntroCinematicArtworkFormat.BackgroundPageFileName(page), IntroCinematicArtworkFormat.BackgroundPageByteCount))],
+            Page(IntroCinematicArtworkFormat.PortraitTilemapFileName, IntroCinematicArtworkFormat.BackgroundPageByteCount),
+            Page(IntroCinematicArtworkFormat.InitialNarrationTilemapFileName, IntroCinematicArtworkFormat.BackgroundPageByteCount),
+            Layout(IntroFinalLineTilemapFormat.FileName, "final-line map", IntroFinalLineTilemap.Load),
+            Layout(IntroEyeTilemapFormat.FileName, "opening eye art", IntroEyeTilemapPresentation.Load),
+            Page(ZebesRevealArtworkFormat.MapFileName, ZebesRevealArtworkFormat.MapByteCount),
+            Layout(CeresDestructionMapFormat.FileName, "destruction maps", CeresDestructionMaps.Load));
+
+        RoomBackgroundTilemapAtlas Page(string name, int byteCount) =>
+            Layout(name, "intro tilemap", stream => RoomBackgroundTilemapAtlas.Load(stream, byteCount));
+
+        T Layout<T>(string name, string description, Func<MemoryStream, T> read)
+        {
+            string path = Path.Combine(importData, name);
+            try
+            {
+                return read(new MemoryStream(File.ReadAllBytes(path), writable: false));
+            }
+            catch (InvalidDataException error)
+            {
+                throw new InvalidDataException($"Invalid {description} {path}: {error.Message}", error);
+            }
+        }
+    }
+
+    /// <summary>
+    /// The opening's characters from the import's pages in <paramref name="importData"/>, the approach's, with its Mode 7
+    /// maps and compositions, bound to <paramref name="flight"/>.
+    /// </summary>
+    /// <exception cref="InvalidDataException">A page does not decode; the error names its file.</exception>
+    private static IntroCinematicCharacters ReadCharacters(string importData, CeresFlightSourceArtwork flight)
+    {
+        string floorPath = Path.Combine(importData, CeresFlightArtworkFileFormat.FloorFileName);
+        string objectPath = Path.Combine(importData, CeresFlightArtworkFileFormat.ObjectFileName);
+        string mapPath = Path.Combine(importData, CeresFlightArtworkFileFormat.MapFileName);
+        string spritesPath = Path.Combine(importData, CeresFlightSpriteFormat.FileName);
+        CeresFlightCharacters ceresFlight;
+        try
+        {
+            ceresFlight = CeresFlightCharacters.Read(new MemoryStream(File.ReadAllBytes(floorPath), writable: false),
+                new MemoryStream(File.ReadAllBytes(objectPath), writable: false),
+                new MemoryStream(File.ReadAllBytes(mapPath), writable: false),
+                new MemoryStream(File.ReadAllBytes(spritesPath), writable: false), flight);
+        }
+        catch (InvalidDataException error)
+        {
+            throw new InvalidDataException($"Invalid Ceres flight characters ({floorPath}, {objectPath}, {mapPath}, {spritesPath}): {error.Message}", error);
+        }
+        return new IntroCinematicCharacters(
+            Sheet(IntroCinematicArtworkFormat.BackgroundFileName, IntroCinematicArtworkFormat.BackgroundByteCount),
+            Sheet(IntroCinematicArtworkFormat.IntroObjectFileName, IntroCinematicArtworkFormat.IntroObjectByteCount),
+            Sheet(IntroCinematicArtworkFormat.CinematicObjectFileName, IntroCinematicArtworkFormat.CinematicObjectByteCount),
+            Sheet(ZebesRevealArtworkFormat.CharacterFileName, ZebesRevealArtworkFormat.CharacterByteCount),
+            ceresFlight);
+
+        RoomCharacterAtlas Sheet(string name, int nativeByteCount)
+        {
+            string path = Path.Combine(importData, name);
+            try
+            {
+                return RoomCharacterAtlasPng.Read(new MemoryStream(File.ReadAllBytes(path), writable: false), nativeByteCount);
+            }
+            catch (InvalidDataException error)
+            {
+                throw new InvalidDataException($"Invalid intro page {path}: {error.Message}", error);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Loads what the game binds of the opening (#1616): its backdrops and the Ceres scenes' actor placements, each read as
+    /// installed. The game draws every picture from the installed sheets, so it reads none of the artwork they are composed
+    /// from, nor the import's manifest of it (#1693).
+    /// </summary>
+    public static IntroCinematicArtwork LoadCinematic(string directory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+        IntroBackdrops backdrops = ReadBackdrops(directory);
+        return new IntroCinematicArtwork(backdrops.Opening, new CeresFlightArtwork(backdrops.CeresFlight, ReadFlightActors(directory)),
+            ReadCeresDestruction(directory));
+    }
+
+    /// <summary>The colours extracted as <paramref name="name"/> in the import data <paramref name="directory"/>, read by <paramref name="read"/>.</summary>
+    /// <exception cref="InvalidDataException">The document does not decode; the error names its file.</exception>
+    private static T ReadColours<T>(string directory, string name, string description, Func<Stream, T> read)
+    {
+        string path = Path.Combine(directory, name);
+        try
+        {
+            return read(new MemoryStream(File.ReadAllBytes(path), writable: false));
+        }
+        catch (InvalidDataException error)
+        {
+            throw new InvalidDataException($"Invalid {description} {path}: {error.Message}", error);
+        }
+    }
+
+    /// <summary>Checks that the manifest in the import data <paramref name="importData"/> names this cartridge and every extracted file.</summary>
+    /// <exception cref="InvalidDataException">The manifest does not decode or does not describe this extraction.</exception>
+    private static void RequireManifest(string importData)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(importData);
+        string manifestPath = Path.Combine(importData, IntroCinematicArtworkFormat.ManifestFileName);
         IntroCinematicArtworkManifest manifest;
         try
         {
@@ -423,287 +485,95 @@ public static class IntroCinematicArtworkFiles
             manifest.StockSha256 is null || manifest.StockSha256.Count != names.Length ||
             names.Any(name => !manifest.StockSha256.ContainsKey(name)))
             throw new InvalidDataException($"Intro artwork manifest {manifestPath} does not describe this installation.");
+    }
 
-        return new IntroCinematicArtworkCatalog(new IntroCinematicArtworkParts { BackgroundCharacters = LoadSheet(names[0], IntroCinematicArtworkFormat.BackgroundByteCount), IntroObjectCharacters = LoadSheet(names[1], IntroCinematicArtworkFormat.IntroObjectByteCount), CinematicObjectCharacters = LoadSheet(names[2], IntroCinematicArtworkFormat.CinematicObjectByteCount), BackgroundPages = Enumerable.Range(0, IntroCinematicArtworkFormat.BackgroundPageCount)
-                .Select(page => LoadPage(IntroCinematicArtworkFormat.BackgroundPageFileName(page)))
-                .ToArray(), PortraitTilemap = LoadPage(IntroCinematicArtworkFormat.PortraitTilemapFileName), InitialNarrationTilemap = LoadPage(IntroCinematicArtworkFormat.InitialNarrationTilemapFileName), FinalLine = LoadFinalLine(), EyeFrames = LoadEyeFrames(), CaretSprites = LoadCaretSprites(), MotherBrainSprites = LoadMotherBrainSprites(), MotherBrainExplosionSprites = LoadMotherBrainExplosionSprites(), RinkaSprites = LoadRinkaSprites(), EggEffectSprites = LoadEggEffectSprites(), DiscoveryActorSprites = LoadDiscoveryActorSprites(), ScientistSprites = LoadScientistSprites(), Palette = LoadPalette(), CeresFlight = LoadCeresFlight(), CeresDestruction = LoadCeresDestruction() });
-
-        RoomCharacterAtlas LoadSheet(string name, int nativeByteCount)
+    /// <summary>Reads every installed document the import composes from as installed.</summary>
+    private static IntroCinematicSceneParts ReadParts(string directory)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(directory);
+        IntroBackdrops backdrops = ReadBackdrops(directory);
+        (string actorsPath, byte[] actors) = ReadInstalledFile(directory, CeresFlightActorLayoutFormat.FileName);
+        CeresFlightSourceArtwork flight;
+        try
         {
-            (string selectedPath, byte[] selected) = ReadSelected(name);
-            try
-            {
-                return RoomCharacterAtlas.Load(new MemoryStream(selected, writable: false), nativeByteCount);
-            }
-            catch (InvalidDataException error)
-            {
-                throw new InvalidDataException($"Invalid intro PNG {selectedPath}: {error.Message}", error);
-            }
+            flight = CeresFlightSourceArtwork.Read(backdrops.CeresFlight, new MemoryStream(actors, writable: false));
         }
-
-        RoomBackgroundTilemapAtlas LoadPage(string name)
+        catch (InvalidDataException error)
         {
-            (string selectedPath, byte[] selected) = ReadSelected(name);
-            try
-            {
-                return RoomBackgroundTilemapAtlas.Load(new MemoryStream(selected, writable: false),
-                    IntroCinematicArtworkFormat.BackgroundPageByteCount);
-            }
-            catch (InvalidDataException error)
-            {
-                throw new InvalidDataException($"Invalid intro tilemap {selectedPath}: {error.Message}", error);
-            }
+            throw new InvalidDataException($"Invalid Ceres flight artwork {actorsPath}: {error.Message}", error);
         }
+        return new IntroCinematicSceneParts { Backdrop = backdrops.Opening, CeresFlight = flight, CeresDestruction = ReadCeresDestruction(directory) };
+    }
 
-        CeresFlightArtworkCatalog LoadCeresFlight()
+    /// <summary>The opening's and the Ceres scenes' installed backdrops.</summary>
+    /// <exception cref="InvalidDataException">The backdrop document does not decode; the error names its file.</exception>
+    private static IntroBackdrops ReadBackdrops(string directory)
+    {
+        (string path, byte[] selected) = ReadInstalledFile(directory, IntroBackdropFiles.FileName);
+        try
         {
-            (string mode7Path, byte[] mode7) = ReadSelected(CeresFlightArtworkFormat.Mode7FileName);
-            (string mapPath, byte[] map) = ReadSelected(CeresFlightArtworkFormat.MapFileName);
-            (string objectPath, byte[] objects) = ReadSelected(CeresFlightArtworkFormat.ObjectFileName);
-            (string palettePath, byte[] palette) = ReadSelected(CeresFlightPaletteFormat.FileName);
-            (string spritesPath, byte[] sprites) = ReadSelected(CeresFlightSpriteFormat.FileName);
-            (string actorsPath, byte[] actors) = ReadSelected(CeresFlightActorLayoutFormat.FileName);
-            try
-            {
-                return CeresFlightArtworkCatalog.Load(
-                    new MemoryStream(mode7, writable: false),
-                    new MemoryStream(map, writable: false),
-                    new MemoryStream(objects, writable: false),
-                    new MemoryStream(palette, writable: false),
-                    new MemoryStream(sprites, writable: false),
-                    new MemoryStream(actors, writable: false));
-            }
-            catch (InvalidDataException error)
-            {
-                throw new InvalidDataException(
-                    $"Invalid Ceres flight artwork ({mode7Path}, {mapPath}, {objectPath}, {palettePath}, {spritesPath}, {actorsPath}): {error.Message}", error);
-            }
+            return IntroBackdropFiles.Read(new MemoryStream(selected, writable: false));
         }
-
-        IntroCinematicPalette LoadPalette()
+        catch (InvalidDataException error)
         {
-            (string path, byte[] selected) = ReadSelected(IntroCinematicPaletteFormat.FileName);
-            try
-            {
-                return IntroCinematicPalette.Load(new MemoryStream(selected, writable: false));
-            }
-            catch (InvalidDataException error)
-            {
-                throw new InvalidDataException($"Invalid opening palette {path}: {error.Message}", error);
-            }
-        }
-
-        IntroFinalLineTilemap LoadFinalLine()
-        {
-            (string path, byte[] selected) = ReadSelected(IntroFinalLineTilemapFormat.FileName);
-            try
-            {
-                return IntroFinalLineTilemap.Load(new MemoryStream(selected, writable: false));
-            }
-            catch (InvalidDataException error)
-            {
-                throw new InvalidDataException($"Invalid opening divider {path}: {error.Message}", error);
-            }
-        }
-
-        IntroEyeTilemapPresentation LoadEyeFrames()
-        {
-            (string path, byte[] selected) = ReadSelected(IntroEyeTilemapFormat.FileName);
-            try
-            {
-                return IntroEyeTilemapPresentation.Load(new MemoryStream(selected, writable: false));
-            }
-            catch (InvalidDataException error)
-            {
-                throw new InvalidDataException($"Invalid opening eye art {path}: {error.Message}", error);
-            }
-        }
-
-        IntroCaretSpritePresentation LoadCaretSprites()
-        {
-            (string path, byte[] selected) = ReadSelected(IntroCaretSpriteFormat.FileName);
-            try
-            {
-                return IntroCaretSpritePresentation.Load(new MemoryStream(selected, writable: false));
-            }
-            catch (InvalidDataException error)
-            {
-                throw new InvalidDataException($"Invalid opening caret sprites {path}: {error.Message}", error);
-            }
-        }
-
-        IntroMotherBrainSpritePresentation LoadMotherBrainSprites()
-        {
-            (string path, byte[] selected) = ReadSelected(IntroMotherBrainSpriteFormat.FileName);
-            try
-            {
-                return IntroMotherBrainSpritePresentation.Load(
-                    new MemoryStream(selected, writable: false));
-            }
-            catch (InvalidDataException error)
-            {
-                throw new InvalidDataException(
-                    $"Invalid intro Mother Brain sprites {path}: {error.Message}", error);
-            }
-        }
-
-        IntroMotherBrainExplosionSpritePresentation LoadMotherBrainExplosionSprites()
-        {
-            (string path, byte[] selected) = ReadSelected(
-                IntroMotherBrainExplosionSpriteFormat.FileName);
-            try
-            {
-                return IntroMotherBrainExplosionSpritePresentation.Load(
-                    new MemoryStream(selected, writable: false));
-            }
-            catch (InvalidDataException error)
-            {
-                throw new InvalidDataException(
-                    $"Invalid intro Mother Brain explosion sprites {path}: {error.Message}", error);
-            }
-        }
-
-        IntroRinkaSpritePresentation LoadRinkaSprites()
-        {
-            (string path, byte[] selected) = ReadSelected(IntroRinkaSpriteFormat.FileName);
-            try
-            {
-                return IntroRinkaSpritePresentation.Load(
-                    new MemoryStream(selected, writable: false));
-            }
-            catch (InvalidDataException error)
-            {
-                throw new InvalidDataException($"Invalid intro Rinka sprites {path}: {error.Message}",
-                    error);
-            }
-        }
-
-        IntroEggEffectSpritePresentation LoadEggEffectSprites()
-        {
-            (string path, byte[] selected) = ReadSelected(IntroEggEffectSpriteFormat.FileName);
-            try
-            {
-                return IntroEggEffectSpritePresentation.Load(
-                    new MemoryStream(selected, writable: false));
-            }
-            catch (InvalidDataException error)
-            {
-                throw new InvalidDataException(
-                    $"Invalid intro egg effect sprites {path}: {error.Message}", error);
-            }
-        }
-
-        IntroDiscoveryActorSpritePresentation LoadDiscoveryActorSprites()
-        {
-            (string path, byte[] selected) = ReadSelected(
-                IntroDiscoveryActorSpriteFormat.FileName);
-            try
-            {
-                return IntroDiscoveryActorSpritePresentation.Load(
-                    new MemoryStream(selected, writable: false));
-            }
-            catch (InvalidDataException error)
-            {
-                throw new InvalidDataException(
-                    $"Invalid intro discovery actor sprites {path}: {error.Message}", error);
-            }
-        }
-
-        IntroScientistSpritePresentation LoadScientistSprites()
-        {
-            (string path, byte[] selected) = ReadSelected(IntroScientistSpriteFormat.FileName);
-            try
-            {
-                return IntroScientistSpritePresentation.Load(
-                    new MemoryStream(selected, writable: false));
-            }
-            catch (InvalidDataException error)
-            {
-                throw new InvalidDataException(
-                    $"Invalid intro scientist sprite artwork {path}: {error.Message}", error);
-            }
-        }
-
-        CeresDestructionArtworkCatalog LoadCeresDestruction()
-        {
-            (string ceresPath, byte[] ceres) = ReadSelected(CeresDestructionArtworkFormat.CeresMapFileName);
-            (string zebesMapPath, byte[] zebesMap) = ReadSelected(CeresDestructionArtworkFormat.ZebesMapFileName);
-            (string zebesPngPath, byte[] zebesPng) = ReadSelected(CeresDestructionArtworkFormat.ZebesCharacterFileName);
-            (string spritesPath, byte[] sprites) = ReadSelected(CeresDestructionSpriteFormat.FileName);
-            (string actorsPath, byte[] actors) = ReadSelected(CeresRevealActorLayoutFormat.FileName);
-            (string destructionActorsPath, byte[] destructionActors) =
-                ReadSelected(CeresDestructionActorLayoutFormat.FileName);
-            try
-            {
-                return CeresDestructionArtworkCatalog.Load(
-                    new MemoryStream(ceres, writable: false),
-                    new MemoryStream(zebesMap, writable: false),
-                    new MemoryStream(zebesPng, writable: false),
-                    new MemoryStream(sprites, writable: false),
-                    new MemoryStream(actors, writable: false),
-                    new MemoryStream(destructionActors, writable: false));
-            }
-            catch (InvalidDataException error)
-            {
-                throw new InvalidDataException(
-                    $"Invalid destruction artwork ({ceresPath}, {zebesMapPath}, {zebesPngPath}, {spritesPath}, {actorsPath}, {destructionActorsPath}): {error.Message}",
-                    error);
-            }
-        }
-
-        SelectedArtworkFile ReadSelected(string name)
-        {
-            string stockPath = Path.Combine(stockDirectory, name);
-            byte[] stock = File.ReadAllBytes(stockPath);
-            if (!string.Equals(Convert.ToHexString(SHA256.HashData(stock)), manifest.StockSha256[name],
-                    StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException($"Stock intro resource {stockPath} failed its manifest hash.");
-            string? overridePath = overrideDirectory is null ? null : Path.Combine(overrideDirectory, name);
-            string selectedPath = overridePath is not null && File.Exists(overridePath)
-                ? overridePath : stockPath;
-            return new SelectedArtworkFile(selectedPath, selectedPath == stockPath ? stock : File.ReadAllBytes(selectedPath));
+            throw new InvalidDataException($"Invalid opening backdrops {path}: {error.Message}", error);
         }
     }
 
-    /// <summary>Lists every resource that must be present and hashed by the intro artwork manifest.</summary>
-    private static string[] AllFileNames() =>
+    /// <summary>The Ceres approach's installed rear-view actor placements.</summary>
+    /// <exception cref="InvalidDataException">The placement document does not decode; the error names its file.</exception>
+    private static CeresFlightActorPlacements ReadFlightActors(string directory)
+    {
+        (string path, byte[] selected) = ReadInstalledFile(directory, CeresFlightActorLayoutFormat.FileName);
+        try
+        {
+            return CeresFlightActorLayoutFile.Read(new MemoryStream(selected, writable: false));
+        }
+        catch (InvalidDataException error)
+        {
+            throw new InvalidDataException($"Invalid Ceres flight actors {path}: {error.Message}", error);
+        }
+    }
+
+    /// <summary>The destruction and Zebes-reveal actors' installed placements.</summary>
+    /// <exception cref="InvalidDataException">A placement document does not decode; the error names both files.</exception>
+    private static CeresDestructionArtwork ReadCeresDestruction(string directory)
+    {
+        (string actorsPath, byte[] actors) = ReadInstalledFile(directory, CeresRevealActorLayoutFormat.FileName);
+        (string destructionActorsPath, byte[] destructionActors) = ReadInstalledFile(directory, CeresDestructionActorLayoutFormat.FileName);
+        try
+        {
+            return CeresDestructionArtworkFile.Read(
+                new MemoryStream(actors, writable: false),
+                new MemoryStream(destructionActors, writable: false));
+        }
+        catch (InvalidDataException error)
+        {
+            throw new InvalidDataException(
+                $"Invalid destruction artwork ({actorsPath}, {destructionActorsPath}): {error.Message}",
+                error);
+        }
+    }
+
+    /// <summary>The bytes installed as <paramref name="name"/> in <paramref name="directory"/>, with the path they were read from.</summary>
+    private static SelectedArtworkFile ReadInstalledFile(string directory, string name)
+    {
+        string installedPath = Path.Combine(directory, name);
+        return new SelectedArtworkFile(installedPath, File.ReadAllBytes(installedPath));
+    }
+
+    /// <summary>
+    /// The component's installed documents the game binds that the manifest also hashes: the opening's backdrops and the
+    /// Ceres approach's, reveal's and destruction's actor layouts.
+    /// </summary>
+    private static readonly string[] InstalledFiles =
     [
-        IntroCinematicArtworkFormat.BackgroundFileName,
-        IntroCinematicArtworkFormat.IntroObjectFileName,
-        IntroCinematicArtworkFormat.CinematicObjectFileName,
-        IntroCinematicArtworkFormat.PortraitTilemapFileName,
-        IntroCinematicArtworkFormat.InitialNarrationTilemapFileName,
-        IntroFinalLineTilemapFormat.FileName,
-        IntroEyeTilemapFormat.FileName,
-        IntroCaretSpriteFormat.FileName,
-        IntroMotherBrainSpriteFormat.FileName,
-        IntroMotherBrainExplosionSpriteFormat.FileName,
-        IntroRinkaSpriteFormat.FileName,
-        IntroEggEffectSpriteFormat.FileName,
-        IntroDiscoveryActorSpriteFormat.FileName,
-        IntroScientistSpriteFormat.FileName,
-        .. Enumerable.Range(0, IntroCinematicArtworkFormat.BackgroundPageCount)
-            .Select(IntroCinematicArtworkFormat.BackgroundPageFileName),
-        IntroCinematicPaletteFormat.FileName,
-        CeresFlightArtworkFormat.Mode7FileName,
-        CeresFlightArtworkFormat.MapFileName,
-        CeresFlightArtworkFormat.ObjectFileName,
-        CeresFlightPaletteFormat.FileName,
-        CeresFlightSpriteFormat.FileName,
-        CeresFlightActorLayoutFormat.FileName,
-        CeresDestructionArtworkFormat.CeresMapFileName,
-        CeresDestructionArtworkFormat.ZebesMapFileName,
-        CeresDestructionArtworkFormat.ZebesCharacterFileName,
-        CeresDestructionSpriteFormat.FileName,
-        CeresRevealActorLayoutFormat.FileName,
+        IntroBackdropFiles.FileName, CeresFlightActorLayoutFormat.FileName, CeresRevealActorLayoutFormat.FileName,
         CeresDestructionActorLayoutFormat.FileName,
     ];
 
-    /// <summary>Validates all stock opening and Ceres-scene artwork without selecting player replacements.</summary>
-    /// <param name="stockDirectory">Directory containing the cinematic manifest and its complete PNG and JSON resource set.</param>
-    /// <remarks>Checks supported cartridge provenance, complete filename coverage, every stock hash, and all resource schemas without cartridge access or file writes.</remarks>
-    /// <exception cref="InvalidDataException">The manifest, provenance, coverage, hash, or a compiled artwork resource is invalid.</exception>
-    public static void ValidateStock(string stockDirectory) => _ = Load(stockDirectory, null);
+    /// <summary>Lists every resource that must be present and hashed by the intro artwork manifest (#2563): each list once.</summary>
+    private static string[] AllFileNames() => [.. ImportDataFiles, .. CompositionFiles, .. LayoutFiles, .. InstalledFiles];
 
     /// <summary>Manifest JSON settings shared by extraction and installation.</summary>
     private static readonly JsonSerializerOptions JsonOptions = new()

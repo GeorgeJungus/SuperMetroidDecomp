@@ -1,129 +1,127 @@
+using SuperMetroid.Core;
+using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Samus.Colours;
 using SuperMetroid.Tooling;
 using System.Text;
 using System.Text.Json.Nodes;
 using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Cartridge;
 using static SuperMetroid.Verification.Samus.Projectiles.BeamTileArtworkVerification;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.Core.Samus.Projectiles;
-using SuperMetroid.Core.Samus.Artwork;
 using SuperMetroid.AssetExtraction.Samus;
-using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Runtime;
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Samus.Projectiles;
 
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Progression;
+using SuperMetroid.Core.Samus;
+using SuperMetroid.AssetExtraction.Samus.Artwork;
 
-/// <summary>Checks beam palette extraction, live ownership, and editable color changes.</summary>
+/// <summary>Checks beam palette extraction and live ownership.</summary>
 internal static class BeamPaletteArtworkVerification
 {
-    /// <summary>Compares every beam selection's CGRAM with native output and checks isolated JSON color edits.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots, native VRAM words")]
+    /// <summary>Compares every beam selection's CGRAM with native output and rejects malformed palette documents.</summary>
     internal static void VerifyBeamPaletteArtwork(ISnesAddressSpace bus)
     {
         byte[] bytes = BeamPaletteExtractor.Extract(bus);
-        var catalog = BeamPaletteCatalog.Load(new MemoryStream(bytes));
-        Suite(nameof(VerifyBeamPaletteOwnership), () => VerifyBeamPaletteOwnership(bus, catalog));
+        var catalog = BeamPaletteFile.Read(new MemoryStream(bytes));
+        Suite(nameof(VerifyBeamPaletteOwnership), () => VerifyBeamPaletteOwnership(catalog));
+        Suite(nameof(VerifyCrystalFlashFinishBeamPalette), () => VerifyCrystalFlashFinishBeamPalette(catalog));
         for (ushort selection = 0; selection < BeamTileAtlasDefinitions.SelectionCount; selection++)
         {
-            var expected = new SnesCgram(); var actual = new SnesCgram();
+            var expected = new SnesCgram(); var actual = new SamusColours();
             for (int i = 0; i < SnesCgram.ColorCount; i++)
-            {
-                expected.SetColor(i, Bgr555.FromWord((ushort)(i * 31)));
-                actual.SetColor(i, Bgr555.FromWord((ushort)(i * 31)));
-            }
+                expected.SetColor(i, RgbColor.FromWord((ushort)(i * 31)));
             var nativeQueue = new VramWriteQueue();
             LoadNativeBeamFixture(bus, null, expected, nativeQueue, selection);
-            SamusProjectileSystem.LoadBeamPalette(actual, (SamusBeamFlags)selection, catalog);
-            AssertTrue(new CgramPalettes(expected).ImageEquals(new CgramPalettes(actual)), "Extracted beam palette matches native full CGRAM including untouched neighbors");
-            var document = RequiredJson.Parse(bytes);
-            var red = document.Required("palettes").Required(BeamPaletteDefinitions.Key(SamusBeamCombinations.FromTableIndex(selection))).Required(3);
-            red["red"] = red.Required("red").GetValue<int>() ^ 1;
-            var edited = BeamPaletteCatalog.Load(new MemoryStream(Encoding.UTF8.GetBytes(document.ToJsonString())));
-            SamusProjectileSystem.LoadBeamPalette(actual, (SamusBeamFlags)selection, edited);
-            for (int i = 0; i < SnesCgram.ColorCount; i++)
-                AssertEqual((ushort)(expected.Colors[i].ToWord() ^ (i == SamusProjectileRomData.Palettes.BeamDestinationIndex + 3 ? 1 : 0)),
-                    actual.Colors[i], "Palette edit changes exactly the selected color channel bit");
-            catalog.LoadTo(actual, SamusBeamCombinations.FromTableIndex(selection));
-            AssertTrue(new CgramPalettes(expected).ImageEquals(new CgramPalettes(actual)), "Previously loaded palette remains immutable after editing input");
+            // The beams name the selection's shade (#1512); the import resolves it from the extracted catalog.
+            SamusProjectileSystem.ShowBeamShade(actual, SamusEquipmentWordCodec.FromBeamWord(selection));
+            RgbColor[] shown = actual.ShownBeams(InstalledFixtures.SamusShadeSources with { BeamPalettes = catalog });
+            for (int i = 0; i < BeamPaletteDefinitions.ColorCount; i++)
+                AssertEqual(expected.Colors[SamusColourNative.BeamFirstCgram + i], shown[i], "Extracted beam palette matches the native beam colours");
+            AssertTrue(catalog.Colours(SamusBeamCombinationTableOrderConstants.FromTableIndex(selection)).SequenceEqual(shown),
+                "The shown beams are the extracted selection's palette");
         }
         string json = Encoding.UTF8.GetString(bytes);
-        AssertThrows<InvalidDataException>(() => BeamPaletteCatalog.Load(new MemoryStream(Encoding.UTF8.GetBytes(json.Insert(1, "\"version\":1,")))), "Duplicate palette metadata rejected");
+        AssertThrows<InvalidDataException>(() => BeamPaletteFile.Read(new MemoryStream(Encoding.UTF8.GetBytes(json.Insert(1, "\"version\":1,")))), "Duplicate palette metadata rejected");
         var invalid = RequiredJson.Parse(bytes);
-        invalid.Required("palettes").Required(BeamPaletteDefinitions.Key(0)).Required(0)["red"] = 32;
+        invalid.Required("palettes").Required(BeamPaletteFile.Key(0)).Required(0)["red"] = 32;
         Reject(invalid, "Out-of-range RGB rejected");
         invalid = JsonNode.Parse(bytes);
-        (invalid ?? throw new InvalidOperationException("Verification requires invalid.")).Required("palettes").AsObject().Remove(BeamPaletteDefinitions.Key(0));
+        (invalid ?? throw new InvalidOperationException("Verification requires invalid.")).Required("palettes").AsObject().Remove(BeamPaletteFile.Key(0));
         Reject(invalid, "Missing beam selection rejected");
         invalid = JsonNode.Parse(bytes);
-        (invalid ?? throw new InvalidOperationException("Verification requires invalid.")).Required("palettes").Required(BeamPaletteDefinitions.Key(0)).AsArray().RemoveAt(0);
+        (invalid ?? throw new InvalidOperationException("Verification requires invalid.")).Required("palettes").Required(BeamPaletteFile.Key(0)).AsArray().RemoveAt(0);
         Reject(invalid, "Incomplete palette rejected");
         invalid = JsonNode.Parse(bytes);
-        (invalid ?? throw new InvalidOperationException("Verification requires invalid.")).Required("palettes").Required(BeamPaletteDefinitions.Key(0)).Required(0)["damage"] = 100;
+        (invalid ?? throw new InvalidOperationException("Verification requires invalid.")).Required("palettes").Required(BeamPaletteFile.Key(0)).Required(0)["damage"] = 100;
         Reject(invalid, "Presentation cannot introduce gameplay properties");
-        Console.WriteLine("Beam palettes: twelve native full-CGRAM matches, exact isolated RGB edits, ROM-free queue path and strict JSON validation pass.");
+        Console.WriteLine("Beam palettes: twelve native full-CGRAM matches, ROM-free queue path and strict JSON validation pass.");
 
         static void Reject(JsonNode document, string message) => AssertThrows<InvalidDataException>(
-            () => BeamPaletteCatalog.Load(new MemoryStream(Encoding.UTF8.GetBytes(document.ToJsonString()))), message);
+            () => BeamPaletteFile.Read(new MemoryStream(Encoding.UTF8.GetBytes(document.ToJsonString()))), message);
     }
 
-    /// <summary>Checks NMI rebinding respects Crystal Flash and Hyper owners and uses edited Grapple colors.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
-    private static void VerifyBeamPaletteOwnership(ISnesAddressSpace bus, BeamPaletteCatalog palettes)
+    /// <summary>
+    /// Crystal Flash's finish reloads the equipped beams' palette through the loader equipping a beam uses (#1506): the
+    /// Chainsaw combination, where the finish once refused it, shows Plasma and Wave's palette (#1736), and a retail
+    /// combination its installed palette.
+    /// </summary>
+    private static void VerifyCrystalFlashFinishBeamPalette(InstalledBeamPalettes palettes)
     {
-        var artwork = BeamTileCatalog.Load(BeamTileExtractor.Extract(bus), palettes);
+        SamusBeamFlags chainsawBeams = SamusBeamFlags.Spazer | SamusBeamFlags.Plasma | SamusBeamFlags.Wave;
+        AssertEqual(ChainsawBeamGraphicsDefinitions.Selection, SamusBeamCombinations.Of(chainsawBeams), "Spazer, Plasma and Wave select the Chainsaw beam");
+        foreach (SamusBeamFlags beams in new[] { SamusBeamFlags.Plasma | SamusBeamFlags.Wave, chainsawBeams })
+        {
+            var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { EquippedBeams = beams };
+            samus.SpecialColouring.Take(SamusSpecialColouringKind.CrystalFlash);
+            PrivateState.Set(samus.CrystalFlash, "Colouring", SpecialColouringStage.Ending);
+            var finishedColours = new SamusColours();
+            AssertTrue(samus.CrystalFlash.UpdateColouring(finishedColours, samus),
+                $"{beams}: Crystal Flash's finish runs");
+            var expected = new SamusColours();
+            SamusProjectileSystem.ShowBeamShade(expected, beams);
+            AssertEqual(expected.Beams, finishedColours.Beams, $"{beams}: Crystal Flash's finish shows the shade equipping the beams shows");
+            var sources = InstalledFixtures.SamusShadeSources with { BeamPalettes = palettes };
+            AssertTrue(finishedColours.ShownBeams(sources).SequenceEqual(expected.ShownBeams(sources)),
+                $"{beams}: Crystal Flash's finish shows the colours equipping the beams shows");
+            AssertTrue(!samus.SpecialColouring.Holds(SamusSpecialColouringKind.CrystalFlash), $"{beams}: the finish releases the palette");
+        }
+    }
+
+    /// <summary>
+    /// Checks that Crystal Flash's completion and the debug grapple show beam shades (#1512), and that the grapple's shade
+    /// shows the extracted Ice beam palette.
+    /// </summary>
+    private static void VerifyBeamPaletteOwnership(InstalledBeamPalettes palettes)
+    {
         var runtime = CreateRetailRuntimeFixture();
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.FrameBoundary.BeginAcceptedFrame(0);
-        var expected = new SnesCgram();
-        palettes.LoadTo(expected, 0);
-        runtime.Cgram.SetColor(SamusProjectileRomData.Palettes.BeamDestinationIndex, new Bgr555(27, 3, 0));
-        runtime.Artwork.BeamArtwork = artwork;
-        runtime.FrameBoundary.BeginAcceptedFrame(0);
-        AssertTrue(runtime.Cgram.Colors.Slice(224, 16).SequenceEqual(expected.Colors.Slice(224, 16)), "Accepted NMI refreshes normal beam palette");
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        var flash = runtime.Player.Samus.CrystalFlash;
+        runtime.Player.Samus.SpecialColouring.Take(SamusSpecialColouringKind.CrystalFlash);
+        PrivateState.Set(flash, "Colouring", SpecialColouringStage.Ending);
+        AssertTrue(flash.UpdateColouring(runtime.Player.Colours, runtime.Player.Samus), "Crystal Flash completes");
+        AssertEqual(SamusShades.Beam(SamusBeamCombinations.Of(runtime.Player.Samus.EquippedBeams)), runtime.Player.Colours.Beams,
+            "Crystal Flash completion shows the equipped beams' shade");
+        AssertTrue(!runtime.Player.Samus.SpecialColouring.Holds(SamusSpecialColouringKind.CrystalFlash), "Crystal Flash still clears its owner on completion");
 
-        var flash = runtime.Player.IntroducedSamus.CrystalFlash;
-        flash.SpecialPaletteKind = SamusSpecialPaletteType.CrystalFlash;
-        runtime.Cgram.SetColor(224, new Bgr555(27, 3, 0));
-        runtime.Artwork.BeamArtwork = artwork;
-        runtime.FrameBoundary.BeginAcceptedFrame(0);
-        AssertEqual(123, runtime.Cgram.Colors[224], "Rebind cannot erase active Crystal Flash palette");
-        flash.SpecialPaletteTimer = NativeCountdown.Start(ushort.MaxValue);
-        AssertTrue(flash.UpdatePalette(runtime.Cgram, runtime.Player.IntroducedSamus, palettes), "Crystal Flash restores catalog without ROM reads");
-        AssertTrue(runtime.Cgram.Colors.Slice(224, 16).SequenceEqual(expected.Colors.Slice(224, 16)), "Crystal Flash completion restores selected palette");
-        AssertEqual(SamusSpecialPaletteType.None, flash.SpecialPaletteKind, "Crystal Flash still clears its owner on completion");
-        runtime.Player.IntroducedSamus.Drained.HyperBeamPaletteFx.Spawn();
-        runtime.Cgram.SetColor(224, new Bgr555(8, 14, 0));
-        runtime.Artwork.BeamArtwork = artwork;
-        runtime.FrameBoundary.BeginAcceptedFrame(0);
-        AssertEqual(456, runtime.Cgram.Colors[224], "Rebind cannot erase active Hyper palette");
-
-        // Debug grapple selection uses the same palette index as native firing, but
-        // installed artwork must win over the cartridge pointer table after binding.
         var nativeRuntime = CreateRetailRuntimeFixture();
-        nativeRuntime.LoadDebugGrapplePalette();
-        var grappleExpected = new SnesCgram();
-        palettes.LoadTo(grappleExpected, SamusBeamCombination.Ice);
-        AssertTrue(nativeRuntime.Cgram.Colors.Slice(224, 16).SequenceEqual(grappleExpected.Colors.Slice(224, 16)),
-            "Stock debug grapple selection matches native beam palette index two");
-
-        var editedDocument = RequiredJson.Parse(BeamPaletteExtractor.Extract(bus));
-        var editedColor = editedDocument.Required("palettes").Required(BeamPaletteDefinitions.Key(SamusBeamCombination.Ice)).Required(3);
-        editedColor["red"] = editedColor.Required("red").GetValue<int>() ^ 1;
-        var editedPalettes = BeamPaletteCatalog.Load(
-            new MemoryStream(Encoding.UTF8.GetBytes(editedDocument.ToJsonString())));
-        var editedArtwork = BeamTileCatalog.Load(BeamTileExtractor.Extract(bus), editedPalettes);
-        nativeRuntime.Artwork.BeamArtwork = editedArtwork;
-        nativeRuntime.LoadDebugGrapplePalette();
-        editedPalettes.LoadTo(grappleExpected, SamusBeamCombination.Ice);
-        AssertTrue(nativeRuntime.Cgram.Colors.Slice(224, 16).SequenceEqual(grappleExpected.Colors.Slice(224, 16)),
-            "Bound debug grapple selection uses edited extracted palette, not cartridge colors");
-        AssertEqual(32657, nativeRuntime.Cgram.Colors[223], "Debug grapple retains the adjacent fixed flare color");
+        nativeRuntime.ShowDebugGrappleShades();
+        AssertEqual(SamusShades.Beam(SamusBeamCombination.Ice), nativeRuntime.Player.Colours.Beams,
+            "Debug grapple selection shows the Ice beam's shade, native beam palette index two");
+        AssertEqual(SamusShades.GrappleFiringFlare, nativeRuntime.Player.Colours.GrappleFlare,
+            "Debug grapple shows the grapple flare's shade");
+        AssertTrue(nativeRuntime.Player.Colours.ShownBeams(InstalledFixtures.SamusShadeSources with { BeamPalettes = palettes })
+                .SequenceEqual(palettes.Colours(SamusBeamCombination.Ice)),
+            "Stock debug grapple colours match the Ice beam palette");
     }
 
     /// <summary>Runs the beam palette extraction and live ownership checks.</summary>

@@ -1,292 +1,239 @@
-﻿using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Enemies.Chozo;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Fx;
 
 namespace SuperMetroid.Core.Areas.Tourian;
 
-/// <summary>The Tourian unlock species owner: its per-room state, AI routines and the interactions it registers.</summary>
-internal sealed class TourianUnlockBehavior
+/// <summary>
+/// The Tourian statues' unlock effects (#1801, #1956): the projectile behaviour that spawns and moves the descending
+/// statue's dust, the eyes' glows, the released souls, the particles and their tails, and the splashes at the room's water
+/// surface. The release's cues spawn more of the effects it spawns.
+/// </summary>
+[RoomLifetime]
+internal sealed class TourianUnlockBehavior : TourianStatueProjectileBehavior<TourianStatueEffectMotion>
 {
-    /// <summary>Live room randomness and installed statue eye artwork.</summary>
+    /// <summary>The room's randomness, which aims the particles.</summary>
     private readonly EnemyRoomBinding _room;
-    /// <summary>Allocator and initializer for statue, dust, particle, and splash projectiles.</summary>
+    /// <summary>The statue room, whose water surface the particles splash through.</summary>
+    private readonly ITourianStatueRoom _statueRoom;
+    /// <summary>Spawns and sets up the statue, dust, particle and splash projectiles.</summary>
     private readonly EnemyProjectileEngine _projectiles;
-    /// <summary>Earthquake state written by the statue release instruction.</summary>
+    /// <summary>Earthquake state written by the statue release cue.</summary>
     private readonly RoomEarthquake _earthquake;
     /// <summary>Audio queue receiving the statue eye release sound.</summary>
     private readonly EnemyAudioQueue _audio;
-    /// <summary>CGRAM owner receiving installed statue eye colors.</summary>
-    private readonly EnemyPresentation _presentation;
-    /// <summary>The session's installed area artwork.</summary>
-    private readonly AreaArtworkBinding _areaArtwork;
+    /// <summary>
+    /// The entrance statue, whose scene look every unlock effect spawns in and which shows each later look on it, and
+    /// whose eyes each release lights.
+    /// </summary>
+    private readonly TourianEntranceStatueBehavior _statue;
 
 
-    /// <summary>Binds the unlock effects to the current room's projectile, audio, FX, and artwork owners.</summary>
-    internal TourianUnlockBehavior(EnemyRoomBinding room, EnemyProjectileEngine projectiles, RoomEarthquake earthquake, EnemyAudioQueue audio, EnemyPresentation presentation, AreaArtworkBinding areaArtwork)
+    /// <summary>Binds the unlock effects to the current room's projectile, audio, FX and statue owners.</summary>
+    internal TourianUnlockBehavior(EnemyRoomBinding room, EnemyProjectileEngine projectiles, RoomEarthquake earthquake, EnemyAudioQueue audio,
+        TourianEntranceStatueBehavior statue, ITourianStatueRoom statueRoom)
+        : base(StartingMotions)
     {
-        _areaArtwork = areaArtwork;
         _room = room;
+        _statueRoom = Ensure.NotNull(statueRoom);
         _projectiles = projectiles;
         _earthquake = earthquake;
         _audio = audio;
-        _presentation = presentation;
+        _statue = statue;
     }
 
-    /// <summary>How far above the water surface a splash sits.</summary>
-    private static readonly Offset16<RoomPixels> SplashAboveSurface = new(0, -4);
+    /// <summary>The room line of the statue room's water surface, which the particles cross and their splashes ride.</summary>
+    private int WaterSurface => _statueRoom.WaterSurface;
 
-    /// <summary>The water surface the unlocking particles cross and their splashes ride; only its Y axis is meaningful.</summary>
-    internal Position16<RoomPixels> TourianStatueWaterSurface { get; set; }
-    /// <summary>Creates four fixed-position dust actors for the descending Tourian statue sequence.</summary>
+    /// <summary>
+    /// Whether <paramref name="projectile"/> lies below the water surface: the signed distance from it down to the surface,
+    /// across the room's wrapping lines, is negative, so a particle thrown above the room's top lies above the water.
+    /// </summary>
+    private bool IsBelowWaterSurface(EnemyProjectile projectile) =>
+        DistanceAcrossRoomEdge.LiesBefore(WaterSurface, projectile.Position.Y.Whole);
+    /// <summary>Creates the descending Tourian statue's fixed-position dust puffs.</summary>
     internal void SpawnTourianDescentDust()
     {
-        for (int count = 0; count < 4; count++)
+        for (int count = 0; count < TourianStatueSequenceDefinitions.DescentDustPuffs; count++)
         {
-            var projectile = _projectiles.AllocateEnemyProjectile();
+            var projectile = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.TourianStatueDescentDust, Effects, _statue.SceneGraphics);
             if (projectile is null) continue;
-            TourianStatueProjectileStarts.Initialize(
-                projectile,
-                RoomEnemyProjectileKind.TourianStatueDescentDust,
-                0);
-            projectile.Variable0 = 128;
-            projectile.Variable1 = 188;
+            _statue.HoldSceneProjectile(projectile);
+            projectile.StartAnimation(new ChozoTourianDustAnimation(ChozoTourianDustAnimations.TourianDescentDust));
+            projectile.Anchor = TourianStatueSequenceDefinitions.DescentDustAnchor;
         }
     }
 
-    /// <summary>$87:8320 spawns a statue eye's glow from the bank-$86 definition and lights the eye's colours.</summary>
-    public void SpawnTourianEyeGlow(ushort parameter)
+    /// <summary>Spawns the glow of a statue's <paramref name="eye"/> and lights the eye's colours.</summary>
+    public void SpawnTourianEyeGlow(TourianStatueEye eye)
     {
-        if (SpawnAtStatueEye(RoomEnemyProjectileKind.TourianStatueEyeGlow, parameter) is null) return;
-        (_areaArtwork.Artwork?.TourianStatueColors ?? throw new InvalidOperationException(
-            "Tourian statue eye requires installed colors."))
-            .ApplyEye(_presentation.Cgram, parameter);
+        if (SpawnAtStatueEye(RoomEnemyProjectileKind.TourianStatueEyeGlow, TourianStatueProjectileSegment.EyeGlow, eye) is null) return;
+        _statue.ShowEyeGlow(eye.Glow);
     }
 
-    /// <summary>$87:832F spawns a statue's released soul from the bank-$86 definition, rising from the eye.</summary>
-    public void SpawnTourianSoul(ushort parameter)
+    /// <summary>Spawns a statue's released soul, rising from its <paramref name="eye"/>.</summary>
+    public void SpawnTourianSoul(TourianStatueEye eye)
     {
-        if (SpawnAtStatueEye(RoomEnemyProjectileKind.TourianStatueSoul, parameter) is not { } soul) return;
-        soul.Velocity = soul.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)-1024)));
+        if (SpawnAtStatueEye(RoomEnemyProjectileKind.TourianStatueSoul, TourianStatueProjectileSegment.Soul, eye) is not { } soul) return;
+        soul.Velocity = soul.Velocity.WithY(TourianStatueSoulDefinitions.LaunchSpeed);
     }
 
-    /// <summary>Allocates an unlock effect at the statue's native eye position; null when every slot is busy.</summary>
-    private RoomEnemyProjectileSlot? SpawnAtStatueEye(RoomEnemyProjectileKind kind, ushort parameter)
+    /// <summary>
+    /// Allocates an unlock effect of <paramref name="kind"/>, starting its animation at <paramref name="start"/>, at a
+    /// statue's <paramref name="eye"/>; null when the room already holds as many enemy projectiles as it can.
+    /// </summary>
+    private EnemyProjectile? SpawnAtStatueEye(RoomEnemyProjectileKind kind, TourianStatueProjectileSegment start, TourianStatueEye eye)
     {
-        Position16<RoomPixels> position = TourianStatueUnlockDefinitions.EyePosition(parameter);
-        var projectile = _projectiles.AllocateEnemyProjectile();
+        Ensure.NotNull(eye);
+        var projectile = _projectiles.AllocateEnemyProjectile(kind, Effects, _statue.SceneGraphics);
         if (projectile is null) return null;
-        TourianStatueProjectileStarts.Initialize(projectile, kind, 0);
-        projectile.Position = projectile.Position.WithWhole(position);
+        _statue.HoldSceneProjectile(projectile);
+        projectile.StartAnimation(new TourianStatueProjectileAnimation(this, start));
+        projectile.Position = projectile.Position.WithWhole(eye.Position);
         return projectile;
     }
 
-    /// <summary>Spawns a splash, particle, or tail at its parent, applying water height or randomized motion.</summary>
-    internal void SpawnTourianParticleChild(RoomEnemyProjectileSlot parent, RoomEnemyProjectileKind kind)
+    /// <summary>Spawns the splash of <paramref name="parent"/>, a particle crossing the water surface, held at the surface.</summary>
+    private void SpawnTourianSplash(EnemyProjectile parent)
     {
-        if (kind is not (RoomEnemyProjectileKind.TourianStatueSplash or RoomEnemyProjectileKind.TourianStatueParticle or
-                RoomEnemyProjectileKind.TourianStatueTail))
-            throw new InvalidOperationException($"{kind} is not a Tourian statue child projectile.");
-        var projectile = _projectiles.AllocateEnemyProjectile();
-        if (projectile is null) return;
-        TourianStatueProjectileStarts.Initialize(projectile, kind, 0);
-        projectile.Position = projectile.Position.WithWhole(parent.Position.Whole);
-        if (kind == RoomEnemyProjectileKind.TourianStatueSplash)
-            projectile.Position = projectile.Position.WithWholeY((TourianStatueWaterSurface + SplashAboveSurface).Y);
-        if (kind != RoomEnemyProjectileKind.TourianStatueParticle) return;
-        byte angle = unchecked((byte)((_room.Random.Generate() & 63) - 32));
-        projectile.Variable0 = (ushort)(angle * 2);
-        projectile.Velocity = projectile.Velocity.WithX(new SnesSignedEightEight(unchecked((ushort)EnemyTrigonometryTables.SignedNegativeCosineWord(angle + 64))));
-        projectile.Velocity = projectile.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(4 * EnemyTrigonometryTables.SignedNegativeCosineWord(angle)))));
+        if (SpawnAtParent(parent, RoomEnemyProjectileKind.TourianStatueSplash, TourianStatueProjectileSegment.Splash) is not { } splash)
+            return;
+        splash.Position = splash.Position.WithWholeY(WaterSurface - TourianStatueParticleDefinitions.SplashHeightAboveSurface);
     }
 
-    /// <summary>Runs native splash, soul, or particle motion and requests deletion at their exit boundaries.</summary>
-    internal bool TryStepTourianUnlockEffect(RoomEnemyProjectileSlot projectile)
+    /// <summary>Spawns a particle thrown from <paramref name="parent"/> at a random angle.</summary>
+    private void SpawnTourianParticle(EnemyProjectile parent)
     {
-        if (projectile.PreInstruction is not (EnemyProjectilePreInstruction.TourianStatueSplashMotion or
-            EnemyProjectilePreInstruction.TourianStatueParticleMotion or EnemyProjectilePreInstruction.TourianStatueSoulMotion))
-            return false;
-        switch (projectile.PreInstruction)
+        if (SpawnAtParent(parent, RoomEnemyProjectileKind.TourianStatueParticle, TourianStatueProjectileSegment.Particle) is not { } particle)
+            return;
+        // A particle leaves within an eighth of a turn either side of the zero angle; one below zero lies near a full turn.
+        TrigonometryAngle angle = TrigonometryAngle.Wrapped(
+            _room.Random.Next(TourianStatueParticleDefinitions.LaunchAngle) - TourianStatueParticleDefinitions.LaunchAngleCentring);
+        // The particle flies its across speed at the angle's sine, and its vertical speed up or down at its negative cosine,
+        // the sine a quarter turn back.
+        particle.Velocity = particle.Velocity.WithX(Trigonometry.SineVelocity(angle, TourianStatueParticleDefinitions.LaunchAcrossPixels));
+        particle.Velocity = particle.Velocity.WithY(Trigonometry.SineVelocity(angle - TrigonometryAngle.QuarterTurn,
+            TourianStatueParticleDefinitions.LaunchVerticalPixels));
+    }
+
+    /// <summary>Spawns a tail behind <paramref name="parent"/>, which holds still where it spawned.</summary>
+    private void SpawnTourianTail(EnemyProjectile parent) =>
+        _ = SpawnAtParent(parent, RoomEnemyProjectileKind.TourianStatueTail, TourianStatueProjectileSegment.Tail);
+
+    /// <summary>
+    /// Allocates an unlock effect of <paramref name="kind"/>, starting its animation at <paramref name="start"/>, at
+    /// <paramref name="parent"/>; null when the room already holds as many enemy projectiles as it can.
+    /// </summary>
+    private EnemyProjectile? SpawnAtParent(EnemyProjectile parent, RoomEnemyProjectileKind kind, TourianStatueProjectileSegment start)
+    {
+        Ensure.NotNull(parent);
+        var projectile = _projectiles.AllocateEnemyProjectile(kind, Effects, _statue.SceneGraphics);
+        if (projectile is null) return null;
+        _statue.HoldSceneProjectile(projectile);
+        projectile.StartAnimation(new TourianStatueProjectileAnimation(this, start));
+        projectile.Position = projectile.Position.WithWhole(parent.Position.Whole);
+        return projectile;
+    }
+
+    /// <summary>Holds a splash at the water surface.</summary>
+    private void HoldTourianStatueSplash(EnemyProjectile projectile) =>
+        projectile.Position = projectile.Position.WithWholeY(WaterSurface - TourianStatueParticleDefinitions.SplashHeightAboveSurface);
+
+    /// <summary>
+    /// Raises a soul, accelerating upward, and ends it once it rises above the room's top (#2424): it leaves in its own
+    /// update, before its animation's step, and the velocity it leaves in its place for the next spawn there
+    /// (<see cref="Compatibility.EnemyProjectileHandOver"/>) already holds this update's acceleration.
+    /// </summary>
+    private static void RaiseTourianStatueSoul(EnemyProjectile projectile)
+    {
+        projectile.Position = projectile.Position.AdvanceY(projectile.Velocity.Y.ToSixteenSixteenDelta());
+        projectile.Velocity = projectile.Velocity.WithY(projectile.Velocity.Y - TourianStatueSoulDefinitions.RiseAcceleration);
+        if (OffRoomPlaces.LiesBeforeRoom(projectile.Position.Y.Whole))
+            projectile.Delete();
+    }
+
+    /// <summary>
+    /// Drops a particle under gravity, splashing as it crosses the water surface and ending it, in its own update before its
+    /// animation's step (#2424), once it sinks past the bottom of the statues' screen. A particle thrown above the room's
+    /// top falls back through it.
+    /// </summary>
+    private void DropTourianStatueParticle(EnemyProjectile projectile)
+    {
+        // A splash marks the update the particle crosses the surface in either direction.
+        bool submergedBefore = IsBelowWaterSurface(projectile);
+        projectile.Position = projectile.Position.Advance(projectile.Velocity.ToDisplacement());
+        bool submergedAfter = IsBelowWaterSurface(projectile);
+        if (submergedBefore != submergedAfter)
+            SpawnTourianSplash(projectile);
+        if (OffRoomPlaces.Signed(projectile.Position.Y.Whole) >= TourianStatueParticleDefinitions.SunkDepth)
+            projectile.Delete();
+        else projectile.Velocity = projectile.Velocity.WithY(projectile.Velocity.Y + TourianStatueParticleDefinitions.Gravity);
+    }
+
+    /// <summary>
+    /// The unlock's effects (#1760): the descending statue's dust, the eyes' glows, the released souls, particles and their
+    /// tails, and the splashes. Their spawners start their animations.
+    /// </summary>
+    private EnemyProjectileBehavior Effects => this;
+
+    /// <summary>A splash holds at the water, a particle falls and a soul rises from their spawn; the dust, the eye glows and the tails hold still.</summary>
+    private static readonly Dictionary<RoomEnemyProjectileKind, TourianStatueEffectMotion?> StartingMotions = new()
+    {
+        [RoomEnemyProjectileKind.TourianStatueSplash] = TourianStatueEffectMotion.SplashHolding,
+        [RoomEnemyProjectileKind.TourianStatueParticle] = TourianStatueEffectMotion.ParticleFalling,
+        [RoomEnemyProjectileKind.TourianStatueSoul] = TourianStatueEffectMotion.SoulRising,
+        [RoomEnemyProjectileKind.TourianStatueEyeGlow] = null,
+        [RoomEnemyProjectileKind.TourianStatueTail] = null,
+        [RoomEnemyProjectileKind.TourianStatueDescentDust] = null,
+    };
+
+    /// <summary>Moves one of the unlock's effects: the splash's hold, the particle's fall and the soul's rise.</summary>
+    /// <param name="context">The projectile and what its pass hands every motion.</param>
+    /// <param name="motion">The effect's motion.</param>
+    internal override void Move(EnemyProjectileMotionContext context, TourianStatueEffectMotion motion)
+    {
+        switch (motion)
         {
-            case EnemyProjectilePreInstruction.TourianStatueSplashMotion:
-                projectile.Position = projectile.Position.WithWholeY((TourianStatueWaterSurface + SplashAboveSurface).Y);
-                return true;
-            case EnemyProjectilePreInstruction.TourianStatueSoulMotion:
-                projectile.Position = projectile.Position.AdvanceY(projectile.Velocity.Y.ToSixteenSixteenDelta());
-                // The soul is deleted while its Y lies in an odd 256-pixel screen row. Rising from the statues'
-                // top screen row, that first happens when it wraps above the room's top edge.
-                int soulScreenRow = SnesLittleEndian.HighByte(projectile.Position.Y.Whole);
-                if (soulScreenRow % 2 != 0)
-                {
-                    projectile.StartAnimation(new TourianStatueProjectileAnimation(TourianStatueProjectileProgram.Delete));
-                }
-                projectile.Velocity = projectile.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(projectile.Velocity.Y.RawValue - 128))));
-                return true;
-            case EnemyProjectilePreInstruction.TourianStatueParticleMotion:
-                // A splash marks the update the particle crosses the surface in either direction: the wrapped
-                // signed distance from the particle down to the surface changes sign.
-                bool submergedBefore = (TourianStatueWaterSurface - projectile.Position.Whole).Y < 0;
-                projectile.Position = projectile.Position.Advance(projectile.Velocity.ToSixteenSixteen());
-                bool submergedAfter = (TourianStatueWaterSurface - projectile.Position.Whole).Y < 0;
-                if (submergedBefore != submergedAfter)
-                    SpawnTourianParticleChild(projectile, RoomEnemyProjectileKind.TourianStatueSplash);
-                if (SnesLittleEndian.HighByte(projectile.Position.Y.Whole) == 1)
-                {
-                    projectile.StartAnimation(new TourianStatueProjectileAnimation(TourianStatueProjectileProgram.Delete));
-                }
-                else projectile.Velocity = projectile.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(projectile.Velocity.Y.RawValue + (16)))));
-                return true;
-            case EnemyProjectilePreInstruction.None:
-            case EnemyProjectilePreInstruction.PrePhantoonRoom:
-            case EnemyProjectilePreInstruction.RTS_868170:
-            case EnemyProjectilePreInstruction.RTS_86A327:
-            case EnemyProjectilePreInstruction.RTS_8684FB:
-            case EnemyProjectilePreInstruction.RTS_86EC94:
-            case EnemyProjectilePreInstruction.RTS_86D0EB:
-            case EnemyProjectilePreInstruction.RTS_86CFF7:
-            case EnemyProjectilePreInstruction.RTS_86B4B0:
-            case EnemyProjectilePreInstruction.RTS_868D54:
-            case EnemyProjectilePreInstruction.RTS_86950C:
-            case EnemyProjectilePreInstruction.RTS_869A44:
-            case EnemyProjectilePreInstruction.RTS_86BBC6:
-            case EnemyProjectilePreInstruction.RTS_86A05B:
-            case EnemyProjectilePreInstruction.RTS_86EFDF:
-            case EnemyProjectilePreInstruction.RTS_86A919:
-            case EnemyProjectilePreInstruction.BombTorizoStatueFragment_Stopped:
-            case EnemyProjectilePreInstruction.RTS_86DD44:
-            case EnemyProjectilePreInstruction.RTS_86CAA3:
-            case EnemyProjectilePreInstruction.RTS_86C76D:
-            case EnemyProjectilePreInstruction.RTS_86E6D1:
-            case EnemyProjectilePreInstruction.DownwardGateInertPreInstruction:
-            case EnemyProjectilePreInstruction.EyeDoorSmokeInertPreInstruction:
-            case EnemyProjectilePreInstruction.DownwardGateMovementPreInstruction:
-            case EnemyProjectilePreInstruction.EyeDoorProjectilePreInstruction:
-            case EnemyProjectilePreInstruction.EyeDoorSweatPreInstruction:
-            case EnemyProjectilePreInstruction.BombTorizoChozoBreaking_Falling:
-            case EnemyProjectilePreInstruction.Pickup:
-            case EnemyProjectilePreInstruction.MotherBrainsTurrets:
-            case EnemyProjectilePreInstruction.MotherBrainsTurretBullets:
-            case EnemyProjectilePreInstruction.MotherBrainGlassShattering_Shard:
-            case EnemyProjectilePreInstruction.MotherBrainsTubeFalling:
-            case EnemyProjectilePreInstruction.MotherBrainsDrool:
-            case EnemyProjectilePreInstruction.MotherBrainsDrool_Falling:
-            case EnemyProjectilePreInstruction.MotherBrainsOnionRings:
-            case EnemyProjectilePreInstruction.MotherBrainsBomb:
-            case EnemyProjectilePreInstruction.MotherBrainRainbowBeam_Charging:
-            case EnemyProjectilePreInstruction.MotherBrainsRainbowBeamExplosion:
-            case EnemyProjectilePreInstruction.MotherBrainDeathExplosionPreInstruction:
-            case EnemyProjectilePreInstruction.MotherBrainDeathDoorFragmentPreInstruction:
-            case EnemyProjectilePreInstruction.MotherBrainDeathSubtitlePreInstruction:
-            case EnemyProjectilePreInstruction.DraygonGoop_StuckToSamus:
-            case EnemyProjectilePreInstruction.DraygonsWallTurretProjectile_Fired:
-            case EnemyProjectilePreInstruction.DraygonGoop:
-            case EnemyProjectilePreInstruction.Spores:
-            case EnemyProjectilePreInstruction.SporeSpawner:
-            case EnemyProjectilePreInstruction.BotwoonsBody:
-            case EnemyProjectilePreInstruction.BotwoonsSpit:
-            case EnemyProjectilePreInstruction.BombTorizosChozoOrbs:
-            case EnemyProjectilePreInstruction.GoldenTorizosChozoOrbs:
-            case EnemyProjectilePreInstruction.TorizoSonicBoom:
-            case EnemyProjectilePreInstruction.BombTorizoLowHealthDrool_Falling:
-            case EnemyProjectilePreInstruction.GoldenTorizoEgg_Bouncing:
-            case EnemyProjectilePreInstruction.GoldenTorizoEgg_Hatched:
-            case EnemyProjectilePreInstruction.GoldenTorizoEgg_HitWall:
-            case EnemyProjectilePreInstruction.GoldenTorizoSuperMissile_Held:
-            case EnemyProjectilePreInstruction.GoldenTorizoSuperMissile_Thrown:
-            case EnemyProjectilePreInstruction.GoldenTorizoEyeBeam:
-            case EnemyProjectilePreInstruction.TourianStatueBaseDecoration_AllowProcess:
-            case EnemyProjectilePreInstruction.TourianStatue_Ridley_Phantoon_BaseDecor:
-            case EnemyProjectilePreInstruction.ShaktoolsAttack_Front:
-            case EnemyProjectilePreInstruction.ShaktoolsAttack_MiddleBack_Moving:
-            case EnemyProjectilePreInstruction.MiscDust:
-            case EnemyProjectilePreInstruction.DragonFireball:
-            case EnemyProjectilePreInstruction.RidleyFireball:
-            case EnemyProjectilePreInstruction.NoobTubeCrackFlickering:
-            case EnemyProjectilePreInstruction.NoobTubeCrackFalling:
-            case EnemyProjectilePreInstruction.NoobTubeShardFlying:
-            case EnemyProjectilePreInstruction.NoobTubeShardFalling:
-            case EnemyProjectilePreInstruction.NoobTubeBubbleFalling:
-            case EnemyProjectilePreInstruction.NoobTubeBubbleFlying:
-            case EnemyProjectilePreInstruction.HorizontalAfterburn:
-            case EnemyProjectilePreInstruction.VerticalAfterburn:
-            case EnemyProjectilePreInstruction.MetalSkreeParticle:
-            case EnemyProjectilePreInstruction.CrocomiresProjectile_Setup:
-            case EnemyProjectilePreInstruction.CrocomiresProjectile_Fired:
-            case EnemyProjectilePreInstruction.CrocomireSpikeWallPieces:
-            case EnemyProjectilePreInstruction.KraidRocks:
-            case EnemyProjectilePreInstruction.KraidCeilingRocks:
-            case EnemyProjectilePreInstruction.KraidRockSpit_UsePalette0:
-            case EnemyProjectilePreInstruction.PhantoonStartingFlames:
-            case EnemyProjectilePreInstruction.PhantoonStartingFlames_Activated:
-            case EnemyProjectilePreInstruction.PhantoonDestroyableFlame_Casual_Falling:
-            case EnemyProjectilePreInstruction.PhantoonDestroyableFlame_Casual_HitGround:
-            case EnemyProjectilePreInstruction.PhantoonDestroyableFlame_Casual_Bouncing:
-            case EnemyProjectilePreInstruction.PhantoonDestroyableFlame_Enraged:
-            case EnemyProjectilePreInstruction.PhantoonDestroyableFlame_Rain:
-            case EnemyProjectilePreInstruction.PhantoonDestroyableFlame_Spiral:
-            case EnemyProjectilePreInstruction.CrocomireBridgeCrumbling:
-            case EnemyProjectilePreInstruction.AlcoonFireball:
-            case EnemyProjectilePreInstruction.KiHunterAcid_Moving:
-            case EnemyProjectilePreInstruction.KiHunterAcid_Left:
-            case EnemyProjectilePreInstruction.KiHunterAcid_Right:
-            case EnemyProjectilePreInstruction.PowampSpike:
-            case EnemyProjectilePreInstruction.WreckedShipRobotLaser:
-            case EnemyProjectilePreInstruction.StokeFireball:
-            case EnemyProjectilePreInstruction.CacatacSpike:
-            case EnemyProjectilePreInstruction.PolypRock:
-            case EnemyProjectilePreInstruction.NamiFuneFireball:
-            case EnemyProjectilePreInstruction.MagdolliteLava:
-            case EnemyProjectilePreInstruction.KagoBug_Idle:
-            case EnemyProjectilePreInstruction.KagoBug_Jumping:
-            case EnemyProjectilePreInstruction.KagoBug_Falling:
-            case EnemyProjectilePreInstruction.FallingSpark:
-            case EnemyProjectilePreInstruction.CeresFallingTile:
-            case EnemyProjectilePreInstruction.MiniKraidSpit:
-            case EnemyProjectilePreInstruction.MiniKraidSpikes:
-            case EnemyProjectilePreInstruction.Pirate_MotherBrain_Laser_Left:
-            case EnemyProjectilePreInstruction.Pirate_MotherBrain_Laser_Right:
-            case EnemyProjectilePreInstruction.PirateClaw_Left:
-            case EnemyProjectilePreInstruction.PirateClaw_Right:
+            case TourianStatueEffectMotion.SplashHolding:
+                HoldTourianStatueSplash(context.Projectile);
+                break;
+            case TourianStatueEffectMotion.ParticleFalling:
+                DropTourianStatueParticle(context.Projectile);
+                break;
+            case TourianStatueEffectMotion.SoulRising:
+                RaiseTourianStatueSoul(context.Projectile);
+                break;
             default:
-                throw new InvalidOperationException(
-                    $"Undefined Tourian statue pre-instruction {projectile.PreInstruction}.");
+                throw new InvalidOperationException($"Undefined {nameof(TourianStatueEffectMotion)} {motion}.");
         }
     }
 
-    /// <summary>Registers statue-specific pre-instruction and instruction interceptors.</summary>
-    internal void RegisterTourianUnlockProjectiles(EnemyProjectileHandlerTable table)
+    /// <summary>
+    /// Handles a cue of the statues' release: its sound, its earthquake, or a particle or tail spawned at the projectile.
+    /// </summary>
+    /// <param name="projectile">The projectile whose animation published the cue.</param>
+    /// <param name="cue">The cue the animation published.</param>
+    private protected override void RunReleaseCue(EnemyProjectile projectile, TourianStatueProjectileCue cue)
     {
-        // The Tourian statue effects use words outside the closed bank-$86 sets.
-        table.InterceptPreInstructions(TryStepTourianUnlockEffect);
-        table.RegisterCue<TourianStatueProjectileCue>((context, cue) =>
+        switch (cue)
         {
-            RoomEnemyProjectileSlot projectile = context.Projectile;
-            switch (cue)
-            {
-                case TourianStatueProjectileCue.Command { Kind: TourianStatueProjectileCueKind.Delete }:
-                    projectile.Clear();
-                    break;
-                case TourianStatueProjectileCue.Command { Kind: TourianStatueProjectileCueKind.PlayReleaseSound }:
-                    _audio.QueueEnemySound(SoundEffectLibrary2Sounds.TourianStatueRelease, maximumQueued: 6);
-                    break;
-                case TourianStatueProjectileCue.Command { Kind: TourianStatueProjectileCueKind.Earthquake }:
-                    _earthquake.EarthquakeType = TourianStatueRomData.ReleaseEarthquakeType;
-                    _earthquake.AddTimerBits(TourianStatueRomData.ReleaseEarthquakeTimer);
-                    break;
-                case TourianStatueProjectileCue.Command { Kind: TourianStatueProjectileCueKind.SpawnParticle }:
-                    SpawnTourianParticleChild(projectile, RoomEnemyProjectileKind.TourianStatueParticle);
-                    break;
-                case TourianStatueProjectileCue.Command { Kind: TourianStatueProjectileCueKind.SpawnTail }:
-                    SpawnTourianParticleChild(projectile, RoomEnemyProjectileKind.TourianStatueTail);
-                    break;
-                case TourianStatueProjectileCue.MoveDown moveDown:
-                    projectile.Position = projectile.Position.WithWholeY(unchecked((ushort)(projectile.Position.Y.Whole + moveDown.Pixels)));
-                    break;
-                case TourianStatueProjectileCue.StartMoving startMoving:
-                    projectile.PreInstruction = startMoving.Movement;
-                    break;
-                default:
-                    throw new InvalidOperationException($"The Tourian statue projectiles have no {cue} cue.");
-            }
-        });
+            case TourianStatueProjectileCue.Signal { Kind: TourianStatueProjectileCueKind.PlayReleaseSound }:
+                _audio.QueueEnemySound(EnemySound.TourianStatueParticle, priority: SoundRequestPriority.Normal);
+                break;
+            case TourianStatueProjectileCue.Signal { Kind: TourianStatueProjectileCueKind.Earthquake }:
+                _earthquake.Sustain(TourianStatueSequenceDefinitions.ReleaseEarthquake);
+                break;
+            case TourianStatueProjectileCue.Signal { Kind: TourianStatueProjectileCueKind.SpawnParticle }:
+                SpawnTourianParticle(projectile);
+                break;
+            case TourianStatueProjectileCue.Signal { Kind: TourianStatueProjectileCueKind.SpawnTail }:
+                SpawnTourianTail(projectile);
+                break;
+            default:
+                base.RunReleaseCue(projectile, cue);
+                break;
+        }
     }
 }

@@ -1,7 +1,7 @@
-using SuperMetroid.Core.Areas;
+using SuperMetroid.Core.Areas.Ceres;
+using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Fx;
-using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Bosses.Ridley;
 
@@ -9,40 +9,33 @@ namespace SuperMetroid.Core.Bosses.Ridley;
 [RoomLifetime]
 internal sealed record CeresRidleyBehaviorDependencies
 {
-    /// <summary>The enemy pass's results, which this behavior writes.</summary>
-    public required BossFrameResultBuilder FrameResults { get; init; }
+    /// <summary>Sets up enemies in their places, spawns them and runs their AI.</summary>
+    public required IEnemyLifecycle Lifecycle { get; init; }
 
-    /// <summary>Dispatch.</summary>
-    public required IEnemyDispatch Dispatch { get; init; }
-
-    /// <summary>Room.</summary>
+    /// <summary>The room Ceres Ridley's fight is in: its area, its enemy definitions and the game services and random numbers its enemies use.</summary>
     public required EnemyRoomBinding Room { get; init; }
 
-    /// <summary>Earthquake.</summary>
+    /// <summary>The room's earthquake, which shakes the door his scene draws.</summary>
     public required RoomEarthquake Earthquake { get; init; }
 
-    /// <summary>Audio.</summary>
+    /// <summary>The enemy update's sound and music requests.</summary>
     public required EnemyAudioQueue Audio { get; init; }
 
-    /// <summary>Slot table.</summary>
-    public required EnemySlotTable SlotTable { get; init; }
+    /// <summary>The room's enemy places.</summary>
+    public required EnemyPlaces Places { get; init; }
 
-    /// <summary>What the boss draws with: the room\'s presentation surfaces and the installed boss artwork.</summary>
-    public required BossPresentation Presentation { get; init; }
+    /// <summary>The room's enemy colours and artwork, which his scene draws with and his colours attach to.</summary>
+    public required EnemyPresentation Presentation { get; init; }
 
-    /// <summary>Collision.</summary>
-    public required EnemyCollision Collision { get; init; }
+    /// <summary>Builds the walls of the getaway chamber Ridley's flight spawns (#2554).</summary>
+    public required CeresDoorFactory GetawayWalls { get; init; }
 
-    /// <summary>Ridley encounter.</summary>
+    /// <summary>The room's view of Ridley's encounters.</summary>
     public required RidleyEncounter RidleyEncounter { get; init; }
 
-    /// <summary>Ridley tail.</summary>
-    public required RidleyTail RidleyTail { get; init; }
+    /// <summary>The parts of Ridley's body both encounters run.</summary>
+    public required RidleyBody RidleyBody { get; init; }
 
-    /// <summary>Room status.</summary>
-    public required EnemyRoomStatus RoomStatus { get; init; }
-
-    /// <summary>The session's installed area artwork.</summary>
-    public required AreaArtworkBinding AreaArtwork { get; init; }
-
+    /// <summary>The station's escape, which his getaway begins.</summary>
+    public required CeresEscape Escape { get; init; }
 }

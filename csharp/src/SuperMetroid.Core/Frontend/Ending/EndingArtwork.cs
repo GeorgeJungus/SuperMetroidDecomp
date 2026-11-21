@@ -1,197 +1,79 @@
-﻿using SuperMetroid.Core.Frontend.Ending.Artwork;
-using SuperMetroid.Core.Fx.Artwork;
+using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Frontend.Ending.Artwork;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Frontend.Ending;
 
-/// <summary>The ending's installed artwork: its text, font, staff credits, Mode 7, object and palette assets and their loads.</summary>
-[RoomScopeBoundary("A cinematic scene that owns its own palette FX for the scene's lifetime; no gameplay room is loaded.")]
+/// <summary>The ending's installed artwork: its text, its sprite sheets and its backdrops.</summary>
+[RoomScopeBoundary("A cinematic scene that owns its own colour effects for the scene's lifetime; no gameplay room is loaded.")]
 internal sealed class EndingArtwork
 {
-    /// <summary>The ending's screen: its palette and the graphics transfers its scenes have made (#1358).</summary>
-    private readonly EndingScreen screen ;
-    /// <summary>What every ending scene draws on: brightness, the phase timer, the Mode 7 view, palettes, the shared sprites and stars, and the artwork they share.</summary>
+    /// <summary>What every ending scene draws on: brightness, the turning-floor view, colours, the shared sprites and stars, and the artwork they share.</summary>
     private readonly EndingStage _stage;
 
-    /// <summary>Builds the component from the collaborators it uses.</summary>
-    internal EndingArtwork(EndingScreen screen, EndingStage stage)
+    /// <summary>Builds the component from the collaborators it uses and the installed artwork the ending draws.</summary>
+    /// <param name="stage">What every ending scene draws on, which holds the installed scene backdrops.</param>
+    /// <param name="endingText">The installed text the ending types.</param>
+    /// <param name="sheets">The installed sprite sheets the ending's actors and backgrounds draw from.</param>
+    internal EndingArtwork(EndingStage stage, EndingTypewriterText endingText, InstalledSpriteSheets sheets)
     {
-        this.screen = screen;
-        _stage = stage;
+        _stage = Ensure.NotNull(stage);
+        SpaceBackdrops = stage.Backdrops.Space;
+        EndingText = Ensure.NotNull(endingText);
+        Sheets = Ensure.NotNull(sheets);
     }
 
-    /// <summary>Scrolling staff-list owner active during the credits phase.</summary>
-    internal CreditsObjectState? CurrentCredits { get; set; }
+    /// <summary>Whether the staff handoff has shown the credits' colours, which it does once.</summary>
+    private bool creditsColoursShown;
 
-    /// <summary>Whether the credits and reward art have been transferred to VRAM.</summary>
-    private bool creditsAssetsLoaded;
+    /// <summary>Binds the installed sprite sheets when the game is bound to its installed content.</summary>
+    internal void BindSpriteSheets(InstalledSpriteSheets value) => Sheets = Ensure.NotNull(value);
 
-    /// <summary>Whether the reward landing has started queuing its icon chunks on the actor's native instruction boundary.</summary>
-    private bool rewardIconUploading;
+    /// <summary>The installed sheet <paramref name="sheet"/>.</summary>
+    internal SpriteSheet SpriteSheet(SpriteSheetId sheet) => Sheets.Get(sheet);
 
-    /// <summary>Rebinds host-owned ending text after catalog reload or graph restoration.</summary>
-    public void BindEndingText(EndingTextPresentation? value)
+    /// <summary>The installed sprite sheets the ending's actors and backgrounds draw from (#1392).</summary>
+    internal InstalledSpriteSheets Sheets { get; private set; }
+
+    /// <summary>Binds the installed ending text when the game is bound to its installed content.</summary>
+    public void BindEndingText(EndingTypewriterText value)
     {
-        EndingText = value;
-        ActivePostCreditsText?.BindPresentation(value);
+        EndingText = Ensure.NotNull(value);
+        PostCreditsText.BindText(value);
     }
 
 
-    /// <summary>Rebinds host-owned staff credits after catalog reload or restoration.</summary>
-    public void BindStaffCredits(CreditsPresentation? value)
+    /// <summary>
+    /// Shows the credits' colours once, at the staff handoff; the post-credits scenes draw from the installed reward
+    /// sheets, which hold the suitless and suited reward art both.
+    /// </summary>
+    internal void ShowCreditsColours()
     {
-        StaffCredits = value;
-        CurrentCredits?.BindPresentation(value);
-    }
-
-
-    /// <summary>Reapplies the current ending OBJ uploads after a state restore.</summary>
-    internal void BindObjectArtwork(EndingObjectArtworkCatalog? value)
-    {
-        _stage.ObjectArtwork = value;
-        screen.Invalidate();
-    }
-
-    /// <summary>Transfers the cloud object's character sheet into the ending OBJ lane.</summary>
-    internal void LoadEscapeCloudCharacters()
-    {
-        byte[] clouds = (_stage.ObjectArtwork ?? throw new InvalidOperationException(
-            "Escape clouds require installed object artwork.")).Clouds.Transfer.ToArray();
-        EndingStage.RequireMinimum(clouds, EndingCreditsRomData.Rendering.Mode7Bytes, "escape cloud characters");
-        screen.Record(EndingUploadKind.EscapeClouds, 0);
-    }
-
-    /// <summary>Uploads explosion OBJ art, four fragments and the ending font at their native VRAM destinations.</summary>
-    internal void LoadEndingObjectCharacters()
-    {
-        byte[] main = (_stage.ObjectArtwork ?? throw new InvalidOperationException(
-            "Ending objects require installed artwork.")).Explosion.Transfer.ToArray();
-        // $8B:D8C1 uploads the complete explosion object sheet from $7F:8000.
-        EndingStage.RequireMinimum(main, EndingCreditsRomData.Rendering.ExplosionObjectBytes,
-            "ending OBJ characters");
-        screen.Record(EndingUploadKind.ExplosionObjects, 0);
-        LoadObjectFragment(EndingObjectFragmentId.Segment70);
-        LoadObjectFragment(EndingObjectFragmentId.Segment74);
-        LoadObjectFragment(EndingObjectFragmentId.Segment78);
-        LoadObjectFragment(EndingObjectFragmentId.Segment7C);
-        ReadOnlyMemory<byte> font = _stage.ResolveEndingFont().Transfer;
-        EndingStage.RequireMinimum(font, EndingCreditsRomData.Rendering.ObjectFragmentLimit,
-            "ending font characters");
-        screen.Record(EndingUploadKind.EndingFont, 0);
-    }
-
-    /// <summary>Copies one authored ending OBJ fragment into its named VRAM lane.</summary>
-    private void LoadObjectFragment(EndingObjectFragmentId fragmentId)
-    {
-        byte[] fragment = (_stage.ObjectArtwork ?? throw new InvalidOperationException(
-            "Ending object fragments require installed artwork.")).Fragment(fragmentId).Transfer.ToArray();
-        EndingStage.RequireMinimum(fragment, EndingCreditsRomData.Rendering.ObjectFragmentBytes,
-            "ending OBJ fragment");
-        screen.Record(EndingUploadKind.ObjectFragment, (int)fragmentId);
-    }
-
-    /// <summary>Performs the one-time palette, font and post-credits art transfers at the staff handoff.</summary>
-    internal void LoadCreditsAndPostCreditsAssets()
-    {
-        if (creditsAssetsLoaded)
+        if (creditsColoursShown)
             return;
 
-        _stage.LoadStaticPalette(EndingPaletteId.Credits, 0,
-            EndingCreditsRomData.Rendering.PaletteHalfBytes, 0);
-        ReadOnlyMemory<byte> font = _stage.ResolveEndingFont().Transfer;
-        EndingStage.RequireMinimum(font, EndingCreditsRomData.Rendering.FontCharacterBytes,
-            "credits font");
+        _stage.LoadColours(EndingColourLoad.Credits);
 
-        screen.Clear();
-        screen.Record(EndingUploadKind.CreditsFont, 0);
-        LoadCreditsCharacterArt();
-
-        creditsAssetsLoaded = true;
-    }
-
-    /// <summary>Uploads the indexed reward fragment requested by the active landing actor.</summary>
-    internal void UploadRewardGraphic(int index)
-    {
-        if (!rewardIconUploading)
-            throw new InvalidOperationException("Reward landing has no active graphics upload.");
-        if ((uint)index >= EndingRewardJumpDefinitions.UploadCount)
-            throw new ArgumentOutOfRangeException(nameof(index));
-        screen.Record(EndingUploadKind.RewardChunk, index);
-    }
-
-    /// <summary>Transfers waiting, shooting and selected reward art plus their post-credits map fragments.</summary>
-    private void LoadCreditsCharacterArt()
-    {
-        EndingObjectArtworkCatalog artwork = _stage.ObjectArtwork ?? throw new InvalidOperationException(
-            "Post-credits scenes require installed object artwork.");
-        byte[] waiting = artwork.WaitingSamus.Transfer.ToArray();
-        byte[] shooting = artwork.ShootingScreen.Transfer.ToArray();
-        byte[] waitingMap = artwork.WaitingTilemap.Transfer.ToArray();
-        byte[] fragmentA = artwork.PostCreditsFragmentA.Transfer.ToArray();
-        byte[] fragmentB = artwork.PostCreditsFragmentB.Transfer.ToArray();
-        byte[] result = _stage.EndingReward == EndingReward.Suitless
-            ? artwork.SuitlessSamus.Transfer.ToArray()
-            : waiting;
-        EndingStage.RequireMinimum(waiting, EndingCreditsRomData.Rendering.Mode7Bytes,
-            "waiting-Samus characters");
-        EndingStage.RequireMinimum(shooting, EndingCreditsRomData.Rendering.ShootingCharacterBytes,
-            "post-credits OBJ characters");
-        EndingStage.RequireMinimum(waitingMap, EndingCreditsRomData.Rendering.WaitingTilemapBytes,
-            "waiting-Samus tilemap");
-        EndingStage.RequireMinimum(fragmentA, EndingCreditsRomData.Rendering.PostCreditsFragmentABytes,
-            "post-credits tile fragment A");
-        EndingStage.RequireMinimum(fragmentB, EndingCreditsRomData.Rendering.ObjectFragmentBytes,
-            "post-credits tile fragment B");
-        EndingStage.RequireMinimum(result, EndingCreditsRomData.Rendering.Mode7Bytes,
-            "post-credits reward characters");
-        // Function 126 selects suitless (<3h) or suited (>=3h) art; the
-        // latter deliberately reuses the waiting-scene sheet, not Mode-7 art.
-        screen.Record(EndingUploadKind.CreditsCharacterArt, 0);
+        creditsColoursShown = true;
     }
 
     /// <summary>
-    /// Rebinds authored ending colors after state restoration. The current CGRAM image
-    /// remains serialized live state: overwriting it here would discard a partially
-    /// completed native fade or palette-FX step. Future native palette transfers and
-    /// target-color reads use the newly selected resource.
+    /// Binds the installed scene backdrops when the game is bound to its installed content (#1544). The running scene keeps
+    /// the backdrop it started with; the next scene starts with its backdrop from the newly bound ones. The backdrops of the
+    /// space behind the exploding planet (#1583, #1637) take effect from the next step of its colour effect shown, without resetting a live fade.
     /// </summary>
-    internal void BindPaletteArtwork(EndingPaletteCatalog? value)
+    internal void BindBackdrops(EndingBackdrops value)
     {
-        _stage.BindPaletteArtwork(value);
-        CurrentEndingLogo?.BindPaletteArtwork(value);
+        _stage.BindBackdrops(value);
+        SpaceBackdrops = value.Space;
     }
 
-    /// <summary>
-    /// Uses the same editable bank-$8D color payloads as gameplay while leaving
-    /// ending-specific object allocation, palette destinations and timing native.
-    /// Rebinding affects future interpreter reads without resetting a live fade.
-    /// </summary>
-    internal void BindPaletteFxColors(RoomPaletteFxPresentation? value)
-    {
-        PaletteFxArtwork = value;
-    }
-
-    /// <summary>Final logo actor created after the white flash.</summary>
-    internal EndingLogo? CurrentEndingLogo { get; set; }
-
-    /// <summary>The palette effects' installed colors.</summary>
-    [field: NonSerialized]
-    internal RoomPaletteFxPresentation? PaletteFxArtwork { get; private set; }
-
-    /// <summary>The staff credits' installed content.</summary>
-    [field: NonSerialized]
-    internal CreditsPresentation? StaffCredits { get; private set; }
+    /// <summary>The installed backdrops of the space behind the exploding planet, one for each step of its colour effect.</summary>
+    internal EndingSpaceBackdrops SpaceBackdrops { get; private set; }
 
     /// <summary>The ending text's installed content.</summary>
-    [field: NonSerialized]
-    internal EndingTextPresentation? EndingText { get; private set; }
+    internal EndingTypewriterText EndingText { get; private set; }
 
-    /// <summary>The post-credits text, once it starts.</summary>
-    internal EndingBackgroundTextState? ActivePostCreditsText { get; private set; }
-
-    /// <summary>Marks the reward icon as uploading, so the reward graphic streams in.</summary>
-    internal void BeginRewardIconUpload() => rewardIconUploading = true;
-
-    /// <summary>Starts the post-credits text the credits roll hands over to.</summary>
-    internal void StartPostCreditsText(EndingBackgroundTextState text) => ActivePostCreditsText = text;
+    /// <summary>The post-credits text scene (#1555).</summary>
+    internal EndingPostCreditsText PostCreditsText { get; } = new();
 }

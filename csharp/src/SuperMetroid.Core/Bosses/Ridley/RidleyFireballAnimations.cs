@@ -1,79 +1,76 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.Projectiles;
 using C = SuperMetroid.Core.Bosses.Ridley.RidleyFireballCue;
-using K = SuperMetroid.Core.Bosses.Ridley.RidleyFireballFrameKind;
-using P = SuperMetroid.Core.Bosses.Ridley.RidleyFireballProgram;
+using P = SuperMetroid.Core.Bosses.Ridley.RidleyFireballSegment;
 
 namespace SuperMetroid.Core.Bosses.Ridley;
 
-/// <summary>Ridley's typed fireball and afterburn programs (#641), in place of their bank-$86 lists.</summary>
+/// <summary>
+/// Ridley's typed fireball and afterburn animations (#641, #1600, #2011), each beat the installed
+/// <see cref="EnemyProjectileFrameId"/> it shows.
+/// </summary>
 internal static class RidleyFireballAnimations
 {
-    /// <summary>Poses in the flight loop.</summary>
-    internal const int FlightPoseCount = 4;
-    /// <summary>Poses in each afterburn run.</summary>
-    internal const int AfterburnPoseCount = 5;
-
-    /// <summary>Each launch pose's dwell ($86:9554/955C).</summary>
-    private const int LaunchDuration = 4;
-    /// <summary>Each flight pose's dwell ($86:9560..956C).</summary>
-    private const int FlightDuration = 2;
-    /// <summary>Each afterburn pose's dwell ($86:9576..961A).</summary>
-    private const int AfterburnDuration = 5;
-
-    /// <summary>Every fireball and afterburn program.</summary>
-    internal static AnimationProgramSet<RidleyFireballProgram, RidleyFireballFrame, RidleyFireballCue> Programs { get; } = new(
-        new Dictionary<RidleyFireballProgram, AnimationProgramStep<RidleyFireballProgram, RidleyFireballFrame, RidleyFireballCue>[]>
+    /// <summary>
+    /// Every fireball and afterburn segment's beats: the fireball stops, shows its two four-update launch poses and starts
+    /// flying between them, then runs on into its flight, four two-update poses (#2235). Each afterburn run stops moving and shows
+    /// its five-update spark, raising the spawn of its next afterburns after it, then plays the puff every run shares (#2331):
+    /// four five-update poses of its fire cloud, and deletes itself.
+    /// </summary>
+    internal static AnimationSegments<RidleyFireballSegment, EnemyProjectileFrameId, RidleyFireballCue> Segments { get; } = new(
+        new Dictionary<RidleyFireballSegment, AnimationBeat<EnemyProjectileFrameId, RidleyFireballCue>[]>
     {
         [P.Fireball] =
         [
-            Cue(C.ClearPreInstruction),
-            Show(new(K.Launch, 0), LaunchDuration),
+            Cue(C.StopMoving),
+            Show(EnemyProjectileFrameId.RidleyFireballTurned0, 4),
             Cue(C.BeginFlight),
-            Show(new(K.Launch, 1), LaunchDuration),
-            FallInto(P.FireballLoop),
+            Show(EnemyProjectileFrameId.RidleyFireballTurned0, 4),
         ],
-        [P.FireballLoop] =
+        [P.FireballFlight] =
         [
-            .. Enumerable.Range(0, FlightPoseCount).Select(phase => Show(new(K.Flight, phase), FlightDuration)),
-            GoTo(P.FireballLoop),
+            Show(EnemyProjectileFrameId.RidleyFireballTurned0, 2),
+            Show(EnemyProjectileFrameId.RidleyFireballTurned90, 2),
+            Show(EnemyProjectileFrameId.RidleyFireballTurned180, 2),
+            Show(EnemyProjectileFrameId.RidleyFireballTurned270, 2),
         ],
-        [P.AfterburnFinal] = Afterburn(K.AfterburnFinal, spawn: null),
-        [P.HorizontalCenter] = Afterburn(K.HorizontalCenter, C.SpawnHorizontalAfterburns),
-        [P.VerticalCenter] = Afterburn(K.VerticalCenter, C.SpawnVerticalAfterburns),
-        [P.DirectionalAfterburn] = Afterburn(K.Directional, C.SpawnNextAfterburn),
+        [P.AfterburnFinal] = AfterburnSpark,
+        [P.HorizontalCenter] = [.. AfterburnSpark, Cue(C.SpawnHorizontalAfterburns)],
+        [P.VerticalCenter] = [.. AfterburnSpark, Cue(C.SpawnVerticalAfterburns)],
+        [P.DirectionalAfterburn] = [.. AfterburnSpark, Cue(C.SpawnNextAfterburn)],
+        [P.AfterburnPuff] =
+        [
+            Show(EnemyProjectileFrameId.RidleyFireballFireCloud, 5),
+            Show(EnemyProjectileFrameId.RidleyFireballFireCloudSpreading, 5),
+            Show(EnemyProjectileFrameId.RidleyFireballFireCloudBreaking, 5),
+            Show(EnemyProjectileFrameId.RidleyFireballFireCloudEmbers, 5),
+            Cue(C.Delete),
+        ],
     });
 
+    /// <summary>Every afterburn run's opening: the fire stops where it is and sparks, before the run raises its spawn.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, RidleyFireballCue>[] AfterburnSpark =>
+        [Cue(C.StopMoving), Show(EnemyProjectileFrameId.RidleyFireballSpark, 5)];
+
     /// <summary>
-    /// An afterburn run: it stops moving, shows five poses (publishing <paramref name="spawn"/> after the first, when
-    /// it has one) and deletes itself.
+    /// The animation that starts at each segment: the launch runs on into the flight, which loops, and each afterburn run's
+    /// spark runs on into the shared puff, which holds after its deletion.
     /// </summary>
-    private static AnimationProgramStep<RidleyFireballProgram, RidleyFireballFrame, RidleyFireballCue>[] Afterburn(K kind, C? spawn)
-    {
-        var steps = new List<AnimationProgramStep<RidleyFireballProgram, RidleyFireballFrame, RidleyFireballCue>> { Cue(C.ClearPreInstruction) };
-        for (int phase = 0; phase < AfterburnPoseCount; phase++)
+    internal static IReadOnlyDictionary<RidleyFireballSegment, Animation<RidleyFireballSegment>> StartingAt { get; } =
+        new Dictionary<RidleyFireballSegment, Animation<RidleyFireballSegment>>
         {
-            steps.Add(Show(new(kind, phase), AfterburnDuration));
-            if (phase == 0 && spawn is { } cue)
-                steps.Add(Cue(cue));
-        }
-        steps.Add(Cue(C.Delete));
-        steps.Add(AnimationProgramStep<RidleyFireballProgram, RidleyFireballFrame, RidleyFireballCue>.Hold);
-        return [.. steps];
-    }
+            [P.Fireball] = Animation<RidleyFireballSegment>.LeadingInto([Segments.Whole(P.Fireball)], [Segments.Whole(P.FireballFlight)]),
+            [P.AfterburnFinal] = new([Segments.Whole(P.AfterburnFinal), Segments.Whole(P.AfterburnPuff)], AnimationEnd.Holds),
+            [P.HorizontalCenter] = new([Segments.Whole(P.HorizontalCenter), Segments.Whole(P.AfterburnPuff)], AnimationEnd.Holds),
+            [P.VerticalCenter] = new([Segments.Whole(P.VerticalCenter), Segments.Whole(P.AfterburnPuff)], AnimationEnd.Holds),
+            [P.DirectionalAfterburn] = new([Segments.Whole(P.DirectionalAfterburn), Segments.Whole(P.AfterburnPuff)], AnimationEnd.Holds),
+        };
 
     /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> passes.</summary>
-    private static AnimationProgramStep<RidleyFireballProgram, RidleyFireballFrame, RidleyFireballCue> Show(RidleyFireballFrame frame, int duration) =>
-        AnimationProgramStep<RidleyFireballProgram, RidleyFireballFrame, RidleyFireballCue>.Show(frame, duration);
+    private static AnimationBeat<EnemyProjectileFrameId, RidleyFireballCue> Show(EnemyProjectileFrameId frame, int duration) =>
+        new AnimationBeat<EnemyProjectileFrameId, RidleyFireballCue>.Frame(frame, duration);
 
-    /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<RidleyFireballProgram, RidleyFireballFrame, RidleyFireballCue> Cue(RidleyFireballCue cue) =>
-        AnimationProgramStep<RidleyFireballProgram, RidleyFireballFrame, RidleyFireballCue>.Publish(cue);
-
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<RidleyFireballProgram, RidleyFireballFrame, RidleyFireballCue> GoTo(RidleyFireballProgram program) =>
-        AnimationProgramStep<RidleyFireballProgram, RidleyFireballFrame, RidleyFireballCue>.GoTo(program);
-
-    /// <summary>Runs on into <paramref name="program"/>, authored next.</summary>
-    private static AnimationProgramStep<RidleyFireballProgram, RidleyFireballFrame, RidleyFireballCue> FallInto(RidleyFireballProgram program) =>
-        AnimationProgramStep<RidleyFireballProgram, RidleyFireballFrame, RidleyFireballCue>.FallInto(program);
+    /// <summary>Raises <paramref name="cue"/>.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, RidleyFireballCue> Cue(RidleyFireballCue cue) =>
+        new AnimationBeat<EnemyProjectileFrameId, RidleyFireballCue>.Event(cue);
 }

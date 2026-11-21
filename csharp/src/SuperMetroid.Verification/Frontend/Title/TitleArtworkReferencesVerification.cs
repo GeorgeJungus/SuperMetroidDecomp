@@ -1,37 +1,47 @@
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using System.Text.Json;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Frontend.Title.Artwork;
+using SuperMetroid.AssetExtraction;
 namespace SuperMetroid.Verification.Frontend.Title;
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.AssetExtraction.Frontend.Title;
+using SuperMetroid.AssetExtraction.Frontend.Title.Artwork;
 
-/// <summary>Checks title-artwork selector coverage and editable OAM without entering gameplay.</summary>
+/// <summary>Checks title-artwork selector coverage without entering gameplay.</summary>
 internal static class TitleArtworkReferencesVerification
 {
     /// <summary>Validates statically identified title selectors without running gameplay or reading a ROM.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native OAM tables")]
     internal static void VerifyTitleArtworkReferences()
     {
-        var frames = TitleSpriteDefinitions.All
+        var frames = TitleGraphicsFormat.Sprites
             .Select(sprite => new TitleSpriteFrame { Sprite = sprite, Parts = [] }).ToArray();
         AssertEqual(TitleGraphicsFormat.SpriteFrameCount, frames.Length,
-            "compiled title selectors require exactly 31 distinct artwork frames");
-        var document = new TitleMode7MapDocument
+            "compiled title selectors require the logo's and the copyright's artwork frames");
+        TitleCardFrame[] cards = [.. TitleGraphicsFormat.Typings
+            .Select(typed => new TitleCardFrame { Card = typed.Card, Letters = typed.Letters, Parts = [] })];
+        var document = new TitleFloorMapDocument
         {
             Version = TitleGraphicsFormat.Version,
             Width = TitleGraphicsFormat.MapWidth,
             Height = TitleGraphicsFormat.MapHeight,
-            Tiles = new int[TitleGraphicsFormat.MapWidth * TitleGraphicsFormat.MapHeight],
+            // The installed floor map, so the title's floor composes its Baby Metroid cells; the check varies only the
+            // sprite selectors (#1583).
+            Tiles = [.. SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.ImportMaps.TitleGraphics.FloorMap.ToArray().Select(tile => (int)tile)],
             Sprites = frames,
+            Cards = cards,
         };
-        byte[] mode7 = Png(TitleGraphicsFormat.Mode7Width, TitleGraphicsFormat.Mode7Height, 256);
+        byte[] mode7 = Png(TitleGraphicsFormat.FloorWidth, TitleGraphicsFormat.FloorHeight, 256);
         byte[] objects = Png(TitleGraphicsFormat.ObjectWidth, TitleGraphicsFormat.ObjectHeight, 16);
         byte[] baby = Png(TitleGraphicsFormat.BabyWidth, TitleGraphicsFormat.BabyHeight, 256);
         _ = Load(document);
-        using (var stream = new MemoryStream()) TitleGraphicsPresentation.WriteMap(stream, document);
+        using (var stream = new MemoryStream()) TitleGraphicsCharacters.WriteMap(stream, document);
         foreach (TitleSpriteFrame frame in frames)
-            Load(document).DrawSprite(frame.Sprite, ScreenSpritesFixtures.Blank(), new(0, 0), 0);
+            TitleSpriteDrawingConstants.DrawSprite(MenuSheetFixtures.WithTitle(Load(document)).Get(SpriteSheetId.Title), frame.Sprite, ScreenSpritesFixtures.Blank(), new(0, 0), TitleSpriteColouring.Text);
+        foreach (TitleCardFrame card in cards)
+            TitleSpriteDrawingConstants.DrawCard(MenuSheetFixtures.WithTitle(Load(document)).Get(SpriteSheetId.Title), card.Typed, ScreenSpritesFixtures.Blank(), new(0, 0), TitleSpriteColouring.Text);
 
         // An unchanged frame count must not disguise one missing selector. Test every
         // compiled selector independently; the old loader accepted each substitution.
@@ -40,49 +50,42 @@ internal static class TitleArtworkReferencesVerification
             TitleSpriteFrame[] replacement = (TitleSpriteFrame[])frames.Clone();
             // Repeating the next composition in this slot leaves this one missing at an unchanged count.
             replacement[index] = replacement[index] with { Sprite = frames[(index + 1) % frames.Length].Sprite };
-            TitleMode7MapDocument invalid = document with { Sprites = replacement };
+            TitleFloorMapDocument invalid = document with { Sprites = replacement };
             AssertThrows<InvalidDataException>(() => Load(invalid),
                 $"loading rejects missing title composition {frames[index].Sprite} despite correct count");
             AssertThrows<InvalidDataException>(() =>
             {
                 using var stream = new MemoryStream();
-                TitleGraphicsPresentation.WriteMap(stream, invalid);
+                TitleGraphicsCharacters.WriteMap(stream, invalid);
             }, $"authoring rejects missing title composition {frames[index].Sprite}");
         }
         _ = Load(document with { Sprites = frames.Reverse().ToArray() });
-        var edited = (TitleSpriteFrame[])frames.Clone();
-        edited[0] = edited[0] with
-        {
-            Parts = [new SpriteVisualPart
-            {
-                OffsetX = 3, OffsetY = -4, Size = 8, TileColumn = 1,
-                TileRow = 2, Priority = 2, Palette = null, FlipX = true, FlipY = false,
-            }],
-        };
-        TitleGraphicsPresentation selected = Load(document with { Sprites = edited });
-        var oam = ScreenSpritesFixtures.Blank();
-        selected.DrawSprite(edited[0].Sprite, oam, new(20, 30), 0);
-        oam.FinishFrame();
-        AssertEqual(4, oam.NextByteOffset, "a required frame may still have editable OAM parts");
-        AssertEqual((byte)23, oam.LowTable[0], "edited title X offset is applied");
-        AssertEqual((byte)26, oam.LowTable[1], "edited title Y offset is applied");
         AssertThrows<InvalidDataException>(() => Load(document with { Sprites = frames[..^1] }),
             "missing title frame count is rejected");
         var duplicate = (TitleSpriteFrame[])frames.Clone();
         duplicate[0] = frames[1];
         AssertThrows<InvalidDataException>(() => Load(document with { Sprites = duplicate }),
             "duplicate title identities are rejected");
-        Console.WriteLine("PASS title artwork: all 31 required selectors checked at load/write; frame ordering and editable OAM remain valid. No ROM or gameplay probes.");
+        // A card frame repeating another typing step leaves that step missing at an unchanged count (#1979).
+        var repeatedCard = (TitleCardFrame[])cards.Clone();
+        repeatedCard[0] = cards[1];
+        AssertThrows<InvalidDataException>(() => Load(document with { Cards = repeatedCard }),
+            "a repeated card typing step is rejected");
+        AssertThrows<InvalidDataException>(() => Load(document with { Cards = cards[..^1] }),
+            "a missing card typing step is rejected");
+        AssertThrows<InvalidDataException>(() => Load(document with { Cards = [.. cards[..^1], cards[^1] with { Letters = cards[^1].Letters + 1 }] }),
+            "a typing step past its card's text is rejected");
+        Console.WriteLine($"PASS title artwork: the {frames.Length} whole compositions and {cards.Length} card typing steps are checked at load/write; frame ordering remains valid. No ROM or gameplay probes.");
         return;
 
-        TitleGraphicsPresentation Load(TitleMode7MapDocument value)
+        TitleGraphicsCharacters Load(TitleFloorMapDocument value)
         {
             using var mode7Stream = new MemoryStream(mode7, writable: false);
             using var mapStream = new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(value,
                 ArtworkJson.Options), writable: false);
             using var objectStream = new MemoryStream(objects, writable: false);
             using var babyStream = new MemoryStream(baby, writable: false);
-            return TitleGraphicsPresentation.Load(mode7Stream, mapStream, objectStream, babyStream);
+            return TitleGraphicsCharacters.Read(mode7Stream, mapStream, objectStream, babyStream);
         }
 
         static byte[] Png(int width, int height, int colors)

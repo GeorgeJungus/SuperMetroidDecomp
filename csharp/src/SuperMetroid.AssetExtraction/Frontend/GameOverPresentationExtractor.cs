@@ -1,11 +1,15 @@
-using SuperMetroid.Core;
-using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Frontend.GameOver;
 using SuperMetroid.Core.Frontend.Menus;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.Core;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Frontend.GameOver;
 using SuperMetroid.Core.Frontend.GameOver.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core.Map.Artwork;
+using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.AssetExtraction.Frontend.GameOver;
+using SuperMetroid.AssetExtraction.Frontend.GameOver.Artwork;
+using SuperMetroid.AssetExtraction.Frontend.Menus;
+using SuperMetroid.AssetExtraction.Frontend.Map;
 
 namespace SuperMetroid.AssetExtraction.Frontend;
 
@@ -13,7 +17,6 @@ namespace SuperMetroid.AssetExtraction.Frontend;
 /// Imports the game-over screen's presentation and verifies the compiled Baby animation
 /// dispatcher against the selected cartridge revision.
 /// </summary>
-[CpuBusBoundary("codec: ROM game-over screen tilemaps, palettes and Baby animation dispatcher → game-over presentation")]
 public static class GameOverPresentationExtractor
 {
     /// <summary>Imports game-over text, Baby and egg artwork, cursor frames, and Baby palettes after verifying the compiled native animation sequence.</summary>
@@ -27,95 +30,76 @@ public static class GameOverPresentationExtractor
         Ensure.NotNull(bus);
         VerifyCompiledAnimation(bus);
 
-        ushort[] tilemap = new ushort[GameOverPresentationDefinitions.TilemapCellCount];
-        Array.Fill(tilemap, GameOverRomData.BlankTile.Raw);
-        foreach (GameOverTextStream stream in GameOverRomData.Text.All)
+        ushort[] tilemap = new ushort[GameOverPageDefinitions.TilemapCellCount];
+        Array.Fill<ushort>(tilemap, GameOverPageDefinitions.BlankTile);
+        foreach (GameOverTextStream stream in GameOverTexts.All)
             LoadText(stream);
 
         var cells = new MapPresentationCell[tilemap.Length];
         for (int index = 0; index < tilemap.Length; index++)
-        {
-            var word = new SnesBgTilemapWord(tilemap[index]);
-            cells[index] = new()
-            {
-                TileColumn = word.CharacterIndex % MapTileAtlasFormat.TileColumns,
-                TileRow = word.CharacterIndex / MapTileAtlasFormat.TileColumns,
-                Palette = word.PaletteIndex,
-                Priority = word.HasPriority,
-                FlipX = word.FlipHorizontally,
-                FlipY = word.FlipVertically,
-            };
-        }
+            cells[index] = MapPresentationCell.Of(BackgroundTileWords.ToTile(tilemap[index]), MapTileAtlasFormat.TileColumns);
 
-        var sprites = new Dictionary<string, SpriteVisualPart[]>(StringComparer.Ordinal)
+        var sprites = new Dictionary<string, SpriteVisualPart[]>(StringComparer.Ordinal);
+        foreach (GameOverBabyFrame frame in GameOverSheetComposer.BabyFrames)
+            sprites.Add(GameOverPresentationNames.BabyFrameName(frame),
+                MenuSpriteExtractor.Read(bus, GameOverBabyAnimationDefinitions.Spritemaps.Word(frame)));
+        sprites.Add(GameOverPresentationDefinitions.EggFrame, MenuSpriteExtractor.Read(bus, GameOverSourceDefinitions.EggSpritemap));
+        foreach (MenuMissileFrame frame in MenuMissileAnimationDefinitions.Roll)
         {
-            [GameOverPresentationDefinitions.BabyFrameName(GameOverBabyFrame.Closed)] =
-                MenuSpriteExtractor.Read(bus,
-                    GameOverBabyAnimationDefinitions.NativeSpritemap(GameOverBabyFrame.Closed)),
-            [GameOverPresentationDefinitions.BabyFrameName(GameOverBabyFrame.Middle)] =
-                MenuSpriteExtractor.Read(bus,
-                    GameOverBabyAnimationDefinitions.NativeSpritemap(GameOverBabyFrame.Middle)),
-            [GameOverPresentationDefinitions.BabyFrameName(GameOverBabyFrame.Open)] =
-                MenuSpriteExtractor.Read(bus,
-                    GameOverBabyAnimationDefinitions.NativeSpritemap(GameOverBabyFrame.Open)),
-            [GameOverPresentationDefinitions.EggFrame] =
-                MenuSpriteExtractor.Read(bus, GameOverRomData.Sprites.EggSpritemap),
-        };
-        for (int frame = 0; frame < GameOverPresentationDefinitions.CursorFrameCount; frame++)
-        {
-            sprites.Add(GameOverPresentationDefinitions.CursorFrameName(frame),
-                MenuSpriteExtractor.Read(bus, MenuMissileAnimationDefinitions.SpritemapId(frame)));
+            sprites.Add(MenuMissileFrames.Name(frame),
+                MenuSpriteExtractor.Read(bus, MenuMissileSpritemaps.SpritemapId(frame)));
         }
 
         var palettes = new Dictionary<string, ushort[]>(StringComparer.Ordinal);
-        foreach (GameOverBabyPalette palette in Enum.GetValues<GameOverBabyPalette>())
+        foreach (GameOverBabyColouring palette in Enum.GetValues<GameOverBabyColouring>())
         {
-            var colors = new ushort[GameOverRomData.BabyAnimation.PaletteColorCount];
-            ushort pointer = GameOverBabyAnimationDefinitions.NativePalettePointer(palette);
+            var colors = new ushort[GameOverPresentationFormat.BabyPaletteColorCount];
+            int pointer = GameOverBabyAnimationDefinitions.PalettePointers.Word(palette);
             for (int color = 0; color < colors.Length; color++)
                 colors[color] = ReadBank82Word(unchecked((ushort)(pointer + color * 2)));
-            palettes.Add(GameOverPresentationDefinitions.BabyPaletteName(palette), colors);
+            palettes.Add(GameOverBabyPaletteNames.BabyPaletteName(palette), colors);
         }
 
         using var output = new MemoryStream();
-        GameOverPresentation.Write(output, new()
+        GameOverSourcePresentation.Write(output, new()
         {
-            Version = GameOverPresentationDefinitions.Version,
+            Version = GameOverPresentationFormat.Version,
             Tilemap = cells,
             Sprites = sprites,
             BabyPalettes = palettes,
-            BabyAnchor = new(GameOverRomData.Sprites.BabyX, GameOverRomData.Sprites.BabyY),
-            CursorX = GameOverRomData.Sprites.MissileX,
-            YesCursorY = GameOverRomData.Sprites.YesMissileY,
-            NoCursorY = GameOverRomData.Sprites.NoMissileY,
-            BabyPalette = GameOverRomData.Sprites.BabyPalette.PaletteIndex,
-            EggPalette = GameOverRomData.Sprites.EggPalette.PaletteIndex,
-            CursorPalette = MenuRenderDefinitions.ObjectPaletteBits >> 9,
-            CursorFrameDuration = MenuMissileAnimationDefinitions.FrameDuration,
+            BabyAnchor = new(GameOverSourceDefinitions.BabyX, GameOverSourceDefinitions.BabyY),
+            CursorX = GameOverSourceDefinitions.MissileX,
+            YesCursorY = GameOverSourceDefinitions.YesMissileY,
+            NoCursorY = GameOverSourceDefinitions.NoMissileY,
+            BabyPalette = GameOverSourceDefinitions.BabyPalette,
+            EggPalette = GameOverSourceDefinitions.EggPalette,
+            CursorPalette = MenuRenderDefinitions.ObjectPalette,
+            CursorFrameDuration = MenuAnimationTimings.MissileFrameDuration(bus),
         });
         return output.ToArray();
 
         void LoadText(GameOverTextStream stream)
         {
-            int destinationByteOffset = stream.DestinationByteOffset;
+            // The cartridge's load immediates name each element's first cell as a byte offset into the page's rows.
+            int destinationByteOffset = (stream.Origin.Y * GameOverPageDefinitions.TilemapWidth + stream.Origin.X) * sizeof(ushort);
             int initialColumn = destinationByteOffset;
-            int sourceAddress = GameOverRomData.TextBank | GameOverTextSources.Pointer(stream.Element);
+            int sourceAddress = GameOverSourceDefinitions.TextBank | GameOverTextSources.Pointer(stream.Element);
             while (true)
             {
-                ushort word = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), sourceAddress);
-                sourceAddress = GameOverRomData.TextBank | (SnesAddressMath.OffsetInBank(sourceAddress + 2));
-                if (Enum.IsDefined((GameOverTextControl)word))
+                int word = RomDataReader.ReadWordFixedBank(bus, sourceAddress);
+                sourceAddress = GameOverSourceDefinitions.TextBank | (SnesAddressMath.OffsetInBank(sourceAddress + 2));
+                if (GameOverSourceDefinitions.TextControls.TryGetValue(word, out GameOverTextControl control))
                 {
-                    switch ((GameOverTextControl)word)
+                    switch (control)
                     {
                         case GameOverTextControl.End:
                             return;
                         case GameOverTextControl.NextLine:
-                            initialColumn += GameOverRomData.TilemapRowByteCount;
+                            initialColumn += GameOverSourceDefinitions.TextRowBytes;
                             destinationByteOffset = initialColumn;
                             continue;
                         default:
-                            throw new InvalidOperationException($"Undefined {nameof(GameOverTextControl)} {word}.");
+                            throw new InvalidOperationException($"Undefined {nameof(GameOverTextControl)} {control}.");
                     }
                 }
 
@@ -123,58 +107,59 @@ public static class GameOverPresentationExtractor
                 if ((uint)wordIndex >= tilemap.Length)
                     throw new InvalidDataException(
                         $"Game-over text {stream.Description} escaped its 32x32 tilemap.");
-                tilemap[wordIndex] = word;
+                tilemap[wordIndex] = checked((ushort)word);
                 destinationByteOffset += sizeof(ushort);
             }
         }
 
-        ushort ReadBank82Word(ushort pointer) =>
-            RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), GameOverRomData.SpriteBank | pointer);
+        ushort ReadBank82Word(int pointer) =>
+            RomDataReader.ReadWordFixedBank(bus, GameOverSourceDefinitions.SpriteBank | pointer);
     }
 
-    /// <summary>Compares each Baby pose's duration, sprite, palette, sound handoff, and restart marker with the compiled dispatcher.</summary>
+    /// <summary>Compares each look of the Baby's animation, its duration, sprite and colours, its cries and its loop with the cartridge.</summary>
     /// <remarks>
-    /// Walks the cartridge's record stream from its first record alongside the compiled steps in play order: each
-    /// six-byte frame record is followed by the next record, or by a two-byte cry callback and then the next record.
+    /// Walks the cartridge's record stream from its first record alongside the animation's beats: each six-byte frame
+    /// record is followed by the next record, or by a two-byte cry callback and then the next record, and the last by the
+    /// restart marker.
     /// </remarks>
     private static void VerifyCompiledAnimation(ISnesAddressSpace bus)
     {
         const int FrameRecordBytes = 6;
         const int CryCallbackBytes = 2;
         int pointer = GameOverBabyAnimationDefinitions.FirstPointer;
-        foreach (GameOverBabyInstruction instruction in GameOverBabyAnimation.All)
+        IReadOnlyList<AnimationBeat<GameOverBabyLook, GameOverBabySound>> beats = GameOverBabyAnimation.Segments.Beats(GameOverBabySegment.Crying);
+        if (GameOverBabyAnimation.Playing.End is not AnimationEnd.Loop { Phase: 0 })
+            throw new InvalidDataException("The game-over Baby's animation does not start again after its last look.");
+        for (int beat = 0; beat < beats.Count; beat++)
         {
-            int address = GameOverRomData.SpriteBank | pointer;
-            ushort duration = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), address);
-            ushort sprite = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), address + 2);
-            ushort palette = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), address + 4);
-            if (duration != instruction.Duration ||
-                sprite != GameOverBabyAnimationDefinitions.NativeSpritemap(instruction.Frame) ||
-                palette != GameOverBabyAnimationDefinitions.NativePalettePointer(instruction.Palette))
+            if (beats[beat] is not AnimationBeat<GameOverBabyLook, GameOverBabySound>.Frame look)
+                throw new InvalidDataException($"Game-over Baby beat {beat} is a cry that follows no look.");
+            int address = GameOverSourceDefinitions.SpriteBank | pointer;
+            int duration = RomDataReader.ReadWordFixedBank(bus, address);
+            int sprite = RomDataReader.ReadWordFixedBank(bus, address + 2);
+            int palette = RomDataReader.ReadWordFixedBank(bus, address + 4);
+            if (duration != look.Duration ||
+                sprite != GameOverBabyAnimationDefinitions.Spritemaps.Word(look.Shown.Frame) ||
+                palette != GameOverBabyAnimationDefinitions.PalettePointers.Word(look.Shown.Colours))
                 throw new InvalidDataException(
-                    $"Compiled game-over Baby instruction $82:{pointer:X4} does not match the cartridge.");
+                    $"Game-over Baby look $82:{pointer:X4} does not match the cartridge.");
 
-            ushort nextWord = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), address + 6);
-            if (instruction.RestartAfter)
+            int nextWord = RomDataReader.ReadWordFixedBank(bus, address + 6);
+            pointer += FrameRecordBytes;
+            if (beat + 1 == beats.Count)
             {
-                if (nextWord != GameOverRomData.BabyAnimation.End)
+                if (nextWord != GameOverSourceDefinitions.BabyAnimationEnd)
                     throw new InvalidDataException(
-                        $"Game-over Baby instruction $82:{pointer:X4} lacks its native end marker.");
+                        $"Game-over Baby look $82:{pointer - FrameRecordBytes:X4} lacks its native end marker.");
             }
-            else if (instruction.SoundAfter != GameOverBabySound.None)
+            else if (beats[beat + 1] is AnimationBeat<GameOverBabyLook, GameOverBabySound>.Event cry)
             {
-                if (nextWord != GameOverBabyAnimationDefinitions.NativeSoundOpcode(instruction.SoundAfter) ||
-                    RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), address + 8) !=
-                    GameOverBabyAnimation.Get(instruction.NextStep).Duration)
+                if (nextWord != GameOverBabyAnimationDefinitions.CryCallbacks.Word(cry.Raised))
                     throw new InvalidDataException(
-                        $"Game-over Baby sound handoff at $82:{pointer:X4} does not match the cartridge.");
+                        $"Game-over Baby cry at $82:{pointer:X4} does not match the cartridge.");
+                pointer += CryCallbackBytes;
+                beat++;
             }
-            else if (nextWord != GameOverBabyAnimation.Get(instruction.NextStep).Duration)
-            {
-                throw new InvalidDataException(
-                    $"Game-over Baby next duration at $82:{pointer:X4} does not match the cartridge.");
-            }
-            pointer += FrameRecordBytes + (instruction.SoundAfter == GameOverBabySound.None ? 0 : CryCallbackBytes);
         }
     }
 }

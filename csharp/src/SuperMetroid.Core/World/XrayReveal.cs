@@ -1,56 +1,50 @@
-﻿using SuperMetroid.Core.Progression;
+using SuperMetroid.Core.Samus.Abilities.Artwork;
+using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Rooms.Backgrounds;
-using SuperMetroid.Core.Rooms.Plms;
 using SuperMetroid.Core.Samus.Abilities;
 
 namespace SuperMetroid.Core.World;
 
 /// <summary>
-/// X-ray reveal presentation: the revealed tilemap, built once from the room's level data and BG1 plane.
+/// What the X-ray reveals (#1431, #1514): the revealed blocks over the screen, built from the room's level data, its
+/// collectibles and the camera as they are when a frame shows them. Nothing is kept between frames: the reveal shows the
+/// room as it is.
 /// </summary>
 internal sealed class XrayReveal
 {
-    /// <summary>Supplies layer-one scroll and BG1 offsets for reveal placement.</summary>
+    /// <summary>Supplies the camera position, which places the reveal.</summary>
     private readonly BackgroundScrollState _backgroundScroll;
-    /// <summary>Supplies the active room, level, area, and X-ray pointer.</summary>
-    private readonly ActiveRoomState _room;
-    /// <summary>Supplies system flags that affect revealed overlays.</summary>
-    private readonly Bank80SystemState _system;
-    /// <summary>The session's BG tilemap staging; the frozen reveal map is built in its bytes (<c>$7E:4000</c>).</summary>
-    private readonly Bg2TilemapStaging _tilemapStaging;
-    /// <summary>The frozen reveal map; it is never rebuilt from later room or VRAM changes.</summary>
-    internal StagingWordView RevealTilemap => _tilemapStaging.TilemapWords;
+    /// <summary>Supplies the collected items, which uncollected-item overlays leave out.</summary>
+    private readonly SharedGameState _system;
 
-    /// <summary>Binds the gameplay owners used to construct the X-ray reveal.</summary>
-    internal XrayReveal(BackgroundScrollState backgroundScroll, ActiveRoomState room, Bank80SystemState system, Bg2TilemapStaging tilemapStaging)
+    /// <summary>Binds the gameplay owners the reveal is built from and the installation's reveal pictures.</summary>
+    internal XrayReveal(BackgroundScrollState backgroundScroll, SharedGameState system,
+        InstalledXrayReveals visuals)
     {
         _backgroundScroll = backgroundScroll;
-        _room = room;
         _system = system;
-        _tilemapStaging = tilemapStaging;
+        XrayRevealVisuals = Ensure.NotNull(visuals);
     }
-    /// <summary>Installed X-ray art, rebound by the host after debugger-state restore.</summary>
-    [field: NonSerialized]
-    public XrayRevealVisualCatalog? XrayRevealVisuals { get; set; }
+
+    /// <summary>The installed reveal pictures (#2290), which a host binding another installation's artwork replaces.</summary>
+    private InstalledXrayReveals XrayRevealVisuals { get; set; }
+
+    /// <summary>Replaces the reveal pictures with <paramref name="visuals"/>, as a host binding another installation's artwork does.</summary>
+    internal void Rebind(InstalledXrayReveals visuals) => XrayRevealVisuals = Ensure.NotNull(visuals);
 
     /// <summary>
-    /// Setup call four's reveal construction (<c>$91:CB8E</c>), run before the setup stage advances. The reveal map is
-    /// owned state, so state saves retain it and rendering never reruns game logic to synthesize a replacement. Its base
-    /// copy reads the BG1 plane the room shows from level data (#1351), where the cartridge read two BG1 screens back out
-    /// of VRAM on the two setup calls before; time is frozen across them.
+    /// The blocks the X-ray reveals now: the foreground's blocks the room shows from level data (#1351, #1431), the
+    /// terrain reveals, then the item and special-room overlays, placed over the room's own blocks. Building it reads the
+    /// room and changes nothing.
     /// </summary>
-    internal void BuildXrayRevealTilemap(IRoomPlms plms)
+    internal XrayRevealedBlocks Reveal(RoomScope room)
     {
-        var room = _room.ActiveRoom ?? throw new InvalidOperationException("X-ray setup has no room.");
-        var level = _room.LevelData ?? throw new InvalidOperationException("X-ray setup has no level data.");
-        Position16<RoomPixels> layer1 = _backgroundScroll.Layer1Position;
-        Position16<RoomPixels> bg1Scroll = layer1 + _backgroundScroll.Bg1Offset;
-        var bg1 = new RoomBackgroundLayer(level.ForegroundPlane, _backgroundScroll.Bg1Offset.AsBgPlaneOffset());
-        var map = XrayRevealTilemap.Build(level, bg1, bg1Scroll, layer1,
-            (byte)room.AreaIndex, XrayRevealVisuals);
-        XrayRevealOverlays.Apply(level, map, plms.CollectiblePlms.Collectibles, _system,
-            room.State.XrayOverlay, layer1, XrayRevealVisuals);
-        StagingWordView reveal = RevealTilemap;
-        for (int i = 0; i < map.Length; i++) reveal[i] = map[i];
+        Ensure.NotNull(room);
+        InstalledXrayReveals visuals = XrayRevealVisuals;
+        Position16<RoomPixels> foregroundPosition = _backgroundScroll.ForegroundPosition;
+        XrayRevealGrid blocks = XrayRevealMap.Build(room.LevelData, foregroundPosition, room.Room.Area, visuals);
+        XrayRevealOverlays.Apply(blocks, room.RoomObjects.CollectibleObjects.Collectibles, _system,
+            room.Room.State.XrayOverlay, foregroundPosition, visuals);
+        return new(XrayRevealMap.OriginOf(foregroundPosition), blocks);
     }
 }

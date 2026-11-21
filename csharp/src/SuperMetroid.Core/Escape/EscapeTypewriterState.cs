@@ -2,140 +2,113 @@ using SuperMetroid.Core.Escape.Artwork;
 
 namespace SuperMetroid.Core.Escape;
 
-/// <summary>Byte-oriented $A6:C2A7 text interpreter; each accepted call writes at most one glyph.</summary>
+/// <summary>Types the escape warning one character at a time; each accepted update types at most one glyph.</summary>
 public sealed class EscapeTypewriterState
 {
-    /// <summary>How many word addresses the destination counts through before it returns to zero.</summary>
-    private const int DestinationPeriod = 65536;
-    /// <summary>Complete tilemap word for A, including attributes applied to each written glyph.</summary>
-    private readonly SnesBgTilemapWord tileBase;
-    /// <summary>Rebound host text excluded from serialized interpreter state.</summary>
-    [NonSerialized] private EscapeTypewriterProgram? installedProgram;
+    /// <summary>The installed warning text the typewriter types.</summary>
+    private EscapeTypewriterMessage installedMessage;
 
-    /// <summary>Creates an unbound warning-text state retaining the native source identity; attach host text with <see cref="BindProgram"/> before interpreting it.</summary>
-    /// <param name="textAddress">Native 24-bit source address retained in <see cref="Pointer"/>; this constructor does not read cartridge memory.</param>
-    /// <param name="tileBase">Complete tilemap word for the letter A, including tile index and presentation attributes.</param>
-    public EscapeTypewriterState(int textAddress, ushort tileBase)
+    /// <summary>Creates a typewriter for <paramref name="message"/>, the installed text it types.</summary>
+    /// <param name="message">Installed Ceres or Zebes warning lines and their identity.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="message"/> is null.</exception>
+    public EscapeTypewriterState(EscapeTypewriterMessage message)
     {
-        Pointer = textAddress;
-        this.tileBase = new SnesBgTilemapWord(tileBase);
+        installedMessage = Ensure.NotNull(message);
+        MessageId = message.Id;
     }
 
-    /// <summary>Creates a warning-text state with its host program bound and its saved identity initialized from that program.</summary>
-    /// <param name="program">Installed Ceres or Zebes warning lines and their native source identity.</param>
-    /// <param name="tileBase">Complete tilemap word for the letter A, including tile index and presentation attributes.</param>
-    /// <exception cref="ArgumentNullException"><paramref name="program"/> is null.</exception>
-    public EscapeTypewriterState(EscapeTypewriterProgram program, ushort tileBase)
-        : this(Ensure.NotNull(program).SourceAddress, tileBase)
-    {
-        ProgramId = program.Id;
-        BindProgram(program);
-    }
-
-    /// <summary>Retained native text source address for compatibility watches; installed text advances the line and character cursors rather than this address.</summary>
-    public int Pointer { get; private set; }
     /// <summary>
-    /// VRAM word address of the next tilemap cell, 0 through 65535: reset at each line's first character and advanced
-    /// for both written glyphs and spaces, returning to zero after 65535 as the cartridge's word does.
+    /// The pixel of the layer the next character's top-left corner is typed at: reset to each line's start at its first
+    /// character and advanced right by a glyph's width for both written glyphs and spaces (#1406, #1514, #1601).
     /// </summary>
-    public int Destination { get; private set; }
-    /// <summary>Countdown reload in <see cref="Step"/> calls: zero, then the two-call character delay once the program starts.</summary>
-    public int Delay { get; private set; }
-    /// <summary>Calls still to skip before interpreting another character; a call that decrements it to zero still performs no character work.</summary>
-    public NativeCountdown DelayTimer { get; private set; }
-    /// <summary>Total non-space glyphs transferred to VRAM; spaces advance the destination but do not increment this count.</summary>
-    public int GlyphsWritten { get; private set; }
-    /// <summary>True after an eligible interpretation call passes the end of all lines; subsequent calls return completion without writing or requesting sound.</summary>
+    private Position16<PlanePixels> Corner { get; set; }
+    /// <summary>
+    /// The wait before the typewriter types again (#2368): none after its opening character, then
+    /// <see cref="EscapeTypewriterDefinitions.CharacterDelayFrames"/> after each later character.
+    /// </summary>
+    private readonly UpdateCountdown _characterWait = UpdateCountdown.Ended();
+    /// <summary>The updates that have typed a character, space or line end, and the one that found the warning complete.</summary>
+    private readonly ElapsedUpdates _typing = new();
+    /// <summary>Total non-space glyphs typed, whose count paces the clicks; spaces advance the typing position but are not counted.</summary>
+    private int _glyphsWritten;
+    /// <summary>True once an update ready to type passes the end of all lines; later updates report completion without typing or requesting a sound.</summary>
     public bool Completed { get; private set; }
-    /// <summary>One-call sound request raised after every second non-space glyph, cleared at the start of every <see cref="Step"/>; the caller selects the Ceres or Zebes click sound.</summary>
-    public bool ClickRequested { get; private set; }
-    /// <summary>Saved Ceres or Zebes program identity used to validate content rebinding; initially None for the native-address-only constructor.</summary>
-    public EscapeTypewriterProgramId ProgramId { get; private set; }
-    /// <summary>Zero-based installed line cursor; advances past exhausted lines on an eligible call and reaches the line count when interpretation completes.</summary>
-    public int ProgramLineIndex { get; private set; }
-    /// <summary>Zero-based next-character cursor within the current line, including spaces; resets to zero when the interpreter advances to another line.</summary>
-    public int ProgramCharacterIndex { get; private set; }
-    /// <summary>Whether the first eligible installed-program call has initialized the character delay; retained across host-content unbinding and restoration.</summary>
-    public bool ProgramStarted { get; private set; }
+    /// <summary>The Ceres or Zebes warning the typewriter types, which any text bound to it again must be.</summary>
+    public EscapeTypewriterMessageId MessageId { get; private set; }
+    /// <summary>The installed line being typed, from zero; moves past exhausted lines on an eligible update and reaches the line count when typing completes.</summary>
+    private int _lineIndex;
+    /// <summary>The next character to type in the current line, from zero, including spaces; resets to zero when the typewriter advances to another line.</summary>
+    private int _characterIndex;
 
-    /// <summary>Reattaches host content after debugger-state restoration.</summary>
-    public void BindProgram(EscapeTypewriterProgram program)
+    /// <summary>Binds the installed text of the warning the typewriter types, as when the host installs new text mid-warning.</summary>
+    /// <exception cref="InvalidDataException"><paramref name="message"/> is the other warning's text.</exception>
+    public void BindMessage(EscapeTypewriterMessage message)
     {
-        Ensure.NotNull(program);
-        if (ProgramId != EscapeTypewriterProgramId.None && ProgramId != program.Id)
+        Ensure.NotNull(message);
+        if (MessageId != message.Id)
             throw new InvalidDataException(
-                $"Cannot bind escape typewriter program {program.Id} to saved {ProgramId} state.");
-        ProgramId = program.Id;
-        installedProgram = program;
+                $"Cannot bind the {message.Id} escape warning to a typewriter typing the {MessageId} warning.");
+        installedMessage = message;
     }
 
-    /// <summary>Removes host content while retaining the saved program identity and cursor.</summary>
-    public void UnbindProgram() => installedProgram = null;
-
-    /// <summary>Advances the warning by one gameplay call, typing at most one glyph or consuming one space when the delay has expired.</summary>
-    /// <param name="glyph">Receives the glyph typed this call, for the owner to write over its background; null otherwise.</param>
-    /// <returns>True once all lines have been consumed; false during countdowns and character processing, including the final character's call.</returns>
-    /// <remarks>The timer reload uses the previous delay before first-start initialization, so the first two character calls are consecutive; later characters skip two intervening calls.</remarks>
-    /// <exception cref="InvalidOperationException">An eligible call requires text, but no host program is bound after construction or restoration.</exception>
-    public bool Step(out EscapeTypewriterGlyph? glyph)
+    /// <summary>Advances the warning by one gameplay update, typing at most one glyph or consuming one space when its wait is over.</summary>
+    /// <returns>
+    /// What the update did: typed nothing while waiting or on a space, typed a glyph for the owner to write over its
+    /// background, with the key click after every second glyph, or, once all lines have been typed, found the warning
+    /// complete. The update that types the final character is a typing update, not the completed one.
+    /// </returns>
+    /// <remarks>
+    /// The opening characters are typed on consecutive updates; each later character follows its predecessor after its
+    /// delay's updates that type nothing (<see cref="EscapeTypewriterDefinitions.UndelayedOpeningCharacters"/>,
+    /// <see cref="EscapeTypewriterDefinitions.CharacterDelayFrames"/>).
+    /// </remarks>
+    public EscapeTypewriterStep Step()
     {
-        ClickRequested = false;
-        glyph = null;
-        if (Completed) return true;
-        if (!DelayTimer.IsZero) { DelayTimer = DelayTimer.Decrement().Remaining; return false; }
-        EscapeTypewriterProgram program = installedProgram ??
-            throw new InvalidOperationException(
-                $"Escape typewriter program {ProgramId} was restored without host content rebind.");
-        return StepInstalled(program, out glyph);
-    }
-
-    /// <summary>Advances line and character cursors after the delay expires, consuming at most one character.</summary>
-    private bool StepInstalled(EscapeTypewriterProgram program, out EscapeTypewriterGlyph? glyph)
-    {
-        glyph = null;
-        DelayTimer = NativeCountdown.Start(Delay);
-        if (!ProgramStarted)
+        if (Completed) return EscapeTypewriterStep.Complete.Instance;
+        if (_characterWait.IsRunning)
         {
-            Delay = EscapeTypewriterDefinitions.CharacterDelayFrames;
-            ProgramStarted = true;
+            _characterWait.Count();
+            return EscapeTypewriterStep.NothingTyped.Instance;
         }
+        _characterWait.Restart(_typing.Age < EscapeTypewriterDefinitions.UndelayedOpeningCharacters
+            ? 0 : EscapeTypewriterDefinitions.CharacterDelayFrames);
+        _typing.Count();
+        return StepInstalled(installedMessage);
+    }
 
-        while (ProgramLineIndex < program.Lines.Count)
+    /// <summary>Moves on to the next line and character, consuming at most one character.</summary>
+    private EscapeTypewriterStep StepInstalled(EscapeTypewriterMessage message)
+    {
+        while (_lineIndex < message.Lines.Count)
         {
-            EscapeTypewriterLine line = program.Lines[ProgramLineIndex];
-            if (ProgramCharacterIndex >= line.Text.Length)
+            EscapeTypewriterLine line = message.Lines[_lineIndex];
+            if (_characterIndex >= line.Text.Length)
             {
-                ProgramLineIndex++;
-                ProgramCharacterIndex = 0;
+                _lineIndex++;
+                _characterIndex = 0;
                 continue;
             }
-            if (ProgramCharacterIndex == 0)
-                Destination = line.Destination;
-            byte character = (byte)line.Text[ProgramCharacterIndex++];
-            glyph = TypeCharacter(character);
-            return false;
+            if (_characterIndex == 0)
+                Corner = line.Start;
+            return TypeCharacter(line.Text[_characterIndex++]);
         }
-        return Completed = true;
+        Completed = true;
+        return EscapeTypewriterStep.Complete.Instance;
     }
 
-    /// <summary>Whether a line of <paramref name="length"/> glyphs written from <paramref name="destination"/> stays inside VRAM.</summary>
-    [PpuLayoutBoundary("codec: escape typewriter programs' native VRAM destinations")]
-    internal static bool LineFitsInVram(int destination, int length) =>
-        destination >= 0 && destination + length <= SnesVram.WordCount;
-
-    /// <summary>Types a non-space glyph, requests a click every second glyph, and advances the tilemap destination.</summary>
-    private EscapeTypewriterGlyph? TypeCharacter(byte character)
+    /// <summary>Types a non-space glyph, clicking every second glyph, and advances the typing position by a glyph's width.</summary>
+    private EscapeTypewriterStep TypeCharacter(char character)
     {
-        EscapeTypewriterGlyph? glyph = null;
-        if (character != (byte)' ')
+        EscapeTypewriterStep step = EscapeTypewriterStep.NothingTyped.Instance;
+        if (EscapeTypewriterGlyph.Types(character))
         {
-            if (character == (byte)'!') character = EscapeTypewriterRomData.ExclamationGlyph;
-            glyph = new(Destination, new SnesBgTilemapWord(unchecked((ushort)(tileBase.Raw + character - EscapeTypewriterRomData.FirstLetter))));
-            GlyphsWritten++;
-            ClickRequested = GlyphsWritten % 2 == 0;
+            var glyph = new EscapeTypewriterGlyph(Corner, EscapeTypewriterGlyph.PictureOf(MessageId, character));
+            _glyphsWritten++;
+            step = EscapeTypewriterDefinitions.GlyphClick.IsDue(_glyphsWritten)
+                ? new EscapeTypewriterStep.TypedWithClick(glyph)
+                : new EscapeTypewriterStep.Typed(glyph);
         }
-        Destination = (Destination + 1) % DestinationPeriod;
-        return glyph;
+        Corner += new Offset16<PlanePixels>(EscapeTypewriterDefinitions.GlyphAdvance, 0);
+        return step;
     }
-
 }

@@ -1,20 +1,20 @@
-﻿using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Skree.Artwork;
+using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Enemies.Drawing;
 
 namespace SuperMetroid.Core.Enemies.Skree;
 
-/// <summary>The Skree species owner: its per-room state, AI routines and the interactions it registers.</summary>
-internal sealed class SkreeBehavior : IEnemySpecies, IEnemyEntityFactory
+/// <summary>The Skree species owner: its per-room state, behaviour and the interactions it registers.</summary>
+[RoomLifetime]
+internal sealed class SkreeBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawnSettings>
 {
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Skree];
 
     /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new SkreeEntity(this, slot, common);
+    public EnemyOccupant Create(RoomEnemyOccupant occupant, EnemySpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) => EnemyOccupant.Running(new SkreeEntity(this, occupant, place, common));
 
     /// <summary>Queues the dive and floor-impact sound requests at their AI transitions.</summary>
     private readonly EnemyAudioQueue _audio;
@@ -33,166 +33,150 @@ internal sealed class SkreeBehavior : IEnemySpecies, IEnemyEntityFactory
         _projectiles = projectiles;
     }
 
-    /// <summary>Starts a Skree in its idle function and initial shared instruction list.</summary>
-    internal static void InitializeSkree(RoomEnemySlot slot)
+    /// <summary>Starts a Skree in its idle action and initial shared animation.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static SkreeEnemyState InitializeSkree()
     {
-        var state = new SkreeEnemyState
-        {
-            RequestedInstructionIndex = SkreeMetareeAnimationPhase.Idling,
-            InstalledInstructionIndex = SkreeMetareeAnimationPhase.Idling,
-            AttackReady = false,
-            Function = SkreeEnemyFunction.Idling,
-        };
-        slot.SetSpeciesState(state, state.ClearWithRecord);
-        state.Program = AnimationProgramCursor<SkreeMetareeProgram>.Start(SkreeMetareeProgram.SkreeIdling);
+        var state = new SkreeEnemyState(SkreeAction.Idling);
+        state.Playback = new(SkreeMetareeAnimations.StartingWith(SkreeMetareeSegment.SkreeIdling), AnimationPlace.StartOfAnimation);
+        return state;
     }
 
-    /// <summary>Winds up near Samus, dives when the instruction callback is ready, then burrows after floor contact.</summary>
-    internal void RunSkreeMain(RoomEnemySlot slot, SamusState? samus, RoomLevelData? level)
+    /// <summary>Winds up near Samus, dives when the wind-up cue is ready, then burrows after floor contact.</summary>
+    private void RunSkreeMain(RoomEnemyOccupant occupant, RoomEnemyPlace place, SkreeEnemyState state, SamusState samus, RoomLevelData level)
     {
-        if (samus is null)
-            throw new InvalidOperationException("Skree AI requires the active Samus actor.");
-        SkreeEnemyState state = slot.RequireSpeciesState<SkreeEnemyState>();
-        switch (state.Function)
+        switch (state.Action)
         {
-            case SkreeEnemyFunction.Idling:
-                if (Math.Abs(unchecked((short)(slot.Position.X.Whole - samus.Position.X.Whole))) < 48)
+            case SkreeAction.Idling:
+                if (Math.Abs(place.Position.X.Whole - samus.Position.X.Whole) < SkreeMotionDefinitions.WindUpDistance)
                 {
-                    state.RequestedInstructionIndex =
-                        SkreeMetareeAnimationPhase.PreparingAttack;
-                    InstallRequestedSkreeInstruction(slot, state);
-                    state.Function = SkreeEnemyFunction.PreparingAttack;
+                    StartSkreeAnimation(place, state, SkreeMetareeSegment.SkreePreparingAttack);
+                    state.Action = SkreeAction.PreparingAttack;
                 }
                 return;
 
-            case SkreeEnemyFunction.PreparingAttack:
-                if (!state.AttackReady)
-                    return;
-                state.AttackReady = false;
-                state.RequestedInstructionIndex = SkreeMetareeAnimationPhase.Diving;
-                InstallRequestedSkreeInstruction(slot, state);
-                state.Function = SkreeEnemyFunction.Diving;
-                // `$A3:C70F` queues library-two sound $5B on the exact frame the wind-up
-                // instruction releases the dive. Publishing it as a frame event retains
-                // native timing without coupling enemy AI to a particular audio backend.
-                _audio.QueueEnemySound(SoundEffectLibrary2Sounds.SkreeDive, maximumQueued: 6);
+            case SkreeAction.PreparingAttack:
                 return;
 
-            case SkreeEnemyFunction.Diving:
-                if (level is null)
-                    throw new InvalidOperationException("Skree dive collision requires room level data.");
-                RunSkreeDive(slot, state, samus, level);
+            case SkreeAction.AttackReady:
+                StartSkreeAnimation(place, state, SkreeMetareeSegment.SkreeDiving);
+                state.Action = SkreeAction.Diving;
+                // The dive screeches on the update the wind-up releases it.
+                _audio.QueueEnemySound(EnemySound.DiveScreech, priority: SoundRequestPriority.Normal);
                 return;
 
-            case SkreeEnemyFunction.Burrowing:
-                RunSkreeBurrow(slot, state);
+            case SkreeAction.Diving:
+                RunSkreeDive(place, state, samus, level);
+                return;
+
+            case SkreeAction.Burrowing:
+                RunSkreeBurrow(occupant, place, state);
                 return;
 
             default:
                 throw new InvalidDataException(
-                    $"Skree function {state.Function?.ToString() ?? "none"} is not translated.");
+                    $"Skree has no behaviour for action {state.Action}.");
         }
     }
 
-    /// <summary>Moves six pixels downward and one toward Samus until the downward solid-block probe starts burrowing.</summary>
+    /// <summary>Moves downward by <see cref="SkreeMotionDefinitions.DiveStep"/> and toward Samus by <see cref="SkreeMotionDefinitions.DiveDrift"/> until the downward solid-block probe starts burrowing.</summary>
     private void RunSkreeDive(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         SkreeEnemyState state,
         SamusState samus,
         RoomLevelData level)
     {
-        // The USA/Japan build reloads 21 every airborne frame. It becomes the complete
-        // burrow lifetime only on the frame whose six-pixel downward probe collides.
-        state.BurrowTimer = NativeCountdown.Start(21);
-        slot.Properties = slot.Properties.WithFamilyData((byte)(slot.Properties.FamilyData | 3));
-        if (EnemyTerrain.EnemyHasSolidHighBitBelow(level, slot, 6 << 16))
+        if (EnemyTerrain.EnemyMeetsAttachmentBlockBelow(level, place, SignedSixteenSixteen.FromWholePixels(SkreeMotionDefinitions.DiveStep)))
         {
-            slot.InstructionTimer = NativeCountdown.Start(1);
-            slot.Timer = NativeCountdown.Start(0);
-            state.Function = SkreeEnemyFunction.Burrowing;
-            // The floor collision has its own distinct impact/burrow request at `$A3:C771`.
-            _audio.QueueEnemySound(SoundEffectLibrary2Sounds.SkreeBurrow, maximumQueued: 6);
+            place.AnimationClock.Restart();
+            state.BurrowTimer = UpdateCountdown.For(SkreeMotionDefinitions.BurrowDuration);
+            state.Action = SkreeAction.Burrowing;
+            // The floor collision has its own distinct impact/burrow request.
+            _audio.QueueEnemySound(EnemySound.Burrow, priority: SoundRequestPriority.Normal);
             return;
         }
 
-        slot.Position = slot.Position.WithWholeY(unchecked((ushort)(slot.Position.Y.Whole + 6)));
-        slot.Position = slot.Position.WithWholeX(unchecked((ushort)(slot.Position.X.Whole +
-            (unchecked((short)(slot.Position.X.Whole - samus.Position.X.Whole)) >= 0 ? -1 : 1))));
+        // The probe above ends the dive before a step would take the Skree past the room's bottom row, and each step
+        // drifts it a pixel toward Samus, so the dive stays in the room.
+        place.Position = place.Position.WithWholeY(place.Position.Y.Whole + SkreeMotionDefinitions.DiveStep);
+        place.Position = place.Position.WithWholeX(place.Position.X.Whole +
+            SkreeMotionDefinitions.DiveDrift.Toward(place.Position.X.Whole >= samus.Position.X.Whole ? HorizontalDirection.Left : HorizontalDirection.Right));
     }
 
-    /// <summary>Advances the 21-frame burrow, spawning debris at eight and deleting the slot at zero.</summary>
-    private void RunSkreeBurrow(RoomEnemySlot slot, SkreeEnemyState state)
+    /// <summary>Advances the burrow (<see cref="SkreeMotionDefinitions.BurrowDuration"/>), spawning debris at <see cref="SkreeMotionDefinitions.DebrisBurstAt"/> and deleting the place at zero.</summary>
+    private void RunSkreeBurrow(RoomEnemyOccupant occupant, RoomEnemyPlace place, SkreeEnemyState state)
     {
-        state.BurrowTimer = state.BurrowTimer.Decrement().Remaining;
-        if (state.BurrowTimer.IsZero)
+        if (state.BurrowTimer.StepEnds())
         {
-            slot.PaletteIndex = EnemyPaletteBits.Palette5;
-            slot.VramTilesIndex = 0;
-            slot.Properties = slot.Properties.With(EnemyProperties.Deleted);
+            place.Presence = place.Presence.With(EnemyPresence.Deleted);
             return;
         }
 
-        if (state.BurrowTimer.RawValue == 8)
-            _projectiles.SpawnSkreeParticleBurst(slot);
-        slot.Position = slot.Position.WithWholeY(unchecked((ushort)(slot.Position.Y.Whole + 1)));
+        if (state.BurrowTimer.UpdatesLeft == SkreeMotionDefinitions.DebrisBurstAt)
+            SkreeMetareeParticles.SpawnBurst(_projectiles, occupant, place, SkreeMetareeParticleSegment.Skree);
+        place.Position = place.Position.WithWholeY(place.Position.Y.Whole + SkreeMotionDefinitions.BurrowSink);
     }
 
-    /// <summary>Changes the Skree phase list only when requested and installed phases differ.</summary>
-    internal static void InstallRequestedSkreeInstruction(
-        RoomEnemySlot slot,
-        SkreeEnemyState state)
-    {
-        if (state.RequestedInstructionIndex == state.InstalledInstructionIndex)
-            return;
+    /// <summary>Starts <paramref name="animation"/> unless it is the one playing, which keeps playing (#2145).</summary>
+    private static void StartSkreeAnimation(
+        RoomEnemyPlace place,
+        SkreeEnemyState state,
+        SkreeMetareeSegment animation) =>
+        state.Playback = EnemyAnimationPlayback.StartUnlessPlaying(place, state.Playback, SkreeMetareeAnimations.StartingWith(animation));
 
-        state.InstalledInstructionIndex = state.RequestedInstructionIndex;
-        state.Program = AnimationProgramCursor<SkreeMetareeProgram>.Start(SkreeMetareeAnimationDefinitions.SkreeProgram(
-            state.RequestedInstructionIndex));
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-    }
-
-    /// <summary>Ports Skree's main AI.</summary>
-    internal void RunSkreeMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
+    /// <summary>Runs Skree's main AI.</summary>
+    internal void RunSkreeMainAi(RoomEnemyOccupant occupant, RoomEnemyPlace place, SkreeEnemyState skreeEnemyState, IEnemyAiFrame frame)
     {
-        RunSkreeMain(slot, frame.Samus, frame.Level);
+        RunSkreeMain(occupant, place, skreeEnemyState, frame.Samus, frame.Level);
     }
 
     /// <summary>Advances Skree's typed animation.</summary>
-    internal static void AdvanceSkreeTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
-        EnemyProgramAnimation.Advance(slot, SkreeMetareeAnimations.Programs, SkreeMetareeFrameDefinitions.ShownFrames.Of,
-            static (SkreeEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor,
-            (state, cue, _) => SkreeMetareeCues.Apply(slot, cue, () => state.AttackReady = true));
+    internal static void AdvanceSkreeTypedAnimation(RoomEnemyPlace place, SkreeEnemyState skreeEnemyState) =>
+        EnemyAnimationPlayback.Advance(place, skreeEnemyState, SkreeMetareeAnimations.Segments,
+            static (SkreeEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback,
+            (state, cue) =>
+            {
+                SkreeMetareeCues.Apply(place, cue, () => ReadySkreeAttack(state));
+                return null;
+            });
+
+    /// <summary>
+    /// The wind-up's finishing cue (#2450): the dive is ready, and the Skree starts it on its next update.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The Skree is not winding up.</exception>
+    private static void ReadySkreeAttack(SkreeEnemyState state)
+    {
+        if (state.Action != SkreeAction.PreparingAttack)
+            throw new InvalidOperationException($"A Skree's dive was readied while it was {state.Action}.");
+        state.Action = SkreeAction.AttackReady;
+    }
 
 
     /// <summary>Spawns Skree's four debris actors before generic death processing of a lethal shot.</summary>
-    /// <remarks>$A3:C7F5 adds Skree's four debris actors after the shared normal shot handler reports death, before the
-    /// common death animation releases the enemy slot.</remarks>
-    internal void RegisterSkreeShotReactions(EnemySharedReactions table)
+    /// <remarks>The Skree's shot reaction adds its four debris actors after the shared normal shot response reports death, before the
+    /// common death animation releases the enemy place.</remarks>
+    /// <param name="skree">The Skree the reaction is built for, whose sheet the objects it spawns draw from.</param>
+    internal EnemyShotReaction SkreeShotReaction(RoomEnemyOccupant skree) => new()
     {
-        table.AddShot(new EnemyShotReaction(enemy => enemy.EnemyDefinitionPointer == EnemyDefinitionId.Skree &&
-                                                     EnemyCollision.ShotAi(enemy) == EnemyInteractionCallback.SkreeShot)
-        {
-            BeforeGenericDeath = c => _projectiles.SpawnSkreeParticleBurst(c.Enemy),
-        });
-    }
+        // Skree's shot reaction runs the common damage without the hit burst.
+        ShowsHitBurst = EnemyShotReaction.NeverShowsHitBurst,
+        Lethal = new EnemyShotLethal.AfterStage(c => SkreeMetareeParticles.SpawnBurst(_projectiles, skree, c.Enemy, SkreeMetareeParticleSegment.Skree)),
+    };
 
-    /// <summary>Handles lethal bombs with Skree's particle burst and death variant zero after the shared hit path.</summary>
-    /// <remarks>Skree's callback owns its four-piece burst and death animation because it called
-    /// `NormalEnemyShotAiSkipDeathAnim`. A normal bomb selects death variant zero (only missiles select two).</remarks>
-    internal void RegisterSkreeBombReactions(EnemySharedReactions table)
+    /// <summary>Handles lethal bombs with Skree's particle burst and its ordinary death after the shared hit path.</summary>
+    /// <remarks>Skree's bomb reaction spawns its four-piece burst and starts its death itself, after the common bomb damage,
+    /// which starts no death for it. A normal bomb gives the ordinary death; only missiles give another.</remarks>
+    /// <param name="skree">The Skree the reaction is built for, whose sheet the objects it spawns draw from.</param>
+    internal EnemyBombReaction SkreeBombReaction(RoomEnemyOccupant skree) => new()
     {
-        table.AddBombCommon(new EnemyBombReaction(c => c.Enemy.EnemyDefinitionPointer == EnemyDefinitionId.Skree &&
-                                                       c.SelectedShotAi == EnemyInteractionCallback.SkreeShot)
+        RunsGenericDeath = false,
+        ShowsHitBurst = EnemyBombReaction.NeverShowsHitBurst,
+        AfterCommon = c =>
         {
-            RunsGenericDeath = false,
-            AfterCommon = c =>
-            {
-                if (c.Enemy.Health != 0)
-                    return;
-                _projectiles.SpawnSkreeParticleBurst(c.Enemy);
-                _deathsAndDrops.StartGenericEnemyDeath(c.Enemy, deathAnimation: 0);
-            },
-        });
-    }
+            if (c.Enemy.Health != 0)
+                return;
+            SkreeMetareeParticles.SpawnBurst(_projectiles, skree, c.Enemy, SkreeMetareeParticleSegment.Skree);
+            _deathsAndDrops.StartGenericEnemyDeath(c.Occupant, EnemyDeathExplosion.Small, c.Samus);
+        },
+    };
 }

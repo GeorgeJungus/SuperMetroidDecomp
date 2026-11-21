@@ -11,9 +11,9 @@ namespace SuperMetroid.Core.Bosses.MotherBrain;
 internal sealed record MotherBrainRainbowAndDeathDependencies
 {
     /// <summary>The enemy pass's results, which this behavior writes.</summary>
-    public required BossFrameResultBuilder FrameResults { get; init; }
+    public required EnemyPassEvents PassEvents { get; init; }
 
-    /// <summary>Provides room scratch memory, tiles, palette state, and effects used by the encounter.</summary>
+    /// <summary>Provides room services, pictures, colour state, and effects used by the encounter.</summary>
     public required EnemyRoomBinding Room { get; init; }
 
     /// <summary>Owns the bombs, glass, beams, turrets, and other encounter projectiles.</summary>
@@ -25,10 +25,10 @@ internal sealed record MotherBrainRainbowAndDeathDependencies
     /// <summary>Queues the encounter's music and sound effects in enemy update order.</summary>
     public required EnemyAudioQueue Audio { get; init; }
 
-    /// <summary>Draws encounter artwork and applies installed palette data.</summary>
+    /// <summary>Draws encounter artwork and applies installed colours.</summary>
     public required EnemyPresentation Presentation { get; init; }
 
-    /// <summary>Supplies Samus and camera state for the current enemy frame.</summary>
+    /// <summary>The current enemy pass's clocks and flags.</summary>
     public required EnemyFrameContext FrameContext { get; init; }
 
     /// <summary>Holds the shared body/head state for the current Mother Brain room.</summary>
@@ -40,7 +40,7 @@ internal sealed record MotherBrainRainbowAndDeathDependencies
     /// <summary>Mother Brain's projectiles: bombs, onion rings, drool, lasers, hand beams, turret shots and the tank's glass.</summary>
     public required MotherBrainProjectiles ProjectileAttacks { get; init; }
 
-    /// <summary>Mother Brain's state lookups, body and brain program setters, timers and PLM requests.</summary>
+    /// <summary>Mother Brain's state lookups, body and brain animation setters, timers and room-object requests.</summary>
     public required MotherBrainEncounterAccess Access { get; init; }
 
     /// <summary>The session's installed boss artwork.</summary>

@@ -1,5 +1,6 @@
 ﻿using SuperMetroid.Core.Enemies.Atomic.Artwork;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Atomic;
 
@@ -7,8 +8,8 @@ namespace SuperMetroid.Core.Enemies.Atomic;
 internal static class AtomicAnimationsConstants
 {
     /// <summary>The spritemaps <paramref name="programs"/> show, in authored order with repeats.</summary>
-    internal static IEnumerable<ushort> Spritemaps(params AtomicProgram[] programs) =>
-        programs.SelectMany(program => AtomicAnimations.Programs.Steps(program))
-            .OfType<AnimationProgramStep<AtomicProgram, AtomicFrame, NoAnimationCue>.ShowStep>()
-            .Select(step => AtomicFrameToolingDefinitions.Spritemap(step.Frame));
+    internal static IEnumerable<ushort> Spritemaps(params AtomicSegment[] programs) =>
+        programs.SelectMany(program => AtomicAnimations.Segments.Beats(program))
+            .OfType<AnimationBeat<EnemyFrameId, NoAnimationCue>.Frame>()
+            .Select(frame => AtomicFrameToolingDefinitions.Spritemap(frame.Shown));
 }

@@ -1,13 +1,12 @@
 using SuperMetroid.AssetExtraction.Enemies;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Enemies.Crawlers;
 using SuperMetroid.Core.Enemies.Crawlers.Artwork;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies.Crawlers;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -16,68 +15,62 @@ using SuperMetroid.Core.World;
 internal static class CrawlerBehaviorVerification
 {
     /// <summary>
-    /// For every crawler family and surface, the real initializer starts that surface's animation; its first step
-    /// installs the movement function (vertical crawling on the side walls, horizontal on floors and ceilings, with the
-    /// orange Zoomer's own functions) and its poses then loop on time. Every pose has installed artwork when supplied.
+    /// For every crawler family and surface, the real initializer starts that surface's animation and settles the
+    /// crawler into the crawl that surface sets (vertical crawling on the side walls, horizontal on floors and ceilings,
+    /// with the orange Zoomer's own crawls), and its poses loop on time. Every pose has installed artwork when supplied.
     /// </summary>
-    internal static void VerifyCrawlerBehavior(InstalledEnemyArtwork? artwork = null)
+    internal static void VerifyCrawlerBehavior(ImportEnemyArtwork? artwork = null)
     {
         CrawlerBehaviorFamily[] families =
         [
-            new CrawlerBehaviorFamily(CrawlerAnimationFamily.Shared, EnemyDefinitionId.Zoomer, null),
-            new CrawlerBehaviorFamily(CrawlerAnimationFamily.Viola, EnemyDefinitionId.Viola, 6),
-            new CrawlerBehaviorFamily(CrawlerAnimationFamily.Sciser, EnemyDefinitionId.Sciser, 8),
-            new CrawlerBehaviorFamily(CrawlerAnimationFamily.Zero, EnemyDefinitionId.Zero, 10),
-            new CrawlerBehaviorFamily(CrawlerAnimationFamily.HZoomer, EnemyDefinitionId.HZoomer, null),
+            new CrawlerBehaviorFamily(CrawlerAnimationFamily.Shared, EnemyDefinitionId.Zoomer),
+            new CrawlerBehaviorFamily(CrawlerAnimationFamily.Viola, EnemyDefinitionId.Viola),
+            new CrawlerBehaviorFamily(CrawlerAnimationFamily.Sciser, EnemyDefinitionId.Sciser),
+            new CrawlerBehaviorFamily(CrawlerAnimationFamily.Zero, EnemyDefinitionId.Zero),
+            new CrawlerBehaviorFamily(CrawlerAnimationFamily.Shared, EnemyDefinitionId.OrangeZoomer),
         ];
-        foreach ((CrawlerAnimationFamily family, EnemyDefinitionId definition, ushort? speciesOffset) in families)
+        foreach ((CrawlerAnimationFamily family, EnemyDefinitionId definition) in families)
         foreach (CrawlerSurfaceOrientation orientation in Enum.GetValues<CrawlerSurfaceOrientation>())
         {
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = artwork?.Enemies, BossArtwork = artwork?.Bosses, AreaArtwork = artwork?.Areas };
-            RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-            slot.Bind(definition, slot.Definition);
-            slot.Bind(slot.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = CrawlerFrameToolingDefinitions.Bank });
-            // The population parameter, read before initialization, selects the surface; InitAI_Viola reads the property bits.
-            slot.CurrentInstruction = (ushort)orientation;
+            var enemies = EnemySystemFixtures.New((artwork is null ? EnemySessionFixtures.WithInstalledServices() : EnemySessionFixtures.WithInstalledServices(artwork.Enemies)), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, installedBosses: artwork?.Bosses);
+            RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+            place.Bind(definition, place.KeptDefinition);
+            place.Bind(place.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
+            // The population entry names the surface; InitAI_Viola reads its block side instead.
             if (family == CrawlerAnimationFamily.Viola)
-                slot.Properties = EnemyPropertyWord.FromNativeWord((ushort)orientation);
-            if (family == CrawlerAnimationFamily.HZoomer)
-                CrawlersBehavior.InitializeHZoomer(slot);
+                place.SetSpawnSettings(new ViolaSpawnSettings(orientation, CrawlSpeed: new SignedEightEight(CrawlerSpeeds.ForParameter(0))));
             else
-                CrawlersBehavior.InitializeCrawler(slot, family, speciesOffset);
+                place.SetSpawnSettings(new CrawlerSpawnSettings(orientation, CrawlerSurfaceOrientation.OnLeftWall, CrawlSpeed: new SignedEightEight(CrawlerSpeeds.ForParameter(0))));
+            if (definition == EnemyDefinitionId.OrangeZoomer)
+                CrawlersBehavior.InitializeOrangeZoomer(place.HeldOccupant().SpawnSettings<OrangeZoomerSpawnSettings>(), place);
+            else
+                CrawlersBehavior.InitializeCrawler(place.HeldOccupant().SpawnSettings<CrawlerSpawnSettings>(), place, family);
             CrawlerEnemyState state = enemies.CrawlerStates[0] ?? throw new InvalidOperationException("The crawler has no state.");
-            CrawlerProgram program = CrawlerAnimationDefinitions.InitialProgram(family, orientation);
+            CrawlerSegment program = CrawlerSurfaceAnimations.AnimationFor(family, orientation);
             string context = $"{family} {orientation}";
-            AssertEqual(AnimationProgramCursor<CrawlerProgram>.Start(program), state.Program, $"{context} starts its surface animation");
+            AssertEqual(new AnimationPlayback<CrawlerSegment>(CrawlerAnimations.StartingWith(program), AnimationPlace.StartOfAnimation), state.Playback, $"{context} starts its surface animation");
 
-            CrawlerProgram loop = CrawlerAnimations.Programs.Steps(program)
-                .Select(step => step switch
-                {
-                    AnimationProgramStep<CrawlerProgram, CrawlerFrame, CrawlerCue>.FallIntoStep fallInto => (CrawlerProgram?)fallInto.Target,
-                    AnimationProgramStep<CrawlerProgram, CrawlerFrame, CrawlerCue>.GoToStep goTo => goTo.Target,
-                    _ => null,
-                })
-                .Single(target => target is not null) ?? throw new InvalidOperationException("A crawler loop names its target.");
-            AssertEqual(EnemyInstructionRunner.ExpectedLoop(CrawlerAnimations.Programs, loop, CrawlerFrameDefinitions.Spritemap),
-                EnemyInstructionRunner.ShownFrames(slot, EnemyInstructionRunner.LoopUpdates(CrawlerAnimations.Programs, loop)), $"{context} loop");
-            bool sideWall = orientation is CrawlerSurfaceOrientation.UpsideRight or CrawlerSurfaceOrientation.UpsideLeft;
-            CrawlerEnemyFunction expected = family == CrawlerAnimationFamily.HZoomer
-                ? sideWall ? CrawlerEnemyFunction.HZoomerCrawlingVertically : CrawlerEnemyFunction.HZoomerCrawlingHorizontally
-                : sideWall ? CrawlerEnemyFunction.CrawlingVertically : CrawlerEnemyFunction.CrawlingHorizontally;
-            AssertEqual(expected, state.Function, $"{context} installs its movement function");
+            // The surface animation runs on into the loop it then repeats.
+            CrawlerSegment loop = CrawlerAnimations.StartingWith(program).Phases[^1].Segment;
+            AssertEqual(EnemyInstructionRunner.ExpectedLoop(CrawlerAnimations.Segments, loop, CrawlerFrameToolingDefinitions.Spritemap),
+                EnemyInstructionRunner.ShownFrames(place, EnemyInstructionRunner.LoopUpdates(CrawlerAnimations.Segments, loop)), $"{context} loop");
+            bool sideWall = orientation is CrawlerSurfaceOrientation.OnLeftWall or CrawlerSurfaceOrientation.OnRightWall;
+            CrawlerAction expected = sideWall ? CrawlerAction.CrawlingVertically : CrawlerAction.CrawlingHorizontally;
+            AssertEqual<CrawlerAction?>(CrawlerAction.Settling, state.Action, $"{context} settles first");
+            AssertEqual(expected, CrawlersBehavior.CrawlActionOn(state), $"{context} settles into its surface's crawl");
             if (artwork is not null)
-                foreach (ushort pose in CrawlerAnimations.Spritemaps(loop))
+                foreach (ushort pose in CrawlerAnimationsConstants.Spritemaps(loop))
                     AssertTrue((artwork.Enemies.Spritemaps ?? throw new InvalidOperationException("Verification requires installed spritemaps.")).TryGet(CrawlerFrameToolingDefinitions.Bank, pose, out _),
                         $"{context} pose ${pose:X4} has installed artwork");
         }
-        Console.WriteLine("  Crawler behavior: all five families' four surfaces start, install their movement functions and loop on time.");
+        Console.WriteLine("  Crawler behavior: all four families' four surfaces, the orange Zoomer's with its own setup, start, settle into their crawls and loop on time.");
     }
 
     /// <summary>Runs the crawler behavior check and the program oracle against the local retail cartridge.</summary>
     [VerificationCommand("--crawler-instruction-programs")]
     internal static int CrawlerBehaviorCommand()
     {
-        SuperMetroidAddressSpace rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        CartridgeImportAddressSpace rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         Suite(nameof(VerifyCrawlerBehavior), () => VerifyCrawlerBehavior());
         Suite(nameof(CrawlerAnimationsVerification.VerifyCrawlerAnimations), () => CrawlerAnimationsVerification.VerifyCrawlerAnimations(rom));
         return 0;

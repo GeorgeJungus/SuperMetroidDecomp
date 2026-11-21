@@ -1,8 +1,9 @@
+using SuperMetroid.Core;
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Samus.Drawing;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Frontend;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Runtime;
 using SuperMetroid.Core.Fx;
@@ -15,65 +16,95 @@ using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Samus.Abilities;
 
 using SuperMetroid.Verification.Harness;
-/// <summary>Checks X-ray color math in a room without visible layer-three FX.</summary>
+using SuperMetroid.TestSupport.FrameRendering;
+using SuperMetroid.Core.Compatibility;
+/// <summary>Checks X-ray color math in a room without a visible room effect.</summary>
 internal static class XrayNoFxDarkeningVerification
 {
-    /// <summary>Confirms opaque BG3 halving, transparent fixed-color fallback, and Fireflea subtraction.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots, native VRAM words")]
+    /// <summary>Confirms the fixed colour adds without halving where no effect lies behind, and Fireflea subtraction.</summary>
     internal static void VerifyXrayNoFxDarkening()
     {
-        var game=new SuperMetroidGame(new SuperMetroid.Core.Saves.SaveSlotStore());
+        var game=SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.CreateGame(new SuperMetroid.Core.Saves.SaveSlotStore(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps));
         InstalledFixtures.BindGame(game);
         game.Session.CreateGameplayRuntime(GameplayRuntimePurpose.SelectedGame);
         var runtime = game.Session.GameplayRuntime;
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
-        runtime.RoomLoader.InitializeStartingCeresRoom();runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.System.SetEvent(EventNumber.ZebesAwake);
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.Parlor);
-        AssertTrue(runtime.RoomLayer3Fx.CaptureForDisplay() is null, "fixture has no visible room FX");
-        var samus = runtime.Player.IntroducedSamus;
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
+        runtime.RoomLoader.InitializeStartingCeresRoom();runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.System.SetEvent(StoryEvent.ZebesAwake);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.Parlor);
+        AssertTrue(runtime.RoomFxOverlay.CaptureForDisplay() is null, "fixture has no visible room FX");
+        var samus = runtime.Player.Samus;
         samus.Pose = SamusPoseId.FacingRightNormalPose;
-        samus.Kinematics.YSpeed = default;
+        samus.Kinematics.VerticalVelocity = samus.Kinematics.VerticalVelocity.Stopped();
         SamusPoseMetadata.RefreshCollisionRadii(samus);
         SamusPresentation.InitializeAnimation(samus);
-        AssertTrue(samus.Xray.TryBegin(samus, SamusMovementType.Standing, new XrayBeginConditions { GameState = SuperMetroidGameState.MainGameplay }), "fixture enters X-ray");
-        // The closed-beam setup state makes the selected pixels unambiguously outside.
-        samus.Xray.SetupStage = XraySetupStage.ReadBg1FirstScreen;
+        AssertTrue(samus.Xray.TryBeginAndActivate(samus, SamusMovementType.Standing, new XrayBeginConditions { GameState = SuperMetroidGameState.MainGameplay, PowerBombExplosionActive = false, ProjectileCooldownTimer = 0, BombCounter = 0 }), "fixture enters X-ray");
+        // The warm-up's third update shows the blended room with the beam's window still closed, so the selected pixels are
+        // unambiguously outside.
+        PrivateState.Set(samus.Xray, nameof(SamusXrayState.WarmUp), XrayWarmUp.Started.Spend().Spend());
         runtime.FrameBoundary.BeginAcceptedFrame(0);
-        var tile = new byte[32];
-        for (int row = 0; row < 8; row++) tile[row * 2] = 255;
-        runtime.Vram.LoadBytes(0x3fe * 32, tile);
-        runtime.Vram.ExecuteWordTransfer(Enumerable.Repeat((ushort)0x3fe, 2048).ToArray(),
-            GameplayVramLayout.Bg1TilemapWord, 1);
-        runtime.Cgram.SetColor(1, new Bgr555(24, 20, 16));
-        // Native Clear_FX_Tilemap's $184E selects BG3 palette six, color three.
-        runtime.Cgram.SetColor(6 * 4 + 3, new Bgr555(0, 0, 0));
-        var snapshot = GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame());
-        var pixels = SoftwareLayeredSnapshotRenderer.Render(snapshot);
-        var expected = new Rgba32(99, 82, 66, 255); // RGB5(12,10,8)
-        foreach (int index in new[] { 80 * 256 + 64, 120 * 256 + 128, 180 * 256 + 192 })
-            AssertEqual(expected, pixels[index], "opaque black BG3 halves outside-beam foreground instead of brightening");
-        var math = (GameplayColorMathRenderLayer)snapshot.Layers[0];
-        AssertTrue(math.Subscreen is not null, "no-FX X-ray retains the actual BG3 plane");
-        AssertEqual((ushort)0x184e, runtime.Vram.ReadWord(0x5880), "capture retains native cleared tilemap");
-        // A transparent replacement must still take the hardware fixed-color fallback.
-        runtime.Vram.ExecuteWordTransfer(Enumerable.Repeat((ushort)0x006f, 0x780).ToArray(), 0x5880, 1);
-        runtime.Vram.LoadBytes(runtime.Display.GameplayHudCharacterBaseWord * 2 + 0x6f * 16, new byte[16]);
-        var transparent = SoftwareLayeredSnapshotRenderer.Render(GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame()));
-        AssertEqual(new Rgba32(255, 222, 189, 255), transparent[80 * 256 + 64],
-            "transparent BG3 preserves native fixed-color fallback without halving");
-        runtime.RoomLayer3Fx.Type = RoomFxType.Fireflea;
+        // The room's own foreground is the main screen colour math works on (#1433): it draws from the room's block
+        // pictures, so each expectation is derived from the colour the frame shows before blending.
+        LayeredScene snapshot = GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame());
+        RgbaPixel[] unblended = Unblended(snapshot);
+        int[] samples = [.. new[] { 80, 120, 180 }.Select(row => FirstLitPixel(unblended, row))];
+        var math = (GameplayBlendLayer)snapshot.Layers[0];
+        // A room with no visible effect blends with nothing behind (#1514): the cleared effect area is not drawn.
+        AssertTrue(math.OverlayBehind is null && !math.BackgroundBehind && math.Blend is XrayDimmingBlend,
+            "no-FX X-ray blends with nothing lying behind, so it adds its colour whole");
+        // Where nothing lies behind, colour math takes the fixed colour without halving.
+        RgbaPixel[] pixels = DisplayRendering.Render(snapshot);
+        foreach (int index in samples)
+            AssertEqual(Channels(unblended[index], channel => Math.Min(MaximumChannel, channel + FixedColorChannel)), pixels[index],
+                "the fixed colour adds to the outside-beam foreground without halving");
+        _ = runtime.RoomFxOverlay.StartFirefleaDarknessForCheck();
         // The X-ray blending branch the FX selects reaches the PPU at the accepted NMI (#1307).
         runtime.FrameBoundary.BeginAcceptedFrame(0);
         var fireflea = GameplayDisplayCapture.Capture(runtime.PublishDisplayFrame());
-        var firefleaMath = (GameplayColorMathRenderLayer)fireflea.Layers[0];
-        AssertTrue(!firefleaMath.AddSubscreen && firefleaMath.Subscreen is null,
-            "Fireflea retains fixed-color subtraction without a BG3 operand");
-        var darkPixels = SoftwareLayeredSnapshotRenderer.Render(fireflea);
-        AssertEqual(new Rgba32(140, 107, 74, 255), darkPixels[80 * 256 + 64],
-            "Fireflea subtracts seven without halving");
-        Console.WriteLine("X-ray no-FX capture: opaque BG3 darkening, transparent fallback and Fireflea exception verified.");
+        var firefleaMath = (GameplayBlendLayer)fireflea.Layers[0];
+        AssertTrue(firefleaMath.OverlayBehind is null && !firefleaMath.BackgroundBehind && firefleaMath.Blend is XrayDimmingBlend { Mode.KeepsDarkness: true },
+            "Fireflea retains its shade's subtraction with nothing lying behind");
+        RgbaPixel[] darkPixels = DisplayRendering.Render(fireflea);
+        RgbaPixel[] firefleaMain = Unblended(fireflea);
+        foreach (int index in samples)
+            AssertEqual(Channels(firefleaMain[index], channel => Math.Max(0, channel - FixedColorChannel)), darkPixels[index],
+                "Fireflea subtracts seven without halving");
+        Console.WriteLine("X-ray no-FX capture: fixed-colour addition without an effect behind and Fireflea exception verified.");
     }
+
+    /// <summary>The five-bit fixed colour each channel of the X-ray's fixed-colour operand holds.</summary>
+    private const int FixedColorChannel = 7;
+
+    /// <summary>The largest five-bit channel value.</summary>
+    private const int MaximumChannel = 31;
+
+    /// <summary>The frame as its main screen shows before colour math: the scene with its blend layer's gameplay planes.</summary>
+    private static RgbaPixel[] Unblended(LayeredScene scene) =>
+        DisplayRendering.Render(Replace(scene, ((GameplayBlendLayer)scene.Layers[0]).Gameplay));
+
+    /// <summary><paramref name="scene"/> with its first layer, the gameplay blend, replaced by <paramref name="first"/>.</summary>
+    private static LayeredScene Replace(LayeredScene scene, DisplayLayer first)
+    {
+        DisplayLayer[] layers = scene.Layers.ToArray();
+        layers[0] = first;
+        return new LayeredScene(scene.Paint, layers, scene.Brightness);
+    }
+
+    /// <summary>The first pixel of <paramref name="row"/> the main screen shows with every channel lit.</summary>
+    private static int FirstLitPixel(RgbaPixel[] pixels, int row)
+    {
+        for (int column = 0; column < ScreenGeometry.ScreenWidthPixels; column++)
+        {
+            RgbaPixel pixel = pixels[row * ScreenGeometry.ScreenWidthPixels + column];
+            if (pixel.R != 0 && pixel.G != 0 && pixel.B != 0)
+                return row * ScreenGeometry.ScreenWidthPixels + column;
+        }
+        throw new InvalidOperationException($"Fixture row {row} shows no lit foreground pixel.");
+    }
+
+    /// <summary><paramref name="pixel"/> with each five-bit channel replaced by <paramref name="map"/> of it.</summary>
+    private static RgbaPixel Channels(RgbaPixel pixel, Func<int, int> map) =>
+        new FadeLevelColour(map(pixel.R >> 3), map(pixel.G >> 3), map(pixel.B >> 3)).ToColour().ToRgbaPixel();
 
     /// <summary>Runs the focused no-FX X-ray display check.</summary>
     [VerificationCommand("--xray-no-fx-darkening")]

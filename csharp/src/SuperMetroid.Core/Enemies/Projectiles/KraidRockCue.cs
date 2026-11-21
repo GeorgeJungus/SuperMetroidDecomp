@@ -1,10 +1,8 @@
 namespace SuperMetroid.Core.Enemies.Projectiles;
 
-/// <summary>Gameplay cues of Kraid's rock programs.</summary>
+/// <summary>Gameplay cues of Kraid's rock animations.</summary>
 internal enum KraidRockCue
 {
-    /// <summary>Gives the bursting rock the pre-instruction that draws it with palette zero.</summary>
-    UsePaletteZero,
-    /// <summary>Deletes the rock.</summary>
-    Delete,
+    /// <summary>From its next pass on, the bursting rock stays where it was shot while its burst shows (#2260).</summary>
+    StopFlyingFromNextPass,
 }

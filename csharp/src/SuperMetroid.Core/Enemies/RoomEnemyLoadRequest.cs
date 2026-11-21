@@ -3,6 +3,7 @@ using SuperMetroid.Core.Enemies.Gunship;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Rooms.Artwork;
 
 namespace SuperMetroid.Core.Enemies;
 
@@ -10,46 +11,37 @@ namespace SuperMetroid.Core.Enemies;
 [RoomScopeBoundary("A per-call input, built for one call and never kept.")]
 public sealed record RoomEnemyLoadRequest : IRoomEnemyLoad
 {
-    /// <summary>Creates a load of <paramref name="population"/> into the room's <paramref name="backgrounds"/> and their VRAM.</summary>
-    public RoomEnemyLoadRequest(RoomEnemyPopulationDefinition population,
-        RoomEnemyGraphicsSetDefinition graphicsSet, BgArtworkBindings backgrounds, SnesCgram cgram)
+    /// <summary>Creates a load of <paramref name="population"/> into the room whose load <paramref name="appearance"/> shows over.</summary>
+    public RoomEnemyLoadRequest(RoomEnemyPopulationDefinition population, RoomAppearance appearance)
     {
         Population = Ensure.NotNull(population);
-        GraphicsSet = Ensure.NotNull(graphicsSet);
-        Backgrounds = Ensure.NotNull(backgrounds);
-        Cgram = Ensure.NotNull(cgram);
+        Appearance = Ensure.NotNull(appearance);
     }
 
     /// <inheritdoc />
     public RoomEnemyPopulationDefinition Population { get; }
 
     /// <inheritdoc />
-    public RoomEnemyGraphicsSetDefinition GraphicsSet { get; }
+    public RoomAppearance Appearance { get; }
 
     /// <inheritdoc />
-    public SnesVram Vram => Backgrounds.Vram;
+    public required RoomLevelData Level { get; init; }
 
     /// <inheritdoc />
-    public BgArtworkBindings Backgrounds { get; }
+    public required SamusState Samus { get; init; }
 
     /// <inheritdoc />
-    public SnesCgram Cgram { get; }
+    public required GameplayAction ControllerInput { get; init; }
 
     /// <inheritdoc />
-    public RoomLevelData? Level { get; init; }
+    public required Position16<RoomPixels> Camera { get; init; }
 
     /// <inheritdoc />
-    public SamusState? Samus { get; init; }
+    public required GunshipLoadScenario GunshipScenario { get; init; }
 
     /// <inheritdoc />
-    public SnesButton ControllerInput { get; init; }
+    public bool DeferLoaderTimeCameraReads => ViewportLoadMode == RoomViewportLoadMode.KeepSourceScreenWhileScrollingIn;
 
-    /// <inheritdoc />
-    public Position16<RoomPixels> Camera { get; init; }
-
-    /// <inheritdoc />
-    public GunshipLoadScenario GunshipScenario { get; init; } = GunshipLoadScenario.Ordinary;
-
-    /// <inheritdoc />
-    public bool DeferLoaderTimeCameraReads { get; init; }
+    /// <summary>How the room's load shows its viewport (#2560).</summary>
+    public required RoomViewportLoadMode ViewportLoadMode { get; init; }
 }

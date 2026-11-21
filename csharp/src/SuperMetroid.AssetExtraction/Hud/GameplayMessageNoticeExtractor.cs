@@ -1,20 +1,17 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.Core;
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Hud;
-using SuperMetroid.Core.Hud.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 
 namespace SuperMetroid.AssetExtraction.Hud;
 
 /// <summary>Extracts completion and save-confirmation notices as bounded UTF-8 text regions.</summary>
-[CpuBusBoundary("codec: ROM completion and save-confirmation message tilemaps → gameplay message notices")]
 public static class GameplayMessageNoticeExtractor
 {
     /// <summary>Imports completion and save-confirmation notice templates, editable text regions, borders, and save-selection rows.</summary>
     /// <param name="bus">Non-null cartridge address space supplying the native message definitions and tilemap words.</param>
-    /// <returns>New UTF-8 JSON bytes containing raw BG-cell templates, text-region row and column coordinates, alignment, widths, and palette indices.</returns>
+    /// <returns>New UTF-8 JSON bytes containing tile templates, text-region row and column coordinates, alignment, widths, and palette indices.</returns>
     /// <remarks>Verifies the expected notice setup and draw routines; confirmation input and message behavior remain compiled.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
     /// <exception cref="InvalidDataException">A message uses unexpected routines, has incompatible glyph or palette data, or fails notice-schema validation.</exception>
@@ -24,43 +21,43 @@ public static class GameplayMessageNoticeExtractor
         var notices = new Dictionary<string, GameplayMessageNotice>(StringComparer.Ordinal);
         foreach (GameplayMessageId id in GameplayMessageNoticeDefinitions.MessageIds)
         {
-            int definition = GameplayMessageRomData.Assets.DefinitionTable +
-                ((byte)id - 1) * GameplayMessageRomData.Layout.DefinitionBytes;
-            ushort setup = CartridgeImportSource.Require(bus).ReadCartridgeWord(definition);
-            ushort draw = CartridgeImportSource.Require(bus).ReadCartridgeWord((definition + 2));
-            ushort pointer = CartridgeImportSource.Require(bus).ReadCartridgeWord((definition + 4));
-            int rowCount = GameplayMessageNoticeDefinitions.ContentRows(id);
-            GameplayMessageRoutine expectedSetup = GameplayMessageNoticeDefinitions.IsSaveConfirmation(id)
+            int definition = HudSourceDefinitions.Messages.DefinitionTable +
+                GameplayMessageNumbers.DefinitionEntry(id) * HudSourceDefinitions.Messages.DefinitionBytes;
+            int setup = bus.ReadCartridgeWord(definition);
+            int draw = bus.ReadCartridgeWord((definition + 2));
+            int pointer = bus.ReadCartridgeWord((definition + 4));
+            int rowCount = GameplayMessageNotices.ContentRows(id);
+            GameplayMessageRoutine expectedSetup = GameplayMessageNotices.IsSaveConfirmation(id)
                 ? GameplayMessageRoutine.SetupLarge
                 : GameplayMessageRoutine.SetupSmall;
-            if (ClosedNativeWords.Decode<GameplayMessageRoutine>(setup, "message setup routine") != expectedSetup ||
-                ClosedNativeWords.Decode<GameplayMessageRoutine>(draw, "message draw routine") != GameplayMessageRoutine.DrawSmallTilemap)
+            if (GameplayMessageRoutineWords.Routines.Decode(setup, "message setup routine") != expectedSetup ||
+                GameplayMessageRoutineWords.Routines.Decode(draw, "message draw routine") != GameplayMessageRoutine.DrawSmallTilemap)
             {
                 throw new InvalidDataException(
                     $"Gameplay message {id} is not the expected completion/save notice.");
             }
 
-            var template = new GameplayMessageTitleCell[
-                rowCount * GameplayMessageRomData.Layout.TilemapWidth];
-            int content = GameplayMessageRomData.Assets.BankBase | pointer;
+            var template = new BackgroundTile[
+                rowCount * GameplayMessageTilemapDefinitions.TilemapWidth];
+            int content = HudSourceDefinitions.Messages.BankBase | pointer;
             for (int word = 0; word < template.Length; word++)
-                template[word] = new() { Word = CartridgeImportSource.Require(bus).ReadCartridgeWord((content + word * sizeof(ushort))) };
+                template[word] = BackgroundTileWords.ToTile(bus.ReadCartridgeWord((content + word * sizeof(ushort))));
 
             var regions = new List<GameplayMessageTextRegion>();
             foreach (GameplayMessageTextRegionDefinition region in
-                GameplayMessageNoticeDefinitions.StockTextRegions(id, template))
+                GameplayMessageNotices.StockTextRegions(id, template))
             {
-                GameplayMessageTitleCell[] cells = template.AsSpan(
-                    region.Row * GameplayMessageRomData.Layout.TilemapWidth + region.Column,
+                BackgroundTile[] cells = template.AsSpan(
+                    region.Row * GameplayMessageTilemapDefinitions.TilemapWidth + region.Column,
                     region.Width).ToArray();
-                int palette = (cells.First(cell =>
-                    GameplayMessageTitlePresentation.DecodeGlyph(cell.Word.Raw) != ' ').Word.Raw >> 10) & 7;
+                int palette = cells.First(cell =>
+                    GameplayMessageTitlePresentation.DecodeGlyph(cell) != ' ').ColourVariant;
                 string padded = new(cells.Select((cell, column) =>
                 {
-                    if (((cell.Word.Raw >> 10) & 7) != palette)
+                    if (cell.ColourVariant != palette)
                         throw new InvalidDataException(
                             $"Gameplay-message notice {id} mixes palettes in text region {region.Row}:{region.Column}, column {column}.");
-                    return GameplayMessageTitlePresentation.DecodeGlyph(cell.Word.Raw);
+                    return GameplayMessageTitlePresentation.DecodeGlyph(cell);
                 }).ToArray());
                 regions.Add(new()
                 {
@@ -75,14 +72,14 @@ public static class GameplayMessageNoticeExtractor
                 });
             }
 
-            GameplayMessageTitleCell[]? yes = null;
-            GameplayMessageTitleCell[]? no = null;
-            if (GameplayMessageNoticeDefinitions.IsSaveConfirmation(id))
+            BackgroundTile[]? yes = null;
+            BackgroundTile[]? no = null;
+            if (GameplayMessageNotices.IsSaveConfirmation(id))
             {
-                yes = ReadSelection(bus, GameplayMessageRomData.Layout.SaveSelectionYesSourceWord);
-                no = ReadSelection(bus, GameplayMessageRomData.Layout.SaveSelectionNoSourceWord);
+                yes = ReadSelection(bus, HudSourceDefinitions.Messages.SaveSelectionYesSourceWord);
+                no = ReadSelection(bus, HudSourceDefinitions.Messages.SaveSelectionNoSourceWord);
             }
-            notices.Add(id.ToString(), new()
+            notices.Add(GameplayMessageIdKeys.Installed.Of(id), new()
             {
                 RowCount = rowCount,
                 Template = template,
@@ -92,9 +89,9 @@ public static class GameplayMessageNoticeExtractor
             });
         }
 
-        var border = new GameplayMessageTitleCell[GameplayMessageRomData.Layout.TilemapWidth];
+        var border = new BackgroundTile[GameplayMessageTilemapDefinitions.TilemapWidth];
         for (int column = 0; column < border.Length; column++)
-            border[column] = new() { Word = CartridgeImportSource.Require(bus).ReadCartridgeWord((GameplayMessageRomData.Assets.SmallBorder + column * sizeof(ushort))) };
+            border[column] = BackgroundTileWords.ToTile(bus.ReadCartridgeWord((HudSourceDefinitions.Messages.SmallBorder + column * sizeof(ushort))));
 
         using var output = new MemoryStream();
         GameplayMessageNoticePresentation.Write(output, new()
@@ -106,18 +103,18 @@ public static class GameplayMessageNoticeExtractor
         return output.ToArray();
     }
 
-    /// <summary>Copies one native save-confirmation choice row as raw tilemap
-    /// cells so YES and NO selection graphics remain distinct from editable text.</summary>
-    private static GameplayMessageTitleCell[] ReadSelection(
+    /// <summary>Copies one native save-confirmation choice row as tiles so YES and NO selection graphics remain distinct
+    /// from editable text.</summary>
+    private static BackgroundTile[] ReadSelection(
         ISnesAddressSpace bus,
         int sourceWord)
     {
-        var result = new GameplayMessageTitleCell[
-            GameplayMessageRomData.Layout.SaveSelectionRowWords];
+        var result = new BackgroundTile[
+            GameplayMessageTilemapDefinitions.SaveSelectionRowWords];
         for (int word = 0; word < result.Length; word++)
         {
-            result[word] = new() { Word = CartridgeImportSource.Require(bus).ReadCartridgeWord((GameplayMessageRomData.Assets.SaveSelectionTilemap +
-                (sourceWord + word) * sizeof(ushort))) };
+            result[word] = BackgroundTileWords.ToTile(bus.ReadCartridgeWord((HudSourceDefinitions.Messages.SaveSelectionTilemap +
+                (sourceWord + word) * sizeof(ushort))));
         }
         return result;
     }

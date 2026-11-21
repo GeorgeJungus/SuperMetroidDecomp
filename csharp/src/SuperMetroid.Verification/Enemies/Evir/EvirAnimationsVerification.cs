@@ -1,26 +1,32 @@
+using SuperMetroid.TestSupport.MovieReplay;
 using static SuperMetroid.Verification.Enemies.Evir.EvirNativeListAddresses;
 using SuperMetroid.Core.Enemies.Evir;
 using SuperMetroid.Core.Enemies.Evir.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core.Hardware;
 
 namespace SuperMetroid.Verification.Enemies.Evir;
 
-/// <summary>#641: the Evir's typed programs, each matched step by step to its native bank-$A8 list.</summary>
+/// <summary>#641, #1600: the Evir's typed animations, each segment matched to its native bank-$A8 list and each animation to the lists' control flow.</summary>
 internal static class EvirAnimationsVerification
 {
-    /// <summary>Every program matches its native list.</summary>
-    internal static void VerifyEvirAnimations(SuperMetroidAddressSpace rom)
+    /// <summary>Every segment matches its native list, and every animation its lists' control flow.</summary>
+    internal static void VerifyEvirAnimations(CartridgeImportAddressSpace rom)
     {
-        int steps = NativeEnemyProgramOracle.CompareAll(CartridgeImportSource.Require(rom), Bank, Entries, EvirAnimations.Programs,
-            EvirFrameToolingDefinitions.Spritemap,
-            word => Instructions.TryGetValue(word, out var instruction) ? instruction.Operands.Length : null,
-            (word, operands, cue, at) =>
+        int beats = NativeEnemyAnimationOracle.CompareAll(rom, Bank, Entries,
+            EvirAnimations.Segments, EvirAnimations.StartingAt, EvirFrameToolingDefinitions.Spritemap,
+            new NativeEnemyCueRules<EvirCue>(
+                word => Instructions.TryGetValue(word, out var instruction) ? instruction.Operands.Length : null,
+                (word, operands, cue, at) =>
+                {
+                    var instruction = Instructions[word];
+                    AssertEqual(instruction.Kind, cue.Kind, $"{at}: cue");
+                    AssertEqual(0, operands.Length, $"{at}: operands");
+                }),
+            onlyRunOnInto: new HashSet<EvirSegment>
             {
-                var instruction = Instructions[word];
-                AssertEqual(instruction.Kind, cue.Kind, $"{at}: cue");
-                AssertEqual(0, operands.Length, $"{at}: operands");
+                EvirSegment.ArmsFoldedFacingLeft, EvirSegment.ArmsFoldedFacingRight,
+                EvirSegment.ProjectileRegrown,
             });
-        Console.WriteLine($"  Evir programs: {Entries.Length} programs ({steps} steps) match bank $A8.");
+        Console.WriteLine($"  Evir animations: {Entries.Length} segments ({beats} beats) and {EvirAnimations.StartingAt.Count} animations match bank $A8.");
     }
 }

@@ -1,613 +1,427 @@
-﻿using SuperMetroid.Core.Bosses.Artwork;
 using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Enemies.Drawing;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Samus.Projectiles;
-using SuperMetroid.Core.Enemies.Drawing;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Bosses.Crocomire;
 
-/// <summary>Crocomire's hitboxes, touch, projectiles and hurt palette, and what Samus's weapons do to it.</summary>
+/// <summary>Crocomire's hitboxes, touch, projectiles and hurt flash, and what Samus's weapons do to it.</summary>
 [RoomLifetime]
 internal sealed class CrocomireCombat
 {
     /// <summary>Spawns Crocomire's attacks, dust, smoke, and post-death drops.</summary>
     private readonly EnemyProjectileEngine _projectiles;
-    /// <summary>Owns Crocomire body, skeleton, and melting tile uploads.</summary>
-    private readonly EnemyPresentation _presentation;
     /// <summary>Supplies frame timing and room effects to Crocomire AI.</summary>
     private readonly EnemyFrameContext _frameContext;
     /// <summary>Resolves Crocomire body and tongue contact with Samus.</summary>
     private readonly EnemyCollision _collision;
-    /// <summary>Produces the native distributed drops at skeleton collapse.</summary>
+    /// <summary>Produces the distributed drops at skeleton collapse.</summary>
     private readonly EnemyDeathsAndDrops _deathsAndDrops;
-    /// <summary>Crocomire's state lookups, body program start, PLMs, dust and random numbers, and the sound and music it last requested.</summary>
+    /// <summary>Crocomire's state lookups, body animation start, room objects, dust and random numbers, and the sound and music it last requested.</summary>
     private readonly CrocomireEncounterAccess _access;
-    /// <summary>The session's installed boss artwork.</summary>
-    private readonly BossArtworkBinding _bossArtwork;
 
 
     /// <summary>Builds the component from the collaborators it uses.</summary>
-    internal CrocomireCombat(EnemyProjectileEngine projectiles, EnemyPresentation presentation, EnemyFrameContext frameContext, EnemyCollision collision, EnemyDeathsAndDrops deathsAndDrops, CrocomireEncounterAccess access, BossArtworkBinding bossArtwork)
+    internal CrocomireCombat(EnemyProjectileEngine projectiles, EnemyFrameContext frameContext, EnemyCollision collision, EnemyDeathsAndDrops deathsAndDrops, CrocomireEncounterAccess access)
     {
-        _bossArtwork = bossArtwork;
         _projectiles = projectiles;
-        _presentation = presentation;
         _frameContext = frameContext;
         _collision = collision;
         _deathsAndDrops = deathsAndDrops;
         _access = access;
     }
 
-    /// <summary>Ports Crocomire's eight-color body hurt flash at $A4:8CCB.</summary>
-    internal void ApplyCrocomireHurtPalette(RoomEnemySlot body)
+    /// <summary>Shows Crocomire's white hurt flash on his body.</summary>
+    internal void ApplyCrocomireHurtFlash(RoomEnemyPlace body, CrocomireEnemyState state)
     {
-        bool white = !body.FlashTimer.IsZero && (_frameContext.RandomEnemyCounter & 2) != 0;
-        if (!white)
+        // His body shows its fight colours or the white flash as the import's shades of them (#1512).
+        state.Colours.ShowBody(body.HurtFlash.IsRunning && EnemyDrawPhaseDefinitions.HurtFlashShown.IsInSecondHalfAt(_frameContext.EnemyPassCount)
+            ? CrocomireBodyColours.HurtFlash
+            : CrocomireBodyColours.Fight);
+    }
+
+    /// <summary>
+    /// Runs the component-specific reaction a bomb's hitbox selects on <paramref name="state"/>, before the check for an
+    /// ignoring reaction.
+    /// </summary>
+    /// <param name="c">The bomb contact.</param>
+    /// <param name="state">The encounter the bombed part is part of.</param>
+    internal void ReactToCrocomireBomb(EnemyBombContext c, CrocomireEnemyState state) =>
+        // Crocomire's species definition names no shot reaction; every live component supplies its own. Normal bombs
+        // therefore reach the same hit counter, dust, or mouth reaction his frame's hitbox selects.
+        ResolveCrocomireHitboxShot(state, c.PlacedBomb.Type, c.Bomb.Position.Whole, c.SelectedShot, c.Camera);
+
+    /// <summary>
+    /// The mouth's shot (#1760): its spawner starts its animation, and a shot one runs its typed shot animation, whose
+    /// drop is allocated with Crocomire's chances before the deletion frees the exploding actor.
+    /// </summary>
+    internal CrocomireProjectileBehavior MouthShot => field ??= new CrocomireProjectileBehavior(_projectiles, _deathsAndDrops, _access,
+        CrocomireProjectileSegment.Shot);
+
+    /// <summary>The bridge's fragments and the spike wall's pieces (#1760): their spawners start their animations.</summary>
+    internal CrocomireProjectileBehavior Debris => field ??= new CrocomireProjectileBehavior(_projectiles, _deathsAndDrops, _access);
+
+    /// <summary>One of Crocomire's projectiles: the shot's aim and flight, the spike wall's and the bridge's falls, and their cues.</summary>
+    /// <param name="projectiles">The enemy projectiles, which raise the dust a landing spike-wall piece leaves.</param>
+    /// <param name="deathsAndDrops">The drops a shot mouth shot leaves.</param>
+    /// <param name="access">Crocomire's last shot's gradient and his sounds.</param>
+    /// <param name="shot">Where the animation a destroying shot starts begins, or null for the shared delete animation.</param>
+    internal sealed class CrocomireProjectileBehavior(
+        EnemyProjectileEngine projectiles,
+        EnemyDeathsAndDrops deathsAndDrops,
+        CrocomireEncounterAccess access,
+        CrocomireProjectileSegment? shot = null)
+        : EnemyProjectileMotionBehavior<CrocomireProjectileMotion>(StartingMotions), IEnemyProjectileCues<CrocomireProjectileCue>
+    {
+        /// <summary>The gradient each mouth shot flies along, given as Crocomire spits it.</summary>
+        internal EnemyProjectileStates<CrocomireProjectileState> Gradients { get; } = new();
+
+        /// <summary>Which piece of the spike wall each falling piece is, given as the wall breaks.</summary>
+        internal EnemyProjectileStates<CrocomireSpikeWallPieceState> SpikeWallPieces { get; } = new();
+
+        /// <inheritdoc/>
+        internal override EnemyProjectileAnimation ShotAnimation() =>
+            shot is { } segment ? new CrocomireProjectileAnimation(this, segment) : base.ShotAnimation();
+
+        /// <summary>The mouth shot aims, and the bridge fragments and spike-wall pieces fall, from their spawn.</summary>
+        private static readonly Dictionary<RoomEnemyProjectileKind, CrocomireProjectileMotion?> StartingMotions = new()
         {
-            (_bossArtwork.Artwork?.CrocomireColors ?? throw new InvalidDataException(
-                "Crocomire hurt palette requires installed artwork.")).ApplyFightBody(_presentation.Cgram);
-            return;
+            [RoomEnemyProjectileKind.CrocomireProjectile] = CrocomireProjectileMotion.ShotAiming,
+            [RoomEnemyProjectileKind.CrocomireBridgeCrumbling] = CrocomireProjectileMotion.BridgeFragmentFalling,
+            [RoomEnemyProjectileKind.CrocomireSpikeWallPieces] = CrocomireProjectileMotion.SpikeWallCollapsing,
+        };
+
+        /// <inheritdoc/>
+        internal override void Move(EnemyProjectileMotionContext context, CrocomireProjectileMotion motion)
+        {
+            switch (motion)
+            {
+                case CrocomireProjectileMotion.ShotAiming:
+                    StartCrocomireProjectileFlight(context.Projectile, context.Level);
+                    break;
+                case CrocomireProjectileMotion.ShotFlying:
+                    RunCrocomireProjectileFlight(context.Projectile, context.Level);
+                    break;
+                case CrocomireProjectileMotion.SpikeWallCollapsing:
+                    RunCrocomireSpikeWallPiece(context.Projectile);
+                    break;
+                case CrocomireProjectileMotion.BridgeFragmentFalling:
+                    RunCrocomireBridgeFragment(context.Projectile, context.Level);
+                    break;
+                default:
+                    throw new InvalidOperationException($"Undefined {nameof(CrocomireProjectileMotion)} {motion}.");
+            }
         }
-        _presentation.BossPalettes().CrocomireFightBody.Fill(Bgr555.White);
+
+        /// <summary>Carries out a cue of the shot's animation: the drop, allocated before the deletion frees the actor, or the deletion.</summary>
+        public void RunCue(EnemyProjectileCueContext context, CrocomireProjectileCue cue)
+        {
+            EnemyProjectile projectile = context.Projectile;
+            switch (cue)
+            {
+                case CrocomireProjectileCue.SpawnDrops:
+                    deathsAndDrops.SpawnEnemyDropFromDefinition(projectile.Position.Whole, EnemyDefinitionId.Crocomire, context.Samus);
+                    return;
+                case CrocomireProjectileCue.Delete:
+                    projectile.Delete();
+                    return;
+                default:
+                    throw new InvalidOperationException($"Undefined {nameof(CrocomireProjectileCue)} {cue}.");
+            }
+        }
+
+        /// <summary>Runs the one-frame vector setup.</summary>
+        private void StartCrocomireProjectileFlight(
+            EnemyProjectile projectile,
+            RoomLevelData level)
+        {
+            // The setup performs one horizontal collision move and deliberately ignores whether it hit terrain.
+            EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Horizontal);
+
+            // The shot keeps the gradient its volley fires it along. The angle starts at up, not right: Y uses negative cosine.
+            int gradient = Gradients.Of(projectile).Gradient;
+            projectile.Velocity = CalculateCrocomireProjectileVelocity(EnemyMath.CalculateAimAngle(new(-CrocomireProjectileDefinitions.AimReachLeft, gradient)));
+            projectile.StartMotion(this, CrocomireProjectileMotion.ShotFlying);
+        }
+
+        /// <summary>Runs the shard motion, exact to the 256th of a pixel, whose limits each piece takes from its place in the wall.</summary>
+        private void RunCrocomireSpikeWallPiece(EnemyProjectile projectile)
+        {
+            CrocomireSpikeWallPieceState piece = SpikeWallPieces.Of(projectile);
+            SignedSixteenSixteen maximumAcceleration = piece.Piece.MaximumAcceleration;
+            SignedSixteenSixteen acceleration = piece.Acceleration;
+            if (acceleration != maximumAcceleration)
+            {
+                acceleration += piece.Piece.AccelerationGrowth;
+                if (acceleration >= maximumAcceleration)
+                    acceleration = maximumAcceleration;
+            }
+            piece.Acceleration = acceleration;
+
+            // The velocity gains the acceleration as Crocomire's falling pieces gain speed (CrocomireSpeedGain), up to this
+            // piece's fastest: the piece starts at rest and its whole velocity stays at or below its cap of at most six pixels.
+            SignedEightEight xVelocity = CrocomireSpeedGain.Gained(projectile.Velocity.X, acceleration,
+                SignedEightEight.FromPixels(piece.Piece.FastestSpeed));
+            projectile.Velocity = projectile.Velocity.WithX(xVelocity);
+
+            // The piece moves across by its velocity, a 256th of a pixel at its finest: its place within a 256th of a
+            // pixel stays exactly as it was.
+            projectile.Position = projectile.Position.WithX(projectile.Position.X.MovedBy(xVelocity));
+
+            // The piece falls by its speed, which gains the piece's gravity each update.
+            piece.FallSpeed += CrocomireSpikeMotionDefinitions.PieceGravity;
+            projectile.Position = projectile.Position.AdvanceY(piece.FallSpeed);
+
+            if (projectile.Position.Y.Whole < CrocomireSpikeMotionDefinitions.LandingY)
+                return;
+
+            Position16<RoomPixels> impact = projectile.Position.Whole;
+            projectile.Delete();
+            if (piece.Piece.CrumbleSound is { } crumble)
+                access.RequestCrocomireSound(crumble);
+            projectiles.SpawnDustOrExplosion(impact, DustExplosionAnimation.BigDustCloud);
+            access.RequestCrocomireSound(CrocomireSoundDefinitions.BigExplosion);
+        }
     }
 
-    /// <summary>Registers component-specific bomb hit routines, including the native no-op gates.</summary>
-    internal void RegisterCrocomireBombReactions(EnemySharedReactions table)
+    /// <summary>Routes power-bomb hits on <paramref name="body"/> to his encounter's authored reaction.</summary>
+    /// <param name="body">His body, whose encounter the reaction acts on.</param>
+    internal static EnemyPowerBombReaction CrocomirePowerBombReactionOf(CrocomireBodyEntity body)
     {
-        // Specials consulted before the selected literal no-op gate, in the original order.
-        // Crocomire has no header shot callback; every live component supplies its own bank-$A4 routine. Bomb
-        // family $0500 therefore reaches the same no-op counter, dust, or mouth reaction selected by the map.
-        table.AddBombSpecial(c => c.Enemy.EnemyDefinitionPointer == EnemyDefinitionId.Crocomire &&
-                                  c.Enemy.Definition.ShotAiPointer == 0 && c.UsesExtendedHitboxes &&
-                                  c.SelectedShotAi != EnemyInteractionCallback.NormalEnemyShot,
-            c => ResolveCrocomireHitboxShot(c.Bomb.PackedType.Raw, c.Bomb.Position.Whole, c.SelectedShotAi));
+        Ensure.NotNull(body);
+        return new()
+        {
+            ReplacesCommon = c => ResolveCrocomirePowerBombReaction(c.Enemy, body.Encounter),
+        };
     }
 
-    /// <summary>Registers Crocomire's owned projectile setup, movement, and instruction handlers.</summary>
-    internal void RegisterCrocomireProjectiles(EnemyProjectileHandlerTable table)
+    /// <summary>Routes <paramref name="part"/>'s body, mouth, and auxiliary hitboxes to their distinct shot reactions on its encounter.</summary>
+    /// <param name="part">His body or tongue, whose encounter the reactions act on.</param>
+    internal EnemyShotReaction CrocomireShotReactionOf(CrocomireEntity part)
     {
-        table.RegisterPreInstruction(context =>
-        {
-            StartCrocomireProjectileFlight(context.Projectile, context.Level);
-        }, EnemyProjectilePreInstruction.CrocomiresProjectile_Setup);
-
-        table.RegisterPreInstruction(context =>
-        {
-            RunCrocomireProjectileFlight(context.Projectile, context.Level);
-        }, EnemyProjectilePreInstruction.CrocomiresProjectile_Fired);
-
-        table.RegisterPreInstruction(context =>
-        {
-            RunCrocomireSpikeWallPiece(context.Projectile);
-        }, EnemyProjectilePreInstruction.CrocomireSpikeWallPieces);
-
-        table.RegisterPreInstruction(context =>
-        {
-            RunCrocomireBridgeFragment(context.Projectile, context.Level);
-        }, EnemyProjectilePreInstruction.CrocomireBridgeCrumbling);
-    }
-
-    /// <summary>Routes power-bomb hits on each Crocomire component to their authored reactions.</summary>
-    internal void RegisterCrocomirePowerBombReactions(EnemySharedReactions table)
-    {
-        table.AddPowerBomb(new EnemyPowerBombReaction(enemy => enemy.EnemyDefinitionPointer == EnemyDefinitionId.Crocomire &&
-                                                               EnemyCollision.PowerBombReaction(enemy) == EnemyInteractionCallback.CrocomirePowerBomb)
-        {
-            ReplacesCommon = (enemy, _) => ResolveCrocomirePowerBombReaction(enemy),
-        });
-    }
-
-    /// <summary>Routes body, mouth, and auxiliary hitboxes to their distinct shot reactions.</summary>
-    internal void RegisterCrocomireShotReactions(EnemySharedReactions table)
-    {
-        table.AddShot(new EnemyShotReaction(enemy => enemy.EnemyDefinitionPointer == EnemyDefinitionId.Crocomire &&
-                                                     enemy.Definition.ShotAiPointer == 0 ||
-                                                     enemy.EnemyDefinitionPointer == EnemyDefinitionId.CrocomireTongue &&
-                                                     EnemyCollision.ShotAi(enemy) == EnemyInteractionCallback.NormalEnemyShot)
+        Ensure.NotNull(part);
+        return new()
         {
             AfterSuperMissileQuake = (in EnemyShotContext c) =>
             {
-                if (c.HitboxShotAi == EnemyInteractionCallback.NormalEnemyShot)
+                if (c.HitboxShot.IsOrdinary)
                     return false;
-                if (!c.UsesExtendedHitboxes)
-                    throw new InvalidDataException("Crocomire components require extended-spritemap collision.");
-                c.Projectiles.EnemyImpacts.ApplyExtendedEnemyCollisionPrelude(c.Projectile.SlotIndex, c.MarksCollision);
-                ResolveCrocomireHitboxShot(c.Projectile.PackedType.Raw, c.Projectile.Position.Whole, c.HitboxShotAi);
+                if (!c.UsesFrameHitboxes)
+                    throw new InvalidDataException("Crocomire's parts require collision by their frames' hitboxes.");
+                c.Projectiles.EnemyImpacts.TouchEnemyWithoutImpact(c.Shot, c.MarksCollision);
+                ResolveCrocomireHitboxShot(part.Encounter, c.Shot.Type, c.Projectile.Position.Whole, c.HitboxShot, c.Camera);
                 return true;
             },
-        });
+        };
     }
 
-    /// <summary>Registers Crocomire component contact, including normal enemy touch damage.</summary>
-    internal void RegisterCrocomireTouch(EnemySharedReactions table)
+    /// <summary>The touch reactions that push Samus back as well as hurting her, with the push: his claws'.</summary>
+    private static readonly Dictionary<EnemyReaction, int> TouchPushes = new Dictionary<EnemyReaction, int>
     {
-        table.AddTouch(slot => slot.EnemyDefinitionPointer == EnemyDefinitionId.Crocomire &&
-                               EnemyCollision.TouchAi(slot) == EnemyInteractionCallback.CrocomireHeaderTouch ||
-                               slot.EnemyDefinitionPointer == EnemyDefinitionId.CrocomireTongue &&
-                               EnemyCollision.TouchAi(slot) == EnemyInteractionCallback.NormalEnemyTouch,
-            context =>
-            {
-                if (!context.UsesExtendedHitboxes)
-                    throw new InvalidDataException("Crocomire components require extended-spritemap collision.");
-                if (context.HitboxTouchAi == EnemyInteractionCallback.CrocomireHeaderTouch)
-                    return; // $A4:B950 is a literal RTL.
-                if (context.HitboxTouchAi is not (
-                        EnemyInteractionCallback.CrocomireClawTouch or EnemyInteractionCallback.NormalEnemyTouch))
-                {
-                    throw new InvalidDataException(
-                        $"Crocomire hitbox touch AI {context.HitboxTouchAi?.ToString() ?? "(unnamed)"} is not translated.");
-                }
+        [CrocomireReactions.ClawTouch] = CrocomireFightDefinitions.ClawPush,
+    };
 
-                _collision.ResolveNormalEnemyTouch(context.Slot, context.Samus);
-                if (context.HitboxTouchAi == EnemyInteractionCallback.CrocomireClawTouch)
-                {
-                    CrocomireEnemyState crocomire = _access.Crocomire ??
-                        throw new InvalidOperationException("Crocomire claw has no body owner.");
-                    crocomire.FightFlags |= CrocomireFightFlags.ClawTouchedSamus;
-                    context.Samus.Kinematics.ExtraDisplacement = context.Samus.Kinematics.ExtraDisplacement.WithWholeX(-4);
-                }
-            });
-    }
-
-    /// <summary>Dispatches $A4:B951/$B968/$BA05/$BAB4 after multibox collision.</summary>
-    private void ResolveCrocomireHitboxShot(
-        SamusProjectileTypeWord projectileType,
-        Position16<RoomPixels> projectile,
-        EnemyInteractionCallback? callback)
+    /// <summary>The steps a weapon striking his mouth on screen pushes him back by; a weapon not listed pushes nothing.</summary>
+    private static readonly Dictionary<SamusProjectileFamily, int> MouthPushSteps = new Dictionary<SamusProjectileFamily, int>
     {
-        CrocomireEnemyState state = _access.Crocomire ??
-            throw new InvalidOperationException("Crocomire hitbox has no body owner.");
-        RoomEnemySlot body = state.Body;
+        [SamusProjectileFamily.Beam] = CrocomireFightDefinitions.ChargedBeamSteps,
+        [SamusProjectileFamily.Missile] = CrocomireFightDefinitions.MissileSteps,
+        [SamusProjectileFamily.SuperMissile] = CrocomireFightDefinitions.SuperMissileSteps,
+    };
 
-        switch (callback)
+    /// <summary>Runs Crocomire's component contact, including normal enemy touch damage.</summary>
+    internal void ReactToCrocomireTouch(EnemyTouchContext context)
+    {
+        if (!context.UsesFrameHitboxes)
+            throw new InvalidDataException("Crocomire's parts require collision by their frames' hitboxes.");
+        if (context.HitboxTouch == EnemyReaction.Ignore)
+            return; // The corpse's rectangles ignore Samus's touch.
+        if ((context.HitboxTouch != CrocomireReactions.ClawTouch && context.HitboxTouch != EnemyReaction.OrdinaryTouch))
         {
-            case EnemyInteractionCallback.CrocomireNoOpHitboxShot:
-            {
-                // $B951 increments a temporary low-nibble value, then ORs it back into the
-                // flags word instead of replacing the nibble. Preserve that odd instruction
-                // sequence; changing it to an ordinary counter disagrees for several values.
-                state.HitCount |= CrocomireFightFlagBits.NextHitCount(state.HitCount);
-                return;
-            }
-
-            case EnemyInteractionCallback.CrocomireDustHitboxShot:
-            case EnemyInteractionCallback.CrocomireAlternateDustHitboxShot:
-                SpawnCrocomireShotDust(projectileType, projectile);
-                return;
-
-            case EnemyInteractionCallback.CrocomireMouthShot:
-                ResolveCrocomireMouthShot(
-                    state,
-                    body,
-                    projectileType,
-                    projectile);
-                return;
-
-            case EnemyInteractionCallback.CrocomireHeaderTouch:
-                // Some extended-map records deliberately point at the body header's RTL.
-                return;
-
-            case EnemyInteractionCallback.NormalEnemyTouch:
-            case EnemyInteractionCallback.NormalEnemyShot:
-            case EnemyInteractionCallback.DudShot:
-            case EnemyInteractionCallback.NoOp:
-            case EnemyInteractionCallback.NoOpShortReturn:
-            case EnemyInteractionCallback.OwtchShot:
-            case EnemyInteractionCallback.DragonTouch:
-            case EnemyInteractionCallback.DragonShot:
-            case EnemyInteractionCallback.DragonPowerBomb:
-            case EnemyInteractionCallback.GRipperRipper2Shot:
-            case EnemyInteractionCallback.MamaTurtleTouch:
-            case EnemyInteractionCallback.BabyTurtleTouch:
-            case EnemyInteractionCallback.BabyTurtleShot:
-            case EnemyInteractionCallback.MaridiaLargeSnailDamagingTouch:
-            case EnemyInteractionCallback.MaridiaLargeSnailNonDamagingTouch:
-            case EnemyInteractionCallback.MaridiaLargeSnailShot:
-            case EnemyInteractionCallback.RinkaTouch:
-            case EnemyInteractionCallback.RinkaShot:
-            case EnemyInteractionCallback.RinkaPowerBomb:
-            case EnemyInteractionCallback.VerticalShutterTouch:
-            case EnemyInteractionCallback.ShootableVerticalShutterShot:
-            case EnemyInteractionCallback.DestroyableVerticalShutterShot:
-            case EnemyInteractionCallback.VerticalShutterPowerBomb:
-            case EnemyInteractionCallback.HorizontalShutterTouch:
-            case EnemyInteractionCallback.HorizontalShutterShot:
-            case EnemyInteractionCallback.HorizontalShutterPowerBomb:
-            case EnemyInteractionCallback.SkreeShot:
-            case EnemyInteractionCallback.MetareeShot:
-            case EnemyInteractionCallback.FirefleaTouch:
-            case EnemyInteractionCallback.FirefleaPowerBomb:
-            case EnemyInteractionCallback.FirefleaShot:
-            case EnemyInteractionCallback.MochtroidTouch:
-            case EnemyInteractionCallback.MochtroidShot:
-            case EnemyInteractionCallback.MetroidTouch:
-            case EnemyInteractionCallback.MetroidShot:
-            case EnemyInteractionCallback.MetroidPowerBomb:
-            case EnemyInteractionCallback.YardTouch:
-            case EnemyInteractionCallback.YardShot:
-            case EnemyInteractionCallback.PlatformNoOpTouch:
-            case EnemyInteractionCallback.TripperShot:
-            case EnemyInteractionCallback.CrocomireClawTouch:
-            case EnemyInteractionCallback.CrocomirePowerBomb:
-            case EnemyInteractionCallback.SporeSpawnTouch:
-            case EnemyInteractionCallback.SporeSpawnShot:
-            case EnemyInteractionCallback.DraygonTouch:
-            case EnemyInteractionCallback.DraygonShot:
-            case EnemyInteractionCallback.DraygonPowerBomb:
-            case EnemyInteractionCallback.FakeKraidTouch:
-            case EnemyInteractionCallback.FakeKraidShot:
-            case EnemyInteractionCallback.CeresSteamTouch:
-            case EnemyInteractionCallback.RidleyExtendedTouch:
-            case EnemyInteractionCallback.RidleyShot:
-            case EnemyInteractionCallback.RidleyPowerBomb:
-            case EnemyInteractionCallback.ZebetiteTouch:
-            case EnemyInteractionCallback.ZebetiteShot:
-            case EnemyInteractionCallback.KraidBackgroundTouch:
-            case EnemyInteractionCallback.KraidArmTouch:
-            case EnemyInteractionCallback.KraidNoOpShot:
-            case EnemyInteractionCallback.KraidArmShot:
-            case EnemyInteractionCallback.KraidNailTouch:
-            case EnemyInteractionCallback.KraidBadNailTouch:
-            case EnemyInteractionCallback.EvirTouch:
-            case EnemyInteractionCallback.EvirPowerBomb:
-            case EnemyInteractionCallback.EvirShot:
-            case EnemyInteractionCallback.MagdollitePowerBomb:
-            case EnemyInteractionCallback.MagdolliteTouch:
-            case EnemyInteractionCallback.MagdolliteShot:
-            case EnemyInteractionCallback.BeetomTouch:
-            case EnemyInteractionCallback.BeetomShot:
-            case EnemyInteractionCallback.PowampTouch:
-            case EnemyInteractionCallback.PowampShot:
-            case EnemyInteractionCallback.PowampPowerBomb:
-            case EnemyInteractionCallback.WorkRobotTouch:
-            case EnemyInteractionCallback.WorkRobotNoPowerShot:
-            case EnemyInteractionCallback.WorkRobotShot:
-            case EnemyInteractionCallback.BullShot:
-            case EnemyInteractionCallback.KagoShot:
-            case EnemyInteractionCallback.KiHunterShot:
-            case EnemyInteractionCallback.SparkShot:
-            case EnemyInteractionCallback.BlueBrinstarFaceBlockShot:
-            case EnemyInteractionCallback.YappingMawTouch:
-            case EnemyInteractionCallback.YappingMawShot:
-            case EnemyInteractionCallback.MotherBrainBodyShot:
-            case EnemyInteractionCallback.MotherBrainHeadShot:
-            case EnemyInteractionCallback.MotherBrainBodyTouch:
-            case EnemyInteractionCallback.MotherBrainHeadTouch:
-            case EnemyInteractionCallback.DeadTorizoTouchAndShot:
-            case EnemyInteractionCallback.DeadTorizoPowerBomb:
-            case EnemyInteractionCallback.DeadSidehopperTouch:
-            case EnemyInteractionCallback.DeadSidehopperShot:
-            case EnemyInteractionCallback.DeadSidehopperPowerBomb:
-            case EnemyInteractionCallback.ShitroidTouch:
-            case EnemyInteractionCallback.ShitroidShot:
-            case EnemyInteractionCallback.ShitroidPowerBomb:
-            case EnemyInteractionCallback.BombTorizoTouch:
-            case EnemyInteractionCallback.BombTorizoShot:
-            case EnemyInteractionCallback.TorizoStandUpSitDownShot:
-            case EnemyInteractionCallback.GoldenTorizoShot:
-            case EnemyInteractionCallback.ShaktoolTouch:
-            case EnemyInteractionCallback.ShaktoolShot:
-            case EnemyInteractionCallback.SpacePiratePowerBomb:
-            case EnemyInteractionCallback.SpacePirateTouch:
-            case EnemyInteractionCallback.SpacePirateShot:
-            case EnemyInteractionCallback.GoldNinjaVulnerableHitboxShot:
-            case EnemyInteractionCallback.GoldNinjaInvincibleHitboxShot:
-            case EnemyInteractionCallback.BotwoonTouch:
-            case EnemyInteractionCallback.BotwoonShot:
-            case EnemyInteractionCallback.BotwoonPowerBomb:
-            case EnemyInteractionCallback.PhantoonTouch:
-            case EnemyInteractionCallback.PhantoonShot:
-            case EnemyInteractionCallback.DeadZoomerTouchAndShot:
-            case EnemyInteractionCallback.DeadZoomerPowerBomb:
-            case EnemyInteractionCallback.DeadRipperTouchAndShot:
-            case EnemyInteractionCallback.DeadRipperPowerBomb:
-            case EnemyInteractionCallback.DeadSkreeTouchAndShot:
-            case EnemyInteractionCallback.DeadSkreePowerBomb:
-            case EnemyInteractionCallback.CeresDoorNoOpShot:
-            case EnemyInteractionCallback.ChozoNoOpShot:
-            default:
-                throw new InvalidOperationException($"Crocomire hitbox shot AI {callback?.ToString() ?? "(unnamed)"} is not translated.");
+            throw new InvalidDataException(
+                $"Crocomire has no response to touch reaction {context.HitboxTouch}.");
         }
+
+        _collision.ResolveOrdinaryTouch(context);
+        // A claw's touch also pushes Samus back.
+        if (TouchPushes.TryGetValue(context.HitboxTouch, out int push))
+            context.Samus.Kinematics.ExtraDisplacement = context.Samus.Kinematics.ExtraDisplacement.WithWholeX(push);
     }
 
-    /// <summary>Ports Crocomire's mouth reaction at $A4:BA05.</summary>
+    /// <summary>
+    /// Runs the shot reaction a Crocomire hitbox selected after frame-hitbox collision; <paramref name="camera"/> is the
+    /// camera as the shot or bomb pass runs.
+    /// </summary>
+    private void ResolveCrocomireHitboxShot(
+        CrocomireEnemyState state,
+        SamusProjectileType projectileType,
+        Position16<RoomPixels> projectile,
+        EnemyReaction reaction,
+        Position16<RoomPixels> camera)
+    {
+        if (!HitboxShotResponses.TryGetValue(reaction, out CrocomireHitboxShotResponse? response))
+            throw new InvalidOperationException($"Crocomire has no response to shot reaction {reaction}.");
+        response(state, projectileType, projectile, camera);
+    }
+
+    /// <summary>What a shot meeting one of his hitboxes' own reactions does to him.</summary>
+    private delegate void CrocomireHitboxShotResponse(CrocomireEnemyState state, SamusProjectileType projectileType,
+        Position16<RoomPixels> projectile, Position16<RoomPixels> camera);
+
+    /// <summary>
+    /// Each of his hitboxes' own shot reactions with what a shot meeting it does: a shot on his raised or high mouth or
+    /// his lower body is absorbed, neither hurting him nor raising dust; a dust hitbox raises dust; his mouth runs its
+    /// reaction.
+    /// </summary>
+    private IReadOnlyDictionary<EnemyReaction, CrocomireHitboxShotResponse> HitboxShotResponses => field ??=
+        new Dictionary<EnemyReaction, CrocomireHitboxShotResponse>
+        {
+            [CrocomireReactions.AbsorbedShot] = (_, _, _, _) => { },
+            [CrocomireReactions.DustShot] = (_, projectileType, projectile, _) => SpawnCrocomireShotDust(projectileType, projectile),
+            [CrocomireReactions.MouthShot] = (state, projectileType, projectile, camera) =>
+                ResolveCrocomireMouthShot(state, state.Body, projectileType, projectile, camera),
+        };
+
+    /// <summary>
+    /// Resolves Crocomire's mouth reaction. Whether his body's left edge is on screen reads <paramref name="camera"/>, the
+    /// camera as the shot or bomb pass runs, as the game reads the live camera there (#1875).
+    /// </summary>
     private void ResolveCrocomireMouthShot(
         CrocomireEnemyState state,
-        RoomEnemySlot body,
-        SamusProjectileTypeWord projectileType,
-        Position16<RoomPixels> projectile)
+        RoomEnemyPlace body,
+        SamusProjectileType projectileType,
+        Position16<RoomPixels> projectile,
+        Position16<RoomPixels> camera)
     {
-        body.InvincibilityTimer = NativeCountdown.Start(0);
+        body.Invincibility.End();
 
-        // The off-screen branch bypasses projectile-family selection and still publishes
-        // the pending-hit state. This wrapped signed comparison is the cartridge's exact
-        // `body left edge - (camera + 256)` test.
-        bool bodyLeftEdgeIsOnScreen = unchecked((short)(
-            body.Position.X.Whole - body.Radius.X - 256 - state.Camera.X)) < 0;
-        int stepCount = 0;
+        // A hit while Crocomire's body is off screen skips choosing the projectile's family and still records the
+        // pending hit. The body is on screen while its left edge lies left of the camera's right edge, its screen reach past
+        // the camera.
+        bool bodyLeftEdgeIsOnScreen = body.Position.X.Whole - body.Radius.X - CrocomireFightDefinitions.MouthShotScreenReach < camera.X;
+        // The steps the hit pushes him back by, a hit off screen none, or null for a weapon on screen that pushes nothing.
+        int? pushedSteps = 0;
         SamusProjectileFamily family = projectileType.Family;
         if (bodyLeftEdgeIsOnScreen)
         {
-            if (family == 0)
+            if (family == SamusProjectileFamily.Beam && !projectileType.IsChargedBeam)
             {
-                if (!projectileType.IsChargedBeam)
-                {
-                    body.InstructionTimer = NativeCountdown.Start(8);
-                    SpawnCrocomireShotDust(projectileType, projectile);
-                    return;
-                }
-                stepCount = 2;
+                body.AnimationClock.HoldFor(CrocomireFightDefinitions.MouthShotReactionHoldFrames);
+                SpawnCrocomireShotDust(projectileType, projectile);
+                return;
             }
-            else if (family == SamusProjectileFamily.Missile)
-            {
-                stepCount = 1;
-            }
-            else if (family == SamusProjectileFamily.SuperMissile)
-            {
-                stepCount = 3;
-            }
+            pushedSteps = MouthPushSteps.TryGetValue(family, out int weaponSteps) ? weaponSteps : null;
         }
 
-        if (!bodyLeftEdgeIsOnScreen || stepCount != 0)
+        if (pushedSteps is int steps)
         {
-            state.StepCounter += stepCount;
-            int hitCount = CrocomireFightFlagBits.NextHitCount(state.HitCount);
-            if ((state.FightFlags & CrocomireFightFlags.DamageReactionPending) == 0)
-            {
-                // Both regional constants at $A4:8692/$8694 are eight. Keep the branch
-                // explicit because the source distinguishes projectile-attack state even
-                // though this ROM revision stores identical delay values.
-                body.InstructionTimer = NativeCountdown.FromRaw(unchecked((ushort)(
-                    body.InstructionTimer.RawValue +
-                    (state.FightFunction == CrocomireFightFunction.ProjectileAttack ? 8 : 8))));
-            }
-            state.HitCount = hitCount;
-            state.FightFlags = (state.FightFlags & ~(CrocomireFightFlags.DamageReactionPending | CrocomireFightFlags.ClawTouchedSamus)) |
-                CrocomireFightFlags.DamageReactionPending;
-            state.ReactionTimer = 10;
+            state.StepCounter += steps;
+            if (state.StepBack.Ask())
+                body.AnimationClock.Extend(CrocomireFightDefinitions.MouthShotReactionHoldFrames);
         }
 
-        body.FlashTimer = NativeCountdown.FromRaw(unchecked((ushort)(body.FlashTimer.RawValue + 14)));
-        body.AiStates |= EnemyAiStates.Hurt;
+        body.HurtFlash.Lengthen(CrocomireFightDefinitions.MouthShotFlash);
+        body.MarkHurt();
     }
 
     /// <summary>Places a dust effect at the shot impact while preserving its component-relative offset.</summary>
     private void SpawnCrocomireShotDust(
-        SamusProjectileTypeWord projectileType,
+        SamusProjectileType projectileType,
         Position16<RoomPixels> projectile)
     {
-        MiscDustAnimation animationIndex = projectileType.Family != SamusProjectileFamily.SuperMissile
-            ? MiscDustAnimation.DudShotTinyExplosion
-            : MiscDustAnimation.BigExplosion;
-        _projectiles.SpawnRoomGraphicsDustExplosion(projectile, animationIndex);
+        DustExplosionAnimation dust = projectileType.Family != SamusProjectileFamily.SuperMissile
+            ? DustExplosionAnimation.DudShotTinyExplosion
+            : DustExplosionAnimation.BigExplosion;
+        _projectiles.SpawnDustOrExplosion(projectile, dust);
     }
 
-    /// <summary>Ports $A4:B992 without applying normal power-bomb HP damage.</summary>
-    private void ResolveCrocomirePowerBombReaction(RoomEnemySlot body)
+    /// <summary>Runs Crocomire's power-bomb reaction without applying normal power-bomb HP damage.</summary>
+    private static void ResolveCrocomirePowerBombReaction(RoomEnemyPlace body, CrocomireEnemyState state)
     {
-        CrocomireEnemyState state = _access.RequireCrocomire(body);
-        if (state.DeathSequenceIndex != CrocomireDeathPhase.Fighting)
+        if (state.DeathStage.Entry is not CrocomireDeathStage.Fighting)
             return;
 
-        state.StepCounter = 3;
-        if (state.FightFunction == CrocomireFightFunction.PowerBombCharge)
+        state.StepCounter = CrocomireFightDefinitions.PowerBombSteps;
+        if (state.Phase == CrocomirePhase.PowerBombCharge)
             return;
 
-        state.HitCount = 0;
-        state.FightFlags = (state.FightFlags & ~(CrocomireFightFlags.ClawTouchedSamus | CrocomireFightFlags.Engaged)) |
-            CrocomireFightFlags.Engaged;
-        state.ReactionTimer = 10;
-        body.FlashTimer = NativeCountdown.FromRaw(unchecked((ushort)(body.FlashTimer.RawValue + 4)));
-        body.AiStates |= EnemyAiStates.Hurt;
-        state.FightFunction = CrocomireFightFunction.PowerBombCharge;
+        body.HurtFlash.Lengthen(CrocomireFightDefinitions.PowerBombFlash);
+        body.MarkHurt();
+        state.Phase = CrocomirePhase.PowerBombCharge;
 
-        CrocomireEncounterAccess.StartCrocomireBodyProgram(state, SelectCrocomirePowerBombProgram(state));
+        CrocomireEncounterAccess.StartCrocomireBodyAnimation(state, SelectCrocomirePowerBombAnimation(state));
     }
 
     /// <summary>
-    /// Selects the fully-open, part-open or closed reaction from the mouth of the frame shown, as $A4:B9D8 does
-    /// by scanning the frame's spritemap. Before any frame is shown the body has no spritemap and reacts closed.
+    /// Selects the fully-open, part-open or closed reaction from the mouth of the frame shown, as the power-bomb reaction does
+    /// by reading the frame's mouth. Before any frame is shown the body has no frame and reacts closed.
     /// </summary>
-    private static CrocomireBodyProgram SelectCrocomirePowerBombProgram(CrocomireEnemyState state) =>
+    private static CrocomireBodyAnimation SelectCrocomirePowerBombAnimation(CrocomireEnemyState state) =>
         state.BodyFrame is { } frame
-            ? CrocomirePowerBombReactionDefinitions.ForFrame(frame)
-            : CrocomireBodyProgram.PowerBombReactionMouthNotOpen;
+            ? CrocomirePowerBombReactions.ForFrame(frame)
+            : CrocomireBodyAnimation.PowerBombReactionMouthNotOpen;
 
-    /// <summary>Ports the one-frame vector setup at $86:906B.</summary>
-    internal void StartCrocomireProjectileFlight(
-        RoomEnemyProjectileSlot projectile,
-        RoomLevelData level)
-    {
-        // The native setup performs one horizontal collision move and deliberately ignores
-        // carry. It also writes the graphics word of physical projectile slot zero rather
-        // than the current slot; retain that shipped indexing bug for debugger parity.
-        EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Horizontal);
-        _projectiles.EnemyProjectiles[0].GraphicsIndex = EnemyPaletteBits.Palette5;
-        projectile.GeneralTimer = unchecked((ushort)(
-            projectile.GeneralTimer + projectile.Velocity.X.RawValue));
-
-        // Spawn parameters are 2,4,...,18. The last index reads one word beyond the declared
-        // nine-word gradient table. The compiled definition includes those exact setup
-        // instruction bytes; do not clamp the final shot to the last authored gradient.
-        short gradient = CrocomireProjectileRomData.GradientForSpawnParameter(checked((ushort)projectile.DirectionParameter));
-        // The native angle starts at up, not right: Y uses negative cosine.
-        projectile.Velocity = CalculateCrocomireProjectileVelocity(EnemyMath.CalculateCartridgeAngle(new(-64, gradient)));
-        projectile.PreInstruction =
-            EnemyProjectilePreInstruction.CrocomiresProjectile_Fired;
-    }
-
-    /// <summary>Ports <c>sub_8690B3</c>: delete on the first horizontal/vertical wall hit.</summary>
+    /// <summary>Flies a fight projectile, deleting it on the first horizontal/vertical wall hit.</summary>
     internal static void RunCrocomireProjectileFlight(
-        RoomEnemyProjectileSlot projectile,
+        EnemyProjectile projectile,
         RoomLevelData level)
     {
         if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Horizontal) ||
             EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Vertical))
         {
-            projectile.Clear();
+            projectile.Delete();
         }
     }
 
-    /// <summary>Projects a projectile angle into signed 8.8 X/Y speed using native word shifts.</summary>
-    internal static EightEightVector<RoomPixels> CalculateCrocomireProjectileVelocity(SnesBearing bearing)
-    {
-        // Preserve the two native word shifts, including negative two's-complement bits. The
-        // table is read with the bearing unconverted, so X is its sine and Y its negative cosine.
-        return new(
-            unchecked((short)(EnemyTrigonometryTables.SignedSine(bearing.ReinterpretAsTableAngle()) *
-                CrocomireProjectileRomData.VelocityMultiplier)),
-            unchecked((short)(EnemyTrigonometryTables.SignedNegativeCosineWord(bearing.ReinterpretAsTableAngle().RawValue) *
-                CrocomireProjectileRomData.VelocityMultiplier)));
-    }
+    /// <summary>Projects a projectile's direction into its sideways and vertical speeds: its cosine and negative sine at the volley's speed.</summary>
+    private static PixelVelocity<RoomPixels> CalculateCrocomireProjectileVelocity(TrigonometryAngle aim) => new(
+        EnemyMath.SineVelocity(aim + TrigonometryAngle.QuarterTurn, CrocomireProjectileDefinitions.VolleySpeed),
+        EnemyMath.SineVelocity(aim + TrigonometryAngle.HalfTurn, CrocomireProjectileDefinitions.VolleySpeed));
 
-    /// <summary>Ports the byte-precise slot-dependent shard motion at $86:9115.</summary>
-    internal void RunCrocomireSpikeWallPiece(RoomEnemyProjectileSlot projectile)
-    {
-        int slot = projectile.SlotIndex;
-        ushort maximumAcceleration = CrocomireSpikeMotionDefinitions.MaximumAcceleration(slot);
-        ushort acceleration = checked((ushort)projectile.Variable0);
-        if (acceleration != maximumAcceleration)
-        {
-            acceleration = unchecked((ushort)(
-                acceleration + CrocomireSpikeMotionDefinitions.AccelerationDelta(slot)));
-            if (acceleration >= maximumAcceleration)
-                acceleration = maximumAcceleration;
-        }
-        projectile.Variable0 = acceleration;
-
-        // The 65816 switches to 8-bit A here. The high acceleration byte is added to the
-        // fractional velocity byte; carry advances the signed integral velocity byte, which
-        // is then capped by this physical slot's maximum.
-        int velocityFractionSum = (SnesEightEight.FractionOf(projectile.Velocity.X.RawValue)) + (SnesLittleEndian.HighByte(acceleration));
-        byte velocityFraction = unchecked((byte)velocityFractionSum);
-        byte velocityWhole = unchecked((byte)(
-            (SnesEightEight.WholeOf(projectile.Velocity.X.RawValue)) + (SnesCarry.OutOfByte(velocityFractionSum))));
-        byte maximumVelocity = CrocomireSpikeMotionDefinitions.MaximumVelocity(slot);
-        if (unchecked((sbyte)(velocityWhole - maximumVelocity)) >= 0)
-            velocityWhole = maximumVelocity;
-        projectile.Velocity = projectile.Velocity.WithX(new SnesSignedEightEight(unchecked(SnesLittleEndian.Word(velocityFraction, velocityWhole))));
-
-        // Move X with the same split-byte math. Only the high subposition byte participates;
-        // its low byte remains untouched, exactly like EnemyProjectile_XSubPositions+1,X.
-        SnesFixedPosition x = new SnesFixedPosition(projectile.Position.X.Whole, projectile.Position.X.Fraction)
-            .AddEightEightToHighFraction(SnesLittleEndian.Word(velocityFraction, velocityWhole));
-        projectile.Position = projectile.Position.WithFractionX(x.Fraction).WithWholeX(x.Whole);
-
-        // Y velocity and position are ordinary signed 16.16 pairs, with $3000 acceleration.
-        uint velocity = unchecked(SnesSixteenSixteen.Compose(projectile.Velocity.Y.RawValue, checked((ushort)projectile.Variable1)));
-        velocity = unchecked(velocity + 12288u);
-        projectile.Velocity = projectile.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(SnesSixteenSixteen.WholeOf(velocity)))));
-        projectile.Variable1 = unchecked((ushort)velocity);
-        uint position = unchecked(projectile.Position.Y.RawValue);
-        position = unchecked(position + velocity);
-        projectile.Position = projectile.Position.WithY(SnesFixedPosition.FromRaw(unchecked(position)));
-
-        if (projectile.Position.Y.Whole < 168)
-            return;
-
-        ushort impactX = projectile.Position.X.Whole;
-        ushort impactY = projectile.Position.Y.Whole;
-        int nativeIndex = projectile.SlotIndex * 2;
-        projectile.Clear();
-        if ((nativeIndex & 2) == 0)
-            _access.LastCrocomireSoundEffect = CrocomireSoundDefinitions.Crumble;
-        _projectiles.SpawnRoomGraphicsDustExplosion(new(impactX, impactY), MiscDustAnimation.BigDustCloud);
-        _access.LastCrocomireSoundEffect = CrocomireSoundDefinitions.BigExplosion;
-    }
-
-    /// <summary>Ports bridge-fragment vertical collision and gravity at $86:92BA.</summary>
+    /// <summary>Runs bridge-fragment vertical collision and gravity.</summary>
     internal static void RunCrocomireBridgeFragment(
-        RoomEnemyProjectileSlot projectile,
+        EnemyProjectile projectile,
         RoomLevelData level)
     {
         if (EnemyProjectileEngine.MoveProjectileAxis(projectile, level, axis: Axis.Vertical))
         {
-            projectile.Clear();
+            projectile.Delete();
             return;
         }
 
-        projectile.Velocity = projectile.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(
-            (projectile.Velocity.Y.RawValue + 24) & 16383))));
+        projectile.Velocity = projectile.Velocity.WithY(projectile.Velocity.Y + CrocomireBridgeFragmentDefinitions.Gravity);
     }
 
     /// <summary>
-    /// Registers the mouth projectile's typed shot program and its cues: the drop is allocated with Crocomire's
-    /// chances before the deletion frees the exploding actor.
+    /// The first hitbox the probe overlaps on the body's frame, whose reaction runs, or none; only his body's entity asks
+    /// (#2179).
     /// </summary>
-    internal void RegisterCrocomireDropProjectiles(EnemyProjectileHandlerTable table)
+    /// <exception cref="InvalidDataException">The frame has no body hitboxes.</exception>
+    internal static EnemyHitboxContact FindCrocomireBodyHitboxReaction(RoomEnemyPlace enemy, EnemyHitboxProbe probe)
     {
-        table.RegisterShotAnimation(RoomEnemyProjectileKind.CrocomireProjectile,
-            () => new CrocomireProjectileAnimation(CrocomireProjectileFrameKind.Shot));
-        table.RegisterCue<CrocomireProjectileCue>((context, cue) =>
-        {
-            RoomEnemyProjectileSlot projectile = context.Projectile;
-            switch (cue)
-            {
-                case CrocomireProjectileCue.SpawnDrops:
-                    _deathsAndDrops.SpawnEnemyDropFromEnemyHeader(projectile.Position.Whole, EnemyDefinitionId.Crocomire);
-                    return;
-                case CrocomireProjectileCue.Delete:
-                    projectile.Clear();
-                    return;
-                default:
-                    throw new InvalidOperationException($"Undefined {nameof(CrocomireProjectileCue)} {cue}.");
-            }
-        });
-    }
+        if (!CrocomireBodyCollision.HasFrame(enemy.Frame))
+            throw EnemyCollision.UncoveredFrame(enemy);
 
-    /// <summary>The callback of the first hitbox the probe overlaps on these frames, or null when they are not this part's.</summary>
-    internal static bool? FindCrocomireBodyHitboxCallback(RoomEnemySlot enemy, EnemyHitboxProbe probe, out EnemyInteractionCallback? callback)
-    {
-        callback = null;
-        if (!(enemy.EnemyDefinitionPointer == EnemyDefinitionId.Crocomire &&
-            enemy.Definition.Bank == CrocomireBodyCollisionDefinitions.Bank &&
-            CrocomireBodyCollisionDefinitions.HasFrame(probe.Frames, enemy.Frame)))
-            return null;
-
-        // Physical body components and their callback lists are compiled
-        // independently of Crocomire's replaceable OAM/BG2 presentation.
-        // Preserve native component/hitbox order: the first overlap wins.
-        foreach (CrocomireBodyCollisionComponent component in
-                 CrocomireBodyCollisionDefinitions.ComponentsAt(probe.Frames, enemy.Frame))
+        // His body's hitboxes are the game's, whatever his installed pictures show; the first overlap wins, in the
+        // order of his components and their hitboxes.
+        foreach (EnemyCollisionComponent component in
+                 CrocomireBodyCollision.ComponentsAt(enemy.Frame))
         {
             Position16<RoomPixels> componentOrigin = enemy.Position.Whole + component.Offset;
-            foreach (CrocomireBodyCollisionHitbox hitbox in component.Hitboxes)
+            foreach (EnemyCollisionHitbox hitbox in component.Hitboxes)
             {
-                ushort left = unchecked((ushort)(componentOrigin.X + hitbox.Left));
-                ushort top = unchecked((ushort)(componentOrigin.Y + hitbox.Top));
-                ushort right = unchecked((ushort)(componentOrigin.X + hitbox.Right));
-                ushort bottom = unchecked((ushort)(componentOrigin.Y + hitbox.Bottom));
-                if (!probe.Overlaps(left, top, right, bottom))
+                if (!probe.Overlaps(
+                        componentOrigin.X + hitbox.Left,
+                        componentOrigin.Y + hitbox.Top,
+                        componentOrigin.X + hitbox.Right,
+                        componentOrigin.Y + hitbox.Bottom))
                     continue;
-                callback = probe.SelectShotCallback ? CrocomireHitboxCallbackCodec.ToCallback(hitbox.Shot) : CrocomireHitboxCallbackCodec.ToCallback(hitbox.Touch);
-                return true;
+                return EnemyHitboxContact.Struck(probe.Contact == HitboxContactKind.Shot ? hitbox.Shot : hitbox.Touch);
             }
         }
-        return false;
-    
+        return EnemyHitboxContact.Missed;
     }
 
-    /// <summary>The callback of the first hitbox the probe overlaps on these frames, or null when they are not this part's.</summary>
-    internal static bool? FindCrocomireTongueHitboxCallback(RoomEnemySlot enemy, EnemyHitboxProbe probe, out EnemyInteractionCallback? callback)
-    {
-        callback = null;
-        if (!(enemy.EnemyDefinitionPointer == EnemyDefinitionId.CrocomireTongue &&
-            enemy.Definition.Bank == CrocomireTongueCollisionDefinitions.Bank &&
-            (CrocomireTongueCollisionDefinitions.HasFrame(probe.Frames.Spritemap(enemy.Frame)) ||
-            probe.ArtworkInstalled)))
-            return null;
-
-        // These nine selected frames have one component each, but both
-        // referenced native hitbox lists are empty. Validate the exact
-        // engine-owned frame identity and return no touch/shot callback.
-        CrocomireTongueCollisionComponent component =
-            CrocomireTongueCollisionDefinitions.ComponentAt(probe.Frames.Spritemap(enemy.Frame));
-        _ = CrocomireTongueCollisionDefinitions.HitboxCountAt(
-            component.HitboxPointer);
-        return false;
-    
-    }
 }

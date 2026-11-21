@@ -1,13 +1,14 @@
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Video;
 using SuperMetroid.Core.Frontend.Pause.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.Frontend.Pause.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Frontend.Pause;
 
 /// <summary>Resolves reserve-screen presentation once without exposing its mode or energy mechanics.</summary>
-[CpuBusBoundary("codec: ROM bank-$82 reserve-screen labels and colors → pause reserve UI presentation")]
 public static class PauseReserveUiExtractor
 {
     /// <summary>Resolves reserve labels, decimal digit cells, arrow positions, palettes, and animation colors into a versioned presentation document.</summary>
@@ -17,16 +18,16 @@ public static class PauseReserveUiExtractor
     {
         var labels = new Dictionary<string, PauseReserveLabelVisual>
         {
-            [PauseReserveUiDefinitions.Name(PauseReserveLabel.Mode)] = Label(0, PauseReserveUiDefinitions.LabelWords),
-            [PauseReserveUiDefinitions.Name(PauseReserveLabel.ReserveTank)] = Label(1, PauseReserveUiDefinitions.LabelWords),
-            [PauseReserveUiDefinitions.Name(PauseReserveLabel.Manual)] = DirectLabel(PauseReserveUiDefinitions.ManualSource, PauseReserveUiDefinitions.ModeCell, PauseReserveUiDefinitions.ModeWords),
-            [PauseReserveUiDefinitions.Name(PauseReserveLabel.Auto)] = DirectLabel(PauseReserveUiDefinitions.AutoSource, PauseReserveUiDefinitions.ModeCell, PauseReserveUiDefinitions.ModeWords),
+            [PauseReserveLabelKeys.Installed.Of(PauseReserveLabel.Mode)] = Label(0, PauseReserveUiDefinitions.LabelWords),
+            [PauseReserveLabelKeys.Installed.Of(PauseReserveLabel.ReserveTank)] = Label(1, PauseReserveUiDefinitions.LabelWords),
+            [PauseReserveLabelKeys.Installed.Of(PauseReserveLabel.Manual)] = DirectLabel(PauseMenuSourceDefinitions.ReserveManualText, PauseReserveUiDefinitions.ModeCell, PauseReserveUiDefinitions.ModeWords),
+            [PauseReserveLabelKeys.Installed.Of(PauseReserveLabel.Auto)] = DirectLabel(PauseMenuSourceDefinitions.ReserveAutoText, PauseReserveUiDefinitions.ModeCell, PauseReserveUiDefinitions.ModeWords),
         };
         var digits = new PauseReserveDigitVisual
         {
             Anchor = Point(PauseReserveUiDefinitions.DigitCell),
             Cells = Enumerable.Range(0, PauseReserveUiDefinitions.DigitCount)
-                .Select(value => PauseTileGrid.FromWord((ushort)(PauseReserveUiDefinitions.DigitZeroWord + value), $"Reserve.Digit{value}"))
+                .Select(value => PauseTileWords.FromWord(BackgroundTileWords.ToWord(PauseReserveUiTiles.DigitTile(value)), $"Reserve.Digit{value}"))
                 .ToArray(),
         };
         PauseGridPoint[] arrowCells =
@@ -36,15 +37,15 @@ public static class PauseReserveUiExtractor
             .. Enumerable.Range(0, PauseReserveUiDefinitions.HorizontalCount)
                 .Select(index => Point(PauseReserveUiDefinitions.HorizontalStartCell + index)),
         ];
-        var frames = new PauseReserveArrowFrame[PauseReserveUiDefinitions.ArrowFrames];
+        var frames = new PauseReserveArrowFrame[PauseReserveArrowDefinitions.ArrowFrames];
         for (int frame = 0; frame < frames.Length; frame++)
             frames[frame] = new()
             {
-                Color6 = Rgb(RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), PauseReserveUiDefinitions.ArrowColor6Source + frame * 2)),
-                Color11 = Rgb(RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), PauseReserveUiDefinitions.ArrowColor11Source + frame * 2)),
+                Shade = Rgb(RomDataReader.ReadWordFixedBank(bus, PauseMenuSourceDefinitions.ReserveArrowFirstColours + frame * 2)),
+                Light = Rgb(RomDataReader.ReadWordFixedBank(bus, PauseMenuSourceDefinitions.ReserveArrowSecondColours + frame * 2)),
             };
         using var output = new MemoryStream();
-        PauseReserveUiPresentation.Write(output, new()
+        PauseReserveUiFile.Write(output, new()
         {
             Version = PauseReserveUiDefinitions.Version,
             Labels = labels,
@@ -54,8 +55,8 @@ public static class PauseReserveUiExtractor
                 Cells = arrowCells,
                 EnabledPalette = PauseReserveUiDefinitions.EnabledPalette,
                 DisabledPalette = PauseReserveUiDefinitions.DisabledPalette,
-                SolidColor6 = Rgb(PauseReserveUiDefinitions.SolidColor6),
-                SolidColor11 = Rgb(PauseReserveUiDefinitions.SolidColor11),
+                SolidShade = PauseReserveUiDefinitions.SolidShade,
+                SolidLight = PauseReserveUiDefinitions.SolidLight,
                 Frames = frames,
             },
         });
@@ -63,22 +64,22 @@ public static class PauseReserveUiExtractor
 
         PauseReserveLabelVisual Label(int index, int words)
         {
-            int destination = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), PauseReserveUiDefinitions.LabelDestinations + index * 2) -
-                PauseReserveUiDefinitions.TilemapWramBase;
-            ushort pointer = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), PauseReserveUiDefinitions.LabelSources + index * 2);
-            return DirectLabel(CartridgeBankWindow.At(PauseMenuCartridgeTables.MenuBank, pointer), destination / 2, words);
+            int destination = RomDataReader.ReadWordFixedBank(bus, PauseMenuSourceDefinitions.ReserveLabelPlacements.AddWithinBank(index * 2)) -
+                PauseMenuSourceDefinitions.EquipmentTilemapBase;
+            int pointer = RomDataReader.ReadWordFixedBank(bus, PauseMenuSourceDefinitions.ReserveLabelSources.AddWithinBank(index * 2));
+            return DirectLabel(CartridgeBankWindow.At(PauseMenuSourceDefinitions.MenuBank, pointer), destination / 2, words);
         }
         PauseReserveLabelVisual DirectLabel(int address, int cell, int words) => new()
         {
             Anchor = Point(cell),
-            Cells = Enumerable.Range(0, words).Select(index => PauseTileGrid.FromWord(
-                RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), address + index * 2), $"Reserve label {address:X6}.{index}")).ToArray(),
+            Cells = Enumerable.Range(0, words).Select(index => PauseTileWords.FromWord(
+                RomDataReader.ReadWordFixedBank(bus, address + index * 2), $"Reserve label {address:X6}.{index}")).ToArray(),
         };
         static PauseGridPoint Point(int cell) => new()
         {
             Column = cell % PauseReserveUiDefinitions.TilemapColumns,
             Row = cell / PauseReserveUiDefinitions.TilemapColumns,
         };
-        static PaletteRgb5 Rgb(ushort word) => new() { Red = word & 31, Green = word >> 5 & 31, Blue = word >> 10 & 31 };
+        static PaletteRgb5 Rgb(int word) => PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(word));
     }
 }

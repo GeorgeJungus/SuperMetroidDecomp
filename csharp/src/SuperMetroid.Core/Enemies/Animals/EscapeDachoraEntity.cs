@@ -2,18 +2,15 @@ namespace SuperMetroid.Core.Enemies.Animals;
 
 /// <summary>One escape Dachora occupant: its initialization, main AI and typed animation, with the shared reactions.</summary>
 /// <param name="species">The escape-animals species owner.</param>
-/// <param name="slot">The slot the animal occupies.</param>
+/// <param name="occupant">The occupant the entity is created for, which carries its identity.</param>
+/// <param name="place">The place the animal occupies.</param>
 /// <param name="common">The shared participation.</param>
-internal sealed class EscapeDachoraEntity(EscapeAnimalsBehavior species, RoomEnemySlot slot, EnemyCommonParticipation common)
-    : CommonParticipationEnemyEntity(slot, common), IEnemyInitialization, IEnemyMainAi, IEnemyTypedAnimation
+internal sealed class EscapeDachoraEntity(EscapeAnimalsBehavior species, RoomEnemyOccupant occupant, RoomEnemyPlace place, EnemyCommonParticipation common)
+    : CommonParticipationEnemyEntity(occupant, place, common), IEnemyTypedAnimation
 {
-    /// <inheritdoc/>
-    public EnemyInitializationAiHandler? FindInitialization() => species.InitializeEscapeDachora;
+    /// <summary>The enemy's state, which its setup builds as the enemy is built (#2554).</summary>
+    internal EscapeDachoraEnemyState State { get; } = species.InitializeEscapeDachora(place);
 
     /// <inheritdoc/>
-    /// <remarks>$B3:EB1A is a literal RTL; the escape Dachora moves through its instruction program.</remarks>
-    public EnemyMainAiHandler? FindMain() => EnemyNoOpAi.Main;
-
-    /// <inheritdoc/>
-    public Action<RoomEnemySlot, EnemyInstructionContext>? FindTypedAnimation() => species.AdvanceEscapeAnimalTypedAnimation;
+    public void AdvanceTypedAnimation(EnemyAnimationCueContext context) => species.AdvanceEscapeDachoraTypedAnimation(Place, State, context);
 }

@@ -1,5 +1,4 @@
 using System.Numerics;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Audio.Synthesis;
 
@@ -11,8 +10,7 @@ internal static class SpcPitchBasisAlgorithmVerification
 {
     /// <summary>Brackets the twelfth root of two, compares all thirteen native
     /// frequencies, and confirms invalid semitone indices are rejected.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for SPC pitch basis algorithm")]
-    internal static void VerifySpcPitchBasisAlgorithm(SuperMetroidAddressSpace rom)
+    internal static void VerifySpcPitchBasisAlgorithm(CartridgeImportAddressSpace rom)
     {
         BigInteger scale = BigInteger.Pow(10, 28);
         BigInteger lowerRoot = BigInteger.Parse("10594630943592952645618252949");
@@ -23,7 +21,7 @@ internal static class SpcPitchBasisAlgorithmVerification
         for (int note = 0; note <= 12; note++)
         {
             int address = SpcMusicTables.BaseNoteReferenceAddress + note * 2;
-            int original = CartridgeImportSource.Require(rom).ReadCartridgeWord(address);
+            int original = rom.ReadCartridgeWord(address);
             AssertEqual(original, (int)SpcMusicTables.BaseNoteFrequency(note), $"Original pitch basis {note}");
             // Exact rational bounds establish the equal-temperament explanation without libm.
             int steps = Math.Abs(note - 9);

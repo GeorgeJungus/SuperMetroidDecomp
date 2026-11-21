@@ -1,21 +1,23 @@
+using SuperMetroid.Core.Animation;
+using SuperMetroid.TestSupport.MovieReplay;
 using static SuperMetroid.Verification.Enemies.Powamp.PowampNativeListAddresses;
 using SuperMetroid.Core.Enemies.Powamp;
 using SuperMetroid.Core.Enemies.Powamp.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core.Hardware;
 
 namespace SuperMetroid.Verification.Enemies.Powamp;
 
-/// <summary>#641: Powamp's typed programs, each matched step by step to its native bank-$A8 list.</summary>
+/// <summary>#641: Powamp's typed animations (#1600), each segment matched to its native bank-$A8 list and each animation to the lists' control flow.</summary>
 internal static class PowampAnimationsVerification
 {
-    /// <summary>Every program matches its native list.</summary>
-    internal static void VerifyPowampAnimations(SuperMetroidAddressSpace rom)
+    /// <summary>Every segment matches its native list, and every animation its lists' control flow.</summary>
+    internal static void VerifyPowampAnimations(CartridgeImportAddressSpace rom)
     {
-        int steps = NativeEnemyProgramOracle.CompareAll(CartridgeImportSource.Require(rom), Bank, Entries, PowampAnimations.Programs,
-            PowampFrameDefinitions.Spritemap,
-            word => null,
-            (word, operands, cue, at) => throw new InvalidDataException($"{at}: the lists use no owner instructions."));
-        Console.WriteLine($"  Powamp programs: {Entries.Length} programs ({steps} steps) match bank $A8.");
+        int beats = NativeEnemyAnimationOracle.CompareAll(rom, Bank, Entries,
+            PowampAnimations.Segments, PowampAnimations.StartingAt, PowampFrameToolingDefinitions.Spritemap,
+            new NativeEnemyCueRules<NoAnimationCue>(
+                word => null,
+                (word, operands, cue, at) => throw new InvalidDataException($"{at}: the lists use no owner instructions.")));
+        Console.WriteLine($"  Powamp animations: {Entries.Length} segments ({beats} beats) and {PowampAnimations.StartingAt.Count} animations match bank $A8.");
     }
 }

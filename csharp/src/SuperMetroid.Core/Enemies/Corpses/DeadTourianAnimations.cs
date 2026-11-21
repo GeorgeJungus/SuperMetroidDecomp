@@ -1,96 +1,56 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using K = SuperMetroid.Core.Enemies.Corpses.DeadTourianCueKind;
-using P = SuperMetroid.Core.Enemies.Corpses.DeadTourianProgram;
+using P = SuperMetroid.Core.Enemies.Corpses.DeadTourianSegment;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Corpses;
 
 /// <summary>
-/// The dead Sidehopper's hop, idle and corpse animations and the dead Zoomer, Ripper and Skree corpse poses as typed programs (#641), in place of their bank-$A9 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="DeadTourianFrame"/> pose and each callback becomes a <see cref="DeadTourianCue"/> with its typed operands.
+/// The dead Sidehopper's hop, idle and corpse animations and the dead Zoomer, Ripper and Skree corpse poses as typed animations (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and each cue is a <see cref="DeadTourianCue"/> naming what it does.
 /// </summary>
 internal static class DeadTourianAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<DeadTourianProgram, DeadTourianFrame, DeadTourianCue> Programs { get; } = new(
-        new Dictionary<DeadTourianProgram, AnimationProgramStep<DeadTourianProgram, DeadTourianFrame, DeadTourianCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<DeadTourianSegment, EnemyFrameId, DeadTourianCue> Segments { get; } = new(
+        new Dictionary<DeadTourianSegment, AnimationBeat<EnemyFrameId, DeadTourianCue>[]>
     {
         [P.SidehopperHopping] =
         [
-            Show(10, 2),
-            Show(11, 4),
-            Show(10, 5),
-            Show(11, 48),
-            Show(10, 5),
-            Show(11, 4),
-            Show(10, 5),
-            Show(11, 4),
+            Show(EnemyFrameId.LargeSidehopperLegsBent, 2),
+            Show(EnemyFrameId.LargeSidehopperLegsCrouched, 4),
+            Show(EnemyFrameId.LargeSidehopperLegsBent, 5),
+            Show(EnemyFrameId.LargeSidehopperLegsCrouched, 48),
+            Show(EnemyFrameId.LargeSidehopperLegsBent, 5),
+            Show(EnemyFrameId.LargeSidehopperLegsCrouched, 4),
+            Show(EnemyFrameId.LargeSidehopperLegsBent, 5),
+            Show(EnemyFrameId.LargeSidehopperLegsCrouched, 4),
             Cue(new(K.EndHop)),
-            Hold,
         ],
-        [P.SidehopperIdle] =
-        [
-            Show(12, 1),
-            Hold,
-        ],
-        [P.SidehopperCorpse] =
-        [
-            Show(0, 1),
-            Hold,
-        ],
-        [P.SidehopperInitiallyDead] =
-        [
-            Show(1, 1),
-            Hold,
-        ],
-        [P.ZoomerCorpse0] =
-        [
-            Show(2, 1),
-            Hold,
-        ],
-        [P.ZoomerCorpse1] =
-        [
-            Show(3, 1),
-            Hold,
-        ],
-        [P.ZoomerCorpse2] =
-        [
-            Show(4, 1),
-            Hold,
-        ],
-        [P.RipperCorpse0] =
-        [
-            Show(5, 1),
-            Hold,
-        ],
-        [P.RipperCorpse1] =
-        [
-            Show(6, 1),
-            Hold,
-        ],
-        [P.SkreeCorpse0] =
-        [
-            Show(7, 1),
-            Hold,
-        ],
-        [P.SkreeCorpse1] =
-        [
-            Show(8, 1),
-            Hold,
-        ],
-        [P.SkreeCorpse2] =
-        [
-            Show(9, 1),
-            Hold,
-        ],
+        [P.SidehopperIdle] = [Hold(EnemyFrameId.LargeSidehopperLegsStraight)],
+        [P.SidehopperCorpse] = [Hold(EnemyFrameId.DeadSidehopperSprawled)],
+        [P.SidehopperInitiallyDead] = [Hold(EnemyFrameId.DeadSidehopperSprawledLegsUp)],
+        [P.ZoomerCorpseOnItsBack] = [Hold(EnemyFrameId.DeadZoomerCorpseOnItsBack)],
+        [P.ZoomerCorpseUpright] = [Hold(EnemyFrameId.DeadZoomerCorpseUpright)],
+        [P.RipperCorpseLevel] = [Hold(EnemyFrameId.DeadRipperCorpseLevel)],
+        [P.RipperCorpseTilted] = [Hold(EnemyFrameId.DeadRipperCorpseTilted)],
+        [P.SkreeCorpse] = [Hold(EnemyFrameId.DeadSkreeCorpse)],
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<DeadTourianProgram, DeadTourianFrame, DeadTourianCue> Show(int pose, int duration) => AnimationProgramStep<DeadTourianProgram, DeadTourianFrame, DeadTourianCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    private static Dictionary<DeadTourianSegment, Animation<DeadTourianSegment>> StartingAt { get; } = Segments.EachEnding(AnimationEnd.Holds,
+        P.SidehopperHopping, P.SidehopperIdle, P.SidehopperCorpse, P.SidehopperInitiallyDead, P.ZoomerCorpseOnItsBack,
+        P.ZoomerCorpseUpright, P.RipperCorpseLevel, P.RipperCorpseTilted, P.SkreeCorpse);
+
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<DeadTourianSegment> StartingWith(DeadTourianSegment segment) => StartingAt[segment];
+
+    /// <summary>A still picture (#2275): <paramref name="frame"/>, held from the update it shows.</summary>
+    private static AnimationBeat<EnemyFrameId, DeadTourianCue> Hold(EnemyFrameId frame) => new AnimationBeat<EnemyFrameId, DeadTourianCue>.HeldFrame(frame);
+
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, DeadTourianCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, DeadTourianCue>.Frame(frame, duration);
 
     /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<DeadTourianProgram, DeadTourianFrame, DeadTourianCue> Cue(DeadTourianCue cue) => AnimationProgramStep<DeadTourianProgram, DeadTourianFrame, DeadTourianCue>.Publish(cue);
-
-    /// <summary>Holds the last frame, as the native sleep does.</summary>
-    private static AnimationProgramStep<DeadTourianProgram, DeadTourianFrame, DeadTourianCue> Hold => AnimationProgramStep<DeadTourianProgram, DeadTourianFrame, DeadTourianCue>.Hold;
-
+    private static AnimationBeat<EnemyFrameId, DeadTourianCue> Cue(DeadTourianCue cue) => new AnimationBeat<EnemyFrameId, DeadTourianCue>.Event(cue);
 }

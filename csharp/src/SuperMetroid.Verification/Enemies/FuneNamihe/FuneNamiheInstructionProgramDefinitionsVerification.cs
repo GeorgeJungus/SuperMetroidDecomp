@@ -1,11 +1,12 @@
+using SuperMetroid.TestSupport.MovieReplay;
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Animation;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.FuneNamihe;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies.FuneNamihe;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -25,7 +26,7 @@ internal static class FuneNamiheInstructionProgramDefinitionsVerification
             return;
         }
 
-        SuperMetroidAddressSpace rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
+        CartridgeImportAddressSpace rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
         Suite(nameof(VerifyFuneNamiheInstructionProgramDefinitions), () => VerifyFuneNamiheInstructionProgramDefinitions(rom));
     }
 
@@ -34,38 +35,38 @@ internal static class FuneNamiheInstructionProgramDefinitionsVerification
     /// the spit sound and hands main AI back to waiting, while an idle program spits nothing; the program oracle matches
     /// bank $A8.
     /// </summary>
-    internal static void VerifyFuneNamiheInstructionProgramDefinitions(SuperMetroidAddressSpace rom)
+    internal static void VerifyFuneNamiheInstructionProgramDefinitions(CartridgeImportAddressSpace rom)
     {
         FuneNamiheProgramCase[] programs =
         [
-            new(FuneNamiheProgram.FuneActiveLeft, 0x96d3, false, false, true),
-            new(FuneNamiheProgram.FuneActiveRight, 0x96d5, false, true, true),
-            new(FuneNamiheProgram.FuneIdleLeft, 0x96d7, false, false, false),
-            new(FuneNamiheProgram.FuneIdleRight, 0x96d9, false, true, false),
-            new(FuneNamiheProgram.NamiheActiveLeft, 0x96db, true, false, true),
-            new(FuneNamiheProgram.NamiheActiveRight, 0x96dd, true, true, true),
-            new(FuneNamiheProgram.NamiheIdleLeft, 0x96df, true, false, false),
-            new(FuneNamiheProgram.NamiheIdleRight, 0x96e1, true, true, false),
+            new(FuneNamiheSegment.FuneActiveLeft, 0x96d3, false, false, true),
+            new(FuneNamiheSegment.FuneActiveRight, 0x96d5, false, true, true),
+            new(FuneNamiheSegment.FuneIdleLeft, 0x96d7, false, false, false),
+            new(FuneNamiheSegment.FuneIdleRight, 0x96d9, false, true, false),
+            new(FuneNamiheSegment.NamiheActiveLeft, 0x96db, true, false, true),
+            new(FuneNamiheSegment.NamiheActiveRight, 0x96dd, true, true, true),
+            new(FuneNamiheSegment.NamiheIdleLeft, 0x96df, true, false, false),
+            new(FuneNamiheSegment.NamiheIdleRight, 0x96e1, true, true, false),
         ];
 
         foreach (FuneNamiheProgramCase program in programs)
         {
             AssertEqual(program.Entry, FuneNamiheSelectorOracle.ProgramAt(program.SelectorCursor),
                 $"Fune/Namihe selector $A8:{program.SelectorCursor:X4} names {program.Entry}");
-            (RoomEnemySystem enemies, RoomEnemySlot slot) = RunFuneNamiheProgram(program);
+            (RoomEnemySystem enemies, RoomEnemyPlace place) = RunFuneNamiheProgram(program);
             int activeProjectiles = enemies.Projectiles.EnemyProjectiles.Count(projectile => projectile.IsActive);
             AssertEqual(program.Active ? 1 : 0, activeProjectiles, $"Fune/Namihe {program.Entry} projectile count");
 
             if (!program.Active)
                 continue;
 
-            RoomEnemyProjectileSlot projectile = enemies.Projectiles.EnemyProjectiles.Single(candidate => candidate.IsActive);
-            AssertEqual(program.Right ? (ushort)1 : (ushort)0, projectile.DirectionParameter, $"Fune/Namihe {program.Entry} projectile direction");
-            AssertEqual(FuneNamiheDefinitions.SpitSoundEffect, enemies.FuneNamiheBehavior.LastFuneNamiheSoundEffect,
+            EnemyProjectile projectile = enemies.Projectiles.EnemyProjectiles.Single(candidate => candidate.IsActive);
+            AssertEqual(program.Right, projectile.Velocity.X.InTwoHundredFiftySixthsOfPixel > 0, $"Fune/Namihe {program.Entry} projectile flies in its facing");
+            AssertEqual(FuneNamiheDefinitions.SpitSoundEffect, enemies.Audio.LatestSound,
                 $"Fune/Namihe {program.Entry} sound cue");
-            AssertEqual(
-                program.Namihe ? FuneNamiheEnemyFunction.NamiheWaitForSamus : FuneNamiheEnemyFunction.FuneWaitForCooldown,
-                (enemies.FuneNamiheStates[slot.SlotIndex] ?? throw new InvalidOperationException("Verification requires enemies.FuneNamiheStates[slot.SlotIndex].")).Function,
+            AssertTrue(program.Namihe
+                    ? (enemies.NamiheStates[place.Ordinal] ?? throw new InvalidOperationException("Verification requires the Namihe's state.")).Action == NamiheAction.WaitForSamus
+                    : (enemies.FuneStates[place.Ordinal] ?? throw new InvalidOperationException("Verification requires the Fune's state.")).Action == FuneAction.WaitForCooldown,
                 $"Fune/Namihe {program.Entry} returns main-AI ownership");
         }
         AssertThrows<InvalidDataException>(() => FuneNamiheSelectorOracle.ProgramAt(0x96e3), "Fune/Namihe selector beyond the table fails loudly");
@@ -79,38 +80,42 @@ internal static class FuneNamiheInstructionProgramDefinitionsVerification
     private static RunFuneNamiheProgramResult RunFuneNamiheProgram(
         FuneNamiheProgramCase program)
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-        slot.Bind(program.Namihe ? EnemyDefinitionId.Namihe : EnemyDefinitionId.Fune, slot.Definition);
-        slot.Bind(slot.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = 0xa8 });
-        slot.SetSpawnParameter1(unchecked((ushort)((program.Namihe ? 1 : 0) | (program.Right ? 0x10 : 0))));
-        slot.SetSpawnParameter2(0);
-        slot.Position = slot.Position.WithWhole(new(128, 128));
-        slot.InstructionTimer = NativeCountdown.Start(1);
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+        place.Bind(program.Namihe ? EnemyDefinitionId.Namihe : EnemyDefinitionId.Fune, place.KeptDefinition);
+        place.Bind(place.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
+        place.SetSpawnParameter1(place.HeldOccupant().DefinitionId, unchecked((ushort)((program.Namihe ? 1 : 0) | (program.Right ? 0x10 : 0))));
+        place.SetSpawnParameter2(place.HeldOccupant().DefinitionId, 0);
+        place.Position = place.Position.WithWhole(new(128, 128));
+        place.AnimationClock.StepOnNextUpdate();
 
-        var state = new FuneNamiheEnemyState
+        var playback = new AnimationPlayback<FuneNamiheSegment>(FuneNamiheAnimations.StartingWith(program.Entry), AnimationPlace.StartOfAnimation);
+        if (program.Namihe)
         {
-            ShowsActiveAnimation = program.Active,
-            FacingRight = program.Right,
-            Function = program.Active
-                ? program.Namihe ? FuneNamiheEnemyFunction.NamiheActivityNoOp : FuneNamiheEnemyFunction.FuneActivityNoOp
-                : program.Namihe ? FuneNamiheEnemyFunction.NamiheWaitForSamus : FuneNamiheEnemyFunction.FuneWaitForCooldown,
-            VariantIndex = program.Namihe ? (ushort)1 : (ushort)0,
-            Program = AnimationProgramCursor<FuneNamiheProgram>.Start(program.Entry),
-        };
-        enemies.SlotTable.Slots[0].SetSpeciesState(state);
+            enemies.Places.InUpdateOrder[0].SetSpeciesState(new NamiheEnemyState(program.Active ? NamiheAction.Spitting : NamiheAction.WaitForSamus)
+            {
+                Playback = playback,
+            });
+        }
+        else
+        {
+            enemies.Places.InUpdateOrder[0].SetSpeciesState(new FuneEnemyState(program.Active ? FuneAction.Spitting : FuneAction.WaitForCooldown)
+            {
+                Playback = playback,
+            });
+        }
 
-        object?[] arguments = [slot, null, null, Position16<RoomPixels>.Zero, SnesButton.None];
+        object?[] arguments = [place, null, null, Position16<RoomPixels>.Zero, default(GameplayAction)];
         int frames = program.Active ? 140 : 4;
         for (int frame = 0; frame < frames; frame++)
             EnemyInstructionRunner.Process(arguments);
 
-        return new RunFuneNamiheProgramResult(enemies, slot);
+        return new RunFuneNamiheProgramResult(enemies, place);
     }
 
     /// <summary>Program, selector cursor, variant, facing, and active state for one of the eight production programs.</summary>
     internal readonly record struct FuneNamiheProgramCase(
-        FuneNamiheProgram Entry,
+        FuneNamiheSegment Entry,
         ushort SelectorCursor,
         bool Namihe,
         bool Right,

@@ -1,5 +1,4 @@
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.World;
@@ -9,37 +8,27 @@ namespace SuperMetroid.Core.Runtime.Attract;
 /// <summary>The collaborators a <see cref="AttractDemoDriver"/> is constructed with, built once by the owner that creates it (#621).</summary>
 internal sealed record AttractDemoDriverDependencies
 {
-    /// <summary>Artwork.</summary>
-    public required RuntimeArtwork Artwork { get; init; }
-
-    /// <summary>Attract session.</summary>
+    /// <summary>The attract demo's session: its scripted input and the scope that substitutes it for the player's controller.</summary>
     public required AttractDemoSession AttractSession { get; init; }
 
-    /// <summary>Cgram.</summary>
-    public required SnesCgram Cgram { get; init; }
+    /// <summary>The player's gameplay actions as the frame boundary latched them.</summary>
+    public required GameplayActionInput PlayerActions { get; init; }
 
-    /// <summary>Controller1.</summary>
-    public required ControllerInputState Controller1 { get; init; }
-
-
-    /// <summary>The enemy words and installed enemy artwork that outlive each room.</summary>
-    public required EnemySession EnemySession { get; init; }
-
-    /// <summary>Hud setup.</summary>
+    /// <summary>Builds the demo's initial HUD from its record's health and ammunition.</summary>
     public required GameplayHudSetup HudSetup { get; init; }
 
-    /// <summary>Nmi handler.</summary>
+    /// <summary>The accepted frame boundary.</summary>
     public required AcceptedFrameBoundary FrameBoundary { get; init; }
 
-    /// <summary>Player.</summary>
+    /// <summary>Samus's frame state, which receives the demo's Samus and the pose or shinespark launch it selects.</summary>
     public required SamusFrameState Player { get; init; }
 
-    /// <summary>Room.</summary>
+    /// <summary>The active room: the demo room's viewport, camera scrolls and load station.</summary>
     public required ActiveRoomState Room { get; init; }
 
-    /// <summary>Room loader.</summary>
+    /// <summary>Sets up the demo's Samus and loads its room and door from its camera position.</summary>
     public required RoomLoader RoomLoader { get; init; }
 
-    /// <summary>System.</summary>
-    public required Bank80SystemState System { get; init; }
+    /// <summary>The game state the demo seeds its progression into, without reading or writing a save.</summary>
+    public required SharedGameState System { get; init; }
 }

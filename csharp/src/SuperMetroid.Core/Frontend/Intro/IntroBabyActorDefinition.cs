@@ -1,11 +1,12 @@
+using SuperMetroid.Core.Frontend.Intro.Artwork;
+
 namespace SuperMetroid.Core.Frontend.Intro;
 
 /// <summary>
-/// One native six-byte cinematic-object definition together with the fixed position and
-/// OBJ attributes written by its initialization callback.
+/// One cinematic-actor definition together with the fixed position and
+/// colouring its initialization draws it in (#1512).
 /// </summary>
 internal readonly record struct IntroBabyActorDefinition(
-    CinematicSpritePreInstruction PreInstruction,
-    CinematicSpriteProgram Program,
-    Position16<ScreenPixels> Position,
-    ushort PaletteBits);
+    IntroBabyAnimation Animation,
+    Offset16<ScreenPixels> Position,
+    IntroSpriteColouring Colouring);

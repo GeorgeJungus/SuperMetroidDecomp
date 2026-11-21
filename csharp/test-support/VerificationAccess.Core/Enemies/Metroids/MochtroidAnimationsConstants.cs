@@ -1,5 +1,6 @@
 ﻿using SuperMetroid.Core.Enemies.Metroids.Artwork;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Metroids;
 
@@ -7,8 +8,8 @@ namespace SuperMetroid.Core.Enemies.Metroids;
 internal static class MochtroidAnimationsConstants
 {
     /// <summary>The spritemaps <paramref name="programs"/> show, in authored order with repeats.</summary>
-    internal static IEnumerable<ushort> Spritemaps(params MochtroidProgram[] programs) =>
-        programs.SelectMany(program => MochtroidAnimations.Programs.Steps(program))
-            .OfType<AnimationProgramStep<MochtroidProgram, MochtroidFrame, NoAnimationCue>.ShowStep>()
-            .Select(step => MochtroidFrameToolingDefinitions.Spritemap(step.Frame));
+    internal static IEnumerable<ushort> Spritemaps(params MochtroidSegment[] programs) =>
+        programs.SelectMany(program => MochtroidAnimations.Segments.Beats(program))
+            .OfType<AnimationBeat<EnemyFrameId, NoAnimationCue>.Frame>()
+            .Select(frame => MochtroidFrameToolingDefinitions.Spritemap(frame.Shown));
 }

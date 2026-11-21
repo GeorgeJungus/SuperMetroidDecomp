@@ -1,77 +1,76 @@
-namespace SuperMetroid.Core.Enemies.MorphBallEye;
+using SuperMetroid.Core.Assets;namespace SuperMetroid.Core.Enemies.MorphBallEye;
 
 /// <summary>
-/// The eye beam's room-global state: its lifetime, its angular half-width and the fixed colour it adds. It describes a
-/// colour-math reveal, not an enemy projectile or damage source.
+/// The eye beam's room-global state: its lifetime, the eye that casts it, its angular half-width and the colour it
+/// adds. It describes a colour-addition reveal, not an enemy projectile or damage source.
 /// </summary>
-public sealed class MorphBallEyeBeamState
+public sealed class MorphBallEyeBeamState : IDisplayLatch
 {
-    /// <summary>Current host projection of the room-global HDMA object's lifetime, advanced before enemy AI; separate from the body's bank-$A8 function word.</summary>
-    public MorphBallEyeBeamPhase Phase { get; internal set; }
+    /// <summary>
+    /// The live beam (#2554): the eye body that cast it, whose position and aim the cone follows, and its lifetime; none
+    /// while no beam exists.
+    /// </summary>
+    internal MorphBallEyeBeamCast? Cast { get; private set; }
 
-    /// <summary>Literal body slot read by <c>$88:E96D/$88:E98B</c>; retail uses slot one.</summary>
-    public int BodySlotIndex { get; internal set; } = -1;
+    /// <summary>Starts a beam cast by <paramref name="body"/>, whose state is <paramref name="eye"/>, pending its initialization.</summary>
+    internal void Request(RoomEnemyPlace body, MorphBallEyeEnemyState eye)
+    {
+        Reset();
+        Cast = new MorphBallEyeBeamCast(body, eye);
+    }
 
     /// <summary>
-    /// The beam's half-width as a 16.16 value in 256-per-turn angle units: zero when the beam appears, grown by
-    /// <see cref="AngularHalfWidthGrowth"/> each widening update with the fraction carrying into the whole part, and
-    /// set to a whole part of four, keeping its fraction, on the update its whole part reaches four.
+    /// The angle from the beam's centre to each of its edges, with its fraction of a step: zero when the beam appears,
+    /// grown by <see cref="AngularHalfWidthGrowth"/> each widening update with the fraction carrying into whole steps,
+    /// and set to <see cref="MorphBallEyeBeamDefinitions.FullHalfWidth"/>, keeping its fraction, on the update its whole steps reach it.
     /// </summary>
-    public SnesSignedSixteenSixteen AngularHalfWidth { get; internal set; }
+    public RotationAngle AngularHalfWidth { get; internal set; }
 
-    /// <summary>The whole angle units of <see cref="AngularHalfWidth"/>, zero through four, which the beam's window geometry uses.</summary>
-    public int AngularWidth => AngularHalfWidth.WholePixels;
+    /// <summary>The whole steps of <see cref="AngularHalfWidth"/>, which the beam's window geometry uses.</summary>
+    private TrigonometryAngle AngularWidth => AngularHalfWidth.ToTrigonometryAngle();
 
-    /// <summary>The 16.16 widening speed in angle units per update: zero when the beam appears and raised by a quarter unit before each widening update adds it.</summary>
-    public SnesSignedSixteenSixteen AngularHalfWidthGrowth { get; internal set; }
+    /// <summary>The widening speed, the turn the half-width grows by each update: zero when the beam appears and raised by <see cref="MorphBallEyeBeamDefinitions.WidthGrowthStep"/> before each widening update adds it.</summary>
+    public RotationAngle AngularHalfWidthGrowth { get; internal set; }
 
-    /// <summary>Position in the sixteen-step yellow brightness cycle; only its low four bits select the colour shown next.</summary>
-    public int ColorIndex { get; internal set; }
+    /// <summary>The colour of the sixteen-colour yellow brightness cycle the full beam shows next.</summary>
+    public MorphBallEyeBeamColour NextColour { get; internal set; }
 
     /// <summary>
-    /// The red level of the added fixed colour, as the fixed-colour register takes it: the red selector with a five-bit
-    /// intensity, never below <see cref="MorphBallEyeBeamDefinitions.FadedRed"/>.
+    /// The colour the beam adds inside its cone: red and green only, never blue; black before the beam appears and once
+    /// it has faded. A compatibility value (#1544): the beam fades one level of the game's authored levels
+    /// (<see cref="FadeLevelColour"/>) a channel an update and is removed on the update its green is found at none, so the
+    /// beam's lifetime depends on those levels, as the beam fade tests the colour's green before darkening it.
     /// </summary>
-    public int Red { get; internal set; } = MorphBallEyeBeamDefinitions.FadedRed;
+    internal RgbColor Color { private get; set; }
 
     /// <summary>
-    /// The green level of the added fixed colour, as the fixed-colour register takes it: the green selector with a
-    /// five-bit intensity, never below <see cref="MorphBallEyeBeamDefinitions.FadedGreen"/>.
+    /// The cone the frame boundary last latched: the beam's phase, width and colour with its eye's position and aim as they
+    /// stood at the latch; none while no beam existed then.
     /// </summary>
-    public int Green { get; internal set; } = MorphBallEyeBeamDefinitions.FadedGreen;
+    internal MorphBallEyeBeamCone? Latched { get; private set; }
 
-    /// <summary>The blue level of the added fixed colour: the blue selector with zero intensity, which the beam never changes.</summary>
-    public int Blue { get; internal set; } = MorphBallEyeBeamDefinitions.Blue;
+    /// <summary>Latches the cone the frame ending now shows (<see cref="Latched"/>).</summary>
+    void IDisplayLatch.LatchDisplay() => Latched = Cone();
 
-    /// <summary>Clears the HDMA beam lifetime and restores neutral COLDATA selector bytes.</summary>
+    /// <summary>
+    /// The cone the beam shows now: its phase, width and colour with its eye's position and aim; none while no beam exists.
+    /// </summary>
+    private MorphBallEyeBeamCone? Cone() =>
+        Cast is { } cast ? new MorphBallEyeBeamCone(cast.Phase, cast.Body.Position.Whole, cast.Eye.Angle, AngularWidth, Color) : null;
+
+    /// <summary>Ends the beam's lifetime, releases its eye and returns its colour to black.</summary>
     internal void Reset()
     {
-        Phase = MorphBallEyeBeamPhase.Inactive;
-        BodySlotIndex = -1;
-        AngularHalfWidth = SnesSignedSixteenSixteen.Zero;
-        AngularHalfWidthGrowth = SnesSignedSixteenSixteen.Zero;
-        ColorIndex = 0;
-        Red = MorphBallEyeBeamDefinitions.FadedRed;
-        Green = MorphBallEyeBeamDefinitions.FadedGreen;
-        Blue = MorphBallEyeBeamDefinitions.Blue;
+        Cast = null;
+        AngularHalfWidth = RotationAngle.Zero;
+        AngularHalfWidthGrowth = RotationAngle.Zero;
+        NextColour = MorphBallEyeBeamColour.First;
+        Color = RgbColor.Black;
     }
 
-    /// <summary>Steps each colour level one intensity toward its faded level, leaving a level already there unchanged.</summary>
-    internal void FadeOneStep()
-    {
-        Red = FadeToward(Red, MorphBallEyeBeamDefinitions.FadedRed);
-        Green = FadeToward(Green, MorphBallEyeBeamDefinitions.FadedGreen);
-        Blue = FadeToward(Blue, MorphBallEyeBeamDefinitions.Blue);
-    }
+    /// <summary>Whether the beam's green has faded to none, which ends the beam.</summary>
+    internal bool GreenFaded => Color.FadeLevels.Green == 0;
 
-    /// <summary>
-    /// One intensity lower when <paramref name="level"/> is above <paramref name="faded"/>, or unchanged at it. A level
-    /// below its faded level is never produced, so reaching one is a defect rather than a wrap.
-    /// </summary>
-    private static int FadeToward(int level, int faded)
-    {
-        if (level < faded)
-            throw new InvalidOperationException($"Eye beam colour level {level} is below its faded level {faded}.");
-        return level == faded ? level : level - 1;
-    }
+    /// <summary>Darkens each channel one level, leaving a channel already at none unchanged.</summary>
+    internal void FadeOneStep() => Color = Color.FadeLevels.Map(static (_, level) => level == 0 ? 0 : level - 1).ToColour();
 }

@@ -1,19 +1,18 @@
-﻿using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Waver.Artwork;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Enemies.Waver;
 
-/// <summary>The Waver species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>The Waver species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class WaverBehavior : IEnemySpecies, IEnemyEntityFactory
+internal sealed class WaverBehavior : IEnemySpecies, IEnemySpawnFactory<WaverSpawnSettings>
 {
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Waver];
 
     /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new WaverEntity(this, slot, common);
+    public EnemyOccupant Create(RoomEnemyOccupant occupant, WaverSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) => EnemyOccupant.Running(new WaverEntity(this, occupant, place, common, settings));
 
     /// <summary>Room collision service used to reflect horizontal motion and the sine wave on impact.</summary>
     private readonly EnemyTerrain _terrain;
@@ -25,79 +24,65 @@ internal sealed class WaverBehavior : IEnemySpecies, IEnemyEntityFactory
     }
 
     /// <summary>Carries out Waver's one animation cue.</summary>
-    private static WaverProgram? ApplyWaverCue(WaverEnemyState state, WaverCue cue)
+    private static void ApplyWaverCue(WaverEnemyState state, WaverCue cue)
     {
         switch (cue.Kind)
         {
             case WaverCueKind.FinishSpin:
                 // The four-frame spin hands its completion back to main AI rather than
-                // going on to the steady animation itself.
-                state.SpinFinished = true;
-                return null;
+                // going on to the steady animation itself (#2450).
+                if (state.Action != WaverAction.Spinning)
+                    throw new InvalidOperationException($"A Waver's spin finished while it was {state.Action}.");
+                state.Action = WaverAction.SpinFinished;
+                return;
             default:
                 throw new InvalidOperationException($"Undefined {nameof(WaverCueKind)} {cue.Kind}.");
         }
     }
 
-    /// <summary>Native horizontal speed of one and a half pixels per update in signed 16.16 form.</summary>
-    private const int WaverHorizontalSpeedFixed = 98304;
-    /// <summary>Four-pixel amplitude used by Waver's negative-sine vertical motion.</summary>
-    private const int WaverVerticalRadius = 4;
-
-    /// <summary>Ports <c>InitAI_Waver</c> at <c>$A3:86ED</c>.</summary>
-    internal static void InitializeWaver(RoomEnemySlot slot)
+    /// <summary>Initializes the Waver.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static WaverEnemyState InitializeWaver(WaverSpawnSettings waverSpawnSettings, RoomEnemyPlace place)
     {
-        bool facingRight = (slot.Spawn.Population.Parameter1 & 1) != 0;
-        int signedSpeed = facingRight
-            ? WaverHorizontalSpeedFixed
-            : -WaverHorizontalSpeedFixed;
+        HorizontalDirection facing = waverSpawnSettings.Facing;
         var state = new WaverEnemyState
         {
-            XVelocity = SnesSignedSixteenSixteen.FromRaw(signedSpeed),
-            CurrentInstructionListIndex = WaverAnimationSelector.None,
-            Angle = SnesAngle.Zero,
-            SpinFinished = false,
-            RequestedInstructionListIndex = facingRight ? WaverAnimationSelector.FacingRight : WaverAnimationSelector.None,
+            Facing = facing,
+            Angle = RotationAngle.Zero,
+            Action = WaverAction.Gliding,
         };
-        slot.SetSpeciesState(state, state.ClearWithRecord);
 
-        // The native initializer first installs the left steady animation and then invokes the
-        // change detector. Parameter bit zero therefore changes only right-facing spawns;
-        // left-facing spawns intentionally observe current==requested and keep this one.
-        state.Program = AnimationProgramCursor<WaverProgram>.Start(WaverProgram.SteadyFacingLeft);
-        SetWaverProgram(slot, state);
+        // A Waver starts with the left steady animation; a right-facing Waver then turns it to face right, while a
+        // left-facing one keeps the animation already playing and its clock.
+        state.Playback = new(WaverAnimations.StartingWith(WaverSegment.SteadyFacingLeft), AnimationPlace.StartOfAnimation);
+        SetWaverAnimation(place, state, WaverAnimationChoices.Steady(state.Facing));
+        return state;
     }
 
-    /// <summary>Ports <c>MainAI_Waver</c> at <c>$A3:874C</c>.</summary>
+    /// <summary>Runs the Waver's main AI.</summary>
     private void RunWaverMain(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         WaverEnemyState state,
-        RoomLevelData? level)
+        RoomLevelData level)
     {
-        if (level is null)
-            throw new InvalidOperationException("Waver AI requires active room collision data.");
-
-        int horizontalDisplacement = state.XVelocity.RawValue;
+        // A finished spin gives way to the steady pose at the end of this update, whatever the flight does first.
+        bool spinFinished = state.Action == WaverAction.SpinFinished;
+        SignedSixteenSixteen horizontalDisplacement = state.XVelocity;
         if (_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(
                 level,
-                slot,
+                place,
                 horizontalDisplacement))
         {
-            // `$A3:875F-$8781` negates the overlapping velocity bytes and writes them back
-            // as two words. For every initialized Waver this is exactly a signed 16.16
-            // negation; expressing that value directly preserves the native ±1.5 px/frame.
-            state.XVelocity = SnesSignedSixteenSixteen.FromRaw(unchecked(-horizontalDisplacement));
-            state.RequestedInstructionListIndex =
-                (state.RequestedInstructionListIndex ^ WaverAnimationSelector.FacingRight) &
-                WaverAnimationSelector.FacingRight;
-            SetWaverProgram(slot, state);
+            // A wall turns Waver around, reversing its speed exactly, fraction included, and ends any spin.
+            state.Facing = state.Facing == HorizontalDirection.Left ? HorizontalDirection.Right : HorizontalDirection.Left;
+            SetWaverAnimation(place, state, WaverAnimationChoices.Steady(state.Facing));
         }
         else
         {
-            int verticalPixels = EnemyMath.ReadEightBitNegativeSineProduct(
-                state.Angle.ToByteAngle(),
-                WaverVerticalRadius);
-            if (_terrain.MoveEnemyVertically(level, slot, SnesSixteenSixteen.FromWhole(verticalPixels)))
+            int verticalPixels = EnemyMath.CircleNegativeSinePixels(
+                state.Angle.ToTrigonometryAngle(),
+                WaverMotionDefinitions.WaveHeight);
+            if (_terrain.MoveEnemyVertically(level, place, SignedSixteenSixteen.FromWholePixels(verticalPixels)))
             {
                 state.ReflectWave();
             }
@@ -107,46 +92,42 @@ internal sealed class WaverBehavior : IEnemySpecies, IEnemyEntityFactory
             }
         }
 
-        // Once per half-wave, the phase's position within its half-turn equals $38. Waver temporarily swaps to
-        // the four-map spin list without changing the facing bit.
-        if ((state.Angle.TableIndex & EnemyByteAngleDefinitions.HalfWaveIndexMask) == 56)
+        // Once per half-wave, the phase reaches the spin's place within its half-turn. Waver temporarily swaps to
+        // the four-frame spin without changing its facing.
+        if (state.Angle.ToTrigonometryAngle().IntoHalfTurn == WaverMotionDefinitions.SpinPlaceInHalfTurn)
         {
-            state.RequestedInstructionListIndex |= WaverAnimationSelector.Spinning;
-            SetWaverProgram(slot, state);
+            SetWaverAnimation(place, state, WaverAnimationChoices.Spinning(state.Facing));
         }
 
-        // The list's $86:E3 command sets this flag after 32 animation frames. Main AI owns
-        // the return to steady art, matching the command/AI seam rather than timing it here.
-        if (state.SpinFinished)
-        {
-            state.SpinFinished = false;
-            state.RequestedInstructionListIndex &= WaverAnimationSelector.FacingRight;
-            SetWaverProgram(slot, state);
-        }
+        // The spin animation finishes after its own frames. Main AI owns
+        // the return to steady art, matching the cue/AI seam rather than timing it here.
+        if (spinFinished)
+            SetWaverAnimation(place, state, WaverAnimationChoices.Steady(state.Facing));
     }
 
-    /// <summary>Starts a changed facing or spin animation and restarts its instruction and loop timers.</summary>
-    internal static void SetWaverProgram(RoomEnemySlot slot, WaverEnemyState state)
+    /// <summary>
+    /// Starts a changed facing or spin animation and restarts its frame timer (#2145); the Waver spins while a spin plays
+    /// and glides while a steady pose shows (#2450).
+    /// </summary>
+    private static void SetWaverAnimation(RoomEnemyPlace place, WaverEnemyState state, WaverSegment segment)
     {
-        WaverAnimationSelector requested = state.RequestedInstructionListIndex;
-        if (requested == state.CurrentInstructionListIndex)
-            return;
-
-        state.CurrentInstructionListIndex = requested;
-        state.Program = AnimationProgramCursor<WaverProgram>.Start(WaverAnimationDefinitions.Program(requested));
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
+        state.Playback = EnemyAnimationPlayback.StartUnlessPlaying(place, state.Playback, WaverAnimations.StartingWith(segment));
+        state.Action = WaverAnimationChoices.IsSpin(segment) ? WaverAction.Spinning : WaverAction.Gliding;
     }
 
-    /// <summary>Ports Waver's main AI.</summary>
-    internal void RunWaverMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
+    /// <summary>Runs Waver's main AI.</summary>
+    internal void RunWaverMainAi(RoomEnemyPlace place, WaverEnemyState waverEnemyState, IEnemyAiFrame frame)
     {
-        RunWaverMain(slot, slot.RequireSpeciesState<WaverEnemyState>(), frame.Level);
+        RunWaverMain(place, waverEnemyState, frame.Level);
     }
 
     /// <summary>Advances Waver's typed animation.</summary>
-    internal static void AdvanceWaverTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
-        EnemyProgramAnimation.Advance(slot, WaverAnimations.Programs, WaverFrameDefinitions.ShownFrames.Of,
-            static (WaverEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor,
-            (state, cue, _) => ApplyWaverCue(state, cue));
+    internal static void AdvanceWaverTypedAnimation(RoomEnemyPlace place, WaverEnemyState waverEnemyState) =>
+        EnemyAnimationPlayback.Advance(place, waverEnemyState, WaverAnimations.Segments,
+            static (WaverEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback,
+            (state, cue) =>
+            {
+                ApplyWaverCue(state, cue);
+                return null;
+            });
 }

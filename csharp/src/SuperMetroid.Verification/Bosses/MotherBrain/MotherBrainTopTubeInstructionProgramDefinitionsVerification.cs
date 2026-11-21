@@ -1,10 +1,10 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.TestSupport.MovieReplay;
 using static SuperMetroid.Verification.Hardware.ImportedSpritemapsVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
@@ -23,9 +23,8 @@ internal static class MotherBrainTopTubeInstructionProgramDefinitionsVerificatio
             SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
 
     /// <summary>Compares native words and executes four producers through display and terminal sleep.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Mother Brain top Tube instruction program definitions")]
     internal static void VerifyMotherBrainTopTubeInstructionProgramDefinitions(
-        SuperMetroidAddressSpace rom)
+        CartridgeImportAddressSpace rom)
     {
         for (int index = 0;
              index < MotherBrainTopTubeInstructionProgramDefinitionsTooling.MechanicsWordCount;
@@ -33,7 +32,7 @@ internal static class MotherBrainTopTubeInstructionProgramDefinitionsVerificatio
         {
             InstructionMechanicsWord definition =
                 MotherBrainTopTubeInstructionProgramDefinitionsTooling.MechanicsWord(index);
-            ushort native = CartridgeImportSource.Require(rom).ReadCartridgeWordFixedBank(EnemyProjectileCodePointers.BankBase | definition.Address);
+            ushort native = rom.ReadCartridgeWordFixedBank(EnemyProjectileCodePointers.BankBase | definition.Address);
             AssertEqual(definition.Value, native,
                 $"Mother Brain ceiling-tube mechanics word $86:{definition.Address:X4}");
         }
@@ -43,7 +42,7 @@ internal static class MotherBrainTopTubeInstructionProgramDefinitionsVerificatio
         var executedOperands = new HashSet<ushort>();
         var guard = NewMotherBrainTopTubeInstructionReadGuard(rom);
         Func<EnemyProjectileAnimation, ushort?> nativePointers =
-            MotherBrainTopTubeAnimationsVerification.Family.NativePointers(CartridgeImportSource.Require(rom));
+            MotherBrainTopTubeNativeListAddresses.Family.NativePointers(rom);
 
         foreach (TopTubeLaunchCase item in
                  new TopTubeLaunchCase[]
@@ -63,8 +62,12 @@ internal static class MotherBrainTopTubeInstructionProgramDefinitionsVerificatio
                  })
         {
             RoomEnemySystem enemies = NewSystem();
-            enemies.MotherBrainBehavior.FakeDeath.SpawnMotherBrainTopTube(item.Kind, new Position16<RoomPixels>(item.X, item.Y));
-            RoomEnemyProjectileSlot tube = enemies.Projectiles.EnemyProjectiles.Single(
+            // The collapse step names the pose its spawn falls in, the one the kind's spawn starts.
+            MotherBrainTopTubeSegment pose = FamilyProjectileStarts.StartingAnimation(item.Kind)?.Invoke(enemies) is MotherBrainTopTubeAnimation started
+                ? started.PlayingSegment
+                : throw new InvalidOperationException($"{item.Kind} is not a top tube.");
+            enemies.MotherBrainBehavior.FakeDeath.SpawnMotherBrainTopTube(item.Kind, pose, new Position16<RoomPixels>(item.X, item.Y));
+            EnemyProjectile tube = enemies.Projectiles.EnemyProjectiles.Single(
                 projectile => projectile.Kind == item.Kind);
             AssertEqual(item.Program, NativePointer(tube),
                 $"real {item.Kind} producer selects its named pose");
@@ -79,8 +82,9 @@ internal static class MotherBrainTopTubeInstructionProgramDefinitionsVerificatio
         }
 
         RoomEnemySystem shotSystem = NewSystem();
-        shotSystem.MotherBrainBehavior.FakeDeath.SpawnMotherBrainTopTube(RoomEnemyProjectileKind.MotherBrainTopRightTube, new Position16<RoomPixels>(152, 47));
-        RoomEnemyProjectileSlot shot = shotSystem.Projectiles.EnemyProjectiles.Single(
+        shotSystem.MotherBrainBehavior.FakeDeath.SpawnMotherBrainTopTube(RoomEnemyProjectileKind.MotherBrainTopRightTube,
+            MotherBrainTopTubeSegment.TopRight, new Position16<RoomPixels>(152, 47));
+        EnemyProjectile shot = shotSystem.Projectiles.EnemyProjectiles.Single(
             projectile => projectile.Kind == RoomEnemyProjectileKind.MotherBrainTopRightTube);
         shot.StartAnimation(EnemyProjectileDeleteAnimation.Instance);
         RunForcedTick(shotSystem, shot);
@@ -100,20 +104,22 @@ internal static class MotherBrainTopTubeInstructionProgramDefinitionsVerificatio
             "four real producers, terminal sleeps, shared deletion, and four native " +
             "sprite compositions pass with zero live operand reads.");
 
-        ushort NativePointer(RoomEnemyProjectileSlot projectile) =>
+        ushort NativePointer(EnemyProjectile projectile) =>
             nativePointers(projectile.Animation ?? throw new InvalidOperationException("A ceiling tube runs a typed animation."))
                 ?? throw new InvalidOperationException("The ceiling tube runs another family's animation.");
 
         RoomEnemySystem NewSystem()
         {
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+            // The tubes fall in Mother Brain's encounter, whose colours they take, as her body's initializer loads it.
+            enemies.MotherBrainEncounter.BeginAsSetUp(new MotherBrainEnemyState(enemies.Places.InUpdateOrder[0].BoundFor(EnemyDefinitionId.MotherBrainBody), enemies.Places.InUpdateOrder[1], new MotherBrainWalkCounter(), new MotherBrainBurstCycle(), new MotherBrainBrainAnimation(), RoomWarningFixtures.Zebes()));
             return enemies;
         }
 
-        void RunForcedTick(RoomEnemySystem enemies, RoomEnemyProjectileSlot projectile)
+        void RunForcedTick(RoomEnemySystem enemies, EnemyProjectile projectile)
         {
-            projectile.InstructionTimer = NativeCountdown.Start(1);
-            enemies.Projectiles.ProcessEnemyProjectileInstructions(projectile, new SamusState(), Position16<RoomPixels>.Zero);
+            projectile.FrameHold = WrappingCountdown.Start(1);
+            enemies.Projectiles.AdvanceEnemyProjectileAnimations(projectile, new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()), Position16<RoomPixels>.Zero, shortCounter: SuperMetroid.Core.Compatibility.ShortFrameCount.Zero);
             // The shown frame's operand sits just before the instruction the native pointer stands on.
             VerifyExecutedProjectileFrame(rom, projectile, spriteArtwork, executedOperands,
                 projectile.IsActive ? unchecked((ushort)(NativePointer(projectile) - 2)) : null);

@@ -1,5 +1,7 @@
 
-namespace SuperMetroid.Core.Fx.PaletteFx;
+using SuperMetroid.AssetExtraction.Fx.PaletteFx;
+
+namespace SuperMetroid.Core.Fx.ColourEffects;
 
 /// <summary>Cartridge values of <see cref="TitleLogoFadePaletteFxColorDefinitions"/> that only verification reads.</summary>
 internal static class TitleLogoFadePaletteFxColorDefinitionsConstants
@@ -17,10 +19,8 @@ internal static class TitleLogoFadePaletteFxColorDefinitionsConstants
         /// <inheritdoc cref="TitleLogoFadePaletteFxColorDefinitionsConstants.DefinitionPointer"/>
         internal static ushort DefinitionPointer => TitleLogoFadePaletteFxColorDefinitionsConstants.DefinitionPointer;
     }
-    /// <summary>The fade writes CGRAM from byte index <c>$0142</c>.</summary>
-    public const ushort ColorByteIndex = 0x0142;
     /// <summary>Colour <paramref name="color"/> of record <paramref name="frame"/>.</summary>
-    public static PaletteFxColorKey Color(int frame, int color) => TitleLogoFadePaletteFxColorDefinitions.Rows.Color(frame, color);
+    public static PaletteFxColorKey Color(int frame, int color) => TitleLogoFadePaletteFxColorDefinitions.ColorFrames.Color(frame, color);
     /// <summary>The one-shot fade contains eight timed records.</summary>
-    public static int FrameCount => TitleLogoFadePaletteFxColorDefinitions.Rows.FrameCount;
+    public static int FrameCount => TitleLogoFadePaletteFxColorDefinitions.ColorFrames.FrameCount;
 }

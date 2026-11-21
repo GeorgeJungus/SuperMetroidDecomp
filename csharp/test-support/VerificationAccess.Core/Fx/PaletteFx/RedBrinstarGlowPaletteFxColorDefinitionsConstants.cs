@@ -1,5 +1,7 @@
 
-namespace SuperMetroid.Core.Fx.PaletteFx;
+using SuperMetroid.AssetExtraction.Fx.PaletteFx;
+
+namespace SuperMetroid.Core.Fx.ColourEffects;
 
 /// <summary>Cartridge values of <see cref="RedBrinstarGlowPaletteFxColorDefinitions"/> that only verification reads.</summary>
 internal static class RedBrinstarGlowPaletteFxColorDefinitionsConstants
@@ -17,10 +19,8 @@ internal static class RedBrinstarGlowPaletteFxColorDefinitionsConstants
         /// <inheritdoc cref="RedBrinstarGlowPaletteFxColorDefinitionsConstants.DefinitionPointer"/>
         internal static ushort DefinitionPointer => RedBrinstarGlowPaletteFxColorDefinitionsConstants.DefinitionPointer;
     }
-    /// <summary>The byte index of the first Red Brinstar glow color in CGRAM.</summary>
-    public const ushort ColorByteIndex = 0x00c8;
     /// <summary>Colour <paramref name="color"/> of record <paramref name="frame"/>.</summary>
-    public static PaletteFxColorKey Color(int frame, int color) => RedBrinstarGlowPaletteFxColorDefinitions.Rows.Color(frame, color);
+    public static PaletteFxColorKey Color(int frame, int color) => RedBrinstarGlowPaletteFxColorDefinitions.ColorFrames.Color(frame, color);
     /// <summary>Fourteen ten-frame records form one complete glow cycle.</summary>
-    public static int FrameCount => RedBrinstarGlowPaletteFxColorDefinitions.Rows.FrameCount;
+    public static int FrameCount => RedBrinstarGlowPaletteFxColorDefinitions.ColorFrames.FrameCount;
 }

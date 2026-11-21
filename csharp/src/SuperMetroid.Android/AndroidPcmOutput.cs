@@ -1,6 +1,7 @@
+using SuperMetroid.Android.Audio;
 using Android.Media;
 using SuperMetroid.Core.Audio;
-using SuperMetroid.Diagnostics.Android;
+using SuperMetroid.Android.Diagnostics;
 
 namespace SuperMetroid.Android;
 
@@ -23,7 +24,7 @@ internal sealed class AndroidPcmOutput : IDisposable
     public AndroidPcmOutput(AndroidResumeTrace trace)
     {
         this.trace = trace;
-        int minimumBytes = AudioTrack.GetMinBufferSize(CartridgeAudioSession.SampleRate,
+        int minimumBytes = AudioTrack.GetMinBufferSize(AudioSession.SampleRate,
             ChannelOut.Stereo, Encoding.Pcm16bit);
         if (minimumBytes <= 0) throw new IOException($"AudioTrack minimum buffer query failed: {minimumBytes}.");
         using var attributesBuilder = new AudioAttributes.Builder();
@@ -32,7 +33,7 @@ internal sealed class AndroidPcmOutput : IDisposable
         using var attributes = attributesBuilder.Build() ??
             throw new IOException("Android could not build the game audio attributes.");
         using var formatBuilder = new AudioFormat.Builder();
-        formatBuilder.SetSampleRate(CartridgeAudioSession.SampleRate);
+        formatBuilder.SetSampleRate(AudioSession.SampleRate);
         formatBuilder.SetEncoding(Encoding.Pcm16bit);
         formatBuilder.SetChannelMask(ChannelOut.Stereo);
         using var format = formatBuilder.Build() ??
@@ -46,7 +47,7 @@ internal sealed class AndroidPcmOutput : IDisposable
             .SetTransferMode(AudioTrackMode.Stream)
             .SetPerformanceMode(AudioTrackPerformanceMode.LowLatency)
             .SetBufferSizeInBytes(Math.Max(minimumBytes,
-                CartridgeAudioSession.StereoFramesPerVideoFrame * CartridgeAudioSession.ChannelCount * sizeof(short) * 3))
+                AudioSession.StereoFramesPerUpdate * AudioSession.ChannelCount * sizeof(short) * 3))
             .Build();
         if (track.State != AudioTrackState.Initialized)
         {

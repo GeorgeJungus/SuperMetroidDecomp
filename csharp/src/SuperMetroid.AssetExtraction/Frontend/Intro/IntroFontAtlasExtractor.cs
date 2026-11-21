@@ -1,15 +1,13 @@
+using SuperMetroid.AssetExtraction.Frontend.Intro.Artwork;
+using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.Core;
-using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Spatial;
-using SuperMetroid.Core.Frontend.Intro;
-using SuperMetroid.Core.Frontend.Intro.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 
 namespace SuperMetroid.AssetExtraction.Frontend.Intro;
 
 /// <summary>Exports the English opening's 144 contiguous 2-bpp font tiles.</summary>
-[CpuBusBoundary("codec: ROM opening 2-bpp font tiles → intro font atlas PNG")]
 public static class IntroFontAtlasExtractor
 {
     /// <summary>Decompresses opening font resource $95:D089 and exports its first 144 contiguous English narration glyph tiles.</summary>
@@ -23,9 +21,9 @@ public static class IntroFontAtlasExtractor
     {
         Ensure.NotNull(bus);
         byte[] decoded = RomDataReader.Decompress(
-            CartridgeImportSource.Require(bus),
-            IntroCinematicRomData.Assets.FontOne,
-            maximumOutputBytes: IntroCinematicRomData.Vram.FontOneBytes);
+            bus,
+            IntroCinematicSourceDefinitions.FontOne,
+            maximumOutputBytes: IntroFontAtlasFormat.ByteCount);
         if (decoded.Length < IntroFontAtlasFormat.ByteCount)
         {
             throw new InvalidDataException(
@@ -35,11 +33,11 @@ public static class IntroFontAtlasExtractor
         byte[] pixels = SnesGraphics.DecodePlanarTiles(
             decoded.AsSpan(0, IntroFontAtlasFormat.ByteCount),
             IntroFontAtlasFormat.BitsPerPixel,
-            IntroFontAtlasFormat.TilesPerRow,
+            IntroFontCharacters.TilesPerRow,
             out Extent16<ImagePixels> size);
         using var output = new MemoryStream();
         IndexedPng.Write(output, size, pixels,
-            SnesGraphics.DiagnosticPalette(IntroFontAtlasFormat.ColorCount));
+            SnesGraphics.DiagnosticPalette(IntroFontCharacters.ColorCount));
         return output.ToArray();
     }
 }

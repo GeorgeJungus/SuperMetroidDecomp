@@ -1,13 +1,11 @@
-using SuperMetroid.Core.Fx;
-
 namespace SuperMetroid.Core.Enemies;
 
 /// <summary>The room-level effects Mother Brain's fight drives.</summary>
 public interface IMotherBrainRoomEffects
 {
-    /// <summary>Advances the glass room's PLM argument.</summary>
-    void IncrementGlassRoomArgument();
-
-    /// <summary>Sets the default layer-blending configuration.</summary>
-    void SetLayerBlendingDefault(LayerBlendingConfiguration configuration);
+    /// <summary>
+    /// Counts a shot that hurt Mother Brain's head as a hit on her glass, at once and apart from the glass's own count of
+    /// strikes on its block; a hit once the glass has gone changes nothing.
+    /// </summary>
+    void CountHeadShotOnGlass();
 }

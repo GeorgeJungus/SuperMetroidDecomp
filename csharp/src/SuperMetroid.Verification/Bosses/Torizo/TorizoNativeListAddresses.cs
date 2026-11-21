@@ -1,4 +1,5 @@
-using SuperMetroid.Verification.Enemies;
+using SuperMetroid.TestSupport.MovieReplay;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Bosses.Torizo;
 
@@ -21,130 +22,119 @@ internal static class TorizoNativeListAddresses
     /// <summary>Torizo's instruction bank, $AA.</summary>
     internal const byte BodyBankNumber = 0xaa;
 
-    /// <summary>Each typed body program's native entry point in bank $AA, in authored order.</summary>
-    internal static readonly TorizoNativeListAddressesBodyEntry[] BodyEntries =
+    /// <summary>
+    /// The entry of every native body list in bank $AA, in bank order: the lists the body animations play runs of, each
+    /// ending where the next begins. The facing-right statue's dormant and waking lists ($BD90 and $BD9C), which no room
+    /// starts, are not reproduced (#1941): the list before them ends in a goto, and no list continues into them.
+    /// </summary>
+    internal static readonly ushort[] BodyLists =
     [
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.SpecialCallableBlowUpBombTorizosGut, 0xb0e5),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.CallableBlowUpBombTorizosFace, 0xb155),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.DeathSequence0, 0xb1c8),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.DeathSequence1, 0xb1d2),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.DeathSequence2, 0xb1e2),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.BombTorizoInitial0, 0xb879),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.BombTorizoInitial0Resumed, 0xb887),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.BombTorizoInitial1, 0xb8c7),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.BombTorizoInitial2, 0xb935),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingLeftTurningLeft, 0xb962),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingLeftWalkingRightLegMoving, 0xb96c),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingLeftWalkingLeftLegMoving, 0xb9b6),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingLeftSpewingChozoOrbsRightFootFwd0, 0xba04),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingLeftSpewingChozoOrbsRightFootFwd1, 0xba26),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingLeftSpewingChozoOrbsLeftFootFwd0, 0xba46),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingLeftSpewingChozoOrbsLeftFootFwd1, 0xba68),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingLeftSonicBoomsRightFootForward0, 0xba88),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingLeftSonicBoomsRightFootForward1, 0xba90),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingLeftSonicBoomsLeftFootForward0, 0xbaf2),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingLeftSonicBoomsLeftFootForward1, 0xbafa),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingLeftExplosiveSwipeRightFootForward, 0xbb5c),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingLeftExplosiveSwipeLeftFootForward, 0xbbde),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingLeftJumpingForwards0, 0xbc60),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingLeftJumpingForwards1, 0xbc70),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingLeftFalling0, 0xbc78),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingLeftFalling1, 0xbc80),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingLeftFalling2, 0xbc88),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingLeftJumpingBackwardLandLeftFootFwd0, 0xbc96),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingLeftJumpingBackwardLandLeftFootFwd1, 0xbca6),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingLeftJumpingBackwardLandLeftFootFwd2, 0xbcae),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingLeftJumpingBackwardLandLeftFootFwd3, 0xbcb6),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingLeftJumpingBackwardLandLeftFootFwd4, 0xbcbe),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingLeftJumpingBackwardRightFootFwd0, 0xbcd2),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingLeftJumpingBackwardRightFootFwd1, 0xbce2),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingLeftJumpingBackwardRightFootFwd2, 0xbcea),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingLeftJumpingBackwardRightFootFwd3, 0xbcf2),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingLeftJumpingBackwardRightFootFwd4, 0xbcfa),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingLeftFacelessTurningLeft, 0xbd0e),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingLeftFacelessWalkingRightLegMoving, 0xbd18),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingLeftFacelessWalkingLeftLegMoving, 0xbd52),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingLeftFacelessWalkingLeftLegMovingTrailing, 0xbd90),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingLeftFacelessWalkingLeftLegMovingTrailingResumed, 0xbd9c),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingRightTurningRight, 0xbdd8),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingRightWalkingLeftLegMoving, 0xbde2),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingRightWalkingRightLegMoving, 0xbe30),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingRightSpewingChozoOrbsLeftFootFwd0, 0xbe7e),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingRightSpewingChozoOrbsLeftFootFwd1, 0xbea0),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingRightSpewingChozoOrbsRightFootFwd0, 0xbec0),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingRightSpewingChozoOrbsRightFootFwd1, 0xbee2),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingRightSonicBoomsLeftFootForward0, 0xbf02),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingRightSonicBoomsLeftFootForward1, 0xbf0a),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingRightSonicBoomsRightFootForward0, 0xbf6c),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingRightSonicBoomsRightFootForward1, 0xbf74),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingRightExplosiveSwipeLeftFootForward, 0xbfd6),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingRightExplosiveSwipeRightFootForward, 0xc058),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingRightJumpingForwards0, 0xc0da),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingRightJumpingForwards1, 0xc0ea),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingRightFalling0, 0xc0f2),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingRightFalling1, 0xc0fa),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingRightFalling2, 0xc102),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingRightJumpBackwardLandRightFootFwd0, 0xc110),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingRightJumpBackwardLandRightFootFwd1, 0xc120),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingRightJumpBackwardLandRightFootFwd2, 0xc128),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingRightJumpBackwardLandRightFootFwd3, 0xc130),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingRightJumpBackwardLandRightFootFwd4, 0xc138),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingRightJumpBackwardsLandLeftFootFwd0, 0xc14c),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingRightJumpBackwardsLandLeftFootFwd1, 0xc15c),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingRightJumpBackwardsLandLeftFootFwd2, 0xc164),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingRightJumpBackwardsLandLeftFootFwd3, 0xc16c),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingRightJumpBackwardsLandLeftFootFwd4, 0xc174),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingRightFacelessTurningRight, 0xc188),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingRightFacelessWalkingLeftLegMoving, 0xc192),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.FacingRightFacelessWalkingRightLegMoving, 0xc1cc),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenInitial0, 0xc9cb),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenInitial0Resumed, 0xc9e2),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenInitial1, 0xc9e6),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenInitial2, 0xca48),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenInitial3, 0xcab6),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenSpewChozoOrbsFaceLeftRightFootFwd0, 0xcaff),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenSpewChozoOrbsFaceLeftRightFootFwd1, 0xcb1f),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenSpewChozoOrbsFacingLeftLeftFootFwd0, 0xcb41),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenSpewChozoOrbsFacingLeftLeftFootFwd1, 0xcb61),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenSonicBoomsFacingLeftRightFootFwd0, 0xcb83),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenSonicBoomsFacingLeftRightFootFwd1, 0xcb8b),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenSonicBoomsFacingLeftLeftFootFwd0, 0xcbed),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenSonicBoomsFacingLeftLeftFootFwd1, 0xcbf5),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenSpewChozoOrbFacingLeftLeftFootFwd0, 0xcc57),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenSpewChozoOrbFacingLeftLeftFootFwd1, 0xcc77),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenSpewChozoOrbFacingLeftRightFootFwd0, 0xcc99),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenSpewChozoOrbFacingLeftRightFootFwd1, 0xccb9),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenSonicBoomsFacingRightLeftFootFwd0, 0xccdb),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenSonicBoomsFacingRightLeftFootFwd1, 0xcce3),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenSonicBoomsFacingRightRightFootFwd0, 0xcd45),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenSonicBoomsFacingRightRightFootFwd1, 0xcd4d),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenLandedFromBackwardsJumpFacingLeftLeftFootFwd, 0xcdaf),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenLandedFromBackwardsJumpFacingLeftRightFootFwd, 0xcdb9),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenLandedFromBackwardsJumpFacingRightRightFootFwd, 0xcdc3),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenLandedFromBackwardsJumpFacingRightLeftFootFwd, 0xcdcd),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenCaughtSuperFacingLeftLeftLegFwd, 0xcde1),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenCaughtSuperFacingLeftRightLegFwd, 0xce43),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenCaughtSuperFacingRightRightLegFwd, 0xcea5),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenCaughtSuperFacingRightLeftLegFwd, 0xceff),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenSitDownAttackFacingLeft, 0xcf59),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenSitDownAttackFacingRight, 0xcfc5),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenReleaseGoldenTorizoEggs0, 0xd031),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenReleaseGoldenTorizoEggs1, 0xd07b),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenReleaseGoldenTorizoEggs2, 0xd087),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenEyeBeamAttack0, 0xd10d),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenEyeBeamAttack1, 0xd11f),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenEyeBeamAttack2, 0xd133),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.Stunned0, 0xd193),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.Stunned1, 0xd1a1),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenDodgeTurningLeft, 0xd1f1),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenTurningLeft, 0xd203),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenWalkingLeftRightLegMoving, 0xd20d),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenWalkingLeftLeftLegMoving, 0xd259),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenDodgeTurningRight, 0xd2ad),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenTurningRight, 0xd2bf),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenWalkingRightLeftLegMoving, 0xd2c9),
-        new TorizoNativeListAddressesBodyEntry(TorizoBodyProgram.GoldenWalkingRightRightLegMoving, 0xd315),
+        0xb0e5, 0xb155, 0xb1c8, 0xb1d2, 0xb1e2, 0xb879, 0xb887, 0xb8c7,
+        0xb935, 0xb962, 0xb96c, 0xb9b6, 0xba04, 0xba26, 0xba46, 0xba68,
+        0xba88, 0xba90, 0xbaf2, 0xbafa, 0xbb5c, 0xbbde, 0xbc60, 0xbc70,
+        0xbc78, 0xbc80, 0xbc88, 0xbc96, 0xbca6, 0xbcae, 0xbcb6, 0xbcbe,
+        0xbcd2, 0xbce2, 0xbcea, 0xbcf2, 0xbcfa, 0xbd0e, 0xbd18, 0xbd52,
+        0xbdd8, 0xbde2, 0xbe30, 0xbe7e, 0xbea0, 0xbec0,
+        0xbee2, 0xbf02, 0xbf0a, 0xbf6c, 0xbf74, 0xbfd6, 0xc058, 0xc0da,
+        0xc0ea, 0xc0f2, 0xc0fa, 0xc102, 0xc110, 0xc120, 0xc128, 0xc130,
+        0xc138, 0xc14c, 0xc15c, 0xc164, 0xc16c, 0xc174, 0xc188, 0xc192,
+        0xc1cc, 0xc9cb, 0xc9e2, 0xc9e6, 0xca48, 0xcab6, 0xcaff, 0xcb1f,
+        0xcb41, 0xcb61, 0xcb83, 0xcb8b, 0xcbed, 0xcbf5, 0xcc57, 0xcc77,
+        0xcc99, 0xccb9, 0xccdb, 0xcce3, 0xcd45, 0xcd4d, 0xcdaf, 0xcdb9,
+        0xcdc3, 0xcdcd, 0xcde1, 0xce43, 0xcea5, 0xceff, 0xcf59, 0xcfc5,
+        0xd031, 0xd07b, 0xd087, 0xd10d, 0xd11f, 0xd133, 0xd193, 0xd1a1,
+        0xd1f1, 0xd203, 0xd20d, 0xd259, 0xd2ad, 0xd2bf, 0xd2c9, 0xd315,
     ];
+
+    /// <summary>
+    /// The native place each body animation starts at (#1788): a list's entry; the walks the attacks chosen on landing end in
+    /// start at their step lists (#2028), and the animations an owner starts once the run another loops on has marked its
+    /// moment start just past that mark's conditional goto (#2411), Golden Torizo's settling at $C9EE and its chest's closing
+    /// at $D08F.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<TorizoAnimation, ushort> AnimationEntries = new Dictionary<TorizoAnimation, ushort>
+    {
+        [TorizoAnimation.BombTorizoGutBlowingUp] = 0xb0e5,
+        [TorizoAnimation.BombTorizoFaceBlowingUp] = 0xb155,
+        [TorizoAnimation.Dying] = 0xb1c8,
+        [TorizoAnimation.BombTorizoDormant] = 0xb879,
+        [TorizoAnimation.BombTorizoAwakening] = 0xb887,
+        [TorizoAnimation.Stunned] = 0xd193,
+        [TorizoAnimation.TurningLeft] = 0xb962,
+        [TorizoAnimation.FacingLeftWalkingRightLegMoving] = 0xb96c,
+        [TorizoAnimation.FacingLeftWalkingLeftLegMoving] = 0xb9b6,
+        [TorizoAnimation.FacingLeftSpewingChozoOrbsRightFootForward] = 0xba04,
+        [TorizoAnimation.FacingLeftSpewingChozoOrbsLeftFootForward] = 0xba46,
+        [TorizoAnimation.FacingLeftSonicBoomsRightFootForward] = 0xba88,
+        [TorizoAnimation.FacingLeftSonicBoomsLeftFootForward] = 0xbaf2,
+        [TorizoAnimation.FacingLeftExplosiveSwipeRightFootForward] = 0xbb5c,
+        [TorizoAnimation.FacingLeftExplosiveSwipeLeftFootForward] = 0xbbde,
+        [TorizoAnimation.FacingLeftJumpingForward] = 0xbc60,
+        [TorizoAnimation.FacingLeftFalling] = 0xbc78,
+        [TorizoAnimation.FacingLeftLanding] = 0xbc88,
+        [TorizoAnimation.FacingLeftJumpingBackwardToLeftFoot] = 0xbc96,
+        [TorizoAnimation.FacingLeftFallingBackwardToLeftFoot] = 0xbcae,
+        [TorizoAnimation.FacingLeftLandingBackwardOnLeftFoot] = 0xbcbe,
+        [TorizoAnimation.FacingLeftJumpingBackwardToRightFoot] = 0xbcd2,
+        [TorizoAnimation.FacingLeftFallingBackwardToRightFoot] = 0xbcea,
+        [TorizoAnimation.FacingLeftLandingBackwardOnRightFoot] = 0xbcfa,
+        [TorizoAnimation.FacelessTurningLeft] = 0xbd0e,
+        [TorizoAnimation.FacingLeftFacelessWalkingRightLegMoving] = 0xbd18,
+        [TorizoAnimation.FacingLeftFacelessWalkingLeftLegMoving] = 0xbd52,
+        [TorizoAnimation.TurningRight] = 0xbdd8,
+        [TorizoAnimation.FacingRightWalkingLeftLegMoving] = 0xbde2,
+        [TorizoAnimation.FacingRightWalkingRightLegMoving] = 0xbe30,
+        [TorizoAnimation.FacingRightSpewingChozoOrbsLeftFootForward] = 0xbe7e,
+        [TorizoAnimation.FacingRightSpewingChozoOrbsRightFootForward] = 0xbec0,
+        [TorizoAnimation.FacingRightSonicBoomsLeftFootForward] = 0xbf02,
+        [TorizoAnimation.FacingRightSonicBoomsRightFootForward] = 0xbf6c,
+        [TorizoAnimation.FacingRightExplosiveSwipeLeftFootForward] = 0xbfd6,
+        [TorizoAnimation.FacingRightExplosiveSwipeRightFootForward] = 0xc058,
+        [TorizoAnimation.FacingRightJumpingForward] = 0xc0da,
+        [TorizoAnimation.FacingRightFalling] = 0xc0f2,
+        [TorizoAnimation.FacingRightLanding] = 0xc102,
+        [TorizoAnimation.FacingRightJumpingBackwardToRightFoot] = 0xc110,
+        [TorizoAnimation.FacingRightFallingBackwardToRightFoot] = 0xc128,
+        [TorizoAnimation.FacingRightLandingBackwardOnRightFoot] = 0xc138,
+        [TorizoAnimation.FacingRightJumpingBackwardToLeftFoot] = 0xc14c,
+        [TorizoAnimation.FacingRightFallingBackwardToLeftFoot] = 0xc164,
+        [TorizoAnimation.FacingRightLandingBackwardOnLeftFoot] = 0xc174,
+        [TorizoAnimation.FacelessTurningRight] = 0xc188,
+        [TorizoAnimation.FacingRightFacelessWalkingLeftLegMoving] = 0xc192,
+        [TorizoAnimation.FacingRightFacelessWalkingRightLegMoving] = 0xc1cc,
+        [TorizoAnimation.GoldenTorizoDormant] = 0xc9cb,
+        [TorizoAnimation.GoldenTorizoAwakening] = 0xc9e2,
+        [TorizoAnimation.GoldenTorizoSettling] = 0xc9ee,
+        [TorizoAnimation.GoldenFacingLeftSpewingChozoOrbsRightFootForward] = 0xcaff,
+        [TorizoAnimation.GoldenFacingLeftSpewingChozoOrbsLeftFootForward] = 0xcb41,
+        [TorizoAnimation.GoldenFacingLeftSonicBoomsRightFootForward] = 0xcb83,
+        [TorizoAnimation.GoldenFacingLeftSonicBoomsLeftFootForward] = 0xcbed,
+        [TorizoAnimation.GoldenFacingRightSpewingChozoOrbsLeftFootForward] = 0xcc57,
+        [TorizoAnimation.GoldenFacingRightSpewingChozoOrbsRightFootForward] = 0xcc99,
+        [TorizoAnimation.GoldenFacingRightSonicBoomsLeftFootForward] = 0xccdb,
+        [TorizoAnimation.GoldenFacingRightSonicBoomsRightFootForward] = 0xcd45,
+        [TorizoAnimation.GoldenFacingLeftLandedBackwardOnLeftFoot] = 0xcdaf,
+        [TorizoAnimation.GoldenFacingLeftLandedBackwardOnRightFoot] = 0xcdb9,
+        [TorizoAnimation.GoldenFacingRightLandedBackwardOnRightFoot] = 0xcdc3,
+        [TorizoAnimation.GoldenFacingRightLandedBackwardOnLeftFoot] = 0xcdcd,
+        [TorizoAnimation.GoldenFacingLeftCatchingSuperMissileLeftLegForward] = 0xcde1,
+        [TorizoAnimation.GoldenFacingLeftCatchingSuperMissileRightLegForward] = 0xce43,
+        [TorizoAnimation.GoldenFacingRightCatchingSuperMissileRightLegForward] = 0xcea5,
+        [TorizoAnimation.GoldenFacingRightCatchingSuperMissileLeftLegForward] = 0xceff,
+        [TorizoAnimation.GoldenFacingLeftSittingDownAttack] = 0xcf59,
+        [TorizoAnimation.GoldenFacingRightSittingDownAttack] = 0xcfc5,
+        [TorizoAnimation.GoldenReleasingEggs] = 0xd031,
+        [TorizoAnimation.GoldenChestClosing] = 0xd08f,
+        [TorizoAnimation.GoldenEyeBeamAttack] = 0xd10d,
+        [TorizoAnimation.GoldenDodgeTurningLeft] = 0xd1f1,
+        [TorizoAnimation.GoldenTurningLeft] = 0xd203,
+        [TorizoAnimation.GoldenWalkingLeftRightLegMoving] = 0xd20d,
+        [TorizoAnimation.GoldenWalkingLeftLeftLegMoving] = 0xd259,
+        [TorizoAnimation.GoldenDodgeTurningRight] = 0xd2ad,
+        [TorizoAnimation.GoldenTurningRight] = 0xd2bf,
+        [TorizoAnimation.GoldenWalkingRightLeftLegMoving] = 0xd2c9,
+        [TorizoAnimation.GoldenWalkingRightRightLegMoving] = 0xd315,
+    };
 
     /// <summary>
     /// Each bank-$AA Torizo instruction the body lists use, keyed by its native routine: the cue it must become and
@@ -152,72 +142,93 @@ internal static class TorizoNativeListAddresses
     /// </summary>
     internal static readonly Dictionary<ushort, TorizoNativeListAddressesBodyInstruction> BodyInstructions = new()
     {
-        [0x806b] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.SetPreInstruction>(""), [TorizoOperand.PreInstruction]),
-        [0x8074] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Command(TorizoCueKind.ClearPreInstruction)), []),
-        [0xb09c] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.SetFunction>(""), [TorizoOperand.Function]),
-        [0xb11d] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Command(TorizoCueKind.BlowUpGut)), []),
-        [0xb1be] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Command(TorizoCueKind.MarkFaceBlownUp)), []),
-        [0xb224] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Command(TorizoCueKind.MakeVisible)), []),
-        [0xb22e] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Command(TorizoCueKind.MakeInvisible)), []),
-        [0xb238] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Command(TorizoCueKind.FadeToBlack)), []),
-        [0xb24d] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Command(TorizoCueKind.FinishDeath)), []),
-        [0xb271] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Command(TorizoCueKind.AdvancePaletteFade)), []),
-        [0xb94d] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Command(TorizoCueKind.FadeToNormalColors)), []),
-        [0xb951] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Command(TorizoCueKind.StartBombTorizoFight)), []),
-        [0xc2c8] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Command(TorizoCueKind.NoOperation)), []),
-        [0xc2c9] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Command(TorizoCueKind.LockAnimation)), []),
-        [0xc2d1] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Command(TorizoCueKind.UnlockAnimation)), []),
-        [0xc2d9] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.Choice>("", "Choice GoToIfFaceBlownUpElseIfGolden", cue => cue.Kind == TorizoChoiceKind.GoToIfFaceBlownUpElseIfGolden), [TorizoOperand.Target, TorizoOperand.Alternate]),
-        [0xc2ed] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.Branch>("", "Branch Link", cue => cue.Kind == TorizoBranchKind.Link), [TorizoOperand.Target]),
-        [0xc2f7] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Command(TorizoCueKind.Return)), []),
-        [0xc2fd] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Command(TorizoCueKind.ResumeInterrupted)), []),
-        [0xc303] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.ParameterizedSpawn>("", "ParameterizedSpawn SpawnLowHealthExplosions", cue => cue.Kind == TorizoParameterizedSpawnKind.SpawnLowHealthExplosions), [TorizoOperand.Value]),
-        [0xc32f] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Command(TorizoCueKind.SpawnDeathExplosion)), []),
-        [0xc34a] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Command(TorizoCueKind.SpawnLandingDust)), []),
-        [0xc35b] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Command(TorizoCueKind.SpawnLowHealthDrool)), []),
-        [0xc36d] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Command(TorizoCueKind.SetTurningAround)), []),
-        [0xc377] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Command(TorizoCueKind.SteppedLeftWithLeftFoot)), []),
-        [0xc38a] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Command(TorizoCueKind.SteppedRightWithRightFoot)), []),
-        [0xc3a0] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Command(TorizoCueKind.SteppedLeftWithRightFoot)), []),
-        [0xc3b6] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Command(TorizoCueKind.SteppedRightWithLeftFoot)), []),
+        [0x806b] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.Signal>("", "a body-motion signal", cue => cue.Kind is TorizoCueKind.StartWalking or TorizoCueKind.StartStanding or TorizoCueKind.StartLeaping or TorizoCueKind.StopMoving), [TorizoOperand.Motion]),
+        [0x8074] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Signal(TorizoCueKind.StopMoving)), []),
+        [0xb09c] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.SetPhase>(""), [TorizoOperand.Function]),
+        [0xb11d] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Signal(TorizoCueKind.BlowUpGut)), []),
+        [0xb1be] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Signal(TorizoCueKind.MarkFaceBlownUp)), []),
+        [0xb224] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Signal(TorizoCueKind.MakeVisible)), []),
+        [0xb22e] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Signal(TorizoCueKind.MakeInvisible)), []),
+        [0xb238] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Signal(TorizoCueKind.FadeToBlack)), []),
+        [0xb24d] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Signal(TorizoCueKind.FinishDeath)), []),
+        [0xb271] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Signal(TorizoCueKind.AdvanceColourFade)), []),
+        [0xb94d] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Signal(TorizoCueKind.FadeToNormalColors)), []),
+        [0xb951] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Signal(TorizoCueKind.StartBombTorizoFight)), []),
+        [0xc2c9] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Signal(TorizoCueKind.LockAnimation)), []),
+        [0xc2d1] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Signal(TorizoCueKind.UnlockAnimation)), []),
+        [0xc2d9] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.Choice>("", "Choice LandFacelessOrGolden", cue => cue.Kind == TorizoChoiceKind.LandFacelessOrGolden), [TorizoOperand.Target, TorizoOperand.Alternate]),
+        [0xc2ed] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.LandIn>(""), [TorizoOperand.Target]),
+        // The cartridge returned to the place a call saved; each typed animation names where it continues instead (#2028),
+        // which VerifyContinuations checks against the native calls.
+        [ReturnInstruction] = new TorizoNativeListAddressesBodyInstruction(new NativeCueShape<TorizoCue>("an attack's or a blow-up's named continuation",
+            cue => cue is TorizoCue.WalkOn or TorizoCue.Turn or TorizoCue.Signal { Kind: TorizoCueKind.ResumeWalk }, ""), []),
+        [ResumeInterruptedInstruction] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Signal(TorizoCueKind.ResumeInterrupted)), []),
+        [0xc303] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.LowHealthExplosions>(""), [TorizoOperand.Value]),
+        [0xc32f] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Signal(TorizoCueKind.SpawnDeathExplosion)), []),
+        [0xc34a] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Signal(TorizoCueKind.SpawnLandingDust)), []),
+        [0xc35b] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Signal(TorizoCueKind.SpawnLowHealthDrool)), []),
+        [0xc36d] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Signal(TorizoCueKind.SetTurningAround)), []),
+        [0xc377] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Stepped(HorizontalDirection.Left, Foot: HorizontalDirection.Left)), []),
+        [0xc38a] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Stepped(HorizontalDirection.Right, Foot: HorizontalDirection.Right)), []),
+        [0xc3a0] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Stepped(HorizontalDirection.Left, Foot: HorizontalDirection.Right)), []),
+        [0xc3b6] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Stepped(HorizontalDirection.Right, Foot: HorizontalDirection.Left)), []),
         [0xc3cc] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.Posture>("", "Posture StandUp", cue => cue.Kind == TorizoPostureKind.StandUp), [TorizoOperand.Value]),
         [0xc41e] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.Posture>("", "Posture SitDown", cue => cue.Kind == TorizoPostureKind.SitDown), [TorizoOperand.Value]),
-        [0xc470] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.Walk>("", "Walk WalkBombTorizo", cue => cue.Kind == TorizoWalkKind.WalkBombTorizo), [TorizoOperand.Value]),
-        [0xc4e5] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.Walk>("", "Walk WalkFacelessBombTorizo", cue => cue.Kind == TorizoWalkKind.WalkFacelessBombTorizo), [TorizoOperand.Value]),
-        [0xc55a] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.Branch>("", "Branch GoToIfRising", cue => cue.Kind == TorizoBranchKind.GoToIfRising), [TorizoOperand.Target]),
-        [0xc567] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.Branch>("", "Branch CallIfSamusCloseBehind", cue => cue.Kind == TorizoBranchKind.CallIfSamusCloseBehind), [TorizoOperand.Target]),
-        [0xc58b] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.Branch>("", "Branch JumpBackIfSamusCloseInFront", cue => cue.Kind == TorizoBranchKind.JumpBackIfSamusCloseInFront), [TorizoOperand.Target]),
-        [0xc5a4] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.Choice>("", "Choice CallBombTorizoAttack", cue => cue.Kind == TorizoChoiceKind.CallBombTorizoAttack), [TorizoOperand.Target, TorizoOperand.Alternate]),
-        [0xc5cb] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Command(TorizoCueKind.SpawnBombTorizoChozoOrbs)), []),
-        [0xc5e3] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.ParameterizedSpawn>("", "ParameterizedSpawn SpawnBombTorizoSonicBoom", cue => cue.Kind == TorizoParameterizedSpawnKind.SpawnBombTorizoSonicBoom), [TorizoOperand.Value]),
-        [0xc5f2] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.ParameterizedSpawn>("", "ParameterizedSpawn SpawnGoldenTorizoSonicBoom", cue => cue.Kind == TorizoParameterizedSpawnKind.SpawnGoldenTorizoSonicBoom), [TorizoOperand.Value]),
-        [0xc601] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.ParameterizedSpawn>("", "ParameterizedSpawn SpawnExplosiveSwipe", cue => cue.Kind == TorizoParameterizedSpawnKind.SpawnExplosiveSwipe), [TorizoOperand.Value]),
-        [0xc610] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Command(TorizoCueKind.PlayShotSound)), []),
-        [0xc618] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Command(TorizoCueKind.PlayFootstepSound)), []),
-        [0xcace] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.Branch>("", "Branch GoToIfAirborne", cue => cue.Kind == TorizoBranchKind.GoToIfAirborne), [TorizoOperand.Target]),
-        [0xcade] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Command(TorizoCueKind.LoadGoldenTorizoPalettes)), []),
-        [0xcae2] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Command(TorizoCueKind.StartGoldenTorizoFight)), []),
-        [0xcdd7] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Command(TorizoCueKind.ClearCaughtSuperMissile)), []),
-        [0xd0e9] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Command(TorizoCueKind.SpawnEgg)), []),
-        [0xd0f3] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.Branch>("", "Branch GoToIfEyeBeamActive", cue => cue.Kind == TorizoBranchKind.GoToIfEyeBeamActive), [TorizoOperand.Target]),
-        [0xd17b] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Command(TorizoCueKind.DisableEyeBeamExplosions)), []),
-        [0xd187] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Command(TorizoCueKind.EnableEyeBeamExplosions)), []),
-        [0xd1e7] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Command(TorizoCueKind.UnmarkStunned)), []),
-        [0xd38f] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Command(TorizoCueKind.PlayEggReleasedSound)), []),
-        [0xd397] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Command(TorizoCueKind.PlayLaserSound)), []),
-        [0xd39f] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Command(TorizoCueKind.PlaySonicBoomSound)), []),
-        [0xd3e0] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Command(TorizoCueKind.SpawnSuperMissile)), []),
-        [0xd3ea] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.Branch>("", "Branch GoToIfSamusMorphedBehind", cue => cue.Kind == TorizoBranchKind.GoToIfSamusMorphedBehind), [TorizoOperand.Target]),
-        [0xd436] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.ParameterizedSpawn>("", "ParameterizedSpawn SpawnEyeBeam", cue => cue.Kind == TorizoParameterizedSpawnKind.SpawnEyeBeam), [TorizoOperand.Value]),
-        [0xd445] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.Branch>("", "Branch CallSometimesIfSamusMorphedInFront", cue => cue.Kind == TorizoBranchKind.CallSometimesIfSamusMorphedInFront), [TorizoOperand.Target]),
-        [0xd474] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.Branch>("", "Branch CallSometimesIfHealthLow", cue => cue.Kind == TorizoBranchKind.CallSometimesIfHealthLow), [TorizoOperand.Target]),
-        [0xd49b] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.Branch>("", "Branch CallIfStunHealthHigh", cue => cue.Kind == TorizoBranchKind.CallIfStunHealthHigh), [TorizoOperand.Target]),
-        [0xd4ba] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.Branch>("", "Branch JumpForwardIfSamusFar", cue => cue.Kind == TorizoBranchKind.JumpForwardIfSamusFar), [TorizoOperand.Target]),
-        [0xd4f3] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Command(TorizoCueKind.SpawnGoldenTorizoChozoOrbs)), []),
-        [0xd4fd] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.Branch>("", "Branch JumpBackIfSamusCloseInFrontGolden", cue => cue.Kind == TorizoBranchKind.JumpBackIfSamusCloseInFrontGolden), [TorizoOperand.Target]),
-        [0xd526] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.Choice>("", "Choice CallGoldenTorizoAttack", cue => cue.Kind == TorizoChoiceKind.CallGoldenTorizoAttack), [TorizoOperand.Target, TorizoOperand.Alternate]),
-        [0xd54d] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.Walk>("", "Walk WalkGoldenTorizo", cue => cue.Kind == TorizoWalkKind.WalkGoldenTorizo), [TorizoOperand.Value]),
+        [0xc470] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.Walk>("", "Walk BombTorizo", cue => cue.Walker == TorizoWalkerDefinitions.BombTorizo), [TorizoOperand.Value]),
+        [0xc4e5] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.Walk>("", "Walk FacelessBombTorizo", cue => cue.Walker == TorizoWalkerDefinitions.FacelessBombTorizo), [TorizoOperand.Value]),
+        // The conditional gotos to their own lists are the marks the runs their animations loop on end in (#2411).
+        [0xc55a] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Signal(TorizoCueKind.LeapingPoseShown)), [TorizoOperand.ReplayedRun]),
+        [0xc567] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.Interrupt>("", "Interrupt BombSwipeAtSamusBehind", cue => cue.Kind == TorizoInterruptKind.BombSwipeAtSamusBehind), [TorizoOperand.Target]),
+        [0xc58b] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.Branch>("", "Branch BombJumpBackFromSamusInFront", cue => cue.Kind == TorizoBranchKind.BombJumpBackFromSamusInFront), [TorizoOperand.Target]),
+        [0xc5a4] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.Choice>("", "Choice BombAttack", cue => cue.Kind == TorizoChoiceKind.BombAttack), [TorizoOperand.Target, TorizoOperand.Alternate]),
+        [0xc5cb] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Signal(TorizoCueKind.SpawnBombTorizoChozoOrbs)), []),
+        [0xc5e3] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Signal(TorizoCueKind.SpawnBombTorizoSonicBoom)), [TorizoOperand.Unread]),
+        [0xc5f2] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Signal(TorizoCueKind.SpawnGoldenTorizoSonicBoom)), [TorizoOperand.Unread]),
+        [0xc601] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.Swipe>(""), [TorizoOperand.SwipePlacement]),
+        [0xc610] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Signal(TorizoCueKind.PlayShotSound)), []),
+        [0xc618] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Signal(TorizoCueKind.PlayFootstepSound)), []),
+        [0xcace] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Signal(TorizoCueKind.DroppingPoseShown)), [TorizoOperand.ReplayedRun]),
+        [0xcade] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Signal(TorizoCueKind.FadeToGoldenColors)), []),
+        [0xcae2] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Signal(TorizoCueKind.StartGoldenTorizoFight)), []),
+        [0xcdd7] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Signal(TorizoCueKind.ClearCaughtSuperMissile)), []),
+        [0xd0e9] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Signal(TorizoCueKind.SpawnEgg)), []),
+        [0xd0f3] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Signal(TorizoCueKind.ChestHeldOpen)), [TorizoOperand.ReplayedRun]),
+        [0xd17b] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Signal(TorizoCueKind.DisableEyeBeamExplosions)), []),
+        [0xd187] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Signal(TorizoCueKind.EnableEyeBeamExplosions)), []),
+        [0xd1e7] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Signal(TorizoCueKind.UnmarkStunned)), []),
+        [0xd38f] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Signal(TorizoCueKind.PlayEggReleasedSound)), []),
+        [0xd397] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Signal(TorizoCueKind.PlayLaserSound)), []),
+        [0xd39f] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Signal(TorizoCueKind.PlaySonicBoomSound)), []),
+        [0xd3e0] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Signal(TorizoCueKind.SpawnSuperMissile)), []),
+        [0xd3ea] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.Branch>("", "Branch GoldenSitOnSamusMorphedBehind", cue => cue.Kind == TorizoBranchKind.GoldenSitOnSamusMorphedBehind), [TorizoOperand.Target]),
+        [0xd436] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Signal(TorizoCueKind.SpawnEyeBeam)), [TorizoOperand.Unread]),
+        [0xd445] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.Interrupt>("", "Interrupt GoldenEyeBeamAtMediumRange", cue => cue.Kind == TorizoInterruptKind.GoldenEyeBeamAtMediumRange), [TorizoOperand.Target]),
+        [0xd474] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.Interrupt>("", "Interrupt GoldenEggsAtLowHealth", cue => cue.Kind == TorizoInterruptKind.GoldenEggsAtLowHealth), [TorizoOperand.Target]),
+        [0xd49b] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.Interrupt>("", "Interrupt GoldenStaggerWhenStunned", cue => cue.Kind == TorizoInterruptKind.GoldenStaggerWhenStunned), [TorizoOperand.Target]),
+        [0xd4ba] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.Branch>("", "Branch GoldenLeapAtDistantSamus", cue => cue.Kind == TorizoBranchKind.GoldenLeapAtDistantSamus), [TorizoOperand.Target]),
+        [0xd4f3] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Exactly(new TorizoCue.Signal(TorizoCueKind.SpawnGoldenTorizoChozoOrbs)), []),
+        [0xd4fd] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.Branch>("", "Branch GoldenJumpBackFromSamusInFront", cue => cue.Kind == TorizoBranchKind.GoldenJumpBackFromSamusInFront), [TorizoOperand.Target]),
+        [0xd526] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.Choice>("", "Choice GoldenAttack", cue => cue.Kind == TorizoChoiceKind.GoldenAttack), [TorizoOperand.Target, TorizoOperand.Alternate]),
+        [0xd54d] = new TorizoNativeListAddressesBodyInstruction(NativeCueShape<TorizoCue>.Of<TorizoCue.Walk>("", "Walk GoldenTorizo", cue => cue.Walker == TorizoWalkerDefinitions.GoldenTorizo), [TorizoOperand.Value]),
     };
+
+    /// <summary>
+    /// The bank-$AA conditional gotos to their own lists, which replayed a jump's rising pose, Golden Torizo's drop and its
+    /// open chest while their conditions held: the marks the runs their typed animations loop on end in (#2411).
+    /// </summary>
+    internal static readonly HashSet<ushort> LoopMarkInstructions = [0xc55a, 0xcace, 0xd0f3];
+
+    /// <summary>The bank-$AA instruction that returned to the place a call saved: an attack's, a stagger's or the face blow-up's end.</summary>
+    internal const ushort ReturnInstruction = 0xc2f7;
+
+    /// <summary>The bank-$AA instruction that resumed the animation the gut's blow-up interrupted.</summary>
+    internal const ushort ResumeInterruptedInstruction = 0xc2fd;
+
+    /// <summary>
+    /// The bank-$AA routine both Torizos' stand-up lists call between the colour fade and the unlock (#1870): it returned at
+    /// once, so the animations have no event for it and the oracle reads past it without a beat.
+    /// </summary>
+    internal static readonly HashSet<ushort> OmittedBodyInstructions = [0xc2c8];
 
     /// <summary>What a native Torizo list word does: the shared kinds, plus the common $814B tile transfer.</summary>
     internal enum BodyWordKind
@@ -238,90 +249,105 @@ internal static class TorizoNativeListAddresses
     internal static BodyWordKind ClassifyBodyWord(ushort word) =>
         BodyWords.TryGetValue(word, out BodyWordKind kind) ? kind : BodyWordKind.Shared;
 
-    /// <summary>Each typed projectile program's native entry point in bank $86, in authored order.</summary>
-    internal static readonly TorizoNativeListAddressesProjectileEntry[] ProjectileEntries =
+    /// <summary>
+    /// The entry of every native Torizo projectile list in bank $86, in bank order: the lists the projectile animations play
+    /// runs of, each ending where the next begins. The ninth to sixteenth statue fragments' lists ($A54B through $A5C2),
+    /// which the hand's crumble never spawns, are not reproduced (#1941): each fragment's list ends in its deletion.
+    /// </summary>
+    internal static readonly ushort[] ProjectileLists =
     [
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.ExplosionLowHealthInitial, 0xa3cb),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.ExplosionLowHealthInitialLoop, 0xa3d5),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.ExplosionDeathInitial, 0xa3fa),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.ExplosionDeathInitialLoop, 0xa408),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.ExplosionDeathSmokeSetup, 0xa431),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.ExplosionDeathSmokeSetupLoop, 0xa435),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.DroolFourFrameDelay, 0xa46a),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.DroolTwoFrameDelay, 0xa46e),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.DroolNoDelay, 0xa472),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.DroolFallingLoop, 0xa482),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.DroolWallImpact, 0xa48a),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.DroolFloorImpact, 0xa48e),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.SwipeInitial, 0xa4aa),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.StatueFragment0, 0xa4c3),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.StatueFragment1, 0xa4d4),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.StatueFragment2, 0xa4e5),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.StatueFragment3, 0xa4f6),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.StatueFragment4, 0xa507),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.StatueFragment5, 0xa518),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.StatueFragment6, 0xa529),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.StatueFragment7, 0xa53a),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.StatueFragment8, 0xa54b),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.StatueFragment9, 0xa55c),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.StatueFragment10, 0xa56d),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.StatueFragment11, 0xa57e),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.StatueFragment12, 0xa58f),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.StatueFragment13, 0xa5a0),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.StatueFragment14, 0xa5b1),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.StatueFragment15, 0xa5c2),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.ChozoOrbMovingLeft, 0xab15),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.ChozoOrbMovingRight, 0xab1d),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.ChozoOrbWallImpact, 0xab25),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.ChozoOrbFloorImpact, 0xab41),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.ChozoOrbShot, 0xab68),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.SonicBoomFiredLeft, 0xadbf),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.SonicBoomMovingLeft, 0xadca),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.SonicBoomFiredRight, 0xadd2),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.SonicBoomMovingRight, 0xaddd),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.SonicBoomWallImpact, 0xade5),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.SonicBoomWallImpactLoop, 0xadf1),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.LandingDustRightFoot, 0xaf9d),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.LandingDustLeftFoot, 0xafb5),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.EggBouncingLeft, 0xb104),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.EggBouncingLeftHatching, 0xb10a),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.EggBouncingRight, 0xb11c),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.EggBouncingRightHatching, 0xb122),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.EggHatch, 0xb134),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.EggHatchedLeft, 0xb14b),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.EggHatchedLeftLoop, 0xb152),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.EggHatchedRight, 0xb166),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.EggHatchedRightLoop, 0xb16d),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.EggBreakLeft, 0xb190),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.EggBreakRight, 0xb1a8),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.SuperMissileRightInitial, 0xb293),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.SuperMissileRightLoop, 0xb29d),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.SuperMissileLeftInitial, 0xb2c1),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.SuperMissileLeftLoop, 0xb2cb),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.SuperMissileImpact, 0xb2ef),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.EyeBeamWallImpact, 0xb3cd),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.EyeBeamFloorImpact, 0xb3e5),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.EyeBeamFloorImpactLoop, 0xb3e7),
-        new TorizoNativeListAddressesProjectileEntry(TorizoProjectileProgram.EyeBeamNormal, 0xb410),
+        0xa3cb, 0xa3d5, 0xa3fa, 0xa408, 0xa431, 0xa435, 0xa46a, 0xa46e,
+        0xa472, 0xa482, 0xa48a, 0xa48e, 0xa4aa, 0xa4c3, 0xa4d4, 0xa4e5,
+        0xa4f6, 0xa507, 0xa518, 0xa529, 0xa53a, 0xab15, 0xab1d, 0xab25,
+        0xab41, 0xab68, 0xadbf, 0xadca, 0xadd2, 0xaddd, 0xade5, 0xadf1,
+        0xaf9d, 0xafb5, 0xb104, 0xb10a, 0xb11c, 0xb122, 0xb134, 0xb14b,
+        0xb152, 0xb166, 0xb16d, 0xb190, 0xb1a8, 0xb293, 0xb29d, 0xb2c1,
+        0xb2cb, 0xb2ef, 0xb3cd, 0xb3e5, 0xb3e7, 0xb410,
     ];
 
-    /// <summary>The native entry point of <paramref name="program"/>.</summary>
-    internal static ushort Entry(TorizoBodyProgram program) =>
-        Array.Find(BodyEntries, entry => entry.Program == program) is { Entry: not 0 } found
-            ? found.Entry
-            : throw new ArgumentOutOfRangeException(nameof(program), program, "No native Torizo list starts this program.");
+    /// <summary>The native list each projectile animation starts at (#1788).</summary>
+    internal static readonly IReadOnlyDictionary<TorizoProjectileSegment, ushort> ProjectileAnimationEntries = new Dictionary<TorizoProjectileSegment, ushort>
+    {
+        [TorizoProjectileSegment.LowHealthExplosion] = 0xa3cb,
+        [TorizoProjectileSegment.DeathExplosion] = 0xa3fa,
+        [TorizoProjectileSegment.DeathSmoke] = 0xa431,
+        [TorizoProjectileSegment.DroolNoDelay] = 0xa472,
+        [TorizoProjectileSegment.DroolWallImpact] = 0xa48a,
+        [TorizoProjectileSegment.DroolFloorImpact] = 0xa48e,
+        [TorizoProjectileSegment.ExplosiveSwipe] = 0xa4aa,
+        [TorizoProjectileSegment.StatueFragmentTopMiddle] = 0xa4c3,
+        [TorizoProjectileSegment.StatueFragmentTopRight] = 0xa4d4,
+        [TorizoProjectileSegment.StatueFragmentMiddleLeft] = 0xa4e5,
+        [TorizoProjectileSegment.StatueFragmentCentre] = 0xa4f6,
+        [TorizoProjectileSegment.StatueFragmentMiddleRight] = 0xa507,
+        [TorizoProjectileSegment.StatueFragmentBottomLeft] = 0xa518,
+        [TorizoProjectileSegment.StatueFragmentBottomMiddle] = 0xa529,
+        [TorizoProjectileSegment.StatueFragmentBottomRight] = 0xa53a,
+        [TorizoProjectileSegment.ChozoOrbMovingLeft] = 0xab15,
+        [TorizoProjectileSegment.ChozoOrbMovingRight] = 0xab1d,
+        [TorizoProjectileSegment.ChozoOrbWallImpact] = 0xab25,
+        [TorizoProjectileSegment.ChozoOrbFloorImpact] = 0xab41,
+        [TorizoProjectileSegment.ChozoOrbShot] = 0xab68,
+        [TorizoProjectileSegment.SonicBoomFiredLeft] = 0xadbf,
+        [TorizoProjectileSegment.SonicBoomFiredRight] = 0xadd2,
+        [TorizoProjectileSegment.SonicBoomWallImpact] = 0xade5,
+        [TorizoProjectileSegment.LandingDustRightFoot] = 0xaf9d,
+        [TorizoProjectileSegment.LandingDustLeftFoot] = 0xafb5,
+        [TorizoProjectileSegment.EggBouncingLeft] = 0xb104,
+        [TorizoProjectileSegment.EggHatchingLeft] = 0xb10a,
+        [TorizoProjectileSegment.EggBouncingRight] = 0xb11c,
+        [TorizoProjectileSegment.EggHatchingRight] = 0xb122,
+        [TorizoProjectileSegment.EggHatchedLeft] = 0xb14b,
+        [TorizoProjectileSegment.EggHatchedRight] = 0xb166,
+        [TorizoProjectileSegment.EggBreakLeft] = 0xb190,
+        [TorizoProjectileSegment.EggBreakRight] = 0xb1a8,
+        [TorizoProjectileSegment.SuperMissileRight] = 0xb293,
+        [TorizoProjectileSegment.SuperMissileLeft] = 0xb2c1,
+        [TorizoProjectileSegment.SuperMissileImpact] = 0xb2ef,
+        [TorizoProjectileSegment.EyeBeamWallImpact] = 0xb3cd,
+        [TorizoProjectileSegment.EyeBeamFloorImpact] = 0xb3e5,
+        // The flames start just past the floor impact's loop mark, as its conditional goto continues there once the eye beam's
+        // explosions are enabled (#2411).
+        [TorizoProjectileSegment.EyeBeamFloorFlames] = 0xb3ef,
+        [TorizoProjectileSegment.EyeBeam] = 0xb410,
+    };
 
-    /// <summary>The native entry point of projectile program <paramref name="program"/>.</summary>
-    internal static ushort ProjectileEntry(TorizoProjectileProgram program) =>
-        Array.Find(ProjectileEntries, entry => entry.Program == program) is { Entry: not 0 } found
-            ? found.Entry
-            : throw new ArgumentOutOfRangeException(nameof(program), program, "No native Torizo list starts this projectile program.");
+    /// <summary>
+    /// The projectile animations the drool's spawn starts by their own names (#2411), at the native lists the cartridge's drool
+    /// delay table names: a drool forming for four updates plays the forming list, then its copy, as its forming twice.
+    /// </summary>
+    internal static IReadOnlyList<NativeNamedAnimationEntry<TorizoProjectileSegment>> NamedProjectileAnimationEntries { get; } =
+    [
+        new(nameof(TorizoProjectileAnimations.DroolFormingLong), TorizoProjectileAnimations.DroolFormingLong, 0xa46a),
+        new(nameof(TorizoProjectileAnimations.DroolFormingShort), TorizoProjectileAnimations.DroolFormingShort, 0xa46e),
+    ];
 
-    /// <summary>The projectile program whose native list starts at <paramref name="address"/>, if one does.</summary>
-    internal static TorizoProjectileProgram? ProjectileProgramAt(ushort address) =>
-        Array.Find(ProjectileEntries, entry => entry.Entry == address) is { Entry: not 0 } found ? found.Program : null;
+    /// <summary>The native place a projectile animation started by a segment or by its own name starts at.</summary>
+    internal static ushort ProjectileEntryOf(Animation<TorizoProjectileSegment> animation) =>
+        ProjectileAnimationEntries.Where(pair => ReferenceEquals(TorizoProjectileAnimations.StartingAt[pair.Key], animation)).Select(pair => pair.Value)
+            .Concat(NamedProjectileAnimationEntries.Where(named => ReferenceEquals(named.Animation, animation)).Select(named => named.Entry))
+            .Single();
 
-    /// <summary>The body program whose native list starts at <paramref name="address"/>, if one does.</summary>
-    internal static TorizoBodyProgram? ProgramAt(ushort address) =>
-        Array.Find(BodyEntries, entry => entry.Entry == address) is { Entry: not 0 } found ? found.Program : null;
+    /// <summary>The native list <paramref name="animation"/> starts at.</summary>
+    internal static ushort Entry(TorizoAnimation animation) =>
+        AnimationEntries.TryGetValue(animation, out ushort entry)
+            ? entry
+            : throw new ArgumentOutOfRangeException(nameof(animation), animation, "No native Torizo list starts this animation.");
+
+    /// <summary>The native list projectile animation <paramref name="animation"/> starts at.</summary>
+    internal static ushort ProjectileEntry(TorizoProjectileSegment animation) =>
+        ProjectileAnimationEntries.TryGetValue(animation, out ushort entry)
+            ? entry
+            : throw new ArgumentOutOfRangeException(nameof(animation), animation, "No native Torizo list starts this projectile animation.");
+
+    /// <summary>The projectile animation that starts at the native list at <paramref name="address"/>, if one does.</summary>
+    internal static TorizoProjectileSegment? ProjectileAnimationAt(ushort address) =>
+        ProjectileAnimationEntries.Where(pair => pair.Value == address).Select(pair => (TorizoProjectileSegment?)pair.Key).SingleOrDefault();
+
+    /// <summary>The body animation that starts at the native list at <paramref name="address"/>, if one does.</summary>
+    internal static TorizoAnimation? AnimationAt(ushort address) =>
+        AnimationEntries.Where(pair => pair.Value == address).Select(pair => (TorizoAnimation?)pair.Key).SingleOrDefault();
+
+    /// <summary>Whether a native body list starts at <paramref name="address"/>.</summary>
+    internal static bool IsBodyList(ushort address) => Array.IndexOf(BodyLists, address) >= 0;
 }

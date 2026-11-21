@@ -1,25 +1,21 @@
-﻿using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Metroids.Artwork;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Rooms;
-using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Enemies.Metroids;
 
-/// <summary>The Mochtroid species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>The Mochtroid species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class MochtroidBehavior : IEnemySpecies, IEnemyEntityFactory
+internal sealed class MochtroidBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawnSettings>
 {
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Mochtroid];
 
     /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new MochtroidEntity(this, slot, common);
+    public EnemyOccupant Create(RoomEnemyOccupant occupant, EnemySpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) => EnemyOccupant.Running(new MochtroidEntity(this, occupant, place, common));
 
-    /// <summary>Resolves axis movement against terrain in the native order for each flight mode.</summary>
+    /// <summary>Resolves axis movement against terrain in the order for each flight mode.</summary>
     private readonly EnemyTerrain _terrain;
     /// <summary>Queues an individual drain sound for each qualifying attached actor.</summary>
     private readonly EnemyAudioQueue _audio;
@@ -37,185 +33,140 @@ internal sealed class MochtroidBehavior : IEnemySpecies, IEnemyEntityFactory
         _collision = collision;
     }
 
-    /// <summary>Number of overlapping contacts between attached health drains.</summary>
-    private const ushort MochtroidAttachmentDamagePeriod = 80;
-    /// <summary>Whole-pixel speed cap for proportional free flight.</summary>
-    private const int MochtroidMaximumVelocity = 3;
-    /// <summary>Signed 16.16 speed of one pixel per attached-flight axis step.</summary>
-    private const int MochtroidAttachedVelocity = 1 << 16;
-
-    /// <summary>Ports <c>InitAI_Mochtroid</c> at $A3:A77D.</summary>
-    internal static void InitializeMochtroid(RoomEnemySlot slot)
+    /// <summary>Initializes the Mochtroid.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static MochtroidEnemyState InitializeMochtroid(RoomEnemyPlace place)
     {
-        // Native room WRAM clearing initializes both parallel words to zero. Installing the
-        // first nonzero list is important: the original's equality shortcut is also the
-        // source of its documented respawning-Mochtroid crash when stale extension RAM is
-        // retained. Ordinary room loads start clean and therefore take the safe path.
+        // A new Mochtroid has started no animation, so its first request always starts one. Ordinary room loads
+        // start every Mochtroid this way.
         var state = new MochtroidEnemyState
         {
-            InstalledProgram = null,
-            AttachmentDamageTimer = 0,
             MovementMode = MochtroidMovementMode.NotTouchingSamus,
         };
-        slot.SetSpeciesState(state, state.ClearWithRecord);
-        slot.Layer = 2;
-        SetMochtroidProgram(
-            slot, state, MochtroidProgram.FreeFlight);
+        SetMochtroidAnimation(
+            place, state, MochtroidSegment.FreeFlight);
+        return state;
     }
 
-    /// <summary>Ports the reset-before-dispatch behavior of <c>MainAI_Mochtroid</c>.</summary>
+    /// <summary>Runs a Mochtroid for one update, resetting its movement before it moves.</summary>
     private void RunMochtroidMain(
-        RoomEnemySlot slot,
-        SamusState? samus,
-        RoomLevelData? level)
+        RoomEnemyPlace place, MochtroidEnemyState state,
+        SamusState samus,
+        RoomLevelData level)
     {
-        if (samus is null)
-            throw new InvalidOperationException("Mochtroid AI requires the active Samus actor.");
-        if (level is null)
-            throw new InvalidOperationException("Mochtroid movement requires room level data.");
-
-        MochtroidEnemyState state = slot.RequireSpeciesState<MochtroidEnemyState>();
         MochtroidMovementMode selectedMode = state.MovementMode;
         state.MovementMode = MochtroidMovementMode.NotTouchingSamus;
         switch (selectedMode)
         {
             case MochtroidMovementMode.NotTouchingSamus:
-                RunMochtroidFreeFlight(slot, state, samus, level);
+                RunMochtroidFreeFlight(place, state, samus, level);
                 return;
             case MochtroidMovementMode.TouchingSamus:
-                RunMochtroidAttachedFlight(slot, state, samus, level);
-                return;
-            case MochtroidMovementMode.Shaking:
-                RunMochtroidShake(slot, state);
+                RunMochtroidAttachedFlight(place, state, samus, level);
                 return;
             default:
                 throw new InvalidDataException(
-                    $"Mochtroid movement index {(ushort)selectedMode} exceeds its three-entry ROM table.");
+                    $"Mochtroid movement {selectedMode} is not one of its two movements.");
         }
     }
 
     /// <summary>Accelerates toward Samus, resolving Y before X and clearing velocity on terrain contact.</summary>
     private void RunMochtroidFreeFlight(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         MochtroidEnemyState state,
         SamusState samus,
         RoomLevelData level)
     {
-        // The cartridge treats each coordinate difference as signed, divides it by four,
-        // shifts that result left eight fractional bits, and subtracts it from velocity.
-        // This is a proportional attraction toward Samus—not a fixed-speed seek—and the
-        // accumulated fraction is observable before either whole component reaches ±3.
-        int yDifference = unchecked((short)(slot.Position.Y.Whole - samus.Position.Y.Whole));
-        int yVelocity = unchecked(state.Velocity.Y.RawValue - SnesEightEight.FromWhole(yDifference >> 2));
-        yVelocity = ClampMochtroidVelocity(yVelocity);
+        // Each axis's speed moves toward Samus by an amount in proportion to the distance
+        // between them: a proportional attraction toward Samus, not a fixed-speed seek,
+        // and the speed's fraction shows before either whole part reaches its fastest flight.
+        int yDifference = place.Position.Y.Whole - samus.Position.Y.Whole;
+        SignedSixteenSixteen yVelocity = ClampMochtroidVelocity(state.Velocity.Y - EnemyMath.HomingPull(yDifference));
         StoreMochtroidYVelocity(state, yVelocity);
-        if (_terrain.MoveEnemyVertically(level, slot, yVelocity))
-            StoreMochtroidYVelocity(state, 0);
+        if (_terrain.MoveEnemyVertically(level, place, yVelocity))
+            StoreMochtroidYVelocity(state, SignedSixteenSixteen.Zero);
 
         // Y is intentionally resolved first. Horizontal collision therefore sees the
-        // vertically adjusted position, matching $A3:A80D followed by $A3:A87C.
-        int xDifference = unchecked((short)(slot.Position.X.Whole - samus.Position.X.Whole));
-        int xVelocity = unchecked(state.Velocity.X.RawValue - SnesEightEight.FromWhole(xDifference >> 2));
-        xVelocity = ClampMochtroidVelocity(xVelocity);
+        // vertically adjusted position, matching the game's vertical then horizontal collision.
+        int xDifference = place.Position.X.Whole - samus.Position.X.Whole;
+        SignedSixteenSixteen xVelocity = ClampMochtroidVelocity(state.Velocity.X - EnemyMath.HomingPull(xDifference));
         StoreMochtroidXVelocity(state, xVelocity);
-        if (_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, slot, xVelocity))
-            StoreMochtroidXVelocity(state, 0);
+        if (_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, place, xVelocity))
+            StoreMochtroidXVelocity(state, SignedSixteenSixteen.Zero);
 
-        SetMochtroidProgram(
-            slot, state, MochtroidProgram.FreeFlight);
+        SetMochtroidAnimation(
+            place, state, MochtroidSegment.FreeFlight);
     }
 
-    /// <summary>Caps a signed 16.16 velocity by its whole-pixel component at three pixels.</summary>
-    private static int ClampMochtroidVelocity(int velocity) => EnemyMath.ClampWholeVelocity(velocity, MochtroidMaximumVelocity);
+    /// <summary>Caps a velocity by its whole-pixel component at <see cref="MochtroidBehaviorDefinitions.FastestFlight"/>.</summary>
+    private static SignedSixteenSixteen ClampMochtroidVelocity(SignedSixteenSixteen velocity) => EnemyMath.LimitedEitherWay(velocity, MochtroidBehaviorDefinitions.FastestFlight);
 
-    /// <summary>Moves one pixel per axis toward Samus, resolving X before Y while attached.</summary>
+    /// <summary>Moves toward Samus at <see cref="MochtroidBehaviorDefinitions.AttachedSpeed"/> on each axis, resolving X before Y while attached.</summary>
     private void RunMochtroidAttachedFlight(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         MochtroidEnemyState state,
         SamusState samus,
         RoomLevelData level)
     {
-        // Attached mode discards proportional acceleration. It moves exactly one pixel per
-        // axis toward Samus, with X collision resolved before Y and ignored return values.
-        int xVelocity = slot.Position.X.Whole == samus.Position.X.Whole
-            ? 0
-            : unchecked((short)(slot.Position.X.Whole - samus.Position.X.Whole)) > 0
-                ? -MochtroidAttachedVelocity
-                : MochtroidAttachedVelocity;
+        // Attached mode discards proportional acceleration. It moves exactly its attached speed
+        // on each axis toward Samus, with X collision resolved before Y and ignored return values.
+        SignedSixteenSixteen xVelocity = place.Position.X.Whole == samus.Position.X.Whole
+            ? SignedSixteenSixteen.Zero
+            : MochtroidBehaviorDefinitions.AttachedSpeed.Toward(
+                place.Position.X.Whole > samus.Position.X.Whole ? HorizontalDirection.Left : HorizontalDirection.Right);
         StoreMochtroidXVelocity(state, xVelocity);
-        _terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, slot, xVelocity);
+        _terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, place, xVelocity);
 
-        int yVelocity = slot.Position.Y.Whole == samus.Position.Y.Whole
-            ? 0
-            : unchecked((short)(slot.Position.Y.Whole - samus.Position.Y.Whole)) > 0
-                ? -MochtroidAttachedVelocity
-                : MochtroidAttachedVelocity;
+        SignedSixteenSixteen yVelocity = place.Position.Y.Whole == samus.Position.Y.Whole
+            ? SignedSixteenSixteen.Zero
+            : MochtroidBehaviorDefinitions.AttachedSpeed.Toward(
+                place.Position.Y.Whole > samus.Position.Y.Whole ? VerticalDirection.Up : VerticalDirection.Down);
         StoreMochtroidYVelocity(state, yVelocity);
-        _terrain.MoveEnemyVertically(level, slot, yVelocity);
+        _terrain.MoveEnemyVertically(level, place, yVelocity);
     }
 
-    /// <summary>Applies the authored four-direction shake offset and counts down to free flight.</summary>
-    private static void RunMochtroidShake(RoomEnemySlot slot, MochtroidEnemyState state)
+    /// <summary>Stores the current horizontal velocity in the species state.</summary>
+    private static void StoreMochtroidXVelocity(MochtroidEnemyState state, SignedSixteenSixteen velocity)
     {
-        // This third dispatch entry is unused by retail callers but present in the shipped
-        // table. The low two even bits select right/up/left/down, then the timer counts down.
-        var (x, y) = MochtroidShakeDefinitions.Offset(state.ShakeTimer.RawValue);
-        slot.Position += new Offset16<RoomPixels>(unchecked(x), unchecked(y));
-        StoreMochtroidXVelocity(state, 0);
-        StoreMochtroidYVelocity(state, 0);
-        state.ShakeTimer = state.ShakeTimer.Decrement().Remaining;
-        if (state.ShakeTimer.IsZero)
-            state.MovementMode = MochtroidMovementMode.NotTouchingSamus;
-        SetMochtroidProgram(
-            slot, state, MochtroidProgram.FreeFlight);
+        state.Velocity = state.Velocity.WithX(velocity);
     }
 
-    /// <summary>Stores the current raw 16.16 horizontal velocity in the species state.</summary>
-    private static void StoreMochtroidXVelocity(MochtroidEnemyState state, int velocity)
+    /// <summary>Stores the current vertical velocity in the species state.</summary>
+    private static void StoreMochtroidYVelocity(MochtroidEnemyState state, SignedSixteenSixteen velocity)
     {
-        state.Velocity = state.Velocity.WithX(SnesSignedSixteenSixteen.FromRaw(velocity));
+        state.Velocity = state.Velocity.WithY(velocity);
     }
 
-    /// <summary>Stores the current raw 16.16 vertical velocity in the species state.</summary>
-    private static void StoreMochtroidYVelocity(MochtroidEnemyState state, int velocity)
-    {
-        state.Velocity = state.Velocity.WithY(SnesSignedSixteenSixteen.FromRaw(velocity));
-    }
-
-    /// <summary>Installs a changed flight or attachment animation and restarts its instruction timers.</summary>
-    internal static void SetMochtroidProgram(
-        RoomEnemySlot slot,
+    /// <summary>Starts a changed flight or attachment animation and restarts its frame timers (#2145).</summary>
+    private static void SetMochtroidAnimation(
+        RoomEnemyPlace place,
         MochtroidEnemyState state,
-        MochtroidProgram program) =>
-        EnemyProgramAnimation.InstallOnce(slot, state.InstalledProgram, program, installed =>
-        {
-            state.InstalledProgram = installed;
-            state.Program = AnimationProgramCursor<MochtroidProgram>.Start(installed);
-        });
+        MochtroidSegment segment) =>
+        state.Playback = EnemyAnimationPlayback.StartUnlessPlaying(place, state.Playback, MochtroidAnimations.StartingWith(segment));
 
-    /// <summary>Ports the family-specific portion of <c>EnemyTouch_Mochtroid</c>.</summary>
+    /// <summary>Resolves the family-specific portion of a Mochtroid's touch.</summary>
     private void ResolveMochtroidTouch(
-        RoomEnemySlot slot,
+        RoomEnemyOccupant mochtroid,
         MochtroidEnemyState state,
-        SamusState samus)
+        SamusState samus,
+        PseudoScrewCharge pseudoScrew)
     {
+        RoomEnemyPlace place = mochtroid.Place;
         state.MovementMode = MochtroidMovementMode.TouchingSamus;
-        SetMochtroidProgram(
-            slot, state, MochtroidProgram.Attached);
-        state.CountAttachedUpdate();
+        SetMochtroidAnimation(
+            place, state, MochtroidSegment.Attached);
+        state.DrainPeriod.Step();
 
-        bool applyCommonTouch = samus.HorizontalSpeed.ContactDamageIndex != SamusContactDamageIndex.None;
+        bool applyCommonTouch = samus.HorizontalSpeed.BodyAttack != SamusBodyAttack.None;
         if (!applyCommonTouch)
         {
-            // Every overlapping actor invokes the queue routine independently. Using the
-            // legacy one-value family field here collapsed a room full of attached actors
-            // into one request and erased the cartridge's sound-backlog processing delay.
-            if ((_frameContext.RandomEnemyCounter & 7) == 7 && samus.Health >= 30)
-                _audio.QueueEnemySound(SoundEffectLibrary3Sounds.AttachedEnemyDrain, maximumQueued: 6);
+            // Every attached Mochtroid queues its own drain sound, so a room full of them queues one each.
+            if (MetroidCadenceDefinitions.DrainSound.IsDue(_frameContext.EnemyPassCount) && samus.Health >= MetroidBehaviorDefinitions.DrainSoundLeastHealth)
+                _audio.QueueEnemySound(RoomSound.IncrementalEnergy, priority: SoundRequestPriority.Normal);
 
-            if (state.HasReachedDamagePeriod(MochtroidAttachmentDamagePeriod))
+            if (state.DrainPeriod.IsOver)
             {
-                state.AttachmentDamageTimer = 0;
+                state.DrainPeriod = UpdateCountdown.Lasting(MochtroidBehaviorDefinitions.AttachedDrainPeriod);
                 applyCommonTouch = true;
             }
         }
@@ -223,59 +174,40 @@ internal sealed class MochtroidBehavior : IEnemySpecies, IEnemyEntityFactory
         if (!applyCommonTouch)
             return;
 
-        if (samus.HorizontalSpeed.ContactDamageIndex == SamusContactDamageIndex.None)
+        if (samus.HorizontalSpeed.BodyAttack == SamusBodyAttack.None)
         {
-            // Common touch would publish 96/5 here, but $A3:A99E clears both words before
-            // Samus's movement phase can consume them. Apply only the suit-divided health
-            // change; starting the host knockback state and trying to undo its pose would
-            // introduce side effects the cartridge never reaches.
-            ushort damage = samus.EquippedItems.HasAny(SamusEquipmentFlags.GravitySuit)
-                ? unchecked((ushort)(slot.Definition.Damage >> 2))
-                : samus.EquippedItems.HasAny(SamusEquipmentFlags.VariaSuit)
-                    ? unchecked((ushort)(slot.Definition.Damage >> 1))
-                    : slot.Definition.Damage;
-            samus.Health = samus.Health <= damage
-                ? 0
-                : samus.Health - damage;
+            // The Mochtroid's touch hurts Samus without knocking her back: only the suit-divided damage applies.
+            SamusSuitDamage.Hurt(samus, mochtroid.Definition.Damage);
         }
         else
         {
-            // A live Samus contact-damage mode takes common AI's enemy-damage branch. This
+            // Samus's body attack hurts the Mochtroid as it hurts any enemy. This
             // includes Speed Booster, shinespark, Screw Attack, and pseudo-Screw.
-            _collision.ResolveNormalEnemyTouch(slot, samus);
+            _collision.ResolveOrdinaryTouch(mochtroid, samus, pseudoScrew);
         }
 
-        // Unlike every ordinary contact handler, Mochtroid immediately cancels the timers
-        // installed by common touch AI. Samus remains attached rather than entering a normal
-        // invincibility/knockback grace period, permitting another 80-contact drain cycle.
-        samus.InvincibilityTimer = NativeCountdown.Start(0);
-        samus.KnockbackTimer = NativeCountdown.Start(0);
+        // Unlike any other enemy, the Mochtroid cancels at once the invincibility and knockback its
+        // touch's damage started: Samus stays attached rather than being knocked back with a grace
+        // period, so another drain cycle can follow.
+        samus.ClearHurtTimers();
     }
 
     /// <summary>Advances Mochtroid's typed animation.</summary>
-    internal static void AdvanceMochtroidTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
-        EnemyProgramAnimation.Advance(slot, MochtroidAnimations.Programs, MochtroidFrameDefinitions.ShownFrames.Of,
-            static (MochtroidEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor);
+    internal static void AdvanceMochtroidTypedAnimation(RoomEnemyPlace place, MochtroidEnemyState mochtroidEnemyState) =>
+        EnemyAnimationPlayback.Advance(place, mochtroidEnemyState, MochtroidAnimations.Segments,
+            static (MochtroidEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback,
+            static (state, cue) => throw new InvalidOperationException($"Mochtroid's cue-free animation raised {cue}."));
 
-    /// <summary>Ports Mochtroid's main AI.</summary>
-    internal void RunMochtroidMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
+    /// <summary>Runs Mochtroid's main AI.</summary>
+    internal void RunMochtroidMainAi(RoomEnemyPlace place, MochtroidEnemyState mochtroidEnemyState, IEnemyAiFrame frame)
     {
-        RunMochtroidMain(slot, frame.Samus, frame.Level);
+        RunMochtroidMain(place, mochtroidEnemyState, frame.Samus, frame.Level);
     }
 
-    /// <summary>Registers the named attachment and drain reaction for Samus overlap.</summary>
-    internal void RegisterMochtroidTouch(EnemySharedReactions table)
-    {
-        table.AddTouch(slot => slot.EnemyDefinitionPointer == EnemyDefinitionId.Mochtroid &&
-                               EnemyCollision.TouchAi(slot) == EnemyInteractionCallback.MochtroidTouch,
-            context => ResolveMochtroidTouch(context.Slot, context.Slot.RequireSpeciesState<MochtroidEnemyState>(), context.Samus));
-    }
+    /// <summary>Runs the attachment and drain reaction for Samus overlap.</summary>
+    internal void ReactToMochtroidTouch(EnemyTouchContext context, MochtroidEnemyState mochtroidEnemyState) =>
+        ResolveMochtroidTouch(context.Occupant, mochtroidEnemyState, context.Samus, context.PseudoScrew);
 
-
-    /// <summary>Registers the Mochtroid-specific shot callback when its definition selects one.</summary>
-    internal static void RegisterMochtroidShotReactions(EnemySharedReactions table)
-    {
-        table.AddShot(new EnemyShotReaction(enemy => enemy.EnemyDefinitionPointer == EnemyDefinitionId.Mochtroid &&
-                                                     EnemyCollision.ShotAi(enemy) == EnemyInteractionCallback.MochtroidShot));
-    }
+    /// <summary>The Mochtroid's own shot reaction, which runs the common shot damage with no stage of its own.</summary>
+    internal static EnemyShotReaction MochtroidShotReaction { get; } = new();
 }

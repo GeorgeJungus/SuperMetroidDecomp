@@ -1,8 +1,8 @@
+using SuperMetroid.Core;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Bosses.Draygon;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Runtime;
 using SuperMetroid.Core.Hud;
@@ -29,34 +29,33 @@ internal static class DraygonGoopTouchOrderVerification
         foreach ((bool powerBombed, ushort goopX, ushort samusX) in new[] { new VerifyDraygonGoopTouchOrderCase(true, 170, 178), new VerifyDraygonGoopTouchOrderCase(false, 514, 504) })
         {
             var runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true);
-            runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+            runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
             runtime.RoomLoader.InitializeStartingCeresRoom();
-            runtime.RoomLoader.InitializeCeresStartSamus();
-            runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.Draygon);
-            SamusState samus = runtime.Player.IntroducedSamus;
+            runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+            runtime.LoadCartridgeRoomForDebug(RoomDefinitions.Draygon);
+            SamusState samus = runtime.Player.Samus;
             samus.Position = FixedPosition<RoomPixels>.FromWhole(new(samusX, 385));
-            samus.InvincibilityTimer = NativeCountdown.Start(96);
-            samus.KnockbackTimer = NativeCountdown.Start(5);
-            samus.XSpeedDivisor = 0;
+            samus.InvincibilityTimer = WrappingCountdown.Start(96);
+            samus.KnockbackHold = UpdateCountdown.For(5);
+            samus.SlowdownLevel = 0;
             var enemies = runtime.Enemies;
-            var goop = enemies.Projectiles.EnemyProjectiles[^1];
-            goop.Kind = RoomEnemyProjectileKind.DraygonGoop;
-            goop.PreInstruction = EnemyProjectilePreInstruction.DraygonGoop;
-            goop.StartAnimation(new DraygonProjectileAnimation(DraygonProjectileProgram.Goop));
+            var goop = enemies.OccupyProjectile(17, RoomEnemyProjectileKind.DraygonGoop);
+            goop.StartMotion(enemies.DraygonBehavior.Shots.Goop.GoopFlying);
+            goop.StartAnimation(new DraygonProjectileAnimation(enemies.DraygonBehavior.Shots.Goop, DraygonProjectileSegment.Goop));
+            // The goop flies as Draygon's spit launches it; at no speed it stays where the fixture places it.
+            enemies.DraygonBehavior.Shots.Goop.Flights.Start(goop, AngledFlightState.Launch(new TrigonometryAngle(0), 0));
             goop.Position = FixedPosition<RoomPixels>.FromWhole(new(goopX, 391));
             var powerBomb = runtime.BombProjectiles.PowerBombExplosion;
             if (powerBombed)
             {
                 powerBomb.Spawn(goop.Position.Whole);
-                powerBomb.ExplosionRadius = PowerBombRadius.FromRaw(8192); // 32 pixels in 8.8
+                PrivateState.Set(powerBomb.Blast, nameof(PowerBombBlastTimeline.ExplosionRadius), PowerBombRadius.FromWholePixels(32));
             }
-            enemies.Audio.PowerBomb = powerBomb;
-
-            enemies.StepEnemyProjectiles(runtime.Room.LoadedLevelData, samus);
+            enemies.StepEnemyProjectiles(runtime.Room.LoadedLevelData, samus, samusBombs: runtime.BombProjectiles);
 
             string context = powerBombed ? "power-bombed goop at Samus" : "goop at Samus beyond the room edge";
-            AssertEqual(1, samus.XSpeedDivisor, $"{context} attaches through its touch list");
-            AssertTrue(samus.InvincibilityTimer.IsZero && samus.KnockbackTimer.IsZero,
+            AssertEqual(1, samus.SlowdownLevel, $"{context} attaches through its touch list");
+            AssertTrue(samus.InvincibilityTimer.IsZero && samus.KnockbackHold.IsOver,
                 $"{context} clears Samus's invincibility and knockback");
             AssertEqual(!powerBombed, goop.IsActive, $"{context} {(powerBombed ? "stays released" : "stays attached")}");
         }

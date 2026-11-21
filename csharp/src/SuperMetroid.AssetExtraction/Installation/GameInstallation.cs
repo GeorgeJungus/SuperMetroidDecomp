@@ -1,470 +1,366 @@
+using SuperMetroid.Core.Frontend.Artwork;
+using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Enemies.Artwork;
+using SuperMetroid.Core.Enemies.BossBodies;
+using SuperMetroid.Core.Samus.Abilities.Artwork;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Audio;
 using SuperMetroid.Core.Rooms;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Rooms.RoomObjects;
 using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Samus.Artwork;
 using SuperMetroid.Core.Frontend.Ending.Artwork;
 using SuperMetroid.Core.Frontend.Intro.Artwork;
-using SuperMetroid.Core.Frontend.Map.Artwork;
 using SuperMetroid.Core.Rooms.Artwork;
+using SuperMetroid.AssetExtraction.Audio;
+using SuperMetroid.AssetExtraction.Bosses;
 using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.AssetExtraction.Frontend.Ending;
 using SuperMetroid.AssetExtraction.Frontend.Intro;
 using SuperMetroid.AssetExtraction.Rooms;
 using SuperMetroid.AssetExtraction.Samus;
-using SuperMetroid.Core.Bosses.Torizo.Artwork;
-using SuperMetroid.Core.Bosses.Crocomire.Artwork;
 using SuperMetroid.Core.Bosses.Draygon.Artwork;
 using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
-using SuperMetroid.Core.Bosses.SporeSpawn.Artwork;
+using SuperMetroid.Core.Bosses.Phantoon.Artwork;
 using SuperMetroid.Core.Areas.Tourian.Artwork;
-using SuperMetroid.Core.Enemies.Chozo;
-using SuperMetroid.Core.Enemies.Elevator;
-using SuperMetroid.Core.Samus.Abilities;
+using SuperMetroid.AssetExtraction.Frontend.Map;
 
 namespace SuperMetroid.AssetExtraction.Installation;
 
 /// <summary>App-owned immutable cartridge/audio content, separate from persistent player data.</summary>
-/// <param name="Root">Installation root containing replaceable <c>game</c> content and persistent <c>overrides</c>; constructing this record does not create or validate it.</param>
+/// <param name="Root">Installation root containing the replaceable <c>game</c> content, the import's private cartridge copy and persistent player data; constructing this record does not create or validate it.</param>
 /// <remarks>
-/// Directory properties compute paths without accessing the filesystem. Stock loaders validate
-/// the installed formats and source manifests before applying compatible replacements from
-/// the override tree. Missing files, unreadable paths, and malformed stock or selected override
-/// content propagate the corresponding I/O or invalid-data exception to the caller.
+/// Directory properties compute paths without accessing the filesystem. Loaders validate the
+/// installed formats. Missing files, unreadable paths, and malformed installed content
+/// propagate the corresponding I/O or invalid-data exception to the caller.
 /// </remarks>
 public sealed record GameInstallation(string Root)
 {
     /// <summary>Replaceable stock-content tree published by the installer beneath the installation root.</summary>
     public string ContentDirectory => Path.Combine(Root, GameInstallationLayout.ContentDirectoryName);
-    /// <summary>Private validated cartridge copy used for extraction and repair; gameplay can open complete extracted content without it.</summary>
-    public string RomPath => Path.Combine(ContentDirectory, GameInstallationLayout.RomFileName);
     /// <summary>
-    /// Opens mutable game memory only after validating the extracted installation.
-    /// Gameplay never maps a cartridge image, even when the private import copy exists.
+    /// The import's private validated cartridge copy, used for extraction and repair, beside the content directory and never
+    /// inside it (#1711); gameplay can open complete extracted content without it.
     /// </summary>
-    public SuperMetroidAddressSpace OpenRuntimeAddressSpace()
+    public string RomPath => Path.Combine(Root, GameInstallationLayout.ImportDirectoryName, GameInstallationLayout.RomFileName);
+    /// <summary>
+    /// Requires current extracted content before a host binds it. The game runs on that content alone: it holds no
+    /// address space and never maps a cartridge image, even when the private import copy exists (#1688).
+    /// </summary>
+    /// <exception cref="InvalidDataException">The extracted content is incomplete or was extracted for another format.</exception>
+    public void RequireExtractedContent()
     {
-        if (GameAssetInstaller.TryOpenExtractedContent(Root) is null)
+        if (!GameAssetInstaller.HoldsCurrentExtractedContent(Root))
             throw new InvalidDataException(
                 "Extracted game content is incomplete or invalid.");
-        return SuperMetroidAddressSpace.CreateWithoutCartridge();
     }
-    /// <summary>Stock audio files and manifests under the replaceable content tree.</summary>
+    /// <summary>The installed audio clips and their index, which the player edits in place.</summary>
     public string AudioDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.AudioDirectoryName);
-    /// <summary>Persistent editable audio content, outside the replaceable stock installation.</summary>
-    public string AudioOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.AudioDirectoryName);
-    /// <summary>Loads the installed pre-rendered audio clips (#1305) the game plays, with the persistent clip override when one exists.</summary>
-    /// <exception cref="InvalidDataException">The stock clips or the override are invalid.</exception>
-    public ClipAudioCatalog LoadAudioClips() => ClipAudioCatalog.Load(AudioDirectory, AudioOverrideDirectory);
-    /// <summary>Stock area-map artwork and exploration masks under the replaceable content tree.</summary>
-    public string MapDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.MapDirectoryName);
-    /// <summary>Stock starting CGRAM and room-entry sprite palettes under the replaceable content tree.</summary>
-    public string GameplayBasePaletteDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.GameplayBasePaletteDirectoryName);
-    /// <summary>Editable starting CGRAM and room-entry sprite colors survive stock rebuilds.</summary>
-    public string GameplayBasePaletteOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.GameplayBasePaletteDirectoryName);
-    /// <summary>Validates stock starting palettes and loads any compatible user replacements for initial CGRAM and room-entry sprite colors.</summary>
-    public GameplayBasePaletteCatalog LoadGameplayBasePalettes() =>
-        GameplayBasePaletteFiles.Load(GameplayBasePaletteDirectory, GameplayBasePaletteOverrideDirectory);
-    /// <summary>Stock cartridge bytes Samus's glitch paths read; not editable, so there is no override directory.</summary>
+    /// <summary>Loads the installed pre-rendered audio clips (#1305) the game plays.</summary>
+    /// <exception cref="InvalidDataException">The installed clips are invalid.</exception>
+    public InstalledClipAudioLibrary LoadAudioClips() => InstalledAudioClips.Load(AudioDirectory);
+    /// <summary>Installed area-map artwork, exploration masks and menu presentation, which the player edits in place.</summary>
+    private string MapDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.MapDirectoryName);
+    /// <summary>Stock decoded results of Samus's glitch reads, which are not presentation the player edits.</summary>
     public string SamusOverreadDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.SamusOverreadDirectoryName);
-    /// <summary>Loads the validated cartridge bytes Samus's glitch paths read.</summary>
-    public SamusOverreadCatalog LoadSamusOverreads() => SamusOverreadFiles.Load(SamusOverreadDirectory);
-    /// <summary>Stock indexed common gameplay OBJ sheet and its source manifest.</summary>
-    public string StandardObjectDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.StandardObjectDirectoryName);
-    /// <summary>Editable common gameplay OBJ sheet, preserved across stock rebuilds.</summary>
-    public string StandardObjectOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.StandardObjectDirectoryName);
-    /// <summary>Validates the stock common OBJ sheet and selects a compatible replacement PNG for the shared character transfer.</summary>
-    public RoomCharacterAtlas LoadStandardObjects() =>
-        StandardObjectArtworkFiles.Load(StandardObjectDirectory, StandardObjectOverrideDirectory);
-    /// <summary>Stock projectile artwork and presentation selectors under the replaceable content tree.</summary>
-    public string ProjectileDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.ProjectileDirectoryName);
-    /// <summary>Stock room character-tile atlases and their source manifests.</summary>
-    public string RoomCharacterDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomCharacterDirectoryName);
-    /// <summary>Stock Samus body PNGs and visual selectors under the replaceable content tree.</summary>
-    public string SamusBodyDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.SamusBodyDirectoryName);
-    /// <summary>Replacement Samus body PNGs and visual selectors survive stock rebuilds.</summary>
-    public string SamusBodyOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.SamusBodyDirectoryName);
-    /// <summary>Loads validated Samus body artwork and compatible replacement PNGs and selectors from the persistent override tree.</summary>
-    public SamusBodyArtworkCatalog LoadSamusBodyArt() =>
-        SamusBodyArtworkFiles.Load(SamusBodyDirectory, SamusBodyOverrideDirectory);
-    /// <summary>Stock opening-cinematic artwork under the replaceable content tree.</summary>
-    public string IntroCinematicDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.IntroCinematicDirectoryName);
-    /// <summary>Opening-cinematic PNG edits survive stock content replacement.</summary>
-    public string IntroCinematicOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.IntroCinematicDirectoryName);
-    /// <summary>Loads validated opening-cinematic artwork, selecting compatible user PNG replacements where supplied.</summary>
-    public IntroCinematicArtworkCatalog LoadIntroCinematicArt() =>
-        IntroCinematicArtworkFiles.Load(IntroCinematicDirectory, IntroCinematicOverrideDirectory);
-    /// <summary>Stock ending Mode 7 scene artwork under the replaceable content tree.</summary>
-    public string EndingMode7Directory => Path.Combine(ContentDirectory, GameInstallationLayout.EndingMode7DirectoryName);
-    /// <summary>Ending scene art edits remain outside replaceable stock content.</summary>
-    public string EndingMode7OverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.EndingMode7DirectoryName);
-    /// <summary>Loads validated ending Mode 7 artwork and compatible scene replacements from the persistent override tree.</summary>
-    public EndingMode7ArtworkCatalog LoadEndingMode7Art() =>
-        EndingMode7ArtworkFiles.Load(EndingMode7Directory, EndingMode7OverrideDirectory);
-    /// <summary>Stock ending sprite artwork under the replaceable content tree.</summary>
-    public string EndingObjectDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.EndingObjectDirectoryName);
-    /// <summary>Ending OBJ edits remain outside replaceable stock content.</summary>
-    public string EndingObjectOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.EndingObjectDirectoryName);
-    /// <summary>Loads validated ending OBJ artwork and any compatible user replacements.</summary>
-    public EndingObjectArtworkCatalog LoadEndingObjectArt() =>
-        EndingObjectArtworkFiles.Load(EndingObjectDirectory, EndingObjectOverrideDirectory);
-    /// <summary>Stock ending-scene color palettes under the replaceable content tree.</summary>
-    public string EndingPaletteDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.EndingPaletteDirectoryName);
-    /// <summary>Ending color edits survive replacement of the stock installation.</summary>
-    public string EndingPaletteOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.EndingPaletteDirectoryName);
-    /// <summary>Loads validated ending color palettes and compatible color replacements from the persistent override tree.</summary>
-    public EndingPaletteCatalog LoadEndingPalettes() =>
-        EndingPaletteArtworkFiles.Load(EndingPaletteDirectory, EndingPaletteOverrideDirectory);
-    /// <summary>Editable room character art stays outside the replaceable stock game directory.</summary>
-    public string RoomCharacterOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.RoomCharacterDirectoryName);
-    /// <summary>Loads validated room character atlases, selecting compatible user tile artwork for each supplied replacement.</summary>
-    public RoomCharacterAtlasCatalog LoadRoomCharacters() =>
-        RoomCharacterArtworkFiles.Load(RoomCharacterDirectory, RoomCharacterOverrideDirectory);
-    /// <summary>Stock RGB5 room palettes and their source-hash manifest.</summary>
-    public string RoomPaletteDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomPaletteDirectoryName);
-    /// <summary>Persistent RGB5 room palette replacements, preserved when stock content is rebuilt.</summary>
-    public string RoomPaletteOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.RoomPaletteDirectoryName);
-    /// <summary>Validates stock room palette hashes and loads each existing replacement palette keyed by its source identity.</summary>
-    public RoomStaticPaletteCatalog LoadRoomPalettes() =>
-        RoomStaticPaletteArtworkFiles.Load(RoomPaletteDirectory, RoomPaletteOverrideDirectory);
-    /// <summary>Stock visual room-block compositions under the replaceable content tree.</summary>
-    public string RoomMetatileDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomMetatileDirectoryName);
-    /// <summary>Editable visual block compositions survive stock content replacement.</summary>
-    public string RoomMetatileOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.RoomMetatileDirectoryName);
-    /// <summary>Loads validated visual metatile compositions and compatible user edits independently of collision and BTS data.</summary>
-    public RoomMetatileCatalog LoadRoomMetatiles() =>
-        RoomMetatileArtworkFiles.Load(RoomMetatileDirectory, RoomMetatileOverrideDirectory);
-    /// <summary>Stock background tilemaps, including sky tilemaps, under the replaceable content tree.</summary>
-    public string RoomBackgroundTilemapDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomBackgroundTilemapDirectoryName);
+    /// <summary>
+    /// Loads the validated compatibility services reproducing Samus's glitch reads, with the installed straddled terrain
+    /// her Wave shots' scan past the room's ceiling finds.
+    /// </summary>
+    private SamusOverreadServices LoadSamusOverreads() => SamusOverreadFiles.Load(SamusOverreadDirectory, LoadStraddledTerrain());
+    /// <summary>Stock decoded terrain a Wave shot's scan finds straddling two blocks, which is not presentation the player edits.</summary>
+    public string StraddledTerrainDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.StraddledTerrainDirectoryName);
+    /// <summary>Loads the validated terrain a Wave shot's scan past the room's ceiling finds straddling two blocks.</summary>
+    public SuperMetroid.Core.Compatibility.StraddledTerrain<SuperMetroid.Core.Rooms.LevelData.RoomTerrainBlock> LoadStraddledTerrain() => StraddledTerrainFiles.Load(StraddledTerrainDirectory);
+    /// <summary>Stock decoded results of what enemies read past their authored data, which are not presentation the player edits.</summary>
+    public string EnemyOverreadDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.EnemyOverreadDirectoryName);
+    /// <summary>Loads the validated compatibility services reproducing what enemies read past their authored data.</summary>
+    private EnemyOverreadServices LoadEnemyOverreads() => EnemyOverreadFiles.Load(EnemyOverreadDirectory);
+    /// <summary>Stock decoded results of Kraid's, Crocomire's and the intro egg shell's reads past their data, which are not presentation the player edits.</summary>
+    public string BossAndIntroOverreadDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.BossAndIntroOverreadDirectoryName);
+    /// <summary>Loads the validated compatibility services reproducing Kraid's, Crocomire's and the intro egg shell's reads past their data.</summary>
+    private SuperMetroid.Core.Compatibility.BossAndIntroOverreadServices LoadBossAndIntroOverreads() => BossAndIntroOverreadFiles.Load(BossAndIntroOverreadDirectory);
+    /// <summary>Stock decoded cells each explicit scroll layout's load writes past the room's screens, which are not presentation the player edits.</summary>
+    public string RoomScrollOverreadDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomScrollOverreadDirectoryName);
+    /// <summary>Loads the validated compatibility service reproducing what each explicit scroll layout's load writes past the room's screens.</summary>
+    private SuperMetroid.Core.Compatibility.ScrollCellsPastRoomScreens<SuperMetroid.Core.Rooms.Scrolling.RoomScrollState> LoadScrollCellsPastRoomScreens() =>
+        RoomScrollOverreadFiles.Load(RoomScrollOverreadDirectory);
+    /// <summary>Installed sprite sheet manifests, which name where the picture store holds each frame's picture.</summary>
+    private string SpriteSheetDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.SpriteSheetDirectoryName);
+    /// <summary>Loads every installed sprite sheet.</summary>
+    private InstalledSpriteSheets LoadSpriteSheets() => SpriteSheetFiles.Load(SpriteSheetDirectory);
+    /// <summary>Installed pre-coloured enemy sheets and the manifest naming each graphics set's sheet for each enemy.</summary>
+    private string EnemySheetDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.EnemySheetDirectoryName);
+    /// <summary>Loads every installed enemy sheet.</summary>
+    private InstalledEnemySheets LoadEnemySheets() => EnemySheetFiles.Load(EnemySheetDirectory);
+    /// <summary>Installed projectile artwork and presentation selectors, which the player edits in place.</summary>
+    private string ProjectileDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.ProjectileDirectoryName);
+    /// <summary>Installed Samus body documents the game binds, which the player edits in place.</summary>
+    private string SamusBodyDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.SamusBodyDirectoryName);
+    /// <summary>
+    /// Loads what the game binds of the validated installed Samus body: each pose's art origin, the pictured body frames and
+    /// where each places the body, her death steps and the arm cannon's layout (#1638).
+    /// </summary>
+    public InstalledSamusBody LoadSamusBody() => SamusBodyArtworkFiles.Load(SamusBodyDirectory);
+    /// <summary>Installed opening-cinematic artwork, which the player edits in place.</summary>
+    private string IntroCinematicDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.IntroCinematicDirectoryName);
+    /// <summary>Loads what the game binds of the installed opening cinematic: its backdrops and the Ceres scenes' placements (#1616).</summary>
+    public IntroCinematicArtwork LoadIntroCinematic() =>
+        IntroCinematicArtworkFiles.LoadCinematic(IntroCinematicDirectory);
+    /// <summary>Installed ending scene backdrops, which the player edits in place (#1544).</summary>
+    private string EndingBackdropDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.EndingBackdropDirectoryName);
+    /// <summary>Loads the installed ending scene backdrops.</summary>
+    private EndingBackdrops LoadEndingBackdrops() =>
+        EndingBackdropFiles.Load(EndingBackdropDirectory);
+    /// <summary>Stock pre-coloured room block sheets under the replaceable content tree.</summary>
+    private string RoomBlockSheetDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomBlockSheetDirectoryName);
+    /// <summary>Loads every tileset's installed pre-coloured block sheet as the player left it (#1392).</summary>
+    private InstalledRoomArtwork LoadRoomBlockSheets() => RoomBlockSheetFiles.Load(RoomBlockSheetDirectory);
+    /// <summary>Installed pre-assembled boss body sheets (#1466), which the player edits in place.</summary>
+    private string BossBodySheetDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.BossBodySheetDirectoryName);
+    /// <summary>Loads every boss's installed pre-assembled body sheet (#1466).</summary>
+    private BossBodySheets LoadBossBodySheets() => BossBodySheetFiles.Load(BossBodySheetDirectory);
     /// <summary>Stock visual room-block references under the replaceable content tree.</summary>
-    public string RoomVisualLayoutDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomVisualLayoutDirectoryName);
-    /// <summary>Persistent replacements for visual room-block references, preserved during stock rebuilds.</summary>
-    public string RoomVisualLayoutOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.RoomVisualLayoutDirectoryName);
+    private string RoomVisualLayoutDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomVisualLayoutDirectoryName);
     /// <summary>Visual room-block references independent of native collision and BTS.</summary>
-    public RoomVisualLayoutCatalog LoadRoomVisualLayouts() =>
-        RoomVisualLayoutFiles.Load(RoomVisualLayoutDirectory, RoomVisualLayoutOverrideDirectory);
-    /// <summary>Stock native room-level allocations under the replaceable content tree; this family has no override directory.</summary>
-    public string RoomLevelStreamDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomLevelStreamDirectoryName);
+    private RoomLevelArtworks LoadRoomVisualLayouts() =>
+        RoomVisualLayoutFiles.Load(RoomVisualLayoutDirectory);
+    /// <summary>Stock typed terrain of every room level under the replaceable content tree; it is not artwork a player edits.</summary>
+    private string RoomLevelStreamDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomLevelStreamDirectoryName);
     /// <summary>Validated stock collision/BTS and streaming allocations, independent of editable visual layouts.</summary>
-    public RoomLevelStreamCatalog LoadRoomLevelStreams() => RoomLevelStreamFiles.Load(RoomLevelStreamDirectory);
+    private InstalledRoomLevelStreams LoadRoomLevelStreams() => RoomLevelStreamFiles.Load(RoomLevelStreamDirectory);
     /// <summary>Stock definitions for shootable block appearances under the replaceable content tree.</summary>
-    public string RoomPlmShotBlockVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomPlmShotBlockVisualDirectoryName);
-    /// <summary>Persistent replacements for shootable block appearances, preserved during stock rebuilds.</summary>
-    public string RoomPlmShotBlockVisualOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.RoomPlmShotBlockVisualDirectoryName);
+    private string RoomObjectShotBlockVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomObjectShotBlockVisualDirectoryName);
     /// <summary>Editable shot-block appearances; PLM timing, placement, and collision remain compiled.</summary>
-    public RoomPlmShotBlockVisualCatalog LoadRoomPlmShotBlockVisuals() =>
-        RoomPlmShotBlockVisualFiles.Load(RoomPlmShotBlockVisualDirectory, RoomPlmShotBlockVisualOverrideDirectory);
+    private InstalledRoomObjectPictures LoadRoomObjectShotBlockVisuals() =>
+        RoomObjectShotBlockVisualFiles.Load(RoomObjectShotBlockVisualDirectory);
     /// <summary>Stock definitions for Grapple-reactive block appearances under the replaceable content tree.</summary>
-    public string RoomPlmGrappleBlockVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomPlmGrappleBlockVisualDirectoryName);
-    /// <summary>Persistent replacements for Grapple-reactive block appearances, preserved during stock rebuilds.</summary>
-    public string RoomPlmGrappleBlockVisualOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.RoomPlmGrappleBlockVisualDirectoryName);
+    private string RoomObjectGrappleBlockVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomObjectGrappleBlockVisualDirectoryName);
     /// <summary>Editable Grapple-block appearances; timing, placement, and collision remain compiled.</summary>
-    public RoomPlmGrappleBlockVisualCatalog LoadRoomPlmGrappleBlockVisuals() =>
-        RoomPlmGrappleBlockVisualFiles.Load(RoomPlmGrappleBlockVisualDirectory, RoomPlmGrappleBlockVisualOverrideDirectory);
+    private InstalledRoomObjectPictures LoadRoomObjectGrappleBlockVisuals() =>
+        RoomObjectGrappleBlockVisualFiles.Load(RoomObjectGrappleBlockVisualDirectory);
     /// <summary>Stock definitions for save, refill, and map station appearances under the replaceable content tree.</summary>
-    public string RoomPlmStationVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomPlmStationVisualDirectoryName);
-    /// <summary>Persistent replacements for save, refill, and map station appearances, preserved during stock rebuilds.</summary>
-    public string RoomPlmStationVisualOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.RoomPlmStationVisualDirectoryName);
+    private string RoomObjectStationVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomObjectStationVisualDirectoryName);
     /// <summary>Editable station appearances; activation, rewards, and collision remain compiled.</summary>
-    public RoomPlmStationVisualCatalog LoadRoomPlmStationVisuals() =>
-        RoomPlmStationVisualFiles.Load(RoomPlmStationVisualDirectory, RoomPlmStationVisualOverrideDirectory);
+    private InstalledRoomObjectPictures LoadRoomObjectStationVisuals() =>
+        RoomObjectStationVisualFiles.Load(RoomObjectStationVisualDirectory);
     /// <summary>Stock definitions for blue-door cap frames under the replaceable content tree.</summary>
-    public string RoomPlmBlueDoorVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomPlmBlueDoorVisualDirectoryName);
-    /// <summary>Persistent replacements for blue-door cap frames, preserved during stock rebuilds.</summary>
-    public string RoomPlmBlueDoorVisualOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.RoomPlmBlueDoorVisualDirectoryName);
+    private string RoomObjectBlueDoorVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomObjectBlueDoorVisualDirectoryName);
     /// <summary>Editable blue-door cap art; opening timing and physical tiles remain compiled.</summary>
-    public RoomPlmBlueDoorVisualCatalog LoadRoomPlmBlueDoorVisuals() =>
-        RoomPlmBlueDoorVisualFiles.Load(RoomPlmBlueDoorVisualDirectory,
-            RoomPlmBlueDoorVisualOverrideDirectory);
+    private InstalledRoomObjectPictures LoadRoomObjectBlueDoorVisuals() =>
+        RoomObjectBlueDoorVisualFiles.Load(RoomObjectBlueDoorVisualDirectory);
     /// <summary>Stock definitions for colored-door cap frames under the replaceable content tree.</summary>
-    public string RoomPlmColoredDoorVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomPlmColoredDoorVisualDirectoryName);
-    /// <summary>Persistent replacements for colored-door cap frames, preserved during stock rebuilds.</summary>
-    public string RoomPlmColoredDoorVisualOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.RoomPlmColoredDoorVisualDirectoryName);
+    private string RoomObjectColoredDoorVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomObjectColoredDoorVisualDirectoryName);
     /// <summary>Editable colored-door cap art; hit rules and physical tiles remain compiled.</summary>
-    public RoomPlmColoredDoorVisualCatalog LoadRoomPlmColoredDoorVisuals() =>
-        RoomPlmColoredDoorVisualFiles.Load(RoomPlmColoredDoorVisualDirectory,
-            RoomPlmColoredDoorVisualOverrideDirectory);
+    private InstalledRoomObjectPictures LoadRoomObjectColoredDoorVisuals() =>
+        RoomObjectColoredDoorVisualFiles.Load(RoomObjectColoredDoorVisualDirectory);
     /// <summary>Stock definitions for grey-door caps and shared clear frames under the replaceable content tree.</summary>
-    public string RoomPlmGreyDoorVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomPlmGreyDoorVisualDirectoryName);
-    /// <summary>Persistent replacements for grey-door caps and shared clear frames, preserved during stock rebuilds.</summary>
-    public string RoomPlmGreyDoorVisualOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.RoomPlmGreyDoorVisualDirectoryName);
+    private string RoomObjectGreyDoorVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomObjectGreyDoorVisualDirectoryName);
     /// <summary>Editable grey caps and shared clear frames; physical door rules stay compiled.</summary>
-    public RoomPlmGreyDoorVisualCatalog LoadRoomPlmGreyDoorVisuals() =>
-        RoomPlmGreyDoorVisualFiles.Load(RoomPlmGreyDoorVisualDirectory,
-            RoomPlmGreyDoorVisualOverrideDirectory);
+    private InstalledRoomObjectPictures LoadRoomObjectGreyDoorVisuals() =>
+        RoomObjectGreyDoorVisualFiles.Load(RoomObjectGreyDoorVisualDirectory);
     /// <summary>Stock definitions for the three eye-door components' appearances under the replaceable content tree.</summary>
-    public string RoomPlmEyeDoorVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomPlmEyeDoorVisualDirectoryName);
-    /// <summary>Persistent replacements for the three eye-door components' appearances, preserved during stock rebuilds.</summary>
-    public string RoomPlmEyeDoorVisualOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.RoomPlmEyeDoorVisualDirectoryName);
+    private string RoomObjectEyeDoorVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomObjectEyeDoorVisualDirectoryName);
     /// <summary>Editable eye-door blocks; the three PLM components retain compiled behavior.</summary>
-    public RoomPlmEyeDoorVisualCatalog LoadRoomPlmEyeDoorVisuals() =>
-        RoomPlmEyeDoorVisualFiles.Load(RoomPlmEyeDoorVisualDirectory,
-            RoomPlmEyeDoorVisualOverrideDirectory);
+    private InstalledRoomObjectPictures LoadRoomObjectEyeDoorVisuals() =>
+        RoomObjectEyeDoorVisualFiles.Load(RoomObjectEyeDoorVisualDirectory);
     /// <summary>Stock definitions for Mother Brain glass appearances under the replaceable content tree.</summary>
-    public string RoomPlmMotherBrainGlassVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomPlmMotherBrainGlassVisualDirectoryName);
-    /// <summary>Persistent replacements for Mother Brain glass appearances, preserved during stock rebuilds.</summary>
-    public string RoomPlmMotherBrainGlassVisualOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.RoomPlmMotherBrainGlassVisualDirectoryName);
-    /// <summary>Editable glass appearance; shatter physics and room-object logic stay compiled.</summary>
-    public RoomPlmMotherBrainGlassVisualCatalog LoadRoomPlmMotherBrainGlassVisuals() =>
-        RoomPlmMotherBrainGlassVisualFiles.Load(RoomPlmMotherBrainGlassVisualDirectory,
-            RoomPlmMotherBrainGlassVisualOverrideDirectory);
+    private string RoomObjectMotherBrainGlassVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomObjectMotherBrainGlassVisualDirectoryName);
+    /// <summary>Loads the installed pictures of Mother Brain's glass frames as the player left them.</summary>
+    private InstalledMotherBrainGlassFrames LoadRoomObjectMotherBrainGlassVisuals() =>
+        RoomObjectMotherBrainGlassVisualFiles.Load(RoomObjectMotherBrainGlassVisualDirectory);
     /// <summary>Stock definitions for intact and broken n00b-tube appearances under the replaceable content tree.</summary>
-    public string RoomPlmNoobTubeVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomPlmNoobTubeVisualDirectoryName);
-    /// <summary>Persistent replacements for intact and broken n00b-tube appearances, preserved during stock rebuilds.</summary>
-    public string RoomPlmNoobTubeVisualOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.RoomPlmNoobTubeVisualDirectoryName);
+    private string RoomObjectNoobTubeVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomObjectNoobTubeVisualDirectoryName);
     /// <summary>Editable n00b-tube appearance; break logic and physical blocks stay compiled.</summary>
-    public RoomPlmNoobTubeVisualCatalog LoadRoomPlmNoobTubeVisuals() =>
-        RoomPlmNoobTubeVisualFiles.Load(RoomPlmNoobTubeVisualDirectory,
-            RoomPlmNoobTubeVisualOverrideDirectory);
+    private InstalledRoomObjectPictures LoadRoomObjectNoobTubeVisuals() =>
+        RoomObjectNoobTubeVisualFiles.Load(RoomObjectNoobTubeVisualDirectory);
     /// <summary>Stock definitions for downward gate-block appearances under the replaceable content tree.</summary>
-    public string RoomPlmDownwardGateVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomPlmDownwardGateVisualDirectoryName);
-    /// <summary>Persistent replacements for downward gate-block appearances, preserved during stock rebuilds.</summary>
-    public string RoomPlmDownwardGateVisualOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.RoomPlmDownwardGateVisualDirectoryName);
+    private string RoomObjectDownwardGateVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomObjectDownwardGateVisualDirectoryName);
     /// <summary>Editable gate-block art; activation, animation, and collision remain compiled.</summary>
-    public RoomPlmDownwardGateVisualCatalog LoadRoomPlmDownwardGateVisuals() =>
-        RoomPlmDownwardGateVisualFiles.Load(RoomPlmDownwardGateVisualDirectory,
-            RoomPlmDownwardGateVisualOverrideDirectory);
+    private InstalledRoomObjectPictures LoadRoomObjectDownwardGateVisuals() =>
+        RoomObjectDownwardGateVisualFiles.Load(RoomObjectDownwardGateVisualDirectory);
     /// <summary>Stock definitions for elevator-platform frames under the replaceable content tree.</summary>
-    public string RoomPlmElevatorPlatformVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomPlmElevatorPlatformVisualDirectoryName);
-    /// <summary>Persistent replacements for elevator-platform frames, preserved during stock rebuilds.</summary>
-    public string RoomPlmElevatorPlatformVisualOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.RoomPlmElevatorPlatformVisualDirectoryName);
+    private string RoomObjectElevatorPlatformVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomObjectElevatorPlatformVisualDirectoryName);
     /// <summary>Editable elevator frames; physical blocks and the instruction loop stay compiled.</summary>
-    public RoomPlmElevatorPlatformVisualCatalog LoadRoomPlmElevatorPlatformVisuals() =>
-        RoomPlmElevatorPlatformVisualFiles.Load(RoomPlmElevatorPlatformVisualDirectory,
-            RoomPlmElevatorPlatformVisualOverrideDirectory);
+    private InstalledRoomObjectPictures LoadRoomObjectElevatorPlatformVisuals() =>
+        RoomObjectElevatorPlatformVisualFiles.Load(RoomObjectElevatorPlatformVisualDirectory);
     /// <summary>Stock definitions for closing escape-gate appearances under the replaceable content tree.</summary>
-    public string RoomPlmEscapeGateVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomPlmEscapeGateVisualDirectoryName);
-    /// <summary>Persistent replacements for closing escape-gate appearances, preserved during stock rebuilds.</summary>
-    public string RoomPlmEscapeGateVisualOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.RoomPlmEscapeGateVisualDirectoryName);
-    /// <summary>Editable escape-gate appearance; closing and collision stay compiled.</summary>
-    public RoomPlmEscapeGateVisualCatalog LoadRoomPlmEscapeGateVisuals() =>
-        RoomPlmEscapeGateVisualFiles.Load(RoomPlmEscapeGateVisualDirectory,
-            RoomPlmEscapeGateVisualOverrideDirectory);
+    private string RoomObjectEscapeGateVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomObjectEscapeGateVisualDirectoryName);
+    /// <summary>Loads the installed pictures of Mother Brain's escape-gate frames as the player left them.</summary>
+    private InstalledRoomObjectPictures LoadRoomObjectEscapeGateVisuals() =>
+        RoomObjectEscapeGateVisualFiles.Load(RoomObjectEscapeGateVisualDirectory);
     /// <summary>Stock definitions for Bomb Torizo hand appearances under the replaceable content tree.</summary>
-    public string RoomPlmBombTorizoHandVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomPlmBombTorizoHandVisualDirectoryName);
-    /// <summary>Persistent replacements for Bomb Torizo hand appearances, preserved during stock rebuilds.</summary>
-    public string RoomPlmBombTorizoHandVisualOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.RoomPlmBombTorizoHandVisualDirectoryName);
+    private string RoomObjectBombTorizoHandVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomObjectBombTorizoHandVisualDirectoryName);
     /// <summary>Editable Bomb Torizo hand art; its physical block words stay compiled.</summary>
-    public RoomPlmBombTorizoHandVisualCatalog LoadRoomPlmBombTorizoHandVisuals() =>
-        RoomPlmBombTorizoHandVisualFiles.Load(RoomPlmBombTorizoHandVisualDirectory,
-            RoomPlmBombTorizoHandVisualOverrideDirectory);
+    private InstalledRoomObjectPictures LoadRoomObjectBombTorizoHandVisuals() =>
+        RoomObjectBombTorizoHandVisualFiles.Load(RoomObjectBombTorizoHandVisualDirectory);
     /// <summary>Stock definitions for reachable Draygon cannon appearances under the replaceable content tree.</summary>
-    public string RoomPlmDraygonCannonVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomPlmDraygonCannonVisualDirectoryName);
-    /// <summary>Persistent replacements for reachable Draygon cannon appearances, preserved during stock rebuilds.</summary>
-    public string RoomPlmDraygonCannonVisualOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.RoomPlmDraygonCannonVisualDirectoryName);
-    /// <summary>Editable reachable cannon art; physical blocks remain compiled.</summary>
-    public RoomPlmDraygonCannonVisualCatalog LoadRoomPlmDraygonCannonVisuals() =>
-        RoomPlmDraygonCannonVisualFiles.Load(RoomPlmDraygonCannonVisualDirectory,
-            RoomPlmDraygonCannonVisualOverrideDirectory);
+    private string RoomObjectDraygonCannonVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomObjectDraygonCannonVisualDirectoryName);
+    /// <summary>Loads the installed pictures of Draygon's cannon frames as the player left them.</summary>
+    private InstalledDraygonCannonFrames LoadRoomObjectDraygonCannonVisuals() =>
+        RoomObjectDraygonCannonVisualFiles.Load(RoomObjectDraygonCannonVisualDirectory);
+    /// <summary>Stock definitions for Phantoon's fight and restored door appearances under the replaceable content tree.</summary>
+    private string RoomObjectPhantoonDoorVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomObjectPhantoonDoorVisualDirectoryName);
+    /// <summary>Loads the installed pictures of Phantoon's door frames as the player left them.</summary>
+    private InstalledPhantoonDoorFrames LoadRoomObjectPhantoonDoorVisuals() =>
+        RoomObjectPhantoonDoorVisualFiles.Load(RoomObjectPhantoonDoorVisualDirectory);
     /// <summary>Stock definitions for Chozo hand and slope-access appearances under the replaceable content tree.</summary>
-    public string RoomPlmChozoStatueVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomPlmChozoStatueVisualDirectoryName);
-    /// <summary>Persistent replacements for Chozo hand and slope-access appearances, preserved during stock rebuilds.</summary>
-    public string RoomPlmChozoStatueVisualOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.RoomPlmChozoStatueVisualDirectoryName);
+    private string RoomObjectChozoStatueVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomObjectChozoStatueVisualDirectoryName);
     /// <summary>Editable Chozo hand and slope-access art; physical blocks remain compiled.</summary>
-    public RoomPlmChozoStatueVisualCatalog LoadRoomPlmChozoStatueVisuals() =>
-        RoomPlmChozoStatueVisualFiles.Load(RoomPlmChozoStatueVisualDirectory,
-            RoomPlmChozoStatueVisualOverrideDirectory);
+    private InstalledRoomObjectPictures LoadRoomObjectChozoStatueVisuals() =>
+        RoomObjectChozoStatueVisualFiles.Load(RoomObjectChozoStatueVisualDirectory);
     /// <summary>Stock definitions for linked-block restoration appearances under the replaceable content tree.</summary>
-    public string RoomPlmLinkedRestoreVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomPlmLinkedRestoreVisualDirectoryName);
-    /// <summary>Persistent replacements for linked-block restoration appearances, preserved during stock rebuilds.</summary>
-    public string RoomPlmLinkedRestoreVisualOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.RoomPlmLinkedRestoreVisualDirectoryName);
+    private string RoomObjectLinkedRestoreVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomObjectLinkedRestoreVisualDirectoryName);
     /// <summary>Editable linked-block restoration art; collision stays compiled.</summary>
-    public RoomPlmLinkedRestoreVisualCatalog LoadRoomPlmLinkedRestoreVisuals() =>
-        RoomPlmLinkedRestoreVisualFiles.Load(RoomPlmLinkedRestoreVisualDirectory,
-            RoomPlmLinkedRestoreVisualOverrideDirectory);
+    private InstalledRoomObjectPictures LoadRoomObjectLinkedRestoreVisuals() =>
+        RoomObjectLinkedRestoreVisualFiles.Load(RoomObjectLinkedRestoreVisualDirectory);
     /// <summary>Stock definitions for Tourian access-floor appearances under the replaceable content tree.</summary>
-    public string RoomPlmTourianAccessVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomPlmTourianAccessVisualDirectoryName);
-    /// <summary>Persistent replacements for Tourian access-floor appearances, preserved during stock rebuilds.</summary>
-    public string RoomPlmTourianAccessVisualOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.RoomPlmTourianAccessVisualDirectoryName);
+    private string RoomObjectTourianAccessVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomObjectTourianAccessVisualDirectoryName);
     /// <summary>Editable Tourian access-floor art; physical rows and timing stay compiled.</summary>
-    public RoomPlmTourianAccessVisualCatalog LoadRoomPlmTourianAccessVisuals() =>
-        RoomPlmTourianAccessVisualFiles.Load(RoomPlmTourianAccessVisualDirectory,
-            RoomPlmTourianAccessVisualOverrideDirectory);
+    private RoomObjectTourianAccessVisuals LoadRoomObjectTourianAccessVisuals() =>
+        RoomObjectTourianAccessVisualFiles.Load(RoomObjectTourianAccessVisualDirectory);
     /// <summary>Stock definitions for the bomb-revealed Speed Booster tile under the replaceable content tree.</summary>
-    public string RoomPlmSpeedBoosterVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomPlmSpeedBoosterVisualDirectoryName);
-    /// <summary>Persistent replacements for the bomb-revealed Speed Booster tile, preserved during stock rebuilds.</summary>
-    public string RoomPlmSpeedBoosterVisualOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.RoomPlmSpeedBoosterVisualDirectoryName);
+    private string RoomObjectSpeedBoosterVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomObjectSpeedBoosterVisualDirectoryName);
     /// <summary>Editable bomb-revealed Speed Booster tile; collision stays compiled.</summary>
-    public RoomPlmSpeedBoosterVisualCatalog LoadRoomPlmSpeedBoosterVisuals() =>
-        RoomPlmSpeedBoosterVisualFiles.Load(RoomPlmSpeedBoosterVisualDirectory,
-            RoomPlmSpeedBoosterVisualOverrideDirectory);
+    private InstalledRoomObjectPictures LoadRoomObjectSpeedBoosterVisuals() =>
+        RoomObjectSpeedBoosterVisualFiles.Load(RoomObjectSpeedBoosterVisualDirectory);
     /// <summary>Stock definitions for the Maridia elevatube PLM tile under the replaceable content tree.</summary>
-    public string RoomPlmMaridiaElevatubeVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomPlmMaridiaElevatubeVisualDirectoryName);
-    /// <summary>Persistent replacements for the Maridia elevatube PLM tile, preserved during stock rebuilds.</summary>
-    public string RoomPlmMaridiaElevatubeVisualOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.RoomPlmMaridiaElevatubeVisualDirectoryName);
+    private string RoomObjectMaridiaElevatubeVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomObjectMaridiaElevatubeVisualDirectoryName);
     /// <summary>Editable Maridia elevatube PLM tile; its physical block stays compiled.</summary>
-    public RoomPlmMaridiaElevatubeVisualCatalog LoadRoomPlmMaridiaElevatubeVisuals() =>
-        RoomPlmMaridiaElevatubeVisualFiles.Load(RoomPlmMaridiaElevatubeVisualDirectory,
-            RoomPlmMaridiaElevatubeVisualOverrideDirectory);
+    private InstalledRoomObjectPictures LoadRoomObjectMaridiaElevatubeVisuals() =>
+        RoomObjectMaridiaElevatubeVisualFiles.Load(RoomObjectMaridiaElevatubeVisualDirectory);
     /// <summary>Stock definitions for Spore Spawn ceiling tiles under the replaceable content tree.</summary>
-    public string RoomPlmSporeSpawnCeilingVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomPlmSporeSpawnCeilingVisualDirectoryName);
-    /// <summary>Persistent replacements for Spore Spawn ceiling tiles, preserved during stock rebuilds.</summary>
-    public string RoomPlmSporeSpawnCeilingVisualOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.RoomPlmSporeSpawnCeilingVisualDirectoryName);
+    private string RoomObjectSporeSpawnCeilingVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomObjectSporeSpawnCeilingVisualDirectoryName);
     /// <summary>Editable Spore Spawn ceiling tiles; physical draw words stay compiled.</summary>
-    public RoomPlmSporeSpawnCeilingVisualCatalog LoadRoomPlmSporeSpawnCeilingVisuals() =>
-        RoomPlmSporeSpawnCeilingVisualFiles.Load(RoomPlmSporeSpawnCeilingVisualDirectory,
-            RoomPlmSporeSpawnCeilingVisualOverrideDirectory);
+    private InstalledRoomObjectPictures LoadRoomObjectSporeSpawnCeilingVisuals() =>
+        RoomObjectSporeSpawnCeilingVisualFiles.Load(RoomObjectSporeSpawnCeilingVisualDirectory);
     /// <summary>Stock definitions for floor and ceiling plant tiles under the replaceable content tree.</summary>
-    public string RoomPlmSamusEaterVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomPlmSamusEaterVisualDirectoryName);
-    /// <summary>Persistent replacements for floor and ceiling plant tiles, preserved during stock rebuilds.</summary>
-    public string RoomPlmSamusEaterVisualOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.RoomPlmSamusEaterVisualDirectoryName);
+    private string RoomObjectSamusEaterVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomObjectSamusEaterVisualDirectoryName);
     /// <summary>Editable floor/ceiling plant tiles; physical draw geometry stays compiled.</summary>
-    public RoomPlmSamusEaterVisualCatalog LoadRoomPlmSamusEaterVisuals() =>
-        RoomPlmSamusEaterVisualFiles.Load(RoomPlmSamusEaterVisualDirectory,
-            RoomPlmSamusEaterVisualOverrideDirectory);
+    private InstalledRoomObjectPictures LoadRoomObjectSamusEaterVisuals() =>
+        RoomObjectSamusEaterVisualFiles.Load(RoomObjectSamusEaterVisualDirectory);
     /// <summary>Stock definitions for Botwoon wall-clear tiles under the replaceable content tree.</summary>
-    public string RoomPlmBotwoonWallVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomPlmBotwoonWallVisualDirectoryName);
-    /// <summary>Persistent replacements for Botwoon wall-clear tiles, preserved during stock rebuilds.</summary>
-    public string RoomPlmBotwoonWallVisualOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.RoomPlmBotwoonWallVisualDirectoryName);
+    private string RoomObjectBotwoonWallVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomObjectBotwoonWallVisualDirectoryName);
     /// <summary>Editable Botwoon wall-clear tiles; collision and crumble timing stay compiled.</summary>
-    public RoomPlmBotwoonWallVisualCatalog LoadRoomPlmBotwoonWallVisuals() =>
-        RoomPlmBotwoonWallVisualFiles.Load(RoomPlmBotwoonWallVisualDirectory,
-            RoomPlmBotwoonWallVisualOverrideDirectory);
+    private InstalledRoomObjectPictures LoadRoomObjectBotwoonWallVisuals() =>
+        RoomObjectBotwoonWallVisualFiles.Load(RoomObjectBotwoonWallVisualDirectory);
     /// <summary>Stock definitions for Kraid ceiling and spike appearances under the replaceable content tree.</summary>
-    public string RoomPlmKraidVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomPlmKraidVisualDirectoryName);
-    /// <summary>Persistent replacements for Kraid ceiling and spike appearances, preserved during stock rebuilds.</summary>
-    public string RoomPlmKraidVisualOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.RoomPlmKraidVisualDirectoryName);
+    private string RoomObjectKraidVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomObjectKraidVisualDirectoryName);
     /// <summary>Editable Kraid ceiling/spike art; physical mutations stay compiled.</summary>
-    public RoomPlmKraidVisualCatalog LoadRoomPlmKraidVisuals() =>
-        RoomPlmKraidVisualFiles.Load(RoomPlmKraidVisualDirectory,
-            RoomPlmKraidVisualOverrideDirectory);
+    private InstalledRoomObjectPictures LoadRoomObjectKraidVisuals() =>
+        RoomObjectKraidVisualFiles.Load(RoomObjectKraidVisualDirectory);
     /// <summary>Stock definitions for Crocomire bridge and wall appearances under the replaceable content tree.</summary>
-    public string RoomPlmCrocomireVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomPlmCrocomireVisualDirectoryName);
-    /// <summary>Persistent replacements for Crocomire bridge and wall appearances, preserved during stock rebuilds.</summary>
-    public string RoomPlmCrocomireVisualOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.RoomPlmCrocomireVisualDirectoryName);
+    private string RoomObjectCrocomireVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomObjectCrocomireVisualDirectoryName);
     /// <summary>Editable Crocomire bridge/wall art; collision and timing stay compiled.</summary>
-    public RoomPlmCrocomireVisualCatalog LoadRoomPlmCrocomireVisuals() =>
-        RoomPlmCrocomireVisualFiles.Load(RoomPlmCrocomireVisualDirectory,
-            RoomPlmCrocomireVisualOverrideDirectory);
+    private InstalledRoomObjectPictures LoadRoomObjectCrocomireVisuals() =>
+        RoomObjectCrocomireVisualFiles.Load(RoomObjectCrocomireVisualDirectory);
     /// <summary>Stock definitions for Mother Brain fake-death terrain appearances under the replaceable content tree.</summary>
-    public string RoomPlmMotherBrainFakeDeathVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomPlmMotherBrainFakeDeathVisualDirectoryName);
-    /// <summary>Persistent replacements for Mother Brain fake-death terrain appearances, preserved during stock rebuilds.</summary>
-    public string RoomPlmMotherBrainFakeDeathVisualOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.RoomPlmMotherBrainFakeDeathVisualDirectoryName);
-    /// <summary>Editable fake-death terrain art; physical room mutations remain compiled.</summary>
-    public RoomPlmMotherBrainFakeDeathVisualCatalog LoadRoomPlmMotherBrainFakeDeathVisuals() =>
-        RoomPlmMotherBrainFakeDeathVisualFiles.Load(
-            RoomPlmMotherBrainFakeDeathVisualDirectory,
-            RoomPlmMotherBrainFakeDeathVisualOverrideDirectory);
+    private string RoomObjectMotherBrainFakeDeathVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomObjectMotherBrainFakeDeathVisualDirectoryName);
+    /// <summary>Loads the installed pictures of Mother Brain's fake-death room frames as the player left them.</summary>
+    private InstalledMotherBrainFakeDeathFrames LoadRoomObjectMotherBrainFakeDeathVisuals() =>
+        RoomObjectMotherBrainFakeDeathVisualFiles.Load(
+            RoomObjectMotherBrainFakeDeathVisualDirectory);
     /// <summary>Stock definitions for item, orb, and reveal appearances under the replaceable content tree.</summary>
-    public string RoomPlmCollectibleVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomPlmCollectibleVisualDirectoryName);
-    /// <summary>Persistent replacements for item, orb, and reveal appearances, preserved during stock rebuilds.</summary>
-    public string RoomPlmCollectibleVisualOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.RoomPlmCollectibleVisualDirectoryName);
+    private string RoomObjectCollectibleVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomObjectCollectibleVisualDirectoryName);
     /// <summary>Editable item/orb/reveal appearances; pickup and collision remain compiled.</summary>
-    public RoomPlmCollectibleVisualCatalog LoadRoomPlmCollectibleVisuals() =>
-        RoomPlmCollectibleVisualFiles.Load(RoomPlmCollectibleVisualDirectory,
-            RoomPlmCollectibleVisualOverrideDirectory);
-    /// <summary>Stock collectible character PNGs and tile-palette selectors under the replaceable content tree.</summary>
-    public string RoomPlmDynamicCollectibleArtDirectory => Path.Combine(ContentDirectory,
-        GameInstallationLayout.RoomPlmDynamicCollectibleArtDirectoryName);
-    /// <summary>Persistent collectible character PNG and tile-palette selector replacements, preserved during stock rebuilds.</summary>
-    public string RoomPlmDynamicCollectibleArtOverrideDirectory => Path.Combine(Root,
-        "overrides", GameInstallationLayout.RoomPlmDynamicCollectibleArtDirectoryName);
-    /// <summary>Editable item character PNGs and tile-palette selectors.</summary>
-    public RoomPlmDynamicCollectibleArtCatalog LoadRoomPlmDynamicCollectibleArt() =>
-        RoomPlmDynamicCollectibleArtFiles.Load(RoomPlmDynamicCollectibleArtDirectory,
-            RoomPlmDynamicCollectibleArtOverrideDirectory);
+    private InstalledRoomObjectPictures LoadRoomObjectCollectibleVisuals() =>
+        RoomObjectCollectibleVisualFiles.Load(RoomObjectCollectibleVisualDirectory);
+    /// <summary>The installed pictures of the bombed reveals, the escape passage, the escape shaft wall and the rescue wall.</summary>
+    private string RoomObjectRevealAndWallVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomObjectRevealAndWallVisualDirectoryName);
+    /// <summary>Loads the bombed reveals', escape passage's, escape shaft wall's and rescue wall's pictures as installed; their terrain stays the game's.</summary>
+    private InstalledRoomObjectPictures LoadRoomObjectRevealAndWallVisuals() =>
+        RoomObjectRevealAndWallVisualFiles.Load(RoomObjectRevealAndWallVisualDirectory);
+    /// <summary>The installed pictures of the blocks room-object setups and block reactions write of their own accord.</summary>
+    public string RoomObjectSetupBlockDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.RoomObjectSetupBlockDirectoryName);
+    /// <summary>Loads the setup blocks' pictures as installed; how each collides stays the game's.</summary>
+    private InstalledRoomObjectSetupBlocks LoadRoomObjectSetupBlocks() =>
+        RoomObjectSetupBlockFiles.Load(RoomObjectSetupBlockDirectory);
     /// <summary>Stock definitions for X-ray reveal metatile selections under the replaceable content tree.</summary>
-    public string XrayRevealVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.XrayRevealVisualDirectoryName);
-    /// <summary>Persistent replacements for X-ray reveal metatile selections, preserved during stock rebuilds.</summary>
-    public string XrayRevealVisualOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.XrayRevealVisualDirectoryName);
+    private string XrayRevealVisualDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.XrayRevealVisualDirectoryName);
     /// <summary>Editable X-ray metatile choices; reveal commands and collision rules remain compiled.</summary>
-    public XrayRevealVisualCatalog LoadXrayRevealVisuals() =>
-        XrayRevealVisualFiles.Load(XrayRevealVisualDirectory, XrayRevealVisualOverrideDirectory);
-    /// <summary>Editable BG tilemaps survive replacement of stock game content.</summary>
-    public string RoomBackgroundTilemapOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.RoomBackgroundTilemapDirectoryName);
-    /// <summary>Loads validated room background tilemaps and compatible replacements from the persistent override tree.</summary>
-    public RoomBackgroundTilemapCatalog LoadRoomBackgroundTilemaps() =>
-        RoomBackgroundTilemapArtworkFiles.Load(RoomBackgroundTilemapDirectory, RoomBackgroundTilemapOverrideDirectory);
-    /// <summary>Loads validated sky tilemaps from the shared room-background directory and its compatible user replacements.</summary>
-    public RoomSkyTilemapCatalog LoadRoomSkyTilemaps() =>
-        RoomSkyTilemapArtworkFiles.Load(RoomBackgroundTilemapDirectory, RoomBackgroundTilemapOverrideDirectory);
-    /// <summary>Persistent projectile artwork and presentation replacements, preserved during stock rebuilds.</summary>
-    public string ProjectileOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.ProjectileDirectoryName);
-    /// <summary>Loads validated projectile presentation with compatible user artwork and visual-selector replacements.</summary>
-    public InstalledProjectilePresentation LoadProjectiles() => ProjectilePresentationFiles.Load(ProjectileDirectory, ProjectileOverrideDirectory);
-    /// <summary>Ordinary enemy tile sheets; replacement PNGs survive stock-content rebuilds.</summary>
-    public string EnemyTileDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.EnemyTileDirectoryName);
-    /// <summary>Persistent ordinary-enemy PNG replacements, preserved during stock rebuilds.</summary>
-    public string EnemyTileOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.EnemyTileDirectoryName);
-    /// <summary>Loads validated enemy, boss and area artwork and compatible replacement PNGs from the persistent override tree.</summary>
-    public InstalledEnemyArtwork LoadEnemyTiles() =>
-        EnemyTileArtworkFiles.Load(EnemyTileDirectory, EnemyTileOverrideDirectory);
-    /// <summary>Outside the replaceable game directory: reinstall and stock repair preserve these edits.</summary>
-    public string MapOverrideDirectory => Path.Combine(Root, "overrides", GameInstallationLayout.MapDirectoryName);
-
-    /// <summary>Loads installed maps and stock exploration masks without a cartridge address space.</summary>
-    public AreaMapPresentationCatalog LoadMaps() => AreaMapPresentationCatalog.Load(MapDirectory, MapOverrideDirectory);
+    private InstalledXrayReveals LoadXrayRevealVisuals() =>
+        XrayRevealVisualFiles.Load(XrayRevealVisualDirectory);
+    /// <summary>Loads the validated installed projectile presentation.</summary>
+    public InstalledProjectilePresentation LoadProjectiles() => ProjectilePresentationFiles.Load(ProjectileDirectory);
+    /// <summary>Installed enemy, boss and area documents, which the player edits in place.</summary>
+    private string EnemyTileDirectory => Path.Combine(ContentDirectory, GameInstallationLayout.EnemyTileDirectoryName);
+    /// <summary>Loads what the game binds of the installed enemy documents: every frame's display and Kraid's colours (#1636).</summary>
+    public InstalledEnemyArtwork LoadEnemyTiles() => EnemyTileArtworkFiles.Load(EnemyTileDirectory);
 
     /// <summary>
-    /// Loads every installed presentation catalog the frontend binds. Hosts pass the maps and projectile
-    /// presentation they already hold for content identity and save persistence.
+    /// Loads the installed maps, exploration masks and menu presentation without a cartridge address space: the catalog the
+    /// game binds, after the whole installed presentation has been read and validated (#1616).
     /// </summary>
-    public GameArtwork LoadGameArtwork(AreaMapPresentationCatalog maps, InstalledProjectilePresentation projectiles)
+    public InstalledScreenContent LoadMaps() => MapPresentationFiles.Load(MapDirectory).Game;
+
+    /// <summary>
+    /// Loads every installed presentation catalog the frontend binds. Hosts pass the maps, projectile presentation, enemy
+    /// directory and Samus body they already hold for content identity and save persistence; of the body, the frontend
+    /// binds what the game reads.
+    /// </summary>
+    public GameArtwork LoadGameArtwork(InstalledScreenContent maps, InstalledProjectilePresentation projectiles, InstalledEnemyArtwork enemies,
+        InstalledSamusBody samusBody)
     {
         Ensure.NotNull(maps);
         Ensure.NotNull(projectiles);
-        InstalledEnemyArtwork enemies = LoadEnemyTiles();
+        Ensure.NotNull(enemies);
+        Ensure.NotNull(samusBody);
         return new GameArtwork
         {
-            MapPresentation = maps,
-            GameplayBasePalettes = LoadGameplayBasePalettes(),
-            StandardObjectArt = LoadStandardObjects(),
-            IntroCinematicArt = LoadIntroCinematicArt(),
-            SamusBodyArt = LoadSamusBodyArt(),
-            EndingMode7Art = LoadEndingMode7Art(),
-            EndingObjectArt = LoadEndingObjectArt(),
-            EndingPaletteArt = LoadEndingPalettes(),
-            RoomCharacterArt = LoadRoomCharacters(),
-            RoomPaletteArt = LoadRoomPalettes(),
-            RoomMetatileArt = LoadRoomMetatiles(),
+            ScreenContent = maps,
+            IntroCinematicArt = LoadIntroCinematic(),
+            SamusBodyArt = samusBody.Gameplay,
+            SamusShownFrames = samusBody.ShownFrames,
+
+            EndingBackdrops = LoadEndingBackdrops(),
+            RoomBlockSheets = LoadRoomBlockSheets(),
             RoomVisualLayouts = LoadRoomVisualLayouts(),
             RoomLevelStreams = LoadRoomLevelStreams(),
-            RoomPlmShotBlockVisuals = LoadRoomPlmShotBlockVisuals(),
-            RoomPlmGrappleBlockVisuals = LoadRoomPlmGrappleBlockVisuals(),
-            RoomPlmStationVisuals = LoadRoomPlmStationVisuals(),
-            RoomPlmBlueDoorVisuals = LoadRoomPlmBlueDoorVisuals(),
-            RoomPlmColoredDoorVisuals = LoadRoomPlmColoredDoorVisuals(),
-            RoomPlmGreyDoorVisuals = LoadRoomPlmGreyDoorVisuals(),
-            RoomPlmEyeDoorVisuals = LoadRoomPlmEyeDoorVisuals(),
-            RoomPlmMotherBrainGlassVisuals = LoadRoomPlmMotherBrainGlassVisuals(),
-            RoomPlmNoobTubeVisuals = LoadRoomPlmNoobTubeVisuals(),
-            RoomPlmDownwardGateVisuals = LoadRoomPlmDownwardGateVisuals(),
-            RoomPlmElevatorPlatformVisuals = LoadRoomPlmElevatorPlatformVisuals(),
-            RoomPlmEscapeGateVisuals = LoadRoomPlmEscapeGateVisuals(),
-            RoomPlmBombTorizoHandVisuals = LoadRoomPlmBombTorizoHandVisuals(),
-            RoomPlmDraygonCannonVisuals = LoadRoomPlmDraygonCannonVisuals(),
-            RoomPlmChozoStatueVisuals = LoadRoomPlmChozoStatueVisuals(),
-            RoomPlmLinkedRestoreVisuals = LoadRoomPlmLinkedRestoreVisuals(),
-            RoomPlmTourianAccessVisuals = LoadRoomPlmTourianAccessVisuals(),
-            RoomPlmSpeedBoosterVisuals = LoadRoomPlmSpeedBoosterVisuals(),
-            RoomPlmMaridiaElevatubeVisuals = LoadRoomPlmMaridiaElevatubeVisuals(),
-            RoomPlmSporeSpawnCeilingVisuals = LoadRoomPlmSporeSpawnCeilingVisuals(),
-            RoomPlmSamusEaterVisuals = LoadRoomPlmSamusEaterVisuals(),
-            RoomPlmBotwoonWallVisuals = LoadRoomPlmBotwoonWallVisuals(),
-            RoomPlmKraidVisuals = LoadRoomPlmKraidVisuals(),
-            RoomPlmCrocomireVisuals = LoadRoomPlmCrocomireVisuals(),
-            RoomPlmMotherBrainFakeDeathVisuals = LoadRoomPlmMotherBrainFakeDeathVisuals(),
-            RoomPlmCollectibleVisuals = LoadRoomPlmCollectibleVisuals(),
-            RoomPlmDynamicCollectibleArt = LoadRoomPlmDynamicCollectibleArt(),
+            RoomObjectShotBlockVisuals = LoadRoomObjectShotBlockVisuals(),
+            RoomObjectGrappleBlockVisuals = LoadRoomObjectGrappleBlockVisuals(),
+            RoomObjectStationVisuals = LoadRoomObjectStationVisuals(),
+            RoomObjectBlueDoorVisuals = LoadRoomObjectBlueDoorVisuals(),
+            RoomObjectColoredDoorVisuals = LoadRoomObjectColoredDoorVisuals(),
+            RoomObjectGreyDoorVisuals = LoadRoomObjectGreyDoorVisuals(),
+            RoomObjectEyeDoorVisuals = LoadRoomObjectEyeDoorVisuals(),
+            RoomObjectMotherBrainGlassVisuals = LoadRoomObjectMotherBrainGlassVisuals(),
+            RoomObjectNoobTubeVisuals = LoadRoomObjectNoobTubeVisuals(),
+            RoomObjectDownwardGateVisuals = LoadRoomObjectDownwardGateVisuals(),
+            RoomObjectElevatorPlatformVisuals = LoadRoomObjectElevatorPlatformVisuals(),
+            RoomObjectEscapeGateVisuals = LoadRoomObjectEscapeGateVisuals(),
+            RoomObjectBombTorizoHandVisuals = LoadRoomObjectBombTorizoHandVisuals(),
+            RoomObjectDraygonCannonVisuals = LoadRoomObjectDraygonCannonVisuals(),
+            RoomObjectPhantoonDoorVisuals = LoadRoomObjectPhantoonDoorVisuals(),
+            RoomObjectChozoStatueVisuals = LoadRoomObjectChozoStatueVisuals(),
+            RoomObjectLinkedRestoreVisuals = LoadRoomObjectLinkedRestoreVisuals(),
+            RoomObjectTourianAccessVisuals = LoadRoomObjectTourianAccessVisuals(),
+            RoomObjectSpeedBoosterVisuals = LoadRoomObjectSpeedBoosterVisuals(),
+            RoomObjectMaridiaElevatubeVisuals = LoadRoomObjectMaridiaElevatubeVisuals(),
+            RoomObjectSporeSpawnCeilingVisuals = LoadRoomObjectSporeSpawnCeilingVisuals(),
+            RoomObjectSamusEaterVisuals = LoadRoomObjectSamusEaterVisuals(),
+            RoomObjectBotwoonWallVisuals = LoadRoomObjectBotwoonWallVisuals(),
+            RoomObjectKraidVisuals = LoadRoomObjectKraidVisuals(),
+            RoomObjectCrocomireVisuals = LoadRoomObjectCrocomireVisuals(),
+            RoomObjectMotherBrainFakeDeathVisuals = LoadRoomObjectMotherBrainFakeDeathVisuals(),
+            RoomObjectCollectibleVisuals = LoadRoomObjectCollectibleVisuals(),
+            RoomObjectRevealAndWallVisuals = LoadRoomObjectRevealAndWallVisuals(),
+            RoomObjectSetupBlocks = LoadRoomObjectSetupBlocks(),
             XrayRevealVisuals = LoadXrayRevealVisuals(),
-            RoomBackgroundTilemapArt = LoadRoomBackgroundTilemaps(),
-            RoomSkyTilemapArt = LoadRoomSkyTilemaps(),
-            ProjectileCompositions = projectiles.Catalog,
             ProjectileFrameBindings = projectiles.FrameBindings,
-            BeamArtwork = projectiles.BeamTiles,
-            EnemyTileArtwork = enemies.Enemies,
-            BossArtwork = enemies.Bosses,
-            AreaArtwork = enemies.Areas,
-            TrailArtwork = projectiles.Trails,
+
+            KraidEyes = enemies.KraidEyes,
             ChargeFlarePlacement = projectiles.FlarePlacement,
-            ChargeFlareCompositions = projectiles.FlareCompositions,
-            GrappleArtwork = projectiles.GrappleTiles,
+            GrappleFlarePlacement = projectiles.Grapple.FlarePlacement,
+            GrappleSwingFrames = projectiles.Grapple.SwingFrames,
             SamusOverreads = LoadSamusOverreads(),
+            EnemyOverreads = LoadEnemyOverreads(),
+            BossAndIntroOverreads = LoadBossAndIntroOverreads(),
+            ScrollCellsPastRoomScreens = LoadScrollCellsPastRoomScreens(),
+            SpriteSheets = LoadSpriteSheets(),
+            EnemySheets = LoadEnemySheets(),
+            EnemyFrameDisplays = enemies.FrameDisplays,
+            BossBodySheets = LoadBossBodySheets(),
         };
     }
 }

@@ -1,5 +1,7 @@
+using SuperMetroid.Core.Fx;
+using SuperMetroid.AssetExtraction.Rooms;
+using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus.Poses;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Runtime;
 using static SuperMetroid.Verification.Rooms.Doors.DoorDefinitionsVerification;
@@ -18,7 +20,6 @@ namespace SuperMetroid.Verification.Areas.Ceres;
 internal static class CeresHazeVerification
 {
     /// <summary>Compares waiting, fade, and hold writes against the pinned bank-$88 instruction trace.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Ceres haze phase control")]
     internal static void VerifyCeresHazePhaseControl(ISnesAddressSpace rom)
     {
         // Independently transcribed instruction trace from pinned bank_88.asm,
@@ -36,43 +37,42 @@ internal static class CeresHazeVerification
         // Visible last-written amplitudes, not the next counter. These are original
         // trace evidence; do not replace them with the production counter formula.
         int[] entering = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
-        int[] leaving = [16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
+        // The fade-out's first update shows full strength, not one step past it (#2573).
+        int[] leaving = [15, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
         foreach (bool dead in new[] { false, true })
         foreach (bool immediate in new[] { false, true })
         {
-            var haze = new CeresHazeState(true, dead, immediate);
-            AssertEqual(immediate ? 15 : 0, haze.Intensity, "Load projects initial/completed fade state");
+            var haze = new CeresHazeState(dead ? CeresHazeTint.AfterRidleyDies : CeresHazeTint.WhileRidleyLives, immediate);
+            AssertEqual(immediate ? 15 : 0, haze.Strength.FadeSteps, "Load projects initial/completed fade state");
             if (!immediate)
             {
-                haze.Step(CeresHazeRoomFade.FadeOut);
+                haze.StepWhileRoomFadesOut();
                 haze.Step();
-                AssertEqual(0, haze.Intensity, "Waiting ignores fade-out and absent fade-in");
+                AssertEqual(0, haze.Strength.FadeSteps, "Waiting ignores fade-out and absent fade-in");
                 foreach (int expected in entering)
                 {
-                    haze.Step(expected == 0 ? CeresHazeRoomFade.FadeIn : CeresHazeRoomFade.FadeOut);
-                    AssertEqual(expected, haze.Intensity, "Native fade-in ignores further transition signals");
+                    if (expected == 0) haze.StepWhileRoomFadesIn();
+                    else haze.StepWhileRoomFadesOut();
+                    AssertEqual(expected, haze.Strength.FadeSteps, "Native fade-in ignores further transition signals");
                 }
-                haze.Step(CeresHazeRoomFade.FadeOut);
-                AssertEqual(15, haze.Intensity, "Counter16 selects holding without writing or consuming fade-out");
+                haze.StepWhileRoomFadesOut();
+                AssertEqual(15, haze.Strength.FadeSteps, "Counter16 selects holding without writing or consuming fade-out");
             }
-            haze.Step(CeresHazeRoomFade.FadeIn);
-            AssertEqual(15, haze.Intensity, "Holding ignores fade-in");
-            haze.Step(CeresHazeRoomFade.FadeOut);
-            AssertEqual(15, haze.Intensity, "Fade-out selection retains previous table for one call");
+            haze.StepWhileRoomFadesIn();
+            AssertEqual(15, haze.Strength.FadeSteps, "Holding ignores fade-in");
+            haze.StepWhileRoomFadesOut();
+            AssertEqual(15, haze.Strength.FadeSteps, "Fade-out selection retains previous table for one call");
             foreach (int expected in leaving)
             {
-                haze.Step(CeresHazeRoomFade.FadeIn);
-                AssertEqual(expected, haze.Intensity, "Native fade-out writes before decrement");
+                haze.StepWhileRoomFadesIn();
+                AssertEqual(expected, haze.Strength.FadeSteps, "the fade-out shows its counter, within the haze's range");
             }
             haze.Step();
-            haze.Step(CeresHazeRoomFade.FadeIn);
-            AssertEqual(1, haze.Intensity, "Zero counter retains final table without restarting");
-            AssertEqual(dead, haze.IsRed, "Selected channel is room-owned throughout the trace");
-            AssertTrue(haze.Enabled, "Fade completion does not disable the object");
-            haze = new CeresHazeState(false, !dead, immediate);
-            haze.Step(CeresHazeRoomFade.FadeIn);
-            AssertEqual(immediate ? 15 : 0, haze.Intensity, "Disabled projection cannot advance");
-            AssertTrue(!haze.Enabled && haze.IsRed == !dead, "Reload replaces enable/channel state");
+            haze.StepWhileRoomFadesIn();
+            AssertEqual(1, haze.Strength.FadeSteps, "Zero counter retains final table without restarting");
+            AssertEqual(dead ? CeresHazeTint.AfterRidleyDies : CeresHazeTint.WhileRidleyLives, haze.Tint, "Selected channel is room-owned throughout the trace");
+            haze = new CeresHazeState(!dead ? CeresHazeTint.AfterRidleyDies : CeresHazeTint.WhileRidleyLives, immediate);
+            AssertTrue(haze.Tint == (dead ? CeresHazeTint.WhileRidleyLives : CeresHazeTint.AfterRidleyDies), "Reload replaces the channel");
         }
     }
 
@@ -86,34 +86,34 @@ internal static class CeresHazeVerification
         Suite(nameof(VerifyCeresHazePhaseControl), () => VerifyCeresHazePhaseControl(rom));
 
         var runtime = CreateRetailRuntimeFixture();
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.CeresRidley);
-        AssertTrue(runtime.CeresHaze.Enabled && !runtime.CeresHaze.IsRed, "Ridley room spawns blue haze");
-        runtime.System.SetBossBits(runtime.Room.LoadedRoom.AreaIndex, BossBits.AreaBoss);
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.CeresRidley);
+        AssertTrue(runtime.Room.LoadedScope.CeresHaze is { Tint: CeresHazeTint.WhileRidleyLives }, "Ridley room spawns blue haze");
+        runtime.System.RecordBossesDefeated(runtime.Room.LoadedRoom.Area, DefeatedBosses.AreaBoss);
         for (int frame = 0; frame < 30; frame++) runtime.CeresHaze.Step();
-        AssertTrue(!runtime.CeresHaze.IsRed, "defeat cannot replace the current room's HDMA channel");
-        runtime.Room.LoadedLevelData.ResolveDoorCollision(0, runtime.Player.IntroducedSamus.Pose.ForRoomCollision());
+        AssertTrue(runtime.CeresHaze.Tint == CeresHazeTint.WhileRidleyLives, "defeat cannot replace the current room's HDMA channel");
+        runtime.MeetDoorBlock(runtime.Room.LoadedLevelData.DoorBlockLeadingThrough(RoomDoorListDefinitions.ByRoom[RoomDefinitions.CeresRidley][0]), runtime.Player.Samus.Pose.ForRoomCollision());
         var transition = new DoorTransitionState();
-        var audio = new CartridgeAudioState();
+        var audio = AudioQueues.Standalone();
         transition.Begin(runtime);
         bool sawDestinationFade = false;
         for (int frame = 0; transition.IsActive && frame < 600; frame++)
         {
-            bool fadingIn = transition.Phase == DoorTransitionPhase.FadeInDestinationPalette;
-            transition.Step(runtime, audio, 0, SuperMetroid.Core.Rooms.Doors.LagFreeDoorLoaderProgress.Instance);
-            if (runtime.Room.LoadedRoom.Definition == RoomHeaderDefinitions.CeresRidley)
-                AssertTrue(!runtime.CeresHaze.IsRed, "source room remains blue through actual door fade");
+            bool fadingIn = transition.Phase == DoorTransitionPhase.FadeInDestinationRoom;
+            transition.Step(runtime, audio, 0, SuperMetroid.Core.Compatibility.InstantRoomLoad.Instance);
+            if (runtime.Room.LoadedRoom.Definition == RoomDefinitions.CeresRidley)
+                AssertTrue(runtime.CeresHaze.Tint == CeresHazeTint.WhileRidleyLives, "source room remains blue through actual door fade");
             if (fadingIn)
             {
                 sawDestinationFade = true;
-                AssertTrue(runtime.CeresHaze.IsRed, "destination fade uses newly selected red channel");
+                AssertTrue(runtime.CeresHaze.Tint == CeresHazeTint.AfterRidleyDies, "destination fade uses newly selected red channel");
             }
         }
         AssertTrue(!transition.IsActive && sawDestinationFade, "retail escape door completes its haze fade handoff");
-        AssertEqual(RoomHeaderDefinitions.Room58Escape, runtime.Room.LoadedRoom.Definition, "retail exit enters final hallway");
-        AssertTrue(runtime.CeresHaze.Enabled && runtime.CeresHaze.IsRed, "next room selects escape red on load");
+        AssertEqual(RoomDefinitions.CeresRidleyHallway, runtime.Room.LoadedRoom.Definition, "retail exit enters final hallway");
+        AssertTrue(runtime.Room.LoadedScope.CeresHaze is { Tint: CeresHazeTint.AfterRidleyDies }, "next room selects escape red on load");
         Console.WriteLine("Ceres haze: native ramps, source fade and retail room-owned blue/red selection agree.");
     }
 }

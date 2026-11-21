@@ -1,12 +1,13 @@
+using SuperMetroid.TestSupport.MovieReplay;
 using static SuperMetroid.Verification.Enemies.Deaths.EnemyDeathProjectilePrograms;
 using SuperMetroid.Core.Enemies.Deaths;
-using SuperMetroid.Verification.Enemies.Deaths;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.Core;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -15,48 +16,49 @@ using SuperMetroid.Core.World;
 internal static class EnemyDeathExplosionDefinitionsVerification
 {
     /// <summary>Compares cartridge pointers, live explosion placement, and the out-of-range small-explosion clamp.</summary>
-    internal static void VerifyEnemyDeathExplosionDefinitions(SuperMetroidAddressSpace rom)
+    internal static void VerifyEnemyDeathExplosionDefinitions(CartridgeImportAddressSpace rom)
     {
         var guarded = NewEnemyDeathExplosionReadGuard(rom);
 
         for (ushort animation = 0; animation < 5; animation++)
         {
-            ushort expected = CartridgeImportSource.Require(rom).ReadCartridgeWord((0x86efd5 + animation * 2));
+            ushort expected = rom.ReadCartridgeWord((0x86efd5 + animation * 2));
+            EnemyDeathExplosion explosion = EnemyDeathExplosionWords.Selectors.Decode(animation, "death explosion");
             AssertEqual(expected,
-                EnemyDeathProjectileNativeListAddresses.Entry(EnemyDeathExplosionDefinitions.Program(animation)),
+                EnemyDeathProjectileNativeListAddresses.Entry(EnemyDeathExplosions.Animation(explosion)),
                 $"enemy death explosion program {animation}");
 
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-            RoomEnemySlot enemy = enemies.SlotTable.Slots[0];
-            enemy.Bind(EnemyDefinitionId.Sciser, enemy.Definition);
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+            RoomEnemyPlace enemy = enemies.Places.InUpdateOrder[0];
+            enemy.Bind(EnemyDefinitionId.Sciser, enemy.KeptDefinition);
             enemy.Position = enemy.Position.WithWhole(new(unchecked((ushort)(0xfff0 + animation)), unchecked((ushort)(0x0100 + animation))));
 
-            enemies.DeathsAndDrops.StartGenericEnemyDeath(enemy, animation);
-            RoomEnemyProjectileSlot explosion =
+            enemies.DeathsAndDrops.StartGenericEnemyDeath(enemy.HeldOccupant(), explosion, RoomEnemyFrameFixtures.StandaloneSamus());
+            EnemyProjectile dying =
                 enemies.Projectiles.EnemyProjectiles.Single(projectile => projectile.IsActive);
-            AssertEqual(RoomEnemyProjectileKind.EnemyDeathExplosion, explosion.Kind,
+            AssertEqual(RoomEnemyProjectileKind.EnemyDeathExplosion, dying.Kind,
                 $"production enemy death explosion kind {animation}");
-            AssertEqual(EnemyDeathExplosionDefinitions.Program(animation), ProgramOf(explosion),
+            AssertEqual(EnemyDeathExplosions.Animation(explosion), AnimationOf(dying),
                 $"production enemy death explosion program {animation}");
-            AssertEqual(unchecked((ushort)(0xfff0 + animation)), explosion.Position.X.Whole,
+            AssertEqual(unchecked((ushort)(0xfff0 + animation)), dying.Position.X.Whole,
                 $"production enemy death explosion X {animation}");
-            AssertEqual(unchecked((ushort)(0x0100 + animation)), explosion.Position.Y.Whole,
+            AssertEqual(unchecked((ushort)(0x0100 + animation)), dying.Position.Y.Whole,
                 $"production enemy death explosion Y {animation}");
         }
 
-        var clamped = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        RoomEnemySlot clampedEnemy = clamped.SlotTable.Slots[0];
-        clampedEnemy.Bind(EnemyDefinitionId.Sciser, clampedEnemy.Definition);
-        clamped.DeathsAndDrops.StartGenericEnemyDeath(clampedEnemy, 5);
-        AssertEqual(EnemyDeathProjectileProgram.SmallExplosion,
+        var clamped = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        RoomEnemyPlace clampedEnemy = clamped.Places.InUpdateOrder[0];
+        clampedEnemy.Bind(EnemyDefinitionId.Sciser, clampedEnemy.KeptDefinition);
+        clamped.DeathsAndDrops.StartGenericEnemyDeath(clampedEnemy.HeldOccupant(), EnemyDeathExplosionDefinitions.LeftoverNumbered.Named(5), RoomEnemyFrameFixtures.StandaloneSamus());
+        AssertEqual(EnemyDeathAndDropSegment.SmallExplosion,
             ProgramOf(clamped.Projectiles.EnemyProjectiles.Single(projectile => projectile.IsActive)),
-            "production enemy death out-of-range animation clamps to small explosion");
+            "a Fireflea health above four starts the small explosion");
 
-        AssertThrows<ArgumentOutOfRangeException>(
-            () => EnemyDeathExplosionDefinitions.Program(5),
-            "enemy death animation past table");
+        AssertThrows<InvalidDataException>(
+            () => EnemyDeathExplosionWords.Selectors.Decode(5, "death explosion"),
+            "enemy death selector past the table");
         Console.WriteLine(
-            "Enemy death explosion definitions: five native selectors, five real variants and the generic clamp path pass with the pointer table forbidden.");
+            "Enemy death explosion definitions: five native selectors, five real explosions and the Fireflea health rule pass with the pointer table forbidden.");
     }
 
     /// <summary>Rejects live reads of the migrated explosion selector table.</summary>

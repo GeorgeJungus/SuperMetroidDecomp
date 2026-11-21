@@ -1,9 +1,9 @@
-using SuperMetroid.Core.Frontend.Ending.Artwork;
+using SuperMetroid.AssetExtraction.Frontend.Title.Artwork;
 using SuperMetroid.Core.Frontend.Intro.Artwork;
-using SuperMetroid.Core.Frontend.Title.Artwork;
-using SuperMetroid.Core.Fx.Artwork;
+using SuperMetroid.AssetExtraction.Fx.Artwork;
 using SuperMetroid.Core.Frontend.CeresCinematics.Artwork;
 using SuperMetroid.Core.Gameplay;
+using SuperMetroid.Core.Frontend.Artwork;
 using SuperMetroid.Core.Frontend.Map.Artwork;
 
 namespace SuperMetroid.ResourceAudit.ClosedContracts;
@@ -18,78 +18,53 @@ internal static class InterfacePresentationContractDefinitions
     /// </remarks>
     internal static readonly ClosedPresentationContract[] All =
     [
-        new("SuperMetroid.Core.Fx.Artwork.IPaletteFxColorSource", "palette-interface-total-membership-query", ["TryReadColor"],
-            [new("csharp/src/SuperMetroid.Core/Fx/Artwork/IPaletteFxColorSource.cs"),
-             new("csharp/src/SuperMetroid.Core/Fx/Artwork/RoomPaletteFxPresentation.cs"),
-             new("csharp/src/SuperMetroid.Core/Fx/Artwork/LoadingPaletteInputView.cs"),
-             new("csharp/src/SuperMetroid.Core/Fx/Artwork/LoadingPaletteColorDefinitions.cs"),
-             new("csharp/src/SuperMetroid.Core/Fx/Artwork/HeatPaletteColorDefinitions.cs"),
-             new("csharp/src/SuperMetroid.Core/Fx/PaletteFx/PaletteFxHeatProgramDefinition.cs"),
-             new("csharp/src/SuperMetroid.Core/Fx/PaletteFx/PaletteFxColorRows.cs"),
-             new("csharp/src/SuperMetroid.Core/Fx/Artwork/HeatPaletteInputView.cs"),
-             new("csharp/src/SuperMetroid.Core/Frontend/Title/Artwork/TitlePalettePresentation.cs")]),
+        new("SuperMetroid.AssetExtraction.Fx.Artwork.IPaletteFxColorSource", "palette-interface-total-membership-query", ["TryReadColor"],
+            [new("csharp/src/SuperMetroid.AssetExtraction/Fx/Artwork/IPaletteFxColorSource.cs"),
+             new("csharp/src/SuperMetroid.AssetExtraction/Fx/PaletteFx/PaletteFxColorKey.cs"),
+             new("csharp/src/SuperMetroid.AssetExtraction/Fx/Artwork/RoomPaletteFxPresentation.cs"),
+             new("csharp/src/SuperMetroid.AssetExtraction/Fx/PaletteFx/PaletteFxHeatProgramDefinition.cs"),
+             new("csharp/src/SuperMetroid.AssetExtraction/Fx/PaletteFx/PaletteFxColorFrames.cs"),
+             new("csharp/src/SuperMetroid.AssetExtraction/Frontend/Title/Artwork/TitlePalettePresentation.cs"),
+             new("csharp/src/SuperMetroid.AssetExtraction/Frontend/Title/Artwork/TitleSheetInks.cs")]),
         new("SuperMetroid.Core.Frontend.Intro.Artwork.IIntroCinematicSpritePresentation", "cinematic-interface-complete-owned-frame-domains", ["Draw"],
             [new("csharp/src/SuperMetroid.Core/Frontend/Intro/Artwork/IIntroCinematicSpritePresentation.cs"),
-             new("csharp/src/SuperMetroid.Core/Frontend/Intro/Artwork/IntroDiscoveryActorSpritePresentation.cs"),
-             new("csharp/src/SuperMetroid.Core/Frontend/Intro/Artwork/IntroDiscoveryActorSpriteDefinitions.cs"),
-             new("csharp/src/SuperMetroid.Core/Frontend/Intro/Artwork/IntroEggEffectSpritePresentation.cs"),
-             new("csharp/src/SuperMetroid.Core/Frontend/Intro/Artwork/IntroEggEffectSpriteDefinitions.cs"),
-             new("csharp/src/SuperMetroid.Core/Frontend/Intro/Artwork/IntroRinkaSpritePresentation.cs"),
-             new("csharp/src/SuperMetroid.Core/Frontend/Intro/Artwork/IntroRinkaSpriteDefinitions.cs"),
-             new("csharp/src/SuperMetroid.Core/Frontend/Intro/Artwork/IntroScientistSpritePresentation.cs"),
-             new("csharp/src/SuperMetroid.Core/Frontend/Intro/Artwork/IntroScientistSpriteDefinitions.cs"),
-             new("csharp/src/SuperMetroid.Core/Frontend/CeresCinematics/Artwork/CeresFlightSpritePresentation.cs"),
-             new("csharp/src/SuperMetroid.Core/Frontend/CeresCinematics/Artwork/CeresDestructionSpritePresentation.cs"),
-             new("csharp/src/SuperMetroid.Core/Frontend/CeresCinematics/Artwork/CeresSceneSpritePresentation.cs"),
-             new("csharp/src/SuperMetroid.Core/Frontend/Ending/Artwork/EndingCloudSpritePresentation.cs"),
-             new("csharp/src/SuperMetroid.Core/Frontend/Ending/Artwork/EndingCompletionTextSpritePresentation.cs"),
-             new("csharp/src/SuperMetroid.Core/Frontend/Ending/Artwork/EndingExplosionSpritePresentation.cs"),
-             new("csharp/src/SuperMetroid.Core/Frontend/Ending/Artwork/EndingLogoSpritePresentation.cs"),
-             new("csharp/src/SuperMetroid.Core/Frontend/Ending/Artwork/EndingRewardSpritePresentation.cs"),
-             new("csharp/src/SuperMetroid.Core/Frontend/Ending/EndingAnimalEscapeDefinitions.cs"),
-             new("csharp/src/SuperMetroid.Core/Frontend/Intro/Artwork/IntroCinematicSpriteCompiler.cs")]),
-        new("SuperMetroid.Core.Gameplay.IGameplayPresentationContent", "gameplay-content-single-catalog", ["Get", "Resolve"],
+             new("csharp/src/SuperMetroid.Core/Frontend/Intro/Artwork/CinematicSpriteSheet.cs"),
+             new("csharp/src/SuperMetroid.Core/Frontend/CeresCinematics/Artwork/CeresSceneSpriteSheet.cs"),
+             new("csharp/src/SuperMetroid.Core/Frontend/Ending/EndingAnimalEscapeDefinitions.cs")]),
+        new("SuperMetroid.Core.Gameplay.IGameplayPresentationContent", "gameplay-content-single-catalog", ["Get"],
             [new("csharp/src/SuperMetroid.Core/Gameplay/IGameplayPresentationContent.cs"),
              new("csharp/src/SuperMetroid.Core/Map/IAreaMapSource.cs"),
-             new("csharp/src/SuperMetroid.Core/Frontend/Map/Artwork/AreaMapPresentationCatalog.cs"),
+             new("csharp/src/SuperMetroid.Core/Frontend/Artwork/InstalledScreenContent.cs"),
+             new("csharp/src/SuperMetroid.Core/Frontend/Map/Artwork/AreaMapPresentation.cs"),
              new("csharp/src/SuperMetroid.Core/Progression/AreaId.cs"),
              new("csharp/src/SuperMetroid.Core/Map/Artwork/AreaMapPresentationAsset.cs"),
-             new("csharp/src/SuperMetroid.Core/Map/Artwork/AreaMapStockRules.cs"),
-             new("csharp/src/SuperMetroid.Core/Hud/Artwork/HudTileAtlas.cs"),
-             new("csharp/src/SuperMetroid.Core/Map/Artwork/MapTileAtlas.cs"),
-             new("csharp/src/SuperMetroid.Core/Escape/Artwork/EscapeTimerTileAtlas.cs"),
-             new("csharp/src/SuperMetroid.Core/Escape/Artwork/EscapeTimerGlyphDefinitions.cs"),
-             new("csharp/src/SuperMetroid.Core/Bosses/Kraid/KraidBackgroundRomData.cs"),
-             new("csharp/src/SuperMetroid.Core/Hardware/IVramAssetProvider.cs")]),        new("SuperMetroid.Core.Map.IAreaMapSource", "area-map-source-single-catalog", ["Get"],
+             new("csharp/src/SuperMetroid.AssetExtraction/Frontend/Map/AreaMapStockRules.cs"),
+             new("csharp/src/SuperMetroid.AssetExtraction/Areas/Escape/EscapeTimerCharacters.cs"),
+             new("csharp/src/SuperMetroid.AssetExtraction/Artwork/IInstalledArtworkContent.cs")]),        new("SuperMetroid.Core.Map.IAreaMapSource", "area-map-source-single-catalog", ["Get"],
             [new("csharp/src/SuperMetroid.Core/Map/IAreaMapSource.cs"),
              new("csharp/src/SuperMetroid.Core/Gameplay/IGameplayPresentationContent.cs"),
-             new("csharp/src/SuperMetroid.Core/Frontend/Map/Artwork/AreaMapPresentationCatalog.cs"),
+             new("csharp/src/SuperMetroid.Core/Frontend/Artwork/InstalledScreenContent.cs"),
+             new("csharp/src/SuperMetroid.Core/Frontend/Map/Artwork/AreaMapPresentation.cs"),
              new("csharp/src/SuperMetroid.Core/Progression/AreaId.cs"),
              new("csharp/src/SuperMetroid.Core/Map/Artwork/AreaMapPresentationAsset.cs"),
-             new("csharp/src/SuperMetroid.Core/Map/Artwork/AreaMapStockRules.cs"),
-             new("csharp/src/SuperMetroid.Core/Hud/Artwork/HudTileAtlas.cs"),
-             new("csharp/src/SuperMetroid.Core/Map/Artwork/MapTileAtlas.cs"),
-             new("csharp/src/SuperMetroid.Core/Escape/Artwork/EscapeTimerTileAtlas.cs"),
-             new("csharp/src/SuperMetroid.Core/Escape/Artwork/EscapeTimerGlyphDefinitions.cs"),
-             new("csharp/src/SuperMetroid.Core/Bosses/Kraid/KraidBackgroundRomData.cs"),
-             new("csharp/src/SuperMetroid.Core/Hardware/IVramAssetProvider.cs")]),    ];
+             new("csharp/src/SuperMetroid.AssetExtraction/Frontend/Map/AreaMapStockRules.cs"),
+             new("csharp/src/SuperMetroid.AssetExtraction/Areas/Escape/EscapeTimerCharacters.cs"),
+             new("csharp/src/SuperMetroid.AssetExtraction/Artwork/IInstalledArtworkContent.cs")]),    ];
 
     /// <summary>Locates a reviewed production asset source file by its catalog type name.</summary>
 
     /// <summary>Lists the source-owned implementations for audited palette or cinematic dispatch, returning null for contracts outside this closed set.</summary>
     internal static string[]? Implementations(string type) => type switch
     {
-        "SuperMetroid.Core.Fx.Artwork.IPaletteFxColorSource" => [ContractTypeNames.MetadataName(typeof(RoomPaletteFxPresentation)), ContractTypeNames.MetadataName(typeof(TitlePalettePresentation))],
+        "SuperMetroid.AssetExtraction.Fx.Artwork.IPaletteFxColorSource" => [ContractTypeNames.MetadataName(typeof(RoomPaletteFxPresentation)), ContractTypeNames.MetadataName(typeof(TitlePalettePresentation))],
         "SuperMetroid.Core.Frontend.Intro.Artwork.IIntroCinematicSpritePresentation" =>
-            [ContractTypeNames.MetadataName(typeof(IntroDiscoveryActorSpritePresentation)), ContractTypeNames.MetadataName(typeof(IntroEggEffectSpritePresentation)),
-             ContractTypeNames.MetadataName(typeof(IntroRinkaSpritePresentation)), ContractTypeNames.MetadataName(typeof(IntroScientistSpritePresentation)),
-             ContractTypeNames.MetadataName(typeof(CeresFlightSpritePresentation)), ContractTypeNames.MetadataName(typeof(CeresDestructionSpritePresentation)),
-             ContractTypeNames.MetadataName(typeof(CeresSceneSpritePresentation)), ContractTypeNames.MetadataName(typeof(EndingCloudSpritePresentation)),
-             ContractTypeNames.MetadataName(typeof(EndingCompletionTextSpritePresentation)), ContractTypeNames.MetadataName(typeof(EndingExplosionSpritePresentation)),
-             ContractTypeNames.MetadataName(typeof(EndingLogoSpritePresentation)), ContractTypeNames.MetadataName(typeof(EndingRewardSpritePresentation)),
-             ContractTypeNames.MetadataName(typeof(SuperMetroid.Core.Frontend.Ending.EndingAnimalEscapeDefinitions))],
-        "SuperMetroid.Core.Gameplay.IGameplayPresentationContent" => [ContractTypeNames.MetadataName(typeof(AreaMapPresentationCatalog))],
-        "SuperMetroid.Core.Map.IAreaMapSource" => [ContractTypeNames.MetadataName(typeof(AreaMapPresentationCatalog)),
+            [ContractTypeNames.MetadataName(typeof(CinematicSpriteSheet)),
+             ContractTypeNames.MetadataName(typeof(CeresSceneSpriteSheet))],
+        // The installed screen content is the one implementation: the import's reads hold it beside the source artwork and
+        // colours only the import reads, and implement neither contract (#1616). Its area maps are their own source (#2203).
+        "SuperMetroid.Core.Gameplay.IGameplayPresentationContent" => [ContractTypeNames.MetadataName(typeof(InstalledScreenContent))],
+        "SuperMetroid.Core.Map.IAreaMapSource" => [ContractTypeNames.MetadataName(typeof(AreaMapPresentation)),
+            ContractTypeNames.MetadataName(typeof(InstalledScreenContent)),
             ContractTypeNames.MetadataName(typeof(IGameplayPresentationContent))],
         _ => null,
     };

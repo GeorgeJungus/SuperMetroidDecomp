@@ -1,4 +1,3 @@
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.AssetExtraction.Cartridge;
 
 namespace SuperMetroid.Verification.Enemies.Artwork;
@@ -11,12 +10,11 @@ internal static class ExtendedBg2ReferenceVerification
     /// tilemap to VRAM word $4800. Returns an empty VRAM image when the instruction
     /// frame is unchanged and rejects unterminated streams.
     /// </summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for reference extended BG2 VRAM")]
     internal static byte[] ReadReferenceExtendedBg2Vram(
         ISnesAddressSpace rom, byte bank, ushort pointer, bool newInstructionFrame)
     {
         byte ReadByte(int address) => rom.ReadCartridgeByte(((int)new SnesAddress(bank, checked((ushort)(SnesAddressMath.OffsetInBank(address))))));
-        ushort ReadWord(int address) => SnesLittleEndian.Word(ReadByte(address), ReadByte(address + 1));
+        ushort ReadWord(int address) => LittleEndianBytes.Word(ReadByte(address), ReadByte(address + 1));
         var vram = new byte[0x10000];
         if (!newInstructionFrame)
             return vram;

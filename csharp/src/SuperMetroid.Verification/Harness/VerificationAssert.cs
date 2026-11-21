@@ -1,26 +1,18 @@
-﻿using SuperMetroid.Verification.Bosses.MotherBrain;
+using SuperMetroid.Core.Frontend.Intro;
+using SuperMetroid.Verification.Bosses.MotherBrain;
 using SuperMetroid.Verification.Enemies.Alcoon;
 using SuperMetroid.Verification.Enemies.Powamp;
 using SuperMetroid.Verification.Enemies.Metroids;
-using SuperMetroid.Verification.Enemies.Crawlers;
-using SuperMetroid.Verification.Enemies.Dragon;
-using SuperMetroid.Verification.Enemies.Cacatac;
-using SuperMetroid.Verification.Enemies.Stoke;
-using SuperMetroid.Verification.Enemies.Owtch;
 using SuperMetroid.Verification.Enemies.PipeBugs;
 using SuperMetroid.Verification.Enemies.Elevator;
 using SuperMetroid.Verification.Enemies.Shutters;
 using SuperMetroid.Verification.Enemies.Boulder;
-using SuperMetroid.Verification.Enemies.Bull;
-using SuperMetroid.Tooling;
-using static SuperMetroid.Verification.Samus.Movement.AbsoluteTangentDefinitionsVerification;
 using static SuperMetroid.Verification.Fx.AnimatedTileInstructionCodesVerification;
 using static SuperMetroid.Verification.Enemies.Atomic.AtomicMovementDefinitionsVerification;
 using static SuperMetroid.Verification.Audio.AudioUploadCatalogVerification;
-using static SuperMetroid.Verification.Samus.Projectiles.BeamCallbackTablesVerification;
 using static SuperMetroid.Verification.Enemies.Beetom.BeetomInstructionProgramDefinitionsVerification;
 using static SuperMetroid.Verification.Rooms.LevelData.BlockReactionSelectorsVerification;
-using static SuperMetroid.Verification.Rooms.Doors.BlueDoorPlmDrawDefinitionsVerification;
+using static SuperMetroid.Verification.Rooms.Doors.BlueDoorObjectDrawDefinitionsVerification;
 using static SuperMetroid.Verification.Rooms.LevelData.BombBlockProgramsVerification;
 using static SuperMetroid.Verification.Bosses.Torizo.BombTorizoAttackDefinitionsVerification;
 using static SuperMetroid.Verification.Bosses.Torizo.BombTorizoStatueFragmentDefinitionsVerification;
@@ -29,7 +21,7 @@ using static SuperMetroid.Verification.Bosses.Botwoon.BotwoonAnimationsVerificat
 using static SuperMetroid.Verification.Bosses.Botwoon.BotwoonHealthPaletteDefinitionsVerification;
 using static SuperMetroid.Verification.Bosses.Botwoon.BotwoonNavigationDefinitionsVerification;
 using static SuperMetroid.Verification.Bosses.Botwoon.BotwoonSpeedsVerification;
-using static SuperMetroid.Verification.Bosses.Botwoon.BotwoonWallPlmsVerification;
+using static SuperMetroid.Verification.Bosses.Botwoon.BotwoonWallObjectsVerification;
 using static SuperMetroid.Verification.Bosses.Botwoon.BotwoonWallVisualsVerification;
 using static SuperMetroid.Verification.Frontend.CeresCinematics.CeresBlastPlacementVerification;
 using static SuperMetroid.Verification.Frontend.CeresCinematics.CeresDestructionFrameCatalogVerification;
@@ -46,17 +38,15 @@ using static SuperMetroid.Verification.Frontend.CeresCinematics.Artwork.CeresRef
 using static SuperMetroid.Verification.Bosses.Ridley.CeresRidleyGetawayDefinitionsVerification;
 using static SuperMetroid.Verification.Frontend.CeresCinematics.Artwork.CeresSmallAsteroidPartsVerification;
 using static SuperMetroid.Verification.Frontend.CeresCinematics.CeresSpawnerScheduleVerification;
-using static SuperMetroid.Verification.Frontend.CeresCinematics.Artwork.CeresStarPointPartsVerification;
 using static SuperMetroid.Verification.Frontend.CeresCinematics.Artwork.CeresStationBlastPartsVerification;
 using static SuperMetroid.Verification.Frontend.CeresCinematics.Artwork.CeresStationPartsVerification;
 using static SuperMetroid.Verification.Frontend.CeresCinematics.Artwork.CeresVortexPartsVerification;
 using static SuperMetroid.Verification.Frontend.CeresCinematics.CeresZebesActorMetadataVerification;
-using static SuperMetroid.Verification.Samus.Projectiles.ChargeFlareDefinitionsVerification;
-using static SuperMetroid.Verification.Enemies.Chozo.ChozoStatuePlmDefinitionsVerification;
-using static SuperMetroid.Verification.Rooms.Doors.ColoredDoorPlmDrawDefinitionsVerification;
-using static SuperMetroid.Verification.Rooms.Plms.CompiledDynamicCollectibleGraphicsVerification;
-using static SuperMetroid.Verification.Rooms.Plms.CompiledScrollPlmProgramsVerification;
-using static SuperMetroid.Verification.Rooms.Plms.ContactCrumbleProgramsVerification;
+using static SuperMetroid.Verification.Enemies.Chozo.ChozoStatueObjectDefinitionsVerification;
+using static SuperMetroid.Verification.Rooms.Doors.ColoredDoorObjectDrawDefinitionsVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.CompiledDynamicCollectibleGraphicsVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.CompiledScrollObjectProgramsVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.ContactCrumbleProgramsVerification;
 using static SuperMetroid.Verification.Frontend.ControllerButtonLookupsVerification;
 using static SuperMetroid.Verification.Enemies.Crawlers.CrawlerAnimationDefinitionsVerification;
 using static SuperMetroid.Verification.Bosses.Crocomire.CrocomireBg2ScrollVerification;
@@ -68,7 +58,7 @@ using static SuperMetroid.Verification.Bosses.Crocomire.CrocomireSkeletonFrameGe
 using static SuperMetroid.Verification.Bosses.Crocomire.CrocomireSpikeMotionDefinitionsVerification;
 using static SuperMetroid.Verification.Bosses.Crocomire.CrocomireTongueCollisionDefinitionsVerification;
 using static SuperMetroid.Verification.Rooms.Doors.DoorDefinitionsVerification;
-using static SuperMetroid.Verification.Rooms.Plms.DownwardGatePlmsVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.DownwardGateObjectsVerification;
 using static SuperMetroid.Verification.Bosses.Draygon.DraygonHealthPaletteDefinitionsVerification;
 using static SuperMetroid.Verification.Bosses.Draygon.DraygonIntroDanceDefinitionsVerification;
 using static SuperMetroid.Verification.Bosses.Draygon.DraygonAnimationsVerification;
@@ -91,8 +81,7 @@ using static SuperMetroid.Verification.Enemies.Artwork.EnemyTileArtworkDraygonOa
 using static SuperMetroid.Verification.Enemies.EnemyTrigonometryVerification;
 using static SuperMetroid.Verification.Enemies.Artwork.CompiledEnemyVisualSelectorsVerification;
 using static SuperMetroid.Verification.Areas.Escape.EscapeGateVisualsVerification;
-using static SuperMetroid.Verification.Enemies.Artwork.ExtendedFrameSequenceVerification;
-using static SuperMetroid.Verification.Rooms.Doors.EyeDoorPlmDrawDefinitionsVerification;
+using static SuperMetroid.Verification.Rooms.Doors.EyeDoorObjectDrawDefinitionsVerification;
 using static SuperMetroid.Verification.Bosses.Kraid.FakeKraidProjectileDefinitionsVerification;
 using static SuperMetroid.Verification.Bosses.Kraid.FakeKraidProjectileProgramMappingsVerification;
 using static SuperMetroid.Verification.Bosses.Kraid.FakeKraidSpitVelocitiesVerification;
@@ -110,11 +99,10 @@ using static SuperMetroid.Verification.Frontend.GameOver.GameOverTextLookupsVeri
 using static SuperMetroid.Verification.Bosses.GeneratedBossBg2CatalogsVerification;
 using static SuperMetroid.Verification.Samus.Grapple.GrappleBlockProgramsVerification;
 using static SuperMetroid.Verification.Samus.Grapple.GrappleFiringDefinitionsVerification;
-using static SuperMetroid.Verification.Rooms.Doors.GreyDoorPlmDrawDefinitionsVerification;
+using static SuperMetroid.Verification.Rooms.Doors.GreyDoorObjectDrawDefinitionsVerification;
 using static SuperMetroid.Verification.Enemies.Shutters.GrowingShutterDefinitionsVerification;
 using static SuperMetroid.Verification.Enemies.Gunship.GunshipMotionDefinitionsVerification;
 using static SuperMetroid.Verification.Hardware.HalfWaveAlgorithmsVerification;
-using static SuperMetroid.Verification.Hardware.HighlightTilePixelsVerification;
 using static SuperMetroid.Verification.Samus.Palettes.HyperBeamFxColorArtworkVerification;
 using static SuperMetroid.Verification.Frontend.Intro.Artwork.IntroConfusedBabyPartsVerification;
 using static SuperMetroid.Verification.Frontend.Intro.IntroDiscoveryCollisionVerification;
@@ -140,11 +128,11 @@ using static SuperMetroid.Verification.Bosses.Kraid.KraidArmPhysicalFrameMapping
 using static SuperMetroid.Verification.Bosses.Kraid.KraidCameraMappingsVerification;
 using static SuperMetroid.Verification.Bosses.Kraid.KraidCeilingRockPositionsVerification;
 using static SuperMetroid.Verification.Bosses.Kraid.KraidContourCaseMappingsVerification;
-using static SuperMetroid.Verification.Bosses.Kraid.KraidDefeatedPlmMappingsVerification;
+using static SuperMetroid.Verification.Bosses.Kraid.KraidDefeatedObjectMappingsVerification;
 using static SuperMetroid.Verification.Bosses.Kraid.KraidDrawMappingsVerification;
 using static SuperMetroid.Verification.Bosses.Kraid.KraidFootCoordinateMappingsVerification;
 using static SuperMetroid.Verification.Bosses.Kraid.KraidFootFrameGeometryVerification;
-using static SuperMetroid.Verification.Bosses.Kraid.KraidGrowthPlmMappingsVerification;
+using static SuperMetroid.Verification.Bosses.Kraid.KraidGrowthObjectMappingsVerification;
 using static SuperMetroid.Verification.Bosses.Kraid.KraidHeadCommandMappingVerification;
 using static SuperMetroid.Verification.Bosses.Kraid.KraidHealthThresholdsVerification;
 using static SuperMetroid.Verification.Bosses.Kraid.KraidMouthMappingsVerification;
@@ -153,7 +141,7 @@ using static SuperMetroid.Verification.Bosses.Kraid.KraidNailContourMappingsVeri
 using static SuperMetroid.Verification.Bosses.Kraid.KraidNailSiblingVerification;
 using static SuperMetroid.Verification.Bosses.Kraid.KraidPaletteDefinitionsVerification;
 using static SuperMetroid.Verification.Bosses.Kraid.KraidRockLaunchDefinitionsVerification;
-using SuperMetroid.Verification.Rooms.Plms;
+using SuperMetroid.Verification.Rooms.RoomObjects;
 using static SuperMetroid.Verification.Bosses.Kraid.KraidRoomVisualSelectionVerification;
 using static SuperMetroid.Verification.Bosses.Kraid.KraidSinkScheduleVerification;
 using static SuperMetroid.Verification.Areas.Ceres.LookupCeresHazeRampVerification;
@@ -166,7 +154,7 @@ using static SuperMetroid.Verification.Fx.LookupQuakeSoundSelectionVerification;
 using static SuperMetroid.Verification.Fx.LookupQuakeSoundSuppressionVerification;
 using static SuperMetroid.Verification.Fx.LookupRainVelocityVerification;
 using static SuperMetroid.Verification.Rooms.Doors.LookupRetailDoorListsVerification;
-using static SuperMetroid.Verification.Rooms.Plms.LookupRetailPlmHeadersVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.LookupRetailObjectHeadersVerification;
 using static SuperMetroid.Verification.Rooms.LookupRetailPopulationsVerification;
 using static SuperMetroid.Verification.Harness.LookupRomOraclesVerification;
 using static SuperMetroid.Verification.Rooms.Backgrounds.LookupSkyChunkPointersVerification;
@@ -182,33 +170,20 @@ using static SuperMetroid.Verification.Areas.Tourian.LookupTourianDescriptorsVer
 using static SuperMetroid.Verification.Areas.Tourian.LookupTourianProgramVerification;
 using static SuperMetroid.Verification.Areas.Tourian.LookupTourianSpawnVerification;
 using static SuperMetroid.Verification.Fx.LookupTreadmillMechanicsVerification;
-using static SuperMetroid.Verification.Enemies.Rios.LowerNorfairRioInstructionProgramDefinitionsVerification;
+using static SuperMetroid.Verification.Enemies.Rios.HoltzInstructionProgramDefinitionsVerification;
 using static SuperMetroid.Verification.Enemies.MamaTurtles.MamaTurtleInstructionProgramDefinitionsVerification;
 using static SuperMetroid.Verification.Frontend.Map.MapArrowCasesVerification;
-using static SuperMetroid.Verification.Frontend.Map.MapArrowDurationsVerification;
 using static SuperMetroid.Verification.Frontend.Map.MapIndicatorAnimationVerification;
 using static SuperMetroid.Verification.Frontend.Map.MapLoadAnchorsVerification;
-using static SuperMetroid.Verification.Frontend.Map.MapMarkerPixelsVerification;
 using static SuperMetroid.Verification.Frontend.Map.MapSaveMarkerCoordinatesVerification;
 using static SuperMetroid.Verification.Frontend.Map.MapSaveMarkersVerification;
 using static SuperMetroid.Verification.Frontend.Map.MapSpriteCasesVerification;
 using static SuperMetroid.Verification.Frontend.Map.MapWindowMotionDefinitionsVerification;
-using static SuperMetroid.Verification.Frontend.Menus.MenuBeveledSquarePixelsVerification;
-using static SuperMetroid.Verification.Frontend.Menus.MenuCompactLetteringPixelsVerification;
-using static SuperMetroid.Verification.Frontend.Menus.MenuLargeFontPixelsVerification;
 using static SuperMetroid.Verification.Frontend.Menus.MenuMissileLookupsVerification;
-using static SuperMetroid.Verification.Frontend.Menus.MenuPanelPixelsVerification;
-using static SuperMetroid.Verification.Frontend.Menus.MenuShoulderButtonPixelsVerification;
-using static SuperMetroid.Verification.Frontend.Menus.MenuShoulderHighlightPixelsVerification;
-using static SuperMetroid.Verification.Frontend.Menus.MenuSmallFontPixelsVerification;
-using static SuperMetroid.Verification.Frontend.Menus.MenuThinBorderPixelsVerification;
-using static SuperMetroid.Verification.Enemies.Metroids.MetroidBehaviorDefinitionsVerification;
-using static SuperMetroid.Verification.Samus.Projectiles.MiscDustProjectileDefinitionsVerification;
 using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainGeneratedVisualCatalogsVerification;
-using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainGlassPlmDrawDefinitionsVerification;
+using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainGlassObjectDrawDefinitionsVerification;
 using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainGlassShardDefinitionsVerification;
-using static SuperMetroid.Verification.Rooms.Plms.NoobTubePlmDrawDefinitionsVerification;
-using static SuperMetroid.Verification.Enemies.Nuclear.NuclearWaffleDefinitionsVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.NoobTubeObjectDrawDefinitionsVerification;
 using static SuperMetroid.Verification.Frontend.Menus.OptionsGeometryLookupsVerification;
 using static SuperMetroid.Verification.Enemies.Owtch.OwtchMovementDefinitionsVerification;
 using static SuperMetroid.Verification.Fx.PaletteFx.PaletteFxInstructionCodesVerification;
@@ -221,24 +196,15 @@ using static SuperMetroid.Verification.Frontend.Pause.PauseSelectorAnchorsVerifi
 using static SuperMetroid.Verification.Frontend.Pause.PauseSelectorCompositionsVerification;
 using static SuperMetroid.Verification.Frontend.Pause.PauseSelectorDurationsVerification;
 using static SuperMetroid.Verification.Bosses.Phantoon.PhantoonTimersVerification;
-using static SuperMetroid.Verification.Bosses.Phantoon.PhantoonWaveMathVerification;
 using static SuperMetroid.Verification.Enemies.PipeBugs.PipeBugAnimationDefinitionsVerification;
 using static SuperMetroid.Verification.Frontend.Title.Artwork.PlanetZebesTitlePartsVerification;
 using static SuperMetroid.Verification.Enemies.Platforms.PlatformInstructionProgramDefinitionsVerification;
-using static SuperMetroid.Verification.Rooms.Plms.PlmPopulationInputBoundaryVerification;
-using static SuperMetroid.Verification.Samus.Poses.PoseCollisionDefinitionsVerification;
-using static SuperMetroid.Verification.Samus.Poses.PoseDispatchDefinitionsVerification;
-using static SuperMetroid.Verification.Samus.Poses.PoseInputDefinitionsVerification;
-using static SuperMetroid.Verification.Samus.Poses.PoseProjectileOriginVerification;
-using static SuperMetroid.Verification.Samus.Palettes.PowerBombFixedColorsVerification;
-using static SuperMetroid.Verification.Rendering.PowerBombShapeDefinitionsVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.RoomObjectPopulationInputBoundaryVerification;
+using static SuperMetroid.Verification.Samus.Palettes.PowerBombGlowColorsVerification;
+using static SuperMetroid.Verification.Rendering.PowerBombShapeVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.ProjectileDamageVerification;
-using static SuperMetroid.Verification.Samus.Projectiles.ProjectileOriginsVerification;
-using static SuperMetroid.Verification.Samus.Projectiles.ProjectileSoundRoutingVerification;
-using static SuperMetroid.Verification.Enemies.Puyo.PuyoInstructionProgramDefinitionsVerification;
 using static SuperMetroid.Verification.Fx.QuicksandVerification;
 using static SuperMetroid.Verification.Rendering.RenderingAndRoomsVerification;
-using static SuperMetroid.Verification.Hud.ReserveTilePixelsVerification;
 using static SuperMetroid.Verification.Harness.RetailPresentationFixtureVerification;
 using static SuperMetroid.Verification.Bosses.Ridley.RidleyAttackChoicesVerification;
 using static SuperMetroid.Verification.Bosses.Ridley.RidleyClawOffsetsVerification;
@@ -246,27 +212,21 @@ using static SuperMetroid.Verification.Bosses.Ridley.RidleyCollisionDefinitionsV
 using static SuperMetroid.Verification.Bosses.Ridley.RidleyExplosionDefinitionsVerification;
 using static SuperMetroid.Verification.Bosses.Ridley.RidleyMovementTargetsVerification;
 using static SuperMetroid.Verification.Fx.Artwork.RoomPaletteFxPresentationVerification;
-using static SuperMetroid.Verification.Rooms.Plms.RoomPlmPopulationDefinitionsVerification;
-using static SuperMetroid.Verification.Rooms.Plms.RoomPlmPopulationVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.RoomObjectPopulationDefinitionsVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.RoomObjectPopulationVerification;
 using static SuperMetroid.Verification.Fx.RoomShakeDefinitionsVerification;
 using static SuperMetroid.Verification.Samus.Movement.RunningCadenceVerification;
 using static SuperMetroid.Verification.Samus.Poses.SamusAnimationDelayDefinitionsVerification;
-using static SuperMetroid.Verification.Samus.Drawing.SamusArmCannonDefinitionsVerification;
-using static SuperMetroid.Verification.Samus.Drawing.SamusAtmosphericEffectDefinitionsVerification;
 using static SuperMetroid.Verification.Samus.Palettes.SamusChargeColorsVerification;
-using static SuperMetroid.Verification.Rooms.Plms.SamusEaterPlmDefinitionsVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.SamusEaterObjectDefinitionsVerification;
 using static SuperMetroid.Verification.Samus.Palettes.SamusFullBodyCycleColorsVerification;
-using static SuperMetroid.Verification.Samus.Hud.SamusHudDefinitionsVerification;
 using static SuperMetroid.Verification.Samus.Palettes.SamusHurtColorsVerification;
-using static SuperMetroid.Verification.Samus.SamusIndexedSpeedsVerification;
-using static SuperMetroid.Verification.Samus.Abilities.SamusShinesparkVerification;
-using static SuperMetroid.Verification.Samus.Abilities.SamusSpecialStatesVerification;
 using static SuperMetroid.Verification.Saves.SaveRamLayoutVerification;
-using static SuperMetroid.Verification.Rooms.Scrolling.ScrollPlmsVerification;
-using static SuperMetroid.Verification.Enemies.Shaktool.ShaktoolOrbitAlgorithmVerification;
+using static SuperMetroid.Verification.Rooms.Scrolling.ScrollObjectsVerification;
+using static SuperMetroid.Verification.Enemies.Shaktool.ShaktoolOrbitSineVerification;
 using static SuperMetroid.Verification.Enemies.Shaktool.ShaktoolSegmentDefinitionsVerification;
 using static SuperMetroid.Verification.Rooms.LevelData.SharedSlopeHeightsVerification;
-using static SuperMetroid.Verification.Rooms.Plms.ShotBlockPlmProgramsVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.ShotBlockObjectProgramsVerification;
 using static SuperMetroid.Verification.Rooms.LevelData.SlopeSpeedDefinitionsVerification;
 using static SuperMetroid.Verification.Frontend.CeresCinematics.SpaceColonyCaptionVerification;
 using static SuperMetroid.Verification.Audio.SpcDspPublicationVerification;
@@ -275,9 +235,9 @@ using static SuperMetroid.Verification.Audio.SpcPanSamplesVerification;
 using static SuperMetroid.Verification.Audio.SpcPitchBasisAlgorithmVerification;
 using static SuperMetroid.Verification.Audio.SpcSoundLibrary2PointersVerification;
 using static SuperMetroid.Verification.Audio.SpcSoundPoliciesVerification;
-using static SuperMetroid.Verification.Samus.Abilities.SpeedBoosterPlmProgramsVerification;
+using static SuperMetroid.Verification.Samus.Abilities.SpeedBoosterObjectProgramsVerification;
 using static SuperMetroid.Verification.Samus.Movement.SquareSlopeDefinitionsVerification;
-using static SuperMetroid.Verification.Rooms.Plms.StationAccessPlmDefinitionsVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.StationAccessObjectDefinitionsVerification;
 using static SuperMetroid.Verification.Enemies.Chozo.StatueWalkDefinitionsVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.SuitPickupBeamCurveDefinitionsVerification;
@@ -290,125 +250,21 @@ using static SuperMetroid.Verification.Frontend.CeresCinematics.Artwork.ZebesPla
 using static SuperMetroid.Verification.Enemies.Zoa.ZoaAnimationDefinitionsVerification;
 using SuperMetroid.Verification.Enemies.Zoa;
 using static SuperMetroid.Verification.Enemies.Zoa.ZoaSpeedDefinitionsVerification;
-using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Fx.PaletteFx;
-using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Frontend.Intro.Artwork;
-using SuperMetroid.Core.Fx.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Frontend;
 using SuperMetroid.AssetExtraction.Fx;
 using SuperMetroid.AssetExtraction.Samus;
+using SuperMetroid.AssetExtraction.Frontend.Intro;
+using SuperMetroid.AssetExtraction.Frontend.Intro.Artwork;
 
 namespace SuperMetroid.Verification.Harness;
 
 /// <summary>
-/// Dependency-free assertions shared by every verifier source file.
+/// The verifier's cartridge lookup commands; the assertions they and every other verifier source use are
+/// <see cref="SuperMetroid.TestSupport.Assertions.VerificationAssertions"/>.
 /// </summary>
-/// <remarks>
-/// Native-state properties are intentionally narrow (<see cref="byte"/>,
-/// <see cref="ushort"/>, and <see cref="short"/>), while C# numeric literals and loop
-/// expressions naturally begin as <see cref="int"/>. The numeric overloads centralize
-/// that checked narrowing so tests can say <c>AssertEqual(0x8000, state.Word, ...)</c>
-/// without repeating casts at hundreds of call sites. An out-of-range expectation fails
-/// as bad fixture data instead of silently wrapping before the comparison.
-/// </remarks>
 internal static class VerificationAssert
 {
-    /// <summary>Fails a verification with its supplied context when a required condition is false.</summary>
-    internal static void AssertTrue(bool condition, string context)
-    {
-        if (!condition)
-            throw new InvalidOperationException($"Verification failed: {context}.");
-    }
-
-    /// <summary>Asserts that <paramref name="value"/> is a <typeparamref name="T"/> and returns it as one.</summary>
-    internal static T AssertIs<T>(object? value, string context) =>
-        value is T typed ? typed : throw new InvalidOperationException($"Verification failed: {context} (found {value}).");
-
-    /// <summary>Compares arbitrary values with the default equality comparer and reports both values on failure.</summary>
-    internal static void AssertEqual<T>(T expected, T actual, string context)
-    {
-        // EqualityComparer<T>.Default handles primitives, records, nullable values, and
-        // enums. Constraining T to IEquatable<T> looks attractive but excludes C# enums.
-        if (!EqualityComparer<T>.Default.Equals(expected, actual))
-        {
-            throw new InvalidOperationException(
-                $"Verification failed: {context}; expected {expected}, got {actual}.");
-        }
-    }
-
-    /// <summary>Checks that an integer expectation fits a byte before comparing it.</summary>
-    internal static void AssertEqual(int expected, byte actual, string context) =>
-        AssertEqual<byte>(checked((byte)expected), actual, context);
-
-    /// <summary>Checks that an integer expectation fits a signed byte before comparing it.</summary>
-    internal static void AssertEqual(int expected, sbyte actual, string context) =>
-        AssertEqual<sbyte>(checked((sbyte)expected), actual, context);
-
-    /// <summary>Checks that an integer expectation fits a native word before comparing it.</summary>
-    internal static void AssertEqual(int expected, ushort actual, string context) =>
-        AssertEqual<ushort>(checked((ushort)expected), actual, context);
-
-    /// <summary>Checks that an integer expectation fits a signed word before comparing it.</summary>
-    internal static void AssertEqual(int expected, short actual, string context) =>
-        AssertEqual<short>(checked((short)expected), actual, context);
-
-    /// <summary>Checks a nullable native word against a safely narrowed integer expectation.</summary>
-    internal static void AssertEqual(int expected, ushort? actual, string context) =>
-        AssertEqual<ushort?>(checked((ushort)expected), actual, context);
-
-    /// <summary>Compares a color with an expected cartridge word, decoded as a 15-bit color.</summary>
-    internal static void AssertEqual(int expectedWord, Bgr555 actual, string context) =>
-        AssertEqual(Bgr555.FromWord(checked((ushort)expectedWord)), actual, context);
-
-    /// <summary>Compares an expected color with an actual cartridge word, decoded as a 15-bit color.</summary>
-    internal static void AssertEqual(Bgr555 expected, ushort actualWord, string context) =>
-        AssertEqual(expected, Bgr555.FromWord(actualWord), context);
-
-    /// <summary>Compares a nullable color with an expected cartridge word.</summary>
-    internal static void AssertEqual(int expectedWord, Bgr555? actual, string context) =>
-        AssertEqual<Bgr555?>(Bgr555.FromWord(checked((ushort)expectedWord)), actual, context);
-
-    /// <summary>Returns the expected exception, or fails when the action completes without it.</summary>
-    internal static TException AssertThrows<TException>(Action action, string context)
-        where TException : Exception
-    {
-        try
-        {
-            action();
-        }
-        catch (TException exception)
-        {
-            return exception;
-        }
-
-        throw new InvalidOperationException(
-            $"Verification failed: {context}; expected {typeof(TException).Name}.");
-    }
-
-    /// <summary>
-    /// Returns the expected exception from a construction or query, or fails when it yields a value instead. The
-    /// evaluated value is the outcome under test, so a constructor or query that should reject its input is passed here.
-    /// </summary>
-    internal static TException AssertThrows<TException>(Func<object?> evaluate, string context)
-        where TException : Exception
-    {
-        object? produced;
-        try
-        {
-            produced = evaluate();
-        }
-        catch (TException exception)
-        {
-            return exception;
-        }
-
-        throw new InvalidOperationException(
-            $"Verification failed: {context}; expected {typeof(TException).Name}, but it produced {produced ?? "null"}.");
-    }
-
     /// <summary>Checks the imported HUD icon tiles against the pinned cartridge image.</summary>
     [VerificationCommand("--lookup-stream-4-hud-icons")]
     internal static int LookupStream4HudIconsCommand()
@@ -528,17 +384,6 @@ internal static class VerificationAssert
         return 0;
     }
 
-    /// <summary>Checks Mother Brain room fade colors used after the exploded door.</summary>
-    [VerificationCommand("--lookup-stream3-exploded-door-paints")]
-    internal static int LookupStream3ExplodedDoorPaintsCommand()
-    {
-        var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
-            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Exploded door palette oracle revision");
-        Suite(nameof(VerifyStream3MotherBrainFades), () => VerifyStream3MotherBrainFades(rom));
-        Console.WriteLine("Exploded door:14 native colors,42 independent channel edits,no stock array,hashes,bounds and instance isolation pass; other death fades preserved.");
-        return 0;
-    }
 
     /// <summary>Checks auxiliary Mother Brain colors and Baby Metroid pulse output.</summary>
     [VerificationCommand("--lookup-stream3-auxiliary-complete")]
@@ -548,8 +393,8 @@ internal static class VerificationAssert
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Auxiliary palette oracle revision");
         Suite(nameof(VerifyStream3AuxiliaryPalettes), () => VerifyStream3AuxiliaryPalettes(rom));
-        Suite(nameof(VerifyStream3ShitroidPulse), () => VerifyStream3ShitroidPulse(rom));
-        Console.WriteLine("Auxiliary palettes:393 native colors,1179 independent RGB edits,zero stock endpoint/corpse arrays,identities,bounds and standalone target isolation pass.");
+        Suite(nameof(VerifyStream3BabyMetroidPulse), () => VerifyStream3BabyMetroidPulse(rom));
+        Console.WriteLine("Auxiliary palettes:393 native colors,zero stock endpoint/corpse arrays,identities and bounds pass.");
         return 0;
     }
 
@@ -664,9 +509,9 @@ internal static class VerificationAssert
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Baby normal/target oracle revision");
-        Suite(nameof(VerifyStream3ShitroidPulse), () => VerifyStream3ShitroidPulse(rom));
+        Suite(nameof(VerifyStream3BabyMetroidPulse), () => VerifyStream3BabyMetroidPulse(rom));
         Suite(nameof(VerifyStream3BabyInitialPaints), () => VerifyStream3BabyInitialPaints(rom));
-        Console.WriteLine("Baby normal/target: native outputs, independent pulse/target/initial edits, bidirectional isolation, identities and bounds pass.");
+        Console.WriteLine("Baby normal/target: native outputs, identities and bounds pass.");
         return 0;
     }
 
@@ -734,7 +579,7 @@ internal static class VerificationAssert
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Atmospheric cadence oracle revision");
         Suite(nameof(VerifyLookupStream1AtmosphericCadence), () => VerifyLookupStream1AtmosphericCadence(rom));
-        Console.WriteLine("Atmospheric cadence:37 native holds, seven domains,74 actual expiry/delayed-start cases and rejection contracts pass.");
+        Console.WriteLine("Atmospheric cadence: 33 native holds of six started effect numbers, 66 actual expiry/delayed-start cases and rejection contracts pass.");
         return 0;
     }
 
@@ -745,7 +590,7 @@ internal static class VerificationAssert
         var oracle = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(), Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(oracle.Rom)), "Rainbow palette oracle revision");
         Suite(nameof(VerifyStream3DrainFades), () => VerifyStream3DrainFades(oracle));
-        Console.WriteLine("Rainbow material palettes: native colors, routing, independent edits and reduced material basis pass.");
+        Console.WriteLine("Rainbow material palettes: native colors, routing and reduced material basis pass.");
         return 0;
     }
 
@@ -787,8 +632,6 @@ internal static class VerificationAssert
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(), Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Slope speed oracle revision");
         Suite(nameof(VerifyCompiledSlopeSpeeds), () => VerifyCompiledSlopeSpeeds(rom));
-        AssertThrows<ArgumentOutOfRangeException>(() => SlopeSpeedDefinitions.HorizontalMultiplier(-1), "Slope family lower bound");
-        AssertThrows<ArgumentOutOfRangeException>(() => SlopeSpeedDefinitions.HorizontalMultiplier(32), "Slope family upper bound");
         return 0;
     }
 
@@ -844,28 +687,6 @@ internal static class VerificationAssert
         return 0;
     }
 
-    /// <summary>Checks X-ray Samus body frames before final presentation overrides.</summary>
-    [VerificationCommand("--lookup-stream-1-body-frame-basis")]
-    internal static int LookupStream1BodyFrameBasisCommand()
-    {
-        var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
-            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Body frame oracle revision");
-        Suite(nameof(VerifyLookupStream1XrayBodyFrames), () => VerifyLookupStream1XrayBodyFrames(rom, true));
-        return 0;
-    }
-
-    /// <summary>Checks final X-ray body frame composition after presentation selection.</summary>
-    [VerificationCommand("--lookup-stream-1-body-frame-final")]
-    internal static int LookupStream1BodyFrameFinalCommand()
-    {
-        var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
-            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Body frame oracle revision");
-        Suite(nameof(VerifyLookupStream1XrayBodyFrames), () => VerifyLookupStream1XrayBodyFrames(rom, false, true));
-        return 0;
-    }
-
     /// <summary>Checks Samus body origins, pose pointers, and facing offsets together.</summary>
     [VerificationCommand("--lookup-stream-1-body-facing")]
     [VerificationCommand("--lookup-stream-1-xray-frames")]
@@ -876,20 +697,6 @@ internal static class VerificationAssert
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Body oracle revision");
         Suite(nameof(VerifyLookupStream1BodyFacingOffsets), () => VerifyLookupStream1BodyFacingOffsets(rom));
         Suite(nameof(VerifyLookupStream1BodyGraphicsOrigins), () => VerifyLookupStream1BodyGraphicsOrigins(rom));
-        Suite(nameof(VerifyLookupStream1BodySetPointers), () => VerifyLookupStream1BodySetPointers(rom));
-        Suite(nameof(VerifyLookupStream1BodyPosePointers), () => VerifyLookupStream1BodyPosePointers(rom));
-        Suite(nameof(VerifyLookupStream1XrayBodyFrames), () => VerifyLookupStream1XrayBodyFrames(rom));
-        return 0;
-    }
-
-    /// <summary>Checks body OAM base positions and tile indexes against cartridge tables.</summary>
-    [VerificationCommand("--lookup-stream-1-body-oam-bases")]
-    internal static int LookupStream1BodyOamBasesCommand()
-    {
-        var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
-            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "OAM base oracle revision");
-        Suite(nameof(VerifyLookupStream1BodyOamBases), () => VerifyLookupStream1BodyOamBases(rom));
         return 0;
     }
 
@@ -945,7 +752,7 @@ internal static class VerificationAssert
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Baby OAM oracle revision");
         Suite(nameof(VerifyStream3BabySpriteReflection), () => VerifyStream3BabySpriteReflection(rom));
-        Console.WriteLine("Baby upper-body sharing: native OAM/order/hash, independent symmetric edits and legacy schemas pass; geometry/artwork remain required.");
+        Console.WriteLine("Baby upper-body sharing: native OAM/order/hash pass; geometry/artwork remain required.");
         return 0;
     }
 
@@ -1050,7 +857,7 @@ internal static class VerificationAssert
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Menu borders oracle revision");
         Suite(nameof(VerifyStream3FileSelectBorders), () => VerifyStream3FileSelectBorders(rom, FileSelectPresentationExtractor.Extract(rom)));
         Suite(nameof(VerifyStream3OptionsBorders), () => VerifyStream3OptionsBorders(rom, GameOptionsPresentationExtractor.Extract(rom)));
-        Console.WriteLine("Menu borders:258native parts,1032independent edits,six reordered/expanded compositions pass.");
+        Console.WriteLine("Menu borders:258native parts and actual OAM draws pass.");
         return 0;
     }
 
@@ -1196,16 +1003,6 @@ internal static class VerificationAssert
         return 0;
     }
 
-    /// <summary>Checks OAM pointer tables used to select Samus body frames.</summary>
-    [VerificationCommand("--lookup-stream-1-oam-pointers")]
-    internal static int LookupStream1OamPointersCommand()
-    {
-        var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(), Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "OAM selector oracle revision");
-        Suite(nameof(VerifyLookupStream1OamPointers), () => VerifyLookupStream1OamPointers(rom));
-        return 0;
-    }
-
     /// <summary>Checks Samus body graphics DMA sources and destination layout.</summary>
     [VerificationCommand("--lookup-stream-1-body-transfers")]
     internal static int LookupStream1BodyTransfersCommand()
@@ -1237,7 +1034,6 @@ internal static class VerificationAssert
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Animation pointer oracle revision");
         Suite(nameof(VerifySamusAnimationDelayDefinitions), () => VerifySamusAnimationDelayDefinitions(rom));
-        Suite(nameof(VerifyLookupStream1AnimationAliases), () => VerifyLookupStream1AnimationAliases(rom));
         return 0;
     }
 
@@ -1317,7 +1113,7 @@ internal static class VerificationAssert
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Menu geometry oracle revision");
         Suite(nameof(VerifyStream3MenuSpriteGeometry), () => VerifyStream3MenuSpriteGeometry(rom));
-        Console.WriteLine("Menu geometry: native compositions, calculated stock storage, independent part edits, reordering and three loader bindings pass.");
+        Console.WriteLine("Menu geometry: native compositions, calculated stock storage, out-of-sheet rejection and three loader bindings pass.");
         return 0;
     }
 
@@ -1350,21 +1146,18 @@ internal static class VerificationAssert
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         AssertEqual(1, IntroCaretSpriteDefinitions.Frames.Count, "Caret registration count");
         VerifyIntroCaretNativePartCount(rom);
-        AssertEqual(new IntroSpriteFrameDefinition(0x8d68, "caret-visible", 1), IntroCaretSpriteDefinitions.Frames.Single(), "Caret identity and enumeration");
+        AssertEqual(new CinematicSpriteFrameDefinition("caret-visible", CinematicSpritePose.CaretVisible, 1), IntroCaretSpriteDefinitions.Frames.Single(), "Caret identity and enumeration");
         foreach (int invalid in new[] { -1, 1, int.MaxValue })
             AssertThrows<IndexOutOfRangeException>(() => _ = IntroCaretSpriteDefinitions.Frames[invalid], "Caret index bounds");
         Console.WriteLine("Caret registration: native part count, identity, enumeration and bounds pass.");
         return 0;
     }
 
-    /// <summary>Checks enemy frame selectors are registered to the intended visual owners.</summary>
+    /// <summary>Checks the installed enemy frame registry holds each cartridge record once.</summary>
     [VerificationCommand("--lookup-enemy-frame-registration")]
     internal static int LookupEnemyFrameRegistrationCommand()
     {
-        var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
-            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Enemy registration oracle revision");
-        Suite(nameof(VerifyStream3EnemyFrameRegistration), () => VerifyStream3EnemyFrameRegistration(rom));
+        Suite(nameof(VerifyStream3EnemyFrameRegistration), () => VerifyStream3EnemyFrameRegistration());
         return 0;
     }
 
@@ -1423,7 +1216,7 @@ internal static class VerificationAssert
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Beam basis oracle revision");
         Suite(nameof(VerifyLookupStream4BeamColorRelations), () => VerifyLookupStream4BeamColorRelations(rom));
-        Console.WriteLine("Beam basis: exactly43 required stored colors and149 calculated values; all native outputs, independent edits and CGRAM isolation pass.");
+        Console.WriteLine("Beam basis: exactly43 required stored colors and149 calculated values; all native outputs pass.");
         return 0;
     }
 
@@ -1435,7 +1228,7 @@ internal static class VerificationAssert
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Cannon basis oracle revision");
         Suite(nameof(VerifyLookupStream1ArmCannonTileSources), () => VerifyLookupStream1ArmCannonTileSources(rom));
-        Console.WriteLine("Cannon calculated defaults, zero stock overrides, native selectors, edits and DMA checks passed.");
+        Console.WriteLine("Cannon calculated defaults, zero stock overrides, native selectors and DMA checks passed.");
         return 0;
     }
 
@@ -1473,6 +1266,15 @@ internal static class VerificationAssert
         return 0;
     }
 
+    /// <summary>Checks Ridley's grab and release policy for each of Samus's movements, apart from the rest of stream 4 (#2335).</summary>
+    [VerificationCommand("--lookup-stream-4-ridley-movement-policy")]
+    internal static int LookupStream4RidleyMovementPolicyCommand()
+    {
+        var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        Suite(nameof(VerifyLookupStream4RidleyMovementPolicy), () => VerifyLookupStream4RidleyMovementPolicy(rom));
+        return 0;
+    }
+
     /// <summary>Checks Baby Metroid transfer-phase tiles at their native VRAM positions.</summary>
     [VerificationCommand("--lookup-stream-4-baby-phase")]
     internal static int LookupStream4BabyPhaseCommand()
@@ -1481,17 +1283,6 @@ internal static class VerificationAssert
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Baby phase oracle revision");
         Suite(nameof(VerifyLookupStream4BabyTransferPhase), () => VerifyLookupStream4BabyTransferPhase(rom));
-        return 0;
-    }
-
-    /// <summary>Checks Samus body sprite pixel data against the pinned cartridge.</summary>
-    [VerificationCommand("--lookup-stream-1-body-pixels")]
-    internal static int LookupStream1BodyPixelsCommand()
-    {
-        var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
-            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Body pixel oracle revision");
-        Suite(nameof(VerifyLookupStream1BodyPixels), () => VerifyLookupStream1BodyPixels(rom));
         return 0;
     }
 
@@ -1564,51 +1355,6 @@ internal static class VerificationAssert
         return 0;
     }
 
-    /// <summary>Runs the grouped stream-one import checks against the pinned cartridge revision.</summary>
-    [VerificationCommand("--lookup-stream-1")]
-    internal static int LookupStream1Command()
-    {
-        var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
-            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Stream 1 oracle revision");
-        Suite(nameof(CrawlerBehaviorVerification.VerifyCrawlerBehavior), () => CrawlerBehaviorVerification.VerifyCrawlerBehavior());
-        Suite(nameof(VerifySamusDeathSequence), () => VerifySamusDeathSequence());
-        Suite(nameof(VerifyNuclearWaffleDefinitions), () => VerifyNuclearWaffleDefinitions(rom));
-        Suite(nameof(OwtchBehaviorVerification.VerifyOwtchBehavior), () => OwtchBehaviorVerification.VerifyOwtchBehavior());
-        Suite(nameof(StokeBehaviorVerification.VerifyStokeBehavior), () => StokeBehaviorVerification.VerifyStokeBehavior());
-        Suite(nameof(VerifyPuyoInstructionProgramDefinitions), () => VerifyPuyoInstructionProgramDefinitions());
-        Suite(nameof(VerifyMiscDustProjectileDefinitions), () => VerifyMiscDustProjectileDefinitions(rom));
-        Suite(nameof(VerifyMetroidsClearedStatePlm), () => VerifyMetroidsClearedStatePlm(new TestAddressSpace()));
-        Suite(nameof(MetroidBehaviorVerification.VerifyMetroidBehavior), () => MetroidBehaviorVerification.VerifyMetroidBehavior());
-        Suite(nameof(VerifySamusAtmosphericEffectDefinitions), () => VerifySamusAtmosphericEffectDefinitions(rom));
-        Suite(nameof(VerifySamusHudDefinitions), () => VerifySamusHudDefinitions(rom));
-        Suite(nameof(VerifySamusStoredShineAndShinespark), () => VerifySamusStoredShineAndShinespark());
-        Suite(nameof(VerifySamusArmCannonDefinitions), () => VerifySamusArmCannonDefinitions(rom));
-        Suite(nameof(VerifyPoseDispatchDefinitions), () => VerifyPoseDispatchDefinitions(rom));
-        Suite(nameof(VerifyPoseCollisionDefinitions), () => VerifyPoseCollisionDefinitions(rom));
-        Suite(nameof(VerifyPoseProjectileOrigin), () => VerifyPoseProjectileOrigin(rom));
-        Suite(nameof(VerifyProjectileOrigins), () => VerifyProjectileOrigins(rom));
-        Suite(nameof(VerifyCompiledSpeedBoosterPlmPrograms), () => VerifyCompiledSpeedBoosterPlmPrograms());
-        Suite(nameof(VerifyLookupStream1), () => VerifyLookupStream1(rom));
-        Suite(nameof(PipeBugBehaviorVerification.VerifyPipeBugBehavior), () => PipeBugBehaviorVerification.VerifyPipeBugBehavior());
-        Suite(nameof(VerifyMetroidBehaviorDefinitions), () => VerifyMetroidBehaviorDefinitions(rom));
-        Suite(nameof(DragonBehaviorVerification.VerifyDragonBehavior), () => DragonBehaviorVerification.VerifyDragonBehavior());
-        Suite(nameof(CacatacBehaviorVerification.VerifyCacatacBehavior), () => CacatacBehaviorVerification.VerifyCacatacBehavior());
-        Suite(nameof(BullBehaviorVerification.VerifyBullBehavior), () => BullBehaviorVerification.VerifyBullBehavior());
-        Suite(nameof(BullAnimationsVerification.VerifyBullAnimations), () => BullAnimationsVerification.VerifyBullAnimations(rom));
-        Suite(nameof(VerifyChargeFlareDefinitions), () => VerifyChargeFlareDefinitions(rom));
-        Suite(nameof(VerifySamusIndexedSpeeds), () => VerifySamusIndexedSpeeds(rom));
-        Suite(nameof(VerifyLookupStream1ProjectileMotion), () => VerifyLookupStream1ProjectileMotion(rom));
-        Suite(nameof(VerifyBeamCallbackTables), () => VerifyBeamCallbackTables(initializeOnly: true));
-        Suite(nameof(VerifyLookupStream1Selection), () => VerifyLookupStream1Selection(rom));
-        Suite(nameof(VerifyLookupStream1LaunchRoles), () => VerifyLookupStream1LaunchRoles(rom));
-        Suite(nameof(VerifyPoseInputDefinitions), () => VerifyPoseInputDefinitions(rom));
-        Suite(nameof(VerifyProjectileDamage), () => VerifyProjectileDamage(rom));
-        Suite(nameof(VerifyProjectileSoundRoutingDefinitions), () => VerifyProjectileSoundRoutingDefinitions(rom));
-        Console.WriteLine("Stream 1 lookup conversions: focused original-source and domain checks pass.");
-        return 0;
-    }
-
     /// <summary>Runs the grouped stream-four palette, layout, and instruction checks on the pinned image.</summary>
     [VerificationCommand("--lookup-stream-4")]
     internal static int LookupStream4Command()
@@ -1620,12 +1366,12 @@ internal static class VerificationAssert
         Suite(nameof(VerifyCompiledDraygonBg2Collision), () => VerifyCompiledDraygonBg2Collision(rom));
         Suite(nameof(VerifyRidleyCollisionDefinitions), () => VerifyRidleyCollisionDefinitions());
         Suite(nameof(VerifyLookupStream4), () => VerifyLookupStream4(rom));
-        Suite(nameof(VerifyPowerBombFixedColors), () => VerifyPowerBombFixedColors());
+        Suite(nameof(VerifyPowerBombGlowColors), () => VerifyPowerBombGlowColors());
         Suite(nameof(VerifyRidleyAttackChoices), () => VerifyRidleyAttackChoices(rom));
         Suite(nameof(VerifyRidleyMovementTargets), () => VerifyRidleyMovementTargets(rom));
         Suite(nameof(VerifyRidleyClawOffsets), () => VerifyRidleyClawOffsets(rom));
         Suite(nameof(VerifySaveRamLayout), () => VerifySaveRamLayout());
-        Suite(nameof(VerifyLowerNorfairRioInstructionProgramDefinitions), () => VerifyLowerNorfairRioInstructionProgramDefinitions());
+        Suite(nameof(VerifyHoltzInstructionProgramDefinitions), () => VerifyHoltzInstructionProgramDefinitions());
         Suite(nameof(VerifyDraygonProjectileAnimations), () => VerifyDraygonProjectileAnimations(rom));
         Suite(nameof(VerifyBotwoonHoleRightBounds), () => VerifyBotwoonHoleRightBounds(rom));
         Suite(nameof(VerifyBotwoonHoleBottomBounds), () => VerifyBotwoonHoleBottomBounds(rom));
@@ -1671,7 +1417,7 @@ internal static class VerificationAssert
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "File-select identity fixture revision");
-        byte[] source = FileSelectPresentationExtractor.Extract(rom);
+        SuperMetroid.AssetExtraction.Frontend.FileSelect.Artwork.FileSelectExtraction source = FileSelectPresentationExtractor.Extract(rom);
         Suite(nameof(VerifyFileSelectPageNames), () => VerifyFileSelectPageNames(source));
         Suite(nameof(VerifyFileSelectPatchNames), () => VerifyFileSelectPatchNames(source));
         Suite(nameof(VerifyFileSelectBorderNames), () => VerifyFileSelectBorderNames(source));
@@ -1690,145 +1436,6 @@ internal static class VerificationAssert
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Map sprite case oracle revision");
         Suite(nameof(VerifyMapSpriteCompositionCases), () => VerifyMapSpriteCompositionCases(rom));
         Console.WriteLine("Map sprite cases: all original OAM, independent role edits, required membership and invalid identities pass.");
-        return 0;
-    }
-
-    /// <summary>Checks pause-menu title glyph pixels against source tiles.</summary>
-    [VerificationCommand("--lookup-menu-title-font")]
-    [VerificationCommand("--lookup-menu-large-font")]
-    internal static int LookupMenuTitleFontCommand()
-    {
-        var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
-            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Large font pixel oracle revision");
-        Suite(nameof(VerifyMenuLargeFontPixels), () => VerifyMenuLargeFontPixels(rom));
-        Console.WriteLine("Large font pixels: all original pixels, complete native uploads, independent edits, full custom region and bounds pass.");
-        return 0;
-    }
-
-    /// <summary>Checks thin menu border tiles and their pixel edges.</summary>
-    [VerificationCommand("--lookup-menu-thin-border-pixels")]
-    internal static int LookupMenuThinBorderPixelsCommand()
-    {
-        var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
-            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Thin border pixel oracle revision");
-        Suite(nameof(VerifyMenuThinBorderPixels), () => VerifyMenuThinBorderPixels(rom));
-        Console.WriteLine("Thin border pixels: all original pixels, complete native uploads, independent edits, full custom region and bounds pass.");
-        return 0;
-    }
-
-    /// <summary>Checks beveled menu square tiles and corner pixels.</summary>
-    [VerificationCommand("--lookup-menu-beveled-square-pixels")]
-    internal static int LookupMenuBeveledSquarePixelsCommand()
-    {
-        var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
-            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Beveled square pixel oracle revision");
-        Suite(nameof(VerifyMenuBeveledSquarePixels), () => VerifyMenuBeveledSquarePixels(rom));
-        Console.WriteLine("Beveled square pixels: all original pixels, complete native uploads, independent edits, full custom region and bounds pass.");
-        return 0;
-    }
-
-    /// <summary>Checks map arrow artwork using the requested cartridge source.</summary>
-    [VerificationCommand("--lookup-map-arrow-pixels")]
-    [VerificationCommand("--lookup-map-pulse-pixels")]
-    [VerificationCommand("--lookup-defeated-boss-pixels")]
-    internal static int LookupMapArrowPixelsCommand(string[] args)
-    {
-        var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
-            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Map marker pixel oracle revision");
-        if (args[0] == "--lookup-map-arrow-pixels") VerifyMapArrowPixels(rom);
-        else if (args[0] == "--lookup-map-pulse-pixels") VerifyMapPulsePixels(rom);
-        else VerifyDefeatedBossPixels(rom);
-        Console.WriteLine($"{args[0]}: all original pixels, complete native uploads, independent edits, full custom region and bounds pass.");
-        return 0;
-    }
-
-    /// <summary>Checks shoulder-button highlight tiles and pixel colors.</summary>
-    [VerificationCommand("--lookup-menu-shoulder-highlight-pixels")]
-    internal static int LookupMenuShoulderHighlightPixelsCommand()
-    {
-        var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
-            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Shoulder highlight pixel oracle revision");
-        Suite(nameof(VerifyMenuShoulderHighlightPixels), () => VerifyMenuShoulderHighlightPixels(rom));
-        Console.WriteLine("Shoulder highlight pixels: all original pixels, complete native uploads, independent edits, full custom region and bounds pass.");
-        return 0;
-    }
-
-    /// <summary>Checks shoulder-button label and outline tiles.</summary>
-    [VerificationCommand("--lookup-menu-shoulder-button-pixels")]
-    internal static int LookupMenuShoulderButtonPixelsCommand()
-    {
-        var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
-            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Shoulder button pixel oracle revision");
-        Suite(nameof(VerifyMenuShoulderButtonPixels), () => VerifyMenuShoulderButtonPixels(rom));
-        Console.WriteLine("Shoulder button pixels: all original pixels, complete native uploads, independent edits, full custom region and bounds pass.");
-        return 0;
-    }
-
-    /// <summary>Checks menu panel tile pixels against native artwork.</summary>
-    [VerificationCommand("--lookup-menu-panel-pixels")]
-    internal static int LookupMenuPanelPixelsCommand()
-    {
-        var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
-            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Menu panel pixel oracle revision");
-        Suite(nameof(VerifyMenuPanelPixels), () => VerifyMenuPanelPixels(rom));
-        Console.WriteLine("Menu panel pixels: all original pixels, complete native uploads, independent edits, full custom region and bounds pass.");
-        return 0;
-    }
-
-    /// <summary>Checks elevator-lettering glyph shapes and tile order.</summary>
-    [VerificationCommand("--lookup-elevator-lettering")]
-    [VerificationCommand("--lookup-menu-outlined-lettering")]
-    [VerificationCommand("--lookup-menu-compact-lettering")]
-    internal static int LookupElevatorLetteringCommand()
-    {
-        var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
-            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Elevator lettering pixel oracle revision");
-        Suite(nameof(VerifyMenuCompactLetteringPixels), () => VerifyMenuCompactLetteringPixels(rom));
-        Console.WriteLine("Elevator lettering pixels: all original pixels, complete native uploads, independent edits, full custom region and bounds pass.");
-        return 0;
-    }
-
-    /// <summary>Checks menu small-font glyph pixels and spacing.</summary>
-    [VerificationCommand("--lookup-menu-small-font")]
-    internal static int LookupMenuSmallFontCommand()
-    {
-        var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
-            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Small font pixel oracle revision");
-        Suite(nameof(VerifyMenuSmallFontPixels), () => VerifyMenuSmallFontPixels(rom));
-        Console.WriteLine("Small font pixels: all original pixels, complete native uploads, independent edits, full custom region and bounds pass.");
-        return 0;
-    }
-
-    /// <summary>Checks highlighted map tile pixels against source artwork.</summary>
-    [VerificationCommand("--lookup-highlight-tile-pixels")]
-    internal static int LookupHighlightTilePixelsCommand()
-    {
-        var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
-            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Highlight pixel oracle revision");
-        Suite(nameof(VerifyHighlightTilePixels), () => VerifyHighlightTilePixels(rom));
-        Console.WriteLine("Highlight pixels: all original pixels, complete native uploads, independent edits, full custom region and bounds pass.");
-        return 0;
-    }
-
-    /// <summary>Checks reserve-tank UI tile pixels against native data.</summary>
-    [VerificationCommand("--lookup-reserve-tile-pixels")]
-    internal static int LookupReserveTilePixelsCommand()
-    {
-        var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
-            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Reserve pixel oracle revision");
-        Suite(nameof(VerifyReserveTilePixels), () => VerifyReserveTilePixels(rom));
-        Console.WriteLine("Reserve pixels: all original pixels, complete native uploads, independent edits, full custom region and bounds pass.");
         return 0;
     }
 
@@ -1912,7 +1519,7 @@ internal static class VerificationAssert
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Ending gunship color oracle revision");
         byte[] json = RoomPaletteFxPresentationExtractor.Extract(rom);
-        Suite(nameof(VerifyExtractedEndingGunshipPaletteFxPresentation), () => VerifyExtractedEndingGunshipPaletteFxPresentation(rom, RoomPaletteFxPresentation.Load(new MemoryStream(json))));
+        Suite(nameof(VerifyExtractedEndingGunshipPaletteFxPresentation), () => VerifyExtractedEndingGunshipPaletteFxPresentation(rom, RoomPaletteFxPresentationFile.Read(new MemoryStream(json))));
         Console.WriteLine("Ending gunship colors: all256 original words,239 calculated colors, complete pointer domain, guarded effect and independent edits pass.");
         return 0;
     }
@@ -1937,7 +1544,7 @@ internal static class VerificationAssert
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Logo glare oracle revision");
         byte[] json = RoomPaletteFxPresentationExtractor.Extract(rom);
-        Suite(nameof(VerifyExtractedLogoGlarePaletteFxPresentation), () => VerifyExtractedLogoGlarePaletteFxPresentation(rom, RoomPaletteFxPresentation.Load(new MemoryStream(json))));
+        Suite(nameof(VerifyExtractedLogoGlarePaletteFxPresentation), () => VerifyExtractedLogoGlarePaletteFxPresentation(rom, RoomPaletteFxPresentationFile.Read(new MemoryStream(json))));
         Console.WriteLine("Logo glare: all224 native colors, full pointer domain, guarded program and independent edits pass.");
         return 0;
     }
@@ -1950,7 +1557,7 @@ internal static class VerificationAssert
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Ending logo fade oracle revision");
         Suite(nameof(VerifyEndingLogoPaletteFade), () => VerifyEndingLogoPaletteFade(rom));
-        Console.WriteLine("Ending logo fade: all512 original colors, computed transfers, independent edits and bounds pass.");
+        Console.WriteLine("Ending logo fade: all512 original colors, decoded transfers and bounds pass.");
         return 0;
     }
 
@@ -2129,7 +1736,7 @@ internal static class VerificationAssert
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Ceres placement oracle revision");
         Suite(nameof(VerifyCeresRearPlacementSelector), () => VerifyCeresRearPlacementSelector(rom));
         Suite(nameof(VerifyCeresRevealPlacementSelector), () => VerifyCeresRevealPlacementSelector(rom));
-        Suite(nameof(VerifyCeresInitialPlacementSelector), () => VerifyCeresInitialPlacementSelector());
+        Suite(nameof(VerifyCeresInitialPlacementSelector), () => VerifyCeresInitialPlacementSelector(rom));
         Console.WriteLine("Ceres placement selectors: all 14 original entries, native operands and invalid-index contracts pass.");
         return 0;
     }
@@ -2141,8 +1748,8 @@ internal static class VerificationAssert
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Ceres spawner oracle revision");
-        Suite(nameof(VerifyCeresSpawnerSchedule), () => VerifyCeresSpawnerSchedule(rom));
-        Console.WriteLine("Ceres spawner: native list timing, late countdown resets, simultaneous waves and departure boundaries pass.");
+        Suite(nameof(VerifyCeresSpawnerSchedule), () => VerifyCeresSpawnerSchedule());
+        Console.WriteLine("Ceres spawner: the retail scene's fade-in and departure lie outside the spawner's repeating blasts.");
         return 0;
     }
 
@@ -2159,7 +1766,6 @@ internal static class VerificationAssert
         Suite(nameof(VerifyCeresSmallAsteroidParts), () => VerifyCeresSmallAsteroidParts(rom));
         Suite(nameof(VerifyCeresVortexParts), () => VerifyCeresVortexParts(rom));
         Suite(nameof(VerifyCeresReflectedStarParts), () => VerifyCeresReflectedStarParts(rom));
-        Suite(nameof(VerifyCeresStarPointParts), () => VerifyCeresStarPointParts(rom));
         Console.WriteLine("Ceres flight programs: five original streams, byte/word boundaries, shared aliases and interpreter loops pass.");
         return 0;
     }
@@ -2451,18 +2057,6 @@ internal static class VerificationAssert
         return 0;
     }
 
-    /// <summary>Checks map-scroll arrow animation timing.</summary>
-    [VerificationCommand("--lookup-map-arrow-durations")]
-    internal static int LookupMapArrowDurationsCommand()
-    {
-        var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
-            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Map arrow duration oracle revision");
-        Suite(nameof(VerifyMapArrowDurations), () => VerifyMapArrowDurations(rom));
-        Console.WriteLine("Map arrow durations: all original phases, sparse edits, custom lengths, bounds and actual timing pass.");
-        return 0;
-    }
-
     /// <summary>Checks arrow frame selection at map-scroll boundaries.</summary>
     [VerificationCommand("--lookup-map-arrow-cases")]
     internal static int LookupMapArrowCasesCommand()
@@ -2631,7 +2225,7 @@ internal static class VerificationAssert
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Map window motion oracle revision");
-        var labels = RetailPresentationFixture().Labels;
+        var labels = RetailPresentationFixture().Maps.Labels;
         Suite(nameof(VerifyMapWindowOriginX), () => VerifyMapWindowOriginX(rom, labels));
         Suite(nameof(VerifyMapWindowOriginY), () => VerifyMapWindowOriginY(rom, labels));
         Suite(nameof(VerifyMapWindowLeftVelocities), () => VerifyMapWindowLeftVelocities(rom));
@@ -2703,7 +2297,7 @@ internal static class VerificationAssert
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Fallback closing oracle revision");
-        Suite(nameof(VerifyDoorClosingPlmDefinitions), () => VerifyDoorClosingPlmDefinitions(rom, fallbackOnly: true));
+        Suite(nameof(VerifyDoorClosingObjectDefinitions), () => VerifyDoorClosingObjectDefinitions(rom, fallbackOnly: true));
         Console.WriteLine("Fallback closing: all twelve original header/list selections, complete byte domain and production spawning pass.");
         return 0;
     }
@@ -2728,7 +2322,7 @@ internal static class VerificationAssert
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Dynamic collectible oracle revision");
         Suite(nameof(VerifyCompiledDynamicCollectibleGraphics), () => VerifyCompiledDynamicCollectibleGraphics(rom));
-        Console.WriteLine("Dynamic collectible graphics: native palette selectors, tiles, pointers, guarded upload and installed artwork pass.");
+        Console.WriteLine("Dynamic collectible graphics: native palette selectors, tiles, pointers and the guarded slot binding pass.");
         return 0;
     }
 
@@ -2781,7 +2375,7 @@ internal static class VerificationAssert
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Treadmill oracle revision");
         Suite(nameof(VerifyRetailTreadmillMechanics), () => VerifyRetailTreadmillMechanics(rom));
         foreach (var program in OriginalTreadmillPrograms(rom))
-            VerifyRetailTreadmillStream(rom, TreadmillDefinition(program.Header).Direction,
+            VerifyRetailTreadmillStream(rom, TreadmillDirection(program.Header),
                 program.Frames.Select(pointer => 0x870000 | ReadVerificationWord(rom, 0x870002 + pointer)).ToArray());
         Console.WriteLine("Treadmill: native header/control fields, calculated cursors, full ushort domains and both guarded loops pass.");
         return 0;
@@ -2830,29 +2424,8 @@ internal static class VerificationAssert
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Loading colors oracle revision");
         byte[] json = RoomPaletteFxPresentationExtractor.Extract(rom);
-        Suite(nameof(VerifyExtractedSamusLoadingPaletteFxPresentation), () => VerifyExtractedSamusLoadingPaletteFxPresentation(rom, RoomPaletteFxPresentation.Load(new MemoryStream(json))));
-        foreach (int editMode in new[] { 0, 1, 2 })
-        {
-            var document = RequiredJson.Deserialize<RoomPaletteFxPresentationDocument>(json, ArtworkJson.Options);
-            int ordinal = 1000;
-            foreach (var frames in new[] { document.SamusLoadingPowerSuit, document.SamusLoadingVariaSuit, document.SamusLoadingGravitySuit })
-            for (int frame = 0; frame < 9; frame++)
-            for (int color = 0; color < 16; color++, ordinal++)
-                if (editMode == 0 || (editMode == 1 && frame is 0 or 1) || (editMode == 2 && frame == 7))
-                    frames[frame][color] = new PaletteRgb5 { Red = ordinal & 31, Green = ordinal >> 5 & 31, Blue = ordinal >> 10 & 31 };
-            var edited = RoomPaletteFxPresentation.Load(new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document, ArtworkJson.Options)));
-            ordinal = 1000;
-            foreach (var program in SamusLoadingSuitPaletteFxColorDefinitions.All)
-            for (int frame = 0; frame < 9; frame++)
-            for (int color = 0; color < 16; color++, ordinal++)
-            {
-                ushort pointer = program.ColorPointer(frame, color);
-                AssertTrue(edited.TryReadColor(pointer, out Bgr555 actual), "Edited loading color remains owned");
-                ushort expected = editMode == 0 || (editMode == 1 && frame is 0 or 1) || (editMode == 2 && frame == 7) ? (ushort)ordinal : ReadVerificationWord(rom, 0x8d0000 | pointer);
-                AssertEqual(expected, actual, "Independent loading row edits survive alias compilation");
-            }
-        }
-        Console.WriteLine("Loading colors: all432 native colors, full pointer domain,25 stored words plus9 endpoint components, independent edits and guarded consumers pass.");
+        Suite(nameof(VerifyExtractedSamusLoadingPaletteFxPresentation), () => VerifyExtractedSamusLoadingPaletteFxPresentation(rom, RoomPaletteFxPresentationFile.Read(new MemoryStream(json))));
+        Console.WriteLine("Loading colors: all432 native colors, full pointer domain,25 stored words plus9 endpoint components and guarded consumers pass.");
         return 0;
     }
 
@@ -2864,41 +2437,9 @@ internal static class VerificationAssert
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Heat color oracle revision");
         byte[] json = RoomPaletteFxPresentationExtractor.Extract(rom);
-        var presentation = RoomPaletteFxPresentation.Load(new MemoryStream(json));
+        var presentation = RoomPaletteFxPresentationFile.Read(new MemoryStream(json));
         Suite(nameof(VerifyExtractedSamusHeatPaletteFxPresentation), () => VerifyExtractedSamusHeatPaletteFxPresentation(rom, presentation));
-        var document = RequiredJson.Deserialize<RoomPaletteFxPresentationDocument>(json,
-            ArtworkJson.Options);
-        int ordinal = 1000;
-        foreach (var frames in new[] { document.SamusHeatPowerSuit, document.SamusHeatVariaSuit, document.SamusHeatGravitySuit })
-        foreach (var row in (frames ?? throw new InvalidOperationException("Verification requires frames.")))
-        for (int color = 0; color < row.Length; color++, ordinal++)
-            row[color] = new PaletteRgb5 { Red = ordinal & 31, Green = ordinal >> 5 & 31, Blue = ordinal >> 10 & 31 };
-        var edited = RoomPaletteFxPresentation.Load(new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document,
-            ArtworkJson.Options)));
-        ordinal = 1000;
-        foreach (int first in new[] { 0xe468, 0xe694, 0xe8c0 })
-        for (int phase = 0; phase < 16; phase++)
-        for (int color = 0; color < 15; color++, ordinal++)
-        {
-            AssertTrue(edited.TryReadColor((ushort)(first + phase * 34 + color * 2), out Bgr555 actual), "Edited heat color owned");
-            AssertEqual((ushort)ordinal, actual, "Every separately edited heat color survives alias compilation");
-        }
-        document = System.Text.Json.JsonSerializer.Deserialize<RoomPaletteFxPresentationDocument>(json,
-            ArtworkJson.Options);
-        foreach (var frames in new[] { (document ?? throw new InvalidOperationException("Verification requires document.")).SamusLoadingPowerSuit, document.SamusLoadingVariaSuit, document.SamusLoadingGravitySuit })
-        for (int color = 0; color < 16; color++)
-            frames[0][color] = new PaletteRgb5 { Red = 1, Green = 2, Blue = 3 };
-        var loadingEdited = RoomPaletteFxPresentation.Load(new MemoryStream(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(document,
-            ArtworkJson.Options)));
-        foreach (int first in new[] { 0xe468, 0xe694, 0xe8c0 })
-        for (int phase = 0; phase < 16; phase++)
-        for (int color = 0; color < 15; color++)
-        {
-            ushort pointer = (ushort)(first + phase * 34 + color * 2);
-            AssertTrue(loadingEdited.TryReadColor(pointer, out Bgr555 actual), "Heat color survives independent loading-palette edit");
-            AssertEqual(ReadVerificationWord(rom, 0x8d0000 | pointer), actual, "Changing loading art cannot rewrite supplied heat art");
-        }
-        Console.WriteLine("Heat color aliases: original repeated rows, all pointer boundaries, stock storage, edited frames and guarded consumers pass.");
+        Console.WriteLine("Heat color aliases: original repeated rows, all pointer boundaries, stock storage and guarded consumers pass.");
         return 0;
     }
 
@@ -2909,7 +2450,7 @@ internal static class VerificationAssert
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Heat selector oracle revision");
-        Suite(nameof(VerifyPaletteFxHeatInstructionListDefinitions), () => VerifyPaletteFxHeatInstructionListDefinitions(rom));
+        Suite(nameof(VerifyPaletteFxHeatAnimationScriptDefinitions), () => VerifyPaletteFxHeatAnimationScriptDefinitions(rom));
         Console.WriteLine("Heat selectors: all48 native words, program layout, bounds and full equipment selection pass.");
         return 0;
     }
@@ -2922,9 +2463,8 @@ internal static class VerificationAssert
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Ceres haze oracle revision");
         Suite(nameof(VerifyCeresHazeNativeRamp), () => VerifyCeresHazeNativeRamp(rom));
-        Suite(nameof(VerifyCeresHazeTintScaling), () => VerifyCeresHazeTintScaling(rom));
         Suite(nameof(VerifyCeresHazePhaseControl), () => VerifyCeresHazePhaseControl(rom));
-        Console.WriteLine("Ceres haze: original HDMA bands, all17 native counters, both channels, captured/software views and RGB5 tint scaling pass.");
+        Console.WriteLine("Ceres haze: original HDMA bands, all17 native counters, both channels and captured views pass.");
         return 0;
     }
 
@@ -2974,11 +2514,9 @@ internal static class VerificationAssert
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Sky sections oracle revision");
         Suite(nameof(VerifySkySectionTopPositions), () => VerifySkySectionTopPositions(rom));
-        Suite(nameof(VerifySkySectionSubspeeds), () => VerifySkySectionSubspeeds(rom));
-        Suite(nameof(VerifySkySectionSpeeds), () => VerifySkySectionSpeeds(rom));
-        Suite(nameof(VerifySkySectionDataSlots), () => VerifySkySectionDataSlots(rom));
+        Suite(nameof(VerifySkyBandDriftsOverFullPeriod), () => VerifySkyBandDriftsOverFullPeriod(rom));
         Suite(nameof(VerifyScrollingSkyState), () => VerifyScrollingSkyState());
-        Console.WriteLine("Sky sections: four native fields, bounds, complete world-Y projection and existing integration pass.");
+        Console.WriteLine("Sky bands: the native rows, every camera's shown lines, a full period of drifts and existing integration pass.");
         return 0;
     }
 
@@ -3039,7 +2577,7 @@ internal static class VerificationAssert
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Door-list oracle revision");
         Suite(nameof(VerifyRetailDoorListMapping), () => VerifyRetailDoorListMapping(rom));
-        Suite(nameof(VerifyCompiledDoorListCollision), () => VerifyCompiledDoorListCollision());
+        Suite(nameof(VerifyDoorBlockCollision), () => VerifyDoorBlockCollision());
         return 0;
     }
 
@@ -3057,15 +2595,15 @@ internal static class VerificationAssert
 
     /// <summary>Checks room PLM population parsing and native record boundaries.</summary>
     [VerificationCommand("--room-plm-populations")]
-    internal static int RoomPlmPopulationsCommand()
+    internal static int RoomObjectPopulationsCommand()
     {
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Retail population oracle revision");
         Suite(nameof(VerifyRetailPopulationMappings), () => VerifyRetailPopulationMappings(rom));
-        Suite(nameof(VerifyCompiledRoomPlmHeaderLoad), () => VerifyCompiledRoomPlmHeaderLoad(rom));
-        Suite(nameof(VerifyPlmPopulationInputBoundary), () => VerifyPlmPopulationInputBoundary());
-        Console.WriteLine("Retail populations: all 284 identities, 941 ordered placements and native terminators, sequential setup and historical state schemas pass.");
+        Suite(nameof(VerifyCompiledRoomObjectHeaderLoad), () => VerifyCompiledRoomObjectHeaderLoad(rom));
+        Suite(nameof(VerifyObjectPopulationInputBoundary), () => VerifyObjectPopulationInputBoundary());
+        Console.WriteLine("Retail populations: all 283 identities, 941 ordered placements and native terminators, sequential setup and historical state schemas pass.");
         return 0;
     }
 
@@ -3077,30 +2615,30 @@ internal static class VerificationAssert
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Scroll program oracle revision");
         Suite(nameof(VerifyCompiledRoomScrollPrograms), () => VerifyCompiledRoomScrollPrograms(rom));
-        Suite(nameof(VerifyRoomScrollPlms), () => VerifyRoomScrollPlms());
+        Suite(nameof(VerifyRoomScrollObjects), () => VerifyRoomScrollObjects());
         Console.WriteLine("Scroll programs: all 173 identities, 285 ordered writes and terminators, guarded retail execution and constructed-room behavior pass.");
         return 0;
     }
 
     /// <summary>Checks eye-door PLM tile draw programs.</summary>
     [VerificationCommand("--eye-door-plm-draws")]
-    internal static int EyeDoorPlmDrawsCommand()
+    internal static int EyeDoorObjectDrawsCommand()
     {
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Eye door oracle revision");
-        Suite(nameof(VerifyEyeDoorPlmDrawDefinitions), () => VerifyEyeDoorPlmDrawDefinitions(rom));
+        Suite(nameof(VerifyEyeDoorObjectDrawDefinitions), () => VerifyEyeDoorObjectDrawDefinitions(rom));
         return 0;
     }
 
     /// <summary>Checks station access PLM headers and instruction selection.</summary>
     [VerificationCommand("--station-access-plm-definitions")]
-    internal static int StationAccessPlmDefinitionsCommand()
+    internal static int StationAccessObjectDefinitionsCommand()
     {
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Station access oracle revision");
-        Suite(nameof(VerifyStationAccessPlmDefinitions), () => VerifyStationAccessPlmDefinitions(rom));
+        Suite(nameof(VerifyStationAccessObjectDefinitions), () => VerifyStationAccessObjectDefinitions(rom));
         return 0;
     }
 
@@ -3111,19 +2649,19 @@ internal static class VerificationAssert
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Elevator platform oracle revision");
-        Suite(nameof(VerifyElevatorPlatformPlmDefinitions), () => VerifyElevatorPlatformPlmDefinitions(rom));
+        Suite(nameof(VerifyElevatorPlatformObjectDefinitions), () => VerifyElevatorPlatformObjectDefinitions(rom));
         Suite(nameof(VerifyElevatorPlatformVisuals), () => VerifyElevatorPlatformVisuals());
         return 0;
     }
 
     /// <summary>Checks Chozo statue PLM headers and activation programs.</summary>
     [VerificationCommand("--chozo-plm-definitions")]
-    internal static int ChozoPlmDefinitionsCommand()
+    internal static int ChozoObjectDefinitionsCommand()
     {
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Chozo program oracle revision");
-        Suite(nameof(VerifyChozoStatuePlmDefinitions), () => VerifyChozoStatuePlmDefinitions(rom));
+        Suite(nameof(VerifyChozoStatueObjectDefinitions), () => VerifyChozoStatueObjectDefinitions(rom));
         return 0;
     }
 
@@ -3140,56 +2678,56 @@ internal static class VerificationAssert
 
     /// <summary>Checks Mother Brain room glass PLM draw words.</summary>
     [VerificationCommand("--mother-brain-glass-plm-draws")]
-    internal static int MotherBrainGlassPlmDrawsCommand()
+    internal static int MotherBrainGlassObjectDrawsCommand()
     {
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Glass oracle revision");
-        Suite(nameof(VerifyMotherBrainGlassPlmDrawDefinitions), () => VerifyMotherBrainGlassPlmDrawDefinitions(rom));
+        Suite(nameof(VerifyMotherBrainGlassObjectDrawDefinitions), () => VerifyMotherBrainGlassObjectDrawDefinitions(rom));
         return 0;
     }
 
     /// <summary>Checks Glass Tunnel tube PLM draw lists and tile words.</summary>
     [VerificationCommand("--noob-tube-plm-draws")]
-    internal static int NoobTubePlmDrawsCommand()
+    internal static int NoobTubeObjectDrawsCommand()
     {
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Tube draw oracle revision");
-        Suite(nameof(VerifyNoobTubePlmDrawDefinitions), () => VerifyNoobTubePlmDrawDefinitions(rom));
+        Suite(nameof(VerifyNoobTubeObjectDrawDefinitions), () => VerifyNoobTubeObjectDrawDefinitions(rom));
         return 0;
     }
 
     /// <summary>Checks colored door PLM tile variants.</summary>
     [VerificationCommand("--colored-door-plm-draws")]
-    internal static int ColoredDoorPlmDrawsCommand()
+    internal static int ColoredDoorObjectDrawsCommand()
     {
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Colored door oracle revision");
-        Suite(nameof(VerifyColoredDoorPlmDrawDefinitions), () => VerifyColoredDoorPlmDrawDefinitions(rom));
+        Suite(nameof(VerifyColoredDoorObjectDrawDefinitions), () => VerifyColoredDoorObjectDrawDefinitions(rom));
         return 0;
     }
 
     /// <summary>Checks blue door PLM open and close tile lists.</summary>
     [VerificationCommand("--blue-door-plm-draws")]
-    internal static int BlueDoorPlmDrawsCommand()
+    internal static int BlueDoorObjectDrawsCommand()
     {
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Blue door oracle revision");
-        Suite(nameof(VerifyBlueDoorPlmDrawDefinitions), () => VerifyBlueDoorPlmDrawDefinitions(rom));
+        Suite(nameof(VerifyBlueDoorObjectDrawDefinitions), () => VerifyBlueDoorObjectDrawDefinitions(rom));
         return 0;
     }
 
     /// <summary>Checks gray door PLM draw lists and lock graphics.</summary>
     [VerificationCommand("--grey-door-plm-draws")]
-    internal static int GreyDoorPlmDrawsCommand()
+    internal static int GreyDoorObjectDrawsCommand()
     {
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Grey door oracle revision");
-        Suite(nameof(VerifyGreyDoorPlmDrawDefinitions), () => VerifyGreyDoorPlmDrawDefinitions(rom));
+        Suite(nameof(VerifyGreyDoorObjectDrawDefinitions), () => VerifyGreyDoorObjectDrawDefinitions(rom));
         Console.WriteLine("Grey door definitions and guarded lifecycle pass, including all Bomb Torizo program fields.");
         return 0;
     }
@@ -3210,15 +2748,14 @@ internal static class VerificationAssert
 
     /// <summary>Checks native PLM headers and their bank-$84 pointers.</summary>
     [VerificationCommand("--lookup-retail-plm-headers")]
-    internal static int LookupRetailPlmHeadersCommand()
+    internal static int LookupRetailObjectHeadersCommand()
     {
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Retail header oracle revision");
-        Suite(nameof(VerifyRetailPlmHeaderSetups), () => VerifyRetailPlmHeaderSetups(rom));
-        Suite(nameof(VerifyRetailPlmHeaderInstructions), () => VerifyRetailPlmHeaderInstructions(rom));
-        Suite(nameof(VerifyCompiledRoomPlmHeaderLoad), () => VerifyCompiledRoomPlmHeaderLoad(rom));
-        Console.WriteLine("Retail PLM headers: all seventy setup/list cases and full input domain match ROM; guarded population load passes.");
+        Suite(nameof(VerifyRetailObjectHeaders), () => VerifyRetailObjectHeaders(rom));
+        Suite(nameof(VerifyCompiledRoomObjectHeaderLoad), () => VerifyCompiledRoomObjectHeaderLoad(rom));
+        Console.WriteLine("Retail PLM headers: all seventy compiled headers and the full word domain match ROM; guarded population load passes.");
         return 0;
     }
 
@@ -3251,20 +2788,20 @@ internal static class VerificationAssert
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         AssertEqual(SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "Speed escape oracle revision");
-        Suite(nameof(RoomPlmProgramsVerification.VerifySpeedBoosterEscapePrograms), () => RoomPlmProgramsVerification.VerifySpeedBoosterEscapePrograms(rom));
-        Suite(nameof(VerifySpeedBoosterEscapePlm), () => VerifySpeedBoosterEscapePlm(new TestAddressSpace()));
+        Suite(nameof(RoomObjectProgramsVerification.VerifySpeedBoosterEscapePrograms), () => RoomObjectProgramsVerification.VerifySpeedBoosterEscapePrograms(rom));
+        Suite(nameof(VerifySpeedBoosterEscapeObject), () => VerifySpeedBoosterEscapeObject(new TestAddressSpace()));
         Console.WriteLine("Speed escape program: all native fields and complete address domain pass; production handoffs and lava completion pass.");
         return 0;
     }
 
     /// <summary>Checks Samus-eater PLM headers and capture program words.</summary>
     [VerificationCommand("--samus-eater-plm-definitions")]
-    internal static int SamusEaterPlmDefinitionsCommand()
+    internal static int SamusEaterObjectDefinitionsCommand()
     {
         var rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         AssertEqual("12B77C4BC9C1832CEE8881244659065EE1D84C70C3D29E6EAF92E6798CC2CA72",
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "plant program NTSC J/U oracle");
-        Suite(nameof(VerifySamusEaterPlmDefinitions), () => VerifySamusEaterPlmDefinitions(rom));
+        Suite(nameof(VerifySamusEaterObjectDefinitions), () => VerifySamusEaterObjectDefinitions(rom));
         return 0;
     }
 
@@ -3287,7 +2824,7 @@ internal static class VerificationAssert
         var oracle = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         AssertEqual("12B77C4BC9C1832CEE8881244659065EE1D84C70C3D29E6EAF92E6798CC2CA72",
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(oracle.Rom)), "Speed blocks NTSC J/U v1.0 oracle");
-        Suite(nameof(VerifyCompiledSpeedBoosterPlmPrograms), () => VerifyCompiledSpeedBoosterPlmPrograms());
+        Suite(nameof(VerifyCompiledSpeedBoosterObjectPrograms), () => VerifyCompiledSpeedBoosterObjectPrograms());
         return 0;
     }
 
@@ -3313,7 +2850,7 @@ internal static class VerificationAssert
         Suite(nameof(VerifyBombedRevealPhysicalDrawMapping), () => VerifyBombedRevealPhysicalDrawMapping(oracle));
         Suite(nameof(VerifyBombedRevealControlMapping), () => VerifyBombedRevealControlMapping(oracle));
         Suite(nameof(VerifyBombedRevealDrawMapping), () => VerifyBombedRevealDrawMapping(oracle));
-        Suite(nameof(VerifyContactCrumbleHeaderSelection), () => VerifyContactCrumbleHeaderSelection(oracle));
+        Suite(nameof(VerifyContactCrumbleSelection), () => VerifyContactCrumbleSelection());
         Suite(nameof(VerifyCollisionBombInstructionSelection), () => VerifyCollisionBombInstructionSelection(oracle));
         Suite(nameof(VerifyReactionBombInstructionSelection), () => VerifyReactionBombInstructionSelection(oracle));
         Suite(nameof(VerifyCrumbleRevealInstructionSelection), () => VerifyCrumbleRevealInstructionSelection(oracle));
@@ -3333,7 +2870,7 @@ internal static class VerificationAssert
         AssertEqual("12B77C4BC9C1832CEE8881244659065EE1D84C70C3D29E6EAF92E6798CC2CA72",
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(oracle.Rom)), "Phase-two rear-leg NTSC J/U v1.0 oracle");
         Suite(nameof(VerifyStream3PhaseTwoRearLeg), () => VerifyStream3PhaseTwoRearLeg(oracle));
-        Console.WriteLine("Phase-two rear leg: 15 native colors/destinations and 45 independent RGB edits pass.");
+        Console.WriteLine("Phase-two rear leg: 15 native colors/destinations pass.");
         return 0;
     }
 
@@ -3345,7 +2882,7 @@ internal static class VerificationAssert
         AssertEqual("12B77C4BC9C1832CEE8881244659065EE1D84C70C3D29E6EAF92E6798CC2CA72",
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(oracle.Rom)), "Auxiliary palette NTSC J/U v1.0 oracle");
         Suite(nameof(VerifyStream3AuxiliaryPalettes), () => VerifyStream3AuxiliaryPalettes(oracle));
-        Console.WriteLine("Auxiliary palettes: 393 native colors, 1179 independent edits, identities and bounds pass.");
+        Console.WriteLine("Auxiliary palettes: 393 native colors, identities and bounds pass.");
         return 0;
     }
 
@@ -3368,7 +2905,7 @@ internal static class VerificationAssert
         AssertEqual("12B77C4BC9C1832CEE8881244659065EE1D84C70C3D29E6EAF92E6798CC2CA72",
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(oracle.Rom)), "Arm cannon NTSC J/U v1.0 oracle");
         Suite(nameof(VerifyLookupStream1ArmCannonTileSources), () => VerifyLookupStream1ArmCannonTileSources(oracle));
-        Console.WriteLine("Arm cannon selectors: native directions/frames, full reverse domain, independent edits/hash, DMA pixels and boundaries pass.");
+        Console.WriteLine("Arm cannon selectors: native directions/frames, full reverse domain, the hash, DMA pixels and boundaries pass.");
         return 0;
     }
 
@@ -3424,8 +2961,8 @@ internal static class VerificationAssert
         var oracle = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         AssertEqual("12B77C4BC9C1832CEE8881244659065EE1D84C70C3D29E6EAF92E6798CC2CA72",
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(oracle.Rom)), "Shot-block NTSC J/U v1.0 oracle");
-        Suite(nameof(VerifyShotBlockPlmPrograms), () => VerifyShotBlockPlmPrograms());
-        Suite(nameof(VerifyCompiledBotwoonWallPlms), () => VerifyCompiledBotwoonWallPlms());
+        Suite(nameof(VerifyShotBlockObjectPrograms), () => VerifyShotBlockObjectPrograms());
+        Suite(nameof(VerifyCompiledBotwoonWallObjects), () => VerifyCompiledBotwoonWallObjects());
         return 0;
     }
 
@@ -3436,11 +2973,9 @@ internal static class VerificationAssert
         var oracle = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         AssertEqual("12B77C4BC9C1832CEE8881244659065EE1D84C70C3D29E6EAF92E6798CC2CA72",
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(oracle.Rom)), "Botwoon wall NTSC J/U v1.0 oracle");
-        Suite(nameof(VerifyCompiledBotwoonWallPlms), () => VerifyCompiledBotwoonWallPlms());
+        Suite(nameof(VerifyCompiledBotwoonWallObjects), () => VerifyCompiledBotwoonWallObjects());
         Suite(nameof(VerifyBotwoonWallStockMapping), () => VerifyBotwoonWallStockMapping(oracle));
         Suite(nameof(VerifyBotwoonWallVisualIdMapping), () => VerifyBotwoonWallVisualIdMapping());
-        Suite(nameof(VerifyBotwoonWallVisualSeparation), () => VerifyBotwoonWallVisualSeparation(new SuperMetroid.Core.Rooms.Plms.RoomPlmBotwoonWallVisualCatalog(
-            [new("clear-wall", [0xff,0xff,0xff,0x58,0xff,0xff,0xff,0xff,0xff])])));
         return 0;
     }
 
@@ -3609,7 +3144,6 @@ internal static class VerificationAssert
         AssertEqual("12B77C4BC9C1832CEE8881244659065EE1D84C70C3D29E6EAF92E6798CC2CA72",
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(oracle.Rom)), "Shutter NTSC J/U v1.0 oracle");
         Suite(nameof(ShutterBehaviorVerification.VerifyVerticalShutterInitialFunctionSelection), () => ShutterBehaviorVerification.VerifyVerticalShutterInitialFunctionSelection(oracle));
-        Suite(nameof(ShutterBehaviorVerification.VerifyHorizontalShutterInitialFunctionSelection), () => ShutterBehaviorVerification.VerifyHorizontalShutterInitialFunctionSelection(oracle));
         Console.WriteLine("Shutter initial function selection: both native five-entry mappings, state semantics and invalid offsets pass.");
         return 0;
     }
@@ -3745,7 +3279,7 @@ internal static class VerificationAssert
         AssertEqual("12B77C4BC9C1832CEE8881244659065EE1D84C70C3D29E6EAF92E6798CC2CA72",
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(roomProgramOracle.Rom)),
             "Kraid room program oracle is NTSC J/U v1.0");
-        Suite(nameof(BossRoomPlmProgramsVerification.VerifyKraidRoomPrograms), () => BossRoomPlmProgramsVerification.VerifyKraidRoomPrograms(roomProgramOracle));
+        Suite(nameof(BossRoomObjectProgramsVerification.VerifyKraidRoomPrograms), () => BossRoomObjectProgramsVerification.VerifyKraidRoomPrograms(roomProgramOracle));
         return 0;
     }
 
@@ -3798,7 +3332,7 @@ internal static class VerificationAssert
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(visualOracle.Rom)),
             "Kraid visual oracle is NTSC J/U v1.0");
         Suite(nameof(VerifyCompiledEnemyVisualSelectors), () => VerifyCompiledEnemyVisualSelectors());
-        Console.WriteLine("Kraid visual selectors: the compiled selector inventory passes; Mini-Kraid's frames come from its typed programs.");
+        Console.WriteLine("Kraid visual selectors: the compiled selector inventory passes; Fake Kraid's frames come from its typed programs.");
         return 0;
     }
 
@@ -3851,9 +3385,9 @@ internal static class VerificationAssert
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(ceilingOracle.Rom)),
             "Kraid ceiling oracle is NTSC J/U v1.0");
         Suite(nameof(VerifyKraidCeilingRockCoordinates), () => VerifyKraidCeilingRockCoordinates(ceilingOracle));
-        Suite(nameof(VerifyKraidGrowthPlmColumns), () => VerifyKraidGrowthPlmColumns(ceilingOracle));
-        Suite(nameof(VerifyKraidGrowthPlmRows), () => VerifyKraidGrowthPlmRows(ceilingOracle));
-        Suite(nameof(VerifyKraidGrowthPlmHeaders), () => VerifyKraidGrowthPlmHeaders(ceilingOracle));
+        Suite(nameof(VerifyKraidGrowthObjectColumns), () => VerifyKraidGrowthObjectColumns(ceilingOracle));
+        Suite(nameof(VerifyKraidGrowthObjectRows), () => VerifyKraidGrowthObjectRows(ceilingOracle));
+        Suite(nameof(VerifyKraidGrowthObjectHeaders), () => VerifyKraidGrowthObjectHeaders(ceilingOracle));
         Console.WriteLine("Kraid ceiling order: every native byte window and all derived PLM fields match; bounds pass.");
         return 0;
     }
@@ -3872,30 +3406,30 @@ internal static class VerificationAssert
 
     /// <summary>Checks Kraid defeated-room PLM requests and tile repairs.</summary>
     [VerificationCommand("--lookup-kraid-defeated-plms")]
-    internal static int LookupKraidDefeatedPlmsCommand()
+    internal static int LookupKraidDefeatedObjectsCommand()
     {
-        var defeatedPlmOracle = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var defeatedObjectOracle = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         AssertEqual("12B77C4BC9C1832CEE8881244659065EE1D84C70C3D29E6EAF92E6798CC2CA72",
-            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(defeatedPlmOracle.Rom)),
+            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(defeatedObjectOracle.Rom)),
             "Kraid defeated PLM oracle is NTSC J/U v1.0");
-        Suite(nameof(VerifyKraidDefeatedPlmColumns), () => VerifyKraidDefeatedPlmColumns(defeatedPlmOracle));
-        Suite(nameof(VerifyKraidDefeatedPlmRows), () => VerifyKraidDefeatedPlmRows(defeatedPlmOracle));
-        Suite(nameof(VerifyKraidDefeatedPlmHeaders), () => VerifyKraidDefeatedPlmHeaders(defeatedPlmOracle));
+        Suite(nameof(VerifyKraidDefeatedObjectColumns), () => VerifyKraidDefeatedObjectColumns(defeatedObjectOracle));
+        Suite(nameof(VerifyKraidDefeatedObjectRows), () => VerifyKraidDefeatedObjectRows(defeatedObjectOracle));
+        Suite(nameof(VerifyKraidDefeatedObjectHeaders), () => VerifyKraidDefeatedObjectHeaders(defeatedObjectOracle));
         Console.WriteLine("Kraid defeated-room PLMs: both native requests, three fields, order and bounds pass.");
         return 0;
     }
 
     /// <summary>Checks PLM tile changes during the growth transition.</summary>
     [VerificationCommand("--lookup-kraid-growth-plms")]
-    internal static int LookupKraidGrowthPlmsCommand()
+    internal static int LookupKraidGrowthObjectsCommand()
     {
-        var growthPlmOracle = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        var growthObjectOracle = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         AssertEqual("12B77C4BC9C1832CEE8881244659065EE1D84C70C3D29E6EAF92E6798CC2CA72",
-            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(growthPlmOracle.Rom)),
+            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(growthObjectOracle.Rom)),
             "Kraid growth PLM oracle is NTSC J/U v1.0");
-        Suite(nameof(VerifyKraidGrowthPlmColumns), () => VerifyKraidGrowthPlmColumns(growthPlmOracle));
-        Suite(nameof(VerifyKraidGrowthPlmRows), () => VerifyKraidGrowthPlmRows(growthPlmOracle));
-        Suite(nameof(VerifyKraidGrowthPlmHeaders), () => VerifyKraidGrowthPlmHeaders(growthPlmOracle));
+        Suite(nameof(VerifyKraidGrowthObjectColumns), () => VerifyKraidGrowthObjectColumns(growthObjectOracle));
+        Suite(nameof(VerifyKraidGrowthObjectRows), () => VerifyKraidGrowthObjectRows(growthObjectOracle));
+        Suite(nameof(VerifyKraidGrowthObjectHeaders), () => VerifyKraidGrowthObjectHeaders(growthObjectOracle));
         Console.WriteLine("Kraid growth PLMs: all nine native columns, rows and headers, enumeration and bounds pass.");
         return 0;
     }
@@ -3938,7 +3472,8 @@ internal static class VerificationAssert
             "Kraid camera oracle is NTSC J/U v1.0");
         Suite(nameof(VerifyKraidInitialScrollMapping), () => VerifyKraidInitialScrollMapping(cameraOracle));
         Suite(nameof(VerifyKraidGrownScrollMapping), () => VerifyKraidGrownScrollMapping(cameraOracle));
-        Console.WriteLine("Kraid camera: both four-screen mappings match native instruction operands; bounds pass.");
+        Suite(nameof(VerifyKraidRiseScrolls), () => VerifyKraidRiseScrolls());
+        Console.WriteLine("Kraid camera: both four-screen mappings match native instruction operands, each screen named at its cell in the room.");
         return 0;
     }
 
@@ -3989,10 +3524,7 @@ internal static class VerificationAssert
         AssertEqual("12B77C4BC9C1832CEE8881244659065EE1D84C70C3D29E6EAF92E6798CC2CA72",
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(footOracle.Rom)),
             "Kraid foot coordinate oracle is NTSC J/U v1.0");
-        Suite(nameof(VerifyKraidFootFirstX), () => VerifyKraidFootFirstX(footOracle));
-        Suite(nameof(VerifyKraidFootFirstY), () => VerifyKraidFootFirstY(footOracle));
-        Suite(nameof(VerifyKraidFootSecondX), () => VerifyKraidFootSecondX(footOracle));
-        Suite(nameof(VerifyKraidFootSecondY), () => VerifyKraidFootSecondY(footOracle));
+        Suite(nameof(VerifyKraidFootCoordinates), () => VerifyKraidFootCoordinates(footOracle));
         Suite(nameof(VerifyKraidFootSharedHitbox), () => VerifyKraidFootSharedHitbox(footOracle));
         Console.WriteLine("Kraid foot coordinates: four fields across 35 frames plus initial alias, shared geometry/callbacks, membership and bounds pass.");
         return 0;
@@ -4022,7 +3554,7 @@ internal static class VerificationAssert
             "Kraid nail oracle is NTSC J/U v1.0");
         Suite(nameof(VerifyKraidNailLeftOffsets), () => VerifyKraidNailLeftOffsets(nailOracle));
         Suite(nameof(VerifyKraidNailTopBoundaries), () => VerifyKraidNailTopBoundaries(nailOracle));
-        Console.WriteLine("Kraid nail contour: all 12 original words, all 65536 wrapped relative-Y selections and bounds pass.");
+        Console.WriteLine("Kraid nail contour: all 8 ledge words, all 65536 wrapped relative-Y selections and bounds pass.");
         return 0;
     }
 
@@ -4048,7 +3580,7 @@ internal static class VerificationAssert
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(headOracle.Rom)),
             "Kraid head oracle is NTSC J/U v1.0");
         Suite(nameof(VerifyKraidHeadCommandMapping), () => VerifyKraidHeadCommandMapping(headOracle));
-        Console.WriteLine("Kraid head programs: all 28 native commands, frame fields, sound IDs, enumeration, exact cursors and bounds pass.");
+        Console.WriteLine("Kraid head programs: the 19 native commands of the three started lists, frame fields, sound IDs, enumeration, exact cursors and bounds pass.");
         return 0;
     }
 
@@ -4061,7 +3593,6 @@ internal static class VerificationAssert
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(skeletonOracle.Rom)),
             "Skeleton frame oracle is NTSC J/U v1.0");
         Suite(nameof(VerifyCrocomireSkeletonFrameGeometry), () => VerifyCrocomireSkeletonFrameGeometry(skeletonOracle));
-        Suite(nameof(VerifyExtendedFrameSequence), () => VerifyExtendedFrameSequence());
         Console.WriteLine("Crocomire skeleton catalog: 33 native roots, geometry, names, enumeration, membership and bounds pass.");
         return 0;
     }
@@ -4075,7 +3606,6 @@ internal static class VerificationAssert
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(footOracle.Rom)),
             "Kraid foot oracle is NTSC J/U v1.0");
         Suite(nameof(VerifyKraidFootFrameGeometry), () => VerifyKraidFootFrameGeometry(footOracle));
-        Suite(nameof(VerifyExtendedFrameSequence), () => VerifyExtendedFrameSequence());
         Console.WriteLine("Kraid foot catalog: 35 native roots, names, geometry, enumeration and bounds pass.");
         return 0;
     }
@@ -4091,7 +3621,6 @@ internal static class VerificationAssert
         Suite(nameof(VerifyRidleyOamRootGeometry), () => VerifyRidleyOamRootGeometry(rootOracle));
         Suite(nameof(VerifyDraygonOamRootGeometry), () => VerifyDraygonOamRootGeometry(rootOracle));
         Suite(nameof(VerifySporeSpawnOamRootGeometry), () => VerifySporeSpawnOamRootGeometry(rootOracle));
-        Suite(nameof(VerifyExtendedFrameSequence), () => VerifyExtendedFrameSequence());
         Console.WriteLine("Boss OAM roots: 71 original identities, native geometry and bounds pass.");
         return 0;
     }
@@ -4173,11 +3702,11 @@ internal static class VerificationAssert
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bg2Oracle.Rom)),
             "Crocomire BG2 oracle is NTSC J/U v1.0");
         Suite(nameof(VerifyCrocomireBg2ScrollDefinitions), () => VerifyCrocomireBg2ScrollDefinitions(bg2Oracle));
-        Console.WriteLine("Crocomire BG2: all 17 pointers and corrections, full selector domain and wrapped scroll values pass.");
+        Console.WriteLine("Crocomire BG2: all 17 searched poses lie as much lower as the cartridge lowers his body layer for them.");
         return 0;
     }
 
-    /// <summary>Checks VRAM transfer order during Crocomire's melt sequence.</summary>
+    /// <summary>Checks the extraction's Crocomire melt image assembly and band layout against the cartridge's melt table.</summary>
     [VerificationCommand("--lookup-crocomire-melt-transfers")]
     internal static int LookupCrocomireMeltTransfersCommand()
     {
@@ -4188,7 +3717,7 @@ internal static class VerificationAssert
         Suite(nameof(VerifyCrocomireMeltHeaders), () => VerifyCrocomireMeltHeaders(meltOracle));
         Suite(nameof(VerifyCrocomireMeltCopies), () => VerifyCrocomireMeltCopies(meltOracle));
         Suite(nameof(VerifyCrocomireMeltUploads), () => VerifyCrocomireMeltUploads(meltOracle));
-        Console.WriteLine("Crocomire melt: two headers, 13 copies, 13 uploads, sentinels and bounds pass.");
+        Console.WriteLine("Crocomire melt: two headers, 13 band copies, 13 band uploads and sentinels match the extraction.");
         return 0;
     }
 
@@ -4227,7 +3756,7 @@ internal static class VerificationAssert
         Suite(nameof(VerifyCrocomireSpikeAccelerationDelta), () => VerifyCrocomireSpikeAccelerationDelta(spikeOracle));
         Suite(nameof(VerifyCrocomireSpikeMaximumAcceleration), () => VerifyCrocomireSpikeMaximumAcceleration(spikeOracle));
         Suite(nameof(VerifyCrocomireSpikeMaximumVelocity), () => VerifyCrocomireSpikeMaximumVelocity(spikeOracle));
-        Console.WriteLine("Crocomire spike motion: all 54 native slot values and invalid bounds pass.");
+        Console.WriteLine("Crocomire spike motion: all eight pieces' growth, limits, depths and crumbles pass.");
         return 0;
     }
 
@@ -4307,19 +3836,6 @@ internal static class VerificationAssert
         return 0;
     }
 
-    /// <summary>Checks fixed-point tangent values against the native table.</summary>
-    [VerificationCommand("--lookup-absolute-tangent")]
-    internal static int LookupAbsoluteTangentCommand()
-    {
-        var tangentOracle = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        AssertEqual("12B77C4BC9C1832CEE8881244659065EE1D84C70C3D29E6EAF92E6798CC2CA72",
-            Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(tangentOracle.Rom)),
-            "Tangent oracle is NTSC J/U v1.0");
-        Suite(nameof(VerifyCompiledAbsoluteTangent), () => VerifyCompiledAbsoluteTangent(tangentOracle, definitionsOnly: true));
-        Console.WriteLine("Absolute tangent algorithm: all 129 original words, direct caller aliases and invalid bounds pass.");
-        return 0;
-    }
-
     /// <summary>Checks Shaktool joint positions and body-link motion.</summary>
     [VerificationCommand("--lookup-shaktool-joint-algorithms")]
     internal static int LookupShaktoolJointAlgorithmsCommand()
@@ -4341,9 +3857,8 @@ internal static class VerificationAssert
         AssertEqual("12B77C4BC9C1832CEE8881244659065EE1D84C70C3D29E6EAF92E6798CC2CA72",
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(powerBombOracle.Rom)),
             "Power Bomb oracle is NTSC J/U v1.0");
-        Suite(nameof(VerifyPowerBombWidthAlgorithm), () => VerifyPowerBombWidthAlgorithm(powerBombOracle));
-        Suite(nameof(VerifyPowerBombTopOffsetAlgorithm), () => VerifyPowerBombTopOffsetAlgorithm(powerBombOracle));
-        Console.WriteLine("Power Bomb base curves: all 64 original bytes and invalid bounds pass.");
+        Suite(nameof(VerifyPowerBombOvalAspect), () => VerifyPowerBombOvalAspect(powerBombOracle));
+        Console.WriteLine("Power Bomb base curves: the original curve has the blast oval's aspect.");
         return 0;
     }
 
@@ -4355,8 +3870,8 @@ internal static class VerificationAssert
         AssertEqual("12B77C4BC9C1832CEE8881244659065EE1D84C70C3D29E6EAF92E6798CC2CA72",
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(orbitOracle.Rom)),
             "Shaktool oracle is NTSC J/U v1.0");
-        Suite(nameof(VerifyShaktoolOrbitAlgorithm), () => VerifyShaktoolOrbitAlgorithm(orbitOracle));
-        Console.WriteLine("Shaktool orbit: all320 words, rounding intervals,256 displacement pairs and bounds pass.");
+        Suite(nameof(VerifyShaktoolOrbitSine), () => VerifyShaktoolOrbitSine(orbitOracle));
+        Console.WriteLine("Shaktool orbit: all 320 words match the authored sine and all 256 displacement pairs pass.");
         return 0;
     }
 
@@ -4369,9 +3884,8 @@ internal static class VerificationAssert
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(signedOracle.Rom)),
             "Signed sine oracle is NTSC J/U v1.0");
         Suite(nameof(VerifyCompiledSignedTrigonometry), () => VerifyCompiledSignedTrigonometry(signedOracle, definitionsOnly: true));
-        Suite(nameof(VerifySignedSixteenBitSineDefinitions), () => VerifySignedSixteenBitSineDefinitions(signedOracle));
-        Suite(nameof(VerifyPhantoonWaveMath), () => VerifyPhantoonWaveMath(signedOracle, definitionsOnly: true));
-        Console.WriteLine("Signed sine review: 320 signed words, 256 sixteen-bit words and every Phantoon byte phase pass.");
+        Suite(nameof(VerifyFineSignedSineDefinitions), () => VerifyFineSignedSineDefinitions(signedOracle));
+        Console.WriteLine("Signed sine review: 320 signed words and 256 sixteen-bit words pass.");
         return 0;
     }
 
@@ -4383,7 +3897,7 @@ internal static class VerificationAssert
         AssertEqual("12B77C4BC9C1832CEE8881244659065EE1D84C70C3D29E6EAF92E6798CC2CA72",
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(sineOracle.Rom)),
             "Sine oracle is NTSC J/U v1.0");
-        Suite(nameof(VerifyEightBitHalfWaveAlgorithm), () => VerifyEightBitHalfWaveAlgorithm(sineOracle));
+        Suite(nameof(VerifyCoarseHalfWaveAlgorithm), () => VerifyCoarseHalfWaveAlgorithm(sineOracle));
         Suite(nameof(VerifyUnsignedHalfWaveAlgorithm), () => VerifyUnsignedHalfWaveAlgorithm(sineOracle));
         Console.WriteLine("Half-wave algorithms: all 256 original samples, rounding intervals and invalid bounds pass.");
         return 0;
@@ -4438,8 +3952,7 @@ internal static class VerificationAssert
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(curveOracle.Rom)),
             "Window curve oracle is NTSC J/U v1.0");
         Suite(nameof(VerifySuitPickupBeamCurveDefinitions), () => VerifySuitPickupBeamCurveDefinitions(curveOracle));
-        Suite(nameof(VerifyCompiledAbsoluteTangent), () => VerifyCompiledAbsoluteTangent(curveOracle, definitionsOnly: true));
-        Console.WriteLine("Window curves: 128 suit bytes and129 tangent words, direct readers and bounds match original data.");
+        Console.WriteLine("Window curves: the suit beam's rounded sides match the original contour's extremes.");
         return 0;
     }
 

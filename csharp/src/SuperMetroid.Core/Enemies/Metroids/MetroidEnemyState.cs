@@ -1,79 +1,67 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Rooms.SpriteObjects;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.EffectActors;
 
 namespace SuperMetroid.Core.Enemies.Metroids;
 
 /// <summary>
-/// The state of an ordinary Metroid, with its three parallel extension words. The two bank-$B4 sprite-object references
-/// are the managed equivalent of native indexes <c>metroid_var_00/01</c>; the drain accumulator is
-/// <c>metroid_var_02</c>. The values the cartridge keeps in the enemy's common record are emptied with it when the
-/// enemy is killed (<see cref="ClearWithRecord"/>).
+/// The state of an ordinary Metroid, among it the two outer-body effect actors it spawned and its energy drain.
 /// </summary>
 public sealed class MetroidEnemyState
 {
-    /// <summary>Connects the Metroid's common slot to its two live outer-body sprite objects.</summary>
-    internal MetroidEnemyState(RoomSpriteObjectSlot outerBodyA,
-        RoomSpriteObjectSlot outerBodyB)
+    /// <summary>Connects the Metroid to its two live outer-body effect actors.</summary>
+    internal MetroidEnemyState(RoomEffectActor electricity,
+        RoomEffectActor shell)
     {
-        OuterBodyA = outerBodyA;
-        OuterBodyB = outerBodyB;
+        Electricity = electricity;
+        Shell = shell;
     }
 
-    /// <summary>Where the typed animation (#641) resumes, in place of the native instruction pointer.</summary>
-    internal AnimationProgramCursor<MetroidProgram> Program { get; set; }
+    /// <summary>The animation the enemy plays and where it stands in it (#1600).</summary>
+    internal AnimationPlayback<MetroidSegment> Playback { get; set; }
 
-    /// <summary>Signed 16.16 velocity in pixels per movement update, positive right and down.</summary>
+    /// <summary>The Metroid's velocity in pixels per movement update, positive right and down.</summary>
     public FixedVector<RoomPixels> Velocity { get; internal set; }
 
-    /// <summary>Variable E; four-frame escape timer and frozen-shake countdown.</summary>
-    public NativeCountdown EscapeTimer { get; internal set; }
+    /// <summary>
+    /// The escape a bomb shakes the Metroid loose into, at most <see cref="MetroidBehaviorDefinitions.EscapeDuration"/>
+    /// moves and over when it is not escaping: the escape makes one an update, and while the Metroid is frozen it spends them straining against the ice, flashing. A freeze always
+    /// turns the Metroid to chase Samus, so one thawed with none left chases rather than escaping on (#2373).
+    /// </summary>
+    public UpdateCountdown EscapeMovesLeft { get; internal set; } = UpdateCountdown.Ended();
 
-    /// <summary>Zero-based movement dispatcher index 0..3 into $A3:EC09, not an AI routine pointer.</summary>
-    public MetroidAiFunction Function { get; internal set; }
+    /// <summary>The step of the Metroid's movement it is in, one of four; not an AI behaviour.</summary>
+    public MetroidMovement Movement { get; internal set; }
 
-    /// <summary>Live shared-pool electricity sprite object, native selector $32 and reference $7E:7800; the Metroid owner repositions, freezes and terminates it alongside the central body.</summary>
-    public RoomSpriteObjectSlot OuterBodyA { get; }
-    /// <summary>Live shared-pool shell sprite object, native selector $34 and reference $7E:7802; distinct from both the electricity layer and central enemy spritemap.</summary>
-    public RoomSpriteObjectSlot OuterBodyB { get; }
+    /// <summary>The electricity effect actor the Metroid spawned; its owner repositions, freezes and ends it alongside the central body.</summary>
+    public RoomEffectActor Electricity { get; }
+    /// <summary>The shell effect actor the Metroid spawned; distinct from both the electricity layer and the central body.</summary>
+    public RoomEffectActor Shell { get; }
 
     /// <summary>
-    /// Fractional health-drain accumulator, 0 through 65535 in 1/65536ths of one energy. A borrow from subtracting the
-    /// suit-selected rate removes exactly one energy from Samus (<see cref="DrainBorrows"/>).
+    /// The Metroid's drain of Samus's energy, a fraction an update: it takes an energy whenever its suit's fraction is
+    /// more than what is held over from the last energy it took (<see cref="FractionalEnergyDrain"/>).
     /// </summary>
-    public int DrainAccumulator { get; internal set; }
-
-    /// <summary>The accumulator's range: one energy in fractional steps.</summary>
-    private const int DrainFractionSteps = ushort.MaxValue + 1;
+    internal FractionalEnergyDrain Drain { private get; set; }
 
     /// <summary>
-    /// Subtracts one update's drain <paramref name="rate"/> from the accumulator, wrapping below zero back into its
-    /// range as the cartridge's word subtraction does, and reports whether it borrowed: a borrow drains one energy.
+    /// Drains one update's <paramref name="fraction"/> of an energy and reports whether it takes a whole energy from
+    /// Samus (<see cref="FractionalEnergyDrain.TakesEnergy"/>).
     /// </summary>
-    /// <param name="rate">The suit-selected drain per update, in the accumulator's fractional steps.</param>
-    internal bool DrainBorrows(int rate)
+    /// <param name="fraction">The suit-selected fraction of an energy drained each update.</param>
+    internal bool DrainTakesEnergy(EnergyAmount fraction)
     {
-        int remaining = DrainAccumulator - rate;
-        bool borrowed = remaining < 0;
-        DrainAccumulator = borrowed ? remaining + DrainFractionSteps : remaining;
-        return borrowed;
+        bool takesEnergy = Drain.TakesEnergy(fraction.FractionParts);
+        Drain = Drain.After(fraction.FractionParts);
+        return takesEnergy;
     }
 
     /// <summary>
-    /// The ice damage the Metroid still absorbs before freezing (parameter two), from the authored value; a shot that
+    /// The ice damage the Metroid still absorbs before freezing, from the authored value; a shot that
     /// reaches it freezes the Metroid and empties it.
     /// </summary>
     public int IceDamageToFreeze
     {
         get;
-        internal set => field = Ensure.BetweenInclusive(0, ushort.MaxValue, value);
-    }
-
-    /// <summary>Empties the values the cartridge keeps in the enemy's common record.</summary>
-    internal void ClearWithRecord()
-    {
-        IceDamageToFreeze = 0;
-        Velocity = FixedVector<RoomPixels>.Zero;
-        EscapeTimer = NativeCountdown.Start(0);
-        Function = default;
+        internal set => field = Ensure.AtLeastZero(value);
     }
 }

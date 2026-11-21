@@ -1,5 +1,6 @@
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.Frontend.Intro.Artwork;
 using SuperMetroid.Core;
-using SuperMetroid.Core.Hardware;
 using System.Text;
 using SuperMetroid.Core.Frontend.Intro.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
@@ -7,13 +8,13 @@ using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.AssetExtraction.Frontend.Intro;
 
 /// <summary>Extracts the six safe English narration pages from native bank-$8C scripts.</summary>
-[CpuBusBoundary("codec: ROM bank-$8C narration scripts → intro narration pages")]
+[EncodingOwner("cartridge intro narration script words")]
 public static class IntroNarrationExtractor
 {
     /// <summary>Decodes all six English opening narration pages from checked bank-$8C character scripts into editable text lines.</summary>
     /// <param name="bus">Cartridge source for the page instruction streams and their single-tile glyph payloads.</param>
     /// <returns>A new UTF-8 JSON buffer with page-name-keyed line arrays, native tile-row positions, and decoded text in row order.</returns>
-    /// <remarks>Verifies begin/end/delete commands, marker records, five-update character delays, contiguous columns, and the final-page caret/hold sequence. Those script mechanics remain compiled rather than becoming editable JSON fields.</remarks>
+    /// <remarks>Verifies begin/end/delete commands, marker records, character delays of <see cref="IntroNarrationDefinitions.CharacterDelayFrames"/>, contiguous columns, and the final-page caret/hold sequence. Those script mechanics remain compiled rather than becoming editable JSON fields.</remarks>
     /// <exception cref="ArgumentNullException"><paramref name="bus"/> is null.</exception>
     /// <exception cref="InvalidDataException">A script opcode, marker, timing, glyph payload, coordinate sequence, or bounded termination differs from the supported format.</exception>
     public static byte[] Extract(ISnesAddressSpace bus)
@@ -21,12 +22,12 @@ public static class IntroNarrationExtractor
         Ensure.NotNull(bus);
         var pages = new Dictionary<string, IntroNarrationPage>(StringComparer.Ordinal);
         foreach (IntroNarrationScriptPage source in IntroNarrationScriptSources.Pages)
-            pages.Add(source.Id.ToString(), ExtractPage(bus, source));
+            pages.Add(IntroNarrationPageIdKeys.Installed.Of(source.Id), ExtractPage(bus, source));
 
         using var output = new MemoryStream();
-        IntroNarrationPresentation.Write(output, new()
+        IntroNarrationFile.Write(output, new()
         {
-            Version = IntroNarrationDefinitions.Version,
+            Version = IntroNarrationFile.Version,
             Pages = pages,
         });
         return output.ToArray();
@@ -37,24 +38,25 @@ public static class IntroNarrationExtractor
         ISnesAddressSpace bus,
         IntroNarrationScriptPage page)
     {
-        ushort cursor = checked((ushort)page.InstructionPointer);
+        int cursor = checked((ushort)page.InstructionPointer);
         RequireWord(bus, cursor, page.BeginOpcode, $"{page.Id} begin opcode");
         cursor = Add(cursor, 2);
-        RequireRecord(bus, cursor, IntroNarrationDefinitions.InitialMarkerDelayFrames,
+        RequireRecord(bus, cursor, IntroNarrationDefinitions.PageOpeningPauseFrames,
             IntroNarrationScriptDefinitions.MarkerPackedPosition,
             IntroNarrationScriptDefinitions.MarkerDataPointer,
             IntroNarrationScriptDefinitions.DoNothingFunction);
         cursor = Add(cursor, 6);
 
         var rows = new SortedDictionary<int, StringBuilder>();
-        int previousRow = -1;
+        // The row of the last tile placed, none before the first.
+        int? previousRow = null;
         int previousColumn = 0;
         for (int record = 0; record < IntroNarrationScriptDefinitions.MaximumRecords; record++)
         {
-            ushort word = ReadWord(bus, cursor);
+            int word = ReadWord(bus, cursor);
             if ((word & IntroNarrationScriptDefinitions.InstructionCommandBit) != 0)
             {
-                if (page.Id == IntroNarrationPageId.Page6 &&
+                if (page.EndsWithBlinkingCaret &&
                     word == IntroNarrationScriptDefinitions.SetCaretBlinkingOpcode)
                 {
                     cursor = Add(cursor, 2);
@@ -84,13 +86,13 @@ public static class IntroNarrationExtractor
             if (word != IntroNarrationDefinitions.CharacterDelayFrames)
                 throw new InvalidDataException(
                     $"Opening-narration {page.Id} character delay was {word}, expected 5.");
-            ushort packedPosition = ReadWord(bus, Add(cursor, 2));
-            ushort dataPointer = ReadWord(bus, Add(cursor, 4));
+            int packedPosition = ReadWord(bus, Add(cursor, 2));
+            int dataPointer = ReadWord(bus, Add(cursor, 4));
             int column = packedPosition &
                 IntroNarrationScriptDefinitions.PackedPositionXMask;
-            int row = SnesLittleEndian.HighByte(packedPosition);
-            ushort drawFunction = ReadWord(bus, dataPointer);
-            int dimensions = SnesLittleEndian.Word(ReadByte(bus, Add(dataPointer, 2)), ReadByte(bus, Add(dataPointer, 3)));
+            int row = LittleEndianBytes.HighByte(packedPosition);
+            int drawFunction = ReadWord(bus, dataPointer);
+            int dimensions = LittleEndianBytes.Word(ReadByte(bus, Add(dataPointer, 2)), ReadByte(bus, Add(dataPointer, 3)));
             if (drawFunction != IntroNarrationScriptDefinitions.DrawCharacterFunction ||
                 dimensions != IntroNarrationScriptDefinitions.SingleTileDimensions)
                 throw new InvalidDataException(
@@ -107,8 +109,8 @@ public static class IntroNarrationExtractor
             if (column != previousColumn + 1)
                 throw new InvalidDataException(
                     $"Opening-narration {page.Id} row {row} skips from column {previousColumn} to {column}.");
-            rows[row].Append(IntroNarrationDefinitions.DecodeGlyph(
-                ReadWord(bus, Add(dataPointer, 4))));
+            rows[row].Append(IntroNarrationGlyphTiles.DecodeGlyph(
+                BackgroundTileWords.ToTile(ReadWord(bus, Add(dataPointer, 4)))));
             previousColumn = column;
             cursor = Add(cursor, 6);
         }
@@ -121,11 +123,11 @@ public static class IntroNarrationExtractor
     /// <summary>Checks a marker record's duration, packed position, data pointer, and draw callback.</summary>
     private static void RequireRecord(
         ISnesAddressSpace bus,
-        ushort pointer,
-        ushort duration,
-        ushort packedPosition,
-        ushort dataPointer,
-        ushort drawFunction)
+        int pointer,
+        int duration,
+        int packedPosition,
+        int dataPointer,
+        int drawFunction)
     {
         if (ReadWord(bus, pointer) != duration ||
             ReadWord(bus, Add(pointer, 2)) != packedPosition ||
@@ -140,26 +142,26 @@ public static class IntroNarrationExtractor
     /// <summary>Requires an exact native opcode at a page-script address.</summary>
     private static void RequireWord(
         ISnesAddressSpace bus,
-        ushort pointer,
+        int pointer,
         int expected,
         string identity)
     {
-        ushort actual = ReadWord(bus, pointer);
+        int actual = ReadWord(bus, pointer);
         if (actual != expected)
             throw new InvalidDataException(
                 $"Opening-narration {identity} is ${actual:X4}, expected ${expected:X4}.");
     }
 
     /// <summary>Reads one script byte from the fixed narration bank.</summary>
-    private static byte ReadByte(ISnesAddressSpace bus, ushort pointer) =>
-        bus.ReadCartridgeByte((int)new SnesAddress(
+    private static byte ReadByte(IImportCartridgeSource bus, int pointer) =>
+        bus.ReadCartridgeByte((int)SnesAddress.InBank(
             IntroNarrationScriptDefinitions.ScriptBank, pointer));
 
     /// <summary>Reads a little-endian narration word with bank-local address wrapping.</summary>
-    private static ushort ReadWord(ISnesAddressSpace bus, ushort pointer) =>
-        CartridgeImportSource.Require(bus).ReadCartridgeWordFixedBank((int)new SnesAddress(IntroNarrationScriptDefinitions.ScriptBank, pointer));
+    private static ushort ReadWord(ISnesAddressSpace bus, int pointer) =>
+        bus.ReadCartridgeWordFixedBank((int)SnesAddress.InBank(IntroNarrationScriptDefinitions.ScriptBank, pointer));
 
     /// <summary>Advances a script pointer with native 16-bit bank-local wrapping.</summary>
-    private static ushort Add(ushort pointer, int bytes) =>
+    private static int Add(int pointer, int bytes) =>
         unchecked((ushort)(pointer + bytes));
 }

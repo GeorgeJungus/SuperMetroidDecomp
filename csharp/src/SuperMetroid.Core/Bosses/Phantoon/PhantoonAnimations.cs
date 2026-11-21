@@ -1,103 +1,107 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using C = SuperMetroid.Core.Bosses.Phantoon.PhantoonPartCue;
-using F = SuperMetroid.Core.Bosses.Phantoon.PhantoonPartFrameKind;
-using P = SuperMetroid.Core.Bosses.Phantoon.PhantoonPartProgram;
+using F = SuperMetroid.Core.Enemies.Artwork.EnemyFrameId;
+using SuperMetroid.Core.Enemies.Artwork;
+using P = SuperMetroid.Core.Bosses.Phantoon.PhantoonPartSegment;
 
 namespace SuperMetroid.Core.Bosses.Phantoon;
 
-/// <summary>Phantoon's typed body, eye, tentacle and mouth programs (#641), in place of their bank-$A7 lists.</summary>
+/// <summary>Phantoon's typed body, eye, tentacle and mouth animations (#641, #1600), each beat naming the installed frame it shows (#1885).</summary>
 internal static class PhantoonAnimations
 {
-    /// <summary>The eyelid's dwell on each of its two moving poses ($A7:CC53/CC57/CC85/CC95).</summary>
+    /// <summary>The eyelid's dwell on each of its two moving poses.</summary>
     private const int EyelidFrameDuration = 10;
-    /// <summary>The tentacles' dwell on each of their four sway poses ($A7:CCD7..CCE3).</summary>
+    /// <summary>The tentacles' dwell on each of their four sway poses.</summary>
     private const int TentacleFrameDuration = 8;
-    /// <summary>The mouth's dwell on each of its two opening poses ($A7:CCEB/CCEF).</summary>
+    /// <summary>The mouth's dwell on each of its two opening poses.</summary>
     private const int MouthFrameDuration = 5;
 
-    /// <summary>Every body, eye, tentacle and mouth program.</summary>
-    internal static AnimationProgramSet<PhantoonPartProgram, PhantoonPartFrame, PhantoonPartCue> Programs { get; } = new(
-        new Dictionary<PhantoonPartProgram, AnimationProgramStep<PhantoonPartProgram, PhantoonPartFrame, PhantoonPartCue>[]>
+    /// <summary>Every body, eye, tentacle and mouth segment.</summary>
+    internal static AnimationSegments<PhantoonPartSegment, EnemyFrameId, PhantoonPartCue> Segments { get; } = new(
+        new Dictionary<PhantoonPartSegment, AnimationBeat<EnemyFrameId, PhantoonPartCue>[]>
     {
-        [P.InvulnerableBody] = Still(new(F.InvulnerableBody, 0)),
-        [P.FullHitboxBody] = Still(new(F.FullHitboxBody, 0)),
-        [P.EyeHitboxBody] = Still(new(F.EyeHitboxBody, 0)),
+        [P.Body] = Still(F.PhantoonBody),
         [P.EyeOpen] =
         [
-            Show(new(F.OpeningEye, 0), EyelidFrameDuration),
-            Show(new(F.OpeningEye, 1), EyelidFrameDuration),
-            Show(new(F.OpeningEye, 2), 1),
+            Show(F.PhantoonEyeClosed, EyelidFrameDuration),
+            Show(F.PhantoonEyeHalfOpen, EyelidFrameDuration),
+            Show(F.PhantoonEyeballCentered, 1),
             Cue(C.PlayMaterializationSound),
             Cue(C.BeginEyeTracking),
-            Hold,
         ],
-        [P.EyeClosed] = Still(new(F.ClosedEye, 0)),
+        [P.EyeClosed] = Still(F.PhantoonEyeClosed),
         [P.EyeCloseAndPickNewPattern] =
         [
-            Show(new(F.OpeningEye, 2), 1),
-            Show(new(F.OpeningEye, 1), EyelidFrameDuration),
+            Show(F.PhantoonEyeballCentered, 1),
+            Show(F.PhantoonEyeHalfOpen, EyelidFrameDuration),
             Cue(C.PickNewPattern),
-            GoTo(P.EyeClosed),
         ],
         [P.EyeClose] =
         [
-            Show(new(F.OpeningEye, 2), 1),
-            Show(new(F.OpeningEye, 1), EyelidFrameDuration),
-            GoTo(P.EyeClosed),
+            Show(F.PhantoonEyeballCentered, 1),
+            Show(F.PhantoonEyeHalfOpen, EyelidFrameDuration),
         ],
         [P.EyeballCentered] =
         [
-            Show(new(F.CenteredEye, 0), 1),
+            Show(F.PhantoonEyeballCentered, 1),
             Cue(C.PlayMaterializationSound),
-            Hold,
         ],
-        [P.EyeLookingUp] = Still(new(F.Gaze, 0)),
-        [P.EyeLookingUpRight] = Still(new(F.Gaze, 1)),
-        [P.EyeLookingRight] = Still(new(F.Gaze, 2)),
-        [P.EyeLookingDownRight] = Still(new(F.Gaze, 3)),
-        [P.EyeLookingDown] = Still(new(F.Gaze, 4)),
-        [P.EyeLookingDownLeft] = Still(new(F.Gaze, 5)),
-        [P.EyeLookingLeft] = Still(new(F.Gaze, 6)),
-        [P.EyeLookingUpLeft] = Still(new(F.Gaze, 7)),
+        [P.EyeLookingUp] = Still(F.PhantoonEyeLookingUp),
+        [P.EyeLookingUpRight] = Still(F.PhantoonEyeLookingUpRight),
+        [P.EyeLookingRight] = Still(F.PhantoonEyeLookingRight),
+        [P.EyeLookingDownRight] = Still(F.PhantoonEyeLookingDownRight),
+        [P.EyeLookingDown] = Still(F.PhantoonEyeLookingDown),
+        [P.EyeLookingDownLeft] = Still(F.PhantoonEyeLookingDownLeft),
+        [P.EyeLookingLeft] = Still(F.PhantoonEyeLookingLeft),
+        [P.EyeLookingUpLeft] = Still(F.PhantoonEyeLookingUpLeft),
         [P.Tentacles] =
         [
-            Show(new(F.Tentacle, 0), TentacleFrameDuration),
-            Show(new(F.Tentacle, 1), TentacleFrameDuration),
-            Show(new(F.Tentacle, 2), TentacleFrameDuration),
-            Show(new(F.Tentacle, 1), TentacleFrameDuration),
-            GoTo(P.Tentacles),
+            Show(F.PhantoonTentaclesNarrow, TentacleFrameDuration),
+            Show(F.PhantoonTentaclesSpreading, TentacleFrameDuration),
+            Show(F.PhantoonTentaclesSpread, TentacleFrameDuration),
+            Show(F.PhantoonTentaclesSpreading, TentacleFrameDuration),
         ],
         [P.MouthSpawnFlame] =
         [
-            Show(new(F.Mouth, 2), MouthFrameDuration),
-            Show(new(F.Mouth, 1), MouthFrameDuration),
+            Show(F.PhantoonMouthNarrow, MouthFrameDuration),
+            Show(F.PhantoonMouthHalfOpen, MouthFrameDuration),
             Cue(C.SpawnCasualFlame),
-            FallInto(P.MouthInitial),
         ],
-        [P.MouthInitial] = Still(new(F.Mouth, 0)),
+        [P.MouthInitial] = Still(F.PhantoonMouthOpen),
     });
 
-    /// <summary>Shows one frame for an update, then holds it as the native sleep does.</summary>
-    private static AnimationProgramStep<PhantoonPartProgram, PhantoonPartFrame, PhantoonPartCue>[] Still(PhantoonPartFrame frame) =>
-        [Show(frame, 1), Hold];
+    /// <summary>
+    /// The animation that starts at each segment: a still pose and the opening or centring eye hold their last frame,
+    /// the closing eye closes and holds closed, the tentacles sway for good, and the flame-spitting mouth runs on into its
+    /// initial pose and holds it.
+    /// </summary>
+    private static Dictionary<PhantoonPartSegment, Animation<PhantoonPartSegment>> StartingAt { get; } = Segments.Starts(Segments.StartsEnding(new Dictionary<PhantoonPartSegment, Animation<PhantoonPartSegment>>
+    {
+        [P.EyeCloseAndPickNewPattern] = HeldAfter(P.EyeCloseAndPickNewPattern, P.EyeClosed),
+        [P.EyeClose] = HeldAfter(P.EyeClose, P.EyeClosed),
+        [P.MouthSpawnFlame] = HeldAfter(P.MouthSpawnFlame, P.MouthInitial),
+    }, AnimationEnd.Holds,
+        P.Body, P.EyeOpen, P.EyeClosed, P.EyeballCentered,
+        P.EyeLookingUp, P.EyeLookingUpRight, P.EyeLookingRight, P.EyeLookingDownRight, P.EyeLookingDown,
+        P.EyeLookingDownLeft, P.EyeLookingLeft, P.EyeLookingUpLeft, P.MouthInitial),
+        P.Tentacles);
+
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<PhantoonPartSegment> StartingWith(PhantoonPartSegment segment) => StartingAt[segment];
+
+    /// <summary>Plays <paramref name="first"/>, then <paramref name="then"/>, and holds the last frame.</summary>
+    private static Animation<PhantoonPartSegment> HeldAfter(PhantoonPartSegment first, PhantoonPartSegment then) =>
+        new([Segments.Whole(first), Segments.Whole(then)], AnimationEnd.Holds);
+
+    /// <summary>A still picture (#2250): <paramref name="frame"/>, held from the update it shows.</summary>
+    private static AnimationBeat<EnemyFrameId, PhantoonPartCue>[] Still(EnemyFrameId frame) =>
+        [new AnimationBeat<EnemyFrameId, PhantoonPartCue>.HeldFrame(frame)];
 
     /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<PhantoonPartProgram, PhantoonPartFrame, PhantoonPartCue> Show(PhantoonPartFrame frame, int duration) =>
-        AnimationProgramStep<PhantoonPartProgram, PhantoonPartFrame, PhantoonPartCue>.Show(frame, duration);
+    private static AnimationBeat<EnemyFrameId, PhantoonPartCue> Show(EnemyFrameId frame, int duration) =>
+        new AnimationBeat<EnemyFrameId, PhantoonPartCue>.Frame(frame, duration);
 
-    /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<PhantoonPartProgram, PhantoonPartFrame, PhantoonPartCue> Cue(PhantoonPartCue cue) =>
-        AnimationProgramStep<PhantoonPartProgram, PhantoonPartFrame, PhantoonPartCue>.Publish(cue);
-
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<PhantoonPartProgram, PhantoonPartFrame, PhantoonPartCue> GoTo(PhantoonPartProgram program) =>
-        AnimationProgramStep<PhantoonPartProgram, PhantoonPartFrame, PhantoonPartCue>.GoTo(program);
-
-    /// <summary>Runs on into <paramref name="program"/>, authored next.</summary>
-    private static AnimationProgramStep<PhantoonPartProgram, PhantoonPartFrame, PhantoonPartCue> FallInto(PhantoonPartProgram program) =>
-        AnimationProgramStep<PhantoonPartProgram, PhantoonPartFrame, PhantoonPartCue>.FallInto(program);
-
-    /// <summary>Holds the last frame, as the native sleep does.</summary>
-    private static AnimationProgramStep<PhantoonPartProgram, PhantoonPartFrame, PhantoonPartCue> Hold =>
-        AnimationProgramStep<PhantoonPartProgram, PhantoonPartFrame, PhantoonPartCue>.Hold;
+    /// <summary>Raises <paramref name="cue"/>.</summary>
+    private static AnimationBeat<EnemyFrameId, PhantoonPartCue> Cue(PhantoonPartCue cue) =>
+        new AnimationBeat<EnemyFrameId, PhantoonPartCue>.Event(cue);
 }

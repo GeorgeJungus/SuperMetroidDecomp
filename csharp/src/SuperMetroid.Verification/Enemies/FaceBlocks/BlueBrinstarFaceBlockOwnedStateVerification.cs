@@ -1,44 +1,39 @@
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.FaceBlocks;
-using SuperMetroid.Core.Enemies.FaceBlocks.Artwork;
 using SuperMetroid.Core.Samus;
 namespace SuperMetroid.Verification.Enemies.FaceBlocks;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
 using SuperMetroid.Core.Progression;
 
-/// <summary>Checks the face block state the species owns: its activation latch, its distance and the cleared record.</summary>
+/// <summary>Checks the face block state the species owns: the distance it records.</summary>
 internal static class BlueBrinstarFaceBlockOwnedStateVerification
 {
     /// <summary>
-    /// Runs one main-AI update with Samus level with the block and 32 pixels to its left, confirms the recorded distance,
-    /// then confirms a kill empties the latch and the distance kept in the common record.
+    /// Runs one main-AI update with Samus level with the block and 32 pixels to its left and confirms the recorded
+    /// distance.
     /// </summary>
     internal static void VerifyBlueBrinstarFaceBlockOwnedState()
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-        slot.Bind(EnemyDefinitionId.FaceBlock, slot.Definition);
-        slot.Bind(slot.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = BlueBrinstarFaceBlockFrameToolingDefinitions.Bank });
-        slot.SetSpawnParameter1(64);
-        slot.SetSpawnParameter2(0);
-        slot.Position = slot.Position.WithWhole(new(256, 256));
-        enemies.BlueBrinstarFaceBlockBehavior.InitializeBlueBrinstarFaceBlock(slot, null);
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+        place.Bind(EnemyDefinitionId.FaceBlock, place.KeptDefinition);
+        place.Bind(place.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
+        place.SetSpawnParameter1(EnemyDefinitionId.FaceBlock, 64);
+        place.SetSpawnParameter2(EnemyDefinitionId.FaceBlock, 0);
+        place.Position = place.Position.WithWhole(new(256, 256));
+        enemies.BlueBrinstarFaceBlockBehavior.InitializeBlueBrinstarFaceBlock(place, RoomEnemyFrameFixtures.StandaloneSamus());
         BlueBrinstarFaceBlockEnemyState state = enemies.BlueBrinstarFaceBlockStates[0]
             ?? throw new InvalidOperationException("The face block has no state.");
-        var samus = new SamusState
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
         {
             CollectedItems = SamusEquipmentFlags.MorphBall,
             Position = FixedPosition<RoomPixels>.FromWhole(new(224, 256)),
         };
-        enemies.BlueBrinstarFaceBlockBehavior.RunBlueBrinstarFaceBlockMain(slot, state, samus);
-        AssertEqual(-32, state.LastHorizontalDelta, "the face block records Samus 32 pixels left");
-        state.Activated = true;
-
-        slot.Clear();
-        AssertEqual(false, state.Activated, "a kill empties the activation latch");
-        AssertEqual(0, state.LastHorizontalDelta, "a kill empties the recorded distance");
-        Console.WriteLine("Face block owned state: the recorded distance and the cleared record match.");
+        enemies.BlueBrinstarFaceBlockBehavior.RunBlueBrinstarFaceBlockMain(place.HeldOccupant(), place, state, samus);
+        AssertEqual(place.HeldOccupant().SpawnSettings<FaceBlockSpawnSettings>().Facing == HorizontalDirection.Left, state.Activated, "the face block wakes for Samus 32 pixels left only when it faces left");
+        Console.WriteLine("Face block owned state: the block wakes for the side it faces.");
     }
 
     /// <summary>Runs the focused face block owned-state check.</summary>

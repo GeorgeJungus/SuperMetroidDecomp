@@ -1,21 +1,20 @@
-﻿using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Skultera.Artwork;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Enemies.Skultera;
 
-/// <summary>The Skultera species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>The Skultera species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class SkulteraBehavior : IEnemySpecies, IEnemyEntityFactory
+internal sealed class SkulteraBehavior : IEnemySpecies, IEnemySpawnFactory<SkulteraSpawnSettings>
 {
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Skultera];
 
     /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new SkulteraEntity(this, slot, common);
+    public EnemyOccupant Create(RoomEnemyOccupant occupant, SkulteraSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) => EnemyOccupant.Running(new SkulteraEntity(this, occupant, place, common, settings));
 
-    /// <summary>Room collision helper used by Skultera's horizontal and vertical swim steps.</summary>
+    /// <summary>The room's blocks Skultera's horizontal and vertical swim steps meet.</summary>
     private readonly EnemyTerrain _terrain;
 
     /// <summary>Binds Skultera movement to the room enemy terrain rules.</summary>
@@ -25,185 +24,148 @@ internal sealed class SkulteraBehavior : IEnemySpecies, IEnemyEntityFactory
     }
 
     /// <summary>Carries out one cue of Skultera's animations.</summary>
-    private static SkulteraProgram? ApplySkulteraCue(RoomEnemySlot slot, SkulteraEnemyState state, SkulteraCue cue)
+    private static void ApplySkulteraCue(SkulteraEnemyState state, SkulteraCue cue)
     {
         switch (cue.Kind)
         {
-            case SkulteraCueKind.DrawAboveScenery:
-                // The right-facing swim promotes the fish above foreground scenery only after its first
-                // instruction tick, exactly like the ROM.
-                slot.Layer = 6;
-                break;
-            case SkulteraCueKind.DrawBelowScenery:
-                // The left-facing swim draws below the matching scenery layer.
-                slot.Layer = 2;
-                break;
             case SkulteraCueKind.FinishTurn:
-                // Turns sleep immediately after publishing this flag. Main AI consumes it on the following frame
-                // and starts the steady swim.
-                state.TurnFinished = true;
+                // Turns rest immediately after finishing (#2450). Main AI starts the steady swim on the following
+                // update.
+                if (state.Action != SkulteraAction.Turning)
+                    throw new InvalidOperationException($"A Skultera's turn finished while it was {state.Action}.");
+                state.Action = SkulteraAction.TurnFinished;
                 break;
             default:
                 throw new InvalidOperationException($"Undefined {nameof(SkulteraCueKind)} {cue.Kind}.");
         }
-        return null;
     }
 
 
-    /// <summary>Ports <c>InitAI_Skultera</c> at <c>$A3:90B5</c>.</summary>
-    internal static void InitializeSkultera(RoomEnemySlot slot)
+    /// <summary>Initializes the Skultera.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static SkulteraEnemyState InitializeSkultera(SkulteraSpawnSettings settings)
     {
-        var state = new SkulteraEnemyState();
-        slot.SetSpeciesState(state, state.ClearWithRecord);
+        // The placement names the way it starts swimming and the speed it swims at either way.
+        bool startsLeft = settings.StartDirection == HorizontalDirection.Left;
+        var state = new SkulteraEnemyState(SkulteraAction.Swimming, settings.StartDirection);
 
-        // Parameter one's high byte selects initial facing: zero means right, any nonzero
-        // value means left. Its low byte is multiplied by eight because each common speed
-        // magnitude stores adjacent {right whole, right fraction, left whole, left fraction}
-        // words. Keep the byte offset visible; treating it as an array index is a common
-        // source of subtly wrong half-pixel speeds in ports of this AI.
-        bool startsLeft = (SnesLittleEndian.HighByteInPlace(slot.Spawn.Population.Parameter1)) != 0;
-        state.Program = AnimationProgramCursor<SkulteraProgram>.Start(startsLeft
-            ? SkulteraProgram.SwimmingLeft
-            : SkulteraProgram.SwimmingRight);
-        state.Function = startsLeft
-            ? SkulteraEnemyFunction.SwimmingLeft
-            : SkulteraEnemyFunction.SwimmingRight;
+        state.Playback = new(SkulteraAnimations.StartingWith(startsLeft
+            ? SkulteraSegment.SwimmingLeft
+            : SkulteraSegment.SwimmingRight), AnimationPlace.StartOfAnimation);
 
-        ushort speedTableOffset = unchecked((ushort)((SnesLittleEndian.LowByte(slot.Spawn.Population.Parameter1)) * 8));
-        SnesSignedSixteenSixteen right = EnemyMath.ReadLinearEnemySpeed(speedTableOffset);
-        state.RightVelocity = right;
-        SnesSignedSixteenSixteen left = EnemyMath.ReadLinearEnemySpeed(unchecked((ushort)(speedTableOffset + 4)));
-        state.LeftVelocity = left;
-
-        // Parameter two packs radius in its low byte and unsigned initial angle delta in
-        // its high byte. The delta becomes negative only when a turn negates it.
-        state.Radius = SnesLittleEndian.LowByte(slot.Spawn.Population.Parameter2);
-        state.AngleDelta = SnesLittleEndian.HighByte(slot.Spawn.Population.Parameter2);
-        state.Angle = SnesAngle.Zero;
-        state.TurnFinished = false;
-        state.CurrentYOffset = 0;
-        state.PreviousYOffset = EnemyMath.ReadEightBitNegativeSineProduct(
-            state.Angle.ToByteAngle(),
-            checked((ushort)state.Radius));
+        state.PreviousYOffset = EnemyMath.CircleNegativeSinePixels(state.Angle.ToTrigonometryAngle(), settings.Radius);
+        return state;
     }
 
-    /// <summary>Ports <c>MainAI_Skultera</c> at <c>$A3:912B</c>.</summary>
+    /// <summary>Runs the Skultera's main AI.</summary>
     private void RunSkulteraMain(
-        RoomEnemySlot slot,
+        SkulteraSpawnSettings skulteraSpawnSettings, RoomEnemyPlace place,
         SkulteraEnemyState state,
-        RoomLevelData? level)
+        RoomLevelData level)
     {
-        if (level is null)
-            throw new InvalidOperationException("Skultera AI requires active room collision data.");
-
-        switch (state.Function)
+        switch (state.Action)
         {
-            case SkulteraEnemyFunction.SwimmingLeft:
-                SwimSkultera(slot, state, level, direction: HorizontalDirection.Left);
+            case SkulteraAction.Swimming:
+                SwimSkultera(skulteraSpawnSettings, place, state, level, state.Heading);
                 return;
-            case SkulteraEnemyFunction.SwimmingRight:
-                SwimSkultera(slot, state, level, direction: HorizontalDirection.Right);
+            case SkulteraAction.Turning:
                 return;
-            case SkulteraEnemyFunction.TurningRight:
-                FinishSkulteraTurn(slot, state, direction: HorizontalDirection.Right);
-                return;
-            case SkulteraEnemyFunction.TurningLeft:
-                FinishSkulteraTurn(slot, state, direction: HorizontalDirection.Left);
+            case SkulteraAction.TurnFinished:
+                FinishSkulteraTurn(place, state, state.Heading);
                 return;
             default:
                 throw new InvalidDataException(
-                    $"Skultera function {state.Function?.ToString() ?? "none"} is not translated.");
+                    $"Skultera has no behaviour for action {state.Action}.");
         }
     }
 
-    /// <summary>Ports the mirrored swimming functions at <c>$A3:9132/$91AB</c>.</summary>
+    /// <summary>Runs the mirrored swimming actions.</summary>
     private void SwimSkultera(
-        RoomEnemySlot slot,
+        SkulteraSpawnSettings settings, RoomEnemyPlace place,
         SkulteraEnemyState state,
         RoomLevelData level,
         HorizontalDirection direction)
     {
-        int horizontalDisplacement = (direction == HorizontalDirection.Left
-            ? state.LeftVelocity
-            : state.RightVelocity).RawValue;
+        SignedSixteenSixteen horizontalDisplacement = SwimVelocity(settings, direction);
         if (_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(
                 level,
-                slot,
+                place,
                 horizontalDisplacement))
         {
-            BeginSkulteraTurn(slot, state, currentlyMovingLeft: direction == HorizontalDirection.Left);
-            // Horizontal collision jumps directly to the native merge label. Consequently
-            // CurrentYOffset remains the preceding frame's word and is copied below again.
-            state.PreviousYOffset = state.CurrentYOffset;
+            // A wall turns the Skultera before it bobs: its vertical offset stays the previous update's.
+            BeginSkulteraTurn(place, state, direction);
             return;
         }
 
-        state.CurrentYOffset = EnemyMath.ReadEightBitNegativeSineProduct(
-            state.Angle.ToByteAngle(),
-            checked((ushort)state.Radius));
+        int currentYOffset = EnemyMath.CircleNegativeSinePixels(state.Angle.ToTrigonometryAngle(), settings.Radius);
         // Both offsets lie within the radius either way, so their difference never wraps.
-        int yDifference = state.CurrentYOffset - state.PreviousYOffset;
-        if (_terrain.MoveEnemyVertically(level, slot, SnesSixteenSixteen.FromWhole(yDifference)))
+        int yDifference = currentYOffset - state.PreviousYOffset;
+        if (_terrain.MoveEnemyVertically(level, place, SignedSixteenSixteen.FromWholePixels(yDifference)))
         {
-            BeginSkulteraTurn(slot, state, currentlyMovingLeft: direction == HorizontalDirection.Left);
+            BeginSkulteraTurn(place, state, direction);
         }
         else
         {
             // Only unobstructed movement advances the phase, which wraps after a full turn.
-            state.AdvanceAngle();
+            state.AdvanceAngle(settings);
         }
 
-        // Both successful movement and vertical collision retain the newly calculated
-        // offset. This prevents a failed vertical step from being retried after the turn.
-        state.PreviousYOffset = state.CurrentYOffset;
+        // The new offset stands whether the vertical move succeeded or hit terrain, so a blocked step is not taken
+        // again after the turn.
+        state.PreviousYOffset = currentYOffset;
     }
 
-    /// <summary>Switches swimming AI to its opposite-facing turn animation after a terrain collision.</summary>
-    internal static void BeginSkulteraTurn(
-        RoomEnemySlot slot,
+    /// <summary>Switches swimming AI, swimming toward <paramref name="swimming"/>, to its opposite-facing turn animation after a terrain collision.</summary>
+    private static void BeginSkulteraTurn(
+        RoomEnemyPlace place,
         SkulteraEnemyState state,
-        bool currentlyMovingLeft)
+        HorizontalDirection swimming)
     {
-        state.Function = currentlyMovingLeft
-            ? SkulteraEnemyFunction.TurningRight
-            : SkulteraEnemyFunction.TurningLeft;
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-        state.Program = AnimationProgramCursor<SkulteraProgram>.Start(currentlyMovingLeft
-            ? SkulteraProgram.TurningRight
-            : SkulteraProgram.TurningLeft);
+        state.Action = SkulteraAction.Turning;
+        state.Heading = swimming == HorizontalDirection.Left ? HorizontalDirection.Right : HorizontalDirection.Left;
+        state.Playback = EnemyAnimationPlayback.Start(place, SkulteraAnimations.StartingWith(swimming == HorizontalDirection.Left
+            ? SkulteraSegment.TurningRight
+            : SkulteraSegment.TurningLeft));
     }
 
-    /// <summary>Ports the mirrored turn completion functions at <c>$A3:9224/$9256</c>.</summary>
+    /// <summary>
+    /// The swimming displacement of the Skultera in <paramref name="place"/> toward <paramref name="direction"/>: its
+    /// spawn speed, reversed leftward (#2278).
+    /// </summary>
+    private static SignedSixteenSixteen SwimVelocity(SkulteraSpawnSettings skulteraSpawnSettings, HorizontalDirection direction)
+    {
+        SignedSixteenSixteen speed = skulteraSpawnSettings.Speed;
+        return speed.Toward(direction);
+    }
+
+    /// <summary>
+    /// Runs the mirrored turn completions: the Skultera swims toward <paramref name="direction"/>, the way it turned, and
+    /// its wave steps the other way from then on (<see cref="SkulteraEnemyState.AdvanceAngle"/>).
+    /// </summary>
     private static void FinishSkulteraTurn(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         SkulteraEnemyState state,
         HorizontalDirection direction)
     {
-        if (!state.TurnFinished)
-            return;
-
-        state.TurnFinished = false;
-        state.Function = direction == HorizontalDirection.Left
-            ? SkulteraEnemyFunction.SwimmingLeft
-            : SkulteraEnemyFunction.SwimmingRight;
-        state.AngleDelta = -state.AngleDelta;
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-        state.Program = AnimationProgramCursor<SkulteraProgram>.Start(direction == HorizontalDirection.Left
-            ? SkulteraProgram.SwimmingLeft
-            : SkulteraProgram.SwimmingRight);
+        state.Action = SkulteraAction.Swimming;
+        state.Playback = EnemyAnimationPlayback.Start(place, SkulteraAnimations.StartingWith(direction == HorizontalDirection.Left
+            ? SkulteraSegment.SwimmingLeft
+            : SkulteraSegment.SwimmingRight));
     }
 
-    /// <summary>Ports Skultera's main AI.</summary>
-    internal void RunSkulteraMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
+    /// <summary>Runs Skultera's main AI.</summary>
+    internal void RunSkulteraMainAi(SkulteraSpawnSettings skulteraSpawnSettings, RoomEnemyPlace place, SkulteraEnemyState skulteraEnemyState, IEnemyAiFrame frame)
     {
-        RunSkulteraMain(slot, slot.RequireSpeciesState<SkulteraEnemyState>(), frame.Level);
+        RunSkulteraMain(skulteraSpawnSettings, place, skulteraEnemyState, frame.Level);
     }
 
     /// <summary>Advances Skultera's typed animation.</summary>
-    internal static void AdvanceSkulteraTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
-        EnemyProgramAnimation.Advance(slot, SkulteraAnimations.Programs, SkulteraFrameDefinitions.ShownFrames.Of,
-            static (SkulteraEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor,
-            (state, cue, _) => ApplySkulteraCue(slot, state, cue));
+    internal static void AdvanceSkulteraTypedAnimation(RoomEnemyPlace place, SkulteraEnemyState skulteraEnemyState) =>
+        EnemyAnimationPlayback.Advance(place, skulteraEnemyState, SkulteraAnimations.Segments,
+            static (SkulteraEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback,
+            (state, cue) =>
+            {
+                ApplySkulteraCue(state, cue);
+                return null;
+            });
 }

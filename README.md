@@ -49,6 +49,9 @@ moving the app or installing an update.
 
 ### Android
 
+The Android build is dormant until the Godot port supplies it: current releases ship
+no APK, and the steps below apply to the earlier releases that did.
+
 1. Open [Releases](https://github.com/MrJackSpade/SuperMetroidDecomp/releases) on your device and download **SuperMetroid-android-arm64.apk**.
 2. Install the APK. If Android asks, allow your browser or file manager to install apps.
 3. Open **Super Metroid C# Testing**, tap **Choose ROM**, and select your ROM through the file picker.
@@ -94,8 +97,8 @@ C#. It aims to preserve the cartridge's behavior while making the game's systems
 to inspect, debug, and understand. The original ROM supplies the graphics, room data,
 tables, and audio resources used by the translated code.
 
-The Windows and Android applications share the same managed game core. Windows uses
-a Direct3D11 renderer with a software fallback; Android uses the software renderer.
+The Windows application draws with Direct3D 11. The Android application, which shared the same managed game core,
+is dormant until the Godot port supplies it.
 Music and sound effects run through a managed C# audio engine, with resources extracted
 from the player's ROM during setup.
 

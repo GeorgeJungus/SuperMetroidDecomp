@@ -7,412 +7,424 @@ using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Enemies.Drawing;
+using SuperMetroid.Core.Enemies.EffectActors;
 using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Enemies;
 
 /// <summary>
-/// Samus-to-enemy interaction: touch, shot, bomb and power-bomb collision walks over the interactive
-/// enemies, extended hitboxes, vulnerability and freezing, and the dispatch into the registered reactions.
+/// Samus-to-enemy interaction: Samus's touch, shots, bombs and Power Bombs tested against each interactive enemy, its
+/// frame hitboxes, vulnerability and freezing, and the reactions they run.
 /// </summary>
 [RoomLifetime]
 internal sealed class EnemyCollision
 {
-    /// <summary>Dispatches bank-local enemy callbacks selected by touch or projectile contact.</summary>
-    private readonly IEnemyDispatch _dispatch;
+    /// <summary>Lists the enemies admitted to interaction this frame, whose reactions touch and projectile contact select.</summary>
+    private readonly IEnemyLifecycle _lifecycle;
     /// <summary>Queues the enemy sounds produced by hits, freezes, and deaths.</summary>
     private readonly EnemyAudioQueue _audio;
     /// <summary>Owns ordinary death animations and drops after a lethal collision.</summary>
     private readonly EnemyDeathsAndDrops _deathsAndDrops;
     /// <summary>Publishes hit-driven room shake requests.</summary>
     private readonly RoomEarthquake _earthquake;
-    /// <summary>Supplies the current enemy frame's timing and state to collision callbacks.</summary>
-    private readonly EnemyFrameContext _frameContext;
-    /// <summary>Updates enemy presentation when a collision changes its visible state.</summary>
-    private readonly EnemyPresentation _presentation;
     /// <summary>Connects collision outcomes to enemy-owned projectiles.</summary>
     private readonly EnemyProjectileEngine _projectiles;
-    /// <summary>Supplies the active room's area and environment to collision logic.</summary>
-    private readonly EnemyRoomBinding _room;
-    /// <summary>Defines native enemy iteration order for the collision passes.</summary>
-    private readonly EnemySlotTable _slotTable;
+    /// <summary>Defines enemy iteration order for the collision passes.</summary>
+    private readonly EnemyPlaces _places;
+    /// <summary>Resizes a power bomb's sweep after each kill it makes.</summary>
+    private readonly PowerBombRadiusAfterKill _powerBombRadius;
+    /// <summary>The room's effect actors, which the burst at an enemy a shot or bomb hurts joins.</summary>
+    private readonly RoomEffectActors _effectActors;
 
-    /// <summary>Binds the enemy and room owners whose state or callbacks collisions can change.</summary>
+    /// <summary>Binds the enemy and room owners whose state or reactions collisions can change.</summary>
     internal EnemyCollision(EnemyCollisionDependencies dependencies)
     {
-        _dispatch = dependencies.Dispatch;
+        _powerBombRadius = dependencies.PowerBombRadius;
+        _effectActors = dependencies.EffectActors;
+        _lifecycle = dependencies.Lifecycle;
         _audio = dependencies.Audio;
         _deathsAndDrops = dependencies.DeathsAndDrops;
         _earthquake = dependencies.Earthquake;
-        _frameContext = dependencies.FrameContext;
-        _presentation = dependencies.Presentation;
         _projectiles = dependencies.Projectiles;
-        _room = dependencies.Room;
-        _slotTable = dependencies.SlotTable;
-    }
-    /// <summary>The named header touch callback (+$30) of <paramref name="slot"/>'s definition, or null.</summary>
-    internal static EnemyInteractionCallback? TouchAi(RoomEnemySlot slot) =>
-        EnemyInteractionCallbacks.TryDecode(slot.Definition.Bank, slot.Definition.TouchAiPointer);
-
-    /// <summary>The named header shot callback (+$32) of <paramref name="slot"/>'s definition, or null.</summary>
-    internal static EnemyInteractionCallback? ShotAi(RoomEnemySlot slot) =>
-        EnemyInteractionCallbacks.TryDecode(slot.Definition.Bank, slot.Definition.ShotAiPointer);
-
-    /// <summary>The named header Power Bomb reaction (+$28) of <paramref name="slot"/>'s definition, or null.</summary>
-    internal static EnemyInteractionCallback? PowerBombReaction(RoomEnemySlot slot) =>
-        EnemyInteractionCallbacks.TryDecode(slot.Definition.Bank, slot.Definition.PowerBombReactionPointer);
-
-    /// <summary>Runs the common radius-based Samus/enemy touch pass for translated actors.</summary>
-    /// <param name="samus">Live player state receiving the native touch callback.</param>
-    /// <param name="controllerInput">Current held input used by touch handlers.</param>
-    /// <param name="level">Room terrain required by collision-aware touch handlers.</param>
-    /// <param name="onlyNativeEnemyIndex">EnemyMain's current physical index, or null for a standalone whole-list audit.</param>
-    public bool ResolveOrdinarySamusContact(
-        SamusState samus,
-        SnesButton controllerInput,
-        RoomLevelData? level = null,
-        int? onlyNativeEnemyIndex = null)
-    {
-        Ensure.NotNull(samus);
-        _room.EnsureLoaded();
-        SamusContactDamageIndex contactDamageIndex = samus.HorizontalSpeed.ContactDamageIndex;
-        if (contactDamageIndex == SamusContactDamageIndex.None && !samus.InvincibilityTimer.IsZero)
-            return false;
-
-        foreach (int nativeIndex in _dispatch.InteractiveEnemyIndexes)
-        {
-            if (onlyNativeEnemyIndex.HasValue && nativeIndex != onlyNativeEnemyIndex.Value)
-                continue;
-            RoomEnemySlot slot = _slotTable.SlotFromNativeIndex(nativeIndex);
-            // Native collision entry rejects a zero sprite map before resetting Samus's
-            // invulnerability. Keep this per enemy: an empty interactive list or an actor
-            // not yet publishing its map must not erase the timer. The reset still precedes
-            // overlap testing, so a distant actor with a map can legitimately clear it.
-            if (slot.Frame is null)
-                continue;
-            bool usesExtendedHitboxes = UsesExtendedSamusHitboxes(slot);
-            // Multibox entry rejects the two shared no-op callback identities before
-            // resetting invulnerability. Ordinary radius entry resets first instead.
-            if (usesExtendedHitboxes && TouchAi(slot) is
-                EnemyInteractionCallback.NoOp or EnemyInteractionCallback.NoOpShortReturn)
-                continue;
-            if (contactDamageIndex != SamusContactDamageIndex.None)
-                samus.InvincibilityTimer = NativeCountdown.Start(0);
-
-            // Native touch collision does not interpret property $0100 as a collision bit;
-            // it suppresses rendering only. Hibashi relies on that distinction: its second
-            // slot remains invisible while its instruction stream moves a live hitbox.
-            // Both Ridley definitions use a hand-authored extended body plus a separately
-            // solved tail tip. EnemyMain dispatches its body at this same pre-AI seam;
-            // tail processing checks the tip later. Do not flatten either to the header's
-            // dummy 8x8 radius here. An actor with no translated touch reaction is skipped.
-            if (slot.Entity is IEnemyContactHooks { OwnsSamusTouch: true } ||
-                slot.Properties.HasAny(EnemyProperties.Deleted) ||
-                (slot.Entity as IEnemyTouchReaction)?.FindTouch() is not { } touch)
-            {
-                continue;
-            }
-
-            bool overlapsSamus;
-            EnemyInteractionCallback? hitboxTouchAi = TouchAi(slot);
-            if (usesExtendedHitboxes)
-            {
-                overlapsSamus = TryFindExtendedHitboxCallback(
-                    slot,
-                    samus.Position.Whole,
-                    samus.Kinematics.Radius,
-                    callbackKind: HitboxCallbackKind.Touch,
-                    out hitboxTouchAi);
-            }
-            else
-            {
-                overlapsSamus = RadiusBoxesOverlap(
-                    slot.Position.Whole,
-                    slot.Radius,
-                    samus.Position.Whole,
-                    samus.Kinematics.Radius);
-            }
-
-            if (!overlapsSamus)
-                continue;
-
-            // $A0:A10E-A11F: on the ordinary radius path a frozen enemy never runs its touch
-            // AI, except the respawn placeholder. The extended-hitbox path has no such gate.
-            if (!usesExtendedHitboxes && !slot.FrozenTimer.IsZero &&
-                slot.EnemyDefinitionPointer != EnemyDefinitionId.Respawn)
-            {
-                continue;
-            }
-
-            touch(new EnemyTouchContext(
-                slot,
-                samus,
-                controllerInput,
-                level,
-                usesExtendedHitboxes,
-                hitboxTouchAi,
-                contactDamageIndex));
-            return true;
-        }
-        return false;
+        _places = dependencies.Places;
     }
 
     /// <summary>
-    /// Runs common normal-enemy shot AI for ordinary radius-based translated actors. One
-    /// projectile may resolve per enemy per pass, matching the native collision-handler exit.
+    /// The touch reaction a touch runs when it meets <paramref name="occupant"/> by its radius: the one its definition names,
+    /// shared or the species' own (#2558).
     /// </summary>
-    /// <param name="projectiles">Live Samus beam and missile slots whose enemy collisions may consume, reflect, or transition their projectiles.</param>
-    /// <param name="sharedProjectiles">Shared bomb-projectile owner passed to projectile impact handling.</param>
-    /// <param name="samus">Live player state for enemy-specific shot reactions; may be null only for paths that do not require it, while player-dependent reactions such as Yard beam launch reject its absence.</param>
-    /// <param name="onlyNativeEnemyIndex">Current EnemyMain slot, or null for a standalone whole-population audit.</param>
-    public int ResolveOrdinaryProjectileHits(
+    internal static EnemyReaction TouchReactionOf(RoomEnemyOccupant occupant) => occupant.Definition.Touch;
+
+    /// <summary>
+    /// The shot reaction a shot or bomb runs when it meets <paramref name="occupant"/> by its radius: the one its definition
+    /// names, shared or the species' own (#2558).
+    /// </summary>
+    internal static EnemyReaction ShotReactionOf(RoomEnemyOccupant occupant) => occupant.Definition.Shot;
+
+    /// <summary>Runs the common radius-based touch between Samus and the enemy the enemy pass is processing.</summary>
+    /// <param name="samus">Live player state receiving the touch reaction.</param>
+    /// <param name="pseudoScrew">Samus's held charge, which her Pseudo Screw contact spends.</param>
+    /// <param name="controllerInput">Current held input used by touch responses.</param>
+    /// <param name="level">Room terrain required by collision-aware touch responses.</param>
+    /// <param name="occupant">
+    /// The enemy the enemy pass is processing, read through its place; one that is not interactive touches nothing.
+    /// </param>
+    /// <param name="camera">The camera's position as the pass runs, which a reaction that starts a sound on screen reads.</param>
+    public void ResolveOrdinarySamusContact(
+        SamusState samus,
+        PseudoScrewCharge pseudoScrew,
+        GameplayAction controllerInput,
+        RoomLevelData level,
+        RoomEnemyOccupant occupant,
+        Position16<RoomPixels> camera)
+    {
+        Ensure.NotNull(samus);
+        RoomEnemyPlace place = Ensure.NotNull(occupant).Place;
+        SamusBodyAttack bodyAttack = samus.HorizontalSpeed.BodyAttack;
+        if (bodyAttack == SamusBodyAttack.None && !samus.InvincibilityTimer.IsZero)
+            return;
+        if (!_lifecycle.InteractiveEnemies.Contains(occupant))
+            return;
+        // Collision entry rejects an enemy showing no frame before resetting Samus's invulnerability: an actor not yet
+        // showing a frame must not erase the timer. The reset still precedes overlap testing, so a distant actor with a
+        // frame can legitimately clear it.
+        if (place.Frame is null)
+            return;
+        bool usesFrameHitboxes = UsesFrameHitboxesForSamus(place);
+        // Frame-hitbox entry withholds the touch the definition excludes from its hitboxes before resetting
+        // invulnerability. Ordinary radius entry resets first instead.
+        if (usesFrameHitboxes && occupant.Definition.TouchHitboxScan == EnemyHitboxScan.Withheld)
+            return;
+        if (bodyAttack != SamusBodyAttack.None)
+            samus.InvincibilityTimer = WrappingCountdown.Start(0);
+
+        // A hidden enemy still touches Samus; hiding only stops it being drawn. Hibashi relies on that: its hitbox part
+        // stays unseen while its animation moves a live hitbox. Both Ridleys touch Samus with their own body hitboxes and,
+        // later in the update, the tail's tip; neither touches by its definition's radius. An actor without a touch
+        // reaction is skipped.
+        if (place.Entity is IEnemyContactHooks { OwnsSamusTouch: true } ||
+            place.Presence.HasAny(EnemyPresence.Deleted) ||
+            place.Entity is not IEnemyTouchReaction { ReactsToTouch: true } touch)
+        {
+            return;
+        }
+
+        EnemyReaction hitboxTouch;
+        if (usesFrameHitboxes)
+        {
+            if (FindFrameHitboxContact(
+                    place,
+                    samus.Position.Whole,
+                    samus.Kinematics.Radius,
+                    contactKind: HitboxContactKind.Touch) is not EnemyHitboxContact.StruckHitbox struck)
+                return;
+            hitboxTouch = struck.Reaction;
+        }
+        else
+        {
+            if (!RadiusBoxesOverlap(
+                    place.Position.Whole,
+                    place.Radius,
+                    samus.Position.Whole,
+                    samus.Kinematics.Radius))
+                return;
+            hitboxTouch = TouchReactionOf(occupant);
+        }
+
+        // On the ordinary radius path a frozen enemy never reacts to Samus's touch, except a place awaiting its enemy's
+        // respawn. The extended-hitbox path has no such gate.
+        if (!usesFrameHitboxes && place.Freeze.IsRunning &&
+            !place.AwaitsRespawn)
+        {
+            return;
+        }
+
+        touch.ReactToTouch(new EnemyTouchContext(
+            occupant,
+            samus,
+            pseudoScrew,
+            controllerInput,
+            level,
+            usesFrameHitboxes,
+            hitboxTouch,
+            camera));
+    }
+
+    /// <summary>
+    /// Lets Samus's shots strike the enemy the enemy pass is processing, as they strike any enemy. One
+    /// projectile may resolve per enemy per pass, matching the collision response's exit.
+    /// </summary>
+    /// <param name="projectiles">Samus's live beams and missiles, whose enemy collisions may consume, reflect, or transition them.</param>
+    /// <param name="samusBombs">Shared bomb-projectile owner passed to projectile impact handling.</param>
+    /// <param name="roomArea">The area of the room the enemies are in, which decides how long a shot's freeze lasts.</param>
+    /// <param name="samus">Live player state for enemy-specific shot reactions.</param>
+    /// <param name="occupant">
+    /// The enemy the enemy pass is processing, read through its place; one that is not interactive takes no shot.
+    /// </param>
+    /// <param name="camera">The camera's position as the pass runs, which a reaction that starts a sound on screen reads.</param>
+    public void ResolveOrdinaryProjectileHit(
         SamusProjectileSystem projectiles,
-        SamusBombProjectileSystem sharedProjectiles,
-        SamusState? samus = null,
-        int? onlyNativeEnemyIndex = null)
+        SamusBombProjectileSystem samusBombs,
+        AreaId roomArea,
+        SamusState samus,
+        RoomEnemyOccupant occupant,
+        Position16<RoomPixels> camera)
     {
         Ensure.NotNull(projectiles);
-        Ensure.NotNull(sharedProjectiles);
-        _room.EnsureLoaded();
+        Ensure.NotNull(samusBombs);
+        RoomEnemyPlace enemy = Ensure.NotNull(occupant).Place;
+        if (!_lifecycle.InteractiveEnemies.Contains(occupant))
+            return;
 
-        int hitCount = 0;
-        foreach (int nativeIndex in _dispatch.InteractiveEnemyIndexes)
+        // Shots likewise strike hidden enemies, but pass an enemy that shows no frame or shows the empty frame
+        // while it collides by its radius, and one that ignores Samus. An enemy without a shot reaction is
+        // skipped.
+        if (enemy.Entity is IEnemyShotAdmission admission && !admission.AdmitsShots() ||
+            CommonEnemyEmptyFrames.ShotsPass(enemy) ||
+            enemy.Invincibility.IsRunning ||
+            enemy.Presence.HasAny(EnemyPresence.Deleted) ||
+            enemy.Contact.HasAny(EnemyContact.IgnoresSamus) ||
+            enemy.Entity is not IEnemyShotReaction { ShotReaction: var reaction })
         {
-            if (onlyNativeEnemyIndex.HasValue && nativeIndex != onlyNativeEnemyIndex.Value)
-                continue;
-            RoomEnemySlot enemy = _slotTable.SlotFromNativeIndex(nativeIndex);
+            return;
+        }
 
-            // The shot pass likewise admits visually invisible actors, but rejects the
-            // engine's explicit empty spritemap sentinel $804D and property $0400. Keeping
-            // these meanings separate mirrors the bank-$A0 list/collision machinery. An actor
-            // with no translated shot reaction is skipped.
-            if (enemy.Entity is IEnemyShotAdmission admission && !admission.AdmitsShots() ||
-                CommonEnemyEmptyExtendedFrameDefinitions.DrawsNothing(_room.Frames.Spritemap(enemy.Frame)) ||
-                !enemy.InvincibilityTimer.IsZero ||
-                enemy.Properties.HasAny(
-                    EnemyProperties.Deleted |
-                    EnemyProperties.IgnoreSamusCollision) ||
-                (enemy.Entity as IEnemyShotReaction)?.FindShot() is not { } reaction)
+        if (reaction.SkipsEnemy?.Invoke(enemy) == true)
+            return;
+
+        foreach (SamusProjectile projectile in projectiles.Shots)
+        {
+            // The enemy's vulnerability answers for the beam or missile that hit it, before the impact below turns the
+            // shot into its explosion.
+            if (projectile.Occupant is not { HasEnemyCollisionPayload: true } held)
+                continue;
+            SamusProjectileType projectileType = held.Type;
+            int projectileDamage = held.Damage;
+            SamusProjectileDirection projectileDirection = projectile.Direction;
+            SamusProjectileFamily family = held.Type.Family;
+
+            // Bomb, power-bomb, and pseudo-screw actors share the projectiles' places,
+            // but no ordinary enemy reacts to them as it reacts to beams or missiles.
+            // Yard and Metroid are the exceptions: their own responses treat
+            // bomb-family impacts as physical kicks or escapes.
+            if (!reaction.AdmitsBombFamilies &&
+                family is SamusProjectileFamily.PowerBomb or
+                    SamusProjectileFamily.Bomb or
+                    SamusProjectileFamily.BeamExplosion)
             {
                 continue;
             }
 
-
-            if (reaction.SkipsEnemy?.Invoke(enemy) == true)
+            bool usesFrameHitboxes = UsesFrameHitboxesForProjectiles(enemy);
+            // The frame-hitbox shot test returns before testing any projectile while the enemy shows
+            // the empty frame. Its point hitbox remains live for Samus and
+            // bombs, whose frame-hitbox passes have no such check.
+            if (usesFrameHitboxes &&
+                CommonEnemyEmptyFrames.CollidesAtOrigin(enemy))
                 continue;
-
-            foreach (SamusProjectileSlot projectile in projectiles.Slots)
+            if (usesFrameHitboxes &&
+                occupant.Definition.ShotHitboxScan == EnemyHitboxScan.Withheld)
             {
-                // `$0C18,x` is still the live beam/missile type when the enemy collision
-                // handler selects vulnerability. Starting the impact below deliberately
-                // rewrites that slot to explosion family `$0700`, so retain the incoming
-                // word instead of accidentally asking the vulnerability table about the
-                // newly-created visual effect.
-                ushort projectileType = projectile.PackedType.Raw;
-                ushort projectileDamage = checked((ushort)projectile.Damage);
-                ushort projectileDirection = projectile.PackedDirection.Raw;
-                SamusProjectileFamily family = projectile.PackedType.Family;
-                if (!projectile.HasEnemyCollisionPayload)
-                    continue;
+                // A definition that withholds shots from its hitboxes means no overlap, no
+                // Super-Missile quake, and no direction mark even when a visible
+                // authored rectangle would otherwise contain this projectile.
+                continue;
+            }
 
-                // Bomb, power-bomb, and pseudo-screw actors share the projectile slot array,
-                // but ordinary enemy shot AI never interprets them as beam/missile records.
-                // Yard and Metroid are the translated exceptions: their private handlers treat
-                // bomb-family impacts as physical kicks or escapes.
-                if (!reaction.AdmitsBombFamilies &&
-                    family is SamusProjectileFamily.PowerBomb or
-                        SamusProjectileFamily.Bomb or
-                        SamusProjectileFamily.BeamExplosion)
-                {
-                    continue;
-                }
-
-                bool usesExtendedHitboxes = UsesExtendedProjectileHitboxes(enemy);
-                // `$A0:9BA6` returns before testing any projectile while the enemy shows
-                // the empty extended frame. Its point hitbox remains live for Samus and
-                // bombs, whose extended passes have no such check.
-                if (usesExtendedHitboxes &&
-                    CommonEnemyEmptyExtendedFrameDefinitions.IsFrame(_room.Frames.Spritemap(enemy.Frame)))
-                    continue;
-                if (usesExtendedHitboxes &&
-                    IsCanonicalMultiboxNoOpAi(ShotAi(enemy)))
-                {
-                    // `EprojCollHandler_Multibox` compares the header callback before
-                    // reading the extended map. Canonical RTS/RTL means no overlap, no
-                    // Super-Missile quake, and no direction mark even when a visible
-                    // authored rectangle would otherwise contain this projectile.
-                    continue;
-                }
-
-                bool overlapsProjectile;
-                EnemyInteractionCallback? hitboxShotAi = ShotAi(enemy);
-                if (usesExtendedHitboxes)
-                {
-                    overlapsProjectile = TryFindExtendedHitboxCallback(
+            EnemyReaction hitboxShot;
+            if (usesFrameHitboxes)
+            {
+                if (FindFrameHitboxContact(
                         enemy,
                         projectile.Position.Whole,
                         projectile.Radius,
-                        callbackKind: HitboxCallbackKind.Shot,
-                        out hitboxShotAi);
-                }
-                else
-                {
-                    overlapsProjectile = RadiusBoxesOverlap(
+                        contactKind: HitboxContactKind.Shot) is not EnemyHitboxContact.StruckHitbox struck)
+                    continue;
+                hitboxShot = struck.Reaction;
+            }
+            else
+            {
+                if (!RadiusBoxesOverlap(
                         enemy.Position.Whole,
                         enemy.Radius,
                         projectile.Position.Whole,
-                        projectile.Radius);
-                }
-
-                if (!overlapsProjectile)
+                        projectile.Radius))
                     continue;
-
-                bool selectedLiteralNoOpShotAi = IsLiteralNoOpShotAi(enemy.Definition.Bank, hitboxShotAi);
-                var shot = new EnemyShotContext(
-                    enemy,
-                    projectile,
-                    projectiles,
-                    samus,
-                    projectileType,
-                    projectileDamage,
-                    new SamusProjectileDirectionWord(projectileDirection),
-                    family,
-                    usesExtendedHitboxes,
-                    hitboxShotAi);
-
-                if (RunShotStage(reaction.BeforeSuperMissileQuake, shot))
-                {
-                    hitCount++;
-                    break;
-                }
-
-                if (usesExtendedHitboxes && family == SamusProjectileFamily.SuperMissile)
-                {
-                    // The multibox prelude requests this earthquake before dispatching the
-                    // hitbox callback, even when that callback is the no-op shell region.
-                    _earthquake.EarthquakeTimer = NativeCountdown.Start(SamusProjectileRomData.NonBeam.SuperMissileEarthquakeDuration);
-                    _earthquake.EarthquakeType = SamusProjectileRomData.NonBeam.SuperMissileEnemyHitEarthquakeType;
-                }
-
-                if (RunShotStage(reaction.AfterSuperMissileQuake, shot))
-                {
-                    hitCount++;
-                    break;
-                }
-
-                if (selectedLiteralNoOpShotAi)
-                {
-                    projectiles.EnemyImpacts.ApplyEnemyCollisionPrelude(projectile.SlotIndex, shot.MarksCollision);
-                    hitCount++;
-                    break;
-                }
-
-                if (RunShotStage(reaction.BeforeImpact, shot))
-                {
-                    hitCount++;
-                    break;
-                }
-
-                if (reaction.AlwaysUsesCollisionPrelude || family is SamusProjectileFamily.Beam or
-                    SamusProjectileFamily.Missile or SamusProjectileFamily.SuperMissile)
-                {
-                    // The bank-$A0 collision walker marks the direction word, not a
-                    // terrain impact. Projectile pre-instructions consume that marker
-                    // on the next alpha pass; normal shot AI owns its separate hit graphic.
-                    // Super Missiles must retain their handler so it also clears their
-                    // collision links. Terrain conversion strands a live link that can
-                    // damage the enemy again after its flash timer expires.
-                    // $A0:A184 and $A0:9C39 do not reject the removal marker: later
-                    // overlapping enemies in this pass still receive the live payload.
-                    projectiles.EnemyImpacts.ApplyEnemyCollisionPrelude(
-                        projectile.SlotIndex,
-                        enemy.Properties.HasAny(EnemyProperties.BlocksPlasmaBeam) ||
-                            !projectile.PackedType.BeamCombination.HasPlasma);
-                }
-                else if (!projectiles.EnemyImpacts.TryStartEnemyImpact(sharedProjectiles, projectile.SlotIndex,
-                    enemy.Properties.HasAny(EnemyProperties.BlocksPlasmaBeam)))
-                    continue;
-
-                reaction.AfterImpact?.Invoke(shot);
-
-                shot = shot with { HealthBefore = enemy.Health };
-                if (RunShotStage(reaction.BeforeVulnerability, shot))
-                {
-                    hitCount++;
-                    break;
-                }
-
-                NormalShotVulnerability shotVulnerability =
-                    ReadNormalShotVulnerability(enemy, projectileType);
-
-                if (shotVulnerability.FreezeImmediately)
-                {
-                    FreezeEnemyFromNormalShot(enemy, samus);
-                    reaction.AfterCommon?.Invoke(shot with { Froze = true });
-                    hitCount++;
-                    break;
-                }
-
-                int damage = (projectileDamage >> 1) * shotVulnerability.Multiplier;
-                if (damage == 0)
-                {
-                    // $A0:A75B enters the dud branch even for Plasma: immunity removes
-                    // the projectile instead of letting its ordinary piercing rule win.
-                    _projectiles.CreateEnemyProjectileDudShot(projectile);
-                }
-                if (damage != 0)
-                {
-                    enemy.FlashTimer = NativeCountdown.Start(enemy.HurtFlashFrames + 8);
-                    enemy.AiStates = enemy.AiStates | EnemyAiStates.Hurt;
-                    // Common shot AI queues the header cry before subtracting health,
-                    // including lethal hits. Frozen targets suppress this cry; death
-                    // explosion instructions retain their separate, later sound owner.
-                    // QueueSfx stores the low byte, even for a constructed wide header.
-                    if (enemy.FrozenTimer.IsZero && enemy.Definition.HurtSoundEffect != 0)
-                        _audio.QueueEnemySound(SoundEffectId.FromCartridge(
-                            SoundEffectLibrary.Library2, unchecked((byte)enemy.Definition.HurtSoundEffect)), 3);
-                    // `$A0:A79E` gives every plasma-family hit sixteen invincibility frames.
-                    // The packed beam type uses bit three for Plasma; other families do not
-                    // set that low bit in their ordinary projectile words.
-                    if (new SamusProjectileTypeWord(projectileType).BeamCombination.HasPlasma)
-                        enemy.InvincibilityTimer = NativeCountdown.Start(EnemyShotTiming.PlasmaInvincibilityFrames);
-
-                    bool lethal = damage >= enemy.Health;
-                    bool freezeInsteadOfKilling = lethal &&
-                        new SamusProjectileTypeWord(projectileType).BeamCombination.HasIce &&
-                        !shotVulnerability.PreventsLethalFreeze &&
-                        enemy.FrozenTimer.IsZero;
-                    if (freezeInsteadOfKilling)
-                    {
-                        // A lethal Ice-bearing beam leaves health unchanged and freezes the
-                        // actor. This is not the same path as an authored `$FF` entry above:
-                        // hurt flash/bit two were already installed before the lethal test.
-                        FreezeEnemyFromNormalShot(enemy, samus);
-                    }
-                    else
-                    {
-                        enemy.Health = lethal
-                            ? 0
-                            : enemy.Health - damage;
-                    }
-                    if (enemy.Health == 0 && !reaction.ExemptFromGenericDeath)
-                    {
-                        reaction.BeforeGenericDeath?.Invoke(shot);
-                        if (reaction.ReplacesGenericDeath?.Invoke(shot) != true)
-                        {
-                            _deathsAndDrops.StartGenericEnemyDeath(
-                                enemy,
-                                EnemyDeathsAndDrops.SelectNormalShotDeathAnimation(enemy, projectileType, rule: ShotDeathAnimationRule.ByProjectile));
-                        }
-                    }
-                }
-
-                reaction.AfterCommon?.Invoke(shot);
-                hitCount++;
-                break;
+                hitboxShot = ShotReactionOf(occupant);
             }
+
+            bool selectedIgnore = hitboxShot == EnemyReaction.Ignore;
+            var shot = new EnemyShotContext(
+                occupant,
+                held,
+                projectiles,
+                samus,
+                projectileType,
+                projectileDamage,
+                projectileDirection,
+                family,
+                usesFrameHitboxes,
+                hitboxShot,
+                camera)
+            {
+            };
+
+            if (RunShotStage(reaction.BeforeSuperMissileQuake, shot))
+            {
+                return;
+            }
+
+            if (usesFrameHitboxes && family == SamusProjectileFamily.SuperMissile)
+            {
+                // A Super Missile meeting a frame hitbox shakes the room before the hitbox's reaction runs, even when
+                // that reaction is the ignoring shell region.
+                _earthquake.Start(SuperMissileDefinitions.EnemyHitEarthquake, SuperMissileDefinitions.EarthquakeDuration);
+            }
+
+            if (RunShotStage(reaction.AfterSuperMissileQuake, shot))
+            {
+                return;
+            }
+
+            if (selectedIgnore)
+            {
+                projectiles.EnemyImpacts.TouchEnemyWithoutImpact(held, shot.MarksCollision);
+                return;
+            }
+
+            if (RunShotStage(reaction.BeforeImpact, shot))
+            {
+                return;
+            }
+
+            if (reaction.EndsWithoutImpact || family is SamusProjectileFamily.Beam or
+                SamusProjectileFamily.Missile or SamusProjectileFamily.SuperMissile)
+            {
+                // The collision marks the projectile's direction rather than striking terrain; the projectile acts on
+                // the mark on its next update, and the damage below shows its own hit burst at the enemy. A Super
+                // Missile keeps moving as itself so that it also clears its collision links, which would otherwise stay
+                // live and damage the enemy again once its flash timer runs out. Neither the beam's nor the missile's
+                // damage refuses the mark, so later overlapping enemies this pass still take the live payload.
+                projectiles.EnemyImpacts.TouchEnemyWithoutImpact(
+                    held,
+                    enemy.Contact.HasAny(EnemyContact.BlocksPlasmaBeam) ||
+                        !held.Type.BeamCombination.HasPlasma);
+            }
+            else if (!projectiles.EnemyImpacts.TryStartEnemyImpact(samusBombs, held,
+                enemy.Contact.HasAny(EnemyContact.BlocksPlasmaBeam)))
+                continue;
+
+            reaction.AfterImpact?.Invoke(shot);
+
+            var hitShot = new EnemyShotHitContext(shot, enemy.Health);
+            if (RunShotStage(reaction.BeforeVulnerability, hitShot))
+            {
+                return;
+            }
+
+            NormalShotHit hit = ApplyNormalShotDamage(occupant, held, projectileType, projectileDamage, roomArea).Hit;
+            if (hit == NormalShotHit.Froze)
+            {
+                reaction.AfterCommon?.Invoke(hitShot with { Froze = true });
+                return;
+            }
+
+            if (hit is NormalShotHit.HurtFrozen or NormalShotHit.HurtUnfrozen)
+            {
+                if (hit == NormalShotHit.HurtUnfrozen && reaction.ShowsHitBurst(hitShot))
+                    ShowHitBurst(enemy);
+                if (enemy.Health == 0 && reaction.Lethal is not EnemyShotLethal.SpeciesOwnedDeath)
+                {
+                    if (reaction.Lethal is EnemyShotLethal.AfterStage before)
+                        before.Stage(hitShot);
+                    if (!(reaction.Lethal is EnemyShotLethal.Replaced replaced && replaced.Death(hitShot)))
+                    {
+                        _deathsAndDrops.StartGenericEnemyDeath(
+                            occupant,
+                            EnemyDeathsAndDrops.ShotKillExplosion(occupant, projectileType, rule: ShotDeathAnimationRule.ByProjectile),
+                            samus);
+                    }
+                }
+            }
+
+            reaction.AfterCommon?.Invoke(hitShot);
+            return;
         }
-        return hitCount;
+    }
+
+    /// <summary>
+    /// Runs common normal-shot damage (#2255), the shared step of every shot reaction that deals ordinary damage, the
+    /// ordinary pass's and the bosses' own: the enemy's vulnerability to <paramref name="projectileType"/> freezes it
+    /// outright, or makes the shot a dud when the damage is zero, or hurts it. A hurt enemy flashes, is hurt, cries unless
+    /// frozen, takes Plasma's invincibility, and loses the damage, a lethal Ice-bearing beam freezing it instead where its
+    /// vulnerability allows. The death and the hit burst that follow are the reaction's.
+    /// </summary>
+    /// <param name="occupant">The enemy the shot reached.</param>
+    /// <param name="projectile">The shot, which a dud spends.</param>
+    /// <param name="projectileType">The shot's type as it reached the enemy, before any impact rewrote it.</param>
+    /// <param name="projectileDamage">The shot's damage, zero or more.</param>
+    /// <param name="roomArea">The area of the room the enemy is in, which decides how long a freeze lasts.</param>
+    /// <returns>Whether the shot froze the enemy outright, was a dud, or hurt it while it was frozen or not, and the health it lost.</returns>
+    internal NormalShotOutcome ApplyNormalShotDamage(
+        RoomEnemyOccupant occupant,
+        SamusProjectileOccupant projectile,
+        SamusProjectileType projectileType,
+        int projectileDamage,
+        AreaId roomArea)
+    {
+        RoomEnemyPlace enemy = Ensure.NotNull(occupant).Place;
+        Ensure.NotNull(projectile);
+        int healthBefore = enemy.Health;
+        NormalShotVulnerability shotVulnerability = ReadNormalShotVulnerability(occupant, projectileType);
+        if (shotVulnerability.FreezeImmediately)
+        {
+            FreezeEnemyFromNormalShot(enemy, roomArea);
+            return new(NormalShotHit.Froze, healthBefore - enemy.Health);
+        }
+
+        int damage = shotVulnerability.DamageFrom(projectileDamage);
+        if (damage == 0)
+        {
+            // A zero-damage hit is a dud even for Plasma: the immune enemy removes the shot, which does not pierce it.
+            _projectiles.CreateEnemyProjectileDudShot(projectile);
+            return new(NormalShotHit.Dud, healthBefore - enemy.Health);
+        }
+
+        enemy.HurtFlash.Restart(enemy.HurtFlashFrames + EnemyCollisionDefinitions.WeaponHurtFlashExtension);
+        enemy.MarkHurt();
+        // The common shot reaction queues the definition's cry before subtracting health,
+        // including lethal hits. Frozen targets suppress this cry; death
+        // explosion animations retain their separate, later sound owner. The
+        // same test, made here before a lethal Ice hit freezes the enemy, decides
+        // the hit burst, which shows whether or not the enemy has a cry.
+        bool hurtUnfrozen = enemy.Freeze.IsOver;
+        if (hurtUnfrozen && occupant.Definition.HurtSoundEffect is SoundEffectId cry)
+            _audio.QueueEnemySound(cry, SoundRequestPriority.Low);
+        // Every plasma-family hit gives its invincibility frames (EnemyCollisionDefinitions.PlasmaShotInvincibilityUpdates).
+        // Only a beam combining Plasma gives this; other projectile
+        // families never count as Plasma.
+        if (projectileType.BeamCombination.HasPlasma)
+            enemy.Invincibility.Restart(EnemyCollisionDefinitions.PlasmaShotInvincibilityUpdates);
+
+        bool lethal = damage >= enemy.Health;
+        bool freezeInsteadOfKilling = lethal &&
+            projectileType.BeamCombination.HasIce &&
+            !shotVulnerability.PreventsLethalFreeze &&
+            enemy.Freeze.IsOver;
+        if (freezeInsteadOfKilling)
+        {
+            // A lethal Ice-bearing beam leaves health unchanged and freezes the
+            // actor. This is not the same path as an authored freezing entry:
+            // hurt flash and hurt state were already set before the lethal test.
+            FreezeEnemyFromNormalShot(enemy, roomArea);
+        }
+        else
+        {
+            enemy.Health = lethal
+                ? 0
+                : enemy.Health - damage;
+        }
+        return new(hurtUnfrozen ? NormalShotHit.HurtUnfrozen : NormalShotHit.HurtFrozen, healthBefore - enemy.Health);
     }
 
     /// <summary>Runs an optional enemy-specific shot stage and reports whether it consumed the hit.</summary>
@@ -420,646 +432,631 @@ internal sealed class EnemyCollision
         stage is not null && stage(in context);
 
     /// <summary>
-    /// Ports the ordinary-radius half of <c>EnemyBombCollHandler</c> at $A0:A236.
+    /// Runs the ordinary-radius half of the enemies' bomb collision.
     /// </summary>
     /// <remarks>
-    /// Normal bombs occupy physical projectile slots five through nine. They are not part
-    /// of the five-slot beam/missile walk above: bank $A0 waits for the shared bomb-variable
-    /// word to reach zero, marks the overlapping bomb with direction bit $10, and dispatches
-    /// the enemy's shot callback with that physical slot selected. The original translation
-    /// implemented only Metroid's private detach/recoil callback, which meant ordinary bombs
-    /// could never damage the many enemies that install common shot AI.
+    /// Normal bombs are tested apart from Samus's shots: the bomb pass waits for the shared bomb countdown to reach
+    /// zero, marks the overlapping bomb as having hit, and runs the enemy's shot reaction with that bomb selected.
     ///
-    /// This pass now owns both the common callback and the already-translated Metroid tail.
-    /// Private per-species callbacks remain deliberately outside the common branch; they can
-    /// be added here as their exact bomb-specific post-processing is translated rather than
-    /// silently treating every callback as <c>$A0:802D</c>.
+    /// The common reaction and the Metroids' own reaction both meet bombs here; every other species' own reaction meets
+    /// them only with its own bomb handling.
     /// </remarks>
-    public int ResolveOrdinaryBombHits(
+    /// <param name="bombs">Samus's bombs, whose exploding bombs may hit.</param>
+    /// <param name="ordinaryProjectiles">Samus's beams and missiles, which reactions read.</param>
+    /// <param name="samus">Samus.</param>
+    /// <param name="occupant">The enemy the enemy pass is processing, read through its place.</param>
+    /// <param name="camera">The camera's position as the pass runs, which a reaction that starts a sound on screen reads.</param>
+    public void ResolveOrdinaryBombHit(
         SamusBombProjectileSystem bombs,
         SamusProjectileSystem ordinaryProjectiles,
-        SamusState? samus = null,
-        int? onlyNativeEnemyIndex = null)
+        SamusState samus,
+        RoomEnemyOccupant occupant,
+        Position16<RoomPixels> camera)
     {
         Ensure.NotNull(bombs);
         Ensure.NotNull(ordinaryProjectiles);
-        _room.EnsureLoaded();
+        RoomEnemyPlace enemy = Ensure.NotNull(occupant).Place;
 
-        int hitCount = 0;
-        for (int ordinal = 0; ordinal < (onlyNativeEnemyIndex.HasValue ? 1 : _dispatch.InteractiveEnemyIndexes.Count); ordinal++)
+        EnemyReaction radiusShot = ShotReactionOf(occupant);
+        bool usesCommonShot = radiusShot == EnemyReaction.OrdinaryShot;
+        bool usesIgnoringShot = radiusShot == EnemyReaction.Ignore;
+        bool usesPrivateShot = HasPrivateNormalBombShot(enemy, radiusShot);
+        bool usesFrameHitboxes = enemy.CollidesByFrameHitboxes;
+        bool definitionWithholdsFrameHitboxShots = usesFrameHitboxes &&
+            occupant.Definition.ShotHitboxScan == EnemyHitboxScan.Withheld;
+        bool admittedByOccupant = enemy.Entity is IEnemyNormalBombAdmission admission &&
+            admission.AdmitsNormalBombs(usesFrameHitboxes);
+        if ((!usesCommonShot && !usesIgnoringShot &&
+                !usesPrivateShot && !admittedByOccupant) ||
+            enemy.Frame is null ||
+            enemy.Invincibility.IsRunning ||
+            enemy.Presence.HasAny(EnemyPresence.Deleted) ||
+            definitionWithholdsFrameHitboxShots ||
+            usesFrameHitboxes &&
+                enemy.Contact.HasAny(EnemyContact.IgnoresSamus))
         {
-            int nativeIndex = onlyNativeEnemyIndex ?? _dispatch.InteractiveEnemyIndexes[ordinal];
-            RoomEnemySlot enemy = _slotTable.SlotFromNativeIndex(nativeIndex);
-            bool usesCommonShotAi = ShotAi(enemy) == EnemyInteractionCallback.NormalEnemyShot;
-            bool usesLiteralNoOpShotAi = IsLiteralNoOpShotAi(enemy.Definition.Bank, ShotAi(enemy));
-            bool usesTranslatedPrivateShotAi = IsTranslatedPrivateNormalBombShotAi(enemy, ShotAi(enemy));
-            bool usesExtendedHitboxes =
-                enemy.ExtraProperties.HasAny(EnemyExtraProperties.UsesExtendedSpritemap);
-            bool headerSuppressesMultiboxShotCollision = usesExtendedHitboxes &&
-                IsCanonicalMultiboxNoOpAi(ShotAi(enemy));
-            bool admittedByOccupant = enemy.Entity is IEnemyNormalBombAdmission admission &&
-                admission.AdmitsNormalBombs(usesExtendedHitboxes);
-            if ((!usesCommonShotAi && !usesLiteralNoOpShotAi &&
-                    !usesTranslatedPrivateShotAi && !admittedByOccupant) ||
-                enemy.Frame is null ||
-                !enemy.InvincibilityTimer.IsZero ||
-                enemy.Properties.HasAny(EnemyProperties.Deleted) ||
-                headerSuppressesMultiboxShotCollision ||
-                usesExtendedHitboxes &&
-                    enemy.Properties.HasAny(EnemyProperties.IgnoreSamusCollision))
+            return;
+        }
+
+        foreach (SamusBomb bomb in bombs.Bombs)
+        {
+            // A place no bomb holds has none to explode.
+            if (bomb.Occupant is not { } placed)
+                continue;
+            SamusProjectileFamily family = placed.Type.Family;
+
+            // The radius bomb pass admits an exploding normal bomb. The radius
+            // pass also admits a spread bomb. The frame-hitbox pass is narrower,
+            // and passes over a bomb on the room's leftmost column (LeftEdgeBombMissesFrameHitboxes).
+            if (!bomb.HasBurnedOut ||
+                (usesFrameHitboxes
+                    ? family != SamusProjectileFamily.Bomb ||
+                      LeftEdgeBombMissesFrameHitboxes.Misses(bomb.Position.X.Whole)
+                    : family != SamusProjectileFamily.Bomb &&
+                      !bomb.IsBombSpread))
             {
                 continue;
             }
 
-            foreach (SamusBombProjectileSlot bomb in bombs.Slots)
+            EnemyReaction selectedShot;
+            if (usesFrameHitboxes)
             {
-                SamusProjectileFamily family = bomb.PackedType.Family;
-
-                // `$A0:A24E-$A265` admits an exploding family-$0500 normal bomb. The
-                // ordinary-radius handler also retains the high-bit alternative used by
-                // reflected bomb-like actors. `$A0:9D23`'s extended-spritemap handler is
-                // narrower: it requires exactly family $0500 and a nonzero X word.
-                if (bomb.Type == 0 ||
-                    !bomb.BombTimer.IsZero ||
-                    (usesExtendedHitboxes
-                        ? family != SamusProjectileFamily.Bomb ||
-                          bomb.Position.X.Whole == 0
-                        : family != SamusProjectileFamily.Bomb &&
-                          (bomb.Type & SamusProjectileTypeWord.LiveMarker) == 0))
-                {
-                    continue;
-                }
-
-                EnemyInteractionCallback? selectedShotAi = ShotAi(enemy);
-                bool overlaps = usesExtendedHitboxes
-                    ? TryFindExtendedHitboxCallback(
+                if (FindFrameHitboxContact(
                         enemy,
                         bomb.Position.Whole,
                         bomb.Radius,
-                        callbackKind: HitboxCallbackKind.Shot,
-                        out selectedShotAi)
-                    : RadiusBoxesOverlap(
+                        contactKind: HitboxContactKind.Shot) is not EnemyHitboxContact.StruckHitbox struck)
+                    continue;
+                selectedShot = struck.Reaction;
+            }
+            else
+            {
+                if (!RadiusBoxesOverlap(
                         enemy.Position.Whole,
                         enemy.Radius,
                         bomb.Position.Whole,
-                        bomb.Radius);
-                if (!overlaps)
-                {
+                        bomb.Radius))
                     continue;
-                }
-
-                // Multibox actors dispatch the callback stored in the selected hitbox,
-                // not necessarily the definition header. Do not turn a protected/private
-                // component into common damage merely because the header uses `$802D`.
-                bool selectedLiteralNoOp = IsLiteralNoOpShotAi(enemy.Definition.Bank, selectedShotAi);
-                bool selectedTranslatedPrivate = IsTranslatedPrivateNormalBombShotAi(enemy, selectedShotAi);
-                if (selectedShotAi != EnemyInteractionCallback.NormalEnemyShot &&
-                    !selectedLiteralNoOp &&
-                    !selectedTranslatedPrivate)
-                    continue;
-
-                // EnemyBombCollHandler marks the physical bomb before dispatch. Unlike an
-                // ordinary beam impact, the bomb is already running its explosion program;
-                // common shot AI must not replace it with a bank-$93 impact animation.
-                bomb.Direction = unchecked((ushort)(bomb.Direction | SamusProjectileDirectionMasks.Spent));
-                var bombContext = new EnemyBombContext(
-                    enemy,
-                    bomb,
-                    ordinaryProjectiles,
-                    samus,
-                    selectedShotAi,
-                    usesExtendedHitboxes);
-                var bombReactions = enemy.Entity as IEnemyBombReaction;
-                if (bombReactions?.FindBombSpecial(bombContext) is { } special)
-                {
-                    special(bombContext);
-                }
-                else if (!selectedLiteralNoOp)
-                {
-                    if (bombReactions?.FindBombSpecialAfterNoOp(bombContext) is { } afterNoOp)
-                    {
-                        afterNoOp(bombContext);
-                    }
-                    else
-                    {
-                        // A private callback that rejects the bomb returns before common damage; bank $A0 has
-                        // already marked the bomb, so rejection belongs here rather than in collision admission.
-                        EnemyBombReaction? reaction = bombReactions?.FindBombCommon(bombContext);
-                        if (reaction?.Rejects?.Invoke(bombContext) != true)
-                        {
-                            bombContext = bombContext with { HealthBefore = enemy.Health };
-                            reaction?.BeforeCommon?.Invoke(bombContext);
-                            ApplyCommonNormalBombDamage(enemy, bomb, runGenericDeath: reaction?.RunsGenericDeath ?? true);
-                            reaction?.AfterCommon?.Invoke(bombContext);
-                        }
-                    }
-                }
-
-                hitCount++;
-                break;
+                selectedShot = radiusShot;
             }
-        }
 
-        return hitCount;
+            // A frame-hitbox enemy runs the reaction its selected hitbox names, which may differ from its definition's.
+            bool selectedIgnore = selectedShot == EnemyReaction.Ignore;
+            bool selectedPrivateReaction = HasPrivateNormalBombShot(enemy, selectedShot);
+            if (selectedShot != EnemyReaction.OrdinaryShot &&
+                !selectedIgnore &&
+                !selectedPrivateReaction)
+                continue;
+
+            // The bomb collision marks the bomb before its reaction runs. Unlike an
+            // ordinary beam impact, the bomb is already running its explosion animation, which the
+            // common shot reaction leaves in place of an impact animation.
+            placed.Spend();
+            var bombContext = new EnemyBombContext(
+                occupant,
+                placed,
+                ordinaryProjectiles,
+                samus,
+                selectedShot,
+                usesFrameHitboxes,
+                camera)
+            {
+            };
+            // The enemy's own reaction comes first, even for an ignoring selection; an ignoring selection ends the
+            // contact there, and otherwise the enemy may replace common damage or run its stages around it.
+            var bombReactions = enemy.Entity as IEnemyBombReaction;
+            if (bombReactions?.TryReactToBomb(bombContext) != true && !selectedIgnore &&
+                bombReactions?.TryReplaceCommonBombDamage(bombContext) != true)
+            {
+                // A private reaction that rejects the bomb returns before common damage; the bomb pass has
+                // already marked the bomb, so rejection belongs here rather than in collision admission.
+                // An enemy with no bomb reaction of its own takes the plain common damage.
+                EnemyBombReaction reaction = bombReactions is { } own
+                    ? own.CommonBombDamageReaction(bombContext)
+                    : EnemyBombReaction.PlainCommon;
+                if (reaction.Rejects?.Invoke(bombContext) != true)
+                {
+                    var hitBomb = new EnemyBombHitContext(bombContext, enemy.Health);
+                    reaction.BeforeCommon?.Invoke(hitBomb);
+                    NormalBombHit hit = HurtByNormalBomb(occupant, placed);
+                    if (hit == NormalBombHit.HurtUnfrozen && reaction.ShowsHitBurst(hitBomb))
+                    {
+                        ShowHitBurst(enemy);
+                    }
+                    if (hit != NormalBombHit.Dud && reaction.RunsGenericDeath)
+                        StartNormalBombDeathIfKilled(occupant, samus);
+                    reaction.AfterCommon?.Invoke(hitBomb);
+                }
+            }
+
+            return;
+        }
     }
 
-    /// <summary>Checks whether a bank-local enemy callback is a compiled literal no-op.</summary>
-    internal static bool IsLiteralNoOpShotAi(byte bank, EnemyInteractionCallback? callback) =>
-        callback is EnemyInteractionCallback.CeresDoorNoOpShot or EnemyInteractionCallback.KraidNoOpShot or EnemyInteractionCallback.ChozoNoOpShot ||
-        callback == EnemyInteractionCallback.NoOp && EnemyShotCallbackDefinitions.IsLiteralNoOp(bank, EnemyAiCodePointers.BankA0.NoOp);
+    /// <summary>
+    /// Reports the private shot reactions that have a normal-bomb path. The occupant decides, because a frame's
+    /// hitbox may deliberately override its definition with a different reaction.
+    /// </summary>
+    private static bool HasPrivateNormalBombShot(
+        RoomEnemyPlace enemy,
+        EnemyReaction reaction) =>
+        enemy.Entity is IEnemyPrivateShotReaction owner &&
+        owner.OwnsPrivateShotReaction(reaction);
 
     /// <summary>
-    /// Tests the two engine-owned no-op callback addresses checked directly by
-    /// <c>EprojCollHandler_Multibox</c> and <c>EnemyBombCollHandler_Multibox</c> before either
-    /// routine reads an extended spritemap. A bank-local routine that merely contains the
-    /// same RTS/RTL opcode is deliberately not equivalent: Kraid's `$A7:94B5` proves that
-    /// such a header still scans components and may select `$A7:94B6` from an arm hitbox.
+    /// Runs the common damage a normal bomb does through the shot reaction, without the hit burst or the death that
+    /// follows: the part of the reaction a species' own bomb handling runs before deciding the enemy's death itself.
     /// </summary>
-    internal static bool IsCanonicalMultiboxNoOpAi(EnemyInteractionCallback? callback) =>
-        callback is EnemyInteractionCallback.NoOp or EnemyInteractionCallback.NoOpShortReturn;
+    internal void ApplyNormalBombDamage(RoomEnemyOccupant enemy, SamusBombOccupant placed) => _ = HurtByNormalBomb(enemy, placed);
 
     /// <summary>
-    /// Reports the bank-$A2/$A3 private shot callbacks whose family-$0500 path is translated.
-    /// Definition and callback are checked together because identical 16-bit addresses in
-    /// different enemy banks are unrelated native routines, while an extended hitbox may
-    /// deliberately override its definition header with a different callback.
+    /// Damages <paramref name="enemy"/> by the bomb <paramref name="placed"/> through its bomb vulnerability: a zero
+    /// multiplier leaves the dud flash and sound instead; otherwise the enemy flashes, is hurt, cries unless frozen and
+    /// loses the damage.
     /// </summary>
-    private static bool IsTranslatedPrivateNormalBombShotAi(
-        RoomEnemySlot enemy,
-        EnemyInteractionCallback? callback) =>
-        enemy.Entity is IEnemyPrivateShotCallback owner &&
-        owner.OwnsPrivateShotCallback(callback);
-
-    /// <summary>
-    /// Executes the family-$0500 branch of <c>NormalEnemyShotAiSkipDeathAnim</c> at
-    /// $A0:A6DE, followed by <c>NormalEnemyShotAi</c>'s ordinary death tail.
-    /// </summary>
-    internal void ApplyCommonNormalBombDamage(
-        RoomEnemySlot enemy,
-        SamusBombProjectileSlot bomb,
-        bool runGenericDeath = true)
+    /// <returns>Whether the bomb was a dud, hurt the enemy while it was frozen, or hurt it while it was not.</returns>
+    private NormalBombHit HurtByNormalBomb(RoomEnemyOccupant occupant, SamusBombOccupant placed)
     {
-        ushort vulnerabilityPointer = enemy.Definition.VulnerabilityPointer != 0
-            ? enemy.Definition.VulnerabilityPointer
-            : EnemyVulnerabilityDefinitions.DefaultPointer;
-        byte vulnerability = EnemyVulnerabilityDefinitions.Read(
-            vulnerabilityPointer, EnemyVulnerabilityDefinitions.BombOffset);
-        int damage = (bomb.Damage >> 1) * EnemyVulnerabilityDefinitions.Multiplier(vulnerability);
+        RoomEnemyPlace enemy = occupant.Place;
+        SamusBomb bomb = placed.Bomb;
+        EnemyWeaponVulnerability vulnerability = EnemyVulnerabilities.Of(occupant.Definition).Ordnance.Bomb;
+        int damage = vulnerability.DamageFrom(placed.Damage);
 
-        // A zero multiplier still consumes the collision and leaves direction bit $10 on
-        // the bomb. Native emits a dud sprite/sound here; those presentation queues are not
-        // yet shared by the host bomb system, so enemy state correctly remains untouched.
+        // A zero multiplier still consumes the collision and leaves the hit direction on the bomb: the bomb shows the
+        // dud flash where it lies and the dud sound plays, and the enemy is untouched.
         if (damage == 0)
-            return;
+        {
+            _projectiles.CreateBombDudShot(bomb);
+            return NormalBombHit.Dud;
+        }
 
-        enemy.FlashTimer = NativeCountdown.Start(enemy.HurtFlashFrames + 8);
-        enemy.AiStates = enemy.AiStates | EnemyAiStates.Hurt;
+        enemy.HurtFlash.Restart(enemy.HurtFlashFrames + EnemyCollisionDefinitions.WeaponHurtFlashExtension);
+        enemy.MarkHurt();
+        // The common shot reaction a bomb runs queues the definition's cry before subtracting health, lethal hits
+        // included, as it does for a beam or a missile; a frozen enemy makes no cry.
+        bool hurtUnfrozen = enemy.Freeze.IsOver;
+        if (hurtUnfrozen && occupant.Definition.HurtSoundEffect is SoundEffectId cry)
+            _audio.QueueEnemySound(cry, SoundRequestPriority.Low);
         enemy.Health = damage >= enemy.Health
             ? 0
             : enemy.Health - damage;
-        if (enemy.Health != 0 || !runGenericDeath)
-            return;
+        return hurtUnfrozen ? NormalBombHit.HurtUnfrozen : NormalBombHit.HurtFrozen;
+    }
 
+    /// <summary>Starts the death of an enemy a bomb's damage killed.</summary>
+    private void StartNormalBombDeathIfKilled(RoomEnemyOccupant killed, SamusState samus)
+    {
+        RoomEnemyPlace enemy = killed.Place;
+        if (enemy.Health != 0)
+            return;
         _deathsAndDrops.StartGenericEnemyDeath(
-            enemy,
-            EnemyDeathsAndDrops.SelectNormalShotDeathAnimation(enemy, SamusBombProjectileSystem.NormalBombType));
+            killed,
+            EnemyDeathsAndDrops.ShotKillExplosion(killed, SamusBombProjectileSystem.NormalBombType),
+            samus);
     }
 
     /// <summary>
-    /// Ports <c>Process_Enemy_PowerBomb_Interaction</c> at $A0:A306 for one expansion
-    /// sample. The caller supplies the high byte of the live power-bomb radius; native code
+    /// Shows the enemy-hit burst at <paramref name="enemy"/>'s position: the ordinary shot reaction's sign that a shot or
+    /// bomb hurt an enemy that was not frozen, shown after the damage and before the death. It is a room effect actor
+    /// drawn with the room's graphics, so it takes one of the room's effect-actor places as it spawns.
+    /// </summary>
+    private void ShowHitBurst(RoomEnemyPlace enemy) =>
+        _ = _effectActors.SpawnRoomEffectActor(enemy.Position.Whole, RoomEffectActorKind.HitBurst, graphics: SpriteGraphics.SharedStandard);
+
+    /// <summary>What a normal bomb's common damage did to the enemy it reached.</summary>
+    private enum NormalBombHit
+    {
+        /// <summary>The enemy's bomb vulnerability is zero: the bomb shows the dud flash and the enemy is untouched.</summary>
+        Dud,
+        /// <summary>The bomb hurt an enemy that was frozen, which makes no cry and shows no hit burst.</summary>
+        HurtFrozen,
+        /// <summary>The bomb hurt an enemy that was not frozen.</summary>
+        HurtUnfrozen,
+    }
+
+    /// <summary>
+    /// Runs the power-bomb interaction for one expansion
+    /// sample. The power bomb's live radius comes in whole pixels; the game
     /// uses it as the horizontal radius and derives a three-quarter-height vertical ellipse.
     /// </summary>
-    public int ResolveOrdinaryPowerBombHits(
+    /// <param name="explosionCenter">The explosion's centre.</param>
+    /// <param name="explosionRadius">The explosion's horizontal radius in whole pixels; zero reaches nothing.</param>
+    /// <param name="level">The room's terrain this update, which a species reaction that runs its main behaviour reads.</param>
+    /// <param name="camera">The camera's position as the pass runs, which a species reaction that runs its main behaviour reads.</param>
+    /// <param name="samus">Samus.</param>
+    public void ResolveOrdinaryPowerBombHits(
         Position16<RoomPixels> explosionCenter,
-        byte explosionRadius,
-        SamusState? samus = null)
+        int explosionRadius,
+        RoomLevelData level,
+        Position16<RoomPixels> camera,
+        SamusState samus)
     {
-        _room.EnsureLoaded();
+        // The radius is a real size: one that has not grown from zero reaches nothing, as the game's zero test skips it.
         if (explosionRadius == 0)
-            return 0;
+            return;
 
         int horizontalRadius = explosionRadius;
-        // `$A0:A31A-$A31D` retains carry from the first LSR through ADC. Expressing each
-        // step makes odd-radius rounding agree with the 65C816 rather than using 0.75f.
-        int carry = horizontalRadius & 1;
-        int verticalRadius = ((horizontalRadius >> 1) + horizontalRadius + carry) >> 1;
-        int reactionCount = 0;
-        _deathsAndDrops.ClearRespawnScratch();
+        // The blast reaches three quarters as far vertically, rounded to the nearest pixel, a half pixel rounding down.
+        int verticalRadius = (3 * horizontalRadius + 1) / 4;
+        _powerBombRadius.Forget();
 
-        // The native pass walks all 32 physical slots from $07C0 down to zero, independent
-        // of the ordinary active list. That matters while a power bomb reaches off-screen
-        // actors and then sets their process-off-screen property below.
-        for (int slotIndex = EnemySlotTable.MaximumEnemyCount - 1; slotIndex >= 0; slotIndex--)
+        // The blast reaches every enemy in its own order, whether or not it is updating; a power bomb reaches
+        // off-screen enemies and keeps them updating off screen, below.
+        foreach (RoomEnemyPlace enemy in EnemyPlaceOrder.InBlastOrder(_places.InUpdateOrder))
         {
-            // A death inside the previous reaction overwrote `$12`, the horizontal radius
-            // this walker never reloads: zero for an ordinary kill and $4000 for a
-            // respawning one. The vertical radius in `$14` survives unchanged.
-            if (_deathsAndDrops.TakeRespawnScratch() is { } deathScratch)
-                horizontalRadius = deathScratch;
-            RoomEnemySlot enemy = _slotTable.Slots[slotIndex];
-            if (enemy.EnemyDefinitionPointer is 0 or EnemyDefinitionId.Respawn ||
-                !enemy.InvincibilityTimer.IsZero ||
-                enemy.Properties.HasAny(EnemyProperties.Deleted))
+            // A death inside the previous reaction resizes the horizontal reach for the rest of
+            // the sweep; the vertical reach is unchanged.
+            horizontalRadius = _powerBombRadius.HorizontalRadius(horizontalRadius);
+            // A place with no enemy, a place awaiting its enemy's respawn among them, is passed.
+            if (enemy.Occupant is not { } occupant ||
+                enemy.Invincibility.IsRunning ||
+                enemy.Presence.HasAny(EnemyPresence.Deleted))
             {
                 continue;
             }
 
-            // The radius actor is family `$0300` (power bomb), not the ordinary bomb
-            // family `$0500`. Using `$0500` silently indexed byte 14 and made every enemy
-            // whose bomb and power-bomb vulnerabilities differ behave incorrectly.
-            byte vulnerability = ReadProjectileVulnerability(
-                enemy,
-                (ushort)SamusProjectileFamily.PowerBomb);
-            if (EnemyVulnerabilityDefinitions.Multiplier(vulnerability) == 0)
+            // The radius actor takes the Power Bomb response, not the ordinary bomb's: every
+            // enemy whose bomb and Power Bomb vulnerabilities differ depends on it.
+            EnemyWeaponVulnerability vulnerability = EnemyVulnerabilities.Of(occupant.Definition).Ordnance.PowerBomb;
+            if (vulnerability.Multiplier.IsNone)
                 continue;
 
-            int xDistance = Math.Abs(unchecked((short)(explosionCenter.X - enemy.Position.X.Whole)));
-            int yDistance = Math.Abs(unchecked((short)(explosionCenter.Y - enemy.Position.Y.Whole)));
+            // The blast lies in the room, but an enemy it reaches need not: a fly that has climbed through the ceiling or a
+            // Bull braking past Samus can lie above or left of the room's origin, and the blast reaches one the short way,
+            // as DistanceAcrossRoomEdge.Between gives it.
+            int xDistance = DistanceAcrossRoomEdge.Between(explosionCenter.X, enemy.Position.X.Whole);
+            int yDistance = DistanceAcrossRoomEdge.Between(explosionCenter.Y, enemy.Position.Y.Whole);
             if (xDistance >= horizontalRadius || yDistance >= verticalRadius)
                 continue;
 
-            ushort reactionPointerWord = enemy.Definition.PowerBombReactionPointer;
-            EnemyPowerBombReaction? reaction = (enemy.Entity as IEnemyPowerBombReaction)?.FindPowerBomb();
-            if (reaction?.SkipsEnemy?.Invoke(enemy) == true)
+            // A definition names the ignoring reaction or the common one, which the entity answers; an entity without a
+            // Power Bomb reaction takes the common damage.
+            EnemyPowerBombReaction reaction = enemy.Entity is IEnemyPowerBombReaction owner
+                ? owner.PowerBombReaction
+                : EnemyCommonParticipation.CommonPowerBomb;
+            if (reaction.SkipsEnemy?.Invoke(enemy) == true)
                 continue;
-            if (reactionPointerWord != 0 && reaction is null)
-            {
-                throw new InvalidDataException(
-                    $"Enemy ${(int)enemy.EnemyDefinitionPointer:X4} power-bomb reaction " +
-                    $"${enemy.Definition.Bank:X2}:{reactionPointerWord:X4} is not translated.");
-            }
+            var context = new EnemyPowerBombContext(occupant, samus, level, camera);
 
-            // Private callbacks replace common power-bomb damage, but still receive the native
-            // process-off-screen bit after a qualifying ellipse overlap.
-            if (reaction?.ReplacesCommon is { } privateReaction)
+            // A reaction of the enemy's own replaces the common Power Bomb damage, and the
+            // enemy still goes on updating off screen once the blast's ellipse reaches it.
+            if (reaction.ReplacesCommon is { } privateReaction)
             {
-                privateReaction(enemy, samus);
-                enemy.Properties = enemy.Properties.With(EnemyProperties.ProcessOffScreen);
-                reactionCount++;
+                privateReaction(context);
+                enemy.Processing = enemy.Processing.With(EnemyProcessing.OffScreen);
                 continue;
             }
 
-            // `$FF` reaches the reaction dispatcher because the outer admission check masks
-            // bit seven, then common AI explicitly returns without damage. It still receives
-            // property $0800 afterward, an observable quirk preserved below.
-            if (!EnemyVulnerabilityDefinitions.IsSentinel(vulnerability))
+            // The common reaction damages the enemy by a Power Bomb's damage, and then it keeps updating off screen.
+            int damage = vulnerability.DamageFrom(SamusProjectileDamage.Read(SamusProjectileKind.PowerBomb));
+            enemy.Invincibility.Restart(EnemyCollisionDefinitions.PowerBombInvincibilityUpdates);
+            enemy.HurtFlash.Restart(enemy.HurtFlashFrames + EnemyCollisionDefinitions.WeaponHurtFlashExtension);
+            enemy.MarkHurt();
+            enemy.Health = damage >= enemy.Health
+                ? 0
+                : enemy.Health - damage;
+            if (enemy.Health == 0 && reaction.Lethal is not EnemyPowerBombLethal.SpeciesOwnedDeath)
             {
-                int damage = 100 * EnemyVulnerabilityDefinitions.Multiplier(vulnerability);
-                if (damage != 0)
-                {
-                    enemy.InvincibilityTimer = NativeCountdown.Start(48);
-                    enemy.FlashTimer = NativeCountdown.Start(enemy.HurtFlashFrames + 8);
-                    enemy.AiStates = enemy.AiStates | EnemyAiStates.Hurt;
-                    enemy.Health = damage >= enemy.Health
-                        ? 0
-                        : enemy.Health - damage;
-                    if (enemy.Health == 0 && reaction?.ExemptFromGenericDeath != true)
-                    {
-                        reaction?.BeforeGenericDeath?.Invoke(enemy, samus);
-                        if (reaction?.ReplacesGenericDeath is { } replaceDeath)
-                            replaceDeath(enemy, samus);
-                        else
-                            _deathsAndDrops.StartGenericEnemyDeath(enemy, deathAnimation: 0);
-                    }
-                }
+                if (reaction.Lethal is EnemyPowerBombLethal.AfterStage before)
+                    before.Stage(context);
+                if (reaction.Lethal is EnemyPowerBombLethal.Replaced replaced)
+                    replaced.Death(context);
+                else
+                    _deathsAndDrops.StartGenericEnemyDeath(occupant, EnemyDeathExplosion.Small, samus);
             }
 
-            reaction?.AfterCommon?.Invoke(enemy, samus);
+            reaction.AfterCommon?.Invoke(context);
 
-            enemy.Properties = enemy.Properties.With(EnemyProperties.ProcessOffScreen);
-            reactionCount++;
+            enemy.Processing = enemy.Processing.With(EnemyProcessing.OffScreen);
         }
 
-        _deathsAndDrops.ClearRespawnScratch();
-        return reactionCount;
+        _powerBombRadius.Forget();
     }
 
     /// <summary>
-    /// Selects the exact multiplier used by `$A0:A6DE` for an ordinary shot. Beam entries
-    /// occupy bytes 0..15; charged shots replace their multiplier with byte 19's low nibble.
-    /// Missile, Super Missile, bomb, and Power Bomb families use bytes 12..15 directly.
+    /// Selects the exact multiplier the damage calculation uses for an ordinary shot: the beam combination's response, with a
+    /// charged shot taking the charged-beam multiplier unless the beam freezes; missile, Super Missile, bomb and Power
+    /// Bomb families take their own responses.
     /// </summary>
-    internal static NormalShotVulnerability ReadNormalShotVulnerability(
-        RoomEnemySlot enemy,
-        SamusProjectileTypeWord projectileType)
+    private static NormalShotVulnerability ReadNormalShotVulnerability(
+        RoomEnemyOccupant enemy,
+        SamusProjectileType projectileType)
     {
-        ushort pointer = enemy.Definition.VulnerabilityPointer != 0
-            ? enemy.Definition.VulnerabilityPointer
-            : EnemyVulnerabilityDefinitions.DefaultPointer;
+        EnemyVulnerabilities vulnerabilities = EnemyVulnerabilities.Of(Ensure.NotNull(enemy).Definition);
         SamusProjectileFamily family = projectileType.Family;
         if (family != SamusProjectileFamily.Beam)
         {
-            int byteOffset = family switch
-            {
-                SamusProjectileFamily.Missile => EnemyVulnerabilityDefinitions.MissileOffset,
-                SamusProjectileFamily.SuperMissile => EnemyVulnerabilityDefinitions.SuperMissileOffset,
-                SamusProjectileFamily.Bomb => EnemyVulnerabilityDefinitions.BombOffset,
-                SamusProjectileFamily.PowerBomb => EnemyVulnerabilityDefinitions.PowerBombOffset,
-                SamusProjectileFamily.Beam or
-                    SamusProjectileFamily.BeamExplosion or
-                    SamusProjectileFamily.MissileExplosion => throw new InvalidDataException(
-                    $"Projectile family ${(ushort)family:X3} has no translated vulnerability field."),
-                _ => throw new InvalidDataException(
-                    $"Projectile family ${(ushort)family:X3} has no translated vulnerability field."),
-            };
-            byte familyEntry = EnemyVulnerabilityDefinitions.Read(pointer, byteOffset);
             return new NormalShotVulnerability(
-                Multiplier: EnemyVulnerabilityDefinitions.Multiplier(familyEntry),
+                Multiplier: FamilyVulnerability(vulnerabilities, family).Multiplier,
                 FreezeImmediately: false,
                 PreventsLethalFreeze: false);
         }
 
-        byte beamEntry = EnemyVulnerabilityDefinitions.Read(
-            pointer, projectileType.BeamCombination.TableIndex);
-        if (EnemyVulnerabilityDefinitions.IsSentinel(beamEntry))
+        EnemyWeaponVulnerability beam = vulnerabilities.ForBeam(projectileType.BeamCombination);
+        if (beam.FreezesWithoutDamage)
         {
             return new NormalShotVulnerability(
-                Multiplier: 0,
+                Multiplier: WeaponDamageFactor.None,
                 FreezeImmediately: true,
-                PreventsLethalFreeze: EnemyVulnerabilityDefinitions.PreventsLethalFreeze(beamEntry));
+                PreventsLethalFreeze: beam.PreventsLethalFreeze);
         }
 
-        int multiplier = EnemyVulnerabilityDefinitions.Multiplier(beamEntry);
-        if (projectileType.IsChargedBeam)
-        {
-            // Charged-beam vulnerability is a dedicated byte, not another beam-combination
-            // row. `$FF` and low-nibble zero both take the dud-shot branch; high bits other
-            // than that sentinel do not contribute to the damage multiplier.
-            byte chargedEntry = EnemyVulnerabilityDefinitions.Read(
-                pointer, EnemyVulnerabilityDefinitions.ChargedBeamOffset);
-            multiplier = EnemyVulnerabilityDefinitions.IsSentinel(chargedEntry) ? 0 : EnemyVulnerabilityDefinitions.LowNibbleMultiplier(chargedEntry);
-        }
-
+        // A charged shot takes the charged-beam multiplier instead; zero makes the shot a dud.
+        WeaponDamageFactor multiplier = projectileType.IsChargedBeam ? vulnerabilities.ChargedBeam.Multiplier : beam.Multiplier;
         return new NormalShotVulnerability(
             multiplier,
             FreezeImmediately: false,
-            PreventsLethalFreeze: EnemyVulnerabilityDefinitions.PreventsLethalFreeze(beamEntry));
+            PreventsLethalFreeze: beam.PreventsLethalFreeze);
     }
 
     /// <summary>
-    /// Installs the common frozen handler. Norfair (area two) uses 300 frames; every other
-    /// retail area uses 400. The ten-frame invincibility word is shared by direct `$FF`
-    /// freezing and the lethal-Ice substitution path.
+    /// Freezes an enemy a shot froze: for <see cref="EnemyCollisionDefinitions.NorfairFreezeUpdates"/> in a Norfair room
+    /// and <see cref="EnemyCollisionDefinitions.FreezeUpdates"/> in a room of any other area. The protection after a freeze
+    /// is shared by direct authored freezing and the lethal-Ice substitution.
     /// </summary>
-    internal void FreezeEnemyFromNormalShot(RoomEnemySlot enemy, SamusState? samus)
+    /// <param name="enemy">The enemy frozen.</param>
+    /// <param name="roomArea">The area of the room the enemy is in.</param>
+    private void FreezeEnemyFromNormalShot(RoomEnemyPlace enemy, AreaId roomArea)
     {
         // The direct-freeze vulnerability refreshes the timer even on an already frozen
         // actor, but only a newly frozen actor queues audio. Lethal-Ice substitution
-        // reaches this helper only with an initially zero clock.
-        if (enemy.FrozenTimer.IsZero)
-            _audio.QueueEnemySound(SoundEffectLibrary3Sounds.EnemyFreeze, maximumQueued: 3);
-        enemy.FrozenTimer = NativeCountdown.FromRaw(samus?.LiquidPhysics.AreaIndex == AreaId.Norfair
-            ? (ushort)300
-            : (ushort)400);
-        enemy.AiStates = enemy.AiStates | EnemyAiStates.Frozen;
-        enemy.InvincibilityTimer = NativeCountdown.Start(10);
+        // reaches this step only with an initially zero clock.
+        if (enemy.Freeze.IsOver)
+            _audio.QueueEnemySound(RoomSound.EnemyFrozen, priority: SoundRequestPriority.Low);
+        enemy.Freeze.Restart(EnemyCollisionDefinitions.FreezeUpdatesByArea.TryGetValue(roomArea, out int areaFreeze)
+            ? areaFreeze
+            : EnemyCollisionDefinitions.FreezeUpdates);
+        enemy.MarkFrozen();
+        enemy.Invincibility.Restart(EnemyCollisionDefinitions.FreezeInvincibilityUpdates);
     }
 
-    /// <summary>Selects the enemy's beam-combination or weapon-family vulnerability byte, using the default table when no private pointer exists.</summary>
-    internal static byte ReadProjectileVulnerability(
-        RoomEnemySlot enemy,
-        SamusProjectileTypeWord projectileType)
+    /// <summary>Selects the enemy's response to the projectile's beam combination or weapon family.</summary>
+    internal static EnemyWeaponVulnerability ReadProjectileVulnerability(
+        RoomEnemyOccupant enemy,
+        SamusProjectileType projectileType)
     {
-        ushort pointer = enemy.Definition.VulnerabilityPointer != 0
-            ? enemy.Definition.VulnerabilityPointer
-            : EnemyVulnerabilityDefinitions.DefaultPointer;
+        EnemyVulnerabilities vulnerabilities = EnemyVulnerabilities.Of(Ensure.NotNull(enemy).Definition);
         SamusProjectileFamily family = projectileType.Family;
-        int byteOffset = family switch
-        {
-            SamusProjectileFamily.Beam => projectileType.BeamCombination.TableIndex,
-            SamusProjectileFamily.Missile => EnemyVulnerabilityDefinitions.MissileOffset,
-            SamusProjectileFamily.SuperMissile => EnemyVulnerabilityDefinitions.SuperMissileOffset,
-            SamusProjectileFamily.Bomb => EnemyVulnerabilityDefinitions.BombOffset,
-            SamusProjectileFamily.PowerBomb => EnemyVulnerabilityDefinitions.PowerBombOffset,
-            SamusProjectileFamily.BeamExplosion or
-                SamusProjectileFamily.MissileExplosion => throw new InvalidDataException(
-                $"Projectile family ${(ushort)family:X3} has no translated vulnerability field."),
-            _ => throw new InvalidDataException(
-                $"Projectile family ${(ushort)family:X3} has no translated vulnerability field."),
-        };
-        return EnemyVulnerabilityDefinitions.Read(pointer, byteOffset);
+        return family == SamusProjectileFamily.Beam
+            ? vulnerabilities.ForBeam(projectileType.BeamCombination)
+            : FamilyVulnerability(vulnerabilities, family);
     }
+
+    /// <summary>The response a missile, Super Missile, bomb or Power Bomb family takes.</summary>
+    /// <exception cref="InvalidDataException">The family has no response of its own.</exception>
+    private static EnemyWeaponVulnerability FamilyVulnerability(EnemyVulnerabilities vulnerabilities, SamusProjectileFamily family) => family switch
+    {
+        SamusProjectileFamily.Missile => vulnerabilities.Ordnance.Missile,
+        SamusProjectileFamily.SuperMissile => vulnerabilities.Ordnance.SuperMissile,
+        SamusProjectileFamily.Bomb => vulnerabilities.Ordnance.Bomb,
+        SamusProjectileFamily.PowerBomb => vulnerabilities.Ordnance.PowerBomb,
+        SamusProjectileFamily.Beam or SamusProjectileFamily.BeamExplosion or SamusProjectileFamily.MissileExplosion or _ =>
+            throw new InvalidDataException($"Projectile family {family} has no response of its own."),
+    };
 
     /// <summary>
-    /// Damage multiplier and freezing behavior selected from an ordinary shot's vulnerability byte. A lethal Ice-bearing
+    /// Damage multiplier and freezing behavior selected from an ordinary shot's vulnerability. A lethal Ice-bearing
     /// beam freezes the enemy instead of killing it unless <see cref="PreventsLethalFreeze"/>, which the beam entry
     /// decides; non-beam families never prevent it.
     /// </summary>
-    [IndependentFlag("independent facts of the vulnerability byte: immediate freeze, and lethal-freeze prevention")]
+    [IndependentFlag("independent facts of an ordinary shot's vulnerability: immediate freeze, and lethal-freeze prevention")]
     internal readonly record struct NormalShotVulnerability(
-        int Multiplier,
+        WeaponDamageFactor Multiplier,
         bool FreezeImmediately,
-        bool PreventsLethalFreeze);
-
-    /// <summary>
-    /// Walks `$A0:9A5A/$A0:9B7F`'s bank-local extended-spritemap structure and returns the
-    /// callback belonging to the first overlapping hitbox. One displayed enemy frame may
-    /// contain several independently offset ordinary spritemaps; every component points at
-    /// a hitbox list whose records are signed bounds plus touch/shot function pointers.
-    /// </summary>
-    internal bool TryFindExtendedHitboxCallback(
-        RoomEnemySlot enemy,
-        Position16<RoomPixels> targetPosition,
-        Extent16<RoomPixels> targetRadius,
-        HitboxCallbackKind callbackKind,
-        out EnemyInteractionCallback? callback)
+        bool PreventsLethalFreeze)
     {
-        callback = null;
-
-        // Native multibox collision only accepts negative 16-bit spritemap pointers.
-        // The common visually empty map `$804F` still owns a point hitbox, so it
-        // must enter the same collision walker as other extended frames.
-        if (!EnemyExtendedSpritemapPointers.IsExtended(_room.Frames.Spritemap(enemy.Frame)))
-            return false;
-
-        var target = new EnemyHitboxProbe(
-            TopLeft: new(
-                unchecked((ushort)(targetPosition.X - targetRadius.X)),
-                unchecked((ushort)(targetPosition.Y - targetRadius.Y))),
-            BottomRight: new(
-                unchecked((ushort)(targetPosition.X + targetRadius.X)),
-                unchecked((ushort)(targetPosition.Y + targetRadius.Y))),
-            SelectShotCallback: callbackKind == HitboxCallbackKind.Shot,
-            ArtworkInstalled: _room.Artwork is not null,
-            Frames: _room.Frames);
-
-        if (CommonEnemyEmptyExtendedFrameDefinitions.HasFrame(
-                enemy.Definition.Bank, _room.Frames.Spritemap(enemy.Frame)))
-        {
-            // The shared empty frame has a single zero-radius point at the
-            // enemy origin. Run the same asymmetric native overlap test before
-            // selecting its common touch/shot callback.
-            if (!target.Overlaps(enemy.Position.X.Whole, enemy.Position.Y.Whole, enemy.Position.X.Whole, enemy.Position.Y.Whole))
-                return false;
-            callback = callbackKind == HitboxCallbackKind.Shot ? EnemyInteractionCallback.NormalEnemyShot : EnemyInteractionCallback.NormalEnemyTouch;
-            return true;
-        }
-
-        // A species with engine-owned geometry answers for its own frames; null means none covers this frame.
-        if (enemy.Entity is IEnemyExtendedHitboxes owner && owner.FindHitboxCallback(target, out callback) is { } owned)
-            return owned;
-
-        throw new InvalidDataException(
-            $"Enemy ${(int)enemy.EnemyDefinitionPointer:X4} extended collision frame " +
-            $"${enemy.Definition.Bank:X2}:{enemy.Frame} has no compiled geometry.");
+        /// <summary>
+        /// The damage a shot of <paramref name="weaponDamage"/>, zero or more, deals by <see cref="Multiplier"/>, the rule
+        /// every weapon response takes (<see cref="WeaponDamageFactor.DamageFrom"/>).
+        /// </summary>
+        internal int DamageFrom(int weaponDamage) => Multiplier.DamageFrom(weaponDamage);
     }
 
     /// <summary>
-    /// Identifies actors whose ordinary Samus-contact collision actually enters
-    /// <c>$A0:9A5A</c>'s extended-spritemap walker. This differs deliberately from the shot
-    /// set: Phantoon uses authored component rectangles for touch, while its weapon collision
-    /// is owned by the encounter-specific projectile resolver.
+    /// Tests the hitboxes of the frame an enemy shows and returns the first overlapping hitbox, whose reaction runs, or
+    /// none. One frame may hold several hitboxes, each signed bounds about the enemy's origin with its own touch and shot
+    /// reactions.
     /// </summary>
-    internal static bool UsesExtendedSamusHitboxes(RoomEnemySlot enemy) =>
-        enemy.ExtraProperties.HasAny(EnemyExtraProperties.UsesExtendedSpritemap) &&
-        (Capabilities(enemy) & EnemyCapabilities.ExtendedSamusHitboxes) != 0;
+    /// <exception cref="InvalidDataException">No geometry covers the frame the enemy shows.</exception>
+    internal static EnemyHitboxContact FindFrameHitboxContact(
+        RoomEnemyPlace enemy,
+        Position16<RoomPixels> targetPosition,
+        Extent16<RoomPixels> targetRadius,
+        HitboxContactKind contactKind)
+    {
+        // Frame-hitbox collision tests every frame an actor shows, and only an actor that has
+        // shown none is skipped. The empty frame still has a point hitbox for an enemy that
+        // collides by its frames' hitboxes, so it enters the same test as every other frame.
+        if (enemy.Frame is null)
+            return EnemyHitboxContact.Missed;
+
+        EnemyHitboxProbe target = EnemyHitboxProbe.Around(targetPosition, targetRadius, contactKind);
+
+        if (CommonEnemyEmptyFrames.CollidesAtOrigin(enemy))
+        {
+            // The empty frame has a single zero-radius point at the
+            // enemy origin. Run the same asymmetric overlap test before
+            // selecting its common touch/shot reaction.
+            if (!target.Overlaps(enemy.Position.X.Whole, enemy.Position.Y.Whole, enemy.Position.X.Whole, enemy.Position.Y.Whole))
+                return EnemyHitboxContact.Missed;
+            return EnemyHitboxContact.Struck(contactKind == HitboxContactKind.Shot ? EnemyReaction.OrdinaryShot : EnemyReaction.OrdinaryTouch);
+        }
+
+        // A species whose hitboxes the game defines answers for its own frames.
+        if (enemy.Entity is IEnemyFrameHitboxes owner)
+            return owner.FindHitboxReaction(target);
+
+        throw UncoveredFrame(enemy);
+    }
+
+    /// <summary>The failure of a frame-hitbox test on a frame no collision geometry covers.</summary>
+    /// <param name="enemy">The enemy whose shown frame has no geometry.</param>
+    internal static InvalidDataException UncoveredFrame(RoomEnemyPlace enemy) =>
+        new($"Enemy {Ensure.NotNull(enemy).Occupant?.DefinitionId} extended collision frame {enemy.Frame} has no collision geometry.");
 
     /// <summary>
-    /// Identifies actors whose ordinary projectile collision actually enters
-    /// <c>$A0:9B7F</c>'s extended-spritemap walker. Extra-property bit $0004 alone is not
-    /// sufficient: Mother Brain and several custom-drawn actors set it for scheduling or
-    /// rendering while their shot paths use a header radius or encounter-specific geometry.
-    /// Keeping this predicate beside the dispatcher gives ROM-backed probes the same boundary
-    /// as gameplay and prevents them from interpreting unrelated component metadata as a
-    /// bank-local hitbox pointer.
+    /// Identifies actors whose contact with Samus is tested against their frames' hitboxes. This differs deliberately
+    /// from the shot set: Phantoon's frames' hitboxes meet Samus, while his own projectile resolver owns how shots meet
+    /// him.
     /// </summary>
-    internal static bool UsesExtendedProjectileHitboxes(RoomEnemySlot enemy) =>
-        enemy.ExtraProperties.HasAny(EnemyExtraProperties.UsesExtendedSpritemap) &&
-        (Capabilities(enemy) & EnemyCapabilities.ExtendedProjectileHitboxes) != 0;
+    internal static bool UsesFrameHitboxesForSamus(RoomEnemyPlace enemy) =>
+        enemy.CollidesByFrameHitboxes &&
+        (Capabilities(enemy) & EnemyCapabilities.SamusFrameHitboxes) != EnemyCapabilities.None;
 
-    /// <summary>The bound occupant's collision capabilities; an empty slot has none.</summary>
-    private static EnemyCapabilities Capabilities(RoomEnemySlot enemy) =>
+    /// <summary>
+    /// Identifies actors whose contact with Samus's shots is tested against their frames' hitboxes.
+    /// <see cref="RoomEnemyPlace.CollidesByFrameHitboxes"/> alone is not sufficient: Mother Brain and several
+    /// encounter-owned actors collide by frame hitboxes elsewhere while their shots meet a definition's radius or the
+    /// encounter's own shapes.
+    /// </summary>
+    internal static bool UsesFrameHitboxesForProjectiles(RoomEnemyPlace enemy) =>
+        enemy.CollidesByFrameHitboxes &&
+        (Capabilities(enemy) & EnemyCapabilities.ProjectileFrameHitboxes) != EnemyCapabilities.None;
+
+    /// <summary>The bound occupant's collision capabilities; an empty place has none.</summary>
+    private static EnemyCapabilities Capabilities(RoomEnemyPlace enemy) =>
         enemy.Entity?.Capabilities ?? EnemyCapabilities.None;
 
     /// <summary>
-    /// Ports $A0:A477-$A531 for one already-overlapping ordinary actor. A zero contact index
-    /// damages Samus; Speed Booster, shinespark, Screw Attack, and pseudo-Screw instead read
-    /// their dedicated bytes from the enemy's vulnerability record and damage the actor.
+    /// Handles the touch <paramref name="context"/> reached: the ordinary touch of its enemy by its Samus
+    /// (<see cref="ResolveOrdinaryTouch(RoomEnemyOccupant, SamusState, PseudoScrewCharge, TouchDeathAnimation)"/>).
     /// </summary>
-    internal void ResolveNormalEnemyTouch(
-        RoomEnemySlot enemy,
+    internal void ResolveOrdinaryTouch(
+        EnemyTouchContext context,
+        TouchDeathAnimation deathAnimation = TouchDeathAnimation.Play) =>
+        ResolveOrdinaryTouch(context.Occupant, context.Samus, context.PseudoScrew, deathAnimation);
+
+    /// <summary>
+    /// Handles Samus touching one already-overlapping ordinary actor. An ordinary touch, with no
+    /// attacking contact, damages Samus; Speed Booster, shinespark, Screw Attack, and pseudo-Screw instead read
+    /// their own entries from the enemy's vulnerabilities and damage the actor.
+    /// </summary>
+    /// <param name="touched">The touched enemy, read through its place.</param>
+    /// <param name="samus">Samus, who touched it.</param>
+    /// <param name="pseudoScrew">Samus's held charge, which her Pseudo Screw contact spends.</param>
+    /// <param name="deathAnimation">Whether a lethal touch starts the enemy's death here.</param>
+    internal void ResolveOrdinaryTouch(
+        RoomEnemyOccupant touched,
         SamusState samus,
+        PseudoScrewCharge pseudoScrew,
         TouchDeathAnimation deathAnimation = TouchDeathAnimation.Play)
     {
-        SamusContactDamageIndex contactDamageIndex = samus.HorizontalSpeed.ContactDamageIndex;
-        ushort baseDamage;
-        int vulnerabilityOffset;
-        switch (contactDamageIndex)
+        RoomEnemyPlace enemy = Ensure.NotNull(touched).Place;
+        SamusBodyAttack bodyAttack = samus.HorizontalSpeed.BodyAttack;
+        int baseDamage;
+        EnemyContactVulnerability contact = EnemyVulnerabilities.Of(touched.Definition).Contact;
+        EnemyWeaponVulnerability vulnerability;
+        switch (bodyAttack)
         {
-            case SamusContactDamageIndex.None:
-                ApplyNormalEnemyTouchDamage(
+            case SamusBodyAttack.None:
+                ApplyOrdinaryTouchDamage(
                     samus,
-                    enemy.Definition.Damage,
+                    touched.Definition.Damage,
                     enemy.Position.X.Whole);
                 return;
-            case SamusContactDamageIndex.SpeedBooster:
-                baseDamage = 500;
-                vulnerabilityOffset = EnemyVulnerabilityDefinitions.SpeedBoosterOffset;
+            case SamusBodyAttack.SpeedBooster:
+                baseDamage = EnemyCollisionDefinitions.SpeedBoosterContactDamage;
+                vulnerability = contact.SpeedBooster;
                 break;
-            case SamusContactDamageIndex.Shinespark:
-                baseDamage = 300;
-                vulnerabilityOffset = EnemyVulnerabilityDefinitions.ShinesparkOffset;
+            case SamusBodyAttack.Shinespark:
+                baseDamage = EnemyCollisionDefinitions.ShinesparkContactDamage;
+                vulnerability = contact.Shinespark;
                 break;
-            case SamusContactDamageIndex.ScrewAttack:
-                baseDamage = 2000;
-                vulnerabilityOffset = EnemyVulnerabilityDefinitions.ScrewAttackOffset;
+            case SamusBodyAttack.ScrewAttack:
+                baseDamage = EnemyCollisionDefinitions.ScrewAttackContactDamage;
+                vulnerability = contact.ScrewAttack;
                 break;
-            case SamusContactDamageIndex.PseudoScrew:
-                // The cartridge consumes charge before checking vulnerability. Even immune
+            case SamusBodyAttack.PseudoScrew:
+                // The game consumes charge before checking vulnerability. Even immune
                 // contact removes Pseudo Screw's flare; genuine Screw Attack does not.
-                SamusProjectileSystem projectiles = _frameContext.SamusProjectiles
-                    ?? throw new InvalidOperationException("Pseudo Screw enemy contact requires the live projectile owner.");
-                projectiles.Firing.ConsumePseudoScrewCharge(_presentation.Cgram, samus);
-                baseDamage = 200;
-                vulnerabilityOffset = EnemyVulnerabilityDefinitions.PseudoScrewOffset;
+                pseudoScrew.Spend(samus);
+                baseDamage = EnemyCollisionDefinitions.PseudoScrewContactDamage;
+                vulnerability = contact.PseudoScrew;
                 break;
             default:
-                throw new InvalidOperationException($"Undefined {nameof(SamusContactDamageIndex)} {(int)contactDamageIndex}.");
+                throw new InvalidOperationException($"Undefined {nameof(SamusBodyAttack)} {bodyAttack}.");
         }
-        ushort vulnerabilityPointer = enemy.Definition.VulnerabilityPointer != 0
-            ? enemy.Definition.VulnerabilityPointer
-            : EnemyVulnerabilityDefinitions.DefaultPointer;
-        byte vulnerability = EnemyVulnerabilityDefinitions.Read(
-            vulnerabilityPointer, vulnerabilityOffset);
-        int damage = (baseDamage >> 1) * EnemyVulnerabilityDefinitions.Multiplier(vulnerability);
+        int damage = vulnerability.DamageFrom(baseDamage);
         if (damage == 0)
             return;
 
-        // Touch damage uses the raw hurt-AI duration (default four), unlike projectile and
-        // power-bomb paths which add their own visible-flash tail. Samus's timers are also
-        // explicitly cleared because this branch represents Samus attacking the enemy.
-        enemy.FlashTimer = NativeCountdown.Start(enemy.HurtFlashFrames);
-        enemy.AiStates = enemy.AiStates | EnemyAiStates.Hurt;
-        samus.InvincibilityTimer = NativeCountdown.Start(0);
-        samus.KnockbackTimer = NativeCountdown.Start(0);
+        // Touch damage shows the hurt flash alone, unlike projectile and
+        // power-bomb damage, which add their own visible flash. Samus's timers are also
+        // cleared, because Samus touching it this way is Samus attacking the enemy.
+        enemy.HurtFlash.Restart(enemy.HurtFlashFrames);
+        enemy.MarkHurt();
+        samus.ClearHurtTimers();
         enemy.Health = damage >= enemy.Health
             ? 0
             : enemy.Health - damage;
-        _audio.QueueEnemySound(SoundEffectLibrary2Sounds.EnemyContactDamaged, maximumQueued: 1);
+        _audio.QueueEnemySound(EnemySound.ContactKill, priority: SoundRequestPriority.WhenIdle);
         if (enemy.Health != 0)
             return;
 
-        // Rinka's bank-$A2 callback calls this common damage body explicitly, inspects the
-        // resulting zero health, then chooses either generic respawn death or its private
-        // hidden two-frame Mother Brain respawn. Do not clear the slot before that tail.
+        // A Rinka killed by touch chooses its own death, the generic respawning death or, one of Mother Brain's, its
+        // hidden respawn two updates on, so its place is left as it is here.
         if (deathAnimation == TouchDeathAnimation.Skip)
             return;
 
-        _deathsAndDrops.StartGenericEnemyDeath(enemy, deathAnimation: 1);
+        _deathsAndDrops.StartGenericEnemyDeath(touched, EnemyDeathExplosion.SamusContact, samus);
     }
 
-    /// <summary>Uses the native strict radius test, excluding contact where either axis is only tangent.</summary>
+    /// <summary>Uses the strict radius test, excluding contact where either axis is only tangent.</summary>
+    /// <remarks>
+    /// Each axis's distance is a <see cref="DistanceAcrossRoomEdge.Between"/>, the short way between the two. The test meets every
+    /// enemy with Samus, her shots and her bombs, and either side can lie past the room's origin: a fly that has climbed
+    /// through the ceiling or a Bull braking past Samus lies above or left of it, and a shot lives on up to 64 pixels past
+    /// the view's left and top edges, a Wave shot passing through walls.
+    /// </remarks>
     internal static bool RadiusBoxesOverlap(
         Position16<RoomPixels> firstPosition,
         Extent16<RoomPixels> firstRadius,
         Position16<RoomPixels> secondPosition,
         Extent16<RoomPixels> secondRadius) =>
-        Math.Abs(unchecked((short)(firstPosition.X - secondPosition.X))) < firstRadius.X + secondRadius.X &&
-        Math.Abs(unchecked((short)(firstPosition.Y - secondPosition.Y))) < firstRadius.Y + secondRadius.Y;
+        DistanceAcrossRoomEdge.Between(firstPosition.X, secondPosition.X) < firstRadius.X + secondRadius.X &&
+        DistanceAcrossRoomEdge.Between(firstPosition.Y, secondPosition.Y) < firstRadius.Y + secondRadius.Y;
 
-    /// <summary>Applies suit reduction and health loss, then publishes the native hurt direction and invincibility window.</summary>
-    internal static void ApplyNormalEnemyTouchDamage(
+    /// <summary>Applies suit reduction and health loss, then publishes the hurt direction and invincibility window.</summary>
+    internal static void ApplyOrdinaryTouchDamage(
         SamusState samus,
-        ushort damageBeforeSuit,
-        ushort damageSourceX)
+        int damageBeforeSuit,
+        int damageSourceX)
     {
-        // Suit_Damage_Division quarters the source header's damage for Gravity or halves
+        // The suit's damage division quarters the source definition's damage for Gravity or halves
         // it for Varia before normal touch publishes the invincibility/hurt request.
-        ushort damage = SamusSuitDamage.Reduce(damageBeforeSuit, samus.EquippedItems);
-        samus.Health = samus.Health <= damage
-            ? 0
-            : samus.Health - damage;
-        samus.InvincibilityTimer = NativeCountdown.Start(96);
+        SamusSuitDamage.Hurt(samus, damageBeforeSuit);
         KnockbackHorizontalDirection direction = samus.Position.X.Whole >= damageSourceX ? KnockbackHorizontalDirection.Right : KnockbackHorizontalDirection.Left;
-        // $A0:A4A1 publishes a hit request; $90:DDE9 admits it only when no
+        // The contact publishes a hit request; Samus admits it only when no
         // knockback direction is installed. Damage can recur after invincibility
-        // expires even if the old movement handler remains active (e.g. a boss grab).
-        samus.KnockbackTimer = NativeCountdown.Start(5);
-        samus.KnockbackXDirection = direction;
-        // EnemyMain only publishes the request. The common post-animation
-        // interruption owns pose/handler initialization later in this frame.
+        // expires even if the old movement owner remains active (e.g. a boss grab).
+        samus.RequestKnockback(EnemyCollisionDefinitions.SamusTouchInvincibilityUpdates,
+            EnemyCollisionDefinitions.SamusTouchKnockbackUpdates, direction);
+        // The enemy pass only publishes the request; Samus's knockback pose starts later in the update.
     }
 
     /// <summary>
-    /// Exact asymmetric support test from CheckIfEnemyIsTouchingSamusFromBelow,
-    /// $A0:ABE7. Horizontal tangency is excluded; vertical tangency after the
-    /// three-pixel bias is included. Both Kraid platforms and work robots call it.
+    /// Whether Samus stands on <paramref name="enemy"/> (#2155): the one test every enemy that carries or supports her
+    /// makes, Kraid's lints, the platforms, the Mama Turtle and her babies, the shutters, Oum and the Work Robots, with
+    /// her centre reckoned <see cref="EnemyCollisionDefinitions.SamusStandingBias"/> pixels lower.
     /// </summary>
-    internal static bool IsEnemyTouchingSamusFromBelow(RoomEnemySlot enemy, SamusState samus)
+    internal static bool IsSamusStandingOn(RoomEnemyPlace enemy, SamusState samus) =>
+        IsSamusStandingOn(enemy, samus, EnemyCollisionDefinitions.SamusStandingBias);
+
+    /// <summary>
+    /// Whether Samus stands on <paramref name="enemy"/> with her centre reckoned <paramref name="bias"/> pixels lower
+    /// (#2155, #2342): that centre lies above the enemy's centre, and their bodies overlap: horizontally strictly, so bodies
+    /// that only meet side by side do not count, and vertically including the pixel where her feet meet the enemy's top.
+    /// Every enemy that asks stays in the room, and Samus lies above its top only on a departing up-elevator, where none
+    /// of them is placed. The Kzan reckons her lower by its own bias
+    /// (<see cref="Kzan.KzanMotionDefinitions.SamusStandingBias"/>), every other enemy by the common one.
+    /// </summary>
+    internal static bool IsSamusStandingOn(RoomEnemyPlace enemy, SamusState samus, int bias)
     {
-        ushort xDistance = EnemyMath.WrappedMagnitude(unchecked((ushort)(samus.Position.X.Whole - enemy.Position.X.Whole)));
-        ushort horizontalGap = unchecked((ushort)(xDistance - samus.Kinematics.Radius.X));
-        bool horizontalOverlap = xDistance < samus.Kinematics.Radius.X ||
-            horizontalGap < enemy.Radius.X;
-        if (!horizontalOverlap)
+        if (Math.Abs(samus.Position.X.Whole - enemy.Position.X.Whole) >=
+            samus.Kinematics.Radius.X + enemy.Radius.X)
             return false;
 
-        ushort biasedYDifference = unchecked((ushort)(samus.Position.Y.Whole + 3 - enemy.Position.Y.Whole));
-        if (unchecked((short)biasedYDifference) >= 0)
-            return false;
-        ushort yDistance = unchecked((ushort)-biasedYDifference);
-        ushort verticalGap = unchecked((ushort)(yDistance - samus.Kinematics.Radius.Y));
-        return yDistance < samus.Kinematics.Radius.Y || verticalGap <= enemy.Radius.Y;
+        int below = samus.Position.Y.Whole + bias - enemy.Position.Y.Whole;
+        return below < 0 && -below <= samus.Kinematics.Radius.Y + enemy.Radius.Y;
     }
 }

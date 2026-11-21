@@ -1,38 +1,36 @@
-using P = SuperMetroid.Core.Enemies.WreckedShip.WreckedShipGhostProgram;
-using SuperMetroid.Core.Enemies.WreckedShip.Artwork;
-using SuperMetroid.Core.Programs;
+using P = SuperMetroid.Core.Enemies.WreckedShip.WreckedShipGhostSegment;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.WreckedShip;
 
 /// <summary>
-/// The Wrecked Ship ghost's (native Coven) floating loop as a typed program (#641), in place of their bank-$A8 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="WreckedShipGhostFrame"/> pose and its lists use no owner callbacks.
+/// The Wrecked Ship ghost's (Coven) floating loop as a typed animation (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and no beat raises a cue for its owner.
 /// </summary>
 internal static class WreckedShipGhostAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<WreckedShipGhostProgram, WreckedShipGhostFrame, NoAnimationCue> Programs { get; } = new(
-        new Dictionary<WreckedShipGhostProgram, AnimationProgramStep<WreckedShipGhostProgram, WreckedShipGhostFrame, NoAnimationCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<WreckedShipGhostSegment, EnemyFrameId, NoAnimationCue> Segments { get; } = new(
+        new Dictionary<WreckedShipGhostSegment, AnimationBeat<EnemyFrameId, NoAnimationCue>[]>
     {
         [P.Floating] =
         [
-            Show(0, 16),
-            Show(1, 16),
-            Show(2, 16),
-            GoTo(P.Floating),
+            Show(EnemyFrameId.WreckedShipGhostWispsAtRest, 16),
+            Show(EnemyFrameId.WreckedShipGhostWispsCurling, 16),
+            Show(EnemyFrameId.WreckedShipGhostWispsStretched, 16),
         ],
     });
 
-    /// <summary>The spritemaps <paramref name="programs"/> show, in authored order with repeats.</summary>
-    internal static IEnumerable<ushort> Spritemaps(params WreckedShipGhostProgram[] programs) =>
-        programs.SelectMany(program => Programs.Steps(program))
-            .OfType<AnimationProgramStep<P, WreckedShipGhostFrame, NoAnimationCue>.ShowStep>()
-            .Select(step => WreckedShipGhostFrameDefinitions.Spritemap(step.Frame));
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    private static Dictionary<WreckedShipGhostSegment, Animation<WreckedShipGhostSegment>> StartingAt { get; } = new Dictionary<WreckedShipGhostSegment, Animation<WreckedShipGhostSegment>>
+    {
+        [P.Floating] = Animation<WreckedShipGhostSegment>.Looping([Segments.Whole(P.Floating)]),
+    };
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<WreckedShipGhostProgram, WreckedShipGhostFrame, NoAnimationCue> Show(int pose, int duration) => AnimationProgramStep<WreckedShipGhostProgram, WreckedShipGhostFrame, NoAnimationCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<WreckedShipGhostSegment> StartingWith(WreckedShipGhostSegment segment) => StartingAt[segment];
 
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<WreckedShipGhostProgram, WreckedShipGhostFrame, NoAnimationCue> GoTo(WreckedShipGhostProgram program) => AnimationProgramStep<WreckedShipGhostProgram, WreckedShipGhostFrame, NoAnimationCue>.GoTo(program);
-
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, NoAnimationCue>.Frame(frame, duration);
 }

@@ -1,51 +1,47 @@
 using SuperMetroid.Core;
 using System.Security.Cryptography;
 using System.Text.Json;
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Rooms.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.Rooms.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Rooms;
 
 /// <summary>
-/// Installs stock room-character PNGs separately from persistent user overrides.
-/// The manifest records native transfer lengths; it does not expose room mechanics.
+/// Extracts the room-character pages: the import pipeline's input to the room block sheets, which a player edits instead.
+/// The pages are import data (#1636), written to the component's import-data directory and never installed, and so is their
+/// manifest (#1693), which records native transfer lengths and does not expose room mechanics.
 /// </summary>
-[CpuBusBoundary("codec: ROM compressed room character graphics → room character artwork files")]
 public static class RoomCharacterArtworkFiles
 {
-    /// <summary>Stock character manifest filename recording cartridge provenance, PNG hashes, and required native planar transfer lengths.</summary>
-    public const string ManifestFileName = "room-characters.json";
-    /// <summary>Schema revision required by the installed room character manifest.</summary>
-    private const int FormatVersion = 2;
+    /// <summary>Stock character manifest filename recording cartridge provenance, page hashes, and required native planar transfer lengths.</summary>
+    private const string ManifestFileName = "room-characters.json";
+    /// <summary>Schema revision required by the room character manifest; 4 installs no character page (#1636), and 5 no manifest (#1693).</summary>
+    private const int FormatVersion = 5;
 
     /// <summary>Creates stock indexed PNGs for CRE, distinct room graphics-set sources, and Tourian-statue ghost characters, plus their manifest.</summary>
     /// <param name="bus">Non-null cartridge import address space supplying compressed room characters and the raw ghost span.</param>
-    /// <param name="directory">Output directory, created if needed; every PNG and manifest filename must be new.</param>
+    /// <param name="directory">The component's directory; every page and the manifest go to its import-data directory, created if needed, under new filenames.</param>
     /// <param name="sourceCartridgeSha256">Nonempty cartridge SHA-256 recorded with each PNG's hash and native byte count.</param>
-    /// <remarks>Deduplicates shared sources and verifies exact four-bit planar roundtrips. PNG palettes are diagnostic, not runtime colors; player overrides are not accessed.</remarks>
+    /// <remarks>Deduplicates shared sources. PNG palettes are diagnostic, not runtime colors.</remarks>
     /// <exception cref="IOException">An output file already exists or filesystem output fails.</exception>
     public static void Extract(ISnesAddressSpace bus, string directory, string sourceCartridgeSha256)
     {
         Ensure.NotNull(bus);
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceCartridgeSha256);
-        Directory.CreateDirectory(directory);
+        string importData = SuperMetroid.AssetExtraction.Installation.ImportDataDirectory.Of(directory);
+        Directory.CreateDirectory(importData);
 
         IReadOnlyDictionary<string, byte[]> pngs = RoomCharacterAtlasExtractor.Extract(bus);
-        Dictionary<string, int> sources = ExpectedSources();
+        RoomTilesetSourceMap tilesets = RoomTilesetSources.Read(bus);
         var entries = new Dictionary<string, RoomCharacterFileEntry>();
-        foreach ((string name, int sourceAddress) in sources)
+        foreach ((string name, RoomCharacterSource source) in ExpectedSources())
         {
             byte[] png = pngs[name];
-            int nativeByteCount = sourceAddress ==
-                RoomAssetRomData.LibraryBackground.TourianStatueGhost.SourceAddress
-                ? RoomAssetRomData.LibraryBackground.TourianStatueGhost.TransferByteCount
-                : RomDataReader.Decompress(CartridgeImportSource.Require(bus), sourceAddress).Length;
+            int nativeByteCount = source.NativeByteCount(bus, tilesets);
             RoomCharacterAtlasFormat.ValidateTileCount(nativeByteCount);
-            using (var output = new FileStream(Path.Combine(directory, name), FileMode.CreateNew, FileAccess.Write))
+            using (var output = new FileStream(Path.Combine(importData, name), FileMode.CreateNew, FileAccess.Write))
                 output.Write(png);
             entries.Add(name, new RoomCharacterFileEntry(
                 nativeByteCount, Convert.ToHexString(SHA256.HashData(png))));
@@ -53,16 +49,20 @@ public static class RoomCharacterArtworkFiles
 
         var manifest = new RoomCharacterFileManifest(
             FormatVersion, sourceCartridgeSha256, entries);
-        using var stream = new FileStream(Path.Combine(directory, ManifestFileName),
+        using var stream = new FileStream(Path.Combine(importData, ManifestFileName),
             FileMode.CreateNew, FileAccess.Write);
         JsonSerializer.Serialize(stream, manifest, JsonOptions);
     }
 
-    /// <summary>Checks every stock file's hash and decodes every selected PNG without any ROM access.</summary>
-    public static RoomCharacterAtlasCatalog Load(string stockDirectory, string? overrideDirectory)
+    /// <summary>
+    /// Checks the manifest, then every page's hash, and decodes every page, all from the import data
+    /// <paramref name="importData"/> (#1636, #1693), without any ROM access.
+    /// </summary>
+    /// <param name="importData">The component's import-data directory, holding the pages and their manifest.</param>
+    public static RoomCharacterAtlases LoadForImport(string importData)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(stockDirectory);
-        string manifestPath = Path.Combine(stockDirectory, ManifestFileName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(importData);
+        string manifestPath = Path.Combine(importData, ManifestFileName);
         RoomCharacterFileManifest manifest;
         try
         {
@@ -75,7 +75,7 @@ public static class RoomCharacterArtworkFiles
             throw new InvalidDataException($"Invalid room character manifest {manifestPath}.", error);
         }
 
-        Dictionary<string, int> sources = ExpectedSources();
+        Dictionary<string, RoomCharacterSource> sources = ExpectedSources();
         if (manifest.Version != FormatVersion ||
             !string.Equals(manifest.SourceCartridgeSha256, SupportedCartridge.Sha256,
                 StringComparison.OrdinalIgnoreCase) ||
@@ -83,57 +83,92 @@ public static class RoomCharacterArtworkFiles
             sources.Keys.Any(name => !manifest.Entries.ContainsKey(name)))
             throw new InvalidDataException($"Room character manifest {manifestPath} does not describe this installation.");
 
-        RoomCharacterAtlas? cre = null;
-        var sheets = new Dictionary<int, RoomCharacterAtlas>();
-        foreach ((string name, int address) in sources)
+        var sheets = new Dictionary<RoomCharacterSet, RoomCharacterAtlas>();
+        foreach ((string name, RoomCharacterSource source) in sources)
+        {
+            if (source is RoomCharacterSource.OfSet(RoomCharacterSet set))
+                sheets.Add(set, Atlas(name));
+        }
+        return new RoomCharacterAtlases(Atlas(RoomCharacterSheetFiles.CreFileName), sheets);
+
+        // The page the manifest lists as name, checked against its hash and decoded.
+        RoomCharacterAtlas Atlas(string name)
         {
             RoomCharacterFileEntry entry = manifest.Entries[name];
             RoomCharacterAtlasFormat.ValidateTileCount(entry.NativeByteCount);
-            string stockPath = Path.Combine(stockDirectory, name);
-            byte[] stock = File.ReadAllBytes(stockPath);
-            string stockHash = Convert.ToHexString(SHA256.HashData(stock));
-            if (!string.Equals(stockHash, entry.Sha256, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException($"Stock room character PNG {stockPath} failed its manifest hash.");
-
-            string? overridePath = overrideDirectory is null ? null : Path.Combine(overrideDirectory, name);
-            string selectedPath = overridePath is not null && File.Exists(overridePath)
-                ? overridePath : stockPath;
-            byte[] selected = selectedPath == stockPath ? stock : File.ReadAllBytes(selectedPath);
+            string path = Path.Combine(importData, name);
+            byte[] png = File.ReadAllBytes(path);
+            string hash = Convert.ToHexString(SHA256.HashData(png));
+            if (!string.Equals(hash, entry.Sha256, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException($"Room character PNG {path} failed its manifest hash.");
             RoomCharacterAtlas atlas;
             try
             {
-                atlas = RoomCharacterAtlas.Load(new MemoryStream(selected, writable: false),
+                atlas = RoomCharacterAtlasPng.Read(new MemoryStream(png, writable: false),
                     entry.NativeByteCount);
             }
             catch (InvalidDataException error)
             {
-                throw new InvalidDataException($"Invalid room character PNG {selectedPath}: {error.Message}", error);
+                throw new InvalidDataException($"Invalid room character PNG {path}: {error.Message}", error);
             }
-            if (name == RoomCharacterAtlasFormat.CreFileName) cre = atlas;
-            else sheets.Add(address, atlas);
+            return atlas;
         }
-        return new RoomCharacterAtlasCatalog(
-            cre ?? throw new InvalidDataException("Room character manifest has no CRE sheet."), sheets);
     }
 
-    /// <summary>Used by installer completeness checks; overrides do not affect stock provenance.</summary>
-    public static void ValidateStock(string stockDirectory) => _ = Load(stockDirectory, null);
-
-    /// <summary>Maps CRE, distinct graphics-set sources, and ghost artwork filenames to cartridge addresses.</summary>
-    private static Dictionary<string, int> ExpectedSources()
+    /// <summary>Maps the CRE, each distinct graphics-set sheet and the ghost sheet by file name to their sheet.</summary>
+    private static Dictionary<string, RoomCharacterSource> ExpectedSources()
     {
-        var sources = new Dictionary<string, int>
+        var sources = new Dictionary<string, RoomCharacterSource>
         {
-            [RoomCharacterAtlasFormat.CreFileName] = RoomAssetRomData.Tilesets.CreCharactersAddress,
+            [RoomCharacterSheetFiles.CreFileName] = new RoomCharacterSource.Common(),
         };
-        for (byte graphicsSet = 0; graphicsSet < RoomTilesetDefinitions.Count; graphicsSet++)
+        foreach (TilesetDefinition tileset in RoomTilesets.All)
         {
-            int address = RoomTilesetDefinitions.Get(graphicsSet).CharacterAddress;
-            sources[RoomCharacterAtlasFormat.SourceFileName(address)] = address;
+            RoomCharacterSet set = tileset.Characters;
+            sources[RoomCharacterSheetFiles.FileName(set)] = new RoomCharacterSource.OfSet(set);
         }
-        int ghostAddress = RoomAssetRomData.LibraryBackground.TourianStatueGhost.SourceAddress;
-        sources[RoomCharacterAtlasFormat.SourceFileName(ghostAddress)] = ghostAddress;
+        // The ghost sheet is stored uncompressed, so its length is the library background's.
+        sources[RoomCharacterSheetFiles.FileName(RoomCharacterSet.TourianStatueGhost)] =
+            new RoomCharacterSource.UncompressedSet(RoomCharacterSet.TourianStatueGhost, LibraryBackgroundStagingDefinitions.TourianStatueGhostByteCount);
         return sources;
+    }
+
+    /// <summary>A character file's sheet: the common room elements' or a character set's.</summary>
+    private abstract record RoomCharacterSource
+    {
+        /// <summary>Only the nested cases derive.</summary>
+        private RoomCharacterSource()
+        {
+        }
+
+        /// <summary>The bytes the sheet's characters occupy in the cartridge, decompressed where the cartridge compresses them.</summary>
+        internal abstract int NativeByteCount(ISnesAddressSpace bus, RoomTilesetSourceMap tilesets);
+
+        /// <summary>The common room elements' sheet.</summary>
+        internal sealed record Common : RoomCharacterSource
+        {
+            /// <inheritdoc/>
+            internal override int NativeByteCount(ISnesAddressSpace bus, RoomTilesetSourceMap tilesets) =>
+                RomDataReader.Decompress(bus, RoomTilesetSourceDefinitions.CreCharacters).Length;
+        }
+
+        /// <summary>A character set's sheet, which the cartridge stores compressed.</summary>
+        /// <param name="Set">The set.</param>
+        internal record OfSet(RoomCharacterSet Set) : RoomCharacterSource
+        {
+            /// <inheritdoc/>
+            internal override int NativeByteCount(ISnesAddressSpace bus, RoomTilesetSourceMap tilesets) =>
+                RomDataReader.Decompress(bus, Ensure.NotNull(tilesets).Characters[Set]).Length;
+        }
+
+        /// <summary>A character set's sheet the cartridge stores uncompressed, at its fixed length.</summary>
+        /// <param name="Set">The set.</param>
+        /// <param name="ByteCount">The bytes the sheet occupies.</param>
+        internal sealed record UncompressedSet(RoomCharacterSet Set, int ByteCount) : OfSet(Set)
+        {
+            /// <inheritdoc/>
+            internal override int NativeByteCount(ISnesAddressSpace bus, RoomTilesetSourceMap tilesets) => ByteCount;
+        }
     }
 
     /// <summary>Reads and writes manifest property names in their stable camel-case JSON form.</summary>

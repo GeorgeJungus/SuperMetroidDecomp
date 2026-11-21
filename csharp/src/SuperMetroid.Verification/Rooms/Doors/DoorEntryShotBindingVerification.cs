@@ -24,25 +24,24 @@ internal static class DoorEntryShotBindingVerification
     /// </summary>
     internal static void VerifyDoorEntryShotBinding()
     {
-        ControllerBindings lowc = ControllerBindings.Default with
+        ControllerBindings lowc = ControllerBindings.Default
+            .With(ControllerAction.Shoot, ControllerButton.Y).With(ControllerAction.ItemSelect, ControllerButton.X)
+            .With(ControllerAction.ItemCancel, ControllerButton.Select)
+            .With(ControllerAction.AimUp, ControllerButton.L).With(ControllerAction.AimDown, ControllerButton.R);
+        foreach ((ControllerButton held, bool cancels) in new[] { new VerifyDoorEntryShotBindingCase(ControllerButton.X, true), new VerifyDoorEntryShotBindingCase(ControllerButton.Y, false) })
         {
-            Shoot = SnesButton.Y, ItemSelect = SnesButton.X, ItemCancel = SnesButton.Select,
-            AimUp = SnesButton.L, AimDown = SnesButton.R,
-        };
-        foreach ((SnesButton held, bool cancels) in new[] { new VerifyDoorEntryShotBindingCase(SnesButton.X, true), new VerifyDoorEntryShotBindingCase(SnesButton.Y, false) })
-        {
-            var random = new CartridgeRandom();
-            var runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true, random: random);
-            runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+            var random = new SharedRandom();
+            var game = CreateRetailGameFixture(new SuperMetroid.Core.Saves.SaveSlotStore(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps), renderGameplayFrames: false, random: random);
+            var runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true, random: random, audio: game.AudioForVerification);
+            runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
             runtime.RoomLoader.InitializeStartingCeresRoom();
-            runtime.RoomLoader.InitializeCeresStartSamus();
+            runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
             runtime.Options.ControllerBindings = lowc;
-            var samus = runtime.Player.IntroducedSamus;
-            samus.Control.LockHandlers();
-            var game = CreateRetailGameFixture(new SuperMetroid.Core.Saves.SaveSlotStore(), renderGameplayFrames: false, random: random);
+            var samus = runtime.Player.Samus;
+            samus.Control.LockOutPlayer();
             game.AdoptRuntime(runtime);
-            game.Session.LastAudioRoomState = runtime.Room.LoadedRoom.State;
-            game.GameState = SuperMetroidGameState.MainGameplay;
+            global::SuperMetroid.Core.PrivateState.Set(game.Session, "LastAudioRoomState", (global::SuperMetroid.Core.World.RoomStates.RoomStateSettings?)(runtime.Room.LoadedRoom.State));
+            game.Session.Enter(SuperMetroidGameState.MainGameplay);
 
             var level = runtime.Room.LoadedLevelData;
             bool selected = false;
@@ -51,22 +50,22 @@ internal static class DoorEntryShotBindingVerification
             {
                 var block = level.GetCollisionBlock(new(checked((ushort)x), checked((ushort)y)));
                 if (block.CollisionType != RoomCollisionType.DoorBlock) continue;
-                level.ResolveDoorCollision(block.Bts.Value, samus.Pose.ForRoomCollision(), true);
+                runtime.MeetDoorBlock(block, samus.Pose.ForRoomCollision());
                 selected = true;
             }
             AssertTrue(selected, "the Ceres start room has an exit");
             var audio = game.AudioForVerification;
-            byte start = audio.SoundQueueForVerification(0).Next;
-            game.GameState = SuperMetroidGameState.HitDoorBlock;
+            SoundRequestsMark start = audio.MarkSoundRequestsForVerification(SoundEffectLibrary.Samus);
+            game.Session.Enter(DoorTransitionStep.EnteringDoor);
             game.Step(held);
 
             AssertEqual(DoorTransitionPhase.WaitForSoundQueues, game.DoorTransitionPhaseForVerification,
                 "the entry frame begins the door sound wait");
-            byte next = audio.SoundQueueForVerification(0).Next;
-            AssertEqual(cancels, next != start,
+            IReadOnlyList<SoundEffectId> queued = audio.SoundsQueuedSinceForVerification(start);
+            AssertEqual(cancels, queued.Count != 0,
                 $"physical {held} with shot bound to Y {(cancels ? "queues" : "does not queue")} the library-one cancel");
             if (cancels)
-                AssertEqual(SoundEffectLibrary1Sounds.CancelAll.Value, audio.SoundQueueEntryForVerification(0, start),
+                AssertEqual<SoundEffectId>(SamusSound.Silence, queued[0],
                     "the queued library-one request is the cancel");
         }
         Console.WriteLine("Door entry shot binding: the library-one cancel follows the shot binding, not physical X.");

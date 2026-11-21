@@ -1,110 +1,102 @@
-using P = SuperMetroid.Core.Enemies.MorphBallEye.MorphBallEyeProgram;
-using SuperMetroid.Core.Programs;
+using P = SuperMetroid.Core.Enemies.MorphBallEye.MorphBallEyeSegment;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.MorphBallEye;
 
 /// <summary>
-/// The Morph Ball eye's tracking, eyelid and mount animations as typed programs (#641), in place of their bank-$A8 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="MorphBallEyeFrame"/> pose and its lists use no owner callbacks.
+/// The Morph Ball eye's eyelid and mount animations (#641), and the pose the open eye looks along as it tracks Samus
+/// (#2070). Each frame shows a <see cref="EnemyFrameId"/> and no beat raises a cue for its owner.
 /// </summary>
 internal static class MorphBallEyeAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<MorphBallEyeProgram, MorphBallEyeFrame, NoAnimationCue> Programs { get; } = new(
-        new Dictionary<MorphBallEyeProgram, AnimationProgramStep<MorphBallEyeProgram, MorphBallEyeFrame, NoAnimationCue>[]>
+    /// <summary>
+    /// Every segment's beats. An opening ends on its half-open lid, held (#2376, #2439): the eye opens on the update the lid
+    /// first shows, and its tracking takes over the picture on the next.
+    /// </summary>
+    internal static AnimationSegments<MorphBallEyeSegment, EnemyFrameId, NoAnimationCue> Segments { get; } = new(
+        new Dictionary<MorphBallEyeSegment, AnimationBeat<EnemyFrameId, NoAnimationCue>[]>
     {
-        [P.Active] =
-        [
-            Show(7, 10),
-            Show(7, 10),
-            Show(8, 10),
-            Show(9, 10),
-            Show(10, 10),
-            Show(11, 10),
-            Show(12, 10),
-            Show(13, 10),
-            Show(6, 10),
-            Show(5, 10),
-            Show(4, 10),
-            Show(3, 10),
-            Show(2, 10),
-            Show(1, 10),
-            Show(0, 10),
-            Show(0, 10),
-            GoTo(P.Active),
-        ],
-        [P.FacingRightDeactivating] =
-        [
-            Show(15, 8),
-            Show(3, 48),
-            Show(15, 5),
-            FallInto(P.FacingRightClosed),
-        ],
+        [P.FacingRightDeactivating] = Deactivating(EnemyFrameId.MorphBallEyeFacingRightHalfOpen, EnemyFrameId.MorphBallEyeLookingLeft),
         [P.FacingRightClosed] =
         [
-            Show(14, 48),
-            Hold,
+            Hold(EnemyFrameId.MorphBallEyeFacingRightClosed),
         ],
-        [P.FacingLeftDeactivating] =
-        [
-            Show(17, 8),
-            Show(10, 48),
-            Show(17, 5),
-            FallInto(P.FacingLeftClosed),
-        ],
+        [P.FacingLeftDeactivating] = Deactivating(EnemyFrameId.MorphBallEyeFacingLeftHalfOpen, EnemyFrameId.MorphBallEyeLookingRight),
         [P.FacingLeftClosed] =
         [
-            Show(16, 48),
-            Hold,
+            Hold(EnemyFrameId.MorphBallEyeFacingLeftClosed),
         ],
-        [P.FacingRightActivating] =
-        [
-            Show(14, 32),
-            Show(15, 5),
-            Show(3, 48),
-            Show(15, 8),
-            Hold,
-        ],
-        [P.FacingLeftActivating] =
-        [
-            Show(16, 32),
-            Show(17, 5),
-            Show(10, 48),
-            Show(17, 8),
-            Hold,
-        ],
+        [P.FacingRightActivating] = Activating(EnemyFrameId.MorphBallEyeFacingRightClosed, EnemyFrameId.MorphBallEyeFacingRightHalfOpen),
+        [P.FacingLeftActivating] = Activating(EnemyFrameId.MorphBallEyeFacingLeftClosed, EnemyFrameId.MorphBallEyeFacingLeftHalfOpen),
         [P.MountFacingRight] =
         [
-            Show(18, 1),
-            Hold,
+            Hold(EnemyFrameId.MorphEyeMountRight),
         ],
         [P.MountFacingDown] =
         [
-            Show(19, 1),
-            Hold,
+            Hold(EnemyFrameId.MorphEyeMountDown),
         ],
         [P.MountFacingLeft] =
         [
-            Show(20, 1),
-            Hold,
+            Hold(EnemyFrameId.MorphEyeMountLeft),
         ],
         [P.MountFacingUp] =
         [
-            Show(21, 1),
-            Hold,
+            Hold(EnemyFrameId.MorphEyeMountUp),
         ],
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<MorphBallEyeProgram, MorphBallEyeFrame, NoAnimationCue> Show(int pose, int duration) => AnimationProgramStep<MorphBallEyeProgram, MorphBallEyeFrame, NoAnimationCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    private static Dictionary<MorphBallEyeSegment, Animation<MorphBallEyeSegment>> StartingAt { get; } = new Dictionary<MorphBallEyeSegment, Animation<MorphBallEyeSegment>>
+    {
+        [P.FacingRightDeactivating] = new([Segments.Whole(P.FacingRightDeactivating), Segments.Whole(P.FacingRightClosed)], AnimationEnd.Holds),
+        [P.FacingRightClosed] = new([Segments.Whole(P.FacingRightClosed)], AnimationEnd.Holds),
+        [P.FacingLeftDeactivating] = new([Segments.Whole(P.FacingLeftDeactivating), Segments.Whole(P.FacingLeftClosed)], AnimationEnd.Holds),
+        [P.FacingLeftClosed] = new([Segments.Whole(P.FacingLeftClosed)], AnimationEnd.Holds),
+        [P.FacingRightActivating] = new([Segments.Whole(P.FacingRightActivating)], AnimationEnd.Holds),
+        [P.FacingLeftActivating] = new([Segments.Whole(P.FacingLeftActivating)], AnimationEnd.Holds),
+        [P.MountFacingRight] = new([Segments.Whole(P.MountFacingRight)], AnimationEnd.Holds),
+        [P.MountFacingDown] = new([Segments.Whole(P.MountFacingDown)], AnimationEnd.Holds),
+        [P.MountFacingLeft] = new([Segments.Whole(P.MountFacingLeft)], AnimationEnd.Holds),
+        [P.MountFacingUp] = new([Segments.Whole(P.MountFacingUp)], AnimationEnd.Holds),
+    };
 
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<MorphBallEyeProgram, MorphBallEyeFrame, NoAnimationCue> GoTo(MorphBallEyeProgram program) => AnimationProgramStep<MorphBallEyeProgram, MorphBallEyeFrame, NoAnimationCue>.GoTo(program);
+    /// <summary>
+    /// The pose the open eye looks along for each sixteenth of the turn its angle to Samus lies in (#2070), the arcs
+    /// following one another clockwise from straight up, as the eye's angle counts: fourteen poses, the two nearest
+    /// straight up and straight down each looking a little to one side of it, and the eye keeps looking a little to the
+    /// right through the arc after up's and a little to the left through the arc before it.
+    /// </summary>
+    internal static TurnArcs<EnemyFrameId> AimFrames { get; } = new(TrigonometryAngle.Zero,
+        EnemyFrameId.MorphBallEyeLookingUpUpRight, EnemyFrameId.MorphBallEyeLookingUpUpRight, EnemyFrameId.MorphBallEyeLookingUpRight,
+        EnemyFrameId.MorphBallEyeLookingRightUpRight, EnemyFrameId.MorphBallEyeLookingRight, EnemyFrameId.MorphBallEyeLookingRightDownRight,
+        EnemyFrameId.MorphBallEyeLookingDownRight, EnemyFrameId.MorphBallEyeLookingDownDownRight, EnemyFrameId.MorphBallEyeLookingDownDownLeft,
+        EnemyFrameId.MorphBallEyeLookingDownLeft, EnemyFrameId.MorphBallEyeLookingLeftDownLeft, EnemyFrameId.MorphBallEyeLookingLeft,
+        EnemyFrameId.MorphBallEyeLookingLeftUpLeft, EnemyFrameId.MorphBallEyeLookingUpLeft, EnemyFrameId.MorphBallEyeLookingUpUpLeft,
+        EnemyFrameId.MorphBallEyeLookingUpUpLeft);
 
-    /// <summary>Runs on into <paramref name="program"/>, authored next.</summary>
-    private static AnimationProgramStep<MorphBallEyeProgram, MorphBallEyeFrame, NoAnimationCue> FallInto(MorphBallEyeProgram program) => AnimationProgramStep<MorphBallEyeProgram, MorphBallEyeFrame, NoAnimationCue>.FallInto(program);
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<MorphBallEyeSegment> StartingWith(MorphBallEyeSegment segment) => StartingAt[segment];
 
-    /// <summary>Holds the last frame, as the native sleep does.</summary>
-    private static AnimationProgramStep<MorphBallEyeProgram, MorphBallEyeFrame, NoAnimationCue> Hold => AnimationProgramStep<MorphBallEyeProgram, MorphBallEyeFrame, NoAnimationCue>.Hold;
+    /// <summary>The eye closing over a facing's lid poses, <paramref name="halfOpen"/>, <paramref name="ballEyeLooking"/>.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue>[] Deactivating(EnemyFrameId halfOpen, EnemyFrameId ballEyeLooking) =>
+    [
+        Show(halfOpen, 8),
+        Show(ballEyeLooking, 48),
+        Show(halfOpen, 5),
+    ];
 
+    /// <summary>The eye opening over a facing's lid poses, <paramref name="closed"/>, <paramref name="halfOpen"/>.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue>[] Activating(EnemyFrameId closed, EnemyFrameId halfOpen) =>
+    [
+        Show(closed, 32),
+        Hold(halfOpen),
+    ];
+
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, NoAnimationCue>.Frame(frame, duration);
+
+    /// <summary>Shows <paramref name="frame"/> for good (#2337): a still picture rests on it until its owner plays another.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue> Hold(EnemyFrameId frame) => new AnimationBeat<EnemyFrameId, NoAnimationCue>.HeldFrame(frame);
 }

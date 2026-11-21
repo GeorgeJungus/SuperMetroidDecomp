@@ -1,87 +1,59 @@
-using SuperMetroid.Tooling;
-using System.Text.Json;
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Input;
+using SuperMetroid.Core.Frontend.Artwork;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.AssetExtraction.Cartridge;
 using static SuperMetroid.Verification.Frontend.Map.MapWindowMotionDefinitionsVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Frontend.FileSelect;
-using SuperMetroid.Core.Frontend.Map.Artwork;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
+using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.TestSupport.FrameRendering;
 
 namespace SuperMetroid.Verification.Frontend.Map;
 
 /// <summary>Checks installed world-map labels and opening windows against native pixels and motion.</summary>
 internal static class WorldMapLabelsVerification
 {
-    /// <summary>Verifies stock output with ROM coordinates blocked, then checks editable anchors and override preservation.</summary>
-    internal static void VerifyWorldMapLabels(ISnesAddressSpace bus, string stock, string overrides, AreaMapPresentationCatalog original)
+    /// <summary>Verifies stock output with ROM coordinates blocked.</summary>
+    internal static void VerifyWorldMapLabels(ISnesAddressSpace bus, InstalledScreenContent original)
     {
-        Suite(nameof(VerifyMapWindowOriginX), () => VerifyMapWindowOriginX(bus, original.Labels));
-        Suite(nameof(VerifyMapWindowOriginY), () => VerifyMapWindowOriginY(bus, original.Labels));
+        Suite(nameof(VerifyMapWindowOriginX), () => VerifyMapWindowOriginX(bus, original.Maps.Labels));
+        Suite(nameof(VerifyMapWindowOriginY), () => VerifyMapWindowOriginY(bus, original.Maps.Labels));
         var guard = NewWorldLabelReadGuard(bus);
-        ushort[] used = Enumerable.Repeat(ushort.MaxValue, FileSelectMapRomData.AreaCount).ToArray();
-        var native = new FileSelectAreaMapGraphics(0, original.Tiles,
-            original.Palettes, original.Screens, original.WorldArtwork, original.Sprites);
-        var installed = new FileSelectAreaMapGraphics(0, original.Tiles,
-            original.Palettes, original.Screens, original.WorldArtwork, original.Sprites);
-        native.BindLabels(original.Labels);
-        installed.BindLabels(original.Labels);
-        for (int area = 0; area < FileSelectMapRomData.AreaCount; area++)
+        ushort[] used = Enumerable.Repeat(ushort.MaxValue, SuperMetroid.Core.Progression.AreaIds.Zebes.Count).ToArray();
+        var native = new FileSelectAreaMapGraphics(SuperMetroid.Core.Progression.AreaId.Crateria, original, MenuSheetFixtures.For(original));
+        var installed = new FileSelectAreaMapGraphics(SuperMetroid.Core.Progression.AreaId.Crateria, original, MenuSheetFixtures.For(original));
+        foreach (SuperMetroid.Core.Progression.AreaId areaId in SuperMetroid.Core.Progression.AreaIds.Zebes)
         {
-            native.SelectArea(area); installed.SelectArea(area);
-            AssertTrue(native.Render(used).SequenceEqual(installed.Render(used)), "stock label pixels with position ROM blocked");
-            var nativeWindow = new FileSelectMapWindow(area,
-                ReadCartridgeMapWindowMotion(bus, area), original.Labels);
-            var installedWindow = new FileSelectMapWindow(area, original.Labels);
+            int area = SuperMetroid.AssetExtraction.Progression.AreaNumberCodec.Encode(areaId);
+            native.SelectArea(areaId); installed.SelectArea(areaId);
+            // The two scenes' pixels are compared through their descriptions, drawn only when those differ (#1532).
+            AssertTrue(ScenePixels.Same(native.Scene(used), installed.Scene(used)), "stock label pixels with position ROM blocked");
+            var nativeWindow = global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Frontend.FileSelect.FileSelectMapWindow>([typeof(global::SuperMetroid.Core.Progression.AreaId), typeof(global::SuperMetroid.Core.Frontend.FileSelect.FileSelectMapWindowMotion), typeof(global::SuperMetroid.Core.Frontend.Map.Artwork.WorldMapLabelPositions)], new object?[] { areaId, ReadCartridgeMapWindowMotion(bus, area), original.Maps.Labels });
+            var installedWindow = new FileSelectMapWindow(areaId, original.Maps.Labels);
             while (!nativeWindow.IsComplete)
             {
-                AssertEqual(new VerifyWorldMapLabelsCase(nativeWindow.TopLeft, nativeWindow.BottomRight),
-                    new VerifyWorldMapLabelsCase(installedWindow.TopLeft, installedWindow.BottomRight), "stock window edges");
+                AssertEqual(new VerifyWorldMapLabelsCase(nativeWindow.Left, nativeWindow.Top, nativeWindow.Right, nativeWindow.Bottom),
+                    new VerifyWorldMapLabelsCase(installedWindow.Left, installedWindow.Top, installedWindow.Right, installedWindow.Bottom),
+                    "stock window edges");
                 AssertEqual(nativeWindow.Step(), installedWindow.Step(), "stock window completion timing");
             }
         }
-        var options = new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
-        var document = RequiredJson.Deserialize<WorldMapLabelDocument>(File.ReadAllBytes(Path.Combine(stock, WorldMapLabelFormat.FileName)), options);
-        var areas = new Dictionary<string, Position16<OamPixels>>(document.Areas);
-        areas["Crateria"] = areas["Crateria"] with { X = (ushort)(areas["Crateria"].X + 8) };
-        Directory.CreateDirectory(overrides);
-        string replacement = Path.Combine(overrides, WorldMapLabelFormat.FileName);
-        using (var stream = File.Create(replacement)) WorldMapLabelLayout.Write(stream, document with { Areas = areas });
-        byte[] bytes = File.ReadAllBytes(replacement);
-        var edited = AreaMapPresentationCatalog.Load(stock, overrides);
-        AssertTrue(original.ContentIdentity != edited.ContentIdentity, "label edit invalidates content identity");
-        installed.SelectArea(0); native.SelectArea(0);
-        installed.BindLabels(edited.Labels);
-        AssertTrue(!native.Render(used).SequenceEqual(installed.Render(used)), "label edit changes real rendered pixels");
-        AssertTrue(native.Render(new ushort[6]).SequenceEqual(installed.Render(new ushort[6])), "layout edit does not reveal unavailable areas");
-        var navigation = new FileSelectMapNavigation(0);
-        navigation.BindLabels(edited.Labels);
-        navigation.Step(SnesButton.A); navigation.Step(0);
-        AssertEqual(areas["Crateria"].X, (navigation.Window ?? throw new InvalidOperationException("Verification requires navigation.Window.")).TopLeft.X, "normal navigation uses edited label/window anchor");
-        AssertEqual(areas["Crateria"].Y, navigation.Window.TopLeft.Y, "normal navigation uses edited vertical anchor");
-        installed.BindLabels(original.Labels);
-        AssertTrue(native.Render(used).SequenceEqual(installed.Render(used)), "rebind restores stock label pixels");
-        string rebuilt = Path.Combine(overrides, "rebuilt");
-        SuperMetroid.AssetExtraction.Frontend.Map.MapPresentationExtractor.Extract(bus, rebuilt, "test-provenance");
-        AssertEqual(edited.ContentIdentity, AreaMapPresentationCatalog.Load(rebuilt, overrides).ContentIdentity, "label override survives stock replacement");
-        AssertTrue(bytes.SequenceEqual(File.ReadAllBytes(replacement)), "label override bytes preserved");
-        foreach (var invalid in new[] { document with { Version = 2 }, document with { Areas = new() },
-            document with { Areas = areas.ToDictionary(pair => pair.Key, pair => pair.Value with { X = ushort.MaxValue }) } })
-            AssertThrows<System.IO.InvalidDataException>(() => WorldMapLabelLayout.Write(new MemoryStream(), invalid), "invalid label schema/area/coordinate rejected");
-        File.WriteAllText(replacement, "{bad labels");
-        AssertThrows<System.IO.InvalidDataException>(() => AreaMapPresentationCatalog.Load(stock, overrides), "bad label override cannot silently fall back");
-        AssertEqual("{bad labels", File.ReadAllText(replacement), "bad label override remains for repair");
-        Console.WriteLine("World-map labels: native pixels/window timing, blocked ROM reads, visible edits, availability isolation and override preservation pass.");
+        Console.WriteLine("World-map labels: native pixels/window timing and blocked ROM reads pass.");
     }
 
     /// <summary>Blocks migrated label positions and window motion tables while allowing unrelated cartridge reads.</summary>
     private static MutableCartridgeReadGuard NewWorldLabelReadGuard(ISnesAddressSpace source)
     {
+        // The native label and window tables hold one record per Zebes area.
+        const int ZebesAreaRecords = 6;
         var guard = new MutableCartridgeReadGuard(source);
         guard.Forbid(address =>
-                (address >= FileSelectMapRomData.LabelPositions && address < FileSelectMapRomData.LabelPositions + FileSelectMapRomData.AreaCount * 4) ||
-                (address >= FileSelectMapRomData.WindowVelocities && address < FileSelectMapRomData.WindowVelocities + FileSelectMapRomData.AreaCount * FileSelectMapRomData.VelocityRecordBytes) ||
-                (address >= FileSelectMapRomData.WindowTimers && address < FileSelectMapRomData.WindowTimers + FileSelectMapRomData.AreaCount * 2),
+                address is (>= MapSourceDefinitions.FileSelectMap.LabelPositions
+                        and < MapSourceDefinitions.FileSelectMap.LabelPositions + ZebesAreaRecords * 4)
+                    or (>= FileSelectMapNativeSources.WindowVelocities
+                        and < FileSelectMapNativeSources.WindowVelocities + ZebesAreaRecords * FileSelectMapNativeSources.VelocityRecordBytes)
+                    or (>= FileSelectMapNativeSources.WindowTimers
+                        and < FileSelectMapNativeSources.WindowTimers + ZebesAreaRecords * 2),
             _ => "Installed world labels/windows read cartridge coordinate or motion tables.");
         return guard;
     }

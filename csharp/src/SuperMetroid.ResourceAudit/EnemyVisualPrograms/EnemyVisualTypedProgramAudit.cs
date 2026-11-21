@@ -1,4 +1,6 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.AssetExtraction.Enemies;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Enemies.SpacePirates.Artwork;
 using SuperMetroid.Core.Enemies.SpacePirates;
 using SuperMetroid.Core.Enemies.Chozo.Artwork;
@@ -15,8 +17,6 @@ using SuperMetroid.Core.Enemies.Shaktool.Artwork;
 using SuperMetroid.Core.Enemies.Shaktool;
 using SuperMetroid.Core.Enemies.WorkRobots.Artwork;
 using SuperMetroid.Core.Enemies.WorkRobots;
-using SuperMetroid.Core.Areas.Tourian.Artwork;
-using SuperMetroid.Core.Areas.Tourian;
 using SuperMetroid.Core.Enemies.Hibashi.Artwork;
 using SuperMetroid.Core.Enemies.Hibashi;
 using SuperMetroid.Core.Enemies.Animals.Artwork;
@@ -59,8 +59,6 @@ using SuperMetroid.Core.Enemies.FaceBlocks.Artwork;
 using SuperMetroid.Core.Enemies.FaceBlocks;
 using SuperMetroid.Core.Enemies.Cacatac.Artwork;
 using SuperMetroid.Core.Enemies.Cacatac;
-using SuperMetroid.Core.Enemies.Stoke.Artwork;
-using SuperMetroid.Core.Enemies.Stoke;
 using SuperMetroid.Core.Enemies.Owtch.Artwork;
 using SuperMetroid.Core.Enemies.Owtch;
 using SuperMetroid.Core.Enemies.PipeBugs.Artwork;
@@ -121,8 +119,6 @@ using SuperMetroid.Core.Bosses.Kraid.Artwork;
 using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
 using SuperMetroid.ResourceAudit.Reports;
 using SuperMetroid.ResourceAudit.Resources;
-using SuperMetroid.Core.Enemies.Projectiles;
-using SuperMetroid.Core.World.Artwork;
 
 namespace SuperMetroid.ResourceAudit.EnemyVisualPrograms;
 
@@ -139,192 +135,214 @@ internal static class EnemyVisualTypedProgramAudit
         foreach (CeresElevatorArrivalPose pose in Enum.GetValues<CeresElevatorArrivalPose>())
         {
             report.Require(ResourceDomains.EnemyProjectileSprite, nameof(CeresElevatorArrivalDefinitions),
-                ResourceIndex.Address(ResourceBanks.ProjectileOamAndPaletteFx, CeresElevatorArrivalDefinitions.Spritemap(pose)), ceresSource, exports);
+                ResourceIndex.Address(ResourceBanks.ProjectileOamAndPaletteFx, EnemyProjectileCompositionSources.ElevatorArrivalSpritemap(pose)), ceresSource, exports);
             ceresFrames++;
         }
         rows.Add(new(ceresFrames));
 
-        // Botwoon's typed head and projectile animations (#641) draw through its presentation catalog.
+        // Botwoon's typed head animations (#641) draw through its presentation catalog.
         const string botwoonSource = "csharp/src/SuperMetroid.Core/Bosses/Botwoon/Artwork/BotwoonVisualDefinitions.cs";
         // The hidden head draws the shared empty map; Verification proves every timeline frame is one of these.
-        EnemySpritemapDefinition[] botwoonHeadFrames = BotwoonVisualDefinitions.Frames();
-        foreach (EnemySpritemapDefinition frame in botwoonHeadFrames)
+        EnemyFrameName[] botwoonHeadFrames = EnemyCompositionSchemaTooling.Family("botwoon_head_");
+        foreach (EnemyFrameName frame in botwoonHeadFrames)
         {
             report.Require(ResourceDomains.EnemyDisplay, nameof(BotwoonVisualDefinitions),
                 ResourceIndex.Address(frame.Bank, frame.Pointer), botwoonSource, exports);
         }
-        foreach (BotwoonProjectileFrame frame in BotwoonVisualDefinitions.ProjectileFrames)
+        // His body segments' and spit's beats name their installed projectile frames (#2036); a hidden segment's beat hides
+        // it, showing no frame (#2431, #2558).
+        const string botwoonProjectileSource = "csharp/src/SuperMetroid.Core/Bosses/Botwoon/BotwoonAnimations.cs";
+        EnemyProjectileFrameId[] botwoonProjectileFrames = [.. BotwoonAnimations.ProjectileFrames];
+        foreach (EnemyProjectileFrameId frame in botwoonProjectileFrames)
         {
-            ProjectileDefinitionAudit.RequireFrame(EnemyProjectileFrames.ProgramFrameKey(BotwoonVisualDefinitions.ShownProjectileFrames[frame]),
-                nameof(BotwoonVisualDefinitions), botwoonSource, exports, report);
+            ProjectileDefinitionAudit.RequireFrame(EnemyProjectileProgramFrameSources.Operand(frame),
+                nameof(BotwoonAnimations), botwoonProjectileSource, exports, report);
         }
-        rows.Add(new(botwoonHeadFrames.Length + BotwoonVisualDefinitions.ProjectileFrames.Count));
-
-        // Typed boss programs (#641) name their frames' installed spritemaps directly; each distinct frame a program
-        // shows must be an exported enemy display resource in its bank.
-        void RequireTypedFrames<TProgram, TFrame, TCue>(AnimationProgramSet<TProgram, TFrame, TCue> programs,
+        rows.Add(new(botwoonHeadFrames.Length + botwoonProjectileFrames.Length));
+        // Typed animation segments (#1600) name their frames the same way.
+        void RequireSegmentFrames<TSegment, TFrame, TEvent>(AnimationSegments<TSegment, TFrame, TEvent> segments,
             Func<TFrame, ushort> spritemap, byte bank, string owner, string source)
-            where TProgram : struct, Enum
+            where TSegment : struct, Enum
             where TFrame : struct
-            where TCue : notnull
+            where TEvent : notnull
         {
-            ushort[] frames = [.. Enum.GetValues<TProgram>().SelectMany(program => programs.Steps(program))
-                .OfType<AnimationProgramStep<TProgram, TFrame, TCue>.ShowStep>()
-                .Select(step => spritemap(step.Frame)).Distinct()];
+            ushort[] frames = [.. Enum.GetValues<TSegment>().SelectMany(segment => segments.Beats(segment))
+                .Select(beat => beat.ShownFrame).OfType<TFrame>()
+                .Select(frame => spritemap(frame)).Distinct()];
             foreach (ushort frame in frames)
                 report.Require(ResourceDomains.EnemyDisplay, owner, ResourceIndex.Address(bank, frame), source, exports);
             rows.Add(new(frames.Length));
         }
 
-        RequireTypedFrames(CrocomireBodyAnimations.Programs, frame => CrocomireBodyFrameSpritemapsTooling.Spritemap(frame), CrocomireBodyVisualDefinitions.Bank,
+        RequireSegmentFrames(CrocomireBodyAnimations.Segments, frame => CrocomireBodyFramesTooling.Spritemap(frame), CrocomireBodyVisualToolingDefinitions.Bank,
             nameof(CrocomireBodyAnimations), "csharp/src/SuperMetroid.Core/Bosses/Crocomire/CrocomireBodyAnimations.cs");
-        RequireTypedFrames(DraygonAnimations.Programs, frame => DraygonFrameToolingDefinitions.Spritemap(frame), DraygonBg2FrameDefinitions.Bank,
+        RequireSegmentFrames(DraygonAnimations.Segments, frame => DraygonFrameToolingDefinitions.Spritemap(frame), DraygonBg2FrameToolingDefinitions.Bank,
             nameof(DraygonAnimations), "csharp/src/SuperMetroid.Core/Bosses/Draygon/DraygonAnimations.cs");
-        RequireTypedFrames(KraidAnimations.Programs, frame => KraidPartFrameDefinitions.Spritemap(frame), KraidLintVisualDefinitions.Bank,
+        RequireSegmentFrames(KraidAnimations.Segments, frame => KraidPartFrameToolingDefinitions.Spritemap(frame), KraidLintVisualDefinitions.Bank,
             nameof(KraidAnimations), "csharp/src/SuperMetroid.Core/Bosses/Kraid/KraidAnimations.cs");
-        RequireTypedFrames(MotherBrainAnimations.Body, frame => MotherBrainBodyVisualDefinitions.Frame(frame.Index).Pointer, MotherBrainBodyVisualDefinitions.Bank,
+        RequireSegmentFrames(MotherBrainAnimations.BodySegments, EnemyFrameCartridgeLookupTooling.Word, MotherBrainBodyVisualToolingDefinitions.Bank,
             nameof(MotherBrainAnimations), "csharp/src/SuperMetroid.Core/Bosses/MotherBrain/MotherBrainAnimations.cs");
-        RequireTypedFrames(MotherBrainAnimations.Head, frame => MotherBrainVisualDefinitions.Frame(frame.Index).Pointer, MotherBrainVisualDefinitions.Bank,
+        RequireSegmentFrames(MotherBrainAnimations.HeadSegments, EnemyFrameCartridgeLookupTooling.Word, MotherBrainVisualToolingDefinitions.Bank,
             nameof(MotherBrainAnimations), "csharp/src/SuperMetroid.Core/Bosses/MotherBrain/MotherBrainAnimations.cs");
-        RequireTypedFrames(MotherBrainBabyAnimations.Programs, frame => BabyMetroidVisualDefinitions.Spritemap(frame.Index), MotherBrainVisualDefinitions.Bank,
+        RequireSegmentFrames(MotherBrainBabyAnimations.Segments, frame => BabyMetroidVisualToolingDefinitions.Spritemap(frame), MotherBrainVisualToolingDefinitions.Bank,
             nameof(MotherBrainBabyAnimations), "csharp/src/SuperMetroid.Core/Bosses/MotherBrain/MotherBrainAnimations.cs");
-        RequireTypedFrames(MotherBrainTubeAnimations.Programs, frame => MotherBrainVisualToolingDefinitions.TubeFrame(frame.Index).Pointer, MotherBrainVisualDefinitions.Bank,
+        RequireSegmentFrames(MotherBrainTubeAnimations.Segments, EnemyFrameCartridgeLookupTooling.Word, MotherBrainVisualToolingDefinitions.Bank,
             nameof(MotherBrainTubeAnimations), "csharp/src/SuperMetroid.Core/Bosses/MotherBrain/MotherBrainTubeAnimations.cs");
-        RequireTypedFrames(ShitroidAnimations.Programs, frame => BabyMetroidVisualDefinitions.Spritemap(frame.Index), ShitroidVisualDefinitions.Bank,
-            nameof(ShitroidAnimations), "csharp/src/SuperMetroid.Core/Bosses/MotherBrain/ShitroidAnimations.cs");
-        RequireTypedFrames(ZebetiteAnimations.Programs, frame => ZebetiteVisualDefinitions.Spritemap(frame.Index), ZebetiteVisualDefinitions.Bank,
-            nameof(ZebetiteAnimations), "csharp/src/SuperMetroid.Core/Bosses/MotherBrain/ZebetiteAnimations.cs");
+        RequireSegmentFrames(BabyMetroidAnimations.Segments, frame => BabyMetroidVisualToolingDefinitions.Spritemap(frame), BabyMetroidSpritemapDefinitions.Bank,
+            nameof(BabyMetroidAnimations), "csharp/src/SuperMetroid.Core/Bosses/MotherBrain/BabyMetroidAnimations.cs");
+        // The Zebetites show a picture their health chooses, not an animation (#2250).
+        ushort[] zebetitePictures = ZebetiteVisualToolingDefinitions.Spritemaps();
+        foreach (ushort frame in zebetitePictures)
+            report.Require(ResourceDomains.EnemyDisplay, nameof(ZebetiteHealthPictureDefinitions), ResourceIndex.Address(ZebetiteVisualToolingDefinitions.Bank, frame),
+                "csharp/src/SuperMetroid.Core/Bosses/MotherBrain/ZebetiteHealthPictureDefinitions.cs", exports);
+        rows.Add(new(zebetitePictures.Length));
 
-        RequireTypedFrames(RipperAnimations.Programs, RipperFrameToolingDefinitions.Spritemap, RipperFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(RipperAnimations.Segments, RipperFrameToolingDefinitions.Spritemap, RipperFrameToolingDefinitions.Bank,
             nameof(RipperAnimations), "csharp/src/SuperMetroid.Core/Enemies/Ripper/RipperAnimations.cs");
-        RequireTypedFrames(ZoaAnimations.Programs, ZoaFrameToolingDefinitions.Spritemap, ZoaFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(ZoaAnimations.Segments, ZoaFrameToolingDefinitions.Spritemap, ZoaFrameToolingDefinitions.Bank,
             nameof(ZoaAnimations), "csharp/src/SuperMetroid.Core/Enemies/Zoa/ZoaAnimations.cs");
-        RequireTypedFrames(NuclearWaffleAnimations.Programs, NuclearWaffleFrameDefinitions.Spritemap, NuclearWaffleFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(NuclearWaffleAnimations.Segments, NuclearWaffleFrameToolingDefinitions.Spritemap, NuclearWaffleFrameToolingDefinitions.Bank,
             nameof(NuclearWaffleAnimations), "csharp/src/SuperMetroid.Core/Enemies/Nuclear/NuclearWaffleAnimations.cs");
-        RequireTypedFrames(FlyAnimations.Programs, FlyFrameToolingDefinitions.Spritemap, FlyFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(FlyAnimations.Segments, FlyFrameToolingDefinitions.Spritemap, FlyFrameToolingDefinitions.Bank,
             nameof(FlyAnimations), "csharp/src/SuperMetroid.Core/Enemies/Flies/FlyAnimations.cs");
-        RequireTypedFrames(KagoAnimations.Programs, KagoFrameToolingDefinitions.Spritemap, KagoFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(KagoAnimations.Segments, KagoFrameToolingDefinitions.Spritemap, KagoFrameToolingDefinitions.Bank,
             nameof(KagoAnimations), "csharp/src/SuperMetroid.Core/Enemies/Kago/KagoAnimations.cs");
-        RequireTypedFrames(KzanAnimations.Programs, KzanFrameToolingDefinitions.Spritemap, KzanFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(KzanAnimations.Segments, KzanFrameToolingDefinitions.Spritemap, KzanFrameToolingDefinitions.Bank,
             nameof(KzanAnimations), "csharp/src/SuperMetroid.Core/Enemies/Kzan/KzanAnimations.cs");
-        RequireTypedFrames(PolypAnimations.Programs, PolypFrameToolingDefinitions.Spritemap, PolypFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(PolypAnimations.Segments, PolypFrameToolingDefinitions.Spritemap, PolypFrameToolingDefinitions.Bank,
             nameof(PolypAnimations), "csharp/src/SuperMetroid.Core/Enemies/Polyp/PolypAnimations.cs");
-        RequireTypedFrames(SbugAnimations.Programs, SbugFrameToolingDefinitions.Spritemap, SbugFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(SbugAnimations.Segments, SbugFrameToolingDefinitions.Spritemap, SbugFrameToolingDefinitions.Bank,
             nameof(SbugAnimations), "csharp/src/SuperMetroid.Core/Enemies/Sbug/SbugAnimations.cs");
-        RequireTypedFrames(WreckedShipGhostAnimations.Programs, WreckedShipGhostFrameDefinitions.Spritemap, WreckedShipGhostFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(WreckedShipGhostAnimations.Segments, WreckedShipGhostFrameToolingDefinitions.Spritemap, WreckedShipGhostFrameToolingDefinitions.Bank,
             nameof(WreckedShipGhostAnimations), "csharp/src/SuperMetroid.Core/Enemies/WreckedShip/WreckedShipGhostAnimations.cs");
-        RequireTypedFrames(FirefleaAnimations.Programs, FirefleaFrameToolingDefinitions.Spritemap, FirefleaFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(FirefleaAnimations.Segments, FirefleaFrameToolingDefinitions.Spritemap, FirefleaFrameToolingDefinitions.Bank,
             nameof(FirefleaAnimations), "csharp/src/SuperMetroid.Core/Enemies/Fireflea/FirefleaAnimations.cs");
-        RequireTypedFrames(AtomicAnimations.Programs, AtomicFrameToolingDefinitions.Spritemap, AtomicFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(AtomicAnimations.Segments, AtomicFrameToolingDefinitions.Spritemap, AtomicFrameToolingDefinitions.Bank,
             nameof(AtomicAnimations), "csharp/src/SuperMetroid.Core/Enemies/Atomic/AtomicAnimations.cs");
-        RequireTypedFrames(BullAnimations.Programs, BullFrameToolingDefinitions.Spritemap, BullFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(BullAnimations.Segments, BullFrameToolingDefinitions.Spritemap, BullFrameToolingDefinitions.Bank,
             nameof(BullAnimations), "csharp/src/SuperMetroid.Core/Enemies/Bull/BullAnimations.cs");
-        RequireTypedFrames(BoulderAnimations.Programs, BoulderFrameToolingDefinitions.Spritemap, BoulderFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(BoulderAnimations.Segments, BoulderFrameToolingDefinitions.Spritemap, BoulderFrameToolingDefinitions.Bank,
             nameof(BoulderAnimations), "csharp/src/SuperMetroid.Core/Enemies/Boulder/BoulderAnimations.cs");
-        RequireTypedFrames(ChootAnimations.Programs, ChootFrameToolingDefinitions.Spritemap, ChootFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(ChootAnimations.Segments, ChootFrameToolingDefinitions.Spritemap, ChootFrameToolingDefinitions.Bank,
             nameof(ChootAnimations), "csharp/src/SuperMetroid.Core/Enemies/Choot/ChootAnimations.cs");
-        RequireTypedFrames(ShutterAnimations.Programs, ShutterFrameToolingDefinitions.Spritemap, ShutterFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(ShutterAnimations.Segments, ShutterFrameToolingDefinitions.Spritemap, ShutterFrameToolingDefinitions.Bank,
             nameof(ShutterAnimations), "csharp/src/SuperMetroid.Core/Enemies/Shutters/ShutterAnimations.cs");
-        RequireTypedFrames(ElevatorAnimations.Programs, ElevatorFrameToolingDefinitions.Spritemap, ElevatorFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(ElevatorAnimations.Segments, ElevatorFrameToolingDefinitions.Spritemap, ElevatorFrameToolingDefinitions.Bank,
             nameof(ElevatorAnimations), "csharp/src/SuperMetroid.Core/Enemies/Elevator/ElevatorAnimations.cs");
-        RequireTypedFrames(WaverAnimations.Programs, WaverFrameToolingDefinitions.Spritemap, WaverFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(WaverAnimations.Segments, WaverFrameToolingDefinitions.Spritemap, WaverFrameToolingDefinitions.Bank,
             nameof(WaverAnimations), "csharp/src/SuperMetroid.Core/Enemies/Waver/WaverAnimations.cs");
-        RequireTypedFrames(NorfairLavaJumperAnimations.Programs, NorfairLavaJumperFrameDefinitions.Spritemap, NorfairLavaJumperFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(NorfairLavaJumperAnimations.Segments, NorfairLavaJumperFrameToolingDefinitions.Spritemap, NorfairLavaJumperFrameToolingDefinitions.Bank,
             nameof(NorfairLavaJumperAnimations), "csharp/src/SuperMetroid.Core/Enemies/LavaJumpers/NorfairLavaJumperAnimations.cs");
-        RequireTypedFrames(DeadTourianAnimations.Programs, DeadTourianFrameToolingDefinitions.Spritemap, DeadTourianFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(DeadTourianAnimations.Segments, DeadTourianFrameToolingDefinitions.Spritemap, DeadTourianFrameToolingDefinitions.Bank,
             nameof(DeadTourianAnimations), "csharp/src/SuperMetroid.Core/Enemies/Corpses/DeadTourianAnimations.cs");
-        RequireTypedFrames(DeadTorizoAnimations.Programs, DeadTorizoFrameToolingDefinitions.Spritemap, DeadTorizoFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(DeadTorizoAnimations.Segments, DeadTorizoFrameToolingDefinitions.Spritemap, DeadTorizoFrameToolingDefinitions.Bank,
             nameof(DeadTorizoAnimations), "csharp/src/SuperMetroid.Core/Enemies/Corpses/DeadTorizoAnimations.cs");
-        RequireTypedFrames(HopperAnimations.Programs, HopperFrameToolingDefinitions.Spritemap, HopperFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(HopperAnimations.Segments, HopperFrameToolingDefinitions.Spritemap, HopperFrameToolingDefinitions.Bank,
             nameof(HopperAnimations), "csharp/src/SuperMetroid.Core/Enemies/Hoppers/HopperAnimations.cs");
-        RequireTypedFrames(MultiviolaAnimations.Programs, MultiviolaFrameDefinitions.Spritemap, MultiviolaFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(MultiviolaAnimations.Segments, MultiviolaFrameToolingDefinitions.Spritemap, MultiviolaFrameToolingDefinitions.Bank,
             nameof(MultiviolaAnimations), "csharp/src/SuperMetroid.Core/Enemies/Crawlers/MultiviolaAnimations.cs");
-        RequireTypedFrames(PipeBugAnimations.Programs, PipeBugFrameToolingDefinitions.Spritemap, PipeBugFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(PipeBugAnimations.Segments, PipeBugFrameToolingDefinitions.Spritemap, PipeBugFrameToolingDefinitions.Bank,
             nameof(PipeBugAnimations), "csharp/src/SuperMetroid.Core/Enemies/PipeBugs/PipeBugAnimations.cs");
-        RequireTypedFrames(OwtchAnimations.Programs, OwtchFrameToolingDefinitions.Spritemap, OwtchFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(OwtchAnimations.Segments, OwtchFrameToolingDefinitions.Spritemap, OwtchFrameToolingDefinitions.Bank,
             nameof(OwtchAnimations), "csharp/src/SuperMetroid.Core/Enemies/Owtch/OwtchAnimations.cs");
-        RequireTypedFrames(StokeAnimations.Programs, StokeFrameToolingDefinitions.Spritemap, StokeFrameToolingDefinitions.Bank,
-            nameof(StokeAnimations), "csharp/src/SuperMetroid.Core/Enemies/Stoke/StokeAnimations.cs");
-        RequireTypedFrames(CacatacAnimations.Programs, CacatacFrameToolingDefinitions.Spritemap, CacatacFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(CacatacAnimations.Segments, CacatacFrameToolingDefinitions.Spritemap, CacatacFrameToolingDefinitions.Bank,
             nameof(CacatacAnimations), "csharp/src/SuperMetroid.Core/Enemies/Cacatac/CacatacAnimations.cs");
-        RequireTypedFrames(BlueBrinstarFaceBlockAnimations.Programs, BlueBrinstarFaceBlockFrameDefinitions.Spritemap, BlueBrinstarFaceBlockFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(BlueBrinstarFaceBlockAnimations.Segments, BlueBrinstarFaceBlockFrameToolingDefinitions.Spritemap, BlueBrinstarFaceBlockFrameToolingDefinitions.Bank,
             nameof(BlueBrinstarFaceBlockAnimations), "csharp/src/SuperMetroid.Core/Enemies/FaceBlocks/BlueBrinstarFaceBlockAnimations.cs");
-        RequireTypedFrames(DragonAnimations.Programs, DragonFrameToolingDefinitions.Spritemap, DragonFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(DragonAnimations.Segments, DragonFrameToolingDefinitions.Spritemap, DragonFrameToolingDefinitions.Bank,
             nameof(DragonAnimations), "csharp/src/SuperMetroid.Core/Enemies/Dragon/DragonAnimations.cs");
-        RequireTypedFrames(CrawlerAnimations.Programs, CrawlerFrameDefinitions.Spritemap, CrawlerFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(CrawlerAnimations.Segments, CrawlerFrameToolingDefinitions.Spritemap, CrawlerFrameToolingDefinitions.Bank,
             nameof(CrawlerAnimations), "csharp/src/SuperMetroid.Core/Enemies/Crawlers/CrawlerAnimations.cs");
-        RequireTypedFrames(MorphBallEyeAnimations.Programs, MorphBallEyeFrameToolingDefinitions.Spritemap, MorphBallEyeFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(MorphBallEyeAnimations.Segments, MorphBallEyeFrameToolingDefinitions.Spritemap, MorphBallEyeFrameToolingDefinitions.Bank,
             nameof(MorphBallEyeAnimations), "csharp/src/SuperMetroid.Core/Enemies/MorphBallEye/MorphBallEyeAnimations.cs");
-        RequireTypedFrames(SkreeMetareeAnimations.Programs, SkreeMetareeFrameToolingDefinitions.Spritemap, SkreeMetareeFrameToolingDefinitions.Bank,
+        // The open eye's aim frames (#2070), which its tracking shows by its angle rather than through a segment.
+        ushort[] morphBallEyeAims = [.. MorphBallEyeAnimations.AimFrames.InTurnOrder.Select(MorphBallEyeFrameToolingDefinitions.Spritemap).Distinct()];
+        foreach (ushort aim in morphBallEyeAims)
+        {
+            report.Require(ResourceDomains.EnemyDisplay, nameof(MorphBallEyeAnimations), ResourceIndex.Address(MorphBallEyeFrameToolingDefinitions.Bank, aim),
+                "csharp/src/SuperMetroid.Core/Enemies/MorphBallEye/MorphBallEyeAnimations.cs", exports);
+        }
+        rows.Add(new(morphBallEyeAims.Length));
+        RequireSegmentFrames(SkreeMetareeAnimations.Segments, SkreeMetareeFrameToolingDefinitions.Spritemap, SkreeMetareeFrameToolingDefinitions.Bank,
             nameof(SkreeMetareeAnimations), "csharp/src/SuperMetroid.Core/Enemies/Skree/SkreeMetareeAnimations.cs");
-        RequireTypedFrames(MochtroidAnimations.Programs, MochtroidFrameToolingDefinitions.Spritemap, MochtroidFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(MochtroidAnimations.Segments, MochtroidFrameToolingDefinitions.Spritemap, MochtroidFrameToolingDefinitions.Bank,
             nameof(MochtroidAnimations), "csharp/src/SuperMetroid.Core/Enemies/Metroids/MochtroidAnimations.cs");
-        RequireTypedFrames(SkulteraAnimations.Programs, SkulteraFrameToolingDefinitions.Spritemap, SkulteraFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(SkulteraAnimations.Segments, SkulteraFrameToolingDefinitions.Spritemap, SkulteraFrameToolingDefinitions.Bank,
             nameof(SkulteraAnimations), "csharp/src/SuperMetroid.Core/Enemies/Skultera/SkulteraAnimations.cs");
-        RequireTypedFrames(BoyonAnimations.Programs, BoyonFrameToolingDefinitions.Spritemap, BoyonFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(BoyonAnimations.Segments, BoyonFrameToolingDefinitions.Spritemap, BoyonFrameToolingDefinitions.Bank,
             nameof(BoyonAnimations), "csharp/src/SuperMetroid.Core/Enemies/Boyon/BoyonAnimations.cs");
-        RequireTypedFrames(PowampAnimations.Programs, PowampFrameDefinitions.Spritemap, PowampFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(PowampAnimations.Segments, PowampFrameToolingDefinitions.Spritemap, PowampFrameToolingDefinitions.Bank,
             nameof(PowampAnimations), "csharp/src/SuperMetroid.Core/Enemies/Powamp/PowampAnimations.cs");
-        RequireTypedFrames(SparkAnimations.Programs, SparkFrameDefinitions.Spritemap, SparkFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(SparkAnimations.Segments, SparkFrameToolingDefinitions.Spritemap, SparkFrameToolingDefinitions.Bank,
             nameof(SparkAnimations), "csharp/src/SuperMetroid.Core/Enemies/Sparks/SparkAnimations.cs");
-        RequireTypedFrames(MetroidAnimations.Programs, MetroidFrameToolingDefinitions.Spritemap, MetroidFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(MetroidAnimations.Segments, MetroidFrameToolingDefinitions.Spritemap, MetroidFrameToolingDefinitions.Bank,
             nameof(MetroidAnimations), "csharp/src/SuperMetroid.Core/Enemies/Metroids/MetroidAnimations.cs");
-        RequireTypedFrames(MaridiaLargeSnailAnimations.Programs, MaridiaLargeSnailFrameToolingDefinitions.Spritemap, MaridiaLargeSnailFrameToolingDefinitions.Bank,
-            nameof(MaridiaLargeSnailAnimations), "csharp/src/SuperMetroid.Core/Enemies/MaridiaSnails/MaridiaLargeSnailAnimations.cs");
-        RequireTypedFrames(PuyoAnimations.Programs, PuyoFrameToolingDefinitions.Spritemap, PuyoFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(OumAnimations.Segments, OumFrameToolingDefinitions.Spritemap, OumFrameToolingDefinitions.Bank,
+            nameof(OumAnimations), "csharp/src/SuperMetroid.Core/Enemies/MaridiaSnails/OumAnimations.cs");
+        RequireSegmentFrames(PuyoAnimations.Segments, PuyoFrameToolingDefinitions.Spritemap, PuyoFrameToolingDefinitions.Bank,
             nameof(PuyoAnimations), "csharp/src/SuperMetroid.Core/Enemies/Puyo/PuyoAnimations.cs");
-        RequireTypedFrames(RinkaAnimations.Programs, RinkaFrameDefinitions.Spritemap, RinkaFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(RinkaAnimations.Segments, RinkaFrameToolingDefinitions.Spritemap, RinkaFrameToolingDefinitions.Bank,
             nameof(RinkaAnimations), "csharp/src/SuperMetroid.Core/Bosses/MotherBrain/RinkaAnimations.cs");
-        RequireTypedFrames(PlatformAnimations.Programs, PlatformFrameToolingDefinitions.Spritemap, PlatformFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(PlatformAnimations.Segments, PlatformFrameToolingDefinitions.Spritemap, PlatformFrameToolingDefinitions.Bank,
             nameof(PlatformAnimations), "csharp/src/SuperMetroid.Core/Enemies/Platforms/PlatformAnimations.cs");
-        RequireTypedFrames(EvirAnimations.Programs, EvirFrameToolingDefinitions.Spritemap, EvirFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(EvirAnimations.Segments, EvirFrameToolingDefinitions.Spritemap, EvirFrameToolingDefinitions.Bank,
             nameof(EvirAnimations), "csharp/src/SuperMetroid.Core/Enemies/Evir/EvirAnimations.cs");
-        RequireTypedFrames(YappingMawAnimations.Programs, YappingMawFrameDefinitions.Spritemap, YappingMawFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(YappingMawAnimations.Segments, YappingMawFrameToolingDefinitions.Spritemap, YappingMawFrameToolingDefinitions.Bank,
             nameof(YappingMawAnimations), "csharp/src/SuperMetroid.Core/Enemies/YappingMaws/YappingMawAnimations.cs");
-        RequireTypedFrames(RioAnimations.Programs, RioFrameToolingDefinitions.Spritemap, RioFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(RioAnimations.Segments, RioFrameToolingDefinitions.Spritemap, RioFrameToolingDefinitions.Bank,
             nameof(RioAnimations), "csharp/src/SuperMetroid.Core/Enemies/Rios/RioAnimations.cs");
-        RequireTypedFrames(NorfairRioAnimations.Programs, NorfairRioFrameToolingDefinitions.Spritemap, NorfairRioFrameToolingDefinitions.Bank,
-            nameof(NorfairRioAnimations), "csharp/src/SuperMetroid.Core/Enemies/Rios/NorfairRioAnimations.cs");
-        RequireTypedFrames(LowerNorfairRioAnimations.Programs, LowerNorfairRioFrameToolingDefinitions.Spritemap, LowerNorfairRioFrameToolingDefinitions.Bank,
-            nameof(LowerNorfairRioAnimations), "csharp/src/SuperMetroid.Core/Enemies/Rios/LowerNorfairRioAnimations.cs");
-        RequireTypedFrames(BeetomAnimations.Programs, BeetomFrameToolingDefinitions.Spritemap, BeetomFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(GerutaAnimations.Segments, GerutaFrameToolingDefinitions.Spritemap, GerutaFrameToolingDefinitions.Bank,
+            nameof(GerutaAnimations), "csharp/src/SuperMetroid.Core/Enemies/Rios/GerutaAnimations.cs");
+        RequireSegmentFrames(HoltzAnimations.Segments, HoltzFrameToolingDefinitions.Spritemap, HoltzFrameToolingDefinitions.Bank,
+            nameof(HoltzAnimations), "csharp/src/SuperMetroid.Core/Enemies/Rios/HoltzAnimations.cs");
+        RequireSegmentFrames(BeetomAnimations.Segments, BeetomFrameToolingDefinitions.Spritemap, BeetomFrameToolingDefinitions.Bank,
             nameof(BeetomAnimations), "csharp/src/SuperMetroid.Core/Enemies/Beetom/BeetomAnimations.cs");
-        RequireTypedFrames(AlcoonAnimations.Programs, AlcoonFrameToolingDefinitions.Spritemap, AlcoonFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(AlcoonAnimations.Segments, AlcoonFrameToolingDefinitions.Spritemap, AlcoonFrameToolingDefinitions.Bank,
             nameof(AlcoonAnimations), "csharp/src/SuperMetroid.Core/Enemies/Alcoon/AlcoonAnimations.cs");
-        RequireTypedFrames(FuneNamiheAnimations.Programs, FuneNamiheFrameToolingDefinitions.Spritemap, FuneNamiheFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(FuneNamiheAnimations.Segments, FuneNamiheFrameToolingDefinitions.Spritemap, FuneNamiheFrameToolingDefinitions.Bank,
             nameof(FuneNamiheAnimations), "csharp/src/SuperMetroid.Core/Enemies/FuneNamihe/FuneNamiheAnimations.cs");
-        RequireTypedFrames(DachoraAnimations.Programs, DachoraFrameDefinitions.Spritemap, DachoraFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(DachoraAnimations.Segments, DachoraFrameToolingDefinitions.Spritemap, DachoraFrameToolingDefinitions.Bank,
             nameof(DachoraAnimations), "csharp/src/SuperMetroid.Core/Enemies/Animals/DachoraAnimations.cs");
-        RequireTypedFrames(EtecoonAnimations.Programs, EtecoonFrameDefinitions.Spritemap, EtecoonFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(EtecoonAnimations.Segments, EtecoonFrameToolingDefinitions.Spritemap, EtecoonFrameToolingDefinitions.Bank,
             nameof(EtecoonAnimations), "csharp/src/SuperMetroid.Core/Enemies/Animals/EtecoonAnimations.cs");
-        RequireTypedFrames(HibashiAnimations.Programs, HibashiFrameDefinitions.Spritemap, HibashiFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(HibashiAnimations.Segments, HibashiFrameToolingDefinitions.Spritemap, HibashiFrameToolingDefinitions.Bank,
             nameof(HibashiAnimations), "csharp/src/SuperMetroid.Core/Enemies/Hibashi/HibashiAnimations.cs");
-        RequireTypedFrames(TourianEntranceStatueAnimations.Programs, frame => EnemyFrames.Installed.Spritemap(TourianEntranceStatueFrameDefinitions.ShownFrames.Of(frame)), TourianEntranceStatueFrameToolingDefinitions.Bank,
-            nameof(TourianEntranceStatueAnimations), "csharp/src/SuperMetroid.Core/Areas/Tourian/TourianEntranceStatueAnimations.cs");
-        RequireTypedFrames(WorkRobotAnimations.Programs, WorkRobotFrameToolingDefinitions.Spritemap, WorkRobotFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(WorkRobotAnimations.Segments, WorkRobotFrameToolingDefinitions.Spritemap, WorkRobotFrameToolingDefinitions.Bank,
             nameof(WorkRobotAnimations), "csharp/src/SuperMetroid.Core/Enemies/WorkRobots/WorkRobotAnimations.cs");
-        RequireTypedFrames(ShaktoolAnimations.Programs, ShaktoolFrameToolingDefinitions.Spritemap, ShaktoolFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(ShaktoolAnimations.Segments, ShaktoolFrameToolingDefinitions.Spritemap, ShaktoolFrameToolingDefinitions.Bank,
             nameof(ShaktoolAnimations), "csharp/src/SuperMetroid.Core/Enemies/Shaktool/ShaktoolAnimations.cs");
-        RequireTypedFrames(YardAnimations.Programs, YardFrameDefinitions.Spritemap, YardFrameToolingDefinitions.Bank,
+        // Shaktool's head shows the picture its orientation chooses, not an animation (#2284).
+        ushort[] shaktoolHeadPictures = [.. ShaktoolHeadPictureDefinitions.AimedPictures.Values.Select(ShaktoolFrameToolingDefinitions.Spritemap).Distinct()];
+        foreach (ushort frame in shaktoolHeadPictures)
+            report.Require(ResourceDomains.EnemyDisplay, nameof(ShaktoolHeadPictureDefinitions), ResourceIndex.Address(ShaktoolFrameToolingDefinitions.Bank, frame),
+                "csharp/src/SuperMetroid.Core/Enemies/Shaktool/ShaktoolHeadPictureDefinitions.cs", exports);
+        rows.Add(new(shaktoolHeadPictures.Length));
+        RequireSegmentFrames(YardAnimations.Segments, YardFrameToolingDefinitions.Spritemap, YardFrameToolingDefinitions.Bank,
             nameof(YardAnimations), "csharp/src/SuperMetroid.Core/Enemies/Yard/YardAnimations.cs");
-        RequireTypedFrames(KiHunterAnimations.Programs, KiHunterFrameDefinitions.Spritemap, KiHunterFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(KiHunterAnimations.Segments, KiHunterFrameToolingDefinitions.Spritemap, KiHunterFrameToolingDefinitions.Bank,
             nameof(KiHunterAnimations), "csharp/src/SuperMetroid.Core/Enemies/KiHunters/KiHunterAnimations.cs");
-        RequireTypedFrames(MagdolliteAnimations.Programs, MagdolliteFrameToolingDefinitions.Spritemap, MagdolliteFrameToolingDefinitions.Bank,
-            nameof(MagdolliteAnimations), "csharp/src/SuperMetroid.Core/Enemies/Magdollite/MagdolliteAnimations.cs");
-        RequireTypedFrames(MamaTurtleAnimations.Programs, MamaTurtleFrameDefinitions.Spritemap, MamaTurtleFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(MagdolliteHeadAnimations.Segments, MagdolliteFrameToolingDefinitions.Spritemap, MagdolliteFrameToolingDefinitions.Bank,
+            nameof(MagdolliteHeadAnimations), "csharp/src/SuperMetroid.Core/Enemies/Magdollite/MagdolliteHeadAnimations.cs");
+        RequireSegmentFrames(MagdolliteBodyAnimations.Segments, MagdolliteFrameToolingDefinitions.Spritemap, MagdolliteFrameToolingDefinitions.Bank,
+            nameof(MagdolliteBodyAnimations), "csharp/src/SuperMetroid.Core/Enemies/Magdollite/MagdolliteBodyAnimations.cs");
+        RequireSegmentFrames(MagdolliteOverlayAnimations.Segments, MagdolliteFrameToolingDefinitions.Spritemap, MagdolliteFrameToolingDefinitions.Bank,
+            nameof(MagdolliteOverlayAnimations), "csharp/src/SuperMetroid.Core/Enemies/Magdollite/MagdolliteOverlayAnimations.cs");
+        RequireSegmentFrames(MamaTurtleAnimations.Segments, MamaTurtleFrameToolingDefinitions.Spritemap, MamaTurtleFrameToolingDefinitions.Bank,
             nameof(MamaTurtleAnimations), "csharp/src/SuperMetroid.Core/Enemies/MamaTurtles/MamaTurtleAnimations.cs");
-        RequireTypedFrames(ChozoStatueAnimations.Programs, ChozoStatueFrameDefinitions.Spritemap, ChozoStatueFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(BabyTurtleAnimations.Segments, MamaTurtleFrameToolingDefinitions.Spritemap, MamaTurtleFrameToolingDefinitions.Bank,
+            nameof(BabyTurtleAnimations), "csharp/src/SuperMetroid.Core/Enemies/MamaTurtles/BabyTurtleAnimations.cs");
+        RequireSegmentFrames(ChozoStatueAnimations.Segments, ChozoStatueFrameToolingDefinitions.Spritemap, ChozoStatueFrameToolingDefinitions.Bank,
             nameof(ChozoStatueAnimations), "csharp/src/SuperMetroid.Core/Enemies/Chozo/ChozoStatueAnimations.cs");
-        RequireTypedFrames(FakeKraidAnimations.Programs, FakeKraidFrameToolingDefinitions.Spritemap, FakeKraidFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(FakeKraidAnimations.Segments, FakeKraidFrameToolingDefinitions.Spritemap, FakeKraidFrameToolingDefinitions.Bank,
             nameof(FakeKraidAnimations), "csharp/src/SuperMetroid.Core/Bosses/Kraid/FakeKraidAnimations.cs");
-        RequireTypedFrames(WalkingSpacePirateAnimations.Programs, WalkingSpacePirateFrameDefinitions.Spritemap, WalkingSpacePirateFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(WalkingSpacePirateAnimations.Segments, WalkingSpacePirateFrameToolingDefinitions.Spritemap, WalkingSpacePirateFrameToolingDefinitions.Bank,
             nameof(WalkingSpacePirateAnimations), "csharp/src/SuperMetroid.Core/Enemies/SpacePirates/WalkingSpacePirateAnimations.cs");
-        RequireTypedFrames(WallSpacePirateAnimations.Programs, WallSpacePirateFrameDefinitions.Spritemap, WallSpacePirateFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(WallSpacePirateAnimations.Segments, WallSpacePirateFrameToolingDefinitions.Spritemap, WallSpacePirateFrameToolingDefinitions.Bank,
             nameof(WallSpacePirateAnimations), "csharp/src/SuperMetroid.Core/Enemies/SpacePirates/WallSpacePirateAnimations.cs");
-        RequireTypedFrames(NinjaSpacePirateAnimations.Programs, NinjaSpacePirateFrameDefinitions.Spritemap, NinjaSpacePirateFrameToolingDefinitions.Bank,
+        RequireSegmentFrames(NinjaSpacePirateAnimations.Segments, NinjaSpacePirateFrameToolingDefinitions.Spritemap, NinjaSpacePirateFrameToolingDefinitions.Bank,
             nameof(NinjaSpacePirateAnimations), "csharp/src/SuperMetroid.Core/Enemies/SpacePirates/NinjaSpacePirateAnimations.cs");
-        int headPoses = Enum.GetValues<KraidHeadProgram>().Sum(program =>
-            KraidHeadAnimations.Programs.Steps(program).Count(step => step is AnimationProgramStep<KraidHeadProgram, KraidHeadFrame, KraidHeadCue>.ShowStep));
+        int headPoses = Enum.GetValues<KraidHeadSegment>().Sum(program =>
+            KraidHeadAnimations.Segments.Beats(program).Count(beat => beat is AnimationBeat<KraidHeadFrame, KraidHeadCue>.Frame));
         for (int pose = 0; pose < headPoses; pose++)
             report.Consumers.Add(new(nameof(KraidHeadAnimations),
                 "csharp/src/SuperMetroid.Core/Bosses/Kraid/KraidHeadAnimations.cs",

@@ -2,9 +2,9 @@ using SuperMetroid.Tooling;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
-using SuperMetroid.Core.Samus.Artwork;
 using SuperMetroid.ResourceAudit.Reports;
 using SuperMetroid.ResourceAudit.Resources;
+using SuperMetroid.Core.Samus.Artwork;
 
 namespace SuperMetroid.ResourceAudit.ClosedContracts.Samus;
 
@@ -19,56 +19,42 @@ internal static class SamusColorPresentationContractChecks
                 File.ReadAllText(source.Path), path: source.Path)).ToList<SyntaxTree>();
         trees.Add(CoreGlobalUsings.Tree());
         const string consumer = """
-            using SuperMetroid.Core.Hardware;
+            using SuperMetroid.Core.Assets;
+            using SuperMetroid.AssetExtraction.Samus.Artwork;
             using SuperMetroid.Core.Samus.Artwork;
-            using SuperMetroid.Core.Samus.Palettes;
-            static class FixtureBodyPalette { internal const ushort LastShine = @LAST_SHINE@; }
+            using SuperMetroid.Core.Samus.Colours;
             class ColorConsumer {
-                void Inspect(SamusFullBodyCycleColorCatalog body, SamusSuitColorCatalog suit,
-                    SamusChargeColorCatalog charge, SamusHurtColorCatalog hurt,
-                    SamusHyperBeamColorCatalog hyper, SamusVisorColorCatalog visor,
-                    CrystalFlashColorCatalog flash, PowerBombFixedColorCatalog bomb,
-                    HyperBeamFxColorCatalog fx, SnesCgram cgram, int destination) {
-                    body.Apply(cgram, FixtureBodyPalette.LastShine);
-                    body.Apply(cgram, 0);
-                    body.Resolve(FixtureBodyPalette.LastShine, SamusFullBodyCycleColorFormat.ColorsPerPalette - 1);
-                    body.Resolve(FixtureBodyPalette.LastShine, SamusFullBodyCycleColorFormat.ColorsPerPalette);
-                    suit.Apply(cgram, 4);
-                    suit.Apply(cgram, 1);
-                    charge.ApplyCharge(cgram, false, SamusChargeColorFormat.SuitCount - 1, SamusChargeColorFormat.PhasesPerSuit - 1);
-                    charge.ApplyCharge(cgram, true, 0, SamusChargeColorFormat.PhasesPerSuit);
-                    charge.ApplyHyper(cgram, SamusChargeColorFormat.HyperFrameCount - 1);
-                    charge.ApplyHyper(cgram, SamusChargeColorFormat.HyperFrameCount);
+                void Inspect(SamusFullBodyCycleColours body, InstalledSamusSuitColors suit,
+                    SamusChargeColours charge, InstalledSamusHurtColors hurt,
+                    SamusHyperBeamColours hyper, InstalledSamusVisorColors visor,
+                    InstalledCrystalFlashColors flash, InstalledPowerBombGlowColors bomb,
+                    HyperBeamFxColours fx) {
+                    body.Resolve(new SamusFullBodyCycleShade(SamusFullBodyCycleFamily.ActiveShinespark,
+                        SamusSuit.Gravity, 3), SamusColourSets.ColoursPerSet - 1);
+                    body.Resolve(new SamusFullBodyCycleShade(SamusFullBodyCycleFamily.ActiveShinespark,
+                        SamusSuit.Gravity, 3), SamusColourSets.ColoursPerSet);
                     hurt.Resolve(SamusHurtColorVariant.Intro, SamusHurtColorFormat.ColorsPerPalette - 1);
                     hurt.Resolve((SamusHurtColorVariant)int.MaxValue, 0);
-                    hyper.Resolve(SamusHyperBeamColorFormat.FrameCount - 1, SamusHyperBeamColorFormat.ColorsPerFrame - 1);
-                    hyper.Resolve(SamusHyperBeamColorFormat.FrameCount, 0);
-                    visor.TryResolveByteOffset(SamusVisorColorFormat.ColorCount * sizeof(ushort) - 1, out _);
-                    visor.Resolve(SamusVisorColorFormat.ColorCount - 1);
-                    visor.Resolve(SamusVisorColorFormat.ColorCount);
-                    flash.ApplyBody(cgram, CrystalFlashColorFormat.BodyFrameCount - 1);
-                    flash.ApplyBody(cgram, CrystalFlashColorFormat.BodyFrameCount);
-                    flash.ApplyBubble(cgram, CrystalFlashColorFormat.BubbleFrameCount - 1);
-                    flash.ApplyBubble(cgram, CrystalFlashColorFormat.BubbleFrameCount);
-                    bomb.Resolve(PowerBombFixedColorSequence.Explosion, SamusPaletteRomData.PowerBomb.ExplosionColorCount - 1);
-                    bomb.Resolve(PowerBombFixedColorSequence.PreExplosion, SamusPaletteRomData.PowerBomb.PreExplosionColorCount - 1);
-                    bomb.Resolve(PowerBombFixedColorSequence.PreExplosion, SamusPaletteRomData.PowerBomb.PreExplosionColorCount);
-                    bomb.Resolve((PowerBombFixedColorSequence)int.MaxValue, 0);
-                    fx.Apply(cgram, HyperBeamFxColorFormat.FrameCount - 1, destination);
-                    fx.Apply(cgram, HyperBeamFxColorFormat.FrameCount, destination);
+                    hyper.Resolve(SamusShadeDefinitions.FullBodyCycles.HyperBeamShadeCount - 1,
+                        SamusColourSets.ColoursPerSet - 1);
+                    hyper.Resolve(SamusShadeDefinitions.FullBodyCycles.HyperBeamShadeCount, 0);
+                    visor.Cycle(SamusShadeDefinitions.Visor.CycleShades - 1);
+                    visor.Cycle(SamusShadeDefinitions.Visor.CycleShades);
+                    bomb.Resolve(PowerBombGlowSequence.Explosion, SamusShadeDefinitions.PowerBomb.ExplosionColorCount - 1);
+                    bomb.Resolve(PowerBombGlowSequence.PreExplosion, SamusShadeDefinitions.PowerBomb.PreExplosionColorCount - 1);
+                    bomb.Resolve(PowerBombGlowSequence.PreExplosion, SamusShadeDefinitions.PowerBomb.PreExplosionColorCount);
+                    bomb.Resolve((PowerBombGlowSequence)int.MaxValue, 0);
                 }
             }
             """;
-        ushort lastShine = SamusFullBodyCycleColorFormat.Pointer(SamusFullBodyCycleFamily.ActiveShinespark,
-            SamusFullBodyCycleColorFormat.SuitCount - 1, SamusFullBodyCycleColorFormat.ShadesPerSuit - 1);
-        SyntaxTree calls = CSharpSyntaxTree.ParseText(consumer.Replace("@LAST_SHINE@", $"0x{lastShine:X4}",
-            StringComparison.Ordinal), path: "fixture-samus-color-consumer.cs");
+        SyntaxTree calls = CSharpSyntaxTree.ParseText(consumer, path: "fixture-samus-color-consumer.cs");
         trees.Add(calls);
         string[] platforms = RequiredReflection.TrustedPlatformAssemblies();
         var compilation = CSharpCompilation.Create("SamusColorProviderFixture", trees,
-            platforms.Append(typeof(SamusSuitColorCatalog).Assembly.Location).Distinct()
+            platforms.Append(typeof(SamusChargeShade).Assembly.Location).Distinct()
                 .Select(path => MetadataReference.CreateFromFile(path)),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+        FixtureConsumerBinding.Require(compilation, calls, "Samus color provider confirmation");
         var exports = new ResourceIndex();
         var adapter = new ClosedPresentationAudit(compilation, exports);
         var before = new AuditReport();
@@ -78,13 +64,11 @@ internal static class SamusColorPresentationContractChecks
             ConsumerAudit.Inspect(call, compilation.GetSemanticModel(calls), exports, before);
             ConsumerAudit.Inspect(call, compilation.GetSemanticModel(calls), exports, report, adapter);
         }
-        Require(before.UnresolvedCount == 27, "twenty-seven calls must reproduce the missing adapters first" + " (" + before.Describe() + ")");
-        Require(report.Classifications.Count == 14 && report.UnresolvedCount == 13 && report.MissingCount == 0 &&
-            report.Consumers.Count == 27, "complete supported domains and false membership queries qualify; bad selectors still fail" + " (" + report.Describe() + ")");
+        Require(before.UnresolvedCount == 12, "twelve calls must reproduce the missing adapters first" + " (" + before.Describe() + ")");
+        Require(report.Classifications.Count == 6 && report.UnresolvedCount == 6 && report.MissingCount == 0 &&
+            report.Consumers.Count == 12, "complete supported domains qualify; bad selectors still fail" + " (" + report.Describe() + ")");
         Require(report.Findings.Any(item => item.Message.Contains("selected PreExplosion", StringComparison.Ordinal)),
             "a known short pre-explosion stream must not borrow explosion capacity");
-        Require(report.Classifications.Any(item => item.Owner == "SamusVisorColorCatalog.TryResolveByteOffset"),
-            "an unsupported queried visor offset is valid false, not a demanded resource");
     }
 
     /// <summary>Reports a Samus-color source contract regression with its failed condition.</summary>

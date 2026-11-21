@@ -7,9 +7,10 @@ namespace SuperMetroid.AssetExtraction.Rooms;
 internal static class DoorHeaderSourcesConstants
 {
     /// <summary>The record pointer of the door named like <paramref name="door"/>.</summary>
-    public static ushort PointerOf(CartridgeDoorHeader door)
+    public static ushort PointerOf(DoorDefinition door)
     {
         Ensure.NotNull(door);
-        return DoorHeaderSourceDefinitions.ByPointer.Single(pair => pair.Value.Name == door.Name).Key;
+        // Two door blocks of the Fast Pillars Setup room lead through one door the cartridge stored twice; its first record serves.
+        return DoorHeaderSourceDefinitions.ByPointer.Where(pair => pair.Value.Name == door.Name).Min(pair => pair.Key);
     }
 }

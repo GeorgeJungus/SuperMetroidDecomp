@@ -1,31 +1,26 @@
+using SuperMetroid.TestSupport.MovieReplay;
 using static SuperMetroid.Verification.Enemies.Crawlers.CrawlerNativeListAddresses;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Crawlers;
 using SuperMetroid.Core.Enemies.Crawlers.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core.Hardware;
 
 namespace SuperMetroid.Verification.Enemies.Crawlers;
 
-/// <summary>#641: the crawlers' typed programs, each matched step by step to its native bank-$A3 list.</summary>
+/// <summary>#641, #1600: the crawlers' typed animations, each segment matched to its native bank-$A3 list and each animation to the lists' control flow.</summary>
 internal static class CrawlerAnimationsVerification
 {
-    /// <summary>Every program matches its native list.</summary>
-    internal static void VerifyCrawlerAnimations(SuperMetroidAddressSpace rom)
+    /// <summary>How the crawlers' lists are read: their only owner instructions install movement routines, which the port omits.</summary>
+    internal static NativeEnemyCueRules<NoAnimationCue> Rules { get; } = new(
+        word => OmittedInstructions.Contains(word) ? 1 : null,
+        (word, _, cue, at) => throw new InvalidDataException($"{at}: native instruction ${word:X4} became {cue}, but crawler animations raise no cue."),
+        Omitted: (word, _) => OmittedInstructions.Contains(word));
+
+    /// <summary>Every segment matches its native list, and every animation its lists' control flow.</summary>
+    internal static void VerifyCrawlerAnimations(CartridgeImportAddressSpace rom)
     {
-        int steps = NativeEnemyProgramOracle.CompareAll(CartridgeImportSource.Require(rom), Bank, Entries, CrawlerAnimations.Programs,
-            CrawlerFrameDefinitions.Spritemap,
-            word => Instructions.TryGetValue(word, out var instruction) ? instruction.Operands.Length : null,
-            (word, operands, cue, at) =>
-            {
-                var instruction = Instructions[word];
-                AssertEqual(instruction.Kind, cue.Kind, $"{at}: cue");
-                for (int index = 0; index < operands.Length; index++)
-                    AssertEqual(operands[index], instruction.Operands[index] switch
-                {
-                    'E' => (ushort)cue.Function,
-                    _ => throw new InvalidOperationException($"Undefined operand role {instruction.Operands[index]}."),
-                }, $"{at}: operand {index}");
-            });
-        Console.WriteLine($"  crawler programs: {Entries.Length} programs ({steps} steps) match bank $A3.");
+        int beats = NativeEnemyAnimationOracle.CompareAll(rom, Bank, Entries,
+            CrawlerAnimations.Segments, CrawlerAnimations.StartingAt, CrawlerFrameToolingDefinitions.Spritemap, Rules);
+        Console.WriteLine($"  crawler animations: {Entries.Length} segments ({beats} beats) and {CrawlerAnimations.StartingAt.Count} animations match bank $A3.");
     }
 }

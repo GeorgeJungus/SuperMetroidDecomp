@@ -1,3 +1,4 @@
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.YappingMaws;
 using SuperMetroid.Core.Samus;
@@ -22,79 +23,79 @@ internal static class YappingMawExtensionVerification
     }
 
     /// <summary>
-    /// Drives one extension update per case from a chosen curl and quadratic speed record. The record is the first
+    /// Drives one extension update per case from a chosen curl and quadratic speed row. The row is the first
     /// whose extending speed is positive with a nonzero fraction and whose retracting speed is negative, so every case
     /// below has the carry or borrow it names. Expected curls are built from their whole and fractional parts.
     /// </summary>
     internal static void VerifyYappingMawExtension()
     {
-        int record = Enumerable.Range(0, EnemyQuadraticSpeedDefinitions.RecordCount).First(candidate =>
-            EnemyMath.ReadQuadraticEnemySpeed(checked((ushort)candidate), negative: false) is int extending &&
-            extending > 0 && SnesSignedSixteenSixteen.FromRaw(extending).Fraction != 0 &&
-            EnemyMath.ReadQuadraticEnemySpeed(checked((ushort)candidate), negative: true) < 0);
-        int extend = EnemyMath.ReadQuadraticEnemySpeed(checked((ushort)record), negative: false);
-        int retract = EnemyMath.ReadQuadraticEnemySpeed(checked((ushort)record), negative: true);
-        short extendWhole = SnesSignedSixteenSixteen.FromRaw(extend).WholePixels;
-        ushort extendFraction = SnesSignedSixteenSixteen.FromRaw(extend).Fraction;
-        var maximum = SnesSignedSixteenSixteen.FromParts(128, 0);
+        int row = Enumerable.Range(0, QuadraticSpeedCurveDefinitions.MarkCount).First(candidate =>
+            QuadraticSpeedCurve.AtMark(checked((ushort)candidate)).Positive.RawValue is int extending &&
+            extending > 0 && SixteenSixteenWords.ToDisplacement(extending).Fraction != 0 &&
+            QuadraticSpeedCurve.AtMark(checked((ushort)candidate)).Negative.RawValue < 0);
+        int extend = QuadraticSpeedCurve.AtMark(checked((ushort)row)).Positive.RawValue;
+        int retract = QuadraticSpeedCurve.AtMark(checked((ushort)row)).Negative.RawValue;
+        int extendWhole = SixteenSixteenWords.ToDisplacement(extend).WholePixels;
+        ushort extendFraction = SixteenSixteenWords.ToDisplacement(extend).Fraction;
+        var maximum = SignedSixteenSixteen.FromParts(128, 0);
         AssertTrue(extendWhole + 1 < maximum.WholePixels && -retract < maximum.RawValue,
             "fixture speeds stay inside the curl's extending range");
 
         // The starting fraction complements the speed's, so the fraction sum is exactly one whole unit: the result's
         // fraction is zero and its whole part is the speed's whole part plus the carried one.
         YappingMawEnemyState carried = Advance(
-            SnesSignedSixteenSixteen.FromParts(0, checked((ushort)(ushort.MaxValue + 1 - extendFraction))), record, negative: false);
-        AssertEqual(SnesSignedSixteenSixteen.FromParts(checked((short)(extendWhole + 1)), 0), carried.Extension,
+            SignedSixteenSixteen.FromParts(0, checked((ushort)(ushort.MaxValue + 1 - extendFraction))), row, YappingMawCurlPhase.Extending);
+        AssertEqual(SignedSixteenSixteen.FromParts(checked((short)(extendWhole + 1)), 0), carried.Extension.InFixedPoint,
             "the fraction's carry reaches the whole part");
-        AssertEqual(YappingMawAiFunction.ExtendingOrRetracting, carried.Function, "a positive curl keeps extending");
-        AssertEqual(new VerifyYappingMawExtensionCase(record + 1, false), new VerifyYappingMawExtensionCase(carried.QuadraticSpeedRecord, carried.QuadraticSpeedNegative),
-            "below the clamp the record advances once and the speed stays extending");
+        AssertEqual(YappingMawAction.ExtendingOrRetracting, carried.Action, "a positive curl keeps extending");
+        AssertEqual(QuadraticSpeedCurvePlace.FromMarks(row + 1), carried.SpeedCurvePlace, "below the clamp the row advances once");
+        AssertEqual(YappingMawCurlPhase.Extending, carried.CurlPhase, "below the clamp the speed stays extending");
 
-        YappingMawEnemyState clamped = Advance(maximum - SnesSignedSixteenSixteen.FromRaw(extend), record, negative: false);
-        AssertEqual(maximum, clamped.Extension, "reaching +128 clamps the curl there with a cleared fraction");
-        AssertEqual(new VerifyYappingMawExtensionCase(record + 1, true), new VerifyYappingMawExtensionCase(clamped.QuadraticSpeedRecord, clamped.QuadraticSpeedNegative),
-            "the clamp turns the speed around to the same record's retracting half");
+        YappingMawEnemyState clamped = Advance(maximum - SixteenSixteenWords.ToDisplacement(extend), row, YappingMawCurlPhase.Extending);
+        AssertEqual(maximum, clamped.Extension.InFixedPoint, "reaching +128 clamps the curl there with a cleared fraction");
+        AssertEqual(QuadraticSpeedCurvePlace.FromMarks(row + 1), clamped.SpeedCurvePlace, "the clamp keeps the update's row advance");
+        AssertEqual(YappingMawCurlPhase.Retracting, clamped.CurlPhase, "the clamp turns the speed around to the row's retracting speed");
 
         YappingMawEnemyState belowClamp = Advance(
-            maximum - SnesSignedSixteenSixteen.FromRaw(extend) - SnesSignedSixteenSixteen.FromRaw(1), record, negative: false);
-        AssertEqual(SnesSignedSixteenSixteen.FromParts(127, ushort.MaxValue), belowClamp.Extension,
+            maximum - SixteenSixteenWords.ToDisplacement(extend) - SignedSixteenSixteen.FromParts(0, 1), row, YappingMawCurlPhase.Extending);
+        AssertEqual(SignedSixteenSixteen.FromParts(127, ushort.MaxValue), belowClamp.Extension.InFixedPoint,
             "one fraction unit short of +128 is not clamped");
-        AssertEqual(new VerifyYappingMawExtensionCase(record + 1, false), new VerifyYappingMawExtensionCase(belowClamp.QuadraticSpeedRecord, belowClamp.QuadraticSpeedNegative),
-            "one fraction unit short of +128 keeps extending");
+        AssertEqual(QuadraticSpeedCurvePlace.FromMarks(row + 1), belowClamp.SpeedCurvePlace, "one fraction unit short of +128 advances the row once");
+        AssertEqual(YappingMawCurlPhase.Extending, belowClamp.CurlPhase, "one fraction unit short of +128 keeps extending");
 
-        YappingMawEnemyState atZero = Advance(SnesSignedSixteenSixteen.FromRaw(-retract), record, negative: true);
-        AssertEqual(SnesSignedSixteenSixteen.Zero, atZero.Extension, "retraction can return the curl exactly to zero");
-        AssertEqual(YappingMawAiFunction.ExtendingOrRetracting, atZero.Function, "a zero curl is not negative and keeps retracting");
+        YappingMawEnemyState atZero = Advance(SixteenSixteenWords.ToDisplacement(-retract), row, YappingMawCurlPhase.Retracting);
+        AssertEqual(SignedSixteenSixteen.Zero, atZero.Extension.InFixedPoint, "retraction can return the curl exactly to zero");
+        AssertEqual(YappingMawAction.ExtendingOrRetracting, atZero.Action, "a zero curl is not negative and keeps retracting");
 
-        YappingMawEnemyState pastZero = Advance(SnesSignedSixteenSixteen.FromRaw(-retract - 1), record, negative: true);
-        AssertEqual(SnesSignedSixteenSixteen.FromParts(-1, ushort.MaxValue), pastZero.Extension,
+        YappingMawEnemyState pastZero = Advance(SixteenSixteenWords.ToDisplacement(-retract - 1), row, YappingMawCurlPhase.Retracting);
+        AssertEqual(SignedSixteenSixteen.FromParts(-1, ushort.MaxValue), pastZero.Extension.InFixedPoint,
             "one fraction unit past zero borrows the whole part to -1");
-        AssertEqual(YappingMawAiFunction.RetractedDelay, pastZero.Function, "a negative whole part ends the retraction");
-        Console.WriteLine($"Yapping Maw extension: record {record} carry, +128 clamp and miss, and zero/negative retraction sign test pass through production.");
+        AssertEqual(YappingMawAction.RetractedDelay, pastZero.Action, "a negative whole part ends the retraction");
+        Console.WriteLine($"Yapping Maw extension: row {row} carry, +128 clamp and miss, and zero/negative retraction sign test pass through production.");
     }
 
     /// <summary>
     /// Brings a production-initialized Maw through its targeting and setup updates, then runs one extension update
-    /// from the given curl and speed record.
+    /// from the given curl and speed row.
     /// </summary>
-    private static YappingMawEnemyState Advance(SnesSignedSixteenSixteen start, int record, bool negative)
+    private static YappingMawEnemyState Advance(SignedSixteenSixteen start, int row, YappingMawCurlPhase phase)
     {
-        (RoomEnemySystem enemies, RoomEnemySlot slot, YappingMawEnemyState state) =
+        (RoomEnemySystem enemies, RoomEnemyPlace place, YappingMawEnemyState state) =
             YappingMawInstructionProgramDefinitionsVerification.NewInitializedYappingMaw(301);
-        var samus = new SamusState();
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork());
         samus.Position = samus.Position.WithWhole(new(128 + 300, 128));
         var frame = new ClockedEnemyAiFrame(
-            new RoomEnemyFrame { Camera = Position16<RoomPixels>.Zero, TimeIsFrozen = false, Samus = samus },
-            new FrameCounters(0));
-        enemies.YappingMawBehavior.RunYappingMawMainAi(slot, frame);
-        enemies.YappingMawBehavior.RunYappingMawMainAi(slot, frame);
-        AssertEqual(YappingMawAiFunction.ExtendingOrRetracting, state.Function, "setup begins the extension");
-        AssertEqual(SnesSignedSixteenSixteen.Zero, state.Extension, "setup starts the curl at zero");
+            RoomEnemyFrameFixtures.Standalone(RoomEnemyFrameFixtures.OpenRoom(new(64, 64)), 0) with { Camera = Position16<RoomPixels>.Zero, TimeIsFrozen = false, Samus = samus },
+            new FrameCounters(SuperMetroid.Core.Compatibility.ShortFrameCount.Zero));
+        enemies.YappingMawBehavior.RunYappingMawMainAi(place.HeldOccupant().SpawnSettings<YappingMawSpawnSettings>(), place, place.RequireSpeciesState<YappingMawEnemyState>(), frame);
+        enemies.YappingMawBehavior.RunYappingMawMainAi(place.HeldOccupant().SpawnSettings<YappingMawSpawnSettings>(), place, place.RequireSpeciesState<YappingMawEnemyState>(), frame);
+        AssertEqual(YappingMawAction.ExtendingOrRetracting, state.Action, "setup begins the extension");
+        AssertEqual(SignedSixteenSixteen.Zero, state.Extension.InFixedPoint, "setup starts the curl at zero");
 
-        state.Extension = start;
-        state.QuadraticSpeedRecord = record;
-        state.QuadraticSpeedNegative = negative;
-        enemies.YappingMawBehavior.RunYappingMawMainAi(slot, frame);
+        state.Extension = global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Enemies.YappingMaws.YappingMawCurl>([typeof(global::SuperMetroid.Core.Spatial.SignedSixteenSixteen)], new object?[] { start });
+        state.SpeedCurvePlace = QuadraticSpeedCurvePlace.FromMarks(row);
+        state.CurlPhase = phase;
+        enemies.YappingMawBehavior.RunYappingMawMainAi(place.HeldOccupant().SpawnSettings<YappingMawSpawnSettings>(), place, place.RequireSpeciesState<YappingMawEnemyState>(), frame);
         return state;
     }
 }

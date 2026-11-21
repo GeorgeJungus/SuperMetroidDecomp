@@ -1,13 +1,15 @@
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Cartridge;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.SpacePirates;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Samus;
 namespace SuperMetroid.Verification.Enemies.SpacePirates;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
+using SuperMetroid.Core.Enemies.Artwork;
 
 /// <summary>Checks walking Space Pirate movement, flinch, look, and laser lists against bank B2.</summary>
 internal static class WalkingSpacePirateInstructionProgramDefinitionsVerification
@@ -21,39 +23,39 @@ internal static class WalkingSpacePirateInstructionProgramDefinitionsVerificatio
 
     /// <summary>Checks the typed programs against the cartridge and exercises every program and both three-laser attacks.</summary>
     internal static void VerifyWalkingSpacePirateInstructionProgramDefinitions(
-        SuperMetroidAddressSpace rom)
+        CartridgeImportAddressSpace rom)
     {
         Suite(nameof(WalkingSpacePirateAnimationsVerification.VerifyWalkingSpacePirateAnimations), () => WalkingSpacePirateAnimationsVerification.VerifyWalkingSpacePirateAnimations(rom));
         Suite(nameof(VerifyProgram), () => VerifyProgram(
-            WalkingSpacePirateProgram.WalkingLeft,
+            WalkingSpacePirateSegment.WalkingLeft,
             frames: 81,
-            expectedCursor: new AnimationProgramCursor<WalkingSpacePirateProgram>(WalkingSpacePirateProgram.WalkingLeftLoop, 1),
-            expectedFunction: WalkingSpacePirateFunction.WalkingLeft));
+            expectedSegment: WalkingSpacePirateSegment.WalkingLeftStride,
+            expectedHeading: HorizontalDirection.Left));
         Suite(nameof(VerifyProgram), () => VerifyProgram(
-            WalkingSpacePirateProgram.WalkingRight,
+            WalkingSpacePirateSegment.WalkingRight,
             frames: 81,
-            expectedCursor: new AnimationProgramCursor<WalkingSpacePirateProgram>(WalkingSpacePirateProgram.WalkingRightLoop, 1),
-            expectedFunction: WalkingSpacePirateFunction.WalkingRight));
+            expectedSegment: WalkingSpacePirateSegment.WalkingRightStride,
+            expectedHeading: HorizontalDirection.Right));
         Suite(nameof(VerifyProgram), () => VerifyProgram(
-            WalkingSpacePirateProgram.FlinchFacingLeft,
+            WalkingSpacePirateSegment.FlinchFacingLeft,
             frames: 17,
-            expectedCursor: new AnimationProgramCursor<WalkingSpacePirateProgram>(WalkingSpacePirateProgram.WalkingLeftLoop, 1),
-            expectedFunction: WalkingSpacePirateFunction.WalkingLeft));
+            expectedSegment: WalkingSpacePirateSegment.WalkingLeftStride,
+            expectedHeading: HorizontalDirection.Left));
         Suite(nameof(VerifyProgram), () => VerifyProgram(
-            WalkingSpacePirateProgram.FlinchFacingRight,
+            WalkingSpacePirateSegment.FlinchFacingRight,
             frames: 17,
-            expectedCursor: new AnimationProgramCursor<WalkingSpacePirateProgram>(WalkingSpacePirateProgram.WalkingRightLoop, 1),
-            expectedFunction: WalkingSpacePirateFunction.WalkingRight));
+            expectedSegment: WalkingSpacePirateSegment.WalkingRightStride,
+            expectedHeading: HorizontalDirection.Right));
         Suite(nameof(VerifyProgram), () => VerifyProgram(
-            WalkingSpacePirateProgram.LookingFacingLeft,
+            WalkingSpacePirateSegment.LookingFacingLeft,
             frames: 125,
-            expectedCursor: new AnimationProgramCursor<WalkingSpacePirateProgram>(WalkingSpacePirateProgram.WalkingRightLoop, 1),
-            expectedFunction: WalkingSpacePirateFunction.WalkingRight));
+            expectedSegment: WalkingSpacePirateSegment.WalkingRightStride,
+            expectedHeading: HorizontalDirection.Right));
         Suite(nameof(VerifyProgram), () => VerifyProgram(
-            WalkingSpacePirateProgram.LookingFacingRight,
+            WalkingSpacePirateSegment.LookingFacingRight,
             frames: 125,
-            expectedCursor: new AnimationProgramCursor<WalkingSpacePirateProgram>(WalkingSpacePirateProgram.WalkingLeftLoop, 1),
-            expectedFunction: WalkingSpacePirateFunction.WalkingLeft));
+            expectedSegment: WalkingSpacePirateSegment.WalkingLeftStride,
+            expectedHeading: HorizontalDirection.Left));
         Suite(nameof(VerifyAttack), () => VerifyAttack(movingRight: false));
         Suite(nameof(VerifyAttack), () => VerifyAttack(movingRight: true));
 
@@ -61,66 +63,76 @@ internal static class WalkingSpacePirateInstructionProgramDefinitionsVerificatio
 
         void VerifyAttack(bool movingRight)
         {
-            WalkingSpacePirateProgram program = movingRight
-                ? WalkingSpacePirateProgram.FireLasersRight
-                : WalkingSpacePirateProgram.FireLasersLeft;
-            var expectedCursor = movingRight
-                ? new AnimationProgramCursor<WalkingSpacePirateProgram>(WalkingSpacePirateProgram.FireLasersRight, 2)
-                : new AnimationProgramCursor<WalkingSpacePirateProgram>(WalkingSpacePirateProgram.FireLasersLeft, 2);
-            (RoomEnemySystem enemies, RoomEnemySlot slot,
+            WalkingSpacePirateSegment program = movingRight
+                ? WalkingSpacePirateSegment.FireLasersRight
+                : WalkingSpacePirateSegment.FireLasersLeft;
+            // The movement choice continues the attack at its own start, which has run its function cue and shown its
+            // first pose again.
+            var expected = new AnimationPlayback<WalkingSpacePirateSegment>(WalkingSpacePirateAnimations.StartingWith(program), PlaceOf(program, program, 2));
+            (RoomEnemySystem enemies, RoomEnemyPlace place,
                 WalkingSpacePirateEnemyState state, SamusState samus) = CreateSystem();
             samus.Position = samus.Position.WithWholeX(movingRight ? (ushort)0x0180 : (ushort)0x0080);
-            state.Program = AnimationProgramCursor<WalkingSpacePirateProgram>.Start(program);
-            slot.InstructionTimer = NativeCountdown.Start(1);
-            RunFrames(enemies, slot, samus, 113);
-            AssertEqual(expectedCursor, state.Program,
+            state.Playback = new(WalkingSpacePirateAnimations.StartingWith(program), AnimationPlace.StartOfAnimation);
+            place.AnimationClock.StepOnNextUpdate();
+            RunFrames(enemies, place, samus, 113);
+            AssertEqual(expected, state.Playback,
                 $"walking Pirate {(movingRight ? "right" : "left")} attack loops");
-            AssertEqual(3, state.SpawnedLaserCount,
+            AssertEqual(3, enemies.Projectiles.EnemyProjectiles.Count(p => p.IsActive && p.Kind == RoomEnemyProjectileKind.PirateMotherBrainLaser),
                 $"walking Pirate {(movingRight ? "right" : "left")} laser count");
-            AssertEqual(SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, EnemySoundEffectDefinitions.PirateMotherBrainLaserSound), (enemies.WalkingSpacePirateBehavior.LastSpacePirateSoundEffect ?? throw new InvalidOperationException("Verification requires enemies.WalkingSpacePirateBehavior.LastSpacePirateSoundEffect.")),
+            AssertEqual(EnemySoundEffectDefinitions.PirateMotherBrainLaserSound, (enemies.Audio.LatestSound ?? throw new InvalidOperationException("Verification requires a pending space pirate sound.")),
                 $"walking Pirate {(movingRight ? "right" : "left")} laser sound");
         }
 
         void VerifyProgram(
-            WalkingSpacePirateProgram program,
+            WalkingSpacePirateSegment program,
             int frames,
-            AnimationProgramCursor<WalkingSpacePirateProgram> expectedCursor,
-            WalkingSpacePirateFunction expectedFunction)
+            WalkingSpacePirateSegment expectedSegment,
+            HorizontalDirection expectedHeading)
         {
-            (RoomEnemySystem enemies, RoomEnemySlot slot,
+            (RoomEnemySystem enemies, RoomEnemyPlace place,
                 WalkingSpacePirateEnemyState state, SamusState samus) = CreateSystem();
-            state.Program = AnimationProgramCursor<WalkingSpacePirateProgram>.Start(program);
-            slot.InstructionTimer = NativeCountdown.Start(1);
-            RunFrames(enemies, slot, samus, frames);
-            AssertEqual(expectedCursor, state.Program,
-                $"walking Pirate program {program} cursor");
-            AssertEqual(expectedFunction, state.Function,
+            state.Playback = new(WalkingSpacePirateAnimations.StartingWith(program), AnimationPlace.StartOfAnimation);
+            place.AnimationClock.StepOnNextUpdate();
+            RunFrames(enemies, place, samus, frames);
+            // The stride has shown its first pose and stands before its second, after the walk's direction cue (#2166,
+            // #2276).
+            AssertEqual(new AnimationPlayback<WalkingSpacePirateSegment>(WalkingSpacePirateAnimations.StartingWith(program), PlaceOf(program, expectedSegment, 1)), state.Playback,
+                $"walking Pirate program {program} playback");
+            AssertEqual(WalkingSpacePirateAction.Walking, state.Action,
                 $"walking Pirate program {program} function");
+            AssertEqual(expectedHeading, state.Heading,
+                $"walking Pirate program {program} walks its way (#2165)");
         }
+
+        // The place in the animation starting at start whose next beat is the segment's beat.
+        static AnimationPlace PlaceOf(WalkingSpacePirateSegment start, WalkingSpacePirateSegment segment, int beat) =>
+            AnimationSegments<WalkingSpacePirateSegment, EnemyFrameId, WalkingSpacePirateCue>.PlaceOf(WalkingSpacePirateAnimations.StartingWith(start), segment, beat);
 
         WalkingSpacePirateInstructionProgramDefinitionsCreateSystemResult CreateSystem()
         {
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-            RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-            slot.Bind(EnemyDefinitionId.PirateGreyWalking, slot.Definition);
-            slot.Bind(slot.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = 0xb2 });
-            slot.Position = slot.Position.WithWhole(new(0x0100, 0x0100));
-            WalkingSpacePirateBehavior.InitializeWalkingSpacePirate(slot);
-            var samus = new SamusState
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+            RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+            place.Bind(EnemyDefinitionId.PirateGreyWalking, place.KeptDefinition);
+            place.Bind(place.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
+            // A left-facing Pirate's population entry with no options and no patrol reach, as the room load gives it.
+            place.SetSpawnSettings(new WalkingSpacePirateSpawnSettings(HorizontalDirection.Left, PirateLaserSpeed.Fast, WalkingSpacePirateShotWatch.IgnoresShots, PatrolReach: 0));
+            place.Position = place.Position.WithWhole(new(0x0100, 0x0100));
+            WalkingSpacePirateBehavior.InitializeWalkingSpacePirate(place.HeldOccupant().SpawnSettings<WalkingSpacePirateSpawnSettings>(), place);
+            var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
             {
                 Position = FixedPosition<RoomPixels>.FromWhole(new(0x0080, 0x0100)),
             };
-            return new WalkingSpacePirateInstructionProgramDefinitionsCreateSystemResult(enemies, slot, (enemies.WalkingSpacePirateStates[0] ?? throw new InvalidOperationException("Verification requires the initialized WalkingSpacePirate state.")), samus);
+            return new WalkingSpacePirateInstructionProgramDefinitionsCreateSystemResult(enemies, place, (enemies.WalkingSpacePirateStates[0] ?? throw new InvalidOperationException("Verification requires the initialized WalkingSpacePirate state.")), samus);
         }
 
         static void RunFrames(
             RoomEnemySystem enemies,
-            RoomEnemySlot slot,
+            RoomEnemyPlace place,
             SamusState samus,
             int frames)
         {
             object?[] arguments =
-                [slot, samus, null, Position16<RoomPixels>.Zero, SnesButton.None];
+                [place, samus, null, Position16<RoomPixels>.Zero, default(GameplayAction)];
             for (int frame = 0; frame < frames; frame++)
                 EnemyInstructionRunner.Process(arguments);
         }

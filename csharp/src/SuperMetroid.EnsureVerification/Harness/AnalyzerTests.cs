@@ -1,10 +1,9 @@
-﻿using System.Collections.Immutable;
+using System.Collections.Immutable;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.Diagnostics;
 using SuperMetroid.Core;
 using SuperMetroid.EnsureAnalyzer.Contracts;
-using SuperMetroid.EnsureAnalyzer.Hardware;
 using SuperMetroid.EnsureAnalyzer.Rooms;
 using SuperMetroid.EnsureAnalyzer.SourceLayout;
 
@@ -49,14 +48,15 @@ internal static class AnalyzerTests
 
     /// <summary>Requires a fixture to compile cleanly, then compares its analyzer output with one expected diagnostic or none.</summary>
     internal static void VerifySnippet(string source, string? expectedId = null, string? expectedMessage = null,
-        DiagnosticAnalyzer? analyzer = null, string assemblyName = "EnsureAnalyzerCase")
+        DiagnosticAnalyzer? analyzer = null, string assemblyName = "EnsureAnalyzerCase", bool allowUnsafe = false)
     {
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.Preview));
         var compilation = CSharpCompilation.Create(
             assemblyName,
             [tree],
             References,
-            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable,
+                allowUnsafe: allowUnsafe));
         var errors = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).ToArray();
         if (errors.Length != 0)
             throw new InvalidOperationException($"Invalid analyzer fixture: {string.Join("; ", errors.Select(e => e.ToString()))}");
@@ -97,102 +97,6 @@ internal static class AnalyzerTests
             throw new InvalidOperationException(
                 $"Expected [{string.Join(", ", expectedIds)}], got [{string.Join("; ", diagnostics.Select(d => d.ToString()))}] in {source}");
         }
-    }
-
-    /// <summary>#628 spatial data-clump rules: positive and negative cases for each diagnostic.</summary>
-    internal static void VerifyCpuBusAccessAnalyzer()
-    {
-        var analyzer = new CpuBusAccessAnalyzer();
-        void Expect(string source, string? id = null, string? message = null) =>
-            VerifySnippet(source, id, message, analyzer);
-        const string api =
-            "[System.AttributeUsage(System.AttributeTargets.All)] sealed class CpuBusAccessAttribute : System.Attribute { } " +
-            "[System.AttributeUsage(System.AttributeTargets.All)] sealed class CpuBusBoundaryAttribute(string reason) : System.Attribute { } " +
-            "[CpuBusAccess] interface IBus { void WriteByte(int address, byte value); byte ReadWorkRamByte(int address); } " +
-            "[CpuBusAccess] static class WorkRam { public static ushort ReadWord(IBus bus, int address) => 0; } " +
-            "[CpuBusAccess] readonly struct Word { public Word(IBus bus, int address) { } public ushort Read() => 0; } " +
-            "[CpuBusBoundary(\"implementation\")] sealed class Bus : IBus { public void WriteByte(int a, byte v) { } public byte ReadWorkRamByte(int a) => 0; " +
-            "[CpuBusAccess] public System.Span<byte> SaveRam => default; } ";
-
-        // SME6290: raw reads and writes, helpers, buffers, primitives and method groups outside a boundary.
-        Expect(api + "class Game { void M(IBus bus) => bus.WriteByte(0x7e0a1c, 1); }",
-            CpuBusAccessAnalyzer.RawAccessId, "'IBus.WriteByte' is raw CPU-bus access");
-        Expect(api + "class Game { ushort M(IBus bus) => WorkRam.ReadWord(bus, 0x7e0998); }",
-            CpuBusAccessAnalyzer.RawAccessId, "'WorkRam.ReadWord'");
-        Expect(api + "class Game { byte M(Bus bus) => bus.ReadWorkRamByte(0x7e0998); }",
-            CpuBusAccessAnalyzer.RawAccessId, "'Bus.ReadWorkRamByte'");
-        Expect(api + "class Game { int M(Bus bus) => bus.SaveRam.Length; }",
-            CpuBusAccessAnalyzer.RawAccessId, "'Bus.SaveRam'");
-        Expect(api + "class Game { object M(IBus bus) => new Word(bus, 0x7e0998); }",
-            CpuBusAccessAnalyzer.RawAccessId, "'Word.ctor'");
-        Expect(api + "class Game { System.Func<int, byte> M(IBus bus) => bus.ReadWorkRamByte; }",
-            CpuBusAccessAnalyzer.RawAccessId, "'IBus.ReadWorkRamByte'");
-        // A typed domain view, a boundary member or property, and code that only passes the bus along pass.
-        Expect(api + "[CpuBusBoundary(\"domain view\")] sealed class SamusMemory(IBus bus) { public ushort Health { get => WorkRam.ReadWord(bus, 0x7e09c2); } } " +
-            "class Game { ushort M(SamusMemory samus) => samus.Health; }");
-        Expect(api + "class Codec { [CpuBusBoundary(\"codec\")] static byte M(IBus bus) => bus.ReadWorkRamByte(0); " +
-            "ushort P(IBus bus) { return Q; } [CpuBusBoundary(\"view\")] ushort Q => new Word(null!, 0).Read(); }");
-        Expect(api + "class Game { SamusView M(IBus bus) => new SamusView(bus); } class SamusView(IBus bus) { }");
-
-        // SME6291: raw contracts implemented outside a boundary.
-        Expect(api + "sealed class Fake : IBus { public void WriteByte(int a, byte v) { } public byte ReadWorkRamByte(int a) => 0; }",
-            CpuBusAccessAnalyzer.RawImplementationId, "Fake implements raw CPU-bus contract 'IBus'");
-        Expect(api + "[CpuBusBoundary(\"exact bus test double\")] sealed class Fake : IBus { public void WriteByte(int a, byte v) { } public byte ReadWorkRamByte(int a) => 0; }");
-    }
-
-    /// <summary>Checks raw PPU access diagnostics while accepting typed layout views and declared boundary members.</summary>
-    internal static void VerifyPpuLayoutAccessAnalyzer()
-    {
-        var analyzer = new PpuLayoutAccessAnalyzer();
-        void Expect(string source, string? id = null, string? message = null) =>
-            VerifySnippet(source, id, message, analyzer);
-        const string api =
-            "[System.AttributeUsage(System.AttributeTargets.All)] sealed class PpuLayoutAccessAttribute : System.Attribute { } " +
-            "[System.AttributeUsage(System.AttributeTargets.All)] sealed class PpuLayoutBoundaryAttribute(string reason) : System.Attribute { } " +
-            "[PpuLayoutAccess] sealed class Vram { public ushort ReadWord(int word) => 0; public void LoadBytes(int offset, byte[] bytes) { } } " +
-            "[PpuLayoutAccess] static class Registers { public const ushort MainScreen = 0x69; } " +
-            "[PpuLayoutAccess] interface IOamSink { void Write(int offset, byte value); } " +
-            "[PpuLayoutBoundary(\"backend\")] sealed class Oam { [PpuLayoutAccess] public System.ReadOnlySpan<byte> LowTable => default; public void AddSprite() { } } ";
-
-        // SME6300: raw VRAM/register/OAM access, including register-number constants, outside a boundary.
-        Expect(api + "class Renderer { ushort M(Vram vram) => vram.ReadWord(0x5000); }",
-            PpuLayoutAccessAnalyzer.RawAccessId, "'Vram.ReadWord' is raw PPU layout access");
-        Expect(api + "class Renderer { ushort M() => Registers.MainScreen; }",
-            PpuLayoutAccessAnalyzer.RawAccessId, "'Registers.MainScreen'");
-        Expect(api + "class Renderer { int M(Oam oam) => oam.LowTable.Length; }",
-            PpuLayoutAccessAnalyzer.RawAccessId, "'Oam.LowTable'");
-        // Typed members of a backend, a rendering view, and passing the backend along pass.
-        Expect(api + "class Renderer { void M(Oam oam) => oam.AddSprite(); }");
-        Expect(api + "[PpuLayoutBoundary(\"rendering view\")] sealed class Bg1Tilemap(Vram vram) { public ushort At(int cell) => vram.ReadWord(0x5000 + cell); } " +
-            "class Renderer { ushort M(Bg1Tilemap map) => map.At(3); }");
-        Expect(api + "class Renderer { Bg1Tilemap M(Vram vram) => new(vram); } class Bg1Tilemap(Vram vram) { }");
-
-        // SME6301: raw PPU contracts implemented outside a boundary.
-        Expect(api + "sealed class Sink : IOamSink { public void Write(int offset, byte value) { } }",
-            PpuLayoutAccessAnalyzer.RawImplementationId, "Sink implements raw PPU contract 'IOamSink'");
-        Expect(api + "[PpuLayoutBoundary(\"exact hardware test\")] sealed class Sink : IOamSink { public void Write(int offset, byte value) { } }");
-    }
-
-    /// <summary>Checks that frontend classes cannot hold PPU memory while structs, locals and non-frontend owners pass (#1358).</summary>
-    internal static void VerifyFrontendPpuMemoryAnalyzer()
-    {
-        var analyzer = new FrontendPpuMemoryAnalyzer();
-        void Expect(string source, string? id = null, string? message = null) =>
-            VerifySnippet(source, id, message, analyzer);
-        const string api =
-            "namespace SuperMetroid.Core.Hardware { sealed class SnesVram { } sealed class SnesCgram { } sealed class OamBuffer { } } ";
-
-        // SME6302: a frontend class field, property or primary-constructor parameter holding PPU memory.
-        Expect(api + "namespace SuperMetroid.Core.Frontend.Title { using SuperMetroid.Core.Hardware; sealed class Screen { private readonly SnesVram vram = new(); } }",
-            FrontendPpuMemoryAnalyzer.OwnedMemoryId, "Screen holds SnesVram in 'vram'");
-        Expect(api + "namespace SuperMetroid.Core.Frontend { using SuperMetroid.Core.Hardware; sealed class Screen { public SnesCgram Cgram { get; } = new(); } }",
-            FrontendPpuMemoryAnalyzer.OwnedMemoryId, "Screen holds SnesCgram in 'Cgram'");
-        Expect(api + "namespace SuperMetroid.Core.Frontend.Pause { using SuperMetroid.Core.Hardware; sealed class Screen(OamBuffer oam) { public int M() => oam.GetHashCode(); } }",
-            FrontendPpuMemoryAnalyzer.OwnedMemoryId, "Screen holds OamBuffer in 'oam'");
-        // A transient rendering view, a codec's local scratch memory and a non-frontend owner pass.
-        Expect(api + "namespace SuperMetroid.Core.Frontend.Title { using SuperMetroid.Core.Hardware; readonly struct TitleVram(SnesVram vram) { public SnesVram Memory => vram; } }");
-        Expect(api + "namespace SuperMetroid.Core.Frontend.Title { using SuperMetroid.Core.Hardware; static class Codec { public static int Compose() { var vram = new SnesVram(); return vram.GetHashCode(); } } }");
-        Expect(api + "namespace SuperMetroid.Core.Gameplay { using SuperMetroid.Core.Hardware; sealed class Runtime { private readonly SnesVram vram = new(); } }");
     }
 
     /// <summary>Checks that only XML documentation and in-body comments remain outside executable bodies (#1378).</summary>
@@ -563,8 +467,8 @@ internal static class AnalyzerTests
         // A switch mapping an index to data is a lookup.
         Expect("class Frame { int Pose; int Map() => Pose switch { 0 => 10, 1 => 20, _ => 30 }; }");
         Expect(attribute + " class Pause { [IntegerQuantity(\"counts screens scrolled\")] int ScreenMode; bool Map() => ScreenMode == 0; }");
-        Expect("[System.AttributeUsage(System.AttributeTargets.All)] sealed class NativeWordAttribute(string reason) : System.Attribute { } " +
-            "class Slot { [NativeWord(\"packed projectile type word\")] int Type; bool Empty() => Type == 0; bool Bomb() => Type == 0x500; }");
+        Expect("[System.AttributeUsage(System.AttributeTargets.All)] sealed class PackedFieldsAttribute(string reason) : System.Attribute { } " +
+            "class Slot { [PackedFields(\"packed projectile type word\")] int Type; bool Empty() => Type == 0; bool Bomb() => Type == 0x500; }");
         // Other assemblies are not checked.
         VerifySnippet("class Pause { int ScreenMode; bool Map() => ScreenMode == 0; }", null, null, analyzer, assemblyName: "Other");
     }
@@ -584,63 +488,21 @@ internal static class AnalyzerTests
         Expect("class C { [System.Diagnostics.CodeAnalysis.SuppressMessage(\"Usage\", \"CA1801\", Justification = \"The platform calls it by name.\")] void M(int unused) { } }");
     }
 
-    /// <summary>Checks that only the PLM slot table claims a PLM slot (#1361).</summary>
-    internal static void VerifyPlmSlotAllocationAnalyzer()
+    /// <summary>Checks that only the room's place list claims a room-object place (#1361, #1905).</summary>
+    internal static void VerifyObjectSlotAllocationAnalyzer()
     {
-        var analyzer = new PlmSlotAllocationAnalyzer();
+        var analyzer = new RoomObjectSlotAllocationAnalyzer();
         void Expect(string source, string? id = null, string? message = null) =>
             VerifySnippet(source, id, message, analyzer);
         const string api =
-            "namespace SuperMetroid.Core.Rooms.Plms { sealed class PlmSlot { public bool Active { get; private set; } internal void Claim() => Active = true; } " +
-            "sealed class PlmSlotTable { private readonly PlmSlot[] slots = new PlmSlot[40]; internal PlmSlot? SpawnHardcoded() { foreach (PlmSlot slot in slots) if (!slot.Active) { slot.Claim(); return slot; } return null; } } } ";
+            "namespace SuperMetroid.Core.Rooms.RoomObjects { sealed class RoomObjectPlace { public bool Active { get; private set; } internal void Claim() => Active = true; } " +
+            "sealed class RoomObjectPlaceList { private readonly RoomObjectPlace[] places = new RoomObjectPlace[40]; internal RoomObjectPlace? Spawn() { foreach (RoomObjectPlace place in places) if (!place.Active) { place.Claim(); return place; } return null; } } } ";
 
-        // SME6303: an open-coded free-slot search claims its slot directly.
-        Expect(api + "namespace SuperMetroid.Core.Rooms.Doors { using SuperMetroid.Core.Rooms.Plms; sealed class DoorPlms { void M(PlmSlot[] slots) { foreach (PlmSlot slot in slots) if (!slot.Active) { slot.Claim(); return; } } } }",
-            PlmSlotAllocationAnalyzer.OpenCodedClaimId, "DoorPlms claims a PLM slot directly");
-        // The slot table's spawn operations, and callers that use them, pass.
-        Expect(api + "namespace SuperMetroid.Core.Rooms.Doors { using SuperMetroid.Core.Rooms.Plms; sealed class DoorPlms { PlmSlot? M(PlmSlotTable table) => table.SpawnHardcoded(); } }");
-    }
-
-    /// <summary>Checks DSP register-write and numeric-register diagnostics against typed control exceptions.</summary>
-    internal static void VerifyDspRegisterAccessAnalyzer()
-    {
-        var analyzer = new DspRegisterAccessAnalyzer();
-        void Expect(string source, string? id = null, string? message = null) =>
-            VerifySnippet(source, id, message, analyzer);
-        const string api =
-            "[System.AttributeUsage(System.AttributeTargets.All)] sealed class DspRegisterAccessAttribute : System.Attribute { } " +
-            "[System.AttributeUsage(System.AttributeTargets.All)] sealed class DspRegisterBoundaryAttribute(string reason) : System.Attribute { } " +
-            "[DspRegisterAccess] enum GlobalRegister : byte { KeyOn = 0x4c } " +
-            "[DspRegisterBoundary(\"implementation\")] sealed class Dsp { [DspRegisterAccess] public void WriteRegister(byte address, byte value) { } public void Cycle() { } } ";
-
-        // SME6310: raw register writes and register numbers outside a boundary.
-        Expect(api + "class Driver { void M(Dsp dsp) => dsp.WriteRegister(0x4c, 1); }",
-            DspRegisterAccessAnalyzer.RawAccessId, "'Dsp.WriteRegister' is raw S-DSP register access");
-        Expect(api + "class Driver { byte M() => (byte)GlobalRegister.KeyOn; }",
-            DspRegisterAccessAnalyzer.RawAccessId, "'GlobalRegister.KeyOn'");
-        // Typed controls, ordinary DSP members and passing the DSP along pass.
-        Expect(api + "[DspRegisterBoundary(\"typed controls\")] readonly struct Controls(Dsp dsp) { public void KeyOn(byte voices) => dsp.WriteRegister((byte)GlobalRegister.KeyOn, voices); } " +
-            "class Driver { void M(Controls dsp) { dsp.KeyOn(1); } }");
-        Expect(api + "class Driver { void M(Dsp dsp) => dsp.Cycle(); }");
-    }
-
-    /// <summary>Checks direct APU RAM indexing diagnostics while permitting typed memory views.</summary>
-    internal static void VerifySpcMemoryAccessAnalyzer()
-    {
-        var analyzer = new SpcMemoryAccessAnalyzer();
-        void Expect(string source, string? id = null, string? message = null) =>
-            VerifySnippet(source, id, message, analyzer);
-        const string api =
-            "[System.AttributeUsage(System.AttributeTargets.All)] sealed class SpcMemoryAccessAttribute : System.Attribute { } " +
-            "[System.AttributeUsage(System.AttributeTargets.All)] sealed class SpcMemoryBoundaryAttribute(string reason) : System.Attribute { } " +
-            "sealed class Player { [SpcMemoryAccess] private readonly byte[] ram = new byte[0x10000]; " +
-            "[SpcMemoryBoundary(\"driver-memory view\")] private byte Next(ref ushort cursor) => ram[cursor++]; ";
-
-        // SME6320: raw APU RAM indexing outside a boundary.
-        Expect(api + "byte M(ushort pointer) => ram[pointer]; }",
-            SpcMemoryAccessAnalyzer.RawAccessId, "'Player.ram' is raw SPC700 memory access");
-        // A typed view and code that uses it pass.
-        Expect(api + "byte M(ref ushort pointer) => Next(ref pointer); }");
+        // SME6303: an open-coded search for a free place claims it directly.
+        Expect(api + "namespace SuperMetroid.Core.Rooms.Doors { using SuperMetroid.Core.Rooms.RoomObjects; sealed class DoorObjects { void M(RoomObjectPlace[] places) { foreach (RoomObjectPlace place in places) if (!place.Active) { place.Claim(); return; } } } }",
+            RoomObjectSlotAllocationAnalyzer.OpenCodedClaimId, "DoorObjects claims a room-object place directly");
+        // The place list's spawn, and callers that use it, pass.
+        Expect(api + "namespace SuperMetroid.Core.Rooms.Doors { using SuperMetroid.Core.Rooms.RoomObjects; sealed class DoorObjects { RoomObjectPlace? M(RoomObjectPlaceList places) => places.Spawn(); } }");
     }
 
     /// <summary>Checks paired coordinate, parameter and parallel-array diagnostics without flagging named spatial values.</summary>
@@ -802,21 +664,21 @@ internal static class AnalyzerTests
         // A conversion consumed immediately as an index or arithmetic is a boundary expression.
         Expect(domain + " class C { int[] table = new int[3]; int M(Mode m) { int index = (int)m; return table[index] + index; } }");
 
-        // SME6284: the assembly declaring SnesButton (Core) converts it to or from raw words only inside a declared boundary.
-        const string buttons = "namespace SuperMetroid.Core.Input { [System.Flags] public enum SnesButton : ushort { None = 0, A = 0x0080 } " +
-            "[System.AttributeUsage(System.AttributeTargets.All)] sealed class ControllerWordBoundaryAttribute(string reason) : System.Attribute " +
+        // SME6284: the assembly declaring ControllerButton (Core) converts it to or from raw words only inside a declared boundary.
+        const string buttons = "namespace SuperMetroid.Core.Input { [System.Flags] public enum ControllerButton : ushort { None = 0, A = 0x0080 } " +
+            "[System.AttributeUsage(System.AttributeTargets.All)] sealed class ButtonWordEncodingAttribute(string reason) : System.Attribute " +
             "{ public string Reason { get; } = reason; } } ";
         void ExpectCore(string source, string? id = null, string? message = null) =>
             Expect(buttons + source, id, message);
-        ExpectCore("class C { ushort M(SuperMetroid.Core.Input.SnesButton b) => (ushort)b; }",
+        ExpectCore("class C { ushort M(SuperMetroid.Core.Input.ControllerButton b) => (ushort)b; }",
             PrimitiveDomainAnalyzer.ControllerWordConversionId, "converts controller buttons to a raw word");
-        ExpectCore("class C { SuperMetroid.Core.Input.SnesButton M(ushort w) => (SuperMetroid.Core.Input.SnesButton)w; }",
+        ExpectCore("class C { SuperMetroid.Core.Input.ControllerButton M(ushort w) => (SuperMetroid.Core.Input.ControllerButton)w; }",
             PrimitiveDomainAnalyzer.ControllerWordConversionId, "converts controller buttons from a raw word");
-        ExpectCore("class C { [SuperMetroid.Core.Input.ControllerWordBoundary(\"codec\")] ushort M(SuperMetroid.Core.Input.SnesButton b) => (ushort)b; }");
-        ExpectCore("[SuperMetroid.Core.Input.ControllerWordBoundary(\"codec\")] class C { ushort M(SuperMetroid.Core.Input.SnesButton b) => (ushort)b; }");
-        ExpectCore("class C { SuperMetroid.Core.Input.SnesButton M() => 0; }");
-        // Hosts, tools and tests use Core's SnesButton from metadata and convert at their own boundaries.
-        Expect("class C { ushort M(SuperMetroid.Core.Input.SnesButton b) => (ushort)b; }");
+        ExpectCore("class C { [SuperMetroid.Core.Input.ButtonWordEncoding(\"codec\")] ushort M(SuperMetroid.Core.Input.ControllerButton b) => (ushort)b; }");
+        ExpectCore("[SuperMetroid.Core.Input.ButtonWordEncoding(\"codec\")] class C { ushort M(SuperMetroid.Core.Input.ControllerButton b) => (ushort)b; }");
+        ExpectCore("class C { SuperMetroid.Core.Input.ControllerButton M() => 0; }");
+        // Hosts, tools and tests use Core's ControllerButton from metadata and convert at their own boundaries.
+        Expect("class C { ushort M(SuperMetroid.Core.Input.ControllerButton b) => (ushort)b; }");
     }
 
     /// <summary>Loads trusted platform assemblies plus Core so each isolated snippet has the same type boundary.</summary>

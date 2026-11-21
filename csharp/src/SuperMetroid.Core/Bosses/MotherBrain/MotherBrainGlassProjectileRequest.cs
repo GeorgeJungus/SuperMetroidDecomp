@@ -1,12 +1,15 @@
-﻿using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Rooms.RoomObjects;
 
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
-/// <summary>One <c>SpawnEprojWithRoomGfx($CEFC, parameter)</c> emitted by glass bytecode.</summary>
-/// <param name="Kind">The projectile the glass spawns.</param>
+/// <summary>One glass shard the glass's animation throws.</summary>
 /// <param name="Shard">Which way the shard flies, selecting its emitter on the glass.</param>
-/// <param name="PlmBlock">The glass PLM's block, the origin of the emitters.</param>
-internal readonly record struct MotherBrainGlassProjectileRequest(
-    RoomEnemyProjectileKind Kind,
+/// <param name="RoomObjectBlock">The glass room object's block, the origin of the emitters.</param>
+internal sealed record MotherBrainGlassProjectileRequest(
     MotherBrainGlassShard Shard,
-    Position16<RoomBlocks> PlmBlock);
+    Position16<RoomBlocks> RoomObjectBlock) : RoomObjectProjectileRequest(RoomObjectBlock)
+{
+    /// <inheritdoc/>
+    internal override void Spawn(SuperMetroid.Core.World.RoomObjectThrownProjectileSpawners spawners) =>
+        Ensure.NotNull(spawners).GlassShards.SpawnMotherBrainGlassProjectile(this);
+}

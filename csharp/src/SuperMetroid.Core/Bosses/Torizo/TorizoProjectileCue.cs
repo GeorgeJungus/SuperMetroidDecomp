@@ -2,7 +2,7 @@
 
 namespace SuperMetroid.Core.Bosses.Torizo;
 
-/// <summary>One cue of Torizo's projectile programs, with the operands its native command carries.</summary>
+/// <summary>One cue of Torizo's projectile animations: what it does, with the values it acts on.</summary>
 internal abstract record TorizoProjectileCue
 {
     /// <summary>Closes the hierarchy to the cues declared here.</summary>
@@ -10,40 +10,20 @@ internal abstract record TorizoProjectileCue
     {
     }
 
-    /// <summary>Clears property bits (<c>Instruction_EnemyProjectile_Properties_AndY</c>, $86:823C).</summary>
-    /// <param name="Properties">The property bits a property cue sets or clears.</param>
-    internal sealed record ClearProperties(EnemyProjectilePropertyFlags Properties) : TorizoProjectileCue;
-
-    /// <summary>Sets property bits (<c>Instruction_EnemyProjectile_Properties_OrY</c>, $86:8230).</summary>
-    /// <param name="Properties">The property bits a property cue sets or clears.</param>
-    internal sealed record SetProperties(EnemyProjectilePropertyFlags Properties) : TorizoProjectileCue;
-
-    /// <summary>Continues at the target while Golden Torizo's eye-beam explosions are disabled.</summary>
-    /// <param name="Target">The program a conditional cue continues at.</param>
-    internal sealed record GoToIfEyeBeamExplosionsDisabled(TorizoProjectileProgram Target) : TorizoProjectileCue;
-
-    /// <summary>Continues at the target one time in four (<c>Instruction_EnemyProjectile_GotoY_Probability_1_4</c>, $86:A456).</summary>
-    /// <param name="Target">The program a conditional cue continues at.</param>
-    internal sealed record GoToSometimes(TorizoProjectileProgram Target) : TorizoProjectileCue;
-
-    /// <summary>Queues a sound (the <c>QueueSoundInY</c> commands).</summary>
+    /// <summary>Requests a sound at the priority the cue states.</summary>
     /// <param name="Sound">The sound a <see cref="PlaySound"/> cue queues.</param>
-    /// <param name="MaximumQueued">How many sounds may already be queued for the cue's sound still to be queued: one or six.</param>
-    internal sealed record PlaySound(SoundEffectId Sound, int MaximumQueued) : TorizoProjectileCue;
+    /// <param name="Priority">How strongly the sound competes for a place in its library's request queue.</param>
+    internal sealed record PlaySound(SoundEffectId Sound, SoundRequestPriority Priority) : TorizoProjectileCue;
 
-    /// <summary>Scatters the projectile randomly about its position ($86:81DF).</summary>
+    /// <summary>Scatters the projectile randomly about its position.</summary>
     /// <param name="Spread">The random scatter a <see cref="Scatter"/> cue applies.</param>
     internal sealed record Scatter(EnemyProjectileScatter Spread) : TorizoProjectileCue;
 
-    /// <summary>Installs a movement routine (<c>Instruction_EnemyProjectile_PreInstructionInY</c>, $86:8161).</summary>
-    /// <param name="PreInstruction">The movement routine a <see cref="SetPreInstruction"/> cue installs.</param>
-    internal sealed record SetPreInstruction(EnemyProjectilePreInstruction PreInstruction) : TorizoProjectileCue;
-
-    /// <summary>Sets the projectile's collision radius (<c>Instruction_EnemyProjectile_XYRadiusInY</c>, $86:8298).</summary>
+    /// <summary>Sets the projectile's collision radius.</summary>
     /// <param name="Radius">The collision radius a <see cref="SetRadius"/> cue sets.</param>
     internal sealed record SetRadius(Extent16<RoomPixels> Radius) : TorizoProjectileCue;
 
-    /// <summary>A cue that carries no operand.</summary>
+    /// <summary>A cue that signals what it does and carries nothing else.</summary>
     /// <param name="Kind">What the cue does.</param>
-    internal sealed record Command(TorizoProjectileCueKind Kind) : TorizoProjectileCue;
+    internal sealed record Signal(TorizoProjectileCueKind Kind) : TorizoProjectileCue;
 }

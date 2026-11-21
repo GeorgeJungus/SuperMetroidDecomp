@@ -1,4 +1,4 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Frontend.Intro;
 using SuperMetroid.Core.Samus;
@@ -14,40 +14,41 @@ internal static class IntroRinkaDefinitionsVerification
     internal static void VerifyIntroRinkaDefinitions()
     {
         var retail = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        // Native six-byte definitions $8B:CF21 (Rinka) and $8B:CF27 (spawner). Their first
+        // Native six-byte definition $8B:CF21 (Rinka); the spawner's at $8B:CF27 is the port's launch schedule. Its first
         // word, the initialization callback, has no port counterpart.
         IntroRinkaDefinitionsActor[] actors =
         [
             new IntroRinkaDefinitionsActor(IntroRinkaDefinitions.RinkaActor, 0xcf21),
-            new IntroRinkaDefinitionsActor(IntroRinkaDefinitions.SpawnerActor, 0xcf27),
         ];
         for (int index = 0; index < actors.Length; index++)
         {
-            CinematicActorDefinition actual = actors[index].Actor;
+            CinematicActorDefinition<IntroRinkaAnimation> actual = actors[index].Actor;
             int address = IntroRinkaDefinitions.NativeBank | actors[index].NativePointer;
-            AssertEqual(CartridgeImportSource.Require(retail).ReadCartridgeWord((address + 2)), actual.PreInstruction.NativeAddress,
-                $"intro Rinka actor {index} pre-instruction callback");
-            AssertEqual(CartridgeImportSource.Require(retail).ReadCartridgeWord((address + 4)), CinematicSpriteNativeListAddresses.Entry(actual.Program),
+            AssertEqual(retail.ReadCartridgeWord((address + 2)), CinematicActorNativeMotions.NoMotion,
+                $"intro Rinka actor {index} routine: it holds still until its animation starts it moving");
+            AssertEqual(retail.ReadCartridgeWord((address + 4)), CinematicSpriteNativeListAddresses.Start(actual.Animation),
                 $"intro Rinka actor {index} instruction list");
         }
 
-        for (int parameter = 0; parameter < IntroRinkaDefinitions.RinkaCount; parameter++)
+        IntroRinkaLaunch[] launches = [.. IntroRinkaDefinitions.StrikingPair, .. IntroRinkaDefinitions.MissingPair];
+        AssertEqual(IntroRinkaDefinitions.RinkaCount, launches.Length, "the spawner launches four Rinkas");
+        for (int launch = 0; launch < launches.Length; launch++)
         {
-            IntroRinkaPhysicalDefinition actual = IntroRinkaDefinitions.Rinka(parameter);
-            AssertEqual(CartridgeImportSource.Require(retail).ReadCartridgeWord((IntroRinkaDefinitions.InitialXReferenceAddress + parameter * 2)),
-                actual.Position.X, $"intro Rinka {parameter} initial X");
-            AssertEqual(unchecked((ushort)(CartridgeImportSource.Require(retail).ReadCartridgeWord((IntroRinkaDefinitions.InitialYReferenceAddress + parameter * 2)) - 8)),
-                actual.Position.Y, $"intro Rinka {parameter} biased initial Y");
-            AssertEqual(unchecked((short)CartridgeImportSource.Require(retail).ReadCartridgeWord((IntroRinkaDefinitions.XWholeVelocityReferenceAddress + parameter * 2))),
-                actual.XWholeVelocity, $"intro Rinka {parameter} signed X whole velocity");
+            IntroRinkaLaunch actual = launches[launch];
+            AssertEqual(retail.ReadCartridgeWord((IntroRinkaDefinitions.InitialXReferenceAddress + launch * 2)),
+                actual.Position.X, $"intro Rinka {launch} initial X");
+            AssertEqual(unchecked((ushort)(retail.ReadCartridgeWord((IntroRinkaDefinitions.InitialYReferenceAddress + launch * 2)) - 8)),
+                actual.Position.Y, $"intro Rinka {launch} biased initial Y");
+            // The cartridge adds a half-pixel fraction to each Rinka's signed whole-pixel sideways word.
+            AssertEqual(SignedSixteenSixteen.FromParts(unchecked((short)retail.ReadCartridgeWord((IntroRinkaDefinitions.XWholeVelocityReferenceAddress + launch * 2))), 0x8000),
+                actual.Drift, $"intro Rinka {launch} sideways drift");
+            AssertEqual(launch == 0 ? IntroRinkaFlight.StrikesSamus : IntroRinkaFlight.MissesSamus,
+                actual.Flight, $"intro Rinka {launch} strikes Samus only when launched first");
         }
-        AssertThrows<ArgumentOutOfRangeException>(
-            () => IntroRinkaDefinitions.Rinka(IntroRinkaDefinitions.RinkaCount),
-            "intro Rinka definition boundary");
 
         var guarded = NewIntroRinkaDefinitionGuard(retail);
         var system = new IntroRinkaSystem();
-        var samus = new SamusState
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
         {
             Position = FixedPosition<RoomPixels>.FromWhole(new(0x0200, 0x0100)),
         };
@@ -57,8 +58,7 @@ internal static class IntroRinkaDefinitionsVerification
             int expectedCount = frame < 74 ? 0 : frame < 202 ? 2 : 4;
             AssertEqual(expectedCount, system.LiveRinkas.Count,
                 $"intro Rinka two-wave spawn count at frame {frame}");
-            // The spawner holds slot 14 and its Rinkas take lower free slots, so the native
-            // descending walk steps each new Rinka in its spawn call (capture update 1793).
+            // The spawner updates before the Rinkas, so each new Rinka steps in its spawn call (capture update 1793).
             if (frame >= 74)
             {
                 int relative = frame - 74;
@@ -70,7 +70,7 @@ internal static class IntroRinkaDefinitionsVerification
                         1 => (ushort)0x8c8d,
                         _ => (ushort)0x8cb9,
                     };
-                AssertEqual(expectedSprite, CinematicSpritePoseSpritemaps.Of(system.Rinka(0).Pose),
+                AssertEqual(expectedSprite, CinematicSpritePoseSpritemaps.Of(system.HittingRinka.Shown),
                     $"intro first Rinka selects its native frame at call {frame}");
             }
         }

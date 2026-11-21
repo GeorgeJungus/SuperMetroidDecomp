@@ -5,113 +5,131 @@ using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Frontend.Intro.Artwork;
 using SuperMetroid.Core.Rooms;
-using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Assets;
 
 namespace SuperMetroid.Core.Frontend.Intro;
 
 /// <summary>
-/// Cartridge-backed setup and first actor phase of the SR388 baby-Metroid discovery scene.
+/// Setup and first actor phase of the SR388 baby-Metroid discovery scene.
 /// </summary>
 [RoomScopeBoundary("A cinematic scene that owns its own level for the scene's lifetime; no gameplay room is loaded.")]
 internal sealed class IntroBabyDiscoveryState
 {
 
-    /// <summary>Receives egg-hatch and baby-cry sound requests when audio is available.</summary>
-    private readonly CartridgeAudioState? audio;
+    /// <summary>Receives the egg-hatch and baby-cry sound requests.</summary>
+    private readonly AudioQueues audio;
     /// <summary>Feeds the scripted pose and movement input to Samus.</summary>
-    internal readonly DemoInputState demo = new();
+    private readonly DemoInputState demo = new();
+    /// <summary>What the scripted input watches for before its next step.</summary>
+    internal IntroBabyDiscoveryDemoPhase DemoPhase { get; private set; } = IntroBabyDiscoveryDemoPhase.RunningLeft;
     /// <summary>Particles emitted when the egg begins hatching.</summary>
-    internal readonly List<IntroEggParticle> eggParticles = [];
-    /// <summary>Drops emitted as the baby rises past the hatch scanline.</summary>
+    private readonly List<IntroEggParticle> eggParticles = [];
+    /// <summary>Drops emitted as the baby rises past the hatch row.</summary>
     private readonly List<IntroEggSlimeDrop> slimeDrops = [];
-    /// <summary>The session's random-number word, which the demo's Samus animation draws from.</summary>
-    private readonly CartridgeRandom random;
-    /// <summary>The egg actor whose list pointer controls the hatch sequence.</summary>
-    internal readonly IntroDiscoverySprite egg;
+    /// <summary>The session's random number generator, which the demo's Samus animation draws from.</summary>
+    private readonly SharedRandom random;
+    /// <summary>The installed steps the egg's shell fragments fall by past their gravity curve.</summary>
+    private readonly ShellFragmentFallPastCurve shellFallPastCurve;
+    /// <summary>The egg actor whose animation controls the hatch sequence.</summary>
+    private readonly CinematicActor<IntroBabyAnimation, CinematicSpritePose, IntroDiscoveryCue> egg;
+    /// <summary>What the egg waits for: Samus's approach, then nothing while it hatches, then the cross-fade back to the narration.</summary>
+    private MetroidEggBehavior eggBehavior = MetroidEggBehavior.WaitsForSamus;
+    /// <summary>
+    /// Whether the egg's shell has burst: set by the hatching's cue that spawns the shell pieces, on the update the egg
+    /// first shows its sagging dome, from which the confused Baby rises.
+    /// </summary>
+    private bool eggShellBurst;
+    /// <summary>How the confused baby moves: waiting for the hatch, rising out of the egg, idling, then dancing.</summary>
+    private ConfusedBabyMotion babyMotion = ConfusedBabyMotion.WaitingForHatch;
     /// <summary>The baby actor that waits for the egg's completed frame before moving.</summary>
-    internal readonly IntroDiscoverySprite confusedBaby;
+    private readonly CinematicActor<IntroBabyAnimation, CinematicSpritePose, IntroDiscoveryCue> confusedBaby;
 
-    /// <summary>Sets up the native scene's Samus state, partial room collision map, actors, and demo input list.</summary>
-    /// <param name="random">The session's random-number word, which the demo's Samus animation draws from.</param>
-    /// <param name="audio">The audio owner the scene's sounds publish to, or null for none.</param>
-    /// <param name="existingSamus">The flashback's Samus the scene carries on with, or null for a new one.</param>
-    public IntroBabyDiscoveryState(CartridgeRandom random, CartridgeAudioState? audio = null,
-        SamusState? existingSamus = null)
+    /// <summary>Sets up the scene's Samus state, partial room collision map, actors, and demo input list.</summary>
+    /// <param name="random">The session's random number generator, which the demo's Samus animation draws from.</param>
+    /// <param name="audio">The audio owner the scene's sounds publish to.</param>
+    /// <param name="existingSamus">The flashback's Samus the scene carries on with.</param>
+    /// <param name="shellFallPastCurve">The installed steps the egg's shell fragments fall by past their gravity curve.</param>
+    public IntroBabyDiscoveryState(SharedRandom random, SamusState existingSamus, ShellFragmentFallPastCurve shellFallPastCurve,
+        AudioQueues audio)
     {
         this.random = Ensure.NotNull(random);
+        this.shellFallPastCurve = Ensure.NotNull(shellFallPastCurve);
 
-        this.audio = audio;
+        this.audio = Ensure.NotNull(audio);
 
         egg = CreateActor(IntroBabyActorDefinitions.Egg);
         confusedBaby = CreateActor(IntroBabyActorDefinitions.ConfusedBaby);
 
-        // Native scene setup reuses Samus WRAM, including transition history. Standalone
-        // diagnostics may start with a fresh owner, but the full intro carries it forward.
-        Samus = existingSamus ?? new SamusState();
+        // Scene setup reuses Samus's state, including transition history: the intro carries the flashback's Samus forward.
+        Samus = Ensure.NotNull(existingSamus);
         Samus.Pose = SamusPoseId.FacingLeftNormalPose;
-        Samus.Position = Samus.Position.WithWhole(new(376, 147));
+        Samus.Position = Samus.Position.WithWhole(IntroBabyDiscoveryDefinitions.SamusStart);
         Samus.SelectedHudItem = HudItem.Beam;
         SamusPoseMetadata.RefreshCollisionRadii(Samus);
-        // $8B:AF95-$AF99: the flashback leaves Samus in pose two already, so her animation
+        // The flashback leaves Samus standing facing left already, so her animation
         // keeps running rather than restarting.
         SamusPresentation.SetAnimationFrameIfPoseChanged(Samus);
         Samus.CommitPoseHistory();
-        Samus.Presentation.PrimeGraphics(Samus);
 
-        // $8B:AFDF copies exactly $300 bytes into a room declared 32x16 blocks. The final
-        // 128 foreground words and all BTS bytes retain the earlier zero initialization.
+        // The discovery room's authored terrain fills its upper rows (IntroBabyDiscoveryCollisionDefinitions).
+        // The rows below are empty, and no block has a behaviour.
         Level = CreateLevel();
 
         demo.Clear();
         demo.Enable();
-        demo.Load(IntroDemoInputObjectDefinitions.IntroBabyDiscovery);
+        demo.Load(DemoInputRecordingId.IntroBabyDiscoveryRunningLeft);
     }
 
     /// <summary>Samus' scene state, carried from the earlier intro when supplied.</summary>
     public SamusState Samus { get; }
 
-    /// <summary>The 32 by 16 discovery room with the cartridge's partial foreground copy.</summary>
-    public RoomLevelData Level { get; }
+    /// <summary>The discovery room's collision: its two authored strips and air elsewhere.</summary>
+    private RoomLevelData Level { get; }
 
-    /// <summary>Signals the egg actor's permanent switch to its hatching list.</summary>
-    public bool EggHatchingStarted { get; private set; }
-
-    /// <summary>Signals the outer cinematic owner to start page three's palette transition.</summary>
-    public bool PageThreeRequested { get; private set; }
+    /// <summary>Signals the outer cinematic owner to start the next page's colour transition.</summary>
+    /// <remarks>
+    /// The scene's end, kept once its cue reaches it (#2562): the cinematic's phase step, which runs before the actors'
+    /// step on each update, starts the next page on the update after the cue, so the end lasts across that boundary; it is
+    /// set once and never cleared, and the next page's setup discards the scene.
+    /// </remarks>
+    public bool NextPageRequested { get; private set; }
 
     /// <summary>
-    /// $1A57 for this scene. $8B:B00F sets it positive; the egg and dancing-baby
-    /// pre-instructions later reorder or clear it.
+    /// How this scene shows Samus. Scene setup shows her under the cinematic actors; the egg's and the dancing
+    /// baby's behaviours later reorder or clear it.
     /// </summary>
-    public IntroSamusDisplay SamusDisplay { get; private set; } = IntroSamusDisplay.ObjectsFirst;
+    public IntroSamusDisplay SamusDisplay { get; private set; } = IntroSamusDisplay.BehindActors;
 
-    /// <summary>True once $91:8682 has pointed both Samus state handlers at an RTL.</summary>
-    private bool samusHandlersEnded;
+    /// <summary>True once the scene's end has stopped both phases of Samus's update.</summary>
+    private bool samusUpdateStopped;
 
     /// <summary>
-    /// Samus, her demo input and the cinematic sprite objects for one dispatch. All run after
-    /// the cinematic function, so $8B:AF6C's setup dispatch already plays the demo's first
+    /// Samus, her demo input and the cinematic actors for one update. All run after
+    /// the cinematic phase, so the setup update already plays the demo's first
     /// entry, moves Samus and steps the egg and baby.
     /// </summary>
-    public void Step(int nmiFrameCounter, ushort introCrossfadeTimer)
+    /// <param name="frameCounter">The cinematic's frame counter, which Samus's demo movement reads.</param>
+    /// <param name="crossfadeFinishing">Whether the running crossfade reached its final update on this update (#1980).</param>
+    public void Step(int frameCounter, bool crossfadeFinishing)
     {
-        // $8B:8E0D runs Samus's handlers, ahead of the sprite pass, only while $1A57 is set.
-        if (SamusDisplay != IntroSamusDisplay.Hidden && !samusHandlersEnded)
+        // The cinematic step runs Samus's input and movement phases, ahead of the sprite pass, only while the intro shows her.
+        if (SamusDisplay != IntroSamusDisplay.Hidden && !samusUpdateStopped)
         {
-            // $90:E91D: the demo pose-input handler runs DemoInputObjectHandler inside Samus's
-            // current-state handler, ahead of her pose input and movement.
-            demo.Step((_, preInstruction) => RunDemoPreInstruction(preInstruction, introCrossfadeTimer), HandleDemoCue);
-            // $90:E70D ends the current-state handler with ResetMovementAndPoseChangeVariables,
-            // before this dispatch's movement records new distances.
-            SamusAerialPoseTransitions.ClearPoseTransitionShotDirection(Samus);
+            // The demo's pose input runs the demo input object inside Samus's
+            // input phase, ahead of her pose input and movement.
+            if (demo.IsPlaying)
+                CheckDemoPhase(crossfadeFinishing);
+            demo.Step(HandleDemoCue);
+            // The input phase ends by resetting the movement and pose-change state,
+            // before this update's movement records new distances.
+            SamusAerialPoseTransitions.DropTransitionShot(Samus);
             Samus.ProjectileInheritance.ClearMovement();
 
-            // An end instruction read above already replaced the new-state handler, so this
-            // dispatch skips Samus's movement and animation.
-            if (!samusHandlersEnded)
+            // An end cue read above already stopped Samus's update, so this
+            // update skips Samus's movement and animation.
+            if (!samusUpdateStopped)
             {
-                // The native intro-demo alpha publishes the current pose's collision radius
+                // The intro-demo input phase publishes the current pose's collision radius
                 // before input/movement, rather than requiring pose setters to publish early.
                 SamusPoseMetadata.RefreshCollisionRadii(Samus);
                 IntroSamusDemoMovement.StepGroundedLeft(
@@ -120,36 +138,33 @@ internal sealed class IntroBabyDiscoveryState
                     Samus,
                     demo.Held,
                     demo.NewlyPressed,
-                    nmiFrameCounter,
+                    frameCounter,
                     random);
             }
         }
 
-        // The egg's $A8E8 pre-instruction tests Samus's post-movement X during the later
-        // cinematic-sprite pass. It permanently redirects the list once X is below $A9.
-        if (egg.PreInstruction == IntroBabyActorDefinitions.Egg.PreInstruction &&
-            unchecked((short)(Samus.Position.X.Whole - 169)) < 0)
+        // The egg tests Samus's post-movement X during the later cinematic-sprite pass.
+        // It permanently redirects the animation once Samus is left of the hatching line.
+        if (eggBehavior == MetroidEggBehavior.WaitsForSamus &&
+            Samus.Position.X.Whole < IntroBabyDiscoveryDefinitions.EggHatchX)
         {
-            egg.Start(CinematicSpriteProgram.MetroidEggHatching);
-            egg.InstallPreInstruction(
-                CinematicSpritePreInstruction.NoOp);
-            EggHatchingStarted = true;
+            egg.Start(IntroBabyAnimation.EggHatching);
+            eggBehavior = MetroidEggBehavior.Hatches;
         }
 
-        // $A903 replaces the egg with the shared delete list only when page three's reverse
-        // crossfade reaches zero. The egg's program installs it after starting page three.
-        if (egg.ListPreInstruction == CinematicSpritePreInstruction.MetroidEggDeleteAfterCrossFade &&
-            introCrossfadeTimer == 0)
+        // The egg is gone from the update the crossfade back to the narration reaches its final update. The egg's animation
+        // starts the wait after starting that page.
+        if (eggBehavior == MetroidEggBehavior.WaitsForCrossFadeEnd && crossfadeFinishing)
         {
-            egg.Start(CinematicSpriteProgram.Delete);
-            // $8B:A914: page three's text hides Samus.
+            egg.Delete();
+            // Page three's text hides Samus.
             SamusDisplay = IntroSamusDisplay.Hidden;
         }
         egg.Step(HandleEggCue);
 
-        // The baby slot follows the egg slot in the native descending actor traversal, so
-        // it observes the egg's freshly advanced list pointer in this same frame.
-        StepConfusedBaby(introCrossfadeTimer);
+        // The baby updates after the egg, so it sees the egg's animation as this
+        // update has already advanced it.
+        StepConfusedBaby(crossfadeFinishing);
         confusedBaby.Step();
 
         foreach (IntroEggParticle particle in eggParticles)
@@ -158,332 +173,245 @@ internal sealed class IntroBabyDiscoveryState
             slimeDrop.Step();
     }
 
-    /// <summary>Draws egg, baby, and hatch effects in the cinematic object order used by this scene.</summary>
-    public void DrawActors(ScreenSprites objects,
-        IntroEggEffectSpritePresentation? eggEffectArt = null,
-        IntroDiscoveryActorSpritePresentation? actorArt = null)
+    /// <summary>Draws egg, baby, and hatch effects in the cinematic actor order used by this scene.</summary>
+    public void DrawActors(ScreenSprites screenSprites,
+        IIntroCinematicSpritePresentation eggEffectArt,
+        IIntroCinematicSpritePresentation actorArt)
     {
-        // IntroSamusDisplayFlag=+1 makes cinematic objects enter OAM before Samus. The egg
-        // was spawned before the confused-baby object and retains its own list and timer.
-        egg.Draw(objects, installedArt: actorArt);
-        confusedBaby.Draw(objects, installedArt: actorArt);
+        // In this scene the actors draw before Samus. The egg came before the confused baby and keeps its own animation
+        // and timer.
+        egg.Draw(screenSprites, installedArt: actorArt);
+        confusedBaby.Draw(screenSprites, installedArt: actorArt);
         foreach (IntroEggParticle particle in eggParticles)
-            particle.Draw(objects, eggEffectArt);
+            particle.Draw(screenSprites, eggEffectArt);
         foreach (IntroEggSlimeDrop slimeDrop in slimeDrops)
-            slimeDrop.Draw(objects, eggEffectArt);
+            slimeDrop.Draw(screenSprites, eggEffectArt);
     }
 
-    /// <summary>Changes the demo from running to waiting or ending at its scripted position and crossfade edges.</summary>
-    private void RunDemoPreInstruction(DemoInputPreInstruction preInstruction, ushort introCrossfadeTimer)
+    /// <summary>
+    /// Moves the scripted input from running to stopping and looking once Samus passes her scripted place, and from
+    /// looking to its ending once the crossfade finishes. Runs before the input's step, in the same step.
+    /// </summary>
+    private void CheckDemoPhase(bool crossfadeFinishing)
     {
-        // The Baby-discovery object holds only its own two routines or the return-only one.
-        switch (preInstruction)
+        switch (DemoPhase)
         {
-            case DemoInputPreInstruction.IntroBabyRunningLeft:
-                if (Samus.Position.X.Whole < 178)
-                    demo.Redirect(
-                        DemoInputPreInstruction.IntroBabyStopAndLook,
-                        DemoInputProgram.IntroBabyDiscoveryStopAndLook);
+            case IntroBabyDiscoveryDemoPhase.RunningLeft:
+                if (Samus.Position.X.Whole < IntroBabyDiscoveryDefinitions.DemoRunStopX)
+                {
+                    DemoPhase = IntroBabyDiscoveryDemoPhase.StoppedAndLooking;
+                    demo.Load(DemoInputRecordingId.IntroBabyDiscoveryStopAndLook);
+                }
                 return;
 
-            case DemoInputPreInstruction.IntroBabyStopAndLook:
-                if (introCrossfadeTimer == 0)
-                    demo.Redirect(
-                        DemoInputPreInstruction.ReturnOnly,
-                        DemoInputProgram.IntroBabyDiscoveryEnd);
+            case IntroBabyDiscoveryDemoPhase.StoppedAndLooking:
+                if (crossfadeFinishing)
+                {
+                    DemoPhase = IntroBabyDiscoveryDemoPhase.Ending;
+                    demo.Load(DemoInputRecordingId.IntroBabyDiscoveryEnd);
+                }
                 return;
 
-            case DemoInputPreInstruction.ReturnOnly:
+            case IntroBabyDiscoveryDemoPhase.Ending:
                 return;
-
-            case DemoInputPreInstruction.None:
-            case DemoInputPreInstruction.AttractCheckLeave:
-            case DemoInputPreInstruction.AttractShinespark:
-                throw new InvalidOperationException($"The Baby-discovery demo object cannot hold the {preInstruction} pre-instruction.");
 
             default:
-                throw new InvalidOperationException($"Undefined {nameof(DemoInputPreInstruction)} {preInstruction}.");
+                throw new InvalidOperationException($"Undefined {nameof(IntroBabyDiscoveryDemoPhase)} {DemoPhase}.");
         }
     }
 
-    /// <summary>Runs the discovery list's end routine, disabling input and both Samus handlers for subsequent dispatches.</summary>
+    /// <summary>Runs the discovery demo recording's end cue, disabling input and both phases of Samus's frame for the frames that follow.</summary>
     private void HandleDemoCue(DemoInputCue cue)
     {
         if (cue != DemoInputCue.EndIntroBabyDiscovery)
-            throw new InvalidOperationException($"The Baby-discovery demo calls no {cue} routine.");
+            throw new InvalidOperationException($"The Baby-discovery demo handles no {cue} cue.");
 
-        // $91:8682 replaces both Samus handlers with RTL $90:E8CD, disables demo input, and
-        // returns into the following shared delete opcode. Samus is never processed again.
+        // The scene's end stops Samus moving and animating for the rest of the scene and stops the demo's input.
         demo.Disable();
-        Samus.Control.LockHandlers();
-        samusHandlersEnded = true;
+        Samus.Control.LockOutPlayer();
+        samusUpdateStopped = true;
     }
 
-    /// <summary>Spawns hatch particles or requests the page-three transition from the egg's list.</summary>
-    private void HandleEggCue(CinematicSpriteCueKind cue)
+    /// <summary>Spawns hatch particles or requests the page-three transition from the egg's animation.</summary>
+    private void HandleEggCue(IntroDiscoveryCue cue)
     {
         switch (cue)
         {
-            case CinematicSpriteCueKind.SpawnParticles:
-                // The six JSR Spawn calls at $A918..A94C use definitions CECD through CEEB
-                // and init parameters zero through five, in this exact order.
-                for (byte index = 0; index < IntroEggEffectDefinitions.ParticleCount; index++)
-                    eggParticles.Add(new IntroEggParticle(index));
-                audio?.QueueSound(
-                    IntroCinematicRomData.Objects.EggHatch,
-                    maximumQueued: IntroCinematicRomData.Objects.MaximumQueuedSounds);
+            case IntroDiscoveryCue.SpawnShellPieces:
+                eggShellBurst = true;
+                // The six pieces of the shell spawn in their spawn order, which is the order they update and draw in.
+                foreach (IntroEggShellFragment fragment in IntroEggEffectDefinitions.ShellFragments)
+                    eggParticles.Add(new IntroEggParticle(fragment, shellFallPastCurve));
+                audio.QueueSound(
+                    IntroCinematicDefinitions.Sounds.EggHatch,
+                    priority: IntroCinematicDefinitions.Sounds.SoundPriority);
                 return;
 
-            case CinematicSpriteCueKind.StartIntroPage3:
-                // This cue switches the outer cinematic function to page three. The state
-                // owner performs the palette transition; the actor merely reports the request.
-                PageThreeRequested = true;
+            case IntroDiscoveryCue.StartNextPage:
+                // This cue switches the outer cinematic phase to the narration page after the discovery. The state
+                // owner performs the colour transition; the actor merely reports the request.
+                NextPageRequested = true;
                 return;
 
-            case CinematicSpriteCueKind.SetPreInstruction:
-            case CinematicSpriteCueKind.EndZebesExplosion:
-            case CinematicSpriteCueKind.ExplosionFinale:
-            case CinematicSpriteCueKind.FadeExplosionPalette:
-            case CinematicSpriteCueKind.FadeInZebesText:
-            case CinematicSpriteCueKind.FadeOutZebesText:
-            case CinematicSpriteCueKind.GreyOut:
-            case CinematicSpriteCueKind.Launch:
-            case CinematicSpriteCueKind.LaunchHead:
-            case CinematicSpriteCueKind.PrepareHead:
-            case CinematicSpriteCueKind.Shoot:
-            case CinematicSpriteCueKind.SpawnClearTime:
-            case CinematicSpriteCueKind.SpawnColon:
-            case CinematicSpriteCueKind.SpawnCompletedText:
-            case CinematicSpriteCueKind.SpawnExplosionSilhouette:
-            case CinematicSpriteCueKind.SpawnFinalExplosionWave:
-            case CinematicSpriteCueKind.SpawnHoursTens:
-            case CinematicSpriteCueKind.SpawnHoursUnits:
-            case CinematicSpriteCueKind.SpawnInitialExplosionWave:
-            case CinematicSpriteCueKind.SpawnJapaneseZebesTextIfNeeded:
-            case CinematicSpriteCueKind.SpawnMinutesTens:
-            case CinematicSpriteCueKind.SpawnMinutesUnits:
-            case CinematicSpriteCueKind.SpawnRinkas0And1:
-            case CinematicSpriteCueKind.SpawnRinkas2And3:
-            case CinematicSpriteCueKind.SpawnSuitedJump:
-            case CinematicSpriteCueKind.SpawnSuitlessJump:
-            case CinematicSpriteCueKind.StartFlyingToZebes:
-            case CinematicSpriteCueKind.StartIntroPage2:
-            case CinematicSpriteCueKind.StartIntroPage4:
-            case CinematicSpriteCueKind.StartIntroPage5:
-            case CinematicSpriteCueKind.StartRinkaMoving:
-            case CinematicSpriteCueKind.StartZebesExplosion:
-            case CinematicSpriteCueKind.TransitionToCredits:
+            case IntroDiscoveryCue.DeleteEggAfterCrossFade:
+                // Page three's cross-fade deletes the egg once it ends.
+                eggBehavior = MetroidEggBehavior.WaitsForCrossFadeEnd;
+                return;
+
             default:
-                throw new InvalidOperationException($"The Metroid egg programs publish no {cue} cue.");
+                throw new InvalidOperationException($"Undefined {nameof(IntroDiscoveryCue)} {cue}.");
         }
     }
 
     /// <summary>Advances the baby from hatch wait through rise, idle, and crossfade dance phases.</summary>
-    private void StepConfusedBaby(ushort introCrossfadeTimer)
+    private void StepConfusedBaby(bool crossfadeFinishing)
     {
-        switch (confusedBaby.PreInstruction)
+        switch (babyMotion)
         {
-            case CinematicSpritePreInstruction.ConfusedBabyWaitingForHatch:
-                // $BA5E watches the egg's *next* instruction pointer reach CB79, the first fully-hatched frame list:
-                // the egg's program is then MetroidEggHatchedFrame2 or a later one, so the baby starts moving on that
-                // exact handoff.
-                if (egg.CurrentProgram is CinematicSpriteProgram.MetroidEggHatchedFrame2 or
-                    CinematicSpriteProgram.MetroidEggHatched or CinematicSpriteProgram.Delete)
+            case ConfusedBabyMotion.WaitingForHatch:
+                // The confused baby starts rising on the update the egg's shell bursts, after this update's egg step.
+                if (eggShellBurst)
                 {
-                    confusedBaby.InstallPreInstruction(
-                        CinematicSpritePreInstruction.ConfusedBabyHatched);
+                    babyMotion = ConfusedBabyMotion.Rising;
                     BabyVelocity = BabyVelocity.WithY(default);
                 }
                 return;
 
-            case CinematicSpritePreInstruction.ConfusedBabyHatched:
+            case ConfusedBabyMotion.Rising:
                 StepHatchedBaby();
                 return;
 
-            case CinematicSpritePreInstruction.ConfusedBabyIdling:
-                BabyIdleTimer = BabyIdleTimer.Decrement().Remaining;
-                if (unchecked((short)BabyIdleTimer.RawValue) <= 0)
+            case ConfusedBabyMotion.Idling:
+                if (BabyIdleTimer.Step())
                 {
-                    confusedBaby.InstallPreInstruction(
-                        CinematicSpritePreInstruction.ConfusedBabyDancing);
-                    BabyIdleTimer = NativeCountdown.Start(0);
+                    babyMotion = ConfusedBabyMotion.Dancing;
                     BabyVelocity = BabyVelocity.WithY(default);
-                    confusedBaby.GeneralTimer = 0;
+                    BabyCryingDance = UpdateCountdown.Lasting(IntroBabyDiscoveryDefinitions.CryingDanceUpdates);
                 }
                 return;
 
-            case CinematicSpritePreInstruction.ConfusedBabyDancing:
-                StepDancingBaby(introCrossfadeTimer);
+            case ConfusedBabyMotion.Dancing:
+                StepDancingBaby(crossfadeFinishing);
                 return;
 
-            case CinematicSpritePreInstruction.NoOp:
-            case CinematicSpritePreInstruction.MetroidEgg:
-            case CinematicSpritePreInstruction.MetroidEggDeleteAfterCrossFade:
-            case CinematicSpritePreInstruction.MetroidEggParticle:
-            case CinematicSpritePreInstruction.MetroidEggSlimeDrops:
-            case CinematicSpritePreInstruction.BabyMetroidBeingDelivered:
-            case CinematicSpritePreInstruction.BabyMetroidBeingExamined:
-            case CinematicSpritePreInstruction.IntroMotherBrainCrossFading:
-            case CinematicSpritePreInstruction.IntroRinkaMovingHitsSamus:
-            case CinematicSpritePreInstruction.IntroRinkaMovingMissesSamus:
-            case CinematicSpritePreInstruction.CeresStars:
-            case CinematicSpritePreInstruction.CeresLargeAsteroids:
-            case CinematicSpritePreInstruction.CeresUnderAttack:
-            case CinematicSpritePreInstruction.CeresSmallAsteroid:
-            case CinematicSpritePreInstruction.CeresPurpleSpaceVortex:
-            case CinematicSpritePreInstruction.CeresStationaryVortexNoOp:
-            case CinematicSpritePreInstruction.CeresExplosionSpawnerRepeating:
-            case CinematicSpritePreInstruction.CeresExplosion:
-            case CinematicSpritePreInstruction.Zebes:
-            case CinematicSpritePreInstruction.ZebesSlideSceneAway:
-            case CinematicSpritePreInstruction.ZebesStarsCompletionWait:
-            case CinematicSpritePreInstruction.ZebesStarsCompletionSlideSceneAway:
-            case CinematicSpritePreInstruction.ZebesStarsWait:
-            case CinematicSpritePreInstruction.ZebesStarsSlideSceneAway:
-            case CinematicSpritePreInstruction.SuperMetroidIconTopHalf:
-            case CinematicSpritePreInstruction.SuperMetroidIconBottomHalf:
-            case CinematicSpritePreInstruction.ZebesExplosionStarsWaitForFlyaway:
-            case CinematicSpritePreInstruction.ZebesExplosionStarsMoving:
-            case CinematicSpritePreInstruction.RewardSuitlessUpperNoOp:
-            case CinematicSpritePreInstruction.RewardBodyFlight:
-            case CinematicSpritePreInstruction.RewardHeadFlight:
-            case CinematicSpritePreInstruction.RewardLanding:
             default:
-                throw new InvalidOperationException($"The confused baby does not run {confusedBaby.PreInstruction}.");
+                throw new InvalidOperationException($"Undefined {nameof(ConfusedBabyMotion)} {babyMotion}.");
         }
     }
 
-    /// <summary>Subpixel velocity used by the baby's rise and two-axis dance.</summary>
-    private EightEightVector<ScreenPixels> BabyVelocity { get; set; }
+    /// <summary>The velocity of the baby's rise and two-axis dance.</summary>
+    private PixelVelocity<ScreenPixels> BabyVelocity { get; set; }
 
-    /// <summary>Countdown from the apex of the baby's rise to the start of its dance.</summary>
-    private NativeCountdown BabyIdleTimer { get; set; }
+    /// <summary>The hold from the apex of the baby's rise to the start of its dance.</summary>
+    private UpdateCountdown BabyIdleTimer { get; set; } = UpdateCountdown.Ended();
 
-    /// <summary>Spawns slime at the authored scanline and accelerates the baby toward its hover point.</summary>
+    /// <summary>
+    /// The crying stretch of the baby's dance, counted once each update: it cries at its cry cadence's places, the last as
+    /// the stretch ends, and dances on silently once it is over.
+    /// </summary>
+    private UpdateCountdown BabyCryingDance { get; set; } = UpdateCountdown.Ended();
+
+    /// <summary>Spawns slime at the authored row and accelerates the baby toward its hover point.</summary>
     private void StepHatchedBaby()
     {
-        // Equality is intentional: $BA76 uses BNE, and the actor's subpixel integration
-        // reaches this scanline once. Four init parameters select four distinct arcs.
-        if (confusedBaby.WholePosition.Y == 145 && slimeDrops.Count == 0)
+        // The hatched baby sheds its slime only on the update it stands exactly on this row, which its
+        // motion reaches once. Each of the four drops flies its own arc.
+        if (confusedBaby.ScreenPlace.Y == IntroEggMotionDefinitions.SlimeShedRow && slimeDrops.Count == 0)
         {
-            for (byte index = 0; index < IntroEggEffectDefinitions.SlimeDropCount; index++)
-            {
-                slimeDrops.Add(new IntroEggSlimeDrop(confusedBaby.WholePosition, index));
-            }
-            // `$8B:BA73` publishes the first confused cry at the same equality edge
+            foreach (IntroEggSlimeLaunch launch in IntroEggMotionDefinitions.SlimeLaunches)
+                slimeDrops.Add(new IntroEggSlimeDrop(confusedBaby.ScreenPlace, launch));
+            // The hatched baby publishes the first confused cry at the same equality edge
             // that creates the four egg-slime drops.
-            audio?.QueueSound(
-                IntroCinematicRomData.Objects.BabyCry1,
-                maximumQueued: IntroCinematicRomData.Objects.MaximumQueuedSounds);
+            audio.QueueSound(
+                IntroCinematicDefinitions.Sounds.BabyHighCry,
+                priority: IntroCinematicDefinitions.Sounds.SoundPriority);
         }
 
-        // $BA73 accelerates toward 32 pixels above Samus, clamping to +/-$220 in 8.8.
-        ushort targetY = unchecked((ushort)(Samus.Position.Y.Whole - 32));
+        // The hatched baby accelerates toward a point above Samus, clamping to its vertical speed limit.
+        int targetY = Samus.Position.Y.Whole - IntroBabyDiscoveryDefinitions.HatchedBabyHeightAboveSamus;
         BabyVelocity = BabyVelocity.WithY(AccelerateToward(
-            confusedBaby.WholePosition.Y,
+            confusedBaby.ScreenPlace.Y,
             targetY,
             BabyVelocity.Y,
-            positiveLimit: 544,
-            negativeLimit: -544));
-        AddEightEightVelocity(confusedBaby, axis: Axis.Vertical, BabyVelocity.Y);
+            limit: IntroBabyDiscoveryDefinitions.VerticalSpeedLimit));
+        confusedBaby.Position = WithEightEightVelocity(confusedBaby.Position, Axis.Vertical, BabyVelocity.Y);
 
-        // The first non-negative velocity marks the top of the initial arc. Native code
-        // then holds for $80 frames before enabling the two-axis dance around Samus.
-        if (unchecked((short)BabyVelocity.Y.RawValue) >= 0)
+        // The first non-negative velocity marks the top of the initial arc. The baby
+        // then holds before enabling the two-axis dance around Samus.
+        if (!BabyVelocity.Y.IsNegative)
         {
-            BabyIdleTimer = NativeCountdown.Start(128);
-            confusedBaby.InstallPreInstruction(
-                CinematicSpritePreInstruction.ConfusedBabyIdling);
+            BabyIdleTimer = UpdateCountdown.For(IntroBabyDiscoveryDefinitions.ArcTopHold);
+            babyMotion = ConfusedBabyMotion.Idling;
         }
     }
 
     /// <summary>Moves the baby around Samus, switches their draw order, and ends on crossfade completion.</summary>
-    private void StepDancingBaby(ushort introCrossfadeTimer)
+    private void StepDancingBaby(bool crossfadeFinishing)
     {
-        if (introCrossfadeTimer == 0)
+        if (crossfadeFinishing)
         {
             confusedBaby.Delete();
-            // $8B:BB35.
+            // The crossfade's end deletes the baby and hides Samus.
             SamusDisplay = IntroSamusDisplay.Hidden;
             return;
         }
 
-        if (confusedBaby.GeneralTimer < 128)
+        if (BabyCryingDance.IsRunning)
         {
-            confusedBaby.GeneralTimer = NativeWordCounter.IncrementWord(confusedBaby.GeneralTimer);
-            // `$8B:BB24` cries when the post-increment timer reaches $40 and $80.
-            if (confusedBaby.GeneralTimer % 64 == 0)
-                audio?.QueueSound(
-                    IntroCinematicRomData.Objects.BabyCry1,
-                    maximumQueued: IntroCinematicRomData.Objects.MaximumQueuedSounds);
+            BabyCryingDance.Count();
+            // The dancing baby cries when its count of frames danced reaches its cry cadence's places.
+            if (IntroCadenceDefinitions.BabyCriesInDance.IsDue(BabyCryingDance.Age))
+                audio.QueueSound(
+                    IntroCinematicDefinitions.Sounds.BabyHighCry,
+                    priority: IntroCinematicDefinitions.Sounds.SoundPriority);
         }
 
         BabyVelocity = BabyVelocity.WithX(AccelerateToward(
-            confusedBaby.WholePosition.X,
+            confusedBaby.ScreenPlace.X,
             Samus.Position.X.Whole,
             BabyVelocity.X,
-            positiveLimit: 640,
-            negativeLimit: -640));
-        // $8B:BB79-$BB9E: a baby moving left draws over Samus; otherwise Samus draws first.
-        SamusDisplay = unchecked((sbyte)(SnesEightEight.WholeOf(BabyVelocity.X.RawValue))) < 0
-            ? IntroSamusDisplay.ObjectsFirst
-            : IntroSamusDisplay.SamusFirst;
-        AddEightEightVelocity(confusedBaby, axis: Axis.Horizontal, BabyVelocity.X);
+            limit: IntroBabyDiscoveryDefinitions.HorizontalSpeedLimit));
+        // A baby moving left draws over Samus; otherwise Samus draws first.
+        SamusDisplay = BabyVelocity.X.IsNegative
+            ? IntroSamusDisplay.BehindActors
+            : IntroSamusDisplay.InFrontOfActors;
+        confusedBaby.Position = WithEightEightVelocity(confusedBaby.Position, Axis.Horizontal, BabyVelocity.X);
 
-        ushort targetY = unchecked((ushort)(Samus.Position.Y.Whole - 8));
+        int targetY = Samus.Position.Y.Whole - IntroBabyDiscoveryDefinitions.DanceHeightAboveSamus;
         BabyVelocity = BabyVelocity.WithY(AccelerateToward(
-            confusedBaby.WholePosition.Y,
+            confusedBaby.ScreenPlace.Y,
             targetY,
             BabyVelocity.Y,
-            positiveLimit: 544,
-            negativeLimit: -544));
-        AddEightEightVelocity(confusedBaby, axis: Axis.Vertical, BabyVelocity.Y);
+            limit: IntroBabyDiscoveryDefinitions.VerticalSpeedLimit));
+        confusedBaby.Position = WithEightEightVelocity(confusedBaby.Position, Axis.Vertical, BabyVelocity.Y);
     }
 
-    /// <summary>Adjusts an 8.8 velocity toward a target by one $20 step without exceeding its limits.</summary>
-    private static SnesSignedEightEight AccelerateToward(
-        ushort position,
-        ushort target,
-        SnesSignedEightEight current,
-        short positiveLimit,
-        short negativeLimit)
-    {
-        int velocity = unchecked((short)current.RawValue);
-        if (unchecked((short)(target - position)) >= 0)
-            velocity = Math.Min(positiveLimit, velocity + 32);
-        else
-            velocity = Math.Max(negativeLimit, velocity - 32);
-        return new(unchecked((ushort)velocity));
-    }
 
-    /// <summary>Integrates one 8.8 velocity component into the actor's subpixel position.</summary>
-    private static void AddEightEightVelocity(
-        IntroDiscoverySprite sprite,
-        Axis axis,
-        SnesSignedEightEight velocity)
-    {
-        sprite.Position = axis == Axis.Horizontal
-            ? sprite.Position.WithX(IntroCinematicMotion.AddEightEight(sprite.Position.X, velocity))
-            : sprite.Position.WithY(IntroCinematicMotion.AddEightEight(sprite.Position.Y, velocity));
-    }
+    /// <summary>
+    /// Adjusts a velocity toward a target by one acceleration step without passing <paramref name="limit"/> either way.
+    /// The baby and its targets lie on the screen near Samus, so their places compare directly (#1974).
+    /// </summary>
+    private static SignedEightEight AccelerateToward(
+        int position,
+        int target,
+        SignedEightEight current,
+        SignedEightEight limit) =>
+        target >= position
+            ? SignedEightEight.Min(limit, current + IntroBabyDiscoveryDefinitions.BabyAcceleration)
+            : SignedEightEight.Max(-limit, current - IntroBabyDiscoveryDefinitions.BabyAcceleration);
 
-    /// <summary>Instantiates a cinematic actor with its authored position, palette, list, and pre-instruction.</summary>
-    private static IntroDiscoverySprite CreateActor(IntroBabyActorDefinition definition)
-    {
-        var actor = new IntroDiscoverySprite(
-            definition.Position,
-            definition.PaletteBits,
-            definition.Program);
-        actor.InstallPreInstruction(definition.PreInstruction);
-        return actor;
-    }
+    /// <summary><paramref name="position"/> moved by one axis of a velocity, fraction included.</summary>
+    private static FixedVector<ScreenPixels> WithEightEightVelocity(FixedVector<ScreenPixels> position, Axis axis, SignedEightEight velocity) =>
+        axis == Axis.Horizontal
+            ? position.WithX(position.X + velocity.ToSixteenSixteenDelta())
+            : position.WithY(position.Y + velocity.ToSixteenSixteenDelta());
 
-    /// <summary>Creates the discovery collision room with zero-filled cells beyond the $300-byte foreground copy.</summary>
-    private static RoomLevelData CreateLevel()
-    {
-        const int width = IntroBabyDiscoveryCollisionDefinitions.Columns;
-        const int height = IntroBabyDiscoveryCollisionDefinitions.RoomRows;
-        ushort[] foreground = IntroBabyDiscoveryCollisionDefinitions.CreateForeground();
-        return new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(foreground, new byte[width * height], new ushort[width * height]), Array.Empty<byte>());
-    }
+    /// <summary>Instantiates a cinematic actor with its authored position, colouring and animation.</summary>
+    private static CinematicActor<IntroBabyAnimation, CinematicSpritePose, IntroDiscoveryCue> CreateActor(IntroBabyActorDefinition definition) =>
+        new(definition.Position, IntroShades.Drawn(definition.Colouring), IntroBabyAnimations.Discovery, definition.Animation);
+
+    /// <summary>Creates the discovery room: collision only, which the scene's own pictures show.</summary>
+    private static RoomLevelData CreateLevel() => RoomLevelData.CollisionOnly(
+        new Extent16<RoomBlocks>(IntroBabyDiscoveryCollisionDefinitions.Columns, IntroBabyDiscoveryCollisionDefinitions.RoomRows),
+        IntroBabyDiscoveryCollision.CreateCollision());
 }

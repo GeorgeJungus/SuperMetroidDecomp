@@ -1,188 +1,149 @@
+using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Enemies.Elevator;
 using SuperMetroid.Core.Enemies.Gunship;
 using SuperMetroid.Core.Rooms.Backgrounds;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Gameplay;
-using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Bosses.Ridley;
 
 namespace SuperMetroid.Core.World;
 
 /// <summary>
-/// The enemy phase of a gameplay frame: preparing the enemy frame, running EnemyMain, and resolving beam hits
-/// updated after it.
+/// The enemy phase of a gameplay frame: preparing the enemy frame, running the enemies, and applying what their pass
+/// produced.
 /// </summary>
 internal sealed class EnemyFramePhase
 {
-    /// <summary>Receives enemy-authored BG2 scroll changes before the next NMI latches the frame.</summary>
+    /// <summary>Where the layers stand: the foreground position follows the camera X an enemy moves the view to.</summary>
     private readonly BackgroundScrollState _backgroundScroll;
-    /// <summary>Receives suit-palette reloads after enemies change Samus's pose or charge state.</summary>
-    private readonly SnesCgram _cgram;
-    /// <summary>Supplies current and newly pressed controller words to EnemyMain.</summary>
-    private readonly ControllerInputState _controller1;
-    /// <summary>Provides the active Samus Mode 7 transform to the enemy frame.</summary>
-    private readonly GameplayDisplayState _display;
+    /// <summary>Supplies the held and newly pressed actions to the enemies.</summary>
+    private readonly GameplayActionInput _playerActions;
     /// <summary>Applies room effects requested by enemies after their AI pass.</summary>
     private readonly EnemyRoomEffects _enemyRoomEffects;
     /// <summary>Controls whether frozen-time encounters advance presentation effects.</summary>
     private readonly GameplayTimeFreeze _freeze;
     /// <summary>Supplies frame counters consumed by enemy AI and animation.</summary>
     private readonly FrameClock _clock;
-    /// <summary>Receives Ceres Ridley's immediate Baby and door sprites before queued enemy layers.</summary>
-    private readonly SpriteFrameBuffer _sprites;
-    /// <summary>The installed gameplay artwork the OBJ character page composes from.</summary>
-    private readonly RuntimeArtwork _artwork;
-    /// <summary>Exposes Samus's pose, motion, and collision handoffs around EnemyMain.</summary>
+    /// <summary>Exposes Samus's pose, motion, and collision handoffs around the enemy pass.</summary>
     private readonly SamusFrameState _player;
-    /// <summary>Provides active room geometry and camera and receives enemy camera requests.</summary>
-    private readonly ActiveRoomState _room;
-    /// <summary>Collects VRAM writes produced during the enemy pass.</summary>
-    private readonly VramWriteQueue _vramWrites;
 
 
-    /// <summary>Binds gameplay owners that exchange state at the native EnemyMain frame boundary.</summary>
+    /// <summary>Binds gameplay owners that exchange state at the enemy pass's frame boundary.</summary>
     internal EnemyFramePhase(EnemyFramePhaseDependencies dependencies)
     {
         _backgroundScroll = dependencies.BackgroundScroll;
-        _cgram = dependencies.Cgram;
-        _controller1 = dependencies.Controller1;
-        _display = dependencies.Display;
+        _playerActions = dependencies.PlayerActions;
         _enemyRoomEffects = dependencies.EnemyRoomEffects;
         _freeze = dependencies.Freeze;
         _clock = dependencies.Clock;
-        _sprites = dependencies.Sprites;
-        _artwork = dependencies.Artwork;
         _player = dependencies.Player;
-        _room = dependencies.Room;
-        _vramWrites = dependencies.VramWrites;
 
     }
     /// <summary>Publishes prior-frame elevator contact and clears Samus's external displacement before enemies add platform motion.</summary>
-    internal void PrepareEnemyFrame(RoomScope room)
+    internal static void PrepareEnemyFrame(RoomScope room, SamusState samus)
     {
-        if (_room.Camera is not null && room.Enemies.IsLoaded)
-        {
-            // Samus's bank-$94 collision phase follows EnemyMain. A pseudo-door contact
-            // published last frame therefore becomes `$0E16=1` immediately before this
-            // frame's elevator actor dispatcher, preserving the native producer order.
-            if (_room.LevelData?.ConsumeElevatorDoorContact() == true)
-                room.Enemies.Elevator.PublishElevatorDoorContact();
-            if (_player.Samus is not null)
-            {
-                // `$94:9B60-$9B72` clears all four external-displacement words before
-                // EnemyMain. Rideable enemies then accumulate accepted platform deltas and
-                // bank `$90` consumes those live values during Samus movement below. They
-                // are producer-owned words, so movement deliberately does not clear them.
-                _player.Samus.Kinematics.ExtraDisplacement = FixedVector<RoomPixels>.Zero;
-            }
-        }
+        // Samus's collision follows the enemies' update, so her stand at the elevator's door on the update before reaches
+        // the elevator here, immediately before this update's elevator step (#2545).
+        if (room.RoomObjects.DoorContacts.ElevatorStand.Take())
+            room.Enemies.Elevator.PublishElevatorDoorContact();
+        // The frame start clears Samus's outside displacement before the enemy pass; the enemies that carry her add to
+        // it, and her movement below moves her by it.
+        samus.Kinematics.ExtraDisplacement = FixedVector<RoomPixels>.Zero;
     }
 
-    /// <summary>Runs EnemyMain after Samus alpha and projectiles, then applies enemy-authored palette, scroll, escape, HDMA, and player handoffs before beta movement.</summary>
+    /// <summary>Runs the enemy pass after Samus's input phase and projectiles, then applies enemy-authored colour, scroll, escape, room effect, and player handoffs before movement.</summary>
     /// <param name="processingList">
-    /// True in game state eight, whose frame start already ran $A0:8EB6. Door-transition
-    /// enemy passes build the list immediately before EnemyMain instead.
+    /// <see cref="EnemyProcessingList.Prepared"/> in main gameplay, whose frame start already built the processing list;
+    /// <see cref="EnemyProcessingList.Unprepared"/> in a door transition's enemy pass, which builds it first.
     /// </param>
     /// <param name="samusPreviousPositionCheckpoint">
-    /// The camera's frame-start Samus checkpoint, under the live previous-position words that
-    /// <c>CapScrollingSpeed</c> reads.
+    /// The camera's frame-start Samus checkpoint, under the live previous position that
+    /// the camera's scrolling-speed cap reads.
     /// </param>
     /// <param name="room">The loaded room.</param>
-    internal void RunEnemyMainPhase(EnemyProcessingList processingList, FixedPosition<RoomPixels>? samusPreviousPositionCheckpoint, RoomScope room)
+    /// <param name="samus">Samus, whom the enemies touch, carry and hand over to.</param>
+    /// <returns>What the pass's enemies did: the events they published, which this phase has carried out.</returns>
+    internal EnemyFrameResult RunEnemyUpdatePhase(EnemyProcessingList processingList, SamusScrollCheckpoint samusPreviousPositionCheckpoint, RoomScope room, SamusState samus)
     {
-        if (_room.Camera is not null && room.Enemies.IsLoaded)
+        bool hyperBeamBefore = samus.HyperBeamEnabled;
+        if (processingList == EnemyProcessingList.Unprepared)
+            room.Enemies.PrepareEnemyProcessingList(room.Camera.PixelPosition);
+        EnemyFrameResult result = room.Enemies.StepFrame(new RoomEnemyFrame { Camera = room.Camera.PixelPosition, TimeIsFrozen = _freeze.TimeIsFrozen, Samus = samus, SamusColours = _player.Colours, NewlyPressedControllerInput = _playerActions.NewlyPressed, Level = room.LevelData, ControllerInput = _playerActions.Current, SamusProjectiles = room.Projectiles, ShortCounter = _clock.ShortCounter, SamusBombs = room.BombProjectiles, FrameCounter = _clock.Counter, SamusPreviousPositionCheckpoint = samusPreviousPositionCheckpoint });
+        var effectSite = EnemyRoomEffectSite.Of(room, samus);
+        _enemyRoomEffects.ApplyEnemyRequestedRoomEffects(result, effectSite);
+        EnemyRoomEffects.StartEnemyGlows(result, effectSite);
+        // The Baby's recovery equips the Hyper Beam and shows its beams' colours in the same enemy pass, as an item
+        // pickup does (#1561); its shots show the equipped Plasma-Wave combination's pictures (#1586).
+        if (!hyperBeamBefore && samus.HyperBeamEnabled)
+            SuperMetroid.Core.Samus.Projectiles.SamusProjectileSystem.ShowBeamShade(_player.Colours, samus.EquippedBeams);
+        bool elevatorDeparted = result.Reports(new ElevatorEvent(ElevatorFrameEvent.DepartureStarted));
+        if (elevatorDeparted)
         {
-            EnemyFrameResult result = room.Enemies.StepFrame(new RoomEnemyFrame { Camera = _room.Camera.PixelPosition, TimeIsFrozen = _freeze.TimeIsFrozen, Samus = _player.Samus, NewlyPressedControllerInput = _controller1.NewlyPressed, Level = _room.LevelData, ControllerInput = _controller1.Current, SamusProjectiles = room.Projectiles, NmiFrameCounter8 = _clock.Counter8, Mode7Transform = _display.ActiveSamusMode7Transform, SharedProjectiles = room.BombProjectiles, VramWriteQueue = _vramWrites, ResolveSamusContactBeforeAi = true, CollisionPlms = room.Plms.BreakableTerrain, NmiFrameCounter = _clock.Counter, ProcessingListPrepared = processingList == EnemyProcessingList.Prepared, SamusPreviousPositionCheckpoint = samusPreviousPositionCheckpoint });
-            _enemyRoomEffects.ApplyEnemyRequestedRoomEffects(result.RoomEffects, room.Plms, room.Layer3Fx, room.PaletteFx, room.Enemies);
-            if (result.Elevator == ElevatorFrameEvent.DepartureStarted)
-            {
-                // MakeSamusFaceForward clears all pending pose requests after alpha
-                // has sampled this frame's controls. Do not apply that stale Down
-                // crouch request to the new forward-facing, elevator-owned body.
-                _player.ProspectiveSamusPose = null;
-                _player.ProspectiveSamusFallbackPose = null;
-                // MakeSamusFaceForward ends by reloading the suit palette. The actor
-                // clears flare/projectile state, but cannot restore runtime-owned CGRAM.
-                // Without this write, cancelling charge leaves its last flashing colors
-                // behind after the palette handler becomes inactive.
-                _player.IntroducedSamus.Presentation.LoadSuitPalette(_player.IntroducedSamus, _cgram);
-            }
-            if (result.DraygonDiscardedSamusPoseRequests)
-            {
-                // The grab (`$90:E289-$E295`) and release (`$90:E329-$E332`) discard the transitions
-                // alpha chose for the old pose, including the no-input fallback that shares the
-                // prospective-pose slot.
-                _player.ProspectiveSamusPose = null;
-                _player.ProspectiveSamusFallbackPose = null;
-            }
-            if (!_freeze.TimeIsFrozen && room.Enemies.DisplaySources.MotherBrain is { Head: { } rainbowHead } rainbowBrain)
-            {
-                rainbowBrain.RainbowBeamHdma.PresentationColors = room.Enemies.BossArtworkBinding.MotherBrainRainbowColors;
-                rainbowBrain.RainbowBeamHdma.Step(rainbowBrain.RainbowBeamHdmaActive,
-                    rainbowHead.Position.Whole,
-                    rainbowBrain.RainbowBeamAngle, rainbowBrain.RainbowBeamAngularWidth);
-            }
-            if (room.Enemies.DisplaySources.Phantoon is { } phantoon)
-            {
-                // Phantoon's body is BG2 artwork anchored by the bank-$A7 scroll writes,
-                // while eye/tentacle collision follows enemy positions. Publish those
-                // writes before the next accepted NMI latches the matching OAM frame.
-                // The room's fixed layer-two axes preserve them during camera scrolling.
-                _backgroundScroll.SetBg2ScrollRegisters(phantoon.Bg2Scroll);
-            }
-            if (result.CeresEscapeStarted)
-            {
-                // $A6:C117 starts the escape timer on the same EnemyMain call that changes
-                // ceres_status from one to two; the actor sets the boss bit itself.
-                _enemyRoomEffects.StartCeresEscape();
-            }
-            if (result.LayerOneXOverride is int layerOneX)
-            {
-                ushort shitroidCameraX = checked((ushort)layerOneX);
-                // `$A9:EFE6` writes layer1_x_pos during EnemyMain, before the ordinary
-                // scrolling routine later in this frame. Do not route it through entry
-                // placement, which would clear subposition and ideal-camera state.
-                _room.Camera.SetLayerOneXFromEnemyAi(shitroidCameraX);
-                _backgroundScroll.Layer1Position = _backgroundScroll.Layer1Position.WithX(shitroidCameraX);
-            }
-            // `$A9:8C0C` deletes HDMA objects 0-3; the next frame's HDMA pass runs none of them.
-            if (result.DeleteLiquidHdmaObjects)
-                room.Layer3Fx.DeleteLiquidHdmaObjects();
-            if (result.ElevatorClearedProjectileData)
-            {
-                // `$90:ADB7` clears all ten projectile slots and their counters. Ordinary
-                // beam/missile slots were reset inside the actor call; bombs and the shared
-                // cooldown live in this companion owner and complete that same operation.
-                room.BombProjectiles.Reset();
-            }
-            // `$A6:A2DF` does not install the post-enemy hook until Ridley's animation word
-            // becomes nonzero. Before the reveal it branches directly into `$A6:A2E3`
-            // during EnemyMain, so emit the Baby/door OBJ now—before queued enemy layers.
-            room.Enemies.Ceres.DrawCeresRidleyImmediateBabyAndDoor(
-                _sprites,
-                _artwork.GameplayObjectPage(room.Enemies.Room.Session.ObjCharacters),
-                _room.Camera.PixelPosition);
-            if (_player.Samus is not null)
-            {
-                _player.Samus.Kinematics.InteractiveEnemies = room.Enemies.InteractiveCollisionBodies;
-                if (result.Gunship == GunshipFrameEvent.EntryStarted)
-                {
-                    // MakeSamusFaceForward performs a direct suit-palette reload and the
-                    // ship explicitly clears elevator status after installing locked demo
-                    // handlers. The enemy system owns pose/motion; these two global words
-                    // remain runtime-owned and are applied on its typed event boundary.
-                    _player.Samus.Presentation.LoadSuitPalette(_player.Samus, _cgram);
-                    room.Enemies.Elevator.ResetStatus();
-                }
-                else if (result.Gunship == GunshipFrameEvent.LandingCompleted)
-                {
-                    // `$A2:A987` restores the ordinary Samus handler pair only after the
-                    // closing-pad hold. Enemy AI has already restored Samus's normal pair;
-                    // publish the runtime's matching movement gate at the same boundary.
-                    _player.GroundedSamusMovementEnabled = true;
-                }
-            }
+            // Making Samus face forward clears all pending pose requests after the input phase
+            // has sampled this frame's controls, so a held Down does not crouch her forward-facing body on the
+            // elevator.
+            _player.ClearProspectivePoses();
+            // Making Samus face forward ends by showing her suit's colours again, so a cancelled charge leaves no
+            // flashing colours behind.
+            SuperMetroid.Core.Samus.Colours.SamusSuitShade.Show(_player.Colours, samus.EquippedItems);
         }
+        if (result.Has<PoseRequestsDiscarded>())
+        {
+            // The grab and release discard the transitions the input phase chose for the old pose, including the
+            // no-input fallback kept beside the prospective pose.
+            _player.ClearProspectivePoses();
+        }
+        // An encounter's work after the pass (Mother Brain's rainbow beam) steps here on an unfrozen update.
+        if (!_freeze.TimeIsFrozen)
+        {
+            foreach (IStepAfterEnemyPass step in room.Enemies.AfterPass)
+                step.StepAfterEnemyPass();
+        }
+        if (result.Has<CeresEscapeStarted>())
+        {
+            // Ceres Ridley starts the escape timer on the same enemy pass that moves
+            // Ceres from the fight to the escape; the actor records the boss's defeat itself.
+            _enemyRoomEffects.StartCeresEscape();
+        }
+        foreach (EnemyCameraXWrite cameraMove in result.All<EnemyCameraXWrite>())
+        {
+            int babyMetroidCameraX = cameraMove.CameraX;
+            // The camera's and the foreground's positions hold the written X to the room's coordinates (#1627).
+            // The Baby Metroid moves the camera during the enemy pass, before the ordinary scrolling later in this
+            // update, keeping the camera's fraction of a pixel and its ideal position.
+            room.Camera.SetCameraXFromEnemyAi(babyMetroidCameraX);
+            _backgroundScroll.ForegroundPosition = _backgroundScroll.ForegroundPosition.WithX(babyMetroidCameraX);
+        }
+        // The landing tube stops the liquid surface's motion; the next frame shows it still.
+        if (result.Has<LiquidSurfaceStilled>())
+            room.FxOverlay.StopLiquidMotion();
+        if (elevatorDeparted)
+        {
+            // The elevator clears every one of Samus's shots and their counts. Her beam and missile shots were
+            // cleared as the elevator updated; clearing her bombs and the shared cooldown here completes it.
+            room.BombProjectiles.Reset();
+        }
+        // An encounter's scene whose animation runs as the enemy pass ends (Ceres Ridley's Baby, until his animation starts)
+        // steps now.
+        foreach (IEnemyPassScene scene in room.Enemies.PassScenes)
+            scene.StepWithEnemyPass();
+        samus.Kinematics.InteractiveEnemies = room.Enemies.InteractiveCollisionBodies;
+        if (result.Reports(new GunshipEvent(GunshipFrameEvent.EntryStarted)))
+        {
+            // The gunship's entry makes Samus face forward, shows her suit's colours and, once her control is locked,
+            // ends the elevator's ride.
+            SuperMetroid.Core.Samus.Colours.SamusSuitShade.Show(_player.Colours, samus.EquippedItems);
+            room.Enemies.Elevator.ResetStatus();
+        }
+        else if (result.Reports(new GunshipEvent(GunshipFrameEvent.LandingCompleted)))
+        {
+            // The gunship restores Samus's normal input and movement modes only after the
+            // closing-pad hold. Enemy AI has already restored Samus's normal modes;
+            // publish the runtime's matching movement gate at the same boundary.
+            _player.GroundedSamusMovementEnabled = true;
+        }
+        return result;
     }
 }

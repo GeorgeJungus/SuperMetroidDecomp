@@ -1,9 +1,9 @@
 using SuperMetroid.Core.Input;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Bosses.MotherBrain;
 using SuperMetroid.Verification.Enemies;
 using SuperMetroid.Verification.Harness;
@@ -27,21 +27,21 @@ internal static class RinkaInstructionProgramDefinitionsVerification
             return;
         }
 
-        SuperMetroidAddressSpace rom = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
-        (RoomEnemySystem ordinarySystem, RoomEnemySlot ordinary) = RunRinkaProgram(RinkaProgram.Ordinary, special: false);
-        AssertEqual(RinkaEnemyFunction.AimDelay, (ordinarySystem.RinkaStates[0] ?? throw new InvalidOperationException("Verification requires ordinarySystem.RinkaStates[0].")).Function,
+        CartridgeImportAddressSpace rom = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
+        (RoomEnemySystem ordinarySystem, RoomEnemyPlace ordinary) = RunRinkaProgram(RinkaSegment.Ordinary, special: false);
+        AssertEqual(RinkaAction.AimDelay, (ordinarySystem.RinkaStates[0] ?? throw new InvalidOperationException("Verification requires ordinarySystem.RinkaStates[0].")).Action,
             "ordinary Rinka fire callback selects aim-delay AI");
-        AssertTrue(!ordinary.Properties.HasAny(EnemyProperties.Invisible),
+        AssertTrue(!ordinary.Presence.HasAny(EnemyPresence.Hidden),
             "ordinary Rinka fire callback makes the actor visible");
-        AssertTrue(!ordinary.Properties.HasAny(EnemyProperties.ProcessOffScreen),
+        AssertTrue(!ordinary.Processing.HasAny(EnemyProcessing.OffScreen),
             "ordinary Rinka program does not enable off-screen processing");
 
-        (RoomEnemySystem specialSystem, RoomEnemySlot special) = RunRinkaProgram(RinkaProgram.Special, special: true);
-        AssertEqual(RinkaEnemyFunction.AimDelay, (specialSystem.RinkaStates[0] ?? throw new InvalidOperationException("Verification requires specialSystem.RinkaStates[0].")).Function,
+        (RoomEnemySystem specialSystem, RoomEnemyPlace special) = RunRinkaProgram(RinkaSegment.KeptRunningOffScreen, special: true);
+        AssertEqual(RinkaAction.AimDelay, (specialSystem.RinkaStates[0] ?? throw new InvalidOperationException("Verification requires specialSystem.RinkaStates[0].")).Action,
             "special Rinka fire callback selects aim-delay AI");
-        AssertTrue(!special.Properties.HasAny(EnemyProperties.Invisible),
+        AssertTrue(!special.Presence.HasAny(EnemyPresence.Hidden),
             "special Rinka fire callback makes the actor visible");
-        AssertTrue(special.Properties.HasAny(EnemyProperties.ProcessOffScreen),
+        AssertTrue(special.Processing.HasAny(EnemyProcessing.OffScreen),
             "special Rinka setup retains off-screen processing after firing");
 
         Suite(nameof(RinkaAnimationsVerification.VerifyRinkaAnimations), () => RinkaAnimationsVerification.VerifyRinkaAnimations(rom));
@@ -50,24 +50,21 @@ internal static class RinkaInstructionProgramDefinitionsVerification
 
     /// <summary>Runs one native-length Rinka loop and observes visibility, off-screen behavior, and aim-delay selection.</summary>
     private static RunRinkaProgramResult RunRinkaProgram(
-        RinkaProgram program,
+        RinkaSegment program,
         bool special)
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        RoomEnemySlot rinka = enemies.SlotTable.Slots[0];
-        rinka.Bind(EnemyDefinitionId.Rinka, rinka.Definition);
-        rinka.Bind(rinka.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = 0xa2 });
-        rinka.SetSpawnParameter1(special ? (ushort)1 : (ushort)0);
-        rinka.InstructionTimer = NativeCountdown.Start(1);
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        RoomEnemyPlace rinka = enemies.Places.InUpdateOrder[0];
+        rinka.Bind(EnemyDefinitionId.Rinka, rinka.KeptDefinition);
+        rinka.Bind(rinka.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
+        RinkaSpawnSettings spawning = special ? new RinkaSpawnSettings.SharingPoints(RinkaSpawnPoint.FarRightUpper) : RinkaSpawnSettings.AtOwnPlacement;
+        rinka.SetSpawnSettings(spawning);
+        rinka.AnimationClock.StepOnNextUpdate();
 
-        var state = new RinkaEnemyState()
-        {
-            Function = RinkaEnemyFunction.WatchForLeavingViewport,
-            Program = AnimationProgramCursor<RinkaProgram>.Start(program),
-        };
-        enemies.SlotTable.Slots[0].SetSpeciesState(state);
+        var state = new RinkaEnemyState(RinkaAction.WatchForLeavingViewport, program, spawning);
+        enemies.Places.InUpdateOrder[0].SetSpeciesState(state);
 
-        object?[] arguments = [rinka, null, null, Position16<RoomPixels>.Zero, SnesButton.None];
+        object?[] arguments = [rinka, null, null, Position16<RoomPixels>.Zero, default(GameplayAction)];
 
         // One complete list is 127 timer frames plus zero-time callback/goto dispatch. The
         // margin proves that the native terminal goto loops rather than merely reaching it.

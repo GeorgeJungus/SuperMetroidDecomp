@@ -1,30 +1,23 @@
 namespace SuperMetroid.Core.Enemies;
 
 /// <summary>
-/// A species' header power-bomb reaction (+$28). The power-bomb pass runs its stages around common power-bomb
-/// damage at the cartridge's positions; a reaction sets only the stages it has.
+/// A species' power-bomb reaction. The power-bomb pass runs its stages around common power-bomb damage at the game's
+/// positions; a reaction sets only the stages it has. The species' entity decides when it applies
+/// (<see cref="IEnemyPowerBombReaction.PowerBombReaction"/>).
 /// </summary>
-/// <param name="matches">Whether an enemy uses this reaction (its definition and header reaction callback).</param>
-internal sealed class EnemyPowerBombReaction(Func<RoomEnemySlot, bool> matches)
+internal sealed class EnemyPowerBombReaction
 {
-    /// <summary>Whether an enemy uses this reaction.</summary>
-    internal Func<RoomEnemySlot, bool> Matches { get; } = Ensure.NotNull(matches);
-
     /// <summary>Whether the enemy is skipped before its reaction is examined.</summary>
-    internal Func<RoomEnemySlot, bool>? SkipsEnemy { get; init; }
+    internal Func<RoomEnemyPlace, bool>? SkipsEnemy { get; init; }
 
-    /// <summary>A private callback that replaces common power-bomb damage entirely.</summary>
+    /// <summary>A private reaction that replaces common power-bomb damage entirely.</summary>
     internal EnemyPowerBombStage? ReplacesCommon { get; init; }
 
-    /// <summary>Whether a lethal hit leaves the death to the species instead of the generic death animation.</summary>
-    internal bool ExemptFromGenericDeath { get; init; }
+    /// <summary>What a lethal hit does: the generic death, after a stage, replaced, or the species' own (#2560).</summary>
+    internal EnemyPowerBombLethal Lethal { get; init; } = EnemyPowerBombLethal.Generic;
 
-    /// <summary>Runs on a lethal hit immediately before the generic death.</summary>
-    internal EnemyPowerBombStage? BeforeGenericDeath { get; init; }
 
-    /// <summary>Replaces the generic death animation on a lethal hit.</summary>
-    internal EnemyPowerBombStage? ReplacesGenericDeath { get; init; }
 
-    /// <summary>The species tail after common power-bomb damage.</summary>
+    /// <summary>What the species does after the common power-bomb damage.</summary>
     internal EnemyPowerBombStage? AfterCommon { get; init; }
 }

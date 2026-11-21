@@ -1,6 +1,5 @@
-﻿using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
-using SuperMetroid.Core.Rooms.Plms;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Bosses.Phantoon;
@@ -13,111 +12,112 @@ internal sealed class PhantoonOpening
     private readonly EnemyProjectileEngine _projectiles;
     /// <summary>Queues encounter sounds in enemy update order.</summary>
     private readonly EnemyAudioQueue _audio;
-    /// <summary>Phantoon's fades, health colors, wave amplitude, programs and function timer, shared by every phase of the fight.</summary>
+    /// <summary>Phantoon's fades, health colors, wave amplitude and animations, shared by every phase of the fight.</summary>
     private readonly PhantoonPresentation _presentation;
+    /// <summary>The bosses' results of the pass, where the opening asks for the fight's door.</summary>
+    private readonly EnemyPassEvents _passEvents;
+    /// <summary>Phantoon's combat, whose flame behaviours the intro flames are bound to.</summary>
+    private readonly PhantoonCombat _combat;
 
     /// <summary>Builds the component from the collaborators it uses.</summary>
-    internal PhantoonOpening(EnemyProjectileEngine projectiles, EnemyAudioQueue audio, PhantoonPresentation presentation)
+    internal PhantoonOpening(EnemyProjectileEngine projectiles, EnemyAudioQueue audio, PhantoonPresentation presentation, EnemyPassEvents passEvents,
+        PhantoonCombat combat)
     {
+        _combat = combat;
         _projectiles = projectiles;
         _audio = audio;
         _presentation = presentation;
+        _passEvents = Ensure.NotNull(passEvents);
     }
 
     /// <summary>Emits the intro flames on the authored schedule before Phantoon materializes.</summary>
-    internal void RunPhantoonStartingFlameSpawner(
-        RoomEnemySlot body,
-        PhantoonEnemyState state)
+    internal void RunPhantoonStartingFlameSpawner(PhantoonEnemyState state)
     {
-        if (!PhantoonPresentation.TickPhantoonFunctionTimer(state.Parts[body.SlotIndex]))
+        if (!state.PhaseWait.StepRunsOut())
             return;
 
-        state.StartingFlameRequests++;
-        if (SpawnPhantoonStartingFlame(body, unchecked((byte)state.Parts[body.SlotIndex].StartingFlameIndex)))
-            state.StartingFlamesSpawned++;
-        _audio.QueueEnemySound(PhantoonSoundDefinitions.StartingFlame, PhantoonSoundDefinitions.StartingFlameQueueCapacity);
-        state.Parts[body.SlotIndex].FunctionTimer = 30;
-        state.Parts[body.SlotIndex].StartingFlameIndex = unchecked((ushort)(state.Parts[body.SlotIndex].StartingFlameIndex + 1));
-        if (unchecked((short)(state.Parts[body.SlotIndex].StartingFlameIndex - 8)) < 0)
-            return;
-
-        state.Parts[body.SlotIndex].StartingFlameIndex = 0;
-        state.Parts[state.Tentacles.SlotIndex].RoundDamage = 0;
-        state.Parts[body.SlotIndex].Function = PhantoonAiFunction.WaitBeforeActivatingStartingFlames;
-        state.Parts[body.SlotIndex].FunctionTimer = 30;
-        state.BossDoorPlmRequest = PlmHeaderId.DrawPhantoonDoorDuringBossFight;
-    }
-
-    /// <summary>Holds the body between intro flame spawns.</summary>
-    internal static void RunPhantoonStartingFlamePause(PhantoonPartState body)
-    {
-        if (!PhantoonPresentation.TickPhantoonFunctionTimer(body))
-            return;
-        body.FunctionTimer = 240;
-        body.StartingFlamesActive = true;
-        body.Function = PhantoonAiFunction.WaitForStartingFlamesToDisappear;
-    }
-
-    /// <summary>Waits for the initial flames to finish orbiting before the next phase.</summary>
-    internal static void RunPhantoonStartingFlameOrbitWait(
-        RoomEnemySlot body,
-        PhantoonEnemyState state)
-    {
-        if (!PhantoonPresentation.TickPhantoonFunctionTimer(state.Parts[body.SlotIndex]))
-            return;
-
-        state.Parts[body.SlotIndex].StartingFlamesActive = false;
-        state.SemiTransparent = true;
-        state.Parts[body.SlotIndex].Function = PhantoonAiFunction.WavyFadeIn;
-        state.Parts[state.Mouth.SlotIndex].BlendingControl = PhantoonBlendingRomData.WavyFadeInControl;
-        state.Parts[body.SlotIndex].FunctionTimer = 120;
-        state.Parts[state.Mouth.SlotIndex].WaveAmplitude = PhantoonBehavior.PhantoonIntroMaximumAmplitude;
-        state.Parts[state.Mouth.SlotIndex].WaveAmplitudeShrinking = false;
-        state.Parts[state.Eye.SlotIndex].FadeComplete = false;
-        state.MusicRequest = MusicCommand.SelectTrack(5);
-        state.Parts[state.Mouth.SlotIndex].WavyPhaseDelta = PhantoonBehavior.PhantoonWavyPhaseDelta;
-        state.Parts[state.Tentacles.SlotIndex].RequestedWaveMode = PhantoonWaveRomData.IntroMode;
-        state.Wave.Begin(PhantoonWaveRomData.IntroMode);
-    }
-
-    /// <summary>Raises intro wave amplitude and reveals the body palette.</summary>
-    internal void RunPhantoonWavyFadeIn(
-        RoomEnemySlot body,
-        PhantoonEnemyState state)
-    {
-        _presentation.AdvancePhantoonFadeIn(body, state, denominator: 12);
-        if (PhantoonPresentation.AdvancePhantoonWaveAmplitude(
-                state.Parts[state.Mouth.SlotIndex],
-                PhantoonBehavior.PhantoonIntroAmplitudeDelta,
-                PhantoonBehavior.PhantoonIntroMaximumAmplitude))
+        SpawnPhantoonStartingFlame(state, state.StartingFlames.NextFlame.Entry);
+        _audio.QueueEnemySound(PhantoonSoundDefinitions.StartingFlame, PhantoonSoundDefinitions.StartingFlamePriority);
+        state.PhaseWait.LastFor(PhantoonArenaDefinitions.StartingFlameIntervalUpdates);
+        if (state.StartingFlames.NextFlame.Following is { } next)
         {
-            state.Parts[body.SlotIndex].Function = PhantoonAiFunction.PickFirstRoundPattern;
-            state.Parts[state.Mouth.SlotIndex].BlendingControl = 1;
-            state.Parts[body.SlotIndex].FunctionTimer = 30;
+            state.StartingFlames.NextFlame = next;
             return;
         }
 
-        if (PhantoonPresentation.TickPhantoonFunctionTimer(state.Parts[body.SlotIndex]))
-            state.Parts[state.Mouth.SlotIndex].WaveAmplitudeShrinking = true;
+        state.StartingFlames.NextFlame = PhantoonStartingFlamesState.First;
+        state.Round.Damage = 0;
+        state.Phase = PhantoonPhase.WaitBeforeActivatingStartingFlames;
+        state.PhaseWait.LastFor(PhantoonArenaDefinitions.StartingFlamesActivateUpdates);
+        _passEvents.Publish(new PhantoonDoorChanged(PhantoonDoorChange.FightDoor));
     }
 
-    /// <summary>Allocates one intro flame with its chosen orbit direction.</summary>
-    internal bool SpawnPhantoonStartingFlame(RoomEnemySlot body, byte directionIndex)
+    /// <summary>Holds the body between intro flame spawns.</summary>
+    internal static void RunPhantoonStartingFlamePause(PhantoonEnemyState state)
     {
-        RoomEnemyProjectileSlot? flame = _projectiles.AllocateEnemyProjectile();
-        if (flame is null)
-            return false;
+        if (!state.PhaseWait.StepRunsOut())
+            return;
+        state.PhaseWait.LastFor(PhantoonArenaDefinitions.StartingFlamesOrbitUpdates);
+        // The intro flames orbit while he waits for them to disappear (#2560).
+        state.Phase = PhantoonPhase.WaitForStartingFlamesToDisappear;
+    }
 
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
-            flame,
-            RoomEnemyProjectileKind.PhantoonStartingFlame,
-            unchecked((ushort)(body.PaletteIndex | body.VramTilesIndex)));
-        flame.StartAnimation(new PhantoonFlameAnimation(PhantoonFlameProgram.StartingFlame));
-        flame.Position = flame.Position.WithFractionX(0).WithFractionY(0);
-        flame.Velocity = new(new SnesSignedEightEight(0), new SnesSignedEightEight(0));
-        flame.Variable0 = unchecked((byte)(directionIndex * 32));
-        PhantoonCombat.PositionPhantoonFlameAroundBody(flame, body, checked(new SnesByteAngle(unchecked((byte)((ushort)flame.Variable0)))), radius: 48);
-        flame.PreInstruction = PhantoonBehavior.PhantoonStartingFlameWaitingPreInstruction;
-        return true;
+    /// <summary>Waits for the initial flames to finish orbiting before the next phase.</summary>
+    internal void RunPhantoonStartingFlameOrbitWait(
+        PhantoonEnemyState state)
+    {
+        if (!state.PhaseWait.StepRunsOut())
+            return;
+
+        state.Translucent = true;
+        state.Phase = PhantoonPhase.WavyFadeIn;
+        state.BodyVisibilityRequest = PhantoonBodyVisibilityRequest.Show;
+        state.PhaseWait.LastFor(PhantoonArenaDefinitions.WavyFadeInUpdates);
+        state.Wave.Amplitude = PhantoonWaveDefinitions.IntroAmplitude;
+        state.Wave.AmplitudeShrinking = false;
+        state.BodyFade.Resume();
+        _audio.RequestPhantoonMusic(MusicRequest.SelectTrack(MusicTrack.KraidAndPhantoonBattle));
+        state.Wave.PhaseStep = PhantoonWaveDefinitions.PhaseStep;
+        state.BodyWave.Begin(PhantoonWaveDefinitions.IntroLength);
+    }
+
+    /// <summary>Raises intro wave amplitude and reveals the body colours.</summary>
+    internal void RunPhantoonWavyFadeIn(
+        RoomEnemyPlace body,
+        PhantoonEnemyState state)
+    {
+        _presentation.AdvancePhantoonFadeIn(body, state, steps: PhantoonColorDefinitions.BodyFadeSteps);
+        if (PhantoonPresentation.AdvancePhantoonWaveAmplitude(
+                state.Wave,
+                PhantoonWaveDefinitions.IntroAmplitudeChange,
+                PhantoonWaveDefinitions.IntroAmplitude))
+        {
+            state.Phase = PhantoonPhase.PickFirstRoundPattern;
+            state.BodyVisibilityRequest = PhantoonBodyVisibilityRequest.Show;
+            state.PhaseWait.LastFor(PhantoonArenaDefinitions.FirstRoundPickUpdates);
+            return;
+        }
+
+        if (state.PhaseWait.StepRunsOut())
+            state.Wave.AmplitudeShrinking = true;
+    }
+
+    /// <summary>Allocates one intro flame at its place on the circle round the body; with no free place, none appears.</summary>
+    /// <param name="phantoon">The encounter, whose body the flame circles.</param>
+    /// <param name="start">The flame's starting angle round the body.</param>
+    private void SpawnPhantoonStartingFlame(PhantoonEnemyState phantoon, TrigonometryAngle start)
+    {
+        RoomEnemyPlace body = phantoon.Body;
+        EnemyProjectile? flame = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.PhantoonStartingFlame, _combat.StartingFlame, SpriteGraphics.SpawnedBy(phantoon.BodyOccupant, body.Shading));
+        if (flame is null)
+            return;
+
+        flame.StartAnimation(new PhantoonFlameAnimation(_combat.StartingFlame, PhantoonFlameSegment.StartingFlame));
+        flame.Position = flame.Position.WithoutFractions();
+        flame.Velocity = PixelVelocity<RoomPixels>.Zero;
+        var orbit = new PhantoonOrbitingFlameState(phantoon, start);
+        _combat.StartingFlame.Orbits.Start(flame, orbit);
+        PhantoonCombat.PositionPhantoonFlameAroundBody(flame, body, orbit.Angle, radius: PhantoonFlameMotionDefinitions.IntroCircleRadius);
+        flame.StartMotion(_combat.StartingFlame.IntroWaiting);
     }
 }

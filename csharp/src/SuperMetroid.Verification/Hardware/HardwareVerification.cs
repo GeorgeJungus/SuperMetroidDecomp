@@ -1,3 +1,8 @@
+using SuperMetroid.AssetExtraction.Progression;
+using SuperMetroid.TestSupport.MovieReplay;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.Core.Hud;
 using static SuperMetroid.Verification.Frontend.Recording.ControllerInputRecordingVerification;
 using static SuperMetroid.Verification.Hardware.DmaSourceRoutingVerification;
 using static SuperMetroid.Verification.Areas.Escape.EscapeTimerFloorVerification;
@@ -11,13 +16,11 @@ using static SuperMetroid.Verification.Hardware.ImportedSpritemapsVerification;
 using static SuperMetroid.Verification.Frontend.Map.MapSpritesVerification;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
-using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
-using SuperMetroid.TestSupport.VerificationOracles;
 using SuperMetroid.Core.Gameplay;
 namespace SuperMetroid.Verification.Hardware;
 
@@ -36,7 +39,7 @@ internal static void VerifyRandomNumberGeneratorExhaustively()
 {
     for (int seed = ushort.MinValue; seed <= ushort.MaxValue; seed++)
     {
-        var state = new Bank80SystemState();
+        var state = new SharedGameState(new SharedRandom());
         state.SetRandomNumber((ushort)seed);
         ushort expected = ReferenceNextRandom((ushort)seed);
         int actual = state.NextRandom();
@@ -59,7 +62,7 @@ internal static void VerifyKnownRandomSequence()
         0xe0f2, 0x65cb, 0xfe08, 0xf739,
     ];
 
-    var state = new Bank80SystemState();
+    var state = new SharedGameState(new SharedRandom());
     int[] actual = Enumerable.Range(0, expected.Length)
         .Select(_ => state.NextRandom())
         .ToArray();
@@ -69,114 +72,54 @@ internal static void VerifyKnownRandomSequence()
 }
 
 /// <summary>
-/// Recreates a press-and-hold timeline with the pause-screen reset value of three. The new
-/// press is excluded on frame zero, the changed held value reloads on frame one, and four
-/// further stable calls count 3,2,1,0,$FFFF before activation.
-/// </summary>
-internal static void VerifyTimedHeldInputTimeline()
-{
-    const SnesButton button = SnesButton.A;
-    var state = new Bank80SystemState();
-
-    // Frame 0: the button is new, so TRB removes it from the held-only sample.
-    state.UpdateHeldInput(timerReset: 3, controllerInput: button, controllerNewInput: button);
-    AssertEqual(SnesButton.None, state.TimedHeldInput, "new press is not held input");
-
-    // Frame 1: held-only input changes from zero to the button and reloads the timer.
-    state.UpdateHeldInput(3, button, 0);
-    AssertEqual(3, state.TimedHeldInputTimer.RawValue, "changed input reloads timer");
-    AssertEqual(SnesButton.None, state.TimedHeldInput, "changed input stays suppressed");
-
-    // Frames 2-4: DEC yields 2, 1, and 0. BPL keeps taking the suppression path.
-    for (ushort expectedTimer = 2; ; expectedTimer--)
-    {
-        state.UpdateHeldInput(3, button, 0);
-        AssertEqual(expectedTimer, state.TimedHeldInputTimer.RawValue, "stable-input countdown");
-        AssertEqual(SnesButton.None, state.TimedHeldInput, "countdown suppression");
-        if (expectedTimer == 0)
-            break;
-    }
-
-    // Frame 5: zero wraps to $FFFF, which is negative to BPL, and activates the button.
-    state.UpdateHeldInput(3, button, 0);
-    AssertEqual(0, state.TimedHeldInputTimer.RawValue, "expired timer is pinned to zero");
-    AssertEqual(button, state.TimedHeldInput, "held input activates after underflow");
-    AssertEqual(button, state.NewlyTimedHeldInput, "activation creates a rising-edge pulse");
-
-    // Frame 6: the active input remains present, while its rising-edge output clears.
-    state.UpdateHeldInput(3, button, 0);
-    AssertEqual(button, state.TimedHeldInput, "stable expired input remains active");
-    AssertEqual(SnesButton.None, state.NewlyTimedHeldInput, "rising-edge pulse lasts one update");
-
-    // Releasing changes the held sample, reloads the timer, and suppresses the output.
-    state.UpdateHeldInput(3, 0, 0);
-    AssertEqual(3, state.TimedHeldInputTimer.RawValue, "release reloads timer");
-    AssertEqual(SnesButton.None, state.TimedHeldInput, "release clears filtered input");
-    AssertEqual(SnesButton.None, state.NewlyTimedHeldInput, "release is not a new held press");
-
-    Console.WriteLine("  Input: delayed-held timeline and edge pulse agree.");
-}
-
-/// <summary>
-/// Exercises every allocated event bit and verifies its exact containing byte. This catches
-/// swapped shift/index operations as well as clear-mask width errors.
+/// Exercises every story event: each is set and cleared on its own, without touching another (#1475, #1553).
 /// </summary>
 internal static void VerifyEventBitfield()
 {
-    var state = new Bank80SystemState();
-    for (int eventNumber = 0; eventNumber < Bank80SystemState.EventByteCount * 8; eventNumber++)
+    var state = new SharedGameState(new SharedRandom());
+    ProgressSet<StoryEvent> events = state.Progress.Events;
+    foreach (StoryEvent storyEvent in Enum.GetValues<StoryEvent>())
     {
-        state.SetEventRaw(eventNumber);
-        AssertTrue(state.HasEventRaw(eventNumber), $"event ${eventNumber:X2} set");
-
-        int expectedByteIndex = eventNumber >> 3;
-        byte expectedMask = (byte)(1 << (eventNumber & 7));
-        AssertEqual(expectedMask, state.GetEventByteRaw(expectedByteIndex), $"event ${eventNumber:X2} byte/mask");
-
-        state.ClearEventRaw(eventNumber);
-        AssertTrue(!state.HasEventRaw(eventNumber), $"event ${eventNumber:X2} clear");
-        AssertEqual(0, state.GetEventByteRaw(expectedByteIndex), $"event ${eventNumber:X2} cleared byte");
+        events.Add(storyEvent);
+        AssertTrue(events.Contains(storyEvent), $"event {storyEvent} set");
+        AssertTrue(events.Members.SequenceEqual([storyEvent]), $"event {storyEvent} alone");
+        events.Remove(storyEvent);
+        AssertTrue(!events.Contains(storyEvent), $"event {storyEvent} clear");
     }
 
-    AssertThrows<ArgumentOutOfRangeException>(() => state.SetEventRaw(-1), "negative raw event rejected");
-    AssertThrows<ArgumentOutOfRangeException>(() => state.SetEventRaw(64), "raw event past allocation rejected");
     AssertThrows<ArgumentOutOfRangeException>(
-        () => state.SetEvent((EventNumber)0x3f),
+        () => state.SetEvent((StoryEvent)(-1)),
         "unnamed event rejected by named API");
-    state.SetEvent(EventNumber.TourianUnlocked);
-    AssertTrue(state.HasEvent(EventNumber.TourianUnlocked), "named retail event set");
-    state.ClearEvent(EventNumber.TourianUnlocked);
-    Console.WriteLine("  Events: all 64 allocated bits set, map, and clear correctly.");
+    state.SetEvent(StoryEvent.TourianUnlocked);
+    AssertTrue(state.HasEvent(StoryEvent.TourianUnlocked), "named retail event set");
+    state.ClearEvent(StoryEvent.TourianUnlocked);
+    Console.WriteLine("  Events: every story event sets and clears on its own.");
 }
 
 /// <summary>
-/// Verifies that boss masks combine independently in all eight area bytes.
+/// Verifies that boss flags combine independently in all seven areas.
 /// </summary>
 internal static void VerifyBossBitfield()
 {
-    var state = new Bank80SystemState();
-    for (int area = 0; area < Bank80SystemState.AreaCount; area++)
+    var state = new SharedGameState(new SharedRandom());
+    for (int area = 0; area < SuperMetroid.AssetExtraction.Progression.AreaNumberCodec.Count; area++)
     {
-        state.SetBossBits(area, BossBits.AreaBoss | BossBits.AreaTorizo);
-        AssertTrue(state.HasAnyBossBits(area, BossBits.AreaBoss), $"area {area} boss bit");
-        AssertTrue(!state.HasAnyBossBits(area, BossBits.AreaMiniBoss), $"area {area} mini-boss remains clear");
-        AssertEqual(BossBits.AreaBoss | BossBits.AreaTorizo, state.GetBossBits(area),
+        state.RecordBossesDefeated(area, DefeatedBosses.AreaBoss | DefeatedBosses.AreaTorizo);
+        AssertTrue(state.HasDefeatedAnyOf(area, DefeatedBosses.AreaBoss), $"area {area} boss bit");
+        AssertTrue(!state.HasDefeatedAnyOf(area, DefeatedBosses.AreaMiniBoss), $"area {area} mini-boss remains clear");
+        AssertEqual(DefeatedBosses.AreaBoss | DefeatedBosses.AreaTorizo, state.BossesDefeatedIn(area),
             $"area {area} typed combined mask");
-        AssertEqual(0x05, state.GetBossBitsRaw(area), $"area {area} combined raw mask");
 
-        state.ClearBossBits(area, BossBits.AreaTorizo);
-        AssertEqual(0x01, state.GetBossBitsRaw(area), $"area {area} selective clear");
+        state.ForgetBossesDefeated(area, DefeatedBosses.AreaTorizo);
+        AssertEqual(DefeatedBosses.AreaBoss, state.BossesDefeatedIn(area), $"area {area} selective clear");
     }
 
-    AssertThrows<ArgumentOutOfRangeException>(() => state.SetBossBits(-1, BossBits.AreaBoss), "negative area rejected");
-    AssertThrows<ArgumentOutOfRangeException>(() => state.SetBossBits(8, BossBits.AreaBoss), "area past allocation rejected");
-    AssertThrows<ArgumentOutOfRangeException>(
-        () => state.SetBossBits(0, (BossBits)0x80),
-        "unnamed boss bit rejected by typed API");
-    AssertThrows<ArgumentOutOfRangeException>(
-        () => BossBitMasksConstants.FromCartridge(0x80, "constructed selector"),
+    AssertThrows<ArgumentOutOfRangeException>(() => state.RecordBossesDefeated(-1, DefeatedBosses.AreaBoss), "negative area rejected");
+    AssertThrows<ArgumentOutOfRangeException>(() => state.RecordBossesDefeated(SuperMetroid.AssetExtraction.Progression.AreaNumberCodec.Count, DefeatedBosses.AreaBoss), "area past the game's rejected");
+    AssertThrows<InvalidDataException>(
+        () => BossMaskCodec.Decode(0x80, "constructed selector"),
         "unnamed cartridge boss mask rejected");
-    Console.WriteLine("  Boss state: all eight area bytes preserve independent masks.");
+    Console.WriteLine("  Boss state: all seven areas keep independent flags.");
 }
 
 /// <summary>
@@ -192,7 +135,7 @@ internal static void VerifyMultiplicationExhaustively()
         for (int left = ushort.MinValue; left <= ushort.MaxValue; left++)
         {
             uint expected = (uint)left * right;
-            uint actual = Bank80SystemState.Multiply16By16((ushort)left, right);
+            uint actual = SharedGameState.Multiply16By16((ushort)left, right);
             AssertEqual(expected, actual, $"multiply ${left:X4} by ${right:X4}");
         }
     }
@@ -204,8 +147,6 @@ internal static void VerifyMultiplicationExhaustively()
 /// Verifies both VMAIN modes used by the queue, packed-tail accounting, ordered overwrite behavior, the drain's
 /// refusal of a native-source record no installed artwork resolves, and the NMI consumer's unconditional queue reset.
 /// </summary>
-[PpuLayoutBoundary("exact hardware test: checks native VRAM words")]
-[CpuBusBoundary("exact bus test: a full DAS-zero channel DMA's A-bus source reads that wrap within WRAM bank $7E")]
 internal static void VerifyVramWriteQueue()
 {
     var vram = new SnesVram();
@@ -286,161 +227,125 @@ internal static void VerifyVramWriteQueue()
 }
 
 /// <summary>
-/// Checks every valid two-digit BCD input against ordinary decimal subtraction for the two
-/// correction values the ROM table uses.
-/// </summary>
-internal static void VerifyEscapeTimerBcd()
-{
-    for (int decimalValue = 0; decimalValue <= 99; decimalValue++)
-    {
-        byte packed = PackBcd(decimalValue);
-        for (byte decrement = 1; decrement <= 2; decrement++)
-        {
-            byte actual = new PackedBcd(packed).Subtract(new PackedBcd(decrement), out bool actualBorrow).Raw;
-            int decimalResult = decimalValue - decrement;
-            bool expectedBorrow = decimalResult < 0;
-            if (expectedBorrow)
-                decimalResult += 100;
-
-            AssertEqual(PackBcd(decimalResult), actual, $"BCD {decimalValue:D2} - {decrement}");
-            AssertEqual(expectedBorrow, actualBorrow, $"BCD borrow {decimalValue:D2} - {decrement}");
-        }
-    }
-
-    Console.WriteLine("  Timer: all valid BCD decrements and borrows agree.");
-}
-
-/// <summary>
-/// Walks the Ceres timer from request through all animation phases, then isolates second,
-/// minute, expiration, correction-table, and Mother Brain initialization boundaries.
+/// Walks the Ceres timer from request through all its phases, then isolates the second, minute, expiry and Mother Brain
+/// start boundaries of its centisecond countdown.
 /// </summary>
 internal static void VerifyEscapeTimerStateMachine()
 {
     var timer = new EscapeTimer();
     timer.RequestCeresStart();
-    AssertTrue(!timer.Process(0), "Ceres initialization does not report expiration");
-    AssertEqual(EscapeTimerState.InitialDelay, timer.State, "Ceres enters initial delay");
-    AssertEqual(0x01, timer.Minutes.Raw, "Ceres starts at one minute");
-    AssertEqual(0x8000, timer.Position.X, "timer starts at X $80.00");
-    AssertEqual(0x8000, timer.Position.Y, "timer starts at Y $80.00");
+    AssertTrue(!timer.Process(0, holdAtOneSecond: false), "Ceres initialization does not report expiration");
+    AssertEqual(EscapeTimerPhase.InitialDelay, timer.Phase, "Ceres enters initial delay");
+    AssertEqual(EscapeTimerClock.Time(1, 0, 0), timer.RemainingCentiseconds, "Ceres starts at one minute");
+    FixedVector<ScreenPixels> centre = FixedVector<ScreenPixels>.FromWholePixels(Offset16<ScreenPixels>.Of(128, 128));
+    AssertEqual(centre, timer.Position, "timer starts at the screen centre, pixel 128 on each axis with no fraction");
 
-    // State 3 increments the low X byte from $00 through $10 without decrementing time.
-    for (ushort frame = 1; frame <= 16; frame++)
-        AssertTrue(!timer.Process(frame), $"initial-delay frame {frame}");
-    AssertEqual(EscapeTimerState.RunningMovementDelayed, timer.State, "initial delay advances at counter $10");
-    AssertEqual(0x8010, timer.Position.X, "X subpixel byte contains delay counter $10");
-    AssertEqual(0x00, timer.Seconds.Raw, "initial delay did not decrement seconds");
+    // The initial delay lasts sixteen updates and never counts down.
+    for (int frame = 1; frame < 16; frame++)
+        AssertTrue(!timer.Process(frame, holdAtOneSecond: false), $"initial-delay frame {frame}");
+    AssertEqual(EscapeTimerPhase.InitialDelay, timer.Phase, "the initial delay holds through its fifteenth update");
+    AssertTrue(!timer.Process(16, holdAtOneSecond: false), "initial-delay frame 16");
+    AssertEqual(EscapeTimerPhase.CountingAtCentre, timer.Phase, "the initial delay ends on its sixteenth update");
+    AssertEqual(EscapeTimerClock.Time(1, 0, 0), timer.RemainingCentiseconds, "the initial delay did not count down");
+    AssertEqual(centre, timer.Position, "the timer waits at the centre");
 
-    // State 4 continues the same aliased counter to $60, then zeroes only its low byte.
-    for (ushort frame = 17; frame <= 96; frame++)
-        timer.Process(frame);
-    AssertEqual(EscapeTimerState.RunningMovingIntoPlace, timer.State, "movement delay advances at counter $60");
-    AssertEqual(0x8000, timer.Position.X, "movement transition clears X fraction only");
+    // Counting at the centre continues until the ninety-sixth update since the start.
+    for (int frame = 17; frame < 96; frame++)
+        timer.Process(frame, holdAtOneSecond: false);
+    AssertEqual(EscapeTimerPhase.CountingAtCentre, timer.Phase, "the centre delay holds through the ninety-fifth update");
+    timer.Process(96, holdAtOneSecond: false);
+    AssertEqual(EscapeTimerPhase.MovingIntoPlace, timer.Phase, "the centre delay ends on the ninety-sixth update");
+    AssertEqual(centre, timer.Position, "the timer leaves the centre from pixel 128 with no fraction");
 
-    // X reaches its clamp in 106 frames; Y requires 107, so the state advances on 107.
-    for (ushort frame = 97; frame <= 203; frame++)
-        timer.Process(frame);
-    AssertEqual(EscapeTimerState.RunningInPlace, timer.State, "timer reaches stationary running state");
-    AssertEqual(0xdc00, timer.Position.X, "timer X clamps at pixel 220");
-    AssertEqual(0x3000, timer.Position.Y, "timer Y clamps at pixel 48");
+    // X reaches its clamp in 106 frames; Y requires 107, so the phase advances on 107.
+    // Each update moves it 224/256 of a pixel right and 193/256 up, the fractions kept between updates.
+    timer.Process(97, holdAtOneSecond: false);
+    AssertEqual(new FixedVector<ScreenPixels>(SignedSixteenSixteen.FromParts(128, 224 << 8), SignedSixteenSixteen.FromParts(127, 63 << 8)), timer.Position,
+        "the first slide update keeps 224/256 of a pixel right and 63/256 above row 127");
+    AssertEqual(new Offset16<ScreenPixels>(128, 127), timer.ScreenPlace, "the timer is drawn from the slide's whole pixels");
+    for (int frame = 98; frame <= 203; frame++)
+        timer.Process(frame, holdAtOneSecond: false);
+    AssertEqual(EscapeTimerPhase.InPlace, timer.Phase, "timer reaches its corner");
+    AssertEqual(FixedVector<ScreenPixels>.FromWholePixels(Offset16<ScreenPixels>.Of(220, 48)), timer.Position,
+        "timer clamps at column 220 and row 48 with no fraction");
 
-    var borrowSecond = CreateRunningTimer(0x00, 0x01, 0x00);
-    AssertTrue(!borrowSecond.Process(1), "00:01.00 remains nonzero after decrement");
-    AssertEqual(0x00, borrowSecond.Seconds.Raw, "centisecond borrow decrements seconds");
-    AssertEqual(0x98, borrowSecond.Centiseconds.Raw, "table value two wraps centiseconds to 98");
+    var borrowSecond = CreateRunningTimer(EscapeTimerClock.Time(0, 1, 0));
+    AssertTrue(!borrowSecond.Process(1, holdAtOneSecond: false), "00:01.00 remains nonzero after a step");
+    AssertEqual(global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Escape.EscapeTimeReadout>([typeof(int), typeof(int), typeof(int)], new object?[] { 0, 0, 98 }), borrowSecond.Readout, "a two-centisecond step from one second shows 00:00.98");
 
-    var borrowMinute = CreateRunningTimer(0x01, 0x00, 0x00);
-    AssertTrue(!borrowMinute.Process(0), "01:00.00 remains nonzero after decrement");
-    AssertEqual(0x00, borrowMinute.Minutes.Raw, "second borrow decrements minutes");
-    AssertEqual(0x59, borrowMinute.Seconds.Raw, "minute borrow reloads seconds to 59");
-    AssertEqual(0x99, borrowMinute.Centiseconds.Raw, "table value one wraps centiseconds to 99");
+    var borrowMinute = CreateRunningTimer(EscapeTimerClock.Time(1, 0, 0));
+    AssertTrue(!borrowMinute.Process(0, holdAtOneSecond: false), "01:00.00 remains nonzero after a step");
+    AssertEqual(global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Escape.EscapeTimeReadout>([typeof(int), typeof(int), typeof(int)], new object?[] { 0, 59, 99 }), borrowMinute.Readout, "a one-centisecond step from one minute shows 00:59.99");
 
-    var expiration = CreateRunningTimer(0x00, 0x00, 0x01);
-    AssertTrue(expiration.Process(0), "00:00.01 expires on a decrement of one");
-    AssertEqual(0, expiration.Centiseconds.Raw, "expiration saturates centiseconds");
+    var expiration = CreateRunningTimer(EscapeTimerClock.Time(0, 0, 1));
+    AssertTrue(expiration.Process(0, holdAtOneSecond: false), "00:00.01 expires on a step of one");
+    AssertEqual(0, expiration.RemainingCentiseconds, "expiry leaves no time");
 
-    var underflow = CreateRunningTimer(0x00, 0x00, 0x00);
-    AssertTrue(underflow.Process(1), "zero timer remains expired after attempted decrement");
-    AssertEqual(0, underflow.Minutes.Raw, "underflow saturates minutes");
-    AssertEqual(0, underflow.Seconds.Raw, "underflow saturates seconds");
-    AssertEqual(0, underflow.Centiseconds.Raw, "underflow saturates centiseconds");
+    var underflow = CreateRunningTimer(0);
+    AssertTrue(underflow.Process(1, holdAtOneSecond: false), "zero timer remains expired after a further step");
+    AssertEqual(0, underflow.RemainingCentiseconds, "counting below zero stops at zero");
 
     var motherBrain = new EscapeTimer();
     motherBrain.RequestMotherBrainStart();
-    motherBrain.Process(0);
-    AssertEqual(0x03, motherBrain.Minutes.Raw, "Mother Brain starts at three minutes");
-    AssertTrue(motherBrain.IsActive && motherBrain.State == EscapeTimerState.InitialDelay, "a started timer runs from its initial delay");
+    motherBrain.Process(0, holdAtOneSecond: false);
+    AssertEqual(EscapeTimerClock.Time(3, 0, 0), motherBrain.RemainingCentiseconds, "Mother Brain starts at three minutes");
+    AssertTrue(motherBrain.IsActive && motherBrain.Phase == EscapeTimerPhase.InitialDelay, "a started timer runs from its initial delay");
 
-    Console.WriteLine("  Timer: initialization, animation, BCD borrow, and expiration agree.");
+    Console.WriteLine("  Timer: initialization, animation, countdown steps, and expiration agree.");
 }
 
-/// <summary>Reaches the timer's running state through its real startup path before setting BCD time.</summary>
-static EscapeTimer CreateRunningTimer(byte minutes, byte seconds, byte centiseconds)
+/// <summary>Reaches the timer's in-place phase through its real startup path before setting its remaining time.</summary>
+static EscapeTimer CreateRunningTimer(int remainingCentiseconds)
 {
-    // Advancing the startup path is preferable to adding a production-only raw status
-    // setter: this fixture reaches the real state-$8006 path exactly as gameplay does.
     var timer = new EscapeTimer();
     timer.RequestCeresStart();
-    timer.Process(0);
-    for (ushort frame = 1; timer.State != EscapeTimerState.RunningInPlace; frame++)
-        timer.Process(frame);
-    timer.SetTime(new PackedBcd(minutes), new PackedBcd(seconds), new PackedBcd(centiseconds));
+    timer.Process(0, holdAtOneSecond: false);
+    for (int frame = 1; timer.Phase != EscapeTimerPhase.InPlace; frame++)
+        timer.Process(frame, holdAtOneSecond: false);
+    timer.SetRemaining(remainingCentiseconds);
     return timer;
 }
 
-/// <summary>Packs a decimal value into the two-digit BCD form used by the escape timer.</summary>
-static byte PackBcd(int decimalValue) => (byte)(((decimalValue / 10) << 4) | (decimalValue % 10));
-
 /// <summary>
-/// Exercises rising edges, releases, multi-frame holds, and the otherwise-unused repeat
-/// path from the NMI controller routine.
+/// Exercises rising edges, releases and multi-frame holds.
 /// </summary>
 internal static void VerifyControllerInputLatch()
 {
-    SnesButton button = SnesButton.A;
-    var input = new ControllerInputState(initialRepeatDelay: 2, subsequentRepeatDelay: 1);
+    ControllerButton button = ControllerButton.A;
+    var input = new ControllerInputState();
 
     input.Latch(button);
     AssertEqual(button, input.Current, "controller current on first press");
     AssertEqual(button, input.NewlyPressed, "controller rising edge on first press");
-    AssertEqual(button, input.NewlyPressedWithRepeat, "repeat output includes real first press");
-    AssertEqual(2, input.RepeatTimer.RawValue, "first press loads initial repeat delay");
 
     input.Latch(button);
-    AssertEqual(SnesButton.None, input.NewlyPressed, "stable hold has no new edge");
-    AssertEqual(SnesButton.None, input.NewlyPressedWithRepeat, "first held frame has no repeat");
-    AssertEqual(1, input.RepeatTimer.RawValue, "held input decrements repeat timer");
-
-    input.Latch(button);
-    AssertEqual(button, input.NewlyPressedWithRepeat, "repeat timer zero emits held input");
-    AssertEqual(1, input.RepeatTimer.RawValue, "repeat pulse loads subsequent delay");
+    AssertEqual(ControllerButton.None, input.NewlyPressed, "stable hold has no new edge");
 
     input.Latch(0);
-    AssertEqual(SnesButton.None, input.NewlyPressed, "release is not a rising edge");
-    AssertEqual(2, input.RepeatTimer.RawValue, "release reloads initial repeat delay");
+    AssertEqual(ControllerButton.None, input.NewlyPressed, "release is not a rising edge");
 
     // Direction-sensitive enemy AI masks only the horizontal pair, so unrelated face
     // buttons must not prevent an exact-Right decision while Left+Right must.
     var directional = new ControllerInputState();
-    directional.Latch((SnesButton.Right | SnesButton.A));
+    directional.Latch((ControllerButton.Right | ControllerButton.A));
     AssertEqual(
-        SnesButton.Right | SnesButton.A,
+        ControllerButton.Right | ControllerButton.A,
         directional.NewlyPressed,
         "typed newly-pressed view preserves every rising edge in a chord");
     AssertTrue(
-        (directional.CurrentButtons & SnesButtons.HorizontalDirections) == SnesButton.Right,
+        (directional.CurrentButtons & ControllerButtonsConstants.HorizontalDirections) == ControllerButton.Right,
         "exact-Right comparison ignores unrelated action buttons");
-    directional.Latch((SnesButton.Right | SnesButton.Left | SnesButton.A));
+    directional.Latch((ControllerButton.Right | ControllerButton.Left | ControllerButton.A));
     AssertTrue(
-        (directional.CurrentButtons & SnesButtons.HorizontalDirections) != SnesButton.Right,
+        (directional.CurrentButtons & ControllerButtonsConstants.HorizontalDirections) != ControllerButton.Right,
         "exact-Right comparison rejects opposed horizontal input");
-    AssertEqual(SnesButton.Left, directional.NewlyPressed,
+    AssertEqual(ControllerButton.Left, directional.NewlyPressed,
         "typed newly-pressed view reports only the added direction");
 
     // A real SNES controller cannot close both contacts, but adapter/SMV words can. The
     // cartridge latches that raw chord without normalizing it to neutral. Added directions
     // remain independent rising edges, which is observable in L+R movement techniques.
-    SnesButton opposedDirections = (SnesButton.Left | SnesButton.Right);
+    ControllerButton opposedDirections = (ControllerButton.Left | ControllerButton.Right);
     var simultaneous = new ControllerInputState();
     simultaneous.Latch(opposedDirections);
     AssertEqual(opposedDirections, simultaneous.Current,
@@ -448,22 +353,22 @@ internal static void VerifyControllerInputLatch()
     AssertEqual(opposedDirections, simultaneous.NewlyPressed,
         "simultaneous first press publishes both direction edges");
     simultaneous.Latch(opposedDirections);
-    AssertEqual(SnesButton.None, simultaneous.NewlyPressed,
+    AssertEqual(ControllerButton.None, simultaneous.NewlyPressed,
         "stable simultaneous directions do not repeat as new input");
-    simultaneous.Latch((opposedDirections | SnesButton.Up));
-    AssertEqual(SnesButton.Up, simultaneous.NewlyPressed,
+    simultaneous.Latch((opposedDirections | ControllerButton.Up));
+    AssertEqual(ControllerButton.Up, simultaneous.NewlyPressed,
         "elevator direction remains a new edge while Left+Right stays held");
 
     var leftThenBoth = new ControllerInputState();
-    leftThenBoth.Latch(SnesButton.Left);
+    leftThenBoth.Latch(ControllerButton.Left);
     leftThenBoth.Latch(opposedDirections);
-    AssertEqual(SnesButton.Right, leftThenBoth.NewlyPressed,
+    AssertEqual(ControllerButton.Right, leftThenBoth.NewlyPressed,
         "adding Right to held Left publishes only the Right edge");
 
     var rightThenBoth = new ControllerInputState();
-    rightThenBoth.Latch(SnesButton.Right);
+    rightThenBoth.Latch(ControllerButton.Right);
     rightThenBoth.Latch(opposedDirections);
-    AssertEqual(SnesButton.Left, rightThenBoth.NewlyPressed,
+    AssertEqual(ControllerButton.Left, rightThenBoth.NewlyPressed,
         "adding Left to held Right publishes only the Left edge");
 
     Console.WriteLine("  Input: NMI latch, rising edges, and repeat countdown agree.");
@@ -473,10 +378,9 @@ internal static void VerifyControllerInputLatch()
 /// Confirms the integrated frame seam preserves NMI ordering, accepted/lagged counters,
 /// controller latching, VRAM draining, and timer dispatch.
 /// </summary>
-[PpuLayoutBoundary("exact hardware test: checks native VRAM words")]
 internal static void VerifyFrameRuntime()
 {
-    var infiniteAmmoSamus = new SamusState
+    var infiniteAmmoSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
     {
         Missiles = 1,
         MaxMissiles = 5,
@@ -485,8 +389,8 @@ internal static void VerifyFrameRuntime()
         PowerBombs = 0,
         MaxPowerBombs = 0,
     };
-    HostInfiniteAmmoFrameGuard ammoGuard =
-        HostInfiniteAmmoFrameGuard.Begin(enabled: true, infiniteAmmoSamus);
+    AmmoLoanGuard ammoGuard =
+        AmmoLoanGuard.Begin(enabled: true, infiniteAmmoSamus);
     AssertEqual(2, infiniteAmmoSamus.Missiles,
         "infinite ammo lends a frame-local final missile");
     AssertEqual(1, infiniteAmmoSamus.SuperMissiles,
@@ -497,73 +401,65 @@ internal static void VerifyFrameRuntime()
     // Consume the lent missile exactly as the cartridge firing routine does. Completion
     // must keep it at one instead of allowing the native zero-ammo auto-cancel branch.
     infiniteAmmoSamus.Missiles--;
-    ammoGuard.Complete(infiniteAmmoSamus);
+    ammoGuard.Complete();
     AssertEqual(1, infiniteAmmoSamus.Missiles,
         "infinite ammo preserves selection after the final missile");
     AssertEqual(1, infiniteAmmoSamus.SuperMissiles,
         "infinite ammo retains the unlocked one-unit floor");
     AssertEqual(0, infiniteAmmoSamus.PowerBombs,
         "infinite ammo leaves locked ammunition at zero");
-    ammoGuard.Complete(infiniteAmmoSamus);
+    ammoGuard.Complete();
     AssertEqual(1, infiniteAmmoSamus.Missiles,
         "repeated frame-exit reconciliation cannot remove the one-unit floor");
 
-    var pickupDuringLoan = new SamusState { Missiles = 1, MaxMissiles = 5 };
-    HostInfiniteAmmoFrameGuard pickupGuard =
-        HostInfiniteAmmoFrameGuard.Begin(enabled: true, pickupDuringLoan);
+    var pickupDuringLoan = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Missiles = 1, MaxMissiles = 5 };
+    AmmoLoanGuard pickupGuard =
+        AmmoLoanGuard.Begin(enabled: true, pickupDuringLoan);
     pickupDuringLoan.Missiles += 2;
-    pickupGuard.Complete(pickupDuringLoan);
-    pickupGuard.Complete(pickupDuringLoan);
+    pickupGuard.Complete();
+    pickupGuard.Complete();
     AssertEqual(3, pickupDuringLoan.Missiles,
         "idempotent loan reconciliation preserves ammunition collected during the frame");
 
     var runtime = CreateRetailRuntimeFixture();
-    // Gameplay frames run in a loaded room; its queued transfers drain ahead of this one.
+    // Gameplay frames run in a loaded room, entered after the HUD initializes as new-game setup does.
+    runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
     runtime.RoomLoader.InitializeStartingCeresRoom();
-    runtime.VramWrites.EnqueueWords(2, 0x7e1234, [0xfeca], VramDmaDestination.FromNative(0x0020));
+    runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
     runtime.EscapeTimer.RequestCeresStart();
 
-    // `$89:ACC3` writes Mode 7 shadow registers during room main. They must become visible
-    // only when an accepted NMI reaches `$80:95A7`, at the same boundary as displayed OAM.
-    var firstMode7 = new SamusMode7Transform(0x00f0, 0x0010, -0x0010, new Position16<RoomPixels>(0x0080, 0x03f0));
-    runtime.Display.ActiveSamusMode7Transform = firstMode7;
+    // The shaft's room main tilts its floor during the main loop. The tilt must become visible
+    // only at an accepted frame boundary, the same boundary as the displayed sprites.
+    var firstMode7 = new TurningFloorTransform(0.0625, new Position16<RoomPixels>(128, 1008));
+    runtime.Display.ActiveTurningFloor = firstMode7;
 
-    runtime.StepFrame(SnesButton.Start);
+    runtime.StepFrame(ControllerButton.Start);
     AssertEqual(1, runtime.Clock.Counter, "first accepted runtime frame");
-    AssertEqual(SnesButton.Start, runtime.Controller1.NewlyPressed, "runtime latches controller before logic");
-    AssertEqual(EscapeTimerState.InitialDelay, runtime.EscapeTimer.State, "runtime dispatches timer after NMI");
-    AssertEqual(0xca, runtime.Vram.ReadByte(0x40), "runtime NMI drains VRAM low byte");
-    AssertEqual(0xfe, runtime.Vram.ReadByte(0x41), "runtime NMI drains VRAM high byte");
-    AssertEqual(0, runtime.VramWrites.TailInBytes, "runtime NMI clears VRAM queue");
-    AssertEqual(firstMode7, runtime.Display.DisplayedSamusMode7Transform,
-        "accepted NMI publishes Mode 7 shadow registers");
+    AssertEqual(GameplayAction.Start, runtime.PlayerActions.NewlyPressed, "runtime latches controller before logic");
+    AssertEqual(EscapeTimerPhase.InitialDelay, runtime.EscapeTimer.Phase, "runtime dispatches timer after NMI");
+    AssertEqual(CeresPerspectiveFloors.ElevatorShaft(firstMode7, runtime.Display.DisplayedGameplayScrolls.ForegroundScroll),
+        runtime.Display.DisplayedPerspectiveFloor, "the accepted frame shows the shaft's transform");
 
-    var secondMode7 = new SamusMode7Transform(0x00e0, 0x0020, -0x0020, new Position16<RoomPixels>(0x0080, 0x03f0));
-    runtime.Display.ActiveSamusMode7Transform = secondMode7;
-    runtime.StepFrame(SnesButton.Start);
-    AssertEqual(SnesButton.None, runtime.Controller1.NewlyPressed, "second runtime frame sees stable hold");
+    var secondMode7 = new TurningFloorTransform(0.125, new Position16<RoomPixels>(128, 1008));
+    runtime.Display.ActiveTurningFloor = secondMode7;
+    runtime.StepFrame(ControllerButton.Start);
+    AssertEqual(GameplayAction.None, runtime.PlayerActions.NewlyPressed, "second runtime frame sees stable hold");
     AssertEqual(2, runtime.Clock.Counter, "accepted NMI counter advances twice");
-    AssertEqual((ulong)2, runtime.FrameBoundary.CompletedGameplayAudioPublication,
-        "complete gameplay passes publish distinct audio generations");
-    AssertEqual(secondMode7, runtime.Display.DisplayedSamusMode7Transform,
-        "following accepted NMI publishes the changed Mode 7 matrix");
-
-    // Door/pause frontend coroutines accept NMIs without running the gameplay owner list.
-    // They must not make the frontend consume the preceding enemy/PLM audio publication
-    // again, or a door waiting for unread SFX entries can refill its own queue forever.
-    runtime.RunBlankGameplayFrame(controllerInput: 0);
-    AssertEqual((ulong)2, runtime.FrameBoundary.CompletedGameplayAudioPublication,
-        "NMI-only frontend frame does not republish gameplay audio");
+    AssertEqual(CeresPerspectiveFloors.ElevatorShaft(secondMode7, runtime.Display.DisplayedGameplayScrolls.ForegroundScroll),
+        runtime.Display.DisplayedPerspectiveFloor, "the following accepted frame shows the changed transform");
 
     Console.WriteLine("  Runtime: frame seam, NMI order, and lag accounting agree.");
 }
 
 /// <summary>
-/// Checks FastROM/slow-bank LoROM mirrors, high-bank offsets, WRAM mirrors, unmapped SRAM windows,
-/// and deliberate failures for unimplemented hardware and ROM writes.
+/// Checks the import address space's FastROM/slow-bank LoROM mirrors, high-bank offsets and rejection of every
+/// address the cartridge window does not serve.
 /// </summary>
-[CpuBusBoundary("exact bus test: LoROM and WRAM mapping, unmapped SRAM, mirror and rejection behaviour of the address-space implementation")]
-internal static void VerifySuperMetroidAddressSpace()
+/// <remarks>
+/// The work-RAM image whose mirrors, independent banks and write protection this check once covered is gone (#1688):
+/// the import maps no work RAM. The sealed import space implements no work-RAM contract, which the compiler states.
+/// </remarks>
+internal static void VerifyCartridgeImportAddressSpace()
 {
     var rom = new byte[SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace.RetailRomByteCount];
     rom[0x000000] = 0x80;
@@ -576,69 +472,29 @@ internal static void VerifySuperMetroidAddressSpace()
     AssertEqual(0x80, bus.ReadCartridgeByte(0x808000), "FastROM mirror first LoROM byte");
     AssertEqual(0x81, bus.ReadCartridgeByte(0x818000), "next FastROM bank advances $8000 bytes");
     AssertEqual(0xc0, bus.ReadCartridgeByte(0xc08000), "bank C0 maps to physical ROM $200000");
-    var cartridge = bus;
-    AssertEqual(0x80, cartridge.ReadCartridgeByte(0x808000),
-        "import-only ROM reader returns the pinned upper-window byte");
     AssertThrows<ArgumentOutOfRangeException>(
-        () => cartridge.ReadCartridgeByte(0x7e8000),
+        () => bus.ReadCartridgeByte(0x7e8000),
         "import-only ROM reader rejects the physical WRAM bank");
     AssertThrows<ArgumentOutOfRangeException>(
-        () => cartridge.ReadCartridgeByte(0x001234),
+        () => bus.ReadCartridgeByte(0x001234),
         "import-only ROM reader rejects lower-window RAM mirrors");
     AssertEqual(0x200000, SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace.ToRomOffset(0xc08000), "native RomPtr mask mapping");
 
-    bus.WriteByte(0x7e1234, 0x55);
-    AssertEqual(0x55, bus.ReadWorkRamByte(0x001234), "bank 00 low WRAM mirror");
-    AssertEqual(0x55, bus.ReadWorkRamByte(0x801234), "bank 80 low WRAM mirror");
-    bus.WriteByte(0x7f1234, 0x66);
-    AssertEqual(0x66, bus.ReadWorkRamByte(0x7f1234), "second physical WRAM bank");
-    AssertEqual(0x55, bus.ReadWorkRamByte(0x7e1234), "WRAM banks remain independent");
-    var mutable = bus;
-    AssertEqual(0x55, mutable.ReadWorkRamByte(0x7e1234),
-        "typed WRAM read returns the physical first bank");
-    AssertEqual(0x66, mutable.ReadWorkRamByte(0x7f1234),
-        "typed WRAM read returns the physical second bank");
-    AssertThrows<ArgumentOutOfRangeException>(
-        () => mutable.ReadWorkRamByte(0x808000),
-        "typed WRAM read rejects cartridge ROM");
-    AssertEqual(0x55, mutable.ReadWorkRamByte(0x001234),
-        "typed WRAM read preserves the low bank-$00 mirror");
-    AssertEqual(0x55, mutable.ReadWorkRamByte(0x801234),
-        "typed WRAM read preserves the low bank-$80 mirror");
-    AssertThrows<ArgumentOutOfRangeException>(
-        () => mutable.ReadWorkRamByte(0x002000),
-        "typed WRAM read rejects hardware registers outside the mirror");
-
-    // Saves are SaveSlotStore state: the SRAM windows are outside the runtime address map.
-    AssertThrows<InvalidOperationException>(() => bus.WriteByte(0x700123, 0x77), "SRAM window writes are unmapped");
+    // Saves are SaveSlotStore state: the SRAM windows are outside the import address map.
     AssertEqual(SnesDmaSourceKind.Unmapped, SnesDmaSourceMap.Classify(SnesAddress.FromBusAddress(0x700123)),
         "DMA cannot read an SRAM window");
-
-    var noCartridge = SuperMetroidAddressSpace.CreateWithoutCartridge();
-    noCartridge.WriteByte(0x7e1234, 0x98);
-    AssertEqual(0x98, ((ISnesMutableMemory)noCartridge).ReadWorkRamByte(0x7e1234),
-        "typed WRAM read works without a cartridge allocation");
-    AssertTrue(noCartridge is not IImportCartridgeSource,
-        "runtime memory does not implement the import-only cartridge capability");
-    AssertThrows<ArgumentException>(
-        () => noCartridge.ReadCartridgeByte(0x808000),
-        "missing cartridge cannot be masked by the import-only reader");
-
-    AssertThrows<InvalidOperationException>(() => bus.WriteByte(0x808000, 0), "ROM writes rejected");
     AssertEqual(SnesDmaSourceKind.Unmapped, SnesDmaSourceMap.Classify(SnesAddress.FromBusAddress(0x004000)),
-        "unimplemented register/expansion window is outside the runtime address map");
-    AssertThrows<ArgumentOutOfRangeException>(() => bus.ReadWorkRamByte(0x004000), "unimplemented register/expansion read rejected as WRAM");
+        "unimplemented register/expansion window is outside the import address map");
     AssertThrows<ArgumentOutOfRangeException>(() => bus.ReadCartridgeByte(0x004000), "unimplemented register/expansion read rejected as ROM");
     AssertThrows<ArgumentOutOfRangeException>(() => SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace.ToRomOffset(0x800000), "lower LoROM offset rejected");
 
-    Console.WriteLine("  Bus: LoROM, WRAM mirrors, unmapped SRAM and protection agree.");
+    Console.WriteLine("  Bus: LoROM mirrors, unmapped work RAM and SRAM, and rejection agree.");
 }
 
 /// <summary>
 /// Builds synthetic packed spritemaps to verify signed/modular offsets, shared high-OAM
 /// pairs, palette replacement, clipping, finalization, and the exact 544-byte upload size.
 /// </summary>
-[PpuLayoutBoundary("exact hardware test: checks native OAM tables")]
 internal static void VerifyOamSpritemapPacking()
 {
     var bus = new TestAddressSpace();
@@ -762,7 +618,6 @@ internal static void VerifyOamSpritemapPacking()
 }
 
 /// <summary>Seeds a two-part bank-$80 spritemap with distinct OAM positions and attributes.</summary>
-[CpuBusBoundary("exact bus test: synthetic cartridge fixture for the two-entry common spritemap at $80:8000")]
 static void SeedTwoEntryCommonSpritemap(TestAddressSpace bus)
 {
     bus.WriteBytes(0x808000, [
@@ -773,14 +628,12 @@ static void SeedTwoEntryCommonSpritemap(TestAddressSpace bus)
 }
 
 /// <summary>Seeds a common spritemap whose piece crosses the vertical screen boundary.</summary>
-[CpuBusBoundary("exact bus test: synthetic cartridge fixture for the vertically clipped common spritemap at $80:8100")]
 static void SeedVerticallyClippedCommonSpritemap(TestAddressSpace bus)
 {
     bus.WriteBytes(0x808100, [0x01, 0x00, 0x00, 0x00, 0x20, 0x01, 0x00]);
 }
 
 /// <summary>Seeds the bank-$8D projectile spritemap used to verify imported OAM packing.</summary>
-[CpuBusBoundary("exact bus test: synthetic cartridge fixture for the two-entry enemy-projectile spritemap at $8D:9800")]
 static void SeedTwoEntryEnemyProjectileSpritemap(TestAddressSpace bus)
 {
     bus.WriteBytes(0x8d9800, [
@@ -791,7 +644,6 @@ static void SeedTwoEntryEnemyProjectileSpritemap(TestAddressSpace bus)
 }
 
 /// <summary>Seeds the bank-$A2 enemy spritemap used to verify imported OAM packing.</summary>
-[CpuBusBoundary("exact bus test: synthetic cartridge fixture for the two-entry room-enemy spritemap at $A2:9000")]
 static void SeedTwoEntryRoomEnemySpritemap(TestAddressSpace bus)
 {
     bus.WriteBytes(0xa29000, [
@@ -801,11 +653,11 @@ static void SeedTwoEntryRoomEnemySpritemap(TestAddressSpace bus)
     ]);
 }
 
-    /// <summary>Runs the mutable address-space boundary check.</summary>
-    [VerificationCommand("--mutable-memory-boundary")]
-    internal static int MutableMemoryBoundaryCommand()
+    /// <summary>Runs the import address-space check.</summary>
+    [VerificationCommand("--cartridge-import-address-space")]
+    internal static int CartridgeImportAddressSpaceCommand()
     {
-     VerifySuperMetroidAddressSpace(); return 0; 
+     VerifyCartridgeImportAddressSpace(); return 0;
     }
 
     /// <summary>Runs the OAM spritemap source and packing check.</summary>
@@ -826,11 +678,10 @@ static void SeedTwoEntryRoomEnemySpritemap(TestAddressSpace bus)
         return 0;
     }
 
-    /// <summary>Checks BCD timer behavior, state transitions, floor timing, and input recording.</summary>
+    /// <summary>Checks the escape timer's phases and countdown, floor timing, and input recording.</summary>
     [VerificationCommand("--escape-timer")]
     internal static int EscapeTimerCommand()
     {
-        Suite(nameof(VerifyEscapeTimerBcd), () => VerifyEscapeTimerBcd());
         Suite(nameof(VerifyEscapeTimerStateMachine), () => VerifyEscapeTimerStateMachine());
         Suite(nameof(VerifyEscapeTimerFloor), () => VerifyEscapeTimerFloor());
         Suite(nameof(VerifyControllerInputRecording), () => VerifyControllerInputRecording());

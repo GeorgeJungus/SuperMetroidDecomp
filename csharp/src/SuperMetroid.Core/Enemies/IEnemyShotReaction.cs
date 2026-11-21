@@ -1,8 +1,11 @@
 namespace SuperMetroid.Core.Enemies;
 
-/// <summary>An enemy that may react to Samus's shots before the common shot path.</summary>
-internal interface IEnemyShotReaction : IEnemyEntity
+/// <summary>An enemy that may react to Samus's shots.</summary>
+internal interface IEnemyShotReaction
 {
-    /// <summary>The shot reaction the enemy uses now, or null for the common path.</summary>
-    EnemyShotReaction? FindShot();
+    /// <summary>
+    /// The stages of the enemy's reaction to Samus's beams and missiles now: its own, the shared one, or the reaction of an
+    /// enemy shots pass (<see cref="EnemyShotReaction.ShotsPass"/>).
+    /// </summary>
+    EnemyShotReaction ShotReaction { get; }
 }

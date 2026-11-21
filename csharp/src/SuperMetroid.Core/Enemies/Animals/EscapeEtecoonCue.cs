@@ -1,6 +1,6 @@
 ﻿namespace SuperMetroid.Core.Enemies.Animals;
 
-/// <summary>One cue of the escaping Etecoons' programs, with the operands its native instruction carries.</summary>
+/// <summary>One cue of the escaping Etecoons' animations: what it does, with the values it acts on.</summary>
 internal abstract record EscapeEtecoonCue
 {
     /// <summary>Closes the hierarchy to the cues declared here.</summary>
@@ -8,19 +8,18 @@ internal abstract record EscapeEtecoonCue
     {
     }
 
-    /// <summary>Continues at the target once the rising acid is above Y $00CE (<c>GotoIfAcidYLessThanCE</c>, $B3:E545).</summary>
-    /// <param name="Target">The program a branch continues at.</param>
-    internal sealed record GoToIfAcidHigh(EscapeEtecoonProgram Target) : EscapeEtecoonCue;
+    /// <summary>
+    /// A low-tide run starts (#2167): once the rising acid is above its low surface (<see cref="EscapeAnimalMotionDefinitions.LowAcidSurfaceY"/>) the owner starts the high-tide run the same way
+    /// instead.
+    /// </summary>
+    /// <param name="Running">The way the Etecoon runs.</param>
+    internal sealed record LowTideRunStarts(HorizontalDirection Running) : EscapeEtecoonCue;
 
-    /// <summary>Moves the Etecoon horizontally (<c>AddXPosition</c>, $B3:E610).</summary>
+    /// <summary>Moves the Etecoon horizontally.</summary>
     /// <param name="Offset">The cue's signed pixel offset.</param>
-    internal sealed record Move(short Offset) : EscapeEtecoonCue;
+    internal sealed record Move(int Offset) : EscapeEtecoonCue;
 
-    /// <summary>Installs the Etecoon's movement routine (<c>SetPreInstruction</c>, $B3:806B).</summary>
-    /// <param name="PreInstruction">The cue's PreInstruction operand.</param>
-    internal sealed record SetPreInstruction(EscapeEtecoonPreInstruction PreInstruction) : EscapeEtecoonCue;
-
-    /// <summary>A cue that carries no operand.</summary>
+    /// <summary>A cue that signals what it does and carries nothing else.</summary>
     /// <param name="Kind">What the cue does.</param>
-    internal sealed record Command(EscapeEtecoonCueKind Kind) : EscapeEtecoonCue;
+    internal sealed record Signal(EscapeEtecoonCueKind Kind) : EscapeEtecoonCue;
 }

@@ -1,12 +1,13 @@
+using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.Core.Input;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Areas.Ceres;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Areas.Ceres;
 using SuperMetroid.Verification.Enemies;
 using SuperMetroid.Verification.Harness;
@@ -17,7 +18,7 @@ internal static class CeresSteamCollisionDefinitionsVerification
 {
     /// <summary>Runs all four directional instruction cycles and checks their selected frames exist in installed art.</summary>
     internal static void VerifyInstalledCeresSteamInstructionFrames(
-        InstalledEnemyArtwork stock)
+        ImportEnemyArtwork stock)
     {
         int selected = 0;
         foreach (CeresSteamVariant variant in new[]
@@ -27,85 +28,81 @@ internal static class CeresSteamCollisionDefinitionsVerification
                  })
         {
             var denied = NewCeresSteamCollisionNoReadBus();
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null)) { TileArtwork = stock.Enemies, BossArtwork = stock.Bosses, AreaArtwork = stock.Areas };
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(stock.Enemies), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null), installedBosses: stock.Bosses);
             enemies.VerificationServices().NextRandom = () => 0;
-            RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-            slot.Bind(EnemyDefinitionId.Steam, slot.Definition);
-            slot.Bind(slot.EnemyDefinitionPointer, default(RoomEnemyDefinition) with
-            { Bank = CeresSteamCollisionDefinitions.Bank });
-            slot.SetSpawnParameter1((ushort)variant);
-            enemies.CeresSteamBehavior.InitializeCeresSteam(slot);
+            RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+            place.Bind(EnemyDefinitionId.SteamVent, place.KeptDefinition);
+            place.Bind(place.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
+            place.SetSpawnParameter1(EnemyDefinitionId.SteamVent, (ushort)variant);
+            ((IEnemyInitialization)(place.Entity ?? throw new InvalidOperationException("The vent bound no entity."))).Initialize();
             object?[] arguments =
-                [slot, null, null, Position16<RoomPixels>.Zero, SnesButton.None];
+                [place, null, null, Position16<RoomPixels>.Zero, default(GameplayAction)];
             for (int frame = 0; frame < 90; frame++)
             {
                 EnemyInstructionRunner.Process(arguments);
-                if ((slot.SpritemapPointer & 0x8000) == 0)
+                if ((place.SpritemapPointer & 0x8000) == 0)
                     continue;
                 AssertTrue((stock.Enemies.ExtendedFrames ?? throw new InvalidOperationException("Verification requires stock.ExtendedFrames.")).TryGetDisplay(
-                        CeresSteamCollisionDefinitions.Bank, slot.SpritemapPointer,
+                        CeresSteamCollisionDefinitions.Bank, place.SpritemapPointer,
                         out _),
-                    $"installed Ceres steam {variant} frame {frame} has editable art");
+                    $"installed Ceres steam {variant} frame {frame} has installed art");
                 selected++;
             }
             AssertEqual(0, denied.ForbiddenReadAttempts,
                 $"installed Ceres steam {variant} instruction cycle reads no ROM bytes");
         }
-        AssertTrue(selected >= CeresSteamCollisionDefinitions.FramePointers.Length,
+        AssertTrue(selected >= CeresSteamCollisionDefinitionsConstants.FramePointers.Length,
             "installed Ceres steam cycles select every directional visual family");
         Console.WriteLine($"Installed Ceres steam: four 90-frame directional cycles, " +
             $"{selected} compiled visual selections, no ROM reads.");
     }
 
-    /// <summary>Checks frame components, hitbox lists, and shot/touch boundary behavior without production ROM reads.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Ceres steam collision definitions")]
+    /// <summary>Checks frame plumes, hitbox lists, and shot/touch boundary behavior, through coordinate wrap, without production ROM reads.</summary>
     internal static void VerifyCeresSteamCollisionDefinitions()
     {
         var rom = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(
             Path.GetFullPath("Super Metroid.smc"));
         var denied = NewCeresSteamCollisionNoReadBus();
-        var compiled = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        var nativeSlot = new RoomEnemySlot(0, EnemySlotFixtures.Registry);
-        RoomEnemySlot compiledSlot = compiled.SlotTable.Slots[0];
-        compiledSlot.Bind(compiledSlot.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = CeresSteamCollisionDefinitions.Bank });
+        var compiled = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        var nativePlace = new RoomEnemyPlace(0, EnemyPlaceFixtures.Registry.Common, new RemovedEnemyLeftovers<IEnemyEntity>());
+        RoomEnemyPlace compiledPlace = compiled.Places.InUpdateOrder[0];
+        compiledPlace.Bind(EnemyDefinitionId.SteamVent, EnemyDefinitionFixtures.Blank);
 
-        compiledSlot.Bind(EnemyDefinitionId.Steam, compiledSlot.Definition);
-        AssertEqual(28, CeresSteamCollisionDefinitions.FramePointers.Length,
+        compiledPlace.Bind(EnemyDefinitionId.SteamVent, compiledPlace.KeptDefinition);
+        AssertEqual(28, CeresSteamCollisionDefinitionsConstants.FramePointers.Length,
             "all Ceres steam extended frames have compiled collision");
         AssertEqual(21, CeresSteamCollisionDefinitions.HitboxPointers.Count(),
             "all distinct Ceres steam hitbox lists have compiled collision");
 
         var seenLists = new HashSet<ushort>();
         int probes = 0;
-        foreach (ushort frame in CeresSteamCollisionDefinitions.FramePointers)
+        foreach (ushort frame in CeresSteamCollisionDefinitionsConstants.FramePointers)
         {
-            CeresSteamCollisionComponent[] components =
-                CeresSteamCollisionDefinitions.ComponentsAt(frame);
-            AssertEqual(1, components.Length,
-                $"Ceres steam $A6:{frame:X4} has one physical component");
+            EnemyHitboxRectangle? plume = CeresSteamCollisionDefinitions.PlumeAt(frame);
             AssertEqual((ushort)0x1001, rom.ReadCartridgeWord((0xa60000 | frame)),
                 $"Ceres steam $A6:{frame:X4} preserves the native $1001 header");
-            CeresSteamCollisionComponent component = components[0];
-            AssertEqual(unchecked((short)rom.ReadCartridgeWord((0xa60000 | frame + 2))), component.Offset.X,
-                "Ceres steam native component X");
-            AssertEqual(unchecked((short)rom.ReadCartridgeWord((0xa60000 | frame + 4))), component.Offset.Y,
-                "Ceres steam native component Y");
-            AssertEqual(rom.ReadCartridgeWord((0xa60000 | frame + 8)), component.HitboxPointer,
+            // The native frame's one component lies at the vent, so the plume's rectangle about the vent is all Core keeps (#1954).
+            AssertEqual(0, (int)unchecked((short)rom.ReadCartridgeWord((0xa60000 | frame + 2))),
+                $"Ceres steam $A6:{frame:X4} native component lies at the vent horizontally");
+            AssertEqual(0, (int)unchecked((short)rom.ReadCartridgeWord((0xa60000 | frame + 4))),
+                $"Ceres steam $A6:{frame:X4} native component lies at the vent vertically");
+            ushort hitboxList = CeresSteamCollisionDefinitions.HitboxListOf(plume);
+            AssertEqual(rom.ReadCartridgeWord((0xa60000 | frame + 8)), hitboxList,
                 "Ceres steam native hitbox-list pointer");
-            seenLists.Add(component.HitboxPointer);
+            seenLists.Add(hitboxList);
 
-            compiledSlot.SpritemapPointer = frame;
+            compiledPlace.SpritemapPointer = frame;
             foreach ((ushort originX, ushort originY) in
                      new VerifyCeresSteamCollisionDefinitionsCase[]
                      {
                          new VerifyCeresSteamCollisionDefinitionsCase(0x0100, 0x0100), new VerifyCeresSteamCollisionDefinitionsCase(0x0004, 0x0006), new VerifyCeresSteamCollisionDefinitionsCase(0xfffc, 0xfffa),
                      })
             {
-                compiledSlot.Position = compiledSlot.Position.WithWhole(new(originX, originY));
+                compiledPlace.Position = compiledPlace.Position.WithWhole(new(originX, originY));
                 // Probe every rectangle boundary and the fully hidden frames.
                 // Shot and touch use different strict/inclusive comparisons.
                 ReadOnlySpan<EnemyHitboxRectangle> boxes =
-                    CeresSteamCollisionDefinitions.HitboxesAt(component.HitboxPointer);
+                    CeresSteamCollisionDefinitions.HitboxesAt(hitboxList);
                 ushort[] xs = boxes.IsEmpty
                     ? [originX, unchecked((ushort)(originX + 12))]
                     : BoundaryPoints(originX, boxes[0].Left, boxes[0].Right);
@@ -117,14 +114,14 @@ internal static class CeresSteamCollisionDefinitionsVerification
                 for (int shot = 0; shot <= 1; shot++)
                 {
                     object?[] compiledArguments =
-                        [compiledSlot, new Position16<RoomPixels>(x, y), new Extent16<RoomPixels>(0, 0), shot != 0, (ushort)0];
+                        [compiledPlace, new Position16<RoomPixels>(x, y), new Extent16<RoomPixels>(0, 0), shot != 0, (ushort)0];
                     bool nativeHit = NativeHit(frame, originX, originY, x, y, shot != 0, out ushort nativeCallback);
-                    bool compiledHit = ExtendedHitboxWalker.Find(compiled, compiledArguments);
+                    bool compiledHit = ExtendedHitboxWalker.Find(compiledArguments);
                     AssertEqual(nativeHit, compiledHit,
                         $"Ceres steam $A6:{frame:X4} overlap {x:X4},{y:X4}, shot={shot}");
-                    AssertEqual(nativeCallback,
-                        (ushort)(compiledArguments[^1] ?? throw new InvalidOperationException("Verification requires compiledArguments[^1].")),
-                        $"Ceres steam $A6:{frame:X4} callback {x:X4},{y:X4}, shot={shot}");
+                    AssertEqual(EnemyReactionAccess.Of(0xa6, nativeCallback, shot != 0),
+                        ExtendedHitboxWalker.Reaction(compiledArguments),
+                        $"Ceres steam $A6:{frame:X4} reaction {x:X4},{y:X4}, shot={shot}");
                     probes++;
                 }
             }
@@ -145,12 +142,14 @@ internal static class CeresSteamCollisionDefinitionsVerification
                 AssertEqual(unchecked((short)rom.ReadCartridgeWord((record + 2))), box.Top, "steam top");
                 AssertEqual(unchecked((short)rom.ReadCartridgeWord((record + 4))), box.Right, "steam right");
                 AssertEqual(unchecked((short)rom.ReadCartridgeWord((record + 6))), box.Bottom, "steam bottom");
-                AssertEqual(rom.ReadCartridgeWord((record + 8)), CeresSteamHitboxCallbackCodec.TouchCallbackWord, "steam touch callback");
-                AssertEqual(rom.ReadCartridgeWord((record + 10)), CeresSteamHitboxCallbackCodec.ShotCallbackWord, "steam shot callback");
+                AssertEqual(EnemyReactionAccess.Of(0xa6, rom.ReadCartridgeWord((record + 8)), shot: false),
+                    (EnemyReaction?)CeresSteamCollisionDefinitions.TouchReaction, "steam touch reaction");
+                AssertEqual(EnemyReactionAccess.Of(0xa6, rom.ReadCartridgeWord((record + 10)), shot: true),
+                    (EnemyReaction?)CeresSteamCollisionDefinitions.ShotReaction, "steam shot reaction");
             }
         }
         AssertThrows<InvalidDataException>(
-            () => CeresSteamCollisionDefinitions.ComponentsAt(0x8000),
+            () => CeresSteamCollisionDefinitions.PlumeAt(0x8000),
             "unknown Ceres steam frame fails loudly");
         AssertThrows<InvalidDataException>(
             () => CeresSteamCollisionDefinitions.HitboxesAt(0x8000),
@@ -188,7 +187,7 @@ internal static class CeresSteamCollisionDefinitionsVerification
             }
             return false;
         }
-        static ushort[] BoundaryPoints(ushort origin, short low, short high) =>
+        static ushort[] BoundaryPoints(int origin, int low, int high) =>
         [
             unchecked((ushort)(origin + low - 1)),
             unchecked((ushort)(origin + low)),

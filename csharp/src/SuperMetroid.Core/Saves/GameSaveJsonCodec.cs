@@ -1,43 +1,56 @@
-using System.Globalization;
+using System.Collections.Frozen;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using SuperMetroid.Core.Input;
-using System.Text.Json.Nodes;
 using SuperMetroid.Core.Progression;
-using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Map;
+using SuperMetroid.Core.Samus;
 
 namespace SuperMetroid.Core.Saves;
 
 /// <summary>Strict deterministic conversion between named JSON saves and the owned save store.</summary>
 public static class GameSaveJsonCodec
 {
-    /// <summary>Known equipment bits accepted by the named save schema.</summary>
+    /// <summary>Known equipment flags accepted by the named save schema.</summary>
     private static readonly SamusEquipmentFlags AllEquipmentFlags =
         Enum.GetValues<SamusEquipmentFlags>().Aggregate((left, right) => left | right);
-    /// <summary>Known beam bits accepted by the named save schema.</summary>
+    /// <summary>Known beam flags accepted by the named save schema.</summary>
     private static readonly SamusBeamFlags AllBeamFlags =
         Enum.GetValues<SamusBeamFlags>().Aggregate((left, right) => left | right);
-    /// <summary>Known boss-defeat bits accepted by the named save schema.</summary>
-    private static readonly BossBits AllBossFlags =
-        Enum.GetValues<BossBits>().Aggregate((left, right) => left | right);
+    /// <summary>Known defeated bosses accepted by the named save schema.</summary>
+    private static readonly DefeatedBosses AllDefeatableBosses =
+        Enum.GetValues<DefeatedBosses>().Aggregate((left, right) => left | right);
 
-    /// <summary>Captures all meaningful persistent state without a duplicate native-memory image.</summary>
+    /// <summary>
+    /// The save's Japanese-text field for each text language (#2560): the one map between a slot's language and the true or
+    /// false field saves have always kept for it, read in both directions.
+    /// </summary>
+    private static readonly FrozenDictionary<TextLanguage, bool> SavedJapaneseText = new Dictionary<TextLanguage, bool>
+    {
+        [TextLanguage.English] = false,
+        [TextLanguage.Japanese] = true,
+    }.ToFrozenDictionary();
+
+    /// <summary>The text language each value of a save's Japanese-text field names: <see cref="SavedJapaneseText"/> read back.</summary>
+    private static readonly FrozenDictionary<bool, TextLanguage> SavedLanguages =
+        SavedJapaneseText.ToFrozenDictionary(entry => entry.Value, entry => entry.Key);
+
+    /// <summary>Captures all meaningful persistent state without a duplicate raw save-memory image.</summary>
     public static GameSaveJsonDocument Capture(SaveSlotStore saves)
     {
         Ensure.NotNull(saves);
-        var slots = new GameSaveSlotJsonDocument?[SaveSlotStore.SlotCount];
-        for (int slotIndex = 0; slotIndex < slots.Length; slotIndex++)
+        var slots = new Dictionary<string, GameSaveSlotJsonDocument>(StringComparer.Ordinal);
+        foreach (SaveSlot slot in SaveSlots.All)
         {
-            SuperMetroidSaveSlot? slot = saves.ReadSlot(slotIndex);
-            slots[slotIndex] = slot is null ? null : CaptureSlot(slot);
+            if (saves.ReadSlot(slot) is { } saved)
+                slots.Add(GameSaveJsonFormat.SlotKey(slot), CaptureSlot(saved));
         }
 
         return new GameSaveJsonDocument
         {
-            SelectedSlot = saves.ReadSelectedSlot(),
+            SelectedSlot = GameSaveJsonFormat.SlotKey(saves.ReadSelectedSlot()),
             Slots = slots,
-            GameCompleted = saves.HasCompletedGame,
+            History = saves.History,
         };
     }
 
@@ -55,13 +68,12 @@ public static class GameSaveJsonCodec
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceName);
         try
         {
-            json = UpgradeLegacyJson(json, out int sourceSchemaVersion);
             GameSaveJsonDocument document = JsonSerializer.Deserialize<GameSaveJsonDocument>(
                 json,
                 CreateOptions()) ?? throw new InvalidDataException(
                     $"Game save '{sourceName}' contains JSON null instead of an object.");
             Validate(document);
-            return document with { SourceSchemaVersion = sourceSchemaVersion };
+            return document;
         }
         catch (JsonException exception)
         {
@@ -82,154 +94,136 @@ public static class GameSaveJsonCodec
     /// Builds the save store named persistent state describes. A JSON slot that is absent is an empty slot.
     /// </summary>
     /// <param name="document">The validated named save.</param>
-    /// <param name="maps">Installed stock map rules; each slot keeps the explored bytes SRAM would.</param>
+    /// <param name="maps">Installed stock map rules; each slot keeps the explored cells a save keeps.</param>
     public static SaveSlotStore ToStore(GameSaveJsonDocument document, IAreaMapSource maps)
     {
         Ensure.NotNull(maps);
         Validate(document);
         var saves = new SaveSlotStore(maps);
-        for (int slotIndex = 0; slotIndex < document.Slots.Length; slotIndex++)
-        {
-            if (document.Slots[slotIndex] is { } slot)
-                saves.SaveSlot(slotIndex, ToSnapshot(slot));
-        }
-        saves.SelectSlot(document.SelectedSlot);
-        saves.SetGameCompleted(document.GameCompleted);
+        foreach ((string key, GameSaveSlotJsonDocument slot) in document.Slots)
+            saves.SaveSlot(GameSaveJsonFormat.SlotNamed(key), ToSnapshot(slot, key));
+        saves.SelectSlot(GameSaveJsonFormat.SlotNamed(document.SelectedSlot));
+        saves.RestoreHistory(document.History);
         return saves;
     }
 
-    /// <summary>Projects one native save slot into named resources, flags, events, and explored map cells.</summary>
+    /// <summary>Projects one save slot into named resources, flags, events, and explored map cells.</summary>
     private static GameSaveSlotJsonDocument CaptureSlot(SuperMetroidSaveSlot slot) => new()
     {
-        Slot = slot.Slot,
-        Checkpoint = new SaveCheckpointJsonDocument(
-            AreaIds.FromCartridge(checked((byte)slot.Area), $"slot {slot.Slot} checkpoint"),
-            slot.SaveStation),
-        Resources = new SaveResourcesJsonDocument(
-            slot.Health,
-            slot.MaxHealth,
-            slot.Missiles,
-            slot.MaxMissiles,
-            slot.SuperMissiles,
-            slot.MaxSuperMissiles,
-            slot.PowerBombs,
-            slot.MaxPowerBombs,
-            slot.ReserveEnergy,
-            slot.MaxReserveEnergy,
-            slot.ReserveMissiles),
+        Checkpoint = slot.Checkpoint.Name,
+        Resources = ResourcesOf(slot.Inventory),
         Inventory = new SaveInventoryJsonDocument(
-            slot.CollectedItems,
-            slot.EquippedItems,
-            slot.CollectedBeams,
-            slot.EquippedBeams),
+            slot.Inventory.CollectedItems,
+            slot.Inventory.EquippedItems,
+            slot.Inventory.CollectedBeams,
+            slot.Inventory.EquippedBeams),
         GameTime = new SaveGameTimeJsonDocument(
-            slot.GameTimeHours,
-            slot.GameTimeMinutes,
-            slot.GameTimeSeconds,
-            slot.GameTimeFrames),
-        Controller = new SaveControllerJsonDocument(
-            slot.ControllerBindings.Shoot,
-            slot.ControllerBindings.Jump,
-            slot.ControllerBindings.Dash,
-            slot.ControllerBindings.ItemSelect,
-            slot.ControllerBindings.ItemCancel,
-            slot.ControllerBindings.AimUp,
-            slot.ControllerBindings.AimDown),
-        ReserveMode = slot.ReserveMode.ToNativeWord(),
-        HudItem = slot.HudItem.ToNativeWord(),
+            slot.GameTime.Hours,
+            slot.GameTime.Minutes,
+            slot.GameTime.Seconds,
+            slot.GameTime.Frames),
+        Controller = ControllerDocument(slot.ControllerBindings),
+        ReserveMode = slot.Inventory.ReserveMode,
+        HudItem = slot.HudItem,
         MoonwalkEnabled = slot.MoonwalkEnabled,
         IconCancelEnabled = slot.IconCancelEnabled,
-        JapaneseText = slot.JapaneseText,
-        LoadedItemCount = slot.LoadedItemCount,
-        CartridgeDebugFlag = slot.DebugFlag,
-        NewFileMarker = slot.NewFileMarker,
-        LoadingGameState = slot.LoadingGameState,
-        Progression = new SaveProgressionJsonDocument
-        {
-            Events = CaptureEvents(slot.EventBytes),
-            BossFlagsByAreaIndex = slot.BossBytes.Select(value => (BossBits)value).ToArray(),
-            RoomChozoBits = CaptureSetBits(slot.RoomChozoBytes),
-            CollectedItemBits = CaptureSetBits(slot.CollectedItemBytes),
-            OpenedDoorBits = CaptureSetBits(slot.OpenedDoorBytes),
-            UsedSaveStationBits = CaptureSetBits(slot.UsedSaveStationBytes),
-            AcquiredMapStationBits = CaptureSetBits(slot.MapStationBytes),
-            ExploredAreas = CaptureExploredAreas(slot.ExploredMapBytes),
-        },
+        JapaneseText = Ensure.Listed(SavedJapaneseText, slot.Language),
+        StartupRoute = slot.StartupRoute,
+        Progression = CaptureProgression(slot.Progression),
     };
 
-    /// <summary>Reconstructs the native save snapshot from one validated named slot.</summary>
-    private static SuperMetroidSaveSnapshot ToSnapshot(GameSaveSlotJsonDocument slot)
+    /// <summary>The save file's resources document of <paramref name="inventory"/>: its energy, ammunition and reserve with their capacities.</summary>
+    private static SaveResourcesJsonDocument ResourcesOf(SamusInventory inventory) => new(
+        inventory.Health,
+        inventory.MaxHealth,
+        inventory.Missiles,
+        inventory.MaxMissiles,
+        inventory.SuperMissiles,
+        inventory.MaxSuperMissiles,
+        inventory.PowerBombs,
+        inventory.MaxPowerBombs,
+        inventory.ReserveEnergy,
+        inventory.MaxReserveEnergy);
+
+    /// <summary>Lists each set of <paramref name="progress"/> by its identities.</summary>
+    private static SaveProgressionJsonDocument CaptureProgression(PersistentProgress progress) => new()
     {
-        ValidateSlot(slot, slot.Slot);
-        ControllerBindings bindings = new(
-            slot.Controller.Shoot,
-            slot.Controller.Jump,
-            slot.Controller.Dash,
-            slot.Controller.ItemSelect,
-            slot.Controller.ItemCancel,
-            slot.Controller.AimUp,
-            slot.Controller.AimDown);
-        bindings.RequireRetailPermutation();
+        Events = [.. SavedEventOrder.Where(progress.HasEvent).Select(StoryEventKeys.Installed.Of)],
+        ZebetitesDestroyed = progress.ZebetitesDestroyed,
+        DefeatedBosses = [.. SavedAreas.Select(area => new SaveAreaBossesJsonDocument(area, progress.BossesDefeatedIn(area)))],
+        CollectedItems = [.. progress.CollectedItems.Members.Select(location => location.Name)],
+        OpenedDoors = [.. progress.OpenedDoors.Members.Select(door => door.Name)],
+        UsedStations = [.. progress.UsedStations.Members.Select(station => station.Name)],
+        AcquiredMaps = [.. SavedAreas.Where(progress.HasAreaMap)],
+        ExploredAreas = [.. SavedAreas.Select(area => new ExploredAreaJsonDocument(area,
+            [.. progress.ExploredCells(area).Select(MapCoordinateJsonDocument.FromCell)]))],
+    };
+
+    /// <summary>The save's record of the button each action is bound to, by the action's name.</summary>
+    private static SaveControllerJsonDocument ControllerDocument(ControllerBindings bindings) => new(
+        Shoot: bindings[ControllerAction.Shoot],
+        Jump: bindings[ControllerAction.Jump],
+        Dash: bindings[ControllerAction.Dash],
+        ItemSelect: bindings[ControllerAction.ItemSelect],
+        ItemCancel: bindings[ControllerAction.ItemCancel],
+        AimUp: bindings[ControllerAction.AimUp],
+        AimDown: bindings[ControllerAction.AimDown]);
+
+    /// <summary>The bindings a save's controller record names, each action's button read by the action's name.</summary>
+    /// <exception cref="InvalidDataException">The bindings are not a unique permutation of the assignable buttons.</exception>
+    private static ControllerBindings Bindings(SaveControllerJsonDocument controller) => new ControllerBindings(new Dictionary<ControllerAction, ControllerButton>
+    {
+        [ControllerAction.Shoot] = controller.Shoot,
+        [ControllerAction.Jump] = controller.Jump,
+        [ControllerAction.Dash] = controller.Dash,
+        [ControllerAction.ItemSelect] = controller.ItemSelect,
+        [ControllerAction.ItemCancel] = controller.ItemCancel,
+        [ControllerAction.AimUp] = controller.AimUp,
+        [ControllerAction.AimDown] = controller.AimDown,
+    }).RequireUniquePermutation();
+
+    /// <summary>Reconstructs the save snapshot from one validated named slot, named <paramref name="key"/>.</summary>
+    private static SuperMetroidSaveSnapshot ToSnapshot(GameSaveSlotJsonDocument slot, string key)
+    {
+        ValidateSlot(slot, key);
+        ControllerBindings bindings = Bindings(slot.Controller);
         return new SuperMetroidSaveSnapshot
         {
             ControllerBindings = bindings,
             MoonwalkEnabled = slot.MoonwalkEnabled,
             IconCancelEnabled = slot.IconCancelEnabled,
-            JapaneseText = slot.JapaneseText,
-            LoadedItemCount = slot.LoadedItemCount,
-            DebugFlag = slot.CartridgeDebugFlag,
-            NewFileMarker = slot.NewFileMarker,
-            LoadingGameState = slot.LoadingGameState,
-            EquippedItems = slot.Inventory.EquippedItems,
-            CollectedItems = slot.Inventory.CollectedItems,
-            EquippedBeams = slot.Inventory.EquippedBeams,
-            CollectedBeams = slot.Inventory.CollectedBeams,
-            ReserveMode = ReserveTankModes.Decode(SaveFieldValue.Encode(slot.ReserveMode, "reserveMode")),
-            Health = slot.Resources.Health,
-            MaxHealth = slot.Resources.MaxHealth,
-            Missiles = slot.Resources.Missiles,
-            MaxMissiles = slot.Resources.MaxMissiles,
-            SuperMissiles = slot.Resources.SuperMissiles,
-            MaxSuperMissiles = slot.Resources.MaxSuperMissiles,
-            PowerBombs = slot.Resources.PowerBombs,
-            MaxPowerBombs = slot.Resources.MaxPowerBombs,
-            HudItem = HudItems.Decode(SaveFieldValue.Encode(slot.HudItem, "hudItem")),
-            MaxReserveEnergy = slot.Resources.MaxReserveEnergy,
-            ReserveEnergy = slot.Resources.ReserveEnergy,
-            ReserveMissiles = slot.Resources.ReserveMissiles,
-            GameTimeFrames = slot.GameTime.Frames,
-            GameTimeSeconds = slot.GameTime.Seconds,
-            GameTimeMinutes = slot.GameTime.Minutes,
-            GameTimeHours = slot.GameTime.Hours,
-            SaveStation = slot.Checkpoint.SaveStation,
-            Area = AreaIds.ToIndex(slot.Checkpoint.Area),
-            EventBytes = DecodeEvents(slot.Progression.Events),
-            BossFlags = slot.Progression.BossFlagsByAreaIndex.ToArray(),
-            RoomChozoBytes = DecodeSetBits(
-                slot.Progression.RoomChozoBits,
-                Bank80SystemState.RoomChozoBitByteCount,
-                "progression.roomChozoBits"),
-            CollectedItemBytes = DecodeSetBits(
-                slot.Progression.CollectedItemBits,
-                Bank80SystemState.ItemBitByteCount,
-                "progression.collectedItemBits"),
-            OpenedDoorBytes = DecodeSetBits(
-                slot.Progression.OpenedDoorBits,
-                Bank80SystemState.DoorBitByteCount,
-                "progression.openedDoorBits"),
-            UsedSaveStationBytes = DecodeSetBits(
-                slot.Progression.UsedSaveStationBits,
-                Bank80SystemState.UsedSaveStationByteCount,
-                "progression.usedSaveStationBits"),
-            MapStationBytes = DecodeSetBits(
-                slot.Progression.AcquiredMapStationBits,
-                Bank80SystemState.MapStationByteCount,
-                "progression.acquiredMapStationBits"),
-            ExploredMapBytes = DecodeExploredAreas(slot.Progression.ExploredAreas),
+            Language = SavedLanguages[slot.JapaneseText],
+            StartupRoute = slot.StartupRoute,
+            Inventory = new SamusInventory(
+                slot.Inventory.EquippedItems,
+                slot.Inventory.CollectedItems,
+                slot.Inventory.EquippedBeams,
+                slot.Inventory.CollectedBeams,
+                slot.ReserveMode,
+                slot.Resources.Health,
+                slot.Resources.MaxHealth,
+                slot.Resources.Missiles,
+                slot.Resources.MaxMissiles,
+                slot.Resources.SuperMissiles,
+                slot.Resources.MaxSuperMissiles,
+                slot.Resources.PowerBombs,
+                slot.Resources.MaxPowerBombs,
+                slot.Resources.MaxReserveEnergy,
+                slot.Resources.ReserveEnergy),
+            HudItem = slot.HudItem,
+            GameTime = new GameClockReading(slot.GameTime.Frames, slot.GameTime.Seconds, slot.GameTime.Minutes, slot.GameTime.Hours),
+            Checkpoint = Checkpoint(slot.Checkpoint, $"slots.{key}.checkpoint"),
+            Progress = DecodeProgression(slot.Progression, "progression"),
         };
     }
 
-    /// <summary>Requires a supported schema, valid selected slot, and exactly the native slot count.</summary>
+    /// <summary>The load station a slot's checkpoint names.</summary>
+    /// <exception cref="InvalidDataException">The checkpoint names no load station.</exception>
+    private static LoadStation Checkpoint(string checkpoint, string property) =>
+        LoadStationDefinitions.All.SingleOrDefault(station => string.Equals(station.Name, checkpoint, StringComparison.Ordinal))
+            ?? throw new InvalidDataException($"{property} '{checkpoint}' names no load station");
+
+    /// <summary>Requires a supported schema, a selected slot and saved slots that each name a slot of the game.</summary>
     private static void Validate(GameSaveJsonDocument document)
     {
         Ensure.NotNull(document);
@@ -239,34 +233,27 @@ public static class GameSaveJsonCodec
                 $"schemaVersion {document.SchemaVersion} is unsupported; expected " +
                 $"{GameSaveJsonFormat.SchemaVersion}");
         }
-        if ((uint)document.SelectedSlot >= SaveSlotStore.SlotCount)
-            throw new InvalidDataException("selectedSlot must be 0, 1, or 2");
-        if (document.Slots is null || document.Slots.Length != SaveSlotStore.SlotCount)
-            throw new InvalidDataException("slots must contain exactly three entries");
-
-        for (int slotIndex = 0; slotIndex < document.Slots.Length; slotIndex++)
+        _ = GameSaveJsonFormat.SlotNamed(document.SelectedSlot);
+        foreach ((string key, GameSaveSlotJsonDocument slot) in document.Slots)
         {
-            if (document.Slots[slotIndex] is { } slot)
-                ValidateSlot(slot, slotIndex);
+            _ = GameSaveJsonFormat.SlotNamed(key);
+            ValidateSlot(slot, key);
         }
     }
 
-    /// <summary>Checks one slot's identity, resource ranges, equipment flags, and map/event domains.</summary>
-    private static void ValidateSlot(GameSaveSlotJsonDocument slot, int expectedSlot)
+    /// <summary>Checks one slot's resource ranges, equipment flags, and map/event domains.</summary>
+    private static void ValidateSlot(GameSaveSlotJsonDocument slot, string expectedSlot)
     {
-        if (slot.Slot != expectedSlot)
-            throw new InvalidDataException($"slots[{expectedSlot}].slot must equal {expectedSlot}");
         if (slot.Checkpoint is null || slot.Resources is null || slot.Inventory is null ||
             slot.GameTime is null || slot.Controller is null || slot.Progression is null)
-            throw new InvalidDataException($"slots[{expectedSlot}] is missing a required domain object");
-        _ = AreaIds.ToIndex(slot.Checkpoint.Area);
-        RequireRange(slot.Checkpoint.SaveStation, SaveFieldValue.MaximumValue, expectedSlot, "checkpoint.saveStation");
-        RequireRange(slot.ReserveMode, SaveFieldValue.MaximumValue, expectedSlot, "reserveMode");
-        RequireRange(slot.HudItem, SaveFieldValue.MaximumValue, expectedSlot, "hudItem");
-        RequireRange(slot.LoadedItemCount, SaveFieldValue.MaximumValue, expectedSlot, "loadedItemCount");
-        RequireRange(slot.CartridgeDebugFlag, SaveFieldValue.MaximumValue, expectedSlot, "cartridgeDebugFlag");
-        RequireRange(slot.NewFileMarker, SaveFieldValue.MaximumValue, expectedSlot, "newFileMarker");
-        RequireRange(slot.LoadingGameState, SaveFieldValue.MaximumValue, expectedSlot, "loadingGameState");
+            throw new InvalidDataException($"slots.{expectedSlot} is missing a required domain object");
+        _ = Checkpoint(slot.Checkpoint, $"slots.{expectedSlot}.checkpoint");
+        if (!Enum.IsDefined(slot.ReserveMode))
+            throw new InvalidDataException($"slots.{expectedSlot}.reserveMode names no reserve-tank mode");
+        if (!Enum.IsDefined(slot.HudItem))
+            throw new InvalidDataException($"slots.{expectedSlot}.hudItem names no HUD item");
+        if (!Enum.IsDefined(slot.StartupRoute))
+            throw new InvalidDataException($"slots.{expectedSlot}.startupRoute names no startup route");
         SaveResourcesJsonDocument resources = slot.Resources;
         foreach ((int value, string property) in new SaveFieldCheck[]
                  {
@@ -275,77 +262,44 @@ public static class GameSaveJsonCodec
                      new SaveFieldCheck(resources.SuperMissiles, "superMissiles"), new SaveFieldCheck(resources.MaxSuperMissiles, "maxSuperMissiles"),
                      new SaveFieldCheck(resources.PowerBombs, "powerBombs"), new SaveFieldCheck(resources.MaxPowerBombs, "maxPowerBombs"),
                      new SaveFieldCheck(resources.ReserveEnergy, "reserveEnergy"), new SaveFieldCheck(resources.MaxReserveEnergy, "maxReserveEnergy"),
-                     new SaveFieldCheck(resources.ReserveMissiles, "reserveMissiles"),
                  })
-            RequireRange(value, SamusQuantity.MinimumValue, SamusQuantity.MaximumValue, expectedSlot, $"resources.{property}");
+            RequireRange(value, CountsRunBelowZero.MinimumValue, CountsRunBelowZero.MaximumValue, expectedSlot, $"resources.{property}");
         if (slot.Resources.Health > slot.Resources.MaxHealth)
-            throw new InvalidDataException($"slots[{expectedSlot}].resources.health exceeds maxHealth");
+            throw new InvalidDataException($"slots.{expectedSlot}.resources.health exceeds maxHealth");
         if (slot.Resources.Missiles > slot.Resources.MaxMissiles ||
             slot.Resources.SuperMissiles > slot.Resources.MaxSuperMissiles ||
             slot.Resources.PowerBombs > slot.Resources.MaxPowerBombs ||
             slot.Resources.ReserveEnergy > slot.Resources.MaxReserveEnergy)
         {
             throw new InvalidDataException(
-                $"slots[{expectedSlot}].resources contains a current value above its maximum");
+                $"slots.{expectedSlot}.resources contains a current value above its maximum");
         }
-        if (slot.GameTime.Frames is < 0 or > 59 || slot.GameTime.Seconds is < 0 or > 59 ||
-            slot.GameTime.Minutes is < 0 or > 59 || slot.GameTime.Hours is < 0 or > 99)
-            throw new InvalidDataException($"slots[{expectedSlot}].gameTime is outside retail ranges");
-        if ((slot.Inventory.CollectedItems & ~AllEquipmentFlags) != 0 ||
-            (slot.Inventory.EquippedItems & ~AllEquipmentFlags) != 0 ||
-            (slot.Inventory.CollectedBeams & ~AllBeamFlags) != 0 ||
-            (slot.Inventory.EquippedBeams & ~AllBeamFlags) != 0)
-            throw new InvalidDataException($"slots[{expectedSlot}].inventory contains unknown bits");
-        if ((slot.Inventory.EquippedItems & ~slot.Inventory.CollectedItems) != 0 ||
-            (slot.Inventory.EquippedBeams & ~slot.Inventory.CollectedBeams) != 0)
-            throw new InvalidDataException($"slots[{expectedSlot}].inventory equips an uncollected upgrade");
-        new ControllerBindings(
-            slot.Controller.Shoot,
-            slot.Controller.Jump,
-            slot.Controller.Dash,
-            slot.Controller.ItemSelect,
-            slot.Controller.ItemCancel,
-            slot.Controller.AimUp,
-            slot.Controller.AimDown).RequireRetailPermutation();
+        if (!GameClockReading.IsReading(slot.GameTime.Frames, slot.GameTime.Seconds, slot.GameTime.Minutes, slot.GameTime.Hours))
+            throw new InvalidDataException($"slots.{expectedSlot}.gameTime is not a reading of the game clock");
+        if ((slot.Inventory.CollectedItems & ~AllEquipmentFlags) != SamusEquipmentFlags.None ||
+            (slot.Inventory.EquippedItems & ~AllEquipmentFlags) != SamusEquipmentFlags.None ||
+            (slot.Inventory.CollectedBeams & ~AllBeamFlags) != SamusBeamFlags.None ||
+            (slot.Inventory.EquippedBeams & ~AllBeamFlags) != SamusBeamFlags.None)
+            throw new InvalidDataException($"slots.{expectedSlot}.inventory names an item or beam the game does not have");
+        if ((slot.Inventory.EquippedItems & ~slot.Inventory.CollectedItems) != SamusEquipmentFlags.None ||
+            (slot.Inventory.EquippedBeams & ~slot.Inventory.CollectedBeams) != SamusBeamFlags.None)
+            throw new InvalidDataException($"slots.{expectedSlot}.inventory equips an uncollected upgrade");
+        _ = Bindings(slot.Controller);
 
-        SaveProgressionJsonDocument progression = slot.Progression;
-        if (progression.Events is null || progression.BossFlagsByAreaIndex is null ||
-            progression.RoomChozoBits is null || progression.CollectedItemBits is null ||
-            progression.OpenedDoorBits is null || progression.UsedSaveStationBits is null ||
-            progression.AcquiredMapStationBits is null || progression.ExploredAreas is null)
-            throw new InvalidDataException($"slots[{expectedSlot}].progression is incomplete");
-        _ = DecodeEvents(progression.Events);
-        if (progression.BossFlagsByAreaIndex.Length != Bank80SystemState.AreaCount ||
-            progression.BossFlagsByAreaIndex.Any(flags => (flags & ~AllBossFlags) != 0))
-            throw new InvalidDataException($"slots[{expectedSlot}].progression.bossFlagsByAreaIndex is invalid");
-        _ = DecodeSetBits(progression.RoomChozoBits, Bank80SystemState.RoomChozoBitByteCount,
-            $"slots[{expectedSlot}].progression.roomChozoBits");
-        _ = DecodeSetBits(progression.CollectedItemBits, Bank80SystemState.ItemBitByteCount,
-            $"slots[{expectedSlot}].progression.collectedItemBits");
-        _ = DecodeSetBits(progression.OpenedDoorBits, Bank80SystemState.DoorBitByteCount,
-            $"slots[{expectedSlot}].progression.openedDoorBits");
-        _ = DecodeSetBits(progression.UsedSaveStationBits, Bank80SystemState.UsedSaveStationByteCount,
-            $"slots[{expectedSlot}].progression.usedSaveStationBits");
-        _ = DecodeSetBits(progression.AcquiredMapStationBits, Bank80SystemState.MapStationByteCount,
-            $"slots[{expectedSlot}].progression.acquiredMapStationBits");
-        _ = DecodeExploredAreas(progression.ExploredAreas);
+        _ = DecodeProgression(slot.Progression, $"slots.{expectedSlot}.progression");
+    }
+
+    /// <summary>Rejects a numeric slot field outside <c>[<paramref name="minimum"/>, <paramref name="maximum"/>]</c>.</summary>
+    private static void RequireRange(int value, int minimum, int maximum, string expectedSlot, string property)
+    {
+        if (value < minimum || value > maximum)
+            throw new InvalidDataException($"slots.{expectedSlot}.{property} {value} is outside [{minimum}, {maximum}]");
     }
 
     /// <summary>
-    /// Rejects a numeric slot field outside <c>[0, <paramref name="maximum"/>]</c>, the range its domain or its SRAM
-    /// field holds, so a JSON number never wraps on its way into the store.
+    /// Configures strict enum names, each identity's written-out keys in camel case (#2520), property handling, and stable save
+    /// JSON formatting.
     /// </summary>
-    private static void RequireRange(int value, int maximum, int expectedSlot, string property) =>
-        RequireRange(value, 0, maximum, expectedSlot, property);
-
-    /// <summary>Rejects a numeric slot field outside <c>[<paramref name="minimum"/>, <paramref name="maximum"/>]</c>.</summary>
-    private static void RequireRange(int value, int minimum, int maximum, int expectedSlot, string property)
-    {
-        if (value < minimum || value > maximum)
-            throw new InvalidDataException($"slots[{expectedSlot}].{property} {value} is outside [{minimum}, {maximum}]");
-    }
-
-    /// <summary>Configures strict enum names, property handling, and stable save JSON formatting.</summary>
     private static JsonSerializerOptions CreateOptions()
     {
         var options = new JsonSerializerOptions
@@ -354,196 +308,150 @@ public static class GameSaveJsonCodec
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
             UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
         };
-        options.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false));
+        options.Converters.Add(new SaveKeyJsonConverter<ReserveTankMode>(ReserveTankModeKeys.Installed));
+        options.Converters.Add(new SaveKeyJsonConverter<HudItem>(HudItemKeys.Installed));
+        options.Converters.Add(new SaveKeyJsonConverter<SaveStartupRoute>(SaveStartupRouteKeys.Installed));
+        options.Converters.Add(new SaveKeyJsonConverter<AreaId>(AreaIdKeys.Installed));
+        options.Converters.Add(new SaveKeyJsonConverter<SaveFileHistory>(SaveFileHistoryKeys.Installed));
+        options.Converters.Add(new SaveFlagsJsonConverter<ControllerButton>(ControllerButtonKeys.Installed, ControllerButtonKeys.ListedOrder, (left, right) => left | right));
+        options.Converters.Add(new SaveFlagsJsonConverter<SamusEquipmentFlags>(SamusEquipmentFlagsKeys.Installed, SamusEquipmentFlagsKeys.ListedOrder, (left, right) => left | right));
+        options.Converters.Add(new SaveFlagsJsonConverter<SamusBeamFlags>(SamusBeamFlagsKeys.Installed, SamusBeamFlagsKeys.ListedOrder, (left, right) => left | right));
+        options.Converters.Add(new SaveFlagsJsonConverter<DefeatedBosses>(DefeatedBossesKeys.Installed, DefeatedBossesKeys.ListedOrder, (left, right) => left | right));
         return options;
     }
 
-    /// <summary>Lists set event bits by their named persistent event identities.</summary>
-    private static string[] CaptureEvents(ReadOnlySpan<byte> bytes) =>
-        CaptureSetBits(bytes).Select(bit => Enum.IsDefined((EventNumber)bit)
-            ? ((EventNumber)bit).ToString()
-            : $"0x{bit:X2}").ToArray();
+    /// <summary>Every area, in area order.</summary>
+    private static IReadOnlyList<AreaId> SavedAreas => AreaIds.All;
 
-    /// <summary>Rebuilds event bytes from validated symbolic event names.</summary>
-    private static byte[] DecodeEvents(string[] events)
+    /// <summary>Rebuilds the persistent progress a validated document lists, rejecting anything out of place.</summary>
+    /// <param name="progression">The listed progress.</param>
+    /// <param name="property">The document's path, named in errors.</param>
+    private static PersistentProgress DecodeProgression(SaveProgressionJsonDocument progression, string property)
     {
-        if (events is null)
-            throw new InvalidDataException("progression.events is required");
-        var bits = new int[events.Length];
-        for (int index = 0; index < events.Length; index++)
+        if (progression.Events is null || progression.DefeatedBosses is null ||
+            progression.CollectedItems is null || progression.OpenedDoors is null || progression.UsedStations is null ||
+            progression.AcquiredMaps is null || progression.ExploredAreas is null)
+            throw new InvalidDataException($"{property} is incomplete");
+        var progress = new PersistentProgress();
+        DecodeEvents(progression.Events, progress.Events, $"{property}.events");
+        if (progression.ZebetitesDestroyed is < 0 or > PersistentProgress.ZebetiteCount)
+            throw new InvalidDataException($"{property}.zebetitesDestroyed must be 0 through {PersistentProgress.ZebetiteCount}");
+        progress.ZebetitesDestroyed = progression.ZebetitesDestroyed;
+        DecodeNamed(progression.CollectedItems, ItemLocationDefinitions.All, location => location.Name, progress.CollectedItems, $"{property}.collectedItems");
+        DecodeNamed(progression.OpenedDoors, LockedDoorDefinitions.All, door => door.Name, progress.OpenedDoors, $"{property}.openedDoors");
+        RequireAreaOrder(progression.DefeatedBosses.Select(entry => entry?.Area), $"{property}.defeatedBosses");
+        foreach (SaveAreaBossesJsonDocument entry in progression.DefeatedBosses)
         {
-            string value = events[index] ?? throw new InvalidDataException(
-                $"progression.events[{index}] is null");
-            if (Enum.TryParse(value, ignoreCase: true, out EventNumber named) && Enum.IsDefined(named))
-                bits[index] = (int)named;
-            else if (value.StartsWith("0x", StringComparison.OrdinalIgnoreCase) &&
-                     int.TryParse(value[2..], NumberStyles.AllowHexSpecifier,
-                         CultureInfo.InvariantCulture, out int raw))
-                bits[index] = raw;
-            else
-                throw new InvalidDataException(
-                    $"progression.events[{index}] '{value}' is not a known name or 0xNN bit");
+            if ((entry.Bosses & ~AllDefeatableBosses) != DefeatedBosses.None)
+                throw new InvalidDataException($"{property}.defeatedBosses names an unknown boss in {entry.Area}");
+            progress.SetDefeatedBosses(entry.Area, entry.Bosses);
         }
-        return DecodeSetBits(bits, Bank80SystemState.EventByteCount, "progression.events");
-    }
-
-    /// <summary>Lists set flag positions in byte-order for compact persistent state.</summary>
-    private static int[] CaptureSetBits(ReadOnlySpan<byte> bytes)
-    {
-        var result = new List<int>();
-        for (int byteIndex = 0; byteIndex < bytes.Length; byteIndex++)
+        DecodeNamed(progression.UsedStations, LoadStationDefinitions.Usable, station => station.Name, progress.UsedStations, $"{property}.usedStations");
+        int? previousMap = null;
+        foreach (AreaId area in progression.AcquiredMaps)
         {
-            for (int bit = 0; bit < 8; bit++)
+            int index = ListPosition(area);
+            if (previousMap is int previous && index <= previous)
+                throw new InvalidDataException($"{property}.acquiredMaps must be in area order without duplicates");
+            progress.SetAreaMap(area, acquired: true);
+            previousMap = index;
+        }
+        RequireAreaOrder(progression.ExploredAreas.Select(entry => entry?.Area), $"{property}.exploredAreas");
+        foreach (ExploredAreaJsonDocument entry in progression.ExploredAreas)
+        {
+            AreaId area = entry.Area;
+            MapCoordinateJsonDocument[] tiles = entry.Tiles ??
+                throw new InvalidDataException($"{property}.exploredAreas of {area} requires tiles");
+            int? previousIndex = null;
+            foreach (MapCoordinateJsonDocument tile in tiles)
             {
-                if ((bytes[byteIndex] & (1 << bit)) != 0)
-                    result.Add(byteIndex * 8 + bit);
-            }
-        }
-        return result.ToArray();
-    }
-
-    /// <summary>Rebuilds fixed-size bitfields while rejecting duplicates and out-of-range positions.</summary>
-    private static byte[] DecodeSetBits(int[] bits, int byteCount, string property)
-    {
-        if (bits is null)
-            throw new InvalidDataException($"{property} is required");
-        var result = new byte[byteCount];
-        int previous = -1;
-        for (int index = 0; index < bits.Length; index++)
-        {
-            int bit = bits[index];
-            if ((uint)bit >= byteCount * 8)
-                throw new InvalidDataException($"{property}[{index}]={bit} is outside the bit plane");
-            if (bit <= previous)
-                throw new InvalidDataException($"{property} must be strictly increasing without duplicates");
-            result[bit >> 3] |= unchecked((byte)(1 << (bit & 7)));
-            previous = bit;
-        }
-        return result;
-    }
-
-    /// <summary>Splits SRAM exploration bytes into named per-area map data.</summary>
-    private static ExploredAreaJsonDocument[] CaptureExploredAreas(ReadOnlySpan<byte> bytes)
-    {
-        var areas = new ExploredAreaJsonDocument[Bank80SystemState.ExploredMapAreaCount];
-        foreach (AreaId area in Enum.GetValues<AreaId>())
-        {
-            int areaIndex = AreaIds.ToIndex(area);
-            var tiles = new List<MapCoordinateJsonDocument>();
-            for (int y = 0; y < AreaMapLayout.HeightInTiles; y++)
-            {
-                for (int x = 0; x < AreaMapLayout.WidthInTiles; x++)
-                {
-                    var cell = new Position16<MapTiles>(checked((ushort)x), checked((ushort)y));
-                    int byteIndex = areaIndex * Bank80SystemState.ExploredMapBytesPerArea +
-                        AreaMapLayout.GetBitByteIndex(cell);
-                    if ((bytes[byteIndex] & AreaMapLayout.GetBitMask(cell.X)) != 0)
-                        tiles.Add(MapCoordinateJsonDocument.FromCell(cell));
-                }
-            }
-            areas[areaIndex] = new ExploredAreaJsonDocument(area, tiles.ToArray());
-        }
-        return areas;
-    }
-
-    /// <summary>Rebuilds the cartridge's fixed exploration layout from seven area documents.</summary>
-    private static byte[] DecodeExploredAreas(ExploredAreaJsonDocument[] areas)
-    {
-        if (areas.Length != Bank80SystemState.ExploredMapAreaCount)
-            throw new InvalidDataException(
-                $"progression.exploredAreas must contain {Bank80SystemState.ExploredMapAreaCount} areas");
-        var result = new byte[
-            Bank80SystemState.ExploredMapAreaCount * Bank80SystemState.ExploredMapBytesPerArea];
-        for (int areaIndex = 0; areaIndex < areas.Length; areaIndex++)
-        {
-            ExploredAreaJsonDocument area = areas[areaIndex] ?? throw new InvalidDataException(
-                $"progression.exploredAreas[{areaIndex}] is null");
-            if (AreaIds.ToIndex(area.Area) != areaIndex)
-                throw new InvalidDataException(
-                    $"progression.exploredAreas[{areaIndex}].area is out of cartridge order");
-            if (area.Tiles is null)
-                throw new InvalidDataException(
-                    $"progression.exploredAreas[{areaIndex}].tiles is required");
-            int previousIndex = -1;
-            foreach (MapCoordinateJsonDocument tile in area.Tiles)
-            {
-                if (tile is null || !AreaMapLayout.Size.Contains(tile.Cell))
-                    throw new InvalidDataException(
-                        $"progression.exploredAreas[{areaIndex}] contains an invalid tile");
-                Position16<MapTiles> cell = tile.Cell;
-                int logicalIndex = AreaMapLayout.Size.RowMajorIndex(cell);
-                if (logicalIndex <= previousIndex)
-                    throw new InvalidDataException(
-                        $"progression.exploredAreas[{areaIndex}].tiles must be row-major and unique");
-                int byteIndex = areaIndex * Bank80SystemState.ExploredMapBytesPerArea +
-                    AreaMapLayout.GetBitByteIndex(cell);
-                result[byteIndex] |= AreaMapLayout.GetBitMask(cell.X);
+                if (tile is null || !AreaMapSize.Extent.Contains(tile.Cell))
+                    throw new InvalidDataException($"{property}.exploredAreas of {area} contains an invalid tile");
+                int logicalIndex = AreaMapSize.Extent.RowMajorIndex(tile.Cell);
+                if (previousIndex is int previousCell && logicalIndex <= previousCell)
+                    throw new InvalidDataException($"{property}.exploredAreas of {area} must be row-major and unique");
+                progress.SetExplored(area, tile.Cell, explored: true);
                 previousIndex = logicalIndex;
             }
         }
-        return result;
+        return progress;
     }
 
-    /// <summary>One-way import of the old full-SRAM envelope; current output has no raw pages.</summary>
-    private static string UpgradeLegacyJson(string json, out int sourceSchemaVersion)
+    /// <summary>The position of <paramref name="area"/> in the save file's per-area lists, which follow <see cref="AreaIds.All"/>.</summary>
+    /// <exception cref="InvalidDataException"><paramref name="area"/> names no area.</exception>
+    private static int ListPosition(AreaId area)
     {
-        JsonObject root = JsonNode.Parse(json) as JsonObject ??
-            throw new InvalidDataException("Game save must be a JSON object.");
-        if (root["schemaVersion"] is not JsonValue version || !version.TryGetValue(out sourceSchemaVersion))
-            throw new InvalidDataException("schemaVersion must be an integer");
-        if (sourceSchemaVersion != 1) return json;
-        JsonArray pages = root["preservedUntranslatedSram"] as JsonArray ??
-            throw new InvalidDataException("Legacy preservedUntranslatedSram is required.");
-        byte[] sram = DecodeLegacyPages(pages);
-        JsonArray slots = root["slots"] as JsonArray ?? throw new InvalidDataException("slots is required");
-        if (slots.Count != SaveSlotStore.SlotCount)
-            throw new InvalidDataException("slots must contain exactly three entries");
-        for (int index = 0; index < slots.Count; index++)
+        for (int position = 0; position < SavedAreas.Count; position++)
+            if (SavedAreas[position] == area)
+                return position;
+        throw new InvalidDataException($"The save names {area}, which is no area.");
+    }
+
+    /// <summary>Requires one entry per area, each naming its area, in area order.</summary>
+    private static void RequireAreaOrder(IEnumerable<AreaId?> areas, string property)
+    {
+        int listed = 0;
+        foreach (AreaId? entry in areas)
         {
-            if (slots[index] is null) continue;
-            JsonObject slot = slots[index] as JsonObject ?? throw new InvalidDataException($"slots[{index}] must be an object");
-            JsonObject resources = slot["resources"] as JsonObject ?? throw new InvalidDataException($"slots[{index}].resources is required");
-            resources["reserveMissiles"] = Word(SaveRamLayout.ReserveMissilesOffset);
-            slot["japaneseText"] = Word(SaveRamLayout.JapaneseTextOffset) != 0;
-            slot["loadedItemCount"] = Word(SaveRamLayout.LoadedItemCountOffset);
-            ushort Word(int offset) => SaveRamCodec.ReadSlotWord(sram, index, offset);
+            if (entry is not { } area || ListPosition(area) != listed)
+                throw new InvalidDataException($"{property}[{listed}] is missing or out of area order");
+            listed++;
         }
-        root["gameCompleted"] = sram.AsSpan(SaveRamLayout.CompletionMarkerOffset,
-            SaveRamLayout.CompletionMarker.Length).SequenceEqual(SaveRamLayout.CompletionMarker);
-        root.Remove("preservedUntranslatedSram");
-        root["schemaVersion"] = GameSaveJsonFormat.SchemaVersion;
-        return root.ToJsonString();
+        if (listed != SavedAreas.Count)
+            throw new InvalidDataException($"{property} must contain {SavedAreas.Count} areas");
     }
 
-    /// <summary>Validates the older page-preservation format before upgrading named save data.</summary>
-    private static byte[] DecodeLegacyPages(JsonArray pages)
+    /// <summary>The order a save lists the story events that have happened in, which lists every event once (#2543).</summary>
+    private static readonly IReadOnlyList<StoryEvent> SavedEventOrder = Ensure.EveryMemberOnce(StoryEventKeys.SavedOrder);
+
+    /// <summary>Every story event by its installed key, its case ignored as saves have always been read (#2520).</summary>
+    private static readonly FrozenDictionary<string, StoryEvent> StoryEventsByKey =
+        Enum.GetValues<StoryEvent>().ToFrozenDictionary(StoryEventKeys.Installed.Of, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Records the story events <paramref name="events"/> names as happened, in whatever order it lists them (#2543), so
+    /// reordering <see cref="StoryEvent"/>'s members never stops a save loading; rejects an unknown name and a duplicate.
+    /// </summary>
+    private static void DecodeEvents(string[] events, ProgressSet<StoryEvent> happened, string property)
     {
-        int size = GameSaveJsonFormat.PreservationPageByteCount;
-        int expectedPages = SaveRamLayout.ImageByteCount / size;
-        if (pages.Count != expectedPages)
-            throw new InvalidDataException($"preservedUntranslatedSram must contain {expectedPages} pages");
-        var sram = new byte[SaveRamLayout.ImageByteCount];
-        for (int page = 0; page < pages.Count; page++)
+        for (int index = 0; index < events.Length; index++)
         {
-            var entry = pages[page]?.Deserialize<LegacySramPage>(CreateOptions()) ??
-                throw new InvalidDataException($"preservedUntranslatedSram[{page}] is null");
-            if (!string.Equals(entry.Offset, $"0x{page * size:X4}", StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException($"preservedUntranslatedSram[{page}].offset must be 0x{page * size:X4}");
-            byte[] bytes;
-            try { bytes = Convert.FromHexString(entry.Bytes ?? throw new InvalidDataException($"preservedUntranslatedSram[{page}].bytes is required")); }
-            catch (FormatException error) { throw new InvalidDataException($"preservedUntranslatedSram[{page}].bytes is not hexadecimal", error); }
-            if (bytes.Length != size) throw new InvalidDataException($"preservedUntranslatedSram[{page}].bytes must decode to {size} bytes");
-            bytes.CopyTo(sram, page * size);
+            string value = events[index] ?? throw new InvalidDataException($"{property}[{index}] is null");
+            if (!StoryEventsByKey.TryGetValue(value, out StoryEvent storyEvent))
+                throw new InvalidDataException($"{property}[{index}] '{value}' names no story event");
+            if (happened.Contains(storyEvent))
+                throw new InvalidDataException($"{property}[{index}] '{value}' lists an event listed before it");
+            happened.Add(storyEvent);
         }
-        return sram;
     }
 
-    /// <summary>One fixed-size raw SRAM page in a legacy save awaiting schema upgrade.</summary>
-    private sealed record LegacySramPage
+    /// <summary>Whether <paramref name="kind"/> lists a member named <paramref name="name"/>, and its place there.</summary>
+    private static bool TryFindNamed<T>(IReadOnlyList<T> kind, Func<T, string> nameOf, string name, out int place)
     {
-        /// <summary>Expected hexadecimal SRAM page origin used to verify ordering.</summary>
-        public required string Offset { get; init; }
-        /// <summary>Hexadecimal page bytes decoded into the legacy SRAM image.</summary>
-        public required string Bytes { get; init; }
+        for (place = 0; place < kind.Count; place++)
+        {
+            if (string.Equals(nameOf(kind[place]), name, StringComparison.Ordinal))
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Records the members of <paramref name="kind"/> that <paramref name="names"/> lists as happened, in whatever order it
+    /// lists them (#2543), so reordering the kind's listing never stops a save loading; rejects an unknown name and a
+    /// duplicate.
+    /// </summary>
+    private static void DecodeNamed<T>(string[] names, IReadOnlyList<T> kind, Func<T, string> nameOf, ProgressSet<T> happened, string property)
+        where T : notnull
+    {
+        for (int index = 0; index < names.Length; index++)
+        {
+            string name = names[index] ?? throw new InvalidDataException($"{property}[{index}] is null");
+            if (!TryFindNamed(kind, nameOf, name, out int place))
+                throw new InvalidDataException($"{property}[{index}] '{name}' names nothing the game places");
+            if (happened.Contains(kind[place]))
+                throw new InvalidDataException($"{property}[{index}] '{name}' lists a name listed before it");
+            happened.Add(kind[place]);
+        }
     }
 }

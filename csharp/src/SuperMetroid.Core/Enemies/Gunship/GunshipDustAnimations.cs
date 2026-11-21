@@ -1,147 +1,74 @@
-using SuperMetroid.Core.Programs;
-using P = SuperMetroid.Core.Enemies.Gunship.GunshipDustProgram;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.Projectiles;
+using P = SuperMetroid.Core.Enemies.Gunship.GunshipDustSegment;
 
 namespace SuperMetroid.Core.Enemies.Gunship;
 
 /// <summary>
-/// The gunship liftoff dust clouds' typed programs (#641), in place of their bank-$86 lists. Each cloud loads its general
-/// timer with one, shows its poses, counts the timer down past its single repeat and deletes itself.
+/// The gunship liftoff dust clouds' typed animations (#641): each cloud shows its poses once and deletes itself.
 /// </summary>
 internal static class GunshipDustAnimations
 {
-    /// <summary>Every dust program.</summary>
-    internal static AnimationProgramSet<GunshipDustProgram, GunshipDustFrame, GunshipDustCue> Programs { get; } = new(
-        new Dictionary<GunshipDustProgram, AnimationProgramStep<GunshipDustProgram, GunshipDustFrame, GunshipDustCue>[]>
+    /// <summary>Every dust animation.</summary>
+    internal static AnimationSegments<GunshipDustSegment, EnemyProjectileFrameId, GunshipDustCue> Segments { get; } = new(
+        new Dictionary<GunshipDustSegment, AnimationBeat<EnemyProjectileFrameId, GunshipDustCue>[]>
     {
-        [P.RightInner] =
-        [
-            SetCounter(1),
-            FallInto(P.RightInnerLoop),
-        ],
-        [P.RightInnerLoop] =
-        [
-            Show(P.RightInnerLoop, 0, 8),
-            Show(P.RightInnerLoop, 1, 8),
-            Show(P.RightInnerLoop, 2, 9),
-            Show(P.RightInnerLoop, 3, 9),
-            Show(P.RightInnerLoop, 4, 10),
-            Show(P.RightInnerLoop, 5, 10),
-            Show(P.RightInnerLoop, 6, 10),
-            Show(P.RightInnerLoop, 7, 10),
-            RepeatWhileCounting(P.RightInnerLoop),
-            Cue(GunshipDustCue.Delete),
-            Hold,
-        ],
-        [P.RightMiddle] =
-        [
-            SetCounter(1),
-            FallInto(P.RightMiddleLoop),
-        ],
-        [P.RightMiddleLoop] =
-        [
-            Show(P.RightMiddleLoop, 0, 6),
-            Show(P.RightMiddleLoop, 1, 6),
-            Show(P.RightMiddleLoop, 2, 7),
-            Show(P.RightMiddleLoop, 3, 7),
-            Show(P.RightMiddleLoop, 4, 8),
-            Show(P.RightMiddleLoop, 5, 8),
-            Show(P.RightMiddleLoop, 6, 8),
-            Show(P.RightMiddleLoop, 7, 8),
-            RepeatWhileCounting(P.RightMiddleLoop),
-            Cue(GunshipDustCue.Delete),
-            Hold,
-        ],
-        [P.RightOuter] =
-        [
-            SetCounter(1),
-            FallInto(P.RightOuterLoop),
-        ],
-        [P.RightOuterLoop] =
-        [
-            Show(P.RightOuterLoop, 0, 11),
-            Show(P.RightOuterLoop, 1, 11),
-            Show(P.RightOuterLoop, 2, 12),
-            Show(P.RightOuterLoop, 3, 12),
-            Show(P.RightOuterLoop, 4, 13),
-            Show(P.RightOuterLoop, 5, 13),
-            Show(P.RightOuterLoop, 6, 13),
-            RepeatWhileCounting(P.RightOuterLoop),
-            Cue(GunshipDustCue.Delete),
-            Hold,
-        ],
-        [P.LeftInner] =
-        [
-            SetCounter(1),
-            FallInto(P.LeftInnerLoop),
-        ],
-        [P.LeftInnerLoop] =
-        [
-            Show(P.LeftInnerLoop, 0, 8),
-            Show(P.LeftInnerLoop, 1, 8),
-            Show(P.LeftInnerLoop, 2, 9),
-            Show(P.LeftInnerLoop, 3, 9),
-            Show(P.LeftInnerLoop, 4, 10),
-            Show(P.LeftInnerLoop, 5, 10),
-            Show(P.LeftInnerLoop, 6, 10),
-            Show(P.LeftInnerLoop, 7, 10),
-            RepeatWhileCounting(P.LeftInnerLoop),
-            Cue(GunshipDustCue.Delete),
-            Hold,
-        ],
-        [P.LeftMiddle] =
-        [
-            SetCounter(1),
-            FallInto(P.LeftMiddleLoop),
-        ],
-        [P.LeftMiddleLoop] =
-        [
-            Show(P.LeftMiddleLoop, 0, 6),
-            Show(P.LeftMiddleLoop, 1, 6),
-            Show(P.LeftMiddleLoop, 2, 7),
-            Show(P.LeftMiddleLoop, 3, 7),
-            Show(P.LeftMiddleLoop, 4, 8),
-            Show(P.LeftMiddleLoop, 5, 8),
-            Show(P.LeftMiddleLoop, 6, 8),
-            Show(P.LeftMiddleLoop, 7, 8),
-            RepeatWhileCounting(P.LeftMiddleLoop),
-            Cue(GunshipDustCue.Delete),
-            Hold,
-        ],
-        [P.LeftOuter] =
-        [
-            SetCounter(1),
-            FallInto(P.LeftOuterLoop),
-        ],
-        [P.LeftOuterLoop] =
-        [
-            Show(P.LeftOuterLoop, 0, 11),
-            Show(P.LeftOuterLoop, 1, 11),
-            Show(P.LeftOuterLoop, 2, 12),
-            Show(P.LeftOuterLoop, 3, 12),
-            Show(P.LeftOuterLoop, 4, 13),
-            Show(P.LeftOuterLoop, 5, 13),
-            Show(P.LeftOuterLoop, 6, 13),
-            RepeatWhileCounting(P.LeftOuterLoop),
-            Cue(GunshipDustCue.Delete),
-            Hold,
-        ],
+        [P.RightInner] = Cloud(8, 9, 10, EnemyProjectileFrameId.GunshipDustRightInnerPuff, EnemyProjectileFrameId.GunshipDustRightInnerBillowing, EnemyProjectileFrameId.GunshipDustRightInnerSpreading, EnemyProjectileFrameId.GunshipDustRightInnerDrifting, EnemyProjectileFrameId.GunshipDustRightInnerThinning, EnemyProjectileFrameId.GunshipDustRightInnerFading, EnemyProjectileFrameId.GunshipDustRightInnerWisps, EnemyProjectileFrameId.GunshipDustRightInnerFaint),
+        [P.RightMiddle] = Cloud(6, 7, 8, EnemyProjectileFrameId.GunshipDustRightMiddlePuff, EnemyProjectileFrameId.GunshipDustRightMiddleBillowing, EnemyProjectileFrameId.GunshipDustRightMiddleSpreading, EnemyProjectileFrameId.GunshipDustRightMiddleDrifting, EnemyProjectileFrameId.GunshipDustRightMiddleThinning, EnemyProjectileFrameId.GunshipDustRightMiddleFading, EnemyProjectileFrameId.GunshipDustRightMiddleWisps, EnemyProjectileFrameId.GunshipDustRightMiddleFaint),
+        [P.RightOuter] = OuterCloud(EnemyProjectileFrameId.GunshipDustRightOuterPuff, EnemyProjectileFrameId.GunshipDustRightOuterBillowing, EnemyProjectileFrameId.GunshipDustRightOuterSpreading, EnemyProjectileFrameId.GunshipDustRightOuterDrifting, EnemyProjectileFrameId.GunshipDustRightOuterThinning, EnemyProjectileFrameId.GunshipDustRightOuterFading, EnemyProjectileFrameId.GunshipDustRightOuterFaint),
+        [P.LeftInner] = Cloud(8, 9, 10, EnemyProjectileFrameId.GunshipDustLeftInnerPuff, EnemyProjectileFrameId.GunshipDustLeftInnerBillowing, EnemyProjectileFrameId.GunshipDustLeftInnerSpreading, EnemyProjectileFrameId.GunshipDustLeftInnerDrifting, EnemyProjectileFrameId.GunshipDustLeftInnerThinning, EnemyProjectileFrameId.GunshipDustLeftInnerFading, EnemyProjectileFrameId.GunshipDustLeftInnerWisps, EnemyProjectileFrameId.GunshipDustLeftInnerFaint),
+        [P.LeftMiddle] = Cloud(6, 7, 8, EnemyProjectileFrameId.GunshipDustLeftMiddlePuff, EnemyProjectileFrameId.GunshipDustLeftMiddleBillowing, EnemyProjectileFrameId.GunshipDustLeftMiddleSpreading, EnemyProjectileFrameId.GunshipDustLeftMiddleDrifting, EnemyProjectileFrameId.GunshipDustLeftMiddleThinning, EnemyProjectileFrameId.GunshipDustLeftMiddleFading, EnemyProjectileFrameId.GunshipDustLeftMiddleWisps, EnemyProjectileFrameId.GunshipDustLeftMiddleFaint),
+        [P.LeftOuter] = OuterCloud(EnemyProjectileFrameId.GunshipDustLeftOuterPuff, EnemyProjectileFrameId.GunshipDustLeftOuterBillowing, EnemyProjectileFrameId.GunshipDustLeftOuterSpreading, EnemyProjectileFrameId.GunshipDustLeftOuterDrifting, EnemyProjectileFrameId.GunshipDustLeftOuterThinning, EnemyProjectileFrameId.GunshipDustLeftOuterFading, EnemyProjectileFrameId.GunshipDustLeftOuterFaint),
     });
 
-    /// <summary>Shows <paramref name="program"/>'s pose <paramref name="phase"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<GunshipDustProgram, GunshipDustFrame, GunshipDustCue> Show(GunshipDustProgram program, int phase, int duration) => AnimationProgramStep<GunshipDustProgram, GunshipDustFrame, GunshipDustCue>.Show(new(program, phase), duration);
+    /// <summary>The animation that starts at each segment an owner can start or restart at: each cloud's poses, once.</summary>
+    internal static IReadOnlyDictionary<GunshipDustSegment, Animation<GunshipDustSegment>> StartingAt { get; } = new Dictionary<GunshipDustSegment, Animation<GunshipDustSegment>>
+    {
+        [P.RightInner] = Once(P.RightInner),
+        [P.RightMiddle] = Once(P.RightMiddle),
+        [P.RightOuter] = Once(P.RightOuter),
+        [P.LeftInner] = Once(P.LeftInner),
+        [P.LeftMiddle] = Once(P.LeftMiddle),
+        [P.LeftOuter] = Once(P.LeftOuter),
+    };
+
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<GunshipDustSegment> StartingWith(GunshipDustSegment segment) => StartingAt[segment];
+
+    /// <summary>Plays every beat of <paramref name="segment"/> once, then rests: the cloud's last beat deletes it.</summary>
+    private static Animation<GunshipDustSegment> Once(GunshipDustSegment segment) =>
+        new([Segments.Whole(segment)], AnimationEnd.Holds);
+
+    /// <summary>
+    /// A dust cloud over its side's eight <paramref name="poses"/>, puff to faint: the first two each for
+    /// <paramref name="firstUpdates"/>, the next two each for <paramref name="secondUpdates"/> and the last four each for
+    /// <paramref name="thirdUpdates"/>, then the cloud deletes itself.
+    /// </summary>
+    private static AnimationBeat<EnemyProjectileFrameId, GunshipDustCue>[] Cloud(int firstUpdates, int secondUpdates, int thirdUpdates,
+        params ReadOnlySpan<EnemyProjectileFrameId> poses) =>
+    [
+        .. AnimationBeats<EnemyProjectileFrameId, GunshipDustCue>.Steady(firstUpdates, poses[..2]),
+        .. AnimationBeats<EnemyProjectileFrameId, GunshipDustCue>.Steady(secondUpdates, poses[2..4]),
+        .. AnimationBeats<EnemyProjectileFrameId, GunshipDustCue>.Steady(thirdUpdates, poses[4..]),
+        Cue(GunshipDustCue.Delete),
+    ];
+
+    /// <summary>An outer dust cloud over its side's pictures, <paramref name="puff"/>, <paramref name="billowing"/>, <paramref name="spreading"/>, <paramref name="drifting"/>, <paramref name="thinning"/>, <paramref name="fading"/>, <paramref name="faint"/>, each pair of pictures a little longer than the last, and then the cloud is deleted.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, GunshipDustCue>[] OuterCloud(EnemyProjectileFrameId puff, EnemyProjectileFrameId billowing, EnemyProjectileFrameId spreading, EnemyProjectileFrameId drifting, EnemyProjectileFrameId thinning, EnemyProjectileFrameId fading, EnemyProjectileFrameId faint) =>
+    [
+        Show(puff, 11),
+        Show(billowing, 11),
+        Show(spreading, 12),
+        Show(drifting, 12),
+        Show(thinning, 13),
+        Show(fading, 13),
+        Show(faint, 13),
+        Cue(GunshipDustCue.Delete),
+    ];
+
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, GunshipDustCue> Show(EnemyProjectileFrameId frame, int duration) => new AnimationBeat<EnemyProjectileFrameId, GunshipDustCue>.Frame(frame, duration);
 
     /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<GunshipDustProgram, GunshipDustFrame, GunshipDustCue> Cue(GunshipDustCue cue) => AnimationProgramStep<GunshipDustProgram, GunshipDustFrame, GunshipDustCue>.Publish(cue);
-
-    /// <summary>Loads the general timer with <paramref name="count"/>.</summary>
-    private static AnimationProgramStep<GunshipDustProgram, GunshipDustFrame, GunshipDustCue> SetCounter(int count) => AnimationProgramStep<GunshipDustProgram, GunshipDustFrame, GunshipDustCue>.SetCounter(count);
-
-    /// <summary>Counts the general timer down, repeating <paramref name="program"/> while it is nonzero.</summary>
-    private static AnimationProgramStep<GunshipDustProgram, GunshipDustFrame, GunshipDustCue> RepeatWhileCounting(GunshipDustProgram program) => AnimationProgramStep<GunshipDustProgram, GunshipDustFrame, GunshipDustCue>.RepeatWhileCounting(program);
-
-    /// <summary>Runs on into <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<GunshipDustProgram, GunshipDustFrame, GunshipDustCue> FallInto(GunshipDustProgram program) => AnimationProgramStep<GunshipDustProgram, GunshipDustFrame, GunshipDustCue>.FallInto(program);
-
-    /// <summary>Holds the last frame.</summary>
-    private static AnimationProgramStep<GunshipDustProgram, GunshipDustFrame, GunshipDustCue> Hold => AnimationProgramStep<GunshipDustProgram, GunshipDustFrame, GunshipDustCue>.Hold;
+    private static AnimationBeat<EnemyProjectileFrameId, GunshipDustCue> Cue(GunshipDustCue cue) => new AnimationBeat<EnemyProjectileFrameId, GunshipDustCue>.Event(cue);
 }

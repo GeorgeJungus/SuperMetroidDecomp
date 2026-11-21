@@ -1,9 +1,8 @@
-﻿using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Samus;
+using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Rooms;
-using SuperMetroid.Core.Rooms.SpriteObjects;
-using SuperMetroid.Core.Enemies.Drawing;
-using SuperMetroid.Core.Enemies.SpriteObjects;
+using SuperMetroid.Core.Enemies.EffectActors;
 
 namespace SuperMetroid.Core.Bosses.Draygon;
 
@@ -11,214 +10,182 @@ namespace SuperMetroid.Core.Bosses.Draygon;
 [RoomLifetime]
 internal sealed class DraygonDeath
 {
-    /// <summary>Provides the active room bus, random source, and persistent boss state.</summary>
+    /// <summary>The loaded room's bindings: its game-state services, random source and the boss state that outlives the room.</summary>
     private readonly EnemyRoomBinding _room;
     /// <summary>Allocates breath bubbles, death smoke, and burial Evir sprites.</summary>
-    private readonly RoomSpriteObjectPool _spriteObjects;
+    private readonly RoomEffectActors _effectActors;
     /// <summary>Applies common death and drop behavior after Draygon's special sequence.</summary>
     private readonly EnemyDeathsAndDrops _deathsAndDrops;
-    /// <summary>Draygon's body, eye and tail: their setup, programs and cues.</summary>
+    /// <summary>Draygon's body, eye and tail: their setup, animations and cues.</summary>
     private readonly DraygonParts _parts;
 
     /// <summary>Builds the component from the collaborators it uses.</summary>
-    internal DraygonDeath(EnemyRoomBinding room, RoomSpriteObjectPool spriteObjects, EnemyDeathsAndDrops deathsAndDrops, DraygonParts parts)
+    internal DraygonDeath(EnemyRoomBinding room, RoomEffectActors effectActors, EnemyDeathsAndDrops deathsAndDrops, DraygonParts parts)
     {
         _room = room;
-        _spriteObjects = spriteObjects;
+        _effectActors = effectActors;
         _deathsAndDrops = deathsAndDrops;
         _parts = parts;
     }
 
+    /// <summary>The direction a dying Draygon at <paramref name="body"/> drifts along, aimed across the burial drift's coarse grid.</summary>
+    private static TrigonometryAngle BurialDriftAngle(Position16<RoomPixels> body) =>
+        EnemyMath.CalculateAimAngle(new(
+            DraygonArenaDefinitions.DeathTargetX / DraygonArenaDefinitions.BurialAimCellPixels - body.X / DraygonArenaDefinitions.BurialAimCellPixels,
+            DraygonArenaDefinitions.DeathTargetY / DraygonArenaDefinitions.BurialAimCellPixels - body.Y / DraygonArenaDefinitions.BurialAimCellPixels));
+
     /// <summary>Moves the dying body toward the burial point and changes its linked eye pose.</summary>
     internal void DriftDyingDraygonToBurialPoint(DraygonEnemyState state)
     {
-        RoomEnemySlot body = state.Body;
-        if ((body.FrameCounter & 15) == 0)
+        RoomEnemyPlace body = state.Body;
+        if (DraygonCadenceDefinitions.DyingFoam.IsDue(body.FrameCounter))
         {
-            ushort foamX = unchecked((ushort)(
-                body.Position.X.Whole + (state.FacingRight ? 32 : -32)));
-            _spriteObjects.SpawnRoomSpriteObject(
-                new(foamX, unchecked((ushort)(body.Position.Y.Whole - 16))),
-                RoomSpriteObjectKind.DraygonSpiralFoam,
-                graphicsIndex: 0);
+            _effectActors.SpawnRoomEffectActor(
+                body.Position.Whole + DraygonParts.TowardFacing(DraygonArenaDefinitions.MouthFacingRight, state.Facing),
+                RoomEffectActorKind.DraygonFoam,
+                graphics: SpriteGraphics.SharedStandard);
         }
 
-        // Retail quarters both coordinates before calculating this angle. That is not an
-        // algebraic simplification: logical shifts discard low coordinate bits and thereby
-        // select slightly different table vectors near the destination.
-        short deltaX = unchecked((short)(64 - (body.Position.X.Whole >> 2)));
-        short deltaY = unchecked((short)(120 - (body.Position.Y.Whole >> 2)));
-        SnesByteAngle movementAngle = EnemyMath.CalculateCartridgeAngle(new(deltaX, deltaY)).ToTableAngle();
-        MoveDraygonAtMovementAngle(body, movementAngle, speed: 1);
+        DraygonMovement.MoveDraygonAtAngle(body, BurialDriftAngle(body.Position.Whole), DraygonArenaDefinitions.BurialDriftSpeed);
 
-        if (!EnemyMath.IsWithinStrictModularDistance(body.Position.X.Whole, DraygonBehavior.DraygonDeathTargetX, 4) ||
-            !EnemyMath.IsWithinStrictModularDistance(body.Position.Y.Whole, DraygonBehavior.DraygonDeathTargetY, 4))
+        // The burial point and its tolerance lie inside the arena, so a place within the tolerance is so plainly.
+        if (Math.Abs(body.Position.X.Whole - DraygonArenaDefinitions.DeathTargetX) >= DraygonArenaDefinitions.BurialPointTolerance ||
+            Math.Abs(body.Position.Y.Whole - DraygonArenaDefinitions.DeathTargetY) >= DraygonArenaDefinitions.BurialPointTolerance)
         {
             return;
         }
 
         SpawnDraygonDeathEvirs(state);
-        state.Function = DraygonAiFunction.DyingSink;
-        state.MusicRequest = MusicCommand.SelectTrack(3);
-        state.FunctionTimer = NativeCountdown.Start(DraygonBehavior.DraygonDeathWaitFramesUs);
-        _parts.StartDraygonProgram(body, DraygonProgram.Sleep);
+        state.Step = DraygonPhaseSteps.DyingWaitForEvirs();
+        _parts.RequestDraygonMusic(MusicRequest.SelectTrack(MusicTrack.Elevator));
+        state.BurialWait.LastFor(DraygonArenaDefinitions.BurialWaitUpdates);
+        state.BodyPart.StartAnimation(DraygonSegment.Rest);
 
-        EnemyPropertyWord deletedPartProperties = body.Properties.With(EnemyProperties.Deleted);
-        state.Tail.Properties = deletedPartProperties;
-        state.Arms.Properties = deletedPartProperties;
-        RoomEnemySlot eye = state.Eye;
-        _parts.StartDraygonProgram(
-            eye,
-            state.FacingRight
-                ? DraygonProgram.EyeFacingRightDead
-                : DraygonProgram.EyeFacingLeftDead);
-        eye.RequireSpeciesState<DraygonEyeState>().Function = DraygonEyeFunction.Inert;
+        // The tail and arms are deleted (#2298).
+        DeleteDraygonPart(state.Tail);
+        DeleteDraygonPart(state.Arms);
+        state.EyePart.StartAnimation(state.Facing == HorizontalDirection.Right
+                ? DraygonSegment.EyeFacingRightDead
+                : DraygonSegment.EyeFacingLeftDead);
+        state.EyeTracking.TrackingFacing = null;
     }
 
-    /// <summary>Advances burial sprite motion while the pre-sink countdown expires.</summary>
+    /// <summary>
+    /// Deletes one of his parts as he dies (#2298): a deleted part neither draws, collides nor runs, so its other
+    /// properties are left as they are.
+    /// </summary>
+    private static void DeleteDraygonPart(RoomEnemyPlace part) => part.Presence = part.Presence.With(EnemyPresence.Deleted);
+
+    /// <summary>Moves the burial Evirs through his wait at his burial point, and starts his sinking on its last update.</summary>
     internal void WaitForDraygonBurialEvirs(
         DraygonEnemyState state,
-        byte frameCounterLow)
+        int frameCounter)
     {
-        SpawnDyingDraygonSmoke(state, frameCounterLow);
-        state.FunctionTimer = state.FunctionTimer.Decrement().Remaining;
-        if (state.FunctionTimer.IsZero)
+        SpawnDyingDraygonSmoke(frameCounter);
+        if (state.BurialWait.StepRunsOut())
         {
-            state.Function = DraygonAiFunction.DyingFinish;
+            state.Step = DraygonPhaseSteps.DyingFinish();
             return;
         }
 
-        MoveDraygonDeathEvirs();
+        MoveDraygonDeathEvirs(state);
     }
 
     /// <summary>Sinks the body past the room floor, then persists boss defeat and requests its drop.</summary>
     internal void SinkDraygonBelowTheRoom(
         DraygonEnemyState state,
-        byte frameCounterLow)
+        int frameCounter,
+        SamusState samus)
     {
-        SpawnDyingDraygonSmoke(state, frameCounterLow);
-        MoveDraygonDeathEvirs();
-        RoomEnemySlot body = state.Body;
-        body.Position = body.Position.WithWholeY(unchecked((ushort)(body.Position.Y.Whole + 1)));
-        if (unchecked((short)(body.Position.Y.Whole - DraygonBehavior.DraygonBurialFinishedY)) < 0)
+        SpawnDyingDraygonSmoke(frameCounter);
+        MoveDraygonDeathEvirs(state);
+        RoomEnemyPlace body = state.Body;
+        // He sinks a pixel an update from the burial point, inside the arena, to the burial depth, so his height stays in the room.
+        body.Position = body.Position.WithWholeY(body.Position.Y.Whole + 1);
+        if (body.Position.Y.Whole < DraygonArenaDefinitions.BurialFinishedY)
             return;
 
-        _parts.StartDraygonProgram(body, DraygonProgram.Delete);
+        state.BodyPart.StartAnimation(DraygonSegment.Delete);
 
-        // $A0:B917 uses Draygon's body header for sixteen independent drops over the
-        // lower half of the arena. Do this before deleting the body so the native event is
-        // represented by real pickup actors rather than only a debugger-visible flag.
+        // The death drops use Draygon's body definition for his independent death drops over the
+        // lower half of the arena. The drops spawn before the body is deleted.
         _deathsAndDrops.SpawnEnemyDropScatter(
             EnemyDefinitionId.DraygonBody,
-            count: 16,
-            xBase: 128,
-            xMask: byte.MaxValue,
-            yBase: 352,
-            yMask: SnesLittleEndian.Word(0, 63));
-        EnemyPropertyWord deletedProperties = body.Properties.With(EnemyProperties.Deleted);
-        body.Properties = deletedProperties;
-        state.Eye.Properties = deletedProperties;
+            count: DraygonArenaDefinitions.DeathDropCount,
+            xBase: DraygonArenaDefinitions.DeathDropOrigin.X,
+            xScatter: EnemyDropScatterDefinitions.WideArenaHorizontalScatter,
+            yBase: DraygonArenaDefinitions.DeathDropOrigin.Y,
+            yScatter: EnemyDropScatterDefinitions.ArenaBandVerticalScatter,
+            samus: samus);
+        // The body and the eye are deleted (#2298).
+        DeleteDraygonPart(body);
+        DeleteDraygonPart(state.Eye);
         if (!state.BossDefeatPersisted)
         {
-            _room.Services.Bosses.SetDefeated(BossBits.AreaBoss);
+            _room.Services.Bosses.SetDefeated(DefeatedBosses.AreaBoss);
             state.BossDefeatPersisted = true;
         }
-        state.ItemDropRequested = true;
-        ClearRoomSpriteObjectPool();
+        _effectActors.EndAll();
     }
 
-    /// <summary>Consumes room RNG and spawns smoke at the dying body every eighth frame.</summary>
-    private void SpawnDyingDraygonSmoke(DraygonEnemyState state, byte frameCounterLow)
+    /// <summary>Consumes room RNG and spawns smoke at the dying body at its smoke cadence.</summary>
+    private void SpawnDyingDraygonSmoke(int frameCounter)
     {
-        if ((frameCounterLow & 7) != 0)
+        if (!DraygonCadenceDefinitions.DyingSmoke.IsDue(frameCounter))
             return;
 
         int random = _room.Random.Generate();
-        ushort x = unchecked((ushort)((random & 127) + 192));
-        ushort y = unchecked((ushort)((SnesLittleEndian.HighByte(random) & 63) + 400));
-        if (_spriteObjects.SpawnRoomSpriteObject(new(x, y), RoomSpriteObjectKind.DustCloud, graphicsIndex: 0) is not null)
-            state.DeathSmokeObjectsSpawned++;
+        Position16<RoomPixels> smoke = DraygonArenaDefinitions.DeathSmokeOrigin + new Offset16<RoomPixels>(DraygonRandomDefinitions.DeathSmokeX.Of(random), DraygonRandomDefinitions.DeathSmokeY.Of(random));
+        _effectActors.SpawnRoomEffectActor(smoke, RoomEffectActorKind.BigDustCloud, graphics: SpriteGraphics.SharedStandard);
     }
 
-    /// <summary>Clears the room sprite pool and allocates six burial Evirs in native slot order.</summary>
+    /// <summary>Ends every room effect actor and spawns six burial Evirs, each carrying the definition that moves it.</summary>
     private void SpawnDraygonDeathEvirs(DraygonEnemyState state)
     {
-        ClearRoomSpriteObjectPool();
+        _effectActors.EndAll();
 
-        // The two native loops share one descending position-table index. Allocation also
-        // descends, so these calls deterministically occupy slots 31..26 in movement-table
-        // order: three left-facing objects followed by three right-facing objects.
-        for (int entry = 5; entry >= 3; entry--)
-            SpawnDraygonDeathEvir(entry, RoomSpriteObjectKind.DraygonIntroEvir);
-        for (int entry = 2; entry >= 0; entry--)
-            SpawnDraygonDeathEvir(entry, RoomSpriteObjectKind.DraygonDeathEvirFacingRight);
-
-        state.DeathEvirsSpawned = true;
+        // Three left-facing Evirs on the right of the arc, then three right-facing ones on its left.
+        foreach (DraygonBurialEvirDefinition evir in DraygonBurialEvirDefinitions.InSpawnOrder)
+            SpawnDraygonDeathEvir(state, evir);
     }
 
-    /// <summary>Allocates one burial Evir from its definition-table position and kind.</summary>
-    internal void SpawnDraygonDeathEvir(int entry, RoomSpriteObjectKind kind)
+    /// <summary>
+    /// Allocates one burial Evir where its definition places it, drawn as its definition's kind in the Evirs' own colours
+    /// (#1544).
+    /// </summary>
+    private void SpawnDraygonDeathEvir(DraygonEnemyState state, DraygonBurialEvirDefinition definition)
     {
-        DraygonBurialEvirDefinition definition =
-            DraygonBurialEvirDefinitions.ForEntry(entry);
-        RoomSpriteObjectSlot? sprite = _spriteObjects.SpawnRoomSpriteObject(
-            definition.Initial,
-            kind,
-            graphicsIndex: EnemyPaletteBits.Palette7);
-        if (sprite is null)
-        {
-            throw new InvalidOperationException(
-                "Draygon cleared the sprite-object pool but could not allocate a burial Evir.");
-        }
+        Ensure.NotNull(state);
+        RoomEffectActor sprite = _effectActors.SpawnRoomEffectActor(
+            Position16<RoomPixels>.Zero + definition.Start,
+            definition.Kind,
+            graphics: SpriteGraphics.SharedIn(DraygonColours.Evirs));
+        state.BurialEvirs.Add(new DraygonBurialEvir(sprite, definition));
     }
 
-    /// <summary>Advances the six burial Evir sprite slots by their table-defined velocities.</summary>
-    internal void MoveDraygonDeathEvirs()
+    /// <summary>
+    /// How far a burial Evir drifts each update: just under a pixel back along its heading toward the arc's centre, the
+    /// reverse of a pixel an update along the heading (<see cref="EnemyMath.VelocityAlong"/>). An Evir left of the centre
+    /// drifts right, and every one drifts down.
+    /// </summary>
+    private static FixedVector<RoomPixels> BurialDrift(DraygonBurialEvirDefinition evir) =>
+        -EnemyMath.VelocityAlong(evir.Heading, 1);
+
+    /// <summary>Drifts the six burial Evirs, in the order they spawned, by their definitions' headings.</summary>
+    private static void MoveDraygonDeathEvirs(DraygonEnemyState state)
     {
-        for (int entry = 5, slotIndex = RoomSpriteObjectPool.RoomSpriteObjectSlotCount - 1;
-             entry >= 0;
-             entry--, slotIndex--)
+        foreach (DraygonBurialEvir evir in Ensure.NotNull(state).BurialEvirs)
         {
-            RoomSpriteObjectSlot sprite = _spriteObjects.Slots[slotIndex];
+            RoomEffectActor sprite = evir.Sprite;
             if (!sprite.IsActive || sprite.Kind is not (
-                    RoomSpriteObjectKind.DraygonIntroEvir or
-                    RoomSpriteObjectKind.DraygonDeathEvirFacingRight))
+                    RoomEffectActorKind.EvirFacingLeft or
+                    RoomEffectActorKind.EvirFacingRight))
             {
                 throw new InvalidDataException(
-                    $"Draygon burial movement expected Evir in sprite slot {slotIndex}.");
+                    $"Draygon burial movement expected the burial Evir that started at {evir.Definition.Start} to be live.");
             }
 
-            DraygonBurialEvirDefinition definition =
-                DraygonBurialEvirDefinitions.ForEntry(entry);
-            sprite.Position = sprite.Position.Advance(definition.Velocity);
+            sprite.Position = sprite.Position.Advance(BurialDrift(evir.Definition));
         }
-    }
-
-    /// <summary>Moves the body along a native sine-table angle at the supplied speed.</summary>
-    private static void MoveDraygonAtMovementAngle(RoomEnemySlot body, SnesByteAngle movementAngle, ushort speed)
-    {
-        uint xMagnitude = unchecked((uint)EnemyMath.ReadUnsignedSineMagnitudeProduct(
-            movementAngle,
-            speed,
-            angleOffset: SnesAngle.QuarterTurn.TableIndex));
-        uint yMagnitude = unchecked((uint)EnemyMath.ReadUnsignedSineMagnitudeProduct(
-            movementAngle,
-            speed,
-            angleOffset: SnesAngle.HalfTurn.TableIndex));
-        body.Position = body.Position.WithX(DraygonMovement.AddDraygonAngleMagnitude(
-            body.Position.X,
-            xMagnitude,
-            subtract: EnemyMath.CosineIsNegative(movementAngle)));
-        body.Position = body.Position.WithY(DraygonMovement.AddDraygonAngleMagnitude(
-            body.Position.Y,
-            yMagnitude,
-            subtract: EnemyMath.SineIsNegative(movementAngle)));
-    }
-
-    /// <summary>Releases room sprite slots before allocating the ordered burial Evir set.</summary>
-    private void ClearRoomSpriteObjectPool()
-    {
-        foreach (RoomSpriteObjectSlot sprite in _spriteObjects.Slots)
-            sprite.Clear();
     }
 }

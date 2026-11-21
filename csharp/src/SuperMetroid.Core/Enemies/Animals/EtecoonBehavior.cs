@@ -1,6 +1,5 @@
-﻿using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Animals.Artwork;
-using SuperMetroid.Core.Enemies.Elevator;
+using SuperMetroid.Core.Rooms.Doors;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
@@ -9,768 +8,696 @@ using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Enemies.Animals;
 
-/// <summary>The Etecoon species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>The Etecoon species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class EtecoonBehavior : IEnemySpecies, IEnemyEntityFactory
+internal sealed class EtecoonBehavior : IEnemySpecies, IEnemySpawnFactory<EtecoonSpawnSettings>
 {
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Etecoon];
 
     /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new EtecoonEntity(this, slot, common);
+    public EnemyOccupant Create(RoomEnemyOccupant occupant, EtecoonSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) => EnemyOccupant.Running(new EtecoonEntity(this, occupant, place, common, settings));
 
     /// <summary>Probes the floor, walls, and ceiling throughout the teaching route.</summary>
     private readonly EnemyTerrain _terrain;
-    /// <summary>Pauses instruction timing while a room earthquake is active.</summary>
+    /// <summary>Pauses animation timing while a room earthquake is active.</summary>
     private readonly RoomEarthquake _earthquake;
 
-    /// <summary>Suppresses the pre-jump transition while an elevator door transition owns the room.</summary>
-    private readonly ElevatorBehavior _elevatorBehavior;
+    /// <summary>Samus's passage through a door, which holds a dormant Etecoon's wake and countdown.</summary>
+    private readonly DoorPassage _doorPassage;
 
-    /// <summary>Binds the terrain, quake, and elevator owners consulted by Etecoon AI.</summary>
-    internal EtecoonBehavior(EnemyTerrain terrain, RoomEarthquake earthquake, ElevatorBehavior elevatorBehavior)
+    /// <summary>Receives the species' sound requests, each queued as the species makes it.</summary>
+    private readonly EnemyAudioQueue _audio;
+
+    /// <summary>Binds the terrain, quake and door passage consulted by Etecoon AI.</summary>
+    internal EtecoonBehavior(EnemyTerrain terrain, RoomEarthquake earthquake, DoorPassage doorPassage, EnemyAudioQueue audio)
     {
-        _elevatorBehavior = elevatorBehavior;
+        _audio = audio;
+        _doorPassage = doorPassage;
         _terrain = terrain;
         _earthquake = earthquake;
     }
 
-    /// <summary>Vertical distance within which Samus can wake a dormant Etecoon.</summary>
-    private const int EtecoonActivationYDistance = 128;
-    /// <summary>Strict proximity radius used before the initial Samus-facing pause.</summary>
-    private const int EtecoonNearbyDistance = 64;
-    /// <summary>Axis band used to choose cardinal rather than diagonal facing.</summary>
-    private const int EtecoonDirectionBand = 32;
-    /// <summary>Horizontal range that lets Samus trigger the long demonstration run.</summary>
-    private const int EtecoonLongRunTriggerDistance = 48;
-    /// <summary>Fixed-point lookahead distance for the right wall probe.</summary>
-    private const int EtecoonRightWallProbe = 32 << 16;
-    /// <summary>Room X where the left teaching route stops and begins hopping.</summary>
-    private const ushort EtecoonFirstTeachingX = 537;
-    /// <summary>Room X where the right teaching route begins a jump or return.</summary>
-    private const ushort EtecoonRunStartX = 600;
-    /// <summary>Room X where the long jump switches back to running art.</summary>
-    private const ushort EtecoonLongJumpMidpointX = 680;
-    /// <summary>Room X where the long route installs its landing jump.</summary>
-    private const ushort EtecoonLongJumpEndX = 840;
-    /// <summary>Last X that permits the alternate wait before another teaching jump.</summary>
-    private const ushort EtecoonLongRunMaximumX = 832;
+    /// <summary>Whether Samus stands far enough into the room to hear the Etecoons' hops and wall jumps.</summary>
+    private static bool SamusHearsEtecoon(SamusState samus) =>
+        samus.Position.X.Whole >= EtecoonRouteDefinitions.AudibleFromSamusX;
 
-    /// <summary>Y speed for an ordinary Etecoon hop.</summary>
-    /// <remarks>These are the literal eight ROM words at $A7:E900-$E90F. Keeping them named beside their consumers
-    /// avoids replacing authored fixed-point values with host-side tuning.</remarks>
-    private static readonly SnesSignedSixteenSixteen EtecoonJumpYVelocity = SnesSignedSixteenSixteen.FromParts(-3, 0);
-    /// <summary>Y speed for the stronger long jump.</summary>
-    private static readonly SnesSignedSixteenSixteen EtecoonLongJumpYVelocity = SnesSignedSixteenSixteen.FromParts(-4, 0);
-    /// <summary>Y speed of the hop that lands the long route.</summary>
-    private static readonly SnesSignedSixteenSixteen EtecoonLongJumpLandingYVelocity = SnesSignedSixteenSixteen.FromParts(-1, 0);
-    /// <summary>X speed of rightward teaching runs.</summary>
-    private static readonly SnesSignedSixteenSixteen EtecoonRightVelocity = SnesSignedSixteenSixteen.FromParts(2, 0);
-    /// <summary>X speed of leftward teaching runs.</summary>
-    private static readonly SnesSignedSixteenSixteen EtecoonLeftVelocity = SnesSignedSixteenSixteen.FromParts(-2, 0);
-
-    /// <summary>Library-two sound queued when an Etecoon wakes near Samus.</summary>
-    private static readonly SoundEffectId EtecoonWakeSound =
-        SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, EnemySoundEffectDefinitions.EtecoonWakeSound);
-    /// <summary>Library-two sound queued at an audible teaching hop.</summary>
-    private static readonly SoundEffectId EtecoonJumpSound =
-        SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, EnemySoundEffectDefinitions.EtecoonJumpSound);
-    /// <summary>Library-two sound queued when an airborne Etecoon meets a wall.</summary>
-    private static readonly SoundEffectId EtecoonWallSound =
-        SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, EnemySoundEffectDefinitions.EtecoonWallSound);
-
-    /// <summary>Most recent library-two Etecoon sound request during this frame.</summary>
-    public SoundEffectId? LastEtecoonSoundEffect { get; private set; }
-
-    /// <summary>Ports <c>Etecoon_Init</c> at <c>$A7:E912</c>.</summary>
-    internal static void InitializeEtecoon(RoomEnemySlot slot)
+    /// <summary>Initializes the Etecoon.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static EtecoonEnemyState InitializeEtecoon(EtecoonSpawnSettings etecoonSpawnSettings, RoomEnemyPlace place)
     {
-        var state = new EtecoonEnemyState();
-        state.InstallSpawnParameters(slot.Spawn.Population);
-        slot.SetSpeciesState(state, state.ClearWithRecord);
+        // The placement names the route, which the Etecoon keeps for when it takes it (#2531).
+        var state = new EtecoonEnemyState(EtecoonAction.Dormant, etecoonSpawnSettings.Route);
 
-        // Native ORs property $2000 (`DisableSamusColl`). The host scheduler also uses the
-        // same raw bit to admit the ROM instruction interpreter, so retain the authored
-        // bit instead of inferring animation activity from the population record.
-        slot.Properties = slot.Properties.With(EnemyProperties.ProcessInstructions);
-        slot.Frame = EnemyFrameId.Empty;
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-        state.Program = AnimationProgramCursor<EtecoonProgram>.Start(EtecoonProgram.Initial);
-        state.Function = EtecoonAiFunction.WaitingForSamus;
-        state.FunctionTimer = NativeCountdown.Start(ushort.MaxValue);
+        // The setup makes the Etecoon animate, whether or not its placement does.
+        place.Processing = place.Processing.With(EnemyProcessing.Animates);
+        place.Frame = EnemyFrameId.PointAtOrigin;
+        state.Playback = EnemyAnimationPlayback.Start(place, EtecoonAnimations.StartingWith(EtecoonSegment.StartingCrouch));
+        return state;
     }
 
-    /// <summary>Ports <c>Etecoon_Main</c> and its indirect function dispatcher.</summary>
+    /// <summary>Runs an Etecoon for one update and its actions.</summary>
     private void RunEtecoonMain(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         EtecoonEnemyState state,
-        SamusState? samus,
-        RoomLevelData? level)
+        SamusState samus,
+        RoomLevelData level)
     {
-        // An earthquake suspends the Etecoon for 128 updates; its route is kept.
-        if (state.QuakePauseFrames != 0)
+        // An earthquake suspends the Etecoon for its quake pause; its route is kept.
+        if (state.QuakePauseFrames.IsRunning)
         {
-            state.QuakePauseFrames--;
+            state.QuakePauseFrames.Count();
             return;
         }
 
-        SamusState activeSamus = samus ?? throw new InvalidOperationException(
-            "Etecoon AI requires the active Samus actor.");
-        RoomLevelData activeLevel = level ?? throw new InvalidOperationException(
-            "Etecoon AI requires active room collision data.");
-
-        switch (state.Function)
+        switch (state.Action)
         {
-            case EtecoonAiFunction.WaitingForSamus:
-                RunEtecoonWaiting(slot, state, activeSamus);
+            case EtecoonAction.Dormant:
+                RunEtecoonDormant(place, state, samus);
                 break;
-            case EtecoonAiFunction.PreJumpCountdown:
-                RunEtecoonPreJumpCountdown(slot, state, activeSamus);
+            case EtecoonAction.Flexing:
+                RunEtecoonFlexing(place, state);
                 break;
-            case EtecoonAiFunction.InitialJump:
-                RunEtecoonInitialJump(slot, state, activeSamus, activeLevel);
+            case EtecoonAction.PreJumpCountdown:
+                RunEtecoonPreJumpCountdown(place, state, samus);
                 break;
-            case EtecoonAiFunction.FaceSamusPause:
-                RunEtecoonFaceSamusPause(slot, state);
+            case EtecoonAction.InitialJump:
+                RunEtecoonInitialJump(place, state, samus, level);
                 break;
-            case EtecoonAiFunction.RunLeftToWall:
-                RunEtecoonLeftToWall(slot, state, activeLevel);
+            case EtecoonAction.FaceSamusPause:
+                RunEtecoonFaceSamusPause(place, state);
                 break;
-            case EtecoonAiFunction.RunRightToWall:
-                RunEtecoonRightToWall(slot, state, activeLevel);
+            case EtecoonAction.RunLeftToWall:
+                RunEtecoonLeftToWall(place, state, level);
                 break;
-            case EtecoonAiFunction.Airborne:
-                RunEtecoonAirborne(slot, state, activeSamus, activeLevel);
+            case EtecoonAction.RunRightToWall:
+                RunEtecoonRightToWall(place, state, level);
                 break;
-            case EtecoonAiFunction.WallPause:
-                RunEtecoonWallPause(slot, state);
+            case EtecoonAction.Airborne:
+                RunEtecoonAirborne(place, state, samus, level);
                 break;
-            case EtecoonAiFunction.RouteAfterLanding:
-                RunEtecoonRouteAfterLanding(slot, state);
+            case EtecoonAction.WallPause:
+                RunEtecoonWallPause(place, state);
                 break;
-            case EtecoonAiFunction.MoveLeftToTeachingStart:
-                RunEtecoonMoveLeftToTeachingStart(slot, state, activeLevel);
+            case EtecoonAction.RouteAfterLanding:
+                RunEtecoonRouteAfterLanding(place, state);
                 break;
-            case EtecoonAiFunction.MoveRightToTeachingStart:
-                RunEtecoonMoveRightToTeachingStart(slot, state, activeLevel);
+            case EtecoonAction.MoveLeftToTeachingStart:
+                RunEtecoonMoveLeftToTeachingStart(place, state, level);
                 break;
-            case EtecoonAiFunction.RunRightToLongJump:
-                RunEtecoonRightToLongJump(slot, state, activeLevel);
+            case EtecoonAction.MoveRightToTeachingStart:
+                RunEtecoonMoveRightToTeachingStart(place, state, level);
                 break;
-            case EtecoonAiFunction.LongJump:
-                RunEtecoonLongJump(slot, state, activeSamus, activeLevel);
+            case EtecoonAction.RunRightToLongJump:
+                RunEtecoonRightToLongJump(place, state, level);
                 break;
-            case EtecoonAiFunction.RunRightAfterLongJump:
-                RunEtecoonRightAfterLongJump(slot, state, activeLevel);
+            case EtecoonAction.LongJump:
+                RunEtecoonLongJump(place, state, samus, level);
                 break;
-            case EtecoonAiFunction.LongJumpLanding:
-                RunEtecoonLongJumpLanding(slot, state, activeSamus, activeLevel);
+            case EtecoonAction.RunRightAfterLongJump:
+                RunEtecoonRightAfterLongJump(place, state, level);
                 break;
-            case EtecoonAiFunction.TeachingJump:
-                RunEtecoonTeachingJump(slot, state, activeSamus, activeLevel);
+            case EtecoonAction.LongJumpLanding:
+                RunEtecoonLongJumpLanding(place, state, samus, level);
                 break;
-            case EtecoonAiFunction.IdleBetweenTeachingJumps:
-                RunEtecoonIdleBetweenTeachingJumps(slot, state, activeSamus);
+            case EtecoonAction.TeachingJump:
+                RunEtecoonTeachingJump(place, state, samus, level);
                 break;
-            case EtecoonAiFunction.WaitForSamusBeforeLongRun:
-                RunEtecoonWaitForSamusBeforeLongRun(slot, state, activeSamus);
+            case EtecoonAction.IdleBetweenTeachingJumps:
+                RunEtecoonIdleBetweenTeachingJumps(place, state, samus);
                 break;
-            case EtecoonAiFunction.RunRightToReturnJump:
-                RunEtecoonRightToReturnJump(slot, state, activeLevel);
+            case EtecoonAction.WaitForSamusBeforeLongRun:
+                RunEtecoonWaitForSamusBeforeLongRun(place, state, samus);
                 break;
-            case EtecoonAiFunction.ReturnJump:
-                RunEtecoonReturnJump(slot, state, activeSamus, activeLevel);
+            case EtecoonAction.RunRightToReturnJump:
+                RunEtecoonRightToReturnJump(place, state, level);
+                break;
+            case EtecoonAction.ReturnJump:
+                RunEtecoonReturnJump(place, state, samus, level);
                 break;
             default:
                 throw new InvalidDataException(
-                    $"Etecoon function {state.Function?.ToString() ?? "none"} is not translated.");
+                    $"Etecoon has no behaviour for action {state.Action}.");
         }
     }
 
-    /// <summary>Ports the dormant/wake loop at <c>$A7:E9AF</c>.</summary>
-    private void RunEtecoonWaiting(
-        RoomEnemySlot slot,
+    /// <summary>Wakes the dormant Etecoon once Samus comes level with it, starting its flex.</summary>
+    private void RunEtecoonDormant(
+        RoomEnemyPlace place,
         EtecoonEnemyState state,
         SamusState samus)
     {
-        // Destination OAM construction runs AI while door-transition audio is disabled.
-        // Preserve the initial wake edge and the countdown until the native pause clears.
-        if (_elevatorBehavior.ElevatorDoorTransitionActive)
+        // The destination room's Etecoons already update while Samus passes through the door. They do not wake until her
+        // passage ends.
+        if (_doorPassage.IsUnderWay)
             return;
-        if (!state.FunctionTimer.IsNegative)
-        {
-            if (DecrementEtecoonTimerAndTestExpired(state))
-            {
-                InstallEtecoonInstruction(slot, state, EtecoonProgram.HoppingFacingLeft);
-                state.Function = EtecoonAiFunction.PreJumpCountdown;
-                state.FunctionTimer = NativeCountdown.Start(11);
-            }
-            return;
-        }
-
-        if (!EtecoonIsWithinY(slot, samus, EtecoonActivationYDistance))
+        if (!EtecoonIsWithinY(place, samus, EtecoonRouteDefinitions.ActivationYDistance))
             return;
 
-        if ((state.Route & 3) == 0)
-            LastEtecoonSoundEffect = EtecoonWakeSound;
-        InstallEtecoonInstruction(slot, state, EtecoonProgram.Flexing);
-        state.FunctionTimer = NativeCountdown.Start(256);
+        if (EtecoonRouteDefinitions.Routes[state.Route].CriesOnWaking)
+            _audio.QueueEnemySound(EnemySoundEffectDefinitions.EtecoonWakeSound, priority: SoundRequestPriority.Essential);
+        state.Playback = new(EtecoonAnimations.Flexing, AnimationPlace.StartOfAnimation);
+        place.AnimationClock.StepOnNextUpdate();
+        state.Action = EtecoonAction.Flexing;
+        state.ActionTimer = UpdateCountdown.For(EtecoonTimingDefinitions.FlexDuration);
     }
 
-    /// <summary>Expires the wake pause, installs the first jump speed, and gates its sound by Samus's X.</summary>
+    /// <summary>Counts the flex down, then crouches for the Etecoon's first hop.</summary>
+    private void RunEtecoonFlexing(RoomEnemyPlace place, EtecoonEnemyState state)
+    {
+        // A door passage holds the countdown, as it holds the wake.
+        if (_doorPassage.IsUnderWay)
+            return;
+        if (!DecrementEtecoonTimerAndTestExpired(state))
+            return;
+
+        StartEtecoonAnimation(place, state, EtecoonSegment.HoppingFacingLeft);
+        state.Action = EtecoonAction.PreJumpCountdown;
+        state.ActionTimer = UpdateCountdown.For(EtecoonTimingDefinitions.HopCrouch);
+    }
+
+    /// <summary>Waits out the hop crouch, then starts the hop: its first jump speed, and its sound gated by Samus's X.</summary>
     private void RunEtecoonPreJumpCountdown(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         EtecoonEnemyState state,
         SamusState samus)
     {
         if (!DecrementEtecoonTimerAndTestExpired(state))
             return;
 
-        SetEtecoonVerticalVelocity(state, EtecoonJumpYVelocity);
-        state.Program = AnimationProgramCursor<EtecoonProgram>.Start(EtecoonAnimations.AfterSleep(state.Program.Program));
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        state.Function = EtecoonAiFunction.InitialJump;
-        if (unchecked((short)(samus.Position.X.Whole - 256)) >= 0)
-            LastEtecoonSoundEffect = EtecoonJumpSound;
+        SetEtecoonVerticalVelocity(state, EtecoonMotionDefinitions.HopSpeed);
+        StartEtecoonAnimation(place, state, EtecoonSegment.ContinueHoppingFacingLeft);
+        state.Action = EtecoonAction.InitialJump;
+        if (SamusHearsEtecoon(samus))
+            _audio.QueueEnemySound(EnemySoundEffectDefinitions.EtecoonJumpSound, priority: SoundRequestPriority.Normal);
     }
 
     /// <summary>Finishes the initial hop and either faces nearby Samus or schedules another hop.</summary>
     private void RunEtecoonInitialJump(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         EtecoonEnemyState state,
         SamusState samus,
         RoomLevelData level)
     {
-        if (!MoveEtecoonVertically(slot, state, samus, level))
+        if (!MoveEtecoonVertically(place, state, samus, level))
             return;
 
-        if (state.Velocity.Y.WholePixels >= 0)
+        if (!state.Velocity.Y.IsNegative)
         {
-            if (EtecoonIsWithinY(slot, samus, EtecoonNearbyDistance) &&
-                EtecoonIsWithinX(slot, samus, EtecoonNearbyDistance))
+            if (EtecoonIsWithinY(place, samus, EtecoonRouteDefinitions.NearbyDistance) &&
+                EtecoonIsWithinX(place, samus, EtecoonRouteDefinitions.NearbyDistance))
             {
-                ushort direction = DetermineEtecoonDirectionToSamus(slot, samus);
-                if (unchecked((short)(direction - 5)) < 0)
+                if (!SamusIsToEtecoonsLeft(place, samus))
                 {
-                    InstallEtecoonInstruction(slot, state, EtecoonProgram.LookRightAtSamusAndRunLeft);
+                    StartEtecoonAnimation(place, state, EtecoonSegment.LookRightAtSamusAndRunLeft);
                     state.Head(side: HorizontalDirection.Left);
                 }
                 else
                 {
-                    InstallEtecoonInstruction(slot, state, EtecoonProgram.LookLeftAtSamusAndRunRight);
+                    StartEtecoonAnimation(place, state, EtecoonSegment.LookLeftAtSamusAndRunRight);
                     state.Head(side: HorizontalDirection.Right);
                 }
-                state.FunctionTimer = NativeCountdown.Start(32);
-                state.Function = EtecoonAiFunction.FaceSamusPause;
+                state.ActionTimer = UpdateCountdown.For(EtecoonTimingDefinitions.FaceSamusPause);
+                state.Action = EtecoonAction.FaceSamusPause;
             }
             else
             {
-                state.FunctionTimer = NativeCountdown.Start(11);
-                state.Function = EtecoonAiFunction.PreJumpCountdown;
-                InstallEtecoonInstruction(slot, state, EtecoonProgram.HoppingFacingLeft);
+                state.ActionTimer = UpdateCountdown.For(EtecoonTimingDefinitions.HopCrouch);
+                state.Action = EtecoonAction.PreJumpCountdown;
+                StartEtecoonAnimation(place, state, EtecoonSegment.HoppingFacingLeft);
             }
             return;
         }
 
-        SetEtecoonVerticalVelocity(state, SnesSignedSixteenSixteen.Zero);
-        slot.InstructionTimer = NativeCountdown.Start(3);
-        state.Program = AnimationProgramCursor<EtecoonProgram>.Start(EtecoonProgram.HitCeiling);
+        SetEtecoonVerticalVelocity(state, SignedSixteenSixteen.Zero);
+        place.AnimationClock.HoldFor(EtecoonTimingDefinitions.CrestHold);
+        state.Playback = EtecoonAnimations.LeftHopFromCrest;
     }
 
-    /// <summary>Waits 32 calls before choosing a left or right wall run from the stored facing bit.</summary>
+    /// <summary>Looks at Samus before running to the left or right wall, whichever way it was heading.</summary>
     private static void RunEtecoonFaceSamusPause(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         EtecoonEnemyState state)
     {
         if (!DecrementEtecoonTimerAndTestExpired(state))
             return;
 
-        state.Program = AnimationProgramCursor<EtecoonProgram>.Start(EtecoonAnimations.AfterSleep(state.Program.Program));
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        if (state.HeadsRightOrCountsHops)
+        if (state.Heading == HorizontalDirection.Right)
         {
-            SetEtecoonHorizontalVelocity(state, EtecoonRightVelocity);
-            state.Function = EtecoonAiFunction.RunRightToWall;
+            StartEtecoonAnimation(place, state, EtecoonSegment.BeginRunningRight);
+            SetEtecoonHorizontalVelocity(state, EtecoonMotionDefinitions.RightRunSpeed);
+            state.Action = EtecoonAction.RunRightToWall;
         }
         else
         {
-            SetEtecoonHorizontalVelocity(state, EtecoonLeftVelocity);
-            state.Function = EtecoonAiFunction.RunLeftToWall;
+            StartEtecoonAnimation(place, state, EtecoonSegment.BeginRunningLeft);
+            SetEtecoonHorizontalVelocity(state, EtecoonMotionDefinitions.LeftRunSpeed);
+            state.Action = EtecoonAction.RunLeftToWall;
         }
-        SetEtecoonVerticalVelocity(state, EtecoonJumpYVelocity);
+        SetEtecoonVerticalVelocity(state, EtecoonMotionDefinitions.HopSpeed);
     }
 
     /// <summary>Runs left until terrain collision, then reverses into the rightward teaching path.</summary>
     private void RunEtecoonLeftToWall(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         EtecoonEnemyState state,
         RoomLevelData level)
     {
-        if (!MoveEtecoonHorizontally(slot, state, level))
+        if (!MoveEtecoonHorizontally(place, state, level))
             return;
 
-        SetEtecoonHorizontalVelocity(state, EtecoonRightVelocity);
-        state.Function = EtecoonAiFunction.RunRightToWall;
-        InstallEtecoonInstruction(slot, state, EtecoonProgram.RunningRight);
+        SetEtecoonHorizontalVelocity(state, EtecoonMotionDefinitions.RightRunSpeed);
+        state.Action = EtecoonAction.RunRightToWall;
+        StartEtecoonAnimation(place, state, EtecoonSegment.RunningRight);
         state.Head(side: HorizontalDirection.Right);
     }
 
-    /// <summary>Runs right until the 32-pixel solid lookahead arms the airborne wall-jump state.</summary>
+    /// <summary>Runs right until the solid lookahead arms the airborne wall-jump state.</summary>
     private void RunEtecoonRightToWall(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         EtecoonEnemyState state,
         RoomLevelData level)
     {
-        if (EnemyTerrain.EnemyHasSolidHighBitHorizontallyAhead(
+        if (EnemyTerrain.EnemyMeetsAttachmentBlockHorizontallyAhead(
                 level,
-                slot,
-                EtecoonRightWallProbe))
+                place,
+                EtecoonMotionDefinitions.RightWallLookahead))
         {
-            InstallEtecoonInstruction(slot, state, EtecoonProgram.JumpingRight);
-            state.Function = EtecoonAiFunction.Airborne;
+            StartEtecoonAnimation(place, state, EtecoonSegment.JumpingRight);
+            state.Action = EtecoonAction.Airborne;
             return;
         }
 
-        MoveEtecoonHorizontally(slot, state, level);
+        MoveEtecoonHorizontally(place, state, level);
     }
 
     /// <summary>Handles wall bounce or floor landing during the alternating teaching hops.</summary>
     private void RunEtecoonAirborne(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         EtecoonEnemyState state,
         SamusState samus,
         RoomLevelData level)
     {
-        PauseEtecoonForEarthquake(slot, state);
-        if (MoveEtecoonHorizontally(slot, state, level))
+        PauseEtecoonForEarthquake(place, state);
+        if (MoveEtecoonHorizontally(place, state, level))
         {
-            if (state.HeadsRightOrCountsHops)
+            if (state.Heading == HorizontalDirection.Right)
             {
-                InstallEtecoonInstruction(slot, state, EtecoonProgram.WallJumpLeftEligible);
+                StartEtecoonAnimation(place, state, EtecoonSegment.WallJumpLeftEligible);
                 state.Head(side: HorizontalDirection.Left);
             }
             else
             {
-                InstallEtecoonInstruction(slot, state, EtecoonProgram.WallJumpRightEligible);
+                StartEtecoonAnimation(place, state, EtecoonSegment.WallJumpRightEligible);
                 state.Head(side: HorizontalDirection.Right);
             }
-            state.Function = EtecoonAiFunction.WallPause;
-            state.FunctionTimer = NativeCountdown.Start(8);
-            if (unchecked((short)(samus.Position.X.Whole - 256)) >= 0)
-                LastEtecoonSoundEffect = EtecoonWallSound;
+            state.Action = EtecoonAction.WallPause;
+            state.ActionTimer = UpdateCountdown.For(EtecoonTimingDefinitions.WallPause);
+            if (SamusHearsEtecoon(samus))
+                _audio.QueueEnemySound(EnemySoundEffectDefinitions.EtecoonWallSound, priority: SoundRequestPriority.Normal);
             return;
         }
 
-        if (!MoveEtecoonVertically(slot, state, samus, level))
+        if (!MoveEtecoonVertically(place, state, samus, level))
             return;
 
-        InstallEtecoonInstruction(
-            slot,
+        StartEtecoonAnimation(
+            place,
             state,
-            state.HeadsRightOrCountsHops
-                ? EtecoonProgram.HoppingFacingLeft
-                : EtecoonProgram.HoppingFacingRight);
-        state.FunctionTimer = NativeCountdown.Start(11);
-        state.Function = EtecoonAiFunction.RouteAfterLanding;
-        SetEtecoonVerticalVelocity(state, EtecoonJumpYVelocity);
+            state.Heading == HorizontalDirection.Right
+                ? EtecoonSegment.HoppingFacingLeft
+                : EtecoonSegment.HoppingFacingRight);
+        state.ActionTimer = UpdateCountdown.For(EtecoonTimingDefinitions.HopCrouch);
+        state.Action = EtecoonAction.RouteAfterLanding;
+        SetEtecoonVerticalVelocity(state, EtecoonMotionDefinitions.HopSpeed);
     }
 
-    /// <summary>Waits eight calls at a wall, then launches in the stored opposite direction.</summary>
-    private void RunEtecoonWallPause(RoomEnemySlot slot, EtecoonEnemyState state)
+    /// <summary>Clings to a wall, then launches in the stored opposite direction.</summary>
+    private void RunEtecoonWallPause(RoomEnemyPlace place, EtecoonEnemyState state)
     {
-        PauseEtecoonForEarthquake(slot, state);
+        PauseEtecoonForEarthquake(place, state);
         if (!DecrementEtecoonTimerAndTestExpired(state))
             return;
 
-        if (state.HeadsRightOrCountsHops)
+        if (state.Heading == HorizontalDirection.Right)
         {
-            InstallEtecoonInstruction(slot, state, EtecoonProgram.WallJumpRight);
-            SetEtecoonHorizontalVelocity(state, EtecoonRightVelocity);
+            StartEtecoonAnimation(place, state, EtecoonSegment.WallJumpRight);
+            SetEtecoonHorizontalVelocity(state, EtecoonMotionDefinitions.RightRunSpeed);
         }
         else
         {
-            InstallEtecoonInstruction(slot, state, EtecoonProgram.WallJumpLeft);
-            SetEtecoonHorizontalVelocity(state, EtecoonLeftVelocity);
+            StartEtecoonAnimation(place, state, EtecoonSegment.WallJumpLeft);
+            SetEtecoonHorizontalVelocity(state, EtecoonMotionDefinitions.LeftRunSpeed);
         }
-        state.Function = EtecoonAiFunction.Airborne;
-        SetEtecoonVerticalVelocity(state, EtecoonJumpYVelocity);
+        state.Action = EtecoonAction.Airborne;
+        SetEtecoonVerticalVelocity(state, EtecoonMotionDefinitions.HopSpeed);
     }
 
-    /// <summary>Selects one of the three authored post-landing routes from parameter two.</summary>
+    /// <summary>Takes the authored post-landing route.</summary>
     private static void RunEtecoonRouteAfterLanding(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         EtecoonEnemyState state)
     {
         if (!DecrementEtecoonTimerAndTestExpired(state))
             return;
 
-        SetEtecoonVerticalVelocity(state, EtecoonJumpYVelocity);
-        switch (state.Route)
+        SetEtecoonVerticalVelocity(state, EtecoonMotionDefinitions.HopSpeed);
+        EtecoonRoute route = state.Route;
+        switch (route)
         {
-            case 0:
-                state.Function = EtecoonAiFunction.MoveLeftToTeachingStart;
-                state.Program = AnimationProgramCursor<EtecoonProgram>.Start(EtecoonProgram.RunningLeft);
-                SetEtecoonHorizontalVelocity(state, EtecoonLeftVelocity);
+            case EtecoonRoute.RunLeftToTeachingStart:
+                state.Action = EtecoonAction.MoveLeftToTeachingStart;
+                state.Playback = new(EtecoonAnimations.StartingWith(EtecoonSegment.RunningLeft), AnimationPlace.StartOfAnimation);
+                SetEtecoonHorizontalVelocity(state, EtecoonMotionDefinitions.LeftRunSpeed);
                 break;
-            case 1:
-                state.Function = EtecoonAiFunction.MoveRightToTeachingStart;
-                state.Program = AnimationProgramCursor<EtecoonProgram>.Start(EtecoonProgram.RunningRight);
-                SetEtecoonHorizontalVelocity(state, EtecoonRightVelocity);
+            case EtecoonRoute.RunRightToTeachingStart:
+                state.Action = EtecoonAction.MoveRightToTeachingStart;
+                state.Playback = new(EtecoonAnimations.StartingWith(EtecoonSegment.RunningRight), AnimationPlace.StartOfAnimation);
+                SetEtecoonHorizontalVelocity(state, EtecoonMotionDefinitions.RightRunSpeed);
                 break;
-            case 2:
-                state.Function = EtecoonAiFunction.TeachingJump;
-                state.Program = AnimationProgramCursor<EtecoonProgram>.Start(EtecoonAnimations.AfterSleep(state.Program.Program));
-                SetEtecoonHorizontalVelocity(state, EtecoonRightVelocity);
+            case EtecoonRoute.TeachAtOnce:
+                state.Action = EtecoonAction.TeachingJump;
+                // The landing hop faced away from the heading; the teaching hop continues it.
+                state.Playback = new(EtecoonAnimations.StartingWith(state.Heading == HorizontalDirection.Right
+                    ? EtecoonSegment.ContinueHoppingFacingLeft
+                    : EtecoonSegment.ContinueHoppingFacingRight), AnimationPlace.StartOfAnimation);
+                SetEtecoonHorizontalVelocity(state, EtecoonMotionDefinitions.RightRunSpeed);
                 break;
             default:
-                throw new InvalidDataException(
-                    $"Etecoon route {state.Route} exceeds the retail three-entry table.");
+                throw new InvalidOperationException($"Undefined {nameof(EtecoonRoute)} {route}.");
         }
-        slot.InstructionTimer = NativeCountdown.Start(1);
+        place.AnimationClock.StepOnNextUpdate();
     }
 
     /// <summary>Runs to the left teaching marker before starting an idle hopping interval.</summary>
     private void RunEtecoonMoveLeftToTeachingStart(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         EtecoonEnemyState state,
         RoomLevelData level)
     {
-        MoveEtecoonHorizontally(slot, state, level);
-        if (unchecked((short)(slot.Position.X.Whole - EtecoonFirstTeachingX)) >= 0)
+        MoveEtecoonHorizontally(place, state, level);
+        if (place.Position.X.Whole >= EtecoonRouteDefinitions.FirstTeachingX)
             return;
 
-        state.FunctionTimer = NativeCountdown.Start(11);
-        state.Function = EtecoonAiFunction.IdleBetweenTeachingJumps;
-        InstallEtecoonInstruction(slot, state, EtecoonProgram.HoppingFacingLeft);
+        state.ActionTimer = UpdateCountdown.For(EtecoonTimingDefinitions.HopCrouch);
+        state.Action = EtecoonAction.IdleBetweenTeachingJumps;
+        StartEtecoonAnimation(place, state, EtecoonSegment.HoppingFacingLeft);
     }
 
     /// <summary>Runs to the right teaching marker before starting an idle hopping interval.</summary>
     private void RunEtecoonMoveRightToTeachingStart(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         EtecoonEnemyState state,
         RoomLevelData level)
     {
-        MoveEtecoonHorizontally(slot, state, level);
-        if (unchecked((short)(slot.Position.X.Whole - EtecoonRunStartX)) < 0)
+        MoveEtecoonHorizontally(place, state, level);
+        if (place.Position.X.Whole < EtecoonRouteDefinitions.RunStartX)
             return;
 
-        state.FunctionTimer = NativeCountdown.Start(11);
-        state.Function = EtecoonAiFunction.IdleBetweenTeachingJumps;
-        InstallEtecoonInstruction(slot, state, EtecoonProgram.HoppingFacingLeft);
+        state.ActionTimer = UpdateCountdown.For(EtecoonTimingDefinitions.HopCrouch);
+        state.Action = EtecoonAction.IdleBetweenTeachingJumps;
+        StartEtecoonAnimation(place, state, EtecoonSegment.HoppingFacingLeft);
     }
 
-    /// <summary>Runs to X=600 and launches the stronger rightward demonstration jump.</summary>
+    /// <summary>Runs to <see cref="EtecoonRouteDefinitions.RunStartX"/> and launches the stronger rightward demonstration jump.</summary>
     private void RunEtecoonRightToLongJump(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         EtecoonEnemyState state,
         RoomLevelData level)
     {
-        MoveEtecoonHorizontally(slot, state, level);
-        if (unchecked((short)(slot.Position.X.Whole - EtecoonRunStartX)) < 0)
+        MoveEtecoonHorizontally(place, state, level);
+        if (place.Position.X.Whole < EtecoonRouteDefinitions.RunStartX)
             return;
 
-        state.Function = EtecoonAiFunction.LongJump;
-        SetEtecoonVerticalVelocity(state, EtecoonLongJumpYVelocity);
-        InstallEtecoonInstruction(slot, state, EtecoonProgram.JumpingRight);
+        state.Action = EtecoonAction.LongJump;
+        SetEtecoonVerticalVelocity(state, EtecoonMotionDefinitions.LongJumpSpeed);
+        StartEtecoonAnimation(place, state, EtecoonSegment.JumpingRight);
     }
 
-    /// <summary>Advances the long jump on both axes and returns to running art at X=680.</summary>
+    /// <summary>Advances the long jump on both axes and returns to running art at <see cref="EtecoonRouteDefinitions.LongJumpMidpointX"/>.</summary>
     private void RunEtecoonLongJump(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         EtecoonEnemyState state,
         SamusState samus,
         RoomLevelData level)
     {
-        MoveEtecoonHorizontally(slot, state, level);
-        MoveEtecoonVertically(slot, state, samus, level);
-        if (unchecked((short)(slot.Position.X.Whole - EtecoonLongJumpMidpointX)) < 0)
+        MoveEtecoonHorizontally(place, state, level);
+        MoveEtecoonVertically(place, state, samus, level);
+        if (place.Position.X.Whole < EtecoonRouteDefinitions.LongJumpMidpointX)
             return;
 
-        InstallEtecoonInstruction(slot, state, EtecoonProgram.RunningRight);
-        state.Function = EtecoonAiFunction.RunRightAfterLongJump;
+        StartEtecoonAnimation(place, state, EtecoonSegment.RunningRight);
+        state.Action = EtecoonAction.RunRightAfterLongJump;
     }
 
-    /// <summary>Continues the long route to X=840 before installing its landing hop.</summary>
+    /// <summary>Continues the long route to <see cref="EtecoonRouteDefinitions.LongJumpEndX"/> before installing its landing hop.</summary>
     private void RunEtecoonRightAfterLongJump(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         EtecoonEnemyState state,
         RoomLevelData level)
     {
-        MoveEtecoonHorizontally(slot, state, level);
-        if (unchecked((short)(slot.Position.X.Whole - EtecoonLongJumpEndX)) < 0)
+        MoveEtecoonHorizontally(place, state, level);
+        if (place.Position.X.Whole < EtecoonRouteDefinitions.LongJumpEndX)
             return;
 
-        InstallEtecoonInstruction(slot, state, EtecoonProgram.JumpingRight);
-        state.Function = EtecoonAiFunction.LongJumpLanding;
-        SetEtecoonVerticalVelocity(state, EtecoonLongJumpLandingYVelocity);
+        StartEtecoonAnimation(place, state, EtecoonSegment.JumpingRight);
+        state.Action = EtecoonAction.LongJumpLanding;
+        SetEtecoonVerticalVelocity(state, EtecoonMotionDefinitions.LongJumpLandingSpeed);
     }
 
     /// <summary>Waits for floor contact after the long route, then resumes the teaching-hop pause.</summary>
     private void RunEtecoonLongJumpLanding(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         EtecoonEnemyState state,
         SamusState samus,
         RoomLevelData level)
     {
-        MoveEtecoonHorizontally(slot, state, level);
-        if (!MoveEtecoonVertically(slot, state, samus, level))
+        MoveEtecoonHorizontally(place, state, level);
+        if (!MoveEtecoonVertically(place, state, samus, level))
             return;
 
-        state.FunctionTimer = NativeCountdown.Start(11);
-        InstallEtecoonInstruction(slot, state, EtecoonProgram.HoppingFacingLeft);
-        state.Function = EtecoonAiFunction.IdleBetweenTeachingJumps;
+        state.ActionTimer = UpdateCountdown.For(EtecoonTimingDefinitions.HopCrouch);
+        StartEtecoonAnimation(place, state, EtecoonSegment.HoppingFacingLeft);
+        state.Action = EtecoonAction.IdleBetweenTeachingJumps;
     }
 
     /// <summary>Handles ceiling and floor contact for a demonstration hop, selecting another hop or Samus wait.</summary>
     private void RunEtecoonTeachingJump(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         EtecoonEnemyState state,
         SamusState samus,
         RoomLevelData level)
     {
-        PauseEtecoonForEarthquake(slot, state);
-        if (!MoveEtecoonVertically(slot, state, samus, level))
+        PauseEtecoonForEarthquake(place, state);
+        if (!MoveEtecoonVertically(place, state, samus, level))
             return;
 
-        if (state.Velocity.Y.WholePixels >= 0)
+        if (!state.Velocity.Y.IsNegative)
         {
-            state.FunctionTimer = NativeCountdown.Start(11);
-            InstallEtecoonInstruction(slot, state, EtecoonProgram.HoppingFacingLeft);
-            state.Function = (state.Route & 2) != 0 &&
-                unchecked((short)(slot.Position.X.Whole - EtecoonLongRunMaximumX)) < 0
-                    ? EtecoonAiFunction.WaitForSamusBeforeLongRun
-                    : EtecoonAiFunction.IdleBetweenTeachingJumps;
+            state.ActionTimer = UpdateCountdown.For(EtecoonTimingDefinitions.HopCrouch);
+            StartEtecoonAnimation(place, state, EtecoonSegment.HoppingFacingLeft);
+            state.Action = EtecoonRouteDefinitions.Routes[state.Route].TakesLongRun &&
+                place.Position.X.Whole < EtecoonRouteDefinitions.LongRunMaximumX
+                    ? EtecoonAction.WaitForSamusBeforeLongRun
+                    : EtecoonAction.IdleBetweenTeachingJumps;
             return;
         }
 
-        SetEtecoonVerticalVelocity(state, SnesSignedSixteenSixteen.Zero);
-        slot.InstructionTimer = NativeCountdown.Start(3);
-        state.Program = AnimationProgramCursor<EtecoonProgram>.Start(EtecoonProgram.HitCeiling);
+        SetEtecoonVerticalVelocity(state, SignedSixteenSixteen.Zero);
+        place.AnimationClock.HoldFor(EtecoonTimingDefinitions.CrestHold);
+        state.Playback = EtecoonAnimations.LeftHopFromCrest;
     }
 
-    /// <summary>Counts teaching hops in parameter one's high byte and takes the return run after four on nonlooping routes.</summary>
+    /// <summary>Counts teaching hops and takes the return run after a lesson's hops on nonlooping routes.</summary>
     private void RunEtecoonIdleBetweenTeachingJumps(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         EtecoonEnemyState state,
         SamusState samus)
     {
-        PauseEtecoonForEarthquake(slot, state);
+        PauseEtecoonForEarthquake(place, state);
         if (!DecrementEtecoonTimerAndTestExpired(state))
             return;
 
-        // Four teaching hops are counted. Native then clears only the count, keeping the
-        // heading used by the airborne states. The count compares as the signed word the
-        // cartridge subtracts from, so it wraps exactly as the high byte does.
-        state.TeachingHops = SnesLittleEndian.LowByte(state.TeachingHops + 1);
-        bool fewerThanFourTeachingJumps = unchecked((short)(state.TeachingHops * 256 - 1024)) < 0;
-        if (!fewerThanFourTeachingJumps)
+        // Each hop counts towards the lesson. When the lesson's hops are done the count empties, and only the count:
+        // the heading the airborne states use stays.
+        state.TeachingHops++;
+        bool lessonContinues = state.TeachingHops < EtecoonRouteDefinitions.TeachingHopsPerLesson;
+        if (!lessonContinues)
         {
-            // `$A7:EDFD` clears the completed counter before testing route two.
-            // Route two therefore loops in groups of four rather than overflowing forever.
+            // The count empties before the teach-at-once route is tested, so that route hops lesson after lesson.
             state.TeachingHops = 0;
         }
-        if (fewerThanFourTeachingJumps || (state.Route & 2) != 0)
+        if (lessonContinues || EtecoonRouteDefinitions.Routes[state.Route].RepeatsLessons)
         {
-            state.Function = EtecoonAiFunction.TeachingJump;
-            state.Program = AnimationProgramCursor<EtecoonProgram>.Start(EtecoonAnimations.AfterSleep(state.Program.Program));
+            state.Action = EtecoonAction.TeachingJump;
+            state.Playback = new(EtecoonAnimations.StartingWith(EtecoonSegment.ContinueHoppingFacingLeft), AnimationPlace.StartOfAnimation);
         }
         else
         {
-            state.Function = EtecoonAiFunction.RunRightToReturnJump;
-            state.Program = AnimationProgramCursor<EtecoonProgram>.Start(EtecoonProgram.RunningRight);
-            SetEtecoonHorizontalVelocity(state, EtecoonRightVelocity);
+            state.Action = EtecoonAction.RunRightToReturnJump;
+            state.Playback = new(EtecoonAnimations.StartingWith(EtecoonSegment.RunningRight), AnimationPlace.StartOfAnimation);
+            SetEtecoonHorizontalVelocity(state, EtecoonMotionDefinitions.RightRunSpeed);
         }
-        SetEtecoonVerticalVelocity(state, EtecoonJumpYVelocity);
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        if (unchecked((short)(samus.Position.X.Whole - 256)) >= 0)
-            LastEtecoonSoundEffect = EtecoonJumpSound;
+        SetEtecoonVerticalVelocity(state, EtecoonMotionDefinitions.HopSpeed);
+        place.AnimationClock.StepOnNextUpdate();
+        if (SamusHearsEtecoon(samus))
+            _audio.QueueEnemySound(EnemySoundEffectDefinitions.EtecoonJumpSound, priority: SoundRequestPriority.Normal);
     }
 
     /// <summary>Starts the long run when Samus approaches; otherwise schedules another teaching hop.</summary>
     private void RunEtecoonWaitForSamusBeforeLongRun(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         EtecoonEnemyState state,
         SamusState samus)
     {
-        PauseEtecoonForEarthquake(slot, state);
+        PauseEtecoonForEarthquake(place, state);
         if (!DecrementEtecoonTimerAndTestExpired(state))
             return;
 
-        if (EtecoonIsWithinY(slot, samus, EtecoonNearbyDistance) &&
-            EtecoonIsWithinX(slot, samus, EtecoonLongRunTriggerDistance))
+        if (EtecoonIsWithinY(place, samus, EtecoonRouteDefinitions.NearbyDistance) &&
+            EtecoonIsWithinX(place, samus, EtecoonRouteDefinitions.LongRunTriggerDistance))
         {
-            state.Program = AnimationProgramCursor<EtecoonProgram>.Start(EtecoonProgram.RunningRight);
-            state.Function = EtecoonAiFunction.RunRightToLongJump;
+            state.Playback = new(EtecoonAnimations.StartingWith(EtecoonSegment.RunningRight), AnimationPlace.StartOfAnimation);
+            state.Action = EtecoonAction.RunRightToLongJump;
         }
         else
         {
-            SetEtecoonVerticalVelocity(state, EtecoonJumpYVelocity);
-            state.Program = AnimationProgramCursor<EtecoonProgram>.Start(EtecoonAnimations.AfterSleep(state.Program.Program));
-            state.Function = EtecoonAiFunction.TeachingJump;
-            if (unchecked((short)(samus.Position.X.Whole - 256)) >= 0)
-                LastEtecoonSoundEffect = EtecoonJumpSound;
+            SetEtecoonVerticalVelocity(state, EtecoonMotionDefinitions.HopSpeed);
+            state.Playback = new(EtecoonAnimations.StartingWith(EtecoonSegment.ContinueHoppingFacingLeft), AnimationPlace.StartOfAnimation);
+            state.Action = EtecoonAction.TeachingJump;
+            if (SamusHearsEtecoon(samus))
+                _audio.QueueEnemySound(EnemySoundEffectDefinitions.EtecoonJumpSound, priority: SoundRequestPriority.Normal);
         }
-        slot.InstructionTimer = NativeCountdown.Start(1);
+        place.AnimationClock.StepOnNextUpdate();
     }
 
     /// <summary>Runs to the return marker and installs the rightward jump back toward the wall route.</summary>
     private void RunEtecoonRightToReturnJump(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         EtecoonEnemyState state,
         RoomLevelData level)
     {
-        MoveEtecoonHorizontally(slot, state, level);
-        if (unchecked((short)(slot.Position.X.Whole - EtecoonRunStartX)) < 0)
+        MoveEtecoonHorizontally(place, state, level);
+        if (place.Position.X.Whole < EtecoonRouteDefinitions.RunStartX)
             return;
 
-        state.Function = EtecoonAiFunction.ReturnJump;
-        InstallEtecoonInstruction(slot, state, EtecoonProgram.JumpingRight);
+        state.Action = EtecoonAction.ReturnJump;
+        StartEtecoonAnimation(place, state, EtecoonSegment.JumpingRight);
     }
 
     /// <summary>Completes the return jump and restores leftward wall-running speed on landing.</summary>
     private void RunEtecoonReturnJump(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         EtecoonEnemyState state,
         SamusState samus,
         RoomLevelData level)
     {
-        MoveEtecoonHorizontally(slot, state, level);
-        if (!MoveEtecoonVertically(slot, state, samus, level))
+        MoveEtecoonHorizontally(place, state, level);
+        if (!MoveEtecoonVertically(place, state, samus, level))
             return;
 
-        SetEtecoonHorizontalVelocity(state, EtecoonLeftVelocity);
-        state.Function = EtecoonAiFunction.RunLeftToWall;
-        SetEtecoonVerticalVelocity(state, EtecoonJumpYVelocity);
-        InstallEtecoonInstruction(slot, state, EtecoonProgram.RunningLeft);
+        SetEtecoonHorizontalVelocity(state, EtecoonMotionDefinitions.LeftRunSpeed);
+        state.Action = EtecoonAction.RunLeftToWall;
+        SetEtecoonVerticalVelocity(state, EtecoonMotionDefinitions.HopSpeed);
+        StartEtecoonAnimation(place, state, EtecoonSegment.RunningLeft);
     }
 
-    /// <summary>Ports <c>Etecoon_Func_1</c>'s quake-owned parameter and timer writes.</summary>
-    private void PauseEtecoonForEarthquake(RoomEnemySlot slot, EtecoonEnemyState state)
+    /// <summary>Pauses an Etecoon and its animation while the earthquake shakes the room.</summary>
+    private void PauseEtecoonForEarthquake(RoomEnemyPlace place, EtecoonEnemyState state)
     {
-        if (_earthquake.EarthquakeTimer.IsZero)
+        if (!_earthquake.IsShaking)
             return;
 
-        state.QuakePauseFrames = EtecoonQuakeDefinitions.QuakePauseFrames;
-        slot.InstructionTimer = NativeCountdown.FromRaw(unchecked((ushort)(slot.InstructionTimer.RawValue + 128)));
+        state.QuakePauseFrames = UpdateCountdown.Lasting(EtecoonQuakeDefinitions.QuakePauseFrames);
+        place.AnimationClock.Extend(EtecoonQuakeDefinitions.QuakePauseFrames);
     }
 
-    /// <summary>Ports <c>Etecoon_Func_2</c>'s signed 16.16 horizontal mover.</summary>
+    /// <summary>Moves an Etecoon horizontally by its speed.</summary>
     private bool MoveEtecoonHorizontally(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         EtecoonEnemyState state,
         RoomLevelData level) =>
         _terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(
             level,
-            slot,
-            state.Velocity.X.RawValue);
+            place,
+            state.Velocity.X);
 
-    /// <summary>Ports <c>Etecoon_Func_3</c>, including its five-pixel gravity cap.</summary>
+    /// <summary>Moves an Etecoon vertically, including its falling-speed cap.</summary>
     private bool MoveEtecoonVertically(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         EtecoonEnemyState state,
         SamusState samus,
         RoomLevelData level)
     {
-        int displacement = state.Velocity.Y.RawValue;
-        if (unchecked((short)(state.Velocity.Y.WholeWord - 5)) < 0)
-        {
-            AddEtecoonFixed(
-                state,
-                samus.Kinematics.YAcceleration.Whole,
-                samus.Kinematics.YAcceleration.Fraction);
-        }
-        return _terrain.MoveEnemyVertically(level, slot, displacement);
-    }
-
-    /// <summary>Adds a signed 16.16 whole/fraction increment to the Etecoon's vertical speed.</summary>
-    private static void AddEtecoonFixed(
-        EtecoonEnemyState state,
-        int wholeIncrement,
-        int fractionIncrement)
-    {
-        SnesSignedSixteenSixteen increment =
-            SnesSignedSixteenSixteen.FromParts(unchecked((short)wholeIncrement), fractionIncrement);
-        state.Velocity = state.Velocity.WithY(state.Velocity.Y + increment);
+        SignedSixteenSixteen displacement = state.Velocity.Y;
+        // Below the cap the Etecoon falls faster by Samus's own downward acceleration.
+        if (state.Velocity.Y < EtecoonTimingDefinitions.FallingSpeedCap)
+            state.Velocity = state.Velocity.WithY(state.Velocity.Y + samus.Kinematics.YAcceleration.AsDisplacement());
+        return _terrain.MoveEnemyVertically(level, place, displacement);
     }
 
     /// <summary>Installs a Y speed for the next movement phase.</summary>
-    private static void SetEtecoonVerticalVelocity(EtecoonEnemyState state, SnesSignedSixteenSixteen speed) =>
+    private static void SetEtecoonVerticalVelocity(EtecoonEnemyState state, SignedSixteenSixteen speed) =>
         state.Velocity = state.Velocity.WithY(speed);
 
     /// <summary>Installs an X speed for the next movement phase.</summary>
-    private static void SetEtecoonHorizontalVelocity(EtecoonEnemyState state, SnesSignedSixteenSixteen speed) =>
+    private static void SetEtecoonHorizontalVelocity(EtecoonEnemyState state, SignedSixteenSixteen speed) =>
         state.Velocity = state.Velocity.WithX(speed);
 
-    /// <summary>Uses native post-decrement semantics, treating a one-to-zero or signed underflow as expiry.</summary>
+    /// <summary>Counts one update off the current behaviour's wait and reports whether the wait is over: a wait started at N ends on its Nth update.</summary>
     private static bool DecrementEtecoonTimerAndTestExpired(EtecoonEnemyState state)
     {
-        bool wasOne = state.FunctionTimer.RawValue == 1;
-        state.FunctionTimer = state.FunctionTimer.Decrement().Remaining;
-        return wasOne || state.FunctionTimer.IsNegative;
+        return state.ActionTimer.Count();
     }
 
-    /// <summary>Checks strict wrapped horizontal distance from an Etecoon to Samus.</summary>
+    /// <summary>Whether Samus lies less than <paramref name="distance"/> pixels from the Etecoon horizontally.</summary>
     private static bool EtecoonIsWithinX(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         SamusState samus,
         int distance) =>
-        Math.Abs(unchecked((short)(slot.Position.X.Whole - samus.Position.X.Whole))) < distance;
+        Math.Abs(place.Position.X.Whole - samus.Position.X.Whole) < distance;
 
-    /// <summary>Checks strict wrapped vertical distance from an Etecoon to Samus.</summary>
+    /// <summary>Whether Samus lies less than <paramref name="distance"/> pixels from the Etecoon vertically.</summary>
     private static bool EtecoonIsWithinY(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         SamusState samus,
         int distance) =>
-        Math.Abs(unchecked((short)(slot.Position.Y.Whole - samus.Position.Y.Whole))) < distance;
+        Math.Abs(place.Position.Y.Whole - samus.Position.Y.Whole) < distance;
 
-    /// <summary>Ports <c>DetermineDirectionOfSamusFromEnemy</c> for the facing branch.</summary>
-    private static ushort DetermineEtecoonDirectionToSamus(
-        RoomEnemySlot slot,
+    /// <summary>
+    /// Whether the eight-way direction from the Etecoon to Samus points left: straight left, up-left or down-left.
+    /// Samus is straight left or right while she is within <see cref="EtecoonRouteDefinitions.DirectionBand"/> vertically, and
+    /// otherwise straight above or below, which is not left, while she is within it horizontally.
+    /// </summary>
+    private static bool SamusIsToEtecoonsLeft(
+        RoomEnemyPlace place,
         SamusState samus)
     {
-        short deltaX = unchecked((short)(samus.Position.X.Whole - slot.Position.X.Whole));
-        short deltaY = unchecked((short)(samus.Position.Y.Whole - slot.Position.Y.Whole));
-        if (Math.Abs(deltaY) < EtecoonDirectionBand)
-            return deltaX < 0 ? (ushort)7 : (ushort)2;
-        if (Math.Abs(deltaX) < EtecoonDirectionBand)
-            return deltaY < 0 ? (ushort)0 : (ushort)4;
-        if (deltaX < 0)
-            return deltaY < 0 ? (ushort)8 : (ushort)6;
-        return deltaY < 0 ? (ushort)1 : (ushort)3;
+        int deltaX = samus.Position.X.Whole - place.Position.X.Whole;
+        int deltaY = samus.Position.Y.Whole - place.Position.Y.Whole;
+        bool straightAboveOrBelow = Math.Abs(deltaY) >= EtecoonRouteDefinitions.DirectionBand && Math.Abs(deltaX) < EtecoonRouteDefinitions.DirectionBand;
+        return deltaX < 0 && !straightAboveOrBelow;
     }
 
-    /// <summary>Restarts an authored Etecoon animation at timer one.</summary>
-    private static void InstallEtecoonInstruction(
-        RoomEnemySlot slot,
+    /// <summary>Starts the Etecoon's animation at <paramref name="segment"/>, showing its first frame on the next update.</summary>
+    private static void StartEtecoonAnimation(
+        RoomEnemyPlace place,
         EtecoonEnemyState state,
-        EtecoonProgram program)
+        EtecoonSegment segment)
     {
-        state.Program = AnimationProgramCursor<EtecoonProgram>.Start(program);
-        slot.InstructionTimer = NativeCountdown.Start(1);
+        state.Playback = new(EtecoonAnimations.StartingWith(segment), AnimationPlace.StartOfAnimation);
+        place.AnimationClock.StepOnNextUpdate();
     }
 
     /// <summary>Advances Etecoon's typed animation.</summary>
-    internal static void AdvanceEtecoonTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
-        EnemyProgramAnimation.Advance(slot, EtecoonAnimations.Programs, EtecoonFrameDefinitions.ShownFrames.Of,
-            static (EtecoonEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor);
+    internal static void AdvanceEtecoonTypedAnimation(RoomEnemyPlace place, EtecoonEnemyState etecoonEnemyState) =>
+        EnemyAnimationPlayback.Advance(place, etecoonEnemyState, EtecoonAnimations.Segments,
+            static (EtecoonEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback,
+            static (_, cue) => throw new InvalidOperationException($"A cue-free Etecoon animation raised {cue}."));
 
-    /// <summary>Ports Etecoon's main AI.</summary>
-    internal void RunEtecoonMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
+    /// <summary>Runs Etecoon's main AI.</summary>
+    internal void RunEtecoonMainAi(RoomEnemyPlace place, EtecoonEnemyState etecoonEnemyState, IEnemyAiFrame frame)
     {
-        RunEtecoonMain(slot, slot.RequireSpeciesState<EtecoonEnemyState>(), frame.Samus, frame.Level);
-    }
-
-    /// <inheritdoc/>
-    public void BeginEnemyFrame(RoomEnemyFrame frame)
-    {
-        LastEtecoonSoundEffect = null;
-    }
-
-    /// <summary>Queues this frame's published sound effects through the shared enemy audio queue, in the retail queue limits.</summary>
-    internal void QueueLegacySounds(EnemyAudioQueue audio)
-    {
-        if (LastEtecoonSoundEffect is SoundEffectId sound)
-            audio.QueueEnemySound(sound, maximumQueued: sound == EtecoonWakeSound ? (byte)15 : (byte)6);
+        RunEtecoonMain(place, etecoonEnemyState, frame.Samus, frame.Level);
     }
 }

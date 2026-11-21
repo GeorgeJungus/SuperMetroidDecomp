@@ -3,96 +3,107 @@ using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Enemies.SpacePirates;
 
-/// <summary>The Pirate-specific shot callbacks in Pirate hitbox records.</summary>
+/// <summary>The Pirate-specific shot reactions of Pirate hitboxes.</summary>
 internal static class PirateHitboxShotActions
 {
     /// <summary>
-    /// Dispatches the common and Pirate-specific shot callbacks in hitbox records. Only the
-    /// gold Ninja gives `$87C8/$883E` special meaning; every other Pirate deliberately falls
-    /// through to normal shot AI even when it displays one of the shared Ninja maps.
+    /// Fails for a reaction no Pirate hitbox names. The empty frame still has a real point hitbox for a pirate, whose
+    /// common reaction bypasses the Ninja-specific armor tests; it is not rejected as unknown. Only the gold Ninja
+    /// (<see cref="SelectGoldNinjaHitboxShotAction"/>) gives the two Ninja body reactions special meaning: every other
+    /// Pirate takes the ordinary shot reaction even when it shows one of the frames it shares with the Ninja (#2453).
     /// </summary>
-    internal static PirateHitboxShotAction SelectPirateHitboxShotAction(
-        RoomEnemySlot enemy,
-        SamusProjectileSlot projectile,
-        EnemyInteractionCallback? hitboxShotAi)
+    internal static void RequirePirateShotReaction(EnemyReaction hitboxShot)
     {
-        // The empty extended map still has a real point hitbox. Its common callback
-        // bypasses the Ninja-specific armor tests; it must not be rejected as unknown.
-        if (hitboxShotAi is EnemyInteractionCallback.SpacePirateShot or EnemyInteractionCallback.NormalEnemyShot)
-            return PirateHitboxShotAction.Normal;
-        if (hitboxShotAi is not (
-                EnemyInteractionCallback.GoldNinjaVulnerableHitboxShot or EnemyInteractionCallback.GoldNinjaInvincibleHitboxShot))
+        if (!Ensure.NotNull(hitboxShot).IsOrdinary && !SpacePirateReactions.Own.Contains(hitboxShot))
         {
             throw new InvalidDataException(
-                $"Space Pirate hitbox shot AI {hitboxShotAi?.ToString() ?? "(unnamed)"} is not translated.");
+                $"Space Pirate has no response to shot reaction {hitboxShot}.");
         }
-        if (enemy.EnemyDefinitionPointer != EnemyDefinitionId.PirateGoldNinja)
+    }
+
+    /// <summary>
+    /// Runs the gold Ninja's hitbox shot reactions: its two body reactions reflect or ignore what does it no damage, and
+    /// the common and Pirate reactions run the ordinary shot reaction.
+    /// </summary>
+    internal static PirateHitboxShotAction SelectGoldNinjaHitboxShotAction(
+        RoomEnemyOccupant enemy,
+        SamusProjectileOccupant held,
+        EnemyReaction hitboxShot)
+    {
+        SamusProjectile projectile = held.Projectile;
+        RequirePirateShotReaction(hitboxShot);
+        if (SpacePirateReactions.GoldNinjaOrdinary.Contains(hitboxShot))
             return PirateHitboxShotAction.Normal;
 
-        SamusProjectileFamily family = projectile.PackedType.Family;
-        if (hitboxShotAi == EnemyInteractionCallback.GoldNinjaInvincibleHitboxShot)
+        SamusProjectileFamily family = held.Type.Family;
+        if (SpacePirateReactions.InvincibleArmour.Contains(hitboxShot))
         {
-            if (family == SamusProjectileFamily.SuperMissile && projectile.Variable == 0)
+            if (family == SamusProjectileFamily.SuperMissile &&
+                held.KindState is { AwaitsIgnitionAsFired: true })
                 return PirateHitboxShotAction.Ignore;
-            return (ushort)family < (ushort)SamusProjectileFamily.PowerBomb
+            return IsBeamOrMissile(family)
                 ? PirateHitboxShotAction.Reflect
                 : PirateHitboxShotAction.Ignore;
         }
 
-        if ((ushort)family >= (ushort)SamusProjectileFamily.PowerBomb)
+        if (!IsBeamOrMissile(family))
             return PirateHitboxShotAction.Ignore;
 
-        ushort vulnerabilityPointer = enemy.Definition.VulnerabilityPointer != 0
-            ? enemy.Definition.VulnerabilityPointer
-            : EnemyVulnerabilityDefinitions.DefaultPointer;
-        int vulnerabilityOffset = family switch
+        EnemyVulnerabilities vulnerabilities = EnemyVulnerabilities.Of(Ensure.NotNull(enemy).Definition);
+        EnemyWeaponVulnerability vulnerability = family switch
         {
-            SamusProjectileFamily.Beam => projectile.PackedType.BeamCombination.TableIndex,
-            SamusProjectileFamily.Missile => EnemyVulnerabilityDefinitions.MissileOffset,
-            SamusProjectileFamily.SuperMissile =>
-                EnemyVulnerabilityDefinitions.SuperMissileOffset,
+            SamusProjectileFamily.Beam => vulnerabilities.ForBeam(held.Type.BeamCombination),
+            SamusProjectileFamily.Missile => vulnerabilities.Ordnance.Missile,
+            SamusProjectileFamily.SuperMissile => vulnerabilities.Ordnance.SuperMissile,
             SamusProjectileFamily.PowerBomb or
                 SamusProjectileFamily.Bomb or
                 SamusProjectileFamily.BeamExplosion or
                 SamusProjectileFamily.MissileExplosion => throw new InvalidDataException(
-                $"Gold Ninja projectile family ${(ushort)family:X3} has no vulnerability field."),
+                $"Gold Ninja projectile family {family} has no vulnerability field."),
             _ => throw new InvalidDataException(
-                $"Gold Ninja projectile family ${(ushort)family:X3} has no vulnerability field."),
+                $"Gold Ninja projectile family {family} has no vulnerability field."),
         };
-        int multiplier = EnemyVulnerabilityDefinitions.LowNibbleMultiplier(EnemyVulnerabilityDefinitions.Read(
-            vulnerabilityPointer, vulnerabilityOffset));
-        return multiplier is not (0 or 15)
+        // The Gold Ninja reflects what does it no damage, freezing beams included.
+        return !vulnerability.Multiplier.IsNone && !vulnerability.FreezesWithoutDamage
             ? PirateHitboxShotAction.Normal
             : PirateHitboxShotAction.Reflect;
     }
 
     /// <summary>
-    /// Dispatches a family-$0500 normal bomb through the same three bank-$B2 component
-    /// callbacks as the ordinary projectile path. Non-gold Pirates always jump to normal
-    /// Pirate shot handling. Gold Ninjas return from both `$87C8` and `$883E` because a
-    /// normal bomb sorts after Power Bomb family `$0300`; consequently bombs neither damage
-    /// nor reflect from either authored body region.
+    /// Fails for a reaction no Pirate hitbox gives a normal bomb: a Gold Ninja's body answers only a Power Bomb, so a normal
+    /// bomb neither hurts it nor reflects from it.
     /// </summary>
-    internal static PirateHitboxShotAction SelectPirateNormalBombHitboxShotAction(
-        RoomEnemySlot enemy,
-        EnemyInteractionCallback? hitboxShotAi)
+    internal static void RequireGoldNinjaNormalBombReaction(EnemyReaction hitboxShot)
     {
-        if (hitboxShotAi is not (
-                EnemyInteractionCallback.SpacePirateShot or
-                EnemyInteractionCallback.GoldNinjaVulnerableHitboxShot or
-                EnemyInteractionCallback.GoldNinjaInvincibleHitboxShot))
+        if (!SpacePirateReactions.Own.Contains(hitboxShot))
         {
             throw new InvalidDataException(
-                $"Space Pirate normal-bomb hitbox AI {hitboxShotAi?.ToString() ?? "(unnamed)"} is not translated.");
+                $"Space Pirate has no response to normal-bomb reaction {hitboxShot}.");
         }
-
-        return enemy.EnemyDefinitionPointer == EnemyDefinitionId.PirateGoldNinja
-            ? PirateHitboxShotAction.Ignore
-            : PirateHitboxShotAction.Normal;
     }
 
-    /// <summary>Outcome chosen from a Pirate component's shot callback before ordinary damage processing.</summary>
-    internal enum PirateHitboxShotAction : byte
+    /// <summary>
+    /// Whether a shot or bomb whose hit runs through <paramref name="reaction"/> and hurts a Pirate other than the gold
+    /// Ninja while it is not frozen shows the enemy-hit burst: the common reaction (a Pirate's empty frame) and the
+    /// Pirates' own show it, while both Ninja body reactions run the Pirates' damage that shows none.
+    /// </summary>
+    /// <param name="reaction">The reaction the hit runs: its hitbox's, or the definition's when the Pirate collides by its radius.</param>
+    internal static bool ShowsHitBurst(EnemyReaction reaction) => SpacePirateReactions.ShowingHitBurst.Contains(reaction);
+
+    /// <summary>
+    /// Whether a shot or bomb whose hit runs through <paramref name="reaction"/> and hurts the gold Ninja while it is not
+    /// frozen shows the enemy-hit burst: only the common reaction (its empty frame) shows it, since its own reaction, like
+    /// both Ninja body reactions, runs the Pirates' damage that shows none.
+    /// </summary>
+    /// <param name="reaction">The reaction the hit runs: its hitbox's, or the definition's when the Ninja collides by its radius.</param>
+    internal static bool GoldNinjaShowsHitBurst(EnemyReaction reaction) => Ensure.NotNull(reaction).IsOrdinary;
+
+    /// <summary>Whether a shot is a beam, missile or Super Missile, the families the gold ninja reflects or is hurt by.</summary>
+    private static bool IsBeamOrMissile(SamusProjectileFamily family) =>
+        family is SamusProjectileFamily.Beam or SamusProjectileFamily.Missile or SamusProjectileFamily.SuperMissile;
+
+    /// <summary>Outcome chosen from a Pirate component's shot reaction before ordinary damage processing.</summary>
+    internal enum PirateHitboxShotAction
     {
         /// <summary>Continue through the Pirate's normal shot reaction.</summary>
         Normal,
@@ -101,5 +112,4 @@ internal static class PirateHitboxShotActions
         /// <summary>Reflect the projectile from the authored hitbox region.</summary>
         Reflect,
     }
-
 }

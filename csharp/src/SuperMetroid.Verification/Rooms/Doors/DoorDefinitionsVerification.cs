@@ -1,6 +1,4 @@
 using SuperMetroid.Core.Samus.Poses;
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rooms;
 using static SuperMetroid.Verification.Rooms.Doors.LookupRetailDoorHeadersVerification;
 using static SuperMetroid.Verification.Rooms.Doors.LookupRetailDoorListsVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
@@ -8,6 +6,11 @@ using SuperMetroid.Core.Rooms.Doors;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.AssetExtraction.Rooms;
+using SuperMetroid.AssetExtraction.World.RoomStates;
+using SuperMetroid.Core.Bosses.MotherBrain;
+using SuperMetroid.Core.Rooms.RoomObjects;
 namespace SuperMetroid.Verification.Rooms.Doors;
 using SuperMetroid.Verification.Harness;
 
@@ -23,46 +26,85 @@ internal static class DoorDefinitionsVerification
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bus.Rom)), "Door header oracle revision");
         Suite(nameof(VerifyRetailDoorHeaders), () => VerifyRetailDoorHeaders(bus));
         Suite(nameof(VerifyRetailDoorListMapping), () => VerifyRetailDoorListMapping(bus));
-        Suite(nameof(VerifyCompiledDoorListCollision), () => VerifyCompiledDoorListCollision());
-        Console.WriteLine("Doors: all597 physical headers, full elevator overlap and262 room lists match original ROM; collision resolves without native reads.");
+        Suite(nameof(VerifyDoorBlockCollision), () => VerifyDoorBlockCollision());
+        Suite(nameof(VerifySharedLevelDoorBlocks), () => VerifySharedLevelDoorBlocks());
+        Console.WriteLine("Doors: all 594 held headers, full elevator overlap and 261 room lists match original ROM; collision resolves without native reads.");
     }
 
-    /// <summary>Confirms Landing Site door collision resolves the compiled BTS-indexed transition.</summary>
-    internal static void VerifyCompiledDoorListCollision()
+    /// <summary>
+    /// Confirms a door block leads where its room names (#2090): Samus's collision publishes the door its block leads through,
+    /// a behaviour write takes the door away so the block leads nowhere, and Mother Brain's escape-door write leads its block
+    /// into the escape.
+    /// </summary>
+    internal static void VerifyDoorBlockCollision()
     {
-        IReadOnlyList<DoorListEntry> landingDoors = RoomDoorListDefinitions.ByRoom[RoomHeaderDefinitions.LandingSite];
-        var level = new RoomLevelData(new Extent16<RoomBlocks>(1, 1), new RoomLevelPlanes([0], [0], [0]), [], doors: landingDoors);
-        CartridgeDoorHeader resolved = (level.ResolveDoorCollision(
-            behavior: 0, samusPose: ((SamusPoseId)(0)).ForRoomCollision()).Door ?? throw new InvalidOperationException("Verification requires level.ResolveDoorCollision( NewDoorNoReadAddressSpace(), behavior: 0.ForRoomCollision(), samusPose: 0).Door."));
-        AssertEqual(landingDoors[0].Door, resolved,
-            "production collision resolves compiled BTS index without a bus read");
-        AssertEqual(resolved, level.PendingDoorTransition,
-            "compiled collision publishes the selected transition");
+        var at = new Position16<RoomBlocks>(0, 0);
+        var level = new RoomLevelData(new Extent16<RoomBlocks>(1, 1),
+            new RoomLevelPlanes([RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.DoorBlock)], [RoomBlockBehavior.None], [RoomBlockAppearance.Of(0)]),
+            RoomLevelData.NothingBeyondGrid(), [new RoomDoorBlock(at, DoorBlockExit.Physical(CrateriaDoorDefinitions.LandingSiteToParlor))]);
+        SamusCollisionPose pose = SamusPoseId.ForwardFacingPowerSuitPose.ForRoomCollision();
+        DoorBlockExit exit = level.DoorExitAt(level.GetCollisionBlock(at));
+        AssertEqual(CrateriaDoorDefinitions.LandingSiteToParlor, (exit as DoorBlockExit.ThroughDoor)?.Door,
+            "the door block leads through the door its room names");
+        var contacts = new RoomDoorContacts();
+        contacts.Meet(DoorContact.Of(exit, pose));
+        AssertEqual(CrateriaDoorDefinitions.LandingSiteToParlor, contacts.EnteredDoor,
+            "Samus's collision with the block enters the door");
+        contacts.Meet(DoorContact.Of(DoorBlockExit.Physical(TourianDoorDefinitions.MotherBrainToTourianEscape1), pose));
+        AssertEqual(CrateriaDoorDefinitions.LandingSiteToParlor, contacts.EnteredDoor,
+            "the first door Samus enters is the one she goes through (#2545)");
+        contacts.Meet(DoorContact.Of(DoorBlockExit.ElevatorRide, SamusCollisionPose.StandingNormal));
+        AssertTrue(contacts.ElevatorStand.Take(),
+            "a stand at the elevator's door reaches the elevator on the next update's enemies (#2545)");
+        AssertTrue(!contacts.ElevatorStand.Take(), "the stand reaches the elevator once");
+        contacts.Meet(DoorContact.Of(DoorBlockExit.ElevatorRide, SamusCollisionPose.RanIntoWallRight));
+        AssertTrue(!contacts.ElevatorStand.Take(), "a pose other than standing only brushes the elevator's door");
+        contacts.ForgetEnteredDoor();
+        AssertTrue(contacts.EnteredDoor is null, "the reserve refill's beginning forgets the entered door");
 
+        level.SetBehavior(at, RoomBlockBehavior.None);
+        AssertThrows<InvalidDataException>(() => level.DoorExitAt(level.GetCollisionBlock(at)),
+            "a behaviour write takes the block's door away");
+
+        RoomObjectLevelWrites.WriteDoorBlock(level, at, MotherBrainDeathDefinitions.EscapeDoor);
+        AssertEqual(RoomCollisionType.DoorBlock, level.GetCollisionBlock(at).CollisionType, "the escape door's write makes a door block");
+        AssertEqual(TourianDoorDefinitions.MotherBrainToTourianEscape1,
+            level.DoorExitAt(level.GetCollisionBlock(at)).Door,
+            "Mother Brain's escape door block leads into the escape's first room");
     }
 
-    /// <summary>Enumerates both physical door-header runs around the bank-$83 FX data gap.</summary>
-    internal static IEnumerable<ushort> EnumerateRetailDoorPointers()
+    /// <summary>
+    /// Confirms the installation leads a level several rooms share through each room's own doors (#2090): a save or map
+    /// room's level holds the same door blocks in every room using it, and the rooms lead some of them through different
+    /// doors.
+    /// </summary>
+    internal static void VerifySharedLevelDoorBlocks()
     {
-        for (int pointer = DoorHeaderRomDataConstants.PreFxBlockStart;
-             pointer <= DoorHeaderRomDataConstants.PreFxBlockEnd;
-             pointer += DoorHeaderRomDataConstants.RecordByteCount)
+        InstalledRoomLevelStreams streams = InstalledFixtures.RoomAssets.LevelStreams;
+        var shared = RetailRooms.All
+            .SelectMany(room => RoomStateLists.GetStates(room).Select(state => new RoomLevelUse(room, state.Level)))
+            .Distinct()
+            .GroupBy(use => use.Level)
+            .Where(group => group.Count() > 1)
+            .ToList();
+        AssertTrue(shared.Count > 0, "rooms share levels");
+        int differing = 0;
+        foreach (var level in shared)
         {
-            yield return checked((ushort)pointer);
+            List<IReadOnlyList<RoomDoorBlock>> rooms = [.. level.Select(use => streams.DoorBlocks(use.Room, use.Level))];
+            if (rooms.All(blocks => blocks.Count == 0))
+                continue;
+            HashSet<string> exits = [.. rooms.Select(blocks => string.Join(";", blocks.OrderBy(block => block.Block.Y).ThenBy(block => block.Block.X)
+                .Select(block => $"{block.Block}:{block.Exit}")))];
+            AssertTrue(exits.Count > 1, $"the rooms sharing level {level.Key} lead its door blocks through their own doors");
+            differing++;
         }
-
-        for (int pointer = DoorHeaderRomDataConstants.PostFxBlockStart;
-             pointer <= DoorHeaderRomDataConstants.PostFxBlockEnd;
-             pointer += DoorHeaderRomDataConstants.RecordByteCount)
-        {
-            yield return checked((ushort)pointer);
-        }
+        AssertTrue(differing > 0, "some shared level has door blocks");
     }
 
     /// <summary>Reads a native door word solely for verification against compiled definitions.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for door definition words")]
     internal static ushort ReadVerificationWord(ISnesAddressSpace bus, int address) =>
-        CartridgeImportSource.Require(bus).ReadCartridgeWord(address);
+        bus.ReadCartridgeWord(address);
 
     /// <summary>Provides an unbacked address space that fails any attempted door collision read or write.</summary>
     internal static CartridgeReadGuard NewDoorNoReadAddressSpace() =>

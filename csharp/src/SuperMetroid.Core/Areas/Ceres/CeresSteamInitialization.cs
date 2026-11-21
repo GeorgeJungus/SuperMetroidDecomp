@@ -1,6 +1,6 @@
 namespace SuperMetroid.Core.Areas.Ceres;
 
-/// <summary>One compiled Ceres steam instruction/function selection.</summary>
+/// <summary>The way one Ceres steam vent blows, whose dormant wait it starts with, and its action.</summary>
 internal readonly record struct CeresSteamInitialization(
-    CeresSteamProgram Program,
-    CeresSteamFunction Function);
+    CeresSteamWay Way,
+    CeresSteamAction Action);

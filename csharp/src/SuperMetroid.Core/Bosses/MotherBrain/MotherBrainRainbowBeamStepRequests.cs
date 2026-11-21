@@ -1,109 +1,81 @@
-using SuperMetroid.Core.Fx.PaletteFx;
-using SuperMetroid.Core.Escape;
+using SuperMetroid.Core.Rooms.RoomObjects;
+using SuperMetroid.Core.Fx.ColourEffects;
+using SuperMetroid.Core.Earthquakes;
 
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
 /// <summary>
-/// What one Mother Brain active-rainbow body-function call asks of the room, gathered while the call runs through its
-/// phases and reported as one <see cref="MotherBrainRainbowBeamAttackStepResult"/>.
+/// What one update of Mother Brain's late fight asks of the room, gathered while the update runs through her phases and
+/// reported as one <see cref="MotherBrainRainbowBeamAttackStepResult"/>.
 /// </summary>
 internal sealed class MotherBrainRainbowBeamStepRequests
 {
-    /// <summary>The forced Samus movement the call applied, if any.</summary>
+    /// <summary>The forced Samus movement the update applied, if any.</summary>
     internal MotherBrainForcedSamusMovementResult? Movement { get; set; }
 
-    /// <summary>Whether the beam's sound was queued.</summary>
-    internal bool SoundQueued { get; set; }
+    /// <summary>The effects the update's phases started, in the order they asked for them.</summary>
+    private readonly List<MotherBrainStepEffect> _effects = new(capacity: 4);
 
-    /// <summary>Whether the beam's palette was requested.</summary>
-    internal bool PaletteRequested { get; set; }
+    /// <summary>Starts <paramref name="effect"/> on this update, after the effects started before it.</summary>
+    internal void Start(MotherBrainStepEffect effect) => _effects.Add(effect);
+
+    /// <summary>The image of her greying as the Baby drains her that the update shows, if it shows one.</summary>
+    internal MotherBrainFadeImage? DrainColourImage { get; set; }
+
+    /// <summary>The image of her revival's colours that the update shows, if it shows one.</summary>
+    internal MotherBrainFadeImage? RevivalColourImage { get; set; }
+
+    /// <summary>The image of her body's fade to black that the update shows, if it shows one.</summary>
+    internal MotherBrainFadeImage? DeathFadeImage { get; set; }
+
+    /// <summary>The image of her corpse's fade to grey that the update shows, if it shows one.</summary>
+    internal MotherBrainFadeImage? CorpseFadeImage { get; set; }
 
     /// <summary>The beam explosion requested, if any.</summary>
     internal MotherBrainRainbowExplosionRequest? Explosion { get; set; }
 
-    /// <summary>Whether the charge sound was queued.</summary>
-    internal bool ChargeSoundQueued { get; set; }
-
-    /// <summary>Whether the body was asked to walk.</summary>
-    internal bool BodyWalkRequested { get; set; }
-
-    /// <summary>Whether the body was asked to change posture.</summary>
-    internal bool BodyPostureRequested { get; set; }
-
-    /// <summary>The sprite tile transfer requested, if any.</summary>
-    internal MotherBrainSpriteTileTransferRequest? SpriteTileTransfer { get; set; }
-
-    /// <summary>Whether the Baby Metroid's spawn was requested.</summary>
-    internal bool BabySpawnRequested { get; set; }
-
-    /// <summary>Whether the final beam's sound was queued.</summary>
-    internal bool FinalBeamSoundQueued { get; set; }
-
     /// <summary>The death explosions requested.</summary>
     internal List<MotherBrainDeathExplosionRequest> DeathExplosions { get; } = new(capacity: 4);
-
-    /// <summary>The corpse-rotting VRAM transfers requested.</summary>
-    internal List<MotherBrainSpriteTileTransferRequest> CorpseRottingVramTransfers { get; } = new(capacity: 6);
 
     /// <summary>The corpse dust requested.</summary>
     internal List<MotherBrainCorpseDustRequest> CorpseDustRequests { get; } = new(capacity: 1);
 
-    /// <summary>Whether stopping the music was queued.</summary>
-    internal bool MusicStopQueued { get; set; }
-
-    /// <summary>Whether the escape music was queued.</summary>
-    internal bool EscapeMusicQueued { get; set; }
-
-    /// <summary>The escape sequence's tile transfers requested.</summary>
-    internal List<MotherBrainSpriteTileTransferRequest> EscapeSequenceTileTransfers { get; } = new(capacity: 2);
-
-    /// <summary>Whether the exploded door's palette was requested.</summary>
-    internal bool ExplodedDoorPaletteRequested { get; set; }
-
-    /// <summary>Whether the escape music track was queued.</summary>
-    internal bool EscapeMusicTrackQueued { get; set; }
-
-    /// <summary>The escape's palette effects requested.</summary>
-    internal List<PaletteFxObject> EscapePaletteFxRequests { get; } = new(capacity: 4);
-
-    /// <summary>Whether the escape typewriter's setup was requested.</summary>
-    internal bool EscapeTypewriterSetupRequested { get; set; }
-
-    /// <summary>Whether the time-bomb-set subtitle's spawn was requested.</summary>
-    internal bool TimeBombSetSubtitleSpawnRequested { get; set; }
+    /// <summary>The escape's colour effects requested.</summary>
+    internal List<ColourEffectId> EscapeColourEffectRequests { get; } = new(capacity: 4);
 
     /// <summary>The escape door's explosion requested, if any.</summary>
     internal DustExplosionRequest? EscapeDoorExplosion { get; set; }
 
-    /// <summary>Whether enabling timer handling was requested.</summary>
-    internal bool TimerHandlingEnableRequested { get; set; }
-
-    /// <summary>Whether starting the escape timer was requested.</summary>
-    internal bool MotherBrainEscapeTimerStartRequested { get; set; }
-
-    /// <summary>Whether Mother Brain's boss bit was requested.</summary>
-    internal bool MotherBrainBossBitRequested { get; set; }
-
-    /// <summary>Whether the Zebes time-bomb event was requested.</summary>
-    internal bool ZebesTimebombEventRequested { get; set; }
-
     /// <summary>The escape door's particle spawns requested.</summary>
     internal List<MotherBrainEscapeDoorParticleSpawnRequest> EscapeDoorParticleSpawns { get; } = new(capacity: 8);
 
-    /// <summary>The escape door's PLM requested, if any.</summary>
-    internal MotherBrainEscapeDoorPlmRequest? EscapeDoorPlm { get; set; }
+    /// <summary>The escape door's room object requested, if any.</summary>
+    internal RoomObjectSpawnRequest<MotherBrainRoomMutation>? EscapeDoorObject { get; set; }
 
-    /// <summary>Whether the earthquake timer was refreshed.</summary>
-    internal bool EarthquakeTimerRefreshed { get; set; }
+    /// <summary>The shared projectile cooldown, in updates, the update gave Samus, if it gave her one.</summary>
+    internal int? SamusProjectileCooldown { get; set; }
 
-    /// <summary>The call's result, from the phases it started and ended in.</summary>
-    internal MotherBrainRainbowBeamAttackStepResult ToResult(
-        MotherBrainBodyFunction? phaseBefore, MotherBrainBodyFunction? phaseAfter, bool headInstructionListRequested) =>
-        new(phaseBefore, phaseAfter, Movement, SoundQueued, PaletteRequested, Explosion, ChargeSoundQueued, BodyWalkRequested,
-            headInstructionListRequested, BodyPostureRequested, SpriteTileTransfer, BabySpawnRequested, FinalBeamSoundQueued,
-            DeathExplosions, CorpseRottingVramTransfers, CorpseDustRequests, MusicStopQueued, EscapeMusicQueued,
-            EscapeSequenceTileTransfers, ExplodedDoorPaletteRequested, EscapeMusicTrackQueued, EscapePaletteFxRequests,
-            EscapeTypewriterSetupRequested, TimeBombSetSubtitleSpawnRequested, EscapeDoorExplosion, TimerHandlingEnableRequested,
-            MotherBrainEscapeTimerStartRequested, MotherBrainBossBitRequested, ZebesTimebombEventRequested, EscapeDoorParticleSpawns,
-            EscapeDoorPlm, EarthquakeTimerRefreshed);
+    /// <summary>What the update last asked of the room's earthquake, if anything.</summary>
+    internal MotherBrainEarthquakeRequest? Earthquake { get; private set; }
+
+    /// <summary>Starts the room's earthquake with <paramref name="shake"/> for <paramref name="frames"/> frames.</summary>
+    internal void StartEarthquake(EarthquakeShake shake, int frames) => Earthquake = new(shake, new MotherBrainEarthquakeLength.Lasting(frames));
+
+    /// <summary>Starts the room's earthquake with <paramref name="shake"/> until a producer gives it a length.</summary>
+    internal void StartIndefiniteEarthquake(EarthquakeShake shake) => Earthquake = new(shake, MotherBrainEarthquakeLength.Indefinite);
+
+    /// <summary>
+    /// Runs the room's earthquake on until a producer gives it a length, keeping any shake this update started or else the
+    /// room's own.
+    /// </summary>
+    internal void KeepEarthquakeGoing() => Earthquake = new(Earthquake?.Shake, MotherBrainEarthquakeLength.Indefinite);
+
+    /// <summary>Stops the room's earthquake, keeping any shake this update started for a later run.</summary>
+    internal void StopEarthquake() => Earthquake = new(Earthquake?.Shake, MotherBrainEarthquakeLength.Stopped);
+
+    /// <summary>The update's result.</summary>
+    internal MotherBrainRainbowBeamAttackStepResult ToResult() =>
+        new(Movement, [.. _effects], DrainColourImage, RevivalColourImage, DeathFadeImage, CorpseFadeImage, Explosion,
+            DeathExplosions, CorpseDustRequests, EscapeColourEffectRequests, EscapeDoorExplosion, EscapeDoorParticleSpawns,
+            EscapeDoorObject, Earthquake, SamusProjectileCooldown);
 }

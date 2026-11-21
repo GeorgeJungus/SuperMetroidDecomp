@@ -1,3 +1,4 @@
+using SuperMetroid.Core.World;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Runtime;
 
@@ -15,11 +16,10 @@ internal sealed class CapturedGameplayFrames : IGameplayFramePublication
     }
 
     /// <inheritdoc />
-    public RenderFrameSnapshot Publish(SuperMetroidRuntime runtime, RenderFrameSnapshot current, Func<RenderFrameIdentity> nextIdentity)
+    public DisplayPacket Publish(SuperMetroidRuntime runtime, RoomScope loaded, DisplayPacket current, int frameNumber)
     {
         Ensure.NotNull(runtime);
-        Ensure.NotNull(nextIdentity);
-        GameplayDisplayFrame frame = runtime.PublishDisplayFrame();
-        return new(nextIdentity(), GameplayDisplayCapture.Capture(frame));
+        GameplayDisplayFrame frame = runtime.PublishDisplayFrame(loaded);
+        return new(frameNumber, GameplayDisplayCapture.Capture(frame));
     }
 }

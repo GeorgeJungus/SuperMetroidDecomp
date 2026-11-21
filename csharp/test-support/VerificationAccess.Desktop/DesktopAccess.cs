@@ -1,12 +1,13 @@
+using SuperMetroid.AssetExtraction.Audio;
 using System.Diagnostics;
-using SuperMetroid.Core.Frontend;
+using SuperMetroid.Diagnostics.Configuration;
 using SuperMetroid.Desktop;
 using SuperMetroid.AssetExtraction.Installation;
-using SuperMetroid.Core.Frontend.Recording;
 using SuperMetroid.Desktop.Audio;
 using SuperMetroid.Desktop.Diagnostics;
 using SuperMetroid.Desktop.Window;
 using SuperMetroid.AssetExtraction.Audio.Synthesis;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 
 /// <summary>Verification views of private desktop audio and error-reporting state.</summary>
 internal static class DesktopAccess
@@ -66,35 +67,39 @@ internal static class DesktopAccess
         }
     }
 
-    /// <summary>The extracted audio found from the working or executable directory.</summary>
-    internal static ExtractedAudioAssetCatalog LoadAudioAssets(string? audioDirectory = null) =>
-        ExtractedAudioAssetCatalog.Load(audioDirectory ?? ExtractedAudioAssetLocator.FindAudioDirectory());
+    /// <summary>
+    /// The extracted audio catalog the repository installation's clips are rendered from: the audio's import data, which
+    /// no installation holds (#1693), extracted from the installation's cartridge copy once per process.
+    /// </summary>
+    internal static ExtractedAudioAssetCatalog LoadAudioAssets() => InstalledFixtures.Audio;
 
-    /// <summary>The installed pre-rendered clips beside that audio (#1305), which a game binds.</summary>
-    internal static ClipAudioCatalog LoadAudioClips(string? audioDirectory = null) =>
-        ClipAudioCatalog.Load(audioDirectory ?? ExtractedAudioAssetLocator.FindAudioDirectory());
+    /// <summary>The installed pre-rendered clips (#1305) found from the working or executable directory, which a game binds.</summary>
+    internal static ClipAudioLibrary LoadAudioClips() =>
+        InstalledAudioClips.Load(AudioClipDirectoryLocator.FindAudioDirectory()).Clips;
 
-    /// <summary>A standalone synthesizing session over that audio, for fixtures that drive the cartridge audio types directly.</summary>
-    internal static SynthesizingAudioSession CreateAudioSession(string? audioDirectory = null) =>
-        CartridgeAudioSessionAccess.CreateSynthesizing(LoadAudioAssets(audioDirectory));
+    /// <summary>A standalone synthesizing session over the extracted audio catalog, for fixtures that drive the cartridge audio types directly.</summary>
+    internal static SynthesizingAudioSession CreateAudioSession() =>
+        AudioSessionAccess.CreateSynthesizing(LoadAudioAssets());
 
     /// <summary>
-    /// A game control over the installation beside a ROM path, importing it on first use, or over
-    /// an explicit extracted data directory.
+    /// A game control over the installation placed beside a ROM path (see <see cref="InstallationDirectoryName"/>),
+    /// or over an explicit extracted data directory.
     /// </summary>
     internal static PlayableGameControl CreateGameControl(
         string romPath,
-        SuperMetroidGameOptions gameOptions,
-        ControllerInputRecording? replay = null,
+        HostOptions hostOptions,
+        IHostFrameDriver? driver = null,
         GitHubErrorReporter? errorReporter = null,
-        string? audioDirectory = null,
         string? dataDirectory = null) =>
-        new(InstallationFor(romPath, dataDirectory), gameOptions, replay, errorReporter, audioDirectory);
+        new(InstallationFor(romPath, dataDirectory), hostOptions, driver, errorReporter);
 
-    /// <summary>Directory beside a ROM where <see cref="InstallationFor"/> opens or creates its installation.</summary>
+    /// <summary>Directory beside a ROM where <see cref="InstallationFor"/> opens the installation a check placed there.</summary>
     internal const string InstallationDirectoryName = "SuperMetroid-installed";
 
-    /// <summary>Uses an explicit extracted directory or repairs and opens the installation beside a ROM.</summary>
+    /// <summary>
+    /// Uses an explicit extracted directory or opens the complete installation a check copied beside a ROM; a check
+    /// never imports the ROM here, and a missing or incomplete copy fails.
+    /// </summary>
     internal static GameInstallation InstallationFor(string romPath, string? dataDirectory = null)
     {
         if (dataDirectory is not null)
@@ -102,7 +107,8 @@ internal static class DesktopAccess
         string fullRomPath = Path.GetFullPath(romPath);
         string root = Path.Combine(Path.GetDirectoryName(fullRomPath)
             ?? throw new InvalidOperationException("Cartridge path has no parent directory."), InstallationDirectoryName);
-        return GameAssetInstaller.OpenOrRepair(root) ?? GameAssetInstaller.Install(fullRomPath, root);
+        return GameAssetInstaller.TryOpenExtractedContent(root) ?? throw new InvalidOperationException(
+            $"No complete installation was placed beside {fullRomPath} at {root}.");
     }
 
 }

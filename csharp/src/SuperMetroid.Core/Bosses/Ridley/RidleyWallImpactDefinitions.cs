@@ -1,12 +1,15 @@
+using SuperMetroid.Core.Earthquakes;
+
 namespace SuperMetroid.Core.Bosses.Ridley;
 
-/// <summary>Cartridge wall-impact request made by Ridley_Func_113 at $A6:D914.</summary>
+/// <summary>Wall-impact request made when Ridley slams into a wall.</summary>
 internal static class RidleyWallImpactDefinitions
 {
-    /// <summary>$A6:D914 compares the larger absolute 8.8 velocity against $0280 (2.5 pixels/frame).</summary>
-    public const int MinimumSpeed = 0x0280;
-    /// <summary>$A6:D914's non-Norfair branch requests room-shake type 33.</summary>
-    public const ushort EarthquakeType = 33;
-    /// <summary>$A6:D914 initializes the quake to twelve frames.</summary>
-    public const ushort Duration = 12;
+    /// <summary>The wall impact compares the faster of Ridley's two speeds against two and a half pixels an update.</summary>
+    public static readonly SignedEightEight MinimumSpeed = SignedEightEight.FromPixelFraction(5, 2);
+    /// <summary>The wall impact's strong side-to-side earthquake, outside Norfair, shaking the background and enemies only.</summary>
+    public static readonly EarthquakeShake Earthquake =
+        new EarthquakeShake(EarthquakeStrength.Strong, EarthquakeDirection.Horizontal, EarthquakeReach.SceneryAndEnemies);
+    /// <summary>The wall impact initializes the quake to twelve frames.</summary>
+    public const int Duration = 12;
 }

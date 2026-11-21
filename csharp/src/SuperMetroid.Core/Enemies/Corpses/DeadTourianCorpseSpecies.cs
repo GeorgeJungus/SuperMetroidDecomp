@@ -1,12 +1,12 @@
 namespace SuperMetroid.Core.Enemies.Corpses;
 
-/// <summary>The three non-sidehopper dead-monster graphics families.</summary>
+/// <summary>The three kinds of corpse besides the Sidehopper's that lie in Tourian.</summary>
 public enum DeadTourianCorpseSpecies
 {
-    /// <summary>Three 3-by-2-tile Zoomer corpse variants; native wait/pre-rot/rotting functions are $A9:DA69/$DA94/$DAD0.</summary>
+    /// <summary>The 24-by-16-pixel Zoomer corpses: on its back or upright.</summary>
     Zoomer,
-    /// <summary>Two 3-by-2-tile Ripper corpse variants; native wait/pre-rot/rotting functions are $A9:DA73/$DA99/$DAE6.</summary>
+    /// <summary>The 24-by-16-pixel Ripper corpses: level or tilted.</summary>
     Ripper,
-    /// <summary>Three 2-by-4-tile Skree corpse variants; native wait/pre-rot/rotting functions are $A9:DA6E/$DA9E/$DAFC.</summary>
+    /// <summary>The 16-by-32-pixel Skree corpse.</summary>
     Skree,
 }

@@ -1,140 +1,122 @@
+using SuperMetroid.Core.Frontend.Artwork;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using System.Text.Json;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Runtime;
 using static SuperMetroid.Verification.Frontend.Map.MapPresentationVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Bosses.Ridley;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Bosses.Ridley.Artwork;
-using SuperMetroid.Core.Frontend.Map.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.Core.Gameplay;
 using SuperMetroid.Core.World;
-using SuperMetroid.Core.Areas.Ceres;
+using SuperMetroid.AssetExtraction.Bosses.Ridley;
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.Verification.Areas.Ceres;
+using SuperMetroid.AssetExtraction.Bosses.Ridley.Artwork;
+using SuperMetroid.AssetExtraction;
+using SuperMetroid.Verification.Harness;
+
 namespace SuperMetroid.Verification.Bosses.Ridley;
 
 /// <summary>Checks Ceres and Norfair Ridley palette installation against native CGRAM rows.</summary>
 internal static class CeresRidleyColorsVerification
 {
-    /// <summary>Verifies extracted colors, edited palette effects, legacy override migration, and guarded ROM access.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
-    internal static void VerifyCeresRidleyColorOverride(string stockDirectory,
-        string overrideDirectory, AreaMapPresentationCatalog original, ISnesAddressSpace rom,
-        GameplayBasePaletteCatalog initialPalettes,
+    /// <summary>Verifies extracted colors, installed palette effects, and guarded ROM access.</summary>
+    internal static void VerifyCeresRidleyColors(string stockDirectory,
+        InstalledScreenContent original, ISnesAddressSpace rom,
         MapPresentationInstalledRoomAssets fixtureAssets)
     {
         byte[] extracted = SuperMetroid.AssetExtraction.Bosses.Ridley.CeresRidleyColorExtractor.Extract(rom);
-        CeresRidleyColorCatalog native = CeresRidleyColorCatalog.Load(
+        CeresRidleyColorCatalog native = CeresRidleyColorFile.Read(
             new MemoryStream(extracted, writable: false));
         var forbidden = new HashSet<int>();
-        Check(CeresRidleyPaletteRomData.StartColors,
-            CeresRidleyPaletteRomData.StartColorCount, native.ResolveStart);
-        for (int row = 0; row < CeresRidleyPaletteRomData.EyeFadeRowCount; row++)
-            Check(CeresRidleyPaletteRomData.EyeFadeColors + row *
-                CeresRidleyPaletteRomData.EyeFadeColorCount * sizeof(ushort),
-                CeresRidleyPaletteRomData.EyeFadeColorCount,
+        Check(RidleySourceDefinitions.Ceres.StartColors,
+            CeresRidleyColorFormat.StartColorCount, native.ResolveStart);
+        for (int row = 0; row < CeresRidleyColorFormat.EyeFadeShadeCount; row++)
+            Check(EnemySourceDefinitions.CeresRidleyEyeFadeRows + row *
+                CeresRidleyColorFormat.EyeFadeColorCount * sizeof(ushort),
+                CeresRidleyColorFormat.EyeFadeColorCount,
                 color => native.ResolveEyeFade(row, color));
-        for (int row = 0; row < CeresRidleyPaletteRomData.BodyFadeRowCount; row++)
-            Check(CeresRidleyPaletteRomData.BodyFadeColors + row *
-                CeresRidleyPaletteRomData.BodyFadeColorCount * sizeof(ushort),
-                CeresRidleyPaletteRomData.BodyFadeColorCount,
+        for (int row = 0; row < RidleyShadeDefinitions.BodyFadeShadeCount; row++)
+            Check(RidleySourceDefinitions.Ceres.BodyFadeColors + row *
+                CeresRidleyColorFormat.BodyFadeColorCount * sizeof(ushort),
+                CeresRidleyColorFormat.BodyFadeColorCount,
                 color => native.ResolveBodyFade(row, color));
-        for (int row = 0; row < CeresRidleyPaletteRomData.HealthRowCount; row++)
-            Check(CeresRidleyPaletteRomData.HealthColors + row *
-                CeresRidleyPaletteRomData.HealthColorCount * sizeof(ushort),
-                CeresRidleyPaletteRomData.HealthColorCount,
-                color => native.ResolveHealth(row, color));
-        for (int row = 0; row < CeresRidleyPaletteRomData.AlarmRowCount; row++)
-            Check(CeresRidleyPaletteRomData.AlarmColors + row *
-                CeresRidleyPaletteRomData.AlarmColorCount * sizeof(ushort),
-                CeresRidleyPaletteRomData.AlarmColorCount,
+        for (int row = 0; row < CeresRidleyColorFormat.HealthBandCount; row++)
+            Check(RidleySourceDefinitions.Ceres.HealthColors + row *
+                CeresRidleyColorFormat.HealthColorCount * sizeof(ushort),
+                CeresRidleyColorFormat.HealthColorCount,
+                color => native.ResolveHealth(RidleyHealthShadeDefinitions.LeastHurtFirst[row], color));
+        for (int row = 0; row < CeresRidleyColorFormat.AlarmStepCount; row++)
+            Check(RidleySourceDefinitions.Ceres.AlarmColors + row *
+                CeresRidleyColorFormat.AlarmColorCount * sizeof(ushort),
+                CeresRidleyColorFormat.AlarmColorCount,
                 color => native.ResolveAlarm(row, color));
-        Check(CeresRidleyPaletteRomData.RetreatBgColors,
-            CeresRidleyPaletteRomData.RetreatBgColorCount, native.ResolveRetreatBg);
-        Check(CeresRidleyPaletteRomData.RetreatSharedColors,
-            CeresRidleyPaletteRomData.RetreatSharedColorCount, native.ResolveRetreatShared);
-        for (int row = 0; row < CeresRidleyPaletteRomData.BabyRowCount; row++)
-            Check(CeresRidleyPaletteRomData.BabyColors + row *
-                    CeresRidleyPaletteRomData.BabyColorCount * sizeof(ushort),
-                CeresRidleyPaletteRomData.BabyColorCount,
-                color => native.ResolveBaby(row, color));
+        Check(RidleySourceDefinitions.Ceres.RetreatBgColors,
+            CeresRidleyColorFormat.RetreatBgColorCount, native.ResolveRetreatBg);
+        Check(RidleySourceDefinitions.Ceres.RetreatSharedColors,
+            CeresRidleyColorFormat.RetreatSharedColorCount, native.ResolveRetreatShared);
+        // Each Baby shade is read where the native draw list's palette operand for that shade points.
+        foreach (CeresBabyNativeListAddressesShadeOperand shadeOperand in CeresBabyNativeListAddresses.ShadeOperands)
+            Check(CeresBabyNativeListAddresses.Bank << 16 | shadeOperand.Operand,
+                CeresRidleyColorFormat.BabyColorCount,
+                color => native.ResolveBaby(shadeOperand.Shade, color));
 
         CeresRidleyColorDocument document = JsonSerializer.Deserialize<CeresRidleyColorDocument>(
             File.ReadAllBytes(Path.Combine(stockDirectory, CeresRidleyColorFormat.FileName)),
             ArtworkJson.Options)
             ?? throw new InvalidDataException("Stock Ceres Ridley colors are null.");
-        Paint(document.Start);
-        Paint(document.EyeFade[15]);
-        Paint(document.BodyFade[0]);
-        Paint(document.Health[0]);
-        Paint(document.Health[1]);
-        Paint(document.Health[2]);
-        Paint((document.Alarm ?? throw new InvalidOperationException("Verification requires document.Alarm."))[7]);
-        Paint(document.RetreatBg);
-        Paint(document.RetreatShared);
-        Paint((document.Baby ?? throw new InvalidOperationException("Verification requires document.Baby."))[1]);
-        string replacement = Path.Combine(overrideDirectory, CeresRidleyColorFormat.FileName);
-        File.WriteAllBytes(replacement, CeresRidleyColorCatalog.Write(document));
-        AreaMapPresentationCatalog edited = AreaMapPresentationCatalog.Load(stockDirectory, overrideDirectory);
-        AssertTrue(edited.ContentIdentity != original.ContentIdentity,
-            "Ceres Ridley palette edit changes installed identity");
-        var runtime = SuperMetroid.Core.Runtime.SuperMetroidRuntime.Create(HostGameplayOverrides.None, initialPaletteArt: initialPalettes);
-        runtime.Artwork.MapPresentation = edited;
-        AssertTrue(ReferenceEquals(edited.CeresRidleyColors, runtime.BossArtwork.CeresRidleyColors),
-            "installed runtime binds Ceres Ridley colors to enemy owner");
-        runtime.Artwork.MapPresentation = original;
-        AssertTrue(ReferenceEquals(original.CeresRidleyColors, runtime.BossArtwork.CeresRidleyColors),
-            "runtime rebind drops previous Ceres Ridley colors");
+        var runtime = SuperMetroid.Core.Runtime.SuperMetroidRuntime.Create(GameplayAssists.None, InstalledFixtures.GameArtwork.Gameplay);
+        runtime.Artwork.ScreenContent = original;
         var guarded = NewCeresRidleyColorReadGuard(rom, forbidden);
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance)
-        {
-            BossArtworkBinding = { CeresRidleyColors = edited.CeresRidleyColors },
-            TileArtwork = fixtureAssets.EnemyTiles.Enemies,
-            BossArtwork = fixtureAssets.EnemyTiles.Bosses,
-            AreaArtwork = fixtureAssets.EnemyTiles.Areas,
-        };
-        var cgram = new SnesCgram();
-        enemies.Presentation.BindCgram(cgram);
-        RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-        Action<RoomEnemySlot> initialize = enemies.CeresRidleyBehavior.Flight.InitializeCeresRidley;
-        initialize(slot);
-        CheckCgram(document.Start.Length, CeresRidleyPaletteRomData.StartCgramIndex,
-            edited.CeresRidleyColors.ResolveStart, "Ceres Ridley initialization");
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(fixtureAssets.EnemyTiles.Enemies), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, installedBosses: fixtureAssets.EnemyTiles.Bosses);
+        RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+        // Binding gives the place a fresh occupant, so the body is bound before it begins the encounter it holds (#2231).
+        place.Bind(EnemyDefinitionId.RidleyCeres, place.KeptDefinition);
+        enemies.CeresRidleyBehavior.Flight.InitializeCeresRidley(place, RoomWarningFixtures.Ceres());
+        CheckCgram(enemies.CeresRidley() ?? throw new InvalidOperationException("Ceres Ridley initialization did not publish state."),
+            document.Start.Length, CeresRidleyShadeDefinitionsConstants.StartCgramIndex,
+            InstalledFixtures.ImportOf(original).CeresRidleyColors.ResolveStart, "Ceres Ridley initialization");
 
-        Action<RidleyEnemyState> eyeTick = enemies.CeresRidleyBehavior.Fades.TickCeresRidleyEyeFade;
-        Action<RoomEnemySlot, RidleyEnemyState> bodyTick = enemies.CeresRidleyBehavior.Fades.TickCeresRidleyBodyFade;
-        Action<RidleyEnemyState> healthTick = enemies.CeresRidleyBehavior.Hits.UpdateCeresRidleyHealthPalette;
-        var state = new RidleyEnemyState { Function = RidleyAiFunction.FadeInEyes };
-        for (ushort step = 0; step < CeresRidleyEyeFadeDefinitions.PaletteStepCount; step++)
+        Action<RidleyEncounterState> eyeTick = RidleyReveal.TickEyeFadeIn;
+        Action<RoomEnemyPlace, RidleyEncounterState> bodyTick = enemies.RidleyBody.Reveal.TickBodyFadeIn;
+        Action<CeresRidleyState> healthTick = CeresRidleyHits.UpdateCeresRidleyHealthBand;
+        var state = new CeresRidleyState(Position16<RoomPixels>.Zero, RoomWarningFixtures.Ceres()) { RevealPhase = RidleyRevealPhase.FadeInEyes };
+        // The eye fade shows its sixteen shades from the darkest, the cartridge's last row, then holds his own eye colours,
+        // its first row (#2247, #2409).
+        for (int step = 0; step < RidleyEyeFadeDefinitions.ShadeCount + RidleyEyeFadeDefinitions.HoldUpdates; step++)
         {
-            state.FadePaletteOffset = step;
-            state.FunctionTimer = NativeCountdown.Start(0);
             eyeTick(state);
-            int row = CeresRidleyEyeFadeDefinitions.Get(step).PaletteRow;
-            AssertEqual(unchecked((ushort)(step + 1)), state.FadePaletteOffset,
-                $"edited eye fade step {step} advances");
-            CheckCgram(CeresRidleyPaletteRomData.EyeFadeColorCount,
-                CeresRidleyPaletteRomData.EyeFadeCgramIndex,
-                color => edited.CeresRidleyColors.ResolveEyeFade(row, color),
+            int row = Math.Max(0, RidleyEyeFadeDefinitions.ShadeCount - 1 - step);
+            AssertEqual(RidleyRevealPhase.FadeInEyes, state.RevealPhase, $"installed eye fade update {step} holds the eye fade");
+            CheckCgram(state, CeresRidleyColorFormat.EyeFadeColorCount,
+                CeresRidleyShadeDefinitionsConstants.EyeFadeCgramIndex,
+                color => InstalledFixtures.ImportOf(original).CeresRidleyColors.ResolveEyeFade(row, color),
                 $"Ceres Ridley eye fade step {step}");
         }
-        state.Function = RidleyAiFunction.FadeInBody;
-        for (int row = 0; row < CeresRidleyPaletteRomData.BodyFadeRowCount; row++)
+        eyeTick(state);
+        AssertEqual(RidleyRevealPhase.FadeInBody, state.RevealPhase, "the eye fade's rest starts the body fade");
+        for (int row = 0; row < RidleyShadeDefinitions.BodyFadeShadeCount; row++)
         {
-            state.FadePaletteOffset = row;
-            state.FunctionTimer = NativeCountdown.Start(1);
-            bodyTick(slot, state);
-            AssertEqual(row == CeresRidleyPaletteRomData.BodyFadeRowCount - 1 ? 0 : row + 1,
-                state.FadePaletteOffset, $"edited body fade row {row} advances to the next row, or resets after the last");
-            CheckCgram(CeresRidleyPaletteRomData.BodyFadeColorCount,
-                CeresRidleyPaletteRomData.BodyFadeBgCgramIndex,
-                color => edited.CeresRidleyColors.ResolveBodyFade(row, color),
+            // The first of each shade's two updates only waits; the second shows it (#2233, #2409).
+            bodyTick(place, state);
+            AssertEqual(row == 0 ? null : RidleyFadeDefinitions.BodyFade.Images[row - 1], state.BodyFade.Shown,
+                $"installed body fade row {row} waits an update first");
+            bodyTick(place, state);
+            AssertEqual(RidleyFadeDefinitions.BodyFade.Images[row], state.BodyFade.Shown, $"installed body fade shows row {row}");
+            // The last row ends the fade as it shows (#2228).
+            AssertEqual(row == RidleyShadeDefinitions.BodyFadeShadeCount - 1 ? RidleyRevealPhase.WaitBeforeRoar : RidleyRevealPhase.FadeInBody,
+                state.RevealPhase, $"installed body fade row {row} ends the fade only at the last row");
+            CheckCgram(state, CeresRidleyColorFormat.BodyFadeColorCount,
+                CeresRidleyShadeDefinitionsConstants.BodyFadeBgCgramIndex,
+                color => InstalledFixtures.ImportOf(original).CeresRidleyColors.ResolveBodyFade(row, color),
                 $"Ceres Ridley body BG fade row {row}");
-            CheckCgram(CeresRidleyPaletteRomData.BodyFadeColorCount,
-                CeresRidleyPaletteRomData.BodyFadeObjCgramIndex,
-                color => edited.CeresRidleyColors.ResolveBodyFade(row, color),
+            CheckCgram(state, CeresRidleyColorFormat.BodyFadeColorCount,
+                CeresRidleyShadeDefinitionsConstants.BodyFadeObjCgramIndex,
+                color => InstalledFixtures.ImportOf(original).CeresRidleyColors.ResolveBodyFade(row, color),
                 $"Ceres Ridley body OBJ fade row {row}");
         }
         state.FightMode = RidleyFightMode.Fighting;
@@ -142,138 +124,60 @@ internal static class CeresRidleyColorsVerification
         {
             state.HitCounter = count;
             healthTick(state);
-            int row = count < 70 ? CeresRidleyPaletteRomData.HealthMidRow :
-                CeresRidleyPaletteRomData.HealthLateRow;
-            CheckCgram(CeresRidleyPaletteRomData.HealthColorCount,
-                CeresRidleyPaletteRomData.HealthCgramIndex,
-                color => edited.CeresRidleyColors.ResolveHealth(row, color),
+            // The installed health colours' first row (wounded) before his seventieth hit, their last (nearly dead) from
+            // it on: the game omits the branch after its ninety-hit comparison, so the middle row never shows in Ceres.
+            int row = count < 70 ? 0 : 2;
+            CheckCgram(state, CeresRidleyColorFormat.HealthColorCount,
+                CeresRidleyShadeDefinitionsConstants.HealthCgramIndex,
+                color => InstalledFixtures.ImportOf(original).CeresRidleyColors.ResolveHealth(RidleyHealthShadeDefinitions.LeastHurtFirst[row], color),
                 $"Ceres Ridley hit count {count}");
         }
         Suite(nameof(VerifyNorfairHealthPalette), () => VerifyNorfairHealthPalette());
         Suite(nameof(VerifyCeresAlarmPalette), () => VerifyCeresAlarmPalette());
-        slot.Bind(EnemyDefinitionId.RidleyCeres, slot.Definition);
-        RidleyEnemyState activeRidley = enemies.RidleyEncounter.Ridley ??
+        CeresRidleyState activeRidley = enemies.CeresRidley() ??
             throw new InvalidOperationException("Ceres Ridley initialization did not publish state.");
-        activeRidley.Function = RidleyAiFunction.CeresRetreatDelay;
-        activeRidley.FunctionTimer = NativeCountdown.Start(0);
-        activeRidley.MovementAnimationEnabled = false;
-        enemies.CeresRidleyBehavior.RunCeresRidleyMain(slot, null, null);
-        AssertEqual(RidleyAiFunction.CeresPublishEscapeHandoff, activeRidley.Function,
+        activeRidley.Phase = CeresRidleyPhase.RetreatDelay;
+        activeRidley.PhaseTimer.LastFor(1);
+        activeRidley.Motion = RidleyMotion.Still;
+        enemies.CeresRidleyBehavior.RunCeresRidleyMain(place, activeRidley, SuperMetroid.Core.Enemies.RoomEnemyFrameFixtures.StandaloneSamus(), InstalledFixtures.CreateProjectileSystem());
+        AssertEqual(CeresRidleyPhase.PublishEscapeHandoff, activeRidley.Phase,
             "Ceres Ridley retreat publishes the Mode-7 handoff");
-        CheckCgram(CeresRidleyPaletteRomData.RetreatBgColorCount,
-            CeresRidleyPaletteRomData.RetreatBgCgramIndex,
-            edited.CeresRidleyColors.ResolveRetreatBg, "Ceres Ridley retreat BG");
-        CheckCgram(CeresRidleyPaletteRomData.RetreatSharedColorCount,
-            CeresRidleyPaletteRomData.RetreatSharedBgCgramIndex,
-            edited.CeresRidleyColors.ResolveRetreatShared, "Ceres Ridley retreat shared BG");
-        CheckCgram(CeresRidleyPaletteRomData.RetreatSharedColorCount,
-            CeresRidleyPaletteRomData.RetreatSharedObjCgramIndex,
-            edited.CeresRidleyColors.ResolveRetreatShared, "Ceres Ridley retreat shared OBJ");
+        CheckCgram(activeRidley, CeresRidleyColorFormat.RetreatBgColorCount,
+            CeresRidleyShadeDefinitionsConstants.RetreatBgCgramIndex,
+            InstalledFixtures.ImportOf(original).CeresRidleyColors.ResolveRetreatBg, "Ceres Ridley retreat BG");
+        CheckCgram(activeRidley, CeresRidleyColorFormat.RetreatSharedColorCount,
+            CeresRidleyShadeDefinitionsConstants.RetreatSharedBgCgramIndex,
+            InstalledFixtures.ImportOf(original).CeresRidleyColors.ResolveRetreatShared, "Ceres Ridley retreat shared BG");
         AssertEqual(0, guarded.ForbiddenReadAttempts,
             "Ceres Ridley installed colors avoid their original source ranges");
 
-        // A version-one override predates the Baby rows. Preserve the user's
-        // Ridley edits and supply only the new Baby colors from verified stock.
-        byte[] legacyJson = JsonSerializer.SerializeToUtf8Bytes(
-            document with { Version = (int)CeresRidleyColorVersion.PreBaby,
-                Baby = null, Alarm = null },
-            ArtworkJson.Options);
-        File.WriteAllBytes(replacement, legacyJson);
-        AreaMapPresentationCatalog migrated =
-            AreaMapPresentationCatalog.Load(stockDirectory, overrideDirectory);
-        AssertEqual(edited.CeresRidleyColors.ResolveStart(1),
-            migrated.CeresRidleyColors.ResolveStart(1),
-            "version-one Ceres Ridley override retains an edited color");
-        AssertEqual(original.CeresRidleyColors.ResolveBaby(1, 0),
-            migrated.CeresRidleyColors.ResolveBaby(1, 0),
-            "version-one Ceres Ridley override inherits stock Baby colors");
-        AssertEqual(original.CeresRidleyColors.ResolveAlarm(7, 1),
-            migrated.CeresRidleyColors.ResolveAlarm(7, 1),
-            "version-one Ceres Ridley override inherits stock alarm colors");
-        byte[] preAlarmJson = JsonSerializer.SerializeToUtf8Bytes(
-            document with { Version = (int)CeresRidleyColorVersion.PreAlarm, Alarm = null },
-            ArtworkJson.Options);
-        File.WriteAllBytes(replacement, preAlarmJson);
-        AreaMapPresentationCatalog preAlarm =
-            AreaMapPresentationCatalog.Load(stockDirectory, overrideDirectory);
-        AssertEqual(edited.CeresRidleyColors.ResolveBaby(1, 1),
-            preAlarm.CeresRidleyColors.ResolveBaby(1, 1),
-            "version-two Ridley override retains its edited Baby colors");
-        AssertEqual(original.CeresRidleyColors.ResolveAlarm(7, 1),
-            preAlarm.CeresRidleyColors.ResolveAlarm(7, 1),
-            "version-two Ridley override inherits stock alarm colors");
-        File.WriteAllBytes(replacement, CeresRidleyColorCatalog.Write(document));
-
         document.EyeFade[0][0] = document.EyeFade[0][0] with { Red = 32 };
-        AssertThrows<InvalidDataException>(() => CeresRidleyColorCatalog.Write(document),
-            "Ceres Ridley colors reject invalid RGB5 channel");
-        string replacementStock = Path.Combine(
-            Path.GetDirectoryName(stockDirectory) ?? throw new InvalidOperationException("Stock maps have no parent."),
-            "ceres-ridley-reextract");
-        byte[] overrideBeforeRepair = File.ReadAllBytes(replacement);
-        SuperMetroid.AssetExtraction.Frontend.Map.MapPresentationExtractor.Extract(rom, replacementStock, "test-provenance");
-        AreaMapPresentationCatalog repaired = AreaMapPresentationCatalog.Load(replacementStock, overrideDirectory);
-        AssertEqual(edited.ContentIdentity, repaired.ContentIdentity,
-            "Ceres Ridley stock repair preserves override identity");
-        AssertTrue(overrideBeforeRepair.SequenceEqual(File.ReadAllBytes(replacement)),
-            "Ceres Ridley stock repair does not rewrite override");
-        File.Delete(replacement);
-        AssertEqual(original.ContentIdentity,
-            AreaMapPresentationCatalog.Load(stockDirectory, overrideDirectory).ContentIdentity,
-            "removing Ceres Ridley override restores stock identity");
-        Console.WriteLine("Ceres/Ridley colors: 429 native words, Ceres initialization/fades/alarm/retreat/Baby, Norfair health thresholds, ROM guard and stock repair pass.");
+        AssertThrows<InvalidDataException>(() => CeresRidleyColorFile.Read(new MemoryStream(CeresRidleyColorFile.Write(document), writable: false)),
+            "reading Ceres Ridley colors rejects an invalid RGB5 channel");
+        Console.WriteLine("Ceres/Ridley colors: 429 native words, Ceres initialization/fades/alarm/retreat/Baby, Norfair health thresholds and ROM guard pass.");
 
         void VerifyCeresAlarmPalette()
         {
             // Compare every callback, including the three skipped frame counters
-            // between each alarm color upload. Only the authored RGB5 row is editable.
-            var nativeEnemy = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { BossArtworkBinding = { CeresRidleyColors = original.CeresRidleyColors } };
-            var stockEnemy = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { BossArtworkBinding = { CeresRidleyColors = original.CeresRidleyColors } };
-            var editedEnemy = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { BossArtworkBinding = { CeresRidleyColors = edited.CeresRidleyColors } };
-            var nativeCgram = new SnesCgram();
-            var stockCgram = new SnesCgram();
-            var editedCgram = new SnesCgram();
-            foreach ((RoomEnemySystem owner, ISnesAddressSpace addressSpace, SnesCgram palette)
-                in new VerifyCeresAlarmPaletteCase[]
-                {
-                    new VerifyCeresAlarmPaletteCase(nativeEnemy, rom, nativeCgram),
-                    new VerifyCeresAlarmPaletteCase(stockEnemy, guarded, stockCgram),
-                    new VerifyCeresAlarmPaletteCase(editedEnemy, guarded, editedCgram),
-                })
+            // between each alarm color upload.
+            // The station's escape steps the alarm (#2228).
+            CeresEscape nativeEscape = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom()).CeresEscape;
+            CeresEscape stockEscape = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom()).CeresEscape;
+            var nativeState = new CeresRidleyState(Position16<RoomPixels>.Zero, RoomWarningFixtures.Ceres());
+            var stockState = new CeresRidleyState(Position16<RoomPixels>.Zero, RoomWarningFixtures.Ceres());
+            for (ushort frame = 0; frame < CeresRidleyColorFormat.AlarmStepCount * 4; frame++)
             {
-                owner.Presentation.BindCgram(palette);
-            }
-            var nativeTick = new Action<RidleyEnemyState, int>(nativeEnemy.CeresRidleyBehavior.Getaway.UpdateCeresSelfDestructPalette);
-            var stockTick = new Action<RidleyEnemyState, int>(stockEnemy.CeresRidleyBehavior.Getaway.UpdateCeresSelfDestructPalette);
-            var editedTick = new Action<RidleyEnemyState, int>(editedEnemy.CeresRidleyBehavior.Getaway.UpdateCeresSelfDestructPalette);
-            var nativeState = new RidleyEnemyState();
-            var stockState = new RidleyEnemyState();
-            var editedState = new RidleyEnemyState();
-            for (ushort frame = 0; frame < CeresRidleyPaletteRomData.AlarmRowCount * 4; frame++)
-            {
-                nativeTick(nativeState, frame);
-                stockTick(stockState, frame);
-                editedTick(editedState, frame);
-                AssertEqual(nativeState.CeresEscapePaletteFrame, stockState.CeresEscapePaletteFrame,
+                nativeEscape.StepAlarm(frame);
+                stockEscape.StepAlarm(frame);
+                RgbColor[] nativeCgram = RidleyLaidColours.Ceres(nativeState, nativeEscape, original);
+                RgbColor[] stockCgram = RidleyLaidColours.Ceres(stockState, stockEscape, original);
+                AssertEqual(nativeEscape.Warning.Alarm.Shown, stockEscape.Warning.Alarm.Shown,
                     $"stock Ceres alarm frame {frame} selection");
-                AssertEqual(nativeState.CeresEscapePaletteFrame, editedState.CeresEscapePaletteFrame,
-                    $"edited Ceres alarm frame {frame} selection");
                 for (int color = 0; color < SnesCgram.ColorCount; color++)
-                {
-                    AssertEqual(nativeCgram.Colors[color], stockCgram.Colors[color],
+                    AssertEqual(nativeCgram[color], stockCgram[color],
                         $"stock Ceres alarm frame {frame} CGRAM {color}");
-                    Bgr555 expected = editedState.CeresEscapePaletteFrame == 7 &&
-                        color >= CeresRidleyPaletteRomData.AlarmCgramIndex &&
-                        color < CeresRidleyPaletteRomData.AlarmCgramIndex +
-                            CeresRidleyPaletteRomData.AlarmColorCount
-                        ? edited.CeresRidleyColors.ResolveAlarm(7,
-                            color - CeresRidleyPaletteRomData.AlarmCgramIndex)
-                        : nativeCgram.Colors[color];
-                    AssertEqual(expected, editedCgram.Colors[color],
-                        $"edited Ceres alarm frame {frame} CGRAM {color}");
-                }
             }
-            AssertEqual(0, editedState.CeresEscapePaletteFrame,
+            AssertEqual(RidleyFadeDefinitions.SelfDestructAlarm.Images[0], stockEscape.Warning.Alarm.Shown,
                 "Ceres alarm frame sixteen wraps to zero");
             AssertEqual(0, guarded.ForbiddenReadAttempts,
                 "installed Ceres alarm never reads its source color rows");
@@ -284,38 +188,21 @@ internal static class CeresRidleyColorsVerification
             // Drive the real Norfair palette callback at both sides of every
             // health threshold. The extracted stock catalog supplies full-CGRAM
             // parity; the guarded installed path proves no copied ROM colors are read.
-            var nativeEnemy = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { BossArtworkBinding = { CeresRidleyColors = original.CeresRidleyColors } };
-            var stockEnemy = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { BossArtworkBinding = { CeresRidleyColors = original.CeresRidleyColors } };
-            var editedEnemy = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { BossArtworkBinding = { CeresRidleyColors = edited.CeresRidleyColors } };
-            var nativeCgram = new SnesCgram();
-            var stockCgram = new SnesCgram();
-            var editedCgram = new SnesCgram();
-            foreach ((RoomEnemySystem owner, ISnesAddressSpace addressSpace, SnesCgram palette)
-                in new VerifyCeresAlarmPaletteCase[]
-                {
-                    new VerifyCeresAlarmPaletteCase(nativeEnemy, rom, nativeCgram),
-                    new VerifyCeresAlarmPaletteCase(stockEnemy, guarded, stockCgram),
-                    new VerifyCeresAlarmPaletteCase(editedEnemy, guarded, editedCgram),
-                })
-            {
-                owner.Presentation.BindCgram(palette);
-            }
-            var nativeTick = new Action<RoomEnemySlot, RidleyEnemyState>(nativeEnemy.RidleyBehavior.Interactions.UpdateNorfairRidleyHealthPalette);
-            var stockTick = new Action<RoomEnemySlot, RidleyEnemyState>(stockEnemy.RidleyBehavior.Interactions.UpdateNorfairRidleyHealthPalette);
-            var editedTick = new Action<RoomEnemySlot, RidleyEnemyState>(editedEnemy.RidleyBehavior.Interactions.UpdateNorfairRidleyHealthPalette);
-            RoomEnemySlot nativeSlot = nativeEnemy.SlotTable.Slots[0];
-            RoomEnemySlot stockSlot = stockEnemy.SlotTable.Slots[0];
-            RoomEnemySlot editedSlot = editedEnemy.SlotTable.Slots[0];
-            var nativeState = new RidleyEnemyState();
-            var stockState = new RidleyEnemyState();
-            var editedState = new RidleyEnemyState();
+            var nativeEnemy = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+            var stockEnemy = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+            var nativeTick = new Action<RoomEnemyPlace, NorfairRidleyState>(RidleyInteractions.UpdateNorfairRidleyHealthBand);
+            var stockTick = new Action<RoomEnemyPlace, NorfairRidleyState>(RidleyInteractions.UpdateNorfairRidleyHealthBand);
+            RoomEnemyPlace nativePlace = nativeEnemy.Places.InUpdateOrder[0];
+            RoomEnemyPlace stockPlace = stockEnemy.Places.InUpdateOrder[0];
+            var nativeState = new NorfairRidleyState();
+            var stockState = new NorfairRidleyState();
             foreach (ushort health in new ushort[] { 9000, 8999, 5400, 5399, 1800, 1799, 0 })
             {
-                nativeSlot.Health = stockSlot.Health = editedSlot.Health = health;
-                Bgr555[] before = editedCgram.Colors.ToArray();
-                nativeTick(nativeSlot, nativeState);
-                stockTick(stockSlot, stockState);
-                editedTick(editedSlot, editedState);
+                nativePlace.Health = stockPlace.Health = health;
+                nativeTick(nativePlace, nativeState);
+                stockTick(stockPlace, stockState);
+                RgbColor[] nativeCgram = RidleyLaidColours.Ceres(nativeState, escape: null, original);
+                RgbColor[] stockCgram = RidleyLaidColours.Ceres(stockState, escape: null, original);
                 ushort stage = health switch
                 {
                     < 1800 => 3,
@@ -323,32 +210,19 @@ internal static class CeresRidleyColorsVerification
                     < 9000 => 1,
                     _ => 0,
                 };
-                AssertEqual(stage, nativeState.HealthStage,
-                    $"native Norfair Ridley health {health} stage");
-                AssertEqual(stage, stockState.HealthStage,
-                    $"stock Norfair Ridley health {health} stage");
-                AssertEqual(stage, editedState.HealthStage,
-                    $"edited Norfair Ridley health {health} stage");
+                AssertEqual(stage, RidleyNativeWords.HealthBands.Word(nativeState.HealthBand),
+                    $"native Norfair Ridley health {health} band");
+                AssertEqual(stage, RidleyNativeWords.HealthBands.Word(stockState.HealthBand),
+                    $"stock Norfair Ridley health {health} band");
                 for (int color = 0; color < SnesCgram.ColorCount; color++)
-                {
-                    AssertEqual(nativeCgram.Colors[color], stockCgram.Colors[color],
+                    AssertEqual(nativeCgram[color], stockCgram[color],
                         $"stock Norfair Ridley health {health} CGRAM {color}");
-                    Bgr555 expected = stage != 0 &&
-                        color >= CeresRidleyPaletteRomData.HealthCgramIndex &&
-                        color < CeresRidleyPaletteRomData.HealthCgramIndex +
-                            CeresRidleyPaletteRomData.HealthColorCount
-                        ? edited.CeresRidleyColors.ResolveHealth(
-                            stage - 1, color - CeresRidleyPaletteRomData.HealthCgramIndex)
-                        : before[color];
-                    AssertEqual(expected, editedCgram.Colors[color],
-                        $"edited Norfair Ridley health {health} CGRAM {color}");
-                }
             }
             AssertEqual(0, guarded.ForbiddenReadAttempts,
                 "Norfair Ridley installed health colors avoid their original ROM rows");
         }
 
-        void Check(int source, int count, Func<int, Bgr555> resolve)
+        void Check(int source, int count, Func<int, RgbColor> resolve)
         {
             for (int color = 0; color < count; color++)
             {
@@ -359,16 +233,13 @@ internal static class CeresRidleyColorsVerification
                     $"Ceres Ridley source ${source:X6} color {color}");
             }
         }
-        void CheckCgram(int count, int destination, Func<int, Bgr555> resolve, string context)
+        void CheckCgram(CeresRidleyState shown, int count, int destination, Func<int, RgbColor> resolve, string context)
         {
+            // The colours the encounter shows are the import's shades of the installed colours, laid as its AI laid them (#1512).
+            RgbColor[] cgram = RidleyLaidColours.Ceres(shown, escape: null, original);
             for (int color = 0; color < count; color++)
-                AssertEqual(resolve(color), cgram.Colors[destination + color],
+                AssertEqual(resolve(color), cgram[destination + color],
                     $"{context} color {color}");
-        }
-        static void Paint(PaletteRgb5[] colors)
-        {
-            PaletteRgb5 previous = colors[1];
-            colors[1] = previous with { Blue = previous.Blue == 31 ? 30 : previous.Blue + 1 };
         }
     }
 
@@ -378,7 +249,6 @@ internal static class CeresRidleyColorsVerification
             .Forbid(forbidden.Contains, address => $"Ceres Ridley color reread ${address:X6}.");
 
     /// <summary>Reads one BGR555 word from the pinned retail palette oracle.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Ceres Ridley's native palette rows")]
     private static ushort ReadNativeCeresRidleyColor(ISnesAddressSpace rom, int address) =>
-        RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(rom), address);
+        RomDataReader.ReadWordFixedBank(rom, address);
 }

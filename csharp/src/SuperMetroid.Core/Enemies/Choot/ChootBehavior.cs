@@ -1,223 +1,179 @@
-﻿using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Choot.Artwork;
 using SuperMetroid.Core.Samus;
+using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Enemies.Choot;
 
-/// <summary>The Choot species owner: its per-room state, AI routines and the interactions it registers.</summary>
-internal sealed class ChootBehavior : IEnemySpecies, IEnemyEntityFactory
+/// <summary>The Choot species owner: its per-room state, behaviour and the interactions it registers.</summary>
+[RoomLifetime]
+internal sealed class ChootBehavior : IEnemySpecies, IEnemySpawnFactory<ChootSpawnSettings>
 {
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Choot];
 
     /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new ChootEntity(this, slot, common);
+    public EnemyOccupant Create(RoomEnemyOccupant occupant, ChootSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) => EnemyOccupant.Running(new ChootEntity(occupant, place, common, settings));
 
-    /// <summary>Samus must be within 80 horizontal pixels for a waiting Choot to arm its jump timer.</summary>
-    private const ushort ChootActivationDistance = 80;
-
-    /// <summary>The words each physical slot keeps across Choot occupants for the current room.</summary>
-    private readonly ChootExtensionWords[] _extensions = NewExtensions();
-
-    /// <summary>Fresh, zeroed extension words for every physical slot.</summary>
-    private static ChootExtensionWords[] NewExtensions() =>
-        [.. Enumerable.Range(0, EnemySlotTable.MaximumEnemyCount).Select(_ => new ChootExtensionWords())];
-
-    /// <summary>Ports <c>InitAI_Choot</c> at <c>$A2:DF76</c>, selecting a falling pattern and calculating ascent speed from native parameters.</summary>
-    internal void InitializeChoot(RoomEnemySlot slot)
+    /// <summary>Initializes the Choot, selecting a falling pattern and calculating ascent speed from parameters.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static ChootEnemyState InitializeChoot(ChootSpawnSettings chootSpawnSettings, RoomEnemyPlace place)
     {
-        var state = new ChootEnemyState(_extensions[slot.SlotIndex]);
-        slot.SetSpeciesState(state, state.ClearWithRecord);
+        ChootFallingPath fallingPath = chootSpawnSettings.FallingPath;
+        var state = new ChootEnemyState(ChootAction.WaitingForSamus);
 
-        SetChootProgram(slot, state, ChootProgram.Idle);
-        state.Function = ChootEnemyFunction.WaitingForSamus;
-        state.SpawnPosition = slot.Position.Whole;
+        SetChootAnimation(place, state, ChootSegment.Idle);
+        state.SpawnPosition = place.Position.Whole;
 
-        // Parameter one's high byte selects one of five genuine pattern streams. The sixth
-        // ROM table word points back into the pointer table and is documented garbage; no
-        // retail population selects it, so expose corrupt/high parameters as invalid data.
-        ushort patternIndex = SnesLittleEndian.HighByte(slot.Spawn.Population.Parameter1);
-        ChootPatternDefinition pattern = ChootPatternDefinitions.ForIndex(patternIndex);
-        state.FallingPath = pattern.FallingPatternPointer;
-        state.FallingPatternYDistance = pattern.FallingPatternYDistance;
-
-        // The SNES multiplier consumes only the loop count's low byte; the authored loop advance is
-        // already below 256. Retail loop counts are nonzero.
-        ushort jumpHeight = unchecked((ushort)(
-            (SnesLittleEndian.LowByte(slot.Spawn.Population.Parameter1)) * state.FallingPatternYDistance));
-        state.InitialYSpeedTableIndex = CalculateInitialChootYSpeedTableIndex(jumpHeight);
-        state.InitialFallingPosition = state.SpawnPosition.WithY(unchecked((ushort)(
-            state.SpawnPosition.Y - jumpHeight)));
-        state.YSpeedTableIndex = state.InitialYSpeedTableIndex;
+        // The jump rises as far as its loops of the falling path fall: one to seven loops of under 256 pixels in every
+        // room, so the height stays well within the room (#1620).
+        int jumpHeight = chootSpawnSettings.PatternLoops * ChootFalls.LoopYDistance(fallingPath);
+        state.InitialYSpeedCurvePlace = CalculateInitialChootYSpeedCurvePlace(jumpHeight);
+        state.InitialFallingPosition = state.SpawnPosition.WithY(state.SpawnPosition.Y - jumpHeight);
+        state.YSpeedCurvePlace = state.InitialYSpeedCurvePlace;
+        return state;
     }
 
-    /// <summary>Ports <c>MainAI_Choot</c> and its four wait, prepare, jump, and fall targets at <c>$A2:E02E-$E143</c>.</summary>
+    /// <summary>Runs the Choot's wait, preparation, jump or fall.</summary>
     private static void RunChootMain(
-        RoomEnemySlot slot,
+        ChootSpawnSettings chootSpawnSettings, RoomEnemyPlace place,
         ChootEnemyState state,
-        SamusState? samus)
+        SamusState samus)
     {
-        switch (state.Function)
+        switch (state.Action)
         {
-            case ChootEnemyFunction.WaitingForSamus:
-                WaitForChootActivation(slot, state, samus);
+            case ChootAction.WaitingForSamus:
+                WaitForChootActivation(chootSpawnSettings, place, state, samus);
                 return;
-            case ChootEnemyFunction.PreparingJump:
-                PrepareChootJump(slot, state);
+            case ChootAction.PreparingJump:
+                PrepareChootJump(place, state);
                 return;
-            case ChootEnemyFunction.Jumping:
-                RunChootJump(slot, state);
+            case ChootAction.Jumping:
+                RunChootJump(chootSpawnSettings, place, state);
                 return;
-            case ChootEnemyFunction.Falling:
-                RunChootFall(slot, state);
+            case ChootAction.Falling:
+                RunChootFall(chootSpawnSettings, place, state);
                 return;
             default:
                 throw new InvalidDataException(
-                    $"Choot function {state.Function?.ToString() ?? "none"} is not translated.");
+                    $"Choot has no behaviour for action {state.Action}.");
         }
     }
 
-    /// <summary>Uses wrapped signed horizontal distance to arm the parameter-two jump delay when Samus enters range.</summary>
+    /// <summary>Arms the jump delay when Samus comes within the activation distance horizontally.</summary>
     private static void WaitForChootActivation(
-        RoomEnemySlot slot,
+        ChootSpawnSettings chootSpawnSettings, RoomEnemyPlace place,
         ChootEnemyState state,
-        SamusState? samus)
+        SamusState samus)
     {
-        if (samus is null)
-            throw new InvalidOperationException("Choot proximity AI requires the active Samus actor.");
-
-        // GetSignedYMinusX treats the wrapped word as signed before taking its magnitude.
-        // In particular, $8000 remains $8000 after negation; ordinary Math.Abs(short) would
-        // throw and a wider subtraction would disagree near the world-coordinate seam.
-        ushort distance = unchecked((ushort)(samus.Position.X.Whole - slot.Position.X.Whole));
-        if (EnemyMath.IsNegative16(distance))
-            distance = unchecked((ushort)-distance);
-        if (unchecked((short)(distance - ChootActivationDistance)) >= 0)
+        if (Math.Abs(samus.Position.X.Whole - place.Position.X.Whole) >= ChootMotionDefinitions.ActivationDistance)
             return;
 
-        state.JumpDelayTimer = NativeCountdown.FromRaw(checked((ushort)slot.Spawn.Population.Parameter2));
-        state.Function = ChootEnemyFunction.PreparingJump;
+        state.JumpDelayTimer = UpdateCountdown.For(chootSpawnSettings.JumpDelay + EnemyWaitDefinitions.RunOutUpdate);
+        state.Action = ChootAction.PreparingJump;
     }
 
-    /// <summary>Decrements the native delay word until it turns negative, then starts the jumping instruction list.</summary>
-    internal static void PrepareChootJump(RoomEnemySlot slot, ChootEnemyState state)
+    /// <summary>Waits out the jump delay, then starts the jumping animation.</summary>
+    private static void PrepareChootJump(RoomEnemyPlace place, ChootEnemyState state)
     {
-        NativeWordCounterStep timer = state.JumpDelayTimer.Decrement();
-        state.JumpDelayTimer = timer.Remaining;
-        if (timer.IsNonNegative)
+        if (!state.JumpDelayTimer.Step())
             return;
 
-        SetChootProgram(slot, state, ChootProgram.Jumping);
-        state.Function = ChootEnemyFunction.Jumping;
+        SetChootAnimation(place, state, ChootSegment.Jumping);
+        state.Action = ChootAction.Jumping;
     }
 
-    /// <summary>Applies native quadratic ascent without room collision and snaps whole coordinates to the calculated falling origin at the apex.</summary>
-    internal static void RunChootJump(RoomEnemySlot slot, ChootEnemyState state)
+    /// <summary>Applies quadratic ascent without room collision and snaps whole coordinates to the calculated falling origin at the apex.</summary>
+    private static void RunChootJump(ChootSpawnSettings chootSpawnSettings, RoomEnemyPlace place, ChootEnemyState state)
     {
-        // Choot applies the table's separately stored negative pair, including its fractional
-        // negation bug, without consulting room collision during this authored leap.
-        int upwardDisplacement = EnemyMath.ReadQuadraticEnemySpeed(state.YSpeedTableIndex, negative: true);
-        uint fixedY = slot.Position.Y.RawValue;
-        fixedY = unchecked(fixedY + (uint)upwardDisplacement);
-        slot.Position = slot.Position.WithY(SnesFixedPosition.FromRaw(unchecked(fixedY)));
+        // The Choot rises at its place's speed on the curve, passing through the room's blocks during this leap.
+        SignedSixteenSixteen upwardDisplacement = state.YSpeedCurvePlace.Speed.Negative;
+        place.Position = place.Position.WithY(place.Position.Y.MovedBy(upwardDisplacement));
 
-        state.YSpeedTableIndex -= 2;
-        if (state.YSpeedTableIndex >= 0)
+        state.YSpeedCurvePlace -= ChootMotionDefinitions.AscentStep;
+        if (!state.YSpeedCurvePlace.IsNegative)
             return;
 
         // The apex transition snaps only the whole positions to precalculated origins;
-        // subpositions deliberately survive until the final spawn reset, just as in WRAM.
-        slot.Position = slot.Position.WithWhole(state.InitialFallingPosition);
+        // where it lies within a pixel stays until the final spawn reset, just as in the game.
+        place.Position = place.Position.WithWhole(state.InitialFallingPosition);
         state.FallingOrigin = state.InitialFallingPosition;
-        state.FallingPatternFrame = 0;
-        state.FallingPatternLoopCounter = NativeCountdown.FromRaw(unchecked((ushort)(
-            (SnesLittleEndian.LowByte(slot.Spawn.Population.Parameter1)) - 1)));
-        SetChootProgram(slot, state, ChootProgram.Falling);
-        state.Function = ChootEnemyFunction.Falling;
+        state.FallingLoop = ChootFallLoop.Starting(chootSpawnSettings.FallingPath);
+        // A population loop count of zero falls one loop, as a count of one does.
+        state.FallingPatternLoopCounter = Math.Max(1, chootSpawnSettings.PatternLoops);
+        SetChootAnimation(place, state, ChootSegment.Falling);
+        state.Action = ChootAction.Falling;
     }
 
-    /// <summary>Follows authored path offsets, advancing its origin at terminators and restoring the exact spawn state after the final loop.</summary>
-    internal static void RunChootFall(RoomEnemySlot slot, ChootEnemyState state)
+    /// <summary>Follows authored path offsets, advancing its origin at each loop's end and restoring the exact spawn state after the final loop.</summary>
+    private static void RunChootFall(ChootSpawnSettings chootSpawnSettings, RoomEnemyPlace place, ChootEnemyState state)
     {
-        ChootFallingPathPoint point = ChootFallingPathDefinitions.At(
-            state.FallingPath ?? throw new InvalidDataException("A falling Choot has no falling pattern."),
-            state.FallingPatternFrame);
-        if (point.IsTerminator)
+        if (state.FallingLoop is ChootFallLoop.AtSample at)
         {
-            state.FallingOrigin = state.FallingOrigin.WithY(unchecked((ushort)(
-                state.FallingOrigin.Y + state.FallingPatternYDistance)));
-            state.FallingPatternFrame = 0;
-            state.FallingPatternLoopCounter = state.FallingPatternLoopCounter.Decrement().Remaining;
-            if (!state.FallingPatternLoopCounter.IsNegative)
-                return;
-
-            // The last terminator restores exact spawn coordinates/subpositions, reinstalls
-            // idle bytecode, and rearms the same calculated ascent for the next activation.
-            state.YSpeedTableIndex = state.InitialYSpeedTableIndex;
-            slot.Position = FixedPosition<RoomPixels>.FromWhole(state.SpawnPosition);
-            SetChootProgram(slot, state, ChootProgram.Idle);
-            state.Function = ChootEnemyFunction.WaitingForSamus;
+            place.Position = place.Position.WithWhole(state.FallingOrigin + at.Offset);
+            state.FallingLoop = at.Counted();
             return;
         }
 
-        slot.Position = slot.Position.WithWhole(state.FallingOrigin + point.Offset);
-        state.FallingPatternFrame++;
+        ChootFallingPath fallingPath = chootSpawnSettings.FallingPath;
+        state.FallingOrigin = state.FallingOrigin.WithY(state.FallingOrigin.Y + ChootFalls.LoopYDistance(fallingPath));
+        state.FallingLoop = ChootFallLoop.Starting(fallingPath);
+        if (--state.FallingPatternLoopCounter > 0)
+            return;
+
+        // The last loop's end restores the exact spawn position, with no fraction of a pixel, restarts
+        // the idle animation, and rearms the same calculated ascent for the next activation.
+        state.YSpeedCurvePlace = state.InitialYSpeedCurvePlace;
+        place.Position = FixedPosition<RoomPixels>.FromWhole(state.SpawnPosition);
+        SetChootAnimation(place, state, ChootSegment.Idle);
+        state.Action = ChootAction.WaitingForSamus;
     }
 
     /// <summary>
-    /// Ports <c>CalculateChootInitialJumpSpeed</c> at <c>$A2:DFE9</c>, integrating every second quadratic step until
-    /// they cover the requested height. The table ends at record 94, so the result is an even index from 2 to 94.
+    /// Calculates the Choot's initial jump speed, integrating the quadratic steps the ascent takes
+    /// (<see cref="ChootMotionDefinitions.AscentStep"/>) until they cover the requested height, at most the curve's last mark.
     /// </summary>
-    private static int CalculateInitialChootYSpeedTableIndex(ushort jumpHeight)
+    private static QuadraticSpeedCurvePlace CalculateInitialChootYSpeedCurvePlace(int jumpHeight)
     {
-        int tableIndex = 0;
-        uint accumulatedDistance = 0;
-        for (int iteration = 0; iteration < 128; iteration++)
+        FixedCoordinate accumulatedDistance = default;
+        for (QuadraticSpeedCurvePlace curvePlace = ChootMotionDefinitions.AscentStep; curvePlace <= QuadraticSpeedCurvePlace.LastMark; curvePlace += ChootMotionDefinitions.AscentStep)
         {
-            tableIndex += 2;
-            accumulatedDistance = unchecked(accumulatedDistance +
-                (uint)EnemyMath.ReadQuadraticEnemySpeed(tableIndex, negative: false));
-            ushort wholeDistance = SnesFixedPosition.WholeOf(unchecked((int)accumulatedDistance));
-            if (unchecked((short)(wholeDistance - jumpHeight)) >= 0)
-                return tableIndex;
+            accumulatedDistance = accumulatedDistance.MovedBy(curvePlace.Speed.Positive);
+            if (accumulatedDistance.Whole >= jumpHeight)
+                return curvePlace;
         }
 
         throw new InvalidDataException(
             $"Choot jump-height calculation did not reach {jumpHeight} pixels.");
     }
 
-    /// <summary>Installs idle, jumping, or falling bytecode and restarts its instruction timers.</summary>
-    private static void SetChootProgram(
-        RoomEnemySlot slot,
+    /// <summary>Installs the idle, jumping, or falling animation and restarts its frame timers.</summary>
+    private static void SetChootAnimation(
+        RoomEnemyPlace place,
         ChootEnemyState state,
-        ChootProgram program)
+        ChootSegment segment)
     {
-        state.Program = AnimationProgramCursor<ChootProgram>.Start(program);
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
+        state.Playback = EnemyAnimationPlayback.Start(place, ChootAnimations.StartingWith(segment));
     }
 
     /// <summary>Advances Choot's typed animation.</summary>
-    internal static void AdvanceChootTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
-        EnemyProgramAnimation.Advance(slot, ChootAnimations.Programs, ChootFrameDefinitions.ShownFrames.Of,
-            static (ChootEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor,
-            (state, cue, _) => ApplyChootCue(slot, cue));
+    internal static void AdvanceChootTypedAnimation(RoomEnemyPlace place, ChootEnemyState chootEnemyState) =>
+        EnemyAnimationPlayback.AdvanceApplyingCues(place, chootEnemyState, ChootAnimations.Segments,
+            static (ChootEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback,
+            (ChootEnemyState _, ChootCue cue) => ApplyChootCue(place, cue));
 
     /// <summary>Carries out one cue of Choot's animation: each switches off-screen processing on or off.</summary>
-    private static ChootProgram? ApplyChootCue(RoomEnemySlot slot, ChootCue cue)
+    private static void ApplyChootCue(RoomEnemyPlace place, ChootCue cue)
     {
-        slot.Properties = cue.Kind switch
+        place.Processing = cue.Kind switch
         {
-            ChootCueKind.ProcessOffScreen => slot.Properties.With(EnemyProperties.ProcessOffScreen),
-            ChootCueKind.StopProcessingOffScreen => slot.Properties.Without(EnemyProperties.ProcessOffScreen),
+            ChootCueKind.ProcessOffScreen => place.Processing.With(EnemyProcessing.OffScreen),
+            ChootCueKind.StopProcessingOffScreen => place.Processing.Without(EnemyProcessing.OffScreen),
             _ => throw new InvalidOperationException($"Undefined {nameof(ChootCueKind)} {cue.Kind}."),
         };
-        return null;
     }
 
-    /// <summary>Ports Choot's main AI.</summary>
-    internal static void RunChootMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
+    /// <summary>Runs Choot's main AI.</summary>
+    internal static void RunChootMainAi(ChootSpawnSettings chootSpawnSettings, RoomEnemyPlace place, ChootEnemyState chootEnemyState, IEnemyAiFrame frame)
     {
-        RunChootMain(slot, slot.RequireSpeciesState<ChootEnemyState>(), frame.Samus);
+        RunChootMain(chootSpawnSettings, place, chootEnemyState, frame.Samus);
     }
 }

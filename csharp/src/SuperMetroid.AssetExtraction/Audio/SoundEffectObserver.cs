@@ -1,30 +1,30 @@
+using System.Runtime.InteropServices;
 using SuperMetroid.Core.Audio;
+using SuperMetroid.Core.Compatibility;
 using SuperMetroid.AssetExtraction.Audio.Synthesis;
 
 namespace SuperMetroid.AssetExtraction.Audio;
 
 /// <summary>
 /// Follows one sound-effect request through the driver (#1305): the poll that accepts it, its
-/// library's logical end, its key-ons and each allocated channel's first repeated state.
+/// library's logical end and each allocated channel's first repeated state.
 /// Positions are native stereo frames from the accepting poll.
 /// </summary>
-/// <param name="libraryIndex">The library's zero-based queue index.</param>
+/// <param name="renderer">The renderer whose frame count positions each poll.</param>
+/// <param name="soundLibrary">The library the sound belongs to.</param>
 /// <param name="command">The request byte.</param>
-internal sealed class SoundEffectObserver(int libraryIndex, int command) : ISpcDriverObserver
+internal sealed class SoundEffectObserver(SpcAudioClipRenderer renderer, SoundEffectLibrary soundLibrary, int command) : ISpcDriverObserver
 {
+
     /// <summary>Most channels any library allocates (library 1).</summary>
     private const int MaximumChannels = 4;
 
     /// <summary>Reusable snapshot buffer.</summary>
     private readonly List<byte> state = [];
-    /// <summary>Key-ons of the sound's voices.</summary>
-    private readonly List<KeyOnSample> keyOns = [];
     /// <summary>First arrival of each channel's own poll states, by state key.</summary>
     private readonly Dictionary<string, long>[] channelStates = [[], [], [], []];
     /// <summary>Each channel's first repeated state and voice, once found.</summary>
     private readonly ChannelLoop?[] channelLoops = new ChannelLoop?[MaximumChannels];
-    /// <summary>The renderer whose frame count positions each tick.</summary>
-    private SpcAudioClipRenderer? renderer;
     /// <summary>Native sample position of the tick being serviced.</summary>
     private long tickSample;
     /// <summary>Whether the tick being serviced polled the sound libraries.</summary>
@@ -37,11 +37,8 @@ internal sealed class SoundEffectObserver(int libraryIndex, int command) : ISpcD
     /// <summary>Absolute sample of the tick at which the driver accepted the request.</summary>
     internal long? StartSample { get; private set; }
 
-    /// <summary>Absolute sample of the tick at which the library's logical end came.</summary>
-    internal long? EndSample { get; private set; }
-
-    /// <summary>Key-ons of the sound's voices, relative to the start.</summary>
-    internal IReadOnlyList<KeyOnSample> KeyOns => keyOns;
+    /// <summary>The effect's start and logical end, once the end has come.</summary>
+    internal SoundEffectSpan? Ended { get; private set; }
 
     /// <summary>Each allocated channel's first repeated state (E1, E2) and its voice.</summary>
     internal IReadOnlyList<ChannelLoop> ChannelLoops => [.. FoundChannelLoops()];
@@ -59,16 +56,13 @@ internal sealed class SoundEffectObserver(int libraryIndex, int command) : ISpcD
     /// <summary>Whether every channel the sound allocated has repeated its own state.</summary>
     internal bool AllChannelLoopsFound { get; private set; }
 
-    /// <summary>Binds the renderer once it exists.</summary>
-    internal void Attach(SpcAudioClipRenderer value) => renderer = value;
 
     /// <inheritdoc />
-    public void TickStarting(SpcDriverTick tick)
+    public void TickStarting(SoundClockStep<SoundEffectLibrary, byte> tick)
     {
-        tickSample = MusicTrackAnalysis.NativeSample(MusicTrackAnalysis.Required(renderer), tick);
-        polled = tick.SoundEffectsPolled;
-        SpcSoundEffectPoll poll = tick.LibraryPolls[libraryIndex];
-        requested = polled && poll.Changed && poll.Command == command;
+        tickSample = MusicTrackAnalysis.NativeSample(renderer, tick);
+        polled = tick.ChecksRequests;
+        requested = tick.Checks is { } checks && checks[soundLibrary] is { Changed: true } poll && poll.Request?.Sound == command;
     }
 
     /// <inheritdoc />
@@ -79,26 +73,23 @@ internal sealed class SoundEffectObserver(int libraryIndex, int command) : ISpcD
     /// <inheritdoc />
     public void KeysPublished(int keyOn, int keyOff)
     {
-        ManagedSpcPlayer player = MusicTrackAnalysis.Required(renderer).Player;
-        ManagedSpcSoundLibrary library = player.soundLibraries[libraryIndex];
-        if (StartSample is null)
+        ManagedSpcPlayer player = renderer.Player;
+        ManagedSpcSoundLibrary library = player.soundLibraries[soundLibrary];
+        if (StartSample is not long start)
         {
             if (library.CurrentSound != command)
             {
                 if (requested)
-                    throw new InvalidDataException($"Sound library {libraryIndex + 1} rejected ${command:X2} from the power-on state.");
+                    throw new InvalidDataException($"Sound library {soundLibrary} rejected ${command:X2} from the power-on state.");
                 return;
             }
             StartSample = tickSample;
             return;
         }
-        long relative = tickSample - StartSample.Value;
-        byte voices = unchecked((byte)(keyOn & library.EnabledVoices));
-        if (voices != 0)
-            keyOns.Add(new KeyOnSample(relative, voices));
-        if (EndSample is null && library.CurrentSound == 0)
-            EndSample = tickSample;
-        if (!polled || EndSample is not null)
+        long relative = tickSample - start;
+        if (Ended is null && library.CurrentSound == 0)
+            Ended = new SoundEffectSpan(start, tickSample);
+        if (!polled || Ended is not null)
             return;
         processed = true;
         RecordChannelStates(player, relative);
@@ -107,18 +98,18 @@ internal sealed class SoundEffectObserver(int libraryIndex, int command) : ISpcD
     /// <summary>Records each allocated channel's state and notes its first repeat.</summary>
     private void RecordChannelStates(ManagedSpcPlayer player, long relative)
     {
-        ManagedSpcSoundChannel[] channels = player.soundChannels[libraryIndex];
+        ManagedSpcSoundChannel[] channels = player.soundLibraries[soundLibrary].Channels;
         bool all = processed;
         for (int index = 0; index < channels.Length; index++)
         {
-            if (channels[index].Disabled == SpcDriverDefinitions.SoundEffects.Active)
+            if (channels[index].Disabled)
                 continue;
             if (channelLoops[index] is not null)
                 continue;
             all = false;
             state.Clear();
             channels[index].WriteState(state);
-            string key = Convert.ToBase64String([.. state]);
+            string key = Convert.ToBase64String(CollectionsMarshal.AsSpan(state));
             if (channelStates[index].TryGetValue(key, out long first))
                 channelLoops[index] = new ChannelLoop(first, relative, channels[index].VoiceBitset);
             else

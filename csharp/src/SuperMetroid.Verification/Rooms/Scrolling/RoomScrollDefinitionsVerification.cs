@@ -1,27 +1,27 @@
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.TestSupport.RoomHeaderImport;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using static SuperMetroid.Verification.Rooms.RoomMainCodeCatalogVerification;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Rooms.RoomObjects;
 using SuperMetroid.Core.Rooms.Scrolling;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.Verification.Rooms.Scrolling;
 
 using SuperMetroid.Verification.Harness;
-using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.World.RoomStates;
+using SuperMetroid.AssetExtraction.World.RoomStates;
 
 /// <summary>Checks compiled explicit and implicit room scroll grids across every retail room state.</summary>
 internal static class RoomScrollDefinitionsVerification
 {
     /// <summary>Compares all state grids and Ceres entry with cartridge behavior while blocking scroll-source reads.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for room scroll definitions")]
     internal static void VerifyCompiledRoomScrollDefinitions()
     {
         string symbolPath = Path.GetFullPath(
             Path.Combine("upstream-sm", "assets", "names.txt"));
-        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(
+        CartridgeImportAddressSpace bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(
             Path.GetFullPath("Super Metroid.smc"));
         ushort[] roomPointers = File.ReadLines(symbolPath)
             .Select(TryParseRoomHeaderPointer)
@@ -31,7 +31,8 @@ internal static class RoomScrollDefinitionsVerification
             .Order()
             .ToArray();
 
-        var storage = new RoomScrollStorage();
+        var storage = RoomScrollGrid.PowerOnCells();
+        ScrollCellsPastRoomScreens<RoomScrollState> pastScreens = InstalledFixtures.RoomAssets.ScrollCellsPastRoomScreens;
         var auditedStates = new HashSet<ushort>();
         var explicitPointers = new HashSet<ushort>();
         int explicitStateCount = 0;
@@ -39,48 +40,55 @@ internal static class RoomScrollDefinitionsVerification
         foreach (ushort roomPointer in roomPointers)
         foreach (RoomStateSelectionContext context in BuildRoomStateAuditContexts())
         {
-            CartridgeRoomHeader header = CartridgeRoomHeader.LoadUsingCompiledSelection(
-                RoomHeaderDefinitions.Get(roomPointer), context);
+            SelectedRoom header = SelectedRoom.ForProgress(
+                RoomDefinitions.Get(roomPointer), context);
             if (!auditedStates.Add(header.State.Pointer))
                 continue;
 
             ushort scrollPointer = header.State.ScrollPointer;
-            byte[] expected = new byte[RoomScrollGrid.StorageByteCount];
+            var expected = new RoomScrollState[RoomScrollGrid.KeptCellCount];
             if (unchecked((short)scrollPointer) < 0)
             {
                 explicitStateCount++;
                 explicitPointers.Add(scrollPointer);
-                int source = RoomAssetRomData.Tilesets.DefinitionBank | scrollPointer;
-                for (int index = 0; index < expected.Length; index++)
-                    expected[index] = bus.ReadCartridgeByte(source + index);
-                AssertTrue(expected.SequenceEqual(
-                        RoomScrollDefinitions.Get(scrollPointer).Storage.Span),
-                    $"compiled explicit scroll allocation $8F:{scrollPointer:X4}");
+                int source = RoomTilesetTableConstants.DefinitionBank | scrollPointer;
+                var native = new byte[RoomScrollGrid.KeptCellCount];
+                for (int index = 0; index < native.Length; index++)
+                    native[index] = bus.ReadCartridgeByte(source + index);
+                // The table's fifty bytes are compared as the cells the camera reads them as: the room's own screens
+                // the catalog authors, then the installed cells the load writes past them (#2356).
+                expected = RoomScrollStates.FromStorageBytes(native);
+                var layout = AssertIs<RoomScrollDefinition.ExplicitLayout>(RoomScrollDefinitions.Get(scrollPointer), $"scroll table $8F:{scrollPointer:X4}");
+                AssertEqual(header.Size.X * header.Size.Y, layout.Cells.Count,
+                    $"compiled explicit scroll table $8F:{scrollPointer:X4} authors the room's own screens");
+                AssertTrue(expected.SequenceEqual([.. layout.Cells, .. pastScreens.After(layout.Name)]),
+                    $"compiled explicit scroll table $8F:{scrollPointer:X4} and its installed cells past the room's screens");
             }
             else
             {
                 implicitStateCount++;
-                RoomScrollState lastRow = RoomScrollStates.FromCartridge(
+                RoomScrollState lastRow = RoomScrollAuthoredBytes.FromAuthored(
                     unchecked((byte)(scrollPointer + 1)),
                     $"verification implicit scroll word ${scrollPointer:X4}");
                 int logicalCount = header.Size.X * header.Size.Y;
                 for (int index = 0; index < expected.Length; index++)
                 {
-                    // $82:E88D writes only the room's cells; the rest keeps the bytes the
+                    // $82:E88D writes only the room's cells; the rest keeps the cells the
                     // previous grid (here, the previous audited state) left behind.
                     expected[index] = index < logicalCount
-                        ? (byte)(index / header.Size.X == header.Size.Y - 1
+                        ? index / header.Size.X == header.Size.Y - 1
                             ? lastRow
-                            : RoomScrollState.Green)
-                        : storage[index];
+                            : RoomScrollState.Open
+                        : storage.Read(index);
                 }
             }
 
             RoomScrollGrid compiled = RoomScrollGrid.FromDefinition(
                 storage,
                 header.State.Scroll,
-                header.Size);
-            AssertTrue(expected.SequenceEqual(compiled.StorageBytes.ToArray()),
+                header.Size,
+                pastScreens);
+            AssertTrue(expected.SequenceEqual(compiled.KeptStates),
                 $"compiled scroll grid for state $8F:{header.State.Pointer:X4}");
         }
 
@@ -88,38 +96,38 @@ internal static class RoomScrollDefinitionsVerification
             "compiled scroll audit reaches every room state");
         AssertEqual(200, explicitStateCount,
             "retail states selecting explicit scroll allocations");
-        AssertEqual(123, implicitStateCount,
+        AssertEqual(122, implicitStateCount,
             "retail states selecting implicit scroll allocations");
         AssertEqual(RoomScrollDefinitionsConstants.ExplicitDefinitionCount, explicitPointers.Count,
             "compiled scroll catalog contains every distinct explicit allocation");
         AssertThrows<ArgumentException>(
-            () => RoomScrollGrid.LoadCompiled(new RoomScrollStorage(), [0], new Extent16<RoomScreens>(1, 1)),
+            () => RoomScrollGrid.LoadNativeTable([0], new Extent16<RoomScreens>(1, 1)),
             "compiled scroll installation rejects incomplete storage");
 
-        CartridgeRoomHeader ceres = CartridgeRoomHeader.LoadUsingCompiledSelection(
-            LoadStationDefinitions.Get(AreaId.Ceres, 0).Room ?? throw new InvalidDataException("Ceres station has no room."));
+        SelectedRoom ceres = SelectedRoom.ForProgress(
+            SuperMetroid.Core.Progression.LoadStationDefinitions.CeresElevator.Placement.Door.DestinationRoom, RoomStateSelectionContexts.NoProgress);
         var guardedCeres = CreateRetailRuntimeFixture();
-        // A new session's scroll allocation starts zeroed, so Ceres's tail past its cells reads zero.
-        var ceresResidue = new byte[RoomScrollGrid.StorageByteCount];
+        // A new session's scroll cells start cleared, so Ceres's cells past its own read red.
+        RoomScrollState[] ceresResidue = [.. Enumerable.Repeat(RoomScrollState.Closed, RoomScrollGrid.KeptCellCount)];
         guardedCeres.RoomLoader.InitializeStartingCeresRoom();
-        var expectedCeres = new byte[RoomScrollGrid.StorageByteCount];
+        var expectedCeres = new RoomScrollState[RoomScrollGrid.KeptCellCount];
         int ceresLogicalCount = ceres.Size.X * ceres.Size.Y;
-        RoomScrollState ceresLastRow = RoomScrollStates.FromCartridge(
+        RoomScrollState ceresLastRow = RoomScrollAuthoredBytes.FromAuthored(
             unchecked((byte)(ceres.State.ScrollPointer + 1)),
             "Ceres implicit scroll word");
         for (int index = 0; index < expectedCeres.Length; index++)
         {
             expectedCeres[index] = index < ceresLogicalCount
-                ? (byte)(index / ceres.Size.X == ceres.Size.Y - 1
+                ? index / ceres.Size.X == ceres.Size.Y - 1
                     ? ceresLastRow
-                    : RoomScrollState.Green)
+                    : RoomScrollState.Open
                 : ceresResidue[index];
         }
-        AssertTrue(expectedCeres.SequenceEqual(guardedCeres.Room.LoadedCamera.Scrolls.StorageBytes.ToArray()),
+        AssertTrue(expectedCeres.SequenceEqual(guardedCeres.Room.LoadedCamera.Scrolls.KeptStates),
             "production Ceres entry installs compiled scroll storage");
 
         Console.WriteLine(
-            "Room scrolls: all 323 states (200 explicit/123 implicit), 159 distinct " +
+            "Room scrolls: all 322 states (200 explicit/122 implicit), 159 distinct " +
             "allocations and Ceres match without native scroll reads.");
     }
 

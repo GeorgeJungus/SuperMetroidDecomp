@@ -1,78 +1,100 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Tooling;
 using System.Text;
 using System.Text.Json.Nodes;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Runtime;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using SuperMetroid.Core.Areas.Tourian;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Artwork;
+using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Progression;
-using SuperMetroid.Core.Areas.Tourian.Artwork;
-using SuperMetroid.Verification.Areas.Tourian;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.AssetExtraction.Enemies;
 using SuperMetroid.Core;
-using SuperMetroid.Core.Rendering;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.World;
+using SuperMetroid.AssetExtraction;
 
-namespace SuperMetroid.Verification.Enemies.Artwork;
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.AssetExtraction.Areas.Tourian.Artwork;
+using SuperMetroid.Verification.Harness;namespace SuperMetroid.Verification.Enemies.Artwork;
 
-/// <summary>Retail CGRAM and guarded-source checks for editable Tourian entrance statue colors.</summary>
+/// <summary>Native colour-write and guarded-source checks for installed Tourian entrance statue colors (#1512).</summary>
 internal static class EnemyTileArtworkTourianStatueColorsVerification
 {
-    /// <summary>Checks entrance, eye, and grey-room palette writes, isolated edits, override persistence, and invalid file rejection.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
-    [CpuBusBoundary("exact bus test: retail ROM oracle for installed Tourian statue palette sources")]
+    /// <summary>Checks entrance, eye, and grey-room palette writes and out-of-range channel rejection.</summary>
     internal static void VerifyInstalledTourianStatueColors(ISnesAddressSpace bus,
-        string stockDirectory, InstalledEnemyArtwork stock)
+        string stockDirectory, ImportEnemyArtwork stock)
     {
-        TourianStatueColorCatalog colors = stock.Areas.TourianStatueColors ??
+        TourianStatuePalettes colors = stock.Areas.TourianStatueColors ??
             throw new InvalidDataException("Installed enemy artwork lacks Tourian statue colors.");
         var forbidden = new HashSet<int>();
-        for (int color = 0; color < TourianStatuePaletteRomData.BaseColorCount; color++)
-            CheckSource(TourianStatuePaletteRomData.BaseColors + color * sizeof(ushort),
+        for (int color = 0; color < TourianStatueColorFormat.BaseColorCount; color++)
+            CheckSource(EnemySourceDefinitions.TourianStatueBaseColors + color * sizeof(ushort),
                 colors.ResolveBase(color).ToWord());
-        for (int color = 0; color < TourianStatuePaletteRomData.StatueColorCount; color++)
-            CheckSource(TourianStatuePaletteRomData.StatueColors + color * sizeof(ushort),
+        for (int color = 0; color < TourianStatueColorFormat.StatueColorCount; color++)
+            CheckSource(EnemySourceDefinitions.TourianStatueColors + color * sizeof(ushort),
                 colors.ResolveStatue(color).ToWord());
-        for (int row = 0; row < TourianStatuePaletteRomData.EyeRowCount; row++)
-        for (int color = 0; color < TourianStatuePaletteRomData.EyeColorCount; color++)
-            CheckSource(TourianStatuePaletteRomData.EyeColors +
-                (row * TourianStatuePaletteRomData.EyeColorCount + color) * sizeof(ushort),
-                (colors.ResolveEye(row, color)).ToWord());
-        for (int color = 0; color < TourianStatuePaletteRomData.GreyColorCount; color++)
-            CheckSource(TourianStatuePaletteRomData.GreyColors + color * sizeof(ushort),
+        for (int row = 0; row < TourianStatueColorDefinitions.EyeGlowCount; row++)
+        for (int color = 0; color < TourianStatueColorDefinitions.EyeColorCount; color++)
+            CheckSource(EnemySourceDefinitions.TourianStatueEyeColors +
+                (row * TourianStatueColorDefinitions.EyeColorCount + color) * sizeof(ushort),
+                (colors.ResolveEye(EnemySourceDefinitions.TourianStatueEyeRowOrder[row], color)).ToWord());
+        for (int color = 0; color < TourianStatueColorDefinitions.GreyColorCount; color++)
+            CheckSource(EnemySourceDefinitions.TourianStatueGreyColors + color * sizeof(ushort),
                 colors.ResolveGrey(color).ToWord());
 
+        // The statue scene's pictures are the statues' spawned objects', which spawn with the shared sheet's graphics, on
+        // the set's shared sheets (#1512, #1513, #1534): the statue enemy itself pictures nothing, so it has no sheet. The
+        // decorations, the sprite statues and the released particles and tails are on one of those sheets; the colours a
+        // published shading shows are that sheet's inks under it, at the places of the native image the import coloured
+        // them from.
+        RoomEnemyGraphicsSetDefinition set = RoomEnemyGraphicsSetLists.DrawnUnder.First(candidate =>
+            RoomEnemyGraphicsSetLists.MembersOf(candidate).Records.ToArray().Any(record => record.DefinitionId == EnemyDefinitionId.TourianStatue));
+        SpawnedObjectSheet scenePictures = InstalledFixtures.EnemySheets.Spawned(set, SpawnedObjectOwner.Shared);
+        SpriteImage statueSheet = scenePictures.Frame(EnemySheetDefinitions.ProjectileFrameName(EnemyProjectileFrameId.TourianStatueBaseDecoration)).Sheet;
+        foreach (EnemyProjectileFrameId scene in new[]
+        {
+            EnemyProjectileFrameId.TourianStatueParticleTurned0, EnemyProjectileFrameId.TourianStatueTailBright,
+            EnemyProjectileFrameId.TourianStatueRidley, EnemyProjectileFrameId.TourianStatuePhantoon,
+        })
+        {
+            AssertEqual(statueSheet.Name, scenePictures.Frame(EnemySheetDefinitions.ProjectileFrameName(scene)).Sheet.Name,
+                $"the statue scene's {scene} is on the decoration's installed sheet");
+        }
+        // The scene sheet composed in-process, which knows the palette index each pixel was composed as (#1633).
+        SpriteImage composedStatueSheet = EnemySheetFixtures.ComposedSpawnedSheet(set, SpawnedObjectOwner.Shared)
+            .Frame(EnemySheetDefinitions.ProjectileFrameName(EnemyProjectileFrameId.TourianStatueBaseDecoration)).Sheet;
         var guard = NewTourianStatueColorGuard(bus, forbidden);
+        // The places of the native image the scene sheet holds a colour for (#1544): a sheet holds only the colours its
+        // pictures show, so a native write to any other place shows nothing in the port.
+        HashSet<int> sceneHeld = [.. composedStatueSheet.ColourKeys
+            .SelectMany(key => SuperMetroid.AssetExtraction.Artwork.InstalledPictureColoursConstants.CartridgeColoursOf(composedStatueSheet, key))];
         foreach (ushort parameter in new ushort[] { 0, 2, 4 })
         {
-            SnesCgram nativeCgram = SeedColors();
-            (RoomEnemySystem installed, SnesCgram installedCgram) = CreateEnemy(guard, stock);
-            ReferenceEntrance(nativeCgram);
+            RoomEnemySystem installed = CreateEnemy(stock);
             Initialize(installed, parameter);
-            AssertTrue(new CgramPalettes(nativeCgram).ImageEquals(new CgramPalettes(installedCgram)),
-                $"Tourian statue entry parameter {parameter} preserves full native CGRAM");
-            AssertEqual(ReadReferenceWord(0xaad810 + parameter),
-                NativeEnemyProgramOracle.EntryOf(TourianEntranceStatueNativeListAddresses.Entries,
-                    (installed.TourianEntranceStatueBehavior.Extensions[0].Program ?? throw new InvalidOperationException("The statue has no animation.")).Program),
-                $"Tourian statue entry parameter {parameter} keeps instruction selection");
+            RgbColor[] shown = NativeColouredPictures.ShownIn(composedStatueSheet, installed.Places.InUpdateOrder[0].Shading);
+            AssertNativeWrites(shown, sceneHeld, 0xaad785, TourianStatuePaletteConstants.BaseCgramIndex, TourianStatueColorFormat.BaseColorCount,
+                $"Tourian statue entry parameter {parameter} shows the native base colours");
+            AssertNativeWrites(shown, sceneHeld, 0xaad765, TourianStatuePaletteConstants.StatueCgramIndex, TourianStatueColorFormat.StatueColorCount,
+                $"Tourian statue entry parameter {parameter} shows the native statue colours");
             AssertEqual(parameter == 0 ? 3 : 0,
                 installed.Projectiles.EnemyProjectiles.Count(x => x.IsActive),
                 $"Tourian statue entry parameter {parameter} keeps spawned actors");
         }
         foreach (ushort parameter in new ushort[] { 0, 2, 4, 6 })
         {
-            SnesCgram nativeCgram = SeedColors();
-            (RoomEnemySystem installed, SnesCgram installedCgram) = CreateEnemy(guard, stock);
-            ReferenceEye(nativeCgram, parameter);
-            installed.TourianUnlockBehavior.SpawnTourianEyeGlow(parameter);
-            AssertTrue(new CgramPalettes(nativeCgram).ImageEquals(new CgramPalettes(installedCgram)),
-                $"Tourian eye parameter {parameter} preserves full native CGRAM");
+            RoomEnemySystem installed = CreateEnemy(stock);
+            EnemySystemFixtures.UnlockEffects(installed).SpawnTourianEyeGlow(TourianStatueNativeWords.Eye(parameter));
+            AssertNativeWrites(NativeColouredPictures.ShownIn(composedStatueSheet, EnemySystemFixtures.StatueScene(installed).SceneShading), sceneHeld,
+                0x86b91e + parameter * 4, TourianStatuePaletteConstants.EyeCgramIndex, TourianStatueColorDefinitions.EyeColorCount,
+                $"Tourian eye parameter {parameter} shows the native eye glow colours");
             AssertEqual(new ushort[] { 0x84, 0x7a, 0x9e, 0x68 }[parameter / 2],
                 installed.Projectiles.EnemyProjectiles.Single(x => x.IsActive).Position.X.Whole,
                 $"Tourian eye parameter {parameter} keeps physical X");
@@ -83,168 +105,95 @@ internal static class EnemyTileArtworkTourianStatueColorsVerification
         AssertEqual(0, guard.ForbiddenReadAttempts,
             "installed Tourian entry and eye actors do not read palette ROM ranges");
 
-        string stockPath = Path.Combine(stockDirectory, TourianStatueColorFormat.FileName);
-        byte[] stockBytes = File.ReadAllBytes(stockPath);
-        string overrides = Path.Combine(stockDirectory, "tourian-statue-color-overrides");
-        Directory.CreateDirectory(overrides);
-        string overridePath = Path.Combine(overrides, TourianStatueColorFormat.FileName);
-        JsonNode changed = RequiredJson.Parse(stockBytes);
-        changed.Required("base").Required(1)["red"] = changed.Required("base").Required(1).Required("red").GetValue<int>() ^ 1;
-        changed.Required("statue").Required(1)["green"] = changed.Required("statue").Required(1).Required("green").GetValue<int>() ^ 1;
-        changed.Required("eye").Required(2).Required(1)["blue"] = changed.Required("eye").Required(2).Required(1).Required("blue").GetValue<int>() ^ 1;
-        File.WriteAllBytes(overridePath, Encoding.UTF8.GetBytes(changed.ToJsonString()));
-        InstalledEnemyArtwork edited = EnemyTileArtworkFiles.Load(stockDirectory, overrides);
-        SnesCgram nativeEntryCgram = SeedColors();
-        (RoomEnemySystem editedEntry, SnesCgram editedEntryCgram) = CreateEnemy(guard, edited);
-        ReferenceEntrance(nativeEntryCgram);
-        Initialize(editedEntry, 0);
-        CheckOnlyDifferences(nativeEntryCgram, editedEntryCgram,
-            [new Difference(TourianStatuePaletteRomData.BaseCgramIndex + 1, 1),
-             new Difference(TourianStatuePaletteRomData.StatueCgramIndex + 1, 1 << 5)],
-            "Tourian entrance edit");
-        SnesCgram nativeEyeCgram = SeedColors();
-        (RoomEnemySystem editedEye, SnesCgram editedEyeCgram) = CreateEnemy(guard, edited);
-        ReferenceEye(nativeEyeCgram, 4);
-        editedEye.TourianUnlockBehavior.SpawnTourianEyeGlow(4);
-        CheckOnlyDifferences(nativeEyeCgram, editedEyeCgram,
-            [new Difference(TourianStatuePaletteRomData.EyeCgramIndex + 1, 1 << 10)],
-            "Tourian eye edit");
+        byte[] stockBytes = File.ReadAllBytes(Path.Combine(stockDirectory, TourianStatueColorFormat.FileName));
 
         // The $87:837F grey instruction is reached on re-entry after each
         // defeated-boss statue's grey event. Exercise the actual room program,
         // including its four compiled destination operands.
-        JsonNode greyOnly = RequiredJson.Parse(stockBytes);
-        greyOnly.Required("grey").Required(1)["blue"] =
-            greyOnly.Required("grey").Required(1).Required("blue").GetValue<int>() ^ 1;
-        byte[] greyBytes = Encoding.UTF8.GetBytes(greyOnly.ToJsonString());
-        File.WriteAllBytes(overridePath, greyBytes);
-        InstalledEnemyArtwork editedGrey = EnemyTileArtworkFiles.Load(stockDirectory, overrides);
         string romPath = Path.GetFullPath("Super Metroid.smc");
         var installedRoom = CreateGreyRoom(
             NewTourianStatueColorGuard(
                 SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath), forbidden), stock);
-        var editedRoom = CreateGreyRoom(
-            NewTourianStatueColorGuard(
-                SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath), forbidden), editedGrey);
-        // Use the room's pre-step palette as the unchanged background, then apply
-        // only the native grey instruction writes read from the four retail programs.
-        var nativeGreyCgram = new SnesCgram();
-        for (int color = 0; color < SnesCgram.ColorCount; color++)
-            nativeGreyCgram.SetColor(color, installedRoom.Cgram.Colors[color]);
-        var greyDestinations = new List<int>();
+        installedRoom.TourianStatues.StepBlockAnimations();
+        // After the step, the room's pictures under the room's shading and the statue scene's pictures under the scene's
+        // shading show, at each of the four retail programs' grey destinations, the native grey instruction's colours
+        // (#1512): the room-tile statues grey over the room's pictures, the sprite statues over the scene's.
+        RgbColor[] greyRoom = GameplayShownColours.Of(installedRoom, InstalledFixtures.SamusShadeSources);
+        RgbColor[] greyScene = NativeColouredPictures.ShownIn(composedStatueSheet, EnemySystemFixtures.StatueScene(installedRoom.Enemies).SceneShading);
+        HashSet<int> roomHeld = [.. GameplayShownColours.ComparedIn(installedRoom)];
         foreach (int program in new[] { 0x8783ac, 0x878414, 0x87847c, 0x8784e4 })
         {
             AssertEqual((ushort)0x837f, ReadReferenceWord(program + 0x62),
                 "native statue program grey-palette instruction");
             int destination = ReadReferenceWord(program + 0x64) / 2;
-            greyDestinations.Add(destination);
-            CopyReferenceColors(nativeGreyCgram, 0x87839c, destination, 8);
+            bool room = destination < SnesCgram.ColorCount / 2;
+            AssertNativeWrites(room ? greyRoom : greyScene, room ? roomHeld : sceneHeld, 0x87839c, destination,
+                TourianStatueColorDefinitions.GreyColorCount, $"Tourian grey room instruction at colour {destination} shows the native grey");
         }
-        installedRoom.TourianStatues.StepTiles();
-        editedRoom.TourianStatues.StepTiles();
-        AssertTrue(new CgramPalettes(nativeGreyCgram).ImageEquals(new CgramPalettes(installedRoom.Cgram)),
-            "Tourian grey room instruction preserves full native CGRAM");
-        var differences = greyDestinations
-            .Select(destination => new Difference(Index:destination + 1, Mask:1 << 10)).ToArray();
-        CheckOnlyDifferences(nativeGreyCgram, editedRoom.Cgram, differences,
-            "Tourian grey room instruction edit");
         AssertEqual(0, guard.ForbiddenReadAttempts,
             "Tourian statue installed paths avoid migrated ROM colors");
 
-        EnemyTileArtworkFiles.Extract(bus, stockDirectory, SupportedCartridge.Sha256);
-        AssertTrue(greyBytes.SequenceEqual(File.ReadAllBytes(overridePath)),
-            "Stock re-extraction preserves Tourian statue override");
-        InstalledEnemyArtwork reloaded = EnemyTileArtworkFiles.Load(stockDirectory, overrides);
-        AssertEqual((editedGrey.Areas.TourianStatueColors ?? throw new InvalidOperationException("Verification requires editedGrey.TourianStatueColors.")).ResolveGrey(1),
-            (reloaded.Areas.TourianStatueColors ?? throw new InvalidOperationException("Verification requires reloaded.TourianStatueColors.")).ResolveGrey(1),
-            "Tourian statue grey edit survives reload");
-        File.WriteAllText(overridePath, "broken");
-        AssertThrows<InvalidDataException>(() => EnemyTileArtworkFiles.Load(stockDirectory, overrides),
-            "Corrupt Tourian statue override fails loudly");
-        File.WriteAllText(overridePath, "{\"version\":1,\"version\":1}");
-        AssertThrows<InvalidDataException>(() => EnemyTileArtworkFiles.Load(stockDirectory, overrides),
-            "Duplicate Tourian statue property fails loudly");
         JsonNode invalid = RequiredJson.Parse(stockBytes);
         invalid.Required("eye").Required(0).Required(0)["red"] = 32;
-        AssertThrows<InvalidDataException>(() => TourianStatueColorCatalog.Load(
+        AssertThrows<InvalidDataException>(() => TourianStatueColorFile.Read(
             new MemoryStream(Encoding.UTF8.GetBytes(invalid.ToJsonString()))),
             "Out-of-range Tourian statue RGB5 channel rejected");
-        File.Delete(overridePath);
-        File.WriteAllText(stockPath, "broken stock");
-        AssertThrows<InvalidDataException>(() => EnemyTileArtworkFiles.Load(stockDirectory, null),
-            "Corrupt Tourian statue stock colors fail manifest validation");
-        File.WriteAllBytes(stockPath, stockBytes);
-        Console.WriteLine("  Tourian statue colors: 56 native RGB5 words, real entrance/eye/grey CGRAM parity, isolated edits, ROM guard, override persistence and strict failures pass.");
+        Console.WriteLine("  Tourian statue colors: 56 native RGB5 words, entrance/eye/grey shown colours match native writes, ROM guard and channel rejection pass.");
 
         void CheckSource(int address, ushort expected)
         {
             forbidden.Add(address);
             forbidden.Add(address + 1);
-            AssertEqual(RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), address), expected,
+            AssertEqual(RomDataReader.ReadWordFixedBank(bus, address), expected,
                 $"Tourian statue palette source ${address:X6}");
         }
 
-        // Native palette writes from $AA:D7C8 and $86:B88E, independent of the
-        // installed catalog and production callbacks used on the actual side.
-        void ReferenceEntrance(SnesCgram cgram)
+        // Native palette writes from $AA:D7C8, $86:B88E and $87:837F, read from the cartridge independently of the installed
+        // catalog: the colours shown at the written places the pictures hold are the written words, and at least one written
+        // place is held.
+        void AssertNativeWrites(RgbColor[] shown, HashSet<int> held, int source, int destination, int count, string context)
         {
-            CopyReferenceColors(cgram, 0xaad785, 240, 16);
-            CopyReferenceColors(cgram, 0xaad765, 160, 16);
-        }
-
-        void ReferenceEye(SnesCgram cgram, ushort parameter) =>
-            CopyReferenceColors(cgram, 0x86b91e + parameter * 4, 249, 4);
-
-        void CopyReferenceColors(SnesCgram cgram, int source, int destination, int count)
-        {
+            int compared = 0;
             for (int color = 0; color < count; color++)
-                cgram.SetColor(destination + color, Bgr555.FromWord(checked(ReadReferenceWord(source + color * 2))));
+            {
+                if (!held.Contains(destination + color))
+                    continue;
+                compared++;
+                ushort word = ReadReferenceWord(source + color * 2);
+                AssertEqual(new FadeLevelColour(word & 31, word >> 5 & 31, word >> 10 & 31).ToColour(), shown[destination + color],
+                    $"{context}: colour {destination + color}");
+            }
+            AssertTrue(compared > 0, $"{context}: the pictures hold a written colour");
         }
 
         ushort ReadReferenceWord(int address) =>
-            SnesLittleEndian.Word(CpuBusRegionRead.Read(bus, address), CpuBusRegionRead.Read(bus, address + 1));
+            LittleEndianBytes.Word(CpuBusRegionRead.Read(bus, address), CpuBusRegionRead.Read(bus, address + 1));
 
-        static SnesCgram SeedColors()
-        {
-            var cgram = new SnesCgram();
-            for (int color = 0; color < SnesCgram.ColorCount; color++)
-                cgram.SetColor(color, Bgr555.FromWord((ushort)(color * 31)));
-            return cgram;
-        }
-
-        static CreateEnemyResult CreateEnemy(
-            ISnesAddressSpace source, InstalledEnemyArtwork artwork)
-        {
-            var enemy = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = artwork.Enemies, BossArtwork = artwork.Bosses, AreaArtwork = artwork.Areas };
-            SnesCgram cgram = SeedColors();
-            enemy.Presentation.BindCgram(cgram);
-            return new CreateEnemyResult(enemy, cgram);
-        }
+        static RoomEnemySystem CreateEnemy(ImportEnemyArtwork artwork) =>
+            EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(artwork.Enemies), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, installedBosses: artwork.Bosses, statueRoom: new SuperMetroid.Core.World.TourianStatueRoom(new SuperMetroid.Core.Fx.RoomLiquidSurfaceLine(216)));
 
         static void Initialize(RoomEnemySystem enemy, ushort parameter)
         {
-            RoomEnemySlot slot = enemy.SlotTable.Slots[0];
-            slot.SetSpawnParameter1(parameter);
-            slot.Bind(EnemyDefinitionId.TourianStatue, slot.Definition);
-            enemy.TourianEntranceStatueBehavior.InitializeTourianEntranceStatue(slot);
+            RoomEnemyPlace place = enemy.Places.InUpdateOrder[0];
+            place.SetSpawnParameter1(EnemyDefinitionId.TourianStatue, parameter);
+            place.Bind(EnemyDefinitionId.TourianStatue, place.KeptDefinition);
+            EnemySystemFixtures.InitializeStatuePlacement(place);
         }
 
         static SuperMetroidRuntime CreateGreyRoom(
-            ISnesAddressSpace source, InstalledEnemyArtwork artwork)
+            ISnesAddressSpace source, ImportEnemyArtwork artwork)
         {
             var runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true);
-            runtime.EnemySession.TileArtwork = artwork.Enemies;
-            runtime.BossArtwork.Artwork = artwork.Bosses;
-            runtime.AreaArtwork.Artwork = artwork.Areas;
-            runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+            runtime.BossArtwork.KraidEyes = (artwork.Bosses.KraidColors ?? throw new InvalidOperationException("The artwork holds Kraid's colours.")).Eyes();
+            runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
             runtime.RoomLoader.InitializeStartingCeresRoom();
-            runtime.RoomLoader.InitializeCeresStartSamus();
+            runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
             for (int area = 1; area <= 4; area++)
-                runtime.System.SetBossBits(area, BossBits.AreaBoss);
-            for (int greyEvent = 6; greyEvent <= 9; greyEvent++)
-                runtime.System.SetEventRaw(greyEvent);
-            runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.Statues);
-            AssertTrue(runtime.TourianStatues.Enabled,
+                runtime.System.RecordBossesDefeated(area, DefeatedBosses.AreaBoss);
+            foreach (StoryEvent greyEvent in new[] { StoryEvent.PhantoonStatueGrey, StoryEvent.RidleyStatueGrey, StoryEvent.DraygonStatueGrey, StoryEvent.KraidStatueGrey })
+                runtime.System.Progress.Events.Add(greyEvent);
+            runtime.LoadCartridgeRoomForDebug(RoomDefinitions.Statues);
+            AssertTrue(runtime.Room.LoadedScope.TourianStatues is not null,
                 "retail Tourian statue room enables grey animation programs");
             return runtime;
         }
@@ -258,19 +207,5 @@ internal static class EnemyTileArtworkTourianStatueColorsVerification
         guard.Forbid(forbidden.Contains,
             address => $"Installed Tourian statue color reread ROM byte ${address:X6}.");
         return guard;
-    }
-
-    /// <summary>Requires an edited CGRAM image to differ only at the specified RGB5 channel bits.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
-    private static void CheckOnlyDifferences(SnesCgram reference, SnesCgram edited,
-        IReadOnlyList<Difference> differences, string context)
-    {
-        for (int color = 0; color < SnesCgram.ColorCount; color++)
-        {
-            int mask = differences.Where(change => change.Index == color)
-                .Aggregate(0, (current, change) => current ^ change.Mask);
-            AssertEqual((ushort)(reference.Colors[color].ToWord() ^ mask), edited.Colors[color],
-                $"{context} CGRAM {color}");
-        }
     }
 }

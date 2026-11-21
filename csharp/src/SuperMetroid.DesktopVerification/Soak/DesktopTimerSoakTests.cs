@@ -1,8 +1,8 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Text.Json;
 using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Rendering;
+using SuperMetroid.Diagnostics.Configuration;
 using SuperMetroid.Rendering.Direct3D11;
 using SuperMetroid.Core.Runtime;
 
@@ -14,6 +14,7 @@ using SuperMetroid.Rendering.Direct3D11.Frames;
 using SuperMetroid.Rendering.Direct3D11.Telemetry;
 namespace SuperMetroid.DesktopVerification.Soak;
 using SuperMetroid.Core;
+using SuperMetroid.TestSupport.RepositoryInstallation;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Progression;
@@ -31,9 +32,9 @@ internal static class DesktopTimerSoakTests
             // The installed host path writes player data and debugger slots into its root, so
             // each scene runs on a private copy of the repository installation.
             using var copy = InstalledFixtures.CreatePrivateCopy();
-            var options = new SuperMetroidGameOptions { Renderer = RendererSelection.Direct3D11,
-                SkipOpeningCinematic = true, Invincibility = true, MasterVolumePercent = 0 };
-            CreateDesktopSoakSeed(copy.Installation, options, paused);
+            var options = new HostOptions { MasterVolumePercent = 0,
+                Game = new SuperMetroidGameOptions { SkipOpeningCinematic = true, Invincibility = true } };
+            CreateDesktopSoakSeed(copy.Installation, options.Game, paused);
             using var form = new GameForm(copy.Installation, options);
             var control = form.gameControl;
             _ = form.Handle; _ = control.Handle;
@@ -61,8 +62,8 @@ internal static class DesktopTimerSoakTests
                 var worker = control.gpuWorker ?? throw new InvalidOperationException("Host has no GPU worker.");
                 string adapter = await worker.Ready;
                 var output = control.audioDevice ?? throw new InvalidOperationException("Host has no audio device.");
-                counter.EmulatedFrameMeasured += Measure;
-                counter.LateFramesRecorded += RecordDiscard;
+                global::SuperMetroid.Core.PrivateState.Invoke(counter, "add_GameUpdateMeasured", [typeof(Action<long>)], Measure);
+                global::SuperMetroid.Core.PrivateState.Invoke(counter, "add_LateFramesRecorded", [typeof(Action<double>)], RecordDiscard);
                 int startFrame = game.FrameNumber;
                 control.SetPlaying(true);
                 var clock = Stopwatch.StartNew();
@@ -73,7 +74,7 @@ internal static class DesktopTimerSoakTests
                     // Only the production WinForms timer advances the game here.
                     await Task.Delay(25);
                     worker.ThrowIfFaulted();
-                    bool isPaused = game.GameState is SuperMetroidGameState.PausedA or SuperMetroidGameState.PausedB;
+                    bool isPaused = game.IsAt(PauseStep.FadingIn) || game.IsAt(PauseStep.Menu);
                     Check(paused ? isPaused : game.GameState == SuperMetroidGameState.MainGameplay, "desktop soak left its requested scene");
                     if (clock.Elapsed.TotalSeconds >= nextReport)
                     {
@@ -93,8 +94,8 @@ internal static class DesktopTimerSoakTests
                 Check(worker.SubmittedUploadBytes > 0 && worker.SubmittedUploadCalls > 0
                     && worker.CaptureUploadTimings().Observed > 0, "desktop renderer did not publish upload telemetry");
                 control.SetPlaying(false);
-                counter.EmulatedFrameMeasured -= Measure;
-                counter.LateFramesRecorded -= RecordDiscard;
+                global::SuperMetroid.Core.PrivateState.Invoke(counter, "remove_GameUpdateMeasured", [typeof(Action<long>)], Measure);
+                global::SuperMetroid.Core.PrivateState.Invoke(counter, "remove_LateFramesRecorded", [typeof(Action<double>)], RecordDiscard);
                 memory.Add(SoakMemorySample.Capture(process, elapsed));
                 Check(unchecked((ushort)(game.FrameNumber - startFrame)) == samples.Count, "desktop frame/timing count mismatch");
                 samples.Sort();
@@ -111,8 +112,8 @@ internal static class DesktopTimerSoakTests
             }
             finally
             {
-                counter.EmulatedFrameMeasured -= Measure;
-                counter.LateFramesRecorded -= RecordDiscard;
+                global::SuperMetroid.Core.PrivateState.Invoke(counter, "remove_GameUpdateMeasured", [typeof(Action<long>)], Measure);
+                global::SuperMetroid.Core.PrivateState.Invoke(counter, "remove_LateFramesRecorded", [typeof(Action<double>)], RecordDiscard);
                 await control.StopRendererAsync();
             }
             form.Dispose();
@@ -131,21 +132,21 @@ internal static class DesktopTimerSoakTests
     private static void CreateDesktopSoakSeed(SuperMetroid.AssetExtraction.Installation.GameInstallation installation,
         SuperMetroidGameOptions options, bool paused)
     {
-        var bus = installation.OpenRuntimeAddressSpace();
-        var game = InstalledFixtures.CreateGame(new SuperMetroid.Core.Saves.SaveSlotStore(), options);
-        game.BindAudio(DesktopAccess.LoadAudioClips());
-        long sequence = 0;
-        void Step(SnesButton input) => game.StepCaptured(input, ++sequence, 1);
+        var clips = DesktopAccess.LoadAudioClips();
+        var game = InstalledFixtures.CreateGameWithAudio(new SuperMetroid.Core.Saves.SaveSlotStore(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps),
+            SuperMetroid.Core.Audio.GameAudioOutput.MixedFrom(clips), options.ToAssists());
+        void Step(ControllerButton input) => game.StepCaptured(input);
         for (int tick = 0; tick < 2000 && game.GameState != SuperMetroidGameState.MainGameplay; tick++)
-            Step(tick % 47 == 0 ? SnesButton.Start : SnesButton.None);
+            Step(tick % 47 == 0 ? ControllerButton.Start : ControllerButton.None);
         Check(game.GameState == SuperMetroidGameState.MainGameplay, "desktop soak seed startup failed");
-        game.GameplayRuntimeForVerification.LoadCartridgeRoomForDebug(paused ? RoomHeaderDefinitions.GlassTunnel : RoomHeaderDefinitions.AlphaPowerBomb, new Position16<RoomPixels>(0, 0));
+        game.GameplayRuntimeForVerification.LoadCartridgeRoomForDebug(paused ? RoomDefinitions.GlassTunnel : RoomDefinitions.AlphaPowerBomb, new Position16<RoomPixels>(0, 0));
         game.GameplayRuntimeForVerification.FrameBoundary.BeginAcceptedFrame(0);
         Step(0);
-        if (paused) Step(SnesButton.Start);
+        if (paused) Step(ControllerButton.Start);
         for (int warmup = 0; warmup < 120; warmup++) Step(0);
         var identity = SuperMetroid.AssetExtraction.Installation.GameContentIdentity.Create(installation.LoadAudioClips(),
             installation.LoadMaps(), installation.LoadProjectiles());
-        DebuggerSaveStateStore.ForInstalledGame(installation.Root, options, identity).Save(0, bus, game);
+        DebuggerSaveStateStore.ForInstalledGame(installation.Root, options, identity,
+            new SuperMetroid.Diagnostics.Sessions.InstalledSessionContent(RepositoryInstallation.Artwork, clips)).Save(0, game);
     }
 }

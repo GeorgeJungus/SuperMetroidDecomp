@@ -1,251 +1,216 @@
+using SuperMetroid.Core.Frontend.Artwork;
+using System.Diagnostics.CodeAnalysis;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Frontend.Menus;
-using SuperMetroid.Core.Frontend.Map.Artwork;
+using SuperMetroid.Core.Frontend.Options.Artwork;
 using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Frontend.Options;
 
-/// <summary>Complete game-state-$02 options owner, including both secondary pages.</summary>
-public sealed class GameOptionsMenuState : IFrontendScreen
+/// <summary>Complete options-menu owner, including both secondary pages.</summary>
+public sealed class GameOptionsMenuState : IMenuFrontendScreen, IComposedFrontendScene<LayeredScene>
 {
     /// <inheritdoc/>
-    void IFrontendScreen.BindArtwork(GameArtwork previous, GameArtwork artwork, SuperMetroidGameState state)
+    [MemberNotNull(nameof(spriteSheets))]
+    public void BindSpriteSheets(InstalledSpriteSheets sheets)
     {
-        Ensure.NotNull(previous);
-        Ensure.NotNull(artwork);
-        if (!ReferenceEquals(previous.MapPresentation, artwork.MapPresentation))
-            BindMapPresentation(artwork.MapPresentation);
+        spriteSheets = Ensure.NotNull(sheets);
+        screen.BindScreenPictures(sheets);
     }
 
-    /// <summary>Receives cursor and confirmation sounds when available.</summary>
-    private readonly CartridgeAudioState? audio;
-    /// <summary>The menu screen the options menu draws: its artwork, tilemaps, palette and sprite entries.</summary>
-    internal readonly MenuScreen screen;
-    /// <summary>Holds the heading and animated selection missile for rendering.</summary>
-    /// <summary>Derives newly pressed buttons from the raw held controller word.</summary>
+    /// <summary>The installed sprite sheets the headings and cursor draw from; artwork, never saved.</summary>
+    private InstalledSpriteSheets spriteSheets;
+
+    /// <summary>Receives the cursor and confirmation sounds.</summary>
+    private readonly AudioQueues audio;
+    /// <summary>The menu screen the options menu draws: its artwork, pictures, colours and sprites.</summary>
+    private readonly MenuScreen screen;
+    /// <summary>Derives newly pressed buttons from the held controller buttons.</summary>
     private readonly ControllerInputState controller = new();
-    /// <summary>Provides editable menu art after construction or debugger restoration.</summary>
-    [NonSerialized] private AreaMapPresentationCatalog? mapPresentation;
-    /// <summary>Mutable primary page whose language palette bits can change in place.</summary>
-    private readonly byte[] primaryTilemap;
-    /// <summary>English controller page updated with current button labels.</summary>
-    private readonly byte[] controllerEnglishTilemap;
-    /// <summary>Japanese controller page updated with current button labels.</summary>
-    private readonly byte[] controllerJapaneseTilemap;
-    /// <summary>English special page updated with toggle palette bits.</summary>
-    private readonly byte[] specialEnglishTilemap;
-    /// <summary>Japanese special page updated with toggle palette bits.</summary>
-    private readonly byte[] specialJapaneseTilemap;
-    /// <summary>Page currently loaded into BG1.</summary>
-    private byte[] visibleTilemap;
-    /// <summary>Page whose input and cursor policy currently apply.</summary>
-    private GameOptionsPage page = GameOptionsPage.Primary;
+    /// <summary>The installed menu art, bound when the game is bound to its installed content.</summary>
+    private InstalledScreenContent screenContent;
+    /// <summary>The page last loaded and the state its labels, language rows and toggle choices were drawn from (#1467).</summary>
+    private ShownOptionsPage ShownPage { get; set; }
+
     /// <summary>Page to load when the current page has dissolved to black.</summary>
     private GameOptionsPage dissolveDestination = GameOptionsPage.Primary;
-    /// <summary>Current INIDISP level for page fades and final exits.</summary>
-    private int brightness;
-    /// <summary>BG1 scroll used to expose the lower controller rows.</summary>
-    private int bg1VerticalScroll;
+    /// <summary>The screen's brightness, which the page fades and final exits step one level an update.</summary>
+    private readonly ScreenFade fade = new(DisplayBrightness.Black);
+    /// <summary>The primary page's selected row, which its cursor shows while the primary page does.</summary>
+    private GameOptionsPrimaryRow primaryRow = GameOptionsPageRows.Primary.Top;
+    /// <summary>The controller page's selected row, which its cursor shows while the controller page does.</summary>
+    private GameOptionsControllerRow controllerRow = GameOptionsPageRows.Controller.Top;
+    /// <summary>The special page's selected row, which its cursor shows while the special page does.</summary>
+    private GameOptionsSpecialRow specialRow = GameOptionsPageRows.Special.Top;
+    /// <summary>The page's vertical scroll, which exposes the lower controller rows.</summary>
+    private int pageVerticalScroll;
     /// <summary>The selection missile's frame cycle.</summary>
-    private readonly MenuMissileAnimation missile = new();
+    private readonly MenuMissileAnimation missile;
+    /// <summary>The opening's black hold (<see cref="GameOptionsPhase.BlackHold"/>), counted once each update.</summary>
+    private readonly UpdateCountdown blackHold = UpdateCountdown.Lasting(GameOptionsDefinitions.BlackHoldUpdates);
 
     /// <summary>Creates the complete primary, controller, and special options-menu state.</summary>
-    /// <param name="audio">Optional cartridge audio queues for cursor and confirmation sounds.</param>
-    /// <param name="controllerBindings">Initial retail controller-button permutation.</param>
+    /// <param name="audio">The audio queues the cursor and confirmation sounds join.</param>
+    /// <param name="screenContent">The installed screen content, whose options part the screen draws.</param>
+    /// <param name="spriteSheets">The installed sprite sheets, which the headings and cursor draw from.</param>
+    /// <param name="controllerBindings">Initial controller-button permutation; a new game's are the defaults.</param>
     /// <param name="iconCancelEnabled">Initial state of the automatic item-cancel option.</param>
     /// <param name="moonwalkEnabled">Initial state of the moonwalk option.</param>
-    /// <param name="japaneseText">Whether the Japanese-language page variants are initially selected.</param>
-    /// <param name="mapPresentation">Required installed menu presentation assets.</param>
+    /// <param name="language">The text language initially chosen, whose page variants the menu shows.</param>
     [IndependentFlag("Icon cancel, moonwalk and Japanese text are three independent saved options.")]
     public GameOptionsMenuState(
-        CartridgeAudioState? audio = null,
-        ControllerBindings? controllerBindings = null,
-        bool iconCancelEnabled = false,
-        bool moonwalkEnabled = false,
-        bool japaneseText = false,
-        AreaMapPresentationCatalog? mapPresentation = null)
+        AudioQueues audio,
+        InstalledScreenContent screenContent,
+        InstalledSpriteSheets spriteSheets,
+        ControllerBindings controllerBindings,
+        bool iconCancelEnabled,
+        bool moonwalkEnabled,
+        TextLanguage language)
     {
-        this.audio = audio;
-        this.mapPresentation = mapPresentation ?? throw new InvalidOperationException(
-            "Options menu requires installed presentation assets.");
-        screen = new MenuScreen(mapPresentation.Tiles, mapPresentation.Palettes,
-            mapPresentation.WorldArtwork, mapPresentation.Sprites);
-        mapPresentation.GameOptions.LoadBackground(screen.Tilemaps);
+        this.audio = Ensure.NotNull(audio);
+        this.screenContent = Ensure.NotNull(screenContent);
+        missile = new MenuMissileAnimation(screenContent.GameOptions.CursorFrameDuration);
+        screen = new MenuScreen(screenContent.Backdrops.Menus, Ensure.NotNull(spriteSheets));
+        BindSpriteSheets(spriteSheets);
 
-        // Separate installed page copies prevent a language toggle from mutating
-        // the other language's source page.
-        primaryTilemap = mapPresentation.GameOptions.CreatePage(GameOptionsTilemap.Primary);
-        controllerEnglishTilemap = mapPresentation.GameOptions.CreatePage(GameOptionsTilemap.ControllerEnglish);
-        controllerJapaneseTilemap = mapPresentation.GameOptions.CreatePage(GameOptionsTilemap.ControllerJapanese);
-        specialEnglishTilemap = mapPresentation.GameOptions.CreatePage(GameOptionsTilemap.SpecialEnglish);
-        specialJapaneseTilemap = mapPresentation.GameOptions.CreatePage(GameOptionsTilemap.SpecialJapanese);
-
-        ControllerBindings = (controllerBindings ?? Input.ControllerBindings.Default)
-            .RequireRetailPermutation();
+        ControllerBindings = controllerBindings.RequireUniquePermutation();
         IconCancelEnabled = iconCancelEnabled;
         MoonwalkEnabled = moonwalkEnabled;
-        JapaneseText = japaneseText;
-        visibleTilemap = primaryTilemap;
-        ApplyLanguagePaletteBits();
+        Language = language;
         LoadVisiblePage();
-        Phase = GameOptionsPhase.FinishFadingOut;
+        Phase = GameOptionsPhase.BlackHold;
     }
 
-    /// <summary>Rebinds host-owned visual assets after a debugger-state restore.</summary>
-    internal void BindMapPresentation(AreaMapPresentationCatalog? catalog)
+    /// <summary>Binds the installed menu art when the game is bound to its installed content.</summary>
+    public void BindScreenContent(InstalledScreenContent catalog)
     {
-        mapPresentation = catalog ?? throw new InvalidOperationException(
-            "Options menu requires installed presentation assets.");
-        screen.BindWorldArtwork(catalog.WorldArtwork);
-        screen.BindMapTiles(catalog.Tiles);
-        screen.BindMapSprites(catalog.Sprites);
-        screen.BindMapPalettes(catalog.Palettes);
-        catalog.GameOptions.LoadBackground(screen.Tilemaps);
-        Copy(catalog.GameOptions.CreatePage(GameOptionsTilemap.Primary), primaryTilemap);
-        Copy(catalog.GameOptions.CreatePage(GameOptionsTilemap.ControllerEnglish), controllerEnglishTilemap);
-        Copy(catalog.GameOptions.CreatePage(GameOptionsTilemap.ControllerJapanese), controllerJapaneseTilemap);
-        Copy(catalog.GameOptions.CreatePage(GameOptionsTilemap.SpecialEnglish), specialEnglishTilemap);
-        Copy(catalog.GameOptions.CreatePage(GameOptionsTilemap.SpecialJapanese), specialJapaneseTilemap);
-        ApplyLanguagePaletteBits();
+        screenContent = Ensure.NotNull(catalog);
+        missile.Rebind(catalog.GameOptions.CursorFrameDuration);
+        screen.Backdrop = catalog.Backdrops.Menus;
         LoadVisiblePage();
-
-        static void Copy(byte[] source, byte[] destination)
-        {
-            if (source.Length != destination.Length)
-                throw new InvalidDataException("Rebound options page size changed.");
-            source.CopyTo(destination, 0);
-        }
     }
 
-    /// <summary>Current menu row within the active page.</summary>
-    [IntegerQuantity("cursor row position on the current page; each page decodes it into its own row type")]
-    public int SelectedItem { get; private set; }
+    /// <summary>The row the cursor is on: the selected row of the page the menu shows (#2206).</summary>
+    private GameOptionsRow SelectedRow => Page switch
+    {
+        GameOptionsPage.Primary => new GameOptionsRow.OnPrimaryPage(primaryRow),
+        GameOptionsPage.Controller => new GameOptionsRow.OnControllerPage(controllerRow),
+        GameOptionsPage.Special => new GameOptionsRow.OnSpecialPage(specialRow),
+        _ => throw new InvalidOperationException($"Unknown options page {Page}."),
+    };
 
     /// <summary>
-    /// The selected save's loading game state (<c>SRAMMirror_LoadingGameState</c>, loaded by file select).
-    /// A new game's is zero, the opening-cinematic route.
+    /// The selected save's startup route, loaded from the save by file select.
+    /// A new game's is the opening-cinematic route.
     /// </summary>
-    public SaveLoadingGameState LoadingGameState { get; init; }
+    public SaveStartupRoute StartupRoute { get; init; }
 
     /// <summary>Gets whether the Japanese-language options pages are selected.</summary>
-    public bool JapaneseText { get; private set; }
+    public TextLanguage Language { get; private set; }
 
-    /// <summary>The seven live controller words committed when the controller page exits.</summary>
+    /// <summary>The page the menu shows: the page taking input, or the page a transition shows (#2560).</summary>
+    private GameOptionsPage Page { get; set; } = GameOptionsPage.Primary;
+
+    /// <summary>The seven live button assignments committed when the controller page exits.</summary>
     public ControllerBindings ControllerBindings { get; private set; }
 
-    /// <summary>WRAM <c>$09EA</c>, toggled by special-settings row zero.</summary>
+    /// <summary>The automatic item-cancel option, toggled by the special page's Icon Cancel row.</summary>
     public bool IconCancelEnabled { get; private set; }
 
-    /// <summary>WRAM <c>$09E4</c>, toggled by special-settings row one.</summary>
+    /// <summary>The moonwalk option, toggled by the special page's Moonwalk row.</summary>
     public bool MoonwalkEnabled { get; private set; }
 
-    /// <summary>Gets the current options-menu coroutine phase.</summary>
-    public GameOptionsPhase Phase { get; internal set; }
+    /// <summary>Gets the options menu's current phase.</summary>
+    public GameOptionsPhase Phase { get; private set; }
 
-    /// <summary>Gets whether the completed start-game fade requested the opening sequence.</summary>
-    public bool IntroRequested { get; private set; }
+    /// <summary>
+    /// How the menu hands off to the frontend (#2562): the opening sequence or file select, kept once it reaches one;
+    /// absent while the menu runs, before it has reached either (#2587).
+    /// </summary>
+    public GameOptionsMenuOutcome? Outcome { get; private set; }
 
-    /// <summary>Gets whether the completed cancel fade requested the file-select menu.</summary>
-    public bool FileSelectRequested { get; private set; }
-
-    /// <summary>Advances one options-menu update using the raw held controller word.</summary>
-    public void Step(SnesButton controllerInput)
+    /// <summary>Advances one options-menu update using the held controller buttons.</summary>
+    public void Step(ControllerButton controllerInput)
     {
         controller.Latch(controllerInput);
-        SnesButton pressed = controller.NewlyPressed;
-        // The selection missile is spawned by index one ($82:ECD3); the object handler
-        // then runs after every index's work, including that first one.
-        if (Phase != GameOptionsPhase.FinishFadingOut)
-            missile.Step(mapPresentation?.GameOptions.CursorFrameDuration);
+        ControllerButton pressed = controller.NewlyPressed;
+        // The selection missile animates from the black hold's second update on.
+        if (Phase != GameOptionsPhase.BlackHold || !blackHold.IsUncounted)
+            missile.Step();
 
         switch (Phase)
         {
-            case GameOptionsPhase.FinishFadingOut:
-                // $82:EBDB index zero: the previous menu already reached forced blank, so
-                // HandleFadingOut leaves it there and the index advances.
-                Phase = GameOptionsPhase.LoadingMenu;
-                break;
-
-            case GameOptionsPhase.LoadingMenu:
-                // $82:EC11 index one loads the menu under forced blank; fading starts next update.
-                Phase = GameOptionsPhase.FadeIn;
+            case GameOptionsPhase.BlackHold:
+                if (blackHold.StepEnds())
+                    Phase = GameOptionsPhase.FadeIn;
                 break;
 
             case GameOptionsPhase.FadeIn:
-                brightness = Math.Min(GameOptionsRomData.MaximumBrightness, brightness + 1);
-                if (brightness == GameOptionsRomData.MaximumBrightness)
-                    Phase = GameOptionsPhase.Main;
+                if (fade.Brighten())
+                    Phase = GameOptionsPhase.Browsing;
                 break;
 
-            case GameOptionsPhase.Main:
-                StepPrimary(pressed);
+            case GameOptionsPhase.Browsing:
+                switch (Page)
+                {
+                    case GameOptionsPage.Primary:
+                        StepPrimary(pressed);
+                        break;
+                    case GameOptionsPage.Controller:
+                        StepController(pressed);
+                        break;
+                    case GameOptionsPage.Special:
+                        StepSpecial(pressed);
+                        break;
+                    default:
+                        throw new InvalidOperationException($"Unknown options page {Page}.");
+                }
                 break;
 
             case GameOptionsPhase.DissolveOut:
-                brightness = Math.Max(0, brightness - 1);
-                if (brightness == 0)
+                if (fade.Darken())
                 {
-                    page = dissolveDestination;
-                    SelectedItem = 0;
-                    bg1VerticalScroll = 0;
+                    Page = dissolveDestination;
+                    SelectFirstRow(Page);
+                    pageVerticalScroll = 0;
                     LoadVisiblePage();
                     Phase = GameOptionsPhase.DissolveIn;
                 }
                 break;
 
             case GameOptionsPhase.DissolveIn:
-                brightness = Math.Min(GameOptionsRomData.MaximumBrightness, brightness + 1);
-                if (brightness == GameOptionsRomData.MaximumBrightness)
-                {
-                    Phase = page switch
-                    {
-                        GameOptionsPage.Primary => GameOptionsPhase.Main,
-                        GameOptionsPage.Controller => GameOptionsPhase.ControllerSettings,
-                        GameOptionsPage.Special => GameOptionsPhase.SpecialSettings,
-                        _ => throw new InvalidOperationException($"Unknown options page {page}."),
-                    };
-                }
-                break;
-
-            case GameOptionsPhase.ControllerSettings:
-                StepController(pressed);
-                break;
-
-            case GameOptionsPhase.SpecialSettings:
-                StepSpecial(pressed);
+                if (fade.Brighten())
+                    Phase = GameOptionsPhase.Browsing;
                 break;
 
             case GameOptionsPhase.ScrollControllerDown:
-                bg1VerticalScroll += GameOptionsRomData.ControllerScrollPixelsPerFrame;
-                if (bg1VerticalScroll == GameOptionsRomData.ControllerScrollLimit)
-                    Phase = GameOptionsPhase.ControllerSettings;
+                pageVerticalScroll += GameOptionsDefinitions.ControllerScrollPixelsPerFrame;
+                if (pageVerticalScroll == GameOptionsDefinitions.ControllerScrollLimit)
+                    Phase = GameOptionsPhase.Browsing;
                 break;
 
             case GameOptionsPhase.ScrollControllerUp:
-                bg1VerticalScroll -= GameOptionsRomData.ControllerScrollPixelsPerFrame;
-                if (bg1VerticalScroll == 0)
-                    Phase = GameOptionsPhase.ControllerSettings;
+                pageVerticalScroll -= GameOptionsDefinitions.ControllerScrollPixelsPerFrame;
+                if (pageVerticalScroll == 0)
+                    Phase = GameOptionsPhase.Browsing;
                 break;
 
             case GameOptionsPhase.FadeOutToIntro:
-                // $82:EE92 index $0C: reaching forced blank selects index four, which
-                // dispatches the loading game state on the following update.
-                brightness = Math.Max(0, brightness - 1);
-                if (brightness == 0)
+                // Reaching black selects the start-game step, which
+                // runs the loading game state on the following update.
+                if (fade.Darken())
                     Phase = GameOptionsPhase.StartGame;
                 break;
 
             case GameOptionsPhase.StartGame:
-                // $82:EEB4 index four.
-                IntroRequested = true;
+                Outcome = GameOptionsMenuOutcome.Intro;
                 break;
 
             case GameOptionsPhase.FadeOutToFileSelect:
-                brightness = Math.Max(0, brightness - 1);
-                if (brightness == 0)
-                    FileSelectRequested = true;
+                if (fade.Darken())
+                    Outcome = GameOptionsMenuOutcome.FileSelect;
                 break;
 
             default:
@@ -253,72 +218,70 @@ public sealed class GameOptionsMenuState : IFrontendScreen
         }
     }
 
-    /// <summary>Captures the scrolled options page and selector without composing pixels.</summary>
-    public LayeredRenderSnapshot CaptureRenderSnapshot()
+    /// <summary>Captures the backdrop, the scrolled page with what is drawn over it, and the selector without composing pixels.</summary>
+    public LayeredScene ComposeScene()
     {
         PrepareRenderSprites();
-        return MenuRenderSnapshotCapture.Capture(screen,
-            unchecked((ushort)bg1VerticalScroll), checked((byte)brightness));
+        // The backdrop, the page and its labels, language rows and toggle choices are the menus' pictures (#1467).
+        return MenuSceneComposer.Capture(screen, screen.PagePictures(GameOptionsNames.BackgroundFrame),
+            screen.PagePictures(ShownPage.Frames()), pageVerticalScroll, fade.Level);
     }
 
-    /// <summary>Draws the current page heading and animated cursor as sprite entries.</summary>
+    /// <summary>Draws the current page heading and animated cursor as sprites.</summary>
     private void PrepareRenderSprites()
     {
-        ScreenSprites sprites = screen.Objects;
+        ScreenSprites sprites = screen.Sprites;
         sprites.BeginFrame();
-        var content = mapPresentation ?? throw new InvalidOperationException(
-            "Options cursor requires installed presentation assets.");
-        content.GameOptions.DrawHeading(sprites, page, bg1VerticalScroll);
-        (ushort authoredCursorX, ushort authoredCursorY) = CursorPosition();
-        content.GameOptions.DrawCursor(sprites, missile.Frame,
-            new(authoredCursorX, authoredCursorY));
+        var content = screenContent;
+        SpriteSheet sheet = spriteSheets.Get(SpriteSheetId.GameOptions);
+        content.GameOptions.DrawHeading(sprites, sheet, Page, pageVerticalScroll);
+        // Transitions show no cursor: only a page phase places it, at the selected row of the page it shows.
+        if (GameOptionsCursorPolicy.Select(Phase, Page) is { } cursorPage)
+        {
+            GameOptionsRow selected = SelectedRow;
+            if (selected.Page != cursorPage)
+                throw new InvalidOperationException($"Options phase {Phase} shows the {cursorPage} page's cursor on {selected}.");
+            GameOptionsPresentation.DrawCursor(sprites, sheet, missile.Frame, content.GameOptions.CursorPosition(selected));
+        }
         sprites.FinishFrame();
     }
 
     /// <summary>Handles primary rows for language, subpages, start, and cancel.</summary>
-    private void StepPrimary(SnesButton pressed)
+    private void StepPrimary(ControllerButton pressed)
     {
-        if ((pressed & SnesButton.Up) != 0)
+        if ((pressed & ControllerButton.Up) != ControllerButton.None)
         {
-            SelectedItem = SelectedItem == 0
-                ? GameOptionsRomData.Rows.PrimaryCount - 1
-                : SelectedItem - 1;
+            primaryRow = GameOptionsPageRows.Primary.Above(primaryRow, out _);
             QueueMoveSound();
         }
-        else if ((pressed & SnesButton.Down) != 0)
+        else if ((pressed & ControllerButton.Down) != ControllerButton.None)
         {
-            SelectedItem = SelectedItem == GameOptionsRomData.Rows.PrimaryCount - 1
-                ? 0
-                : SelectedItem + 1;
+            primaryRow = GameOptionsPageRows.Primary.Below(primaryRow, out _);
             QueueMoveSound();
         }
 
-        if ((pressed & SnesButton.B) != 0)
+        if ((pressed & ControllerButton.B) != ControllerButton.None)
         {
             Phase = GameOptionsPhase.FadeOutToFileSelect;
             return;
         }
-        if ((pressed & (SnesButton.Start | SnesButton.A)) == 0)
+        if ((pressed & (ControllerButton.Start | ControllerButton.A)) == ControllerButton.None)
             return;
 
         QueueSelectSound();
-        var row = (GameOptionsPrimaryRow)SelectedItem;
-        if (!Enum.IsDefined(row))
-            throw new InvalidOperationException($"Primary options row {SelectedItem} is outside the five-row page.");
-        switch (row)
+        switch (primaryRow)
         {
             case GameOptionsPrimaryRow.StartGame:
-                // $82:EDBD: a save that resumes ordinary gameplay starts at once (index four);
-                // a new game and the cinematic routes fade out first (index $0C).
-                Phase = LoadingGameState == SaveLoadingGameState.MainGame
+                // Starting: a save that resumes ordinary gameplay starts at once;
+                // a new game and the cinematic routes fade out first.
+                Phase = StartupRoute == SaveStartupRoute.MainGame
                     ? GameOptionsPhase.StartGame
                     : GameOptionsPhase.FadeOutToIntro;
                 break;
             case GameOptionsPrimaryRow.EnglishText:
             case GameOptionsPrimaryRow.JapaneseText:
-                JapaneseText = !JapaneseText;
-                SelectedItem = 0;
-                ApplyLanguagePaletteBits();
+                Language = Language == TextLanguage.Japanese ? TextLanguage.English : TextLanguage.Japanese;
+                SelectFirstRow(GameOptionsPage.Primary);
                 LoadVisiblePage();
                 break;
             case GameOptionsPrimaryRow.ControllerSettings:
@@ -328,116 +291,98 @@ public sealed class GameOptionsMenuState : IFrontendScreen
                 BeginDissolveTo(GameOptionsPage.Special);
                 break;
             default:
-                throw new InvalidOperationException($"Undefined GameOptionsPrimaryRow {row}.");
+                throw new InvalidOperationException($"Undefined GameOptionsPrimaryRow {primaryRow}.");
         }
     }
 
     /// <summary>Handles button swaps, reset and exit rows, and upper/lower page scrolling.</summary>
-    private void StepController(SnesButton pressed)
+    private void StepController(ControllerButton pressed)
     {
-        if ((pressed & SnesButton.Up) != 0)
+        // The page scrolls down to show Exit and Reset as the cursor reaches them, and back up to show the action rows.
+        if ((pressed & ControllerButton.Up) != ControllerButton.None)
         {
             QueueMoveSound();
-            SelectedItem--;
-            if (SelectedItem < 0)
-            {
-                SelectedItem = GameOptionsRomData.Rows.ControllerReset;
+            GameOptionsControllerRow above = GameOptionsPageRows.Controller.Above(controllerRow, out bool wrapped);
+            if (wrapped)
                 Phase = GameOptionsPhase.ScrollControllerDown;
-            }
-            else if (SelectedItem == GameOptionsRomData.Rows.ControllerActionCount - 1)
-            {
+            else if (controllerRow is GameOptionsControllerRow.Exit && above is GameOptionsControllerRow.AssignsAction)
                 Phase = GameOptionsPhase.ScrollControllerUp;
-            }
+            controllerRow = above;
             return;
         }
-        if ((pressed & SnesButton.Down) != 0)
+        if ((pressed & ControllerButton.Down) != ControllerButton.None)
         {
             QueueMoveSound();
-            SelectedItem++;
-            if (SelectedItem == GameOptionsRomData.Rows.ControllerCount)
-            {
-                SelectedItem = 0;
+            controllerRow = GameOptionsPageRows.Controller.Below(controllerRow, out bool wrapped);
+            if (wrapped)
                 Phase = GameOptionsPhase.ScrollControllerUp;
-            }
-            else if (GameOptionsRomData.Rows.ControllerRowKind(SelectedItem) == GameOptionsControllerRowKind.Exit)
-            {
+            else if (controllerRow is GameOptionsControllerRow.Exit)
                 Phase = GameOptionsPhase.ScrollControllerDown;
-            }
             return;
         }
-        if (pressed == SnesButton.None)
+        if (pressed == ControllerButton.None)
             return;
 
-        // Native queues the confirmation sound for any newly pressed word on this page,
-        // even when an action row cannot find an assignable button in that word.
+        // The game queues the confirmation sound for any newly pressed button on this page,
+        // even when an action row cannot find an assignable button among them.
         QueueSelectSound();
-        GameOptionsControllerRowKind kind = GameOptionsRomData.Rows.ControllerRowKind(SelectedItem);
-        if (kind == GameOptionsControllerRowKind.Action)
+        if (controllerRow is GameOptionsControllerRow.AssignsAction { Action: var action })
         {
-            for (int button = Input.ControllerBindings.AssignableButtonCount - 1; button >= 0; button--)
+            for (int button = Input.ControllerBindings.AssignableButtons.Length - 1; button >= 0; button--)
             {
-                SnesButton physicalButton = Input.ControllerBindings.AssignableButton(button);
-                if ((pressed & physicalButton) == SnesButton.None)
+                ControllerButton physicalButton = Input.ControllerBindings.AssignableButtons[button];
+                if ((pressed & physicalButton) == ControllerButton.None)
                     continue;
-                ControllerBindings = ControllerBindings.AssignAndSwap(SelectedItem, physicalButton);
-                ApplyControllerLabels();
+                ControllerBindings = ControllerBindings.AssignAndSwap(action, physicalButton);
                 LoadVisiblePage();
                 break;
             }
             return;
         }
 
-        if ((pressed & (SnesButton.Start | SnesButton.A)) == 0)
+        if ((pressed & (ControllerButton.Start | ControllerButton.A)) == ControllerButton.None)
             return;
-        switch (kind)
+        switch (controllerRow)
         {
-            case GameOptionsControllerRowKind.Exit:
+            case GameOptionsControllerRow.Exit:
                 BeginDissolveTo(GameOptionsPage.Primary);
                 break;
-            case GameOptionsControllerRowKind.Reset:
+            case GameOptionsControllerRow.Reset:
                 ControllerBindings = Input.ControllerBindings.Default;
-                ApplyControllerLabels();
                 LoadVisiblePage();
                 break;
-            case GameOptionsControllerRowKind.Action:
+            case GameOptionsControllerRow.AssignsAction:
                 throw new InvalidOperationException("Controller action rows are handled before navigation rows.");
             default:
-                throw new InvalidOperationException($"Undefined {nameof(GameOptionsControllerRowKind)} {(int)kind}.");
+                throw new InvalidOperationException($"Undefined {nameof(GameOptionsControllerRow)} {controllerRow}.");
         }
     }
 
     /// <summary>Handles icon-cancel and moonwalk toggles or returns to the primary page.</summary>
-    private void StepSpecial(SnesButton pressed)
+    private void StepSpecial(ControllerButton pressed)
     {
-        if ((pressed & SnesButton.Up) != 0)
+        if ((pressed & ControllerButton.Up) != ControllerButton.None)
         {
-            SelectedItem = SelectedItem == 0
-                ? GameOptionsRomData.Rows.SpecialCount - 1
-                : SelectedItem - 1;
+            specialRow = GameOptionsPageRows.Special.Above(specialRow, out _);
             QueueMoveSound();
         }
-        else if ((pressed & SnesButton.Down) != 0)
+        else if ((pressed & ControllerButton.Down) != ControllerButton.None)
         {
-            SelectedItem = SelectedItem == GameOptionsRomData.Rows.SpecialCount - 1
-                ? 0
-                : SelectedItem + 1;
+            specialRow = GameOptionsPageRows.Special.Below(specialRow, out _);
             QueueMoveSound();
         }
 
-        if ((pressed & SnesButton.B) != 0)
+        if ((pressed & ControllerButton.B) != ControllerButton.None)
         {
             QueueSelectSound();
             BeginDissolveTo(GameOptionsPage.Primary);
             return;
         }
-        if ((pressed & (SnesButton.Start | SnesButton.Left | SnesButton.Right | SnesButton.A)) == 0)
+        if ((pressed & (ControllerButton.Start | ControllerButton.Left | ControllerButton.Right | ControllerButton.A)) == ControllerButton.None)
             return;
 
         QueueSelectSound();
-        var row = (GameOptionsSpecialRow)SelectedItem;
-        if (!Enum.IsDefined(row))
-            throw new InvalidOperationException($"Special options row {SelectedItem} is outside the three-row page.");
-        switch (row)
+        switch (specialRow)
         {
             case GameOptionsSpecialRow.IconCancel:
                 IconCancelEnabled = !IconCancelEnabled;
@@ -449,10 +394,28 @@ public sealed class GameOptionsMenuState : IFrontendScreen
                 BeginDissolveTo(GameOptionsPage.Primary);
                 return;
             default:
-                throw new InvalidOperationException($"Undefined {nameof(GameOptionsSpecialRow)} {(int)row}.");
+                throw new InvalidOperationException($"Undefined {nameof(GameOptionsSpecialRow)} {specialRow}.");
         }
-        ApplySpecialPaletteBits();
         LoadVisiblePage();
+    }
+
+    /// <summary>Selects <paramref name="shown"/>'s top row, as every page load and language change does.</summary>
+    private void SelectFirstRow(GameOptionsPage shown)
+    {
+        switch (shown)
+        {
+            case GameOptionsPage.Primary:
+                primaryRow = GameOptionsPageRows.Primary.Top;
+                break;
+            case GameOptionsPage.Controller:
+                controllerRow = GameOptionsPageRows.Controller.Top;
+                break;
+            case GameOptionsPage.Special:
+                specialRow = GameOptionsPageRows.Special.Top;
+                break;
+            default:
+                throw new InvalidOperationException($"Unknown options page {shown}.");
+        }
     }
 
     /// <summary>Records the destination before starting the page fade-out.</summary>
@@ -462,86 +425,25 @@ public sealed class GameOptionsMenuState : IFrontendScreen
         Phase = GameOptionsPhase.DissolveOut;
     }
 
-    /// <summary>Selects the language-specific page, reapplies live labels or toggles, and loads BG1.</summary>
+    /// <summary>
+    /// Selects the language-specific page and shows it with the current language highlight, controller labels and toggle
+    /// choices, as the game reapplies them whenever it loads the page.
+    /// </summary>
+    [MemberNotNull(nameof(ShownPage))]
     private void LoadVisiblePage()
     {
-        visibleTilemap = page switch
-        {
-            GameOptionsPage.Primary => primaryTilemap,
-            GameOptionsPage.Controller => JapaneseText
-                ? controllerJapaneseTilemap
-                : controllerEnglishTilemap,
-            GameOptionsPage.Special => JapaneseText
-                ? specialJapaneseTilemap
-                : specialEnglishTilemap,
-            _ => throw new InvalidOperationException($"Unknown options page {page}."),
-        };
-
-        if (page == GameOptionsPage.Controller)
-            ApplyControllerLabels();
-        else if (page == GameOptionsPage.Special)
-            ApplySpecialPaletteBits();
-        MenuTilemaps.Load(screen.Tilemaps.Bg1, visibleTilemap);
+        ShownPage = new ShownOptionsPage(Page, Language, ControllerBindings, IconCancelEnabled, MoonwalkEnabled);
     }
 
-    /// <summary>Updates primary-page palette bits for the selected text language.</summary>
-    private void ApplyLanguagePaletteBits()
-    {
-        (mapPresentation ?? throw new InvalidOperationException(
-            "Options language requires installed presentation assets."))
-            .GameOptions.ApplyLanguage(primaryTilemap, JapaneseText);
-    }
-
-    /// <summary>Marks the two special-setting toggle rows using installed presentation art.</summary>
-    private void ApplySpecialPaletteBits()
-    {
-        var content = mapPresentation ?? throw new InvalidOperationException(
-            "Options toggles require installed presentation assets.");
-        content.GameOptions.ApplySpecialToggle(visibleTilemap,
-            GameOptionsToggle.IconCancel, IconCancelEnabled);
-        content.GameOptions.ApplySpecialToggle(visibleTilemap,
-            GameOptionsToggle.Moonwalk, MoonwalkEnabled);
-    }
-
-    /// <summary>Writes current physical-button labels to every controller action row.</summary>
-    private void ApplyControllerLabels()
-    {
-        var content = mapPresentation ?? throw new InvalidOperationException(
-            "Controller labels require installed presentation assets.");
-        for (int action = 0; action < GameOptionsRomData.Rows.ControllerActionCount; action++)
-        {
-            content.GameOptions.ApplyControllerLabel(visibleTilemap, action,
-                Input.ControllerBindings.AssignableButtonIndex(ControllerBindings[action]) ?? 0);
-        }
-    }
-
-    /// <summary>Uses the page cursor layout or the hidden anchor during transitions.</summary>
-    private Position16<OamPixels> CursorPosition()
-    {
-        GameOptionsPage? cursorPage = GameOptionsCursorPolicy.Select(Phase);
-        // Keep the cursor actor in OAM at the installed hidden anchor during transitions.
-        if (cursorPage is null)
-        {
-            Position16<OamPixels> hidden = (mapPresentation ?? throw new InvalidOperationException(
-                "Options cursor requires installed presentation assets."))
-                .GameOptions.HiddenCursor;
-            return new Position16<OamPixels>(checked(hidden.X), checked(hidden.Y));
-        }
-        Position16<OamPixels> point = (mapPresentation ?? throw new InvalidOperationException(
-            "Options cursor requires installed presentation assets."))
-            .GameOptions.CursorPosition(cursorPage.Value, SelectedItem);
-        return new Position16<OamPixels>(checked(point.X), checked(point.Y));
-    }
-
-    /// <summary>Queues the native cursor sound within the menu sound limit.</summary>
+    /// <summary>Queues the cursor sound at the menu's sound priority.</summary>
     private void QueueMoveSound() =>
-        audio?.QueueSound(
-            SoundEffectLibrary1Sounds.MenuCursor,
-            maximumQueued: GameOptionsRomData.MaximumQueuedMenuSounds);
+        audio.QueueSound(
+            SamusSound.MenuCursor,
+            priority: GameOptionsDefinitions.MenuSoundPriority);
 
-    /// <summary>Queues the native confirmation sound within the menu sound limit.</summary>
+    /// <summary>Queues the confirmation sound at the menu's sound priority.</summary>
     private void QueueSelectSound() =>
-        audio?.QueueSound(
-            SoundEffectLibrary1Sounds.MenuConfirm,
-            maximumQueued: GameOptionsRomData.MaximumQueuedMenuSounds);
+        audio.QueueSound(
+            SamusSound.MenuConfirm,
+            priority: GameOptionsDefinitions.MenuSoundPriority);
 }

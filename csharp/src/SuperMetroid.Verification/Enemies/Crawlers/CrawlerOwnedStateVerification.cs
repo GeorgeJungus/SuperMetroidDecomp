@@ -1,39 +1,34 @@
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Crawlers;
-using SuperMetroid.Core.Enemies.Crawlers.Artwork;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies.Crawlers;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
 
-/// <summary>Checks the crawler state the families own: the initial velocity reset and the cleared record.</summary>
+/// <summary>Checks the crawler state the families own: the initial velocity reset.</summary>
 internal static class CrawlerOwnedStateVerification
 {
     /// <summary>
     /// Initializes a Zoomer whose properties select a reversed X and confirms its velocity is the parameter's speed on
-    /// both axes with that sign, then confirms a kill empties the velocity and behaviour kept in the common record while
-    /// the saved surface behaviour outlives it.
+    /// both axes with that sign.
     /// </summary>
     internal static void VerifyCrawlerOwnedState()
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-        slot.Bind(EnemyDefinitionId.Zoomer, slot.Definition);
-        slot.Bind(slot.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = CrawlerFrameToolingDefinitions.Bank });
-        slot.SetSpawnParameter1(2);
-        slot.Properties = EnemyPropertyWord.FromNativeWord(0);
-        CrawlersBehavior.InitializeCrawler(slot, CrawlerAnimationFamily.Shared, null);
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+        place.Bind(EnemyDefinitionId.Zoomer, place.KeptDefinition);
+        place.Bind(place.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
+        place.SetSpawnParameter1(EnemyDefinitionId.Zoomer, 2);
+        place.Contact = EnemyContact.None;
+        place.Processing = EnemyProcessing.None;
+        place.Presence = EnemyPresence.None;
+        CrawlersBehavior.InitializeCrawler(place.HeldOccupant().SpawnSettings<CrawlerSpawnSettings>(), place, CrawlerAnimationFamily.Shared);
         CrawlerEnemyState state = enemies.CrawlerStates[0] ?? throw new InvalidOperationException("The crawler has no state.");
-        ushort speed = CrawlerSpeedDefinitions.ForParameter(2);
-        AssertEqual(new EightEightVector<RoomPixels>(new SnesSignedEightEight(unchecked((ushort)-speed)), new SnesSignedEightEight(speed)),
+        int speed = CrawlerSpeeds.ForParameter(2);
+        AssertEqual(new PixelVelocity<RoomPixels>(new SignedEightEight(unchecked((ushort)-speed)), new SignedEightEight(speed)),
             state.Velocity, "the reset speed with the X sign the properties select");
-        AssertEqual<CrawlerEnemyFunction?>(CrawlerEnemyFunction.InstructionPending, state.Function, "a new crawler waits for its instruction");
-
-        state.NonFallingFunction = CrawlerEnemyFunction.CrawlingVertically;
-        slot.Clear();
-        AssertEqual(default(EightEightVector<RoomPixels>), state.Velocity, "a kill empties the velocity");
-        AssertEqual<CrawlerEnemyFunction?>(null, state.Function, "a kill empties the behaviour");
-        AssertEqual<CrawlerEnemyFunction?>(CrawlerEnemyFunction.CrawlingVertically, state.NonFallingFunction, "the saved surface behaviour outlives the kill");
-        Console.WriteLine("Crawler owned state: the velocity reset and the cleared record match.");
+        AssertEqual<CrawlerAction?>(CrawlerAction.Settling, state.Action, "a new crawler settles before it crawls");
+        Console.WriteLine("Crawler owned state: the velocity reset matches.");
     }
 
     /// <summary>Runs the focused crawler owned-state check.</summary>

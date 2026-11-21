@@ -1,8 +1,7 @@
-using SuperMetroid.Verification.Rooms.Plms;
+using SuperMetroid.Verification.Rooms.RoomObjects;
 using SuperMetroid.Verification.Rooms.Doors;
 using SuperMetroid.Verification.Enemies.Kago;
 using SuperMetroid.Verification.Enemies.YappingMaws;
-using SuperMetroid.Verification.Enemies.Shaktool;
 using SuperMetroid.Verification.Enemies.Chozo;
 using SuperMetroid.Verification.Enemies.Deaths;
 using SuperMetroid.Verification.Enemies.Magdollite;
@@ -23,7 +22,6 @@ using SuperMetroid.Verification.Enemies.MorphBallEye;
 using SuperMetroid.Verification.Enemies.Dragon;
 using SuperMetroid.Verification.Enemies.FaceBlocks;
 using SuperMetroid.Verification.Enemies.Cacatac;
-using SuperMetroid.Verification.Enemies.Stoke;
 using SuperMetroid.Verification.Enemies.Owtch;
 using SuperMetroid.Verification.Enemies.PipeBugs;
 using SuperMetroid.Verification.Enemies.Crawlers;
@@ -43,13 +41,13 @@ using SuperMetroid.Verification.Enemies.Sbug;
 using SuperMetroid.Verification.Enemies.Polyp;
 using SuperMetroid.Verification.Enemies.Nuclear;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Hardware;
-using static SuperMetroid.Verification.Samus.Movement.AbsoluteTangentDefinitionsVerification;
+using static SuperMetroid.Verification.Enemies.KiHunters.KiHunterSwoopTurnVerification;
+using static SuperMetroid.Verification.Enemies.Nuclear.NuclearWaffleSweepAngleVerification;
 using static SuperMetroid.Verification.Enemies.Alcoon.AlcoonInstructionProgramDefinitionsVerification;
 using static SuperMetroid.Verification.Enemies.Atomic.AtomicMovementDefinitionsVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.BeamCallbackTablesVerification;
 using static SuperMetroid.Verification.Enemies.Beetom.BeetomInstructionProgramDefinitionsVerification;
-using static SuperMetroid.Verification.Rooms.Doors.BlueDoorPlmDrawDefinitionsVerification;
+using static SuperMetroid.Verification.Rooms.Doors.BlueDoorObjectDrawDefinitionsVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.BombSpreadLaunchDefinitionsVerification;
 using static SuperMetroid.Verification.Bosses.Torizo.BombTorizoAttackDefinitionsVerification;
 using static SuperMetroid.Verification.Bosses.Torizo.BombTorizoDroolSineVerification;
@@ -78,8 +76,8 @@ using static SuperMetroid.Verification.Samus.Projectiles.ChargeFlareDefinitionsV
 using static SuperMetroid.Verification.Samus.Projectiles.ChargeFlarePlacementVerification;
 using static SuperMetroid.Verification.Enemies.Choot.ChootPatternDefinitionsVerification;
 using static SuperMetroid.Verification.Enemies.Chozo.ChozoStatueInstructionProgramDefinitionsVerification;
-using static SuperMetroid.Verification.Enemies.Chozo.ChozoStatuePlmDefinitionsVerification;
-using static SuperMetroid.Verification.Rooms.Doors.ColoredDoorPlmDrawDefinitionsVerification;
+using static SuperMetroid.Verification.Enemies.Chozo.ChozoStatueObjectDefinitionsVerification;
+using static SuperMetroid.Verification.Rooms.Doors.ColoredDoorObjectDrawDefinitionsVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.CompiledProjectileMathVerification;
 using static SuperMetroid.Verification.Enemies.Crawlers.CrawlerAnimationDefinitionsVerification;
 using static SuperMetroid.Verification.Enemies.Crawlers.CrawlerSpeedsVerification;
@@ -93,7 +91,7 @@ using static SuperMetroid.Verification.Enemies.Corpses.DeadSidehopperCorpseDefin
 using static SuperMetroid.Verification.Enemies.Corpses.DeadSidehopperLaunchDefinitionsVerification;
 using static SuperMetroid.Verification.Enemies.Corpses.DeadTorizoCorpseDefinitionsVerification;
 using static SuperMetroid.Verification.Enemies.Corpses.DeadTourianCorpseDefinitionsVerification;
-using static SuperMetroid.Verification.Rooms.Plms.DownwardGatePlmsVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.DownwardGateObjectsVerification;
 using static SuperMetroid.Verification.Enemies.Dragon.DragonAnimationDefinitionsVerification;
 using static SuperMetroid.Verification.Bosses.Draygon.DraygonBurialEvirDefinitionsVerification;
 using static SuperMetroid.Verification.Bosses.Draygon.DraygonHealthPaletteDefinitionsVerification;
@@ -118,7 +116,7 @@ using static SuperMetroid.Verification.Enemies.Animals.EscapeEtecoonAnimationsVe
 using static SuperMetroid.Verification.Enemies.Animals.EscapeEtecoonDefinitionsVerification;
 using static SuperMetroid.Verification.Enemies.Animals.EtecoonInstructionProgramDefinitionsVerification;
 using static SuperMetroid.Verification.Enemies.Evir.EvirInstructionProgramDefinitionsVerification;
-using static SuperMetroid.Verification.Rooms.Doors.EyeDoorPlmDrawDefinitionsVerification;
+using static SuperMetroid.Verification.Rooms.Doors.EyeDoorObjectDrawDefinitionsVerification;
 using static SuperMetroid.Verification.Bosses.Kraid.FakeKraidInstructionProgramDefinitionsVerification;
 using static SuperMetroid.Verification.Bosses.Kraid.FakeKraidProjectileDefinitionsVerification;
 using static SuperMetroid.Verification.Bosses.Kraid.FakeKraidProjectileInstructionProgramDefinitionsVerification;
@@ -131,10 +129,11 @@ using static SuperMetroid.Verification.Harness.FullRunSuitesVerification;
 using static SuperMetroid.Verification.Enemies.FuneNamihe.FuneNamiheDefinitionsVerification;
 using static SuperMetroid.Verification.Enemies.FuneNamihe.FuneNamiheInstructionProgramDefinitionsVerification;
 using static SuperMetroid.Verification.Samus.Grapple.GrappleBodyPlacementVerification;
+using static SuperMetroid.Verification.Samus.Grapple.GrapplePointAnimationVerification;
 using static SuperMetroid.Verification.Samus.Grapple.GrappleCompiledMathVerification;
 using static SuperMetroid.Verification.Samus.Grapple.GrappleConnectionDefinitionsVerification;
 using static SuperMetroid.Verification.Samus.Grapple.GrappleFiringDefinitionsVerification;
-using static SuperMetroid.Verification.Rooms.Doors.GreyDoorPlmDrawDefinitionsVerification;
+using static SuperMetroid.Verification.Rooms.Doors.GreyDoorObjectDrawDefinitionsVerification;
 using static SuperMetroid.Verification.Enemies.Shutters.GrowingShutterDefinitionsVerification;
 using static SuperMetroid.Verification.Enemies.Gunship.GunshipDustDefinitionsVerification;
 using static SuperMetroid.Verification.Enemies.Gunship.GunshipDustAnimationsVerification;
@@ -160,24 +159,24 @@ using static SuperMetroid.Verification.Bosses.Kraid.KraidRockLaunchDefinitionsVe
 using static SuperMetroid.Verification.Bosses.Kraid.KraidSinkScheduleVerification;
 using static SuperMetroid.Verification.Enemies.Kzan.KzanAnimationsVerification;
 using static SuperMetroid.Verification.Enemies.Kzan.KzanBehaviorVerification;
-using static SuperMetroid.Verification.Enemies.Rios.LowerNorfairRioInstructionProgramDefinitionsVerification;
+using static SuperMetroid.Verification.Enemies.Rios.HoltzInstructionProgramDefinitionsVerification;
 using static SuperMetroid.Verification.Enemies.Magdollite.MagdolliteInstructionProgramDefinitionsVerification;
 using static SuperMetroid.Verification.Enemies.MamaTurtles.MamaTurtleInstructionProgramDefinitionsVerification;
-using static SuperMetroid.Verification.Enemies.MaridiaSnails.MaridiaLargeSnailInstructionDefinitionsVerification;
+using static SuperMetroid.Verification.Enemies.MaridiaSnails.OumInstructionDefinitionsVerification;
 using static SuperMetroid.Verification.Enemies.Metroids.MetroidBehaviorDefinitionsVerification;
-using static SuperMetroid.Verification.Samus.Projectiles.MiscDustProjectileDefinitionsVerification;
+using static SuperMetroid.Verification.Samus.Projectiles.DustExplosionProjectileDefinitionsVerification;
 using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainBabyMetroidDefinitionsVerification;
 using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainDeathExplosionDefinitionsVerification;
 using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainDoorFragmentDefinitionsVerification;
-using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainGlassPlmDrawDefinitionsVerification;
+using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainGlassObjectDrawDefinitionsVerification;
 using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainGlassShardDefinitionsVerification;
 using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainNeckSineVerification;
 using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainTopTubeInstructionProgramDefinitionsVerification;
 using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainTurretDefinitionsVerification;
 using static SuperMetroid.Verification.Enemies.SpacePirates.NinjaSpacePirateInstructionProgramDefinitionsVerification;
-using static SuperMetroid.Verification.Rooms.Plms.NoobTubePlmDrawDefinitionsVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.NoobTubeObjectDrawDefinitionsVerification;
 using static SuperMetroid.Verification.Enemies.LavaJumpers.NorfairLavaJumpDefinitionsVerification;
-using static SuperMetroid.Verification.Enemies.Rios.NorfairRioInstructionProgramDefinitionsVerification;
+using static SuperMetroid.Verification.Enemies.Rios.GerutaInstructionProgramDefinitionsVerification;
 using static SuperMetroid.Verification.Enemies.Nuclear.NuclearWaffleDefinitionsVerification;
 using static SuperMetroid.Verification.Enemies.Owtch.OwtchMovementDefinitionsVerification;
 using static SuperMetroid.Verification.Bosses.Phantoon.PhantoonCasualFlamesVerification;
@@ -198,7 +197,7 @@ using static SuperMetroid.Verification.Samus.Poses.PoseDispatchDefinitionsVerifi
 using static SuperMetroid.Verification.Samus.Poses.PoseInputDefinitionsVerification;
 using static SuperMetroid.Verification.Samus.Poses.PoseProjectileOriginVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.PowerBombCallbackDefinitionsVerification;
-using static SuperMetroid.Verification.Rendering.PowerBombShapeDefinitionsVerification;
+using static SuperMetroid.Verification.Rendering.PowerBombShapeVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.ProjectileCompositionsVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.ProjectileDamageVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.ProjectileFrameBindingsVerification;
@@ -223,22 +222,22 @@ using static SuperMetroid.Verification.Enemies.Rios.RioLaunchDefinitionsVerifica
 using static SuperMetroid.Verification.Enemies.Ripper.RipperAnimationsVerification;
 using static SuperMetroid.Verification.Enemies.Ripper.RipperBehaviorVerification;
 using static SuperMetroid.Verification.Fx.RoomPaletteFxDefinitionsVerification;
-using static SuperMetroid.Verification.Rooms.Plms.RoomPlmPopulationVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.RoomObjectPopulationVerification;
 using static SuperMetroid.Verification.Fx.RoomShakeDefinitionsVerification;
-using static SuperMetroid.Verification.Rooms.SpriteObjects.RoomSpriteObjectDefinitionsVerification;
+using static SuperMetroid.Verification.Rooms.EffectActors.RoomEffectActorKindsVerification;
 using static SuperMetroid.Verification.Samus.Movement.RunningCadenceVerification;
 using static SuperMetroid.Verification.Samus.Drawing.SamusArmCannonDefinitionsVerification;
 using static SuperMetroid.Verification.Samus.Drawing.SamusAtmosphericAnimationDefinitionsVerification;
 using static SuperMetroid.Verification.Samus.Drawing.SamusAtmosphericEffectDefinitionsVerification;
 using static SuperMetroid.Verification.Samus.Movement.SamusBallBounceDefinitionsVerification;
 using static SuperMetroid.Verification.Samus.Death.SamusDeathExplosionTimingDefinitionsVerification;
-using static SuperMetroid.Verification.Rooms.Plms.SamusEaterPlmDefinitionsVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.SamusEaterObjectDefinitionsVerification;
 using static SuperMetroid.Verification.Samus.Hud.SamusHudDefinitionsVerification;
 using static SuperMetroid.Verification.Samus.SamusImpulseDefinitionsVerification;
 using static SuperMetroid.Verification.Samus.SamusIndexedSpeedsVerification;
 using static SuperMetroid.Verification.Samus.Movement.SamusStandaloneSpeedsVerification;
 using static SuperMetroid.Verification.Samus.Movement.SamusVerticalDefinitionsVerification;
-using static SuperMetroid.Verification.Rooms.Plms.SaveStationAnimationDefinitionsVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.SaveStationAnimationDefinitionsVerification;
 using static SuperMetroid.Verification.Enemies.Sbug.SbugMovementDefinitionsVerification;
 using static SuperMetroid.Verification.Enemies.Shaktool.ShaktoolInstructionDefinitionsVerification;
 using static SuperMetroid.Verification.Enemies.Shaktool.ShaktoolSegmentDefinitionsVerification;
@@ -253,14 +252,14 @@ using static SuperMetroid.Verification.Bosses.SporeSpawn.SporeSpawnAnimationsVer
 using static SuperMetroid.Verification.Bosses.Torizo.TorizoAnimationsVerification;
 using static SuperMetroid.Verification.Bosses.Torizo.TorizoProjectileAnimationsVerification;
 using static SuperMetroid.Verification.Samus.Movement.SquareSlopeDefinitionsVerification;
-using static SuperMetroid.Verification.Rooms.Plms.StationAccessPlmDefinitionsVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.StationAccessObjectDefinitionsVerification;
 using static SuperMetroid.Verification.Enemies.Chozo.StatueWalkDefinitionsVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.SuitPickupBeamCurveDefinitionsVerification;
 using static SuperMetroid.Verification.Harness.SuiteSchedulingVerification;
 using static SuperMetroid.Verification.Samus.Movement.SurfaceMotionDefinitionsVerification;
 using static SuperMetroid.Verification.Bosses.Torizo.TorizoInitializationDefinitionsVerification;
 using static SuperMetroid.Verification.Bosses.Torizo.TorizoRandomizedProjectileDefinitionsVerification;
-using static SuperMetroid.Verification.Areas.Tourian.TourianAccessPlmDefinitionsVerification;
+using static SuperMetroid.Verification.Areas.Tourian.TourianAccessObjectDefinitionsVerification;
 using static SuperMetroid.Verification.Areas.Tourian.TourianEntranceStatueInstructionProgramDefinitionsVerification;
 using static SuperMetroid.Verification.Areas.Tourian.TourianStatueProjectileInstructionProgramDefinitionsVerification;
 using static SuperMetroid.Verification.Areas.Tourian.TourianStatueUnlockDefinitionsVerification;
@@ -280,12 +279,10 @@ using static SuperMetroid.Verification.Enemies.Zoa.ZoaAnimationsVerification;
 using static SuperMetroid.Verification.Enemies.Zoa.ZoaSpeedDefinitionsVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Sbug;
-using SuperMetroid.Core.Frontend.Ending;
 using SuperMetroid.Core.Fx;
 using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.Verification.Enemies;
 using SuperMetroid.Verification.Harness;
-using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Spatial;
 
 /// <summary>Registers compiled enemy math and instruction checks against pinned cartridge data.</summary>
@@ -298,7 +295,9 @@ internal static class EnemyTrigonometryVerification
     internal static RegisteredSuite[] CompiledEnemyTrigonometrySuites() =>
     [
         new(nameof(VerifyRidleyPowerBombNeutralTail), () => VerifyRidleyPowerBombNeutralTail()),
-        new(nameof(VerifyEightBitHalfWaveAlgorithm), () => VerifyEightBitHalfWaveAlgorithm(LoadRepositoryRom())),
+        new(nameof(VerifyKiHunterSwoopTurn), () => VerifyKiHunterSwoopTurn()),
+        new(nameof(VerifyNuclearWaffleSweepAngle), () => VerifyNuclearWaffleSweepAngle()),
+        new(nameof(VerifyCoarseHalfWaveAlgorithm), () => VerifyCoarseHalfWaveAlgorithm(LoadRepositoryRom())),
         new(nameof(VerifyUnsignedHalfWaveAlgorithm), () => VerifyUnsignedHalfWaveAlgorithm(LoadRepositoryRom())),
         new(nameof(VerifyCompiledSignedTrigonometry), () => VerifyCompiledSignedTrigonometry(LoadRepositoryRom())),
         new(nameof(VerifyBombTorizoDroolSine), () => VerifyBombTorizoDroolSine(LoadRepositoryRom())),
@@ -335,16 +334,16 @@ internal static class EnemyTrigonometryVerification
         new(nameof(WorkRobotLaserBehaviorVerification.VerifyWorkRobotLaserBehavior), () => WorkRobotLaserBehaviorVerification.VerifyWorkRobotLaserBehavior(LoadRepositoryRom())),
         new(nameof(PowampSpikeAnimationsVerification.VerifyPowampSpikeAnimations), () => PowampSpikeAnimationsVerification.VerifyPowampSpikeAnimations(LoadRepositoryRom())),
         new(nameof(PowampSpikeBehaviorVerification.VerifyPowampSpikeBehavior), () => PowampSpikeBehaviorVerification.VerifyPowampSpikeBehavior(LoadRepositoryRom())),
+        new(nameof(PowampBurstExplosionVerification.VerifyPowampBurstExplosion), PowampBurstExplosionVerification.VerifyPowampBurstExplosion),
         new(nameof(PolypRockAnimationsVerification.VerifyPolypRockAnimations), () => PolypRockAnimationsVerification.VerifyPolypRockAnimations(LoadRepositoryRom())),
         new(nameof(PolypRockBehaviorVerification.VerifyPolypRockBehavior), () => PolypRockBehaviorVerification.VerifyPolypRockBehavior(LoadRepositoryRom())),
         new(nameof(KiHunterAcidSpitAnimationsVerification.VerifyKiHunterAcidSpitAnimations), () => KiHunterAcidSpitAnimationsVerification.VerifyKiHunterAcidSpitAnimations(LoadRepositoryRom())),
         new(nameof(KiHunterAcidSpitBehaviorVerification.VerifyKiHunterAcidSpitBehavior), () => KiHunterAcidSpitBehaviorVerification.VerifyKiHunterAcidSpitBehavior(LoadRepositoryRom())),
-        new(nameof(StokeProjectileAnimationsVerification.VerifyStokeProjectileAnimations), () => StokeProjectileAnimationsVerification.VerifyStokeProjectileAnimations(LoadRepositoryRom())),
-        new(nameof(StokeProjectileBehaviorVerification.VerifyStokeProjectileBehavior), () => StokeProjectileBehaviorVerification.VerifyStokeProjectileBehavior(LoadRepositoryRom())),
         new(nameof(NuclearWaffleProjectileAnimationsVerification.VerifyNuclearWaffleProjectileAnimations), () => NuclearWaffleProjectileAnimationsVerification.VerifyNuclearWaffleProjectileAnimations(LoadRepositoryRom())),
         new(nameof(NuclearWaffleProjectileBehaviorVerification.VerifyNuclearWaffleProjectileBehavior), () => NuclearWaffleProjectileBehaviorVerification.VerifyNuclearWaffleProjectileBehavior(LoadRepositoryRom())),
         new(nameof(KagoBugProjectileAnimationsVerification.VerifyKagoBugProjectileAnimations), () => KagoBugProjectileAnimationsVerification.VerifyKagoBugProjectileAnimations(LoadRepositoryRom())),
         new(nameof(KagoBugProjectileBehaviorVerification.VerifyKagoBugProjectileBehavior), () => KagoBugProjectileBehaviorVerification.VerifyKagoBugProjectileBehavior(LoadRepositoryRom())),
+        new(nameof(KagoBugProjectileBehaviorVerification.VerifyKagoBugBurstPictures), KagoBugProjectileBehaviorVerification.VerifyKagoBugBurstPictures),
         new(nameof(SuperMetroid.Verification.Enemies.SpacePirates.SpacePirateProjectileAnimationsVerification.VerifySpacePirateProjectileAnimations), () => SuperMetroid.Verification.Enemies.SpacePirates.SpacePirateProjectileAnimationsVerification.VerifySpacePirateProjectileAnimations(LoadRepositoryRom())),
         new(nameof(YappingMawBodyProjectileAnimationsVerification.VerifyYappingMawBodyProjectileAnimations), () => YappingMawBodyProjectileAnimationsVerification.VerifyYappingMawBodyProjectileAnimations(LoadRepositoryRom())),
         new(nameof(YappingMawBodyProjectileBehaviorVerification.VerifyYappingMawBodyProjectileBehavior), () => YappingMawBodyProjectileBehaviorVerification.VerifyYappingMawBodyProjectileBehavior(LoadRepositoryRom())),
@@ -358,8 +357,6 @@ internal static class EnemyTrigonometryVerification
         new(nameof(SaveStationElectricityBehaviorVerification.VerifySaveStationElectricityBehavior), () => SaveStationElectricityBehaviorVerification.VerifySaveStationElectricityBehavior(LoadRepositoryRom())),
         new(nameof(EnemyDeathProjectileAnimationsVerification.VerifyEnemyDeathProjectileAnimations), () => EnemyDeathProjectileAnimationsVerification.VerifyEnemyDeathProjectileAnimations(LoadRepositoryRom())),
         new(nameof(EnemyDeathProjectileBehaviorVerification.VerifyEnemyDeathProjectileBehavior), EnemyDeathProjectileBehaviorVerification.VerifyEnemyDeathProjectileBehavior),
-        new(nameof(ShaktoolProjectileAnimationsVerification.VerifyShaktoolProjectileAnimations), () => ShaktoolProjectileAnimationsVerification.VerifyShaktoolProjectileAnimations(LoadRepositoryRom())),
-        new(nameof(ShaktoolProjectileBehaviorVerification.VerifyShaktoolProjectileBehavior), () => ShaktoolProjectileBehaviorVerification.VerifyShaktoolProjectileBehavior(LoadRepositoryRom())),
         new(nameof(ChozoTourianDustAnimationsVerification.VerifyChozoTourianDustAnimations), () => ChozoTourianDustAnimationsVerification.VerifyChozoTourianDustAnimations(LoadRepositoryRom())),
         new(nameof(ChozoTourianDustBehaviorVerification.VerifyChozoTourianDustBehavior), () => ChozoTourianDustBehaviorVerification.VerifyChozoTourianDustBehavior(LoadRepositoryRom())),
         new(nameof(VerifyTourianStatueProjectileInstructionProgramDefinitions), () => VerifyTourianStatueProjectileInstructionProgramDefinitions(LoadRepositoryRom())),
@@ -392,8 +389,6 @@ internal static class EnemyTrigonometryVerification
         new(nameof(VerifyKiHunterInstructionProgramDefinitions), () => VerifyKiHunterInstructionProgramDefinitions(LoadRepositoryRom())),
         new(nameof(OwtchAnimationsVerification.VerifyOwtchAnimations), () => OwtchAnimationsVerification.VerifyOwtchAnimations(LoadRepositoryRom())),
         new(nameof(OwtchBehaviorVerification.VerifyOwtchBehavior), () => OwtchBehaviorVerification.VerifyOwtchBehavior()),
-        new(nameof(StokeAnimationsVerification.VerifyStokeAnimations), () => StokeAnimationsVerification.VerifyStokeAnimations(LoadRepositoryRom())),
-        new(nameof(StokeBehaviorVerification.VerifyStokeBehavior), () => StokeBehaviorVerification.VerifyStokeBehavior()),
         new(nameof(VerifyRipperAnimations), () => VerifyRipperAnimations(LoadRepositoryRom())),
         new(nameof(VerifyRipperBehavior), () => VerifyRipperBehavior(LoadRepositoryRom())),
         new(nameof(VerifyKzanAnimations), () => VerifyKzanAnimations(LoadRepositoryRom())),
@@ -402,13 +397,13 @@ internal static class EnemyTrigonometryVerification
         new(nameof(VerifyFlyBehavior), () => VerifyFlyBehavior()),
         new(nameof(BullAnimationsVerification.VerifyBullAnimations), () => BullAnimationsVerification.VerifyBullAnimations(LoadRepositoryRom())),
         new(nameof(BullBehaviorVerification.VerifyBullBehavior), () => BullBehaviorVerification.VerifyBullBehavior()),
+        new(nameof(BullBehaviorVerification.VerifyBullSpeedStaysInFlightRange), () => BullBehaviorVerification.VerifyBullSpeedStaysInFlightRange()),
         new(nameof(VerifyKagoAnimations), () => VerifyKagoAnimations(LoadRepositoryRom())),
         new(nameof(VerifyKagoBehavior), () => VerifyKagoBehavior()),
         new(nameof(ShutterAnimationsVerification.VerifyShutterAnimations), () => ShutterAnimationsVerification.VerifyShutterAnimations(LoadRepositoryRom())),
         new(nameof(ShutterBehaviorVerification.VerifyShutterBehavior), () => ShutterBehaviorVerification.VerifyShutterBehavior()),
         new(nameof(ShutterBehaviorVerification.VerifyShutterExportFrames), () => ShutterBehaviorVerification.VerifyShutterExportFrames(LoadRepositoryRom())),
         new(nameof(ShutterBehaviorVerification.VerifyVerticalShutterInitialFunctionSelection), () => ShutterBehaviorVerification.VerifyVerticalShutterInitialFunctionSelection(LoadRepositoryRom())),
-        new(nameof(ShutterBehaviorVerification.VerifyHorizontalShutterInitialFunctionSelection), () => ShutterBehaviorVerification.VerifyHorizontalShutterInitialFunctionSelection(LoadRepositoryRom())),
         new(nameof(ChootAnimationsVerification.VerifyChootAnimations), () => ChootAnimationsVerification.VerifyChootAnimations(LoadRepositoryRom())),
         new(nameof(ChootBehaviorVerification.VerifyChootBehavior), () => ChootBehaviorVerification.VerifyChootBehavior(null)),
         new(nameof(NorfairLavaJumperAnimationsVerification.VerifyNorfairLavaJumperAnimations), () => NorfairLavaJumperAnimationsVerification.VerifyNorfairLavaJumperAnimations(LoadRepositoryRom())),
@@ -419,6 +414,7 @@ internal static class EnemyTrigonometryVerification
         new(nameof(MultiviolaBehaviorVerification.VerifyMultiviolaBehavior), () => MultiviolaBehaviorVerification.VerifyMultiviolaBehavior()),
         new(nameof(PolypAnimationsVerification.VerifyPolypAnimations), () => PolypAnimationsVerification.VerifyPolypAnimations(LoadRepositoryRom())),
         new(nameof(PolypBehaviorVerification.VerifyPolypBehavior), () => PolypBehaviorVerification.VerifyPolypBehavior()),
+        new(nameof(SpeciesRandomReseedVerification.VerifySpeciesRandomReseeds), () => SpeciesRandomReseedVerification.VerifySpeciesRandomReseeds(LoadRepositoryRom())),
         new(nameof(PowampAnimationsVerification.VerifyPowampAnimations), () => PowampAnimationsVerification.VerifyPowampAnimations(LoadRepositoryRom())),
         new(nameof(PowampBehaviorVerification.VerifyPowampBehavior), () => PowampBehaviorVerification.VerifyPowampBehavior(LoadRepositoryRom())),
         new(nameof(WreckedShipGhostAnimationsVerification.VerifyWreckedShipGhostAnimations), () => WreckedShipGhostAnimationsVerification.VerifyWreckedShipGhostAnimations(LoadRepositoryRom())),
@@ -443,9 +439,10 @@ internal static class EnemyTrigonometryVerification
         new(nameof(VerifyHibashiDefinitions), () => VerifyHibashiDefinitions(LoadRepositoryRom())),
         new(nameof(BlueBrinstarFaceBlockAnimationsVerification.VerifyBlueBrinstarFaceBlockAnimations), () => BlueBrinstarFaceBlockAnimationsVerification.VerifyBlueBrinstarFaceBlockAnimations(LoadRepositoryRom())),
         new(nameof(BlueBrinstarFaceBlockBehaviorVerification.VerifyBlueBrinstarFaceBlockBehavior), () => BlueBrinstarFaceBlockBehaviorVerification.VerifyBlueBrinstarFaceBlockBehavior()),
+        new(nameof(BlueBrinstarFaceBlockGlowVerification.VerifyBlueBrinstarFaceBlockGlow), () => BlueBrinstarFaceBlockGlowVerification.VerifyBlueBrinstarFaceBlockGlow(LoadRepositoryRom())),
         new(nameof(VerifyFuneNamiheDefinitions), () => VerifyFuneNamiheDefinitions(LoadRepositoryRom())),
         new(nameof(VerifyFuneNamiheInstructionProgramDefinitions), () => VerifyFuneNamiheInstructionProgramDefinitions(LoadRepositoryRom())),
-        new(nameof(VerifyMiscDustProjectileDefinitions), () => VerifyMiscDustProjectileDefinitions(LoadRepositoryRom())),
+        new(nameof(VerifyDustExplosionProjectileDefinitions), () => VerifyDustExplosionProjectileDefinitions(LoadRepositoryRom())),
         new(nameof(VerifyHopperAnimationDefinitions), () => VerifyHopperAnimationDefinitions(LoadRepositoryRom())),
         new(nameof(HopperAnimationsVerification.VerifyHopperAnimations), () => HopperAnimationsVerification.VerifyHopperAnimations(LoadRepositoryRom())),
         new(nameof(VerifyChootPatternDefinitions), () => VerifyChootPatternDefinitions(LoadRepositoryRom())),
@@ -461,8 +458,8 @@ internal static class EnemyTrigonometryVerification
         new(nameof(VerifyYappingMawInstructionProgramDefinitions), () => VerifyYappingMawInstructionProgramDefinitions(LoadRepositoryRom())),
         new(nameof(MetroidAnimationsVerification.VerifyMetroidAnimations), () => MetroidAnimationsVerification.VerifyMetroidAnimations(LoadRepositoryRom())),
         new(nameof(MetroidBehaviorVerification.VerifyMetroidBehavior), () => MetroidBehaviorVerification.VerifyMetroidBehavior()),
-        new(nameof(VerifyNorfairRioInstructionProgramDefinitions), () => VerifyNorfairRioInstructionProgramDefinitions(LoadRepositoryRom())),
-        new(nameof(VerifyLowerNorfairRioInstructionProgramDefinitions), () => VerifyLowerNorfairRioInstructionProgramDefinitions(LoadRepositoryRom())),
+        new(nameof(VerifyGerutaInstructionProgramDefinitions), () => VerifyGerutaInstructionProgramDefinitions(LoadRepositoryRom())),
+        new(nameof(VerifyHoltzInstructionProgramDefinitions), () => VerifyHoltzInstructionProgramDefinitions(LoadRepositoryRom())),
         new(nameof(VerifyMamaTurtleInstructionProgramDefinitions), () => VerifyMamaTurtleInstructionProgramDefinitions(LoadRepositoryRom())),
         new(nameof(VerifyTourianEntranceStatueInstructionProgramDefinitions), () => VerifyTourianEntranceStatueInstructionProgramDefinitions(LoadRepositoryRom())),
         new(nameof(VerifyPhantoonPartAnimations), () => VerifyPhantoonPartAnimations(LoadRepositoryRom())),
@@ -499,12 +496,12 @@ internal static class EnemyTrigonometryVerification
         new(nameof(VerifyMotherBrainTurretDefinitions), () => VerifyMotherBrainTurretDefinitions(LoadRepositoryRom())),
         new(nameof(VerifyMotherBrainGlassShardDefinitions), () => VerifyMotherBrainGlassShardDefinitions(LoadRepositoryRom())),
         new(nameof(VerifyTourianStatueUnlockDefinitions), () => VerifyTourianStatueUnlockDefinitions(LoadRepositoryRom())),
-        new(nameof(VerifyTourianAccessPlmDefinitions), () => VerifyTourianAccessPlmDefinitions(LoadRepositoryRom())),
-        new(nameof(VerifyChozoStatuePlmDefinitions), () => VerifyChozoStatuePlmDefinitions(LoadRepositoryRom())),
-        new(nameof(VerifySamusEaterPlmDefinitions), () => VerifySamusEaterPlmDefinitions(LoadRepositoryRom())),
-        new(nameof(VerifyStationAccessPlmDefinitions), () => VerifyStationAccessPlmDefinitions(LoadRepositoryRom())),
-        new(nameof(VerifyMaridiaLargeSnailInstructionDefinitions), () => VerifyMaridiaLargeSnailInstructionDefinitions(LoadRepositoryRom())),
-        new(nameof(MaridiaLargeSnailAnimationsVerification.VerifyMaridiaLargeSnailAnimations), () => MaridiaLargeSnailAnimationsVerification.VerifyMaridiaLargeSnailAnimations(LoadRepositoryRom())),
+        new(nameof(VerifyTourianAccessObjectDefinitions), () => VerifyTourianAccessObjectDefinitions(LoadRepositoryRom())),
+        new(nameof(VerifyChozoStatueObjectDefinitions), () => VerifyChozoStatueObjectDefinitions(LoadRepositoryRom())),
+        new(nameof(VerifySamusEaterObjectDefinitions), () => VerifySamusEaterObjectDefinitions(LoadRepositoryRom())),
+        new(nameof(VerifyStationAccessObjectDefinitions), () => VerifyStationAccessObjectDefinitions(LoadRepositoryRom())),
+        new(nameof(VerifyOumInstructionDefinitions), () => VerifyOumInstructionDefinitions(LoadRepositoryRom())),
+        new(nameof(OumAnimationsVerification.VerifyOumAnimations), () => OumAnimationsVerification.VerifyOumAnimations(LoadRepositoryRom())),
         new(nameof(VerifyEtecoonInstructionProgramDefinitions), () => VerifyEtecoonInstructionProgramDefinitions(LoadRepositoryRom())),
         new(nameof(ElevatorAnimationsVerification.VerifyElevatorAnimations), () => ElevatorAnimationsVerification.VerifyElevatorAnimations(LoadRepositoryRom())),
         new(nameof(ElevatorBehaviorVerification.VerifyElevatorBehavior), () => ElevatorBehaviorVerification.VerifyElevatorBehavior()),
@@ -529,20 +526,22 @@ internal static class EnemyTrigonometryVerification
         new(nameof(VerifyEnemyVulnerabilityDefinitions), () => VerifyEnemyVulnerabilityDefinitions(LoadRepositoryRom())),
         new(nameof(VerifyDownwardGateShotBlockDefinitions), () => VerifyDownwardGateShotBlockDefinitions(LoadRepositoryRom())),
         new(nameof(VerifySpeedBoosterEscapeStageDefinitions), () => VerifySpeedBoosterEscapeStageDefinitions(LoadRepositoryRom())),
-        new(nameof(VerifyDoorClosingPlmDefinitions), () => VerifyDoorClosingPlmDefinitions(LoadRepositoryRom())),
-        new(nameof(VerifyBlueDoorPlmDrawDefinitions), () => VerifyBlueDoorPlmDrawDefinitions(LoadRepositoryRom())),
-        new(nameof(VerifyColoredDoorPlmDrawDefinitions), () => VerifyColoredDoorPlmDrawDefinitions(LoadRepositoryRom())),
-        new(nameof(VerifyGreyDoorPlmDrawDefinitions), () => VerifyGreyDoorPlmDrawDefinitions(LoadRepositoryRom())),
-        new(nameof(VerifyEyeDoorPlmDrawDefinitions), () => VerifyEyeDoorPlmDrawDefinitions(LoadRepositoryRom())),
-        new(nameof(VerifyMotherBrainGlassPlmDrawDefinitions), () => VerifyMotherBrainGlassPlmDrawDefinitions(LoadRepositoryRom())),
-        new(nameof(VerifyNoobTubePlmDrawDefinitions), () => VerifyNoobTubePlmDrawDefinitions(LoadRepositoryRom())),
+        new(nameof(VerifyDoorClosingObjectDefinitions), () => VerifyDoorClosingObjectDefinitions(LoadRepositoryRom())),
+        new(nameof(VerifyBlueDoorObjectDrawDefinitions), () => VerifyBlueDoorObjectDrawDefinitions(LoadRepositoryRom())),
+        new(nameof(VerifyColoredDoorObjectDrawDefinitions), () => VerifyColoredDoorObjectDrawDefinitions(LoadRepositoryRom())),
+        new(nameof(VerifyGreyDoorObjectDrawDefinitions), () => VerifyGreyDoorObjectDrawDefinitions(LoadRepositoryRom())),
+        new(nameof(VerifyEyeDoorObjectDrawDefinitions), () => VerifyEyeDoorObjectDrawDefinitions(LoadRepositoryRom())),
+        new(nameof(VerifyMotherBrainGlassObjectDrawDefinitions), () => VerifyMotherBrainGlassObjectDrawDefinitions(LoadRepositoryRom())),
+        new(nameof(VerifyNoobTubeObjectDrawDefinitions), () => VerifyNoobTubeObjectDrawDefinitions(LoadRepositoryRom())),
         new(nameof(VerifySamusArmCannonDefinitions), () => VerifySamusArmCannonDefinitions(LoadRepositoryRom())),
         new(nameof(VerifyEnemyDeathExplosionDefinitions), () => VerifyEnemyDeathExplosionDefinitions(LoadRepositoryRom())),
         new(nameof(VerifyEnemyProjectileDefinitions), () => VerifyEnemyProjectileDefinitions(LoadRepositoryRom())),
         new(nameof(VerifyRoomPaletteFxDefinitions), () => VerifyRoomPaletteFxDefinitions(LoadRepositoryRom())),
-        new(nameof(VerifyRoomSpriteObjectDefinitions), () => VerifyRoomSpriteObjectDefinitions(LoadRepositoryRom())),
+        new(nameof(VerifyRoomEffectActorKinds), () => VerifyRoomEffectActorKinds(LoadRepositoryRom())),
         new(nameof(VerifyCeresSteamDefinitions), () => VerifyCeresSteamDefinitions(LoadRepositoryRom())),
         new(nameof(VerifyCeresSteamAnimations), () => VerifyCeresSteamAnimations(LoadRepositoryRom())),
+        new(nameof(VerifyCeresSteamDormantWait), () => VerifyCeresSteamDormantWait()),
+        new(nameof(SuperMetroid.Verification.Areas.Ceres.CeresSteamInvulnerabilityVerification.VerifyCeresSteamInvulnerability), () => SuperMetroid.Verification.Areas.Ceres.CeresSteamInvulnerabilityVerification.VerifyCeresSteamInvulnerability()),
         new(nameof(VerifyCeresDoorAnimations), () => VerifyCeresDoorAnimations(LoadRepositoryRom())),
         new(nameof(VerifyCeresBabyAnimations), () => VerifyCeresBabyAnimations(LoadRepositoryRom())),
         new(nameof(VerifyPipeBugAnimationDefinitions), () => VerifyPipeBugAnimationDefinitions(LoadRepositoryRom())),
@@ -559,6 +558,7 @@ internal static class EnemyTrigonometryVerification
         new(nameof(VerifyEscapeEtecoonAnimations), () => VerifyEscapeEtecoonAnimations(LoadRepositoryRom())),
         new(nameof(VerifyEscapeEtecoonProgramBehavior), () => VerifyEscapeEtecoonProgramBehavior(LoadRepositoryRom())),
         new(nameof(VerifyEscapeDachoraAnimations), () => VerifyEscapeDachoraAnimations(LoadRepositoryRom())),
+        new(nameof(VerifyEscapeDachoraHighTideCountsOnLaps), () => VerifyEscapeDachoraHighTideCountsOnLaps()),
         new(nameof(VerifyZebetiteDefinitions), () => VerifyZebetiteDefinitions(LoadRepositoryRom())),
         new(nameof(VerifyMotherBrainBabyMetroidDefinitions), () => VerifyMotherBrainBabyMetroidDefinitions(LoadRepositoryRom())),
         new(nameof(VerifyYardDirectionDefinitions), () => VerifyYardDirectionDefinitions(LoadRepositoryRom())),
@@ -566,7 +566,7 @@ internal static class EnemyTrigonometryVerification
         new(nameof(VerifyBombTorizoStatueFragmentDefinitions), () => VerifyBombTorizoStatueFragmentDefinitions(LoadRepositoryRom())),
         new(nameof(VerifyTorizoRandomizedProjectileDefinitions), () => VerifyTorizoRandomizedProjectileDefinitions(LoadRepositoryRom())),
         new(nameof(VerifyBombTorizoAttackDefinitions), () => VerifyBombTorizoAttackDefinitions(LoadRepositoryRom())),
-        new(nameof(VerifyBombTorizoMovementDefinitions), () => VerifyBombTorizoMovementDefinitions(LoadRepositoryRom())),
+        new(nameof(VerifyBombTorizoMovementDefinitions), () => VerifyBombTorizoMovementDefinitions()),
         new(nameof(VerifyCrocomireRumbleDefinitions), () => VerifyCrocomireRumbleDefinitions(LoadRepositoryRom())),
         new(nameof(VerifyCrocomireBridgeFragmentDefinitions), () => VerifyCrocomireBridgeFragmentDefinitions(LoadRepositoryRom())),
         new(nameof(VerifyRoomShakeDefinitions), () => VerifyRoomShakeDefinitions(LoadRepositoryRom())),
@@ -580,6 +580,8 @@ internal static class EnemyTrigonometryVerification
         new(nameof(VerifyCompiledBoyonSpeeds), () => VerifyCompiledBoyonSpeeds(LoadRepositoryRom())),
         new(nameof(BoyonAnimationsVerification.VerifyBoyonAnimations), () => BoyonAnimationsVerification.VerifyBoyonAnimations(LoadRepositoryRom())),
         new(nameof(BoyonBehaviorVerification.VerifyBoyonBehavior), () => BoyonBehaviorVerification.VerifyBoyonBehavior()),
+        new(nameof(BoyonBehaviorVerification.VerifyBoyonArcBaseline), () => BoyonBehaviorVerification.VerifyBoyonArcBaseline(LoadRepositoryRom())),
+        new(nameof(BoyonBehaviorVerification.VerifyBoyonArcFollowsTheOriginal), () => BoyonBehaviorVerification.VerifyBoyonArcFollowsTheOriginal(LoadRepositoryRom())),
         new(nameof(SkulteraAnimationsVerification.VerifySkulteraAnimations), () => SkulteraAnimationsVerification.VerifySkulteraAnimations(LoadRepositoryRom())),
         new(nameof(SkulteraBehaviorVerification.VerifySkulteraBehavior), () => SkulteraBehaviorVerification.VerifySkulteraBehavior()),
         new(nameof(VerifyCompiledSurfaceMotion), () => VerifyCompiledSurfaceMotion(LoadRepositoryRom())),
@@ -591,8 +593,8 @@ internal static class EnemyTrigonometryVerification
         new(nameof(VerifyCompiledZoaSpeeds), () => VerifyCompiledZoaSpeeds(LoadRepositoryRom())),
         new(nameof(VerifyCompiledGrowingShutters), () => VerifyCompiledGrowingShutters(LoadRepositoryRom())),
         new(nameof(VerifyCompiledIntroEggMotion), () => VerifyCompiledIntroEggMotion(LoadRepositoryRom())),
+        new(nameof(VerifyShellFragmentFallPastCurve), () => VerifyShellFragmentFallPastCurve(LoadRepositoryRom())),
         new(nameof(VerifyCompiledPowerBombShape), () => VerifyCompiledPowerBombShape(LoadRepositoryRom())),
-        new(nameof(VerifyCompiledAbsoluteTangent), () => VerifyCompiledAbsoluteTangent(LoadRepositoryRom())),
         new(nameof(VerifyCompiledStatueWalking), () => VerifyCompiledStatueWalking(LoadRepositoryRom())),
         new(nameof(VerifyCompiledRidleyInertia), () => VerifyCompiledRidleyInertia(LoadRepositoryRom())),
         new(nameof(VerifyRidleyDeathAcceleration), () => VerifyRidleyDeathAcceleration(LoadRepositoryRom())),
@@ -651,17 +653,14 @@ internal static class EnemyTrigonometryVerification
         new(nameof(VerifyProjectileFrameBindings), () => VerifyProjectileFrameBindings(LoadRepositoryRom())),
         new(nameof(VerifyChargeFlareDefinitions), () => VerifyChargeFlareDefinitions(LoadRepositoryRom())),
         new(nameof(VerifyChargeFlarePlacement), () => VerifyChargeFlarePlacement(LoadRepositoryRom())),
+        new(nameof(VerifyGrapplePointAnimation), () => VerifyGrapplePointAnimation(LoadRepositoryRom())),
         new(nameof(VerifyProjectileVisualParts), () => VerifyProjectileVisualParts()),
         new(nameof(VerifyProjectileCompositions), () => VerifyProjectileCompositions(LoadRepositoryRom())),
         new(nameof(VerifyProjectileOrigins), () => VerifyProjectileOrigins(LoadRepositoryRom())),
         new(nameof(VerifyCompiledEnemySine), () => VerifyCompiledEnemySine()),
     ];
 
-    /// <summary>Runs the compiled enemy math and projectile suites serially in registry order.</summary>
-    internal static void VerifyCompiledEnemyTrigonometry() => RunSuitesSerially(CompiledEnemyTrigonometrySuites());
-
     /// <summary>Checks byte and unsigned sine products, phase shifts, truncation, and Sbug vectors against retail tables.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for compiled enemy sine")]
     private static void VerifyCompiledEnemySine()
     {
         var rom = LoadRepositoryRom();
@@ -674,122 +673,115 @@ internal static class EnemyTrigonometryVerification
             words[i] = rom.ReadCartridgeWord(address);
         }
 
-        var pixel = new Func<ushort, ushort, int>((angle, radius) => EnemyMath.ReadEightBitSineProduct(new SnesByteAngle(unchecked((byte)angle)), radius));
-        var fixedProduct = new Func<ushort, ushort, SnesSignedSixteenSixteen>((angle, radius) => EnemyMath.ReadEightBitSineFixedProduct(new SnesByteAngle(unchecked((byte)angle)), radius));
-        var cosine = new Func<ushort, ushort, int>((angle, radius) => EnemyMath.ReadEightBitCosineProduct(new SnesByteAngle(unchecked((byte)angle)), radius));
-        var negative = new Func<ushort, ushort, int>((angle, radius) => EnemyMath.ReadEightBitNegativeSineProduct(new SnesByteAngle(unchecked((byte)angle)), radius));
-        var fixedCosine = new Func<ushort, ushort, SnesSignedSixteenSixteen>((angle, radius) => EnemyMath.ReadEightBitCosineFixedProduct(new SnesByteAngle(unchecked((byte)angle)), radius));
-        var fixedNegative = new Func<ushort, ushort, SnesSignedSixteenSixteen>((angle, radius) => EnemyMath.ReadEightBitNegativeSineFixedProduct(new SnesByteAngle(unchecked((byte)angle)), radius));
-        var sbugSigned = new Func<byte, byte, int, SnesSignedSixteenSixteen>((angle, speed, phase) => SbugBehavior.CalculateSignedSbugComponent(new SnesByteAngle(angle), speed, phase));
-        var sbugUnsigned = new Func<byte, byte, int, SnesUnsignedSixteenSixteen>((angle, speed, phase) => SbugBehavior.CalculateUnsignedSbugMagnitude(new SnesByteAngle(angle), speed, phase));
-        var unsigned = new Func<ushort, ushort, ushort, int>((angle, magnitude, offset) => EnemyMath.ReadUnsignedSineMagnitudeProduct(new SnesByteAngle(unchecked((byte)angle)), magnitude, offset));
+        var pixel = new Func<ushort, ushort, int>((angle, radius) => EnemyMath.CircleSinePixels(new TrigonometryAngle(unchecked((byte)angle)), radius));
+        var fixedProduct = new Func<ushort, ushort, SignedSixteenSixteen>((angle, radius) => EnemyMath.CircleSine(new TrigonometryAngle(unchecked((byte)angle)), radius));
+        var cosine = new Func<ushort, ushort, int>((angle, radius) => EnemyMath.CircleCosinePixels(new TrigonometryAngle(unchecked((byte)angle)), radius));
+        var negative = new Func<ushort, ushort, int>((angle, radius) => EnemyMath.CircleNegativeSinePixels(new TrigonometryAngle(unchecked((byte)angle)), radius));
+        var fixedCosine = new Func<ushort, ushort, SignedSixteenSixteen>((angle, radius) => EnemyMath.CircleCosine(new TrigonometryAngle(unchecked((byte)angle)), radius));
+        var fixedNegative = new Func<ushort, ushort, SignedSixteenSixteen>((angle, radius) => EnemyMath.CircleNegativeSine(new TrigonometryAngle(unchecked((byte)angle)), radius));
+        var sbugSigned = new Func<byte, byte, int, SignedSixteenSixteen>((angle, speed, phase) => SbugBehavior.CalculateSignedSbugComponent(new TrigonometryAngle(angle), speed, TrigonometryAngle.Wrapped(phase)));
+        // The Sbug's forward leg moves along its heading (#2539, EnemyMath.VelocityAlong): its horizontal part is the heading's
+        // share across, the half-wave a quarter turn ahead, and its vertical part its share down, the half-wave a half turn ahead.
+        var sbugForward = new Func<byte, byte, int, SignedSixteenSixteen>((angle, speed, phase) => (phase == 64
+            ? FineUnitComponent.AcrossOf(new TrigonometryAngle(angle))
+            : FineUnitComponent.DownOf(new TrigonometryAngle(angle))).SpeedAt(speed));
+        var unsigned = new Func<ushort, ushort, ushort, int>((angle, magnitude, offset) => unchecked((int)UnsignedSixteenSixteen.ShareOfWholePixels(magnitude,
+            Trigonometry.UnsignedHalfWave(new TrigonometryAngle(unchecked((byte)angle)).TurnedBySteps(offset).StepsIntoHalfTurn)).RawValue));
 
         int ExpectedPixel(int angle, int radius)
         {
             angle &= 255;
-            int magnitude = SnesEightEight.Multiply(bytes[angle & 127], unchecked((byte)radius));
+            int magnitude = EightEightOracle.Multiply(bytes[angle & 127], unchecked((byte)radius));
             return angle < 128 ? magnitude : -magnitude;
         }
-        for (int angle = 0; angle < 256; angle++)
-        for (int radius = 0; radius < 256; radius++)
+        // Each angle's radii run on one worker; every function swept is pure.
+        ParallelSweep.For(0, 256, angle =>
         {
-            // Poison high bytes to prove native byte truncation remains in the
-            // production helpers. The fractional negation deliberately has no carry.
-            ushort a = (ushort)(0xff00 | angle), r = (ushort)(0xab00 | radius);
-            int product = bytes[angle & 127] * radius;
-            var expected = SnesSignedSixteenSixteen.FromParts((short)(angle < 128 ? SnesEightEight.WholeOf(product) : -SnesEightEight.WholeOf(product)),
-                unchecked((ushort)(angle < 128 ? SnesSixteenSixteen.FromEightEight(product) : -SnesSixteenSixteen.FromEightEight(product))));
-            if (pixel(a, r) != ExpectedPixel(angle, radius) || fixedProduct(a, r) != expected ||
-                cosine(a, r) != ExpectedPixel(angle + 64, radius) || negative(a, r) != ExpectedPixel(angle + 128, radius))
-                throw new InvalidDataException($"Compiled byte sine result differs at angle={angle}, radius={radius}.");
-            foreach (int phase in new[] { 64, 128 })
+            for (int radius = 0; radius < 256; radius++)
             {
-                int shiftedAngle = unchecked((byte)(angle + phase));
-                int shiftedProduct = bytes[shiftedAngle & 127] * radius;
-                short whole = (short)(shiftedAngle < 128 ? SnesEightEight.WholeOf(shiftedProduct) : -SnesEightEight.WholeOf(shiftedProduct));
-                ushort fraction = unchecked((ushort)(shiftedAngle < 128 ? SnesSixteenSixteen.FromEightEight(shiftedProduct) : -SnesSixteenSixteen.FromEightEight(shiftedProduct)));
-                var fixedActual = phase == 64 ? fixedCosine(a, r) : fixedNegative(a, r);
-                var signedActual = sbugSigned((byte)angle, (byte)radius, phase);
-                var unsignedActual = sbugUnsigned((byte)angle, (byte)radius, phase);
-                uint magnitude = words[shiftedAngle & 127] * (uint)radius;
-                if (fixedActual != SnesSignedSixteenSixteen.FromParts(whole, fraction) || signedActual != SnesSignedSixteenSixteen.FromParts(whole, fraction) ||
-                    unsignedActual.RawValue != magnitude)
-                    throw new InvalidDataException($"Compiled vector differs at angle={angle}, radius={radius}, phase={phase}.");
+                // Poison high bytes to prove native byte truncation remains in the
+                // production helpers. The fractional negation deliberately has no carry.
+                ushort a = (ushort)(0xff00 | angle), r = (ushort)(0xab00 | radius);
+                int product = bytes[angle & 127] * radius;
+                var expected = SignedSixteenSixteen.FromParts((short)(angle < 128 ? EightEightOracle.WholeOf(product) : -EightEightOracle.WholeOf(product)),
+                    unchecked((ushort)(angle < 128 ? EightEightOracle.ToSixteenSixteen(product) : -EightEightOracle.ToSixteenSixteen(product))));
+                if (pixel(a, r) != ExpectedPixel(angle, radius) || fixedProduct(a, r) != expected ||
+                    cosine(a, r) != ExpectedPixel(angle + 64, radius) || negative(a, r) != ExpectedPixel(angle + 128, radius))
+                    throw new InvalidDataException($"Compiled byte sine result differs at angle={angle}, radius={radius}.");
+                foreach (int phase in new[] { 64, 128 })
+                {
+                    int shiftedAngle = unchecked((byte)(angle + phase));
+                    int shiftedProduct = bytes[shiftedAngle & 127] * radius;
+                    short whole = (short)(shiftedAngle < 128 ? EightEightOracle.WholeOf(shiftedProduct) : -EightEightOracle.WholeOf(shiftedProduct));
+                    ushort fraction = unchecked((ushort)(shiftedAngle < 128 ? EightEightOracle.ToSixteenSixteen(shiftedProduct) : -EightEightOracle.ToSixteenSixteen(shiftedProduct)));
+                    var fixedActual = phase == 64 ? fixedCosine(a, r) : fixedNegative(a, r);
+                    var signedActual = sbugSigned((byte)angle, (byte)radius, phase);
+                    var forwardActual = sbugForward((byte)angle, (byte)radius, phase);
+                    int magnitude = words[shiftedAngle & 127] * radius;
+                    if (fixedActual != SignedSixteenSixteen.FromParts(whole, fraction) || signedActual != SignedSixteenSixteen.FromParts(whole, fraction) ||
+                        forwardActual.RawValue != (shiftedAngle < 128 ? magnitude : -magnitude))
+                        throw new InvalidDataException($"Compiled vector differs at angle={angle}, radius={radius}, phase={phase}.");
+                }
             }
-        }
-        for (int index = 0; index < 128; index++)
-        for (int magnitude = 0; magnitude <= ushort.MaxValue; magnitude++)
+        });
+        ParallelSweep.For(0, 128, index =>
         {
-            int expected = unchecked((int)((uint)words[index] * magnitude));
-            if (unsigned((ushort)(0xff80 | index), (ushort)magnitude, 128) != expected ||
-                unsigned((ushort)(0xffc0 + index), (ushort)magnitude, 64) != expected)
-                throw new InvalidDataException($"Compiled unsigned sine differs at index={index}, magnitude={magnitude}.");
-        }
+            for (int magnitude = 0; magnitude <= ushort.MaxValue; magnitude++)
+            {
+                int expected = unchecked((int)((uint)words[index] * magnitude));
+                if (unsigned((ushort)(0xff80 | index), (ushort)magnitude, 128) != expected ||
+                    unsigned((ushort)(0xffc0 + index), (ushort)magnitude, 64) != expected)
+                    throw new InvalidDataException($"Compiled unsigned sine differs at index={index}, magnitude={magnitude}.");
+            }
+        });
         Console.WriteLine("Compiled enemy sine: 256 exact samples, 65,536 byte inputs including both Sbug vector phases, and 8,388,608 unsigned products (two wrapped offsets) pass without any production bus dependency.");
     }
 
-    /// <summary>Checks signed sine and cinematic samples, then every tide phase and option combination against retail words.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for compiled signed trigonometry")]
-    internal static void VerifyCompiledSignedTrigonometry(SuperMetroidAddressSpace rom, bool definitionsOnly = false)
+    /// <summary>Checks signed sine samples, then every tide phase and option combination against retail words.</summary>
+    internal static void VerifyCompiledSignedTrigonometry(CartridgeImportAddressSpace rom, bool definitionsOnly = false)
     {
         short Reference(int index)
         {
             int address = EnemyMathReferenceData.SignedNegativeCosine + index * 2;
-            return unchecked((short)CartridgeImportSource.Require(rom).ReadCartridgeWord(address));
+            return unchecked((short)rom.ReadCartridgeWord(address));
         }
-        Func<byte, short>[] cinematicReaders =
-            [Mode7RotationMatrix.ReadSine, EndingCreditsPresentation.ReadSine];
+        // The cartridge's 320 words are the negative cosine, the sine a quarter turn back, for the first quarter turn
+        // of angles, then the sine for every angle: each word is the sine a quarter turn behind its place.
         for (int index = 0; index < 320; index++)
         {
-            short expected = Reference(index);
-            AssertEqual(expected, EnemyTrigonometryTables.SignedNegativeCosineWord(index), "all 320 native prefix/full-wave words");
-            if (index >= 64)
-            {
-                byte angle = (byte)(index - 64);
-                AssertEqual(expected, EnemyTrigonometryTables.SignedSine(new SnesByteAngle(angle)), "all signed sine quadrants match cartridge");
-                foreach (var reader in cinematicReaders)
-                    AssertEqual(expected, reader(angle), "cinematic matrix sample matches cartridge without bus");
-            }
+            AssertEqual(Reference(index), Trigonometry.SignedSine(TrigonometryAngle.Wrapped(index) - TrigonometryAngle.QuarterTurn),
+                "all 320 native negative-cosine and sine words");
         }
-        foreach (int invalid in new[] { -1, 320, int.MinValue, int.MaxValue })
-        {
-            bool rejected = false;
-            try { _ = EnemyTrigonometryTables.SignedNegativeCosineWord(invalid); }
-            catch (ArgumentOutOfRangeException) { rejected = true; }
-            AssertTrue(rejected, "signed table does not silently wrap invalid prefix indexes");
-        }
-        Console.WriteLine("Compiled signed sine: all 320 native words and three cinematic readers match, including +/-256 peaks and prefix bounds.");
+        Console.WriteLine("Compiled signed sine: all 320 native words match, including +/-256 peaks.");
         if (definitionsOnly) return;
-        var tideSession = new RoomFxSession();
-        var tide = new RoomLayer3FxState(tideSession);
-        var step = new Action(tide.StepLiquidTide);
-        foreach (RoomLiquidOptions option in new[] { RoomLiquidOptions.None, RoomLiquidOptions.LargeTide,
-            RoomLiquidOptions.SmallTide, RoomLiquidOptions.SmallTide | RoomLiquidOptions.LargeTide })
+        var tide = global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Fx.RoomFxOverlayState>([typeof(global::SuperMetroid.Core.Audio.GameplaySoundRequests)], new object?[] { SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone() });
+        Action step = tide.StepTideForCheck;
+        // The import decides the small tide's precedence over the large one (#1695); each liquid holds one tide.
+        foreach (LiquidTide option in Enum.GetValues<LiquidTide>())
         {
-            tide.LiquidOptions = option;
+            var liquid = new RoomWater(option, SurfaceDrift: false, BackgroundWave: false, IgnoresSurfaceUntilEnabled: false);
             for (int phase = 0; phase <= ushort.MaxValue; phase++)
             {
-                tide.TidePhase = (ushort)phase;
-                tide.TideFixedOffset = 12345;
+                tide.SetTideForCheck(liquid, RotationAngleConstants.FromRaw(phase), SignedSixteenSixteen.FromParts(0, 12345));
                 step();
-                short sample = Reference(SnesAngle.FromRaw(unchecked((ushort)phase)).TableIndex);
-                bool small = (option & RoomLiquidOptions.SmallTide) != 0;
-                bool still = option == RoomLiquidOptions.None;
+                short sample = Reference(RotationAngleConstants.FromRaw(unchecked((ushort)phase)).ToTrigonometryAngle().RawValue);
+                bool small = option == LiquidTide.Small;
+                bool still = option == LiquidTide.None;
                 int scale = still ? 0 : small ? 8 : 32;
                 int delta = still ? 0 : small ? (sample >= 0 ? 288 : 192) : (sample >= 0 ? 224 : 128);
-                if (tide.TideFixedOffset != SnesSixteenSixteen.FromEightEight(sample * scale) ||
-                    tide.TidePhase != unchecked((ushort)(phase + delta)))
+                if (tide.TideOffset.RawValue != EightEightOracle.ToSixteenSixteen(sample * scale) ||
+                    tide.TidePhase.RawValue != unchecked((ushort)(phase + delta)))
                     throw new InvalidDataException($"Native tide differs at options={option}, phase={phase:X4}.");
             }
         }
-        Console.WriteLine("Compiled tide: all 65,536 phases in four option combinations preserve exact offset, phase advance and small-tide precedence without a bus.");
+        Console.WriteLine("Compiled tide: all 65,536 phases of each tide preserve exact offset and phase advance without a bus.");
     }
 
-    /// <summary>Runs the registered compiled enemy trigonometry family.</summary>
+    /// <summary>Runs the registered compiled enemy trigonometry family, each part a suite of its own, in registry order.</summary>
     [VerificationCommand("--compiled-enemy-sine")]
     internal static int CompiledEnemySineCommand()
     {
-        Suite(nameof(VerifyCompiledEnemyTrigonometry), () => VerifyCompiledEnemyTrigonometry());
+        RunSuitesSerially(CompiledEnemyTrigonometrySuites());
         return 0;
     }
 

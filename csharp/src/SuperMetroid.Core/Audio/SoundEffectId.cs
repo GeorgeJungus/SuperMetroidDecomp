@@ -1,51 +1,75 @@
 namespace SuperMetroid.Core.Audio;
 
 /// <summary>
-/// Lossless identity of one cartridge sound effect, including the library in which its
-/// byte-sized sequence number is meaningful.
+/// One sound effect the game plays: a member of <see cref="SamusSound"/>, <see cref="EnemySound"/> or
+/// <see cref="RoomSound"/>, together with the library whose queue plays it.
 /// </summary>
 /// <remarks>
-/// Sound numbers are not global: for example, <c>$02</c> in library one is unrelated to
-/// <c>$02</c> in library two. Keeping both fields in one value prevents APIs from swapping
-/// their order or accidentally comparing IDs that belong to different SPC queues. Unknown
-/// cartridge sequence numbers remain representable because the numeric component is not an
-/// enum.
+/// The library is part of the identity because it decides which queue a request waits in and which sounds interrupt one
+/// another. Each library's sounds convert implicitly, so a request names the sound itself. The identity holds no number:
+/// the import pipeline alone maps a sound to the installed sound effect it requests. The identity is a closed choice of
+/// the three libraries' sounds (#2554), so every identity names one library's sound.
 /// </remarks>
-public readonly record struct SoundEffectId
+public abstract record SoundEffectId
 {
-    /// <summary>Creates a library-qualified sound effect identity.</summary>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="value"/> is outside 0 through 255.</exception>
-    public SoundEffectId(SoundEffectLibrary library, int value)
-    {
-        // Enum casts can forge undefined values, so validate at construction even though
-        // ordinary callers use one of the three named enum members.
-        _ = SoundEffectLibraries.ToQueueIndex(library);
-        Library = library;
-        Value = Ensure.BetweenInclusive(0, byte.MaxValue, value);
-    }
+    /// <summary>Only the three libraries' sounds below exist.</summary>
+    private SoundEffectId() { }
 
-    /// <summary>The exclusive cartridge SFX library containing this sequence.</summary>
-    public SoundEffectLibrary Library { get; }
-
-    /// <summary>The library-relative request number, 0 through 255, written to the corresponding SPC input port.</summary>
-    public int Value { get; }
+    /// <summary>The library whose queue plays the sound.</summary>
+    public abstract SoundEffectLibrary Library { get; }
 
     /// <summary>
-    /// Preserves a cartridge value after proving that it is a valid byte-sized SPC sequence
-    /// number. Accepting the decoded word keeps ROM instruction interpreters free of
-    /// scattered casts while still accepting byte-valued dynamic data and numeric literals.
+    /// The sound's installed key (#2520): its library's name, a dot and the sound's own key, as the clip index keys each
+    /// sound.
     /// </summary>
-    public static SoundEffectId FromCartridge(SoundEffectLibrary library, ushort value)
-    {
-        if (value > byte.MaxValue)
-        {
-            throw new InvalidDataException(
-                $"Sound effect ${value:X4} for {library} does not fit the cartridge's byte-sized SPC request port.");
-        }
+    [InstalledKey]
+    internal abstract string Key { get; }
 
-        return new SoundEffectId(library, unchecked((byte)value));
-    }
+    /// <summary>A sound of Samus's library.</summary>
+    public static implicit operator SoundEffectId(SamusSound sound) => new OfSamus(sound);
+
+    /// <summary>A sound of the enemies' library.</summary>
+    public static implicit operator SoundEffectId(EnemySound sound) => new OfEnemies(sound);
+
+    /// <summary>A sound of the room's library.</summary>
+    public static implicit operator SoundEffectId(RoomSound sound) => new OfRoom(sound);
 
     /// <inheritdoc />
-    public override string ToString() => $"{Library}:${Value:X2}";
+    public sealed override string ToString() => Key;
+
+    /// <summary>A sound of Samus's library.</summary>
+    /// <param name="Sound">Samus's sound.</param>
+    public sealed record OfSamus(SamusSound Sound) : SoundEffectId
+    {
+        /// <inheritdoc />
+        public override SoundEffectLibrary Library => SoundEffectLibrary.Samus;
+
+        /// <inheritdoc />
+        [InstalledKey]
+        internal override string Key => "SamusSound." + SamusSoundKeys.Installed.Of(Sound);
+    }
+
+    /// <summary>A sound of the enemies' library.</summary>
+    /// <param name="Sound">The enemies' sound.</param>
+    public sealed record OfEnemies(EnemySound Sound) : SoundEffectId
+    {
+        /// <inheritdoc />
+        public override SoundEffectLibrary Library => SoundEffectLibrary.Enemies;
+
+        /// <inheritdoc />
+        [InstalledKey]
+        internal override string Key => "EnemySound." + EnemySoundKeys.Installed.Of(Sound);
+    }
+
+    /// <summary>A sound of the room's library.</summary>
+    /// <param name="Sound">The room's sound.</param>
+    public sealed record OfRoom(RoomSound Sound) : SoundEffectId
+    {
+        /// <inheritdoc />
+        public override SoundEffectLibrary Library => SoundEffectLibrary.Room;
+
+        /// <inheritdoc />
+        [InstalledKey]
+        internal override string Key => "RoomSound." + RoomSoundKeys.Installed.Of(Sound);
+    }
 }

@@ -1,3 +1,5 @@
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.AssetExtraction.Enemies.Callbacks;
 using SuperMetroid.Verification.Samus.Projectiles;
 using System.Text.RegularExpressions;
 using SuperMetroid.Core.Hardware;
@@ -11,15 +13,16 @@ using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.World;
+using SuperMetroid.Core.Progression;
+using SuperMetroid.Verification.Harness;
 
 namespace SuperMetroid.Verification.Enemies;
 
-/// <summary>Checks bank-qualified enemy touch and shot no-op callback identities against pinned cartridge data.</summary>
+/// <summary>Checks that the import decodes every enemy touch and shot callback that returns at once to the ignoring reaction.</summary>
 internal static class ShotCallbackDefinitionsVerification
 {
     /// <summary>Inventories callback pointers in enemy headers and hitboxes, then checks classification and combat admission.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for shot callback definitions")]
-    internal static void VerifyShotCallbackDefinitions(SuperMetroidAddressSpace rom)
+    internal static void VerifyShotCallbackDefinitions(CartridgeImportAddressSpace rom)
     {
         var shotCallbacks = new HashSet<int>();
         var touchCallbacks = new HashSet<int>();
@@ -31,8 +34,8 @@ internal static class ShotCallbackDefinitionsVerification
             if (!match.Success) continue;
             int address = Convert.ToInt32(match.Groups[1].Value, 16);
             int bank = rom.ReadCartridgeByte(address + 12) << 16;
-            touchCallbacks.Add(bank | CartridgeImportSource.Require(rom).ReadCartridgeWord((address + 48)));
-            shotCallbacks.Add(bank | CartridgeImportSource.Require(rom).ReadCartridgeWord((address + 50)));
+            touchCallbacks.Add(bank | rom.ReadCartridgeWord((address + 48)));
+            shotCallbacks.Add(bank | rom.ReadCartridgeWord((address + 50)));
             headers++;
         }
         foreach (string file in Directory.EnumerateFiles(disassemblySource, "bank_*.asm"))
@@ -48,14 +51,14 @@ internal static class ShotCallbackDefinitionsVerification
                 if (!pending || !match.Success) continue;
                 pending = false;
                 int address = Convert.ToInt32(match.Groups[1].Value, 16);
-                int count = CartridgeImportSource.Require(rom).ReadCartridgeWord(address);
+                int count = rom.ReadCartridgeWord(address);
                 AssertTrue(count < 100, "native hitbox inventory count sanity");
                 lists++;
                 for (int box = 0; box < count; box++)
                 {
                     int hitbox = address + 2 + box * 12;
-                    touchCallbacks.Add((SnesAddressMath.BankBase(address)) | CartridgeImportSource.Require(rom).ReadCartridgeWord((hitbox + 8)));
-                    shotCallbacks.Add((SnesAddressMath.BankBase(address)) | CartridgeImportSource.Require(rom).ReadCartridgeWord((hitbox + 10)));
+                    touchCallbacks.Add((SnesAddressMath.BankBase(address)) | rom.ReadCartridgeWord((hitbox + 8)));
+                    shotCallbacks.Add((SnesAddressMath.BankBase(address)) | rom.ReadCartridgeWord((hitbox + 10)));
                     boxes++;
                 }
             }
@@ -74,24 +77,34 @@ internal static class ShotCallbackDefinitionsVerification
             .ToHashSet();
         AssertEqual(12, expectedShotNoOps.Count, "native literal shot no-op count");
         AssertEqual(15, expectedTouchNoOps.Count, "native literal touch no-op count");
+        // A word naming one of the engine's two shared returns ignores the contact in every enemy bank; every other
+        // ignoring reaction is one of the inventoried literal returns.
         var classifyShot = new Func<byte, ushort, bool>((bank, pointer) =>
-            EnemyCollision.IsLiteralNoOpShotAi(bank, EnemyInteractionCallbacks.TryDecode(bank, pointer)));
+            EnemyInteractionCallbacks.NamesIgnoringShot(bank, pointer));
+        var classifyTouch = new Func<byte, ushort, bool>((bank, pointer) =>
+            EnemyInteractionCallbacks.NamesIgnoringTouch(bank, pointer));
         foreach (int address in shotCallbacks)
-            AssertEqual(expectedShotNoOps.Contains(address), classifyShot(SnesLittleEndian.BankByte(address), (ushort)address), "real shot classifier native parity");
-        for (int bank = 0; bank <= 255; bank++)
-        for (int pointer = 0; pointer <= 65535; pointer++)
+            AssertEqual(expectedShotNoOps.Contains(address) || IsEngineReturn((ushort)address),
+                classifyShot(SnesLittleEndianConstants.BankByte(address), (ushort)address), "real shot classifier native parity");
+        // Every bank/pointer pair: the classifiers read only frozen catalogs and the expected sets are only read, so each
+        // bank's sweep runs on its own worker (#1532).
+        ParallelSweep.For(0, 256, bank =>
         {
-            int address = ((int)new SnesAddress(checked((byte)bank), checked((ushort)pointer)));
-            AssertEqual(expectedShotNoOps.Contains(address),
-                classifyShot((byte)bank, (ushort)pointer),
-                "bank-qualified shot identity");
-            AssertEqual(expectedTouchNoOps.Contains(address),
-                EnemyTouchCallbackDefinitions.IsLiteralNoOp((byte)bank, (ushort)pointer),
-                "bank-qualified touch identity");
-        }
-        var shortcut = new Func<ushort, bool>(pointer =>
-            EnemyCollision.IsCanonicalMultiboxNoOpAi(EnemyInteractionCallbacks.TryDecode(0xa7, pointer)));
-        AssertTrue(!shortcut(0x94b5) && shortcut(0x804b) && shortcut(0x804c), "Kraid private RTL is not a canonical multibox shortcut");
+            for (int pointer = 0; pointer <= 65535; pointer++)
+            {
+                int address = ((int)new SnesAddress(checked((byte)bank), checked((ushort)pointer)));
+                AssertEqual(expectedShotNoOps.Contains(address) || IsEngineReturn((ushort)pointer),
+                    classifyShot((byte)bank, (ushort)pointer),
+                    "bank-qualified shot identity");
+                AssertEqual(expectedTouchNoOps.Contains(address) || IsEngineReturn((ushort)pointer),
+                    classifyTouch((byte)bank, (ushort)pointer),
+                    "bank-qualified touch identity");
+            }
+        });
+        AssertTrue(EnemyInteractionCallbacks.HitboxScan(0x94b5) == EnemyHitboxScan.Scanned &&
+            EnemyInteractionCallbacks.HitboxScan(0x804b) == EnemyHitboxScan.Withheld &&
+            EnemyInteractionCallbacks.HitboxScan(0x804c) == EnemyHitboxScan.Withheld,
+            "Kraid's private return still lets the hitboxes decide; only the engine's shared returns withhold them");
         Suite(nameof(VerifyLiteralNoOpCombatAdmission), () => VerifyLiteralNoOpCombatAdmission(rom, expectedTouchNoOps, expectedShotNoOps));
         Console.WriteLine(
             "Combat callback inventory: 163 headers, 221 lists, 309 hitboxes, 71 touch " +
@@ -101,7 +114,7 @@ internal static class ShotCallbackDefinitionsVerification
 
     /// <summary>Checks that real touch and projectile collision paths accept literal RTL callbacks without opcode reads.</summary>
     private static void VerifyLiteralNoOpCombatAdmission(
-        SuperMetroidAddressSpace rom,
+        CartridgeImportAddressSpace rom,
         HashSet<int> touchNoOps,
         HashSet<int> shotNoOps)
     {
@@ -110,22 +123,23 @@ internal static class ShotCallbackDefinitionsVerification
         foreach (int callback in touchNoOps)
         {
             var guard = NewEnemyCallbackOpcodeReadGuard(rom, forbidden);
-            (RoomEnemySystem enemies, RoomEnemySlot enemy) =
+            (RoomEnemySystem enemies, RoomEnemyPlace enemy) =
                 CreateLiteralNoOpCombatSystem();
-            enemy.Bind(enemy.EnemyDefinitionPointer, default(RoomEnemyDefinition) with
+            byte touchBank = SnesLittleEndianConstants.BankByte(callback);
+            ushort touchWord = unchecked((ushort)callback);
+            enemy.Bind(enemy.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank with
             {
-                Bank = (byte)(callback >> 16),
-                TouchAiPointer = unchecked((ushort)callback),
+                Touch = EnemyInteractionCallbacks.DecodeTouch(touchBank, touchWord, EnemyDefinitionFixtures.Blank.Touch),
             });
-            var samus = new SamusState
+            ((List<RoomEnemyOccupant>)enemies.ProcessingWindow.InteractiveEnemies).Add(enemy.HeldOccupant());
+            var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
             {
                 Pose = SamusPoseId.FacingRightNormalPose,
                 Health = 99,
                 Position = FixedPosition<RoomPixels>.FromWhole(enemy.Position.Whole),
             };
 
-            AssertTrue(enemies.Collision.ResolveOrdinarySamusContact(samus, 0),
-                $"literal touch no-op ${callback:X6} is admitted by production collision");
+            enemies.Collision.ResolveOrdinarySamusContact(samus, RoomEnemyFrameFixtures.StandalonePseudoScrew(), 0, RoomEnemyFrameFixtures.OpenRoom(new(64, 64)), enemy.HeldOccupant(), Position16<RoomPixels>.Zero);
             AssertEqual(99, samus.Health,
                 $"literal touch no-op ${callback:X6} does not damage Samus");
             AssertEqual(0, guard.ForbiddenReadAttempts,
@@ -135,45 +149,46 @@ internal static class ShotCallbackDefinitionsVerification
         foreach (int callback in shotNoOps)
         {
             var guard = NewEnemyCallbackOpcodeReadGuard(rom, forbidden);
-            (RoomEnemySystem enemies, RoomEnemySlot enemy) =
+            (RoomEnemySystem enemies, RoomEnemyPlace enemy) =
                 CreateLiteralNoOpCombatSystem();
-            enemy.Bind(enemy.EnemyDefinitionPointer, default(RoomEnemyDefinition) with
+            byte shotBank = SnesLittleEndianConstants.BankByte(callback);
+            ushort shotWord = unchecked((ushort)callback);
+            enemy.Bind(enemy.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank with
             {
-                Bank = (byte)(callback >> 16),
-                ShotAiPointer = unchecked((ushort)callback),
+                Shot = EnemyInteractionCallbacks.DecodeShot(shotBank, shotWord, EnemyDefinitionFixtures.Blank.Shot),
             });
-            var projectiles = new SamusProjectileSystem(new BeamChargeState(), SamusProjectileResidue.None);
-            SamusProjectileSlot projectile = projectiles.Slots[0];
-            projectile.Type = 0x8000;
-            projectile.Damage = 20;
-            projectile.Direction = 2;
-            projectile.Position = projectile.Position.WithWhole(enemy.Position.Whole);
-            projectile.Radius = new(4, 4);
-            projectile.Cursor = ProjectileFixtureCursors.Active;
-            projectile.InstructionTimer = NativeCountdown.Start(1);
+            ((List<RoomEnemyOccupant>)enemies.ProcessingWindow.InteractiveEnemies).Add(enemy.HeldOccupant());
+            var projectiles = new SamusProjectileSystem(GameplayAudioRequests.Standalone(), new BeamChargeState(), InstalledFixtures.SamusOverreads, new LeftBeamStartFromLastShot(SamusProjectileSystem.PlaceCount), new SamusShotCount(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork(), new global::SuperMetroid.Core.Fx.RoomEarthquake());
+            SamusProjectile projectile = projectiles.Shots[0];
+            projectile.Occupy(SamusProjectileType.Beam(SamusBeamCombination.Power, charged: false), 20);
+            projectile.HeldShot().Direction = SamusProjectileDirection.Right;
+            projectile.HeldShot().Position = projectile.Position.WithWhole(enemy.Position.Whole);
+            projectile.HeldShot().Radius = new(4, 4);
+            projectile.HeldShot().Animation = ProjectileFixturePlaybacks.Active();
 
-            AssertEqual(1, enemies.Collision.ResolveOrdinaryProjectileHits(
+            enemies.ResolveShotsOnInteractiveEnemies(
                     projectiles,
-                    new SamusBombProjectileSystem()),
-                $"literal shot no-op ${callback:X6} is admitted by production collision");
+                    new SamusBombProjectileSystem(GameplayAudioRequests.Standalone(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()), SuperMetroid.Core.Progression.AreaId.Crateria, RoomEnemyFrameFixtures.StandaloneSamus());
+            AssertTrue(projectile.IsSpent, $"literal shot no-op ${callback:X6} is admitted by production collision: the shot is spent");
             AssertEqual(0, guard.ForbiddenReadAttempts,
                 $"literal shot no-op ${callback:X6} requires no executable read");
         }
 
         static CreateLiteralNoOpCombatSystemResult CreateLiteralNoOpCombatSystem()
         {
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-            var interactive = (List<int>)enemies.ProcessingWindow.InteractiveEnemyIndexes;
-            RoomEnemySlot enemy = enemies.SlotTable.Slots[0];
-            interactive.Add(enemy.NativeIndex);
-            enemy.Bind((EnemyDefinitionId)0x1234, enemy.Definition);
-            enemy.Frame = EnemyFrameId.SkulteraSwimLeft0;
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+            RoomEnemyPlace enemy = enemies.Places.InUpdateOrder[0];
+            enemy.Bind(EnemyPlaceFixtures.StandIn, enemy.KeptDefinition);
+            enemy.Frame = EnemyFrameId.SkulteraSwimmingLeftTailStraight;
             enemy.Position = enemy.Position.WithWhole(new(0x0100, 0x0100));
             enemy.Radius = new(8, 8);
             enemy.Health = 100;
             return new CreateLiteralNoOpCombatSystemResult(enemies, enemy);
         }
     }
+
+    /// <summary>Whether a callback word names one of the engine's two shared returns, which every enemy bank repeats.</summary>
+    private static bool IsEngineReturn(ushort pointer) => pointer is 0x804b or 0x804c;
 
     /// <summary>Forbids cartridge reads at callback addresses identified as literal RTL routines.</summary>
     private static CartridgeReadGuard NewEnemyCallbackOpcodeReadGuard(ISnesAddressSpace source, HashSet<int> forbidden) =>

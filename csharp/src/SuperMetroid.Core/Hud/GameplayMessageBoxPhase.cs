@@ -1,22 +1,22 @@
 namespace SuperMetroid.Core.Hud;
 
-/// <summary>Coroutine phase for <see cref="GameplayMessageBoxState"/>.</summary>
-public enum GameplayMessageBoxPhase : byte
+/// <summary>The stage a <see cref="GameplayMessageBoxState"/> is in.</summary>
+public enum GameplayMessageBoxPhase
 {
-    /// <summary>No message owns gameplay or the BG3 window; after restoration, any completed save-confirmation result remains available for consumption by the suspended caller.</summary>
+    /// <summary>No message owns gameplay or the message window; after restoration, any completed save-confirmation result remains available to the save station that asked for it.</summary>
     Inactive,
-    /// <summary>$85:844C Open_MessageBox: publish scanline-window radii from zero through 24 pixels in two-pixel steps while gameplay remains suspended.</summary>
+    /// <summary>The window opens: its radius grows from none to the fully open window's a step at a time while gameplay remains suspended.</summary>
     Opening,
-    /// <summary>Fully opened ordinary message's mandatory authored wait: 360 updates for item descriptions or ten for station completion notices, without controller inspection.</summary>
+    /// <summary>Fully opened ordinary message's mandatory authored wait, long for item descriptions and short for station completion notices, without controller inspection.</summary>
     MinimumDisplay,
-    /// <summary>Fully opened input wait: ordinary messages dismiss on any held button, while save confirmation polls newly pressed A/B and left/right/select at its native read cadence.</summary>
+    /// <summary>Fully opened input wait: ordinary messages dismiss on any held button, while save confirmation polls newly pressed A/B and left/right/select at its read cadence (<see cref="SaveChoiceInputCadence"/>).</summary>
     AwaitingInput,
-    /// <summary>$85:8589 Close_MessageBox: contract the window through radius zero before PPU restoration, or before the accepted gunship-save sound/completion sequence.</summary>
+    /// <summary>The window closes through radius zero before the screen is restored, or before the accepted gunship save's sound and completion notice.</summary>
     Closing,
-    /// <summary>The gunship's $85:8119 sound wait before SAVE COMPLETED.</summary>
+    /// <summary>The gunship's saving-sound wait before SAVE COMPLETED.</summary>
     GunshipSavingSound,
-    /// <summary>Lag frames before Open_MessageBox: PPU, tilemap and HDMA setup.</summary>
-    Preparing,
-    /// <summary>Lag frames after Close_MessageBox: tilemap clear and PPU restore.</summary>
-    Restoring,
+    /// <summary>Gameplay stays paused before the window opens, with nothing of the box showing yet (<see cref="MessageBoxPauses"/>).</summary>
+    PausedBeforeOpening,
+    /// <summary>Gameplay stays paused after the window has closed, before it resumes (<see cref="MessageBoxPauses"/>).</summary>
+    PausedAfterClosing,
 }

@@ -1,24 +1,21 @@
 namespace SuperMetroid.Core.Enemies.Platforms;
 
-/// <summary>Animation selection for the Tripper and Kamer platforms.</summary>
+/// <summary>Animation selection for the Tripper and suspensor platforms.</summary>
 internal static class PlatformAnimationDefinitions
 {
     /// <summary>
-    /// Program choice at $A3:9E47-9EBA, called by the zero/nonzero direction branches at $A3:9ECB and $A3:9EF1.
-    /// Initialization uses the still cases. Every nonzero direction word selects the right-moving program.
+    /// Animation choice for each platform pose; initialization uses the still art. The suspensor platform looks the same moving or
+    /// still, so only its heading chooses its animation (#1842).
     /// </summary>
-    internal static PlatformProgram SelectProgram(bool isKamer, Axis axis, PlatformHorizontalMovement direction)
+    internal static readonly Dictionary<PlatformPose, PlatformSegment> Animations = new()
     {
-        bool moving = axis == Axis.Vertical;
-        bool left = direction == PlatformHorizontalMovement.Left;
-        if (isKamer)
-        {
-            return moving
-                ? left ? PlatformProgram.KamerMovingLeft : PlatformProgram.KamerMovingRight
-                : left ? PlatformProgram.KamerStillLeft : PlatformProgram.KamerStillRight;
-        }
-        return moving
-            ? left ? PlatformProgram.TripperMovingLeft : PlatformProgram.TripperMovingRight
-            : left ? PlatformProgram.TripperStillMovingLeft : PlatformProgram.TripperStillMovingRight;
-    }
+        [new(PlatformKind.SuspensorPlatform, PlatformVerticalArt.Moving, HorizontalDirection.Left)] = PlatformSegment.SuspensorPlatformHeadingLeft,
+        [new(PlatformKind.SuspensorPlatform, PlatformVerticalArt.Moving, HorizontalDirection.Right)] = PlatformSegment.SuspensorPlatformHeadingRight,
+        [new(PlatformKind.SuspensorPlatform, PlatformVerticalArt.Still, HorizontalDirection.Left)] = PlatformSegment.SuspensorPlatformHeadingLeft,
+        [new(PlatformKind.SuspensorPlatform, PlatformVerticalArt.Still, HorizontalDirection.Right)] = PlatformSegment.SuspensorPlatformHeadingRight,
+        [new(PlatformKind.Tripper, PlatformVerticalArt.Moving, HorizontalDirection.Left)] = PlatformSegment.TripperMovingLeft,
+        [new(PlatformKind.Tripper, PlatformVerticalArt.Moving, HorizontalDirection.Right)] = PlatformSegment.TripperMovingRight,
+        [new(PlatformKind.Tripper, PlatformVerticalArt.Still, HorizontalDirection.Left)] = PlatformSegment.TripperStillMovingLeft,
+        [new(PlatformKind.Tripper, PlatformVerticalArt.Still, HorizontalDirection.Right)] = PlatformSegment.TripperStillMovingRight,
+    };
 }

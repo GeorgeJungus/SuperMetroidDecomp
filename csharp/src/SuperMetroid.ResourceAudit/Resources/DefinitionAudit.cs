@@ -1,11 +1,13 @@
-using SuperMetroid.Core.Enemies.Alcoon.Artwork;
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Enemies.Projectiles;
+using SuperMetroid.AssetExtraction.Samus;
+using SuperMetroid.AssetExtraction.Enemies;
+using SuperMetroid.Core.Enemies.Alcoon.Artwork;
+using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Samus.Artwork;
 using SuperMetroid.ResourceAudit.ClosedContracts.Bosses;
 using SuperMetroid.ResourceAudit.Reports;
-using SuperMetroid.Core.World.Artwork;
+using SuperMetroid.AssetExtraction.World.Artwork;
 
 namespace SuperMetroid.ResourceAudit.Resources;
 
@@ -29,28 +31,60 @@ internal static class DefinitionAudit
     internal static ResourceIndex CollectEnemyVisuals(string root, AuditReport report)
     {
         var exports = new ResourceIndex();
-        foreach (EnemySpritemapDefinition frame in EnemySpritemapDefinitions.Frames)
+        foreach (EnemyFrameName frame in EnemySpritemapDefinitions.Frames)
         {
-            string key = ResourceIndex.Address(frame.Bank, frame.Pointer);
-            exports.Add(ResourceDomains.EnemySimple, key);
-            exports.Add(ResourceDomains.EnemyDisplay, key);
+            exports.Add(ResourceDomains.EnemySimple, frame.Frame.ToString());
+            exports.Add(ResourceDomains.EnemyFrame, frame.Frame.ToString());
+            exports.Add(ResourceDomains.EnemyDisplay, ResourceIndex.Address(frame.Bank, frame.Pointer));
         }
-        foreach (EnemySpritemapDefinition frame in EnemyExtendedFrameDefinitions.Frames)
+        foreach (EnemyFrameName frame in EnemyExtendedFrameDefinitions.Frames)
         {
-            string key = ResourceIndex.Address(frame.Bank, frame.Pointer);
-            exports.Add(ResourceDomains.EnemyExtended, key);
-            exports.Add(ResourceDomains.EnemyDisplay, key);
+            exports.Add(ResourceDomains.EnemyExtended, frame.Frame.ToString());
+            exports.Add(ResourceDomains.EnemyFrame, frame.Frame.ToString());
+            exports.Add(ResourceDomains.EnemyDisplay, ResourceIndex.Address(frame.Bank, frame.Pointer));
+        }
+        // The frame displays resolve the empty frame without an installed frame: it draws nothing.
+        exports.Add(ResourceDomains.EnemyFrame, nameof(EnemyFrameId.PointAtOrigin));
+        // A record that stores an installed frame's picture again shows that frame (#2210, #2234, #2249), so it is defined
+        // exactly when the frame it shows is; the room effect actors' record that draws nothing shows the empty frame (#2370).
+        foreach ((SnesAddress location, EnemyFrameId shown) in EnemyFrameCartridgeLocationDefinitions.AlsoStoredAt)
+        {
+            if (exports.Contains(ResourceDomains.EnemyFrame, shown.ToString()))
+                exports.Add(ResourceDomains.EnemyDisplay, ResourceIndex.Address(location.Bank, location.Offset));
         }
         CompiledEnemyDisplayAudit.Install(root, exports, report);
         foreach (EnemyProjectilePresentationFrameDefinition frame in EnemyProjectilePresentationFrameSets.All)
-            exports.Add(ResourceDomains.EnemyProjectileProgram, ResourceIndex.Address(ResourceBanks.EnemyProjectilePrograms, frame.OperandAddress));
-        foreach ((ushort pointer, _) in EnemyProjectileSpritemapDefinitions.Frames)
-            exports.Add(ResourceDomains.EnemyProjectileSprite, ResourceIndex.Address(ResourceBanks.ProjectileOamAndPaletteFx, pointer));
+            exports.Add(ResourceDomains.EnemyProjectileProgram, ResourceIndex.Address(ResourceBanks.EnemyProjectilePrograms, EnemyProjectileProgramFrameSources.Operand(frame.Frame)));
+        // An operand that shows an installed program frame's picture again shows that frame (#2210, #2234, #2249); one that
+        // draws nothing hides its projectile, needing no installed frame (#2431, #2558).
+        foreach (ushort operand in EnemyProjectileProgramFrameDefinitions.DrawNothing)
+            exports.Add(ResourceDomains.EnemyProjectileProgram, ResourceIndex.Address(ResourceBanks.EnemyProjectilePrograms, operand));
+        foreach ((ushort operand, EnemyProjectileFrameId shown) in EnemyProjectileProgramFrameDefinitions.AlsoStoredAt)
+        {
+            if (exports.Contains(ResourceDomains.EnemyProjectileProgram,
+                    ResourceIndex.Address(ResourceBanks.EnemyProjectilePrograms, EnemyProjectileProgramFrameSources.Operand(shown))))
+                exports.Add(ResourceDomains.EnemyProjectileProgram, ResourceIndex.Address(ResourceBanks.EnemyProjectilePrograms, operand));
+        }
+        // An operand that shows an installed program frame's picture moved off the projectile's place shows that frame there
+        // (#2557): the save-station electricity's band on its sweep.
+        foreach ((ushort operand, EnemyProjectilePlacedFrame placed) in EnemyProjectileProgramFrameDefinitions.PlacedAt)
+        {
+            if (exports.Contains(ResourceDomains.EnemyProjectileProgram,
+                    ResourceIndex.Address(ResourceBanks.EnemyProjectilePrograms, EnemyProjectileProgramFrameSources.Operand(placed.Frame))))
+                exports.Add(ResourceDomains.EnemyProjectileProgram, ResourceIndex.Address(ResourceBanks.EnemyProjectilePrograms, operand));
+        }
+        foreach (string name in EnemyProjectileSpritemapDefinitions.FrameNames)
+            exports.Add(ResourceDomains.EnemyProjectileSprite, ResourceIndex.Address(ResourceBanks.ProjectileOamAndPaletteFx,
+                EnemyProjectileCompositionSources.Spritemap(EnemyProjectileFrames.Identity(name))));
+        // The Ceres elevator arrival's pictures are composed from the same bank (#2425).
+        foreach (SuperMetroid.Core.Areas.Ceres.CeresElevatorArrivalPose pose in EnemyProjectileSpritemapDefinitions.ElevatorArrivalFrameNames.Keys)
+            exports.Add(ResourceDomains.EnemyProjectileSprite, ResourceIndex.Address(ResourceBanks.ProjectileOamAndPaletteFx,
+                EnemyProjectileCompositionSources.ElevatorArrivalSpritemap(pose)));
         // This is an explicit zero-part definition, not a missing art fallback.
         exports.Add(ResourceDomains.EnemyProjectileSprite,
-            ResourceIndex.Address(ResourceBanks.ProjectileOamAndPaletteFx, EnemyProjectileSpritemapDefinitions.BlankSpritemap));
-        foreach (ushort pointer in ProjectileSpriteDefinitions.NativePointers)
-            exports.Add(ResourceDomains.SamusProjectile, ResourceIndex.Address(ResourceBanks.SamusProjectiles, pointer));
+            ResourceIndex.Address(ResourceBanks.ProjectileOamAndPaletteFx, EnemyProjectileCompositionDefinitions.BlankSpritemap));
+        foreach (ProjectileSpriteId sprite in ProjectileSpriteDefinitions.All)
+            exports.Add(ResourceDomains.SamusProjectile, sprite.Name);
 
         int enemyReferences = 0, projectileReferences = 0;
         for (int index = 0; index < CompiledEnemyVisualSelectorsTooling.Count; index++)
@@ -89,7 +123,7 @@ internal static class DefinitionAudit
         bool calculated = CompiledEnemyVisualSelectors.IsCalculatedSelector(address);
         const string calculatedMethod = "Spritemap";
         string relative = calculated
-            ? AlcoonFireballFrameDefinitions.TryFrame((ushort)address, out _)
+            ? AlcoonFireballFrameToolingDefinitions.TryFrame((ushort)address, out _)
                 ? "csharp/src/SuperMetroid.Tooling/Core/Enemies/Alcoon/Artwork/AlcoonFireballFrameToolingDefinitions.cs"
                 : "csharp/src/SuperMetroid.Tooling/Core/Enemies/FuneNamihe/Artwork/FuneNamiheFireballFrameToolingDefinitions.cs"
             : $"csharp/src/SuperMetroid.Tooling/Core/Enemies/Artwork/CompiledEnemyVisualSelectors.Bank{bank:X2}.Definitions.Generated.cs";

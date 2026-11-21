@@ -1,11 +1,10 @@
 namespace SuperMetroid.Core.Enemies.Elevator;
 
-/// <summary>Constants of the state-$09 door functions for elevator pseudo-doors.</summary>
+/// <summary>The timing of the elevator pseudo-doors.</summary>
 public static class ElevatorDoorDefinitions
 {
     /// <summary>
-    /// <c>$82:E18E</c>: frames <c>DoorTransitionFunction_Wait48FramesForDownElevator</c>
-    /// ($82:E19F) counts before state $0A (<c>$0030*!FPS</c>, NTSC).
+    /// Frames the down-elevator door transition stays paused before the door continues, on the frame after them.
     /// </summary>
-    public const int DownwardsElevatorDelayFrames = 0x30;
+    public const int DownwardsElevatorDelayFrames = 48;
 }

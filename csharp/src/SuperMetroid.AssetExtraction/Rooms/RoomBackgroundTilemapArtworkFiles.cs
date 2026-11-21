@@ -1,65 +1,76 @@
+using SuperMetroid.AssetExtraction.Assets;
 using SuperMetroid.Core;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rooms.Backgrounds;
-using SuperMetroid.Core.Rooms.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.AssetExtraction.Installation;
 
 namespace SuperMetroid.AssetExtraction.Rooms;
 
-/// <summary>Hash-checked stock BG tilemaps and persistent editable tile-reference overrides.</summary>
-[CpuBusBoundary("codec: ROM compressed library-background tilemaps → room background tilemap artwork files")]
+/// <summary>
+/// The library backgrounds' tilemaps as import data (#1638): each cell's placed character is the import's input to the
+/// background's picture, and the game reads none of them, so the tilemaps and their manifest go to the component's
+/// import-data directory (<see cref="ImportDataDirectory.Of"/>), which the installer deletes before it publishes. A room's
+/// background changes through its pictures in the installed block sheets.
+/// </summary>
 public static class RoomBackgroundTilemapArtworkFiles
 {
-    /// <summary>Stock manifest filename recording every library-background source address, native transfer length, and JSON hash.</summary>
-    public const string ManifestFileName = "room-backgrounds.json";
-    /// <summary>Manifest revision tying native source addresses and transfer lengths to stock file hashes.</summary>
-    private const int FormatVersion = 1;
+    /// <summary>Import-data manifest filename recording every background tilemap, its length, and its JSON hash.</summary>
+    private const string ManifestFileName = "room-backgrounds.json";
+    /// <summary>
+    /// Manifest revision; 2 names each tilemap for its background rather than its cartridge address (#1414), and 3 writes the
+    /// tilemaps as import data, not installed (#1638).
+    /// </summary>
+    private const int FormatVersion = 3;
 
-    /// <summary>Creates one editable tilemap JSON file per retail compressed library-background source and records its provenance.</summary>
-    /// <param name="bus">Non-null cartridge import address space supplying the compiled background sources.</param>
-    /// <param name="directory">Output directory, created if needed; resource and manifest filenames must not already exist.</param>
-    /// <param name="sourceCartridgeSha256">Nonempty cartridge SHA-256 stored with source addresses, one- or two-page transfer lengths, and file hashes.</param>
-    /// <remarks>Preserves ordered 32x32 BG pages with exact native-word roundtrips; does not read or write player overrides.</remarks>
+    /// <summary>The import-data JSON file name of <paramref name="tilemap"/>, named for the background it pictures (#1414).</summary>
+    [InstalledKey]
+    public static string FileName(RoomBackgroundTilemap tilemap) =>
+        $"room-background-{InstalledArtworkNames.Hyphenated(RoomBackgroundTilemapKeys.Installed.Of(tilemap))}.json";
+
+    /// <summary>Creates one tilemap JSON file per background tilemap in the component's import data and records its provenance.</summary>
+    /// <param name="bus">Non-null cartridge import address space supplying the compressed background tilemaps.</param>
+    /// <param name="directory">The component's directory; the tilemaps and manifest go to its import-data directory, created if needed, where their filenames must not already exist.</param>
+    /// <param name="sourceCartridgeSha256">Nonempty cartridge SHA-256 stored with the tilemaps, their one- or two-page lengths, and file hashes.</param>
+    /// <remarks>Preserves ordered 32x32 BG pages; reads no earlier tilemap.</remarks>
     /// <exception cref="IOException">An output file already exists or filesystem output fails.</exception>
     public static void Extract(ISnesAddressSpace bus, string directory, string sourceCartridgeSha256)
     {
         Ensure.NotNull(bus);
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceCartridgeSha256);
-        Directory.CreateDirectory(directory);
+        string importData = ImportDataDirectory.Of(directory);
+        Directory.CreateDirectory(importData);
         IReadOnlyDictionary<string, byte[]> files = RoomBackgroundTilemapExtractor.Extract(bus);
         var entries = new Dictionary<string, RoomBackgroundFileEntry>();
-        foreach (int address in RoomBackgroundTilemapSources.All)
+        foreach ((RoomBackgroundTilemap tilemap, int address) in RoomBackgroundSourceDefinitions.Tilemaps.OrderBy(pair => pair.Key))
         {
-            string name = RoomBackgroundTilemapFormat.SourceFileName(address);
+            string name = FileName(tilemap);
             byte[] json = files[name];
-            int nativeLength = RomDataReader.Decompress(CartridgeImportSource.Require(bus), address).Length;
-            RoomBackgroundTilemapFormat.ValidatePageCount(nativeLength);
-            using (var output = new FileStream(Path.Combine(directory, name), FileMode.CreateNew, FileAccess.Write))
+            int byteCount = RomDataReader.Decompress(bus, address).Length;
+            RoomBackgroundTilemapFormat.ValidatePageCount(byteCount);
+            using (var output = new FileStream(Path.Combine(importData, name), FileMode.CreateNew, FileAccess.Write))
                 output.Write(json);
-            entries.Add(name, new RoomBackgroundFileEntry(address, nativeLength,
+            entries.Add(name, new RoomBackgroundFileEntry(RoomBackgroundTilemapKeys.Installed.Of(tilemap), byteCount,
                 Convert.ToHexString(SHA256.HashData(json))));
         }
-        using var manifest = new FileStream(Path.Combine(directory, ManifestFileName),
+        using var manifest = new FileStream(Path.Combine(importData, ManifestFileName),
             FileMode.CreateNew, FileAccess.Write);
         JsonSerializer.Serialize(manifest,
             new RoomBackgroundFileManifest(FormatVersion, sourceCartridgeSha256, entries), JsonOptions);
     }
 
-    /// <summary>Checks stock background provenance and compiles each selected tilemap resource without cartridge access.</summary>
-    /// <param name="stockDirectory">Directory containing the supported-cartridge manifest and all hash-checked stock JSON files.</param>
-    /// <param name="overrideDirectory">Optional directory of same-named complete JSON replacements; null or a missing replacement selects that stock file.</param>
-    /// <returns>A catalog owning the selected ordered BG transfer bytes, keyed by immutable native source address.</returns>
-    /// <remarks>Always checks each stock hash before selection, then validates the chosen document against its manifest transfer length. An override cannot alter source identities or page count.</remarks>
-    /// <exception cref="InvalidDataException">The manifest, source coverage, stock hash, transfer length, or selected tilemap document is invalid.</exception>
-    public static RoomBackgroundTilemapCatalog Load(string stockDirectory, string? overrideDirectory)
+    /// <summary>Checks the backgrounds' provenance and compiles each tilemap document of the component's import data, without cartridge access.</summary>
+    /// <param name="importData">The component's import-data directory, holding the supported-cartridge manifest and every tilemap JSON file.</param>
+    /// <returns>A catalog owning the ordered BG tilemap bytes, keyed by the background each pictures.</returns>
+    /// <remarks>Validates each document against its manifest length, which or how many pages a file holds being fixed.</remarks>
+    /// <exception cref="InvalidDataException">The manifest, tilemap coverage, length, or a tilemap document is invalid.</exception>
+    public static RoomBackgroundTilemaps LoadForImport(string importData)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(stockDirectory);
-        string manifestPath = Path.Combine(stockDirectory, ManifestFileName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(importData);
+        string manifestPath = Path.Combine(importData, ManifestFileName);
         using var manifestStream = File.OpenRead(manifestPath);
         RoomBackgroundFileManifest manifest = JsonAssetDocument.Read<RoomBackgroundFileManifest>(
             manifestStream, JsonOptions, $"room background manifest {manifestPath}");
@@ -67,47 +78,34 @@ public static class RoomBackgroundTilemapArtworkFiles
             !string.Equals(manifest.SourceCartridgeSha256, SupportedCartridge.Sha256,
                 StringComparison.OrdinalIgnoreCase) ||
             manifest.Entries is null ||
-            manifest.Entries.Count != RoomBackgroundTilemapFormat.RetailCompressedSourceCount)
+            manifest.Entries.Count != RoomBackgroundSourceDefinitions.Tilemaps.Count)
             throw new InvalidDataException(
-                $"Room background manifest {manifestPath} does not describe this installation.");
+                $"Room background manifest {manifestPath} does not describe this import.");
 
-        var selected = new Dictionary<int, RoomBackgroundTilemapAtlas>();
+        var tilemaps = new Dictionary<RoomBackgroundTilemap, RoomBackgroundTilemapAtlas>();
         foreach ((string name, RoomBackgroundFileEntry entry) in manifest.Entries)
         {
-            if (entry is null || name != RoomBackgroundTilemapFormat.SourceFileName(entry.SourceAddress) ||
-                !RoomBackgroundTilemapSources.Contains(entry.SourceAddress))
-                throw new InvalidDataException($"Room background manifest {manifestPath} has an invalid source entry.");
-            RoomBackgroundTilemapFormat.ValidatePageCount(entry.NativeByteCount);
-            string stockPath = Path.Combine(stockDirectory, name);
-            using PooledFileBytes stock = PooledFileBytes.Read(stockPath);
-            if (!string.Equals(Convert.ToHexString(SHA256.HashData(stock.Span)), entry.Sha256,
-                    StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException($"Stock room background {stockPath} failed its manifest hash.");
-            string? overridePath = overrideDirectory is null ? null : Path.Combine(overrideDirectory, name);
-            string selectedPath = overridePath is not null && File.Exists(overridePath)
-                ? overridePath : stockPath;
-            using PooledFileBytes? edited = selectedPath == stockPath ? null : PooledFileBytes.Read(selectedPath);
-            PooledFileBytes json = edited ?? stock;
+            if (entry is null || !RoomBackgroundTilemapKeys.Installed.TryParse(entry.Tilemap, out RoomBackgroundTilemap tilemap) ||
+                name != FileName(tilemap))
+                throw new InvalidDataException($"Room background manifest {manifestPath} has an invalid tilemap entry.");
+            RoomBackgroundTilemapFormat.ValidatePageCount(entry.ByteCount);
+            string path = Path.Combine(importData, name);
+            using PooledFileBytes json = PooledFileBytes.Read(path);
             RoomBackgroundTilemapAtlas atlas;
             try
             {
                 using MemoryStream jsonStream = json.OpenRead();
-                atlas = RoomBackgroundTilemapAtlas.Load(jsonStream, entry.NativeByteCount);
+                atlas = RoomBackgroundTilemapAtlas.Load(jsonStream, entry.ByteCount);
             }
             catch (InvalidDataException error)
             {
-                throw new InvalidDataException($"Invalid room background {selectedPath}: {error.Message}", error);
+                throw new InvalidDataException($"Invalid room background {path}: {error.Message}", error);
             }
-            if (!selected.TryAdd(entry.SourceAddress, atlas))
-                throw new InvalidDataException($"Room background manifest {manifestPath} repeats a source.");
+            if (!tilemaps.TryAdd(tilemap, atlas))
+                throw new InvalidDataException($"Room background manifest {manifestPath} repeats a tilemap.");
         }
-        return new RoomBackgroundTilemapCatalog(selected);
+        return new RoomBackgroundTilemaps(tilemaps);
     }
-
-    /// <summary>Checks the background manifest, hashes, and all stock tilemap documents with overrides disabled.</summary>
-    /// <param name="stockDirectory">Installed background-art directory to validate without cartridge reads or file writes.</param>
-    /// <exception cref="InvalidDataException">Stock provenance, coverage, transfer sizes, hashes, or tilemap content are invalid.</exception>
-    public static void ValidateStock(string stockDirectory) => _ = Load(stockDirectory, null);
 
     /// <summary>Strict, required-property JSON settings shared by background manifest load and extraction.</summary>
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -119,9 +117,9 @@ public static class RoomBackgroundTilemapArtworkFiles
         WriteIndented = true,
     };
 
-    /// <summary>One stock compressed source's address, decompressed transfer size, and JSON digest.</summary>
-    private sealed record RoomBackgroundFileEntry(int SourceAddress, int NativeByteCount, string Sha256);
-    /// <summary>Records cartridge provenance and complete stock background source coverage.</summary>
+    /// <summary>One stock tilemap's name, decompressed length in bytes, and JSON digest.</summary>
+    private sealed record RoomBackgroundFileEntry([InstalledKey] string Tilemap, int ByteCount, string Sha256);
+    /// <summary>Records cartridge provenance and complete stock background tilemap coverage.</summary>
     private sealed record RoomBackgroundFileManifest(int Version, string SourceCartridgeSha256,
         Dictionary<string, RoomBackgroundFileEntry> Entries);
 }

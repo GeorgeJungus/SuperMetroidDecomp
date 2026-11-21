@@ -1,113 +1,33 @@
 namespace SuperMetroid.Core.Input;
 
 /// <summary>
-/// Ports the controller-1 portion of <c>$80:9459</c>, which runs near the end of every
-/// accepted NMI after the SNES automatic joypad read has completed.
+/// The player's controller buttons, latched once per update by the screens that read buttons rather than gameplay
+/// actions (menus, the message box's save choice, the pause screen): the buttons held and newly pressed.
+/// Gameplay reads <see cref="GameplayActionInput"/> instead.
 /// </summary>
 public sealed class ControllerInputState
 {
-    /// <summary>
-    /// Creates an input latch with the two repeat delays stored at direct-page
-    /// <c>$87/$89</c>. They default to zero because the retail game's secondary "fake new"
-    /// output is unused; tools can provide small values to exercise repeat behavior.
-    /// </summary>
-    public ControllerInputState(int initialRepeatDelay = 0, int subsequentRepeatDelay = 0)
-    {
-        InitialRepeatDelay = initialRepeatDelay;
-        SubsequentRepeatDelay = subsequentRepeatDelay;
-    }
+    /// <summary>The buttons the previous latch held, against which the next latch finds the newly pressed ones.</summary>
+    private ControllerButton _previous;
+
+    /// <summary>Controller buttons currently down.</summary>
+    public ControllerButton Current { get; private set; }
 
     /// <summary>
-    /// Frames loaded into <see cref="RepeatTimer"/> when input is released or changes, 0 through 65,535: any value the
-    /// repeat countdown can start at. The delay is only ever reloaded, never counted itself; the countdown keeps the wrap.
-    /// </summary>
-    public int InitialRepeatDelay { get; set => field = Ensure.BetweenInclusive(0, ushort.MaxValue, value); }
-
-    /// <summary>
-    /// Frames loaded into <see cref="RepeatTimer"/> after a held-input repeat pulse, 0 through 65,535: any value the
-    /// repeat countdown can start at. The delay is only ever reloaded, never counted itself; the countdown keeps the wrap.
-    /// </summary>
-    public int SubsequentRepeatDelay { get; set => field = Ensure.BetweenInclusive(0, ushort.MaxValue, value); }
-
-    /// <summary>Controller buttons currently down, corresponding to direct page <c>$8B</c>.</summary>
-    public SnesButton Current { get; private set; }
-
-    /// <summary>
-    /// Rising-edge button bits at direct page <c>$8F</c>. A bit is set for exactly the NMI
+    /// Rising-edge buttons. A button is set for exactly the frame boundary
     /// where it changes from released to pressed.
     /// </summary>
-    public SnesButton NewlyPressed { get; private set; }
+    public ControllerButton NewlyPressed { get; private set; }
 
-    /// <summary>
-    /// Auto-repeat form at direct page <c>$93</c>. The disassembly calls this "fake new";
-    /// it begins as <see cref="NewlyPressed"/> and periodically emits all held bits.
-    /// </summary>
-    public SnesButton NewlyPressedWithRepeat { get; private set; }
-
-    /// <summary>Prior controller buttons at direct page <c>$97</c>.</summary>
-    public SnesButton Previous { get; private set; }
-
-    /// <summary>Current 16-bit repeat countdown at direct page <c>$9B</c>.</summary>
-    public NativeCountdown RepeatTimer { get; private set; }
-
-    /// <summary>
-    /// Temporarily publishes the demo's explicit held/edge pair, as bank-$90 demo alpha
-    /// does. Disposing restores the real NMI sample for the demo-cancellation check.
-    /// This is deliberately not Latch: recorded edges need not equal held-input changes.
-    /// </summary>
-    internal IDisposable UseDemoInput(SnesButton held, SnesButton newlyPressed)
-    {
-        var restore = new DemoInputRestore(this, Current, NewlyPressed);
-        Current = held;
-        NewlyPressed = newlyPressed;
-        return restore;
-    }
-
-    /// <summary>Restores the real NMI controller sample after a scoped demo input override.</summary>
-    private sealed class DemoInputRestore(ControllerInputState owner, SnesButton held, SnesButton newlyPressed) : IDisposable
-    {
-        /// <summary>Prevents a repeated dispose from replacing a later controller sample.</summary>
-        private bool disposed;
-        /// <summary>Restores the held and edge words captured before the demo override.</summary>
-        public void Dispose()
-        {
-            if (disposed) return;
-            owner.Current = held;
-            owner.NewlyPressed = newlyPressed;
-            disposed = true;
-        }
-    }
-
-    /// <summary>Latches one completed SNES automatic joypad sample.</summary>
-    /// <remarks>Raw words are validated where they enter the game (recordings, replays, hosts), not here.</remarks>
-    public void Latch(SnesButton input)
+    /// <summary>Latches the buttons of one update.</summary>
+    /// <remarks>Raw input is validated where it enters the game (recordings, replays, hosts), not here.</remarks>
+    public void Latch(ControllerButton input)
     {
         Current = input;
 
-        // EOR previous followed by AND current is a compact rising-edge detector. Released
-        // edges disappear because their bits are absent from Current.
-        NewlyPressed = Current & (Previous ^ Current);
-        NewlyPressedWithRepeat = NewlyPressed;
-
-        if (Current != SnesButton.None && Current == Previous)
-        {
-            // DEC is 16-bit and wraps. If RepeatTimer is zero, it becomes $FFFF and does
-            // not pulse—a detail retained because the retail repeat delays remain zero in
-            // the known initialization paths and this output is marked unused.
-            RepeatTimer = RepeatTimer.Decrement().Remaining;
-            if (RepeatTimer.IsZero)
-            {
-                NewlyPressedWithRepeat = Current;
-                RepeatTimer = NativeCountdown.Start(SubsequentRepeatDelay);
-            }
-        }
-        else
-        {
-            // A release, first press, or change in a multi-button chord all reload the
-            // longer initial delay. The genuine newly-pressed output remains unaffected.
-            RepeatTimer = NativeCountdown.Start(InitialRepeatDelay);
-        }
-
-        Previous = Current;
+        // The buttons that changed since the previous read, kept only where they are now held, are the newly pressed
+        // ones. Released buttons drop out because they are absent from Current.
+        NewlyPressed = Current & (_previous ^ Current);
+        _previous = Current;
     }
 }

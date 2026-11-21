@@ -1,474 +1,242 @@
-﻿using SuperMetroid.Core.Enemies.Corpses.Artwork;
-using System.Buffers.Binary;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Enemies.Projectiles;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Movement;
-using SuperMetroid.Core.Samus.Projectiles;
-using SuperMetroid.Core.Enemies.Drawing;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Assets;
 
 namespace SuperMetroid.Core.Enemies.Corpses;
 
-/// <summary>The dead Torizo species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>The dead Torizo species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class DeadTorizoBehavior : IEnemySpecies, IEnemyEntityFactory
+internal sealed class DeadTorizoBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawnSettings>
 {
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.CorpseTorizo];
 
     /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new DeadTorizoEntity(this, slot, common);
+    public EnemyOccupant Create(RoomEnemyOccupant occupant, EnemySpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) => EnemyOccupant.Running(new DeadTorizoEntity(this, occupant, place, common));
 
-    /// <summary>Supplies corpse scratch WRAM, installed tiles, and the shared random seed.</summary>
+    /// <summary>Supplies the shared random seed.</summary>
     private readonly EnemyRoomBinding _room;
     /// <summary>Supplies the enemy-frame counter used to cadence rotting sounds.</summary>
     private readonly EnemyFrameContext _frameContext;
     /// <summary>Spawns dust when individual corpse rows finish rotting.</summary>
     private readonly EnemyProjectileEngine _projectiles;
-    /// <summary>Draws the fixed corpse hook using installed spritemap parts.</summary>
+    /// <summary>Draws the corpse's sand heap from its installed frame.</summary>
     private readonly EnemyPresentation _presentation;
 
-    /// <summary>Binds corpse rotting to room memory, frame timing, projectiles, and presentation.</summary>
-    internal DeadTorizoBehavior(EnemyRoomBinding room, EnemyFrameContext frameContext, EnemyProjectileEngine projectiles, EnemyPresentation presentation)
+    /// <summary>Receives the species' sound requests, each queued as the species makes it.</summary>
+    private readonly EnemyAudioQueue _audio;
+
+    /// <summary>The places of the corpses the room has set up, in the order they were placed, whose sand heaps it draws (#2283).</summary>
+    private readonly List<RoomEnemyPlace> _corpses = [];
+
+    /// <summary>Gives the corpse's rot the room's random numbers, the enemy pass's count, projectiles, drawing and
+    /// audio.</summary>
+    internal DeadTorizoBehavior(EnemyRoomBinding room, EnemyFrameContext frameContext, EnemyProjectileEngine projectiles, EnemyPresentation presentation, EnemyAudioQueue audio)
     {
+        _audio = audio;
         _room = room;
         _frameContext = frameContext;
         _projectiles = projectiles;
         _presentation = presentation;
     }
 
-    /// <summary>Native corpse and sand DMA records produced during the current enemy update.</summary>
-    internal readonly List<VramWriteEntry> DeadTorizoFrameVramTransfers = [];
-    /// <summary>Single corpse state owned by enemy slot zero in the loaded room.</summary>
-    internal DeadTorizoEnemyState? DeadTorizo { get; private set; }
-    /// <summary>Slot zero's typed corpse pose (#641), started before the corpse state exists.</summary>
-    private AnimationProgramCursor<DeadTorizoProgram> program;
-
-    /// <summary>The dust sound requested by a completed corpse row this frame, or null.</summary>
-    public SoundEffectId? LastDeadTorizoSoundEffect { get; private set; }
-
-    /// <summary>Ports <c>DeadTorizo_Init</c> at <c>$A9:D308</c>.</summary>
-    internal void InitializeDeadTorizo(RoomEnemySlot slot)
+    /// <summary>Initializes the dead Torizo, whose corpse keeps its own state on its place like the other corpses (#1808).</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal DeadTorizoEnemyState InitializeDeadTorizo(RoomEnemyPlace place)
     {
-        if (slot.SlotIndex != 0)
+        _corpses.Add(place);
+        place.Contact = place.Contact.With(EnemyContact.SolidToSamus);
+        place.Processing = place.Processing.With(EnemyProcessing.Animates);
+        AnimationPlayback<DeadTorizoSegment> playback = EnemyAnimationPlayback.Start(place, DeadTorizoAnimations.StartingWith(Corpses.DeadTorizoSegment.Stationary));
+
+        var state = new DeadTorizoEnemyState(new CorpseRotSchedule(DeadTorizoCorpseDefinitions.RowCount), CorpsePhase.Waiting)
         {
-            throw new InvalidDataException(
-                $"Dead Torizo requires native slot zero, not slot {slot.SlotIndex}.");
-        }
-
-        _room.Staging.CorpseTiles.Fill(0);
-
-        slot.Properties = slot.Properties.With(
-            EnemyProperties.SolidToSamus | EnemyProperties.ProcessInstructions);
-        program = AnimationProgramCursor<DeadTorizoProgram>.Start(Corpses.DeadTorizoProgram.Stationary);
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-        slot.PaletteIndex = EnemyPaletteBits.Palette1;
-
-        DeadTorizoCorpseDefinition definition = DeadTorizoCorpseDefinitions.Corpse;
-        int yLimit = definition.EntryCount - 1;
-        DeadTorizo = new DeadTorizoEnemyState(slot,
-            new CorpseRottingProgram { YLimit = yLimit, LateMoveEntryIndex = yLimit - 1, WrapOffset = definition.WrapOffset })
-        {
-            RotTable = _room.Staging.RotTable(definition.RottingTablePointer, definition.EntryCount),
-            SandLineCounter = 15,
-            Function = DeadTorizoFunction.Wait,
-            Velocity = new(default, new SnesSignedEightEight(8)),
+            Playback = playback,
+            FallSpeed = DeadTorizoCorpseDefinitions.StartingFallSpeed,
         };
-        slot.SetSpeciesState(DeadTorizo, DeadTorizo.ClearWithRecord);
-
-        CorpseRottingTableProcessor.Initialize(DeadTorizo.RotTable);
-        InitializeDeadTorizoGraphics();
+        return state;
     }
 
-    /// <summary>Ports <c>DeadTorizo_Main</c> at <c>$A9:D368</c>.</summary>
-    internal void RunDeadTorizoMain(RoomEnemySlot slot, SamusState? samus)
+    /// <summary>Runs the dead Torizo's main AI.</summary>
+    private void RunDeadTorizoMain(RoomEnemyPlace place, DeadTorizoEnemyState state, SamusState samus)
     {
-        DeadTorizoEnemyState state = RequireDeadTorizoState(slot);
 
         // The custom detector remains enabled while the intact corpse is solid. Rotting
         // disables interaction separately, after publishing Samus's external displacement.
-        if (!slot.Properties.HasAny(EnemyProperties.IgnoreSamusCollision) &&
-            samus is not null &&
-            DeadTorizoCustomHitboxOverlaps(slot, samus))
+        if (!place.Contact.HasAny(EnemyContact.IgnoresSamus) &&
+            DeadTorizoCustomHitboxOverlaps(place, samus))
         {
-            TriggerDeadTorizoRotting(slot);
+            TriggerDeadTorizoRotting(place, state);
         }
 
-        switch (state.Function ?? throw new InvalidDataException("Dead Torizo has no corpse function."))
+        switch (state.Phase)
         {
-            case DeadTorizoFunction.Wait:
-                if (samus?.Kinematics.DidCollideWithSolidEnemy(slot.NativeIndex) == true)
-                    state.Function = DeadTorizoFunction.PreRot;
+            case CorpsePhase.Waiting:
+            case CorpsePhase.PreRotDelay:
+                // The update its delay runs out on, the corpse already rots.
+                state.Phase = CorpseRotWait.Step(state.Phase, place, samus, state.PreRotDelay);
+                if (state.Phase == CorpsePhase.Rotting)
+                    RunDeadTorizoRotting(place, state);
                 break;
 
-            case DeadTorizoFunction.PreRot:
-                state.PreRotDelayCounter++;
-                if (state.PreRotDelayCounter >= 16)
-                {
-                    slot.Properties = slot.Properties.With(EnemyProperties.IgnoreSamusCollision);
-                    state.Function = DeadTorizoFunction.Rotting;
-                    RunDeadTorizoRotting(slot, state);
-                }
+            case CorpsePhase.Rotting:
+                RunDeadTorizoRotting(place, state);
                 break;
 
-            case DeadTorizoFunction.Rotting:
-                RunDeadTorizoRotting(slot, state);
-                break;
-
-            case DeadTorizoFunction.NoOperation:
+            case CorpsePhase.Finished:
                 break;
 
             default:
                 throw new InvalidDataException(
-                    $"Dead Torizo function {state.Function} is not translated.");
+                    $"Dead Torizo has no behaviour for phase {state.Phase}.");
         }
-
-        BuildDeadTorizoVramTransfers(state);
     }
 
-    /// <summary>Advances sand rows, corpse motion, and one step of the native rotting table.</summary>
-    private void RunDeadTorizoRotting(RoomEnemySlot slot, DeadTorizoEnemyState state)
-    {
-        state.SandFrameCounter++;
-        if (state.SandFrameCounter >= 15)
-        {
-            state.SandFrameCounter = 0;
-            if (state.SandLineCounter != 0)
-            {
-                CopyDeadTorizoSandLine(state.SandLineCounter);
-                state.ConsumeSandLine();
-                state.SandLineCopyCount++;
-            }
-        }
 
-        state.Velocity = state.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(state.Velocity.Y.RawValue + 1))));
-        MoveBankA9EnemyWithVelocity(slot, state.Velocity);
-        state.ProcessCallCount++;
-        bool stillRotting = CorpseRottingTableProcessor.Step(
-            state.RotTable,
-            state.YLimit,
-            state.LateMoveEntryIndex,
-            (yOffset, operation) => CopyOrMoveDeadTorizoPixelRow(state, yOffset, operation),
-            _ => FinishDeadTorizoCorpseRow(state));
+    /// <summary>Advances the corpse's fall and runs one rot update of its schedule.</summary>
+    private void RunDeadTorizoRotting(RoomEnemyPlace place, DeadTorizoEnemyState state)
+    {
+        state.FallSpeed += DeadTorizoCorpseDefinitions.RotGravity;
+        place.Position = place.Position.WithY(place.Position.Y.MovedBy(state.FallSpeed));
+        state.SandForming.Step();
+        bool stillRotting = state.Rot.Step(state.Rows.MoveRow, _ => FinishDeadTorizoCorpseRow());
         if (!stillRotting)
-            state.Function = DeadTorizoFunction.NoOperation;
+            state.Phase = CorpsePhase.Finished;
     }
 
-    /// <summary>Shot/touch tail at <c>$A9:D433</c>.</summary>
-    internal void TriggerDeadTorizoRotting(RoomEnemySlot slot)
+    /// <summary>The rest of the corpse's shot and touch reactions.</summary>
+    private static void TriggerDeadTorizoRotting(RoomEnemyPlace place, DeadTorizoEnemyState state)
     {
-        DeadTorizoEnemyState state = RequireDeadTorizoState(slot);
-        slot.Properties = slot.Properties.With(EnemyProperties.IgnoreSamusCollision);
-        state.Function = DeadTorizoFunction.Rotting;
+        place.Contact = place.Contact.With(EnemyContact.IgnoresSamus);
+        state.Phase = CorpsePhase.Rotting;
     }
 
-    /// <summary>Power-bomb entry at <c>$A9:D42A</c>.</summary>
-    internal void TriggerDeadTorizoPowerBomb(RoomEnemySlot slot)
+    /// <summary>The corpse's power bomb reaction.</summary>
+    private static void TriggerDeadTorizoPowerBomb(RoomEnemyPlace place, DeadTorizoEnemyState deadTorizoEnemyState)
     {
-        RequireDeadTorizoState(slot);
-        if (!slot.Properties.HasAny(EnemyProperties.IgnoreSamusCollision))
-            TriggerDeadTorizoRotting(slot);
+        if (!place.Contact.HasAny(EnemyContact.IgnoresSamus))
+            TriggerDeadTorizoRotting(place, deadTorizoEnemyState);
     }
 
     /// <summary>Checks asymmetric corpse touch boxes and publishes Samus's minimum separation displacement.</summary>
-    private static bool DeadTorizoCustomHitboxOverlaps(RoomEnemySlot slot, SamusState samus)
+    private static bool DeadTorizoCustomHitboxOverlaps(RoomEnemyPlace place, SamusState samus)
     {
         SamusKinematicsState kinematics = samus.Kinematics;
-        foreach (EnemyHitboxRectangle hitbox in DeadMonsterRottingDefinitions.TorizoTouchHitboxes)
+        foreach (EnemyHitboxRectangle hitbox in DeadTorizoTouchDefinitions.TouchHitboxes)
         {
-            // The cartridge takes the magnitude of whichever signed edge faces Samus, so each edge
+            // The game takes the magnitude of whichever signed edge faces Samus, so each edge
             // acts as a reach on its own side of the corpse origin.
-            ushort verticalDistance;
-            int verticalReach;
-            if (unchecked((short)(kinematics.Position.Y.Whole - slot.Position.Y.Whole)) >= 0)
-            {
-                verticalDistance = unchecked((ushort)(kinematics.Position.Y.Whole - slot.Position.Y.Whole));
-                verticalReach = Math.Abs((int)hitbox.Bottom);
-            }
-            else
-            {
-                verticalDistance = unchecked((ushort)(slot.Position.Y.Whole - kinematics.Position.Y.Whole));
-                verticalReach = Math.Abs((int)hitbox.Top);
-            }
-
-            ushort verticalOverlap = unchecked((ushort)(
-                kinematics.Radius.Y + verticalReach - verticalDistance));
-            if (unchecked((short)verticalOverlap) < 0)
+            int verticalOffset = kinematics.Position.Y.Whole - place.Position.Y.Whole;
+            int verticalReach = Math.Abs(verticalOffset >= 0 ? hitbox.Bottom : hitbox.Top);
+            if (kinematics.Radius.Y + verticalReach - Math.Abs(verticalOffset) < 0)
                 continue;
 
-            ushort horizontalDistance;
-            int horizontalReach;
-            if (unchecked((short)(kinematics.Position.X.Whole - slot.Position.X.Whole)) >= 0)
-            {
-                horizontalDistance = unchecked((ushort)(kinematics.Position.X.Whole - slot.Position.X.Whole));
-                horizontalReach = Math.Abs((int)hitbox.Right);
-            }
-            else
-            {
-                horizontalDistance = unchecked((ushort)(slot.Position.X.Whole - kinematics.Position.X.Whole));
-                horizontalReach = Math.Abs((int)hitbox.Left);
-            }
-
-            short overlap = unchecked((short)(
-                kinematics.Radius.X + horizontalReach - horizontalDistance));
+            int horizontalOffset = kinematics.Position.X.Whole - place.Position.X.Whole;
+            int horizontalReach = Math.Abs(horizontalOffset >= 0 ? hitbox.Right : hitbox.Left);
+            int overlap = kinematics.Radius.X + horizontalReach - Math.Abs(horizontalOffset);
             if (overlap < 0)
                 continue;
-            if (overlap < 4)
-                overlap = 4;
-
-            kinematics.ExtraDisplacement = FixedVector<RoomPixels>.FromWholePixels(new(unchecked(overlap), 4));
+            kinematics.ExtraDisplacement = FixedVector<RoomPixels>.FromWholePixels(new(
+                Math.Max(overlap, DeadTorizoTouchDefinitions.LeastSidewaysPush),
+                DeadTorizoTouchDefinitions.DownwardPush));
             return true;
         }
 
         return false;
     }
 
-    /// <summary>Copies discontinuous regions of the installed corpse sheet into scratch WRAM.</summary>
-    internal void InitializeDeadTorizoGraphics()
+    /// <summary>Spawns a finished rot row's dust from shared RNG, and optionally publishes sound.</summary>
+    private void FinishDeadTorizoCorpseRow()
     {
-        ReadOnlySpan<byte> installedTiles = DeadTorizoInstalledTiles();
-        if (installedTiles.IsEmpty)
-            throw new InvalidDataException("Dead Torizo requires installed corpse artwork.");
-        StagingByteView tiles = _room.Staging.CorpseTiles;
-        for (int row = 0; row < DeadTorizoGeometryDefinitions.Rows; row++)
-        {
-            CorpseGraphicsCopy copy = DeadTorizoGeometryDefinitions.InitialCopy(row);
-            for (int byteIndex = 0; byteIndex < copy.Length; byteIndex++)
-            {
-                int sourceOffset = copy.SourceOffset + byteIndex;
-                tiles[copy.DestinationOffset + byteIndex] = installedTiles[sourceOffset];
-            }
-        }
+        int random = _room.Random.Read();
+        _projectiles.SpawnDustOrExplosion(
+            new(CorpseDustDefinitions.TorizoSpread.Of(random) + DeadTorizoCorpseDefinitions.DustOrigin.X, DeadTorizoCorpseDefinitions.DustOrigin.Y),
+            DustExplosionAnimation.CorpseDustCloud);
+        if (CorpseCadenceDefinitions.DustSound.IsDue(_frameContext.EnemyPassCount))
+            _audio.QueueEnemySound(EnemySound.LiquidDamage, priority: SoundRequestPriority.Normal);
+    }
+
+    /// <summary>The body rows the dead Torizo in <paramref name="place"/> shows: its own, as its rot has left them (#1539).</summary>
+    internal static CorpseRotRows ShownDeadTorizoRows(DeadTorizoEnemyState deadTorizoEnemyState) => deadTorizoEnemyState.Rows.Shown;
+
+    /// <summary>
+    /// The sand rows <paramref name="state"/>'s sand heap shows (#1539): only the rows its heap has formed into, as the corpse's
+    /// own rot forms it. Each run of rot updates one more line of sand falls, from the heap's last row up, until all the
+    /// heap's lines have fallen; the intact corpse has none.
+    /// </summary>
+    private static CorpseRotRows ShownSand(DeadTorizoEnemyState state)
+    {
+        int lines = state.SandForming.Age / DeadTorizoCorpseDefinitions.RotUpdatesPerSandLine;
+        return CorpseRotRows.Showing(DeadTorizoCorpseDefinitions.SandRowCount, row => row >= DeadTorizoCorpseDefinitions.SandRowCount - lines);
     }
 
     /// <summary>
-    /// The enemy's ordinary extracted PNG already covers the complete bank-$B7 source
-    /// sheet. Reuse that same edited planar image for both the initial corpse copy and
-    /// later sand rows; neither path may bypass a bound installation to read the ROM.
-    /// Constructed cartridge-only fixtures retain the native source path.
+    /// Draws, after the room's enemies, the sand heap of each corpse still in the room, in the order they were placed,
+    /// publishing its frame as the encounter's own (#1392), with the rows that corpse's own rot has formed (#1539).
     /// </summary>
-    private ReadOnlySpan<byte> DeadTorizoInstalledTiles()
+    internal void DrawDeadTorizoSandHeap(SpriteFrameBuffer sprites, Position16<RoomPixels> camera)
     {
-        if (_room.Artwork is null)
-            return [];
-        if (!_room.Artwork.TryResolve(DeadTorizoArtworkDefinitions.SourceAddress,
-                DeadTorizoArtworkDefinitions.ByteCount, out ReadOnlyMemory<byte> tiles))
-            throw new InvalidDataException(
-                "Installed dead-Torizo sheet enemy-ed3f-tiles.png is missing or has the wrong size.");
-        return tiles.Span;
-    }
-
-    /// <summary>Shifts selected corpse tile words through rotation-table offsets, clearing sources on move.</summary>
-    internal void CopyOrMoveDeadTorizoPixelRow(
-        DeadTorizoEnemyState state,
-        ushort yOffset,
-        CorpseRowOperation operation)
-    {
-        ushort sourceOffset = unchecked((ushort)(
-            DeadMonsterRottingDefinitions.RotationOffset(CorpseRotationTable.Torizo, yOffset) + (yOffset & 7) * 2));
-        ushort destinationOffset = (yOffset & 7) >= 6
-            ? unchecked((ushort)(state.WrapOffset + sourceOffset))
-            : sourceOffset;
-
-        for (int columnIndex = 0; columnIndex < DeadTorizoGeometryDefinitions.Columns; columnIndex++)
+        foreach (RoomEnemyPlace place in _corpses)
         {
-            if (yOffset < DeadTorizoGeometryDefinitions.ColumnMinimumY(columnIndex))
+            if (place.Entity is not DeadTorizoEntity { State: var state })
                 continue;
 
-            int sourceWord = sourceOffset / 2 + DeadTorizoGeometryDefinitions.ColumnWordOffset(columnIndex);
-            int destinationWord = destinationOffset / 2 + DeadTorizoGeometryDefinitions.ColumnWordOffset(columnIndex) + 1;
-            if (yOffset < 94)
-            {
-                WriteWorkWord(destinationWord, ReadWorkWord(sourceWord));
-                WriteWorkWord(destinationWord + 8, ReadWorkWord(sourceWord + 8));
-            }
-
-            if (operation == CorpseRowOperation.Move)
-            {
-                WriteWorkWord(sourceWord, 0);
-                WriteWorkWord(sourceWord + 8, 0);
-            }
+            // The heap is published wherever it lies; the display clips it to the view (#1541).
+            _presentation.PublishEncounterFrame(sprites, new SpriteSource(SpriteSourceKind.DeadTorizoSandHeap), DeadTorizoArtworkDefinitions.SandHeapFrame,
+                DeadTorizoArtworkDefinitions.SandHeapPlace.RelativeToCamera(camera), PictureShading.Standard, rows: ShownSand(state));
         }
     }
 
-    /// <summary>Records a finished rot row, spawns dust from shared RNG, and optionally publishes sound.</summary>
-    private void FinishDeadTorizoCorpseRow(DeadTorizoEnemyState state)
-    {
-        state.FinishedEntryCount++;
-        int random = _room.Random.Read();
-        _projectiles.SpawnRoomGraphicsDustExplosion(
-            new(unchecked((ushort)((random & CorpseDustDefinitions.TorizoSpreadBits) + 272)), 188),
-            MiscDustAnimation.CorpseDustCloud);
-        state.DustSpawnCount++;
-        if ((_frameContext.RandomEnemyCounter & 7) == 0)
-            LastDeadTorizoSoundEffect = SoundEffectLibrary2Sounds.DeadMonsterDust;
-    }
-
-    /// <summary>Copies the first bitplane word of eighteen spaced source rows into sand scratch WRAM.</summary>
-    internal void CopyDeadTorizoSandLine(int lineIndex)
-    {
-        ReadOnlySpan<byte> installedTiles = DeadTorizoInstalledTiles();
-        ushort destinationOffset = DeadMonsterRottingDefinitions.SandDestination(lineIndex);
-        ushort sourceOffset = DeadMonsterRottingDefinitions.SandSource(lineIndex);
-
-        // Eighteen tile rows are sixteen bytes apart in both the source sheet and the WRAM
-        // heap surface. Only the first 16-bit bitplane word of each row is replaced.
-        StagingByteView sand = _room.Staging.DeadTorizoSand;
-        for (int row = 0; row < 18; row++)
-        {
-            int tileOffset = sourceOffset + row * 16;
-            ushort value = BinaryPrimitives.ReadUInt16LittleEndian(installedTiles.Slice(tileOffset, 2));
-            sand.WriteWord(destinationOffset + row * 16, value);
-        }
-    }
-
-    /// <summary>
-    /// Applies bank-$A9's shared signed 8.8 enemy velocity pair. Dead Torizo and Shitroid
-    /// both call the same cartridge helper; retaining one implementation also makes its
-    /// unusual use of the high byte of the subposition explicit.
-    /// </summary>
-    internal static void MoveBankA9EnemyWithVelocity(RoomEnemySlot slot, EightEightVector<RoomPixels> velocity)
-    {
-        SnesFixedPosition x = new SnesFixedPosition(slot.Position.X.Whole, slot.Position.X.Fraction)
-            .AddEightEightToHighFraction(velocity.X.RawValue);
-        slot.Position = slot.Position.WithFractionX(x.Fraction).WithWholeX(x.Whole);
-
-        SnesFixedPosition y = new SnesFixedPosition(slot.Position.Y.Whole, slot.Position.Y.Fraction)
-            .AddEightEightToHighFraction(velocity.Y.RawValue);
-        slot.Position = slot.Position.WithFractionY(y.Fraction).WithWholeY(y.Whole);
-    }
-
-    /// <summary>Switches to the other corpse transfer half and appends its authored WRAM-to-VRAM descriptors.</summary>
-    internal void BuildDeadTorizoVramTransfers(DeadTorizoEnemyState state)
-    {
-        state.UploadsOddTransferHalf = !state.UploadsOddTransferHalf;
-        // Immutable descriptors point at live WRAM corpse/sand staging surfaces.
-        foreach (DeadTorizoVramTransferDefinition record in
-                 DeadTorizoVramTransferDefinitions.ForHalf(state.UploadsOddTransferHalf))
-            DeadTorizoFrameVramTransfers.Add(new VramWriteEntry(
-                record.SizeInBytes, record.SourceAddress, record.Destination));
-    }
-
-    /// <summary>Queues this frame's corpse DMA descriptors at their native VRAM destinations.</summary>
-    [PpuLayoutBoundary("codec: staged Dead Torizo corpse DMA records' native destinations")]
-    internal void QueueDeadTorizoFrameVramTransfers(VramWriteQueue? queue)
-    {
-        if (queue is null)
-            return;
-        foreach (VramWriteEntry transfer in DeadTorizoFrameVramTransfers)
-        {
-            _room.Staging.EnqueueNativeTransfer(queue, transfer);
-        }
-    }
-
-    /// <summary>Runs the post-enemy ordinary-spritemap hook at <c>$A9:D39A</c>, publishing its frame over the OBJ page.</summary>
-    internal void DrawDeadTorizoHook(SpriteFrameBuffer sprites, SpriteArtwork objects, Position16<RoomPixels> camera)
-    {
-        if (DeadTorizo is null)
-            return;
-
-        ushort screenY = unchecked((ushort)(187 - camera.Y));
-        if (unchecked((short)screenY) < 0)
-            return;
-        _presentation.PublishEnemySpritemap(sprites, objects, new SpriteSource(SpriteSourceKind.DeadTorizoHook), new EnemySpritemapDraw { Frame = DeadTorizoArtworkDefinitions.HookFrame, Origin = new(unchecked((ushort)(296 - camera.X)), screenY), PaletteBits = 0, BaseTileIndex = 0 });
-    }
-
-    /// <summary>Requires the initialized slot-zero corpse state and rejects unrelated enemy slots.</summary>
-    private DeadTorizoEnemyState RequireDeadTorizoState(RoomEnemySlot slot)
-    {
-        DeadTorizoEnemyState state = DeadTorizo ??
-            throw new InvalidDataException("Dead Torizo has no initialized extended state.");
-        if (!ReferenceEquals(state.Slot, slot))
-            throw new InvalidDataException("A non-Dead-Torizo slot entered its dispatcher.");
-        return state;
-    }
-
-    /// <summary>Reads a little-endian corpse scratch word at a table-relative word offset.</summary>
-    private ushort ReadWorkWord(int wordOffset) =>
-        _room.Staging.CorpseTiles.ReadWord(wordOffset * 2);
-
-    /// <summary>Writes one corpse scratch word at a table-relative word offset.</summary>
-    private void WriteWorkWord(int wordOffset, ushort value) =>
-        _room.Staging.CorpseTiles.WriteWord(wordOffset * 2, value);
-
-    /// <inheritdoc/>
-    public void BeginEnemyFrame(RoomEnemyFrame frame)
-    {
-        LastDeadTorizoSoundEffect = null;
-        DeadTorizoFrameVramTransfers.Clear();
-    }
-
-    /// <summary>Routes corpse bomb contact to rotting after the common no-op gate.</summary>
-    internal void RegisterDeadTorizoBombReactions(EnemySharedReactions table)
-    {
-        // Specials consulted after the selected literal no-op gate.
-        // Corpse shot callbacks run directly after the bank-$A0 collision mark. They do not consult bomb
+    /// <summary>Routes corpse bomb contact to rotting once the check for an ignoring reaction has passed.</summary>
+    internal static void ReplaceDeadTorizoBombDamage(EnemyBombContext c, DeadTorizoEnemyState deadTorizoEnemyState) =>
+        // Corpse shot reactions run directly after the collision mark. They do not consult bomb
         // vulnerability or health; they only hand the actor to its authored rotting state machine.
-        table.AddBombSpecialAfterNoOp(c => c.Enemy.EnemyDefinitionPointer == EnemyDefinitionId.CorpseTorizo &&
-                                           c.SelectedShotAi == EnemyInteractionCallback.DeadTorizoTouchAndShot,
-            c => TriggerDeadTorizoRotting(c.Enemy));
-    }
+        TriggerDeadTorizoRotting(c.Enemy, deadTorizoEnemyState);
 
-    /// <summary>Advances DeadTorizo's typed animation.</summary>
-    internal void AdvanceDeadTorizoTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
+    /// <summary>Advances the dead Torizo's typed animation.</summary>
+    internal static void AdvanceDeadTorizoTypedAnimation(RoomEnemyPlace place, DeadTorizoEnemyState state)
     {
-        if (!EnemyProgramAnimation.Expire(slot))
+        if (!place.AnimationClock.Expire())
             return;
-        EnemyProgramAnimation.Run(slot, DeadTorizoAnimations.Programs, ref program, DeadTorizoFrameDefinitions.ShownFrames.Of);
+        AnimationPlayback<DeadTorizoSegment> playback = state.Playback;
+        EnemyAnimationPlayback.Play(place, DeadTorizoAnimations.Segments, ref playback,
+            static cue => throw new InvalidOperationException($"A cue-free dead Torizo animation raised {cue}."));
+        state.Playback = playback;
     }
 
-    /// <summary>Ports DeadTorizo's main AI.</summary>
-    internal void RunDeadTorizoMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
+    /// <summary>Runs the dead Torizo's main AI.</summary>
+    internal void RunDeadTorizoMainAi(RoomEnemyPlace place, DeadTorizoEnemyState deadTorizoEnemyState, IEnemyAiFrame frame)
     {
-        RunDeadTorizoMain(slot, frame.Samus);
+        RunDeadTorizoMain(place, deadTorizoEnemyState, frame.Samus);
     }
 
     /// <summary>Starts corpse rotting on a power bomb without common damage handling.</summary>
-    internal void RegisterDeadTorizoPowerBombReactions(EnemySharedReactions table)
+    /// <param name="state">The state of the enemy the reaction is built for, which it holds from its setup.</param>
+    internal static EnemyPowerBombReaction DeadTorizoPowerBombReaction(DeadTorizoEnemyState state) => new()
     {
-        table.AddPowerBomb(new EnemyPowerBombReaction(enemy => enemy.EnemyDefinitionPointer == EnemyDefinitionId.CorpseTorizo &&
-                                                               EnemyCollision.PowerBombReaction(enemy) == EnemyInteractionCallback.DeadTorizoPowerBomb)
-        {
-            ReplacesCommon = (enemy, _) => TriggerDeadTorizoPowerBomb(enemy),
-        });
-    }
+        ReplacesCommon = c => TriggerDeadTorizoPowerBomb(c.Enemy, state),
+    };
 
     /// <summary>Marks projectile collision and starts rotting without impact animation or health loss.</summary>
-    internal void RegisterDeadTorizoShotReactions(EnemySharedReactions table)
+    /// <param name="state">The state of the enemy the reaction is built for, which it holds from its setup.</param>
+    internal static EnemyShotReaction DeadTorizoShotReaction(DeadTorizoEnemyState state) => new()
     {
-        // The dead corpses and Shitroid receive the bank-$A0 projectile prelude but never an impact or vulnerability.
-        table.AddShot(new EnemyShotReaction(enemy => enemy.EnemyDefinitionPointer == EnemyDefinitionId.CorpseTorizo &&
-                                                     EnemyCollision.ShotAi(enemy) == EnemyInteractionCallback.DeadTorizoTouchAndShot)
+        // A shot is marked as having hit the corpse, deals no damage and makes no explosion, and starts the rot.
+        BeforeSuperMissileQuake = (in EnemyShotContext c) =>
         {
-            // Its private callback runs after the ordinary collision prelude but before common impact/vulnerability
-            // code. The shot is marked, not converted into an explosion, and the corpse never loses health.
-            BeforeSuperMissileQuake = (in EnemyShotContext c) =>
-            {
-                c.Projectiles.EnemyImpacts.ApplyEnemyCollisionPrelude(c.Projectile.SlotIndex, c.MarksCollision);
-                TriggerDeadTorizoRotting(c.Enemy);
-                return true;
-            },
-        });
-    }
+            c.Projectiles.EnemyImpacts.TouchEnemyWithoutImpact(c.Shot, c.MarksCollision);
+            TriggerDeadTorizoRotting(c.Enemy, state);
+            return true;
+        },
+    };
 
-    /// <summary>Starts the same rotting tail on direct Samus contact.</summary>
-    internal void RegisterDeadTorizoTouch(EnemySharedReactions table)
-    {
-        // `$A9:D433` is shared by touch and shot. Contact does not enter common damage; it makes the corpse solid
-        // and starts the exact rotting table immediately.
-        table.AddTouch(slot => slot.EnemyDefinitionPointer == EnemyDefinitionId.CorpseTorizo &&
-                               EnemyCollision.TouchAi(slot) == EnemyInteractionCallback.DeadTorizoTouchAndShot,
-            context => TriggerDeadTorizoRotting(context.Slot));
-    }
-
-    /// <summary>Queues this frame's published sound effects through the shared enemy audio queue, in the retail queue limits.</summary>
-    internal void QueueLegacySounds(EnemyAudioQueue audio)
-    {
-        if (LastDeadTorizoSoundEffect is SoundEffectId sound)
-            audio.QueueEnemySound(sound, maximumQueued: 6);
-    }
+    /// <summary>Starts the corpse rotting when Samus touches it.</summary>
+    internal static void ReactToDeadTorizoTouch(EnemyTouchContext context, DeadTorizoEnemyState deadTorizoEnemyState) =>
+        // Touch and shot share one reaction. Contact does no damage: it makes the corpse ignore Samus and starts it
+        // rotting at once.
+        TriggerDeadTorizoRotting(context.Place, deadTorizoEnemyState);
 }

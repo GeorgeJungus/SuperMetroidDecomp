@@ -4,22 +4,14 @@ namespace SuperMetroid.Core.Bosses.Ridley;
 internal static class CeresRidleyAttackDefinitions
 {
     /// <summary>
-    /// $A6:A743: sixteen function pointers indexed by the low nibble of RandomNumberSeed
-    /// ($A6:A72D reads the seed; it does not generate another number). Six entries start a
-    /// fireball route, five a lunge and five a swoop.
+    /// The attack the room's current random number chooses after a hover (#2510): runs of rolls choose a fireball route, a
+    /// lunge, a fireball route, a swoop and a fireball route in turn, so the fireballs are a little likelier than the lunge
+    /// or the swoop. The choice reads the current number; it draws no other.
     /// </summary>
-    private static ReadOnlySpan<RidleyAiFunction> AttackByRandomNibble =>
-    [
-        RidleyAiFunction.CeresFireballMoveToPosition, RidleyAiFunction.CeresFireballMoveToPosition,
-        RidleyAiFunction.CeresFireballMoveToPosition, RidleyAiFunction.CeresFireballMoveToPosition,
-        RidleyAiFunction.CeresLungeSetup, RidleyAiFunction.CeresLungeSetup,
-        RidleyAiFunction.CeresLungeSetup, RidleyAiFunction.CeresLungeSetup,
-        RidleyAiFunction.CeresLungeSetup, RidleyAiFunction.CeresFireballMoveToPosition,
-        RidleyAiFunction.CeresSwoopSetup, RidleyAiFunction.CeresSwoopSetup,
-        RidleyAiFunction.CeresSwoopSetup, RidleyAiFunction.CeresSwoopSetup,
-        RidleyAiFunction.CeresSwoopSetup, RidleyAiFunction.CeresFireballMoveToPosition,
-    ];
-
-    /// <summary>The attack the table selects for a random word; only its low nibble indexes the table.</summary>
-    internal static RidleyAiFunction SelectAttack(int random) => AttackByRandomNibble[random & 0x0f];
+    internal static readonly WeightedRandomChoice<CeresRidleyPhase> Attack = new(RandomSampleField.OneOf(16),
+        new(4, CeresRidleyPhase.FireballMoveToPosition),
+        new(5, CeresRidleyPhase.LungeSetup),
+        new(1, CeresRidleyPhase.FireballMoveToPosition),
+        new(5, CeresRidleyPhase.SwoopSetup),
+        new(1, CeresRidleyPhase.FireballMoveToPosition));
 }

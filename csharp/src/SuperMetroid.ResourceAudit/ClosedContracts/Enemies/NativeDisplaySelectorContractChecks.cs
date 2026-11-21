@@ -20,18 +20,18 @@ internal static class NativeDisplaySelectorContractChecks
         SyntaxTree calls = CSharpSyntaxTree.ParseText("""
             using SuperMetroid.Core.Enemies.Artwork;
             class SelectorConsumer {
-                void Inspect(EnemyExtendedFrameCatalog frames, byte bank, ushort pointer) {
-                    frames.GetDisplayPointer(bank, pointer);
-                    frames.GetDisplayPointer(0, 0);
-                    frames.GetDisplayPointer(255, 65535);
-                    frames.TryGetDisplay(bank, pointer, out _);
+                void Inspect(EnemyFrameDisplays frames, EnemyFrameId frame) {
+                    frames.GetDisplayFrame(frame);
+                    frames.GetDisplayFrame(EnemyFrameId.PointAtOrigin);
+                    frames.GetDisplayFrame(EnemyFrameId.KraidFootPlanted);
+                    frames.TryGetDisplay(frame, out _);
                 }
             }
             """, path: "fixture-display-selector-consumer.cs");
         trees.Add(calls);
         string[] platforms = RequiredReflection.TrustedPlatformAssemblies();
         CSharpCompilation Compile(IEnumerable<SyntaxTree> sources) => CSharpCompilation.Create("NativeDisplaySelectorFixture", sources,
-            platforms.Append(typeof(EnemyExtendedFrameCatalog).Assembly.Location).Distinct()
+            platforms.Append(typeof(EnemyFrameDisplays).Assembly.Location).Distinct()
                 .Select(path => MetadataReference.CreateFromFile(path)),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         AuditReport Inspect(CSharpCompilation compilation, bool adapted)

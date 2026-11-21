@@ -13,9 +13,9 @@ namespace SuperMetroid.DebugRunner.Tools;
 /// <summary>
 /// The #1305 audio clip inventory: every music track's loop structure, shipped-loop seam and
 /// tempo-phase period, the static sound-program scan for inherited state, and every sound effect's
-/// clips in every bank context, measured over an installed extracted catalog with the same
-/// analysis and renderers the installer's clip export uses. It writes
-/// <c>audio-clip-inventory.json</c> and <c>audio-clip-inventory.md</c>.
+/// clips from the common upload (#2057), measured over the audio's import data, the extracted catalog (as
+/// <c>assets audio-rom</c> writes it beside the clips, #1693), with the same analysis and renderers the
+/// installer's clip export uses. It writes <c>audio-clip-inventory.json</c> and <c>audio-clip-inventory.md</c>.
 /// </summary>
 internal static class AudioClipInventory
 {
@@ -25,10 +25,10 @@ internal static class AudioClipInventory
     /// <summary>Bytes per native stereo frame in a 16-bit stereo clip.</summary>
     private const int BytesPerStereoFrame = 4;
 
-    /// <summary>Runs the inventory over <paramref name="audioDirectory"/> into <paramref name="outputDirectory"/>.</summary>
-    internal static int Run(string audioDirectory, string outputDirectory)
+    /// <summary>Runs the inventory over the audio import data in <paramref name="importDataDirectory"/> into <paramref name="outputDirectory"/>.</summary>
+    internal static int Run(string importDataDirectory, string outputDirectory)
     {
-        ExtractedAudioAssetCatalog catalog = ExtractedAudioAssetCatalog.Load(Path.GetFullPath(audioDirectory));
+        ExtractedAudioAssetCatalog catalog = ExtractedAudioAssetCatalog.Load(Path.GetFullPath(importDataDirectory));
         Directory.CreateDirectory(outputDirectory);
         var timings = new List<PhaseTiming>();
 
@@ -40,10 +40,10 @@ internal static class AudioClipInventory
             if (track.Shape == MusicTrackShape.NoPeriodFound)
                 return new MusicRow(key.Bank, key.Track, track.Shape, 0, null, null, null, "");
             short[] clip = MusicTrackRendering.RenderClip(catalog, track);
-            bool loops = track.Shape == MusicTrackShape.Loops;
+            bool loops = track.Period is MusicTrackPeriod.Loop;
             return new MusicRow(
                 key.Bank, key.Track, track.Shape, clip.Length / 2,
-                loops ? track.Arrivals[1] - track.Arrivals[0] : null,
+                track.Period is MusicTrackPeriod.Loop loop ? loop.SecondArrival - loop.FirstArrival : null,
                 loops ? AudioClipMeasurements.ShippedLoopSeam(catalog, track) : null,
                 loops ? AudioClipMeasurements.TempoPhasePeriod(catalog, track) : null,
                 Hash(clip));
@@ -52,27 +52,27 @@ internal static class AudioClipInventory
         SoundEffectStateScan[] scans = [.. catalog.SoundPrograms.Select(SoundEffectStateScan.Scan)];
         Dictionary<string, SoundEffectProgramScan> exportScans = catalog.SoundPrograms.ToDictionary(program => program.Id, SoundEffectProgramScan.Scan);
         IReadOnlyList<AudioClipExporter.SoundEffectKey> effectKeys = AudioClipExporter.AllSoundEffects(catalog);
-        SoundEffectRow[] effects = Timed(timings, "sound effects (clips in every bank context)", effectKeys.Count, index =>
+        SoundEffectRow[] effects = Timed(timings, "sound effects (clips from the common upload)", effectKeys.Count, index =>
         {
             AudioClipExporter.SoundEffectKey key = effectKeys[index];
             AudioSoundEffectMetadata effect = catalog.SoundLibraries
-                .Single(library => library.Library == SoundEffectLibraries.ToQueueIndex(key.Library) + 1)
+                .Single(library => library.Library == SoundLibraryNumbers.Number(key.Library))
                 .Effects.Single(candidate => candidate.Command == key.Command);
-            AudioBank bank = key.Context ?? AudioAssetCatalogDefinitions.Common.Bank;
+            AudioBank bank = AudioAssetCatalogDefinitions.Common.AudioSet;
             string[] missing = [.. effect.ChannelPrograms
                 .SelectMany(program => exportScans[program].UnmappedSources(catalog.GetInstrumentBank(bank), catalog.GetSampleBank(bank)))
                 .Distinct()];
             if (missing.Length != 0)
-                return new SoundEffectRow(key.Context, key.Library, key.Command, null, [], [], missing);
+                return new SoundEffectRow(null, key.Library, key.Command, null, [], [], missing);
             if (effect.ChannelPrograms.Any(program => exportScans[program].RepeatsForever))
             {
                 IReadOnlyList<SoundEffectRendering.LoopingLayer> layers = SoundEffectRendering.RenderLoopingLayers(
-                    catalog, key.Context, key.Library, key.Command, effect.ChannelPrograms.Count);
-                return new SoundEffectRow(key.Context, key.Library, key.Command, null,
+                    catalog, null, key.Library, key.Command, effect.ChannelPrograms.Count);
+                return new SoundEffectRow(null, key.Library, key.Command, null,
                     [.. layers.Select(layer => layer.Clip.Length / 2L)], [.. layers.Select(layer => Hash(layer.Clip))], []);
             }
-            SoundEffectRendering.OneShot shot = SoundEffectRendering.RenderOneShot(catalog, key.Context, key.Library, key.Command);
-            return new SoundEffectRow(key.Context, key.Library, key.Command, shot.ActiveFrames,
+            SoundEffectRendering.OneShot shot = SoundEffectRendering.RenderOneShot(catalog, null, key.Library, key.Command);
+            return new SoundEffectRow(null, key.Library, key.Command, shot.ActiveFrames,
                 shot.Clip.Length == 0 ? [] : [shot.Clip.Length / 2L], shot.Clip.Length == 0 ? [] : [Hash(shot.Clip)], []);
         });
 
@@ -118,10 +118,10 @@ internal static class AudioClipInventory
         MusicRow[] noPeriod = [.. document.Music.Where(row => row.Shape == MusicTrackShape.NoPeriodFound)];
         SoundEffectStateScan[] dependent = [.. document.Programs.Where(scan => scan.DependsOnPriorStateInAnyContext)];
         var contexts = new List<AudioBank?> { null };
-        contexts.AddRange(AudioAssetCatalogDefinitions.Music.Select(bank => (AudioBank?)bank.Bank));
+        contexts.AddRange(AudioAssetCatalogDefinitions.Music.Select(bank => (AudioBank?)bank.AudioSet));
         string[] inheritedNoise = [.. document.Programs
             .Where(scan => contexts.Any(context => scan.UsesInheritedNoiseRate(
-                catalog.GetInstrumentBank(context ?? AudioAssetCatalogDefinitions.Common.Bank))))
+                catalog.GetInstrumentBank(context ?? AudioAssetCatalogDefinitions.Common.AudioSet))))
             .Select(scan => scan.ProgramId)];
         text.AppendLine("## Gate");
         text.AppendLine();

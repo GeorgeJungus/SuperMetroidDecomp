@@ -1,6 +1,6 @@
 ﻿namespace SuperMetroid.Core.Bosses.MotherBrain;
 
-/// <summary>A gameplay cue of Mother Brain's brain programs.</summary>
+/// <summary>A gameplay cue of Mother Brain's brain animations.</summary>
 internal abstract record MotherBrainHeadCue
 {
     /// <summary>Closes the hierarchy to the cues declared here.</summary>
@@ -8,30 +8,23 @@ internal abstract record MotherBrainHeadCue
     {
     }
 
-    /// <summary>Queues a library-two sound.</summary>
-    /// <param name="Sound">The sound queued.</param>
-    internal sealed record QueueSound(SoundEffectId Sound) : MotherBrainHeadCue;
-
-    /// <summary>Queues a library-three sound.</summary>
-    /// <param name="Sound">The sound queued.</param>
-    internal sealed record QueueLibrary3Sound(SoundEffectId Sound) : MotherBrainHeadCue;
+    /// <summary>Requests a sound: a roar, an attack cry or the onion rings.</summary>
+    /// <param name="Effect">The sound requested.</param>
+    internal sealed record PlaySound(SoundEffectId Effect) : MotherBrainHeadCue;
 
     /// <summary>Lobs a bomb with its afterburn count.</summary>
     /// <param name="Afterburns">The afterburn count the bomb lobs with.</param>
     internal sealed record SpawnBomb(int Afterburns) : MotherBrainHeadCue;
 
-    /// <summary>A cue that carries no operand.</summary>
+    /// <summary>A cue that signals what it does and carries nothing else.</summary>
     /// <param name="Kind">What the cue does.</param>
-    internal sealed record Command(MotherBrainHeadCueKind Kind) : MotherBrainHeadCue;
+    internal sealed record Signal(MotherBrainHeadCueKind Kind) : MotherBrainHeadCue;
 
-    /// <summary>A cue without operands.</summary>
-    internal static MotherBrainHeadCue Of(MotherBrainHeadCueKind kind) => new Command(kind);
+    /// <summary>A cue that carries no values.</summary>
+    internal static MotherBrainHeadCue Of(MotherBrainHeadCueKind kind) => new Signal(kind);
 
-    /// <summary>Queues library-two <paramref name="sound"/>.</summary>
-    internal static MotherBrainHeadCue Sound2(SoundEffectId sound) => new QueueSound(sound);
-
-    /// <summary>Queues library-three <paramref name="sound"/>.</summary>
-    internal static MotherBrainHeadCue Sound3(SoundEffectId sound) => new QueueLibrary3Sound(sound);
+    /// <summary>Requests <paramref name="sound"/>.</summary>
+    internal static MotherBrainHeadCue Sound(SoundEffectId sound) => new PlaySound(sound);
 
     /// <summary>Lobs a bomb with <paramref name="afterburns"/> afterburns.</summary>
     internal static MotherBrainHeadCue Bomb(int afterburns) => new SpawnBomb(afterburns);

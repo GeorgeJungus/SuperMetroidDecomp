@@ -1,9 +1,9 @@
-using System.Text.Json;
 using SuperMetroid.Core.Assets;
+using SuperMetroid.AssetExtraction.Artwork;
+using System.Text.Json;
 using SuperMetroid.AssetExtraction.Audio;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Installation;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.AssetExtraction.Audio.Synthesis;
 namespace SuperMetroid.DebugRunner.Assets;
 using SuperMetroid.AssetExtraction.Compression;
@@ -22,9 +22,25 @@ try
 {
 if (args.Length is 2 or 3 && args[0].Equals("install", StringComparison.OrdinalIgnoreCase))
 {
-    GameInstallation installed = GameAssetInstaller.Install(args[1], args.Length == 3 ? args[2] : GameAssetInstaller.DesktopRoot);
+    var clock = new InstallStepClock();
+    GameInstallation installed = GameAssetInstaller.Install(args[1], args.Length == 3 ? args[2] : GameAssetInstaller.DesktopRoot, progress: clock);
+    clock.Finish();
     Console.WriteLine($"ROM installed at {installed.RomPath}");
     Console.WriteLine($"Runtime audio extracted at {installed.AudioDirectory}");
+    return 0;
+}
+
+// Developer review by picture tag (#1639): previews of every installed sheet, each picture boxed and tagged, and what a
+// tag resolves to. Both read an installation's content directory and never write into it.
+if (args.Length == 3 && args[0].Equals("picture-preview", StringComparison.OrdinalIgnoreCase))
+{
+    (int sheets, int pictures) = PicturePreview.Write(Path.GetFullPath(args[1]), Path.GetFullPath(args[2]));
+    Console.WriteLine($"Wrote {sheets} sheet previews of {pictures} tagged pictures into {Path.GetFullPath(args[2])}");
+    return 0;
+}
+if (args.Length == 3 && args[0].Equals("picture-tag", StringComparison.OrdinalIgnoreCase))
+{
+    PicturePreview.Describe(Path.GetFullPath(args[1]), args[2]);
     return 0;
 }
 
@@ -32,8 +48,13 @@ if (args.Length == 3 && args[0].Equals("audio-rom", StringComparison.OrdinalIgno
 {
     using Stream source = File.OpenRead(args[1]);
     byte[] rom = SupportedCartridge.Read(source);
-    AudioAssetManifest manifest = SpcAudioAssetExtractor.Extract(new CartridgeImportAddressSpace(rom), args[2]);
-    Console.WriteLine($"Extracted {manifest.Uploads.Count} streams and {manifest.CanonicalSamples.Count} PCM samples.");
+    // As the installer lays them out (#1693): the catalog the clips are rendered from goes to the audio directory's
+    // import data beside it, and the audio directory holds the clips and their index.
+    string audioDirectory = Path.GetFullPath(args[2]);
+    string importData = ImportDataDirectory.Of(audioDirectory);
+    AudioAssetManifest manifest = SpcAudioAssetExtractor.Extract(new CartridgeImportAddressSpace(rom), importData);
+    AudioClipExporter.Export(importData, audioDirectory);
+    Console.WriteLine($"Extracted {manifest.Uploads.Count} streams and {manifest.CanonicalSamples.Count} PCM samples into {importData}, and rendered their clips into {audioDirectory}.");
     return 0;
 }
 if (args.Length == 3 && args[0].Equals("maps", StringComparison.OrdinalIgnoreCase))
@@ -42,28 +63,6 @@ if (args.Length == 3 && args[0].Equals("maps", StringComparison.OrdinalIgnoreCas
     string mapOutputDirectory = ResolveWorkspacePath(args[2], mustAlreadyExist: false);
     int areas = MapAssetExtractor.Extract(romPath, mapOutputDirectory);
     Console.WriteLine($"Extracted {areas} area maps into {mapOutputDirectory}");
-    return 0;
-}
-
-if (args.Length is 4 or 5 && args[0].Equals("audio-replace", StringComparison.OrdinalIgnoreCase))
-{
-    var installation = new GameInstallation(ResolveWorkspacePath(args[1], mustAlreadyExist: true));
-    string replacementPath = ResolveWorkspacePath(args[3], mustAlreadyExist: true);
-    long? loopStart = args.Length == 4 ? null : ParseLoopStart(args[4]);
-    AudioClipOverride installed = AudioAssetOverrideInstaller.Replace(installation, args[2], replacementPath, loopStart);
-    Console.WriteLine(
-        $"Installed {installed.Id} from {installed.File}, loop={installed.LoopStart?.ToString() ?? "none"}; restart the game to hear it.");
-    return 0;
-}
-
-if (args.Length == 2 && args[0].Equals("audio-override-init", StringComparison.OrdinalIgnoreCase))
-{
-    var installation = new GameInstallation(ResolveWorkspacePath(args[1], mustAlreadyExist: true));
-    string overrideDirectory = AudioAssetOverrideInstaller.Initialize(installation);
-    Console.WriteLine($"Audio clip override initialized at {overrideDirectory}");
-    Console.WriteLine(
-        "Use 'assets audio-replace <installed-app-data-directory> <clip-id> <wav> [none|loop-frame]' with a " +
-        "16-bit stereo WAV at 32,040 Hz, then restart the game.");
     return 0;
 }
 
@@ -98,10 +97,6 @@ if (args.Length != 2)
     Console.Error.WriteLine("  SuperMetroid.DebugRunner assets maps <rom-path> <map-output-directory>");
     Console.Error.WriteLine("  SuperMetroid.DebugRunner assets <raw-assets-directory> <png-output-directory>");
     Console.Error.WriteLine("  SuperMetroid.DebugRunner assets audio <raw-assets-directory> <audio-output-directory>");
-    Console.Error.WriteLine(
-        "  SuperMetroid.DebugRunner assets audio-replace <installed-app-data-directory> <clip-id> <wav> [none|loop-frame]");
-    Console.Error.WriteLine(
-        "  SuperMetroid.DebugRunner assets audio-override-init <installed-app-data-directory>");
     Console.Error.WriteLine("  SuperMetroid.DebugRunner assets room <raw-assets-directory> <room.png>");
     return 2;
 }
@@ -129,7 +124,7 @@ foreach (string path in Directory.EnumerateFiles(inputDirectory, "*.bin", Search
     {
         // Palette previews use real BGR555 colors. Enlarging each one-pixel swatch to 8x8
         // makes all eight 16-color sub-palettes readable without modifying their order.
-        IReadOnlyList<Rgba32> colors = SnesGraphicsTooling.DecodeBgr555Palette(decoded);
+        IReadOnlyList<RgbaPixel> colors = SnesGraphicsTooling.DecodeRgbColorPalette(decoded);
         byte[] indexes = Enumerable.Range(0, colors.Count).Select(i => (byte)i).ToArray();
         int width = Math.Min(16, colors.Count);
         int height = (colors.Count + width - 1) / width;
@@ -219,16 +214,6 @@ static string ResolveWorkspacePath(string argument, bool mustAlreadyExist)
     // A non-asset relative path keeps conventional repository-root fallback semantics only
     // when its current-directory interpretation did not exist.
     return Path.GetFullPath(Path.Combine(repositoryRoot, argument));
-}
-
-/// <summary>Parses a clip override's loop argument: <c>none</c>, or the frame it loops back to.</summary>
-static long? ParseLoopStart(string value)
-{
-    if (value.Equals("none", StringComparison.OrdinalIgnoreCase))
-        return null;
-    if (long.TryParse(value, out long frame) && frame >= 0)
-        return frame;
-    throw new ArgumentException($"Loop '{value}' must be 'none' or a non-negative frame index.");
 }
 
 /// <summary>Recognizes the repository-owned standalone-assets path segment in either slash style.</summary>

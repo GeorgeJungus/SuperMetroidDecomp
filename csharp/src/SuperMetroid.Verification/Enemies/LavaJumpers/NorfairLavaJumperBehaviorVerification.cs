@@ -1,11 +1,10 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.LavaJumpers;
-using SuperMetroid.Core.Enemies.LavaJumpers.Artwork;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies.LavaJumpers;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -20,47 +19,49 @@ internal static class NorfairLavaJumperBehaviorVerification
     /// </summary>
     internal static void VerifyNorfairLavaJumperBehavior()
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
         enemies.VerificationServices().NextRandom = () => 0;
-        RoomEnemySlot parent = enemies.SlotTable.Slots[0];
-        parent.Bind(EnemyDefinitionId.Squeept, parent.Definition);
-        parent.Bind(parent.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = NorfairLavaJumperFrameToolingDefinitions.Bank });
+        RoomEnemyPlace parent = enemies.Places.InUpdateOrder[0];
+        parent.BindPlaced(EnemyDefinitionId.Squeept, new EnemyFollowerSpawnSettings(EnemyFollowerRole.Leader));
+        parent.Bind(EnemyDefinitionId.Squeept, parent.KeptDefinition);
+        parent.Bind(parent.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
         parent.Position = parent.Position.WithWhole(new(256, 480));
-        enemies.NorfairLavaJumpingEnemyBehavior.InitializeNorfairLavaJumpingEnemy(parent);
-        NorfairLavaJumpingEnemyState parentState = enemies.NorfairLavaJumpingEnemyStates[0]
+        parent.SetUpAsPlaced();
+        SqueeptState parentState = enemies.SqueeptStates[0]
             ?? throw new InvalidOperationException("Verification requires enemies.NorfairLavaJumpingEnemyStates[0].");
-        AssertEqual(AnimationProgramCursor<NorfairLavaJumperProgram>.Start(NorfairLavaJumperProgram.Hidden), parentState.Program,
+        AssertEqual(new AnimationPlayback<NorfairLavaJumperSegment>(NorfairLavaJumperAnimations.StartingWith(NorfairLavaJumperSegment.Hidden), AnimationPlace.StartOfAnimation), parentState.Playback,
             "lava-jumper parent starts hidden");
         // The initializer leaves the population's instruction timer; start the hidden pose on the next update.
-        parent.InstructionTimer = NativeCountdown.Start(1);
-        ushort hidden = NorfairLavaJumperAnimations.Spritemaps(NorfairLavaJumperProgram.Hidden).Single();
-        AssertEqual(EnemyInstructionRunner.ExpectedFrames([hidden, hidden], [1, 1]), EnemyInstructionRunner.ShownFrames(parent, 3),
+        parent.AnimationClock.StepOnNextUpdate();
+        ushort hidden = NorfairLavaJumperAnimationsConstants.Spritemaps(NorfairLavaJumperSegment.Hidden).Single();
+        // The hidden pose is a still picture (#2337): it shows once and rests there.
+        AssertEqual(EnemyInstructionRunner.ExpectedFrames([hidden], [1]), EnemyInstructionRunner.ShownFrames(parent, 3),
             "lava-jumper hidden pose");
 
-        enemies.NorfairLavaJumpingEnemyBehavior.RunNorfairLavaJumpingEnemyMain(parent, parentState);
-        parentState.YVelocity = SnesSignedEightEight.FromSignedRaw(-1080); // Past the native switch velocity, still rising.
-        enemies.NorfairLavaJumpingEnemyBehavior.RunNorfairLavaJumpingEnemyMain(parent, parentState);
-        AssertEqual(AnimationProgramCursor<NorfairLavaJumperProgram>.Start(NorfairLavaJumperProgram.Jump), parentState.Program,
+        enemies.SqueeptBehavior.RunSqueeptMain(parent, parentState);
+        parentState.YVelocity = SignedEightEight.FromTwoHundredFiftySixthsOfPixel(-1080); // Past the native switch velocity, still rising.
+        enemies.SqueeptBehavior.RunSqueeptMain(parent, parentState);
+        AssertEqual(new AnimationPlayback<NorfairLavaJumperSegment>(NorfairLavaJumperAnimations.StartingWith(NorfairLavaJumperSegment.Jump), AnimationPlace.StartOfAnimation), parentState.Playback,
             "real lava-jumper rise handoff starts the jump animation");
-        ushort[] jump = NorfairLavaJumperAnimations.Spritemaps(NorfairLavaJumperProgram.Jump).ToArray();
+        ushort[] jump = NorfairLavaJumperAnimationsConstants.Spritemaps(NorfairLavaJumperSegment.Jump).ToArray();
         int[] holds = [1, 5, 9, 7, 3, 10, 1];
         AssertEqual(EnemyInstructionRunner.ExpectedFrames([.. jump, jump[^1]], [.. holds, 1]),
             EnemyInstructionRunner.ShownFrames(parent, holds.Sum() + 2), "lava-jumper jump animation");
-        AssertTrue(parentState.AnimationFinished, "jump animation publishes its finishing handshake");
+        AssertEqual(SqueeptAction.Flipped, parentState.Action, "jump animation finishes the flip");
 
-        RoomEnemySlot follower = enemies.SlotTable.Slots[1];
-        follower.Bind(EnemyDefinitionId.Squeept, follower.Definition);
-        follower.Bind(follower.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = NorfairLavaJumperFrameToolingDefinitions.Bank });
-        follower.SetSpawnParameter1(32768);
-        enemies.NorfairLavaJumpingEnemyBehavior.InitializeNorfairLavaJumpingEnemy(follower);
-        NorfairLavaJumpingEnemyState followerState = enemies.NorfairLavaJumpingEnemyStates[1]
-            ?? throw new InvalidOperationException("Verification requires enemies.NorfairLavaJumpingEnemyStates[1].");
-        AssertEqual(AnimationProgramCursor<NorfairLavaJumperProgram>.Start(NorfairLavaJumperProgram.Follower), followerState.Program,
+        RoomEnemyPlace follower = enemies.Places.InUpdateOrder[1];
+        follower.SetSpawnParameter1(EnemyDefinitionId.Squeept, 32768);
+        follower.Bind(EnemyDefinitionId.Squeept, follower.KeptDefinition);
+        follower.Bind(follower.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
+        follower.SetUpAsPlaced();
+        NorfairLavaJumperFollowerState followerState = enemies.NorfairLavaJumperFollowerStates[1]
+            ?? throw new InvalidOperationException("Verification requires enemies.NorfairLavaJumperFollowerStates[1].");
+        AssertEqual(new AnimationPlayback<NorfairLavaJumperSegment>(NorfairLavaJumperAnimations.StartingWith(NorfairLavaJumperSegment.Follower), AnimationPlace.StartOfAnimation), followerState.Playback,
             "real follower initializer starts the follower loop");
-        follower.InstructionTimer = NativeCountdown.Start(1);
-        ushort[] startup = NorfairLavaJumperAnimations.Spritemaps(NorfairLavaJumperProgram.Follower).ToArray();
-        ushort[] loop = NorfairLavaJumperAnimations.Spritemaps(NorfairLavaJumperProgram.FollowerLoop).ToArray();
-        ushort[] expected = [.. startup, .. loop, startup[0]];
+        follower.AnimationClock.StepOnNextUpdate();
+        // The flare and the flickers after it are one cycle (#2337), which starts over at the flare.
+        ushort[] cycle = NorfairLavaJumperAnimationsConstants.Spritemaps(NorfairLavaJumperSegment.Follower, NorfairLavaJumperSegment.FollowerFlickering).ToArray();
+        ushort[] expected = [.. cycle, cycle[0]];
         AssertEqual(EnemyInstructionRunner.ExpectedFrames(expected, expected.Select(_ => 1)),
             EnemyInstructionRunner.ShownFrames(follower, expected.Length), "follower loop runs once and starts over");
         Console.WriteLine("  Norfair lava jumper behavior: hidden, jump with its finishing cue, and the follower loop run as the cartridge does.");
@@ -70,7 +71,7 @@ internal static class NorfairLavaJumperBehaviorVerification
     [VerificationCommand("--norfair-lava-jumper-instruction-mechanics")]
     internal static int NorfairLavaJumperBehaviorCommand()
     {
-        SuperMetroidAddressSpace rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        CartridgeImportAddressSpace rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         Suite(nameof(VerifyNorfairLavaJumperBehavior), () => VerifyNorfairLavaJumperBehavior());
         Suite(nameof(NorfairLavaJumperAnimationsVerification.VerifyNorfairLavaJumperAnimations), () => NorfairLavaJumperAnimationsVerification.VerifyNorfairLavaJumperAnimations(rom));
         return 0;

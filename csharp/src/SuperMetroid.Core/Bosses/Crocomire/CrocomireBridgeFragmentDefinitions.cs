@@ -1,32 +1,34 @@
+using System.Collections.Immutable;
+
 namespace SuperMetroid.Core.Bosses.Crocomire;
 
-/// <summary>Compiled physical launch positions for Crocomire's crumbling bridge actors.</summary>
+/// <summary>The launch positions of Crocomire's crumbling bridge actors.</summary>
 internal static class CrocomireBridgeFragmentDefinitions
 {
     /// <summary>
-    /// <c>MainAI_Crocomire_DeathSequence_2_Falling.XPositions</c> at
-    /// <c>$A4:9156-$A4:916B</c>. The native cursor is a byte offset advancing by two.
+    /// Where each bridge fragment of Crocomire's fall starts, in the order the bridge crumbles (#2303): the bridge's
+    /// block-wide columns, visited in an authored order no random number chooses. The collapse launches one fragment an
+    /// update in this order; each starts at <see cref="Y"/> with no horizontal speed and its own picture, and falls at a
+    /// random speed per update from <see cref="SlowestFall"/> up to, but not including, the fastest its random range gives.
     /// </summary>
-    /// <remarks>
-    /// The eleven equal-width floor columns are visited in this destruction choreography:
-    /// 8,3,9,4,11,6,10,7,1,5,2. $A4:9136-$9153 advances the cursor by two and passes
-    /// each selected X to the same producer. $86:9286-$92B9 fixes Y187, X velocity0 and
-    /// graphics$0400; independently, each fragment gets Y velocity(RNG &amp; 63)+64.
-    /// No RNG, actor direction or data-dependent choice selects the
-    /// order. The permutation is the authored ordering of the visual destruction, not
-    /// sampled geometry. Retain only that order; coordinates calculate from the grid.
-    /// Issue1165 retains this order as the narrow nonsense exception: replacing the
-    /// chosen destruction choreography with an invented shuffle would change the effect.
-    /// </remarks>
-    private static ReadOnlySpan<byte> AuthoredCrumbleColumnOrder => [8, 3, 9, 4, 11, 6, 10, 7, 1, 5, 2];
+    private static readonly ImmutableArray<int> CrumbleXPositions = [1920, 1840, 1936, 1856, 1968, 1888, 1952, 1904, 1808, 1872, 1824];
 
-    /// <summary>$A4:9156-$916B cover eleven floor columns beginning at X$0710 with16-pixel spacing.</summary>
-    private const int FirstColumnX = 0x0710;
+    /// <summary>
+    /// The gravity on a falling bridge fragment, each update. The fragment starts falling at under half a pixel an
+    /// update and is removed when its terrain probe finds a block, at the latest as it leaves the room (#1795).
+    /// </summary>
+    internal static readonly SignedEightEight Gravity = SignedEightEight.FromPixelFraction(3, 32);
 
-    /// <summary>The number of bridge fragments the collapse launches, one per authored column.</summary>
-    internal const int FragmentCount = 11;
+    /// <summary>The number of bridge fragments the collapse launches, one per column.</summary>
+    internal static int FragmentCount => CrumbleXPositions.Length;
 
-    /// <summary>Returns the authored X position of the <paramref name="fragment"/>th fragment the collapse launches.</summary>
-    internal static ushort XPosition(int fragment) =>
-        (ushort)(FirstColumnX + 16 * (AuthoredCrumbleColumnOrder[Ensure.BetweenInclusive(0, FragmentCount - 1, fragment)] - 1));
+    /// <summary>The row each fragment starts falling from (#2182).</summary>
+    internal const int Y = 187;
+
+    /// <summary>The slowest a fragment starts falling, a quarter of a pixel an update, to which its random speed adds (#2182, #2299).</summary>
+    internal static readonly SignedEightEight SlowestFall = SignedEightEight.FromPixelFraction(1, 4);
+
+    /// <summary>Where the <paramref name="fragment"/>th fragment the collapse launches starts.</summary>
+    /// <exception cref="ArgumentOutOfRangeException">The collapse launches no such fragment.</exception>
+    internal static int XPosition(int fragment) => CrumbleXPositions[Ensure.BetweenInclusive(0, FragmentCount - 1, fragment)];
 }

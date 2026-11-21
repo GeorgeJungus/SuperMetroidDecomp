@@ -1,7 +1,7 @@
+using SuperMetroid.Core;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Progression;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Rooms.RoomObjects;
 using SuperMetroid.Core.Rooms.Scrolling;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.World;
@@ -14,8 +14,8 @@ namespace SuperMetroid.Verification.Harness;
 /// at the dependency when neither provides it.
 /// </summary>
 internal sealed class VerificationRoomEnemyServices(IRoomEnemyServices? loaded) : IRoomEnemyServices,
-    IEnemyRandomNumbers, IGlobalEventFlags, IAreaBossFlags, IRoomScrollZoneAccess, ISamusControlLock,
-    IMotherBrainRoomEffects, IRoomPlmPresence
+    IEnemyRandomNumbers, IStoryEvents, IZebetiteProgress, IDefeatedBossesRecorder, IRoomScrollZoneAccess, ISamusControlLock,
+    IMotherBrainRoomEffects, IRoomObjectPresence
 {
     /// <summary>Optional case-owned callback for advancing the enemy RNG.</summary>
     public Func<ushort>? NextRandom { get; set; }
@@ -24,7 +24,9 @@ internal sealed class VerificationRoomEnemyServices(IRoomEnemyServices? loaded) 
     /// <summary>Optional case-owned callback for resetting the RNG word.</summary>
     public Action<ushort>? SeedRandom { get; set; }
     /// <summary>Optional case-owned query for global event flags.</summary>
-    public Func<EventNumber, bool>? HasEvent { get; set; }
+    public Func<StoryEvent, bool>? HasEvent { get; set; }
+    /// <summary>Optional case-owned query for how many Zebetites have been destroyed.</summary>
+    public Func<int>? ReadZebetitesDestroyed { get; set; }
     /// <summary>Optional case-owned query for the area's major boss flag.</summary>
     public Func<bool>? IsAreaBossDefeated { get; set; }
     /// <summary>Optional case-owned query for the area's mini-boss flag.</summary>
@@ -33,19 +35,23 @@ internal sealed class VerificationRoomEnemyServices(IRoomEnemyServices? loaded) 
     public Func<bool>? IsAreaTorizoDefeated { get; set; }
     /// <summary>Optional case-owned callback when the area's Torizo is defeated.</summary>
     public Action? SetAreaTorizoDefeated { get; set; }
-    /// <summary>Optional case-owned callback for room scroll-zone writes.</summary>
-    public Action<int, RoomScrollState>? SetRoomScrollState { get; set; }
+    /// <summary>Optional case-owned callback when the area's mini-boss is defeated.</summary>
+    public Action? SetAreaMiniBossDefeated { get; set; }
+    /// <summary>Optional case-owned callback for writes of a screen's scroll state.</summary>
+    public Action<Position16<RoomScreens>, RoomScrollState>? SetRoomScrollState { get; set; }
     /// <summary>Optional case-owned callback for Mother Brain glass hit-count increments.</summary>
-    public Action? IncrementMotherBrainGlassRoomArgument { get; set; }
+    public Action? HeadShotOnGlassCounted { get; set; }
 
     /// <summary>Exposes this fixture's RNG overrides through the enemy service contract.</summary>
     public IEnemyRandomNumbers Random => this;
     /// <summary>Exposes this fixture's event query override through the enemy service contract.</summary>
-    public IGlobalEventFlags Events => this;
+    public IStoryEvents Events => this;
+    /// <summary>Exposes this fixture's Zebetite count override through the enemy service contract.</summary>
+    public IZebetiteProgress ZebetiteProgress => this;
     /// <summary>Exposes this fixture's boss-flag overrides through the enemy service contract.</summary>
-    public IAreaBossFlags Bosses => this;
+    public IDefeatedBossesRecorder Bosses => this;
     /// <summary>Uses loaded room services for active PLM queries.</summary>
-    public IRoomPlmPresence Plms => this;
+    public IRoomObjectPresence RoomObjects => this;
     /// <summary>Exposes this fixture's room scroll-write override through the enemy service contract.</summary>
     public IRoomScrollZoneAccess RoomScroll => this;
     /// <summary>Uses loaded room services for Samus control changes.</summary>
@@ -56,57 +62,69 @@ internal sealed class VerificationRoomEnemyServices(IRoomEnemyServices? loaded) 
     /// <summary>Advances RNG through a case callback or the services installed by room loading.</summary>
     public int Generate() => NextRandom is { } next ? next() : Loaded("generate a random number").Random.Generate();
 
+    /// <summary>Advances the fixture's random numbers once, as <see cref="Generate"/> does, its value unread.</summary>
+    public void Advance() => _ = Generate();
+
     /// <summary>Samples current RNG without advancing it through the override or loaded services.</summary>
     public int Read() => ReadRandom is { } read ? read() : Loaded("read the random-number word").Random.Read();
 
-    /// <summary>Seeds RNG through a case callback or the services installed by room loading.</summary>
-    public void Seed(int value)
+    /// <summary>Reseeds RNG with a species' seed through a case callback or the services installed by room loading.</summary>
+    public void Reseed(SpeciesRandomReseed reseed)
     {
         if (SeedRandom is { } seed)
-            seed(checked((ushort)value));
+            seed(checked((ushort)Ensure.NotNull(reseed).Seed.Value));
         else
-            Loaded("seed the random-number word").Random.Seed(value);
+            Loaded("seed the random-number word").Random.Reseed(reseed);
     }
 
     /// <summary>Queries a global event through the fixture override or loaded services.</summary>
-    public bool Has(EventNumber eventNumber) =>
-        HasEvent is { } has ? has(eventNumber) : Loaded("read global event bits").Events.Has(eventNumber);
+    public bool Has(StoryEvent storyEvent) =>
+        HasEvent is { } has ? has(storyEvent) : Loaded("read story events").Events.Has(storyEvent);
 
     /// <summary>Forwards event writes to loaded room services.</summary>
-    public void Set(EventNumber eventNumber) => Loaded("set a global event bit").Events.Set(eventNumber);
+    public void Set(StoryEvent storyEvent) => Loaded("mark a story event").Events.Set(storyEvent);
 
-    /// <summary>Forwards event clearing to loaded room services.</summary>
-    public void Clear(EventNumber eventNumber) => Loaded("clear a global event bit").Events.Clear(eventNumber);
-
-    /// <summary>Queries the selected boss bit through its case callback or loaded services.</summary>
-    public bool IsDefeated(BossBits bits) => (bits switch
+    /// <summary>Reads the Zebetite count through the case override or loaded services; writes go to loaded services.</summary>
+    int IZebetiteProgress.ZebetitesDestroyed
     {
-        BossBits.AreaBoss => IsAreaBossDefeated,
-        BossBits.AreaMiniBoss => IsAreaMiniBossDefeated,
-        BossBits.AreaTorizo => IsAreaTorizoDefeated,
-        BossBits.None => null,
-        _ => null,
-    }) is { } query ? query() : Loaded($"read the area {bits} flag").Bosses.IsDefeated(bits);
-
-    /// <summary>Uses the fixture's Torizo callback when supplied; otherwise forwards the boss flag write.</summary>
-    public void SetDefeated(BossBits bits)
-    {
-        if (bits == BossBits.AreaTorizo && SetAreaTorizoDefeated is { } setTorizo)
-            setTorizo();
-        else
-            Loaded($"set the area {bits} flag").Bosses.SetDefeated(bits);
+        get => ReadZebetitesDestroyed is { } read
+            ? read()
+            : Loaded("read the Zebetites destroyed").ZebetiteProgress.ZebetitesDestroyed;
+        set => Loaded("advance the Zebetites destroyed").ZebetiteProgress.ZebetitesDestroyed = value;
     }
 
-    /// <summary>Reads scroll-zone state from the services installed by room loading.</summary>
-    RoomScrollState IRoomScrollZoneAccess.Read(int index) => Loaded("read a room scroll state").RoomScroll.Read(index);
+    /// <summary>Queries the selected boss bit through its case callback or loaded services.</summary>
+    public bool IsDefeated(DefeatedBosses bosses) => (bosses switch
+    {
+        DefeatedBosses.AreaBoss => IsAreaBossDefeated,
+        DefeatedBosses.AreaMiniBoss => IsAreaMiniBossDefeated,
+        DefeatedBosses.AreaTorizo => IsAreaTorizoDefeated,
+        DefeatedBosses.None => null,
+        _ => null,
+    }) is { } query ? query() : Loaded($"read the area {bosses} flag").Bosses.IsDefeated(bosses);
 
-    /// <summary>Writes scroll-zone state through the case callback or loaded services.</summary>
-    public void Write(int index, RoomScrollState state)
+    /// <summary>Uses the fixture's Torizo or mini-boss callback when supplied; otherwise forwards the boss flag write.</summary>
+    public void SetDefeated(DefeatedBosses bosses)
+    {
+        if (bosses == DefeatedBosses.AreaTorizo && SetAreaTorizoDefeated is { } setTorizo)
+            setTorizo();
+        else if (bosses == DefeatedBosses.AreaMiniBoss && SetAreaMiniBossDefeated is { } setMiniBoss)
+            setMiniBoss();
+        else
+            Loaded($"set the area {bosses} flag").Bosses.SetDefeated(bosses);
+    }
+
+    /// <summary>Reads a screen's scroll state from the services installed by room loading.</summary>
+    RoomScrollState IRoomScrollZoneAccess.Read(Position16<RoomScreens> screen) =>
+        Loaded("read a screen's scroll state").RoomScroll.Read(screen);
+
+    /// <summary>Writes a screen's scroll state through the case callback or the services installed by room loading.</summary>
+    public void Write(Position16<RoomScreens> screen, RoomScrollState state)
     {
         if (SetRoomScrollState is { } write)
-            write(index, state);
+            write(screen, state);
         else
-            Loaded("write a room scroll state").RoomScroll.Write(index, state);
+            Loaded("write a screen's scroll state").RoomScroll.Write(screen, state);
     }
 
     /// <summary>Forwards enabling Samus's controls to loaded room services.</summary>
@@ -116,33 +134,16 @@ internal sealed class VerificationRoomEnemyServices(IRoomEnemyServices? loaded) 
     public void DisableControls() => Loaded("disable Samus's controls").SamusControls.DisableControls();
 
     /// <summary>Advances the Mother Brain glass hit count through an override or loaded services.</summary>
-    public void IncrementGlassRoomArgument()
+    public void CountHeadShotOnGlass()
     {
-        if (IncrementMotherBrainGlassRoomArgument is { } increment)
+        if (HeadShotOnGlassCounted is { } increment)
             increment();
         else
-            Loaded("advance Mother Brain's glass-room argument").MotherBrain.IncrementGlassRoomArgument();
+            Loaded("count a head shot on Mother Brain's glass").MotherBrain.CountHeadShotOnGlass();
     }
 
-    /// <summary>Forwards Mother Brain's default layer blend to loaded room services.</summary>
-    public void SetLayerBlendingDefault(LayerBlendingConfiguration configuration) =>
-        Loaded("write Mother Brain's layer-blending configuration").MotherBrain.SetLayerBlendingDefault(configuration);
-
-    /// <summary>Forwards a BG1 overlay write to the loaded room.</summary>
-    public void DrawBg1Overlay(int firstWord, ReadOnlySpan<ushort> words) =>
-        Loaded("write over the room's BG1").DrawBg1Overlay(firstWord, words);
-
-    /// <summary>Writes words over the loaded room's BG2.</summary>
-    public void DrawBg2Overlay(int firstWord, ReadOnlySpan<ushort> words) =>
-        Loaded("write over the room's BG2").DrawBg2Overlay(firstWord, words);
-
-    /// <summary>Writes tile numbers into the loaded room's Mode 7 map.</summary>
-    public void DrawMode7Map(int firstCell, ReadOnlySpan<byte> tiles) =>
-        Loaded("write the room's Mode 7 map").DrawMode7Map(firstCell, tiles);
-
-    /// <summary>Queries the loaded room's active PLM headers.</summary>
-    public bool HasActiveHeader(PlmHeaderId header) =>
-        Loaded("query the active room PLM population").Plms.HasActiveHeader(header);
+    /// <summary>Whether the loaded room's Bomb Torizo statue hand still stands.</summary>
+    public bool BombTorizoHandRemains => Loaded("ask whether the statue's hand still stands").RoomObjects.BombTorizoHandRemains;
 
     /// <summary>Fails at the missing dependency when neither the case nor room loading supplied a service.</summary>
     private IRoomEnemyServices Loaded(string operation) => loaded ?? throw new InvalidOperationException(

@@ -1,82 +1,55 @@
-﻿using SuperMetroid.Core.Bosses.Artwork;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Projectiles;
-using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Rooms;
-using SuperMetroid.Core.Areas.Ceres;
 
 namespace SuperMetroid.Core.Bosses.Ridley;
 
-/// <summary>What Ceres Ridley's body does to Samus and what Samus's weapons do to Ceres Ridley.</summary>
+/// <summary>What Samus's weapons do to Ceres Ridley: each accepted shot or bomb counts toward the hits that end his fight (<see cref="CeresRidleyFightDefinitions.HitsToDriveOff"/>).</summary>
 [RoomLifetime]
 internal sealed class CeresRidleyHits
 {
-    /// <summary>Provides room randomness and Ceres artwork state.</summary>
-    private readonly EnemyRoomBinding _room;
-    /// <summary>Resolves the door and Mode-7 wall enemy records beside Ridley.</summary>
-    private readonly EnemySlotTable _slotTable;
-    /// <summary>Writes Ceres target colors and supplemental composite drawing.</summary>
-    private readonly EnemyPresentation _presentation;
-    /// <summary>Performs Samus and projectile contact against Ridley's extended body.</summary>
-    private readonly EnemyCollision _collision;
-    /// <summary>Owns the shared Ridley encounter and its battle state.</summary>
+    /// <summary>The room's view of Ridley: Ceres Ridley as he attached himself, and the station's escape progress.</summary>
     private readonly RidleyEncounter _ridleyEncounter;
-    /// <summary>The session's installed boss artwork.</summary>
-    private readonly BossArtworkBinding _bossArtwork;
-
 
     /// <summary>Builds the component from the collaborators it uses.</summary>
-    internal CeresRidleyHits(EnemyRoomBinding room, EnemySlotTable slotTable, EnemyPresentation presentation, EnemyCollision collision, RidleyEncounter ridleyEncounter, BossArtworkBinding bossArtwork)
+    internal CeresRidleyHits(RidleyEncounter ridleyEncounter)
     {
-        _bossArtwork = bossArtwork;
-        _room = room;
-        _slotTable = slotTable;
-        _presentation = presentation;
-        _collision = collision;
         _ridleyEncounter = ridleyEncounter;
     }
 
     /// <summary>
-    /// Runs Ceres Ridley's bank-$A6 shot-overlap seam against the five ordinary Samus
-    /// projectile slots. The native shot handler increments a dedicated counter and never
-    /// subtracts enemy health; the projectile owner performs its normal explosion change.
+    /// Checks Samus's shots against Ceres Ridley. A shot that strikes him adds to his hits and takes no health; the shot
+    /// explodes as it would on any enemy.
     /// </summary>
     public int ResolveCeresRidleyProjectileHits(
         SamusProjectileSystem projectiles,
-        SamusBombProjectileSystem sharedProjectiles)
+        SamusBombProjectileSystem samusBombs)
     {
         Ensure.NotNull(projectiles);
-        Ensure.NotNull(sharedProjectiles);
+        Ensure.NotNull(samusBombs);
 
-        if (_ridleyEncounter.Ridley is null || _ridleyEncounter.CeresStatus != CeresEscapeStatus.RidleyNotEscaped)
+        // Only a room Ceres Ridley has initialized in, before he gets away, meets these shots.
+        if (_ridleyEncounter.CeresRidley is not { } ceres || _ridleyEncounter.CeresStatus != CeresEscapeStatus.RidleyNotEscaped)
             return 0;
 
-        RoomEnemySlot slot = _slotTable.Slots[0];
-        if (slot.EnemyDefinitionPointer != EnemyDefinitionId.RidleyCeres ||
-            slot.Properties.HasAny(
-                EnemyProperties.Invisible |
-                EnemyProperties.Deleted |
-                EnemyProperties.IgnoreSamusCollision))
-        {
+        RoomEnemyPlace place = ceres.Body;
+        if (place.Presence.HasAny(EnemyPresence.Hidden | EnemyPresence.Deleted) || place.Contact.HasAny(EnemyContact.IgnoresSamus))
             return 0;
-        }
 
-        foreach (SamusProjectileSlot projectile in projectiles.Slots)
+        foreach (SamusProjectile projectile in projectiles.Shots)
         {
-            if (!projectile.HasEnemyCollisionPayload ||
-                !ExtendedSpritemapOverlapsRectangle(
-                    _room.Frames,
-                    slot,
+            if (projectile.Occupant is not { HasEnemyCollisionPayload: true } held ||
+                !FrameHitboxesOverlapRectangle(
+                    place,
                     projectile.Position.Whole,
                     projectile.Radius))
             {
                 continue;
             }
-            if (!projectiles.EnemyImpacts.TryStartEnemyImpact(sharedProjectiles, projectile.SlotIndex))
+            if (!projectiles.EnemyImpacts.TryStartEnemyImpact(samusBombs, held))
                 continue;
 
-            ResolveCeresRidleyShotAfterCollision(slot);
+            ResolveCeresRidleyShotAfterCollision(place, ceres.Ridley);
             return 1;
         }
 
@@ -84,183 +57,77 @@ internal sealed class CeresRidleyHits
     }
 
     /// <summary>
-    /// Executes the non-area-two half of <c>EnemyShot_Ridley</c> at $A6:DF8A after bank
-    /// $A0 has accepted and marked an overlapping projectile. Both the ordinary-shot and
-    /// physical normal-bomb walkers dispatch this exact callback; keeping the reaction here
-    /// prevents those two collision owners from acquiring subtly different cinematic rules.
+    /// What a shot or a normal bomb that strikes Ceres Ridley does to him, once it has exploded on him: both react
+    /// alike.
     /// </summary>
-    private void ResolveCeresRidleyShotAfterCollision(RoomEnemySlot slot)
+    /// <param name="place">Ceres Ridley's body.</param>
+    /// <param name="ridley">His encounter.</param>
+    internal static void ResolveCeresRidleyShotAfterCollision(RoomEnemyPlace place, CeresRidleyState ridley)
     {
-        RidleyEnemyState state = _ridleyEncounter.RequireRidley(slot);
-        if (slot.EnemyDefinitionPointer != EnemyDefinitionId.RidleyCeres)
-        {
-            throw new InvalidOperationException(
-                $"Enemy slot {slot.SlotIndex} entered Ceres Ridley's shot branch as " +
-                $"definition ${(int)slot.EnemyDefinitionPointer:X4}.");
-        }
+        // A hit restarts his hurt flash; a hit while the flash runs on an odd count restarts it one update longer,
+        // so repeated hits keep the flash's place in its alternation.
+        place.HurtFlash.Restart(place.HurtFlash.IsRunning && RidleyCadenceDefinitions.CeresHurtFlashOddCount.IsInSecondHalfAt(place.HurtFlash.UpdatesLeft)
+            ? CeresRidleyFightDefinitions.HurtFlashKeepingPhase
+            : CeresRidleyFightDefinitions.HurtFlash);
+        ridley.HitCounter++;
 
-        // `$DF99-$DFA9` starts with Y=13, shifts the old nonzero timer once, and selects
-        // 14 only when that shift produced carry. In host terms this is precisely old bit
-        // zero; testing bit one (or simply toggling the new value) changes repeated-hit
-        // timing and eventually moves the escape threshold relative to the hurt palette.
-        slot.FlashTimer = NativeCountdown.FromRaw(!slot.FlashTimer.IsZero && (slot.FlashTimer.RawValue & 1) != 0
-            ? (ushort)14
-            : (ushort)13);
-        state.HitCounter++;
-
-        // The cartridge draws the hurt palette from the enemy frame that just completed.
-        // Collision runs afterward, so publish that same pre-increment frame immediately
-        // for standalone renderers inspecting CGRAM before the next enemy dispatcher call.
-        UpdateRidleyHurtFlashPalettes(
-            slot,
-            state,
-            unchecked((ushort)(slot.FrameCounter - 1)));
-        UpdateCeresRidleyHealthPalette(state);
+        // His hurt flash takes its phase from the update that has just run, before this hit, and shows at once. Only the
+        // count's phase is read, so the count before zero reads as the cycle's last phase.
+        RidleyBodyContact.UpdateHurtFlash(
+            place,
+            ridley,
+            place.FrameCounter - 1);
+        UpdateCeresRidleyHealthBand(ridley);
     }
 
     /// <summary>
-    /// Ports <c>RidleyHurtFlashHandling</c> at $A6:D4DA and the common extended-enemy
-    /// palette override at $A0:9497. Ridley's composite is split between those two writers:
-    /// the ordinary body uses the current execution counter, while the manual tail/wings
-    /// deliberately test the counter after an increment.
+    /// Shows the health colouring of the band his accepted hits have reached while he fights. Ceres counts hits in place
+    /// of health (<see cref="CeresRidleyHealthBandDefinitions"/>); before his first hurt band his colours stay as they are.
     /// </summary>
-    internal static void UpdateRidleyHurtFlashPalettes(
-        RoomEnemySlot slot,
-        RidleyEnemyState state,
-        int enemyMainExecutionCounter)
+    internal static void UpdateCeresRidleyHealthBand(CeresRidleyState ridley)
     {
-        state.CommonDrawPaletteIndex = new SnesObjAttributeWord(!slot.FlashTimer.IsZero &&
-            (enemyMainExecutionCounter & 2) != 0
-                ? (ushort)0
-                : checked((ushort)slot.PaletteIndex));
-
-        state.SpritemapPaletteIndex = slot.FlashTimer.RawValue > 1 &&
-            (unchecked((ushort)(enemyMainExecutionCounter + 1)) & 2) != 0
-                ? CeresRidleyBehavior.HurtFlashSpritemapPalette
-                : SnesObjPalettes.Palette(7);
-    }
-
-    /// <summary>
-    /// Ports $A6:D4B5-$D4D7. Ceres uses shot count in place of health, including the
-    /// original missing branch after the 90-shot comparison: 50-69 selects palette zero,
-    /// and every value from 70 onward selects palette two.
-    /// </summary>
-    internal void UpdateCeresRidleyHealthPalette(RidleyEnemyState state)
-    {
-        if (state.FightMode == RidleyFightMode.NotFighting || state.HitCounter < 50)
+        if (ridley.FightMode == RidleyFightMode.NotFighting)
             return;
 
-        int paletteIndex = state.HitCounter < 70
-            ? CeresRidleyPaletteRomData.HealthMidRow
-            : CeresRidleyPaletteRomData.HealthLateRow;
-        (_bossArtwork.CeresRidleyColors ?? throw new InvalidOperationException(
-            "Ceres Ridley damage requires installed health colors."))
-            .ApplyHealth(_presentation.Cgram, paletteIndex);
-    }
-
-    /// <summary>Routes exploding normal bombs to Ceres Ridley's shot counter after common bank-$A0 overlap.</summary>
-    internal void RegisterCeresRidleyBombReactions(EnemySharedReactions table)
-    {
-        // `$A6:DF8A` branches on area index before it ever reaches common vulnerability damage. Ceres therefore
-        // treats an exploding normal bomb exactly like an ordinary shot for its cinematic counter: the bank-$A0
-        // walker has already marked the physical bomb, while Ridley alternates hurt timing and advances the 100-hit
-        // escape condition.
-        table.AddBombSpecial(c => c.Enemy.EnemyDefinitionPointer == EnemyDefinitionId.RidleyCeres &&
-                                  c.SelectedShotAi == EnemyInteractionCallback.RidleyShot,
-            c => ResolveCeresRidleyShotAfterCollision(c.Enemy));
-    }
-
-    /// <summary>Tests Samus against Ridley's extended body and applies contact response after native invincibility gating.</summary>
-    internal bool ResolveRidleyBodySamusContact(SamusState samus)
-    {
-        Ensure.NotNull(samus);
-        _room.EnsureLoaded();
-        // $A0:9A8B-$9A98 gates ordinary contact only on the contact-damage mode and
-        // Samus's invincibility timer. It does not inspect the bank-$90 knockback-active
-        // word. The extra host guard previously made a stale/ongoing aerial knockback
-        // suppress every later Ridley overlap even after invincibility had expired.
-        RoomEnemySlot slot = _slotTable.Slots[0];
-        if (_ridleyEncounter.Ridley is null ||
-            !RidleyInteractions.IsRidleyDefinition(slot.EnemyDefinitionPointer) ||
-            slot.EnemyDefinitionPointer == EnemyDefinitionId.RidleyCeres && _ridleyEncounter.CeresStatus != CeresEscapeStatus.RidleyNotEscaped ||
-            !samus.InvincibilityTimer.IsZero)
-        {
-            return false;
-        }
-
-        if (slot.Frame is null ||
-            slot.Properties.HasAny(
-                EnemyProperties.Invisible |
-                EnemyProperties.Deleted |
-                EnemyProperties.IgnoreSamusCollision))
-        {
-            return false;
-        }
-
-        if (!_collision.TryFindExtendedHitboxCallback(
-                slot,
-                samus.Position.Whole,
-                samus.Kinematics.Radius,
-                callbackKind: HitboxCallbackKind.Touch,
-                out EnemyInteractionCallback? touchAi))
-        {
-            return false;
-        }
-
-        if (touchAi != EnemyInteractionCallback.RidleyExtendedTouch)
-        {
-            throw new InvalidDataException(
-                $"Ridley extended body selected touch AI {touchAi?.ToString() ?? "(unnamed)"}, expected " +
-                $"{EnemyInteractionCallback.RidleyExtendedTouch} from map {slot.Frame}.");
-        }
-
-        // $A6:DF59 enters the common no-death-check handler. That distinction matters for
-        // Screw Attack: a lethal body touch leaves Lower Norfair Ridley alive long enough
-        // to select the forced zero-health lunge and grab Samus for the authored death.
-        _collision.ResolveNormalEnemyTouch(
-            slot,
-            samus,
-            deathAnimation: TouchDeathAnimation.Skip);
-        return true;
+        if (CeresRidleyHealthBand.Of(ridley.HitCounter).HealthShade is { } shade)
+            ridley.Colours.ShowHealth(shade);
     }
 
     /// <summary>
-    /// Shared port of the rectangle walk used by $A0:9A5A (Samus contact) and $A0:9B7F
-    /// (projectile contact). Every component offset and every rectangle comes from the
-    /// active extended spritemap; the tiny 8x8 radius in Ridley's enemy header is not his
-    /// body and must never be substituted for this data.
+    /// Whether a shot's rectangle overlaps any hitbox of the frame Ridley shows: his body is that frame's hitboxes, not
+    /// the small radius of his species definition.
     /// </summary>
-    internal static bool ExtendedSpritemapOverlapsRectangle(
-        IEnemyFrameWords frames,
-        RoomEnemySlot slot,
+    private static bool FrameHitboxesOverlapRectangle(
+        RoomEnemyPlace place,
         Position16<RoomPixels> subject,
         Extent16<RoomPixels> subjectRadius)
     {
-        int subjectLeft = unchecked((ushort)(subject.X - subjectRadius.X));
-        int subjectRight = unchecked((ushort)(subject.X + subjectRadius.X));
-        int subjectTop = unchecked((ushort)(subject.Y - subjectRadius.Y));
-        int subjectBottom = unchecked((ushort)(subject.Y + subjectRadius.Y));
+        // His retreat carries him above his chamber, so both rectangles are measured from the room's origin, where a place
+        // above the chamber lies at a negative height.
+        Offset16<RoomPixels> subjectPlace = RidleyFlight.SignedPlace(subject);
+        int subjectLeft = subjectPlace.X - subjectRadius.X;
+        int subjectRight = subjectPlace.X + subjectRadius.X;
+        int subjectTop = subjectPlace.Y - subjectRadius.Y;
+        int subjectBottom = subjectPlace.Y + subjectRadius.Y;
+        Offset16<RoomPixels> body = RidleyFlight.SignedPlace(place);
         var components =
-            RidleyCollisionDefinitions.ComponentsAt(frames.Spritemap(slot.Frame));
+            RidleyCollision.ComponentsAt(place.Frame);
         foreach (RidleyCollisionComponent component in components)
         {
-            Position16<RoomPixels> componentOrigin = slot.Position.Whole + component.Offset;
-            ushort componentX = componentOrigin.X;
-            ushort componentY = componentOrigin.Y;
+            int originX = body.X + component.Offset.X;
+            int originY = body.Y + component.Offset.Y;
             foreach (EnemyHitboxRectangle hitbox in component.Hitboxes)
             {
-                int left = unchecked((ushort)(componentX + hitbox.Left));
-                int top = unchecked((ushort)(componentY + hitbox.Top));
-                int right = unchecked((ushort)(componentX + hitbox.Right));
-                int bottom = unchecked((ushort)(componentY + hitbox.Bottom));
+                int left = originX + hitbox.Left;
+                int top = originY + hitbox.Top;
+                int right = originX + hitbox.Right;
+                int bottom = originY + hitbox.Bottom;
 
-                // $A0:9B14/$9B20/$9B2C/$9B38 use signed comparisons and treat touching
-                // right/bottom edges as non-overlap. Ceres coordinates remain in the low
-                // positive room range, so these integer comparisons are the same result.
-                if (unchecked((short)(left - subjectRight)) <= 0 &&
-                    unchecked((short)(right - subjectLeft)) > 0 &&
-                    unchecked((short)(top - subjectBottom)) <= 0 &&
-                    unchecked((short)(bottom - subjectTop)) > 0)
+                // Touching right or bottom edges do not overlap.
+                if (left <= subjectRight &&
+                    right > subjectLeft &&
+                    top <= subjectBottom &&
+                    bottom > subjectTop)
                 {
                     return true;
                 }

@@ -10,18 +10,28 @@
 
 ## The Godot destination
 
-- [The architectural plan](docs/godot-architecture.md) describes the shape the
-  simulation is converging on: phase dispatch through entities into domain services,
-  shared state as explicit relationships with real lifetimes, one owner of simulation
-  advancement, a display snapshot boundary, semantic audio and input contracts. That
-  shape is the design reference for every change in the C# product, not only for the
-  migration itself: a change that moves code toward it is progress, a change that
-  moves away from it is not, whatever ticket it serves.
-- What is not started is the Godot host, scene authoring and engine integration. The
-  plan does not authorize beginning that work, switching away from the active ticket,
-  or treating its illustrative names as a completed design. For migration work,
-  establish the applicable source constraints before choosing a pattern and record the
-  execution, state-ownership and lifetime contracts for the affected slice.
+- v1.0.0 is the game written new in Godot. [The v1.0.0 manifesto](docs/v1.0.0-manifesto.md)
+  states the goal and rules and wins over every other document for that work;
+  [the Godot architecture guide](docs/godot-architecture.md) says how the project is built, and
+  [the type system](docs/godot-types.md) lists every kind of type it is made of and how to decide
+  where a thing belongs. Godot work extends that system.
+- The C# port is legacy reference material: it documents what the game does. It is not a
+  blueprint. The Godot project lives in its own directory with no references to the old
+  code, reuses none of it, and does not copy its structure. The old code is not deleted.
+- None of the port's analyzers, audits or cleanup tooling apply to the Godot project.
+- For Godot work, parity means the same observable results from the same inputs, not the
+  same internal order or state (manifesto, section 4). The parity wording below describes
+  the C# port.
+- The manifesto does not authorize starting Godot work or switching away from the active
+  ticket.
+
+## Rules come from the owner
+
+- Do not change a rule, weaken or reinterpret one, or add a rule of a new kind (a check, a
+  ban, a process), in code, tickets or documents. Those are the owner's.
+- Building out what the Godot documents define is the agent's job and needs no asking: each
+  section says why it is the way it is and how to extend it, and an extension is written
+  into the document in the same change (v1.0.0 manifesto, section 6).
 
 ## Discord version updates
 
@@ -121,6 +131,14 @@ pinned local sources; reference annotations do not replace reproducing a reporte
 - The size of the work is never a reason to stop, ask, or excuse findings. A fix that
   touches a whole subsystem, every family or hundreds of sites is done, in committed
   batches, like any other fix.
+- Owner decision (2026-11-11): a rule whose every finding an existing code fix resolves
+  without changing behaviour or needing a choice is enforced by the asynchronous cleanup
+  that runs after each local commit, not by the local build. Only those rules sit at
+  `none`, under the comment in `csharp/.editorconfig` that names the cleanup, so they cost
+  no build time. Every other rule stays a full-severity build error, and grandfathering
+  stays forbidden.
+- Dead code, stale inventories and stale architecture reviews never block a push; the
+  asynchronous cleanup fixes them ([tools/cleanup/README.md](tools/cleanup/README.md)).
 
 ## Recorded-movie acceptance scope
 
@@ -207,7 +225,7 @@ pinned local sources; reference annotations do not replace reproducing a reporte
   without a milestone is an error to correct.
 - Minor versions (`0.x.0`) are planned release bands; read each milestone's description
   for its scope. Patch versions (`0.x.y`) are reserved for bugfix releases.
-- `v1.0.0` is the full Godot port (umbrella #1393). `v1.1.0` collects low-hanging
+- `v1.0.0` is the game written new in Godot (umbrella #1393). `v1.1.0` collects low-hanging
   enhancements on top of the port, widescreen support (#1394) among them; more complex
   enhancements go to later `1.x` versions.
 - Work is ordered by milestone: take tickets from the earliest open milestone, subject
@@ -273,6 +291,24 @@ pinned local sources; reference annotations do not replace reproducing a reporte
   emulation, follow the normal issue-fix and regression-test workflow. Keep any
   separable bounded behavior in scope, using a separate issue when appropriate.
 
+## Agent use
+
+- At most three agents may run at once. Spawn them only for work that splits intelligently into
+  independent, long-running pieces; never fire off short-lived agents repeatedly.
+- Every agent works in its own git worktree on its own branch and commits its work there. Agents
+  never spawn further agents or forks.
+- Agents do not build and do not run verification, tests, replays or scripts that check behaviour.
+  They only edit code and commit to their branches.
+- While agents are running, the main session acts only as coordinator, not as a developer: it
+  assigns and divides work, merges agent branches (`--no-ff`), builds, runs the focused
+  verification, fixes integration breakage, commits, pushes and drains the Discord queue.
+- Every agent prompt includes the manifesto's section 8 rules and this section.
+- Before branching agents off for a ticket, merge that ticket's pre-existing WIP branches into main first, so
+  agents start from all existing work.
+- No branch pile-up: when a ticket's work is complete, every branch it used (pre-existing WIP and agent branches)
+  is merged into main and deleted locally and on origin, and agent worktrees are removed. A branch whose work is
+  already in main is deleted at once. WIP branches for other tickets wait until their ticket is taken.
+
 ## Batch handoff summaries
 
 - At the end of every batch containing multiple fixes, provide a self-contained summary before returning control to the user. The user must not need to reconstruct the results from intermediate progress messages or earlier conversation history.
@@ -285,6 +321,11 @@ pinned local sources; reference annotations do not replace reproducing a reporte
 - Commit and push every completed change as soon as it has passed its proportionate
   verification. Do not leave recoverable work only in the local working tree between
   handoffs.
+- Before every push, run `pwsh -File tools/cleanup/pull.ps1`: it merges the asynchronous
+  cleanup's `Cleanup:` commits (`--no-ff`, the developer's side winning conflicting lines, which
+  the next cleanup run regenerates) and prints the cleanup's status. The cleanup
+  runs after each push, in its own clone, and never needs waiting for
+  ([tools/cleanup/README.md](tools/cleanup/README.md)).
 - Keep commits logically sized and scoped. A focused fix and its regression test belong
   together. Prefer one commit per reported ticket, containing that ticket's production fix
   and regression test. Use a shared commit only when multiple tickets have the same root
@@ -332,6 +373,10 @@ constraint, not a side concern.
 - Make all the edits for a body of work, then build once and fix every reported error in
   a single pass. Never build after each unit or rebuild after each individual fix.
 - Build only the projects the change needs. The full solution builds in CI.
+- Build with `pwsh -File tools/build.ps1 [project or solution] [dotnet build arguments...]`, never `dotnet build`
+  directly. It builds once, keeps the full output in a log and prints the errors once; unused usings and the other
+  automatically fixed rules are not build errors, the asynchronous cleanup removes them after the push. The project's
+  Claude Code hook (`tools/require-build-script.py`) refuses a direct `dotnet build`.
 
 ### Run only the checks that cover the change
 
@@ -343,6 +388,10 @@ constraint, not a side concern.
   suite-wide one, split the suite first and run only the split piece.
 - Run several focused commands in one process where the runner allows it, rather than one
   process per command.
+- Run the change's suite set once and record its failures. After each fix, rerun ONLY the
+  tests that failed, dropping each from the list as it passes. Run the whole set again
+  only once, when every failure is believed resolved, as the final confirmation before the
+  push. Never rerun the whole set after each change.
 - Never re-run a command to read its output. Test runners must print the full failure
   message the first time; fix a runner that truncates output instead of re-running.
 - Never guess command names. Look up the command that covers a test once, rather than

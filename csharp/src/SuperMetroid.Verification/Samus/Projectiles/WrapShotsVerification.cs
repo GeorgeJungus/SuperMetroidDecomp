@@ -1,13 +1,16 @@
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.AssetExtraction;
+using SuperMetroid.Core.Rooms.LevelData;
 using static SuperMetroid.Verification.Samus.Projectiles.BeamCallbackTablesVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.BeamSpeedRowsVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.BombChargeRejectionVerification;
 using static SuperMetroid.Verification.Samus.Movement.CeilingWrapRoomVerification;
-using static SuperMetroid.Verification.Rooms.Plms.GateBeamCollisionVerification;
-using static SuperMetroid.Verification.Rooms.Plms.GModeGateGlitchVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.GateBeamCollisionVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.GModeGateGlitchVerification;
 using static SuperMetroid.Verification.Samus.Movement.GroundedBombSpreadVerification;
 using static SuperMetroid.Verification.Runtime.HeroShotsVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.MissileEdgeVerification;
-using static SuperMetroid.Verification.Rooms.Plms.RightFacingGateGlitchVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.RightFacingGateGlitchVerification;
 using static SuperMetroid.Verification.Samus.Abilities.SamusMorphBallVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.WrapShotEnemiesVerification;
@@ -15,7 +18,7 @@ using static SuperMetroid.Verification.Samus.Projectiles.WrapShotWidthsVerificat
 using SuperMetroid.Core.Input;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Rooms.RoomObjects;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
@@ -27,6 +30,19 @@ using SuperMetroid.Core.Progression;
 /// <summary>Checks projectile wrapping at both room edges against a preserved native trace.</summary>
 internal static class WrapShotsVerification
 {
+    /// <summary>
+    /// A recorded trace line with its projectile type word replaced by the projectile the import codec decodes it to,
+    /// so the line compares with a trace that writes the projectile itself.
+    /// </summary>
+    /// <param name="line">The recorded comma-separated line.</param>
+    /// <param name="column">The type word's column.</param>
+    internal static string NativeTypeAsProjectile(string line, int column)
+    {
+        string[] fields = line.Split(',');
+        fields[column] = SuperMetroid.AssetExtraction.Samus.SamusProjectileWordCodec.DecodeType(Convert.ToInt32(fields[column], 16)).ToString();
+        return string.Join(',', fields);
+    }
+
     /// <summary>Compares 240 shot frames, including remote block writes and non-Wave controls.</summary>
     internal static void VerifyWrapShotTrace(string nativeTrace)
     {
@@ -36,42 +52,42 @@ internal static class WrapShotsVerification
         for (int left = 0; left < 2; left++)
         for (int beam = 0; beam < 3; beam++)
         {
-            var words = new ushort[64 * 128];
+            var words = new RoomTerrainBlock[64 * 128];
             for (int row = 0; row < 128; row++)
             {
-                words[row * 64 + (left != 0 ? 63 : 0)] = 0x4000;
-                words[row * 64 + (left != 0 ? 0 : 63)] = 0x8000;
+                words[row * 64 + (left != 0 ? 63 : 0)] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.ShootableAir);
+                words[row * 64 + (left != 0 ? 0 : 63)] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.SolidBlock);
             }
-            var level = CreateRoom(new(64, 128), words, new byte[words.Length]);
-            var samus = new SamusState
+            var level = CreateRoom(new(64, 128), words, new RoomBlockBehavior[words.Length]);
+            var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
             {
                 PoseId = left != 0 ? SamusPoseId.StandingAimDiagonalDownLeftPose : SamusPoseId.StandingAimDiagonalDownRightPose,
                 Position = FixedPosition<RoomPixels>.FromWhole(new((ushort)(left != 0 ? 32 : 992), 128)),
-                EquippedBeams = (SamusBeamFlags)((ushort)(beam == 0 ? 0 : beam == 1 ? 1 : 5)),
+                EquippedBeams = beam == 0 ? SamusBeamFlags.None : beam == 1 ? SamusBeamFlags.Wave : SamusBeamFlags.Wave | SamusBeamFlags.Spazer,
             };
             var projectiles = CreateProjectileFixture();
             var shared = CreateBombFixture();
-            var plms = PlmFixtures.Unbound();
+            var roomObjects = RoomObjectFixtures.Unbound();
             int firstRemoteHit = -1;
             for (int frame = 0; frame < 40; frame++)
             {
-                SnesButton input = frame == 0 ? SnesButton.X : 0;
-                shared.StepFrame(new SamusTerrain { Level = level }, samus, input, input);
-                projectiles.StepFrame(new SamusTerrain { Level = level, Plms = plms }, samus, new ProjectileButtonInput { ControllerInput = input, ControllerNewInput = input }, new((ushort)(left != 0 ? 0 : 768), 0), shared);
-                var shot = projectiles.Slots[0];
-                string actual = $"{left},{beam},{frame},{shot.Position.X.Whole:X4},{shot.Position.X.Fraction:X4},{shot.Position.Y.Whole:X4},{shot.Position.Y.Fraction:X4},{shot.Type:X4},{shot.InstructionPointer:X4},";
+                GameplayAction input = frame == 0 ? GameplayAction.Shoot : 0;
+                shared.StepFrame(new SamusTerrain { Level = level, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, samus, input, input);
+                projectiles.StepFrame(new SamusTerrain { Level = level, RoomObjects = roomObjects }, samus, new ProjectileButtonInput { ControllerInput = input, ControllerNewInput = input, ControllerPreviousNewInput = GameplayAction.None }, new((ushort)(left != 0 ? 0 : 768), 0), shared, new SharedGameState(new SharedRandom()));
+                var shot = projectiles.Shots[0];
+                string actual = $"{left},{beam},{frame},{shot.Position.X.Whole:X4},{shot.Position.X.Fraction:X4},{shot.Position.Y.Whole:X4},{shot.Position.Y.Fraction:X4},{shot.RecordedType},{shot.InstructionPointer:X4},";
                 for (int row = 0; row < 128; row++)
                 {
                     var block = level.GetCollisionBlock(new(checked((ushort)(left != 0 ? 63 : 0)), checked((ushort)row)));
-                    if (block.PackedWord.Raw != 0x4000) actual += $"{block.Index:X4}:{block.PackedWord.Raw:X4};";
+                    if (block.Terrain != RoomTerrainBlock.Of(0x000, BlockMirroring.None, RoomCollisionType.ShootableAir)) actual += $"{level.Size.RowMajorIndex(block.At):X4}:{RoomLevelWordEncoder.Encode(block.Terrain):X4};";
                 }
                 int target = left != 0 ? 0x123f : 0x0280;
-                if (firstRemoteHit < 0 && level.GetCollisionBlock(new(checked((ushort)(target % 64)), checked((ushort)(target / 64)))).PackedWord.Raw == 0x0052)
+                if (firstRemoteHit < 0 && level.GetCollisionBlock(new(checked((ushort)(target % 64)), checked((ushort)(target / 64)))).Terrain == RoomTerrainBlock.Of(0x052, BlockMirroring.None, RoomCollisionType.Air))
                 {
                     firstRemoteHit = frame;
                     AssertTrue(shot.IsActive, "Remote reaction occurs while the real projectile is retained");
                 }
-                string expected = native[(left * 3 + beam) * 40 + frame];
+                string expected = NativeTypeAsProjectile(native[(left * 3 + beam) * 40 + frame], column: 7);
                 if (actual != expected && mismatches++ < 8) Console.WriteLine($"Wrap mismatch:\n{actual}\n{expected}");
             }
             AssertEqual(beam == 0 ? -1 : left != 0 ? 3 : 4, firstRemoteHit, "Exact native remote-tile reaction and non-Wave negative");

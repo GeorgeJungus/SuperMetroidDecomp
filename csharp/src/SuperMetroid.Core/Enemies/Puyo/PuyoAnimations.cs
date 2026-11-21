@@ -1,76 +1,72 @@
-using P = SuperMetroid.Core.Enemies.Puyo.PuyoProgram;
-using SuperMetroid.Core.Programs;
+using P = SuperMetroid.Core.Enemies.Puyo.PuyoSegment;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Puyo;
 
 /// <summary>
-/// Puyo's grounded loops and airborne hop poses as typed programs (#641), in place of their bank-$A2 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="PuyoFrame"/> pose and its lists use no owner callbacks.
+/// Puyo's grounded loops and airborne hop poses as typed animations (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and no beat raises a cue for its owner.
 /// </summary>
 internal static class PuyoAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<PuyoProgram, PuyoFrame, NoAnimationCue> Programs { get; } = new(
-        new Dictionary<PuyoProgram, AnimationProgramStep<PuyoProgram, PuyoFrame, NoAnimationCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<PuyoSegment, EnemyFrameId, NoAnimationCue> Segments { get; } = new(
+        new Dictionary<PuyoSegment, AnimationBeat<EnemyFrameId, NoAnimationCue>[]>
     {
-        [P.GroundedFast] =
+        [P.GroundedFast] = Squash(5),
+        [P.GroundedMedium] = Squash(8),
+        [P.GroundedSlow] = Squash(10),
+        [P.TiltedFarRight] =
         [
-            Show(0, 5),
-            Show(1, 5),
-            Show(2, 5),
-            Show(1, 5),
-            GoTo(P.GroundedFast),
+            Hold(EnemyFrameId.PuyoAirborneClosing),
         ],
-        [P.GroundedMedium] =
+        [P.TiltedRight] =
         [
-            Show(0, 8),
-            Show(1, 8),
-            Show(2, 8),
-            Show(1, 8),
-            GoTo(P.GroundedMedium),
+            Hold(EnemyFrameId.PuyoAirborneHalfClosed),
         ],
-        [P.GroundedSlow] =
+        [P.Upright] =
         [
-            Show(0, 10),
-            Show(1, 10),
-            Show(2, 10),
-            Show(1, 10),
-            GoTo(P.GroundedSlow),
+            Hold(EnemyFrameId.PuyoAirborneSpread),
         ],
-        [P.RightFrame0LeftFrame4] =
+        [P.TiltedLeft] =
         [
-            Show(7, 1),
-            Hold,
+            Hold(EnemyFrameId.PuyoAirborneHalfOpen),
         ],
-        [P.RightFrame1LeftFrame3] =
+        [P.TiltedFarLeft] =
         [
-            Show(6, 1),
-            Hold,
-        ],
-        [P.Frame2] =
-        [
-            Show(5, 1),
-            Hold,
-        ],
-        [P.RightFrame3LeftFrame1] =
-        [
-            Show(4, 1),
-            Hold,
-        ],
-        [P.RightFrame4LeftFrame0] =
-        [
-            Show(3, 1),
-            Hold,
+            Hold(EnemyFrameId.PuyoAirborneOpening),
         ],
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<PuyoProgram, PuyoFrame, NoAnimationCue> Show(int pose, int duration) => AnimationProgramStep<PuyoProgram, PuyoFrame, NoAnimationCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    private static Dictionary<PuyoSegment, Animation<PuyoSegment>> StartingAt { get; } = new Dictionary<PuyoSegment, Animation<PuyoSegment>>
+    {
+        [P.GroundedFast] = Animation<PuyoSegment>.Looping([Segments.Whole(P.GroundedFast)]),
+        [P.GroundedMedium] = Animation<PuyoSegment>.Looping([Segments.Whole(P.GroundedMedium)]),
+        [P.GroundedSlow] = Animation<PuyoSegment>.Looping([Segments.Whole(P.GroundedSlow)]),
+        [P.TiltedFarRight] = new([Segments.Whole(P.TiltedFarRight)], AnimationEnd.Holds),
+        [P.TiltedRight] = new([Segments.Whole(P.TiltedRight)], AnimationEnd.Holds),
+        [P.Upright] = new([Segments.Whole(P.Upright)], AnimationEnd.Holds),
+        [P.TiltedLeft] = new([Segments.Whole(P.TiltedLeft)], AnimationEnd.Holds),
+        [P.TiltedFarLeft] = new([Segments.Whole(P.TiltedFarLeft)], AnimationEnd.Holds),
+    };
 
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<PuyoProgram, PuyoFrame, NoAnimationCue> GoTo(PuyoProgram program) => AnimationProgramStep<PuyoProgram, PuyoFrame, NoAnimationCue>.GoTo(program);
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<PuyoSegment> StartingWith(PuyoSegment segment) => StartingAt[segment];
 
-    /// <summary>Holds the last frame, as the native sleep does.</summary>
-    private static AnimationProgramStep<PuyoProgram, PuyoFrame, NoAnimationCue> Hold => AnimationProgramStep<PuyoProgram, PuyoFrame, NoAnimationCue>.Hold;
+    /// <summary>The grounded squash loop, tall, flattening, flat and flattening again, each pose shown for <paramref name="updates"/>.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue>[] Squash(int updates) =>
+    [
+        Show(EnemyFrameId.PuyoGroundedTall, updates),
+        Show(EnemyFrameId.PuyoGroundedFlattening, updates),
+        Show(EnemyFrameId.PuyoGroundedFlat, updates),
+        Show(EnemyFrameId.PuyoGroundedFlattening, updates),
+    ];
 
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, NoAnimationCue>.Frame(frame, duration);
+
+    /// <summary>Shows <paramref name="frame"/> for good (#2276): a still picture rests on it until its owner plays another.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue> Hold(EnemyFrameId frame) => new AnimationBeat<EnemyFrameId, NoAnimationCue>.HeldFrame(frame);
 }

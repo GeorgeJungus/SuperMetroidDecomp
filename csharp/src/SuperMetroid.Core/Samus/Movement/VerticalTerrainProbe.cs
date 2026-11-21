@@ -7,7 +7,7 @@ namespace SuperMetroid.Core.Samus.Movement;
 internal readonly record struct VerticalTerrainProbe
 {
     /// <summary>Signed vertical displacement to probe.</summary>
-    public required int Displacement { get; init; }
+    public required SignedSixteenSixteen Displacement { get; init; }
 
     /// <summary>Whether the probed columns are scanned left to right.</summary>
     public required bool ScanLeftToRight { get; init; }
@@ -15,9 +15,13 @@ internal readonly record struct VerticalTerrainProbe
     /// <summary>Whether bomb blocks along the probe break.</summary>
     public required bool CanBreakBombBlocks { get; init; }
 
-    /// <summary>Whether touched door blocks publish their side effects.</summary>
-    public required bool PublishDoorSideEffects { get; init; }
+    /// <summary>What the door blocks the probe meets do to Samus beyond stopping her or letting her pass (#2545).</summary>
+    public required DoorBlockMeeting DoorBlocks { get; init; }
 
-    /// <summary>The direction reported to block reactions, or none.</summary>
-    public required SamusCollisionDirection? BlockReactionDirection { get; init; }
+    /// <summary>
+    /// Whether the move only observes the blocks, as the pose and wall probes do: it activates no station and records no
+    /// inherited movement, its non-square slopes react as a floor, and its quicksand and contact crumbles react to no
+    /// direction of travel.
+    /// </summary>
+    public required bool Observes { get; init; }
 }

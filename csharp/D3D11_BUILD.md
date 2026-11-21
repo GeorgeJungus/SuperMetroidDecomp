@@ -8,12 +8,10 @@ scene verification and live performance/recovery qualification are still pending
 Desktop selection and a dedicated GPU/presentation owner are implemented.
 The console verification project never substitutes the CPU reference for GPU work.
 
-The portable INI contract now accepts `[Video] Renderer=Software|Direct3D11|Auto`
-(case-insensitive names; numbers, combinations, duplicates and unknown keys fail).
-Auto is the default, including existing INIs without a Video section. Direct3D11 selects the hardware
-worker; Auto logs hardware startup failure before selecting software. Neither mode
-silently substitutes CPU raster output for an unsupported GPU scene. Existing local
-INI files are unchanged.
+Direct3D 11 is the only renderer (#1409): the software renderer and the host's fallback to it are deleted, and a
+Direct3D 11 startup failure is the host's error. Installed INIs written with `[Video] Renderer=Auto` or
+`Renderer=Direct3D11` still load, as both name it; `Renderer=Software` fails with a message that the software renderer
+was removed. Existing local INI files are unchanged.
 
 `D3D11FrameRenderer.Render` submits composition without readback or staging allocation.
 `Readback` is an explicit diagnostic operation; `RenderForReadback` combines them for
@@ -22,7 +20,7 @@ presentation-only consumers do not allocate CPU-readable textures. Solid smoke t
 cover 64 submissions before readback, repeated readback and the uninitialized guard
 on both devices in Debug/Release. The desktop uses Render without normal readback.
 
-The portable `RenderPresentationGate` provides atomic generation-check/presentation
+The renderer's `RenderPresentationGate` provides atomic generation-check/presentation
 ordering relative to load/reset. Its lock is separate from `LatestRenderFrameMailbox`:
 ordinary publication never waits on presentation. Desktop load/reset asynchronously
 awaits a presentation already inside the gate, then rejects that generation before
@@ -106,38 +104,6 @@ Run `dotnet run --project csharp/src/SuperMetroid.RenderVerification -c Release 
 and repeat with Debug. Native error boxes are disabled and managed exceptions go
 to stderr with exit code one. There is no interactive window or game launch.
 
-## Installed Samus artwork
-
-`--installed-samus-artwork` checks edited artwork through the
-production Samus upload and drawing paths. Supply an already-extracted installation
-containing `game/samus-body`. The checker copies only that presentation directory to
-an isolated temporary installation, writes 26 real PNG overrides, reloads them through
-the normal loader, and removes its own copy afterward. It does not open a ROM, call
-an importer, or change the player's installation, overrides, settings or saves.
-
-```powershell
-dotnet run --project csharp/src/SuperMetroid.RenderVerification -c Release -- --installed-samus-artwork
-```
-
-The replacement cycles every nonzero four-bit index while preserving transparent zero,
-palette metadata and unused cells. An independent pixel substitution oracle checks
-the precise change, not merely a different image or a successful render. Both hardware
-Direct3D11 and WARP then compare complete frames against the software renderer,
-including reuse of retained stock packets after replacement uploads.
-
-On the current extracted stock data, each backend passes 435 split body DMA definitions,
-253 initial pose draws, 12 queued cannon characters and five queued death uploads:
-2,115 full-frame comparisons and 272,007 recolored pixels. Pending transfer identities,
-split sizes, neighboring VRAM, OAM placement, pose, fixed-point motion, collision radii,
-health, hurt timers and animation counters are checked separately. Pending definition
-setters are used only by the fixture to construct the same state restored by a debugger
-snapshot; the actual upload and drawing routines are production code.
-
-This is finite presentation acceptance for those source-identified owners. It does not
-discover cartridge reads by playing the game, validate all Samus animation transitions,
-establish independent cartridge image parity, or complete the enemy/boss artwork and
-Android GPU acceptance requirements.
-
 ## Dependency and ownership review
 
 [Vortice 3.8.3](https://www.nuget.org/packages/Vortice.Direct3D11/3.8.3) provides
@@ -179,7 +145,8 @@ no CPU sprite raster is supplied. These remain correctness checks, not GPU timin
 including signed matrix/offset extremes, transparent overflow, character-zero fill,
 disabled background, OBJ composition and ordered-layer composition. Projection and
 interleaved tile/character sampling execute on GPU from raw memory/registers. These
-comparisons establish software-reference parity, not independent cartridge fidelity.
+comparisons established parity with the software reference before #1409 deleted it, and now hold hardware to
+WARP; they are not independent cartridge fidelity.
 This includes 48 mixed-mode gameplay HUD/floor cases. Physical scanline clipping
 keeps projection coordinates intact; the floor composites from backdrop with its
 own BG/OBJ ordering, and HUD color zero is opaque. Retail scene-matrix coverage
@@ -243,7 +210,7 @@ extraction. `/Od` passed; disassembly and shader probes showed `/O3` selecting t
 wrong byte. Two explicit byte-selection steps preserve optimized compilation and
 pass the archived fixture in `test-fixtures/issue-321-tile-byte-selection`.
 
-The title gradient has its own `TitleGradientMain` compute entry point and embedded
+The gradient pass has its own `ScreenGradientMain` compute entry point and embedded
 shader, compiled with the same pinned toolchain. Adding its fixed-color/OBJ work
 to the shared tile entry point regressed unrelated BG add/subtract output (#337).
 The preceding shader passed the same failing fixture; separate compilation restores

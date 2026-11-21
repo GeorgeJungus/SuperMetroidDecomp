@@ -6,20 +6,18 @@ internal static class EnemyFrameContextAccess
     /// <summary>Seeds the frame context's counters as a captured native state holds them.</summary>
     extension(EnemyFrameContext self)
     {
-        /// <summary>Advances the random counter, as the end of each enemy pass does, until it holds <paramref name="value"/>.</summary>
-        internal void SeedRandomEnemyCounter(int value)
+        /// <summary>Counts enemy passes, as the end of each enemy pass does, until the count is <paramref name="value"/>.</summary>
+        /// <exception cref="InvalidOperationException">The count has already passed <paramref name="value"/>.</exception>
+        internal void SeedEnemyPassCount(int value)
         {
             Ensure.BetweenInclusive(0, ushort.MaxValue, value);
-            while (self.RandomEnemyCounter != value)
-                self.AdvanceRandomEnemyCounter();
+            if (self.EnemyPassCount > value)
+                throw new InvalidOperationException($"The enemy pass count {self.EnemyPassCount} has already passed {value}.");
+            while (self.EnemyPassCount != value)
+                self.CountEnemyPass();
         }
 
-        /// <summary>Begins a frame with <paramref name="nmiFrameCounter"/>, keeping the freeze flag and projectiles.</summary>
-        internal void SeedNmiFrameCounter(int nmiFrameCounter) =>
-            self.BeginFrame(self.TimeIsFrozen, self.SamusProjectiles, nmiFrameCounter);
-
-        /// <summary>Begins a frame with <paramref name="projectiles"/>, keeping the freeze flag and frame counter.</summary>
-        internal void SeedSamusProjectiles(SuperMetroid.Core.Samus.Projectiles.SamusProjectileSystem? projectiles) =>
-            self.BeginFrame(self.TimeIsFrozen, projectiles, self.NmiFrameCounter);
+        /// <summary>Begins a frame, as the enemy pass does, with <paramref name="frameCounter"/>, keeping the freeze flag.</summary>
+        internal void SeedFrame(int frameCounter) => self.BeginFrame(self.TimeIsFrozen, frameCounter);
     }
 }

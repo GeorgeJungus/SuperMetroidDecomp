@@ -1,5 +1,5 @@
-﻿using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Metroids.Artwork;
+﻿using SuperMetroid.Core.Enemies.Metroids.Artwork;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Metroids;
 
@@ -7,8 +7,8 @@ namespace SuperMetroid.Core.Enemies.Metroids;
 internal static class MetroidAnimationsConstants
 {
     /// <summary>The spritemaps <paramref name="programs"/> show, in authored order with repeats.</summary>
-    internal static IEnumerable<ushort> Spritemaps(params MetroidProgram[] programs) =>
-        programs.SelectMany(program => MetroidAnimations.Programs.Steps(program))
-            .OfType<AnimationProgramStep<MetroidProgram, MetroidFrame, MetroidCue>.ShowStep>()
-            .Select(step => MetroidFrameToolingDefinitions.Spritemap(step.Frame));
+    internal static IEnumerable<ushort> Spritemaps(params MetroidSegment[] programs) =>
+        programs.SelectMany(program => MetroidAnimations.Segments.Beats(program))
+            .Select(beat => beat.ShownFrame).OfType<EnemyFrameId>()
+            .Select(frame => MetroidFrameToolingDefinitions.Spritemap(frame));
 }

@@ -88,21 +88,12 @@ The host uses a 256x224 game framebuffer and scales it by an integer factor when
 allows. Click the game image if keyboard focus has moved to the toolbar. Gamepad polling does
 not depend on window focus.
 
-### Renderer selection and diagnostics
+### Renderer and diagnostics
 
-The normal Windows host defaults to `Auto`: Direct3D11 hardware first, with a
-console-reported software fallback if hardware initialization fails. To select
-explicitly, add this section in `%LOCALAPPDATA%/SuperMetroid/SuperMetroid.ini`:
-
-```ini
-[Video]
-Renderer=Auto
-```
-
-`Software` selects the reference renderer. `Direct3D11` requires hardware and fails
-loudly on startup errors. Neither GPU selection hides missing scene support behind
-a CPU raster fallback. WARP is an explicit verification-tool option, not the normal
-game's hardware fallback. The console reports the selected backend and adapter.
+The Windows host draws with Direct3D 11, its only renderer. A startup failure is reported as an error; there is no
+fallback renderer. An older INI's `[Video] Renderer=Auto` or `Renderer=Direct3D11` line still loads;
+`Renderer=Software` names the removed software renderer and is rejected. WARP is a verification-tool device, not the
+game's fallback. The console reports the adapter.
 
 Simulation/audio and GPU presentation rates are separate: low displayed FPS over
 RDP does not by itself mean slow gameplay. The GPU worker uses a bounded latest-frame
@@ -337,7 +328,7 @@ Implemented room infrastructure includes:
   resource/world-state mutation, and selected-slot SRAM persistence;
 - collision-bomb, projectile-bombable, shootable, special-bomb, and breakable-grapple block
   PLMs, including permanent and respawning variants; and
-- translated encounter mutations for Bomb Torizo, Spore Spawn, Botwoon, Crocomire, Shitroid,
+- translated encounter mutations for Bomb Torizo, Spore Spawn, Botwoon, Crocomire, Baby Metroid,
   and Mother Brain.
 
 Room loading now consumes immutable decoded PLM placements exactly once in native order. Core
@@ -373,23 +364,20 @@ state family itself.
 
 ### Rendering and audio
 
-Rendering is a software composition of modeled VRAM, CGRAM, OAM, BG tilemaps, Mode 7, windows,
-and the translated color-math/HDMA effects. It is sufficient for the implemented frontend,
-playable route, and diagnostic captures, but it is CPU-heavy and is not a complete
-cycle-accurate SNES PPU. Arbitrary room FX/HDMA, mosaic, window, priority, and special-background
-combinations remain to be implemented as they are encountered. A GPU-backed compositor is a
-separate performance task.
+Each frame publishes a display packet (its layers, placed images, colours and effect descriptions), and the
+Direct3D 11 backend draws it from the installed pre-coloured images; `docs/display-backend.md` lists each pass's
+composition rule.
 
 Audio is a C# translation of Super Metroid's SPC sequencer and eight-voice S-DSP mixer. It
 implements pitch, pan/volume, ADSR and gain envelopes, Gaussian interpolation, noise, pitch
 modulation, voice borrowing, and the shared FIR echo buffer. C# also owns the retail bank-$80
 music ring, three bank-$82 SFX handshakes, and acknowledgement timing. The game session advances
 the SPC port model every update whether or not audio is enabled or a device exists; Windows
-`waveOut` owns only buffered delivery of the resulting 48 kHz stereo PCM.
+`waveOut` owns only buffered delivery of the resulting stereo PCM, which the session publishes at the clips' own 32,040-Hz rate and Windows resamples to the device.
 
-Runtime upload commands resolve against the SHA-verified catalog in
-the installed `game/audio/` directory. Developer tools may still use
-`../standalone-assets/audio`. Exact `.spcu` streams remain
+The clip export renders from the extracted catalog, which is the import's data (#1693): the
+installer writes it to the audio's import-data directory and deletes it before publishing, so the
+installed `game/audio/` directory holds the clips and their index alone. Exact `.spcu` streams remain
 the source of sequence and SFX command data; the manifest's per-bank `instruments` arrays now
 own the editable source/noise selector, ADSR bytes, gain byte, and pitch-base word installed
 after each upload. BRR decoding occurs only during asset extraction. Runtime voices read
@@ -485,9 +473,6 @@ Asset operations share the DebugRunner developer executable under the `assets` s
 ```powershell
 dotnet run --project src/SuperMetroid.DebugRunner -- assets ../standalone-assets/raw ../standalone-assets/png
 dotnet run --project src/SuperMetroid.DebugRunner -- assets audio ../standalone-assets/raw ../standalone-assets/audio
-dotnet run --project src/SuperMetroid.DebugRunner -- assets audio-override-init "$env:LOCALAPPDATA\SuperMetroid"
-dotnet run --project src/SuperMetroid.DebugRunner -- assets audio-replace "$env:LOCALAPPDATA\SuperMetroid" music-0f-track-05 brinstar.wav 2563200
-dotnet run --project src/SuperMetroid.DebugRunner -- assets audio-replace "$env:LOCALAPPDATA\SuperMetroid" sfx-1-0b power-beam.wav none
 dotnet run --project src/SuperMetroid.DebugRunner -- assets room ../standalone-assets/raw ../standalone-assets/rooms/LandingSite.png
 ```
 
@@ -496,22 +481,89 @@ upload streams, audio metadata, and canonical decoded PCM WAVs. Installation the
 song and every sound effect, in every bank context, into finished 16-bit stereo clips at the
 native 32,040 Hz (`game/audio/clips`, listed in `audio-clips.json`); the game plays those clips.
 
-Audio is modded by replacing finished clips. Initialize `overrides/audio` once with
-`audio-override-init`, then install each replacement with `audio-replace`, naming the clip by its
-stable identity: `music-{data index}-track-{nn}` for a song (the data index in hexadecimal, as
-the extracted catalog names tracks) or `sfx-{library}-{command}` for a sound effect (the command
-in hexadecimal; it replaces the sound in every bank context). A replacement must be an
-uncompressed 16-bit stereo WAV at 32,040 Hz. The optional last argument is the frame a song loops
-back to, or `none` to play it once; a sound that never ends on the cartridge needs a loop, and a
-one-shot sound cannot have one. Each edit is validated against the stock clips before it replaces
-the override, so a rejected edit leaves the previous override in place.
+Audio is modded by editing the installed clips in `game/audio` in place: each is an uncompressed
+16-bit stereo WAV at 32,040 Hz, and `audio-clips.json` records each clip's frame count and the frame a
+song loops back to. Running the extractor again restores the originals.
 
-Startup validates the immutable `game/audio` clips first and the override second; corrupt stock
-or user content fails loudly instead of silently choosing the other copy. The override sits
-outside the replaceable `game/` directory, survives stock repair and application updates, and is
-selected by both Windows and Android after restart. Initialization refuses to overwrite an
-existing override directory. Instrument, sample and sequence edits are not overrides: they are
-stock-content diagnostics in `game/audio` and are replaced by repair.
+Room tileset palettes are import data, which only the import pre-colours the room sheets from; they are not
+installed. The character sheets in
+`game/room-characters` are what the room pictures are composed from, and a room's blocks, backgrounds and written
+pictures are changed through those pictures in the block sheets (below). The block compositions those sheets are
+composed from, and the library-background tilemaps and scrolling-sky pages the backgrounds' and the sky's pictures are
+composed from, are import data as well: only the import reads the characters they place, and they are not installed.
+
+Sprites are moving to finished images. A sprite family that has moved is drawn from a pre-coloured
+sheet in `game/sprite-sheets`: its frame list (`{family}.json`: the sheet's size, each frame's rectangle on the
+sheet, its origin, whether it blends, where the picture store holds its picture, and the shades it is
+pre-coloured in, each a list of colours shown in place of the sheet's own). Every picture any sheet shows is
+written once, to the picture store in `game/pictures`: RGBA PNG pages (`pictures-0000.png`, `pictures-0001.png`
+and so on, transparent where alpha is zero), each frame naming its page and the corner of its picture there,
+and the game assembles each sheet from the pages. A stored picture is the box of what its frame shows, its clear
+margin left out, and the frame names where in its rectangle the box lies; a turning floor the game repeats beyond
+its edges is stored whole. A stored picture is its pixels only: a frame showing a picture
+whose pixels of one colour recolour differently, or that blends in some of its pixels, also names the map it shows the
+picture with, each map stored once in its own folder (`game/recolour-regions/pictures.regions`,
+`game/blend-maps/pictures.blendmap`); see `docs/installed-pictures.md`. A clear pixel keeps its colour under alpha zero,
+so an editor must not rewrite the RGB of transparent pixels. Edit these files in place: an edit to a picture on a
+page changes it for every frame of every sheet that shows it, as the game shows one picture wherever it shows that
+appearance. An edited frame list must keep every frame the family draws. The escape countdown (`escape-timer`) is drawn
+this way, as are Samus's projectiles, bombs, charge flare and trails: one sheet per beam combination
+(`projectiles-power`, `projectiles-plasma-ice-wave` and so on), whose characters and beam colours differ,
+and `intro-projectiles` for the intro's flashbacks, the grapple beam's endpoint and rope (`grapple`), Samus's body (`samus-body`, one full-body frame per drawn body, in
+the Power Suit's colours; the other suits recolour it through its palette map), the arm cannon's covers
+drawn over it (`samus-overlays`, coloured likewise), and her footstep splashes, lava spray, dust, diving
+splash and bubbles (`samus-atmosphere`), and her suit explosion as she dies (`samus-death`; the death palette recolours
+it). Ordinary enemies are drawn from `enemy-sheets`: one sheet for each enemy as a room's graphics set loads it, in the
+colours its palette row holds there, so an enemy shown in another palette has a sheet of its own; `enemy-sheets.json`
+names each graphics set's sheet for each of its enemies. The `Spawned-` sheets beside them hold what enemies spawn
+(their projectiles and the room's dust, explosions and other effect actors, and the Ceres elevator's platforms), one
+for each graphics set and tile base the objects draw at; `enemy-sheets.json` names those too. A room with no enemies
+loads no set and draws under the one the previous room left, or, as a session's first room, under `SessionStart`: the
+standard characters alone, with only the objects any room spawns. A boss that uploads characters over its room's
+mid-fight (Draygon, the gunship, Crocomire, the Torizos, Ceres Ridley's getaway) has, for each frame drawn over them, layers of its parts each
+pictured for every upload the characters it reads can hold, and the game draws the layers for what is uploaded now;
+`enemy-sheets.json` names each such frame's layers. Frames an encounter draws itself, as Ridley's tail and wings and
+the Baby he carries, are in its set's character-zero `Spawned-` sheet. Graphics sets loading Mother Brain or a corpse,
+whose characters change in ways not yet pictured, still draw from characters. The game-over screen's Baby, egg and cursor are drawn from
+`game-over`, file select's borders, cursor, helmets and copy arrows from `file-select`, the options menu's headings and
+cursor from `game-options`, and the file-select and pause maps' markers, labels, arrows and position indicator from
+`map-sprites`, the pause menu's equipment selectors and reserve-tank strip from `pause-sprites`, and the title's
+reveals and copyright from `title`, the intro's cinematic actors and caret from `intro-sprites`, the Ceres approach's stars and rear view from
+`ceres-flight-sprites`, the Ceres destruction scene's actors from `ceres-destruction-sprites` and, once Zebes is
+revealed, `zebes-reveal-sprites`, and the ending's actors from a sheet for each of its scenes:
+`ending-cloud-sprites`, `ending-explosion-sprites`, `ending-suited-reward-sprites` or
+`ending-suitless-reward-sprites`, then `ending-shooting-sprites`, which also holds the logo the shooting scene ends
+on. The escape countdown's layout, `escape-timer.json` in `game/maps`, holds only the anchors and
+digit spacing.
+
+Room blocks are drawn from pre-coloured block sheets in `game/room-block-sheets`, one for each tileset
+(`{blocks}.{characters}.{palette}`, for example `Norfair.Norfair.HeatedNorfair`), each a frame list like a sprite
+sheet's, its pictures in the picture store. Each 16x16 picture is one whole block, before the level mirrors it, coloured with the tileset's background
+palette; its name is the block's index among those the room loads (three hex digits) followed, for each run of
+characters the block reads, by the artwork shown there and how far into it the run begins
+(`0A3|common room element characters+0810|...`). `{blocks}.block-characters.json` records, for every block of a block
+set, the runs of characters it reads. A block whose characters a room rebinds after loading (animated spikes, sand and
+treadmills, the Tourian statues, library background transfers and Kraid's backdrop) has a picture for each artwork that
+can show there, and the room draws the one its bindings show now. Each item a tileset's rooms place that shows its own
+picture (every item but the tanks) has one picture per animation frame (`collectible <item> frame <n>`), which the room
+shows where the item lies whatever was set up before it. X-ray's reveal draws its blocks from the same pictures.
+A room's library background is a full image in the same directory, one for each background, door variant and tileset
+(`{background}[.{door}].{tileset}`): one period of what its room shows, laid out as the room shows it, with its size and
+changing cells listed in `room-backgrounds.json`. A 16x16 cell whose characters the room rebinds, as the Tourian statues' are, draws that
+cell's block picture while they show something else. The scrolling sky is an image of all its rows the same way, one for each
+sky (`SkyLand`, `SkyOcean`) and tileset. Pictures written over a room's BG1 or BG2 after it loads (the Ceres warning's
+pages and typed glyphs, and the Zebes escape warning's glyphs) are pictured on one sheet per tileset,
+`Written.<tileset>`, one frame per picture and per value of the appearance inputs it depends on;
+`written-pictures.json` records the inputs each picture depends on and names each sheet's layer. The effect overlay has a
+sheet per tileset too, `RoomEffects.<tileset>`: each room effect's liquid (its surface strip and body) or atmosphere,
+and the HUD has its own, `Hud.<tileset>`: each of the HUD's images; both in BG3's four-colour rows with every pixel
+keeping its palette index, colour zero included. Each tileset's gameplay message boxes
+are `Messages.<tileset>`: one image of each message in each form it takes (each button a panel can name, each save
+choice), in its BG3 colours with the two colours a message box installs; `message-boxes.json` records the words each
+image pictures. Each Ceres tileset's Mode 7 tiles are one picture, `Mode7.<tileset>`, sixteen tiles to a row;
+`mode7-tiles.json` records what each tile was pictured over.
+Edit them in place; running the extractor again restores the originals. The
+Ceres Ridley arena, whose planes read the object characters, still draws its blocks from characters.
 
 Sound effects are decoded into the manifest's `soundPrograms` catalog. Each effect in
 `soundLibraries` has a stable ID such as `sfx-1-01` and names the channel programs it routes.

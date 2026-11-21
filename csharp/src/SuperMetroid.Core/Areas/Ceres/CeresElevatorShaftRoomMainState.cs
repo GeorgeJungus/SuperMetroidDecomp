@@ -6,169 +6,163 @@ using SuperMetroid.Core.Samus.Drawing;
 namespace SuperMetroid.Core.Areas.Ceres;
 
 /// <summary>
-/// Cartridge-authored room-main state for Ceres room <c>$DF45</c>'s elevator shaft.
+/// Authored room-main state for the Ceres elevator shaft.
 /// </summary>
 /// <remarks>
-/// Door ASM <c>$8F:E4E0</c> seeds two room-main words before the shaft becomes visible.
-/// Room main <c>$89:ACC3</c> later consumes them as a bidirectional index through the
-/// three-word records at <c>$89:AD5F</c>. The index is the shared <c>RoomMainASMVar1</c>,
-/// which the following room inherits; the timer word is owned here.
+/// The elevator door's setup starts the shaft level, with its hold before the first turn, before the shaft becomes visible. The room's
+/// main behaviour later sweeps the tilt clockwise and back. The turn it last reached is what the following room's main
+/// inherits: the pre-elevator hall reads it as its first wait for falling debris (<see cref="ShaftTurnSetsDebrisWait"/>).
 /// </remarks>
 [RoomLifetime]
 public sealed class CeresElevatorShaftRoomMainState
 {
-    /// <summary>Initial value written to RoomMainASMVar1 by door ASM <c>$8F:E4E0</c>.</summary>
-    public const ushort InitialRotationIndex = 34;
+    /// <summary>The last tilt of the forward sweep, one step short of the full clockwise tilt; the turn reverses after it.</summary>
+    private static readonly CeresShaftTilt LastForwardTilt = CeresShaftTilt.FullClockwise.OneStepAnticlockwise;
 
-    /// <summary>Initial value written to RoomMainASMVar2 by door ASM <c>$8F:E4E0</c>.</summary>
-    public const ushort InitialRotationTimer = 60;
-
-    /// <summary>Native state-$20 hold written by <c>SamusCode_02_ReachCeresElevator</c>.</summary>
-    public const ushort DepartureHoldFrames = 60;
-
-    /// <summary>Whether the active room owns this room-main routine.</summary>
-    public bool IsActive { get; private set; }
-
-    /// <summary>Live RoomMainASMVar2 countdown.</summary>
-    public NativeCountdown RotationTimer { get; private set; }
-
-    /// <summary>True after the elevator bounds have admitted Samus once.</summary>
-    public bool DepartureRequested { get; private set; }
-
-    /// <summary>One-frame publication consumed by the outer game-state dispatcher.</summary>
-    public bool DepartureRequestedThisFrame { get; private set; }
-
-    /// <summary>Most recently published Mode 7 matrix.</summary>
-    public SamusMode7Transform Transform { get; private set; } = CreateInitialTransform();
+    /// <summary>The last tilt of the backward sweep, one step short of the full anticlockwise tilt.</summary>
+    private static readonly CeresShaftTilt LastBackwardTilt = CeresShaftTilt.FullAnticlockwise.OneStepClockwise;
 
     /// <summary>
-    /// Builds one room's shaft owner, selecting whether the room owns <c>$89:ACC3</c>. An active entry is the elevator
-    /// door, whose ASM <c>$8F:E4E0</c> writes the rotation index and timer.
+    /// The further updates the shaft holds its tilt, the update that turned it to the tilt being the first it holds it; the
+    /// update after the hold is over turns it.
     /// </summary>
-    /// <param name="active">Whether the room's main routine is the shaft and its entry door uses Mode 7.</param>
-    /// <param name="scratch">The session's RoomMainASMVar1, which receives the initial rotation index.</param>
-    public CeresElevatorShaftRoomMainState(bool active, RoomMainScratchState scratch)
+    private UpdateCountdown Hold { get; } = UpdateCountdown.Lasting(CeresShaftRotationDefinitions.LevelHoldFrames);
+
+    /// <summary>
+    /// The tilt the shaft turns to next (#1895): from the full anticlockwise tilt through the full clockwise one. It selects
+    /// how long the shaft holds the tilt.
+    /// </summary>
+    private CeresShaftTilt Tilt { get; set; }
+
+    /// <summary>
+    /// Which way the turn is sweeping: forward, clockwise, from the full anticlockwise tilt to one step short of the full
+    /// clockwise one; backward from the full clockwise tilt to one step short of the full anticlockwise one.
+    /// </summary>
+    private CeresShaftSweep Sweep { get; set; }
+
+    /// <summary>The hand-over the shaft leaves each turn step in for the following room's main.</summary>
+    private readonly ShaftTurnSetsDebrisWait _handOver;
+
+    /// <summary>The shaft's most recently published tilt.</summary>
+    public TurningFloorTransform Transform { get; private set; } = CreateInitialTransform();
+
+    /// <summary>
+    /// Builds the shaft's turn for the shaft entered through its elevator door, whose setup starts the turn place and timer
+    /// (#2287); the shaft entered otherwise never turns, and has no turn.
+    /// </summary>
+    /// <param name="handOver">The hand-over the following room inherits the shaft's turn from, which receives the starting turn.</param>
+    public CeresElevatorShaftRoomMainState(ShaftTurnSetsDebrisWait handOver)
     {
-        Ensure.NotNull(scratch);
-        IsActive = active;
-        if (active)
-        {
-            scratch.Var1 = InitialRotationIndex;
-            RotationTimer = NativeCountdown.Start(InitialRotationTimer);
-        }
+        _handOver = Ensure.NotNull(handOver);
+        Tilt = CeresShaftTilt.Level;
+        LeaveTurnStep();
     }
 
-    /// <summary>
-    /// Door setup code leaving the elevator's Mode-7 rendering: the destination's shaft no longer owns the room.
-    /// </summary>
-    public void Deactivate() => IsActive = false;
-
-    /// <summary>Executes one call to room main <c>$89:ACC3</c>.</summary>
-    /// <param name="samus">Live Samus state inspected by the elevator trigger.</param>
+    /// <summary>Runs the shaft's room main behaviour once.</summary>
+    /// <param name="samus">Samus, whom the elevator trigger inspects.</param>
     /// <param name="elevatorDoorDestroyed">Whether the Ceres elevator door's destruction has released the rotation.</param>
     /// <param name="allowDeparture">
-    /// True only when the outer dispatcher is state eight. States $20/$21 still call the
-    /// ordinary gameplay body, but the native room main explicitly rejects their game-state
-    /// numbers; keeping that input explicit preserves the same ownership boundary.
+    /// Whether Samus may leave by the elevator: only while the game is still in main gameplay where room main runs (#2534),
+    /// not during the Ceres departure, the time-up's white-out or any other game state, when the shaft still turns but no
+    /// departure starts. The update that takes her moves the game to the departure, so no later update allows it again.
     /// </param>
-    /// <param name="scratch">Shared mutable room-main scratch: Var1 supplies and receives the encoded forward/reverse rotation index inherited by subsequent room owners; the countdown remains in this state's <see cref="RotationTimer"/>.</param>
-    [IndependentFlag("independent room facts the caller reads from data: the elevator door's state and whether departure is allowed")]
+    /// <returns>The update's turn, and whether the elevator took Samus, which the gameplay update acts on (#2545).</returns>
+    [IndependentFlag("independent room facts read from the room's data: the elevator door's state and whether departure is allowed")]
     public CeresElevatorShaftRoomMainResult Step(
-        SamusState? samus,
+        SamusState samus,
         bool elevatorDoorDestroyed,
-        bool allowDeparture,
-        RoomMainScratchState scratch)
+        bool allowDeparture)
     {
-        Ensure.NotNull(scratch);
-        DepartureRequestedThisFrame = false;
+        Ensure.NotNull(samus);
 
         // The room code is entirely dormant until the Ceres door's destruction publishes
-        // its escape status. In particular, the initial elevator descent retains door ASM's identity
-        // matrix instead of prematurely consuming the rotation table.
-        if (!IsActive || !elevatorDoorDestroyed)
-            return new(Transform, MatrixChanged: false, DepartureRequestedThisFrame);
+        // its escape status. In particular, the initial elevator descent stays level instead of prematurely consuming the
+        // turn.
+        if (!elevatorDoorDestroyed)
+            return new(Transform, TiltChanged: false, CeresShaftOutcome.Nothing);
 
-        if (allowDeparture &&
-            !DepartureRequested &&
-            samus is not null &&
-            IsInsideDepartureTrigger(samus))
+        bool elevatorTookSamus = allowDeparture && IsInsideDepartureTrigger(samus);
+        if (elevatorTookSamus)
         {
-            // `SamusCode_02_ReachCeresElevator` chooses pose $01/$02 from the current
-            // cartridge x-direction metadata, refreshes pose radii/animation, seeds the
-            // 60-frame state-$20 hold, then installs SamusCode_00's input lock. The hold is
-            // owned by the frontend dispatcher; everything Samus-visible remains here.
-            bool facingLeft = SamusPoseMetadata.ReadPoseXDirection(samus) == 4;
+            // Reaching the Ceres elevator turns Samus to the standing pose for the way she faces, with its size and
+            // animation, and locks out the player; the wait before Samus leaves Ceres is the game state's, which reads
+            // the departure this requests.
+            bool facingLeft = SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Left);
             samus.Pose = facingLeft
                 ? SamusPoseId.FacingLeftNormalPose
                 : SamusPoseId.FacingRightNormalPose;
             SamusPoseMetadata.RefreshCollisionRadii(samus);
             SamusPresentation.InitializeAnimation(samus);
-            samus.Control.LockHandlers();
-            DepartureRequested = true;
-            DepartureRequestedThisFrame = true;
+            samus.Control.LockOutPlayer();
         }
 
-        // DEC followed by BMI is deliberately modeled as a wrapping 16-bit decrement.
-        // Zero remains visible for one complete call; only the following call makes it
-        // $FFFF and consumes the next record. This differs from a conventional <= 0 timer.
-        NativeWordCounterStep timer = RotationTimer.Decrement();
-        RotationTimer = timer.Remaining;
-        if (timer.IsNonNegative)
-            return new(Transform, MatrixChanged: false, DepartureRequestedThisFrame);
-
-        // Native computes `(uint16)(6 * index) >> 1`, not a conventional array index.
-        // The encoded phase $8044 relies on the multiplication wrapping before the shift,
-        // mapping back into the tail of this very table during the reverse sweep.
-        ushort rotationIndex = checked((ushort)scratch.Var1);
-        var record = CeresShaftRotationDefinitions.Read(rotationIndex);
-        RotationTimer = NativeCountdown.FromRaw(record.Timer);
-        ushort sine = record.Sine;
-        ushort cosine = record.Cosine;
-        Transform = new SamusMode7Transform(
-            MatrixA: unchecked((short)cosine),
-            MatrixB: unchecked((short)sine),
-            MatrixC: unchecked((short)-sine),
-            Center: CeresShaftMode7Center);
-
-        // Values 0..67 sweep forward. The comparison occurs after INC, so 67 becomes the
-        // reversing phase 68. Reversing phases decrement until reversing phase 1 maps to
-        // zero, restarting the forward sweep without ever exposing the bare reversing flag.
-        if (unchecked((short)rotationIndex) < 0)
+        if (Hold.IsRunning)
         {
-            scratch.Var1 = rotationIndex == (CeresShaftRotationPhaseFlags.Reversing | 1)
-                ? (ushort)0
-                : unchecked((ushort)(rotationIndex - 1));
-        }
-        else
-        {
-            scratch.Var1 = rotationIndex == 67
-                ? (ushort)(CeresShaftRotationPhaseFlags.Reversing | 68)
-                : unchecked((ushort)(rotationIndex + 1));
+            Hold.Count();
+            return new(Transform, TiltChanged: false, elevatorTookSamus ? CeresShaftOutcome.ElevatorTookSamus : CeresShaftOutcome.Nothing);
         }
 
-        return new(Transform, MatrixChanged: true, DepartureRequestedThisFrame);
+        // Both sweeps show the current tilt.
+        // The update that turns the shaft to a tilt is the first of the updates it holds it.
+        Hold.Restart(Tilt.HoldUpdates - 1);
+        Transform = new TurningFloorTransform(Tilt.Radians, CeresShaftRotationDefinitions.RotationCenter);
+
+        // The forward sweep turns clockwise one step at a time; after its last tilt the turn reverses at the full
+        // clockwise tilt. The backward sweep turns back until its last tilt hands over to the forward sweep at the full
+        // anticlockwise tilt, which the backward sweep itself never shows.
+        switch (Sweep)
+        {
+            case CeresShaftSweep.Backward:
+                if (Tilt == LastBackwardTilt)
+                    Sweep = CeresShaftSweep.Forward;
+                Tilt = Tilt.OneStepAnticlockwise;
+                break;
+            case CeresShaftSweep.Forward when Tilt == LastForwardTilt:
+                Sweep = CeresShaftSweep.Backward;
+                Tilt = CeresShaftTilt.FullClockwise;
+                break;
+            case CeresShaftSweep.Forward:
+                Tilt = Tilt.OneStepClockwise;
+                break;
+            default:
+                throw new InvalidOperationException($"Undefined {nameof(CeresShaftSweep)} {Sweep}.");
+        }
+        LeaveTurnStep();
+
+        return new(Transform, TiltChanged: true, elevatorTookSamus ? CeresShaftOutcome.ElevatorTookSamus : CeresShaftOutcome.Nothing);
     }
 
     /// <summary>
-    /// Applies $89:ACD0's asymmetric elevator bounds: X in (112,144], Y in [75,128),
-    /// with both whole and fractional vertical speed zero.
+    /// Applies the elevator trigger's asymmetric bounds (<see cref="CeresElevatorDepartureDefinitions"/>), with Samus
+    /// moving neither up nor down.
     /// </summary>
     private static bool IsInsideDepartureTrigger(SamusState samus) =>
-        samus.Position.X.Whole > 112 &&
-        samus.Position.X.Whole <= 144 &&
-        samus.Position.Y.Whole >= 75 &&
-        samus.Position.Y.Whole < 128 &&
-        samus.Kinematics.YSpeed.Whole == 0 &&
-        samus.Kinematics.YSpeed.Fraction == 0;
+        samus.Position.X.Whole > CeresElevatorDepartureDefinitions.LeftOfTriggerX &&
+        samus.Position.X.Whole <= CeresElevatorDepartureDefinitions.TriggerRightX &&
+        samus.Position.Y.Whole >= CeresElevatorDepartureDefinitions.TriggerTopY &&
+        samus.Position.Y.Whole < CeresElevatorDepartureDefinitions.BelowTriggerY &&
+        !samus.Kinematics.VerticalVelocity.IsMoving;
 
 
-    /// <summary>Starts the shaft at the door ASM's identity matrix and fixed rotation center.</summary>
-    private static SamusMode7Transform CreateInitialTransform() => new(
-        MatrixA: (short)SnesEightEight.FromWhole(1),
-        MatrixB: 0,
-        MatrixC: 0,
-        Center: CeresShaftMode7Center);
+    /// <summary>
+    /// Leaves the shaft's turn for the following room's main: its tilt counted from the full anticlockwise tilt, and its
+    /// sweep.
+    /// </summary>
+    private void LeaveTurnStep()
+    {
+        switch (Sweep)
+        {
+            case CeresShaftSweep.Forward:
+                _handOver.LeaveForwardTurnStep(Tilt.StepsFromFullAnticlockwise);
+                break;
+            case CeresShaftSweep.Backward:
+                _handOver.LeaveBackwardTurnStep(Tilt.StepsFromFullAnticlockwise);
+                break;
+            default:
+                throw new InvalidOperationException($"Undefined {nameof(CeresShaftSweep)} {Sweep}.");
+        }
+    }
 
-    /// <summary>The shaft's fixed M7X/M7Y rotation centre, written by both <c>$8F:E4E0</c> and room main.</summary>
-    internal static readonly Position16<RoomPixels> CeresShaftMode7Center = new(128, 1008);
+    /// <summary>Starts the shaft level, as the elevator door's setup leaves it, about its fixed rotation center.</summary>
+    private static TurningFloorTransform CreateInitialTransform() => TurningFloorTransform.Level(CeresShaftRotationDefinitions.RotationCenter);
 }

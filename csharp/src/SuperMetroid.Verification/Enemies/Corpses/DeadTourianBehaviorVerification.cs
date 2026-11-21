@@ -1,10 +1,8 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Corpses;
-using SuperMetroid.Core.Enemies.Corpses.Artwork;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies.Corpses;
@@ -21,40 +19,73 @@ internal static class DeadTourianBehaviorVerification
     /// </summary>
     internal static void VerifyDeadSidehopperBehavior()
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = InstalledFixtures.EnemyTiles, BossArtwork = InstalledFixtures.BossArtwork, AreaArtwork = InstalledFixtures.AreaArtwork };
-        RoomEnemySlot corpse = enemies.SlotTable.Slots[0];
-        corpse.Bind(EnemyDefinitionId.CorpseSidehopper, corpse.Definition);
-        corpse.Bind(corpse.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = DeadTourianFrameToolingDefinitions.Bank });
-        corpse.SetSpawnParameter1(0);
-        enemies.DeadSidehopperBehavior.InitializeDeadSidehopper(corpse);
-        AssertEqual(AnimationProgramCursor<DeadTourianProgram>.Start(DeadTourianProgram.SidehopperIdle),
-            enemies.DeadSidehopperBehavior.Extensions[0].Program, "real dead Sidehopper initializer starts the alive-idle pose");
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(InstalledFixtures.EnemyTiles), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, installedBosses: InstalledFixtures.BossArtwork);
+        RoomEnemyPlace corpse = enemies.Places.InUpdateOrder[0];
+        corpse.Bind(EnemyDefinitionId.CorpseSidehopper, corpse.KeptDefinition);
+        corpse.Bind(corpse.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
+        corpse.SetSpawnParameter1(EnemyDefinitionId.CorpseSidehopper, 0);
+        enemies.DeadSidehopperBehavior.InitializeDeadSidehopper(corpse.HeldOccupant().SpawnSettings<DeadSidehopperSpawnSettings>(), corpse);
+        AssertEqual(new AnimationPlayback<DeadTourianSegment>(DeadTourianAnimations.StartingWith(DeadTourianSegment.SidehopperIdle), AnimationPlace.StartOfAnimation),
+            corpse.RequireSpeciesState<DeadSidehopperEnemyState>().Playback, "real dead Sidehopper initializer starts the alive-idle pose");
 
-        foreach (DeadTourianProgram pose in new[] { DeadTourianProgram.SidehopperIdle, DeadTourianProgram.SidehopperCorpse, DeadTourianProgram.SidehopperInitiallyDead })
+        foreach (DeadTourianSegment pose in new[] { DeadTourianSegment.SidehopperIdle, DeadTourianSegment.SidehopperCorpse, DeadTourianSegment.SidehopperInitiallyDead })
         {
-            enemies.DeadSidehopperBehavior.SetDeadSidehopperProgram(corpse, pose);
+            DeadSidehopperBehavior.SetDeadSidehopperAnimation(corpse, corpse.RequireSpeciesState<DeadSidehopperEnemyState>(), pose);
             ushort frame = DeadTourianAnimationsConstants.Spritemaps(pose).Single();
-            AssertEqual(EnemyInstructionRunner.ExpectedFrames([frame, frame], [1, 1]),
+            // A still picture shows once and holds (#2275).
+            AssertEqual(EnemyInstructionRunner.ExpectedFrames([frame], [1]),
                 EnemyInstructionRunner.ShownFrames(corpse, 3), $"dead Sidehopper {pose} pose");
         }
 
-        enemies.DeadSidehopperBehavior.SetDeadSidehopperProgram(corpse, DeadTourianProgram.SidehopperHopping);
-        ushort[] hop = DeadTourianAnimationsConstants.Spritemaps(DeadTourianProgram.SidehopperHopping).ToArray();
+        DeadSidehopperBehavior.SetDeadSidehopperAnimation(corpse, corpse.RequireSpeciesState<DeadSidehopperEnemyState>(), DeadTourianSegment.SidehopperHopping);
+        ushort[] hop = DeadTourianAnimationsConstants.Spritemaps(DeadTourianSegment.SidehopperHopping).ToArray();
         int[] holds = [2, 4, 5, 48, 5, 4, 5, 4];
         AssertEqual(EnemyInstructionRunner.ExpectedFrames(hop, holds),
             EnemyInstructionRunner.ShownFrames(corpse, holds.Sum() + 1), "dead Sidehopper hop");
-        AssertEqual(DeadSidehopperAiFunction.BeginPostLandingDelay,
-            (enemies.DeadSidehoppers[0] ?? throw new InvalidOperationException("Verification requires enemies.DeadSidehoppers[0].")).Function,
+        AssertEqual(DeadSidehopperAction.BeginPostLandingDelay,
+            (enemies.DeadSidehoppers[0] ?? throw new InvalidOperationException("Verification requires enemies.DeadSidehoppers[0].")).Action,
             "the landing cue returns ownership to main AI");
         Console.WriteLine("  Dead Sidehopper behavior: the poses hold and the hop's landing cue reaches main AI.");
+    }
+
+    /// <summary>
+    /// A Power Bomb reaching the waiting Baby Metroid victim runs its main step with the room and camera the power-bomb pass
+    /// carries (#1807): with no main behaviour run before it, a camera at or right of the victim's activation column
+    /// leaves it waiting, and one left of that column wakes it.
+    /// </summary>
+    internal static void VerifyDeadSidehopperPowerBombReadsPassCamera()
+    {
+        var level = RoomEnemyFrameFixtures.OpenRoom(new(16, 16));
+        Confirm(cameraX: 600, wakes: false);
+        Confirm(cameraX: 512, wakes: true);
+        Console.WriteLine("  Dead Sidehopper Power Bomb: the reaction's main step reads the pass's camera.");
+
+        void Confirm(int cameraX, bool wakes)
+        {
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(InstalledFixtures.EnemyTiles), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, installedBosses: InstalledFixtures.BossArtwork);
+            RoomEnemyPlace corpse = enemies.Places.InUpdateOrder[0];
+            corpse.Bind(EnemyDefinitionId.CorpseSidehopper, corpse.KeptDefinition);
+            corpse.Bind(corpse.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
+            corpse.SetSpawnParameter1(EnemyDefinitionId.CorpseSidehopper, 0);
+            enemies.DeadSidehopperBehavior.InitializeDeadSidehopper(corpse.HeldOccupant().SpawnSettings<DeadSidehopperSpawnSettings>(), corpse);
+            DeadSidehopperEnemyState state = corpse.RequireSpeciesState<DeadSidehopperEnemyState>();
+            AssertEqual(DeadSidehopperAction.AliveWaitForCamera, state.Action, "the Shitroid victim starts waiting for the camera");
+
+            EnemyPowerBombStage reaction = enemies.DeadSidehopperBehavior.DeadSidehopperPowerBombReaction(state).ReplacesCommon
+                ?? throw new InvalidOperationException("The dead Sidehopper's Power Bomb reaction replaces the common damage.");
+            reaction(new EnemyPowerBombContext(corpse.HeldOccupant(), Samus: RoomEnemyFrameFixtures.StandaloneSamus(), level, new(cameraX, 0)));
+            AssertEqual(wakes, state.Action != DeadSidehopperAction.AliveWaitForCamera,
+                $"a Power Bomb with the camera at column {cameraX} {(wakes ? "wakes" : "leaves waiting")} the victim");
+        }
     }
 
     /// <summary>Runs the dead Sidehopper behavior check and the dead Tourian program oracle against the local retail cartridge.</summary>
     [VerificationCommand("--dead-sidehopper-instruction-mechanics")]
     internal static int DeadSidehopperBehaviorCommand()
     {
-        SuperMetroidAddressSpace rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        CartridgeImportAddressSpace rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         Suite(nameof(VerifyDeadSidehopperBehavior), () => VerifyDeadSidehopperBehavior());
+        Suite(nameof(VerifyDeadSidehopperPowerBombReadsPassCamera), () => VerifyDeadSidehopperPowerBombReadsPassCamera());
         Suite(nameof(DeadTourianAnimationsVerification.VerifyDeadTourianAnimations), () => DeadTourianAnimationsVerification.VerifyDeadTourianAnimations(rom));
         return 0;
     }

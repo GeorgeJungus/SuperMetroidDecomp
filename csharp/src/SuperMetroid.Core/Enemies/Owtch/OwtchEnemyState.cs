@@ -1,76 +1,37 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 namespace SuperMetroid.Core.Enemies.Owtch;
 
 /// <summary>
-/// The state of an Owtch, with its three extended WRAM words <c>$7E:7800-$7804</c>. The values the cartridge keeps in
-/// the enemy's common record are emptied with it when the enemy is killed (<see cref="ClearWithRecord"/>).
+/// The state of an Owtch: its patrol state and bounds and how deep it is buried. It reads its patrol speed from its spawn
+/// settings as it walks (#2439).
 /// </summary>
 public sealed class OwtchEnemyState
 {
-    /// <summary>Where the typed animation (#641) resumes, in place of the native instruction pointer.</summary>
-    internal AnimationProgramCursor<OwtchProgram> Program { get; set; }
+    /// <summary>The animation the enemy plays and where it stands in it (#1600).</summary>
+    internal AnimationPlayback<OwtchSegment> Playback { get; set; }
 
-    /// <summary>
-    /// The signed 16.16 rightward patrol speed in pixels per update, taken from the shared linear-speed table; the
-    /// record keeps its fraction in variable 0 and its whole pixels in variable 1.
-    /// </summary>
-    public SnesSignedSixteenSixteen RightVelocity { get; internal set; }
-
-    /// <summary>
-    /// The signed 16.16 leftward patrol speed in pixels per update, the negative half of the same linear-speed record;
-    /// the record keeps its fraction in variable 2 and its whole pixels in variable 3.
-    /// </summary>
-    public SnesSignedSixteenSixteen LeftVelocity { get; internal set; }
-
-    /// <summary>The patrol state, which also indexes the state table.</summary>
+    /// <summary>The patrol state: walking either way, sinking, underground or rising.</summary>
     public OwtchBehaviorState Behavior { get; internal set; }
 
     /// <summary>
-    /// How many pixels the Owtch has sunk below its walking height, zero through sixteen while it sinks; set directly
-    /// by initialization and the sinking steps. Rising counts it down through <see cref="RiseOnePixel"/>, which can
-    /// wrap it.
+    /// The Owtch's sink below its walking height, one pixel each sinking update: its age is the depth sunk, and it is over
+    /// at <see cref="OwtchMovementDefinitions.MaximumBurialDepth"/>, where the Owtch goes underground.
     /// </summary>
-    public int BurialDepth
-    {
-        get;
-        internal set => field = checked((ushort)value);
-    }
+    public UpdateCountdown Sink { get; internal set; } = UpdateCountdown.Ended();
 
     /// <summary>
-    /// Counts one rising pixel off the burial depth and reports whether it reached zero (<c>DEC</c>, <c>BNE</c>). An
-    /// Owtch that starts rising unburied wraps to 65535, as the cartridge's decrement does, and keeps rising that many
-    /// more updates.
+    /// The Owtch's rise out of its burial, one pixel each rising update: its updates left are the depth still buried, and
+    /// it is over as the Owtch surfaces. An Owtch rises only out of a burial, from the underground wait or its buried
+    /// spawn, so the rise always starts at <see cref="OwtchMovementDefinitions.MaximumBurialDepth"/> (#1846).
     /// </summary>
-    internal bool RiseOnePixel()
-    {
-        NativeWordCounterStep step = NativeWordCounter.Decrement(checked((ushort)BurialDepth));
-        BurialDepth = step.Value;
-        return step.IsZero;
-    }
+    public UpdateCountdown Rise { get; internal set; } = UpdateCountdown.Ended();
 
-    /// <summary>Native extended word <c>$7E:7800,x</c>.</summary>
-    public NativeCountdown UndergroundTimer { get; internal set; }
+    /// <summary>The underground wait, which ends on the update the Owtch starts rising.</summary>
+    public UpdateCountdown UndergroundTimer { get; internal set; } = UpdateCountdown.Ended();
 
-    /// <summary>
-    /// Native extended word <c>$7E:7802,x</c>: the left end of the patrol, the spawn X less the travel distance with
-    /// room-coordinate wraparound; only its X is meaningful. Positions compare with it by the wrapped spatial
-    /// difference.
-    /// </summary>
-    public Position16<RoomPixels> MinimumPosition { get; internal set; }
+    /// <summary>The left end of the patrol: the spawn X less the travel distance.</summary>
+    public int MinimumX { get; internal set; }
 
-    /// <summary>
-    /// Native extended word <c>$7E:7804,x</c>: the right end of the patrol, the spawn X plus the travel distance with
-    /// room-coordinate wraparound; only its X is meaningful. Positions compare with it by the wrapped spatial
-    /// difference.
-    /// </summary>
-    public Position16<RoomPixels> MaximumPosition { get; internal set; }
-
-    /// <summary>Empties the values the cartridge keeps in the enemy's common record.</summary>
-    internal void ClearWithRecord()
-    {
-        RightVelocity = SnesSignedSixteenSixteen.Zero;
-        LeftVelocity = SnesSignedSixteenSixteen.Zero;
-        Behavior = default;
-        BurialDepth = 0;
-    }
+    /// <summary>The right end of the patrol: the spawn X plus the travel distance.</summary>
+    public int MaximumX { get; internal set; }
 }

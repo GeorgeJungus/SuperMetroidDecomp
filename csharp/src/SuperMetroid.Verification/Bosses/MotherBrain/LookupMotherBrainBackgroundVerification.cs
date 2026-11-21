@@ -1,65 +1,53 @@
-using SuperMetroid.Core.Hardware;
-using static SuperMetroid.Verification.Rooms.Plms.SamusEaterPlmDefinitionsVerification;
-using SuperMetroid.Core.Bosses.MotherBrain;
-using SuperMetroid.Core.Rooms.Plms;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.Rooms;
+using SuperMetroid.Core.Bosses.MotherBrain;
+using SuperMetroid.Core.Rooms.RoomObjects;
+using SuperMetroid.Verification.Areas.Escape;
+using static SuperMetroid.Verification.Rooms.RoomObjects.InstalledFramePictureAssertions;
+using static SuperMetroid.Verification.Rooms.RoomObjects.RoomBlockShapeAssertions;
 
 namespace SuperMetroid.Verification.Bosses.MotherBrain;
 
-/// <summary>Checks Mother Brain fake-death background draw geometry and collision words.</summary>
+/// <summary>Checks Mother Brain fake-death mural-row geometry and collision against the cartridge; their pictures are installed (#1557).</summary>
 internal static class LookupMotherBrainBackgroundVerification
 {
-    /// <summary>Checks the 12 native background rows, descriptor ownership, dimensions, offsets, and column bounds.</summary>
-    internal static void VerifyMotherBrainBackgroundGeometry(SuperMetroidAddressSpace rom)
+    /// <summary>The twelve mural rows' draw-list addresses and published names, top to bottom.</summary>
+    internal static readonly LookupEscapeGateStockFrame[] Rows = [new(0x9505, "mural-row-1"), new(0x9523, "mural-row-2"),
+        new(0x9541, "mural-row-3"), new(0x955f, "mural-row-4"), new(0x957d, "mural-row-5"), new(0x959b, "mural-row-6"),
+        new(0x95b9, "mural-row-7"), new(0x95d7, "mural-row-8"), new(0x95f5, "mural-row-9"), new(0x9613, "mural-row-10"),
+        new(0x9631, "mural-row-11"), new(0x964f, "mural-row-12")];
+
+    /// <summary>
+    /// Checks which draws are the fake-death room's (the wall and door and the tube clears together) and which are the
+    /// mural's rows (#2258), that the mural's one row draw is stored row by row from the top, their one thirteen-cell run
+    /// against the cartridge, and that each row's shape covers exactly the cells its draw list writes.
+    /// </summary>
+    internal static void VerifyMotherBrainBackgroundGeometry(CartridgeImportAddressSpace rom)
     {
-        ushort[] pointers = [0x9505,0x9523,0x9541,0x955f,0x957d,0x959b,0x95b9,0x95d7,0x95f5,0x9613,0x9631,0x964f];
-        var exports = MotherBrainFakeDeathPlmDrawDefinitions.All.Where(draw => pointers.Contains(draw.Pointer)).ToArray();
-        AssertEqual(12, exports.Length, "Mother Brain background export count");
+        LookupEscapeGateStockFrame[] family = [.. LookupMotherBrainBoundaryVerification.Boundaries, .. LookupMotherBrainRegularDrawsVerification.Regular];
         for (int value = 0; value <= ushort.MaxValue; value++)
         {
-            int row = Array.IndexOf(pointers, (ushort)value);
-            AssertEqual(row >= 0, MotherBrainFakeDeathPlmDrawDefinitions.TryDescribeBackground((ushort)value, out var shape),
-                "Mother Brain background ownership");
-            if (row < 0)
-            {
-                AssertEqual(default(MotherBrainFakeDeathPlmDrawDefinitions.BackgroundDraw), shape, "Mother Brain missing background descriptor");
-                continue;
-            }
-            AssertEqual(row, shape.Row, "Mother Brain native row order");
-            AssertEqual((ushort)value, exports[row].Pointer, "Mother Brain background export order");
-            MotherBrainFakeDeathPlmDrawDefinitions.TryGet((ushort)value, out var dto);
-            foreach (var draw in new[] {dto, exports[row]})
-            {
-                AssertEqual(1, draw.Runs.Length, "Mother Brain single background row");
-                var run = draw.Runs.Span[0];
-                AssertEqual(ReadSamusEaterPlmWord(rom, 0x840000 | value), run.DirectionAndCount, "Mother Brain native background count/direction");
-                AssertEqual(13, run.LevelWords.Length, "Mother Brain background width");
-                AssertEqual(unchecked((sbyte)MotherBrainBackgroundGeometryRomByte(rom, 0x840000 | (value + 28))), run.Next.X, "Mother Brain background native X");
-                AssertEqual(unchecked((sbyte)MotherBrainBackgroundGeometryRomByte(rom, 0x840000 | (value + 29))), run.Next.Y, "Mother Brain background native Y");
-            }
-            foreach (int bad in new[] {int.MinValue,-1,13,int.MaxValue})
-                AssertThrows<ArgumentOutOfRangeException>(() => shape.WordAt(bad), "Mother Brain background column bounds");
+            bool owned = family.Any(frame => frame.Pointer == value);
+            AssertEqual(owned, RoomObjectDrawIdentity.TryShape(MotherBrainFakeDeathDraws.Family, NativeObjectDraws.At<MotherBrainFakeDeathDraw>(value), out RoomBlockShape? shape),
+                "Mother Brain fake-death room ownership");
+            if (!owned) AssertTrue(shape is null, "Mother Brain missing fake-death room shape");
+            bool mural = Rows.Any(frame => frame.Pointer == value);
+            AssertEqual(mural, RoomObjectDrawIdentity.TryShape(MotherBrainFakeDeathDraws.MuralRowFamily,
+                NativeObjectDraws.At<MotherBrainFakeDeathDraws.MuralRowDraw>(value), out RoomBlockShape? rowShape), "Mother Brain mural row ownership");
+            if (!mural) AssertTrue(rowShape is null, "Mother Brain missing mural row shape");
         }
-    }
-
-    /// <summary>Reads one cartridge byte as the independent row-offset oracle.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Mother Brain background geometry")]
-    private static byte MotherBrainBackgroundGeometryRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
-
-    /// <summary>Checks that every background cell keeps the ROM's collision and visual word intact.</summary>
-    internal static void VerifyMotherBrainBackgroundCollision(SuperMetroidAddressSpace rom)
-    {
-        ushort[] pointers = [0x9505,0x9523,0x9541,0x955f,0x957d,0x959b,0x95b9,0x95d7,0x95f5,0x9613,0x9631,0x964f];
-        foreach (ushort pointer in pointers)
+        for (int row = 0; row < Rows.Length; row++)
         {
-            MotherBrainFakeDeathPlmDrawDefinitions.TryDescribeBackground(pointer, out var shape);
-            MotherBrainFakeDeathPlmDrawDefinitions.TryGet(pointer, out var dto);
-            for (int column = 0; column < 13; column++)
-            {
-                ushort original = ReadSamusEaterPlmWord(rom, 0x840000 | (pointer + 2 + column * 2));
-                AssertEqual(original, shape.WordAt(column), "Mother Brain original collision and preserved visual bits");
-                AssertEqual(original, dto.Runs.Span[0].LevelWords.Span[column], "Mother Brain DTO complete native cell");
-            }
+            RoomObjectDraw native = NativeObjectDraws.At<MotherBrainFakeDeathDraws.MuralRowDraw>(Rows[row].Pointer);
+            AssertEqual<RoomObjectDraw>(MotherBrainFakeDeathDraws.MuralRow(row), native, "Mother Brain native row order");
+            if (!RoomObjectDrawIdentity.TryShape(MotherBrainFakeDeathDraws.MuralRowFamily, native, out RoomBlockShape? shape))
+                throw new InvalidOperationException($"Mother Brain mural row {Rows[row].Id} has no shape.");
+            AssertShapeAsNative(rom, shape, Rows[row].Pointer, Rows[row].Id);
         }
+        AssertLayoutsAsNative(rom, RoomObjectMotherBrainFakeDeathVisualFiles.Family, Rows, collision: false);
     }
+
+    /// <summary>Checks that every mural cell collides as the cartridge's does: slopes on the border rows, air between.</summary>
+    internal static void VerifyMotherBrainBackgroundCollision(CartridgeImportAddressSpace rom) =>
+        AssertLayoutsAsNative(rom, RoomObjectMotherBrainFakeDeathVisualFiles.Family, Rows, collision: true);
 }

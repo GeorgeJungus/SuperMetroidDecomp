@@ -3,52 +3,67 @@ using SuperMetroid.Core.Progression;
 namespace SuperMetroid.Core.Samus.Projectiles;
 
 /// <summary>
-/// Cartridge-exact library-one sound routing for ordinary and charged beam producers.
+/// The Samus-library sound each beam combination fires with, uncharged and charged, and the missile sounds.
 /// </summary>
-/// <remarks>
-/// The 65C816 indexes these tables with the raw four-bit beam combination. Entries twelve
-/// through fifteen therefore observe the neighboring charged and non-beam tables rather
-/// than stopping at the twelve authored combinations. Those four bounded overreads are
-/// gameplay-visible advanced-technique behavior and are compiled deliberately.
-/// </remarks>
 public static class SamusProjectileSoundRoutingDefinitions
 {
-    /// <summary>$90:C28F ProjectileSFX_Uncharged: first library-one request in the three beam families.</summary>
-    private const ushort UnchargedPowerRequest = 0x000b;
-    /// <summary>$90:C2C1 non-beam missile firing request, reached by charged selector thirteen.</summary>
-    internal const ushort MissileRequest = 0x0003;
-    /// <summary>$90:C2C3 non-beam super-missile firing request, reached by charged selector fourteen.</summary>
-    internal const ushort SuperMissileRequest = 0x0004;
-    /// <summary>The cartridge's explicit no-new-sound result.</summary>
-    private const ushort NoSound = 0;
+    /// <summary>The missile firing sound.</summary>
+    internal static readonly SoundEffectId MissileRequest = SamusSound.Missile;
+    /// <summary>The Super Missile firing sound.</summary>
+    internal static readonly SoundEffectId SuperMissileRequest = SamusSound.SuperMissile;
 
-    /// <summary>
-    /// Resolves the byte-sized library-one request word for one beam combination.
-    /// Zero retains the cartridge's explicit no-new-sound result.
-    /// </summary>
-    public static ushort Resolve(bool charged, SamusBeamCombination combination) => combination switch
+    /// <summary>Each authored beam combination's uncharged firing sound.</summary>
+    internal static readonly IReadOnlyDictionary<SamusBeamCombination, SoundEffectId> Uncharged = new Dictionary<SamusBeamCombination, SoundEffectId>
     {
-        SamusBeamCombination.Power or SamusBeamCombination.Wave or SamusBeamCombination.Ice or
-            SamusBeamCombination.IceWave or SamusBeamCombination.Spazer or SamusBeamCombination.SpazerWave or
-            SamusBeamCombination.SpazerIce or SamusBeamCombination.SpazerIceWave or SamusBeamCombination.Plasma or
-            SamusBeamCombination.PlasmaWave or SamusBeamCombination.PlasmaIce or SamusBeamCombination.PlasmaIceWave =>
-            Authored(charged, combination),
-        // The uncharged overread reaches the first charged beam family. The
-        // charged overread reaches the non-beam no-sound/missile/super/no-sound row.
-        SamusBeamCombination.SpazerPlasma => charged ? NoSound : Authored(true, SamusBeamCombination.Power),
-        SamusBeamCombination.SpazerPlasmaWave => charged ? MissileRequest : Authored(true, SamusBeamCombination.Wave),
-        SamusBeamCombination.SpazerPlasmaIce => charged ? SuperMissileRequest : Authored(true, SamusBeamCombination.Ice),
-        SamusBeamCombination.SpazerPlasmaIceWave => charged ? NoSound : Authored(true, SamusBeamCombination.IceWave),
-        _ => throw new ArgumentOutOfRangeException(nameof(combination), combination, "Undefined beam combination."),
+        [SamusBeamCombination.Power] = SamusSound.UnchargedPowerBeam,
+        [SamusBeamCombination.Ice] = SamusSound.UnchargedIceBeam,
+        [SamusBeamCombination.Wave] = SamusSound.UnchargedWaveBeam,
+        [SamusBeamCombination.IceWave] = SamusSound.UnchargedIceWaveBeam,
+        [SamusBeamCombination.Spazer] = SamusSound.UnchargedSpazer,
+        [SamusBeamCombination.SpazerIce] = SamusSound.UnchargedSpazerIce,
+        [SamusBeamCombination.SpazerIceWave] = SamusSound.UnchargedSpazerIceWave,
+        [SamusBeamCombination.SpazerWave] = SamusSound.UnchargedSpazerWave,
+        [SamusBeamCombination.Plasma] = SamusSound.UnchargedPlasma,
+        [SamusBeamCombination.PlasmaIce] = SamusSound.UnchargedPlasmaIce,
+        [SamusBeamCombination.PlasmaIceWave] = SamusSound.UnchargedPlasmaIceWave,
+        [SamusBeamCombination.PlasmaWave] = SamusSound.UnchargedPlasmaWave,
     };
 
-    /// <summary>Indexes four adjacent library-one sounds per Power, Spazer, or Plasma family, then adds twelve IDs for the charged bank.</summary>
-    private static ushort Authored(bool charged, SamusBeamCombination combination)
+    /// <summary>Each authored beam combination's charged firing sound.</summary>
+    internal static readonly IReadOnlyDictionary<SamusBeamCombination, SoundEffectId> Charged = new Dictionary<SamusBeamCombination, SoundEffectId>
     {
-        int family = combination.HasPlasma ? 8 : combination.HasSpazer ? 4 : 0;
-        int variant = !combination.HasWave
-            ? combination.HasIce ? 1 : 0
-            : combination.HasIce == (family == 0) ? 3 : 2;
-        return (ushort)(UnchargedPowerRequest + family + variant + (charged ? 12 : 0));
-    }
+        [SamusBeamCombination.Power] = SamusSound.ChargedPowerBeam,
+        [SamusBeamCombination.Ice] = SamusSound.ChargedIceBeam,
+        [SamusBeamCombination.Wave] = SamusSound.ChargedWaveBeam,
+        [SamusBeamCombination.IceWave] = SamusSound.ChargedIceWaveBeam,
+        [SamusBeamCombination.Spazer] = SamusSound.ChargedSpazer,
+        [SamusBeamCombination.SpazerIce] = SamusSound.ChargedSpazerIce,
+        [SamusBeamCombination.SpazerIceWave] = SamusSound.ChargedSpazerIceWave,
+        [SamusBeamCombination.SpazerWave] = SamusSound.ChargedSpazerWave,
+        [SamusBeamCombination.Plasma] = SamusSound.ChargedPlasma,
+        [SamusBeamCombination.PlasmaIce] = SamusSound.ChargedPlasmaIce,
+        [SamusBeamCombination.PlasmaIceWave] = SamusSound.ChargedPlasmaIceWave,
+        [SamusBeamCombination.PlasmaWave] = SamusSound.ChargedPlasmaWave,
+    };
+
+    /// <summary>
+    /// The sound each Spazer and Plasma combination fires with: uncharged, the charged sound of the combination without
+    /// Spazer and Plasma; charged, no sound for the plain and all-beams pairings, the missile's for the Wave pairing and
+    /// the Super Missile's for the Ice pairing.
+    /// </summary>
+    internal static readonly UnauthoredBeamSounds<SamusBeamCombination, SoundEffectId> UnauthoredSounds = new(
+        new Dictionary<SamusBeamCombination, SoundEffectId?>
+        {
+            [SamusBeamCombination.SpazerPlasma] = SamusSound.ChargedPowerBeam,
+            [SamusBeamCombination.SpazerPlasmaWave] = SamusSound.ChargedWaveBeam,
+            [SamusBeamCombination.SpazerPlasmaIce] = SamusSound.ChargedIceBeam,
+            [SamusBeamCombination.SpazerPlasmaIceWave] = SamusSound.ChargedIceWaveBeam,
+        },
+        new Dictionary<SamusBeamCombination, SoundEffectId?>
+        {
+            [SamusBeamCombination.SpazerPlasma] = null,
+            [SamusBeamCombination.SpazerPlasmaWave] = SamusSound.Missile,
+            [SamusBeamCombination.SpazerPlasmaIce] = SamusSound.SuperMissile,
+            [SamusBeamCombination.SpazerPlasmaIceWave] = null,
+        });
 }

@@ -1,9 +1,11 @@
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Bosses.Torizo;
 using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.Core.World;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Verification.Harness;
 
 namespace SuperMetroid.Verification.Bosses.Torizo;
 
@@ -11,60 +13,43 @@ namespace SuperMetroid.Verification.Bosses.Torizo;
 internal static class BombTorizoAttackDefinitionsVerification
 {
     /// <summary>Compares 34 native offset words and real projectile spawns for both facings.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Bomb Torizo attack definitions")]
-    internal static void VerifyBombTorizoAttackDefinitions(SuperMetroidAddressSpace rom)
+    internal static void VerifyBombTorizoAttackDefinitions(CartridgeImportAddressSpace rom)
     {
         const int swipeXAddress = 0x86a738;
         const int swipeYAddress = 0x86a74e;
         const int explosionXAddress = 0x86a859;
         const int explosionYAddress = 0x86a865;
 
-        for (ushort index = 0; index < 11; index++)
-        {
-            Offset16<RoomPixels> definition =
-                BombTorizoAttackDefinitions.Swipe(unchecked((ushort)(index * 2)));
-            AssertEqual(unchecked((short)CartridgeImportSource.Require(rom).ReadCartridgeWord((swipeXAddress + index * 2))),
-                definition.X,
-                $"Bomb Torizo swipe {index} X offset");
-            AssertEqual(unchecked((short)CartridgeImportSource.Require(rom).ReadCartridgeWord((swipeYAddress + index * 2))),
-                definition.Y,
-                $"Bomb Torizo swipe {index} Y offset");
-            AssertEqual(definition,
-                BombTorizoAttackDefinitions.Swipe(unchecked((ushort)(index * 2 + 1))),
-                $"Bomb Torizo bounded odd swipe {index}");
-        }
+        // Each swipe cue carries its hand placement, which the animation oracle compares with these tables
+        // (--torizo-animations); every native placement spawns where the cartridge put it, mirrored when facing right.
+        Offset16<RoomPixels>[] swipes = [.. Enumerable.Range(0, 11).Select(index => new Offset16<RoomPixels>(
+            unchecked((short)rom.ReadCartridgeWord(swipeXAddress + index * 2)),
+            unchecked((short)rom.ReadCartridgeWord(swipeYAddress + index * 2))))];
 
-        for (int index = 0; index < 6; index++)
+        // The cartridge's explosion rows: for each site an unused centred row, then the right- and left-facing rows.
+        foreach (BombTorizoExplosionSite site in Enum.GetValues<BombTorizoExplosionSite>())
+        foreach (bool facingRight in new[] { true, false })
         {
-            Offset16<RoomPixels> definition =
-                BombTorizoAttackDefinitions.RawExplosionRow(index);
-            AssertEqual(unchecked((short)CartridgeImportSource.Require(rom).ReadCartridgeWord((explosionXAddress + index * 2))),
+            int row = (site == BombTorizoExplosionSite.Gut ? 0 : 3) + (facingRight ? 1 : 2);
+            Offset16<RoomPixels> definition = BombTorizoAttacks.LowHealthExplosion(site, facingRight ? HorizontalDirection.Right : HorizontalDirection.Left);
+            AssertEqual(unchecked((short)rom.ReadCartridgeWord((explosionXAddress + row * 2))),
                 definition.X,
-                $"Bomb Torizo explosion {index} X offset");
-            AssertEqual(unchecked((short)CartridgeImportSource.Require(rom).ReadCartridgeWord((explosionYAddress + index * 2))),
+                $"Bomb Torizo explosion site {site} facing right {facingRight} X offset");
+            AssertEqual(unchecked((short)rom.ReadCartridgeWord((explosionYAddress + row * 2))),
                 definition.Y,
-                $"Bomb Torizo explosion {index} Y offset");
+                $"Bomb Torizo explosion site {site} facing right {facingRight} Y offset");
         }
-
-        AssertThrows<InvalidDataException>(
-            () => BombTorizoAttackDefinitions.Swipe(22),
-            "Bomb Torizo swipe outside translated bounds");
-        AssertThrows<ArgumentOutOfRangeException>(
-            () => BombTorizoAttackDefinitions.RawExplosionRow(6),
-            "Bomb Torizo raw explosion outside table");
 
         var guarded = NewBombTorizoAttackReadGuard(rom);
 
         foreach (bool facingRight in new[] { false, true })
-        for (ushort index = 0; index < 11; index++)
+        for (int index = 0; index < 11; index++)
         {
-            ushort parameter = unchecked((ushort)(index * 2));
-            Offset16<RoomPixels> expected =
-                BombTorizoAttackDefinitions.Swipe(parameter);
-            (RoomEnemySystem enemies, RoomEnemySlot torizo) =
+            Offset16<RoomPixels> expected = swipes[index];
+            (RoomEnemySystem enemies, RoomEnemyPlace torizo) =
                 CreateBombTorizoAttackFixture(facingRight);
-            enemies.BombTorizoBehavior.Attacks.SpawnBombTorizoExplosiveSwipe(torizo, parameter);
-            RoomEnemyProjectileSlot projectile = enemies.Projectiles.EnemyProjectiles[^1];
+            enemies.TorizoBehavior.Attacks.SpawnBombTorizoExplosiveSwipe(torizo, torizo.RequireSpeciesState<TorizoEnemyState>(), expected);
+            EnemyProjectile projectile = enemies.Projectiles.SpawnedInPlace(17);
 
             AssertTrue(projectile.IsActive,
                 $"Bomb Torizo swipe {index} facing {facingRight} allocation");
@@ -77,15 +62,14 @@ internal static class BombTorizoAttackDefinitionsVerification
 
         foreach (bool facingRight in new[] { false, true })
         {
-            ushort maximumParameter = facingRight ? (ushort)9 : (ushort)7;
-            for (ushort parameter = 0; parameter <= maximumParameter; parameter++)
+            foreach (BombTorizoExplosionSite parameter in Enum.GetValues<BombTorizoExplosionSite>())
             {
                 Offset16<RoomPixels> expected =
-                    BombTorizoAttackDefinitions.LowHealthExplosion(parameter, facingRight);
-                (RoomEnemySystem enemies, RoomEnemySlot torizo) =
+                    BombTorizoAttacks.LowHealthExplosion(parameter, facingRight ? HorizontalDirection.Right : HorizontalDirection.Left);
+                (RoomEnemySystem enemies, RoomEnemyPlace torizo) =
                     CreateBombTorizoAttackFixture(facingRight);
-                enemies.BombTorizoBehavior.Attacks.SpawnBombTorizoLowHealthExplosion(torizo, parameter);
-                RoomEnemyProjectileSlot projectile = enemies.Projectiles.EnemyProjectiles[^1];
+                enemies.TorizoBehavior.Attacks.SpawnBombTorizoLowHealthExplosion(torizo, torizo.RequireSpeciesState<TorizoEnemyState>(), parameter);
+                EnemyProjectile projectile = enemies.Projectiles.SpawnedInPlace(17);
 
                 AssertTrue(projectile.IsActive,
                     $"Bomb Torizo explosion {parameter} facing {facingRight} allocation");
@@ -93,32 +77,30 @@ internal static class BombTorizoAttackDefinitionsVerification
                     $"Bomb Torizo explosion {parameter} facing {facingRight} X");
                 AssertEqual(unchecked((ushort)(500 + expected.Y)), projectile.Position.Y.Whole,
                     $"Bomb Torizo explosion {parameter} facing {facingRight} Y");
-                AssertEqual(projectile.Position.X.Whole, projectile.Variable0,
-                    $"Bomb Torizo explosion {parameter} retained X");
-                AssertEqual(projectile.Position.Y.Whole, projectile.Variable1,
-                    $"Bomb Torizo explosion {parameter} retained Y");
+                AssertEqual(projectile.Position.Whole, projectile.Anchor,
+                    $"Bomb Torizo explosion {parameter} returns to its spawn point");
             }
         }
 
         AssertThrows<InvalidDataException>(
-            () => BombTorizoAttackDefinitions.LowHealthExplosion(10, facingRight: true),
-            "Bomb Torizo right explosion outside bounds");
+            () => BombTorizoAttacks.LowHealthExplosion((BombTorizoExplosionSite)2, facing: HorizontalDirection.Right),
+            "Bomb Torizo explosion site outside the gut and face");
         AssertThrows<InvalidDataException>(
-            () => BombTorizoAttackDefinitions.LowHealthExplosion(8, facingRight: false),
-            "Bomb Torizo left explosion outside bounds");
+            () => BombTorizoAttacks.LowHealthExplosion((BombTorizoExplosionSite)(-1), facing: HorizontalDirection.Left),
+            "Bomb Torizo negative explosion site");
 
         Console.WriteLine(
-            "Bomb Torizo attack placements: all 34 native words, 22 real swipe spawns and 18 bounded explosion spawns pass with both geometry tables forbidden.");
+            "Bomb Torizo attack placements: 22 swipe and 8 explosion native words, 22 real swipe spawns and 4 explosion spawns pass with both geometry tables forbidden.");
     }
 
     /// <summary>Creates a Torizo at a fixed room position with the requested facing bit.</summary>
     private static CreateBombTorizoAttackFixtureResult
         CreateBombTorizoAttackFixture(bool facingRight)
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        RoomEnemySlot torizo = enemies.SlotTable.Slots[0];
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        RoomEnemyPlace torizo = enemies.Places.InUpdateOrder[0];
         torizo.Position = torizo.Position.WithWhole(new(1000, 500));
-        enemies.BombTorizoBehavior.BindFixtureState(torizo, facingRight ? 0x8000 : 0);
+        torizo.BindTorizoFixtureState(facingRight ? 0x8000 : 0);
         return new CreateBombTorizoAttackFixtureResult(enemies, torizo);
     }
 

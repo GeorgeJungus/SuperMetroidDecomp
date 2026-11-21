@@ -1,196 +1,110 @@
-using P = SuperMetroid.Core.Enemies.Animals.DachoraProgram;
-using SuperMetroid.Core.Enemies.Animals.Artwork;
-using SuperMetroid.Core.Programs;
+using P = SuperMetroid.Core.Enemies.Animals.DachoraSegment;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Animals;
 
 /// <summary>
-/// The Dachora's run, idle, blink, shinespark charge, echo and fall animations as typed programs (#641), in place of their bank-$A7 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="DachoraFrame"/> pose and its lists use no owner callbacks.
+/// The Dachora's run, idle, blink, shinespark charge, echo and fall animations (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and no beat raises a cue for its owner.
 /// </summary>
 internal static class DachoraAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<DachoraProgram, DachoraFrame, NoAnimationCue> Programs { get; } = new(
-        new Dictionary<DachoraProgram, AnimationProgramStep<DachoraProgram, DachoraFrame, NoAnimationCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<DachoraSegment, EnemyFrameId, NoAnimationCue> Segments { get; } = new(
+        new Dictionary<DachoraSegment, AnimationBeat<EnemyFrameId, NoAnimationCue>[]>
     {
-        [P.RunningLeft] =
-        [
-            Show(0, 5),
-            Show(1, 5),
-            Show(2, 5),
-            Show(3, 5),
-            Show(4, 5),
-            Show(5, 5),
-            GoTo(P.RunningLeft),
-        ],
-        [P.RunningLeftFast] =
-        [
-            Show(0, 3),
-            Show(1, 3),
-            Show(2, 3),
-            Show(3, 3),
-            Show(4, 3),
-            Show(5, 3),
-            GoTo(P.RunningLeftFast),
-        ],
-        [P.RunningLeftVeryFast] =
-        [
-            Show(0, 1),
-            Show(1, 1),
-            Show(2, 1),
-            Show(3, 1),
-            Show(4, 1),
-            Show(5, 1),
-            GoTo(P.RunningLeftVeryFast),
-        ],
-        [P.IdleLeft] =
-        [
-            Show(7, 48),
-            Show(10, 10),
-            Show(11, 7),
-            Show(12, 7),
-            Show(13, 7),
-            Show(12, 7),
-            Show(11, 7),
-            Show(12, 7),
-            Show(13, 7),
-            Show(12, 7),
-            Show(10, 10),
-            GoTo(P.IdleLeft),
-        ],
-        [P.BlinkLeft] =
-        [
-            Show(7, 11),
-            Show(8, 8),
-            Show(9, 8),
-            Show(7, 4),
-            Show(8, 4),
-            Show(9, 4),
-            Show(7, 10),
-            Show(8, 5),
-            Show(9, 11),
-            GoTo(P.BlinkLeft),
-        ],
-        [P.EchoLeft] =
-        [
-            Show(6, 10),
-            GoTo(P.EchoLeft),
-        ],
-        [P.FallingLeft] =
-        [
-            Show(4, 5),
-            GoTo(P.FallingLeft),
-        ],
-        [P.RunningRight] =
-        [
-            Show(14, 5),
-            Show(15, 5),
-            Show(16, 5),
-            Show(17, 5),
-            Show(18, 5),
-            Show(19, 5),
-            GoTo(P.RunningRight),
-        ],
-        [P.RunningRightFast] =
-        [
-            Show(14, 3),
-            Show(15, 3),
-            Show(16, 3),
-            Show(17, 3),
-            Show(18, 3),
-            Show(19, 3),
-            GoTo(P.RunningRightFast),
-        ],
-        [P.RunningRightVeryFast] =
-        [
-            Show(14, 1),
-            Show(15, 1),
-            Show(16, 1),
-            Show(17, 1),
-            Show(18, 1),
-            Show(19, 1),
-            GoTo(P.RunningRightVeryFast),
-        ],
-        [P.IdleRight] =
-        [
-            Show(22, 48),
-            Show(25, 10),
-            Show(26, 7),
-            Show(27, 7),
-            Show(28, 7),
-            Show(27, 7),
-            Show(26, 7),
-            Show(27, 7),
-            Show(28, 7),
-            Show(27, 7),
-            Show(25, 10),
-            GoTo(P.IdleRight),
-        ],
-        [P.BlinkRight] =
-        [
-            Show(22, 11),
-            Show(23, 8),
-            Show(24, 8),
-            Show(22, 4),
-            Show(23, 4),
-            Show(24, 4),
-            Show(22, 10),
-            Show(23, 5),
-            Show(24, 11),
-            GoTo(P.BlinkRight),
-        ],
-        [P.ChargeRight] =
-        [
-            Show(20, 1),
-            Hold,
-        ],
-        [P.EchoRight] =
-        [
-            Show(21, 10),
-            GoTo(P.EchoRight),
-        ],
-        [P.FallingRight] =
-        [
-            Show(18, 5),
-            GoTo(P.FallingRight),
-        ],
+        [P.RunningLeft] = Stride(DachoraStride.Left, 5),
+        [P.RunningLeftFast] = Stride(DachoraStride.Left, 3),
+        [P.RunningLeftVeryFast] = Stride(DachoraStride.Left, 1),
+        [P.IdleLeft] = Idle(DachoraStance.Left),
+        [P.PeckLeft] = Peck(DachoraStance.Left),
+        [P.RisingFromPecksLeft] = [Show(DachoraStance.Left.NeckStretched, 10)],
+        [P.BlinkLeft] = Blink(DachoraStance.Left),
+        [P.EchoLeft] = [Hold(EnemyFrameId.DachoraStretchedUpFacingLeft)],
+        [P.FallingLeft] = [Hold(EnemyFrameId.DachoraRunningLeftNearLegPassing)],
+        [P.RunningRight] = Stride(DachoraStride.Right, 5),
+        [P.RunningRightFast] = Stride(DachoraStride.Right, 3),
+        [P.RunningRightVeryFast] = Stride(DachoraStride.Right, 1),
+        [P.IdleRight] = Idle(DachoraStance.Right),
+        [P.PeckRight] = Peck(DachoraStance.Right),
+        [P.RisingFromPecksRight] = [Show(DachoraStance.Right.NeckStretched, 10)],
+        [P.BlinkRight] = Blink(DachoraStance.Right),
+        [P.ChargeRight] = [Hold(EnemyFrameId.DachoraCrouchedFacingRight)],
+        [P.EchoRight] = [Hold(EnemyFrameId.DachoraStretchedUpFacingRight)],
+        [P.FallingRight] = [Hold(EnemyFrameId.DachoraRunningRightNearLegPassing)],
     });
 
-    /// <summary>The spritemaps <paramref name="programs"/> show, in authored order with repeats.</summary>
-    internal static IEnumerable<ushort> Spritemaps(params DachoraProgram[] programs) =>
-        programs.SelectMany(program => Programs.Steps(program))
-            .OfType<AnimationProgramStep<P, DachoraFrame, NoAnimationCue>.ShowStep>()
-            .Select(step => DachoraFrameDefinitions.Spritemap(step.Frame));
+    /// <summary>How many times an idle Dachora pecks at the ground before it stretches back up.</summary>
+    private const int IdlePecks = 2;
 
-    /// <summary>The program a sleeping list resumes into when its owner steps the list past the sleep.</summary>
-    internal static DachoraProgram AfterSleep(DachoraProgram program) => program switch
+    /// <summary>
+    /// The animation that starts at each segment an owner can start or restart at. An idle Dachora stands, stretches its
+    /// neck, pecks <see cref="IdlePecks"/> times and stretches back up, repeating (#2432). The echoes, the falls and the
+    /// charge's crouch are still pictures (#2275).
+    /// </summary>
+    private static Dictionary<DachoraSegment, Animation<DachoraSegment>> StartingAt { get; } = new Dictionary<DachoraSegment, Animation<DachoraSegment>>
     {
-        P.ChargeRight => P.EchoRight,
-        P.RunningLeft or
-            P.RunningLeftFast or
-            P.RunningLeftVeryFast or
-            P.IdleLeft or
-            P.BlinkLeft or
-            P.EchoLeft or
-            P.FallingLeft or
-            P.RunningRight or
-            P.RunningRightFast or
-            P.RunningRightVeryFast or
-            P.IdleRight or
-            P.BlinkRight or
-            P.EchoRight or
-            P.FallingRight => throw new ArgumentOutOfRangeException(nameof(program), program, "The program does not sleep before authored code."),
-        _ => throw new ArgumentOutOfRangeException(nameof(program), program, "The program does not sleep before authored code."),
+        [P.RunningLeft] = Animation<DachoraSegment>.Looping([Segments.Whole(P.RunningLeft)]),
+        [P.RunningLeftFast] = Animation<DachoraSegment>.Looping([Segments.Whole(P.RunningLeftFast)]),
+        [P.RunningLeftVeryFast] = Animation<DachoraSegment>.Looping([Segments.Whole(P.RunningLeftVeryFast)]),
+        [P.IdleLeft] = Animation<DachoraSegment>.Looping([Segments.Whole(P.IdleLeft), Segments.Repeated(P.PeckLeft, IdlePecks), Segments.Whole(P.RisingFromPecksLeft)]),
+        [P.BlinkLeft] = Animation<DachoraSegment>.Looping([Segments.Whole(P.BlinkLeft)]),
+        [P.EchoLeft] = new([Segments.Whole(P.EchoLeft)], AnimationEnd.Holds),
+        [P.FallingLeft] = new([Segments.Whole(P.FallingLeft)], AnimationEnd.Holds),
+        [P.RunningRight] = Animation<DachoraSegment>.Looping([Segments.Whole(P.RunningRight)]),
+        [P.RunningRightFast] = Animation<DachoraSegment>.Looping([Segments.Whole(P.RunningRightFast)]),
+        [P.RunningRightVeryFast] = Animation<DachoraSegment>.Looping([Segments.Whole(P.RunningRightVeryFast)]),
+        [P.IdleRight] = Animation<DachoraSegment>.Looping([Segments.Whole(P.IdleRight), Segments.Repeated(P.PeckRight, IdlePecks), Segments.Whole(P.RisingFromPecksRight)]),
+        [P.BlinkRight] = Animation<DachoraSegment>.Looping([Segments.Whole(P.BlinkRight)]),
+        [P.ChargeRight] = new([Segments.Whole(P.ChargeRight)], AnimationEnd.Holds),
+        [P.EchoRight] = new([Segments.Whole(P.EchoRight)], AnimationEnd.Holds),
+        [P.FallingRight] = new([Segments.Whole(P.FallingRight)], AnimationEnd.Holds),
     };
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<DachoraProgram, DachoraFrame, NoAnimationCue> Show(int pose, int duration) => AnimationProgramStep<DachoraProgram, DachoraFrame, NoAnimationCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<DachoraSegment> StartingWith(DachoraSegment segment) => StartingAt[segment];
 
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<DachoraProgram, DachoraFrame, NoAnimationCue> GoTo(DachoraProgram program) => AnimationProgramStep<DachoraProgram, DachoraFrame, NoAnimationCue>.GoTo(program);
+    /// <summary>
+    /// One <paramref name="stride"/> (#2477), each of its poses shown for <paramref name="updates"/> updates: the runs at every
+    /// pace play the same poses, so a run that quickens keeps its place in them.
+    /// </summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue>[] Stride(DachoraStride stride, int updates) =>
+        [.. stride.Poses.Select(pose => Show(pose, updates))];
 
-    /// <summary>Holds the last frame, as the native sleep does.</summary>
-    private static AnimationProgramStep<DachoraProgram, DachoraFrame, NoAnimationCue> Hold => AnimationProgramStep<DachoraProgram, DachoraFrame, NoAnimationCue>.Hold;
+    /// <summary>An idle Dachora standing with its head up, then stretching its neck, facing as <paramref name="stance"/> does.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue>[] Idle(DachoraStance stance) =>
+    [
+        Show(stance.HeadUp, 48),
+        Show(stance.NeckStretched, 10),
+    ];
 
+    /// <summary>One peck at the ground, facing as <paramref name="stance"/> does.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue>[] Peck(DachoraStance stance) =>
+    [
+        Show(stance.HeadLowered, 7),
+        Show(stance.HeadToGround, 7),
+        Show(stance.HeadRaising, 7),
+        Show(stance.HeadToGround, 7),
+    ];
+
+    /// <summary>A standing Dachora's three blinks, facing as <paramref name="stance"/> does.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue>[] Blink(DachoraStance stance) =>
+    [
+        Show(stance.HeadUp, 11),
+        Show(stance.EyeHalfShut, 8),
+        Show(stance.EyeShut, 8),
+        Show(stance.HeadUp, 4),
+        Show(stance.EyeHalfShut, 4),
+        Show(stance.EyeShut, 4),
+        Show(stance.HeadUp, 10),
+        Show(stance.EyeHalfShut, 5),
+        Show(stance.EyeShut, 11),
+    ];
+
+    /// <summary>A still picture (#2275): <paramref name="frame"/>, held from the update it shows.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue> Hold(EnemyFrameId frame) => new AnimationBeat<EnemyFrameId, NoAnimationCue>.HeldFrame(frame);
+
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, NoAnimationCue>.Frame(frame, duration);
 }

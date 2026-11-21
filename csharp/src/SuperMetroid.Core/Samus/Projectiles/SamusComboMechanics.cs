@@ -1,0 +1,40 @@
+using SuperMetroid.Core.Progression;
+
+namespace SuperMetroid.Core.Samus.Projectiles;
+
+/// <summary>The kind, Power Bomb cost and spread of each charged beam combo.</summary>
+internal static class SamusComboMechanics
+{
+    /// <summary>
+    /// The special beam attack a combination fires, or null when it fires none: only
+    /// Wave, Ice, Spazer or Plasma equipped alone has one.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The combination pairs Spazer with Plasma, which cannot be equipped.</exception>
+    internal static SamusComboKind? ComboKind(SamusBeamCombination beam)
+    {
+        if (beam.PairsSpazerWithPlasma)
+            throw new ArgumentOutOfRangeException(nameof(beam), beam, "Spazer and Plasma cannot be equipped together.");
+        return SamusComboDefinitions.KindsOfSingleBeams.TryGetValue(beam.Components, out SamusComboKind kind) ? kind : null;
+    }
+
+    /// <summary>
+    /// The special beam attacks' cost in Power Bombs: one Power Bomb for Wave, Ice,
+    /// Spazer, and Plasma alone; zero for every other beam combination.
+    /// </summary>
+    internal static int GetPowerBombCost(SamusBeamCombination beam) =>
+        ComboKind(beam) is null ? 0 : 1;
+
+    /// <summary>
+    /// Scales the sine and cosine of an angle by an amplitude, as the combos place their particles, rounding toward
+    /// zero in every quadrant (<see cref="UnitComponent.ReachOf"/>).
+    /// </summary>
+    /// <remarks>
+    /// The Ice, Plasma and Spazer attacks give the angles; Y turns back a quarter turn. The amplitude is at most
+    /// <see cref="Compatibility.ComboRingCollapse.LargestRadius"/>.</remarks>
+    internal static Offset16<RoomPixels> GetSineOffset(TrigonometryAngle angle, int amplitude)
+    {
+        Ensure.BetweenInclusive(0, ComboRingCollapse.LargestRadius, amplitude);
+        return new(UnitComponent.SineOf(angle).ReachOf(amplitude),
+            UnitComponent.SineOf(angle - TrigonometryAngle.QuarterTurn).ReachOf(amplitude));
+    }
+}

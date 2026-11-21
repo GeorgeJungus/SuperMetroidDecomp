@@ -3,30 +3,65 @@ using SuperMetroid.Core.Samus.Grapple;
 namespace SuperMetroid.Core.Enemies;
 
 /// <summary>
-/// Fixed bank-$A0 enemy headers used by runtime-created actors but not selected
-/// by any retail room population or graphics-set list. They retain the same
-/// immutable gameplay fields as ordinary room headers.
+/// Enemy definitions used by actors the game creates as it runs but not selected by any room's enemy population or the
+/// enemy artwork rooms load. They hold the same immutable gameplay fields as ordinary room definitions.
 /// </summary>
 internal static class RoomEnemyAuxiliaryDefinitionCatalog
 {
-    /// <summary>Maps the respawn placeholder, cutscene actors, Torizo orbs, and Spore Spawn stalk to pinned bank-$A0 headers.</summary>
-    /// <remarks>
-    /// The respawn placeholder is selected when a killed actor vacates its slot. The Baby Metroid and falling tubes are
-    /// Mother Brain's cutscene actors. The two Chozo-orb headers are Bomb Torizo's and Golden Torizo's drops. The Spore
-    /// Spawn stalk header's drop table passes for every spore impact.
-    /// </remarks>
-    internal static readonly Dictionary<EnemyDefinitionId, RoomEnemyDefinition> Definitions =
+    /// <summary>The Baby Metroid of Mother Brain's cutscene.</summary>
+    internal static readonly RoomEnemyDefinition BabyMetroidCutscene = new(
+        Health: 3200,
+        Damage: 40,
+        Radius: new(36, 36),
+        HurtFlashFrames: 4,
+        HurtSoundEffect: null,
+        Boss: null,
+        GrappleResponse: GrappleEnemyReaction.Cancel,
+        HurtResponse: EnemyHurtResponse.Inert,
+        DeathExplosion: EnemyDeathExplosion.Small,
+        PowerBombReaction: EnemyReaction.CommonPowerBomb,
+        Touch: SpeciesOwnReactions.BabyMetroidCutsceneTouch,
+        Shot: EnemyReaction.Ignore,
+        TouchHitboxScan: EnemyHitboxScan.Scanned,
+        ShotHitboxScan: EnemyHitboxScan.Withheld,
+        Drops: EnemyDrops.Rolling(new EnemyDropChances(SmallEnergy: 0, BigEnergy: 0, Missile: 0, Nothing: 255, SuperMissile: 0, PowerBomb: 0)),
+        Vulnerability: EnemyVulnerabilityDefinitions.Standard);
+
+    /// <summary>The falling tubes of Mother Brain's cutscene.</summary>
+    internal static readonly RoomEnemyDefinition MotherBrainTubes = new(
+        Health: 1000,
+        Damage: 0,
+        Radius: new(0, 0),
+        HurtFlashFrames: 4,
+        HurtSoundEffect: null,
+        Boss: null,
+        GrappleResponse: GrappleEnemyReaction.Cancel,
+        HurtResponse: EnemyHurtResponse.Inert,
+        DeathExplosion: EnemyDeathExplosion.Small,
+        PowerBombReaction: EnemyReaction.CommonPowerBomb,
+        Touch: EnemyReaction.Ignore,
+        Shot: EnemyReaction.Ignore,
+        TouchHitboxScan: EnemyHitboxScan.Withheld,
+        ShotHitboxScan: EnemyHitboxScan.Withheld,
+        Drops: EnemyDrops.Nothing,
+        Vulnerability: EnemyVulnerabilityDefinitions.Standard);
+
+    /// <summary>
+    /// A wall of Ceres Ridley's getaway chamber, which his getaway places (#1989), with the same fields as every Ceres door
+    /// and wall.
+    /// </summary>
+    internal static readonly RoomEnemyDefinition CeresGetawayChamberWall = RoomEnemyDefinitionCatalog.CeresDoorAndWall;
+
+    /// <summary>The cutscene actors' and getaway chamber walls' definitions, by identity.</summary>
+    private static readonly Dictionary<EnemyDefinitionId, RoomEnemyDefinition> Definitions =
         new Dictionary<EnemyDefinitionId, RoomEnemyDefinition>
     {
-        [EnemyDefinitionId.Respawn] = new(0x0000, 0x8069, 0x0000, 0x0000, new(0x0008, 0x0008), 0xa3, 0x00, 0x0059, 0x0000, 0x804c, 0x0001, 0x0000, 0x804c, GrappleAiRoutine.Cancel, 0x804c, 0x804c, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x804c, 0x804c, 0x0000, 0xae9000, 0x00, 0x0000, 0x0000, 0x0000),
-        [EnemyDefinitionId.BabyMetroidCutscene] = new(0x0000, 0xf8e6, 0x0c80, 0x0028, new(0x0024, 0x0024), 0xa9, 0x00, 0x0000, 0x0000, 0xc710, 0x0001, 0x0000, 0xc779, GrappleAiRoutine.Cancel, 0x804c, 0x8041, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0xcf03, 0x804c, 0x0000, 0xb18400, 0x02, 0xf4a0, 0xec1c, 0x0000),
-        [EnemyDefinitionId.MotherBrainTubes] = new(0x0000, 0x9472, 0x03e8, 0x0000, new(0x0000, 0x0000), 0xa9, 0x00, 0x0000, 0x0000, 0x8b35, 0x0001, 0x0000, 0x8b85, GrappleAiRoutine.Cancel, 0x804c, 0x8041, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x804c, 0x804c, 0x0000, 0xb78000, 0x05, 0x0000, 0xec1c, 0x0000),
-        [EnemyDefinitionId.BombTorizoOrb] = new(0x2000, 0x8687, 0x0320, 0x0008, new(0x0012, 0x0030), 0xaa, 0x08, 0x0027, 0x0002, 0xc87f, 0x0001, 0x0000, 0xc6a4, GrappleAiRoutine.Cancel, 0xc67e, 0x8041, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0xc977, 0xc97c, 0x0000, 0xafc200, 0x05, 0xf3fe, 0xf0c0, 0x0000),
-        [EnemyDefinitionId.GoldenTorizoOrb] = new(0x2000, 0x8687, 0x34bc, 0x00a0, new(0x0012, 0x0030), 0xaa, 0x08, 0x0027, 0x0002, 0xc87f, 0x0001, 0x0000, 0xd369, GrappleAiRoutine.Cancel, 0xd3ba, 0x8041, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0xc977, 0xd667, 0x0000, 0xafc200, 0x05, 0xf40a, 0xf0d6, 0x0000),
-        [EnemyDefinitionId.SporeSpawnStalk] = new(0x0e00, 0xe359, 0x03c0, 0x000c, new(0x0013, 0x0013), 0xa5, 0x08, 0x0000, 0x0004, 0xea2a, 0x0001, 0x0000, 0xeb13, GrappleAiRoutine.Cancel, 0x804c, 0x8041, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0x0000, 0xedec, 0xed5a, 0x0000, 0xac9c00, 0x05, 0xf416, 0xf094, 0x0000),
+        [EnemyDefinitionId.BabyMetroidCutscene] = BabyMetroidCutscene,
+        [EnemyDefinitionId.MotherBrainTubes] = MotherBrainTubes,
+        [EnemyDefinitionId.CeresGetawayChamberWall] = CeresGetawayChamberWall,
     };
 
-    /// <summary>Looks up one native dynamic-actor header without reading the cartridge.</summary>
-    internal static bool TryGet(EnemyDefinitionId pointer, out RoomEnemyDefinition definition) =>
-        Definitions.TryGetValue(pointer, out definition);
+    /// <summary>Looks up one dynamic actor's definition.</summary>
+    internal static bool TryGet(EnemyDefinitionId definitionId, out RoomEnemyDefinition definition) =>
+        Definitions.TryGetValue(definitionId, out definition);
 }

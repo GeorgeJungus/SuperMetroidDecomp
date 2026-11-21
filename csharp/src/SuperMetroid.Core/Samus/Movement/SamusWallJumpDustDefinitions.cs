@@ -1,14 +1,14 @@
+using SuperMetroid.Core.Samus.Drawing;
+
 namespace SuperMetroid.Core.Samus.Movement;
 
-/// <summary>Atmospheric-slot writes made by $91:FA76, SamusFunc_F468_WallJumping.</summary>
+/// <summary>The dust a wall jump kicks up as it starts.</summary>
 internal static class SamusWallJumpDustDefinitions
 {
-    /// <summary>$91:FA76 writes only atmospheric slot three.</summary>
-    public const int Slot = 3;
-    /// <summary>$91:FA76 installs packed type $0600, the shared dry dust animation.</summary>
-    public const byte Type = 6;
-    /// <summary>$91:FA76 starts the dust at frame zero with three animation ticks.</summary>
-    public const ushort InitialTimer = 3;
-    /// <summary>$91:FA76 places dust six pixels behind the new pose's facing direction.</summary>
+    /// <summary>The wall jump kicks up the dust a landing raises.</summary>
+    public const SamusParticleKind Kind = SamusParticleKind.Dust;
+    /// <summary>The dust shows its first step for three updates.</summary>
+    public const int FirstStepUpdates = 3;
+    /// <summary>Places dust six pixels behind the new pose's facing direction.</summary>
     public const int HorizontalOffset = 6;
 }

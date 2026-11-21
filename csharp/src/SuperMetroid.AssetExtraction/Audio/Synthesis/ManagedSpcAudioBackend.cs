@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Compatibility;
 using SuperMetroid.Core.Audio;
 using SuperMetroid.Core;
 namespace SuperMetroid.AssetExtraction.Audio.Synthesis;
@@ -5,7 +6,7 @@ namespace SuperMetroid.AssetExtraction.Audio.Synthesis;
 /// <summary>
 /// The emulated SPC sequencer and S-DSP driven by the session's audio events (#1304): it installs
 /// extracted banks, latches music commands, and runs the translated driver at the tick offsets
-/// and sound-effect starts the session's <see cref="SpcCommandPorts"/> published. One owner must
+/// and sound-effect starts the session's <see cref="SoundAcceptanceClock{TLibrary, TSound}"/> published. One owner must
 /// call it in update order.
 /// </summary>
 public sealed class ManagedSpcAudioBackend
@@ -13,7 +14,13 @@ public sealed class ManagedSpcAudioBackend
     /// <summary>Decoded cartridge uploads, instruments, music, sound programs, and sample banks.</summary>
     private readonly ExtractedAudioAssetCatalog assets;
     /// <summary>Reusable driver schedule rebuilt from each update's tick events.</summary>
-    private readonly SpcDriverTick[] schedule = new SpcDriverTick[SpcCommandPorts.MaximumTicksPerFrame];
+    private readonly SoundClockStep<SoundEffectLibrary, byte>[] schedule = new SoundClockStep<SoundEffectLibrary, byte>[SoundClockTiming.MaximumStepsPerUpdate];
+    /// <summary>
+    /// The data set the last bank load installed, or null while only the shared songs are loaded: the driver plays a song by
+    /// its number in the loaded set (#1748). A continued player starts with none known, so it selects only shared songs
+    /// until a bank loads.
+    /// </summary>
+    private MusicDataSet? loadedDataSet;
 
     /// <summary>Creates the backend over a catalog, continuing an existing player or creating a new one.</summary>
     /// <param name="assets">Upload, instrument, music, sound-program, and sample definitions installed by bank loads.</param>
@@ -39,7 +46,7 @@ public sealed class ManagedSpcAudioBackend
         Player.AdvanceSequencer(Schedule(frame));
 
     /// <summary>Applies the update's bank loads and music commands, and builds its driver schedule with each sound-effect start at its poll.</summary>
-    private ReadOnlySpan<SpcDriverTick> Schedule(in AudioFrameEvents frame)
+    private ReadOnlySpan<SoundClockStep<SoundEffectLibrary, byte>> Schedule(in AudioFrameEvents frame)
     {
         IReadOnlyList<AudioEvent> events = Ensure.NotNull(frame.Events);
         int ticks = 0;
@@ -47,25 +54,35 @@ public sealed class ManagedSpcAudioBackend
         {
             switch (audioEvent)
             {
-                case AudioEvent.LoadAudioBank loadAudioBank:
+                case AudioEvent.ChangeMusicDataSet change:
                     RequireBeforeTicks(ticks, audioEvent);
-                    LoadBank(loadAudioBank.Bank);
+                    LoadBank(AudioAssetCatalogDefinitions.BankOf(change.DataSet));
+                    loadedDataSet = change.DataSet;
                     break;
-                case AudioEvent.WriteMusicPort writeMusicPort:
+                case AudioEvent.InstallSharedSounds:
                     RequireBeforeTicks(ticks, audioEvent);
-                    Player.WriteMusicPort(unchecked((byte)writeMusicPort.Music.RawValue));
+                    LoadBank(AudioAssetCatalogDefinitions.BankOf(null));
+                    loadedDataSet = null;
                     break;
-                case AudioEvent.DriverTick driverTick:
+                case AudioEvent.SelectMusicTrack selection:
+                    RequireBeforeTicks(ticks, audioEvent);
+                    Player.WriteMusicPort(checked((byte)MusicTrackNumbers.Number(loadedDataSet, selection.Track)));
+                    break;
+                case AudioEvent.StopMusic:
+                    RequireBeforeTicks(ticks, audioEvent);
+                    Player.WriteMusicPort(MusicTrackNumbers.Silence);
+                    break;
+                case AudioEvent.ClockStep step:
                     if (ticks == schedule.Length)
                         throw new InvalidDataException($"An update holds more than {schedule.Length} driver ticks.");
-                    schedule[ticks++] = new SpcDriverTick(driverTick.DspCycleOffset, driverTick.Ticks,
-                        driverTick.SoundEffectsPolled, default);
+                    schedule[ticks++] = new SoundClockStep<SoundEffectLibrary, byte>(step.SampleOffset, step.Steps,
+                        step.ChecksRequests ? new SoundRequestChecks<SoundEffectLibrary, byte>(SoundEffectLibraries.InQueueOrder, _ => default) : null);
                     break;
                 case AudioEvent.StartSoundEffect startSoundEffect:
-                    if (ticks == 0 || !schedule[ticks - 1].SoundEffectsPolled ||
-                        schedule[ticks - 1].DspCycleOffset != startSoundEffect.DspCycleOffset)
+                    if (ticks == 0 || schedule[ticks - 1].Checks is not { } polled ||
+                        schedule[ticks - 1].SampleOffset != startSoundEffect.SampleOffset)
                         throw new InvalidDataException($"{audioEvent} does not follow its polling driver tick.");
-                    schedule[ticks - 1] = StartAt(schedule[ticks - 1], startSoundEffect.SoundEffect);
+                    schedule[ticks - 1] = StartAt(schedule[ticks - 1], polled, startSoundEffect.SoundEffect);
                     break;
                 default:
                     throw new InvalidDataException($"Unknown audio event {audioEvent}.");
@@ -79,8 +96,8 @@ public sealed class ManagedSpcAudioBackend
     {
         Player.Uploads.Upload(assets.GetUpload(bank).Span);
         Player.Uploads.ApplyInstrumentDefinitions(assets.GetInstrumentBank(bank));
-        Player.Uploads.ApplyMusicDefinitions(assets.GetMusicBank(bank));
-        Player.Uploads.ApplySoundEffectDefinitions(assets.SoundPrograms, assets.SoundLibraries);
+        Player.Uploads.ApplyMusicDefinitions(assets.GetMusicBank(bank), AudioAssetCatalogDefinitions.Get(bank).DataSet, assets.GetCompiledMusicBank(bank));
+        Player.Uploads.ApplySoundEffectDefinitions(assets.SoundEffectImage);
         Player.SetSampleBank(assets.GetSampleBank(bank));
     }
 
@@ -92,11 +109,18 @@ public sealed class ManagedSpcAudioBackend
     }
 
     /// <summary>Marks <paramref name="soundEffect"/>'s library as acting on a changed request at <paramref name="tick"/>'s poll.</summary>
-    private static SpcDriverTick StartAt(SpcDriverTick tick, SoundEffectId soundEffect)
+    private static SoundClockStep<SoundEffectLibrary, byte> StartAt(SoundClockStep<SoundEffectLibrary, byte> tick,
+        SoundRequestChecks<SoundEffectLibrary, byte> polled, SoundEffectId soundEffect)
     {
-        var start = new SpcSoundEffectPoll(soundEffect.Value, Changed: true);
-        SoundLibraryPolls polls = tick.LibraryPolls;
-        polls[SoundEffectLibraries.ToQueueIndex(soundEffect.Library)] = start;
-        return tick with { LibraryPolls = polls };
+        // The emulated driver reads the request number the sound has in its library.
+        SoundRequestCheck<byte> start = new SoundRequestCheck<byte>(new RequestedSound<byte>(checked((byte)SoundEffectCommands.Command(soundEffect))), Changed: true);
+        SoundEffectLibrary started = soundEffect.Library;
+        if (!SoundEffectLibraries.InQueueOrder.Contains(started))
+            throw new ArgumentOutOfRangeException(nameof(soundEffect), started, "The tick's checks hold no check for this library.");
+        return tick with
+        {
+            Checks = new SoundRequestChecks<SoundEffectLibrary, byte>(SoundEffectLibraries.InQueueOrder,
+                library => library == started ? start : polled[library]),
+        };
     }
 }

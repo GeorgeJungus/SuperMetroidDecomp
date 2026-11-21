@@ -1,162 +1,133 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using K = SuperMetroid.Core.Enemies.KiHunters.KiHunterCueKind;
-using P = SuperMetroid.Core.Enemies.KiHunters.KiHunterProgram;
-using SuperMetroid.Core.Enemies.KiHunters.Artwork;
+using P = SuperMetroid.Core.Enemies.KiHunters.KiHunterSegment;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.KiHunters;
 
 /// <summary>
-/// The Ki-Hunter body's flight, swoop, hop, landing and spit animations and its wings' animations as typed programs (#641), in place of their bank-$A8 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="KiHunterFrame"/> pose and each callback becomes a <see cref="KiHunterCue"/> with its typed operands.
+/// The Ki-Hunter body's flight, swoop, hop, landing and spit animations and its wings' animations (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and each cue is a <see cref="KiHunterCue"/> naming what it does.
 /// </summary>
 internal static class KiHunterAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<KiHunterProgram, KiHunterFrame, KiHunterCue> Programs { get; } = new(
-        new Dictionary<KiHunterProgram, AnimationProgramStep<KiHunterProgram, KiHunterFrame, KiHunterCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<KiHunterSegment, EnemyFrameId, KiHunterCue> Segments { get; } = new(
+        new Dictionary<KiHunterSegment, AnimationBeat<EnemyFrameId, KiHunterCue>[]>
     {
-        [P.FlyingLeft] =
-        [
-            Show(0, 2),
-            Show(1, 2),
-            Show(2, 1),
-            Cue(new(K.ReturnToFlying)),
-            FallInto(P.SwoopLeft),
-        ],
-        [P.SwoopLeft] =
-        [
-            Show(14, 2),
-            Show(15, 6),
-            Show(14, 2),
-            Show(13, 2),
-            Show(16, 2),
-            Show(17, 32),
-            GoTo(P.FlyingLeft),
-        ],
-        [P.FlyingRight] =
-        [
-            Show(6, 2),
-            Show(7, 2),
-            Show(8, 1),
-            Cue(new(K.ReturnToFlying)),
-            FallInto(P.SwoopRight),
-        ],
-        [P.SwoopRight] =
-        [
-            Show(19, 2),
-            Show(20, 6),
-            Show(19, 2),
-            Show(18, 2),
-            Show(21, 2),
-            Show(22, 32),
-            GoTo(P.FlyingRight),
-        ],
-        [P.WingsLeft] =
-        [
-            Show(3, 2),
-            Show(4, 2),
-            Show(5, 1),
-            GoTo(P.WingsLeft),
-        ],
-        [P.WingsRight] =
-        [
-            Show(9, 2),
-            Show(10, 2),
-            Show(11, 1),
-            GoTo(P.WingsRight),
-        ],
+        [P.FlyingLeft] = Hover(EnemyFrameId.KiHunterHoveringFacingLeft, EnemyFrameId.KiHunterHoveringFacingLeftDropped),
+        [P.SwoopLeft] = Swoop(EnemyFrameId.KiHunterSwoopingFacingLeftArmsBack, EnemyFrameId.KiHunterSwoopingFacingLeftArmsIn, EnemyFrameId.KiHunterHoveringFacingLeft, EnemyFrameId.KiHunterSwoopingFacingLeftLegsReaching, EnemyFrameId.KiHunterSwoopingFacingLeftLegsStretched),
+        [P.FlyingRight] = Hover(EnemyFrameId.KiHunterHoveringFacingRight, EnemyFrameId.KiHunterHoveringFacingRightDropped),
+        [P.SwoopRight] = Swoop(EnemyFrameId.KiHunterSwoopingFacingRightArmsBack, EnemyFrameId.KiHunterSwoopingFacingRightArmsIn, EnemyFrameId.KiHunterHoveringFacingRight, EnemyFrameId.KiHunterSwoopingFacingRightLegsReaching, EnemyFrameId.KiHunterSwoopingFacingRightLegsStretched),
+        [P.WingsLeft] = Flap(EnemyFrameId.KiHunterWingsFacingLeftRaised, EnemyFrameId.KiHunterWingsFacingLeftMid, EnemyFrameId.KiHunterWingsFacingLeftLevel),
+        [P.WingsRight] = Flap(EnemyFrameId.KiHunterWingsFacingRightRaised, EnemyFrameId.KiHunterWingsFacingRightMid, EnemyFrameId.KiHunterWingsFacingRightLevel),
         [P.DetachedWings] =
         [
-            Show(12, 1),
-            Hold,
+            Hold(EnemyFrameId.KiHunterDetachedWings),
         ],
-        [P.JumpLeft] =
-        [
-            Show(23, 8),
-            Show(24, 8),
-            Show(25, 11),
-            Show(24, 2),
-            Show(23, 2),
-            Cue(new(K.StartHop)),
-            Show(26, 1),
-            Hold,
-        ],
-        [P.JumpRight] =
-        [
-            Show(27, 8),
-            Show(28, 8),
-            Show(29, 11),
-            Show(28, 2),
-            Show(27, 2),
-            Cue(new(K.StartHop)),
-            Show(30, 1),
-            Hold,
-        ],
-        [P.LandLeft] =
-        [
-            Show(23, 8),
-            Show(24, 8),
-            Show(25, 11),
-            Show(24, 8),
-            Cue(new(K.StartWinglessThinking)),
-            Show(23, 1),
-            Hold,
-        ],
-        [P.LandRight] =
-        [
-            Show(27, 8),
-            Show(28, 8),
-            Show(29, 11),
-            Show(28, 8),
-            Cue(new(K.StartWinglessThinking)),
-            Show(27, 1),
-            Hold,
-        ],
-        [P.SpitLeft] =
-        [
-            Show(31, 32),
-            Show(32, 6),
-            Show(33, 16),
-            Show(34, 2),
-            Cue(new(K.SpitLeft)),
-            Show(35, 24),
-            Cue(new(K.StartWinglessThinking)),
-            Show(31, 1),
-            Hold,
-        ],
-        [P.SpitRight] =
-        [
-            Show(36, 32),
-            Show(37, 6),
-            Show(38, 16),
-            Show(39, 2),
-            Cue(new(K.SpitRight)),
-            Show(40, 24),
-            Cue(new(K.StartWinglessThinking)),
-            Show(36, 1),
-            Hold,
-        ],
+        [P.JumpLeft] = Hop(EnemyFrameId.KiHunterCrouchedFacingLeft, EnemyFrameId.KiHunterCrouchingLowFacingLeft, EnemyFrameId.KiHunterSpringingFacingLeft, EnemyFrameId.KiHunterLeapingFacingLeft),
+        [P.JumpRight] = Hop(EnemyFrameId.KiHunterCrouchedFacingRight, EnemyFrameId.KiHunterCrouchingLowFacingRight, EnemyFrameId.KiHunterSpringingFacingRight, EnemyFrameId.KiHunterLeapingFacingRight),
+        [P.LandLeft] = Landing(EnemyFrameId.KiHunterCrouchedFacingLeft, EnemyFrameId.KiHunterCrouchingLowFacingLeft, EnemyFrameId.KiHunterSpringingFacingLeft),
+        [P.LandRight] = Landing(EnemyFrameId.KiHunterCrouchedFacingRight, EnemyFrameId.KiHunterCrouchingLowFacingRight, EnemyFrameId.KiHunterSpringingFacingRight),
+        [P.SpitLeft] = Spit(EnemyFrameId.KiHunterCrouchedFacingLeft, EnemyFrameId.KiHunterSpittingFacingLeftAcidGathering, EnemyFrameId.KiHunterSpittingFacingLeftAcidSwollen, EnemyFrameId.KiHunterSpittingFacingLeftAcidSpat, HorizontalDirection.Left, EnemyFrameId.KiHunterSpittingFacingLeftAcidSpent),
+        [P.SpitRight] = Spit(EnemyFrameId.KiHunterCrouchedFacingRight, EnemyFrameId.KiHunterSpittingFacingRightAcidGathering, EnemyFrameId.KiHunterSpittingFacingRightAcidSwollen, EnemyFrameId.KiHunterSpittingFacingRightAcidSpat, HorizontalDirection.Right, EnemyFrameId.KiHunterSpittingFacingRightAcidSpent),
     });
 
-    /// <summary>The spritemaps <paramref name="programs"/> show, in authored order with repeats.</summary>
-    internal static IEnumerable<ushort> Spritemaps(params KiHunterProgram[] programs) =>
-        programs.SelectMany(program => Programs.Steps(program))
-            .OfType<AnimationProgramStep<P, KiHunterFrame, KiHunterCue>.ShowStep>()
-            .Select(step => KiHunterFrameDefinitions.Spritemap(step.Frame));
+    /// <summary>
+    /// The animation that starts at each segment an owner can start or restart at. A flight ends at its return-to-flying
+    /// cue, which always restarts the flight for the body's direction (#2061). A hop, a landing and a spit end on their
+    /// last pose held (#2439): the cue before it hands the body to its next behaviour, which shows its own picture.
+    /// </summary>
+    private static Dictionary<KiHunterSegment, Animation<KiHunterSegment>> StartingAt { get; } = new Dictionary<KiHunterSegment, Animation<KiHunterSegment>>
+    {
+        [P.FlyingLeft] = new([Segments.Whole(P.FlyingLeft)], AnimationEnd.Holds),
+        [P.SwoopLeft] = new([Segments.Whole(P.SwoopLeft), Segments.Whole(P.FlyingLeft)], AnimationEnd.Holds),
+        [P.FlyingRight] = new([Segments.Whole(P.FlyingRight)], AnimationEnd.Holds),
+        [P.SwoopRight] = new([Segments.Whole(P.SwoopRight), Segments.Whole(P.FlyingRight)], AnimationEnd.Holds),
+        [P.WingsLeft] = Animation<KiHunterSegment>.Looping([Segments.Whole(P.WingsLeft)]),
+        [P.WingsRight] = Animation<KiHunterSegment>.Looping([Segments.Whole(P.WingsRight)]),
+        [P.DetachedWings] = new([Segments.Whole(P.DetachedWings)], AnimationEnd.Holds),
+        [P.JumpLeft] = new([Segments.Whole(P.JumpLeft)], AnimationEnd.Holds),
+        [P.JumpRight] = new([Segments.Whole(P.JumpRight)], AnimationEnd.Holds),
+        [P.LandLeft] = new([Segments.Whole(P.LandLeft)], AnimationEnd.Holds),
+        [P.LandRight] = new([Segments.Whole(P.LandRight)], AnimationEnd.Holds),
+        [P.SpitLeft] = new([Segments.Whole(P.SpitLeft)], AnimationEnd.Holds),
+        [P.SpitRight] = new([Segments.Whole(P.SpitRight)], AnimationEnd.Holds),
+    };
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<KiHunterProgram, KiHunterFrame, KiHunterCue> Show(int pose, int duration) => AnimationProgramStep<KiHunterProgram, KiHunterFrame, KiHunterCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<KiHunterSegment> StartingWith(KiHunterSegment segment) => StartingAt[segment];
+
+    /// <summary>A Ki-Hunter hovering over a facing's poses, <paramref name="hunterHovering"/>, <paramref name="dropped"/>.</summary>
+    private static AnimationBeat<EnemyFrameId, KiHunterCue>[] Hover(EnemyFrameId hunterHovering, EnemyFrameId dropped) =>
+    [
+        Show(hunterHovering, 2),
+        Show(dropped, 2),
+        Show(hunterHovering, 1),
+        Cue(new KiHunterCue.Signal(K.ReturnToFlying)),
+    ];
+
+    /// <summary>A Ki-Hunter's swoop over a facing's poses, <paramref name="armsBack"/>, <paramref name="armsIn"/>, <paramref name="hunterHovering"/>, <paramref name="legsReaching"/>, <paramref name="legsStretched"/>.</summary>
+    private static AnimationBeat<EnemyFrameId, KiHunterCue>[] Swoop(EnemyFrameId armsBack, EnemyFrameId armsIn, EnemyFrameId hunterHovering, EnemyFrameId legsReaching, EnemyFrameId legsStretched) =>
+    [
+        Show(armsBack, 2),
+        Show(armsIn, 6),
+        Show(armsBack, 2),
+        Show(hunterHovering, 2),
+        Show(legsReaching, 2),
+        Show(legsStretched, 32),
+    ];
+
+    /// <summary>A Ki-Hunter's wings flapping over a facing's poses, <paramref name="raised"/>, <paramref name="mid"/>, <paramref name="level"/>.</summary>
+    private static AnimationBeat<EnemyFrameId, KiHunterCue>[] Flap(EnemyFrameId raised, EnemyFrameId mid, EnemyFrameId level) =>
+    [
+        Show(raised, 2),
+        Show(mid, 2),
+        Show(level, 1),
+    ];
+
+    /// <summary>A wingless Ki-Hunter's hop over a facing's poses, <paramref name="hunterCrouched"/>, <paramref name="hunterCrouchingLow"/>, <paramref name="hunterSpringing"/>, <paramref name="hunterLeaping"/>.</summary>
+    private static AnimationBeat<EnemyFrameId, KiHunterCue>[] Hop(EnemyFrameId hunterCrouched, EnemyFrameId hunterCrouchingLow, EnemyFrameId hunterSpringing, EnemyFrameId hunterLeaping) =>
+    [
+        Show(hunterCrouched, 8),
+        Show(hunterCrouchingLow, 8),
+        Show(hunterSpringing, 11),
+        Show(hunterCrouchingLow, 2),
+        Show(hunterCrouched, 2),
+        Cue(new KiHunterCue.Signal(K.StartHop)),
+        Hold(hunterLeaping),
+    ];
+
+    /// <summary>A wingless Ki-Hunter's landing over a facing's poses, <paramref name="hunterCrouched"/>, <paramref name="hunterCrouchingLow"/>, <paramref name="hunterSpringing"/>.</summary>
+    private static AnimationBeat<EnemyFrameId, KiHunterCue>[] Landing(EnemyFrameId hunterCrouched, EnemyFrameId hunterCrouchingLow, EnemyFrameId hunterSpringing) =>
+    [
+        Show(hunterCrouched, 8),
+        Show(hunterCrouchingLow, 8),
+        Show(hunterSpringing, 11),
+        Show(hunterCrouchingLow, 8),
+        Cue(new KiHunterCue.Signal(K.StartWinglessThinking)),
+        Hold(hunterCrouched),
+    ];
+
+    /// <summary>A Ki-Hunter's acid spit over a facing's poses, <paramref name="hunterCrouched"/>, <paramref name="acidGathering"/>, <paramref name="acidSwollen"/>, <paramref name="acidSpat"/>, <paramref name="facing"/>, <paramref name="acidSpent"/>.</summary>
+    private static AnimationBeat<EnemyFrameId, KiHunterCue>[] Spit(EnemyFrameId hunterCrouched, EnemyFrameId acidGathering, EnemyFrameId acidSwollen, EnemyFrameId acidSpat, HorizontalDirection facing, EnemyFrameId acidSpent) =>
+    [
+        Show(hunterCrouched, 32),
+        Show(acidGathering, 6),
+        Show(acidSwollen, 16),
+        Show(acidSpat, 2),
+        Cue(new KiHunterCue.Spit(facing)),
+        Show(acidSpent, 24),
+        Cue(new KiHunterCue.Signal(K.StartWinglessThinking)),
+        Hold(hunterCrouched),
+    ];
+
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, KiHunterCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, KiHunterCue>.Frame(frame, duration);
+
+    /// <summary>Shows <paramref name="frame"/> for good (#2337): a still picture rests on it until its owner plays another.</summary>
+    private static AnimationBeat<EnemyFrameId, KiHunterCue> Hold(EnemyFrameId frame) => new AnimationBeat<EnemyFrameId, KiHunterCue>.HeldFrame(frame);
 
     /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<KiHunterProgram, KiHunterFrame, KiHunterCue> Cue(KiHunterCue cue) => AnimationProgramStep<KiHunterProgram, KiHunterFrame, KiHunterCue>.Publish(cue);
-
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<KiHunterProgram, KiHunterFrame, KiHunterCue> GoTo(KiHunterProgram program) => AnimationProgramStep<KiHunterProgram, KiHunterFrame, KiHunterCue>.GoTo(program);
-
-    /// <summary>Runs on into <paramref name="program"/>, authored next.</summary>
-    private static AnimationProgramStep<KiHunterProgram, KiHunterFrame, KiHunterCue> FallInto(KiHunterProgram program) => AnimationProgramStep<KiHunterProgram, KiHunterFrame, KiHunterCue>.FallInto(program);
-
-    /// <summary>Holds the last frame, as the native sleep does.</summary>
-    private static AnimationProgramStep<KiHunterProgram, KiHunterFrame, KiHunterCue> Hold => AnimationProgramStep<KiHunterProgram, KiHunterFrame, KiHunterCue>.Hold;
-
+    private static AnimationBeat<EnemyFrameId, KiHunterCue> Cue(KiHunterCue cue) => new AnimationBeat<EnemyFrameId, KiHunterCue>.Event(cue);
 }

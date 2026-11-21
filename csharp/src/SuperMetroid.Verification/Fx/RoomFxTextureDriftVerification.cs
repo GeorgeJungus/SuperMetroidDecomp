@@ -1,78 +1,84 @@
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Fx;
-using SuperMetroid.Core.Hardware;
-using static SuperMetroid.Verification.Harness.RetailPresentationFixtureVerification;
+using SuperMetroid.Core.Fx.Artwork;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Verification.Harness;
 
 namespace SuperMetroid.Verification.Fx;
 
 /// <summary>
-/// Checks water's surface drift and rain's wind and fall through the production layer-3 step: each frame's BG3 scroll
-/// is the signed whole pixels of an 8.8 accumulator that wraps at sixteen bits, sampled before that frame's velocity.
+/// Checks water's surface drift and rain's wind and fall through the production effect overlay step (#2141): each frame's
+/// overlay scroll is the whole pixels the texture has travelled before that frame's velocity, kept within the overlay
+/// pictures' repeat, and every frame shows the picture the signed 8.8 running sum it replaced showed.
 /// </summary>
 internal static class RoomFxTextureDriftVerification
 {
-    /// <summary>Steps water and rain past their accumulators' sixteen-bit wrap and compares every frame's BG3 scroll.</summary>
+    /// <summary>Steps water and rain past several repeats of their pictures and compares every frame's overlay scroll.</summary>
     internal static void VerifyRoomFxTextureDrift()
     {
-        // 1100 quarter-pixel steps carry water's accumulator through its sign change and past its wrap.
-        RoomLayer3FxState water = Load(RoomFxType.Water, LayerBlendingConfiguration.LiquidOrFogAdditive,
-            RoomLiquidOptions.SurfaceDrift, randomNumber: 0);
-        ushort expectedWater = 0;
+        // 1100 quarter-pixel steps carry water's drift past one whole repeat and past where the 8.8 sum changed sign.
+        RoomFxOverlayState water = Load(RoomFxType.Water, RoomEffectBlendDefinitions.OverlayBrightens,
+            new RoomWater(LiquidTide.None, SurfaceDrift: true, BackgroundWave: false, IgnoresSurfaceUntilEnabled: false), randomNumber: 0);
+        int travelledWater = 0;
         for (int frame = 0; frame < 1100; frame++)
         {
-            water.Step(BgArtworkFixtures.For(new SnesVram()), Frame());
-            AssertEqual(WholePixels(expectedWater), water.Scroll.X, $"water drift frame {frame}");
-            expectedWater = unchecked((ushort)(expectedWater + RoomFxRomData.Water.HorizontalSubscrollVelocity));
+            water.Step(new ArtworkFrameSelections(), Frame());
+            AssertShows(travelledWater, water.Scroll.X, $"water drift frame {frame}");
+            travelledWater += WaterWaveDefinitions.SurfaceDriftSpeed.InTwoHundredFiftySixthsOfPixel;
         }
+        AssertTrue(travelledWater / 256 > TextureDrift.RepeatPixels, "water's drift travels past a whole repeat");
 
-        RoomLayer3FxState stillWater = Load(RoomFxType.Water, LayerBlendingConfiguration.LiquidOrFogAdditive,
-            RoomLiquidOptions.None, randomNumber: 0);
+        RoomFxOverlayState stillWater = Load(RoomFxType.Water, RoomEffectBlendDefinitions.OverlayBrightens,
+            new RoomWater(LiquidTide.None, SurfaceDrift: false, BackgroundWave: false, IgnoresSurfaceUntilEnabled: false), randomNumber: 0);
         for (int frame = 0; frame < 600; frame++)
         {
-            stillWater.Step(BgArtworkFixtures.For(new SnesVram()), Frame());
+            stillWater.Step(new ArtworkFrameSelections(), Frame());
             AssertEqual((ushort)0, stillWater.Scroll.X, $"water without its drift option stays put, frame {frame}");
         }
 
-        // Each of the four wind speeds the random number selects, through enough six-pixel falls to wrap.
+        // Each of the four wind speeds the random number selects, through enough six-pixel falls to pass several repeats.
         for (int selection = 0; selection < 4; selection++)
         {
-            RoomLayer3FxState rain = Load(RoomFxType.Rain, LayerBlendingConfiguration.Rain,
-                RoomLiquidOptions.None, randomNumber: selection * 4);
-            ushort expectedX = 0;
-            ushort expectedY = 0;
+            RoomFxOverlayState rain = Load(RoomFxType.Rain, RoomEffectBlendDefinitions.OverlayBrightens,
+                liquid: null, randomNumber: selection * 4);
+            int travelledX = 0;
+            int travelledY = 0;
             for (int frame = 0; frame < 200; frame++)
             {
-                rain.Step(BgArtworkFixtures.For(new SnesVram()), Frame());
-                AssertEqual(new Position16<Bg3Pixels>(WholePixels(expectedX), WholePixels(expectedY)), rain.Scroll,
-                    $"rain wind {selection} frame {frame}");
-                expectedX = unchecked((ushort)(expectedX + RoomFxRomData.Rain.HorizontalVelocity(selection)));
-                expectedY = unchecked((ushort)(expectedY - RoomFxRomData.Rain.VerticalVelocity));
+                rain.Step(new ArtworkFrameSelections(), Frame());
+                AssertShows(travelledX, rain.Scroll.X, $"rain wind {selection} frame {frame} across");
+                AssertShows(travelledY, rain.Scroll.Y, $"rain wind {selection} frame {frame} down");
+                travelledX += AtmosphereDrift.RainHorizontalVelocity(AtmosphereDriftDefinitions.RainWindDraw.Choose(selection * 4)).InTwoHundredFiftySixthsOfPixel;
+                travelledY -= AtmosphereDriftDefinitions.RainFallSpeed.InTwoHundredFiftySixthsOfPixel;
             }
+            AssertTrue(-travelledY / 256 > 2 * TextureDrift.RepeatPixels, "rain's fall travels past several repeats");
         }
 
-        // An accumulator's whole pixels: its signed high byte, sign-extended into the scroll word.
-        static ushort WholePixels(ushort accumulator) => unchecked((ushort)(sbyte)SnesLittleEndian.HighByte(accumulator));
+        // With the camera at the room's corner the scroll is the drift alone: the whole pixels travelled, within one
+        // repeat. A picture whose size divides the repeat shows at that scroll what it showed at the signed whole pixels
+        // of the 8.8 running sum the drift replaced, which continued from its other end past either end of its range.
+        static void AssertShows(int travelled, ushort scroll, string context)
+        {
+            int whole = travelled >> 8;
+            AssertEqual((whole % TextureDrift.RepeatPixels + TextureDrift.RepeatPixels) % TextureDrift.RepeatPixels, (int)scroll, context);
+            int replacedSum = unchecked((short)travelled);
+            AssertEqual(0, (scroll - (replacedSum >> 8)) % TextureDrift.RepeatPixels, $"{context}: the replaced sum's picture");
+        }
 
-        static RoomLayer3FxFrame Frame() =>
-            new() { Camera = Position16<RoomPixels>.Zero, TimeIsFrozen = false, MainGameLoopCarry = false };
+        static RoomFxOverlayFrame Frame() =>
+            new() { Camera = Position16<RoomPixels>.Zero, TimeIsFrozen = false };
     }
 
-    /// <summary>A room-FX owner loaded from a synthetic record of <paramref name="type"/> with the installed presentation.</summary>
-    private static RoomLayer3FxState Load(RoomFxType type, LayerBlendingConfiguration blend, RoomLiquidOptions options,
+    /// <summary>A room-FX owner loaded from a synthetic record of <paramref name="type"/>.</summary>
+    private static RoomFxOverlayState Load(RoomFxType type, RoomEffectBlend blend, RoomLiquid? liquid,
         int randomNumber)
     {
-        var presentation = RetailPresentationFixture();
-        var stateSession = new RoomFxSession{
-            Layer3Tilemaps = presentation.RoomFxLayer3Tilemaps,
-            PaletteBlendColors = presentation.RoomFxPaletteBlends,
-            AnimatedTileArtwork = presentation.RoomFxAnimatedTiles,
-        };
-        RoomLayer3FxState state;
-        var record = new RoomFxRecordDefinition(Door: null, Terminates: false, BaseYPosition: 100, TargetYPosition: 100,
-            PackedYVelocity: 0, Timer: 0, Type: (byte)type, DefaultLayerBlend: (byte)blend, Layer3LayerBlend: (byte)blend,
-            LiquidOptions: checked((byte)options.ToNativeWord()), PaletteFxBitset: 0, AnimatedTileBitset: 0, PaletteBlend: 0);
-        state = RoomLayer3FxState.ForDefinition(stateSession, new SnesCgram(), record, checked((ushort)randomNumber));
+        RoomFxOverlayState state;
+        var record = new RoomEffectDefinition(LiquidStartLevel: 100, LiquidTargetLevel: 100,
+            LiquidLevelSpeed: default, LiquidMoveDelay: 0, Type: type, VisorAnimation: RoomVisorAnimation.Steady, EffectBlend: blend,
+            Liquid: liquid, ColourEffects: [], BlockAnimations: [],
+            Tint: RoomEffectTint.None);
+        state = RoomFxOverlayState.ForDefinition(record, checked((ushort)randomNumber));
         AssertEqual(type, state.Type, $"synthetic {type} record loads");
         return state;
     }

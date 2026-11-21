@@ -1,155 +1,111 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 namespace SuperMetroid.Core.Enemies.Animals;
 
 /// <summary>
-/// The state of a Dachora body or echo. The cartridge reuses its common-record words between phases: the run speed's
-/// whole pixels and the phase countdown are one word, so a run that begins after a countdown starts from the
-/// countdown's last value; the body's vertical subacceleration and an echo's lifetime are one word. The state keeps
-/// each shared word once, so every meaning sees the others' writes as the cartridge's do. The values the cartridge
-/// keeps in the enemy's common record are emptied with it when the enemy is killed (<see cref="ClearWithRecord"/>).
+/// The state of a Dachora's body. It waits at rest for Samus, blinks, runs, charges and shinesparks: its first run starts
+/// from rest because it has not moved before it, and its shinespark starts from rest because the charge stops it
+/// (<see cref="StartCharging"/>). Its speed-boost echoes keep their own state (<see cref="DachoraEchoState"/>, #2147).
 /// </summary>
 public sealed class DachoraEnemyState
 {
-    /// <summary>The speed's whole pixels while running, falling or shinesparking, and the phase countdown otherwise.</summary>
-    private int _speedWholeOrPhaseTime;
+    /// <summary>Starts the state in <paramref name="action"/>.</summary>
+    internal DachoraEnemyState(DachoraAction action) => Action = action;
 
-    /// <summary>The speed's fraction in 65536ths of a pixel, 0 through 65535.</summary>
-    private int _speedFraction;
+    /// <summary>The glow cycle: the speed or shine glow frame shown next and the updates before it (#1544).</summary>
+    private DachoraGlowCycle _glowCycle;
 
-    /// <summary>The vertical acceleration's whole pixels.</summary>
-    private int _accelerationWhole;
+    /// <summary>The animation the enemy plays and where it stands in it (#1600).</summary>
+    internal AnimationPlayback<DachoraSegment> Playback { get; set; }
 
-    /// <summary>The body's vertical acceleration fraction in 65536ths of a pixel, and an echo's lifetime.</summary>
-    private int _accelerationFractionOrEchoLifetime;
-
-    /// <summary>The palette cycle: the frame shown next in the high byte and the updates before it in the low byte.</summary>
-    private int _paletteCycle;
-
-    /// <summary>Where the typed animation (#641) resumes, in place of the native instruction pointer.</summary>
-    internal AnimationProgramCursor<DachoraProgram> Program { get; set; }
+    /// <summary>The speed-boost echoes its room lists after it, each joining as it is built (#2147, #2554).</summary>
+    internal DachoraEchoTrail Echoes { get; } = new();
 
     /// <summary>
-    /// The signed 16.16 speed in pixels per update while running, falling or shinesparking, horizontal while running and
-    /// vertical after the launch. It accumulates with the cartridge's carry and 32-bit wraparound, and its whole pixels
-    /// are the word <see cref="PhaseTimer"/> counts.
+    /// The speed in pixels per update while running, falling or shinesparking, horizontal while running and
+    /// vertical after the launch. Each update's gain carries its fraction into the whole pixels.
     /// </summary>
-    public SnesSignedSixteenSixteen Speed
+    public SignedSixteenSixteen Speed { get; internal set; }
+
+    /// <summary>While blinking or charging: the phase's wait, which ends the phase on its last update.</summary>
+    public UpdateCountdown PhaseTimer { get; private set; } = UpdateCountdown.Ended();
+
+    /// <summary>
+    /// While shinesparking: the updates before the body next places an echo on its trail, which the launch clears so the
+    /// first update places one (#2147).
+    /// </summary>
+    public UpdateCountdown TrailTimer { get; internal set; } = UpdateCountdown.Ended();
+
+    /// <summary>
+    /// During the shinespark: the vertical acceleration per update, which gravity accumulates into with
+    /// its fraction carried into the whole pixels.
+    /// </summary>
+    public SignedSixteenSixteen VerticalAcceleration { get; internal set; }
+
+    /// <summary>
+    /// Starts the warning countdown before the first run. The Dachora has been waiting at rest since it was placed, so
+    /// the run that follows starts from rest.
+    /// </summary>
+    /// <param name="duration">The countdown, in updates.</param>
+    internal void StartBlinking(int duration) => PhaseTimer = UpdateCountdown.For(duration);
+
+    /// <summary>
+    /// Starts the shinespark charge countdown. The charge stops the Dachora, so the launch that follows starts from rest.
+    /// </summary>
+    /// <param name="duration">The countdown, in updates.</param>
+    internal void StartCharging(int duration)
     {
-        get => SnesSignedSixteenSixteen.FromParts(unchecked((short)_speedWholeOrPhaseTime), checked((ushort)_speedFraction));
-        internal set
-        {
-            _speedWholeOrPhaseTime = value.WholeWord;
-            _speedFraction = value.Fraction;
-        }
+        PhaseTimer = UpdateCountdown.For(duration);
+        Speed = SignedSixteenSixteen.Zero;
     }
 
-    /// <summary>
-    /// While blinking or charging: the native wrapping countdown to the next phase (<c>DEC</c>, <c>BNE</c>), kept in
-    /// the word that holds <see cref="Speed"/>'s whole pixels.
-    /// </summary>
-    public NativeCountdown PhaseTimer
-    {
-        get => NativeCountdown.FromRaw(checked((ushort)_speedWholeOrPhaseTime));
-        internal set => _speedWholeOrPhaseTime = value.RawValue;
-    }
+    /// <summary>The speed or shine glow frame the cycle shows next.</summary>
+    public int GlowFrame => _glowCycle.Frame;
 
-    /// <summary>On the first echo: frames until the echo positions next advance.</summary>
-    public NativeCountdown EchoPositionTimer
-    {
-        get => NativeCountdown.FromRaw(checked((ushort)_speedWholeOrPhaseTime));
-        internal set => _speedWholeOrPhaseTime = value.RawValue;
-    }
+    /// <summary>The updates left before the glow cycle shows <see cref="GlowFrame"/>.</summary>
+    [IntegerQuantity("updates left before the glow cycle advances")]
+    private int GlowTicks => _glowCycle.UpdatesLeft;
+
+    /// <summary>Sets the glow cycle to <paramref name="cycle"/>, as the run, wall, launch and ceiling phases restart or clear it.</summary>
+    internal void SetGlowCycle(DachoraGlowCycle cycle) => _glowCycle = cycle;
 
     /// <summary>
-    /// On the body during the shinespark: the signed 16.16 vertical acceleration per update, which gravity accumulates
-    /// into with the cartridge's carry and 32-bit wraparound.
+    /// Whether the glow cycle still stands where a run starts it (<see cref="DachoraGlowCycleDefinitions.RunStart"/>): the
+    /// update at full speed that finds it there requests the Speed Booster sound.
     /// </summary>
-    public SnesSignedSixteenSixteen VerticalAcceleration
-    {
-        get => SnesSignedSixteenSixteen.FromParts(
-            unchecked((short)_accelerationWhole), checked((ushort)_accelerationFractionOrEchoLifetime));
-        internal set
-        {
-            _accelerationWhole = value.WholeWord;
-            _accelerationFractionOrEchoLifetime = value.Fraction;
-        }
-    }
+    internal bool GlowCycleIsAtRunStart => _glowCycle == DachoraGlowCycleDefinitions.RunStart;
 
     /// <summary>
-    /// On an echo: the updates the echo stays visible, counted down to zero and never below it (<c>LDA</c>,
-    /// <c>BEQ</c>, <c>DEC</c>); zero marks the echo free for the next trail position.
+    /// Counts one update off the glow cycle and reports whether its updates reached zero; counted from a cleared cycle, it
+    /// takes one off the frame as well (<see cref="DachoraGlowCycle"/>).
     /// </summary>
-    public NativeCountdown EchoLifetime
+    internal bool TickGlowCycle()
     {
-        get => NativeCountdown.FromRaw(checked((ushort)_accelerationFractionOrEchoLifetime));
-        internal set => _accelerationFractionOrEchoLifetime = value.RawValue;
-    }
-
-    /// <summary>The speed or shine palette frame the cycle shows next.</summary>
-    public int PaletteFrame => SnesLittleEndian.HighByte(_paletteCycle);
-
-    /// <summary>The updates left before the speed palette cycle shows <see cref="PaletteFrame"/>.</summary>
-    [IntegerQuantity("updates left before the palette cycle advances")]
-    public int PaletteTicks => SnesLittleEndian.LowByte(_paletteCycle);
-
-    /// <summary>
-    /// Sets the palette cycle to show <paramref name="frame"/> after <paramref name="ticks"/> updates, each 0 through
-    /// 255, as the run, wall, launch and ceiling phases restart or clear it.
-    /// </summary>
-    internal void SetPaletteCycle(int frame, int ticks) =>
-        _paletteCycle = SnesLittleEndian.Word(
-            checked((byte)Ensure.BetweenInclusive(0, byte.MaxValue, ticks)),
-            checked((byte)Ensure.BetweenInclusive(0, byte.MaxValue, frame)));
-
-    /// <summary>
-    /// Counts one update off the speed palette cycle and reports whether its ticks reached zero. The cartridge
-    /// decrements the frame and ticks together as one word, so ticks counted down from zero borrow from the frame:
-    /// a cleared cycle becomes frame 255 with 255 ticks.
-    /// </summary>
-    internal bool TickPaletteCycle()
-    {
-        _paletteCycle = NativeWordCounter.Decrement(checked((ushort)_paletteCycle)).Value;
-        return PaletteTicks == 0;
+        _glowCycle = _glowCycle.CountedDown();
+        return GlowTicks == 0;
     }
 
     /// <summary>
-    /// Moves the speed palette cycle to its next frame with <see cref="DachoraPaletteDefinitions.SpeedStep"/>'s ticks
-    /// added; once that passes the last frame, the cycle stays on the brightest frame instead of wrapping to frame zero.
-    /// The step and the bound are compared as the cartridge's signed word arithmetic does.
+    /// Moves the speed glow to its next frame, a step later; once that reaches the cycle's end, the glow stays on
+    /// its brightest frame instead of starting over from frame zero.
     /// </summary>
-    internal void AdvanceSpeedPaletteCycle()
+    internal void AdvanceSpeedGlow()
     {
-        _paletteCycle = unchecked((ushort)(_paletteCycle + DachoraPaletteDefinitions.SpeedStep));
-        if (unchecked((short)(_paletteCycle - DachoraPaletteDefinitions.SpeedEnd)) >= 0)
-            _paletteCycle = DachoraPaletteDefinitions.SpeedRestart;
+        _glowCycle = _glowCycle.Stepped(DachoraGlowCycleDefinitions.SpeedStep);
+        if (!_glowCycle.IsShortOf(DachoraGlowCycleDefinitions.SpeedEnd))
+            _glowCycle = DachoraGlowCycleDefinitions.SpeedRestart;
     }
 
-    /// <summary>
-    /// Moves the shine palette cycle to its next frame; after the last frame it returns to frame zero. The step and the
-    /// bound are compared as the cartridge's signed word arithmetic does.
-    /// </summary>
-    internal void AdvanceShinePaletteCycle()
+    /// <summary>Moves the shine glow to its next frame; past the last frame it returns to frame zero.</summary>
+    internal void AdvanceShineGlow()
     {
-        _paletteCycle = unchecked((ushort)(_paletteCycle + DachoraPaletteDefinitions.ShineStep));
-        if (unchecked((short)(_paletteCycle - DachoraPaletteDefinitions.ShineEnd)) >= 0)
-            _paletteCycle = 0;
+        _glowCycle = _glowCycle.Stepped(DachoraGlowCycleDefinitions.ShineStep);
+        if (!_glowCycle.IsShortOf(DachoraGlowCycleDefinitions.ShineEnd))
+            _glowCycle = default;
     }
 
-    /// <summary>The bank-$A7 indirect main-AI behaviour; none once a kill has emptied the record.</summary>
-    public DachoraAiFunction? Function { get; internal set; }
+    /// <summary>The main-AI behaviour.</summary>
+    public DachoraAction Action { get; internal set; }
 
-    /// <summary>Whether the Dachora faces right (parameter one is nonzero); a wall or the ceiling turns it.</summary>
-    public bool FacingRight { get; internal set; }
-
-    /// <summary>Empties the values the cartridge keeps in the enemy's common record.</summary>
-    internal void ClearWithRecord()
-    {
-        FacingRight = false;
-        _speedWholeOrPhaseTime = 0;
-        _speedFraction = 0;
-        _accelerationWhole = 0;
-        _accelerationFractionOrEchoLifetime = 0;
-        _paletteCycle = 0;
-        Function = null;
-    }
+    /// <summary>The way the Dachora faces (#2277); a wall or the ceiling turns it.</summary>
+    public HorizontalDirection Facing { get; internal set; }
 }

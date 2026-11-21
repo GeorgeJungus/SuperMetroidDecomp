@@ -1,126 +1,106 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Rooms.SpriteObjects;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.EffectActors;
 
 namespace SuperMetroid.Core.Enemies.YappingMaws;
 
 /// <summary>
-/// Typed projection of the unusually large Yapping Maw extension blocks at $7E:7800,
-/// $7E:8000, and $7E:8800. Names describe the native words' actual consumers; arrays keep
-/// the four identical tongue-link calculations inspectable without four copies of every
-/// property.
+/// The Yapping Maw's state: its aim and curl, its tongue's four links from root to mouth (#2162) and its hold on
+/// Samus.
 /// </summary>
 public sealed class YappingMawEnemyState
 {
-    /// <summary>Binds extended tongue and grab state to the live mouth enemy slot.</summary>
-    internal YappingMawEnemyState(RoomEnemySlot owner) => Owner = owner;
+    /// <summary>The animation the enemy plays and where it stands in it (#1600).</summary>
+    internal AnimationPlayback<YappingMawSegment> Playback { get; set; }
 
-    /// <summary>Where the typed animation (#641) resumes, in place of the native instruction pointer.</summary>
-    internal AnimationProgramCursor<YappingMawProgram> Program { get; set; }
-
-    /// <summary>Physical enemy slot representing the moving mouth, distinct from the four body-projectile slots and the stationary root sprite-object slot.</summary>
-    public RoomEnemySlot Owner { get; }
-    /// <summary>Host projection of the native bank-$A8 variable-A dispatcher entry, initialized to neutral and advanced by targeting, curl completion, and cooldown expiration.</summary>
-    public YappingMawAiFunction Function { get; internal set; }
+    /// <summary>The behaviour main AI runs, initialized to neutral and advanced by targeting, curl completion, and cooldown expiration.</summary>
+    public YappingMawAction Action { get; internal set; }
 
     /// <summary>
-    /// The immovable population position in whole room pixels, retained in native variables
-    /// 0C/0D (Y at $7E:781E per enemy); link and mouth positions are offsets from this root
-    /// rather than accumulated movement.
+    /// Where the Maw was placed, in whole room pixels, which never moves: its links and its mouth are placed as offsets
+    /// from it.
     /// </summary>
     public Position16<RoomPixels> Origin { get; internal set; }
 
     /// <summary>
-    /// Final signed offsets from the root for the four successive tongue points (Y words at
-    /// $7E:7802/$7806/$780A/$780E, positive downward). Link zero is nearest the root, link
-    /// three is the mouth; the first three also position decorative eprojs.
+    /// The four tongue links, root to mouth: each link's body projectile and its far end's solved offset from the root. The
+    /// last link's far end is the mouth; the first three far ends also place the next links' body projectiles.
     /// </summary>
-    public Offset16<RoomPixels>[] SegmentOffsets { get; } = new Offset16<RoomPixels>[4];
+    public required IReadOnlyList<YappingMawLink> Links { get; init; }
 
     /// <summary>
-    /// Approximate bank-$A0 distance from the root to Samus in room pixels, 0 through 32768: a single axis's magnitude
-    /// when Samus is 255 or more pixels away on it, otherwise the sum of two short trigonometric products. An attack
-    /// caps it at <see cref="YappingMawRomData.MaximumTargetDistance"/>, so the extension sees 32 through 64.
+    /// Approximate distance from the root to Samus in room pixels: when Samus is far away on an axis, her distance on
+    /// that axis alone, and otherwise her offsets on the two axes measured along her bearing from the root and added
+    /// together. An attack caps it at <see cref="YappingMawAttackGeometry.MaximumTargetDistance"/>, so the extension
+    /// never reaches further.
     /// </summary>
     public int DistanceToSamus { get; internal set; }
 
     /// <summary>Half of the capped target distance in room pixels, 16 through 32, used as the tongue's X radius.</summary>
     public int SegmentRadius { get; internal set; }
 
-    /// <summary>The bearing to Samus returned by CalculateAngleFromXY.</summary>
-    public SnesBearing AimAngle { get; internal set; }
+    /// <summary>The direction from the maw to Samus as it aims its bite: straight up before its first aim.</summary>
+    public TrigonometryAngle AimAngle { get; internal set; } = TrigonometryAngle.QuarterTurn;
 
-    /// <summary><see cref="AimAngle"/> in the table convention; rotates the curled link corrections.</summary>
-    public SnesAngle CurlAngle { get; internal set; }
-
-    /// <summary>Native variable 2F: whether the tongue bends the mirrored way, which it does when the curl angle lies in the turn's second half.</summary>
-    public bool MirroredBend { get; internal set; }
+    /// <summary><see cref="AimAngle"/> as a rotation; rotates the curled link corrections.</summary>
+    public RotationAngle CurlAngle { get; internal set; }
 
     /// <summary>
-    /// Signed room-pixel reference samples subtracted from each raw link before curl correction:
-    /// X at angle $80 and SegmentRadius, Y (native $7E:781A) at angle $80 and half SegmentRadius.
+    /// Whether the tongue bends the mirrored way, which it does when the curl angle lies in the turn's second half: a fact
+    /// of <see cref="CurlAngle"/> (#2512).
+    /// </summary>
+    public bool MirroredBend => CurlAngle >= RotationAngle.HalfTurn;
+
+    /// <summary>
+    /// The uncurled tongue's offsets, subtracted from each link before the curl's correction: X a half turn along at the
+    /// segment radius, Y a half turn along at half of it.
     /// </summary>
     public Offset16<RoomPixels> Baseline { get; internal set; }
 
     /// <summary>
-    /// The signed 16.16 curl amount, in angle units. It accelerates out to the +128 turn-around clamp, where its
-    /// fraction is cleared, then decelerates back; the update whose addition carries its whole part below zero is the
-    /// one on which the retracting tongue has completed its full curve. Every addition carries the fraction into the
-    /// whole part and wraps at 32 bits.
+    /// How far the tongue has curled, in angle units, fraction included. It accelerates out to the largest curl, where it
+    /// stops on the whole unit, then decelerates back; the update that carries it below zero is the one on which the
+    /// retracting tongue has completed its full curve.
     /// </summary>
-    public SnesSignedSixteenSixteen Extension { get; internal set; }
-
-    /// <summary>Record index into CommonEnemySpeeds_QuadraticallyIncreasing (native D holds the byte offset).</summary>
-    public int QuadraticSpeedRecord { get; internal set; }
-
-    /// <summary>Whether the negative half of the record is read (native D's extra +4 at the turn-around clamp).</summary>
-    public bool QuadraticSpeedNegative { get; internal set; }
-
-    /// <summary>Native E: 64-frame hold after the tongue fully retracts.</summary>
-    public NativeCountdown RetractedDelayTimer { get; internal set; }
+    public YappingMawCurl Extension { get; internal set; }
 
     /// <summary>
-    /// Native F: the population parameter-one distance, 0 through 65535, below which an attack starts. The cartridge
-    /// compares it by the sign of a sixteen-bit difference, so a parameter of 32768 or more behaves as the cartridge's
-    /// wrapped comparison does; <see cref="IsWithinActivationDistance"/> owns that comparison.
+    /// The whole-mark place along the quadratically increasing common enemy speeds the next curl update adds: each
+    /// update moves one mark on, so the curl accelerates out and, after the turn-around, back.
     /// </summary>
-    public int ActivationDistance { get; internal set; }
+    public QuadraticSpeedCurvePlace SpeedCurvePlace { get; internal set; }
 
     /// <summary>
-    /// Whether <paramref name="distance"/> is strictly inside <see cref="ActivationDistance"/>, judged as the cartridge
-    /// does by the sign of their difference wrapped to sixteen bits.
+    /// Whether the tongue curls out or back (#2450): the curl adds the mark's speed while it extends and takes it away
+    /// after the turn-around clamp.
     /// </summary>
-    internal bool IsWithinActivationDistance(int distance) =>
-        unchecked((short)(distance - ActivationDistance)) < 0;
+    internal YappingMawCurlPhase CurlPhase { get; set; }
 
-    /// <summary>Native variable 30: the mouth currently owns Samus's input/position.</summary>
+    /// <summary>The updates left in the hold after the tongue fully retracts, the one it releases Samus on included (#2281).</summary>
+    public UpdateCountdown RetractedDelayTimer { get; internal set; } = UpdateCountdown.Ended();
+
+    /// <summary>Whether the mouth currently holds Samus, owning her input and position.</summary>
     public bool HasGrabbedSamus { get; internal set; }
 
-    /// <summary>Signed whole room-pixel offset from the moving mouth to captive Samus, selected by aiming/animation opcodes (Y at native $7E:8026).</summary>
+    /// <summary>Signed whole room-pixel offset from the moving mouth to captive Samus, selected by aiming/animation cues.</summary>
     public Offset16<RoomPixels> HeldSamusOffset { get; internal set; }
 
-    /// <summary>Direction 0-7 selecting one of eight facing lists (native byte offset twice this).</summary>
-    [NativeWord("aim sector 0-7 indexing the eight native facing lists; the held placement applies only to the two horizontal sectors")]
-    public int DirectionIndex { get; internal set; }
+    /// <summary>The sector the bite aims into, selecting its facing animations; the held placement applies only to the two horizontal sectors.</summary>
+    public YappingMawAim Aim { get; internal set; }
 
     /// <summary>
-    /// Native variable 35. Main AI decrements it unconditionally; touch may grab only while
-    /// its sign bit is set. Values 48 and zero therefore form real cooldown states, not bools.
+    /// When the Maw may grab Samus (<see cref="YappingMawGrabCooldown"/>): counted on every update of the Maw, started at
+    /// <see cref="YappingMawAttackDefinitions.GrabCooldown"/> as it retracts, lets Samus go or waits with her inside
+    /// <see cref="YappingMawAttackDefinitions.GrabSafetyDistance"/>, and spent as it grabs.
     /// </summary>
-    public NativeCountdown GrabCooldown { get; internal set; }
+    public YappingMawGrabCooldown GrabCooldown { get; internal set; }
 
-    /// <summary>Result of the point-based $A0:AD70 viewport test sampled before movement.</summary>
+    /// <summary>
+    /// Whether the Maw lay outside the view as its update began, which silences its bite (#2562). Its update records where
+    /// it lay before it moves; the bite's cue, which plays after the Maw has moved, reads that record, since asking the view
+    /// then would answer for where the Maw lies by the cue.
+    /// </summary>
     public bool IsOffScreen { get; internal set; }
 
-    /// <summary>The actor's own OBJ palette, captured at room load and restored to every link after frozen flashing.</summary>
-    public SnesObjAttributeWord OriginalPalette { get; internal set; }
-
-    /// <summary>The four physical bank-$86 body-link slots, ordered root to mouth.</summary>
-    public RoomEnemyProjectileSlot?[] BodyProjectiles { get; } =
-        new RoomEnemyProjectileSlot?[4];
-
-    /// <summary>The bank-$B4 root/base object selected by population parameter two.</summary>
-    public RoomSpriteObjectSlot? RootSpriteObject { get; internal set; }
-
-    /// <summary>One native variable-27..2E curl correction per tongue link, changed only by bank-$A8 calculations.</summary>
-    internal Offset16<RoomPixels>[] Corrections { get; } = new Offset16<RoomPixels>[4];
+    /// <summary>The root/base object its attack direction selects, which every Maw spawns with (#2284).</summary>
+    public required RoomEffectActor RootEffectActor { get; init; }
 }

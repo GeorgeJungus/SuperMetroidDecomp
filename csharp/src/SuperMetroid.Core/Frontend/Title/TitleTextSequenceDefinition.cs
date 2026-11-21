@@ -1,12 +1,14 @@
+using SuperMetroid.Core.Frontend.Title.Artwork;
+
 namespace SuperMetroid.Core.Frontend.Title;
 
-/// <summary>One bank-$8B title-card object definition.</summary>
-/// <param name="Phase">Runtime title-card phase entered when this instruction list starts.</param>
-/// <param name="InstructionAddress">Full 24-bit address of the bank-$8B text-object instruction list.</param>
+/// <summary>One title card's showing: the phase it runs in, the card it types, where it draws and in which of the title's colours.</summary>
+/// <param name="Phase">Runtime title-card phase entered when the card starts.</param>
+/// <param name="Card">The card the phase types.</param>
 /// <param name="Origin">Drawing origin in screen pixels.</param>
-/// <param name="CharacterOffset">Native OBJ attribute/palette word applied to the composition; the legacy name does not denote a tile-count offset.</param>
+/// <param name="Colouring">What the title shows the card's compositions as (#1512).</param>
 public readonly record struct TitleTextSequenceDefinition(
     TitleSequencePhase Phase,
-    int InstructionAddress,
-    Position16<ScreenPixels> Origin,
-    ushort CharacterOffset);
+    TitleCardDefinition Card,
+    Offset16<ScreenPixels> Origin,
+    TitleSpriteColouring Colouring);

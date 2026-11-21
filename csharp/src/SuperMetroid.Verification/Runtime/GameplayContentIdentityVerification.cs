@@ -1,16 +1,15 @@
+using SuperMetroid.Core.Samus.Abilities.Artwork;
+using SuperMetroid.Core.Rooms.RoomObjects;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using System.Text.Json;
-using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus.Abilities;
-using SuperMetroid.Core.Rooms.Artwork;
 using SuperMetroid.Core.Rooms.Xray;
 using SuperMetroid.AssetExtraction.Installation;
 namespace SuperMetroid.Verification.Runtime;
+
 using SuperMetroid.Verification.Harness;
 
-/// <summary>Checks canonical hashes for shared gameplay palettes, sprite pixels, and X-ray visuals.</summary>
+/// <summary>Checks canonical hashes for X-ray visuals; the standard OBJ characters are import data no identity covers (#1636).</summary>
 internal static class GameplayContentIdentityVerification
 {
     /// <summary>The fixture's first room overlay.</summary>
@@ -18,11 +17,6 @@ internal static class GameplayContentIdentityVerification
 
     /// <summary>The fixture's second room overlay.</summary>
     private static readonly XrayRoomOverlayDefinition SecondFixtureOverlay = new("fixture overlay two");
-
-    /// <summary>JSON options: Unindented output.</summary>
-    private static readonly JsonSerializerOptions CompactJson = new() { WriteIndented = false };
-    /// <summary>JSON options: Indented output.</summary>
-    private static readonly JsonSerializerOptions IndentedJson = new() { WriteIndented = true };
 
     /// <summary>Known shared-presentation domains only; no ROM or gameplay path discovery.</summary>
     internal static void VerifyGameplayContentIdentity()
@@ -33,9 +27,6 @@ internal static class GameplayContentIdentityVerification
             AssertEqual(digest, reordered[component], component + " canonical record order");
         foreach ((string edit, string component) in new[]
         {
-            new VerifyGameplayContentIdentityCase("initial", GameInstallationLayout.GameplayBasePaletteDirectoryName),
-            new VerifyGameplayContentIdentityCase("common", GameInstallationLayout.GameplayBasePaletteDirectoryName),
-            new VerifyGameplayContentIdentityCase("sprite-pixel", GameInstallationLayout.StandardObjectDirectoryName),
             new VerifyGameplayContentIdentityCase("xray-top-left", GameInstallationLayout.XrayRevealVisualDirectoryName),
             new VerifyGameplayContentIdentityCase("xray-top-right", GameInstallationLayout.XrayRevealVisualDirectoryName),
             new VerifyGameplayContentIdentityCase("xray-bottom-left", GameInstallationLayout.XrayRevealVisualDirectoryName),
@@ -59,76 +50,47 @@ internal static class GameplayContentIdentityVerification
             AssertTrue(before.GetCompatibilityWarnings(after.ToSnapshot(), "test").Single()
                 .Contains(component, StringComparison.Ordinal), edit + " gives a specific compatibility warning");
         }
-
-        // Fingerprint decoded selections, not cosmetic file formatting/palette colors. A tile sheet
-        // contributes palette indices; the independently installed CGRAM catalog supplies the colors.
-        AssertEqual(baseline[GameInstallationLayout.StandardObjectDirectoryName],
-            CreateGameplayIdentityFixture("png-colors")[GameInstallationLayout.StandardObjectDirectoryName],
-            "PNG display colors do not change decoded tile indices");
-        AssertEqual(baseline[GameInstallationLayout.GameplayBasePaletteDirectoryName],
-            CreateGameplayIdentityFixture("json-indent")[GameInstallationLayout.GameplayBasePaletteDirectoryName],
-            "JSON whitespace does not change decoded colors");
-        Console.WriteLine("  Shared gameplay content: colors, sprite pixels, all X-ray operands, items, " +
+        Console.WriteLine("  Shared gameplay content: all X-ray operands, items, " +
             "room overlay positions/order, canonical records and host warnings pass without a ROM.");
     }
 
     /// <summary>Builds decoded presentation identities with one optional edit or reversed record order.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
     private static IReadOnlyDictionary<string, string> CreateGameplayIdentityFixture(
         string? edit = null, bool reverse = false)
     {
-        PaletteRgb5[] Colors(int count, bool changed) => Enumerable.Range(0, count)
-            .Select(index => new PaletteRgb5 { Red = changed && index == count - 1 ? 1 : 0, Green = 0, Blue = 0 }).ToArray();
-        var paletteDocument = new GameplayBasePaletteDocument(GameplayBasePaletteFormat.Version,
-            Colors(SnesCgram.ColorCount, edit == "initial"),
-            Colors(GameplayBasePaletteFormat.SpriteColorCount, edit == "common"));
-        GameplayBasePaletteCatalog palettes = GameplayBasePaletteCatalog.Load(new MemoryStream(
-            JsonSerializer.SerializeToUtf8Bytes(paletteDocument,
-                (edit == "json-indent" ? IndentedJson : CompactJson))));
-        using var png = new MemoryStream();
-        var pixels = new byte[64];
-        if (edit == "sprite-pixel") pixels[^1] = 1;
-        IndexedPng.Write(png, new(8, 8), pixels, [new Rgba32(0, 0, 0),
-            edit == "png-colors" ? new Rgba32(255, 0, 0) : new Rgba32(255, 255, 255)]);
-        png.Position = 0;
-        RoomCharacterAtlas sprites = RoomCharacterAtlas.Load(png, RoomCharacterAtlasFormat.BytesPerTile);
-
+        // Every drawable rule shows the blocks its shape copies of four distinct ones; one square rule's block is edited.
         var entries = new List<XrayRevealVisualDefinition>();
         bool editedOperands = false;
-        foreach (RoomCollisionType type in Enum.GetValues<RoomCollisionType>())
-        for (int bts = 0; bts <= byte.MaxValue; bts++)
+        foreach (XrayRevealVisualDefinition entry in XrayRevealFixtures.EveryDrawable(shape => XrayRevealFixtures.Corners(shape, 10, 11, 12, 13)))
         {
-            if (XrayRevealTable.Find(type, (byte)bts) is not { } native ||
-                !XrayRevealVisualCatalog.IsDrawable(native.Command)) continue;
-            var visual = new XrayRevealVisualWords(native.TopLeft, native.TopRight, native.BottomLeft, native.BottomRight);
-            if (!editedOperands && native.Command == XrayRevealCommand.CopySquare && edit?.StartsWith("xray-", StringComparison.Ordinal) == true)
+            XrayRevealVisualBlocks visual = entry.Visual;
+            if (!editedOperands && XrayReveals.Find(entry.Type, entry.Reaction) == XrayRevealShape.CopySquare &&
+                edit?.StartsWith("xray-", StringComparison.Ordinal) == true)
             {
-                visual = visual with
-                {
-                    TopLeft = (ushort)(visual.TopLeft ^ (edit == "xray-top-left" ? 1 : 0)),
-                    TopRight = (ushort)(visual.TopRight ^ (edit == "xray-top-right" ? 1 : 0)),
-                    BottomLeft = (ushort)(visual.BottomLeft ^ (edit == "xray-bottom-left" ? 1 : 0)),
-                    BottomRight = (ushort)(visual.BottomRight ^ (edit == "xray-bottom-right" ? 1 : 0)),
-                };
+                visual = XrayRevealVisualBlocks.Square(
+                    10 ^ (edit == "xray-top-left" ? 1 : 0),
+                    11 ^ (edit == "xray-top-right" ? 1 : 0),
+                    12 ^ (edit == "xray-bottom-left" ? 1 : 0),
+                    13 ^ (edit == "xray-bottom-right" ? 1 : 0));
                 editedOperands = true;
             }
-            entries.Add(new(type, (byte)bts, visual));
+            entries.Add(entry with { Visual = visual });
         }
-        AssertEqual(305, entries.Count, "complete compiled drawable rule fixture");
-        var items = new ushort[XrayOverlayRomData.DynamicGraphicsSlots * 2];
-        if (edit == "xray-item") items[^1] = 1;
+        AssertEqual(42, entries.Count, "complete compiled drawable rule fixture");
+        Dictionary<InWorldCollectibleKind, RoomBlockAppearance> items = InstalledXrayOverlays.TankKinds.ToDictionary(tank => tank, _ => default(RoomBlockAppearance));
+        if (edit == "xray-item") items[InWorldCollectibleKind.PowerBombTank] = RoomBlockAppearance.Of(1);
         XrayRoomOverlayVisual[] tiles =
         [
-            new(new(1, 2), new RoomLevelWord(3)),
+            new(new(1, 2), RoomBlockAppearance.Of(3)),
             new(new((byte)(edit == "overlay-x" ? 5 : 4), (byte)(edit == "overlay-y" ? 6 : 5)),
-                new RoomLevelWord((ushort)(edit == "overlay-word" ? 7 : 6))),
+                RoomBlockAppearance.Of(edit == "overlay-word" ? 7 : 6)),
         ];
         if (edit == "overlay-order") Array.Reverse(tiles);
-        XrayRoomOverlayTiles[] rooms =
-            [new(FirstFixtureOverlay, tiles), new(SecondFixtureOverlay, new XrayRoomOverlayVisual[] { new(new(8, 9), new RoomLevelWord(10)) })];
-        var overlays = XrayOverlayVisualCatalog.FromOverlaysForVerification(items, reverse ? rooms.Reverse() : rooms);
-        var xray = new XrayRevealVisualCatalog(reverse ? entries.AsEnumerable().Reverse() : entries, overlays);
-        return GameplayPresentationIdentity.Create(palettes, sprites, xray);
+        XrayRoomOverlayBlocks[] rooms =
+            [new(FirstFixtureOverlay, tiles), new(SecondFixtureOverlay, new XrayRoomOverlayVisual[] { new(new(8, 9), RoomBlockAppearance.Of(10)) })];
+        var overlays = InstalledXrayOverlays.FromOverlaysForVerification(items, reverse ? rooms.Reverse() : rooms);
+        var xray = new InstalledXrayReveals(reverse ? entries.AsEnumerable().Reverse() : entries, overlays);
+        return GameplayPresentationIdentity.Create(xray);
     }
 
     /// <summary>Runs the shared gameplay content identity checks.</summary>

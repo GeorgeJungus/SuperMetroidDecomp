@@ -1,11 +1,11 @@
-using SuperMetroid.Core.Frontend.Intro;
+using SuperMetroid.Core.Frontend.Ending.Artwork;
 namespace SuperMetroid.Core.Frontend.Ending;
 
-/// <summary>Immutable bank-$8B ending-sprite constructor data.</summary>
-/// <param name="Position">Origin in pixels as native sixteen-bit words; negative offscreen positions use two's-complement wrapping.</param>
-/// <param name="Attributes">OBJ attribute word providing the palette bits passed to the cinematic sprite constructor.</param>
-/// <param name="Program">The cinematic sprite program the actor runs.</param>
+/// <summary>Immutable ending-sprite constructor data.</summary>
+/// <param name="Position">Origin in signed screen pixels; an offscreen origin left of or above the screen is negative.</param>
+/// <param name="Colouring">The colouring the actor's parts that take a colouring start drawing in (#1512).</param>
+/// <param name="Animation">The cinematic sprite animation the actor runs.</param>
 internal readonly record struct EndingSpriteDefinition(
-    Position16<ScreenPixels> Position,
-    SnesObjAttributeWord Attributes,
-    CinematicSpriteProgram Program);
+    Offset16<ScreenPixels> Position,
+    EndingSpriteColouring Colouring,
+    EndingSceneAnimation Animation);

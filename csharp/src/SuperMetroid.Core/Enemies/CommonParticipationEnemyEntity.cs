@@ -1,50 +1,67 @@
 namespace SuperMetroid.Core.Enemies;
 
 /// <summary>
-/// An entity whose reactions and AI-state handlers are the shared ones (#1312). A species entity derives from it and
-/// implements its own participations; an override replaces a shared answer where the species owns it. It takes only the
-/// common collision paths until the species overrides <see cref="Capabilities"/>, and it owns no private shot callback
-/// unless the species implements <see cref="IEnemyPrivateShotCallback"/>.
+/// An entity that answers every contact and AI state with the shared responses its definition names (#1312, #1759). A
+/// species entity derives from it and overrides the participations it owns, checking its own reaction first and
+/// answering with the shared one otherwise. It takes only the common collision paths until the species overrides
+/// <see cref="Capabilities"/>, and it owns no private shot reaction unless the species implements
+/// <see cref="IEnemyPrivateShotReaction"/>.
 /// </summary>
-/// <param name="slot">The slot the enemy occupies.</param>
-/// <param name="common">The shared participation the system composes.</param>
-internal abstract class CommonParticipationEnemyEntity(RoomEnemySlot slot, EnemyCommonParticipation common)
-    : IEnemyHurtAi, IEnemyFrozenAi, IEnemyTouchReaction, IEnemyShotReaction, IEnemyBombReaction, IEnemyPowerBombReaction
+/// <param name="occupant">The occupant the entity is created for, which carries its identity.</param>
+/// <param name="place">The place the enemy occupies.</param>
+/// <param name="common">The shared responses.</param>
+internal abstract class CommonParticipationEnemyEntity(RoomEnemyOccupant occupant, RoomEnemyPlace place, EnemyCommonParticipation common)
+    : IEnemyEntity, IEnemyHurtReaction, IEnemyFrozenAi, IEnemyTouchReaction, IEnemyShotReaction, IEnemyBombReaction, IEnemyPowerBombReaction
 {
-    /// <summary>The slot the enemy occupies; the shared predicates read its live state.</summary>
-    protected RoomEnemySlot Slot { get; } = slot;
+    /// <summary>The occupant the entity is created for, which carries its identity (#2558).</summary>
+    internal RoomEnemyOccupant Occupant { get; } = Ensure.NotNull(occupant);
 
-    /// <summary>The shared participation.</summary>
+    /// <summary>The place the enemy occupies; its definition names the shared responses.</summary>
+    internal RoomEnemyPlace Place { get; } = place;
+
+    /// <summary>The shared responses.</summary>
     protected EnemyCommonParticipation Common { get; } = common;
 
     /// <inheritdoc/>
     public virtual EnemyCapabilities Capabilities => EnemyCapabilities.None;
 
-    /// <inheritdoc/>
-    public virtual EnemyHurtAiHandler? FindHurt() => Common.FindHurt(Slot);
+    /// <summary>Whether the definition names no shared Power Bomb reaction, leaving the blast to the species or to common damage.</summary>
+    protected bool LeavesPowerBombToSpecies => Occupant.Definition.PowerBombReaction == EnemyReaction.CommonPowerBomb;
 
-    /// <inheritdoc/>
-    public virtual EnemyFrozenPreemption? FindFrozenPreemption() => Common.FindFrozenPreemption(Slot);
+    /// <summary>The inert hurt the definition names, which does nothing; false when the definition names the species' own.</summary>
+    /// <param name="frame">The enemy frame.</param>
+    public virtual bool RunHurt(RoomEnemyFrame frame) => EnemyCommonParticipation.HasInertHurt(Occupant.Definition);
 
-    /// <inheritdoc/>
-    public virtual IReadOnlyList<Action<RoomEnemySlot>> FrozenHandlers() => Common.FrozenHandlers(Slot);
+    /// <summary>No frozen step of its own; the common thaw follows.</summary>
+    public virtual bool PreemptFrozenTurn() => false;
 
-    /// <inheritdoc/>
-    public virtual EnemyTouchHandler? FindTouch() => Common.FindTouch(Slot);
+    /// <summary>No frozen behaviour beyond the common thaw.</summary>
+    public virtual void RunFrozen()
+    {
+    }
 
-    /// <inheritdoc/>
-    public virtual EnemyShotReaction? FindShot() => Common.FindShot(Slot);
+    /// <summary>Whether the definition names a shared touch reaction.</summary>
+    public virtual bool ReactsToTouch => EnemyCommonParticipation.ReactsToTouch(Occupant.Definition);
 
-    /// <inheritdoc/>
-    public virtual Action<EnemyBombContext>? FindBombSpecial(EnemyBombContext context) => Common.FindBombSpecial(context);
+    /// <summary>Runs the shared touch reaction the definition names.</summary>
+    /// <param name="context">The touch.</param>
+    public virtual void ReactToTouch(EnemyTouchContext context) => Common.ReactToTouch(context);
 
-    /// <inheritdoc/>
-    public virtual Action<EnemyBombContext>? FindBombSpecialAfterNoOp(EnemyBombContext context) =>
-        Common.FindBombSpecialAfterNoOp(context);
+    /// <summary>The shared shot reaction the definition names, or the reaction of an enemy shots pass.</summary>
+    public virtual EnemyShotReaction ShotReaction => EnemyCommonParticipation.ShotReaction(Occupant.Definition);
 
-    /// <inheritdoc/>
-    public virtual EnemyBombReaction? FindBombCommon(EnemyBombContext context) => Common.FindBombCommon(context);
+    /// <summary>No reaction of its own before the check for the ignoring reaction.</summary>
+    /// <param name="context">The bomb contact.</param>
+    public virtual bool TryReactToBomb(EnemyBombContext context) => false;
 
-    /// <inheritdoc/>
-    public virtual EnemyPowerBombReaction? FindPowerBomb() => Common.FindPowerBomb(Slot);
+    /// <summary>No reaction of its own in place of common bomb damage.</summary>
+    /// <param name="context">The bomb contact.</param>
+    public virtual bool TryReplaceCommonBombDamage(EnemyBombContext context) => false;
+
+    /// <summary>The plain common bomb damage (<see cref="EnemyBombReaction.PlainCommon"/>).</summary>
+    /// <param name="context">The bomb contact.</param>
+    public virtual EnemyBombReaction CommonBombDamageReaction(EnemyBombContext context) => EnemyBombReaction.PlainCommon;
+
+    /// <summary>The shared Power Bomb reaction the definition names: the ignoring one, or the common Power Bomb damage.</summary>
+    public virtual EnemyPowerBombReaction PowerBombReaction => EnemyCommonParticipation.PowerBombReaction(Occupant.Definition);
 }

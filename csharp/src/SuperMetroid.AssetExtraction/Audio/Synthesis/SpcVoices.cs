@@ -1,20 +1,23 @@
-﻿using SuperMetroid.Core.Audio;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Cartridge;
 
 namespace SuperMetroid.AssetExtraction.Audio.Synthesis;
 
 /// <summary>What music and sound effects share on the DSP: instruments, pitch and volume writes, the key-on, key-off, noise and echo flags, and memory reads.</summary>
 internal sealed class SpcVoices
 {
+    /// <summary>
+    /// The stereo sides in the order the driver writes a voice's volume (#2567): the left from the pan, then the right from
+    /// the pan mirrored.
+    /// </summary>
+    private static readonly DspStereoSide[] PanSides = [DspStereoSide.Left, DspStereoSide.Right];
+
     /// <summary>Owned 64-KiB APU RAM shared by the driver views and DSP sample decoder.</summary>
-    [SpcMemoryAccess]
-    private readonly byte[] ram;
+    private readonly SpcRam ram;
     /// <summary>DSP renderer reading BRR and echo data from this driver's APU RAM.</summary>
     private readonly ManagedSnesDsp dsp;
 
     /// <summary>Builds the component from the collaborators it uses.</summary>
-    [SpcMemoryBoundary("implementation: shares the APU RAM the player owns")]
-    internal SpcVoices(byte[] ram, ManagedSnesDsp dsp)
+    internal SpcVoices(SpcRam ram, ManagedSnesDsp dsp)
     {
         this.ram = ram;
         this.dsp = dsp;
@@ -28,7 +31,7 @@ internal sealed class SpcVoices
         if ((channelOnMask & currentChannelBit) != 0)
             return;
 
-        for (int side = 0; side < 2; side++)
+        foreach (DspStereoSide side in PanSides)
         {
             int panIndex = SpcFixedPoint.Whole(volume);
             int baseVolume;
@@ -48,30 +51,40 @@ internal sealed class SpcVoices
 
             // SPC SBC stores an eight-bit result before MUL YA. Descending adjacent
             // RAM bytes therefore wrap the difference instead of multiplying a negative.
-            byte delta = unchecked((byte)(nextVolume - baseVolume));
-            byte interpolated = unchecked((byte)(baseVolume + SpcFixedPoint.Scale(delta, SpcFixedPoint.Fraction(volume))));
-            byte final = (byte)SpcFixedPoint.Scale(interpolated, channel.FinalVolume);
-            if (((channel.PanFlags << side) & 0x80) != 0) // cartridge-encoding: allow(BitMask) - phase-inversion bit
+            int delta = unchecked((byte)(nextVolume - baseVolume));
+            int interpolated = unchecked((byte)(baseVolume + SpcFixedPoint.Scale(delta, SpcFixedPoint.Fraction(volume))));
+            int final = (byte)SpcFixedPoint.Scale(interpolated, channel.FinalVolume);
+            if ((channel.PanFlags & PhaseInversionBit(side)) != 0)
                 final = unchecked((byte)-final);
-            Dsp.Voice(channel.Index).WriteVolume((DspStereoSide)side, unchecked((sbyte)final));
+            Dsp.Voice(channel.Index).WriteVolume(side, unchecked((sbyte)final));
             volume = unchecked((ushort)(SpcDriverDefinitions.Music.FullyLeftPan - volume));
         }
     }
 
+    /// <summary>The pan flag that inverts <paramref name="side"/>'s phase: bit 7 the left's, bit 6 the right's.</summary>
+    private static int PhaseInversionBit(DspStereoSide side) => side switch
+    {
+        DspStereoSide.Left => 0x80, // cartridge-encoding: allow(BitMask) - left phase-inversion bit
+        DspStereoSide.Right => 0x40, // cartridge-encoding: allow(BitMask) - right phase-inversion bit
+        _ => throw new ArgumentOutOfRangeException(nameof(side), side, "Undefined stereo side."),
+    };
+
     /// <summary>Converts a fractional note through the twelve-semitone table and instrument pitch base into DSP frequency.</summary>
     internal void WritePitchInner(ManagedSpcMusicChannel channel, int pitch)
     {
-        byte note = unchecked((byte)(SpcFixedPoint.Whole(pitch) & SpcDriverDefinitions.Music.NoteNumberMask));
-        byte octave = unchecked((byte)(note / 12));
-        byte semitone = unchecked((byte)(note % 12));
-        ushort basis = SpcMusicTables.BaseNoteFrequency(semitone);
+        int note = SpcDriverBytes.NoteNumber(SpcFixedPoint.Whole(pitch));
+        int octave = note / 12;
+        int semitone = note % 12;
+        int basis = SpcMusicTables.BaseNoteFrequency(semitone);
         int delta = unchecked((byte)(SpcMusicTables.BaseNoteFrequency(semitone + 1) - basis));
-        ushort frequency = unchecked((ushort)(basis + SpcFixedPoint.Scale(delta, SpcFixedPoint.Fraction(pitch))));
+        int frequency = unchecked((ushort)(basis + SpcFixedPoint.Scale(delta, SpcFixedPoint.Fraction(pitch))));
         frequency = unchecked((ushort)(frequency * 2));
+        // The driver's octave counter is a byte: a note above octave six counts up through its wrap to six again,
+        // shifting the frequency out entirely, so the counter keeps that wrap.
         while (octave != 6)
         {
             frequency >>= 1;
-            octave++;
+            octave = SpcDriverWrap.Byte(octave + 1);
         }
 
         frequency = unchecked((ushort)SpcFixedPoint.Scale(channel.InstrumentPitchBase, frequency));
@@ -84,7 +97,7 @@ internal sealed class SpcVoices
     /// <summary>Installs an instrument's source, envelope, gain and pitch base without replacing the channel's remembered ID.</summary>
     internal void SetInstrumentWithoutSavingId(ManagedSpcMusicChannel channel, int instrument)
     {
-        if ((instrument & SpcDriverDefinitions.Instruments.PercussionMarker) != 0)
+        if (SpcDriverBytes.IsPercussion(instrument))
             instrument = unchecked((byte)(instrument + SpcDriverDefinitions.Instruments.PercussionBias + percussionBaseId));
         int address = SpcDriverDefinitions.Ram.InstrumentTable + instrument * SpcDriverDefinitions.Ram.InstrumentRecordSize;
         if ((channelOnMask & currentChannelBit) != 0)
@@ -92,9 +105,9 @@ internal sealed class SpcVoices
 
         SnesDspVoiceControls voice = Dsp.Voice(channel.Index);
         SpcInstrumentRecord record = ReadInstrument(address);
-        if ((record.SourceOrNoiseRate & SpcDriverDefinitions.Instruments.NoiseMarker) != 0)
+        if (SpcDriverBytes.UsesNoise(record.SourceOrNoiseRate))
         {
-            dspFlags = unchecked((byte)((dspFlags & SpcDriverDefinitions.Echo.WriteDisable) |
+            dspFlags = unchecked((byte)(SpcDriverBytes.EchoWriteDisableOf(dspFlags) |
                 DspFlags.NoiseRateOf(record.SourceOrNoiseRate)));
             noiseEnable = noiseEnable | currentChannelBit;
             voice.WriteSource(0);
@@ -109,22 +122,18 @@ internal sealed class SpcVoices
     }
 
     /// <summary>The little-endian pointer word at <paramref name="address"/>; the high byte wraps at 16 bits.</summary>
-    [SpcMemoryBoundary("driver-memory view: little-endian pointer words")]
     internal ushort ReadWord(int address) => SpcRamWords.Read(ram, address);
 
     /// <summary>Entry <paramref name="index"/> of the pointer table at <paramref name="table"/> (two bytes per entry).</summary>
-    [SpcMemoryBoundary("driver-memory view: pointer tables")]
     internal ushort ReadPointerEntry(int table, int index) => ReadWord(table + index * 2);
 
     /// <summary>The pan-volume table pair (this entry and the next) at <paramref name="address"/>.</summary>
-    [SpcMemoryBoundary("driver-memory view: pan volume table")]
-    internal PanVolumePair ReadPanVolumePair(int address) => new PanVolumePair(ram[address], ram[address + 1]);
+    private PanVolumePair ReadPanVolumePair(int address) => new PanVolumePair(ram[address], ram[address + 1]);
 
     /// <summary>The instrument record at <paramref name="address"/> (pitch base big-endian).</summary>
-    [SpcMemoryBoundary("driver-memory view: instrument records")]
-    internal SpcInstrumentRecord ReadInstrument(int address) => new(
+    private SpcInstrumentRecord ReadInstrument(int address) => new(
         ram[address], ram[address + 1], ram[address + 2], ram[address + 3],
-        unchecked(SnesLittleEndian.Word(ram[address + 5], ram[address + 4])));
+        unchecked(LittleEndianBytes.Word(ram[address + 5], ram[address + 4])));
 
     /// <summary>Hardware voice bits currently borrowed by SFX libraries.</summary>
     internal int channelOnMask;

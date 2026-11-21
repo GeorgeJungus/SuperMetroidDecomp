@@ -22,10 +22,8 @@ the game running. It is also the thing the project exists to remove.
 
 ## 2. Where it is going
 
-The destination is a Godot project with editable scenes, driven by a modern simulation that still produces the
-cartridge's gameplay exactly. `docs/godot-architecture.md` describes the target shape: phase dispatch through
-entities into domain services, shared state as explicit relationships between objects with real lifetimes, one
-owner of simulation advancement, a display snapshot boundary, semantic audio and input contracts.
+The destination is a Godot game that plays as the cartridge does, written new
+(`docs/v1.0.0-manifesto.md`, `docs/godot-architecture.md`).
 
 The path there is deliberate and ordered:
 
@@ -33,10 +31,11 @@ The path there is deliberate and ordered:
 2. **Remove the machine.** Replace emulated storage, hardware layouts, native words, cartridge addresses and
    address-valued dispatch with owned state, typed domains, semantic identities and behaviour objects, inside the
    C# product, with the existing hosts consuming the modernised simulation.
-3. **Migrate to Godot.** Port a modern simulation, not an emulator-shaped one.
+3. **Write it in Godot.** A new program, designed for Godot, with this code as its reference for what the game does
+   ([the v1.0.0 manifesto](v1.0.0-manifesto.md)). This code is not moved or reused, and this manifesto, its
+   analyzers and its rules stop at the Godot project's boundary.
 
-Every ticket in stage two moves the simulation toward the shape of stage three without starting it. The migration
-will be cheap or impossible in direct proportion to how honestly stage two is done.
+Stage two exists to make this code a clear reference for stage three. It does not define stage three's design.
 
 ## 3. The standard of cleanliness
 
@@ -197,14 +196,18 @@ the `ushort` is already there, the hex is already there, the address switch is a
 
 So each design decision, once made, is written down as a Roslyn analyzer in `SuperMetroid.EnsureAnalyzer`, runs
 at **error** severity in every maintained project, and fails the build. The rules are the migration made
-executable. `csharp/.editorconfig` and the analyzer sources are the authoritative list; the families are:
+executable. The one exception is the owner's (2026-11-11): rules whose every finding an existing fixer resolves with
+no choice and no change of behaviour are grouped in `csharp/.editorconfig` at `none`, so the build spends no time on
+them, and the asynchronous cleanup (`tools/cleanup/`) fixes them and pushes the fixes after each commit. Dead code,
+stale inventories and stale architecture reviews never block a push either; the cleanup fixes them. Only findings that
+need judgment block. `csharp/.editorconfig` and the analyzer sources
+are the authoritative list; the families are:
 
 | Family | Enforces |
 | --- | --- |
 | Closed domains | A primitive switched or compared over named constants is a type. Switches are exhaustive and fail on undefined values. |
 | Spatial | Spatial values are typed, branded by space, never parallel scalars. |
 | Controller | Controller state is typed buttons; the raw word exists only where the controller is read. |
-| Hardware boundaries | CPU bus, PPU, DSP and SPC layouts are confined to declared, narrow, reasoned boundaries; the simulation never threads a bus through its signatures. |
 | Parameter lists | Operations take cohesive narrow contracts. |
 | Encoding | Functional code holds no raw hex, address dispatch, opaque word arrays, raw width operations, hand-written countdowns, untyped flags or narrow storage. |
 | Word reads | Multi-byte values are read through canonical operations, never rebuilt from bytes. |
@@ -244,7 +247,8 @@ Therefore:
   site is intrinsic or a false positive. Nothing else resolves it.
 - Never: a baseline file, a per-file count, a "may only shrink" list, an accepted-fingerprint file, an
   allow-list kept as a hook, a tool that regenerates allowances, an assembly- or namespace-wide suppression, a
-  `<Pending>` justification, `NoWarn`, `WarningsNotAsErrors`, a severity below error, a change to a rule's scope,
+  `<Pending>` justification, `NoWarn`, `WarningsNotAsErrors`, a severity below error (outside the owner's
+  automatically fixed group), a change to a rule's scope,
   or a change to a rule's exemption lists (catalog suffixes, owner attributes) to make a site pass.
 - A new or tightened rule ships at full severity with every existing site fixed or justified in the same work.
 - A ticket whose rule still has findings is not done. If the findings are too many for the change in hand, the
@@ -261,7 +265,7 @@ Agents are judged on this section. The analyzer stops complaining in both column
 | A `ushort` field holding gameplay state | Decide whether the width is load-bearing (every producer bounded, every wrap clamped, no aliasing reads: `docs/cartridge-encoding.md`). If not, store `int` or the domain type and record the decision. If it is, store the countdown type or a named wrapping operation on the owning type. | Change `ushort` to `int` without checking. Add an allowance comment to every field. Rename the file to a catalog suffix. Mark the state class an encoding owner. |
 | A test asserting `0xc000` against a subspeed | Say what the value is: a fixed-point subspeed constructed by its type, or a named expected constant with its unit; a cast like `(SamusEquipmentFlags)0x0004` becomes the flag's name. The test gets more readable, not less. | Write `49152`. Delete the assertion. Move the number into a catalog-named file beside the test. Wrap the suite in an owner attribute. |
 | `switch (roomPointer) { case 0x91f8: … }` inside a catalog-named file | This is dispatch on a cartridge address in functional code, hidden by its filename. The rooms get semantic identities; the selection logic moves to a non-catalog type and switches on those. | Leave it: the analyzer does not fire on catalog-named files. |
-| A `[Flags]`-to-word cast inside the one `ToNativeWord` codec | This is the encoding boundary. The codec type is marked the owner of that encoding, with the reason on its summary, because it really is the single place the conversion happens. | Mark every type that casts a flag. Rewrite the codec to avoid the cast. |
+| A `[Flags]`-to-word cast inside the one `ToWord` codec | This is the encoding boundary. The codec type is marked the owner of that encoding, with the reason on its summary, because it really is the single place the conversion happens. | Mark every type that casts a flag. Rewrite the codec to avoid the cast. |
 | A species identity tested in a shared catalog | Give the species an interface for the capability being asked, implement it on the entity, and ask the bound entity. | Move the test into the species folder unchanged. Add a catalog wrapper. |
 | A bus interface parameter in a gameplay phase | Find what the phase reads through the bus, give that state an owner, pass the owner or a narrow service. | Add a boundary attribute to the class. |
 | A countdown written as a wrapping decrement and a sign-bit mask | The field becomes the countdown type; the site decrements and acts on the step's outcome. | Write `t--` on an `int` and `if (t < 0)`, changing the wrap. Add an allowance. |
@@ -315,7 +319,8 @@ incomplete.
 Count with the census (`tools/sme-census`, see `docs/analyzer-cleanup.md` for the invocation) and work from its
 output. A project is clean when the census says so, not when the build passes.
 
-**Never touch the enforcement to clear a finding.** The analyzer sources, `.editorconfig` severities,
+**Never touch the enforcement to clear a finding.** Only the owner moves a rule into the automatically fixed group.
+The analyzer sources, `.editorconfig` severities,
 `Directory.Build.targets`, `module-map.json`, the catalog-suffix list in the encoding scanner, and the set of
 boundary and owner attributes are not cleanup surfaces. A genuine analyzer bug (a false positive the rule's own
 documentation says should not fire) is fixed in the analyzer **with a verification case in

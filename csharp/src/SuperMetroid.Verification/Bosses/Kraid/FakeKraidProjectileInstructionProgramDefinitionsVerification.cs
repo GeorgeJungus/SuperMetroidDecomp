@@ -1,4 +1,4 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using static SuperMetroid.Verification.Bosses.Kraid.FakeKraidProjectileProgramMappingsVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Bosses.Kraid;
@@ -28,7 +28,7 @@ internal static class FakeKraidProjectileInstructionProgramDefinitionsVerificati
     /// and the shared shot reaction still deletes it. No production step reads the lists from ROM.
     /// </summary>
     internal static void VerifyFakeKraidProjectileInstructionProgramDefinitions(
-        SuperMetroidAddressSpace rom)
+        CartridgeImportAddressSpace rom)
     {
         Suite(nameof(VerifyFakeKraidProjectileMechanicsMapping), () => VerifyFakeKraidProjectileMechanicsMapping(rom));
         Suite(nameof(VerifyFakeKraidProjectilePresentationAddresses), () => VerifyFakeKraidProjectilePresentationAddresses());
@@ -39,55 +39,64 @@ internal static class FakeKraidProjectileInstructionProgramDefinitionsVerificati
             .ObserveWords(EnemyProjectileCodePointers.BankBase,
                 FakeKraidProjectileInstructionProgramDefinitionsTooling.PresentationWordCount,
                 FakeKraidProjectileInstructionProgramDefinitionsTooling.PresentationWordAddress);
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
 
-        var source = new RoomEnemySlot(0, EnemySlotFixtures.Registry)
-        {
-            Position = FixedPosition<RoomPixels>.FromWhole(new(128, 112)),
-            VramTilesIndex = 0x0200,
-            PaletteIndex = 0x0c00,
-        };
+        RoomEnemyPlace source = enemies.Places.InUpdateOrder[0];
+        source.Position = FixedPosition<RoomPixels>.FromWhole(new(128, 112));
+        source.Shading = SuperMetroid.Core.Enemies.Drawing.EnemyShades.FrozenLook;
         var state = new FakeKraidEnemyState();
 
-        AssertTrue(enemies.FakeKraidBehavior.SpawnFakeKraidSpit(source, 12, new EightEightVector<RoomPixels>(0x0180, -0x0200)),
-            "real Fake Kraid spit producer allocates its projectile");
-        state.FacingDelta = -4;
-        AssertTrue(enemies.FakeKraidBehavior.SpawnFakeKraidSpike(source, state, 0),
+        enemies.FakeKraidBehavior.SpawnFakeKraidSpit(source.BoundFor(EnemyDefinitionId.FakeKraid), source, 12, new PixelVelocity<RoomPixels>(SignedEightEight.FromTwoHundredFiftySixthsOfPixel(384), SignedEightEight.FromTwoHundredFiftySixthsOfPixel(-512)));
+        AssertTrue(enemies.Projectiles.EnemyProjectiles.Any(item => item.IsActive && item.Kind == RoomEnemyProjectileKind.FakeKraidSpit),
+            "real Fake Kraid spit producer allocates its projectile in the enemy projectile pool");
+        state.Facing = HorizontalDirection.Left;
+        AssertTrue(enemies.FakeKraidBehavior.SpawnFakeKraidSpike(source.HeldOccupant(), source, state, FakeKraidSpikeRow.Top),
             "real Fake Kraid left-spike producer allocates its projectile");
-        state.FacingDelta = 4;
-        AssertTrue(enemies.FakeKraidBehavior.SpawnFakeKraidSpike(source, state, 1),
+        state.Facing = HorizontalDirection.Right;
+        AssertTrue(enemies.FakeKraidBehavior.SpawnFakeKraidSpike(source.HeldOccupant(), source, state, FakeKraidSpikeRow.Middle),
             "real Fake Kraid right-spike producer allocates its projectile");
 
         var cases = new[]
         {
             new FakeKraidProjectileInstructionProgramDefinitionsCase(Kind:RoomEnemyProjectileKind.FakeKraidSpit, Pose:FakeKraidProjectilePose.Spit,
 List:FakeKraidProjectileInstructionProgramToolingDefinitions.Spit),
-            new FakeKraidProjectileInstructionProgramDefinitionsCase(Kind:RoomEnemyProjectileKind.FakeKraidSpikeLeft, Pose:FakeKraidProjectilePose.SpikeLeft,
+            new FakeKraidProjectileInstructionProgramDefinitionsCase(Kind:RoomEnemyProjectileKind.FakeKraidSpike, Pose:FakeKraidProjectilePose.SpikeLeft,
 List:FakeKraidProjectileInstructionProgramDefinitionsConstants.SpikeLeft),
-            new FakeKraidProjectileInstructionProgramDefinitionsCase(Kind:RoomEnemyProjectileKind.FakeKraidSpikeRight, Pose:FakeKraidProjectilePose.SpikeRight,
+            new FakeKraidProjectileInstructionProgramDefinitionsCase(Kind:RoomEnemyProjectileKind.FakeKraidSpike, Pose:FakeKraidProjectilePose.SpikeRight,
 List:FakeKraidProjectileInstructionProgramDefinitionsConstants.SpikeRight),
         };
 
+        var restingSamus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork());
         foreach (var testCase in cases)
         {
-            RoomEnemyProjectileSlot projectile = enemies.Projectiles.EnemyProjectiles.Single(
-                candidate => candidate.Kind == testCase.Kind);
-            AssertTrue(projectile.Animation is FakeKraidProjectileAnimation animation && animation.Pose == testCase.Pose,
-                $"{testCase.Kind} plays its typed pose program");
+            // Both spikes are one kind, their poses their way (#2278).
+            EnemyProjectile projectile = enemies.Projectiles.EnemyProjectiles.Single(
+                candidate => candidate.Kind == testCase.Kind && candidate.Animation is FakeKraidProjectileAnimation animation && animation.Pose == testCase.Pose);
             AssertTrue(projectile.Animation is not null, $"{testCase.Kind} runs no native list");
 
             RunForcedTick(projectile);
             ushort operand = unchecked((ushort)(testCase.List + 2));
             AssertEqual(operand, projectile.PresentationOperandAddress, $"{testCase.Kind} shows its native pose operand");
-            AssertEqual(ReadFakeKraidProjectileInstructionWord(rom, testCase.List), projectile.InstructionTimer.RawValue,
-                $"{testCase.Kind} pose lasts the native duration");
+            // The pose is held for good (#1627): its timer rests apart from the native list's longest frame.
+            AssertTrue(SuperMetroid.Verification.Enemies.NativeEnemyProjectileParity.RestsOnHeldFrame(
+                    ReadFakeKraidProjectileInstructionWord(rom, testCase.List), projectile.FrameHold),
+                $"{testCase.Kind} holds its pose where the native list shows its longest frame");
 
             RunForcedTick(projectile);
             AssertEqual((ushort)NativeEnemyProjectileInstruction.Sleep, ReadFakeKraidProjectileInstructionWord(rom, unchecked((ushort)(testCase.List + 4))),
                 $"{testCase.Kind} native list sleeps after its pose");
-            AssertEqual((ushort)0, projectile.InstructionTimer.RawValue,
+            AssertEqual((ushort)0, projectile.FrameHold.RawValue,
                 $"{testCase.Kind} held pose leaves the timer stopped, as the native sleep does");
             AssertEqual(operand, projectile.PresentationOperandAddress, $"{testCase.Kind} held pose keeps showing");
+
+            // The rest stops the hold (#2380): later passes count nothing, where a hold left at zero would wrap and run out
+            // again a countdown's whole range later, until the shot reaction below starts another animation.
+            AssertTrue(projectile.IsFrameHoldStopped, $"{testCase.Kind} held pose stops its hold");
+            for (int pass = 0; pass < 2; pass++)
+                enemies.Projectiles.AdvanceEnemyProjectileAnimations(projectile, restingSamus, Position16<RoomPixels>.Zero, shortCounter: SuperMetroid.Core.Compatibility.ShortFrameCount.Zero);
+            AssertTrue(projectile.IsFrameHoldStopped && projectile.FrameHold.IsZero,
+                $"{testCase.Kind} held pose's hold counts nothing on later passes");
+            AssertEqual(operand, projectile.PresentationOperandAddress, $"{testCase.Kind} held pose still shows on later passes");
 
             projectile.StartAnimation(EnemyProjectileDeleteAnimation.Instance);
             RunForcedTick(projectile);
@@ -105,19 +114,18 @@ List:FakeKraidProjectileInstructionProgramDefinitionsConstants.SpikeRight),
             "for the native duration, hold where the lists sleep, and delete on the shared shot reaction without " +
             "instruction ROM reads.");
 
-        void RunForcedTick(RoomEnemyProjectileSlot projectile)
+        void RunForcedTick(EnemyProjectile projectile)
         {
-            projectile.InstructionTimer = NativeCountdown.Start(1);
-            enemies.Projectiles.ProcessEnemyProjectileInstructions(projectile, new SamusState(), Position16<RoomPixels>.Zero);
+            projectile.FrameHold = WrappingCountdown.Start(1);
+            enemies.Projectiles.AdvanceEnemyProjectileAnimations(projectile, new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()), Position16<RoomPixels>.Zero, shortCounter: SuperMetroid.Core.Compatibility.ShortFrameCount.Zero);
         }
     }
 
     /// <summary>Reads one bank-$86 projectile program word from the retail ROM as an exact verification oracle.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for fake Kraid projectile instruction words")]
     internal static ushort ReadFakeKraidProjectileInstructionWord(
-        SuperMetroidAddressSpace source,
+        CartridgeImportAddressSpace source,
         ushort address) =>
-        CartridgeImportSource.Require(source).ReadCartridgeWordFixedBank(EnemyProjectileCodePointers.BankBase | address);
+        source.ReadCartridgeWordFixedBank(EnemyProjectileCodePointers.BankBase | address);
 
     /// <summary>Runs the Fake Kraid projectile program command and returns its suite status.</summary>
     [VerificationCommand("--fake-kraid-projectile-instruction-mechanics")]

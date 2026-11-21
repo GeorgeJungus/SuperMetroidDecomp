@@ -3,136 +3,84 @@ using static SuperMetroid.Verification.Harness.RepositoryInputsVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using System.Text;
 using System.Text.Json.Nodes;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Areas.Escape;
+using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.Areas.Escape;
-using SuperMetroid.Core.Frontend.Map.Artwork;
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.AssetExtraction;
 namespace SuperMetroid.Verification.Areas.Escape.Artwork;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Escape;
 using SuperMetroid.Core.Escape.Artwork;
 
-/// <summary>Checks editable Ceres and Zebes escape typewriter text through installed VRAM writes and state rebinding.</summary>
+/// <summary>Checks the installed Ceres and Zebes escape typewriter text through VRAM writes, debugger restore and glyph validation.</summary>
 internal static class EscapeTypewriterPresentationVerification
 {
-    /// <summary>Runs extracted programs to completion and checks live edits, debugger restore, and invalid glyph rejection.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native VRAM words")]
+    /// <summary>Runs extracted programs to completion and checks debugger restore and invalid glyph rejection.</summary>
     internal static void VerifyEscapeTypewriterPresentation(string romPath)
     {
         ISnesAddressSpace bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
         byte[] extracted = SuperMetroid.AssetExtraction.Areas.Escape.EscapeTypewriterExtractor.Extract(bus);
-        EscapeTypewriterPresentation presentation = EscapeTypewriterPresentation.Load(
+        EscapeTypewriterPresentation presentation = EscapeTypewriterPresentationFile.Load(
             new MemoryStream(extracted, writable: false));
 
         int comparedFrames = 0;
-        foreach (EscapeTypewriterProgramId id in new[]
-            { EscapeTypewriterProgramId.Ceres, EscapeTypewriterProgramId.Zebes })
+        foreach (EscapeTypewriterMessageId id in new[]
+            { EscapeTypewriterMessageId.Ceres, EscapeTypewriterMessageId.Zebes })
         {
-            EscapeTypewriterProgram program = presentation.Get(id);
-            ushort tileBase = id == EscapeTypewriterProgramId.Ceres ? (ushort)0x3582 :
-                EscapeTypewriterRomData.ZebesTileBase;
+            EscapeTypewriterMessage program = presentation.Get(id);
             // The installed program runs to completion without any cartridge text read;
             // extraction copied its stream from the ROM at program.SourceAddress.
-            var installed = new EscapeTypewriterState(program, tileBase);
-            var installedVram = new SnesVram();
+            var installed = new EscapeTypewriterState(program);
+            int glyphs = 0;
             for (int frame = 0; ; frame++)
             {
                 if (frame == 2048) throw new InvalidOperationException($"{id} typewriter did not terminate.");
                 comparedFrames++;
-                if (installed.StepInto(installedVram)) break;
+                EscapeTypewriterStep step = installed.Step();
+                if (step is EscapeTypewriterStep.Typed) glyphs++;
+                if (step is EscapeTypewriterStep.Complete) break;
             }
-            AssertTrue(installed.GlyphsWritten > 0, $"{id} installed typewriter writes its glyphs");
+            AssertTrue(glyphs > 0, $"{id} installed typewriter writes its glyphs");
         }
 
-        JsonObject editedDocument = RequiredJson.Parse(extracted).AsObject();
-        JsonObject zebes = editedDocument.Required("programs").Required(EscapeTypewriterProgramId.Zebes.ToString()).AsObject();
-        zebes.Required("lines").Required(0)["text"] = "TEST!";
-        byte[] editedBytes = Encoding.UTF8.GetBytes(editedDocument.ToJsonString(ArtworkJson.Options));
-        EscapeTypewriterPresentation edited = EscapeTypewriterPresentation.Load(
-            new MemoryStream(editedBytes, writable: false));
-        var editedState = new EscapeTypewriterState(
-            edited.Get(EscapeTypewriterProgramId.Zebes), EscapeTypewriterRomData.ZebesTileBase);
-        var editedVram = new SnesVram();
-        editedState.StepInto(editedVram);
-        editedState.StepInto(editedVram);
-        AssertEqual((ushort)(EscapeTypewriterRomData.ZebesTileBase + 'E' - 'A'),
-            editedVram.ReadWord(0x4906), "edited UTF-8 escape text reaches live VRAM");
-
-        var rebound = new EscapeTypewriterState(
-            presentation.Get(EscapeTypewriterProgramId.Zebes), EscapeTypewriterRomData.ZebesTileBase);
-        var reboundVram = new SnesVram();
-        rebound.StepInto(reboundVram);
-        rebound.BindProgram(edited.Get(EscapeTypewriterProgramId.Zebes));
-        rebound.StepInto(reboundVram);
-        AssertEqual((ushort)(EscapeTypewriterRomData.ZebesTileBase + 'E' - 'A'),
-            reboundVram.ReadWord(0x4906), "active escape typewriter accepts current replacement content");
-
         var saved = new EscapeTypewriterState(
-            presentation.Get(EscapeTypewriterProgramId.Zebes), EscapeTypewriterRomData.ZebesTileBase);
+            presentation.Get(EscapeTypewriterMessageId.Zebes));
         var savedVram = new SnesVram();
         saved.StepInto(savedVram);
-        using var snapshot = new MemoryStream();
-        SuperMetroid.Diagnostics.SaveStates.DebuggerObjectGraphSerializer.Serialize(snapshot, saved);
-        snapshot.Position = 0;
-        var restored = SuperMetroid.Diagnostics.SaveStates.DebuggerObjectGraphSerializer
-            .Deserialize<EscapeTypewriterState>(snapshot);
-        AssertEqual(EscapeTypewriterProgramId.Zebes, restored.ProgramId,
+        // A debugger state names the bound warning text by its path in the installed presentation.
+        var restored = GraphDigestVerification.RoundTrip(saved, presentation);
+        AssertEqual(EscapeTypewriterMessageId.Zebes, restored.MessageId,
             "debugger state retains compiled escape program identity");
-        AssertThrows<InvalidOperationException>(() =>
-            restored.StepInto(new SnesVram()),
-            "restored escape text fails loudly until host content is rebound");
-        restored.BindProgram(presentation.Get(EscapeTypewriterProgramId.Zebes));
         restored.StepInto(savedVram);
-        AssertEqual((ushort)(EscapeTypewriterRomData.ZebesTileBase + 'I' - 'A'),
-            savedVram.ReadWord(0x4906), "restored escape text resumes at its saved character");
+        AssertEqual((ushort)(EscapeTypewriterTileDefinitions.ZebesTileBase.PackedWord + 'I' - 'A'),
+            savedVram.ReadWord(0x106), "restored escape text resumes at its saved character");
 
-        byte[] malformed = Encoding.UTF8.GetBytes(
-            editedDocument.ToJsonString(ArtworkJson.Options).Replace("TEST!", "test!"));
-        AssertThrows<InvalidDataException>(() => EscapeTypewriterPresentation.Load(
+        JsonObject malformedDocument = RequiredJson.Parse(extracted).AsObject();
+        malformedDocument.Required("messages").Required(EscapeTypewriterMessageId.Zebes.ToString())
+            .Required("lines").Required(0)["text"] = "test!";
+        byte[] malformed = Encoding.UTF8.GetBytes(malformedDocument.ToJsonString(ArtworkJson.Options));
+        AssertThrows<InvalidDataException>(() => EscapeTypewriterPresentationFile.Load(
             new MemoryStream(malformed, writable: false)),
             "escape typewriter rejects glyphs absent from the documented font mapping");
 
         Console.WriteLine(
-            $"Escape typewriter: Ceres/Zebes extraction and {comparedFrames} stock frames match with installed ROM reads forbidden; UTF-8 edits, active rebind and strict glyph validation pass.");
+            $"Escape typewriter: Ceres/Zebes extraction and {comparedFrames} stock frames match with installed ROM reads forbidden; debugger restore and strict glyph validation pass.");
     }
 
-    /// <summary>Checks deterministic stock extraction and that a catalog override changes rendered text and content identity.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native VRAM words")]
+    /// <summary>Checks that the installed escape typewriter is the deterministic cartridge extraction.</summary>
     internal static void VerifyEscapeTypewriterAssets(
         ISnesAddressSpace bus,
-        string stockDirectory,
-        string overrideDirectory,
-        AreaMapPresentationCatalog stockCatalog)
+        string stockDirectory)
     {
         byte[] deterministic = SuperMetroid.AssetExtraction.Areas.Escape.EscapeTypewriterExtractor.Extract(bus);
         AssertTrue(deterministic.SequenceEqual(File.ReadAllBytes(
-            Path.Combine(stockDirectory, EscapeTypewriterDefinitions.FileName))),
+            Path.Combine(stockDirectory, EscapeTypewriterDocumentDefinitions.FileName))),
             "installed escape typewriter is the deterministic cartridge extraction");
 
-        Directory.CreateDirectory(overrideDirectory);
-        JsonObject document = RequiredJson.Parse(deterministic).AsObject();
-        document.Required("programs").Required(EscapeTypewriterProgramId.Zebes.ToString()).Required("lines").Required(0)["text"] =
-            "TEST!";
-        string replacement = Path.Combine(overrideDirectory, EscapeTypewriterDefinitions.FileName);
-        File.WriteAllText(replacement, document.ToJsonString(ArtworkJson.Options));
-        AreaMapPresentationCatalog edited = AreaMapPresentationCatalog.Load(stockDirectory, overrideDirectory);
-        var state = new EscapeTypewriterState(
-            edited.EscapeTypewriter.Get(EscapeTypewriterProgramId.Zebes),
-            EscapeTypewriterRomData.ZebesTileBase);
-        var vram = new SnesVram();
-        state.StepInto(vram);
-        state.StepInto(vram);
-        AssertEqual((ushort)(EscapeTypewriterRomData.ZebesTileBase + 'E' - 'A'),
-            vram.ReadWord(0x4906), "catalog override changes installed escape text");
-        AssertTrue(stockCatalog.ContentIdentity != edited.ContentIdentity,
-            "escape text override changes catalog content identity");
-
-        File.WriteAllText(replacement, "{ broken escape text");
-        AssertThrows<InvalidDataException>(() =>
-            AreaMapPresentationCatalog.Load(stockDirectory, overrideDirectory),
-            "corrupt escape text override fails loudly");
         Console.WriteLine(
-            "Escape typewriter catalog: deterministic stock, override selection/identity and corruption failure pass.");
+            "Escape typewriter catalog: deterministic stock passes.");
     }
 
     /// <summary>Runs the focused escape typewriter comparison against the repository ROM.</summary>

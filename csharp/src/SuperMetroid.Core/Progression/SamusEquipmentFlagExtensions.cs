@@ -1,35 +1,27 @@
 namespace SuperMetroid.Core.Progression;
 
-/// <summary>
-/// Queries over Samus's equipment and beam flags. Their conversion to the native word is
-/// <see cref="SamusEquipmentWordCodec"/>'s alone.
-/// </summary>
+/// <summary>Queries over Samus's equipment and beam flags.</summary>
 public static class SamusEquipmentFlagExtensions
 {
-    /// <summary>Tests whether an item set contains at least one requested equipment bit.</summary>
+    /// <summary>Tests whether an item set contains at least one requested equipment flag.</summary>
     /// <param name="items">Collected or equipped items.</param>
-    /// <param name="flags">One or more item bits to test.</param>
-    /// <returns><see langword="true"/> when the two sets share any set bit.</returns>
-    public static bool HasAny(this SamusEquipmentFlags items, SamusEquipmentFlags flags) => (items & flags) != 0;
+    /// <param name="flags">One or more items to test.</param>
+    /// <returns><see langword="true"/> when the two sets hold an item in common.</returns>
+    public static bool HasAny(this SamusEquipmentFlags items, SamusEquipmentFlags flags) => (items & flags) != SamusEquipmentFlags.None;
 
     /// <summary>Tests whether a beam set contains at least one requested beam component.</summary>
     /// <param name="beams">Collected or equipped beams.</param>
-    /// <param name="flags">One or more beam bits to test.</param>
-    /// <returns><see langword="true"/> when the two sets share any set bit.</returns>
-    public static bool HasAny(this SamusBeamFlags beams, SamusBeamFlags flags) => (beams & flags) != 0;
+    /// <param name="flags">One or more beams to test.</param>
+    /// <returns><see langword="true"/> when the two sets hold a beam component in common.</returns>
+    public static bool HasAny(this SamusBeamFlags beams, SamusBeamFlags flags) => (beams & flags) != SamusBeamFlags.None;
 
-    /// <summary>
-    /// Resolves the byte offset used by every native suit-palette pointer table. Gravity
-    /// wins when both suit bits are set, exactly matching the cartridge's branch order;
-    /// this is an ordinary three-way discriminator, not another flag set.
-    /// </summary>
-    public static ushort GetSuitPaletteTableOffset(this SamusEquipmentFlags equippedItems)
-    {
-        if (equippedItems.HasAny(SamusEquipmentFlags.GravitySuit))
-            return 4;
+    /// <summary>How many items the set holds.</summary>
+    /// <param name="items">Collected or equipped items.</param>
+    public static int Count(this SamusEquipmentFlags items) =>
+        Enum.GetValues<SamusEquipmentFlags>().Count(item => item != SamusEquipmentFlags.None && items.HasAny(item));
 
-        return equippedItems.HasAny(SamusEquipmentFlags.VariaSuit)
-            ? (ushort)2
-            : (ushort)0;
-    }
+    /// <summary>How many beam components and beam upgrades the set holds.</summary>
+    /// <param name="beams">Collected or equipped beams.</param>
+    public static int Count(this SamusBeamFlags beams) =>
+        Enum.GetValues<SamusBeamFlags>().Count(beam => beam != SamusBeamFlags.None && beams.HasAny(beam));
 }

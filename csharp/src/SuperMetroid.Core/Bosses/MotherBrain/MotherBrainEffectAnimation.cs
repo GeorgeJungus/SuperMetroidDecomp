@@ -1,17 +1,14 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Projectiles;
 
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
 /// <summary>Mother Brain effect's typed animation.</summary>
-internal sealed class MotherBrainEffectAnimation(MotherBrainEffectProgram program)
-    : EnemyProjectileProgramAnimation<MotherBrainEffectProgram, MotherBrainEffectFrame, MotherBrainEffectCue>(program)
+/// <param name="owner">The family's cue owner, which carries out the events the animation raises (#2571).</param>
+/// <param name="segment">Where the animation starts.</param>
+internal sealed class MotherBrainEffectAnimation(IEnemyProjectileCues<MotherBrainEffectCue> owner, MotherBrainEffectSegment segment)
+    : EnemyProjectileFrameAnimation<MotherBrainEffectSegment, MotherBrainEffectCue>(segment, MotherBrainEffectAnimations.StartingAt[segment], EnemyProjectileCueRunner<MotherBrainEffectSegment, MotherBrainEffectCue>.By(owner))
 {
     /// <inheritdoc/>
-    private protected override AnimationProgramSet<MotherBrainEffectProgram, MotherBrainEffectFrame, MotherBrainEffectCue> Programs => MotherBrainEffectAnimations.Programs;
-
-    /// <inheritdoc/>
-    private protected override EnemyProjectileFrameId Present(MotherBrainEffectFrame frame) =>
-        MotherBrainEffectFrameDefinitions.ShownProjectileFrames[frame];
+    private protected override AnimationSegments<MotherBrainEffectSegment, EnemyProjectileFrameId, MotherBrainEffectCue> Segments => MotherBrainEffectAnimations.Segments;
 }

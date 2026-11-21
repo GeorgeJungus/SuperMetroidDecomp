@@ -1,73 +1,71 @@
-using P = SuperMetroid.Core.Enemies.Powamp.PowampProgram;
-using SuperMetroid.Core.Enemies.Powamp.Artwork;
-using SuperMetroid.Core.Programs;
+using P = SuperMetroid.Core.Enemies.Powamp.PowampSegment;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Powamp;
 
 /// <summary>
-/// Powamp's body pulses and balloon inflate and sink animations as typed programs (#641), in place of their bank-$A8 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="PowampFrame"/> pose and its lists use no owner callbacks.
+/// Powamp's body pulses and balloon inflate and sink animations (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and no beat raises a cue for its owner.
 /// </summary>
 internal static class PowampAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<PowampProgram, PowampFrame, NoAnimationCue> Programs { get; } = new(
-        new Dictionary<PowampProgram, AnimationProgramStep<PowampProgram, PowampFrame, NoAnimationCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<PowampSegment, EnemyFrameId, NoAnimationCue> Segments { get; } = new(
+        new Dictionary<PowampSegment, AnimationBeat<EnemyFrameId, NoAnimationCue>[]>
     {
         [P.BodyFast] =
         [
-            Show(0, 5),
-            Show(1, 5),
-            Show(2, 5),
-            GoTo(P.BodyFast),
+            Show(EnemyFrameId.PowampBodyTailLeft, 5),
+            Show(EnemyFrameId.PowampBodyTailDown, 5),
+            Show(EnemyFrameId.PowampBodyTailRight, 5),
         ],
         [P.BodySlow] =
         [
-            Show(0, 9),
-            Show(1, 9),
-            Show(2, 9),
-            GoTo(P.BodySlow),
+            Show(EnemyFrameId.PowampBodyTailLeft, 9),
+            Show(EnemyFrameId.PowampBodyTailDown, 9),
+            Show(EnemyFrameId.PowampBodyTailRight, 9),
         ],
-        [P.BalloonInflate0] =
+        [P.BalloonInflatingFromDeflated] =
         [
-            Show(3, 1),
-            FallInto(P.BalloonInflate1),
+            Show(EnemyFrameId.PowampBalloonSmall, 1),
         ],
-        [P.BalloonInflate1] =
+        [P.BalloonInflatingFromHalfway] =
         [
-            Show(4, 6),
-            Show(5, 160),
-            Hold,
+            Show(EnemyFrameId.PowampBalloonHalfInflated, 6),
+            Hold(EnemyFrameId.PowampBalloonInflated),
         ],
         [P.BalloonStartSinking] =
         [
-            Show(5, 1),
-            Show(4, 6),
-            FallInto(P.BalloonDeflated),
+            Show(EnemyFrameId.PowampBalloonInflated, 1),
+            Show(EnemyFrameId.PowampBalloonHalfInflated, 6),
         ],
         [P.BalloonDeflated] =
         [
-            Show(3, 160),
-            Hold,
+            Hold(EnemyFrameId.PowampBalloonSmall),
         ],
     });
 
-    /// <summary>The spritemaps <paramref name="programs"/> show, in authored order with repeats.</summary>
-    internal static IEnumerable<ushort> Spritemaps(params PowampProgram[] programs) =>
-        programs.SelectMany(program => Programs.Steps(program))
-            .OfType<AnimationProgramStep<P, PowampFrame, NoAnimationCue>.ShowStep>()
-            .Select(step => PowampFrameDefinitions.Spritemap(step.Frame));
+    /// <summary>
+    /// The animation that starts at each segment an owner can start or restart at. An inflated or deflated balloon rests on
+    /// its picture until its body starts its next inflate or sink (#2439); nothing waits on the rest's length.
+    /// </summary>
+    private static Dictionary<PowampSegment, Animation<PowampSegment>> StartingAt { get; } = new Dictionary<PowampSegment, Animation<PowampSegment>>
+    {
+        [P.BodyFast] = Animation<PowampSegment>.Looping([Segments.Whole(P.BodyFast)]),
+        [P.BodySlow] = Animation<PowampSegment>.Looping([Segments.Whole(P.BodySlow)]),
+        [P.BalloonInflatingFromDeflated] = new([Segments.Whole(P.BalloonInflatingFromDeflated), Segments.Whole(P.BalloonInflatingFromHalfway)], AnimationEnd.Holds),
+        [P.BalloonInflatingFromHalfway] = new([Segments.Whole(P.BalloonInflatingFromHalfway)], AnimationEnd.Holds),
+        [P.BalloonStartSinking] = new([Segments.Whole(P.BalloonStartSinking), Segments.Whole(P.BalloonDeflated)], AnimationEnd.Holds),
+        [P.BalloonDeflated] = new([Segments.Whole(P.BalloonDeflated)], AnimationEnd.Holds),
+    };
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<PowampProgram, PowampFrame, NoAnimationCue> Show(int pose, int duration) => AnimationProgramStep<PowampProgram, PowampFrame, NoAnimationCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<PowampSegment> StartingWith(PowampSegment segment) => StartingAt[segment];
 
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<PowampProgram, PowampFrame, NoAnimationCue> GoTo(PowampProgram program) => AnimationProgramStep<PowampProgram, PowampFrame, NoAnimationCue>.GoTo(program);
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, NoAnimationCue>.Frame(frame, duration);
 
-    /// <summary>Runs on into <paramref name="program"/>, authored next.</summary>
-    private static AnimationProgramStep<PowampProgram, PowampFrame, NoAnimationCue> FallInto(PowampProgram program) => AnimationProgramStep<PowampProgram, PowampFrame, NoAnimationCue>.FallInto(program);
-
-    /// <summary>Holds the last frame, as the native sleep does.</summary>
-    private static AnimationProgramStep<PowampProgram, PowampFrame, NoAnimationCue> Hold => AnimationProgramStep<PowampProgram, PowampFrame, NoAnimationCue>.Hold;
-
+    /// <summary>Shows <paramref name="frame"/> for good: a still picture rests on it until its owner plays another.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue> Hold(EnemyFrameId frame) => new AnimationBeat<EnemyFrameId, NoAnimationCue>.HeldFrame(frame);
 }

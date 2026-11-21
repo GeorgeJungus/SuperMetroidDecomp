@@ -1,14 +1,15 @@
-using SuperMetroid.Core;
+using SuperMetroid.AssetExtraction.Video;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core;
 using SuperMetroid.Core.Bosses.Phantoon;
-using SuperMetroid.Core.Bosses.Phantoon.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.AssetExtraction.Bosses.Phantoon.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Bosses;
 
 /// <summary>Extracts Phantoon's health, fade-out, and ship-power RGB5 targets.</summary>
-[CpuBusBoundary("codec: ROM Phantoon health, fade-out and ship-power colors → PhantoonColorCatalog")]
 public static class PhantoonColorExtractor
 {
     /// <summary>Reads all Phantoon health bands, fade-out colors, and ship-power targets, rejects high-bit colors, and serializes their RGB5 components.</summary>
@@ -17,19 +18,19 @@ public static class PhantoonColorExtractor
     public static byte[] Extract(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        var bands = new PaletteRgb5[PhantoonColorRomData.HealthBandCount][];
-        for (int band = 0; band < bands.Length; band++)
-            bands[band] = Read(PhantoonColorRomData.HealthBandsSource +
-                band * PhantoonColorRomData.HealthBandColorCount * sizeof(ushort),
-                PhantoonColorRomData.HealthBandColorCount);
-        return PhantoonColorCatalog.Write(new PhantoonColorDocument
+        return PhantoonColorFile.Write(new PhantoonColorDocument
         {
             Version = PhantoonColorFormat.Version,
-            HealthBands = bands,
-            FadeOut = Read(PhantoonColorRomData.FadeOutSource,
-                PhantoonColorRomData.FadeOutCount),
-            PowerOn = Read(PhantoonColorRomData.PowerOnSource,
-                PhantoonColorRomData.PowerOnCount),
+            HealthBands = PhantoonHealthBandDefinitions.HighestFirst.ToDictionary(band => band.Key,
+                band => Read(PhantoonSourceDefinitions.HealthBandColors +
+                    PhantoonSourceDefinitions.HealthBandPalettes[band] * PhantoonColorFormat.HealthBandColorCount * sizeof(ushort),
+                    PhantoonColorFormat.HealthBandColorCount), StringComparer.Ordinal),
+            FadeOut = Read(PhantoonSourceDefinitions.FadeOutColors,
+                PhantoonColorFormat.FadeOutCount),
+            PowerOn = PhantoonColorFormat.PoweredPartKeys.ToDictionary(part => part.Value,
+                part => Read(PhantoonSourceDefinitions.PowerOnColors +
+                    PhantoonSourceDefinitions.PowerOnGroups[part.Key] * PhantoonColorFormat.PoweredPartColourCount * sizeof(ushort),
+                    PhantoonColorFormat.PoweredPartColourCount), StringComparer.Ordinal),
         });
 
         PaletteRgb5[] Read(int source, int count)
@@ -38,16 +39,11 @@ public static class PhantoonColorExtractor
             for (int color = 0; color < count; color++)
             {
                 int address = source + color * sizeof(ushort);
-                ushort native = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), address);
-                if (!Bgr555.IsColorWord(native))
+                int native = RomDataReader.ReadWordFixedBank(bus, address);
+                if (!RgbColor.IsColorWord(checked((ushort)native)))
                     throw new InvalidDataException(
                         $"Phantoon color ${address:X6} has an unrepresentable high bit.");
-                colors[color] = new PaletteRgb5
-                {
-                    Red = native & 31,
-                    Green = native >> 5 & 31,
-                    Blue = native >> 10 & 31,
-                };
+                colors[color] = PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(native));
             }
             return colors;
         }

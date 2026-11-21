@@ -1,15 +1,17 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.TestSupport.MovieReplay;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Magdollite;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core.World;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Verification.Harness;
 namespace SuperMetroid.Verification.Enemies.Magdollite;
 /// <summary>Checks Magdollite's nine rise/fall phases and overlay offsets.</summary>
 internal static class MagdollitePhaseDefinitionsVerification
 {
     /// <summary>Compares 27 native words and the live head, body, and overlay consumers.</summary>
-    internal static void VerifyMagdollitePhaseDefinitions(SuperMetroidAddressSpace rom)
+    internal static void VerifyMagdollitePhaseDefinitions(CartridgeImportAddressSpace rom)
     {
         const int thresholdTable = 0xa8af55;
         const int instructionTable = 0xa8af67;
@@ -17,100 +19,100 @@ internal static class MagdollitePhaseDefinitionsVerification
 
         for (int phaseIndex = 0; phaseIndex < 9; phaseIndex++)
         {
-            MagdollitePhaseDefinition phase = MagdollitePhaseDefinitions.Phase(phaseIndex);
+            MagdollitePhaseDefinition phase = MagdolliteRiseStage.At(phaseIndex).Phase;
             AssertEqual(ReadMagdolliteWord(rom, thresholdTable + phaseIndex * 2),
                 phase.DistanceThreshold, $"Magdollite threshold {phaseIndex}");
             AssertEqual(ReadMagdolliteWord(rom, instructionTable + phaseIndex * 2),
-                NativeEnemyProgramOracle.EntryOf(MagdolliteNativeListAddresses.Entries, phase.BodyProgram), $"Magdollite body list {phaseIndex}");
+                NativeEnemyAnimationOracle.EntryOf(MagdolliteNativeListAddresses.BodyEntries, phase.BodyAnimation), $"Magdollite body list {phaseIndex}");
             AssertEqual(ReadMagdolliteWord(rom, overlayOffsetTable + phaseIndex * 2),
                 phase.OverlayYOffset, $"Magdollite overlay offset {phaseIndex}");
         }
 
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        Action<RoomEnemySlot, SamusState?> initialize = enemies.MagdolliteBehavior.InitializeMagdollite;
-        Action<RoomEnemySlot, MagdolliteEnemyState, SamusState?> rise = enemies.MagdolliteBehavior.RunMagdolliteBodyRising;
-        Action<RoomEnemySlot, MagdolliteEnemyState> fall = enemies.MagdolliteBehavior.RunMagdolliteBodyFalling;
-        Action<RoomEnemySlot, MagdolliteEnemyState, SamusState?> trackRise = enemies.MagdolliteBehavior.RunMagdolliteOverlayTrackingRise;
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        Action<RoomEnemyPlace, SamusState> initialize = static (place, samus) => place.InitializeAsPlaced(samus);
+        Action<RoomEnemyPlace, MagdolliteBodyState, SamusState> rise = enemies.MagdolliteBehavior.RunMagdolliteBodyRising;
+        Action<RoomEnemyPlace, MagdolliteBodyState> fall = enemies.MagdolliteBehavior.RunMagdolliteBodyFalling;
+        Action<RoomEnemyPlace, MagdolliteOverlayState, SamusState> trackRise = enemies.MagdolliteBehavior.RunMagdolliteOverlayTrackingRise;
 
         for (int index = 0; index < 3; index++)
         {
-            RoomEnemySlot slot = enemies.SlotTable.Slots[index];
-            slot.Bind(EnemyDefinitionId.Magdollite, slot.Definition);
-            slot.SetSpawnParameter1((ushort)index);
-            slot.SetSpawnParameter2(0);
-            slot.Position = slot.Position.WithWhole(new(0x0200, 0x0300));
-            initialize(slot, null);
+            RoomEnemyPlace place = enemies.Places.InUpdateOrder[index];
+            place.SetSpawnParameter1(EnemyDefinitionId.Magdollite, (ushort)index);
+            place.SetSpawnParameter2(EnemyDefinitionId.Magdollite, 0);
+            place.Bind(EnemyDefinitionId.Magdollite, place.KeptDefinition);
+            place.Position = place.Position.WithWhole(new(0x0200, 0x0300));
+            initialize(place, RoomEnemyFrameFixtures.StandaloneSamus());
         }
 
-        RoomEnemySlot head = enemies.SlotTable.Slots[0];
-        RoomEnemySlot body = enemies.SlotTable.Slots[1];
-        RoomEnemySlot overlay = enemies.SlotTable.Slots[2];
-        MagdolliteEnemyState headState = (enemies.MagdolliteStates[0] ?? throw new InvalidOperationException("Verification requires enemies.MagdolliteStates[0]."));
-        MagdolliteEnemyState bodyState = (enemies.MagdolliteStates[1] ?? throw new InvalidOperationException("Verification requires enemies.MagdolliteStates[1]."));
-        MagdolliteEnemyState overlayState = (enemies.MagdolliteStates[2] ?? throw new InvalidOperationException("Verification requires enemies.MagdolliteStates[2]."));
-        headState.DownwardVelocity = SnesSignedSixteenSixteen.Zero;
-        headState.UpwardVelocity = SnesSignedSixteenSixteen.Zero;
+        RoomEnemyPlace head = enemies.Places.InUpdateOrder[0];
+        RoomEnemyPlace body = enemies.Places.InUpdateOrder[1];
+        RoomEnemyPlace overlay = enemies.Places.InUpdateOrder[2];
+        var headState = enemies.MagdolliteStates[0] as MagdolliteHeadState ?? throw new InvalidOperationException("Verification requires enemies.MagdolliteStates[0].");
+        var bodyState = enemies.MagdolliteStates[1] as MagdolliteBodyState ?? throw new InvalidOperationException("Verification requires enemies.MagdolliteStates[1].");
+        var overlayState = enemies.MagdolliteStates[2] as MagdolliteOverlayState ?? throw new InvalidOperationException("Verification requires enemies.MagdolliteStates[2].");
+        // Speed record zero holds the arm where the test puts it (#2474).
+        AssertEqual(SignedSixteenSixteen.Zero, head.HeldOccupant().SpawnSettings<MagdolliteHeadSpawnSettings>().Speed, "Magdollite speed record zero stands still");
 
-        AssertEqual(MagdollitePhaseDefinitions.Phase(0).BodyProgram,
-            bodyState.DesiredProgram, "Magdollite production initial body list");
+        AssertEqual(MagdolliteRiseStage.Setup.Phase.BodyAnimation,
+            bodyState.Playback.PlayingSegment, "Magdollite production initial body list");
 
         for (int phaseIndex = 0; phaseIndex < 9; phaseIndex++)
         {
-            MagdollitePhaseDefinition phase = MagdollitePhaseDefinitions.Phase(phaseIndex);
-            bodyState.BodyReachedApex = false;
-            bodyState.BodyPhase = phaseIndex;
+            MagdollitePhaseDefinition phase = MagdolliteRiseStage.At(phaseIndex).Phase;
+            // The overlay tracks an arm still rising.
+            bodyState.Action = MagdolliteBodyAction.Rising;
+            bodyState.BodyPhase = MagdolliteRiseStage.At(phaseIndex);
             body.Position = body.Position.WithWholeY(0x0300);
-            trackRise(overlay, (overlayState), null);
+            trackRise(overlay, (overlayState), RoomEnemyFrameFixtures.StandaloneSamus());
             AssertEqual(unchecked((ushort)(0x0300 - phase.OverlayYOffset)), overlay.Position.Y.Whole,
                 $"Magdollite production overlay Y {phaseIndex}");
 
-            bodyState.Function = MagdolliteEnemyFunction.BodyRising;
-            bodyState.BodyReachedApex = false;
-            bodyState.BodyPhase = phaseIndex;
-            bodyState.RiseDisplacement = new(0, phaseIndex < 8
+            bodyState.Action = MagdolliteBodyAction.Rising;
+            bodyState.BodyPhase = MagdolliteRiseStage.At(phaseIndex);
+            bodyState.RiseDisplacementY = (phaseIndex < 8
                 ? checked((short)-phase.DistanceThreshold)
                 : (short)0);
             body.Position = body.Position.WithWholeY(0x0300);
-            rise(body, bodyState, null);
+            rise(body, bodyState, RoomEnemyFrameFixtures.StandaloneSamus());
             if (phase.DistanceThreshold >= MagdollitePhaseDefinitions.MaximumRise && phaseIndex < 8)
             {
                 // Reaching the maximum rise compares against the slot-one overread $20AF
                 // instead (see --magdollite-apex-threshold), which holds this phase.
-                AssertEqual(phaseIndex, bodyState.BodyPhase,
+                AssertEqual(MagdolliteRiseStage.At(phaseIndex), bodyState.BodyPhase,
                     $"Magdollite production apex phase {phaseIndex}");
             }
             else if (phaseIndex < 8)
             {
-                MagdollitePhaseDefinition next = MagdollitePhaseDefinitions.Phase(phaseIndex + 1);
-                AssertEqual(phaseIndex + 1, bodyState.BodyPhase,
+                MagdollitePhaseDefinition next = MagdolliteRiseStage.At(phaseIndex + 1).Phase;
+                AssertEqual(MagdolliteRiseStage.At(phaseIndex + 1), bodyState.BodyPhase,
                     $"Magdollite production rise phase {phaseIndex}");
-                AssertEqual(next.BodyProgram, bodyState.DesiredProgram,
+                AssertEqual(next.BodyAnimation, bodyState.Playback.PlayingSegment,
                     $"Magdollite production rise list {phaseIndex}");
             }
             else
             {
-                AssertEqual(8, bodyState.BodyPhase,
+                AssertEqual(MagdolliteRiseStage.At(8), bodyState.BodyPhase,
                     "Magdollite terminal phase remains bounded");
             }
         }
 
         for (int priorPhase = 1; priorPhase < 8; priorPhase++)
         {
-            bodyState.Function = MagdolliteEnemyFunction.BodyFalling;
-            bodyState.BodyPhase = priorPhase + 1;
-            bodyState.RiseDisplacement = new(0, -1);
+            bodyState.Action = MagdolliteBodyAction.Falling;
+            bodyState.BodyPhase = MagdolliteRiseStage.At(priorPhase + 1);
+            bodyState.RiseDisplacementY = -1;
             body.Position = body.Position.WithWholeY(0x0300);
             fall(body, bodyState);
-            AssertEqual(priorPhase, bodyState.BodyPhase,
+            AssertEqual(MagdolliteRiseStage.At(priorPhase), bodyState.BodyPhase,
                 $"Magdollite production fall phase {priorPhase}");
-            AssertEqual(MagdollitePhaseDefinitions.Phase(priorPhase).BodyProgram,
-                bodyState.DesiredProgram,
+            AssertEqual(MagdolliteRiseStage.At(priorPhase).Phase.BodyAnimation,
+                bodyState.Playback.PlayingSegment,
                 $"Magdollite production fall list {priorPhase}");
         }
 
-        AssertThrows<InvalidDataException>(() => MagdollitePhaseDefinitions.Phase(-1),
+        AssertThrows<InvalidDataException>(() => _ = MagdolliteRiseStage.Setup.Lower,
             "Magdollite negative phase");
-        AssertThrows<InvalidDataException>(() => MagdollitePhaseDefinitions.Phase(9),
+        AssertThrows<InvalidDataException>(() => _ = MagdolliteRiseStage.At(8).Higher,
             "Magdollite phase beyond authored table");
 
         Console.WriteLine(
@@ -118,8 +120,7 @@ internal static class MagdollitePhaseDefinitionsVerification
     }
 
     /// <summary>Reads one native threshold, instruction, or overlay word for the independent oracle.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Magdollite words")]
-    internal static ushort ReadMagdolliteWord(SuperMetroidAddressSpace bus, int address) =>
-        CartridgeImportSource.Require(bus).ReadCartridgeWord(address);
+    internal static ushort ReadMagdolliteWord(CartridgeImportAddressSpace bus, int address) =>
+        bus.ReadCartridgeWord(address);
 
 }

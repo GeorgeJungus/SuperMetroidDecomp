@@ -1,8 +1,9 @@
+using SuperMetroid.AssetExtraction.Audio;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Bosses.Phantoon;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Bosses.Phantoon;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -10,44 +11,36 @@ using SuperMetroid.Core.World;
 /// <summary>Checks Phantoon's three materialization sounds and their production callback cycle.</summary>
 internal static class PhantoonSoundDefinitionsVerification
 {
-    /// <summary>Compares native sound words and confirms two callback cycles advance the index without rereading the table.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Phantoon sound definitions")]
-    internal static void VerifyPhantoonSoundDefinitions(SuperMetroidAddressSpace rom)
+    /// <summary>Compares native sound words and confirms two callback cycles advance the next sound without rereading the table.</summary>
+    internal static void VerifyPhantoonSoundDefinitions(CartridgeImportAddressSpace rom)
     {
         const int sourceAddress = 0xa7cded;
-        AssertEqual(3, PhantoonSoundDefinitions.MaterializationSoundCount, "Phantoon materialization cycle length");
+        AssertEqual(3, PhantoonSoundDefinitions.MaterializationSounds.Count, "Phantoon materialization cycle length");
         for (int index = 0; index < 3; index++)
         {
-            SoundEffectId expected = SoundEffectId.FromCartridge(SoundEffectLibrary.Library2,
-                CartridgeImportSource.Require(rom).ReadCartridgeWord(sourceAddress + index * 2));
-            AssertEqual(expected, PhantoonSoundDefinitions.MaterializationSound(index),
+            SoundEffectId expected = SoundEffectCommands.Decode(SoundEffectLibrary.Enemies,
+                rom.ReadCartridgeWord(sourceAddress + index * 2));
+            AssertEqual(expected, PhantoonSoundDefinitions.MaterializationSounds[index],
                 $"Phantoon materialization sound {index}");
         }
-        AssertThrows<ArgumentOutOfRangeException>(
-            () => PhantoonSoundDefinitions.MaterializationSound(3),
-            "Phantoon materialization sound past definitions");
 
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        RoomEnemySlot body = enemies.SlotTable.Slots[0];
-        body.Bind(EnemyDefinitionId.PhantoonBody, body.Definition);
-        var state = new PhantoonEnemyState(body)
-        {
-            Eye = enemies.SlotTable.Slots[1],
-            Tentacles = enemies.SlotTable.Slots[2],
-            Mouth = enemies.SlotTable.Slots[3],
-        };
-        enemies.PhantoonBehavior.Combat.Phantoon = state;
-        Action<RoomEnemySlot, PhantoonPartCue> process = enemies.PhantoonBehavior.ApplyPhantoonPartCue;
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        RoomEnemyPlace body = enemies.Places.InUpdateOrder[0];
+        body.Bind(EnemyDefinitionId.PhantoonBody, body.KeptDefinition);
+        var state = new PhantoonEnemyState(body.HeldOccupant(), body, enemies.Places.InUpdateOrder[1], enemies.Places.InUpdateOrder[2], enemies.Places.InUpdateOrder[3]);
+        enemies.BeginPhantoonAsSetUp(state);
+        Action<PhantoonEnemyState, PhantoonPartCue> process = enemies.PhantoonBehavior.ApplyPhantoonPartCue;
 
+        AssertEqual(PhantoonSoundDefinitions.MaterializationSounds[0], state.NextMaterializationSound.Entry, "Phantoon's first materialization queues the cycle's first sound");
         for (int call = 0; call < 6; call++)
         {
             int index = call % 3;
-            process(body, PhantoonPartCue.PlayMaterializationSound);
-            AssertEqual(PhantoonSoundDefinitions.MaterializationSound(index),
-                (state.LastMaterializationSound ?? throw new InvalidOperationException("Verification requires state.LastMaterializationSound.")),
+            process(state, PhantoonPartCue.PlayMaterializationSound);
+            AssertEqual(PhantoonSoundDefinitions.MaterializationSounds[index],
+                (enemies.Audio.LatestSound ?? throw new InvalidOperationException("Verification requires a Phantoon materialization sound request.")),
                 $"Phantoon materialization callback {call} sound");
-            AssertEqual((index + 1) % 3, state.MaterializationSoundIndex,
-                $"Phantoon materialization callback {call} next index");
+            AssertEqual(PhantoonSoundDefinitions.MaterializationSounds[(index + 1) % 3], state.NextMaterializationSound.Entry,
+                $"Phantoon materialization callback {call} next sound");
         }
 
         Console.WriteLine(

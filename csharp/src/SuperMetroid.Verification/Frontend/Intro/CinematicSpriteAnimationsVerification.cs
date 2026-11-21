@@ -1,20 +1,26 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Hardware;
-using static SuperMetroid.Verification.Frontend.Intro.CinematicSpriteNativeListAddresses;
+using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.Frontend.Cinematics;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Frontend.CeresCinematics;
+using SuperMetroid.Core.Frontend.Ending;
 using SuperMetroid.Core.Frontend.Intro;
 using SuperMetroid.Core.Frontend.Intro.Artwork;
-using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.TestSupport.MovieReplay;
+using static SuperMetroid.Verification.Frontend.Intro.CinematicSpriteNativeListAddresses;
 
 namespace SuperMetroid.Verification.Frontend.Intro;
 
 /// <summary>
-/// #1290: every typed cinematic sprite program against the retail bank-$8B lists. Each program must match its native list
-/// step by step (durations, poses, counters, branches, pre-instructions and owner cues), and must then play through the
-/// real <see cref="IntroDiscoverySprite"/> exactly as an independent reader of the native list does, update by update.
+/// #1290, #1600, #2196, #2197: every typed cinematic animation an actor starts against the retail bank-$8B lists it
+/// replaces. Each family's animations play through the real <see cref="CinematicActor{TAnimation, TFrame, TCue}"/> exactly as
+/// an independent reader of the native lists does, update by update: the actor's liveness, the picture or typed text it
+/// shows, the plays a counted phase has left and the family's own cues. The typed segments are written as the game shows
+/// them, a still picture held and an entry and its loop one animation, so they are compared by what they play, not by the
+/// lists' layout.
 /// </summary>
 internal static class CinematicSpriteAnimationsVerification
 {
-    /// <summary>Updates each program is played for, enough for every list's loops and deletions.</summary>
+    /// <summary>Updates each animation is played for, enough for every list's loops and deletions.</summary>
     private const int PlaybackUpdates = 1200;
 
     /// <summary>The shared cinematic sprite instructions, by what they do.</summary>
@@ -25,7 +31,7 @@ internal static class CinematicSpriteAnimationsVerification
         /// <summary>The sleep.</summary>
         Sleep,
         /// <summary>The pre-instruction install and its routine operand.</summary>
-        SetPreInstruction,
+        SetFrameBehavior,
         /// <summary>The goto and its target operand.</summary>
         GoTo,
         /// <summary>The timer countdown and its target operand.</summary>
@@ -39,166 +45,159 @@ internal static class CinematicSpriteAnimationsVerification
     {
         [(ushort)CinematicSpriteInstruction.Delete] = SharedWord.Delete,
         [(ushort)CinematicSpriteInstruction.Sleep] = SharedWord.Sleep,
-        [(ushort)CinematicSpriteInstruction.SetPreInstruction] = SharedWord.SetPreInstruction,
+        [(ushort)CinematicSpriteInstruction.SetFrameBehavior] = SharedWord.SetFrameBehavior,
         [(ushort)CinematicSpriteInstruction.Goto] = SharedWord.GoTo,
         [(ushort)CinematicSpriteInstruction.DecrementTimerAndGoto] = SharedWord.RepeatWhileCounting,
         [(ushort)CinematicSpriteInstruction.SetTimer] = SharedWord.SetCounter,
     };
 
-    /// <summary>Every program matches its native list and plays as it does.</summary>
+    /// <summary>Every family's animations play as their native lists do, and every native start is an animation an actor starts.</summary>
     internal static void VerifyCinematicSpriteAnimations(ISnesAddressSpace rom)
     {
-        IImportCartridgeSource cartridge = CartridgeImportSource.Require(rom);
-        AssertEqual(Enum.GetValues<CinematicSpriteProgram>().Length, Entries.Length, "every cinematic sprite program has a native entry");
-        for (int index = 0; index < Entries.Length; index++)
-            AssertEqual(Enum.GetValues<CinematicSpriteProgram>()[index], Entries[index].Program, "the cinematic sprite programs are declared in authored order");
-        AssertTrue(Entries.Zip(Entries.Skip(1), (first, second) => first.Entry < second.Entry).All(ascends => ascends), "native cinematic sprite entries ascend");
-
-        int steps = 0, updates = 0;
-        foreach ((CinematicSpriteProgram program, ushort entry) in Entries)
-        {
-            steps += CompareSteps(cartridge, program, entry);
-            updates += ComparePlayback(cartridge, program, entry);
-        }
-        Console.WriteLine($"  cinematic sprite programs: {Entries.Length} programs ({steps} steps, {updates} played updates) match bank $8B.");
+        IImportCartridgeSource cartridge = rom;
+        var compared = new List<Enum>();
+        int updates = 0;
+        updates += CompareFamily(cartridge, IntroMotherBrainAnimations.MotherBrain, MotherBrainCues, Pictures, compared);
+        updates += CompareFamily(cartridge, IntroMotherBrainAnimations.Explosions, NativeCinematicCues<NoAnimationCue>.None, Pictures, compared);
+        updates += CompareFamily(cartridge, IntroBabyAnimations.Discovery, DiscoveryCues, Pictures, compared);
+        updates += CompareFamily(cartridge, IntroBabyAnimations.Laboratory, LaboratoryCues, Pictures, compared);
+        updates += CompareFamily(cartridge, IntroEggEffectAnimations.ShellPieces, NativeCinematicCues<NoAnimationCue>.None, Pictures, compared);
+        updates += CompareFamily(cartridge, IntroEggEffectAnimations.Effects, NativeCinematicCues<NoAnimationCue>.None, Pictures, compared);
+        updates += CompareFamily(cartridge, IntroRinkaAnimations.Rinka, RinkaCues, Pictures, compared);
+        updates += CompareRinkaLaunches(cartridge);
+        updates += CompareFamily(cartridge, IntroNarrationAnimations.Narration, NativeCinematicCues<NoAnimationCue>.None, Pictures, compared);
+        updates += CompareFamily(cartridge, CeresAnimations.Scenes, CeresCues, Pictures, compared);
+        updates += CompareFamily(cartridge, CeresAnimations.ExplosionSpawner, ExplosionSpawnerCues, Pictures, compared);
+        updates += CompareFamily(cartridge, EndingSceneAnimations.Pictures, EndingSceneCues, Pictures, compared);
+        updates += CompareFamily(cartridge, EndingTextAnimations.Texts, EndingSceneCues, TypedTexts, compared);
+        updates += CompareFamily(cartridge, EndingRewardAnimations.Gesture, RewardGestureCues, Pictures, compared);
+        updates += CompareFamily(cartridge, EndingRewardAnimations.Jump, RewardJumpCues, Pictures, compared);
+        updates += CompareFamily(cartridge, EndingLogoAnimations.Logo, LogoCues, Pictures, compared);
+        AssertEqual(compared.Count, compared.Distinct().Count(), "no animation is compared twice");
+        AssertTrue(Starts.Keys.All(compared.Contains) && compared.All(Starts.ContainsKey),
+            "every native start is an animation an actor of some family starts, and every such animation has its native start");
+        Console.WriteLine($"  cinematic sprite animations: {compared.Count} animations ({updates} played updates) match bank $8B.");
     }
 
-    /// <summary>The program whose native list starts at <paramref name="address"/>, if one does.</summary>
-    private static CinematicSpriteProgram? ProgramAt(ushort address) =>
-        Entries.Any(item => item.Entry == address) ? Entries.Single(item => item.Entry == address).Program : null;
+    /// <summary>
+    /// The flashback's Rinka waves launch on the updates the original's spawner list raised them (#2561): the scene's
+    /// schedule, stepped beside an independent reader of the list, launches each pair on the update the list's cue does,
+    /// and launches none on any other; returns the updates.
+    /// </summary>
+    private static int CompareRinkaLaunches(IImportCartridgeSource cartridge)
+    {
+        var system = new IntroRinkaSystem();
+        var samus = new SuperMetroid.Core.Samus.SamusState(SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.FramesBeyondAnimation,
+            new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(),
+            new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
+        {
+            Position = FixedPosition<RoomPixels>.FromWhole(new(0x0200, 0x0100)),
+        };
+        var native = new NativeReader<NativeRinkaSpawnerCue>(cartridge, RinkaSpawnerList, RinkaSpawnerCues);
+        int launched = 0;
+        int update = 0;
+        for (; native.Active && update < PlaybackUpdates; update++)
+        {
+            int before = system.LiveRinkas.Count;
+            system.Step(samus, motherBrainExploding: false, explosionsAllocated: false);
+            native.Step();
+            AssertEqual(native.Cues.Count * 2, system.LiveRinkas.Count - before, $"Rinka launch update {update}: the pairs the spawner's list launches");
+            launched += system.LiveRinkas.Count - before;
+        }
+        AssertEqual(IntroRinkaDefinitions.RinkaCount, launched, "the schedule launches every Rinka the spawner's list does");
+        return update;
+    }
+
+    /// <summary>Whether the native spritemap word <paramref name="native"/> draws <paramref name="pose"/>.</summary>
+    private static bool Pictures(CinematicSpritePose? pose, ushort native) => CinematicSpritePoseSpritemaps.Shows(pose, native);
+
+    /// <summary>Whether the native spritemap word <paramref name="native"/> is the step that shows <paramref name="typed"/>.</summary>
+    private static bool TypedTexts(EndingTextTyping? typed, ushort native) =>
+        typed is { } shown ? CinematicSpritemapSources.Of(shown) == native : native == 0;
+
+    /// <summary>Plays every animation an actor of <paramref name="animations"/>' family starts against its native list; returns the updates.</summary>
+    private static int CompareFamily<TAnimation, TFrame, TCue>(IImportCartridgeSource cartridge, CinematicAnimations<TAnimation, TFrame, TCue> animations,
+        NativeCinematicCues<TCue> cues, Func<TFrame?, ushort, bool> shows, List<Enum> compared)
+        where TAnimation : struct, Enum
+        where TFrame : struct
+        where TCue : notnull
+    {
+        int updates = 0;
+        foreach (TAnimation animation in animations.Starts)
+        {
+            compared.Add(animation);
+            updates += ComparePlayback(cartridge, animations, cues, shows, animation);
+        }
+        return updates;
+    }
 
     /// <summary>Reads one native list word.</summary>
     private static ushort Word(IImportCartridgeSource cartridge, ushort address) =>
         cartridge.ReadCartridgeWord((int)new SnesAddress(Bank, address));
 
-    /// <summary>Compares one program's steps with its native list and returns its step count.</summary>
-    private static int CompareSteps(IImportCartridgeSource cartridge, CinematicSpriteProgram program, ushort entry)
-    {
-        var steps = CinematicSpriteAnimations.Programs.Steps(program);
-        ushort cursor = entry;
-        int index = 0;
-        AnimationProgramStep<CinematicSpriteProgram, CinematicSpritePose, CinematicSpriteCue> Next(string what)
-        {
-            AssertTrue(index < steps.Count, $"{program} has a step for native {what} at $8B:{cursor:X4}");
-            return steps[index++];
-        }
-        while (true)
-        {
-            string at = $"{program} at $8B:{cursor:X4}";
-            if (cursor != entry && ProgramAt(cursor) is { } following)
-            {
-                var fall = Next("fall-through");
-                var fallInto = AssertIs<AnimationProgramStep<CinematicSpriteProgram, CinematicSpritePose, CinematicSpriteCue>.FallIntoStep>(fall, $"{at}: runs on into the next authored program");
-                AssertEqual(following, fallInto.Target, $"{at}: fall-through target");
-                break;
-            }
-            ushort word = Word(cartridge, cursor);
-            ushort operand = Word(cartridge, unchecked((ushort)(cursor + 2)));
-            if ((word & CinematicCodePointers.InstructionCommandBit) == 0)
-            {
-                var show = AssertIs<AnimationProgramStep<CinematicSpriteProgram, CinematicSpritePose, CinematicSpriteCue>.ShowStep>(Next("frame"), $"{at}: frame");
-                AssertEqual(word, show.Duration, $"{at}: duration");
-                AssertEqual(operand, CinematicSpritePoseDefinitions.Spritemap(show.Frame), $"{at}: spritemap");
-                cursor = unchecked((ushort)(cursor + 4));
-                continue;
-            }
-            if (OwnerInstructions.TryGetValue(word, out CinematicSpriteCueKind kind))
-            {
-                var cue = Next("owner instruction");
-                var cueStep = AssertIs<AnimationProgramStep<CinematicSpriteProgram, CinematicSpritePose, CinematicSpriteCue>.CueStep>(cue, $"{at}: owner instruction");
-                AssertEqual(new CinematicSpriteCue(kind), cueStep.Cue, $"{at}: owner cue");
-                cursor = unchecked((ushort)(cursor + 2));
-                continue;
-            }
-            AssertTrue(SharedWords.TryGetValue(word, out SharedWord shared), $"{at}: native word ${word:X4} is known");
-            var step = Next(shared.ToString());
-            switch (shared)
-            {
-                case SharedWord.Delete:
-                    AssertTrue(step is AnimationProgramStep<CinematicSpriteProgram, CinematicSpritePose, CinematicSpriteCue>.StopStep, $"{at}: delete");
-                    break;
-                case SharedWord.Sleep:
-                    AssertTrue(step is AnimationProgramStep<CinematicSpriteProgram, CinematicSpritePose, CinematicSpriteCue>.HoldStep, $"{at}: sleep");
-                    break;
-                case SharedWord.GoTo:
-                    var goTo = AssertIs<AnimationProgramStep<CinematicSpriteProgram, CinematicSpritePose, CinematicSpriteCue>.GoToStep>(step, $"{at}: goto");
-                    AssertEqual(operand, Entry(goTo.Target), $"{at}: goto target");
-                    break;
-                case SharedWord.SetPreInstruction:
-                    var cueStep = AssertIs<AnimationProgramStep<CinematicSpriteProgram, CinematicSpritePose, CinematicSpriteCue>.CueStep>(step, $"{at}: pre-instruction install");
-                    AssertEqual(CinematicSpriteCueKind.SetPreInstruction, cueStep.Cue.Kind, $"{at}: pre-instruction cue");
-                    AssertEqual(operand, cueStep.Cue.PreInstruction.NativeAddress, $"{at}: pre-instruction");
-                    cursor = unchecked((ushort)(cursor + 4));
-                    continue;
-                case SharedWord.SetCounter:
-                    var setCounter = AssertIs<AnimationProgramStep<CinematicSpriteProgram, CinematicSpritePose, CinematicSpriteCue>.SetCounterStep>(step, $"{at}: timer load");
-                    AssertEqual(operand, setCounter.Count, $"{at}: timer");
-                    cursor = unchecked((ushort)(cursor + 4));
-                    continue;
-                case SharedWord.RepeatWhileCounting:
-                    var repeat = AssertIs<AnimationProgramStep<CinematicSpriteProgram, CinematicSpritePose, CinematicSpriteCue>.RepeatWhileCountingStep>(step, $"{at}: timer countdown");
-                    AssertEqual(operand, Entry(repeat.Target), $"{at}: countdown target");
-                    cursor = unchecked((ushort)(cursor + 4));
-                    continue;
-                default:
-                    throw new InvalidOperationException($"Undefined {nameof(SharedWord)} {shared}.");
-            }
-            break;
-        }
-        AssertEqual(steps.Count, index, $"{program} ends where its native list does");
-        return steps.Count;
-    }
-
     /// <summary>
-    /// Plays <paramref name="program"/> through the real actor beside an independent reader of its native list, comparing
-    /// liveness, the shown spritemap, the pre-instruction, the loop timer and each update's owner cues; returns the updates.
+    /// Plays <paramref name="animation"/> through the real actor beside an independent reader of its native list, comparing
+    /// liveness, the shown frame, the plays a repeated phase has left (#2006) and each update's owner cues, a routine install
+    /// among them; returns the updates.
     /// </summary>
-    private static int ComparePlayback(IImportCartridgeSource cartridge, CinematicSpriteProgram program, ushort entry)
+    private static int ComparePlayback<TAnimation, TFrame, TCue>(IImportCartridgeSource cartridge, CinematicAnimations<TAnimation, TFrame, TCue> animations,
+        NativeCinematicCues<TCue> cues, Func<TFrame?, ushort, bool> shows, TAnimation animation)
+        where TAnimation : struct, Enum
+        where TFrame : struct
+        where TCue : notnull
     {
-        var actor = new IntroDiscoverySprite(default, 0, program);
-        var native = new NativeReader(cartridge, entry);
-        var cues = new List<CinematicSpriteCueKind>();
+        var actor = new CinematicActor<TAnimation, TFrame, TCue>(default, IntroShades.Drawn(IntroSpriteColouring.DiscoveryActors), animations, animation);
+        var native = new NativeReader<TCue>(cartridge, Start(animation), cues);
+        var raised = new List<TCue>();
         for (int update = 0; update < PlaybackUpdates; update++)
         {
-            cues.Clear();
-            actor.Step(cues.Add);
+            raised.Clear();
+            actor.Step(raised.Add);
             native.Step();
-            string at = $"{program} update {update}";
+            string at = $"{animation} update {update}";
             AssertEqual(native.Active, actor.IsActive, $"{at}: liveness");
             if (!native.Active)
                 return update + 1;
-            AssertEqual(native.Spritemap, CinematicSpritePoseSpritemaps.Of(actor.Pose), $"{at}: spritemap");
-            AssertEqual(native.PreInstruction, actor.PreInstructionPointer, $"{at}: pre-instruction");
-            AssertEqual(native.Timer.RawValue, actor.GeneralTimer, $"{at}: loop timer");
-            AssertTrue(native.Cues.SequenceEqual(cues), $"{at}: owner cues");
+            AssertTrue(shows(actor.Shown, native.Spritemap), $"{at}: spritemap ${native.Spritemap:X4} draws {actor.Shown}");
+            // A list that repeats by its goto counter counts the plays a repeated phase has left in it; one whose installed
+            // routine raises the repeated cue keeps no such count, and its repeats are compared as the cues each update raises.
+            if (NativeEnemyAnimationOracle.NativePlaysLeft(actor.Playback) is { } playsLeft && native.CountsRepeats)
+                AssertEqual<int>(native.Timer.RawValue, playsLeft, $"{at}: plays left");
+            AssertTrue(native.Cues.SequenceEqual(raised), $"{at}: owner cues");
         }
         return PlaybackUpdates;
     }
 
     /// <summary>An independent reader of a native bank-$8B list with the generic cinematic sprite handler's timer gate.</summary>
-    private sealed class NativeReader(IImportCartridgeSource cartridge, ushort cursor)
+    /// <typeparam name="TCue">The cues of the list's family.</typeparam>
+    private sealed class NativeReader<TCue>(IImportCartridgeSource cartridge, ushort cursor, NativeCinematicCues<TCue> cues)
+        where TCue : notnull
     {
         /// <summary>The next native word.</summary>
         private ushort cursor = cursor;
         /// <summary>Updates before the next word is read.</summary>
-        private NativeCountdown frameTimer = NativeCountdown.Start(1);
+        private WrappingCountdown frameTimer = WrappingCountdown.Start(1);
         /// <summary>Whether the list has deleted the actor.</summary>
         internal bool Active { get; private set; } = true;
         /// <summary>The latest frame's spritemap.</summary>
         internal ushort Spritemap { get; private set; }
-        /// <summary>The installed pre-instruction.</summary>
-        internal ushort PreInstruction { get; private set; }
         /// <summary>The goto timer word.</summary>
-        internal NativeCountdown Timer { get; private set; }
-        /// <summary>The owner instructions the latest update ran.</summary>
-        internal List<CinematicSpriteCueKind> Cues { get; } = [];
+        internal WrappingCountdown Timer { get; private set; }
+        /// <summary>Whether the list has set its goto timer, which then counts its repeats.</summary>
+        internal bool CountsRepeats { get; private set; }
+        /// <summary>The owner instructions the latest update ran, as the family's cues.</summary>
+        internal List<TCue> Cues { get; } = [];
+        /// <summary>The installed routine that raises cues of its own, which runs before the list on every update, if any.</summary>
+        private INativeCinematicRoutine<TCue>? routine;
 
-        /// <summary>Runs one generic handler call.</summary>
+        /// <summary>Runs one generic handler call: the installed routine, then the list once its timer runs out.</summary>
         internal void Step()
         {
             Cues.Clear();
             if (!Active)
                 return;
+            if (routine is { } running)
+                Cues.AddRange(running.Step());
             frameTimer = frameTimer.Decrement().Remaining;
             if (!frameTimer.IsZero)
                 return;
@@ -208,18 +207,19 @@ internal static class CinematicSpriteAnimationsVerification
                 ushort operand = Word(cartridge, unchecked((ushort)(cursor + 2)));
                 if ((word & CinematicCodePointers.InstructionCommandBit) == 0)
                 {
-                    frameTimer = NativeCountdown.FromRaw(word);
+                    frameTimer = WrappingCountdown.Start(word);
                     Spritemap = operand;
                     cursor = unchecked((ushort)(cursor + 4));
                     return;
                 }
-                if (OwnerInstructions.TryGetValue(word, out CinematicSpriteCueKind kind))
+                if (cues.Instructions.TryGetValue(word, out TCue? cue))
                 {
-                    Cues.Add(kind);
+                    Cues.Add(cue);
                     cursor = unchecked((ushort)(cursor + 2));
                     continue;
                 }
-                switch (SharedWords[word])
+                AssertTrue(SharedWords.TryGetValue(word, out SharedWord shared), $"native word ${word:X4} at $8B:{cursor:X4} is the family's or shared");
+                switch (shared)
                 {
                     case SharedWord.Delete:
                         Active = false;
@@ -227,15 +227,26 @@ internal static class CinematicSpriteAnimationsVerification
                         return;
                     case SharedWord.Sleep:
                         return;
-                    case SharedWord.SetPreInstruction:
-                        PreInstruction = operand;
+                    case SharedWord.SetFrameBehavior:
+                        // A routine whose updates raise the family's cues runs from the next update on (#2489).
+                        if (cues.Routines.TryGetValue(operand, out Func<IImportCartridgeSource, INativeCinematicRoutine<TCue>>? reader))
+                        {
+                            routine = reader(cartridge);
+                            cursor = unchecked((ushort)(cursor + 4));
+                            continue;
+                        }
+                        // Installing a routine starts its motion, which the actor's owner runs on the cue Core raises.
+                        if (!cues.Installs.TryGetValue(operand, out TCue? starting))
+                            throw new InvalidDataException($"Routine ${operand:X4} installed at $8B:{cursor:X4} starts none of the family's motions.");
+                        Cues.Add(starting);
                         cursor = unchecked((ushort)(cursor + 4));
                         continue;
                     case SharedWord.GoTo:
                         cursor = operand;
                         continue;
                     case SharedWord.SetCounter:
-                        Timer = NativeCountdown.FromRaw(operand);
+                        Timer = WrappingCountdown.Start(operand);
+                        CountsRepeats = true;
                         cursor = unchecked((ushort)(cursor + 4));
                         continue;
                     case SharedWord.RepeatWhileCounting:
@@ -243,7 +254,7 @@ internal static class CinematicSpriteAnimationsVerification
                         cursor = !Timer.IsZero ? operand : unchecked((ushort)(cursor + 4));
                         continue;
                     default:
-                        throw new InvalidOperationException($"Undefined {nameof(SharedWord)} {SharedWords[word]}.");
+                        throw new InvalidOperationException($"Undefined {nameof(SharedWord)} {shared}.");
                 }
             }
             throw new InvalidDataException("A native cinematic sprite list ran thirty-two commands without a frame.");

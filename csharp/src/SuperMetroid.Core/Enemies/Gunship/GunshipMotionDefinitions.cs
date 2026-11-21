@@ -1,77 +1,70 @@
+using static SuperMetroid.Core.DefinitionRun;
 namespace SuperMetroid.Core.Enemies.Gunship;
 
 /// <summary>Exact bounded motion policies for the Landing Site gunship.</summary>
 internal static class GunshipMotionDefinitions
 {
 
-    /// <summary>Returns +1 for frames 0..5, zero for 6..10, and -1 for 11..16.</summary>
-    /// <remarks>
-    /// Independently reviewed for #1165 against all NTSC J/U v1.0 words and pinned
-    /// bank_A2.asm. These are explicit six/five/six braking intervals, not a sampled
-    /// physical acceleration curve. A range switch expresses the authored schedule
-    /// more directly than the older clamp/truncated-division hypothesis.
-    /// Callers add the signed whole-pixel delta with word wrapping, then advance.
-    /// </remarks>
-    internal static short LandingBrakeYDelta(ushort frameIndex)
-    {
-        if (frameIndex >= 17)
-            throw new InvalidDataException(
-                $"Gunship landing-brake frame {frameIndex} exceeds its 17-frame schedule.");
-        return frameIndex switch { < 6 => 1, < 11 => 0, _ => -1 };
-    }
+    /// <summary>
+    /// How far each of the landing brakes' seventeen updates moves the ship and Samus, in order (<see cref="GunshipLandingBrake"/>):
+    /// down a pixel for six updates, still for five, then up a pixel for six.
+    /// </summary>
+    internal static readonly int[] LandingBrakeYDeltas = [.. Repeated(1, 6), .. Repeated(0, 5), .. Repeated(-1, 6)];
 
-    /// <summary>Returns timer 16 and signed delta +1,-1,-1,+1 for phases 0..3.</summary>
-    /// <remarks>
-    /// Independently reviewed for #1165 against each of the two byte fields in
-    /// NTSC J/U v1.0 and pinned ProcessShipHover. Timer and delta have separate
-    /// original-data proofs. Endpoint phases move down, middle phases move up;
-    /// this case policy is clearer than the older Gray-code sign expression.
-    /// Validate before selecting. The caller owns expiration and phase wrap.
-    /// </remarks>
-    internal static GunshipIdleBobDefinition IdleBob(ushort phase)
-    {
-        if (phase >= 4)
-            throw new InvalidDataException(
-                $"Gunship idle-bob phase {phase} exceeds its four-record cycle.");
-        return new(16, phase is 0 or 3 ? (sbyte)1 : (sbyte)-1);
-    }
+    /// <summary>
+    /// The idle bob's four steps in order (<see cref="GunshipIdleBob"/>), each held for its updates: down a pixel, up, up, then
+    /// down; the last is followed by the first.
+    /// </summary>
+    internal static readonly GunshipIdleBobDefinition[] IdleBobs = [new(16, 1), new(16, -1), new(16, -1), new(16, 1)];
 
-    /// <summary>The first function the landed ship bobs through: the native range test admits $A942-$AC1A.</summary>
-    internal const ushort BobbingFunctionsFirst = 0xa942;
+    /// <summary>Above this Y the descending ship moves at <see cref="FastDescentSpeed"/>; below it, at <see cref="SlowDescentSpeed"/>.</summary>
+    internal const int SlowDescentY = 768;
 
-    /// <summary>The last function the landed ship bobs through.</summary>
-    internal const ushort BobbingFunctionsLast = 0xac1a;
+    /// <summary>The descending ship's speed above <see cref="SlowDescentY"/>: four and a half pixels an update.</summary>
+    internal static readonly SignedSixteenSixteen FastDescentSpeed = SignedSixteenSixteen.FromPixelFraction(9, 2);
 
-    /// <summary>Above this Y the descending ship moves $4.8000 pixels per call; below it, $2.8000.</summary>
-    internal const ushort SlowDescentY = 0x0300;
-
-    /// <summary>The descending ship's speed above <see cref="SlowDescentY"/>, 16.16 pixels per call.</summary>
-    internal const uint FastDescentSpeed = 0x0004_8000u;
-
-    /// <summary>The descending ship's speed below <see cref="SlowDescentY"/>, 16.16 pixels per call.</summary>
-    internal const uint SlowDescentSpeed = 0x0002_8000u;
+    /// <summary>The descending ship's speed below <see cref="SlowDescentY"/>: two and a half pixels an update.</summary>
+    internal static readonly SignedSixteenSixteen SlowDescentSpeed = SignedSixteenSixteen.FromPixelFraction(5, 2);
 
     /// <summary>The landed top hull's Y, where the descent clamps.</summary>
-    internal const ushort LandedTopY = 0x045f;
+    internal const int LandedTopY = 1119;
 
     /// <summary>The landed bottom hull's Y.</summary>
-    internal const ushort LandedBottomY = 0x0487;
+    internal const int LandedBottomY = 1159;
 
     /// <summary>The landed entrance pad's Y.</summary>
-    internal const ushort LandedPadY = 0x045e;
+    internal const int LandedPadY = 1118;
 
     /// <summary>The landed ship's X, where Samus stands to board.</summary>
-    internal const ushort LandedX = 0x0480;
+    internal const int LandedX = 1152;
 
-    /// <summary>The escaping ship's starting 8.8 upward velocity.</summary>
-    internal const ushort EscapeStartVelocity = 0x0200;
+    /// <summary>How far right of the landed ship's centre Samus stands as its entrance pad opens, in pixels (#2339).</summary>
+    internal const int LandedSamusRightOfShip = 1;
 
-    /// <summary>The escaping ship's 8.8 acceleration per call.</summary>
-    internal const ushort EscapeAcceleration = 0x0040;
+    /// <summary>How far above its placement the landed top hull rests, in pixels.</summary>
+    internal const int LandedTopHullRaise = 25;
 
-    /// <summary>The escaping velocity whose whole byte reaching ten caps it.</summary>
-    internal const ushort EscapeVelocityCapTrigger = 0x0a00;
+    /// <summary>How far below its placement the landed bottom hull rests, in pixels.</summary>
+    internal const int LandedBottomHullDrop = 15;
 
-    /// <summary>The escaping ship's capped 8.8 velocity.</summary>
-    internal const ushort EscapeVelocityCap = 0x0900;
+    /// <summary>How far above Samus the top hull sits while she rides in the gunship, in pixels.</summary>
+    internal const int TopHullAboveSamus = 17;
+
+    /// <summary>How far above the top hull the entrance pad sits, in pixels.</summary>
+    internal const int PadAboveTopHull = 1;
+
+    /// <summary>How far below Samus the bottom hull sits while she rides in the gunship, in pixels.</summary>
+    internal const int BottomHullBelowSamus = 23;
+
+    /// <summary>The escaping ship's starting upward speed: two pixels an update.</summary>
+    internal static readonly SignedEightEight EscapeStartVelocity = SignedEightEight.FromPixels(2);
+
+    /// <summary>The escaping ship's acceleration each update: a quarter pixel an update.</summary>
+    internal static readonly SignedEightEight EscapeAcceleration = SignedEightEight.FromPixelFraction(1, 4);
+
+    /// <summary>The escaping speed at which the cap applies: ten pixels an update.</summary>
+    internal static readonly SignedEightEight EscapeVelocityCapTrigger = SignedEightEight.FromPixels(10);
+
+    /// <summary>The escaping ship's capped upward speed: nine pixels an update.</summary>
+    internal static readonly SignedEightEight EscapeVelocityCap = SignedEightEight.FromPixels(9);
 }

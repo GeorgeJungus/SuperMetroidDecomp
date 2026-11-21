@@ -1,37 +1,31 @@
-using SuperMetroid.TestSupport.VerificationOracles;
-using SuperMetroid.AssetExtraction.Enemies;
-using SuperMetroid.Core.Hardware;
-using static SuperMetroid.Verification.Bosses.Torizo.BombTorizoHandArtworkVerification;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Core.Bosses.Torizo;
 using static SuperMetroid.Verification.Bosses.Torizo.BombTorizoHandVisualsVerification;
 using static SuperMetroid.Verification.Bosses.Torizo.LookupBombTorizoHandDrawVerification;
-using SuperMetroid.Verification.Rooms.Plms;
+using SuperMetroid.Verification.Rooms.RoomObjects;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using static SuperMetroid.Verification.Harness.SyntheticRoomCartridgeFixturesVerification;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
-using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Rooms.RoomObjects;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.TestSupport.VerificationImporters;
 namespace SuperMetroid.Verification.Bosses.Torizo;
+
 using SuperMetroid.Verification.Harness;
-using SuperMetroid.Core.Runtime;
 using SuperMetroid.Core.Audio;
-using SuperMetroid.Core.Bosses.Torizo.Artwork;
-using SuperMetroid.Core.World;
 
 /// <summary>Checks Bomb Torizo's hand PLM from inventory gating through debris, VRAM transfer, and deletion.</summary>
 internal static class BombTorizoHandVerification
 {
     /// <summary>
-    /// Locks Bomb Torizo's resident `$D6EA` header, Bombs inventory gate, odd-byte DMA,
-    /// eight debris requests, final music command, and cartridge-timed deletion together.
+    /// Locks Bomb Torizo's resident `$D6EA` header, Bombs inventory gate, crumble delay, eight debris
+    /// requests, final music command, and cartridge-timed deletion together.
     /// </summary>
-    [PpuLayoutBoundary("exact hardware test: checks native VRAM words")]
-    internal static void VerifyBombTorizoHandPlm(InstalledEnemyArtwork? installedArtwork = null)
+    internal static void VerifyBombTorizoHandObject()
     {
         Suite(nameof(VerifyBombTorizoHandProgramDefinitions), () => VerifyBombTorizoHandProgramDefinitions());
         Suite(nameof(VerifyBombTorizoHandVisualInstallation), () => VerifyBombTorizoHandVisualInstallation());
@@ -46,126 +40,86 @@ internal static class BombTorizoHandVerification
         // from the synthetic bus so a fallback to the old decoder cannot pass.
         var guarded = NewBombTorizoHandProgramReadGuard(bus);
 
-        var blockDefinitions = new byte[0x400 * 8];
-        blockDefinitions[0x53 * 8] = 0x53;
-        var level = new RoomLevelData(new Extent16<RoomBlocks>(width, height), new RoomLevelPlanes(new ushort[width * height], new byte[width * height], new ushort[width * height]), blockDefinitions);
-        var samus = new SamusState();
-        var plms = PlmFixtures.Unbound();
-        var editedVisuals = new RoomPlmBombTorizoHandVisualCatalog(
-        [
-            new("intact", [0x0053, 0x0066, 0x0064, 0x0045,
-                0x0046, 0x0047, 0x0048, 0x0049]),
-            new("cleared", Enumerable.Repeat((ushort)0x00ff, 16).ToArray()),
-        ]);
-        PlmFixtures.VisualsOf(plms).RoomPlmBombTorizoHandVisuals = editedVisuals;
-
-        AssertEqual(1, PlmFixtures.LoadPopulation(ref plms, new PlmRoom(level, BgArtworkFixtures.For(new SnesVram()), new Bank80SystemState(), AreaId.Crateria), RoomPlmPopulationImporter.Read(guarded, population), new RoomPlmServices { Samus = new FixtureRoomSamus(() => samus), Bosses = new FixtureAreaBossFlags { IsTorizoDefeated = () => false } }),
-            "undefeated Bomb Torizo hand occupies PLM slot");
-        AssertTrue(plms.BombTorizoHand.HasActiveHeader(PlmHeaderId.BombTorizoHand),
+        var level = CreateEmptyRoom(new(width, height));
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork());
+        var roomObjects = RoomObjectFixtures.Unbound();
+        RoomObjectFixtures.LoadPopulation(ref roomObjects, new RoomObjectRoom(level, new SharedGameState(new SharedRandom()), AreaId.Crateria), RoomObjectPopulationImporter.Read(guarded, population), RoomObjectServiceFixtures.Uninstalled with { Samus = new FixtureRoomSamus(() => samus), Bosses = new FixtureAreaBossFlags { IsTorizoDefeated = () => false } });
+        AssertTrue(roomObjects.BombTorizoHand.HandRemains,
             "enemy header scan sees live Bomb Torizo hand");
 
         // First pass draws the closed hand; second installs D33B and reaches sleep. Many
         // additional passes prove that neither a countdown nor host wall clock bypasses it.
-        plms.Step(level);
-        int handOrigin = level.GetBlockIndex(new(13, 11));
-        AssertEqual((ushort)0x8065,
-            level.GetCollisionBlockByIndex(handOrigin).PackedWord.Raw,
-            "edited Bomb Torizo hand keeps the cartridge's physical level word");
-        AssertEqual((ushort)0x0053,
-            level.DisplayedBlockTiles(handOrigin).TopLeft.Raw,
-            "edited hand survives later background streaming");
-        AssertEqual((ushort)0x8064, level.GetCollisionBlock(new(12, 11)).PackedWord.Raw,
+        roomObjects.Step(level);
+        Position16<RoomBlocks> handOrigin = new(13, 11);
+        AssertEqual(RoomTerrainBlock.Of(0x65, BlockMirroring.None, RoomCollisionType.SolidBlock),
+            level.GetCollisionBlock(handOrigin).Terrain,
+            "Bomb Torizo hand draws the cartridge's terrain block");
+        AssertEqual(RoomTerrainBlock.Of(0x64, BlockMirroring.None, RoomCollisionType.SolidBlock), level.GetCollisionBlock(new(12, 11)).Terrain,
             "multi-run hand geometry retains the second native run");
-        AssertEqual((ushort)0x8049, level.GetCollisionBlock(new(14, 12)).PackedWord.Raw,
+        AssertEqual(RoomTerrainBlock.Of(0x49, BlockMirroring.None, RoomCollisionType.SolidBlock), level.GetCollisionBlock(new(14, 12)).Terrain,
             "multi-run hand geometry retains the fourth native run");
-        plms.Step(level);
+        roomObjects.Step(level);
+        int sleepingFragments = 0;
         for (int frame = 0; frame < 180; frame++)
-            plms.Step(level);
-        AssertTrue(plms.BombTorizoHand.HasActiveHeader(PlmHeaderId.BombTorizoHand),
+            sleepingFragments += roomObjects.Step(level).ThrownProjectiles.Count;
+        AssertTrue(roomObjects.BombTorizoHand.HandRemains,
             "hand remains resident while Samus lacks Bombs");
-        AssertEqual(0, plms.BombTorizoHand.VramWriteRequests.Count,
-            "sleeping hand performs no premature DMA");
+        AssertEqual(0, sleepingFragments,
+            "sleeping hand drops no premature fragment");
 
         samus.CollectedItems |= SamusEquipmentFlags.Bombs;
-        plms.Step(level); // D33B skips sleep, starts 120-frame wait.
-        AssertTrue(plms.BombTorizoHand.HasActiveHeader(PlmHeaderId.BombTorizoHand),
+        roomObjects.Step(level); // D33B skips sleep, starts 120-frame wait.
+        AssertTrue(roomObjects.BombTorizoHand.HandRemains,
             "Bombs wake starts authored delay without deleting hand");
 
+        int delayFragments = 0;
         for (int frame = 0; frame < 119; frame++)
-            plms.Step(level);
-        AssertEqual(0, plms.BombTorizoHand.VramWriteRequests.Count,
-            "DMA waits for complete 120-frame post-pickup delay");
-        plms.Step(level);
-        AssertEqual(1, plms.BombTorizoHand.VramWriteRequests.Count,
-            "120th frame emits one PLM VRAM write");
-        AssertEqual(0x0400, plms.BombTorizoHand.VramWriteRequests[0].SizeInBytes,
-            "hand DMA byte count");
-        AssertEqual(0xadb200, plms.BombTorizoHand.VramWriteRequests[0].SourceAddress,
-            "hand DMA source address");
-        AssertEqual(0x6e00, plms.BombTorizoHand.VramWriteRequests[0].Destination.Encoded,
-            "hand DMA VRAM destination");
-
-        if (installedArtwork is not null)
+            delayFragments += roomObjects.Step(level).ThrownProjectiles.Count;
+        AssertEqual(0, delayFragments,
+            "the hand holds through its 120-frame post-pickup delay");
+        roomObjects.Step(level);
+        var fragments = new List<BombTorizoStatueFragment>();
+        int firstFragmentFrame = 0;
+        for (int frame = 1; frame <= 400 && roomObjects.BombTorizoHand.HandRemains; frame++)
         {
-            // #1162: checking only the emitted descriptor missed the actual failure.
-            // Drain that exact production request through the runtime's installed-art
-            // provider and RAM-only memory boundary, as the accepted NMI does.
-            var memory = SuperMetroidAddressSpace.CreateWithoutCartridge();
-            var runtime = SuperMetroid.Core.Runtime.SuperMetroidRuntime.Create(new SuperMetroid.Core.Gameplay.HostGameplayOverrides(), initialPaletteArt: BombTorizoHandFixturePalette());
-            runtime.EnemySession.TileArtwork = installedArtwork.Enemies;
-            runtime.BossArtwork.Artwork = installedArtwork.Bosses;
-            runtime.AreaArtwork.Artwork = installedArtwork.Areas;
-            PlmVramWriteRequest request = plms.BombTorizoHand.VramWriteRequests[0];
-            runtime.VramWrites.Enqueue(checked((ushort)request.SizeInBytes), request.SourceAddress,
-                request.Destination);
-            runtime.VramWrites.DrainTo(runtime.Vram, runtime.Artwork, null, runtime.BgArtwork);
-            AssertTrue(new EnemyTileTransfers(installedArtwork).TryResolve(request.SourceAddress,
-                request.SizeInBytes, out ReadOnlyMemory<byte> expected),
-                "Bomb Torizo PLM transfer resolves installed artwork");
-            for (int offset = 0; offset < expected.Length; offset++)
-                AssertEqual(expected.Span[offset],
-                    runtime.Vram.ReadByte(request.Destination.Encoded * 2 + offset),
-                    $"Bomb Torizo debris DMA installs exact tile byte {offset:X4}");
-            AssertEqual(0, runtime.VramWrites.TailInBytes,
-                "successful debris DMA clears the pending queue");
+            IReadOnlyList<BombTorizoStatueProjectileRequest> thrown =
+                [.. roomObjects.Step(level).ThrownProjectiles.OfType<BombTorizoStatueProjectileRequest>()];
+            if (fragments.Count == 0 && thrown.Count > 0)
+                firstFragmentFrame = frame;
+            fragments.AddRange(thrown.Select(request => request.Fragment));
         }
-
-        var fragments = new List<int>();
-        for (int frame = 0; frame < 400 && plms.BombTorizoHand.HasActiveHeader(PlmHeaderId.BombTorizoHand); frame++)
-        {
-            plms.Step(level);
-            fragments.AddRange(plms.BombTorizoHand.BombTorizoStatueProjectileRequests.Select(
-                request => request.Fragment));
-        }
+        // The crumble starts on the delay's last frame; the first fragment drops its own delay later, with no step
+        // between them for the debris characters the cartridge loaded there (#1406).
+        AssertEqual(BombTorizoHandCrumbleDefinitions.Crumble[1].Updates, firstFragmentFrame,
+            "the first fragment drops its authored delay after the crumble begins");
         AssertSequenceEqual(
-            new[] { 0, 1, 2, 3, 4, 5, 6, 7 },
+            BombTorizoStatueFragmentNativeOrder.Pieces,
             fragments,
             "hand fragments preserve cartridge order");
-        AssertTrue(!plms.BombTorizoHand.HasActiveHeader(PlmHeaderId.BombTorizoHand),
+        AssertTrue(!roomObjects.BombTorizoHand.HandRemains,
             "final delete removes header seen by Torizo AI");
-        AssertEqual((ushort)0x00ff,
-            level.GetCollisionBlockByIndex(handOrigin).PackedWord.Raw,
+        AssertEqual(new RoomTerrainBlock(RoomBlockAppearance.Nothing, RoomCollisionType.Air),
+            level.GetCollisionBlock(handOrigin).Terrain,
             "five-run cleared hand removes its physical origin block");
-        AssertEqual(1, plms.BombTorizoHand.MusicRequests.Count,
+        AssertEqual(1, roomObjects.Sounds.MusicRequests.Count,
             "terminal hand pass queues one music command");
         AssertEqual(
-            new DelayedMusicRequest(MusicCommand.SelectTrack(6), MusicCommandDelay.EightFrames),
-            plms.BombTorizoHand.MusicRequests[0],
+            new DelayedMusicRequest(MusicRequest.SelectTrack(MusicTrack.TorizoAwakening), MusicQueueDelay.Shortest),
+            roomObjects.Sounds.MusicRequests[0],
             "terminal hand music request");
 
-        var defeated = PlmFixtures.Unbound();
-        AssertEqual(1, PlmFixtures.LoadPopulation(ref defeated, new PlmRoom(level, BgArtworkFixtures.For(new SnesVram()), new Bank80SystemState(), AreaId.Crateria), RoomPlmPopulationImporter.Read(guarded, population), new RoomPlmServices { Samus = new FixtureRoomSamus(() => samus), Bosses = new FixtureAreaBossFlags { IsTorizoDefeated = () => true } }),
-            "single loader still parses defeated hand record before setup deletes it");
-        AssertTrue(!defeated.BombTorizoHand.HasActiveHeader(PlmHeaderId.BombTorizoHand),
+        var defeated = RoomObjectFixtures.Unbound();
+        RoomObjectFixtures.LoadPopulation(ref defeated, new RoomObjectRoom(level, new SharedGameState(new SharedRandom()), AreaId.Crateria), RoomObjectPopulationImporter.Read(guarded, population), RoomObjectServiceFixtures.Uninstalled with { Samus = new FixtureRoomSamus(() => samus), Bosses = new FixtureAreaBossFlags { IsTorizoDefeated = () => true } });
+        AssertTrue(!defeated.BombTorizoHand.HandRemains,
             "defeated setup exposes no transient hand header");
         AssertEqual(0, guarded.ForbiddenReadAttempts,
             "complete hand lifecycle and defeated reload never reread program or draw bytes");
 
         Console.WriteLine(
-            "  Bomb Torizo hand: inventory gate, DMA, debris cadence, music, and deletion agree.");
+            "  Bomb Torizo hand: inventory gate, crumble delay, debris cadence, music, and deletion agree.");
     }
 
-    /// <summary>Compares hand draw geometry, physical words, instructions, callback, debris, and DMA operands with the cartridge.</summary>
+    /// <summary>Compares hand draw geometry, decoded terrain blocks, instructions, callback, debris, and DMA operands with the cartridge.</summary>
     private static void VerifyBombTorizoHandProgramDefinitions()
     {
         var rom = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(
@@ -175,7 +129,7 @@ internal static class BombTorizoHandVerification
         Suite(nameof(VerifyBombTorizoHandDrawGeometry), () => VerifyBombTorizoHandDrawGeometry(rom));
         Suite(nameof(VerifyBombTorizoHandDrawCollision), () => VerifyBombTorizoHandDrawCollision(rom));
         Suite(nameof(VerifyBombTorizoHandDrawVisuals), () => VerifyBombTorizoHandDrawVisuals(rom));
-        Suite(nameof(BossRoomPlmProgramsVerification.VerifyBombTorizoHandPrograms), () => BossRoomPlmProgramsVerification.VerifyBombTorizoHandPrograms(rom));
+        Suite(nameof(BossRoomObjectProgramsVerification.VerifyBombTorizoHandPrograms), () => BossRoomObjectProgramsVerification.VerifyBombTorizoHandPrograms(rom));
     }
 
     /// <summary>Forbids live reads from migrated hand instruction and draw-list bytes.</summary>
@@ -188,13 +142,13 @@ internal static class BombTorizoHandVerification
     static void SeedBombTorizoHandCartridge(TestAddressSpace bus, ushort population)
     {
         // One six-byte room-population record at the retail Bomb Torizo hand coordinate.
-        SeedRoomPlmPopulation(bus, population,
+        SeedRoomObjectPopulation(bus, population,
             [0xea, 0xd6, 0x0d, 0x0b, 0x00, 0x00, 0x00, 0x00]);
 
         // This is the complete `$84:D368` stream. Keeping the seven unaligned operands of
         // `$87E5` byte-for-byte is important: parsing this as words changes the following
         // 96-frame duration into `$7700` and never reaches the fragment sequence.
-        SeedPlmProgramBytes(bus, 0xd368,
+        SeedObjectProgramBytes(bus, 0xd368,
         [
             0x01, 0x00, 0x77, 0x98,
             0xc1, 0x86, 0x3b, 0xd3,
@@ -225,9 +179,9 @@ internal static class BombTorizoHandVerification
 
     /// <summary>Runs the complete Bomb Torizo hand PLM lifecycle verification.</summary>
     [VerificationCommand("--bomb-torizo-hand-plm-program")]
-    internal static int BombTorizoHandPlmProgramCommand()
+    internal static int BombTorizoHandObjectProgramCommand()
     {
-        Suite(nameof(VerifyBombTorizoHandPlm), () => VerifyBombTorizoHandPlm());
+        Suite(nameof(VerifyBombTorizoHandObject), () => VerifyBombTorizoHandObject());
         return 0;
     }
 }

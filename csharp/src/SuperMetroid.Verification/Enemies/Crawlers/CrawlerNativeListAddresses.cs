@@ -1,4 +1,4 @@
-using SuperMetroid.Verification.Bosses.MotherBrain;
+using SuperMetroid.TestSupport.MovieReplay;
 using SuperMetroid.Core.Enemies.Crawlers;
 
 namespace SuperMetroid.Verification.Enemies.Crawlers;
@@ -13,52 +13,35 @@ internal static class CrawlerNativeListAddresses
     /// <summary>The lists' bank.</summary>
     internal const byte Bank = 0xa3;
 
-    /// <summary>Each typed program's native entry point, in authored order.</summary>
-    internal static readonly NativeProgramEntry<CrawlerProgram>[] Entries =
+    /// <summary>
+    /// Each crawl's native entry point, in authored order. A surface's selector names an entry before it that only
+    /// installs the movement routine the port omits, then leads into the crawl's list (#2061). The cartridge keeps each
+    /// spiny crawl twice, the orange Zoomer's copy first, and the port plays one (#2283).
+    /// </summary>
+    internal static readonly NativeProgramEntry<CrawlerSegment>[] Entries =
     [
-        new NativeProgramEntry<CrawlerProgram>(CrawlerProgram.SciserUpsideRight, 0x967b),
-        new NativeProgramEntry<CrawlerProgram>(CrawlerProgram.SciserUpsideRightLoop, 0x967f),
-        new NativeProgramEntry<CrawlerProgram>(CrawlerProgram.SciserUpsideLeft, 0x9693),
-        new NativeProgramEntry<CrawlerProgram>(CrawlerProgram.SciserUpsideLeftLoop, 0x9697),
-        new NativeProgramEntry<CrawlerProgram>(CrawlerProgram.SciserUpsideDown, 0x96ab),
-        new NativeProgramEntry<CrawlerProgram>(CrawlerProgram.SciserUpsideDownLoop, 0x96af),
-        new NativeProgramEntry<CrawlerProgram>(CrawlerProgram.SciserUpsideUp, 0x96c3),
-        new NativeProgramEntry<CrawlerProgram>(CrawlerProgram.SciserUpsideUpLoop, 0x96c7),
-        new NativeProgramEntry<CrawlerProgram>(CrawlerProgram.ZeroUpsideRight, 0x984b),
-        new NativeProgramEntry<CrawlerProgram>(CrawlerProgram.ZeroUpsideRightLoop, 0x984f),
-        new NativeProgramEntry<CrawlerProgram>(CrawlerProgram.ZeroUpsideLeft, 0x988b),
-        new NativeProgramEntry<CrawlerProgram>(CrawlerProgram.ZeroUpsideLeftLoop, 0x988f),
-        new NativeProgramEntry<CrawlerProgram>(CrawlerProgram.ZeroUpsideDown, 0x98ab),
-        new NativeProgramEntry<CrawlerProgram>(CrawlerProgram.ZeroUpsideDownLoop, 0x98af),
-        new NativeProgramEntry<CrawlerProgram>(CrawlerProgram.ZeroUpsideUp, 0x990b),
-        new NativeProgramEntry<CrawlerProgram>(CrawlerProgram.ZeroUpsideUpLoop, 0x990f),
-        new NativeProgramEntry<CrawlerProgram>(CrawlerProgram.ViolaUpsideDown, 0xb5d3),
-        new NativeProgramEntry<CrawlerProgram>(CrawlerProgram.ViolaUpsideUp, 0xb5db),
-        new NativeProgramEntry<CrawlerProgram>(CrawlerProgram.ViolaUpsideRight, 0xb5e3),
-        new NativeProgramEntry<CrawlerProgram>(CrawlerProgram.ViolaUpsideLeft, 0xb5eb),
-        new NativeProgramEntry<CrawlerProgram>(CrawlerProgram.ViolaNormal, 0xb5ef),
-        new NativeProgramEntry<CrawlerProgram>(CrawlerProgram.HZoomerUpsideRight, 0xdfcb),
-        new NativeProgramEntry<CrawlerProgram>(CrawlerProgram.HZoomerUpsideRightLoop, 0xdfcf),
-        new NativeProgramEntry<CrawlerProgram>(CrawlerProgram.HZoomerUpsideLeft, 0xdfe7),
-        new NativeProgramEntry<CrawlerProgram>(CrawlerProgram.HZoomerUpsideLeftLoop, 0xdfeb),
-        new NativeProgramEntry<CrawlerProgram>(CrawlerProgram.HZoomerUpsideDown, 0xe003),
-        new NativeProgramEntry<CrawlerProgram>(CrawlerProgram.HZoomerUpsideDownLoop, 0xe007),
-        new NativeProgramEntry<CrawlerProgram>(CrawlerProgram.HZoomerUpsideUp, 0xe01f),
-        new NativeProgramEntry<CrawlerProgram>(CrawlerProgram.HZoomerUpsideUpLoop, 0xe023),
-        new NativeProgramEntry<CrawlerProgram>(CrawlerProgram.SharedUpsideRight, 0xe25c),
-        new NativeProgramEntry<CrawlerProgram>(CrawlerProgram.SharedUpsideRightLoop, 0xe260),
-        new NativeProgramEntry<CrawlerProgram>(CrawlerProgram.SharedUpsideLeft, 0xe278),
-        new NativeProgramEntry<CrawlerProgram>(CrawlerProgram.SharedUpsideLeftLoop, 0xe27c),
-        new NativeProgramEntry<CrawlerProgram>(CrawlerProgram.SharedUpsideDown, 0xe294),
-        new NativeProgramEntry<CrawlerProgram>(CrawlerProgram.SharedUpsideDownLoop, 0xe298),
-        new NativeProgramEntry<CrawlerProgram>(CrawlerProgram.SharedUpsideUp, 0xe2b0),
-        new NativeProgramEntry<CrawlerProgram>(CrawlerProgram.SharedUpsideUpLoop, 0xe2b4),
+        new NativeProgramEntry<CrawlerSegment>(CrawlerSegment.SciserOnLeftWall, 0x967f),
+        new NativeProgramEntry<CrawlerSegment>(CrawlerSegment.SciserOnRightWall, 0x9697),
+        new NativeProgramEntry<CrawlerSegment>(CrawlerSegment.SciserOnCeiling, 0x96af),
+        new NativeProgramEntry<CrawlerSegment>(CrawlerSegment.SciserOnFloor, 0x96c7),
+        new NativeProgramEntry<CrawlerSegment>(CrawlerSegment.ZeroOnLeftWall, 0x984f),
+        new NativeProgramEntry<CrawlerSegment>(CrawlerSegment.ZeroOnRightWall, 0x988f),
+        new NativeProgramEntry<CrawlerSegment>(CrawlerSegment.ZeroOnCeiling, 0x98af),
+        new NativeProgramEntry<CrawlerSegment>(CrawlerSegment.ZeroOnFloor, 0x990f),
+        new NativeProgramEntry<CrawlerSegment>(CrawlerSegment.ViolaIdle, 0xb5ef),
+        new NativeProgramEntry<CrawlerSegment>(CrawlerSegment.SpinyCrawlerOnLeftWall, 0xdfcf),
+        new NativeProgramEntry<CrawlerSegment>(CrawlerSegment.SpinyCrawlerOnRightWall, 0xdfeb),
+        new NativeProgramEntry<CrawlerSegment>(CrawlerSegment.SpinyCrawlerOnCeiling, 0xe007),
+        new NativeProgramEntry<CrawlerSegment>(CrawlerSegment.SpinyCrawlerOnFloor, 0xe023),
+        new NativeProgramEntry<CrawlerSegment>(CrawlerSegment.SpinyCrawlerOnLeftWall, 0xe260),
+        new NativeProgramEntry<CrawlerSegment>(CrawlerSegment.SpinyCrawlerOnRightWall, 0xe27c),
+        new NativeProgramEntry<CrawlerSegment>(CrawlerSegment.SpinyCrawlerOnCeiling, 0xe298),
+        new NativeProgramEntry<CrawlerSegment>(CrawlerSegment.SpinyCrawlerOnFloor, 0xe2b4),
     ];
 
-    /// <summary>Each owner instruction the lists use, keyed by its native routine: its cue and operand roles.</summary>
-    internal static readonly Dictionary<ushort, CrawlerNativeListAddressesInstruction> Instructions = new()
-    {
-        [0xdfc2] = new CrawlerNativeListAddressesInstruction(CrawlerCueKind.SetFunction, "E"),
-        [0xe660] = new CrawlerNativeListAddressesInstruction(CrawlerCueKind.SetFunction, "E"),
-    };
+    /// <summary>
+    /// The owner instructions the lists use, each installing a movement routine from its one operand word: the port's
+    /// animations omit them, as the surface a crawler shows sets its crawl (#2022).
+    /// </summary>
+    internal static readonly HashSet<ushort> OmittedInstructions = [0xdfc2, 0xe660];
 }

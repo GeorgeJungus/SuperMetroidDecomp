@@ -1,30 +1,31 @@
-﻿using SuperMetroid.Core.Frontend.Intro;
+using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Frontend.Ending.Artwork;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Frontend.Ending;
 
 /// <summary>The ending's escape scenes: their setup, the clouds, and the ending sprites and their cues.</summary>
-[RoomScopeBoundary("A cinematic scene that owns its own palette FX for the scene's lifetime; no gameplay room is loaded.")]
+[RoomScopeBoundary("A cinematic scene that owns its own colour effects for the scene's lifetime; no gameplay room is loaded.")]
 internal sealed class EndingEscapeScenes
 {
     /// <summary>Queues the authored ending music transitions.</summary>
-    private readonly CartridgeAudioState audio;
+    private readonly AudioQueues audio;
     /// <summary>Saved clear-time hours, as the game clock or the configured override supplies them, used to select the post-credits reward.</summary>
     private readonly int gameTimeHours;
     /// <summary>Saved clear-time minutes displayed with the clear time.</summary>
     private readonly int gameTimeMinutes;
-    /// <summary>The ending's screen: its palette and the graphics transfers its scenes have made (#1358).</summary>
+    /// <summary>The ending's screen: its colours and the final page's lower text (#1358, #1515).</summary>
     private readonly EndingScreen screen ;
-    /// <summary>Dynamic cinematic actors in native slot traversal order.</summary>
+    /// <summary>The ending's actors in their running order, in which they step and draw (<see cref="EndingCastOrderDefinitions"/>).</summary>
     private readonly List<EndingSprite> sprites ;
-    /// <summary>What every ending scene draws on: brightness, the phase timer, the Mode 7 view, palettes, the shared sprites and stars, and the artwork they share.</summary>
+    /// <summary>What every ending scene draws on: brightness, the turning-floor view, colours, the shared sprites and stars, and the artwork they share.</summary>
     private readonly EndingStage _stage;
-    /// <summary>The ending's installed artwork: its text, font, staff credits, Mode 7, object and palette assets and their loads.</summary>
+    /// <summary>The ending's installed artwork: its text, font, staff credits, turning floor, sprite and colour assets.</summary>
     private readonly EndingArtwork _artwork;
 
     /// <summary>Builds the component from the collaborators it uses.</summary>
-    internal EndingEscapeScenes(CartridgeAudioState audio, int gameTimeHours, int gameTimeMinutes, EndingScreen screen, List<EndingSprite> sprites, EndingStage stage, EndingArtwork artwork)
+    internal EndingEscapeScenes(AudioQueues audio, int gameTimeHours, int gameTimeMinutes, EndingScreen screen, List<EndingSprite> sprites, EndingStage stage, EndingArtwork artwork)
     {
         this.audio = audio;
         this.gameTimeHours = gameTimeHours;
@@ -35,234 +36,178 @@ internal sealed class EndingEscapeScenes
         _artwork = artwork;
     }
 
-    /// <summary>Loads the first cloud scene, resets its Mode-7 transform and queues escape music.</summary>
-    internal void SetupEscapeSceneA()
+    /// <summary>Loads the side-cloud escape, resets its turning-floor transform and queues escape music.</summary>
+    internal void SetupSideCloudEscape()
     {
-        _stage.LoadStaticPalette(EndingPaletteId.Escape, 0, 256, 0);
-        _stage.LoadMode7(EndingMode7SceneId.EscapeA);
-        _artwork.LoadEscapeCloudCharacters();
+        _stage.LoadColours(EndingColourLoad.Escape);
         sprites.Clear();
-        _stage.SpawnSprite(EndingCreditsRomData.Sprites.EscapeACloudRightTop, EndingSpriteRole.CloudRightA);
-        _stage.SpawnSprite(EndingCreditsRomData.Sprites.EscapeACloudLeftTop, EndingSpriteRole.CloudLeftA);
-        _stage.SpawnSprite(EndingCreditsRomData.Sprites.EscapeACloudRightBottom, EndingSpriteRole.CloudRightB);
-        _stage.SpawnSprite(EndingCreditsRomData.Sprites.EscapeACloudLeftBottom, EndingSpriteRole.CloudLeftB);
-        _stage.Mode7 = new(_stage.Mode7.X.WithWhole(0), default);
-        _stage.Mode7Zoom = EndingCreditsRomData.Motion.EscapeInitialScale;
-        _stage.Mode7Angle = EndingCreditsRomData.Motion.EscapeInitialAngle.ToAngle();
-        _stage.Brightness = 0;
-        _stage.PostCreditsScroll = Position16<BgPlanePixels>.Zero;
-        audio.QueueMusicDelayed8(MusicCommand.Stop);
-        audio.QueueMusicDelayed8(MusicCommand.LoadData(
-            EndingCreditsRomData.Music.EscapeDataIndex));
-        audio.QueueMusicDelayed(
-            MusicCommand.SelectTrack(EndingCreditsRomData.Music.Track),
-            MusicCommandDelay.FromDelayedYArgument(EndingCreditsRomData.Music.DelayArgument));
-        _stage.Phase = EndingCreditsPhase.WaitForEscapeMusic;
+        _stage.SpawnSprite(EndingActorDefinitions.SideCloudRightLeading, EndingSpriteRole.SideCloudRightLeading);
+        _stage.SpawnSprite(EndingActorDefinitions.SideCloudLeftLeading, EndingSpriteRole.SideCloudLeftLeading);
+        _stage.SpawnSprite(EndingActorDefinitions.SideCloudRightTrailing, EndingSpriteRole.SideCloudRightTrailing);
+        _stage.SpawnSprite(EndingActorDefinitions.SideCloudLeftTrailing, EndingSpriteRole.SideCloudLeftTrailing);
+        _stage.Floor.SetUp(Offset16<FloorPixels>.Zero, EndingMotionDefinitions.EscapeInitialZoom, EndingMotionDefinitions.EscapeInitialAngle.ToAngle());
+        _stage.Fade.Show(DisplayBrightness.Black);
+        _artwork.PostCreditsText.Drop = 0;
+        audio.QueueMusic(MusicRequest.Stop);
+        audio.QueueMusic(MusicRequest.LoadDataSet(MusicDataSet.ZebesExplosion));
+        audio.ScheduleMusic(
+            MusicRequest.SelectTrack(EndingSequenceDefinitions.Music.EscapeSong),
+            EndingSequenceDefinitions.Music.CreditsSongDelay);
     }
 
-    /// <summary>Installs the second cloud backdrop and grey-cloud palette effect before its fade-in.</summary>
-    internal void SetupEscapeSceneB()
+    /// <summary>Installs the top-and-bottom-cloud escape and its grey-cloud colour effect before its fade-in.</summary>
+    internal void SetupTopAndBottomCloudEscape()
     {
-        _stage.ResetPaletteFx();
-        _stage.PaletteFxSystem.SpawnDefinition(EndingPaletteFxDefinitions.GreyClouds, 0);
-        _stage.LoadMode7(EndingMode7SceneId.EscapeB);
-        _artwork.LoadEscapeCloudCharacters();
+        _stage.ResetColourEffects();
+        _stage.ColourEffects.StartScreen(EndingColourEffectDefinitions.GreyClouds);
         sprites.Clear();
-        _stage.SpawnSprite(EndingCreditsRomData.Sprites.EscapeBCloudTopA, EndingSpriteRole.CloudTopA);
-        _stage.SpawnSprite(EndingCreditsRomData.Sprites.EscapeBCloudTopB, EndingSpriteRole.CloudTopB);
-        _stage.SpawnSprite(EndingCreditsRomData.Sprites.EscapeBCloudBottomA, EndingSpriteRole.CloudBottomA);
-        _stage.SpawnSprite(EndingCreditsRomData.Sprites.EscapeBCloudBottomB, EndingSpriteRole.CloudBottomB);
-        _stage.Mode7 = new(_stage.Mode7.X.WithWhole(0), default);
-        _stage.Mode7Zoom = EndingCreditsRomData.Motion.EscapeInitialScale;
-        _stage.Mode7Angle = EndingCreditsRomData.Motion.EscapeInitialAngle.ToAngle();
-        _stage.Brightness = 0;
-        _stage.RestartFadeCadence();
-        _stage.Phase = EndingCreditsPhase.FadeInEscapeSceneB;
+        _stage.SpawnSprite(EndingActorDefinitions.TopCloudPattern, EndingSpriteRole.TopCloudPattern);
+        _stage.SpawnSprite(EndingActorDefinitions.TopCloudEdge, EndingSpriteRole.TopCloudEdge);
+        _stage.SpawnSprite(EndingActorDefinitions.BottomCloudEdge, EndingSpriteRole.BottomCloudEdge);
+        _stage.SpawnSprite(EndingActorDefinitions.BottomCloudPattern, EndingSpriteRole.BottomCloudPattern);
+        _stage.Floor.SetUp(Offset16<FloorPixels>.Zero, EndingMotionDefinitions.EscapeInitialZoom, EndingMotionDefinitions.EscapeInitialAngle.ToAngle());
+        _stage.Fade.Show(DisplayBrightness.Black);
+        _stage.StartFastFade();
     }
 
-    /// <summary>Advances each cloud's zoom-relative motion and its private instruction stream.</summary>
-    internal void StepEscapeClouds()
+    /// <summary>
+    /// Runs the live actors in running order in <paramref name="scene"/>, each its own motion and then its animation
+    /// (#2489), whose cues go to <paramref name="handleCue"/>: the escapes' clouds, the explosion's actors, the completion
+    /// text and the reward. An actor a step spawns after the running one runs later in this same pass; one spawned before it
+    /// waits for the next pass.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">An actor's own step replaced it.</exception>
+    internal void StepSprites(IEndingActorScene scene, Action<EndingSprite, EndingSceneCue> handleCue)
     {
-        foreach (EndingSprite wrapper in sprites)
+        Ensure.NotNull(scene);
+        Ensure.NotNull(handleCue);
+        for (int place = 0; place < sprites.Count; place++)
         {
-            IntroDiscoverySprite sprite = wrapper.Sprite;
-            EndingCloudMotion.Step(wrapper, _stage.Mode7Zoom);
-            sprite.Step();
-        }
-    }
-
-    /// <summary>Visits live cinematic slots from high to low, allowing callback replacements in lower slots to run this frame.</summary>
-    internal void StepSprites()
-    {
-        // Native traversal re-reads each slot. A callback can replace a lower slot,
-        // which then runs later in this same frame; higher slots wait until next frame.
-        for (int slot = EndingSpriteSlots.Count - 1; slot >= 0; slot--)
-        {
-            EndingSprite? wrapper = sprites.Find(actor => actor.NativeSlot == slot && actor.Sprite.IsActive);
-            if (wrapper is null) continue;
-            _stage.StepEndingSpritePreInstruction(wrapper);
-            wrapper.Sprite.Step(HandleSpriteCue);
+            EndingSprite wrapper = sprites[place];
+            if (!wrapper.Sprite.IsActive) continue;
+            wrapper.StepMotion(scene);
+            wrapper.Sprite.Step(cue => handleCue(wrapper, cue));
+            place = sprites.IndexOf(wrapper);
+            if (place < 0)
+                throw new InvalidOperationException($"The ending's {wrapper.Role} actor was replaced by its own step.");
         }
         sprites.RemoveAll(wrapper => !wrapper.Sprite.IsActive);
     }
 
-    /// <summary>Carries out the ending sprite programs' cues that spawn actors, trigger palette effects or advance the cinematic phase.</summary>
-    private void HandleSpriteCue(CinematicSpriteCueKind cue)
+    /// <summary>
+    /// Answers the ending sprite animations' cues that spawn actors, start the stars' wait or trigger colour effects; the
+    /// cues that end a phase are the ending's own (<see cref="EndingCreditsState"/>).
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The cue is one the ending's own update answers, or undefined.</exception>
+    internal void HandleSpriteCue(EndingSprite wrapper, EndingSceneCue cue)
     {
+        Ensure.NotNull(wrapper);
         switch (cue)
         {
-            case CinematicSpriteCueKind.FadeExplosionPalette:
-                _stage.PaletteFxSystem.SpawnDefinition(EndingPaletteFxDefinitions.FadePlanet, 0);
-                new FrontendPalettes(screen.Palette).EndingExplosionGlow.Write(0, new Bgr555(1, 0, 0));
+            case EndingSceneCue.WaitForFlyaway:
+                // The right-hand stars wait for the flyaway to carry them away: the cue goes to the motion their role gives them.
+                wrapper.Motion.TakeCue(cue);
                 return;
 
-            case CinematicSpriteCueKind.SpawnExplosionSilhouette:
+            case EndingSceneCue.FadeExplosionColours:
+                _stage.ColourEffects.StartScreen(EndingColourEffectDefinitions.FadePlanet);
+                screen.Colours.Flash(EndingFlash.PlanetGlow, null);
+                return;
+
+            case EndingSceneCue.SpawnExplosionSilhouette:
                 _stage.SpawnSprite(
-                    EndingCreditsRomData.Sprites.ExplosionSilhouette,
+                    EndingActorDefinitions.ExplosionSilhouette,
                     EndingSpriteRole.ExplosionSilhouette);
-                new FrontendPalettes(screen.Palette).EndingBackdrop.Write(0, EndingCreditsRomData.Rendering.WhiteColor);
+                screen.Colours.Flash(EndingFlash.SilhouetteBackdrop, RgbColor.White);
                 return;
 
-            case CinematicSpriteCueKind.StartZebesExplosion:
-                ExplosionBurstDisplay = true;
-                _stage.PaletteFxSystem.SpawnDefinition(EndingPaletteFxDefinitions.Supernova, 0);
-                _stage.PaletteFxSystem.SpawnDefinition(EndingPaletteFxDefinitions.Explosion, 0);
-                _stage.PaletteFxSystem.SpawnDefinition(EndingPaletteFxDefinitions.WideExplosion, 0);
+            case EndingSceneCue.StartZebesExplosion:
+                ExplosionDisplay = EndingExplosionDisplay.Burst;
+                _stage.ColourEffects.StartScreen(EndingColourEffectDefinitions.Supernova);
+                _stage.ColourEffects.StartScreen(EndingColourEffectDefinitions.Explosion);
+                _stage.ColourEffects.StartScreen(EndingColourEffectDefinitions.WideExplosion);
                 _stage.SpawnSprite(
-                    EndingCreditsRomData.Sprites.ExplosionStarsRight,
+                    EndingActorDefinitions.ExplosionStarsRight,
                     EndingSpriteRole.ExplosionStarsRight);
                 _stage.SpawnSprite(
-                    EndingCreditsRomData.Sprites.ExplosionStarsLeft,
+                    EndingActorDefinitions.ExplosionStarsLeft,
                     EndingSpriteRole.ExplosionStarsLeft);
                 return;
 
-            case CinematicSpriteCueKind.ExplosionFinale:
-                ExplosionFinaleDisplay = true;
-                _stage.PaletteFxSystem.SpawnDefinition(EndingPaletteFxDefinitions.SupernovaFinale, 0);
+            case EndingSceneCue.ExplosionFinale:
+                ExplosionDisplay = EndingExplosionDisplay.Finale;
+                _stage.ColourEffects.StartScreen(EndingColourEffectDefinitions.SupernovaFinale);
                 _stage.SpawnSprite(
-                    EndingCreditsRomData.Sprites.ExplosionAfterglow,
+                    EndingActorDefinitions.ExplosionAfterglow,
                     EndingSpriteRole.ExplosionAfterglow);
                 return;
 
-            case CinematicSpriteCueKind.EndZebesExplosion:
-                // F32B disables TM/TS without deleting the actors: the stars must still
-                // advance and become visible again when Func120 starts the flyaway.
-                var flash = new FrontendPalettes(screen.Palette);
-                flash.EndingBackdrop.Write(0, EndingCreditsRomData.Rendering.WhiteColor);
-                flash.EndingObjectTransparent.Write(0, EndingCreditsRomData.Rendering.WhiteColor);
-                flash.EndingLogoBackground.Fill(EndingCreditsRomData.Rendering.WhiteColor);
-                _stage.PhaseTimer = 120;
-                _stage.Phase = EndingCreditsPhase.WaitForPlanetEscapeMusic;
-                return;
-
-            case CinematicSpriteCueKind.SpawnCompletedText:
-                _stage.SpawnSprite(
-                    EndingCreditsRomData.Sprites.CompletedSuccessfullyText,
+            case EndingSceneCue.SpawnCompletedText:
+                _stage.SpawnText(
+                    EndingActorDefinitions.CompletedSuccessfullyText,
                     EndingSpriteRole.CompletedSuccessfullyText);
                 return;
 
-            case CinematicSpriteCueKind.SpawnClearTime:
-                _stage.SpawnSprite(
-                    EndingCreditsRomData.Sprites.ClearTimeText,
+            case EndingSceneCue.SpawnClearTime:
+                _stage.SpawnText(
+                    EndingActorDefinitions.ClearTimeText,
                     EndingSpriteRole.ClearTimeText);
                 return;
 
-            case CinematicSpriteCueKind.SpawnHoursTens:
-                SpawnDigit(gameTimeHours / 10, EndingCreditsRomData.Text.HoursTensX);
+            case EndingSceneCue.SpawnHoursTens:
+                SpawnDigit(gameTimeHours / 10, EndingResultTextLayout.HoursTensX);
                 return;
 
-            case CinematicSpriteCueKind.SpawnHoursUnits:
-                SpawnDigit(gameTimeHours % 10, EndingCreditsRomData.Text.HoursUnitsX);
+            case EndingSceneCue.SpawnHoursUnits:
+                SpawnDigit(gameTimeHours % 10, EndingResultTextLayout.HoursUnitsX);
                 return;
 
-            case CinematicSpriteCueKind.SpawnColon:
+            case EndingSceneCue.SpawnColon:
                 _stage.SpawnSprite(
-                    EndingCreditsRomData.Sprites.ClearTimeColon,
+                    EndingActorDefinitions.ClearTimeColon,
                     EndingSpriteRole.ClearTimeDigit);
                 return;
 
-            case CinematicSpriteCueKind.SpawnMinutesTens:
-                SpawnDigit(gameTimeMinutes / 10, EndingCreditsRomData.Text.MinutesTensX);
+            case EndingSceneCue.SpawnMinutesTens:
+                SpawnDigit(gameTimeMinutes / 10, EndingResultTextLayout.MinutesTensX);
                 return;
 
-            case CinematicSpriteCueKind.SpawnMinutesUnits:
-                SpawnDigit(gameTimeMinutes % 10, EndingCreditsRomData.Text.MinutesUnitsX);
+            case EndingSceneCue.SpawnMinutesUnits:
+                SpawnDigit(gameTimeMinutes % 10, EndingResultTextLayout.MinutesUnitsX);
                 return;
 
-            case CinematicSpriteCueKind.TransitionToCredits:
-                _stage.RestartFadeCadence();
-                _stage.Phase = EndingCreditsPhase.FadeOutToCredits;
-                return;
+            case EndingSceneCue.EndZebesExplosion:
+            case EndingSceneCue.TransitionToCredits:
+                throw new InvalidOperationException($"The {cue} cue of the {wrapper.Role} actor changes the ending's phase, which its own update answers.");
 
-            case CinematicSpriteCueKind.SetPreInstruction:
-            case CinematicSpriteCueKind.FadeInZebesText:
-            case CinematicSpriteCueKind.FadeOutZebesText:
-            case CinematicSpriteCueKind.GreyOut:
-            case CinematicSpriteCueKind.Launch:
-            case CinematicSpriteCueKind.LaunchHead:
-            case CinematicSpriteCueKind.PrepareHead:
-            case CinematicSpriteCueKind.Shoot:
-            case CinematicSpriteCueKind.SpawnFinalExplosionWave:
-            case CinematicSpriteCueKind.SpawnInitialExplosionWave:
-            case CinematicSpriteCueKind.SpawnJapaneseZebesTextIfNeeded:
-            case CinematicSpriteCueKind.SpawnParticles:
-            case CinematicSpriteCueKind.SpawnRinkas0And1:
-            case CinematicSpriteCueKind.SpawnRinkas2And3:
-            case CinematicSpriteCueKind.SpawnSuitedJump:
-            case CinematicSpriteCueKind.SpawnSuitlessJump:
-            case CinematicSpriteCueKind.StartFlyingToZebes:
-            case CinematicSpriteCueKind.StartIntroPage2:
-            case CinematicSpriteCueKind.StartIntroPage3:
-            case CinematicSpriteCueKind.StartIntroPage4:
-            case CinematicSpriteCueKind.StartIntroPage5:
-            case CinematicSpriteCueKind.StartRinkaMoving:
             default:
-                throw new InvalidOperationException($"The ending sprite programs publish no {cue} cue.");
+                throw new InvalidOperationException($"Undefined {nameof(EndingSceneCue)} {cue}.");
         }
     }
 
-    /// <summary>Chooses a clamped digit's authored sprite list for one clear-time column.</summary>
-    private void SpawnDigit(int digit, ushort x)
+    /// <summary>Spawns clear-time <paramref name="digit"/>'s animation in the clear-time column at <paramref name="x"/>.</summary>
+    private void SpawnDigit(int digit, int x)
     {
-        int normalized = Math.Clamp(digit, 0, 9);
         _stage.SpawnSprite(
-            new(x, EndingCreditsRomData.Sprites.ClearTimeDigitY),
-            0,
-            ClearTimeDigitProgram(normalized),
+            new(x, EndingActorDefinitions.ClearTimeDigitY),
+            EndingActorDefinitions.ClearTimeDigitColouring,
+            ClearTimeDigitAnimation(digit),
             EndingSpriteRole.ClearTimeDigit);
     }
 
-    /// <summary>The program showing clear-time <paramref name="digit"/>.</summary>
-    private static CinematicSpriteProgram ClearTimeDigitProgram(int digit) => (uint)digit < (uint)EndingCreditsState.ClearTimeDigitPrograms.Length
-        ? EndingCreditsState.ClearTimeDigitPrograms[digit]
+    /// <summary>The animation showing clear-time <paramref name="digit"/>.</summary>
+    private static EndingSceneAnimation ClearTimeDigitAnimation(int digit) => (uint)digit < (uint)EndingCreditsState.ClearTimeDigitAnimations.Length
+        ? EndingCreditsState.ClearTimeDigitAnimations[digit]
         : throw new ArgumentOutOfRangeException(nameof(digit), digit, "A clear-time digit is 0..9.");
 
     /// <summary>Installs the two-piece Samus reward art selected by clear-time thresholds.</summary>
     internal void SpawnEndingRewardActors()
     {
         sprites.Clear();
-        switch (_stage.EndingReward)
-        {
-            case EndingReward.Suitless:
-                _stage.SpawnSprite(EndingCreditsRomData.Sprites.SuitlessRewardBody, EndingSpriteRole.RewardSamus);
-                _stage.SpawnSprite(EndingCreditsRomData.Sprites.SuitlessRewardHead, EndingSpriteRole.RewardSamus);
-                break;
-            case EndingReward.Helmetless:
-                _stage.SpawnSprite(EndingCreditsRomData.Sprites.ArmoredRewardBody, EndingSpriteRole.RewardSamus);
-                _stage.SpawnSprite(EndingCreditsRomData.Sprites.HelmetlessRewardHead, EndingSpriteRole.RewardSamus);
-                break;
-            case EndingReward.Armored:
-                _stage.SpawnSprite(EndingCreditsRomData.Sprites.ArmoredRewardBody, EndingSpriteRole.RewardSamus);
-                _stage.SpawnSprite(EndingCreditsRomData.Sprites.ArmoredRewardHead, EndingSpriteRole.RewardSamus);
-                break;
-            default:
-                throw new InvalidOperationException($"Undefined ending reward {_stage.EndingReward}.");
-        }
+        foreach (EndingSpriteDefinition actor in EndingRewardCast.Idle(_stage.EndingReward))
+            _stage.SpawnSprite(actor, EndingSpriteRole.RewardSamus);
     }
 
-    /// <summary>Whether the explosion installed its finale arrangement.</summary>
-    internal bool ExplosionFinaleDisplay { get; private set; }
-
-    /// <summary>Whether the explosion installed its initial burst arrangement.</summary>
-    internal bool ExplosionBurstDisplay { get; private set; }
+    /// <summary>How the explosion shows: not yet, as its burst, or as its finale, as its cues move it on.</summary>
+    internal EndingExplosionDisplay ExplosionDisplay { get; private set; }
 }

@@ -4,7 +4,6 @@ using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Saves;
 using SuperMetroid.Verification.Harness;
-using SuperMetroid.Diagnostics.SaveStates;
 namespace SuperMetroid.TestSupport.VerificationOracles;
 using SuperMetroid.Core;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
@@ -14,52 +13,46 @@ using SuperMetroid.TestSupport.SaveMapFixtures;
 internal static class SaveLoadRandomAudit
 {
     /// <summary>Tracks dispatcher RNG across file-map waits, debugger restore, continued saves, and true reset.</summary>
-    public static int Run(string rom, Action<SuperMetroidGame> bindPresentation)
+    public static int Run(Action<SuperMetroidGame> bindPresentation)
     {
         foreach (int wait in new[] { 0, 1, 2 })
         {
-            var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(rom);
-            var save = new SuperMetroidSaveSnapshot
+            var save = SaveSnapshotFixtures.NewGame with
             {
-                Area = (ushort)AreaId.Tourian, SaveStation = 0,
-                Health = 399, MaxHealth = 399,
-                EquippedItems = (SamusEquipmentFlags.MorphBall | SamusEquipmentFlags.GravitySuit),
-                CollectedItems = (SamusEquipmentFlags.MorphBall | SamusEquipmentFlags.GravitySuit),
-                PowerBombs = 5, MaxPowerBombs = 5,
-                Missiles = 10, MaxMissiles = 10, SuperMissiles = 10, MaxSuperMissiles = 10,
+                Checkpoint = SuperMetroid.Core.Progression.LoadStationDefinitions.MotherBrainSave,
+                Inventory = SaveSnapshotFixtures.NewGame.Inventory with { Health = 399, MaxHealth = 399, EquippedItems = (SamusEquipmentFlags.MorphBall | SamusEquipmentFlags.GravitySuit), CollectedItems = (SamusEquipmentFlags.MorphBall | SamusEquipmentFlags.GravitySuit), PowerBombs = 5, MaxPowerBombs = 5, Missiles = 10, MaxMissiles = 10, SuperMissiles = 10, MaxSuperMissiles = 10 },
             };
-            var saves = new SaveSlotStore(SaveMapPresentationFixture.Create(bus));
-            saves.SaveSlot(0, save);
-            var game = new SuperMetroidGame(saves);
+            var saves = new SaveSlotStore(SaveMapPresentationFixture.Create());
+            saves.SaveSlot(SaveSlot.A, save);
+            var game = SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.CreateGame(saves);
             bindPresentation(game);
             bool insertedWait = false;
             long sequence = 0;
             long dispatches = 0;
             // Each main-loop dispatch calls GenerateRandomNumber once; an update that only
             // resumes a menu or loading dispatch after its NMI wait does not.
-            void Step(SnesButton input)
+            void Step(ControllerButton input)
             {
-                if (!game.NextUpdateResumesNmiWait) dispatches++;
-                game.StepCaptured(input, ++sequence, 1);
+                if (!game.PhaseIsWaitingOutDisplayFrame) dispatches++;
+                sequence++;
+                game.StepCaptured(input);
             }
             for (int tick = 0; tick < 2000 && game.RuntimeForVerification is null; tick++)
             {
-                if (!insertedWait && game.GameState == SuperMetroidGameState.FileSelectMap)
+                if (!insertedWait && game.IsAt(FileSelectStep.AreaMap))
                 {
                     insertedWait = true;
                     for (int extra = 0; extra < wait; extra++) Step(0);
                     if (wait == 1)
                     {
                         // A debugger capture in the menu must retain its RNG history,
-                        // not lazily recreate the reset seed when gameplay is loaded.
-                        using var graph = new MemoryStream();
-                        DebuggerObjectGraphSerializer.Serialize(graph, game);
-                        graph.Position = 0;
-                        game = DebuggerObjectGraphSerializer.Deserialize<SuperMetroidGame>(graph);
+                        // not lazily recreate the reset seed when gameplay is loaded. The capture names the installed
+                        // content it reaches by path, as a host's store does, rather than copying it into the state.
+                        game = GraphDigestVerification.RoundTrip(game);
                         bindPresentation(game);
                     }
                 }
-                Step(tick % 47 == 0 ? SnesButton.Start : SnesButton.None);
+                Step(tick % 47 == 0 ? ControllerButton.Start : ControllerButton.None);
             }
             var runtime = game.RuntimeForVerification;
             if (!insertedWait || runtime?.Player.Samus is null)
@@ -67,20 +60,20 @@ internal static class SaveLoadRandomAudit
             Console.WriteLine($"SAVE RNG wait={wait} frontendFrames={sequence} dispatches={dispatches} rng={runtime.System.RandomNumber} room={runtime.Room.ActiveRoom?.Pointer:X4} energy={runtime.Player.Samus.Health} PB={runtime.Player.Samus.PowerBombs}/{runtime.Player.Samus.MaxPowerBombs}");
             // The reset vector seeds before the first main-loop/state-zero pass.
             // This empty save room has no random-consuming population initializer.
-            var expected = new Bank80SystemState();
+            var expected = new SharedGameState(new SharedRandom());
             for (long dispatch = 0; dispatch < dispatches; dispatch++) expected.NextRandom();
             if (runtime.System.RandomNumber != expected.RandomNumber)
                 throw new InvalidDataException($"Menu/load RNG: expected {expected.RandomNumber}, got {runtime.System.RandomNumber} after {dispatches} main-loop dispatches.");
             // Original-CPU probe: GenerateRandomNumber called 426/427/428 times from the
             // reset seed. It validates the generator, not the menu's dispatch count.
             ushort[] nativeLoaded = [51088, 59105, 33654];
-            var probe = new Bank80SystemState();
+            var probe = new SharedGameState(new SharedRandom());
             for (int call = 0; call < 426 + wait; call++) probe.NextRandom();
             if (probe.RandomNumber != nativeLoaded[wait])
                 throw new InvalidDataException("RNG generator no longer matches its recorded original-CPU words.");
             // State six built the runtime in its loading dispatch, then waits for its NMIs
             // ($82:8000); those continuations make no main-loop RNG call.
-            while (game.NextUpdateResumesNmiWait)
+            while (game.PhaseIsWaitingOutDisplayFrame)
                 Step(0);
             if (runtime.System.RandomNumber != expected.RandomNumber)
                 throw new InvalidDataException("State six's loading waits must not advance RNG.");
@@ -91,13 +84,14 @@ internal static class SaveLoadRandomAudit
 
             // Isolate the continue-menu handoff without a route-length death setup.
             // Retain the actual loaded runtime/RNG/SRAM and enter its file-map state.
-            game.GameState = SuperMetroidGameState.FileSelectMap;
+            game.Session.Enter(FileSelectStep.AreaMap);
             for (int tick = 0; tick < 1000 && (game.RuntimeForVerification is null || ReferenceEquals(runtime, game.RuntimeForVerification)); tick++)
             {
                 // The map's final dispatch resumes after its forced-blank NMI wait without a main-loop call.
-                bool resumesNmiWait = game.NextUpdateResumesNmiWait;
-                game.StepCaptured(tick % 47 == 0 ? SnesButton.Start : 0, ++sequence, 1);
-                if (!resumesNmiWait)
+                bool resumesFrameWait = game.PhaseIsWaitingOutDisplayFrame;
+                sequence++;
+                game.StepCaptured(tick % 47 == 0 ? ControllerButton.Start : 0);
+                if (!resumesFrameWait)
                     expected.NextRandom();
                 if (game.DispatcherRandomNumber != expected.RandomNumber)
                     throw new InvalidDataException("Continued save lost the live runtime RNG at the file-map/load handoff.");
@@ -105,8 +99,9 @@ internal static class SaveLoadRandomAudit
             if (game.RuntimeForVerification is null || ReferenceEquals(runtime, game.RuntimeForVerification))
                 throw new InvalidDataException("Continue-menu audit did not replace the loaded runtime.");
             Console.WriteLine($"CONTINUE RNG wait={wait} rng={expected.RandomNumber}");
-            game.GameState = SuperMetroidGameState.Reset;
-            game.StepCaptured(0, ++sequence, 1);
+            game.Session.Enter(TitleStep.Starting);
+            sequence++;
+            game.StepCaptured(0);
             if (game.DispatcherRandomNumber != 758)
                 throw new InvalidDataException("A true reset must reseed before the state-zero main-loop advance.");
         }
@@ -117,6 +112,6 @@ internal static class SaveLoadRandomAudit
     [VerificationCommand("--save-load-rng-fixture")]
     internal static int SaveLoadRngFixtureCommand()
     {
-     return SaveLoadRandomAudit.Run(Path.GetFullPath("Super Metroid.smc"), InstalledFixtures.BindGame); 
+     return SaveLoadRandomAudit.Run(InstalledFixtures.BindGame); 
     }
 }

@@ -1,102 +1,84 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using K = SuperMetroid.Core.Enemies.Skree.SkreeMetareeCueKind;
-using P = SuperMetroid.Core.Enemies.Skree.SkreeMetareeProgram;
+using P = SuperMetroid.Core.Enemies.Skree.SkreeMetareeSegment;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Skree;
 
 /// <summary>
-/// The Skree's and Metaree's idling, wind-up, diving and stop animations as typed programs (#641), in place of their bank-$A3 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="SkreeMetareeFrame"/> pose and each callback becomes a <see cref="SkreeMetareeCue"/> with its typed operands.
+/// The Skree's and Metaree's idling, wind-up, diving and stop animations (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and each cue is a <see cref="SkreeMetareeCue"/> naming what it does.
 /// </summary>
 internal static class SkreeMetareeAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<SkreeMetareeProgram, SkreeMetareeFrame, SkreeMetareeCue> Programs { get; } = new(
-        new Dictionary<SkreeMetareeProgram, AnimationProgramStep<SkreeMetareeProgram, SkreeMetareeFrame, SkreeMetareeCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<SkreeMetareeSegment, EnemyFrameId, SkreeMetareeCue> Segments { get; } = new(
+        new Dictionary<SkreeMetareeSegment, AnimationBeat<EnemyFrameId, SkreeMetareeCue>[]>
     {
-        [P.MetareeIdling] =
-        [
-            Show(0, 10),
-            Show(2, 10),
-            Show(3, 10),
-            Show(4, 10),
-            GoTo(P.MetareeIdling),
-        ],
-        [P.MetareePreparingAttack] =
-        [
-            Show(0, 16),
-            Show(1, 8),
-            Cue(new(K.SetAttackReady)),
-            Hold,
-        ],
-        [P.MetareeDiving] =
-        [
-            Cue(new(K.ProcessOffScreen)),
-            FallInto(P.MetareeDivingLoop),
-        ],
-        [P.MetareeDivingLoop] =
-        [
-            Show(2, 2),
-            Show(3, 2),
-            Show(4, 2),
-            Show(0, 2),
-            GoTo(P.MetareeDivingLoop),
-        ],
-        [P.MetareeStopAnimating] =
-        [
-            Cue(new(K.StopProcessingOffScreen)),
-            Show(0, 1),
-            Hold,
-        ],
-        [P.SkreeIdling] =
-        [
-            Show(5, 10),
-            Show(7, 10),
-            Show(8, 10),
-            Show(9, 10),
-            GoTo(P.SkreeIdling),
-        ],
-        [P.SkreePreparingAttack] =
-        [
-            Show(5, 16),
-            Show(6, 8),
-            Cue(new(K.SetAttackReady)),
-            Hold,
-        ],
-        [P.SkreeDiving] =
-        [
-            Cue(new(K.ProcessOffScreen)),
-            FallInto(P.SkreeDivingLoop),
-        ],
-        [P.SkreeDivingLoop] =
-        [
-            Show(7, 2),
-            Show(8, 2),
-            Show(9, 2),
-            Show(5, 2),
-            GoTo(P.SkreeDivingLoop),
-        ],
-        [P.SkreeStopAnimating] =
-        [
-            Cue(new(K.StopProcessingOffScreen)),
-            Show(5, 1),
-            Hold,
-        ],
+        [P.MetareeIdling] = Idling(EnemyFrameId.MetareeFacingViewer, EnemyFrameId.MetareeTurningOblique, EnemyFrameId.MetareeEdgeOn, EnemyFrameId.MetareeReturningOblique),
+        [P.MetareePreparingAttack] = PreparingAttack(EnemyFrameId.MetareeFacingViewer, EnemyFrameId.MetareeWingsFlared),
+        [P.MetareeDiving] = DiveStart,
+        [P.MetareeDivingSpin] = DivingSpin(EnemyFrameId.MetareeTurningOblique, EnemyFrameId.MetareeEdgeOn, EnemyFrameId.MetareeReturningOblique, EnemyFrameId.MetareeFacingViewer),
+        [P.SkreeIdling] = Idling(EnemyFrameId.SkreeFacingViewer, EnemyFrameId.SkreeTurningOblique, EnemyFrameId.SkreeEdgeOn, EnemyFrameId.SkreeReturningOblique),
+        [P.SkreePreparingAttack] = PreparingAttack(EnemyFrameId.SkreeFacingViewer, EnemyFrameId.SkreeWingsFlared),
+        [P.SkreeDiving] = DiveStart,
+        [P.SkreeDivingSpin] = DivingSpin(EnemyFrameId.SkreeTurningOblique, EnemyFrameId.SkreeEdgeOn, EnemyFrameId.SkreeReturningOblique, EnemyFrameId.SkreeFacingViewer),
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<SkreeMetareeProgram, SkreeMetareeFrame, SkreeMetareeCue> Show(int pose, int duration) => AnimationProgramStep<SkreeMetareeProgram, SkreeMetareeFrame, SkreeMetareeCue>.Show(new(pose), duration);
+    /// <summary>
+    /// The animation that starts at each segment an owner can start or restart at, each segment played whole; a dive's
+    /// spin loops on from its entry cue (#2276).
+    /// </summary>
+    private static Dictionary<SkreeMetareeSegment, Animation<SkreeMetareeSegment>> StartingAt { get; } =
+        SpeciesStarts(P.MetareeIdling, P.MetareePreparingAttack, P.MetareeDiving, P.MetareeDivingSpin)
+            .Concat(SpeciesStarts(P.SkreeIdling, P.SkreePreparingAttack, P.SkreeDiving, P.SkreeDivingSpin)).ToDictionary();
+
+    /// <summary>
+    /// One species' starting animations: its idle loops, its wind-up holds, and its dive starts and then spins for good.
+    /// </summary>
+    private static KeyValuePair<SkreeMetareeSegment, Animation<SkreeMetareeSegment>>[] SpeciesStarts(SkreeMetareeSegment idling,
+        SkreeMetareeSegment preparingAttack, SkreeMetareeSegment diving, SkreeMetareeSegment divingSpin) =>
+    [
+        new(idling, Animation<SkreeMetareeSegment>.Looping([Segments.Whole(idling)])),
+        new(preparingAttack, new([Segments.Whole(preparingAttack)], AnimationEnd.Holds)),
+        new(diving, Animation<SkreeMetareeSegment>.LeadingInto([Segments.Whole(diving)], [Segments.Whole(divingSpin)])),
+    ];
+
+    /// <summary>A dive's start: either species runs off screen from then on.</summary>
+    private static AnimationBeat<EnemyFrameId, SkreeMetareeCue>[] DiveStart => [Cue(new(K.ProcessOffScreen))];
+
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<SkreeMetareeSegment> StartingWith(SkreeMetareeSegment segment) => StartingAt[segment];
+
+    /// <summary>A Metaree's or a Skree's hovering over its species' poses, <paramref name="viewer"/>, <paramref name="turningOblique"/>, <paramref name="edgeOn"/>, <paramref name="returningOblique"/>.</summary>
+    private static AnimationBeat<EnemyFrameId, SkreeMetareeCue>[] Idling(EnemyFrameId viewer, EnemyFrameId turningOblique, EnemyFrameId edgeOn, EnemyFrameId returningOblique) =>
+    [
+        Show(viewer, 10),
+        Show(turningOblique, 10),
+        Show(edgeOn, 10),
+        Show(returningOblique, 10),
+    ];
+
+    /// <summary>A Metaree's or a Skree's winding up to dive over its species' poses, <paramref name="viewer"/>, <paramref name="wingsFlared"/>.</summary>
+    private static AnimationBeat<EnemyFrameId, SkreeMetareeCue>[] PreparingAttack(EnemyFrameId viewer, EnemyFrameId wingsFlared) =>
+    [
+        Show(viewer, 16),
+        Show(wingsFlared, 8),
+        Cue(new(K.SetAttackReady)),
+    ];
+
+    /// <summary>A Metaree's or a Skree's spinning as it dives over its species' poses, <paramref name="turningOblique"/>, <paramref name="edgeOn"/>, <paramref name="returningOblique"/>, <paramref name="viewer"/>.</summary>
+    private static AnimationBeat<EnemyFrameId, SkreeMetareeCue>[] DivingSpin(EnemyFrameId turningOblique, EnemyFrameId edgeOn, EnemyFrameId returningOblique, EnemyFrameId viewer) =>
+    [
+        Show(turningOblique, 2),
+        Show(edgeOn, 2),
+        Show(returningOblique, 2),
+        Show(viewer, 2),
+    ];
+
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, SkreeMetareeCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, SkreeMetareeCue>.Frame(frame, duration);
 
     /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<SkreeMetareeProgram, SkreeMetareeFrame, SkreeMetareeCue> Cue(SkreeMetareeCue cue) => AnimationProgramStep<SkreeMetareeProgram, SkreeMetareeFrame, SkreeMetareeCue>.Publish(cue);
-
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<SkreeMetareeProgram, SkreeMetareeFrame, SkreeMetareeCue> GoTo(SkreeMetareeProgram program) => AnimationProgramStep<SkreeMetareeProgram, SkreeMetareeFrame, SkreeMetareeCue>.GoTo(program);
-
-    /// <summary>Runs on into <paramref name="program"/>, authored next.</summary>
-    private static AnimationProgramStep<SkreeMetareeProgram, SkreeMetareeFrame, SkreeMetareeCue> FallInto(SkreeMetareeProgram program) => AnimationProgramStep<SkreeMetareeProgram, SkreeMetareeFrame, SkreeMetareeCue>.FallInto(program);
-
-    /// <summary>Holds the last frame, as the native sleep does.</summary>
-    private static AnimationProgramStep<SkreeMetareeProgram, SkreeMetareeFrame, SkreeMetareeCue> Hold => AnimationProgramStep<SkreeMetareeProgram, SkreeMetareeFrame, SkreeMetareeCue>.Hold;
-
+    private static AnimationBeat<EnemyFrameId, SkreeMetareeCue> Cue(SkreeMetareeCue cue) => new AnimationBeat<EnemyFrameId, SkreeMetareeCue>.Event(cue);
 }

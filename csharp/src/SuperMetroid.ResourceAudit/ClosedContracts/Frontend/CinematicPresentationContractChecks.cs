@@ -5,6 +5,7 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 using SuperMetroid.Core.Frontend.Title.Artwork;
 using SuperMetroid.ResourceAudit.Reports;
 using SuperMetroid.ResourceAudit.Resources;
+using SuperMetroid.AssetExtraction.Frontend.Intro.Artwork;
 
 namespace SuperMetroid.ResourceAudit.ClosedContracts.Frontend;
 
@@ -19,47 +20,43 @@ internal static class CinematicPresentationContractChecks
                 File.ReadAllText(source.Path), path: source.Path)).ToList<SyntaxTree>();
         trees.Add(CoreGlobalUsings.Tree());
         const string consumer = """
+            using SuperMetroid.AssetExtraction.Frontend.Intro.Artwork;
+            using SuperMetroid.AssetExtraction.Areas.Ceres.Artwork;
             using SuperMetroid.Core.Areas.Ceres;
             using SuperMetroid.Core.Areas.Ceres.Artwork;
             using SuperMetroid.Core.Areas.Escape;
-            using SuperMetroid.Core.Areas.Escape.Artwork;
+            using SuperMetroid.Core.Escape;
+            using SuperMetroid.Core.Escape.Artwork;
             using SuperMetroid.Core.Frontend.Intro.Artwork;
             using SuperMetroid.Core.Frontend.Title;
             using SuperMetroid.Core.Frontend.Title.Artwork;
-            using SuperMetroid.Core.Hardware;
             class CinematicConsumer {
-                void Inspect(TitlePalettePresentation palette, TitleGradientPresentation gradient,
-                    TitleGraphicsPresentation title, IntroEyeTilemapPresentation eye,
-                    IntroCaretSpritePresentation caret, IntroMotherBrainSpritePresentation motherBrain,
-                    IntroMotherBrainExplosionSpritePresentation explosions, CeresDoorVisualCatalog door,
-                    EscapeTimerPresentation timer, CeresEscapeOverlayTilemapCatalog overlay,
-                    EscapeTimer countdown, SnesVram vram, SnesCgram cgram, SuperMetroid.Core.Assets.ScreenSprites oam,
-                    SuperMetroid.Core.Assets.SpriteFrameBuffer sprites, SuperMetroid.Core.Assets.SpriteArtwork timerArtwork,
-                    SuperMetroid.Core.Assets.ScreenSprites titleSprites) {
-                    palette.Apply(cgram);
-                    gradient.Resolve(ushort.MaxValue);
-                    title.DrawSprite(TitleSprite.SuperMetroidLogo, titleSprites, default, 0);
-                    title.DrawSprite((TitleSprite)(-1), titleSprites, default, 0);
-                    title.DrawSprite((TitleSprite)31, titleSprites, default, 0);
-                    eye.FrameWords(IntroEyeTilemapFormat.FrameCount - 1);
-                    eye.FrameWords(IntroEyeTilemapFormat.FrameCount);
-                    caret.Draw(IntroCaretSpriteDefinitions.Still, oam, default, 0);
-                    caret.Draw(IntroCaretSpriteDefinitions.Still + 1, oam, default, 0);
-                    motherBrain.Draw(IntroMotherBrainSpriteDefinitions.FrameZero, oam, default, 0);
-                    motherBrain.Draw(IntroMotherBrainSpriteDefinitions.FrameZero + 1, oam, default, 0);
-                    explosions.Draw(IntroMotherBrainExplosionSpriteDefinitions.BigStart, oam, default, 0);
-                    explosions.Draw(IntroMotherBrainExplosionSpriteDefinitions.BigStart + 1, oam, default, 0);
-                    door.LoadTiles(vram);
-                    door.LoadNormalColors(cgram, CeresDoorVisualRomData.NormalTargetColor);
-                    door.LoadEscapeColors(cgram, CeresDoorVisualRomData.ActiveTargetColor);
-                    door.LoadAnimationColors(cgram, CeresDoorVisualRomData.AnimationRowCount - 1);
-                    door.LoadAnimationColors(cgram, CeresDoorVisualRomData.AnimationRowCount);
-                    door.Mode7DoorFrame(CeresDoorVisualRomData.Mode7FrameCount - 1);
-                    door.Mode7DoorFrame(CeresDoorVisualRomData.Mode7FrameCount);
-                    timer.Draw(countdown, sprites, timerArtwork);
-                    overlay.TryResolve(CeresEscapeOverlayTilemapDefinitions.Emergency.SourceAddress, 18, out _);
-                    overlay.TryResolve(CeresEscapeOverlayTilemapDefinitions.Emergency.SourceAddress, 0, out _);
-                    overlay.TryResolve(0, 0, out _);
+                void Inspect(TitleGradientPresentation gradient,
+                    IntroEyeTilemapPresentation eye,
+                    CinematicSpriteSheet caret, CinematicSpriteSheet motherBrain,
+                    CinematicSpriteSheet explosions, CeresDoorVisuals door,
+                    EscapeTimerPresentation timer,
+                    EscapeTimer countdown, SuperMetroid.Core.Assets.ScreenSprites oam,
+                    SuperMetroid.Core.Assets.SpriteFrameBuffer sprites, SuperMetroid.Core.Assets.SpriteSheet timerSheet,
+                    SuperMetroid.Core.Assets.ScreenSprites titleSprites, SuperMetroid.Core.Assets.SpriteSheet sheet,
+                    SuperMetroid.Core.Assets.PictureShading titleShading) {
+                    gradient.Resolve(SuperMetroid.Core.Spatial.FloorZoom.FromFloorPixelsPerScreenPixel(ushort.MaxValue, 256));
+                    TitleSpriteDrawing.DrawSprite(sheet, TitleSprite.SuperMetroidLogo, titleSprites, default, titleShading);
+                    TitleSpriteDrawing.DrawSprite(sheet, (TitleSprite)(-1), titleSprites, default, titleShading);
+                    TitleSpriteDrawing.DrawSprite(sheet, (TitleSprite)31, titleSprites, default, titleShading);
+                    eye.FrameTiles(SuperMetroid.Core.Frontend.Intro.IntroEyeFrame.Deadpan);
+                    eye.FrameTiles((SuperMetroid.Core.Frontend.Intro.IntroEyeFrame)IntroEyeTilemapFormat.FrameCount);
+                    caret.Draw(SuperMetroid.Core.Frontend.Intro.CinematicSpritePose.CaretVisible, oam, default, IntroShades.Drawn(IntroSpriteColouring.CrossFadeActors));
+                    caret.Draw((SuperMetroid.Core.Frontend.Intro.CinematicSpritePose)999, oam, default, IntroShades.Drawn(IntroSpriteColouring.CrossFadeActors));
+                    motherBrain.Draw(SuperMetroid.Core.Frontend.Intro.CinematicSpritePose.MotherBrainPulseLow, oam, default, IntroShades.Drawn(IntroSpriteColouring.MotherBrain));
+                    motherBrain.Draw((SuperMetroid.Core.Frontend.Intro.CinematicSpritePose)998, oam, default, IntroShades.Drawn(IntroSpriteColouring.MotherBrain));
+                    explosions.Draw(SuperMetroid.Core.Frontend.Intro.CinematicSpritePose.BigExplosionSpark, oam, default, IntroShades.Drawn(IntroSpriteColouring.Explosions));
+                    explosions.Draw((SuperMetroid.Core.Frontend.Intro.CinematicSpritePose)997, oam, default, IntroShades.Drawn(IntroSpriteColouring.Explosions));
+                    door.NormalColor(0);
+                    door.EscapeColor(0);
+                    door.AnimationColor(CeresDoorVisualDefinitions.AnimationStepCount - 1, 0);
+                    door.AnimationColor(CeresDoorVisualDefinitions.AnimationStepCount, 0);
+                    timer.Draw(countdown, sprites, timerSheet);
                 }
             }
             """;
@@ -67,7 +64,7 @@ internal static class CinematicPresentationContractChecks
         trees.Add(calls);
         string[] platforms = RequiredReflection.TrustedPlatformAssemblies();
         CSharpCompilation Compile(IEnumerable<SyntaxTree> sources) => CSharpCompilation.Create("CinematicProviderFixture", sources,
-            platforms.Append(typeof(TitleGraphicsPresentation).Assembly.Location).Distinct()
+            platforms.Append(typeof(TitleSpriteDrawing).Assembly.Location).Append(typeof(IntroEyeTilemapPresentation).Assembly.Location).Distinct()
                 .Select(path => MetadataReference.CreateFromFile(path)),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         AuditReport Inspect(CSharpCompilation compilation, bool adapted)
@@ -80,13 +77,12 @@ internal static class CinematicPresentationContractChecks
             return report;
         }
         CSharpCompilation compilation = Compile(trees);
+        FixtureConsumerBinding.Require(compilation, calls, "CinematicPresentationContractChecks");
         AuditReport before = Inspect(compilation, false), after = Inspect(compilation, true);
-        Require(before.UnresolvedCount == 24, "twenty-four constructed calls must reproduce absent adapters first" + " (" + before.Describe() + ")");
-        Require(after.Classifications.Count == 16 && after.UnresolvedCount == 8 && after.MissingCount == 0 &&
-            after.Consumers.Count == 24, "supported sets and valid false membership queries qualify; unowned pointers and bad array indices fail" + " (" + after.Describe() + ")");
-        Require(after.Classifications.Count(item => item.Owner == "CeresEscapeOverlayTilemapCatalog.TryResolve") == 3,
-            "unsupported overlay source/length queries validly return false, not demand nonexistent artwork");
-        Require(after.Findings.Count(item => item.Owner == "TitleGraphicsPresentation.DrawSprite") == 2,
+        Require(before.UnresolvedCount == 17, "seventeen constructed calls must reproduce absent adapters first" + " (" + before.Describe() + ")");
+        Require(after.Classifications.Count == 10 && after.UnresolvedCount == 7 && after.MissingCount == 0 &&
+            after.Consumers.Count == 17, "supported sets and valid false membership queries qualify; unowned poses and bad array indices fail" + " (" + after.Describe() + ")");
+        Require(after.Findings.Count(item => item.Owner == "TitleSpriteDrawing.DrawSprite") == 2,
             "undefined title compositions must not be accepted as loaded title compositions");
     }
 

@@ -1,13 +1,13 @@
+using SuperMetroid.Core.Assets;
+
 namespace SuperMetroid.Core.Fx;
 
-/// <summary>Colosseum/Halfie Climb layer blending, native $88:80CA configuration $16.</summary>
+/// <summary>
+/// Which layers the waterfall rooms (the Colosseum and Halfie Climb) show directly while their waterfall blends: the rooms
+/// whose effect's blend lays the background behind the room (<see cref="OverlayBehindRoomBlend.BackgroundBehind"/>).
+/// </summary>
 public static class WaterfallRoomDisplayRules
 {
-    /// <summary>$88:80CA TM=$11: foreground and objects compete on the main screen.</summary>
-    public const SnesMainScreenLayers MainScreen = SnesMainScreenLayers.Bg1 | SnesMainScreenLayers.Obj;
-    /// <summary>$88:80CA TS=$06: waterfall BG2 and liquid BG3 compete on the subscreen.</summary>
-    public const SnesMainScreenLayers Subscreen = SnesMainScreenLayers.Bg2 | SnesMainScreenLayers.Bg3;
-    /// <summary>$88:80CA CGADSUB=$B1: subtract from BG1, eligible OBJ and backdrop without halving.</summary>
-    public const SnesColorMathControl ColorMath = SnesColorMathControl.Bg1 | SnesColorMathControl.Obj |
-        SnesColorMathControl.Backdrop | SnesColorMathControl.Subtract;
+    /// <summary>The foreground and the actors are the layers the screen shows directly; the background shows only through the waterfall's blend.</summary>
+    public const ScreenLayers ShownLayers = ScreenLayers.Foreground | ScreenLayers.Sprites;
 }

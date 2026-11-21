@@ -1,54 +1,102 @@
 namespace SuperMetroid.Core.Samus.Movement;
 
-/// <summary>Pinned NTSC bank-$90 vertical mechanics; presentation overrides do not alter physics.</summary>
+/// <summary>Samus's vertical motion: the speeds she rebounds, launches and jumps at, the falls Space Jump restarts from, and the gravity in each medium.</summary>
 internal static class SamusVerticalMotionDefinitions
 {
     /// <summary>
-    /// $90:9EB5/9EB7 YSpeed/YSubSpeedWhenBouncingInMorphBall; the second rebound subtracts one from the whole word, and
-    /// both NTSC rebounds have zero fractional speed.
+    /// The upward speed of the Morph Ball's first rebound, a pixel an update; the second rebound does not rise.
     /// </summary>
-    internal static SnesUnsignedSixteenSixteen BallBounceSpeed { get; } = new(1, 0);
+    internal static UnsignedSixteenSixteen BallBounceSpeed { get; } = UnsignedSixteenSixteen.FromWholePixels(1);
 
-    /// <summary>$90:9EF5/9EFB InitialYSpeeds/InitialYSubSpeeds_BombJump: bomb launch is weakened equally in both liquids.</summary>
-    internal static SnesUnsignedSixteenSixteen BombJump(SamusLiquidMedium medium) => SplitSpeed(medium switch
+    /// <summary>The bomb jump's initial vertical speeds: bomb launch is weakened equally in both liquids,
+    /// as upward speeds by medium.</summary>
+    internal static readonly IReadOnlyDictionary<SamusLiquidMedium, UnsignedSixteenSixteen> BombJumpSpeeds =
+        new Dictionary<SamusLiquidMedium, UnsignedSixteenSixteen>
     {
-        SamusLiquidMedium.Air => 0x02c0,
-        SamusLiquidMedium.Water or SamusLiquidMedium.LavaOrAcid => 0x0010,
-        _ => throw new InvalidOperationException($"Undefined SamusLiquidMedium {medium}."),
-    });
+        [SamusLiquidMedium.Air] = UnsignedSixteenSixteen.FromPixelFraction(11, 4),
+        [SamusLiquidMedium.Water] = UnsignedSixteenSixteen.FromPixelFraction(1, 16),
+        [SamusLiquidMedium.LavaOrAcid] = UnsignedSixteenSixteen.FromPixelFraction(1, 16),
+    };
 
-    /// <summary>$90:9EE9/9EEF InitialYSpeeds/InitialYSubSpeeds_Knockback: hurt launch ignores jump equipment and dash speed.</summary>
-    internal static SnesUnsignedSixteenSixteen Knockback(SamusLiquidMedium medium) => SplitSpeed(medium switch
+    /// <summary>The knockback's initial vertical speeds: hurt launch ignores jump equipment and dash speed,
+    /// as upward speeds by medium.</summary>
+    internal static readonly IReadOnlyDictionary<SamusLiquidMedium, UnsignedSixteenSixteen> KnockbackSpeeds =
+        new Dictionary<SamusLiquidMedium, UnsignedSixteenSixteen>
     {
-        SamusLiquidMedium.Air => 0x0500,
-        SamusLiquidMedium.Water or SamusLiquidMedium.LavaOrAcid => 0x0200,
-        _ => throw new InvalidOperationException($"Undefined SamusLiquidMedium {medium}."),
-    });
+        [SamusLiquidMedium.Air] = UnsignedSixteenSixteen.FromWholePixels(5),
+        [SamusLiquidMedium.Water] = UnsignedSixteenSixteen.FromWholePixels(2),
+        [SamusLiquidMedium.LavaOrAcid] = UnsignedSixteenSixteen.FromWholePixels(2),
+    };
 
     /// <summary>
-    /// $90:9EB9..9EE8 InitialYSpeeds/InitialYSubSpeeds: choose the launch magnitude
-    /// by medium, jump equipment and whether Samus kicks away from a wall. Each
-    /// original whole/fraction pair is the split representation of one 8.8 speed.
+    /// The initial Y speeds: the launch magnitude with High Jump equipped by medium and
+    /// whether Samus kicks away from a wall, as upward speeds. In lava or acid High Jump outweighs the wall kick.
     /// </summary>
-    internal static SnesUnsignedSixteenSixteen Launch(SamusLiquidMedium medium, bool highJump, SamusLaunchKind kind) =>
-        SplitSpeed(medium switch
-        {
-            SamusLiquidMedium.Air => kind == SamusLaunchKind.WallJump ? highJump ? 0x0580 : 0x04a0 : highJump ? 0x0600 : 0x04e0,
-            SamusLiquidMedium.Water => kind == SamusLaunchKind.WallJump ? highJump ? 0x0080 : 0x0040 : highJump ? 0x0280 : 0x01c0,
-            SamusLiquidMedium.LavaOrAcid => highJump ? 0x0380 : kind == SamusLaunchKind.WallJump ? 0x02a0 : 0x02c0,
-            _ => throw new InvalidOperationException($"Undefined SamusLiquidMedium {medium}."),
-        });
-
-    /// <summary>$90:9EA1/9EA7 YSubAcceleration/YAcceleration: whole acceleration is zero in all three media.</summary>
-    internal static SnesUnsignedSixteenSixteen Gravity(SamusLiquidMedium medium) => new SnesUnsignedSixteenSixteen(0, medium switch
+    internal static readonly IReadOnlyDictionary<SamusLaunchSpeedKey, UnsignedSixteenSixteen> HighJumpLaunchSpeeds =
+        new Dictionary<SamusLaunchSpeedKey, UnsignedSixteenSixteen>
     {
-        SamusLiquidMedium.Air => 0x1c00,
-        SamusLiquidMedium.Water => 0x0800,
-        SamusLiquidMedium.LavaOrAcid => 0x0900,
-        _ => throw new InvalidOperationException($"Undefined SamusLiquidMedium {medium}."),
-    });
+        [new(SamusLiquidMedium.Air, SamusLaunchKind.WallJump)] = UnsignedSixteenSixteen.FromPixelFraction(11, 2),
+        [new(SamusLiquidMedium.Air, SamusLaunchKind.Jump)] = UnsignedSixteenSixteen.FromWholePixels(6),
+        [new(SamusLiquidMedium.Water, SamusLaunchKind.WallJump)] = UnsignedSixteenSixteen.FromPixelFraction(1, 2),
+        [new(SamusLiquidMedium.Water, SamusLaunchKind.Jump)] = UnsignedSixteenSixteen.FromPixelFraction(5, 2),
+        [new(SamusLiquidMedium.LavaOrAcid, SamusLaunchKind.WallJump)] = UnsignedSixteenSixteen.FromPixelFraction(7, 2),
+        [new(SamusLiquidMedium.LavaOrAcid, SamusLaunchKind.Jump)] = UnsignedSixteenSixteen.FromPixelFraction(7, 2),
+    };
 
-    /// <summary>Splits a native 8.8 launch magnitude into the separate whole and 16.16 fractional words Samus stores.</summary>
-    private static SnesUnsignedSixteenSixteen SplitSpeed(int speed) =>
-        new(SnesEightEight.WholeOf(speed), SnesSixteenSixteen.FractionOf(SnesSixteenSixteen.FromEightEight(speed)));
+    /// <summary>
+    /// The initial Y speeds: the launch magnitude without High Jump by medium and whether
+    /// Samus kicks away from a wall, as upward speeds.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<SamusLaunchSpeedKey, UnsignedSixteenSixteen> UnassistedLaunchSpeeds =
+        new Dictionary<SamusLaunchSpeedKey, UnsignedSixteenSixteen>
+    {
+        [new(SamusLiquidMedium.Air, SamusLaunchKind.WallJump)] = UnsignedSixteenSixteen.FromPixelFraction(37, 8),
+        [new(SamusLiquidMedium.Air, SamusLaunchKind.Jump)] = UnsignedSixteenSixteen.FromPixelFraction(39, 8),
+        [new(SamusLiquidMedium.Water, SamusLaunchKind.WallJump)] = UnsignedSixteenSixteen.FromPixelFraction(1, 4),
+        [new(SamusLiquidMedium.Water, SamusLaunchKind.Jump)] = UnsignedSixteenSixteen.FromPixelFraction(7, 4),
+        [new(SamusLiquidMedium.LavaOrAcid, SamusLaunchKind.WallJump)] = UnsignedSixteenSixteen.FromPixelFraction(21, 8),
+        [new(SamusLiquidMedium.LavaOrAcid, SamusLaunchKind.Jump)] = UnsignedSixteenSixteen.FromPixelFraction(11, 4),
+    };
+
+    /// <summary>
+    /// Each medium's gravity, the downward speed Samus gains per update: seven sixty-fourths of a pixel in air, a
+    /// thirty-second in water and a thirty-second and a 256th in lava or acid.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<SamusLiquidMedium, UnsignedSixteenSixteen> Gravities =
+        new Dictionary<SamusLiquidMedium, UnsignedSixteenSixteen>
+    {
+        [SamusLiquidMedium.Air] = UnsignedSixteenSixteen.FromPixelFraction(7, 64),
+        [SamusLiquidMedium.Water] = UnsignedSixteenSixteen.FromPixelFraction(1, 32),
+        [SamusLiquidMedium.LavaOrAcid] = UnsignedSixteenSixteen.FromPixelFraction(9, 256),
+    };
+
+    /// <summary>The slowest fall in air from which Space Jump restarts the spin jump: two and a half pixels per update.</summary>
+    internal static UnsignedSixteenSixteen SpaceJumpAirMinimumFallingSpeed { get; } = UnsignedSixteenSixteen.FromPixelFraction(5, 2);
+
+    /// <summary>
+    /// The slowest fall in a liquid from which Space Jump restarts the spin jump: half a pixel per update, the medium
+    /// being the one the preceding animation pass remembered.
+    /// </summary>
+    internal static UnsignedSixteenSixteen SpaceJumpLiquidMinimumFallingSpeed { get; } = UnsignedSixteenSixteen.FromPixelFraction(1, 2);
+
+    /// <summary>The falling speed at and above which Space Jump no longer restarts the spin jump: five pixels per update.</summary>
+    internal static UnsignedSixteenSixteen SpaceJumpFallingSpeedLimit { get; } = UnsignedSixteenSixteen.FromWholePixels(5);
+
+    /// <summary>
+    /// The speed Ceres Ridley's shove drops Samus at from its start, and below which its fall gathers speed: five pixels
+    /// an update.
+    /// </summary>
+    internal static UnsignedSixteenSixteen CeresRidleyShoveFallingSpeed { get; } = UnsignedSixteenSixteen.FromWholePixels(5);
+
+    /// <summary>The whole pixels an update at which a falling bouncing ball stops gathering speed.</summary>
+    internal const int BallBounceFallingSpeed = 5;
+
+    /// <summary>
+    /// The whole pixels an update at which a falling Samus stops gathering speed: gravity is added to her fall only while
+    /// its whole speed is not exactly this, so a fall set faster by something else keeps its speed.
+    /// </summary>
+    internal const int TerminalFallWholeSpeed = 5;
+
+    /// <summary>The upward speed of the Morph Ball's second rebound: one pixel an update slower than its first, so none.</summary>
+    internal static UnsignedSixteenSixteen SecondBallBounceSpeed { get; } = UnsignedSixteenSixteen.Zero;
 }

@@ -25,8 +25,11 @@
   <Import Project="../../test-support/VerificationAccess.Rendering.Direct3D11.projitems" />
   <Import Project="../../test-support/SaveMapFixtures.projitems" />
   <Import Project="../../test-support/FrameCapture.projitems" />
+  <Import Project="../../test-support/FrameRendering.projitems" />
   <ItemGroup>
     <Using Include="SuperMetroid.Core.Audio" />
+    <Using Include="SuperMetroid.Core.Compatibility" />
     <Using Include="SuperMetroid.Core.Spatial" />
   </ItemGroup>
+  <Import Project="../../test-support/RunTimeLimit.projitems" />
 </Project>

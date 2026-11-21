@@ -1,7 +1,8 @@
-﻿using SuperMetroid.Tooling;
+﻿using SuperMetroid.AssetExtraction.Enemies;
+using SuperMetroid.Tooling;
 using SuperMetroid.Core.Enemies.Projectiles;
-using SuperMetroid.Core.Enemies.SpacePirates.Artwork;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Spatial;
 
 namespace SuperMetroid.Core.Enemies.SpacePirates;
 
@@ -16,7 +17,19 @@ internal abstract class SpacePirateProjectileInstructionProgramDefinitionsToolin
     public static int MechanicsWordCount => 58;
 
     /// <summary>Counts visual frame operands across the two lasers and two claw programs.</summary>
-    public static int PresentationWordCount => SpacePirateProjectileFrameDefinitions.PoseCount;
+    public static int PresentationWordCount => PresentationOperands.Length;
+
+    /// <summary>The frames the lasers and claws show, in the order their animations first show them.</summary>
+    private static readonly EnemyProjectileFrameId[] Frames = [.. SpacePirateProjectileAnimations.Segments.Frames];
+    /// <summary>
+    /// The bank-$86 operands the lasers and claws draw from: each shown frame's own, in that order, then the operands that
+    /// store one of those frames' pictures again (#2273).
+    /// </summary>
+    private static readonly ushort[] PresentationOperands =
+    [
+        .. Frames.Select(EnemyProjectileProgramFrameSources.Operand),
+        .. EnemyProjectileProgramFrameDefinitions.AlsoStoredAt.Where(pair => Frames.Contains(pair.Value)).Select(pair => pair.Key).Order(),
+    ];
     /// <summary>The program lives in bank $86, the enemy-projectile code bank.</summary>
     static int IDeclaredProgramBank.Bank => EnemyProjectileCodePointers.BankBase;
 
@@ -37,10 +50,8 @@ internal abstract class SpacePirateProjectileInstructionProgramDefinitionsToolin
             if (word < 3) return new((ushort)(start + word * 4), LaserStartupFrames);
             if (word < 5)
                 return new((ushort)(start + 12 + (word - 3) * 2),
-                    word == 3 ? (ushort)EnemyProjectileInstruction.PreInstructionInY_ExecuteY
-                        : EnemyProjectilePreInstructionWords.Word(right
-                            ? EnemyProjectilePreInstruction.Pirate_MotherBrain_Laser_Right
-                            : EnemyProjectilePreInstruction.Pirate_MotherBrain_Laser_Left));
+                    word == 3 ? (ushort)EnemyProjectileInstruction.FrameBehaviorInY_ExecuteY
+                        : EnemyProjectileMotionWords.PirateLaserFlights[right ? HorizontalDirection.Right : HorizontalDirection.Left]);
             if (word < 15) return new((ushort)(start + 16 + (word - 5) * 4), 1);
             return new((ushort)(loop + 8 + (word - 15) * 2),
                 word == 15 ? (ushort)EnemyProjectileInstruction.GotoY : loop);
@@ -53,10 +64,8 @@ internal abstract class SpacePirateProjectileInstructionProgramDefinitionsToolin
             ushort loop = right ? SpacePirateProjectileInstructionProgramToolingDefinitions.ClawRightLoop : SpacePirateProjectileInstructionProgramToolingDefinitions.ClawLeftLoop;
             if (word < 2)
                 return new((ushort)(start + word * 2),
-                    word == 0 ? (ushort)EnemyProjectileInstruction.PreInstructionInY
-                        : EnemyProjectilePreInstructionWords.Word(right
-                            ? EnemyProjectilePreInstruction.PirateClaw_Right
-                            : EnemyProjectilePreInstruction.PirateClaw_Left));
+                    word == 0 ? (ushort)EnemyProjectileInstruction.FrameBehaviorInY
+                        : EnemyProjectileMotionWords.PirateClawThrows[right ? HorizontalDirection.Right : HorizontalDirection.Left]);
             if (word < 10) return new((ushort)(loop + (word - 2) * 4), 1);
             return new((ushort)(loop + 32 + (word - 10) * 2),
                 word == 10 ? (ushort)EnemyProjectileInstruction.GotoY : loop);
@@ -65,6 +74,6 @@ internal abstract class SpacePirateProjectileInstructionProgramDefinitionsToolin
 
     /// <summary>Locates a laser or claw projectile drawing operand: the installed artwork key of its pose.</summary>
     public static ushort PresentationWordAddress(int index) => (uint)index < (uint)PresentationWordCount
-        ? EnemyProjectileFrames.ProgramFrameKey(SpacePirateProjectileFrameDefinitions.ShownProjectileFrames[new(index)])
+        ? PresentationOperands[index]
         : throw new ArgumentOutOfRangeException(nameof(index));
 }

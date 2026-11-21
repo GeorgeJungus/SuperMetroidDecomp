@@ -1,31 +1,48 @@
 namespace SuperMetroid.Core.Bosses.Kraid;
 
-/// <summary>Native signed 8.8 velocities for rocks spat by Kraid.</summary>
+/// <summary>The horizontal launch speeds of rocks spat by Kraid.</summary>
 public static class KraidRockLaunchDefinitions
 {
-    /// <summary>$A7:BC67/BC73: leftward 3.75-pixel/frame launch, signed8.8.</summary>
-    private const ushort SlowLeft = unchecked((ushort)(-15 * 64));
-    /// <summary>$A7:BC65/BC6F: leftward 4-pixel/frame launch, signed8.8.</summary>
-    private const ushort NormalLeft = unchecked((ushort)(-4 * 256));
-    /// <summary>$A7:BC6B/BC71: leftward 4.5-pixel/frame launch, signed8.8.</summary>
-    private const ushort FastLeft = unchecked((ushort)(-18 * 64));
-    /// <summary>$A7:BC69/BC6D: leftward 4.75-pixel/frame launch, signed8.8.</summary>
-    private const ushort FastestLeft = unchecked((ushort)(-19 * 64));
+    /// <summary>Leftward 3.75-pixel/frame launch.</summary>
+    private static SignedEightEight SlowLeft { get; } = SignedEightEight.FromPixelFraction(-15, 4);
+    /// <summary>Leftward 4-pixel/frame launch.</summary>
+    private static SignedEightEight NormalLeft { get; } = SignedEightEight.FromPixels(-4);
+    /// <summary>Leftward 4.5-pixel/frame launch.</summary>
+    private static SignedEightEight FastLeft { get; } = SignedEightEight.FromPixelFraction(-9, 2);
+    /// <summary>Leftward 4.75-pixel/frame launch.</summary>
+    private static SignedEightEight FastestLeft { get; } = SignedEightEight.FromPixelFraction(-19, 4);
 
     /// <summary>
-    /// Selects one of four launch speeds, each assigned two of the eight native
-    /// RNG-bit choices. Preserves every ushort input and never advances RNG.
+    /// The launch speed a spat rock takes, one of four, chosen from the random number's eight rolls in turn (#2510): normal,
+    /// slow, fastest and fast, then fastest, normal, fast and slow, so each speed is taken by two rolls, a quarter of them.
     /// </summary>
     /// <remarks>
-    /// $A7:BC0D-BC14 selects a launch category from RNG bits1..3, not a motion
-    /// sample or chronological random-number generator. Preserve the original
-    /// branch assignment even though each speed has the same one-quarter weight.
+    /// The rock spit picks its launch from the current random number, not from its motion or a fresh random number.
     /// </remarks>
-    public static ushort FromRandom(int random) => (random & 0x000e) switch
-    {
-        0 or 10 => NormalLeft,
-        4 or 8 => FastestLeft,
-        6 or 12 => FastLeft,
-        _ => SlowLeft,
-    };
+    internal static readonly WeightedRandomChoice<SignedEightEight> SpitLaunch = WeightedRandomChoice<SignedEightEight>.InTurn(
+        KraidRandomRolls.SpitLaunch, NormalLeft, SlowLeft, FastestLeft, FastLeft, FastestLeft, NormalLeft, FastLeft, SlowLeft);
+
+    /// <summary>
+    /// The gravity on a spat or rising rock, each update. A rock is removed when its terrain probe finds a block, which
+    /// it does at the latest as it leaves the room.
+    /// </summary>
+    internal static SignedEightEight RockGravity { get; } = SignedEightEight.FromPixelFraction(1, 4);
+
+    /// <summary>
+    /// The gravity on a rock falling from the ceiling, each update. The rock starts falling at under half a pixel an
+    /// update and is removed when its terrain probe finds a block, at the latest as it leaves the room (#1795).
+    /// </summary>
+    internal static SignedEightEight CeilingRockGravity { get; } = SignedEightEight.FromPixelFraction(3, 32);
+
+    /// <summary>The upward speed a rock thrown up by Kraid's rise or growth starts with: five pixels an update.</summary>
+    internal static SignedEightEight RisingRockRise { get; } = SignedEightEight.FromPixels(-5);
+
+    /// <summary>The horizontal speed a spat rock gains each update, drifting back toward Kraid's side.</summary>
+    internal static SignedEightEight RockDrift { get; } = SignedEightEight.FromPixelFraction(1, 32);
+
+    /// <summary>
+    /// The horizontal speed at which a spat rock's drift starts again: reaching one pixel an update rightward, it
+    /// drifts on from one pixel an update leftward.
+    /// </summary>
+    internal static SignedEightEight RockDriftRestart { get; } = SignedEightEight.FromPixels(1);
 }

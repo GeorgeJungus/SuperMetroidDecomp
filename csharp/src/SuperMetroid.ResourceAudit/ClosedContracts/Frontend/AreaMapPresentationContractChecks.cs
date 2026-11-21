@@ -11,7 +11,7 @@ namespace SuperMetroid.ResourceAudit.ClosedContracts.Frontend;
 /// <summary>Confirms the identified atomic map install without loading files or running a screen.</summary>
 internal static class AreaMapPresentationContractChecks
 {
-    /// <summary>Checks that only installed area maps and their owned VRAM transfers receive closed-contract classifications.</summary>
+    /// <summary>Checks that only installed area maps receive closed-contract classifications; the HUD's and escape timer's characters are the import's (#1466, #1502).</summary>
     internal static void Run()
     {
         var trees = AreaMapClosedContractDefinitions.All.SelectMany(contract => contract.Sources)
@@ -19,29 +19,24 @@ internal static class AreaMapPresentationContractChecks
                 File.ReadAllText(source.Path), path: source.Path)).ToList<SyntaxTree>();
         trees.Add(CoreGlobalUsings.Tree());
         SyntaxTree calls = CSharpSyntaxTree.ParseText("""
-            using SuperMetroid.Core.Enemies.Artwork;
+            using SuperMetroid.Core.Assets;
+            using SuperMetroid.AssetExtraction.Enemies;
             using SuperMetroid.Core.Frontend.Map.Artwork;
-            using SuperMetroid.Core.Hardware;
+            using SuperMetroid.Core.Progression;
             using SuperMetroid.Core.Rooms;
             class MapConsumer {
-                void Inspect(AreaMapPresentationCatalog maps, EnemyTileArtworkCatalog enemies) {
+                void Inspect(AreaMapPresentation maps, EnemyTileSourceArtwork enemies) {
                     maps.Get(AreaId.Crateria);
                     maps.Get(AreaId.Ceres);
                     maps.Get((AreaId)7);
-                    maps.Resolve(VramAssetId.StandardHudTiles);
-                    maps.Resolve(VramAssetId.KraidBg3RestoreQuarter3);
-                    maps.Resolve(VramAssetId.EscapeTimerFirstTiles);
-                    maps.Resolve(VramAssetId.EscapeTimerSecondTiles);
-                    maps.Resolve(VramAssetId.None);
-                    maps.Resolve(VramAssetId.BeamPowerTiles);
-                    enemies.LoadPaletteTo(default, default);
+                    enemies.PaletteOf(default);
                 }
             }
             """, path: "fixture-area-map-consumer.cs");
         trees.Add(calls);
         string[] platforms = RequiredReflection.TrustedPlatformAssemblies();
         CSharpCompilation Compile(IEnumerable<SyntaxTree> sources) => CSharpCompilation.Create("AreaMapProviderFixture", sources,
-            platforms.Append(typeof(AreaMapPresentationCatalog).Assembly.Location).Distinct()
+            platforms.Append(typeof(AreaMapPresentation).Assembly.Location).Append(typeof(SuperMetroid.AssetExtraction.Enemies.EnemyTileSourceArtwork).Assembly.Location).Distinct()
                 .Select(path => MetadataReference.CreateFromFile(path)),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
         AuditReport Inspect(CSharpCompilation compilation, bool adapted)
@@ -54,11 +49,12 @@ internal static class AreaMapPresentationContractChecks
             return report;
         }
         CSharpCompilation compilation = Compile(trees);
+        FixtureConsumerBinding.Require(compilation, calls, "AreaMapPresentationContractChecks");
         AuditReport before = Inspect(compilation, false), after = Inspect(compilation, true);
-        Require(before.UnresolvedCount == 10, "the fixture must first expose absent adapters" + " (" + before.Describe() + ")");
-        Require(after.Classifications.Count == 6 && after.UnresolvedCount == 4 && after.MissingCount == 0 &&
-            after.Consumers.Count == 10, "all installed areas and owned transfers qualify, not unknown areas or another provider's IDs" + " (" + after.Describe() + ")");
-        Require(after.Findings.Any(item => item.Owner == "EnemyTileArtworkCatalog.LoadPaletteTo"),
+        Require(before.UnresolvedCount == 4, "the fixture must first expose absent adapters" + " (" + before.Describe() + ")");
+        Require(after.Classifications.Count == 2 && after.UnresolvedCount == 2 && after.MissingCount == 0 &&
+            after.Consumers.Count == 4, "all installed areas qualify, not unknown areas" + " (" + after.Describe() + ")");
+        Require(after.Findings.Any(item => item.Owner == "EnemyTileSourceArtwork.PaletteOf"),
             "an enemy catalog without its own reviewed sources must not borrow the atomic map install proof");
     }
 

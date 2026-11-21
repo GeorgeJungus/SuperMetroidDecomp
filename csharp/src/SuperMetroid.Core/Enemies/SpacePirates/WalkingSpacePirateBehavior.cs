@@ -1,6 +1,5 @@
-﻿using SuperMetroid.Core.Enemies.SpacePirates.Artwork;
 using SuperMetroid.Core.Enemies.Projectiles;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Projectiles;
@@ -8,648 +7,564 @@ using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Enemies.SpacePirates;
 
-/// <summary>The walking space pirate species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>The walking space pirate species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class WalkingSpacePirateBehavior : IEnemySpecies, IEnemyEntityFactory
+internal sealed class WalkingSpacePirateBehavior : IEnemySpecies, IEnemySpawnFactory<WalkingSpacePirateSpawnSettings>
 {
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.PirateGoldWalking, EnemyDefinitionId.PirateGreenWalking, EnemyDefinitionId.PirateGreyWalking, EnemyDefinitionId.PirateMagentaWalking, EnemyDefinitionId.PirateRedWalking, EnemyDefinitionId.PirateSilverWalking];
 
     /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new WalkingSpacePirateEntity(this, slot, common);
+    public EnemyOccupant Create(RoomEnemyOccupant occupant, WalkingSpacePirateSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) => EnemyOccupant.Running(new WalkingSpacePirateEntity(this, occupant, place, common, settings));
 
     /// <summary>Supplies solid-ground and ledge probes for the patrol AI.</summary>
     private readonly EnemyTerrain _terrain;
     /// <summary>Allocates the shared Pirate/Mother Brain laser projectile.</summary>
     private readonly EnemyProjectileEngine _projectiles;
 
+    /// <summary>Runs common Samus contact for the ordinary Pirate families.</summary>
+    private readonly EnemyCollision _collision;
+
+    /// <summary>Handles Pirate death animation and Gold Ninja's special pickup scatter.</summary>
+    private readonly EnemyDeathsAndDrops _deathsAndDrops;
+
+    /// <summary>Receives the species' sound requests, each queued as the species makes it.</summary>
+    private readonly EnemyAudioQueue _audio;
+
     /// <summary>Binds the patrol collision owner and laser pool.</summary>
-    internal WalkingSpacePirateBehavior(EnemyTerrain terrain, EnemyProjectileEngine projectiles)
+    internal WalkingSpacePirateBehavior(EnemyTerrain terrain, EnemyProjectileEngine projectiles, EnemyAudioQueue audio, EnemyCollision collision, EnemyDeathsAndDrops deathsAndDrops)
     {
+        _collision = collision;
+        _deathsAndDrops = deathsAndDrops;
+        _audio = audio;
         _terrain = terrain;
         _projectiles = projectiles;
     }
 
     /// <summary>
     /// Carries out one cue of the walking Space Pirates' animations. Choosing a movement continues at the walk or laser
-    /// animation it selects, as the native opcode returns that list; every other cue runs on.
+    /// animation it selects, as the cue returns that animation; every other cue runs on.
     /// </summary>
-    private WalkingSpacePirateProgram? ApplyWalkingSpacePirateCue(RoomEnemySlot slot, WalkingSpacePirateCue cue, SamusState? samus)
+    private WalkingSpacePirateSegment? ApplyWalkingSpacePirateCue(RoomEnemyOccupant occupant, WalkingSpacePirateSpawnSettings walkingSpacePirateSpawnSettings, RoomEnemyPlace place, WalkingSpacePirateEnemyState walkingSpacePirateEnemyState, WalkingSpacePirateCue cue, SamusState samus)
     {
         switch (cue)
         {
-            case WalkingSpacePirateCue.SetFunction setFunction:
-                // Pirate bytecode does not jump to the operand. It stores that bank-$B2 function
-                // for main AI to dispatch next frame, then runs on.
-                RequireWalkingSpacePirateState(slot).Function = setFunction.Function;
+            case WalkingSpacePirateCue.FireLaser fireLaser:
+                _ = SpawnSpacePirateLaser(occupant, fireLaser.Direction, fireLaser.LaserHeight,
+                    walkingSpacePirateSpawnSettings.LaserSpeed);
                 return null;
-            case WalkingSpacePirateCue.FireLaserLeft fireLaserLeft:
-                SpawnWalkingSpacePirateLaser(slot, RequireWalkingSpacePirateState(slot), direction: HorizontalDirection.Left, fireLaserLeft.LaserHeight);
+            case WalkingSpacePirateCue.Signal { Kind: WalkingSpacePirateCueKind.ChooseMovement }:
+                return SelectWalkingSpacePirateMovement(place, samus);
+            case WalkingSpacePirateCue.Begin begin:
+                // The pirate animation does not jump to the stand or walk it begins: main AI runs it from the next
+                // frame, as the animation runs on.
+                RequireWalkingSpacePirateState(walkingSpacePirateEnemyState).Action = begin.Action;
                 return null;
-            case WalkingSpacePirateCue.FireLaserRight fireLaserRight:
-                SpawnWalkingSpacePirateLaser(slot, RequireWalkingSpacePirateState(slot), direction: HorizontalDirection.Right, fireLaserRight.LaserHeight);
+            case WalkingSpacePirateCue.BeginHeading begin:
+                // As a plain begin, main AI runs the walk from the next frame, the cue's way (#2165).
+                WalkingSpacePirateEnemyState walker = RequireWalkingSpacePirateState(walkingSpacePirateEnemyState);
+                walker.Action = begin.Action;
+                walker.Heading = begin.Heading;
                 return null;
-            case WalkingSpacePirateCue.Command { Kind: WalkingSpacePirateCueKind.ChooseMovement }:
-                return SelectWalkingSpacePirateMovement(slot, samus);
             default:
                 throw new InvalidOperationException($"The walking Space Pirates' animations have no {cue} cue.");
         }
     }
 
-    /// <summary>Fixed-point downward displacement used for the ground probe.</summary>
-    private const int WalkingPirateOnePixelDown = 1 << 16;
-    /// <summary>Left patrol edge is probed one pixel farther than the right edge.</summary>
-    private const int WalkingPirateLeftLedgeProbePixels = 17;
-    /// <summary>Right patrol ledge probe distance in room pixels.</summary>
-    private const int WalkingPirateRightLedgeProbePixels = 16;
-    /// <summary>Native signed fixed-point displacement for a left patrol step.</summary>
-    private const int WalkingPirateLeftStepDisplacement = -14337;
-    /// <summary>Native signed fixed-point displacement for a right patrol step.</summary>
-    private const int WalkingPirateRightStepDisplacement = 14336;
-    /// <summary>Maximum vertical separation for choosing the laser attack.</summary>
-    private const int WalkingPirateFiringBandPixels = 16;
-    /// <summary>Horizontal collision window used by the pirate's projectile flinch path.</summary>
-    private const int WalkingPirateFlinchBoxPixels = 32;
-    /// <summary>Horizontal distance from the enemy center to the laser muzzle.</summary>
-    private const int WalkingPirateLaserMuzzleXOffset = 24;
-    /// <summary>Slow laser's native whole-pixel movement per frame.</summary>
-    private const int WalkingPirateSlowLaserPixelsPerFrame = 2;
-    /// <summary>Fast laser's native whole-pixel movement per frame.</summary>
-    private const int WalkingPirateFastLaserPixelsPerFrame = 4;
-
     /// <summary>
-    /// Last library-two sound requested by the shared Pirate/Mother-Brain laser initializer
-    /// or a Space Pirate instruction during this frame.
+    /// Queues <paramref name="sound"/> as a space pirate makes it, after the update's earlier requests: walking, wall and
+    /// ninja pirates and Mother Brain's pirate laser all request their sounds through this.
     /// </summary>
-    public SoundEffectId? LastSpacePirateSoundEffect { get; internal set; }
+    internal void RequestSpacePirateSound(SoundEffectId sound) =>
+        _audio.QueueEnemySound(sound, priority: SoundRequestPriority.Normal);
 
-    /// <summary>Recognizes the six walking variants that share patrol AI and laser behavior.</summary>
-    internal static bool IsWalkingSpacePirateDefinition(EnemyDefinitionId definition) => definition is
-        EnemyDefinitionId.PirateGreyWalking or
-        EnemyDefinitionId.PirateGreenWalking or
-        EnemyDefinitionId.PirateRedWalking or
-        EnemyDefinitionId.PirateGoldWalking or
-        EnemyDefinitionId.PirateMagentaWalking or
-        EnemyDefinitionId.PirateSilverWalking;
-
-    /// <summary>Ports <c>InitAI_PirateWalking</c> at <c>$B2:FD02</c>.</summary>
-    internal static void InitializeWalkingSpacePirate(RoomEnemySlot slot)
+    /// <summary>Initializes the walking Space Pirate.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static WalkingSpacePirateEnemyState InitializeWalkingSpacePirate(WalkingSpacePirateSpawnSettings settings, RoomEnemyPlace place)
     {
-        var state = new WalkingSpacePirateEnemyState();
-        slot.SetSpeciesState(state, state.ClearWithRecord);
+        var state = new WalkingSpacePirateEnemyState(WalkingSpacePirateAction.StandingStill);
 
-        // Parameter-one bit zero is the only initial-facing selector. Bit fifteen is an
-        // independent projectile-flinch option and must not accidentally select right art.
-        var parameterFlags = (WalkingSpacePirateParameterFlags)slot.Spawn.Population.Parameter1;
-        state.Program = AnimationProgramCursor<WalkingSpacePirateProgram>.Start(
-            (parameterFlags & WalkingSpacePirateParameterFlags.StartsFacingRight) != 0
-            ? WalkingSpacePirateProgram.WalkingRight
-            : WalkingSpacePirateProgram.WalkingLeft);
-        state.Function = WalkingSpacePirateFunction.NoOperation;
+        // The placement's facing alone selects the first walk.
+        state.Playback = new(WalkingSpacePirateAnimations.StartingWith(settings.Facing == HorizontalDirection.Right
+            ? WalkingSpacePirateSegment.WalkingRight
+            : WalkingSpacePirateSegment.WalkingLeft), AnimationPlace.StartOfAnimation);
 
-        // Native ADC/SBC wrap at 16 bits. A modded patrol radius can therefore straddle the
-        // world-coordinate seam; keeping ushort arithmetic preserves its signed CMP behavior.
-        state.RightPost = new(unchecked((ushort)(slot.Position.X.Whole + slot.Spawn.Population.Parameter2)), 0);
-        state.LeftPost = new(unchecked((ushort)(slot.Position.X.Whole - slot.Spawn.Population.Parameter2)), 0);
+        // The posts wrap across the room's coordinate seam, as the game's additions do, so a modded patrol
+        // reach can straddle it; the patrol compares positions by their signed difference, which still
+        // sees each post on its own side of the pirate.
+        state.RightPostX = OffRoomPlaces.Place(place.Position.X.Whole + settings.PatrolReach);
+        state.LeftPostX = OffRoomPlaces.Place(place.Position.X.Whole - settings.PatrolReach);
+        return state;
     }
 
-    /// <summary>Ports <c>MainAI_PirateWalking</c> at <c>$B2:FD32</c>.</summary>
+    /// <summary>Runs the walking Space Pirate's main AI.</summary>
     private void RunWalkingSpacePirateMain(
-        RoomEnemySlot slot,
+        WalkingSpacePirateSpawnSettings walkingSpacePirateSpawnSettings, RoomEnemyPlace place,
         WalkingSpacePirateEnemyState state,
-        SamusState? samus,
-        RoomLevelData? level,
-        SamusProjectileSystem? samusProjectiles)
+        SamusState samus,
+        RoomLevelData level,
+        SamusProjectileSystem samusProjectiles)
     {
-        switch (state.Function)
+        switch (state.Action)
         {
-            case WalkingSpacePirateFunction.NoOperation:
-            case WalkingSpacePirateFunction.AnimationOwnedNoOperation:
+            case WalkingSpacePirateAction.StandingStill:
                 break;
 
-            case WalkingSpacePirateFunction.WalkingLeft:
-                RunWalkingSpacePirateLeft(slot, state, RequireSamus(), RequireLevel());
+            case WalkingSpacePirateAction.Walking when state.Heading == HorizontalDirection.Left:
+                RunWalkingSpacePirateLeft(place, state, samus, level);
                 break;
 
-            case WalkingSpacePirateFunction.WalkingRight:
-                RunWalkingSpacePirateRight(slot, state, RequireSamus(), RequireLevel());
+            case WalkingSpacePirateAction.Walking:
+                RunWalkingSpacePirateRight(place, state, samus, level);
                 break;
 
             default:
                 throw new InvalidDataException(
-                    $"Walking Space Pirate function {state.Function?.ToString() ?? "none"} is not translated.");
+                    $"Walking Space Pirate has no behaviour for action {state.Action}.");
         }
 
-        // Parameter-one bit fifteen enables the retail flinch detector after normal AI.
-        // The detector is intentionally allowed to replace a list selected just above.
-        if ((((WalkingSpacePirateParameterFlags)slot.Spawn.Population.Parameter1 &
-                WalkingSpacePirateParameterFlags.SlowLaserAndProjectileFlinch) != 0) &&
-            samus is not null)
-            TryTriggerWalkingSpacePirateFlinch(slot, state, samus, samusProjectiles);
-
-        SamusState RequireSamus() => samus ?? throw new InvalidOperationException(
-            "Walking Space Pirate movement requires the active Samus position.");
-        RoomLevelData RequireLevel() => level ?? throw new InvalidOperationException(
-            "Walking Space Pirate movement requires room collision data.");
+        // A pirate placed to flinch looks for Samus's shots after its normal AI, and a flinch may replace an animation
+        // selected just above.
+        if (walkingSpacePirateSpawnSettings.ShotWatch == WalkingSpacePirateShotWatch.FlinchesFromShots)
+            TryTriggerWalkingSpacePirateFlinch(place, state, samus, samusProjectiles);
     }
 
-    /// <summary>Ports the asymmetric left-walk function at <c>$B2:FD44</c>.</summary>
+    /// <summary>Runs the asymmetric left walk.</summary>
     private void RunWalkingSpacePirateLeft(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         WalkingSpacePirateEnemyState state,
         SamusState samus,
         RoomLevelData level)
     {
-        if (WalkingSpacePirateIsVerticallyClose(slot, samus))
+        if (WalkingSpacePirateIsVerticallyClose(place, samus))
         {
-            InstallWalkingSpacePirateAttack(slot, state, samus);
+            InstallWalkingSpacePirateAttack(place, state, samus);
             return;
         }
 
-        // The first one-pixel downward move doubles as the grounded test. Carry clear in
-        // the ROM means there was no floor, and the move itself is retained as falling.
-        if (!_terrain.MoveEnemyVertically(level, slot, WalkingPirateOnePixelDown))
+        // The first one-pixel downward move doubles as the grounded test. A move that hits
+        // nothing means there was no floor, and the move itself is retained as falling.
+        if (!_terrain.MoveEnemyVertically(level, place, SpacePirateMotionDefinitions.WalkingGroundProbeStep))
             return;
 
-        // Left and right are not mirrors in the cartridge. Left probes a point 17 pixels
-        // away, then walks by -$3801 subpixels; right probes +16 and walks by +$3800.
-        // Preserve that one-subpixel/one-pixel asymmetry instead of normalizing the speed.
-        ushort originalX = slot.Position.X.Whole;
-        slot.Position = slot.Position.WithWholeX(unchecked((ushort)(
-            slot.Position.X.Whole - WalkingPirateLeftLedgeProbePixels)));
-        bool floorAhead = _terrain.MoveEnemyVertically(level, slot, WalkingPirateOnePixelDown);
-        slot.Position = slot.Position.WithWholeX(originalX);
+        // Left and right are not mirrors: walking left probes for floor a pixel further ahead than walking right, and its
+        // step is a 65536th of a pixel longer.
+        int originalX = place.Position.X.Whole;
+        place.Position = place.Position.WithWholeX(
+            place.Position.X.Whole - SpacePirateMotionDefinitions.WalkingLeftLedgeProbe);
+        bool floorAhead = _terrain.MoveEnemyVertically(level, place, SpacePirateMotionDefinitions.WalkingGroundProbeStep);
+        place.Position = place.Position.WithWholeX(originalX);
 
         if (floorAhead)
         {
-            // The ignored `$A0:BBBF` probe checks raw level-word bit 15 at -9 pixels. Its
-            // only mutable result is the DP displacement pair, which the following move
-            // immediately overwrites. It therefore has no persistent actor-side effect.
+            // With floor ahead, the Pirate steps left and walks on until a wall or its left post stops it.
             bool hitWall = _terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(
                 level,
-                slot,
-                displacement: WalkingPirateLeftStepDisplacement);
+                place,
+                displacement: SpacePirateMotionDefinitions.WalkingLeftStep);
             if (!hitWall &&
-                (slot.Position.Whole - state.LeftPost).X >= 0)
+                !DistanceAcrossRoomEdge.LiesBefore(place.Position.X.Whole, state.LeftPostX))
             {
                 return;
             }
         }
 
-        InstallWalkingSpacePirateInstruction(
-            slot,
+        StartWalkingSpacePirateAnimation(
+            place,
             state,
-            WalkingSpacePirateProgram.LookingFacingLeft);
+            WalkingSpacePirateSegment.LookingFacingLeft);
     }
 
-    /// <summary>Ports the right-walk function at <c>$B2:FDCE</c>.</summary>
+    /// <summary>Runs the right walk.</summary>
     private void RunWalkingSpacePirateRight(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         WalkingSpacePirateEnemyState state,
         SamusState samus,
         RoomLevelData level)
     {
-        if (WalkingSpacePirateIsVerticallyClose(slot, samus))
+        if (WalkingSpacePirateIsVerticallyClose(place, samus))
         {
-            InstallWalkingSpacePirateAttack(slot, state, samus);
+            InstallWalkingSpacePirateAttack(place, state, samus);
             return;
         }
 
-        if (!_terrain.MoveEnemyVertically(level, slot, WalkingPirateOnePixelDown))
+        if (!_terrain.MoveEnemyVertically(level, place, SpacePirateMotionDefinitions.WalkingGroundProbeStep))
             return;
 
-        ushort originalX = slot.Position.X.Whole;
-        slot.Position = slot.Position.WithWholeX(unchecked((ushort)(
-            slot.Position.X.Whole + WalkingPirateRightLedgeProbePixels)));
-        bool floorAhead = _terrain.MoveEnemyVertically(level, slot, WalkingPirateOnePixelDown);
-        slot.Position = slot.Position.WithWholeX(originalX);
+        int originalX = place.Position.X.Whole;
+        place.Position = place.Position.WithWholeX(
+            place.Position.X.Whole + SpacePirateMotionDefinitions.WalkingRightLedgeProbe);
+        bool floorAhead = _terrain.MoveEnemyVertically(level, place, SpacePirateMotionDefinitions.WalkingGroundProbeStep);
+        place.Position = place.Position.WithWholeX(originalX);
 
         if (floorAhead &&
             !_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(
                 level,
-                slot,
-                displacement: WalkingPirateRightStepDisplacement) &&
-            (slot.Position.Whole - state.RightPost).X < 0)
+                place,
+                displacement: SpacePirateMotionDefinitions.WalkingRightStep) &&
+            DistanceAcrossRoomEdge.LiesBefore(place.Position.X.Whole, state.RightPostX))
         {
             return;
         }
 
-        InstallWalkingSpacePirateInstruction(
-            slot,
+        StartWalkingSpacePirateAnimation(
+            place,
             state,
-            WalkingSpacePirateProgram.LookingFacingRight);
+            WalkingSpacePirateSegment.LookingFacingRight);
     }
 
-    /// <summary>Ports <c>PirateWalking_FlinchTrigger</c> at <c>$B2:FE4B</c>.</summary>
+    /// <summary>Flinches when the one shot the flinch tests (<see cref="PirateFlinchFromHighestShot"/>) is close on both axes.</summary>
     private static void TryTriggerWalkingSpacePirateFlinch(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         WalkingSpacePirateEnemyState state,
         SamusState samus,
-        SamusProjectileSystem? projectiles)
+        SamusProjectileSystem projectiles)
     {
-        if (projectiles is null)
-            return;
-
-        SamusProjectileSlot? firstAllocated = null;
-        for (int index = SamusProjectileSystem.SlotCount - 1; index >= 0; index--)
-        {
-            // Native code tests projectile_type, not the instruction pointer. More
-            // importantly, it stops at the first nonzero high-index slot even when that
-            // shot is far away; it never searches lower slots for a closer projectile.
-            if (projectiles.Slots[index].Type != 0)
-            {
-                firstAllocated = projectiles.Slots[index];
-                break;
-            }
-        }
-        if (firstAllocated is null ||
-            Math.Abs(unchecked((short)(firstAllocated.Position.X.Whole - slot.Position.X.Whole))) >=
-                WalkingPirateFlinchBoxPixels ||
-            Math.Abs(unchecked((short)(firstAllocated.Position.Y.Whole - slot.Position.Y.Whole))) >=
-                WalkingPirateFlinchBoxPixels)
+        // A walking pirate reacts to any shot by its kind, not its picture.
+        SamusProjectile? shot = PirateFlinchFromHighestShot.Shot(projectiles.Shots, projectile => projectile.IsOccupied);
+        if (shot is null ||
+            Math.Abs(shot.Position.X.Whole - place.Position.X.Whole) >=
+                SpacePirateMotionDefinitions.WalkingFlinchReach ||
+            Math.Abs(shot.Position.Y.Whole - place.Position.Y.Whole) >=
+                SpacePirateMotionDefinitions.WalkingFlinchReach)
         {
             return;
         }
 
-        WalkingSpacePirateProgram list = unchecked((short)(slot.Position.X.Whole - samus.Position.X.Whole)) < 0
-            ? WalkingSpacePirateProgram.FlinchFacingRight
-            : WalkingSpacePirateProgram.FlinchFacingLeft;
-        InstallWalkingSpacePirateInstruction(slot, state, list);
+        WalkingSpacePirateSegment flinch = place.Position.X.Whole < samus.Position.X.Whole
+            ? WalkingSpacePirateSegment.FlinchFacingRight
+            : WalkingSpacePirateSegment.FlinchFacingLeft;
+        StartWalkingSpacePirateAnimation(place, state, flinch);
     }
 
-    /// <summary>Ports instruction <c>$B2:FCC8</c>'s direct-list selection.</summary>
-    private static WalkingSpacePirateProgram SelectWalkingSpacePirateMovement(
-        RoomEnemySlot slot,
-        SamusState? samus)
+    /// <summary>Runs the movement cue's direct animation selection.</summary>
+    private static WalkingSpacePirateSegment SelectWalkingSpacePirateMovement(
+        RoomEnemyPlace place,
+        SamusState samus)
     {
-        if (samus is null)
-        {
-            throw new InvalidOperationException(
-                "Walking Space Pirate animation selection requires the active Samus position.");
-        }
-
         bool samusIsRightOrAligned =
-            unchecked((short)(samus.Position.X.Whole - slot.Position.X.Whole)) >= 0;
-        if (WalkingSpacePirateIsVerticallyClose(slot, samus))
+            samus.Position.X.Whole >= place.Position.X.Whole;
+        if (WalkingSpacePirateIsVerticallyClose(place, samus))
         {
             return samusIsRightOrAligned
-                ? WalkingSpacePirateProgram.FireLasersRight
-                : WalkingSpacePirateProgram.FireLasersLeft;
+                ? WalkingSpacePirateSegment.FireLasersRight
+                : WalkingSpacePirateSegment.FireLasersLeft;
         }
 
         // When Samus is not in the firing band, the Pirate walks toward the opposite side:
         // Samus right selects leftward walking, Samus left selects rightward walking.
         return samusIsRightOrAligned
-            ? WalkingSpacePirateProgram.WalkingLeft
-            : WalkingSpacePirateProgram.WalkingRight;
+            ? WalkingSpacePirateSegment.WalkingLeft
+            : WalkingSpacePirateSegment.WalkingRight;
     }
 
-    /// <summary>Tests signed vertical separation against the native sixteen-pixel firing band.</summary>
+    /// <summary>Tests vertical separation against the firing band (<see cref="SpacePirateMotionDefinitions.WalkingFiringBand"/>).</summary>
     private static bool WalkingSpacePirateIsVerticallyClose(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         SamusState samus) =>
-        Math.Abs(unchecked((short)(samus.Position.Y.Whole - slot.Position.Y.Whole))) <
-            WalkingPirateFiringBandPixels;
+        Math.Abs(samus.Position.Y.Whole - place.Position.Y.Whole) <
+            SpacePirateMotionDefinitions.WalkingFiringBand;
 
-    /// <summary>Chooses a left or right laser instruction list from Samus's current side.</summary>
+    /// <summary>Chooses a left or right laser animation from Samus's current side.</summary>
     private static void InstallWalkingSpacePirateAttack(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         WalkingSpacePirateEnemyState state,
         SamusState samus) =>
-        InstallWalkingSpacePirateInstruction(
-            slot,
+        StartWalkingSpacePirateAnimation(
+            place,
             state,
-            unchecked((short)(samus.Position.X.Whole - slot.Position.X.Whole)) >= 0
-                ? WalkingSpacePirateProgram.FireLasersRight
-                : WalkingSpacePirateProgram.FireLasersLeft);
+            samus.Position.X.Whole >= place.Position.X.Whole
+                ? WalkingSpacePirateSegment.FireLasersRight
+                : WalkingSpacePirateSegment.FireLasersLeft);
 
-    /// <summary>Arms a newly selected instruction list for processing on the next tick.</summary>
-    private static void InstallWalkingSpacePirateInstruction(
-        RoomEnemySlot slot,
+    /// <summary>Arms a newly selected animation for processing on the next tick.</summary>
+    private static void StartWalkingSpacePirateAnimation(
+        RoomEnemyPlace place,
         WalkingSpacePirateEnemyState state,
-        WalkingSpacePirateProgram program)
+        WalkingSpacePirateSegment segment)
     {
-        state.Program = AnimationProgramCursor<WalkingSpacePirateProgram>.Start(program);
-        slot.InstructionTimer = NativeCountdown.Start(1);
-    }
-
-    /// <summary>Ports firing opcodes <c>$B2:FC68/$FC90</c> and initializer $86:A009.</summary>
-    private void SpawnWalkingSpacePirateLaser(
-        RoomEnemySlot source,
-        WalkingSpacePirateEnemyState state,
-        HorizontalDirection direction,
-        short laserHeight)
-    {
-        if (!SpawnSpacePirateLaser(source, direction == HorizontalDirection.Right, laserHeight))
-            return;
-
-        state.SpawnedLaserCount++;
+        state.Playback = new(WalkingSpacePirateAnimations.StartingWith(segment), AnimationPlace.StartOfAnimation);
+        place.AnimationClock.StepOnNextUpdate();
     }
 
     /// <summary>
-    /// Ports the common projectile initializer <c>$86:A009</c>. Wall and walking Pirates
-    /// use different actor opcodes and muzzle offsets, but the allocated projectile is the
-    /// same retail definition and therefore belongs in one shared implementation.
+    /// Runs the common laser setup. Wall and walking Pirates
+    /// use different actor animation steps and muzzle offsets, but the allocated projectile is the
+    /// same definition and therefore belongs in one shared implementation. The firing Pirate hands over the speed its
+    /// placement names for its lasers (#2453).
     /// </summary>
     internal bool SpawnSpacePirateLaser(
-        RoomEnemySlot source,
-        bool movingRight,
-        short laserHeight)
+        RoomEnemyOccupant source,
+        HorizontalDirection direction,
+        int laserHeight,
+        PirateLaserSpeed speed)
     {
-        RoomEnemyProjectileSlot? projectile = SpawnPirateMotherBrainLaser(
+        RoomEnemyPlace place = Ensure.NotNull(source).Place;
+        EnemyProjectile? projectile = SpawnPirateMotherBrainLaser(
             source,
             new(
-                unchecked((ushort)(
-                    source.Position.X.Whole +
-                    (movingRight ? WalkingPirateLaserMuzzleXOffset : -WalkingPirateLaserMuzzleXOffset))),
-                unchecked((ushort)(source.Position.Y.Whole - laserHeight))),
-            movingRight);
+                place.Position.X.Whole +
+                    (SpacePirateMotionDefinitions.WalkingLaserMuzzleAhead.Toward(direction)),
+                place.Position.Y.Whole - laserHeight),
+            direction,
+            speed);
         if (projectile is null)
             return false;
 
-        LastSpacePirateSoundEffect = SoundEffectId.FromCartridge(
-            SoundEffectLibrary.Library2, EnemySoundEffectDefinitions.PirateMotherBrainLaserSound);
+        RequestSpacePirateSound(EnemySoundEffectDefinitions.PirateMotherBrainLaserSound);
         return true;
     }
 
     /// <summary>
-    /// Ports the common projectile initializer <c>$86:A009</c> after the caller has chosen
+    /// Runs the common laser setup once the firing enemy has chosen
     /// its muzzle coordinate. Walking Pirates, wall Pirates, and Mother Brain enter through
-    /// different actor opcodes, but the cartridge deliberately funnels all of them through
+    /// different actor animation steps, but the game deliberately funnels all of them through
     /// this definition so animation, speed flags, collision damage, and disposal agree.
     /// </summary>
-    internal RoomEnemyProjectileSlot? SpawnPirateMotherBrainLaser(
-        RoomEnemySlot source,
+    /// <param name="source">The enemy firing the laser, whose damage the laser takes.</param>
+    /// <param name="muzzle">Where the laser starts.</param>
+    /// <param name="direction">The way the laser travels.</param>
+    /// <param name="speed">The laser's speed, which the firing enemy's placement names.</param>
+    internal EnemyProjectile? SpawnPirateMotherBrainLaser(
+        RoomEnemyOccupant source,
         Position16<RoomPixels> muzzle,
-        bool movingRight)
+        HorizontalDirection direction,
+        PirateLaserSpeed speed)
     {
-        RoomEnemyProjectileSlot? projectile = _projectiles.AllocateEnemyProjectile();
+        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.PirateMotherBrainLaser, Laser, graphics: SpriteGraphics.SharedStandard);
         if (projectile is null)
             return null;
 
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
-            projectile,
-            RoomEnemyProjectileKind.PirateMotherBrainLaser,
-            graphicsIndex: 0);
 
         projectile.Position = FixedPosition<RoomPixels>.FromWhole(muzzle);
-        projectile.StartAnimation(new SpacePirateProjectileAnimation(movingRight
-            ? SpacePirateProjectileProgram.LaserRight
-            : SpacePirateProjectileProgram.LaserLeft));
+        projectile.StartAnimation(new SpacePirateProjectileAnimation(Laser, direction == HorizontalDirection.Right
+            ? SpacePirateProjectileSegment.LaserRight
+            : SpacePirateProjectileSegment.LaserLeft));
 
-        // Although the definition names A05C as its pre-instruction, initializer A009
-        // deliberately replaces it with A05B. The three two-frame muzzle maps are thus
-        // stationary until list opcode A050 installs and immediately executes movement.
-        projectile.PreInstruction = EnemyProjectilePreInstruction.RTS_86A05B;
-        projectile.Variable0 = checked((ushort)source.Spawn.Population.Parameter1);
+        // The laser holds still through its muzzle frames until its animation fires it, running its flight
+        // at once.
+        Laser.Lasers.Start(projectile, new PirateLaserState(speed, direction));
 
-        // A009 replaces the projectile definition's property word with enemy damage OR
-        // $1000. The source palette/VRAM are *not* copied: SpawnEprojWithRoomGfx passes a
-        // graphics index of zero so the laser uses the room projectile tiles/palette.
-        projectile.Damage = source.Definition.Damage;
+        // The setup replaces the projectile definition's properties with the enemy's damage and the
+        // laser's own property. The laser does not take the Pirate's pictures or colours: it draws from the room's
+        // shared sheet in its standard colours.
+        projectile.Damage = Ensure.NotNull(source).Definition.Damage;
         projectile.CanDamageSamus = true;
         projectile.PersistsOnSamusContact = false;
         projectile.BlocksSamusProjectiles = false;
-        projectile.DirectionParameter = movingRight ? (ushort)1 : (ushort)0;
         return projectile;
     }
 
-    /// <summary>Runs pre-instructions $86:A05C/$A07A and exact 256x256 camera deletion.</summary>
-    internal static void RunPirateMotherBrainLaserPreInstruction(
-        RoomEnemyProjectileSlot projectile,
+    /// <summary>Flies a laser one step its way, deleting it once it leaves the camera's view.</summary>
+    private static void FlyPirateLaser(
+        LaserBehavior owner,
+        EnemyProjectile projectile,
         Position16<RoomPixels> camera)
     {
-        int pixels = (((WalkingSpacePirateParameterFlags)projectile.Variable0 &
-                WalkingSpacePirateParameterFlags.SlowLaserAndProjectileFlinch) == 0)
-            ? WalkingPirateFastLaserPixelsPerFrame
-            : WalkingPirateSlowLaserPixelsPerFrame;
-        projectile.Position = projectile.Position.WithWholeX(projectile.PreInstruction switch
-        {
-            EnemyProjectilePreInstruction.Pirate_MotherBrain_Laser_Left => unchecked((ushort)(projectile.Position.X.Whole - pixels)),
-            EnemyProjectilePreInstruction.Pirate_MotherBrain_Laser_Right => unchecked((ushort)(projectile.Position.X.Whole + pixels)),
-            EnemyProjectilePreInstruction.None or
-                EnemyProjectilePreInstruction.PrePhantoonRoom or
-                EnemyProjectilePreInstruction.RTS_868170 or
-                EnemyProjectilePreInstruction.RTS_86A327 or
-                EnemyProjectilePreInstruction.RTS_8684FB or
-                EnemyProjectilePreInstruction.RTS_86EC94 or
-                EnemyProjectilePreInstruction.RTS_86D0EB or
-                EnemyProjectilePreInstruction.RTS_86CFF7 or
-                EnemyProjectilePreInstruction.RTS_86B4B0 or
-                EnemyProjectilePreInstruction.RTS_868D54 or
-                EnemyProjectilePreInstruction.RTS_86950C or
-                EnemyProjectilePreInstruction.RTS_869A44 or
-                EnemyProjectilePreInstruction.RTS_86BBC6 or
-                EnemyProjectilePreInstruction.RTS_86A05B or
-                EnemyProjectilePreInstruction.RTS_86EFDF or
-                EnemyProjectilePreInstruction.RTS_86A919 or
-                EnemyProjectilePreInstruction.BombTorizoStatueFragment_Stopped or
-                EnemyProjectilePreInstruction.RTS_86DD44 or
-                EnemyProjectilePreInstruction.RTS_86CAA3 or
-                EnemyProjectilePreInstruction.RTS_86C76D or
-                EnemyProjectilePreInstruction.RTS_86E6D1 or
-                EnemyProjectilePreInstruction.DownwardGateInertPreInstruction or
-                EnemyProjectilePreInstruction.EyeDoorSmokeInertPreInstruction or
-                EnemyProjectilePreInstruction.DownwardGateMovementPreInstruction or
-                EnemyProjectilePreInstruction.EyeDoorProjectilePreInstruction or
-                EnemyProjectilePreInstruction.EyeDoorSweatPreInstruction or
-                EnemyProjectilePreInstruction.BombTorizoChozoBreaking_Falling or
-                EnemyProjectilePreInstruction.Pickup or
-                EnemyProjectilePreInstruction.MotherBrainsTurrets or
-                EnemyProjectilePreInstruction.MotherBrainsTurretBullets or
-                EnemyProjectilePreInstruction.MotherBrainGlassShattering_Shard or
-                EnemyProjectilePreInstruction.MotherBrainsTubeFalling or
-                EnemyProjectilePreInstruction.MotherBrainsDrool or
-                EnemyProjectilePreInstruction.MotherBrainsDrool_Falling or
-                EnemyProjectilePreInstruction.MotherBrainsOnionRings or
-                EnemyProjectilePreInstruction.MotherBrainsBomb or
-                EnemyProjectilePreInstruction.MotherBrainRainbowBeam_Charging or
-                EnemyProjectilePreInstruction.MotherBrainsRainbowBeamExplosion or
-                EnemyProjectilePreInstruction.MotherBrainDeathExplosionPreInstruction or
-                EnemyProjectilePreInstruction.MotherBrainDeathDoorFragmentPreInstruction or
-                EnemyProjectilePreInstruction.MotherBrainDeathSubtitlePreInstruction or
-                EnemyProjectilePreInstruction.DraygonGoop_StuckToSamus or
-                EnemyProjectilePreInstruction.DraygonsWallTurretProjectile_Fired or
-                EnemyProjectilePreInstruction.DraygonGoop or
-                EnemyProjectilePreInstruction.Spores or
-                EnemyProjectilePreInstruction.SporeSpawner or
-                EnemyProjectilePreInstruction.BotwoonsBody or
-                EnemyProjectilePreInstruction.BotwoonsSpit or
-                EnemyProjectilePreInstruction.BombTorizosChozoOrbs or
-                EnemyProjectilePreInstruction.GoldenTorizosChozoOrbs or
-                EnemyProjectilePreInstruction.TorizoSonicBoom or
-                EnemyProjectilePreInstruction.BombTorizoLowHealthDrool_Falling or
-                EnemyProjectilePreInstruction.GoldenTorizoEgg_Bouncing or
-                EnemyProjectilePreInstruction.GoldenTorizoEgg_Hatched or
-                EnemyProjectilePreInstruction.GoldenTorizoEgg_HitWall or
-                EnemyProjectilePreInstruction.GoldenTorizoSuperMissile_Held or
-                EnemyProjectilePreInstruction.GoldenTorizoSuperMissile_Thrown or
-                EnemyProjectilePreInstruction.GoldenTorizoEyeBeam or
-                EnemyProjectilePreInstruction.TourianStatueBaseDecoration_AllowProcess or
-                EnemyProjectilePreInstruction.TourianStatue_Ridley_Phantoon_BaseDecor or
-                EnemyProjectilePreInstruction.ShaktoolsAttack_Front or
-                EnemyProjectilePreInstruction.ShaktoolsAttack_MiddleBack_Moving or
-                EnemyProjectilePreInstruction.MiscDust or
-                EnemyProjectilePreInstruction.DragonFireball or
-                EnemyProjectilePreInstruction.RidleyFireball or
-                EnemyProjectilePreInstruction.NoobTubeCrackFlickering or
-                EnemyProjectilePreInstruction.NoobTubeCrackFalling or
-                EnemyProjectilePreInstruction.NoobTubeShardFlying or
-                EnemyProjectilePreInstruction.NoobTubeShardFalling or
-                EnemyProjectilePreInstruction.NoobTubeBubbleFalling or
-                EnemyProjectilePreInstruction.NoobTubeBubbleFlying or
-                EnemyProjectilePreInstruction.HorizontalAfterburn or
-                EnemyProjectilePreInstruction.VerticalAfterburn or
-                EnemyProjectilePreInstruction.MetalSkreeParticle or
-                EnemyProjectilePreInstruction.CrocomiresProjectile_Setup or
-                EnemyProjectilePreInstruction.CrocomiresProjectile_Fired or
-                EnemyProjectilePreInstruction.CrocomireSpikeWallPieces or
-                EnemyProjectilePreInstruction.KraidRocks or
-                EnemyProjectilePreInstruction.KraidCeilingRocks or
-                EnemyProjectilePreInstruction.KraidRockSpit_UsePalette0 or
-                EnemyProjectilePreInstruction.PhantoonStartingFlames or
-                EnemyProjectilePreInstruction.PhantoonStartingFlames_Activated or
-                EnemyProjectilePreInstruction.PhantoonDestroyableFlame_Casual_Falling or
-                EnemyProjectilePreInstruction.PhantoonDestroyableFlame_Casual_HitGround or
-                EnemyProjectilePreInstruction.PhantoonDestroyableFlame_Casual_Bouncing or
-                EnemyProjectilePreInstruction.PhantoonDestroyableFlame_Enraged or
-                EnemyProjectilePreInstruction.PhantoonDestroyableFlame_Rain or
-                EnemyProjectilePreInstruction.PhantoonDestroyableFlame_Spiral or
-                EnemyProjectilePreInstruction.CrocomireBridgeCrumbling or
-                EnemyProjectilePreInstruction.AlcoonFireball or
-                EnemyProjectilePreInstruction.KiHunterAcid_Moving or
-                EnemyProjectilePreInstruction.KiHunterAcid_Left or
-                EnemyProjectilePreInstruction.KiHunterAcid_Right or
-                EnemyProjectilePreInstruction.PowampSpike or
-                EnemyProjectilePreInstruction.WreckedShipRobotLaser or
-                EnemyProjectilePreInstruction.StokeFireball or
-                EnemyProjectilePreInstruction.CacatacSpike or
-                EnemyProjectilePreInstruction.PolypRock or
-                EnemyProjectilePreInstruction.NamiFuneFireball or
-                EnemyProjectilePreInstruction.MagdolliteLava or
-                EnemyProjectilePreInstruction.KagoBug_Idle or
-                EnemyProjectilePreInstruction.KagoBug_Jumping or
-                EnemyProjectilePreInstruction.KagoBug_Falling or
-                EnemyProjectilePreInstruction.FallingSpark or
-                EnemyProjectilePreInstruction.CeresFallingTile or
-                EnemyProjectilePreInstruction.MiniKraidSpit or
-                EnemyProjectilePreInstruction.MiniKraidSpikes or
-                EnemyProjectilePreInstruction.PirateClaw_Left or
-                EnemyProjectilePreInstruction.PirateClaw_Right or
-                EnemyProjectilePreInstruction.TourianStatueSplashMotion or
-                EnemyProjectilePreInstruction.TourianStatueParticleMotion or
-                EnemyProjectilePreInstruction.TourianStatueSoulMotion => throw new InvalidOperationException($"{projectile.Kind} has no laser pre-instruction {projectile.PreInstruction}."),
-            _ => throw new InvalidOperationException($"{projectile.Kind} has no laser pre-instruction {projectile.PreInstruction}."),
-        });
+        PirateLaserState laser = owner.Lasers.Of(projectile);
+        int pixels = laser.Speed == PirateLaserSpeed.Slow
+            ? SpacePirateMotionDefinitions.WalkingSlowLaserStep
+            : SpacePirateMotionDefinitions.WalkingFastLaserStep;
+        // A laser flies through walls and leaves only through the view's edge. Flying left with the view at the room's left
+        // edge, its last step takes it past the room's origin, where it continues from the space's far end, as
+        // OffRoomPlaces places it, and the view test below deletes it.
+        projectile.Position = projectile.Position.WithWholeX(laser.Direction == HorizontalDirection.Right
+            ? projectile.Position.X.Whole + pixels
+            : OffRoomPlaces.Place(projectile.Position.X.Whole - pixels));
 
-        ushort right = unchecked((ushort)(camera.X + 256));
-        ushort bottom = unchecked((ushort)(camera.Y + 256));
-        bool offScreen = unchecked((short)(projectile.Position.X.Whole - camera.X)) < 0 ||
-            unchecked((short)(projectile.Position.X.Whole - right)) >= 0 ||
-            unchecked((short)(projectile.Position.Y.Whole - camera.Y)) < 0 ||
-            unchecked((short)(projectile.Position.Y.Whole - bottom)) >= 0;
-        if (offScreen)
-            projectile.Clear();
+        if (!EnemyView.ContainsBeforeFarEdges(projectile.Position.Whole, camera))
+            projectile.Delete();
     }
 
-    /// <summary>Requires the physical slot to have been initialized as a walking pirate.</summary>
+    /// <summary>Requires the enemy to have been initialized as a walking pirate.</summary>
     internal static WalkingSpacePirateEnemyState RequireWalkingSpacePirateState(
-        RoomEnemySlot slot) =>
-        slot.SpeciesState<WalkingSpacePirateEnemyState>() ?? throw new InvalidOperationException(
-            $"Enemy slot {slot.SlotIndex} has no initialized walking Space Pirate state.");
+        WalkingSpacePirateEnemyState walkingSpacePirateEnemyState) =>
+        walkingSpacePirateEnemyState;
 
-    /// <summary>Registers laser movement and the opcode that immediately runs its installed pre-instruction.</summary>
-    internal static void RegisterWalkingSpacePirateProjectiles(EnemyProjectileHandlerTable table)
+    /// <summary>
+    /// The Pirates' and Mother Brain's laser (#1760): its spawner starts its animation and chooses its way, and the
+    /// animation fires it.
+    /// </summary>
+    private LaserBehavior Laser { get; } = new();
+
+    /// <summary>A laser: it flies its way until it leaves the camera, once its animation fires it (#2278).</summary>
+    internal sealed class LaserBehavior()
+        : EnemyProjectileMotionBehavior<SingleMotion>(initial: null), IEnemyProjectileCues<SpacePirateProjectileCue>
     {
-        table.RegisterPreInstruction(context =>
-        {
-            RunPirateMotherBrainLaserPreInstruction(
-                context.Projectile,
-                context.Camera);
-        }, EnemyProjectilePreInstruction.Pirate_MotherBrain_Laser_Left, EnemyProjectilePreInstruction.Pirate_MotherBrain_Laser_Right);
+        /// <summary>Each laser's speed and way, given as its firer aims it.</summary>
+        internal EnemyProjectileStates<PirateLaserState> Lasers { get; } = new();
 
-        table.RegisterCue<SpacePirateProjectileCue>((context, cue) =>
+        /// <inheritdoc/>
+        internal override void Move(EnemyProjectileMotionContext context, SingleMotion motion) =>
+            FlyPirateLaser(this, context.Projectile, context.Camera);
+
+        /// <inheritdoc/>
+        /// <exception cref="InvalidOperationException">
+        /// The cue is not a laser's firing, or fires the laser a way other than its firer chose.
+        /// </exception>
+        public void RunCue(EnemyProjectileCueContext context, SpacePirateProjectileCue cue)
         {
-            context.Projectile.PreInstruction = cue.Movement;
-            // A050 returns the argument cursor unchanged, so the common interpreter dispatches the installed
-            // movement once at once: the laser moves on the update it starts and may leave the screen then.
-            if (cue.Kind == SpacePirateProjectileCueKind.StartMovingNow)
-                RunPirateMotherBrainLaserPreInstruction(context.Projectile, context.Camera);
-        });
+            if (cue.Kind != SpacePirateProjectileCueKind.FireLaser)
+                throw new InvalidOperationException($"A laser's animation published {cue}.");
+            EnemyProjectile projectile = context.Projectile;
+            HorizontalDirection chosen = Lasers.Of(projectile).Direction;
+            if (cue.Direction != chosen)
+                throw new InvalidOperationException($"A laser its firer aimed {chosen} played the animation that fires it {cue.Direction}.");
+
+            // The laser flies from now on, and its first flight runs at once, so it moves on the update it fires and may
+            // leave the screen then.
+            projectile.StartMotion(this, SingleMotion.Moving);
+            FlyPirateLaser(this, projectile, context.Camera);
+        }
     }
 
-    /// <summary>Ports WalkingSpacePirate's main AI.</summary>
-    internal void RunWalkingSpacePirateMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
+    /// <summary>Runs the walking Space Pirate's main AI.</summary>
+    internal void RunWalkingSpacePirateMainAi(WalkingSpacePirateSpawnSettings walkingSpacePirateSpawnSettings, RoomEnemyPlace place, WalkingSpacePirateEnemyState walkingSpacePirateEnemyState, IEnemyAiFrame frame)
     {
         RunWalkingSpacePirateMain(
-            slot,
-            RequireWalkingSpacePirateState(slot),
+            walkingSpacePirateSpawnSettings, place,
+            RequireWalkingSpacePirateState(walkingSpacePirateEnemyState),
             frame.Samus,
             frame.Level,
             frame.SamusProjectiles);
     }
 
-    /// <summary>Advances WalkingSpacePirate's typed animation.</summary>
-    internal void AdvanceWalkingSpacePirateTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext context)
+    /// <summary>Advances the walking Space Pirate's typed animation.</summary>
+    internal void AdvanceWalkingSpacePirateTypedAnimation(RoomEnemyOccupant occupant, WalkingSpacePirateSpawnSettings walkingSpacePirateSpawnSettings, RoomEnemyPlace place, WalkingSpacePirateEnemyState walkingSpacePirateEnemyState, EnemyAnimationCueContext context)
     {
-        if (!EnemyProgramAnimation.Expire(slot))
+        if (!place.AnimationClock.Expire())
             return;
-        var state = RequireWalkingSpacePirateState(slot);
-        AnimationProgramCursor<WalkingSpacePirateProgram> cursor = state.Program;
-        EnemyProgramAnimation.Run(slot, WalkingSpacePirateAnimations.Programs, ref cursor, WalkingSpacePirateFrameDefinitions.ShownFrames.Of,
-                (cue, _) => ApplyWalkingSpacePirateCue(slot, cue, context.Samus));
-        state.Program = cursor;
+        var state = RequireWalkingSpacePirateState(walkingSpacePirateEnemyState);
+        AnimationPlayback<WalkingSpacePirateSegment> playback = state.Playback;
+        EnemyAnimationPlayback.Play(place, WalkingSpacePirateAnimations.Segments, ref playback,
+            cue => ApplyWalkingSpacePirateCue(occupant, walkingSpacePirateSpawnSettings, place, walkingSpacePirateEnemyState, cue, context.Samus) is { } continuesAt
+                ? new AnimationContinuation<WalkingSpacePirateSegment>(WalkingSpacePirateAnimations.StartingWith(continuesAt), AnimationPlace.StartOfAnimation)
+                : null);
+        state.Playback = playback;
     }
 
-    /// <inheritdoc/>
-    public void BeginEnemyFrame(RoomEnemyFrame frame)
+    /// <summary>
+    /// Runs the extended-hitbox shot reaction <paramref name="pirateAction"/> the Pirate's hitbox selected, including
+    /// collision marking before rejection or reflection.
+    /// </summary>
+    internal bool ResolveSpacePirateHitboxShot(in EnemyShotContext c, PirateHitboxShotActions.PirateHitboxShotAction pirateAction)
     {
-        LastSpacePirateSoundEffect = null;
-    }
-
-    /// <summary>Runs the extended-hitbox shot callback, including native collision marking before rejection or reflection.</summary>
-    internal bool ResolveSpacePirateHitboxShot(in EnemyShotContext c)
-    {
-        if (!c.UsesExtendedHitboxes)
-            return false;
-        PirateHitboxShotActions.PirateHitboxShotAction pirateAction = PirateHitboxShotActions.SelectPirateHitboxShotAction(c.Enemy, c.Projectile, c.HitboxShotAi);
         if (pirateAction != PirateHitboxShotActions.PirateHitboxShotAction.Normal)
         {
-            // `$A0:9CD1-$9CD6` marks a non-plasma projectile as having entered an extended hitbox before the
-            // selected callback runs. Normal hits get the equivalent lifecycle transition from TryStartEnemyImpact;
-            // rejected and reflected hits return before that shared host path. Enemy property bit $1000 also forces
-            // the mark in native code, but its broader meaning is not yet proven, so it deliberately remains a
-            // documented raw bit rather than a prematurely named enum member.
-            c.Projectiles.EnemyImpacts.ApplyExtendedEnemyCollisionPrelude(c.Projectile.SlotIndex, c.MarksCollision);
+            // The collision marks a non-plasma projectile as having entered an extended hitbox before the
+            // selected reaction runs. Normal hits get the equivalent lifecycle transition from TryStartEnemyImpact;
+            // rejected and reflected hits return before that shared path. An enemy that stops the Plasma Beam also
+            // forces the mark.
+            c.Projectiles.EnemyImpacts.TouchEnemyWithoutImpact(c.Shot, c.MarksCollision);
         }
         if (pirateAction == PirateHitboxShotActions.PirateHitboxShotAction.Ignore)
         {
-            // `$B2:883E` deliberately returns for a just-fired Super Missile whose link variable is still zero.
-            // The multibox collision walk nevertheless exits after invoking that callback.
+            // The ninja's body ignores a just-fired Super Missile that has no link yet; the ignored shot is consumed
+            // and touches no further hitbox.
             return true;
         }
         if (pirateAction == PirateHitboxShotActions.PirateHitboxShotAction.Reflect)
         {
-            c.Enemy.InvincibilityTimer = NativeCountdown.Start(10);
-            c.Projectile.Direction = (c.Projectile.Direction & SamusProjectileDirectionMasks.Direction) switch
+            c.Enemy.Invincibility.Restart(SpacePirateCollisionDefinitions.ReflectInvincibility);
+            // A shot aimed straight left or right reflects up and away; every other aim reflects down.
+            SamusProjectileDirection reflected = c.Projectile.Direction switch
             {
-                (ushort)SamusProjectileDirection.Left => (ushort)SamusProjectileDirection.UpRight,
-                (ushort)SamusProjectileDirection.Right => (ushort)SamusProjectileDirection.UpLeft,
-                _ => (ushort)SamusProjectileDirection.DownFacingLeft,
+                SamusProjectileDirection.Left => SamusProjectileDirection.UpRight,
+                SamusProjectileDirection.Right => SamusProjectileDirection.UpLeft,
+                SamusProjectileDirection.UpFacingRight or SamusProjectileDirection.UpRight or SamusProjectileDirection.DownRight
+                    or SamusProjectileDirection.DownFacingRight or SamusProjectileDirection.DownFacingLeft
+                    or SamusProjectileDirection.DownLeft or SamusProjectileDirection.UpLeft
+                    or SamusProjectileDirection.UpFacingLeft => SamusProjectileDirection.DownFacingLeft,
+                _ => throw new InvalidDataException($"Projectile aim {c.Projectile.Direction} decoded to an undefined direction."),
             };
-            c.Projectiles.EnemyImpacts.ReflectFromEnemy(c.Samus ?? throw new InvalidOperationException("A reflected beam reinherits Samus's movement and requires her."),
-                c.Projectile.SlotIndex);
-            LastSpacePirateSoundEffect = SoundEffectId.FromCartridge(
-                SoundEffectLibrary.Library2, EnemySoundEffectDefinitions.WalkingPirateReflectSound);
+            c.Shot.Direction = reflected;
+            c.Shot.FlyOn();
+            c.Projectiles.EnemyImpacts.ReflectFromEnemy(c.Samus,
+                c.Shot);
+            RequestSpacePirateSound(EnemySoundEffectDefinitions.WalkingPirateReflectSound);
             return true;
         }
         return false;
     }
 
-    /// <summary>Queues this frame's published sound effects through the shared enemy audio queue, in the retail queue limits.</summary>
-    internal void QueueLegacySounds(EnemyAudioQueue audio)
+    /// <summary>
+    /// Runs the ordinary Pirates' bombs through the common bomb damage, showing the hit burst only where the reaction the
+    /// bomb reaches shows it (<see cref="PirateHitboxShotActions.ShowsHitBurst"/>).
+    /// </summary>
+    internal static EnemyBombReaction SpacePirateBombReaction { get; } = new()
     {
-        if (LastSpacePirateSoundEffect is { } sound)
-            audio.QueueEnemySound(sound, maximumQueued: 6);
+        ShowsHitBurst = c => PirateHitboxShotActions.ShowsHitBurst(c.SelectedShot),
+    };
+
+    /// <summary>
+    /// Runs the gold Ninja's bombs through the common bomb damage, showing the hit burst only where the reaction the bomb
+    /// reaches shows it on the gold Ninja (<see cref="PirateHitboxShotActions.GoldNinjaShowsHitBurst"/>).
+    /// </summary>
+    internal static EnemyBombReaction GoldNinjaBombReaction { get; } = new()
+    {
+        ShowsHitBurst = c => PirateHitboxShotActions.GoldNinjaShowsHitBurst(c.SelectedShot),
+    };
+
+    /// <summary>Uses shared Pirate shot logic, including the hitbox quake and the big death explosion, on every Pirate but the gold Ninja.</summary>
+    internal EnemyShotReaction SpacePirateShotReaction => field ??= new()
+    {
+        // Every Pirate but the gold Ninja goes on to its normal shot reaction from every hitbox, the Ninja's body reactions
+        // included; the stage only refuses a reaction no Pirate hitbox names.
+        AfterSuperMissileQuake = (in EnemyShotContext c) =>
+        {
+            if (c.UsesFrameHitboxes)
+                PirateHitboxShotActions.RequirePirateShotReaction(c.HitboxShot);
+            return false;
+        },
+        ShowsHitBurst = c => PirateHitboxShotActions.ShowsHitBurst(c.HitboxShot),
+        Lethal = new EnemyShotLethal.Replaced(c =>
+        {
+            if (c.HitboxShot.IsOrdinary)
+                return false;
+            StartPirateDeath(c);
+            return true;
+        }),
+    };
+
+    /// <summary>The gold Ninja's shot reaction: its armour's reflections, the Pirate shot logic and the drops its death scatters.</summary>
+    internal EnemyShotReaction GoldNinjaShotReaction => field ??= new()
+    {
+        AfterSuperMissileQuake = (in EnemyShotContext c) =>
+            c.UsesFrameHitboxes && ResolveSpacePirateHitboxShot(c, PirateHitboxShotActions.SelectGoldNinjaHitboxShotAction(c.Occupant, c.Shot, c.HitboxShot)),
+        ShowsHitBurst = c => PirateHitboxShotActions.GoldNinjaShowsHitBurst(c.HitboxShot),
+        Lethal = new EnemyShotLethal.Replaced(c =>
+        {
+            if (c.HitboxShot.IsOrdinary)
+                return false;
+            // The Gold Ninja's death records its position as the drop origin before the enemy's death clears the
+            // place; it then spawns the death explosion before the metal ninja Pirate's item drop spawns the drops.
+            Position16<RoomPixels> dropOrigin = c.Enemy.Position.Whole;
+            StartPirateDeath(c);
+            _deathsAndDrops.SpawnEnemyDropScatterAround(EnemyDefinitionId.PirateGoldNinja, GoldNinjaSpacePirateDefinitions.DropScatterCount, dropOrigin, c.Samus);
+            return true;
+        }),
+    };
+
+    /// <summary>Starts a Pirate's death by a shot: the big explosion its shot's death animation rule chooses.</summary>
+    private void StartPirateDeath(EnemyShotContext c) =>
+        _deathsAndDrops.StartGenericEnemyDeath(
+            c.Occupant,
+            EnemyDeathsAndDrops.ShotKillExplosion(c.Occupant, c.ProjectileType, rule: ShotDeathAnimationRule.PirateBigExplosion),
+            c.Samus);
+
+    /// <summary>Skips frozen contact and rejects unsupported extended hitbox reactions before normal touch damage.</summary>
+    internal void ReactToSpacePirateTouch(EnemyTouchContext context)
+    {
+        // Every hitbox of every Space Pirate frame uses the shared Pirate touch reaction; a hitbox with any other
+        // reaction is refused.
+        if (context.UsesFrameHitboxes && context.HitboxTouch != SpacePirateReactions.Touch)
+        {
+            throw new InvalidDataException(
+                $"Space Pirate has no response to touch reaction {context.HitboxTouch}.");
+        }
+        // While the Pirate is frozen, touching it deals neither Samus nor the Pirate contact damage.
+        if (context.Place.Freeze.IsRunning)
+            return;
+        _collision.ResolveOrdinaryTouch(context);
     }
 }

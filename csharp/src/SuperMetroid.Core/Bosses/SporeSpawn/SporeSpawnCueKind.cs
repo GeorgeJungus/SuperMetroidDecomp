@@ -1,18 +1,18 @@
 ﻿namespace SuperMetroid.Core.Bosses.SporeSpawn;
 
-/// <summary>What a cue of Spore Spawn's body programs does: one per bank-$A5 Spore Spawn instruction its lists use.</summary>
+/// <summary>What a cue of Spore Spawn's body animations does: widen the sway, let the next hit close him again, harden at the death position, spawn the dying explosions and dust, or request the death drops.</summary>
 internal enum SporeSpawnCueKind
 {
-    /// <summary>Widens the sway by eight pixels up to forty (<c>Instruction_SporeSpawn_IncreaseMaxXRadius</c>, $A5:E75F).</summary>
-    IncreaseMaxXRadius,
-    /// <summary>Clears the damaged flag (<c>Instruction_SporeSpawn_ClearDamagedFlag</c>, $A5:E771).</summary>
-    ClearDamagedFlag,
-    /// <summary>Hardens the body at its death position (<c>Instruction_SporeSpawn_Harden</c>, $A5:E87C).</summary>
+    /// <summary>Widens his sway, as each closing of his shell does (<see cref="SporeSpawnSwayRadius.Widened"/>).</summary>
+    WidenSway,
+    /// <summary>Lets the next hit while he is open reverse his sway and close him again.</summary>
+    ReopenToHits,
+    /// <summary>Hardens the body at its death position.</summary>
     Harden,
-    /// <summary>Spawns a dying explosion (<c>Instruction_SporeSpawn_SpawnDyingExplosion</c>, $A5:E9B1).</summary>
+    /// <summary>Spawns a dying explosion.</summary>
     SpawnDyingExplosion,
-    /// <summary>Spawns a hardening dust cloud (<c>Instruction_SporeSpawn_SpawnHardeningDustCloud</c>, $A5:E96E).</summary>
+    /// <summary>Spawns a hardening dust cloud.</summary>
     SpawnHardeningDust,
-    /// <summary>Requests the death drops (<c>Instruction_SporeSpawn_CallSporeSpawnDeathItemDropRoutine</c>, $A5:E8B1).</summary>
+    /// <summary>Requests the death drops.</summary>
     RequestDeathDrops,
 }

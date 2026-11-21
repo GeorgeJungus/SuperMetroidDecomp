@@ -1,47 +1,16 @@
-using SuperMetroid.Core.Rooms.Doors;
+using SuperMetroid.AssetExtraction.Rooms;
 
 namespace SuperMetroid.TestSupport.VerificationImporters;
 
-/// <summary>Physical bank-$83 ranges containing the 597 retail door headers.</summary>
+/// <summary>The bank-$83 record pointers of the doors the game holds, for audits that inspect every door header.</summary>
 /// <remarks>
-/// The cartridge stores Crateria through Lower Norfair doors before the FX tables, then
-/// resumes with Wrecked Ship through Ceres doors after them. Keeping those two ranges as
-/// named cartridge data lets exhaustive audits inspect every header without mistaking the
-/// intervening FX records for doors or maintaining a hand-copied list of 597 addresses.
+/// The walk is the import pipeline's own door map, so an audit reaches exactly the doors production holds. The cartridge
+/// stores three physical records nothing in the game reaches, and the map leaves them out: the door only the Norfair room
+/// no door list names ($8F:B3E1) lists (#1686), and the Halfie Climb and Maridia Missile Refill records no door list,
+/// load station, demonstration or FX record names (#2566, #2585).
 /// </remarks>
 internal static class RetailDoorHeaderCatalog
 {
-    /// <summary>First Crateria door header, <c>Door_LandingSite_LandingCutscene</c>.</summary>
-    private const ushort PreFxBlockStart = 0x88fe;
-
-    /// <summary>Last Lower Norfair door header, <c>Door_LNSave_0</c>.</summary>
-    private const ushort PreFxBlockEnd = 0x9ab6;
-
-    /// <summary>First Wrecked Ship door header, <c>Door_BowlingAlley_0</c>.</summary>
-    private const ushort PostFxBlockStart = 0xa18c;
-
-    /// <summary>Last Ceres door header, <c>Door_CeresRidley</c>.</summary>
-    private const ushort PostFxBlockEnd = 0xabb8;
-
-    /// <summary>Total number of retail headers encoded across both blocks.</summary>
-    public const int HeaderCount = 597;
-
-    /// <summary>Enumerates every retail door-header pointer in physical cartridge order.</summary>
-    public static IEnumerable<ushort> EnumeratePointers()
-    {
-        foreach (ushort pointer in EnumerateRange(PreFxBlockStart, PreFxBlockEnd))
-            yield return pointer;
-        foreach (ushort pointer in EnumerateRange(PostFxBlockStart, PostFxBlockEnd))
-            yield return pointer;
-    }
-
-    /// <summary>
-    /// Walks an inclusive bank-$83 door-header block using the native header size,
-    /// so intervening non-door records are never treated as headers.
-    /// </summary>
-    private static IEnumerable<ushort> EnumerateRange(ushort start, ushort end)
-    {
-        for (int pointer = start; pointer <= end; pointer += CartridgeDoorHeader.SizeInBytes)
-            yield return unchecked((ushort)pointer);
-    }
+    /// <summary>Enumerates every held door's record pointer in physical cartridge order.</summary>
+    public static IEnumerable<ushort> EnumeratePointers() => DoorHeaderSourceDefinitions.ByPointer.Keys.Order();
 }

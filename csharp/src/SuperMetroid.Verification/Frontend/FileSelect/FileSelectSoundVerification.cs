@@ -1,3 +1,5 @@
+using SuperMetroid.Core.Frontend;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Input;
@@ -5,8 +7,6 @@ using static SuperMetroid.Verification.Harness.RetailGameFixtureVerification;
 using static SuperMetroid.Verification.Harness.RetailPresentationFixtureVerification;
 using SuperMetroid.Core.Frontend.FileSelect;
 using SuperMetroid.Core.Saves;
-using SuperMetroid.TestSupport.RepositoryInstallation;
-using SuperMetroid.AssetExtraction.Audio.Synthesis;
 namespace SuperMetroid.Verification.Frontend.FileSelect;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Progression;
@@ -17,19 +17,18 @@ internal static class FileSelectSoundVerification
     /// <summary>Checks the driver's delayed acknowledgement and audible output, then both save and accept routes.</summary>
     internal static void VerifyFileSelectSound()
     {
-        var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        var audio = new CartridgeAudioState();
-        var menu = new FileSelectMenuState(new SuperMetroid.Core.Saves.SaveSlotStore(), audio, RetailPresentationFixture());
-        var renderer = CartridgeAudioSessionAccess.CreateSynthesizing(ExtractedAudioAssetCatalog.Load(RepositoryInstallation.Installation.AudioDirectory));
+        var audio = AudioQueues.Standalone();
+        var menu = new FileSelectMenuState(new SuperMetroid.Core.Saves.SaveSlotStore(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps), audio, RetailPresentationFixture(), MenuSheetFixtures.For(RetailPresentationFixture()));
+        var renderer = AudioSessionAccess.CreateSynthesizing(InstalledFixtures.Audio);
         int writes = 0, nonzero = 0;
         bool accepted = false;
         for (int frame = 0; frame < 180; frame++)
         {
             // Accept on the first update the native main menu reads input.
             bool accept = !accepted && menu.Phase == FileSelectPhase.Main;
-            menu.Step(accept ? SnesButton.A : 0);
+            menu.Step(accept ? ControllerButton.A : 0);
             var commands = audio.AdvanceFrame(renderer.Acknowledgements);
-            writes += commands.Count(command => command is CartridgeAudioCommand.WritePort { InputPort: ApuPort.SoundLibrary1 } write && write.Value == SoundEffectLibrary1Sounds.FileSelectSwoosh.Value);
+            writes += commands.Count(command => command == new AudioRequest.RequestSound(SamusSound.FileSelected));
             var pcm = renderer.RenderFrame(commands);
             if (!accepted && !accept) AssertTrue(pcm.All(value => value == 0), "isolated selection must be silent before accept");
             else nonzero += pcm.Count(value => value != 0);
@@ -43,42 +42,40 @@ internal static class FileSelectSoundVerification
         AssertTrue(nonzero > 0, "file selection generates audible PCM");
         Console.WriteLine($"File selection: {writes} sound writes, {nonzero} nonzero PCM samples.");
         foreach (bool existingSave in new[] { false, true })
-        foreach (SnesButton accept in new[] { SnesButton.A, SnesButton.Start })
+        foreach (ControllerButton accept in new[] { ControllerButton.A, ControllerButton.Start })
             VerifyFullFrontendFileSelectSound(existingSave, accept);
     }
 
     /// <summary>Compares captured PCM with the swoosh suppressed for one save state and accept button.</summary>
-    private static void VerifyFullFrontendFileSelectSound(bool existingSave, SnesButton accept)
+    private static void VerifyFullFrontendFileSelectSound(bool existingSave, ControllerButton accept)
     {
-        var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var saves = new SuperMetroid.Core.Saves.SaveSlotStore(RetailPresentationFixture());
         if (existingSave)
-            saves.SaveSlot(0, new SuperMetroidSaveSnapshot());
-        var game = CreateRetailGameFixture(saves);
-        var assets = RepositoryInstallation.Installation.LoadAudioClips();
-        game.BindAudio(assets);
-        var pcm = new short[CartridgeAudioSession.PcmSamplesPerFrame];
+            saves.SaveSlot(SaveSlot.A, SaveSnapshotFixtures.NewGame);
+        var assets = InstalledFixtures.AudioClips;
+        var game = CreateAudibleRetailGameFixture(saves, assets);
+        var pcm = new short[AudioSession.PcmSamplesPerFrame];
         var withoutSwoosh = new ClipAudioBackend(assets);
-        var control = new short[CartridgeAudioSession.PcmSamplesPerFrame];
+        var control = new short[AudioSession.PcmSamplesPerFrame];
         int starts = 0, differentSamples = 0;
         int firstSoundTick = -1, firstDifferenceTick = -1;
         bool reachedSavedMap = false;
         for (int tick = 0; tick < 500; tick++)
         {
-            SnesButton button = game.GameState == SuperMetroidGameState.FileSelectMenus ? accept : SnesButton.Start;
-            var frame = game.StepCaptured(tick % 47 == 0 ? button : SnesButton.None, tick + 1, 1).Frame;
-            reachedSavedMap |= frame.GameState == SuperMetroidGameState.FileSelectMap;
+            ControllerButton button = game.IsAt(FileSelectStep.SaveSlots) ? accept : ControllerButton.Start;
+            var frame = game.StepCaptured(tick % 47 == 0 ? button : ControllerButton.None).Frame;
+            reachedSavedMap |= game.IsAt(FileSelectStep.AreaMap);
             static bool IsSwoosh(AudioEvent audioEvent) => audioEvent is AudioEvent.StartSoundEffect started &&
-                started.SoundEffect == SoundEffectLibrary1Sounds.FileSelectSwoosh;
-            starts += game.AudioEventsForVerification.Count(IsSwoosh);
-            if (game.AudioEventsForVerification.Any(IsSwoosh) && firstSoundTick < 0)
+                started.SoundEffect == SamusSound.FileSelected;
+            starts += frame.Audio.Events.Count(IsSwoosh);
+            if (frame.Audio.Events.Any(IsSwoosh) && firstSoundTick < 0)
             {
                 firstSoundTick = tick;
-                AssertEqual(SuperMetroidGameState.FileSelectMenus, frame.GameState, "swoosh starts on the file screen, not after loading");
+                AssertTrue(game.IsAt(FileSelectStep.SaveSlots), "swoosh starts on the file screen, not after loading");
                 AssertEqual(nameof(FileSelectPhase.TurnSelectedHelmet), frame.Phase, "swoosh accompanies selected helmet turn");
             }
             game.CopyAudioFrame(pcm);
-            withoutSwoosh.Render(new AudioFrameEvents([.. game.AudioEventsForVerification.Where(audioEvent => !IsSwoosh(audioEvent))]), control);
+            withoutSwoosh.Render(new AudioFrameEvents([.. frame.Audio.Events.Where(audioEvent => !IsSwoosh(audioEvent))]), control);
             for (int sample = 0; sample < pcm.Length; sample++)
                 if (pcm[sample] != control[sample])
                 {

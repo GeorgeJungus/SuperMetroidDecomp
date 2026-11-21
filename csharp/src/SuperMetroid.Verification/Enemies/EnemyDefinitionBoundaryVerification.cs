@@ -1,9 +1,14 @@
+using SuperMetroid.AssetExtraction.Enemies.Artwork;
+using SuperMetroid.TestSupport.MovieReplay;
+using SuperMetroid.TestSupport.VerificationOracles;
+using SuperMetroid.Core.Bosses.Crocomire.Artwork;
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Tooling;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 using static SuperMetroid.Verification.Harness.RepositoryInputsVerification;
 using static SuperMetroid.Verification.Harness.LookupStream5Verification;
 using System.Text;
 using System.Text.Json;
-using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Enemies.Artwork.EnemyExtendedFrameArtworkVerification;
 using static SuperMetroid.Verification.Hardware.ImportedSpritemapsVerification;
@@ -13,17 +18,19 @@ using SuperMetroid.Core.Bosses.Crocomire;
 using SuperMetroid.Core.Bosses.Torizo;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Enemies.Corpses;
-using SuperMetroid.Core.Bosses.Crocomire.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Enemies;
-using SuperMetroid.AssetExtraction.Installation;
+using SuperMetroid.AssetExtraction.Enemies.Corpses;
 using SuperMetroid.Core.Rendering;
-using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Core.Enemies.Drawing;
+using SuperMetroid.Core.Enemies;
+
 namespace SuperMetroid.Verification.Enemies;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Bosses.Torizo.Artwork;
-using SuperMetroid.TestSupport.VerificationOracles;
+using SuperMetroid.AssetExtraction.Artwork;
 
+using SuperMetroid.AssetExtraction.Bosses.Crocomire.Artwork;
 /// <summary>Checks statically identified enemy definition conversions against ROM and installed artwork.</summary>
 internal static class EnemyDefinitionBoundaryVerification
 {
@@ -40,7 +47,6 @@ internal static class EnemyDefinitionBoundaryVerification
     }
 
     /// <summary>Verifies only the already statically identified enemy-reader conversions; no gameplay read discovery.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native OAM tables")]
     internal static void VerifyEnemyDefinitionBoundary(string sourceRom)
     {
         var source = CartridgeImportAddressSpaceTooling.LoadRetailRom(sourceRom);
@@ -49,197 +55,182 @@ internal static class EnemyDefinitionBoundaryVerification
         Suite(nameof(VerifyCorpseMetadataDefinitions), () => VerifyCorpseMetadataDefinitions(source));
         Suite(nameof(VerifyCrocomirePowerBombReactionDefinitions), () => VerifyCrocomirePowerBombReactionDefinitions(source));
         Suite(nameof(VerifyEnemyAuxiliaryColors), () => VerifyEnemyAuxiliaryColors(source));
-        using var temporary = new TestScratchDirectory("map-catalog");
-        InstalledEnemyArtwork artwork = GameAssetInstaller.Install(sourceRom, temporary.Root).LoadEnemyTiles();
+        // The enemy artwork every fixture shares, as the import reads it from the cartridge-derived extraction (#1430, #1636).
+        ImportEnemyArtwork artwork = SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.EnemyArtwork;
         AssertTrue(artwork.Enemies.AuxiliaryColors is not null, "complete installation supplies auxiliary palettes");
-        var memory = SuperMetroidAddressSpace.CreateWithoutCartridge();
         int drawCases = 0;
         foreach (ushort frame in TorizoCollisionDefinitions.FramePointers)
         foreach ((ushort x, ushort y) in new VerifyEnemyDefinitionBoundaryCase[] { new VerifyEnemyDefinitionBoundaryCase(128, 96), new VerifyEnemyDefinitionBoundaryCase(0, 0), new VerifyEnemyDefinitionBoundaryCase(511, 252) })
         {
-            AssertTrue((artwork.Enemies.ExtendedFrames ?? throw new InvalidOperationException("Verification requires artwork.ExtendedFrames.")).TryGet(TorizoFrameDefinitions.Bank, frame, out _),
+            AssertTrue((artwork.Enemies.ExtendedFrames ?? throw new InvalidOperationException("Verification requires artwork.ExtendedFrames.")).TryGet(TorizoFrameDefinitionsConstants.Bank, frame, out _),
                 $"installed Torizo extended frame {frame:X4}");
-            OamBuffer actual = DrawExtendedForBank(artwork, TorizoFrameDefinitions.Bank, frame, new(x, y));
+            // The port draws Torizo as its room's set loads it; the cartridge ORs that palette into each part and adds that
+            // tile base, so the reference draws the spritemaps with the same graphics (#1441).
+            int drawnBase = 0;
+            int drawnRow = 0;
+            OamBuffer actual = DrawExtendedForBank(artwork, TorizoFrameDefinitionsConstants.Bank, frame, new(x, y),
+                (place, system) =>
+                {
+                    drawnBase = place.NativeTileBaseIn(system);
+                    drawnRow = place.PaletteRowIn(system);
+                });
             var expected = new OamBuffer();
-            int count = CartridgeImportSource.Require(source).ReadCartridgeWordFixedBank((0xaa0000 | frame));
+            int count = source.ReadCartridgeWordFixedBank((0xaa0000 | frame));
             for (int index = 0; index < count; index++)
             {
                 int component = 0xaa0000 | (frame + 2 + index * 8);
-                ushort cx = unchecked((ushort)(x + (short)CartridgeImportSource.Require(source).ReadCartridgeWordFixedBank(component)));
-                ushort cy = unchecked((ushort)(y + (short)CartridgeImportSource.Require(source).ReadCartridgeWordFixedBank((component + 2))));
-                if (((cx + 128) & 0xfe00) != 0 || ((cy + 128) & 0xfe00) != 0)
-                    continue;
-                // The cartridge's extended clip parks wrapped parts at Y=$F0; #1308 drops that presentation quirk, so the
-                // reference keeps the parts at their wrapped coordinates as the whole-frame draws do.
-                DrawImportedEnemySpritemap(source, expected, new NativeEnemySpritemapDraw { Bank = TorizoFrameDefinitions.Bank, Pointer = CartridgeImportSource.Require(source).ReadCartridgeWordFixedBank((component + 4)), Origin = new(cx, cy), PaletteBits = 0, BaseTileIndex = 0 });
+                ushort cx = unchecked((ushort)(x + (short)source.ReadCartridgeWordFixedBank(component)));
+                ushort cy = unchecked((ushort)(y + (short)source.ReadCartridgeWordFixedBank((component + 2))));
+                // The cartridge's extended clip drops parts beyond its range and parks wrapped parts at Y=$F0; the port draws
+                // the whole frame at its true position (#1308, #1513), so neither presentation quirk is kept and the reference
+                // places every part at its wrapped coordinates, as the whole-frame draw's sprite entries do.
+                DrawImportedEnemySpritemap(source, expected, new NativeEnemySpritemapDraw { Bank = TorizoFrameDefinitionsConstants.Bank, Pointer = source.ReadCartridgeWordFixedBank((component + 4)), Origin = new(cx, cy), PaletteBits = NativeSpriteGraphicsWords.PaletteBits(drawnRow), BaseTileIndex = drawnBase });
             }
-            AssertEqual(expected.NextByteOffset, actual.NextByteOffset, "Torizo composed OAM count");
+            AssertEqual(expected.NextByteOffset, actual.NextByteOffset, $"Torizo composed OAM count, frame ${frame:X4} at ({x}, {y}): {OamDifference(expected, actual)}");
             AssertTrue(expected.ImageEquals(actual),
                 $"Torizo composed OAM bytes and origin arithmetic, frame ${frame:X4} at ({x}, {y}): {OamDifference(expected, actual)}");
             drawCases++;
         }
-        AssertThrows<InvalidDataException>(() => DrawExtendedForBank(null, TorizoFrameDefinitions.Bank, 0x87d0, new(128, 96)),
+        AssertThrows<InvalidDataException>(() => DrawExtendedForBank(null, TorizoFrameDefinitionsConstants.Bank, 0x87d0, new(128, 96)),
             "missing enemy artwork cannot recover an address decoder");
-        Console.WriteLine($"Enemy definitions: all 106 Torizo physical frames, corpse metadata, 50 Crocomire reactions, 393 editable palette colors and {drawCases} composed OAM cases pass.");
+        Console.WriteLine($"Enemy definitions: all 106 Torizo physical frames, corpse metadata, 50 Crocomire reactions, 393 installed palette colors and {drawCases} composed OAM cases pass.");
     }
 
     /// <summary>
-    /// Checks Torizo's physical components and hitbox lists against bank AA. The cartridge names each
-    /// component's list by address; only this oracle knows those addresses. Every compiled component must
-    /// hold the list the ROM names (the same rectangles, and reactions that encode to the ROM's callback
-    /// words), every component naming one address must hold one list instance, and each mirrored
-    /// right-facing frame must hold the right-facing counterpart the ROM pairs with its left-facing list.
+    /// Checks Torizo's body hitboxes against bank AA (#1943). The cartridge lists each frame's components, each naming a
+    /// hitbox list by address; only this oracle knows those addresses. Exactly the components whose lists hold rectangles
+    /// are a frame's body: there is at most one, at Torizo's origin, and the compiled frame must hold the list it names
+    /// (the same rectangles, and reactions that encode to the ROM's callback words); a frame whose components all name
+    /// empty lists has no rectangles. Every frame naming one address must hold one list instance.
     /// </summary>
     private static void VerifyCompleteTorizoDefinitions(ISnesAddressSpace source)
     {
         // The lists themselves are typed programs (#1289); VerifyTorizoAnimations matches them to the native lists.
-        IImportCartridgeSource rom = CartridgeImportSource.Require(source);
+        IImportCartridgeSource rom = source;
         int bank = TorizoCollisionDefinitions.Bank << 16;
         AssertEqual(106, TorizoCollisionDefinitions.FrameCount, "complete Torizo physical frame count");
         var seenLists = new Dictionary<int, TorizoHitboxList>();
         foreach (ushort frame in TorizoCollisionDefinitions.FramePointers)
         {
-            ReadOnlySpan<GoldenTorizoCollisionComponent> components = TorizoCollisionDefinitions.ComponentsAt(frame);
-            AssertEqual(rom.ReadCartridgeWordFixedBank(bank | frame), components.Length, "Torizo component count");
-            for (int i = 0; i < components.Length; i++)
+            TorizoHitboxList hitboxes = TorizoCollision.HitboxesAt(frame);
+            int count = rom.ReadCartridgeWordFixedBank(bank | frame);
+            bool body = false;
+            for (int i = 0; i < count; i++)
             {
                 int address = bank | (frame + 2 + i * 8);
-                AssertEqual(unchecked((short)rom.ReadCartridgeWordFixedBank(address)), components[i].Offset.X, "Torizo physical X");
-                AssertEqual(unchecked((short)rom.ReadCartridgeWordFixedBank(address + 2)), components[i].Offset.Y, "Torizo physical Y");
                 int list = bank | rom.ReadCartridgeWordFixedBank(address + 6);
-                TorizoHitboxList hitboxes = components[i].Hitboxes;
-                AssertNativeTorizoHitboxList(rom, list, hitboxes, $"Torizo frame {frame:X4} component {i}");
+                if (rom.ReadCartridgeWordFixedBank(list) == 0)
+                    continue;
+                AssertTrue(!body, $"Torizo frame {frame:X4} has one body component");
+                body = true;
+                AssertEqual(0, unchecked((short)rom.ReadCartridgeWordFixedBank(address)), $"Torizo frame {frame:X4} body X");
+                AssertEqual(0, unchecked((short)rom.ReadCartridgeWordFixedBank(address + 2)), $"Torizo frame {frame:X4} body Y");
+                AssertNativeTorizoHitboxList(rom, list, hitboxes, $"Torizo frame {frame:X4} body");
                 if (seenLists.TryGetValue(list, out TorizoHitboxList? shared))
                     AssertTrue(ReferenceEquals(shared, hitboxes),
-                        $"Torizo frame {frame:X4} component {i} shares the list every component naming {list:X6} holds");
+                        $"Torizo frame {frame:X4} shares the list every frame naming {list:X6} holds");
                 else
                     seenLists.Add(list, hitboxes);
             }
-        }
-
-        // The cartridge lays each left-facing list's right-facing counterpart a fixed distance after it, except the
-        // shared empty list, which both facings name directly. The compiled pairing must be exactly the ROM's.
-        const int RightFacingListDistanceBytes = 350;
-        ushort right = TorizoCollisionDefinitions.RightStart;
-        for (int index = 0; index < TorizoCollisionDefinitions.MirroredCount; index++)
-        {
-            ushort left = TorizoCollisionDefinitions.FramePointers
-                .Skip(2).ElementAt(index);
-            GoldenTorizoCollisionComponent[] leftComponents = TorizoCollisionDefinitions.LeftFacing(index);
-            for (int i = 0; i < leftComponents.Length; i++)
-            {
-                int leftList = bank | rom.ReadCartridgeWordFixedBank(bank | (left + 2 + i * 8 + 6));
-                int rightList = bank | rom.ReadCartridgeWordFixedBank(bank | (right + 2 + i * 8 + 6));
-                AssertTrue(rightList == leftList || rightList == leftList + RightFacingListDistanceBytes,
-                    $"Torizo right-facing frame {right:X4} component {i} names its left list's counterpart");
-                AssertTrue(ReferenceEquals(seenLists[rightList], leftComponents[i].Hitboxes.RightFacing),
-                    $"Torizo left-facing frame {left:X4} component {i} pairs with the right-facing list the ROM names");
-            }
-            right = TorizoCollisionDefinitions.Next(right, leftComponents.Length);
+            if (!body)
+                AssertTrue(ReferenceEquals(TorizoCollisionDefinitions.Empty, hitboxes), $"Torizo frame {frame:X4} has no hitboxes");
         }
     }
 
     /// <summary>Checks one compiled Torizo hitbox list against the ROM list at <paramref name="list"/>.</summary>
     private static void AssertNativeTorizoHitboxList(IImportCartridgeSource rom, int list, TorizoHitboxList actual, string context)
     {
-        IReadOnlyList<GoldenTorizoCollisionHitbox> boxes = actual.Rectangles;
+        IReadOnlyList<EnemyCollisionHitbox> boxes = actual.Rectangles;
         AssertEqual(rom.ReadCartridgeWordFixedBank(list), boxes.Count, $"{context} rectangle count");
         for (int i = 0; i < boxes.Count; i++)
         {
             int address = list + 2 + i * 12;
-            GoldenTorizoCollisionHitbox box = boxes[i];
+            EnemyCollisionHitbox box = boxes[i];
             AssertEqual(unchecked((short)rom.ReadCartridgeWordFixedBank(address)), box.Left, $"{context} rectangle {i} left");
             AssertEqual(unchecked((short)rom.ReadCartridgeWordFixedBank(address + 2)), box.Top, $"{context} rectangle {i} top");
             AssertEqual(unchecked((short)rom.ReadCartridgeWordFixedBank(address + 4)), box.Right, $"{context} rectangle {i} right");
             AssertEqual(unchecked((short)rom.ReadCartridgeWordFixedBank(address + 6)), box.Bottom, $"{context} rectangle {i} bottom");
-            AssertEqual(rom.ReadCartridgeWordFixedBank(address + 8), TorizoHitboxCallbackCodec.ToCallbackWord(box.Touch),
+            AssertEqual(EnemyReactionAccess.Of(0xaa, rom.ReadCartridgeWordFixedBank(address + 8), shot: false), (EnemyReaction?)box.Touch,
                 $"{context} rectangle {i} touch reaction");
-            AssertEqual(rom.ReadCartridgeWordFixedBank(address + 10), TorizoHitboxCallbackCodec.ToCallbackWord(box.Shot),
+            AssertEqual(EnemyReactionAccess.Of(0xaa, rom.ReadCartridgeWordFixedBank(address + 10), shot: true), (EnemyReaction?)box.Shot,
                 $"{context} rectangle {i} shot reaction");
         }
     }
 
-    /// <summary>Checks corpse rotation offsets, DMA descriptors, Torizo touch boxes, and sand tile sources.</summary>
+    /// <summary>Checks the extraction's row upload descriptors, Torizo touch boxes, and sand tile sources.</summary>
     internal static void VerifyCorpseMetadataDefinitions(ISnesAddressSpace source)
     {
-        foreach ((ushort pointer, int count) in new VerifyCorpseMetadataDefinitionsCase[]
-            { new VerifyCorpseMetadataDefinitionsCase(0xe226, 13), new VerifyCorpseMetadataDefinitionsCase(0xe240, 6), new VerifyCorpseMetadataDefinitionsCase(0xe24c, 3), new VerifyCorpseMetadataDefinitionsCase(0xe252, 3), new VerifyCorpseMetadataDefinitionsCase(0xe258, 5) })
-            for (int i = 0; i < count; i++)
-                AssertEqual(CartridgeImportSource.Require(source).ReadCartridgeWordFixedBank((0xa90000 | (pointer + i * 2))),
-                    DeadMonsterRottingDefinitionsConstants.RotationOffset(pointer, (ushort)(i * 8)), "corpse rotation offset");
         foreach (ushort pointer in new ushort[] { 0xe0e0, 0xe10a, 0xe134, 0xe146, 0xe158, 0xe16a, 0xe17c, 0xe18e, 0xe1b0, 0xe1d2 })
         {
-            var records = DeadMonsterRottingDefinitions.ForTransferTable(pointer);
+            CorpseRowUploadList kind = CorpseNativeAddresses.TransferTableAt(pointer);
+            var records = DeadMonsterRowUploadDefinitions.ForList(kind);
             for (int i = 0; i < records.Length; i++)
             {
                 var record = records[i];
-                ushort[] words = [record.SizeInBytes, record.SourceBankWord, record.SourceOffset, record.EncodedVramDestination];
+                int[] words = [record.SizeInBytes, CorpseRowSources.BankWord, CorpseRowSources.Of(kind, i), record.DestinationWord];
                 for (int w = 0; w < words.Length; w++)
-                    AssertEqual(CartridgeImportSource.Require(source).ReadCartridgeWordFixedBank((0xa90000 | (pointer + i * 8 + w * 2))), words[w], "corpse transfer descriptor");
+                    AssertEqual(source.ReadCartridgeWordFixedBank((0xa90000 | (pointer + i * 8 + w * 2))), words[w], "corpse transfer descriptor");
             }
-            AssertEqual((ushort)0, CartridgeImportSource.Require(source).ReadCartridgeWordFixedBank((0xa90000 | (pointer + records.Length * 8))), "corpse descriptor terminator");
+            AssertEqual((ushort)0, source.ReadCartridgeWordFixedBank((0xa90000 | (pointer + records.Length * 8))), "corpse descriptor terminator");
         }
-        var boxes = DeadMonsterRottingDefinitions.TorizoTouchHitboxes;
-        AssertEqual(CartridgeImportSource.Require(source).ReadCartridgeWordFixedBank(0xa9d77c), boxes.Length, "dead Torizo asymmetric rectangle count");
+        var boxes = DeadTorizoTouchDefinitions.TouchHitboxes;
+        AssertEqual(source.ReadCartridgeWordFixedBank(0xa9d77c), boxes.Length, "dead Torizo asymmetric rectangle count");
         for (int i = 0; i < boxes.Length; i++)
         {
             ushort[] words = [unchecked((ushort)boxes[i].Left), unchecked((ushort)boxes[i].Top),
                 unchecked((ushort)boxes[i].Right), unchecked((ushort)boxes[i].Bottom)];
             for (int w = 0; w < words.Length; w++)
-                AssertEqual(CartridgeImportSource.Require(source).ReadCartridgeWordFixedBank((0xa9d77e + i * 8 + w * 2)), words[w], "dead Torizo asymmetric word");
+                AssertEqual(source.ReadCartridgeWordFixedBank((0xa9d77e + i * 8 + w * 2)), words[w], "dead Torizo asymmetric word");
         }
         for (ushort i = 0; i < 16; i++)
         {
-            AssertEqual(CartridgeImportSource.Require(source).ReadCartridgeWordFixedBank((0xa9d67c + i * 2)), DeadMonsterRottingDefinitions.SandDestination(i), "corpse sand destination");
-            AssertEqual(CartridgeImportSource.Require(source).ReadCartridgeWordFixedBank((0xa9d69c + i * 2)), DeadMonsterRottingDefinitions.SandSource(i), "corpse sand source");
+            AssertEqual(source.ReadCartridgeWordFixedBank((0xa9d67c + i * 2)), CorpseStagingGeometryDefinitions.SandDestination(i), "corpse sand destination");
+            AssertEqual(source.ReadCartridgeWordFixedBank((0xa9d69c + i * 2)), CorpseStagingGeometryDefinitions.SandSource(i), "corpse sand source");
         }
     }
 
     /// <summary>Compares all Crocomire frame mouth selections used for Power Bomb reactions with ROM.</summary>
-    private static void VerifyCrocomirePowerBombReactionDefinitions(ISnesAddressSpace source)
+    internal static void VerifyCrocomirePowerBombReactionDefinitions(ISnesAddressSpace source)
     {
         int tested = 0;
         for (int index = 0; index < CrocomireBodyVisualDefinitions.BodyFrameCount; index++)
         {
-            var frame = new CrocomireBodyFrame(CrocomireBodyFrameSet.Body, index);
-            CrocomireBodyProgram expected = CrocomireBodyProgram.PowerBombReactionMouthNotOpen;
-            int count = CartridgeImportSource.Require(source).ReadCartridgeWordFixedBank((0xa40000 | CrocomireBodyFrameSpritemapsTooling.Spritemap(frame)));
+            EnemyFrameId frame = CrocomireBodyFramesTooling.BodyOrder[index];
+            CrocomireBodyAnimation expected = CrocomireBodyAnimation.PowerBombReactionMouthNotOpen;
+            int count = source.ReadCartridgeWordFixedBank((0xa40000 | CrocomireBodyFramesTooling.Spritemap(frame)));
             for (int i = 0; i < count; i++)
             {
-                ushort sprite = CartridgeImportSource.Require(source).ReadCartridgeWordFixedBank((0xa40000 | (CrocomireBodyFrameSpritemapsTooling.Spritemap(frame) + 6 + i * 8)));
-                if (sprite == 0xd600) { expected = CrocomireBodyProgram.PowerBombReactionMouthFullyOpen; break; }
-                if (sprite == 0xd51c) { expected = CrocomireBodyProgram.PowerBombReactionMouthPartiallyOpen; break; }
+                ushort sprite = source.ReadCartridgeWordFixedBank((0xa40000 | (CrocomireBodyFramesTooling.Spritemap(frame) + 6 + i * 8)));
+                if (sprite == 0xd600) { expected = CrocomireBodyAnimation.PowerBombReactionMouthFullyOpen; break; }
+                if (sprite == 0xd51c) { expected = CrocomireBodyAnimation.PowerBombReactionMouthPartiallyOpen; break; }
             }
-            AssertEqual(expected, CrocomirePowerBombReactionDefinitions.ForFrame(frame), "Crocomire mechanical mouth admission");
+            AssertEqual(expected, CrocomirePowerBombReactions.ForFrame(frame), "Crocomire mechanical mouth admission");
             tested++;
         }
         AssertEqual(50, tested, "all Crocomire reaction frames");
-        AssertThrows<InvalidDataException>(() => CrocomirePowerBombReactionDefinitions.ForFrame(
-            new CrocomireBodyFrame(CrocomireBodyFrameSet.Skeleton, 0)), "a skeleton frame takes no power-bomb reaction");
+        AssertThrows<InvalidDataException>(() => CrocomirePowerBombReactions.ForFrame(
+            EnemyFrameId.CrocomireBodySkeletonToppling), "a skeleton frame takes no power-bomb reaction");
     }
 
-    /// <summary>Checks extracted RGB5 colors, editable override compilation, and invalid color and JSON rejection.</summary>
+    /// <summary>Checks extracted RGB5 colors and invalid color and JSON rejection.</summary>
     private static void VerifyEnemyAuxiliaryColors(ISnesAddressSpace source)
     {
         byte[] json = EnemyAuxiliaryColorFiles.Extract(source);
-        EnemyAuxiliaryColorCatalog catalog = EnemyAuxiliaryColorCatalog.Load(new MemoryStream(json, writable: false));
+        EnemyAuxiliaryColorCatalog catalog = EnemyAuxiliaryColorFiles.Read(new MemoryStream(json, writable: false));
         foreach (var definition in EnemyAuxiliaryColorDefinitions.All)
             for (int frame = 0; frame < definition.FrameCount; frame++)
                 for (int color = 0; color < definition.ColorCount; color++)
-                    AssertEqual((ushort)(CartridgeImportSource.Require(source).ReadCartridgeWordFixedBank((definition.SourceAddress +
-                        (frame * definition.NativeFrameStrideColors + color) * 2)) & 0x7fff),
-                        catalog.Resolve(definition.Id, frame, color), "editable auxiliary RGB5 color");
+                    AssertEqual((ushort)(source.ReadCartridgeWordFixedBank((
+                        EnemySourceDefinitions.AuxiliaryPalettes[definition.Id].FirstRow.Value +
+                        (frame * EnemySourceDefinitions.AuxiliaryPalettes[definition.Id].RowStrideColors + color) * 2)) & 0x7fff),
+                        catalog.Resolve(definition.Id, frame, color), "installed auxiliary RGB5 color");
         var document = RequiredJson.Deserialize<EnemyAuxiliaryColorDocument>(json,
             new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
                 Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter<EnemyAuxiliaryPalette>() } });
-        document.Palettes[EnemyAuxiliaryPalette.FaceBlock][0][0] = new PaletteRgb5 { Red = 31, Green = 0, Blue = 0 };
-        EnemyAuxiliaryColorCatalog edited = EnemyAuxiliaryColorCatalog.Load(
-            new MemoryStream(EnemyAuxiliaryColorCatalog.Write(document), writable: false));
-        AssertEqual(31, edited.Resolve(EnemyAuxiliaryPalette.FaceBlock, 0, 0), "auxiliary art override survives compilation");
         document.Palettes[EnemyAuxiliaryPalette.FaceBlock][0][0] = new PaletteRgb5 { Red = 32, Green = 0, Blue = 0 };
-        AssertThrows<InvalidDataException>(() => EnemyAuxiliaryColorCatalog.Write(document), "out-of-range RGB5 rejected");
+        AssertThrows<InvalidDataException>(() => EnemyAuxiliaryColorFiles.Read(new MemoryStream(EnemyAuxiliaryColorFiles.Write(document))), "out-of-range RGB5 rejected");
         string text = Encoding.UTF8.GetString(json);
-        AssertThrows<InvalidDataException>(() => EnemyAuxiliaryColorCatalog.Load(new MemoryStream(
+        AssertThrows<InvalidDataException>(() => EnemyAuxiliaryColorFiles.Read(new MemoryStream(
             Encoding.UTF8.GetBytes(text.Replace("\"version\": 1", "\"version\": 1, \"version\": 1", StringComparison.Ordinal)))),
             "duplicate palette JSON property rejected");
         AssertThrows<ArgumentOutOfRangeException>(() => catalog.Resolve(EnemyAuxiliaryPalette.FaceBlock, 8, 0), "palette frame bounded");

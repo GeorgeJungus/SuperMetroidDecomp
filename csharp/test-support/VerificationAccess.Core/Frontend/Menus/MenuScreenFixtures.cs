@@ -1,24 +1,50 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Frontend.Artwork;
+using SuperMetroid.AssetExtraction.Frontend.Map;
+using SuperMetroid.AssetExtraction.Frontend.Map.Artwork;
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.Core.Frontend.FileSelect;
+using SuperMetroid.Core.Map;
+using SuperMetroid.AssetExtraction.Artwork;
 
 namespace SuperMetroid.Core.Frontend.Menus;
 
-/// <summary>A menu screen as software-render checks read it (#1358): its composed image and palette as PPU memory.</summary>
+/// <summary>
+/// A map screen as cartridge-transfer checks read it (#1358, #1467): the image the cartridge's PPU memory would hold for what
+/// it shows, its pages laid out from the import's sources of the pictures it places.
+/// </summary>
 internal static class MenuScreenFixtures
 {
-    /// <summary>A VRAM holding the image <paramref name="screen"/> shows.</summary>
-    internal static SnesVram Vram(MenuScreen screen)
+    /// <summary>Cells of one menu screen.</summary>
+    private const int ScreenCells = 1024;
+
+    /// <summary>A VRAM holding the world map <paramref name="graphics"/> shows, its pages read from <paramref name="maps"/>.</summary>
+    [WholeImageFixture("the menu's 64 KiB VRAM image")]
+    internal static SnesVram Vram(FileSelectAreaMapGraphics graphics, InstalledScreenContent maps)
     {
-        var vram = new SnesVram();
-        vram.LoadBytes(0, MenuScreenImage.Compose(screen));
-        return vram;
+        Ensure.NotNull(graphics);
+        MapScreenPresentation screens = SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.ImportOf(maps).Screens;
+        var tiles = new BackgroundTile[4 * ScreenCells];
+        screens.Page(MapScreenDefinitions.WorldForeground).CopyTo(tiles);
+        screens.Page(MapScreenDefinitions.WorldBackground(graphics.SelectedArea)).CopyTo(tiles.AsSpan(3 * ScreenCells));
+        return Load(MenuScreenMemory.Compose(maps, tiles));
     }
 
-    /// <summary>A CGRAM holding <paramref name="screen"/>'s palette.</summary>
-    internal static SnesCgram Cgram(MenuScreen screen)
+    /// <summary>A VRAM holding the room map <paramref name="graphics"/> shows, its frame read from <paramref name="maps"/>.</summary>
+    [WholeImageFixture("the menu's 64 KiB VRAM image")]
+    internal static SnesVram Vram(FileSelectRoomMapGraphics graphics, InstalledScreenContent maps)
     {
-        var cgram = new SnesCgram();
-        for (int color = 0; color < SnesCgram.ColorCount; color++)
-            cgram.SetColor(color, screen.Palette.Colors[color]);
-        return cgram;
+        Ensure.NotNull(graphics);
+        var tiles = new BackgroundTile[4 * ScreenCells];
+        ShownAreaMapTiles.Of(graphics.ShownCells).CopyTo(tiles, 0);
+        SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.ImportOf(maps).Screens.Page(MapScreenDefinitions.RoomFrame(graphics.Icons.MapArea)).CopyTo(tiles.AsSpan(2 * ScreenCells));
+        return Load(MenuScreenMemory.Compose(maps, tiles));
+    }
+
+    /// <summary>A VRAM holding <paramref name="image"/>.</summary>
+    private static SnesVram Load(byte[] image)
+    {
+        var vram = new SnesVram();
+        vram.LoadBytes(0, image);
+        return vram;
     }
 }

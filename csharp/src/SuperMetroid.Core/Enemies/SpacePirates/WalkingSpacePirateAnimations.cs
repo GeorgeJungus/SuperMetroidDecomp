@@ -1,144 +1,108 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using K = SuperMetroid.Core.Enemies.SpacePirates.WalkingSpacePirateCueKind;
-using P = SuperMetroid.Core.Enemies.SpacePirates.WalkingSpacePirateProgram;
-using SuperMetroid.Core.Enemies.SpacePirates.Artwork;
+using P = SuperMetroid.Core.Enemies.SpacePirates.WalkingSpacePirateSegment;
+using SuperMetroid.Core.Enemies.Artwork;
+using Beats = SuperMetroid.Core.Animation.AnimationBeats<SuperMetroid.Core.Enemies.Artwork.EnemyFrameId, SuperMetroid.Core.Enemies.SpacePirates.WalkingSpacePirateCue>;
 
 namespace SuperMetroid.Core.Enemies.SpacePirates;
 
 /// <summary>
-/// The walking Space Pirates' walk, look, flinch and laser animations as typed programs (#641), in place of their bank-$B2 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="WalkingSpacePirateFrame"/> pose and each callback becomes a <see cref="WalkingSpacePirateCue"/> with its typed operands.
+/// The walking Space Pirates' walk, look, flinch and laser animations (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and each cue is a <see cref="WalkingSpacePirateCue"/> with the values it acts on.
 /// </summary>
 internal static class WalkingSpacePirateAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<WalkingSpacePirateProgram, WalkingSpacePirateFrame, WalkingSpacePirateCue> Programs { get; } = new(
-        new Dictionary<WalkingSpacePirateProgram, AnimationProgramStep<WalkingSpacePirateProgram, WalkingSpacePirateFrame, WalkingSpacePirateCue>[]>
+    /// <summary>The updates each of the walking pirate's striding poses shows for.</summary>
+    private const int StridePoseUpdates = 10;
+
+    /// <summary>The walking pirate's segments facing left.</summary>
+    private static FacedSegments LeftSegments { get; } = new(P.FlinchFacingLeft, P.WalkingLeft, P.WalkingLeftStride, P.FireLasersLeft, P.LookingFacingLeft);
+
+    /// <summary>The walking pirate's segments facing right.</summary>
+    private static FacedSegments RightSegments { get; } = new(P.FlinchFacingRight, P.WalkingRight, P.WalkingRightStride, P.FireLasersRight, P.LookingFacingRight);
+
+    /// <summary>Every segment's beats, each written once over a side (#2557).</summary>
+    internal static AnimationSegments<WalkingSpacePirateSegment, EnemyFrameId, WalkingSpacePirateCue> Segments { get; } = new(
+        FacedBeats(WalkingSpacePirateSide.Left, LeftSegments).Concat(FacedBeats(WalkingSpacePirateSide.Right, RightSegments)).ToDictionary());
+
+    /// <summary>
+    /// The animation that starts at each segment an owner can start or restart at: a flinch walks on the way the pirate faces,
+    /// and its lasers and its look turn it to walk the other way.
+    /// </summary>
+    private static Dictionary<WalkingSpacePirateSegment, Animation<WalkingSpacePirateSegment>> StartingAt { get; } =
+        FacedStarts(LeftSegments, RightSegments).Concat(FacedStarts(RightSegments, LeftSegments)).ToDictionary();
+
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<WalkingSpacePirateSegment> StartingWith(WalkingSpacePirateSegment segment) => StartingAt[segment];
+
+    /// <summary>The segments a walking pirate plays facing one way.</summary>
+    private sealed record FacedSegments(P Flinch, P Walking, P WalkingStride, P FireLasers, P Looking);
+
+    /// <summary>The beats of <paramref name="segments"/>, the pirate facing as <paramref name="side"/> does.</summary>
+    private static Dictionary<P, AnimationBeat<EnemyFrameId, WalkingSpacePirateCue>[]> FacedBeats(WalkingSpacePirateSide side, FacedSegments segments) => new()
     {
-        [P.FlinchFacingLeft] =
+        [segments.Flinch] =
         [
-            Cue(new WalkingSpacePirateCue.SetFunction(Function: WalkingSpacePirateFunction.NoOperation)),
-            Show(35, 16),
-            GoTo(P.WalkingLeft),
+            Cue(new WalkingSpacePirateCue.Begin(WalkingSpacePirateAction.StandingStill)),
+            Show(side.Flinch, 16),
         ],
-        [P.FlinchFacingRight] =
+        [segments.Walking] =
         [
-            Cue(new WalkingSpacePirateCue.SetFunction(Function: WalkingSpacePirateFunction.NoOperation)),
-            Show(36, 16),
-            GoTo(P.WalkingRight),
+            Cue(new WalkingSpacePirateCue.BeginHeading(WalkingSpacePirateAction.Walking, side.Facing)),
         ],
-        [P.WalkingLeft] =
+        [segments.WalkingStride] = Beats.Steady(StridePoseUpdates, side.Striding),
+        [segments.FireLasers] =
         [
-            Cue(new WalkingSpacePirateCue.SetFunction(Function: WalkingSpacePirateFunction.WalkingLeft)),
-            FallInto(P.WalkingLeftLoop),
+            Cue(new WalkingSpacePirateCue.Begin(WalkingSpacePirateAction.StandingStill)),
+            Show(side.Standing, 24),
+            Show(side.ClawsLifting, 8),
+            Show(side.ClawsForward, 8),
+            Show(side.ClawsRaised, 8),
+            Cue(new WalkingSpacePirateCue.FireLaser(side.Facing, LaserHeight: 8)),
+            Show(side.ClawsRaisedLeaning, 8),
+            Cue(new WalkingSpacePirateCue.FireLaser(side.Facing, LaserHeight: 2)),
+            Show(side.Firing, 24),
+            Cue(new WalkingSpacePirateCue.FireLaser(side.Facing, LaserHeight: -8)),
+            Show(side.ClawsRaisedLeaning, 8),
+            Show(side.ClawsRaised, 8),
+            Show(side.ClawsForward, 8),
+            Show(side.ClawsLifting, 8),
+            Cue(new WalkingSpacePirateCue.Signal(K.ChooseMovement)),
         ],
-        [P.WalkingLeftLoop] =
+        [segments.Looking] =
         [
-            Show(0, 10),
-            Show(1, 10),
-            Show(2, 10),
-            Show(3, 10),
-            Show(4, 10),
-            Show(5, 10),
-            Show(6, 10),
-            Show(7, 10),
-            GoTo(P.WalkingLeftLoop),
+            Cue(new WalkingSpacePirateCue.Begin(WalkingSpacePirateAction.StandingStill)),
+            Show(side.LookingAtViewer, 32),
+            Show(side.Standing, 10),
+            Show(side.LookingAway, 32),
+            Show(side.Standing, 10),
+            Show(side.LookingAtViewer, 32),
+            Show(EnemyFrameId.WalkingPirateFacingViewer, 8),
         ],
-        [P.FireLasersLeft] =
-        [
-            Cue(new WalkingSpacePirateCue.SetFunction(Function: WalkingSpacePirateFunction.AnimationOwnedNoOperation)),
-            Show(16, 24),
-            Show(17, 8),
-            Show(18, 8),
-            Show(19, 8),
-            Cue(new WalkingSpacePirateCue.FireLaserLeft(LaserHeight: 8)),
-            Show(20, 8),
-            Cue(new WalkingSpacePirateCue.FireLaserLeft(LaserHeight: 2)),
-            Show(21, 24),
-            Cue(new WalkingSpacePirateCue.FireLaserLeft(LaserHeight: -8)),
-            Show(20, 8),
-            Show(19, 8),
-            Show(18, 8),
-            Show(17, 8),
-            Cue(new WalkingSpacePirateCue.Command(K.ChooseMovement)),
-            FallInto(P.LookingFacingLeft),
-        ],
-        [P.LookingFacingLeft] =
-        [
-            Cue(new WalkingSpacePirateCue.SetFunction(Function: WalkingSpacePirateFunction.AnimationOwnedNoOperation)),
-            Show(28, 32),
-            Show(29, 10),
-            Show(30, 32),
-            Show(29, 10),
-            Show(28, 32),
-            Show(34, 8),
-            GoTo(P.WalkingRight),
-        ],
-        [P.WalkingRight] =
-        [
-            Cue(new WalkingSpacePirateCue.SetFunction(Function: WalkingSpacePirateFunction.WalkingRight)),
-            FallInto(P.WalkingRightLoop),
-        ],
-        [P.WalkingRightLoop] =
-        [
-            Show(8, 10),
-            Show(9, 10),
-            Show(10, 10),
-            Show(11, 10),
-            Show(12, 10),
-            Show(13, 10),
-            Show(14, 10),
-            Show(15, 10),
-            GoTo(P.WalkingRightLoop),
-        ],
-        [P.FireLasersRight] =
-        [
-            Cue(new WalkingSpacePirateCue.SetFunction(Function: WalkingSpacePirateFunction.AnimationOwnedNoOperation)),
-            Show(22, 24),
-            Show(23, 8),
-            Show(24, 8),
-            Show(25, 8),
-            Cue(new WalkingSpacePirateCue.FireLaserRight(LaserHeight: 8)),
-            Show(26, 8),
-            Cue(new WalkingSpacePirateCue.FireLaserRight(LaserHeight: 2)),
-            Show(27, 24),
-            Cue(new WalkingSpacePirateCue.FireLaserRight(LaserHeight: -8)),
-            Show(26, 8),
-            Show(25, 8),
-            Show(24, 8),
-            Show(23, 8),
-            Cue(new WalkingSpacePirateCue.Command(K.ChooseMovement)),
-            FallInto(P.LookingFacingRight),
-        ],
-        [P.LookingFacingRight] =
-        [
-            Cue(new WalkingSpacePirateCue.SetFunction(Function: WalkingSpacePirateFunction.AnimationOwnedNoOperation)),
-            Show(31, 32),
-            Show(32, 10),
-            Show(33, 32),
-            Show(32, 10),
-            Show(31, 32),
-            Show(34, 8),
-            GoTo(P.WalkingLeft),
-        ],
-    });
+    };
 
-    /// <summary>The spritemaps <paramref name="programs"/> show, in authored order with repeats.</summary>
-    internal static IEnumerable<ushort> Spritemaps(params WalkingSpacePirateProgram[] programs) =>
-        programs.SelectMany(program => Programs.Steps(program))
-            .OfType<AnimationProgramStep<P, WalkingSpacePirateFrame, WalkingSpacePirateCue>.ShowStep>()
-            .Select(step => WalkingSpacePirateFrameDefinitions.Spritemap(step.Frame));
+    /// <summary>
+    /// The animations a pirate facing one way starts at its <paramref name="segments"/>: it walks on its own way after a
+    /// flinch, and the <paramref name="opposite"/> way after its lasers or its look.
+    /// </summary>
+    private static Dictionary<P, Animation<P>> FacedStarts(FacedSegments segments, FacedSegments opposite) => new()
+    {
+        [segments.Flinch] = Walk([segments.Flinch], segments.Walking, segments.WalkingStride),
+        [segments.Walking] = Walk([], segments.Walking, segments.WalkingStride),
+        [segments.FireLasers] = Walk([segments.FireLasers, segments.Looking], opposite.Walking, opposite.WalkingStride),
+        [segments.Looking] = Walk([segments.Looking], opposite.Walking, opposite.WalkingStride),
+    };
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<WalkingSpacePirateProgram, WalkingSpacePirateFrame, WalkingSpacePirateCue> Show(int pose, int duration) => AnimationProgramStep<WalkingSpacePirateProgram, WalkingSpacePirateFrame, WalkingSpacePirateCue>.Show(new(pose), duration);
+    /// <summary>
+    /// Plays each of <paramref name="before"/> whole, then a walk (#2276, #2414): its heading cue <paramref name="heading"/> once
+    /// and its stride <paramref name="stride"/> for good.
+    /// </summary>
+    private static Animation<P> Walk(IReadOnlyList<P> before, P heading, P stride) =>
+        Animation<P>.LeadingInto([.. before.Select(Segments.Whole), Segments.Whole(heading)], [Segments.Whole(stride)]);
+
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, WalkingSpacePirateCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, WalkingSpacePirateCue>.Frame(frame, duration);
 
     /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<WalkingSpacePirateProgram, WalkingSpacePirateFrame, WalkingSpacePirateCue> Cue(WalkingSpacePirateCue cue) => AnimationProgramStep<WalkingSpacePirateProgram, WalkingSpacePirateFrame, WalkingSpacePirateCue>.Publish(cue);
-
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<WalkingSpacePirateProgram, WalkingSpacePirateFrame, WalkingSpacePirateCue> GoTo(WalkingSpacePirateProgram program) => AnimationProgramStep<WalkingSpacePirateProgram, WalkingSpacePirateFrame, WalkingSpacePirateCue>.GoTo(program);
-
-    /// <summary>Runs on into <paramref name="program"/>, authored next.</summary>
-    private static AnimationProgramStep<WalkingSpacePirateProgram, WalkingSpacePirateFrame, WalkingSpacePirateCue> FallInto(WalkingSpacePirateProgram program) => AnimationProgramStep<WalkingSpacePirateProgram, WalkingSpacePirateFrame, WalkingSpacePirateCue>.FallInto(program);
-
+    private static AnimationBeat<EnemyFrameId, WalkingSpacePirateCue> Cue(WalkingSpacePirateCue cue) => new AnimationBeat<EnemyFrameId, WalkingSpacePirateCue>.Event(cue);
 }

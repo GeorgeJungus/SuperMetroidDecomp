@@ -1,4 +1,3 @@
-﻿using SuperMetroid.Core.Bosses.Artwork;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Samus;
@@ -10,705 +9,613 @@ namespace SuperMetroid.Core.Bosses.Phantoon;
 [RoomLifetime]
 internal sealed class PhantoonPatterns
 {
-    /// <summary>Room services and tilemap state used by the Wrecked Ship encounter.</summary>
+    /// <summary>Room services and background state used by the Wrecked Ship encounter.</summary>
     private readonly EnemyRoomBinding _room;
     /// <summary>Owns the starting, casual, rain, rage, and spiral flame actors.</summary>
     private readonly EnemyProjectileEngine _projectiles;
     /// <summary>Queues encounter sounds in enemy update order.</summary>
     private readonly EnemyAudioQueue _audio;
-    /// <summary>Applies body palettes and BG2 tilemap changes.</summary>
-    private readonly EnemyPresentation _presentation;
-    /// <summary>Supplies Samus state for eye tracking and attack selection.</summary>
+    /// <summary>The current enemy pass's clocks and flags.</summary>
     private readonly EnemyFrameContext _frameContext;
-    /// <summary>Phantoon's fades, health colors, wave amplitude, programs and function timer, shared by every phase of the fight.</summary>
+    /// <summary>Phantoon's fades, health colors, wave amplitude and animations, shared by every phase of the fight.</summary>
     private readonly PhantoonPresentation _phantoonPresentation;
-    /// <summary>The session's installed boss artwork.</summary>
-    private readonly BossArtworkBinding _bossArtwork;
-
+    /// <summary>Phantoon's combat, whose flame behaviours the destroyable flames are bound to.</summary>
+    private readonly PhantoonCombat _combat;
 
     /// <summary>Builds the component from the collaborators it uses.</summary>
-    internal PhantoonPatterns(EnemyRoomBinding room, EnemyProjectileEngine projectiles, EnemyAudioQueue audio, EnemyPresentation presentation, EnemyFrameContext frameContext, PhantoonPresentation phantoonPresentation, BossArtworkBinding bossArtwork)
+    internal PhantoonPatterns(EnemyRoomBinding room, EnemyProjectileEngine projectiles, EnemyAudioQueue audio, EnemyFrameContext frameContext, PhantoonPresentation phantoonPresentation,
+        PhantoonCombat combat)
     {
-        _bossArtwork = bossArtwork;
+        _combat = combat;
         _room = room;
         _projectiles = projectiles;
         _audio = audio;
-        _presentation = presentation;
         _frameContext = frameContext;
         _phantoonPresentation = phantoonPresentation;
     }
 
     /// <summary>Chooses the first-round movement and flame pattern from encounter state.</summary>
     internal void RunPhantoonPickFirstRoundPattern(
-        RoomEnemySlot body,
         PhantoonEnemyState state)
     {
-        if (!PhantoonPresentation.TickPhantoonFunctionTimer(state.Parts[body.SlotIndex]))
+        if (!state.PhaseWait.StepRunsOut())
             return;
 
-        RoomEnemySlot eye = state.Eye;
-        state.Parts[eye.SlotIndex].WaveMode = 0;
-        state.Parts[eye.SlotIndex].ClosedTimer = PhantoonTimerDefinitions.EyeClosed[(_frameContext.NmiFrameCounter >> 1) & 3];
-        state.Parts[body.SlotIndex].Function = PhantoonAiFunction.MoveInFigureEightThenOpenEye;
-        state.Parts[body.SlotIndex].SpeedFraction = 0;
-        state.Parts[body.SlotIndex].SpeedPhase = 0;
-        if ((_room.Random.Generate() & 1) != 0)
+        state.Wave.End();
+        state.Round.EyeClosedWait.LastFor(PhantoonTimerDefinitions.EyeClosed.ChosenOn(PhantoonCadenceDefinitions.FirstEyeClosedChoice, _frameContext.FrameCounter));
+        state.Phase = PhantoonPhase.MoveInFigureEightThenOpenEye;
+        state.FigureEight.Stage = PhantoonFigureEightStage.EasingIn;
+        if (PhantoonRandomDefinitions.FigureEightRunsReversed.IsTakenBy(_room.Random.Generate()))
         {
-            state.Parts[body.SlotIndex].SpeedWhole = 0;
-            state.Parts[eye.SlotIndex].FigureEightReversed = true;
-            state.Parts[body.SlotIndex].PathCursor = 533;
+            state.FigureEight.Speed = PhantoonPathSpeed.Zero;
+            state.FigureEight.Direction = PhantoonPathDirection.Backwards;
+            state.FigureEight.PathPlace = PhantoonPath.At(PhantoonPathDefinitions.LastPlace);
         }
         else
         {
-            state.Parts[body.SlotIndex].SpeedWhole = 1;
-            state.Parts[eye.SlotIndex].FigureEightReversed = false;
-            state.Parts[body.SlotIndex].PathCursor = 0;
+            state.FigureEight.Speed = PhantoonMotionDefinitions.FigureEightStartSpeed;
+            state.FigureEight.Direction = PhantoonPathDirection.Forwards;
+            state.FigureEight.PathPlace = PhantoonPath.At(0);
         }
     }
 
     /// <summary>Moves the body through its first-round figure-eight and schedules its next phase.</summary>
     internal void RunPhantoonFirstRoundFigureEight(
-        RoomEnemySlot body,
+        RoomEnemyPlace body,
         PhantoonEnemyState state)
     {
-        StepPhantoonFigureEight(body, state.Parts[body.SlotIndex], state.Parts[state.Eye.SlotIndex]);
+        StepPhantoonFigureEight(body, state.FigureEight);
         StepPhantoonCasualFlameSchedule(state);
 
-        NativeWordCounterStep figureEight = NativeWordCounter.Decrement(checked((ushort)state.Parts[state.Eye.SlotIndex].ClosedTimer));
-        state.Parts[state.Eye.SlotIndex].ClosedTimer = figureEight.Value;
-        // Native DEC/BEQ/BPL admits both zero and negative expiration. Waiting
-        // for underflow adds a movement/flame frame before the eye-opening handoff.
-        if (!figureEight.IsZeroOrNegative)
+        if (!state.Round.EyeClosedWait.StepRunsOut())
             return;
 
-        state.Parts[body.SlotIndex].Function = PhantoonAiFunction.NoOperation;
-        PhantoonPresentation.InstallPhantoonProgram(state, state.Eye, PhantoonPartProgram.EyeOpen);
-        state.Parts[body.SlotIndex].FlameRainRequested = false;
-        SpawnPhantoonSpiralFlames(body);
+        state.Phase = PhantoonPhase.WaitingOnEye;
+        state.EyePart.StartAnimation(PhantoonPartSegment.EyeOpen);
+        state.NextPattern = PhantoonPatternChoice.FigureEight;
+        SpawnPhantoonSpiralFlames(state);
     }
 
-    /// <summary>Advances the body and eye on their native figure-eight path.</summary>
-    internal static void StepPhantoonFigureEight(RoomEnemySlot body, PhantoonPartState bodyWords, PhantoonPartState eyeWords)
+    /// <summary>Moves his body along its figure-eight path by the figure-eight's speed.</summary>
+    private static void StepPhantoonFigureEight(RoomEnemyPlace body, PhantoonFigureEightState figureEight)
     {
-        if (eyeWords.FigureEightReversed)
-            AdjustPhantoonReverseFigureEightSpeed(bodyWords);
+        bool backwards = figureEight.Direction == PhantoonPathDirection.Backwards;
+        if (backwards)
+            AdjustPhantoonReverseFigureEightSpeed(figureEight);
         else
-            AdjustPhantoonForwardFigureEightSpeed(bodyWords);
+            AdjustPhantoonForwardFigureEightSpeed(figureEight);
 
-        int steps = eyeWords.FigureEightReversed
-            ? unchecked((ushort)-bodyWords.SpeedWhole)
-            : bodyWords.SpeedWhole;
+        int steps = figureEight.Speed.WholePlacesAlong(figureEight.Direction);
         for (int step = 0; step < steps; step++)
         {
-            var (dx, dy) = PhantoonPathDefinitions.Step(bodyWords.PathCursor);
-            if (eyeWords.FigureEightReversed)
+            Offset16<RoomPixels> pathStep = figureEight.PathPlace.Entry;
+            if (backwards)
             {
-                body.Position -= new Offset16<RoomPixels>(unchecked(dx), unchecked(dy));
-                bodyWords.PathCursor = bodyWords.PathCursor == 0 ? (ushort)(PhantoonPathDefinitions.Length - 1) : unchecked((ushort)(bodyWords.PathCursor - 1));
+                body.Position -= pathStep;
+                figureEight.PathPlace = figureEight.PathPlace.PreviousInCycle;
             }
             else
             {
-                body.Position += new Offset16<RoomPixels>(unchecked(dx), unchecked(dy));
-                bodyWords.PathCursor = bodyWords.PathCursor >= PhantoonPathDefinitions.Length - 1 ? (ushort)0 : unchecked((ushort)(bodyWords.PathCursor + 1));
+                body.Position += pathStep;
+                figureEight.PathPlace = figureEight.PathPlace.NextInCycle;
             }
         }
     }
 
-    /// <summary>Changes horizontal velocity over the forward half of a figure-eight.</summary>
-    internal static void AdjustPhantoonForwardFigureEightSpeed(PhantoonPartState body)
+    /// <summary>Changes Phantoon's speed along the figure-eight path over its forward run.</summary>
+    private static void AdjustPhantoonForwardFigureEightSpeed(PhantoonFigureEightState figureEight)
     {
-        if (body.SpeedPhase == 0)
+        if (figureEight.Stage == PhantoonFigureEightStage.EasingIn)
         {
-            ChangePhantoonSpeed(
-                body,
-                low: PhantoonMotionDefinitions.SlowFraction,
-                high: PhantoonMotionDefinitions.SlowWhole, direction: PhantoonSpeedChange.Accelerate);
-            if (unchecked((short)(body.SpeedWhole - PhantoonMotionDefinitions.ForwardSlowCap)) >= 0)
+            ChangePhantoonSpeed(figureEight, PhantoonMotionDefinitions.SlowSpeedChange);
+            if (figureEight.Speed.WholePlaces >= PhantoonMotionDefinitions.ForwardSlowCap)
             {
-                body.SpeedWhole = unchecked(PhantoonMotionDefinitions.ForwardSlowCap - 1);
-                body.SpeedFraction = 0;
-                body.SpeedPhase = 1;
+                figureEight.Speed = PhantoonMotionDefinitions.ForwardSurgeStart;
+                figureEight.Stage = PhantoonFigureEightStage.Surging;
             }
             return;
         }
 
-        if ((body.SpeedPhase & 1) != 0)
+        if (figureEight.Stage == PhantoonFigureEightStage.Surging)
         {
-            ChangePhantoonSpeed(
-                body,
-                PhantoonMotionDefinitions.FastFraction,
-                PhantoonMotionDefinitions.FastWhole, direction: PhantoonSpeedChange.Accelerate);
-            if (unchecked((short)(body.SpeedWhole - PhantoonMotionDefinitions.ForwardFastCap)) >= 0)
+            ChangePhantoonSpeed(figureEight, PhantoonMotionDefinitions.FastSpeedChange);
+            if (figureEight.Speed.WholePlaces >= PhantoonMotionDefinitions.ForwardFastCap)
             {
-                body.SpeedWhole = PhantoonMotionDefinitions.ForwardFastCap;
-                body.SpeedFraction = 0;
-                body.SpeedPhase = unchecked((ushort)(body.SpeedPhase + 1));
+                figureEight.Speed = PhantoonPathSpeed.FromPlaces(PhantoonMotionDefinitions.ForwardFastCap);
+                figureEight.Stage = PhantoonFigureEightStage.Settling;
             }
             return;
         }
 
-        ChangePhantoonSpeed(
-            body,
-            PhantoonMotionDefinitions.FastFraction,
-            PhantoonMotionDefinitions.FastWhole, direction: PhantoonSpeedChange.Decelerate);
-        ushort minimum = PhantoonMotionDefinitions.ForwardMinimum;
-        if (body.SpeedWhole == minimum || unchecked((short)(body.SpeedWhole - minimum)) < 0)
+        ChangePhantoonSpeed(figureEight, -PhantoonMotionDefinitions.FastSpeedChange);
+        if (figureEight.Speed.WholePlaces <= PhantoonMotionDefinitions.ForwardMinimum)
         {
-            body.SpeedWhole = unchecked((ushort)(minimum + 1));
-            body.SpeedFraction = 0;
-            body.SpeedPhase = 0;
+            figureEight.Speed = PhantoonMotionDefinitions.ForwardEaseStart;
+            figureEight.Stage = PhantoonFigureEightStage.EasingIn;
         }
     }
 
-    /// <summary>Changes horizontal velocity over the returning half of a figure-eight.</summary>
-    internal static void AdjustPhantoonReverseFigureEightSpeed(PhantoonPartState body)
+    /// <summary>Changes Phantoon's speed along the figure-eight path over its returning run.</summary>
+    private static void AdjustPhantoonReverseFigureEightSpeed(PhantoonFigureEightState figureEight)
     {
-        if (body.SpeedPhase == 0)
+        if (figureEight.Stage == PhantoonFigureEightStage.EasingIn)
         {
-            ChangePhantoonSpeed(
-                body,
-                PhantoonMotionDefinitions.SlowFraction,
-                PhantoonMotionDefinitions.SlowWhole, direction: PhantoonSpeedChange.Decelerate);
-            ushort cap = PhantoonMotionDefinitions.ReverseSlowCap;
-            if (body.SpeedWhole == cap || unchecked((short)(body.SpeedWhole - cap)) < 0)
+            ChangePhantoonSpeed(figureEight, -PhantoonMotionDefinitions.SlowSpeedChange);
+            if (figureEight.Speed.WholePlaces <= PhantoonMotionDefinitions.ReverseSlowCap)
             {
-                body.SpeedWhole = unchecked((ushort)(cap + 2));
-                body.SpeedFraction = 0;
-                body.SpeedPhase = 1;
+                figureEight.Speed = PhantoonMotionDefinitions.ReverseSurgeStart;
+                figureEight.Stage = PhantoonFigureEightStage.Surging;
             }
             return;
         }
 
-        if ((body.SpeedPhase & 1) != 0)
+        if (figureEight.Stage == PhantoonFigureEightStage.Surging)
         {
-            ChangePhantoonSpeed(
-                body,
-                PhantoonMotionDefinitions.FastFraction,
-                PhantoonMotionDefinitions.FastWhole, direction: PhantoonSpeedChange.Decelerate);
-            ushort cap = PhantoonMotionDefinitions.ReverseFastCap;
-            if (body.SpeedWhole == cap || unchecked((short)(body.SpeedWhole - cap)) < 0)
+            ChangePhantoonSpeed(figureEight, -PhantoonMotionDefinitions.FastSpeedChange);
+            if (figureEight.Speed.WholePlaces <= PhantoonMotionDefinitions.ReverseFastCap)
             {
-                body.SpeedWhole = unchecked((ushort)(cap + 1));
-                body.SpeedFraction = 0;
-                body.SpeedPhase = unchecked((ushort)(body.SpeedPhase + 1));
+                figureEight.Speed = PhantoonMotionDefinitions.ReverseSettleStart;
+                figureEight.Stage = PhantoonFigureEightStage.Settling;
             }
             return;
         }
 
-        ChangePhantoonSpeed(
-            body,
-            PhantoonMotionDefinitions.FastFraction,
-            PhantoonMotionDefinitions.FastWhole, direction: PhantoonSpeedChange.Accelerate);
-        ushort maximum = PhantoonMotionDefinitions.ReverseMaximum;
-        if (unchecked((short)(body.SpeedWhole - maximum)) >= 0)
+        ChangePhantoonSpeed(figureEight, PhantoonMotionDefinitions.FastSpeedChange);
+        int maximum = PhantoonMotionDefinitions.ReverseMaximum;
+        if (figureEight.Speed.WholePlaces >= maximum)
         {
-            body.SpeedWhole = maximum;
-            body.SpeedFraction = 0;
-            body.SpeedPhase = 0;
+            figureEight.Speed = PhantoonPathSpeed.FromPlaces(maximum);
+            figureEight.Stage = PhantoonFigureEightStage.EasingIn;
         }
     }
 
-    /// <summary>Adds a native two-word speed value to the body motion accumulator, or subtracts it when slowing.</summary>
-    private static void ChangePhantoonSpeed(PhantoonPartState body, ushort low, ushort high, PhantoonSpeedChange direction)
-    {
-        uint value = SnesSixteenSixteen.Compose(checked((ushort)body.SpeedWhole), checked((ushort)body.SpeedFraction));
-        uint change = SnesSixteenSixteen.Compose(high, low);
-        value = direction == PhantoonSpeedChange.Decelerate ? unchecked(value - change) : unchecked(value + change);
-        body.SpeedFraction = unchecked((ushort)value);
-        body.SpeedWhole = SnesFixedPosition.WholeOf(unchecked((int)value));
-    }
+    /// <summary>Changes the figure-eight's speed by <paramref name="change"/>, a change below none where it slows.</summary>
+    private static void ChangePhantoonSpeed(PhantoonFigureEightState figureEight, PhantoonPathSpeed change) =>
+        figureEight.Speed += change;
 
-    /// <summary>Advances the mouth's casual flame spawn timer during ordinary movement.</summary>
-    internal void StepPhantoonCasualFlameSchedule(PhantoonEnemyState state)
+    /// <summary>Advances the casual-flame burst while he runs his figure-eight.</summary>
+    private void StepPhantoonCasualFlameSchedule(PhantoonEnemyState state)
     {
-        RoomEnemySlot mouth = state.Mouth;
-        NativeWordCounterStep holdStep = NativeWordCounter.Decrement(checked((ushort)state.Parts[mouth.SlotIndex].CasualFlameHold));
-        state.Parts[mouth.SlotIndex].CasualFlameHold = holdStep.Value;
-        if (!holdStep.IsZeroOrNegative)
+        if (!state.CasualFlames.Hold.StepRunsOut())
             return;
 
-        if (unchecked((short)state.Parts[mouth.SlotIndex].CasualFlameCount) >= 0)
+        if (state.CasualFlames.NextFlame is { } flame)
         {
-            NativeWordCounterStep countStep = NativeWordCounter.Decrement(checked((ushort)state.Parts[mouth.SlotIndex].CasualFlameCount));
-            state.Parts[mouth.SlotIndex].CasualFlameCount = countStep.Value;
-            // Native zero and negative counts both terminate the pattern. The
-            // inter-pattern delay is word one; word zero is never a timer.
-            bool exhausted = countStep.IsZeroOrNegative;
-            if (exhausted)
-                state.Parts[mouth.SlotIndex].CasualFlameCount = PhantoonCasualFlameDefinitions.NoActiveSchedule;
-            int timerIndex = exhausted ? 1 : state.Parts[mouth.SlotIndex].CasualFlameCount + 1;
-            state.Parts[mouth.SlotIndex].CasualFlameHold = PhantoonCasualFlameDefinitions.Pattern(state.Parts[mouth.SlotIndex].CasualFlamePattern)[timerIndex];
-            PhantoonPresentation.InstallPhantoonProgram(state, mouth, PhantoonPartProgram.MouthSpawnFlame);
+            // The mouth spits the flame; the next waits its own wait, and once the last is spat the burst ends and its
+            // cooldown starts.
+            ListStep<PhantoonCasualFlame>? next = flame.Following;
+            state.CasualFlames.NextFlame = next;
+            state.CasualFlames.Hold.LastFor(next is { } following ? following.Entry.WaitBeforeUpdates : state.CasualFlames.Schedule.Cooldown);
+            state.MouthPart.StartAnimation(PhantoonPartSegment.MouthSpawnFlame);
             return;
         }
 
-        state.Parts[mouth.SlotIndex].CasualFlamePattern = unchecked((ushort)(_room.Random.Generate() & 3));
-        PhantoonCasualFlameDefinitions.Schedule pattern = PhantoonCasualFlameDefinitions.Pattern(state.Parts[mouth.SlotIndex].CasualFlamePattern);
-        state.Parts[mouth.SlotIndex].CasualFlameCount = pattern[0];
-        state.Parts[mouth.SlotIndex].CasualFlameHold = pattern[state.Parts[mouth.SlotIndex].CasualFlameCount + 1];
+        PhantoonCasualFlameSchedule burst = PhantoonCasualFlameDefinitions.Burst.Choose(_room.Random.Generate());
+        ListStep<PhantoonCasualFlame> first = ListStep<PhantoonCasualFlame>.FirstOf(burst.Flames);
+        state.CasualFlames.Schedule = burst;
+        state.CasualFlames.NextFlame = first;
+        state.CasualFlames.Hold.LastFor(first.Entry.WaitBeforeUpdates);
     }
 
     /// <summary>Starts the spiral-flame pattern around the body.</summary>
-    /// <remarks>The spiral fireballs are the first ordinary combat attack. Their exact bank-$86 translation belongs to
-    /// the next combat slice; retaining the explicit call boundary prevents the eye-opening instruction from being
-    /// mistaken for completed behavior.</remarks>
-    private void SpawnPhantoonSpiralFlames(RoomEnemySlot body)
+    /// <remarks>The spiral fireballs are the first ordinary combat attack: eight destroyable flames, spawned in their
+    /// authored order round the body.</remarks>
+    private void SpawnPhantoonSpiralFlames(PhantoonEnemyState state)
     {
-        for (int direction = 7; direction >= 0; direction--)
-            SpawnPhantoonDestroyableFlame(body, PhantoonFlameSpawnType.Spiral, (byte)direction);
+        foreach (TrigonometryAngle start in PhantoonFlameSpawns.SpiralStarts)
+            SpawnPhantoonSpiralFlame(state, start);
     }
 
-    /// <summary>Ports the eye-open vulnerable window at $A7:D60D.</summary>
+    /// <summary>Runs the eye-open vulnerable window.</summary>
     internal static void RunPhantoonEyeTracking(
-        RoomEnemySlot body,
+        RoomEnemyPlace body,
         PhantoonEnemyState state,
         SamusState samus)
     {
-        if (PhantoonPresentation.TickPhantoonFunctionTimer(state.Parts[body.SlotIndex]))
+        if (state.PhaseWait.StepRunsOut())
         {
-            // Variable B in the tentacle record is the damage accumulated during this
-            // opening. Native clears it before deciding whether a shot requested a swoop.
-            state.Parts[state.Tentacles.SlotIndex].RoundDamage = 0;
-            if (!state.Parts[state.Tentacles.SlotIndex].SwoopRequested)
+            // The round's damage is the damage accumulated during this
+            // opening. Clears it before deciding whether a shot requested a swoop.
+            state.Round.Damage = 0;
+            if (state.WindowEnd != PhantoonWindowEnd.Swoop)
             {
-                state.Parts[body.SlotIndex].Function = PhantoonAiFunction.NoOperation;
-                PhantoonPresentation.InstallPhantoonProgram(state, body, PhantoonPartProgram.InvulnerableBody);
-                PhantoonPresentation.InstallPhantoonProgram(state, state.Eye, PhantoonPartProgram.EyeCloseAndPickNewPattern);
-                body.Properties = body.Properties.With(EnemyProperties.IgnoreSamusCollision);
+                state.Phase = PhantoonPhase.WaitingOnEye;
+                state.ShowBody(PhantoonBodyHitArea.SolidifyingCentre);
+                state.EyePart.StartAnimation(PhantoonPartSegment.EyeCloseAndPickNewPattern);
+                body.Contact = body.Contact.With(EnemyContact.IgnoresSamus);
 
-                // This flag makes PickNewPhantoonPattern choose the initial flame-rain
-                // branch after the eye-close list invokes its $D076 callback.
-                state.Parts[body.SlotIndex].FlameRainRequested = true;
+                // After the eye closes, his next round starts with a flame rain.
+                state.NextPattern = PhantoonPatternChoice.FlameRain;
                 return;
             }
 
-            state.Parts[state.Tentacles.SlotIndex].SwoopRequested = false;
-            state.Parts[body.SlotIndex].FunctionTimer = 60;
-            state.Parts[body.SlotIndex].Function = PhantoonAiFunction.BecomeSolidAndSwoop;
+            state.WindowEnd = PhantoonWindowEnd.EyeCloses;
+            state.PhaseWait.LastFor(PhantoonArenaDefinitions.BeforeSwoopUpdates);
+            state.Phase = PhantoonPhase.BecomeSolidAndSwoop;
         }
 
         PointPhantoonEyeAtSamus(body, state, samus);
     }
 
-    /// <summary>Ports the one-frame opaque-swoop setup at $A7:D65C.</summary>
+    /// <summary>Runs the one-frame opaque-swoop setup.</summary>
     internal static void BeginPhantoonVulnerableSwoop(
-        RoomEnemySlot body,
+        RoomEnemyPlace body,
         PhantoonEnemyState state,
         SamusState samus)
     {
         PointPhantoonEyeAtSamus(body, state, samus);
-        state.SemiTransparent = false;
-        BeginPhantoonSwoop(body, state);
-        PhantoonPresentation.InstallPhantoonProgram(state, body, PhantoonPartProgram.FullHitboxBody);
+        state.Translucent = false;
+        BeginPhantoonSwoop(state);
+        state.ShowBody(PhantoonBodyHitArea.WholeBody);
     }
 
-    /// <summary>Ports the 360-frame opaque swoop at $A7:D678.</summary>
+    /// <summary>Runs the opaque swoop (<see cref="PhantoonArenaDefinitions.SwoopUpdates"/>).</summary>
     internal static void RunPhantoonSwoop(
-        RoomEnemySlot body,
+        RoomEnemyPlace body,
         PhantoonEnemyState state,
         SamusState samus)
     {
         PointPhantoonEyeAtSamus(body, state, samus);
         MovePhantoonInSwoop(body, state, samus, target: PhantoonSwoopTarget.AboveSamus);
-        if (!PhantoonPresentation.TickPhantoonFunctionTimer(state.Parts[body.SlotIndex]))
+        if (!state.PhaseWait.StepRunsOut())
             return;
 
-        state.Parts[body.SlotIndex].Function = PhantoonAiFunction.FadeOutWhileSwooping;
-        state.SemiTransparent = true;
-        PhantoonPresentation.InstallPhantoonProgram(state, body, PhantoonPartProgram.InvulnerableBody);
-        RoomEnemySlot eye = state.Eye;
-        PhantoonPresentation.InstallPhantoonProgram(state, eye, PhantoonPartProgram.EyeClose);
-        body.Properties = body.Properties.With(EnemyProperties.IgnoreSamusCollision);
-        state.Parts[eye.SlotIndex].FadeComplete = false;
-        state.Parts[state.Tentacles.SlotIndex].RoundDamage = 0;
+        state.Phase = PhantoonPhase.FadeOutWhileSwooping;
+        state.Translucent = true;
+        state.ShowBody(PhantoonBodyHitArea.SolidifyingCentre);
+        state.EyePart.StartAnimation(PhantoonPartSegment.EyeClose);
+        body.Contact = body.Contact.With(EnemyContact.IgnoresSamus);
+        state.BodyFade.Resume();
+        state.Round.Damage = 0;
     }
 
     /// <summary>Fades the body while continuing its swoop across the room.</summary>
     internal void RunPhantoonFadeOutWhileSwooping(
-        RoomEnemySlot body,
+        RoomEnemyPlace body,
         PhantoonEnemyState state,
         SamusState samus)
     {
         MovePhantoonInSwoop(body, state, samus, target: PhantoonSwoopTarget.AboveSamus);
-        AdvancePhantoonFadeOut(state, denominator: 12);
-        if (!state.Parts[state.Eye.SlotIndex].FadeComplete)
+        AdvancePhantoonFadeOut(state, steps: PhantoonColorDefinitions.BodyFadeSteps);
+        if (!state.BodyFade.IsFinished)
             return;
 
-        state.Parts[body.SlotIndex].Function = PhantoonAiFunction.WaitAfterFadeOut;
-        state.Parts[body.SlotIndex].FunctionTimer = 120;
+        state.Phase = PhantoonPhase.WaitAfterFadeOut;
+        state.PhaseWait.LastFor(PhantoonArenaDefinitions.HiddenAfterFadeOutUpdates);
     }
 
     /// <summary>Counts the hidden interval before reappearing.</summary>
-    internal static void RunPhantoonHiddenWait(PhantoonPartState body)
+    internal static void RunPhantoonHiddenWait(PhantoonEnemyState state)
     {
-        if (PhantoonPresentation.TickPhantoonFunctionTimer(body))
-            body.Function = PhantoonAiFunction.PickNextAppearance;
+        if (state.PhaseWait.StepRunsOut())
+            state.Phase = PhantoonPhase.PickNextAppearance;
     }
 
-    /// <summary>Ports the hidden left/right placement and round-two picker at $A7:D6E2.</summary>
+    /// <summary>Runs the hidden left/right placement and round-two picker.</summary>
     internal void PlacePhantoonForNextFigureEight(
-        RoomEnemySlot body,
+        RoomEnemyPlace body,
         PhantoonEnemyState state)
     {
-        if ((_room.Random.Generate() & 1) != 0)
+        if (PhantoonRandomDefinitions.FigureEightStartsRight.IsTakenBy(_room.Random.Generate()))
         {
-            state.Parts[body.SlotIndex].PathCursor = 136;
-            body.Position = body.Position.WithWholeX(208);
+            state.FigureEight.PathPlace = PhantoonPath.At(PhantoonPathDefinitions.RightAppearance);
+            body.Position = body.Position.WithWholeX(PhantoonPathDefinitions.RightAppearancePosition.X);
         }
         else
         {
-            state.Parts[body.SlotIndex].PathCursor = 399;
-            body.Position = body.Position.WithWholeX(48);
+            state.FigureEight.PathPlace = PhantoonPath.At(PhantoonPathDefinitions.LeftAppearance);
+            body.Position = body.Position.WithWholeX(PhantoonPathDefinitions.LeftAppearancePosition.X);
         }
-        body.Position = body.Position.WithWholeY(96);
-        state.Parts[state.Eye.SlotIndex].FigureEightReversed = false;
-        state.Parts[body.SlotIndex].SpeedWhole = 1;
-        state.Parts[body.SlotIndex].SpeedFraction = 0;
-        state.Parts[body.SlotIndex].FlameRainRequested = false;
+        body.Position = body.Position.WithWholeY(PhantoonPathDefinitions.AppearanceY);
+        state.FigureEight.Direction = PhantoonPathDirection.Forwards;
+        state.FigureEight.Speed = PhantoonMotionDefinitions.FigureEightStartSpeed;
+        state.NextPattern = PhantoonPatternChoice.FigureEight;
 
-        // The native call deliberately installs a pattern function which is immediately
-        // overwritten with the fade-in function. Its timer, direction, and movement-side
-        // effects remain live, so call the shared callback implementation in full.
-        PickPhantoonSecondRoundPattern(state);
-        state.Parts[body.SlotIndex].Function = PhantoonAiFunction.FadeInBeforeFigureEight;
-        state.Parts[state.Eye.SlotIndex].FadeComplete = false;
+        // The round's timers and figure-eight direction are the shared pattern choice's; the phase is the fade-in's.
+        ApplyPhantoonSecondRoundSettings(state);
+        state.Phase = PhantoonPhase.FadeInBeforeFigureEight;
+        state.BodyFade.Resume();
     }
 
     /// <summary>Reveals Phantoon before the next figure-eight pass.</summary>
     internal void RunPhantoonFadeInBeforeFigureEight(
-        RoomEnemySlot body,
+        RoomEnemyPlace body,
         PhantoonEnemyState state)
     {
-        _phantoonPresentation.AdvancePhantoonFadeIn(body, state, denominator: 12);
-        if (state.Parts[state.Eye.SlotIndex].FadeComplete)
-            state.Parts[body.SlotIndex].Function = PhantoonAiFunction.MoveInFigureEightThenOpenEye;
+        _phantoonPresentation.AdvancePhantoonFadeIn(body, state, steps: PhantoonColorDefinitions.BodyFadeSteps);
+        if (state.BodyFade.IsFinished)
+            state.Phase = PhantoonPhase.MoveInFigureEightThenOpenEye;
     }
 
-    /// <summary>Ports the visible setup for every flame-rain window at $A7:D73F.</summary>
-    internal static void BeginPhantoonFlameRainVulnerableWindow(
-        RoomEnemySlot body,
-        PhantoonEnemyState state)
+    /// <summary>Runs the visible setup for every flame-rain window.</summary>
+    internal static void BeginPhantoonFlameRainVulnerableWindow(PhantoonEnemyState state)
     {
-        state.Parts[state.Eye.SlotIndex].FadeComplete = false;
-        state.SemiTransparent = false;
-        PhantoonPresentation.InstallPhantoonProgram(state, body, PhantoonPartProgram.FullHitboxBody);
-        PhantoonPresentation.InstallPhantoonProgram(state, state.Eye, PhantoonPartProgram.EyeballCentered);
-        state.Parts[body.SlotIndex].Function = PhantoonAiFunction.FadeInDuringFlameRain;
+        state.BodyFade.Resume();
+        state.Translucent = false;
+        state.ShowBody(PhantoonBodyHitArea.WholeBody);
+        state.EyePart.StartAnimation(PhantoonPartSegment.EyeballCentered);
+        state.Phase = PhantoonPhase.FadeInDuringFlameRain;
     }
 
     /// <summary>Reveals the body while preparing the flame-rain attack.</summary>
     internal void RunPhantoonFlameRainFadeIn(
-        RoomEnemySlot body,
+        RoomEnemyPlace body,
         PhantoonEnemyState state)
     {
-        _phantoonPresentation.AdvancePhantoonFadeIn(body, state, denominator: 1);
-        if (!state.Parts[state.Eye.SlotIndex].FadeComplete)
+        _phantoonPresentation.AdvancePhantoonFadeIn(body, state, steps: PhantoonColorDefinitions.FlameRainFadeInSteps);
+        if (!state.BodyFade.IsFinished)
             return;
 
-        body.Properties = body.Properties.Without(EnemyProperties.IgnoreSamusCollision);
-        state.Parts[body.SlotIndex].Function = PhantoonAiFunction.TrackSamusDuringFlameRain;
-        state.Parts[body.SlotIndex].FunctionTimer = 90;
+        body.Contact = body.Contact.Without(EnemyContact.IgnoresSamus);
+        state.Phase = PhantoonPhase.TrackSamusDuringFlameRain;
+        state.PhaseWait.LastFor(PhantoonArenaDefinitions.FlameRainTrackingUpdates);
     }
 
     /// <summary>Counts the open-eye interval during flame rain.</summary>
     internal static void RunPhantoonFlameRainVulnerableWindow(
-        RoomEnemySlot body,
+        RoomEnemyPlace body,
         PhantoonEnemyState state)
     {
-        if (!PhantoonPresentation.TickPhantoonFunctionTimer(state.Parts[body.SlotIndex]))
+        if (!state.PhaseWait.StepRunsOut())
             return;
 
-        state.Parts[state.Tentacles.SlotIndex].RoundDamage = 0;
-        if (state.Parts[state.Tentacles.SlotIndex].SwoopRequested)
+        state.Round.Damage = 0;
+        if (state.WindowEnd == PhantoonWindowEnd.Swoop)
         {
-            state.Parts[state.Tentacles.SlotIndex].SwoopRequested = false;
-            state.Parts[body.SlotIndex].FlameRainRequested = true;
-            BeginPhantoonSwoop(body, state);
+            state.WindowEnd = PhantoonWindowEnd.EyeCloses;
+            state.NextPattern = PhantoonPatternChoice.FlameRain;
+            BeginPhantoonSwoop(state);
             return;
         }
 
-        state.Parts[body.SlotIndex].Function = PhantoonAiFunction.FadeOutDuringFlameRain;
-        state.Parts[state.Eye.SlotIndex].FadeComplete = false;
-        PhantoonPresentation.InstallPhantoonProgram(state, body, PhantoonPartProgram.InvulnerableBody);
-        PhantoonPresentation.InstallPhantoonProgram(state, state.Eye, PhantoonPartProgram.EyeClose);
-        body.Properties = body.Properties.With(EnemyProperties.IgnoreSamusCollision);
-        state.SemiTransparent = true;
+        state.Phase = PhantoonPhase.FadeOutDuringFlameRain;
+        state.BodyFade.Resume();
+        state.ShowBody(PhantoonBodyHitArea.SolidifyingCentre);
+        state.EyePart.StartAnimation(PhantoonPartSegment.EyeClose);
+        body.Contact = body.Contact.With(EnemyContact.IgnoresSamus);
+        state.Translucent = true;
     }
 
     /// <summary>Hides the body after the vulnerable rain interval.</summary>
     internal void RunPhantoonFlameRainFadeOut(
-        RoomEnemySlot body,
         PhantoonEnemyState state)
     {
-        AdvancePhantoonFadeOut(state, denominator: 12);
-        if (!state.Parts[state.Eye.SlotIndex].FadeComplete)
+        AdvancePhantoonFadeOut(state, steps: PhantoonColorDefinitions.BodyFadeSteps);
+        if (!state.BodyFade.IsFinished)
             return;
 
-        state.Parts[body.SlotIndex].Function = PhantoonAiFunction.SpawnFlameRain;
-        state.Parts[body.SlotIndex].FunctionTimer = PhantoonTimerDefinitions.RainHiding[_room.Random.Generate() & 7];
+        state.Phase = PhantoonPhase.SpawnFlameRain;
+        state.PhaseWait.LastFor(PhantoonRandomDefinitions.RainHiding.Choose(_room.Random.Generate()));
     }
 
     /// <summary>Emits the scheduled rain pattern while Phantoon is hidden.</summary>
     internal void RunPhantoonHiddenFlameRain(
-        RoomEnemySlot body,
+        RoomEnemyOccupant occupant, RoomEnemyPlace body,
         PhantoonEnemyState state)
     {
-        if (!PhantoonPresentation.TickPhantoonFunctionTimer(state.Parts[body.SlotIndex]))
+        if (!state.PhaseWait.StepRunsOut())
             return;
 
-        ushort pattern = unchecked((ushort)(_room.Random.Generate() & 7));
-        var placement = PhantoonPatternDefinitions.RainPlacement(pattern);
-        state.Parts[body.SlotIndex].PathCursor = placement.Cursor;
-        body.Position = body.Position.WithWhole(placement.Position);
-        state.Parts[state.Eye.SlotIndex].FigureEightReversed = false;
-        state.Parts[body.SlotIndex].Function = PhantoonAiFunction.BecomeSolidAfterFlameRain;
-        SpawnPhantoonFlameRain(body, pattern);
+        PhantoonRainPattern pattern = PhantoonRainPatternDefinitions.LaterRain.Choose(_room.Random.Generate());
+        state.FigureEight.PathPlace = PhantoonPath.At(pattern.PathPlace);
+        body.Position = body.Position.WithWhole(pattern.BodyPosition);
+        state.FigureEight.Direction = PhantoonPathDirection.Forwards;
+        state.Phase = PhantoonPhase.BecomeSolidAfterFlameRain;
+        SpawnPhantoonFlameRain(occupant, body, pattern);
     }
 
     /// <summary>Starts the first rain pattern after the intro round.</summary>
     internal void RunPhantoonInitialFlameRain(
-        RoomEnemySlot body,
+        RoomEnemyOccupant occupant, RoomEnemyPlace body,
         PhantoonEnemyState state)
     {
-        AdvancePhantoonFadeOut(state, denominator: 12);
-        RoomEnemySlot eye = state.Eye;
-        StepPhantoonFigureEight(body, state.Parts[body.SlotIndex], state.Parts[eye.SlotIndex]);
+        AdvancePhantoonFadeOut(state, steps: PhantoonColorDefinitions.BodyFadeSteps);
+        StepPhantoonFigureEight(body, state.FigureEight);
         StepPhantoonCasualFlameSchedule(state);
-        NativeWordCounterStep closedStep = NativeWordCounter.Decrement(checked((ushort)state.Parts[eye.SlotIndex].ClosedTimer));
-        state.Parts[eye.SlotIndex].ClosedTimer = closedStep.Value;
-        // $A7:D836 DEC/BEQ/BPL: reaching zero expires the timer, as does underflow.
-        if (!closedStep.IsZeroOrNegative)
+        if (!state.Round.EyeClosedWait.StepRunsOut())
             return;
 
-        state.Parts[state.Tentacles.SlotIndex].SwoopRequested = false;
-        state.Parts[body.SlotIndex].Function = PhantoonAiFunction.BecomeSolidAfterFlameRain;
-        SpawnPhantoonFlameRain(body, body.Position.X.Whole < 128 ? (ushort)0 : (ushort)2);
+        state.WindowEnd = PhantoonWindowEnd.EyeCloses;
+        state.Phase = PhantoonPhase.BecomeSolidAfterFlameRain;
+        SpawnPhantoonFlameRain(occupant, body, body.Position.X.Whole < PhantoonArenaDefinitions.MiddleX
+            ? PhantoonRainPatternDefinitions.FirstRainFromLeftHalf
+            : PhantoonRainPatternDefinitions.FirstRainFromRightHalf);
     }
 
     /// <summary>Hides the body before entering the enraged attack cycle.</summary>
     internal void RunPhantoonFadeOutBeforeRage(
-        RoomEnemySlot body,
         PhantoonEnemyState state)
     {
-        AdvancePhantoonFadeOut(state, denominator: 12);
-        if (!state.Parts[state.Eye.SlotIndex].FadeComplete)
+        AdvancePhantoonFadeOut(state, steps: PhantoonColorDefinitions.BodyFadeSteps);
+        if (!state.BodyFade.IsFinished)
             return;
-        state.Parts[body.SlotIndex].Function = PhantoonAiFunction.MoveToTopCenterForRage;
-        state.Parts[body.SlotIndex].FunctionTimer = 120;
+        state.Phase = PhantoonPhase.MoveToTopCenterForRage;
+        state.PhaseWait.LastFor(PhantoonArenaDefinitions.BeforeRageUpdates);
     }
 
-    /// <summary>Holds the hidden rage phase until its timer expires.</summary>
+    /// <summary>Holds the hidden rage phase until its wait's last update.</summary>
     internal static void RunPhantoonRageHiddenWait(
-        RoomEnemySlot body,
+        RoomEnemyPlace body,
         PhantoonEnemyState state)
     {
-        if (!PhantoonPresentation.TickPhantoonFunctionTimer(state.Parts[body.SlotIndex]))
+        if (!state.PhaseWait.StepRunsOut())
             return;
-        state.Parts[body.SlotIndex].Function = PhantoonAiFunction.FadeInForRage;
-        body.Position = body.Position.WithWhole(new(128, 32));
-        state.Parts[state.Eye.SlotIndex].FadeComplete = false;
+        state.Phase = PhantoonPhase.FadeInForRage;
+        body.Position = body.Position.WithWhole(PhantoonArenaDefinitions.RageStart);
+        state.BodyFade.Resume();
     }
 
     /// <summary>Reveals the body at the start of the enraged swoop.</summary>
     internal void RunPhantoonRageFadeIn(
-        RoomEnemySlot body,
+        RoomEnemyPlace body,
         PhantoonEnemyState state)
     {
-        _phantoonPresentation.AdvancePhantoonFadeIn(body, state, denominator: 12);
-        if (!state.Parts[state.Eye.SlotIndex].FadeComplete)
+        _phantoonPresentation.AdvancePhantoonFadeIn(body, state, steps: PhantoonColorDefinitions.BodyFadeSteps);
+        if (!state.BodyFade.IsFinished)
             return;
-        state.Parts[body.SlotIndex].Function = PhantoonAiFunction.Enraged;
-        state.Parts[body.SlotIndex].FunctionTimer = 4;
-        state.Parts[state.Eye.SlotIndex].FadeComplete = false;
+        state.Phase = PhantoonPhase.Enraged;
+        state.PhaseWait.LastFor(PhantoonArenaDefinitions.FirstRageWaveUpdates);
+        state.BodyFade.Resume();
     }
 
-    /// <summary>Ports all eight alternating radial flame waves at $A7:D8AC.</summary>
-    internal void RunPhantoonRage(RoomEnemySlot body, PhantoonEnemyState state)
+    /// <summary>Runs all the alternating radial flame waves (<see cref="PhantoonRageDefinitions.WaveCount"/>).</summary>
+    internal void RunPhantoonRage(PhantoonEnemyState state)
     {
-        if (!PhantoonPresentation.TickPhantoonFunctionTimer(state.Parts[body.SlotIndex]))
+        if (!state.PhaseWait.StepRunsOut())
             return;
 
-        if ((state.Parts[state.Eye.SlotIndex].RageWaveCount & 1) == 0)
-        {
-            for (int direction = PhantoonRageRomData.EvenWaveFirstDirection; direction >= 0; direction--)
-                SpawnPhantoonDestroyableFlame(body, PhantoonFlameSpawnType.Enraged, (byte)direction);
-        }
-        else
-        {
-            // Native DEY/CPY/BPL includes direction eight: alternating waves
-            // intentionally contain seven and eight flames, not seven each.
-            for (int direction = PhantoonRageRomData.OddWaveFirstDirection; direction >= PhantoonRageRomData.OddWaveLastDirection; direction--)
-                SpawnPhantoonDestroyableFlame(body, PhantoonFlameSpawnType.Enraged, (byte)direction);
-        }
+        // Alternating waves contain different numbers of flames, as their definitions hold.
+        IReadOnlyList<PhantoonRageFlameStart> wave = PhantoonCadenceDefinitions.OddRageWave.IsInSecondHalfAt(state.RageWaveCount)
+            ? PhantoonFlameSpawns.OddRageWave
+            : PhantoonFlameSpawns.EvenRageWave;
+        foreach (PhantoonRageFlameStart start in wave)
+            SpawnPhantoonRageFlame(state, start);
 
-        _audio.QueueEnemySound(PhantoonRageRomData.WaveSound, PhantoonRageRomData.WaveSoundQueueCapacity);
-        state.Parts[state.Eye.SlotIndex].RageWaveCount = unchecked((ushort)(state.Parts[state.Eye.SlotIndex].RageWaveCount + 1));
-        if (unchecked((short)(state.Parts[state.Eye.SlotIndex].RageWaveCount - PhantoonRageRomData.WaveCount)) < 0)
+        _audio.QueueEnemySound(PhantoonRageDefinitions.WaveSound, PhantoonRageDefinitions.WaveSoundPriority);
+        state.RageWaveCount++;
+        if (state.RageWaveCount < PhantoonRageDefinitions.WaveCount)
         {
-            state.Parts[body.SlotIndex].FunctionTimer = PhantoonRageRomData.WaveInterval;
+            state.PhaseWait.LastFor(PhantoonRageDefinitions.WaveInterval);
             return;
         }
 
-        PhantoonPresentation.InstallPhantoonProgram(state, state.Eye, PhantoonPartProgram.EyeClose);
-        state.Parts[state.Eye.SlotIndex].RageWaveCount = 0;
-        state.Parts[body.SlotIndex].Function = PhantoonAiFunction.FadeOutAfterRage;
+        state.EyePart.StartAnimation(PhantoonPartSegment.EyeClose);
+        state.RageWaveCount = 0;
+        state.Phase = PhantoonPhase.FadeOutAfterRage;
     }
 
     /// <summary>Hides the body after the enraged swoop.</summary>
     internal void RunPhantoonRageFadeOut(
-        RoomEnemySlot body,
         PhantoonEnemyState state)
     {
-        AdvancePhantoonFadeOut(state, denominator: 12);
-        if (!state.Parts[state.Eye.SlotIndex].FadeComplete)
+        AdvancePhantoonFadeOut(state, steps: PhantoonColorDefinitions.BodyFadeSteps);
+        if (!state.BodyFade.IsFinished)
             return;
-        state.Parts[body.SlotIndex].Function = PhantoonAiFunction.WaitAfterFadeOut;
-        state.Parts[body.SlotIndex].FunctionTimer = 120;
+        state.Phase = PhantoonPhase.WaitAfterFadeOut;
+        state.PhaseWait.LastFor(PhantoonArenaDefinitions.HiddenAfterFadeOutUpdates);
     }
 
     /// <summary>Seeds swoop speed and direction from Samus's current position.</summary>
     private static void BeginPhantoonSwoop(
-        RoomEnemySlot body,
         PhantoonEnemyState state)
     {
-        RoomEnemySlot tentacles = state.Tentacles;
-        state.Parts[tentacles.SlotIndex].SwoopVelocity = new(new SnesSignedEightEight(1024), new SnesSignedEightEight(1024));
-        state.Parts[tentacles.SlotIndex].SwoopTarget = 0;
-        state.Parts[body.SlotIndex].Function = PhantoonAiFunction.Swooping;
-        state.Parts[body.SlotIndex].FunctionTimer = 360;
+        state.Swoop.Velocity = new(PhantoonArenaDefinitions.SwoopStartSpeed, PhantoonArenaDefinitions.SwoopStartSpeed);
+        state.Swoop.TargetX = 0;
+        state.Swoop.TargetReturning = false;
+        state.Phase = PhantoonPhase.Swooping;
+        state.PhaseWait.LastFor(PhantoonArenaDefinitions.SwoopUpdates);
     }
 
     /// <summary>
-    /// Ports $A7:D2D1 using the NTSC/Japan-USA regional immediates present in the target
-    /// cartridge. The asymmetric negative velocity thresholds are intentional; replacing
-    /// them with tidy +/- clamps changes the retail swoop path.
+    /// Moves Phantoon in a swoop. Its speed limits are not symmetric: the negative limits differ from the positive ones,
+    /// and the swoop's path follows from both.
     /// </summary>
     internal static void MovePhantoonInSwoop(
-        RoomEnemySlot body,
+        RoomEnemyPlace body,
         PhantoonEnemyState state,
         SamusState samus,
         PhantoonSwoopTarget target)
     {
-        RoomEnemySlot tentacles = state.Tentacles;
-        ushort targetX;
-        if (unchecked((short)state.Parts[tentacles.SlotIndex].SwoopTarget) < 0)
+        PhantoonSwoopState swoop = state.Swoop;
+        // The target sweeps out to its turn and back to zero, where it starts out again.
+        if (swoop.TargetReturning)
         {
-            state.Parts[tentacles.SlotIndex].SwoopTarget = unchecked((ushort)(state.Parts[tentacles.SlotIndex].SwoopTarget - 2));
-            targetX = unchecked((ushort)(state.Parts[tentacles.SlotIndex].SwoopTarget & PhantoonMotionDefinitions.SwoopTargetMask));
-            if (targetX == 0)
-                state.Parts[tentacles.SlotIndex].SwoopTarget = 0;
+            swoop.TargetX -= PhantoonArenaDefinitions.SwoopTargetStep;
+            if (swoop.TargetX == 0)
+                swoop.TargetReturning = false;
         }
         else
         {
-            state.Parts[tentacles.SlotIndex].SwoopTarget = unchecked((ushort)(state.Parts[tentacles.SlotIndex].SwoopTarget + 2));
-            if (unchecked((short)(state.Parts[tentacles.SlotIndex].SwoopTarget - 256)) >= 0)
-                state.Parts[tentacles.SlotIndex].SwoopTarget |= PhantoonMotionDefinitions.SwoopReturningBit;
-            targetX = unchecked((ushort)(state.Parts[tentacles.SlotIndex].SwoopTarget & PhantoonMotionDefinitions.SwoopTargetMask));
+            swoop.TargetX += PhantoonArenaDefinitions.SwoopTargetStep;
+            if (swoop.TargetX >= PhantoonMotionDefinitions.SwoopTargetTurnX)
+                swoop.TargetReturning = true;
         }
+        int targetX = swoop.TargetX;
 
-        PhantoonPartState tentacleWords = state.Parts[tentacles.SlotIndex];
-        int swoopX = tentacleWords.SwoopVelocity.X.RawValue;
-        if (unchecked((short)(targetX - body.Position.X.Whole)) < 0)
+        // Each pull stops past its threshold, so the swoop's speeds stay within about eight pixels an update either way.
+        // The swoop holds him as far as 64 pixels left of the room, so his place and its bounds are compared across the
+        // room's left edge, and a target above Samus can lie above the room's top.
+        SignedEightEight swoopX = swoop.Velocity.X;
+        if (DistanceAcrossRoomEdge.LiesBefore(targetX, body.Position.X.Whole))
         {
-            if (unchecked((short)(swoopX - PhantoonMotionDefinitions.SwoopNegativeXThreshold)) >= 0)
-                swoopX = unchecked((ushort)(swoopX - 32));
+            if (swoopX >= PhantoonMotionDefinitions.SwoopNegativeXThreshold)
+                swoopX -= PhantoonMotionDefinitions.SwoopHorizontalPull;
         }
-        else if (unchecked((short)(swoopX - 2048)) < 0)
+        else if (swoopX < PhantoonMotionDefinitions.SwoopPositiveXLimit)
         {
-            swoopX = unchecked((ushort)(swoopX + 32));
+            swoopX += PhantoonMotionDefinitions.SwoopHorizontalPull;
         }
-        tentacleWords.SwoopVelocity = tentacleWords.SwoopVelocity.WithX(new SnesSignedEightEight(checked((ushort)swoopX)));
-        body.Position = body.Position.AdvanceX(tentacleWords.SwoopVelocity.X.ToSixteenSixteenDelta());
-        if (unchecked((short)(body.Position.X.Whole - PhantoonMotionDefinitions.SwoopMinimumX)) < 0)
-            body.Position = body.Position.WithWholeX(PhantoonMotionDefinitions.SwoopMinimumX);
-        else if (unchecked((short)(body.Position.X.Whole - PhantoonMotionDefinitions.SwoopMaximumX)) >= 0)
+        swoop.Velocity = swoop.Velocity.WithX(swoopX);
+        body.Position = body.Position.AdvanceX(swoop.Velocity.X.ToSixteenSixteenDelta());
+        if (DistanceAcrossRoomEdge.LiesBefore(body.Position.X.Whole, PhantoonMotionDefinitions.SwoopMinimumX))
+            body.Position = OffRoomPlaces.WithWholeX(body.Position, PhantoonMotionDefinitions.SwoopMinimumX);
+        else if (!DistanceAcrossRoomEdge.LiesBefore(body.Position.X.Whole, PhantoonMotionDefinitions.SwoopMaximumX))
             body.Position = body.Position.WithWholeX(PhantoonMotionDefinitions.SwoopMaximumX);
 
-        ushort targetY = target == PhantoonSwoopTarget.DeathHeight ? (ushort)112 : unchecked((ushort)(samus.Position.Y.Whole - 48));
-        int swoopY = tentacleWords.SwoopVelocity.Y.RawValue;
-        if (unchecked((short)(targetY - body.Position.Y.Whole)) < 0)
+        int targetY = target == PhantoonSwoopTarget.DeathHeight ? PhantoonArenaDefinitions.DeathSwoopY : OffRoomPlaces.Place(samus.Position.Y.Whole - PhantoonArenaDefinitions.SwoopAboveSamus);
+        SignedEightEight swoopY = swoop.Velocity.Y;
+        if (DistanceAcrossRoomEdge.LiesBefore(targetY, body.Position.Y.Whole))
         {
-            if (unchecked((short)(swoopY - PhantoonMotionDefinitions.SwoopNegativeYThreshold)) >= 0)
-                swoopY = unchecked((ushort)(swoopY - 64));
+            if (swoopY >= PhantoonMotionDefinitions.SwoopNegativeYThreshold)
+                swoopY -= PhantoonMotionDefinitions.SwoopVerticalPull;
         }
-        else if (unchecked((short)(swoopY - 1536)) < 0)
+        else if (swoopY < PhantoonMotionDefinitions.SwoopPositiveYLimit)
         {
-            swoopY = unchecked((ushort)(swoopY + 64));
+            swoopY += PhantoonMotionDefinitions.SwoopVerticalPull;
         }
-        tentacleWords.SwoopVelocity = tentacleWords.SwoopVelocity.WithY(new SnesSignedEightEight(checked((ushort)swoopY)));
-        body.Position = body.Position.AdvanceY(tentacleWords.SwoopVelocity.Y.ToSixteenSixteenDelta());
-        if (unchecked((short)(body.Position.Y.Whole - 64)) < 0)
-            body.Position = body.Position.WithWholeY(64);
-        else if (unchecked((short)(body.Position.Y.Whole - 216)) >= 0)
-            body.Position = body.Position.WithWholeY(216);
+        swoop.Velocity = swoop.Velocity.WithY(swoopY);
+        body.Position = body.Position.AdvanceY(swoop.Velocity.Y.ToSixteenSixteenDelta());
+        if (DistanceAcrossRoomEdge.LiesBefore(body.Position.Y.Whole, PhantoonMotionDefinitions.SwoopMinimumY))
+            body.Position = body.Position.WithWholeY(PhantoonMotionDefinitions.SwoopMinimumY);
+        else if (!DistanceAcrossRoomEdge.LiesBefore(body.Position.Y.Whole, PhantoonMotionDefinitions.SwoopMaximumY))
+            body.Position = body.Position.WithWholeY(PhantoonMotionDefinitions.SwoopMaximumY);
     }
 
     /// <summary>Selects the eye pose and angle that track Samus from the current body position.</summary>
     internal static void PointPhantoonEyeAtSamus(
-        RoomEnemySlot body,
+        RoomEnemyPlace body,
         PhantoonEnemyState state,
         SamusState samus)
     {
-        short deltaX = unchecked((short)(samus.Position.X.Whole - body.Position.X.Whole));
-        short deltaY = unchecked((short)(samus.Position.Y.Whole - body.Position.Y.Whole));
-        ushort direction;
-        if (Math.Abs((int)deltaY) < 32)
-            direction = deltaX < 0 ? (ushort)7 : (ushort)2;
-        else if (Math.Abs((int)deltaX) < 32)
-            direction = deltaY < 0 ? (ushort)0 : (ushort)4;
-        else if (deltaX < 0)
-            direction = deltaY < 0 ? (ushort)8 : (ushort)6;
+        Offset16<RoomPixels> toSamus = samus.Position.Whole - body.Position.Whole;
+        CompassDirection direction;
+        if (Math.Abs(toSamus.Y) < PhantoonArenaDefinitions.EyeGazeStraightReach)
+            direction = toSamus.X < 0 ? CompassDirection.Left : CompassDirection.Right;
+        else if (Math.Abs(toSamus.X) < PhantoonArenaDefinitions.EyeGazeStraightReach)
+            direction = toSamus.Y < 0 ? CompassDirection.Up : CompassDirection.Down;
+        else if (toSamus.X < 0)
+            direction = toSamus.Y < 0 ? CompassDirection.UpLeft : CompassDirection.DownLeft;
         else
-            direction = deltaY < 0 ? (ushort)1 : (ushort)3;
+            direction = toSamus.Y < 0 ? CompassDirection.UpRight : CompassDirection.DownRight;
 
-        PhantoonPresentation.InstallPhantoonProgram(
-            state,
-            state.Eye,
-            PhantoonPatternDefinitions.EyeProgram(direction));
+        state.EyePart.StartAnimation(PhantoonEyeGaze.EyeAnimation(direction));
     }
 
-    /// <summary>Blends the body palette toward hidden colors over the selected interval.</summary>
+    /// <summary>Fades his body toward his faded-out colours over <paramref name="steps"/> steps, one at each place of the fade's cadence.</summary>
     internal void AdvancePhantoonFadeOut(
         PhantoonEnemyState state,
-        ushort denominator)
+        int steps)
     {
-        if ((_frameContext.NmiFrameCounter & 1) != 0 || state.Parts[state.Eye.SlotIndex].FadeComplete)
+        if (!PhantoonCadenceDefinitions.FadeStep.IsDue(_frameContext.FrameCounter) || state.BodyFade.IsFinished)
             return;
 
-        RoomEnemySlot eye = state.Eye;
-        state.Parts[eye.SlotIndex].FadeDenominator = denominator;
-        ushort numerator = checked((ushort)state.Parts[eye.SlotIndex].FadeNumerator);
-        if (unchecked((ushort)(denominator + 1)) < numerator)
-        {
-            state.Parts[eye.SlotIndex].FadeNumerator = 0;
-            state.Parts[eye.SlotIndex].FadeComplete = true;
-            return;
-        }
-
-        for (int color = 0; color < 16; color++)
-        {
-            Bgr555 current = _presentation.BossPalettes().PhantoonBody[color];
-            Bgr555 target = (_bossArtwork.Artwork?.PhantoonColors ?? throw new InvalidDataException(
-                "Phantoon fade palette requires installed artwork.")).ResolveFadeOut(color);
-            _presentation.BossPalettes().PhantoonBody.Write(
-                color,
-                PhantoonPresentation.CalculatePhantoonTransitionColor(numerator, denominator, current, target));
-        }
-        state.Parts[eye.SlotIndex].FadeNumerator = unchecked((ushort)(numerator + 1));
+        // The fade's step is a typed fade toward his faded-out colours (#1512, #2251).
+        if (state.BodyFade.TakeStep(steps) is { } step)
+            state.Colours.Fade(PhantoonBodyLook.FadedOut, step, steps);
+        else
+            state.Colours.CompleteFade();
     }
 
-    /// <summary>Places eight delayed rain flames in rotating room columns.</summary>
-    private void SpawnPhantoonFlameRain(RoomEnemySlot body, ushort pattern)
+    /// <summary>Places the rain's hanging flames in rotating room columns, each falling a hang step after the last.</summary>
+    private void SpawnPhantoonFlameRain(RoomEnemyOccupant occupant, RoomEnemyPlace body, PhantoonRainPattern pattern)
     {
-        byte column = PhantoonPatternDefinitions.FirstRainColumns[pattern];
-        ushort delay = 16;
-        for (int flame = 0; flame < 8; flame++)
+        ListStep<int> column = pattern.FirstColumn;
+        int hangUpdates = PhantoonArenaDefinitions.RainFallDelayStep;
+        for (int flame = 0; flame < PhantoonArenaDefinitions.RainFlameCount; flame++)
         {
-            SpawnPhantoonDestroyableFlame(body, PhantoonFlameSpawnType.Rain, (byte)(delay | column));
-            column++;
-            if (column >= 9)
-                column = 0;
-            delay = unchecked((ushort)(delay + 16));
+            SpawnPhantoonRainFlame(occupant, body, column.Entry, hangUpdates);
+            column = column.NextInCycle;
+            hangUpdates += PhantoonArenaDefinitions.RainFallDelayStep;
         }
     }
 
@@ -716,104 +623,118 @@ internal sealed class PhantoonPatterns
     internal void PickPhantoonSecondRoundPattern(
         PhantoonEnemyState state)
     {
-        RoomEnemySlot body = state.Body;
-        RoomEnemySlot eye = state.Eye;
-        state.Parts[body.SlotIndex].FunctionTimer = 60;
-        state.Parts[eye.SlotIndex].ClosedTimer = PhantoonTimerDefinitions.EyeClosed[_room.Random.Generate() & 7];
-        if ((_frameContext.NmiFrameCounter & 1) != 0)
-        {
-            if (!state.Parts[eye.SlotIndex].FigureEightReversed)
-                state.Parts[body.SlotIndex].PathCursor = state.Parts[body.SlotIndex].PathCursor == 0 ? (ushort)533 : unchecked((ushort)(state.Parts[body.SlotIndex].PathCursor - 1));
-            state.Parts[body.SlotIndex].SpeedWhole = 0;
-            state.Parts[body.SlotIndex].SpeedFraction = 0;
-            state.Parts[body.SlotIndex].SpeedPhase = 0;
-            state.Parts[eye.SlotIndex].FigureEightReversed = true;
-        }
-        else
-        {
-            if (state.Parts[eye.SlotIndex].FigureEightReversed)
-                state.Parts[body.SlotIndex].PathCursor = state.Parts[body.SlotIndex].PathCursor >= 533 ? (ushort)0 : unchecked((ushort)(state.Parts[body.SlotIndex].PathCursor + 1));
-            state.Parts[body.SlotIndex].SpeedWhole = 1;
-            state.Parts[body.SlotIndex].SpeedFraction = 0;
-            state.Parts[body.SlotIndex].SpeedPhase = 0;
-            state.Parts[eye.SlotIndex].FigureEightReversed = false;
-        }
-
-        state.Parts[body.SlotIndex].Function = state.Parts[body.SlotIndex].FlameRainRequested
-            ? PhantoonAiFunction.FadeOutBeforeFirstFlameRain
-            : PhantoonAiFunction.MoveInFigureEightThenOpenEye;
-        if (state.Parts[body.SlotIndex].FlameRainRequested)
-            state.Parts[eye.SlotIndex].FadeComplete = false;
+        ApplyPhantoonSecondRoundSettings(state);
+        state.Phase = state.NextPattern == PhantoonPatternChoice.FlameRain
+            ? PhantoonPhase.FadeOutBeforeFirstFlameRain
+            : PhantoonPhase.MoveInFigureEightThenOpenEye;
+        if (state.NextPattern == PhantoonPatternChoice.FlameRain)
+            state.BodyFade.Resume();
     }
 
     /// <summary>
-    /// Initializes destroyable flame $86:9C29. The high parameter byte chooses one of the
-    /// four native producers: casual fall, rage split, vertical rain, or spiral.
+    /// Sets the round's pattern timer and eye-closed wait, drawing the wait from the room's random numbers, and turns the
+    /// figure-eight forwards or backwards by the frame counter.
     /// </summary>
-    internal bool SpawnPhantoonDestroyableFlame(RoomEnemySlot body, PhantoonFlameSpawnType type, byte index)
+    private void ApplyPhantoonSecondRoundSettings(PhantoonEnemyState state)
     {
-        RoomEnemyProjectileSlot? flame = _projectiles.AllocateEnemyProjectile();
-        if (flame is null)
-            return false;
-
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
-            flame,
-            RoomEnemyProjectileKind.PhantoonDestroyableFlame,
-            unchecked((ushort)(body.PaletteIndex | body.VramTilesIndex)));
-        flame.StartAnimation(new PhantoonFlameAnimation(PhantoonFlameProgram.DestroyableIdle));
-        flame.Position = flame.Position.WithFractionX(0).WithFractionY(0);
-        flame.Velocity = flame.Velocity.WithY(new SnesSignedEightEight(0));
-        switch (type)
+        state.PhaseWait.LastFor(PhantoonArenaDefinitions.PatternPickUpdates);
+        state.Round.EyeClosedWait.LastFor(PhantoonRandomDefinitions.EyeClosed.Choose(_room.Random.Generate()));
+        if (PhantoonCadenceDefinitions.FigureEightReverses.IsInSecondHalfAt(_frameContext.FrameCounter))
         {
-            case PhantoonFlameSpawnType.Casual:
-                flame.Velocity = flame.Velocity.WithX(new SnesSignedEightEight(0));
-                flame.Position = flame.Position.WithWhole(new(body.Position.X.Whole, unchecked((ushort)(body.Position.Y.Whole + 32))));
-                flame.StartAnimation(new PhantoonFlameAnimation(PhantoonFlameProgram.CasualFalling0));
-                flame.PreInstruction =
-                    EnemyProjectilePreInstruction.PhantoonDestroyableFlame_Casual_Falling;
-
-                // $86:985F changes the spawn definition's $8028 properties to $2028.
-                // The falling flame therefore cannot hurt Samus and cannot be shot until
-                // it has struck the floor and changed into the bouncing form.
-                flame.CanDamageSamus = false;
-                flame.BlocksSamusProjectiles = false;
-                break;
-
-            case PhantoonFlameSpawnType.Enraged:
-                flame.Velocity = flame.Velocity.WithX(new SnesSignedEightEight(unchecked((ushort)(index >= 8
-                    ? -PhantoonFlameMotionRomData.RageAngleStep : PhantoonFlameMotionRomData.RageAngleStep))));
-                flame.Variable0 = PhantoonFlameSpawnDefinitions.RageAngle(index);
-                flame.Position = flame.Position.WithWhole(new(body.Position.X.Whole, unchecked((ushort)(body.Position.Y.Whole + 32))));
-                flame.PreInstruction =
-                    EnemyProjectilePreInstruction.PhantoonDestroyableFlame_Enraged;
-                break;
-
-            case PhantoonFlameSpawnType.Rain:
-                // The index byte is packed as dx: the low nibble is a column and the high
-                // nibble is the delayed-fall timer divided by eight.
-                byte column = (byte)(index % 16);
-                if (column > 8)
-                    throw new InvalidDataException($"Phantoon rain column {column} exceeds eight.");
-                flame.Velocity = flame.Velocity.WithX(new SnesSignedEightEight((ushort)(index / 16 * 8)));
-                flame.Position = flame.Position.WithWholeX(PhantoonFlameSpawnDefinitions.RainX(column));
-                flame.Position = flame.Position.WithWholeY(40);
-                flame.PreInstruction =
-                    EnemyProjectilePreInstruction.PhantoonDestroyableFlame_Rain;
-                break;
-
-            case PhantoonFlameSpawnType.Spiral:
-                if (index > 7)
-                    throw new InvalidDataException($"Phantoon spiral direction {index} exceeds seven.");
-                flame.Velocity = flame.Velocity.WithX(new SnesSignedEightEight(128));
-                flame.Variable0 = PhantoonFlameSpawnDefinitions.SpiralAngle(index);
-                flame.Position = flame.Position.WithWhole(new(body.Position.X.Whole, unchecked((ushort)(body.Position.Y.Whole + 16))));
-                flame.PreInstruction =
-                    EnemyProjectilePreInstruction.PhantoonDestroyableFlame_Spiral;
-                break;
-
-            default:
-                throw new InvalidOperationException($"Undefined Phantoon flame spawn type {type}.");
+            if (state.FigureEight.Direction == PhantoonPathDirection.Forwards)
+                state.FigureEight.PathPlace = state.FigureEight.PathPlace.PreviousInCycle;
+            state.FigureEight.Speed = PhantoonPathSpeed.Zero;
+            state.FigureEight.Stage = PhantoonFigureEightStage.EasingIn;
+            state.FigureEight.Direction = PhantoonPathDirection.Backwards;
         }
-        return true;
+        else
+        {
+            if (state.FigureEight.Direction == PhantoonPathDirection.Backwards)
+                state.FigureEight.PathPlace = state.FigureEight.PathPlace.NextInCycle;
+            state.FigureEight.Speed = PhantoonMotionDefinitions.FigureEightStartSpeed;
+            state.FigureEight.Stage = PhantoonFigureEightStage.EasingIn;
+            state.FigureEight.Direction = PhantoonPathDirection.Forwards;
+        }
+    }
+
+    /// <summary>Initializes a casual flame, which falls from the mouth harmless until it strikes the floor.</summary>
+    /// <param name="occupant">The enemy holding <paramref name="body"/>.</param>
+    /// <param name="body">Phantoon's body.</param>
+    internal void SpawnPhantoonCasualFlame(RoomEnemyOccupant occupant, RoomEnemyPlace body)
+    {
+        EnemyProjectile? flame = AllocateDestroyableFlame(occupant, body);
+        if (flame is null)
+            return;
+        flame.Velocity = flame.Velocity.WithX(SignedEightEight.Zero);
+        flame.Position = flame.Position.WithWhole(body.Position.Whole + PhantoonArenaDefinitions.MouthOffset);
+        flame.StartAnimation(new PhantoonFlameAnimation(_combat.DestroyableFlame, PhantoonFlameSegment.CasualFallingKindling));
+        flame.StartMotion(_combat.DestroyableFlame.CasualFalling);
+
+        // The falling flame's step changes the spawn definition's harmful, shootable properties to harmless ones.
+        // The falling flame therefore cannot hurt Samus and cannot be shot until
+        // it has struck the floor and changed into the bouncing form.
+        flame.CanDamageSamus = false;
+        flame.BlocksSamusProjectiles = false;
+    }
+
+    /// <summary>Initializes an enraged flame, which circles the body from its start as its circle widens.</summary>
+    /// <param name="phantoon">The encounter, whose body the flame circles.</param>
+    /// <param name="start">Where on its circle the flame starts and which way it circles.</param>
+    private void SpawnPhantoonRageFlame(PhantoonEnemyState phantoon, PhantoonRageFlameStart start)
+    {
+        RoomEnemyPlace body = phantoon.Body;
+        EnemyProjectile? flame = AllocateDestroyableFlame(phantoon.BodyOccupant, body);
+        if (flame is null)
+            return;
+        _combat.DestroyableFlame.Orbits.Start(flame, new PhantoonOrbitingFlameState(phantoon, start.Angle)
+        {
+            TurnPerUpdate = PhantoonFlameSpawns.RageTurnPerUpdate(start),
+        });
+        flame.Position = flame.Position.WithWhole(body.Position.Whole + PhantoonArenaDefinitions.MouthOffset);
+        flame.StartMotion(_combat.DestroyableFlame.RageOrbiting);
+    }
+
+    /// <summary>Initializes a spiral flame, which circles the body clockwise from its start as its circle widens.</summary>
+    /// <param name="phantoon">The encounter, whose body the flame circles.</param>
+    /// <param name="start">The flame's starting angle round the body.</param>
+    private void SpawnPhantoonSpiralFlame(PhantoonEnemyState phantoon, TrigonometryAngle start)
+    {
+        RoomEnemyPlace body = phantoon.Body;
+        EnemyProjectile? flame = AllocateDestroyableFlame(phantoon.BodyOccupant, body);
+        if (flame is null)
+            return;
+        _combat.DestroyableFlame.Orbits.Start(flame, new PhantoonOrbitingFlameState(phantoon, start));
+        flame.Position = flame.Position.WithWhole(body.Position.Whole + PhantoonArenaDefinitions.FlameCircleCentre);
+        flame.StartMotion(_combat.DestroyableFlame.SpiralOrbiting);
+    }
+
+    /// <summary>Initializes a rain flame over a room column, falling after it hangs.</summary>
+    /// <param name="occupant">The enemy holding <paramref name="body"/>.</param>
+    /// <param name="body">Phantoon's body.</param>
+    /// <param name="columnX">The screen X of the rain column the flame falls in (<see cref="PhantoonFlameSpawnDefinitions.RainXs"/>).</param>
+    /// <param name="hangUpdates">The updates from the flame's first to its fall, the flame hanging on every earlier one.</param>
+    private void SpawnPhantoonRainFlame(RoomEnemyOccupant occupant, RoomEnemyPlace body, int columnX, int hangUpdates)
+    {
+        EnemyProjectile? flame = AllocateDestroyableFlame(occupant, body);
+        if (flame is null)
+            return;
+        _combat.DestroyableFlame.Rains.Start(flame, new PhantoonRainFlameState(hangUpdates));
+        flame.Position = flame.Position.WithWholeX(columnX);
+        flame.Position = flame.Position.WithWholeY(PhantoonArenaDefinitions.RainStartY);
+        flame.StartMotion(_combat.DestroyableFlame.RainFalling);
+    }
+
+    /// <summary>Allocates a destroyable flame and gives it the idle animation and a still, whole-pixel start.</summary>
+    /// <returns>The flame, or null when every enemy projectile place is in use.</returns>
+    private EnemyProjectile? AllocateDestroyableFlame(RoomEnemyOccupant occupant, RoomEnemyPlace body)
+    {
+        EnemyProjectile? flame = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.PhantoonDestroyableFlame, _combat.DestroyableFlame, SpriteGraphics.SpawnedBy(occupant, body.Shading));
+        if (flame is null)
+            return null;
+
+        flame.StartAnimation(new PhantoonFlameAnimation(_combat.DestroyableFlame, PhantoonFlameSegment.Burning));
+        flame.Position = flame.Position.WithoutFractions();
+        flame.Velocity = flame.Velocity.WithY(SignedEightEight.Zero);
+        return flame;
     }
 }

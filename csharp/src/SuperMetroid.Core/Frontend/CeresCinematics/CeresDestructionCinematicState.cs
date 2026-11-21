@@ -1,918 +1,835 @@
+using SuperMetroid.Core.Progression;
+using System.Diagnostics.CodeAnalysis;
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Frontend.Intro;
-using SuperMetroid.Core.Frontend.Menus;
 using SuperMetroid.Core.Fx;
-using SuperMetroid.Core.Fx.PaletteFx;
-using SuperMetroid.Core.Samus.Projectiles;
+using SuperMetroid.Core.Fx.ColourEffects;
 using SuperMetroid.Core.Frontend.Intro.Artwork;
-using SuperMetroid.Core.Fx.Artwork;
 using SuperMetroid.Core.Samus.Artwork;
 using SuperMetroid.Core.Frontend.CeresCinematics.Artwork;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Frontend.CeresCinematics;
 
 /// <summary>
-/// Installed-asset implementation of game state <c>$22</c>: Ceres explodes and the
+/// Installed-asset implementation of the Ceres-destruction game state: Ceres explodes and the
 /// camera subsequently follows Samus's gunship toward Zebes.
 /// </summary>
 /// <remarks>
-/// Bank <c>$8B:C11B-$CADF</c> owns this sequence. The state deliberately retains the
-/// native phase boundaries, counters, 16.16 camera motion, Mode-7 matrix values, and
-/// compiled cartridge sprite-list instructions. That makes a debugger watch useful:
-/// there is no host-authored video or timer that merely happens to end at the
+/// The cinematic owns this sequence. The state deliberately retains the
+/// game's phase boundaries, counters, camera motion, turning-floor rotation values, and
+/// sprite animations, so the scene's progress is game state:
+/// there is no separately authored video or timer that merely happens to end at the
 /// same gameplay room.
 /// </remarks>
-[RoomScopeBoundary("A cinematic scene that owns its own palette FX for the scene's lifetime; no gameplay room is loaded.")]
-internal sealed class CeresDestructionCinematicState : IFrontendScreen
+[RoomScopeBoundary("A cinematic scene that owns its own colour effects for the scene's lifetime; no gameplay room is loaded.")]
+internal sealed class CeresDestructionCinematicState : IFrontendScreen, IComposedFrontendScene<LayeredScene>
 {
     /// <inheritdoc/>
-    void IFrontendScreen.BindArtwork(GameArtwork previous, GameArtwork artwork, SuperMetroidGameState state)
+    void IFrontendScreen.BindArtwork(GameArtwork previous, GameArtwork artwork)
     {
         Ensure.NotNull(previous);
         Ensure.NotNull(artwork);
-        if (!ReferenceEquals(previous.MapPresentation, artwork.MapPresentation))
-        {
-            BindFixedColors(artwork.MapPresentation?.PowerBombFixedColors);
-            BindPaletteFxColors(artwork.MapPresentation?.RoomPaletteFx);
-        }
+        if (!ReferenceEquals(previous.ScreenContent, artwork.ScreenContent))
+            BindGlowColors(artwork.ScreenContent.PowerBombGlowColors);
         if (!ReferenceEquals(previous.IntroCinematicArt, artwork.IntroCinematicArt))
             BindArtwork(artwork.IntroCinematicArt);
+        BindSpriteSheets(artwork.SpriteSheets);
+    }
+
+    /// <summary>Binds the installed sprite sheets the scene's actors draw from.</summary>
+    [MemberNotNull(nameof(spriteSheets))]
+    private void BindSpriteSheets(InstalledSpriteSheets sheets)
+    {
+        spriteSheets = Ensure.NotNull(sheets);
     }
 
     /// <summary>Shared queue for Ceres music and the final station blast sound.</summary>
-    private readonly CartridgeAudioState? audio;
-    /// <summary>The scene's graphics transfers in the order the phases made them; the capture replays them over the bound artwork (#1358).</summary>
-    private readonly List<CeresDestructionUpload> uploads = [];
-    /// <summary>The scene's colors: the Ceres base palette and later engine-flicker program (#1358).</summary>
-    internal readonly ScreenPalette palette = new();
-    /// <summary>The live actors' sprite entries over the OBJ characters the uploads leave (#1358).</summary>
-    internal readonly ScreenSprites objects;
-    /// <summary>The replayed memory image of the bound artwork, until an upload or a rebind changes it.</summary>
-    [NonSerialized] private byte[]? image;
-    /// <summary>Installed art rebound after debugger restoration rather than serialized with scene state.</summary>
-    [NonSerialized] private IntroCinematicArtworkCatalog? artwork;
-    /// <summary>Host-owned sprite compositions for Ceres and Zebes actors.</summary>
-    [NonSerialized] private IIntroCinematicSpritePresentation? spriteArtwork;
-    /// <summary>Live asteroid, blast, planet, star, and title objects in update order.</summary>
-    internal readonly List<IntroDiscoverySprite> actors = [];
+    private readonly AudioQueues audio;
+    /// <summary>What the scene shows behind and among its actors (#2541), which the scene moves on from one stage to the next.</summary>
+    private CeresDestructionView View { get; set; }
+    /// <summary>Whether the Zebes reveal's pictures and planet show in place of the station's (#1467).</summary>
+    private bool ZebesRevealed => CeresDestructionViewDefinitions.ShowingZebes.Contains(View);
     /// <summary>
-    /// Native OBJ slot ownership for Ceres actors when explosions reuse freed slots. Entries name their actor by
-    /// reference, which a debugger restore preserves; a hash table of actors would not survive it.
+    /// The colour the scene shows behind every layer (#1512): black until the scene loads the flight's colours, then the
+    /// installed flight's backdrop, which the engine flicker never recolours.
     /// </summary>
-    private readonly List<CeresActorSlot> ceresActorSlots = [];
-    /// <summary>Runs the final station blast through the ordinary power-bomb color curve.</summary>
-    private readonly SamusPowerBombExplosionState stationExplosion = new();
-    /// <summary>Engine-flicker palette program created at the Zebes reveal boundary.</summary>
-    internal RoomPaletteFxSystem? PaletteFx { get; set; }
-    /// <summary>Installed color provider rebound after debugger restoration.</summary>
-    [NonSerialized] private IPaletteFxColorSource? paletteFxColors;
-    /// <summary>Planet actor whose sliding pre-instruction uses the larger acceleration.</summary>
-    internal IntroDiscoverySprite? ZebesPlanetActor { get; private set; }
-    /// <summary>Star actor whose offscreen deletion completes the cinematic.</summary>
-    private IntroDiscoverySprite? zebesCompletionStarActor;
-    /// <summary>Title actor whose instruction starts the Mode-7 flight toward Zebes.</summary>
-    private IntroDiscoverySprite? zebesTitleActor;
+    internal RgbColor Backdrop { get; private set; }
+    /// <summary>The live actors' sprites, drawn from the scene's current sheet (#1358).</summary>
+    internal readonly ScreenSprites screenSprites;
+    /// <summary>The installed backdrops and actor placements, bound when the game is bound to its installed content (#1616).</summary>
+    private IntroCinematicArtwork Artwork { get; set; }
+    /// <summary>The installed sprite sheets the Ceres and Zebes actors draw from; artwork, never saved.</summary>
+    private InstalledSpriteSheets spriteSheets;
 
-    /// <summary>Signed 16.16 camera offset applied to the Mode-7 Ceres or Zebes scene.</summary>
-    internal FixedPosition<Mode7Pixels> Background { get; private set; } = new(new(unchecked((ushort)-44), 0), new(unchecked((ushort)-112), 0));
     /// <summary>
-    /// Mode-7 scene scale in 1/256 units (256 is identity). Every producer keeps it within zero through
-    /// <see cref="CeresDestructionRomData.Motion.FarZebesScaleLimit"/> plus one fast step, and the only decrease
-    /// is guarded by the minimum-scale test, so it never wraps.
+    /// The actors' sheet: the Ceres scene's until the Zebes reveal loads its own artwork in its place, then the
+    /// reveal's.
     /// </summary>
-    internal int Zoom { get; private set; } = CeresDestructionRomData.Motion.IdentityScale;
-    /// <summary>Mode-7 rotation angle sampled from the compiled signed sine table.</summary>
-    private SnesAngle angle;
-    /// <summary>Master brightness from zero (black) to fifteen (full); the slow fades clamp every step to that range.</summary>
-    [IntegerQuantity("screen brightness level, zero through fifteen")]
-    private int brightness;
-    /// <summary>Alternating-call delay between brightness changes.</summary>
-    private int fadeCounter = 1;
-    /// <summary>Phase-specific hold or mosaic size countdown.</summary>
-    private int phaseTimer;
-    /// <summary>Fallback music wait when no shared audio queue is present.</summary>
-    private int musicQueueTimer = 14;
-    /// <summary>Completed <c>$8B:C11B</c> NMI waits; setup follows the last wait.</summary>
-    private int initialNmiWaits;
+    private CeresSceneSpriteSheet Sprites => new(spriteSheets.Get(ZebesRevealed
+        ? SpriteSheetId.ZebesRevealSprites : SpriteSheetId.CeresDestructionSprites), ActorShading);
     /// <summary>
-    /// Cinematic updates elapsed, incremented after phase dispatch and before actor handling. Only its phase
+    /// The live actors over Ceres in the order they spawned (#2489): the persistent asteroids and vortex, then the blasts.
+    /// They update from the last to the first.
+    /// </summary>
+    private readonly List<CeresSceneActor> ceresActors = [];
+    /// <summary>
+    /// The live Zebes reveal actors that slide away, in the order they spawned (#2489): the planet and the star field's
+    /// quarters. They spawn before the captions and update after them, from the last to the first.
+    /// </summary>
+    private readonly List<ZebesRevealSlider> revealSliders = [];
+    /// <summary>
+    /// The live Zebes reveal captions in the order they spawned (#2489): the title, then the Japanese subtitle it spawns.
+    /// They spawn after the sliding actors, so they update first, from the last to the first, and draw after them.
+    /// </summary>
+    private readonly List<ZebesRevealCaption> revealCaptions = [];
+    /// <summary>
+    /// The invisible actor whose animation spawns the station's waves of blasts (#2489). The scene's setup update is its
+    /// first; it runs before the other actors over Ceres, so a blast it spawns runs in the same update.
+    /// </summary>
+    private readonly CinematicActor<CeresAnimation, CinematicSpritePose, CeresExplosionSpawnerCue> explosionSpawner;
+    /// <summary>
+    /// The places of the repeating blasts the spawner has still to spawn (#2541), in the order it spawns them: each play of
+    /// its repeating blast takes the next.
+    /// </summary>
+    private readonly Queue<Offset16<ScreenPixels>> repeatingBlastPlacesLeft = new(CeresExplosionDefinitions.RepeatingBlastPlaces);
+    /// <summary>The blast that destroys the station (#1981), centred on it in screen pixels.</summary>
+    private readonly CeresStationBlast stationExplosion;
+
+    /// <summary>The installed Power Bomb glow colours the station blast glows in, bound again with the scene's artwork.</summary>
+    private InstalledPowerBombGlowColors glowColors;
+    /// <summary>
+    /// The scene's colour effects (#1733): none before the station is set up; from its setup the station's navigation
+    /// lights; once the Zebes reveal's setup clears them, the gunship engine's flicker and the PLANET ZEBES caption's fades.
+    /// </summary>
+    private ColourEffectSystem ColourEffects { get; set; } = ColourEffectSystem.ForScreen();
+    /// <summary>
+    /// The Japanese subtitle the title's cue has just spawned, which runs on the same update, after the title, before it
+    /// joins the reveal's actors.
+    /// </summary>
+    private ZebesRevealCaption? spawnedSubtitle;
+    /// <summary>The Japanese text option, which makes the PLANET ZEBES title spawn its Japanese subtitle (#1733).</summary>
+    private readonly TextLanguage language;
+
+    /// <summary>The camera offset applied to the turning-floor Ceres or Zebes scene.</summary>
+    private FixedVector<FloorPixels> FloorScroll { get; set; } = new(
+        SignedSixteenSixteen.FromWholePixels(CeresDestructionSceneDefinitions.Places.CeresInitialFloorScrollX),
+        SignedSixteenSixteen.FromWholePixels(CeresDestructionSceneDefinitions.Places.CeresAndFlightFloorScrollY));
+    /// <summary>
+    /// The floor's zoom. Every producer keeps it within zero through
+    /// <see cref="CeresDestructionSceneDefinitions.Motion.FarZebesZoomLimit"/> plus one fast step, and the only decrease
+    /// is guarded by the minimum-zoom test, so it never falls below zero.
+    /// </summary>
+    private FloorZoom Zoom { get; set; } = FloorZoom.OwnSize;
+    /// <summary>How far the scene has turned its floor clockwise.</summary>
+    private RotationAngle angle;
+    /// <summary>The screen's brightness, black at first, and its slow fades, one level at each fade step.</summary>
+    private readonly ScreenFade fade = new(DisplayBrightness.Black, stepDelay: CeresDestructionSceneDefinitions.Timing.FirstFadeWaitBeforeEachStep,
+        firstWait: CeresDestructionSceneDefinitions.Timing.FirstFadeWaitBeforeEachStep);
+    /// <summary>The hold of the phase holding: after the explosion, then on close Zebes.</summary>
+    private UpdateCountdown phaseHold = UpdateCountdown.Ended();
+    /// <summary>
+    /// The width of the square blocks the Zebes reveal draws its planet picture in (#1774), which also counts the reveal
+    /// down: at each place of its cadence in the reveal's fade-in and in the removal that follows, the blocks narrow by one pixel,
+    /// and the removal ends on the step that leaves them one pixel wide, the picture unpixelated. A step from one-pixel
+    /// blocks starts again from the coarsest (<see cref="CeresDestructionSceneDefinitions.RevealPixelation.CoarsestBlockWidth"/>).
+    /// That restart is load-bearing: the fade-in clears the picture once before the removal's first step, so the reveal
+    /// pixelates a second time from the coarsest blocks, and lasts that much longer, before it ends.
+    /// </summary>
+    [IntegerQuantity("pixelation block width in screen pixels, one through sixteen")]
+    private int revealBlockWidth = 1;
+    /// <summary>
+    /// The scene's wait, black, before it sets the station up, of <see cref="CeresDestructionSceneDefinitions.InitialFrameWaits"/>
+    /// updates (#2488): the update after it is over sets the scene up; null once it is set up.
+    /// </summary>
+    private UpdateCountdown? openingWait = UpdateCountdown.Lasting(CeresDestructionSceneDefinitions.InitialFrameWaits);
+    /// <summary>
+    /// Cinematic updates elapsed, incremented after the cinematic phase runs and before the actors step. Only its phase
     /// within a four-update cycle is read, which a wider counter preserves exactly.
     /// </summary>
     private int cinematicFrameCounter;
-    /// <summary>Calls elapsed for the staggered and repeating Ceres explosion spawner.</summary>
-    private int explosionSpawnerFrame;
-    /// <summary>Cycles the authored offsets for repeating small explosions.</summary>
-    private int explosionOffsetIndex;
-    /// <summary>Countdown carried between repeating explosion spawn calls; it fires on reaching zero or below.</summary>
-    private NativeCountdown explosionRepeatCountdown;
-    /// <summary>Selects Mode 7 or the planet-reveal Mode 1 tilemap path.</summary>
-    private bool usesMode7 = true;
-    /// <summary>Controls whether BG1 is inserted between OBJ priorities during Mode-7 rendering.</summary>
-    private SnesMainScreenLayers mainScreenLayers = SnesMainScreenLayers.Bg1 | SnesMainScreenLayers.Obj;
-    /// <summary>State $25 route when the escape timer expires while Samus remains aboard Ceres.</summary>
-    private readonly bool withSamus;
+    /// <summary>The route when the escape timer expires while Samus remains aboard Ceres.</summary>
+    private bool WithSamus => Outcome == CeresDestructionOutcome.SamusAboard;
 
-    /// <param name="audio">The shared music and sound queue.</param>
-    /// <param name="fixedColors">Installed power-bomb fixed colors for the station explosion.</param>
-    /// <param name="artwork">Installed cinematic artwork; the scene cannot start without it.</param>
-    /// <param name="paletteFxColors">Installed palette-FX colors for the engine-flicker program.</param>
+    /// <summary>How Ceres's destruction ends: with Samus aboard her gunship, or after she escaped (#2560).</summary>
+    private CeresDestructionOutcome Outcome { get; }
+
+    /// <param name="audio">The shared music and sound queue, whose music the scene waits on.</param>
+    /// <param name="glowColors">Installed Power Bomb glow colours for the station explosion.</param>
+    /// <param name="artwork">Installed cinematic artwork.</param>
+    /// <param name="spriteSheets">Installed sprite sheets the scene's actors draw from.</param>
     /// <param name="outcome">
-    /// Game state $25 rather than $22: the escape timer expired before Samus left, so the
+    /// The Ceres-destruction state with Samus aboard: the escape timer expired before Samus left, so the
     /// gunship never appears and the fade-out ends the game instead of flying to Zebes.
     /// </param>
+    /// <param name="language">The text language; Japanese adds the PLANET ZEBES title's Japanese subtitle.</param>
     public CeresDestructionCinematicState(
-        CartridgeAudioState? audio = null,
-        PowerBombFixedColorCatalog? fixedColors = null,
-        IntroCinematicArtworkCatalog? artwork = null,
-        IPaletteFxColorSource? paletteFxColors = null,
-        CeresDestructionOutcome outcome = CeresDestructionOutcome.SamusEscaped)
+        AudioQueues audio,
+        InstalledPowerBombGlowColors glowColors,
+        IntroCinematicArtwork artwork,
+        InstalledSpriteSheets spriteSheets,
+        CeresDestructionOutcome outcome,
+        TextLanguage language)
     {
-        this.withSamus = outcome == CeresDestructionOutcome.SamusAboard;
-        this.audio = audio;
-        this.paletteFxColors = paletteFxColors;
-        this.artwork = artwork ?? throw new InvalidOperationException(
-            "Ceres destruction requires installed cinematic artwork.");
-        spriteArtwork = new CeresSceneSpritePresentation(
-            artwork.CeresFlight.Sprites, artwork.CeresDestruction.Sprites);
-        stationExplosion.PresentationColors = fixedColors;
-        objects = new ScreenSprites(CeresDestructionScreenImage.ObjectPage(CeresDestructionScreenImage.Compose(this.artwork, uploads, outcome == CeresDestructionOutcome.SamusAboard)),
-            ObjectSelectionCodec.Sizes(MenuRenderDefinitions.ObjectSelection));
+        this.language = language;
+        BindSpriteSheets(Ensure.NotNull(spriteSheets));
+        Outcome = outcome;
+        this.audio = Ensure.NotNull(audio);
+        Artwork = Ensure.NotNull(artwork);
+        stationExplosion = new CeresStationBlast();
+        this.glowColors = Ensure.NotNull(glowColors);
+        screenSprites = new ScreenSprites();
+        explosionSpawner = new(Offset16<ScreenPixels>.Of(0, 0), CeresShades.Drawn(CeresSpriteColouring.Explosions),
+            CeresAnimations.ExplosionSpawner, CeresExplosionDefinitions.SpawnerActor.Animation);
     }
 
     /// <summary>
-    /// True when the next update resumes the initializer after one of its NMI waits, rather
-    /// than entering MainGameLoop.
+    /// True while the scene's opening step waits out frames of the display: the next update finishes that wait instead of
+    /// starting a new update of the cinematic (<see cref="DisplayFrameWaitContinuation"/>). That is from the scene's first
+    /// update, which takes its first wait, until the update that sets it up.
     /// </summary>
-    internal bool ResumesAfterNmiWait =>
-        initialNmiWaits is > 0 and <= CeresDestructionRomData.InitialNmiWaits;
+    internal bool IsWaitingOutDisplayFrame =>
+        openingWait is { IsUncounted: false };
 
-    /// <summary>Rebinds current host artwork after restoring a cinematic debugger state.</summary>
-    internal void BindFixedColors(PowerBombFixedColorCatalog? colors) =>
-        stationExplosion.PresentationColors = colors;
+    /// <summary>Binds the installed station-blast colors when the game is bound to its installed content.</summary>
+    internal void BindGlowColors(InstalledPowerBombGlowColors colors) => glowColors = Ensure.NotNull(colors);
 
     /// <summary>
-    /// Reattaches installed palette colors without restarting the cinematic's
-    /// engine-flicker program. The provider is host-owned, just like room FX;
-    /// retain it for lazy owner creation.
+    /// Binds installed artwork when the game is bound to its installed content. Only the
+    /// graphics already reached by the current phase are refreshed; counters,
+    /// actors, audio and gameplay timeline remain untouched. The backdrop is refreshed only
+    /// before the later engine-flicker colour effect starts, as the scene reloads the
+    /// flight's colours only until then (#1512).
     /// </summary>
-    internal void BindPaletteFxColors(IPaletteFxColorSource? colors)
+    private void BindArtwork(IntroCinematicArtwork value)
     {
-        paletteFxColors = colors;
+        Artwork = Ensure.NotNull(value);
+        if (CeresDestructionPhaseGroups.ThroughFlightToZebesStart.Contains(Phase))
+            Backdrop = value.CeresFlight.Backdrop;
     }
 
-    /// <summary>
-    /// Rebinds host-owned artwork after restoring a debugger state. Only the native
-    /// graphics transfers already reached by the current phase are refreshed; counters,
-    /// actors, audio and gameplay timeline remain untouched. The shared Ceres palette
-    /// is refreshed only before the later engine-flicker palette program takes ownership.
-    /// </summary>
-    internal void BindArtwork(IntroCinematicArtworkCatalog? value)
-    {
-        artwork = value;
-        spriteArtwork = value is null ? null : new CeresSceneSpritePresentation(
-            value.CeresFlight.Sprites, value.CeresDestruction.Sprites);
-        image = null;
-        if (value is null) return;
-        if (Phase <= CeresDestructionPhase.FlyToZebesInitial)
-            value.CeresFlight.Palette.LoadTo(palette);
-    }
-
-    /// <summary>Current native dispatcher phase, including the alternate game-over route.</summary>
-    public CeresDestructionPhase Phase { get; internal set; }
+    /// <summary>Current phase, including the alternate game-over route.</summary>
+    public CeresDestructionPhase Phase { get; private set; } = CeresDestructionPhase.WaitForMusicQueue;
 
     /// <summary>True after the completion star leaves the Zebes screen or the terminal route ends.</summary>
     public bool Finished => Phase == CeresDestructionPhase.Finished;
 
-    /// <summary>Executes one call through the native state-$22 cinematic dispatcher.</summary>
+    /// <summary>Runs one update of the destruction cinematic.</summary>
     public void Step()
     {
-        // $8B:C11B waits for nine NMIs within its first dispatch; each wait is one update
-        // that resumes it. After the last it sets up the scene and returns to the state-$22
-        // wrapper, whose object handling and frame-counter tail ($8B:A367) then run once.
-        if (initialNmiWaits < CeresDestructionRomData.InitialNmiWaits)
+        // The cinematic first waits out its opening waits (CeresDestructionSceneDefinitions.InitialFrameWaits) with the
+        // screen black, each one update that continues it. After the last it sets up the scene and goes on with the cinematic
+        // phase, whose objects and update count then advance once.
+        if (openingWait is { } wait)
         {
-            initialNmiWaits++;
-            return;
-        }
-        if (initialNmiWaits == CeresDestructionRomData.InitialNmiWaits)
-        {
-            initialNmiWaits++;
+            if (wait.IsRunning)
+            {
+                wait.Count();
+                return;
+            }
+            openingWait = null;
             SetupCeresDestruction();
-            // $8B:C2B8-$C2DF queue the cinematic bank and the state's own track last.
-            audio?.QueueMusicDelayed8(MusicCommand.Stop);
-            audio?.QueueMusicDelayed8(
-                MusicCommand.LoadData(CeresDestructionRomData.Music.CeresDataIndex));
-            audio?.QueueMusicDelayed(
-                MusicCommand.SelectTrack(withSamus
-                    ? CeresDestructionRomData.Music.CeresWithSamusTrack
-                    : CeresDestructionRomData.Music.CeresTrack),
-                MusicCommandDelay.FromDelayedYArgument(CeresDestructionRomData.Music.DelayArgument));
+            // Setup queues the cinematic music and the state's own track last.
+            audio.QueueMusic(MusicRequest.Stop);
+            audio.QueueMusic(
+                MusicRequest.LoadDataSet(MusicDataSet.Ceres));
+            audio.ScheduleMusic(
+                MusicRequest.SelectTrack(WithSamus
+                    ? CeresDestructionSceneDefinitions.Music.CeresWithSamusTrack
+                    : CeresDestructionSceneDefinitions.Music.CeresTrack),
+                CeresDestructionSceneDefinitions.Music.QueueDelay);
         }
         else
         {
             StepPhase();
         }
-        StepWrapperTail();
+        StepActorsColoursAndCount();
     }
 
-    /// <summary>Runs one native cinematic phase after the initial NMI waits and advances the station blast.</summary>
+    /// <summary>Runs one cinematic step after the opening waits and advances the station blast.</summary>
     private void StepPhase()
     {
-        // The global bank-$82 frame dispatcher runs HDMA before the cinematic. A
-        // newly spawned blast therefore cannot advance until the following call.
-        stationExplosion.StepFrame();
-        switch (Phase)
+        // The station blast steps before the cinematic's phase, so a blast the phase spawns does not advance until
+        // the following update.
+        stationExplosion.StepFrame(glowColors);
+        Phase.Run(this);
+    }
+
+    /// <summary>Runs one update of <see cref="CeresDestructionPhase.WaitForMusicQueue"/>.</summary>
+    internal void RunWaitForMusicQueue()
+    {
+        if (MusicQueueFinished())
+            Phase = CeresDestructionPhase.FadeInAndDrift;
+    }
+
+    /// <summary>Runs one update of <see cref="CeresDestructionPhase.FadeInAndDrift"/>.</summary>
+    internal void RunFadeInAndDrift()
+    {
+        StepInitialDrift();
+        Zoom = Zoom.Widened(CeresDestructionSceneDefinitions.Motion.CeresZoomStep);
+        if (fade.Brighten())
+            Phase = CeresDestructionPhase.ApproachExplosion;
+    }
+
+    /// <summary>Runs one update of <see cref="CeresDestructionPhase.ApproachExplosion"/>.</summary>
+    internal void RunApproachExplosion()
+    {
+        StepInitialDrift();
+        if (Zoom < CeresDestructionSceneDefinitions.Motion.CeresZoomLimit)
         {
-            case CeresDestructionPhase.WaitForMusicQueue:
-                if (MusicQueueFinished())
-                    Phase = CeresDestructionPhase.FadeInAndDrift;
-                break;
-
-            case CeresDestructionPhase.FlyToZebesInitial:
-                // $8B:C699 sets up the Zebes scene and installs the fade-in ($C79C).
-                SetupZebesReveal();
-                Phase = CeresDestructionPhase.FadeInZebes;
-                break;
-
-            case CeresDestructionPhase.FadeInAndDrift:
-                StepInitialDrift();
-                Zoom++;
-                StepSlowFadeIn();
-                if (brightness == 15)
-                {
-                    explosionRepeatCountdown = NativeCountdown.Start(CeresExplosionDefinitions.RepeatingCountdownSeed);
-                    Phase = CeresDestructionPhase.ApproachExplosion;
-                }
-                break;
-
-            case CeresDestructionPhase.ApproachExplosion:
-                StepInitialDrift();
-                if (Zoom < CeresDestructionRomData.Motion.CeresZoomLimit)
-                {
-                    Zoom++;
-                }
-                else
-                {
-                    // `$8B:C345` snaps the scale to $0300, creates the final blast, and
-                    // installs the flying-away function on this exact handler call.
-                    Zoom = CeresDestructionRomData.Motion.CeresExplosionScale;
-                    SpawnFinalCeresExplosion();
-                    Phase = CeresDestructionPhase.FlyingAwayFromExplosion;
-                }
-                break;
-
-            case CeresDestructionPhase.FlyingAwayFromExplosion:
-                Background = Background.WithX(Background.X.WithWhole(unchecked((ushort)(Background.X.Whole + 2))));
-                angle = angle.AddTableUnits(-1);
-                if (Zoom < CeresDestructionRomData.Motion.MinimumScale)
-                {
-                    phaseTimer = CeresDestructionRomData.Timing.ExplosionHoldFrames;
-                    Phase = CeresDestructionPhase.HoldAfterExplosion;
-                }
-                else
-                {
-                    Zoom -= CeresDestructionRomData.Motion.SlowScaleStep;
-                }
-                break;
-
-            case CeresDestructionPhase.HoldAfterExplosion:
-                if (--phaseTimer <= 0)
-                {
-                    fadeCounter = 1;
-                    Phase = CeresDestructionPhase.FadeOutCeres;
-                }
-                break;
-
-            case CeresDestructionPhase.FadeOutCeres:
-                // $8B:C627 installs $C699 once forced blank is reached; it runs next dispatch.
-                // State $25 instead stops the music and ends at the death black-out ($C64E).
-                if (StepSlowFadeOut())
-                {
-                    if (withSamus)
-                    {
-                        audio?.QueueMusicDelayed8(MusicCommand.Stop);
-                        Phase = CeresDestructionPhase.Finished;
-                    }
-                    else
-                    {
-                        Phase = CeresDestructionPhase.FlyToZebesInitial;
-                    }
-                }
-                break;
-
-            case CeresDestructionPhase.FadeInZebes:
-                StepZebesMosaic();
-                StepSlowFadeIn();
-                if (brightness == 15)
-                    Phase = CeresDestructionPhase.RemoveZebesMosaic;
-                break;
-
-            case CeresDestructionPhase.RemoveZebesMosaic:
-                if (StepZebesMosaic())
-                    SetupZebesMode7Actors();
-                break;
-
-            case CeresDestructionPhase.PlanetZebesTitle:
-                StepZebesActors(motion: ZebesActorsMotion.Holding);
-                break;
-
-            case CeresDestructionPhase.FlyingTowardZebesA:
-                Background = Background.WithY(IntroCinematicMotion.AddSignedSixteenSixteen(Background.Y, CeresDestructionRomData.Motion.EighthPixel16Point16));
-                Background = Background.WithX(IntroCinematicMotion.AddSignedSixteenSixteen(Background.X, CeresDestructionRomData.Motion.NegativeHalfPixel16Point16));
-                if (Zoom < CeresDestructionRomData.Motion.ZebesApproachScaleLimit)
-                    Zoom += 4;
-                else
-                    Phase = CeresDestructionPhase.FlyingTowardZebesB;
-                StepZebesActors(motion: ZebesActorsMotion.Holding);
-                break;
-
-            case CeresDestructionPhase.FlyingTowardZebesB:
-                Background = Background.WithY(IntroCinematicMotion.AddSignedSixteenSixteen(Background.Y, CeresDestructionRomData.Motion.EighthPixel16Point16));
-                Background = Background.WithX(IntroCinematicMotion.AddSignedSixteenSixteen(Background.X, CeresDestructionRomData.Motion.NegativeHalfPixel16Point16));
-                if (unchecked((short)Background.X.Whole) < -128)
-                {
-                    Phase = CeresDestructionPhase.FlyingTowardZebesC;
-                }
-                else
-                {
-                    Zoom += CeresDestructionRomData.Motion.SlowScaleStep;
-                    angle = angle.AddTableUnits(-1);
-                }
-                StepZebesActors(motion: ZebesActorsMotion.Holding);
-                break;
-
-            case CeresDestructionPhase.FlyingTowardZebesC:
-                Background = Background.WithY(IntroCinematicMotion.AddSignedSixteenSixteen(Background.Y, CeresDestructionRomData.Motion.EighthPixel16Point16));
-                Background = Background.WithX(IntroCinematicMotion.AddSignedSixteenSixteen(Background.X, CeresDestructionRomData.Motion.EighthPixel16Point16));
-                if (Zoom < CeresDestructionRomData.Motion.FarZebesScaleLimit)
-                {
-                    Zoom += CeresDestructionRomData.Motion.FastScaleStep;
-                }
-                else
-                {
-                    // The cartridge disables the ship's BG1 plane before the hold, not
-                    // when the later pan starts. Planet and star OBJ remain enabled.
-                    mainScreenLayers = SnesMainScreenLayers.Obj;
-                    phaseTimer = CeresDestructionRomData.Timing.ZebesHoldFrames;
-                    Phase = CeresDestructionPhase.HoldCloseZebes;
-                }
-                StepZebesActors(motion: ZebesActorsMotion.Holding);
-                break;
-
-            case CeresDestructionPhase.HoldCloseZebes:
-                StepZebesActors(motion: ZebesActorsMotion.Holding);
-                if (--phaseTimer <= 0)
-                    Phase = CeresDestructionPhase.SlideZebesSceneAway;
-                break;
-
-            case CeresDestructionPhase.SlideZebesSceneAway:
-                StepZebesActors(motion: ZebesActorsMotion.SlidingAway);
-                break;
-            // The cinematic has ended; its owner advances the game state.
-            case CeresDestructionPhase.Finished:
-                break;
-            default:
-                throw new InvalidOperationException($"Undefined CeresDestructionPhase {Phase}.");
+            Zoom = Zoom.Widened(CeresDestructionSceneDefinitions.Motion.CeresZoomStep);
+        }
+        else
+        {
+            // The final blast snaps the zoom to the explosion's, creates the final blast, and
+            // enters the flying-away phase on this same update.
+            Zoom = CeresDestructionSceneDefinitions.Motion.CeresExplosionZoom;
+            SpawnFinalCeresExplosion();
+            Phase = CeresDestructionPhase.FlyingAwayFromExplosion;
         }
     }
 
-    /// <summary>The state-$22 wrapper's work after the cinematic function returns ($8B:A367).</summary>
-    private void StepWrapperTail()
+    /// <summary>Runs one update of <see cref="CeresDestructionPhase.FlyingAwayFromExplosion"/>.</summary>
+    internal void RunFlyingAwayFromExplosion()
     {
-        if (Phase <= CeresDestructionPhase.FadeOutCeres)
+        FloorScroll = FloorScroll.WithX(FloorScroll.X + CeresDestructionSceneDefinitions.Motion.FlyAwayScroll);
+        angle = angle.TurnedBySteps(CeresDestructionSceneDefinitions.Motion.FlyAwayTurnSteps);
+        if (Zoom < CeresDestructionSceneDefinitions.Motion.MinimumZoom)
+        {
+            phaseHold = UpdateCountdown.Lasting(CeresDestructionSceneDefinitions.Timing.ExplosionHoldFrames);
+            Phase = CeresDestructionPhase.HoldAfterExplosion;
+        }
+        else
+        {
+            Zoom = Zoom.Narrowed(CeresDestructionSceneDefinitions.Motion.SlowZoomStep);
+        }
+    }
+
+    /// <summary>Runs one update of <see cref="CeresDestructionPhase.HoldAfterExplosion"/>.</summary>
+    internal void RunHoldAfterExplosion()
+    {
+        if (phaseHold.Step())
+        {
+            fade.StepEvery(CeresDestructionSceneDefinitions.Timing.FadeUpdatesPerStep);
+            Phase = CeresDestructionPhase.FadeOutCeres;
+        }
+    }
+
+    /// <summary>Runs one update of <see cref="CeresDestructionPhase.FadeOutCeres"/>.</summary>
+    internal void RunFadeOutCeres()
+    {
+        // Once the screen is black the next step is installed; it runs next update.
+        // The game-over route instead stops the music and ends at the death black-out.
+        if (fade.Darken())
+        {
+            if (WithSamus)
+            {
+                audio.QueueMusic(MusicRequest.Stop);
+                Phase = CeresDestructionPhase.Finished;
+            }
+            else
+            {
+                Phase = CeresDestructionPhase.FlyToZebesInitial;
+            }
+        }
+    }
+
+    /// <summary>Runs one update of <see cref="CeresDestructionPhase.FlyToZebesInitial"/>.</summary>
+    internal void RunFlyToZebesInitial()
+    {
+        // The Zebes scene is set up and the fade-in installed.
+        SetupZebesReveal();
+        Phase = CeresDestructionPhase.FadeInZebes;
+    }
+
+    /// <summary>Runs one update of <see cref="CeresDestructionPhase.FadeInZebes"/>.</summary>
+    internal void RunFadeInZebes()
+    {
+        StepRevealPixelation();
+        if (fade.Brighten())
+            Phase = CeresDestructionPhase.RemoveZebesPixelation;
+    }
+
+    /// <summary>Runs one update of <see cref="CeresDestructionPhase.RemoveZebesPixelation"/>.</summary>
+    internal void RunRemoveZebesPixelation()
+    {
+        if (StepRevealPixelation())
+            SetupZebesFloorActors();
+    }
+
+    /// <summary>Runs one update of <see cref="CeresDestructionPhase.PlanetZebesTitle"/>.</summary>
+    internal void RunPlanetZebesTitle()
+    {
+        StepZebesActors(motion: ZebesActorsMotion.Holding);
+    }
+
+    /// <summary>Runs one update of <see cref="CeresDestructionPhase.FlyingTowardZebes"/>.</summary>
+    internal void RunFlyingTowardZebes()
+    {
+        FloorScroll += CeresDestructionSceneDefinitions.Motion.ZebesApproachScroll;
+        if (Zoom < CeresDestructionSceneDefinitions.Motion.ZebesApproachZoomLimit)
+            Zoom = Zoom.Widened(CeresDestructionSceneDefinitions.Motion.NearZebesZoomStep);
+        else
+            Phase = CeresDestructionPhase.TurningTowardZebes;
+        StepZebesActors(motion: ZebesActorsMotion.Holding);
+    }
+
+    /// <summary>Runs one update of <see cref="CeresDestructionPhase.TurningTowardZebes"/>.</summary>
+    internal void RunTurningTowardZebes()
+    {
+        FloorScroll += CeresDestructionSceneDefinitions.Motion.ZebesApproachScroll;
+        if (FloorScroll.X.WholePixels < CeresDestructionSceneDefinitions.Places.TurnTowardZebesEndX)
+        {
+            Phase = CeresDestructionPhase.ClosingInOnZebes;
+        }
+        else
+        {
+            Zoom = Zoom.Widened(CeresDestructionSceneDefinitions.Motion.SlowZoomStep);
+            angle = angle.TurnedBySteps(CeresDestructionSceneDefinitions.Motion.TowardZebesTurnSteps);
+        }
+        StepZebesActors(motion: ZebesActorsMotion.Holding);
+    }
+
+    /// <summary>Runs one update of <see cref="CeresDestructionPhase.ClosingInOnZebes"/>.</summary>
+    internal void RunClosingInOnZebes()
+    {
+        FloorScroll += CeresDestructionSceneDefinitions.Motion.ZebesCloseInScroll;
+        if (Zoom < CeresDestructionSceneDefinitions.Motion.FarZebesZoomLimit)
+        {
+            Zoom = Zoom.Widened(CeresDestructionSceneDefinitions.Motion.FastZoomStep);
+        }
+        else
+        {
+            // The game hides the ship's turning floor before the hold, not
+            // when the later pan starts. The planet and star sprites stay shown.
+            View = CeresDestructionView.ZebesClose;
+            phaseHold = UpdateCountdown.Lasting(CeresDestructionSceneDefinitions.Timing.ZebesHoldFrames);
+            Phase = CeresDestructionPhase.HoldCloseZebes;
+        }
+        StepZebesActors(motion: ZebesActorsMotion.Holding);
+    }
+
+    /// <summary>Runs one update of <see cref="CeresDestructionPhase.HoldCloseZebes"/>.</summary>
+    internal void RunHoldCloseZebes()
+    {
+        StepZebesActors(motion: ZebesActorsMotion.Holding);
+        if (phaseHold.Step())
+            Phase = CeresDestructionPhase.SlideZebesSceneAway;
+    }
+
+    /// <summary>Runs one update of <see cref="CeresDestructionPhase.SlideZebesSceneAway"/>.</summary>
+    internal void RunSlideZebesSceneAway()
+    {
+        StepZebesActors(motion: ZebesActorsMotion.SlidingAway);
+    }
+
+    /// <summary>The cinematic state's work after the cinematic phase returns.</summary>
+    private void StepActorsColoursAndCount()
+    {
+        if (CeresDestructionPhaseGroups.CeresScene.Contains(Phase))
             StepCeresActors();
 
-        // GameState_37 runs PaletteFxHandler after cinematic objects, including the
-        // frame which spawns the program.
-        if (Phase > CeresDestructionPhase.FlyToZebesInitial)
-        {
-            if (PaletteFx is null)
-            {
-                PaletteFx = new RoomPaletteFxSystem(new PaletteFxSessionState());
-                PaletteFx.SpawnDefinition(CeresDestructionRomData.PaletteFx.EngineFlicker, 0);
-            }
-            PaletteFx.Step(palette, paletteFxColors ?? throw new InvalidOperationException(
-                    "Ceres palette FX requires installed palette colors."), new PaletteFxConditions { SamusY = 0, EquippedItems = 0, EnemyZeroIsDead = false, AreaMiniBossDefeated = false });
-            if (PaletteFx.SoundRequests.Count != 0 || PaletteFx.MusicRequests.Count != 0)
-                throw new InvalidDataException("Ceres engine palette program unexpectedly requested audio.");
-        }
+        // The cinematic's game state runs the colour effects after cinematic actors, every update from the setup on,
+        // including the update which starts an effect. Their frames are shades the import pre-colours the scene's pictures
+        // in (#1512); the scene names the frame each running effect shows (#1597). The scene binds no audio requests, so an
+        // effect that made a sound would fail loudly (#2057).
+        ColourEffects.StepScreen();
 
-        // GameState_37 increments the shared cinematic frame word after calling the
-        // current function but before object handling. The mosaic test therefore observes
-        // this pre-increment value on its following dispatcher call.
+        // The cinematic's update count advances after its phase runs but before its actors. The pixelation's cadence
+        // therefore reads this update's count on its following update.
         cinematicFrameCounter++;
     }
 
-    /// <summary>Stages Ceres Mode-7 and OBJ transfers, palettes, and three initial actors after the ninth NMI wait.</summary>
+    /// <summary>Sets up the Ceres floor, sprites, colours, and three initial actors after the last opening wait.</summary>
     private void SetupCeresDestruction()
     {
-        IntroCinematicArtworkCatalog content = artwork ?? throw new InvalidOperationException(
-            "Ceres destruction requires installed cinematic artwork.");
-        RequireMinimum(content.CeresFlight.Mode7Characters.Length, CeresDestructionRomData.Vram.Mode7CharacterBytes,
-            "Ceres destruction Mode-7 characters");
-        // The stream is four adjacent native work-RAM regions, not merely the two Ceres
-        // screens used by this setup call. `$8B:C345` later consumes the front-gunship
-        // screen at +$000 and the clear screen at +$C00 without decompressing again.
-        RequireMinimum(content.CeresFlight.Mode7Maps.Length + content.CeresDestruction.CeresMaps.Length,
-            CeresDestructionRomData.Vram.CeresMinimumTilemapBytes, "Ceres cinematic tilemaps");
-        RequireMinimum(content.CeresFlight.ObjectCharacters.Length, CeresDestructionRomData.Vram.Mode7CharacterBytes,
-            "Ceres cinematic OBJ characters");
+        IntroCinematicArtwork content = Artwork;
 
-        // C11B selects bytes $600-$BFF: the third/fourth 24-row Ceres map pair. The
-        // intro uses offsets zero and $300, so reusing either intro slice produces a
-        // coherent but completely incorrect destruction shot.
-        Upload(CeresDestructionUpload.CeresScene);
-        content.CeresFlight.Palette.LoadTo(palette);
+        // The scene setup loads the station's two views; the floor shows the station's installed picture (#1467).
+        View = CeresDestructionView.Station;
+        Backdrop = content.CeresFlight.Backdrop;
+        // The setup clears the colour effects and starts the station's navigation lights (#1733).
+        ColourEffects = ColourEffectSystem.ForScreen();
+        ColourEffects.StartScreen(CeresDestructionSceneDefinitions.NavigationLights);
 
-        actors.Clear();
-        for (int index = 0; index < CeresDestructionActorDefinitions.InitialActorCount; index++)
+        ceresActors.Clear();
+        foreach (CeresDestructionActorRole role in CeresDestructionActorDefinitions.DestructionSpawnOrder)
         {
-            CeresDestructionActorDefinition definition =
-                CeresDestructionActorDefinitions.InitialActor(index);
-            if (artwork?.CeresDestruction.DestructionActors is { } layout)
-            {
-                CeresDestructionActorPlacement placement = layout[index];
-                definition = definition with { Position = placement.Position };
-            }
-            actors.Add(CreateActor(definition));
+            // Each actor starts at its role's installed placement (#1596).
+            CeresDestructionActorDefinition definition = CeresDestructionActors.InitialActor(role);
+            ceresActors.Add(new CeresDestructionActor(definition,
+                CreateActor(definition, content.CeresDestruction.DestructionActors[role].Place)));
         }
-        ceresActorSlots.Clear();
-        ceresActorSlots.Add(new CeresActorSlot(actors[0], CeresDestructionRomData.Sprites.AsteroidSlot));
-        ceresActorSlots.Add(new CeresActorSlot(actors[1], CeresDestructionRomData.Sprites.SmallAsteroidSlot));
-        ceresActorSlots.Add(new CeresActorSlot(actors[2], CeresDestructionRomData.Sprites.VortexSlot));
         Phase = CeresDestructionPhase.WaitForMusicQueue;
     }
 
-    /// <summary>Stages the planet-reveal Mode-1 map and resets camera, angle, fade, and mosaic state.</summary>
+    /// <summary>Shows the planet picture and resets the camera, turn, fade and pixelation.</summary>
     private void SetupZebesReveal()
     {
-        IntroCinematicArtworkCatalog content = artwork ?? throw new InvalidOperationException(
-            "Zebes reveal requires installed cinematic artwork.");
-        RequireMinimum(content.CeresDestruction.ZebesMap.Transfer.Length, CeresDestructionRomData.Vram.ZebesTilemapMinimumBytes,
-            "Zebes reveal tilemap");
-        RequireMinimum(content.CeresDestruction.ZebesCharacters.Transfer.Length, CeresDestructionRomData.Vram.Mode7CharacterBytes,
-            "Zebes reveal characters");
+        // The reveal shows the planet picture until the approach shows the gunship's floor again.
+        View = CeresDestructionView.ZebesReveal;
+        // The reveal clears the colour effects, ending the station's navigation lights, and starts the engine's flicker.
+        ColourEffects = ColourEffectSystem.ForScreen();
+        ColourEffects.StartScreen(CeresDestructionSceneDefinitions.GunshipEngineFlicker);
 
-        // C699 starts in Mode 1. It also stages the rear-gunship low-byte map at VRAM
-        // zero; that dormant map becomes visible only when C7CA later selects Mode 7.
-        Upload(CeresDestructionUpload.ZebesReveal);
-
-        actors.Clear();
-        Background = FixedPosition<Mode7Pixels>.Zero;
-        angle = SnesAngle.Zero;
-        Zoom = CeresDestructionRomData.Motion.IdentityScale;
-        brightness = 0;
-        fadeCounter = 1;
-        phaseTimer = CeresDestructionRomData.Timing.InitialMosaicRegister;
-        usesMode7 = false;
+        ceresActors.Clear();
+        FloorScroll = FixedVector<FloorPixels>.Zero;
+        angle = RotationAngle.Zero;
+        Zoom = FloorZoom.OwnSize;
+        fade.Show(DisplayBrightness.Black);
+        fade.StepEvery(CeresDestructionSceneDefinitions.Timing.FadeUpdatesPerStep);
+        revealBlockWidth = CeresDestructionSceneDefinitions.RevealPixelation.StartingBlockWidth;
     }
 
-    /// <summary>Creates the planet, stars, and title sprites for the later Mode-7 flight.</summary>
-    private void SetupZebesMode7Actors()
+    /// <summary>Creates the planet, stars, and title sprites for the later turning-floor flight.</summary>
+    private void SetupZebesFloorActors()
     {
-        usesMode7 = true;
-        Background = new(Background.X.WithWhole(CeresDestructionRomData.Sprites.ZebesInitialBackgroundX),
-            Background.Y.WithWhole(unchecked((ushort)-104)));
-        angle = CeresDestructionRomData.Motion.ApproachAngle;
-        Zoom = CeresDestructionRomData.Motion.IdentityScale;
-        actors.Clear();
-        ZebesPlanetActor = CreateZebesActor(0);
-        actors.Add(ZebesPlanetActor);
-        actors.Add(CreateZebesActor(1));
-        actors.Add(CreateZebesActor(2));
-        actors.Add(CreateZebesActor(3));
-        zebesCompletionStarActor = CreateZebesActor(4);
-        actors.Add(zebesCompletionStarActor);
-        zebesTitleActor = CreateZebesActor(5);
-        actors.Add(zebesTitleActor);
+        View = CeresDestructionView.ZebesApproach;
+        FloorScroll = new(FloorScroll.X.WithWholePixels(CeresDestructionSceneDefinitions.Places.ZebesInitialFloorScrollX),
+            FloorScroll.Y.WithWholePixels(CeresDestructionSceneDefinitions.Places.ZebesInitialFloorScrollY));
+        angle = CeresDestructionSceneDefinitions.Motion.ApproachAngle;
+        Zoom = FloorZoom.OwnSize;
+        revealSliders.Clear();
+        revealCaptions.Clear();
+        foreach (ZebesRevealActorRole role in CeresDestructionActorDefinitions.RevealSpawnOrder)
+        {
+            CeresDestructionActorDefinition definition = CeresDestructionActors.ZebesActor(role);
+            CinematicActor<CeresAnimation, CinematicSpritePose, CeresCue> sprite = CreateZebesSprite(role, definition);
+            // An actor with a slide is the planet or a star quarter; the title has none.
+            if (definition.SlideAcceleration is { } acceleration)
+                revealSliders.Add(new ZebesRevealSlider(definition, sprite, acceleration));
+            else
+                revealCaptions.Add(new ZebesRevealCaption(sprite));
+        }
         Phase = CeresDestructionPhase.PlanetZebesTitle;
     }
 
     /// <summary>Drifts the Ceres camera by one sixteenth pixel down and one quarter pixel left.</summary>
     private void StepInitialDrift()
     {
-        Background = Background.WithY(IntroCinematicMotion.AddSignedSixteenSixteen(Background.Y, CeresDestructionRomData.Motion.SixteenthPixel16Point16));
-        Background = Background.WithX(IntroCinematicMotion.AddSignedSixteenSixteen(Background.X, CeresDestructionRomData.Motion.NegativeQuarterPixel16Point16));
+        FloorScroll += CeresDestructionSceneDefinitions.Motion.CeresDrift;
     }
 
-    /// <summary>Raises master brightness one level on alternating calls, capped at fifteen.</summary>
-    private void StepSlowFadeIn()
-    {
-        if (fadeCounter-- > 0)
-            return;
-        fadeCounter = 1;
-        brightness = Math.Min(15, brightness + 1);
-    }
 
-    /// <summary>Lowers brightness on alternating calls and reports the first fully black frame.</summary>
-    private bool StepSlowFadeOut()
+    /// <summary>
+    /// Narrows the Zebes reveal's pixelation blocks by one pixel at the reveal's cadence, from one-pixel blocks
+    /// starting again from the coarsest (<see cref="revealBlockWidth"/>), and reports whether this step left the planet
+    /// picture unpixelated.
+    /// </summary>
+    private bool StepRevealPixelation()
     {
-        if (fadeCounter-- > 0)
+        if (!CeresCinematicCadenceDefinitions.RevealPixelationStep.IsDue(cinematicFrameCounter))
             return false;
-        fadeCounter = 1;
-        brightness = Math.Max(0, brightness - 1);
-        return brightness == 0;
+        revealBlockWidth = revealBlockWidth == 1
+            ? CeresDestructionSceneDefinitions.RevealPixelation.CoarsestBlockWidth
+            : revealBlockWidth - 1;
+        return revealBlockWidth == 1;
     }
 
-    /// <summary>Reduces the planet reveal's mosaic size every fourth cinematic frame until clear.</summary>
-    private bool StepZebesMosaic()
-    {
-        if ((cinematicFrameCounter & 3) != 0)
-            return false;
-        phaseTimer = unchecked((byte)(
-            phaseTimer - CeresDestructionRomData.Timing.MosaicFadeStep));
-        return (phaseTimer & CeresDestructionRomData.Timing.MosaicSizeMask) == 0;
-    }
+    /// <summary>Whether the music queue has sent every request the scene queued.</summary>
+    private bool MusicQueueFinished() => !audio.HasQueuedMusic;
 
-    /// <summary>Waits for queued cartridge music, using a fixed fallback when audio is absent.</summary>
-    private bool MusicQueueFinished() =>
-        audio is null ? --musicQueueTimer <= 0 : !audio.HasQueuedMusic;
-
-    /// <summary>Installs an authored sprite's position, attributes, instruction list, and pre-instruction.</summary>
-    private static IntroDiscoverySprite CreateActor(
-        CeresDestructionActorDefinition definition)
+    /// <summary>Installs an authored sprite at <paramref name="start"/> with its colouring and animation.</summary>
+    private static CinematicActor<CeresAnimation, CinematicSpritePose, CeresCue> CreateActor(
+        CeresDestructionActorDefinition definition, Offset16<ScreenPixels> start)
     {
-        var actor = new IntroDiscoverySprite(
-            definition.Position,
-            definition.Attributes,
-            definition.Program);
-        actor.InstallPreInstruction(definition.ActivePreInstruction);
+        var actor = new CinematicActor<CeresAnimation, CinematicSpritePose, CeresCue>(
+            start,
+            CeresShades.Drawn(definition.Colouring),
+            CeresAnimations.Scenes,
+            definition.Animation)
+        {
+            DriftLoopWidth = definition.DriftsRoundLoop ? CeresDestructionSceneDefinitions.DriftLoopWidth : null,
+        };
         return actor;
     }
 
-    /// <summary>Creates one Zebes reveal actor, applying an installed placement override when present.</summary>
-    private IntroDiscoverySprite CreateZebesActor(int index)
-    {
-        CeresDestructionActorDefinition definition =
-            CeresDestructionActorDefinitions.ZebesActor(index);
-        if (artwork?.CeresDestruction.RevealActors is { } layout)
-        {
-            CeresRevealActorPlacement placement = layout[index];
-            definition = definition with { Position = placement.Position };
-        }
-        return CreateActor(definition);
-    }
+    /// <summary>Creates the sprite of the Zebes reveal actor that shows <paramref name="role"/> at its installed placement (#1596, #1733).</summary>
+    private CinematicActor<CeresAnimation, CinematicSpritePose, CeresCue> CreateZebesSprite(
+        ZebesRevealActorRole role, CeresDestructionActorDefinition definition) =>
+        CreateActor(definition, Artwork.CeresDestruction.RevealActors[role].Place);
 
-    /// <summary>Rejects an extracted artwork stream too short for the native DMA slice.</summary>
-    private static void RequireMinimum(int length, int minimum, string name)
-    {
-        if (length < minimum)
-        {
-            throw new InvalidDataException(
-                $"The {name} stream expanded to ${length:X}, expected at least ${minimum:X}.");
-        }
-    }
 
-    /// <summary>Spawns authored blast waves and advances live Ceres actors in descending native slot order.</summary>
+    /// <summary>
+    /// Runs the explosion spawner, whose cues spawn the station's waves of blasts, then advances the live actors over Ceres,
+    /// from the last in the list to the first.
+    /// </summary>
     private void StepCeresActors()
     {
-        explosionSpawnerFrame++;
+        if (explosionSpawner.IsActive)
+            explosionSpawner.Step(HandleExplosionSpawnerCue);
 
-        // CF33 remains invisible for $80 frames, spawns five staggered small blasts,
-        // waits $50 BEFORE installing the repeating-blast pre-instruction, then runs
-        // it during the final $40-frame wait. The pre-instruction stops on departure;
-        // the instruction list still reaches its four terminal blasts afterward.
-        CeresExplosionSpawnEvents events = CeresExplosionDefinitions.EventsAtFrame(explosionSpawnerFrame,
-            Phase < CeresDestructionPhase.FlyingAwayFromExplosion, ref explosionRepeatCountdown);
-        if (events.Initial)
+        for (int index = ceresActors.Count - 1; index >= 0; index--)
         {
-            for (int index = 0; index < CeresExplosionDefinitions.InitialExplosionCount; index++)
-                SpawnCeresExplosion(
-                    CeresExplosionDefinitions.InitialActor,
-                    CeresExplosionDefinitions.InitialExplosion(index));
+            CeresSceneActor actor = ceresActors[index];
+            actor.Move();
+            actor.Sprite.Step();
+            if (!actor.Sprite.IsActive)
+                ceresActors.RemoveAt(index);
         }
-        if (events.Repeating)
-        {
-            int offset = explosionOffsetIndex++ &
-                (CeresExplosionDefinitions.RepeatingExplosionCount - 1);
-            SpawnCeresExplosion(
-                CeresExplosionDefinitions.RepeatingActor,
-                CeresExplosionDefinitions.RepeatingExplosion(offset));
-        }
-        if (events.Final)
-        {
-            for (int index = 0; index < CeresExplosionDefinitions.FinalExplosionCount; index++)
-                SpawnCeresExplosion(
-                    CeresExplosionDefinitions.FinalWaveActor,
-                    CeresExplosionDefinitions.FinalExplosion(index));
-        }
+    }
 
-        for (int index = actors.Count - 1; index >= 0; index--)
+    /// <summary>Spawns the waves of blasts the explosion spawner's animation cues (#2489).</summary>
+    private void HandleExplosionSpawnerCue(CeresExplosionSpawnerCue cue)
+    {
+        switch (cue)
         {
-            IntroDiscoverySprite actor = actors[index];
-            if (index < CeresDestructionActorDefinitions.InitialActorCount)
-            {
-                CeresDestructionActorDefinition definition =
-                    CeresDestructionActorDefinitions.InitialActor(index);
-                if (actor.PreInstruction != definition.ActivePreInstruction)
-                {
-                    throw new InvalidDataException(
-                        $"Ceres destruction actor {index} names invalid pre-instruction " +
-                        $"{actor.PreInstruction}.");
-                }
-                if (definition.WrapX)
-                    AddWrappedX(actor, unchecked((ushort)definition.HorizontalDelta));
-            }
-            else
-                MoveExplosion(actor);
+            case CeresExplosionSpawnerCue.SpawnInitialWave:
+                foreach (CeresExplosionPlacement blast in CeresExplosionDefinitions.InitialWave)
+                    SpawnCeresExplosion(CeresExplosionDefinitions.InitialActor, blast);
+                return;
 
-            actor.Step();
-            if (!actor.IsActive)
-            {
-                ceresActorSlots.RemoveAll(entry => entry.Actor == actor);
-                actors.RemoveAt(index);
-            }
+            case CeresExplosionSpawnerCue.SpawnRepeatingBlast:
+                // Each play of the spawner's repeating blast spawns one at the next of their places.
+                SpawnCeresExplosion(CeresExplosionDefinitions.RepeatingActor, new CeresExplosionPlacement(
+                    repeatingBlastPlacesLeft.Dequeue(), CeresExplosionDefinitions.RepeatingBlastDelayFrames));
+                return;
+
+            case CeresExplosionSpawnerCue.SpawnFinalWave:
+                foreach (CeresExplosionPlacement blast in CeresExplosionDefinitions.FinalWave)
+                    SpawnCeresExplosion(CeresExplosionDefinitions.FinalWaveActor, blast);
+                return;
+
+            default:
+                throw new InvalidOperationException($"Undefined {nameof(CeresExplosionSpawnerCue)} {cue}.");
         }
     }
 
     /// <summary>
-    /// `$8B:C345` queues these two Mode-7 transfers on the same dispatcher call that creates
-    /// the final explosion. In state $22 the upper 24 rows become the gunship viewed from the
-    /// front; state $25 has no gunship and clears them too. The lower 24 rows are always
-    /// cleared. Leaving the original Ceres screens in either half makes the station itself
-    /// flee the explosion and later attaches those stale tiles to the Zebes approach.
+    /// The final blast shows on the update that creates the final explosion. With Samus gone the gunship leaves the
+    /// explosion, seen from the front; with Samus still aboard no gunship leaves and the scene shows nothing (#1513).
+    /// The station is gone.
     /// </summary>
-    private void LoadFinalExplosionMaps() => Upload(CeresDestructionUpload.FinalExplosionMaps);
+    private void ShowFinalExplosion() =>
+        View = WithSamus ? CeresDestructionView.StationCleared : CeresDestructionView.GunshipLeavingExplosion;
 
-    /// <summary>Records one of the scene's graphics transfers; the next capture replays it.</summary>
-    private void Upload(CeresDestructionUpload upload)
-    {
-        uploads.Add(upload);
-        image = null;
-    }
-
-    /// <summary>The memory image the scene's transfers leave over the bound artwork, rebinding the OBJ page it shows.</summary>
-    internal byte[] Image()
-    {
-        if (image is not null)
-            return image;
-        image = CeresDestructionScreenImage.Compose(artwork ?? throw new InvalidOperationException(
-            "Ceres destruction rendering requires installed cinematic artwork."), uploads, withSamus);
-        objects.BindArtwork(CeresDestructionScreenImage.ObjectPage(image));
-        return image;
-    }
-
-    /// <summary>Starts the power-bomb blast, queues sound, adds its sprite, and replaces the station maps.</summary>
+    /// <summary>Starts the station blast, queues its sound, adds its sprite, and shows the explosion's view in place of
+    /// the station.</summary>
     private void SpawnFinalCeresExplosion()
     {
-        ushort x = unchecked((ushort)(CeresDestructionRomData.Rendering.CeresCenterX - Background.X.Whole));
-        ushort y = unchecked((ushort)(CeresDestructionRomData.Rendering.CeresCenterY - Background.Y.Whole));
-        // C345 calls the ordinary bank-$88 explosion with screen-space coordinates,
-        // before replacing the station tilemap. Keep its ROM curves/colors/lifetime.
-        stationExplosion.Spawn(new(x, y));
-        audio?.QueueSound(SuperMetroid.Core.Audio.SoundEffectLibrary1Sounds.PowerBombExplosion,
-            maximumQueued: 15);
-        var cinematicExplosion = new IntroDiscoverySprite(
-            new(x, y),
-            CeresDestructionRomData.Sprites.ExplosionPalette.Raw,
-            CeresExplosionDefinitions.StationBlastActor.Program);
-        cinematicExplosion.InstallPreInstruction(
-            CeresExplosionDefinitions.StationBlastActor.PreInstruction);
-        _ = TryAddCeresActor(cinematicExplosion);
+        // The final blast burns through the Power Bomb blast's stages before the station picture is replaced. It centres
+        // on the station's floor centre as the moved floor shows it on the screen.
+        int blastX = CeresDestructionSceneDefinitions.CeresFloorCenter.X - FloorScroll.X.WholePixels;
+        int blastY = CeresDestructionSceneDefinitions.CeresFloorCenter.Y - FloorScroll.Y.WholePixels;
+        stationExplosion.Spawn(Offset16<ScreenPixels>.Of(blastX, blastY));
+        audio.QueueSound(SuperMetroid.Core.Audio.SamusSound.PowerBombExplosion,
+            priority: SoundRequestPriority.Essential);
+        ceresActors.Add(new CeresBlast(new CinematicActor<CeresAnimation, CinematicSpritePose, CeresCue>(
+            Offset16<ScreenPixels>.Of(blastX, blastY),
+            CeresShades.Drawn(CeresSpriteColouring.Explosions),
+            CeresAnimations.Scenes,
+            CeresExplosionDefinitions.StationBlastActor.Animation)));
 
-        LoadFinalExplosionMaps();
+        ShowFinalExplosion();
     }
 
-    /// <summary>Creates a small blast at a camera-relative authored offset with its initial instruction delay.</summary>
+    /// <summary>Creates a wave's blast, small or large, at a camera-relative authored offset with its initial animation delay.</summary>
     private void SpawnCeresExplosion(
-        CinematicActorDefinition definition,
+        CinematicActorDefinition<CeresAnimation> definition,
         CeresExplosionPlacement placement)
     {
-        var actor = new IntroDiscoverySprite(
-            new(unchecked((ushort)(CeresDestructionRomData.Rendering.CeresCenterX -
-                    unchecked((short)Background.X.Whole) + placement.Offset.X)),
-                unchecked((ushort)(CeresDestructionRomData.Rendering.CeresCenterY -
-                    unchecked((short)Background.Y.Whole) + placement.Offset.Y))),
-            CeresDestructionRomData.Sprites.ExplosionPalette.Raw,
-            definition.Program);
-        actor.InstallPreInstruction(definition.PreInstruction);
+        var actor = new CinematicActor<CeresAnimation, CinematicSpritePose, CeresCue>(
+            Offset16<ScreenPixels>.Of(
+                CeresDestructionSceneDefinitions.CeresFloorCenter.X - FloorScroll.X.WholePixels + placement.Offset.X,
+                CeresDestructionSceneDefinitions.CeresFloorCenter.Y - FloorScroll.Y.WholePixels + placement.Offset.Y),
+            CeresShades.Drawn(CeresSpriteColouring.Explosions),
+            CeresAnimations.Scenes,
+            definition.Animation);
 
-        // The native initializer writes its stagger directly to the instruction timer.
-        // GeneralTimer is a different WRAM array used by decrement-and-goto opcodes; using
-        // it here would make all five blasts appear immediately despite distinct delays.
-        actor.DelayFirstInstruction(placement.DelayFrames);
-        _ = TryAddCeresActor(actor);
+        // Each explosion holds its first frame for its own stagger, so the five blasts appear at their own delays.
+        actor.DelayFirstStep(placement.DelayFrames);
+        ceresActors.Add(new CeresBlast(actor));
     }
 
-    /// <summary>Allocates the highest free native sprite slot, preserving the spawner's reserved slot until deletion.</summary>
-    private bool TryAddCeresActor(IntroDiscoverySprite actor)
-    {
-        // Native allocation searches the highest free slot. The invisible spawner
-        // owns its slot until its final spawn instruction and deletion have run.
-        for (int slot = CeresDestructionRomData.Sprites.AsteroidSlot; slot >= 0; slot--)
-        {
-            if (slot == CeresDestructionRomData.Sprites.SpawnerSlot &&
-                explosionSpawnerFrame <= CeresExplosionDefinitions.SpawnerFinalFrame)
-                continue;
-            if (ceresActorSlots.Exists(entry => entry.Slot == slot)) continue;
-            ceresActorSlots.Add(new CeresActorSlot(actor, slot));
-            actors.Add(actor);
-            return true;
-        }
-        // $8B:938A returns carry set when all slots are occupied. These cinematic
-        // callers intentionally do not branch on it: this is native capacity
-        // behavior, not an unsupported instruction or swallowed runtime failure.
-        return false;
-    }
-
-    /// <summary>Applies the fleeing gunship's native X subvelocity and signed Y velocity to an explosion sprite.</summary>
-    private static void MoveExplosion(IntroDiscoverySprite actor)
-    {
-        actor.Position = new(
-            IntroCinematicMotion.AddSixteenSixteen(
-                actor.Position.X,
-                0,
-                CeresDestructionRomData.Motion.GunshipXSubvelocity),
-            IntroCinematicMotion.AddSixteenSixteen(
-                actor.Position.Y,
-                CeresDestructionRomData.Motion.GunshipYVelocity.WholeWord,
-                CeresDestructionRomData.Motion.GunshipYVelocity.Fraction));
-    }
-
-    /// <summary>Advances the planet and title objects, applying slide acceleration and finishing on star deletion.</summary>
+    /// <summary>
+    /// Advances the reveal's actors in the cinematic's order, from the last spawned to the first: the captions, which spawn
+    /// last, then the planet and stars, applying their slide while the scene slides away and finishing on the lower-right
+    /// stars' exit.
+    /// </summary>
     private void StepZebesActors(ZebesActorsMotion motion)
     {
-        for (int index = actors.Count - 1; index >= 0; index--)
+        for (int index = revealCaptions.Count - 1; index >= 0; index--)
         {
-            IntroDiscoverySprite actor = actors[index];
+            ZebesRevealCaption caption = revealCaptions[index];
+            caption.Sprite.Step(HandleZebesCue);
+            if (!caption.Sprite.IsActive)
+                revealCaptions.RemoveAt(index);
+            // A subtitle the title has just spawned comes after the title in the cinematic's list of objects, so it runs on
+            // the same update and shows its first pose.
+            if (spawnedSubtitle is { } subtitle)
+            {
+                spawnedSubtitle = null;
+                subtitle.Sprite.Step(HandleZebesCue);
+                revealCaptions.Add(subtitle);
+            }
+        }
+
+        for (int index = revealSliders.Count - 1; index >= 0; index--)
+        {
+            ZebesRevealSlider actor = revealSliders[index];
             if (motion == ZebesActorsMotion.SlidingAway)
             {
-                CeresDestructionActorDefinition definition = ReferenceEquals(actor, ZebesPlanetActor)
-                    ? CeresDestructionActorDefinitions.ZebesActor(0)
-                    : ReferenceEquals(actor, zebesCompletionStarActor)
-                        ? CeresDestructionActorDefinitions.ZebesActor(4)
-                        : ReferenceEquals(actor, zebesTitleActor)
-                            ? CeresDestructionActorDefinitions.ZebesActor(5)
-                            : CeresDestructionActorDefinitions.ZebesActor(1);
-                if (definition.SlidePreInstruction is null)
+                // The reveal ends when the lower-right stars leave.
+                actor.Slide();
+                if (actor.Sprite.ScreenPlace.Y < CeresDestructionSceneDefinitions.Places.RevealActorExitY)
                 {
-                    throw new InvalidDataException(
-                        "PLANET ZEBES title actor remained active when scene sliding began.");
-                }
-                actor.InstallPreInstruction(definition.SlidePreInstruction);
-                // Zebes accelerates by $40 in 8.8; all four star sheets use $20. Star
-                // sheet five is the native completion owner at C8F2. Identify the actors
-                // by ownership, not their mutable list index: native actors delete as they
-                // cross -$80, so indexes necessarily shift during this loop.
-                ushort acceleration = definition.SlideAcceleration;
-                actor.GeneralTimer = unchecked((ushort)(actor.GeneralTimer + acceleration));
-                SubtractEightEightY(actor, checked((ushort)actor.GeneralTimer));
-                if (unchecked((short)actor.WholePosition.Y) < -128)
-                {
-                    // `$8B:C885/$C8F2/$C95D/$C987` delete each object before its 8-bit
-                    // OAM Y coordinate can wrap below the screen. Only star sheet five
-                    // additionally installs CADF, handing the cinematic back to game load.
-                    if (definition.CompletesScene)
+                    // Each reveal object leaves before it slides off the top of the screen. Only the
+                    // lower-right stars also hand the cinematic back to game load.
+                    if (actor.Definition.CompletesScene)
                     {
                         Phase = CeresDestructionPhase.Finished;
                         return;
                     }
 
-                    actor.Delete();
-                    actors.RemoveAt(index);
+                    actor.Sprite.Delete();
+                    revealSliders.RemoveAt(index);
                     continue;
                 }
             }
 
-            actor.Step(HandleZebesInstruction);
-            if (!actor.IsActive)
-                actors.RemoveAt(index);
+            actor.Sprite.Step(HandleZebesCue);
+            if (!actor.Sprite.IsActive)
+                revealSliders.RemoveAt(index);
         }
     }
 
-    /// <summary>Lets the title actor start the camera flight at its authored instruction boundary.</summary>
-    private void HandleZebesInstruction(CinematicSpriteCueKind cue)
+    /// <summary>Lets the title actor start the camera flight at its authored cue boundary.</summary>
+    private void HandleZebesCue(CeresCue cue)
     {
         switch (cue)
         {
-            case CinematicSpriteCueKind.FadeInZebesText:
-            case CinematicSpriteCueKind.SpawnJapaneseZebesTextIfNeeded:
-            case CinematicSpriteCueKind.FadeOutZebesText:
+            case CeresCue.FadeInZebesTitle:
+                // The caption starts fading in from black as it first shows (#1733).
+                ColourEffects.StartScreen(CeresDestructionSceneDefinitions.ZebesTextFadeIn);
                 return;
 
-            case CinematicSpriteCueKind.StartFlyingToZebes:
-                // The title actor, not a host timer, publishes the camera flight exactly
-                // where its cartridge instruction list reaches C9C7.
-                Background = new(Background.X.WithWhole(CeresDestructionRomData.Motion.Mode7ExitX),
-                    Background.Y.WithWhole(unchecked((ushort)-112)));
-                angle = CeresDestructionRomData.Motion.ApproachAngle;
-                Zoom = CeresDestructionRomData.Motion.MinimumScale;
-                Phase = CeresDestructionPhase.FlyingTowardZebesA;
+            case CeresCue.FadeOutZebesTitle:
+                // The caption fades out to black as its hold ends, and stays black (#1733).
+                ColourEffects.StartScreen(CeresDestructionSceneDefinitions.ZebesTextFadeOut);
                 return;
 
-            case CinematicSpriteCueKind.SetPreInstruction:
-            case CinematicSpriteCueKind.EndZebesExplosion:
-            case CinematicSpriteCueKind.ExplosionFinale:
-            case CinematicSpriteCueKind.FadeExplosionPalette:
-            case CinematicSpriteCueKind.GreyOut:
-            case CinematicSpriteCueKind.Launch:
-            case CinematicSpriteCueKind.LaunchHead:
-            case CinematicSpriteCueKind.PrepareHead:
-            case CinematicSpriteCueKind.Shoot:
-            case CinematicSpriteCueKind.SpawnClearTime:
-            case CinematicSpriteCueKind.SpawnColon:
-            case CinematicSpriteCueKind.SpawnCompletedText:
-            case CinematicSpriteCueKind.SpawnExplosionSilhouette:
-            case CinematicSpriteCueKind.SpawnFinalExplosionWave:
-            case CinematicSpriteCueKind.SpawnHoursTens:
-            case CinematicSpriteCueKind.SpawnHoursUnits:
-            case CinematicSpriteCueKind.SpawnInitialExplosionWave:
-            case CinematicSpriteCueKind.SpawnMinutesTens:
-            case CinematicSpriteCueKind.SpawnMinutesUnits:
-            case CinematicSpriteCueKind.SpawnParticles:
-            case CinematicSpriteCueKind.SpawnRinkas0And1:
-            case CinematicSpriteCueKind.SpawnRinkas2And3:
-            case CinematicSpriteCueKind.SpawnSuitedJump:
-            case CinematicSpriteCueKind.SpawnSuitlessJump:
-            case CinematicSpriteCueKind.StartIntroPage2:
-            case CinematicSpriteCueKind.StartIntroPage3:
-            case CinematicSpriteCueKind.StartIntroPage4:
-            case CinematicSpriteCueKind.StartIntroPage5:
-            case CinematicSpriteCueKind.StartRinkaMoving:
-            case CinematicSpriteCueKind.StartZebesExplosion:
-            case CinematicSpriteCueKind.TransitionToCredits:
+            case CeresCue.SpawnJapaneseTitleIfNeeded:
+                // With Japanese text the title spawns its Japanese subtitle as its first hold ends (#1733).
+                if (language == TextLanguage.Japanese)
+                    spawnedSubtitle = new ZebesRevealCaption(CreateZebesSprite(ZebesRevealActorRole.JapaneseSubtitle,
+                        CeresDestructionActors.ZebesActor(ZebesRevealActorRole.JapaneseSubtitle)));
+                return;
+
+            case CeresCue.StartFlyingToZebes:
+                // The title actor, not a separate timer, publishes the camera flight exactly
+                // where its animation reaches the flight step.
+                FloorScroll = new(FloorScroll.X.WithWholePixels(CeresDestructionSceneDefinitions.Motion.FloorExitX),
+                    FloorScroll.Y.WithWholePixels(CeresDestructionSceneDefinitions.Places.CeresAndFlightFloorScrollY));
+                angle = CeresDestructionSceneDefinitions.Motion.ApproachAngle;
+                Zoom = CeresDestructionSceneDefinitions.Motion.MinimumZoom;
+                Phase = CeresDestructionPhase.FlyingTowardZebes;
+                return;
+
             default:
-                throw new InvalidOperationException($"The Zebes title programs publish no {cue} cue.");
+                throw new InvalidOperationException($"Undefined {nameof(CeresCue)} {cue}.");
         }
     }
 
-    /// <summary>Adds a fractional asteroid X step and wraps its whole coordinate to the native world mask.</summary>
-    private static void AddWrappedX(IntroDiscoverySprite actor, ushort fractionalDelta)
-    {
-        SnesFixedPosition x = IntroCinematicMotion.AddSixteenSixteen(actor.Position.X, 0, fractionalDelta);
-        actor.Position = actor.Position.WithX(x.WithWhole((ushort)(x.Whole & CeresDestructionRomData.Rendering.WorldXMask)));
-    }
 
-    /// <summary>Subtracts an unsigned 8.8 slide velocity from the actor's 16.16 Y position with borrow.</summary>
-    private static void SubtractEightEightY(IntroDiscoverySprite actor, ushort velocity)
+    /// <summary>
+    /// Captures the scene's ordered layers (#1514): over Ceres, the station's turning floor with the asteroids and blasts
+    /// in front of it; on the approach to Zebes, the planet and its stars behind the gunship's floor; or the Zebes reveal's
+    /// planet picture. Each picture and sprite is drawn whole, in its layer's order.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The view is undefined.</exception>
+    public LayeredScene ComposeScene()
     {
-        // The bank-$8B pre-instructions use XBA to split an unsigned 8.8 velocity into
-        // whole/subposition words before a 16-bit subtraction with borrow.
-        uint fixedPosition = new SnesFixedPosition(actor.Position.Y.Whole, actor.Position.Y.Fraction).RawValue;
-        uint fixedVelocity = SnesSixteenSixteen.FromEightEight((uint)velocity);
-        fixedPosition = unchecked(fixedPosition - fixedVelocity);
-        actor.Position = actor.Position.WithY(new(SnesFixedPosition.WholeOf(unchecked((int)fixedPosition)), unchecked((ushort)fixedPosition)));
-    }
-
-    /// <summary>Captures the scene's exact Mode 7/OBJ insertion order or Mode 1 planet plane.</summary>
-    public LayeredRenderSnapshot CaptureRenderSnapshot()
-    {
-        byte[] shown = Image();
         PrepareRenderSprites();
-        RenderLayer[] layers;
-        if (usesMode7 && (mainScreenLayers & SnesMainScreenLayers.Bg1) == 0)
+        var sprites = new SpritesLayer(screenSprites.Draws);
+        DisplayLayer[] layers = View switch
         {
-            layers = [new ObjPriorityRenderLayer(0), new ObjPriorityRenderLayer(1),
-                new ObjPriorityRenderLayer(2), new ObjPriorityRenderLayer(3)];
-        }
-        else if (usesMode7)
-        {
-            var (a, b, c, d) = Mode7RotationMatrix.Calculate(angle, Zoom);
-            var mode7 = new Mode7RenderRegisters(a, b, c, d,
-                Phase <= CeresDestructionPhase.FadeOutCeres
-                    ? new Offset16<Mode7Pixels>(CeresDestructionRomData.Rendering.CeresCenterX, CeresDestructionRomData.Rendering.CeresCenterY)
-                    : new Offset16<Mode7Pixels>(CeresDestructionRomData.Rendering.ZebesCenterX, CeresDestructionRomData.Rendering.ZebesCenterY),
-                Background.Whole.AsSignedRegister());
-            layers = [new ObjPriorityRenderLayer(0), new Mode7RenderLayer(mode7),
-                new ObjPriorityRenderLayer(1), new ObjPriorityRenderLayer(2), new ObjPriorityRenderLayer(3)];
-        }
-        else
-        {
-            // Preserve the existing non-mosaicked Mode 1 path. Mosaic implementation
-            // is a cartridge-correctness change, not an implicit part of this extraction.
-            layers = [new Bg4BppRenderLayer(CeresDestructionRomData.Rendering.Mode1TilemapWord,
-                CeresDestructionRomData.Rendering.Mode1CharacterWord, new Position16<BgPlanePixels>(0, 0), new Extent16<TilemapCells>(32, 32), null)];
-        }
+            // Before the station is set up, after the explosion with Samus aboard clears the floor, and once the gunship's
+            // floor is hidden near Zebes, the scene shows its sprites alone.
+            CeresDestructionView.BeforeStation or CeresDestructionView.StationCleared or CeresDestructionView.ZebesClose => [sprites],
+            CeresDestructionView.Station => TurningFloorLayers(CeresFloorShot.Station, sprites),
+            CeresDestructionView.GunshipLeavingExplosion => TurningFloorLayers(CeresFloorShot.Explosion, sprites),
+            CeresDestructionView.ZebesApproach => TurningFloorLayers(CeresFloorShot.ZebesApproach, sprites),
+            // The Zebes reveal shows the planet's installed picture (#1467), pixelated in the reveal's blocks (#1774); its
+            // sprites are not pixelated.
+            CeresDestructionView.ZebesReveal =>
+            [
+                new PicturedPlaneLayer(CeresCinematicPictures.Zebes(spriteSheets), Offset16<PlanePixels>.Zero)
+                {
+                    Pixelation = new BackgroundPixelation(revealBlockWidth),
+                },
+            ],
+            _ => throw new InvalidOperationException($"Undefined {nameof(CeresDestructionView)} {View}."),
+        };
         if (CaptureStationExplosion() is { } blast)
             layers = [.. layers, blast];
-        return new(new PpuMemorySnapshot(shown, palette.Colors, objects.Draws), layers,
-            MenuRenderDefinitions.ObjectSelection, checked((byte)brightness));
+        return new(new FramePaint(Backdrop), layers, fade.Level);
     }
 
-    /// <summary>One Ceres actor's native OBJ slot.</summary>
-    /// <param name="Actor">The actor holding the slot.</param>
-    /// <param name="Slot">The slot it holds.</param>
-    private sealed record CeresActorSlot(IntroDiscoverySprite Actor, int Slot);
+    /// <summary>
+    /// The turning floor showing <paramref name="shot"/> with <paramref name="sprites"/>: over Ceres the asteroids and blasts
+    /// in front of the floor, on the approach to Zebes the planet and its stars behind it.
+    /// </summary>
+    private DisplayLayer[] TurningFloorLayers(CeresFloorShot shot, SpritesLayer sprites)
+    {
+        bool overCeres = CeresDestructionPhaseGroups.CeresScene.Contains(Phase);
+        FloorView floor = FloorView.Turned(angle, Zoom,
+            overCeres ? CeresDestructionSceneDefinitions.CeresFloorCenter : CeresDestructionSceneDefinitions.ZebesFloorCenter,
+            FloorScroll.Whole);
+        var turning = new TurningFloorLayer(floor, CeresFloors.Of(spriteSheets, shot).Shaded(FloorShading));
+        return overCeres ? [turning, sprites] : [sprites, turning];
+    }
 
-    /// <summary>Captures the active station blast's scanline color addition as a render layer.</summary>
-    private ScanlineColorAddRenderLayer? CaptureStationExplosion() =>
-        SnesGameplayFrameRenderer.CapturePowerBombColorMath(PowerBombRenderSnapshot.Capture(stationExplosion),
-            layer1: Position16<RoomPixels>.Zero, firstVisibleScanline: 0);
+    /// <summary>
+    /// The shading of the turning floor (#1512, #1544, #1597, #1733): the shade of the frame each of the floor's colour
+    /// effects shows, the station's navigation lights over Ceres and the gunship engine's flicker on the approach to Zebes,
+    /// or the floor's standard colours while no effect has shown one.
+    /// </summary>
+    private PictureShading FloorShading
+    {
+        get
+        {
+            PictureShading shading = PictureShading.Standard;
+            foreach (ColourEffectColours colours in CeresDestructionSceneDefinitions.FloorColours)
+            {
+                if (ColourEffects.FrameOf(colours) is { } frame)
+                    shading = shading.With(ColourEffectShades.Of(colours, frame));
+            }
+            return shading;
+        }
+    }
 
-    /// <summary>Places live actors as sprite entries, retaining native slot order when Ceres explosions recycle slots.</summary>
+    /// <summary>
+    /// An actor's shading (#1733): <paramref name="drawn"/>, with the frame a colour effect animating its colouring last
+    /// showed laid over it; a fade that has ended keeps showing its last frame.
+    /// </summary>
+    private PictureShading ActorShading(PictureShade drawn)
+    {
+        PictureShading shading = PictureShading.Shaded(drawn);
+        if (CeresDestructionSceneDefinitions.FadedColours.Where(pair => CeresShades.Drawn(pair.Key) == drawn)
+                .Select(pair => (ColourEffectColours?)pair.Value).SingleOrDefault() is { } colours &&
+            ColourEffects.FrameOf(colours) is { } frame)
+            shading = shading.With(ColourEffectShades.Of(colours, frame));
+        return shading;
+    }
+
+    /// <summary>Captures the active station blast's added colour as a render layer, over the whole screen.</summary>
+    private ColourAddWindowLayer? CaptureStationExplosion() => stationExplosion.Capture();
+
+    /// <summary>
+    /// Places live actors as sprites in the order they spawned, the Ceres scene's small asteroids and vortex after
+    /// every other actor.
+    /// </summary>
     private void PrepareRenderSprites()
     {
-        objects.BeginFrame();
-        // Same-priority OBJ overlap is decided by OAM order. Allocation order is
-        // not stable slot order after an earlier explosion dies and its slot is reused.
-        IEnumerable<IntroDiscoverySprite> drawActors = Phase <= CeresDestructionPhase.FadeOutCeres
-            ? actors.OrderByDescending(actor => ceresActorSlots.First(entry => entry.Actor == actor).Slot) : actors;
-        foreach (IntroDiscoverySprite actor in drawActors)
-            actor.Draw(objects, installedArt: spriteArtwork);
-        objects.FinishFrame();
+        screenSprites.BeginFrame();
+        // The small asteroids and the vortex are drawn after the other actors, so the others overlap them.
+        IEnumerable<CeresSceneActor> overCeres = CeresDestructionPhaseGroups.CeresScene.Contains(Phase)
+            ? ceresActors.Where(actor => !actor.DrawnLast).Concat(ceresActors.Where(actor => actor.DrawnLast)) : ceresActors;
+        foreach (CinematicActor<CeresAnimation, CinematicSpritePose, CeresCue> actor in overCeres.Select(actor => actor.Sprite)
+                     .Concat(revealSliders.Select(actor => actor.Sprite)).Concat(revealCaptions.Select(caption => caption.Sprite)))
+            actor.Draw(screenSprites, installedArt: Sprites);
+        screenSprites.FinishFrame();
     }
 
 }

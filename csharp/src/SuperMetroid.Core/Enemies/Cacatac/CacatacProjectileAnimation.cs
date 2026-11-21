@@ -1,17 +1,12 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Cacatac.Artwork;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Projectiles;
 
 namespace SuperMetroid.Core.Enemies.Cacatac;
 
 /// <summary>Cacatac spike's typed animation.</summary>
-internal sealed class CacatacProjectileAnimation(CacatacProjectileProgram program)
-    : EnemyProjectileProgramAnimation<CacatacProjectileProgram, CacatacProjectileFrame, EnemyProjectileCommonCue>(program)
+internal sealed class CacatacProjectileAnimation(CacatacSpikeDirection direction)
+    : EnemyProjectileFrameAnimation<CacatacSpikeDirection, EnemyProjectileCommonCue>(direction, CacatacProjectileAnimations.StartingAt[direction], EnemyProjectileCueRunners.Common<CacatacSpikeDirection>())
 {
     /// <inheritdoc/>
-    private protected override AnimationProgramSet<CacatacProjectileProgram, CacatacProjectileFrame, EnemyProjectileCommonCue> Programs => CacatacProjectileAnimations.Programs;
-
-    /// <inheritdoc/>
-    private protected override EnemyProjectileFrameId Present(CacatacProjectileFrame frame) =>
-        CacatacProjectileFrameDefinitions.ShownProjectileFrames[frame];
+    private protected override AnimationSegments<CacatacSpikeDirection, EnemyProjectileFrameId, EnemyProjectileCommonCue> Segments => CacatacProjectileAnimations.Segments;
 }

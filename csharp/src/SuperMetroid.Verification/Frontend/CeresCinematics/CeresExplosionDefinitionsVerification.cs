@@ -1,5 +1,4 @@
 using SuperMetroid.Verification.Frontend.Intro;
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Frontend.CeresCinematics.CeresBlastPlacementVerification;
 using static SuperMetroid.Verification.Frontend.CeresCinematics.CeresSpawnerScheduleVerification;
 using static SuperMetroid.Verification.Harness.RetailGameFixtureVerification;
@@ -15,7 +14,6 @@ using SuperMetroid.Core.Frontend.Intro;
 internal static class CeresExplosionDefinitionsVerification
 {
     /// <summary>Compares 70 native words and completes the real destruction scene without definition rereads.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Ceres explosion definitions")]
     internal static void VerifyCeresExplosionDefinitions()
     {
         var retail = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
@@ -34,25 +32,16 @@ internal static class CeresExplosionDefinitionsVerification
 
         Suite(nameof(VerifyCeresBurstLayout), () => VerifyCeresBurstLayout(retail));
 
-        Suite(nameof(VerifyCeresSpawnerSchedule), () => VerifyCeresSpawnerSchedule(retail));
+        Suite(nameof(VerifyCeresSpawnerSchedule), () => VerifyCeresSpawnerSchedule());
 
-        AssertThrows<ArgumentOutOfRangeException>(
-            () => CeresExplosionDefinitions.InitialExplosion(
-                CeresExplosionDefinitions.InitialExplosionCount),
-            "initial explosion definition boundary");
-        AssertThrows<ArgumentOutOfRangeException>(
-            () => CeresExplosionDefinitions.RepeatingExplosion(
-                CeresExplosionDefinitions.RepeatingExplosionCount),
-            "repeating explosion definition boundary");
-        AssertThrows<ArgumentOutOfRangeException>(
-            () => CeresExplosionDefinitions.FinalExplosion(
-                CeresExplosionDefinitions.FinalExplosionCount),
-            "final explosion definition boundary");
+        AssertEqual(5, CeresExplosionDefinitions.InitialWave.Count, "the first wave spawns five blasts");
+        AssertEqual(4, CeresExplosionDefinitions.FinalWave.Count, "the final wave spawns four blasts");
 
         var guard = NewCeresExplosionDefinitionReadGuard(retail);
-        var state = CreateRetailDestructionFixture();
+        var audio = AudioQueues.Standalone();
+        var state = CreateRetailDestructionFixture(audio);
         for (int frame = 0; frame < 5000 && !state.Finished; frame++)
-            state.Step();
+            { state.Step(); audio.AdvanceFrame(default); }
         AssertTrue(state.Finished, "Ceres destruction completes through production actor paths");
         AssertEqual(0, guard.ForbiddenReadAttempts,
             "Ceres destruction never rereads compiled explosion definitions");
@@ -61,48 +50,42 @@ internal static class CeresExplosionDefinitionsVerification
             "  Ceres explosion definitions: 70 native words and the complete production cinematic pass with actor, placement, timing and callback metadata reads forbidden.");
 
         static void VerifyActor(
-            SuperMetroidAddressSpace source,
+            CartridgeImportAddressSpace source,
             ushort definitionPointer,
-            CinematicActorDefinition definition,
+            CinematicActorDefinition<CeresAnimation> definition,
             string name)
         {
             // The six-byte header's first word (initialization callback) has no compiled owner.
             int address = CeresExplosionDefinitions.NativeBank | definitionPointer;
-            AssertEqual(CartridgeImportSource.Require(source).ReadCartridgeWord((address + 2)), definition.PreInstruction.NativeAddress,
-                $"{name} pre-instruction callback");
-            AssertEqual(CartridgeImportSource.Require(source).ReadCartridgeWord((address + 4)), CinematicSpriteNativeListAddresses.Entry(definition.Program),
+            ushort motion = definition.Animation == CeresAnimation.ExplosionSpawner
+                ? CinematicActorNativeMotions.NoMotion : CinematicActorNativeMotions.CeresExplosion;
+            AssertEqual(source.ReadCartridgeWord((address + 2)), motion,
+                $"{name} routine: the spawner holds still, a blast drifts with the fleeing gunship");
+            AssertEqual(source.ReadCartridgeWord((address + 4)), CinematicSpriteNativeListAddresses.Start(definition.Animation),
                 $"{name} instruction list");
         }
     }
 
-    /// <summary>Compares repeating and final-wave placement records and their index bounds.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Ceres burst layout")]
+    /// <summary>Compares the repeating blasts' eight places and the final wave's heights with the cartridge's placement words.</summary>
     internal static void VerifyCeresBurstLayout(ISnesAddressSpace retail)
     {
-        for (int index = 0; index < CeresExplosionDefinitions.RepeatingExplosionCount; index++)
+        AssertEqual(6, CeresExplosionDefinitions.RepeatingBlastPlaces.Count, "the spawner's six repeating blasts take the first six of the cartridge's eight places");
+        for (int index = 0; index < CeresExplosionDefinitions.RepeatingBlastPlaces.Count; index++)
         {
-            CeresExplosionPlacement placement = CeresExplosionDefinitions.RepeatingExplosion(index);
-            AssertEqual(CartridgeImportSource.Require(retail).ReadCartridgeWord((0x8bc4eb + index * 4)), unchecked((ushort)placement.Offset.X),
+            Offset16<ScreenPixels> offset = CeresExplosionDefinitions.RepeatingBlastPlaces[index];
+            AssertEqual(retail.ReadCartridgeWord((0x8bc4eb + index * 4)), unchecked((ushort)offset.X),
                 $"repeating explosion {index} X offset");
-            AssertEqual(CartridgeImportSource.Require(retail).ReadCartridgeWord((0x8bc4ed + index * 4)), unchecked((ushort)placement.Offset.Y),
+            AssertEqual(retail.ReadCartridgeWord((0x8bc4ed + index * 4)), unchecked((ushort)offset.Y),
                 $"repeating explosion {index} Y offset");
-            AssertEqual(1, placement.DelayFrames,
-                $"repeating explosion {index} initial instruction delay");
         }
+        AssertEqual(1, CeresExplosionDefinitions.RepeatingBlastDelayFrames, "every repeating explosion's initial instruction delay");
 
-        for (int index = 0; index < CeresExplosionDefinitions.FinalExplosionCount; index++)
+        for (int index = 0; index < CeresExplosionDefinitions.FinalWave.Count; index++)
         {
-            CeresExplosionPlacement placement = CeresExplosionDefinitions.FinalExplosion(index);
-            AssertEqual(CartridgeImportSource.Require(retail).ReadCartridgeWord((0x8bc57a + index * 2)), unchecked((ushort)placement.Offset.Y),
+            CeresExplosionPlacement placement = CeresExplosionDefinitions.FinalWave[index];
+            AssertEqual(retail.ReadCartridgeWord((0x8bc57a + index * 2)), unchecked((ushort)placement.Offset.Y),
                 $"final explosion {index} Y offset");
         }
-
-        foreach (int invalid in new[] { int.MinValue, -1, 8, 256, int.MaxValue })
-            AssertThrows<ArgumentOutOfRangeException>(
-                () => CeresExplosionDefinitions.RepeatingExplosion(invalid), "repeating layout bounds");
-        foreach (int invalid in new[] { int.MinValue, -1, 4, 256, int.MaxValue })
-            AssertThrows<ArgumentOutOfRangeException>(
-                () => CeresExplosionDefinitions.FinalExplosion(invalid), "final layout bounds");
     }
 
     /// <summary>Rejects runtime reads from migrated explosion actor and placement records.</summary>

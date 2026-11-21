@@ -1,9 +1,9 @@
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Enemies.Chozo;
+using SuperMetroid.Core.Rooms.LevelData;
 
 namespace SuperMetroid.Verification.Enemies.Chozo;
 
-/// <summary>The header, physical and visual of one verify chozo statue visual installation case.</summary>
-/// <param name="Header">The header.</param>
-/// <param name="Physical">The physical.</param>
-/// <param name="Visual">The visual.</param>
-internal readonly record struct VerifyChozoStatueVisualInstallationCase(PlmHeaderId Header, ushort Physical, ushort Visual);
+/// <summary>One Chozo slope-access object drawn with the installed art: the object and the terrain block it must keep.</summary>
+/// <param name="Header">The statue room object spawned.</param>
+/// <param name="Physical">The terrain block the draw must write at its origin.</param>
+internal readonly record struct VerifyChozoStatueVisualInstallationCase(ChozoStatueRoomObject Header, RoomTerrainBlock Physical);

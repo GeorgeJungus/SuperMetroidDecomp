@@ -1,265 +1,210 @@
-using SuperMetroid.Core.Programs;
-using System.Diagnostics.CodeAnalysis;
-using SuperMetroid.Core.Enemies.Ripper.Artwork;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Enemies.Ripper;
 
-/// <summary>The Ripper species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>The Ripper species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
 internal sealed class RipperBehavior : IEnemySpecies, IEnemyEntityFactory
 {
-    /// <inheritdoc/>
-    public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [.. RipperPartDefinitions.Parts.Keys];
-
-    /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new RipperEntity(this, slot, common);
+    /// <summary>The grapple Ripper, the ordinary Ripper or the jet Ripper (#2146).</summary>
+    /// <param name="registrar">The room's registry being composed.</param>
+    public void OfferCreations(EnemySpeciesRegistrar registrar)
+    {
+        Ensure.NotNull(registrar).Spawns<GrappleRipperSpawnSettings>([EnemyDefinitionId.GrappleRipper], (occupant, settings, place, common) =>
+            EnemyOccupant.Running(new GrappleRipperEntity(this, occupant, place, common, settings)));
+        registrar.Spawns<RipperSpawnSettings>([EnemyDefinitionId.JetRipper], (occupant, settings, place, common) =>
+            EnemyOccupant.Running(new JetRipperEntity(this, occupant, place, common, settings)));
+        registrar.Spawns<RipperSpawnSettings>([EnemyDefinitionId.Ripper], (occupant, settings, place, common) =>
+            EnemyOccupant.Running(new OrdinaryRipperEntity(this, occupant, place, common, settings)));
+    }
 
     /// <summary>Resolves horizontal wall collisions for all three Ripper variants.</summary>
     private readonly EnemyTerrain _terrain;
 
-    /// <summary>Shares room collision behavior across ordinary Ripper, GRipper, and Ripper II AI.</summary>
+    /// <summary>Shares room collision behavior across ordinary Ripper, grapple Ripper, and jet Ripper AI.</summary>
     internal RipperBehavior(EnemyTerrain terrain)
     {
         _terrain = terrain;
     }
 
-    /// <summary>The words each physical slot keeps across Ripper occupants for the current room.</summary>
-    internal readonly RipperExtensionWords[] Extensions = NewExtensions();
-
-    /// <summary>Fresh, zeroed extension words for every physical slot.</summary>
-    private static RipperExtensionWords[] NewExtensions() =>
-        [.. Enumerable.Range(0, EnemySlotTable.MaximumEnemyCount).Select(_ => new RipperExtensionWords())];
-
-    /// <summary>Ports <c>InitAI_GRipper</c> at $A2:E1D3.</summary>
-    internal void InitializeGRipper(RoomEnemySlot slot)
+    /// <summary>Initializes the grapple Ripper.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static RipperEnemyState InitializeGrappleRipper(GrappleRipperSpawnSettings grappleRipperSpawnSettings, RoomEnemyPlace place)
     {
-        var state = CreateRipperState(slot);
+        var state = new RipperEnemyState();
 
-        // GRipper overloads the population's initialization-list word as a packed speed
-        // selector. Only its low byte reaches the eight-byte speed-table multiplication.
-        // The peculiar BIT #$FEFF direction test is preserved literally: every retail word
-        // with a nonzero speed field selects the positive pair, even when bit eight is set.
-        ushort packedSelector = checked((ushort)slot.CurrentInstruction);
-        state.SpeedTableByteOffset = unchecked((ushort)((SnesLittleEndian.LowByte(packedSelector)) * 8));
-        bool selectsPositiveVelocity = (packedSelector & RipperMasks.VelocitySelectorBits) != 0;
-        LoadRipperVelocity(state, selectsPositiveVelocity);
-        SetRipperProgram(
-            slot,
-            state.XVelocity.WholePixels < 0 ? RipperProgram.GRipperMovingLeft : RipperProgram.GRipperMovingRight);
-
-        // Unlike the wall-collision helper, patrol-bound reversal does not clamp the actor
-        // back to either endpoint. The one-frame fractional overshoot is native and becomes
-        // visible again when the direction reverses on the next pass.
-        state.MinimumXPosition = slot.Spawn.Population.Parameter1;
-        state.MaximumXPosition = slot.Spawn.Population.Parameter2;
-    }
-
-    /// <summary>Ports <c>MainAI_GRipper</c> at $A2:E221.</summary>
-    private void RunGRipperMain(
-        RoomEnemySlot slot,
-        RipperEnemyState state,
-        RoomLevelData? level)
-    {
-        RequireRipperTerrain(level, "GRipper");
-        int displacement = state.XVelocity.RawValue;
-        bool reverse = _terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(
-            level,
-            slot,
-            displacement);
-        if (!reverse && state.XVelocity.WholePixels < 0)
-        {
-            reverse = unchecked((short)(slot.Position.X.Whole - state.MinimumXPosition)) < 0;
-        }
-        if (!reverse && state.XVelocity.WholePixels >= 0)
-        {
-            reverse = unchecked((short)(slot.Position.X.Whole - state.MaximumXPosition)) >= 0;
-        }
-        if (reverse)
-        {
-            ReverseRipperVariant(
-                slot,
-                positiveProgram: RipperProgram.GRipperMovingRight,
-                negativeProgram: RipperProgram.GRipperMovingLeft);
-        }
-    }
-
-    /// <summary>Ports <c>InitAI_Ripper2</c> at $A2:E318.</summary>
-    internal void InitializeRipper2(RoomEnemySlot slot)
-    {
-        RipperEnemyState state = CreateRipperState(slot);
-        state.SpeedTableByteOffset = unchecked((ushort)(slot.Spawn.Population.Parameter1 * 8));
-
-        // Ripper II's list labels appear inverted relative to the displayed shared maps.
-        // Keep the native list names instead of normalizing them: init1 zero uses the
-        // negative speed pair with the moving-right list, while nonzero uses positive speed
-        // with the moving-left list.
-        bool movingPositive = slot.Spawn.Population.Parameter2 != 0;
-        LoadRipperVelocity(state, movingPositive);
-        SetRipperProgram(slot, movingPositive ? RipperProgram.Ripper2MovingLeft : RipperProgram.Ripper2MovingRight);
-    }
-
-    /// <summary>Ports <c>MainAI_Ripper2</c> at $A2:E353.</summary>
-    private void RunRipper2Main(RoomEnemySlot slot, RipperEnemyState state, RoomLevelData? level)
-    {
-        RequireRipperTerrain(level, "Ripper II");
-        int displacement = state.XVelocity.RawValue;
-        if (!_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, slot, displacement))
-            return;
-
-        ReverseRipperVariant(
-            slot,
-            positiveProgram: RipperProgram.Ripper2MovingLeft,
-            negativeProgram: RipperProgram.Ripper2MovingRight);
-    }
-
-    /// <summary>Ports <c>Ripper_Init</c> at $A2:E49F.</summary>
-    internal void InitializeRipper(RoomEnemySlot slot)
-    {
-        // Population parameter two is the initial facing/direction selector. A nonzero word
-        // chooses the positive table pair and the right-facing list; zero chooses the
-        // negative pair and left-facing list. Unlike a reversal, initialization keeps the
-        // population's instruction timer.
-        bool movingRight = slot.Spawn.Population.Parameter2 != 0;
-        Extensions[slot.SlotIndex].Program = AnimationProgramCursor<RipperProgram>.Start(
-            movingRight ? RipperProgram.RipperMovingRight : RipperProgram.RipperMovingLeft);
-
-        // Each logical speed occupies eight bytes in the common table:
-        //   +0 signed pixel velocity, +2 subpixel velocity,
-        //   +4 negated pixel velocity, +6 negated subpixel velocity.
-        // The state retains the byte offset because the reversal routine reuses it.
-        RipperEnemyState state = CreateRipperState(slot);
-        state.SpeedTableByteOffset = unchecked((ushort)(slot.Spawn.Population.Parameter1 * 8));
-        LoadRipperVelocity(state, movingRight);
-    }
-
-    /// <summary>Ports <c>Ripper_Main</c> at $A2:E4DA.</summary>
-    private void RunRipperMain(RoomEnemySlot slot, RoomLevelData? level)
-    {
-        RequireRipperTerrain(level, "Ripper");
-
-        // $A0:C6AB consumes the signed 16.16 velocity as a displacement. On collision the
-        // native helper aligns the actor flush with the wall before Ripper swaps direction
-        // and animation.
-        RipperEnemyState state = slot.RequireSpeciesState<RipperEnemyState>();
-        int displacement = state.XVelocity.RawValue;
-        if (!_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, slot, displacement))
-            return;
-
-        bool wasMovingLeft = state.XVelocity.WholePixels < 0;
-        bool nowMovingRight = wasMovingLeft;
-        LoadRipperVelocity(state, nowMovingRight);
-        SetRipperProgram(slot, nowMovingRight ? RipperProgram.RipperMovingRight : RipperProgram.RipperMovingLeft);
-    }
-
-    /// <summary>Loads a Ripper-family enemy's velocity from its shared eight-byte speed record.</summary>
-    /// <param name="state">The enemy's state, whose speed record is read.</param>
-    /// <param name="movingRight">Whether the record's positive half is loaded rather than its negative half.</param>
-    internal static void LoadRipperVelocity(RipperEnemyState state, bool movingRight)
-    {
-        SnesSignedSixteenSixteen speed = EnemyLinearSpeedDefinitions.Read(state.SpeedTableByteOffset + (movingRight ? 0 : 4));
-        state.XVelocity = speed;
-    }
-
-    /// <summary>
-    /// Ports the common post-shot tail at $A2:E3AD. Normal shot AI owns health, death,
-    /// impact, and freeze timers; this family-specific tail only pins the direction-specific
-    /// two-piece frozen map when the accepted projectile actually froze the actor.
-    /// </summary>
-    private static void ResolveGRipperRipper2ShotAfterCommon(RoomEnemySlot slot)
-    {
-        if (slot.FrozenTimer.IsZero)
-            return;
-        slot.Frame = slot.RequireSpeciesState<RipperEnemyState>().XVelocity.WholePixels < 0
-            ? EnemyFrameId.RipperSharedFrozenLeft
-            : EnemyFrameId.RipperSharedFrozenRight;
-    }
-
-    /// <summary>Binds a Ripper-family slot to its per-room words and retains its AI state.</summary>
-    private RipperEnemyState CreateRipperState(RoomEnemySlot slot)
-    {
-        var state = new RipperEnemyState(Extensions[slot.SlotIndex]);
-        slot.SetSpeciesState(state, state.ClearWithRecord);
+        // The placement names the starting direction; the patrol speed and bounds are read where they are used.
+        state.Heading = grappleRipperSpawnSettings.Direction;
+        SetRipperAnimation(
+            place, state,
+            state.Heading == HorizontalDirection.Left ? RipperSegment.GrappleRipperMovingLeft : RipperSegment.GrappleRipperMovingRight);
         return state;
     }
 
-    /// <summary>Rejects movement outside a loaded collision allocation.</summary>
-    private static void RequireRipperTerrain([NotNull] RoomLevelData? level, string species)
+    /// <summary>Runs the grapple Ripper's main AI.</summary>
+    private void RunGrappleRipperMain(
+        GrappleRipperSpawnSettings settings, RoomEnemyPlace place,
+        RipperEnemyState state,
+        RoomLevelData level)
     {
-        if (level is null)
+        SignedSixteenSixteen displacement = FlyingVelocity(settings.Speed, state.Heading);
+        bool reverse = _terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(
+            level,
+            place,
+            displacement);
+        // Unlike a wall, a patrol bound does not move the Ripper back flush with it: the update that passes the bound
+        // keeps its overshoot, which shows again when the Ripper reverses on its next pass. The Ripper turns back once its
+        // column lies left of the left bound, or at or right of the right one.
+        if (!reverse && state.Heading == HorizontalDirection.Left)
         {
-            throw new InvalidOperationException(
-                $"{species} movement requires the active room collision allocation.");
+            reverse = place.Position.X.Whole < settings.MinimumX;
+        }
+        if (!reverse && state.Heading == HorizontalDirection.Right)
+        {
+            reverse = place.Position.X.Whole >= settings.MaximumX;
+        }
+        if (reverse)
+        {
+            ReverseRipperVariant(place, state);
         }
     }
 
-    /// <summary>Flips a GRipper or Ripper II speed pair and restarts the corresponding loop.</summary>
-    internal void ReverseRipperVariant(
-        RoomEnemySlot slot,
-        RipperProgram positiveProgram,
-        RipperProgram negativeProgram)
+    /// <summary>Initializes the jet Ripper.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static RipperEnemyState InitializeJetRipper(RipperSpawnSettings ripperSpawnSettings, RoomEnemyPlace place)
     {
-        RipperEnemyState state = slot.RequireSpeciesState<RipperEnemyState>();
-        bool wasMovingNegative = state.XVelocity.WholePixels < 0;
-        LoadRipperVelocity(state, movingRight: wasMovingNegative);
-        SetRipperProgram(slot, wasMovingNegative ? positiveProgram : negativeProgram);
+        var state = new RipperEnemyState();
+
+        // The jet Ripper shows the grapple Ripper's animations, facing the way it flies (#1842).
+        state.Heading = ripperSpawnSettings.Direction;
+        SetRipperAnimation(place, state, state.Heading == HorizontalDirection.Right ? RipperSegment.GrappleRipperMovingRight : RipperSegment.GrappleRipperMovingLeft);
+        return state;
     }
 
-    /// <summary>Installs a flying loop from its first step on the next enemy frame.</summary>
-    private void SetRipperProgram(RoomEnemySlot slot, RipperProgram program)
+    /// <summary>Runs the jet Ripper's main AI.</summary>
+    private void RunJetRipperMain(RipperSpawnSettings ripperSpawnSettings, RoomEnemyPlace place, RipperEnemyState state, RoomLevelData level)
     {
-        Extensions[slot.SlotIndex].Program = AnimationProgramCursor<RipperProgram>.Start(program);
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
+        SignedSixteenSixteen displacement = FlyingVelocity(ripperSpawnSettings.Speed, state.Heading);
+        if (!_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, place, displacement))
+            return;
+
+        ReverseRipperVariant(place, state);
+    }
+
+    /// <summary>Initializes the Ripper.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static RipperEnemyState InitializeRipper(RipperSpawnSettings ripperSpawnSettings)
+    {
+        // The spawn's direction picks the way it flies and its facing animation, which starts on the placement's
+        // timing.
+        HorizontalDirection heading = ripperSpawnSettings.Direction;
+        var state = new RipperEnemyState();
+        state.Playback = new(RipperAnimations.StartingWith(
+            heading == HorizontalDirection.Right ? RipperSegment.RipperMovingRight : RipperSegment.RipperMovingLeft), AnimationPlace.StartOfAnimation);
+
+        // It flies its spawn speed toward its heading.
+        state.Heading = heading;
+        return state;
+    }
+
+    /// <summary>Runs the Ripper's main AI.</summary>
+    private void RunRipperMain(RipperSpawnSettings ripperSpawnSettings, RoomEnemyPlace place, RipperEnemyState state, RoomLevelData level)
+    {
+        // The horizontal mover moves the Ripper by its velocity. On collision the
+        // mover aligns the actor flush with the wall before Ripper swaps direction
+        // and animation.
+        SignedSixteenSixteen displacement = FlyingVelocity(ripperSpawnSettings.Speed, state.Heading);
+        if (!_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, place, displacement))
+            return;
+
+        Reverse(state);
+        SetRipperAnimation(place, state, state.Heading == HorizontalDirection.Right ? RipperSegment.RipperMovingRight : RipperSegment.RipperMovingLeft);
+    }
+
+    /// <summary>
+    /// The horizontal displacement each update of a Ripper-family enemy flying <paramref name="speed"/>, the spawn speed
+    /// its own main AI reads from its own settings (#2512), toward <paramref name="heading"/> (#2278, #2450).
+    /// </summary>
+    private static SignedSixteenSixteen FlyingVelocity(SignedSixteenSixteen speed, HorizontalDirection heading) => speed.Toward(heading);
+
+    /// <summary>Turns a Ripper-family enemy round: it flies its spawn speed the other way (#2278).</summary>
+    private static void Reverse(RipperEnemyState state) =>
+        state.Heading = state.Heading == HorizontalDirection.Left ? HorizontalDirection.Right : HorizontalDirection.Left;
+
+    /// <summary>
+    /// Finishes a Ripper's reaction to a shot, after the shot's common damage has dealt with health, death, impact and
+    /// freezing: a shot that froze it pins the frozen frame for the way it faces.
+    /// </summary>
+    private static void ResolveGrappleRipperJetRipperShotAfterCommon(RoomEnemyPlace place, RipperEnemyState ripperEnemyState)
+    {
+        if (place.Freeze.IsOver)
+            return;
+        place.Frame = ripperEnemyState.Heading == HorizontalDirection.Left
+            ? EnemyFrameId.RipperFrozenFacingLeft
+            : EnemyFrameId.RipperFrozenFacingRight;
+    }
+
+
+    /// <summary>
+    /// Turns a grapple Ripper or jet Ripper round and restarts the grapple Ripper's flying loop facing its new heading,
+    /// which both show (#1842).
+    /// </summary>
+    private static void ReverseRipperVariant(RoomEnemyPlace place, RipperEnemyState state)
+    {
+        Reverse(state);
+        SetRipperAnimation(place, state, state.Heading == HorizontalDirection.Right ? RipperSegment.GrappleRipperMovingRight : RipperSegment.GrappleRipperMovingLeft);
+    }
+
+    /// <summary>Starts a flying loop, shown from the next update.</summary>
+    private static void SetRipperAnimation(RoomEnemyPlace place, RipperEnemyState ripperEnemyState, RipperSegment segment)
+    {
+        ripperEnemyState.Playback = new(RipperAnimations.StartingWith(segment), AnimationPlace.StartOfAnimation);
+        place.AnimationClock.Restart();
     }
 
     /// <summary>Advances Ripper's typed animation.</summary>
-    internal void AdvanceRipperTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
+    internal static void AdvanceRipperTypedAnimation(RoomEnemyPlace place, RipperEnemyState state)
     {
-        if (!EnemyProgramAnimation.Expire(slot))
+        if (!place.AnimationClock.Expire())
             return;
-        AnimationProgramCursor<RipperProgram> cursor = Extensions[slot.SlotIndex].Program;
-        EnemyProgramAnimation.Run(slot, RipperAnimations.Programs, ref cursor, RipperFrameDefinitions.ShownFrames.Of);
-        Extensions[slot.SlotIndex].Program = cursor;
+        AnimationPlayback<RipperSegment> playback = state.Playback;
+        EnemyAnimationPlayback.Play(place, RipperAnimations.Segments, ref playback,
+            static cue => throw new InvalidOperationException($"Ripper's cue-free animation raised {cue}."));
+        state.Playback = playback;
     }
 
-    /// <summary>Preserves the direction-specific frozen map after common bomb reactions.</summary>
-    internal static void RegisterRipperBombReactions(EnemySharedReactions table)
+    /// <summary>Preserves the direction-specific frozen frame after common bomb reactions.</summary>
+    /// <param name="state">The state of the Ripper the reaction is built for.</param>
+    internal static EnemyBombReaction RipperBombReaction(RipperEnemyState state) => new()
     {
-        table.AddBombCommon(new EnemyBombReaction(c => c.Enemy.EnemyDefinitionPointer is EnemyDefinitionId.GRipper or EnemyDefinitionId.Ripper2 &&
-                                                       c.SelectedShotAi == EnemyInteractionCallback.GRipperRipper2Shot)
-        {
-            AfterCommon = c => ResolveGRipperRipper2ShotAfterCommon(c.Enemy),
-        });
+        AfterCommon = c => ResolveGrappleRipperJetRipperShotAfterCommon(c.Enemy, state),
+    };
+
+    /// <summary>Runs grapple Ripper's main AI.</summary>
+    internal void RunGrappleRipperMainAi(GrappleRipperSpawnSettings grappleRipperSpawnSettings, RoomEnemyPlace place, RipperEnemyState ripperEnemyState, IEnemyAiFrame frame)
+    {
+        RunGrappleRipperMain(grappleRipperSpawnSettings, place, ripperEnemyState, frame.Level);
     }
 
-    /// <summary>Ports GRipper's main AI.</summary>
-    internal void RunGRipperMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
+    /// <summary>Runs jet Ripper's main AI.</summary>
+    internal void RunJetRipperMainAi(RipperSpawnSettings ripperSpawnSettings, RoomEnemyPlace place, RipperEnemyState ripperEnemyState, IEnemyAiFrame frame)
     {
-        RunGRipperMain(slot, slot.RequireSpeciesState<RipperEnemyState>(), frame.Level);
+        RunJetRipperMain(ripperSpawnSettings, place, ripperEnemyState, frame.Level);
     }
 
-    /// <summary>Ports Ripper2's main AI.</summary>
-    internal void RunRipper2MainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
+    /// <summary>Runs Ripper's main AI.</summary>
+    internal void RunRipperMainAi(RipperSpawnSettings ripperSpawnSettings, RoomEnemyPlace place, RipperEnemyState ripperEnemyState, IEnemyAiFrame frame)
     {
-        RunRipper2Main(slot, slot.RequireSpeciesState<RipperEnemyState>(), frame.Level);
+        RunRipperMain(ripperSpawnSettings, place, ripperEnemyState, frame.Level);
     }
 
-    /// <summary>Ports Ripper's main AI.</summary>
-    internal void RunRipperMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
+    /// <summary>Pins grapple Ripper and jet Ripper frozen visuals after accepted shot reactions.</summary>
+    /// <param name="state">The state of the Ripper the reaction is built for.</param>
+    internal static EnemyShotReaction RipperShotReaction(RipperEnemyState state) => new()
     {
-        RunRipperMain(slot, frame.Level);
-    }
-
-    /// <summary>Pins GRipper and Ripper II frozen visuals after accepted shot reactions.</summary>
-    internal static void RegisterRipperShotReactions(EnemySharedReactions table)
-    {
-        table.AddShot(new EnemyShotReaction(enemy => enemy.EnemyDefinitionPointer is EnemyDefinitionId.GRipper or EnemyDefinitionId.Ripper2 &&
-                                                     EnemyCollision.ShotAi(enemy) == EnemyInteractionCallback.GRipperRipper2Shot)
-        {
-            AfterCommon = c => ResolveGRipperRipper2ShotAfterCommon(c.Enemy),
-        });
-    }
+        AfterCommon = c => ResolveGrappleRipperJetRipperShotAfterCommon(c.Enemy, state),
+    };
 }

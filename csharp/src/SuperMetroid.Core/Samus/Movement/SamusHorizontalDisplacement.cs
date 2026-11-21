@@ -2,38 +2,47 @@ using SuperMetroid.Core.Samus.Poses;
 namespace SuperMetroid.Core.Samus.Movement;
 
 /// <summary>
-/// One frame's signed 16.16 X displacement together with the collision movement direction
-/// ($0B02) that its native calculator stored: <c>$90:E464</c> writes left (0) and
-/// <c>$90:E4AD</c> writes right (1).
+/// One frame's X displacement together with the side it was calculated toward: a displacement calculated leftward
+/// probes <see cref="SamusCollisionDirection.Left"/> and one calculated rightward <see cref="SamusCollisionDirection.Right"/>.
 /// </summary>
 /// <remarks>
-/// The two are independent. The bank-$90 movers choose <c>MoveSamus_Right</c> or
-/// <c>MoveSamus_Left</c> from the displacement's sign (zero is not negative, so it moves
-/// right), while their unconditional solid-enemy probe reads the stored direction.
+/// The two are independent. The movers choose a move right or
+/// a move left from the displacement's sign (zero is not negative, so it moves
+/// right), while their unconditional solid-enemy probe reads the side it was calculated toward.
 /// </remarks>
-public readonly record struct SamusHorizontalDisplacement(int Displacement, SamusCollisionDirection CollisionDirection)
+public readonly record struct SamusHorizontalDisplacement(SignedSixteenSixteen Displacement, SamusCollisionDirection CollisionDirection)
 {
     /// <summary>
-    /// Displacement from a base speed plus extra X displacement by an already-decided direction: <c>$90:E464</c>'s
-    /// leftward calculator or <c>$90:E4AD</c>'s rightward one.
+    /// Displacement from a base speed plus the extra X displacement, calculated toward <paramref name="side"/>, the side
+    /// already decided (#2569).
     /// </summary>
-    public static SamusHorizontalDisplacement Toward(bool left, SamusState samus, uint baseSpeed)
-    {
-        int extraDisplacement = samus.Kinematics.ExtraDisplacement.X.RawValue;
-        return left
-            ? new(samus.HorizontalSpeed.CalculateLeftDisplacement(baseSpeed, extraDisplacement), SamusCollisionDirection.Left)
-            : new(samus.HorizontalSpeed.CalculateRightDisplacement(baseSpeed, extraDisplacement), SamusCollisionDirection.Right);
-    }
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="side"/> is neither left nor right.</exception>
+    public static SamusHorizontalDisplacement Toward(HorizontalDirection side, SamusState samus, UnsignedSixteenSixteen baseSpeed) => new(
+        samus.HorizontalSpeed.CalculateDisplacement(side, baseSpeed, samus.Kinematics.ExtraDisplacement.X),
+        side switch
+        {
+            HorizontalDirection.Left => SamusCollisionDirection.Left,
+            HorizontalDirection.Right => SamusCollisionDirection.Right,
+            _ => throw new ArgumentOutOfRangeException(nameof(side), side, "Not a horizontal direction."),
+        });
 
     /// <summary>
-    /// <c>$90:8EA9</c>'s calculator choice: acceleration modes zero and two follow the pose's
-    /// X direction; any other word value (normally mode one, turning) reverses it. The 65C816
-    /// compares rather than validating an enum, so every value is handled this way.
+    /// Displacement calculated toward the side her pose faces (#2569): left for a left-facing pose, otherwise right, a front
+    /// view included.
     /// </summary>
-    public static SamusHorizontalDisplacement ForPoseDirection(SamusState samus, uint baseSpeed)
+    public static SamusHorizontalDisplacement TowardFacing(SamusState samus, UnsignedSixteenSixteen baseSpeed) => Toward(
+        SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Left) ? HorizontalDirection.Left : HorizontalDirection.Right, samus, baseSpeed);
+
+    /// <summary>
+    /// Displacement calculated toward the side her acceleration mode takes: accelerating and decelerating follow the
+    /// pose's facing; turning runs against it.
+    /// </summary>
+    public static SamusHorizontalDisplacement ForPoseDirection(SamusState samus, UnsignedSixteenSixteen baseSpeed)
     {
-        byte direction = SamusPoseMetadata.ReadPoseXDirection(samus);
+        SamusFacingDirection facing = SamusPoseMetadata.ReadFacingDirection(samus);
         bool reversePoseDirection = samus.HorizontalSpeed.AccelerationMode is not (SamusAccelerationMode.Accelerating or SamusAccelerationMode.Decelerating);
-        return Toward(reversePoseDirection ? direction == 8 : direction == 4, samus, baseSpeed);
+        HorizontalDirection side = facing == (reversePoseDirection ? SamusFacingDirection.Right : SamusFacingDirection.Left)
+            ? HorizontalDirection.Left : HorizontalDirection.Right;
+        return Toward(side, samus, baseSpeed);
     }
 }

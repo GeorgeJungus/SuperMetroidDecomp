@@ -1,193 +1,181 @@
-﻿using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Hibashi.Artwork;
+using SuperMetroid.Core.Rooms;
 namespace SuperMetroid.Core.Enemies.Hibashi;
 
-/// <summary>The Hibashi species owner: its per-room state, AI routines and the interactions it registers.</summary>
-internal sealed class HibashiBehavior : IEnemySpecies, IEnemyEntityFactory
+/// <summary>The Hibashi species owner: its per-room state, behaviour and the interactions it registers.</summary>
+[RoomLifetime]
+internal sealed class HibashiBehavior : IEnemySpecies, IEnemySpawnFactory<HibashiSpawnSettings>
 {
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Hibashi];
 
-    /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new HibashiEntity(this, slot, common);
+    /// <summary>The Hibashi's flame, or the collision part its placement names (#2342).</summary>
+    public EnemyOccupant Create(RoomEnemyOccupant occupant, HibashiSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) =>
+        settings is HibashiFlameSpawnSettings flame
+            ? EnemyOccupant.Running(new HibashiEntity(this, occupant, place, common, flame))
+            : EnemyOccupant.PlacedOnly(new HibashiCollisionPartEntity(occupant, place, common));
 
-    /// <summary>Locates the hitbox record immediately after each visible geyser record.</summary>
-    private readonly EnemySlotTable _slotTable;
-    /// <summary>Receives each eruption's sound in call order, as the cartridge queues it.</summary>
+    /// <summary>The room's enemy places, where each visible geyser finds its hitbox when it is placed.</summary>
+    private readonly EnemyPlaces _places;
+    /// <summary>Receives each eruption's sound in the order the game queues them.</summary>
     private readonly EnemyAudioQueue _audio;
 
-    /// <summary>Binds paired Hibashi parts to the room enemy slot table and the enemy audio queue.</summary>
-    internal HibashiBehavior(EnemySlotTable slotTable, EnemyAudioQueue audio)
+    /// <summary>Binds paired Hibashi parts to the room's enemy places and the enemy audio queue.</summary>
+    internal HibashiBehavior(EnemyPlaces places, EnemyAudioQueue audio)
     {
-        _slotTable = slotTable;
+        _places = places;
         _audio = audio;
     }
 
     /// <summary>Carries out one cue of the Hibashi's eruption: its sound, an eruption frame's hitbox, or finishing.</summary>
-    private HibashiProgram? ApplyHibashiCue(RoomEnemySlot slot, HibashiCue cue)
+    private void ApplyHibashiCue(RoomEnemyPlace place, HibashiEnemyState hibashiEnemyState, HibashiCue cue)
     {
-        switch (cue.Kind)
+        switch (cue)
         {
-            case HibashiCueKind.PlayEruptionSound:
+            case HibashiCue.Signal { Kind: HibashiCueKind.PlayEruptionSound }:
                 PlayHibashiEruptionSound();
                 break;
-            case HibashiCueKind.ActivityFrame:
-                // Each of the 22 bank-$A6 routines selects the correspondingly indexed Y-offset/radius pair.
-                ApplyHibashiActivityFrame(slot, cue.Value);
+            case HibashiCue.EruptionStep step:
+                ApplyHibashiEruptionStep(hibashiEnemyState, step.Step);
                 break;
-            case HibashiCueKind.FinishActivity:
-                FinishHibashiActivity(slot);
+            case HibashiCue.Signal { Kind: HibashiCueKind.FinishActivity }:
+                FinishHibashiActivity(place, hibashiEnemyState);
                 break;
             default:
-                throw new InvalidOperationException($"Undefined {nameof(HibashiCueKind)} {cue.Kind}.");
+                throw new InvalidOperationException($"Undefined Hibashi cue {cue}.");
         }
-        return null;
     }
 
-    /// <summary>Ports <c>InitAI_Hibashi</c> at <c>$A6:8FFC</c>.</summary>
-    internal static void InitializeHibashi(RoomEnemySlot slot)
-    {
-        var state = new HibashiEnemyState
+    /// <summary>Initializes the collision part, which holds the one-frame hitbox animation.</summary>
+    /// <returns>The state the collision part holds from its setup.</returns>
+    internal static HibashiCollisionPartState InitializeHibashiCollisionPart(RoomEnemyPlace place) =>
+        new()
         {
-            InactiveTimerReset = NativeCountdown.FromRaw(checked((ushort)slot.Spawn.Population.Parameter1)),
-            IsCollisionPart = slot.Spawn.Population.Parameter2 != 0,
+            Playback = EnemyAnimationPlayback.Start(place, HibashiAnimations.StartingWith(HibashiSegment.Hitbox)),
         };
-        slot.SetSpeciesState(state, state.ClearWithRecord);
 
-        // Every part starts with the one-frame hitbox map. Only part zero replaces it with
-        // the eruption animation and initializes the state-machine words below.
-        state.Program = AnimationProgramCursor<HibashiProgram>.Start(HibashiProgram.Hitbox);
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-        if (state.IsCollisionPart)
-            return;
+    /// <summary>
+    /// Initializes the flame: it sets up its first wait (<see cref="HibashiDefinitions.FirstWait"/>) and the collision part
+    /// it finds, and starts the eruption animation, whose first step plays on its first update.
+    /// </summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal HibashiEnemyState InitializeHibashi(RoomEnemyPlace place)
+    {
+        var state = new HibashiEnemyState(HibashiAction.Inactive,
+            hitbox: _places.Member(place, HibashiPartListingDefinitions.Listing, HibashiMember.Flame, HibashiMember.Hitbox));
+        state.InactiveTimer = UpdateCountdown.For(HibashiDefinitions.FirstWait);
+        state.Playback = EnemyAnimationPlayback.Start(place, HibashiAnimations.StartingWith(HibashiSegment.Flame));
+        state.SpawnY = place.Position.Y.Whole;
 
-        state.Program = AnimationProgramCursor<HibashiProgram>.Start(HibashiProgram.Graphics);
-        state.Function = HibashiEnemyFunction.Inactive;
-        state.SpawnHeight = new Position16<RoomPixels>(0, slot.Position.Y.Whole);
-
-        // The visible graphics record must never participate through its header radius.
-        // Its following part receives the dynamic radius from instruction commands.
-        slot.Radius = slot.Radius.WithX(0);
+        // The visible part must never participate through its definition's radius: its width is a real zero, which the
+        // overlap tests measure as they measure any width. Its following part receives the dynamic radius from animation cues.
+        place.Radius = place.Radius.WithX(0);
+        return state;
     }
 
-    /// <summary>Ports <c>MainAI_Hibashi</c> at <c>$A6:9023</c>.</summary>
-    private void RunHibashiMain(RoomEnemySlot slot, HibashiEnemyState state)
+    /// <summary>Runs the Hibashi's main AI.</summary>
+    private static void RunHibashiMain(HibashiFlameSpawnSettings hibashiFlameSpawnSettings, RoomEnemyPlace place, HibashiEnemyState state)
     {
-        if (state.IsCollisionPart)
-            return;
-
-        switch (state.Function)
+        switch (state.Action)
         {
-            case HibashiEnemyFunction.Inactive:
-                RunHibashiInactive(slot, state);
+            case HibashiAction.Inactive:
+                RunHibashiInactive(place, state);
                 return;
 
-            case HibashiEnemyFunction.Active:
-                RunHibashiActive(slot, state);
+            case HibashiAction.Active:
+                return;
+
+            case HibashiAction.Finished:
+                RestHibashi(hibashiFlameSpawnSettings, state);
                 return;
 
             default:
                 throw new InvalidDataException(
-                    $"Hibashi function {state.Function?.ToString() ?? "none"} is not translated.");
+                    $"Hibashi has no behaviour for action {state.Action}.");
         }
     }
 
-    /// <summary>Ports <c>Function_Hibashi_Inactive</c> at <c>$A6:902F</c>.</summary>
-    private void RunHibashiInactive(RoomEnemySlot graphics, HibashiEnemyState state)
+    /// <summary>Runs the inactive Hibashi.</summary>
+    private static void RunHibashiInactive(RoomEnemyPlace flame, HibashiEnemyState state)
     {
-        // DEC/BPL means timer zero deliberately becomes $FFFF and erupts immediately. A
-        // reset value N later produces N+1 inactive actor frames because zero is nonnegative.
-        state.InactiveTimer = state.InactiveTimer.Decrement().Remaining;
-        if (!EnemyMath.IsNegative16(state.InactiveTimer.RawValue))
+        // The wait lasts its whole duration: the update that takes it to zero erupts (#2340).
+        if (!state.InactiveTimer.StepEnds())
             return;
 
-        RoomEnemySlot hitbox = GetFollowingHibashiPart(graphics);
-        state.Function = HibashiEnemyFunction.Active;
-        state.ActivityFinished = false;
-        graphics.InstructionTimer = NativeCountdown.Start(1);
-        graphics.Timer = NativeCountdown.Start(0);
-        state.Program = AnimationProgramCursor<HibashiProgram>.Start(HibashiProgram.Graphics);
+        RoomEnemyPlace hitbox = state.Hitbox;
+        state.Action = HibashiAction.Active;
+        state.Playback = EnemyAnimationPlayback.Start(flame, HibashiAnimations.StartingWith(HibashiSegment.Flame));
 
-        // Property $0100 controls rendering only. Property $0400 controls admission to
-        // Samus/projectile/grapple collision. The bottom remains visually invisible for the
-        // entire eruption while becoming a live collision body here.
-        graphics.Properties = graphics.Properties.Without(EnemyProperties.Invisible);
-        hitbox.Properties = hitbox.Properties.Without(EnemyProperties.IgnoreSamusCollision);
+        // The flame shows, and its unseen hitbox part starts touching Samus, her shots and the grapple: the hitbox
+        // part stays unseen through the whole eruption.
+        flame.Presence = flame.Presence.Without(EnemyPresence.Hidden);
+        hitbox.Contact = hitbox.Contact.Without(EnemyContact.IgnoresSamus);
     }
 
-    /// <summary>Ports <c>Function_Hibashi_Active</c> at <c>$A6:9062</c>.</summary>
-    private static void RunHibashiActive(RoomEnemySlot graphics, HibashiEnemyState state)
+    /// <summary>
+    /// Rests the flame whose eruption has finished, which hid it: its wait restarts at its placement's inactive time and the
+    /// update it runs out on (#2340).
+    /// </summary>
+    private static void RestHibashi(HibashiFlameSpawnSettings hibashiFlameSpawnSettings, HibashiEnemyState state)
     {
-        if (!state.ActivityFinished)
-            return;
-
-        state.InactiveTimer = state.InactiveTimerReset;
-        graphics.Properties = graphics.Properties.With(EnemyProperties.Invisible);
-        state.Function = HibashiEnemyFunction.Inactive;
+        state.InactiveTimer = UpdateCountdown.For(hibashiFlameSpawnSettings.InactiveTime + EnemyWaitDefinitions.RunOutUpdate);
+        state.Action = HibashiAction.Inactive;
     }
 
-    /// <summary>Ports instruction <c>$A6:8DAF</c>.</summary>
+    /// <summary>Animation cue: plays the eruption sound.</summary>
     private void PlayHibashiEruptionSound()
     {
         // Each geyser queues its own sound; two erupting in one frame queue two.
-        _audio.QueueEnemySound(SoundEffectId.FromCartridge(SoundEffectLibrary.Library2,
-            HibashiDefinitions.EruptionSoundEffect), maximumQueued: 6);
+        _audio.QueueEnemySound(HibashiDefinitions.EruptionSoundEffect, priority: SoundRequestPriority.Normal);
     }
 
     /// <summary>
-    /// Ports activity instructions $A6:8E13-$8FBD. The 22 commands differ only by their
-    /// direct activity index; frame zero additionally restores the fixed eight-pixel X
-    /// radius.
+    /// Runs a rising cue: moves the collision part to the step's height above the spawn and gives it the step's
+    /// half-height, and the first step its half-width.
     /// </summary>
-    internal void ApplyHibashiActivityFrame(RoomEnemySlot graphics, int frameIndex)
+    private static void ApplyHibashiEruptionStep(HibashiEnemyState state, HibashiEruptionStep step)
     {
-        if ((uint)frameIndex >= 22)
-            throw new ArgumentOutOfRangeException(nameof(frameIndex));
-
-        HibashiEnemyState state = graphics.RequireSpeciesState<HibashiEnemyState>();
-        RoomEnemySlot hitbox = GetFollowingHibashiPart(graphics);
-        HibashiActivityDefinition frame = HibashiDefinitions.ActivityFrame(frameIndex);
-        hitbox.Position = hitbox.Position.WithWholeY(unchecked((ushort)(
-            state.SpawnHeight.Y - frame.YOffset)));
-        hitbox.Radius = hitbox.Radius.WithY(frame.YRadius);
-        if (frameIndex == 0)
-            hitbox.Radius = hitbox.Radius.WithX(8);
+        RoomEnemyPlace hitbox = state.Hitbox;
+        hitbox.Position = hitbox.Position.WithWholeY(state.SpawnY - step.YOffset);
+        hitbox.Radius = hitbox.Radius.WithY(step.YRadius);
+        if (step.Width == HibashiStepWidth.Restored)
+            hitbox.Radius = hitbox.Radius.WithX(HibashiDefinitions.RestoredHalfWidth);
     }
 
-    /// <summary>Ports finish-activity instruction <c>$A6:8FD1</c>.</summary>
-    private void FinishHibashiActivity(RoomEnemySlot graphics)
+    /// <summary>
+    /// Animation cue: finishes the eruption (#2439). The flame hides at its spawn height, its hitbox stops touching anything,
+    /// and it has finished: its next update rests it.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The flame is not erupting.</exception>
+    private static void FinishHibashiActivity(RoomEnemyPlace flame, HibashiEnemyState state)
     {
-        HibashiEnemyState state = graphics.RequireSpeciesState<HibashiEnemyState>();
-        RoomEnemySlot hitbox = GetFollowingHibashiPart(graphics);
+        RoomEnemyPlace hitbox = state.Hitbox;
 
-        state.ActivityFinished = true;
+        if (state.Action != HibashiAction.Active)
+            throw new InvalidOperationException($"A Hibashi's eruption finished while it was {state.Action}.");
+        state.Action = HibashiAction.Finished;
         hitbox.Radius = new(0, 0);
-        graphics.Position = graphics.Position.WithWholeY(state.SpawnHeight.Y);
-        graphics.Properties = graphics.Properties.With(EnemyProperties.Invisible);
-        hitbox.Properties = hitbox.Properties.With(EnemyProperties.IgnoreSamusCollision);
+        flame.Position = flame.Position.WithWholeY(state.SpawnY);
+        flame.Presence = flame.Presence.With(EnemyPresence.Hidden);
+        hitbox.Contact = hitbox.Contact.With(EnemyContact.IgnoresSamus);
     }
 
-    /// <summary>
-    /// Resolves the native <c>Enemy[1]</c> operand. Retail populations always pair part zero
-    /// with a following part-one record; reject only states that cannot represent that read.
-    /// </summary>
-    private RoomEnemySlot GetFollowingHibashiPart(RoomEnemySlot graphics)
-    {
-        if (graphics.SlotIndex >= EnemySlotTable.MaximumEnemyCount - 1)
-            throw new InvalidDataException("Hibashi graphics part has no following enemy slot.");
-        return _slotTable.Slots[graphics.SlotIndex + 1];
-    }
+    /// <summary>Runs the flame's main AI.</summary>
+    internal static void RunHibashiMainAi(HibashiFlameSpawnSettings hibashiFlameSpawnSettings, RoomEnemyPlace place, HibashiEnemyState hibashiEnemyState) =>
+        RunHibashiMain(hibashiFlameSpawnSettings, place, hibashiEnemyState);
 
-    /// <summary>Ports Hibashi's main AI.</summary>
-    internal void RunHibashiMainAi(RoomEnemySlot slot, IEnemyAiFrame _)
-    {
-        RunHibashiMain(slot, slot.RequireSpeciesState<HibashiEnemyState>());
-    }
+    /// <summary>Advances the collision part's hitbox hold.</summary>
+    internal static void AdvanceHibashiCollisionPartTypedAnimation(RoomEnemyPlace place, HibashiCollisionPartState hibashiCollisionPartState) =>
+        EnemyAnimationPlayback.Advance(place, hibashiCollisionPartState, HibashiAnimations.Segments,
+            static (HibashiCollisionPartState state) => state.Playback, static (state, playback) => state.Playback = playback,
+            static (_, cue) => throw new InvalidOperationException($"The Hibashi collision part's animation raised {cue}."));
 
-    /// <summary>Advances Hibashi's typed animation.</summary>
-    internal void AdvanceHibashiTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
-        EnemyProgramAnimation.Advance(slot, HibashiAnimations.Programs, HibashiFrameDefinitions.ShownFrames.Of,
-            static (HibashiEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor,
-            (state, cue, _) => ApplyHibashiCue(slot, cue));
+    /// <summary>Advances the flame's eruption animation.</summary>
+    internal void AdvanceHibashiTypedAnimation(RoomEnemyPlace place, HibashiEnemyState hibashiEnemyState) =>
+        EnemyAnimationPlayback.Advance(place, hibashiEnemyState, HibashiAnimations.Segments,
+            static (HibashiEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback,
+            (state, cue) =>
+            {
+                ApplyHibashiCue(place, hibashiEnemyState, cue);
+                return null;
+            });
 }

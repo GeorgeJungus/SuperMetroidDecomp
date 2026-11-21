@@ -1,5 +1,6 @@
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Core.Rooms.LevelData;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
@@ -15,6 +16,9 @@ using SuperMetroid.Core.Progression;
 /// <summary>Checks beam lifetime under controlled camera movement against native deletion bounds.</summary>
 internal static class HeroShotsVerification
 {
+    /// <summary>A plain solid block: the wall each shot hits.</summary>
+    private static readonly RoomTerrainBlock Solid = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.SolidBlock);
+
     /// <summary>Checks horizontal and vertical shots at, inside, and beyond camera edges, optionally against a native trace.</summary>
     /// <remarks>The controlled camera is an independent input to the real projectile owner; the check isolates shot lifetime and collision from Samus camera tracking.</remarks>
     internal static void VerifyHeroShotCameraLifetime(string? nativeTrace = null)
@@ -29,17 +33,17 @@ internal static class HeroShotsVerification
         {
             bool followShot = cameraMode != 0;
             var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-            var blocks = new ushort[64 * 16];
-            for (int row = 0; row < 16; row++) blocks[vertical ? 16 * 16 + row : row * 64 + 32] = 0x8000;
-            var room = CreateRoom(vertical ? new(16, 64) : new(64, 16), blocks, new byte[blocks.Length]);
-            var samus = new SamusState { Pose = vertical ? SamusPoseId.StandingAimUpRightPose : SamusPoseId.FacingRightNormalPose, Position = FixedPosition<RoomPixels>.FromWhole(new(128, (ushort)(vertical ? 640 : 128))) };
+            var blocks = new RoomTerrainBlock[64 * 16];
+            for (int row = 0; row < 16; row++) blocks[vertical ? 16 * 16 + row : row * 64 + 32] = Solid;
+            var room = CreateRoom(vertical ? new(16, 64) : new(64, 16), blocks, new RoomBlockBehavior[blocks.Length]);
+            var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Pose = vertical ? SamusPoseId.StandingAimUpRightPose : SamusPoseId.FacingRightNormalPose, Position = FixedPosition<RoomPixels>.FromWhole(new(128, (ushort)(vertical ? 640 : 128))) };
             var projectiles = CreateProjectileFixture();
             var shared = CreateBombFixture();
             int deletedFrame = -1, impactFrame = -1;
             for (int frame = 0; frame < 120; frame++)
             {
-                SnesButton input = frame == 0 ? SnesButton.X : 0;
-                var shot = projectiles.Slots[0];
+                GameplayAction input = frame == 0 ? GameplayAction.Shoot : 0;
+                var shot = projectiles.Shots[0];
                 ushort cameraX = !vertical && followShot && shot.IsActive
                     ? (ushort)Math.Max(0, shot.Position.X.Whole - 128) : (ushort)0;
                 ushort cameraY = vertical ? (ushort)(followShot && shot.IsActive ? shot.Position.Y.Whole - 128 : 512) : (ushort)0;
@@ -50,31 +54,39 @@ internal static class HeroShotsVerification
                     // independently performs movement, collision and deletion.
                     if (vertical)
                     {
-                        uint next = unchecked((new SnesFixedPosition(shot.Position.Y.Whole, shot.Position.Y.Fraction).RawValue)
-                            + (uint)((short)(shot.Velocity.Y.SignedRawValue - 16) * 256));
-                        cameraY = unchecked((ushort)(SnesSixteenSixteen.WholeOf(next) + (cameraMode == 2 ? 64u : 65u)));
+                        uint next = unchecked(SixteenSixteenWords.Compose(shot.Position.Y.Whole, shot.Position.Y.Fraction)
+                            + (uint)((short)(shot.Velocity.Y.InTwoHundredFiftySixthsOfPixel - 16) * 256));
+                        cameraY = unchecked((ushort)(SixteenSixteenWords.WholeOf(next) + (cameraMode == 2 ? 64u : 65u)));
                     }
                     else
                     {
-                        uint next = unchecked((new SnesFixedPosition(shot.Position.X.Whole, shot.Position.X.Fraction).RawValue)
-                            + (uint)((short)(shot.Velocity.X.SignedRawValue + 16) * 256));
-                        cameraX = unchecked((ushort)(SnesSixteenSixteen.WholeOf(next) - (cameraMode == 2 ? 319u : 320u)));
+                        uint next = unchecked(SixteenSixteenWords.Compose(shot.Position.X.Whole, shot.Position.X.Fraction)
+                            + (uint)((short)(shot.Velocity.X.InTwoHundredFiftySixthsOfPixel + 16) * 256));
+                        cameraX = unchecked((ushort)(SixteenSixteenWords.WholeOf(next) - (cameraMode == 2 ? 319u : 320u)));
                     }
                 }
-                shared.StepFrame(new SamusTerrain { Level = room }, samus, input, input);
+                shared.StepFrame(new SamusTerrain { Level = room, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, samus, input, input);
                 SamusProjectileSlotObservation beforeStep = projectiles.ObserveSlots();
-                projectiles.StepFrame(new SamusTerrain { Level = room }, samus, new ProjectileButtonInput { ControllerInput = input, ControllerNewInput = input }, new(cameraX, cameraY), shared);
+                projectiles.StepFrame(new SamusTerrain { Level = room, RoomObjects = SamusRoomObjectFixtures.Uninstalled }, samus, new ProjectileButtonInput { ControllerInput = input, ControllerNewInput = input, ControllerPreviousNewInput = GameplayAction.None }, new(cameraX, cameraY), shared, new SharedGameState(new SharedRandom()));
+                // A shot fired this pass is a new projectile in the place.
+                shot = projectiles.Shots[0];
                 if (native is not null)
                 {
+                    ushort[] expected = native[new HeroShotsNative(vertical ? 1 : 0, cameraMode, frame)];
+                    // The recorded type word is compared as the projectile it decodes to: the column agrees when the
+                    // shot is that projectile.
+                    const int TypeColumn = 8;
+                    ushort type = SuperMetroid.AssetExtraction.Samus.SamusProjectileWordCodec.DecodeType(expected[TypeColumn]) == shot.RecordedType
+                        ? expected[TypeColumn] : unchecked((ushort)~expected[TypeColumn]);
                     ushort[] actual = [cameraX, cameraY, shot.Position.X.Whole, shot.Position.X.Fraction,
-                        shot.Position.Y.Whole, shot.Position.Y.Fraction, unchecked((ushort)shot.Velocity.X.SignedRawValue),
-                        unchecked((ushort)shot.Velocity.Y.SignedRawValue), shot.PackedType.Raw, checked((ushort)shot.InstructionPointer)];
-                    AssertTrue(actual.SequenceEqual(native[new HeroShotsNative(vertical ? 1 : 0, cameraMode, frame)]),
+                        shot.Position.Y.Whole, shot.Position.Y.Fraction, unchecked((ushort)shot.Velocity.X.InTwoHundredFiftySixthsOfPixel),
+                        unchecked((ushort)shot.Velocity.Y.InTwoHundredFiftySixthsOfPixel), type, checked((ushort)shot.InstructionPointer)];
+                    AssertTrue(actual.SequenceEqual(expected),
                         $"Native Hero trace vertical={vertical}, camera={cameraMode}, frame={frame}: actual {string.Join(',', actual.Select(x => x.ToString("X4")))}");
                     comparedFrames++;
                 }
                 if (frame == 0) AssertEqual(0, beforeStep.FiredSlot(projectiles), "Hero fixture fires through normal input dispatch");
-                if (shot.PackedType.Family == SamusProjectileFamily.BeamExplosion)
+                if (shot.RecordedType.Family == SamusProjectileFamily.BeamExplosion)
                 {
                     impactFrame = frame;
                     AssertTrue(vertical ? shot.Position.Y.Whole is >= 248 and <= 288 : shot.Position.X.Whole is >= 496 and <= 520,

@@ -1,179 +1,127 @@
-using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Samus.Projectiles;
-using SuperMetroid.Core.Samus.Drawing;
-using SuperMetroid.Core.Samus;
+using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Samus.Grapple;
 
 namespace SuperMetroid.Core.Enemies.Grapple;
 
-/// <summary>The Grapple species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>The grapple beam's hold on enemies: the enemy its end catches and what a caught enemy does.</summary>
+[RoomLifetime]
 internal sealed class GrappleBehavior : IGrappleTargets
 {
-    /// <summary>Provides interactive enemy order and wrapped main-AI dispatch.</summary>
-    private readonly IEnemyDispatch _dispatch;
-    /// <summary>Guards endpoint checks until a room is loaded.</summary>
-    private readonly EnemyRoomBinding _room;
-    /// <summary>Resolves native enemy indexes to physical slots.</summary>
-    private readonly EnemySlotTable _slotTable;
+    /// <summary>Provides the interactive enemies in order and runs their main AI under the grapple's frame.</summary>
+    private readonly IEnemyLifecycle _lifecycle;
     /// <summary>Starts the full generic death and drop sequence for grapple-killed enemies.</summary>
     private readonly EnemyDeathsAndDrops _deathsAndDrops;
 
-    /// <summary>Binds enemy ordering, room state, physical slots, and death handling.</summary>
-    internal GrappleBehavior(IEnemyDispatch dispatch, EnemyRoomBinding room, EnemySlotTable slotTable, EnemyDeathsAndDrops deathsAndDrops)
+    /// <summary>Binds enemy ordering and death handling.</summary>
+    internal GrappleBehavior(IEnemyLifecycle lifecycle, EnemyDeathsAndDrops deathsAndDrops)
     {
-        _dispatch = dispatch;
-        _room = room;
-        _slotTable = slotTable;
+        _lifecycle = lifecycle;
         _deathsAndDrops = deathsAndDrops;
     }
 
     /// <summary>
-    /// Ports <c>EnemyGrappleBeamCollisionDetection</c> at $A0:9E9A. Extended hitboxes are
-    /// intentionally ignored: the original compares the endpoint with each ordinary radius
-    /// plus an eight-pixel beam-point radius and selects the first interactive slot.
+    /// Resolves the grapple beam's endpoint against enemies. Extended hitboxes are
+    /// intentionally ignored: the beam compares the endpoint with each ordinary radius
+    /// plus the beam point's radius and selects the first interactive place; none when the endpoint catches no enemy.
     /// </summary>
-    public GrappleEnemyCollision ResolveGrappleEndpoint(Position16<RoomPixels> endpoint)
+    public GrappleEnemyCollision? ResolveGrappleEndpoint(Position16<RoomPixels> endpoint)
     {
-        _room.EnsureLoaded();
-        foreach (int nativeIndex in _dispatch.InteractiveEnemyIndexes)
+        foreach (RoomEnemyOccupant grappled in _lifecycle.InteractiveEnemies)
         {
-            RoomEnemySlot enemy = _slotTable.SlotFromNativeIndex(nativeIndex);
-            if (!enemy.InvincibilityTimer.IsZero)
+            RoomEnemyPlace enemy = grappled.Place;
+            if (enemy.Invincibility.IsRunning)
                 continue;
 
-            int xDistance = Math.Abs(unchecked((short)(enemy.Position.X.Whole - endpoint.X)));
-            int yDistance = Math.Abs(unchecked((short)(enemy.Position.Y.Whole - endpoint.Y)));
-            if (xDistance >= enemy.Radius.X + 8 || yDistance >= enemy.Radius.Y + 8)
+            // The endpoint tested lies in the room's grid, but an interactive enemy need not: a fly that has climbed through
+            // the ceiling or a Bull braking past Samus can lie above or left of the room's origin, and the beam measures its
+            // distance to one the short way, as DistanceAcrossRoomEdge.Between gives it.
+            int xDistance = DistanceAcrossRoomEdge.Between(enemy.Position.X.Whole, endpoint.X);
+            int yDistance = DistanceAcrossRoomEdge.Between(enemy.Position.Y.Whole, endpoint.Y);
+            if (xDistance >= enemy.Radius.X + GrappleTargetDefinitions.BeamPointRadius || yDistance >= enemy.Radius.Y + GrappleTargetDefinitions.BeamPointRadius)
                 continue;
 
-            // The collision routine stores exactly one, rather than ORing it into an old
-            // hurt/frozen handler. The next EnemyMain pass therefore dispatches grapple AI.
+            // Grappling replaces any hurt or frozen state the enemy had, so its next update runs its grappled
+            // reaction.
             enemy.AiStates = EnemyAiStates.Grappled;
-            GrappleEnemyReaction reaction = enemy.Definition.GrappleAiPointer switch
-            {
-                GrappleAiRoutine.NoInteraction => GrappleEnemyReaction.None,
-                GrappleAiRoutine.Attach => GrappleEnemyReaction.Attach,
-                GrappleAiRoutine.Kill => GrappleEnemyReaction.Kill,
-                GrappleAiRoutine.Cancel => GrappleEnemyReaction.Cancel,
-                GrappleAiRoutine.AttachWithoutInvincibility =>
-                    GrappleEnemyReaction.AttachWithoutInvincibility,
-                GrappleAiRoutine.AttachAndParalyze => GrappleEnemyReaction.AttachAndParalyze,
-                GrappleAiRoutine.HurtSamus => GrappleEnemyReaction.HurtSamus,
-                GrappleAiRoutine.None or GrappleAiRoutine.ElevatorMainAi or _ => throw new InvalidDataException(
-                    $"Enemy ${(int)enemy.EnemyDefinitionPointer:X4} grapple AI " +
-                    $"${enemy.Definition.Bank:X2}:{(int)enemy.Definition.GrappleAiPointer:X4} " +
-                    "is not one of the translated common reactions."),
-            };
+            GrappleEnemyReaction reaction = grappled.Definition.GrappleResponse;
+            if (reaction == GrappleEnemyReaction.Unreactive)
+                throw new InvalidDataException($"Enemy {grappled.DefinitionId} has no reaction to the grapple beam.");
             return new GrappleEnemyCollision(
                 reaction,
                 enemy.Position.Whole,
-                enemy.Definition.Damage);
+                grappled.Definition.Damage);
         }
 
-        return default;
+        return null;
     }
 
     /// <summary>
-    /// Executes the common grapple AI selected by handler bit zero. Returning true tells the
-    /// ordinary scheduler that this call replaced main AI for the current enemy frame.
+    /// Moves the enemy the grapple beam holds, as the grappled state selects. Returning true tells the
+    /// ordinary scheduler that this update replaced main AI for the current enemy frame.
     /// </summary>
-    internal bool RunCommonGrappleAi(RoomEnemySlot enemy, IEnemyAiFrame frame)
+    internal bool RunCommonGrappleAi(RoomEnemyOccupant grappled, IEnemyAiFrame frame)
     {
-        if ((enemy.AiStates & EnemyAiStates.Grappled) == 0)
+        RoomEnemyPlace enemy = Ensure.NotNull(grappled).Place;
+        if (!enemy.IsGrappled)
             return false;
 
-        switch (enemy.Definition.GrappleAiPointer)
+        switch (grappled.Definition.GrappleResponse)
         {
-            case GrappleAiRoutine.NoInteraction:
+            case GrappleEnemyReaction.None:
                 enemy.AiStates = EnemyAiStates.None;
-                enemy.InvincibilityTimer = NativeCountdown.Start(0);
-                enemy.FrozenTimer = NativeCountdown.Start(0);
-                enemy.ShakeTimer = NativeCountdown.Start(0);
+                enemy.Invincibility.End();
+                enemy.Freeze.End();
+                enemy.Shake.End();
                 return true;
 
-            case GrappleAiRoutine.Attach:
-                if (!enemy.FrozenTimer.IsZero)
+            case GrappleEnemyReaction.Attach:
+                if (enemy.Freeze.IsRunning)
                 {
                     enemy.AiStates = EnemyAiStates.Frozen;
                 }
                 else
                 {
-                    enemy.FlashTimer = NativeCountdown.Start(enemy.HurtFlashFrames);
+                    enemy.HurtFlash.Restart(enemy.HurtFlashFrames);
                     enemy.AiStates = EnemyAiStates.None;
                 }
                 return true;
 
-            case GrappleAiRoutine.Kill:
-                // $A0:9FC4 always selects explosion variant zero. The shared death
-                // routine preserves the actor's position/drop identity and any respawn
-                // marker; directly deleting the enemy loses the complete visual tail.
-                _deathsAndDrops.StartGenericEnemyDeath(enemy, deathAnimation: 0);
+            case GrappleEnemyReaction.Kill:
+                // A grapple kill always ends in the small explosion. The shared death keeps the enemy's position, its drop
+                // and any respawn marker; deleting the enemy outright would skip the explosion.
+                _deathsAndDrops.StartGenericEnemyDeath(grappled, EnemyDeathExplosion.Small, frame.Samus);
                 enemy.AiStates = EnemyAiStates.None;
                 return true;
 
-            case GrappleAiRoutine.Cancel:
-            case GrappleAiRoutine.HurtSamus:
+            case GrappleEnemyReaction.Cancel:
+            case GrappleEnemyReaction.HurtSamus:
                 enemy.AiStates = EnemyAiStates.Frozen;
                 return true;
 
-            case GrappleAiRoutine.AttachWithoutInvincibility:
-                if (!enemy.FrozenTimer.IsZero)
+            case GrappleEnemyReaction.AttachWithoutInvincibility:
+                if (enemy.Freeze.IsRunning)
                 {
                     enemy.AiStates = EnemyAiStates.Frozen;
                     return true;
                 }
 
-                // This common wrapper is Powamp's crucial distinction: it invokes the
-                // enemy's normal main function while bit zero remains observable, then
-                // clears that bit after the actor has moved its grapple anchor.
-                _dispatch.RunMainAi(enemy, new GrappleWrappedAiFrame(frame));
+                // This shared grapple step is Powamp's crucial distinction: it invokes the enemy's normal main behaviour, with
+                // the whole frame it would otherwise see, while the grappled state remains observable, then clears that
+                // state after the actor has moved its grapple anchor.
+                _lifecycle.RunMainAi(enemy, frame);
                 enemy.AiStates = EnemyAiStates.None;
                 return true;
 
-            case GrappleAiRoutine.AttachAndParalyze:
-                enemy.FlashTimer = NativeCountdown.Start(enemy.HurtFlashFrames);
+            case GrappleEnemyReaction.AttachAndParalyze:
+                enemy.HurtFlash.Restart(enemy.HurtFlashFrames);
                 enemy.AiStates = EnemyAiStates.None;
-                enemy.ExtraProperties = enemy.ExtraProperties.WithUntranslatedBits(
-                    EnemyExtraPropertyRawBits.GrappleParalyzeBit0001, "grapple attach-and-paralyze");
                 return true;
 
-            case GrappleAiRoutine.None:
-            case GrappleAiRoutine.ElevatorMainAi:
+            case GrappleEnemyReaction.Unreactive:
+                throw new InvalidDataException($"Enemy {enemy.Occupant?.DefinitionId} has no reaction to the grapple beam.");
             default:
                 throw new InvalidDataException(
-                    $"Enemy ${(int)enemy.EnemyDefinitionPointer:X4} grapple AI " +
-                    $"${enemy.Definition.Bank:X2}:{(int)enemy.Definition.GrappleAiPointer:X4} is not translated.");
+                    $"Enemy {enemy.Occupant?.DefinitionId} has no response to grapple reaction {grappled.Definition.GrappleResponse}.");
         }
-    }
-
-    /// <summary>
-    /// The frame the common grapple wrapper hands to main AI: the enemy's own camera, Samus,
-    /// input and room, but no Samus projectiles, Mode 7 transform, shared bombs or VRAM queue,
-    /// exactly as the wrapper's main-AI call has always received them (#633).
-    /// </summary>
-    internal sealed class GrappleWrappedAiFrame(IEnemyAiFrame frame) : IEnemyAiFrame
-    {
-        /// <summary>Camera inherited from the current enemy update.</summary>
-        public Position16<RoomPixels> Camera => frame.Camera;
-        /// <summary>Samus state visible to the wrapped main AI.</summary>
-        public SamusState? Samus => frame.Samus;
-        /// <summary>New input edges inherited from the current update.</summary>
-        public SnesButton NewlyPressedControllerInput => frame.NewlyPressedControllerInput;
-        /// <summary>Held controller word inherited from the current update.</summary>
-        public SnesButton ControllerInput => frame.ControllerInput;
-        /// <summary>Current room collision data visible to wrapped main AI.</summary>
-        public RoomLevelData? Level => frame.Level;
-        /// <summary>Unavailable projectile service in the common grapple wrapper.</summary>
-        public SamusProjectileSystem? SamusProjectiles => null;
-        /// <summary>Unavailable Mode 7 transform in the common grapple wrapper.</summary>
-        public SamusMode7Transform? Mode7Transform => null;
-        /// <summary>Unavailable shared bomb service in the common grapple wrapper.</summary>
-        public SamusBombProjectileSystem? SharedProjectiles => null;
-        /// <summary>Unavailable VRAM queue in the common grapple wrapper.</summary>
-        public VramWriteQueue? VramWriteQueue => null;
-
-        /// <inheritdoc/>
-        public FrameCounters Clock => frame.Clock;
     }
 }

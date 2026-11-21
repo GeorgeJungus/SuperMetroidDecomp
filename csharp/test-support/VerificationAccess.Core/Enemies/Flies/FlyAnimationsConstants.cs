@@ -1,5 +1,6 @@
 ﻿using SuperMetroid.Core.Enemies.Flies.Artwork;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Flies;
 
@@ -7,8 +8,8 @@ namespace SuperMetroid.Core.Enemies.Flies;
 internal static class FlyAnimationsConstants
 {
     /// <summary>The spritemaps <paramref name="programs"/> show, in authored order with repeats.</summary>
-    internal static IEnumerable<ushort> Spritemaps(params FlyProgram[] programs) =>
-        programs.SelectMany(program => FlyAnimations.Programs.Steps(program))
-            .OfType<AnimationProgramStep<FlyProgram, FlyFrame, NoAnimationCue>.ShowStep>()
-            .Select(step => FlyFrameToolingDefinitions.Spritemap(step.Frame));
+    internal static IEnumerable<ushort> Spritemaps(params FlySegment[] programs) =>
+        programs.SelectMany(program => FlyAnimations.Segments.Beats(program))
+            .OfType<AnimationBeat<EnemyFrameId, NoAnimationCue>.Frame>()
+            .Select(frame => FlyFrameToolingDefinitions.Spritemap(frame.Shown));
 }

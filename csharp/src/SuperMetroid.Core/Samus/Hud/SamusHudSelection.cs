@@ -3,74 +3,64 @@ using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Samus.Hud;
 
-/// <summary>One frame of HandleSwitchingHudSelection ($90:C4B5): HUD item cycling and availability.</summary>
-internal sealed class SamusHudSelection
+/// <summary>One frame of HUD selection switching: HUD item cycling and availability.</summary>
+internal static class SamusHudSelection
 {
     /// <summary>
-    /// Selection stability: one on a selection change, then two after the selection remains stable for another
-    /// frame, where it saturates; zero before the first update. The arm-cannon cover animation uses this
-    /// two-frame gate.
-    /// </summary>
-    public int HudItemChangedThisFrame { get; set; }
-
-    /// <summary>
-    /// Ports <c>HandleSwitchingHudSelection</c> at <c>$90:C4E7</c> for the retail default
-    /// item-switch and item-cancel bindings.
+    /// Switches the HUD selection on the item-select and item-cancel actions.
     /// </summary>
     /// <remarks>
-    /// The selected item is a six-entry index, not a bit field: zero is beams/nothing,
-    /// one missiles, two Super Missiles, three Power Bombs, four Grapple, and five X-ray.
-    /// A new Select edge advances through that ring, calling each cartridge handler to
-    /// skip unavailable ammo/equipment. Y cancels to zero. Holding Y while pressing Select
-    /// records the chosen item for native auto-cancel behavior.
+    /// The selected item is one of the six HUD items, not a set of them. A newly pressed item selection advances through the
+    /// selection ring (the beam, Missiles, Super Missiles, Power Bombs, the Grapple Beam and the X-ray Scope),
+    /// skipping ammunition Samus has run out of and equipment she has not equipped. Item cancel returns to the beam.
+    /// Holding item cancel while pressing item selection records the chosen item for auto-cancel.
     /// </remarks>
-    /// <returns>Whether an item's switched-to handler ran.</returns>
-    public HudSelectionOutcome HandleHudSelection(SamusState samus, 
-        SnesButton controllerInput,
-        SnesButton controllerNewInput,
-        SnesButton itemSwitchButton = SnesButton.Select,
-        SnesButton itemCancelButton = SnesButton.Y)
+    /// <returns>Whether a cancel or select edge took effect on the now-selected item.</returns>
+    public static HudSelectionOutcome HandleHudSelection(SamusState samus,
+        GameplayAction controllerInput,
+        GameplayAction controllerNewInput)
     {
-        HudItem previousSelection = samus.SelectedHudItem;
-        SnesButton switchMask = itemSwitchButton;
-        SnesButton cancelMask = itemCancelButton;
-        bool itemHandlerAccepted = (controllerNewInput & (cancelMask | switchMask)) != 0;
+        const GameplayAction switchMask = GameplayAction.ItemSelect;
+        const GameplayAction cancelMask = GameplayAction.ItemCancel;
+        bool itemSelectionTookEffect = (controllerNewInput & (cancelMask | switchMask)) != GameplayAction.None;
 
-        if ((controllerNewInput & cancelMask) != 0)
+        if ((controllerNewInput & cancelMask) != GameplayAction.None)
         {
-            samus.AutoCancelHudItemIndex = HudItem.Beam;
-            samus.SelectedHudItem = HudItem.Beam;
+            samus.SelectBeam();
         }
-        else if ((controllerNewInput & switchMask) != 0)
+        else if ((controllerNewInput & switchMask) != GameplayAction.None)
         {
-            // `$90:C51D-$C53A` wraps after X-ray and repeatedly invokes the selected
-            // handler while it returns carry set. The loop always terminates because
-            // entry zero is the unconditional Nothing handler.
+            // The selection ring wraps after X-ray and keeps advancing while the selected
+            // item is unavailable. The loop always terminates because the first item,
+            // the beam, is always available.
             do
             {
                 samus.SelectedHudItem = HudItems.Next(samus.SelectedHudItem);
             }
             while (!IsHudItemAvailable(samus, samus.SelectedHudItem));
 
-            samus.AutoCancelHudItemIndex = (controllerInput & cancelMask) != 0
+            // Selecting the beams chooses nothing for auto-cancel, as no item chosen without Item Cancel held does.
+            samus.AutoCancelledItem = (controllerInput & cancelMask) != GameplayAction.None && samus.SelectedHudItem != HudItem.Beam
                 ? samus.SelectedHudItem
-                : HudItem.Beam;
+                : null;
         }
-
-        if (samus.SelectedHudItem != previousSelection)
-        {
-            HudItemChangedThisFrame = 1;
-        }
-        else
-        {
-            // Native saturates this word at two; it is a short stabilization counter,
-            // never a general elapsed-time counter.
-            HudItemChangedThisFrame = Math.Min(HudItemChangedThisFrame + 1, 2);
-        }
-        return new HudSelectionOutcome(itemHandlerAccepted);
+        return new HudSelectionOutcome(itemSelectionTookEffect);
     }
 
-    /// <summary>Applies the native switched-to handlers' ammo and equipment admission rules.</summary>
+    /// <summary>
+    /// Ends the use of an item chosen for auto-cancel (Select pressed while Item Cancel is held): the HUD returns to the
+    /// beams and the auto-cancel is spent; an item chosen without Item Cancel held stays selected. The grapple's
+    /// cancellation, drop, wall jump and release from a swing do this as the grapple ends, and X-ray as its beam ends.
+    /// </summary>
+    /// <param name="samus">Samus, whose selection and auto-cancel the use ends.</param>
+    internal static void ReturnAutoCancelledItem(SamusState samus)
+    {
+        if (samus.AutoCancelledItem is null)
+            return;
+        samus.SelectBeam();
+    }
+
+    /// <summary>Whether Samus can select <paramref name="item"/>: the ammunition she has left and the equipment she has equipped.</summary>
     private static bool IsHudItemAvailable(SamusState samus, HudItem item) => item switch
     {
         HudItem.Beam => true,
@@ -80,6 +70,6 @@ internal sealed class SamusHudSelection
         HudItem.Grapple => samus.EquippedItems.HasAny(SamusEquipmentFlags.GrappleBeam),
         HudItem.XRay => samus.EquippedItems.HasAny(SamusEquipmentFlags.XrayScope),
         _ => throw new InvalidDataException(
-            $"HUD item {(ushort)item} escaped the cartridge's six-entry switch table."),
+            $"HUD item {item} is not one of the six HUD items."),
     };
 }

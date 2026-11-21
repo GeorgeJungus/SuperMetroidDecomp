@@ -1,56 +1,63 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.TestSupport.MovieReplay;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Areas.Ceres;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Areas.Ceres;
 
 using SuperMetroid.Verification.Harness;
-using SuperMetroid.Verification.Enemies;
 using SuperMetroid.Core.World;
 
 /// <summary>Checks Ceres steam selector definitions against native words and actual enemy initialization.</summary>
 internal static class CeresSteamDefinitionsVerification
 {
     /// <summary>Checks all six instruction/function pairs while forbidding migrated selector reads in production.</summary>
-    internal static void VerifyCeresSteamDefinitions(SuperMetroidAddressSpace rom)
+    internal static void VerifyCeresSteamDefinitions(CartridgeImportAddressSpace rom)
     {
         const int instructionTable = 0xa6eff5;
         const int functionTable = 0xa6f001;
 
         var guarded = NewCeresSteamDefinitionReadGuard(rom);
-        for (int index = 0; index < 6; index++)
+        // The vents' ways in the order of the cartridge's tables, which a vent's first spawn parameter indexes.
+        CeresSteamVariant[] variants = [CeresSteamVariant.Up, CeresSteamVariant.Left, CeresSteamVariant.Down, CeresSteamVariant.Right, CeresSteamVariant.RotatingElevatorLeft, CeresSteamVariant.RotatingElevatorRight];
+        for (int index = 0; index < variants.Length; index++)
         {
-            var variant = (CeresSteamVariant)index;
+            CeresSteamVariant variant = variants[index];
             CeresSteamInitialization definition =
-                CeresSteamDefinitions.Initialization(variant);
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((instructionTable + index * 2)),
-                NativeEnemyProgramOracle.EntryOf(CeresSteamNativeListAddresses.Entries, definition.Program),
+                CeresSteamInitializations.Initialization(variant);
+            AssertEqual(rom.ReadCartridgeWord((instructionTable + index * 2)),
+                NativeEnemyAnimationOracle.EntryOf(CeresSteamNativeListAddresses.EntriesOf(definition.Way), CeresSteamSegment.Dormant),
                 $"Ceres steam {variant} instruction list");
-            AssertEqual((CeresSteamFunction)CartridgeImportSource.Require(rom).ReadCartridgeWord((functionTable + index * 2)),
-                definition.Function,
+            AssertEqual(CeresNativeWords.DecodeSteamAction(rom.ReadCartridgeWord(functionTable + index * 2), "native Ceres steam function"),
+                definition.Action,
                 $"Ceres steam {variant} function");
 
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
+            // The rotating-elevator vents ride the turn of the shaft they stand in, which only the shaft's room has (#2426).
+            var shaft = new CeresElevatorShaftRoomMainState(new RoomMainHandOvers().ShaftTurnToDebris);
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null),
+                shaftTurn: shaft);
             enemies.VerificationServices().NextRandom = () => 0x001f;
-            RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-            slot.SetSpawnParameter1((ushort)variant);
-            slot.Bind(EnemyDefinitionId.Steam, slot.Definition);
-            enemies.CeresSteamBehavior.InitializeCeresSteam(slot);
+            RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+            place.SetSpawnParameter1(EnemyDefinitionId.SteamVent, (ushort)index);
+            place.Bind(EnemyDefinitionId.SteamVent, place.KeptDefinition);
+            ((IEnemyInitialization)(place.Entity ?? throw new InvalidOperationException("The vent bound no entity."))).Initialize();
 
-            AssertEqual(AnimationProgramCursor<CeresSteamProgram>.Start(definition.Program), enemies.CeresSteamPrograms[slot.SlotIndex],
+            AssertEqual(new AnimationPlayback<CeresSteamSegment>(definition.Way.StartingAt[CeresSteamSegment.Dormant], AnimationPlace.StartOfAnimation), place.RequireSpeciesState<CeresSteamEnemyState>().Playback,
                 $"production Ceres steam {variant} program");
-            CeresSteamEnemyState steamState = slot.SpeciesState<CeresSteamEnemyState>()
+            CeresSteamEnemyState steamState = place.SpeciesState<CeresSteamEnemyState>()
                 ?? throw new InvalidOperationException("The initialized vent has no state.");
-            AssertEqual<CeresSteamFunction?>(definition.Function, steamState.Function,
-                $"production Ceres steam {variant} function");
-            AssertEqual(NativeCountdown.Start(0x0020), steamState.ActivationDelay,
-                $"production Ceres steam {variant} activation timer");
+            AssertEqual<CeresSteamMotion>(definition.Action == CeresSteamAction.ApplyRotatingElevatorOffset
+                    ? new CeresSteamMotion.RidesShaftTurn(shaft)
+                    : CeresSteamMotion.HoldsItsPlace.Instance,
+                steamState.Motion, $"production Ceres steam {variant} motion carries out its function");
+            AssertEqual(32, steamState.UpdatesToActivation,
+                $"production Ceres steam {variant} waits the drawn 32 updates, the one it appears on included");
         }
 
         AssertThrows<InvalidDataException>(
-            () => CeresSteamDefinitions.Initialization((CeresSteamVariant)6),
+            () => CeresSteamInitializations.Initialization((CeresSteamVariant)6),
             "Ceres steam variant past tables");
         Console.WriteLine(
             "Ceres steam definitions: twelve native words and all six production initialization paths pass with both selector tables forbidden.");

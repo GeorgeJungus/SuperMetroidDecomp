@@ -1,5 +1,7 @@
 
-namespace SuperMetroid.Core.Fx.PaletteFx;
+using SuperMetroid.AssetExtraction.Fx.PaletteFx;
+
+namespace SuperMetroid.Core.Fx.ColourEffects;
 
 /// <summary>Cartridge values of <see cref="UpperCrateriaEscapeRedFlashPaletteFxColorDefinitions"/> that only verification reads.</summary>
 internal static class UpperCrateriaEscapeRedFlashPaletteFxColorDefinitionsConstants
@@ -17,10 +19,8 @@ internal static class UpperCrateriaEscapeRedFlashPaletteFxColorDefinitionsConsta
         /// <inheritdoc cref="UpperCrateriaEscapeRedFlashPaletteFxColorDefinitionsConstants.DefinitionPointer"/>
         internal static ushort DefinitionPointer => UpperCrateriaEscapeRedFlashPaletteFxColorDefinitionsConstants.DefinitionPointer;
     }
-    /// <summary>The first CGRAM destination byte for upper Crateria's red flash.</summary>
-    public const ushort ColorByteIndex = 0x0082;
     /// <summary>Colour <paramref name="color"/> of record <paramref name="frame"/>.</summary>
-    public static PaletteFxColorKey Color(int frame, int color) => UpperCrateriaEscapeRedFlashPaletteFxColorDefinitions.Rows.Color(frame, color);
+    public static PaletteFxColorKey Color(int frame, int color) => UpperCrateriaEscapeRedFlashPaletteFxColorDefinitions.ColorFrames.Color(frame, color);
     /// <summary>The loop contains fourteen timed records.</summary>
-    public static int FrameCount => UpperCrateriaEscapeRedFlashPaletteFxColorDefinitions.Rows.FrameCount;
+    public static int FrameCount => UpperCrateriaEscapeRedFlashPaletteFxColorDefinitions.ColorFrames.FrameCount;
 }

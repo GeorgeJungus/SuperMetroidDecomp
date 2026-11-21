@@ -1,16 +1,14 @@
+﻿using SuperMetroid.AssetExtraction.Hud;
 
 namespace SuperMetroid.Core.Hud;
 
-/// <summary>Cartridge values of <see cref="HudState"/> that only verification reads.</summary>
+/// <summary>Cartridge values and helpers of <see cref="HudState"/> that only verification reads.</summary>
 internal static class HudStateConstants
 {
-    /// <summary>$7E:C608, native mutable HUD tilemap buffer.</summary>
-    public const int WorkRamAddress = 0x7ec608;
-
-    /// <summary>Exposes the native HUD tilemap buffer address to verification callers.</summary>
-    extension(HudState)
-    {
-        /// <inheritdoc cref="HudStateConstants.WorkRamAddress"/>
-        internal static int WorkRamAddress => HudStateConstants.WorkRamAddress;
-    }
+    /// <summary>Number of eight-pixel cells per HUD row.</summary>
+    public const int WidthInTiles = GameplayHudDocumentDefinitions.Columns;
+    /// <summary>Number of HUD rows the HUD's values are drawn over, excluding the preceding static row.</summary>
+    public const int MutableRowCount = GameplayHudDocumentDefinitions.DrawnRows;
+    /// <summary>Ninety-six cells in the three rows the HUD's values are drawn over.</summary>
+    public const int MutableTileCount = WidthInTiles * MutableRowCount;
 }

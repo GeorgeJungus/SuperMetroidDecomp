@@ -2,20 +2,22 @@ using SuperMetroid.Tooling;
 using static SuperMetroid.Verification.Harness.RepositoryInputsVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using System.Text.Json.Nodes;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Hud;
-using SuperMetroid.Core.Hud.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.Hud;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
+using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction;
 namespace SuperMetroid.Verification.Runtime;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Rooms;
 
-/// <summary>Checks extracted message-title text against native tilemaps and live presentation rebinding.</summary>
+/// <summary>Checks extracted message-title text against native tilemaps.</summary>
 internal static class GameplayMessageTitlesVerification
 {
-    /// <summary>Compares installed title rows to cartridge words, then exercises a live UTF-8 edit and restore.</summary>
+    /// <summary>Compares installed title rows to cartridge words and checks glyph rejection.</summary>
     internal static void VerifyGameplayMessageTitles(string romPath)
     {
         ISnesAddressSpace bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
@@ -23,65 +25,40 @@ internal static class GameplayMessageTitlesVerification
         GameplayMessageTitlePresentation stock = GameplayMessageTitlePresentation.Load(
             new MemoryStream(extracted, writable: false));
 
+        var stockMessages = new GameplayMessageArtwork(stock);
         int comparedWords = 0;
-        int width = GameplayMessageRomData.Layout.TilemapWidth;
+        int width = SuperMetroid.AssetExtraction.Hud.GameplayMessageTilemapDefinitions.TilemapWidth;
         foreach (GameplayMessageId id in GameplayMessageTitleDefinitions.MessageIds)
         {
-            var installed = new GameplayMessageBoxState();
-            installed.BindPresentation(stock);
-            installed.Begin(id, 0);
+            var installed = new GameplayMessageBoxState(new SaveChoiceInputCadence(), new MessageBoxPauses());
+            installed.Begin(id, 0, SuperMetroid.Core.Input.ControllerBindings.Default);
             // The title's content row is the cartridge's one-row tilemap named by the
             // message definition table; read it directly as the independent reference.
-            int definition = GameplayMessageRomData.Assets.DefinitionTable +
-                ((byte)id - 1) * GameplayMessageRomData.Layout.DefinitionBytes;
-            int content = GameplayMessageRomData.Assets.BankBase |
-                (SnesLittleEndian.Word(GameplayMessageTitlesRomByte(bus, definition + 4), GameplayMessageTitlesRomByte(bus, definition + 5)));
-            ReadOnlySpan<ushort> row = installed.Tilemap.Slice(width, width);
+            int definition = HudSourceDefinitions.Messages.DefinitionTable +
+                GameplayMessageNumbers.DefinitionEntry(id) * HudSourceDefinitions.Messages.DefinitionBytes;
+            int content = HudSourceDefinitions.Messages.BankBase |
+                (LittleEndianBytes.Word(GameplayMessageTitlesRomByte(bus, definition + 4), GameplayMessageTitlesRomByte(bus, definition + 5)));
+            ReadOnlySpan<BackgroundTile> row = installed.Tilemap(stockMessages).AsSpan(width, width);
             for (int column = 0; column < width; column++)
-                AssertEqual(SnesLittleEndian.Word(GameplayMessageTitlesRomByte(bus, content + column * 2), GameplayMessageTitlesRomByte(bus, content + column * 2 + 1)),
-                    row[column], $"installed UTF-8 gameplay title {id} column {column} matches the cartridge tilemap");
+                AssertEqual(LittleEndianBytes.Word(GameplayMessageTitlesRomByte(bus, content + column * 2), GameplayMessageTitlesRomByte(bus, content + column * 2 + 1)),
+                    row[column].PackedWord, $"installed UTF-8 gameplay title {id} column {column}, encoded through the codec, matches the cartridge tilemap");
             comparedWords += width;
         }
 
         JsonObject document = RequiredJson.Parse(extracted).AsObject();
         JsonObject energy = document.Required("titles").Required(GameplayMessageId.EnergyTank.ToString()).AsObject();
-        energy["text"] = "ENERGY TEST";
-        byte[] editedBytes = System.Text.Encoding.UTF8.GetBytes(document.ToJsonString(
-            ArtworkJson.Options));
-        GameplayMessageTitlePresentation edited = GameplayMessageTitlePresentation.Load(
-            new MemoryStream(editedBytes, writable: false));
-
-        var active = new GameplayMessageBoxState();
-        active.BindPresentation(stock);
-        active.Begin(GameplayMessageId.EnergyTank, 0);
-        active.Step(0);
-        GameplayMessageBoxPhase phase = active.Phase;
-        int radius = active.RadiusPixels;
-        ushort[] before = active.Tilemap.ToArray();
-        active.BindPresentation(edited);
-        AssertEqual(phase, active.Phase, "message-title content rebind preserves coroutine phase");
-        AssertEqual(radius, active.RadiusPixels, "message-title content rebind preserves window radius");
-        AssertTrue(!before.SequenceEqual(active.Tilemap),
-            "UTF-8 title edit reaches an already active message without a ROM patch");
-
-        GameplayMessageTitlePresentation restored = GameplayMessageTitlePresentation.Load(
-            new MemoryStream(extracted, writable: false));
-        active.BindPresentation(restored);
-        AssertTrue(before.SequenceEqual(active.Tilemap),
-            "restoring stock UTF-8 title restores exact live tilemap");
-
+        energy["text"] = "energy test";
         byte[] malformed = System.Text.Encoding.UTF8.GetBytes(document.ToJsonString(
-            ArtworkJson.Options).Replace("ENERGY TEST", "energy test"));
+            ArtworkJson.Options));
         AssertThrows<InvalidDataException>(() => GameplayMessageTitlePresentation.Load(
             new MemoryStream(malformed, writable: false)),
             "gameplay-message title rejects glyphs absent from its documented font mapping");
 
         Console.WriteLine(
-            $"Gameplay-message titles: {GameplayMessageTitleDefinitions.MessageIds.Length} UTF-8 titles and {comparedWords} installed words match the cartridge with message ROM reads forbidden; live edit/rebind and invalid glyph rejection pass.");
+            $"Gameplay-message titles: {GameplayMessageTitleDefinitions.MessageIds.Length} UTF-8 titles and {comparedWords} installed words match the cartridge with message ROM reads forbidden; invalid glyph rejection passes.");
     }
 
     /// <summary>Reads a title-table byte solely for the independent cartridge comparison.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for gameplay message titles")]
     private static byte GameplayMessageTitlesRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
 
     /// <summary>Fails if installed title handling tries a cartridge read or write.</summary>

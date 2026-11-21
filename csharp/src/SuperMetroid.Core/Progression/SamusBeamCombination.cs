@@ -1,45 +1,43 @@
 namespace SuperMetroid.Core.Progression;
 
 /// <summary>
-/// The beam-combination table index: bits 0-3 of a beam projectile's type word
-/// (<c>$0C18</c>), copied from the equipped-beam word (<c>$09A6</c>). Bank-$90/$93/$9B
-/// tables index projectile damage, speed, trails, sounds and enemy vulnerability by it.
-/// Retail equipment never pairs Spazer with Plasma; the four values that do are reachable
-/// only through glitched equipment, and their native table reads run past the twelve retail
-/// rows (Chainsaw $D and SpaceTime $E read adjacent data as artwork).
+/// The combination of beams a beam projectile carries, which selects its damage, speed, trails, sounds and enemy
+/// vulnerability. Equipment never pairs Spazer with Plasma; the four combinations that do are reachable only
+/// through glitched equipment. Its values are arbitrary and nothing reads them; <see cref="SamusBeamCombinations"/> owns
+/// each combination's beam components.
 /// </summary>
-public enum SamusBeamCombination : byte
+public enum SamusBeamCombination
 {
-    /// <summary>$0: the unmodified Power Beam.</summary>
-    Power = 0x0,
-    /// <summary>$1: Wave.</summary>
-    Wave = 0x1,
-    /// <summary>$2: Ice.</summary>
-    Ice = 0x2,
-    /// <summary>$3: Ice and Wave.</summary>
-    IceWave = 0x3,
-    /// <summary>$4: Spazer.</summary>
-    Spazer = 0x4,
-    /// <summary>$5: Spazer and Wave.</summary>
-    SpazerWave = 0x5,
-    /// <summary>$6: Spazer and Ice.</summary>
-    SpazerIce = 0x6,
-    /// <summary>$7: Spazer, Ice and Wave.</summary>
-    SpazerIceWave = 0x7,
-    /// <summary>$8: Plasma.</summary>
-    Plasma = 0x8,
-    /// <summary>$9: Plasma and Wave.</summary>
-    PlasmaWave = 0x9,
-    /// <summary>$A: Plasma and Ice.</summary>
-    PlasmaIce = 0xa,
-    /// <summary>$B: Plasma, Ice and Wave.</summary>
-    PlasmaIceWave = 0xb,
-    /// <summary>$C: glitched Spazer and Plasma.</summary>
-    SpazerPlasma = 0xc,
-    /// <summary>$D: glitched Spazer, Plasma and Wave (the Chainsaw beam).</summary>
-    SpazerPlasmaWave = 0xd,
-    /// <summary>$E: glitched Spazer, Plasma and Ice (the SpaceTime beam).</summary>
-    SpazerPlasmaIce = 0xe,
-    /// <summary>$F: glitched Spazer, Plasma, Ice and Wave.</summary>
-    SpazerPlasmaIceWave = 0xf,
+    /// <summary>The unmodified Power Beam.</summary>
+    Power,
+    /// <summary>Wave.</summary>
+    Wave,
+    /// <summary>Ice.</summary>
+    Ice,
+    /// <summary>Ice and Wave.</summary>
+    IceWave,
+    /// <summary>Spazer.</summary>
+    Spazer,
+    /// <summary>Spazer and Wave.</summary>
+    SpazerWave,
+    /// <summary>Spazer and Ice.</summary>
+    SpazerIce,
+    /// <summary>Spazer, Ice and Wave.</summary>
+    SpazerIceWave,
+    /// <summary>Plasma.</summary>
+    Plasma,
+    /// <summary>Plasma and Wave.</summary>
+    PlasmaWave,
+    /// <summary>Plasma and Ice.</summary>
+    PlasmaIce,
+    /// <summary>Plasma, Ice and Wave.</summary>
+    PlasmaIceWave,
+    /// <summary>Glitched Spazer and Plasma.</summary>
+    SpazerPlasma,
+    /// <summary>Glitched Spazer, Plasma and Wave (the Chainsaw beam).</summary>
+    SpazerPlasmaWave,
+    /// <summary>Glitched Spazer, Plasma and Ice (the Spacetime Beam).</summary>
+    SpazerPlasmaIce,
+    /// <summary>Glitched Spazer, Plasma, Ice and Wave.</summary>
+    SpazerPlasmaIceWave,
 }

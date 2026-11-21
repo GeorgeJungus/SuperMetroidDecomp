@@ -2,42 +2,38 @@ using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Projectiles;
-using SuperMetroid.Core.Samus.Drawing;
 
 namespace SuperMetroid.Core.Enemies;
 
 /// <summary>
 /// What an enemy's main AI reads from the enemy frame (#633). <see cref="RoomEnemyFrame"/> is the
-/// superset the enemy pass owns; main AI and the common grapple wrapper accept only this contract.
+/// superset the enemy pass owns; main AI and the shared grapple step accept only this contract.
 /// </summary>
 internal interface IEnemyAiFrame
 {
     /// <summary>Camera position used by off-screen and relative-position checks.</summary>
     Position16<RoomPixels> Camera { get; }
 
-    /// <summary>Samus, when the frame has one.</summary>
-    SamusState? Samus { get; }
+    /// <summary>Samus.</summary>
+    SamusState Samus { get; }
 
-    /// <summary>Controller buttons newly pressed this frame.</summary>
-    SnesButton NewlyPressedControllerInput { get; }
+    /// <summary>The actions newly pressed this frame.</summary>
+    GameplayAction NewlyPressedControllerInput { get; }
 
-    /// <summary>Controller buttons held this frame.</summary>
-    SnesButton ControllerInput { get; }
+    /// <summary>The actions held this frame.</summary>
+    GameplayAction ControllerInput { get; }
 
-    /// <summary>Room collision data, when the frame has a room.</summary>
-    RoomLevelData? Level { get; }
+    /// <summary>The room's collision data.</summary>
+    RoomLevelData Level { get; }
 
     /// <summary>Samus's beam and missile projectiles that main AI may inspect.</summary>
-    SamusProjectileSystem? SamusProjectiles { get; }
+    SamusProjectileSystem SamusProjectiles { get; }
 
-    /// <summary>Active Mode 7 transform for rotating actors.</summary>
-    SamusMode7Transform? Mode7Transform { get; }
+    /// <summary>Samus's held charge, which a Pseudo Screw contact main AI resolves spends (#2159).</summary>
+    PseudoScrewCharge PseudoScrew { get; }
 
     /// <summary>Shared bomb and power-bomb state.</summary>
-    SamusBombProjectileSystem? SharedProjectiles { get; }
-
-    /// <summary>Destination for actor graphics transfers.</summary>
-    VramWriteQueue? VramWriteQueue { get; }
+    SamusBombProjectileSystem SamusBombs { get; }
 
     /// <summary>The accepted-frame counters this enemy pass reads.</summary>
     FrameCounters Clock { get; }

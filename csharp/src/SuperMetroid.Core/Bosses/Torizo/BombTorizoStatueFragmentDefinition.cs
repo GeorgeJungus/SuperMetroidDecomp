@@ -1,8 +1,9 @@
 namespace SuperMetroid.Core.Bosses.Torizo;
 
-/// <summary>One physical fragment emitted when Bomb Torizo's statue hand breaks.</summary>
+/// <summary>
+/// One physical fragment emitted when Bomb Torizo's statue hand breaks: its animation and place; every fragment falls alike
+/// (<see cref="BombTorizoStatueFragmentDefinitions.InitialFallSpeed"/>, <see cref="BombTorizoStatueFragmentDefinitions.Acceleration"/>).
+/// </summary>
 internal readonly record struct BombTorizoStatueFragmentDefinition(
-    TorizoProjectileProgram Program,
-    Offset16<RoomPixels> Offset,
-    ushort YVelocity,
-    ushort Acceleration);
+    TorizoProjectileSegment Animation,
+    Offset16<RoomPixels> Offset);

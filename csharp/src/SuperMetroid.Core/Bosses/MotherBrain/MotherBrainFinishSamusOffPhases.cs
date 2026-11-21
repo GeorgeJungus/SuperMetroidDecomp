@@ -1,14 +1,16 @@
 ﻿using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Progression;
-using SuperMetroid.Core.Escape;
 
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
 /// <summary>Mother Brain finishing Samus off: standing up, admiring, and charging and firing the final beam until the Baby Metroid arrives.</summary>
 internal sealed class MotherBrainFinishSamusOffPhases
 {
-    /// <summary>The state every late-fight phase reads and writes: the body function and its timer, the neck and head programs, the brain's flags and the earthquake, with the walking and posture requests they share.</summary>
+    /// <summary>The late fight's own state, with the walking and standing every late-fight phase shares.</summary>
     private readonly MotherBrainLateFightState _state;
+
+    /// <summary>The encounter the late fight runs, the one owner of the state these phases read and write.</summary>
+    private MotherBrainEnemyState Encounter => _state.Encounter;
 
     /// <summary>Builds the component from the collaborators it uses.</summary>
     internal MotherBrainFinishSamusOffPhases(MotherBrainLateFightState state)
@@ -16,187 +18,170 @@ internal sealed class MotherBrainFinishSamusOffPhases
         _state = state;
     }
 
-    /// <summary>Rainbow-beam palette animation index reset immediately before the final shot.</summary>
-    public int RainbowBeamPaletteAnimationIndex { get; internal set; }
-
-    /// <summary>Applies Gravity/Varia damage reduction and the native extra scaling used only by the $50 beam strike.</summary>
-    private static ushort CalculateFinishOffHealthThreshold(SamusState samus, ushort nominalDamage)
-    {
-        // `$A0:A45E` gives Gravity Suit priority and divides damage by four. Otherwise
-        // Varia's bit zero divides by two; Power Suit leaves it untouched. `$A9:BD4C`
-        // then multiplies the divided `$50` result by four, while `$BD68` deliberately
-        // does not multiply the divided `$A0` result. The caller selects that distinction.
-        ushort divided = samus.EquippedItems.HasAny(SamusEquipmentFlags.GravitySuit)
-            ? (ushort)(nominalDamage >> 2)
-            : samus.EquippedItems.HasAny(SamusEquipmentFlags.VariaSuit)
-                ? (ushort)(nominalDamage >> 1)
-                : nominalDamage;
-
-        return nominalDamage == 80
-            ? unchecked((ushort)(divided * 4 + 20))
-            : unchecked((ushort)(divided + 20));
-    }
-
-    /// <summary>Consumes the next Baby Metroid sprite-tile page, rejecting calls after the native list ends.</summary>
-    private MotherBrainSpriteTileTransferRequest CreateNextBabyMetroidTileTransfer()
-    {
-        int index = _state.BabyMetroidTileTransferIndex;
-        if ((uint)index >= MotherBrainTileTransferDefinitions.BabyTileCount)
-            throw new InvalidOperationException("Baby Metroid sprite-tile transfer list is already complete.");
-
-        MotherBrainSpriteTileTransferRequest request =
-            MotherBrainTileTransferDefinitions.BabyTileTransfer(index);
-        _state.BabyMetroidTileTransferIndex++;
-        return request;
-    }
+    /// <summary>
+    /// The energy at or below which Mother Brain stands up to finish Samus off:
+    /// <see cref="MotherBrainFinishOffDefinitions.StandUpOnionRingHits"/> onion ring hits as Samus's suits divide them,
+    /// plus <see cref="MotherBrainFinishOffDefinitions.EnergyMargin"/>.
+    /// </summary>
+    private static int StandUpToFinishOffEnergy(SamusEquipmentFlags equippedItems) =>
+        SamusSuitDamage.Reduce(MotherBrainAttackDamage.OnionRing, equippedItems) * MotherBrainFinishOffDefinitions.StandUpOnionRingHits
+        + MotherBrainFinishOffDefinitions.EnergyMargin;
 
     /// <summary>
-    /// Runs the second phase finish samus off body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// The energy at or below which Mother Brain keeps to onion rings rather than choosing her bomb: one bomb hit as
+    /// Samus's suits divide it, plus <see cref="MotherBrainFinishOffDefinitions.EnergyMargin"/>.
     /// </summary>
-    internal bool RunSecondPhaseFinishSamusOff(SamusState samus, RainbowBeamAttackFrame frame, MotherBrainRainbowBeamStepRequests requests)
+    private static int OnionRingsOnlyEnergy(SamusEquipmentFlags equippedItems) =>
+        SamusSuitDamage.Reduce(MotherBrainAttackDamage.Bomb, equippedItems) + MotherBrainFinishOffDefinitions.EnergyMargin;
+
+    /// <summary>
+    /// Attacks Samus with onion rings and bombs until her energy is low enough to finish her off, then stands up. True
+    /// when her next phase runs on in this same update.
+    /// </summary>
+    internal bool AttackUntilSamusIsLow(SamusState samus, RainbowBeamAttackFrame frame)
     {
-        // `$A9:BD45-$BD54` asks whether one more ordinary phase-two hit could put
-        // Samus at the encounter's intended low-energy floor. The first nominal
-        // damage is `$50`, suit-divided, multiplied by four, then padded by twenty.
-        // The native BPL comparison treats equality as done and changes the body
-        // function without falling into the stand-up handler on this call.
-        if (CalculateFinishOffHealthThreshold(samus, 80) >= samus.Health)
+        // The low-energy check asks whether a few more onion rings could put Samus at the encounter's intended
+        // low-energy floor. Equality counts as low and changes the body phase; she stands up on the next update.
+        if (StandUpToFinishOffEnergy(samus.EquippedItems) >= samus.Health)
         {
-            _state.Phase = MotherBrainBodyFunction.SecondPhaseFinishSamusOffStandUp;
+            Encounter.FinishOffPhase = MotherBrainFinishOffPhase.StandUp;
             return false;
         }
 
-        // Above the floor, 4000/4096 low-twelve-bit RNG values do nothing. Every
-        // 32nd enemy frame that idle route may ask the posture helper to alternate
-        // between standing and leaning down. This is visible body bytecode, not a
-        // direct pose assignment, so retain the separate instruction-stage delay.
-        if (frame.RandomNumberSeed.LowBits(12) < 4000)
+        // Above the floor, the hold-back chance does nothing. At its posture
+        // cadence that idle route may ask her to alternate between standing and leaning down. This is visible body animation, not a
+        // direct pose assignment, so retain the separate animation-stage delay.
+        if (frame.RandomNumberSeed.Takes(MotherBrainRandomDefinitions.FinishOffHoldsBack))
         {
-            if ((frame.EnemyFrameCounter & 31) == 0)
-                requests.BodyPostureRequested = _state.MaybeRequestStandUpOrLeanDown(frame.RandomNumberSeed);
+            if (MotherBrainCadenceDefinitions.FinishOffPosture.IsDue(frame.EnemyFrameCounter))
+                _state.MaybeRequestStandUpOrLeanDown(frame.RandomNumberSeed);
             return false;
         }
 
-        // A weaker `$A0` nominal-hit threshold biases wounded Samus toward onion
-        // rings. Only when Samus is above it does the top 16/4096 RNG band choose a
-        // bomb; all remaining admitted values still choose two onion rings.
-        if (CalculateFinishOffHealthThreshold(samus, 160) >= samus.Health ||
-            frame.RandomNumberSeed.LowBits(12) < 4080)
+        // A weaker one-bomb threshold biases wounded Samus toward onion rings. Only when Samus is above it does the
+        // bomb's chance choose a bomb; all remaining admitted values still choose two onion rings.
+        if (OnionRingsOnlyEnergy(samus.EquippedItems) >= samus.Health ||
+            !frame.RandomNumberSeed.Takes(MotherBrainRandomDefinitions.FinishOffBombs))
         {
-            _state.SetHeadProgram(MotherBrainHeadProgram.TwoOnionRingsPhase2);
+            _state.SetHeadAnimation(MotherBrainHeadSegment.TwoOnionRingsPhase2);
         }
         else
         {
-            _state.SetHeadProgram(MotherBrainHeadProgram.BombPhase2);
+            _state.SetHeadAnimation(MotherBrainHeadSegment.BombPhase2);
         }
         return false;
     }
 
     /// <summary>
-    /// Runs the second phase finish samus off stand up body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Stands her up, then starts her admiring of the beaten Samus. True when her next phase runs on in this same
+    /// update.
     /// </summary>
-    internal bool RunSecondPhaseFinishSamusOffStandUp(MotherBrainRainbowBeamStepRequests requests)
+    internal bool StandUpToFinishOff()
     {
-        // `$A9:C670` reports carry only if pose was already zero at call entry.
-        // Crouched/leaning poses request their matching stand animation and return
-        // clear; walking/transition poses simply wait for their current bytecode.
-        bool stoodUp = _state.MakeBodyStandUp(out bool postureRequested);
-        requests.BodyPostureRequested = postureRequested;
+        // She counts as standing only if she already stood as the update began.
+        // Crouched/leaning poses request their matching stand animation and report her not
+        // yet standing; walking/transition poses simply wait for their current animation.
+        bool stoodUp = _state.MakeBodyStandUp();
         if (stoodUp)
         {
-            _state.Phase = MotherBrainBodyFunction.SecondPhaseFinishSamusOffAdmire;
-            _state.FunctionTimer = NativeCountdown.Start(16);
+            Encounter.FinishOffPhase = MotherBrainFinishOffPhase.Admire;
+            Encounter.PhaseTimer.LastFor(MotherBrainWaitDefinitions.AdmireUpdates);
             return true;
         }
         return false;
     }
 
     /// <summary>
-    /// Runs the second phase finish samus off admire body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Admires the beaten Samus until the wait runs out, then stretches and starts charging the final beam. True when
+    /// her next phase runs on in this same update.
     /// </summary>
-    internal bool RunSecondPhaseFinishSamusOffAdmire()
+    internal bool AdmireSamus()
     {
-        // Stand-up falls through here, so the freshly written `$10` becomes `$0F`
-        // on the same AI call. BPL accepts zero and expires only after underflow.
-        _state.FunctionTimer = _state.FunctionTimer.Decrement().Remaining;
-        if (_state.FunctionTimer.IsNegative)
+        // The admiration's first update is the update she stands up on.
+        if (Encounter.PhaseTimer.StepRunsOut())
         {
-            _state.SetHeadProgram(MotherBrainHeadProgram.StretchingPhase2);
-            _state.Phase = MotherBrainBodyFunction.SecondPhaseFinishSamusOffChargeFinalBeam;
-            _state.FunctionTimer = NativeCountdown.Start(256);
+            _state.SetHeadAnimation(MotherBrainHeadSegment.StretchingPhase2);
+            Encounter.FinishOffPhase = MotherBrainFinishOffPhase.ChargeFinalBeam;
+            Encounter.PhaseTimer.LastFor(MotherBrainWaitDefinitions.FinalBeamChargeUpdates);
         }
         return false;
     }
 
     /// <summary>
-    /// Runs the second phase finish samus off charge final beam body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Stretches until the wait runs out, then starts charging the final beam and the wait for the Baby's arrival. True
+    /// when her next phase runs on in this same update.
     /// </summary>
-    internal bool RunSecondPhaseFinishSamusOffChargeFinalBeam()
+    internal bool ChargeFinalBeam()
     {
-        _state.FunctionTimer = _state.FunctionTimer.Decrement().Remaining;
-        if (_state.FunctionTimer.IsNegative)
+        if (Encounter.PhaseTimer.StepRunsOut())
         {
-            _state.SetHeadProgram(MotherBrainHeadProgram.ChargingRainbowBeam);
-            _state.Phase = MotherBrainBodyFunction.SecondPhaseFinishSamusOffLoadBabyTiles;
+            _state.SetHeadAnimation(MotherBrainHeadSegment.ChargingRainbowBeam);
+            Encounter.FinishOffPhase = MotherBrainFinishOffPhase.BringInBaby;
+            Encounter.PhaseTimer.LastFor(MotherBrainWaitDefinitions.BabyArrivalUpdates);
             return true;
         }
         return false;
     }
 
     /// <summary>
-    /// Runs the second phase finish samus off load baby tiles body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Charges the final beam until the Baby's wait runs out, then spawns it and starts the final beam's wait. True when
+    /// her next phase runs on in this same update.
     /// </summary>
-    internal bool RunSecondPhaseFinishSamusOffLoadBabyTiles(MotherBrainRainbowBeamStepRequests requests)
+    internal bool BringInBaby(MotherBrainRainbowBeamStepRequests requests)
     {
-        // `$A9:C5BE` processes exactly one seven-byte table entry per call. The
-        // fourth entry sees the following zero terminator, clears its saved pointer,
-        // and returns carry set on that same call.
-        requests.SpriteTileTransfer = CreateNextBabyMetroidTileTransfer();
-        if (_state.BabyMetroidTileTransferIndex == MotherBrainTileTransferDefinitions.BabyTileCount)
+        // The wait's first update is the stretch's last; the Baby spawns on its last.
+        if (Encounter.PhaseTimer.StepRunsOut())
         {
             _state.RetractHead();
             _state.BabyMetroidSpawned = true;
-            requests.BabySpawnRequested = true;
-            _state.Phase = MotherBrainBodyFunction.SecondPhaseFinishSamusOffFireFinalBeam;
-            _state.FunctionTimer = NativeCountdown.Start(256);
+            requests.Start(MotherBrainStepEffect.BabySpawn);
+            Encounter.FinishOffPhase = MotherBrainFinishOffPhase.FireFinalBeam;
+            Encounter.PhaseTimer.LastFor(MotherBrainWaitDefinitions.FinalBeamFireDelayUpdates);
         }
         return false;
     }
 
     /// <summary>
-    /// Runs the second phase finish samus off fire final beam body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Fires the final beam when the wait runs out. True when her next phase runs on in this same update.
     /// </summary>
-    internal bool RunSecondPhaseFinishSamusOffFireFinalBeam(MotherBrainRainbowBeamStepRequests requests)
+    internal bool FireFinalBeam(MotherBrainRainbowBeamStepRequests requests)
     {
-        _state.FunctionTimer = _state.FunctionTimer.Decrement().Remaining;
-        if (_state.FunctionTimer.IsNegative)
+        if (Encounter.PhaseTimer.StepRunsOut())
         {
-            RainbowBeamPaletteAnimationIndex = 0;
-            _state.SetHeadProgram(MotherBrainHeadProgram.FiringRainbowBeam);
-            _state.LowerNeckMovementIndex = MotherBrainNeckMovement.Lower;
-            _state.UpperNeckMovementIndex = MotherBrainNeckMovement.Lower;
-            _state.NeckAngleDelta = 1280;
-            requests.FinalBeamSoundQueued = true; // Sound library two, effect `$71`.
-            _state.Phase = MotherBrainBodyFunction.SecondPhaseFinalRainbowBeamHolding;
+            _state.SetHeadAnimation(MotherBrainHeadSegment.FiringRainbowBeam);
+            Encounter.LowerNeckMovement = MotherBrainNeckMovement.Lower;
+            Encounter.UpperNeckMovement = MotherBrainNeckMovement.Lower;
+            Encounter.NeckTurnPerUpdate = MotherBrainNeckTurnDefinitions.Fast;
+            requests.Start(MotherBrainStepEffect.FinalBeamFired); // The final beam's sound, and her rainbow colours start again from the first.
+            Encounter.FinishOffPhase = MotherBrainFinishOffPhase.FinalBeamHolding;
         }
         return false;
     }
 
     /// <summary>
-    /// Runs the second phase final rainbow beam holding body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Holds the final beam until the Baby latches onto her. True when her next phase runs on in this same update.
     /// </summary>
-    internal static bool RunSecondPhaseFinalRainbowBeamHolding()
+    internal static bool HoldFinalBeam()
     {
-        // `$A9:BE14` stores the address of its own RTS. Mother Brain remains here
-        // until the independently spawned Baby actor overwrites her body function
-        // with `$BE38` after latching onto her head.
+        // The final beam's holding step is empty. Mother Brain remains here
+        // until the independently spawned Baby actor overwrites her body phase
+        // with the taken-aback step after latching onto her head.
         return false;
     }
+
+    /// <summary>
+    /// Runs the body's current <see cref="MotherBrainFinishOffPhase"/> phase. True when it moves to the next body phase and the game runs on
+    /// into it in the same update.
+    /// </summary>
+    internal bool Run(SamusState samus, RainbowBeamAttackFrame frame, MotherBrainRainbowBeamStepRequests requests) => Encounter.FinishOffPhase switch
+    {
+        MotherBrainFinishOffPhase.AttackUntilSamusIsLow => AttackUntilSamusIsLow(samus, frame),
+        MotherBrainFinishOffPhase.StandUp => StandUpToFinishOff(),
+        MotherBrainFinishOffPhase.Admire => AdmireSamus(),
+        MotherBrainFinishOffPhase.ChargeFinalBeam => ChargeFinalBeam(),
+        MotherBrainFinishOffPhase.BringInBaby => BringInBaby(requests),
+        MotherBrainFinishOffPhase.FireFinalBeam => FireFinalBeam(requests),
+        MotherBrainFinishOffPhase.FinalBeamHolding => HoldFinalBeam(),
+        _ => throw new InvalidOperationException($"Undefined {nameof(MotherBrainFinishOffPhase)} {Encounter.FinishOffPhase}."),
+    };
 }

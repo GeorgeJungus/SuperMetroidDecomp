@@ -1,80 +1,69 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using K = SuperMetroid.Core.Enemies.LavaJumpers.NorfairLavaJumperCueKind;
-using P = SuperMetroid.Core.Enemies.LavaJumpers.NorfairLavaJumperProgram;
-using SuperMetroid.Core.Enemies.LavaJumpers.Artwork;
+using P = SuperMetroid.Core.Enemies.LavaJumpers.NorfairLavaJumperSegment;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.LavaJumpers;
 
 /// <summary>
-/// The Norfair lava jumper's hidden, jump and follower animations as typed programs (#641), in place of their bank-$A2 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="NorfairLavaJumperFrame"/> pose and each callback becomes a <see cref="NorfairLavaJumperCue"/> with its typed operands.
+/// The Norfair lava jumper's hidden, jump and follower animations (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and each cue is a <see cref="NorfairLavaJumperCue"/> naming what it does.
 /// </summary>
 internal static class NorfairLavaJumperAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<NorfairLavaJumperProgram, NorfairLavaJumperFrame, NorfairLavaJumperCue> Programs { get; } = new(
-        new Dictionary<NorfairLavaJumperProgram, AnimationProgramStep<NorfairLavaJumperProgram, NorfairLavaJumperFrame, NorfairLavaJumperCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<NorfairLavaJumperSegment, EnemyFrameId, NorfairLavaJumperCue> Segments { get; } = new(
+        new Dictionary<NorfairLavaJumperSegment, AnimationBeat<EnemyFrameId, NorfairLavaJumperCue>[]>
     {
         [P.Hidden] =
         [
-            Show(1, 1),
-            Hold,
+            Hold(EnemyFrameId.NorfairLavaJumperClawsCurledDown),
         ],
         [P.Jump] =
         [
-            Show(1, 1),
-            Show(2, 5),
-            Show(3, 9),
-            Show(4, 7),
-            Show(5, 3),
-            Show(6, 10),
-            Show(7, 1),
+            Show(EnemyFrameId.NorfairLavaJumperClawsCurledDown, 1),
+            Show(EnemyFrameId.NorfairLavaJumperClawsSpreading, 5),
+            Show(EnemyFrameId.NorfairLavaJumperClawsSpread, 9),
+            Show(EnemyFrameId.NorfairLavaJumperClawsSpreadFlat, 7),
+            Show(EnemyFrameId.NorfairLavaJumperClawsRaising, 3),
+            Show(EnemyFrameId.NorfairLavaJumperClawsRaised, 10),
+            Show(EnemyFrameId.NorfairLavaJumperClawsFolded, 1),
             Cue(new(K.FinishAnimation)),
-            Hold,
         ],
         [P.Follower] =
         [
-            Show(8, 1),
-            Show(0, 1),
-            SetCounter(1),
-            FallInto(P.FollowerLoop),
+            Show(EnemyFrameId.NorfairLavaJumperFlameFlare, 1),
+            Show(EnemyFrameId.PointAtOrigin, 1),
         ],
-        [P.FollowerLoop] =
+        [P.FollowerFlickering] =
         [
-            Show(10, 1),
-            Show(0, 1),
-            Show(9, 1),
-            Show(0, 1),
-            RepeatWhileCounting(P.FollowerLoop),
-            GoTo(P.Follower),
+            Show(EnemyFrameId.NorfairLavaJumperFlameSmall, 1),
+            Show(EnemyFrameId.PointAtOrigin, 1),
+            Show(EnemyFrameId.NorfairLavaJumperFlameTall, 1),
+            Show(EnemyFrameId.PointAtOrigin, 1),
         ],
     });
 
-    /// <summary>The spritemaps <paramref name="programs"/> show, in authored order with repeats.</summary>
-    internal static IEnumerable<ushort> Spritemaps(params NorfairLavaJumperProgram[] programs) =>
-        programs.SelectMany(program => Programs.Steps(program))
-            .OfType<AnimationProgramStep<P, NorfairLavaJumperFrame, NorfairLavaJumperCue>.ShowStep>()
-            .Select(step => NorfairLavaJumperFrameDefinitions.Spritemap(step.Frame));
+    /// <summary>
+    /// The animation that starts at each segment an owner can start or restart at: the hidden claws are a still picture,
+    /// and the trailing flame flares and flickers once, a cycle it repeats from the flare (#2337).
+    /// </summary>
+    private static Dictionary<NorfairLavaJumperSegment, Animation<NorfairLavaJumperSegment>> StartingAt { get; } = new Dictionary<NorfairLavaJumperSegment, Animation<NorfairLavaJumperSegment>>
+    {
+        [P.Hidden] = new([Segments.Whole(P.Hidden)], AnimationEnd.Holds),
+        [P.Jump] = new([Segments.Whole(P.Jump)], AnimationEnd.Holds),
+        [P.Follower] = Animation<NorfairLavaJumperSegment>.Looping([Segments.Whole(P.Follower), Segments.Whole(P.FollowerFlickering)]),
+    };
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<NorfairLavaJumperProgram, NorfairLavaJumperFrame, NorfairLavaJumperCue> Show(int pose, int duration) => AnimationProgramStep<NorfairLavaJumperProgram, NorfairLavaJumperFrame, NorfairLavaJumperCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<NorfairLavaJumperSegment> StartingWith(NorfairLavaJumperSegment segment) => StartingAt[segment];
+
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, NorfairLavaJumperCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, NorfairLavaJumperCue>.Frame(frame, duration);
+
+    /// <summary>Shows <paramref name="frame"/> for good (#2337): a still picture rests on it until its owner plays another.</summary>
+    private static AnimationBeat<EnemyFrameId, NorfairLavaJumperCue> Hold(EnemyFrameId frame) => new AnimationBeat<EnemyFrameId, NorfairLavaJumperCue>.HeldFrame(frame);
 
     /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<NorfairLavaJumperProgram, NorfairLavaJumperFrame, NorfairLavaJumperCue> Cue(NorfairLavaJumperCue cue) => AnimationProgramStep<NorfairLavaJumperProgram, NorfairLavaJumperFrame, NorfairLavaJumperCue>.Publish(cue);
-
-    /// <summary>Loads the loop counter with <paramref name="count"/>.</summary>
-    private static AnimationProgramStep<NorfairLavaJumperProgram, NorfairLavaJumperFrame, NorfairLavaJumperCue> SetCounter(int count) => AnimationProgramStep<NorfairLavaJumperProgram, NorfairLavaJumperFrame, NorfairLavaJumperCue>.SetCounter(count);
-
-    /// <summary>Repeats from <paramref name="program"/> while the loop counter counts down.</summary>
-    private static AnimationProgramStep<NorfairLavaJumperProgram, NorfairLavaJumperFrame, NorfairLavaJumperCue> RepeatWhileCounting(NorfairLavaJumperProgram program) => AnimationProgramStep<NorfairLavaJumperProgram, NorfairLavaJumperFrame, NorfairLavaJumperCue>.RepeatWhileCounting(program);
-
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<NorfairLavaJumperProgram, NorfairLavaJumperFrame, NorfairLavaJumperCue> GoTo(NorfairLavaJumperProgram program) => AnimationProgramStep<NorfairLavaJumperProgram, NorfairLavaJumperFrame, NorfairLavaJumperCue>.GoTo(program);
-
-    /// <summary>Runs on into <paramref name="program"/>, authored next.</summary>
-    private static AnimationProgramStep<NorfairLavaJumperProgram, NorfairLavaJumperFrame, NorfairLavaJumperCue> FallInto(NorfairLavaJumperProgram program) => AnimationProgramStep<NorfairLavaJumperProgram, NorfairLavaJumperFrame, NorfairLavaJumperCue>.FallInto(program);
-
-    /// <summary>Holds the last frame, as the native sleep does.</summary>
-    private static AnimationProgramStep<NorfairLavaJumperProgram, NorfairLavaJumperFrame, NorfairLavaJumperCue> Hold => AnimationProgramStep<NorfairLavaJumperProgram, NorfairLavaJumperFrame, NorfairLavaJumperCue>.Hold;
-
+    private static AnimationBeat<EnemyFrameId, NorfairLavaJumperCue> Cue(NorfairLavaJumperCue cue) => new AnimationBeat<EnemyFrameId, NorfairLavaJumperCue>.Event(cue);
 }

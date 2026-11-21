@@ -1,4 +1,5 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Rooms.Doors;
 using SuperMetroid.Core.Enemies.Kago;
 using SuperMetroid.Core.Bosses.Torizo;
@@ -17,52 +18,65 @@ using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.Core.Bosses.SporeSpawn;
+using SuperMetroid.AssetExtraction.Video;
 namespace SuperMetroid.Verification.Enemies.Projectiles;
 
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.Verification.Areas.Tourian;
 using SuperMetroid.Core.Bosses.Phantoon;
 using SuperMetroid.Core.World;
 using SuperMetroid.Core.Enemies.EyeDoor;
+using SuperMetroid.Core.Progression;
 
 /// <summary>Checks all compiled enemy projectile definitions and their production collision consumers.</summary>
 internal static class EnemyProjectileDefinitionsVerification
 {
-    /// <summary>Walks 123 native records, then checks initialization, Samus touch, and projectile shot handoffs.</summary>
-    internal static void VerifyEnemyProjectileDefinitions(SuperMetroidAddressSpace rom)
+    /// <summary>Walks 122 native records, then checks initialization, Samus touch, and projectile shot handoffs.</summary>
+    internal static void VerifyEnemyProjectileDefinitions(CartridgeImportAddressSpace rom)
     {
         RoomEnemyProjectileKind[] kinds = Enum.GetValues<RoomEnemyProjectileKind>()
-            .Where(kind => kind != RoomEnemyProjectileKind.None)
             .Distinct()
             .ToArray();
-        // #1269 added Mother Brain's small purple breath and the Climb's fake-wall explosion.
-        AssertEqual(123, kinds.Length, "compiled enemy-projectile definition count");
+        // #1269 added Mother Brain's small purple breath and the Climb's fake-wall explosion; #2024 removed the spike-clearing
+        // explosion no spawn starts, and #2166 Shaktool's three attack circles, which no spawn starts either. #2278 made the
+        // identical definitions that differ only in their way or look one kind each: the Skree's and Metaree's eight
+        // particles, the Work Robot's four diagonal lasers and the two each of Kraid's rising rocks, Fake Kraid's spikes and
+        // Ki-Hunter acid. #2378 did the same for Ridley's two afterburn centres, his left and right and his up and down
+        // afterburns, the Torizo's two feet's landing dust and Ceres's light and dark falling tiles.
+        // No kind stands for an empty place (#2558) or the pre-Phantoon room's held place, which holds no projectile (#2556).
+        AssertEqual(99, kinds.Length, "compiled enemy-projectile definition count");
 
         HashSet<int> forbidden = VerifyEnemyProjectileDefinitionRecords(rom, kinds);
-
-        Action<RoomEnemyProjectileSlot, RoomEnemyProjectileKind, ushort> initialize =
-            EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition;
+        Dictionary<RoomEnemyProjectileKind, ushort[]> startingMotions = kinds.ToDictionary(kind => kind, kind => ProductionStartingMotions(rom, kind));
 
         const ushort populationPointer = 0x9400;
         TestAddressSpace setupBus = CreateEmptyEnemyPopulationCartridge(populationPointer);
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: setupBus, services: new StandaloneRoomEnemyServices(() => 0));
-        enemies.Load(new RoomEnemyLoadRequest(setupBus.ReadEnemyPopulation(populationPointer), TestAddressSpace.UnusedGraphicsSet, BgArtworkFixtures.For(new SnesVram()), new SnesCgram()));
+        // The Tourian statues' projectiles spawn only in their room (#2383, #2426), which the enemies are built for, so every
+        // kind is initialized in it.
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: setupBus, services: new StandaloneRoomEnemyServices(() => 0),
+            statueRoom: new SuperMetroid.Core.World.TourianStatueRoom(new SuperMetroid.Core.Fx.RoomLiquidSurfaceLine(216)));
+        enemies.Load(RoomEnemyFrameFixtures.StandaloneLoad(setupBus.ReadEnemyPopulation(populationPointer), BgArtworkFixtures.For(new SnesVram()), RoomEnemyFrameFixtures.OpenRoom(new(64, 64)), RoomEnemyFrameFixtures.StandaloneSamus()));
         var guard = NewEnemyProjectileDefinitionReadGuard(setupBus, forbidden);
-        RoomEnemyProjectileSlot projectile = enemies.Projectiles.EnemyProjectiles[^1];
-        Func<RoomEnemyProjectileSlot, SamusState, SuperMetroid.Core.Samus.Movement.KnockbackHorizontalDirection?> collideWithSamus =
-            enemies.Projectiles.ResolveEnemyProjectileSamusCollision;
+        EnemyProjectile projectile = enemies.OccupyProjectile(17, kinds[0]);
+        Func<EnemyProjectile, SamusState, SuperMetroid.Core.Samus.Movement.KnockbackHorizontalDirection?> collideWithSamus =
+            EnemyProjectileEngine.ResolveEnemyProjectileSamusCollision;
 
         foreach (RoomEnemyProjectileKind kind in kinds)
         {
-            EnemyProjectileDefinition definition = EnemyProjectileDefinitionCatalog.Get(kind);
-            projectile.Clear();
-            initialize(projectile, kind, 0x0c00);
+            EnemyProjectileDefinition definition = EnemyProjectileKinds.Get(kind);
+            // Each kind spawns a fresh projectile into the place, as production spawns one.
+            projectile = enemies.OccupyProjectile(17, kind);
+            FamilyProjectileStarts.Initialize(enemies, projectile, kind, SpriteGraphics.SharedIn(SuperMetroid.Core.Enemies.Drawing.EnemyShades.FrozenLook));
             AssertEqual(kind, projectile.Kind, $"{kind} production kind");
-            AssertEqual(definition.PreInstruction, projectile.PreInstruction,
-                $"{kind} production pre-instruction");
-            // A kind with a typed initial program (#641) runs it in place of the definition's native list.
-            bool typedStart = EnemyProjectileTypedStarts.Initial(kind) is not null;
+            if (startingMotions[kind].Length == 0)
+                AssertTrue(projectile.HoldsStill, $"{kind} production pre-instruction holds still");
+            // Every record of the kind starts the motion the projectile moves by.
+            foreach (ushort startingMotion in startingMotions[kind])
+                AssertEqual(projectile.MotionOfWord(startingMotion), projectile.Motion, $"{kind} production pre-instruction");
+            // A kind whose spawner starts a typed initial program (#641, #1760) runs it in place of the definition's native list.
+            bool typedStart = FamilyProjectileStarts.StartingAnimation(kind) is not null;
             AssertEqual(typedStart, projectile.Animation is not null, $"{kind} production typed start");
-            AssertEqual((ushort)1, projectile.InstructionTimer.RawValue,
+            AssertEqual((ushort)1, projectile.FrameHold.RawValue,
                 $"{kind} production timer");
             AssertEqual((ushort)0x8000, projectile.SpritemapPointer,
                 $"{kind} production initial spritemap");
@@ -70,22 +84,22 @@ internal static class EnemyProjectileDefinitionsVerification
                 $"{kind} production radius");
             AssertEqual(definition.Damage, projectile.Damage,
                 $"{kind} production damage");
-            AssertEqual(definition.DrawPriority, projectile.DrawPriority,
-                $"{kind} production draw priority");
+            AssertEqual(definition.Depth, projectile.Depth,
+                $"{kind} production depth relative to Samus");
             AssertEqual(definition.CanDamageSamus, projectile.CanDamageSamus,
                 $"{kind} production Samus-damage property");
             AssertEqual(definition.PersistsOnSamusContact, projectile.PersistsOnSamusContact,
                 $"{kind} production persistence property");
             AssertEqual(definition.BlocksSamusProjectiles, projectile.BlocksSamusProjectiles,
                 $"{kind} production projectile-blocking property");
-            AssertEqual(0x0c00, projectile.GraphicsIndex,
-                $"{kind} production graphics word");
+            AssertEqual(SpriteGraphics.SharedIn(SuperMetroid.Core.Enemies.Drawing.EnemyShades.FrozenLook), projectile.Graphics,
+                $"{kind} production graphics: the spawner's tile base and colours");
 
             projectile.Position = projectile.Position.WithWhole(new(0x0100, 0x0100));
             projectile.Radius = new(1, 1);
             projectile.CanDamageSamus = true;
             projectile.PersistsOnSamusContact = true;
-            var samus = new SamusState
+            var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
             {
                 Position = FixedPosition<RoomPixels>.FromWhole(new(0x0100, 0x0100)),
                 Health = ushort.MaxValue,
@@ -96,13 +110,13 @@ internal static class EnemyProjectileDefinitionsVerification
             if (kind == RoomEnemyProjectileKind.DraygonGoop)
             {
                 // Draygon's goop touch program is typed (#641); VerifyDraygonProjectileAnimations matches it to the native list.
-                AssertTrue(projectile.Animation is DraygonProjectileAnimation { Cursor.Program: DraygonProjectileProgram.GoopTouch },
+                AssertTrue(projectile.Animation is DraygonProjectileAnimation { PlayingSegment: DraygonProjectileSegment.GoopTouch },
                     $"{kind} production touch starts the typed touch program");
             }
             else if (kind == RoomEnemyProjectileKind.MotherBrainOnionRing)
             {
                 // The onion ring's impact program is typed (#1292); VerifyMotherBrainEffectAnimations matches it.
-                AssertTrue(projectile.Animation is MotherBrainEffectAnimation { Cursor.Program: MotherBrainEffectProgram.OnionRingHit },
+                AssertTrue(projectile.Animation is MotherBrainEffectAnimation { PlayingSegment: MotherBrainEffectSegment.OnionRingHit },
                     $"{kind} production touch starts the typed touch program");
             }
             else if (kind == RoomEnemyProjectileKind.MotherBrainRoomTurretBullet)
@@ -111,7 +125,7 @@ internal static class EnemyProjectileDefinitionsVerification
                 AssertTrue(projectile.Animation is MotherBrainTurretAnimation,
                     $"{kind} production touch starts the typed impact program");
             }
-            else if (definition.TouchInstructionList != 0)
+            else if (definition.SamusTouch == EnemyProjectileSamusTouch.StartsTouchReaction)
             {
                 // Every other touch list is the shared delete list; the owner coverage check proves each one deletes.
                 AssertTrue(projectile.Animation is EnemyProjectileDeleteAnimation, $"{kind} production touch starts the shared delete reaction");
@@ -122,36 +136,36 @@ internal static class EnemyProjectileDefinitionsVerification
                 AssertTrue(ReferenceEquals(initialProgram, projectile.Animation), $"{kind} production touch keeps its program");
             }
 
-            initialize(projectile, kind, 0);
+            projectile = enemies.OccupyProjectile(17, kind);
+            FamilyProjectileStarts.Initialize(enemies, projectile, kind, SpriteGraphics.SharedStandard);
             projectile.Position = projectile.Position.WithWhole(new(0x0100, 0x0100));
             projectile.BlocksSamusProjectiles = true;
-            projectile.CollisionOption = EnemyProjectileCollisionOption.RunShotList;
-            var shots = new SamusProjectileSystem(new BeamChargeState(), SamusProjectileResidue.None);
-            SamusProjectileSlot shot = shots.Slots[0];
-            shot.Type = 1;
-            shot.Damage = 1;
-            shot.Direction = (ushort)SamusProjectileDirection.Right;
-            shot.Position = shot.Position.WithWhole(new(0x0100, 0x0100));
-            int hits = enemies.Projectiles.ResolveEnemyProjectileSamusProjectileHits(
+            projectile.CollisionOption = EnemyProjectileCollisionOption.PlaysShotAnimation;
+            var shots = new SamusProjectileSystem(GameplayAudioRequests.Standalone(), new BeamChargeState(), InstalledFixtures.SamusOverreads, new LeftBeamStartFromLastShot(SamusProjectileSystem.PlaceCount), new SamusShotCount(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork(), new global::SuperMetroid.Core.Fx.RoomEarthquake());
+            SamusProjectile shot = shots.Shots[0];
+            shot.Occupy(SamusProjectileType.Beam(SamusBeamCombination.Wave, charged: false), 1);
+            shot.HeldShot().Direction = SamusProjectileDirection.Right;
+            shot.HeldShot().Position = shot.Position.WithWhole(new(0x0100, 0x0100));
+            enemies.Projectiles.ResolveEnemyProjectileSamusProjectileHits(
                 shots,
-                new SamusBombProjectileSystem());
-            AssertEqual(1, hits, $"{kind} production shot admitted");
+                new SamusBombProjectileSystem(GameplayAudioRequests.Standalone(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()));
+            AssertTrue(shot.IsSpent, $"{kind} production shot admitted: the Wave shot is spent");
             if (kind == RoomEnemyProjectileKind.DraygonGoop)
             {
-                AssertTrue(projectile.Animation is DraygonProjectileAnimation { Cursor.Program: DraygonProjectileProgram.GoopShot },
+                AssertTrue(projectile.Animation is DraygonProjectileAnimation { PlayingSegment: DraygonProjectileSegment.GoopShot },
                     $"{kind} production shot starts the typed shot program");
             }
             else if (kind == RoomEnemyProjectileKind.CrocomireProjectile)
             {
                 // Crocomire's shot program is typed (#641); VerifyCrocomireAnimations matches it to the native list.
-                AssertTrue(projectile.Animation is CrocomireProjectileAnimation { Kind: CrocomireProjectileFrameKind.Shot },
+                AssertTrue(projectile.Animation is CrocomireProjectileAnimation { Kind: CrocomireProjectileSegment.Shot },
                     $"{kind} production shot starts the typed shot program");
                 AssertTrue(projectile.Animation is not null, $"{kind} typed shot keeps no native list");
             }
             else if (kind == RoomEnemyProjectileKind.KraidSpitRock)
             {
                 // Kraid's rock burst is typed (#641); VerifyKraidRockAnimations matches it to the native list.
-                AssertTrue(projectile.Animation is KraidRockAnimation { Program: KraidRockProgram.SpitRockShot },
+                AssertTrue(projectile.Animation is KraidRockAnimation { Program: KraidRockSegment.SpitRockShot },
                     $"{kind} production shot starts the typed shot program");
                 AssertTrue(projectile.Animation is not null, $"{kind} typed shot keeps no native list");
             }
@@ -165,11 +179,11 @@ internal static class EnemyProjectileDefinitionsVerification
             else if (kind is RoomEnemyProjectileKind.PhantoonDestroyableFlame or RoomEnemyProjectileKind.PhantoonStartingFlame)
             {
                 // Phantoon's flames are typed (#1286); VerifyPhantoonFlameAnimations matches them to the native lists.
-                PhantoonFlameProgram expected = kind == RoomEnemyProjectileKind.PhantoonDestroyableFlame
-                    ? PhantoonFlameProgram.DestroyableShot
-                    : PhantoonFlameProgram.DestroyableIdle;
+                PhantoonFlameSegment expected = kind == RoomEnemyProjectileKind.PhantoonDestroyableFlame
+                    ? PhantoonFlameSegment.Dying
+                    : PhantoonFlameSegment.Burning;
                 AssertTrue(projectile.Animation is PhantoonFlameAnimation started
-                        && started.Cursor == AnimationProgramCursor<PhantoonFlameProgram>.Start(expected),
+                        && started.Playback == new AnimationPlayback<PhantoonFlameSegment>(PhantoonFlameAnimations.StartingWith(expected), AnimationPlace.StartOfAnimation),
                     $"{kind} production shot starts the typed {expected} program");
                 AssertTrue(projectile.Animation is not null, $"{kind} typed shot keeps no native list");
             }
@@ -177,28 +191,18 @@ internal static class EnemyProjectileDefinitionsVerification
                 RoomEnemyProjectileKind.SporeSpawnSpawner)
             {
                 // Spore Spawn's projectiles are typed (#1288); VerifySporeSpawnAnimations matches them to the native lists.
-                SporeSpawnProjectileProgram expected = kind switch
+                SporeSpawnProjectileSegment expected = kind switch
                 {
-                    RoomEnemyProjectileKind.SporeSpawnStalk => SporeSpawnProjectileProgram.Stalk,
-                    RoomEnemyProjectileKind.SporeSpawnSpore => SporeSpawnProjectileProgram.SporeShot,
-                    RoomEnemyProjectileKind.None or
-                        RoomEnemyProjectileKind.PrePhantoonRoom or
+                    RoomEnemyProjectileKind.SporeSpawnStalk => SporeSpawnProjectileSegment.Stalk,
+                    RoomEnemyProjectileKind.SporeSpawnSpore => SporeSpawnProjectileSegment.SporeShot,
                         RoomEnemyProjectileKind.YappingMawBody or
-                        RoomEnemyProjectileKind.SkreeParticleDownRight or
-                        RoomEnemyProjectileKind.SkreeParticleUpRight or
-                        RoomEnemyProjectileKind.SkreeParticleDownLeft or
-                        RoomEnemyProjectileKind.SkreeParticleUpLeft or
-                        RoomEnemyProjectileKind.MetareeParticleDownRight or
-                        RoomEnemyProjectileKind.MetareeParticleUpRight or
-                        RoomEnemyProjectileKind.MetareeParticleDownLeft or
-                        RoomEnemyProjectileKind.MetareeParticleUpLeft or
+                        RoomEnemyProjectileKind.SkreeMetareeParticle or
                         RoomEnemyProjectileKind.CrocomireProjectile or
                         RoomEnemyProjectileKind.CrocomireBridgeCrumbling or
                         RoomEnemyProjectileKind.CrocomireSpikeWallPieces or
                         RoomEnemyProjectileKind.KraidSpitRock or
                         RoomEnemyProjectileKind.KraidCeilingRock or
-                        RoomEnemyProjectileKind.KraidRisingRockLeft or
-                        RoomEnemyProjectileKind.KraidRisingRockRight or
+                        RoomEnemyProjectileKind.KraidRisingRock or
                         RoomEnemyProjectileKind.PhantoonDestroyableFlame or
                         RoomEnemyProjectileKind.PhantoonStartingFlame or
                         RoomEnemyProjectileKind.DraygonGoop or
@@ -225,35 +229,25 @@ internal static class EnemyProjectileDefinitionsVerification
                         RoomEnemyProjectileKind.MotherBrainTopLeftTube or
                         RoomEnemyProjectileKind.MotherBrainTopMiddleLeftTube or
                         RoomEnemyProjectileKind.MotherBrainTopMiddleRightTube or
-                        RoomEnemyProjectileKind.CeresRidleyFireball or
-                        RoomEnemyProjectileKind.CeresRidleyHorizontalAfterburnCenter or
-                        RoomEnemyProjectileKind.CeresRidleyVerticalAfterburnCenter or
-                        RoomEnemyProjectileKind.CeresRidleyHorizontalAfterburnRight or
-                        RoomEnemyProjectileKind.CeresRidleyHorizontalAfterburnLeft or
-                        RoomEnemyProjectileKind.CeresRidleyVerticalAfterburnUp or
-                        RoomEnemyProjectileKind.CeresRidleyVerticalAfterburnDown or
-                        RoomEnemyProjectileKind.CeresFallingDebrisLight or
-                        RoomEnemyProjectileKind.CeresFallingDebrisDark or
+                        RoomEnemyProjectileKind.RidleyFireball or
+                        RoomEnemyProjectileKind.RidleyAfterburnCenter or
+                        RoomEnemyProjectileKind.RidleyHorizontalAfterburn or
+                        RoomEnemyProjectileKind.RidleyVerticalAfterburn or
+                        RoomEnemyProjectileKind.CeresFallingDebris or
                         RoomEnemyProjectileKind.GunshipLiftoffDustCloud or
                         RoomEnemyProjectileKind.AlcoonFireball or
                         RoomEnemyProjectileKind.PowampSpike or
-                        RoomEnemyProjectileKind.WorkRobotLaserUpLeft or
+                        RoomEnemyProjectileKind.WorkRobotLaserDiagonal or
                         RoomEnemyProjectileKind.WorkRobotLaserHorizontal or
-                        RoomEnemyProjectileKind.WorkRobotLaserDownLeft or
-                        RoomEnemyProjectileKind.WorkRobotLaserUpRight or
-                        RoomEnemyProjectileKind.WorkRobotLaserDownRight or
                         RoomEnemyProjectileKind.FallingSpark or
                         RoomEnemyProjectileKind.NuclearWaffleBody or
                         RoomEnemyProjectileKind.FakeKraidSpit or
-                        RoomEnemyProjectileKind.FakeKraidSpikeLeft or
-                        RoomEnemyProjectileKind.FakeKraidSpikeRight or
-                        RoomEnemyProjectileKind.KiHunterAcidSpitLeft or
-                        RoomEnemyProjectileKind.KiHunterAcidSpitRight or
+                        RoomEnemyProjectileKind.FakeKraidSpike or
+                        RoomEnemyProjectileKind.KiHunterAcidSpit or
                         RoomEnemyProjectileKind.PirateMotherBrainLaser or
                         RoomEnemyProjectileKind.PirateClaw or
                         RoomEnemyProjectileKind.PolypRock or
                         RoomEnemyProjectileKind.CacatacSpike or
-                        RoomEnemyProjectileKind.StokeProjectile or
                         RoomEnemyProjectileKind.NamiheFireball or
                         RoomEnemyProjectileKind.FuneFireball or
                         RoomEnemyProjectileKind.LavaThrownByMagdollite or
@@ -261,24 +255,23 @@ internal static class EnemyProjectileDefinitionsVerification
                         RoomEnemyProjectileKind.EyeDoorProjectile or
                         RoomEnemyProjectileKind.EyeDoorSweat or
                         RoomEnemyProjectileKind.EyeDoorSmoke or
-                        RoomEnemyProjectileKind.MiscDustExplosion or
+                        RoomEnemyProjectileKind.DustOrExplosion or
                         RoomEnemyProjectileKind.EnemyDeathPickup or
                         RoomEnemyProjectileKind.EnemyDeathExplosion or
                         RoomEnemyProjectileKind.KagoBug or
                         RoomEnemyProjectileKind.BotwoonBody or
                         RoomEnemyProjectileKind.BotwoonSpit or
                         RoomEnemyProjectileKind.BombTorizoLowHealthDrool or
-                        RoomEnemyProjectileKind.BombTorizoInitialDrool or
+                        RoomEnemyProjectileKind.TorizoInitialDrool or
                         RoomEnemyProjectileKind.BombTorizoExplosiveSwipe or
                         RoomEnemyProjectileKind.BombTorizoLowHealthExplosion or
-                        RoomEnemyProjectileKind.BombTorizoDeathExplosion or
+                        RoomEnemyProjectileKind.TorizoDeathExplosion or
                         RoomEnemyProjectileKind.BombTorizoStatueBreaking or
                         RoomEnemyProjectileKind.BombTorizoChozoOrb or
                         RoomEnemyProjectileKind.BombTorizoSonicBoom or
                         RoomEnemyProjectileKind.GoldenTorizoChozoOrb or
                         RoomEnemyProjectileKind.GoldenTorizoSonicBoom or
-                        RoomEnemyProjectileKind.BombTorizoRightFootDust or
-                        RoomEnemyProjectileKind.BombTorizoLeftFootDust or
+                        RoomEnemyProjectileKind.TorizoLandingDust or
                         RoomEnemyProjectileKind.GoldenTorizoEgg or
                         RoomEnemyProjectileKind.GoldenTorizoSuperMissile or
                         RoomEnemyProjectileKind.GoldenTorizoEyeBeam or
@@ -291,50 +284,36 @@ internal static class EnemyProjectileDefinitionsVerification
                         RoomEnemyProjectileKind.TourianStatuePhantoon or
                         RoomEnemyProjectileKind.TourianStatueBaseDecoration or
                         RoomEnemyProjectileKind.WreckedShipChozoSpikeFootstep or
-                        RoomEnemyProjectileKind.WreckedShipChozoSpikeFootstepAlternate or
                         RoomEnemyProjectileKind.TourianStatueDescentDust or
-                        RoomEnemyProjectileKind.ShaktoolAttackFrontCircle or
-                        RoomEnemyProjectileKind.ShaktoolAttackMiddleCircle or
-                        RoomEnemyProjectileKind.ShaktoolAttackBackCircle or
                         RoomEnemyProjectileKind.SporeSpawnSpawner or
                         RoomEnemyProjectileKind.SaveStationElectricity or
                         RoomEnemyProjectileKind.DownwardGateMoving or
                         RoomEnemyProjectileKind.DownwardGateClosed or
                         RoomEnemyProjectileKind.NoobTubeCrack or
                         RoomEnemyProjectileKind.NoobTubeShard or
-                        RoomEnemyProjectileKind.NoobTubeReleasedAirBubble => SporeSpawnProjectileProgram.SpawnerClosed,
-                    _ => SporeSpawnProjectileProgram.SpawnerClosed,
+                        RoomEnemyProjectileKind.NoobTubeReleasedAirBubble => SporeSpawnProjectileSegment.SpawnerClosed,
+                    _ => SporeSpawnProjectileSegment.SpawnerClosed,
                 };
                 AssertTrue(projectile.Animation is SporeSpawnProjectileAnimation started
-                        && started.Cursor == AnimationProgramCursor<SporeSpawnProjectileProgram>.Start(expected),
+                        && started.Playback == new AnimationPlayback<SporeSpawnProjectileSegment>(SporeSpawnProjectileAnimations.StartingWith(expected), AnimationPlace.StartOfAnimation),
                     $"{kind} production shot starts the typed {expected} program");
                 AssertTrue(projectile.Animation is not null, $"{kind} typed shot keeps no native list");
             }
             else if (kind is RoomEnemyProjectileKind.BombTorizoChozoOrb or RoomEnemyProjectileKind.GoldenTorizoChozoOrb or RoomEnemyProjectileKind.GoldenTorizoEgg or RoomEnemyProjectileKind.GoldenTorizoSuperMissile)
             {
                 // Torizo's shot programs are typed (#1289); VerifyTorizoProjectileAnimations matches them to the native lists.
-                TorizoProjectileProgram expected = kind switch
+                TorizoProjectileSegment expected = kind switch
                 {
-                    RoomEnemyProjectileKind.GoldenTorizoEgg => TorizoProjectileProgram.ChozoOrbWallImpact,
-                    RoomEnemyProjectileKind.GoldenTorizoSuperMissile => TorizoProjectileProgram.SuperMissileImpact,
-                    RoomEnemyProjectileKind.None or
-                        RoomEnemyProjectileKind.PrePhantoonRoom or
+                    RoomEnemyProjectileKind.GoldenTorizoEgg => TorizoProjectileSegment.ChozoOrbWallImpact,
+                    RoomEnemyProjectileKind.GoldenTorizoSuperMissile => TorizoProjectileSegment.SuperMissileImpact,
                         RoomEnemyProjectileKind.YappingMawBody or
-                        RoomEnemyProjectileKind.SkreeParticleDownRight or
-                        RoomEnemyProjectileKind.SkreeParticleUpRight or
-                        RoomEnemyProjectileKind.SkreeParticleDownLeft or
-                        RoomEnemyProjectileKind.SkreeParticleUpLeft or
-                        RoomEnemyProjectileKind.MetareeParticleDownRight or
-                        RoomEnemyProjectileKind.MetareeParticleUpRight or
-                        RoomEnemyProjectileKind.MetareeParticleDownLeft or
-                        RoomEnemyProjectileKind.MetareeParticleUpLeft or
+                        RoomEnemyProjectileKind.SkreeMetareeParticle or
                         RoomEnemyProjectileKind.CrocomireProjectile or
                         RoomEnemyProjectileKind.CrocomireBridgeCrumbling or
                         RoomEnemyProjectileKind.CrocomireSpikeWallPieces or
                         RoomEnemyProjectileKind.KraidSpitRock or
                         RoomEnemyProjectileKind.KraidCeilingRock or
-                        RoomEnemyProjectileKind.KraidRisingRockLeft or
-                        RoomEnemyProjectileKind.KraidRisingRockRight or
+                        RoomEnemyProjectileKind.KraidRisingRock or
                         RoomEnemyProjectileKind.PhantoonDestroyableFlame or
                         RoomEnemyProjectileKind.PhantoonStartingFlame or
                         RoomEnemyProjectileKind.DraygonGoop or
@@ -361,35 +340,25 @@ internal static class EnemyProjectileDefinitionsVerification
                         RoomEnemyProjectileKind.MotherBrainTopLeftTube or
                         RoomEnemyProjectileKind.MotherBrainTopMiddleLeftTube or
                         RoomEnemyProjectileKind.MotherBrainTopMiddleRightTube or
-                        RoomEnemyProjectileKind.CeresRidleyFireball or
-                        RoomEnemyProjectileKind.CeresRidleyHorizontalAfterburnCenter or
-                        RoomEnemyProjectileKind.CeresRidleyVerticalAfterburnCenter or
-                        RoomEnemyProjectileKind.CeresRidleyHorizontalAfterburnRight or
-                        RoomEnemyProjectileKind.CeresRidleyHorizontalAfterburnLeft or
-                        RoomEnemyProjectileKind.CeresRidleyVerticalAfterburnUp or
-                        RoomEnemyProjectileKind.CeresRidleyVerticalAfterburnDown or
-                        RoomEnemyProjectileKind.CeresFallingDebrisLight or
-                        RoomEnemyProjectileKind.CeresFallingDebrisDark or
+                        RoomEnemyProjectileKind.RidleyFireball or
+                        RoomEnemyProjectileKind.RidleyAfterburnCenter or
+                        RoomEnemyProjectileKind.RidleyHorizontalAfterburn or
+                        RoomEnemyProjectileKind.RidleyVerticalAfterburn or
+                        RoomEnemyProjectileKind.CeresFallingDebris or
                         RoomEnemyProjectileKind.GunshipLiftoffDustCloud or
                         RoomEnemyProjectileKind.AlcoonFireball or
                         RoomEnemyProjectileKind.PowampSpike or
-                        RoomEnemyProjectileKind.WorkRobotLaserUpLeft or
+                        RoomEnemyProjectileKind.WorkRobotLaserDiagonal or
                         RoomEnemyProjectileKind.WorkRobotLaserHorizontal or
-                        RoomEnemyProjectileKind.WorkRobotLaserDownLeft or
-                        RoomEnemyProjectileKind.WorkRobotLaserUpRight or
-                        RoomEnemyProjectileKind.WorkRobotLaserDownRight or
                         RoomEnemyProjectileKind.FallingSpark or
                         RoomEnemyProjectileKind.NuclearWaffleBody or
                         RoomEnemyProjectileKind.FakeKraidSpit or
-                        RoomEnemyProjectileKind.FakeKraidSpikeLeft or
-                        RoomEnemyProjectileKind.FakeKraidSpikeRight or
-                        RoomEnemyProjectileKind.KiHunterAcidSpitLeft or
-                        RoomEnemyProjectileKind.KiHunterAcidSpitRight or
+                        RoomEnemyProjectileKind.FakeKraidSpike or
+                        RoomEnemyProjectileKind.KiHunterAcidSpit or
                         RoomEnemyProjectileKind.PirateMotherBrainLaser or
                         RoomEnemyProjectileKind.PirateClaw or
                         RoomEnemyProjectileKind.PolypRock or
                         RoomEnemyProjectileKind.CacatacSpike or
-                        RoomEnemyProjectileKind.StokeProjectile or
                         RoomEnemyProjectileKind.NamiheFireball or
                         RoomEnemyProjectileKind.FuneFireball or
                         RoomEnemyProjectileKind.LavaThrownByMagdollite or
@@ -397,24 +366,23 @@ internal static class EnemyProjectileDefinitionsVerification
                         RoomEnemyProjectileKind.EyeDoorProjectile or
                         RoomEnemyProjectileKind.EyeDoorSweat or
                         RoomEnemyProjectileKind.EyeDoorSmoke or
-                        RoomEnemyProjectileKind.MiscDustExplosion or
+                        RoomEnemyProjectileKind.DustOrExplosion or
                         RoomEnemyProjectileKind.EnemyDeathPickup or
                         RoomEnemyProjectileKind.EnemyDeathExplosion or
                         RoomEnemyProjectileKind.KagoBug or
                         RoomEnemyProjectileKind.BotwoonBody or
                         RoomEnemyProjectileKind.BotwoonSpit or
                         RoomEnemyProjectileKind.BombTorizoLowHealthDrool or
-                        RoomEnemyProjectileKind.BombTorizoInitialDrool or
+                        RoomEnemyProjectileKind.TorizoInitialDrool or
                         RoomEnemyProjectileKind.BombTorizoExplosiveSwipe or
                         RoomEnemyProjectileKind.BombTorizoLowHealthExplosion or
-                        RoomEnemyProjectileKind.BombTorizoDeathExplosion or
+                        RoomEnemyProjectileKind.TorizoDeathExplosion or
                         RoomEnemyProjectileKind.BombTorizoStatueBreaking or
                         RoomEnemyProjectileKind.BombTorizoChozoOrb or
                         RoomEnemyProjectileKind.BombTorizoSonicBoom or
                         RoomEnemyProjectileKind.GoldenTorizoChozoOrb or
                         RoomEnemyProjectileKind.GoldenTorizoSonicBoom or
-                        RoomEnemyProjectileKind.BombTorizoRightFootDust or
-                        RoomEnemyProjectileKind.BombTorizoLeftFootDust or
+                        RoomEnemyProjectileKind.TorizoLandingDust or
                         RoomEnemyProjectileKind.GoldenTorizoEyeBeam or
                         RoomEnemyProjectileKind.TourianStatueSplash or
                         RoomEnemyProjectileKind.TourianStatueEyeGlow or
@@ -425,11 +393,7 @@ internal static class EnemyProjectileDefinitionsVerification
                         RoomEnemyProjectileKind.TourianStatuePhantoon or
                         RoomEnemyProjectileKind.TourianStatueBaseDecoration or
                         RoomEnemyProjectileKind.WreckedShipChozoSpikeFootstep or
-                        RoomEnemyProjectileKind.WreckedShipChozoSpikeFootstepAlternate or
                         RoomEnemyProjectileKind.TourianStatueDescentDust or
-                        RoomEnemyProjectileKind.ShaktoolAttackFrontCircle or
-                        RoomEnemyProjectileKind.ShaktoolAttackMiddleCircle or
-                        RoomEnemyProjectileKind.ShaktoolAttackBackCircle or
                         RoomEnemyProjectileKind.SporeSpawnStalk or
                         RoomEnemyProjectileKind.SporeSpawnSpore or
                         RoomEnemyProjectileKind.SporeSpawnSpawner or
@@ -438,46 +402,46 @@ internal static class EnemyProjectileDefinitionsVerification
                         RoomEnemyProjectileKind.DownwardGateClosed or
                         RoomEnemyProjectileKind.NoobTubeCrack or
                         RoomEnemyProjectileKind.NoobTubeShard or
-                        RoomEnemyProjectileKind.NoobTubeReleasedAirBubble => TorizoProjectileProgram.ChozoOrbShot,
-                    _ => TorizoProjectileProgram.ChozoOrbShot,
+                        RoomEnemyProjectileKind.NoobTubeReleasedAirBubble => TorizoProjectileSegment.ChozoOrbShot,
+                    _ => TorizoProjectileSegment.ChozoOrbShot,
                 };
                 AssertTrue(projectile.Animation is TorizoProjectileAnimation started
-                        && started.Cursor == AnimationProgramCursor<TorizoProjectileProgram>.Start(expected),
+                        && started.Playback == new AnimationPlayback<TorizoProjectileSegment>(TorizoProjectileAnimations.StartingAt[expected], AnimationPlace.StartOfAnimation),
                     $"{kind} production shot starts the typed {expected} program");
                 AssertTrue(projectile.Animation is not null, $"{kind} typed shot keeps no native list");
             }
             else if (kind == RoomEnemyProjectileKind.PowampSpike)
             {
                 // The spike's shot list is its private delete list, typed with its programs (#1291).
-                AssertTrue(projectile.Animation is PowampSpikeAnimation { Cursor.Program: PowampSpikeProgram.Delete },
+                AssertTrue(projectile.Animation is PowampSpikeAnimation { PlayingSegment: PowampSpikeSegment.Delete },
                     $"{kind} production shot starts the typed delete program");
                 AssertTrue(projectile.Animation is not null, $"{kind} typed shot keeps no native list");
             }
             else if (kind == RoomEnemyProjectileKind.KagoBug)
             {
                 // The bug's shot list spawns its drop; it is typed with its programs (#1292).
-                AssertTrue(projectile.Animation is KagoBugProjectileAnimation { Cursor.Program: KagoBugProjectileProgram.Shot },
+                AssertTrue(projectile.Animation is KagoBugProjectileAnimation { PlayingSegment: KagoBugProjectileSegment.Shot },
                     $"{kind} production shot starts the typed shot program");
                 AssertTrue(projectile.Animation is not null, $"{kind} typed shot keeps no native list");
             }
             else if (kind == RoomEnemyProjectileKind.DraygonWallTurret)
             {
                 // A shot wall turret runs the shared misc-dust small explosion (#1292).
-                AssertTrue(projectile.Animation is MiscDustProjectileAnimation { Cursor.Program: MiscDustProjectileProgram.SmallExplosion },
+                AssertTrue(projectile.Animation is DustExplosionProjectileAnimation { PlayingSegment: DustExplosionAnimation.SmallExplosion },
                     $"{kind} production shot starts the typed small explosion");
                 AssertTrue(projectile.Animation is not null, $"{kind} typed shot keeps no native list");
             }
             else if (kind == RoomEnemyProjectileKind.EyeDoorProjectile)
             {
                 // The eye-door shot's shot list is typed with its programs (#1292).
-                AssertTrue(projectile.Animation is EyeDoorProjectileAnimation { Cursor.Program: EyeDoorProjectileProgram.Shot },
+                AssertTrue(projectile.Animation is EyeDoorProjectileAnimation { PlayingSegment: EyeDoorProjectileSegment.Shot },
                     $"{kind} production shot starts the typed shot program");
                 AssertTrue(projectile.Animation is not null, $"{kind} typed shot keeps no native list");
             }
             else if (kind == RoomEnemyProjectileKind.LavaThrownByMagdollite)
             {
                 // The lava's shot list drops its pickup; it is typed with its programs (#1291).
-                AssertTrue(projectile.Animation is MagdolliteLavaAnimation { Cursor.Program: MagdolliteLavaProgram.Shot },
+                AssertTrue(projectile.Animation is MagdolliteLavaAnimation { PlayingSegment: MagdolliteLavaSegment.Shot },
                     $"{kind} production shot starts the typed shot program");
                 AssertTrue(projectile.Animation is not null, $"{kind} typed shot keeps no native list");
             }
@@ -489,13 +453,6 @@ internal static class EnemyProjectileDefinitionsVerification
             }
         }
 
-        AssertThrows<InvalidDataException>(
-            () => EnemyProjectileDefinitionCatalog.Get(RoomEnemyProjectileKind.None),
-            "inactive enemy-projectile identity has no definition");
-        AssertThrows<InvalidDataException>(
-            () => EnemyProjectileDefinitionCatalog.Get((RoomEnemyProjectileKind)0x8000),
-            "unknown enemy-projectile definition");
-
         Console.WriteLine(
             $"Enemy projectile definitions: {kinds.Length:N0} complete seven-word records, " +
             "common initialization, Samus touch, and projectile-shot consumers pass with " +
@@ -503,36 +460,62 @@ internal static class EnemyProjectileDefinitionsVerification
     }
 
     /// <summary>
+    /// The pre-instruction routines a production spawn of <paramref name="kind"/> starts with (#1843): the ones its native records name,
+    /// whose motion every record of a kind several identical records name agrees on (#2278), each resolved through the
+    /// projectile's behaviour (#2571); none for the Pirates' and Mother Brain's laser and a wall turret's shot, whose
+    /// spawners hold them still past their record's flight until their animations start it.
+    /// </summary>
+    private static ushort[] ProductionStartingMotions(CartridgeImportAddressSpace rom, RoomEnemyProjectileKind kind) =>
+        kind is RoomEnemyProjectileKind.PirateMotherBrainLaser or RoomEnemyProjectileKind.DraygonWallTurret
+            ? []
+            : [.. EnemyProjectileNativeWords.Kinds.WordsByIdentity[kind]
+                .Select(word => rom.ReadCartridgeWord((0x860000 | word) + 2))];
+
+    /// <summary>
     /// Checks every compiled enemy-projectile definition against its seven-word bank-$86 record
     /// and returns the record bytes, which the runtime must then never reread.
     /// </summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for the bank-$86 enemy-projectile definition records")]
     private static HashSet<int> VerifyEnemyProjectileDefinitionRecords(
-        SuperMetroidAddressSpace rom, RoomEnemyProjectileKind[] kinds)
+        CartridgeImportAddressSpace rom, RoomEnemyProjectileKind[] kinds)
     {
 
         var forbidden = new HashSet<int>();
-        foreach (RoomEnemyProjectileKind kind in kinds)
+        // Every record of a kind is checked against its one definition: identical records name one kind (#2278).
+        foreach ((RoomEnemyProjectileKind kind, ushort word) in kinds
+            .SelectMany(kind => EnemyProjectileNativeWords.Kinds.WordsByIdentity[kind].Select(word => (kind, word))))
         {
-            int address = 0x860000 | (ushort)kind;
+            int address = 0x860000 | word;
             for (int index = 0; index < 14; index++)
                 forbidden.Add(address + index);
 
-            EnemyProjectileDefinition definition = EnemyProjectileDefinitionCatalog.Get(kind);
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((address + 2)), EnemyProjectilePreInstructionAccess.Word(definition.PreInstruction),
-                $"{kind} pre-instruction");
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((address + 6)), definition.RadiusWord,
-                $"{kind} radius word");
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((address + 8)), definition.Properties,
-                $"{kind} properties");
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((address + 10)), definition.TouchInstructionList,
-                $"{kind} touch list");
+            EnemyProjectileDefinition definition = EnemyProjectileKinds.Get(kind);
+            // The record's radius word holds X in its low byte and Y in its high byte; its property word holds the
+            // contact damage in its low twelve bits and the four behaviour bits above them.
+            ushort radiusWord = rom.ReadCartridgeWord(address + 6);
+            AssertEqual(new Extent16<RoomPixels>(LittleEndianBytes.LowByte(radiusWord), LittleEndianBytes.HighByte(radiusWord)),
+                definition.Radius, $"{kind} radius");
+            ushort propertyWord = rom.ReadCartridgeWord(address + 8);
+            AssertEqual(propertyWord % 4096, definition.Damage, $"{kind} contact damage");
+            AssertEqual(NativeProjectileProperties(propertyWord), definition.Properties, $"{kind} behaviour properties");
+            AssertEqual(NativeProjectileDepth(propertyWord), definition.Depth, $"{kind} depth relative to Samus");
+            AssertEqual(rom.ReadCartridgeWord(address + 10) != 0,
+                definition.SamusTouch == EnemyProjectileSamusTouch.StartsTouchReaction,
+                $"{kind} touch reaction");
         }
         return forbidden;
+
+        // The native property word's bit 12, set when the projectile is drawn in front of Samus.
+        static EnemyProjectileDepth NativeProjectileDepth(ushort word) =>
+            word / 4096 % 2 != 0 ? EnemyProjectileDepth.InFrontOfSamus : EnemyProjectileDepth.BehindSamus;
+
+        // Each behaviour bit of the native property word, highest three bits, as its named flag.
+        static EnemyProjectilePropertyFlags NativeProjectileProperties(ushort word) =>
+            (word / 8192 % 2 != 0 ? EnemyProjectilePropertyFlags.HarmlessToSamus : EnemyProjectilePropertyFlags.None) |
+            (word / 16384 % 2 != 0 ? EnemyProjectilePropertyFlags.PersistsOnContact : EnemyProjectilePropertyFlags.None) |
+            (word / 32768 != 0 ? EnemyProjectilePropertyFlags.BlocksShots : EnemyProjectilePropertyFlags.None);
     }
 
     /// <summary>A sparse cartridge whose bank-$A1 population at <paramref name="populationPointer"/> is empty.</summary>
-    [CpuBusBoundary("exact bus test: seeds an empty synthetic bank-$A1 enemy population")]
     private static TestAddressSpace CreateEmptyEnemyPopulationCartridge(ushort populationPointer)
     {
         var bus = new TestAddressSpace();

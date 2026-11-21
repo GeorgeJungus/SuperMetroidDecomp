@@ -1,3 +1,5 @@
+using SuperMetroid.AssetExtraction.Cartridge;
+
 namespace SuperMetroid.Core.Hardware;
 
 /// <summary>
@@ -17,8 +19,7 @@ namespace SuperMetroid.Core.Hardware;
 /// </list>
 /// The two read the same bytes everywhere else.
 /// </remarks>
-[CpuBusAccess]
-[SnesEncodingOwner]
+[EncodingOwner("address-space little-endian word reads")]
 internal static class SnesWordReads
 {
     /// <summary>

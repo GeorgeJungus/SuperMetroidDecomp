@@ -1,3 +1,6 @@
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.AssetExtraction.Progression;
+using SuperMetroid.Diagnostics.Saves;
 using SuperMetroid.Core.Map;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Samus;
@@ -24,9 +27,9 @@ internal static class SaveRamCodecVerification
     {
         IAreaMapSource maps = RetailPresentationFixture();
         var written = new SaveSlotStore(maps);
-        written.SaveSlot(0, Snapshot(health: 61, area: AreaId.Brinstar));
-        written.SaveSlot(1, Snapshot(health: 77, area: AreaId.Norfair));
-        written.SelectSlot(1);
+        written.SaveSlot(SaveSlot.A, Snapshot(health: 61, area: AreaId.Brinstar));
+        written.SaveSlot(SaveSlot.B, Snapshot(health: 77, area: AreaId.Norfair));
+        written.SelectSlot(SaveSlot.B);
         byte[] image = SaveRamCodec.Encode(written, maps);
         // Damage slot 1's payload under both directories, then mark the image with a non-signature marker.
         image[SaveRamLayout.SlotOffset(1) + SaveRamLayout.HealthOffset] ^= 16;
@@ -42,14 +45,14 @@ internal static class SaveRamCodecVerification
             marker.CopyTo(image, SaveRamLayout.CompletionMarkerOffset);
             SaveSlotStore decoded = SaveRamCodec.Decode(image, maps);
 
-            AssertTrue(decoded.ReadSlot(1) is null && !decoded.IsSlotValid(1), "a slot failing both checksum pairs decodes empty");
-            AssertTrue(PayloadOf(decoded.ReadSlot(0), maps).SequenceEqual(PayloadOf(written.ReadSlot(0), maps)),
+            AssertTrue(decoded.ReadSlot(SaveSlot.B) is null && !decoded.IsSlotValid(1), "a slot failing both checksum pairs decodes empty");
+            AssertTrue(PayloadOf(decoded.ReadSlot(SaveSlot.A), maps).SequenceEqual(PayloadOf(written.ReadSlot(SaveSlot.A), maps)),
                 "a valid slot decodes to the record that was written");
-            AssertEqual(1, decoded.ReadSelectedSlot(), "the selection decodes as written, whatever the selected slot holds");
-            AssertEqual(expectedCarry, decoded.DetermineBootMainLoopCarry(), "the decoded boot carry compares the raw marker words");
+            AssertEqual(SaveSlot.B, decoded.ReadSelectedSlot(), "the selection decodes as written, whatever the selected slot holds");
+            AssertEqual(expectedCarry, AddsRumbleFrame(decoded), "the decoded boot carry compares the raw marker words");
             AssertTrue(!decoded.HasCompletedGame, "a noncanonical marker is not the completed-game signature");
-            decoded.SaveSlot(2, Snapshot(health: 33, area: AreaId.Crateria));
-            AssertEqual(expectedCarry, decoded.DetermineBootMainLoopCarry(),
+            decoded.SaveSlot(SaveSlot.C, Snapshot(health: 33, area: AreaId.Crateria));
+            AssertEqual(expectedCarry, AddsRumbleFrame(decoded),
                 "a later save keeps the raw marker comparison for the next boot");
         }
         Console.WriteLine("SRAM decode: an invalid slot decodes empty; noncanonical markers keep their raw boot carry across saves.");
@@ -70,42 +73,45 @@ internal static class SaveRamCodecVerification
             SaveRamLayout.CompletionMarkerOffset, SaveRamLayout.CompletionMarker.Length);
 
         // Boot with every slot invalid keeps the carry set, writes the corrupt marker and fixes three demo sets.
-        AssertTrue(store.DetermineBootMainLoopCarry(), "an empty store's boot carry is set");
-        AssertEqual(DemoSetUnlockRomData.DefaultSetCount, store.DetermineNumberOfDemoSets(), "an all-invalid boot fixes three demo sets");
+        AssertTrue(AddsRumbleFrame(store), "an empty store's boot carry is set");
+        AssertTrue(!store.DetermineCompletionDemoSetUnlocked(), "an all-invalid boot leaves the completion demo set out");
         AssertEqual("madadameyohn", Marker(), "an all-invalid boot writes the corrupt-SRAM marker");
         RoundTrips("an all-invalid boot");
-        store.SaveSlot(0, Snapshot(health: 61, area: AreaId.Brinstar));
+        store.SaveSlot(SaveSlot.A, Snapshot(health: 61, area: AreaId.Brinstar));
         // Last word "hn" ($6E68) is above "id" ($6469): the corrupt marker leaves the next boot's carry set.
-        AssertTrue(store.DetermineBootMainLoopCarry(), "boot carry over the corrupt marker");
+        AssertTrue(AddsRumbleFrame(store), "boot carry over the corrupt marker");
         AssertEqual("madadameyohn", Marker(), "a save leaves the marker");
         RoundTrips("saving slot A");
-        store.SaveSlot(2, Snapshot(health: 88, area: AreaId.Maridia));
+        store.SaveSlot(SaveSlot.C, Snapshot(health: 88, area: AreaId.Maridia));
         RoundTrips("saving slot C");
-        store.CopySlot(0, 1);
-        AssertTrue(PayloadOf(store.ReadSlot(1), maps).SequenceEqual(PayloadOf(store.ReadSlot(0), maps)), "a copied slot holds the source's save");
-        AssertEqual(1, store.ReadSlot(1)?.Slot, "a copied slot reports its own index");
+        store.CopySlot(SaveSlot.A, SaveSlot.B);
+        AssertTrue(PayloadOf(store.ReadSlot(SaveSlot.B), maps).SequenceEqual(PayloadOf(store.ReadSlot(SaveSlot.A), maps)), "a copied slot holds the source's save");
+        AssertEqual<SaveSlot?>(SaveSlot.B, store.ReadSlot(SaveSlot.B)?.Slot, "a copied slot reports its own slot");
         RoundTrips("copying slot A to B");
-        store.ClearSlot(2);
-        AssertTrue(store.ReadSlot(2) is null, "a cleared slot is empty");
+        store.ClearSlot(SaveSlot.C);
+        AssertTrue(store.ReadSlot(SaveSlot.C) is null, "a cleared slot is empty");
         RoundTrips("clearing slot C");
-        store.SelectSlot(1);
-        AssertEqual(1, SaveRamCodec.Decode(SaveRamCodec.Encode(store, maps), maps).ReadSelectedSlot(), "the selection encodes with its complement");
+        store.SelectSlot(SaveSlot.B);
+        AssertEqual(SaveSlot.B, SaveRamCodec.Decode(SaveRamCodec.Encode(store, maps), maps).ReadSelectedSlot(), "the selection encodes with its complement");
         RoundTrips("selecting slot B");
-        store.SetGameCompleted(true);
+        store.CompleteGame();
         AssertEqual("supermetroid", Marker(), "completion writes the signature");
-        AssertTrue(store.DetermineBootMainLoopCarry(), "a completed save's boot carry is set");
-        AssertEqual(DemoSetUnlockRomData.SetCount, store.DetermineNumberOfDemoSets(), "a completed save enables the fourth demo set");
+        AssertTrue(AddsRumbleFrame(store), "a completed save's boot carry is set");
+        AssertTrue(store.DetermineCompletionDemoSetUnlocked(), "a completed save unlocks the completion demo set");
         RoundTrips("completing the game");
-        store.SetGameCompleted(false);
-        AssertTrue(!store.DetermineBootMainLoopCarry(), "a valid incomplete save's boot carry is clear");
+        store.RestoreHistory(SaveFileHistory.None);
+        AssertTrue(!AddsRumbleFrame(store), "a valid incomplete save's boot carry is clear");
         RoundTrips("clearing completion");
         Console.WriteLine("Save store: boot, save, copy, clear, select and completion have the cartridge's effect and round-trip through SRAM.");
     }
 
     /// <summary>
-    /// The slot fields saves now carry as <see cref="int"/> (item-load counter, clock, dispatcher route, checkpoint and
-    /// the two checksummed markers) hold every value their SRAM field can: the range's ends survive SRAM, store and SRAM
-    /// again byte for byte, and a value past the range is rejected instead of wrapping into the image.
+    /// The slot fields saves now carry as <see cref="int"/> (clock, dispatcher route and checkpoint) hold every value their
+    /// own domain does: the clock's latest reading survives SRAM, store and SRAM again byte for byte, a value past its
+    /// domain is rejected instead of wrapping into the image, and an imported image whose clock words lie outside the
+    /// clock's domain is rejected on decode (#1692). The debug build's placement-mode word, the never-read word after it
+    /// and the item set-up count nothing reads always encode as the words the port's saves hold, whatever an imported
+    /// image held there (#1691).
     /// </summary>
     internal static void VerifyWidenedSlotFieldsRoundTrip()
     {
@@ -113,103 +119,112 @@ internal static class SaveRamCodecVerification
         var written = new SaveSlotStore(maps);
         SuperMetroidSaveSnapshot extremes = Snapshot(health: 61, area: AreaId.Brinstar) with
         {
-            LoadedItemCount = SaveFieldValue.MaximumValue,
-            DebugFlag = SaveFieldValue.MaximumValue,
-            NewFileMarker = 0,
-            LoadingGameState = SaveFieldValue.MaximumValue,
-            SaveStation = SaveFieldValue.MaximumValue,
-            Area = SaveFieldValue.MaximumValue,
-            GameTimeFrames = SaveFieldValue.MaximumValue,
-            GameTimeSeconds = 0,
-            GameTimeMinutes = SaveFieldValue.MaximumValue,
-            GameTimeHours = SaveFieldValue.MaximumValue,
+            StartupRoute = SaveStartupRoute.CeresDestruction,
+            GameTime = new GameClockReading(frames: 59, seconds: 0, minutes: 59, hours: 99),
         };
-        written.SaveSlot(0, extremes);
+        written.SaveSlot(SaveSlot.A, extremes);
         byte[] image = SaveRamCodec.Encode(written, maps);
         SaveSlotStore decoded = SaveRamCodec.Decode(image, maps);
         AssertTrue(SaveRamCodec.Encode(decoded, maps).SequenceEqual(image),
             "SRAM -> store -> SRAM keeps the full-range slot fields byte for byte");
-        SuperMetroidSaveSlot slot = decoded.ReadSlot(0) ?? throw new InvalidOperationException("The full-range slot failed its checksums.");
-        AssertEqual(SaveFieldValue.MaximumValue, slot.LoadedItemCount, "the item-load counter decodes its largest value");
-        AssertEqual(SaveFieldValue.MaximumValue, slot.DebugFlag, "the debug value decodes its largest value");
-        AssertEqual(0, slot.NewFileMarker, "the new-file marker decodes zero");
-        AssertEqual(SaveFieldValue.MaximumValue, slot.LoadingGameState, "an unnamed dispatcher route decodes unchanged");
-        AssertEqual(SaveLoadingGameState.MainGame, slot.StartupRoute, "an unnamed dispatcher route resumes the main game");
-        AssertEqual(SaveFieldValue.MaximumValue, slot.SaveStation, "the load station decodes its largest value");
-        AssertEqual(SaveFieldValue.MaximumValue, slot.Area, "the checkpoint area decodes its largest value");
-        AssertEqual(SaveFieldValue.MaximumValue, slot.GameTimeHours, "the clock's hours decode their largest value");
-        AssertEqual(SaveFieldValue.MaximumValue, slot.GameTimeMinutes, "the clock's minutes decode their largest value");
-        AssertEqual(SaveFieldValue.MaximumValue, slot.GameTimeFrames, "the clock's frames decode their largest value");
-        AssertEqual(0, slot.GameTimeSeconds, "the clock's seconds decode zero");
-        AssertEqual(SaveFieldValue.MaximumValue, SaveRamCodec.ReadSlotWord(image, 0, SaveRamLayout.LoadedItemCountOffset),
-            "the item-load counter's SRAM field holds the counter's largest value");
-
-        foreach ((string field, SuperMetroidSaveSnapshot outOfRange) in new VerifyWidenedSlotFieldsRoundTripCase[]
-                 {
-                     new VerifyWidenedSlotFieldsRoundTripCase("item-load counter", extremes with { LoadedItemCount = SaveFieldValue.MaximumValue + 1 }),
-                     new VerifyWidenedSlotFieldsRoundTripCase("dispatcher route", extremes with { LoadingGameState = -1 }),
-                     new VerifyWidenedSlotFieldsRoundTripCase("load station", extremes with { SaveStation = SaveFieldValue.MaximumValue + 1 }),
-                     new VerifyWidenedSlotFieldsRoundTripCase("clock minutes", extremes with { GameTimeMinutes = -1 }),
-                 })
+        SuperMetroidSaveSlot slot = decoded.ReadSlot(SaveSlot.A) ?? throw new InvalidOperationException("The full-range slot failed its checksums.");
+        AssertEqual(SaveRamLayout.DebugFlagSavedWord, SaveRamCodec.ReadSlotWord(image, 0, SaveRamLayout.DebugFlagOffset),
+            "a save holds the placement-mode word a new file stores");
+        AssertEqual(SaveRamLayout.NewFileMarkerSavedWord, SaveRamCodec.ReadSlotWord(image, 0, SaveRamLayout.NewFileMarkerOffset),
+            "a save holds the never-read word a new file stores");
+        AssertEqual(SaveRamLayout.LoadedItemCountSavedWord, SaveRamCodec.ReadSlotWord(image, 0, SaveRamLayout.LoadedItemCountOffset),
+            "a save holds the item set-up count a new file saved from power-on holds");
+        // An imported image whose unread words hold other values re-encodes with the port's words.
+        byte[] importedPayload = SaveRamCodec.EncodePayload(SaveRamCodec.ToSnapshot(slot), maps);
+        importedPayload[SaveRamLayout.DebugFlagOffset] = byte.MaxValue;
+        importedPayload[SaveRamLayout.DebugFlagOffset + 1] = byte.MaxValue;
+        importedPayload[SaveRamLayout.NewFileMarkerOffset] = 0;
+        importedPayload[SaveRamLayout.LoadedItemCountOffset] = 0x21;
+        importedPayload[SaveRamLayout.LoadedItemCountOffset + 1] = 0x43;
+        byte[] importedImage = (byte[])image.Clone();
+        SaveRamCodec.WriteSlot(importedImage, 0, importedPayload);
+        AssertTrue(SaveRamCodec.Encode(SaveRamCodec.Decode(importedImage, maps), maps).SequenceEqual(image),
+            "an imported save's unread words are not carried; it re-encodes as the game would save it");
+        AssertEqual(SaveStartupRoute.CeresDestruction, slot.StartupRoute, "the startup route round-trips through its SRAM word");
+        AssertEqual(SaveStartupRoute.MainGame, SuperMetroid.AssetExtraction.Progression.SaveStartupRouteCodec.Route(ushort.MaxValue),
+            "a dispatcher word the cartridge does not name resumes the main game");
+        AssertTrue(ReferenceEquals(SuperMetroid.Core.Progression.LoadStationDefinitions.GreenBrinstarSave, slot.Checkpoint), "the checkpoint decodes to the station it was saved at");
+        AssertEqual(1, SaveRamCodec.ReadSlotWord(image, 0, SaveRamLayout.AreaOffset), "the checkpoint's area word holds Brinstar's number");
+        AssertEqual(1, SaveRamCodec.ReadSlotWord(image, 0, SaveRamLayout.SaveStationOffset), "the checkpoint's station word holds its number in Brinstar's list");
+        AssertEqual(extremes.GameTime, slot.GameTime, "the clock decodes its largest hours, minutes and frames and zero seconds");
+        int[] clockOffsets =
+        [
+            SaveRamLayout.GameTimeFramesOffset, SaveRamLayout.GameTimeSecondsOffset,
+            SaveRamLayout.GameTimeMinutesOffset, SaveRamLayout.GameTimeHoursOffset,
+        ];
+        foreach (int offset in clockOffsets)
         {
-            AssertThrows<InvalidOperationException>(() => written.SaveSlot(1, outOfRange),
-                $"a {field} past the SRAM field's range is rejected instead of wrapping");
+            int firstOutside = offset == SaveRamLayout.GameTimeHoursOffset ? 100 : 60;
+            foreach (int word in new[] { firstOutside, ushort.MaxValue })
+            {
+                byte[] clockPayload = SaveRamCodec.EncodePayload(SaveRamCodec.ToSnapshot(slot), maps);
+                clockPayload[offset] = (byte)word;
+                clockPayload[offset + 1] = (byte)(word >> 8);
+                byte[] clockImage = (byte[])image.Clone();
+                SaveRamCodec.WriteSlot(clockImage, 0, clockPayload);
+                AssertThrows<InvalidDataException>(() => SaveRamCodec.Decode(clockImage, maps),
+                    $"an imported clock word {word} at slot offset {offset} outside the clock's domain is rejected");
+            }
         }
-        AssertTrue(written.ReadSlot(1) is null, "a rejected save leaves its slot unchanged");
-        Console.WriteLine("Save slot fields: full-range values round-trip through SRAM exactly; out-of-range values are rejected.");
+
+        // A clock past its domain is no reading (#2500), so no snapshot can hold one to save.
+        AssertThrows<ArgumentOutOfRangeException>(() => new GameClockReading(frames: 59, seconds: 0, minutes: -1, hours: 99),
+            "a clock minutes past its domain is rejected instead of wrapping");
+        AssertThrows<ArgumentOutOfRangeException>(() => new GameClockReading(frames: 60, seconds: 0, minutes: 59, hours: 99),
+            "a clock frames past its domain is rejected instead of wrapping");
+        AssertThrows<ArgumentOutOfRangeException>(() => new GameClockReading(frames: 59, seconds: 0, minutes: 59, hours: 100),
+            "a clock hours past its domain is rejected instead of wrapping");
+        Console.WriteLine("Save slot fields: full-domain values round-trip through SRAM exactly; out-of-domain values are rejected.");
     }
 
     /// <summary>
-    /// The progression owner's saved fields: the loaded-item count and the saved dispatcher route accept exactly a save
-    /// field's range, and an area's boss byte keeps its unproven bits through typed set, clear and query, so the byte the
-    /// save mirror receives is the byte it was loaded with, changed only in the named bits.
+    /// The progression owner's saved fields: the saved startup route accepts only a defined route, and an area's boss state holds the named flags a save image's boss byte stores; the bits no routine
+    /// tests are not progress (#1475).
     /// </summary>
     internal static void VerifyProgressionSavedFields()
     {
-        var system = new Bank80SystemState { LoadedItemCount = SaveFieldValue.MaximumValue };
-        AssertEqual(SaveFieldValue.MaximumValue, system.LoadedItemCount, "the loaded-item count holds a save field's largest value");
-        AssertThrows<ArgumentOutOfRangeException>(() => system.LoadedItemCount = SaveFieldValue.MaximumValue + 1,
-            "a loaded-item count past a save field is rejected instead of wrapping");
-        AssertThrows<ArgumentOutOfRangeException>(() => system.LoadedItemCount = -1, "a negative loaded-item count is rejected");
-        AssertEqual(SaveFieldValue.MaximumValue, system.LoadedItemCount, "a rejected count leaves the count unchanged");
-        system.LoadSavedLoadingGameState(SaveFieldValue.MaximumValue);
-        AssertEqual(SaveFieldValue.MaximumValue, system.SavedLoadingGameState, "an unnamed dispatcher route is kept as loaded");
-        AssertThrows<ArgumentOutOfRangeException>(() => system.LoadSavedLoadingGameState(-1),
-            "a dispatcher route outside a save field is rejected");
+        var system = new SharedGameState(new SharedRandom());
+        AssertThrows<ArgumentOutOfRangeException>(() => system.LoadSavedStartupRoute((SaveStartupRoute)(-1)),
+            "an undefined startup route is rejected");
 
-        // An unproven bit beside two named ones: typed operations change only the named bits around it.
-        byte unprovenBit = 128;
-        byte loaded = (byte)(unprovenBit | (BossBits.AreaBoss | BossBits.AreaTorizo).ToNativeByte());
-        byte[] areas = new byte[Bank80SystemState.AreaCount];
-        areas[AreaIds.ToIndex(AreaId.Norfair)] = loaded;
-        system.LoadBossBytes(areas);
-        AssertEqual(loaded, system.GetBossBitsRaw(AreaId.Norfair), "a loaded boss byte reads back exactly");
-        system.SetBossBits(AreaId.Norfair, BossBits.AreaMiniBoss);
-        system.ClearBossBits(AreaId.Norfair, BossBits.AreaBoss);
-        AssertEqual((byte)(unprovenBit | (BossBits.AreaMiniBoss | BossBits.AreaTorizo).ToNativeByte()),
-            system.GetBossBitsRaw(AreaId.Norfair), "typed set and clear keep the unproven bit");
-        AssertTrue(system.HasAnyBossBits(AreaId.Norfair, BossBits.AreaTorizo), "a named bit beside an unproven one is found");
-        AssertTrue(!system.HasAnyBossBits(AreaId.Norfair, BossBits.AreaBoss), "a cleared named bit is absent");
-        AssertThrows<ArgumentOutOfRangeException>(() => system.GetBossBits(AreaId.Norfair),
-            "named boss state refuses to hand out an unproven bit");
-        AssertEqual(0, system.GetBossBitsRaw(AreaId.Crateria), "other areas stay clear");
-        Console.WriteLine("Progression saved fields: save-field ranges are enforced and boss bytes keep their unproven bits.");
+        // A save image's boss byte with a bit no routine tests beside two named ones: only the named flags are progress,
+        // and typed operations change only the named flags; writing the table back leaves the untested bit clear.
+        byte[] areas = new byte[ProgressionTableCodec.AreaBossByteCount];
+        areas[SuperMetroid.AssetExtraction.Progression.AreaNumberCodec.Encode(AreaId.Norfair)] = 0x85;
+        ProgressionTableCodec.ReadAreaBosses(areas, system.Progress);
+        AssertEqual(DefeatedBosses.AreaBoss | DefeatedBosses.AreaTorizo, system.BossesDefeatedIn(AreaId.Norfair), "a loaded boss byte keeps its named flags");
+        system.RecordBossesDefeated(AreaId.Norfair, DefeatedBosses.AreaMiniBoss);
+        system.ForgetBossesDefeated(AreaId.Norfair, DefeatedBosses.AreaBoss);
+        AssertEqual(DefeatedBosses.AreaMiniBoss | DefeatedBosses.AreaTorizo, system.BossesDefeatedIn(AreaId.Norfair), "typed set and clear change only their flags");
+        AssertTrue(system.HasDefeatedAnyOf(AreaId.Norfair, DefeatedBosses.AreaTorizo), "a named flag is found");
+        AssertTrue(!system.HasDefeatedAnyOf(AreaId.Norfair, DefeatedBosses.AreaBoss), "a cleared named flag is absent");
+        ProgressionTableCodec.WriteAreaBosses(system.Progress, areas);
+        AssertEqual((byte)0x06, areas[SuperMetroid.AssetExtraction.Progression.AreaNumberCodec.Encode(AreaId.Norfair)], "the written boss byte holds only the named flags");
+        AssertEqual(DefeatedBosses.None, system.BossesDefeatedIn(AreaId.Crateria), "other areas stay clear");
+        Console.WriteLine("Progression saved fields: save-field ranges are enforced and boss state holds the named flags.");
     }
+
+    /// <summary>Whether a store's power-on adds a frame to the earthquake rumble's delay.</summary>
+    private static bool AddsRumbleFrame(SaveSlotStore store) => store.EarthquakeSoundDelayAtPowerOn().ExtraFrames == 1;
 
     /// <summary>A save with a distinct health, area, progression and explored map.</summary>
     private static SuperMetroidSaveSnapshot Snapshot(ushort health, AreaId area)
     {
-        var samus = new SamusState { Health = health, MaxHealth = 199, Missiles = 5, MaxMissiles = 10 };
-        var system = new Bank80SystemState();
-        system.SetEvent(EventNumber.ZebesAwake);
-        system.SetBossBits(area, BossBits.AreaBoss);
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Health = health, MaxHealth = 199, Missiles = 5, MaxMissiles = 10 };
+        var system = new SharedGameState(new SharedRandom());
+        system.SetEvent(StoryEvent.ZebesAwake);
+        system.RecordBossesDefeated(area, DefeatedBosses.AreaBoss);
         system.SetCollectedItemBit(health % 64);
-        system.MarkSaveStationUsed(area, 1);
+        system.MarkSaveStationUsed(LoadStationNumberCodec.Decode(area, 1, "save fixture"));
         system.MarkExploredMapTile(area, new(9, 1));
-        var time = new GameTimeState();
-        time.Load(frames: 12, seconds: 34, minutes: 5, hours: 1);
+        var time = new GameClockReading(frames: 12, seconds: 34, minutes: 5, hours: 1);
         return SuperMetroidSaveSnapshot.Capture(samus, system,
-            new SaveSnapshotContext { Area = area, SaveStation = 1, GameTime = time });
+            SaveSnapshotFixtures.At(SuperMetroid.AssetExtraction.Progression.LoadStationNumberCodec.Decode(area, 1, "save fixture")) with { GameTime = time });
     }
 
     /// <summary>The native payload a decoded slot re-encodes to, for field-by-field comparison.</summary>

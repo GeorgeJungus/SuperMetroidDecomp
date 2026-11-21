@@ -1,11 +1,16 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.AssetExtraction.Enemies.Corpses;
+using SuperMetroid.TestSupport.MovieReplay;
+using SuperMetroid.Core.Animation;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.LookupStream5Verification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Corpses;
+using SuperMetroid.Core.Enemies.Corpses.Artwork;
+using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
+using SuperMetroid.TestSupport.VerificationImporters;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies.Corpses;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -13,6 +18,12 @@ using SuperMetroid.Core.World;
 /// <summary>Checks dead Tourian Zoomer, Ripper, and Skree variant metadata against cartridge tables and live setup.</summary>
 internal static class DeadTourianCorpseDefinitionsVerification
 {
+    /// <summary>The bank-$A9 configuration record of the initially living Baby Metroid victim's corpse.</summary>
+    private const ushort SidehopperInitiallyAliveConfiguration = 0xdd68;
+
+    /// <summary>The bank-$A9 configuration record of the already dead Tourian sidehopper's corpse.</summary>
+    private const ushort SidehopperInitiallyDeadConfiguration = 0xdd78;
+
     /// <summary>Each species' corpse, variant count and native instruction and configuration selector tables.</summary>
     private static readonly DeadTourianCorpseDefinitionsFamily[] Families =
         [
@@ -26,21 +37,18 @@ internal static class DeadTourianCorpseDefinitionsVerification
 
     /// <summary>The bank-$A9 configuration record the cartridge selects for <paramref name="species"/> variant <paramref name="variantIndex"/>.</summary>
     internal static ushort ConfigurationPointer(ISnesAddressSpace rom, DeadTourianCorpseSpecies species, int variantIndex) =>
-        CartridgeImportSource.Require(rom).ReadCartridgeWord(Families.Single(family => family.Species == species).ConfigurationTable + variantIndex * 2);
+        rom.ReadCartridgeWord(Families.Single(family => family.Species == species).ConfigurationTable + variantIndex * 2);
 
     /// <summary>Compares eight variant selectors and configurations and exercises their production initializers.</summary>
-    internal static void VerifyDeadTourianCorpseDefinitions(SuperMetroidAddressSpace rom)
+    internal static void VerifyDeadTourianCorpseDefinitions(CartridgeImportAddressSpace rom)
     {
         foreach (var family in Families)
         {
             for (int variantIndex = 0; variantIndex < family.VariantCount; variantIndex++)
             {
                 DeadTourianCorpseDefinition definition =
-                    DeadTourianCorpseDefinitions.For(family.Species, variantIndex);
-                AssertEqual(
-                    CartridgeImportSource.Require(rom).ReadCartridgeWord((family.InstructionTable + variantIndex * 2)),
-                    NativeEnemyProgramOracle.EntryOf(DeadTourianNativeListAddresses.Entries, definition.InitialProgram),
-                    $"dead {family.Species} variant {variantIndex} instruction selector");
+                    DeadTourianCorpses.Variants(family.Species)[variantIndex];
+                VerifyVariantPlaysItsCorpse(rom, family, variantIndex, definition);
                 VerifyDeadTourianCorpseConfiguration(
                     rom, family.Species, variantIndex, definition);
                 VerifyDeadTourianCorpseProductionInitialization(
@@ -48,72 +56,113 @@ internal static class DeadTourianCorpseDefinitionsVerification
             }
 
             AssertThrows<ArgumentOutOfRangeException>(
-                () => DeadTourianCorpseDefinitions.For(family.Species, family.VariantCount),
+                () => DeadTourianCorpses.RowUploadList(family.Species, family.VariantCount),
                 $"dead {family.Species} selector past definitions");
         }
 
         AssertThrows<ArgumentOutOfRangeException>(
-            () => DeadTourianCorpseDefinitions.For((DeadTourianCorpseSpecies)3, 0),
+            () => DeadTourianCorpses.RowUploadList((DeadTourianCorpseSpecies)3, 0),
             "unknown dead Tourian corpse species");
+        VerifyCoexistingDeadMonsterSchedulesShareNoHeapBytes(rom);
         Console.WriteLine(
-            "Dead Tourian corpse definitions: 16 selectors, 64 configuration words, eight derived wrap offsets, and all eight real initializers pass with migrated metadata reads forbidden.");
+            "Dead Tourian corpse definitions: 16 selectors, eight decoded configuration records' upload lists and heights, all eight real initializers' own fresh rot schedules, and disjoint retail heap placement pass.");
     }
 
-    /// <summary>Checks the consumed configuration words and derives the wrap offset from the rotation table.</summary>
+    /// <summary>
+    /// The variant's native list plays the corpse the import decodes it to (#1810). The cartridge selects a list per
+    /// variant; the game knows a corpse by how it lies, and a variant that shows the same picture as an earlier one is that
+    /// corpse. Its list is read as the corpse's segment, with the spritemap its own held frame names in place of the
+    /// corpse's: the same beats, timing and sleep, so the variant plays the decoded corpse.
+    /// </summary>
+    private static void VerifyVariantPlaysItsCorpse(
+        CartridgeImportAddressSpace rom,
+        DeadTourianCorpseDefinitionsFamily family,
+        int variantIndex,
+        DeadTourianCorpseDefinition definition)
+    {
+        IImportCartridgeSource cartridge = rom;
+        ushort variantEntry = cartridge.ReadCartridgeWord(family.InstructionTable + variantIndex * 2);
+        ushort variantSpritemap = cartridge.ReadCartridgeWord(DeadTourianNativeListAddresses.Bank << 16 | variantEntry + 2);
+        EnemyFrameId corpseFrame = DeadTourianAnimations.Segments.Beats(definition.InitialAnimation)
+            .Select(beat => beat.ShownFrame).OfType<EnemyFrameId>().Single();
+        NativeProgramEntry<DeadTourianSegment>[] entries =
+        [
+            .. DeadTourianNativeListAddresses.Entries.Select(entry => entry.Program == definition.InitialAnimation
+                ? entry with { Entry = variantEntry }
+                : entry),
+        ];
+        NativeEnemyAnimationOracle.Lists(cartridge, DeadTourianNativeListAddresses.Bank, entries, DeadTourianAnimations.Segments,
+            frame => frame == corpseFrame ? variantSpritemap : DeadTourianFrameToolingDefinitions.Spritemap(frame),
+            new NativeEnemyCueRules<DeadTourianCue>(
+                word => DeadTourianNativeListAddresses.Instructions.TryGetValue(word, out var instruction) ? instruction.Operands.Length : null,
+                (word, operands, cue, at) => AssertEqual(DeadTourianNativeListAddresses.Instructions[word].Kind, cue.Kind, $"{at}: cue")));
+    }
+
+    /// <summary>
+    /// Confirms the finding that lets each corpse own its rot schedule (#1472): the cartridge keeps every dead monster's
+    /// schedule in one shared heap, but the ten records of the dead monsters, which the Baby Metroid room holds together, place
+    /// their schedules in pairwise disjoint heap bytes, so no corpse's rot reaches another's.
+    /// </summary>
+    private static void VerifyCoexistingDeadMonsterSchedulesShareNoHeapBytes(CartridgeImportAddressSpace rom)
+    {
+        var schedules = new List<CorpseRottingConfiguration>
+        {
+            CorpseRottingConfigurationCodec.Decode(rom, SidehopperInitiallyAliveConfiguration),
+            CorpseRottingConfigurationCodec.Decode(rom, SidehopperInitiallyDeadConfiguration),
+        };
+        foreach (var family in Families)
+        {
+            for (int variantIndex = 0; variantIndex < family.VariantCount; variantIndex++)
+                schedules.Add(CorpseRottingConfigurationCodec.Decode(rom, ConfigurationPointer(rom, family.Species, variantIndex)));
+        }
+
+        for (int first = 0; first < schedules.Count; first++)
+        {
+            for (int second = first + 1; second < schedules.Count; second++)
+            {
+                AssertTrue(!schedules[first].ScheduleHeapBytes.Overlaps(schedules[second].ScheduleHeapBytes),
+                    $"{schedules[first].UploadList} and {schedules[second].UploadList} rot schedules share no heap byte");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Compares one decoded configuration record with the typed definition and the extraction's row movers: the kind whose
+    /// upload list it names, the corpse's height and its wrap.
+    /// </summary>
     private static void VerifyDeadTourianCorpseConfiguration(
-        SuperMetroidAddressSpace rom,
+        CartridgeImportAddressSpace rom,
         DeadTourianCorpseSpecies species,
         int variantIndex,
         DeadTourianCorpseDefinition definition)
     {
-        int address = 0xa90000 | ConfigurationPointer(rom, species, variantIndex);
-        ushort Word(int index) => CartridgeImportSource.Require(rom).ReadCartridgeWord(address + index * 2);
-        ushort[] actual = [definition.RottingTablePointer, definition.VramTransferPointer, definition.EntryCount];
-        AssertTrue(actual.SequenceEqual(new[] { Word(0), Word(1), Word(4) }),
-            $"dead {species} variant {variantIndex} configuration words");
-
-        ushort secondRotationOffset = CartridgeImportSource.Require(rom).ReadCartridgeWord((0xa90000 | unchecked((ushort)(Word(6) + 2))));
-        AssertEqual(unchecked((ushort)(secondRotationOffset - 12)), definition.WrapOffset,
-            $"dead {species} variant {variantIndex} wrap offset");
+        CorpseRottingConfiguration configuration = CorpseRottingConfigurationCodec.Decode(rom, ConfigurationPointer(rom, species, variantIndex));
+        AssertEqual<CorpseRowUploadList?>(DeadTourianCorpses.RowUploadList(species, variantIndex), configuration.UploadList,
+            $"dead {species} variant {variantIndex}'s record names the row upload list the extraction finds its corpse's characters by");
+        AssertEqual(definition.RowCount, configuration.RowCount, $"dead {species} variant {variantIndex} corpse height");
     }
 
     /// <summary>Checks one corpse initializer's installed instruction, rot table, callbacks, and row limits.</summary>
     private static void VerifyDeadTourianCorpseProductionInitialization(
-        SuperMetroidAddressSpace rom,
+        CartridgeImportAddressSpace rom,
         DeadTourianCorpseSpecies species,
         EnemyDefinitionId enemyDefinition,
         int variantIndex,
         DeadTourianCorpseDefinition expected)
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = LookupStream5CorpseFixtureArtwork(rom) };
-        Action<RoomEnemySlot> initialize = enemies.DeadTourianBehavior.InitializeDeadTourianCorpse;
-        RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-        slot.Bind(enemyDefinition, slot.Definition);
-        slot.SetSpawnParameter1(checked((ushort)(variantIndex * 2)));
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledFrames(LookupStream5CorpseFixtureArtwork(rom)), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        Action<RoomEnemyPlace> initialize = corpse => DeadTourianBehavior.InitializeDeadTourianCorpse(corpse, corpse.HeldOccupant(), corpse.HeldOccupant().SpawnSettings<CorpseSpawnSettings>());
+        RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+        place.Bind(enemyDefinition, place.KeptDefinition);
+        place.SetSpawnParameter1(enemyDefinition, checked((ushort)(variantIndex * 2)));
 
-        initialize(slot);
+        initialize(place);
 
         DeadTourianCorpseEnemyState state = (enemies.DeadTourianCorpses[0] ?? throw new InvalidOperationException("Verification requires enemies.DeadTourianCorpses[0]."));
-        AssertEqual(species, state.Species,
-            $"dead {species} variant {variantIndex} species");
-        AssertEqual(variantIndex, state.VariantIndex,
-            $"dead {species} variant {variantIndex} index");
-        AssertEqual(AnimationProgramCursor<DeadTourianProgram>.Start(expected.InitialProgram),
-            enemies.DeadTourianBehavior.Extensions[slot.SlotIndex].Program,
+        AssertEqual(new AnimationPlayback<DeadTourianSegment>(DeadTourianAnimations.StartingWith(expected.InitialAnimation), AnimationPlace.StartOfAnimation),
+            state.Playback,
             $"dead {species} variant {variantIndex} started animation");
-        CorpseRotTableChecks.AssertConfiguredRotTable(enemies, expected.RottingTablePointer, expected.EntryCount,
-            state.RotTable, $"dead {species} variant {variantIndex}");
-        AssertTrue(DeadMonsterRottingDefinitions.ForTransferTable(expected.VramTransferPointer).SequenceEqual(state.VramTransfers),
-            $"dead {species} variant {variantIndex} uploads the configured VRAM transfer list");
-        AssertEqual((ushort)state.Profile.RowLayout,
-            CartridgeImportSource.Require(rom).ReadCartridgeWord(0xa90000 | (ConfigurationPointer(rom, species, variantIndex) + 12)),
-            $"dead {species} variant {variantIndex} configuration names the tile-row layout production copies with");
-        AssertEqual(expected.EntryCount - 1, state.YLimit,
-            $"dead {species} variant {variantIndex} Y limit");
-        AssertEqual(expected.EntryCount - 2, state.LateMoveEntryIndex,
-            $"dead {species} variant {variantIndex} late-move row");
-        AssertEqual(expected.WrapOffset, state.WrapOffset,
-            $"dead {species} variant {variantIndex} wrap offset");
+        CorpseRotScheduleChecks.AssertFreshSchedule(expected.RowCount, state.Rot, $"dead {species} variant {variantIndex}");
     }
 
 

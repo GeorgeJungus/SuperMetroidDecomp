@@ -2,68 +2,55 @@ using SuperMetroid.Core.Bosses.Artwork;
 using SuperMetroid.Core.Bosses.Draygon.Artwork;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Enemies.BossBodies;
 
 namespace SuperMetroid.Core.Bosses.Draygon;
 
-/// <summary>One Draygon occupant: its own AI handlers, with the shared reactions.</summary>
+/// <summary>
+/// One of Draygon's occupants: his body (<see cref="DraygonBodyEntity"/>), eye (<see cref="DraygonEyeEntity"/>), tail
+/// (<see cref="DraygonTailEntity"/>) or arms (<see cref="DraygonArmsEntity"/>). Every part plays its animation through the
+/// encounter, answers his hitboxes and shows its frames as placed pictures; the parts other than the body take the
+/// shared reactions their definitions name.
+/// </summary>
 /// <param name="species">The Draygon species owner.</param>
-/// <param name="slot">The slot the enemy occupies.</param>
+/// <param name="occupant">The occupant the entity is created for, which carries its identity.</param>
+/// <param name="place">The place the part occupies.</param>
 /// <param name="common">The shared participation.</param>
 /// <param name="bossArtwork">The session's installed boss artwork.</param>
-internal sealed class DraygonEntity(DraygonBehavior species, RoomEnemySlot slot, EnemyCommonParticipation common, BossArtworkBinding bossArtwork)
-    : CommonParticipationEnemyEntity(slot, common), IEnemyInitialization, IEnemyMainAi, IEnemyTypedAnimation, IEnemyExtendedHitboxes, IEnemyBg2Frames, IEnemyPrivateShotCallback
+internal abstract class DraygonEntity(DraygonBehavior species, RoomEnemyOccupant occupant, RoomEnemyPlace place, EnemyCommonParticipation common, BossArtworkBinding bossArtwork)
+    : CommonParticipationEnemyEntity(occupant, place, common), IEnemyAi, IEnemyTypedAnimation, IEnemyFrameHitboxes, IBossBodyFrames
 {
-    /// <summary>The session's installed boss artwork.</summary>
-    private readonly BossArtworkBinding _bossArtwork = bossArtwork;
-    /// <inheritdoc/>
-    public EnemyInitializationAiHandler? FindInitialization() => DraygonPartDefinitions.Parts[Slot.EnemyDefinitionPointer] switch
-    {
-        DraygonPart.Body => species.Parts.InitializeDraygonBody,
-        DraygonPart.Eye or DraygonPart.Tail or DraygonPart.Arms => species.Parts.InitializeDraygonPart,
-        _ => throw new InvalidOperationException($"Draygon entity bound to {Slot.EnemyDefinitionPointer}."),
-    };
+    /// <summary>The Draygon species owner.</summary>
+    protected DraygonBehavior Species => species;
 
     /// <inheritdoc/>
-    public EnemyMainAiHandler? FindMain() => DraygonPartDefinitions.Parts[Slot.EnemyDefinitionPointer] switch
-    {
-        DraygonPart.Body => species.RunDraygonBodyMainAi,
-        DraygonPart.Eye => species.RunDraygonEyeMainAi,
-        DraygonPart.Tail or DraygonPart.Arms => species.RunDraygonTailMainAi,
-        _ => throw new InvalidOperationException($"Draygon entity bound to {Slot.EnemyDefinitionPointer}."),
-    };
+    public abstract void RunMainAi(IEnemyAiFrame frame);
 
     /// <inheritdoc/>
-    public Action<RoomEnemySlot, EnemyInstructionContext>? FindTypedAnimation() => species.AdvanceDraygonTypedAnimation;
+    public void AdvanceTypedAnimation(EnemyAnimationCueContext context) => Species.AdvanceDraygonTypedAnimation(Part, context);
+
+    /// <summary>The part's own part of the encounter, its playback included, which it holds from its setup (#2298).</summary>
+    internal abstract DraygonPart Part { get; }
+
+    /// <summary>The encounter the part is part of, which it holds from its setup (#2177).</summary>
+    internal DraygonEnemyState Encounter => Part.Draygon;
+
+    /// <summary>The encounter <paramref name="part"/> is part of, which the part's own entity holds.</summary>
+    /// <param name="part">A place holding one of Draygon's parts.</param>
+    /// <exception cref="InvalidOperationException">The place holds none of his parts.</exception>
+    internal static DraygonEnemyState EncounterOf(RoomEnemyPlace part) =>
+        Ensure.NotNull(part).Entity is DraygonEntity entity
+            ? entity.Encounter
+            : throw new InvalidOperationException($"Enemy place {part.Ordinal} holds no part of Draygon.");
 
     /// <inheritdoc/>
-    public bool? FindHitboxCallback(EnemyHitboxProbe probe, out EnemyInteractionCallback? callback)
-    {
-        callback = null;
-        return DraygonCombat.FindDraygonHitboxCallback(Slot, probe, out callback);
-    }
-
-    /// <summary>The Draygon body's dud shot ($A5:8046 CreateDudShot) after the no-op check, ahead of the shared ones.</summary>
-    public override Action<EnemyBombContext>? FindBombSpecialAfterNoOp(EnemyBombContext context) =>
-        Slot.EnemyDefinitionPointer == EnemyDefinitionId.DraygonBody && context.SelectedShotAi == EnemyInteractionCallback.DudShot
-            ? EnemyDudShot.Bomb
-            : base.FindBombSpecialAfterNoOp(context);
+    public EnemyHitboxContact FindHitboxReaction(EnemyHitboxProbe probe) =>
+        DraygonCombat.FindDraygonHitboxReaction(Place, probe);
 
     /// <inheritdoc/>
-    public EnemyBg2FrameLookup? FindBg2Frame(ushort selected, EnemyRoomBinding room)
-    {
-        if (Slot.Definition.Bank != DraygonBg2FrameDefinitions.Bank || !DraygonBg2FrameDefinitions.IsFrame(selected))
-            return null;
-        ReadOnlyMemory<EnemyBg2TilemapWrite> writes = default;
-        bool found = _bossArtwork.Installed.DraygonBg2Frames?.TryGet(selected, out writes) == true;
-        return new("Draygon", found, writes);
-    }
+    public BossBodyParts BodyParts => Encounter.BodyParts;
 
-    /// <summary>Only the body's contact and shots enter the extended-spritemap walker over its own hitboxes.</summary>
-    public override EnemyCapabilities Capabilities =>
-        Slot.EnemyDefinitionPointer == EnemyDefinitionId.DraygonBody ? EnemyCapabilities.ExtendedSamusHitboxes | EnemyCapabilities.ExtendedProjectileHitboxes : EnemyCapabilities.None;
-
-    /// <summary>The body's shot callback and its dud shot, which normal bombs dispatch like the common one.</summary>
-    /// <param name="callback">The named callback the selected pointer decodes to, or null.</param>
-    public bool OwnsPrivateShotCallback(EnemyInteractionCallback? callback) =>
-        Slot.EnemyDefinitionPointer == EnemyDefinitionId.DraygonBody && callback is EnemyInteractionCallback.DraygonShot or EnemyInteractionCallback.DudShot;
+    /// <inheritdoc/>
+    public BossBodyFrame? FindBodyFrame(EnemyFrameId selected) =>
+        DraygonBodyLayerFrameDefinitions.Frames.Contains(selected) ? bossArtwork.Body(BossBodyOwner.Draygon).Frame(selected) : null;
 }

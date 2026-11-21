@@ -1,12 +1,11 @@
+using SuperMetroid.Core;
 using SuperMetroid.AssetExtraction.Enemies;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Enemies.Choot;
-using SuperMetroid.Core.Enemies.Choot.Artwork;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies.Choot;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -19,40 +18,41 @@ internal static class ChootBehaviorVerification
     /// start the jumping and falling animations, which switch it on. Each shows its frames and holds the last; the update
     /// that reaches the native sleep still reports the held frame as new.
     /// </summary>
-    internal static void VerifyChootBehavior(InstalledEnemyArtwork? artwork = null)
+    internal static void VerifyChootBehavior(ImportEnemyArtwork? artwork = null)
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = artwork?.Enemies, BossArtwork = artwork?.Bosses, AreaArtwork = artwork?.Areas };
-        RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-        slot.Bind(EnemyDefinitionId.Choot, slot.Definition);
-        slot.Bind(slot.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = ChootFrameToolingDefinitions.Bank });
-        slot.SetSpawnParameter1(1);
-        slot.SetSpawnParameter2(0);
-        slot.Position = slot.Position.WithWhole(new(256, 256));
-        enemies.ChootBehavior.InitializeChoot(slot);
+        var enemies = EnemySystemFixtures.New((artwork is null ? EnemySessionFixtures.WithInstalledServices() : EnemySessionFixtures.WithInstalledServices(artwork.Enemies)), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, installedBosses: artwork?.Bosses);
+        RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+        place.Bind(EnemyDefinitionId.Choot, place.KeptDefinition);
+        place.Bind(place.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
+        place.SetSpawnParameter1(EnemyDefinitionId.Choot, 1);
+        place.SetSpawnParameter2(EnemyDefinitionId.Choot, 0);
+        place.Position = place.Position.WithWhole(new(256, 256));
+        ChootBehavior.InitializeChoot(place.HeldOccupant().SpawnSettings<ChootSpawnSettings>(), place);
         ChootEnemyState state = enemies.ChootStates[0] ?? throw new InvalidOperationException("Verification requires enemies.ChootStates[0].");
 
-        AssertEqual(AnimationProgramCursor<ChootProgram>.Start(ChootProgram.Idle), state.Program, "Choot initializer animation");
-        ushort[] idle = ChootAnimationsConstants.Spritemaps(ChootProgram.Idle).ToArray();
-        AssertEqual(EnemyInstructionRunner.ExpectedFrames([idle[0], idle[0]], [1, 1]),
-            EnemyInstructionRunner.ShownFrames(slot, 3), "Choot idle pose");
-        AssertTrue(!slot.Properties.HasAny(EnemyProperties.ProcessOffScreen), "Choot idle program disables off-screen processing");
+        AssertEqual(new AnimationPlayback<ChootSegment>(ChootAnimations.StartingWith(ChootSegment.Idle), AnimationPlace.StartOfAnimation), state.Playback, "Choot initializer animation");
+        ushort[] idle = ChootAnimationsConstants.Spritemaps(ChootSegment.Idle).ToArray();
+        // A still picture shows once and holds (#2275).
+        AssertEqual(EnemyInstructionRunner.ExpectedFrames([idle[0]], [1]),
+            EnemyInstructionRunner.ShownFrames(place, 3), "Choot idle pose");
+        AssertTrue(!place.Processing.HasAny(EnemyProcessing.OffScreen), "Choot idle program disables off-screen processing");
 
-        state.JumpDelayTimer = NativeCountdown.Start(0);
-        ChootBehavior.PrepareChootJump(slot, state);
-        AssertEqual(AnimationProgramCursor<ChootProgram>.Start(ChootProgram.Jumping), state.Program,
+        state.JumpDelayTimer = UpdateCountdown.Ended();
+        ChootBehavior.PrepareChootJump(place, state);
+        AssertEqual(new AnimationPlayback<ChootSegment>(ChootAnimations.StartingWith(ChootSegment.Jumping), AnimationPlace.StartOfAnimation), state.Playback,
             "Choot real preparation handoff starts the jumping animation");
-        ushort[] jumping = ChootAnimationsConstants.Spritemaps(ChootProgram.Jumping).ToArray();
-        AssertEqual(EnemyInstructionRunner.ExpectedFrames([jumping[0], jumping[1], jumping[1]], [8, 1, 1]),
-            EnemyInstructionRunner.ShownFrames(slot, 10), "Choot jumping animation");
-        AssertTrue(slot.Properties.HasAny(EnemyProperties.ProcessOffScreen), "Choot jumping program enables off-screen processing");
+        ushort[] jumping = ChootAnimationsConstants.Spritemaps(ChootSegment.Jumping).ToArray();
+        AssertEqual(EnemyInstructionRunner.ExpectedFrames([jumping[0], jumping[1]], [8, 1]),
+            EnemyInstructionRunner.ShownFrames(place, 10), "Choot jumping animation");
+        AssertTrue(place.Processing.HasAny(EnemyProcessing.OffScreen), "Choot jumping program enables off-screen processing");
 
-        state.YSpeedTableIndex = 1;
-        ChootBehavior.RunChootJump(slot, state);
-        AssertEqual(AnimationProgramCursor<ChootProgram>.Start(ChootProgram.Falling), state.Program,
+        state.YSpeedCurvePlace = QuadraticSpeedCurvePlace.FromMarks(1);
+        ChootBehavior.RunChootJump(place.HeldOccupant(), place, state);
+        AssertEqual(new AnimationPlayback<ChootSegment>(ChootAnimations.StartingWith(ChootSegment.Falling), AnimationPlace.StartOfAnimation), state.Playback,
             "Choot real apex handoff starts the falling animation");
-        ushort[] falling = ChootAnimationsConstants.Spritemaps(ChootProgram.Falling).ToArray();
-        AssertEqual(EnemyInstructionRunner.ExpectedFrames([falling[0], falling[1], falling[1]], [8, 1, 1]),
-            EnemyInstructionRunner.ShownFrames(slot, 10), "Choot falling animation");
+        ushort[] falling = ChootAnimationsConstants.Spritemaps(ChootSegment.Falling).ToArray();
+        AssertEqual(EnemyInstructionRunner.ExpectedFrames([falling[0], falling[1]], [8, 1]),
+            EnemyInstructionRunner.ShownFrames(place, 10), "Choot falling animation");
         Console.WriteLine(artwork is null
             ? "  Choot behavior: idle, jumping and falling animations and their off-screen switches run as the cartridge does."
             : "  Installed Choot: idle, jumping and falling animations run with stock artwork.");
@@ -62,7 +62,7 @@ internal static class ChootBehaviorVerification
     [VerificationCommand("--choot-instruction-mechanics")]
     internal static int ChootInstructionMechanicsCommand()
     {
-        SuperMetroidAddressSpace rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        CartridgeImportAddressSpace rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         Suite(nameof(VerifyChootBehavior), () => VerifyChootBehavior());
         Suite(nameof(ChootAnimationsVerification.VerifyChootAnimations), () => ChootAnimationsVerification.VerifyChootAnimations(rom));
         return 0;

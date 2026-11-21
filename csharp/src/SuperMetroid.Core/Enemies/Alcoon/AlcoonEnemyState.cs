@@ -1,63 +1,40 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 namespace SuperMetroid.Core.Enemies.Alcoon;
 
-/// <summary>
-/// The state of one Alcoon. The function, the velocity and the spawn Y are values the cartridge keeps in the enemy's
-/// common record, so they are emptied with that record when the enemy is killed (<see cref="ClearWithRecord"/>); the
-/// rest outlive the kill.
-/// </summary>
+/// <summary>The state of one Alcoon.</summary>
 public sealed class AlcoonEnemyState
 {
-    /// <summary>The motion per step; see <see cref="Velocity"/>.</summary>
-    private FixedVector<RoomPixels> _velocity;
+    /// <summary>Starts the state in <paramref name="action"/>.</summary>
+    internal AlcoonEnemyState(AlcoonAction action) => Action = action;
 
-    /// <summary>Where the typed animation (#641) resumes.</summary>
-    internal AnimationProgramCursor<AlcoonProgram> Program { get; set; }
+    /// <summary>The animation the enemy plays and where it stands in it (#1600).</summary>
+    internal AnimationPlayback<AlcoonSegment> Playback { get; set; }
 
-    /// <summary>The current behaviour; none once a kill has emptied the record.</summary>
-    public AlcoonEnemyFunction? Function { get; internal set; }
+    /// <summary>The current behaviour.</summary>
+    public AlcoonAction Action { get; internal set; }
+
+    /// <summary>The way it walks and faces, airborne and firing too.</summary>
+    public AlcoonWalk WalkingDirection { get; internal set; }
 
     /// <summary>
-    /// Motion per step. Y is the signed 16.16 vertical velocity: emergence starts at -12 and retreat at -4, and
-    /// acceleration carries from the fraction into the whole pixels. X is the signed whole-pixel horizontal velocity
-    /// (retail uses -2, 0 or +2); Alcoon has no horizontal fraction, so a velocity with a nonzero X fraction is rejected.
+    /// Its vertical velocity in pixels per update: a jump and a retreat each start at their own upward speed, and its
+    /// acceleration pulls it back down.
     /// </summary>
-    public FixedVector<RoomPixels> Velocity
-    {
-        get => _velocity;
-        internal set
-        {
-            if (value.X.Fraction != 0)
-                throw new InvalidOperationException(
-                    $"Alcoon has no horizontal subvelocity; X fraction ${value.X.Fraction:X4} cannot be stored.");
-            _velocity = value;
-        }
-    }
+    public SignedSixteenSixteen VerticalVelocity { get; internal set; }
 
     /// <summary>
-    /// Original population whole-pixel position. Y is restored after the initialization floor search and after
-    /// retreat, leaving the live Y subposition unchanged; X enforces the 112-pixel walking range and is restored when
+    /// The population's whole-pixel spawn position. Y is restored after the initialization floor search and after
+    /// retreat, leaving where it lies within a pixel vertically unchanged; X enforces the walking range and is restored when
     /// hiding completes.
     /// </summary>
     public Position16<RoomPixels> SpawnPosition { get; internal set; }
 
-    /// <summary>Vertical velocity increment per acceleration step; jump setup makes it half a pixel downward.</summary>
-    public SnesSignedSixteenSixteen YAcceleration { get; internal set; }
-
-    /// <summary>The floor-aligned position the complete initialization jump lands at: the spawn X and the landing Y.</summary>
-    public Position16<RoomPixels> LandingPosition { get; internal set; }
-
-    /// <summary>Number of four-step walking cycles remaining before another fire volley.</summary>
-    public NativeCountdown StepCounter { get; internal set; }
-
     /// <summary>
-    /// Empties the values the cartridge keeps in the enemy's common record, when a kill empties that record: no
-    /// function, no velocity, and a zero spawn Y with the spawn X kept.
+    /// The floor row the complete initialization jump lands on (#2531): Samus must come within the emerging distance of it,
+    /// vertically, to wake the Alcoon.
     /// </summary>
-    internal void ClearWithRecord()
-    {
-        Function = null;
-        _velocity = FixedVector<RoomPixels>.Zero;
-        SpawnPosition = SpawnPosition.WithY(0);
-    }
+    public int LandingY { get; internal set; }
+
+    /// <summary>The walk cycles, each of four strides, the Alcoon still walks before another fire volley, counted as each completes.</summary>
+    public UpdateCountdown WalkCyclesBeforeVolley { get; internal set; } = UpdateCountdown.Ended();
 }

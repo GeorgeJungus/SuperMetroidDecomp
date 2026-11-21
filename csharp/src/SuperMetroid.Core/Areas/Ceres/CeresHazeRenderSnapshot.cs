@@ -1,17 +1,16 @@
+using SuperMetroid.Core.Fx;
+
 namespace SuperMetroid.Core.Areas.Ceres;
 
 /// <summary>
-/// Value-only render input for the Ceres haze's per-scanline COLDATA gradient. The HDMA object
-/// writes its table during the main loop and HDMA reads it while the frame is displayed.
+/// Value-only render input for the Ceres haze: which tint it adds and how strongly it shows. The display capture
+/// describes it as a colour strengthening in bands down the screen (#1468, #2482).
 /// </summary>
-/// <param name="IsRed">True for the Ridley-dead red ramp, false for the Ridley-alive blue ramp.</param>
-/// <param name="Intensity">Last published ramp strength in RGB5 channel units.</param>
-public readonly record struct CeresHazeRenderSnapshot(bool IsRed, int Intensity)
+/// <param name="Tint">The tint the haze adds.</param>
+/// <param name="Strength">How strongly the haze shows.</param>
+public readonly record struct CeresHazeRenderSnapshot(CeresHazeTint Tint, CeresHazeStrength Strength)
 {
-    /// <summary>Copies an enabled haze owner, or null when the room has none.</summary>
-    public static CeresHazeRenderSnapshot? Capture(CeresHazeState haze)
-    {
-        Ensure.NotNull(haze);
-        return haze.Enabled ? new(haze.IsRed, haze.Intensity) : null;
-    }
+    /// <summary>Copies the room's haze, or null when the room has none.</summary>
+    public static CeresHazeRenderSnapshot? Capture(CeresHazeState? haze) =>
+        haze is { } shown ? new(shown.Tint, shown.Strength) : null;
 }

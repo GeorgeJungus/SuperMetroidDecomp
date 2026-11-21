@@ -1,8 +1,14 @@
+using SuperMetroid.Core.Rooms.Doors;
+using SuperMetroid.AssetExtraction;
+using SuperMetroid.Core.Assets;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Areas.Escape;
+using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Rooms.RoomObjects;
+using SuperMetroid.AssetExtraction.Areas.Escape;
+using SuperMetroid.AssetExtraction.Video;
+using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
 namespace SuperMetroid.Verification.Bosses.MotherBrain;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Escape;
@@ -12,41 +18,45 @@ using SuperMetroid.Core.Escape.Artwork;
 internal static class MotherBrainDeathHandoffVerification
 {
     /// <summary>Checks visible glyph delays and clicks, then verifies the four-block escape door extension.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native VRAM words")]
     internal static void VerifyMotherBrainDeathHandoff()
     {
         var vram = new SnesVram();
-        const int textAddress = 0xa68000;
         // The installed program keeps the same glyphs and destination; delay two is engine-owned.
-        var program = new EscapeTypewriterProgram(EscapeTypewriterProgramId.Zebes, textAddress,
-            [new EscapeTypewriterLine(0x4800, "A !")]);
-        var text = new EscapeTypewriterState(program, EscapeTypewriterRomData.ZebesTileBase);
-        AssertTrue(!text.StepInto(vram), "typewriter first glyph is not completion");
-        AssertEqual(EscapeTypewriterRomData.ZebesTileBase, vram.ReadWord(0x4800), "text glyph reaches actual VRAM");
-        AssertTrue(!text.ClickRequested, "first glyph does not click");
+        var program = new EscapeTypewriterMessage(EscapeTypewriterMessageId.Zebes,
+            [new EscapeTypewriterLine(default, "A !")]);
+        var text = new EscapeTypewriterState(program);
+        EscapeTypewriterStep first = text.StepInto(vram);
+        AssertTrue(first is EscapeTypewriterStep.Typed and not EscapeTypewriterStep.TypedWithClick,
+            "typewriter first glyph is typed, not completion, and does not click");
+        AssertEqual(EscapeTypewriterTileDefinitions.ZebesTileBase.PackedWord, vram.ReadWord(0), "text glyph reaches its cell");
         text.StepInto(vram);
-        AssertEqual(0x4802, text.Destination, "space advances cursor without a tile");
+        AssertEqual(new Position16<PlanePixels>(2 * EscapeTypewriterDefinitions.GlyphAdvance, 0), text.Corner, "space advances cursor a glyph's width without a tile");
         text.StepInto(vram);
         text.StepInto(vram);
-        AssertEqual(1, text.GlyphsWritten, "delay applies before next visible glyph");
-        text.StepInto(vram);
-        AssertEqual((ushort)(EscapeTypewriterRomData.ZebesTileBase + 26), vram.ReadWord(0x4802), "exclamation uses native remap");
-        AssertTrue(text.ClickRequested, "second visible glyph clicks despite intervening space");
+        AssertEqual((ushort)0, vram.ReadWord(2), "delay applies before next visible glyph");
+        EscapeTypewriterStep second = text.StepInto(vram);
+        AssertEqual((ushort)(EscapeTypewriterTileDefinitions.ZebesTileBase.PackedWord + 26), vram.ReadWord(2), "exclamation uses native remap");
+        AssertTrue(second is EscapeTypewriterStep.TypedWithClick, "second visible glyph clicks despite intervening space");
         text.StepInto(vram); text.StepInto(vram);
-        AssertTrue(text.StepInto(vram), "typewriter completes only at terminator after delay");
+        AssertTrue(text.StepInto(vram) is EscapeTypewriterStep.Complete, "typewriter completes only at terminator after delay");
 
-        ushort[] foreground = Enumerable.Repeat((ushort)0x8123, 256).ToArray();
-        var level = new RoomLevelData(new Extent16<RoomBlocks>(16, 16), new RoomLevelPlanes(foreground, new byte[256], new ushort[256]), new byte[8192]);
-        var plms = PlmFixtures.Unbound();
-        AssertTrue(plms.BossRoomMutations.TrySpawnMotherBrainMutation(level, new(0, 6), PlmHeaderId.MotherBrainsRoomEscapeDoor), "escape PLM allocates");
-        AssertEqual((ushort)0x9123, level.GetCollisionBlock(new(0, 6)).PackedWord.Raw, "door setup preserves visual bits");
-        AssertEqual(1, level.GetCollisionBlock(new(0, 6)).Bts.Value, "door setup selects second door header");
+        RoomTerrainBlock[] terrain = Enumerable.Repeat(RoomTerrainBlock.Of(0x123, BlockMirroring.None, RoomCollisionType.SolidBlock), 256).ToArray();
+        var level = CreateRoom(new(16, 16), terrain, new RoomBlockBehavior[terrain.Length]);
+        var roomObjects = RoomObjectFixtures.Unbound();
+        roomObjects.BossRoomMutations.MotherBrainRoom.Spawn(level, new MotherBrainMutationRequest(new(0, 6), MotherBrainRoomMutation.EscapeDoor));
+        AssertEqual(RoomTerrainBlock.Of(0x123, BlockMirroring.None, RoomCollisionType.DoorBlock), level.GetCollisionBlock(new(0, 6)).Terrain, "door setup preserves the block's appearance");
+        // #2090: the door block holds no behaviour and leads through the door Mother Brain's death names, the second of her
+        // room's list.
+        AssertEqual(RoomBlockBehavior.None, level.GetCollisionBlock(new(0, 6)).Behavior, "door setup writes a door block holding no behaviour");
+        AssertEqual(SuperMetroid.Core.Rooms.Doors.TourianDoorDefinitions.MotherBrainToTourianEscape1,
+            level.DoorExitAt(level.GetCollisionBlock(new(0, 6))).Door,
+            "door setup leads into the escape's first room");
         for (int row = 7; row < 10; row++)
         {
-            AssertEqual((ushort)0xd123, level.GetCollisionBlock(new(0, checked((ushort)row))).PackedWord.Raw, "extension preserves visual bits");
-            AssertEqual(byte.MaxValue, level.GetCollisionBlock(new(0, checked((ushort)row))).Bts.Value, "extension links one block upward");
+            AssertEqual(RoomTerrainBlock.Of(0x123, BlockMirroring.None, RoomCollisionType.VerticalExtension), level.GetCollisionBlock(new(0, checked((ushort)row))).Terrain, "extension preserves the block's appearance");
+            AssertEqual(byte.MaxValue, RoomBlockBehaviorCodec.Encode(level.GetCollisionBlock(new(0, checked((ushort)row))).Behavior), "extension links one block upward");
         }
-        AssertEqual((ushort)0x8123, level.GetCollisionBlock(new(0, 10)).PackedWord.Raw, "door setup does not overrun four blocks");
+        AssertEqual(RoomTerrainBlock.Of(0x123, BlockMirroring.None, RoomCollisionType.SolidBlock), level.GetCollisionBlock(new(0, 10)).Terrain, "door setup does not overrun four blocks");
         Console.WriteLine("  Mother Brain escape: typewriter glyph/delay/click semantics and native door setup agree.");
     }
 

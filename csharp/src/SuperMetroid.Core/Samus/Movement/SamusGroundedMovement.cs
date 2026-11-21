@@ -7,475 +7,379 @@ using SuperMetroid.Core.Progression;
 namespace SuperMetroid.Core.Samus.Movement;
 
 /// <summary>
-/// Verified grounded movement slices from Samus's ordinary bank-$90 movement dispatcher.
+/// Samus's grounded movement types from her ordinary movement step.
 /// </summary>
 /// <remarks>
-/// This is deliberately not a generic platformer controller. The entry points below
-/// correspond only to movement types zero, one, $0E, $10, and $15. Air/water/lava ROM X
-/// tables and submerged Dash gating are translated; enemy collision, conveyor displacement,
-/// and knockback remain separate. Ordinary Dash and equipped-Speed-Booster accumulation/
-/// staging are translated; palette/echo rendering lives outside movement. Each
-/// omitted system has observable native state and must be ported before its branch is
-/// enabled; none is silently replaced with desktop physics.
+/// The movements below are the standing, running, turning-on-ground, moonwalking and ran-into-wall movement types, with
+/// their speeds in air, water and lava (<see cref="SamusHorizontalSpeedDefinitions"/>), submerged Dash gating, and
+/// ordinary Dash and equipped-Speed-Booster accumulation and
+/// staging. Solid enemies stop Samus through the shared block collision, conveyors carry her as inside-block reactions,
+/// knockback is <see cref="SamusKnockbackMovement"/>'s, and the boost's colours and echoes are drawn outside movement.
 /// </remarks>
 public static class SamusGroundedMovement
 {
     /// <summary>
-    /// Ports front-view movement at `$90:A383-$90:A3AB`, including the active-elevator
+    /// Runs front-view movement, including the active-elevator
     /// one-pixel downward block scan.
     /// </summary>
     /// <remarks>
-    /// Poses `$00/$9B` share movement type zero with ordinary standing, but the cartridge
-    /// returns before horizontal movement, speed cleanup, and the one-pixel grounding probe.
-    /// It only clears <c>SamusSolidVerticalCollisionResult</c> while elevator status is zero.
-    /// A nonzero status calls `$94:9763` with exactly `1.0000` downward displacement before
-    /// clearing that result. The elevator actor remains a separate producer of the status
-    /// word and platform art; this method translates the complete Samus-side consumer.
+    /// <see cref="SamusPoseId.ForwardFacingPowerSuitPose"/> and <see cref="SamusPoseId.ForwardFacingSuitedPose"/> share
+    /// <see cref="SamusMovementType.Standing"/> movement with ordinary standing, but move neither horizontally nor by
+    /// the one-pixel grounding probe, and keep their speeds. Her solid vertical collision result
+    /// (<see cref="SamusState"/>) is cleared every update; while an elevator moves, she first moves one pixel down
+    /// through the downward block collision. The elevator itself says whether it moves and draws the platform.
     /// </remarks>
-    [IndependentFlag("Elevator motion and door side-effect publication are independent states of the frame.")]
-    internal static BlockMoveResult? StepFacingForward(
-
+    /// <param name="level">The room's level the elevator carries her through.</param>
+    /// <param name="samus">Samus, in a front-facing pose.</param>
+    /// <param name="frameCounter">The update's frame counter, whose parity picks the scan's column order.</param>
+    /// <param name="elevatorIsMoving">Whether an elevator carries her this update.</param>
+    /// <param name="roomObjects">The room's room objects and door contacts her scan reaches.</param>
+    /// <param name="doorBlocks">What the door blocks the elevator carries her through do to her (#2545).</param>
+    internal static void StepFacingForward(
         RoomLevelData level,
         SamusState samus,
-        int nmiFrameCounter,
-        bool elevatorIsMoving = false,
-        ISamusRoomPlms? plms = null,
-        bool publishDoorSideEffects = true)
+        int frameCounter,
+        bool elevatorIsMoving,
+        ISamusRoomObjects roomObjects,
+        DoorBlockMeeting doorBlocks)
     {
-
         Ensure.NotNull(level);
         Ensure.NotNull(samus);
         if (!SamusPoseMetadata.IsForwardFacingPose(samus.Pose))
         {
             throw new InvalidOperationException(
-                $"Forward-facing movement requires pose $00/$9B, not ${(int)samus.Pose:X2}.");
+                $"Forward-facing movement requires a forward-facing pose, not {samus.Pose}.");
         }
 
-        BlockMoveResult? vertical = null;
         if (elevatorIsMoving)
         {
-            // `$90:A397-$A3A4` publishes collision direction two and calls the bank-$94
-            // downward mover with `$12.$14 = 0001.0000`. That entry deliberately skips
-            // solid-enemy collision but retains ordinary room-block/BTS scanning and the
-            // alternating left/right order selected from accepted-NMI parity.
-            vertical = SamusBlockCollision.MoveVertical(new SamusTerrain { Level = level, Plms = plms }, samus.Kinematics, samus, new VerticalBlockMove { Displacement = 1 << 16, ScanLeftToRight = (nmiFrameCounter & 1) == 0, IncludeSolidEnemies = false, PublishDoorSideEffects = publishDoorSideEffects });
+            // A moving elevator carries Samus down one whole pixel; that move meets no solid enemy but does meet the
+            // room's blocks and their behaviours, in the left or right order the update's parity picks.
+            _ = SamusBlockCollision.MoveVertical(new SamusTerrain { Level = level, RoomObjects = roomObjects }, samus.Kinematics, samus, samus.Pose, new VerticalBlockMove { Displacement = SamusMovementDefinitions.ElevatorCarry, ScanLeftToRight = SamusCadenceDefinitions.BlockScansLeftToRight.IsDue(frameCounter), IncludeSolidEnemies = false, DoorBlocks = doorBlocks });
         }
 
-        // `$90:A3A8` is the only write in the ordinary no-elevator path. In particular,
-        // stale base/extra X speed is retained; MakeSamusFaceForward clears those words at
-        // setup time, not every frame in this movement dispatcher.
-        samus.SolidVerticalCollisionResult = SamusVerticalCollisionResult.None;
-        return vertical;
+        // Clearing the vertical collision result is all front-view movement does without a moving elevator. In
+        // particular, stale base/extra X speed is retained; facing forward clears those speeds at
+        // setup time, not every frame in this movement step.
+        samus.ForgetVerticalCollisionResult();
     }
 
     /// <summary>
-    /// Ports the movement-relevant portion of <c>Samus_Movement_00_Standing</c> at <c>$90:A383</c> for either facing:
-    /// the right-facing $01/$03/$05/$07 family or the left-facing $02/$04/$06/$08 family.
+    /// Runs the movement-relevant portion of standing movement for either facing:
+    /// the right-facing standing family or the left-facing one, unaimed or aimed.
     /// </summary>
     internal static GroundedMovementResult StepStanding(
-
         RoomLevelData level,
         SamusState samus,
-        int nmiFrameCounter,
-        SnesButton controllerInput,
-        ISamusRoomPlms? plms = null)
+        int frameCounter,
+        GameplayAction controllerInput,
+        ISamusRoomObjects roomObjects)
     {
-
         Ensure.NotNull(level);
         Ensure.NotNull(samus);
         bool facingLeft = SamusPoseMetadata.IsLeftFacingStandingPose(samus.Pose);
         if (!facingLeft && !SamusPoseMetadata.IsRightFacingStandingPose(samus.Pose))
         {
             throw new InvalidOperationException(
-                $"Standing movement requires pose $01-$08, not ${(int)samus.Pose:X2}.");
+                $"Standing movement requires a standing pose, not {samus.Pose}.");
         }
 
         ResetStandingShotAnimation(samus, controllerInput);
         SamusHorizontalSpeedState speed = samus.HorizontalSpeed;
 
-        // $90:A39E calls Samus_Move_NoBaseSpeed_X, which still passes zero through
-        // Samus_MoveX and the pose direction's displacement calculator ($90:8EA9). That
+        // Standing moves Samus with no base speed, which still passes zero through
+        // horizontal movement and the pose direction's displacement calculation. That
         // calculation publishes total-X speed before collision; do not skip it merely because
         // a freshly spawned standing Samus normally has zero base/extra speed. A left-facing
-        // pose's direction byte is $04, so the native helper is the LEFT form even though its
-        // base argument is zero, which matters once extra displacement contributes.
-        var requestedHorizontal = SamusHorizontalDisplacement.Toward(facingLeft, samus, baseSpeed: 0);
-        BlockMoveResult horizontal = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, Plms = plms }, samus.Kinematics, samus, new HorizontalBlockMove { Displacement = requestedHorizontal.Displacement, CollisionMovementDirection = requestedHorizontal.CollisionDirection });
-        if (horizontal.Collided)
-            speed.ClearHorizontalMomentum(SamusPoseMetadata.ReadFacingDirection(samus));
+        // pose's direction is left, so the displacement is leftward even though its
+        // base speed is zero, which matters once extra displacement contributes.
+        var requestedHorizontal = SamusHorizontalDisplacement.Toward(facingLeft ? HorizontalDirection.Left : HorizontalDirection.Right, samus, baseSpeed: default);
+        SamusTerrain terrain = new() { Level = level, RoomObjects = roomObjects };
+        BlockMoveResult horizontal = SamusTerrainMoves.MoveStoppingAtWalls(terrain, samus, requestedHorizontal);
 
-        BlockMoveResult vertical = RunNoSpeedCalculationGroundingProbe(
+        BlockMoveResult vertical = SamusTerrainMoves.ProbeGroundWithoutSpeed(terrain, samus, frameCounter);
 
-            level,
-            samus,
-            nmiFrameCounter,
-            plms);
-
-        // $90:A3A7-$90:A3D7 cancels speed boost and clears extra speed, base speed, and
-        // acceleration mode after both movement calls, whichever way Samus faces. Speed-booster
-        // bookkeeping itself is outside this no-equipment slice, but these five WRAM words are
-        // exact and live.
+        // Standing then cancels the speed boost and clears extra speed, base speed, and
+        // acceleration mode after both moves, whichever way Samus faces.
         speed.ClearHorizontalMomentum(SamusPoseMetadata.ReadFacingDirection(samus));
         return new GroundedMovementResult(horizontal, vertical);
     }
 
     /// <summary>Restarts neutral standing's shot pose on held Shoot even when no projectile was admitted; angled poses keep their own animation.</summary>
-    private static void ResetStandingShotAnimation(SamusState samus, SnesButton controllerInput)
+    private static void ResetStandingShotAnimation(SamusState samus, GameplayAction controllerInput)
     {
-        if (samus.Pose is SamusPoseId.FacingRightNormalPose or SamusPoseId.FacingLeftNormalPose &&
-            (controllerInput & SnesButton.X) != 0)
-            SamusPresentation.SetAnimationFrameFromSpecialHandler(samus, 0, SamusMovementRomData.StandingShotAnimationTimer);
+        if (SamusPoseTraits.IsIn(samus.Pose, SamusPoseFamily.NeutralStanding) &&
+            (controllerInput & GameplayAction.Shoot) != GameplayAction.None)
+            SamusPresentation.SetAnimationFrameFromMovementOwner(samus, SamusAnimationDelays.AnimationForPose(samus.AnimationPose).Start, SamusMovementDefinitions.StandingShotAnimationTimer);
     }
 
     /// <summary>
-    /// Ports <c>Samus_Movement_01_Running</c> at <c>$90:A3E5</c> in dry air, including ordinary Dash, for either
-    /// facing: the $09/$0D/$0F/$11 right-moving family or the $0A/$0E/$10/$12 left-moving family.
+    /// Runs running movement in dry air, including ordinary Dash, for either
+    /// facing: the right-moving running family or the left-moving one, unaimed or aimed.
     /// </summary>
     internal static GroundedMovementResult StepRunning(
-
         RoomLevelData level,
         SamusState samus,
-        int nmiFrameCounter,
-        SnesButton controllerInput = SnesButton.None,
-        ISamusRoomPlms? plms = null)
+        int frameCounter,
+        GameplayAction controllerInput,
+        ISamusRoomObjects roomObjects)
     {
-
         Ensure.NotNull(level);
         Ensure.NotNull(samus);
         bool facingLeft = SamusPoseMetadata.IsLeftFacingRunningPose(samus.Pose);
         if (!facingLeft && !SamusPoseMetadata.IsRightFacingRunningPose(samus.Pose))
         {
             throw new InvalidOperationException(
-                $"Running movement requires pose $09-$12 of the running families, not ${(int)samus.Pose:X2}.");
+                $"Running movement requires a pose of the running families, not {samus.Pose}.");
         }
 
         SamusHorizontalSpeedState speed = samus.HorizontalSpeed;
 
-        // `$90:9BD1` can replace the block reaction's ordinary `$9F55` pointer with the
-        // complete water/lava table after comparing Samus's bottom boundary.
+        // The liquid Samus's bottom boundary lies in can replace her ordinary speeds with the water or lava
+        // speeds.
         SamusLiquidMedium liquidMedium = samus.LiquidPhysics.DetermineMovementMedium(samus);
-        speed.SelectEnvironmentSpeedTable(liquidMedium);
+        speed.SelectSpeedsFor(liquidMedium);
 
-        // `$90:8E64` handles Dash before calculating base speed. With no equipped Speed
-        // Booster, B establishes momentum, adds exactly 0.1000 per frame, and caps the
-        // extra component at 2.0000. The flag retains that component after B is released.
+        // Running handles Dash before calculating base speed. With no Speed Booster equipped, Dash establishes momentum, adds
+        // its acceleration each frame, and caps the extra component at its unboosted cap. The flag retains that
+        // component after Dash is released.
         speed.HandleExtraRunSpeed(
             movementType: SamusMovementType.Running,
             controllerInput,
             speedBoosterEquipped: samus.EquippedItems.HasAny(SamusEquipmentFlags.SpeedBooster),
             liquidImpeded: liquidMedium != SamusLiquidMedium.Air);
 
-        // `$90:8E64 -> $90:9A7E` advances the split 16.16 base speed. The following
-        // `$90:8EA9` direction selector is shared by every horizontal movement family:
-        // modes zero and two obey the pose's direction byte, while every other nonzero
-        // value reverses it. Mode one is therefore not an invalid running state; it is the
+        // The horizontal speed calculation advances the base speed. The following
+        // direction selector is shared by every horizontal movement family:
+        // accelerating and decelerating obey the pose's facing, while turning
+        // reverses it. Turning is therefore not an invalid running state; it is the
         // one-frame-old momentum that can survive a pose transition into this body. Do not
         // special-case it, even if another input-side transition has already changed the
         // visible running pose.
-        uint baseSpeed = speed.CalculateBaseSpeed(movementType: SamusMovementType.Running);
+        UnsignedSixteenSixteen baseSpeed = speed.CalculateBaseSpeed(movementType: SamusMovementType.Running);
         bool movesLeft = (speed.AccelerationMode is SamusAccelerationMode.Accelerating or SamusAccelerationMode.Decelerating) == facingLeft;
-        var requestedHorizontal = SamusHorizontalDisplacement.Toward(movesLeft, samus, baseSpeed);
-        BlockMoveResult horizontal = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, Plms = plms }, samus.Kinematics, samus, new HorizontalBlockMove { Displacement = requestedHorizontal.Displacement, CollisionMovementDirection = requestedHorizontal.CollisionDirection });
-
-        // $90:93B1 invokes Samus_ClearXSpeedIfColl immediately after block collision. Total
-        // speed deliberately remains published: the following grounding routine reads it
+        var requestedHorizontal = SamusHorizontalDisplacement.Toward(movesLeft ? HorizontalDirection.Left : HorizontalDirection.Right, samus, baseSpeed);
+        // A wall clears X speed immediately after block collision. Total
+        // speed deliberately remains published: the following grounding probe reads it
         // even if base speed was just cleared by a wall.
-        if (horizontal.Collided)
-            speed.ClearHorizontalMomentum(SamusPoseMetadata.ReadFacingDirection(samus));
+        SamusTerrain terrain = new() { Level = level, RoomObjects = roomObjects };
+        BlockMoveResult horizontal = SamusTerrainMoves.MoveStoppingAtWalls(terrain, samus, requestedHorizontal);
 
-        BlockMoveResult vertical = RunNoSpeedCalculationGroundingProbe(
-
-            level,
-            samus,
-            nmiFrameCounter,
-            plms);
+        BlockMoveResult vertical = SamusTerrainMoves.ProbeGroundWithoutSpeed(terrain, samus, frameCounter);
         return new GroundedMovementResult(horizontal, vertical);
     }
 
     /// <summary>
-    /// Ports the grounded branches of <c>SamusMovement_TurningAround_OnGround</c> at
-    /// <c>$90:A67C</c> and <c>SamusMovement_TurningAround_Jumping</c> at <c>$90:A790</c>.
-    /// The latter name is misleading for `$97-$9A/$A2/$A3`: crouched entry leaves Y direction
-    /// zero, so native runs its no-speed grounding probe rather than airborne gravity.
+    /// Moves Samus as she turns around on the ground
+    /// and as she turns around while jumping.
+    /// The latter is misleading for the aimed crouching turns: crouched entry leaves no vertical
+    /// direction, so the game runs its no-speed grounding probe rather than airborne gravity.
     /// </summary>
     internal static GroundedMovementResult StepTurningOnGround(
-
         RoomLevelData level,
         SamusState samus,
-        int nmiFrameCounter,
-        ISamusRoomPlms? plms = null)
+        int frameCounter,
+        ISamusRoomObjects roomObjects)
     {
-
         Ensure.NotNull(level);
         Ensure.NotNull(samus);
         bool turnsLeft = SamusPoseMetadata.IsRightToLeftGroundTurnPose(samus.Pose) ||
-            SamusPoseMetadata.IsMoonwalkTurnJumpLeftPose(samus.Pose);
+            SamusPoseMetadata.IsMoonwalkTurnToSpinJumpLeftPose(samus.Pose);
         bool turnsRight = SamusPoseMetadata.IsLeftToRightGroundTurnPose(samus.Pose) ||
-            SamusPoseMetadata.IsMoonwalkTurnJumpRightPose(samus.Pose);
+            SamusPoseMetadata.IsMoonwalkTurnToSpinJumpRightPose(samus.Pose);
         if (!turnsLeft && !turnsRight)
         {
             throw new InvalidOperationException(
-                $"Grounded-turn movement requires a verified standing, crouched, or moonwalk turn pose, not ${(int)samus.Pose:X2}.");
+                $"Grounded-turn movement requires a standing, crouched, or moonwalk turn pose, not {samus.Pose}.");
         }
 
         SamusMovementType movementType = SamusPoseMetadata.ReadMovementType(samus);
-        if (movementType is not (SamusMovementType.TurningOnGround or SamusMovementType.TurningWhileJumping))
+        if (movementType is not (SamusMovementType.TurningOnGround or SamusMovementType.TurningRisingOrAimedCrouched))
             throw new InvalidOperationException(
-                $"Grounded turn pose ${(int)samus.Pose:X2} has movement type ${(byte)movementType:X2}.");
-        if (movementType == SamusMovementType.TurningWhileJumping && !SamusPoseMetadata.IsAimedCrouchingTurnPose(samus.Pose))
-            throw new InvalidOperationException($"Grounded type-$17 admission requires an aimed crouched turn, not ${(int)samus.Pose:X2}.");
-        if (movementType == SamusMovementType.TurningWhileJumping && samus.Kinematics.YDirection != SamusVerticalDirection.None)
+                $"Grounded turn pose {samus.Pose} has movement type {movementType}.");
+        if (movementType == SamusMovementType.TurningRisingOrAimedCrouched && !SamusPoseMetadata.IsAimedCrouchingTurnPose(samus.Pose))
+            throw new InvalidOperationException($"A grounded rising-or-aimed-crouched turn requires an aimed crouched turn, not {samus.Pose}.");
+        if (movementType == SamusMovementType.TurningRisingOrAimedCrouched && !samus.Kinematics.VerticalVelocity.HasNoDirection)
         {
             throw new InvalidOperationException(
-                $"Airborne type-$17 turn pose ${(int)samus.Pose:X2} must execute through SamusAerialMovement.StepTurningInAir.");
+                $"Airborne rising-or-aimed-crouched turn pose {samus.Pose} must execute through SamusAerialMovement.StepTurningInAir.");
         }
 
         SamusHorizontalSpeedState speed = samus.HorizontalSpeed;
         SamusLiquidMedium liquidMedium = samus.LiquidPhysics.DetermineMovementMedium(samus);
-        speed.SelectEnvironmentSpeedTable(liquidMedium);
+        speed.SelectSpeedsFor(liquidMedium);
 
-        // The native type-$0E/$17 handler calls the complete `$90:8E64` X routine before
-        // cancelling boost. Because this movement type is not running, `$90:973E` cannot
-        // add speed; it either clears an unowned pair or preserves an already established
-        // momentum pair for this final movement frame. The unconditional cancellation and
-        // zero writes below then retire it in the cartridge's original order.
+        // The turn runs the complete X movement before ending her boost: the turn gains no Dash speed, and her extra
+        // speed and momentum last only through this update's movement before they are cleared.
         speed.HandleExtraRunSpeed(
             movementType,
-            controllerInput: 0,
+            controllerInput: GameplayAction.None,
             speedBoosterEquipped: samus.EquippedItems.HasAny(SamusEquipmentFlags.SpeedBooster),
             liquidImpeded: liquidMedium != SamusLiquidMedium.Air);
 
-        // The pose's literal `$0E` or `$17` twelve-byte speed-table record supplies the
-        // deceleration. If subtraction crosses below zero,
-        // $90:9B0A clears both speed halves AND mode before $90:8EA9 chooses direction.
-        uint baseSpeed = speed.CalculateBaseSpeed(movementType);
+        // The turning-on-ground or rising-or-aimed-crouched turn speeds supply the
+        // deceleration. If it takes the speed below zero, the speed stops and the
+        // acceleration mode returns to accelerating before the direction is chosen.
+        UnsignedSixteenSixteen baseSpeed = speed.CalculateBaseSpeed(movementType);
 
-        // `$90:8EA9` reads the pose definition rather than the English-facing name. Keeping
-        // the literal direction byte also preserves the cartridge's behavior for unexpected
-        // nonzero acceleration-mode values instead of manufacturing another unsupported arm.
+        // The turn's direction comes from the pose's facing rather than its name; the acceleration mode then chooses
+        // whether she moves the way she faces or against it.
         var requestedHorizontal = SamusHorizontalDisplacement.ForPoseDirection(samus, baseSpeed);
-        BlockMoveResult horizontal = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, Plms = plms }, samus.Kinematics, samus, new HorizontalBlockMove { Displacement = requestedHorizontal.Displacement, CollisionMovementDirection = requestedHorizontal.CollisionDirection });
-        if (horizontal.Collided)
-            speed.ClearHorizontalMomentum(SamusPoseMetadata.ReadFacingDirection(samus));
+        SamusTerrain terrain = new() { Level = level, RoomObjects = roomObjects };
+        BlockMoveResult horizontal = SamusTerrainMoves.MoveStoppingAtWalls(terrain, samus, requestedHorizontal);
 
-        BlockMoveResult vertical = RunNoSpeedCalculationGroundingProbe(
+        BlockMoveResult vertical = SamusTerrainMoves.ProbeGroundWithoutSpeed(terrain, samus, frameCounter);
 
-            level,
-            samus,
-            nmiFrameCounter,
-            plms);
-
-        // `$90:A685` calls `Samus_CancelSpeedBoost` on every turn frame. This matters even
-        // without the Speed Booster item: `$91:F8D3` folded the numeric extra component but
-        // deliberately left `$0B3C` set until this movement handler. Then `$90:A689-$A68C`
-        // perform the separately observable zero writes to the two extra-speed words.
+        // The turn cancels the speed boost on every turn update, even without the Speed Booster: the turn's setup
+        // folded in her extra speed but left her running momentum until this movement, which cancels the momentum and
+        // stops the extra run speed, each separately.
         speed.CancelRunningMomentum(SamusPoseMetadata.ReadFacingDirection(samus));
         speed.ExtraRunSpeed = default;
         return new GroundedMovementResult(horizontal, vertical);
     }
 
     /// <summary>
-    /// Ports <c>SamusMovement_Moonwalking</c> at <c>$90:A694</c> for stable poses
-    /// `$49/$4A/$75-$78`, including the complete shared extra-run-speed prepass.
+    /// Runs moonwalking movement for the stable moonwalk poses, unaimed or aimed,
+    /// including the complete shared extra-run-speed prepass.
     /// </summary>
     internal static GroundedMovementResult StepMoonwalking(
-
         RoomLevelData level,
         SamusState samus,
-        int nmiFrameCounter,
-        ISamusRoomPlms? plms = null)
+        int frameCounter,
+        ISamusRoomObjects roomObjects)
     {
-
         Ensure.NotNull(level);
         Ensure.NotNull(samus);
         if (!SamusPoseMetadata.IsMoonwalkingPose(samus.Pose) ||
             SamusPoseMetadata.ReadMovementType(samus) != SamusMovementType.Moonwalking)
         {
             throw new InvalidOperationException(
-                $"Moonwalking movement requires pose $49/$4A/$75-$78, not ${(int)samus.Pose:X2}.");
+                $"Moonwalking movement requires a stable moonwalk pose, not {samus.Pose}.");
         }
 
         SamusHorizontalSpeedState speed = samus.HorizontalSpeed;
         SamusLiquidMedium liquidMedium = samus.LiquidPhysics.DetermineMovementMedium(samus);
-        speed.SelectEnvironmentSpeedTable(liquidMedium);
+        speed.SelectSpeedsFor(liquidMedium);
 
-        // `$90:A697` calls `Samus_X_Movement`, whose first operation is `$90:973E`.
-        // Movement type `$10` can never enter that routine's Dash-acceleration arm, but an
-        // existing momentum flag deliberately carries the extra pair through moonwalking;
-        // without the flag the pair is cleared before displacement is calculated.
+        // The extra run speed survives moonwalking while she has running momentum and is cleared otherwise; moonwalking
+        // never gains Dash speed.
         speed.HandleExtraRunSpeed(
             movementType: SamusMovementType.Moonwalking,
-            controllerInput: 0,
+            controllerInput: GameplayAction.None,
             speedBoosterEquipped: samus.EquippedItems.HasAny(SamusEquipmentFlags.SpeedBooster),
             liquidImpeded: liquidMedium != SamusLiquidMedium.Air);
 
-        // Type `$10` has its own twelve-byte speed record. Its pose-X bytes intentionally
-        // produce travel opposite the visible facing; mode one reverses that byte just as it
+        // Moonwalking has its own speeds. Its poses' facings intentionally
+        // produce travel opposite the visible facing; turning reverses that direction just as it
         // does for every other family. Do not derive either direction from the pose's name.
-        uint baseSpeed = speed.CalculateBaseSpeed(movementType: SamusMovementType.Moonwalking);
+        UnsignedSixteenSixteen baseSpeed = speed.CalculateBaseSpeed(movementType: SamusMovementType.Moonwalking);
         var requestedHorizontal = SamusHorizontalDisplacement.ForPoseDirection(samus, baseSpeed);
-        BlockMoveResult horizontal = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, Plms = plms }, samus.Kinematics, samus, new HorizontalBlockMove { Displacement = requestedHorizontal.Displacement, CollisionMovementDirection = requestedHorizontal.CollisionDirection });
-        if (horizontal.Collided)
-            speed.ClearHorizontalMomentum(SamusPoseMetadata.ReadFacingDirection(samus));
+        SamusTerrain terrain = new() { Level = level, RoomObjects = roomObjects };
+        BlockMoveResult horizontal = SamusTerrainMoves.MoveStoppingAtWalls(terrain, samus, requestedHorizontal);
 
-        // `$90:A69A` is the same no-speed-calculation grounding probe used by running.
-        // It deliberately scales the downward probe by the total horizontal magnitude.
-        BlockMoveResult vertical = RunNoSpeedCalculationGroundingProbe(
-
-            level,
-            samus,
-            nmiFrameCounter,
-            plms);
+        // Moonwalking then runs the same no-speed-calculation grounding probe as running.
+        // The probe deliberately scales the downward probe by the total horizontal magnitude.
+        BlockMoveResult vertical = SamusTerrainMoves.ProbeGroundWithoutSpeed(terrain, samus, frameCounter);
         return new GroundedMovementResult(horizontal, vertical);
     }
 
     /// <summary>
-    /// Ports <c>Samus_Movement_15_RanIntoWall</c> at <c>$90:A75F</c> for
-    /// `$89/$8A/$CF-$D2` in the block-only dry-room slice.
+    /// Runs ran-into-wall movement for the ran-into-wall poses, unaimed or aimed.
     /// </summary>
     internal static GroundedMovementResult StepRanIntoWall(
-
         RoomLevelData level,
         SamusState samus,
-        int nmiFrameCounter,
-        ISamusRoomPlms? plms = null)
+        int frameCounter,
+        ISamusRoomObjects roomObjects)
     {
-
         Ensure.NotNull(level);
         Ensure.NotNull(samus);
         if (!SamusPoseMetadata.IsRanIntoWallPose(samus.Pose) ||
             SamusPoseMetadata.ReadMovementType(samus) != SamusMovementType.RanIntoWall)
         {
             throw new InvalidOperationException(
-                $"Ran-into-wall movement requires pose $89/$8A/$CF-$D2, not ${(int)samus.Pose:X2}.");
+                $"Ran-into-wall movement requires a ran-into-wall pose, not {samus.Pose}.");
         }
 
         SamusHorizontalSpeedState speed = samus.HorizontalSpeed;
 
-        // `$90:A75F` calls the same no-base-speed X routine as standing. Direction still
-        // comes from the literal pose definition: `$89/$CF/$D1` store eight (right), while
-        // `$8A/$D0/$D2` store four (left). Extra speed is included in the requested move
-        // before the handler's unconditional cleanup, matching the native call order.
-        var requestedHorizontal = SamusHorizontalDisplacement.Toward(SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Left), samus, baseSpeed: 0);
-        BlockMoveResult horizontal = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, Plms = plms }, samus.Kinematics, samus, new HorizontalBlockMove { Displacement = requestedHorizontal.Displacement, CollisionMovementDirection = requestedHorizontal.CollisionDirection });
-        if (horizontal.Collided)
-            speed.ClearHorizontalMomentum(SamusPoseMetadata.ReadFacingDirection(samus));
+        // Ran-into-wall movement uses the same no-base-speed X movement as standing. Direction still
+        // comes from the pose's own facing. Extra speed is included in the requested move
+        // before the movement's unconditional cleanup, in the game's order.
+        var requestedHorizontal = SamusHorizontalDisplacement.TowardFacing(samus, baseSpeed: default);
+        SamusTerrain terrain = new() { Level = level, RoomObjects = roomObjects };
+        BlockMoveResult horizontal = SamusTerrainMoves.MoveStoppingAtWalls(terrain, samus, requestedHorizontal);
 
-        // The one-or-more-pixel downward grounding probe runs before all X words are
-        // cleared. This preserves the same ledge behavior as `$90:A762` even though the
+        // The one-or-more-pixel downward grounding probe runs before all X values are
+        // cleared. This preserves the same ledge behavior as ordinary wall stops even though the
         // ordinary wall-stop state normally begins with zero speed.
-        BlockMoveResult vertical = RunNoSpeedCalculationGroundingProbe(
+        BlockMoveResult vertical = SamusTerrainMoves.ProbeGroundWithoutSpeed(terrain, samus, frameCounter);
 
-            level,
-            samus,
-            nmiFrameCounter,
-            plms);
-
-        // `$90:A766-$A77F` cancels speed boost and clears both run/base components plus
-        // acceleration mode on every frame. The speed-booster counters themselves remain
-        // outside this slice; the five movement words are exact and debugger-visible.
+        // Ran-into-wall movement then cancels the speed boost and clears both run/base components plus
+        // acceleration mode on every frame.
         speed.ClearHorizontalMomentum(SamusPoseMetadata.ReadFacingDirection(samus));
         return new GroundedMovementResult(horizontal, vertical);
     }
 
     /// <summary>
-    /// Runs movement type zero for every translated landing pose: `$A4-$A7` for the ordinary
-    /// and spin families, plus `$E0-$E7` for aimed and horizontally firing landings. Native
-    /// landing animation is cosmetic with respect to movement: every member uses standing's
-    /// zero-base-speed horizontal pass, grounding probe, and momentum cleanup until animation
-    /// command `$F8` returns to pose `$01/$02`.
+    /// Runs standing movement for every landing pose: the ordinary
+    /// and spin landings, plus the aimed and horizontally firing landings.
+    /// Landing animation is cosmetic with respect to movement: every member uses standing's
+    /// zero-base-speed horizontal pass, grounding probe, and momentum cleanup until the animation
+    /// cue's pose transition returns to <see cref="SamusPoseId.FacingRightNormalPose"/> and <see cref="SamusPoseId.FacingLeftNormalPose"/>.
     /// </summary>
     internal static GroundedMovementResult StepLanding(
-
         RoomLevelData level,
         SamusState samus,
-        int nmiFrameCounter,
-        ISamusRoomPlms? plms = null)
+        int frameCounter,
+        ISamusRoomObjects roomObjects)
     {
-
         Ensure.NotNull(level);
         Ensure.NotNull(samus);
         // Do not duplicate the pose list here. The predicates are the single audited definition
-        // of movement type zero's landing family and deliberately include firing landings `$E6`
-        // and `$E7`. Keeping dispatch and this defensive guard on the same predicates prevents a
-        // newly translated landing from reaching this real movement handler only to be rejected.
+        // of the standing movement type's landing family and deliberately include the two firing
+        // landings. Keeping the movement selection and this defensive guard on the same predicates prevents a
+        // landing the selection admits from being rejected here.
         if (!SamusPoseMetadata.IsRightFacingLandingPose(samus.Pose) &&
             !SamusPoseMetadata.IsLeftFacingLandingPose(samus.Pose))
         {
             throw new InvalidOperationException(
-                $"Landing movement requires pose $A4-$A7/$E0-$E7, not ${(int)samus.Pose:X2}.");
+                $"Landing movement requires a landing pose, not {samus.Pose}.");
         }
 
         SamusHorizontalSpeedState speed = samus.HorizontalSpeed;
-        bool facingLeft = SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Left);
-        var requestedHorizontal = SamusHorizontalDisplacement.Toward(facingLeft, samus, baseSpeed: 0);
-        BlockMoveResult horizontal = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, Plms = plms }, samus.Kinematics, samus, new HorizontalBlockMove { Displacement = requestedHorizontal.Displacement, CollisionMovementDirection = requestedHorizontal.CollisionDirection });
-        if (horizontal.Collided)
-            speed.ClearHorizontalMomentum(SamusPoseMetadata.ReadFacingDirection(samus));
+        var requestedHorizontal = SamusHorizontalDisplacement.TowardFacing(samus, baseSpeed: default);
+        SamusTerrain terrain = new() { Level = level, RoomObjects = roomObjects };
+        BlockMoveResult horizontal = SamusTerrainMoves.MoveStoppingAtWalls(terrain, samus, requestedHorizontal);
 
-        BlockMoveResult vertical = RunNoSpeedCalculationGroundingProbe(
-
-            level,
-            samus,
-            nmiFrameCounter,
-            plms);
+        BlockMoveResult vertical = SamusTerrainMoves.ProbeGroundWithoutSpeed(terrain, samus, frameCounter);
         speed.ClearHorizontalMomentum(SamusPoseMetadata.ReadFacingDirection(samus));
-        // Landing art still uses native standing movement: it does not reset Y words.
-        // Collision command five owns landing cleanup; a later hurt expiry may write
-        // direction two while this pose remains active, and that value must survive.
+        // Landing art still uses standing movement: it does not reset Y values.
+        // Settling the accepted landing owns its cleanup; a later hurt expiry may write
+        // a downward direction while this pose remains active, and that value must survive.
         return new GroundedMovementResult(horizontal, vertical);
     }
 
     /// <summary>
-    /// Executes movement type <c>$0A</c>'s ordinary handler at <c>$90:A5FC</c> after a
-    /// special owner (normal damage knockback or Ceres Ridley's ejection) has restored the
-    /// normal dispatcher while leaving pose <c>$53/$54</c> current. Native clears the
-    /// vertical-collision result and performs only the shared no-speed Y probe; it does not
-    /// invent another knockback arc or silently reinterpret the hurt body as standing.
+    /// Moves Samus at the end of a knockback, after its owner (damage or Ceres Ridley's ejection) has restored her
+    /// normal step while a knockback pose still shows: her vertical collision result is cleared and she probes for
+    /// ground, without moving.
     /// </summary>
-    internal static BlockMoveResult StepKnockbackOrCrystalFlashEnding(
-
+    internal static BlockMoveResult StepKnockbackEnding(
         RoomLevelData level,
         SamusState samus,
-        int nmiFrameCounter,
-        ISamusRoomPlms? plms = null)
+        int frameCounter,
+        ISamusRoomObjects roomObjects)
     {
-
         Ensure.NotNull(level);
         Ensure.NotNull(samus);
         if (SamusPoseMetadata.ReadMovementType(samus) != SamusMovementType.Knockback)
         {
             throw new InvalidOperationException(
-                $"Knockback-ending movement requires type $0A, not pose ${(int)samus.Pose:X2}.");
+                $"Knockback-ending movement requires the knockback movement type, not pose {samus.Pose}.");
         }
 
-        return RunNoSpeedCalculationGroundingProbe(
-
-            level,
-            samus,
-            nmiFrameCounter,
-            plms);
+        SamusTerrain terrain = new() { Level = level, RoomObjects = roomObjects };
+        return SamusTerrainMoves.ProbeGroundWithoutSpeed(terrain, samus, frameCounter);
     }
-
-    /// <summary>
-    /// Ports <c>Samus_Move_NoSpeedCalc_Y</c> at <c>$90:923F</c>, including the external-Y
-    /// replacement path and its asymmetric positive one-pixel bias.
-    /// </summary>
-    internal static BlockMoveResult RunNoSpeedCalculationGroundingProbe(
-
-        RoomLevelData level,
-        SamusState samus,
-        int nmiFrameCounter,
-        ISamusRoomPlms? plms)
-    {
-        int displacement = SamusExtraDisplacement.CalculateNoSpeedVerticalDisplacement(
-            samus.Kinematics,
-            samus.HorizontalSpeed);
-
-        // $94:9763 alternates its left-to-right and right-to-left horizontal scan order on
-        // the low bit of the accepted-NMI word. That parity can affect which simultaneous
-        // collision side effect wins, so it remains an explicit input even in this slice.
-        return SamusBlockCollision.MoveVertical(new SamusTerrain { Level = level, Plms = plms }, samus.Kinematics, samus, new VerticalBlockMove { Displacement = displacement, ScanLeftToRight = (nmiFrameCounter & 1) == 0 });
-    }
-
 }

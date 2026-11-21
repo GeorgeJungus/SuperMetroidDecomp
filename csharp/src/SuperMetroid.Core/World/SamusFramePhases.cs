@@ -1,3 +1,5 @@
+using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Rooms.Doors;
 using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Enemies.Elevator;
@@ -5,8 +7,8 @@ using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.Core.Samus.Grapple;
+using SuperMetroid.Core.Samus.Hud;
 using SuperMetroid.Core.Samus.Movement;
-using SuperMetroid.Core.Samus.Palettes;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Gameplay;
@@ -16,1392 +18,1100 @@ namespace SuperMetroid.Core.World;
 
 /// <summary>
 /// Samus's phases of a gameplay frame: grounded movement, animation transitions, uninitialized-pose movement,
-/// the grapple beam, X-ray from the HUD, load appearance and beam tile loading.
+/// the grapple beam, X-ray from the HUD, load appearance and showing the equipped beams' colours.
 /// </summary>
 internal sealed class SamusFramePhases
 {
-    /// <summary>Supplies installed beam tiles and palettes for pause teardown and grapple selection.</summary>
-    private readonly RuntimeArtwork _artwork;
-    /// <summary>Opens the attract demo's Samus input window and selects the demo's new-input word.</summary>
+    /// <summary>Opens the attract demo's Samus input window and selects the demo's new-input state.</summary>
     private readonly IAttractSamusInput _attractDemo;
-    /// <summary>Receives Samus and grapple palette writes at their gameplay phase.</summary>
-    private readonly SnesCgram _cgram;
-    /// <summary>Supplies held and newly pressed controller bits to Samus phase handlers.</summary>
-    private readonly ControllerInputState _controller1;
+    /// <summary>Supplies the held and newly pressed controller buttons to Samus's frame phases.</summary>
+    private readonly GameplayActionInput _playerActions;
     /// <summary>Gates movement and animation branches during gameplay time freeze.</summary>
     private readonly GameplayTimeFreeze _freeze;
-    /// <summary>Supplies elapsed gameplay frames to the Shinespark movement handler.</summary>
+    /// <summary>Supplies elapsed gameplay frames to the shinespark while it moves Samus.</summary>
     private readonly GameTimeState _gameTime;
-    /// <summary>Provides accepted-NMI cadence for movement and animation behavior.</summary>
+    /// <summary>Provides frame-counter cadence for movement and animation behavior.</summary>
     private readonly FrameClock _clock;
-    /// <summary>Supplies player options such as configured movement controls.</summary>
-    private readonly GameplayOptions _options;
-    /// <summary>Owns the live Samus state and phase-specific handler selection.</summary>
+    /// <summary>The runtime's assists; a shinespark reads whether Samus cannot die.</summary>
+    private readonly ActiveAssists _assists;
+    /// <summary>Owns the live Samus state and the selection of her input and movement modes.</summary>
     private readonly SamusFrameState _player;
-    /// <summary>Provides active level data, camera, and room state for movement scans.</summary>
-    private readonly ActiveRoomState _room;
-    /// <summary>Supplies persistent bank-$80 state consulted by movement handlers.</summary>
-    private readonly Bank80SystemState _system;
-    /// <summary>Builds X-ray's reveal tilemap at its setup stage.</summary>
-    private readonly XrayReveal _xray;
-    /// <summary>UpdateSamusPose after normal beta's animation.</summary>
+    /// <summary>Supplies the shared game state consulted by Samus's movement.</summary>
+    private readonly SharedGameState _system;
+    /// <summary>Samus's passage through a door, during which her input handling and radius update do not run.</summary>
+    private readonly DoorPassage _doorPassage;
+    /// <summary>The pose update after the normal movement phase's animation.</summary>
     private readonly SamusPoseTransitionPhase _transitions;
 
-    /// <summary>Binds the frame owners required to preserve Samus's alpha, beta, and presentation ordering.</summary>
+    /// <summary>Binds the frame owners required to preserve Samus's input, movement and presentation ordering.</summary>
     internal SamusFramePhases(SamusFramePhasesDependencies dependencies)
     {
-        _artwork = dependencies.Artwork;
         _attractDemo = dependencies.AttractDemo;
-        _xray = dependencies.Xray;
-        _cgram = dependencies.Cgram;
-        _controller1 = dependencies.Controller1;
+        _playerActions = dependencies.PlayerActions;
         _freeze = dependencies.Freeze;
         _gameTime = dependencies.GameTime;
         _clock = dependencies.Clock;
-        _options = dependencies.Options;
+        _assists = dependencies.Assists;
         _player = dependencies.Player;
-        _room = dependencies.Room;
         _system = dependencies.System;
-        _transitions = new SamusPoseTransitionPhase(new SamusPoseTransitionPhaseDependencies { Controller1 = dependencies.Controller1, Freeze = dependencies.Freeze, Clock = dependencies.Clock, Options = dependencies.Options, Player = dependencies.Player, Room = dependencies.Room });
+        _doorPassage = dependencies.DoorPassage;
+        _transitions = new SamusPoseTransitionPhase(new SamusPoseTransitionPhaseDependencies { PlayerActions = dependencies.PlayerActions, Freeze = dependencies.Freeze, Clock = dependencies.Clock, Options = dependencies.Options, Player = dependencies.Player });
     }
 
     /// <summary>
-    /// Runs <c>Update_Beam_Tiles_and_Palette</c> at <c>$90:AC8D</c> for the live beam word supplied by pause teardown.
-    /// State `$11` performs this restore under forced blank so the first resumed gameplay frame uses the newly
-    /// equipped combination.
+    /// Shows the colours of the beams pause teardown supplies. Unpausing does this while the screen is dark, so the
+    /// first resumed gameplay frame shows the newly equipped combination's colours.
     /// </summary>
-    internal void UpdateGameplayBeamTilesAndPalette(SuperMetroid.Core.Progression.SamusBeamFlags equippedBeams) =>
-        _artwork.UpdateBeamTilesAndPalette(_cgram, equippedBeams);
+    internal void ShowEquippedBeamColours(SamusBeamFlags equippedBeams) =>
+        SamusProjectileSystem.ShowBeamShade(_player.Colours, equippedBeams);
 
     /// <summary>
-    /// <c>GrappleBeamHandler</c> ($9B:C490), reached from the HUD-selection dispatch of
-    /// <c>HandleHUDSpecificBehaviorAndProjectiles</c> ($90:DCDD) in Samus's alpha pass.
-    /// It therefore runs before Samus's projectiles and before <c>Main_Enemy_Routine</c>,
+    /// The grapple beam's step, reached from the HUD selection of
+    /// Samus's HUD-specific behaviour and projectiles in her input phase.
+    /// It therefore runs before Samus's projectiles and before the enemies' main step,
     /// so enemies see the beam endpoint and Samus position it leaves this frame. Only
-    /// connected and release functions own Samus's movement; an extending or cancelling
-    /// beam coexists with the current pose's ordinary movement.
+    /// connected and release phases own Samus's movement; an extending or cancelling
+    /// beam coexists with the current pose's ordinary movement. The step's result is the frame's, for the movement and the
+    /// pose update after it.
     /// </summary>
-    private bool RunGrappleBeamHandler(SamusBetaHandler beta, ISamusRoomPlms plms, SamusProjectileSystem projectiles, RoomScope room)
+    private bool RunGrappleBeamStep(SamusControlFrame frame, SamusState samus, RoomScope room)
     {
-        if (_player.Samus is null || _room.LevelData is null)
-            throw new InvalidOperationException("The grapple handler requires Samus and room collision data.");
-        _player.LastGrappleMovement = null;
         bool grappleOwnsMovement = false;
-        if (beta is SamusBetaHandler.Fatal or SamusBetaHandler.SuitPickup)
+        if (frame.Mode.Movement is SamusMovementMode.Fatal or SamusMovementMode.SuitPickup)
         {
-            // Game states `$15-$18` do not call the ordinary Samus alpha/beta
-            // handlers. The death state advances later at the animation seam.
+            // The death sequence's game states do not run Samus's ordinary input and movement
+            // phases. The death state advances later at the animation seam.
         }
-        else if (_player.Samus.Grapple.Phase == GrapplePhase.Firing)
+        else if (samus.Grapple.Phase == GrapplePhase.Firing)
         {
-            _player.LastGrappleMovement = SamusGrappleMovement.StepFiring(
-
-                _room.LevelData,
-                _player.Samus,
-                _controller1.Current,
-                plms,
-                room.Enemies.GrappleTargets.ResolveGrappleEndpoint,
-                connectionPoseChange: GrapplePoseChange.Deferred);
-            grappleOwnsMovement = _player.LastGrappleMovement.Value.OwnsMovement;
+            frame.Record(SamusGrappleMovement.StepFiring(
+                room.LevelData,
+                samus,
+                _playerActions.Current,
+                room.RoomObjects,
+                room.Enemies.GrappleTargets.ResolveGrappleEndpoint));
+            grappleOwnsMovement = frame.GrappleMovement is { OwnsMovement: true };
         }
-        else if (_player.Samus.Grapple.Phase == GrapplePhase.CancelPending)
+        else if (samus.Grapple.Phase is GrapplePhase.CancelPending or GrapplePhase.CancelPendingFromConnectedPose)
         {
-            _player.LastGrappleMovement =
-                SamusGrappleMovement.CompleteFiringCancellation(_room.LevelData, _player.Samus);
-            grappleOwnsMovement = _player.LastGrappleMovement.Value.OwnsMovement;
+            frame.Record(SamusGrappleMovement.CompleteFiringCancellation(room.LevelData, samus));
+            grappleOwnsMovement = frame.GrappleMovement is { OwnsMovement: true };
         }
-        else if (_player.Samus.Grapple.Phase is
+        else if (samus.Grapple.Phase is
             GrapplePhase.ConnectedSwinging or GrapplePhase.ReleaseFromSwing or
             GrapplePhase.ConnectedLocked or GrapplePhase.WallGrab or
             GrapplePhase.WallGrabRelease or GrapplePhase.WallJumping or
             GrapplePhase.Dropped)
         {
-            _player.LastGrappleMovement = SamusGrappleMovement.Step(new SamusTerrain { Level = _room.LevelData, Plms = plms }, _player.Samus, _controller1.Current, _controller1.NewlyPressed, _clock.Counter, room.Enemies.GrappleTargets.ResolveGrappleEndpoint, poseChange: GrapplePoseChange.Deferred);
-            grappleOwnsMovement = _player.LastGrappleMovement.Value.OwnsMovement;
+            frame.Record(SamusGrappleMovement.Step(new SamusTerrain { Level = room.LevelData, RoomObjects = room.RoomObjects }, samus, _playerActions.Current, _playerActions.NewlyPressed, room.Enemies.GrappleTargets.ResolveGrappleEndpoint));
+            grappleOwnsMovement = frame.GrappleMovement is { OwnsMovement: true };
         }
         else if (!_freeze.TimeIsFrozen &&
-                 (_player.DebugGrappleItemSelected || SamusGrappleHudInput.IsSelectedAndAdmitted(_player.Samus, projectiles.Overreads)) &&
-                 ((_controller1.NewlyPressed | _player.Samus.InputSnapshot.PreviousDrawNewInput) & SnesButton.X) != 0)
+                 SamusGrappleHudInput.IsSelectedAndAdmitted(samus, room.Projectiles.PostureAdmission) &&
+                 ((_playerActions.NewlyPressed | samus.InputSnapshot.PressesSeenLastUpdate) & GameplayAction.Shoot) != GameplayAction.None)
         {
-            // Normal HUD item four now reaches the same bank-$9B actor as the
-            // diagnostic entry point, after bank-$90's movement-type admission.
-            SamusGrappleMovement.BeginFiring(_player.Samus, _controller1.Current);
-            _player.LastGrappleMovement = new GrappleMovementResult(
-                _player.Samus.Grapple.Phase,
-                Fired: _player.Samus.Grapple.Phase == GrapplePhase.Firing,
-                OwnsMovement: false);
+            // Selecting the grapple on the HUD fires it once the pose's movement type admits it.
+            SamusGrappleMovement.BeginFiring(samus, _playerActions.Current);
+            frame.Record(new GrappleMovementResult(
+                samus.Grapple.Phase,
+                Fired: samus.Grapple.Phase == GrapplePhase.Firing,
+                OwnsMovement: false));
         }
 
-        if (_player.LastGrappleMovement is { Fired: true })
-            LoadGrapplePalette();
-        else if (_player.LastGrappleMovement is { Phase: GrapplePhase.Inactive })
+        if (frame.GrappleMovement is { Fired: true })
+            ShowGrappleShades();
+        else if (frame.GrappleMovement is { Phase: GrapplePhase.Inactive })
         {
-            // Native cancellation, drop, wall-jump and swing-release tails all
-            // reload the equipped beam palette before returning to inactive.
-            (_artwork.BeamArtwork?.Palettes ?? throw new InvalidOperationException(
-                "Grapple cleanup requires installed beam artwork."))
-                .LoadTo(_cgram, new SamusBeamLoadoutWord(_player.Samus.EquippedBeams).Combination ?? throw new InvalidOperationException(
-                    "Equipped-beam index is outside the beam-combination tables."));
+            // A grapple that ends by cancellation, a drop, a wall jump or a release from its swing restores the equipped
+            // beam's shade as it becomes inactive.
+            _player.Colours.ShowBeams(SuperMetroid.Core.Samus.Colours.SamusShades.Beam(SamusBeamCombinations.Of(samus.EquippedBeams)));
         }
 
-        // `$9B:C4B1-$C4EA` runs after every grapple function, including inactive.
-        // Swing calculations above therefore consumed last frame's bit; this write
-        // publishes the current bottom-boundary result for the next frame exactly
-        // where the native bank-$9B handler does.
-        SamusGrappleMovement.RefreshLiquidPhysicsFlag(_player.Samus);
+        // Whether the grapple swings submerged is decided after every grapple phase, inactive included, so the swing
+        // above used the previous frame's answer and this frame's answer serves the next frame's swing.
+        SamusGrappleMovement.RefreshLiquidPhysicsFlag(samus);
         return grappleOwnsMovement;
     }
 
-    /// <summary>Loads the installed grapple firing palette and flare color into Samus's CGRAM slots.</summary>
-    internal void LoadGrapplePalette()
+    /// <summary>Shows the grapple's firing beam shade and its flare's shade as Samus's colours (#1512).</summary>
+    private void ShowGrappleShades()
     {
-        // Both ordinary HUD firing and debug entry select the installed native palette.
-        (_artwork.BeamArtwork?.Palettes ?? throw new InvalidOperationException(
-            "Grapple palette requires installed beam artwork."))
-            .LoadTo(_cgram, SamusGrappleRomData.Palettes.FiringSelection);
-        new SamusPalettes(_cgram).GrappleFlare.Write(0, SamusGrappleRomData.Palettes.FlareColor);
+        _player.Colours.ShowBeams(SuperMetroid.Core.Samus.Colours.SamusShades.Beam(GrappleBeamDefinitions.BeamShades.FiringSelection));
+        _player.Colours.ShowGrappleFlare(SuperMetroid.Core.Samus.Colours.SamusShades.GrappleFiringFlare);
     }
 
     /// <summary>
     /// Runs the complete Samus-side X-ray admission path after the HUD has selected the
-    /// equipped scope and observed held Dash, matching `$90:DDD3 -> $91:CAD6 -> $91:E16D`.
+    /// equipped scope and observed held Dash, matching the HUD's X-ray selection, its setup, and the X-ray spawn.
     /// </summary>
     /// <remarks>
-    /// HUD cursor movement is not yet a general runtime subsystem, so this narrow entry
-    /// point represents only the already-selected item. It still requires equipped bit
-    /// `$8000` and passes the live dispatch game state (states `$0C` and `$12` also run
-    /// this alpha pass but setup rejects them), bomb cooldown/count, power-bomb phase, current/previous
-    /// movement types, vertical velocity, landing-pose gate, and speed divisor to native
-    /// setup logic. The DebugRunner uses it without substituting a host pose or art frame.
+    /// The HUD selection has already settled on X-ray this update. This still requires the X-ray Scope equipped
+    /// and passes the live game state (the pause darkening and unpause brightening states
+    /// also run this input phase but setup rejects them), bomb cooldown/count, power-bomb phase, current/previous
+    /// movement types, vertical velocity, landing-pose gate, and speed divisor to the X-ray
+    /// setup logic.
     /// </remarks>
-    public bool TryBeginXrayFromSelectedHudItem(SuperMetroid.Core.Progression.SuperMetroidGameState gameState, SamusBombProjectileSystem bombProjectiles)
+    private bool TryBeginXrayFromSelectedHudItem(SuperMetroid.Core.Progression.SuperMetroidGameState gameState, SamusState samus, SamusBombProjectileSystem bombProjectiles,
+        out SamusPoseId? activationPose)
     {
-        if (_player.Samus is null || !_player.GroundedSamusMovementEnabled || _room.LevelData is null)
-        {
-            throw new InvalidOperationException(
-                "X-ray requires initialized gameplay Samus and room level data.");
-        }
-
-        // `$90:C5AE` prevents selecting the HUD item without the scope. The lower-level
-        // `$91:E16D` routine assumes that selector has already succeeded.
-        if (!_player.Samus.EquippedItems.HasAny(SamusEquipmentFlags.XrayScope))
+        activationPose = null;
+        // The HUD's selection prevents selecting the HUD item without the scope. The lower-level
+        // X-ray spawn assumes that selector has already succeeded.
+        if (!samus.EquippedItems.HasAny(SamusEquipmentFlags.XrayScope))
             return false;
 
-        return _player.Samus.Xray.TryBegin(_player.Samus, _player.PreviousMovementTypeForXray, new XrayBeginConditions { GameState = gameState, PowerBombExplosionActive = bombProjectiles.PowerBombExplosion.Status != 0, ProjectileCooldownTimer = bombProjectiles.CooldownTimer, BombCounter = bombProjectiles.BombCounter }, XrayActivation.Deferred);
+        return samus.Xray.TryBegin(samus, _player.PreviousMovementTypeForXray, new XrayBeginConditions { GameState = gameState, PowerBombExplosionActive = bombProjectiles.PowerBombExplosion.IsActive, ProjectileCooldownTimer = bombProjectiles.CooldownTimer, BombCounter = bombProjectiles.BombCounter },
+            out activationPose);
     }
 
     /// <summary>
-    /// Runs <c>$90:A337</c>'s movement-type table for a pose stored without
-    /// <c>InitializeSamusPose_1</c>: the cached <c>$0A1F</c> type, not the pose, selects the mover.
+    /// Runs Samus's movement for a pose stored without
+    /// initializing it: the cached movement type, not the pose, selects the mover.
     /// </summary>
-    private void StepUninitializedPoseMovement(ISamusRoomPlms plms)
+    private void StepUninitializedPoseMovement(SamusControlFrame frame, SamusState samus, RoomScope room)
     {
-        RoomLevelData level = _room.LevelData ?? throw new InvalidOperationException(
-            "Uninitialized-pose movement requires active room level data.");
-        switch (SamusPoseMetadata.ReadMovementType(_player.IntroducedSamus))
+        RoomLevelData level = room.LevelData;
+        ISamusRoomObjects roomObjects = room.RoomObjects;
+        // The drained pose is stored uninitialized only over the special movement type, whose momentum reset only clears the
+        // momentum-transition selector, and the two jumps (#2291).
+        SamusMovementType movement = SamusPoseMetadata.ReadMovementType(samus);
+        if (movement == SamusMovementType.SpinJumping)
         {
-            case SamusMovementType.Special:
-                // `$90:A7DA` only clears the momentum-transition selector.
-                break;
-            case SamusMovementType.SpinJumping:
-                _player.LastAerialSamusMovement = SamusAerialMovement.StepSpinJump(
-level, _player.IntroducedSamus, _controller1.Current, _clock.Counter,
-                    _controller1.NewlyPressed, plms);
-                break;
-            case SamusMovementType.NormalJumping:
-                _player.LastAerialSamusMovement = SamusAerialMovement.StepNormalJump(
-level, _player.IntroducedSamus, _controller1.Current, _clock.Counter, plms);
-                break;
-            case SamusMovementType.Standing:
-            case SamusMovementType.Running:
-            case SamusMovementType.MorphBallGround:
-            case SamusMovementType.Crouching:
-            case SamusMovementType.Falling:
-            case SamusMovementType.UnusedGlitchBall:
-            case SamusMovementType.MorphBallFalling:
-            case SamusMovementType.UnusedGlitchBallAlternate:
-            case SamusMovementType.Knockback:
-            case SamusMovementType.Unused0B:
-            case SamusMovementType.Unused0C:
-            case SamusMovementType.Unused0D:
-            case SamusMovementType.TurningOnGround:
-            case SamusMovementType.PostureTransition:
-            case SamusMovementType.Moonwalking:
-            case SamusMovementType.SpringBallGround:
-            case SamusMovementType.SpringBallInAir:
-            case SamusMovementType.SpringBallFalling:
-            case SamusMovementType.WallJumping:
-            case SamusMovementType.RanIntoWall:
-            case SamusMovementType.Grappling:
-            case SamusMovementType.TurningWhileJumping:
-            case SamusMovementType.TurningWhileFalling:
-            case SamusMovementType.DamageBoost:
-            case SamusMovementType.DraygonHeld:
-            default:
-                throw new NotSupportedException(
-                    $"Cached movement type ${(byte)SamusPoseMetadata.ReadMovementType(_player.IntroducedSamus):X2} under " +
-                    $"uninitialized pose ${(int)_player.IntroducedSamus.Pose:X2} has no translated $90:A337 mover.");
+            frame.Record(SamusAerialMovement.StepSpinJump(
+                level, samus, _playerActions.Current, _clock.Counter,
+                _playerActions.NewlyPressed, roomObjects));
+        }
+        else if (movement == SamusMovementType.NormalJumping)
+        {
+            frame.Record(SamusAerialMovement.StepNormalJump(
+                level, samus, _playerActions.Current, _clock.Counter, roomObjects));
+        }
+        else if (movement != SamusMovementType.Special)
+        {
+            throw new NotSupportedException(
+                $"Cached movement type {movement} has no movement under uninitialized pose {samus.Pose}.");
         }
     }
 
     /// <summary>
-    /// The beta handler installed for this beta: the first of death, the suit's empty beta, command zero, command six,
-    /// the attract demo, the gunship's handler and another lock that holds, otherwise the normal handler.
+    /// The movement mode installed for this movement phase: the first of death, the suit's empty movement mode, the stationary lock, the station lock,
+    /// the attract demo, the gunship's mode and another lock that holds, otherwise the normal mode.
     /// </summary>
-    private SamusBetaHandler DispatchedBetaHandler(SamusHandlerFrame frame, SamusState samus)
+    private SamusMovementMode SelectedMovementMode(SamusControlFrame frame, SamusState samus)
     {
         if (frame.DeathOwnsSamus)
-            return SamusBetaHandler.Fatal;
-        SamusBetaHandler installed = samus.Control.Mode.Beta;
-        if (installed is SamusBetaHandler.SuitPickup or SamusBetaHandler.ScriptLocked or SamusBetaHandler.RefillStation)
+            return SamusMovementMode.Fatal;
+        SamusMovementMode installed = samus.Control.Mode.Movement;
+        if (installed is SamusMovementMode.SuitPickup or SamusMovementMode.ScriptLocked or SamusMovementMode.RefillStation)
             return installed;
-        return _attractDemo.IsAttractDemo ? SamusBetaHandler.TitleDemo : installed;
+        return _attractDemo.IsAttractDemo ? SamusMovementMode.TitleDemo : installed;
     }
 
     /// <summary>
-    /// Runs the frame handler's alpha (SamusCurrentStateHandler, $0A42): the head, then, when Samus movement is enabled,
-    /// the tail. The enable flag is captured once here for every later gate of the frame.
+    /// Runs the input phase: the pose her input chooses, then, when Samus movement is enabled, her HUD, bomb, grapple
+    /// and projectile input. The enable flag is captured once here for every later gate of the frame.
     /// </summary>
-    internal void RunAlpha(SamusHandlerFrame frame, SuperMetroid.Core.Progression.SuperMetroidGameState gameState, SamusState samus,
-        ScrollBoundaryCamera camera, FixedPosition<RoomPixels>? cameraPointAtFrameStart, RoomScope room)
+    internal void RunInputPhase(SamusControlFrame frame, SuperMetroid.Core.Progression.SuperMetroidGameState gameState, SamusState samus,
+        FixedPosition<RoomPixels> cameraPointAtFrameStart, RoomScope room)
     {
-        RunAlphaHead(frame, samus, camera, cameraPointAtFrameStart, room.Plms, room);
+        ChooseSamusPoseFromInput(frame, samus, cameraPointAtFrameStart, room);
         frame.SampleMovementEnabled(_player.GroundedSamusMovementEnabled);
         if (frame.MovementEnabled)
-            RunAlphaTail(frame, gameState, samus, camera, room);
+            RunHudAndProjectileInput(frame, gameState, samus, room);
     }
 
     /// <summary>
-    /// Runs the frame handler's beta (SamusNewStateHandler, $0A44): beta movement when Samus movement is enabled, then
-    /// the tail.
+    /// Runs the movement phase: movement when Samus movement is enabled, then her animation and settling.
     /// </summary>
-    internal void RunBeta(SamusHandlerFrame frame, SamusState samus, ScrollBoundaryCamera camera, ISamusFrameAudio audio, RoomScope room)
+    /// <param name="frame">The frame's Samus control.</param>
+    /// <param name="samus">Samus.</param>
+    /// <param name="runsLowHealthCheck">Whether the frame's policy runs her low-health check after her periodic damage.</param>
+    /// <param name="room">The loaded room.</param>
+    internal void RunMovementPhase(SamusControlFrame frame, SamusState samus, bool runsLowHealthCheck, RoomScope room)
     {
         if (frame.MovementEnabled)
-            RunBetaMovement(frame, samus, camera, room);
-        RunBetaTail(frame, samus, audio, room.Plms, room);
+            RunMovement(frame, samus, room);
+        AnimateAndSettleSamus(frame, samus, runsLowHealthCheck, room);
     }
 
     /// <summary>
-    /// Runs alpha's tail once movement is enabled: environment gravity, terrain hazards, inside-block reactions, HUD
-    /// selection, X-ray admission, bombs, grapple and projectiles, then the end-of-alpha movement snapshot ($90:EB30).
+    /// Runs her HUD and projectile input once movement is enabled: environment gravity, terrain hazards, inside-block reactions, HUD
+    /// selection, X-ray admission, bombs, grapple and projectiles, then the end-of-input-phase movement snapshot.
     /// </summary>
-    private void RunAlphaTail(SamusHandlerFrame frame, SuperMetroid.Core.Progression.SuperMetroidGameState gameState, SamusState samus,
-        ScrollBoundaryCamera camera, RoomScope room)
+    private void RunHudAndProjectileInput(SamusControlFrame frame, SuperMetroid.Core.Progression.SuperMetroidGameState gameState, SamusState samus,
+        RoomScope room)
     {
-        if (_room.LevelData is null)
-            throw new InvalidOperationException("Grounded Samus movement requires active room level data.");
-
-        // Frame-handler alpha calls `$90:9C5B` after pose input/radius setup and
-        // before beta movement. Refreshing the split gravity words every frame is
+        // The input phase refreshes the liquid-gravity values after pose input/radius setup and
+        // before movement. Refreshing the split gravity values every frame is
         // essential at a liquid surface: a jump can cross from water to air without
         // any pose transition that would otherwise reinitialize acceleration.
         SamusAerialMovement.ConfigureEnvironmentGravity(samus);
 
-        if (_room.ActiveRoom is null)
-            throw new InvalidOperationException("Live Samus terrain reactions require an active cartridge room.");
-        // `$94:9B60` samples the body after alpha's SetSamusRadius: a pose whose
-        // radius grew in last frame's beta reaches air spikes with its new body now.
-        // Samus command zero replaces the ordinary alpha handler with `$90:E713`,
-        // which never dispatches block-inside detection. Automatic Reserve recovery
+        // Block-inside detection samples the body after the input phase's radius update: a pose whose
+        // radius grew in last frame's movement phase reaches air spikes with its new body now.
+        // The stationary lock replaces the ordinary input mode with a locked one,
+        // which never runs block-inside detection. Automatic Reserve recovery
         // uses this exact lock; re-sampling spikes while it owns Samus changes the
         // post-recovery knockback window used by Shinespark Suit.
-        if (samus.Control.Mode.Beta != SamusBetaHandler.ScriptLocked)
+        if (samus.Control.Mode.Movement != SamusMovementMode.ScriptLocked)
         {
             SamusTerrainHazardCollision.PrepareFrame(
-                _room.LevelData,
+                room.LevelData,
                 samus,
-                _room.ActiveRoom.AreaIndex,
-                _system.HasAnyBossBits(_room.ActiveRoom.AreaIndex, BossBits.AreaBoss));
+                room.Room.Area,
+                _system.HasDefeatedAnyOf(room.Room.Area, DefeatedBosses.AreaBoss));
         }
 
-        if (!_freeze.TimeIsFrozen && !frame.AlphaInputLocked(samus) && _room.ActiveRoom is { } insideRoom)
-            SamusInsideBlockReactions.PrepareFrame(_room.LevelData, samus, insideRoom.AreaIndex,
-                _system.HasAnyBossBits(insideRoom.AreaIndex, BossBits.AreaBoss), room.Plms);
+        // The Wrecked Ship has no power, which its on-foot conveyors need, until its area boss is defeated; every other room
+        // has power.
+        if (!_freeze.TimeIsFrozen && !frame.InputHandlingLocked(samus))
+            SamusInsideBlockReactions.PrepareFrame(room.LevelData, samus,
+                AreaIds.HasPower(room.Room.Area, _system.HasDefeatedAnyOf(room.Room.Area, DefeatedBosses.AreaBoss)),
+                room.RoomObjects);
 
-        // Alpha order is cooldown -> movement-type HUD projectile producer ->
-        // HandleProjectile. The outer gameplay loop then runs bank-$A0 overlap
-        // before beta movement. A newly placed bomb therefore counts 60 -> 59 and
-        // selects its first bank-$93 art record in the placement frame itself.
-        // The door fade's EnemyMain/draw pass does not execute normal alpha.
+        // The input phase order is cooldown -> movement-type HUD projectile producer ->
+        // projectile handling. The outer gameplay loop then runs overlap
+        // before movement. A newly placed bomb therefore counts its fuse down once and
+        // shows its first frame in the placement frame itself.
+        // The door fade's enemy and draw pass does not run the normal input phase.
         // In particular its draw-only zero input must not release a held charge.
-        // X-ray's freeze leaves the normal state handler installed, so `$90:DCDD`
-        // still runs cooldown, HUD switching and the HUD handler; only its
-        // Handle_Projectiles tail stops (`$90:DCFB`), which both projectile owners
+        // X-ray's freeze leaves the normal input mode installed, so the normal input phase
+        // still runs cooldown, HUD switching and the HUD item's step; only its
+        // projectile handling stops, which both projectile owners
         // apply themselves. A selection cancel during X-ray therefore takes effect.
-        frame.SampleAlphaRuns(!_freeze.GameplayTimeFrozen && !frame.DeathOwnsSamus && !room.Enemies.Elevator.ElevatorDoorTransitionActive);
-        if (frame.AlphaRuns)
+        frame.SampleInputHandlingRuns(!_freeze.GameplayTimeFrozen && !frame.DeathOwnsSamus && !_doorPassage.IsUnderWay);
+        if (frame.InputHandlingRuns)
         {
-            // `$90:C4E7` runs before the movement-type HUD projectile producer.
-            // Consequently a Select edge can choose missiles and an X edge can
-            // fire one during this same alpha pass. Input-locked message/elevator
-            // handlers do not execute the normal selection owner.
-            // The switched-to handler of the item the loop settles on runs on every
+            // The HUD selection update runs before the movement-type HUD projectile producer.
+            // Consequently an item-selection press can choose missiles and a Shoot press can
+            // fire one during this same input phase. Input-locked message and elevator
+            // control does not run the normal selection owner.
+            // The selection step of the item the loop settles on runs on every
             // cancel or select edge, even one that leaves the selection unchanged.
             // Each clears the charge and restores suit colors, except grapple's
-            // while a grapple is already active ($90:C59A), which changes nothing.
-            if (!frame.AlphaInputLocked(samus) && !SamusPoseMetadata.IsForwardFacingPose(samus.Pose) &&
-                samus.HudSelection.HandleHudSelection(samus, _controller1.Current, _controller1.NewlyPressed).ItemHandlerAccepted &&
+            // while a grapple is already active, which changes nothing.
+            if (!frame.InputHandlingLocked(samus) && !SamusPoseMetadata.IsForwardFacingPose(samus.Pose) &&
+                SamusHudSelection.HandleHudSelection(samus, _playerActions.Current, _playerActions.NewlyPressed).ItemSelectionTookEffect &&
                 (samus.SelectedHudItem != HudItem.Grapple ||
                  samus.Grapple.Phase == GrapplePhase.Inactive))
             {
-                room.Projectiles.Firing.CancelChargeForHudSelection();
-                samus.ProjectileFlareCounter = 0;
-                samus.Presentation.LoadSuitPalette(samus, _cgram);
+                room.Projectiles.Firing.CancelCharge();
+                SuperMetroid.Core.Samus.Colours.SamusSuitShade.Show(_player.Colours, samus.EquippedItems);
             }
 
-            // The selected scope uses held Run, not Fire. Setup installs its
-            // own pose handlers, superseding alpha's ordinary pending pose.
-            if (!frame.AlphaInputLocked(samus) && !SamusPoseMetadata.IsForwardFacingPose(samus.Pose) &&
+            // The selected scope uses held Dash, not Shoot. Setup installs its
+            // own pose and movement, superseding the input phase's ordinary pending pose.
+            if (!frame.InputHandlingLocked(samus) && !SamusPoseMetadata.IsForwardFacingPose(samus.Pose) &&
                 samus.SelectedHudItem == HudItem.XRay &&
                 samus.Grapple.Phase == GrapplePhase.Inactive &&
-                (_controller1.Current & SnesButton.B) != 0 &&
-                TryBeginXrayFromSelectedHudItem(gameState, room.BombProjectiles))
+                (_playerActions.Current & GameplayAction.Dash) != GameplayAction.None &&
+                TryBeginXrayFromSelectedHudItem(gameState, samus, room.BombProjectiles, out SamusPoseId? xrayActivationPose))
             {
-                frame.MarkXrayActivated();
-                _player.ProspectiveSamusPose = null;
-                _player.ProspectiveSamusFallbackPose = null;
+                frame.RecordXrayActivation(xrayActivationPose);
+                _player.ClearProspectivePoses();
             }
 
-            // `$91:E231-$E23D` disables enemy room.Projectiles, PLMs, animated tiles,
-            // and palette FX while time is frozen. Normal bombs cannot be placed or
-            // advanced through this translated producer during the X-ray interval.
-            BombProjectileFrameResult bombFrame = room.BombProjectiles.StepFrame(new SamusTerrain { Level = _room.LevelData, Plms = room.Plms }, samus, _controller1.Current, _controller1.NewlyPressed, overlap: BombJumpOverlapPublication.Deferred, powerBombHdma: PowerBombHdmaStep.Skip);
-
-            if (bombFrame.BeamChargeConsumed)
+            // X-ray's freeze stops the enemy projectiles, room objects, block animations
+            // and colour effects while time is frozen. Normal bombs cannot be placed or
+            // advanced through this producer during the X-ray interval.
+            // The bombs' share of the HUD item's step runs the shared cooldown, then the morph ball's producer.
+            if (room.BombProjectiles.TickCooldownAndPlaceBombs(samus, _playerActions.Current, _playerActions.NewlyPressed))
             {
-                room.Projectiles.Firing.CancelChargeForBombSpread();
-                samus.ProjectileFlareCounter = 0;
-                samus.Presentation.LoadSuitPalette(samus, _cgram);
+                room.Projectiles.Firing.CancelCharge();
+                SuperMetroid.Core.Samus.Colours.SamusSuitShade.Show(_player.Colours, samus.EquippedItems);
             }
 
         }
 
-        frame.SampleGrappleOwnership(RunGrappleBeamHandler(frame.Mode.Beta, room.Plms, room.Projectiles, room));
+        frame.SampleGrappleOwnership(RunGrappleBeamStep(frame, samus, room));
 
-        if (frame.AlphaRuns)
+        if (frame.InputHandlingRuns)
         {
-            // The bomb half above has already decremented shared cooldown $0CCC.
-            // `$90:DD31` then dispatches the humanoid HUD producer before the same
-            // HandleProjectile pass. Passing the live layer-1 position also gives
-            // `$90:B16A` its exact off-screen deletion window.
-            // A malformed callback-table entry (SpaceTime) stores raw bytes straight
-            // into bank-$80's progression owners during this pass, so later
-            // consumers this frame, and saves, observe them.
-            room.Projectiles.StepFrame(new SamusTerrain { Level = _room.LevelData, Plms = room.Plms,
-                Progression = _system }, samus, new ProjectileButtonInput { ControllerInput = _controller1.Current, ControllerNewInput = _controller1.NewlyPressed, ControllerPreviousNewInput = samus.InputSnapshot.PreviousDrawNewInput }, camera.PixelPosition, room.BombProjectiles, projectileProducerEnabled: !frame.AlphaInputLocked(samus) && !_player.DebugGrappleItemSelected, producerSoundSuppressed: room.BombProjectiles.SoundSuppressedBeforeProjectileHandling);
+            // The bomb half above has already decremented the shared projectile cooldown. Her standing form's step then
+            // runs the HUD producer, which fires and queues its sound, before the game handles any projectile: the
+            // bombs, then the shots (#1620). Passing the live camera position also gives the projectile deletion check
+            // its exact off-screen deletion window. A Spacetime beam shot changes Samus's items and progress during this
+            // pass, so the rest of this update, and a save, see the change.
+            var shotTerrain = new SamusTerrain { Level = room.LevelData, RoomObjects = room.RoomObjects };
+            room.Projectiles.FireFromHud(shotTerrain, samus, new ProjectileButtonInput { ControllerInput = _playerActions.Current, ControllerNewInput = _playerActions.NewlyPressed, ControllerPreviousNewInput = samus.InputSnapshot.PressesSeenLastUpdate }, room.BombProjectiles, projectileProducerEnabled: !frame.InputHandlingLocked(samus));
+            room.BombProjectiles.HandleBombs(shotTerrain, samus, overlap: BombJumpOverlapPublication.Deferred);
+            room.Projectiles.HandleShots(shotTerrain, samus, room.Camera.PixelPosition, room.BombProjectiles, _system);
 
             if (!_freeze.TimeIsFrozen)
-                room.BombProjectiles.ResolveSamusOverlap(samus, room.Projectiles.Firing.ProjectileInvincibilityTimer.RawValue);
+                room.BombProjectiles.ResolveSamusOverlap(samus, room.Projectiles.Firing.SuppressesInteraction);
 
-            // `$90:E6C0` dispatches the selected HUD producer and `$90:EB20`
-            // immediately clears `$0B5E`. Pose initialization occurs later in the
-            // new-state handler, so a bridge published below survives precisely
+            // The input phase runs the selected HUD producer and immediately
+            // clears the pose bridge. Pose initialization occurs later in the
+            // input phase, so a bridge published below survives precisely
             // until this point in the following gameplay frame.
-            SamusAerialPoseTransitions.ClearPoseTransitionShotDirection(samus);
+            SamusAerialPoseTransitions.DropTransitionShot(samus);
             samus.ProjectileInheritance.ClearMovement();
-
-            // `$0CD0` is one shared WRAM word, not independent projectile/movement
-            // state. Samus's spin/wall-jump contact-damage handlers run in beta and
-            // must see the counter that `$90:B80D` just updated during alpha.
-            samus.ProjectileFlareCounter = room.Projectiles.Charge.FlareCounter;
         }
 
-        // Samus_Func10 ($90:EB30) snapshots movement at the end of alpha,
-        // before beta applies animation/input transitions. Admission reads the
+        // Samus's end-of-input-phase step snapshots movement,
+        // before the movement phase applies animation/input transitions. Admission reads the
         // preceding snapshot; a newly queued X-ray pose is not installed yet.
         _player.PreviousMovementTypeForXray = frame.XrayActivatedThisFrame
             ? frame.MovementBeforeXrayAdmission : SamusPoseMetadata.ReadMovementType(samus);
     }
 
     /// <summary>
-    /// Re-samples what EnemyMain can change before beta dispatches: a cancelled prospective pose ($90:F093), the
-    /// stationary-script lock, updated beam hits and the contact-damage index beta clears.
+    /// Re-samples what the enemy pass can change before the movement phase runs: a cancelled prospective pose, the
+    /// stationary-script lock, updated beam hits and the body attack the movement phase clears.
     /// </summary>
-    internal void RunPostEnemyMainResample(SamusHandlerFrame frame, SamusState samus, SamusBombProjectileSystem bombProjectiles, SamusProjectileSystem projectiles, RoomScope room)
+    internal void RunPostEnemyUpdateResample(SamusControlFrame frame, SamusState samus, RoomScope room)
     {
         if (!frame.MovementEnabled)
             return;
-        // A carry-set Samus command issued by enemy AI cleared alpha's prospective
-        // poses and commands ($90:F093), so nothing pending is committed this frame.
-        if (samus.ConsumePendingPoseTransitionCancellation())
+        // A control setup issued by enemy AI that cancels pending transitions cleared the input phase's prospective
+        // poses and momentum responses, so nothing pending is committed this frame.
+        if (samus.PoseTransitionCancellation.Take())
         {
-            _player.ProspectiveSamusPose = null;
-            _player.ProspectiveSamusFallbackPose = null;
+            _player.ClearProspectivePoses();
         }
-        // Actor commands replace beta before its dispatch in this same update.
-        frame.RedispatchBeta(DispatchedBetaHandler(frame, samus));
+        // Actors' control setups replace the movement phase before it runs in this same update.
+        frame.ReplaceMovementMode(SelectedMovementMode(frame, samus));
         if (!_freeze.TimeIsFrozen && !frame.DeathOwnsSamus)
             // Ceres Ridley's dedicated updated-beam adapter; ordinary projectiles collide before each enemy's AI.
-            room.Enemies.Ceres.ResolveCeresRidleyProjectileHits(projectiles, bombProjectiles);
+            room.Enemies.Ceres.ResolveCeresRidleyProjectileHits(room.Projectiles, room.BombProjectiles);
 
-        // EnemyMain consumes the preceding frame's contact-damage index.
-        // Only beta clears it, before movement republishes the current value.
-        if (frame.Mode.Beta != SamusBetaHandler.SuitPickup)
-            samus.HorizontalSpeed.ContactDamageIndex = SamusContactDamageIndex.None;
+        // The enemy pass reads the preceding frame's body attack. Only the movement phase begins without one, before
+        // movement leaves the current one.
+        if (frame.Mode.Movement != SamusMovementMode.SuitPickup)
+            samus.HorizontalSpeed.BeginMovementWithoutBodyAttack();
     }
 
     /// <summary>
-    /// Runs beta's movement ($90:E725): clears the frame's movement results, runs the grapple-release mover, publishes
-    /// grapple's corrected camera point and the dispatch pose, then runs the installed movement owner.
+    /// Runs movement: runs the grapple-release mover, publishes
+    /// grapple's corrected camera point and the frame-start pose, then runs the installed movement owner.
     /// </summary>
-    private void RunBetaMovement(SamusHandlerFrame frame, SamusState samus, ScrollBoundaryCamera camera, RoomScope room)
+    private void RunMovement(SamusControlFrame frame, SamusState samus, RoomScope room)
     {
-        if (_room.LevelData is null)
-            throw new InvalidOperationException("Grounded Samus movement requires active room level data.");
-
-        // $90:E725 dispatches movement type before animation. Every admitted pose
-        // below has its own verified direction/mode path; a newly reachable pose
-        // cannot accidentally inherit generic standing or running physics.
-        _player.LastGroundedSamusMovement = null;
-        _player.LastAerialSamusMovement = null;
-        _player.LastMorphBallMovement = null;
-        _player.LastBombJumpMovement = null;
-        _player.LastKnockbackMovement = null;
-        _player.LastShinesparkMovement = null;
-        _player.LastCrystalFlashMovement = null;
+        // The normal movement mode runs the movement type's movement before animation. Every admitted pose below has its
+        // own direction and mode path, so no pose inherits generic standing or running physics by accident.
         // X-ray publishes its pose-input and beam results above because both run
-        // outside the normal movement-type dispatcher. Its movement result is the
-        // directly inspectable frame returned by `StepMovement` below.
-        _player.LastDrainedSamusMovement = null;
-        _player.LastDraygonGrabbedMovement = null;
-        _player.LastDraygonEscape = null;
-
+        // outside the normal movement-type step. Its movement result is the
+        // frame `StepMovement` returns below. Whichever mover runs records its result on this update's frame.
         frame.SampleGrappleReleasePoseInput(false);
         if (samus.Grapple.ReleasedMovementActive)
         {
-            // The replacement beta mover does not replace normal airborne alpha
-            // input. Preserve its pending aim/turn transition after release cleanup;
+            // The replacement mover does not replace the normal airborne input phase's
+            // input. Its pending aim/turn transition survives release cleanup;
             // the connection/release frames that themselves replace the pose still
             // invalidate a lookup sampled from their previous grapple body.
             frame.SampleGrappleReleasePoseInput(
                 frame.MovementTypeAtFrameStart != SamusMovementType.Grappling &&
                 samus.Pose == frame.PoseAtFrameStart);
-            // `$9B:C7C1` replaces the normal beta movement-handler pointer on the
-            // release-input frame. It remains independent of the beam function, so
-            // it must also run after `$9B:CB8B` has made that function inactive.
+            // The flight after letting go of the grapple takes Samus's movement from her pose on the
+            // release-input frame. It remains independent of the beam phase, so
+            // it must also run after the grapple cancel has made the beam inactive.
             SamusAerialMovement.ConfigureEnvironmentGravity(samus);
-            _player.LastAerialSamusMovement = SamusAerialMovement.StepReleasedFromGrapple(
-
-                _room.LevelData,
+            frame.Record(SamusAerialMovement.StepReleasedFromGrapple(
+                room.LevelData,
                 samus,
-                _controller1.Current,
+                _playerActions.Current,
                 _clock.Counter,
-                room.Plms);
+                room.RoomObjects));
             frame.SampleGrappleOwnership(true);
         }
 
-        if (_player.LastGrappleMovement is { CameraPrevious: { } grapplePrevious })
+        if (frame.GrappleMovement is { CameraPrevious: { } grapplePrevious })
         {
-            // `$9B:BAD5-$BB5F` clamps native previous-position words to twelve
-            // pixels after a close-collision snap. Feed those corrected whole words
-            // to bank-$90 tracking while preserving the pre-frame subpositions.
+            // The grapple's close-collision snap clamps previous-position values to twelve
+            // pixels after a close-collision snap. Feed those corrected whole pixels
+            // to tracking while preserving the pre-frame fractions of a pixel.
             frame.SnapCameraPoint(grapplePrevious);
         }
 
-        frame.SampleBetaMovementPose(samus.Pose);
+        frame.SampleMovementPose(samus.Pose);
 
-        RunBetaMovementOwner(frame, samus, camera, room);
+        RunMovementOwner(frame, samus, room);
     }
 
     /// <summary>
-    /// Runs the installed movement owner in priority order: the empty and command betas, grapple, Draygon's grab,
-    /// X-ray, Ceres Ridley's ejection, knockback, bomb jump, Crystal Flash, drained, Shinespark, the locked beta, frozen
-    /// time and the special type, and otherwise the pose's normal movement-table entry ($90:A337).
+    /// Runs the owner of Samus's movement this frame (<see cref="ResolveMovementOwner"/>): nothing, grapple, Draygon's hold,
+    /// X-ray, Ceres Ridley's ejection, knockback, bomb jump, Crystal Flash, the drain, the shinespark, or her pose, which an
+    /// elevator ride also runs.
     /// </summary>
-    private void RunBetaMovementOwner(SamusHandlerFrame frame, SamusState samus, ScrollBoundaryCamera camera, RoomScope room)
+    private void RunMovementOwner(SamusControlFrame frame, SamusState samus, RoomScope room)
     {
-        if (_room.LevelData is null)
-            throw new InvalidOperationException("Grounded Samus movement requires active room level data.");
+        frame.SampleMovementOwner(ResolveMovementOwner(frame, samus, room));
+        switch (frame.MovementOwner)
+        {
+            case SamusMovementOwner.None:
+                _player.ClearProspectivePoses();
+                break;
 
-        if (frame.Mode.Beta is SamusBetaHandler.Fatal or SamusBetaHandler.SuitPickup)
-        {
-            _player.ProspectiveSamusPose = null;
-            _player.ProspectiveSamusFallbackPose = null;
-        }
-        // Command zero installs an empty beta handler independently of the
-        // movement pointer that was active beforehand. Automatic Reserve can
-        // therefore freeze an in-progress hurt launch; special owners such as
-        // `$90:DF38` must not outrank this explicitly installed handler.
-        else if (frame.Mode.Beta == SamusBetaHandler.ScriptLocked)
-        {
-            _player.ProspectiveSamusPose = null;
-            _player.ProspectiveSamusFallbackPose = null;
-        }
-        else if (frame.GrappleOwnsMovement)
-        {
-            // Movement type $16's beta handler is empty. Discard input transitions
-            // sampled from the pre-grapple pose once connection installs $B2/$B3.
-            if (!frame.GrappleReleaseAcceptsPoseInput)
-            {
-                _player.ProspectiveSamusPose = null;
-                _player.ProspectiveSamusFallbackPose = null;
-            }
-        }
-        // The real grabbed route uses the explicit RTS handler installed at
-        // `$90:E262`, not the otherwise reachable type-$1A normal dispatcher. Keep
-        // the latter in the pose switch below for direct/diagnostic dispatcher use.
-        else if (samus.DraygonGrabbed.OwnsMovement)
-        {
-            // Deliberately empty: Draygon's bank-$A5 actor owns coordinates.
-        }
-        // Special prospective-pose command five installs `$90:E94F` instead of the
-        // normal movement-type dispatcher. Stable X-ray bodies select one of five
-        // angle frames; type-`$0E` turning deliberately performs no beta movement.
-        else if (samus.Xray.OwnsSamusControl)
-        {
-            _player.ProspectiveSamusPose = null;
-            _player.ProspectiveSamusFallbackPose = null;
-            samus.Xray.StepMovement(samus);
-        }
-        // `$90:E119` installs a separate movement/gamma-handler pair for Ceres
-        // Ridley's retreat. It must precede ordinary damage knockback because pose
-        // `$53/$54` is shared while ownership, duration, and termination are not.
-        else if (samus.CeresRidleyEjection.IsActive)
-        {
-            // `$90:E12E` installs the hurt pose and clears every prospective pose and
-            // command (`$90:E1A5-$E1B7`). Afterwards `$90:E1C8` suppresses only a
-            // damage-boost result `$4F/$50` selected from pose `$53/$54`; it does not
-            // replace the complete input handler. A lookup failure there keeps the
-            // knockback pose and its Stop command, which clears the X acceleration
-            // mode when the pose is committed.
-            if (samus.CeresRidleyEjection.InitializationPending)
-            {
-                _player.ProspectiveSamusPose = null;
-                _player.ProspectiveSamusFallbackPose = null;
-            }
-            else
-            {
-                if (_player.ProspectiveSamusPose?.ProspectivePose is
-                    SamusPoseId.DamageBoostLeftPose or SamusPoseId.DamageBoostRightPose)
-                    _player.ProspectiveSamusPose = null;
-                if (_player.ProspectiveSamusFallbackPose is
-                    SamusPoseId.DamageBoostLeftPose or SamusPoseId.DamageBoostRightPose)
-                    _player.ProspectiveSamusFallbackPose = null;
-            }
-            samus.CeresRidleyEjection.Step(
+            case SamusMovementOwner.Grapple:
+                // The grappling movement type does not move Samus itself. Discard input transitions
+                // sampled from the pre-grapple pose once connection installs the grapple swing poses.
+                if (!frame.GrappleReleaseAcceptsPoseInput)
+                {
+                    _player.ClearProspectivePoses();
+                }
+                break;
 
-                _room.LevelData,
-                samus,
-                camera.PixelPosition.X,
-                _clock.Counter);
-        }
-        // Knockback's `$90:DF38` handler takes precedence over the normal movement-
-        // type dispatcher. Unlike bomb jump, normal pose input remains active so
-        // `$53/$54` can still select the retail damage-boost escape chord.
-        else if (samus.KnockbackActive)
-        {
-            SamusAerialMovement.ConfigureEnvironmentGravity(samus);
-            _player.LastKnockbackMovement = SamusKnockbackMovement.Step(
+            case SamusMovementOwner.DraygonHold:
+                // Deliberately empty: Draygon's actor owns coordinates.
+                break;
 
-                _room.LevelData,
-                samus,
-                _clock.Counter,
-                room.Plms);
-        }
-        // Special command three replaces both handlers. Preserve the retained
-        // pose while input is locked; the late-rise helper can restore input
-        // before the movement handler ends, allowing a matched cancellation.
-        else if (samus.BombJumpStarting || samus.BombJumpActive)
-        {
-            if (frame.BombJumpLocksPoseInput)
-            {
-                _player.ProspectiveSamusPose = null;
-                _player.ProspectiveSamusFallbackPose = null;
-            }
+            case SamusMovementOwner.Xray:
+                _player.ClearProspectivePoses();
+                samus.Xray.StepMovement(samus);
+                break;
 
-            // The shared alpha environment pass above already selected these words;
-            // repeat the explicit special-handler publication here to preserve the
-            // old diagnostic seam while allowing water/lava instead of forcing air.
-            SamusAerialMovement.ConfigureEnvironmentGravity(samus);
-            _player.LastBombJumpMovement = samus.BombJumpStarting
-                ? SamusBombJumpMovement.Start(samus)
-                : SamusBombJumpMovement.Step(
+            case SamusMovementOwner.CeresRidleyEjection:
+                // The hurt setup installs the hurt pose and clears every prospective pose and
+                // momentum response. Afterwards the damage-boost check suppresses only a
+                // damage-boost result selected from a knockback pose; it does not
+                // replace the rest of her pose input. Input choosing no new pose there keeps the
+                // knockback pose and its Stop momentum response, which clears the X acceleration
+                // mode when the pose is committed.
+                if (samus.CeresRidleyEjection.IsStarting)
+                {
+                    _player.ClearProspectivePoses();
+                }
+                else
+                {
+                    if (_player.ProspectiveSamusPose is { } prospective &&
+                        SamusPoseMetadata.IsDamageBoostPose(prospective.ProspectivePose))
+                        _player.ProspectiveSamusPose = null;
+                    if (_player.ProspectiveSamusFallbackPose is { } fallback &&
+                        SamusPoseMetadata.IsDamageBoostPose(fallback))
+                        _player.ProspectiveSamusFallbackPose = null;
+                }
+                samus.CeresRidleyEjection.Step(
+                    room.LevelData,
+                    room.RoomObjects,
+                    samus,
+                    room.Camera.PixelPosition.X,
+                    _clock.Counter);
+                break;
 
-                    _room.LevelData,
+            case SamusMovementOwner.Knockback:
+                SamusAerialMovement.ConfigureEnvironmentGravity(samus);
+                frame.Record(SamusKnockbackMovement.Step(
+                    room.LevelData,
                     samus,
                     _clock.Counter,
-                    room.Plms);
-        }
-        // `$90:D5A2` installs one of three Crystal Flash movement pointers and an
-        // RTS pose-input handler. Mother Brain's rainbow command keeps those words,
-        // but temporarily replaces frame-handler beta with `$E8D9`, which calls no
-        // movement at all. Once command one restores `$E725`, Flash resumes under
-        // the drained pose. The Super Metroid never installs that beta lock, so its
-        // interruption continues Flash immediately. Model the physical beta owner,
-        // not merely the fact that a cinematic pose exists.
-        else if (samus.CrystalFlash.Phase != CrystalFlashPhase.Inactive &&
-            !(samus.Drained.Phase == DrainedSamusPhase.RainbowBeamLocked && samus.Control.AlphaLocked))
-        {
-            _player.ProspectiveSamusPose = null;
-            _player.ProspectiveSamusFallbackPose = null;
-            _player.LastCrystalFlashMovement = samus.CrystalFlash.Step(
-                samus,
-                _clock.Counter);
-            if (_player.LastCrystalFlashMovement.Value.PhaseAtStart == CrystalFlashPhase.Raising &&
-                _player.LastCrystalFlashMovement.Value.BubbleHdmaRequested)
-            {
-                // `$90:D6AE` clears `$0CEA`, copies Samus's raised center into the
-                // shared explosion words, then spawns `$88:A2BD/$A32A`. This beta
-                // pass occurs after bomb alpha, so the retained type-`$0300` slot
-                // observes the released flag and deletes on the following frame.
-                room.BombProjectiles.PowerBombExplosion.BeginCrystalFlash(samus.Position.Whole);
-            }
-        }
-        // Drained controller functions install movement-type-$1B poses whose normal
-        // beta dispatcher is RTS. Only animation command `$F7` replaces the handler
-        // with `$90:94CB`; the other phases stay motionless while enemy AI controls
-        // pose/timing. This branch is reached only when no independently retained
-        // Crystal Flash pointer still owns the physical movement-handler word.
-        // Controller zero ($91:E4F8) changes only the pose, so a crashing spark keeps
-        // its handler and finishes below; `$F7` relinquishes the spark itself.
-        // The rainbow-beam lock is beta `$E8D9` itself: once command one restores
-        // `$E725` during enemy AI, this same frame's beta dispatches the knockback
-        // pose's type-$0A mover below, as `$90:A5FC` does natively.
-        // The controller-held standing/crouching phases last only while Samus keeps a
-        // drained body: a pose the movement installs (a wall jump out of a drained
-        // spin) returns her to the ordinary movement and input dispatch.
-        else if (samus.Drained.Phase != DrainedSamusPhase.Inactive &&
-            !(samus.Drained.Phase is DrainedSamusPhase.Standing or DrainedSamusPhase.Crouching &&
-              !SamusPoseMetadata.IsDrainedPose(samus.Pose)) &&
-            !(samus.Drained.Phase == DrainedSamusPhase.RainbowBeamLocked && !samus.Control.AlphaLocked) &&
-            (samus.Drained.Phase == DrainedSamusPhase.RainbowBeamLocked || !samus.Shinespark.OwnsMovementHandler))
-        {
-            _player.ProspectiveSamusPose = null;
-            _player.ProspectiveSamusFallbackPose = null;
-            if (samus.Drained.Phase == DrainedSamusPhase.Falling)
-            {
-                _player.LastDrainedSamusMovement = samus.Drained.StepFalling(
+                    room.RoomObjects));
+                break;
 
-                    _room.LevelData,
+            case SamusMovementOwner.BombJump:
+                // The retained pose stays while input is locked; the late rise can restore input
+                // before the bomb jump lets go of her movement, allowing a matched cancellation.
+                if (frame.BombJumpLocksPoseInput)
+                {
+                    _player.ClearProspectivePoses();
+                }
+
+                // The bomb jump's movement chooses its gravity from the medium Samus is in, water, lava or air, as
+                // knockback and the shinespark do, from her pose and place as the input phase leaves them.
+                SamusAerialMovement.ConfigureEnvironmentGravity(samus);
+                frame.Record(samus.BombJumpPhase == SamusBombJumpPhase.Starting
+                    ? SamusBombJumpMovement.Start(samus)
+                    : SamusBombJumpMovement.Step(
+                        room.LevelData,
+                        samus,
+                        _clock.Counter,
+                        room.RoomObjects));
+                break;
+
+            case SamusMovementOwner.CrystalFlash:
+                _player.ClearProspectivePoses();
+                frame.Record(samus.CrystalFlash.Step(
                     samus,
-                    _clock.Counter);
-            }
-            else if (samus.InitializedPose != samus.Pose)
-            {
-                // Controllers $91:E571/$E60C store a drained pose without
-                // InitializeSamusPose_1, and $90:A337 keeps dispatching the cached
-                // $0A1F movement type. An airborne Samus therefore keeps her jump
-                // physics in the drained pose until a real initializer runs.
-                StepUninitializedPoseMovement(room.Plms);
-            }
+                    _clock.Counter));
+                if (frame.CrystalFlashMovement is { BubbleStarted: true })
+                {
+                    // Crystal Flash's ending clears its state, copies Samus's raised center into the
+                    // shared explosion position, then spawns the Crystal Flash explosion. This movement
+                    // phase runs after the bombs' input phase, so the Crystal Flash's place among the bombs, still held,
+                    // observes the released flag and deletes on the following frame.
+                    room.BombProjectiles.PowerBombExplosion.BeginCrystalFlash(samus.Position.Whole);
+                }
+                break;
+
+            case SamusMovementOwner.Drained:
+                _player.ClearProspectivePoses();
+                if (samus.Drained.Phase == DrainedSamusPhase.Falling)
+                {
+                    frame.Record(samus.Drained.StepFalling(
+                        room.LevelData,
+                        room.RoomObjects,
+                        samus,
+                        _clock.Counter));
+                }
+                else if (samus.InitializedPose != samus.Pose)
+                {
+                    // The drained-pose sequences store a drained pose without
+                    // initializing it, and the movement keeps running for the cached
+                    // movement type. An airborne Samus therefore keeps her jump
+                    // physics in the drained pose until a real setup runs.
+                    StepUninitializedPoseMovement(frame, samus, room);
+                }
+                break;
+
+            case SamusMovementOwner.Shinespark:
+                // Samus's environment-selected vertical acceleration pair is used
+                // as spark acceleration. The projectile step does not replace it.
+                SamusAerialMovement.ConfigureEnvironmentGravity(samus);
+                frame.Record(samus.Shinespark.Step(new SamusTerrain { Level = room.LevelData, RoomObjects = room.RoomObjects }, samus, new ShinesparkFrame { FrameCounter = _clock.Counter, SamusCannotDie = _assists.Current.SamusCannotDie, Projectiles = room.Projectiles, GameTimeFrames = _gameTime.Frames, PreviousCheckpoint = frame.PreviousCameraPoint }));
+                if (frame.ShinesparkMovement is { WindupTimedOut: true })
+                {
+                    // The spark publishes an interrupted vertical pose. That
+                    // priority beats an ordinary input transition sampled from the shinespark windup poses
+                    // earlier in the input phase during the timeout frame.
+                    _player.ClearProspectivePoses();
+                }
+                break;
+
+            case SamusMovementOwner.Pose:
+            case SamusMovementOwner.Elevator:
+                RunPoseOwnedMovement(frame, samus, room);
+                break;
+
+            default:
+                throw new InvalidOperationException($"Samus's movement owner {frame.MovementOwner} has no movement to run.");
         }
-        // `$90:CFFA` replaces the normal movement-handler pointer. Windup, active
-        // launch, and crash therefore own beta movement regardless of the pose's
-        // table index; ordinary type-$1B physics does not exist to fall back to.
-        else if (samus.Shinespark.OwnsMovementHandler)
-        {
-            // Determine_Samus_YAcceleration supplies the environment-selected pair
-            // used as spark acceleration. Projectile_Func7 does not replace it.
-            SamusAerialMovement.ConfigureEnvironmentGravity(samus);
-            _player.LastShinesparkMovement = samus.Shinespark.Step(new SamusTerrain { Level = _room.LevelData, Plms = room.Plms }, samus, new ShinesparkFrame { NmiFrameCounter = _clock.Counter, ProjectileCounter = room.Projectiles.SlotTable.ProjectileCounter, PlayerInvincibilityEnabled = _options.PlayerInvincibilityEnabled, Projectiles = room.Projectiles, GameTimeFrames = _gameTime.Frames, DeferTimeoutPoseChange = true, PreviousCheckpoint = frame.PreviousCameraPoint });
-            if (_player.LastShinesparkMovement.Value.WindupTimedOut)
-            {
-                // The movement handler publishes an interrupted vertical pose. That
-                // priority beats an ordinary input record sampled from `$C7/$C8`
-                // earlier in alpha during the timeout frame.
-                _player.ProspectiveSamusPose = null;
-                _player.ProspectiveSamusFallbackPose = null;
-            }
-        }
-        // SamusCode_00 installs an alpha handler which advances existing
-        // room.Projectiles but a beta handler which performs no movement at all. All
-        // translated special movement owners above take priority; an otherwise
-        // locked standing body must not run generic ground collision or drift while
-        // state $20 waits at the Ceres elevator.
-        else if (samus.Control.AlphaLocked &&
-            !(SamusPoseMetadata.IsForwardFacingPose(samus.Pose) &&
-              room.Enemies.Elevator.ElevatorRunsSamusMovement))
-        {
-            // Elevator command seven installs the moving beta handler for departure.
-            // HandleTransition reinstalls it only on downward arrival. Upward arrival
-            // retains command zero until the actor reaches rest; terrain probes there
-            // would incorrectly wake the scroll triggers the platform passes.
-            _player.ProspectiveSamusPose = null;
-            _player.ProspectiveSamusFallbackPose = null;
-        }
-        // `$90:A337` returns before the movement table and echo update while time is
-        // frozen. X-ray setup freezes time in alpha, so a running Samus stops on
-        // the activation frame before her pose changes.
-        else if (_freeze.TimeIsFrozen)
-        {
-            // No positional movement.
-        }
-        // `$90:A7DA` is the normal movement-table entry for type `$1B`.
-        // It only clears the momentum-transition selector. This path is reachable
-        // when hurt-expiry command one replaces a freshly installed Shinespark
-        // handler while retaining its `$C7/$C8` body and palette (Shinespark Suit).
-        else if (SamusPoseMetadata.ReadMovementType(samus) == SamusMovementType.Special)
-        {
-            // No positional movement.
-        }
-        else
-            RunPoseMovement(samus, room.Plms, room);
     }
 
     /// <summary>
-    /// Runs the pose's normal movement-table entry ($90:A337). Every pose the retail producers reach has a branch; any
-    /// other pose is corrupt state.
+    /// Who moves Samus this frame, in priority order: nothing under the death, suit-pickup and stationary-lock movement
+    /// modes; then grapple, Draygon's hold, X-ray, Ceres Ridley's ejection, knockback, bomb jump, Crystal Flash, the drain
+    /// and the shinespark; then nothing while her control is locked, unless an elevator ride moves her; and otherwise her
+    /// pose. Every test reads state and changes none, so resolving the owner before running it keeps the frame's order.
     /// </summary>
-    private void RunPoseMovement(SamusState samus, ISamusRoomPlms plms, RoomScope room)
+    private static SamusMovementOwner ResolveMovementOwner(SamusControlFrame frame, SamusState samus, RoomScope room)
     {
-        if (_room.LevelData is null)
-            throw new InvalidOperationException("Grounded Samus movement requires active room level data.");
-
-        switch (samus.Pose)
+        // The stationary lock installs an empty movement mode independently of whoever
+        // moved Samus beforehand. Automatic Reserve can therefore freeze an in-progress
+        // hurt launch; special owners such as knockback must not outrank this explicitly installed mode.
+        if (frame.Mode.Movement is SamusMovementMode.Fatal or SamusMovementMode.SuitPickup or SamusMovementMode.ScriptLocked)
+            return SamusMovementOwner.None;
+        if (frame.GrappleOwnsMovement)
+            return SamusMovementOwner.Grapple;
+        // Draygon's grab keeps Samus still, rather than running her Draygon-held movement type's normal step.
+        if (samus.DraygonGrabbed.OwnsMovement)
+            return SamusMovementOwner.DraygonHold;
+        // X-ray's activation pose moves her by X-ray's own movement instead of the
+        // normal movement-type step. Stable X-ray bodies select one of five
+        // angle frames; turning on the ground deliberately performs no movement.
+        if (samus.Xray.OwnsSamusControl)
+            return SamusMovementOwner.Xray;
+        // Ceres Ridley's shove must precede ordinary damage knockback because the knockback
+        // poses are shared while ownership, duration, and termination are not.
+        if (samus.CeresRidleyEjection.IsActive)
+            return SamusMovementOwner.CeresRidleyEjection;
+        // Knockback takes precedence over the normal movement-type step. Unlike bomb jump,
+        // normal pose input remains active so the knockback poses can still select the game's
+        // damage-boost escape chord.
+        if (samus.KnockbackActive)
+            return SamusMovementOwner.Knockback;
+        // Arming the bomb jump takes both her pose input and her movement.
+        if (samus.BombJumpPhase != SamusBombJumpPhase.None)
+            return SamusMovementOwner.BombJump;
+        // Crystal Flash moves her through its three phases and locks her pose input. Mother
+        // Brain's rainbow-beam setup keeps that hold, but temporarily replaces the movement phase
+        // with a lock that moves her not at all. Once Samus's control is restored to normal movement, Flash resumes
+        // under the drained pose. The Super Metroid never locks her movement so, and its interruption continues Flash
+        // at once.
+        if (samus.CrystalFlash.Phase != CrystalFlashPhase.Inactive &&
+            !(samus.Drained.Phase == DrainedSamusPhase.RainbowBeamLocked && samus.Control.InputLocked))
+            return SamusMovementOwner.CrystalFlash;
+        // The drain's operations install special-movement-type poses that do not move Samus.
+        // Only the drained-fall animation cue starts her drained fall; the other phases stay
+        // motionless while enemy AI controls pose/timing. This is reached only when Crystal Flash
+        // no longer holds her. Controller zero changes only the pose, so a crashing spark keeps
+        // its hold and finishes below; the drained-fall cue ends the spark itself.
+        // The rainbow-beam lock is the movement lock itself: once Samus's control is restored to normal movement during
+        // the enemies' update, this update's movement runs the knockback pose's knockback movement, as the pose's own
+        // movement does.
+        // The controller-held standing/crouching phases last only while Samus keeps a
+        // drained body: a pose the movement installs (a wall jump out of a drained
+        // spin) returns her to the ordinary movement and input. So does the landing of a drained fall that an
+        // ordinary pose's animation installed by reading into a drained crouch's animation (#1535): the landing returns
+        // her to her pose's movement, which only a drained pose's special movement type leaves still.
+        if (samus.Drained.Phase != DrainedSamusPhase.Inactive &&
+            !(samus.Drained.Phase is DrainedSamusPhase.Standing or DrainedSamusPhase.Crouching or DrainedSamusPhase.OnFloor &&
+              !SamusPoseMetadata.IsDrainedPose(samus.Pose)) &&
+            !(samus.Drained.Phase == DrainedSamusPhase.RainbowBeamLocked && !samus.Control.InputLocked) &&
+            (samus.Drained.Phase == DrainedSamusPhase.RainbowBeamLocked || !samus.Shinespark.OwnsMovement))
+            return SamusMovementOwner.Drained;
+        // The shinespark's windup, active launch, and crash move her regardless of the pose's
+        // movement type; ordinary special-movement-type physics does not exist to fall back to.
+        if (samus.Shinespark.OwnsMovement)
+            return SamusMovementOwner.Shinespark;
+        // Samus's control lock installs an input mode which advances existing
+        // projectiles but a movement mode which performs no movement at all. All
+        // special movement owners above take priority; an otherwise
+        // locked standing body must not run generic ground collision or drift while
+        // the game waits at the Ceres elevator.
+        if (samus.Control.InputLocked)
         {
-            case SamusPoseId.ForwardFacingPowerSuitPose:
-            case SamusPoseId.ForwardFacingSuitedPose:
-                StepForwardFacingMovement(samus, plms, room);
-                break;
-            case SamusPoseId.FacingRightNormalPose:
-            case SamusPoseId.StandingAimUpRightPose:
-            case SamusPoseId.StandingAimDiagonalUpRightPose:
-            case SamusPoseId.StandingAimDiagonalDownRightPose:
-                _player.LastGroundedSamusMovement = SamusGroundedMovement.StepStanding(_room.LevelData, samus, _clock.Counter, _controller1.Current, plms);
-                break;
-            case SamusPoseId.MovingRightNormalPose:
-            case SamusPoseId.MovingRightGunExtendedPose:
-            case SamusPoseId.RunningAimUpRightPose:
-            case SamusPoseId.RunningAimDiagonalUpRightPose:
-            case SamusPoseId.RunningAimDiagonalDownRightPose:
-                _player.LastGroundedSamusMovement = SamusGroundedMovement.StepRunning(_room.LevelData, samus, _clock.Counter, _controller1.Current, plms);
-                break;
-            case SamusPoseId.FacingLeftNormalPose:
-            case SamusPoseId.StandingAimUpLeftPose:
-            case SamusPoseId.StandingAimDiagonalUpLeftPose:
-            case SamusPoseId.StandingAimDiagonalDownLeftPose:
-                _player.LastGroundedSamusMovement = SamusGroundedMovement.StepStanding(_room.LevelData, samus, _clock.Counter, _controller1.Current, plms);
-                break;
-            case SamusPoseId.MovingLeftNormalPose:
-            case SamusPoseId.MovingLeftGunExtendedPose:
-            case SamusPoseId.RunningAimUpLeftPose:
-            case SamusPoseId.RunningAimDiagonalUpLeftPose:
-            case SamusPoseId.RunningAimDiagonalDownLeftPose:
-                _player.LastGroundedSamusMovement = SamusGroundedMovement.StepRunning(_room.LevelData, samus, _clock.Counter, _controller1.Current, plms);
-                break;
-            case SamusPoseId.MoonwalkFacingLeftPose:
-            case SamusPoseId.MoonwalkFacingRightPose:
-            case SamusPoseId.MoonwalkAimUpLeftPose:
-            case SamusPoseId.MoonwalkAimUpRightPose:
-            case SamusPoseId.MoonwalkAimDownLeftPose:
-            case SamusPoseId.MoonwalkAimDownRightPose:
-                _player.LastGroundedSamusMovement = SamusGroundedMovement.StepMoonwalking(_room.LevelData, samus, _clock.Counter, plms);
-                break;
-            case SamusPoseId.RanIntoWallRightPose:
-            case SamusPoseId.RanIntoWallLeftPose:
-            case SamusPoseId.RanIntoWallAimUpRightPose:
-            case SamusPoseId.RanIntoWallAimUpLeftPose:
-            case SamusPoseId.RanIntoWallAimDownRightPose:
-            case SamusPoseId.RanIntoWallAimDownLeftPose:
-                _player.LastGroundedSamusMovement = SamusGroundedMovement.StepRanIntoWall(_room.LevelData, samus, _clock.Counter, plms);
-                break;
-            case SamusPoseId.TurningRightToLeftPose:
-            case SamusPoseId.TurningLeftToRightPose:
-            case SamusPoseId.TurningRightToLeftAimUpPose:
-            case SamusPoseId.TurningLeftToRightAimUpPose:
-            case SamusPoseId.TurningRightToLeftAimDiagonalUpPose:
-            case SamusPoseId.TurningLeftToRightAimDiagonalUpPose:
-            case SamusPoseId.TurningRightToLeftAimDiagonalDownPose:
-            case SamusPoseId.TurningLeftToRightAimDiagonalDownPose:
-            case SamusPoseId.TurningRightToLeftCrouchingPose:
-            case SamusPoseId.TurningLeftToRightCrouchingPose:
-            case SamusPoseId.TurningRightToLeftCrouchingAimUpPose:
-            case SamusPoseId.TurningLeftToRightCrouchingAimUpPose:
-            case SamusPoseId.TurningRightToLeftCrouchingAimDiagonalUpPose:
-            case SamusPoseId.TurningLeftToRightCrouchingAimDiagonalUpPose:
-            case SamusPoseId.TurningRightToLeftCrouchingAimDiagonalDownPose:
-            case SamusPoseId.TurningLeftToRightCrouchingAimDiagonalDownPose:
-            case SamusPoseId.MoonwalkTurnJumpLeftPose:
-            case SamusPoseId.MoonwalkTurnJumpRightPose:
-            case SamusPoseId.MoonwalkTurnJumpAimUpLeftPose:
-            case SamusPoseId.MoonwalkTurnJumpAimUpRightPose:
-            case SamusPoseId.MoonwalkTurnJumpAimDownLeftPose:
-            case SamusPoseId.MoonwalkTurnJumpAimDownRightPose:
-                StepTurningPoseMovement(samus, plms);
-                break;
-            case SamusPoseId.NormalLandingRightPose:
-            case SamusPoseId.NormalLandingLeftPose:
-            case SamusPoseId.SpinLandingRightPose:
-            case SamusPoseId.SpinLandingLeftPose:
-            case SamusPoseId.LandingAimUpRightPose:
-            case SamusPoseId.LandingAimUpLeftPose:
-            case SamusPoseId.LandingAimDiagonalUpRightPose:
-            case SamusPoseId.LandingAimDiagonalUpLeftPose:
-            case SamusPoseId.LandingAimDiagonalDownRightPose:
-            case SamusPoseId.LandingAimDiagonalDownLeftPose:
-            case SamusPoseId.FiringLandingRightPose:
-            case SamusPoseId.FiringLandingLeftPose:
-                _player.LastGroundedSamusMovement = SamusGroundedMovement.StepLanding(_room.LevelData, samus, _clock.Counter, plms);
-                break;
-            case SamusPoseId.MorphBallGroundRightPose:
-            case SamusPoseId.MorphBallGroundLeftPose:
-            case SamusPoseId.MorphBallMovingRightPose:
-            case SamusPoseId.MorphBallMovingLeftPose:
-            case SamusPoseId.SpringBallGroundRightPose:
-            case SamusPoseId.SpringBallGroundLeftPose:
-            case SamusPoseId.SpringBallMovingRightPose:
-            case SamusPoseId.SpringBallMovingLeftPose:
-                _player.LastMorphBallMovement = SamusMorphBallMovement.StepGrounded(_room.LevelData, samus, _clock.Counter, plms);
-                break;
-            case SamusPoseId.MorphBallFallingRightPose:
-            case SamusPoseId.MorphBallFallingLeftPose:
-            case SamusPoseId.SpringBallFallingRightPose:
-            case SamusPoseId.SpringBallFallingLeftPose:
-                _player.LastMorphBallMovement = SamusMorphBallMovement.StepFalling(_room.LevelData, samus, _controller1.Current, _clock.Counter, plms);
-                break;
-            case SamusPoseId.SpringBallJumpRightPose:
-            case SamusPoseId.SpringBallJumpLeftPose:
-                _player.LastMorphBallMovement = SamusMorphBallMovement.StepSpringBallInAir(_room.LevelData, samus, _controller1.Current, _clock.Counter, plms);
-                break;
-            case SamusPoseId.NeutralJumpTransitionRightPose:
-            case SamusPoseId.NeutralJumpTransitionLeftPose:
-            case SamusPoseId.NeutralJumpRightPose:
-            case SamusPoseId.NeutralJumpLeftPose:
-            case SamusPoseId.NormalJumpGunExtendedRightPose:
-            case SamusPoseId.NormalJumpGunExtendedLeftPose:
-            case SamusPoseId.NormalJumpForwardRightPose:
-            case SamusPoseId.NormalJumpForwardLeftPose:
-            case SamusPoseId.NormalJumpAimUpRightPose:
-            case SamusPoseId.NormalJumpAimUpLeftPose:
-            case SamusPoseId.NormalJumpTransitionAimUpRightPose:
-            case SamusPoseId.NormalJumpTransitionAimUpLeftPose:
-            case SamusPoseId.NormalJumpTransitionAimDiagonalUpRightPose:
-            case SamusPoseId.NormalJumpTransitionAimDiagonalUpLeftPose:
-            case SamusPoseId.NormalJumpTransitionAimDiagonalDownRightPose:
-            case SamusPoseId.NormalJumpTransitionAimDiagonalDownLeftPose:
-            case SamusPoseId.NormalJumpAimDiagonalUpRightPose:
-            case SamusPoseId.NormalJumpAimDiagonalUpLeftPose:
-            case SamusPoseId.NormalJumpAimDiagonalDownRightPose:
-            case SamusPoseId.NormalJumpAimDiagonalDownLeftPose:
-            case SamusPoseId.NormalJumpAimDownRightPose:
-            case SamusPoseId.NormalJumpAimDownLeftPose:
-                _player.LastAerialSamusMovement = SamusAerialMovement.StepNormalJump(_room.LevelData, samus, _controller1.Current, _clock.Counter, plms);
-                break;
-            case SamusPoseId.SpinJumpRightPose:
-            case SamusPoseId.SpinJumpLeftPose:
-            case SamusPoseId.SpaceJumpRightPose:
-            case SamusPoseId.SpaceJumpLeftPose:
-            case SamusPoseId.ScrewAttackRightPose:
-            case SamusPoseId.ScrewAttackLeftPose:
-                _player.LastAerialSamusMovement = SamusAerialMovement.StepSpinJump(_room.LevelData, samus, _controller1.Current, _clock.Counter, _controller1.NewlyPressed, plms);
-                break;
-            case SamusPoseId.WallJumpRightPose:
-            case SamusPoseId.WallJumpLeftPose:
-                _player.LastAerialSamusMovement = SamusAerialMovement.StepWallJump(_room.LevelData, samus, _controller1.Current, _clock.Counter, plms);
-                break;
-            case SamusPoseId.DamageBoostRightPose:
-            case SamusPoseId.DamageBoostLeftPose:
-                _player.LastAerialSamusMovement = SamusAerialMovement.StepDamageBoost(_room.LevelData, samus, _controller1.Current, _clock.Counter, plms);
-                break;
-            case SamusPoseId.TurningRightToLeftJumpPose:
-            case SamusPoseId.TurningLeftToRightJumpPose:
-            case SamusPoseId.TurningRightToLeftJumpAimUpPose:
-            case SamusPoseId.TurningLeftToRightJumpAimUpPose:
-            case SamusPoseId.TurningRightToLeftJumpAimDownPose:
-            case SamusPoseId.TurningLeftToRightJumpAimDownPose:
-            case SamusPoseId.TurningRightToLeftJumpAimDiagonalUpPose:
-            case SamusPoseId.TurningLeftToRightJumpAimDiagonalUpPose:
-            case SamusPoseId.TurningRightToLeftFallingPose:
-            case SamusPoseId.TurningLeftToRightFallingPose:
-            case SamusPoseId.TurningRightToLeftFallingAimUpPose:
-            case SamusPoseId.TurningLeftToRightFallingAimUpPose:
-            case SamusPoseId.TurningRightToLeftFallingAimDownPose:
-            case SamusPoseId.TurningLeftToRightFallingAimDownPose:
-            case SamusPoseId.TurningRightToLeftFallingAimDiagonalUpPose:
-            case SamusPoseId.TurningLeftToRightFallingAimDiagonalUpPose:
-                _player.LastAerialSamusMovement = SamusAerialMovement.StepTurningInAir(_room.LevelData, samus, _clock.Counter, plms);
-                break;
-            case SamusPoseId.FallingRightPose:
-            case SamusPoseId.FallingLeftPose:
-            case SamusPoseId.FallingGunExtendedRightPose:
-            case SamusPoseId.FallingGunExtendedLeftPose:
-            case SamusPoseId.FallingAimUpRightPose:
-            case SamusPoseId.FallingAimUpLeftPose:
-            case SamusPoseId.FallingAimDiagonalUpRightPose:
-            case SamusPoseId.FallingAimDiagonalUpLeftPose:
-            case SamusPoseId.FallingAimDiagonalDownRightPose:
-            case SamusPoseId.FallingAimDiagonalDownLeftPose:
-            case SamusPoseId.FallingAimDownRightPose:
-            case SamusPoseId.FallingAimDownLeftPose:
-                _player.LastAerialSamusMovement = SamusAerialMovement.StepFalling(_room.LevelData, samus, _controller1.Current, _clock.Counter, plms);
-                break;
-            case SamusPoseId.CrouchingRightPose:
-            case SamusPoseId.CrouchingLeftPose:
-            case SamusPoseId.CrouchingAimUpRightPose:
-            case SamusPoseId.CrouchingAimUpLeftPose:
-            case SamusPoseId.CrouchingAimDiagonalUpRightPose:
-            case SamusPoseId.CrouchingAimDiagonalUpLeftPose:
-            case SamusPoseId.CrouchingAimDiagonalDownRightPose:
-            case SamusPoseId.CrouchingAimDiagonalDownLeftPose:
-                _player.LastGroundedSamusMovement = SamusPostureMovement.StepCrouching(_room.LevelData, samus, _clock.Counter, plms);
-                break;
-            case SamusPoseId.KnockbackRightPose:
-            case SamusPoseId.KnockbackLeftPose:
-                StepKnockbackEndingMovement(samus, plms);
-                break;
-            case SamusPoseId.CrouchingTransitionRightPose:
-            case SamusPoseId.CrouchingTransitionLeftPose:
-            case SamusPoseId.StandingTransitionRightPose:
-            case SamusPoseId.StandingTransitionLeftPose:
-            case SamusPoseId.CrouchingTransitionAimUpRightPose:
-            case SamusPoseId.CrouchingTransitionAimUpLeftPose:
-            case SamusPoseId.CrouchingTransitionAimDiagonalUpRightPose:
-            case SamusPoseId.CrouchingTransitionAimDiagonalUpLeftPose:
-            case SamusPoseId.CrouchingTransitionAimDiagonalDownRightPose:
-            case SamusPoseId.CrouchingTransitionAimDiagonalDownLeftPose:
-            case SamusPoseId.StandingTransitionAimUpRightPose:
-            case SamusPoseId.StandingTransitionAimUpLeftPose:
-            case SamusPoseId.StandingTransitionAimDiagonalUpRightPose:
-            case SamusPoseId.StandingTransitionAimDiagonalUpLeftPose:
-            case SamusPoseId.StandingTransitionAimDiagonalDownRightPose:
-            case SamusPoseId.StandingTransitionAimDiagonalDownLeftPose:
-                _player.LastGroundedSamusMovement = SamusPostureMovement.StepCrouchStandTransition(_room.LevelData, samus, _clock.Counter, plms);
-                break;
-            case SamusPoseId.MorphingTransitionRightPose:
-            case SamusPoseId.MorphingTransitionLeftPose:
-            case SamusPoseId.UnmorphingTransitionRightPose:
-            case SamusPoseId.UnmorphingTransitionLeftPose:
-                _player.LastMorphBallMovement = SamusMorphBallMovement.StepTransition(_room.LevelData, samus, _clock.Counter, plms);
-                break;
-            case SamusPoseId.DraygonGrabbedNeutralLeftPose:
-            case SamusPoseId.DraygonGrabbedAimUpLeftPose:
-            case SamusPoseId.DraygonGrabbedFiringLeftPose:
-            case SamusPoseId.DraygonGrabbedAimDownLeftPose:
-            case SamusPoseId.DraygonGrabbedMovingLeftPose:
-            case SamusPoseId.DraygonGrabbedNeutralRightPose:
-            case SamusPoseId.DraygonGrabbedAimUpRightPose:
-            case SamusPoseId.DraygonGrabbedFiringRightPose:
-            case SamusPoseId.DraygonGrabbedAimDownRightPose:
-            case SamusPoseId.DraygonGrabbedMovingRightPose:
-                // This is the normal dispatcher at `$90:A7D2`, which only clears
-                // the vertical solid-collision result. The actual boss grab above
-                // runs its separately installed RTS handler instead.
-                _player.LastDraygonGrabbedMovement =
-                    SamusDraygonGrabbedState.StepMovement(samus);
-                break;
-            case SamusPoseId.AdjacentCodePoseFD:
-            case SamusPoseId.AdjacentCodePoseFE:
-            case SamusPoseId.AdjacentCodePoseFF:
-            case SamusPoseId.UnusedPose65:
-            case SamusPoseId.UnusedPose66:
-            case SamusPoseId.ShinesparkWindupRightPose:
-            case SamusPoseId.ShinesparkWindupLeftPose:
-            case SamusPoseId.ShinesparkHorizontalRightPose:
-            case SamusPoseId.ShinesparkHorizontalLeftPose:
-            case SamusPoseId.ShinesparkVerticalRightPose:
-            case SamusPoseId.ShinesparkVerticalLeftPose:
-            case SamusPoseId.ShinesparkDiagonalRightPose:
-            case SamusPoseId.ShinesparkDiagonalLeftPose:
-            case SamusPoseId.CrystalFlashRightPose:
-            case SamusPoseId.CrystalFlashLeftPose:
-            case SamusPoseId.XrayingStandingRightPose:
-            case SamusPoseId.XrayingStandingLeftPose:
-            case SamusPoseId.DeathSequenceRightPose:
-            case SamusPoseId.DeathSequenceLeftPose:
-            case SamusPoseId.XrayingCrouchingRightPose:
-            case SamusPoseId.XrayingCrouchingLeftPose:
-            case SamusPoseId.UnusedPoseDb:
-            case SamusPoseId.UnusedPoseDc:
-            case SamusPoseId.UnusedPoseDd:
-            case SamusPoseId.UnusedPoseDe:
-            case SamusPoseId.UnusedPoseDf:
-            case SamusPoseId.DrainedCrouchingRightPose:
-            case SamusPoseId.DrainedCrouchingLeftPose:
-            case SamusPoseId.DrainedStandingRightPose:
-            case SamusPoseId.DrainedStandingLeftPose:
-            case SamusPoseId.GrappleSwingRightPose:
-            case SamusPoseId.GrappleSwingLeftPose:
-            case SamusPoseId.GrappleStandingRightPose:
-            case SamusPoseId.GrappleStandingLeftPose:
-            case SamusPoseId.GrappleStandingDownRightPose:
-            case SamusPoseId.GrappleStandingDownLeftPose:
-            case SamusPoseId.GrappleCrouchingRightPose:
-            case SamusPoseId.GrappleCrouchingLeftPose:
-            case SamusPoseId.GrappleCrouchingDownRightPose:
-            case SamusPoseId.GrappleCrouchingDownLeftPose:
-            case SamusPoseId.GrappleWallContactLeftPose:
-            case SamusPoseId.GrappleWallContactRightPose:
-            case SamusPoseId.UnusedKnockbackRightPose:
-            case SamusPoseId.UnusedKnockbackLeftPose:
-            case SamusPoseId.UnusedPose20:
-            case SamusPoseId.UnusedPose21:
-            case SamusPoseId.UnusedPose22:
-            case SamusPoseId.UnusedPose23:
-            case SamusPoseId.UnusedPose24:
-            case SamusPoseId.UnusedPose39:
-            case SamusPoseId.UnusedPose3A:
-            case SamusPoseId.UnusedPose3F:
-            case SamusPoseId.UnusedPose40:
-            case SamusPoseId.UnusedPose42:
-            case SamusPoseId.UnusedPose45:
-            case SamusPoseId.UnusedPose46:
-            case SamusPoseId.UnusedPose47:
-            case SamusPoseId.UnusedPose48:
-            case SamusPoseId.UnusedPose5B:
-            case SamusPoseId.UnusedPose5C:
-            case SamusPoseId.UnusedPose5D:
-            case SamusPoseId.UnusedPose5E:
-            case SamusPoseId.UnusedPose5F:
-            case SamusPoseId.UnusedPose60:
-            case SamusPoseId.UnusedPose61:
-            case SamusPoseId.UnusedPose62:
-            case SamusPoseId.UnusedPose63:
-            case SamusPoseId.UnusedPose64:
-            case SamusPoseId.UnusedPoseAC:
-            case SamusPoseId.UnusedPoseAD:
-            case SamusPoseId.UnusedPoseAE:
-            case SamusPoseId.UnusedPoseAF:
-            case SamusPoseId.UnusedPoseB0:
-            case SamusPoseId.UnusedPoseB1:
-            case SamusPoseId.UnusedPoseC5:
-            case SamusPoseId.UnusedPoseC6:
-            default:
-                // Every pose reachable from the translated retail input, animation,
-                // enemy-grab, death, drained, grapple, Morph Ball, and shinespark
-                // producers has an explicit branch above. Reaching this point means
-                // the pose byte no longer agrees with the cartridge-backed producer
-                // set; it is corrupt state, not a recoverable movement family.
-                throw new InvalidDataException(
-                    $"Runtime movement dispatcher received invalid pose ${(int)samus.Pose:X2}.");
+            // The elevator setup installs the moving movement mode for departure.
+            // Finishing the door's opening scroll reinstalls it only on downward arrival. Upward arrival
+            // retains the lock until the actor reaches rest, so Samus probes no terrain there and wakes none of the
+            // scroll triggers the platform passes.
+            return SamusPoseMetadata.IsForwardFacingPose(samus.Pose) && room.Enemies.Elevator.ElevatorRunsSamusMovement
+                ? SamusMovementOwner.Elevator
+                : SamusMovementOwner.None;
+        }
+        return SamusMovementOwner.Pose;
+    }
+
+    /// <summary>
+    /// Runs the movement her pose owns, or an elevator ride's: none while time is frozen or for the special movement type,
+    /// and otherwise the pose's normal movement.
+    /// </summary>
+    private void RunPoseOwnedMovement(SamusControlFrame frame, SamusState samus, RoomScope room)
+    {
+        // The movement phase returns before the pose's movement and the echo update while time is
+        // frozen. X-ray setup freezes time in the input phase, so a running Samus stops on
+        // the activation frame before her pose changes.
+        if (_freeze.TimeIsFrozen)
+            return;
+        // The special movement type also has a normal movement.
+        // It only clears the momentum-transition selector. This path is reachable
+        // when the hit's expiry ends a freshly started shinespark
+        // while retaining its shinespark windup body and colouring (Shinespark Suit).
+        if (SamusPoseMetadata.ReadMovementType(samus) == SamusMovementType.Special)
+            return;
+        RunPoseMovement(frame, samus, room);
+    }
+
+    /// <summary>
+    /// Runs the pose's normal movement (#2291): the pose's movement type selects it, as the game's movement for each type
+    /// does, with the few poses whose step their own family takes named in their type's movement.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The pose's movement type has no movement its pose owns.</exception>
+    private void RunPoseMovement(SamusControlFrame frame, SamusState samus, RoomScope room)
+    {
+        SamusMovementType movement = SamusPoseMetadata.ReadMovementType(samus.Pose);
+        // The special movement type returns before this, and grappling, a compact airborne pose and the unused movement
+        // types are owned by their own movers; any other is corrupt pose state.
+        SamusPoseMovement step = SamusMovementTypeDefinitions.Movements.TryGetValue(movement, out SamusMovementTypeDefinition? definition)
+            && definition.PoseMovement is { } owned
+            ? owned
+            : throw new InvalidDataException(
+                $"Runtime movement step received pose {samus.Pose}, whose movement type {movement} has no movement its pose owns.");
+        step.Step(new PoseMoveSteps(this, new PoseMove(samus, room, frame)));
+    }
+
+    /// <summary>The steps of one update's pose movement, against the room and frame it runs in (#2571).</summary>
+    /// <param name="phases">The update's Samus phases, whose clock and actions the steps read.</param>
+    /// <param name="move">What the movement runs against.</param>
+    [RoomScopeBoundary("A per-call input, built for one call and never kept.")]
+    private sealed class PoseMoveSteps(SamusFramePhases phases, PoseMove move) : ISamusPoseMovementSteps
+    {
+        /// <summary>The update's Samus phases.</summary>
+        private readonly SamusFramePhases _phases = phases;
+
+        /// <summary>What the movement runs against.</summary>
+        private readonly PoseMove _move = move;
+
+        /// <inheritdoc/>
+        public void StepStanding() => _phases.StepStandingPose(_move);
+
+        /// <inheritdoc/>
+        public void StepRunning() => _move.Frame.Record(SamusGroundedMovement.StepRunning(_move.Level, _move.Samus, _phases._clock.Counter, _phases._playerActions.Current, _move.RoomObjects));
+
+        /// <inheritdoc/>
+        public void StepMoonwalking() => _move.Frame.Record(SamusGroundedMovement.StepMoonwalking(_move.Level, _move.Samus, _phases._clock.Counter, _move.RoomObjects));
+
+        /// <inheritdoc/>
+        public void StepRanIntoWall() => _move.Frame.Record(SamusGroundedMovement.StepRanIntoWall(_move.Level, _move.Samus, _phases._clock.Counter, _move.RoomObjects));
+
+        /// <inheritdoc/>
+        public void StepTurningOnGround() => _phases.StepTurningOnGround(_move);
+
+        /// <inheritdoc/>
+        public void StepTurningWhileJumping() => _phases.StepTurningWhileJumpingPose(_move);
+
+        /// <inheritdoc/>
+        public void StepTurningInAir() => _phases.StepTurningInAir(_move);
+
+        /// <inheritdoc/>
+        public void StepMorphBallGrounded() => _phases.StepMorphBallGrounded(_move);
+
+        /// <inheritdoc/>
+        public void StepMorphBallFalling() => _phases.StepMorphBallFalling(_move);
+
+        /// <inheritdoc/>
+        public void StepSpringBallInAir() => _move.Frame.Record(SamusMorphBallMovement.StepSpringBallInAir(_move.Level, _move.Samus, _phases._playerActions.Current, _phases._clock.Counter, _move.RoomObjects));
+
+        /// <inheritdoc/>
+        public void StepNormalJump() => _move.Frame.Record(SamusAerialMovement.StepNormalJump(_move.Level, _move.Samus, _phases._playerActions.Current, _phases._clock.Counter, _move.RoomObjects));
+
+        /// <inheritdoc/>
+        public void StepSpinJump() => _move.Frame.Record(SamusAerialMovement.StepSpinJump(_move.Level, _move.Samus, _phases._playerActions.Current, _phases._clock.Counter, _phases._playerActions.NewlyPressed, _move.RoomObjects));
+
+        /// <inheritdoc/>
+        public void StepWallJump() => _move.Frame.Record(SamusAerialMovement.StepWallJump(_move.Level, _move.Samus, _phases._playerActions.Current, _phases._clock.Counter, _move.RoomObjects));
+
+        /// <inheritdoc/>
+        public void StepDamageBoost() => _move.Frame.Record(SamusAerialMovement.StepDamageBoost(_move.Level, _move.Samus, _phases._playerActions.Current, _phases._clock.Counter, _move.RoomObjects));
+
+        /// <inheritdoc/>
+        public void StepFalling() => _move.Frame.Record(SamusAerialMovement.StepFalling(_move.Level, _move.Samus, _phases._playerActions.Current, _phases._clock.Counter, _move.RoomObjects));
+
+        /// <inheritdoc/>
+        public void StepCrouching() => _move.Frame.Record(SamusPostureMovement.StepCrouching(_move.Level, _move.Samus, _phases._clock.Counter, _move.RoomObjects));
+
+        /// <inheritdoc/>
+        public void StepKnockbackEnding() => _phases.StepKnockbackEndingMovement(_move);
+
+        /// <inheritdoc/>
+        public void StepPostureTransition() => _phases.StepPostureTransitionPose(_move);
+
+        /// <inheritdoc/>
+        public void HoldWhereInstalled() => SamusFramePhases.HoldWhereInstalled(_move);
+
+        /// <inheritdoc/>
+        public void StepDraygonHeld() => SamusDraygonGrabbedState.StepMovement(_move.Samus);
+
+        /// <inheritdoc/>
+        public void HoldStill()
+        {
         }
     }
 
-    /// <summary>Runs forward-facing <c>$00/$9B</c> movement, including the elevator's one-pixel downward block scan.</summary>
-    private void StepForwardFacingMovement(SamusState samus, ISamusRoomPlms plms, RoomScope room)
+    /// <summary>The standing movement type's movement: the forward-facing poses' and the landings' own steps, otherwise standing's.</summary>
+    private void StepStandingPose(PoseMove move)
     {
-        if (_room.LevelData is null)
-            throw new InvalidOperationException("Grounded Samus movement requires active room level data.");
+        if (SamusPoseMetadata.IsForwardFacingPose(move.Samus.Pose))
+            StepForwardFacingMovement(move.Samus, move.Room);
+        else if (SamusPoseMetadata.IsLandingPose(move.Samus.Pose))
+            move.Frame.Record(SamusGroundedMovement.StepLanding(move.Level, move.Samus, _clock.Counter, move.RoomObjects));
+        else
+            move.Frame.Record(SamusGroundedMovement.StepStanding(move.Level, move.Samus, _clock.Counter, _playerActions.Current, move.RoomObjects));
+    }
 
-        // `$00/$9B` enter through controller-locked demo/elevator commands.
-        // The actor-owned `$0E18` word remains an explicit producer, while
-        // this consumer now includes both the zero-status no-op and nonzero
-        // `$94:9763` one-pixel downward block scan.
+    /// <summary>
+    /// The turning-while-jumping movement type's movement: an aimed crouched turn with no vertical direction turns on the
+    /// ground, and every other jumping turn, an aimed crouched one moving up or down among them, turns in the air.
+    /// </summary>
+    private void StepTurningWhileJumpingPose(PoseMove move)
+    {
+        // Only these turns read the vertical direction to choose their movement. Elsewhere it is data the chosen movement
+        // reads: the plain crouched turns, which turn on the ground, can retain a downward direction and still turn on the
+        // ground.
+        if (SamusPoseMetadata.IsAimedCrouchingTurnPose(move.Samus.Pose) &&
+            move.Samus.Kinematics.VerticalVelocity.HasNoDirection)
+            StepTurningOnGround(move);
+        else
+            StepTurningInAir(move);
+    }
+
+    /// <summary>The turn on the ground.</summary>
+    private void StepTurningOnGround(PoseMove move) => move.Frame.Record(SamusGroundedMovement.StepTurningOnGround(move.Level, move.Samus, _clock.Counter, move.RoomObjects));
+
+    /// <summary>The turn in the air.</summary>
+    private void StepTurningInAir(PoseMove move) => move.Frame.Record(SamusAerialMovement.StepTurningInAir(move.Level, move.Samus, _clock.Counter, move.RoomObjects));
+
+    /// <summary>The Morph Ball's and the Spring Ball's movement on the ground.</summary>
+    private void StepMorphBallGrounded(PoseMove move) => move.Frame.Record(SamusMorphBallMovement.StepGrounded(move.Level, move.Samus, _clock.Counter, move.RoomObjects));
+
+    /// <summary>The Morph Ball's and the Spring Ball's fall.</summary>
+    private void StepMorphBallFalling(PoseMove move) => move.Frame.Record(SamusMorphBallMovement.StepFalling(move.Level, move.Samus, _playerActions.Current, _clock.Counter, move.RoomObjects));
+
+    /// <summary>
+    /// The posture transition movement type's movement: the morph transitions' own step, the Draygon-held stand-up's hold,
+    /// otherwise the crouch and stand transitions'.
+    /// </summary>
+    private void StepPostureTransitionPose(PoseMove move)
+    {
+        if (SamusPoseMetadata.IsMorphTransitionPose(move.Samus.Pose))
+            move.Frame.Record(SamusMorphBallMovement.StepTransition(move.Level, move.Samus, _clock.Counter, move.RoomObjects));
+        else if (SamusPoseTraits.IsIn(move.Samus.Pose, SamusPoseFamily.HeldInPlaceStandUp))
+            HoldWhereInstalled(move);
+        else
+            move.Frame.Record(SamusPostureMovement.StepCrouchStandTransition(move.Level, move.Samus, _clock.Counter, move.RoomObjects));
+    }
+
+    /// <summary>
+    /// The glitch ball's normal movement, which only clears the vertical solid-collision result, as does the posture transition's
+    /// for the compact Draygon-held stand-up, which skips its horizontal and vertical movement; nothing lands them, so the
+    /// landed cleanup never runs. Both hold Samus where the over-read installed them (#1535).
+    /// </summary>
+    private static void HoldWhereInstalled(PoseMove move) => move.Samus.ForgetVerticalCollisionResult();
+
+    /// <summary>What a pose's movement runs against on one update (#2291).</summary>
+    /// <param name="Samus">Samus.</param>
+    /// <param name="Room">The loaded room.</param>
+    /// <param name="Frame">The update's Samus control, which keeps the movement's result for the rest of the update.</param>
+    [RoomScopeBoundary("A per-call input, built for one call and never kept.")]
+    private readonly record struct PoseMove(SamusState Samus, RoomScope Room, SamusControlFrame Frame)
+    {
+        /// <summary>The room's level data her movement collides with.</summary>
+        public RoomLevelData Level => Room.LevelData;
+
+        /// <summary>The room's room objects her movement collides with.</summary>
+        public ISamusRoomObjects RoomObjects => Room.RoomObjects;
+    }
+
+    /// <summary>Runs the forward-facing poses' movement, including the elevator's one-pixel downward block scan.</summary>
+    private void StepForwardFacingMovement(SamusState samus, RoomScope room)
+    {
+        // The two front-facing poses enter through the controller-locked demo and elevator setups: a forward-facing
+        // Samus moves nothing while the elevator is at rest and scans one pixel down while it moves.
         SamusGroundedMovement.StepFacingForward(
-
-            _room.LevelData,
+            room.LevelData,
             samus,
             _clock.Counter,
             elevatorIsMoving:
                 room.Enemies.Elevator.ElevatorStatus != ElevatorActorStatus.Inactive,
-            plms: plms,
-            publishDoorSideEffects:
-                RoomMainRoutines.ShouldPublishFacingForwardElevatorDoorSideEffects(
-                    room.Enemies.Elevator.ElevatorStatus));
+            roomObjects: room.RoomObjects,
+            doorBlocks: ElevatorDoorBlocks.FacingForward(room.Enemies.Elevator.ElevatorStatus));
     }
 
-    /// <summary>Runs a turn pose's movement through its movement-type byte: ground turning, or turning in the air.</summary>
-    private void StepTurningPoseMovement(SamusState samus, ISamusRoomPlms plms)
+    /// <summary>Runs the knockback movement type's normal movement: the one-frame grounding probe before the knockback ending's target.</summary>
+    private void StepKnockbackEndingMovement(PoseMove move)
     {
-        if (_room.LevelData is null)
-            throw new InvalidOperationException("Grounded Samus movement requires active room level data.");
-
-        // `$90:A337` dispatches strictly through the pose definition's
-        // movement-type byte. Y direction is data consumed by the selected
-        // handler, never a replacement dispatcher. In particular, crouched
-        // turn `$44` can retain downward direction while its type remains
-        // `$0E`; treating that word as type `$17` sent it into A790 and
-        // produced the live replay crash from issue 58.
-        SamusMovementType turnMovementType = SamusPoseMetadata.ReadMovementKind(samus);
-        if (turnMovementType == SamusMovementType.TurningOnGround ||
-            (turnMovementType == SamusMovementType.TurningWhileJumping &&
-             samus.Kinematics.YDirection == SamusVerticalDirection.None))
-        {
-            _player.LastGroundedSamusMovement = SamusGroundedMovement.StepTurningOnGround(
-
-                _room.LevelData,
-                samus,
-                _clock.Counter,
-                plms);
-        }
-        else if (turnMovementType is
-            SamusMovementType.TurningWhileJumping or
-            SamusMovementType.TurningWhileFalling)
-        {
-            _player.LastAerialSamusMovement = SamusAerialMovement.StepTurningInAir(
-
-                _room.LevelData,
-                samus,
-                _clock.Counter,
-                plms);
-        }
-        else
-        {
-            throw new InvalidDataException(
-                $"Turn pose ${(int)samus.Pose:X2} has unsupported movement type " +
-                $"${(byte)turnMovementType:X2}.");
-        }
-    }
-
-    /// <summary>Runs knockback's normal type-$0A entry ($90:A5FC): the one-frame grounding tail before bank $91's target.</summary>
-    private void StepKnockbackEndingMovement(SamusState samus, ISamusRoomPlms plms)
-    {
-        if (_room.LevelData is null)
-            throw new InvalidOperationException("Grounded Samus movement requires active room level data.");
-
-        // `$90:A5FC` is the normal type-$0A movement-table entry. Active
-        // knockback and Ceres ejection were intercepted above; this branch
-        // is their authentic one-frame normal-dispatch tail before bank-$91
-        // installs the input/no-input target chosen during alpha.
-        int groundingDisplacement = SamusExtraDisplacement.CalculateNoSpeedVerticalDisplacement(
+        SamusState samus = move.Samus;
+        RoomScope room = move.Room;
+        SamusControlFrame frame = move.Frame;
+        // The knockback movement type's normal movement is this one. Active
+        // knockback and Ceres ejection were intercepted above; this is the knockback
+        // movement type's one-frame normal movement before the pose transition
+        // installs the input/no-input target chosen during the input phase.
+        SignedSixteenSixteen groundingDisplacement = SamusExtraDisplacement.CalculateNoSpeedVerticalDisplacement(
             samus.Kinematics, samus.HorizontalSpeed);
-        BlockMoveResult grounding = SamusGroundedMovement.StepKnockbackOrCrystalFlashEnding(
-
-            _room.LevelData,
+        BlockMoveResult grounding = SamusGroundedMovement.StepKnockbackEnding(
+            room.LevelData,
             samus,
             _clock.Counter,
-            plms);
-        _player.LastGroundedSamusMovement = new GroundedMovementResult(default, grounding);
-        // Normal type-$0A still publishes collision result one when its
-        // downward probe hits the floor. Reuse the ordinary landing seam
-        // for presentation, pose selection and command-five speed cleanup.
-        if (grounding.Collided && groundingDisplacement >= 0)
-            _player.LastAerialSamusMovement = new AerialMovementResult(Landed: true, HitCeiling: false);
+            room.RoomObjects);
+        frame.Record(new GroundedMovementResult(default, grounding));
+        // When the knockback ending's downward probe hits the floor, Samus lands as on any landing.
+        if (grounding.Collided && !groundingDisplacement.IsNegative)
+            frame.Record(new AerialMovementResult(Landed: true, HitCeiling: false));
     }
 
     /// <summary>
-    /// Runs alpha's head: X-ray's beam object, the frame's camera point, the frame-start captures, the live radius
-    /// refresh, pose-input lookup and the lookup-failure pose ($91:82D9).
+    /// Chooses Samus's pose from her input: X-ray's beam, the frame's camera point, the frame-start captures, the live radius
+    /// refresh, the pose her input chooses and the fallback pose when it chooses none.
     /// </summary>
-    private void RunAlphaHead(SamusHandlerFrame frame, SamusState samus, ScrollBoundaryCamera camera,
-        FixedPosition<RoomPixels>? cameraPointAtFrameStart, ISamusRoomPlms plms, RoomScope room)
+    private void ChooseSamusPoseFromInput(SamusControlFrame frame, SamusState samus,
+        FixedPosition<RoomPixels> cameraPointAtFrameStart, RoomScope room)
     {
-        // X-ray's HDMA object is not part of the Samus handler. Advance its explicit
-        // setup/beam/deactivation state before alpha so state five can restore the
-        // ordinary pose and handler pair before this frame samples pose input. The
-        // revealed-block BG2 copies/window table remain a separate renderer boundary.
-        _player.LastXrayBeamStep = null;
-        _player.LastDeathSequenceStep = null;
+        // X-ray's beam is not part of Samus's frame phases. Advance its explicit
+        // setup/beam/deactivation state before the input phase so its deactivation can restore the
+        // ordinary pose and her normal input and movement modes before this frame samples pose input. The
+        // reveal and the beam's cone are the frame boundary's to show.
         if (samus.Xray.IsActive && !samus.DeathSequence.IsActive)
         {
-            if (samus.Xray.SetupStage == XraySetupStage.BuildRevealReadBg2FirstScreen)
-                _xray.BuildXrayRevealTilemap(plms);
-            _player.LastXrayBeamStep = samus.Xray.StepBeam(
+            frame.Record(samus.Xray.StepBeam(
                 samus,
-                _controller1.Current);
+                _playerActions.Current));
         }
 
-        // Preserve movement on either side of the frame boundary. A new camera uses
-        // the fallback sampled before enemy-owned motion and the bank-$90 handler.
-        frame.SampleCameraPoint(camera.PreviousSamusPoint ?? cameraPointAtFrameStart ??
-            throw new InvalidOperationException("A gameplay frame with Samus samples her camera point at its start."));
+        // The camera point is the room camera's previous Samus point or, for a new camera, the point sampled at the
+        // frame's start, before enemy-owned motion and her movement.
+        frame.SampleCameraPoint(room.Camera.PreviousSamusPoint is SamusScrolledCheckpoint { Point: var point } ? point : cameraPointAtFrameStart);
 
-        // Retain the dispatch pose because command $F8 can replace Samus.Pose during
-        // animation later in this same frame. Native alpha/beta/transition phases all
+        // Retain the frame-start pose because the turn-transition animation cue can replace Samus.Pose during
+        // animation later in this same frame. Input/movement/transition phases all
         // agree on that order; using the mutable value afterward would apply an input
         // match selected for the old pose to the newly installed one.
         _attractDemo.BeginAttractSamusInput();
         frame.SampleFrameStartPose(samus.Pose);
-        // Beta dispatches on the pose installed when it runs, which EnemyMain can have
-        // replaced since alpha: Draygon's death releases a sparking Samus to pose $01,
-        // and standing movement runs. `$91:E8B6` then reads that pose's type.
-        // Ordinary alpha publishes the current pose's live radius before input
-        // and collision. Prospective transitions later in beta can retain the
+        // The movement phase moves her by the pose installed when it runs, which the enemy pass can have
+        // replaced since the input phase: Draygon's death releases a sparking Samus to facing right normally,
+        // and standing movement runs. The pose update then reads that pose's type.
+        // The ordinary input phase publishes the current pose's live radius before input
+        // and collision. Prospective transitions later in the movement phase can retain the
         // previous radius until this point in the following frame. The locked
-        // alpha ($90:E713) has no SetSamusRadius, so e.g. an elevator ride keeps
+        // input mode has no radius update, so e.g. an elevator ride keeps
         // the boarding pose's radius.
-        if (_player.GroundedSamusMovementEnabled && !_freeze.TimeIsFrozen && !frame.AlphaInputLocked(samus) &&
-            !samus.DeathSequence.IsActive && !room.Enemies.Elevator.ElevatorDoorTransitionActive)
+        if (_player.GroundedSamusMovementEnabled && !_freeze.TimeIsFrozen && !frame.InputHandlingLocked(samus) &&
+            !samus.DeathSequence.IsActive && !_doorPassage.IsUnderWay)
             SamusPoseMetadata.RefreshCollisionRadii(samus);
-        // Native Samus beta precedes PLMs. A lock/unlock issued by a PLM
-        // affects the next beta, not the animation already owned this frame.
-        // Suit command $15 installs an empty beta, not just locked pose input:
-        // the suspended movement pointer and all of its timers survive, so command
-        // $0B can resume it after the HDMA transformation (including Blue Suit).
-        // The empty beta also skips periodic damage and the energy checks.
+        // Samus movement phase precedes room objects. A lock/unlock issued by a room object
+        // affects the next movement phase, not the animation already owned this frame.
+        // The suit pickup lock installs an empty movement mode, not just locked pose input:
+        // the suspended movement and all of its timers survive, so restoring
+        // Samus's control can resume it after the suit's light-beam transformation (including Blue Suit).
+        // The empty movement mode also skips periodic damage and the energy checks.
         frame.SampleMovementType(SamusPoseMetadata.ReadMovementType(samus));
 
-        // Direction bits already use the transition table's canonical layout. Input
-        // matching belongs to frame-handler alpha, before beta moves the CURRENT pose;
+        // The held directions are already the actions the input transitions match. Input
+        // matching belongs to the input phase, before the movement phase moves the CURRENT pose;
         // the winning pose is not installed until after animation below.
-        // `$91:804D-$8065` gives front-view `$00/$9B` one special input rule: a
-        // nonzero elevator status returns immediately, before the transition-table
-        // pointer is even read. Pose zero's pointer bytes otherwise overlap legitimate
-        // data and can appear to select nonsense transitions after several frames, so
+        // The front-view poses get one special input rule: while an elevator
+        // rides, the input phase returns immediately, before their input transitions
+        // are even matched. The power suit's front pose's input transitions were never authored and
+        // can appear to select nonsense transitions after several frames, so
         // suppressing only their application would be too late and observably wrong.
         frame.SampleDeathOwnership(samus.DeathSequence.IsActive);
-        SamusControlMode mode = new(samus.Control.Mode.Alpha, DispatchedBetaHandler(frame, samus));
-        // Sound queues are global persistent engines on hardware, but this typed host
-        // publication is scoped to one frame's Samus handler. It opened before the HDMA
-        // pass, ahead of `$91:F046`'s landing sounds during collision.
+        SamusControlMode mode = new(samus.Control.Mode.Input, SelectedMovementMode(frame, samus));
+        // Sound queues persist across the whole game, but this control publication covers one update of
+        // Samus's control. It opens before her movement and collision, so it is in place for the landing
+        // sounds her collision plays.
         frame.BeginControl(mode, samus.Xray.OwnsSamusControl && !frame.DeathOwnsSamus, SamusPoseMetadata.ReadMovementType(samus));
         if (frame.XrayOwnsPoseInput)
         {
             samus.Xray.HandlePoseInput(
                 samus,
-                _controller1.Current);
+                _playerActions.Current);
         }
 
-        // The native type-$0F input dispatcher is an RTS ($91:8146). Transition
-        // poses can still have table entries, but reading them here prematurely
-        // interrupts crouch/morph animations before their animation command wins.
+        // The posture-transition movement type's input step is empty. Transition
+        // poses can still have input locks, but reading them here prematurely
+        // interrupts crouch/morph animations before their animation cue wins.
         frame.SamplePoseInputLocks(samus,
-            ((samus.InputSnapshot.ShinesparkPoseInputLocked || samus.InputSnapshot.CrystalFlashPoseInputLocked) && !samus.InputSnapshot.AutoJumpInputPending) ||
+            ((samus.InputSnapshot.ShinesparkPoseInputLocked || samus.InputSnapshot.CrystalFlashPoseInputLocked) && !samus.InputSnapshot.AutoJump.IsInstalled) ||
             (SamusPoseMetadata.IsForwardFacingPose(samus.Pose) && room.Enemies.Elevator.ElevatorStatus != ElevatorActorStatus.Inactive));
         SamusPoseTransitionLookup poseLookup =
             frame.DeathOwnsSamus || frame.XrayOwnsPoseInput || frame.ActorLocksPoseInput || frame.PostureTransitionSkipsPoseInput
-            ? default
-            : SamusPoseTransitionTable.Lookup(
+            ? SamusPoseTransitionLookup.KeepsPose
+            : SamusPoseInputTransitions.Lookup(
                 samus.Pose,
-                _controller1.Current,
-                _attractDemo.IsAttractDemo ? _controller1.NewlyPressed : samus.InputSnapshot.ConsumeAutoJumpInput(_controller1.NewlyPressed));
+                _playerActions.Current,
+                _attractDemo.IsAttractDemo ? _playerActions.NewlyPressed : samus.InputSnapshot.ApplyAutoJumpInput(_playerActions.NewlyPressed));
         _player.ProspectiveSamusPose = poseLookup.Transition;
-        // The retail table matcher clears a pending/active bomb direction as
-        // soon as it selects a DIFFERENT pose, before collision and movement.
+        // An input transition to a different pose cancels a requested bomb jump at once, before collision and
+        // movement.
         if (_player.ProspectiveSamusPose is { } matchedBombCancel &&
             matchedBombCancel.ProspectivePose != samus.Pose)
-            samus.BombJumpDirection = 0;
+            samus.BombJump = null;
         frame.SamplePoseLookup(poseLookup, samus);
         _player.ProspectiveSamusFallbackPose = null;
         _player.ProspectiveSamusWallCollisionPose = null;
 
-        // Zero input and an unmatched nonzero table chord both reach `$91:82D9`; a matched
-        // same-pose record does not. Native writes the prospective pose slot in alpha and
-        // commits it after beta movement and animation, so the selection is captured here.
-        // A retained pose still selects a transition slot whose command runs later.
-        if (_player.GroundedSamusMovementEnabled && frame.UsePoseDefinitionFallback)
+        // When no input transition matches, no buttons held or a combination none matches, her pose's no-transition
+        // pose is chosen; a match that keeps the pose is not. The pose her input chooses takes effect after movement
+        // and animation, so the choice is captured here, and a kept pose still chooses a pose transition whose change
+        // runs later.
+        if (_player.GroundedSamusMovementEnabled && frame.InputChoseNoPose)
         {
-            _player.ProspectiveSamusFallbackPose = SamusLookupFailurePose.Resolve(
+            _player.ProspectiveSamusFallbackPose = SamusNoTransitionPose.Resolve(
                 SamusPoseMetadata.ReadMovementType(samus),
                 samus.Pose,
-                SamusPoseMetadata.ReadNoInputFallbackPose(samus),
+                SamusPoseMetadata.ReadNoInputPose(samus),
                 frame.DeceleratingFallbackHasMomentum).ProspectivePose;
         }
     }
 
     /// <summary>
-    /// Runs normal beta's tail after movement: the speed echo ($90:EEE7), landing effects, the timer/hack handler
-    /// ($90:E738) with Draygon's escape, animation or the death sequence, the pose transitions, and periodic damage with
-    /// the low-energy check.
+    /// Animates and settles Samus after her movement: the speed echo, landing effects, the checks that run after
+    /// her movement (the drained get-up and Draygon's escape), animation or the death sequence, the pose transitions, and
+    /// periodic damage with the low-energy check.
     /// </summary>
-    private void RunBetaTail(SamusHandlerFrame frame, SamusState samus, ISamusFrameAudio audio, ISamusRoomPlms plms, RoomScope room)
+    private void AnimateAndSettleSamus(SamusControlFrame frame, SamusState samus, bool runsLowHealthCheck, RoomScope room)
     {
-        // Samus_MovementHandler_Normal calls `$90:EEE7` after the selected movement
-        // function and before animation/pose transitions. Every fourth gameplay frame
-        // at boost stage four, it alternates between two exact world-position snapshots.
-        // Keeping this producer here means the draw handler below consumes post-motion
-        // coordinates with the same frame ordering as the cartridge.
-        if (frame.Mode.Beta != SamusBetaHandler.SuitPickup && _player.LastShinesparkMovement is null)
+        // Samus's normal movement phase updates the speed echo after her movement owner has moved her
+        // and before animation/pose transitions. At its capture cadence at the full boost stage, it alternates
+        // between two of her places in the room, so the echoes drawn after it stand where she has moved to.
+        if (frame.Mode.Movement != SamusMovementMode.SuitPickup && frame.ShinesparkMovement is null)
         {
             samus.HorizontalSpeed.CaptureSpeedEchoPosition(_gameTime.Frames, samus.Position.Whole);
         }
 
-        // Every ordinary downward collision calls `$91:F046` inside movement, before
-        // the timer hack, liquid animation, prospective-pose selection, and velocity
-        // cleanup. Knockback clears its live vertical speed in DF6E before this
-        // consumer; do not restore its diagnostic pre-impact magnitude for effects.
-        // Drained movement retains its separately modeled impact publication.
+        // Every ordinary landing runs the landing effects inside movement, before
+        // the checks after her movement, liquid animation, prospective-pose selection, and velocity
+        // cleanup. Knockback clears its vertical speed on landing before the landing effects read it, so they see no
+        // speed.
+        // Drained movement publishes its impact separately.
         bool ordinaryOrBallLanded =
-            _player.LastAerialSamusMovement is { Landed: true } ||
-            _player.LastMorphBallMovement is { Landed: true };
-        bool knockbackLanded = _player.LastKnockbackMovement is { Landed: true };
-        DrainedSamusMovementResult? drainedLanding = _player.LastDrainedSamusMovement is { Landed: true } landing ? landing : null;
+            frame.AerialMovement is { Landed: true } ||
+            frame.MorphBallMovement is { Landed: true };
+        bool knockbackLanded = frame.KnockbackMovement is { Landed: true };
+        DrainedSamusMovementResult? drainedLanding = frame.DrainedMovement is { Landed: true } landing ? landing : null;
         bool drainedLanded = drainedLanding is not null;
         if (!frame.DeathOwnsSamus && (ordinaryOrBallLanded || knockbackLanded || drainedLanded))
         {
-            SnesUnsignedSixteenSixteen impactYSpeed = drainedLanding is { } drainedSpeed
-                ? drainedSpeed.ImpactYSpeed
-                : samus.Kinematics.YSpeed;
+            SamusVerticalVelocity impact = drainedLanding is { } drained
+                ? drained.ImpactVelocity
+                : samus.Kinematics.VerticalVelocity;
             samus.LiquidPhysics.HandleLandingSoundEffectsAndGraphics(
                 samus,
+                room.SamusGround,
                 frame.MovementTypeAtFrameStart,
                 frame.PoseAtFrameStart,
-                impactYSpeed);
+                impact.Speed);
         }
 
-        // `$90:E738` runs the timer/hack handler after movement and before animation.
-        // Commands five/$18 install the Mother Brain-specific Up-edge branches; the
-        // method is a cheap no-op for every ordinary gameplay state.
-        if (frame.Mode.Beta != SamusBetaHandler.SuitPickup)
-            samus.Drained.StepGetUpHandler(samus, _controller1.NewlyPressed);
+        // The drained get-up runs after movement and before animation.
+        // Mother Brain's two drain setups choose what a press of Up does in it; the
+        // step does nothing in every ordinary gameplay state.
+        if (frame.Mode.Movement != SamusMovementMode.SuitPickup)
+            samus.Drained.RunGetUpCheck(samus, _playerActions.NewlyPressed);
 
-        if (frame.Mode.Beta != SamusBetaHandler.SuitPickup && samus.DraygonGrabbed.IsActive)
+        if (frame.Mode.Movement != SamusMovementMode.SuitPickup && samus.DraygonGrabbed.IsActive)
         {
-            // `$90:E738` calls this installed hack handler after movement and before
-            // animation. A locked grapple cancels the prospective pose chosen in alpha;
+            // Draygon's escape check runs after movement and before
+            // animation. A locked grapple cancels the prospective pose chosen in the input phase;
             // an escape release additionally clears every pending route while installing
-            // ordinary `$01/$02` and zeroing the documented velocity words.
-            _player.LastDraygonEscape = samus.DraygonGrabbed.StepEscapeHandler(
-                samus,
-                _controller1.NewlyPressed,
-                samus.Grapple.Phase == GrapplePhase.ConnectedLocked);
-            if (_player.LastDraygonEscape.Value.SuppressProspectivePose ||
-                _player.LastDraygonEscape.Value.Released)
+            // the ordinary facing-normal poses and zeroing the documented velocities.
+            bool grappleLockedInPlace = samus.Grapple.Phase == GrapplePhase.ConnectedLocked;
+            if (samus.DraygonGrabbed.CheckDraygonEscape(samus, _playerActions.NewlyPressed) || grappleLockedInPlace)
             {
-                _player.ProspectiveSamusPose = null;
-                _player.ProspectiveSamusFallbackPose = null;
+                _player.ClearProspectivePoses();
             }
         }
 
-        // Normal gameplay advances animation during frame-handler beta, before the
-        // pose-transition handler, draw handler, and next-NMI tile selection.
-        // Animation sees the same held-input word as movement. Ordinary Dash uses B
-        // both to accumulate `$0B42.$0B44` and to intercept the running delay-list
-        // command at `$90:852C`; passing a reconstructed input later would skew art.
-        if (frame.Mode.Beta == SamusBetaHandler.Fatal)
+        // Normal gameplay advances animation during the movement phase, before the
+        // pose transitions, drawing, and next frame's picture selection.
+        // Animation sees the same held input as movement. The dash action both
+        // builds up the running delay and holds the running animation at its
+        // cue; passing a reconstructed input later would show the wrong frames.
+        if (frame.Mode.Movement == SamusMovementMode.Fatal)
         {
-            _player.LastDeathSequenceStep = samus.DeathSequence.Step(
+            frame.Record(samus.DeathSequence.Step(
                 samus,
-                _cgram,
-                _artwork.SamusBodyArt?.DeathPalettes);
+                _player.Colours,
+                samus.Artwork.Body.DeathSteps));
         }
-        // Command six's bare RTL beta ($90:E8D6) skips animation like the locked beta.
-        else if (frame.Mode.Beta is not (SamusBetaHandler.ScriptLocked or SamusBetaHandler.RefillStation or SamusBetaHandler.SuitPickup))
+        // The station lock's empty movement mode skips animation like the locked movement mode.
+        else if (frame.Mode.Movement is not (SamusMovementMode.ScriptLocked or SamusMovementMode.RefillStation or SamusMovementMode.SuitPickup))
         {
-            SamusPresentation.AnimateNoFx(samus, new SamusAnimationStep { BossPresent = room.Enemies.RoomStatus.BossId != 0, ControllerInput = _controller1.Current, NmiFrameCounter = _clock.Counter, Random = _system.Random, BeginLiquidSoundRequestFrame = false, ProspectiveInputPose = _player.ProspectiveSamusPose?.ProspectivePose ?? _player.ProspectiveSamusFallbackPose, DemoPoseInput = _attractDemo.IsAttractDemo, QueueEchoSound = audio.QueueEchoSound });
-            StepSamusLoadAppearance(room);
+            SamusPresentation.Animate(samus, new SamusAnimationStep { Ground = room.SamusGround, BossPresent = room.Enemies.RoomStatus.Boss is not null, ControllerInput = _playerActions.Current, FrameCounter = _clock.Counter, Random = _system.Random, ProspectiveInputPose = _player.ProspectiveSamusPose?.ProspectivePose ?? _player.ProspectiveSamusFallbackPose, DemoPoseInput = _attractDemo.IsAttractDemo });
+            StepSamusLoadAppearance(samus);
         }
 
-        _transitions.Apply(frame, samus, plms);
+        _transitions.Apply(frame, samus, new SamusTerrain { Level = room.LevelData, RoomObjects = room.RoomObjects });
 
-        if (frame.Mode.Beta is not (SamusBetaHandler.Fatal or SamusBetaHandler.TitleDemo or SamusBetaHandler.SuitPickup))
+        if (frame.Mode.Movement is not (SamusMovementMode.Fatal or SamusMovementMode.TitleDemo or SamusMovementMode.SuitPickup))
         {
-            // Normal beta ends with HandlePeriodicDamageToSamus ($90:E9CE), PauseCheck and
-            // LowEnergyCheck, before the enemy-projectile and PLM handlers. Damage those
-            // handlers accumulate this frame (e.g. $84:AC9D) therefore lands next frame.
-            // Demo beta omits these calls, and so does suit command $15's empty beta
-            // (RTL_90E8CD): damage pending during the transformation stays accumulated
-            // until the first ordinary beta after it, which divides it by the new suit.
+            // The normal movement phase ends with the periodic damage, the pause check and
+            // the low-energy check, before the enemy projectiles' and room objects' steps. Damage those
+            // steps accumulate this frame therefore lands next frame.
+            // The demo's movement mode skips these checks, and so does the suit pickup lock's empty movement mode:
+            // damage pending during the transformation stays accumulated
+            // until the first ordinary movement phase after it, which divides it by the new suit.
             // X-ray freezes time and therefore clears
             // rather than applies accumulated damage; fatal zero-energy game-state
             // acquisition remains the outer seam.
-            samus.LiquidPhysics.ApplyPeriodicDamage(
+            samus.PeriodicDamage.Apply(
                 samus,
                 timeIsFrozen: _freeze.TimeIsFrozen);
-            // Locked/elevator/appearance handlers omit LowEnergyCheck; gunship command
-            // $1A installs a dedicated checker. Automatic reserves invoke their external
+            // Locked, elevator and appearance movement modes omit the low-energy check; the gunship setup
+            // installs a dedicated checker. Automatic reserves invoke their external
             // check in the frontend.
-            if (frame.Mode.Beta is SamusBetaHandler.Normal or SamusBetaHandler.Gunship && !samus.Xray.OwnsSamusControl)
-                audio.CheckLowHealth?.Invoke();
+            if (frame.Mode.Movement is SamusMovementMode.Normal or SamusMovementMode.Gunship && !samus.Xray.OwnsSamusControl &&
+                runsLowHealthCheck)
+                samus.HealthWarning.Update(samus.Health, samus.AudioRequests);
         }
     }
 
     /// <summary>
-    /// Advances `$90:E86A/$92:ED24`'s saved-game appearance owner. The ordinary Samus
-    /// animation and bank-$8D palette interpreter have already run earlier in this frame;
-    /// this tail owns only the exact 360-call fanfare lifetime and handler restoration.
+    /// Advances Samus's appearance after a saved game loads. Her ordinary animation and colour steps have already run
+    /// earlier in this frame; this step counts down the fanfare's lifetime
+    /// (<see cref="SavedGameAppearanceDefinitions.FrameCount"/>) and gives her back her normal control when it ends.
     /// </summary>
-    internal void StepSamusLoadAppearance(RoomScope room)
+    private void StepSamusLoadAppearance(SamusState samus)
     {
         if (!_player.LoadAppearanceActive)
             return;
-        SamusState samus = _player.Samus
-            ?? throw new InvalidOperationException("Samus load appearance lost its actor.");
 
         if (!_player.AdvanceLoadAppearance())
             return;
-        if (_player.LoadAppearancePaletteFx is { } loadAppearance && room.PaletteFx.IsDefinitionActive(loadAppearance))
-        {
-            throw new InvalidDataException(
-                $"Samus load palette FX {loadAppearance} " +
-                "outlived the cartridge's 360-frame appearance handler.");
-        }
 
-        // PlaySamusFanfare publishes its same-pose history shift only on the
-        // completion call, before the ordinary handlers regain control.
+        // The saved game's appearance fanfare publishes its same-pose history shift only on the
+        // update it ends, before her ordinary input and movement modes regain control.
         samus.CommitPoseHistory();
         samus.Control.Unlock();
         _player.GroundedSamusMovementEnabled = true;
-        _player.EndLoadAppearance();
     }
 }

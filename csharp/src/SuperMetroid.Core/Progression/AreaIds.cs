@@ -1,29 +1,32 @@
 namespace SuperMetroid.Core.Progression;
 
-/// <summary>Checked conversions at raw cartridge and array-index boundaries.</summary>
+/// <summary>
+/// The seven areas and checks on them. Imported data and save files number the areas; that numbering is the import's
+/// and the save files' own, and the area identities' own values are never read.
+/// </summary>
 public static class AreaIds
 {
-    /// <summary>The number of area indices accepted by retail room and save data.</summary>
-    public const int RetailCount = 7;
+    /// <summary>Every area: the six Zebes areas, then Ceres, the prologue station.</summary>
+    public static IReadOnlyList<AreaId> All { get; } =
+    [
+        AreaId.Crateria, AreaId.Brinstar, AreaId.Norfair, AreaId.WreckedShip, AreaId.Maridia, AreaId.Tourian, AreaId.Ceres,
+    ];
 
-    /// <summary>Validates and names one area byte read from cartridge data.</summary>
-    public static AreaId FromCartridge(byte value, string source)
-    {
-        if (value >= RetailCount)
-        {
-            throw new InvalidDataException(
-                $"{source} contains area ${value:X2}, outside the seven retail areas.");
-        }
+    /// <summary>The six Zebes areas; Ceres, the prologue station, is not one of them.</summary>
+    public static IReadOnlyList<AreaId> Zebes { get; } = [.. All.Where(area => area != AreaId.Ceres)];
 
-        return (AreaId)value;
-    }
+    /// <summary><paramref name="area"/>, checked to be one of the seven areas.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="area"/> is not an area.</exception>
+    public static AreaId Require(AreaId area) =>
+        All.Contains(area) ? area : throw new ArgumentOutOfRangeException(nameof(area), area, "Unknown area ID.");
 
-    /// <summary>Returns a safe zero-based index for a typed area value.</summary>
-    public static int ToIndex(AreaId area)
-    {
-        int index = (byte)area;
-        if ((uint)index >= RetailCount)
-            throw new ArgumentOutOfRangeException(nameof(area), area, "Unknown retail area ID.");
-        return index;
-    }
+    /// <summary>Whether <paramref name="area"/> is one of the six Zebes areas.</summary>
+    public static bool IsZebes(AreaId area) => area != AreaId.Ceres && All.Contains(area);
+
+    /// <summary>The definition of <paramref name="area"/>.</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="area"/> is undefined.</exception>
+    internal static AreaDefinition Of(AreaId area) => Ensure.Listed(AreaDefinitions.Areas, area);
+
+    /// <summary>Whether <paramref name="area"/>'s machinery has power, given whether its boss is defeated.</summary>
+    internal static bool HasPower(AreaId area, bool areaBossDefeated) => !Of(area).PoweredFromBossDefeat || areaBossDefeated;
 }

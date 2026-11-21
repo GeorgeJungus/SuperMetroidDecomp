@@ -1,36 +1,24 @@
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core;
 using SuperMetroid.Core.Enemies.Sparks;
+using SuperMetroid.Core.Animation;
 namespace SuperMetroid.Verification.Enemies.Sparks;
 using SuperMetroid.Verification.Harness;
-using SuperMetroid.Core.World;
 
-/// <summary>Checks the Spark's owned countdown: the cartridge's <c>DEC; BEQ</c> expiry, its wrap from zero, and the cleared record.</summary>
+/// <summary>Checks the Spark's owned countdown: it expires on the update whose step would reach zero.</summary>
 internal static class SparkTimerVerification
 {
     /// <summary>
-    /// A countdown at one expires on its next update and keeps its value for the reset that follows; a countdown at
-    /// zero wraps to $FFFF instead of expiring; a kill empties the record.
+    /// A wait with one update left expires on its next update; a counting Spark never waits nothing, so a wait already over
+    /// is refused (#1846).
     /// </summary>
     internal static void VerifySparkTimer()
     {
-        var state = new SparkEnemyState { FunctionTimer = NativeCountdown.Start(1) };
+        var state = new SparkEnemyState(SparkAction.AlwaysActive, new(SparkAnimations.StartingWith(SparkSegment.Active), AnimationPlace.StartOfAnimation)) { ActionTimer = UpdateCountdown.Lasting(1) };
         AssertTrue(SparkBehavior.DecrementSparkTimerAndTestExpired(state), "a countdown at one expires");
-        AssertEqual((ushort)1, state.FunctionTimer.RawValue, "the expiring update leaves the countdown for its reset");
 
-        state.FunctionTimer = NativeCountdown.Start(0);
-        AssertTrue(!SparkBehavior.DecrementSparkTimerAndTestExpired(state), "a countdown at zero does not expire");
-        AssertEqual(ushort.MaxValue, state.FunctionTimer.RawValue, "a countdown at zero wraps");
-
-        var enemies = new RoomEnemySystem(new EnemySession());
-        RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-        state.Function = SparkEnemyFunction.AlwaysActive;
-        state.BaseFunctionTime = 0x8000;
-        slot.SetSpeciesState(state, state.ClearWithRecord);
-        slot.Clear();
-        AssertEqual(new VerifySparkTimerCase(0, 0), new VerifySparkTimerCase(state.BaseFunctionTime, state.FunctionTimer.RawValue), "a kill empties the base time and countdown");
-        AssertEqual(null, state.Function, "a kill empties the function");
-        Console.WriteLine("Spark timer: the expiry, the zero wrap and the cleared record match.");
+        state.ActionTimer = UpdateCountdown.Ended();
+        AssertThrows<InvalidOperationException>(() => SparkBehavior.DecrementSparkTimerAndTestExpired(state), "a countdown at zero is refused");
+        Console.WriteLine("Spark timer: the expiry matches and a run-out countdown is refused.");
     }
 
     /// <summary>Runs the focused Spark timer check.</summary>

@@ -3,17 +3,15 @@ using SuperMetroid.Core.Assets;
 namespace SuperMetroid.Core.Frontend.Intro.Artwork;
 
 /// <summary>
-/// Visual-only frame lookup for cartridge cinematic sprite actors. The actor still owns
-/// its list, timing, position and clipping branch; the presentation supplies only OAM parts.
+/// Visual-only frame lookup for cinematic sprite actors. The actor still owns its animation, timing and position; the
+/// presentation supplies only the frame, published wherever its origin lies for the display to clip (#1587).
 /// </summary>
 public interface IIntroCinematicSpritePresentation
 {
-    /// <summary>Appends the selected cinematic composition in authored OAM order without advancing the actor's instruction list, timers, or motion.</summary>
-    /// <param name="pointer">Bank-relative cinematic spritemap identity resolved by the selected presentation owner, not an instruction-list pointer.</param>
-    /// <param name="objects">This frame's destination sprite entries.</param>
-    /// <param name="origin">Native wrapped sixteen-bit screen origin in pixels.</param>
-    /// <param name="paletteBits">Packed OBJ palette bits inherited by parts that do not specify their own palette.</param>
-    /// <param name="originIsOnScreen">Selects the caller's ordinary origin-clipping path when true, or native off-screen Y-wrap path when false.</param>
-    void Draw(ushort pointer, ScreenSprites objects, Position16<OamPixels> origin,
-        ushort paletteBits, bool originIsOnScreen);
+    /// <summary>Appends the selected cinematic composition in authored drawing order without advancing the actor's animation, timers, or motion.</summary>
+    /// <param name="pose">The cinematic pose whose composition to draw.</param>
+    /// <param name="screenSprites">This frame's destination sprites.</param>
+    /// <param name="place">Where on the screen the composition's origin lies; left of or above the screen is negative (#1974).</param>
+    /// <param name="drawn">The drawn shade of the colouring the recolourable parts draw in (#1512), which the screen shows with its own fades.</param>
+    void Draw(CinematicSpritePose pose, ScreenSprites screenSprites, Offset16<ScreenPixels> place, PictureShade drawn);
 }

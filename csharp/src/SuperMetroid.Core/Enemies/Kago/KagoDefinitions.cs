@@ -1,11 +1,59 @@
 namespace SuperMetroid.Core.Enemies.Kago;
 
-/// <summary>Kago's random jump selection.</summary>
+/// <summary>Kago's quake and its bugs' random jump selection, waits and motion.</summary>
 internal static class KagoDefinitions
 {
-    /// <summary>The random bits that add 0-768 to a Kago bug's upward jump magnitude.</summary>
-    internal const ushort JumpHeightRandomBits = 0x0300;
+    /// <summary>The random field that adds zero to three <see cref="JumpHeightStepPixels"/> to a Kago bug's upward jump speed.</summary>
+    internal static readonly RandomSampleField JumpHeightSteps = RandomSampleField.SecondOf(4);
 
-    /// <summary>Bit 8 of the jump magnitude: the bug jumps left.</summary>
-    internal const ushort LeftJumpBit = 0x0100;
+    /// <summary>The upward jump speed every bug's jump starts from, in whole pixels per update.</summary>
+    internal const int BaseJumpSpeedPixels = 8;
+
+    /// <summary>The upward jump speed one jump height step adds, in whole pixels per update.</summary>
+    internal const int JumpHeightStepPixels = 1;
+
+    /// <summary>
+    /// Whether a bug near its shell jumps leftward (#2479): one jump in two goes left, decided by the same random
+    /// number as its height (<see cref="JumpHeightSteps"/>).
+    /// </summary>
+    internal static readonly RandomChance BugJumpsLeft = RandomChance.Highest(1, RandomSampleField.SecondOf(2));
+
+    /// <summary>How long the quake lasts when a shot strikes a Kago, in updates.</summary>
+    internal const int ShotQuakeDuration = 16;
+
+    /// <summary>The light diagonal foreground shake a shot striking a Kago starts.</summary>
+    internal static readonly SuperMetroid.Core.Earthquakes.EarthquakeShake ShotQuake = new(
+        SuperMetroid.Core.Earthquakes.EarthquakeStrength.Light,
+        SuperMetroid.Core.Earthquakes.EarthquakeDirection.Diagonal,
+        SuperMetroid.Core.Earthquakes.EarthquakeReach.RoomBlocks);
+
+    /// <summary>How many updates after its first hop a new Kago bug first sounds.</summary>
+    internal const int FirstSoundPastFirstHop = 3;
+
+    /// <summary>
+    /// The shortest wait of a Kago bug on the ground, in updates, the one it hops on included: two, to which a random field
+    /// adds more.
+    /// </summary>
+    internal const int ShortestGroundWait = 2;
+
+    /// <summary>The random field that adds zero to seven updates to a new Kago bug's first wait.</summary>
+    internal static readonly RandomSampleField FirstIdleFrames = RandomSampleField.OneOf(8);
+
+    /// <summary>The random field that adds zero to thirty-one updates to a landed Kago bug's wait.</summary>
+    internal static readonly RandomSampleField LandedIdleFrames = RandomSampleField.OneOf(32);
+
+    /// <summary>How much faster a bug falls each unobstructed airborne update (#2339).</summary>
+    internal static SignedEightEight BugGravity { get; } = SignedEightEight.FromPixelFraction(7, 8);
+
+    /// <summary>How fast a bug jumps sideways, two pixels an update, toward the way it jumps (#2339).</summary>
+    internal static SignedEightEight BugHorizontalSpeed { get; } = SignedEightEight.FromPixels(2);
+
+    /// <summary>The downward speed a rising bug starts falling at when it strikes a wall or the room above: a pixel an update (#2339).</summary>
+    internal static SignedEightEight BugFallStartSpeed { get; } = SignedEightEight.FromPixels(1);
+
+    /// <summary>How far, in pixels, a bug must be from its shell sideways before it blocks Samus's shots (#2339).</summary>
+    internal const int BugBlocksShotsDistance = 23;
+
+    /// <summary>How far, in pixels, a bug may stray from its shell sideways before its next jump heads back toward it (#2339).</summary>
+    internal const int BugHomingDistance = 48;
 }

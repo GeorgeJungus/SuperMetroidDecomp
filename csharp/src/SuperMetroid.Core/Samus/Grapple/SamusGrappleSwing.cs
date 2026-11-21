@@ -1,6 +1,8 @@
-﻿using SuperMetroid.Core.Samus.Drawing;
+using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rooms.LevelData;
+using SuperMetroid.Core.Samus.Abilities;
+using SuperMetroid.Core.Samus.Artwork;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
 
@@ -9,178 +11,156 @@ namespace SuperMetroid.Core.Samus.Grapple;
 /// <summary>Swinging from a grapple point: the pendulum's angle, rope length and gravity, Samus's position and launch, and swing collision.</summary>
 public static class SamusGrappleSwing
 {
-
     /// <summary>Places Samus at the pendulum body position and updates rope art, flare, and slow-scroll state.</summary>
     internal static void PositionSamusFromPendulum(
         SamusState samus,
         SamusGrappleState grapple)
     {
-        // $9B:BD9B-BDB1: a fast swing selects the slow-scrolling camera branch.
-        ushort angularSpeed = unchecked((ushort)Math.Abs((int)grapple.AngularVelocity));
-        grapple.SlowScrolling = unchecked((short)(angularSpeed -
-            GrappleSlowScrollDefinitions.FastSwingAngularSpeed)) >= 0;
-        // $94:AC11 calls the same position helper used by terrain probes. Besides scaling the
-        // signed table components, it applies the block-side 7/8 endpoint bias documented in
-        // CalculateCollisionPoint; using one helper prevents visible art from disagreeing
+        // A fast swing makes the camera scroll slowly.
+        grapple.FollowSwing(grapple.AngularVelocity.Magnitude >= GrappleSlowScrollDefinitions.FastSwingAngularSpeed
+            ? GrappleCameraScroll.Slow : GrappleCameraScroll.Ordinary);
+        // The swing places the rope by the same collision point the terrain probes use. Besides scaling the
+        // angle's signed sine and cosine, it applies the block-side endpoint bias documented in
+        // CalculateCollisionPoint; using one point prevents visible art from disagreeing
         // with the collision body by one pixel.
         GrappleCollisionPoint ropeStart = CalculateCollisionPoint(
             grapple,
-            grapple.Angle.ToByteAngle(),
+            grapple.Angle.ToTrigonometryAngle(),
             grapple.RopeLength);
         grapple.RopeStart = ropeStart.Pixel;
 
-        // $9B:BD95 copies native Start to native Flare during swinging. BeamStart retains
-        // the older public name because the renderer and debugger already consume it, but
-        // it semantically represents the Flare/draw origin throughout this translation.
-        grapple.BeamStart = ropeStart.Pixel;
+        // While swinging, the flare shows and the rope is drawn from the rope's start.
+        grapple.FlareOrigin = ropeStart.Pixel;
 
-        // Native shares a selector between physical body placement and displayed art.
-        // Keep the authored physical mapping compiled so a visual-frame override cannot
-        // move the collision body. Stock art still selects the same native frame.
-        byte artFrame = (grapple.SwingFrames ?? throw new InvalidOperationException(
-            "Grapple swing requires installed frame definitions."))
-            .Resolve(grapple.MirroredAngle.ToByteAngle());
-        var offset = GrappleBodyPlacementDefinitions.Offset(grapple.MirroredAngle.ToByteAngle(),
-            SamusPoseMetadata.IsFacingLeft(samus.Pose));
+        // Body placement and displayed art both follow the swing direction nearest the mirrored angle.
+        // The body placement keeps its authored mapping, so a visual-frame override cannot
+        // move the collision body. Stock art still selects the same frame.
+        var direction = GrappleSwingDirection.Nearest(grapple.MirroredAngle.ToTrigonometryAngle());
+        GrappleSwingPicture picture = grapple.Artwork.GrappleSwingFrames.Resolve(direction);
+        var offset = GrappleBodyPlacements.Offset(direction, SamusPoseMetadata.ReadFacingDirection(samus.Pose));
 
-        SamusPresentation.SetGrappleSwingAnimationFrame(samus, artFrame);
-        samus.Position = samus.Position.WithWhole(new(unchecked((ushort)(ropeStart.Pixel.X + offset.X)), unchecked((ushort)(ropeStart.Pixel.Y + offset.Y))));
+        SamusPresentation.ShowGrappleSwingPicture(samus, picture);
+        samus.Position = samus.Position.WithWhole(new(ropeStart.Pixel.X + offset.X, ropeStart.Pixel.Y + offset.Y));
     }
 
-
-    /// <summary>Converts the rope's angular velocity into launch speeds and facing direction on release.</summary>
+/// <summary>Converts the rope's angular velocity into launch speeds and facing direction on release.</summary>
     internal static void PropelSamusFromSwing(
         SamusState samus,
         SamusGrappleState grapple)
     {
-        int absoluteVelocity = Math.Abs((int)grapple.AngularVelocity);
-        int doubledVelocity = absoluteVelocity * 2;
-        short cosine = ReadSignedSine(
-            grapple.Angle.AddRaw(SnesAngle.QuarterTurn.RawValue).TableIndex);
+        AngularSpeed swingSpeed = grapple.AngularVelocity.Magnitude;
+        AngularSpeed releaseTurn = grapple.AngularVelocity + grapple.AngularVelocity;
+        UnitComponent cosine = ReadSignedSine(grapple.Angle + RotationAngle.QuarterTurn);
 
-        uint verticalFixed = unchecked((uint)(Math.Abs(cosine) * doubledVelocity));
-        samus.Kinematics.YSpeed = SnesUnsignedSixteenSixteen.FromRaw(verticalFixed);
-
-        // $9B:CA65 selects Y direction from both angular-velocity sign and cosine sign.
-        // Keeping that branch literal avoids deriving a screen-coordinate convention.
-        bool movingDown = grapple.AngularVelocity >= 0 ? cosine >= 0 : cosine < 0;
-        samus.Kinematics.YDirection = movingDown ? SamusVerticalDirection.Down : SamusVerticalDirection.Up;
+        // Samus leaves at twice the swing's speed, each step of turn a pixel, along each axis's share of the rope's
+        // direction: downward where the swing's turn and the side of its anchor's level she hangs on point the same way.
+        // The swing speed and the component are both small, so each speed stays a few pixels an update. A release with no
+        // vertical speed still heads the way the two point: down unless exactly
+        // one of them points back.
+        samus.Kinematics.VerticalVelocity = SamusVerticalVelocity.FromDisplacement(cosine.VelocityOf(releaseTurn),
+            atRest: grapple.AngularVelocity.IsNegative == cosine.IsNegative ? VerticalDirection.Down : VerticalDirection.Up);
 
         samus.HorizontalSpeed.AccelerationMode = SamusAccelerationMode.Decelerating;
-        int phaseOffset = 64 - 3 * (doubledVelocity >> 9);
-        byte horizontalAngle = grapple.Angle.AddTableUnits(-phaseOffset).TableIndex;
-        int horizontalSine = Math.Abs(ReadSignedSine(horizontalAngle + 64));
-        uint horizontalFixed = unchecked((uint)(horizontalSine * doubledVelocity));
-        samus.HorizontalSpeed.BaseSpeed = SnesUnsignedSixteenSixteen.FromRaw(horizontalFixed);
+        int phaseOffset = GrappleBeamDefinitions.Physics.ReleaseLeadSteps - GrappleBeamDefinitions.Physics.ReleaseLeadStepsPerSwingStep * swingSpeed.WholeSteps;
+        UnitComponent horizontal = UnitComponent.SineOf(grapple.Angle.TurnedBySteps(-phaseOffset).ToTrigonometryAngle());
+        // Her running speed is the horizontal velocity's speed; the release's facing gives it its side.
+        samus.HorizontalSpeed.BaseSpeed = horizontal.VelocityOf(releaseTurn).Magnitude();
     }
 
+    /// <summary>
+    /// The negative cosine of <paramref name="angle"/>'s whole step: the sine a quarter turn behind it.
+    /// </summary>
+    internal static UnitComponent ReadSignedSine(RotationAngle angle) =>
+        UnitComponent.SineOf((angle - RotationAngle.QuarterTurn).ToTrigonometryAngle());
 
-    /// <summary>Scales a signed 8.8 trigonometric component, preserving exact positive and negative unit endpoints.</summary>
-    private static int ScaleCoordinate(short sine, int length) => sine switch
-    {
-        -256 => -length,
-        256 => length,
-        < 0 => -(SnesEightEight.Multiply(-sine, length)),
-        _ => SnesEightEight.Multiply(sine, length),
-    };
-
-
-    /// <summary>Reads the signed negative-cosine table used to project grapple angles into room coordinates.</summary>
-    internal static short ReadSignedSine(int index)
-    {
-        return EnemyTrigonometryTables.SignedNegativeCosineWord(index);
-    }
-
-
-    /// <summary>Changes rope length on Up or Down edges and pumps the swing only where directional input can accelerate it.</summary>
+/// <summary>Changes rope length on Up or Down edges and pumps the swing only where directional input can accelerate it.</summary>
     internal static void ApplyRopeAndDirectionInput(
         SamusGrappleState grapple,
-        SnesButton controllerInput,
-        SnesButton newlyPressedInput)
+        GameplayAction controllerInput,
+        GameplayAction newlyPressedInput)
     {
-        // $9B:BB64 changes length only on a new directional edge. Once selected, the signed
-        // delta remains live until a bound or future collision code clears it.
-        if ((newlyPressedInput & SnesButton.Up) != 0)
+        // The swing changes length only on a new directional edge. Once selected, the signed
+        // delta remains live until a bound or a later collision clears it.
+        if ((newlyPressedInput & GameplayAction.Up) != GameplayAction.None)
         {
             if (grapple.RopeLength != 0)
-                grapple.RopeLengthDelta = -2;
+                grapple.RopeLengthDelta = -GrappleBeamDefinitions.Swing.RopeLengthStep;
         }
-        else if ((newlyPressedInput & SnesButton.Down) != 0)
+        else if ((newlyPressedInput & GameplayAction.Down) != GameplayAction.None)
         {
-            if (grapple.RopeLength < 64)
-                grapple.RopeLengthDelta = 2;
+            if (grapple.RopeLength < GrappleBeamDefinitions.Swing.RopeLengthCap)
+                grapple.RopeLengthDelta = GrappleBeamDefinitions.Swing.RopeLengthStep;
             else
-                grapple.RopeLength = 64;
+                grapple.RopeLength = GrappleBeamDefinitions.Swing.RopeLengthCap;
         }
 
-        // The branch accepts pumping only through the lower half of the circle:
-        // angle $4000..$BFFF. At exactly $8000 a motionless pendulum gets the cartridge's
-        // +/-$0100 kick before the normal +/-12 input acceleration is added.
-        bool inPumpArc = grapple.Angle.RawValue >= SnesAngle.QuarterTurn.RawValue &&
-            grapple.Angle.RawValue < SnesAngle.ThreeQuarterTurn.RawValue;
+        // Pumping the swing works only through the lower half of the circle, from a quarter turn up to three quarters.
+        // Hanging straight down, a motionless pendulum gets the kick before the normal input acceleration is added.
+        bool inPumpArc = grapple.Angle >= RotationAngle.QuarterTurn &&
+            grapple.Angle < RotationAngle.ThreeQuarterTurn;
         if (!inPumpArc)
         {
-            grapple.DirectionInputAcceleration = 0;
+            grapple.DirectionInputAcceleration = AngularSpeed.Zero;
             return;
         }
 
-        if ((controllerInput & SnesButton.Left) != 0)
+        if ((controllerInput & GameplayAction.Left) != GameplayAction.None)
         {
-            if (HangsStraightDown(grapple) && grapple.AngularVelocity == 0)
-                grapple.AngularVelocity = 256;
-            grapple.DirectionInputAcceleration = grapple.Submerged
-                ? (short)(SamusGrappleRomData.Physics.DirectionInputMagnitude / 2)
-                : SamusGrappleRomData.Physics.DirectionInputMagnitude;
+            if (HangsStraightDown(grapple) && grapple.AngularVelocity == AngularSpeed.Zero)
+                grapple.AngularVelocity = GrappleBeamDefinitions.Physics.MotionlessPumpKick;
+            grapple.DirectionInputAcceleration = DirectionInputPush(grapple);
             return;
         }
 
-        if ((controllerInput & SnesButton.Right) != 0)
+        if ((controllerInput & GameplayAction.Right) != GameplayAction.None)
         {
-            if (HangsStraightDown(grapple) && grapple.AngularVelocity == 0)
-                grapple.AngularVelocity = -256;
-            grapple.DirectionInputAcceleration = grapple.Submerged
-                ? (short)-(SamusGrappleRomData.Physics.DirectionInputMagnitude / 2)
-                : (short)-SamusGrappleRomData.Physics.DirectionInputMagnitude;
+            if (HangsStraightDown(grapple) && grapple.AngularVelocity == AngularSpeed.Zero)
+                grapple.AngularVelocity = -GrappleBeamDefinitions.Physics.MotionlessPumpKick;
+            grapple.DirectionInputAcceleration = -DirectionInputPush(grapple);
             return;
         }
 
-        grapple.DirectionInputAcceleration = 0;
+        grapple.DirectionInputAcceleration = AngularSpeed.Zero;
     }
 
+/// <summary>How hard a held direction pushes the swing toward increasing angles: half as hard under water.</summary>
+    private static AngularSpeed DirectionInputPush(SamusGrappleState grapple) => grapple.Submerged
+        ? GrappleBeamDefinitions.Physics.DirectionInputMagnitude.DividedBy(GrappleBeamDefinitions.Physics.SubmergedShare)
+        : GrappleBeamDefinitions.Physics.DirectionInputMagnitude;
 
-    /// <summary>Walks each intermediate rope length against terrain, stopping at the last clear length to prevent tunneling.</summary>
-    internal static bool ApplyRopeLengthDelta(
+/// <summary>Walks each intermediate rope length against terrain, stopping at the last clear length to prevent tunneling.</summary>
+    internal static void ApplyRopeLengthDelta(
         RoomLevelData level,
         SamusState samus,
         SamusGrappleState grapple)
     {
         if (grapple.RopeLengthDelta == 0)
-            return false;
+            return;
 
-        // $94:AC31 does not jump directly by two pixels. It walks each intermediate length
+        // The rope-length adjustment does not jump directly by its step. It walks each intermediate length
         // and collision-tests Samus's leading edge, which prevents a fast rope adjustment
-        // from tunnelling through a one-pixel boundary. Shortening probes length+8; growing
-        // probes length+56, matching the front/back ends of the 48-pixel body line.
+        // from tunnelling through a one-pixel boundary. Shortening probes her hand end; growing
+        // probes her feet end, the two ends of the body line the swing sweeps.
         int targetLength = grapple.RopeLength + grapple.RopeLengthDelta;
         int direction;
         int frontBoundaryOffset;
         if (grapple.RopeLengthDelta < 0)
         {
             direction = -1;
-            frontBoundaryOffset = 8;
-            if (targetLength < 8)
+            frontBoundaryOffset = GrappleBeamDefinitions.Swing.ShorteningProbeOffset;
+            if (targetLength < GrappleBeamDefinitions.Swing.ShortestRope)
             {
-                targetLength = 8;
+                targetLength = GrappleBeamDefinitions.Swing.ShortestRope;
                 grapple.RopeLengthDelta = 0;
             }
         }
         else
         {
             direction = 1;
-            frontBoundaryOffset = 56;
-            if (targetLength >= 63)
+            frontBoundaryOffset = GrappleBeamDefinitions.Swing.LengtheningProbeOffset;
+            if (targetLength >= GrappleBeamDefinitions.Swing.LongestLetOutRope)
             {
-                targetLength = 63;
+                targetLength = GrappleBeamDefinitions.Swing.LongestLetOutRope;
                 grapple.RopeLengthDelta = 0;
             }
         }
@@ -192,406 +172,386 @@ public static class SamusGrappleSwing
             int probeDistance = candidateLength + frontBoundaryOffset;
             GrappleCollisionPoint point = CalculateCollisionPoint(
                 grapple,
-                grapple.Angle.ToByteAngle(),
+                grapple.Angle.ToTrigonometryAngle(),
                 probeDistance);
             if (IsSwingCollision(level, samus, point.Block))
             {
-                // Native stores GrappleCollision_NewBeamLength, which is the last accepted
-                // length rather than the colliding candidate. It deliberately leaves the
-                // signed delta alive so a held adjustment retries on the following frame.
+                // The beam keeps the last length that fit rather than the colliding candidate. The
+                // length change stays, so a held adjustment tries again on the next update.
                 grapple.RopeLength = currentLength;
-                return true;
+                return;
             }
 
             currentLength = candidateLength;
         }
 
         grapple.RopeLength = targetLength;
-        return false;
     }
 
-
-    /// <summary>
-    /// The D-pad kick-start ($9B:BBB9/BBF0) compares only the angle's high byte with $80;
-    /// the release-time drop test ($9B:C7AC) instead requires exactly $8000.
+/// <summary>
+    /// The directions' kick-start compares only the angle's whole step with straight down;
+    /// the release-time drop test instead requires exactly half a turn.
     /// </summary>
     private static bool HangsStraightDown(SamusGrappleState grapple) =>
-        grapple.Angle.TableIndex == SnesAngle.HalfTurn.TableIndex;
+        grapple.Angle.WholeStep == RotationAngle.HalfTurn;
 
-
-    /// <summary>Assigns quadrant-based gravity and correction, attenuated underwater and stopped near the downward rest angle.</summary>
+/// <summary>Assigns quadrant-based gravity and correction, attenuated underwater and stopped near the downward rest angle.</summary>
     internal static void CalculateGravity(SamusGrappleState grapple)
     {
-        // $9B:BC1F is deliberately quadrant-based rather than trigonometric. The four
-        // magnitudes are 1/4, full, full, and 1/4 gravity as angle crosses $4000 boundaries.
-        int angle = grapple.Angle.RawValue;
-        if ((angle & 3 << 14) == 3 << 14)
+        // Swing gravity is deliberately quadrant-based rather than trigonometric. The four
+        // magnitudes are 1/4, full, full, and 1/4 gravity as angle crosses quarter-turn boundaries.
+        // Each quadrant test is the angle at or past a quarter-turn mark.
+        // A submerged swing takes half the gravity, and the upper quadrants a quarter of that, the halving's odd part
+        // dropped before the quarter is taken.
+        RotationAngle angle = grapple.Angle;
+        AngularSpeed gravity = grapple.Submerged
+            ? GrappleBeamDefinitions.Physics.GravityMagnitude.DividedBy(GrappleBeamDefinitions.Physics.SubmergedShare)
+            : GrappleBeamDefinitions.Physics.GravityMagnitude;
+        AngularSpeed correction = GrappleBeamDefinitions.Physics.VelocityCorrectionMagnitude;
+        if (angle >= RotationAngle.ThreeQuarterTurn)
         {
-            grapple.VelocityCorrection = -(
-                SamusGrappleRomData.Physics.VelocityCorrectionMagnitude >> 2);
-            grapple.GravityAcceleration = grapple.Submerged
-                ? (short)-(SamusGrappleRomData.Physics.GravityMagnitude >> 3)
-                : (short)-(SamusGrappleRomData.Physics.GravityMagnitude >> 2);
+            grapple.VelocityCorrection = -correction.DividedBy(GrappleBeamDefinitions.Physics.UpperQuadrantShare);
+            grapple.GravityAcceleration = -gravity.DividedBy(GrappleBeamDefinitions.Physics.UpperQuadrantShare);
         }
-        else if ((angle & 1 << 15) != 0)
+        else if (angle >= RotationAngle.HalfTurn)
         {
-            // $9B:BC7B-BC84 compares only the high byte: all of $8000-$80FF hangs straight down.
+            // The hang test compares only the whole step: every angle within the half turn's step hangs straight down.
             if (HangsStraightDown(grapple))
             {
-                grapple.GravityAcceleration = 0;
-                grapple.VelocityCorrection = 0;
-                if (Math.Abs((int)grapple.AngularVelocity) < 256)
-                    grapple.AngularVelocity = 0;
+                grapple.GravityAcceleration = AngularSpeed.Zero;
+                grapple.VelocityCorrection = AngularSpeed.Zero;
+                if (grapple.AngularVelocity.Magnitude < GrappleBeamDefinitions.Physics.RestingAngularVelocity)
+                    grapple.AngularVelocity = AngularSpeed.Zero;
             }
             else
             {
-                grapple.VelocityCorrection =
-                    -SamusGrappleRomData.Physics.VelocityCorrectionMagnitude;
-                grapple.GravityAcceleration = grapple.Submerged
-                    ? (short)-(SamusGrappleRomData.Physics.GravityMagnitude >> 1)
-                    : (short)-SamusGrappleRomData.Physics.GravityMagnitude;
+                grapple.VelocityCorrection = -correction;
+                grapple.GravityAcceleration = -gravity;
             }
         }
-        else if ((angle & 1 << 14) != 0)
+        else if (angle >= RotationAngle.QuarterTurn)
         {
-            grapple.VelocityCorrection =
-                SamusGrappleRomData.Physics.VelocityCorrectionMagnitude;
-            grapple.GravityAcceleration = grapple.Submerged
-                ? (short)(SamusGrappleRomData.Physics.GravityMagnitude >> 1)
-                : SamusGrappleRomData.Physics.GravityMagnitude;
+            grapple.VelocityCorrection = correction;
+            grapple.GravityAcceleration = gravity;
         }
         else
         {
-            grapple.VelocityCorrection =
-                SamusGrappleRomData.Physics.VelocityCorrectionMagnitude >> 2;
-            grapple.GravityAcceleration = grapple.Submerged
-                ? (short)(SamusGrappleRomData.Physics.GravityMagnitude >> 3)
-                : (short)(SamusGrappleRomData.Physics.GravityMagnitude >> 2);
+            grapple.VelocityCorrection = correction.DividedBy(GrappleBeamDefinitions.Physics.UpperQuadrantShare);
+            grapple.GravityAcceleration = gravity.DividedBy(GrappleBeamDefinitions.Physics.UpperQuadrantShare);
         }
     }
 
-
-    /// <summary>Combines input, gravity, and sign-sensitive correction before clamping pendulum angular velocity.</summary>
+/// <summary>Combines input, gravity, and sign-sensitive correction before clamping pendulum angular velocity.</summary>
     internal static void IntegrateAngularVelocity(SamusGrappleState grapple)
     {
-        int velocity = grapple.AngularVelocity +
+        AngularSpeed velocity = grapple.AngularVelocity +
             grapple.DirectionInputAcceleration + grapple.GravityAcceleration;
 
-        // $9B:BCFF adds the small correction when velocity and angle have opposite signs.
-        // This looks unusual in decimal, but preserving the 16-bit sign-bit comparison is
-        // essential around the $0000/$FFFF angle seam.
-        if (((unchecked((ushort)velocity) ^ grapple.Angle.RawValue) &
-             SnesAngle.HalfTurn.RawValue) != 0)
+        // The swing adds the small correction when the velocity and the angle lean opposite ways: a negative velocity
+        // with an angle in the first half-turn, or a non-negative one with an angle in the second, so the test turns
+        // over where the angle comes round to zero.
+        if (velocity.IsNegative != (grapple.Angle >= RotationAngle.HalfTurn))
             velocity += grapple.VelocityCorrection;
 
-        grapple.AngularVelocity = unchecked((short)Math.Clamp(
-            velocity,
-            -SamusGrappleRomData.Physics.MaximumAngularVelocity,
-            SamusGrappleRomData.Physics.MaximumAngularVelocity));
+        grapple.AngularVelocity = velocity.LimitedTo(GrappleBeamDefinitions.Physics.MaximumAngularVelocity);
     }
 
-
-    /// <summary>Accepts a fresh Jump during the terrain-reflection window as a temporary angular kick, halved underwater.</summary>
-    internal static void ApplyJumpImpulse(SamusGrappleState grapple, SnesButton newlyPressedInput)
+/// <summary>Accepts a fresh Jump during the terrain-reflection window as a temporary angular kick, halved underwater.</summary>
+    internal static void ApplyJumpImpulse(SamusGrappleState grapple, GameplayAction newlyPressedInput)
     {
-        // $9B:BD44 only admits this extra angular impulse during the 16-frame terrain-
-        // reflection timer. It is separate from ordinary Samus jump velocity and decays
-        // inside bank $94 only after a successful angular movement pass.
-        // Inputs here are normalized: A is Jump, B is Run. The native BIT JumpBinding
-        // must agree with the release-window check, or tight anchors become inescapable
-        // using Jump even though the unrelated Run button accidentally supplies the kick.
-        if (!grapple.CollisionBounceTimer.IsZero &&
-            (newlyPressedInput & SnesButton.A) != 0)
+        // The swing only admits this extra angular impulse while its terrain bounce lasts
+        // (GrappleBeamDefinitions.Physics.CollisionBounceFrames). It is separate from ordinary Samus jump velocity and decays
+        // inside the angular movement only after a successful angular movement pass.
+        // A fresh Jump during the bounce gives the kick, as it opens the release window.
+        if (grapple.CollisionBounceTimer.IsRunning &&
+            (newlyPressedInput & GameplayAction.Jump) != GameplayAction.None)
         {
-            grapple.JumpImpulse = grapple.AngularVelocity switch
-            {
-                > 0 => grapple.Submerged
-                    ? (short)(SamusGrappleRomData.Physics.JumpImpulseMagnitude / 2)
-                    : SamusGrappleRomData.Physics.JumpImpulseMagnitude,
-                < 0 => grapple.Submerged
-                    ? (short)-(SamusGrappleRomData.Physics.JumpImpulseMagnitude / 2)
-                    : (short)-SamusGrappleRomData.Physics.JumpImpulseMagnitude,
-                _ => 0,
-            };
+            AngularSpeed impulse = grapple.Submerged
+                ? GrappleBeamDefinitions.Physics.JumpImpulseMagnitude.DividedBy(GrappleBeamDefinitions.Physics.SubmergedShare)
+                : GrappleBeamDefinitions.Physics.JumpImpulseMagnitude;
+            // The impulse pushes the way the swing turns, and a still swing takes none.
+            grapple.JumpImpulse = AngularSpeed.FromFractionsOfStep(Math.Sign(grapple.AngularVelocity.FractionsOfStep) * impulse.FractionsOfStep);
         }
     }
 
-
-    /// <summary>Sweeps each traversed angle-table byte against terrain and reflects or locks at the last clear angle.</summary>
-    internal static GrappleSwingCollisionResult AdvanceAngleWithTerrainCollision(
+/// <summary>Sweeps each traversed angle step against terrain and reflects or locks at the last clear angle.</summary>
+    internal static void AdvanceAngleWithTerrainCollision(
         RoomLevelData level,
         SamusState samus,
         SamusGrappleState grapple)
     {
-        // $94:ACFE first converts angular velocity into an angle delta, then walks from the
-        // current high angle byte to the target one byte at a time. Fractional-only motion
-        // within the same byte has no sweep, exactly as the target-byte equality branch.
-        int combined = unchecked((short)(grapple.AngularVelocity + grapple.JumpImpulse));
-        int factor = grapple.Submerged ? 160 : 256;
-        int magnitude = SnesEightEight.Multiply(Math.Abs(combined), factor);
-        if (magnitude == 0)
-            return new GrappleSwingCollisionResult(Collided: false, DistanceFromFeet: 0);
+        // The angular movement first converts angular velocity into an angle delta, then walks from the
+        // current whole angle step to the target one step at a time; motion within one angle step sweeps nothing.
+        // A submerged swing turns through only a share of its speed, rounded toward no turning.
+        AngularSpeed combined = grapple.AngularVelocity + grapple.JumpImpulse;
+        AngularSpeed turn = grapple.Submerged
+            ? combined.ScaledBy(GrappleBeamDefinitions.Physics.SubmergedSwingShare, GrappleBeamDefinitions.Physics.SubmergedSwingParts)
+            : combined;
+        if (turn == AngularSpeed.Zero)
+            return;
 
-        int signedDelta = combined < 0 ? -magnitude : magnitude;
-        SnesAngle targetAngle = grapple.Angle.AddRaw(signedDelta);
-        byte targetAngleByte = targetAngle.TableIndex;
-        byte lastSafeAngleByte = grapple.Angle.TableIndex;
-        int byteDirection = combined < 0 ? -1 : 1;
+        RotationAngle targetAngle = grapple.Angle.TurnedBy(turn);
+        TrigonometryAngle targetStep = targetAngle.ToTrigonometryAngle();
+        TrigonometryAngle lastSafeStep = grapple.Angle.ToTrigonometryAngle();
+        // A turning swing is never at rest here: a still one returned above.
+        int stepDirection = Math.Sign(combined.FractionsOfStep);
 
-        // At the maximum retail velocity this loop executes at most five times. Keep an
-        // explicit 256-byte guard anyway: it documents the cyclic angle domain and turns a
-        // future corrupt state into a diagnostic rather than an infinite host loop.
+        // At the maximum velocity this loop executes at most five times. Keep an
+        // explicit one-turn guard anyway: it documents the cyclic angle domain and turns a
+        // future corrupt state into a diagnostic rather than an infinite loop.
         for (int angleSteps = 0;
-             lastSafeAngleByte != targetAngleByte && angleSteps < 256;
+             lastSafeStep != targetStep && angleSteps < RotationAngle.StepsPerTurn;
              angleSteps++)
         {
-            byte candidateAngleByte = unchecked((byte)(lastSafeAngleByte + byteDirection));
+            TrigonometryAngle candidateStep = lastSafeStep.TurnedBySteps(stepDirection);
             GrappleSwingCollisionResult collision = ProbeSwingingBody(
                 level,
                 samus,
                 grapple,
-                new SnesByteAngle(candidateAngleByte));
+                candidateStep);
             if (collision.Collided)
             {
-                // $94:ADB4/$AE84 restore the last safe whole angle byte and force the
-                // fractional half-byte `$80`. The body therefore stops just before the
-                // colliding sample rather than snapping back to the frame's original angle.
-                grapple.Angle = SnesAngle.FromRaw(
-                    SnesAngle.FromTableIndex(unchecked(lastSafeAngleByte)).AddRaw(128).RawValue);
+                // A collision restores the middle of the last safe whole angle step. The body
+                // therefore stops just before the colliding sample rather than snapping back
+                // to the frame's original angle.
+                grapple.Angle = RotationAngle.MiddleOfStep(lastSafeStep);
                 grapple.MirroredAngle = grapple.Angle;
 
-                bool closeCollision = grapple.RopeLength == 8 &&
-                    collision.DistanceFromFeet is 6 or 5;
+                bool closeCollision = grapple.RopeLength == GrappleBeamDefinitions.Swing.ShortestRope &&
+                    collision.StruckPointFromHand < GrappleBeamDefinitions.Swing.StoppingPointsNearHand;
                 if (closeCollision)
                 {
-                    // This bit asks bank $9B to compare against the eight exact locked and
+                    // At rest close to her hand, the swing compares against the eight exact locked and
                     // wallgrab angles. Velocity is stopped instead of reflected.
-                    grapple.SpecialAngleHandling = true;
-                    grapple.AngularVelocity = 0;
-                    grapple.JumpImpulse = 0;
+                    grapple.RestCloseToHand();
+                    grapple.AngularVelocity = AngularSpeed.Zero;
+                    grapple.JumpImpulse = AngularSpeed.Zero;
                 }
                 else
                 {
-                    grapple.CollisionBounceTimer = NativeCountdown.Start(16);
-                    grapple.AngularVelocity = NegatedArithmeticHalf(grapple.AngularVelocity);
-                    grapple.JumpImpulse = NegatedArithmeticHalf(grapple.JumpImpulse);
+                    grapple.CollisionBounceTimer = UpdateCountdown.For(GrappleBeamDefinitions.Physics.CollisionBounceFrames);
+                    grapple.AngularVelocity = ReversedAtHalfSpeed(grapple.AngularVelocity);
+                    grapple.JumpImpulse = ReversedAtHalfSpeed(grapple.JumpImpulse);
                 }
 
-                return collision;
+                return;
             }
 
-            lastSafeAngleByte = candidateAngleByte;
+            lastSafeStep = candidateStep;
         }
 
-        if (lastSafeAngleByte != targetAngleByte)
+        if (lastSafeStep != targetStep)
             throw new InvalidDataException("Grapple angle sweep exceeded one full revolution.");
 
-        // No sampled byte collided, so preserve the full 16-bit target, clear the special
-        // angle request, age the kick window, and damp extra velocity by six. Every one of
-        // these operations is bypassed by the collision return above in the original code.
+        // No sampled angle collided, so preserve the full fine target, clear the special
+        // angle rest, age the kick window, and damp the extra velocity. Every one of
+        // these operations is bypassed by the collision return above.
         grapple.Angle = targetAngle;
         grapple.MirroredAngle = targetAngle;
-        grapple.SpecialAngleHandling = false;
+        grapple.SwingFreely();
 
-        grapple.CollisionBounceTimer = grapple.CollisionBounceTimer.DecrementToZero();
+        grapple.CollisionBounceTimer.Step();
 
-        // $94:ACFE damps the temporary jump impulse toward zero by six after a successful
-        // angle step. This word is separate from angular velocity and must not be folded in.
-        if (grapple.JumpImpulse > 0)
-            grapple.JumpImpulse = (short)Math.Max(0, grapple.JumpImpulse - 6);
-        else if (grapple.JumpImpulse < 0)
-            grapple.JumpImpulse = (short)Math.Min(0, grapple.JumpImpulse + 6);
-
-        return new GrappleSwingCollisionResult(Collided: false, DistanceFromFeet: 0);
+        // The angular movement damps the temporary jump impulse toward zero after a successful
+        // angle step. This impulse is separate from angular velocity and must not be folded in.
+        grapple.JumpImpulse = grapple.JumpImpulse.SlowedTowardRest(GrappleBeamDefinitions.Physics.JumpImpulseDecay);
     }
 
-
-    /// <summary>Checks six points spaced eight pixels along Samus's radial body line at a candidate swing angle.</summary>
+/// <summary>
+    /// Checks the evenly spaced points along Samus's radial body line at a candidate swing angle, from the hand toward
+    /// the feet, and reports the first that strikes terrain.
+    /// </summary>
     private static GrappleSwingCollisionResult ProbeSwingingBody(
         RoomLevelData level,
         SamusState samus,
         SamusGrappleState grapple,
-        SnesByteAngle candidateAngle)
+        TrigonometryAngle candidateAngle)
     {
-        // $94:ABE6 checks six points on an eight-pixel cadence. The first point is eight
-        // pixels beyond the hand; the last is 48 pixels beyond it. Together with rope length
-        // this approximates Samus's body as a radial line while rotating around the anchor.
-        int distance = grapple.RopeLength + 8;
-        for (int distanceFromFeet = 6; distanceFromFeet >= 1; distanceFromFeet--)
+        // The body sweep checks its points on an even cadence from just beyond the hand toward the feet. Together with
+        // rope length this approximates Samus's body as a radial line while rotating around the anchor.
+        for (int pointFromHand = 0; pointFromHand < GrappleBeamDefinitions.Swing.BodyPointCount; pointFromHand++)
         {
+            int distance = grapple.RopeLength + ((pointFromHand + 1) * GrappleBeamDefinitions.Swing.BodyPointSpacing);
             GrappleCollisionPoint point = CalculateCollisionPoint(
                 grapple,
                 candidateAngle,
                 distance);
             if (IsSwingCollision(level, samus, point.Block))
-            {
-                return new GrappleSwingCollisionResult(
-                    Collided: true,
-                    DistanceFromFeet: distanceFromFeet);
-            }
-
-            distance += 8;
+                return GrappleSwingCollisionResult.Struck(pointFromHand);
         }
 
-        return new GrappleSwingCollisionResult(Collided: false, DistanceFromFeet: 0);
+        return GrappleSwingCollisionResult.Clear;
     }
 
-
-    /// <summary>Projects a body probe from the block-biased anchor and wraps its room-block coordinates to native bytes.</summary>
+/// <summary>Projects a body probe from the block-biased anchor and wraps its room-block coordinates below 256.</summary>
     internal static GrappleCollisionPoint CalculateCollisionPoint(
         SamusGrappleState grapple,
-        SnesByteAngle angle,
+        TrigonometryAngle angle,
         int distance)
     {
-        short xSine = ReadSignedSine(angle.RawValue + 64);
-        short yNegativeCosine = ReadSignedSine(angle.RawValue);
+        UnitComponent xSine = UnitComponent.SineOf(angle);
+        UnitComponent yNegativeCosine = UnitComponent.SineOf(angle - TrigonometryAngle.QuarterTurn);
 
-        // For a block anchor, $94:A95F-$A996 biases the low nibble toward the side from
-        // which the rope leaves the block: eight for a nonnegative component, seven for a
-        // negative one. This one-pixel asymmetry is observable in both collision probes and
-        // Samus positioning, and the adjusted endpoint remains stored after the helper.
+        // For a block anchor, the collision point biases the position within the block toward the side from
+        // which the rope leaves the block, one pixel nearer the block's start for a negative component. This one-pixel
+        // asymmetry is observable in both collision probes and Samus positioning, and the anchor keeps the adjusted
+        // endpoint. The biased point stays within the anchor's block.
         grapple.Anchor = new(
-            unchecked((ushort)((grapple.Anchor.X & ~15) | (xSine >= 0 ? 8 : 7))),
-            unchecked((ushort)((grapple.Anchor.Y & ~15) | (yNegativeCosine >= 0 ? 8 : 7))));
+            BiasedWithinBlock(grapple.Anchor.X, xSine),
+            BiasedWithinBlock(grapple.Anchor.Y, yNegativeCosine));
 
         Position16<RoomPixels> point = grapple.Anchor + new Offset16<RoomPixels>(
-            unchecked((short)ScaleCoordinate(xSine, distance)),
-            unchecked((short)ScaleCoordinate(yNegativeCosine, distance)));
+            xSine.ReachOf(distance),
+            yNegativeCosine.ReachOf(distance));
 
-        // The native helper masks each shifted coordinate to one byte. Rooms are authored
-        // within that domain; preserving the mask matters at 16-bit world-coordinate wrap.
+        // The collision point takes each block column and row within the scan cycle. Rooms are authored within it;
+        // keeping the cycle matters where a point wraps around the room's coordinates.
         return new GrappleCollisionPoint(
             Pixel: point,
-            Block: new(unchecked((byte)(point.X >> 4)), unchecked((byte)(point.Y >> 4))));
+            Block: new(
+                BlockScanCycle.Within(RoomGridConversions.PixelToBlock(point.X)),
+                BlockScanCycle.Within(RoomGridConversions.PixelToBlock(point.Y))));
     }
 
+    /// <summary>
+    /// The anchor's coordinate on one axis moved within its block to where the rope leaves it: the block's start plus
+    /// <see cref="GrappleBeamDefinitions.Swing.AnchorBiasTowardPositive"/> for a <paramref name="ropeComponent"/> that is not
+    /// negative, or <see cref="GrappleBeamDefinitions.Swing.AnchorBiasTowardNegative"/> for a negative one.
+    /// </summary>
+    private static int BiasedWithinBlock(int anchor, UnitComponent ropeComponent) =>
+        RoomGridConversions.BlockStart(anchor) + (ropeComponent.IsNegative ? GrappleBeamDefinitions.Swing.AnchorBiasTowardNegative : GrappleBeamDefinitions.Swing.AnchorBiasTowardPositive);
 
-    /// <summary>Resolves grapple swing collision through block extensions, including damaging spike reactions.</summary>
+/// <summary>Resolves grapple swing collision through block extensions, including damaging spike reactions.</summary>
     private static bool IsSwingCollision(
         RoomLevelData level,
         SamusState samus,
         Position16<RoomBlocks> blockPosition)
     {
-        RoomCollisionBlock initialBlock =
-            level.GetCollisionBlockOrPrefilledSolid(blockPosition);
-        if (initialBlock.Index < 0)
+        RoomCollisionBlock block =
+            level.GetCollisionBlockOrEdgeSolid(blockPosition);
+        if (block.Position is null)
             return true;
 
-        int index = initialBlock.Index;
-        for (int extensionDepth = 0; extensionDepth <= 16; extensionDepth++)
-        {
-            RoomCollisionBlock block =
-                level.GetCollisionBlockByIndexOrPrefilledSolid(index);
-            switch (block.CollisionType)
-            {
-                // The swing dispatcher intentionally treats shootable/bombable air as air;
-                // unlike a firing endpoint, body contact does not spawn their PLMs.
-                case RoomCollisionType.Air:
-                case RoomCollisionType.SpecialAir:
-                case RoomCollisionType.ShootableAir:
-                case RoomCollisionType.UnusedAir:
-                case RoomCollisionType.BombableAir:
-                    return false;
-
-                case RoomCollisionType.SpikeAir:
-                    // `$94:AA9E` has a mostly-zero BTS table: only spike-air BTS two queues
-                    // `$0010` damage. It never collides, but it still starts the common
-                    // 60-frame invulnerability and 10-frame knockback timers. The timer
-                    // check must precede the BTS lookup so a second radial probe in this
-                    // same six-point sweep cannot queue damage again.
-                    ApplySwingSpikeDamage(samus, block.Bts.Value, block: SwingSpikeBlock.Plain);
-                    return false;
-
-                // Slopes are unconditional collision in this grapple-specific dispatcher.
-                case RoomCollisionType.Slope:
-                case RoomCollisionType.SolidBlock:
-                case RoomCollisionType.DoorBlock:
-                case RoomCollisionType.SpecialBlock:
-                case RoomCollisionType.ShootableBlock:
-                case RoomCollisionType.GrappleBlock:
-                case RoomCollisionType.BombableBlock:
-                    return true;
-
-                case RoomCollisionType.SpikeBlock:
-                    // `$94:AB17` always reports collision. Before setting carry it applies
-                    // `$003C` for BTS zero or `$0010` for BTS one; every other entry is
-                    // literally zero. A negative BTS skips the table entirely.
-                    ApplySwingSpikeDamage(samus, block.Bts.Value, block: SwingSpikeBlock.Solid);
-                    return true;
-
-                case RoomCollisionType.HorizontalExtension:
-                    if (block.Bts == RoomBlockBehaviorValues.None)
-                        return false;
-                    index += block.Bts.ExtensionOffset;
-                    continue;
-
-                case RoomCollisionType.VerticalExtension:
-                    if (block.Bts == RoomBlockBehaviorValues.None)
-                        return false;
-                    index += block.Bts.ExtensionOffset * level.Size.X;
-                    continue;
-
-                default:
-                    throw new InvalidDataException(
-                        $"Invalid grapple swing collision type ${(int)block.CollisionType:X1}.");
-            }
-        }
-
-        throw new InvalidDataException("Grapple swing extension chain exceeded sixteen blocks.");
+        // The block an extension stands for collides in its stead, and one that leads outside the grid reads the
+        // edge-solid block (ContinuedBlocks); an extension that ends its chain behaves as air.
+        if (level.GrappleBlockStoodFor(block) is not { } stoodFor)
+            return false;
+        return stoodFor.Kind.Read(new SwingReader(samus));
     }
 
+    /// <summary>
+    /// Whether the whole block a swinging rope's probe reaches stops the swing (#2554), with the spike damage it deals.
+    /// Slopes are unconditional collision in this grapple-specific step, and the swing step intentionally treats shootable
+    /// and bombable air as air: unlike a firing endpoint, body contact does not spawn their room objects.
+    /// </summary>
+    /// <param name="samus">Samus, whom a damaging spike hurts.</param>
+    private sealed class SwingReader(SamusState samus) : IWholeBlockReader<bool>
+    {
+        /// <inheritdoc/>
+        public bool Air() => false;
 
-    /// <summary>Rechecks the stored endpoint through the firing dispatcher and retains the connection when carry is set.</summary>
+        /// <inheritdoc/>
+        public bool SpecialAir(SpecialAirReaction reaction) => false;
+
+        /// <inheritdoc/>
+        public bool ShootableAir(ShootableReaction reaction) => false;
+
+        /// <inheritdoc/>
+        public bool UnrevealedAir() => false;
+
+        /// <inheritdoc/>
+        public bool BombableAir(BombableReaction reaction) => false;
+
+        /// <inheritdoc/>
+        public bool SpikeAir(SpikeReaction reaction)
+        {
+            // Spike air is harmless to the swing except damaging spike air, which queues
+            // its light damage. It never collides, but it still starts the common
+            // spike invulnerability and knockback (SpikeHazardDefinitions.InvincibilityFrames,
+            // SpikeHazardDefinitions.KnockbackFrames). The timer
+            // check must precede the behaviour lookup so a second radial probe in this
+            // same sweep cannot queue damage again.
+            ApplySwingSpikeDamage(samus, reaction, block: SwingSpikeBlock.Plain);
+            return false;
+        }
+
+        /// <inheritdoc/>
+        public bool Slope() => true;
+
+        /// <inheritdoc/>
+        public bool SolidBlock() => true;
+
+        /// <inheritdoc/>
+        public bool DoorBlock() => true;
+
+        /// <inheritdoc/>
+        public bool SpecialBlock(SpecialBlockReaction reaction) => true;
+
+        /// <inheritdoc/>
+        public bool ShootableBlock(ShootableReaction reaction) => true;
+
+        /// <inheritdoc/>
+        public bool GrappleBlock(GrappleReaction reaction) => true;
+
+        /// <inheritdoc/>
+        public bool BombableBlock(BombableReaction reaction) => true;
+
+        /// <inheritdoc/>
+        public bool SpikeBlock(SpikeReaction reaction)
+        {
+            // The solid spike reaction always reports collision. Before reporting it, it applies
+            // the heavy spike's damage or the light spike's; every other spike deals
+            // none.
+            ApplySwingSpikeDamage(samus, reaction, block: SwingSpikeBlock.Solid);
+            return true;
+        }
+    }
+
+/// <summary>Rechecks the stored endpoint through the firing step and retains the connection while the block there stops the beam.</summary>
     internal static bool IsStillConnectedToSupportedBlock(
-        RoomLevelData level,
+        SamusTerrain terrain,
         SamusState samus,
         SamusGrappleState grapple)
     {
-        // $9B:B8F1 calls the firing block dispatcher again at the stored endpoint and tests
-        // carry only. Persistent type-$E/BTS-$00 or $03 therefore stays connected; replacing
-        // it with air disconnects. PLM-producing dynamic blocks retain their explicit stop.
+        // The anchor validation calls the firing block check again at the stored endpoint and tests
+        // only whether the block stops the beam. A persistent anchor, revealed or unrevealed by the X-ray scope, therefore stays connected; replacing
+        // it with air disconnects. Room-object-producing dynamic blocks retain their explicit stop.
         GrappleBlockReaction reaction = SamusGrappleMovement.ReactAtEndpoint(
-            level,
+            terrain.Level,
             samus,
-            grapple.Anchor);
+            grapple.Anchor,
+            terrain.RoomObjects);
         return reaction.Collides();
     }
 
-
-    /// <summary>Applies BTS-specific spike damage once per invincibility window and starts knockback.</summary>
+/// <summary>Applies behaviour-specific spike damage once per invincibility window and starts knockback.</summary>
     private static void ApplySwingSpikeDamage(
         SamusState samus,
-        int behavior,
+        SpikeReaction reaction,
         SwingSpikeBlock block)
     {
-        // Both native handlers return immediately while `$18A8` is nonzero or when BTS is
-        // negative. This shared guard is observable because one sweep can sample the same
-        // damaging block up to six times, yet only its first sample may publish damage.
-        if (!samus.InvincibilityTimer.IsZero || new RoomBlockBehavior(behavior).RejectsGrappleReaction)
+        // Both steps return immediately while the invincibility timer is nonzero. This shared guard is observable
+        // because one sweep can sample the same damaging block once for each of its points, yet only its first sample may publish
+        // damage. Every reaction other than the damaging ones deals none.
+        if (!samus.InvincibilityTimer.IsZero)
             return;
 
-        ushort damage = block == SwingSpikeBlock.Solid
-            ? behavior switch
-            {
-                0 => (ushort)60,
-                1 => (ushort)16,
-                _ => (ushort)0,
-            }
-            : behavior == 2
-                ? (ushort)16
-                : (ushort)0;
-        if (damage == 0)
+        // The swing's own selection: the turret spike, which the ground collision treats as light, costs nothing here.
+        IReadOnlyDictionary<SpikeReaction, int> damages = block == SwingSpikeBlock.Solid
+            ? SamusGrappleSpikeDefinitions.SolidBlockSwingDamage
+            : SamusGrappleSpikeDefinitions.PlainBlockSwingDamage;
+        if (!damages.TryGetValue(reaction, out int damage))
             return;
 
-        samus.LiquidPhysics.AccumulatePeriodicDamage(
-            subDamage: 0,
-            wholeDamage: damage);
-        samus.InvincibilityTimer = NativeCountdown.Start(60);
-        samus.KnockbackTimer = NativeCountdown.Start(10);
+        samus.PeriodicDamage.Accumulate(EnergyAmount.FromEnergy(damage));
+        samus.InvincibilityTimer = WrappingCountdown.Start(SpikeHazardDefinitions.InvincibilityFrames);
+        samus.KnockbackHold = UpdateCountdown.For(SpikeHazardDefinitions.KnockbackFrames);
     }
 
-
-    /// <summary>Negates an arithmetic-shifted half, preserving the cartridge's rounding for odd negative values.</summary>
-    private static short NegatedArithmeticHalf(short value) =>
-        unchecked((short)-(value >> 1));
+/// <summary>
+    /// The swing speed a bounce off terrain reverses <paramref name="velocity"/> into: half as fast the other way, the half
+    /// rounded toward negative values, so an odd negative velocity rebounds one 256th of a step faster than the odd
+    /// positive velocity of the same size.
+    /// </summary>
+    private static AngularSpeed ReversedAtHalfSpeed(AngularSpeed velocity) => -velocity.HalvedRoundingDown();
 }

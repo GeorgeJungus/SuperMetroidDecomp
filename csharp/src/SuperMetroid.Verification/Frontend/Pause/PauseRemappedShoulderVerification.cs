@@ -1,3 +1,4 @@
+using SuperMetroid.Core;
 using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Frontend.Pause;
 using SuperMetroid.Core.Hud;
@@ -22,23 +23,23 @@ internal static class PauseRemappedShoulderVerification
     /// </summary>
     internal static void VerifyPauseRemappedShoulder()
     {
-        foreach ((SnesButton held, bool opensEquipment) in new[] { new VerifyPauseRemappedShoulderCase(SnesButton.R, true), new VerifyPauseRemappedShoulderCase(SnesButton.L, false) })
+        foreach ((ControllerButton held, bool opensEquipment) in new[] { new VerifyPauseRemappedShoulderCase(ControllerButton.R, true), new VerifyPauseRemappedShoulderCase(ControllerButton.L, false) })
         {
-            var random = new CartridgeRandom();
-            var runtime = CreateRetailRuntimeFixture(random: random);
-            runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+            var random = new SharedRandom();
+            var game = SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.CreateGame(new SuperMetroid.Core.Saves.SaveSlotStore(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps), hostServices: SuperMetroidGameHostServices.Default, random: random);
+            game.Session.Enter(PauseStep.Menu);
+            var runtime = CreateRetailRuntimeFixture(random: random, audio: game.AudioForVerification);
+            runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
             runtime.RoomLoader.InitializeStartingCeresRoom();
-            runtime.RoomLoader.InitializeCeresStartSamus();
-            runtime.Options.ControllerBindings = ControllerBindings.Default with { AimUp = SnesButton.L, AimDown = SnesButton.R };
-            SamusState samus = runtime.Player.IntroducedSamus;
+            runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+            runtime.Options.ControllerBindings = ControllerBindings.Default.With(ControllerAction.AimUp, ControllerButton.L).With(ControllerAction.AimDown, ControllerButton.R);
+            SamusState samus = runtime.Player.Samus;
             runtime.FrameBoundary.BeginAcceptedFrame(0);
-            var pause = CreateRetailPauseFixture(new PauseMenuEntry { Samus = samus, System = runtime.System, AreaIndex = AreaId.Crateria, RoomMapPosition = new(0, 0), GameplayLayer3 = runtime.AcceptedLayer3Plane });
-            var game = new SuperMetroid.Core.Frontend.SuperMetroidGame(new SuperMetroid.Core.Saves.SaveSlotStore(), null, SuperMetroid.Core.Frontend.SuperMetroidGameHostServices.Default, random) { GameState = SuperMetroidGameState.PausedB };
+            var pause = CreateRetailPauseFixture(new PauseMenuEntry { ScreenContent = global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps, SpriteSheets = global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SpriteSheets, Audio = AudioQueues.Standalone(), Samus = samus, System = runtime.System, Area = AreaId.Crateria, RoomMapPosition = new(0, 1), GameplayHud = runtime.AcceptedHud, MapRevealMode = global::SuperMetroid.Core.Map.MapRevealMode.None });
             game.AdoptRuntime(runtime);
             game.Session.Show(pause);
-            long sequence = 0;
             for (int frame = 0; frame < 8 && !pause.IsPageTransitionActive; frame++)
-                game.StepCaptured(held, ++sequence, 1);
+                game.StepCaptured(held);
             AssertEqual(opensEquipment, pause.IsPageTransitionActive,
                 $"physical {held} with swapped aim bindings {(opensEquipment ? "opens" : "does not open")} the equipment page");
         }

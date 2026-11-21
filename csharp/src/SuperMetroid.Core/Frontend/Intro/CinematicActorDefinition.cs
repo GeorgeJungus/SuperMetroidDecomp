@@ -1,6 +1,7 @@
 namespace SuperMetroid.Core.Frontend.Intro;
 
-/// <summary>One native six-byte bank-$8B cinematic sprite-object definition.</summary>
-/// <param name="PreInstruction">The pre-instruction the object runs each frame.</param>
-/// <param name="Program">The sprite program it starts.</param>
-internal readonly record struct CinematicActorDefinition(CinematicSpritePreInstruction PreInstruction, CinematicSpriteProgram Program);
+/// <summary>One cinematic actor definition: the animation it starts. Its motion belongs to its owner (#1903).</summary>
+/// <typeparam name="TAnimation">The animation identity of the actor's family (#2197).</typeparam>
+/// <param name="Animation">The animation it starts.</param>
+internal readonly record struct CinematicActorDefinition<TAnimation>(TAnimation Animation)
+    where TAnimation : struct, Enum;

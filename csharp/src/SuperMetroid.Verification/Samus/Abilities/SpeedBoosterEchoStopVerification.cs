@@ -1,3 +1,4 @@
+using SuperMetroid.AssetExtraction;
 using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Input;
@@ -20,55 +21,62 @@ internal static class SpeedBoosterEchoStopVerification
     internal static void VerifySpeedBoosterEchoStop()
     {
         var bus = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        var renderer = CartridgeAudioSessionAccess.CreateSynthesizing(RepositoryInstallation.Installation.LoadAudio());
-        var queue = new CartridgeAudioState();
+        var renderer = AudioSessionAccess.CreateSynthesizing(RepositoryInstallation.Installation.LoadAudio());
+        var queue = AudioQueues.Standalone();
         renderer.RenderFrame(queue.AdvanceFrame(renderer.Acknowledgements));
-        renderer.RenderFrame([new CartridgeAudioCommand.Upload(AudioBank.GreenBrinstar)]);
+        renderer.RenderFrame([new AudioRequest.ChangeMusicDataSet(MusicDataSet.GreenBrinstar)]);
         var libraries = renderer.PlayerForVerification.soundLibraries;
-        var samus = new SamusState { Pose = SamusPoseId.RanIntoWallRightPose, Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128)) };
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Pose = SamusPoseId.RanIntoWallRightPose, Position = FixedPosition<RoomPixels>.FromWhole(new(128, 128)) };
         SamusPoseMetadata.RefreshCollisionRadii(samus);
         SamusPresentation.InitializeAnimation(samus);
         var speed = samus.HorizontalSpeed;
         speed.HasRunningMomentum = true;
-        speed.SpeedBoostCounter = new SamusSpeedBoostCounter(0x0301);
-        ushort animation = 0;
-        speed.TryAdvanceSpeedBoosterAnimationStage(null, SamusMovementType.Running, SnesButton.B,
-            0, ref animation, out _, () => queue.QueueSoundAndGetAccumulator(SoundEffectLibrary3Sounds.SpeedBoosterEcho, 6));
-        var words = new ushort[256];
-        for (int index = 160; index < 176; index++) words[index] = 0x8000;
-        var level = new RoomLevelData(new Extent16<RoomBlocks>(16, 16), new RoomLevelPlanes(words, new byte[256], new ushort[256]), new byte[8]);
+        speed.SpeedBoostCounter = new SamusSpeedBoostCounter(3, 1);
+        speed.TryAdvanceSpeedBoosterAnimationStage(new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SamusMovementType.Running, GameplayAction.Dash,
+            0, out _, () => queue.QueueSound(RoomSound.SpeedBooster, SoundRequestPriority.Normal));
+        var words = new RoomTerrainBlock[256];
+        for (int index = 160; index < 176; index++) words[index] = RoomTerrainBlock.Of(0x000, BlockMirroring.None, RoomCollisionType.SolidBlock);
+        var level = new RoomLevelData(new Extent16<RoomBlocks>(16, 16), new RoomLevelPlanes(words, new RoomBlockBehavior[256], new RoomBlockAppearance[256]), RoomLevelData.NothingBeyondGrid(), []);
         int starts = 0, stops = 0, stopRequests = 0, finalPeak = 0;
         // The queue rewrites a request every frame until the SPC echoes it ($82:8A55), so a request counts once,
         // when library three's port changes to its value.
-        int library3Port = 0;
+        SoundEffectId? library3Port = null;
         for (int frame = 0; frame < 90; frame++)
         {
             samus.LiquidPhysics.BeginFrameSoundRequests();
             if (frame == 40)
-                SamusGroundedMovement.StepRanIntoWall(level, samus, 40);
+                SamusGroundedMovement.StepRanIntoWall(level, samus, 40, roomObjects: SamusRoomObjectFixtures.Uninstalled);
             SamusPostDrawAudio.Step(samus, SamusMovementType.RanIntoWall, 0);
             foreach (var request in samus.LiquidPhysics.SoundRequests)
             {
-                if (request.SoundEffect.Library == SoundEffectLibrary.Library3 && request.SoundEffect.Value == 0x25)
+                if (request.SoundEffect == RoomSound.SpeedBoosterOrElevatorStop)
                 {
                     AssertEqual(40, frame, "echo stop occurs on the wall-cancellation frame");
-                    AssertEqual(15, request.MaximumQueued, "echo stop uses native Max15");
+                    AssertEqual(SoundRequestPriority.Essential, request.Priority, "echo stop is requested at essential priority");
                     stopRequests++;
                 }
-                queue.QueueSoundAndGetAccumulator(request.SoundEffect, request.MaximumQueued, request.SoundSuppressed);
+                queue.QueueSound(request);
             }
             var commands = queue.AdvanceFrame(renderer.Acknowledgements);
-            foreach (var command in commands.OfType<CartridgeAudioCommand.WritePort>().Where(command => command.InputPort == ApuPort.SoundLibrary3))
+            foreach (AudioRequest command in commands)
             {
-                if (command.Value != library3Port && command.Value == 3) starts++;
-                if (command.Value != library3Port && command.Value == 0x25) stops++;
-                library3Port = command.Value;
+                (bool library3, SoundEffectId? value) = command switch
+                {
+                    AudioRequest.RequestSound { Sound.Library: SoundEffectLibrary.Room } sound => (true, (SoundEffectId?)sound.Sound),
+                    AudioRequest.ClearSoundRequest { Library: SoundEffectLibrary.Room } => (true, null),
+                    _ => (false, null),
+                };
+                if (!library3)
+                    continue;
+                if (value != library3Port && value == RoomSound.SpeedBooster) starts++;
+                if (value != library3Port && value == RoomSound.SpeedBoosterOrElevatorStop) stops++;
+                library3Port = value;
             }
             var pcm = renderer.RenderFrame(commands);
             finalPeak = pcm.Max(sample => Math.Abs((int)sample));
             if (frame == 39)
             {
-                AssertEqual(3, libraries[2].CurrentSound, "boost echo remains active before wall contact");
+                AssertEqual(3, libraries[SuperMetroid.Core.Audio.SoundEffectLibrary.Room].CurrentSound, "boost echo remains active before wall contact");
                 AssertTrue(finalPeak > 0, "boost echo is audible before wall contact");
                 AssertEqual(0, stopRequests, "active boost does not cancel its echo");
             }
@@ -76,51 +84,51 @@ internal static class SpeedBoosterEchoStopVerification
         AssertEqual(1, starts, "one native boost-start request");
         AssertEqual(1, stopRequests, "one native post-draw stop request");
         AssertEqual(1, stops, "one stop request reaches the SPC");
-        AssertEqual(0, libraries[2].CurrentSound, "SPC echo ends without footsteps or landing sounds");
+        AssertEqual(0, libraries[SuperMetroid.Core.Audio.SoundEffectLibrary.Room].CurrentSound, "SPC echo ends without footsteps or landing sounds");
         AssertEqual(0, finalPeak, "echo PCM reaches silence after wall cancellation");
-        Suite(nameof(VerifyEchoFlagOwnership), () => VerifyEchoFlagOwnership());
+        Suite(nameof(VerifyEchoSoundPlayingOwnership), () => VerifyEchoSoundPlayingOwnership());
         Console.WriteLine("Speed Booster echo: one start, no premature stop, one wall-cancellation stop, then SPC/PCM silence.");
     }
 
-    /// <summary>Checks deferred echo flags across charging, serialization, and quicksand suppression.</summary>
-    private static void VerifyEchoFlagOwnership()
+    /// <summary>Checks whether the echo sound is playing across charging, serialization, and quicksand suppression.</summary>
+    private static void VerifyEchoSoundPlayingOwnership()
     {
-        var samus = new SamusState { Pose = SamusPoseId.FacingRightNormalPose };
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Pose = SamusPoseId.FacingRightNormalPose };
         var speed = samus.HorizontalSpeed;
         speed.HasRunningMomentum = true;
-        speed.SpeedBoostCounter = new SamusSpeedBoostCounter(0x0301);
-        ushort animation = 0;
-        speed.TryAdvanceSpeedBoosterAnimationStage(null, SamusMovementType.Running, SnesButton.B,
-            0, ref animation, out _);
-        AssertTrue(speed.ConsumeEchoSoundRequest(), "deferred producer publishes its start request");
-        AssertEqual(1, speed.EchoSoundFlag, "consuming the start event retains the persistent echo flag");
-        speed.SpeedBoostCounter = new SamusSpeedBoostCounter(0);
-        samus.ResumeChargingBeamSound = ResumeChargingBeamSoundLatch.SignedLatch;
+        speed.SpeedBoostCounter = new SamusSpeedBoostCounter(3, 1);
+        int echoRequests = 0;
+        speed.TryAdvanceSpeedBoosterAnimationStage(new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SamusMovementType.Running, GameplayAction.Dash,
+            0, out _, () =>
+            {
+                echoRequests++;
+                // The echo is admitted behind as many requests as the boost's full stage, which restarts on that stage's cadence.
+                return SuperMetroid.Core.Compatibility.SoundQueueAdmission.Admitted(SamusSpeedBoostCounter.FullStage);
+            });
+        AssertEqual(1, echoRequests, "reaching stage four requests the echo's start sound");
+        AssertTrue(speed.EchoSoundPlaying, "consuming the start event leaves the echo sound playing");
+        speed.SpeedBoostCounter = new SamusSpeedBoostCounter(0, 0);
         SamusPostDrawAudio.Step(samus, SamusMovementType.Standing, 0);
-        AssertEqual(1, speed.EchoSoundFlag, "negative charging latch skips echo cleanup in native order");
-        AssertEqual(0, samus.LiquidPhysics.SoundRequests.Count, "negative charging latch sends no stop");
-        SamusPostDrawAudio.Step(samus, SamusMovementType.Standing, 0);
-        AssertEqual(0, speed.EchoSoundFlag, "next post-draw pass consumes the echo flag");
-        AssertEqual(SoundEffectLibrary3Sounds.StopSpeedBoosterEcho, samus.LiquidPhysics.SoundRequests.Single().SoundEffect,
+        AssertTrue(!speed.EchoSoundPlaying, "the post-draw pass after the boost ends stops the echo sound");
+        AssertEqual(RoomSound.SpeedBoosterOrElevatorStop, samus.LiquidPhysics.SoundRequests.Single().SoundEffect,
             "deferred producer receives the same native stop");
 
-        speed.EchoSoundFlag = 1;
+        speed.EchoSoundPlaying = true;
         using var encoded = new MemoryStream();
         DebuggerObjectGraphSerializer.Serialize(encoded, speed);
         encoded.Position = 0;
         var restored = DebuggerObjectGraphSerializer.Deserialize<SamusHorizontalSpeedState>(encoded);
-        AssertEqual(1, restored.EchoSoundFlag, "serialized flag survives even after boost has stopped");
+        AssertTrue(restored.EchoSoundPlaying, "the serialized echo sound survives even after boost has stopped");
 
         samus.Position = samus.Position.WithWhole(new(24, 24));
         samus.Kinematics.Radius = samus.Kinematics.Radius.WithY(8);
-        speed.SpeedBoostCounter = new SamusSpeedBoostCounter(0x0401);
-        speed.EchoSoundFlag = 1;
-        speed.EchoSoundRequested = true;
+        speed.SpeedBoostCounter = new SamusSpeedBoostCounter(4, 1);
+        speed.EchoSoundPlaying = true;
         samus.LiquidPhysics.BeginFrameSoundRequests();
-        var sand = new RoomLevelData(new Extent16<RoomBlocks>(4, 4), new RoomLevelPlanes(Enumerable.Repeat((ushort)0x3000, 16).ToArray(), Enumerable.Repeat((byte)0x80, 16).ToArray(), new ushort[16]), new byte[8]);
-        SamusInsideBlockReactions.PrepareFrame(sand, samus, AreaId.Maridia);
-        AssertEqual(0, speed.EchoSoundFlag, "quicksand clears the native persistent flag");
-        AssertTrue(speed.EchoSoundRequested, "quicksand does not retract a previously published start command");
+        var sand = new RoomLevelData(new Extent16<RoomBlocks>(4, 4), new RoomLevelPlanes(Enumerable.Repeat(RoomTerrainBlock.Of(0x000, BlockMirroring.None, RoomCollisionType.SpecialAir), 16).ToArray(), Enumerable.Repeat(RoomBlockBehaviorCodec.Decode(AreaId.Maridia, 0x80), 16).ToArray(), new RoomBlockAppearance[16]), RoomLevelData.NothingBeyondGrid(), []);
+        // The sand room's quicksand consults its room's places, so the check installs the quicksand objects that room has.
+        SamusInsideBlockReactions.PrepareFrame(sand, samus, roomHasPower: true, roomObjects: SamusRoomObjectFixtures.WithQuicksand());
+        AssertTrue(!speed.EchoSoundPlaying, "quicksand silently ends the echo sound");
         SamusPostDrawAudio.Step(samus, SamusMovementType.Standing, 0);
         AssertEqual(0, samus.LiquidPhysics.SoundRequests.Count, "quicksand silently suppresses the post-draw stop");
     }

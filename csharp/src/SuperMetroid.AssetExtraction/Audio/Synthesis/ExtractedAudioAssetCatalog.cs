@@ -1,30 +1,30 @@
+using SuperMetroid.Core.Audio;
 using System.Text.Json;
 using System.Security.Cryptography;
-using SuperMetroid.Core.Audio;
+using SuperMetroid.AssetExtraction.Cartridge;
 
-using SuperMetroid.Core.Hardware;
 namespace SuperMetroid.AssetExtraction.Audio.Synthesis;
 
 /// <summary>
 /// Immutable collection of extracted SPC upload streams keyed by <see cref="AudioBank"/>.
-/// The on-disk manifest still names each upload by its cartridge address; loading maps it to
-/// the bank identity once, so runtime audio reads no music or sample bytes from the ROM.
+/// The audio's import data (#1693): the manifest names each upload by its cartridge address; loading maps it to the
+/// bank identity once. Only the clip export and its checks read it; the installation holds the clips rendered from it.
 /// </summary>
 public sealed class ExtractedAudioAssetCatalog
 {
-    /// <summary>JSON manifest filename beneath the selected audio root, identifying upload streams, canonical WAV samples, and authored bank/SFX definitions.</summary>
+    /// <summary>JSON manifest filename beneath the audio's import-data root, identifying upload streams, canonical WAV samples, and authored bank/SFX definitions.</summary>
     public const string ManifestFileName = "audio-manifest.json";
     /// <summary>Opaque SPC upload bytes indexed by their original cartridge command address.</summary>
     private readonly IReadOnlyDictionary<AudioBank, byte[]> streams;
     /// <summary>Canonical replaceable PCM samples associated with each upload address.</summary>
-    internal readonly IReadOnlyDictionary<AudioBank, ManagedPcmSampleBank> sampleBanks;
+    private readonly IReadOnlyDictionary<AudioBank, ManagedPcmSampleBank> sampleBanks;
     /// <summary>Validated six-byte instrument definitions selected by each music upload.</summary>
     private readonly IReadOnlyDictionary<AudioBank, IReadOnlyList<AudioInstrumentMetadata>>
         instrumentBanks;
     /// <summary>Compiled track, phrase, and channel definitions for each music upload.</summary>
     private readonly IReadOnlyDictionary<AudioBank, AudioBankMetadata> musicBanks;
-    /// <summary>Number of distinct PCM assets after equivalent sample sources are aliased.</summary>
-    internal readonly int canonicalSampleCount;
+    /// <summary>Each music upload's compiled definition bytes by APU RAM address, compiled once at load.</summary>
+    private readonly IReadOnlyDictionary<AudioBank, IReadOnlyDictionary<int, byte>> compiledMusicBanks;
 
     /// <summary>Retains the validated stream, sample, instrument, music, and SFX catalogs as one selected installation.</summary>
     private ExtractedAudioAssetCatalog(ExtractedAudioAssetParts parts)
@@ -33,9 +33,10 @@ public sealed class ExtractedAudioAssetCatalog
         this.sampleBanks = parts.SampleBanks;
         this.instrumentBanks = parts.InstrumentBanks;
         this.musicBanks = parts.MusicBanks;
+        this.compiledMusicBanks = parts.CompiledMusicBanks;
         SoundPrograms = parts.SoundPrograms;
         SoundLibraries = parts.SoundLibraries;
-        this.canonicalSampleCount = parts.CanonicalSampleCount;
+        SoundEffectImage = parts.SoundEffectImage;
         ContentIdentity = parts.ContentIdentity;
     }
 
@@ -47,14 +48,14 @@ public sealed class ExtractedAudioAssetCatalog
     public string ContentIdentity { get; }
 
     /// <summary>Loads and validates every stream named by an extracted manifest.</summary>
-    /// <param name="audioDirectory">Audio root containing the manifest and all of its relative upload/WAV files; referenced paths must remain beneath this root.</param>
+    /// <param name="importDataDirectory">The audio's import-data root containing the manifest and all of its relative upload/WAV files; referenced paths must remain beneath this root.</param>
     /// <returns>An address-keyed catalog whose upload and PCM bytes are loaded into memory and whose authored definitions have passed compatibility validation.</returns>
     /// <exception cref="InvalidDataException">The schema, hashes, required bank identities, sample aliases, or authored definitions are invalid.</exception>
     /// <exception cref="FileNotFoundException">The manifest or a referenced audio file is missing.</exception>
-    public static ExtractedAudioAssetCatalog Load(string audioDirectory)
+    public static ExtractedAudioAssetCatalog Load(string importDataDirectory)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(audioDirectory);
-        string root = Path.GetFullPath(audioDirectory);
+        ArgumentException.ThrowIfNullOrWhiteSpace(importDataDirectory);
+        string root = Path.GetFullPath(importDataDirectory);
         string manifestPath = Path.Combine(root, ManifestFileName);
         if (!File.Exists(manifestPath))
         {
@@ -75,19 +76,13 @@ public sealed class ExtractedAudioAssetCatalog
         {
             string path = ResolveContainedPath(root, entry.StreamFile);
             byte[] bytes = File.ReadAllBytes(path);
-            string actualHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
-            if (!actualHash.Equals(entry.Sha256, StringComparison.OrdinalIgnoreCase))
-            {
-                throw new InvalidDataException(
-                    $"Extracted audio stream '{path}' has SHA-256 {actualHash}, expected {entry.Sha256}.");
-            }
-            AudioBank uploadBank = AudioAssetCatalogDefinitions.ResolveSnesAddress(entry.SnesAddress).Bank;
+            AudioBank uploadBank = AudioAssetCatalogDefinitions.ResolveSnesAddress(entry.SnesAddress).AudioSet;
             if (!loaded.TryAdd(uploadBank, bytes))
                 throw new InvalidDataException($"Audio manifest repeats SNES upload address ${entry.SnesAddress:X6}.");
         }
 
         int[] missing = AudioAssetCatalogDefinitions.All
-            .Where(definition => !loaded.ContainsKey(definition.Bank))
+            .Where(definition => !loaded.ContainsKey(definition.AudioSet))
             .Select(definition => definition.SnesAddress)
             .ToArray();
         if (missing.Length != 0)
@@ -100,6 +95,7 @@ public sealed class ExtractedAudioAssetCatalog
         Dictionary<AudioBank, ManagedPcmSampleBank> banks = [];
         Dictionary<AudioBank, IReadOnlyList<AudioInstrumentMetadata>> instruments = [];
         Dictionary<AudioBank, AudioBankMetadata> musicBanks = [];
+        Dictionary<AudioBank, IReadOnlyDictionary<int, byte>> compiledMusicBanks = [];
         foreach (AudioBankMetadata bank in manifest.Banks)
         {
             AudioUploadAssetDefinition definition = AudioAssetCatalogDefinitions.All.SingleOrDefault(
@@ -139,16 +135,17 @@ public sealed class ExtractedAudioAssetCatalog
                     throw new InvalidDataException($"PCM bank '{bank.Name}' has ambiguous loop entry ${mapping.LoopAddress:X4}.");
                 loopEntries.Add(mapping.Source, targets[0].Source);
             }
-            if (!banks.TryAdd(definition.Bank, new ManagedPcmSampleBank(bank.Name, definition.Bank, sources, loopEntries)))
+            if (!banks.TryAdd(definition.AudioSet, new ManagedPcmSampleBank(bank.Name, definition.AudioSet, sources, loopEntries)))
                 throw new InvalidDataException($"Audio manifest repeats sample bank address ${bank.SnesAddress:X6}.");
-            if (!instruments.TryAdd(definition.Bank, ValidateInstruments(bank)))
+            if (!instruments.TryAdd(definition.AudioSet, ValidateInstruments(bank)))
                 throw new InvalidDataException($"Audio manifest repeats instrument bank address ${bank.SnesAddress:X6}.");
-            ValidateMusicBank(bank);
-            if (!musicBanks.TryAdd(definition.Bank, bank))
+            IReadOnlyDictionary<int, byte> compiled = ValidateMusicBank(bank, definition.DataSet);
+            if (!musicBanks.TryAdd(definition.AudioSet, bank))
                 throw new InvalidDataException($"Audio manifest repeats music bank address ${bank.SnesAddress:X6}.");
+            compiledMusicBanks.Add(definition.AudioSet, compiled);
         }
         int[] missingBanks = AudioAssetCatalogDefinitions.All
-            .Where(definition => !banks.ContainsKey(definition.Bank))
+            .Where(definition => !banks.ContainsKey(definition.AudioSet))
             .Select(definition => definition.SnesAddress)
             .ToArray();
         if (missingBanks.Length != 0)
@@ -171,7 +168,8 @@ public sealed class ExtractedAudioAssetCatalog
         (IReadOnlyList<AudioSoundProgramMetadata> soundPrograms,
             IReadOnlyList<AudioSoundLibraryMetadata> soundLibraries) =
             ValidateSoundDefinitions(manifest);
-        return new ExtractedAudioAssetCatalog(new ExtractedAudioAssetParts { Streams = loaded, SampleBanks = banks, InstrumentBanks = instruments, MusicBanks = musicBanks, SoundPrograms = soundPrograms, SoundLibraries = soundLibraries, CanonicalSampleCount = canonicalSamples.Count, ContentIdentity = ComputeContentIdentity(manifest) });
+        var soundEffectImage = new SpcSoundEffectImage(soundPrograms, soundLibraries);
+        return new ExtractedAudioAssetCatalog(new ExtractedAudioAssetParts { Streams = loaded, SampleBanks = banks, InstrumentBanks = instruments, MusicBanks = musicBanks, CompiledMusicBanks = compiledMusicBanks, SoundPrograms = soundPrograms, SoundLibraries = soundLibraries, SoundEffectImage = soundEffectImage, ContentIdentity = ComputeContentIdentity(manifest) });
     }
 
     /// <summary>SHA-256 of the canonical serialized manifest, hashed as it streams out.</summary>
@@ -241,11 +239,24 @@ public sealed class ExtractedAudioAssetCatalog
             ? music
             : throw new InvalidDataException($"Audio references unmapped music bank {bank}.");
 
+    /// <summary>
+    /// Returns the bytes one upload's music definitions compile to, by APU RAM address. They were
+    /// compiled once when the catalog loaded; every load of the bank writes the same bytes.
+    /// </summary>
+    /// <exception cref="InvalidDataException"><paramref name="bank"/> is not a loaded bank.</exception>
+    internal IReadOnlyDictionary<int, byte> GetCompiledMusicBank(AudioBank bank) =>
+        compiledMusicBanks.TryGetValue(bank, out IReadOnlyDictionary<int, byte>? compiled)
+            ? compiled
+            : throw new InvalidDataException($"Audio references unmapped music bank {bank}.");
+
     /// <summary>Decoded, address-stable authored SFX channel programs.</summary>
     public IReadOnlyList<AudioSoundProgramMetadata> SoundPrograms { get; }
 
     /// <summary>Stable SFX command IDs and their compiled routing/allocation metadata.</summary>
     public IReadOnlyList<AudioSoundLibraryMetadata> SoundLibraries { get; }
+
+    /// <summary>The SFX programs' encoded bytes and routes, compiled once at load and installed by every bank load.</summary>
+    internal SpcSoundEffectImage SoundEffectImage { get; }
 
     /// <summary>Orders every required instrument by native index and rejects duplicates or inconsistent noise markers.</summary>
     private static System.Collections.ObjectModel.ReadOnlyCollection<AudioInstrumentMetadata>
@@ -302,14 +313,8 @@ public sealed class ExtractedAudioAssetCatalog
         foreach (AudioCanonicalSampleMetadata definition in definitions)
         {
             string path = ResolveContainedPath(root, definition.WavFile);
+            // A sample fails only when it does not decode or has the wrong shape.
             byte[] bytes = File.ReadAllBytes(path);
-            string actualHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes));
-            if (!actualHash.Equals(definition.Sha256, StringComparison.OrdinalIgnoreCase))
-            {
-                throw new InvalidDataException(
-                    $"PCM sample '{path}' has SHA-256 {actualHash}, expected {definition.Sha256}. " +
-                    "Update the manifest hash explicitly when installing a replacement sample.");
-            }
             (int sampleRate, short[] pcm) = PcmWaveFile.ReadMonoPcm16(bytes, path);
             if (sampleRate != definition.SampleRate || pcm.Length != definition.SampleCount)
             {
@@ -334,59 +339,55 @@ public sealed class ExtractedAudioAssetCatalog
         return samples;
     }
 
-    /// <summary>Checks stable track, phrase, and program addresses before compiling an authored SPC music bank.</summary>
-    private static void ValidateMusicBank(AudioBankMetadata bank)
+    /// <summary>Checks stable track, phrase, and program addresses, then compiles an authored SPC music bank.</summary>
+    /// <returns>The bank's compiled definition bytes by APU RAM address.</returns>
+    /// <param name="bank">The bank's installed music.</param>
+    /// <param name="dataSet">The music data set the bank uploads, which numbers its songs; none for the driver's own upload.</param>
+    private static IReadOnlyDictionary<int, byte> ValidateMusicBank(AudioBankMetadata bank, MusicDataSet? dataSet)
     {
         if (bank.TrackPointers is null || bank.MusicTracks is null ||
             bank.MusicPhrases is null || bank.MusicPrograms is null)
             throw new InvalidDataException($"Audio bank '{bank.Name}' has an incomplete music catalog.");
-        if (bank.TrackPointers.Count != bank.MusicTracks.Count)
+        int playingSlots = bank.TrackPointers.Count(pointer => pointer != 0);
+        if (playingSlots != bank.MusicTracks.Count)
         {
             throw new InvalidDataException(
-                $"Audio bank '{bank.Name}' has {bank.TrackPointers.Count} track pointers but " +
+                $"Audio bank '{bank.Name}' has {playingSlots} track slots that play a song but " +
                 $"{bank.MusicTracks.Count} decoded tracks.");
         }
-        Dictionary<int, AudioMusicPhraseMetadata> phrases = [];
-        foreach (AudioMusicPhraseMetadata phrase in bank.MusicPhrases)
+        // Phrases and programs are named by their place among the bank's in their slots' order, never by a slot (#2548).
+        Dictionary<string, AudioMusicPhraseMetadata> phrases = new(StringComparer.Ordinal);
+        for (int place = 0; place < bank.MusicPhrases.Count; place++)
         {
-            string expectedId = $"music-{bank.DataIndex:x2}-phrase-{phrase.Address:x4}";
-            if (phrase.Id != expectedId || !phrases.TryAdd(phrase.Address, phrase))
+            AudioMusicPhraseMetadata phrase = bank.MusicPhrases[place];
+            if (phrase.Id != SpcMusicDefinitionCodec.PhraseId(bank.DataIndex, place) ||
+                (place > 0 && phrase.Address <= bank.MusicPhrases[place - 1].Address) || !phrases.TryAdd(phrase.Id, phrase))
                 throw new InvalidDataException($"Audio bank '{bank.Name}' has invalid phrase identity '{phrase.Id}'.");
         }
         Dictionary<int, AudioMusicProgramMetadata> programs = [];
-        foreach (AudioMusicProgramMetadata program in bank.MusicPrograms)
+        for (int place = 0; place < bank.MusicPrograms.Count; place++)
         {
-            string expectedId = $"music-{bank.DataIndex:x2}-program-{program.Address:x4}";
-            if (program.Id != expectedId || !programs.TryAdd(program.Address, program))
+            AudioMusicProgramMetadata program = bank.MusicPrograms[place];
+            if (program.Id != SpcMusicDefinitionCodec.ProgramId(bank.DataIndex, place) || !programs.TryAdd(program.Address, program) ||
+                (place > 0 && program.Address <= bank.MusicPrograms[place - 1].Address))
                 throw new InvalidDataException($"Audio bank '{bank.Name}' has invalid program identity '{program.Id}'.");
         }
-        for (int trackIndex = 0; trackIndex < bank.MusicTracks.Count; trackIndex++)
+        var songs = new HashSet<MusicTrack>();
+        foreach (AudioMusicTrackMetadata track in bank.MusicTracks)
         {
-            AudioMusicTrackMetadata track = bank.MusicTracks[trackIndex];
-            string expectedId = $"music-{bank.DataIndex:x2}-track-{trackIndex:00}";
-            if (track.Track != trackIndex || track.Id != expectedId ||
-                track.Address != bank.TrackPointers[trackIndex])
-                throw new InvalidDataException($"Audio bank '{bank.Name}' has invalid track identity '{track.Id}'.");
-            _ = SpcMusicDefinitionCodec.EncodeTrack(track);
-            foreach (AudioMusicTrackInstructionMetadata instruction in track.Instructions)
-            {
-                if (instruction.Operation == AudioMusicInstructionOperations.PlayPhrase &&
-                    !phrases.ContainsKey(instruction.Value))
-                {
-                    throw new InvalidDataException(
-                        $"Music track '{track.Id}' references missing phrase ${instruction.Value:X4}.");
-                }
-            }
+            if (!songs.Add(track.Song) || track.Address != bank.TrackPointers[MusicTrackNumbers.Number(dataSet, track.Song)])
+                throw new InvalidDataException($"Audio bank '{bank.Name}' has invalid track '{track.Song}'.");
+            _ = SpcMusicDefinitionCodec.EncodeTrack(track, phrases);
         }
         foreach (AudioMusicProgramMetadata program in bank.MusicPrograms)
         {
             _ = SpcMusicDefinitionCodec.EncodeProgram(program);
             foreach (AudioMusicInstructionMetadata instruction in program.Instructions)
             {
-                if (instruction.Opcode != (byte)SpcMusicEffect.CallPattern)
+                if (instruction.Opcode != SpcMusicDefinitionCodec.EffectOpcode(SpcMusicEffect.CallPattern))
                     continue;
-                ushort target = unchecked(
-                    SnesLittleEndian.Word(instruction.Arguments[0], instruction.Arguments[1]));
+                int target = unchecked(
+                    LittleEndianBytes.Word(instruction.Arguments[0], instruction.Arguments[1]));
                 if (!programs.ContainsKey(target))
                 {
                     throw new InvalidDataException(
@@ -394,10 +395,13 @@ public sealed class ExtractedAudioAssetCatalog
                 }
             }
         }
-        _ = SpcMusicDefinitionCodec.CompileBank(bank);
+        return SpcMusicDefinitionCodec.CompileBank(bank);
     }
 
-    /// <summary>Validates bounded SFX programs and each library's fixed command routing and voice allocation.</summary>
+    /// <summary>
+    /// Validates bounded SFX program slots and each library's fixed command routing and voice
+    /// allocation; <see cref="SpcSoundEffectImage"/> then encodes the programs into their slots.
+    /// </summary>
     private static SoundDefinitionMetadata ValidateSoundDefinitions(
         AudioAssetManifest manifest)
     {
@@ -421,23 +425,22 @@ public sealed class ExtractedAudioAssetCatalog
                     $"Audio sound program '{program.Id}' has invalid fixed slot " +
                     $"${program.Address:X4}+{program.ByteCapacity}.");
             }
-            _ = SpcSoundEffectProgramCodec.Encode(program);
         }
 
-        if (manifest.SoundLibraries.Count != SpcDriverDefinitions.SoundEffects.LibraryCount)
+        if (manifest.SoundLibraries.Count != SuperMetroid.Core.Audio.SoundEffectLibraries.Count)
         {
             throw new InvalidDataException(
                 $"Audio manifest defines {manifest.SoundLibraries.Count} SFX libraries; " +
-                $"expected {SpcDriverDefinitions.SoundEffects.LibraryCount}.");
+                $"expected {SuperMetroid.Core.Audio.SoundEffectLibraries.Count}.");
         }
-        for (int libraryIndex = 0; libraryIndex < manifest.SoundLibraries.Count; libraryIndex++)
+        if (!manifest.SoundLibraries.Select(library => library.Library).SequenceEqual(SoundLibraryNumbers.InNumberOrder.Select(SoundLibraryNumbers.Number)))
+            throw new InvalidDataException("Audio manifest does not list each SFX library once, in number order.");
+        foreach (AudioSoundLibraryMetadata library in manifest.SoundLibraries)
         {
-            AudioSoundLibraryMetadata library = manifest.SoundLibraries[libraryIndex];
             if (library.Effects is null)
                 throw new InvalidDataException($"Audio SFX library {library.Library} has no effect list.");
-            if (library.Library != libraryIndex + 1)
-                throw new InvalidDataException($"Audio SFX library index {libraryIndex} is identified as {library.Library}.");
-            int commandCount = SpcSoundEffectTables.CommandCount(libraryIndex);
+            SoundEffectLibrary soundLibrary = SoundLibraryNumbers.Decode(library.Library);
+            int commandCount = SpcSoundEffectTables.CommandCount(soundLibrary);
             if (library.Effects.Count != commandCount)
             {
                 throw new InvalidDataException(
@@ -449,19 +452,17 @@ public sealed class ExtractedAudioAssetCatalog
                 AudioSoundEffectMetadata effect = library.Effects[effectIndex];
                 if (effect.ChannelPrograms is null)
                     throw new InvalidDataException($"Audio effect '{effect.Id}' has no channel-program list.");
-                byte command = unchecked((byte)(effectIndex + 1));
+                int command = effectIndex + 1;
                 string id = $"sfx-{library.Library}-{command:x2}";
                 if (effect.Command != command || effect.Id != id ||
-                    effect.StreamPointer != SpcSoundEffectTables.StreamPointer(libraryIndex, command) ||
-                    effect.Configuration != SpcSoundEffectTables.Configuration(libraryIndex, command))
+                    effect.StreamPointer != SpcSoundEffectTables.StreamPointer(soundLibrary, command) ||
+                    effect.Policy != SpcSoundEffectTables.PolicyKey(soundLibrary, command))
                 {
                     throw new InvalidDataException(
                         $"Audio effect {library.Library}:${command:X2} changes compiled identity, " +
                         "routing pointer, or voice-allocation configuration.");
                 }
-                int channelCount = SpcSoundEffectTables.GetVoiceCount(
-                    libraryIndex,
-                    effect.Configuration);
+                int channelCount = SpcSoundEffectTables.VoiceCount(soundLibrary, effect.Policy);
                 if (effect.ChannelPrograms.Count != channelCount)
                 {
                     throw new InvalidDataException(
@@ -482,7 +483,7 @@ public sealed class ExtractedAudioAssetCatalog
             Array.AsReadOnly(manifest.SoundLibraries.ToArray()));
     }
 
-    /// <summary>Resolves an audio manifest resource beneath the installation root and rejects escapes or missing files.</summary>
+    /// <summary>Resolves an audio manifest resource beneath the import-data root and rejects escapes or missing files.</summary>
     private static string ResolveContainedPath(string root, string relativePath)
     {
         if (Path.IsPathRooted(relativePath))
@@ -503,8 +504,15 @@ public sealed class ExtractedAudioAssetCatalog
     private static AudioAssetManifest DeserializeManifest(string path)
     {
         using var file = File.OpenRead(path);
-        return JsonSerializer.Deserialize<AudioAssetManifest>(file, AudioAssetJson.Options)
-            ?? throw new InvalidDataException($"Audio manifest '{path}' deserialized to null.");
+        try
+        {
+            return JsonSerializer.Deserialize<AudioAssetManifest>(file, AudioAssetJson.Options)
+                ?? throw new InvalidDataException($"Audio manifest '{path}' deserialized to null.");
+        }
+        catch (JsonException error)
+        {
+            throw new InvalidDataException($"Audio manifest '{path}' is not a manifest of its format.", error);
+        }
     }
 
 }

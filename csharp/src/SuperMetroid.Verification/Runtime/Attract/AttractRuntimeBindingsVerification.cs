@@ -1,58 +1,45 @@
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Frontend;
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Runtime;
 using static SuperMetroid.Verification.Enemies.EnemyContentIdentityFixtureVerification;
-using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Gameplay;
 namespace SuperMetroid.Verification.Runtime.Attract;
 using SuperMetroid.Verification.Harness;
 
-/// <summary>Checks installed artwork, palette, random state, and cheat-option ownership in attract and selected play.</summary>
+/// <summary>Checks installed artwork, random state, and cheat-option ownership in attract and selected play.</summary>
 internal static class AttractRuntimeBindingsVerification
 {
-    /// <summary>Reproduces missing-palette construction failure and verifies cartridge-free attract runtime bindings.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
+    /// <summary>
+    /// Verifies cartridge-free attract runtime bindings. The runtime binds no base palette (#1512): its pictures are
+    /// pre-coloured by the import, so the #1171 missing-palette construction failure no longer has a binding to omit.
+    /// </summary>
     internal static void VerifyAttractRuntimeBindings()
     {
-        var palettes = GameplayBasePaletteCatalog.Load(new MemoryStream(GameplayBasePaletteCatalog.Write(
-            new GameplayBasePaletteDocument(GameplayBasePaletteFormat.Version,
-                Enumerable.Range(0, SnesCgram.ColorCount).Select(index => new PaletteRgb5
-                    { Red = index % 32, Green = (index / 8) % 32, Blue = (index / 4) % 32 }).ToArray(),
-                Enumerable.Range(0, GameplayBasePaletteFormat.SpriteColorCount)
-                    .Select(_ => new PaletteRgb5 { Red = 1, Green = 2, Blue = 3 }).ToArray()))));
         var enemyArtwork = new EnemyIdentityFixture().Build();
-        var objects = (enemyArtwork.Bosses.KraidBackground ?? throw new InvalidOperationException("Verification requires enemyArtwork.KraidBackground.")).RoomBackgroundTiles;
-        var memory = SuperMetroidAddressSpace.CreateWithoutCartridge();
-        // Exact cause of #1171: the previous attract path constructed this owner
-        // without passing its already-installed palette catalog.
-        AssertThrows<InvalidOperationException>(() => _ = SuperMetroidRuntime.Create(HostGameplayOverrides.None, initialPaletteArt: null),
-            "omitting installed palettes reproduces the attract runtime construction failure");
-        var game = new SuperMetroidGame(new SuperMetroid.Core.Saves.SaveSlotStore(), new SuperMetroidGameOptions
-            { Invincibility = true, InfiniteAmmo = true, PreventEscapeTimeout = true });
-        game.BindArtwork(game.Artwork with
+        var game = SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.CreateGame(new SuperMetroid.Core.Saves.SaveSlotStore(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps), new GameplayAssists
+            { SamusCannotDie = true, AmmoNeverRunsOut = true, EscapeTimerHoldsAtOneSecond = true });
+        // Gameplay is built over the complete installed artwork (#2049); the attract runtime's own frame displays replace the installation's.
+        game.BindArtwork(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.GameArtwork with
         {
-            GameplayBasePalettes = palettes,
-            EnemyTileArtwork = enemyArtwork.Enemies, BossArtwork = enemyArtwork.Bosses, AreaArtwork = enemyArtwork.Areas,
-            StandardObjectArt = objects,
+            SamusOverreads = SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusOverreads,
+            BossAndIntroOverreads = SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.BossAndIntroOverreads,
+            EnemyOverreads = SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.EnemyOverreads,
+            EnemyFrameDisplays = enemyArtwork.Enemies.FrameDisplays ?? throw new InvalidOperationException("The fixture authors enemy frames."),
+            EnemySheets = SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.EnemySheets, KraidEyes = (enemyArtwork.Bosses.KraidColors ?? throw new InvalidOperationException("The fixture authors Kraid's colours.")).Eyes(),
         });
         int incomingRandom = game.DispatcherRandomNumber;
         game.Session.CreateGameplayRuntime(GameplayRuntimePurpose.AttractDemo);
         var demo = game.GameplayRuntimeForVerification;
-        AssertTrue(demo.Cgram.Colors.SequenceEqual(palettes.Initial), "attract runtime loads all installed initial colors");
-        AssertTrue(ReferenceEquals(objects, demo.Artwork.StandardObjectArt), "attract runtime binds installed standard objects");
-        AssertTrue(ReferenceEquals(enemyArtwork, demo.EnemySession.TileArtwork), "attract runtime binds installed enemy artwork");
+        AssertTrue(ReferenceEquals(enemyArtwork.Enemies.FrameDisplays, demo.EnemySession.FrameDisplays),
+            "attract runtime binds the installed extended frame displays");
         AssertEqual(incomingRandom, demo.System.RandomNumber, "attract runtime preserves frontend random state");
-        AssertTrue(!demo.Options.PlayerInvincibilityEnabled && !demo.Options.InfiniteAmmoEnabled && !demo.Options.PreventEscapeTimeout,
-            "attract runtime ignores host cheats");
+        AssertTrue(ReferenceEquals(demo.Assists.Current, GameplayAssists.None),
+            "attract runtime plays unassisted");
         game.Session.CreateGameplayRuntime(GameplayRuntimePurpose.SelectedGame);
         var selected = game.GameplayRuntimeForVerification;
         AssertTrue(!ReferenceEquals(demo, selected), "selected play and attract playback own separate runtimes");
-        AssertTrue(selected.Cgram.Colors.SequenceEqual(palettes.Initial), "selected runtime retains installed palette binding");
-        AssertTrue(selected.Options.PlayerInvincibilityEnabled && selected.Options.InfiniteAmmoEnabled && selected.Options.PreventEscapeTimeout,
-            "selected runtime retains host options");
+        AssertTrue(selected.Assists.Current is { SamusCannotDie: true, AmmoNeverRunsOut: true, EscapeTimerHoldsAtOneSecond: true },
+            "selected runtime plays under the session's assists");
 
         // #1330: one random-number word per session. Each runtime reads and advances the session's instance, so a
         // release to the menu and a recreation keep the exact word with no copy.
@@ -67,7 +54,12 @@ internal static class AttractRuntimeBindingsVerification
         AssertTrue(ReferenceEquals(game.Session.Random, game.GameplayRuntimeForVerification.System.Random),
             "a recreated runtime shares the session's word");
         AssertEqual(menuFrame, game.GameplayRuntimeForVerification.System.RandomNumber, "a recreated runtime starts from the menu's word");
-        Console.WriteLine("Attract runtime bindings: missing-palette failure reproduced; shared construction loads installed colors/artwork without ROM, shares the session's RNG word across runtimes, and isolates demo options.");
+        // #1776: the camera fractions a game leaves are the session's, so the next game's first room starts from them.
+        AssertTrue(ReferenceEquals(game.Session.cameraFractions, demo.CameraFractions) &&
+            ReferenceEquals(game.Session.cameraFractions, selected.CameraFractions) &&
+            ReferenceEquals(game.Session.cameraFractions, game.GameplayRuntimeForVerification.CameraFractions),
+            "every runtime shares the session's camera fractions kept across games");
+        Console.WriteLine("Attract runtime bindings: shared construction loads installed artwork without ROM, shares the session's RNG word across runtimes, and isolates demo options.");
     }
 
     /// <summary>Runs the focused attract runtime binding verification command.</summary>

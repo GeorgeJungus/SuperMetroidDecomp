@@ -2,24 +2,57 @@ using SuperMetroid.Core.Enemies;
 
 namespace SuperMetroid.Core.Bosses.Botwoon;
 
-/// <summary>One Botwoon occupant: its own AI handlers, with the shared reactions.</summary>
+/// <summary>One Botwoon occupant: its own AI, with the shared reactions.</summary>
 /// <param name="species">The Botwoon species owner.</param>
-/// <param name="slot">The slot the enemy occupies.</param>
+/// <param name="occupant">The occupant the entity is created for, which carries its identity.</param>
+/// <param name="place">The place the enemy occupies.</param>
 /// <param name="common">The shared participation.</param>
-internal sealed class BotwoonEntity(BotwoonBehavior species, RoomEnemySlot slot, EnemyCommonParticipation common)
-    : CommonParticipationEnemyEntity(slot, common), IEnemyInitialization, IEnemyMainAi, IEnemyTypedAnimation, IEnemyPrivateShotCallback
+internal sealed class BotwoonEntity(BotwoonBehavior species, RoomEnemyOccupant occupant, RoomEnemyPlace place, EnemyCommonParticipation common)
+    : CommonParticipationEnemyEntity(occupant, place, common), IEnemyAi, IEnemyTypedAnimation, IEnemyPrivateShotReaction
 {
-    /// <inheritdoc/>
-    public EnemyInitializationAiHandler? FindInitialization() => species.InitializeBotwoon;
+    /// <summary>The species' BotwoonShotReaction, built once for this enemy with its state (#2554).</summary>
+    private EnemyShotReaction OwnBotwoonShotReaction => field ??= BotwoonBehavior.BotwoonShotReaction(State);
+
+    /// <summary>The species' BotwoonPowerBombReaction, built once for this enemy with its state (#2554).</summary>
+    private EnemyPowerBombReaction OwnBotwoonPowerBombReaction => field ??= BotwoonBehavior.BotwoonPowerBombReaction(State);
+
+    /// <summary>The species' BotwoonBombReaction, built once for this enemy with its state (#2554).</summary>
+    private EnemyBombReaction OwnBotwoonBombReaction => field ??= BotwoonBehavior.BotwoonBombReaction(State);
+
+    /// <summary>The enemy's state, which its setup builds as the enemy is built (#2554).</summary>
+    internal BotwoonEnemyState State { get; } = species.InitializeBotwoon(occupant, place);
 
     /// <inheritdoc/>
-    public EnemyMainAiHandler? FindMain() => species.RunBotwoonMainAi;
+    public void RunMainAi(IEnemyAiFrame frame) => species.RunBotwoonMainAi(Occupant, Place, State, frame);
 
     /// <inheritdoc/>
-    public Action<RoomEnemySlot, EnemyInstructionContext>? FindTypedAnimation() => species.AdvanceBotwoonTypedAnimation;
+    public void AdvanceTypedAnimation(EnemyAnimationCueContext context) => species.AdvanceBotwoonTypedAnimation(Place, State);
 
-    /// <summary>Botwoon's own shot callback, which normal bombs dispatch like the common one.</summary>
-    /// <param name="callback">The named callback the selected pointer decodes to, or null.</param>
-    public bool OwnsPrivateShotCallback(EnemyInteractionCallback? callback) =>
-        callback == EnemyInteractionCallback.BotwoonShot;
+    /// <summary>Whether Botwoon's own touch, where its definition leaves Samus's touch to it, or a shared one applies.</summary>
+    public override bool ReactsToTouch => Occupant.Definition.Touch == BotwoonReactions.Touch || base.ReactsToTouch;
+
+    /// <summary>Runs Botwoon's own touch where its definition leaves Samus's touch to it, or the shared one.</summary>
+    /// <param name="context">The touch.</param>
+    public override void ReactToTouch(EnemyTouchContext context)
+    {
+        if (Occupant.Definition.Touch == BotwoonReactions.Touch)
+            species.ReactToBotwoonTouch(context, State);
+        else
+            base.ReactToTouch(context);
+    }
+
+    /// <summary>Botwoon's own shot reaction where its definition leaves shots to it, or the shared one.</summary>
+    public override EnemyShotReaction ShotReaction => Occupant.Definition.Shot == BotwoonReactions.Shot ? OwnBotwoonShotReaction : base.ShotReaction;
+
+    /// <summary>Botwoon's own stages around common bomb damage for a bomb that selects its own shot reaction.</summary>
+    /// <param name="context">The bomb contact.</param>
+    public override EnemyBombReaction CommonBombDamageReaction(EnemyBombContext context) =>
+        context.SelectedShot == BotwoonReactions.Shot ? OwnBotwoonBombReaction : base.CommonBombDamageReaction(context);
+
+    /// <summary>Botwoon's own Power Bomb reaction where its definition leaves the blast to it, or the shared one.</summary>
+    public override EnemyPowerBombReaction PowerBombReaction => LeavesPowerBombToSpecies ? OwnBotwoonPowerBombReaction : base.PowerBombReaction;
+
+    /// <summary>Botwoon's own shot reaction, which a normal bomb triggers as it does the common one.</summary>
+    /// <param name="reaction">The reaction the radius path or a hitbox selects: the species' own where its definition names it.</param>
+    public bool OwnsPrivateShotReaction(EnemyReaction reaction) => reaction == BotwoonReactions.Shot;
 }

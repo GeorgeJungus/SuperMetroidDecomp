@@ -26,24 +26,23 @@ internal static class HiddenSoakTests
         var results = new List<object>();
         foreach (bool paused in new[] { false, true })
         {
-            var game = InstalledFixtures.CreateGame(new SuperMetroid.Core.Saves.SaveSlotStore(),
-                new SuperMetroidGameOptions { SkipOpeningCinematic = true, Invincibility = true });
-            game.BindAudio(DesktopAccess.LoadAudioClips());
-            var audio = new short[CartridgeAudioSession.PcmSamplesPerFrame];
+            var game = InstalledFixtures.CreateGameWithAudio(new SuperMetroid.Core.Saves.SaveSlotStore(SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.Maps),
+                SuperMetroid.Core.Audio.GameAudioOutput.MixedFrom(DesktopAccess.LoadAudioClips()), new SuperMetroid.Core.Gameplay.GameplayAssists { SkipOpeningCinematic = true, SamusCannotDie = true });
+            var audio = new short[AudioSession.PcmSamplesPerFrame];
             long sequence = 0;
-            CapturedFrontendFrame Step(SnesButton input)
+            CapturedFrontendFrame Step(ControllerButton input)
             {
-                return game.StepCaptured(input, ++sequence, 1);
+                return game.StepCaptured(input);
             }
             for (int tick = 0; tick < 2000 && game.GameState != SuperMetroidGameState.MainGameplay; tick++)
-                Step(tick % 47 == 0 ? SnesButton.Start : SnesButton.None);
+                Step(tick % 47 == 0 ? ControllerButton.Start : ControllerButton.None);
             Check(game.GameState == SuperMetroidGameState.MainGameplay, "soak startup failed");
             var runtime = game.RuntimeForVerification ?? throw new InvalidOperationException("Soak has no active runtime.");
-            RoomHeaderDefinition room = paused ? RoomHeaderDefinitions.GlassTunnel : RoomHeaderDefinitions.AlphaPowerBomb;
+            RoomDefinition room = paused ? RoomDefinitions.GlassTunnel : RoomDefinitions.AlphaPowerBomb;
             runtime.LoadCartridgeRoomForDebug(room, new Position16<RoomPixels>(0, 0));
             runtime.FrameBoundary.BeginAcceptedFrame(0);
             Step(0);
-            if (paused) Step(SnesButton.Start);
+            if (paused) Step(ControllerButton.Start);
             for (int warmup = 0; warmup < 120; warmup++) Step(0);
             using var window = new Form { ClientSize = new(900, 672), ShowInTaskbar = false };
             var worker = new D3D11RenderWorker(window.Handle, new Extent16<DisplayPixels>(900, 672), 1, D3D11DeviceKind.Hardware);
@@ -63,14 +62,14 @@ internal static class HiddenSoakTests
                     double late = (clock.Elapsed.TotalSeconds - due) * 1000;
                     if (late > 250) throw new InvalidOperationException($"Soak host stalled {late:F1}ms; not silently rebasing evidence.");
                     latenessMs[tick] = late;
-                    bool isPaused = game.GameState is SuperMetroidGameState.PausedA or SuperMetroidGameState.PausedB;
+                    bool isPaused = game.IsAt(PauseStep.FadingIn) || game.IsAt(PauseStep.Menu);
                     Check(paused ? isPaused : game.GameState == SuperMetroidGameState.MainGameplay, "soak left requested scene");
                     long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
                     long began = Stopwatch.GetTimestamp();
-                    var frame = game.StepCaptured(0, ++sequence, 1);
+                    var frame = game.StepCaptured(0);
                     // The real producer order: capture and synthesize inside Step, copy and queue PCM, publish.
                     MixAndSubmit(audio, output, game, ref nonzero, ref pcmSamples);
-                    worker.Publish(frame.Snapshot);
+                    worker.Publish(new RenderFrame(new(++sequence, 1), frame.Snapshot));
                     producerMs[tick] = Stopwatch.GetElapsedTime(began).TotalMilliseconds;
                     allocation += GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
                     worker.ThrowIfFaulted();

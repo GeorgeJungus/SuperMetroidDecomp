@@ -2,9 +2,12 @@ using SuperMetroid.Core.Samus.Drawing;
 
 namespace SuperMetroid.Core.Areas.Ceres;
 
-/// <summary>Debugger-visible result of one Ceres elevator shaft room-main call.</summary>
-[IndependentFlag("independent facts of one room-main call: whether the Mode 7 matrix changed and whether departure was requested")]
+/// <summary>
+/// What one update of the Ceres elevator shaft room did: the turning floor's tilt and whether it changed, and whether the
+/// elevator took Samus, which the update acts on by moving the game to the Ceres departure (#2545).
+/// </summary>
+[IndependentFlag("independent facts of one room-main update: whether the shaft tilt changed and whether the elevator took Samus")]
 public readonly record struct CeresElevatorShaftRoomMainResult(
-    SamusMode7Transform Transform,
-    bool MatrixChanged,
-    bool DepartureRequestedThisFrame);
+    TurningFloorTransform Transform,
+    bool TiltChanged,
+    CeresShaftOutcome Outcome);

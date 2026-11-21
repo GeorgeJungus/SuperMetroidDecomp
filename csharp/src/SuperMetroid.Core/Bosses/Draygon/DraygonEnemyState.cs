@@ -1,268 +1,219 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Rooms;
-using SuperMetroid.Core.Rooms.Plms;
 
 namespace SuperMetroid.Core.Bosses.Draygon;
 
 /// <summary>
-/// Draygon's encounter-wide state: its bank-$A5 extension words and the values the cartridge keeps in the body's common
-/// record, which are emptied with the record when the body is killed (<see cref="ClearWithRecord"/>). The four visible
-/// enemy records remain physical <see cref="RoomEnemySlot"/> instances; the eye's record values live in its own
-/// <see cref="DraygonEyeState"/>.
+/// Draygon's encounter-wide state and the values of his body. His four parts, body, eye, tail and arms, are each its own
+/// enemy made with the encounter by his body's setup and keeping its own animation (#2298); the eye's tracking lives in
+/// <see cref="EyeTracking"/>.
 /// </summary>
-public sealed class DraygonEnemyState
+public sealed class DraygonEnemyState : SuperMetroid.Core.Enemies.BossBodies.IBossBodyShowing
 {
-    /// <summary>Anchors encounter-wide extension words to Draygon's physical body slot.</summary>
-    internal DraygonEnemyState(RoomEnemySlot body) => Body = body;
+    /// <inheritdoc />
+    Position16<RoomPixels>? SuperMetroid.Core.Enemies.BossBodies.IBossBodyShowing.BodyPlacement => BodyPlacement;
 
-    /// <summary>Native enemy slot $0000, which owns encounter movement, health, and the body-function dispatcher.</summary>
-    public RoomEnemySlot Body { get; }
-    /// <summary>Where each part's typed program resumes, keyed by the part's record; it replaces the native instruction pointers.</summary>
-    private readonly Dictionary<RoomEnemySlot, AnimationProgramCursor<DraygonProgram>> _cursors = new(ReferenceEqualityComparer.Instance);
+    /// <summary>His body shows nothing once his body is deleted, as his room keeps showing it (#2194).</summary>
+    bool SuperMetroid.Core.Enemies.BossBodies.IBossBodyShowing.BodyHidden => Body.Presence.HasAny(EnemyPresence.Deleted);
 
-    /// <summary>Where <paramref name="part"/>'s program resumes.</summary>
-    internal AnimationProgramCursor<DraygonProgram> Cursor(RoomEnemySlot part) =>
-        _cursors.TryGetValue(part, out AnimationProgramCursor<DraygonProgram> cursor)
-            ? cursor
-            : throw new InvalidOperationException("A Draygon part has no program.");
+    /// <summary>
+    /// Begins the encounter of the body at <paramref name="body"/> and the parts his room lists with it, each playing the
+    /// animation its setup starts, in the health band his health starts in (#2304).
+    /// </summary>
+    /// <param name="body">The enemy holding his body's place, which begins the encounter as it sets up.</param>
+    /// <param name="eye">The place his eye occupies.</param>
+    /// <param name="tail">The place his tail occupies.</param>
+    /// <param name="arms">The place his arms occupy.</param>
+    internal DraygonEnemyState(RoomEnemyOccupant body, RoomEnemyPlace eye, RoomEnemyPlace tail, RoomEnemyPlace arms)
+    {
+        BodyOccupant = Ensure.NotNull(body);
+        BodyPart = new DraygonPart(this, body.Place, DraygonSegment.BodyFacingLeftIdle);
+        EyePart = new DraygonPart(this, eye, DraygonSegment.EyeFacingLeftIdle);
+        TailPart = new DraygonPart(this, tail, DraygonSegment.TailFacingLeftInitialFakeWhip);
+        ArmsPart = new DraygonPart(this, arms, DraygonSegment.ArmsFacingLeftIdle);
+        HealthBand = DraygonHealthBand.Of(body.Place.Health);
+        BodyParts = new(SuperMetroid.Core.Enemies.BossBodies.BossBodyOwner.Draygon, this);
+    }
 
-    /// <summary>Sets where <paramref name="part"/>'s program resumes.</summary>
-    internal void SetCursor(RoomEnemySlot part, AnimationProgramCursor<DraygonProgram> cursor) => _cursors[Ensure.NotNull(part)] = cursor;
+    /// <summary>
+    /// The parts his body layer shows (#1466, #1515), which his setup attaches to the room's display and his parts' frames
+    /// show on: nothing at first. The room keeps showing it, hidden, once his body is deleted (#2194).
+    /// </summary>
+    internal SuperMetroid.Core.Enemies.BossBodies.BossBodyParts BodyParts { get; }
 
-    /// <summary>Native enemy slot $0040, installed by the eye initializer; tracks Samus using coordinates copied from the body.</summary>
-    public RoomEnemySlot Eye { get => field ?? throw new InvalidOperationException("Draygon's eye part is not attached; part initialization attaches it."); internal set; }
-    /// <summary>Native enemy slot $0080, installed by the tail initializer; its instruction lists drive whips and the final release handshake.</summary>
-    public RoomEnemySlot Tail { get => field ?? throw new InvalidOperationException("Draygon's tail part is not attached; part initialization attaches it."); internal set; }
-    /// <summary>Native enemy slot $00C0, installed by the arms initializer; its animation follows the body's authoritative coordinates.</summary>
-    public RoomEnemySlot Arms { get => field ?? throw new InvalidOperationException("Draygon's arms part is not attached; part initialization attaches it."); internal set; }
+    /// <summary>Draygon's body layer's and sprites' colours (#1512).</summary>
+    internal DraygonColours Colours { get; } = new();
 
-    /// <summary>True after the $1000-byte enemy BG2 surface has been filled with tile $338.</summary>
-    public bool BackgroundTilemapPrepared { get; internal set; }
+    /// <summary>Gives his body and his attached tail and arms the shading his colours show now (#1512).</summary>
+    internal void ShadeSprites()
+    {
+        PictureShading sprites = Colours.Sprites;
+        Body.Shading = sprites;
+        Tail.Shading = sprites;
+        Arms.Shading = sprites;
+    }
 
-    /// <summary>Room-loading IRQ command selected by Draygon's body instruction stream.</summary>
-    public RoomLoadingInterruptCommand RoomLoadingIrqCommand { get; internal set; }
+    /// <summary>The enemy holding his body's place, whose definition's damage his tail's whip deals (#2558).</summary>
+    public RoomEnemyOccupant BodyOccupant { get; }
 
-    /// <summary>The boss-room load disables the normal minimap and marks its four tiles.</summary>
-    public bool MinimapDisabledAndBossTilesExplored { get; internal set; }
+    /// <summary>His body, which owns encounter movement, health, and the body's phases, and runs first.</summary>
+    public DraygonPart BodyPart { get; }
+
+    /// <summary>His eye, which tracks Samus using coordinates copied from the body.</summary>
+    public DraygonPart EyePart { get; }
+
+    /// <summary>His tail, whose animations drive his whips and his release of Samus after the final whips.</summary>
+    public DraygonPart TailPart { get; }
+
+    /// <summary>His arms, whose animation follows the body's authoritative coordinates.</summary>
+    public DraygonPart ArmsPart { get; }
+
+    /// <summary>The place his body occupies.</summary>
+    public RoomEnemyPlace Body => BodyPart.Place;
+
+    /// <summary>The place his eye occupies.</summary>
+    public RoomEnemyPlace Eye => EyePart.Place;
+
+    /// <summary>The place his tail occupies.</summary>
+    public RoomEnemyPlace Tail => TailPart.Place;
+
+    /// <summary>The place his arms occupy.</summary>
+    public RoomEnemyPlace Arms => ArmsPart.Place;
+
+    /// <summary>His eye's tracking: inert until his body publishes the way he faces, then tracking Samus.</summary>
+    internal DraygonEyeState EyeTracking { get; } = new();
+
+
 
     /// <summary>
     /// The off-screen point at the left where Draygon is placed between attack rounds: the body's position when the
     /// intro delay ends. Its Y is the common reset height, which also bounds how high a swoop path climbs (compared
-    /// by the wrapped signed difference) and where a round that chose another swoop restarts.
+    /// as <see cref="DistanceAcrossRoomEdge.LiesBefore"/> compares rows) and where a round that chose another swoop restarts.
     /// </summary>
     public Position16<RoomPixels> LeftSideReset { get; internal set; }
 
     /// <summary>
-    /// The off-screen point at the right, 672 pixels right of <see cref="LeftSideReset"/> at the same height. Only the X
-    /// axis is read: a leftward swoop aims from it and a leftward goop pass starts there.
+    /// The X of the off-screen place at the right (#2221), <see cref="DraygonArenaDefinitions.RightSideResetDistance"/> right of <see cref="LeftSideReset"/>, wrapping: a
+    /// leftward swoop aims from it and a leftward goop pass starts there.
     /// </summary>
-    public Position16<RoomPixels> RightSideReset { get; internal set; }
+    public int RightSideResetX { get; internal set; }
 
     /// <summary>
-    /// Downward 8.8 acceleration a swoop path is built with, in 1/256 pixel per frame per frame. Only the Y axis is
-    /// meaningful. It starts at 24, each eye hit adds 8 while the result stays below 160, and a tail-whip hit on
-    /// grabbed Samus restores 24.
+    /// The downward acceleration a swoop path is built with, in pixels per update per update (#2221). It starts at its
+    /// starting value, each eye hit adds its step while the result stays below its limit, and a tail-whip hit on grabbed
+    /// Samus restores the starting value (<see cref="DraygonSwoopDefinitions"/>).
     /// </summary>
-    public EightEightVector<RoomPixels> SwoopAcceleration { get; internal set; }
+    public SignedEightEight SwoopAcceleration { get; internal set; }
+
+    /// <summary>The Evirs the intro spawned for its dance, in the order they spawned, each with its own start delay.</summary>
+    internal List<DraygonIntroDancer> IntroDancers { get; } = [];
+
+    /// <summary>The Evirs his death spawned to bury him, in the order they spawned, each with its own burial entry.</summary>
+    internal List<DraygonBurialEvir> BurialEvirs { get; } = [];
 
     /// <summary>
-    /// Byte position of the intro dance in its movement stream: zero when the encounter starts and advanced by four on
-    /// each of the dance's 1,232 updates, so it stays within 0..4,928. Each Evir reads it offset by its own negative
-    /// latency and waits while that sum is negative.
+    /// How far the tail whip shifts the body's picture against the body, in room pixels, without moving the body or its
+    /// parts (#1940): his body is placed this far from his position (#2031).
     /// </summary>
-    public int FightIntroDanceIndex { get; internal set; }
+    internal Offset16<RoomPixels> BodyPictureShift { private get; set; }
+
+    /// <summary>Where his body is placed (#2031): his position, shifted by <see cref="BodyPictureShift"/>.</summary>
+    public Position16<RoomPixels> BodyPlacement => Body.Position.Whole + BodyPictureShift;
+
+    /// <summary>The way Draygon faces: left until his first rightward pass turns him.</summary>
+    public HorizontalDirection Facing { get; internal set; }
 
     /// <summary>
-    /// Signed pixel offset written by the tail-whip instruction $A5:9E0A and added to the body's
-    /// BG2 scroll words, displacing the body graphics without moving the enemy records.
+    /// Where the goop pass's vertical bob stands: zero when a pass starts and a step further each movement update, round
+    /// and round the turn; his body sways up and down about his swim line by it, as far as
+    /// <see cref="DraygonArenaDefinitions.GoopSwayRadius"/>.
     /// </summary>
-    public Offset16<Bg2Pixels> BodyGraphicsDisplacement { get; internal set; }
+    public RotationAngle GoopYOscillationAngle { get; internal set; }
 
-    /// <summary>
-    /// The BG2 scroll that places the body image (#1354), derived after enemies draw from the final camera, the body
-    /// position and <see cref="BodyGraphicsDisplacement"/>; it is Draygon's own, never the room's BG2 scroll.
-    /// </summary>
-    public Position16<Bg2Pixels> BodyBg2Scroll { get; internal set; }
-
-    /// <summary>
-    /// The native table at $7E:9002 is written every four bytes and addressed by a byte
-    /// offset. This dense view stores those meaningful words at <c>offset / 4</c>.
-    /// </summary>
-    public ushort[] SwoopYPositions { get; } = new ushort[513];
-
-    /// <summary>Number of generated descent samples, excluding the terminal reset-Y word.</summary>
-    public int SwoopPathEntryCount { get; internal set; }
-
-    /// <summary>Native long facing word: zero left, one right.</summary>
-    public bool FacingRight { get; internal set; }
-
-    /// <summary>Number of physical object-$18 breath bubbles admitted during a swoop.</summary>
-    public int BreathBubblesSpawned { get; internal set; }
-
-    /// <summary>
-    /// Phase of the goop pass's vertical bob, in 256ths of a turn: zero when a pass starts and one unit further each
-    /// movement update, wrapping around the turn, which the bob depends on. The body's height is 384 plus the cosine
-    /// of this phase times 32.
-    /// </summary>
-    public SnesAngle GoopYOscillationAngle { get; internal set; }
-
-    /// <summary>Native long count initialized to sixteen when a firing pass begins.</summary>
-    public NativeCountdown GoopCounter { get; internal set; }
-
-    /// <summary>Count of wall-turret projectiles admitted to the shared pool; disabled cannons and exhausted allocations do not increment it.</summary>
-    public int WallTurretsSpawned { get; internal set; }
-    /// <summary>Count of goop projectiles admitted by the facing-specific body-list producers at $A5:9F7C/$9FAE.</summary>
-    public int GoopProjectilesSpawned { get; internal set; }
-
-    /// <summary>
-    /// Horizontal radius of the carry spiral in 16.16 pixels; the vertical radius is a quarter of its whole pixels.
-    /// It is cleared by a grab and grows by one eighth of a pixel per spiral frame, so its whole part advances every
-    /// eighth frame; the spiral ends when the whole part reaches 160.
-    /// </summary>
-    public SnesSignedSixteenSixteen SpiralXRadius { get; internal set; }
-
-    /// <summary>
-    /// Native center point <c>$7E:7810/$7812</c> of the carry spiral, initialized to ($100, $180).
-    /// The Y axis carries its fractional companion word: retail subtracts <c>$0000.4000</c> each
-    /// spiral frame, lifting the center by one pixel every four. X has no fractional word and
-    /// stays whole.
-    /// </summary>
-    public FixedPosition<RoomPixels> SpiralCenter { get; internal set; }
-
-    /// <summary>
-    /// Draygon's position around the carry spiral, in 256ths of a turn: three quarters when a grab starts, advanced by
-    /// the whole table units of <see cref="SpiralAngleDelta"/> each spiral frame and wrapping around the turn.
-    /// </summary>
-    public SnesAngle SpiralAngle { get; internal set; }
-    /// <summary>
-    /// Angular step of the carry spiral per frame: eight table units when a grab starts, slowed by 1/256 unit each
-    /// spiral frame before it is applied, so the orbit decelerates as the radius grows.
-    /// </summary>
-    public SnesAngle SpiralAngleDelta { get; internal set; }
-
-    /// <summary>Native <c>$7E:7818</c> countdown for an incidental 64-frame tail whip.</summary>
-    public NativeCountdown TailWhipTimer { get; internal set; }
-
-    /// <summary>Debugger-visible proof that the physical chase reached its grab window.</summary>
-    public int SuccessfulGrabs { get; internal set; }
-
-    /// <summary>Number of ROM tail-hit opcodes that actually damaged grabbed Samus.</summary>
-    public int TailWhipHits { get; internal set; }
+    /// <summary>The goop shots left in a firing pass, <see cref="DraygonArenaDefinitions.GoopsPerPass"/> when the pass begins; the pass ends on the last of them.</summary>
+    public BossCountdown GoopShotsLeft { get; } = new();
 
 
     /// <summary>
-    /// The installed health-palette band 0-7 (native <c>$7E:781C</c> holds twice this, since the threshold table is
-    /// word-addressed); null until a band is installed.
+    /// Horizontal radius of the carry spiral; the vertical radius is a quarter of its whole pixels. A grab clears it and
+    /// each spiral frame grows it by <see cref="DraygonGrabDefinitions.SpiralRadiusGrowth"/>; the spiral ends when its whole
+    /// pixels reach <see cref="DraygonGrabDefinitions.MaximumSpiralRadius"/>.
     /// </summary>
-    public int? HealthPaletteBand { get; internal set; }
+    public SignedSixteenSixteen SpiralXRadius { get; internal set; }
 
-    /// <summary>Number of random body-list explosions admitted during the fatal animation.</summary>
-    public int DeathAnimationObjectsSpawned { get; internal set; }
+    /// <summary>
+    /// Center point of the carry spiral, initialized to <see cref="DraygonGrabDefinitions.SpiralTarget"/>.
+    /// The Y axis carries its fractional part: each spiral frame lifts it by <see cref="DraygonGrabDefinitions.SpiralCenterLift"/>.
+    /// X has no fractional part and
+    /// stays whole. A grab keeps the part of a pixel the last spiral left (<see cref="DraygonRegrabSpiralLift"/>).
+    /// </summary>
+    public DraygonRegrabSpiralLift SpiralCenter { get; internal set; }
 
-    /// <summary>Number of fixed-cadence smoke objects requested below the burial line.</summary>
-    public int DeathSmokeObjectsSpawned { get; internal set; }
+    /// <summary>
+    /// Draygon's position around the carry spiral: <see cref="DraygonGrabDefinitions.InitialSpiralAngle"/> when a grab starts, advanced by
+    /// the whole steps of <see cref="SpiralAngleDelta"/> each spiral frame and wrapping around the turn.
+    /// </summary>
+    public RotationAngle SpiralAngle { get; internal set; }
+    /// <summary>
+    /// Angular step of the carry spiral per frame: eight steps when a grab starts, slowed by
+    /// <see cref="DraygonGrabDefinitions.SpiralTurnSlowing"/> each spiral frame before it is applied, so the orbit decelerates as the radius grows.
+    /// </summary>
+    public RotationAngle SpiralAngleDelta { get; internal set; }
 
-    /// <summary>True after the six table-positioned burial Evirs replace the shared pool.</summary>
-    public bool DeathEvirsSpawned { get; internal set; }
+    /// <summary>
+    /// The pause his tail whip makes in his spiral (#2538): it starts on the pause's first update, lasts
+    /// <see cref="DraygonGrabDefinitions.TailWhipUpdates"/>, and his spiral resumes on its last.
+    /// </summary>
+    public BossCountdown TailWhipPause { get; } = new();
 
-    /// <summary>The library-three sound effect Draygon's programs requested this enemy frame (the dying cry), or null.</summary>
-    public SoundEffectId? LastSoundLibrary3 { get; internal set; }
-    /// <summary>Music command published when the dying body reaches its burial point; selects track three, or remains null before that transition.</summary>
-    public MusicCommand? MusicRequest { get; internal set; }
-    /// <summary>True after the terminal burial routine scatters sixteen physical pickups using the body's drop definition.</summary>
-    public bool ItemDropRequested { get; internal set; }
-    /// <summary>True after terminal burial invokes the persistent area-boss-defeated callback; prevents repeating that persistence write.</summary>
+
+
+    /// <summary>
+    /// The health band his colours show (#2266): the band his health starts in (#2304), until a reaction finds his health
+    /// in another. His body layer shows it from his first hurt update or that reaction, never from his setup (#2547).
+    /// </summary>
+    public DraygonHealthBand HealthBand { get; internal set => field = Ensure.NotNull(value); }
+
+    /// <summary>True after terminal burial records the area boss as defeated; prevents repeating that persistence write.</summary>
     public bool BossDefeatPersisted { get; internal set; }
 
-    /// <summary>The last library-two sound effect Draygon's programs requested this enemy frame, or null.</summary>
-    public SoundEffectId? LastSoundLibrary2 { get; internal set; }
-
-    /// <summary>Set when the init routine schedules Evir tiles for VRAM $6D00.</summary>
-    public bool IntroEvirGraphicsLoaded { get; internal set; }
-
-    /// <summary>Number of physical object-$3B intro Evirs admitted to the shared pool.</summary>
-    public int IntroEvirsSpawned { get; internal set; }
-
-    /// <summary>Number of times the opening dance routine advanced its four actors.</summary>
-    public int IntroDanceFrames { get; internal set; }
-
-    /// <summary>Number of exact 64-frame turret-selection RNG draws observed.</summary>
-    public int TurretCadenceChecks { get; internal set; }
 
     /// <summary>
-    /// Exact extra-enemy WRAM words disabled by Draygon setup or a destroyed room PLM.
-    /// This is the shared storage observed by bank $A5's firing selector.
+    /// The step the body runs each update before its three parts take the body's position, holding what its phase needs
+    /// (<see cref="DraygonPhaseStep"/>). The fight starts in its opening delay.
     /// </summary>
-    internal HashSet<DraygonCannonControlWord> DisabledCannonWords { get; } = [];
+    internal DraygonPhaseStep Step { get; set => field = Ensure.NotNull(value); } = DraygonPhaseSteps.IntroInitialDelay();
 
-    /// <summary>The body-function word.</summary>
-    private int _functionWord;
+    /// <summary>The body's phase, the one its step runs.</summary>
+    public DraygonPhase Phase => Step.Phase;
 
-    /// <summary>The word holding the function timer or the swoop path cursor, according to <see cref="Function"/>.</summary>
-    private int _timerOrSwoopOffsetWord;
-
-    /// <summary>The swoop path's end cursor.</summary>
-    private int _swoopEndOffsetWord;
-
-    /// <summary>The horizontal velocity's whole pixels.</summary>
-    private int _velocityWholeWord;
-
-    /// <summary>The horizontal velocity's fraction in 65536ths of a pixel.</summary>
-    private int _velocityFractionWord;
-
-    /// <summary>Bank-$A5 body-function address; body main AI dispatches this before copying coordinates to the three parts.</summary>
-    public DraygonAiFunction Function
-    {
-        get => (DraygonAiFunction)_functionWord;
-        internal set => _functionWord = (ushort)value;
-    }
+    /// <summary>The way Draygon's swoop or goop pass travels (#2165).</summary>
+    public HorizontalDirection PassDirection { get; internal set; }
 
     /// <summary>
-    /// Intro elapsed-frame count or burial-wait countdown according to <see cref="Function"/>. The cartridge keeps it in
-    /// the word that holds <see cref="SwoopOffset"/> during swoops.
+    /// The current intro stage: the opening delay of <see cref="DraygonArenaDefinitions.IntroUpdates"/>, then the dance of
+    /// <see cref="DraygonIntroDanceDefinitions.DurationFrames"/>, each counted once on each of its updates. In the dance,
+    /// each Evir takes the traced path's step as far past its own start delay as the stage's age, and waits while the
+    /// stage has not reached the delay.
     /// </summary>
-    public NativeCountdown FunctionTimer
-    {
-        get => NativeCountdown.FromRaw(checked((ushort)_timerOrSwoopOffsetWord));
-        internal set => _timerOrSwoopOffsetWord = value.RawValue;
-    }
+    public UpdateCountdown IntroStage { get; internal set; } = UpdateCountdown.Lasting(DraygonArenaDefinitions.IntroUpdates);
 
     /// <summary>
-    /// The swoop path cursor, a byte offset advanced or retreated by four per entry, kept in the word that holds
-    /// <see cref="FunctionTimer"/> outside swoops.
+    /// The dying body's wait at its burial point before it sinks (#2538): reaching the point starts it for
+    /// <see cref="DraygonArenaDefinitions.BurialWaitUpdates"/>, and the body starts sinking on its last update.
     /// </summary>
-    internal int SwoopOffset
-    {
-        get => _timerOrSwoopOffsetWord;
-        set => _timerOrSwoopOffsetWord = Ensure.BetweenInclusive(0, ushort.MaxValue, value);
-    }
+    public BossCountdown BurialWait { get; } = new();
 
-    /// <summary>The swoop path's end cursor, the byte offset one past its last entry.</summary>
-    internal int SwoopEndOffset
-    {
-        get => _swoopEndOffsetWord;
-        set => _swoopEndOffsetWord = Ensure.BetweenInclusive(0, ushort.MaxValue, value);
-    }
+    /// <summary>
+    /// The half of the swoop the body is flying, one update a path entry: the descent takes the heights from the path's
+    /// <see cref="DraygonSwoopPath.EntryCount"/> down by its updates left and ends at the bottom; the climb takes them back
+    /// up from the first by its age and ends at the top.
+    /// </summary>
+    internal UpdateCountdown SwoopHalf { get; set; } = UpdateCountdown.Ended();
 
-    /// <summary>The unsigned 16.16 horizontal speed the swoop and goop passes add to or subtract from the body's X.</summary>
-    internal uint SwoopVelocity
-    {
-        get => SnesSixteenSixteen.Compose(checked((ushort)_velocityWholeWord), checked((ushort)_velocityFractionWord));
-        set
-        {
-            _velocityWholeWord = unchecked((ushort)SnesSixteenSixteen.WholeOf(value));
-            _velocityFractionWord = unchecked((ushort)value);
-        }
-    }
-
-    /// <summary>Empties the values the cartridge keeps in the body's common record.</summary>
-    internal void ClearWithRecord()
-    {
-        _functionWord = 0;
-        _timerOrSwoopOffsetWord = 0;
-        _swoopEndOffsetWord = 0;
-        _velocityWholeWord = 0;
-        _velocityFractionWord = 0;
-    }
+    /// <summary>
+    /// The horizontal velocity the swoop and goop passes move the body's X by each update (#2569): toward the pass's side,
+    /// so a leftward pass's velocity is negative.
+    /// </summary>
+    internal SignedSixteenSixteen SwoopVelocity { get; set; }
 }

@@ -7,8 +7,32 @@ namespace SuperMetroid.AssetExtraction.Audio.Synthesis;
 /// Routing, voice allocation and program addresses remain compiled engine definitions;
 /// authored instrument/note/envelope/timing operands are editable content.
 /// </summary>
+[EncodingOwner("sound driver sound-effect channel program bytecode")]
 internal static class SpcSoundEffectProgramCodec
 {
+    /// <summary>The opcode byte of each instruction; every other byte begins a note packet.</summary>
+    private static readonly Dictionary<int, SpcSoundEffectOpcode> opcodes = new()
+    {
+        [0xf5] = SpcSoundEffectOpcode.PitchSlideLegato,
+        [0xf8] = SpcSoundEffectOpcode.PitchSlide,
+        [0xf9] = SpcSoundEffectOpcode.SetAdsr,
+        [0xfb] = SpcSoundEffectOpcode.RepeatForever,
+        [0xfc] = SpcSoundEffectOpcode.EnableNoise,
+        [0xfd] = SpcSoundEffectOpcode.EndRepeat,
+        [0xfe] = SpcSoundEffectOpcode.BeginRepeat,
+        [0xff] = SpcSoundEffectOpcode.End,
+    };
+
+    /// <summary>The opcode byte of <paramref name="instruction"/>.</summary>
+    internal static int OpcodeByte(SpcSoundEffectOpcode instruction) =>
+        opcodes.First(pair => pair.Value == instruction).Key;
+
+    /// <summary>Whether the sound stream's <paramref name="commandByte"/> is <paramref name="instruction"/>'s opcode (#2563).</summary>
+    /// <param name="commandByte">A byte read from a sound effect's stream where a command stands.</param>
+    /// <param name="instruction">The instruction asked about.</param>
+    internal static bool Is(int commandByte, SpcSoundEffectOpcode instruction) =>
+        opcodes.TryGetValue(commandByte, out SpcSoundEffectOpcode command) && command == instruction;
+
     /// <summary>Decodes uploaded SPC bytes into bounded instructions until End or RepeatForever.</summary>
     internal static AudioSoundProgramMetadata Decode(
         string id,
@@ -21,15 +45,14 @@ internal static class SpcSoundEffectProgramCodec
         for (int count = 0; count < SpcDriverDefinitions.ApuRamSize; count++)
         {
             byte opcode = ReadByte(ram, written, ref cursor, address);
-            var command = (SpcSoundEffectOpcode)opcode;
-            if (!Enum.IsDefined(command))
+            if (!opcodes.TryGetValue(opcode, out SpcSoundEffectOpcode command))
             {
                 // Every other byte begins a note packet whose first byte is the instrument.
                 byte[] arguments = new byte[5];
                 arguments[0] = opcode;
                 for (int index = 1; index < arguments.Length; index++)
                     arguments[index] = ReadByte(ram, written, ref cursor, address);
-                instructions.Add(new(AudioSoundInstructionOperations.PlayNote, arguments));
+                instructions.Add(new(AudioSoundOperation.PlayNote, arguments));
                 continue;
             }
 
@@ -37,35 +60,35 @@ internal static class SpcSoundEffectProgramCodec
             {
                 case SpcSoundEffectOpcode.SetAdsr:
                     instructions.Add(Read(
-                        AudioSoundInstructionOperations.SetAdsr, 4,
+                        AudioSoundOperation.SetAdsr, 4,
                         ram, written, ref cursor, address));
                     break;
                 case SpcSoundEffectOpcode.PitchSlideLegato:
                     instructions.Add(Read(
-                        AudioSoundInstructionOperations.PitchSlideLegato, 2,
+                        AudioSoundOperation.PitchSlideLegato, 2,
                         ram, written, ref cursor, address));
                     break;
                 case SpcSoundEffectOpcode.PitchSlide:
                     instructions.Add(Read(
-                        AudioSoundInstructionOperations.PitchSlide, 2,
+                        AudioSoundOperation.PitchSlide, 2,
                         ram, written, ref cursor, address));
                     break;
                 case SpcSoundEffectOpcode.End:
-                    instructions.Add(new(AudioSoundInstructionOperations.End, []));
+                    instructions.Add(new(AudioSoundOperation.End, []));
                     return new(id, address, cursor - address, instructions);
                 case SpcSoundEffectOpcode.BeginRepeat:
                     instructions.Add(Read(
-                        AudioSoundInstructionOperations.BeginRepeat, 1,
+                        AudioSoundOperation.BeginRepeat, 1,
                         ram, written, ref cursor, address));
                     break;
                 case SpcSoundEffectOpcode.RepeatForever:
-                    instructions.Add(new(AudioSoundInstructionOperations.RepeatForever, []));
+                    instructions.Add(new(AudioSoundOperation.RepeatForever, []));
                     return new(id, address, cursor - address, instructions);
                 case SpcSoundEffectOpcode.EndRepeat:
-                    instructions.Add(new(AudioSoundInstructionOperations.EndRepeat, []));
+                    instructions.Add(new(AudioSoundOperation.EndRepeat, []));
                     break;
                 case SpcSoundEffectOpcode.EnableNoise:
-                    instructions.Add(new(AudioSoundInstructionOperations.EnableNoise, []));
+                    instructions.Add(new(AudioSoundOperation.EnableNoise, []));
                     break;
                 default:
                     throw new InvalidOperationException($"Undefined SpcSoundEffectOpcode {command}.");
@@ -88,17 +111,17 @@ internal static class SpcSoundEffectProgramCodec
             AudioSoundInstructionMetadata instruction = program.Instructions[index]
                 ?? throw new InvalidDataException(
                     $"SPC sound program '{program.Id}' contains a null instruction at {index}.");
-            (int opcode, int argumentCount, bool terminal) = instruction.Operation switch
+            SoundEffectInstructionShape shape = instruction.Operation switch
             {
-                AudioSoundInstructionOperations.SetAdsr => new SoundEffectOpcodeShape((int)SpcSoundEffectOpcode.SetAdsr, 4, false),
-                AudioSoundInstructionOperations.PitchSlideLegato => new SoundEffectOpcodeShape((int)SpcSoundEffectOpcode.PitchSlideLegato, 2, false),
-                AudioSoundInstructionOperations.PitchSlide => new SoundEffectOpcodeShape((int)SpcSoundEffectOpcode.PitchSlide, 2, false),
-                AudioSoundInstructionOperations.End => new SoundEffectOpcodeShape((int)SpcSoundEffectOpcode.End, 0, true),
-                AudioSoundInstructionOperations.BeginRepeat => new SoundEffectOpcodeShape((int)SpcSoundEffectOpcode.BeginRepeat, 1, false),
-                AudioSoundInstructionOperations.RepeatForever => new SoundEffectOpcodeShape((int)SpcSoundEffectOpcode.RepeatForever, 0, true),
-                AudioSoundInstructionOperations.EndRepeat => new SoundEffectOpcodeShape((int)SpcSoundEffectOpcode.EndRepeat, 0, false),
-                AudioSoundInstructionOperations.EnableNoise => new SoundEffectOpcodeShape((int)SpcSoundEffectOpcode.EnableNoise, 0, false),
-                AudioSoundInstructionOperations.PlayNote => new SoundEffectOpcodeShape(0, 5, false),
+                AudioSoundOperation.SetAdsr => new SoundEffectOpcodeShape(OpcodeByte(SpcSoundEffectOpcode.SetAdsr), 4, false),
+                AudioSoundOperation.PitchSlideLegato => new SoundEffectOpcodeShape(OpcodeByte(SpcSoundEffectOpcode.PitchSlideLegato), 2, false),
+                AudioSoundOperation.PitchSlide => new SoundEffectOpcodeShape(OpcodeByte(SpcSoundEffectOpcode.PitchSlide), 2, false),
+                AudioSoundOperation.End => new SoundEffectOpcodeShape(OpcodeByte(SpcSoundEffectOpcode.End), 0, true),
+                AudioSoundOperation.BeginRepeat => new SoundEffectOpcodeShape(OpcodeByte(SpcSoundEffectOpcode.BeginRepeat), 1, false),
+                AudioSoundOperation.RepeatForever => new SoundEffectOpcodeShape(OpcodeByte(SpcSoundEffectOpcode.RepeatForever), 0, true),
+                AudioSoundOperation.EndRepeat => new SoundEffectOpcodeShape(OpcodeByte(SpcSoundEffectOpcode.EndRepeat), 0, false),
+                AudioSoundOperation.EnableNoise => new SoundEffectOpcodeShape(OpcodeByte(SpcSoundEffectOpcode.EnableNoise), 0, false),
+                AudioSoundOperation.PlayNote => new SoundEffectNoteShape(5),
                 _ => throw new InvalidDataException(
                     $"SPC sound program '{program.Id}' uses unknown operation '{instruction.Operation}'."),
             };
@@ -107,6 +130,7 @@ internal static class SpcSoundEffectProgramCodec
                 throw new InvalidDataException(
                     $"SPC sound program '{program.Id}' operation '{instruction.Operation}' has no argument list.");
             }
+            int argumentCount = shape.ArgumentCount;
             if (instruction.Arguments.Count != argumentCount)
             {
                 throw new InvalidDataException(
@@ -118,22 +142,24 @@ internal static class SpcSoundEffectProgramCodec
                 throw new InvalidDataException(
                     $"SPC sound program '{program.Id}' contains instructions after its terminal operation.");
             }
-            if (instruction.Operation == AudioSoundInstructionOperations.PlayNote)
+            switch (shape)
             {
-                if (Enum.IsDefined((SpcSoundEffectOpcode)instruction.Arguments[0]))
-                {
+                case SoundEffectOpcodeShape command:
+                    bytes.Add(unchecked((byte)command.Opcode));
+                    break;
+                case SoundEffectNoteShape when opcodes.ContainsKey(instruction.Arguments[0]):
                     throw new InvalidDataException(
                         $"SPC sound program '{program.Id}' playNote instrument ${instruction.Arguments[0]:X2} " +
                         "is reserved by the instruction language.");
-                }
-                bytes.Add(instruction.Arguments[0]);
+                case SoundEffectNoteShape:
+                    break;
+                default:
+                    throw new InvalidOperationException($"Undefined sound-effect instruction shape {shape}.");
             }
-            else
-                bytes.Add(unchecked((byte)opcode));
-            int firstArgument = instruction.Operation == AudioSoundInstructionOperations.PlayNote ? 1 : 0;
-            for (int argument = firstArgument; argument < instruction.Arguments.Count; argument++)
-                bytes.Add(instruction.Arguments[argument]);
-            terminated = terminal;
+            // A command's arguments follow its opcode; a note's first argument is its instrument.
+            foreach (byte argument in instruction.Arguments)
+                bytes.Add(argument);
+            terminated = shape.Terminal;
         }
         if (!terminated)
             throw new InvalidDataException($"SPC sound program '{program.Id}' has no terminal operation.");
@@ -148,7 +174,7 @@ internal static class SpcSoundEffectProgramCodec
 
     /// <summary>Reads a command's fixed number of arguments from uploaded APU memory.</summary>
     private static AudioSoundInstructionMetadata Read(
-        string operation,
+        AudioSoundOperation operation,
         int count,
         ReadOnlySpan<byte> ram,
         ReadOnlySpan<bool> written,

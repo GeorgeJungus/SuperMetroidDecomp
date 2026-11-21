@@ -1,34 +1,47 @@
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.Core.Compatibility;
 using SuperMetroid.Core;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Frontend.Ending.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.AssetExtraction.Frontend.Ending.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Frontend.Ending;
 
 /// <summary>
 /// Converts the retail credits row program into bounded, editable UTF-8 content.
 /// </summary>
-[CpuBusBoundary("codec: ROM credits row program and tilemap rows → credits presentation text")]
+[EncodingOwner("cartridge credits instruction words")]
 public static class CreditsPresentationExtractor
 {
+    /// <summary>The bank-$8B instruction word naming each credits row command.</summary>
+    private static readonly Dictionary<int, CreditsInstruction> instructions = new()
+    {
+        [0x9a17] = CreditsInstruction.SetTimer,
+        [0x9a0d] = CreditsInstruction.DecrementTimerAndGoto,
+        [0xf6fe] = CreditsInstruction.EndCredits,
+        [0x99fe] = CreditsInstruction.Delete,
+    };
+
     /// <summary>Interprets the bounded native credits row program, verifies authored blank-row spacing and glyph coverage, and serializes editable UTF-8 line content.</summary>
     /// <param name="bus">Supported-cartridge address space containing the compressed credits tilemap and row instruction program.</param>
     /// <returns>UTF-8 JSON bytes for the versioned credits presentation document.</returns>
     public static byte[] Extract(ISnesAddressSpace bus)
     {
         ushort[][] nativeRows = ReadNativeRows(bus);
-        var lines = new CreditsLineDocument[CreditsPresentationDefinitions.Lines.Count];
+        var lines = new CreditsLineDocument[CreditsRoles.Lines.Count];
         int row = 0;
         for (int index = 0; index < lines.Length; index++)
         {
-            CreditsLineDefinition definition = CreditsPresentationDefinitions.Lines[index];
-            RequireBlankRows(nativeRows, row, definition.BlankRowsBefore, definition.Id);
-            row += definition.BlankRowsBefore;
-            lines[index] = DecodeLine(nativeRows, ref row, definition);
+            CreditsLineDefinition definition = CreditsRoles.Lines[index];
+            int blankRows = CreditsPresentation.RowsOf(definition.SpaceBefore);
+            RequireBlankRows(nativeRows, row, blankRows, definition.Role);
+            row += blankRows;
+            lines[index] = DecodeLine(nativeRows, ref row, definition, definition.Role);
         }
-        RequireBlankRows(nativeRows, row, CreditsPresentationDefinitions.TrailingBlankRows,
-            "trailing credits gap");
-        row += CreditsPresentationDefinitions.TrailingBlankRows;
+        int trailingRows = CreditsPresentation.RowsOf(CreditsRollDefinitions.TrailingSpace);
+        RequireBlankRows(nativeRows, row, trailingRows, "trailing credits gap");
+        row += trailingRows;
         if (row != nativeRows.Length)
             throw new InvalidDataException($"Credits decoding consumed {row} of {nativeRows.Length} rows.");
 
@@ -42,25 +55,25 @@ public static class CreditsPresentationExtractor
     }
 
     /// <summary>Interprets bank 8C row instructions into bounded 32-word tilemap rows.</summary>
-    internal static ushort[][] ReadNativeRows(ISnesAddressSpace bus)
+    private static ushort[][] ReadNativeRows(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        byte[] source = RomDataReader.Decompress(CartridgeImportSource.Require(bus), CreditsPresentationDefinitions.Native.Tilemap);
-        if (source.Length < CreditsPresentationDefinitions.Native.TilemapBytes)
+        byte[] source = RomDataReader.Decompress(bus, EndingSourceDefinitions.Credits.Tilemap);
+        if (source.Length < EndingSourceDefinitions.Credits.TilemapBytes)
         {
             throw new InvalidDataException(
                 $"Credits tilemap expanded to ${source.Length:X}, expected at least $2000.");
         }
 
-        var rows = new List<ushort[]>(CreditsPresentationDefinitions.ExpectedCompiledRows);
-        ushort pointer = CreditsPresentationDefinitions.Native.InitialInstruction;
-        NativeCountdown timer = NativeCountdown.Start(0);
-        for (int operation = 0; operation < CreditsPresentationDefinitions.Native.MaximumOperations; operation++)
+        var rows = new List<ushort[]>(CreditsPresentationDefinitions.RowCount);
+        int pointer = EndingSourceDefinitions.Credits.InitialInstruction;
+        WrappingCountdown timer = WrappingCountdown.Start(0);
+        for (int operation = 0; operation < EndingSourceDefinitions.Credits.MaximumOperations; operation++)
         {
-            ushort instruction = ReadWord(bus, pointer);
-            if ((instruction & CreditsPresentationDefinitions.Native.CommandBit) == 0)
+            int instruction = ReadWord(bus, pointer);
+            if ((instruction & EndingSourceDefinitions.Credits.CommandBit) == 0)
             {
-                ushort offset = ReadWord(bus, Add(pointer, 2));
+                int offset = ReadWord(bus, Add(pointer, 2));
                 if (offset % (CreditsPresentationDefinitions.TilemapWidth * sizeof(ushort)) != 0 ||
                     offset + CreditsPresentationDefinitions.TilemapWidth * sizeof(ushort) > source.Length)
                 {
@@ -71,15 +84,14 @@ public static class CreditsPresentationExtractor
                 for (int column = 0; column < row.Length; column++)
                 {
                     int byteIndex = offset + column * 2;
-                    row[column] = unchecked(SnesLittleEndian.Word(source[byteIndex], source[byteIndex + 1]));
+                    row[column] = unchecked(LittleEndianBytes.Word(source[byteIndex], source[byteIndex + 1]));
                 }
                 rows.Add(row);
                 pointer = Add(pointer, 4);
                 continue;
             }
 
-            var command = (CreditsInstruction)instruction;
-            if (!Enum.IsDefined(command))
+            if (!instructions.TryGetValue(instruction, out CreditsInstruction command))
             {
                 throw new InvalidDataException(
                     $"Native credits instruction $8B:{instruction:X4} at " +
@@ -88,7 +100,7 @@ public static class CreditsPresentationExtractor
             switch (command)
             {
                 case CreditsInstruction.SetTimer:
-                    timer = NativeCountdown.FromRaw(ReadWord(bus, Add(pointer, 2)));
+                    timer = WrappingCountdown.Start(ReadWord(bus, Add(pointer, 2)));
                     pointer = Add(pointer, 4);
                     break;
                 case CreditsInstruction.DecrementTimerAndGoto:
@@ -97,11 +109,11 @@ public static class CreditsPresentationExtractor
                     break;
                 case CreditsInstruction.EndCredits:
                 case CreditsInstruction.Delete:
-                    if (rows.Count != CreditsPresentationDefinitions.ExpectedCompiledRows)
+                    if (rows.Count != CreditsPresentationDefinitions.RowCount)
                     {
                         throw new InvalidDataException(
                             $"Native credits produced {rows.Count} rows, expected " +
-                            $"{CreditsPresentationDefinitions.ExpectedCompiledRows}.");
+                            $"{CreditsPresentationDefinitions.RowCount}.");
                     }
                     return rows.ToArray();
                 default:
@@ -113,7 +125,7 @@ public static class CreditsPresentationExtractor
 
     /// <summary>Decodes one line's tile bounds, palette, and matching halves into editable text.</summary>
     private static CreditsLineDocument DecodeLine(
-        ushort[][] rows, ref int rowIndex, CreditsLineDefinition definition)
+        ushort[][] rows, ref int rowIndex, CreditsLineDefinition definition, string id)
     {
         ushort[] top = rows[rowIndex++];
         ushort[]? bottom = definition.Style == CreditsLineStyle.Large
@@ -122,42 +134,39 @@ public static class CreditsPresentationExtractor
         int first = Array.FindIndex(top, word => !IsBlank(word));
         int last = Array.FindLastIndex(top, word => !IsBlank(word));
         if (first < 0 || last < first)
-            throw new InvalidDataException($"Native credits line '{definition.Id}' is empty.");
+            throw new InvalidDataException($"Native credits line '{id}' is empty.");
 
         for (int column = 0; column < first; column++)
-            RequireBlankColumn(top, bottom, column, definition.Id);
+            RequireBlankColumn(top, bottom, column, id);
         for (int column = last + 1; column < CreditsPresentationDefinitions.TilemapWidth; column++)
-            RequireBlankColumn(top, bottom, column, definition.Id);
+            RequireBlankColumn(top, bottom, column, id);
 
-        int palette = top[first] >> CreditsPresentationDefinitions.PaletteShift &
-            CreditsPresentationDefinitions.MaximumPalette;
+        int palette = BackgroundTileWords.ToTile(top[first]).ColourVariant;
         var text = new char[last - first + 1];
         for (int column = first; column <= last; column++)
         {
-            ushort topWord = top[column];
-            if (!IsBlank(topWord) &&
-                ((topWord >> CreditsPresentationDefinitions.PaletteShift) &
-                    CreditsPresentationDefinitions.MaximumPalette) != palette)
+            BackgroundTile topTile = BackgroundTileWords.ToTile(top[column]);
+            if (!IsBlank(top[column]) && topTile.ColourVariant != palette)
             {
                 throw new InvalidDataException(
-                    $"Native credits line '{definition.Id}' mixes palettes.");
+                    $"Native credits line '{id}' mixes palettes.");
             }
-            char glyph = CreditsPresentationDefinitions.DecodeGlyph(topWord, definition.Style);
+            char glyph = CreditsGlyphs.DecodeGlyph(topTile, definition.Style);
             if (bottom is not null)
             {
-                char lower = CreditsPresentationDefinitions.DecodeGlyph(
-                    bottom[column], definition.Style, bottom: true);
+                char lower = CreditsGlyphs.DecodeGlyph(
+                    BackgroundTileWords.ToTile(bottom[column]), definition.Style, bottom: true);
                 if (lower != glyph)
                 {
                     throw new InvalidDataException(
-                        $"Native credits line '{definition.Id}' has mismatched glyph halves.");
+                        $"Native credits line '{id}' has mismatched glyph halves.");
                 }
             }
             text[column - first] = glyph;
         }
         return new CreditsLineDocument
         {
-            Id = definition.Id,
+            Id = id,
             Text = new string(text),
             Column = first,
             Palette = palette,
@@ -188,17 +197,17 @@ public static class CreditsPresentationExtractor
         }
     }
 
-    /// <summary>Recognizes the credits blank tile while ignoring its palette attribute bits.</summary>
-    private static bool IsBlank(ushort word) =>
-        new SnesBgTilemapWord(word).CharacterIndex == CreditsPresentationDefinitions.BlankWord;
+    /// <summary>Recognizes the credits blank tile while ignoring its colour variant, priority and mirroring.</summary>
+    private static bool IsBlank(int word) =>
+        BackgroundTileWords.ToTile(word).Tile == CreditsPresentationDefinitions.BlankTile.Tile;
 
     /// <summary>Reads one instruction word from the credits program's native bank.</summary>
-    private static ushort ReadWord(ISnesAddressSpace bus, ushort pointer) =>
+    private static ushort ReadWord(ISnesAddressSpace bus, int pointer) =>
         RomDataReader.ReadWordFixedBank(
-            CartridgeImportSource.Require(bus),
-            new SnesAddress(CreditsPresentationDefinitions.Native.InstructionBank, pointer));
+            bus,
+            SnesAddress.InBank(EndingSourceDefinitions.Credits.InstructionBank, pointer));
 
     /// <summary>Advances a bank-local credits instruction pointer with native 16-bit wrapping.</summary>
-    private static ushort Add(ushort pointer, int bytes) =>
+    private static int Add(int pointer, int bytes) =>
         unchecked((ushort)(pointer + bytes));
 }

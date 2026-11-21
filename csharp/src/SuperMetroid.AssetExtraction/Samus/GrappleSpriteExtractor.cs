@@ -1,11 +1,12 @@
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Samus.Artwork;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.Core;
 
 namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>Extracts attribute words, not the adjacent instruction timers or control flow.</summary>
-[CpuBusBoundary("codec: ROM Grapple OBJ attribute words → Grapple sprite attributes")]
 public static class GrappleSpriteExtractor
 {
     /// <summary>Decodes the endpoint OBJ attributes and four rope-animation attribute words into editable tile, palette, priority, and flip selections.</summary>
@@ -17,20 +18,31 @@ public static class GrappleSpriteExtractor
     {
         GrappleSpriteStyle Read(int address)
         {
-            var attributes = new SnesObjAttributeWord(RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), address));
+            var attributes = new SnesObjAttributeWord(RomDataReader.ReadWordFixedBank(bus, address));
             return new()
             {
                 TileColumn = attributes.TileNumber % ProjectileSpriteDefinitions.TileColumns,
                 TileRow = attributes.TileNumber / ProjectileSpriteDefinitions.TileColumns,
-                Palette = attributes.PaletteIndex, Priority = attributes.Priority,
+                Palette = attributes.PaletteIndex, Depth = attributes.Depth,
                 FlipX = attributes.FlipHorizontally, FlipY = attributes.FlipVertically,
             };
         }
-        return GrappleSpriteCatalog.Write(new()
+        return InstalledGrappleSprites.Write(new()
         {
             Version = GrappleSpriteDefinitions.Version,
-            Endpoint = Read(GrappleSpriteDefinitions.EndpointAttributeAddress),
-            Segments = GrappleSpriteDefinitions.SegmentAttributeAddresses.Select(Read).ToArray(),
+            Endpoint = Read(SamusSourceDefinitions.GrappleEndpointAttributes.Value),
+            // The rope's timed records hold its pictures' appearances in the order its animation shows them.
+            Segments = GrappleSheetDefinitions.RopePattern.Select((picture, frame) => KeyValuePair.Create(picture.ToString(),
+                Read(SegmentAttributeAddress(frame)))).ToDictionary(StringComparer.Ordinal),
         });
     }
+
+    /// <summary>
+    /// The cartridge address of rope frame <paramref name="frame"/>'s attribute word, past the duration word of its timed
+    /// record.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException">The rope has no such frame.</exception>
+    private static int SegmentAttributeAddress(int frame) =>
+        SamusSourceDefinitions.GrappleSegmentAttributes.Value
+        + Ensure.BetweenInclusive(0, GrappleSpriteDefinitions.SegmentFrameCount - 1, frame) * SamusSourceDefinitions.GrappleSegmentRecordBytes;
 }

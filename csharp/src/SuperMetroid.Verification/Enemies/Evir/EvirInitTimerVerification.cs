@@ -1,8 +1,11 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Enemies.Evir;
+using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Runtime;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Hud;
+using SuperMetroid.Core.Enemies.Drawing;
 namespace SuperMetroid.Verification.Enemies.Evir;
 
 using SuperMetroid.Verification.Harness;
@@ -15,32 +18,37 @@ internal static class EvirInitTimerVerification
     internal static void VerifyEvirInitTimer()
     {
         var runtime = CreateRetailRuntimeFixture();
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.EastSandHall);
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.EastSandHall);
 
         int checkedBodies = 0;
-        foreach (RoomEnemySlot slot in runtime.Enemies.SlotTable.Slots)
+        foreach (RoomEnemyPlace place in runtime.Enemies.Places.InUpdateOrder)
         {
-            if (slot.EnemyDefinitionPointer != EnemyDefinitionId.Evir || slot.Spawn.Population.Parameter1 != 0)
+            if (place.Occupant?.DefinitionId != EnemyDefinitionId.Evir || place.HeldOccupant().SpawnSettings<EvirSpawnSettings>().Part == EvirBodyPart.Arms)
                 continue;
-            int speedOffset = (byte)slot.Spawn.Population.Parameter2 * 8;
+            // The game stores the body's speed eight bytes per linear-speed row, at the row its settings encode.
+            int speedOffset = (SuperMetroid.AssetExtraction.Enemies.EnemySpawnSettingsCodec.Encode(place.HeldOccupant().Spawn.SpawnSettings).Parameter2 & 0xff) * 8;
             int relative = 0x0fb7 + speedOffset - 0x0f78;
-            RoomEnemySlot aliased = runtime.Enemies.SlotTable.Slots[relative / 0x40];
+            RoomEnemyPlace aliased = runtime.Enemies.Places.InUpdateOrder[relative / 0x40];
             int byteOffset = relative % 0x40;
             ushort word = byteOffset switch
             {
-                0x1f => checked((ushort)aliased.PaletteIndex),
-                0x3f => checked((ushort)aliased.Spawn.Population.Parameter2),
+                // The row holding the aliased enemy's colours, read as the native palette word that row is stored as.
+                0x1f => NativeSpriteGraphicsWords.PaletteBits(aliased.PaletteRowIn(runtime.Enemies)),
+                // The aliased enemy's second population parameter word, as its settings encode it (an empty entry is zero).
+                0x3f => aliased.Occupant is null ? (ushort)0 : checked((ushort)SuperMetroid.AssetExtraction.Enemies.EnemySpawnSettingsCodec.Encode(
+                    aliased.HeldOccupant().Spawn.SpawnSettings).Parameter2),
                 _ => throw new InvalidOperationException($"Unexpected aliased Evir byte +{byteOffset:X2}."),
             };
-            AssertEqual((ushort)((SnesLittleEndian.HighByte(word)) >> 1), (runtime.Enemies.EvirStates[slot.SlotIndex] ?? throw new InvalidOperationException("Verification requires runtime.Enemies.EvirStates[slot.SlotIndex].")).MovementTimer.RawValue,
-                $"Evir body in slot {slot.SlotIndex} takes its first half-cycle from aliased enemy RAM");
+            // The aliased half-cycle runs out on the step below zero, which the port holds as its true duration (#2281).
+            AssertEqual((LittleEndianBytes.HighByte(word) >> 1) + 1, (runtime.Enemies.EvirStates[place.Ordinal] ?? throw new InvalidOperationException("Verification requires runtime.Enemies.EvirStates[place.Ordinal].")).MovementTimer.UpdatesLeft,
+                $"Evir body in slot {place.Ordinal} takes its first half-cycle from aliased enemy RAM");
             checkedBodies++;
         }
         AssertEqual(3, checkedBodies, "room $D4C2 has three Evir bodies");
-        AssertEqual((ushort)1, (runtime.Enemies.EvirStates[3] ?? throw new InvalidOperationException("Verification requires runtime.Enemies.EvirStates[3].")).MovementTimer.RawValue,
+        AssertEqual(1 + 1, (runtime.Enemies.EvirStates[3] ?? throw new InvalidOperationException("Verification requires runtime.Enemies.EvirStates[3].")).MovementTimer.UpdatesLeft,
             "the speed-12 body reads slot 2's palette high byte (2) halved");
         Console.WriteLine("Evir init timer: $A8:8811's Y-indexed read takes absolute enemy RAM.");
     }

@@ -1,43 +1,38 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 namespace SuperMetroid.Core.Enemies.Hibashi;
 
 /// <summary>
-/// The state of one Hibashi part. Every shipped pillar uses two consecutive records: part zero owns art and timing,
-/// while the nonzero part is the invisible collision body manipulated by part zero. Every value here is one the
-/// cartridge keeps in the enemy's common record (its variables and population parameters), so it is emptied with
-/// that record when the part is killed (<see cref="ClearWithRecord"/>).
+/// The state of a Hibashi's visible flame, which holds the pillar's pictures and timing and moves and sizes the invisible
+/// collision part listed right after it (<see cref="HibashiCollisionPartState"/>).
 /// </summary>
 public sealed class HibashiEnemyState
 {
-    /// <summary>Where the typed animation (#641) resumes.</summary>
-    internal AnimationProgramCursor<HibashiProgram> Program { get; set; }
-
-    /// <summary>The graphics part's behaviour, initialized to inactive; collision parts do not dispatch it, and none once a kill has emptied the record.</summary>
-    public HibashiEnemyFunction? Function { get; internal set; }
-
-    /// <summary>Countdown decremented once per inactive AI update; zero wraps to $FFFF and erupts immediately, while a nonnegative reset N waits N+1 updates.</summary>
-    public NativeCountdown InactiveTimer { get; internal set; }
-
-    /// <summary>Animation-to-AI handshake: cleared when an eruption starts, set by the finishing cue after the hitbox is disabled, and awaited by active AI.</summary>
-    public bool ActivityFinished { get; internal set; }
-
-    /// <summary>The graphics part's room Y captured at initialization; only Y is meaningful. Activity frames place the collision part relative to it and the finishing cue restores the art owner to it.</summary>
-    public Position16<RoomPixels> SpawnHeight { get; internal set; }
-
-    /// <summary>The inactive countdown's restart value, population parameter one.</summary>
-    public NativeCountdown InactiveTimerReset { get; internal set; }
-
-    /// <summary>Whether this is the collision part (population parameter two nonzero) rather than the graphics part.</summary>
-    public bool IsCollisionPart { get; internal set; }
-
-    /// <summary>Empties every value, when a kill empties the part's common record.</summary>
-    internal void ClearWithRecord()
+    /// <summary>Starts the flame in <paramref name="action"/>, moving and sizing <paramref name="hitbox"/>.</summary>
+    internal HibashiEnemyState(HibashiAction action, RoomEnemyPlace hitbox)
     {
-        Function = null;
-        InactiveTimer = NativeCountdown.Start(0);
-        ActivityFinished = false;
-        SpawnHeight = Position16<RoomPixels>.Zero;
-        InactiveTimerReset = NativeCountdown.Start(0);
-        IsCollisionPart = false;
+        Action = action;
+        Hitbox = Ensure.NotNull(hitbox);
     }
+
+    /// <summary>
+    /// The place of the hitbox part the flame found as it was placed: every room that has the geyser lists one right after
+    /// it.
+    /// </summary>
+    internal RoomEnemyPlace Hitbox { get; }
+
+    /// <summary>The animation the enemy plays and where it stands in it (#1600).</summary>
+    internal AnimationPlayback<HibashiSegment> Playback { get; set; }
+
+    /// <summary>The flame's behaviour, initialized to inactive.</summary>
+    public HibashiAction Action { get; internal set; }
+
+    /// <summary>
+    /// The inactive updates left before the next eruption, the one it erupts on included (#2340): a new flame starts at its
+    /// first wait (<see cref="HibashiDefinitions.FirstWait"/>), and each eruption restarts the wait at its placement's
+    /// inactive time and the update it runs out on (<see cref="EnemyWaitDefinitions.RunOutUpdate"/>, #2340).
+    /// </summary>
+    public UpdateCountdown InactiveTimer { get; internal set; } = UpdateCountdown.Ended();
+
+    /// <summary>The flame's room Y where it was placed. The eruption's steps raise the collision part from it and its last cue returns the flame to it.</summary>
+    public int SpawnY { get; internal set; }
 }

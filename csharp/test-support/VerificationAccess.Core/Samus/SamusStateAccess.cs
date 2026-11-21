@@ -1,9 +1,10 @@
 using SuperMetroid.Core.Input;
+using SuperMetroid.AssetExtraction.Samus;
 namespace SuperMetroid.Core.Samus;
 
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus.Poses;
-using SuperMetroid.Core.World;
+using SuperMetroid.Core.Samus.Projectiles;
 
 /// <summary>Verification access to <see cref="SamusState"/> members production does not use.</summary>
 internal static class SamusStateAccess
@@ -22,40 +23,40 @@ internal static class SamusStateAccess
         /// Compatibility name for the `$13/$14` Fire subset. Keeping this narrow wrapper makes
         /// existing focused tests readable while all input-table exits share one native handler.
         /// </summary>
-        internal bool TryApplySpinToNormalJumpFireTransition(
+        internal void ApplySpinToNormalJumpFireTransition(
             RoomLevelData level,
             SamusPoseId targetPose,
-            int nmiFrameCounter,
-            SnesButton controllerNewInput,
-            RoomPlmSystem? plms = null)
+            int frameCounter,
+            GameplayAction controllerNewInput,
+            ISamusRoomObjects? roomObjects = null)
         {
             if (targetPose is not (SamusPoseId.NormalJumpGunExtendedRightPose or SamusPoseId.NormalJumpGunExtendedLeftPose))
             {
                 throw new InvalidOperationException(
-                    $"Spin-fire compatibility route requires pose $13/$14, not ${(int)targetPose:X2}.");
+                    $"Spin-fire compatibility route requires pose $13/$14, not ${(int)SamusPoseNumbers.Number(targetPose):X2}.");
             }
-            return SamusAerialPoseTransitions.TryApplySpinOrWallJumpToNormalJumpTransition(self, 
+            SamusAerialPoseTransitions.ApplySpinOrWallJumpToNormalJumpTransition(self, 
 
                 level,
                 targetPose,
-                nmiFrameCounter,
+                frameCounter,
                 controllerNewInput,
-                plms);
+                roomObjects ?? SamusRoomObjectFixtures.Uninstalled);
         }
 
         /// <summary>
         /// Convenience debugger/test entry that performs both native phases: publishing the
         /// bank-$A0 timer-eight overlap direction, then consuming it through $90:DF99 and
         /// special command three $91:EE80. Live runtime code calls those phases on either
-        /// side of movement through <see cref="SamusPoseMetadata.PublishBombJumpDirection(SamusState, byte)"/> and
+        /// side of movement through <see cref="SamusPoseMetadata.PublishBombJumpDirection(SamusState, SamusBombJumpDirection)"/> and
         /// <see cref="SamusPoseMetadata.TrySetupPublishedBombJump"/>.
         /// </summary>
-        internal void RequestMorphedBombJump(byte direction)
+        internal void RequestMorphedBombJump(SamusBombJumpDirection direction)
         {
             if (!SamusPoseMetadata.IsStableBallPose(self.Pose))
             {
                 throw new InvalidOperationException(
-                    $"The morphed bomb-jump fixture requires a stable ball pose, not ${(int)self.Pose:X2}.");
+                    $"The morphed bomb-jump fixture requires a stable ball pose, not ${(int)SamusPoseNumbers.Number(self.Pose):X2}.");
             }
 
             SamusPoseMetadata.PublishBombJumpDirection(self, direction);

@@ -1,4 +1,5 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Core.Rooms.LevelData;
 using static SuperMetroid.Verification.Enemies.EnemyDropsVerification;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
 using SuperMetroid.Core.Enemies;
@@ -7,6 +8,7 @@ using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
+using SuperMetroid.AssetExtraction.Samus;
 namespace SuperMetroid.Verification.Samus.Movement;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Progression;
@@ -22,54 +24,53 @@ internal static class MockballBoostContactVerification
         // publication on the following frame, as the native alpha/beta ordering does.
         foreach (SamusPoseId pose in new[] { SamusPoseId.MorphBallMovingRightPose, SamusPoseId.SpringBallMovingRightPose })
         {
-            var samus = new SamusState
+            var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
             {
                 Pose = pose, Position = FixedPosition<RoomPixels>.FromWhole(new(64, 57)),
                 EquippedItems = (SamusEquipmentFlags.SpeedBooster | SamusEquipmentFlags.MorphBall),
             };
             var fixture = CreateEnemyDropFixture(samus, [1]);
             SamusPoseMetadata.RefreshCollisionRadii(samus);
-            ushort[] blocks = new ushort[32 * 8];
-            for (int x = 0; x < 32; x++) blocks[4 * 32 + x] = 0x8000;
-            var floor = CreateRoom(new(32, 8), blocks, new byte[blocks.Length]);
+            RoomTerrainBlock[] blocks = new RoomTerrainBlock[32 * 8];
+            for (int x = 0; x < 32; x++) blocks[4 * 32 + x] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.SolidBlock);
+            var floor = CreateRoom(new(32, 8), blocks, new RoomBlockBehavior[blocks.Length]);
             var speed = samus.HorizontalSpeed;
             speed.HasRunningMomentum = true;
             speed.ExtraRunSpeed = speed.ExtraRunSpeed.WithWhole(7);
-            speed.SpeedBoostCounter = new SamusSpeedBoostCounter(0x0401);
-            var enemy = fixture.System.SlotTable.Slots[0];
-            enemy.Bind((EnemyDefinitionId)0x9000, enemy.Definition);
-            enemy.Bind(enemy.EnemyDefinitionPointer, default(RoomEnemyDefinition) with
+            speed.SpeedBoostCounter = new SamusSpeedBoostCounter(4, 1);
+            var enemy = fixture.System.Places.InUpdateOrder[0];
+            enemy.Bind(EnemyPlaceFixtures.StandIn, enemy.KeptDefinition);
+            enemy.Bind(enemy.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank with
             {
-                Bank = 0xa3, TouchAiPointer = EnemyAiCodePointers.BankA0.NormalEnemyTouch,
-                VulnerabilityPointer = EnemyVulnerabilityDefinitions.DefaultPointer,
+                Touch = EnemyReaction.OrdinaryTouch,
             });
             enemy.Radius = new(8, 8);
-            enemy.Frame = EnemyFrameId.SkulteraSwimLeft0; // Contact admits only an enemy showing a frame.
+            enemy.Frame = EnemyFrameId.SkulteraSwimmingLeftTailStraight; // Contact admits only an enemy showing a frame.
             for (int frame = 0; frame < 3; frame++)
             {
-                speed.ContactDamageIndex = SamusContactDamageIndex.None; // Runtime beta clears before movement.
-                SamusMorphBallMovement.StepGrounded(floor, samus, (ushort)frame);
+                speed.BodyAttack = SamusBodyAttack.None; // Runtime beta clears before movement.
+                SamusMorphBallMovement.StepGrounded(floor, samus, (ushort)frame, roomObjects: SamusRoomObjectFixtures.Uninstalled);
                 enemy.Position = enemy.Position.WithWhole(samus.Position.Whole);
                 enemy.Health = 1000;
-                samus.InvincibilityTimer = NativeCountdown.Start(1); // Non-attacking control cannot hurt Samus.
+                samus.InvincibilityTimer = WrappingCountdown.Start(1); // Non-attacking control cannot hurt Samus.
                 fixture.System.ProcessingWindow.DetermineWhichEnemiesToProcess(Position16<RoomPixels>.Zero);
-                fixture.System.Collision.ResolveOrdinarySamusContact(samus, 0, floor);
-                AssertEqual(500, enemy.Health, $"pose {(int)pose:X2} mockball frame {frame} inflicts native 500 boost damage");
-                AssertEqual(SamusContactDamageIndex.SpeedBooster, speed.ContactDamageIndex, "moving ball republishes Speed Booster contact attack");
+                fixture.System.Collision.ResolveOrdinarySamusContact(samus, RoomEnemyFrameFixtures.StandalonePseudoScrew(), 0, floor, enemy.HeldOccupant(), Position16<RoomPixels>.Zero);
+                AssertEqual(500, enemy.Health, $"pose {(int)SamusPoseNumbers.Number(pose):X2} mockball frame {frame} inflicts native 500 boost damage");
+                AssertEqual(SamusBodyAttack.SpeedBooster, speed.BodyAttack, "moving ball republishes Speed Booster contact attack");
                 AssertEqual(7, speed.ExtraRunSpeed.Whole, "moving ball retains boost momentum");
             }
-            speed.SpeedBoostCounter = new SamusSpeedBoostCounter(0x0301);
-            speed.ContactDamageIndex = SamusContactDamageIndex.None;
-            SamusMorphBallMovement.StepGrounded(floor, samus, 4);
-            AssertEqual(SamusContactDamageIndex.None, speed.ContactDamageIndex, "sub-threshold boost does not grant a ball contact attack");
-            speed.SpeedBoostCounter = new SamusSpeedBoostCounter(0x0401);
-            speed.ContactDamageIndex = SamusContactDamageIndex.None;
+            speed.SpeedBoostCounter = new SamusSpeedBoostCounter(3, 1);
+            speed.BodyAttack = SamusBodyAttack.None;
+            SamusMorphBallMovement.StepGrounded(floor, samus, 4, roomObjects: SamusRoomObjectFixtures.Uninstalled);
+            AssertEqual(SamusBodyAttack.None, speed.BodyAttack, "sub-threshold boost does not grant a ball contact attack");
+            speed.SpeedBoostCounter = new SamusSpeedBoostCounter(4, 1);
+            speed.BodyAttack = SamusBodyAttack.None;
             samus.Pose = pose == SamusPoseId.MorphBallMovingRightPose
                 ? SamusPoseId.MorphBallGroundRightPose : SamusPoseId.SpringBallGroundRightPose;
             speed.AccelerationMode = SamusAccelerationMode.Accelerating;
-            SamusMorphBallMovement.StepGrounded(floor, samus, 5);
-            AssertEqual(SamusContactDamageIndex.None, speed.ContactDamageIndex, "stationary ball does not run the moving-ball boost publication");
-            AssertEqual(0, speed.SpeedBoostCounter.RawValue, "stopping retains native boost cancellation");
+            SamusMorphBallMovement.StepGrounded(floor, samus, 5, roomObjects: SamusRoomObjectFixtures.Uninstalled);
+            AssertEqual(SamusBodyAttack.None, speed.BodyAttack, "stationary ball does not run the moving-ball boost publication");
+            AssertEqual(new SamusSpeedBoostCounter(0, 0), speed.SpeedBoostCounter, "stopping retains native boost cancellation");
         }
         Console.WriteLine("Mockball boost: moving Morph/Spring Ball republishes contact damage for consecutive frames, deals 500 damage, and respects boost threshold and stopping.");
     }

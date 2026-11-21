@@ -1,9 +1,9 @@
-﻿using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Chozo.Artwork;
+using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Rooms.RoomObjects;
 using SuperMetroid.Core.Rooms.Scrolling;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Enemies.Artwork;
@@ -11,283 +11,182 @@ using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Enemies.Chozo;
 
-/// <summary>The Chozo statue species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>The Chozo statue species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class ChozoStatueBehavior : IEnemySpecies, IEnemyEntityFactory
+internal sealed class ChozoStatueBehavior : IEnemySpecies, IEnemySpawnFactory<ChozoStatueSpawnSettings>
 {
     /// <inheritdoc/>
-    public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [.. ChozoStatuePartDefinitions.Parts.Keys];
+    public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Chozo];
 
     /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new ChozoStatueEntity(this, slot, common);
+    public EnemyOccupant Create(RoomEnemyOccupant occupant, ChozoStatueSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) => EnemyOccupant.Running(new ChozoStatueEntity(this, occupant, place, common, settings));
 
-    /// <summary>Supplies installed palette art, room events, scroll grid and Samus-control service.</summary>
+    /// <summary>Supplies room events, scroll grid and Samus-control service.</summary>
     private readonly EnemyRoomBinding _room;
     /// <summary>Clips walking-statue movement before the carried Samus position is written.</summary>
     private readonly EnemyTerrain _terrain;
     /// <summary>Allocates the Wrecked Ship statue's spike-footstep projectile.</summary>
     private readonly EnemyProjectileEngine _projectiles;
-    /// <summary>Queues library-two footstep and walking sounds from native instructions.</summary>
+    /// <summary>Queues enemy-library footstep and walking sounds from cues.</summary>
     private readonly EnemyAudioQueue _audio;
-    /// <summary>Exposes native slot zero for the singleton statue's cross-slot writes.</summary>
-    private readonly EnemySlotTable _slotTable;
-    /// <summary>Receives tube-crack and statue palette changes in live CGRAM.</summary>
-    private readonly EnemyPresentation _presentation;
-    /// <summary>Receives statue-authored layer-three FX motion writes.</summary>
+    /// <summary>Receives statue-authored effect overlay motion writes.</summary>
     private readonly EnemyRoomFx _roomFx;
+    /// <summary>The enemy pass's events, among which the statue asks for its room objects as it decides on them.</summary>
+    private readonly EnemyPassEvents _passEvents;
 
-    /// <summary>Binds bank-$AA statue behavior to room, movement, palette, FX, sound and projectile owners.</summary>
-    internal ChozoStatueBehavior(EnemyRoomBinding room, EnemyTerrain terrain, EnemyProjectileEngine projectiles, EnemyAudioQueue audio, EnemySlotTable slotTable, EnemyPresentation presentation, EnemyRoomFx roomFx)
+    /// <summary>Binds statue behavior to room, movement, FX, sound and projectile owners.</summary>
+    internal ChozoStatueBehavior(EnemyRoomBinding room, EnemyTerrain terrain, EnemyProjectileEngine projectiles, EnemyAudioQueue audio, EnemyRoomFx roomFx,
+        EnemyPassEvents passEvents)
     {
+        _passEvents = passEvents;
         _room = room;
         _terrain = terrain;
         _projectiles = projectiles;
         _audio = audio;
-        _slotTable = slotTable;
-        _presentation = presentation;
         _roomFx = roomFx;
     }
 
-    /// <summary>Pending hardcoded and footstep PLM requests consumed by the shared allocator.</summary>
-    internal readonly List<ChozoStatuePlmRequest> ChozoStatuePlmRequests = new();
-
-    /// <summary>Consumes each published request once through the shared bank-$84 slot allocator.</summary>
-    internal void ApplyPendingChozoStatuePlms(RoomLevelData level, ChozoStatuePlms chozoStatuePlms)
+    /// <summary>Initializes either shipped statue.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal ChozoStatueState InitializeChozoStatue(ChozoStatueSpawnSettings chozoStatueSpawnSettings, RoomEnemyPlace statue)
     {
-        while (ChozoStatuePlmRequests.Count != 0)
-        {
-            chozoStatuePlms.TrySpawnChozoStatuePlm(level, ChozoStatuePlmRequests[0]);
-            ChozoStatuePlmRequests.RemoveAt(0);
-        }
+        ChozoStatueSite site = chozoStatueSpawnSettings.Site;
+
+        // The setup makes the statue solid to Samus and animates it, on screen or off.
+        statue.Contact = statue.Contact.With(EnemyContact.SolidToSamus);
+        statue.Processing = statue.Processing.With(EnemyProcessing.Animates | EnemyProcessing.OffScreen);
+        statue.Frame = EnemyFrameId.PointAtOrigin;
+        statue.AnimationClock.Restart();
+
+        // The statue shows its own colours, the shade of its site's statue, which no other enemy shows (#1512).
+        ChozoStatueSiteDefinition definition = Ensure.Listed(ChozoStatueSiteDefinitions.Sites, site);
+        statue.Shading = PictureShading.Shaded(definition.Shade);
+
+        var state = new ChozoStatueState { Site = site };
+        // The statue's hand carries what triggering it wakes: this statue, as its room lists it first (#2554).
+        var hand = new ChozoStatueHandTrigger(this, state);
+
+        state.Playback = new(ChozoStatueAnimations.StartingWith(definition.Idle), AnimationPlace.StartOfAnimation);
+        RequestChozoHand(definition.Hand, definition.HandBlock, hand);
+        foreach (RoomObjectSpawnRequest<ChozoStatueRoomObject> placed in definition.PlacedObjects)
+            RequestChozoObject(placed.RoomObject, placed.Block);
+        return state;
     }
-
-    /// <summary>Library-two sound queued as the statue grabs Samus.</summary>
-    private static readonly SoundEffectId ChozoGrabsSamusSound =
-        SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, EnemySoundEffectDefinitions.ChozoGrabsSamusSound);
-    /// <summary>Library-two sound queued by the walking statue's footsteps.</summary>
-    private static readonly SoundEffectId ChozoFootstepsSound =
-        SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, EnemySoundEffectDefinitions.ChozoFootstepsSound);
-
-    /// <summary>Last library-two sound requested by either walking sequence.</summary>
-    public SoundEffectId? LastChozoStatueSoundEffect { get; private set; }
-
-    /// <summary>Last value sent through native <c>CallSomeSamusCode(0/1)</c>.</summary>
-    public bool ChozoStatueSamusControlsEnabled { get; private set; } = true;
-
-    /// <summary>Whether the Lower Norfair statue has started lowering the acid in this room (instruction $AA:E429).</summary>
-    public bool ChozoStatueAcidLoweringStarted { get; private set; }
 
     /// <summary>
-    /// Ports the complete palette-only initializer at $AA:E716. The retail record begins
-    /// with property $0200, so it exists solely long enough to replace target palette rows
-    /// nine and ten; the scheduler removes it before any main-AI frame.
+    /// Wakes the statue <paramref name="statueState"/> describes once Samus triggers its hand: the statue's wait moves on
+    /// (<see cref="ChozoStatueState.TriggerHand"/>), Samus's controls are taken and the site's room changes are made.
+    /// Which touches the hand admits and the hand block's collision are the room object's.
     /// </summary>
-    internal void InitializeN00bTubeCracks()
+    /// <param name="statueState">The state of the statue whose hand was triggered.</param>
+    /// <returns>The room objects the trigger asks its room for, in the order it asks, which the room spawns at once.</returns>
+    internal IReadOnlyList<RoomObjectSpawnRequest<ChozoStatueRoomObject>> ActivateChozoStatueHandTrigger(ChozoStatueState statueState)
     {
-        (_room.Artwork?.ChozoAndTubeColors ?? throw new InvalidDataException(
-            "Tube crack colors require installed artwork.")).ApplyTubeCracks(_presentation.Cgram);
-    }
-
-    /// <summary>Ports $AA:E725-$E7A1 for both shipped parameter-two variants.</summary>
-    internal void InitializeChozoStatue(RoomEnemySlot statue)
-    {
-        int variant = statue.Spawn.Population.Parameter2;
-        if ((variant & 1) != 0 || variant > 2)
-        {
-            throw new InvalidDataException(
-                $"Chozo statue parameter two ${variant:X4} is outside its two-entry ROM table.");
-        }
-
-        // The original ORs $2000, $0800, and the otherwise unnamed high bit. Keep $8000 raw:
-        // no translated caller has proved a stable semantic name for that property yet.
-        statue.Properties = statue.Properties.With(
-            EnemyProperties.SolidToSamus |
-            EnemyProperties.ProcessInstructions |
-            EnemyProperties.ProcessOffScreen);
-        statue.Frame = EnemyFrameId.Empty;
-        statue.InstructionTimer = NativeCountdown.Start(1);
-        statue.Timer = NativeCountdown.Start(0);
-        statue.PaletteIndex = 0;
-
-        var state = new ChozoStatueState
-        {
-            PreInstruction = ChozoStatuePreInstruction.Idle,
-            IsWreckedShip = variant == 0,
-            HandTriggered = false,
-        };
-        statue.SetSpeciesState(state, state.ClearWithRecord);
-
-        // The native initializer writes enemy_data[0].layer regardless of cur_enemy_index.
-        // Every retail population places this singleton in slot zero, but preserve the alias
-        // explicitly so malformed/debug populations expose the same cross-slot behavior.
-        _slotTable.Slots[0].Layer = 0;
-
-        if (state.IsWreckedShip)
-        {
-            state.Program = AnimationProgramCursor<ChozoStatueProgram>.Start(ChozoStatueProgram.WreckedShipInitial);
-            ChozoStatueColors().ApplyWreckedShip(_presentation.Cgram);
-            PublishHardcodedChozoPlm(PlmHeaderId.WreckedShipChozoHand, ChozoStatuePlmRomData.WreckedShipHandBlock);
-            PublishHardcodedChozoPlm(PlmHeaderId.BlockSlopeAccessForWreckedShipChozo, ChozoStatuePlmRomData.WreckedShipSlopeAccessBlock);
-        }
-        else
-        {
-            state.Program = AnimationProgramCursor<ChozoStatueProgram>.Start(ChozoStatueProgram.LowerNorfairInitial);
-            ChozoStatueColors().ApplyLowerNorfair(_presentation.Cgram);
-            PublishHardcodedChozoPlm(PlmHeaderId.LowerNorfairChozoHand, ChozoStatuePlmRomData.LowerNorfairHandBlock);
-        }
-    }
-
-    /// <summary>Applies the installed Wrecked Ship or Lower Norfair statue palette to live CGRAM.</summary>
-    private ChozoAndTubeColorCatalog ChozoStatueColors() =>
-        _room.Artwork?.ChozoAndTubeColors ?? throw new InvalidDataException("Chozo statue colors require installed artwork.");
-
-    /// <summary>
-    /// Represents the exact enemy-slot side effect produced by the bank-$84 Chozo hand
-    /// trigger. Collision/pose/item admission remains the PLM owner's responsibility; once
-    /// admitted, both native trigger setups write parameter one and disable Samus controls.
-    /// </summary>
-    public void ActivateChozoStatueHandTrigger(RoomLevelData level, int? collisionBlockIndex = null)
-    {
-        Ensure.NotNull(level);
-        _room.EnsureLoaded();
-        RoomEnemySlot statue = _slotTable.Slots[0];
-        if (statue.EnemyDefinitionPointer != EnemyDefinitionId.Chozo)
-            throw new InvalidOperationException("Chozo hand trigger requires statue $F0FF in enemy slot zero.");
-
-        ChozoStatueState state = statue.RequireSpeciesState<ChozoStatueState>();
-        int triggerBlockX = state.IsWreckedShip ? ChozoStatuePlmRomData.WreckedShipHandBlock.X : ChozoStatuePlmRomData.LowerNorfairTriggerX;
-        int triggerBlockY = state.IsWreckedShip ? ChozoStatuePlmRomData.WreckedShipHandBlock.Y : ChozoStatuePlmRomData.LowerNorfairTriggerY;
-        int triggerBlockIndex = collisionBlockIndex ?? level.GetBlockIndex(new(unchecked((ushort)triggerBlockX), unchecked((ushort)triggerBlockY)));
-        RoomCollisionBlock triggerBlock = level.GetCollisionBlockByIndex(triggerBlockIndex);
-
-        // Both setup routines clear only the block-type nibble. The parallel BTS byte and
-        // visual block number survive until their subsequently spawned hardcoded PLM runs.
-        level.SetForegroundEntry(
-            triggerBlockIndex,
-            triggerBlock.PackedWord.VisualWord);
-        state.HandTriggered = true;
+        statueState.TriggerHand();
         DisableChozoStatueSamusControls();
-        if (!state.IsWreckedShip)
-        {
-            // Lower Norfair's $84:D18F trigger records event $0C before waking the actor.
-            _room.Services.Events.Set(EventNumber.LowerNorfairChozoLoweredAcid);
-            PublishHardcodedChozoPlm(
-                PlmHeaderId.CrumbleLowerNorfairChozoRoomPlug,
-                ChozoStatuePlmRomData.LowerNorfairHandBlock);
-        }
-        else
-        {
-            // $84:D620 performs two little-endian word stores before handing the statue to
-            // $E7AE: scroll bytes 7/8 become green and 13/14 become blue. PLM $D6F8 then
-            // queues the authored slope-access terrain transition in bank $84.
-            _room.Services.RoomScroll.Write(7, RoomScrollState.Green);
-            _room.Services.RoomScroll.Write(8, RoomScrollState.Green);
-            _room.Services.RoomScroll.Write(13, RoomScrollState.Blue);
-            _room.Services.RoomScroll.Write(14, RoomScrollState.Blue);
-            PublishHardcodedChozoPlm(
-                PlmHeaderId.ClearSlopeAccessForWreckedShipChozo,
-                ChozoStatuePlmRomData.WreckedShipSlopeAccessBlock);
-        }
+        return Ensure.Listed(HandWakings, statueState.Site)();
     }
 
-    /// <summary>Dispatches statue phases, including boss-gated movement and authored scene transitions.</summary>
-    private void RunChozoStatueMain(RoomEnemySlot statue, ChozoStatueState state)
-    {
-        switch (state.PreInstruction)
+    /// <summary>What each site's hand trigger does to its room, returning the room objects it asks for in order.</summary>
+    private IReadOnlyDictionary<ChozoStatueSite, Func<IReadOnlyList<RoomObjectSpawnRequest<ChozoStatueRoomObject>>>> HandWakings => field ??=
+        new Dictionary<ChozoStatueSite, Func<IReadOnlyList<RoomObjectSpawnRequest<ChozoStatueRoomObject>>>>
         {
-            case ChozoStatuePreInstruction.Idle:
-            case ChozoStatuePreInstruction.Cleared:
-            case ChozoStatuePreInstruction.Walking:
-                return;
+            [ChozoStatueSite.LowerNorfair] = WakeLowerNorfairStatue,
+            [ChozoStatueSite.WreckedShip] = WakeWreckedShipStatue,
+        };
 
-            case ChozoStatuePreInstruction.WaitForLowerNorfairHandTrigger:
-                if (state.HandTriggered)
-                {
-                    state.Program = AnimationProgramCursor<ChozoStatueProgram>.Start(ChozoStatueProgram.LowerNorfairActivated);
-                    statue.InstructionTimer = NativeCountdown.Start(1);
-                }
-                return;
-
-            case ChozoStatuePreInstruction.WaitForWreckedShipHandTrigger:
-                if (_room.Services.Bosses.IsDefeated(BossBits.AreaBoss) && state.HandTriggered)
-                {
-                    state.Program = AnimationProgramCursor<ChozoStatueProgram>.Start(ChozoStatueProgram.WreckedShipActivated);
-                    statue.InstructionTimer = NativeCountdown.Start(1);
-                }
-                return;
-
-            default:
-                throw new InvalidDataException(
-                    $"Chozo statue pre-instruction {state.PreInstruction?.ToString() ?? "none"} is not translated.");
-        }
+    /// <summary>Lower Norfair's hand trigger records the acid-lowered event before waking the actor, and plugs the hand.</summary>
+    private IReadOnlyList<RoomObjectSpawnRequest<ChozoStatueRoomObject>> WakeLowerNorfairStatue()
+    {
+        _room.Services.Events.Set(StoryEvent.LowerNorfairChozoLoweredAcid);
+        return [new(ChozoStatueRoomDefinitions.LowerNorfairHandBlock, ChozoStatueRoomObject.PlugCrumbleAtHand)];
     }
 
     /// <summary>
-    /// Carries out one cue of the Chozo statues' animations: every callback reachable from lists
-    /// $E39D/$E3A7/$E457/$E461. Every cue runs on to the next step, so none redirects.
+    /// The Wrecked Ship hand opens two pairs of the room's screens before handing the statue to its carry: two open, then
+    /// the two below them open with the camera aligned to their top. The slope access's opening then queues its terrain
+    /// change.
     /// </summary>
-    private ChozoStatueProgram? ApplyChozoStatueCue(
-        RoomEnemySlot statue,
-        ChozoStatueCue cue,
-        SamusState? samus,
-        RoomLevelData? level)
+    private IReadOnlyList<RoomObjectSpawnRequest<ChozoStatueRoomObject>> WakeWreckedShipStatue()
     {
-        ChozoStatueState state = statue.RequireSpeciesState<ChozoStatueState>();
+        foreach (Position16<RoomScreens> screen in ChozoStatueRoomDefinitions.WakingOpenScreens)
+            _room.Services.RoomScroll.Write(screen, RoomScrollState.Open);
+        foreach (Position16<RoomScreens> screen in ChozoStatueRoomDefinitions.WakingTopAlignedScreens)
+            _room.Services.RoomScroll.Write(screen, RoomScrollState.OpenAlignedToTop);
+        return [new(ChozoStatueRoomDefinitions.WreckedShipSlopeAccessBlock, ChozoStatueRoomObject.SlopeAccessOpening)];
+    }
+
+    /// <summary>
+    /// Starts the statue's activation once Samus has triggered its hand while it waits for her; the Wrecked Ship's hand
+    /// admits her only once Phantoon is defeated. The animation does the rest.
+    /// </summary>
+    private static void RunChozoStatueMain(ChozoStatueSpawnSettings chozoStatueSpawnSettings, RoomEnemyPlace statue, ChozoStatueState state)
+    {
+        if (state.Phase != ChozoStatuePhase.HandTriggered)
+            return;
+
+        state.Playback = new(ChozoStatueAnimations.StartingWith(
+            Ensure.Listed(ChozoStatueSiteDefinitions.Sites, chozoStatueSpawnSettings.Site).Activated), AnimationPlace.StartOfAnimation);
+        statue.AnimationClock.StepOnNextUpdate();
+        state.Phase = ChozoStatuePhase.Activated;
+    }
+
+    /// <summary>
+    /// Carries out one cue of the Chozo statues' animations: every cue
+    /// the four statue animations raise. Every cue runs on to the next step, so none redirects.
+    /// </summary>
+    private void ApplyChozoStatueCue(
+        RoomEnemyPlace statue, ChozoStatueState state,
+        ChozoStatueCue cue,
+        SamusState samus,
+        RoomLevelData level)
+    {
         switch (cue)
         {
-            case ChozoStatueCue.SetPreInstruction setPreInstruction:
-                state.PreInstruction = setPreInstruction.PreInstruction;
-                return null;
+            case ChozoStatueCue.Signal { Kind: ChozoStatueCueKind.AwaitHand }:
+                state.AwaitHand();
+                return;
 
-            case ChozoStatueCue.Command { Kind: ChozoStatueCueKind.ClearPreInstruction }:
-                state.PreInstruction = ChozoStatuePreInstruction.Cleared;
-                return null;
+            case ChozoStatueCue.Signal { Kind: ChozoStatueCueKind.StartLoweringAcid }:
+                // The cue writes the liquid motion values consumed by the liquid's step once, when
+                // it runs; the liquid owns them from then on.
+                _roomFx.FxOverlay.MoveLiquidAfter(ChozoStatueFxData.LoweringDelay, ChozoStatueFxData.LoweringVelocity);
+                return;
 
-            case ChozoStatueCue.Command { Kind: ChozoStatueCueKind.StartLoweringAcid }:
-                ChozoStatueAcidLoweringStarted = true;
-                // Native AI writes the FX words consumed by the liquid handler once, at
-                // instruction execution; the FX owns them from then on.
-                _roomFx.Layer3Fx?.ApplyCartridgeMotionWrites(
-                    timer: ChozoStatueFxData.LoweringDelay, packedYVelocity: ChozoStatueFxData.LoweringVelocity);
-                return null;
+            case ChozoStatueCue.Signal { Kind: ChozoStatueCueKind.SetLoweredAcidPosition }:
+                _roomFx.FxOverlay.SetLiquidLevel(ChozoStatueRoomDefinitions.LoweredAcidY);
+                return;
 
-            case ChozoStatueCue.Command { Kind: ChozoStatueCueKind.SetLoweredAcidPosition }:
-                _roomFx.Layer3Fx?.ApplyCartridgeMotionWrites(baseYPosition: ChozoStatuePlmRomData.LoweredAcidY);
-                return null;
-
-            case ChozoStatueCue.Command { Kind: ChozoStatueCueKind.UnlockSamus }:
+            case ChozoStatueCue.Signal { Kind: ChozoStatueCueKind.UnlockSamus }:
                 EnableChozoStatueSamusControls();
-                return null;
+                return;
 
-            case ChozoStatueCue.Command { Kind: ChozoStatueCueKind.PlayGrabSound }:
-                LastChozoStatueSoundEffect = ChozoGrabsSamusSound;
-                _audio.QueueEnemySound(ChozoGrabsSamusSound, maximumQueued: 6);
-                return null;
+            case ChozoStatueCue.Signal { Kind: ChozoStatueCueKind.PlayGrabSound }:
+                _audio.QueueEnemySound(EnemySoundEffectDefinitions.ChozoGrabsSamusSound, priority: SoundRequestPriority.Normal);
+                return;
 
-            case ChozoStatueCue.Command { Kind: ChozoStatueCueKind.PlayFootstepSound }:
-                LastChozoStatueSoundEffect = ChozoFootstepsSound;
-                _audio.QueueEnemySound(ChozoFootstepsSound, maximumQueued: 6);
-                return null;
+            case ChozoStatueCue.Signal { Kind: ChozoStatueCueKind.PlayFootstepSound }:
+                _audio.QueueEnemySound(EnemySoundEffectDefinitions.ChozoFootstepsSound, priority: SoundRequestPriority.Normal);
+                return;
 
             case ChozoStatueCue.Footstep footstep:
                 ProcessChozoStatueFootstep(
                     statue,
-                    RequireChozoLevel(level),
-                    footstep.Offset);
-                return null;
+                    level,
+                    footstep.OffsetX);
+                return;
 
             case ChozoStatueCue.Move move:
                 ProcessChozoStatueMovement(
                     statue,
-                    state,
-                    RequireChozoSamus(samus),
-                    RequireChozoLevel(level),
-                    move.CarryRecord);
-                return null;
+                    samus,
+                    level,
+                    move.Step);
+                return;
 
-            case ChozoStatueCue.Command { Kind: ChozoStatueCueKind.ReleaseSamus }:
+            case ChozoStatueCue.Signal { Kind: ChozoStatueCueKind.ReleaseSamus }:
                 FinishWreckedShipChozoSequence();
-                return null;
+                return;
 
             default:
                 throw new InvalidOperationException($"Undefined {nameof(ChozoStatueCueKind)} {cue}.");
@@ -295,128 +194,103 @@ internal sealed class ChozoStatueBehavior : IEnemySpecies, IEnemyEntityFactory
     }
 
     /// <summary>Moves the statue through terrain, then places Samus at the authored carry offset from its accepted position.</summary>
-    internal void ProcessChozoStatueMovement(
-        RoomEnemySlot statue,
-        ChozoStatueState state,
+    private void ProcessChozoStatueMovement(
+        RoomEnemyPlace statue,
         SamusState samus,
         RoomLevelData level,
-        int carryRecord)
+        ChozoCarryStep carryStep)
     {
-        var motion = ChozoCarryMotionDefinitions.Read(carryRecord);
-        state.CarryRecord = carryRecord;
-        short signedVelocity = motion.Velocity;
+        var motion = ChozoCarry.Read(carryStep);
 
-        // Enemy_MoveRight_IgnoreSlopes receives a signed 8.8 word promoted to 16.16 by
-        // INT16_SHL8. Enemy_MoveDown receives its absolute magnitude in the same format.
+        // The slope-ignoring horizontal mover receives the signed velocity; the vertical mover receives its speed,
+        // whichever way the statue walks, so a carrying statue always presses down onto the floor.
         _ = _terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(
             level,
             statue,
-            SnesSixteenSixteen.FromEightEight(signedVelocity));
+            motion.Velocity.ToSixteenSixteenDelta());
         _ = _terrain.MoveEnemyVertically(
             level,
             statue,
-            SnesSixteenSixteen.FromEightEight(Math.Abs((int)signedVelocity)));
+            motion.Velocity.Magnitude().ToSixteenSixteenDelta());
         EnemyTerrain.AlignEnemyYWithNonSquareSlope(level, statue);
 
-        // The two 32-word tables are joint offsets indexed by the same record.
-        // Writing Samus after collision reproduces the native cutscene's absolute ownership.
-        samus.Position = samus.Position.WithWhole(new(unchecked((ushort)(statue.Position.X.Whole + motion.SamusOffset.X)), unchecked((ushort)(statue.Position.Y.Whole + motion.SamusOffset.Y))));
+        // The hand offset belongs to the same carry step as the velocity.
+        // Samus is placed at the hold from the statue's position after its terrain movement.
+        samus.Position = samus.Position.WithWhole(new(statue.Position.X.Whole + motion.SamusOffset.X, statue.Position.Y.Whole + motion.SamusOffset.Y));
     }
 
-    /// <summary>Spawns a plug-crumble PLM and spike-footstep only when the offset floor block has the native special type.</summary>
+    /// <summary>Spawns the plug crumble and the spike-footstep dust when the block below the footstep is a spike block.</summary>
     private void ProcessChozoStatueFootstep(
-        RoomEnemySlot statue,
+        RoomEnemyPlace statue,
         RoomLevelData level,
-        Offset16<RoomPixels> footstepOffset)
+        int footstepOffsetX)
     {
-        ushort probeX = unchecked((ushort)(statue.Position.X.Whole + footstepOffset.X));
-        ushort probeY = unchecked((ushort)(statue.Position.Y.Whole + 28));
-        RoomCollisionBlock current = level.GetCollisionBlockAtPixel(new Position16<RoomPixels>(probeX, probeY));
-        int belowIndex = current.Index + level.Size.X;
-        if ((uint)belowIndex >= (uint)level.ForegroundEntries.Length ||
-            level.GetCollisionBlockByIndex(belowIndex).CollisionType != RoomCollisionType.SpikeBlock)
-        {
+        Position16<RoomPixels> probe = new(
+            statue.Position.X.Whole + footstepOffsetX, statue.Position.Y.Whole + ChozoStatueRoomDefinitions.FootstepDepth);
+        Position16<RoomBlocks> footstep = level.GridBlock(probe.ToRoomBlock());
+        Position16<RoomBlocks> below = footstep + Offset16<RoomBlocks>.OneDown;
+        if (!level.Size.Contains(below) || level.GetCollisionBlock(below).CollisionType != RoomCollisionType.SpikeBlock)
             return;
-        }
 
-        ChozoStatuePlmRequests.Add(new ChozoStatuePlmRequest(
-            PlmHeaderId.CrumbleLowerNorfairChozoRoomPlug,
-            new Position16<RoomPixels>(probeX, probeY).ToRoomBlock(),
-            IsHardcoded: false));
-        SpawnWreckedShipChozoFootstep(statue, footstepOffset);
+        RequestChozoObject(ChozoStatueRoomObject.PlugCrumbleUnderFootstep, footstep);
+        SpawnWreckedShipChozoFootstep(statue, footstepOffsetX);
     }
 
     /// <summary>Places the Wrecked Ship footstep projectile beneath the statue at its signed horizontal offset.</summary>
-    internal void SpawnWreckedShipChozoFootstep(RoomEnemySlot statue, Offset16<RoomPixels> footstepOffset)
+    internal void SpawnWreckedShipChozoFootstep(RoomEnemyPlace statue, int footstepOffsetX)
     {
-        RoomEnemyProjectileSlot? projectile = _projectiles.AllocateEnemyProjectile();
+        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.WreckedShipChozoSpikeFootstep, EnemyProjectileBehavior.Still, graphics: SpriteGraphics.SharedStandard);
         if (projectile is null)
             return;
 
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
-            projectile,
-            RoomEnemyProjectileKind.WreckedShipChozoSpikeFootstep,
-            graphicsIndex: 0);
-        projectile.Position = projectile.Position.WithWhole(new(unchecked((ushort)(statue.Position.X.Whole + footstepOffset.X)), unchecked((ushort)(statue.Position.Y.Whole + 28))));
+        projectile.StartAnimation(new ChozoTourianDustAnimation(ChozoTourianDustAnimations.StartingAt[ChozoTourianDustSegment.Footsteps]));
+        projectile.Position = projectile.Position.WithWhole(new(statue.Position.X.Whole + footstepOffsetX, statue.Position.Y.Whole + ChozoStatueRoomDefinitions.FootstepDepth));
     }
 
-    /// <summary>Restores Samus controls, publishes the native overlapping scroll writes and queues slope-access terrain.</summary>
+    /// <summary>Restores Samus controls, closes and opens the room's screens behind her and queues the slope access's closing.</summary>
     private void FinishWreckedShipChozoSequence()
     {
         EnableChozoStatueSamusControls();
 
-        // The assembly performs overlapping 16-bit stores at raw scroll indexes 6, 8, 9,
-        // and 13. Publish the resulting bytes (6..10 = 0, 13 = 1, 14 = 0) exactly.
-        for (int index = 6; index <= 10; index++)
-            _room.Services.RoomScroll.Write(index, RoomScrollState.RedBoundary);
-        _room.Services.RoomScroll.Write(13, RoomScrollState.Blue);
-        _room.Services.RoomScroll.Write(14, RoomScrollState.RedBoundary);
+        // The release leaves five screens of the second row closed, then the third row's second screen open with the
+        // camera aligned to its top and its third closed.
+        foreach (Position16<RoomScreens> screen in ChozoStatueRoomDefinitions.ReleaseClosedScreens)
+            _room.Services.RoomScroll.Write(screen, RoomScrollState.Closed);
+        _room.Services.RoomScroll.Write(ChozoStatueRoomDefinitions.ReleaseTopAlignedScreen, RoomScrollState.OpenAlignedToTop);
+        _room.Services.RoomScroll.Write(ChozoStatueRoomDefinitions.ReleaseClosedLastScreen, RoomScrollState.Closed);
 
-        PublishHardcodedChozoPlm(
-            PlmHeaderId.BlockSlopeAccessForWreckedShipChozo,
-            ChozoStatuePlmRomData.WreckedShipSlopeAccessBlock);
+        RequestChozoObject(ChozoStatueRoomObject.SlopeAccessClosing, ChozoStatueRoomDefinitions.WreckedShipSlopeAccessBlock);
     }
 
-    /// <summary>Gives Samus her controls back, in both the room service and observable state.</summary>
-    private void EnableChozoStatueSamusControls()
+    /// <summary>Gives Samus her controls back.</summary>
+    private void EnableChozoStatueSamusControls() => _room.Services.SamusControls.EnableControls();
+
+    /// <summary>Takes Samus's controls away while the statue holds her.</summary>
+    private void DisableChozoStatueSamusControls() => _room.Services.SamusControls.DisableControls();
+
+    /// <summary>
+    /// Asks the room to spawn <paramref name="roomObject"/> at <paramref name="block"/>: the room spawns it after the
+    /// statue's setup or the enemy pass that asks.
+    /// </summary>
+    private void RequestChozoObject(ChozoStatueRoomObject roomObject, Position16<RoomBlocks> block) =>
+        _passEvents.Publish(new ChozoStatueObjectAsked(new RoomObjectSpawnRequest<ChozoStatueRoomObject>(block, roomObject)));
+
+    /// <summary>
+    /// Asks the room to spawn the statue's hand <paramref name="handObject"/> at <paramref name="block"/>, carrying
+    /// <paramref name="hand"/>, what triggering it wakes.
+    /// </summary>
+    private void RequestChozoHand(ChozoStatueHandObject handObject, Position16<RoomBlocks> block, ChozoStatueHandTrigger hand) =>
+        _passEvents.Publish(new ChozoStatueHandAsked(new RoomObjectSpawnRequest<ChozoStatueHandObject>(block, handObject), hand));
+
+    /// <summary>Runs ChozoStatue's main AI.</summary>
+    internal static void RunChozoStatueMainAi(ChozoStatueSpawnSettings chozoStatueSpawnSettings, RoomEnemyPlace place, ChozoStatueState chozoStatueState)
     {
-        ChozoStatueSamusControlsEnabled = true;
-        _room.Services.SamusControls.EnableControls();
-    }
-
-    /// <summary>Takes Samus's controls away while the statue holds her, in both the room service and observable state.</summary>
-    private void DisableChozoStatueSamusControls()
-    {
-        ChozoStatueSamusControlsEnabled = false;
-        _room.Services.SamusControls.DisableControls();
-    }
-
-    /// <summary>Queues an authored bank-$84 PLM spawn at its fixed room block.</summary>
-    private void PublishHardcodedChozoPlm(PlmHeaderId header, Position16<RoomBlocks> block) =>
-        ChozoStatuePlmRequests.Add(new ChozoStatuePlmRequest(
-            header,
-            block,
-            IsHardcoded: true));
-
-    /// <summary>Requires the live Samus actor for cutscene carry movement.</summary>
-    private static SamusState RequireChozoSamus(SamusState? samus) =>
-        samus ?? throw new InvalidOperationException(
-            "Chozo statue movement requires the active Samus actor.");
-
-    /// <summary>Requires loaded terrain before statue movement or footstep collision probes.</summary>
-    private static RoomLevelData RequireChozoLevel(RoomLevelData? level) =>
-        level ?? throw new InvalidOperationException(
-            "Chozo statue movement requires the active room level.");
-
-    /// <summary>Ports ChozoStatue's main AI.</summary>
-    internal void RunChozoStatueMainAi(RoomEnemySlot slot, IEnemyAiFrame _)
-    {
-        RunChozoStatueMain(slot, slot.RequireSpeciesState<ChozoStatueState>());
+        RunChozoStatueMain(chozoStatueSpawnSettings, place, chozoStatueState);
     }
 
     /// <summary>Advances ChozoStatue's typed animation.</summary>
-    internal void AdvanceChozoStatueTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext context) =>
-        EnemyProgramAnimation.Advance(slot, ChozoStatueAnimations.Programs, ChozoStatueFrameDefinitions.ShownFrames.Of,
-            static (ChozoStatueState state) => state.Program, static (state, cursor) => state.Program = cursor,
-            (state, cue, _) => ApplyChozoStatueCue(slot, cue, context.Samus, context.Level));
+    internal void AdvanceChozoStatueTypedAnimation(RoomEnemyPlace place, ChozoStatueState chozoStatueState, EnemyAnimationCueContext context) =>
+        EnemyAnimationPlayback.AdvanceApplyingCues(place, chozoStatueState, ChozoStatueAnimations.Segments,
+            static (ChozoStatueState state) => state.Playback, static (state, playback) => state.Playback = playback,
+            (ChozoStatueState _, ChozoStatueCue cue) => ApplyChozoStatueCue(place, chozoStatueState, cue, context.Samus, context.Level));
 }

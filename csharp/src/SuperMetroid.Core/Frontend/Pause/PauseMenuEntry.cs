@@ -1,35 +1,39 @@
+using SuperMetroid.Core.Frontend.Artwork;
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Frontend.Map.Artwork;
 using SuperMetroid.Core.Map;
-using SuperMetroid.Core.Fx;
+using SuperMetroid.Core.Hud;
 
 namespace SuperMetroid.Core.Frontend.Pause;
 
 /// <summary>The gameplay state and presentation a pause menu opens over (#633).</summary>
 internal sealed record PauseMenuEntry
 {
-    /// <summary>Samus.</summary>
+    /// <summary>Samus, whose equipment and reserves the pause screens show and change.</summary>
     public required SamusState Samus { get; init; }
 
-    /// <summary>System.</summary>
-    public required Bank80SystemState System { get; init; }
+    /// <summary>The game state the session shares, whose collected maps and explored tiles the map shows.</summary>
+    public required SharedGameState System { get; init; }
 
-    /// <summary>Area index.</summary>
-    public required AreaId AreaIndex { get; init; }
+    /// <summary>The area Samus is in.</summary>
+    public required AreaId Area { get; init; }
 
-    /// <summary>Room map position.</summary>
+    /// <summary>The room's place on the area map, which the map centres on and marks.</summary>
     public required Position16<MapTiles> RoomMapPosition { get; init; }
 
-    /// <summary>Audio.</summary>
-    public CartridgeAudioState? Audio { get; init; } = null;
+    /// <summary>The queues the pause screens' sounds go to.</summary>
+    public required AudioQueues Audio { get; init; }
 
-    /// <summary>The BG3 plane gameplay displayed at its last NMI (#1351), whose HUD rows pause keeps resident.</summary>
-    public Layer3Plane? GameplayLayer3 { get; init; } = null;
+    /// <summary>The HUD gameplay displayed at its last frame (#1351, #1466), which pause keeps resident.</summary>
+    public required ShownHud GameplayHud { get; init; }
 
-    /// <summary>Map reveal mode.</summary>
-    public MapRevealMode MapRevealMode { get; init; } = MapRevealMode.None;
+    /// <summary>How much of each area map the map assist shows.</summary>
+    public required MapRevealMode MapRevealMode { get; init; }
 
-    /// <summary>Map presentation.</summary>
-    public AreaMapPresentationCatalog? MapPresentation { get; init; } = null;
+    /// <summary>The installed screen content the pause screens draw their maps and selectors from.</summary>
+    public required InstalledScreenContent ScreenContent { get; init; }
+
+    /// <summary>The installed sprite sheets the map's sprites draw from.</summary>
+    public required InstalledSpriteSheets SpriteSheets { get; init; }
 }

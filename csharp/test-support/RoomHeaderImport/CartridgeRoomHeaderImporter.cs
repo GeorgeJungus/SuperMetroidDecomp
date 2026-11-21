@@ -1,8 +1,6 @@
-﻿using SuperMetroid.Core;
-using SuperMetroid.Core.Hardware;
+﻿using SuperMetroid.AssetExtraction.Progression;
+using SuperMetroid.Core;
 using SuperMetroid.Core.Rooms;
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Progression;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Rooms;
 using SuperMetroid.Core.World.RoomStates;
@@ -10,35 +8,41 @@ using SuperMetroid.Core.World.RoomStates;
 namespace SuperMetroid.TestSupport.RoomHeaderImport;
 
 /// <summary>Reads native bank-$8F room records for import and cartridge-reference checks.</summary>
-[CpuBusBoundary("codec: ROM bank-$8F room header and state-selection records → CartridgeRoomHeader")]
 public static class CartridgeRoomHeaderImporter
 {
+    /// <summary>
+    /// The bit of header byte eight that the door transition tests in either adjacent room to hide BG1 below the HUD
+    /// and show the objects alone. The byte's other bits select common-element tile reloads, which gameplay does not
+    /// read.
+    /// </summary>
+    private const int IsolatedDoorTransitionBit = 1;
+
     /// <summary>Evaluates the native room selector commands for import and reference checks, independently of compiled gameplay branches.</summary>
     private static ushort SelectImportedState(ISnesAddressSpace bus, ushort cursor,
         RoomStateSelectionContext selection)
     {
-        IImportCartridgeSource cartridge = CartridgeImportSource.Require(bus);
+        IImportCartridgeSource cartridge = bus;
         ushort Word(ushort pointer) => RomDataReader.ReadWordFixedBank(cartridge, 0x8f0000 | pointer);
         for (int commands = 0; commands < 256; commands++)
         {
             ushort word = Word(cursor);
             cursor = unchecked((ushort)(cursor + 2));
-            RoomStateSelectorCode code = ClosedNativeWords.Decode<RoomStateSelectorCode>(word, "native room selector");
+            RoomStateSelectorCode code = ClosedEnumWordDecoding.Decode<RoomStateSelectorCode>(word, "native room selector");
             bool match;
             switch (code)
             {
                 case RoomStateSelectorCode.Finish:
                     return cursor;
                 case RoomStateSelectorCode.EventHasBeenSet:
-                    match = selection.IsEventSet(cartridge.ReadCartridgeByte(0x8f0000 | cursor));
+                    match = selection.IsEventSet(SuperMetroid.AssetExtraction.Progression.RoomPlacementDecoding.StoryEvent(cartridge.ReadCartridgeByte(0x8f0000 | cursor)));
                     cursor = unchecked((ushort)(cursor + 1));
                     break;
                 case RoomStateSelectorCode.BossIsDead:
-                    match = selection.IsBossDead((BossBits)cartridge.ReadCartridgeByte(0x8f0000 | cursor));
+                    match = selection.IsBossDead(BossMaskCodec.Decode(cartridge.ReadCartridgeByte(0x8f0000 | cursor), "native room selector boss mask"));
                     cursor = unchecked((ushort)(cursor + 1));
                     break;
                 case RoomStateSelectorCode.MainAreaBossIsDead:
-                    match = selection.IsBossDead(RoomStateSelectorOperands.MainAreaBoss);
+                    match = selection.IsBossDead(SuperMetroid.Core.Progression.DefeatedBosses.AreaBoss);
                     break;
                 case RoomStateSelectorCode.MorphBallAndMissiles:
                     match = selection.HasMorphBallAndMissiles;
@@ -58,32 +62,56 @@ public static class CartridgeRoomHeaderImporter
         }
         throw new InvalidDataException("Native room selector exceeds its bounded command count.");
     }
+    /// <summary>Evaluates the native selector program following the room header at <paramref name="roomPointer"/> for a game with no progress.</summary>
+    /// <param name="bus">Address space providing the import-only cartridge source.</param>
+    /// <param name="roomPointer">Sixteen-bit room-header address within bank $8F.</param>
+    /// <returns>The bank-$8F pointer of the first matching state, or of the inline default state.</returns>
+    public static ushort SelectStatePointer(ISnesAddressSpace bus, ushort roomPointer) =>
+        SelectStatePointer(bus, roomPointer, RoomStateSelectionContexts.NoProgress);
+
     /// <summary>Evaluates the native selector program following the room header at <paramref name="roomPointer"/>, independently of compiled gameplay branches.</summary>
     /// <param name="bus">Address space providing the import-only cartridge source.</param>
     /// <param name="roomPointer">Sixteen-bit room-header address within bank $8F.</param>
     /// <param name="selection">Event, boss, and equipment conditions the selector program tests.</param>
     /// <returns>The bank-$8F pointer of the first matching state, or of the inline default state.</returns>
     public static ushort SelectStatePointer(ISnesAddressSpace bus, ushort roomPointer,
-        RoomStateSelectionContext selection = default)
+        RoomStateSelectionContext selection)
     {
         Ensure.NotNull(bus);
         return SelectImportedState(bus, unchecked((ushort)(roomPointer + 11)), selection);
     }
+
+    /// <summary>
+    /// The rows between a room header's map row and the area-map row of the room's top screen: the header names the row one
+    /// above it, which the cartridge's map code corrected on every read.
+    /// </summary>
+    internal const int HeaderMapRowOffset = 1;
+
+    /// <summary>Decodes a native bank-$8F room header and selects its state for a game with no progress.</summary>
+    /// <param name="bus">Address space providing the import-only cartridge source.</param>
+    /// <param name="roomPointer">Sixteen-bit room-header address within bank $8F.</param>
+    /// <returns>The decoded room header and selected room-state payload; no gameplay state is initialized.</returns>
+    public static SelectedRoom Load(ISnesAddressSpace bus, ushort roomPointer) =>
+        Load(bus, roomPointer, RoomStateSelectionContexts.NoProgress);
 
     /// <summary>Decodes a native bank-$8F room header and evaluates its bounded state-selection command list independently of compiled gameplay definitions.</summary>
     /// <param name="bus">Address space providing the import-only cartridge source.</param>
     /// <param name="roomPointer">Sixteen-bit room-header address within bank $8F.</param>
     /// <param name="selection">Event, boss, and equipment conditions used to select the first matching native state, or the inline default state.</param>
     /// <returns>The decoded room header and selected room-state payload; no gameplay state is initialized.</returns>
-    public static CartridgeRoomHeader Load(ISnesAddressSpace bus, ushort roomPointer,
-        RoomStateSelectionContext selection = default)
+    public static SelectedRoom Load(ISnesAddressSpace bus, ushort roomPointer,
+        RoomStateSelectionContext selection)
     {
         Ensure.NotNull(bus);
         int address = 0x8f0000 | roomPointer;
         byte Byte(int offset) => bus.ReadCartridgeByte(address + offset);
         ushort statePointer = SelectStatePointer(bus, roomPointer, selection);
-        var definition = new RoomHeaderDefinition(RoomHeaderDefinitions.Get(roomPointer).Name, Byte(0), (AreaId)Byte(1),
-            new(Byte(2), Byte(3)), new(Byte(4), Byte(5)), Byte(6), Byte(7), Byte(8));
-        return new CartridgeRoomHeader(definition, CartridgeRoomStateImporter.Load(bus, statePointer));
+        var definition = new RoomDefinition(RoomDefinitions.Get(roomPointer).Name, AreaNumberCodec.Decode(Byte(1), $"Room header {roomPointer:X4}"),
+            new(Byte(2), Byte(3) + HeaderMapRowOffset), new(Byte(4), Byte(5)))
+        {
+            CameraLead = new RoomCameraLead(Byte(6), Byte(7)),
+            DoorTransition = (Byte(8) & IsolatedDoorTransitionBit) != 0 ? RoomDoorTransitionStyle.ObjectsOnly : RoomDoorTransitionStyle.Standard,
+        };
+        return new SelectedRoom(definition, CartridgeRoomStateImporter.Load(bus, statePointer));
     }
 }

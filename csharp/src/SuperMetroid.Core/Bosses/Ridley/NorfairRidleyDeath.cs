@@ -1,299 +1,264 @@
-﻿using SuperMetroid.Core.Samus.Poses;
+using SuperMetroid.Core.Enemies.Projectiles;
+using SuperMetroid.Core.Enemies.Artwork;
+using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Samus.Movement;
-using SuperMetroid.Core.Enemies.Drawing;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Bosses.Ridley;
 
 /// <summary>Norfair Ridley's death: the roar, breakup, explosions and the drop.</summary>
 [RoomLifetime]
-internal sealed class NorfairRidleyDeath
+internal sealed class NorfairRidleyDeath : IEnemyJoiningFactory<RidleyBreakupSource, RidleyExplosionSpawnSettings>
 {
-    /// <summary>Enemy dispatcher used for Ridley's registered native callbacks.</summary>
-    private readonly IEnemyDispatch _dispatch;
-    /// <summary>Room services, level state, and native RNG for the Norfair fight.</summary>
+    /// <summary>Spawns the enemies Ridley's death releases into the room.</summary>
+    private readonly IEnemyLifecycle _lifecycle;
+    /// <summary>Room services, level state, and RNG for the Norfair fight.</summary>
     private readonly EnemyRoomBinding _room;
     /// <summary>Handles common combat damage and enemy drops.</summary>
     private readonly EnemyDeathsAndDrops _deathsAndDrops;
-    /// <summary>Owns fight state shared with cutscenes and room transitions.</summary>
-    private readonly RidleyEncounter _ridleyEncounter;
     /// <summary>Coordinates Ridley's dedicated projectile effects.</summary>
     private readonly RidleyProjectiles _ridleyProjectiles;
     /// <summary>Raises the arena liquid during Ridley's reveal.</summary>
     private readonly EnemyRoomFx _roomFx;
+    /// <summary>Receives the death's explosion sounds and music change.</summary>
+    private readonly EnemyAudioQueue _audio;
 
     /// <summary>Builds the component from the collaborators it uses.</summary>
-    internal NorfairRidleyDeath(IEnemyDispatch dispatch, EnemyRoomBinding room, EnemyDeathsAndDrops deathsAndDrops, RidleyEncounter ridleyEncounter, RidleyProjectiles ridleyProjectiles, EnemyRoomFx roomFx)
+    internal NorfairRidleyDeath(IEnemyLifecycle lifecycle, EnemyRoomBinding room, EnemyDeathsAndDrops deathsAndDrops, RidleyProjectiles ridleyProjectiles, EnemyRoomFx roomFx, EnemyAudioQueue audio)
     {
-        _dispatch = dispatch;
+        _audio = audio;
+        _lifecycle = lifecycle;
         _room = room;
         _deathsAndDrops = deathsAndDrops;
-        _ridleyEncounter = ridleyEncounter;
         _ridleyProjectiles = ridleyProjectiles;
         _roomFx = roomFx;
     }
 
     /// <summary>Releases Samus's script lock and grants movement-dependent intangibility outside death.</summary>
-    internal static void ReleaseNorfairRidleyGrab(RidleyEnemyState state, SamusState? samus)
+    internal static void ReleaseNorfairRidleyGrab(NorfairRidleyState state, SamusState samus)
     {
         state.GrabState = RidleyGrabState.Released;
-        samus?.Control.Unlock();
-        state.TailWhipRequest = 1;
-        state.TailFunctionIndex = RidleyTailFunction.Neutral;
-        // $A6:BC8F-BC93 leaves the timer untouched once death owns the fight.
+        Ensure.NotNull(samus).Control.Unlock();
+        state.Tail.Whip.Give();
+        state.Tail.Action = RidleyTailAction.Neutral;
+        // The hurt timer is left untouched once death owns the fight.
         if (state.FightMode != RidleyFightMode.Dying)
         {
-            SamusMovementType movement = samus is null ? SamusMovementType.Standing : SamusPoseMetadata.ReadMovementType(samus);
-            state.IntangibilityTimer = NativeCountdown.FromRaw(RidleySamusInteractionDefinitions.ReleaseIntangibilityFrames(movement));
+            state.ReleaseIntangibility = BossCountdown.Lasting(RidleyGrabs.ReleaseIntangibilityFrames(SamusPoseMetadata.ReadMovementType(samus)));
         }
     }
 
-    /// <summary>Ports the breakup explosion actor's initialization AI.</summary>
-    internal void RunRidleyExplosionInitializationAi(RoomEnemySlot slot) =>
-        InitializeNorfairRidleyExplosion(
-            slot,
-            _ridleyEncounter.Body,
-            _ridleyEncounter.Ridley ?? throw new InvalidOperationException(
-                "A Ridley breakup actor has no shared Ridley owner."));
-
-    /// <summary>Last item-drop request published by Ridley's terminal routine.</summary>
-    public bool RidleyDeathDropRequested { get; private set; }
-
     /// <summary>
-    /// Ports $A6:C551. Ridley continues converging on the death point throughout the roar;
+    /// Runs the death roar. Ridley continues converging on the death point throughout the roar;
     /// expiry freezes velocity and starts lowering the room acid before entering the long
-    /// small-explosion phase in the same dispatcher call.
+    /// small-explosion phase in the same update.
     /// </summary>
     internal void TickNorfairRidleyDeathRoar(
-        RoomEnemySlot body,
-        RidleyEnemyState state)
+        RoomEnemyPlace body,
+        NorfairRidleyState state,
+        SamusState samus)
     {
-        NorfairRidleyMovement.MoveNorfairRidleyToward(body, state, new Position16<RoomPixels>(128, 328),
-            RidleyInertiaDefinitions.DeathDivisorIndex, RidleyInertiaDefinitions.DeathReversalBoost);
-        if (!NorfairRidleyMovement.TickRidleyFunctionTimer(state))
+        NorfairRidleyMovement.MoveNorfairRidleyToward(body, state.Flight, NorfairRidleyArenaDefinitions.DeathSpot,
+            RidleyInertiaDefinitions.DeathDivisor, RidleyInertiaDefinitions.DeathReversalBoost);
+        if (!state.PhaseTimer.StepRunsOut())
             return;
 
-        state.Velocity = new EightEightVector<RoomPixels>(0, 0);
-        RidleyLiquidMotion.Publish(_roomFx, state, RidleyLiquidRomData.DrainedHeight,
-            RidleyLiquidRomData.DrainVelocity, RidleyLiquidRomData.DrainDelay);
-        state.DeathExplosionTimer = NativeCountdown.Start(0);
-        state.DeathExplosionCount = 0;
-        state.Function = RidleyAiFunction.NorfairDeathFall;
-        state.FunctionTimer = NativeCountdown.Start(160);
-        TickNorfairRidleyDeathExplosions(body, state, samus: null);
+        state.Flight.Velocity = PixelVelocity<RoomPixels>.Zero;
+        RidleyLiquidMotion.Publish(_roomFx, RidleyLiquidDefinitions.DrainedHeight,
+            RidleyLiquidDefinitions.DrainVelocity, RidleyLiquidDefinitions.DrainDelay);
+        state.DeathExplosionTimer.LastFor(1);
+        state.NextDeathExplosion = NorfairRidleyState.FirstDeathExplosion;
+        state.Phase = NorfairRidleyPhase.DeathExplosions;
+        state.PhaseTimer.LastFor(NorfairRidleyMotionDefinitions.DeathExplosionUpdates);
+        TickNorfairRidleyDeathExplosions(body, state, samus);
     }
 
     /// <summary>
-    /// Ports $A6:C588. A ROM-positioned small explosion appears every five calls while the
-    /// acid lowers. When the 160-frame clock expires, Samus is released and Ridley's twelve
-    /// independently moving body/tail breakup enemies are allocated from the real slot pool.
+    /// Runs the death explosions. An authored-position small explosion appears at the death's explosion interval while the
+    /// acid lowers. When its countdown runs out, Samus is released and Ridley's
+    /// independently moving body and tail pieces take places in the room's enemy list.
     /// </summary>
     internal void TickNorfairRidleyDeathExplosions(
-        RoomEnemySlot body,
-        RidleyEnemyState state,
-        SamusState? samus)
+        RoomEnemyPlace body,
+        NorfairRidleyState state,
+        SamusState samus)
     {
         SpawnSmallExplosionNearNorfairRidley(body, state);
-        if (!NorfairRidleyMovement.TickRidleyFunctionTimer(state))
+        if (!state.PhaseTimer.StepRunsOut())
             return;
 
         if (state.GrabState != RidleyGrabState.Released)
             ReleaseNorfairRidleyGrab(state, samus);
-        state.Function = RidleyAiFunction.NorfairDeathImpact;
-        state.Velocity = new EightEightVector<RoomPixels>(0, 0);
-        SpawnNorfairRidleyBreakupActors(state);
+        state.Phase = NorfairRidleyPhase.DeathBreakup;
+        state.Flight.Velocity = PixelVelocity<RoomPixels>.Zero;
+        SpawnNorfairRidleyBreakupActors(body, state);
     }
 
     /// <summary>
-    /// $A6:C5A8 performs one final small-explosion tick, hides the intact body, and disables
+    /// The breakup performs one final small-explosion tick, hides the intact body, and disables
     /// shared wing/tail movement so only the breakup actors remain visible.
     /// </summary>
     internal void BeginNorfairRidleyBreakup(
-        RoomEnemySlot body,
-        RidleyEnemyState state)
+        RoomEnemyPlace body,
+        NorfairRidleyState state)
     {
         SpawnSmallExplosionNearNorfairRidley(body, state);
-        state.MovementAnimationEnabled = false;
-        body.Properties = body.Properties.With(EnemyProperties.Invisible);
-        state.Function = RidleyAiFunction.NorfairDeathWait;
-        state.FunctionTimer = NativeCountdown.Start(32);
+        state.Motion = RidleyMotion.Still;
+        body.Presence = body.Presence.With(EnemyPresence.Hidden);
+        state.Phase = NorfairRidleyPhase.DeathWait;
+        state.PhaseTimer.LastFor(NorfairRidleyMotionDefinitions.BreakupWaitUpdates);
     }
 
-    /// <summary>$A6:C5C8's deliberate 32-frame pre-wait before the final 256 frames.</summary>
-    internal static void TickNorfairRidleyBreakupWait(RidleyEnemyState state)
+    /// <summary>The breakup's deliberate wait before the death's final countdown.</summary>
+    internal static void TickNorfairRidleyBreakupWait(NorfairRidleyState state)
     {
-        if (!NorfairRidleyMovement.TickRidleyFunctionTimer(state))
+        if (!state.PhaseTimer.StepRunsOut())
             return;
-        state.Function = RidleyAiFunction.NorfairDeathFinish;
-        state.FunctionTimer = NativeCountdown.Start(256);
+        state.Phase = NorfairRidleyPhase.DeathFinish;
+        state.PhaseTimer.LastFor(NorfairRidleyMotionDefinitions.DeathFinishUpdates);
     }
 
     /// <summary>
-    /// Ports $A6:C5DA. Boss persistence is published before the slot is deleted, exactly
-    /// when the retail item drop and delayed music-track-three request occur.
+    /// Finishes the death. Ridley's defeat is recorded before his body is deleted, on the update his drops scatter and
+    /// the elevator music is requested.
     /// </summary>
+    /// <param name="body">Ridley's body.</param>
+    /// <param name="state">Ridley's state.</param>
+    /// <param name="samus">Samus, whose energy and ammunition each drop's roll reads.</param>
     internal void TickNorfairRidleyDeathFinish(
-        RoomEnemySlot body,
-        RidleyEnemyState state)
+        RoomEnemyPlace body,
+        NorfairRidleyState state,
+        SamusState samus)
     {
-        if (!NorfairRidleyMovement.TickRidleyFunctionTimer(state))
+        if (!state.PhaseTimer.StepRunsOut())
             return;
 
-        _room.Services.Bosses.SetDefeated(BossBits.AreaBoss);
-        state.BossDefeatPublished = true;
+        _room.Services.Bosses.SetDefeated(DefeatedBosses.AreaBoss);
 
-        // $A0:B8AC scatters sixteen pickups through Ridley's authored 128x64 arena
+        // The death drops scatter their pickups through Ridley's authored arena
         // rectangle. The body is deleted immediately afterward, so the drop actors must
-        // retain header $E17F themselves.
+        // retain Ridley's definition themselves.
         _deathsAndDrops.SpawnEnemyDropScatter(
             EnemyDefinitionId.Ridley,
-            count: 16,
-            xBase: 64,
-            xMask: 127,
-            yBase: 320,
-            yMask: SnesLittleEndian.Word(0, 63));
-        RidleyDeathDropRequested = true;
-        state.MusicRequest = MusicCommand.SelectTrack(3);
-        body.Properties = body.Properties.With(EnemyProperties.Deleted);
-        state.Function = RidleyAiFunction.NorfairDeathComplete;
+            samus: samus,
+            count: NorfairRidleyArenaDefinitions.DeathDrops,
+            xBase: NorfairRidleyArenaDefinitions.DeathDropCorner.X,
+            xScatter: EnemyDropScatterDefinitions.NarrowArenaHorizontalScatter,
+            yBase: NorfairRidleyArenaDefinitions.DeathDropCorner.Y,
+            yScatter: EnemyDropScatterDefinitions.ArenaBandVerticalScatter);
+        _audio.RequestRidleyMusic(MusicRequest.SelectTrack(MusicTrack.Elevator));
+        body.Presence = body.Presence.With(EnemyPresence.Deleted);
+        state.Phase = NorfairRidleyPhase.DeathComplete;
     }
 
-    /// <summary>Ports $A6:C623 and its ten signed X/Y offset pairs at $A6:C66E.</summary>
-    internal void SpawnSmallExplosionNearNorfairRidley(
-        RoomEnemySlot body,
-        RidleyEnemyState state)
+    /// <summary>Spawns his death's next small explosion, once its wait runs out, at the next point of the shared scatter.</summary>
+    private void SpawnSmallExplosionNearNorfairRidley(
+        RoomEnemyPlace body,
+        NorfairRidleyState state)
     {
-        if (!state.DeathExplosionTimer.IsZero)
-        {
-            state.DeathExplosionTimer = state.DeathExplosionTimer.Decrement().Remaining;
+        if (state.DeathExplosionTimer.StepKeepsRunning())
             return;
-        }
 
-        state.DeathExplosionTimer = NativeCountdown.Start(4);
-        state.DeathExplosionCount++;
-        if (state.DeathExplosionCount >= 10)
-            state.DeathExplosionCount = 0;
+        state.DeathExplosionTimer.LastFor(NorfairRidleyMotionDefinitions.DeathExplosionIntervalUpdates);
+        Offset16<RoomPixels> scatter = state.NextDeathExplosion.Entry;
+        state.NextDeathExplosion = state.NextDeathExplosion.NextInCycle;
 
         _ridleyProjectiles.SpawnRidleyDust(
-            body.Position.Whole + RidleyExplosionDefinitions.DeathExplosionPlacement(state.DeathExplosionCount),
-            variant: 3);
-        state.LastDeathSoundEffect = SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, RidleySoundDefinitions.DeathExplosion);
+            body.Position.Whole + scatter,
+            DustExplosionAnimation.SmallExplosion);
+        _audio.RequestRidleyDeathExplosionSound();
     }
 
-    /// <summary>Allocates the body and tail pieces that continue moving after the intact body hides.</summary>
-    internal void SpawnNorfairRidleyBreakupActors(RidleyEnemyState state)
+    /// <summary>
+    /// Allocates the body and tail pieces that continue moving after the intact body hides; each joins the breakup of
+    /// <paramref name="state"/>'s body from its setup (#2231).
+    /// </summary>
+    private void SpawnNorfairRidleyBreakupActors(RoomEnemyPlace body, NorfairRidleyState state)
     {
-        if (state.DeathBreakupSpawned)
-            return;
-        state.DeathBreakupSpawned = true;
+        RidleyBreakup.SpawnInBreakupOrder(SpawnPart);
 
-        RidleyExplosionDefinitions.SpawnInNativeOrder(SpawnPart);
-
-        void SpawnPart(ushort parameter)
+        void SpawnPart(RidleyExplosionPart part)
         {
-            // The embedded records at $A6:C987-$CA46 all use the same zero position,
-            // property $2C00, and one even parameter. Initialization replaces position and
-            // instruction from the still-live shared Ridley joints below.
-            RoomEnemyPopulationRecord population = new(
-                EnemyDefinitionId.RidleyExplosion,
-                Position: Position16<RoomPixels>.Zero,
-                InitializationParameter: 0,
-                Properties: new EnemyPropertyWord(
-                    EnemyProperties.ProcessInstructions |
-                    EnemyProperties.ProcessOffScreen |
-                    EnemyProperties.IgnoreSamusCollision),
-                ExtraProperties: new EnemyExtraPropertyWord(EnemyExtraProperties.None),
-                Parameter1: parameter,
-                Parameter2: 0);
-            // The explosion's initialization AI ($A6:C696) starts each part from the still-live shared Ridley joints.
-            if (_dispatch.SpawnEnemy(population) is null)
-            {
-                throw new InvalidOperationException(
-                    "Lower Norfair Ridley breakup exhausted the 32-slot enemy pool.");
-            }
+            // Every piece spawns at the room's origin with the same properties and names its part; its setup
+            // places it where that part of Ridley still stands and starts its animation.
+            var settings = new RidleyExplosionSpawnSettings(part);
+            RoomEnemyPlacement population = new(
+                EnemyDefinitionId.RidleyBreakupPiece,
+                Placing: EnemyPlacing.At(Position16<RoomPixels>.Zero),
+                Contact: EnemyContact.IgnoresSamus,
+                Processing: EnemyProcessing.Animates | EnemyProcessing.OffScreen,
+                Presence: EnemyPresence.None,
+                CollidesByFrameHitboxes: false,
+                SpawnSettings: settings);
+            // Each piece's setup starts it from where its part of Ridley stands. A full pool spawns no piece, and the
+            // breakup goes on without it.
+            _ = _lifecycle.SpawnEnemy(new JoiningEnemySpawn<RidleyBreakupSource, RidleyExplosionSpawnSettings>(
+                population, settings, this, new RidleyBreakupSource(state, body.Position.Whole)));
         }
     }
 
-    /// <summary>Ports initialization AI $A6:C696 for one parameter $00..$16.</summary>
-    internal void InitializeNorfairRidleyExplosion(
-        RoomEnemySlot fragment,
-        RoomEnemySlot body,
-        RidleyEnemyState state)
-    {
-        RidleyExplosionPart part = ClosedNativeWords.Decode<RidleyExplosionPart>(
-            checked((ushort)fragment.Spawn.Population.Parameter1), "Ridley explosion part");
+    /// <summary>A piece of the breakup <paramref name="encounter"/> names, which it joins as it is built (#2231, #2554).</summary>
+    public EnemyOccupant CreateJoining(RoomEnemyOccupant occupant, RidleyExplosionSpawnSettings settings, RoomEnemyPlace place,
+        EnemyCommonParticipation common, RidleyBreakupSource encounter) =>
+        EnemyOccupant.Running(new RidleyBreakupPieceEntity(this, occupant, place, common, settings, encounter));
 
-        fragment.InstructionTimer = NativeCountdown.Start(1);
-        fragment.Timer = NativeCountdown.Start(0);
-        fragment.VramTilesIndex = 0;
-        fragment.PaletteIndex = EnemyPaletteBits.Palette7;
+    /// <summary>Sets up one of the breakup's twelve pieces from the breakup it joined.</summary>
+    /// <returns>The state the piece holds from its setup.</returns>
+    internal RidleyExplosionFragmentState InitializeNorfairRidleyExplosion(RidleyExplosionSpawnSettings ridleyExplosionSpawnSettings, RoomEnemyPlace fragment, RidleyBreakupSource source)
+    {
+        NorfairRidleyState state = source.Ridley;
+        RidleyExplosionPart part = ridleyExplosionSpawnSettings.Part;
+
+        fragment.AnimationClock.Restart();
+        fragment.Shading = state.Colours.SpriteShading(flashing: false);
         int random = _room.Random.Generate();
-        ushort horizontalMagnitude = unchecked((ushort)(random & RidleyExplosionDefinitions.FragmentSpeedMask));
+        SignedEightEight horizontalSpeed =
+            RidleyExplosionDefinitions.FragmentSpeedFraction.Of(random) + RidleyExplosionDefinitions.FragmentSpeedWholePixel.Of(random);
+        // Tail fragments start from their tail link; the body fragments start from the body.
+        EnemyFrameId picture;
+        if (RidleyBreakup.TailLinkBecoming(part, state.Tail) is { } link)
+        {
+            fragment.Position = fragment.Position.WithWhole(link.Position);
+            picture = RidleyBreakup.SelectTailFrame(part, state.Tail.Tip.PointingDirection);
+        }
+        else
+        {
+            // Ridley turning to face the screen breaks up as though he faced right.
+            HorizontalDirection facing = state.Flight.FacingDirection == RidleyFacing.Left ? HorizontalDirection.Left : HorizontalDirection.Right;
+            fragment.Position = fragment.Position.WithWhole(source.Body + RidleyBreakup.BodyPartOffset(part, facing));
+            picture = RidleyBreakup.BodyPartFrame(part, facing);
+        }
         var fragmentState = new RidleyExplosionFragmentState
         {
-            Lifetime = NativeCountdown.FromRaw(RidleyExplosionDefinitions.GetPart(checked((ushort)fragment.Spawn.Population.Parameter1)).Lifetime),
-            Velocity = new(new SnesSignedEightEight(unchecked((short)random) < 0
-                ? unchecked((ushort)-horizontalMagnitude)
-                : horizontalMagnitude), default),
+            Velocity = new(horizontalSpeed.Toward(BossRandomRolls.SideOf(random)), default),
+            Picture = picture,
         };
-        fragment.SetSpeciesState(fragmentState, fragmentState.ClearWithRecord);
-
-        if (part <= RidleyExplosionPart.TailTip)
-        {
-            int tailIndex = (int)part >> 1;
-            RidleyTailSegment tail = state.TailSegments[tailIndex];
-            fragment.Position = fragment.Position.WithWhole(tail.Position);
-            int tailTipOrientation =
-                unchecked((byte)(unchecked((byte)tail.Angle) +
-                    unchecked((byte)state.TailSegments[5].Angle) + 8)) / 16;
-            StartRidleyBreakupProgram(state, fragment, RidleyExplosionDefinitions.SelectTailFrame(
-                part,
-                tailTipOrientation));
-            return;
-        }
-
-        RidleyExplosionBodyPartDefinition bodyPart =
-            RidleyExplosionDefinitions.SelectBodyPart(
-                part,
-                facingRight: state.FacingDirection != RidleyFacing.Left);
-        fragment.Position = fragment.Position.WithWhole(body.Position.Whole + bodyPart.Offset);
-        StartRidleyBreakupProgram(state, fragment, bodyPart.Frame);
+        fragmentState.Lifetime.LastFor(RidleyExplosionDefinitions.LifetimeUpdates[part]);
+        return fragmentState;
     }
 
-    /// <summary>Starts a breakup fragment's typed program for <paramref name="frame"/>.</summary>
-    private static void StartRidleyBreakupProgram(RidleyEnemyState state, RoomEnemySlot fragment, RidleyBreakupFrame frame) =>
-        state.BreakupPrograms[fragment.SlotIndex] = AnimationProgramCursor<RidleyBreakupFrame>.Start(frame);
-
-    /// <summary>Ports main AI $A6:C8D4: flicker, drag, gravity, movement, and lifetime.</summary>
-    internal void RunNorfairRidleyExplosionMain(RoomEnemySlot fragment)
+    /// <summary>Runs a breakup piece's update: flicker, drag, gravity, movement, and lifetime.</summary>
+    internal void RunNorfairRidleyExplosionMain(RoomEnemyOccupant piece, RidleyExplosionFragmentState fragmentState, SamusState samus)
     {
-        if ((fragment.FrameCounter & 1) != 0)
-            fragment.Properties = fragment.Properties.With(EnemyProperties.Invisible);
+        RoomEnemyPlace fragment = piece.Place;
+        if (RidleyCadenceDefinitions.BreakupFragmentHidden.IsInSecondHalfAt(fragment.FrameCounter))
+            fragment.Presence = fragment.Presence.With(EnemyPresence.Hidden);
         else
-            fragment.Properties = fragment.Properties.Without(EnemyProperties.Invisible);
-        fragment.FrameCounter &= 1;
-
-        RidleyExplosionFragmentState fragmentState = fragment.SpeciesState<RidleyExplosionFragmentState>()
-            ?? throw new InvalidOperationException($"Ridley breakup fragment in slot {fragment.SlotIndex} has no state.");
-        int horizontal = fragmentState.Velocity.X.SignedRawValue;
-        int magnitude = Math.Max(0, Math.Abs(horizontal) - 4);
-        var velocity = new EightEightVector<RoomPixels>(
-            new SnesSignedEightEight(unchecked((ushort)(horizontal < 0 ? -magnitude : magnitude))),
-            new SnesSignedEightEight(unchecked((ushort)(fragmentState.Velocity.Y.RawValue + 4))));
+            fragment.Presence = fragment.Presence.Without(EnemyPresence.Hidden);
+        // A fragment falls only for its part's authored lifetime, so its gravity adds a few pixels an update at most.
+        var velocity = new PixelVelocity<RoomPixels>(
+            fragmentState.Velocity.X.SlowedBy(RidleyExplosionDefinitions.BreakupFragmentDrag),
+            fragmentState.Velocity.Y + RidleyExplosionDefinitions.BreakupFragmentGravity);
         fragmentState.Velocity = velocity;
         fragment.Position = fragment.Position.Advance(new(velocity.X.ToSixteenSixteenDelta(), velocity.Y.ToSixteenSixteenDelta()));
 
-        NativeWordCounterStep lifetime = fragmentState.Lifetime.Decrement();
-        fragmentState.Lifetime = lifetime.Remaining;
-        if (lifetime.IsNonNegative)
+        if (fragmentState.Lifetime.StepKeepsRunning())
             return;
 
-        // $A6:C90B calls EnemyDeathAnimation(0): clear the slot immediately and
-        // retain the fragment header/position in the shared explosion-to-pickup actor.
-        _deathsAndDrops.StartGenericEnemyDeath(fragment, (ushort)EnemyDeathAnimation.SmallExplosion);
+        // A piece's lifetime ends in the small enemy death: it leaves its place at once, and the explosion it
+        // becomes keeps its definition and position for the pickup it may leave.
+        _deathsAndDrops.StartGenericEnemyDeath(piece, EnemyDeathExplosion.Small, samus);
     }
 }

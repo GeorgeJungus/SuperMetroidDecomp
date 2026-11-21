@@ -1,52 +1,22 @@
 ﻿using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Earthquakes;
 
 namespace SuperMetroid.Core.Samus.Projectiles;
 
-/// <summary>Super Missile impact earthquakes: the last requested quake type and duration, published to the room's shared earthquake owner when one is bound.</summary>
+/// <summary>Super Missile impact earthquakes, started on the room's earthquake, their one owner, when the impact happens.</summary>
+/// <param name="roomEarthquake">The room's earthquake, composed with the room's projectiles and enemies.</param>
 [RoomLifetime]
-internal sealed class ProjectileEarthquakes
+internal sealed class ProjectileEarthquakes(RoomEarthquake roomEarthquake)
 {
-    /// <summary>
-    /// Nonserialized routing reference rebound before a frame; quake state itself remains
-    /// in the shared room owner rather than in a second emulated state store.
-    /// </summary>
-    [NonSerialized]
-    private RoomEarthquake? _roomEarthquake;
-
-    /// <summary>Reconnects the shared room quake owner before projectile collision can request an impact.</summary>
-    internal void BindRoomEarthquake(RoomEarthquake earthquake)
-        => _roomEarthquake = Ensure.NotNull(earthquake);
+    /// <summary>The room's earthquake.</summary>
+    private readonly RoomEarthquake _roomEarthquake = Ensure.NotNull(roomEarthquake);
 
     /// <summary>
-    /// Records the Super Missile impact quake and publishes it at the collision call when a
-    /// room owner is bound, allowing later quake producers to supersede this request.
+    /// Starts the Super Missile impact quake on the room's earthquake as the impact happens in the update: later enemy
+    /// and room steps may replace it, and earlier drawing may read it.
     /// </summary>
-    /// <param name="earthquakeType">
-    /// The impact's type at $93:8125, or the enemy-hit type at $A0:9CB7/$A0:A1E9.
-    /// </param>
-    internal void RequestSuperMissileEarthquake(int earthquakeType)
-    {
-        EarthquakeType = earthquakeType;
-        EarthquakeTimer = SamusProjectileRomData.NonBeam.SuperMissileEarthquakeDuration;
-        if (_roomEarthquake is { } earthquake)
-        {
-            // Publish at the native collision call, not at frame end: later enemy/room
-            // producers may replace this request, and earlier draw owners may read it.
-            earthquake.EarthquakeType = EarthquakeType;
-            earthquake.EarthquakeTimer = NativeCountdown.Start(EarthquakeTimer);
-        }
-    }
-
-    /// <summary>
-    /// Last impact's quake type, zero or one of the two Super Missile quake types; runtime requests also write the
-    /// shared room owner, whose quake type is the same 0 through 65535 integer, immediately.
-    /// </summary>
-    public int EarthquakeType { get; internal set => field = Ensure.BetweenInclusive(0, ushort.MaxValue, value); }
-    /// <summary>
-    /// Duration in frames of the most recent Super Missile impact quake request, not a ticking countdown: zero, or
-    /// the Super Missile quake duration. Cleared by <see cref="SamusProjectileSystem.ClearProjectileData"/> and
-    /// published immediately to the shared room earthquake owner, whose countdown starts at it, when bound.
-    /// </summary>
-    public int EarthquakeTimer { get; internal set; }
+    /// <param name="shake">The impact's shake on a block, or the enemy-hit shake.</param>
+    internal void RequestSuperMissileEarthquake(EarthquakeShake shake) =>
+        _roomEarthquake.Start(shake, SuperMissileDefinitions.EarthquakeDuration);
 }

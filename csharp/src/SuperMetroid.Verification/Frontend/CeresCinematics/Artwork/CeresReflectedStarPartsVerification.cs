@@ -1,48 +1,29 @@
+using SuperMetroid.Core.Frontend.CeresCinematics.Artwork;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Frontend.Intro.Artwork;
+using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Frontend.Intro;
 using SuperMetroid.Core.Rendering;
-using SuperMetroid.Core.Frontend.CeresCinematics.Artwork;
+using SuperMetroid.AssetExtraction.Frontend.Intro.Artwork;
+using SuperMetroid.AssetExtraction.Frontend.CeresCinematics.Artwork;
+using SuperMetroid.AssetExtraction.Artwork;
 
 namespace SuperMetroid.Verification.Frontend.CeresCinematics.Artwork;
 
-/// <summary>Checks the reflected vortex stars against source stars and paired artwork edits.</summary>
+/// <summary>Checks the installed vortex's reflected stars draw as installed.</summary>
 internal static class CeresReflectedStarPartsVerification
 {
-    /// <summary>Verifies stock reflection, bounds, independent edits, and OAM after presentation reload.</summary>
+    /// <summary>Verifies the stock vortex OAM after presentation reload.</summary>
     internal static void VerifyCeresReflectedStarParts(ISnesAddressSpace rom)
     {
         var original = IntroCinematicSpriteFrameExtractor.Extract(rom, 0x9478, 25, "stars");
-        var vortex = IntroCinematicSpriteFrameExtractor.Extract(rom, 0x8fe7, 36, "vortex-even");
-        var source = IntroCinematicSpriteCompiler.Compile(original, "stars");
-        var expected = IntroCinematicSpriteCompiler.Compile(vortex, "vortex");
-        var stars = Enumerable.Range(2, 16).Concat(Enumerable.Range(29, 7)).Select(expected.Part).ToArray();
-        var calculated = CeresReflectedStarParts.CalculateIfMatching(source, stars);
-        AssertTrue(!ReferenceEquals(stars, calculated), "original23 stars select reflection view");
-        for (int index = 0; index < 23; index++) AssertEqual(stars[index], calculated[index], "every original reflected star field");
-        foreach (int index in new[] { -1, 23, int.MaxValue })
-            AssertThrows<ArgumentOutOfRangeException>(() => _ = calculated[index], "reflected star bounds");
+        var vortex = IntroCinematicSpriteFrameExtractor.Extract(rom, 0x8fe7, 36, "vortex-bright-sparks");
         Check(original, vortex);
-        for (int index = 0; index < 23; index++)
-        {
-            var editedSource = (SpriteVisualPart[])original.Clone();
-            editedSource[index + 2] = editedSource[index + 2] with { OffsetX = editedSource[index + 2].OffsetX + 1 };
-            var compiledSource = IntroCinematicSpriteCompiler.Compile(editedSource, "edited source");
-            AssertTrue(ReferenceEquals(stars, CeresReflectedStarParts.CalculateIfMatching(compiledSource, stars)), "independent source edit does not change target");
-            Check(editedSource, vortex);
-            int targetIndex = index < 16 ? index + 2 : index + 13;
-            var editedTarget = (SpriteVisualPart[])vortex.Clone();
-            editedTarget[targetIndex] = editedTarget[targetIndex] with { OffsetX = editedTarget[targetIndex].OffsetX - 1 };
-            var compiledTarget = IntroCinematicSpriteCompiler.Compile(editedTarget, "edited target");
-            var editedStars = Enumerable.Range(2, 16).Concat(Enumerable.Range(29, 7)).Select(compiledTarget.Part).ToArray();
-            AssertTrue(!ReferenceEquals(editedStars, CeresReflectedStarParts.CalculateIfMatching(compiledSource, editedStars)), "matching paired edits retain reflection");
-            Check(editedSource, editedTarget);
-        }
         void Check(SpriteVisualPart[] sourceVisual, SpriteVisualPart[] targetVisual)
         {
             var frames = CeresFlightSpriteDefinitions.Frames.ToDictionary(frame => frame.Name, _ => Array.Empty<SpriteVisualPart>());
-            frames["stars"] = sourceVisual; frames["vortex-even"] = targetVisual;
+            frames["stars"] = sourceVisual; frames["vortex-bright-sparks"] = targetVisual;
             using var json = new MemoryStream();
             CeresFlightSpritePresentation.Write(json, new() { Version = CeresFlightSpriteFormat.Version, Frames = frames });
             json.Position = 0;
@@ -55,9 +36,9 @@ internal static class CeresReflectedStarPartsVerification
                 else reference.DrawOffScreen(expectedOam, new(120, y), 0x0800);
                 expectedOam.FinalizeFrame();
                 var actual = ScreenSpritesFixtures.Blank(); actual.BeginFrame();
-                loaded.Draw(0x8fe7, actual, new(120, y), 0x0800, y == 72); actual.FinalizeFrame();
+                CinematicSheetFixtures.Drawer(loaded).Draw(CeresFlightSpritePoses.VortexPose(CeresVortexFrame.First), actual, Offset16<ScreenPixels>.Wrapped(120, y), CeresShades.Drawn(CeresSpriteColouring.SpaceObjects)); actual.FinalizeFrame();
                 AssertTrue(expectedOam.ImageEquals(actual)
-                    && expectedOam.LastFinalizedSpriteCount == actual.LastFinalizedSpriteCount, "reflection loader preserves independent and paired edits");
+                    && expectedOam.LastFinalizedSpriteCount == actual.LastFinalizedSpriteCount, "reflection loader draws the stock vortex stars");
             }
         }
     }

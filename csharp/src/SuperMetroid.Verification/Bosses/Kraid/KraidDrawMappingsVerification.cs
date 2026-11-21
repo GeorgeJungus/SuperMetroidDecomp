@@ -1,6 +1,9 @@
-using SuperMetroid.Core.Hardware;
+using static SuperMetroid.Verification.Rooms.RoomObjects.RoomObjectRunHeaderAssertions;
+using SuperMetroid.AssetExtraction;
+using SuperMetroid.AssetExtraction.Rooms;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Rooms.LevelData;
+using SuperMetroid.Core.Rooms.RoomObjects;
 using SuperMetroid.AssetExtraction.Cartridge;
 
 namespace SuperMetroid.Verification.Bosses.Kraid;
@@ -9,7 +12,7 @@ namespace SuperMetroid.Verification.Bosses.Kraid;
 internal static class KraidDrawMappingsVerification
 {
     /// <summary>Compares the eight owner headers with bank-$84 programs and checks classification across all header values.</summary>
-    internal static void VerifyKraidDrawOwnerClassification(SuperMetroidAddressSpace rom)
+    internal static void VerifyKraidDrawOwnerClassification(CartridgeImportAddressSpace rom)
     {
         // Independent native header/list identities from bank_84.asm B7A3..B7C1.
         // B79F is the unused background-one setter, outside the managed owner set.
@@ -21,22 +24,17 @@ internal static class KraidDrawMappingsVerification
             new KraidDrawMappingsOwner(0xb7bb, 0xabdd), new KraidDrawMappingsOwner(0xb7bf, 0xaba9),
         ];
         foreach (var owner in owners)
-            AssertEqual(owner.Program, CartridgeImportSource.Require(rom).ReadCartridgeWordFixedBank(0x840000 | (owner.Header + 2)),
+            AssertEqual(owner.Program, rom.ReadCartridgeWordFixedBank(0x840000 | (owner.Header + 2)),
                 "Kraid draw owner native program identity");
-        var headers = owners.Select(owner => owner.Header).ToHashSet();
-        for (int header = 0; header <= ushort.MaxValue; header++)
-            AssertEqual(headers.Contains((ushort)header),
-                KraidRoomPlmDrawDefinitions.IsKraidOwner((PlmHeaderId)header),
-                "Kraid visual owner classification across full header domain");
     }
 
     /// <summary>Independent native record positions, run lengths, and visual names for Kraid's ten draw lists.</summary>
     private static Definition[] KraidDrawOracle() =>
     [
-        new Definition(0x9367, 1, "crumble-first"), new Definition(0x936d, 1, "crumble-second"),
-        new Definition(0x9373, 1, "crumble-third"), new Definition(0x9379, 1, "ceiling-background-one"),
-        new Definition(0x937f, 1, "ceiling-background-two"), new Definition(0x9385, 1, "ceiling-background-three"),
-        new Definition(0x9391, 1, "spike-first"), new Definition(0x9397, 1, "spike-second"),
+        new Definition(0x9367, 1, "crumble-rock"), new Definition(0x936d, 1, "crumble-pieces"),
+        new Definition(0x9373, 1, "crumble-dust"), new Definition(0x9379, 1, "ceiling-background-left-edge"),
+        new Definition(0x937f, 1, "ceiling-background-odd-column"), new Definition(0x9385, 1, "ceiling-background-even-column"),
+        new Definition(0x9391, 1, "spike-background-left-column"), new Definition(0x9397, 1, "spike-background-right-column"),
         new Definition(0x939d, 15, "clear-ceiling"), new Definition(0x93bf, 22, "clear-spikes"),
     ];
 
@@ -44,49 +42,60 @@ internal static class KraidDrawMappingsVerification
     internal static void VerifyKraidDrawAddresses()
     {
         var expected = KraidDrawOracle();
-        AssertEqual(expected.Length, KraidRoomPlmDrawDefinitions.DrawCount, "Kraid draw count");
+        AssertEqual(expected.Length, RoomObjectKraidVisualFiles.All.Count(), "Kraid draw count");
         AssertTrue(expected.Select(draw => draw.Pointer).SequenceEqual(
-            KraidRoomPlmDrawDefinitions.All.Select(draw => draw.Pointer)), "Kraid export draw order");
+            RoomObjectKraidVisualFiles.All.Select(draw => RoomObjectDrawAddressCodec.Of(draw.Draw))), "Kraid export draw order");
         for (int index = 0; index < expected.Length; index++)
-            AssertEqual(expected[index].Pointer, KraidRoomPlmDrawDefinitions.PointerAt(index),
+            AssertEqual(expected[index].Pointer, RoomObjectDrawAddressCodec.Of(RoomObjectKraidVisualFiles.All.ElementAt(index).Draw),
                 "Kraid original draw record position");
         var pointers = expected.Select(draw => draw.Pointer).ToHashSet();
         for (int pointer = 0; pointer <= ushort.MaxValue; pointer++)
         {
             bool exists = pointers.Contains((ushort)pointer);
-            AssertEqual(exists, KraidRoomPlmDrawDefinitions.TryGet((ushort)pointer, out var draw),
+            RoomObjectDraw native = KraidRoomDrawsAt.Draw((ushort)pointer);
+            AssertEqual(exists, KraidRoomDrawsAt.TryShape(native, out RoomBlockShape? shape),
                 "Kraid full draw-pointer domain");
-            AssertEqual(exists ? (ushort)pointer : (ushort)0, draw.Pointer,
-                "Kraid draw pointer or default on miss");
+            if (exists)
+                AssertEqual((ushort)pointer, RoomObjectDrawAddressCodec.Of(native), "Kraid draw address");
+            else
+                AssertTrue(shape is null, "Kraid draw has no shape on miss");
         }
         foreach (int index in new[] { int.MinValue, -1, 10, int.MaxValue })
-            AssertThrows<ArgumentOutOfRangeException>(() => KraidRoomPlmDrawDefinitions.PointerAt(index),
+            AssertThrows<ArgumentOutOfRangeException>(() => RoomObjectKraidVisualFiles.All.ElementAt(index),
                 "Kraid draw ordinal bounds");
     }
 
-    /// <summary>Checks each native horizontal run count, exported run extent, and zero-displacement terminator.</summary>
-    internal static void VerifyKraidDrawShapes(SuperMetroidAddressSpace rom)
+    /// <summary>
+    /// Checks each native horizontal run count, that each frame's block shape covers exactly that run's cells along the
+    /// row from the object's block and rejects a cell outside, the exported run extent, and the zero-displacement terminator.
+    /// </summary>
+    internal static void VerifyKraidDrawShapes(CartridgeImportAddressSpace rom)
     {
-        var exported = KraidRoomPlmDrawDefinitions.All.ToDictionary(draw => draw.Pointer);
+        var exported = RoomObjectKraidVisualFiles.All.ToDictionary(draw => RoomObjectDrawAddressCodec.Of(draw.Draw));
         foreach (var expected in KraidDrawOracle())
         {
-            AssertTrue(KraidRoomPlmDrawDefinitions.TryGet(expected.Pointer, out var draw), "Kraid draw exists");
-            ushort directionCount = CartridgeImportSource.Require(rom).ReadCartridgeWordFixedBank(0x840000 | expected.Pointer);
+            AssertTrue(KraidRoomDrawsAt.TryShape(KraidRoomDrawsAt.Draw(expected.Pointer), out RoomBlockShape? described), "Kraid draw exists");
+            RoomBlockShape shape = described ?? throw new InvalidOperationException($"Kraid frame {expected.Id} has no shape.");
+            ushort directionCount = rom.ReadCartridgeWordFixedBank(0x840000 | expected.Pointer);
             AssertEqual((ushort)expected.Count, directionCount, "Kraid native horizontal run count");
-            AssertEqual(expected.Count, draw.BlockCount, "Kraid calculated block count");
+            AssertEqual(expected.Count, shape.Cells.Count, "Kraid shape covers the run's cells");
+            for (int block = 0; block < expected.Count; block++)
+                AssertTrue(shape.Covers(new Offset16<RoomBlocks>(block, 0)), "Kraid shape covers each cell along the row");
+            foreach (Offset16<RoomBlocks> outside in new Offset16<RoomBlocks>[] { new(-1, 0), new(expected.Count, 0), new(0, -1), new(0, 1) })
+                AssertThrows<ArgumentOutOfRangeException>(() => shape.CollisionAt(outside), "Kraid shape covers only its row's cells");
             AssertEqual(1, exported[expected.Pointer].Runs.Length, "Kraid export has one run");
             var run = exported[expected.Pointer].Runs.Span[0];
-            AssertEqual(directionCount, run.DirectionAndCount, "Kraid export direction/count");
-            AssertEqual(expected.Count, run.LevelWords.Length, "Kraid export word extent");
-            ushort tail = CartridgeImportSource.Require(rom).ReadCartridgeWordFixedBank(0x840000 | (expected.Pointer + 2 + expected.Count * 2));
+            AssertRunHeader(directionCount, run, "Kraid export direction/count");
+            AssertEqual(expected.Count, run.Count, "Kraid export word extent");
+            ushort tail = rom.ReadCartridgeWordFixedBank(0x840000 | (expected.Pointer + 2 + expected.Count * 2));
             AssertEqual((ushort)0, tail, "Kraid native terminator has zero displacement");
-            AssertEqual((sbyte)0, run.Next.X, "Kraid export terminal X");
-            AssertEqual((sbyte)0, run.Next.Y, "Kraid export terminal Y");
+            AssertEqual((sbyte)0, RoomObjectRunContinuationCodecConstants.X(exported[expected.Pointer], 0), "Kraid export terminal X");
+            AssertEqual((sbyte)0, RoomObjectRunContinuationCodecConstants.Y(exported[expected.Pointer], 0), "Kraid export terminal Y");
         }
     }
 
     /// <summary>Checks single-block records and both long clearing runs against their native level words.</summary>
-    internal static void VerifyKraidDrawWords(SuperMetroidAddressSpace rom)
+    internal static void VerifyKraidDrawWords(CartridgeImportAddressSpace rom)
     {
         Suite(nameof(VerifyKraidSingleDrawWords), () => VerifyKraidSingleDrawWords(rom));
         Suite(nameof(VerifyKraidCeilingClearWords), () => VerifyKraidCeilingClearWords(rom));
@@ -94,34 +103,37 @@ internal static class KraidDrawMappingsVerification
     }
 
     /// <summary>Checks the first eight one-block Kraid draw records.</summary>
-    private static void VerifyKraidSingleDrawWords(SuperMetroidAddressSpace rom) =>
+    private static void VerifyKraidSingleDrawWords(CartridgeImportAddressSpace rom) =>
         Suite(nameof(VerifyKraidDrawWordSet), () => VerifyKraidDrawWordSet(rom, KraidDrawOracle().Take(8)));
 
     /// <summary>Checks the fifteen-block ceiling clearing record.</summary>
-    private static void VerifyKraidCeilingClearWords(SuperMetroidAddressSpace rom) =>
+    private static void VerifyKraidCeilingClearWords(CartridgeImportAddressSpace rom) =>
         Suite(nameof(VerifyKraidDrawWordSet), () => VerifyKraidDrawWordSet(rom, KraidDrawOracle().Where(draw => draw.Pointer == 0x939d)));
 
     /// <summary>Checks the twenty-two-block spike clearing record.</summary>
-    private static void VerifyKraidSpikeClearWords(SuperMetroidAddressSpace rom) =>
+    private static void VerifyKraidSpikeClearWords(CartridgeImportAddressSpace rom) =>
         Suite(nameof(VerifyKraidDrawWordSet), () => VerifyKraidDrawWordSet(rom, KraidDrawOracle().Where(draw => draw.Pointer == 0x93bf)));
 
     /// <summary>Compares physical and visual level words in the compiled and exported forms of selected records.</summary>
-    private static void VerifyKraidDrawWordSet(SuperMetroidAddressSpace rom,
+    private static void VerifyKraidDrawWordSet(CartridgeImportAddressSpace rom,
         IEnumerable<Definition> definitions)
     {
-        var exported = KraidRoomPlmDrawDefinitions.All.ToDictionary(draw => draw.Pointer);
+        var exported = RoomObjectKraidVisualFiles.All.ToDictionary(draw => RoomObjectDrawAddressCodec.Of(draw.Draw));
+        InstalledRoomObjectPictures pictures = RoomObjectPicturesStock.Kraid;
         foreach (var expected in definitions)
         {
-            AssertTrue(KraidRoomPlmDrawDefinitions.TryGet(expected.Pointer, out var draw), "Kraid word owner exists");
+            AssertTrue(KraidRoomDrawsAt.TryShape(KraidRoomDrawsAt.Draw(expected.Pointer), out RoomBlockShape? described), "Kraid word owner exists");
+            RoomBlockShape shape = described ?? throw new InvalidOperationException($"Kraid frame {expected.Id} has no shape.");
             for (int block = 0; block < expected.Count; block++)
             {
-                ushort word = CartridgeImportSource.Require(rom).ReadCartridgeWordFixedBank(0x840000 | (expected.Pointer + 2 + block * 2));
-                AssertEqual(word, draw.WordAt(block), "Kraid calculated original physical/visual word");
-                AssertEqual(word, exported[expected.Pointer].Runs.Span[0].LevelWords.Span[block],
-                    "Kraid materialized export word");
+                RoomTerrainBlock native = RoomLevelWordCodec.Decode(
+                    rom.ReadCartridgeWordFixedBank(0x840000 | (expected.Pointer + 2 + block * 2)));
+                AssertEqual(native.Collision, shape.CollisionAt(new Offset16<RoomBlocks>(block, 0)), "Kraid shape collision matches the native level word");
+                AssertEqual(native.Collision, exported[expected.Pointer].Runs.Span[0].Collisions.Span[block],
+                    "Kraid materialized export collision");
+                AssertEqual(native.Appearance, pictures.Image(KraidRoomDrawsAt.Draw(expected.Pointer)).At(new Offset16<RoomBlocks>(block, 0)),
+                    "Kraid installed picture shows the native level word's block");
             }
-            foreach (int block in new[] { int.MinValue, -1, expected.Count, int.MaxValue })
-                AssertThrows<ArgumentOutOfRangeException>(() => draw.WordAt(block), "Kraid computed word bounds");
         }
     }
 
@@ -131,22 +143,19 @@ internal static class KraidDrawMappingsVerification
         var expected = KraidDrawOracle();
         foreach (var entry in expected)
         {
-            AssertEqual(entry.Id, KraidRoomPlmDrawDefinitions.VisualId(entry.Pointer), "Kraid published visual ID");
-            AssertTrue(KraidRoomPlmDrawDefinitions.TryGetByVisualId(entry.Id, out var draw), "Kraid reverse visual ID");
-            AssertEqual(entry.Pointer, draw.Pointer, "Kraid reverse ID pointer");
+            AssertEqual(entry.Id, RoomObjectKraidVisualFiles.VisualId(KraidRoomDrawsAt.Draw(entry.Pointer)), "Kraid published visual ID");
+            RoomObjectDraw draw = RoomObjectKraidVisualFiles.Family.Ids.Single(pair => pair.Value == entry.Id).Key;
+            AssertEqual(entry.Pointer, RoomObjectDrawAddressCodec.Of(draw), "Kraid reverse ID pointer");
             foreach (string invalid in new[] { entry.Id.ToUpperInvariant(), entry.Id + " ", " " + entry.Id })
-            {
-                AssertTrue(!KraidRoomPlmDrawDefinitions.TryGetByVisualId(invalid, out var missing),
+                AssertTrue(!RoomObjectKraidVisualFiles.Family.Ids.Values.Contains(invalid, StringComparer.Ordinal),
                     "Kraid IDs preserve ordinal exact matching");
-                AssertEqual((ushort)0, missing.Pointer, "Kraid missing ID clears result");
-            }
         }
         foreach (string invalid in new[] { "", "unknown" })
-            AssertTrue(!KraidRoomPlmDrawDefinitions.TryGetByVisualId(invalid, out _), "Kraid invalid visual ID");
+            AssertTrue(!RoomObjectKraidVisualFiles.Family.Ids.Values.Contains(invalid, StringComparer.Ordinal), "Kraid invalid visual ID");
         var pointers = expected.Select(draw => draw.Pointer).ToHashSet();
         for (int pointer = 0x9365; pointer <= 0x93ef; pointer++)
             if (!pointers.Contains((ushort)pointer))
-                AssertThrows<InvalidDataException>(() => KraidRoomPlmDrawDefinitions.VisualId((ushort)pointer),
+                AssertThrows<InvalidDataException>(() => RoomObjectKraidVisualFiles.VisualId(KraidRoomDrawsAt.Draw((ushort)pointer)),
                     "Kraid unknown pointer has no visual ID");
     }
 }

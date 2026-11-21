@@ -1,13 +1,12 @@
-using SuperMetroid.Core.Hardware;
+using System.Collections.Immutable;
 using SuperMetroid.Core.Frontend.Pause;
-using SuperMetroid.Core.Frontend.Pause.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.AssetExtraction.Frontend.Pause.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Frontend.Pause;
 
 /// <summary>Extracts pause inventory label artwork and its visual destinations.</summary>
-[CpuBusBoundary("codec: ROM bank-$82 pause inventory label tilemaps → pause equipment labels")]
 public static class PauseEquipmentLabelExtractor
 {
     /// <summary>Resolves native equipment-label destinations and tilemap pointers, verifies the Hyper Beam pointer layout, and serializes editable label cells.</summary>
@@ -16,58 +15,63 @@ public static class PauseEquipmentLabelExtractor
     public static byte[] Extract(ISnesAddressSpace bus)
     {
         var labels = new Dictionary<string, PauseEquipmentLabel>(StringComparer.Ordinal);
-        foreach (PauseEquipmentCategory category in PauseEquipmentCategories.InventoryCategories)
+        // The cartridge's label tables list each column's labels in the column's cursor order.
+        foreach (ImmutableArray<PauseUpgradeControl> column in PauseEquipmentControls.UpgradeColumns)
         {
-            PauseEquipmentCategoryDefinition definition = PauseEquipmentCategories.Get(category);
-            for (int item = 0; item < definition.ItemCount; item++)
+            PauseEquipmentCategory category = column[0].Category;
+            PauseEquipmentLabelTables tables = PauseMenuSourceDefinitions.EquipmentLabelTables[category];
+            for (int item = 0; item < column.Length; item++)
             {
-                ushort destination = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), definition.OffsetTableAddress + item * 2);
-                ushort source = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), definition.TilemapPointerTableAddress + item * 2);
-                labels.Add(PauseEquipmentLabelDefinitions.Key(category, item), new()
+                int destination = RomDataReader.ReadWordFixedBank(bus, tables.Places + item * 2);
+                int source = RomDataReader.ReadWordFixedBank(bus, tables.Labels + item * 2);
+                labels.Add(column[item].Anchor, new()
                 {
-                    Column = ((destination - PauseReserveUiDefinitions.TilemapWramBase) / 2) % PauseEquipmentLabelDefinitions.TilemapColumns,
-                    Row = ((destination - PauseReserveUiDefinitions.TilemapWramBase) / 2) / PauseEquipmentLabelDefinitions.TilemapColumns,
-                    Cells = ReadCells(bus, source, definition.LabelWordCount,
-                        PauseEquipmentLabelDefinitions.Key(category, item)),
+                    Column = ((destination - PauseMenuSourceDefinitions.EquipmentTilemapBase) / 2) % PauseEquipmentLabelArtworkDefinitions.TilemapColumns,
+                    Row = ((destination - PauseMenuSourceDefinitions.EquipmentTilemapBase) / 2) / PauseEquipmentLabelArtworkDefinitions.TilemapColumns,
+                    Cells = ReadCells(bus, source, PauseEquipmentLabelKeys.WordCount(category), column[item].Anchor),
                 });
             }
         }
 
-        ushort hyper = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), PauseEquipmentLabelDefinitions.HyperPointerTable +
-            PauseEquipmentLabelDefinitions.HyperBeamItem * sizeof(ushort));
-        for (int index = 0; index < PauseEquipmentLabelDefinitions.ItemCount(PauseEquipmentCategory.Beams); index++)
+        // The cartridge's Hyper label table lists a strip for each beam in the beams' order, and gives Hyper's only nonblank
+        // strip the Wave Beam's place, where Hyper's label shows.
+        PauseUpgradeControl hyperBeamPlace = PauseEquipmentControls.Wave;
+        int hyperItem = PauseEquipmentControls.Beams.IndexOf(hyperBeamPlace);
+        int hyper = RomDataReader.ReadWordFixedBank(bus, PauseMenuSourceDefinitions.HyperBeamLabels +
+            hyperItem * sizeof(ushort));
+        for (int index = 0; index < PauseEquipmentControls.Beams.Length; index++)
         {
-            ushort pointer = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus),
-                PauseEquipmentLabelDefinitions.HyperPointerTable + index * sizeof(ushort));
-            ushort expected = index == PauseEquipmentLabelDefinitions.HyperBeamItem
-                ? hyper : PauseEquipmentLabelDefinitions.BlankSource;
+            int pointer = RomDataReader.ReadWordFixedBank(bus,
+                PauseMenuSourceDefinitions.HyperBeamLabels + index * sizeof(ushort));
+            int expected = index == hyperItem
+                ? hyper : PauseMenuSourceDefinitions.BlankEquipmentLabel;
             if (pointer != expected)
                 throw new InvalidDataException("Native Hyper Beam pause pointers do not match the compiled one-label layout.");
         }
-        labels.Add(PauseEquipmentLabelDefinitions.HyperKey, new()
+        labels.Add(PauseEquipmentLabelArtworkDefinitions.HyperKey, new()
         {
-            Column = labels[PauseEquipmentLabelDefinitions.Key(PauseEquipmentCategory.Beams, PauseEquipmentLabelDefinitions.HyperBeamItem)].Column,
-            Row = labels[PauseEquipmentLabelDefinitions.Key(PauseEquipmentCategory.Beams, PauseEquipmentLabelDefinitions.HyperBeamItem)].Row,
-            Cells = ReadCells(bus, hyper, PauseEquipmentLabelDefinitions.EquipmentWords,
-                PauseEquipmentLabelDefinitions.HyperKey),
+            Column = labels[hyperBeamPlace.Anchor].Column,
+            Row = labels[hyperBeamPlace.Anchor].Row,
+            Cells = ReadCells(bus, hyper, PauseEquipmentLabelArtworkDefinitions.EquipmentWords,
+                PauseEquipmentLabelArtworkDefinitions.HyperKey),
         });
 
         using var output = new MemoryStream();
         PauseEquipmentLabelPresentation.Write(output, new()
         {
-            Version = PauseEquipmentLabelDefinitions.Version,
-            DisabledPalette = PauseEquipmentLabelDefinitions.DisabledPalette,
-            Blank = ReadCells(bus, PauseEquipmentLabelDefinitions.BlankSource,
-                PauseEquipmentLabelDefinitions.EquipmentWords, "Equipment.Blank"),
+            Version = PauseEquipmentLabelArtworkDefinitions.Version,
+            DisabledPalette = PauseEquipmentLabelArtworkDefinitions.DisabledPalette,
+            Blank = ReadCells(bus, PauseMenuSourceDefinitions.BlankEquipmentLabel,
+                PauseEquipmentLabelArtworkDefinitions.EquipmentWords, "Equipment.Blank"),
             Labels = labels,
         });
         return output.ToArray();
     }
 
     /// <summary>Decodes a bank-$82 label tilemap into editable atlas coordinates, palette, priority, and flips.</summary>
-    private static PauseBackdropCell[] ReadCells(ISnesAddressSpace bus, ushort source, int count, string name) =>
+    private static PauseBackdropCell[] ReadCells(ISnesAddressSpace bus, int source, int count, string name) =>
         Enumerable.Range(0, count)
-            .Select(index => PauseTileGrid.FromWord(RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus),
-                CartridgeBankWindow.At(PauseMenuCartridgeTables.MenuBank, unchecked((ushort)(source + index * 2)))), $"{name}.{index}"))
+            .Select(index => PauseTileWords.FromWord(RomDataReader.ReadWordFixedBank(bus,
+                CartridgeBankWindow.At(PauseMenuSourceDefinitions.MenuBank, unchecked((ushort)(source + index * 2)))), $"{name}.{index}"))
             .ToArray();
 }

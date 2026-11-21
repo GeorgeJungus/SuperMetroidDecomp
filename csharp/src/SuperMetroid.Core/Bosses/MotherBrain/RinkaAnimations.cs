@@ -1,76 +1,64 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using K = SuperMetroid.Core.Bosses.MotherBrain.RinkaCueKind;
-using P = SuperMetroid.Core.Bosses.MotherBrain.RinkaProgram;
-using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
+using P = SuperMetroid.Core.Bosses.MotherBrain.RinkaSegment;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
 /// <summary>
-/// The ordinary and Mother Brain Rinkas' hide, fire and spin animations as typed programs (#641), in place of their bank-$A2 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="RinkaFrame"/> pose and each callback becomes a <see cref="RinkaCue"/> with its typed operands.
+/// The ordinary and Mother Brain Rinkas' hide, fire and spin animations (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and each cue is a <see cref="RinkaCue"/> naming what it does.
 /// </summary>
 internal static class RinkaAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<RinkaProgram, RinkaFrame, RinkaCue> Programs { get; } = new(
-        new Dictionary<RinkaProgram, AnimationProgramStep<RinkaProgram, RinkaFrame, RinkaCue>[]>
+    /// <summary>How long a Rinka waits hidden, white hot, before it fires.</summary>
+    private const int HiddenWait = 64;
+
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<RinkaSegment, EnemyFrameId, RinkaCue> Segments { get; } = new(
+        new Dictionary<RinkaSegment, AnimationBeat<EnemyFrameId, RinkaCue>[]>
     {
         [P.Ordinary] =
         [
             Cue(new(K.Hide)),
-            Show(0, 64),
+            Show(EnemyFrameId.RinkaWhiteHot, HiddenWait),
             Cue(new(K.Fire)),
-            FallInto(P.OrdinaryLoop),
         ],
-        [P.OrdinaryLoop] =
+        [P.Spin] =
         [
-            Show(0, 16),
-            Show(1, 8),
-            Show(2, 7),
-            Show(3, 6),
-            Show(4, 5),
-            Show(3, 6),
-            Show(2, 7),
-            Show(1, 8),
-            GoTo(P.OrdinaryLoop),
+            Show(EnemyFrameId.RinkaWhiteHot, 16),
+            Show(EnemyFrameId.RinkaYellow, 8),
+            Show(EnemyFrameId.RinkaOrange, 7),
+            Show(EnemyFrameId.RinkaRed, 6),
+            Show(EnemyFrameId.RinkaDarkRed, 5),
+            Show(EnemyFrameId.RinkaRed, 6),
+            Show(EnemyFrameId.RinkaOrange, 7),
+            Show(EnemyFrameId.RinkaYellow, 8),
         ],
-        [P.Special] =
+        [P.KeptRunningOffScreen] =
         [
             Cue(new(K.HideAndProcessOffScreen)),
-            Show(0, 64),
+            Show(EnemyFrameId.RinkaWhiteHot, HiddenWait),
             Cue(new(K.Fire)),
-            FallInto(P.SpecialLoop),
-        ],
-        [P.SpecialLoop] =
-        [
-            Show(0, 16),
-            Show(1, 8),
-            Show(2, 7),
-            Show(3, 6),
-            Show(4, 5),
-            Show(3, 6),
-            Show(2, 7),
-            Show(1, 8),
-            GoTo(P.SpecialLoop),
         ],
     });
 
-    /// <summary>The spritemaps <paramref name="programs"/> show, in authored order with repeats.</summary>
-    internal static IEnumerable<ushort> Spritemaps(params RinkaProgram[] programs) =>
-        programs.SelectMany(program => Programs.Steps(program))
-            .OfType<AnimationProgramStep<P, RinkaFrame, RinkaCue>.ShowStep>()
-            .Select(step => RinkaFrameDefinitions.Spritemap(step.Frame));
+    /// <summary>
+    /// The animation that starts at each segment an owner can start or restart at: each Rinka hides, fires and then spins
+    /// for good (#2250).
+    /// </summary>
+    private static Dictionary<RinkaSegment, Animation<RinkaSegment>> StartingAt { get; } = new Dictionary<RinkaSegment, Animation<RinkaSegment>>
+    {
+        [P.Ordinary] = Animation<RinkaSegment>.LeadingInto([Segments.Whole(P.Ordinary)], [Segments.Whole(P.Spin)]),
+        [P.KeptRunningOffScreen] = Animation<RinkaSegment>.LeadingInto([Segments.Whole(P.KeptRunningOffScreen)], [Segments.Whole(P.Spin)]),
+    };
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<RinkaProgram, RinkaFrame, RinkaCue> Show(int pose, int duration) => AnimationProgramStep<RinkaProgram, RinkaFrame, RinkaCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<RinkaSegment> StartingWith(RinkaSegment segment) => StartingAt[segment];
+
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, RinkaCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, RinkaCue>.Frame(frame, duration);
 
     /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<RinkaProgram, RinkaFrame, RinkaCue> Cue(RinkaCue cue) => AnimationProgramStep<RinkaProgram, RinkaFrame, RinkaCue>.Publish(cue);
-
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<RinkaProgram, RinkaFrame, RinkaCue> GoTo(RinkaProgram program) => AnimationProgramStep<RinkaProgram, RinkaFrame, RinkaCue>.GoTo(program);
-
-    /// <summary>Runs on into <paramref name="program"/>, authored next.</summary>
-    private static AnimationProgramStep<RinkaProgram, RinkaFrame, RinkaCue> FallInto(RinkaProgram program) => AnimationProgramStep<RinkaProgram, RinkaFrame, RinkaCue>.FallInto(program);
-
+    private static AnimationBeat<EnemyFrameId, RinkaCue> Cue(RinkaCue cue) => new AnimationBeat<EnemyFrameId, RinkaCue>.Event(cue);
 }

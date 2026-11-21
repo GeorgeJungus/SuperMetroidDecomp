@@ -18,16 +18,17 @@ internal sealed class MotherBrainRoomActors(
     RidleyProjectiles ridleyProjectiles) : IMotherBrainRoomActors
 {
     /// <inheritdoc/>
-    public void SpawnBabyMetroid(MotherBrainEnemyState state) => babyMetroid.SpawnMotherBrainBabyMetroid(state);
+    public void SpawnBabyMetroid(MotherBrainRainbowBeamAttackSequence lateFight) => babyMetroid.SpawnMotherBrainBabyMetroid(lateFight);
 
     /// <inheritdoc/>
     public void TerminateRinkas() => rinkas.RequestTermination();
 
     /// <inheritdoc/>
-    public RoomEnemyProjectileSlot? SpawnPirateLaser(RoomEnemySlot source, Position16<RoomPixels> muzzle, HorizontalDirection direction) =>
-        pirates.SpawnPirateMotherBrainLaser(source, muzzle, direction == HorizontalDirection.Right);
+    public EnemyProjectile? SpawnPirateLaser(RoomEnemyOccupant source, Position16<RoomPixels> muzzle, HorizontalDirection direction) =>
+        // Mother Brain fires the fast laser.
+        pirates.SpawnPirateMotherBrainLaser(source, muzzle, direction, PirateLaserSpeed.Fast);
 
     /// <inheritdoc/>
-    public void SpawnAfterburnCenter(RoomEnemyProjectileKind kind, Position16<RoomPixels> position, ushort remaining) =>
-        ridleyProjectiles.SpawnAfterburnCenter(kind, position, remaining);
+    public void SpawnAfterburnCenter(Axis pairAxis, Position16<RoomPixels> position, int remaining) =>
+        ridleyProjectiles.SpawnAfterburnCenter(pairAxis, position, remaining);
 }

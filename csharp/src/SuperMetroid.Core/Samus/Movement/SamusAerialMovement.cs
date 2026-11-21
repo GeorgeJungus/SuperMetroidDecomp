@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rooms.LevelData;
@@ -7,23 +8,24 @@ using SuperMetroid.Core.Progression;
 namespace SuperMetroid.Core.Samus.Movement;
 
 /// <summary>
-/// Literal ports of Samus's ordinary jump, spin-jump, wall-jump, aerial-turn, and falling
-/// movement routines in bank $90, including their shared water/lava table selection.
+/// Samus's ordinary jump, spin-jump, wall-jump, aerial-turn, and falling movement, including
+/// their shared choice of water or lava physics.
 /// </summary>
 /// <remarks>
-/// This deliberately retains the cartridge's split 16.16 magnitudes and separate vertical
-/// direction word. It does not use floating point, host elapsed time, or a guessed gravity
-/// curve. Live enemy production and external displacement remain explicit boundaries. Ordinary
+/// This keeps the game's speed magnitudes, each with its fraction of a pixel, and separate vertical
+/// direction. It does not use floating point, host elapsed time, or a guessed gravity
+/// curve. Solid enemies stop Samus through the shared block collision, and the displacement enemies and blocks
+/// add to her is the shared extra displacement. Ordinary
 /// Dash and equipped Speed Booster momentum are retained through environment-selected
 /// jumps, including the equipped vertical bonus. Terrain and solid/frozen-enemy wall jumps
-/// plus all three liquid launch-table entries are translated as distinct native results.
+/// plus all three liquid launches are distinct results.
 /// </remarks>
 public static class SamusAerialMovement
 {
     /// <summary>
-    /// Ports all environment/equipment paths through <c>Make_Samus_Jump</c> at
-    /// <c>$90:98BC</c>. Air/water/lava select word offsets zero/two/four in the normal or
-    /// Hi-Jump tables; Gravity Suit forces offset zero before that equipment choice.
+    /// Starts a jump through every environment/equipment path.
+    /// Air, water and lava each select their jump speed from the normal or
+    /// Hi-Jump speeds; Gravity Suit selects the air speed before that equipment choice.
     /// </summary>
     public static void InitializeJump(SamusState samus)
     {
@@ -31,18 +33,16 @@ public static class SamusAerialMovement
 
         SamusLiquidMedium medium = samus.LiquidPhysics.DetermineMovementMedium(samus);
         bool hiJumpEquipped = samus.EquippedItems.HasAny(SamusEquipmentFlags.HiJumpBoots);
-        // The two words remain independent. Speed Booster's fractional
-        // bonus likewise uses an independent 16-bit ADC and intentionally drops its carry.
-        samus.Kinematics.YSpeed =
-            SamusVerticalMotionDefinitions.Launch(medium, hiJumpEquipped, kind: SamusLaunchKind.Jump);
+        // Speed Booster's bonus then raises the launch speed part by part (SpeedBoosterJumpBonus).
+        samus.Kinematics.VerticalVelocity = SamusVerticalVelocity.Rising(
+            SamusVerticalMotion.Launch(medium, hiJumpEquipped, kind: SamusLaunchKind.Jump));
         ApplyEquippedSpeedBoosterJumpBonus(samus);
         ConfigureEnvironmentGravity(samus);
-        samus.Kinematics.YDirection = SamusVerticalDirection.Up;
     }
 
     /// <summary>
-    /// Ports <c>Make_Samus_WallJump</c> at <c>$90:9949</c> without duplicating its three
-    /// liquid entries in pose code. Extra-run bonus and 16-bit arithmetic match normal jump.
+    /// Starts a wall jump in air, water or lava. The Speed Booster bonus raises its launch speed exactly as it raises a
+    /// normal jump's.
     /// </summary>
     public static void InitializeWallJump(SamusState samus)
     {
@@ -50,57 +50,49 @@ public static class SamusAerialMovement
 
         SamusLiquidMedium medium = samus.LiquidPhysics.DetermineMovementMedium(samus);
         bool hiJumpEquipped = samus.EquippedItems.HasAny(SamusEquipmentFlags.HiJumpBoots);
-        samus.Kinematics.YSpeed =
-            SamusVerticalMotionDefinitions.Launch(medium, hiJumpEquipped, kind: SamusLaunchKind.WallJump);
+        samus.Kinematics.VerticalVelocity = SamusVerticalVelocity.Rising(
+            SamusVerticalMotion.Launch(medium, hiJumpEquipped, kind: SamusLaunchKind.WallJump));
         ApplyEquippedSpeedBoosterJumpBonus(samus);
         ConfigureEnvironmentGravity(samus);
-        samus.Kinematics.YDirection = SamusVerticalDirection.Up;
     }
 
     /// <summary>
-    /// Applies `$90:9905-$991F` / `$90:9992-$99AC`: when Speed Booster is equipped, the
-    /// fractional extra-X word is added directly to Y subspeed and half the whole extra-X
-    /// word is added to Y speed. These are independent 16-bit additions; the fractional
-    /// overflow deliberately does not carry into the whole word.
+    /// Applies the Speed Booster jump bonus when Speed Booster is equipped: the dash's extra run speed raises the launch
+    /// speed part by part, as <see cref="SpeedBoosterJumpBonus"/> describes.
     /// </summary>
-    public static void ApplyEquippedSpeedBoosterJumpBonus(SamusState samus)
+    private static void ApplyEquippedSpeedBoosterJumpBonus(SamusState samus)
     {
         Ensure.NotNull(samus);
         if (!samus.EquippedItems.HasAny(SamusEquipmentFlags.SpeedBooster))
             return;
 
-        samus.Kinematics.YSpeed = new SnesUnsignedSixteenSixteen(unchecked((ushort)(
-            samus.Kinematics.YSpeed.Whole + (samus.HorizontalSpeed.ExtraRunSpeed.Whole >> 1))), unchecked((ushort)(
-            samus.Kinematics.YSpeed.Fraction + samus.HorizontalSpeed.ExtraRunSpeed.Fraction)));
+        samus.Kinematics.VerticalVelocity = samus.Kinematics.VerticalVelocity.WithSpeed(SpeedBoosterJumpBonus.Boosted(samus.Kinematics.VerticalVelocity.Speed, samus.HorizontalSpeed.ExtraRunSpeed));
     }
 
-    /// <summary>
-    /// Ports <c>Determine_Samus_YAcceleration</c> at <c>$90:9C5B</c>. The three adjacent
-    /// ROM words at `$90:9EA1/$9EA7` are indexed by the exact bottom-boundary medium.
+/// <summary>
+    /// Chooses Samus's vertical acceleration for the medium she moves in (<see cref="SamusLiquidMedium"/>).
     /// </summary>
     public static void ConfigureEnvironmentGravity(SamusState samus)
     {
         Ensure.NotNull(samus);
         samus.Kinematics.YAcceleration =
-            SamusVerticalMotionDefinitions.Gravity(samus.LiquidPhysics.DetermineMovementMedium(samus));
+            SamusVerticalMotion.Gravity(samus.LiquidPhysics.DetermineMovementMedium(samus));
     }
 
     /// <summary>
-    /// Executes one movement-type-2 frame from <c>Samus_Jumping_Movement</c> at
-    /// <c>$90:8FB3</c>.
+    /// Executes one frame of normal-jumping movement.
     /// </summary>
     internal static AerialMovementResult StepNormalJump(
-
         RoomLevelData level,
         SamusState samus,
-        SnesButton controllerInput,
-        int nmiFrameCounter,
-        ISamusRoomPlms? plms = null)
+        GameplayAction controllerInput,
+        int frameCounter,
+        ISamusRoomObjects roomObjects)
     {
         ValidateCommon(level, samus);
-        if (SamusPoseMetadata.ReadMovementKind(samus) != SamusMovementType.NormalJumping)
+        if (SamusPoseMetadata.ReadMovementType(samus) != SamusMovementType.NormalJumping)
             throw new InvalidOperationException(
-                $"Normal-jump movement requires type 2, not ${(byte)SamusPoseMetadata.ReadMovementType(samus):X2}.");
+                $"Normal-jump movement requires {nameof(SamusMovementType.NormalJumping)}, not {SamusPoseMetadata.ReadMovementType(samus)}.");
         samus.HorizontalSpeed.HandleExtraRunSpeed(
             movementType: SamusMovementType.NormalJumping,
             controllerInput,
@@ -108,98 +100,88 @@ public static class SamusAerialMovement
             liquidImpeded: samus.LiquidPhysics.DetermineMovementMedium(samus) !=
                 SamusLiquidMedium.Air);
 
-        // Poses `$4B/$4C/$55-$5A` are genuine movement-type-2 poses, but native treats them as
+        // The neutral and aimed jump-transition poses are genuine normal-jumping poses, but the game treats them as
         // a transition: base X speed is forced to zero, only external X/Y displacement is
         // applied, and normal vertical speed does not move Samus on this frame.
-        if (samus.Pose is SamusPoseId.NeutralJumpTransitionRightPose or
-            SamusPoseId.NeutralJumpTransitionLeftPose or
-            SamusPoseId.NormalJumpTransitionAimUpRightPose or
-            SamusPoseId.NormalJumpTransitionAimUpLeftPose or
-            SamusPoseId.NormalJumpTransitionAimDiagonalUpRightPose or
-            SamusPoseId.NormalJumpTransitionAimDiagonalUpLeftPose or
-            SamusPoseId.NormalJumpTransitionAimDiagonalDownRightPose or
-            SamusPoseId.NormalJumpTransitionAimDiagonalDownLeftPose)
+        if (SamusPoseMetadata.IsJumpTransitionPose(samus.Pose))
         {
             samus.HorizontalSpeed.AccelerationMode = SamusAccelerationMode.Accelerating;
-            var requested = SamusHorizontalDisplacement.ForPoseDirection(samus, baseSpeed: 0);
-            BlockMoveResult horizontal = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, Plms = plms }, samus.Kinematics, samus, new HorizontalBlockMove { Displacement = requested.Displacement, CollisionMovementDirection = requested.CollisionDirection });
+            var requested = SamusHorizontalDisplacement.ForPoseDirection(samus, baseSpeed: default);
+            BlockMoveResult horizontal = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, RoomObjects = roomObjects }, samus.Kinematics, samus, samus.Pose, new HorizontalBlockMove { Displacement = requested.Displacement, CollisionMovementDirection = requested.CollisionDirection });
             if (horizontal.Collided)
                 samus.HorizontalSpeed.ClearHorizontalMomentum(SamusPoseMetadata.ReadFacingDirection(samus));
 
-            // `$90:8FD6` is not an empty Y frame: it applies only the externally produced
-            // displacement. Zero returns before collision, positive values gain the native
-            // downward +1.0 bias, and negative values move upward exactly as supplied.
-            int? externalY = SamusExtraDisplacement.CalculateExtraOnlyVerticalDisplacement(
+            // The transition's vertical move applies only the extra displacement: none moves nothing, a downward one
+            // moves Samus one more pixel, and an upward one moves her exactly as given.
+            SignedSixteenSixteen? externalY = SamusExtraDisplacement.CalculateExtraOnlyVerticalDisplacement(
                 samus.Kinematics);
             BlockMoveResult? vertical = null;
-            if (externalY is int displacement)
+            if (externalY is { } displacement)
             {
-                vertical = SamusBlockCollision.MoveVertical(new SamusTerrain { Level = level, Plms = plms }, samus.Kinematics, samus, new VerticalBlockMove { Displacement = displacement, ScanLeftToRight = (nmiFrameCounter & 1) == 0 });
+                vertical = SamusBlockCollision.MoveVertical(new SamusTerrain { Level = level, RoomObjects = roomObjects }, samus.Kinematics, samus, samus.Pose, new VerticalBlockMove { Displacement = displacement, ScanLeftToRight = SamusCadenceDefinitions.BlockScansLeftToRight.IsDue(frameCounter) });
             }
             return new AerialMovementResult(
-                Landed: externalY >= 0 && vertical is { Collided: true },
-                HitCeiling: externalY < 0 && vertical is { Collided: true });
+                Landed: externalY is { IsNegative: false } && vertical is { Collided: true },
+                HitCeiling: externalY is { IsNegative: true } && vertical is { Collided: true });
         }
 
         ApplyVariableJumpCutoff(samus.Kinematics, controllerInput);
         MoveNormalAerialX(
-
             level,
             samus,
             controllerInput,
             movementType: SamusMovementType.NormalJumping,
-            plms);
-        return FinishVerticalMovement(level, samus, nmiFrameCounter, plms: plms);
+            roomObjects);
+        return FinishVerticalMovement(level, samus, frameCounter, roomObjects: roomObjects);
     }
 
     /// <summary>
-    /// Executes one movement-type-3 frame from <c>Samus_SpinJumping_Movement</c> at
-    /// <c>$90:9040</c>, including `$90:9D35`'s block-wall contact and launch test.
+    /// Executes one frame of spin-jumping movement,
+    /// including the wall-jump block contact and launch test.
     /// </summary>
     internal static AerialMovementResult StepSpinJump(
-
         RoomLevelData level,
         SamusState samus,
-        SnesButton controllerInput,
-        int nmiFrameCounter,
-        SnesButton controllerNewInput = SnesButton.None,
-        ISamusRoomPlms? plms = null)
+        GameplayAction controllerInput,
+        int frameCounter,
+        GameplayAction controllerNewInput,
+        ISamusRoomObjects roomObjects)
     {
         ValidateCommon(level, samus);
-        if (SamusPoseMetadata.ReadMovementKind(samus) != SamusMovementType.SpinJumping)
+        if (SamusPoseMetadata.ReadMovementType(samus) != SamusMovementType.SpinJumping)
             throw new InvalidOperationException(
-                $"Spin-jump movement requires type 3, not ${(byte)SamusPoseMetadata.ReadMovementType(samus):X2}.");
+                $"Spin-jump movement requires {nameof(SamusMovementType.SpinJumping)}, not {SamusPoseMetadata.ReadMovementType(samus)}.");
 
-        // `$90:A436-$90:A4CB` runs this before ordinary spin movement. Space Jump is not a
-        // host-side double-jump: it only accepts a fresh Jump edge while descending and
-        // while the split Y magnitude lies inside the cartridge's dry-air 8.8 window.
+        // Space Jump is tried before ordinary spin movement. Space Jump is not a
+        // generic double-jump: it only accepts a fresh Jump edge while descending and
+        // while the falling speed lies inside the game's dry-air window.
         bool fullySubmergedWithoutGravity =
             !samus.EquippedItems.HasAny(SamusEquipmentFlags.GravitySuit) &&
             samus.LiquidPhysics.IsTopBoundarySubmerged(samus);
         if (!fullySubmergedWithoutGravity)
-            TryRestartSpaceJump(samus, controllerNewInput);
+            RestartSpaceJump(samus, controllerNewInput);
 
-        // `$90:A4D7-$A4F1` plays the underwater Space Jump sound only at the last tick of
-        // animation frames zero and eight. It is movement-owned, so publish it before the
-        // later animation call can advance the timer/frame pair.
+        // The underwater Space Jump sound plays only at the last tick of the spin's
+        // start and middle frames. Movement owns it, so it is published before the
+        // later animation step can advance the timer/frame pair.
         if (fullySubmergedWithoutGravity &&
-            samus.AnimationFrameTimer.RawValue == 1 &&
-            samus.AnimationFrame is 0 or 8)
+            samus.AnimationFrameTimer.IsAt(1) &&
+            (samus.AnimationIsOn(SamusAnimationFrames.SpaceJumpSpinStart) || samus.AnimationIsOn(SamusAnimationFrames.SpaceJumpSpinMiddle)))
         {
-            samus.LiquidPhysics.QueueMovementSound(SoundEffectId.FromCartridge(SoundEffectLibrary.Library1, 47), maximumQueued: 6);
+            samus.AudioRequests.QueueSound(SamusSound.UnderwaterSpaceJump, priority: SoundRequestPriority.Normal);
         }
 
         // Screw Attack's damaging body is republished every eligible dry-air spin frame.
-        // A fully charged ordinary/Space-Jump spin instead publishes index four, but only
-        // outside full liquid physics. The common runtime clears the word before movement,
-        // mirroring `$90:E725`, so neither stale damage mode can leak into another pose.
+        // A fully charged ordinary/Space-Jump spin instead publishes the pseudo Screw Attack, but only
+        // outside full liquid physics. The runtime clears the damage mode before every movement step,
+        // so neither stale damage mode can leak into another pose.
         if (!fullySubmergedWithoutGravity && SamusPoseMetadata.IsScrewAttackPose(samus.Pose))
-            samus.HorizontalSpeed.ContactDamageIndex = SamusContactDamageIndex.ScrewAttack;
-        else if (!fullySubmergedWithoutGravity && samus.ProjectileFlareCounter >= 60)
-            samus.HorizontalSpeed.ContactDamageIndex = SamusContactDamageIndex.PseudoScrew;
+            samus.HorizontalSpeed.BodyAttack = SamusBodyAttack.ScrewAttack;
+        else if (!fullySubmergedWithoutGravity && samus.BeamCharge.HasCharged(BeamChargeDefinitions.FullyChargedCounter))
+            samus.HorizontalSpeed.BodyAttack = SamusBodyAttack.PseudoScrew;
 
         // Bomb-block breaking is independent of contact-damage publication above: liquid
-        // suppresses Samus damage, but $84:CE83 still reads pose/boost through the shared
+        // suppresses Samus damage, but the bomb-block setup still reads pose/boost through the shared
         // collision gate (SamusState.BreaksCollisionBombBlocks) and can break the terrain.
         samus.HorizontalSpeed.HandleExtraRunSpeed(
             movementType: SamusMovementType.SpinJumping,
@@ -210,93 +192,83 @@ public static class SamusAerialMovement
         ApplyVariableJumpCutoff(samus.Kinematics, controllerInput);
 
         SamusHorizontalSpeedState speed = samus.HorizontalSpeed;
-        speed.SelectEnvironmentSpeedTable(samus.LiquidPhysics.DetermineMovementMedium(samus));
+        speed.SelectSpeedsFor(samus.LiquidPhysics.DetermineMovementMedium(samus));
         AerialBaseSpeedResult calculation =
-            speed.CalculateBaseSpeedDecelerationDisallowed(movementType: SamusMovementType.SpinJumping);
+            speed.CalculateAerialBaseSpeed(movementType: SamusMovementType.SpinJumping);
 
         // If acceleration did not overshoot the cap, spin jump retains motion only while
-        // turning (mode 1) or while the input matching the pose's facing direction is held.
-        // The carry-set cap path bypasses this test exactly as $90:906C does.
+        // turning (SamusAccelerationMode.Turning) or while the input matching the pose's facing direction is held.
+        // A speed the maximum capped bypasses this test.
         bool forwardHeld = IsForwardHeld(samus, controllerInput);
         bool allowHorizontal = calculation.ReachedMaximum ||
             speed.AccelerationMode == SamusAccelerationMode.Turning ||
             forwardHeld;
         if (!allowHorizontal)
         {
-            // `$90:9078-$90:9089` stops only base motion when no forward input remains.
+            // With no forward input left, only base motion stops.
             // Dash momentum is intentionally retained for a later direction press/landing.
             ClearBaseHorizontalMotion(speed);
-            calculation = new AerialBaseSpeedResult(0, ReachedMaximum: false);
+            calculation = new AerialBaseSpeedResult(default, ReachedMaximum: false);
         }
         else if (speed.AccelerationMode == SamusAccelerationMode.Accelerating)
         {
-            // Mode two is not ordinary deceleration here. $90:9B1F tests only bit zero,
-            // so mode two continues accelerating on subsequent airborne frames.
+            // SamusAccelerationMode.Decelerating is not ordinary deceleration here. The aerial speed calculation tests only whether Samus is turning,
+            // so it continues accelerating on subsequent airborne frames.
             speed.AccelerationMode = SamusAccelerationMode.Decelerating;
         }
 
         var requested = SamusHorizontalDisplacement.ForPoseDirection(samus, calculation.Speed);
-        BlockMoveResult horizontal = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, Plms = plms }, samus.Kinematics, samus, new HorizontalBlockMove { Displacement = requested.Displacement, CollisionMovementDirection = requested.CollisionDirection });
+        BlockMoveResult horizontal = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, RoomObjects = roomObjects }, samus.Kinematics, samus, samus.Pose, new HorizontalBlockMove { Displacement = requested.Displacement, CollisionMovementDirection = requested.CollisionDirection });
         if (horizontal.Collided)
             speed.ClearHorizontalMomentum(SamusPoseMetadata.ReadFacingDirection(samus));
 
-        WallJumpCheckResult wall = CheckBlockWallJump(
-
+        bool wallJumpTriggered = CheckBlockWallJump(
             level,
             samus,
             controllerInput,
             controllerNewInput,
-            plms);
-        if (wall.Triggered)
+            roomObjects);
+        if (wallJumpTriggered)
         {
-            // Carry set at `$90:90BD` skips `$90:90BF`, so gravity and vertical displacement
-            // do not execute on the trigger frame. Runtime pose handling consumes command
-            // five after movement and installs `$83/$84` with the ROM launch speed.
+            // A triggered wall-jump check skips gravity, so gravity and vertical displacement
+            // do not execute on the trigger frame. Runtime pose handling consumes the
+            // wall jump after movement and installs the wall-jump pose with the authored launch speed.
             return new AerialMovementResult(
                 Landed: false,
                 HitCeiling: false,
-                WallJumpTriggered: true,
-                WallContact: true,
-                WallDistance: wall.Distance);
+                WallJumpTriggered: true);
         }
 
-        AerialMovementResult verticalResult = FinishVerticalMovement(
-
+        return FinishVerticalMovement(
             level,
             samus,
-            nmiFrameCounter,
-            plms: plms);
-        return verticalResult with
-        {
-            WallContact = wall.Contact,
-            WallDistance = wall.Distance,
-        };
+            frameCounter,
+            roomObjects: roomObjects);
     }
 
     /// <summary>
-    /// Executes movement type `$14` at `$90:A734`, including its animation-frame/charge-
-    /// selected contact damage before the ordinary jumping routine.
+    /// Executes wall-jumping movement, including its animation-frame/charge-
+    /// selected contact damage before the ordinary jumping movement.
     /// </summary>
     internal static AerialMovementResult StepWallJump(
-
         RoomLevelData level,
         SamusState samus,
-        SnesButton controllerInput,
-        int nmiFrameCounter,
-        ISamusRoomPlms? plms = null)
+        GameplayAction controllerInput,
+        int frameCounter,
+        ISamusRoomObjects roomObjects)
     {
         ValidateCommon(level, samus);
-        if (SamusPoseMetadata.ReadMovementKind(samus) != SamusMovementType.WallJumping ||
+        if (SamusPoseMetadata.ReadMovementType(samus) != SamusMovementType.WallJumping ||
             !SamusPoseMetadata.IsWallJumpPose(samus.Pose))
-            throw new InvalidOperationException($"Wall-jump movement requires type $14 pose, not ${(int)samus.Pose:X2}.");
+            throw new InvalidOperationException($"Wall-jump movement requires a wall-jumping pose, not {samus.Pose}.");
 
-        // Frames 23+ are the somersault portion and always use Screw-style index three.
-        // Frames 3..22 use charge-beam index four only after the projectile flare counter
-        // reaches 60. Frames 0..2 deliberately remain harmless even when fully charged.
-        if (samus.AnimationFrame >= 23)
-            samus.HorizontalSpeed.ContactDamageIndex = SamusContactDamageIndex.ScrewAttack;
-        else if (samus.AnimationFrame >= 3 && samus.ProjectileFlareCounter >= 60)
-            samus.HorizontalSpeed.ContactDamageIndex = SamusContactDamageIndex.PseudoScrew;
+        // From the Screw Attack spin's start the somersault always attacks as the Screw Attack.
+        // From the ordinary spin's start it attacks as the pseudo Screw Attack only once the beam is fully charged
+        // (BeamChargeDefinitions.FullyChargedCounter). The jump's frames before the spin remain harmless even when fully charged.
+        if (samus.AnimationHasReached(SamusAnimationFrames.WallJumpScrewAttackSpinStart))
+            samus.HorizontalSpeed.BodyAttack = SamusBodyAttack.ScrewAttack;
+        else if (samus.AnimationHasReached(SamusAnimationFrames.WallJumpOrdinarySpinStart) && samus.BeamCharge.HasCharged(BeamChargeDefinitions.FullyChargedCounter))
+            samus.HorizontalSpeed.BodyAttack = SamusBodyAttack.PseudoScrew;
 
         samus.HorizontalSpeed.HandleExtraRunSpeed(
             movementType: SamusMovementType.WallJumping,
@@ -306,34 +278,31 @@ public static class SamusAerialMovement
                 SamusLiquidMedium.Air);
         ApplyVariableJumpCutoff(samus.Kinematics, controllerInput);
         MoveNormalAerialX(
-
             level,
             samus,
             controllerInput,
             movementType: SamusMovementType.WallJumping,
-            plms);
-        return FinishVerticalMovement(level, samus, nmiFrameCounter, plms: plms);
+            roomObjects);
+        return FinishVerticalMovement(level, samus, frameCounter, roomObjects: roomObjects);
     }
 
     /// <summary>
-    /// Executes movement type `$19` at `$90:A7CA`. The native entry is a direct call to
-    /// <c>Samus_Jumping_Movement</c>; damage boost therefore receives ordinary variable-
-    /// height jump cutoff, type-indexed X physics, block collision, gravity, and landing.
+    /// Executes damage-boost movement, which moves Samus as normal jumping does: damage boost receives the ordinary
+    /// variable-height jump cutoff, its movement type's X speeds, block collision, gravity, and landing.
     /// </summary>
     internal static AerialMovementResult StepDamageBoost(
-
         RoomLevelData level,
         SamusState samus,
-        SnesButton controllerInput,
-        int nmiFrameCounter,
-        ISamusRoomPlms? plms = null)
+        GameplayAction controllerInput,
+        int frameCounter,
+        ISamusRoomObjects roomObjects)
     {
         ValidateCommon(level, samus);
-        if (SamusPoseMetadata.ReadMovementKind(samus) != SamusMovementType.DamageBoost ||
-            samus.Pose is not (SamusPoseId.DamageBoostLeftPose or SamusPoseId.DamageBoostRightPose))
+        if (SamusPoseMetadata.ReadMovementType(samus) != SamusMovementType.DamageBoost ||
+            !SamusPoseMetadata.IsDamageBoostPose(samus.Pose))
         {
             throw new InvalidOperationException(
-                $"Damage-boost movement requires type $19 pose, not ${(int)samus.Pose:X2}.");
+                $"Damage-boost movement requires a damage-boost pose, not {samus.Pose}.");
         }
 
         samus.HorizontalSpeed.HandleExtraRunSpeed(
@@ -344,101 +313,93 @@ public static class SamusAerialMovement
                 SamusLiquidMedium.Air);
         ApplyVariableJumpCutoff(samus.Kinematics, controllerInput);
         MoveNormalAerialX(
-
             level,
             samus,
             controllerInput,
             movementType: SamusMovementType.DamageBoost,
-            plms);
-        return FinishVerticalMovement(level, samus, nmiFrameCounter, plms: plms);
+            roomObjects);
+        return FinishVerticalMovement(level, samus, frameCounter, roomObjects: roomObjects);
     }
 
     /// <summary>
-    /// Executes `$90:A790/$90:A7AD` for movement types `$17/$18`. Unlike ordinary aerial
-    /// motion this calls the deceleration-ALLOWED X routine and does not apply variable-jump
-    /// release; the three-frame turn animation therefore preserves native reversal momentum.
+    /// Executes the jumping and falling turns. Unlike ordinary aerial
+    /// motion this calls the deceleration-ALLOWED X movement and does not apply variable-jump
+    /// release; the three-frame turn animation therefore preserves reversal momentum.
     /// </summary>
     internal static AerialMovementResult StepTurningInAir(
-
         RoomLevelData level,
         SamusState samus,
-        int nmiFrameCounter,
-        ISamusRoomPlms? plms = null)
+        int frameCounter,
+        ISamusRoomObjects roomObjects)
     {
         ValidateCommon(level, samus);
         SamusMovementType movementType = SamusPoseMetadata.ReadMovementType(samus);
-        // Crouched aimed turns use movement type `$17` even though they normally remain on
-        // the floor. If a producer gives one nonzero Y direction, `$90:A790` immediately
-        // executes the same X/simple-Y path as the ordinary `$2F/$30/$8F-$92/$9E/$9F`
-        // jumping-turn records. The pose name therefore cannot be used as an admission gate.
-        bool isTranslatedTurnPose = SamusPoseMetadata.IsAerialTurnPose(samus.Pose) ||
-            (movementType == SamusMovementType.TurningWhileJumping &&
+        // Crouched aimed turns use the turning-while-jumping movement type even though they normally remain on
+        // the floor. If a producer gives one a vertical direction, the turn movement immediately
+        // moves Samus as the ordinary jumping turns do
+        // (unaimed, aimed up, down and diagonally up). The pose name therefore cannot be used as an admission gate.
+        bool runsAerialTurn = SamusPoseMetadata.IsAerialTurnPose(samus.Pose) ||
+            (movementType == SamusMovementType.TurningRisingOrAimedCrouched &&
              SamusPoseMetadata.IsAimedCrouchingTurnPose(samus.Pose));
-        if (movementType is not (SamusMovementType.TurningWhileJumping or SamusMovementType.TurningWhileFalling) ||
-            !isTranslatedTurnPose)
-            throw new InvalidOperationException($"Aerial-turn movement requires type $17/$18 pose, not ${(int)samus.Pose:X2}.");
+        if (movementType is not (SamusMovementType.TurningRisingOrAimedCrouched or SamusMovementType.TurningWhileFalling) ||
+            !runsAerialTurn)
+            throw new InvalidOperationException($"Aerial-turn movement requires a jumping or falling turn pose, not {samus.Pose}.");
 
         SamusHorizontalSpeedState speed = samus.HorizontalSpeed;
-        // The native turning wrapper enters the shared X mover, including its
-        // extra-run-speed epilogue, before canceling boost later in this frame.
+        // The turn moves Samus horizontally as every X move does, extra run speed included, before cancelling the boost
+        // later in this frame.
         // Turning cannot actively dash, but retained boost still publishes contact
         // damage for this final frame. Clearing the counter is not retroactive.
-        speed.HandleExtraRunSpeed(movementType, controllerInput: 0,
+        speed.HandleExtraRunSpeed(movementType, controllerInput: GameplayAction.None,
             speedBoosterEquipped: samus.EquippedItems.HasAny(SamusEquipmentFlags.SpeedBooster),
             liquidImpeded: samus.LiquidPhysics.DetermineMovementMedium(samus) != SamusLiquidMedium.Air);
-        speed.SelectEnvironmentSpeedTable(samus.LiquidPhysics.DetermineMovementMedium(samus));
-        uint baseSpeed = speed.CalculateBaseSpeed(movementType);
+        speed.SelectSpeedsFor(samus.LiquidPhysics.DetermineMovementMedium(samus));
+        UnsignedSixteenSixteen baseSpeed = speed.CalculateBaseSpeed(movementType);
         var requested = SamusHorizontalDisplacement.ForPoseDirection(samus, baseSpeed);
-        BlockMoveResult horizontal = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, Plms = plms }, samus.Kinematics, samus, new HorizontalBlockMove { Displacement = requested.Displacement, CollisionMovementDirection = requested.CollisionDirection });
+        BlockMoveResult horizontal = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, RoomObjects = roomObjects }, samus.Kinematics, samus, samus.Pose, new HorizontalBlockMove { Displacement = requested.Displacement, CollisionMovementDirection = requested.CollisionDirection });
         if (horizontal.Collided)
             speed.ClearHorizontalMomentum(SamusPoseMetadata.ReadFacingDirection(samus));
 
-        // Simple_Samus_Y_Movement calls this before the shared gravity routine. A signed
-        // underflow at the apex becomes a stationary downward state on this same frame.
-        if (samus.Kinematics.YDirection == SamusVerticalDirection.Up && unchecked((short)samus.Kinematics.YSpeed.Whole) < 0)
-        {
-            samus.Kinematics.YSpeed = default;
-            samus.Kinematics.YDirection = SamusVerticalDirection.Down;
-        }
+        // Before the shared gravity step, an upward speed passing zero at the apex becomes a stationary downward state
+        // on this same frame.
+        _ = samus.Kinematics.TurnAtApex();
 
-        // CheckAndMoveY selects the no-speed probe for direction zero even in
-        // airborne turn art. Moonfall therefore pauses gravity during its turn;
-        // this is the same branch used by grounded aimed crouching turns.
+        // The turn holds Samus still vertically, as the grounded aimed crouching turns do, so Moonfall pauses gravity
+        // during its turn.
         AerialMovementResult result;
-        if (samus.Kinematics.YDirection == SamusVerticalDirection.None)
+        if (samus.Kinematics.VerticalVelocity.HasNoDirection)
         {
-            SamusGroundedMovement.RunNoSpeedCalculationGroundingProbe(level, samus, nmiFrameCounter, plms);
+            _ = SamusTerrainMoves.ProbeGroundWithoutSpeed(new SamusTerrain { Level = level, RoomObjects = roomObjects }, samus, frameCounter);
             result = new AerialMovementResult(false, false);
         }
         else
-            result = FinishVerticalMovement(level, samus, nmiFrameCounter,
-                plms: plms, ceilingResponse: SamusCeilingResponse.Deferred);
+            result = FinishVerticalMovement(level, samus, frameCounter,
+                roomObjects: roomObjects, ceilingResponse: SamusCeilingResponse.Deferred);
         // Turning clears the collision-to-pose request after movement. A floor
         // collision clamps position but does not reset accumulated falling speed
-        // or trigger landing presentation. Likewise, the cartridge upward mover
-        // only publishes a ceiling result: this handler clears it before pose
+        // or trigger landing presentation. Likewise, an upward move into the ceiling
+        // only publishes a ceiling result: this movement clears it before pose
         // processing can stop the jump. Keep gravity and physical clipping, but
         // preserve upward velocity even while the head is touching the ceiling.
 
-        // `$90:A79E/$90:A7BB` cancel speed boost and explicitly clear both extra words.
+        // Cancel speed boost and explicitly clear both extra speeds.
         speed.CancelRunningMomentum(SamusPoseMetadata.ReadFacingDirection(samus));
         speed.ExtraRunSpeed = default;
         return result with { Landed = false, HitCeiling = false };
     }
 
-    /// <summary>Executes one movement-type-6 frame from <c>$90:9168</c>.</summary>
+    /// <summary>Executes one frame of <see cref="SamusMovementType.Falling"/> movement.</summary>
     internal static AerialMovementResult StepFalling(
-
         RoomLevelData level,
         SamusState samus,
-        SnesButton controllerInput,
-        int nmiFrameCounter,
-        ISamusRoomPlms? plms = null)
+        GameplayAction controllerInput,
+        int frameCounter,
+        ISamusRoomObjects roomObjects)
     {
         ValidateCommon(level, samus);
-        if (SamusPoseMetadata.ReadMovementKind(samus) != SamusMovementType.Falling)
+        if (SamusPoseMetadata.ReadMovementType(samus) != SamusMovementType.Falling)
             throw new InvalidOperationException(
-                $"Falling movement requires type 6, not ${(byte)SamusPoseMetadata.ReadMovementType(samus):X2}.");
+                $"Falling movement requires {nameof(SamusMovementType.Falling)}, not {SamusPoseMetadata.ReadMovementType(samus)}.");
         samus.HorizontalSpeed.HandleExtraRunSpeed(
             movementType: SamusMovementType.Falling,
             controllerInput,
@@ -447,378 +408,313 @@ public static class SamusAerialMovement
                 SamusLiquidMedium.Air);
 
         MoveNormalAerialX(
-
             level,
             samus,
             controllerInput,
             movementType: SamusMovementType.Falling,
-            plms);
+            roomObjects);
 
-        // $90:90C4 converts an underflowed upward magnitude to a stationary downward state
-        // before the common vertical routine can turn the negative word into moonfall-like
-        // motion. An ordinary walk-off already enters with direction two.
-        if (samus.Kinematics.YDirection == SamusVerticalDirection.Up &&
-            unchecked((short)samus.Kinematics.YSpeed.Whole) < 0)
-        {
-            samus.Kinematics.YSpeed = default;
-            samus.Kinematics.YDirection = SamusVerticalDirection.Down;
-        }
+        // An upward speed that passed zero becomes a stationary downward state
+        // before the vertical movement can turn the speed past zero into moonfall-like
+        // motion. An ordinary walk-off already enters moving down.
+        _ = samus.Kinematics.TurnAtApex();
 
-        AerialMovementResult result = FinishVerticalMovement(level, samus, nmiFrameCounter, plms: plms);
-        // The movement wrapper selects fast-fall art after physics, before AnimateSamus.
-        // Aimed falling poses have their own lists and do not enter this branch.
-        if (samus.Pose is SamusPoseId.FallingRightPose or SamusPoseId.FallingLeftPose or
-            SamusPoseId.FallingGunExtendedRightPose or SamusPoseId.FallingGunExtendedLeftPose &&
-            unchecked((short)(samus.Kinematics.YSpeed.Whole - SamusMovementRomData.FastFallAnimationSpeed)) >= 0 &&
-            unchecked((short)(samus.AnimationFrame - SamusMovementRomData.FastFallAnimationFrame)) < 0)
-            SamusPresentation.SetAnimationFrameFromSpecialHandler(samus, SamusMovementRomData.FastFallAnimationFrame,
-                SamusMovementRomData.FastFallAnimationTimer);
+        AerialMovementResult result = FinishVerticalMovement(level, samus, frameCounter, roomObjects: roomObjects);
+        // The movement selects fast-fall art after physics, before Samus is animated.
+        // Aimed falling poses have their own animations and keep them.
+        if (SamusPoseTraits.IsIn(samus.Pose, SamusPoseFamily.PlainFalling) &&
+            SamusSpeedMagnitude.IsAtLeast(samus.Kinematics.VerticalVelocity.Speed.Whole, SamusMovementDefinitions.FastFallAnimationSpeed) &&
+            !samus.AnimationHasReached(SamusAnimationFrames.FastFallStart))
+            SamusPresentation.SetAnimationFrameFromMovementOwner(samus, SamusAnimationFrames.FastFall,
+                SamusMovementDefinitions.FastFallAnimationTimer);
         return result;
     }
 
     /// <summary>
-    /// Executes <c>SamusMovementHandler_ReleasedFromGrappleSwing</c> at
-    /// <c>$90:946E-$94CA</c> for one frame.
+    /// Executes one frame of Samus's flight after release from a grapple swing.
     /// </summary>
     /// <remarks>
-    /// This is a movement-handler pointer, not movement type two. It begins on the same
-    /// frame that `$9B:C7B8` derives launch velocity, survives the beam's following-frame
-    /// cleanup, uses the three standalone ROM acceleration records at `$90:9F31-$9F54`,
-    /// and restores the normal handler after upward-speed underflow, any downward pass, or
+    /// This is a movement owner, not <see cref="SamusMovementType.NormalJumping"/> movement. It begins on the same
+    /// frame that the grapple release derives launch velocity, survives the beam's following-frame
+    /// cleanup, accelerates, tops out and slows at the release's own speeds,
+    /// and hands her movement back to her pose after the upward speed passes zero, any downward pass, or
     /// a ceiling hit. Keeping that lifetime explicit prevents a grapple launch from silently
     /// acquiring ordinary jump input/caps one frame too early.
     /// </remarks>
     internal static AerialMovementResult StepReleasedFromGrapple(
-
         RoomLevelData level,
         SamusState samus,
-        SnesButton controllerInput,
-        int nmiFrameCounter,
-        ISamusRoomPlms? plms = null)
+        GameplayAction controllerInput,
+        int frameCounter,
+        ISamusRoomObjects roomObjects)
     {
         ValidateCommon(level, samus);
         if (!samus.Grapple.ReleasedMovementActive)
-            throw new InvalidOperationException("Released-grapple movement handler is not active.");
+            throw new InvalidOperationException("Released-grapple flight is not moving Samus.");
 
         SamusKinematicsState state = samus.Kinematics;
         SamusHorizontalSpeedState speed = samus.HorizontalSpeed;
-        bool restoreNormalHandler = false;
+        bool releasedFlightEnds = false;
 
-        // `$90:946E-$948A` treats a signed-negative upward whole speed as the apex-wrap
-        // sentinel. It clears the complete magnitude, flips downward, and installs normal
-        // movement, but deliberately continues the remainder of this final special frame.
-        if (state.YDirection == SamusVerticalDirection.Up && unchecked((short)state.YSpeed.Whole) < 0)
-        {
-            state.YSpeed = default;
-            state.YDirection = SamusVerticalDirection.Down;
-            restoreNormalHandler = true;
-        }
+        // An upward speed that has passed zero ends the released flight at its apex: the flight clears the speed, turns
+        // downward and hands movement back to the pose, but deliberately finishes this final frame of the flight.
+        if (state.TurnAtApex())
+            releasedFlightEnds = true;
 
-        // Native writes mode two every frame, so `$90:9A7E` always takes its deceleration
-        // branch until it underflows and resets mode zero. Only then can an input-free frame
-        // clear base speed instead of calling the horizontal mover.
+        // The released flight always slows until its speed passes zero; only then can an update without input stop her
+        // base speed.
         speed.AccelerationMode = SamusAccelerationMode.Decelerating;
-        SamusLiquidMedium medium = samus.LiquidPhysics.DetermineMovementMedium(samus);
-        SamusStandaloneSpeedRecord speedRecord = medium switch
-        {
-            SamusLiquidMedium.Water => SamusStandaloneSpeedRecord.GrappleReleaseWater,
-            SamusLiquidMedium.LavaOrAcid => SamusStandaloneSpeedRecord.GrappleReleaseLavaAcid,
-            SamusLiquidMedium.Air => SamusStandaloneSpeedRecord.GrappleReleaseAir,
-            _ => throw new InvalidOperationException($"Undefined SamusLiquidMedium {medium}."),
-        };
-        uint baseSpeed = speed.CalculateBaseSpeed(speedRecord);
+        // The release's speeds are the same in every medium, so the medium Samus is in does not choose them.
+        UnsignedSixteenSixteen baseSpeed = speed.CalculateBaseSpeed(SamusHorizontalSpeedDefinitions.GrappleRelease);
 
         bool horizontalInput = (controllerInput &
-            (SnesButton.Left | SnesButton.Right)) != 0;
+            (GameplayAction.Left | GameplayAction.Right)) != GameplayAction.None;
         BlockMoveResult horizontal;
         if (speed.AccelerationMode == SamusAccelerationMode.Accelerating && !horizontalInput)
         {
-            // `$90:94AA-$94B4` clears both persistent base words and the frame displacement.
+            // With no direction held the flight clears its base speed and moves Samus by nothing.
             speed.BaseSpeed = default;
-            // This branch bypasses $90:E4E6; retain the previous total-speed pair.
-            SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, Plms = plms }, state, samus, new HorizontalBlockMove { Displacement = 0 });
+            // With no direction held the speed is not calculated, and the previous total speeds stay.
+            SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, RoomObjects = roomObjects }, state, samus, samus.Pose, new HorizontalBlockMove { Displacement = SignedSixteenSixteen.Zero });
         }
         else
         {
             var requested = SamusHorizontalDisplacement.ForPoseDirection(samus, baseSpeed);
-            horizontal = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, Plms = plms }, state, samus, new HorizontalBlockMove { Displacement = requested.Displacement, CollisionMovementDirection = requested.CollisionDirection });
+            horizontal = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, RoomObjects = roomObjects }, state, samus, samus.Pose, new HorizontalBlockMove { Displacement = requested.Displacement, CollisionMovementDirection = requested.CollisionDirection });
             if (horizontal.Collided)
                 speed.ClearHorizontalMomentum(SamusPoseMetadata.ReadFacingDirection(samus));
         }
 
         AerialMovementResult result = FinishVerticalMovement(
-
             level,
             samus,
-            nmiFrameCounter,
-            plms: plms);
-        // `$90:94BF` reads the whole word: any downward pass, or a ceiling hit, ends the
-        // special handler. Only a free upward pass keeps it for another frame.
+            frameCounter,
+            roomObjects: roomObjects);
+        // Any downward pass, or a ceiling hit, ends the
+        // released flight. Only a free upward pass keeps it for another frame.
         if (samus.SolidVerticalCollisionResult != SamusVerticalCollisionResult.None)
-            restoreNormalHandler = true;
+            releasedFlightEnds = true;
 
-        samus.Grapple.ReleasedMovementActive = !restoreNormalHandler;
+        samus.Grapple.ReleasedMovementActive = !releasedFlightEnds;
         return result;
     }
 
-    /// <summary>Applies the selected medium's base speed and wall collision, preserving the native no-input bypass and wall-jump exception.</summary>
-    private static BlockMoveResult MoveNormalAerialX(
-
+    /// <summary>Applies the selected medium's base speed and wall collision, preserving the no-input bypass and wall-jump exception.</summary>
+    private static void MoveNormalAerialX(
         RoomLevelData level,
         SamusState samus,
-        SnesButton controllerInput,
+        GameplayAction controllerInput,
         SamusMovementType movementType,
-        ISamusRoomPlms? plms)
+        ISamusRoomObjects roomObjects)
     {
         SamusHorizontalSpeedState speed = samus.HorizontalSpeed;
-        speed.SelectEnvironmentSpeedTable(samus.LiquidPhysics.DetermineMovementMedium(samus));
+        speed.SelectSpeedsFor(samus.LiquidPhysics.DetermineMovementMedium(samus));
         AerialBaseSpeedResult calculation =
-            speed.CalculateBaseSpeedDecelerationDisallowed(movementType);
+            speed.CalculateAerialBaseSpeed(movementType);
 
-        // $90:8FEF-$8FFB: a wall jump promotes zero acceleration mode to two
+        // A wall jump promotes accelerating to decelerating
         // after calculating speed, then bypasses the held-direction admission test.
         if (movementType == SamusMovementType.WallJumping &&
             speed.AccelerationMode == SamusAccelerationMode.Accelerating)
             speed.AccelerationMode = SamusAccelerationMode.Decelerating;
 
         bool directionHeld = (controllerInput &
-            (SnesButton.Left | SnesButton.Right)) != 0;
+            (GameplayAction.Left | GameplayAction.Right)) != GameplayAction.None;
         if (speed.AccelerationMode == SamusAccelerationMode.Accelerating && !directionHeld)
         {
-            // $90:901E/$90:9185 clear both the DP displacement and persistent base speed.
+            // Clear both the frame's horizontal displacement and persistent base speed.
             speed.BaseSpeed = default;
-            // $90:902B then branches past MoveSamus_Horizontally (and $90:E4E6, so the
-            // previous total-speed pair is retained): no slope alignment runs either.
-            return BlockMoveResult.NotMoved;
+            // Samus then does not move horizontally, and the previous total speeds are kept: no slope alignment runs
+            // either.
+            return;
         }
 
         var requested = SamusHorizontalDisplacement.ForPoseDirection(samus, calculation.Speed);
-        BlockMoveResult horizontal = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, Plms = plms }, samus.Kinematics, samus, new HorizontalBlockMove { Displacement = requested.Displacement, CollisionMovementDirection = requested.CollisionDirection });
+        BlockMoveResult horizontal = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, RoomObjects = roomObjects }, samus.Kinematics, samus, samus.Pose, new HorizontalBlockMove { Displacement = requested.Displacement, CollisionMovementDirection = requested.CollisionDirection });
         if (horizontal.Collided)
             speed.ClearHorizontalMomentum(SamusPoseMetadata.ReadFacingDirection(samus));
-        return horizontal;
     }
 
-    /// <summary>Runs the shared Y mover and reduces its collision scan to landing and ceiling signals for the caller.</summary>
+    /// <summary>Runs the shared Y mover and reduces its collision scan to the landing and ceiling signals her movement reads.</summary>
     private static AerialMovementResult FinishVerticalMovement(
-
         RoomLevelData level,
         SamusState samus,
-        int nmiFrameCounter,
-        ISamusRoomPlms? plms = null,
+        int frameCounter,
+        ISamusRoomObjects roomObjects,
         SamusCeilingResponse ceilingResponse = SamusCeilingResponse.Immediate)
     {
-        BlockMoveResult vertical = StepVerticalWithSpeedCalculations(new SamusTerrain { Level = level, Plms = plms }, samus, nmiFrameCounter, out bool hitCeiling, out bool downwardDisplacement, ceilingResponse);
+        BlockMoveResult vertical = StepVerticalWithSpeedCalculations(new SamusTerrain { Level = level, RoomObjects = roomObjects }, samus, frameCounter, out bool hitCeiling, out bool downwardDisplacement, ceilingResponse);
         bool landed = downwardDisplacement && vertical.Collided;
 
         return new AerialMovementResult(landed, hitCeiling);
     }
 
     /// <summary>
-    /// Ports the shared <c>Samus_Y_Movement_WithSpeedCalculations</c> routine at
-    /// <c>$90:90E2</c> without adding any horizontal movement.
+    /// Runs the shared vertical movement with its speed calculations
+    /// without adding any horizontal movement.
     /// </summary>
     /// <remarks>
-    /// Ordinary jump/fall handlers call this after their X pass, but the drained-Samus
-    /// handler at <c>$90:94CB</c> calls this routine directly. Keeping one implementation
+    /// Ordinary jumps and falls call this after their X pass, but the drained Samus's
+    /// movement calls this directly. Keeping one implementation
     /// is important: the old-speed displacement, equality-only terminal-speed check, and
-    /// ceiling response are observable native behavior, not general-purpose host physics.
+    /// ceiling response are observable game behavior, not general-purpose physics.
     /// </remarks>
-    internal static BlockMoveResult StepVerticalWithSpeedCalculations(SamusTerrain terrain, SamusState samus, int nmiFrameCounter, out bool hitCeiling, out bool downwardDisplacement, SamusCeilingResponse ceilingResponse = SamusCeilingResponse.Immediate)
+    internal static BlockMoveResult StepVerticalWithSpeedCalculations(SamusTerrain terrain, SamusState samus, int frameCounter, out bool hitCeiling, out bool downwardDisplacement, SamusCeilingResponse ceilingResponse = SamusCeilingResponse.Immediate)
     {
         ValidateCommon(terrain.Level, samus);
         SamusKinematicsState state = samus.Kinematics;
 
-        // `$90:90E5` snapshots the OLD speed into displacement before changing the stored
-        // velocity. A newly initialized zero-speed fall therefore moves zero pixels on its
-        // first handler call even though gravity has already accumulated for next frame.
-        uint oldSpeed = state.VerticalSpeedFixed;
-        if (state.YDirection == SamusVerticalDirection.Down)
-        {
-            // `$90:9112` tests equality with whole speed five. Values above five are not
-            // clamped; preserving that oddity matters for externally scripted velocities.
-            if (state.YSpeed.Whole != 5)
-            {
-                SetVerticalSpeed(state, unchecked(state.VerticalSpeedFixed + SnesSixteenSixteen.Compose(
-                    state.YAcceleration.Whole,
-                    state.YAcceleration.Fraction)));
-            }
-        }
-        else
-        {
-            SetVerticalSpeed(state, unchecked(state.VerticalSpeedFixed - SnesSixteenSixteen.Compose(
-                state.YAcceleration.Whole,
-                state.YAcceleration.Fraction)));
-        }
-
-        int displacement = state.YDirection == SamusVerticalDirection.Down
-            ? unchecked((int)oldSpeed)
-            : unchecked(-(int)oldSpeed);
+        // The displacement takes the OLD velocity before gravity changes it. A newly initialized fall from rest therefore
+        // moves zero pixels on its first update even though gravity has already accumulated for next frame. Gravity stops
+        // only at exactly the terminal whole speed: a fall above it is not clamped, which matters for externally scripted
+        // velocities.
+        SignedSixteenSixteen displacement = state.VerticalVelocity.Displacement;
+        state.VerticalVelocity = state.VerticalVelocity.AfterGravity(state.YAcceleration, SamusVerticalMotionDefinitions.TerminalFallWholeSpeed);
         displacement = SamusExtraDisplacement.AddToVerticalSpeedDisplacement(
             state,
             displacement);
-        downwardDisplacement = displacement >= 0;
-        BlockMoveResult vertical = SamusBlockCollision.MoveVertical(terrain, state, samus, new VerticalBlockMove { Displacement = displacement, ScanLeftToRight = (nmiFrameCounter & 1) == 0 });
+        downwardDisplacement = !displacement.IsNegative;
+        BlockMoveResult vertical = SamusBlockCollision.MoveVertical(terrain, state, samus, samus.Pose, new VerticalBlockMove { Displacement = displacement, ScanLeftToRight = SamusCadenceDefinitions.BlockScansLeftToRight.IsDue(frameCounter) });
 
-        // `$90:E61B` (down) and `$90:E606` (up) publish this word after every move. A
-        // downward pass is never zero: 1 on a landing, otherwise 2 unless a wall jump's 5 is retained.
+        // Both vertical movers, downward and upward, publish this result after every move. A downward pass always
+        // publishes one: Landed on a landing, otherwise Falling unless a wall jump's WallJump is retained.
         if (downwardDisplacement)
-        {
-            if (vertical.Collided)
-                samus.SolidVerticalCollisionResult = SamusVerticalCollisionResult.Landed;
-            else if (samus.SolidVerticalCollisionResult != SamusVerticalCollisionResult.WallJump)
-                samus.SolidVerticalCollisionResult = SamusVerticalCollisionResult.Falling;
-        }
+            samus.LeaveDownwardMoveResult(landed: vertical.Collided);
         else
-        {
-            samus.SolidVerticalCollisionResult = vertical.Collided
-                ? SamusVerticalCollisionResult.HitCeiling
-                : SamusVerticalCollisionResult.None;
-        }
+            samus.LeaveUpwardMoveResult(hitCeiling: vertical.Collided);
 
-        hitCeiling = displacement < 0 && vertical.Collided;
+        hitCeiling = displacement.IsNegative && vertical.Collided;
         if (hitCeiling && ceilingResponse != SamusCeilingResponse.Deferred)
         {
-            // Ordinary handlers consume the ceiling collision as a jump stop. A turn
-            // instead clears that pending result, so its caller defers these writes.
-            state.YSpeed = default;
-            state.YDirection = SamusVerticalDirection.Down;
+            // Ordinary movements consume the ceiling collision as a jump stop. A turn
+            // instead clears that pending result, so the turn defers these writes.
+            state.VerticalVelocity = SamusVerticalVelocity.FallFromRest;
         }
 
         return vertical;
     }
 
-    /// <summary>Ends upward movement on Jump release or signed speed underflow.</summary>
+    /// <summary>Ends upward movement on Jump release or the speed passing zero.</summary>
     private static void ApplyVariableJumpCutoff(
         SamusKinematicsState state,
-        SnesButton controllerInput)
+        GameplayAction controllerInput)
     {
-        if (state.YDirection != SamusVerticalDirection.Up)
+        if (!state.VerticalVelocity.IsRising)
             return;
 
-        bool jumpHeld = (controllerInput & SnesButton.A) != 0;
-        bool speedUnderflowed = unchecked((short)state.YSpeed.Whole) < 0;
-        if (!jumpHeld || speedUnderflowed)
+        bool jumpHeld = (controllerInput & GameplayAction.Jump) != GameplayAction.None;
+        if (!jumpHeld || state.VerticalVelocity.HasPassedApex)
         {
-            state.YSpeed = default;
-            state.YDirection = SamusVerticalDirection.Down;
+            state.VerticalVelocity = SamusVerticalVelocity.FallFromRest;
         }
     }
 
     /// <summary>Tests the directional button matching the current facing pose.</summary>
     private static bool IsForwardHeld(
         SamusState samus,
-        SnesButton controllerInput) =>
+        GameplayAction controllerInput) =>
         SamusPoseMetadata.IsFacing(samus, SamusFacingDirection.Left)
-            ? (controllerInput & SnesButton.Left) != 0
-            : (controllerInput & SnesButton.Right) != 0;
+            ? (controllerInput & GameplayAction.Left) != GameplayAction.None
+            : (controllerInput & GameplayAction.Right) != GameplayAction.None;
 
     /// <summary>
-    /// Ports `$90:9D35`'s block and solid-enemy wall probes, including enemy-shake publication.
+    /// Runs the wall-jump check's block and solid-enemy wall probes; returns whether the jump chord launched a wall jump.
     /// </summary>
-    private static WallJumpCheckResult CheckBlockWallJump(
-
+    private static bool CheckBlockWallJump(
         RoomLevelData level,
         SamusState samus,
-        SnesButton controllerInput,
-        SnesButton controllerNewInput,
-        ISamusRoomPlms? plms)
+        GameplayAction controllerInput,
+        GameplayAction controllerNewInput,
+        ISamusRoomObjects roomObjects)
     {
-        // $90:9D35 rejects before either enemy or terrain observation. Probing
-        // first is not equivalent: block contact can mutate real X subposition.
+        // The check stops before she probes enemies or terrain: touching a block can move her by a fraction of a pixel.
         if (!samus.PoseHistory.AllowsWallJumpProbe)
-            return default;
+            return false;
 
-        bool heldLeft = (controllerInput & SnesButton.Left) != 0;
-        bool heldRight = (controllerInput & SnesButton.Right) != 0;
+        SamusAnimationPlace firstEligibleFrame = SamusPoseMetadata.IsScrewAttackPose(samus.Pose)
+            ? SamusAnimationFrames.ScrewAttackWallJumpReady
+            : SamusAnimationFrames.SpinJumpWallJumpReady;
+        // Once the spin reaches the frames a launch can start on, the check withdraws an earlier launch's enemy shake
+        // before it reads the held direction; earlier frames leave it waiting.
+        bool launchFrameReached = samus.AnimationHasReached(firstEligibleFrame);
+        if (launchFrameReached)
+            samus.Kinematics.WallJumpLaunch.Withdraw();
+
+        bool heldLeft = (controllerInput & GameplayAction.Left) != GameplayAction.None;
+        bool heldRight = (controllerInput & GameplayAction.Right) != GameplayAction.None;
         if (!heldLeft && !heldRight)
-            return default;
+            return false;
 
-        // `$90:9D6B/$90:9DE3` test Left first and probe RIGHT; the mirror Right chord probes
+        // Test Left first and probe RIGHT; the mirror Right chord probes
         // LEFT. That counter-intuitive direction is deliberate: the button points away from
         // the wall behind the newly facing spin pose.
-        int requested = heldLeft ? 8 << 16 : -(8 << 16);
+        SignedSixteenSixteen requested = SignedSixteenSixteen.FromWholePixels(SamusMovementDefinitions.WallJumpReachPixels.Toward(
+            heldLeft ? HorizontalDirection.Right : HorizontalDirection.Left));
         BlockMoveResult probe = SamusBlockCollision.ProbeWallHorizontal(
-
             level,
-            samus.Kinematics, samus,
+            samus.Kinematics, samus, samus.Pose,
             requested,
-            plms);
+            roomObjects);
         if (!probe.Collided)
-            return default;
+            return false;
 
-        // The accepted whole travel is a signed word, so its magnitude is at most 32768 and the
-        // distance holds the exact value the native unsigned word would.
-        int distance = Math.Abs(SnesSixteenSixteen.WholeOf(probe.AcceptedDisplacement));
-        ushort firstEligibleFrame = SamusPoseMetadata.IsScrewAttackPose(samus.Pose)
-            ? (ushort)27
-            : (ushort)11;
-        if (samus.AnimationFrame < firstEligibleFrame)
+        // The accepted travel is a displacement either way; the distance is its whole pixels without their sign.
+        int distance = Math.Abs(probe.AcceptedDisplacement.WholePixels);
+        if (!launchFrameReached)
         {
             SamusAerialPoseTransitions.ApplyWallContactAnimationRewind(samus);
-            return new WallJumpCheckResult(Triggered: false, Contact: true, Distance: distance);
+            return false;
         }
 
-        bool jumpNew = (controllerNewInput & SnesButton.A) != 0;
-        bool triggered = jumpNew && distance < 8;
+        bool jumpNew = (controllerNewInput & GameplayAction.Jump) != GameplayAction.None;
+        bool triggered = jumpNew && distance < SamusMovementDefinitions.WallJumpReachPixels;
         if (triggered)
         {
-            // Both successful exits converge on the same native result: the solid-enemy
-            // branch writes five at `$90:9E5E`, and the terrain branch repeats that write at
-            // `$90:9E7F`. This is not merely an internal boolean. `$0DC6` is shared WRAM
-            // state, so retain the publication even though the host result below also tells
+            // A wall jump off a solid enemy and one off terrain both record the wall jump as her vertical collision
+            // result, which others read, as well as returning it; the result below also tells
             // the runtime to install the wall-jump pose explicitly.
-            samus.SolidVerticalCollisionResult = SamusVerticalCollisionResult.WallJump;
-
-            if (probe.EnemyCollision is { EnemySlot: int enemySlot })
-            {
-                // `$90:9E64-$90:9E66` publishes only enemy-backed launches. Terrain wall
-                // jumps intentionally leave the previous `$0E18` value alone.
-                samus.EnemySlotToShake = enemySlot;
-            }
+            samus.LeaveWallJumpResult();
+            // A launch off a solid or frozen enemy asks the next enemy pass to shake that enemy; a launch off
+            // terrain asks nothing.
+            if (probe.EnemyCollision is { Enemy: { } launchedFrom })
+                samus.Kinematics.WallJumpLaunch.Launch(launchedFrom);
         }
-        return new WallJumpCheckResult(triggered, Contact: true, distance);
+        return triggered;
     }
 
     /// <summary>
-    /// Ports the air/partially-submerged Space Jump gate inside <c>Samus_Movement_03_SpinJumping</c> at
-    /// <c>$90:A46B-$90:A4A2</c>. Screw Attack can use this physics when both item bits are
-    /// equipped even though its visible pose is `$81/$82`.
+    /// The air/partially-submerged Space Jump gate of spin-jumping movement.
+    /// Screw Attack can use this physics when both items are
+    /// equipped even though its visible pose is the Screw Attack pose.
     /// </summary>
-    private static bool TryRestartSpaceJump(
+    private static void RestartSpaceJump(
         SamusState samus,
-        SnesButton controllerNewInput)
+        GameplayAction controllerNewInput)
     {
         if (!samus.EquippedItems.HasAny(SamusEquipmentFlags.SpaceJump) ||
-            samus.Kinematics.YDirection != SamusVerticalDirection.Down)
+            !samus.Kinematics.VerticalVelocity.IsFalling)
         {
-            return false;
+            return;
         }
 
-        // The 65816 reads a deliberately unaligned word beginning at `$0B2D`: the high
-        // byte of Y subspeed followed by the low byte of whole Y speed. In host terms that
-        // is the magnitude converted from 16.16 to 8.8 without rounding.
-        ushort fallingVelocity8_8 = unchecked((ushort)SnesEightEight.FromSixteenSixteen(
-            samus.Kinematics.YSpeed.Whole, samus.Kinematics.YSpeed.Fraction));
-        // `$0AD2` is written by the preceding animation pass, not recomputed here. This
+        // A fresh Jump restarts the spin while the fall's speed lies within the Space Jump window.
+        UnsignedSixteenSixteen fallingSpeed = samus.Kinematics.VerticalVelocity.Speed;
+        // The remembered medium is written by the preceding animation pass, not recomputed here. This
         // matters while crossing a surface: the top-boundary gate above and remembered
         // velocity window can intentionally describe different samples for one frame.
-        ushort minimumVelocity = samus.LiquidPhysics.LiquidPhysicsType !=
-            SamusLiquidMedium.Air
-                ? (ushort)128
-                : (ushort)640;
-        bool atOrAboveMinimum = unchecked((short)(fallingVelocity8_8 - minimumVelocity)) >= 0;
-        bool belowMaximum = unchecked((short)(fallingVelocity8_8 - 1280)) < 0;
-        if (!atOrAboveMinimum || !belowMaximum ||
-            (controllerNewInput & SnesButton.A) == 0)
+        UnsignedSixteenSixteen minimumSpeed = samus.LiquidPhysics.MediumLastEntered != SamusLiquidMedium.Air
+            ? SamusVerticalMotionDefinitions.SpaceJumpLiquidMinimumFallingSpeed
+            : SamusVerticalMotionDefinitions.SpaceJumpAirMinimumFallingSpeed;
+        if (fallingSpeed.IsSlowerThan(minimumSpeed) ||
+            !fallingSpeed.IsSlowerThan(SamusVerticalMotionDefinitions.SpaceJumpFallingSpeedLimit) ||
+            (controllerNewInput & GameplayAction.Jump) == GameplayAction.None)
         {
-            return false;
+            return;
         }
 
-        // This is the same Samus_InitJump used by a grounded launch: ROM-authored initial
-        // magnitude, Speed Booster's split-word bonus, dry-air gravity, and upward direction.
+        // This is the same jump start used by a grounded launch: authored initial
+        // magnitude, Speed Booster's split bonus, dry-air gravity, and upward direction.
         SamusAerialMovement.InitializeJump(samus);
-        return true;
     }
 
     /// <summary>Clears ordinary base X velocity and acceleration while leaving separate boost momentum intact.</summary>
@@ -828,7 +724,7 @@ public static class SamusAerialMovement
         speed.AccelerationMode = SamusAccelerationMode.Accelerating;
     }
 
-    /// <summary>Checks that terrain, address space and Samus state are available before an aerial step.</summary>
+    /// <summary>Checks that terrain and Samus state are available before an aerial step.</summary>
     private static void ValidateCommon(
         RoomLevelData level,
         SamusState samus)
@@ -836,11 +732,4 @@ public static class SamusAerialMovement
         Ensure.NotNull(level);
         Ensure.NotNull(samus);
     }
-
-    /// <summary>Splits a 16.16 vertical magnitude back into Samus's independent native words.</summary>
-    private static void SetVerticalSpeed(SamusKinematicsState state, uint speed)
-    {
-        state.YSpeed = new SnesUnsignedSixteenSixteen(unchecked((ushort)(SnesSixteenSixteen.WholeOf(speed))), unchecked((ushort)speed));
-    }
-
 }

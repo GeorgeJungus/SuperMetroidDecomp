@@ -1,22 +1,21 @@
+using SuperMetroid.AssetExtraction.Frontend.FileSelect.Artwork;
+using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Verification.Input;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Rendering;
-using static SuperMetroid.Verification.Hardware.ColorWordsVerification;
+using SuperMetroid.Core.Assets;
 using static SuperMetroid.Verification.Harness.RetailPresentationFixtureVerification;
 using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using SuperMetroid.Core.Frontend.FileSelect;
 using SuperMetroid.Core.Frontend.Intro;
+using SuperMetroid.Core.Frontend.Intro.Artwork;
 using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Progression;
-using SuperMetroid.Core.Rooms.Plms;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Saves;
-using SuperMetroid.Core.Frontend.FileSelect.Artwork;
-using SuperMetroid.Core.Frontend.Map.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.Frontend;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.Core;
 using SuperMetroid.Core.Runtime;
 using SuperMetroid.TestSupport.RepositoryInstallation;
@@ -24,12 +23,12 @@ using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Frontend;
 
 using SuperMetroid.Verification.Harness;
+using SuperMetroid.AssetExtraction.Frontend.Map;
 
 /// <summary>Focused cartridge and rendering checks for frontend presentation and demo input.</summary>
 internal static class FrontendVerification
 {
 /// <summary>Confirms a LoROM compressed literal and terminator survive the physical $94/$95 bank boundary.</summary>
-[CpuBusBoundary("exact bus test: LoROM cross-bank traversal of a compressed stream over a constructed cartridge")]
 internal static void VerifyLoRomCrossBankCompressedData()
 {
     var rom = new byte[SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace.RetailRomByteCount];
@@ -50,136 +49,6 @@ internal static void VerifyLoRomCrossBankCompressedData()
     AssertEqual(0x44, output[3], "cross-bank final literal");
 }
 
-/// <summary>Checks Mode 7 sampling, scroll transform order, transparent overflow, and Ceres's Mode 1 floor split.</summary>
-[PpuLayoutBoundary("exact hardware test: checks native CGRAM slots, native VRAM words")]
-internal static void VerifyMode7Rendering()
-{
-    var vram = new SnesVram();
-    var cgram = new SnesCgram();
-    cgram.SetColor(5, Bgr555.FromWord(0x001f)); // Fully red BGR555 diagnostic color.
-
-    // Mode 7's tilemap lives in low VRAM bytes. Select character one for map cell zero,
-    // then put palette index five in every high byte of that character's 64 words.
-    vram.LoadBytes(0, [1]);
-    for (int pixel = 0; pixel < 64; pixel++)
-    {
-        ushort word = (ushort)(64 + pixel);
-        vram.ExecuteWordTransfer([(5 << 8)], word, 1);
-    }
-
-    Rgba32[] identity = SnesMode7Renderer.RenderViewport(vram, cgram, new Mode7RenderRegisters { MatrixA = 0x0100, MatrixB = 0, MatrixC = 0, MatrixD = 0x0100, Center = new Offset16<Mode7Pixels>(0, 0), Scroll = new Offset16<Mode7Pixels>(0, 0) }, size: new Extent16<ScreenPixels>(8, 8));
-    AssertEqual(64, identity.Length, "Mode 7 identity dimensions");
-    AssertTrue(identity.Take(56).All(pixel => pixel.R == 255 && pixel.G == 0 && pixel.B == 0),
-        "Mode 7 identity reads character rows one through seven on physical scanlines one through seven");
-    AssertTrue(identity.Skip(56).All(pixel => pixel.A == 0),
-        "Mode 7 physical scanline eight samples the next tile row");
-
-    // A center and offset of 1024 place the result outside the 10-bit map. M7SEL=$80 keeps
-    // that overflow transparent; character-zero fill would require both bits ($C0).
-    Rgba32[] outside = SnesMode7Renderer.RenderViewport(vram, cgram, new Mode7RenderRegisters { MatrixA = 0x0100, MatrixB = 0, MatrixC = 0, MatrixD = 0x0100, Center = new Offset16<Mode7Pixels>(1024, 0), Scroll = new Offset16<Mode7Pixels>(1024, 0) }, size: new Extent16<ScreenPixels>(1, 1));
-    AssertEqual(0, outside[0].A, "Mode 7 transparent outside fill");
-
-    // A non-identity transform is essential here: applying HOFS after the matrix gives
-    // the same answer under identity and hid the Ceres diagonal-boundary defect. With a
-    // 90-degree matrix around (16,16), horizontal scroll +8 maps screen (16,16) to texel
-    // (16,8), not (24,16). Give those two cells different characters to make the ordering
-    // directly observable instead of asserting the transform against another formula.
-    cgram.SetColor(6, Bgr555.FromWord(0x03e0)); // Fully green diagnostic color.
-    for (int pixel = 0; pixel < 64; pixel++)
-    {
-        ushort word = (ushort)(2 * 64 + pixel);
-        vram.ExecuteWordTransfer([(6 << 8)], word, 1);
-    }
-    // Populate map low bytes after the diagnostic character upload because Mode 7 shares
-    // every physical word between those two planes; a full-word test transfer would
-    // otherwise clear the map byte while writing the character's high byte.
-    vram.LoadBytes((1 * 128 + 2) * 2, [1]); // Correct texel cell (16,8): red character 1.
-    vram.LoadBytes((2 * 128 + 3) * 2, [2]); // Old post-matrix-scroll cell: green character 2.
-
-    Rgba32[] rotatedScroll = SnesMode7Renderer.RenderViewport(vram, cgram, new Mode7RenderRegisters { MatrixA = 0, MatrixB = 0x0100, MatrixC = -0x0100, MatrixD = 0, Center = new Offset16<Mode7Pixels>(16, 16), Scroll = new Offset16<Mode7Pixels>(8, 0) }, size: new Extent16<ScreenPixels>(17, 17));
-    AssertEqual(cgram.GetRgba(5), rotatedScroll[16 * 17 + 16],
-        "Mode 7 transforms scroll before adding pivot");
-
-    // Ridley's getaway is not one uninterrupted Mode-7 field. Bank-$88's paired BGMODE/TM
-    // tables return the last sixteen scanlines to Mode 1 with BG2+OBJ, preserving the arena
-    // floor while the chamber above rotates. Give the two sources unmistakably different
-    // colors so a compositor that accidentally extends Mode 7 to line 223 fails directly.
-    var splitVram = new SnesVram();
-    var splitCgram = new SnesCgram();
-    var emptySprites = new SpriteFrameBuffer();
-    emptySprites.BeginFrame();
-    emptySprites.FinalizeFrame();
-    splitCgram.SetColor(1, Bgr555.FromWord(0x001f)); // Red Mode-1 BG2 floor.
-    splitCgram.SetColor(2, Bgr555.FromWord(0x03e0)); // Green Mode-7 arena.
-
-    // Display row 207 uses physical Mode-7 scanline 208, hence map row 26. Character two is a
-    // solid green tile. The following physical line is deliberately covered by the Mode-1
-    // floor setup below, so its Mode-7 contents cannot influence the expected result.
-    splitVram.LoadMode7MapBytes([2], destinationWord: 26 * 128);
-    splitVram.LoadMode7CharacterBytes(Enumerable.Repeat((byte)2, 64).ToArray(), destinationWord: 2 * 64);
-
-    // At screen Y=208 with zero BG2VOFS, tile row 26/pixel row zero is sampled from BG2SC
-    // $48. Character one at BG12NBA=$66 supplies a solid palette-zero/color-one red row.
-    splitVram.ExecuteWordTransfer([0x0001], destinationWord: 0x4800 + 26 * 32, wordIncrement: 1);
-    splitVram.LoadBytes((0x6000 + 16) * 2, [0xff, 0x00]);
-
-    Rgba32[] split = SnesGameplayFrameRendererConstants.RenderHudCeresRidleyGetawayAndObjs(splitVram, splitCgram, emptySprites, new Mode7RenderRegisters { MatrixA = 0x0100, MatrixB = 0, MatrixC = 0, MatrixD = 0x0100, Center = new Offset16<Mode7Pixels>(0, 0), Scroll = new Offset16<Mode7Pixels>(0, 0) }, new CeresGetawayFloor { Bg2Scroll = new Position16<Bg2Pixels>(0, 0), Bg2CharacterBaseWord = 0x6000 });
-    AssertEqual(splitCgram.GetRgba(2), split[207 * 256],
-        "Ceres Ridley scanline 207 remains Mode 7");
-    AssertEqual(splitCgram.GetRgba(1), split[208 * 256],
-        "Ceres Ridley scanline 208 restores Mode-1 BG2 floor");
-}
-
-/// <summary>Confirms transparent layer keys reveal opaque CGRAM color zero at final scanout.</summary>
-[PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
-internal static void VerifyLayerCompositorBackdrop()
-{
-    var cgram = new SnesCgram();
-    cgram.SetColor(0, Bgr555.FromWord(0x0421));
-    cgram.SetColor(1, Bgr555.FromWord(0x001f));
-
-    // A decoded layer deliberately uses alpha zero as its palette-index-zero key. Final
-    // SNES scanout never has transparency, so an untouched pixel must retain opaque CGRAM
-    // color zero while a non-keyed layer pixel replaces it.
-    Rgba32[] frame = SnesLayerCompositor.CreateBackdrop(cgram, pixelCount: 2);
-    Rgba32[] layer =
-    [
-        new Rgba32(255, 0, 255, 0),
-        cgram.GetRgba(1),
-    ];
-    SnesLayerCompositor.Composite(frame, layer);
-
-    AssertEqual(255, frame[0].A, "keyed backdrop remains opaque");
-    AssertEqual(cgram.GetRgba(0), frame[0], "keyed pixel reveals CGRAM color zero");
-    AssertEqual(cgram.GetRgba(1), frame[1], "non-keyed pixel replaces backdrop");
-}
-
-/// <summary>Confirms BG map priority bit $2000 routes otherwise identical tiles to separate render planes.</summary>
-[PpuLayoutBoundary("exact hardware test: checks native CGRAM slots, native VRAM words")]
-internal static void VerifyBgPriorityPlaneRendering()
-{
-    var vram = new SnesVram();
-    var cgram = new SnesCgram();
-    cgram.SetColor(5, Bgr555.FromWord(0x001f));
-
-    // Two adjacent map cells use the same visible 2-bpp character and palette. Only bit
-    // $2000 differs, so priority-plane filtering must place one red pixel in each result.
-    vram.ExecuteWordTransfer([0x0401, 0x2401], destinationWord: 0, wordIncrement: 1);
-    vram.LoadBytes(0x0210, [0x80, 0x00]); // Character 1, first row, leftmost color-1 pixel.
-
-    Rgba32[] low = SnesBgTilemapRenderer.Render2Bpp(
-        vram, cgram, tilemapBaseWord: 0, characterBaseWord: 0x0100, rowCount: 1,
-        transparentColorZero: true, priority: false);
-    Rgba32[] high = SnesBgTilemapRenderer.Render2Bpp(
-        vram, cgram, tilemapBaseWord: 0, characterBaseWord: 0x0100, rowCount: 1,
-        transparentColorZero: true, priority: true);
-
-    AssertEqual(255, low[0].A, "low-priority BG cell selected");
-    AssertEqual(0, low[8].A, "high-priority BG cell omitted from low plane");
-    AssertEqual(0, high[0].A, "low-priority BG cell omitted from high plane");
-    AssertEqual(255, high[8].A, "high-priority BG cell selected");
-}
-
 /// <summary>Checks the fresh-save file-select tilemap and its surrounding labels against installed cartridge art.</summary>
 internal static void VerifyFileSelectFreshSaveTilemap()
 {
@@ -191,45 +60,45 @@ internal static void VerifyFileSelectFreshSaveTilemap()
     // terminator so the cartridge-backed loader cannot wander into zero-filled ROM.
     int[] unusedLabelAddresses =
     [
-        0x810000 | FileSelectTilemapDefinitions.SamusData,
-        0x810000 | FileSelectTilemapDefinitions.SlotLabel(0),
-        0x810000 | FileSelectTilemapDefinitions.SlotLabel(1),
-        0x810000 | FileSelectTilemapDefinitions.SlotLabel(2),
-        0x810000 | FileSelectTilemapDefinitions.Exit,
-        0x810000 | FileSelectTilemapDefinitions.DataCopyMode,
-        0x810000 | FileSelectTilemapDefinitions.DataClearMode,
-        0x810000 | FileSelectTilemapDefinitions.CopyWhichData,
-        0x810000 | FileSelectTilemapDefinitions.CopySamusToWhere,
-        0x810000 | FileSelectTilemapDefinitions.CopySamusToSamus,
-        0x810000 | FileSelectTilemapDefinitions.IsThisOkay,
-        0x810000 | FileSelectTilemapDefinitions.Yes,
-        0x810000 | FileSelectTilemapDefinitions.No,
-        0x810000 | FileSelectTilemapDefinitions.CopyCompleted,
-        0x810000 | FileSelectTilemapDefinitions.ClearWhichData,
-        0x810000 | FileSelectTilemapDefinitions.ClearSamus,
-        0x810000 | FileSelectTilemapDefinitions.DataCleared,
+        0x810000 | FileSelectTilemapSourceDefinitions.SamusData,
+        0x810000 | FileSelectTilemapFormat.SlotLabel(0),
+        0x810000 | FileSelectTilemapFormat.SlotLabel(1),
+        0x810000 | FileSelectTilemapFormat.SlotLabel(2),
+        0x810000 | FileSelectTilemapSourceDefinitions.Exit,
+        0x810000 | FileSelectTilemapSourceDefinitions.DataCopyMode,
+        0x810000 | FileSelectTilemapSourceDefinitions.DataClearMode,
+        0x810000 | FileSelectTilemapSourceDefinitions.CopyWhichData,
+        0x810000 | FileSelectTilemapSourceDefinitions.CopySamusToWhere,
+        0x810000 | FileSelectTilemapSourceDefinitions.CopySamusToSamus,
+        0x810000 | FileSelectTilemapSourceDefinitions.IsThisOkay,
+        0x810000 | FileSelectTilemapSourceDefinitions.Yes,
+        0x810000 | FileSelectTilemapSourceDefinitions.No,
+        0x810000 | FileSelectTilemapSourceDefinitions.CopyCompleted,
+        0x810000 | FileSelectTilemapSourceDefinitions.ClearWhichData,
+        0x810000 | FileSelectTilemapSourceDefinitions.ClearSamus,
+        0x810000 | FileSelectTilemapSourceDefinitions.DataCleared,
     ];
     foreach (int address in unusedLabelAddresses)
         WriteRomWord(rom, address, 0xffff);
     // These two visible main-menu entries were the reported omission. Give each stream a
     // unique first tile so the fixture asserts ROM-authored rendering rather than merely
     // checking that selection index three/four became reachable.
-    WriteRomWord(rom, 0x810000 | FileSelectTilemapDefinitions.DataCopy, 0x20c0);
-    WriteRomWord(rom, 0x810000 | (FileSelectTilemapDefinitions.DataCopy + 2), 0xffff);
-    WriteRomWord(rom, 0x810000 | FileSelectTilemapDefinitions.DataClear, 0x20c1);
-    WriteRomWord(rom, 0x810000 | (FileSelectTilemapDefinitions.DataClear + 2), 0xffff);
+    WriteRomWord(rom, 0x810000 | FileSelectTilemapSourceDefinitions.DataCopy, 0x20c0);
+    WriteRomWord(rom, 0x810000 | (FileSelectTilemapSourceDefinitions.DataCopy + 2), 0xffff);
+    WriteRomWord(rom, 0x810000 | FileSelectTilemapSourceDefinitions.DataClear, 0x20c1);
+    WriteRomWord(rom, 0x810000 | (FileSelectTilemapSourceDefinitions.DataClear + 2), 0xffff);
 
     // The retail menu always loads the static TIME caption for each slot. Only the adjacent
     // HH:MM digits are conditional on a valid save. Reproduce the exact `$81:B4A0` stream so
     // an empty-slot fixture verifies that important distinction instead of hiding it.
     ushort[] timeWords = [0x20ad, 0x20ae, 0x20af, 0xffff];
     for (int index = 0; index < timeWords.Length; index++)
-        WriteRomWord(rom, 0x810000 | (FileSelectTilemapDefinitions.Time + index * 2), timeWords[index]);
+        WriteRomWord(rom, 0x810000 | (FileSelectTilemapSourceDefinitions.Time + index * 2), timeWords[index]);
     ushort[] energyWords = [0x209d, 0x209e, 0x209f, 0x20cc, 0xffff];
     for (int index = 0; index < energyWords.Length; index++)
-        WriteRomWord(rom, 0x810000 | (FileSelectTilemapDefinitions.Energy + index * 2), energyWords[index]);
-    WriteRomWord(rom, 0x810000 | FileSelectTilemapDefinitions.TimeColon, 0x208c);
-    WriteRomWord(rom, 0x810000 | (FileSelectTilemapDefinitions.TimeColon + 2), 0xffff);
+        WriteRomWord(rom, 0x810000 | (FileSelectTilemapSourceDefinitions.Energy + index * 2), energyWords[index]);
+    WriteRomWord(rom, 0x810000 | FileSelectTilemapSourceDefinitions.TimeColon, 0x208c);
+    WriteRomWord(rom, 0x810000 | (FileSelectTilemapSourceDefinitions.TimeColon + 2), 0xffff);
 
     // This is the literal retail structure at $81:B4AC: one leading blank, "NO DATA",
     // and three trailing blanks. Keeping the exact words makes the test cover both the
@@ -245,32 +114,33 @@ internal static void VerifyFileSelectFreshSaveTilemap()
         0xffff,
     ];
     for (int index = 0; index < noDataWords.Length; index++)
-        WriteRomWord(rom, 0x810000 | (FileSelectTilemapDefinitions.NoData + index * 2), noDataWords[index]);
+        WriteRomWord(rom, 0x810000 | (FileSelectTilemapSourceDefinitions.NoData + index * 2), noDataWords[index]);
 
-    // Use two sparse bytes that the real compiled Crateria codec exports. This proves SRAM
-    // persists the packed representation and ReadSlot reconstructs the seven-plane domain
-    // representation without allowing a synthetic ROM to redefine fixed codec metadata.
-    var exploredMap = new byte[
-        Bank80SystemState.ExploredMapAreaCount *
-        Bank80SystemState.ExploredMapBytesPerArea];
-    exploredMap[0x07] = 0x80;
-    exploredMap[0x84] = 0x04;
-    var usedSaveStations = new byte[Bank80SystemState.UsedSaveStationByteCount];
-    usedSaveStations[0] = 0x01;
-    var mapStations = new byte[Bank80SystemState.MapStationByteCount];
-    mapStations[0] = 0xff;
+    // Two explored Crateria cells in runs the stock map occupies, a used Crateria station and the Crateria map. This
+    // proves a save keeps them and ReadSlot returns them, without a synthetic ROM redefining the stock map.
+    var progress = new PersistentProgress();
+    progress.SetExplored(AreaId.Crateria, new(24, 1), explored: true);
+    progress.SetExplored(AreaId.Crateria, new(37, 1), explored: true);
+    progress.UsedStations.Add(LoadStationDefinitions.Gunship);
+    progress.SetAreaMap(AreaId.Crateria, acquired: true);
 
     var addressSpace = new SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace(rom);
-    using var overrideRootScratch = new TestScratchDirectory("file-select-label-fixture");
-    string overrideRoot = overrideRootScratch.Root;
-    Directory.CreateDirectory(overrideRoot);
-    File.WriteAllBytes(Path.Combine(overrideRoot, FileSelectPresentationDefinitions.FileName),
-        SuperMetroid.AssetExtraction.Frontend.FileSelectPresentationExtractor.Extract(addressSpace));
-    var fixturePresentation = AreaMapPresentationCatalog.Load(
-        RepositoryInstallation.Installation.MapDirectory, overrideRoot);
+    // The synthetic cartridge's file-select presentation is written over scratch copies of the installed map presentation,
+    // its layout, and of the extraction's import data, its artwork (#1638).
+    using var mapScratch = new TestScratchDirectory("file-select-label-fixture");
+    string mapDirectory = mapScratch.Root;
+    PrivateInstallationCopy.CopyInstallation(RepositoryInstallation.Installation.MapDirectory, mapDirectory);
+    using var importScratch = new TestScratchDirectory("file-select-label-fixture-import-data");
+    PrivateInstallationCopy.CopyInstallation(SuperMetroid.TestSupport.RepositoryInstallation.Verification.CartridgeImportContent.ImportData(
+        SuperMetroid.AssetExtraction.Installation.GameInstallationLayout.MapDirectoryName), importScratch.Root);
+    SuperMetroid.AssetExtraction.Frontend.FileSelect.Artwork.FileSelectExtraction fixtureFileSelect =
+        SuperMetroid.AssetExtraction.Frontend.FileSelectPresentationExtractor.Extract(addressSpace);
+    File.WriteAllBytes(Path.Combine(mapDirectory, FileSelectPresentationFormat.FileName), fixtureFileSelect.Layout);
+    File.WriteAllBytes(Path.Combine(importScratch.Root, FileSelectPresentationFormat.ArtworkFileName), fixtureFileSelect.Artwork);
+    var fixturePresentation = MapPresentationFiles.LoadForImport(mapDirectory, importScratch.Root);
     var saveRam = new SuperMetroid.Core.Saves.SaveSlotStore(RetailPresentationFixture());
-    var menu = new FileSelectMenuState(saveRam, mapPresentation: fixturePresentation);
-    ReadOnlySpan<ushort> tilemap = menu.BackgroundTilemap;
+    var menu = new FileSelectMenuState(saveRam, AudioQueues.Standalone(), screenContent: fixturePresentation.Game, spriteSheets: MenuSheetFixtures.For(fixturePresentation));
+    ReadOnlySpan<ushort> tilemap = menu.BackgroundTilemap(fixturePresentation);
 
     // Native empty-slot origins are energy-field X plus one $40-byte row: rows 6, 11,
     // and 16 at column 14. Consequently every visible N begins at column 15 and the whole
@@ -304,31 +174,25 @@ internal static void VerifyFileSelectFreshSaveTilemap()
     // `$8B:C100` saves area six/station zero through the ordinary `$81:8000` encoder.
     // Verify both redundant checksum directories, the decoded player/checkpoint data, and
     // the menu's subsequent ENERGY + HH:MM path against one shared save store.
-    saveRam.SaveSlot(0, new SuperMetroidSaveSnapshot
+    saveRam.SaveSlot(SaveSlot.A, SaveSnapshotFixtures.NewGame with
     {
-        Health = 99,
-        MaxHealth = 99,
-        GameTimeMinutes = 34,
-        GameTimeHours = 12,
-        UsedSaveStationBytes = usedSaveStations,
-        MapStationBytes = mapStations,
-        ExploredMapBytes = exploredMap,
-        Area = 6,
-        SaveStation = 0,
+        GameTime = new SuperMetroid.Core.Progression.GameClockReading(frames: 0, seconds: 0, minutes: 34, hours: 12),
+        Progress = progress,
+        Checkpoint = SuperMetroid.Core.Progression.LoadStationDefinitions.CeresElevator,
+        Inventory = SaveSnapshotFixtures.NewGame.Inventory with { Health = 99, MaxHealth = 99 },
     });
-    SuperMetroidSaveSlot saved = saveRam.ReadSlot(0)
+    SuperMetroidSaveSlot saved = saveRam.ReadSlot(SaveSlot.A)
         ?? throw new InvalidOperationException("Fresh Ceres SRAM slot failed its own checksums.");
-    AssertEqual(99, saved.Health, "Ceres checkpoint saved health");
-    AssertEqual(99, saved.MaxHealth, "Ceres checkpoint saved maximum health");
-    AssertEqual(6, saved.Area, "Ceres checkpoint saved area");
-    AssertEqual(0, saved.SaveStation, "Ceres checkpoint saved load station");
-    AssertEqual(0x01, saved.UsedSaveStationBytes[0], "used Crateria save-station bit");
-    AssertEqual(0xff, saved.MapStationBytes[0], "Crateria map-station byte");
-    AssertEqual(0x80, saved.ExploredMapBytes[0x07], "unpacked explored-map first exported byte");
-    AssertEqual(0x04, saved.ExploredMapBytes[0x84], "unpacked explored-map sparse byte");
+    AssertEqual(99, saved.Inventory.Health, "Ceres checkpoint saved health");
+    AssertEqual(99, saved.Inventory.MaxHealth, "Ceres checkpoint saved maximum health");
+    AssertTrue(ReferenceEquals(SuperMetroid.Core.Progression.LoadStationDefinitions.CeresElevator, saved.Checkpoint), "Ceres checkpoint saved load station");
+    AssertTrue(saved.Progression.UsedStations.Members.SequenceEqual([LoadStationDefinitions.Gunship]), "used Crateria save station");
+    AssertTrue(saved.Progression.HasAreaMap(AreaId.Crateria), "Crateria map acquired");
+    AssertTrue(saved.Progression.ExploredCells(AreaId.Crateria).SequenceEqual([new Position16<MapTiles>(24, 1), new Position16<MapTiles>(37, 1)]),
+        "the saved explored cells");
 
-    var savedMenu = new FileSelectMenuState(saveRam, mapPresentation: fixturePresentation);
-    ReadOnlySpan<ushort> savedTilemap = savedMenu.BackgroundTilemap;
+    var savedMenu = new FileSelectMenuState(saveRam, AudioQueues.Standalone(), screenContent: fixturePresentation.Game, spriteSheets: MenuSheetFixtures.For(fixturePresentation));
+    ReadOnlySpan<ushort> savedTilemap = savedMenu.BackgroundTilemap(fixturePresentation);
     AssertEqual(0x209d, savedTilemap[0x15c / 2], "saved slot ENERGY first tile");
     AssertEqual(0x2069, savedTilemap[(0x15c + 0x42) / 2], "saved slot energy tens");
     AssertEqual(0x2069, savedTilemap[(0x15c + 0x44) / 2], "saved slot energy ones");
@@ -342,52 +206,50 @@ internal static void VerifyFileSelectFreshSaveTilemap()
 
     // Drive the real newly-pressed latch and fade states into COPY. Slot zero is the only
     // nonempty source, destination one is the first native choice, and YES is the default.
-    var copyMenu = new FileSelectMenuState(saveRam, mapPresentation: fixturePresentation);
+    var copyMenu = new FileSelectMenuState(saveRam, AudioQueues.Standalone(), screenContent: fixturePresentation.Game, spriteSheets: MenuSheetFixtures.For(fixturePresentation));
     AdvanceFileSelectToMain(copyMenu);
-    PulseFileSelect(copyMenu, SnesButton.Down);
-    PulseFileSelect(copyMenu, SnesButton.Down);
-    PulseFileSelect(copyMenu, SnesButton.Down);
+    PulseFileSelect(copyMenu, ControllerButton.Down);
+    PulseFileSelect(copyMenu, ControllerButton.Down);
+    PulseFileSelect(copyMenu, ControllerButton.Down);
     AssertEqual(FileSelectItem.Copy, copyMenu.SelectedItem, "file-select reaches DATA COPY");
-    PulseFileSelect(copyMenu, SnesButton.A);
+    PulseFileSelect(copyMenu, ControllerButton.A);
     AdvanceFileSelectFade(copyMenu, FileSelectPhase.CopySelectSource);
-    PulseFileSelect(copyMenu, SnesButton.A);
+    PulseFileSelect(copyMenu, ControllerButton.A);
     AssertEqual(FileSelectPhase.CopySelectDestination, copyMenu.Phase,
         "copy chooses nonempty source slot");
-    PulseFileSelect(copyMenu, SnesButton.A);
+    PulseFileSelect(copyMenu, ControllerButton.A);
     AssertEqual(FileSelectPhase.CopyConfirm, copyMenu.Phase,
         "copy chooses distinct destination slot");
     copyMenu.Step(0);
-    copyMenu.Step(SnesButton.A);
-    AssertTrue(copyMenu.SaveRamChangedThisFrame, "copy publishes SRAM mutation frame");
+    AssertEqual(FileSelectSaveChange.Copied, copyMenu.Step(ControllerButton.A), "copy reports the update it changed the saves");
     AssertEqual(FileSelectPhase.CopyCompleted, copyMenu.Phase, "copy reaches completion screen");
-    SuperMetroidSaveSlot copied = saveRam.ReadSlot(1)
+    SuperMetroidSaveSlot copied = saveRam.ReadSlot(SaveSlot.B)
         ?? throw new InvalidOperationException("File-select COPY did not create slot B.");
-    AssertEqual(saved.Health, copied.Health, "file-select COPY preserves health");
-    AssertEqual(saved.GameTimeMinutes, copied.GameTimeMinutes, "file-select COPY preserves time");
+    AssertEqual(saved.Inventory.Health, copied.Inventory.Health, "file-select COPY preserves health");
+    AssertEqual(saved.GameTime, copied.GameTime, "file-select COPY preserves time");
 
     // Re-enter the main screen from the copied SRAM image and clear slot A. This exercises
     // the actual confirmation default and the native four-directory invalidation, not a
     // host-only hidden flag.
-    var clearMenu = new FileSelectMenuState(saveRam, mapPresentation: fixturePresentation);
+    var clearMenu = new FileSelectMenuState(saveRam, AudioQueues.Standalone(), screenContent: fixturePresentation.Game, spriteSheets: MenuSheetFixtures.For(fixturePresentation));
     AdvanceFileSelectToMain(clearMenu);
     for (int move = 0; move < 4; move++)
-        PulseFileSelect(clearMenu, SnesButton.Down);
+        PulseFileSelect(clearMenu, ControllerButton.Down);
     AssertEqual(FileSelectItem.Clear, clearMenu.SelectedItem, "file-select reaches DATA CLEAR");
-    PulseFileSelect(clearMenu, SnesButton.A);
+    PulseFileSelect(clearMenu, ControllerButton.A);
     AdvanceFileSelectFade(clearMenu, FileSelectPhase.ClearSelectSlot);
-    PulseFileSelect(clearMenu, SnesButton.A);
+    PulseFileSelect(clearMenu, ControllerButton.A);
     AssertEqual(FileSelectPhase.ClearConfirm, clearMenu.Phase,
         "clear chooses first nonempty slot");
     clearMenu.Step(0);
-    clearMenu.Step(SnesButton.A);
-    AssertTrue(clearMenu.SaveRamChangedThisFrame, "clear publishes SRAM mutation frame");
+    AssertEqual(FileSelectSaveChange.Cleared, clearMenu.Step(ControllerButton.A), "clear reports the update it cleared a save");
     AssertEqual(FileSelectPhase.ClearCompleted, clearMenu.Phase,
         "clear reaches DATA CLEARED screen");
-    AssertTrue(saveRam.ReadSlot(0) is null, "file-select CLEAR invalidates slot A checksums");
-    AssertTrue(saveRam.ReadSlot(1) is not null, "file-select CLEAR preserves other slots");
+    AssertTrue(saveRam.ReadSlot(SaveSlot.A) is null, "file-select CLEAR invalidates slot A checksums");
+    AssertTrue(saveRam.ReadSlot(SaveSlot.B) is not null, "file-select CLEAR preserves other slots");
 
     AdvanceFileSelectFade(savedMenu, FileSelectPhase.Main);
-    savedMenu.Step(SnesButton.A);
+    savedMenu.Step(ControllerButton.A);
     for (int guard = 0;
          savedMenu.Phase != FileSelectPhase.FadeOutToOptions && guard < 80;
          guard++)
@@ -396,18 +258,18 @@ internal static void VerifyFileSelectFreshSaveTilemap()
     }
     AssertEqual(FileSelectPhase.FadeOutToOptions, savedMenu.Phase,
         "selected save completes helmet turn before load fade");
-    int selectedHelmetFrame = savedMenu.SelectedHelmetFrame;
-    AssertEqual(7, selectedHelmetFrame,
+    FileSelectHelmetFrame selectedHelmetFrame = savedMenu.SelectedHelmetFrame;
+    AssertEqual(FileSelectHelmetFrame.SparkleWide, selectedHelmetFrame,
         "selected save reaches final turned-head frame");
     savedMenu.Step(0);
     AssertEqual(selectedHelmetFrame, savedMenu.SelectedHelmetFrame,
         "file-select fade retains turned Samus head instead of resetting before load");
 
-    saveRam.SelectSlot(2);
-    AssertEqual(2, saveRam.ReadSelectedSlot(), "SRAM selected-slot word and complement");
-    byte[] image = SuperMetroid.Core.Saves.SaveRamCodec.Encode(saveRam, RetailPresentationFixture());
-    image[SuperMetroid.Core.Map.SaveRamLayout.SlotOffset(1) + SuperMetroid.Core.Map.SaveRamLayout.HealthOffset] ^= 1;
-    AssertTrue(SuperMetroid.Core.Saves.SaveRamCodec.Decode(image, RetailPresentationFixture()).ReadSlot(1) is null,
+    saveRam.SelectSlot(SaveSlot.C);
+    AssertEqual(SaveSlot.C, saveRam.ReadSelectedSlot(), "SRAM selected-slot word and complement");
+    byte[] image = SuperMetroid.Diagnostics.Saves.SaveRamCodec.Encode(saveRam, RetailPresentationFixture());
+    image[SuperMetroid.Diagnostics.Saves.SaveRamLayout.SlotOffset(1) + SuperMetroid.Diagnostics.Saves.SaveRamLayout.HealthOffset] ^= 1;
+    AssertTrue(SuperMetroid.Diagnostics.Saves.SaveRamCodec.Decode(image, RetailPresentationFixture()).ReadSlot(SaveSlot.B) is null,
         "SRAM payload corruption invalidates both directories");
 
     Console.WriteLine("  SRAM/file select: slots, COPY/CLEAR, checksums, NO DATA, ENERGY, and TIME agree.");
@@ -436,7 +298,7 @@ static void AdvanceFileSelectFade(FileSelectMenuState menu, FileSelectPhase expe
 }
 
 /// <summary>Sends one button edge followed by its release to the file-select state machine.</summary>
-static void PulseFileSelect(FileSelectMenuState menu, SnesButton button)
+static void PulseFileSelect(FileSelectMenuState menu, ControllerButton button)
 {
     menu.Step(button);
     menu.Step(0);
@@ -454,30 +316,28 @@ internal static void VerifySavedGameLoadAppearance()
 
     var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
     var saveRam = new SuperMetroid.Core.Saves.SaveSlotStore(RetailPresentationFixture());
-    saveRam.SaveSlot(0, new SuperMetroidSaveSnapshot
+    saveRam.SaveSlot(SaveSlot.A, SaveSnapshotFixtures.NewGame with
     {
-        Health = 99,
-        MaxHealth = 99,
-        Area = 0,
-        SaveStation = 1,
+        Checkpoint = SuperMetroid.Core.Progression.LoadStationDefinitions.CrateriaSave,
+        Inventory = SaveSnapshotFixtures.NewGame.Inventory with { Health = 99, MaxHealth = 99 },
     });
-    SuperMetroidSaveSlot slot = saveRam.ReadSlot(0)
+    SuperMetroidSaveSlot slot = saveRam.ReadSlot(SaveSlot.A)
         ?? throw new InvalidOperationException("Synthetic Crateria save did not validate.");
 
     var runtime = CreateRetailRuntimeFixture();
     runtime.HudSetup.InitializeHud(new HudSnapshot(
-        slot.Health,
-        slot.MaxHealth,
-        slot.Missiles,
-        slot.MaxMissiles,
-        slot.SuperMissiles,
-        slot.MaxSuperMissiles,
-        slot.PowerBombs,
-        slot.MaxPowerBombs,
-        slot.EquippedItems,
+        slot.Inventory.Health,
+        slot.Inventory.MaxHealth,
+        slot.Inventory.Missiles,
+        slot.Inventory.MaxMissiles,
+        slot.Inventory.SuperMissiles,
+        slot.Inventory.MaxSuperMissiles,
+        slot.Inventory.PowerBombs,
+        slot.Inventory.MaxPowerBombs,
+        slot.Inventory.EquippedItems,
         slot.HudItem,
-        slot.ReserveEnergy,
-        slot.ReserveMode));
+        slot.Inventory.ReserveEnergy,
+        slot.Inventory.ReserveMode));
     runtime.FrameBoundary.BeginAcceptedFrame(0);
     runtime.RoomLoader.InitializeSavedGame(slot);
 
@@ -485,33 +345,29 @@ internal static void VerifySavedGameLoadAppearance()
         "saved-game load enters command-nine appearance handler");
     AssertEqual(0x0168, runtime.SamusLoadAppearanceFramesRemaining,
         "saved-game appearance uses native 360-frame fanfare lifetime");
-    AssertTrue(runtime.Player.Samus is { Control.AlphaLocked: true } &&
+    AssertTrue(runtime.Player.Samus is { Control.InputLocked: true } &&
         SamusPoseMetadata.IsForwardFacingPose(runtime.Player.Samus.Pose),
         "saved-game appearance begins locked and front-facing");
-    AssertTrue(runtime.Plms.StationSnapshots.Where(station => station.Kind == StationKind.Save)
+    AssertTrue(runtime.RoomObjects.StationSnapshots.Where(station => station.IsSaveStation)
         .All(station => station.SaveStationLockedOut),
         "loading onto a save room sets the native room-entry lockout");
 
-    var appearanceHistory = runtime.Player.IntroducedSamus.PoseHistory;
+    var appearanceHistory = runtime.Player.Samus.PoseHistory;
     SamusPoseId appearancePose = appearanceHistory.PreviousPose;
-    int appearanceMetadata = appearanceHistory.PreviousDirectionAndMovement;
+    SamusMovementType appearanceMetadata = appearanceHistory.PreviousMovement;
     // Distinct older sample exposes the otherwise invisible same-pose shift.
-    appearanceHistory.LastDifferentPose = SamusPoseId.SpinJumpRightPose;
-    appearanceHistory.LastDifferentDirectionAndMovement = 0x0308;
+    appearanceHistory.Restore(appearanceHistory.PreviousPose, appearanceHistory.PreviousMovement, SamusMovementType.SpinJumping);
     for (int frame = 0; frame < 0x0167; frame++)
         runtime.StepFrame(0);
     AssertTrue(runtime.SamusLoadAppearanceActive,
         "saved-game appearance remains active through frame 359");
-    AssertEqual(SamusPoseId.SpinJumpRightPose, appearanceHistory.LastDifferentPose,
-        "appearance does not commit history before its completion call");
     runtime.StepFrame(0);
-    AssertEqual(appearancePose, appearanceHistory.LastDifferentPose, "appearance completion shifts prior pose");
-    AssertEqual(appearanceMetadata, appearanceHistory.LastDifferentDirectionAndMovement, "appearance completion shifts prior metadata");
-    AssertEqual(runtime.Player.IntroducedSamus.Pose, appearanceHistory.PreviousPose, "appearance completion commits current pose");
-    AssertEqual(SnesLittleEndian.Word(SamusPoseMetadata.ReadPoseXDirection(runtime.Player.IntroducedSamus), (byte)SamusPoseMetadata.ReadMovementType(runtime.Player.IntroducedSamus)),
-        appearanceHistory.PreviousDirectionAndMovement, "appearance completion commits current metadata");
+    AssertEqual(appearanceMetadata, appearanceHistory.MovementBeforePrevious, "appearance completion shifts prior metadata");
+    AssertEqual(runtime.Player.Samus.Pose, appearanceHistory.PreviousPose, "appearance completion commits current pose");
+    AssertEqual(SamusPoseMetadata.ReadMovementType(runtime.Player.Samus),
+        appearanceHistory.PreviousMovement, "appearance completion commits current metadata");
     AssertTrue(!runtime.SamusLoadAppearanceActive &&
-        runtime.Player.Samus is { Control.AlphaLocked: false },
+        runtime.Player.Samus is { Control.InputLocked: false },
         "saved-game appearance restores ordinary input on call 360");
     AssertTrue(!runtime.MessageBox.IsActive,
         "save pod cannot immediately reopen after a load in the same room entry");
@@ -521,13 +377,12 @@ internal static void VerifySavedGameLoadAppearance()
 }
 
 /// <summary>Confirms intro flashbacks inherit eight pixels of BG1 scroll and Mother Brain shake oscillates around it.</summary>
-[PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
 internal static void VerifyIntroGameplayFlashbackVerticalScroll()
 {
     // `$8B:A66F` installs BG1VOFS eight for the illustrated page. The two following
     // gameplay-style setup functions replace BG1SC but leave that scroll word untouched.
     // Lock the inherited value independently of any host-authored actor coordinates.
-    AssertEqual(8, IntroCinematicState.GameplayFlashbackBg1VerticalScroll,
+    AssertEqual(8, IntroCinematicState.GameplayFlashbackVerticalScroll,
         "intro gameplay flashback inherited BG1 vertical scroll");
 
     var motherBrain = new IntroMotherBrainSpriteState();
@@ -537,13 +392,11 @@ internal static void VerifyIntroGameplayFlashbackVerticalScroll()
     // Four impacts select `$8B:B80F`. Its `$8B:B877` shake adds four on an even frame and
     // removes four on an odd frame, oscillating around eight rather than around zero.
     for (int hit = 0; hit < 4; hit++)
-        motherBrain.RegisterMissileHit();
-    var cgram = new SnesCgram();
-    var introPalette = new ushort[SnesCgram.ColorCount];
-    motherBrain.RunPreInstruction(cgram, ToColors(introPalette), cinematicFrameCounter: 2, introCrossfadeTimer: 0x7f);
+        motherBrain.RecordMissileHit();
+    motherBrain.RunBehavior(cinematicFrameCounter: 2, crossfadeFinishing: false);
     AssertEqual(12, motherBrain.Background.Y,
         "intro Mother Brain even-frame shake adds four to inherited scroll");
-    motherBrain.RunPreInstruction(cgram, ToColors(introPalette), cinematicFrameCounter: 3, introCrossfadeTimer: 0x7f);
+    motherBrain.RunBehavior(cinematicFrameCounter: 3, crossfadeFinishing: false);
     AssertEqual(8, motherBrain.Background.Y,
         "intro Mother Brain odd-frame shake returns to inherited scroll");
     AssertEqual(0, motherBrain.Background.X, "intro Mother Brain shake leaves BG1 horizontal scroll at zero");
@@ -551,43 +404,71 @@ internal static void VerifyIntroGameplayFlashbackVerticalScroll()
     Console.WriteLine("  Intro: Mother Brain and SR388 BG1 retain the native eight-pixel vertical scroll.");
 }
 
-/// <summary>Checks native byte-offset clearing and fixed-point fade rounding over 32 cinematic palette steps.</summary>
-[PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
-internal static void VerifyCinematicPaletteFader()
+/// <summary>
+/// Checks the opening's crossfade and its fixed-point fade rounding over 32 steps (#1512, #1597), each taken on every fourth
+/// update, and the update it finishes on (#1980): the level each scene
+/// shows as the narration crossfades into the flashback and back, the shades of those levels the scene pictures name, and
+/// the colour the flashback's level shows for a colour of channel four, where the rounding boundary is easy to see.
+/// </summary>
+internal static void VerifyIntroCrossfade()
 {
-    var target = new ushort[SnesCgram.ColorCount];
-    // Component four produces step $0020, making the fixed-point rounding boundary easy
-    // to see: seven calls compose to zero and the eighth composes to component one.
-    target[20] = 0x1084;
-    var cgram = new SnesCgram();
-    var fader = new CinematicPaletteFader(ToColors(target));
+    var target = new RgbColor(33, 33, 33);
+    var crossfade = new IntroCrossfade();
+    AssertTrue(crossfade.SceneShading.IsStandard, "every scene starts at full, so the scene pictures name no fade shade");
+    AssertThrows<InvalidOperationException>(() => crossfade.Advance(), "the opening cannot run a crossfade it has not started");
 
-    // $8B:B018 clears incoming range $28/$03. Because X is a byte offset, the first
-    // affected entry is color 20; the span names that color directly.
-    var color20 = new IntroPaletteSpan(20, 1);
-    fader.Clear(new IntroPaletteSpan(20, 3));
-    fader.ComposeInto(cgram);
-    AssertEqual(0x0000, cgram.Colors[20], "cinematic clear starts at the span's first color");
+    // The Mother Brain setup starts the flashback black while the narration shows at full.
+    crossfade = new IntroCrossfade(IntroCrossfadeScene.Narration, IntroCrossfadeScene.Flashback);
+    AssertEqual(0, crossfade.LevelOf(IntroCrossfadeScene.Flashback), "the incoming flashback starts black");
+    AssertEqual(IntroCrossfade.Levels, crossfade.LevelOf(IntroCrossfadeScene.Narration), "the outgoing narration starts at full");
+    AssertTrue(crossfade.SceneShading.Shades.SequenceEqual([IntroShades.Faded(IntroCrossfadeScene.Flashback, 0)]),
+        "the scene pictures name the incoming scene's level-zero shade and no other");
 
     // One retail step adds component four << 3 = $0020. Compose takes the high byte,
-    // so the first seven calls remain black and the eighth produces component one.
+    // so the first seven steps remain black and the eighth produces component one.
     for (int step = 0; step < 7; step++)
-        fader.FadeIn(color20);
-    fader.ComposeInto(cgram);
-    AssertEqual(0x0000, cgram.Colors[20], "8.8 cinematic fade preserves early rounding");
-    fader.FadeIn(color20);
-    fader.ComposeInto(cgram);
-    AssertEqual(0x0421, cgram.Colors[20], "eighth fade step reaches BGR component one");
+        StepOnce(crossfade);
+    AssertEqual(RgbColor.Black, Shown(crossfade), "8.8 cinematic fade preserves early rounding");
+    StepOnce(crossfade);
+    AssertEqual(new RgbColor(8, 8, 8), Shown(crossfade), "eighth fade step reaches component one");
+    AssertTrue(crossfade.SceneShading.Shades.SequenceEqual(
+            [IntroShades.Faded(IntroCrossfadeScene.Narration, IntroCrossfade.Levels - 8), IntroShades.Faded(IntroCrossfadeScene.Flashback, 8)]),
+        "the scene pictures name the shade of each moving scene's current level");
+    AssertEqual(IntroCrossfade.Levels, crossfade.LevelOf(IntroCrossfadeScene.Laboratory), "a scene the crossfade does not move shows at full");
 
-    for (int step = 8; step < 32; step++)
-        fader.FadeIn(color20);
-    fader.ComposeInto(cgram);
-    AssertEqual(0x1084, cgram.Colors[20], "32 fade-in calls reach exact target");
+    for (int step = 8; step < IntroCrossfade.Levels - 1; step++)
+        StepOnce(crossfade);
+    // The last step's four updates: the crossfade finishes on the third, which retires the actors it times, and ends on
+    // the fourth as its last step shows (#1980).
+    for (int update = 0; update < 2; update++)
+        AssertTrue(crossfade.Advance() is { Finishing: false, Ended: false }, "the last step's first updates neither finish nor end the crossfade");
+    AssertTrue(crossfade.Advance() is { Finishing: true, Ended: false, From: IntroCrossfadeScene.Narration, To: IntroCrossfadeScene.Flashback },
+        "the crossfade finishes on the update before its last");
+    AssertEqual(IntroCrossfade.Levels - 1, crossfade.LevelOf(IntroCrossfadeScene.Flashback), "the finishing update shows the crossfade's last step still to come");
+    AssertTrue(crossfade.Advance() is { Finishing: false, Ended: true }, "the crossfade ends on its last update");
+    AssertEqual(IntroCrossfade.Levels, crossfade.LevelOf(IntroCrossfadeScene.Flashback), "32 steps reach the flashback's installed colours");
+    AssertTrue(crossfade.SceneShading.Shades.SequenceEqual([IntroShades.Faded(IntroCrossfadeScene.Narration, 0)]),
+        "32 steps leave only the narration's black shade");
+    AssertThrows<InvalidOperationException>(() => crossfade.Advance(), "a crossfade runs no update past its last");
 
-    for (int step = 0; step < 32; step++)
-        fader.FadeOut(color20);
-    fader.ComposeInto(cgram);
-    AssertEqual(0x0000, cgram.Colors[20], "32 fade-out calls reach exact black");
+    // The page-two setup crossfades back: the narration starts black and the flashback at full.
+    crossfade = new IntroCrossfade(IntroCrossfadeScene.Flashback, IntroCrossfadeScene.Narration);
+    for (int step = 0; step < IntroCrossfade.Levels; step++)
+        StepOnce(crossfade);
+    AssertEqual(0, crossfade.LevelOf(IntroCrossfadeScene.Flashback), "32 steps fade the flashback to black");
+    AssertEqual(IntroCrossfade.Levels, crossfade.LevelOf(IntroCrossfadeScene.Narration), "32 steps restore the narration");
+    AssertThrows<ArgumentException>(() => _ = new IntroCrossfade(IntroCrossfadeScene.Laboratory, IntroCrossfadeScene.Laboratory),
+        "a scene cannot crossfade into itself");
+
+    RgbColor Shown(IntroCrossfade shown) =>
+        new ColourLevel(new FadeLevel(shown.LevelOf(IntroCrossfadeScene.Flashback), IntroCrossfade.Levels)).Apply(target, global::SuperMetroid.Core.Assets.ColourBlendOracle.Instance);
+
+    // A crossfade takes a step every fourth update, counted down to its last.
+    static void StepOnce(IntroCrossfade running)
+    {
+        for (int update = 0; update < IntroCinematicDefinitionsCrossfadeConstants.StepFrames; update++)
+            _ = running.Advance();
+    }
 }
 
 /// <summary>Checks the Mother Brain flashback's typed demo program: held and new input edges, record timing and its end routine.</summary>
@@ -596,16 +477,17 @@ internal static void VerifyDemoInputObject()
     var demo = new DemoInputState();
     demo.Clear();
     demo.Enable();
-    demo.Load(IntroDemoInputObjectDefinitions.IntroMotherBrainFlashback);
+    demo.Load(DemoInputRecordingId.IntroMotherBrainFlashback);
 
-    // The first six records at $91:8694. The two one-frame X edges are separated by held-X
-    // records; normal projectile cooldown/motion code, not this program, decides each shot.
-    int[] boundaries = [90, 1, 40, 1, 29, 70];
-    SnesButton[] held =
-        [0, SnesButton.X, SnesButton.X, SnesButton.X,
-            SnesButton.X, 0];
-    SnesButton[] newlyPressed =
-        [0, SnesButton.X, 0, SnesButton.X, 0, 0];
+    // The first seven records at $91:8694, the last two one run of nothing held played as one input (#2557). The two
+    // one-frame X edges are separated by held-X records; normal projectile cooldown/motion code, not this program, decides
+    // each shot.
+    int[] boundaries = [90, 1, 40, 1, 29, 90];
+    GameplayAction[] held =
+        [0, GameplayAction.Shoot, GameplayAction.Shoot, GameplayAction.Shoot,
+            GameplayAction.Shoot, 0];
+    GameplayAction[] newlyPressed =
+        [0, GameplayAction.Shoot, 0, GameplayAction.Shoot, 0, 0];
     int elapsed = 0, ends = 0;
     void EndRoutine(DemoInputCue cue)
     {
@@ -617,7 +499,7 @@ internal static void VerifyDemoInputObject()
     {
         for (int frame = 0; frame < boundaries[record]; frame++)
         {
-            demo.Step(DemoInputState.RunReturnOnlyPreInstruction, EndRoutine);
+            demo.Step(EndRoutine);
             AssertEqual(held[record], demo.Held, $"demo record {record} held frame {frame}");
             AssertEqual(newlyPressed[record], demo.NewlyPressed,
                 $"demo record {record} new frame {frame}");
@@ -625,36 +507,33 @@ internal static void VerifyDemoInputObject()
         }
     }
 
-    AssertEqual(231, elapsed, "old Mother Brain demo-input duration");
-    AssertEqual(DemoInputRomDataIntroMotherBrain.NextRecord, DemoInputNativeListAddresses.Address(demo.Cursor),
+    AssertEqual(251, elapsed, "old Mother Brain demo-input duration");
+    AssertEqual(DemoInputRomDataIntroMotherBrain.NextRecord, DemoInputNativeListAddresses.Address(demo.Position),
         "old Mother Brain next record pointer");
-    // Loading a record and publishing its first visible frame happen in the same handler
-    // call. Consequently the last of its 70 visible frames leaves timer one; the following
-    // call decrements to zero and fetches the next record.
-    AssertEqual(1, demo.InstructionTimer.RawValue, "final visible record frame retains timer one");
+    // Loading a record and publishing its first visible frame happen in the same handler call, so each record holds
+    // exactly its frames above and the next call fetches the next record.
 
     // $8739 disables the object and returns into the shared delete in the same handler call.
     for (int frame = 0; frame < 1024 && demo.IsActive; frame++)
-        demo.Step(DemoInputState.RunReturnOnlyPreInstruction, EndRoutine);
+        demo.Step(EndRoutine);
     AssertEqual(1, ends, "flashback demo end routine runs once");
     AssertEqual(false, demo.Enabled, "demo end routine disables the object");
     AssertEqual(false, demo.IsActive, "demo end routine continues into delete");
-    AssertEqual(SnesButton.None, demo.Held, "demo delete clears held input");
-    AssertEqual(SnesButton.None, demo.NewlyPressed, "demo delete clears new input");
+    AssertEqual(GameplayAction.None, demo.Held, "demo delete clears held input");
+    AssertEqual(GameplayAction.None, demo.NewlyPressed, "demo delete clears new input");
 
     Console.WriteLine("  Demo input: records, edges, end routine and deletion agree.");
 }
 
 /// <summary>Reads a fixture instruction from bank $91 through the cartridge import boundary.</summary>
-[CpuBusBoundary("exact bus test: retail and constructed cartridge oracle for bank-$91 demo-input object and instruction words")]
 internal static ushort ReadDemoFixtureWord(ISnesAddressSpace bus, ushort pointer) =>
-    CartridgeImportSource.Require(bus).ReadCartridgeWordFixedBank(DemoInputRomData.BankBase | pointer);
+    bus.ReadCartridgeWordFixedBank(DemoInputRomData.BankBase | pointer);
 /// <summary>Writes a little-endian fixture word at a mapped SNES ROM address.</summary>
 internal static void WriteRomWord(byte[] rom, int snesAddress, ushort value)
 {
     int offset = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace.ToRomOffset(snesAddress);
     rom[offset] = unchecked((byte)value);
-    rom[offset + 1] = SnesLittleEndian.HighByte(value);
+    rom[offset + 1] = LittleEndianBytes.HighByte(value);
 }
 
 

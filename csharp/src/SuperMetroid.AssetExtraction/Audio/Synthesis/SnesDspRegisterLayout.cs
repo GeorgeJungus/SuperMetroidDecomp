@@ -1,3 +1,5 @@
+using SuperMetroid.Core;
+
 namespace SuperMetroid.AssetExtraction.Audio.Synthesis;
 
 /// <summary>
@@ -5,7 +7,7 @@ namespace SuperMetroid.AssetExtraction.Audio.Synthesis;
 /// These values describe the chip's public register layout; mixer code should name the
 /// register it is handling instead of scattering raw addresses through control flow.
 /// </summary>
-[DspRegisterAccess]
+[EncodingOwner("S-DSP register file addresses and field masks")]
 internal static class SnesDspRegisterLayout
 {
     /// <summary>The S-DSP exposes 128 byte-addressed registers.</summary>
@@ -21,28 +23,77 @@ internal static class SnesDspRegisterLayout
     internal static class Voice
     {
         /// <summary>Attack, decay, and ADSR enable bits within each voice block.</summary>
-        internal const int Adsr1 = (int)DspVoiceRegister.Adsr1;
+        internal const int Adsr1 = 0x05;
         /// <summary>Sustain level and rate bits within each voice block.</summary>
-        internal const int Adsr2 = (int)DspVoiceRegister.Adsr2;
+        internal const int Adsr2 = 0x06;
         /// <summary>DSP-published current envelope byte.</summary>
-        internal const int EnvelopeOutput = (int)DspVoiceRegister.EnvelopeOutput;
+        internal const int EnvelopeOutput = 0x08;
         /// <summary>DSP-published current sample byte.</summary>
-        internal const int SampleOutput = (int)DspVoiceRegister.SampleOutput;
+        internal const int SampleOutput = 0x09;
     }
 
-    /// <summary>The voice register an address names, or null for offsets $A-$F (global registers).</summary>
-    internal static DspVoiceRegister? VoiceRegisterAt(byte address)
+    /// <summary>
+    /// Each voice register's offset within a voice's sixteen-register block (#2567), written out as the global registers'
+    /// addresses are, so the register's identity carries no offset.
+    /// </summary>
+    private static readonly Dictionary<DspVoiceRegister, int> voiceRegisterOffsets = new()
     {
-        int offset = address & VoiceRegisterMask;
-        return offset <= Voice.SampleOutput ? (DspVoiceRegister)offset : null;
-    }
+        [DspVoiceRegister.VolumeLeft] = 0x00,
+        [DspVoiceRegister.VolumeRight] = 0x01,
+        [DspVoiceRegister.PitchLow] = 0x02,
+        [DspVoiceRegister.PitchHigh] = 0x03,
+        [DspVoiceRegister.SourceNumber] = 0x04,
+        [DspVoiceRegister.Adsr1] = Voice.Adsr1,
+        [DspVoiceRegister.Adsr2] = Voice.Adsr2,
+        [DspVoiceRegister.Gain] = 0x07,
+        [DspVoiceRegister.EnvelopeOutput] = Voice.EnvelopeOutput,
+        [DspVoiceRegister.SampleOutput] = Voice.SampleOutput,
+    };
+
+    /// <summary>Each offset within a voice block that selects a voice register, by offset.</summary>
+    private static readonly Dictionary<int, DspVoiceRegister> voiceRegistersByOffset =
+        voiceRegisterOffsets.ToDictionary(pair => pair.Value, pair => pair.Key);
+
+    /// <summary>The offset of <paramref name="register"/> within a voice's block.</summary>
+    internal static int OffsetOf(DspVoiceRegister register) => voiceRegisterOffsets[register];
+
+    /// <summary>The voice register an address names, or null for offsets $A-$F (global registers).</summary>
+    internal static DspVoiceRegister? VoiceRegisterAt(int address) =>
+        voiceRegistersByOffset.TryGetValue(address & VoiceRegisterMask, out DspVoiceRegister register) ? register : null;
 
     /// <summary>FIR coefficient C0; coefficient i is at this offset in voice block i.</summary>
     internal const byte FirstFirCoefficient = 0x0f;
 
+    /// <summary>Each named global register's address in the register file.</summary>
+    private static readonly Dictionary<DspGlobalRegister, int> globalRegisterAddresses = new()
+    {
+        [DspGlobalRegister.MasterVolumeLeft] = 0x0c,
+        [DspGlobalRegister.MasterVolumeRight] = 0x1c,
+        [DspGlobalRegister.EchoVolumeLeft] = 0x2c,
+        [DspGlobalRegister.EchoVolumeRight] = 0x3c,
+        [DspGlobalRegister.KeyOn] = 0x4c,
+        [DspGlobalRegister.KeyOff] = 0x5c,
+        [DspGlobalRegister.Flags] = 0x6c,
+        [DspGlobalRegister.EndFlags] = 0x7c,
+        [DspGlobalRegister.EchoFeedback] = 0x0d,
+        [DspGlobalRegister.PitchModulation] = 0x2d,
+        [DspGlobalRegister.NoiseEnable] = 0x3d,
+        [DspGlobalRegister.EchoEnable] = 0x4d,
+        [DspGlobalRegister.SourceDirectory] = 0x5d,
+        [DspGlobalRegister.EchoBufferAddress] = 0x6d,
+        [DspGlobalRegister.EchoDelay] = 0x7d,
+    };
+
+    /// <summary>Each address that selects a named global register, by address.</summary>
+    private static readonly Dictionary<int, DspGlobalRegister> globalRegistersByAddress =
+        globalRegisterAddresses.ToDictionary(pair => pair.Value, pair => pair.Key);
+
+    /// <summary>The register-file address of <paramref name="register"/>.</summary>
+    internal static int AddressOf(DspGlobalRegister register) => globalRegisterAddresses[register];
+
     /// <summary>The named global register an address selects, or null for FIR coefficients and unused addresses.</summary>
-    internal static DspGlobalRegister? GlobalRegisterAt(byte address) =>
-        Enum.IsDefined((DspGlobalRegister)address) ? (DspGlobalRegister)address : null;
+    internal static DspGlobalRegister? GlobalRegisterAt(int address) =>
+        globalRegistersByAddress.TryGetValue(address, out DspGlobalRegister register) ? register : null;
 
     /// <summary>Bit masks and shifts for pitch, envelopes, gain, DSP flags, and echo delay.</summary>
     internal static class Fields

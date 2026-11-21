@@ -1,10 +1,9 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.WreckedShip;
-using SuperMetroid.Core.Enemies.WreckedShip.Artwork;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies.WreckedShip;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -15,16 +14,15 @@ internal static class WreckedShipGhostBehaviorVerification
     /// <summary>The real initializer starts the floating loop, which shows its three poses sixteen updates apiece.</summary>
     internal static void VerifyWreckedShipGhostBehavior()
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
-        enemies.Presentation.BindCgram(new SnesCgram());
-        RoomEnemySlot ghost = enemies.SlotTable.Slots[0];
-        ghost.Bind(EnemyDefinitionId.Coven, ghost.Definition);
-        ghost.Bind(ghost.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = WreckedShipGhostFrameToolingDefinitions.Bank });
-        enemies.WreckedShipGhostBehavior.InitializeWreckedShipGhost(ghost);
-        AssertEqual(AnimationProgramCursor<WreckedShipGhostProgram>.Start(WreckedShipGhostProgram.Floating),
-            (enemies.SlotTable.Slots[0].EntityState<WreckedShipGhostEntity, WreckedShipGhostEnemyState>() ?? throw new InvalidOperationException("The ghost has no state.")).Program,
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        RoomEnemyPlace ghost = enemies.Places.InUpdateOrder[0];
+        ghost.Bind(EnemyDefinitionId.Coven, ghost.KeptDefinition);
+        ghost.Bind(ghost.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
+        WreckedShipGhostBehavior.InitializeWreckedShipGhost(ghost);
+        AssertEqual(new AnimationPlayback<WreckedShipGhostSegment>(WreckedShipGhostAnimations.StartingWith(WreckedShipGhostSegment.Floating), AnimationPlace.StartOfAnimation),
+            (enemies.Places.InUpdateOrder[0].EntityState<WreckedShipGhostEntity, WreckedShipGhostEnemyState>() ?? throw new InvalidOperationException("The ghost has no state.")).Playback,
             "real Wrecked Ship ghost initializer starts the floating loop");
-        ushort[] loop = WreckedShipGhostAnimations.Spritemaps(WreckedShipGhostProgram.Floating).ToArray();
+        ushort[] loop = WreckedShipGhostAnimationsTooling.Spritemaps(WreckedShipGhostSegment.Floating).ToArray();
         AssertEqual(EnemyInstructionRunner.ExpectedFrames([.. loop, loop[0]], [16, 16, 16, 16]),
             EnemyInstructionRunner.ShownFrames(ghost, 49), "Wrecked Ship ghost floating loop and its goto");
         Console.WriteLine("  Wrecked Ship ghost behavior: the initializer starts and runs the floating loop.");
@@ -34,7 +32,7 @@ internal static class WreckedShipGhostBehaviorVerification
     [VerificationCommand("--wrecked-ship-ghost-instruction-mechanics")]
     internal static int WreckedShipGhostInstructionMechanicsCommand()
     {
-        SuperMetroidAddressSpace rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
+        CartridgeImportAddressSpace rom = CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         Suite(nameof(VerifyWreckedShipGhostBehavior), () => VerifyWreckedShipGhostBehavior());
         Suite(nameof(WreckedShipGhostAnimationsVerification.VerifyWreckedShipGhostAnimations),
             () => WreckedShipGhostAnimationsVerification.VerifyWreckedShipGhostAnimations(rom));

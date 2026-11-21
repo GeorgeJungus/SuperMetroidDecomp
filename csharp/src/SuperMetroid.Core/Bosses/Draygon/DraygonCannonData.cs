@@ -1,20 +1,29 @@
-using SuperMetroid.Core.Rooms.Plms;
+using System.Collections.Immutable;
+using SuperMetroid.Core.Rooms.RoomObjects;
 
 namespace SuperMetroid.Core.Bosses.Draygon;
 
 /// <summary>
-/// Draygon's cannon-control words and matching projectile origins. Bank $84 writes these
-/// words when a wall cannon is destroyed; bank $A5 reads the same words before firing.
+/// Draygon's wall cannons that the wall-turret firing can fire from, and where each launches its shot.
 /// </summary>
 public static class DraygonCannonData
 {
-    /// <summary>$A5:87AA HandleFiringWallTurret selects four roles; $A5:87E4..87F3 holds their wall muzzle coordinates.</summary>
-    internal static DraygonCannonTarget FiringTarget(DraygonFiringCannon cannon) => cannon switch
-    {
-        DraygonFiringCannon.LowerLeft => new(DraygonCannonControlWord.LowerLeft, new(52, 303)),
-        DraygonFiringCannon.UpperRight => new(DraygonCannonControlWord.UpperRight, new(460, 257)),
-        DraygonFiringCannon.LowerRight => new(DraygonCannonControlWord.LowerRight, new(460, 350)),
-        DraygonFiringCannon.UnusedBottom => new(DraygonCannonControlWord.UnusedBottom, new(444, 392)),
-        _ => throw new InvalidOperationException($"Undefined {nameof(DraygonFiringCannon)} {(int)cannon}."),
-    };
+    /// <summary>
+    /// The cannon a wall-turret firing fires from, one for each value of
+    /// <see cref="DraygonRandomDefinitions.TurretChoice"/> in turn. One choice in four holds fire (#1686): that firing
+    /// passes with no shot, after its random draw.
+    /// </summary>
+    internal static readonly WeightedRandomChoice<DraygonTurretTurn> FiringCannon = WeightedRandomChoice<DraygonTurretTurn>.InTurn(
+        DraygonRandomDefinitions.TurretChoice,
+        new DraygonTurretTurn.FiresFrom(DraygonWallCannon.LowerLeft), new DraygonTurretTurn.FiresFrom(DraygonWallCannon.UpperRight),
+        new DraygonTurretTurn.FiresFrom(DraygonWallCannon.LowerRight), DraygonTurretTurn.HoldsFire);
+
+    /// <summary>The wall muzzle each cannon the wall-turret firing fires from launches its shot at.</summary>
+    internal static readonly ImmutableDictionary<DraygonWallCannon, Position16<RoomPixels>> FiringOrigins =
+        new Dictionary<DraygonWallCannon, Position16<RoomPixels>>
+        {
+            [DraygonWallCannon.LowerLeft] = new(52, 303),
+            [DraygonWallCannon.UpperRight] = new(460, 257),
+            [DraygonWallCannon.LowerRight] = new(460, 350),
+        }.ToImmutableDictionary();
 }

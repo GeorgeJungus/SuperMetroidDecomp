@@ -1,107 +1,109 @@
-using SuperMetroid.Core.Programs;
-using K = SuperMetroid.Core.Rooms.Plms.DownwardGateProjectileCueKind;
-using P = SuperMetroid.Core.Rooms.Plms.DownwardGateProjectileProgram;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Animation;
+using K = SuperMetroid.Core.Rooms.RoomObjects.DownwardGateProjectileCueKind;
+using P = SuperMetroid.Core.Rooms.RoomObjects.DownwardGateProjectileSegment;
+using SuperMetroid.Core.Rooms.RoomObjects;
 
 namespace SuperMetroid.Core.Enemies.Projectiles;
 
 /// <summary>
-/// The downward shot gate's moving and closed programs (#641), in place of their bank-$86 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="DownwardGateProjectileFrame"/> pose and each command becomes a <see cref="DownwardGateProjectileCue"/> with its typed operands.
+/// The downward shot gate's moving and closed animations (#641). Each
+/// frame shows a <see cref="EnemyProjectileFrameId"/> and each cue is a <see cref="DownwardGateProjectileCue"/> with the values it acts on.
 /// </summary>
 internal static class DownwardGateProjectileAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<DownwardGateProjectileProgram, DownwardGateProjectileFrame, DownwardGateProjectileCue> Programs { get; } = new(
-        new Dictionary<DownwardGateProjectileProgram, AnimationProgramStep<DownwardGateProjectileProgram, DownwardGateProjectileFrame, DownwardGateProjectileCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<DownwardGateProjectileSegment, EnemyProjectileFrameId, DownwardGateProjectileCue> Segments { get; } = new(
+        new Dictionary<DownwardGateProjectileSegment, AnimationBeat<EnemyProjectileFrameId, DownwardGateProjectileCue>[]>
     {
         [P.Moving] =
         [
-            Cue(new DownwardGateProjectileCue.SetYVelocity(YVelocity: SnesSignedEightEight.FromSignedRaw(256))),
-            Cue(new DownwardGateProjectileCue.SetPreInstruction(PreInstruction: EnemyProjectilePreInstruction.DownwardGateMovementPreInstruction)),
-            Show(0, 1),
-            Hold,
+            Cue(new DownwardGateProjectileCue.SetYVelocity(YVelocity: SignedEightEight.FromPixels(1))),
+            Cue(new DownwardGateProjectileCue.Signal(K.StartSliding)),
+            Hold(EnemyProjectileFrameId.DownwardGateOneBlockTall),
         ],
-        [P.MovingStep2] =
+        [P.MovedOneBlock] =
         [
-            Show(1, 1),
-            Hold,
+            Hold(EnemyProjectileFrameId.DownwardGateTwoBlocksTall),
         ],
-        [P.MovingStep3] =
+        [P.MovedTwoBlocks] =
         [
-            Show(2, 1),
-            Hold,
+            Hold(EnemyProjectileFrameId.DownwardGateThreeBlocksTall),
         ],
-        [P.MovingStep4] =
+        [P.MovedThreeBlocks] =
         [
-            Show(3, 1),
-            Hold,
+            Hold(EnemyProjectileFrameId.DownwardGateFourBlocksTall),
         ],
-        [P.MovingStep5] =
+        [P.Stopping] =
         [
-            Cue(new DownwardGateProjectileCue.Command(K.ClearPreInstruction)),
-            FallInto(P.Closed),
+            Cue(new DownwardGateProjectileCue.Signal(K.StopSliding)),
         ],
         [P.Closed] =
         [
-            Cue(new DownwardGateProjectileCue.SetYVelocity(YVelocity: SnesSignedEightEight.FromSignedRaw(-256))),
-            Show(4, 1),
-            Hold,
+            Cue(new DownwardGateProjectileCue.SetYVelocity(YVelocity: -SignedEightEight.FromPixels(1))),
+            Hold(EnemyProjectileFrameId.DownwardGateFourBlocksTall),
         ],
-        [P.ClosedStep2] =
+        [P.Rising] =
         [
-            Cue(new DownwardGateProjectileCue.SetPreInstruction(PreInstruction: EnemyProjectilePreInstruction.DownwardGateMovementPreInstruction)),
-            Show(5, 1),
-            Hold,
+            Cue(new DownwardGateProjectileCue.Signal(K.StartSliding)),
+            Hold(EnemyProjectileFrameId.DownwardGateFourBlocksTall),
         ],
-        [P.ClosedStep3] =
+        [P.RisenOneBlock] =
         [
-            Show(6, 1),
-            Hold,
+            Hold(EnemyProjectileFrameId.DownwardGateThreeBlocksTall),
         ],
-        [P.ClosedStep4] =
+        [P.RisenTwoBlocks] =
         [
-            Show(7, 1),
-            Hold,
+            Hold(EnemyProjectileFrameId.DownwardGateTwoBlocksTall),
         ],
-        [P.ClosedStep5] =
+        [P.RisenThreeBlocks] =
         [
-            Show(8, 1),
-            Hold,
+            Hold(EnemyProjectileFrameId.DownwardGateOneBlockTall),
         ],
-        [P.ClosedStep6] =
+        [P.Vanishing] =
         [
-            Cue(new DownwardGateProjectileCue.Command(K.Delete)),
-            Hold,
+            Cue(new DownwardGateProjectileCue.Signal(K.Delete)),
         ],
     });
 
-    /// <summary>
-    /// The program each sleeping program resumes with when its owner steps the native list past the sleep, keyed by
-    /// the program that slept.
-    /// </summary>
-    internal static IReadOnlyDictionary<DownwardGateProjectileProgram, DownwardGateProjectileProgram> Resumption { get; } = new Dictionary<DownwardGateProjectileProgram, DownwardGateProjectileProgram>
+    /// <summary>The animation each place of the gate's travel starts; the stopping gate shows itself closed as it stops.</summary>
+    internal static IReadOnlyDictionary<DownwardGateProjectileSegment, Animation<DownwardGateProjectileSegment>> StartingAt { get; } = Segments.StartsEnding(new Dictionary<DownwardGateProjectileSegment, Animation<DownwardGateProjectileSegment>>
     {
-        [P.Moving] = P.MovingStep2,
-        [P.MovingStep2] = P.MovingStep3,
-        [P.MovingStep3] = P.MovingStep4,
-        [P.MovingStep4] = P.MovingStep5,
-        [P.Closed] = P.ClosedStep2,
-        [P.ClosedStep2] = P.ClosedStep3,
-        [P.ClosedStep3] = P.ClosedStep4,
-        [P.ClosedStep4] = P.ClosedStep5,
-        [P.ClosedStep5] = P.ClosedStep6,
-    };
+        [P.Stopping] = new([Segments.Whole(P.Stopping), Segments.Whole(P.Closed)], AnimationEnd.Holds),
+    }, AnimationEnd.Holds,
+        P.Moving, P.MovedOneBlock, P.MovedTwoBlocks, P.MovedThreeBlocks, P.Closed, P.Rising, P.RisenOneBlock,
+        P.RisenTwoBlocks, P.RisenThreeBlocks, P.Vanishing);
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<DownwardGateProjectileProgram, DownwardGateProjectileFrame, DownwardGateProjectileCue> Show(int pose, int duration) => AnimationProgramStep<DownwardGateProjectileProgram, DownwardGateProjectileFrame, DownwardGateProjectileCue>.Show(new(pose), duration);
+    /// <summary>
+    /// The gate's travel, each stage named by the animation that starts it, and the stage each takes the gate on to
+    /// (#2284): the moving gate slides down three blocks and stops closed; once woken, the closed gate rises three blocks
+    /// and vanishes. Each block the gate passes, and the wake, takes it on to the next stage; the vanishing gate has none.
+    /// </summary>
+    internal static IReadOnlyDictionary<DownwardGateProjectileSegment, DownwardGateProjectileSegment> NextStage { get; } =
+        new Dictionary<DownwardGateProjectileSegment, DownwardGateProjectileSegment>
+        {
+            [P.Moving] = P.MovedOneBlock,
+            [P.MovedOneBlock] = P.MovedTwoBlocks,
+            [P.MovedTwoBlocks] = P.MovedThreeBlocks,
+            [P.MovedThreeBlocks] = P.Stopping,
+            [P.Stopping] = P.Rising,
+            [P.Rising] = P.RisenOneBlock,
+            [P.RisenOneBlock] = P.RisenTwoBlocks,
+            [P.RisenTwoBlocks] = P.RisenThreeBlocks,
+            [P.RisenThreeBlocks] = P.Vanishing,
+        };
+
+    /// <summary>The stage a moving gate starts at, sliding down.</summary>
+    internal const DownwardGateProjectileSegment SlidingDownStage = P.Moving;
+
+    /// <summary>
+    /// The stage a gate stands at closed: where a moving gate stops, and where a gate spawned closed starts, showing itself
+    /// closed.
+    /// </summary>
+    internal const DownwardGateProjectileSegment ClosedStage = P.Stopping;
+
+    /// <summary>Shows <paramref name="frame"/> for good (#2276): a still picture rests on it until its owner plays another.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, DownwardGateProjectileCue> Hold(EnemyProjectileFrameId frame) => new AnimationBeat<EnemyProjectileFrameId, DownwardGateProjectileCue>.HeldFrame(frame);
 
     /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<DownwardGateProjectileProgram, DownwardGateProjectileFrame, DownwardGateProjectileCue> Cue(DownwardGateProjectileCue cue) => AnimationProgramStep<DownwardGateProjectileProgram, DownwardGateProjectileFrame, DownwardGateProjectileCue>.Publish(cue);
-
-    /// <summary>Runs on into <paramref name="program"/>, authored next.</summary>
-    private static AnimationProgramStep<DownwardGateProjectileProgram, DownwardGateProjectileFrame, DownwardGateProjectileCue> FallInto(DownwardGateProjectileProgram program) => AnimationProgramStep<DownwardGateProjectileProgram, DownwardGateProjectileFrame, DownwardGateProjectileCue>.FallInto(program);
-
-    /// <summary>Holds the last frame, as the native sleep does.</summary>
-    private static AnimationProgramStep<DownwardGateProjectileProgram, DownwardGateProjectileFrame, DownwardGateProjectileCue> Hold => AnimationProgramStep<DownwardGateProjectileProgram, DownwardGateProjectileFrame, DownwardGateProjectileCue>.Hold;
+    private static AnimationBeat<EnemyProjectileFrameId, DownwardGateProjectileCue> Cue(DownwardGateProjectileCue cue) => new AnimationBeat<EnemyProjectileFrameId, DownwardGateProjectileCue>.Event(cue);
 }

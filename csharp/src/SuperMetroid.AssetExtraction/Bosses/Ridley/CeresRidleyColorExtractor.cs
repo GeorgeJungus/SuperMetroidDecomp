@@ -1,14 +1,15 @@
-using SuperMetroid.Core;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Bosses.Ridley.Artwork;
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.Core.Bosses.Ridley;
+using SuperMetroid.Core;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.Core.Areas.Ceres;
+using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.Bosses.Ridley.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Bosses.Ridley;
 
 /// <summary>Exports bounded Ceres Ridley color tables without exposing AI or fade timing.</summary>
-[CpuBusBoundary("codec: ROM Ceres Ridley color tables → CeresRidleyColorCatalog")]
 public static class CeresRidleyColorExtractor
 {
     /// <summary>Reads the bounded Ceres Ridley start, eye/body fade, health, alarm, retreat, and Baby color tables and serializes them as RGB5 rows.</summary>
@@ -17,30 +18,30 @@ public static class CeresRidleyColorExtractor
     public static byte[] Extract(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        return CeresRidleyColorCatalog.Write(new CeresRidleyColorDocument
+        return CeresRidleyColorFile.Write(new CeresRidleyColorDocument
         {
-            Version = (int)CeresRidleyColorVersion.Current,
-            Start = ReadColors(CeresRidleyPaletteRomData.StartColors,
-                CeresRidleyPaletteRomData.StartColorCount),
-            EyeFade = ReadRows(CeresRidleyPaletteRomData.EyeFadeColors,
-                CeresRidleyPaletteRomData.EyeFadeRowCount,
-                CeresRidleyPaletteRomData.EyeFadeColorCount),
-            BodyFade = ReadRows(CeresRidleyPaletteRomData.BodyFadeColors,
-                CeresRidleyPaletteRomData.BodyFadeRowCount,
-                CeresRidleyPaletteRomData.BodyFadeColorCount),
-            Health = ReadRows(CeresRidleyPaletteRomData.HealthColors,
-                CeresRidleyPaletteRomData.HealthRowCount,
-                CeresRidleyPaletteRomData.HealthColorCount),
-            Alarm = ReadRows(CeresRidleyPaletteRomData.AlarmColors,
-                CeresRidleyPaletteRomData.AlarmRowCount,
-                CeresRidleyPaletteRomData.AlarmColorCount),
-            RetreatBg = ReadColors(CeresRidleyPaletteRomData.RetreatBgColors,
-                CeresRidleyPaletteRomData.RetreatBgColorCount),
-            RetreatShared = ReadColors(CeresRidleyPaletteRomData.RetreatSharedColors,
-                CeresRidleyPaletteRomData.RetreatSharedColorCount),
-            Baby = ReadRows(CeresRidleyPaletteRomData.BabyColors,
-                CeresRidleyPaletteRomData.BabyRowCount,
-                CeresRidleyPaletteRomData.BabyColorCount),
+            Version = CeresRidleyColorFormat.Version,
+            Start = ReadColors(RidleySourceDefinitions.Ceres.StartColors,
+                CeresRidleyColorFormat.StartColorCount),
+            EyeFade = ReadRows(EnemySourceDefinitions.CeresRidleyEyeFadeRows,
+                CeresRidleyColorFormat.EyeFadeShadeCount,
+                CeresRidleyColorFormat.EyeFadeColorCount),
+            BodyFade = ReadRows(RidleySourceDefinitions.Ceres.BodyFadeColors,
+                RidleyShadeDefinitions.BodyFadeShadeCount,
+                CeresRidleyColorFormat.BodyFadeColorCount),
+            Health = Rgb5Rows.KeyedInTableOrder(RidleySourceDefinitions.Ceres.HealthTableOrder, band => band.Key,
+                row => ReadColors(RidleySourceDefinitions.Ceres.HealthColors + row * CeresRidleyColorFormat.HealthColorCount * sizeof(ushort),
+                    CeresRidleyColorFormat.HealthColorCount)),
+            Alarm = ReadRows(RidleySourceDefinitions.Ceres.AlarmColors,
+                CeresRidleyColorFormat.AlarmStepCount,
+                CeresRidleyColorFormat.AlarmColorCount),
+            RetreatBg = ReadColors(RidleySourceDefinitions.Ceres.RetreatBgColors,
+                CeresRidleyColorFormat.RetreatBgColorCount),
+            RetreatShared = ReadColors(RidleySourceDefinitions.Ceres.RetreatSharedColors,
+                CeresRidleyColorFormat.RetreatSharedColorCount),
+            BabyShades = CeresBabyCartridgeShades.FromSteps(ReadRows(RidleySourceDefinitions.Ceres.BabyColors,
+                CeresBabyCartridgeShades.BabyShadeCount,
+                CeresRidleyColorFormat.BabyColorCount)),
         });
 
         PaletteRgb5[][] ReadRows(int source, int rows, int colorsPerRow)
@@ -54,17 +55,12 @@ public static class CeresRidleyColorExtractor
 
         PaletteRgb5[] ReadColors(int source, int count)
         {
-            byte[] bytes = RomDataReader.ReadFixedBank(CartridgeImportSource.Require(bus), source, count * sizeof(ushort));
+            byte[] bytes = RomDataReader.ReadFixedBank(bus, source, count * sizeof(ushort));
             var result = new PaletteRgb5[count];
             for (int color = 0; color < count; color++)
             {
-                ushort word = SnesLittleEndian.Word(bytes[color * 2], bytes[color * 2 + 1]);
-                result[color] = new PaletteRgb5
-                {
-                    Red = word & 31,
-                    Green = word >> 5 & 31,
-                    Blue = word >> 10 & 31,
-                };
+                int word = LittleEndianBytes.Word(bytes[color * 2], bytes[color * 2 + 1]);
+                result[color] = PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(word));
             }
             return result;
         }

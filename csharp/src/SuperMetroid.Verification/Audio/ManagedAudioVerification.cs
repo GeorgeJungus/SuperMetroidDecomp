@@ -1,9 +1,9 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Audio;
+using SuperMetroid.AssetExtraction.Cartridge;
 using System.Runtime.InteropServices;
 using static SuperMetroid.Verification.Audio.AudioBankTransitionVerification;
 using static SuperMetroid.Verification.Audio.AudioInstrumentsVerification;
 using static SuperMetroid.Verification.Audio.AudioMusicProgramsVerification;
-using static SuperMetroid.Verification.Audio.AudioOverridesVerification;
 using static SuperMetroid.Verification.Audio.AudioSoundProgramsVerification;
 using static SuperMetroid.Verification.Audio.BrrLoopExtractionVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
@@ -26,22 +26,19 @@ internal static class ManagedAudioVerification
         Suite(nameof(VerifyReleasedVoiceBankSwitch), () => VerifyReleasedVoiceBankSwitch());
         Suite(nameof(VerifyManagedDspPlaysAndCancelsHighDefinitionReplacement), () => VerifyManagedDspPlaysAndCancelsHighDefinitionReplacement());
         Suite(nameof(VerifyManagedDspRejectsInvalidBoundaries), () => VerifyManagedDspRejectsInvalidBoundaries());
-        Suite(nameof(VerifyLinearStereoResampler), () => VerifyLinearStereoResampler());
         Suite(nameof(VerifyStereoPcmContinuityMeter), () => VerifyStereoPcmContinuityMeter());
         Suite(nameof(VerifyManagedSpcUsesAddressedFirCoefficients), () => VerifyManagedSpcUsesAddressedFirCoefficients());
         Suite(nameof(VerifyManagedSpcSoundOwnershipPreservesPhase), () => VerifyManagedSpcSoundOwnershipPreservesPhase());
         Suite(nameof(VerifyBrrLoopExtractionRetainsPredictorHistory), () => VerifyBrrLoopExtractionRetainsPredictorHistory());
-        Suite(nameof(VerifyEditableAudioInstruments), () => VerifyEditableAudioInstruments());
-        Suite(nameof(VerifyPersistentAudioOverrides), () => VerifyPersistentAudioOverrides());
-        Suite(nameof(VerifyEditableSoundEffectPrograms), () => VerifyEditableSoundEffectPrograms());
-        Suite(nameof(VerifyEditableMusicPrograms), () => VerifyEditableMusicPrograms());
+        Suite(nameof(VerifyAudioInstruments), () => VerifyAudioInstruments());
+        Suite(nameof(VerifySoundEffectPrograms), () => VerifySoundEffectPrograms());
+        Suite(nameof(VerifyMusicPrograms), () => VerifyMusicPrograms());
     }
 
     /// <summary>Checks that a source-number write affects the next live loop without restarting a voice.</summary>
-    [DspRegisterBoundary("exact register test: checks S-DSP register behaviour")]
     private static void VerifyManagedDspUsesLiveSourceAtLoop()
     {
-        var dsp = new ManagedSnesDsp(new byte[0x10000]);
+        var dsp = new ManagedSnesDsp(new SpcRam());
         dsp.SetSampleBank(new ManagedPcmSampleBank("live-source", 0,
             new Dictionary<int, ManagedPcmSample>
             {
@@ -54,17 +51,16 @@ internal static class ManagedAudioVerification
         AssertTrue(unchecked((sbyte)dsp.ReadRegister(outputRegister)) > 0, "initial source is positive");
         // SRCN is not a key-on operation. The existing interpolation window remains
         // audible until END/LOOP resolves the live directory entry (native dsp_decodeBrr).
-        dsp.WriteRegister((byte)DspVoiceRegister.SourceNumber, 1);
+        dsp.WriteRegister(checked((byte)SnesDspRegisterLayout.OffsetOf(DspVoiceRegister.SourceNumber)), 1);
         AssertTrue(unchecked((sbyte)dsp.ReadRegister(outputRegister)) > 0, "source write does not reset voice output");
         for (int cycle = 0; cycle < 32; cycle++) dsp.Cycle();
         AssertTrue(unchecked((sbyte)dsp.ReadRegister(outputRegister)) < 0, "loop follows live source without another key-on");
     }
 
     /// <summary>Separates a sample's key-on start from its independently mapped loop entry.</summary>
-    [DspRegisterBoundary("exact register test: checks S-DSP register behaviour")]
     internal static void VerifyManagedDspUsesIndependentLoopEntry()
     {
-        var dsp = new ManagedSnesDsp(new byte[65536]);
+        var dsp = new ManagedSnesDsp(new SpcRam());
         var sources = new Dictionary<int, ManagedPcmSample>
         {
             [0] = new("initial", 32000, Enumerable.Repeat((short)8000, 16).ToArray(), 0),
@@ -75,14 +71,14 @@ internal static class ManagedAudioVerification
             new Dictionary<int, int> { [1] = 2 }));
         ConfigureAudibleVoiceZero(dsp);
         for (int tick = 0; tick < 32; tick++) dsp.Cycle();
-        dsp.WriteRegister((byte)DspVoiceRegister.SourceNumber, 1);
+        dsp.WriteRegister(checked((byte)SnesDspRegisterLayout.OffsetOf(DspVoiceRegister.SourceNumber)), 1);
         AssertTrue(unchecked((sbyte)dsp.ReadRegister(SnesDspRegisterLayout.Voice.SampleOutput)) > 0,
             "source change retains current interpolation window");
         for (int tick = 0; tick < 32; tick++) dsp.Cycle();
         AssertTrue(unchecked((sbyte)dsp.ReadRegister(SnesDspRegisterLayout.Voice.SampleOutput)) < 0,
             "END/LOOP uses the independent directory loop address, not the selected source start");
 
-        var keyOn = new ManagedSnesDsp(new byte[65536]);
+        var keyOn = new ManagedSnesDsp(new SpcRam());
         keyOn.SetSampleBank(new ManagedPcmSampleBank("independent-key-on", 0, sources,
             new Dictionary<int, int> { [1] = 2 }));
         ConfigureAudibleVoiceZero(keyOn, sourceNumber: 1);
@@ -141,7 +137,6 @@ internal static class ManagedAudioVerification
     /// Preset `$0A` deliberately lands beyond the four conventional filters and must read
     /// the resident bytes at `$1E82`, exactly as the SPC's indexed load does.
     /// </summary>
-    [DspRegisterBoundary("exact register test: checks S-DSP register behaviour")]
     private static void VerifyManagedSpcUsesAddressedFirCoefficients()
     {
         const ushort topLevel = 0x6000;
@@ -151,18 +146,18 @@ internal static class ManagedAudioVerification
         var upload = new List<byte>();
 
         AddSpcUploadRecord(upload, SpcDriverDefinitions.Ram.DefaultMusicPointer,
-            [unchecked((byte)topLevel), SnesLittleEndian.HighByte(topLevel)]);
+            [unchecked((byte)topLevel), LittleEndianBytes.HighByte(topLevel)]);
         AddSpcUploadRecord(upload, SpcDriverDefinitionsRamConstants.MusicTrackPointerTable,
-            [unchecked((byte)topLevel), SnesLittleEndian.HighByte(topLevel)]);
+            [unchecked((byte)topLevel), LittleEndianBytes.HighByte(topLevel)]);
         AddSpcUploadRecord(upload, topLevel,
-            [unchecked((byte)patternTable), SnesLittleEndian.HighByte(patternTable)]);
+            [unchecked((byte)patternTable), LittleEndianBytes.HighByte(patternTable)]);
         AddSpcUploadRecord(upload, patternTable,
             [
-                unchecked((byte)channelPattern), SnesLittleEndian.HighByte(channelPattern),
+                unchecked((byte)channelPattern), LittleEndianBytes.HighByte(channelPattern),
                 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
             ]);
         AddSpcUploadRecord(upload, channelPattern,
-            [(byte)SpcMusicEffect.ConfigureEcho, 0x02, 0x0a, 0x0a, 1, SpcDriverDefinitions.Music.RestNote]);
+            [checked((byte)SpcMusicDefinitionCodec.EffectOpcode(SpcMusicEffect.ConfigureEcho)), 0x02, 0x0a, 0x0a, 1, SpcDriverDefinitions.Music.RestNote]);
         AddSpcUploadRecord(
             upload,
             SpcDriverDefinitions.Echo.FirCoefficientTableAddress + 10 * SpcDriverDefinitions.Echo.FirTapCount,
@@ -172,7 +167,7 @@ internal static class ManagedAudioVerification
 
         var player = new PortDrivenSpcPlayer();
         player.Upload(CollectionsMarshal.AsSpan(upload));
-        player.WritePort(ApuPort.Music, 1);
+        player.WriteMusicPort(1);
         short[] pcm = new short[SpcDriverDefinitions.HostStereoFramesPerVideoFrame * 2];
         // The SPC starts at tempo $10 and requires multiple 64-cycle timer carries before
         // the two-tick track startup handshake reaches the first pattern command.
@@ -194,9 +189,9 @@ internal static class ManagedAudioVerification
     private static void AddSpcUploadRecord(List<byte> stream, ushort target, byte[] payload)
     {
         stream.Add(unchecked((byte)payload.Length));
-        stream.Add(SnesLittleEndian.HighByte(unchecked((ushort)payload.Length)));
+        stream.Add(LittleEndianBytes.HighByte(unchecked((ushort)payload.Length)));
         stream.Add(unchecked((byte)target));
-        stream.Add(SnesLittleEndian.HighByte(target));
+        stream.Add(LittleEndianBytes.HighByte(target));
         stream.AddRange(payload);
     }
 
@@ -206,13 +201,13 @@ internal static class ManagedAudioVerification
     /// </summary>
     private static void VerifyManagedDspResetProducesSilence()
     {
-        byte[] apuRam = new byte[0x10000];
+        SpcRam apuRam = new();
         ManagedSnesDsp dsp = new(apuRam);
         for (int index = 0; index < ManagedSnesDsp.NativeStereoFramesPerVideoFrame; index++)
             dsp.Cycle();
 
-        short[] output = new short[1_600];
-        dsp.CopyResampledSamples(output, 800);
+        short[] output = new short[ManagedSnesDsp.NativeStereoFramesPerVideoFrame * 2];
+        dsp.CopyNativeSamples(output);
         for (int index = 0; index < output.Length; index++)
             AssertEqual(0, output[index], $"reset managed S-DSP output sample {index}");
     }
@@ -221,10 +216,9 @@ internal static class ManagedAudioVerification
     /// Exercises PCM source lookup, Gaussian interpolation, direct-gain envelope, pitch
     /// stepping, stereo volumes, and the end/loop path without a cartridge room.
     /// </summary>
-    [DspRegisterBoundary("exact register test: checks S-DSP register behaviour")]
     private static void VerifyManagedDspPlaysConstructedPcmSample()
     {
-        byte[] apuRam = new byte[0x10000];
+        SpcRam apuRam = new();
         ManagedSnesDsp dsp = new(apuRam);
         short[] waveform = Enumerable.Range(0, 16)
             .Select(index => unchecked((short)((index & 1) == 0 ? 14_336 : -16_384)))
@@ -241,53 +235,20 @@ internal static class ManagedAudioVerification
         for (int index = 0; index < ManagedSnesDsp.NativeStereoFramesPerVideoFrame; index++)
             dsp.Cycle();
 
-        short[] output = new short[1_600];
-        dsp.CopyResampledSamples(output, 800);
+        short[] output = new short[ManagedSnesDsp.NativeStereoFramesPerVideoFrame * 2];
+        dsp.CopyNativeSamples(output);
         AssertTrue(output.Any(sample => sample != 0), "constructed PCM waveform is audible");
         AssertEqual(output[0], output[1], "constructed PCM waveform uses equal stereo volumes");
         AssertTrue((dsp.ReadRegister(0x7c) & 1) != 0, "constructed PCM loop raises ENDX");
     }
 
     /// <summary>
-    /// Reproduces the zero-order hold behind issue #54 without a room or audio device. A
-    /// monotonic native-rate signal must remain monotonic at 48 kHz; duplicating 266 of its
-    /// 799 output intervals is the audible imaging/static defect, not valid source content.
-    /// </summary>
-    private static void VerifyLinearStereoResampler()
-    {
-        short[] source = new short[ManagedSnesDsp.NativeStereoFramesPerVideoFrame * 2];
-        for (int frame = 0; frame < source.Length / 2; frame++)
-        {
-            source[frame * 2] = unchecked((short)((frame - 267) * 100));
-            source[frame * 2 + 1] = unchecked((short)((267 - frame) * 100));
-        }
-        short[] output = new short[SpcDriverDefinitions.HostStereoFramesPerVideoFrame * 2];
-        PcmFrameResampler.ResampleStereoLinear(source, output);
-
-        int repeatedStereoFrames = 0;
-        for (int frame = 1; frame < output.Length / 2; frame++)
-        {
-            int previous = (frame - 1) * 2;
-            int current = frame * 2;
-            if (output[current] == output[previous] && output[current + 1] == output[previous + 1])
-                repeatedStereoFrames++;
-        }
-
-        AssertEqual(-26_700, output[0], "linear resampler first left sample");
-        AssertEqual(-26_634, output[2], "linear resampler interpolated left sample");
-        AssertTrue(
-            repeatedStereoFrames <= 1,
-            $"linear 32.04-to-48-kHz ramp duplicated {repeatedStereoFrames}/799 intervals");
-    }
-
-    /// <summary>
     /// A replacement WAV may carry more source frames than the stock 32-kHz decode. The DSP
     /// normalizes phase advance, applies the same live envelope/pan path, and still obeys key-off.
     /// </summary>
-    [DspRegisterBoundary("exact register test: checks S-DSP register behaviour")]
     private static void VerifyManagedDspPlaysAndCancelsHighDefinitionReplacement()
     {
-        ManagedSnesDsp dsp = new(new byte[0x10000]);
+        ManagedSnesDsp dsp = new(new SpcRam());
         short[] waveform = Enumerable.Range(0, 96)
             .Select(index => unchecked((short)(Math.Sin(index * Math.PI / 12) * 20_000)))
             .ToArray();
@@ -302,8 +263,8 @@ internal static class ManagedAudioVerification
 
         for (int index = 0; index < ManagedSnesDsp.NativeStereoFramesPerVideoFrame; index++)
             dsp.Cycle();
-        short[] output = new short[1_600];
-        dsp.CopyResampledSamples(output, 800);
+        short[] output = new short[ManagedSnesDsp.NativeStereoFramesPerVideoFrame * 2];
+        dsp.CopyNativeSamples(output);
         AssertTrue(output.Any(sample => sample != 0), "48-kHz replacement waveform is audible");
 
         dsp.WriteRegister(0x5c, 1);
@@ -313,7 +274,6 @@ internal static class ManagedAudioVerification
     }
 
     /// <summary>Sets voice zero to audible direct gain with equal stereo volume and key-on.</summary>
-    [DspRegisterBoundary("exact register test: checks S-DSP register behaviour")]
     internal static void ConfigureAudibleVoiceZero(ManagedSnesDsp dsp, byte sourceNumber = 0)
     {
         dsp.WriteRegister(0x00, 0x7f);
@@ -330,20 +290,12 @@ internal static class ManagedAudioVerification
     }
 
     /// <summary>Checks invalid APU RAM, register, waveform, sample-rate, and WAV boundaries.</summary>
-    [DspRegisterBoundary("exact register test: checks S-DSP register behaviour")]
     private static void VerifyManagedDspRejectsInvalidBoundaries()
     {
-        AssertThrows<ArgumentException>(
-            () => _ = new ManagedSnesDsp(new byte[0xffff]),
-            "managed DSP rejects non-64-KiB APU RAM");
-
-        ManagedSnesDsp dsp = new(new byte[0x10000]);
+        ManagedSnesDsp dsp = new(new SpcRam());
         AssertThrows<ArgumentOutOfRangeException>(
             () => dsp.WriteRegister(0x80, 0),
             "managed DSP rejects registers beyond $7F");
-        AssertThrows<ArgumentOutOfRangeException>(
-            () => dsp.CopyResampledSamples(new short[2], 0),
-            "managed DSP rejects an empty host frame");
         dsp.SetSampleBank(new ManagedPcmSampleBank(
             "missing-source",
             AudioBank.SpcEngine,
@@ -354,7 +306,7 @@ internal static class ManagedAudioVerification
         AssertThrows<InvalidDataException>(
             () => _ = new ManagedPcmSample(
                 "bad-rate",
-                PcmSampleFormat.MinimumReplacementSampleRate - 1,
+                InstrumentSampleFormat.MinimumReplacementSampleRate - 1,
                 [0],
                 null),
             "managed PCM rejects unsupported sample rate");

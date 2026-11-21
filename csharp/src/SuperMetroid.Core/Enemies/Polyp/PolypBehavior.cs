@@ -1,23 +1,23 @@
-﻿using SuperMetroid.Core.Enemies.Polyp.Artwork;
-using SuperMetroid.Core.Enemies.Cacatac;
+using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Enemies.Projectiles;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Samus;
 
 namespace SuperMetroid.Core.Enemies.Polyp;
 
-/// <summary>The Polyp species owner: its per-room state, AI routines and the interactions it registers.</summary>
-internal sealed class PolypBehavior : IEnemySpecies, IEnemyEntityFactory
+/// <summary>The Polyp species owner: its per-room state, behaviour and the interactions it registers.</summary>
+[RoomLifetime]
+internal sealed class PolypBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawnSettings>
 {
     /// <inheritdoc/>
-    public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.LavaRocks];
+    public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Polyp];
 
     /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new PolypEntity(this, slot, common);
+    public EnemyOccupant Create(RoomEnemyOccupant occupant, EnemySpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) => EnemyOccupant.Running(new PolypEntity(this, occupant, place, common));
 
     /// <summary>Provides the shared room RNG and enemy state used by all Polyp actors.</summary>
     private readonly EnemyRoomBinding _room;
-    /// <summary>Allocates rock projectile slots when a Polyp launches.</summary>
+    /// <summary>Spawns the rock projectiles a Polyp launches.</summary>
     private readonly EnemyProjectileEngine _projectiles;
 
     /// <summary>Binds the Polyp species to one room's enemies and projectile pool.</summary>
@@ -27,246 +27,181 @@ internal sealed class PolypBehavior : IEnemySpecies, IEnemyEntityFactory
         _projectiles = projectiles;
     }
 
-    /// <summary>Samus must be within 64 pixels on each axis to trigger a launch.</summary>
-    private const ushort PolypProximity = 64;
-    /// <summary>Each Polyp initializer resets the shared enemy random seed to $0011.</summary>
-    private const ushort PolypRandomSeed = 17;
-
-    /// <summary>Ports <c>InitAI_Polyp</c> at $A2:B570.</summary>
-    internal void InitializePolyp(RoomEnemySlot slot)
+    /// <summary>Initializes the Polyp.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal PolypEnemyState InitializePolyp(RoomEnemyPlace place)
     {
-        Action<int> setRandomNumber = _room.Random.Seed;
-
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-        var state = new PolypEnemyState
+        place.AnimationClock.Restart();
+        var state = new PolypEnemyState(PolypAction.WaitingForSamus)
         {
-            Program = AnimationProgramCursor<PolypProgram>.Start(PolypProgram.Stationary),
-            Function = PolypEnemyFunction.WaitingForSamus,
-            CooldownTimer = NativeCountdown.Start(0),
+            Playback = new(PolypAnimations.StartingWith(PolypSegment.Stationary), AnimationPlace.StartOfAnimation),
         };
-        slot.SetSpeciesState(state, state.ClearWithRecord);
 
-        // Every Polyp initializer writes $0011 to the shared seed. In Volcano the fourth
-        // actor therefore leaves this exact value for the first gameplay frame; treating it
-        // as actor-local randomness would produce a different launch sequence.
-        setRandomNumber(PolypRandomSeed);
+        _room.Random.Reseed(SpeciesRandomReseed.PolypPlacement);
+        return state;
     }
 
-    /// <summary>Ports <c>MainAI_Polyp</c> and its three indirect functions at $A2:B58F.</summary>
+    /// <summary>Runs the Polyp's main AI and its three actions.</summary>
     private void RunPolypMain(
-        RoomEnemySlot slot,
+        RoomEnemyOccupant occupant, RoomEnemyPlace place,
         PolypEnemyState state,
-        SamusState? samus)
+        SamusState samus)
     {
-        switch (state.Function)
+        switch (state.Action)
         {
-            case PolypEnemyFunction.WaitingForSamus:
-                if (samus is null)
+            case PolypAction.WaitingForSamus:
+                if (IsWithinPolypAxis(samus.Position.X.Whole, place.Position.X.Whole) &&
+                    IsWithinPolypAxis(samus.Position.Y.Whole, place.Position.Y.Whole))
                 {
-                    throw new InvalidOperationException(
-                        "Polyp proximity AI requires the active Samus actor.");
-                }
-
-                if (IsWithinPolypAxis(samus.Position.X.Whole, slot.Position.X.Whole) &&
-                    IsWithinPolypAxis(samus.Position.Y.Whole, slot.Position.Y.Whole))
-                {
-                    // Native AI only installs the shoot function here. The rock is emitted
+                    // The game only sets the shoot action here. The rock is emitted
                     // on the next enemy frame, a one-frame tell preserved deliberately.
-                    state.Function = PolypEnemyFunction.ShootingRock;
+                    state.Action = PolypAction.ShootingRock;
                 }
                 return;
 
-            case PolypEnemyFunction.ShootingRock:
-                ShootPolypRock(slot, state);
+            case PolypAction.ShootingRock:
+                ShootPolypRock(occupant, place, state);
                 return;
 
-            case PolypEnemyFunction.Cooldown:
-                NativeWordCounterStep timer = state.CooldownTimer.Decrement();
-                state.CooldownTimer = timer.Remaining;
-                if (timer.IsNegative)
-                    state.Function = PolypEnemyFunction.WaitingForSamus;
+            case PolypAction.Cooldown:
+                if (state.CooldownTimer.StepEnds())
+                    state.Action = PolypAction.WaitingForSamus;
                 return;
 
             default:
                 throw new InvalidDataException(
-                    $"Polyp function {state.Function?.ToString() ?? "none"} is not translated.");
+                    $"Polyp has no behaviour for action {state.Action}.");
         }
     }
 
-    /// <summary>Ports the three independent random-table selections at $A2:B5B2.</summary>
-    private void ShootPolypRock(RoomEnemySlot slot, PolypEnemyState state)
+    /// <summary>Launches a rock with three independent random choices: its horizontal speed, its rise and the cooldown after it.</summary>
+    private void ShootPolypRock(RoomEnemyOccupant occupant, RoomEnemyPlace place, PolypEnemyState state)
     {
-        ushort xVelocity = PolypLaunchDefinitions.XVelocity(_room.Random.Generate());
+        SignedEightEight xVelocity = PolypLaunchDefinitions.XVelocity.Choose(_room.Random.Generate());
 
-        ushort initialYSpeed = PolypLaunchDefinitions.InitialYIndex(_room.Random.Generate());
-        SpawnPolypRock(slot, initialYSpeed, xVelocity);
+        QuadraticSpeedCurvePlace launchPlace = PolypLaunches.LaunchPlace(_room.Random.Generate());
+        SpawnPolypRock(occupant, place, launchPlace, xVelocity);
 
-        state.Function = PolypEnemyFunction.Cooldown;
-        state.CooldownTimer = NativeCountdown.FromRaw(PolypLaunchDefinitions.Cooldown(_room.Random.Generate()));
+        state.Action = PolypAction.Cooldown;
+        state.CooldownTimer = UpdateCountdown.For(PolypLaunchDefinitions.Cooldown.Choose(_room.Random.Generate()));
     }
 
     /// <summary>
-    /// Recreates <c>GetSignedYMinusX</c> followed by the signed threshold comparison used by
-    /// both bank-$A0 proximity helpers. Equality at 64 pixels is outside; the modular $8000
-    /// difference also remains outside without passing through host <c>Math.Abs</c> overflow.
+    /// Whether Samus lies within the Polyp's launch reach on one axis: nearer than
+    /// <see cref="PolypLaunchDefinitions.LaunchReach"/> pixels either way, a distance of exactly that reach lying outside.
     /// </summary>
-    private static bool IsWithinPolypAxis(ushort samusCoordinate, ushort enemyCoordinate)
+    private static bool IsWithinPolypAxis(int samusCoordinate, int enemyCoordinate)
     {
-        ushort difference = unchecked((ushort)(samusCoordinate - enemyCoordinate));
-        ushort magnitude = EnemyMath.IsNegative16(difference)
-            ? unchecked((ushort)-difference)
-            : difference;
-        return unchecked((short)(magnitude - PolypProximity)) < 0;
+        return Math.Abs(samusCoordinate - enemyCoordinate) < PolypLaunchDefinitions.LaunchReach;
     }
 
-    /// <summary>Routes Polyp rock projectiles through their rise, fall, and viewport-culling routine.</summary>
-    internal static void RegisterPolypProjectiles(EnemyProjectileHandlerTable table)
-    {
-        table.RegisterPreInstruction(context =>
-        {
-            // Polyp rock: quadratic rise/fall and viewport cull.
-            RunPolypRockPreInstruction(context.Projectile, context.Camera);
-        }, EnemyProjectilePreInstruction.PolypRock);
-    }
+    /// <summary>A Polyp rock (#1760): it rises and falls quadratically until it leaves the camera.</summary>
+    private StatefulSingleMotionProjectileBehavior<PolypRockState> Rock => field ??= new(
+        context => FlyPolypRock(context.Projectile, context.Camera));
 
     /// <summary>Advances Polyp's typed animation.</summary>
-    internal static void AdvancePolypTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
-        EnemyProgramAnimation.Advance(slot, PolypAnimations.Programs, PolypFrameDefinitions.ShownFrames.Of,
-            static (PolypEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor);
+    internal static void AdvancePolypTypedAnimation(RoomEnemyPlace place, PolypEnemyState polypEnemyState) =>
+        EnemyAnimationPlayback.Advance(place, polypEnemyState, PolypAnimations.Segments,
+            static (PolypEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback,
+            static (_, cue) => throw new InvalidOperationException($"The Polyp's cue-free animation raised {cue}."));
 
-    /// <summary>Ports Polyp's main AI.</summary>
-    internal void RunPolypMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
+    /// <summary>Runs Polyp's main AI.</summary>
+    internal void RunPolypMainAi(RoomEnemyOccupant occupant, RoomEnemyPlace place, PolypEnemyState polypEnemyState, IEnemyAiFrame frame)
     {
-        RunPolypMain(slot, slot.RequireSpeciesState<PolypEnemyState>(), frame.Samus);
+        RunPolypMain(occupant, place, polypEnemyState, frame.Samus);
     }
 
-    /// <summary>Native projectile pre-instruction installed on each launched rock.</summary>
-    private const EnemyProjectilePreInstruction PolypRockPreInstruction =
-        EnemyProjectilePreInstruction.PolypRock;
-    /// <summary>Each rock frame advances the quadratic speed-table index by two records.</summary>
-    private const ushort PolypRockGravityStep = 2;
-    /// <summary>Falling rocks stop accelerating at the native $0040 speed index.</summary>
-    private const ushort PolypRockTerminalSpeedIndex = 64;
-
     /// <summary>
-    /// Ports <c>SpawnEnemyProjectileY_ParameterA_XGraphics</c> plus initializer $86:BBDB.
-    /// The actor's palette/tile word and all four position halves are copied at allocation.
+    /// Spawns a lava rock from the Polyp and initializes it.
+    /// The rock draws from the Polyp's spawned-object sheet in its colours and starts at the Polyp's position, fractions included.
     /// </summary>
-    internal void SpawnPolypRock(
-        RoomEnemySlot source,
-        ushort initialYSpeed,
-        ushort xVelocity)
+    private void SpawnPolypRock(
+        RoomEnemyOccupant occupant, RoomEnemyPlace source,
+        QuadraticSpeedCurvePlace launchPlace,
+        SignedEightEight xVelocity)
     {
-        RoomEnemyProjectileSlot? projectile = _projectiles.AllocateEnemyProjectile();
+        EnemyProjectile? projectile = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.PolypRock, Rock, SpriteGraphics.SpawnedBy(occupant, source.Shading));
         if (projectile is null)
             return;
 
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
-            projectile,
-            RoomEnemyProjectileKind.PolypRock,
-            unchecked((ushort)(source.PaletteIndex | source.VramTilesIndex)));
-        projectile.InstallAnimation(new PolypRockAnimation(PolypRockProgram.Initial));
-        projectile.PreInstruction = PolypRockPreInstruction;
-        projectile.Variable0 = (ushort)PolypRockFunction.Rising;
-        projectile.Velocity = new(new SnesSignedEightEight(xVelocity), new SnesSignedEightEight(initialYSpeed));
+        projectile.InstallAnimation(new PolypRockAnimation(PolypRockSegment.LavaRock));
+        Rock.States.Start(projectile, new PolypRockState(launchPlace));
+        projectile.Velocity = new(xVelocity, SignedEightEight.Zero);
         projectile.Position = source.Position;
     }
 
-    /// <summary>Ports pre-instruction $86:BC0F and its rising/falling dispatcher.</summary>
-    internal static void RunPolypRockPreInstruction(
-        RoomEnemyProjectileSlot projectile,
+    /// <summary>Flies the rock for one update, rising or falling.</summary>
+    internal void FlyPolypRock(
+        EnemyProjectile projectile,
         Position16<RoomPixels> camera)
     {
-        switch (ClosedNativeWords.Decode<PolypRockFunction>(checked((ushort)projectile.Variable0), "Polyp rock function"))
+        PolypRockMovement phase = Rock.States.Of(projectile).Phase;
+        switch (phase)
         {
-            case PolypRockFunction.Rising:
+            case PolypRockMovement.Rising:
                 StepRisingPolypRock(projectile);
                 break;
-            case PolypRockFunction.Falling:
+            case PolypRockMovement.Falling:
                 StepFallingPolypRock(projectile);
                 break;
             default:
                 throw new InvalidDataException(
-                    $"Polyp rock function $86:{projectile.Variable0:X4} is not translated.");
+                    $"Undefined {nameof(PolypRockMovement)} {phase}.");
         }
 
-        CacatacBehavior.DeleteEnemyProjectileIfOutsideInclusiveViewport(projectile, camera);
+        EnemyView.DeleteOutside(projectile, camera);
     }
 
     /// <summary>Integrates two upward quadratic samples unless the apex consumes this frame.</summary>
-    private static void StepRisingPolypRock(RoomEnemyProjectileSlot projectile)
+    private void StepRisingPolypRock(EnemyProjectile projectile)
     {
-        projectile.Velocity = projectile.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(
-            projectile.Velocity.Y.RawValue - PolypRockGravityStep))));
-        if (unchecked((short)projectile.Velocity.Y.RawValue) < 0)
+        PolypRockState rock = Rock.States.Of(projectile);
+        rock.SpeedCurvePlace -= PolypLaunchDefinitions.RockFallStep;
+        if (rock.SpeedCurvePlace.IsNegative)
         {
-            // Crossing below zero consumes an entire apex frame: retail installs falling
+            // Crossing below zero consumes an entire apex frame: it enters its falling
             // state and returns before either vertical or horizontal movement.
-            projectile.Velocity = projectile.Velocity.WithY(new SnesSignedEightEight(0));
-            projectile.Variable0 = (ushort)PolypRockFunction.Falling;
+            rock.SpeedCurvePlace = QuadraticSpeedCurvePlace.Start;
+            rock.Phase = PolypRockMovement.Falling;
             return;
         }
 
-        // The native routine integrates two adjacent quadratic samples per frame, first
-        // index velocity+1 and then velocity. This is why the table index changes by two
+        // The rock integrates two adjacent quadratic samples per frame, first
+        // the mark after its speed's and then its speed's own. This is why the place moves by two marks
         // while the visual arc still advances at gameplay-frame rate.
-        AddPolypRockQuadraticStep(
-            projectile,
-            unchecked((ushort)(projectile.Velocity.Y.RawValue + 1)),
-            half: QuadraticSpeedHalf.Negative);
-        AddPolypRockQuadraticStep(projectile, projectile.Velocity.Y.RawValue, half: QuadraticSpeedHalf.Negative);
+        AddPolypRockQuadraticStep(projectile, rock.SpeedCurvePlace + QuadraticSpeedCurvePlace.OneMark, VerticalDirection.Up);
+        AddPolypRockQuadraticStep(projectile, rock.SpeedCurvePlace, VerticalDirection.Up);
         MovePolypRockHorizontally(projectile);
     }
 
     /// <summary>Clamps downward speed and integrates two positive quadratic samples per frame.</summary>
-    private static void StepFallingPolypRock(RoomEnemyProjectileSlot projectile)
+    private void StepFallingPolypRock(EnemyProjectile projectile)
     {
-        projectile.Velocity = projectile.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(
-            projectile.Velocity.Y.RawValue + PolypRockGravityStep))));
-        if (unchecked((short)(projectile.Velocity.Y.RawValue - PolypRockTerminalSpeedIndex)) >= 0)
-            projectile.Velocity = projectile.Velocity.WithY(new SnesSignedEightEight(PolypRockTerminalSpeedIndex));
+        PolypRockState rock = Rock.States.Of(projectile);
+        rock.SpeedCurvePlace += PolypLaunchDefinitions.RockFallStep;
+        if (rock.SpeedCurvePlace >= PolypLaunchDefinitions.RockFastestFallPlace)
+            rock.SpeedCurvePlace = PolypLaunchDefinitions.RockFastestFallPlace;
 
-        AddPolypRockQuadraticStep(
-            projectile,
-            unchecked((ushort)(projectile.Velocity.Y.RawValue - 1)),
-            half: QuadraticSpeedHalf.Positive);
-        AddPolypRockQuadraticStep(projectile, projectile.Velocity.Y.RawValue, half: QuadraticSpeedHalf.Positive);
+        AddPolypRockQuadraticStep(projectile, rock.SpeedCurvePlace - QuadraticSpeedCurvePlace.OneMark, VerticalDirection.Down);
+        AddPolypRockQuadraticStep(projectile, rock.SpeedCurvePlace, VerticalDirection.Down);
         MovePolypRockHorizontally(projectile);
     }
 
     /// <summary>
-    /// Adds one positive or cartridge-stored negative 16.16 record from $A0:CBC7. Variable
-    /// one is real scratch WRAM: after each sample it contains the whole word because the
-    /// assembly overwrites its earlier fractional copy before returning.
+    /// Adds one curve mark's speed toward <paramref name="direction"/>, the fraction first and then the whole pixels.
     /// </summary>
-    internal static void AddPolypRockQuadraticStep(
-        RoomEnemyProjectileSlot projectile,
-        ushort tableIndex,
-        QuadraticSpeedHalf half)
+    private static void AddPolypRockQuadraticStep(
+        EnemyProjectile projectile,
+        QuadraticSpeedCurvePlace place,
+        VerticalDirection direction)
     {
-        if (tableIndex >= EnemyQuadraticSpeedDefinitions.RecordCount)
-        {
-            throw new InvalidDataException(
-                $"Polyp rock quadratic speed index ${tableIndex:X4} exceeds $005E.");
-        }
-
-        int record = tableIndex * EnemyQuadraticSpeedDefinitions.RecordSize +
-            (half == QuadraticSpeedHalf.Negative ? 4 : 0);
-        ushort fraction = EnemyQuadraticSpeedDefinitions.ReadWord(record);
-        projectile.Variable1 = fraction;
-        uint fractionalSum = (uint)projectile.Position.Y.Fraction + fraction;
-        projectile.Position = projectile.Position.WithFractionY(unchecked((ushort)fractionalSum));
-        if (fractionalSum > ushort.MaxValue)
-            projectile.Position = projectile.Position.WithWholeY(unchecked((ushort)(projectile.Position.Y.Whole + 1)));
-
-        ushort whole = EnemyQuadraticSpeedDefinitions.ReadWord(record + 2);
-        projectile.Variable1 = whole;
-        projectile.Position = projectile.Position.WithWholeY(unchecked((ushort)(projectile.Position.Y.Whole + whole)));
+        // A fraction past a whole pixel carries into the whole pixels.
+        SignedSixteenSixteen speed = place.Speed.Toward(direction);
+        projectile.Position = projectile.Position.WithY(projectile.Position.Y.MovedBy(speed));
     }
 
-    /// <summary>Ports $86:BCF4's split signed-8.8 horizontal addition.</summary>
-    private static void MovePolypRockHorizontally(RoomEnemyProjectileSlot projectile)
+    /// <summary>Moves the rock sideways by its horizontal speed.</summary>
+    private static void MovePolypRockHorizontally(EnemyProjectile projectile)
     {
         projectile.Position = projectile.Position.AdvanceX(projectile.Velocity.X.ToSixteenSixteenDelta());
     }

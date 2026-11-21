@@ -1,11 +1,16 @@
+using SuperMetroid.TestSupport.MovieReplay;
 using SuperMetroid.Verification.Enemies.Projectiles;
 using SuperMetroid.Verification.Bosses.MotherBrain;
 using static SuperMetroid.Verification.Runtime.GameplayDisplayFrameTestsVerification;
+using static SuperMetroid.Verification.Rendering.SignedBackgroundScrollVerification;
+using static SuperMetroid.Verification.Rendering.PresentationQuirkInventoryVerification;
+using static SuperMetroid.Verification.Rendering.SignedLineScrollRowsVerification;
 using static SuperMetroid.Verification.Harness.FullMovieReplayVerification;
 using static SuperMetroid.Verification.Bosses.Ridley.RidleyFullMovieVerification;
 using static SuperMetroid.Verification.Samus.Movement.AerialSpreadTransitionVerification;
 using static SuperMetroid.Verification.Samus.Movement.AirSpikeAlphaRadiusVerification;
-using static SuperMetroid.Verification.Frontend.AndroidHostVerification;
+using static SuperMetroid.Verification.Samus.Abilities.ShinesparkEchoReturnVerification;
+using static SuperMetroid.Verification.Samus.Projectiles.SamusShotCountVerification;
 using static SuperMetroid.Verification.Fx.AnimatedTileInstructionCodesVerification;
 using static SuperMetroid.Verification.Frontend.Map.AreaMapAssetsVerification;
 using static SuperMetroid.Verification.Runtime.Attract.AttractCaptureTestsVerification;
@@ -13,20 +18,45 @@ using static SuperMetroid.Verification.Runtime.Attract.AttractDemoControllerVeri
 using static SuperMetroid.Verification.Runtime.Attract.AttractDemoSceneVerification;
 using static SuperMetroid.Verification.Audio.AudioVerification;
 using static SuperMetroid.Verification.Bosses.MotherBrain.BabyMetroidDeathExplosionSoundVerification;
+using static SuperMetroid.Verification.Bosses.MotherBrain.BabyMetroidVictimVerification;
+using static SuperMetroid.Verification.Bosses.MotherBrain.ZebetiteShotShareVerification;
+using static SuperMetroid.Verification.Enemies.EnemyOccupantStatesVerification;
+using static SuperMetroid.Verification.Enemies.KilledEnemyCompatibilityVerification;
+using static SuperMetroid.Verification.Bosses.BossRuleRangesVerification;
+using static SuperMetroid.Verification.Enemies.EnemyRuleRangesVerification;
+using static SuperMetroid.Verification.Bosses.SeekingVelocityRunVerification;
+using static SuperMetroid.Verification.Bosses.Ridley.CeresRidleyFireballTargetVerification;
+using static SuperMetroid.Verification.Bosses.Torizo.BombTorizoInitialDroolVerification;
+using static SuperMetroid.Verification.Bosses.MotherBrain.DrainingBabyMetroidFallShiftVerification;
+using static SuperMetroid.Verification.Enemies.YappingMaws.YappingMawBendChainVerification;
+using static SuperMetroid.Verification.Enemies.YappingMaws.YappingMawRetractionHoldVerification;
+using static SuperMetroid.Verification.Enemies.YappingMaws.YappingMawGrabCooldownVerification;
+using static SuperMetroid.Verification.Enemies.MamaTurtles.MamaTurtleWallReversalVerification;
+using static SuperMetroid.Verification.Enemies.Kzan.KzanRiseStepVerification;
+using static SuperMetroid.Verification.Enemies.Crawlers.MultiviolaLeftOrUpSpeedVerification;
+using static SuperMetroid.Verification.Enemies.PipeBugs.PipeBugEmergenceRiseVerification;
+using static SuperMetroid.Verification.Enemies.Yard.YardAirborneReversalVerification;
+using static SuperMetroid.Verification.Enemies.Yard.YardAirborneSlowingVerification;
+using static SuperMetroid.Verification.Enemies.Yard.YardFallAccelerationVerification;
+using static SuperMetroid.Verification.Enemies.Yard.YardShotLaunchFractionsVerification;
+using static SuperMetroid.Verification.Enemies.WorkRobots.WorkRobotLaserSoundRangeVerification;
+using static SuperMetroid.Verification.Enemies.Puyo.PuyoCeilingTurnVerification;
 using static SuperMetroid.Verification.Bosses.MotherBrain.BabyMetroidFatalBlowShakeVerification;
 using static SuperMetroid.Verification.Bosses.MotherBrain.BabyMetroidHeadTargetVerification;
+using static SuperMetroid.Verification.Bosses.MotherBrain.BabyMetroidPresenceVerification;
 using static SuperMetroid.Verification.Bosses.MotherBrain.BabyMetroidInheritedFractionsVerification;
 using static SuperMetroid.Verification.Bosses.MotherBrain.BabyMetroidVerification;
 using static SuperMetroid.Verification.Bosses.MotherBrain.BabyMetroidWallClearTimingVerification;
 using static SuperMetroid.Verification.Bosses.MotherBrain.BabyMetroidWrongWaySpeedVerification;
 using static SuperMetroid.Verification.Rooms.BackgroundMosaicVerification;
-using static SuperMetroid.Verification.Rooms.BackgroundSamplerVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.BeamCallbackTablesVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.BeamImpactSoundVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.BeamSpeedRowsVerification;
-using static SuperMetroid.Verification.Hardware.Bgr555DomainVerification;
+using static SuperMetroid.Verification.Assets.RgbColorDomainVerification;
 using static SuperMetroid.Verification.Hardware.FixedPointVocabularyVerification;
 using static SuperMetroid.Verification.Rooms.RoomScopeVerification;
+using static SuperMetroid.Verification.Rooms.DachoraShaftCameraVerification;
+using static SuperMetroid.Verification.Rooms.Scrolling.ParallaxRateVerification;
 using static SuperMetroid.Verification.Rooms.LevelData.BombBlockProgramsVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.BombChargeRejectionVerification;
 using static SuperMetroid.Verification.Samus.Movement.BombJumpRunMomentumVerification;
@@ -36,47 +66,65 @@ using static SuperMetroid.Verification.Samus.Abilities.BoostFloorAuditVerificati
 using static SuperMetroid.Verification.Samus.Abilities.BoostFloorScrollVerification;
 using static SuperMetroid.Verification.Bosses.BossMapMarkersVerification;
 using static SuperMetroid.Verification.Bosses.BossResetOnLoadVerification;
-using static SuperMetroid.Verification.Bosses.Botwoon.BotwoonPlmIdentityVerification;
+using static SuperMetroid.Verification.Bosses.Botwoon.BotwoonObjectIdentityVerification;
 using static SuperMetroid.Verification.Bosses.Botwoon.BotwoonPositionHistoryVerification;
-using static SuperMetroid.Verification.Bosses.Botwoon.BotwoonWallPlmsVerification;
+using static SuperMetroid.Verification.Bosses.Botwoon.BotwoonWallObjectsVerification;
+using static SuperMetroid.Verification.Bosses.Phantoon.PhantoonDoorObjectsVerification;
 using static SuperMetroid.Verification.Bosses.Botwoon.BotwoonWallVisualsVerification;
 using static SuperMetroid.Verification.Samus.Movement.CeilingWrapRoomVerification;
 using static SuperMetroid.Verification.Samus.Movement.CeilingWrapVerification;
 using static SuperMetroid.Verification.Frontend.CeresCinematics.CeresDestructionActorDefinitionsVerification;
 using static SuperMetroid.Verification.Frontend.CeresCinematics.CeresDestructionVerification;
 using static SuperMetroid.Verification.Areas.Ceres.CeresElevatorArrivalVerification;
+using static SuperMetroid.Verification.Areas.Ceres.CeresCountdownVerification;
 using static SuperMetroid.Verification.Areas.Ceres.CeresEscapeHandoffVerification;
 using static SuperMetroid.Verification.Areas.Ceres.CeresEscapeVramTransferDefinitionsVerification;
 using static SuperMetroid.Verification.Frontend.CeresCinematics.CeresExplosionDefinitionsVerification;
 using static SuperMetroid.Verification.Frontend.CeresCinematics.CeresFlightActorDefinitionsVerification;
 using static SuperMetroid.Verification.Areas.Ceres.CeresHazeVerification;
+using static SuperMetroid.Verification.Areas.Ceres.CeresElevatorDoorSealVerification;
+using static SuperMetroid.Verification.Enemies.Animals.CrittersEscapeWallSetupVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.RoomObjectTypeAndBehaviorWritesVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.RoomObjectCollisionOnlyWritesVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.MapStationAccessVerification;
 using static SuperMetroid.Verification.Bosses.Ridley.CeresRidleyWallVerification;
 using static SuperMetroid.Verification.Areas.Ceres.CeresSteamCollisionDefinitionsVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.ChainsawFiringVerification;
+using static SuperMetroid.Verification.Samus.Projectiles.BeamFiredOverLastShotVerification;
+using static SuperMetroid.Verification.Samus.Projectiles.PowerBombRadiusVerification;
 using static SuperMetroid.Verification.Frontend.Intro.CinematicCrystalFlashVerification;
 using static SuperMetroid.Verification.Frontend.Intro.CinematicSnapshotTestsVerification;
 using static SuperMetroid.Verification.Frontend.Intro.CinematicTextGlowVerification;
-using static SuperMetroid.Verification.Rooms.Plms.CollectibleMessageTimingVerification;
-using static SuperMetroid.Verification.Rooms.Plms.CollectibleVisualsVerification;
-using static SuperMetroid.Verification.Rooms.Plms.CollectiblesVerification;
-using static SuperMetroid.Verification.Rooms.Plms.SaveStationSoundVerification;
+using static SuperMetroid.Verification.Frontend.Intro.IntroCaretHidingVerification;
+using static SuperMetroid.Verification.Frontend.Intro.IntroLoopingSpritePlacementVerification;
+using static SuperMetroid.Verification.Samus.Drawing.SpeedBoosterEchoDrawVerification;
+using static SuperMetroid.Verification.Samus.Projectiles.ProjectileTrailParticlesVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.CollectibleMessageTimingVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.CollectiblePicturesVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.CollectibleTimelinesVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.CollectibleVisualsVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.CollectiblesVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.SaveStationSoundVerification;
 using static SuperMetroid.Verification.Hardware.ColorWindowSnapshotTestsVerification;
 using static SuperMetroid.Verification.Samus.Movement.CompactWalkOffCollisionVerification;
 using static SuperMetroid.Verification.Hardware.CompressionVerification;
-using static SuperMetroid.Verification.Rooms.Plms.ContactCrumbleProgramsVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.ContactCrumbleProgramsVerification;
 using static SuperMetroid.Verification.Audio.ContactDamageSoundVerification;
+using static SuperMetroid.Verification.Enemies.EnemySoundOrderVerification;
+using static SuperMetroid.Verification.Enemies.EnemyBombShotReactionVerification;
+using static SuperMetroid.Verification.Enemies.EnemyHitBurstVerification;
 using static SuperMetroid.Verification.Frontend.Recording.ControllerInputRecordingVerification;
-using static SuperMetroid.Verification.Hardware.CpuBusBoundaryVerification;
+using static SuperMetroid.Verification.Hardware.WorkRamCellVerification;
 using static SuperMetroid.Verification.Samus.Movement.CrampedAerialLandingVerification;
-using static SuperMetroid.Verification.Rooms.Plms.CrateriaMainstreetEscapePassageVerification;
-using static SuperMetroid.Verification.Bosses.Crocomire.CrocomireArenaPlmsVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.CrateriaMainstreetEscapePassageVerification;
+using static SuperMetroid.Verification.Bosses.Crocomire.CrocomireArenaObjectsVerification;
 using static SuperMetroid.Verification.Bosses.Crocomire.CrocomireArenaVisualsVerification;
 using static SuperMetroid.Verification.Bosses.Crocomire.CrocomireBodyCollisionDefinitionsVerification;
 using static SuperMetroid.Verification.Bosses.Crocomire.CrocomireMeltingDefinitionsVerification;
 using static SuperMetroid.Verification.Bosses.Crocomire.CrocomireTongueCollisionDefinitionsVerification;
-using static SuperMetroid.Verification.Samus.Abilities.CrystalFlashCleanupVerification;
 using static SuperMetroid.Verification.Samus.Movement.DamageBoostJumpInitializerVerification;
 using static SuperMetroid.Verification.Runtime.DebuggerStateLayoutVerification;
+using static SuperMetroid.Verification.Runtime.DefinitionIndexVerification;
 using static SuperMetroid.Verification.Rooms.Doors.DoorAlignmentVerification;
 using static SuperMetroid.Verification.Rooms.Doors.DoorAnimatedTilesVerification;
 using static SuperMetroid.Verification.Rooms.Doors.DoorDefinitionsVerification;
@@ -91,20 +139,20 @@ using static SuperMetroid.Verification.Rooms.Doors.DoorMusicTimingVerification;
 using static SuperMetroid.Verification.Rooms.Doors.DoorOrientationDomainVerification;
 using static SuperMetroid.Verification.Rooms.Doors.DoorSoundsDuringPowerBombVerification;
 using static SuperMetroid.Verification.Rooms.Doors.DoorWaitsForMessageBoxVerification;
-using static SuperMetroid.Verification.Rooms.Plms.DownwardGatePlmsVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.DownwardGateObjectsVerification;
 using static SuperMetroid.Verification.Samus.Abilities.DrainedSparkCrashVerification;
-using static SuperMetroid.Verification.Bosses.Draygon.DraygonCannonPlmsVerification;
+using static SuperMetroid.Verification.Bosses.Draygon.DraygonCannonObjectsVerification;
 using static SuperMetroid.Verification.Bosses.Draygon.DraygonEscapeDragVerification;
 using static SuperMetroid.Verification.Bosses.Draygon.DraygonEyeEffectsVerification;
 using static SuperMetroid.Verification.Bosses.Draygon.DraygonIntroDanceDefinitionsVerification;
 using static SuperMetroid.Verification.Bosses.Draygon.DraygonPrebattleXrayVerification;
 using static SuperMetroid.Verification.Bosses.Draygon.DraygonScrollingSpeedCapVerification;
-using static SuperMetroid.Verification.Bosses.Draygon.DraygonTilemapProductionVerification;
 using static SuperMetroid.Verification.Bosses.Draygon.DraygonTurretCadenceVerification;
-using static SuperMetroid.Verification.Audio.DspRegisterBoundaryVerification;
+using static SuperMetroid.Verification.Audio.DspControlsVerification;
 using static SuperMetroid.Verification.Enemies.Elevator.ElevatorStandUpContactVerification;
 using static SuperMetroid.Verification.Areas.Maridia.ElevatubeScrollingVerification;
 using static SuperMetroid.Verification.Enemies.Artwork.EmptyExtendedFrameShotsVerification;
+using static SuperMetroid.Verification.Enemies.Artwork.EnemyExtendedFrameDisplaysVerification;
 using static SuperMetroid.Verification.Frontend.Ending.EndingSetupNmiWaitsVerification;
 using static SuperMetroid.Verification.Frontend.Ending.EndingSnapshotTestsVerification;
 using static SuperMetroid.Verification.Enemies.EnemyAngleDivisionVerification;
@@ -121,7 +169,7 @@ using static SuperMetroid.Verification.Areas.Escape.EscapeGateVisualsVerificatio
 using static SuperMetroid.Verification.Areas.Escape.EscapeTimerFloorVerification;
 using static SuperMetroid.Verification.Enemies.Evir.EvirInitTimerVerification;
 using static SuperMetroid.Verification.Map.ExploredMapPackingDefinitionsVerification;
-using static SuperMetroid.Verification.Rooms.Doors.EyeDoorPlmsVerification;
+using static SuperMetroid.Verification.Rooms.Doors.EyeDoorObjectsVerification;
 using static SuperMetroid.Verification.Rooms.Doors.EyeDoorSweatSpanUnderflowVerification;
 using static SuperMetroid.Verification.Hardware.EyeWindowSnapshotTestsVerification;
 using static SuperMetroid.Verification.Samus.Movement.FallingSpeedRecurrenceVerification;
@@ -133,18 +181,18 @@ using static SuperMetroid.Verification.Enemies.Fireflea.FirefleaFxVerification;
 using static SuperMetroid.Verification.Frontend.FrontendCompletionVerification;
 using static SuperMetroid.Verification.Frontend.FrontendRenderCaptureTestsVerification;
 using static SuperMetroid.Verification.Frontend.FrontendVerification;
-using static SuperMetroid.Verification.Rooms.Plms.FrozenGateGlitchVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.FrozenGateGlitchVerification;
 using static SuperMetroid.Verification.Enemies.Projectiles.FrozenTimeEnemyProjectilesVerification;
-using static SuperMetroid.Verification.Rooms.Plms.GModeGateGlitchVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.GModeGateGlitchVerification;
 using static SuperMetroid.Verification.Frontend.GameConfigurationVerification;
 using static SuperMetroid.Verification.Frontend.GameOver.GameOverRomDataVerification;
 using static SuperMetroid.Verification.Saves.GameSaveJsonVerification;
 using static SuperMetroid.Verification.Progression.GameTimeVerification;
-using static SuperMetroid.Verification.Frontend.GamepadInputVerification;
+using static SuperMetroid.Verification.Input.HeldButtonRepeatVerification;
 using static SuperMetroid.Verification.Runtime.GameplayCaptureIntegrationTestsVerification;
 using static SuperMetroid.Verification.Runtime.GameplaySnapshotTestsVerification;
-using static SuperMetroid.Verification.Rooms.Plms.GateBeamCollisionVerification;
-using static SuperMetroid.Verification.Rooms.Plms.GateJumpTraceVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.GateBeamCollisionVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.GateJumpTraceVerification;
 using static SuperMetroid.Verification.Enemies.SpacePirates.GoldNinjaDeathDropsVerification;
 using static SuperMetroid.Verification.Bosses.Torizo.GoldenTorizoAttackChoiceVerification;
 using static SuperMetroid.Verification.Samus.Grapple.GrappleDemoTrajectoryVerification;
@@ -153,19 +201,20 @@ using static SuperMetroid.Verification.Samus.Grapple.GrappleEnemyDeathVerificati
 using static SuperMetroid.Verification.Samus.Grapple.GrappleGatesVerification;
 using static SuperMetroid.Verification.Samus.Grapple.GrapplePoseRefireVerification;
 using static SuperMetroid.Verification.Samus.Grapple.GrappleSoundsVerification;
+using static SuperMetroid.Verification.Samus.Grapple.GrappleConnectionSpeedBoostVerification;
 using static SuperMetroid.Verification.Samus.Grapple.GrappleSpinVerification;
-using static SuperMetroid.Verification.Rooms.Plms.GreenHillGateGlitchVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.GreenHillGateGlitchVerification;
 using static SuperMetroid.Verification.Samus.Movement.GroundedBombSpreadVerification;
 using static SuperMetroid.Verification.Samus.Movement.GroundedSpreadTransitionVerification;
 using static SuperMetroid.Verification.Enemies.Gunship.GunshipLandingVerification;
 using static SuperMetroid.Verification.Hardware.HardwareVerification;
-using static SuperMetroid.Verification.Hardware.HardwareWindowsVerification;
 using static SuperMetroid.Verification.Samus.Abilities.HealthWarningVerification;
+using static SuperMetroid.Verification.Audio.SoundQueuePowerBombAdmissionVerification;
 using static SuperMetroid.Verification.Runtime.HeroShotRuntimeVerification;
 using static SuperMetroid.Verification.Runtime.HeroShotsVerification;
 using static SuperMetroid.Verification.Audio.HostIndependentAudioAcknowledgementsVerification;
 using static SuperMetroid.Verification.Rooms.Scrolling.ImplicitScrollResidueVerification;
-using static SuperMetroid.Verification.Frontend.IniEditingVerification;
+using static SuperMetroid.Verification.Rooms.Scrolling.StoredExploredMapsVerification;
 using static SuperMetroid.Verification.Frontend.Intro.IntroBabyActorDefinitionsVerification;
 using static SuperMetroid.Verification.Frontend.Intro.IntroCinematicArtworkVerification;
 using static SuperMetroid.Verification.Frontend.Intro.IntroCinematicRomDataVerification;
@@ -182,10 +231,11 @@ using static SuperMetroid.Verification.Samus.Movement.KnockbackHorizontalStopVer
 using static SuperMetroid.Verification.Samus.Movement.KnockbackShinesparkLaunchVerification;
 using static SuperMetroid.Verification.Bosses.Kraid.KraidArmSamusContactVerification;
 using static SuperMetroid.Verification.Enemies.Shaktool.ShaktoolSamusContactVerification;
-using static SuperMetroid.Verification.Bosses.Kraid.KraidRoomPlmsVerification;
+using static SuperMetroid.Verification.Enemies.EnemyStandingVerification;
+using static SuperMetroid.Verification.Bosses.Kraid.KraidRoomObjectsVerification;
 using static SuperMetroid.Verification.Bosses.Kraid.KraidRoomVisualsVerification;
 using static SuperMetroid.Verification.Rooms.Backgrounds.LibraryBackgroundVerification;
-using static SuperMetroid.Verification.Rooms.Plms.LoadStationDefinitionsVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.LoadStationDefinitionsVerification;
 using static SuperMetroid.Verification.Enemies.Magdollite.MagdolliteApexThresholdVerification;
 using static SuperMetroid.Verification.Runtime.MainGameLoopCarryVerification;
 using static SuperMetroid.Verification.Frontend.BootDemoSetCountVerification;
@@ -193,9 +243,9 @@ using static SuperMetroid.Verification.Enemies.MamaTurtles.MamaTurtleEnemyDefini
 using static SuperMetroid.Verification.Enemies.MamaTurtles.MamaTurtleShellContourVerification;
 using static SuperMetroid.Verification.Audio.ManagedAudioVerification;
 using static SuperMetroid.Verification.Frontend.Map.MapPresentationVerification;
-using static SuperMetroid.Verification.Areas.Maridia.MaridiaElevatubePlmVerification;
+using static SuperMetroid.Verification.Areas.Maridia.MaridiaElevatubeObjectVerification;
 using static SuperMetroid.Verification.Areas.Maridia.MaridiaElevatubeVisualsVerification;
-using static SuperMetroid.Verification.Enemies.MaridiaSnails.MaridiaLargeSnailCollisionDefinitionsVerification;
+using static SuperMetroid.Verification.Enemies.MaridiaSnails.OumCollisionDefinitionsVerification;
 using static SuperMetroid.Verification.Hud.MessageSnapshotTestsVerification;
 using static SuperMetroid.Verification.Enemies.Metroids.MetroidDeathDropsVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.MissileEdgeVerification;
@@ -207,36 +257,38 @@ using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainBodyHitboxe
 using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainContactHitboxesVerification;
 using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainDeathHandoffVerification;
 using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainFakeDeathLockVerification;
-using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainFakeDeathPlmsVerification;
+using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainFakeDeathObjectsVerification;
 using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainFakeDeathVisualsVerification;
 using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainGlassSuperMissileVerification;
 using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainGlitchMechanicsVerification;
 using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainHeadHitboxVerification;
-using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainInheritedExplosionIndexVerification;
+using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainDeathExplosionStartVerification;
 using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainMissileWalkResetVerification;
 using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainRainbowVerification;
 using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainRaiseCounterVerification;
 using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainRingBabyHealthVerification;
+using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainMouthLaserDamageVerification;
 using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainRinkaDoorSpawnVerification;
 using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainSmallPurpleBreathVerification;
 using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainTubeHdmaDeletionVerification;
 using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainTubeTimingVerification;
 using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainWalkBackwardsPoseVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.MurderBeamVerification;
-using static SuperMetroid.Verification.Rooms.Plms.NoobTubePlmVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.NoobTubeObjectVerification;
 using static SuperMetroid.Verification.Rooms.Backgrounds.OceanSkyVerification;
 using static SuperMetroid.Verification.Rooms.Backgrounds.ScrollingSkyLayerVerification;
 using static SuperMetroid.Verification.Fx.Layer3PlaneVerification;
+using static SuperMetroid.Verification.Fx.FxOverlayPlacementIdentityVerification;
 using static SuperMetroid.Verification.Areas.Ceres.CeresMode7MapVerification;
-using static SuperMetroid.Verification.Rooms.BgArtworkBindingsVerification;
 using static SuperMetroid.Verification.Bosses.Kraid.KraidBodyPublicationVerification;
 using static SuperMetroid.Verification.Bosses.Phantoon.PhantoonBodyPublicationVerification;
 using static SuperMetroid.Verification.Bosses.Draygon.DraygonBodyPublicationVerification;
-using static SuperMetroid.Verification.Bosses.Crocomire.CrocomireMeltPublicationVerification;
+using static SuperMetroid.Verification.Bosses.Crocomire.CrocomireMeltFrameSelectionVerification;
+using static SuperMetroid.Verification.Bosses.Crocomire.CrocomireFirstMeltHeightVerification;
 using static SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainBodyPublicationVerification;
 using static SuperMetroid.Verification.Bosses.Ridley.CeresRidleyBodyPublicationVerification;
 using static SuperMetroid.Verification.Rooms.Backgrounds.RoomBackgroundsVerification;
-using static SuperMetroid.Verification.Rooms.Plms.OldTourianEscapeShaftWallVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.OldTourianEscapeShaftWallVerification;
 using static SuperMetroid.Verification.Harness.OperationContractsVerification;
 using static SuperMetroid.Verification.Harness.NullContractsVerification;
 using static SuperMetroid.Verification.Harness.SpanQueriesVerification;
@@ -249,6 +301,7 @@ using static SuperMetroid.Verification.Frontend.Pause.PauseMomentumVerification;
 using static SuperMetroid.Verification.Frontend.Pause.PausePaletteSoundVerification;
 using static SuperMetroid.Verification.Frontend.Pause.PauseReserveArrowRebindVerification;
 using static SuperMetroid.Verification.Frontend.Pause.PauseReserveArrowVerification;
+using static SuperMetroid.Verification.Frontend.Pause.PauseReserveRowToggleVerification;
 using static SuperMetroid.Verification.Frontend.Pause.PauseReserveHudVerification;
 using static SuperMetroid.Verification.Frontend.Pause.PauseReserveManualVerification;
 using static SuperMetroid.Verification.Frontend.Pause.PauseReserveTanksVerification;
@@ -256,15 +309,15 @@ using static SuperMetroid.Verification.Frontend.Pause.PauseSnapshotTestsVerifica
 using static SuperMetroid.Verification.Frontend.Pause.PauseHudPlaneVerification;
 using static SuperMetroid.Verification.Bosses.Phantoon.PhantoonPositionVerification;
 using static SuperMetroid.Verification.Bosses.Phantoon.PhantoonWaveVerification;
-using static SuperMetroid.Verification.Rooms.Plms.PlmsAndPostureVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.RoomObjectsAndPostureVerification;
 using static SuperMetroid.Verification.Enemies.Powamp.PowampDeathSequenceVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.PowerBombBoundaryVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.PowerBombDeathRadiusVerification;
-using static SuperMetroid.Verification.Samus.Palettes.PowerBombFixedColorsVerification;
+using static SuperMetroid.Verification.Samus.Palettes.PowerBombGlowColorsVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.PowerBombFuseVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.PowerBombRuntimeIntegrationVerification;
-using static SuperMetroid.Verification.Hardware.PpuLayoutBoundaryVerification;
-using static SuperMetroid.Verification.Hardware.PpuMemorySnapshotTestsVerification;
+using static SuperMetroid.Verification.Hardware.PpuMemoryModelVerification;
+using static SuperMetroid.Verification.Hardware.FramePaintTestsVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.ProjectileContactPhaseVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.ProjectileCooldownsVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.ProjectileInheritanceProbeVerification;
@@ -272,10 +325,9 @@ using static SuperMetroid.Verification.Enemies.Puromi.PuromiArcPositionVerificat
 using static SuperMetroid.Verification.Fx.QuicksandVerification;
 using static SuperMetroid.Verification.Bosses.MotherBrain.RainbowReleaseKnockbackVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.RedTowerHeroVerification;
-using static SuperMetroid.Verification.Rooms.Plms.RefillStationLockVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.RefillStationLockVerification;
 using static SuperMetroid.Verification.Bosses.Draygon.ReleasedSamusFallsOffDraygonVerification;
 using static SuperMetroid.Verification.Rendering.RenderFrameHandoffTestsVerification;
-using static SuperMetroid.Verification.Rendering.RenderPresentationGateTestsVerification;
 using static SuperMetroid.Verification.Rendering.RenderingAndRoomsVerification;
 using static SuperMetroid.Verification.Harness.ReplayTraceCompactionVerification;
 using static SuperMetroid.Verification.Harness.ReplaySnapshotVerification;
@@ -286,7 +338,8 @@ using static SuperMetroid.Verification.Enemies.RespawnedEnemyContactVerification
 using static SuperMetroid.Verification.Bosses.Ridley.RidleyCollisionDefinitionsVerification;
 using static SuperMetroid.Verification.Bosses.Ridley.RidleyExplosionDefinitionsVerification;
 using static SuperMetroid.Verification.Bosses.Ridley.RidleyShotHealthStageVerification;
-using static SuperMetroid.Verification.Rooms.Plms.RightFacingGateGlitchVerification;
+using static SuperMetroid.Verification.Bosses.Ridley.RidleyWingBeatVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.RightFacingGateGlitchVerification;
 using static SuperMetroid.Verification.Rooms.RoomAssetRomDataVerification;
 using static SuperMetroid.Verification.Rooms.RoomCallbackDefinitionsVerification;
 using static SuperMetroid.Verification.Rooms.RoomDefinitionIntegrationVerification;
@@ -294,12 +347,12 @@ using static SuperMetroid.Verification.Rooms.RoomEnemiesVerification;
 using static SuperMetroid.Verification.Enemies.RoomEnemyLoadContractsVerification;
 using static SuperMetroid.Verification.Fx.RoomFxRomDataVerification;
 using static SuperMetroid.Verification.Fx.RoomFxSnapshotTestsVerification;
-using static SuperMetroid.Verification.Rooms.RoomHeaderDefinitionsVerification;
+using static SuperMetroid.Verification.Rooms.RoomDefinitionsVerification;
 using static SuperMetroid.Verification.Rooms.RoomMainCodeCatalogVerification;
-using static SuperMetroid.Verification.Rooms.Plms.RoomPlmHeaderCatalogVerification;
-using static SuperMetroid.Verification.Rooms.Plms.RoomPlmInstructionListCatalogVerification;
-using static SuperMetroid.Verification.Rooms.Plms.RoomPlmPopulationDefinitionsVerification;
-using static SuperMetroid.Verification.Rooms.Plms.RoomPlmPopulationVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.RoomObjectHeaderCatalogVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.RoomObjectAnimationScriptCatalogVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.RoomObjectPopulationDefinitionsVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.RoomObjectPopulationVerification;
 using static SuperMetroid.Verification.Rooms.Scrolling.RoomScrollDefinitionsVerification;
 using static SuperMetroid.Verification.Rooms.RoomSetupCodeCatalogVerification;
 using static SuperMetroid.Verification.Rooms.RoomStateDefinitionsVerification;
@@ -308,67 +361,83 @@ using static SuperMetroid.Verification.Runtime.RuntimeCartridgeBoundaryVerificat
 using static SuperMetroid.Verification.Samus.Movement.SamusAerialAndLiquidsVerification;
 using static SuperMetroid.Verification.Samus.SamusAimVerification;
 using static SuperMetroid.Verification.Samus.SamusDamageAndGrabVerification;
-using static SuperMetroid.Verification.Rooms.Plms.SamusEaterVisualsVerification;
-using static SuperMetroid.Verification.Samus.Grapple.SamusGrappleRomDataVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.SamusEaterVisualsVerification;
+using static SuperMetroid.Verification.Samus.Grapple.GrappleBeamDefinitionsVerification;
 using static SuperMetroid.Verification.Samus.Grapple.SamusGrappleVerification;
 using static SuperMetroid.Verification.Samus.Hud.SamusHudSelectionVerification;
+using static SuperMetroid.Verification.Samus.Hud.AutoCancelledItemVerification;
 using static SuperMetroid.Verification.Samus.Palettes.SamusHurtColorsVerification;
 using static SuperMetroid.Verification.Samus.Palettes.SamusHyperBeamColorsVerification;
 using static SuperMetroid.Verification.Samus.Abilities.SamusMorphBallVerification;
 using static SuperMetroid.Verification.Samus.SamusMotionCoreVerification;
-using static SuperMetroid.Verification.Samus.Movement.SamusMovementRomDataVerification;
-using static SuperMetroid.Verification.Samus.Palettes.SamusPaletteRomDataVerification;
+using static SuperMetroid.Verification.Samus.Movement.SamusMovementDefinitionsVerification;
+using static SuperMetroid.Verification.Samus.Palettes.SamusPaletteDefinitionsVerification;
 using static SuperMetroid.Verification.Samus.Poses.SamusPoseHistoryVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.SamusProjectileRomDataVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.SamusProjectilesVerification;
-using static SuperMetroid.Verification.Samus.Drawing.SamusRenderingRomDataVerification;
+using static SuperMetroid.Verification.Samus.Drawing.SamusDrawingDefinitionsVerification;
 using static SuperMetroid.Verification.Samus.Artwork.SamusRenderingVerification;
 using static SuperMetroid.Verification.Samus.Abilities.SamusShinesparkVerification;
-using static SuperMetroid.Verification.Samus.Abilities.SamusSpecialSequenceRomDataVerification;
+using static SuperMetroid.Verification.Samus.Abilities.SamusSpecialSequenceDefinitionsVerification;
 using static SuperMetroid.Verification.Samus.Abilities.SamusSpecialStatesVerification;
 using static SuperMetroid.Verification.Samus.Movement.SamusTerrainMovementVerification;
+using static SuperMetroid.Verification.Samus.Movement.SolidEnemyProbeReachVerification;
+using static SuperMetroid.Verification.Samus.Movement.SolidEnemyContactRecordsVerification;
+using static SuperMetroid.Verification.Samus.Movement.SamusSpeedLimitVerification;
+using static SuperMetroid.Verification.Samus.Movement.InsideBlockTopSampleVerification;
 using static SuperMetroid.Verification.Samus.SamusTurnsAndKnockbackVerification;
 using static SuperMetroid.Verification.Samus.Palettes.SamusVisorColorsVerification;
-using static SuperMetroid.Verification.Samus.Abilities.SamusXrayRomDataVerification;
+using static SuperMetroid.Verification.Samus.Abilities.XrayScopeDefinitionsVerification;
 using static SuperMetroid.Verification.Fx.SandAnimatedTilesVerification;
-using static SuperMetroid.Verification.Rooms.Plms.SaveConfirmationCadenceVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.SaveConfirmationCadenceVerification;
+using static SuperMetroid.Verification.Hud.MessageBoxPausesVerification;
 using static SuperMetroid.Verification.Saves.SaveRamLayoutVerification;
-using static SuperMetroid.Verification.Rooms.Scrolling.ScrollPlmsVerification;
+using static SuperMetroid.Verification.Rooms.Scrolling.ScrollObjectsVerification;
+using static SuperMetroid.Verification.Rooms.Doors.DoorSetupNamesVerification;
 using static SuperMetroid.Verification.Samus.Movement.ShallowWaterJumpVerification;
 using static SuperMetroid.Verification.Samus.Abilities.ShinesparkEnemyStopVerification;
-using static SuperMetroid.Verification.Bosses.MotherBrain.ShitroidGradualAccelerationVerification;
-using static SuperMetroid.Verification.Rooms.Plms.ShotBlockPlmProgramsVerification;
+using static SuperMetroid.Verification.Bosses.MotherBrain.BabyMetroidGradualAccelerationVerification;
+using static SuperMetroid.Verification.Bosses.MotherBrain.BabyMetroidScrollPairVerification;
+using static SuperMetroid.Verification.Bosses.MotherBrain.BabyMetroidPowerBombVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.ShotBlockObjectProgramsVerification;
 using static SuperMetroid.Verification.Enemies.Shutters.ShutterRidingVerification;
 using static SuperMetroid.Verification.Enemies.Shutters.ShutterScrewContactVerification;
+using static SuperMetroid.Verification.Enemies.FollowUpAfterStruckPartVerification;
+using static SuperMetroid.Verification.Enemies.EnemyTerrainBlockScanVerification;
 using static SuperMetroid.Verification.Enemies.SpacePirates.SpacePirateCollisionDefinitionsVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.SpacetimeBeamVerification;
 using static SuperMetroid.Verification.Enemies.Sparks.SparkCrashAlignmentVerification;
 using static SuperMetroid.Verification.Spatial.SpatialValuesVerification;
-using static SuperMetroid.Verification.Audio.SpcMemoryBoundaryVerification;
+using static SuperMetroid.Verification.Spatial.TypedTurnsAndZoomVerification;
+using static SuperMetroid.Verification.Audio.SpcDriverMemoryVerification;
 using static SuperMetroid.Verification.Audio.SpcSoundLibrary2PointersVerification;
 using static SuperMetroid.Verification.Samus.Abilities.SpeedBoosterCollisionBlocksVerification;
 using static SuperMetroid.Verification.Samus.Abilities.SpeedBoosterVisualsVerification;
-using static SuperMetroid.Verification.Samus.Abilities.SpeedPaletteOverrunVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.RevealAndWallVisualsVerification;
+using static SuperMetroid.Verification.Samus.Abilities.SpeedBoosterInheritedStepVerification;
 using static SuperMetroid.Verification.Enemies.Spike.SpikeDamageBoostVerification;
 using static SuperMetroid.Verification.Samus.Artwork.SamusLandingDrawVerification;
 using static SuperMetroid.Verification.Rooms.Doors.DoorTransitionAutosaveVerification;
 using static SuperMetroid.Verification.Enemies.Spike.SpikeShinesparkSuitVerification;
-using static SuperMetroid.Verification.Bosses.SporeSpawn.SporeSpawnCeilingPlmsVerification;
+using static SuperMetroid.Verification.Bosses.SporeSpawn.SporeSpawnCeilingObjectsVerification;
 using static SuperMetroid.Verification.Bosses.SporeSpawn.SporeSpawnCeilingVisualsVerification;
 using static SuperMetroid.Verification.Samus.Movement.SpringBallBounceVerification;
 using static SuperMetroid.Verification.Samus.Movement.SpringBallFallingFallbackVerification;
 using static SuperMetroid.Verification.Samus.Movement.SquareSlopeBeamCollisionVerification;
-using static SuperMetroid.Verification.Rooms.Plms.StationAnimationProgramDefinitionsVerification;
+using static SuperMetroid.Verification.Rooms.RoomObjects.StationAnimationProgramDefinitionsVerification;
 using static SuperMetroid.Verification.Harness.StrictFailuresVerification;
 using static SuperMetroid.Verification.Samus.Abilities.SuitPickupPeriodicDamageVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.SuperMissileDeathAnimationVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.SuperMissileEnemyHitQuakeVerification;
 using static SuperMetroid.Verification.Frontend.Title.TitleSequenceRomDataVerification;
 using static SuperMetroid.Verification.Frontend.Title.TitleSnapshotTestsVerification;
-using static SuperMetroid.Verification.Areas.Tourian.TourianAccessPlmProgramsVerification;
+using static SuperMetroid.Verification.Areas.Tourian.TourianAccessObjectProgramsVerification;
 using static SuperMetroid.Verification.Areas.Tourian.TourianAccessVisualsVerification;
+using static SuperMetroid.Verification.Areas.Tourian.EscapeAcidRiseVerification;
+using static SuperMetroid.Verification.Areas.Tourian.TourianFirstRoomMapVerification;
 using static SuperMetroid.Verification.Areas.Tourian.TourianStatueDescentRoundingVerification;
 using static SuperMetroid.Verification.Areas.Tourian.TourianStatueXrayFreezeVerification;
+using static SuperMetroid.Verification.Areas.Tourian.TourianStatueSceneLookVerification;
 using static SuperMetroid.Verification.Fx.TreadmillPhysicsVerification;
 using static SuperMetroid.Verification.Hardware.TypedWordsVerification;
 using static SuperMetroid.Verification.Frontend.Pause.UnpauseElevatorFlagsVerification;
@@ -376,11 +445,10 @@ using static SuperMetroid.Verification.Frontend.Pause.UnpauseReserveBlackoutVeri
 using static SuperMetroid.Verification.Frontend.Pause.UnpauseStationLockReleaseVerification;
 using static SuperMetroid.Verification.Frontend.Pause.PauseRemappedShoulderVerification;
 using static SuperMetroid.Verification.Enemies.VerticalOffScreenDeletionVerification;
-using static SuperMetroid.Verification.Rooms.Scrolling.ViewportParityVerification;
+using static SuperMetroid.Verification.Enemies.EnemyViewVerification;
 using static SuperMetroid.Verification.Samus.Movement.WallJumpDustVerification;
 using static SuperMetroid.Verification.Samus.Movement.WallJumpSpinExitVerification;
 using static SuperMetroid.Verification.Rooms.LevelData.WallProbeBombBlockVerification;
-using static SuperMetroid.Verification.Rendering.WindowPixelsVerification;
 using static SuperMetroid.Verification.Hardware.WordReadsVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.WrapShotEnemiesVerification;
 using static SuperMetroid.Verification.Samus.Projectiles.WrapShotRoomsVerification;
@@ -394,15 +462,29 @@ using static SuperMetroid.Verification.Samus.Abilities.XrayInputVerification;
 using static SuperMetroid.Verification.Samus.Abilities.XrayOverlaysVerification;
 using static SuperMetroid.Verification.Samus.Abilities.XrayRevealVerification;
 using static SuperMetroid.Verification.Samus.Abilities.XrayRoomDisplayVerification;
-using static SuperMetroid.Verification.Samus.Abilities.XraySetupStageDomainVerification;
+using static SuperMetroid.Verification.Samus.Abilities.XrayWarmUpVerification;
 using static SuperMetroid.Verification.Samus.Abilities.XraySetupVerification;
 using static SuperMetroid.Verification.Samus.Abilities.XrayTilemapVerification;
-using static SuperMetroid.Verification.Samus.Abilities.XrayWindowGeometryVerification;
 using static SuperMetroid.Verification.Enemies.YappingMaws.YappingMawGrappleReleaseVerification;
 using static SuperMetroid.Verification.Areas.Escape.ZebesEscapeFadeVerification;
 using static SuperMetroid.Verification.Enemies.Crawlers.ZeroDistanceJumpContactVerification;
+using static SuperMetroid.Verification.Frontend.Ending.EndingShootingStarFieldVerification;
+using static SuperMetroid.Verification.Frontend.Map.MapAnimationLimitsVerification;
+using static SuperMetroid.Verification.Runtime.Attract.AttractDemoLoadWaitsVerification;
+using static SuperMetroid.Verification.Runtime.Attract.AttractDemoRoomSetupVerification;
+using static SuperMetroid.Verification.Enemies.EnemyMathBoundsVerification;
+using static SuperMetroid.Verification.Bosses.Botwoon.BotwoonTrailRingVerification;
+using static SuperMetroid.Verification.Frontend.Ending.EndingWavySamusWaveVerification;
+using static SuperMetroid.Verification.Samus.Projectiles.SamusBombCountVerification;
+using static SuperMetroid.Verification.Samus.Artwork.SamusArtOriginRangeVerification;
+using static SuperMetroid.Verification.Samus.SamusSuitDamageVerification;
+using static SuperMetroid.Verification.Rooms.RoomGridBoundsVerification;
+using static SuperMetroid.Verification.Compatibility.CompatibilitySubpixelInputsVerification;
+using static SuperMetroid.Verification.Rooms.Doors.DoorCapAbsentFramesVerification;
+using static SuperMetroid.Verification.Samus.SamusPreviousPositionWritesVerification;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.TestSupport.VerificationOracles;
+using System.Collections.Frozen;
 
 namespace SuperMetroid.Verification.Harness;
 /// <summary>Registers the portable render-contract checks and the independent suites of the full verifier run.</summary>
@@ -411,27 +493,33 @@ internal static class FullRunSuitesVerification
     /// <summary>One outermost suite of the full no-argument run.</summary>
     internal sealed record RegisteredSuite(string Name, Action Body);
 
+    /// <summary>The six full-movie parity replays: the only suites exempt from the suite time limit (#1532).</summary>
+    internal static readonly FrozenSet<string> MovieReplaySuites = FrozenSet.Create(
+        nameof(VerifyRidleyFullMovie),
+        nameof(VerifyMotherBrainGlitchMovie),
+        nameof(VerifyLowPercentPlaythroughMovie),
+        nameof(VerifyFullPlaythroughMovie),
+        nameof(VerifyDrunkPlaythroughMovie),
+        nameof(VerifyLowcPlaythroughMovie));
+
     /// <summary>
-    /// The portable render contract (<c>--render-contract</c>): every snapshot, codec, publication,
-    /// scene-capture and software parity check. It deliberately excludes unrelated gameplay audits,
-    /// and never loads the Windows desktop or a graphics backend.
+    /// The portable render contract (<c>--render-contract</c>): every snapshot, codec, publication
+    /// and scene-capture check, whose pixels are drawn on the WARP device. It deliberately excludes
+    /// unrelated gameplay audits, and never loads the Windows desktop.
     /// </summary>
     internal static RegisteredSuite[] RenderContractSuites() =>
     [
         new(nameof(VerifyGameConfigurationIni), () => VerifyGameConfigurationIni()),
-        new(nameof(VerifyViewportTileRowParity), () => VerifyViewportTileRowParity()),
-        new(nameof(VerifyPpuMemorySnapshotOwnership), () => VerifyPpuMemorySnapshotOwnership()),
+        new(nameof(VerifyFramePaintOwnership), () => VerifyFramePaintOwnership()),
         new(nameof(VerifyTitleRenderSnapshots), () => VerifyTitleRenderSnapshots()),
         new(nameof(VerifyPauseRenderSnapshots), () => VerifyPauseRenderSnapshots()),
         new(nameof(VerifyPauseHudFromLayer3Plane), () => VerifyPauseHudFromLayer3Plane()),
         new(nameof(VerifyPauseBossMarkers), () => VerifyPauseBossMarkers()),
         new(nameof(VerifyFileMenuRenderSnapshots), () => VerifyFileMenuRenderSnapshots()),
         new(nameof(VerifyRenderFrameHandoff), () => VerifyRenderFrameHandoff()),
-        new(nameof(VerifyRenderPresentationGate), () => VerifyRenderPresentationGate()),
         new(nameof(VerifyFrontendRenderCapture), () => VerifyFrontendRenderCapture()),
         new(nameof(VerifyCinematicRenderSnapshots), () => VerifyCinematicRenderSnapshots()),
         new(nameof(VerifyGameplaySnapshots), () => VerifyGameplaySnapshots()),
-        new(nameof(VerifyWindowPixels), () => VerifyWindowPixels()),
         new(nameof(VerifyColorWindowSnapshots), () => VerifyColorWindowSnapshots()),
         new(nameof(VerifyMessageSnapshots), () => VerifyMessageSnapshots()),
         new(nameof(VerifyEyeWindowSnapshots), () => VerifyEyeWindowSnapshots()),
@@ -451,7 +539,7 @@ internal static class FullRunSuitesVerification
     internal static RegisteredSuite[] FullRunSuites() =>
     [
         // The six SMV parity replays, each from its committed compact trace (docs/smv-gameplay-parity.md).
-        new(nameof(VerifyRidleyFullMovie), () => VerifyRidleyFullMovie(Path.GetFullPath(RidleyTraceDirectory))),
+        new(nameof(VerifyRidleyFullMovie), () => VerifyRidleyFullMovie(Path.GetFullPath(ReplayMovieFixture.Ridley.TraceDirectory))),
         new(nameof(VerifyMotherBrainGlitchMovie), () => VerifyMotherBrainGlitchMovie("csharp/test-fixtures/replay-traces/mother-brain-glitch")),
         new(nameof(VerifyLowPercentPlaythroughMovie), () => VerifyLowPercentPlaythroughMovie("csharp/test-fixtures/replay-traces/low-13-percent")),
         new(nameof(VerifyFullPlaythroughMovie), () => VerifyFullPlaythroughMovie("csharp/test-fixtures/replay-traces/full-100-percent")),
@@ -459,20 +547,31 @@ internal static class FullRunSuitesVerification
         new(nameof(VerifyLowcPlaythroughMovie), () => VerifyLowcPlaythroughMovie("csharp/test-fixtures/replay-traces/lowc")),
         new(nameof(VerifyRuntimeAddressSpaceHasNoCartridgeApi), () => VerifyRuntimeAddressSpaceHasNoCartridgeApi()),
         new(nameof(VerifyDebuggerStateRejectsStaleLayouts), () => VerifyDebuggerStateRejectsStaleLayouts()),
-        new(nameof(VerifyCpuBusBoundary), () => VerifyCpuBusBoundary()),
+        new(nameof(VerifyDebuggerStateRestoresCatalogMembers), () => VerifyDebuggerStateRestoresCatalogMembers()),
+        new(nameof(VerifyDebuggerStateRebuildsHashKeyedCollections), () => VerifyDebuggerStateRebuildsHashKeyedCollections()),
+        new(nameof(VerifyDebuggerStatePacksLevelBlocks), () => VerifyDebuggerStatePacksLevelBlocks()),
+        new(nameof(VerifyDebuggerStateRestoresRoomObjectVisuals), () => VerifyDebuggerStateRestoresRoomObjectVisuals()),
+        new(nameof(VerifyDebuggerStateIndexesReachedCatalogs), () => VerifyDebuggerStateIndexesReachedCatalogs()),
+        new(nameof(VerifyDefinitionCandidatesCoverEnemyCatalogs), () => VerifyDefinitionCandidatesCoverEnemyCatalogs()),
+        new(nameof(VerifyDefinitionCandidatesCoverWorldCatalogs), () => VerifyDefinitionCandidatesCoverWorldCatalogs()),
+        new(nameof(VerifyDefinitionCandidatesCoverOtherCatalogs), () => VerifyDefinitionCandidatesCoverOtherCatalogs()),
+        new(nameof(VerifyWorkRamCells), () => VerifyWorkRamCells()),
         new(nameof(VerifyCanonicalWordReads), () => VerifyCanonicalWordReads()),
-        new(nameof(VerifyPpuLayoutBoundary), () => VerifyPpuLayoutBoundary()),
-        new(nameof(VerifyDspRegisterBoundary), () => VerifyDspRegisterBoundary()),
-        new(nameof(VerifySpcMemoryBoundary), () => VerifySpcMemoryBoundary()),
+        new(nameof(VerifyPpuMemoryModel), () => VerifyPpuMemoryModel()),
+        new(nameof(VerifyDspControls), () => VerifyDspControls()),
+        new(nameof(VerifySpcDriverMemory), () => VerifySpcDriverMemory()),
         new(nameof(VerifyRoomEnemyLoadContracts), () => VerifyRoomEnemyLoadContracts()),
         new(nameof(VerifyOperationContracts), () => VerifyOperationContracts()),
         new(nameof(VerifyNullContracts), () => VerifyNullContracts()),
         new(nameof(VerifySpanQueries), () => VerifySpanQueries()),
-        new(nameof(VerifyAndroidHostPolicies), () => VerifyAndroidHostPolicies()),
         new(nameof(VerifyBoostFloorScroll), () => VerifyBoostFloorScroll()),
         new(nameof(VerifyXrayControls), () => VerifyXrayControls()),
         new(nameof(VerifyIntroPoseHistory), () => VerifyIntroPoseHistory()),
         new(nameof(VerifyCinematicTextGlow), () => VerifyCinematicTextGlow()),
+        new(nameof(VerifyIntroCaretHiding), () => VerifyIntroCaretHiding()),
+        new(nameof(VerifyLoopingSpritePlacement), () => VerifyLoopingSpritePlacement()),
+        new(nameof(VerifySpeedBoosterEchoesPublishedOffView), () => VerifySpeedBoosterEchoesPublishedOffView()),
+        new(nameof(VerifyProjectileTrailParticles), () => VerifyProjectileTrailParticles()),
         new(nameof(VerifyProjectileContactPhase), () => VerifyProjectileContactPhase(verifyPhase: true)),
         new(nameof(VerifyProjectileRuntimePhase), () => VerifyProjectileRuntimePhase()),
         new(nameof(VerifyMorphedSpikeRelease), () => VerifyMorphedSpikeRelease()),
@@ -482,26 +581,167 @@ internal static class FullRunSuitesVerification
         new(nameof(VerifyReserveMode), () => VerifyReserveMode("csharp/test-fixtures/movement-release/reserve-mode-433.csv")),
         new(nameof(VerifyCinematicCrystalFlash), () => VerifyCinematicCrystalFlash("csharp/test-fixtures/movement-release/cinematic-flash-432.csv")),
         new(nameof(VerifyElevatubeScrolling), () => VerifyElevatubeScrolling()),
-        new(nameof(VerifyIniEditing), () => VerifyIniEditing()),
-        new(nameof(VerifyBackgroundSampler), () => VerifyBackgroundSampler()),
         .. RenderContractSuites(),
         new(nameof(VerifyRandomNumberGeneratorExhaustively), () => VerifyRandomNumberGeneratorExhaustively()),
-        new(nameof(SaveLoadRandomAudit), () => SaveLoadRandomAudit.Run(Path.GetFullPath("Super Metroid.smc"), InstalledFixtures.BindGame)),
+        new(nameof(SaveLoadRandomAudit), () => SaveLoadRandomAudit.Run(InstalledFixtures.BindGame)),
         new(nameof(VerifySandAnimatedTiles), () => VerifySandAnimatedTiles()),
         new(nameof(VerifyQuicksand), () => VerifyQuicksand()),
         new(nameof(VerifyTreadmillPhysics), () => VerifyTreadmillPhysics()),
         new(nameof(VerifyPhantoonPosition), () => VerifyPhantoonPosition()),
         new(nameof(VerifyPausePaletteSound), () => VerifyPausePaletteSound()),
         new(nameof(VerifyKnownRandomSequence), () => VerifyKnownRandomSequence()),
-        new(nameof(VerifyTimedHeldInputTimeline), () => VerifyTimedHeldInputTimeline()),
         new(nameof(VerifyEventBitfield), () => VerifyEventBitfield()),
         new(nameof(VerifyBossBitfield), () => VerifyBossBitfield()),
         new(nameof(VerifyMultiplicationExhaustively), () => VerifyMultiplicationExhaustively()),
         new(nameof(VerifySmCompressionFormat), () => VerifySmCompressionFormat()),
         new(nameof(VerifyVramWriteQueue), () => VerifyVramWriteQueue()),
-        new(nameof(VerifyEscapeTimerBcd), () => VerifyEscapeTimerBcd()),
         new(nameof(VerifyEscapeTimerStateMachine), () => VerifyEscapeTimerStateMachine()),
         new(nameof(VerifyEscapeTimerFloor), () => VerifyEscapeTimerFloor()),
+        new(nameof(SuperMetroid.Verification.Compatibility.RandomChanceVerification.VerifyRandomChanceRules),
+            SuperMetroid.Verification.Compatibility.RandomChanceVerification.VerifyRandomChanceRules),
+        new(nameof(SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainRandomChancesVerification.VerifyMotherBrainRandomChances),
+            SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainRandomChancesVerification.VerifyMotherBrainRandomChances),
+        new(nameof(SuperMetroid.Verification.Bosses.Ridley.RidleyRandomChancesVerification.VerifyRidleyRandomChances),
+            SuperMetroid.Verification.Bosses.Ridley.RidleyRandomChancesVerification.VerifyRidleyRandomChances),
+        new(nameof(SuperMetroid.Verification.Bosses.Crocomire.CrocomireRandomChancesVerification.VerifyCrocomireRandomChances),
+            SuperMetroid.Verification.Bosses.Crocomire.CrocomireRandomChancesVerification.VerifyCrocomireRandomChances),
+        new(nameof(SuperMetroid.Verification.Bosses.Draygon.DraygonRandomChancesVerification.VerifyDraygonRandomChances),
+            SuperMetroid.Verification.Bosses.Draygon.DraygonRandomChancesVerification.VerifyDraygonRandomChances),
+        new(nameof(SuperMetroid.Verification.Areas.Ceres.CeresFallingDebrisChanceVerification.VerifyCeresFallingDebrisChance),
+            SuperMetroid.Verification.Areas.Ceres.CeresFallingDebrisChanceVerification.VerifyCeresFallingDebrisChance),
+        new(nameof(SuperMetroid.Verification.Bosses.Botwoon.BotwoonRandomChancesVerification.VerifyBotwoonRandomChances),
+            SuperMetroid.Verification.Bosses.Botwoon.BotwoonRandomChancesVerification.VerifyBotwoonRandomChances),
+        new(nameof(SuperMetroid.Verification.Bosses.Kraid.KraidRandomChancesVerification.VerifyKraidRandomChances),
+            SuperMetroid.Verification.Bosses.Kraid.KraidRandomChancesVerification.VerifyKraidRandomChances),
+        new(nameof(SuperMetroid.Verification.Bosses.Kraid.KraidMouthHitReachVerification.VerifyKraidMouthHitReach),
+            SuperMetroid.Verification.Bosses.Kraid.KraidMouthHitReachVerification.VerifyKraidMouthHitReach),
+        new(nameof(SuperMetroid.Verification.Enemies.Beetom.BeetomRandomChancesVerification.VerifyBeetomRandomChances),
+            SuperMetroid.Verification.Enemies.Beetom.BeetomRandomChancesVerification.VerifyBeetomRandomChances),
+        new(nameof(SuperMetroid.Verification.Enemies.Hoppers.HopperRandomChancesVerification.VerifyHopperRandomChances),
+            SuperMetroid.Verification.Enemies.Hoppers.HopperRandomChancesVerification.VerifyHopperRandomChances),
+        new(nameof(SuperMetroid.Verification.Enemies.Kago.KagoRandomChancesVerification.VerifyKagoRandomChances),
+            SuperMetroid.Verification.Enemies.Kago.KagoRandomChancesVerification.VerifyKagoRandomChances),
+        new(nameof(SuperMetroid.Verification.Enemies.Owtch.OwtchSurfacingChanceVerification.VerifyOwtchSurfacingChance),
+            SuperMetroid.Verification.Enemies.Owtch.OwtchSurfacingChanceVerification.VerifyOwtchSurfacingChance),
+        new(nameof(SuperMetroid.Verification.Enemies.Projectiles.EnemyProjectileScatterChancesVerification.VerifyEnemyProjectileScatterChances),
+            SuperMetroid.Verification.Enemies.Projectiles.EnemyProjectileScatterChancesVerification.VerifyEnemyProjectileScatterChances),
+        new(nameof(SuperMetroid.Verification.Enemies.SpacePirates.SpacePirateRandomChancesVerification.VerifySpacePirateRandomChances),
+            SuperMetroid.Verification.Enemies.SpacePirates.SpacePirateRandomChancesVerification.VerifySpacePirateRandomChances),
+        new(nameof(SuperMetroid.Verification.Enemies.Alcoon.AlcoonRandomChoicesVerification.VerifyAlcoonRandomChoices),
+            SuperMetroid.Verification.Enemies.Alcoon.AlcoonRandomChoicesVerification.VerifyAlcoonRandomChoices),
+        new(nameof(SuperMetroid.Verification.Enemies.EnemyDropRollChanceVerification.VerifyEnemyDropRollChance),
+            SuperMetroid.Verification.Enemies.EnemyDropRollChanceVerification.VerifyEnemyDropRollChance),
+        new(nameof(SuperMetroid.Verification.Enemies.Projectiles.EnemyProjectileRandomBranchChanceVerification.VerifyEnemyProjectileRandomBranchChance),
+            SuperMetroid.Verification.Enemies.Projectiles.EnemyProjectileRandomBranchChanceVerification.VerifyEnemyProjectileRandomBranchChance),
+        new(nameof(SuperMetroid.Verification.Enemies.Yard.YardRandomChancesVerification.VerifyYardRandomChances),
+            SuperMetroid.Verification.Enemies.Yard.YardRandomChancesVerification.VerifyYardRandomChances),
+        new(nameof(SuperMetroid.Verification.Samus.Movement.SamusBreathBubbleSoundVerification.VerifySamusBreathBubbleSound),
+            SuperMetroid.Verification.Samus.Movement.SamusBreathBubbleSoundVerification.VerifySamusBreathBubbleSound),
+        new(nameof(SuperMetroid.Verification.Samus.Movement.SamusLiquidLinesVerification.VerifySamusLiquidLines),
+            SuperMetroid.Verification.Samus.Movement.SamusLiquidLinesVerification.VerifySamusLiquidLines),
+        new(nameof(SuperMetroid.Verification.Bosses.Draygon.DraygonBurialDriftVerification.VerifyDraygonBurialDrift),
+            SuperMetroid.Verification.Bosses.Draygon.DraygonBurialDriftVerification.VerifyDraygonBurialDrift),
+        new(nameof(SuperMetroid.Verification.Bosses.Crocomire.CrocomireMouthShotHoldVerification.VerifyCrocomireMouthShotHold),
+            SuperMetroid.Verification.Bosses.Crocomire.CrocomireMouthShotHoldVerification.VerifyCrocomireMouthShotHold),
+        new(nameof(SuperMetroid.Verification.Bosses.Crocomire.CrocomireMouthShotHoldVerification.VerifyCrocomireMouthShotReadsPassCamera),
+            SuperMetroid.Verification.Bosses.Crocomire.CrocomireMouthShotHoldVerification.VerifyCrocomireMouthShotReadsPassCamera),
+        new(nameof(SuperMetroid.Verification.Bosses.Crocomire.CrocomireTonguePlacementVerification.VerifyCrocomireTongueDrawnAgainstSteppedBody),
+            SuperMetroid.Verification.Bosses.Crocomire.CrocomireTonguePlacementVerification.VerifyCrocomireTongueDrawnAgainstSteppedBody),
+        new(nameof(SuperMetroid.Verification.Enemies.Projectiles.ShotAndProjectileSquaresVerification.VerifyShotAndProjectileSquares),
+            SuperMetroid.Verification.Enemies.Projectiles.ShotAndProjectileSquaresVerification.VerifyShotAndProjectileSquares),
+        new(nameof(SuperMetroid.Verification.Enemies.YappingMaws.YappingMawBendStepVerification.VerifyYappingMawBendStep),
+            SuperMetroid.Verification.Enemies.YappingMaws.YappingMawBendStepVerification.VerifyYappingMawBendStep),
+        new(nameof(SuperMetroid.Verification.Bosses.Phantoon.PhantoonCounterPhasesVerification.VerifyPhantoonCounterPhases),
+            SuperMetroid.Verification.Bosses.Phantoon.PhantoonCounterPhasesVerification.VerifyPhantoonCounterPhases),
+        new(nameof(SuperMetroid.Verification.Areas.Ceres.CeresDoorRandomChancesVerification.VerifyCeresDoorRandomChances),
+            SuperMetroid.Verification.Areas.Ceres.CeresDoorRandomChancesVerification.VerifyCeresDoorRandomChances),
+        new(nameof(SuperMetroid.Verification.Areas.Escape.EscapeCounterPhasesVerification.VerifyEscapeCounterPhases),
+            SuperMetroid.Verification.Areas.Escape.EscapeCounterPhasesVerification.VerifyEscapeCounterPhases),
+        new(nameof(SuperMetroid.Verification.Areas.Escape.EscapeTimeUpOutcomeVerification.VerifyEscapeTimeUpOutcome),
+            SuperMetroid.Verification.Areas.Escape.EscapeTimeUpOutcomeVerification.VerifyEscapeTimeUpOutcome),
+        new(nameof(SuperMetroid.Verification.Areas.Escape.EscapeTimerSamusHeldVerification.VerifyEscapeTimerHoldsThroughReserveRefill),
+            SuperMetroid.Verification.Areas.Escape.EscapeTimerSamusHeldVerification.VerifyEscapeTimerHoldsThroughReserveRefill),
+        new(nameof(SuperMetroid.Verification.Areas.Escape.EscapeTimerSamusHeldVerification.VerifyEscapeTimerShownUncountedOnCeresElevator),
+            SuperMetroid.Verification.Areas.Escape.EscapeTimerSamusHeldVerification.VerifyEscapeTimerShownUncountedOnCeresElevator),
+        new(nameof(SuperMetroid.Verification.Areas.Escape.EscapeTimerSamusHeldVerification.VerifyEscapeTimerHiddenThroughDeath),
+            SuperMetroid.Verification.Areas.Escape.EscapeTimerSamusHeldVerification.VerifyEscapeTimerHiddenThroughDeath),
+        new(nameof(SuperMetroid.Verification.Areas.Escape.EscapeTimeUpOutOfHealthVerification.VerifyTimeUpWinsOverDeathWithoutReserves),
+            SuperMetroid.Verification.Areas.Escape.EscapeTimeUpOutOfHealthVerification.VerifyTimeUpWinsOverDeathWithoutReserves),
+        new(nameof(SuperMetroid.Verification.Areas.Escape.EscapeTimeUpOutOfHealthVerification.VerifyReserveRefillWinsOverTimeUp),
+            SuperMetroid.Verification.Areas.Escape.EscapeTimeUpOutOfHealthVerification.VerifyReserveRefillWinsOverTimeUp),
+        new(nameof(SuperMetroid.Verification.Samus.Death.OutOfHealthGameStateVerification.VerifyPauseWinsOverDeathWithoutReserves),
+            SuperMetroid.Verification.Samus.Death.OutOfHealthGameStateVerification.VerifyPauseWinsOverDeathWithoutReserves),
+        new(nameof(SuperMetroid.Verification.Samus.Death.OutOfHealthGameStateVerification.VerifyDarkeningEntersReserveRefill),
+            SuperMetroid.Verification.Samus.Death.OutOfHealthGameStateVerification.VerifyDarkeningEntersReserveRefill),
+        new(nameof(SuperMetroid.Verification.Samus.Death.OutOfHealthGameStateVerification.VerifyRefillCompletionUpdateBeginsDeath),
+            SuperMetroid.Verification.Samus.Death.OutOfHealthGameStateVerification.VerifyRefillCompletionUpdateBeginsDeath),
+        new(nameof(SuperMetroid.Verification.Samus.Death.OutOfHealthGameStateVerification.VerifyDoorWinsOverDeathWithoutReserves),
+            SuperMetroid.Verification.Samus.Death.OutOfHealthGameStateVerification.VerifyDoorWinsOverDeathWithoutReserves),
+        new(nameof(SuperMetroid.Verification.Samus.Death.OutOfHealthGameStateVerification.VerifyReserveRefillReplacesDoorHit),
+            SuperMetroid.Verification.Samus.Death.OutOfHealthGameStateVerification.VerifyReserveRefillReplacesDoorHit),
+        new(nameof(SuperMetroid.Verification.Areas.Ceres.CeresElevatorTimeUpVerification.VerifyTimeUpUpdateKeepsSamusOffTheCeresElevator),
+            SuperMetroid.Verification.Areas.Ceres.CeresElevatorTimeUpVerification.VerifyTimeUpUpdateKeepsSamusOffTheCeresElevator),
+        new(nameof(SuperMetroid.Verification.Areas.Ceres.CeresElevatorTimeUpVerification.VerifyTimeUpWhiteOutKeepsSamusOffTheCeresElevator),
+            SuperMetroid.Verification.Areas.Ceres.CeresElevatorTimeUpVerification.VerifyTimeUpWhiteOutKeepsSamusOffTheCeresElevator),
+        new(nameof(SuperMetroid.Verification.Samus.Death.OutOfHealthGameStateVerification.VerifyCeresElevatorWinsOverDeathWithoutReserves),
+            SuperMetroid.Verification.Samus.Death.OutOfHealthGameStateVerification.VerifyCeresElevatorWinsOverDeathWithoutReserves),
+        new(nameof(SuperMetroid.Verification.Samus.Death.OutOfHealthGameStateVerification.VerifyEscapeTakeoffWinsOverDeathWithoutReserves),
+            SuperMetroid.Verification.Samus.Death.OutOfHealthGameStateVerification.VerifyEscapeTakeoffWinsOverDeathWithoutReserves),
+        new(nameof(SuperMetroid.Verification.Samus.Death.OutOfHealthGameStateVerification.VerifyLeavingZebesCountsPlayTime),
+            SuperMetroid.Verification.Samus.Death.OutOfHealthGameStateVerification.VerifyLeavingZebesCountsPlayTime),
+        new(nameof(SuperMetroid.Verification.Samus.Death.OutOfHealthGameStateVerification.VerifyMapStationPauseWinsOverDeathWithoutReserves),
+            SuperMetroid.Verification.Samus.Death.OutOfHealthGameStateVerification.VerifyMapStationPauseWinsOverDeathWithoutReserves),
+        new(nameof(SuperMetroid.Verification.Samus.Death.RefillCompletionTransitionVerification.VerifyRefillCompletionUpdatePauses),
+            SuperMetroid.Verification.Samus.Death.RefillCompletionTransitionVerification.VerifyRefillCompletionUpdatePauses),
+        new(nameof(SuperMetroid.Verification.Samus.Death.RefillCompletionTransitionVerification.VerifyRefillCompletionUpdateEntersDoor),
+            SuperMetroid.Verification.Samus.Death.RefillCompletionTransitionVerification.VerifyRefillCompletionUpdateEntersDoor),
+        new(nameof(SuperMetroid.Verification.Samus.Death.RefillCompletionTransitionVerification.VerifyRefillCompletionUpdateTakesCeresElevator),
+            SuperMetroid.Verification.Samus.Death.RefillCompletionTransitionVerification.VerifyRefillCompletionUpdateTakesCeresElevator),
+        new(nameof(SuperMetroid.Verification.Samus.Death.RefillCompletionTransitionVerification.VerifyRefillCompletionUpdateLeavesZebes),
+            SuperMetroid.Verification.Samus.Death.RefillCompletionTransitionVerification.VerifyRefillCompletionUpdateLeavesZebes),
+        new(nameof(SuperMetroid.Verification.Fx.EarthquakeOutOfHealthVerification.VerifyEarthquakeFrozenOnDeathUpdate),
+            SuperMetroid.Verification.Fx.EarthquakeOutOfHealthVerification.VerifyEarthquakeFrozenOnDeathUpdate),
+        new(nameof(SuperMetroid.Verification.Fx.EarthquakeOutOfHealthVerification.VerifyEarthquakeFrozenOnReserveRefillUpdate),
+            SuperMetroid.Verification.Fx.EarthquakeOutOfHealthVerification.VerifyEarthquakeFrozenOnReserveRefillUpdate),
+        new(nameof(SuperMetroid.Verification.Areas.Escape.EscapeTimeUpAfterRefillVerification.VerifyZebesTimeUpReturnsAfterRefillTookExpiringUpdate),
+            SuperMetroid.Verification.Areas.Escape.EscapeTimeUpAfterRefillVerification.VerifyZebesTimeUpReturnsAfterRefillTookExpiringUpdate),
+        new(nameof(SuperMetroid.Verification.Areas.Escape.EscapeTimeUpAfterRefillVerification.VerifyZebesTimeUpResumesWhiteOutAfterRefill),
+            SuperMetroid.Verification.Areas.Escape.EscapeTimeUpAfterRefillVerification.VerifyZebesTimeUpResumesWhiteOutAfterRefill),
+        new(nameof(SuperMetroid.Verification.Areas.Escape.EscapeTimeUpAfterRefillVerification.VerifyCeresStaysInGameplayAfterRefillTookExpiringUpdate),
+            SuperMetroid.Verification.Areas.Escape.EscapeTimeUpAfterRefillVerification.VerifyCeresStaysInGameplayAfterRefillTookExpiringUpdate),
+        new(nameof(SuperMetroid.Verification.Frontend.Title.TitleCounterPhasesVerification.VerifyTitleCounterPhases),
+            SuperMetroid.Verification.Frontend.Title.TitleCounterPhasesVerification.VerifyTitleCounterPhases),
+        new(nameof(SuperMetroid.Verification.Frontend.FileSelect.FileSelectEnergyTankLayoutVerification.VerifyFileSelectEnergyTankLayout),
+            SuperMetroid.Verification.Frontend.FileSelect.FileSelectEnergyTankLayoutVerification.VerifyFileSelectEnergyTankLayout),
+        new(nameof(SuperMetroid.Verification.Bosses.Torizo.TorizoAttackPhaseVerification.VerifyTorizoAttackPhase),
+            SuperMetroid.Verification.Bosses.Torizo.TorizoAttackPhaseVerification.VerifyTorizoAttackPhase),
+        new(nameof(SuperMetroid.Verification.Bosses.Torizo.TorizoOwnershipVerification.VerifyTorizoOwnership),
+            SuperMetroid.Verification.Bosses.Torizo.TorizoOwnershipVerification.VerifyTorizoOwnership),
+        new(nameof(SuperMetroid.Verification.Bosses.Torizo.TorizoNamedHeadingsVerification.VerifyTorizoNamedHeadings),
+            SuperMetroid.Verification.Bosses.Torizo.TorizoNamedHeadingsVerification.VerifyTorizoNamedHeadings),
+        new(nameof(SuperMetroid.Verification.Bosses.Torizo.TorizoBellyGlowEndVerification.VerifyTorizoBellyGlowEnd),
+            SuperMetroid.Verification.Bosses.Torizo.TorizoBellyGlowEndVerification.VerifyTorizoBellyGlowEnd),
+        new(nameof(SuperMetroid.Verification.Bosses.Torizo.TorizoRestingLandingVerification.VerifyTorizoRestingLanding),
+            SuperMetroid.Verification.Bosses.Torizo.TorizoRestingLandingVerification.VerifyTorizoRestingLanding),
+        new(nameof(SuperMetroid.Verification.Bosses.Torizo.GoldenTorizoCartridgeFallbackVerification.VerifyGoldenTorizoCartridgeCombatFallback),
+            () => SuperMetroid.Verification.Bosses.Torizo.GoldenTorizoCartridgeFallbackVerification.VerifyGoldenTorizoCartridgeCombatFallback(
+                SuperMetroid.Verification.Harness.RepositoryInputsVerification.RepositoryRomPath,
+                SuperMetroid.TestSupport.RepositoryInstallation.RepositoryInstallation.Installation)),
+        new(nameof(SuperMetroid.Verification.Samus.Artwork.SamusBodyArtworkVerification.VerifySamusBodyArtwork),
+            () => SuperMetroid.Verification.Samus.Artwork.SamusBodyArtworkVerification.VerifySamusBodyArtwork(
+                SuperMetroid.Verification.Harness.RepositoryInputsVerification.LoadRepositoryRom())),
+        new(nameof(SuperMetroid.Verification.Bosses.Kraid.KraidHeightPhasesVerification.VerifyKraidHeightPhases),
+            SuperMetroid.Verification.Bosses.Kraid.KraidHeightPhasesVerification.VerifyKraidHeightPhases),
+        new(nameof(SuperMetroid.Verification.Enemies.Cacatac.CacatacAttackChanceVerification.VerifyCacatacAttackChance),
+            SuperMetroid.Verification.Enemies.Cacatac.CacatacAttackChanceVerification.VerifyCacatacAttackChance),
+        new(nameof(SuperMetroid.Verification.Enemies.Owtch.OwtchSinkChanceVerification.VerifyOwtchSinkChance),
+            SuperMetroid.Verification.Enemies.Owtch.OwtchSinkChanceVerification.VerifyOwtchSinkChance),
+        new(nameof(SuperMetroid.Verification.Enemies.Puyo.PuyoHopChoicesVerification.VerifyPuyoHopChoices),
+            SuperMetroid.Verification.Enemies.Puyo.PuyoHopChoicesVerification.VerifyPuyoHopChoices),
+        new(nameof(SuperMetroid.Verification.Enemies.MamaTurtles.MamaTurtleCounterPhasesVerification.VerifyMamaTurtleCounterPhases),
+            SuperMetroid.Verification.Enemies.MamaTurtles.MamaTurtleCounterPhasesVerification.VerifyMamaTurtleCounterPhases),
+        new(nameof(SuperMetroid.Verification.Enemies.Metroids.MetroidCounterPhasesVerification.VerifyMetroidCounterPhases),
+            SuperMetroid.Verification.Enemies.Metroids.MetroidCounterPhasesVerification.VerifyMetroidCounterPhases),
         new(nameof(VerifyControllerInputLatch), () => VerifyControllerInputLatch()),
         new(nameof(VerifyGameOptionsRomDataCatalog), () => VerifyGameOptionsRomDataCatalog()),
         new(nameof(VerifyControllerBindingsAndOptionsSubmenus), () => VerifyControllerBindingsAndOptionsSubmenus()),
@@ -510,38 +750,148 @@ internal static class FullRunSuitesVerification
         new(nameof(VerifyStrictFailureBoundaries), () => VerifyStrictFailureBoundaries()),
         new(nameof(VerifyReserveAutoRecovery), () => VerifyReserveAutoRecovery()),
         new(nameof(VerifyHealthWarning), () => VerifyHealthWarning()),
+        new(nameof(VerifyExplodingPowerBombTurnsEverySoundAway), () => VerifyExplodingPowerBombTurnsEverySoundAway()),
         new(nameof(VerifyReserveAutoFrontend), () => VerifyReserveAutoFrontend()),
         new(nameof(VerifyPauseReserveManual), () => VerifyPauseReserveManual()),
         new(nameof(VerifyPauseReserveArrow), () => VerifyPauseReserveArrow()),
-        new(nameof(VerifyPauseReserveArrowRebindKeepsLatch), () => VerifyPauseReserveArrowRebindKeepsLatch()),
+        new(nameof(VerifyPauseReserveArrowRebindKeepsPicture), () => VerifyPauseReserveArrowRebindKeepsPicture()),
+        new(nameof(VerifyReserveRowToggleMatchesCartridgeRoutine), () => VerifyReserveRowToggleMatchesCartridgeRoutine()),
+        new(nameof(VerifyReserveRowToggleThroughPauseScreen), () => VerifyReserveRowToggleThroughPauseScreen()),
         new(nameof(VerifyPauseReserveTanks), () => VerifyPauseReserveTanks()),
         new(nameof(VerifyPauseReserveHud), () => VerifyPauseReserveHud()),
         new(nameof(VerifyDoorMusicTiming), () => VerifyDoorMusicTiming()),
+        new(nameof(SuperMetroid.Verification.Runtime.DoorFadeSamusLitVerification.VerifyDoorFadeKeepsSamusLit),
+            () => SuperMetroid.Verification.Runtime.DoorFadeSamusLitVerification.VerifyDoorFadeKeepsSamusLit()),
+        new(nameof(SuperMetroid.Verification.Runtime.DoorFadeSamusLitVerification.VerifyDoorFadeIsTypedFade),
+            () => SuperMetroid.Verification.Runtime.DoorFadeSamusLitVerification.VerifyDoorFadeIsTypedFade()),
+        new(nameof(SuperMetroid.Verification.Samus.Movement.SamusPoseMovementTypeVerification.VerifyPoseMovementTypesNameTheirExceptions),
+            () => SuperMetroid.Verification.Samus.Movement.SamusPoseMovementTypeVerification.VerifyPoseMovementTypesNameTheirExceptions()),
         new(nameof(VerifyDoorAlignmentParity), () => VerifyDoorAlignmentParity()),
         new(nameof(VerifyDoorOpeningTrajectories), () => VerifyDoorOpeningTrajectories()),
         new(nameof(VerifyCreditsObjectInterpreter), () => VerifyCreditsObjectInterpreter()),
         new(nameof(VerifyEndingCreditsState), () => VerifyEndingCreditsState()),
-        new(nameof(VerifyGenericGamepadInput), () => VerifyGenericGamepadInput()),
+        new(nameof(SuperMetroid.Verification.Frontend.Ending.EndingSceneColoursVerification.VerifyEndingSceneColours),
+            SuperMetroid.Verification.Frontend.Ending.EndingSceneColoursVerification.VerifyEndingSceneColours),
+        new(nameof(VerifyHeldButtonRepeat), () => VerifyHeldButtonRepeat()),
         new(nameof(VerifyDemoInputObject), () => VerifyDemoInputObject()),
         new(nameof(VerifyAttractDemoScene), () => VerifyAttractDemoScene()),
         new(nameof(VerifyAttractDemoControllerOverride), () => VerifyAttractDemoControllerOverride()),
         new(nameof(VerifyGrappleDemoTrajectory), () => VerifyGrappleDemoTrajectory()),
         new(nameof(VerifyFrameRuntime), () => VerifyFrameRuntime()),
         new(nameof(VerifyGameTimeState), () => VerifyGameTimeState()),
-        new(nameof(VerifySuperMetroidAddressSpace), () => VerifySuperMetroidAddressSpace()),
+        new(nameof(VerifyCartridgeImportAddressSpace), () => VerifyCartridgeImportAddressSpace()),
         new(nameof(VerifyCartridgeAudioQueues), () => VerifyCartridgeAudioQueues()),
         new(nameof(VerifyManagedSnesDsp), () => VerifyManagedSnesDsp()),
         new(nameof(VerifyTypedNativeWords), () => VerifyTypedNativeWords()),
+        new(nameof(SuperMetroid.Verification.Rooms.LevelData.BlockParameterCarryOverVerification.VerifyBlockParameterCarryOver),
+            SuperMetroid.Verification.Rooms.LevelData.BlockParameterCarryOverVerification.VerifyBlockParameterCarryOver),
+        // The level import refuses a block whose behaviour gives its kind no reaction (#1742).
+        new(nameof(SuperMetroid.Verification.Rooms.LevelData.LevelBlockReactionImportVerification.VerifyLevelImportRefusesBlocksWithoutReaction),
+            SuperMetroid.Verification.Rooms.LevelData.LevelBlockReactionImportVerification.VerifyLevelImportRefusesBlocksWithoutReaction),
         new(nameof(VerifySamusSpatialValues), () => VerifySamusSpatialValues()),
+        new(nameof(VerifyTypedTurnsAndZoom), () => VerifyTypedTurnsAndZoom()),
+        // The typed sine products and the fine sine's coarse reading equal the raw 8.8 arithmetic they replace (#2428).
+        new(nameof(SuperMetroid.Verification.Spatial.TypedSineProductsVerification.VerifyTypedSineProducts),
+            SuperMetroid.Verification.Spatial.TypedSineProductsVerification.VerifyTypedSineProducts),
+        // The signed velocities equal the magnitude-and-sign arithmetic they replace (#2569).
+        new(nameof(SuperMetroid.Verification.Spatial.SignedVelocityVerification.VerifySignedVelocities),
+            SuperMetroid.Verification.Spatial.SignedVelocityVerification.VerifySignedVelocities),
+        // Every aim word's reads in the one angle convention equal its unconverted reads (#2555).
+        new(nameof(SuperMetroid.Verification.Spatial.AimAngleConventionVerification.VerifyAimAngleConvention),
+            SuperMetroid.Verification.Spatial.AimAngleConventionVerification.VerifyAimAngleConvention),
+        // The typed angle steps, the X-ray aim, the combo orbit and the Crystal Flash radius (#1684).
+        new(nameof(SuperMetroid.Verification.Spatial.TypedAngleStepsVerification.VerifyTypedAngleSteps),
+            SuperMetroid.Verification.Spatial.TypedAngleStepsVerification.VerifyTypedAngleSteps),
+        new(nameof(SuperMetroid.Verification.Spatial.TypedDirectionBucketsVerification.VerifyTypedDirectionBuckets),
+            SuperMetroid.Verification.Spatial.TypedDirectionBucketsVerification.VerifyTypedDirectionBuckets),
+        new(nameof(SuperMetroid.Verification.Spatial.CompassDirectionPicksVerification.VerifyCompassDirectionPicks),
+            SuperMetroid.Verification.Spatial.CompassDirectionPicksVerification.VerifyCompassDirectionPicks),
+        new(nameof(SuperMetroid.Verification.Spatial.TurnArcPicksVerification.VerifyTurnArcPicks),
+            SuperMetroid.Verification.Spatial.TurnArcPicksVerification.VerifyTurnArcPicks),
+        new(nameof(SuperMetroid.Verification.Spatial.HeadingBucketPicksVerification.VerifyHeadingBucketPicks),
+            SuperMetroid.Verification.Spatial.HeadingBucketPicksVerification.VerifyHeadingBucketPicks),
+        new(nameof(SuperMetroid.Verification.Samus.Projectiles.SpazerTurnsVerification.VerifySpazerTurns),
+            SuperMetroid.Verification.Samus.Projectiles.SpazerTurnsVerification.VerifySpazerTurns),
+        new(nameof(SuperMetroid.Verification.Samus.Abilities.XrayAimClampVerification.VerifyXrayAimClamp),
+            SuperMetroid.Verification.Samus.Abilities.XrayAimClampVerification.VerifyXrayAimClamp),
+        new(nameof(SuperMetroid.Verification.Samus.Projectiles.ComboSineOffsetVerification.VerifyComboSineOffset),
+            SuperMetroid.Verification.Samus.Projectiles.ComboSineOffsetVerification.VerifyComboSineOffset),
+        new(nameof(SuperMetroid.Verification.Samus.Projectiles.ProjectileDamageVerification.VerifyComboRingCollapsesOntoSamus),
+            SuperMetroid.Verification.Samus.Projectiles.ProjectileDamageVerification.VerifyComboRingCollapsesOntoSamus),
+        new(nameof(SuperMetroid.Verification.Samus.Abilities.CrystalFlashAfterglowVerification.VerifyCrystalFlashAfterglow),
+            SuperMetroid.Verification.Samus.Abilities.CrystalFlashAfterglowVerification.VerifyCrystalFlashAfterglow),
         new(nameof(VerifyPhantoonWaveLifecycle), () => VerifyPhantoonWaveLifecycle()),
-        new(nameof(VerifyBackgroundMosaicSampling), () => VerifyBackgroundMosaicSampling()),
+        new(nameof(VerifyBackgroundMosaicWidth), () => VerifyBackgroundMosaicWidth()),
         new(nameof(VerifyOamSpritemapPacking), () => VerifyOamSpritemapPacking()),
         new(nameof(VerifyCeresElevatorArrivalGraphicsIndex), () => VerifyCeresElevatorArrivalGraphicsIndex()),
+        new(nameof(VerifyCeresFallingDebrisInterval), () => VerifyCeresFallingDebrisInterval()),
+        new(nameof(VerifyCeresElevatorPadWait), () => VerifyCeresElevatorPadWait()),
         new(nameof(VerifySamusRenderingSlice), () => VerifySamusRenderingSlice()),
         new(nameof(VerifySamusMovementRomData), () => VerifySamusMovementRomData()),
         new(nameof(VerifySamusRenderingRomData), () => VerifySamusRenderingRomData()),
+        // The installed sheets' frame rules (#1513).
+        new(nameof(SuperMetroid.Verification.Assets.SpriteSheetFrameRulesVerification.VerifySpriteSheetFrameRules),
+            SuperMetroid.Verification.Assets.SpriteSheetFrameRulesVerification.VerifySpriteSheetFrameRules),
+        new(nameof(SuperMetroid.Verification.Bosses.BossBodySheetFrameRulesVerification.VerifyBossBodySheetInks),
+            SuperMetroid.Verification.Bosses.BossBodySheetFrameRulesVerification.VerifyBossBodySheetInks),
+        new(nameof(SuperMetroid.Verification.Assets.InstalledSheetsHoldPicturesVerification.VerifyInstalledSheetsHoldPictures),
+            SuperMetroid.Verification.Assets.InstalledSheetsHoldPicturesVerification.VerifyInstalledSheetsHoldPictures),
+        // Installed content carries no hardware data (#2564).
+        new(nameof(SuperMetroid.Verification.Assets.InstalledContentHardwareDataVerification.VerifyInstalledContentCarriesNoHardwareData),
+            SuperMetroid.Verification.Assets.InstalledContentHardwareDataVerification.VerifyInstalledContentCarriesNoHardwareData),
+        new(nameof(SuperMetroid.Verification.Frontend.Intro.Artwork.CinematicSheetColouringsVerification.VerifyCeresSheetsHoldDrawnPoses),
+            SuperMetroid.Verification.Frontend.Intro.Artwork.CinematicSheetColouringsVerification.VerifyCeresSheetsHoldDrawnPoses),
+        new(nameof(SuperMetroid.Verification.Frontend.Intro.Artwork.CinematicSheetColouringsVerification.VerifyCinematicSheetFrameColourings),
+            SuperMetroid.Verification.Frontend.Intro.Artwork.CinematicSheetColouringsVerification.VerifyCinematicSheetFrameColourings),
+        new(nameof(SuperMetroid.Verification.Frontend.FrontendSheetColouringsVerification.VerifyFrontendSheetFrameColourings),
+            SuperMetroid.Verification.Frontend.FrontendSheetColouringsVerification.VerifyFrontendSheetFrameColourings),
+        new(nameof(SuperMetroid.Verification.Frontend.FrontendSheetColouringsVerification.VerifyEndingSheetsHoldDrawnFrames),
+            SuperMetroid.Verification.Frontend.FrontendSheetColouringsVerification.VerifyEndingSheetsHoldDrawnFrames),
+        new(nameof(SuperMetroid.Verification.Assets.SheetPicturesHeldOnceVerification.VerifySheetPicturesHeldOnce),
+            SuperMetroid.Verification.Assets.SheetPicturesHeldOnceVerification.VerifySheetPicturesHeldOnce),
+        // A picture two sheets show is stored once (#1635).
+        new(nameof(SuperMetroid.Verification.Assets.PictureStoreSharingVerification.VerifySharedPictureStoredOnce),
+            SuperMetroid.Verification.Assets.PictureStoreSharingVerification.VerifySharedPictureStoredOnce),
+        // A stored picture is its pixels only, stored once; the maps it is shown with are its frames' (#1644).
+        new(nameof(SuperMetroid.Verification.Assets.PictureStorePixelIdentityVerification.VerifyStoredPicturesArePixelsOnly),
+            SuperMetroid.Verification.Assets.PictureStorePixelIdentityVerification.VerifyStoredPicturesArePixelsOnly),
+        // A stored picture is the box of what its frames show, placed where the whole rectangle's pixels were (#1646).
+        new(nameof(SuperMetroid.Verification.Assets.PictureStoreVisibleBoxVerification.VerifyStoredPicturesAreTheirVisibleBoxes),
+            SuperMetroid.Verification.Assets.PictureStoreVisibleBoxVerification.VerifyStoredPicturesAreTheirVisibleBoxes),
+        new(nameof(SuperMetroid.Verification.Assets.PictureStoreVisibleBoxVerification.VerifyTrimmedPicturesLandWhereTheyWere),
+            SuperMetroid.Verification.Assets.PictureStoreVisibleBoxVerification.VerifyTrimmedPicturesLandWhereTheyWere),
+        new(nameof(SuperMetroid.Verification.Assets.SheetPictureIdentitiesVerification.VerifyCellPicturesNamedByDomain),
+            SuperMetroid.Verification.Assets.SheetPictureIdentitiesVerification.VerifyCellPicturesNamedByDomain),
+        new(nameof(SuperMetroid.Verification.Frontend.TypedTextGlyphsVerification.VerifyTypedStepsNotPicturedWhole),
+            SuperMetroid.Verification.Frontend.TypedTextGlyphsVerification.VerifyTypedStepsNotPicturedWhole),
+        new(nameof(SuperMetroid.Verification.Enemies.Artwork.SpawnedArtHeldOnceVerification.VerifySpawnedArtHeldOnce),
+            SuperMetroid.Verification.Enemies.Artwork.SpawnedArtHeldOnceVerification.VerifySpawnedArtHeldOnce),
+        new(nameof(SuperMetroid.Verification.Bosses.BossBodyEnclosedCellsVerification.VerifyBossBodyEnclosedCells),
+            SuperMetroid.Verification.Bosses.BossBodyEnclosedCellsVerification.VerifyBossBodyEnclosedCells),
+        new(nameof(SuperMetroid.Verification.Bosses.BossBodyWholePicturesVerification.VerifyBossBodyWholePictures),
+            SuperMetroid.Verification.Bosses.BossBodyWholePicturesVerification.VerifyBossBodyWholePictures),
+        new(nameof(SuperMetroid.Verification.Bosses.BossBodyLayeredPartsVerification.VerifyBossBodyLayeredParts),
+            SuperMetroid.Verification.Bosses.BossBodyLayeredPartsVerification.VerifyBossBodyLayeredParts),
+        new(nameof(SuperMetroid.Verification.Enemies.Artwork.CompletedFramesOwnArtworkVerification.VerifyCompletedFramesOwnArtwork),
+            SuperMetroid.Verification.Enemies.Artwork.CompletedFramesOwnArtworkVerification.VerifyCompletedFramesOwnArtwork),
+        new(nameof(SuperMetroid.Verification.Assets.ActorPartDrawsVerification.VerifySamusPartDraws),
+            SuperMetroid.Verification.Assets.ActorPartDrawsVerification.VerifySamusPartDraws),
+        new(nameof(SuperMetroid.Verification.Assets.ActorPartDrawsVerification.VerifyEnemyPartDraws),
+            SuperMetroid.Verification.Assets.ActorPartDrawsVerification.VerifyEnemyPartDraws),
+        new(nameof(SuperMetroid.Verification.Samus.Artwork.SamusBodyWholeFigureVerification.VerifySamusBodyWholeFigures),
+            SuperMetroid.Verification.Samus.Artwork.SamusBodyWholeFigureVerification.VerifySamusBodyWholeFigures),
+        new(nameof(SuperMetroid.Verification.Samus.Artwork.SamusOverreadHeldPoseFramesVerification.VerifyOverreadHeldPoseFrames),
+            SuperMetroid.Verification.Samus.Artwork.SamusOverreadHeldPoseFramesVerification.VerifyOverreadHeldPoseFrames),
+        new(nameof(MotherBrainBombAfterburnPicturesVerification.VerifyMotherBrainBombAfterburnPictures),
+            MotherBrainBombAfterburnPicturesVerification.VerifyMotherBrainBombAfterburnPictures),
+        new(nameof(SuperMetroid.Verification.Samus.Projectiles.ReflectedEchoPicturesVerification.VerifyReflectedEchoPictures),
+            SuperMetroid.Verification.Samus.Projectiles.ReflectedEchoPicturesVerification.VerifyReflectedEchoPictures),
+        new(nameof(SuperMetroid.Verification.Enemies.Artwork.EmptyRoomSpawnedPicturesVerification.VerifyEmptyRoomSpawnedPictures),
+            SuperMetroid.Verification.Enemies.Artwork.EmptyRoomSpawnedPicturesVerification.VerifyEmptyRoomSpawnedPictures),
+        new(nameof(SuperMetroid.Verification.Enemies.Artwork.EscapeWallExplosionPicturesVerification.VerifyEscapeWallExplosionPictures),
+            SuperMetroid.Verification.Enemies.Artwork.EscapeWallExplosionPicturesVerification.VerifyEscapeWallExplosionPictures),
         new(nameof(VerifySamusPaletteRomData), () => VerifySamusPaletteRomData()),
-        new(nameof(VerifySamusSpecialSequenceRomData), () => VerifySamusSpecialSequenceRomData()),
+        new(nameof(VerifySamusSpecialSequenceDefinitions), () => VerifySamusSpecialSequenceDefinitions()),
         new(nameof(VerifySamusArmCannon), () => VerifySamusArmCannon()),
         new(nameof(VerifySamusProjectileRomData), () => VerifySamusProjectileRomData()),
         new(nameof(VerifySamusGrappleRomData), () => VerifySamusGrappleRomData()),
@@ -550,11 +900,16 @@ internal static class FullRunSuitesVerification
         new(nameof(VerifySamusVisorPalette), () => VerifySamusVisorPalette()),
         new(nameof(VerifySamusHurtFlashPalette), () => VerifySamusHurtFlashPalette()),
         new(nameof(VerifySamusPoseTransitionMatching), () => VerifySamusPoseTransitionMatching()),
+        new(nameof(SuperMetroid.Verification.Samus.Poses.PoseTransitionSetupVerification.VerifyPoseTransitionSetups),
+            SuperMetroid.Verification.Samus.Poses.PoseTransitionSetupVerification.VerifyPoseTransitionSetups),
+        new(nameof(SuperMetroid.Verification.Samus.Poses.DraygonHoldStandUpVerification.VerifyDraygonHoldStandUp),
+            SuperMetroid.Verification.Samus.Poses.DraygonHoldStandUpVerification.VerifyDraygonHoldStandUp),
         new(nameof(VerifySamusHorizontalSpeed), () => VerifySamusHorizontalSpeed()),
         new(nameof(VerifySamusExtraDisplacement), () => VerifySamusExtraDisplacement()),
         new(nameof(VerifySamusStoredShineAndShinespark), () => VerifySamusStoredShineAndShinespark()),
+        new(nameof(VerifyShinesparkStepRequiresMovingSpark), () => VerifyShinesparkStepRequiresMovingSpark()),
         new(nameof(VerifySamusCrystalFlash), () => VerifySamusCrystalFlash()),
-        new(nameof(VerifyCrystalFlashRuntime), () => VerifyCrystalFlashRuntime()),
+        .. SuperMetroid.Verification.Samus.Abilities.CrystalFlashCleanupVerification.CrystalFlashRuntimeSuites(),
         new(nameof(VerifySamusXray), () => VerifySamusXray()),
         new(nameof(VerifySamusDeathSequence), () => VerifySamusDeathSequence()),
         new(nameof(VerifyMotherBrainBeamWindow), () => VerifyMotherBrainBeamWindow()),
@@ -563,12 +918,17 @@ internal static class FullRunSuitesVerification
         new(nameof(VerifySamusGrabbedByDraygon), () => VerifySamusGrabbedByDraygon()),
         new(nameof(VerifyMotherBrainRainbowBeamSamusMovement), () => VerifyMotherBrainRainbowBeamSamusMovement()),
         new(nameof(VerifyMotherBrainRainbowBeamAttackSequence), () => VerifyMotherBrainRainbowBeamAttackSequence()),
+        new(nameof(MotherBrainRainbowSamusCooldownVerification.VerifyMotherBrainRainbowSamusCooldown), () => MotherBrainRainbowSamusCooldownVerification.VerifyMotherBrainRainbowSamusCooldown()),
         new(nameof(MotherBrainEffectAnimationsVerification.VerifyMotherBrainEffectAnimations), () => MotherBrainEffectAnimationsVerification.VerifyMotherBrainEffectAnimations(SuperMetroid.Verification.Harness.RepositoryInputsVerification.LoadRepositoryRom())),
         new(nameof(MotherBrainEffectBehaviorVerification.VerifyMotherBrainEffectBehavior), () => MotherBrainEffectBehaviorVerification.VerifyMotherBrainEffectBehavior(SuperMetroid.Verification.Harness.RepositoryInputsVerification.LoadRepositoryRom())),
-        new(nameof(MiscDustProjectileAnimationsVerification.VerifyMiscDustProjectileAnimations), () => MiscDustProjectileAnimationsVerification.VerifyMiscDustProjectileAnimations(SuperMetroid.Verification.Harness.RepositoryInputsVerification.LoadRepositoryRom())),
-        new(nameof(MiscDustProjectileBehaviorVerification.VerifyMiscDustProjectileBehavior), () => MiscDustProjectileBehaviorVerification.VerifyMiscDustProjectileBehavior(SuperMetroid.Verification.Harness.RepositoryInputsVerification.LoadRepositoryRom())),
+        new(nameof(DustExplosionProjectileAnimationsVerification.VerifyDustExplosionProjectileAnimations), () => DustExplosionProjectileAnimationsVerification.VerifyDustExplosionProjectileAnimations(SuperMetroid.Verification.Harness.RepositoryInputsVerification.LoadRepositoryRom())),
+        new(nameof(DustExplosionProjectileBehaviorVerification.VerifyDustExplosionProjectileBehavior), () => DustExplosionProjectileBehaviorVerification.VerifyDustExplosionProjectileBehavior(SuperMetroid.Verification.Harness.RepositoryInputsVerification.LoadRepositoryRom())),
         new(nameof(VerifyBabyMetroidCutsceneEntrance), () => VerifyBabyMetroidCutsceneEntrance()),
         new(nameof(VerifySamusSolidEnemyCollision), () => VerifySamusSolidEnemyCollision()),
+        new(nameof(VerifySolidEnemyContactRecords), () => VerifySolidEnemyContactRecords()),
+        new(nameof(VerifySolidEnemyProbeReach), () => VerifySolidEnemyProbeReach()),
+        new(nameof(VerifySamusSpeedLimits), () => VerifySamusSpeedLimits()),
+        new(nameof(VerifyInsideBlockTopSample), () => VerifyInsideBlockTopSample()),
         new(nameof(VerifySamusAerialMovement), () => VerifySamusAerialMovement()),
         new(nameof(VerifyZeroDistanceJumpContact), () => VerifyZeroDistanceJumpContact()),
         new(nameof(VerifyShinesparkEnemyStop), () => VerifyShinesparkEnemyStop()),
@@ -583,6 +943,23 @@ internal static class FullRunSuitesVerification
         new(nameof(VerifySamusPoseHistory), () => VerifySamusPoseHistory()),
         new(nameof(VerifyWallJumpDust), () => VerifyWallJumpDust()),
         new(nameof(VerifyCeresHazeLifecycle), () => VerifyCeresHazeLifecycle()),
+        new(nameof(VerifyCeresElevatorDoorSealsDuringEscape), () => VerifyCeresElevatorDoorSealsDuringEscape()),
+        new(nameof(VerifyCrittersEscapeWallSetupHoldsItsPlace), () => VerifyCrittersEscapeWallSetupHoldsItsPlace()),
+        new(nameof(VerifyCrittersEscapeWallSetupInAFullRoom), () => VerifyCrittersEscapeWallSetupInAFullRoom()),
+        new(nameof(VerifyCrittersEscapeWallSetupKeepsWhatItsBlocksShow), () => VerifyCrittersEscapeWallSetupKeepsWhatItsBlocksShow()),
+        new(nameof(VerifyMotherBrainEscapeDoorKeepsWhatItsBlocksShow), () => VerifyMotherBrainEscapeDoorKeepsWhatItsBlocksShow()),
+        new(nameof(VerifyEyeDoorSetupsKeepWhatTheirBlocksShow), () => VerifyEyeDoorSetupsKeepWhatTheirBlocksShow()),
+        new(nameof(VerifyDestroyedEyeBlueCapKeepsWhatItsBlocksShow), () => VerifyDestroyedEyeBlueCapKeepsWhatItsBlocksShow()),
+        new(nameof(VerifyDownwardGateTriggerKeepsWhatItsBlockShows), () => VerifyDownwardGateTriggerKeepsWhatItsBlockShows()),
+        new(nameof(VerifyDoorSetupsKeepWhatTheirBlocksShow), () => VerifyDoorSetupsKeepWhatTheirBlocksShow()),
+        new(nameof(VerifyBossRoomSetupsKeepWhatTheirBlocksShow), () => VerifyBossRoomSetupsKeepWhatTheirBlocksShow()),
+        new(nameof(VerifyChozoStatueSetupsKeepWhatTheirBlocksShow), () => VerifyChozoStatueSetupsKeepWhatTheirBlocksShow()),
+        new(nameof(VerifyTerrainBreakSetupsKeepWhatTheirBlocksShow), () => VerifyTerrainBreakSetupsKeepWhatTheirBlocksShow()),
+        new(nameof(VerifyItemAndTubeSetupsKeepWhatTheirBlocksShow), () => VerifyItemAndTubeSetupsKeepWhatTheirBlocksShow()),
+        new(nameof(VerifyStationSetupsKeepWhatTheirBlocksShow), () => VerifyStationSetupsKeepWhatTheirBlocksShow()),
+        new(nameof(VerifyMapStationWithItsAreaMapHeldKeepsTheLayoutBesideIt), () => VerifyMapStationWithItsAreaMapHeldKeepsTheLayoutBesideIt()),
+        new(nameof(VerifyMapStationUseLeavesNoAccessBesideIt), () => VerifyMapStationUseLeavesNoAccessBesideIt()),
+        new(nameof(VerifyScrollSetupsKeepWhatTheirBlocksShow), () => VerifyScrollSetupsKeepWhatTheirBlocksShow()),
         new(nameof(VerifyCeresRidleyWallImpact), () => VerifyCeresRidleyWallImpact()),
         new(nameof(VerifySamusKnockbackAndDamageBoost), () => VerifySamusKnockbackAndDamageBoost()),
         new(nameof(VerifyYappingMawGrappleRelease), () => VerifyYappingMawGrappleRelease()),
@@ -594,27 +971,34 @@ internal static class FullRunSuitesVerification
         new(nameof(VerifyGrappleSpinInput), () => VerifyGrappleSpinInput()),
         new(nameof(VerifyGrappleGreenGateVisibility), () => VerifyGrappleGreenGateVisibility()),
         new(nameof(VerifyGrappleEnemyDeath), () => VerifyGrappleEnemyDeath()),
+        new(nameof(VerifyGrappleConnectionCancelsSpeedBoost), () => VerifyGrappleConnectionCancelsSpeedBoost()),
+        new(nameof(VerifyGrappleEndReturnsAutoCancelledItem), () => VerifyGrappleEndReturnsAutoCancelledItem()),
         new(nameof(VerifyShutterRiding), () => VerifyShutterRiding()),
         new(nameof(VerifyXrayInput), () => VerifyXrayInput()),
         new(nameof(VerifyXrayGameState), () => VerifyXrayGameState()),
+        new(nameof(VerifyXrayEndReturnsAutoCancelledItem), () => VerifyXrayEndReturnsAutoCancelledItem()),
         new(nameof(VerifySpeedBoosterStageFiveResidue), () => VerifySpeedBoosterStageFiveResidue()),
         new(nameof(VerifyDraygonPrebattleXray), () => VerifyDraygonPrebattleXray()),
-        new(nameof(VerifyXrayWindowGeometry), () => VerifyXrayWindowGeometry()),
         new(nameof(VerifyXraySetupBuffers), () => VerifyXraySetupBuffers()),
         new(nameof(VerifyFirefleaFx), () => VerifyFirefleaFx()),
+        new(nameof(VerifyPresentationQuirkInventory), () => VerifyPresentationQuirkInventory()),
         new(nameof(VerifyBombJumpWallContact), () => VerifyBombJumpWallContact()),
         new(nameof(VerifyXrayRoomDisplayRules), () => VerifyXrayRoomDisplayRules()),
         new(nameof(VerifyXrayRevealTable), () => VerifyXrayRevealTable()),
         new(nameof(VerifyXrayExtensions), () => VerifyXrayExtensions()),
         new(nameof(VerifyXrayTilemap), () => VerifyXrayTilemap()),
         new(nameof(VerifyXrayOverlays), () => VerifyXrayOverlays()),
-        new(nameof(VerifyBreakableGrapplePlms), () => VerifyBreakableGrapplePlms()),
+        new(nameof(VerifyShinesparkEchoReturn), () => VerifyShinesparkEchoReturn()),
+        new(nameof(VerifySamusShotCount), () => VerifySamusShotCount()),
+        new(nameof(VerifyBreakableGrappleObjects), () => VerifyBreakableGrappleObjects()),
         new(nameof(VerifyBombBlockPrograms), () => VerifyBombBlockPrograms()),
         new(nameof(VerifyContactCrumblePrograms), () => VerifyContactCrumblePrograms()),
         new(nameof(VerifyStationAnimationProgramDefinitions), () => VerifyStationAnimationProgramDefinitions()),
         new(nameof(VerifyCollectibleMessageTiming), () => VerifyCollectibleMessageTiming()),
         new(nameof(VerifySaveStationSound), () => VerifySaveStationSound()),
         new(nameof(VerifyPermanentCollectibles), () => VerifyPermanentCollectibles()),
+        new(nameof(VerifyCollectiblePictures), () => VerifyCollectiblePictures()),
+        new(nameof(VerifyCollectibleTimelines), () => VerifyCollectibleTimelines()),
         new(nameof(VerifyCollectibleVisuals), () => VerifyCollectibleVisuals()),
         new(nameof(VerifyEnemyDrops), () => VerifyEnemyDrops()),
         new(nameof(VerifySamusPostureMovement), () => VerifySamusPostureMovement()),
@@ -625,10 +1009,13 @@ internal static class FullRunSuitesVerification
         new(nameof(VerifyRetailWrapShotDoors), () => VerifyRetailWrapShotDoors()),
         new(nameof(VerifyWrapShotEnemySeparation), () => VerifyWrapShotEnemySeparation()),
         new(nameof(VerifyWrapShotWidths), () => VerifyWrapShotWidths("csharp/test-fixtures/movement-release/wrap-width-409.csv")),
-        new(nameof(VerifyCeilingWrapPlmTrace), () => VerifyCeilingWrapPlmTrace("csharp/test-fixtures/movement-release/ceiling-plm-410.csv")),
+        new(nameof(VerifyCeilingWrapObjectTrace), () => VerifyCeilingWrapObjectTrace("csharp/test-fixtures/movement-release/ceiling-plm-410.csv")),
         new(nameof(VerifyKronicGateBeamCollision), () => VerifyKronicGateBeamCollision()),
+        new(nameof(SuperMetroid.Verification.Rooms.LevelData.StraddledTerrainVerification.VerifyStraddledTerrain),
+            SuperMetroid.Verification.Rooms.LevelData.StraddledTerrainVerification.VerifyStraddledTerrain),
         new(nameof(VerifyGateJumpTraces), () => VerifyGateJumpTraces()),
-        new(nameof(VerifyRightFacingGateGlitches), () => VerifyRightFacingGateGlitches()),
+        new(nameof(VerifyPinkBrinstarRightFacingGateGlitch), () => VerifyPinkBrinstarRightFacingGateGlitch()),
+        new(nameof(VerifyEastTunnelFrozenEnemyGateGlitch), () => VerifyEastTunnelFrozenEnemyGateGlitch()),
         new(nameof(VerifyGreenHillGrappleSpeedGateGlitch), () => VerifyGreenHillGrappleSpeedGateGlitch()),
         new(nameof(VerifyGModeGateGlitch), () => VerifyGModeGateGlitch()),
         new(nameof(VerifyFrozenEnemyGateGlitch), () => VerifyFrozenEnemyGateGlitch()),
@@ -636,7 +1023,6 @@ internal static class FullRunSuitesVerification
         new(nameof(VerifySparkCrashAlignment), () => VerifySparkCrashAlignment()),
         new(nameof(VerifyEnemyAngleDivision), () => VerifyEnemyAngleDivision()),
         new(nameof(VerifyDraygonEyeEffects), () => VerifyDraygonEyeEffects()),
-        new(nameof(VerifyDraygonTilemapProduction), () => VerifyDraygonTilemapProduction()),
         new(nameof(VerifyFrogSpeedwayPoolCollision), () => VerifyFrogSpeedwayPoolCollision()),
         new(nameof(VerifyFrogSpeedwayRuntimeTrace), () => VerifyFrogSpeedwayRuntimeTrace("csharp/test-fixtures/movement-release/frog-runtime-410.csv")),
         new(nameof(VerifyFrogSpeedwayRuntimeTrace), () => VerifyFrogSpeedwayRuntimeTrace("csharp/test-fixtures/movement-release/frog-runtime-410.csv", 9)),
@@ -649,12 +1035,14 @@ internal static class FullRunSuitesVerification
         new(nameof(VerifyBeamSpeedRows), () => VerifyBeamSpeedRows()),
         new(nameof(VerifyBeamCallbackTables), () => VerifyBeamCallbackTables()),
         new(nameof(VerifySamusMorphBallMovement), () => VerifySamusMorphBallMovement()),
-        new(nameof(VerifyShotBlockPlmPrograms), () => VerifyShotBlockPlmPrograms()),
+        new(nameof(VerifyShotBlockObjectPrograms), () => VerifyShotBlockObjectPrograms()),
         new(nameof(VerifyCompactWalkOffCollision), () => VerifyCompactWalkOffCollision()),
         new(nameof(VerifyPauseMomentumReconciliation), () => VerifyPauseMomentumReconciliation()),
         new(nameof(VerifyBombChargeRejection), () => VerifyBombChargeRejection()),
         new(nameof(VerifyGroundedBombSpread), () => VerifyGroundedBombSpread()),
+        new(nameof(Samus.Projectiles.BombSpreadFlightVerification.VerifyBombSpreadFlightRules), Samus.Projectiles.BombSpreadFlightVerification.VerifyBombSpreadFlightRules),
         new(nameof(VerifyGroundedSpreadTransition), () => VerifyGroundedSpreadTransition()),
+        new(nameof(Samus.Projectiles.BeamChargeClearVerification.VerifyGrappleWallJumpClearsBeamCharge), Samus.Projectiles.BeamChargeClearVerification.VerifyGrappleWallJumpClearsBeamCharge),
         new(nameof(VerifyAerialSpreadTransitions), () => VerifyAerialSpreadTransitions()),
         new(nameof(VerifyAerialSpreadTransitions), () => VerifyAerialSpreadTransitions(wallRoute: true)),
         new(nameof(VerifySamusStandingAimMovement), () => VerifySamusStandingAimMovement()),
@@ -663,17 +1051,19 @@ internal static class FullRunSuitesVerification
         new(nameof(VerifySamusSlopePhysics), () => VerifySamusSlopePhysics()),
         new(nameof(VerifySamusBlockCollision), () => VerifySamusBlockCollision()),
         new(nameof(VerifySpeedBoosterCollisionBlocks), () => VerifySpeedBoosterCollisionBlocks()),
-        new(nameof(VerifyMaridiaElevatubePlm), () => VerifyMaridiaElevatubePlm()),
-        new(nameof(VerifyCompiledTourianAccessPlmPrograms), () => VerifyCompiledTourianAccessPlmPrograms()),
+        new(nameof(VerifyMaridiaElevatubeObject), () => VerifyMaridiaElevatubeObject()),
+        new(nameof(VerifyCompiledTourianAccessObjectPrograms), () => VerifyCompiledTourianAccessObjectPrograms()),
         new(nameof(VerifyTourianAccessVisuals), () => VerifyTourianAccessVisuals()),
         new(nameof(VerifySpeedBoosterVisuals), () => VerifySpeedBoosterVisuals()),
+        new(nameof(VerifyRevealAndWallVisuals), () => VerifyRevealAndWallVisuals()),
         new(nameof(VerifyMaridiaElevatubeVisuals), () => VerifyMaridiaElevatubeVisuals()),
-        new(nameof(VerifyCompiledSporeSpawnCeilingPlms), () => VerifyCompiledSporeSpawnCeilingPlms()),
-        new(nameof(VerifyCompiledBotwoonWallPlms), () => VerifyCompiledBotwoonWallPlms()),
+        new(nameof(VerifyCompiledSporeSpawnCeilingObjects), () => VerifyCompiledSporeSpawnCeilingObjects()),
+        new(nameof(VerifyCompiledBotwoonWallObjects), () => VerifyCompiledBotwoonWallObjects()),
         new(nameof(VerifyBotwoonWallVisuals), () => VerifyBotwoonWallVisuals()),
-        new(nameof(VerifyCompiledKraidRoomPlms), () => VerifyCompiledKraidRoomPlms()),
-        new(nameof(VerifyCompiledCrocomireArenaPlms), () => VerifyCompiledCrocomireArenaPlms()),
-        new(nameof(VerifyCompiledMotherBrainFakeDeathPlms), () => VerifyCompiledMotherBrainFakeDeathPlms()),
+        new(nameof(VerifyCompiledKraidRoomObjects), () => VerifyCompiledKraidRoomObjects()),
+        new(nameof(VerifyCompiledPhantoonDoorObjects), () => VerifyCompiledPhantoonDoorObjects()),
+        new(nameof(VerifyCompiledCrocomireArenaObjects), () => VerifyCompiledCrocomireArenaObjects()),
+        new(nameof(VerifyCompiledMotherBrainFakeDeathObjects), () => VerifyCompiledMotherBrainFakeDeathObjects()),
         new(nameof(VerifyMotherBrainFakeDeathVisuals), () => VerifyMotherBrainFakeDeathVisuals()),
         new(nameof(VerifyCrocomireArenaVisuals), () => VerifyCrocomireArenaVisuals()),
         new(nameof(VerifyKraidRoomVisuals), () => VerifyKraidRoomVisuals()),
@@ -684,39 +1074,41 @@ internal static class FullRunSuitesVerification
         new(nameof(VerifySamusMoonwalking), () => VerifySamusMoonwalking()),
         new(nameof(VerifySamusRanIntoWall), () => VerifySamusRanIntoWall()),
         new(nameof(VerifyObjRendering), () => VerifyObjRendering()),
-        new(nameof(VerifyHudStateAndBg3Rendering), () => VerifyHudStateAndBg3Rendering()),
+        new(nameof(VerifyHudState), () => VerifyHudState()),
         new(nameof(VerifyRoomScrollGridAndBoundaryCamera), () => VerifyRoomScrollGridAndBoundaryCamera()),
-        new(nameof(VerifyRoomScrollPlms), () => VerifyRoomScrollPlms()),
-        new(nameof(VerifyRoomPlmHeaderCatalog), () => VerifyRoomPlmHeaderCatalog()),
-        new(nameof(VerifyRoomPlmInstructionListCatalog), () => VerifyRoomPlmInstructionListCatalog()),
-        new(nameof(VerifySequentialRoomPlmPopulationLoader), () => VerifySequentialRoomPlmPopulationLoader()),
+        new(nameof(VerifyRoomScrollObjects), () => VerifyRoomScrollObjects()),
+        new(nameof(VerifyDoorSetupNamesDescribeTheirScreens), () => VerifyDoorSetupNamesDescribeTheirScreens()),
+        new(nameof(VerifyRoomObjectHeaderCatalog), () => VerifyRoomObjectHeaderCatalog()),
+        new(nameof(VerifyRoomObjectAnimationScriptCatalog), () => VerifyRoomObjectAnimationScriptCatalog()),
+        new(nameof(VerifySequentialRoomObjectPopulationLoader), () => VerifySequentialRoomObjectPopulationLoader()),
         new(nameof(VerifyMotherBrainEscapeGateCompiledDefinitions), () => VerifyMotherBrainEscapeGateCompiledDefinitions(
         SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")))),
         new(nameof(VerifyEscapeGateVisuals), () => VerifyEscapeGateVisuals(
         SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")))),
-        new(nameof(VerifyCompiledRoomPlmPopulationDefinitions), () => VerifyCompiledRoomPlmPopulationDefinitions(
+        new(nameof(VerifyCompiledRoomObjectPopulationDefinitions), () => VerifyCompiledRoomObjectPopulationDefinitions(
         SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")))),
-        new(nameof(VerifyNoobTubePlm), () => VerifyNoobTubePlm()),
-        new(nameof(VerifyDownwardGatePlms), () => VerifyDownwardGatePlms()),
-        new(nameof(VerifyEyeDoorPlms), () => VerifyEyeDoorPlms()),
-        new(nameof(VerifyDraygonCannonPlms), () => VerifyDraygonCannonPlms()),
-        new(nameof(VerifyBombTorizoHandPlm), () => VerifyBombTorizoHandPlm()),
+        new(nameof(VerifyNoobTubeObject), () => VerifyNoobTubeObject()),
+        new(nameof(VerifyDownwardGateObjects), () => VerifyDownwardGateObjects()),
+        new(nameof(VerifyEyeDoorObjects), () => VerifyEyeDoorObjects()),
+        new(nameof(VerifyDraygonCannonObjects), () => VerifyDraygonCannonObjects()),
+        new(nameof(VerifyBombTorizoHandObject), () => VerifyBombTorizoHandObject()),
         new(nameof(VerifyPauseMenuEquipmentInteraction), () => VerifyPauseMenuEquipmentInteraction()),
         new(nameof(VerifyPauseMapArrows), () => VerifyPauseMapArrows()),
         new(nameof(VerifyPauseMapAreaLabels), () => VerifyPauseMapAreaLabels()),
         new(nameof(VerifyPauseMapPosition), () => VerifyPauseMapPosition()),
-        new(nameof(VerifySpeedPaletteOverrun), () => VerifySpeedPaletteOverrun()),
+        new(nameof(VerifySpeedBoosterInheritedStep), () => VerifySpeedBoosterInheritedStep()),
         new(nameof(VerifyInvalidBeamSelection), () => VerifyInvalidBeamSelection()),
         new(nameof(VerifyInvalidBeamGraphics), () => VerifyInvalidBeamGraphics()),
         new(nameof(VerifyMovedSamusCameraTracking), () => VerifyMovedSamusCameraTracking()),
         new(nameof(VerifyBackgroundScrollState), () => VerifyBackgroundScrollState()),
+        new(nameof(VerifyParallaxRate), () => VerifyParallaxRate()),
         new(nameof(VerifyRoomBackgroundSources), () => VerifyRoomBackgroundSources()),
-        new(nameof(VerifyPlmBlockChangeReachesPlane), () => VerifyPlmBlockChangeReachesPlane()),
+        new(nameof(VerifyObjectBlockChangeReachesPlane), () => VerifyObjectBlockChangeReachesPlane()),
         new(nameof(VerifyPublishedRoomBackgrounds), () => VerifyPublishedRoomBackgrounds()),
         new(nameof(VerifyLevelBlockTilemapExpansion), () => VerifyLevelBlockTilemapExpansion()),
         new(nameof(VerifyRoomLevelData), () => VerifyRoomLevelData()),
         new(nameof(VerifyCartridgeRoomStateSelection), () => VerifyCartridgeRoomStateSelection()),
-        new(nameof(VerifyCompiledRoomHeaderDefinitions), () => VerifyCompiledRoomHeaderDefinitions()),
+        new(nameof(VerifyCompiledRoomDefinitions), () => VerifyCompiledRoomDefinitions()),
         new(nameof(VerifyCompiledRoomStateDefinitions), () => VerifyCompiledRoomStateDefinitions()),
         new(nameof(VerifyCompiledRoomStateSelectionDefinitions), () => VerifyCompiledRoomStateSelectionDefinitions()),
         new(nameof(VerifyCompiledLoadStationDefinitions), () => VerifyCompiledLoadStationDefinitions()),
@@ -733,16 +1125,15 @@ internal static class FullRunSuitesVerification
         new(nameof(VerifyReplayTraceCompaction), () => VerifyReplayTraceCompaction()),
         new(nameof(VerifyReplaySnapshotSaveRamSizes), () => VerifyReplaySnapshotSaveRamSizes()),
         .. MapPresentationSuites(),
-        new(nameof(VerifyFourBitBackgroundRendering), () => VerifyFourBitBackgroundRendering()),
+        new(nameof(VerifyBg2ScreenLayout), () => VerifyBg2ScreenLayout()),
         new(nameof(VerifyLoRomCrossBankCompressedData), () => VerifyLoRomCrossBankCompressedData()),
-        new(nameof(VerifyMode7Rendering), () => VerifyMode7Rendering()),
-        new(nameof(VerifyLayerCompositorBackdrop), () => VerifyLayerCompositorBackdrop()),
-        new(nameof(VerifyBgPriorityPlaneRendering), () => VerifyBgPriorityPlaneRendering()),
         new(nameof(VerifyLibraryBackgroundLoader), () => VerifyLibraryBackgroundLoader()),
         new(nameof(VerifyControllerInputRecording), () => VerifyControllerInputRecording()),
         new(nameof(VerifySaveRamLayout), () => VerifySaveRamLayout()),
         new(nameof(VerifyExploredMapPackingDefinitions), () => VerifyExploredMapPackingDefinitions()),
         new(nameof(VerifyGameSaveJsonPersistence), () => VerifyGameSaveJsonPersistence()),
+        new(nameof(VerifyUsedStationNumbersWithoutStation), () => VerifyUsedStationNumbersWithoutStation()),
+        new(nameof(VerifyEarlierSaveLoadsInAnyListOrder), () => VerifyEarlierSaveLoadsInAnyListOrder()),
         new(nameof(VerifySelectedSaveSlotDecode), () => VerifySelectedSaveSlotDecode()),
         new(nameof(VerifyFileSelectFreshSaveTilemap), () => VerifyFileSelectFreshSaveTilemap()),
         new(nameof(VerifyFileSelectMapWindow), () => VerifyFileSelectMapWindow()),
@@ -759,19 +1150,21 @@ internal static class FullRunSuitesVerification
         new(nameof(VerifyCeresExplosionDefinitions), () => VerifyCeresExplosionDefinitions()),
         new(nameof(VerifyCeresFlightActorDefinitions), () => VerifyCeresFlightActorDefinitions()),
         new(nameof(VerifyCeresDestructionActorDefinitions), () => VerifyCeresDestructionActorDefinitions()),
-        new(nameof(VerifyCinematicPaletteFader), () => VerifyCinematicPaletteFader()),
-        new(nameof(VerifyHostRoomViewportAlignment), () => VerifyHostRoomViewportAlignment()),
+        new(nameof(VerifyIntroCrossfade), () => VerifyIntroCrossfade()),
         new(nameof(VerifyPowerBombColorMathWindow), () => VerifyPowerBombColorMathWindow()),
-        new(nameof(VerifyHardwareWindows), () => VerifyHardwareWindows()),
         new(nameof(VerifyChainsawFiring), () => VerifyChainsawFiring()),
+        new(nameof(VerifyBeamFiredOverLastShot), () => VerifyBeamFiredOverLastShot()),
         new(nameof(VerifySpacetimeBeam), () => VerifySpacetimeBeam()),
         new(nameof(VerifyMurderBeam), () => VerifyMurderBeam()),
         new(nameof(VerifyPowerBombRuntimeRendererIntegration), () => VerifyPowerBombRuntimeRendererIntegration()),
         new(nameof(VerifyPowerBombFuse), () => VerifyPowerBombFuse()),
         new(nameof(VerifyPowerBombBoundary), () => VerifyPowerBombBoundary()),
+        new(nameof(VerifyPowerBombExplosionFollowsTheOriginal), () => VerifyPowerBombExplosionFollowsTheOriginal()),
+        new(nameof(VerifyPowerBombGrowthHold), () => VerifyPowerBombGrowthHold()),
         new(nameof(VerifyPowerBombDeathRadius), () => VerifyPowerBombDeathRadius()),
         new(nameof(VerifyRespawnedEnemyContact), () => VerifyRespawnedEnemyContact()),
         new(nameof(VerifyVerticalOffScreenDeletion), () => VerifyVerticalOffScreenDeletion()),
+        new(nameof(VerifyEnemyView), () => VerifyEnemyView()),
         new(nameof(VerifyBotwoonPositionHistory), () => VerifyBotwoonPositionHistory()),
         new(nameof(VerifyDraygonTurretCadence), () => VerifyDraygonTurretCadence()),
         new(nameof(VerifyWallJumpSpinExit), () => VerifyWallJumpSpinExit()),
@@ -779,12 +1172,15 @@ internal static class FullRunSuitesVerification
         new(nameof(VerifyRefillStationLock), () => VerifyRefillStationLock()),
         new(nameof(VerifyMagdolliteApexThreshold), () => VerifyMagdolliteApexThreshold()),
         new(nameof(VerifyGoldenTorizoAttackChoice), () => VerifyGoldenTorizoAttackChoice()),
+        new(nameof(SuperMetroid.Verification.Bosses.Torizo.GoldenTorizoEggHatchVerification.VerifyGoldenTorizoEggHatchesOnItsLaidSide), () => SuperMetroid.Verification.Bosses.Torizo.GoldenTorizoEggHatchVerification.VerifyGoldenTorizoEggHatchesOnItsLaidSide()),
+        .. SuperMetroid.Verification.Audio.AudioBankTransitionVerification.AudioBankTransitionSuites(),
         new(nameof(VerifyWallProbeBombBlock), () => VerifyWallProbeBombBlock()),
         new(nameof(VerifyPuromiArcPosition), () => VerifyPuromiArcPosition()),
         new(nameof(VerifySpringBallBounce), () => VerifySpringBallBounce()),
         new(nameof(VerifyMainGameLoopCarry), () => VerifyMainGameLoopCarry()),
         new(nameof(VerifyFixedPointVocabulary), () => VerifyFixedPointVocabulary()),
         new(nameof(VerifyRoomScopeCarryOver), () => VerifyRoomScopeCarryOver()),
+        new(nameof(VerifyDachoraShaftCameraNudge), () => VerifyDachoraShaftCameraNudge()),
         new(nameof(VerifyBootDemoSetCount), () => VerifyBootDemoSetCount()),
         new(nameof(VerifyDoorEntryRoomFxSound), () => VerifyDoorEntryRoomFxSound()),
         new(nameof(VerifyDoorEntryShotBinding), () => VerifyDoorEntryShotBinding()),
@@ -798,15 +1194,77 @@ internal static class FullRunSuitesVerification
         new(nameof(VerifySpringBallFallingFallback), () => VerifySpringBallFallingFallback()),
         new(nameof(VerifyFirefleaDoubleDeath), () => VerifyFirefleaDoubleDeath()),
         new(nameof(VerifyShutterScrewContact), () => VerifyShutterScrewContact()),
+        new(nameof(VerifyFollowUpAfterStruckPart), () => VerifyFollowUpAfterStruckPart()),
+        new(nameof(VerifyEnemyTerrainBlockScan), () => VerifyEnemyTerrainBlockScan()),
+        new(nameof(SuperMetroid.Verification.Enemies.EnemyTerrainBlockAddressingVerification.VerifyEnemyCollisionBlockResolution),
+            SuperMetroid.Verification.Enemies.EnemyTerrainBlockAddressingVerification.VerifyEnemyCollisionBlockResolution),
+        new(nameof(SuperMetroid.Verification.Enemies.EnemyTerrainBlockAddressingVerification.VerifyEnemyMoverBlockResolution),
+            SuperMetroid.Verification.Enemies.EnemyTerrainBlockAddressingVerification.VerifyEnemyMoverBlockResolution),
+        new(nameof(SuperMetroid.Verification.Enemies.EnemyTerrainBlockAddressingVerification.VerifyEnemyProjectileEdgeScan),
+            SuperMetroid.Verification.Enemies.EnemyTerrainBlockAddressingVerification.VerifyEnemyProjectileEdgeScan),
+        new(nameof(SuperMetroid.Verification.Enemies.EnemyTerrainBlockAddressingVerification.VerifyEnemySpikeBreakPastRowEnd),
+            SuperMetroid.Verification.Enemies.EnemyTerrainBlockAddressingVerification.VerifyEnemySpikeBreakPastRowEnd),
+        new(nameof(SuperMetroid.Verification.Enemies.EnemyTerrainBlockAddressingVerification.VerifyEnemyProjectileScanBlocks),
+            SuperMetroid.Verification.Enemies.EnemyTerrainBlockAddressingVerification.VerifyEnemyProjectileScanBlocks),
+        new(nameof(SuperMetroid.Verification.Enemies.EnemyTerrainBlockAddressingVerification.VerifyEnemyProjectileScanRows),
+            SuperMetroid.Verification.Enemies.EnemyTerrainBlockAddressingVerification.VerifyEnemyProjectileScanRows),
+        new(nameof(SuperMetroid.Verification.Rooms.LevelData.RoomTerrainBlockAddressingVerification.VerifyCollisionReadPositions),
+            SuperMetroid.Verification.Rooms.LevelData.RoomTerrainBlockAddressingVerification.VerifyCollisionReadPositions),
+        new(nameof(SuperMetroid.Verification.Rooms.LevelData.RoomTerrainBlockAddressingVerification.VerifyExtensionLinkSteps),
+            SuperMetroid.Verification.Rooms.LevelData.RoomTerrainBlockAddressingVerification.VerifyExtensionLinkSteps),
+        new(nameof(SuperMetroid.Verification.Rooms.LevelData.RoomTerrainBlockAddressingVerification.VerifySamusExtensionResolution),
+            SuperMetroid.Verification.Rooms.LevelData.RoomTerrainBlockAddressingVerification.VerifySamusExtensionResolution),
+        new(nameof(SuperMetroid.Verification.Rooms.LevelData.RoomTerrainBlockAddressingVerification.VerifyShotExtensionResolution),
+            SuperMetroid.Verification.Rooms.LevelData.RoomTerrainBlockAddressingVerification.VerifyShotExtensionResolution),
+        new(nameof(SuperMetroid.Verification.Rooms.LevelData.RoomTerrainBlockAddressingVerification.VerifyWaveScanReadBlocks),
+            SuperMetroid.Verification.Rooms.LevelData.RoomTerrainBlockAddressingVerification.VerifyWaveScanReadBlocks),
+        new(nameof(SuperMetroid.Verification.Compatibility.RoomReadingOrderVerification.VerifyRoomReadingOrder),
+            SuperMetroid.Verification.Compatibility.RoomReadingOrderVerification.VerifyRoomReadingOrder),
+        new(nameof(SuperMetroid.Verification.Compatibility.RoomReadingOrderVerification.VerifyBlockScanCycleBlocks),
+            SuperMetroid.Verification.Compatibility.RoomReadingOrderVerification.VerifyBlockScanCycleBlocks),
+        new(nameof(VerifyBabyMetroidVictim), () => VerifyBabyMetroidVictim()),
+        new(nameof(VerifyBabyMetroidFeeding), () => VerifyBabyMetroidFeeding()),
+        new(nameof(VerifyZebetiteShotShare), () => VerifyZebetiteShotShare()),
+        new(nameof(VerifyEnemyOccupantStates), () => VerifyEnemyOccupantStates()),
+        new(nameof(VerifyKilledEnemyCompatibility), () => VerifyKilledEnemyCompatibility()),
+        new(nameof(VerifyBossRandomRolls), () => VerifyBossRandomRolls()),
+        new(nameof(VerifyMetroidClosingDistance), () => VerifyMetroidClosingDistance()),
+        new(nameof(VerifyYappingMawLinkOffset), () => VerifyYappingMawLinkOffset()),
+        new(nameof(VerifyUnauthoredBeamVulnerability), () => VerifyUnauthoredBeamVulnerability()),
+        new(nameof(VerifyDeathExplosionRules), () => VerifyDeathExplosionRules()),
+        new(nameof(VerifySeekingVelocityRun), () => VerifySeekingVelocityRun()),
+        new(nameof(VerifyBabyMetroidSeekingAcceleration), () => VerifyBabyMetroidSeekingAcceleration()),
+        new(nameof(VerifyCeresRidleyFireballTarget), () => VerifyCeresRidleyFireballTarget()),
+        new(nameof(VerifyBombTorizoInitialDrool), () => VerifyBombTorizoInitialDrool()),
+        new(nameof(VerifyDrainingBabyMetroidFallShift), () => VerifyDrainingBabyMetroidFallShift()),
+        new(nameof(VerifyYappingMawBendChain), () => VerifyYappingMawBendChain()),
+        new(nameof(VerifyYappingMawRetractionHold), () => VerifyYappingMawRetractionHold()),
+        new(nameof(VerifyYappingMawGrabCooldown), () => VerifyYappingMawGrabCooldown()),
+        new(nameof(VerifyMamaTurtleWallReversal), () => VerifyMamaTurtleWallReversal()),
+        new(nameof(VerifyKzanRiseStep), () => VerifyKzanRiseStep()),
+        new(nameof(VerifyMultiviolaLeftOrUpSpeed), () => VerifyMultiviolaLeftOrUpSpeed()),
+        new(nameof(VerifyPipeBugEmergenceRise), () => VerifyPipeBugEmergenceRise()),
+        new(nameof(VerifyYardAirborneReversal), () => VerifyYardAirborneReversal()),
+        new(nameof(VerifyYardAirborneSlowing), () => VerifyYardAirborneSlowing()),
+        new(nameof(VerifyYardFallAcceleration), () => VerifyYardFallAcceleration()),
+        new(nameof(VerifyYardShotLaunchFractions), () => VerifyYardShotLaunchFractions()),
+        new(nameof(VerifyWorkRobotLaserSoundRange), () => VerifyWorkRobotLaserSoundRange()),
+        new(nameof(VerifyPuyoCeilingTurn), () => VerifyPuyoCeilingTurn()),
         new(nameof(VerifyJumpNoXMovement), () => VerifyJumpNoXMovement()),
         new(nameof(VerifySaveConfirmationCadence), () => VerifySaveConfirmationCadence()),
+        new(nameof(VerifyMessageBoxPauses), () => VerifyMessageBoxPauses()),
         new(nameof(VerifyTourianStatueXrayFreeze), () => VerifyTourianStatueXrayFreeze()),
+        new(nameof(VerifyTourianStatueSceneLook), () => VerifyTourianStatueSceneLook()),
         new(nameof(VerifyDoorAnimatedTiles), () => VerifyDoorAnimatedTiles()),
         new(nameof(VerifyTourianStatueDescentRounding), () => VerifyTourianStatueDescentRounding()),
         new(nameof(VerifyMetroidDeathDrops), () => VerifyMetroidDeathDrops()),
-        new(nameof(VerifyShitroidGradualAcceleration), () => VerifyShitroidGradualAcceleration()),
-        new(nameof(VerifyShitroidDrainCarry), () => VerifyShitroidDrainCarry()),
+        new(nameof(VerifyBabyMetroidGradualAcceleration), () => VerifyBabyMetroidGradualAcceleration()),
+        new(nameof(VerifyBabyMetroidFlightPulls), () => VerifyBabyMetroidFlightPulls()),
+        new(nameof(VerifyBabyMetroidDrainCarry), () => VerifyBabyMetroidDrainCarry()),
+        new(nameof(VerifyBabyMetroidScrollPair), () => VerifyBabyMetroidScrollPair()),
+        new(nameof(VerifyPowerBombPassesTheBabyMetroid), () => VerifyPowerBombPassesTheBabyMetroid()),
         new(nameof(VerifyMotherBrainRinkaDoorSpawn), () => VerifyMotherBrainRinkaDoorSpawn()),
+        new(nameof(RinkaSpawnReservationsVerification.VerifyRinkaSpawnReservations), () => RinkaSpawnReservationsVerification.VerifyRinkaSpawnReservations(SuperMetroid.Verification.Harness.RepositoryInputsVerification.LoadRepositoryRom())),
         new(nameof(VerifyMotherBrainGlassSuperMissile), () => VerifyMotherBrainGlassSuperMissile()),
         new(nameof(VerifyMotherBrainTubeTiming), () => VerifyMotherBrainTubeTiming()),
         new(nameof(VerifyMotherBrainTubeHdmaDeletion), () => VerifyMotherBrainTubeHdmaDeletion()),
@@ -816,19 +1274,36 @@ internal static class FullRunSuitesVerification
         new(nameof(VerifyRainbowReleaseKnockback), () => VerifyRainbowReleaseKnockback()),
         new(nameof(VerifyBabyMetroidInheritedFractions), () => VerifyBabyMetroidInheritedFractions()),
         new(nameof(VerifyBabyMetroidHeadTarget), () => VerifyBabyMetroidHeadTarget()),
+        new(nameof(VerifyBabyMetroidPresence), () => VerifyBabyMetroidPresence()),
         new(nameof(VerifyMotherBrainWalkBackwardsPose), () => VerifyMotherBrainWalkBackwardsPose()),
         new(nameof(VerifyMotherBrainRingBabyHealth), () => VerifyMotherBrainRingBabyHealth()),
+        new(nameof(VerifyMotherBrainMouthLaserDamage), () => VerifyMotherBrainMouthLaserDamage()),
         new(nameof(VerifyBabyMetroidWrongWaySpeed), () => VerifyBabyMetroidWrongWaySpeed()),
         new(nameof(VerifyMotherBrainGlitchMechanics), () => VerifyMotherBrainGlitchMechanics()),
-        new(nameof(VerifyXraySetupStageDomain), () => VerifyXraySetupStageDomain()),
+        new(nameof(VerifyXrayWarmUp), () => VerifyXrayWarmUp()),
+        new(nameof(SuperMetroid.Verification.Samus.Abilities.XrayClosingVerification.VerifyXrayClosing),
+            SuperMetroid.Verification.Samus.Abilities.XrayClosingVerification.VerifyXrayClosing),
+        // X-ray's drained refusal against the original's test (#1692).
+        new(nameof(SuperMetroid.Verification.Samus.Abilities.XrayRefusedAsDrainedVerification.VerifyXrayRefusedAsDrained),
+            SuperMetroid.Verification.Samus.Abilities.XrayRefusedAsDrainedVerification.VerifyXrayRefusedAsDrained),
+        // The suit pickup's closing line against the original's arithmetic (#1692).
+        new(nameof(SuperMetroid.Verification.Samus.Abilities.SuitPickupClosingLineWrapVerification.VerifySuitPickupClosingLineWrap),
+            SuperMetroid.Verification.Samus.Abilities.SuitPickupClosingLineWrapVerification.VerifySuitPickupClosingLineWrap),
+        // The music queue against the original's ring (#1692).
+        new(nameof(SuperMetroid.Verification.Audio.MusicQueueVerification.VerifyMusicQueueMatchesOriginalRing),
+            SuperMetroid.Verification.Audio.MusicQueueVerification.VerifyMusicQueueMatchesOriginalRing),
         new(nameof(VerifyDoorOrientationDomain), () => VerifyDoorOrientationDomain()),
-        new(nameof(VerifyBgr555Domain), () => VerifyBgr555Domain()),
+        new(nameof(VerifyRgbColorDomain), () => VerifyRgbColorDomain()),
+        new(nameof(SuperMetroid.Verification.Assets.RgbaPngVerification.VerifyRgbaPngFilters),
+            SuperMetroid.Verification.Assets.RgbaPngVerification.VerifyRgbaPngFilters),
         new(nameof(VerifyBabyMetroidFatalBlowShake), () => VerifyBabyMetroidFatalBlowShake()),
         new(nameof(VerifyMotherBrainMissileWalkReset), () => VerifyMotherBrainMissileWalkReset()),
         new(nameof(VerifyMotherBrainWalkCreditShared), () => VerifyMotherBrainWalkCreditShared()),
         new(nameof(VerifyMotherBrainBodyHitboxes), () => VerifyMotherBrainBodyHitboxes()),
-        new(nameof(VerifyMotherBrainInheritedExplosionIndex), () => VerifyMotherBrainInheritedExplosionIndex()),
+        new(nameof(VerifyMotherBrainDeathExplosionStart), () => VerifyMotherBrainDeathExplosionStart()),
         new(nameof(VerifyOldTourianEscapeShaftWall), () => VerifyOldTourianEscapeShaftWall()),
+        new(nameof(VerifyTourianFirstRoomGrantsAreaMap), () => VerifyTourianFirstRoomGrantsAreaMap()),
+        new(nameof(VerifyEscapeAcidRise), () => VerifyEscapeAcidRise()),
         new(nameof(VerifyCrateriaMainstreetEscapePassage), () => VerifyCrateriaMainstreetEscapePassage()),
         new(nameof(VerifyZebesEscapeFade), () => VerifyZebesEscapeFade()),
         new(nameof(VerifyEndingSetupNmiWaits), () => VerifyEndingSetupNmiWaits()),
@@ -838,24 +1313,40 @@ internal static class FullRunSuitesVerification
         new(nameof(VerifySuitPickupPeriodicDamage), () => VerifySuitPickupPeriodicDamage()),
         new(nameof(VerifyKraidArmSamusContact), () => VerifyKraidArmSamusContact()),
         new(nameof(VerifyShaktoolSamusContact), () => VerifyShaktoolSamusContact()),
+        new(nameof(VerifySamusStandingOnEnemy), () => VerifySamusStandingOnEnemy()),
         new(nameof(VerifyEmptyExtendedFrameShots), () => VerifyEmptyExtendedFrameShots()),
+        new(nameof(VerifyEnemyExtendedFrameDisplays), () => VerifyEnemyExtendedFrameDisplays()),
         new(nameof(VerifyElevatorStandUpContact), () => VerifyElevatorStandUpContact()),
         new(nameof(VerifyImplicitScrollResidue), () => VerifyImplicitScrollResidue()),
+        new(nameof(VerifyStoredExploredMaps), () => VerifyStoredExploredMaps()),
+        new(nameof(VerifyExploredMapExchangeDoors), () => VerifyExploredMapExchangeDoors(RepositoryInputsVerification.LoadRepositoryRom())),
         new(nameof(VerifySuperMissileDeathAnimation), () => VerifySuperMissileDeathAnimation()),
         new(nameof(VerifyDoorSoundsDuringPowerBomb), () => VerifyDoorSoundsDuringPowerBomb()),
         new(nameof(VerifyHostIndependentAudioAcknowledgements), () => VerifyHostIndependentAudioAcknowledgements()),
         new(nameof(VerifyKnockbackShinesparkLaunch), () => VerifyKnockbackShinesparkLaunch()),
         new(nameof(VerifyUnpauseElevatorFlags), () => VerifyUnpauseElevatorFlags()),
         new(nameof(VerifyRidleyShotHealthStage), () => VerifyRidleyShotHealthStage()),
+        new(nameof(VerifyRidleyWingBeat), () => VerifyRidleyWingBeat()),
         new(nameof(VerifyPowampDeathSequence), () => VerifyPowampDeathSequence()),
         new(nameof(VerifyUnpauseReserveBlackout), () => VerifyUnpauseReserveBlackout()),
         new(nameof(VerifyFrozenTimeEnemyProjectiles), () => VerifyFrozenTimeEnemyProjectiles()),
         new(nameof(VerifyItemCancelClearsCharge), () => VerifyItemCancelClearsCharge()),
+        new(nameof(Samus.Projectiles.SpecialAttackParticlesVerification.VerifySpecialAttackParticleParts), Samus.Projectiles.SpecialAttackParticlesVerification.VerifySpecialAttackParticleParts),
+        new(nameof(Samus.Projectiles.ResumeChargingSoundCancelVerification.VerifyFiringCancelsResumeChargingSound), Samus.Projectiles.ResumeChargingSoundCancelVerification.VerifyFiringCancelsResumeChargingSound),
         new(nameof(VerifyDraygonScrollingSpeedCap), () => VerifyDraygonScrollingSpeedCap()),
         new(nameof(VerifyDraygonEscapeDrag), () => VerifyDraygonEscapeDrag()),
         new(nameof(VerifyReleasedSamusFallsOffDraygon), () => VerifyReleasedSamusFallsOffDraygon()),
         new(nameof(VerifySuperMissileEnemyHitQuake), () => VerifySuperMissileEnemyHitQuake()),
         new(nameof(VerifyContactDamageSound), () => VerifyContactDamageSound()),
+        new(nameof(VerifyEnemySoundsQueueInRunOrder), () => VerifyEnemySoundsQueueInRunOrder()),
+        new(nameof(VerifyProjectileDudSoundsQueueWhenRejected), () => VerifyProjectileDudSoundsQueueWhenRejected()),
+        new(nameof(VerifyBombHitCriesOrDuds), () => VerifyBombHitCriesOrDuds()),
+        new(nameof(VerifyLeftEdgeBombMissesFrameHitboxes), () => VerifyLeftEdgeBombMissesFrameHitboxes()),
+        new(nameof(VerifyShotHitBursts), () => VerifyShotHitBursts()),
+        new(nameof(VerifyBombHitBursts), () => VerifyBombHitBursts()),
+        new(nameof(VerifyPirateHitBursts), () => VerifyPirateHitBursts()),
+        new(nameof(VerifyHitBurstPlaces), () => VerifyHitBurstPlaces()),
+        new(nameof(VerifyHitBurstColouring), () => VerifyHitBurstColouring()),
         new(nameof(VerifyBombJumpRunMomentum), () => VerifyBombJumpRunMomentum()),
         new(nameof(VerifyBabyMetroidWallClearTiming), () => VerifyBabyMetroidWallClearTiming()),
         new(nameof(VerifyDrainedSparkCrash), () => VerifyDrainedSparkCrash()),
@@ -869,23 +1360,31 @@ internal static class FullRunSuitesVerification
         new(nameof(VerifyDamageBoostJumpInitializer), () => VerifyDamageBoostJumpInitializer()),
         new(nameof(VerifyBabyMetroidDeathExplosionSound), () => VerifyBabyMetroidDeathExplosionSound()),
         new(nameof(VerifyRoomFxRomData), () => VerifyRoomFxRomData()),
-        new(nameof(VerifyPowerBombFixedColors), () => VerifyPowerBombFixedColors()),
+        new(nameof(VerifyPowerBombGlowColors), () => VerifyPowerBombGlowColors()),
         new(nameof(VerifySamusVisorColors), () => VerifySamusVisorColors()),
         new(nameof(VerifySamusHurtColors), () => VerifySamusHurtColors()),
         new(nameof(VerifySamusHyperBeamColors), () => VerifySamusHyperBeamColors()),
         new(nameof(VerifySpcSoundLibrary2Pointers), () => VerifySpcSoundLibrary2Pointers()),
         new(nameof(VerifyScrollingSkyState), () => VerifyScrollingSkyState()),
         new(nameof(VerifyOceanSky), () => VerifyOceanSky()),
+        new(nameof(VerifySignedBackgroundScroll), () => VerifySignedBackgroundScroll()),
+        new(nameof(VerifySignedLineScrollRows), () => VerifySignedLineScrollRows()),
         new(nameof(VerifyPublishedSkyBands), () => VerifyPublishedSkyBands()),
         new(nameof(VerifyPublishedHudRows), () => VerifyPublishedHudRows()),
         new(nameof(VerifyWaterEffectPlane), () => VerifyWaterEffectPlane()),
+        new(nameof(VerifyPublishedOverlayShowsThePageRows), () => VerifyPublishedOverlayShowsThePageRows()),
+        new(nameof(VerifyBackendDrawsLiquidOverlay), () => VerifyBackendDrawsLiquidOverlay()),
         new(nameof(VerifyTypewriterGlyphs), () => VerifyTypewriterGlyphs()),
         new(nameof(VerifyPublishedCeresMode7Map), () => VerifyPublishedCeresMode7Map()),
-        new(nameof(VerifyRoomCharacterBindings), () => VerifyRoomCharacterBindings()),
         new(nameof(VerifyKraidBodyPublication), () => VerifyKraidBodyPublication()),
+        new(nameof(SuperMetroid.Verification.Bosses.Kraid.KraidDeathFinishedVerification.VerifyKraidDeathFinished),
+            SuperMetroid.Verification.Bosses.Kraid.KraidDeathFinishedVerification.VerifyKraidDeathFinished),
+        new(nameof(SuperMetroid.Verification.Bosses.Kraid.KraidMouthTrailsHeadVerification.VerifyKraidMouthTrailsHead),
+            SuperMetroid.Verification.Bosses.Kraid.KraidMouthTrailsHeadVerification.VerifyKraidMouthTrailsHead),
         new(nameof(VerifyPhantoonBodyPublication), () => VerifyPhantoonBodyPublication()),
         new(nameof(VerifyDraygonBodyPublication), () => VerifyDraygonBodyPublication()),
-        new(nameof(VerifyCrocomireMeltPublication), () => VerifyCrocomireMeltPublication()),
+        new(nameof(VerifyCrocomireMeltFrameSelection), () => VerifyCrocomireMeltFrameSelection()),
+        new(nameof(VerifyCrocomireFirstMeltPicturesByHeight), () => VerifyCrocomireFirstMeltPicturesByHeight()),
         new(nameof(VerifyMotherBrainBodyPublication), () => VerifyMotherBrainBodyPublication()),
         new(nameof(VerifyCeresRidleyBodyPublication), () => VerifyCeresRidleyBodyPublication()),
         new(nameof(AuditBoostFloor), () => AuditBoostFloor()),
@@ -895,20 +1394,53 @@ internal static class FullRunSuitesVerification
         new(nameof(VerifyMamaTurtleShellContourDefinitions), () => VerifyMamaTurtleShellContourDefinitions()),
         new(nameof(VerifyMamaTurtleEnemyDefinitions), () => VerifyMamaTurtleEnemyDefinitions()),
         new(nameof(VerifyPaletteFxInstructionCodeCatalogs), () => VerifyPaletteFxInstructionCodeCatalogs()),
+        new(nameof(SuperMetroid.Verification.Fx.Artwork.RoomPaletteFxPresentationVerification.VerifyExtractedRoomPaletteFxPresentation),
+            () => SuperMetroid.Verification.Fx.Artwork.RoomPaletteFxPresentationVerification.VerifyExtractedRoomPaletteFxPresentation(
+                SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")))),
+        new(nameof(SuperMetroid.Verification.Frontend.Title.TitleColourFadesVerification.VerifyTitleColourFades),
+            () => SuperMetroid.Verification.Frontend.Title.TitleColourFadesVerification.VerifyTitleColourFades(
+                SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")))),
+        new(nameof(SuperMetroid.Verification.Frontend.CeresCinematics.CeresColourEffectsVerification.VerifyCeresNavigationLights),
+            () => SuperMetroid.Verification.Frontend.CeresCinematics.CeresColourEffectsVerification.VerifyCeresNavigationLights(
+                SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")))),
+        new(nameof(SuperMetroid.Verification.Frontend.CeresCinematics.CeresColourEffectsVerification.VerifyPlanetZebesTextFades),
+            () => SuperMetroid.Verification.Frontend.CeresCinematics.CeresColourEffectsVerification.VerifyPlanetZebesTextFades(
+                SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")))),
+        new(nameof(SuperMetroid.Verification.Frontend.CeresCinematics.ZebesRevealPixelationVerification.VerifyZebesRevealPixelation),
+            () => SuperMetroid.Verification.Frontend.CeresCinematics.ZebesRevealPixelationVerification.VerifyZebesRevealPixelation(
+                SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")))),
+        new(nameof(SuperMetroid.Verification.Frontend.Intro.IntroFightLightsVerification.VerifyOldMotherBrainFightLights),
+            () => SuperMetroid.Verification.Frontend.Intro.IntroFightLightsVerification.VerifyOldMotherBrainFightLights(
+                SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")))),
+        new(nameof(SuperMetroid.Verification.Enemies.Gunship.GunshipGlowVerification.VerifyGunshipGlow),
+            () => SuperMetroid.Verification.Enemies.Gunship.GunshipGlowVerification.VerifyGunshipGlow(
+                SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")))),
+        new(nameof(SuperMetroid.Verification.Frontend.Title.TitleSkipWindowVerification.VerifyTitleSkipWindow),
+            SuperMetroid.Verification.Frontend.Title.TitleSkipWindowVerification.VerifyTitleSkipWindow),
+        new(nameof(SuperMetroid.Verification.Frontend.Title.TitleSkipFadeVerification.VerifyTitleSkipFade),
+            SuperMetroid.Verification.Frontend.Title.TitleSkipFadeVerification.VerifyTitleSkipFade),
+        new(nameof(SuperMetroid.Verification.Frontend.Title.TitleGradientVerification.VerifyTitleGradientTables),
+            () => SuperMetroid.Verification.Frontend.Title.TitleGradientVerification.VerifyTitleGradientTables(
+                SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")))),
         new(nameof(VerifyAnimatedTileInstructionCodeCatalog), () => VerifyAnimatedTileInstructionCodeCatalog()),
         new(nameof(VerifyEnemyProjectileCodePointerCatalog), () => VerifyEnemyProjectileCodePointerCatalog()),
         new(nameof(VerifyEnemyMappedSourceRouting), () => VerifyEnemyMappedSourceRouting()),
         new(nameof(VerifyRoomEnemyLoading), () => VerifyRoomEnemyLoading()),
+        new(nameof(SuperMetroid.Verification.Enemies.Artwork.GraphicsSetCharacterLayoutVerification.VerifyGraphicsSetCharacterLayout),
+            SuperMetroid.Verification.Enemies.Artwork.GraphicsSetCharacterLayoutVerification.VerifyGraphicsSetCharacterLayout),
         .. EnemyTileArtworkSuites(),
+        .. SuperMetroid.Verification.Rooms.RoomCharacterInstallationVerification.RoomArtworkInstallationSuites(),
+        .. SuperMetroid.Verification.Bosses.BossDisplayBindingsVerification.BossDisplaySuites(),
         new(nameof(VerifyCompiledEnemyVisualSelectors), () => VerifyCompiledEnemyVisualSelectors()),
         new(nameof(VerifySpacePirateCollisionDefinitions), () => VerifySpacePirateCollisionDefinitions()),
         new(nameof(VerifyRidleyCollisionDefinitions), () => VerifyRidleyCollisionDefinitions()),
         new(nameof(VerifyCeresSteamCollisionDefinitions), () => VerifyCeresSteamCollisionDefinitions()),
-        new(nameof(VerifyMaridiaLargeSnailCollisionDefinitions), () => VerifyMaridiaLargeSnailCollisionDefinitions()),
+        new(nameof(VerifyOumCollisionDefinitions), () => VerifyOumCollisionDefinitions()),
         new(nameof(VerifyCrocomireTongueCollisionDefinitions), () => VerifyCrocomireTongueCollisionDefinitions()),
         new(nameof(VerifyCrocomireBodyCollisionDefinitions), () => VerifyCrocomireBodyCollisionDefinitions()),
-        new(nameof(VerifyBotwoonPlmIdentity), () => VerifyBotwoonPlmIdentity()),
+        new(nameof(VerifyBotwoonObjectIdentity), () => VerifyBotwoonObjectIdentity()),
         .. CompiledEnemyTrigonometrySuites(),
+        .. LookupStream1Verification.LookupStream1Suites(),
         new(nameof(VerifyRidleyExplosionDefinitions), () => VerifyRidleyExplosionDefinitions(
         SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")))),
         new(nameof(VerifyCrocomireMeltingDefinitions), () => VerifyCrocomireMeltingDefinitions(
@@ -926,5 +1458,29 @@ internal static class FullRunSuitesVerification
         SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc")))),
         new(nameof(VerifyCeresEscapeHandoff), () => VerifyCeresEscapeHandoff()),
         new(nameof(VerifyCeresDestructionCinematic), () => VerifyCeresDestructionCinematic()),
+        new(nameof(VerifyEndingShootingStarField), () => VerifyEndingShootingStarField()),
+        new(nameof(VerifyEndingStillShootingStars), () => VerifyEndingStillShootingStars()),
+        new(nameof(VerifyMapAnimationLimits), () => VerifyMapAnimationLimits()),
+        new(nameof(VerifyAttractDemoLoadWaits), () => VerifyAttractDemoLoadWaits()),
+        new(nameof(VerifyChargeBeamClosedScreen), () => VerifyChargeBeamClosedScreen()),
+        new(nameof(VerifyEnemyMathBounds), () => VerifyEnemyMathBounds()),
+        new(nameof(VerifyBotwoonTrailRing), () => VerifyBotwoonTrailRing()),
+        new(nameof(VerifyEndingWavySamusWave), () => VerifyEndingWavySamusWave()),
+        new(nameof(VerifySamusBombCount), () => VerifySamusBombCount()),
+        new(nameof(VerifySamusArtOriginRange), () => VerifySamusArtOriginRange()),
+        new(nameof(VerifySamusSuitDamage), () => VerifySamusSuitDamage()),
+        new(nameof(VerifySamusPeriodicSuitDamage), () => VerifySamusPeriodicSuitDamage()),
+        new(nameof(SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainFinishOffThresholdVerification.VerifyMotherBrainFinishOffThreshold),
+            SuperMetroid.Verification.Bosses.MotherBrain.MotherBrainFinishOffThresholdVerification.VerifyMotherBrainFinishOffThreshold),
+        new(nameof(SuperMetroid.Verification.Samus.Grapple.GrappleExtensionArithmeticVerification.VerifyGrappleExtensionArithmetic),
+            SuperMetroid.Verification.Samus.Grapple.GrappleExtensionArithmeticVerification.VerifyGrappleExtensionArithmetic),
+        new(nameof(SuperMetroid.Verification.Samus.Grapple.GrappleSwingArithmeticVerification.VerifyGrappleSwingArithmetic),
+            SuperMetroid.Verification.Samus.Grapple.GrappleSwingArithmeticVerification.VerifyGrappleSwingArithmetic),
+        new(nameof(SuperMetroid.Verification.Enemies.EnemyHitDamageVerification.VerifyEnemyHitDamage),
+            SuperMetroid.Verification.Enemies.EnemyHitDamageVerification.VerifyEnemyHitDamage),
+        new(nameof(VerifyRoomGridBounds), () => VerifyRoomGridBounds()),
+        new(nameof(VerifyCompatibilitySubpixelInputs), () => VerifyCompatibilitySubpixelInputs()),
+        new(nameof(VerifyDoorCapAbsentFrames), () => VerifyDoorCapAbsentFrames()),
+        new(nameof(VerifySamusPreviousPositionWrites), () => VerifySamusPreviousPositionWrites()),
     ];
 }

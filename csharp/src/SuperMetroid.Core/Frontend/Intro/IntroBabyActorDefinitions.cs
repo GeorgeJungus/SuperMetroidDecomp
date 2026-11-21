@@ -1,22 +1,24 @@
+using SuperMetroid.Core.Frontend.Intro.Artwork;
+
 namespace SuperMetroid.Core.Frontend.Intro;
 
-/// <summary>Fixed cinematic-object definitions for the SR388 egg and baby-Metroid scenes.</summary>
+/// <summary>Fixed cinematic-actor definitions for the SR388 egg and baby-Metroid scenes.</summary>
 internal static class IntroBabyActorDefinitions
 {
 
-    /// <summary><c>$8B:CE5B/$A8D5</c>, the intact Metroid egg at (112,155).</summary>
+    /// <summary>The intact Metroid egg in its place on the floor.</summary>
     public static IntroBabyActorDefinition Egg =>
-        new(CinematicSpritePreInstruction.MetroidEgg, CinematicSpriteProgram.MetroidEgg, new(0x0070, 0x009b), 0x0e00);
+        new(IntroBabyAnimation.Egg, new(112, 155), IntroSpriteColouring.DiscoveryActors);
 
-    /// <summary><c>$8B:CE61/$AD55</c>, the delivered baby Metroid at (84,139).</summary>
+    /// <summary>The delivered baby Metroid in its container.</summary>
     public static IntroBabyActorDefinition DeliveredBaby =>
-        new(CinematicSpritePreInstruction.BabyMetroidBeingDelivered, CinematicSpriteProgram.BabyMetroidBeingDelivered, new(0x0054, 0x008b), 0x0c00);
+        new(IntroBabyAnimation.DeliveredBaby, new(84, 139), IntroSpriteColouring.CrossFadeActors);
 
-    /// <summary><c>$8B:CE67/$AD93</c>, the examined baby Metroid at (112,111).</summary>
+    /// <summary>The examined baby Metroid, held up for study.</summary>
     public static IntroBabyActorDefinition ExaminedBaby =>
-        new(CinematicSpritePreInstruction.BabyMetroidBeingExamined, CinematicSpriteProgram.BabyMetroidBeingExamined, new(0x0070, 0x006f), 0x0c00);
+        new(IntroBabyAnimation.ExaminedBaby, new(112, 111), IntroSpriteColouring.CrossFadeActors);
 
-    /// <summary><c>$8B:CE79/$BA4B</c>, the newly hatched confused baby at (112,155).</summary>
+    /// <summary>The newly hatched confused baby, where the egg lay.</summary>
     public static IntroBabyActorDefinition ConfusedBaby =>
-        new(CinematicSpritePreInstruction.ConfusedBabyWaitingForHatch, CinematicSpriteProgram.ConfusedBabyMetroid, new(0x0070, 0x009b), 0x0e00);
+        new(IntroBabyAnimation.ConfusedBaby, new(112, 155), IntroSpriteColouring.DiscoveryActors);
 }

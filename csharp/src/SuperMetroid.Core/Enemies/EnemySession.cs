@@ -1,25 +1,48 @@
+using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Enemies.Elevator;
-using SuperMetroid.Core.Fx.PaletteFx;
 
 namespace SuperMetroid.Core.Enemies;
 
 /// <summary>
-/// The enemy-side words that outlive each room, as the cartridge's WRAM does across enemy loading (#1329): the
-/// elevator journey, the shared fade counter, Ceres's escape progress, the critical-energy drop bias, the language
-/// flag, the random enemy counter, the death quota an empty population keeps, the staging surfaces and the Mode 7
-/// transfer residue; and the host's installed enemy artwork, which every room's enemies draw from.
+/// The enemy-side state that outlives each room, as the game keeps it across enemy loading (#1329): the
+/// elevator journey, Ceres's escape progress, the critical-energy drop bias, the language
+/// flag, the count of enemy passes, the death quota an empty population keeps and how far the
+/// room's encounters have played their artwork; and what it receives when it is built: the compatibility services its
+/// enemies consult (the installation's enemy and boss over-read services and the runtime's rainbow-beam camera checkpoint)
+/// and the installed enemy sheets and enemy frame displays every room's enemies draw from (#1616).
 /// </summary>
 public sealed class EnemySession
 {
-    /// <summary>The elevator journey words ($0E16, $0E18 and the travel direction) carried through an elevator door.</summary>
-    internal ElevatorJourneyState Elevator { get; } = new();
-
     /// <summary>
-    /// The shared <c>PaletteChangeNumerator</c>. Enemies and the runtime's door and death
-    /// fades advance this one counter, as the cartridge's fades all advance one WRAM word.
+    /// Creates the enemy state a fresh power-on holds, bound to the compatibility services its enemies consult.
     /// </summary>
-    public GradualColorChangeCounter GradualColorChange { get; } = new();
+    /// <param name="audioRequests">The update's audio requests of the runtime the enemies run in, which every room's enemies join (#2057).</param>
+    /// <param name="overreads">The installation's services reproducing what enemies read past their authored data (#1500).</param>
+    /// <param name="bossOverreads">
+    /// The installation's services reproducing what Kraid's fingernails and Crocomire's volley read past their data (#1500).
+    /// </param>
+    /// <param name="sheets">The installed pre-coloured enemy sheets every room's enemies draw from.</param>
+    /// <param name="frameDisplays">Every installed enemy frame's display, which drawing an enemy reads.</param>
+    internal EnemySession(
+        GameplayAudioRequests audioRequests,
+        EnemyOverreadServices overreads,
+        BossAndIntroOverreadServices bossOverreads,
+        IEnemySheetSource sheets,
+        EnemyFrameDisplays frameDisplays)
+    {
+        AudioRequests = Ensure.NotNull(audioRequests);
+        Overreads = Ensure.NotNull(overreads);
+        BossOverreads = Ensure.NotNull(bossOverreads);
+        Sheets = Ensure.NotNull(sheets);
+        FrameDisplays = Ensure.NotNull(frameDisplays);
+    }
+
+    /// <summary>The update's audio requests of the runtime the enemies run in, which every room's enemies' sounds and music join.</summary>
+    internal GameplayAudioRequests AudioRequests { get; }
+
+    /// <summary>The elevator journey state carried through an elevator door.</summary>
+    internal ElevatorJourneyState Elevator { get; } = new();
 
     /// <summary>
     /// How far Ceres's escape has progressed, consumed by the Ceres doors and the elevator shaft. A fresh station load
@@ -29,41 +52,39 @@ public sealed class EnemySession
     public CeresEscapeStatus CeresStatus { get; set; }
 
     /// <summary>
-    /// WRAM $7E:0E1E biases drops in the 30..49 energy grace band; room transitions
-    /// retain it, and false is the cartridge's cleared initial value.
+    /// Biases drops in the low-energy grace band (<see cref="EnemyDropSelectionDefinitions.CriticalEnergy"/> up to <see cref="EnemyDropSelectionDefinitions.RecoveredEnergy"/>); room transitions
+    /// retain it, and false is the game's cleared initial value.
     /// </summary>
     internal bool CriticalEnergyDropBias { get; set; }
 
-    /// <summary>Language flag sampled by $A6:C0D9 when the warning-text phase begins and by Mother Brain's alternate escape-text selection.</summary>
-    public bool JapaneseText { get; set; }
+    /// <summary>Language flag sampled when the Ceres warning-text phase begins and by Mother Brain's alternate escape-text selection.</summary>
+    public TextLanguage Language { get; set; }
+
+    /// <summary>The count of enemy passes (<see cref="EnemyFrameContext.EnemyPassCount"/>), kept from room to room.</summary>
+    internal int EnemyPassCount { get; set; }
 
     /// <summary>
-    /// Enemy-pass random counter read by native AI and projectile routines, 0 through 65535. Its one advance wraps
-    /// from 65535 back to zero, and every reader takes its low bits or copies it whole, so a wider store holds exactly
-    /// the counter the cartridge keeps.
+    /// The kills that clear the room for its grey doors and clearance watches: the room population's own quota
+    /// (<see cref="PlacedRoomEnemyPopulationDefinition.DeathQuota"/>) when the room places enemies; a room that places none
+    /// keeps the quota of the last room that did.
     /// </summary>
-    internal int RandomEnemyCounter { get; set; }
-
-    /// <summary>Required room kill count from the nonempty population's terminator for enemy-clear triggers; native empty-population initialization retains the previous quota. 0 through 255.</summary>
     internal int DeathQuota { get; set; }
 
-    /// <summary>The session's enemy staging surfaces; they outlive each room, as the cartridge's WRAM does.</summary>
-    internal EnemyStagingSurfaces Staging { get; } = new();
+    /// <summary>
+    /// The installation's services reproducing what Kraid's fingernails and Crocomire's volley read past their data
+    /// (#1500).
+    /// </summary>
+    internal BossAndIntroOverreadServices BossOverreads { get; }
 
-    /// <summary>The session's Mode 7 transfer queue residue, which Ceres Ridley's getaway writes; the runtime binds it.</summary>
-    internal Mode7TransferQueueResidue? Mode7QueueResidue { get; set; }
+    /// <summary>The installed pre-coloured enemy sheets every room's enemies draw from.</summary>
+    internal IEnemySheetSource Sheets { get; }
+
+    /// <summary>Every installed enemy frame's display, which drawing an enemy reads.</summary>
+    internal EnemyFrameDisplays FrameDisplays { get; }
 
     /// <summary>
-    /// The gameplay OBJ character table's bindings, which enemy-format sprites draw from. Uploads that bypass the NMI
-    /// queue (Draygon's Evir sheet, Crocomire's skeleton chunks) record themselves here; the runtime shares its table.
+    /// The installation's services reproducing what enemies read past their authored data (#1500), consulted only on the
+    /// path that reads past an enemy's data.
     /// </summary>
-    internal ObjCharacterUploads ObjCharacters { get; } = new();
-
-    /// <summary>
-    /// Installed enemy presentation. Drawing or a named artwork transfer requires its corresponding catalog; null
-    /// does not enable a cartridge-backed fallback. The host reinstalls it after a debugger restore.
-    /// </summary>
-    [field: NonSerialized]
-    internal EnemyTileArtworkCatalog? TileArtwork { get; set; }
-
+    internal EnemyOverreadServices Overreads { get; }
 }

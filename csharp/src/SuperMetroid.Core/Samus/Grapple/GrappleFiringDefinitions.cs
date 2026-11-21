@@ -1,76 +1,52 @@
+using SuperMetroid.Core.Samus.Projectiles;
+
 namespace SuperMetroid.Core.Samus.Grapple;
 
 /// <summary>Physical launch and hand-anchor definitions; flare artwork placement is separate.</summary>
 internal static class GrappleFiringDefinitions
 {
-    /// <summary>$9B:C0DF cardinal component: twelve times the byte-sine maximum 255.</summary>
-    private const short CardinalVelocity = 12 * 255;
-    /// <summary>$9B:C0DD diagonal component: twelve times the byte-sine octant sample 181.</summary>
-    private const short DiagonalVelocity = 12 * 181;
-    /// <summary>Returns exact launch components and angle for firing direction 0..9.</summary>
-    /// <remarks>
-    /// Independently reviewed for #1165 against every NTSC J/U v1.0 original word,
-    /// pinned bank_9B.asm and BeginFiring. Directions progress clockwise from up,
-    /// facing right (0), through down, facing right (4), duplicated down (5), to up (9).
-    /// Fixed cardinal/diagonal cases avoid runtime trigonometry. Quantization precedes
-    /// scaling: 255 and 181 times twelve, not a rounded radius-3072 circle.
-    /// Angle is (0x8000+0x2000*q) modulo 65536, q=d for d&lt;=4 else d-1.
-    /// throw ArgumentOutOfRangeException for unsupported directions.
-    /// </remarks>
-    internal static GrappleLaunchDefinition Launch(byte direction)
-    {
-        if (direction >= 10) throw new ArgumentOutOfRangeException(nameof(direction));
-        short x = direction switch
-        {
-            1 or 3 => DiagonalVelocity,
-            2 => CardinalVelocity,
-            6 or 8 => -DiagonalVelocity,
-            7 => -CardinalVelocity,
-            _ => 0,
-        };
-        short y = direction switch
-        {
-            0 or 9 => -CardinalVelocity,
-            1 or 8 => -DiagonalVelocity,
-            3 or 6 => DiagonalVelocity,
-            4 or 5 => CardinalVelocity,
-            _ => 0,
-        };
-        int octant = direction <= 4 ? direction : direction - 1;
-        return new(new EightEightVector<RoomPixels>(x, y), SnesAngle.FromRaw(unchecked((ushort)(0x8000 + 0x2000 * octant))));
-    }
+    /// <summary>Launch speed along an axis: twelve pixels an update times the sine of a right angle, 255/256.</summary>
+    internal static readonly SignedEightEight CardinalSpeed = SignedEightEight.FromPixelFraction(765, 64);
+    /// <summary>Each component of a diagonal launch: twelve pixels an update times the sine of an eighth turn, 181/256.</summary>
+    internal static readonly SignedEightEight DiagonalSpeed = SignedEightEight.FromPixelFraction(543, 64);
 
-    /// <summary>$9B:C122/$C172 X and $C136/$C186 Y hand anchors selected by firing pose.
-    /// Up/down facings remain distinct; down-left X is -4 versus down-right +3.
-    /// Running raises only horizontal anchors by four pixels. All native words
-    /// independently match; subsequent graphics/pose corrections stay with callers.</summary>
-    internal static Offset16<RoomPixels> Origin(byte direction, bool running)
+    /// <summary>
+    /// Each firing direction's launch velocity and angle (#2280): the axis and diagonal speeds, the sine scaled by twelve
+    /// before rounding, never a rounded circle. The angle is a half turn for up and turns on an eighth of a turn for each
+    /// eighth of the compass clockwise; both upward and both downward directions share their velocity and angle.
+    /// </summary>
+    internal static readonly SamusProjectileDirectionMap<GrappleLaunchDefinition> Launches = new(
+        UpFacingRight: new(new(SignedEightEight.Zero, -CardinalSpeed), RotationAngle.HalfTurn),
+        UpRight: new(new(DiagonalSpeed, -DiagonalSpeed), RotationAngle.HalfTurn + RotationAngle.EighthTurn),
+        Right: new(new(CardinalSpeed, SignedEightEight.Zero), RotationAngle.ThreeQuarterTurn),
+        DownRight: new(new(DiagonalSpeed, DiagonalSpeed), RotationAngle.ThreeQuarterTurn + RotationAngle.EighthTurn),
+        DownFacingRight: new(new(SignedEightEight.Zero, CardinalSpeed), RotationAngle.Zero),
+        DownFacingLeft: new(new(SignedEightEight.Zero, CardinalSpeed), RotationAngle.Zero),
+        DownLeft: new(new(-DiagonalSpeed, DiagonalSpeed), RotationAngle.EighthTurn),
+        Left: new(new(-CardinalSpeed, SignedEightEight.Zero), RotationAngle.QuarterTurn),
+        UpLeft: new(new(-DiagonalSpeed, -DiagonalSpeed), RotationAngle.QuarterTurn + RotationAngle.EighthTurn),
+        UpFacingLeft: new(new(SignedEightEight.Zero, -CardinalSpeed), RotationAngle.HalfTurn));
+
+    /// <summary>
+    /// Where the beam leaves Samus's hand for each firing direction while she is not running (#2280): up and down facings
+    /// stay distinct, and straight down sits three pixels right facing right but four left facing left.
+    /// </summary>
+    internal static readonly SamusProjectileDirectionMap<Offset16<RoomPixels>> StandingOrigins = new(
+        UpFacingRight: new(2, -16),
+        UpRight: new(10, -12),
+        Right: new(2, 2),
+        DownRight: new(10, 0),
+        DownFacingRight: new(3, 6),
+        DownFacingLeft: new(-4, 6),
+        DownLeft: new(-10, 0),
+        Left: new(-2, 2),
+        UpLeft: new(-10, -12),
+        UpFacingLeft: new(-2, -16));
+
+    /// <summary>Where the beam leaves Samus's hand while she runs: the horizontal directions' anchors are four pixels higher.</summary>
+    internal static readonly SamusProjectileDirectionMap<Offset16<RoomPixels>> RunningOrigins = StandingOrigins with
     {
-        if (direction >= 10)
-        {
-            throw new InvalidDataException(
-                $"Grapple firing direction {direction} is outside the ten compiled origin records.");
-        }
-        var aim = (GrappleOriginDirection)direction;
-        short x = aim switch
-        {
-            GrappleOriginDirection.UpFacingRight or GrappleOriginDirection.Right => 2,
-            GrappleOriginDirection.UpRight or GrappleOriginDirection.DownRight => 10,
-            GrappleOriginDirection.DownFacingRight => 3,
-            GrappleOriginDirection.DownFacingLeft => -4,
-            GrappleOriginDirection.DownLeft or GrappleOriginDirection.UpLeft => -10,
-            GrappleOriginDirection.Left or GrappleOriginDirection.UpFacingLeft => -2,
-            _ => throw new InvalidOperationException($"Undefined GrappleOriginDirection {aim}."),
-        };
-        short y = aim switch
-        {
-            GrappleOriginDirection.UpFacingRight or GrappleOriginDirection.UpFacingLeft => -16,
-            GrappleOriginDirection.UpRight or GrappleOriginDirection.UpLeft => -12,
-            GrappleOriginDirection.Right or GrappleOriginDirection.Left => running ? (short)-2 : (short)2,
-            GrappleOriginDirection.DownRight or GrappleOriginDirection.DownLeft => 0,
-            GrappleOriginDirection.DownFacingRight or GrappleOriginDirection.DownFacingLeft => 6,
-            _ => throw new InvalidOperationException($"Undefined GrappleOriginDirection {aim}."),
-        };
-        return new Offset16<RoomPixels>(x, y);
-    }
+        Right = new(2, -2),
+        Left = new(-2, -2),
+    };
 }

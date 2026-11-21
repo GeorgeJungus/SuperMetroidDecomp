@@ -1,47 +1,39 @@
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Samus.Movement;
-using SuperMetroid.Core.Samus.Palettes;
+using SuperMetroid.Core.Samus.Colours;
 using SuperMetroid.Core.Samus.Projectiles;
 
 namespace SuperMetroid.Core.Samus;
 
-/// <summary>Post-draw spin/charge handoff from Samus_ShootCheck at $90:F576.</summary>
+/// <summary>Post-draw spin/charge sound handoff from the shoot check.</summary>
 public static class SamusPostDrawAudio
 {
     /// <summary>
-    /// Uses the completed previous frame's $0A11 movement snapshot, not the last pose
-    /// initializer's $0A23. A spin can end through aiming, firing, landing or another
-    /// transition; the shared post-draw check handles them without per-input patches.
+    /// Uses the completed previous frame's movement-type snapshot, not the last pose
+    /// setup's. A spin can end through aiming, firing, landing or another
+    /// transition; the one post-draw check handles them all.
     /// </summary>
     public static void Step(SamusState samus,
-        SamusMovementType previousMovement, SnesButton controllerInput)
+        SamusMovementType previousMovement, GameplayAction controllerInput)
     {
-        // The signed latch takes native's direct branch to rearming positive one. It
-        // must not play a charge sound or run the spin-stop test on this frame.
-        if (samus.ResumeChargingBeamSound == ResumeChargingBeamSoundLatch.SignedLatch)
-        {
-            samus.ResumeChargingBeamSound = ResumeChargingBeamSoundLatch.ResumeNextPass;
-            return;
-        }
-
-        SamusHurtFlashPalette.ConsumeResumeChargingBeamSound(samus, controllerInput);
+        SamusHurtFlash.ResumeChargingBeamSound(samus, controllerInput);
         var speed = samus.HorizontalSpeed;
-        if (speed.EchoSoundFlag != 0 &&
-            !speed.SpeedBoostCounter.HasActiveStageBit)
+        if (speed.EchoSoundPlaying &&
+            !speed.SpeedBoostCounter.IsAtFullStage)
         {
-            speed.EchoSoundFlag = 0;
-            samus.LiquidPhysics.QueueMovementSound(SoundEffectLibrary3Sounds.StopSpeedBoosterEcho, maximumQueued: 15);
+            speed.EchoSoundPlaying = false;
+            samus.AudioRequests.QueueSound(RoomSound.SpeedBoosterOrElevatorStop, priority: SoundRequestPriority.Essential);
         }
         if (previousMovement is not (SamusMovementType.SpinJumping or SamusMovementType.WallJumping) ||
             SamusPoseMetadata.ReadMovementType(samus) is SamusMovementType.SpinJumping or SamusMovementType.WallJumping)
             return;
 
-        samus.LiquidPhysics.QueueMovementSound(SoundEffectLibrary1Sounds.StopSpinJump, maximumQueued: 15);
-        // Resume on the NEXT post-draw pass, after the spin-stop command. The runtime
-        // supplies normalized controls, so X here is the configured Shoot action.
-        if (samus.ProjectileFlareCounter >= SamusProjectileRomData.Beams.ChargeSoundStartCounter &&
-            (controllerInput & SnesButton.X) != 0)
-            samus.ResumeChargingBeamSound = ResumeChargingBeamSoundLatch.ResumeNextPass;
+        samus.AudioRequests.QueueSound(SamusSound.SpinJumpEnd, priority: SoundRequestPriority.Essential);
+        // Resume on the NEXT post-draw pass, after the spin-end sound, while Shoot is still
+        // held.
+        if (samus.BeamCharge.HasCharged(BeamChargeDefinitions.ChargeSoundStartCounter) &&
+            (controllerInput & GameplayAction.Shoot) != GameplayAction.None)
+            samus.ChargingSound.Arm();
     }
 }

@@ -1,32 +1,37 @@
-using P = SuperMetroid.Core.Enemies.Flies.FlyProgram;
-using SuperMetroid.Core.Programs;
+using P = SuperMetroid.Core.Enemies.Flies.FlySegment;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Flies;
 
 /// <summary>
-/// The shared Mellow, Mella and Memu flight loop as a typed program (#641), in place of their bank-$A2 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="FlyFrame"/> pose and its lists use no owner callbacks.
+/// The shared Mellow, Mella and Memu flight loop as a typed animation (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and no beat raises a cue for its owner.
 /// </summary>
 internal static class FlyAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<FlyProgram, FlyFrame, NoAnimationCue> Programs { get; } = new(
-        new Dictionary<FlyProgram, AnimationProgramStep<FlyProgram, FlyFrame, NoAnimationCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<FlySegment, EnemyFrameId, NoAnimationCue> Segments { get; } = new(
+        new Dictionary<FlySegment, AnimationBeat<EnemyFrameId, NoAnimationCue>[]>
     {
         [P.Flight] =
         [
-            Show(0, 2),
-            Show(1, 2),
-            Show(2, 2),
-            Show(3, 2),
-            GoTo(P.Flight),
+            Show(EnemyFrameId.FlyWingsRaisedOut, 2),
+            Show(EnemyFrameId.FlyWingsRaised, 2),
+            Show(EnemyFrameId.FlyWingsLevel, 2),
+            Show(EnemyFrameId.FlyWingsLowered, 2),
         ],
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<FlyProgram, FlyFrame, NoAnimationCue> Show(int pose, int duration) => AnimationProgramStep<FlyProgram, FlyFrame, NoAnimationCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    private static Dictionary<FlySegment, Animation<FlySegment>> StartingAt { get; } = new Dictionary<FlySegment, Animation<FlySegment>>
+    {
+        [P.Flight] = Animation<FlySegment>.Looping([Segments.Whole(P.Flight)]),
+    };
 
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<FlyProgram, FlyFrame, NoAnimationCue> GoTo(FlyProgram program) => AnimationProgramStep<FlyProgram, FlyFrame, NoAnimationCue>.GoTo(program);
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<FlySegment> StartingWith(FlySegment segment) => StartingAt[segment];
 
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, NoAnimationCue>.Frame(frame, duration);
 }

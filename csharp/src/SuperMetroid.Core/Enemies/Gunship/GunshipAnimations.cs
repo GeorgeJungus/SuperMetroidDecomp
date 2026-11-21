@@ -1,83 +1,81 @@
-using P = SuperMetroid.Core.Enemies.Gunship.GunshipProgram;
-using SuperMetroid.Core.Enemies.Gunship.Artwork;
-using SuperMetroid.Core.Programs;
+using P = SuperMetroid.Core.Enemies.Gunship.GunshipSegment;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.Gunship;
 
 /// <summary>
-/// The gunship hull's and entrance pad's typed programs (#641), in place of their bank-$A2 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="GunshipFrame"/> pose and its lists use no owner callbacks.
+/// The gunship hull's and entrance pad's typed animations (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and no beat raises a cue for its owner.
 /// </summary>
 internal static class GunshipAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<GunshipProgram, GunshipFrame, NoAnimationCue> Programs { get; } = new(
-        new Dictionary<GunshipProgram, AnimationProgramStep<GunshipProgram, GunshipFrame, NoAnimationCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<GunshipSegment, EnemyFrameId, NoAnimationCue> Segments { get; } = new(
+        new Dictionary<GunshipSegment, AnimationBeat<EnemyFrameId, NoAnimationCue>[]>
     {
         [P.EntrancePadOpening] =
         [
-            Show(12, 40),
-            Show(11, 8),
-            Show(2, 8),
-            Show(3, 8),
-            Show(4, 24),
-            Show(5, 8),
-            Show(6, 7),
-            Show(7, 6),
-            Show(8, 5),
-            Show(9, 4),
-            FallInto(P.EntrancePadOpen),
-        ],
-        [P.EntrancePadOpen] =
-        [
-            Show(10, 4),
-            GoTo(P.EntrancePadOpen),
+            Show(EnemyFrameId.GunshipEntrancePadShut, 40),
+            Show(EnemyFrameId.GunshipEntrancePadLifting, 8),
+            Show(EnemyFrameId.GunshipEntrancePadRising, 8),
+            Show(EnemyFrameId.GunshipEntrancePadRaised, 8),
+            .. PadParting,
+            Hold(EnemyFrameId.GunshipEntrancePadOpen),
         ],
         [P.EntrancePadClosing] =
         [
-            Show(9, 4),
-            Show(8, 5),
-            Show(7, 6),
-            Show(6, 7),
-            Show(5, 8),
-            Show(4, 24),
-            Show(3, 8),
-            Show(11, 8),
-            FallInto(P.BottomEntrancePad),
+            .. Enumerable.Reverse(PadParting),
+            Show(EnemyFrameId.GunshipEntrancePadRaised, 8),
+            Show(EnemyFrameId.GunshipEntrancePadLifting, 8),
         ],
         [P.BottomEntrancePad] =
         [
-            Show(12, 8),
-            GoTo(P.BottomEntrancePad),
+            Hold(EnemyFrameId.GunshipEntrancePadShut),
         ],
         [P.TopHull] =
         [
-            Show(0, 1),
-            Hold,
+            Hold(EnemyFrameId.GunshipTopHull),
         ],
         [P.BottomHull] =
         [
-            Show(1, 1),
-            Hold,
+            Hold(EnemyFrameId.GunshipBottomHull),
         ],
     });
 
-    /// <summary>The spritemaps <paramref name="programs"/> show, in authored order with repeats.</summary>
-    internal static IEnumerable<ushort> Spritemaps(params GunshipProgram[] programs) =>
-        programs.SelectMany(program => Programs.Steps(program))
-            .OfType<AnimationProgramStep<P, GunshipFrame, NoAnimationCue>.ShowStep>()
-            .Select(step => GunshipFrameDefinitions.Spritemap(step.Frame));
+    /// <summary>
+    /// The animation that starts at each segment an owner can start or restart at (#2337): the shut pad and both hulls are
+    /// still pictures, and the closing pad ends resting shut, held there (#2353).
+    /// </summary>
+    private static Dictionary<GunshipSegment, Animation<GunshipSegment>> StartingAt { get; } = new Dictionary<GunshipSegment, Animation<GunshipSegment>>
+    {
+        [P.EntrancePadOpening] = new([Segments.Whole(P.EntrancePadOpening)], AnimationEnd.Holds),
+        [P.EntrancePadClosing] = new([Segments.Whole(P.EntrancePadClosing), Segments.Whole(P.BottomEntrancePad)], AnimationEnd.Holds),
+        [P.BottomEntrancePad] = new([Segments.Whole(P.BottomEntrancePad)], AnimationEnd.Holds),
+        [P.TopHull] = new([Segments.Whole(P.TopHull)], AnimationEnd.Holds),
+        [P.BottomHull] = new([Segments.Whole(P.BottomHull)], AnimationEnd.Holds),
+    };
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<GunshipProgram, GunshipFrame, NoAnimationCue> Show(int pose, int duration) => AnimationProgramStep<GunshipProgram, GunshipFrame, NoAnimationCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<GunshipSegment> StartingWith(GunshipSegment segment) => StartingAt[segment];
 
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<GunshipProgram, GunshipFrame, NoAnimationCue> GoTo(GunshipProgram program) => AnimationProgramStep<GunshipProgram, GunshipFrame, NoAnimationCue>.GoTo(program);
+    /// <summary>
+    /// The raised entrance pad parting, from split to nearly open: the pad's opening plays it forward and its closing plays it
+    /// back, each picture as long either way.
+    /// </summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue>[] PadParting =>
+    [
+        Show(EnemyFrameId.GunshipEntrancePadSplitting, 24),
+        Show(EnemyFrameId.GunshipEntrancePadParting, 8),
+        Show(EnemyFrameId.GunshipEntrancePadSeparating, 7),
+        Show(EnemyFrameId.GunshipEntrancePadSpreading, 6),
+        Show(EnemyFrameId.GunshipEntrancePadWidening, 5),
+        Show(EnemyFrameId.GunshipEntrancePadNearlyOpen, 4),
+    ];
 
-    /// <summary>Runs on into <paramref name="program"/>, authored next.</summary>
-    private static AnimationProgramStep<GunshipProgram, GunshipFrame, NoAnimationCue> FallInto(GunshipProgram program) => AnimationProgramStep<GunshipProgram, GunshipFrame, NoAnimationCue>.FallInto(program);
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, NoAnimationCue>.Frame(frame, duration);
 
-    /// <summary>Holds the last frame, as the native sleep does.</summary>
-    private static AnimationProgramStep<GunshipProgram, GunshipFrame, NoAnimationCue> Hold => AnimationProgramStep<GunshipProgram, GunshipFrame, NoAnimationCue>.Hold;
-
+    /// <summary>Shows <paramref name="frame"/> for good (#2144, #2337): the opened pad, the shut pad and the hulls rest on their picture until their owner plays another.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue> Hold(EnemyFrameId frame) => new AnimationBeat<EnemyFrameId, NoAnimationCue>.HeldFrame(frame);
 }

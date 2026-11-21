@@ -1,16 +1,16 @@
-﻿using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Samus.Projectiles;
-using SuperMetroid.Core.Enemies.Owtch.Artwork;
+using SuperMetroid.Core.Rooms;
+
 namespace SuperMetroid.Core.Enemies.Owtch;
 
-/// <summary>The Owtch species owner: its per-room state, AI routines and the interactions it registers.</summary>
-internal sealed class OwtchBehavior : IEnemySpecies, IEnemyEntityFactory
+/// <summary>The Owtch species owner: its per-room state, behaviour and the interactions it registers.</summary>
+[RoomLifetime]
+internal sealed class OwtchBehavior : IEnemySpecies, IEnemySpawnFactory<OwtchSpawnSettings>
 {
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Owtch];
 
     /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new OwtchEntity(this, slot, common);
+    public EnemyOccupant Create(RoomEnemyOccupant occupant, OwtchSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) => EnemyOccupant.Running(new OwtchEntity(this, occupant, place, common, settings));
 
     /// <summary>Supplies the shared room random sequence used for burial and emergence.</summary>
     private readonly EnemyRoomBinding _room;
@@ -22,232 +22,190 @@ internal sealed class OwtchBehavior : IEnemySpecies, IEnemyEntityFactory
     }
 
     /// <summary>Carries out one cue of Owtch's animations: each sets the walking direction main AI applies.</summary>
-    private static OwtchProgram? ApplyOwtchCue(OwtchEnemyState state, OwtchCue cue)
+    private static void ApplyOwtchCue(OwtchEnemyState state, OwtchCue cue) =>
+        SetOwtchMoving(state, cue.Direction == HorizontalDirection.Left ? OwtchBehaviorState.MovingLeft : OwtchBehaviorState.MovingRight);
+
+    /// <summary>Initializes the Owtch.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static OwtchEnemyState InitializeOwtch(OwtchSpawnSettings settings, RoomEnemyPlace place)
     {
-        switch (cue.Kind)
-        {
-            case OwtchCueKind.SetMovingLeft:
-                SetOwtchMoving(state, OwtchBehaviorState.MovingLeft);
-                break;
-            case OwtchCueKind.SetMovingRight:
-                SetOwtchMoving(state, OwtchBehaviorState.MovingRight);
-                break;
-            default:
-                throw new InvalidOperationException($"Undefined {nameof(OwtchCueKind)} {cue.Kind}.");
-        }
-        return null;
-    }
-
-    /// <summary>Owtch sinks sixteen whole pixels below its walking height.</summary>
-    private const int OwtchMaximumBurialDepth = 16;
-
-    /// <summary>Ports <c>InitAI_Owtch</c> at $A2:A3F9.</summary>
-    internal static void InitializeOwtch(RoomEnemySlot slot)
-    {
-        int initialState = SnesLittleEndian.LowByte(slot.Spawn.Population.Parameter1);
-        int undergroundTimerIndex = SnesLittleEndian.HighByte(slot.Spawn.Population.Parameter1);
-        int speedIndex = SnesLittleEndian.LowByte(slot.Spawn.Population.Parameter2);
-        int distanceIndex = SnesLittleEndian.HighByte(slot.Spawn.Population.Parameter2);
-        if (initialState >= 5)
-        {
-            throw new InvalidDataException(
-                $"Owtch parameter one ${slot.Spawn.Population.Parameter1:X4} selects state {initialState}, " +
-                "outside its five-entry main-AI table.");
-        }
-        if (speedIndex >= EnemyLinearSpeedDefinitions.RecordCount)
-        {
-            throw new InvalidDataException(
-                $"Owtch parameter two ${slot.Spawn.Population.Parameter2:X4} selects linear-speed " +
-                $"index {speedIndex}, outside the NTSC retail table.");
-        }
-        ushort undergroundTimer =
-            OwtchMovementDefinitions.UndergroundTimer((byte)undergroundTimerIndex);
-        ushort travelDistance =
-            OwtchMovementDefinitions.TravelDistance((byte)distanceIndex);
-
-        // The initializer masks the raw state only for its two-entry facing table. Thus
-        // states two and four begin with the left list, while state three begins right.
-        OwtchProgram initialProgram = (initialState & 1) == 0 ? OwtchProgram.MovingLeft : OwtchProgram.MovingRight;
-
-        int speedRecord = speedIndex * EnemyLinearSpeedDefinitions.RecordSize;
-        var right = EnemyLinearSpeedDefinitions.Read(speedRecord);
-        var left = EnemyLinearSpeedDefinitions.Read(speedRecord + 4);
         var state = new OwtchEnemyState
         {
-            RightVelocity = right,
-            LeftVelocity = left,
-            Behavior = (OwtchBehaviorState)initialState,
-            BurialDepth = 0,
-            UndergroundTimer = NativeCountdown.FromRaw(undergroundTimer),
-            MinimumPosition = new(unchecked((ushort)(slot.Position.X.Whole - travelDistance)), 0),
-            MaximumPosition = new(unchecked((ushort)(slot.Position.X.Whole + travelDistance)), 0),
+            Behavior = settings.InitialBehavior,
+            UndergroundTimer = UpdateCountdown.For(settings.UndergroundWait),
+            MinimumX = place.Position.X.Whole - settings.TravelDistance,
+            MaximumX = place.Position.X.Whole + settings.TravelDistance,
         };
-        slot.SetSpeciesState(state, state.ClearWithRecord);
-        SetOwtchProgram(slot, state, initialProgram);
+        SetOwtchAnimation(place, state, InitialAnimation(settings.InitialBehavior));
 
-        // State two is the cartridge's special initially-buried form. It moves only the
-        // whole coordinate and records the same sixteen-pixel depth used by normal sinking.
+        // An Owtch placed underground starts buried: it moves down by whole pixels only, to the same burial depth
+        // sinking reaches.
         if (state.Behavior == OwtchBehaviorState.Underground)
-        {
-            state.BurialDepth = OwtchMaximumBurialDepth;
-            slot.Position = slot.Position.WithWholeY(unchecked((ushort)(slot.Position.Y.Whole + OwtchMaximumBurialDepth)));
-        }
+            place.Position = place.Position.WithWholeY(place.Position.Y.Whole + OwtchMovementDefinitions.MaximumBurialDepth);
+        return state;
     }
 
-    /// <summary>Ports <c>MainAI_Owtch</c> and its indirect state table at $A2:A47E.</summary>
-    private void RunOwtchMain(RoomEnemySlot slot, OwtchEnemyState state)
+    /// <summary>Runs the Owtch's current behaviour.</summary>
+    private void RunOwtchMain(OwtchSpawnSettings owtchSpawnSettings, RoomEnemyPlace place, OwtchEnemyState state)
     {
         switch (state.Behavior)
         {
             case OwtchBehaviorState.MovingLeft:
-                MoveOwtch(slot, state, direction: HorizontalDirection.Left);
-                MaybeMakeOwtchSink(slot, state);
+                MoveOwtch(owtchSpawnSettings, place, state, direction: HorizontalDirection.Left);
+                MaybeMakeOwtchSink(place, state);
                 return;
 
             case OwtchBehaviorState.MovingRight:
-                MoveOwtch(slot, state, direction: HorizontalDirection.Right);
-                MaybeMakeOwtchSink(slot, state);
+                MoveOwtch(owtchSpawnSettings, place, state, direction: HorizontalDirection.Right);
+                MaybeMakeOwtchSink(place, state);
                 return;
 
             case OwtchBehaviorState.Underground:
-                state.UndergroundTimer = state.UndergroundTimer.Decrement().Remaining;
-                if (state.UndergroundTimer.IsZero)
+                if (state.UndergroundTimer.StepEnds())
+                {
                     state.Behavior = OwtchBehaviorState.Rising;
+                    state.Rise = UpdateCountdown.Lasting(OwtchMovementDefinitions.MaximumBurialDepth);
+                }
                 return;
 
             case OwtchBehaviorState.Sinking:
-                slot.Position = slot.Position.WithWholeY(unchecked((ushort)(slot.Position.Y.Whole + 1)));
-                // Sinking starts from zero, so the depth stays within one through sixteen and the cartridge's signed
-                // word comparison is an ordinary one.
-                state.BurialDepth++;
-                if (state.BurialDepth >= OwtchMaximumBurialDepth)
+                place.Position = place.Position.WithWholeY(place.Position.Y.Whole + OwtchMovementDefinitions.BurrowSpeed);
+                if (state.Sink.Count())
                 {
                     state.Behavior = OwtchBehaviorState.Underground;
-                    state.UndergroundTimer = NativeCountdown.FromRaw(OwtchMovementDefinitions.UndergroundTimer(
-                        SnesLittleEndian.HighByte(slot.Spawn.Population.Parameter1)));
+                    state.UndergroundTimer = UpdateCountdown.For(owtchSpawnSettings.UndergroundWait);
                 }
                 return;
 
             case OwtchBehaviorState.Rising:
-                slot.Position = slot.Position.WithWholeY(unchecked((ushort)(slot.Position.Y.Whole - 1)));
-                if (state.RiseOnePixel())
+                place.Position = place.Position.WithWholeY(place.Position.Y.Whole - OwtchMovementDefinitions.BurrowSpeed);
+                if (state.Rise.Count())
                 {
-                    // $A2:A549 samples RandomNumberSeed+1 without advancing the RNG. The
-                    // gameplay runtime supplies that read seam; isolated callers without it
-                    // retain the established advancing fallback used by other translated AI.
+                    // Surfacing reads the current random number without advancing it.
                     int random = _room.Random.Read();
-                    state.Behavior = (random & OwtchMovementDefinitions.BehaviorRandomBit) == 0
-                        ? OwtchBehaviorState.MovingLeft
-                        : OwtchBehaviorState.MovingRight;
+                    state.Behavior = OwtchMovementDefinitions.SurfacesMovingRight.IsTakenBy(random)
+                        ? OwtchBehaviorState.MovingRight
+                        : OwtchBehaviorState.MovingLeft;
                 }
                 return;
 
-            case OwtchBehaviorState.LeftBoundaryUnderflow:
-                // The moving-left routine decrements zero instead of incrementing it. On
-                // the next frame, direction $FFFF indexes two bytes before the function
-                // table and accidentally calls the right-list initializer at $A2:A49D.
-                SetOwtchProgram(slot, state, OwtchProgram.MovingRight);
+            case OwtchBehaviorState.TurningAtLeftBound:
+                // Owtch does not move this update; it restarts the right-facing animation, whose first cue sets it
+                // walking right.
+                SetOwtchAnimation(place, state, OwtchSegment.MovingRight);
                 return;
 
             default:
                 throw new InvalidDataException(
-                    $"Owtch state/table index ${(ushort)state.Behavior:X4} is not translated.");
+                    $"Owtch has no behaviour for state {state.Behavior}.");
         }
     }
 
-    /// <summary>Ports the carry-sensitive additions at $A2:A4B0/$A4D9.</summary>
+    /// <summary>
+    /// The walking animation an Owtch starts in for its first behaviour: walking left and buried start facing left, and
+    /// walking right and sinking start facing right. No placement starts an Owtch rising (#2474): it rises only out of a
+    /// burial, and no room places one rising.
+    /// </summary>
+    /// <exception cref="InvalidDataException"><paramref name="initial"/> is the turn at the left bound or the rise, which no placement starts in.</exception>
+    private static OwtchSegment InitialAnimation(OwtchBehaviorState initial) => initial switch
+    {
+        OwtchBehaviorState.MovingLeft or OwtchBehaviorState.Underground => OwtchSegment.MovingLeft,
+        OwtchBehaviorState.MovingRight or OwtchBehaviorState.Sinking => OwtchSegment.MovingRight,
+        OwtchBehaviorState.TurningAtLeftBound => throw new InvalidDataException("No Owtch placement starts turning at its left bound."),
+        OwtchBehaviorState.Rising => throw new InvalidDataException("No Owtch placement starts rising: an Owtch rises only out of a burial."),
+        _ => throw new ArgumentOutOfRangeException(nameof(initial), initial, "Undefined Owtch behaviour."),
+    };
+
+    /// <summary>
+    /// Moves the Owtch along its patrol by its spawn settings' speed toward <paramref name="direction"/>; reaching an end of
+    /// the patrol turns it.
+    /// </summary>
     private static void MoveOwtch(
-        RoomEnemySlot slot,
+        OwtchSpawnSettings owtchSpawnSettings, RoomEnemyPlace place,
         OwtchEnemyState state,
         HorizontalDirection direction)
     {
-        // The fraction's carry and the whole pixels' wraparound match the cartridge's paired additions.
-        slot.Position = slot.Position.AdvanceX(direction == HorizontalDirection.Right ? state.RightVelocity : state.LeftVelocity);
+        // A fraction past a whole pixel carries into the whole pixels.
+        SignedSixteenSixteen speed = owtchSpawnSettings.Speed;
+        place.Position = place.Position.AdvanceX(speed.Toward(direction));
 
         if (direction != HorizontalDirection.Right)
         {
-            if ((slot.Position.Whole - state.MinimumPosition).X >= 0)
+            if (place.Position.X.Whole >= state.MinimumX)
                 return;
 
-            // This DEC is an original-game bug. Zero wraps to $FFFF; main AI then indexes
-            // the preceding initializer pointer rather than a declared function entry.
-            state.Behavior = OwtchBehaviorState.LeftBoundaryUnderflow;
+            // Unlike the right bound, the left bound does not turn Owtch at once: it spends the next update turning.
+            state.Behavior = OwtchBehaviorState.TurningAtLeftBound;
             return;
         }
 
-        if ((slot.Position.Whole - state.MaximumPosition).X >= 0)
+        if (place.Position.X.Whole >= state.MaximumX)
             state.Behavior = OwtchBehaviorState.MovingLeft;
     }
 
-    /// <summary>Ports Owtch's six-in-256 per-frame burial gate at $A2:A553.</summary>
-    private void MaybeMakeOwtchSink(RoomEnemySlot slot, OwtchEnemyState state)
+    /// <summary>Runs Owtch's burial chance (<see cref="OwtchMovementDefinitions.Sinks"/>) each update.</summary>
+    private void MaybeMakeOwtchSink(RoomEnemyPlace place, OwtchEnemyState state)
     {
-        int random = _room.Random.Generate();
-        byte decision = unchecked((byte)((byte)random + (byte)slot.FrameCounter));
-        if (decision < 6)
+        if (OwtchMovementDefinitions.Sinks.IsTakenBy(_room.Random.Generate(), advancedBy: place.FrameCounter))
+        {
             state.Behavior = OwtchBehaviorState.Sinking;
+            state.Sink = UpdateCountdown.Lasting(OwtchMovementDefinitions.MaximumBurialDepth);
+        }
     }
 
-    /// <summary>Animation commands $A2:A56D (left) and $A2:A571 (right): select the moving function index.</summary>
+    /// <summary>Animation cues for left and right: set the moving behaviour.</summary>
     private static void SetOwtchMoving(OwtchEnemyState state, OwtchBehaviorState moving) =>
         state.Behavior = moving;
 
     /// <summary>
-    /// Enemy-shot callback $A2:A579 calls common damage only when signed(state - 1) is
-    /// negative. In shipped states that means moving left (plus the transient $FFFF bug).
+    /// Owtch's shell takes common damage only while it walks left or turns at the left bound; every other state is
+    /// immune.
     /// </summary>
     private static bool OwtchAcceptsOrdinaryShot(OwtchEnemyState state) =>
-        unchecked((short)((ushort)state.Behavior - 1)) < 0;
+        state.Behavior is OwtchBehaviorState.MovingLeft or OwtchBehaviorState.TurningAtLeftBound;
 
     /// <summary>Restarts the selected facing animation at its first step.</summary>
-    private static void SetOwtchProgram(RoomEnemySlot slot, OwtchEnemyState state, OwtchProgram program)
+    private static void SetOwtchAnimation(RoomEnemyPlace place, OwtchEnemyState state, OwtchSegment segment)
     {
-        state.Program = AnimationProgramCursor<OwtchProgram>.Start(program);
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
+        state.Playback = EnemyAnimationPlayback.Start(place, OwtchAnimations.StartingWith(segment));
     }
 
-    /// <summary>Allows common bomb damage only while Owtch occupies vulnerable movement state zero.</summary>
-    internal static void RegisterOwtchBombReactions(EnemySharedReactions table)
+    /// <summary>Allows common bomb damage only while the Owtch walks left, the one way its shell leaves it open.</summary>
+    /// <param name="state">The state of the enemy the reaction is built for, which it holds from its setup.</param>
+    internal static EnemyBombReaction OwtchBombReaction(OwtchEnemyState state) => new()
     {
-        // Owtch's shell accepts common damage only during its vulnerable state zero.
-        table.AddBombCommon(new EnemyBombReaction(c => c.Enemy.EnemyDefinitionPointer == EnemyDefinitionId.Owtch &&
-                                                       c.SelectedShotAi == EnemyInteractionCallback.OwtchShot)
-        {
-            Rejects = c => !OwtchAcceptsOrdinaryShot(c.Enemy.RequireSpeciesState<OwtchEnemyState>()),
-        });
-    }
+        Rejects = c => !OwtchAcceptsOrdinaryShot(state),
+    };
 
-    /// <summary>Ports Owtch's main AI.</summary>
-    internal void RunOwtchMainAi(RoomEnemySlot slot, IEnemyAiFrame _)
+    /// <summary>Runs Owtch's main AI.</summary>
+    internal void RunOwtchMainAi(OwtchSpawnSettings owtchSpawnSettings, RoomEnemyPlace place, OwtchEnemyState owtchEnemyState)
     {
-        RunOwtchMain(slot, slot.RequireSpeciesState<OwtchEnemyState>());
+        RunOwtchMain(owtchSpawnSettings, place, owtchEnemyState);
     }
 
     /// <summary>Advances Owtch's typed animation.</summary>
-    internal static void AdvanceOwtchTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
-        EnemyProgramAnimation.Advance(slot, OwtchAnimations.Programs, OwtchFrameDefinitions.ShownFrames.Of,
-            static (OwtchEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor,
-            (state, cue, _) => ApplyOwtchCue(state, cue));
-
-    /// <summary>Preserves collision marking while rejecting ordinary shots against Owtch's shell.</summary>
-    internal static void RegisterOwtchShotReactions(EnemySharedReactions table)
-    {
-        table.AddShot(new EnemyShotReaction(enemy => enemy.EnemyDefinitionPointer == EnemyDefinitionId.Owtch &&
-                                                     EnemyCollision.ShotAi(enemy) == EnemyInteractionCallback.OwtchShot)
-        {
-            // Owtch's private $A2:A579 callback returns before common shot AI unless signed(state - 1) is negative.
-            // The bank-$A0 collision prelude has already marked ordinary non-plasma shots as collided at this point,
-            // but it has not converted them into an impact animation. Preserve that split so the shell is genuinely
-            // immune while moving right, sinking, buried, or rising.
-            AfterSuperMissileQuake = (in EnemyShotContext c) =>
+    internal static void AdvanceOwtchTypedAnimation(RoomEnemyPlace place, OwtchEnemyState owtchEnemyState) =>
+        EnemyAnimationPlayback.Advance(place, owtchEnemyState, OwtchAnimations.Segments,
+            static (OwtchEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback,
+            (state, cue) =>
             {
-                if (OwtchAcceptsOrdinaryShot(c.Enemy.RequireSpeciesState<OwtchEnemyState>()))
-                    return false;
-                if (c.MarksCollision)
-                    c.Projectile.Direction = unchecked((ushort)(c.Projectile.Direction | SamusProjectileDirectionMasks.Spent));
-                return true;
-            },
-        });
-    }
+                ApplyOwtchCue(state, cue);
+                return null;
+            });
+
+    /// <summary>Turns ordinary shots away from Owtch's shell unless it is walking left.</summary>
+    /// <remarks>A shot the shell turns away does no damage, and a non-Plasma shot still ends where it struck, so the
+    /// shell is immune while Owtch moves right, sinks, is buried or rises.</remarks>
+    /// <param name="state">The state of the enemy the reaction is built for, which it holds from its setup.</param>
+    internal static EnemyShotReaction OwtchShotReaction(OwtchEnemyState state) => new()
+    {
+        AfterSuperMissileQuake = (in EnemyShotContext c) =>
+        {
+            if (OwtchAcceptsOrdinaryShot(state))
+                return false;
+            if (c.MarksCollision)
+                c.Shot.Spend();
+            return true;
+        },
+    };
 }

@@ -1,9 +1,7 @@
-﻿using SuperMetroid.Core;
+using SuperMetroid.Core;
 using static SuperMetroid.EnsureVerification.Harness.AnalyzerTests;
 using static SuperMetroid.EnsureVerification.Contracts.MemberDocumentationAnalyzerTests;
 using static SuperMetroid.EnsureVerification.CartridgeEncoding.CartridgeEncodingAnalyzerTests;
-using static SuperMetroid.EnsureVerification.Hardware.CpuBusCodeFixTests;
-using static SuperMetroid.EnsureVerification.Hardware.CpuBusDeclarationAnalyzerTests;
 using static SuperMetroid.EnsureVerification.Contracts.EnsureCodeFixTests;
 using static SuperMetroid.EnsureVerification.Contracts.OwnedReflectionAnalyzerTests;
 using static SuperMetroid.EnsureVerification.PaletteFx.PaletteFxContractTests;
@@ -30,6 +28,8 @@ internal static class Program
         {
             if (OperatingSystem.IsWindows())
                 _ = NativeConsoleProcess.SetErrorMode(0x0001 | 0x0002 | 0x8000);
+            SuperMetroid.TestSupport.RunTimeLimit.VerificationRunTimeLimit.Start("SuperMetroid.EnsureVerification " + string.Join(' ', args));
+            SuperMetroid.TestSupport.RunTimeLimit.VerificationRunTimeLimit.Activity = string.Join(' ', args);
             if (args is ["--palette-fx-contract"])
             {
                 VerifyPaletteFxDependencyContract();
@@ -40,8 +40,16 @@ internal static class Program
                 VerifyMemberDocumentationAnalyzer();
                 return 0;
             }
-            if (args.Length != 0)
-                throw new ArgumentException("Unknown verification arguments.", nameof(args));
+            if (args is ["--cartridge-encoding"])
+            {
+                VerifyCartridgeEncodingAnalyzer();
+                return 0;
+            }
+            if (args is ["--whole-image-fixture"])
+            {
+                WholeImageFixtureInLoopAnalyzerTests.VerifyWholeImageFixtureInLoopAnalyzer();
+                return 0;
+            }
             // Every suite runs even after one fails, so a single run reports every failure in full.
             AnalyzerSuite[] suites =
             [
@@ -50,13 +58,8 @@ internal static class Program
                 new AnalyzerSuite(nameof(VerifyMemberDocumentationAnalyzer), VerifyMemberDocumentationAnalyzer),
                 new AnalyzerSuite(nameof(VerifyPrimitiveDomainAnalyzer), VerifyPrimitiveDomainAnalyzer),
                 new AnalyzerSuite(nameof(VerifySpatialClumpAnalyzer), VerifySpatialClumpAnalyzer),
-                new AnalyzerSuite(nameof(VerifyCpuBusAccessAnalyzer), VerifyCpuBusAccessAnalyzer),
-                new AnalyzerSuite(nameof(VerifyCpuBusAccessCodeFix), VerifyCpuBusAccessCodeFix),
-                new AnalyzerSuite(nameof(VerifyCpuBusDeclarationAnalyzer), VerifyCpuBusDeclarationAnalyzer),
                 new AnalyzerSuite(nameof(VerifyCartridgeEncodingAnalyzer), VerifyCartridgeEncodingAnalyzer),
-                new AnalyzerSuite(nameof(VerifyPpuLayoutAccessAnalyzer), VerifyPpuLayoutAccessAnalyzer),
-                new AnalyzerSuite(nameof(VerifyFrontendPpuMemoryAnalyzer), VerifyFrontendPpuMemoryAnalyzer),
-                new AnalyzerSuite(nameof(VerifyPlmSlotAllocationAnalyzer), VerifyPlmSlotAllocationAnalyzer),
+                new AnalyzerSuite(nameof(VerifyObjectSlotAllocationAnalyzer), VerifyObjectSlotAllocationAnalyzer),
                 new AnalyzerSuite(nameof(VerifyLooseCommentAnalyzer), VerifyLooseCommentAnalyzer),
                 new AnalyzerSuite(nameof(VerifyPragmaWarningDisableAnalyzer), VerifyPragmaWarningDisableAnalyzer),
                 new AnalyzerSuite(nameof(VerifyNumberedSequenceAnalyzer), VerifyNumberedSequenceAnalyzer),
@@ -67,10 +70,51 @@ internal static class Program
                 new AnalyzerSuite(nameof(VerifyForwardingContractAnalyzer), VerifyForwardingContractAnalyzer),
                 new AnalyzerSuite(nameof(VerifyDuplicateConceptAnalyzer), VerifyDuplicateConceptAnalyzer),
                 new AnalyzerSuite(nameof(VerifyTupleAnalyzer), VerifyTupleAnalyzer),
+                new AnalyzerSuite(nameof(CoreVocabularyAnalyzerTests.VerifyCoreVocabularyAnalyzer), CoreVocabularyAnalyzerTests.VerifyCoreVocabularyAnalyzer),
+                new AnalyzerSuite(nameof(CoreDocumentationVocabularyAnalyzerTests.VerifyCoreDocumentationVocabularyAnalyzer), CoreDocumentationVocabularyAnalyzerTests.VerifyCoreDocumentationVocabularyAnalyzer),
+                new AnalyzerSuite(nameof(CoreDocumentationStorageAndHistoryAnalyzerTests.VerifyCoreDocumentationStorageAndHistoryAnalyzer), CoreDocumentationStorageAndHistoryAnalyzerTests.VerifyCoreDocumentationStorageAndHistoryAnalyzer),
+                new AnalyzerSuite(nameof(NativeAddressAnalyzerTests.VerifyNativeAddressAnalyzer), NativeAddressAnalyzerTests.VerifyNativeAddressAnalyzer),
+                new AnalyzerSuite(nameof(RoomGridIdiomAnalyzerTests.VerifyRoomGridIdiomAnalyzer), RoomGridIdiomAnalyzerTests.VerifyRoomGridIdiomAnalyzer),
+                new AnalyzerSuite(nameof(CoordinateWrapAnalyzerTests.VerifyCoordinateWrapAnalyzer), CoordinateWrapAnalyzerTests.VerifyCoordinateWrapAnalyzer),
+                new AnalyzerSuite(nameof(RandomPlaceSelectionAnalyzerTests.VerifyRandomPlaceSelectionAnalyzer), RandomPlaceSelectionAnalyzerTests.VerifyRandomPlaceSelectionAnalyzer),
+                new AnalyzerSuite(nameof(CarriedValueAnalyzerTests.VerifyCarriedValueAnalyzer), CarriedValueAnalyzerTests.VerifyCarriedValueAnalyzer),
+                new AnalyzerSuite(nameof(OneUpdateRequestAnalyzerTests.VerifyOneUpdateRequestAnalyzer), OneUpdateRequestAnalyzerTests.VerifyOneUpdateRequestAnalyzer),
+                new AnalyzerSuite(nameof(MagicAbsenceAnalyzerTests.VerifyMagicAbsenceAnalyzer), MagicAbsenceAnalyzerTests.VerifyMagicAbsenceAnalyzer),
+                new AnalyzerSuite(nameof(IdentityListingAnalyzerTests.VerifyIdentityListingAnalyzer), IdentityListingAnalyzerTests.VerifyIdentityListingAnalyzer),
+                new AnalyzerSuite(nameof(IdentityDuplicationAnalyzerTests.VerifyIdentityDuplicationAnalyzer), IdentityDuplicationAnalyzerTests.VerifyIdentityDuplicationAnalyzer),
+                new AnalyzerSuite(nameof(CompatibilityServiceAnalyzerTests.VerifyCompatibilityServiceAnalyzer), CompatibilityServiceAnalyzerTests.VerifyCompatibilityServiceAnalyzer),
+                new AnalyzerSuite(nameof(AddressIdentityAnalyzerTests.VerifyAddressIdentityAnalyzer), AddressIdentityAnalyzerTests.VerifyAddressIdentityAnalyzer),
+                new AnalyzerSuite(nameof(FrameCompositionAnalyzerTests.VerifyFrameCompositionAnalyzer), FrameCompositionAnalyzerTests.VerifyFrameCompositionAnalyzer),
+                new AnalyzerSuite(nameof(DisplayPacketAnalyzerTests.VerifyDisplayPacketAnalyzer), DisplayPacketAnalyzerTests.VerifyDisplayPacketAnalyzer),
+                new AnalyzerSuite(nameof(PaletteLayoutAnalyzerTests.VerifyPaletteLayoutAnalyzer), PaletteLayoutAnalyzerTests.VerifyPaletteLayoutAnalyzer),
+                new AnalyzerSuite(nameof(TransferWordAnalyzerTests.VerifyTransferWordAnalyzer), TransferWordAnalyzerTests.VerifyTransferWordAnalyzer),
+                new AnalyzerSuite(nameof(CartridgeAddressAnalyzerTests.VerifyCartridgeAddressAnalyzer), CartridgeAddressAnalyzerTests.VerifyCartridgeAddressAnalyzer),
+                new AnalyzerSuite(nameof(EnumValueReadAnalyzerTests.VerifyEnumValueReadAnalyzer), EnumValueReadAnalyzerTests.VerifyEnumValueReadAnalyzer),
+                new AnalyzerSuite(nameof(LiteralZeroEnumAnalyzerTests.VerifyLiteralZeroEnumAnalyzer), LiteralZeroEnumAnalyzerTests.VerifyLiteralZeroEnumAnalyzer),
+                new AnalyzerSuite(nameof(NullableThenThrowAnalyzerTests.VerifyNullableThenThrowAnalyzer), NullableThenThrowAnalyzerTests.VerifyNullableThenThrowAnalyzer),
+                new AnalyzerSuite(nameof(AnimationSegmentSummaryAnalyzerTests.VerifyAnimationSegmentSummaryAnalyzer), AnimationSegmentSummaryAnalyzerTests.VerifyAnimationSegmentSummaryAnalyzer),
+                new AnalyzerSuite(nameof(InstalledKeyAnalyzerTests.VerifyInstalledKeyAnalyzer), InstalledKeyAnalyzerTests.VerifyInstalledKeyAnalyzer),
+                new AnalyzerSuite(nameof(RandomSampleSelectionAnalyzerTests.VerifyRandomSampleSelectionAnalyzer), RandomSampleSelectionAnalyzerTests.VerifyRandomSampleSelectionAnalyzer),
+                new AnalyzerSuite(nameof(EnumerationOrderAnalyzerTests.VerifyEnumerationOrderAnalyzer), EnumerationOrderAnalyzerTests.VerifyEnumerationOrderAnalyzer),
+                new AnalyzerSuite(nameof(HandRunCountdownAnalyzerTests.VerifyHandRunCountdownAnalyzer), HandRunCountdownAnalyzerTests.VerifyHandRunCountdownAnalyzer),
+                new AnalyzerSuite(nameof(RawFixedPointUnitAnalyzerTests.VerifyRawFixedPointUnitAnalyzer), RawFixedPointUnitAnalyzerTests.VerifyRawFixedPointUnitAnalyzer),
+                new AnalyzerSuite(nameof(MagnitudeAndSignAnalyzerTests.VerifyMagnitudeAndSignAnalyzer), MagnitudeAndSignAnalyzerTests.VerifyMagnitudeAndSignAnalyzer),
+                new AnalyzerSuite(nameof(SharedPhaseContractAnalyzerTests.VerifySharedPhaseContractAnalyzer), SharedPhaseContractAnalyzerTests.VerifySharedPhaseContractAnalyzer),
+                new AnalyzerSuite(nameof(UnreadResultAnalyzerTests.VerifyUnreadResultAnalyzer), UnreadResultAnalyzerTests.VerifyUnreadResultAnalyzer),
+                new AnalyzerSuite(nameof(CatalogDecisionAnalyzerTests.VerifyCatalogDecisionAnalyzer), CatalogDecisionAnalyzerTests.VerifyCatalogDecisionAnalyzer),
+                new AnalyzerSuite(nameof(RepeatedDefinitionStructureAnalyzerTests.VerifyRepeatedDefinitionStructureAnalyzer), RepeatedDefinitionStructureAnalyzerTests.VerifyRepeatedDefinitionStructureAnalyzer),
+                new AnalyzerSuite(nameof(InlineDefinitionDataAnalyzerTests.VerifyInlineDefinitionDataAnalyzer), InlineDefinitionDataAnalyzerTests.VerifyInlineDefinitionDataAnalyzer),
+                new AnalyzerSuite(nameof(PrivateStateMemberAnalyzerTests.VerifyPrivateStateMemberAnalyzer), PrivateStateMemberAnalyzerTests.VerifyPrivateStateMemberAnalyzer),
+                new AnalyzerSuite(nameof(ListPositionAnalyzerTests.VerifyListPositionAnalyzer), ListPositionAnalyzerTests.VerifyListPositionAnalyzer),
+                new AnalyzerSuite(nameof(ParallelListAnalyzerTests.VerifyParallelListAnalyzer), ParallelListAnalyzerTests.VerifyParallelListAnalyzer),
+                new AnalyzerSuite(nameof(ClosedChoiceAsBoolAnalyzerTests.VerifyClosedChoiceAsBoolAnalyzer), ClosedChoiceAsBoolAnalyzerTests.VerifyClosedChoiceAsBoolAnalyzer),
+                new AnalyzerSuite(nameof(WholeImageFixtureInLoopAnalyzerTests.VerifyWholeImageFixtureInLoopAnalyzer), WholeImageFixtureInLoopAnalyzerTests.VerifyWholeImageFixtureInLoopAnalyzer),
+                new AnalyzerSuite(nameof(PrivateInstallationAnalyzerTests.VerifyPrivateInstallationAnalyzer), PrivateInstallationAnalyzerTests.VerifyPrivateInstallationAnalyzer),
+                new AnalyzerSuite(nameof(HostConcernAnalyzerTests.VerifyHostConcernAnalyzer), HostConcernAnalyzerTests.VerifyHostConcernAnalyzer),
+                new AnalyzerSuite(nameof(DisplayRegisterAnalyzerTests.VerifyDisplayRegisterAnalyzer), DisplayRegisterAnalyzerTests.VerifyDisplayRegisterAnalyzer),
+                new AnalyzerSuite(nameof(AudioRequestAnalyzerTests.VerifyAudioRequestAnalyzer), AudioRequestAnalyzerTests.VerifyAudioRequestAnalyzer),
                 new AnalyzerSuite(nameof(VerifyKindTaggedRecordAnalyzer), VerifyKindTaggedRecordAnalyzer),
                 new AnalyzerSuite(nameof(VerifyStringIdentityAnalyzer), VerifyStringIdentityAnalyzer),
-                new AnalyzerSuite(nameof(VerifyDspRegisterAccessAnalyzer), VerifyDspRegisterAccessAnalyzer),
-                new AnalyzerSuite(nameof(VerifySpcMemoryAccessAnalyzer), VerifySpcMemoryAccessAnalyzer),
                 new AnalyzerSuite(nameof(VerifyParameterListAnalyzer), VerifyParameterListAnalyzer),
                 new AnalyzerSuite(nameof(VerifyPartialTypeAnalyzer), VerifyPartialTypeAnalyzer),
                 new AnalyzerSuite(nameof(VerifyNullForgivingAnalyzer), VerifyNullForgivingAnalyzer),
@@ -90,6 +134,18 @@ internal static class Program
                 new AnalyzerSuite(nameof(VerifyWordReadAnalyzer), VerifyWordReadAnalyzer),
                 new AnalyzerSuite(nameof(VerifyPaletteFxDependencyContract), VerifyPaletteFxDependencyContract),
             ];
+            // `--suite <name>...` runs only the named suites, so a change to one rule checks only that rule.
+            if (args is ["--suite", .. var names] && names.Length != 0)
+            {
+                string[] unknown = names.Where(name => !suites.Any(suite => suite.Name == name)).ToArray();
+                if (unknown.Length != 0)
+                    throw new ArgumentException($"Unknown verification suites: {string.Join(", ", unknown)}.", nameof(args));
+                suites = suites.Where(suite => names.Contains(suite.Name)).ToArray();
+            }
+            else if (args.Length != 0)
+            {
+                throw new ArgumentException("Unknown verification arguments.", nameof(args));
+            }
             var failed = new List<string>();
             foreach ((string name, Action run) in suites)
             {

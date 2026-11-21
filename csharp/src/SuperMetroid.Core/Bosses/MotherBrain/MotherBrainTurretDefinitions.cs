@@ -1,115 +1,84 @@
+using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Assets;
+
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
-/// <summary>Compiled placement, rotation and bullet-physics definitions.</summary>
+/// <summary>The turrets' placement, rotation and bullet-physics definitions.</summary>
 internal static class MotherBrainTurretDefinitions
 {
-    /// <summary>Graphics index installed by both projectile initializers at $86:BE58/$86:BF5F.</summary>
-    internal const ushort GraphicsIndex = 0x0400;
-
-    /// <summary>Minimum random rotation delay applied by $86:BFDF.</summary>
-    internal const ushort MinimumRotationDelay = 0x0020;
-
-    /// <summary>Minimum random firing cooldown applied by $86:C00A.</summary>
-    internal const ushort MinimumFiringCooldown = 0x0080;
-
-    /// <summary>$86:BE89-$BEF8 places four room bays of three turrets.</summary>
-    internal const int TurretCount = 12;
-    /// <summary>$86:BEB9/$C040 select eight turret poses in left-to-up-left octant order.</summary>
-    internal const int DirectionCount = 8;
-    /// <summary>$86:BEF9 begins twelve eight-byte allowed-direction rows.</summary>
-    internal const ushort RotationPolicyStart = 0xbef9;
-    /// <summary>$86:BE89 starts the first bay at X=$398; each later bay is 192 pixels left.</summary>
-    private const int FirstBayX = 0x398;
-    /// <summary>The native placement rows repeat three mounting positions every twelve tiles.</summary>
-    private const int BaySpacing = 192;
-    /// <summary>$86:BFBF/$BFCF use a 2.75-pixel 8.8 bullet speed, rounded in diagonal octants.</summary>
-    private const int BulletSpeed = 0x2c0;
-    /// <summary>$86:BF9F samples a seventeen-pixel horizontal muzzle radius.</summary>
-    private const int MuzzleRadius = 17;
-
-    /// <summary>Returns one of the twelve physical turret definitions.</summary>
-    internal static MotherBrainTurretDefinition ForTurret(ushort parameter)
-    {
-        if (parameter >= TurretCount)
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(parameter), parameter, "Mother Brain turret parameter must be zero through eleven.");
-        }
-
-        int bay = parameter / 3;
-        int column = parameter % 3;
-        bool wideSector = (bay & 1) != 0;
-        int xInset = column == 0 ? 0 : 48 + column * 32;
-        MotherBrainTurretDirection initial = column switch
-        {
-            0 => MotherBrainTurretDirection.DownRight,
-            1 => MotherBrainTurretDirection.Right,
-            _ when bay == 3 => MotherBrainTurretDirection.DownLeft,
-            _ => MotherBrainTurretDirection.Down,
-        };
-        byte allowed = column switch
-        {
-            0 => Sector(MotherBrainTurretDirection.DownLeft, MotherBrainTurretDirection.DownRight),
-            1 => Sector(wideSector ? MotherBrainTurretDirection.DownLeft : MotherBrainTurretDirection.Down,
-                MotherBrainTurretDirection.Right),
-            _ => Sector(MotherBrainTurretDirection.Left,
-                wideSector ? MotherBrainTurretDirection.DownRight : MotherBrainTurretDirection.Down),
-        };
-        return new(new((ushort)(FirstBayX - bay * BaySpacing - xInset), (ushort)(column == 0 ? 48 : 64)),
-            (ushort)(RotationPolicyStart + parameter * DirectionCount), initial, allowed);
-    }
-
-    /// <summary>Returns the bullet launch for one of the eight directions.</summary>
-    internal static MotherBrainTurretDirectionDefinition ForDirection(
-        MotherBrainTurretDirection direction)
-    {
-        int index = (byte)direction;
-        if ((uint)index >= DirectionCount)
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(direction), direction, "Mother Brain turret direction must be zero through seven.");
-        }
-
-        double angle = index * Math.PI / 4;
-        short muzzleY = direction switch
-        {
-            MotherBrainTurretDirection.Left or MotherBrainTurretDirection.Right => -9,
-            MotherBrainTurretDirection.DownLeft or MotherBrainTurretDirection.DownRight => 3,
-            MotherBrainTurretDirection.Down => 7,
-            MotherBrainTurretDirection.UpLeft or MotherBrainTurretDirection.UpRight => -19,
-            MotherBrainTurretDirection.Up => -21,
-            _ => throw new ArgumentOutOfRangeException(nameof(direction)),
-        };
-        return new(new((short)Math.Round(-MuzzleRadius * Math.Cos(angle)), muzzleY),
-            new((short)Math.Round(-BulletSpeed * Math.Cos(angle)), (short)Math.Round(BulletSpeed * Math.Sin(angle))));
-    }
+    /// <summary>
+    /// The pictures both turrets and their bullets show: the shared sheet in the standard colours (#1464, #1512). The
+    /// turrets and their bullets exist only in the first phase.
+    /// </summary>
+    internal static SpriteGraphics Graphics { get; } = SpriteGraphics.SharedIn(PictureShading.Standard);
 
     /// <summary>
-    /// Resolves a native allowed-rotation pointer and tests the requested direction exactly
-    /// as the byte table at <c>$86:BEF9-$86:BF58</c> did.
+    /// How far right of and below a turret's position its on-screen test measures: a turret shows while that point lies
+    /// within <see cref="ViewWidth"/> of the camera's left edge and within the enemies' view below its top.
     /// </summary>
-    internal static bool IsRotationAllowed(
-        ushort allowedRotationPointer,
-        MotherBrainTurretDirection direction)
+    internal static readonly Offset16<RoomPixels> ViewOffset = new(4, 16);
+
+    /// <summary>The width, from the camera's left edge, a turret's on-screen test admits.</summary>
+    internal const int ViewWidth = 264;
+
+    /// <summary>The fewest updates a turret's random wait before it turns lasts.</summary>
+    internal const int MinimumRotationDelay = 32;
+
+    /// <summary>The fewest updates a turret's random wait before it fires lasts.</summary>
+    internal const int MinimumFiringCooldown = 128;
+
+    /// <summary>
+    /// The twelve wall turrets in the order her body's setup spawns them: four bays of three, from the rightmost bay
+    /// leftwards, each bay's ceiling turret first and then its two wall turrets. Each turret has its place, the direction it
+    /// starts facing and the arc, in ring order, it may turn through.
+    /// </summary>
+    internal static IReadOnlyList<MotherBrainTurretDefinition> Turrets { get; } =
+    [
+        new(new(920, 48), MotherBrainTurretDirection.DownRight, MotherBrainTurretDirection.DownLeft, MotherBrainTurretDirection.DownRight),
+        new(new(840, 64), MotherBrainTurretDirection.Right, MotherBrainTurretDirection.Down, MotherBrainTurretDirection.Right),
+        new(new(808, 64), MotherBrainTurretDirection.Down, MotherBrainTurretDirection.Left, MotherBrainTurretDirection.Down),
+        new(new(728, 48), MotherBrainTurretDirection.DownRight, MotherBrainTurretDirection.DownLeft, MotherBrainTurretDirection.DownRight),
+        new(new(648, 64), MotherBrainTurretDirection.Right, MotherBrainTurretDirection.DownLeft, MotherBrainTurretDirection.Right),
+        new(new(616, 64), MotherBrainTurretDirection.Down, MotherBrainTurretDirection.Left, MotherBrainTurretDirection.DownRight),
+        new(new(536, 48), MotherBrainTurretDirection.DownRight, MotherBrainTurretDirection.DownLeft, MotherBrainTurretDirection.DownRight),
+        new(new(456, 64), MotherBrainTurretDirection.Right, MotherBrainTurretDirection.Down, MotherBrainTurretDirection.Right),
+        new(new(424, 64), MotherBrainTurretDirection.Down, MotherBrainTurretDirection.Left, MotherBrainTurretDirection.Down),
+        new(new(344, 48), MotherBrainTurretDirection.DownRight, MotherBrainTurretDirection.DownLeft, MotherBrainTurretDirection.DownRight),
+        new(new(264, 64), MotherBrainTurretDirection.Right, MotherBrainTurretDirection.DownLeft, MotherBrainTurretDirection.Right),
+        new(new(232, 64), MotherBrainTurretDirection.DownLeft, MotherBrainTurretDirection.Left, MotherBrainTurretDirection.DownRight),
+    ];
+    /// <summary>A bullet's speed along an axis it is fired straight along: two and three quarter pixels an update.</summary>
+    private static readonly SignedEightEight StraightBulletSpeed = SignedEightEight.FromPixelFraction(11, 4);
+
+    /// <summary>
+    /// A diagonal bullet's speed along each axis: just under two pixels an update, the straight speed's share of each axis
+    /// on a diagonal.
+    /// </summary>
+    private static readonly SignedEightEight DiagonalBulletSpeed = SignedEightEight.FromPixelFraction(249, 128);
+
+    /// <summary>
+    /// The eight turret directions around the compass, counterclockwise from left through down to up-left: the order a
+    /// turret turns through and the order each turret's arc is given in.
+    /// </summary>
+    internal static readonly IdentitySequence<MotherBrainTurretDirection> Ring = new(
+        MotherBrainTurretDirection.Left, MotherBrainTurretDirection.DownLeft, MotherBrainTurretDirection.Down,
+        MotherBrainTurretDirection.DownRight, MotherBrainTurretDirection.Right, MotherBrainTurretDirection.UpRight,
+        MotherBrainTurretDirection.Up, MotherBrainTurretDirection.UpLeft);
+
+    /// <summary>
+    /// The bullet each of the eight directions fires (#1950): where it leaves the turret's muzzle and its velocity. A
+    /// straight shot moves at <see cref="StraightBulletSpeed"/> along its axis and a diagonal one at
+    /// <see cref="DiagonalBulletSpeed"/> along each.
+    /// </summary>
+    internal static readonly Dictionary<MotherBrainTurretDirection, MotherBrainTurretDirectionDefinition> Launches = new()
     {
-        int pointerOffset = allowedRotationPointer - RotationPolicyStart;
-        if (pointerOffset < 0 || pointerOffset >= TurretCount * DirectionCount || (pointerOffset & 7) != 0)
-        {
-            throw new InvalidDataException(
-                $"Mother Brain turret rotation pointer $86:{allowedRotationPointer:X4} is not an authored policy row.");
-        }
-
-        int directionIndex = (byte)direction;
-        if ((uint)directionIndex >= DirectionCount)
-        {
-            throw new ArgumentOutOfRangeException(
-                nameof(direction), direction, "Mother Brain turret direction must be zero through seven.");
-        }
-
-        return (ForTurret((ushort)(pointerOffset / DirectionCount)).AllowedDirectionMask & (1 << directionIndex)) != 0;
-    }
-
-    /// <summary>Builds the contiguous allowed-direction bit mask between two octants.</summary>
-    private static byte Sector(MotherBrainTurretDirection first, MotherBrainTurretDirection last) =>
-        (byte)(((1 << ((int)last - (int)first + 1)) - 1) << (int)first);
+        [MotherBrainTurretDirection.Left] = new(new(-17, -9), new(-StraightBulletSpeed, SignedEightEight.Zero)),
+        [MotherBrainTurretDirection.DownLeft] = new(new(-12, 3), new(-DiagonalBulletSpeed, DiagonalBulletSpeed)),
+        [MotherBrainTurretDirection.Down] = new(new(0, 7), new(SignedEightEight.Zero, StraightBulletSpeed)),
+        [MotherBrainTurretDirection.DownRight] = new(new(12, 3), new(DiagonalBulletSpeed, DiagonalBulletSpeed)),
+        [MotherBrainTurretDirection.Right] = new(new(17, -9), new(StraightBulletSpeed, SignedEightEight.Zero)),
+        [MotherBrainTurretDirection.UpRight] = new(new(12, -19), new(DiagonalBulletSpeed, -DiagonalBulletSpeed)),
+        [MotherBrainTurretDirection.Up] = new(new(0, -21), new(SignedEightEight.Zero, -StraightBulletSpeed)),
+        [MotherBrainTurretDirection.UpLeft] = new(new(-12, -19), new(-DiagonalBulletSpeed, -DiagonalBulletSpeed)),
+    };
 }

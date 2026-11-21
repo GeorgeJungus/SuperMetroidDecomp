@@ -1,170 +1,152 @@
-﻿using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Samus.Projectiles;
 
-/// <summary>Projectile hits on enemies: the collision prelude, reflection, the intro Mother Brain missile, and the start of the impact explosion.</summary>
+/// <summary>Projectile hits on enemies: marking a shot's hit, reflection, the intro Mother Brain missile, and the start
+/// of the impact explosion.</summary>
 [RoomLifetime]
 internal sealed class ProjectileEnemyImpacts
 {
     /// <summary>Owns projectile clearing when reflection retires a Super Missile link.</summary>
     private readonly ProjectileAnimation _animation;
-    /// <summary>Receives the native Super Missile enemy-hit quake request.</summary>
+    /// <summary>Receives the Super Missile enemy-hit quake request.</summary>
     private readonly ProjectileEarthquakes _earthquakes;
-    /// <summary>Projectile records whose direction, damage, and animation change on enemy contact.</summary>
-    private readonly ProjectileSlotTable _slotTable;
+    /// <summary>The shots in the pool, whose direction, damage, and animation change on enemy contact.</summary>
+    private readonly SamusShotPool _pool;
     /// <summary>Converts missile hits to the same impact state as terrain collision.</summary>
     private readonly ProjectileTerrainCollision _terrainCollision;
+    /// <summary>The speeds a reflected Spazer and Plasma beam relaunches at.</summary>
+    private readonly UnauthoredBeamFiring<SamusBeamCombination> _unauthoredFiring;
 
-    /// <summary>Binds enemy-impact handling to the projectile slots and their animation, quake, and terrain services.</summary>
-    internal ProjectileEnemyImpacts(ProjectileAnimation animation, ProjectileEarthquakes earthquakes, ProjectileSlotTable slotTable, ProjectileTerrainCollision terrainCollision)
+    /// <summary>Binds enemy-impact handling to the shot pool and its animation, quake, and terrain services.</summary>
+    internal ProjectileEnemyImpacts(ProjectileAnimation animation, ProjectileEarthquakes earthquakes, SamusShotPool pool,
+        ProjectileTerrainCollision terrainCollision, UnauthoredBeamFiring<SamusBeamCombination> unauthoredFiring)
     {
         _animation = animation;
         _earthquakes = earthquakes;
-        _slotTable = slotTable;
+        _pool = pool;
         _terrainCollision = terrainCollision;
+        _unauthoredFiring = Ensure.NotNull(unauthoredFiring);
     }
     /// <summary>
-    /// Applies the projectile-owned side effects that `$A0:9CC8-$9CD6` performs before any
-    /// enemy callback which returns without entering ordinary impact conversion. This is
+    /// Applies the projectile-owned side effects that enemy collision performs before any
+    /// enemy reaction which returns without entering ordinary impact conversion. This is
     /// shared by extended hitboxes and radius-based custom reactions such as shutters.
     /// </summary>
-    public void ApplyEnemyCollisionPrelude(int slotIndex, bool markCollisionState)
+    public void TouchEnemyWithoutImpact(SamusProjectileOccupant held, bool markCollisionState)
     {
-        if ((uint)slotIndex >= SamusProjectileSystem.SlotCount)
-            throw new ArgumentOutOfRangeException(nameof(slotIndex));
-
-        SamusProjectileSlot slot = _slotTable.Slots[slotIndex];
-        if (!slot.HasEnemyCollisionPayload)
+        _ = Ensure.NotNull(held).Projectile;
+        if (!held.HasEnemyCollisionPayload)
             return;
 
-        if (slot.PackedType.Family == SamusProjectileFamily.SuperMissile)
+        if (held.Type.Family == SamusProjectileFamily.SuperMissile)
         {
-            // The collision walkers write the enemy-hit quake before dispatching the enemy's
-            // shot callback. This remains observable even when gold Ninja armor ignores a
+            // The collisions start the enemy-hit quake before running the enemy's
+            // shot reaction. This remains observable even when gold Ninja armor ignores a
             // fresh, not-yet-linked Super Missile.
-            _earthquakes.RequestSuperMissileEarthquake(SamusProjectileRomData.NonBeam.SuperMissileEnemyHitEarthquakeType);
+            _earthquakes.RequestSuperMissileEarthquake(SuperMissileDefinitions.EnemyHitEarthquake);
         }
 
         if (markCollisionState)
-            slot.Direction = slot.PackedDirection.WithCollisionLifecycleState();
+            held.Spend();
     }
 
     /// <summary>
-    /// Compatibility name retained for callers whose geometry is specifically an extended
-    /// spritemap. The behavior is the same bank-$A0 projectile prelude, not a separate fix.
+    /// Reflects the projectile after an enemy reaction has replaced the projectile direction. Reflection keeps the
+    /// projectile family, type and world position, and sets up its damage, direction-specific animation, radii and the
+    /// family's behaviour afresh.
     /// </summary>
-    public void ApplyExtendedEnemyCollisionPrelude(int slotIndex, bool markCollisionState) =>
-        ApplyEnemyCollisionPrelude(slotIndex, markCollisionState);
-
-    /// <summary>
-    /// Ports <c>ProjectileReflection</c> at `$90:BE00` after an enemy callback has replaced
-    /// the projectile direction. Reflection preserves the projectile family/type and world
-    /// position, but reconstructs its bank-$93 damage, direction-specific animation, radii,
-    /// and family pre-instruction exactly as the native routine does.
-    /// </summary>
-    public void ReflectFromEnemy(SamusState samus, int slotIndex)
+    public void ReflectFromEnemy(SamusState samus, SamusProjectileOccupant held)
     {
         Ensure.NotNull(samus);
-        if ((uint)slotIndex >= SamusProjectileSystem.SlotCount)
-            throw new ArgumentOutOfRangeException(nameof(slotIndex));
-
-        SamusProjectileSlot slot = _slotTable.Slots[slotIndex];
-        if (!slot.HasEnemyCollisionPayload)
+        SamusProjectile shot = Ensure.NotNull(held).Projectile;
+        if (!held.HasEnemyCollisionPayload)
             return;
 
-        SamusProjectileFamily family = slot.PackedType.Family;
+        SamusProjectileFamily family = held.Type.Family;
         if (family == SamusProjectileFamily.SuperMissile)
         {
-            // A live Super Missile stores its invisible collision-link byte index in the
-            // variable's low byte. `$90:BE17` clears that exact slot before repurposing the
-            // owner; it does not broadly delete unrelated Super Missile records.
-            int linkIndex = (SnesLittleEndian.LowByte(slot.Variable)) >> 1;
-            if ((uint)linkIndex < SamusProjectileSystem.SlotCount && linkIndex != slotIndex && _slotTable.Slots[linkIndex].IsActive)
-                _animation.ClearProjectile(_slotTable.Slots[linkIndex]);
+            // Reflection deletes the projectile in the place the Super Missile names as its link
+            // (UnlinkedSuperMissileLink) before repurposing the owner; it does not broadly delete
+            // unrelated Super Missiles.
+            if (held.KindState?.NamedLinkPlace is { } linkPlace && linkPlace != shot.Place &&
+                _pool.Shots[linkPlace].IsActive)
+                _animation.ClearProjectile(_pool.Shots[linkPlace]);
         }
 
         if (family == SamusProjectileFamily.Beam)
         {
             // Beam reflection alone reinitializes velocity immediately. Missile families
-            // retain their old velocity until variable `$00F0` crosses into `$01F0` in the
-            // next Missile_Func1 call, at which point the new direction takes effect.
-            BeamFiring.InitializePowerBeamVelocity(samus.ProjectileInheritance, slot);
+            // retain their old velocity until they re-ignite on their next update, at
+            // which point the new direction takes effect.
+            BeamFiring.InitializePowerBeamVelocity(samus.ProjectileInheritance, held, _unauthoredFiring);
         }
 
-        int dataPointerTable;
-        int dataPointerIndex;
+        SamusProjectileKind kind;
+        SamusProjectileSegment? segment;
         if (family == SamusProjectileFamily.Beam)
         {
-            dataPointerTable = slot.PackedType.IsChargedBeam
-                ? SamusProjectileRomData.Beams.ChargedDataPointers
-                : SamusProjectileRomData.Beams.UnchargedDataPointers;
-            dataPointerIndex = slot.PackedType.BeamCombination.TableIndex;
+            kind = SamusProjectileSelection.BeamShot(held.Type.BeamCombination, held.Type.IsChargedBeam);
+            segment = SamusProjectileSelection.BeamShotAnimation(held.Type.BeamCombination, held.Type.IsChargedBeam, shot.Direction);
         }
         else if (family is SamusProjectileFamily.Missile or SamusProjectileFamily.SuperMissile)
         {
-            dataPointerTable = SamusProjectileRomData.NonBeam.DataPointers;
-            dataPointerIndex = SamusProjectileFamilies.IndexOf(slot.PackedType.Raw);
+            kind = SamusProjectileSelection.NonBeam(family);
+            segment = SamusProjectileKinds.Animation(kind, shot.Direction);
         }
         else
         {
-            // The native reflection producer only selects beams and the two missile
+            // The reflection producer only selects beams and the two missile
             // families. Reaching this method with a bomb/explosion payload is corrupt
             // scheduler state rather than an unimplemented reflection behavior.
             throw new InvalidDataException(
-                $"Projectile family ${slot.PackedType.FamilyValue:X3} is not reflectable.");
+                $"Projectile family {family} is not reflectable.");
         }
 
-        ushort dataPointer = SamusProjectileSelectionDefinitions.ReadWord(dataPointerTable + dataPointerIndex * 2);
-        int data = SamusProjectileRomData.Banks.Projectile | dataPointer;
-        slot.Damage = SamusProjectileDamageDefinitions.Read(data);
-        SamusProjectileProgram? program = SamusProjectileHeaderDefinitions.Program(dataPointer, slot.PackedDirection.DirectionIndex);
-        slot.Cursor = SamusProjectilePrograms.Start(program);
-        slot.Radius = SamusProjectilePrograms.InitialRadius(program);
-        slot.InstructionTimer = NativeCountdown.Start(1);
+        held.Damage = SamusProjectileDamage.Read(kind);
+        held.Animation = SamusProjectilePlayback.Start(segment);
+        held.Radius = SamusProjectilePlayback.InitialRadius(segment);
 
         if (family == SamusProjectileFamily.Missile)
-        {
-            slot.PreInstruction = SamusProjectilePreInstruction.Missile;
-            slot.Variable = 240;
-        }
+            held.Install(SamusShotBehaviors.Missile, new MissileShotState(new SamusMissileIgnition.PendingAfterReflection()));
         else if (family == SamusProjectileFamily.SuperMissile)
         {
-            slot.PreInstruction = SamusProjectilePreInstruction.SuperMissile;
-            slot.Variable = 240;
+            held.Install(SamusShotBehaviors.SuperMissile,
+                new SuperMissileShotState(new SamusMissileIgnition.PendingAfterReflection(), linkPlace: null));
         }
         else
         {
-            slot.PreInstruction = !slot.PackedType.BeamCombination.HasWave
-                ? SamusProjectilePreInstruction.NoWaveBeam
-                : SamusProjectilePreInstruction.WaveBeamFourFrameTrail;
+            held.Install(!held.Type.BeamCombination.HasWave
+                ? SamusShotBehaviors.Beam
+                : SamusShotBehaviors.WaveBeamTrail);
         }
     }
 
     /// <summary>
-    /// Applies intro Mother Brain's external projectile test at <c>$8B:B78A..B7BA</c>.
+    /// Applies intro Mother Brain's external projectile test.
     /// </summary>
     /// <remarks>
-    /// The cinematic scans native byte indices $08 down through $00 for the first ordinary
-    /// missile (<c>type &amp; $0FFF == $0100</c>) and only kills it once its signed X coordinate
-    /// is below $54. This is not terrain collision, so the actor owns the predicate while
-    /// the projectile system owns the exact bank-$90 impact conversion.
+    /// The first missile in update order explodes once it crosses <paramref name="impactLine"/>, flying left; the
+    /// cinematic sets the line and the projectile system explodes the missile as a wall does.
     /// </remarks>
     public bool TryImpactIntroMotherBrainMissile(
-        SamusBombProjectileSystem sharedProjectiles)
+        SamusBombProjectileSystem samusBombs,
+        int impactLine)
     {
-        Ensure.NotNull(sharedProjectiles);
+        Ensure.NotNull(samusBombs);
 
-        for (int slotIndex = SamusProjectileSystem.SlotCount - 1; slotIndex >= 0; slotIndex--)
+        foreach (SamusProjectile shot in _pool.InUpdateOrder)
         {
-            SamusProjectileSlot slot = _slotTable.Slots[slotIndex];
-            if (!slot.PackedType.HasPlainFamilyPayload(SamusProjectileFamily.Missile))
+            if (shot.Occupant is not { } held || !held.Type.IsFamily(SamusProjectileFamily.Missile))
                 continue;
 
-            if (unchecked((short)(slot.Position.X.Whole - 84)) >= 0)
+            // The missile flies left from Samus toward the brain and is killed on crossing the line, so its position never
+            // leaves the room's first screens.
+            if (shot.Position.X.Whole >= impactLine)
                 return false;
 
-            _terrainCollision.KillMissile(slot, sharedProjectiles);
+            _terrainCollision.KillMissile(held, samusBombs);
             return true;
         }
 
@@ -172,65 +154,59 @@ internal sealed class ProjectileEnemyImpacts
     }
 
     /// <summary>
-    /// Converts one live beam or missile into its ordinary bank-$93 impact animation after
-    /// an enemy-owned overlap test accepts it. Enemy shot AI owns damage/counters; this
-    /// projectile owner alone mutates the parallel slot arrays and shared cooldown.
+    /// Converts one live beam or missile into its ordinary impact animation after
+    /// an enemy-owned overlap test accepts it. The enemy's shot reaction deals the damage; this
+    /// projectile owner alone changes the shot and the shared cooldown.
     /// </summary>
     public bool TryStartEnemyImpact(
-        SamusBombProjectileSystem sharedProjectiles,
-        int slotIndex,
+        SamusBombProjectileSystem samusBombs,
+        SamusProjectileOccupant held,
         bool blocksPlasmaBeam = false)
     {
-        Ensure.NotNull(sharedProjectiles);
-        if ((uint)slotIndex >= SamusProjectileSystem.SlotCount)
-            throw new ArgumentOutOfRangeException(nameof(slotIndex));
-
-        SamusProjectileSlot slot = _slotTable.Slots[slotIndex];
-        if (!slot.HasEnemyCollisionPayload)
+        Ensure.NotNull(samusBombs);
+        SamusProjectile shot = Ensure.NotNull(held).Projectile;
+        if (!held.HasEnemyCollisionPayload)
             return false;
 
-        if (slot.PreInstruction is SamusProjectilePreInstruction.IceCombo or
-            SamusProjectilePreInstruction.IceComboOutward or SamusProjectilePreInstruction.WaveCombo or
-            SamusProjectilePreInstruction.SpazerCombo or SamusProjectilePreInstruction.SpazerComboFalling or
-            SamusProjectilePreInstruction.PlasmaCombo)
+        if (held.KindState is { DeletesItselfAfterEnemyHit: true })
         {
-            // Enemy collision only marks the native direction word. These particles own
-            // hit deletion (and Spazer's paired deletion) in their next pre-instruction;
-            // replacing that handler with a beam explosion loses their family lifecycle.
+            // Enemy collision only marks the direction. These particles own
+            // hit deletion (and Spazer's paired deletion) in their next update;
+            // replacing that response with a beam explosion loses their family lifecycle.
             // Plasma normally pierces, unless the target explicitly stops Plasma beams.
-            ApplyEnemyCollisionPrelude(slotIndex,
-                blocksPlasmaBeam || !slot.PackedType.BeamCombination.HasPlasma);
+            TouchEnemyWithoutImpact(held,
+                blocksPlasmaBeam || !held.Type.BeamCombination.HasPlasma);
             return true;
         }
 
-        if (slot.PackedDirection.HasLowByteLifecycleState)
+        if (shot.IsSpent)
             return false;
 
-        switch (slot.PackedType.Family)
+        switch (held.Type.Family)
         {
             case SamusProjectileFamily.Beam:
-                // Native enemy collision marks direction bit $10 only when the
+                // Enemy collision marks the shot as having hit only when the
                 // target blocks Plasma or the shot lacks Plasma. Ordinary penetrating
                 // beams, not just special beam-combo particles, retain their lifecycle.
                 if (!blocksPlasmaBeam &&
-                    slot.PackedType.BeamCombination.HasPlasma)
+                    held.Type.BeamCombination.HasPlasma)
                     return true;
-                // $A0:9A07 only marks the shot; enemy hits never reach Kill_Projectile's sound.
-                ProjectileTerrainCollision.KillBeam(slot);
+                // Enemy collision only marks the shot; enemy hits never reach the projectile kill's sound.
+                ProjectileTerrainCollision.KillBeam(held);
                 return true;
             case SamusProjectileFamily.Missile:
             case SamusProjectileFamily.SuperMissile:
-                _terrainCollision.KillMissile(slot, sharedProjectiles);
+                _terrainCollision.KillMissile(held, samusBombs);
                 return true;
             case SamusProjectileFamily.PowerBomb:
             case SamusProjectileFamily.Bomb:
             case SamusProjectileFamily.BeamExplosion:
             case SamusProjectileFamily.MissileExplosion:
-                // Existing explosion, bomb, and unknown family slots cannot repeatedly
+                // Existing explosion, bomb, and unknown family shots cannot repeatedly
                 // increment an enemy hit counter merely because their art still overlaps.
                 return false;
             default:
-                throw new InvalidOperationException($"Undefined SamusProjectileFamily {slot.PackedType.Family}.");
+                throw new InvalidOperationException($"Undefined SamusProjectileFamily {held.Type.Family}.");
         }
     }
 }

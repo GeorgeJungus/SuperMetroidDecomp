@@ -1,105 +1,80 @@
-using SuperMetroid.Core.Enemies.Corpses;
+using SuperMetroid.Core.Enemies.Artwork;
+using System.Collections.Frozen;
 
 namespace SuperMetroid.Core.Bosses.Ridley;
 
 /// <summary>
-/// Compiled bank-$A6 mechanics and dispatch metadata for Lower Norfair Ridley's
-/// twelve death-breakup actors. The selected instruction streams remain ROM-backed.
+/// How Lower Norfair Ridley's twelve death-breakup actors fly apart: their speeds, frames, order and lifetimes. The
+/// selected animations remain authored data.
 /// </summary>
 internal static class RidleyExplosionDefinitions
 {
-    /// <summary>The breakup initializer ($A6:C696) masks a random word to bits 4, 5 and 8 for a fragment's horizontal 8.8 speed.</summary>
-    internal const ushort FragmentSpeedMask = 0x0130;
-    /// <summary>The tail tip's sixteen orientations.</summary>
-    private const int TailTipOrientationCount = 16;
     /// <summary>
-    /// Native allocation order encoded by <c>SpawnEnemy_RidleyExplosion</c> at
-    /// <c>$A6:C932-$A6:C986</c>. Enemy-slot/OAM order makes this sequence observable.
+    /// The breakup setup draws a fragment's horizontal speed from one random value as the sum of two
+    /// selections: this one, none up to three sixteenths of a pixel per frame, and <see cref="FragmentSpeedWholePixel"/>.
     /// </summary>
-    internal static void SpawnInNativeOrder(Action<ushort> spawn)
+    internal static readonly RandomSpeed FragmentSpeedFraction = new(RidleyRandomRolls.FragmentSpeedSixteenths, SignedEightEight.Zero, SignedEightEight.FromPixelFraction(1, 16));
+    /// <summary>The selection of a whole pixel per frame or none that a fragment's horizontal speed adds.</summary>
+    internal static readonly RandomSpeed FragmentSpeedWholePixel = new(RandomSampleField.SecondOf(2), SignedEightEight.Zero, SignedEightEight.FromPixels(1));
+    /// <summary>
+    /// The breakup's spawn order: the tail from tip to base, then wings, legs, torso, head and claw. The places the
+    /// pieces take and the draw order make this sequence observable.
+    /// </summary>
+    internal static readonly RidleyExplosionPart[] BreakupOrder =
+    [
+        RidleyExplosionPart.TailTip, RidleyExplosionPart.TailInnerJoint, RidleyExplosionPart.TailFourthShaftLink, RidleyExplosionPart.TailThirdShaftLink,
+        RidleyExplosionPart.TailSecondShaftLink, RidleyExplosionPart.TailFirstShaftLink, RidleyExplosionPart.TailBase, RidleyExplosionPart.Wings,
+        RidleyExplosionPart.Legs, RidleyExplosionPart.Torso, RidleyExplosionPart.OpenHeadAndNeck, RidleyExplosionPart.Claw,
+    ];
+
+    /// <summary>
+    /// The updates each part lasts, dying on the last: tail fragments die eight updates apart from the base, the body parts
+    /// follow the same eight-update progression, and the torso dies last.
+    /// </summary>
+    internal static readonly FrozenDictionary<RidleyExplosionPart, int> LifetimeUpdates = new Dictionary<RidleyExplosionPart, int>
     {
-        Ensure.NotNull(spawn);
-        for (int parameter = (int)RidleyExplosionPart.TailTip; parameter >= (int)RidleyExplosionPart.Tail0;
-             parameter -= RidleyExplosionPart.Tail1 - RidleyExplosionPart.Tail0)
-            spawn((ushort)parameter);
-        spawn((ushort)RidleyExplosionPart.Wings);
-        spawn((ushort)RidleyExplosionPart.Legs);
-        spawn((ushort)RidleyExplosionPart.Torso);
-        spawn((ushort)RidleyExplosionPart.OpenHeadAndNeck);
-        spawn((ushort)RidleyExplosionPart.Claw);
-    }
+        [RidleyExplosionPart.TailBase] = 73,
+        [RidleyExplosionPart.TailFirstShaftLink] = 81,
+        [RidleyExplosionPart.TailSecondShaftLink] = 89,
+        [RidleyExplosionPart.TailThirdShaftLink] = 97,
+        [RidleyExplosionPart.TailFourthShaftLink] = 105,
+        [RidleyExplosionPart.TailInnerJoint] = 113,
+        [RidleyExplosionPart.TailTip] = 121,
+        [RidleyExplosionPart.Wings] = 41,
+        [RidleyExplosionPart.Legs] = 49,
+        [RidleyExplosionPart.OpenHeadAndNeck] = 57,
+        [RidleyExplosionPart.Claw] = 65,
+        [RidleyExplosionPart.Torso] = 129,
+    }.ToFrozenDictionary();
 
-    /// <summary>
-    /// $A6:C6CE lifetimes and $A6:C6E6 initializer pointers, selected by the even
-    /// parameter at $0FB4. Tail segments expire eight frames apart and their
-    /// equal-sized initializers advance by 24 bytes. Lifetime bases 72/40, the shared
-    /// step 8 and torso lifetime 128 are authored breakup timing (see residualScalarInputsReview).
-    /// </summary>
-    public static RidleyExplosionPartDefinition GetPart(ushort parameter)
+    /// <summary>The tail pose each of the first six tail fragments shows.</summary>
+    internal static readonly FrozenDictionary<RidleyExplosionPart, EnemyFrameId> TailFrames = new Dictionary<RidleyExplosionPart, EnemyFrameId>
     {
-        if ((parameter & 1) != 0 || parameter > (ushort)RidleyExplosionPart.Claw)
-            throw new ArgumentOutOfRangeException(nameof(parameter));
-
-        int part = parameter >> 1;
-        if (parameter <= (ushort)RidleyExplosionPart.TailTip)
-            return new((ushort)(0x48 + 8 * part));
-
-        // Body initializers have the same two-facing layout, so their native
-        // addresses advance by 50 bytes. Torso is the last fragment to expire;
-        // the other body parts follow the eight-frame lifetime progression.
-        int body = (parameter - (ushort)RidleyExplosionPart.Wings) / 2;
-        ushort lifetime = parameter == (ushort)RidleyExplosionPart.Torso ? (ushort)0x80
-            : (ushort)(0x28 + 8 * (body - (parameter == (ushort)RidleyExplosionPart.Claw ? 1 : 0)));
-        return new(lifetime);
-    }
+        [RidleyExplosionPart.TailBase] = EnemyFrameId.RidleyTailBaseLink,
+        [RidleyExplosionPart.TailFirstShaftLink] = EnemyFrameId.RidleyTailBaseLink,
+        [RidleyExplosionPart.TailSecondShaftLink] = EnemyFrameId.RidleyTailMiddleLink,
+        [RidleyExplosionPart.TailThirdShaftLink] = EnemyFrameId.RidleyTailMiddleLink,
+        [RidleyExplosionPart.TailFourthShaftLink] = EnemyFrameId.RidleyTailOuterLink,
+        [RidleyExplosionPart.TailInnerJoint] = EnemyFrameId.RidleyTailOuterLink,
+    }.ToFrozenDictionary();
 
     /// <summary>
-    /// Returns one of the ten body-relative positions consumed cyclically by
-    /// <c>SpawnSmallExplosionNearRidley</c> at <c>$A6:C623</c> (words $A6:C66E-$A6:C695,
-    /// shared with the Baby Metroid death).
+    /// The body-relative position while Ridley faces left and the pose each way of each body fragment, loaded by the
+    /// breakup setup; a right-facing placement mirrors the left-facing one's X.
     /// </summary>
-    public static Offset16<RoomPixels> DeathExplosionPlacement(int index) =>
-        DeathExplosionScatterDefinitions.Offset(index);
+    internal static readonly FrozenDictionary<RidleyExplosionPart, RidleyExplosionBodyPartDefinition> BodyParts =
+        new Dictionary<RidleyExplosionPart, RidleyExplosionBodyPartDefinition>
+        {
+            [RidleyExplosionPart.Wings] = new(new(0, 0), EnemyFrameId.RidleyWingFacingLeftRaised, EnemyFrameId.RidleyWingFacingRightRaised),
+            [RidleyExplosionPart.Legs] = new(RidleyCollisionDefinitions.LeftLegsOrigin, EnemyFrameId.RidleyBreakupLegsLeft, EnemyFrameId.RidleyBreakupLegsRight),
+            [RidleyExplosionPart.OpenHeadAndNeck] = new(RidleyCollisionDefinitions.LeftHeadOrigin, EnemyFrameId.RidleyBreakupOpenHeadAndNeckLeft, EnemyFrameId.RidleyBreakupOpenHeadAndNeckRight),
+            [RidleyExplosionPart.Torso] = new(RidleyCollisionDefinitions.LeftTorsoOrigin, EnemyFrameId.RidleyBreakupTorsoLeft, EnemyFrameId.RidleyBreakupTorsoRight),
+            [RidleyExplosionPart.Claw] = new(new(8, 7), EnemyFrameId.RidleyBreakupClawLeft, EnemyFrameId.RidleyBreakupClawRight),
+        }.ToFrozenDictionary();
 
-    /// <summary>
-    /// Selects the tail pose loaded by <c>$A6:C6FE-$A6:C7B9</c>; the tip's comes from its orientation, as the sixteen
-    /// tip lists selected at $A6:C7BA do. <paramref name="tailTipOrientation"/> is ignored for the first six segments.
-    /// </summary>
-    public static RidleyBreakupFrame SelectTailFrame(
-        RidleyExplosionPart parameter,
-        int tailTipOrientation) => parameter switch
-    {
-        RidleyExplosionPart.Tail0 or RidleyExplosionPart.Tail1 => RidleyBreakupFrame.TailSegmentSmall,
-        RidleyExplosionPart.Tail2 or RidleyExplosionPart.Tail3 => RidleyBreakupFrame.TailSegmentMedium,
-        RidleyExplosionPart.Tail4 or RidleyExplosionPart.Tail5 => RidleyBreakupFrame.TailSegmentLarge,
-        RidleyExplosionPart.TailTip when (uint)tailTipOrientation < TailTipOrientationCount =>
-            RidleyBreakupFrame.TailTip0 + tailTipOrientation,
-        RidleyExplosionPart.TailTip =>
-            throw new ArgumentOutOfRangeException(nameof(tailTipOrientation)),
-        RidleyExplosionPart.Wings or RidleyExplosionPart.Legs or RidleyExplosionPart.OpenHeadAndNeck or
-            RidleyExplosionPart.Torso or RidleyExplosionPart.Claw =>
-            throw new ArgumentOutOfRangeException(nameof(parameter), parameter, "Body fragments have no tail program."),
-        _ => throw new InvalidOperationException($"Undefined Ridley explosion part {parameter}."),
-    };
+    /// <summary>The drag a breakup fragment's sideways speed loses each update, stopping at rest.</summary>
+    internal static readonly SignedEightEight BreakupFragmentDrag = SignedEightEight.FromPixelFraction(1, 64);
 
-    /// <summary>
-    /// Selects the body-relative position and pose loaded by
-    /// <c>$A6:C7DA-$A6:C8D3</c>. Facing zero selects the native left-facing record.
-    /// </summary>
-    public static RidleyExplosionBodyPartDefinition SelectBodyPart(
-        RidleyExplosionPart parameter,
-        bool facingRight) => new RidleyExplosionPartFacing(parameter, facingRight) switch
-    {
-        (RidleyExplosionPart.Wings, false) => new(new(0, 0), RidleyBreakupFrame.WingsFacingLeft),
-        (RidleyExplosionPart.Wings, true) => new(new(0, 0), RidleyBreakupFrame.WingsFacingRight),
-        (RidleyExplosionPart.Legs, false) => new(new(15, 22), RidleyBreakupFrame.LegsFacingLeft),
-        (RidleyExplosionPart.Legs, true) => new(new(-15, 22), RidleyBreakupFrame.LegsFacingRight),
-        (RidleyExplosionPart.OpenHeadAndNeck, false) => new(new(-3, -24), RidleyBreakupFrame.OpenHeadAndNeckFacingLeft),
-        (RidleyExplosionPart.OpenHeadAndNeck, true) => new(new(3, -24), RidleyBreakupFrame.OpenHeadAndNeckFacingRight),
-        (RidleyExplosionPart.Torso, false) => new(new(16, 0), RidleyBreakupFrame.TorsoFacingLeft),
-        (RidleyExplosionPart.Torso, true) => new(new(-16, 0), RidleyBreakupFrame.TorsoFacingRight),
-        (RidleyExplosionPart.Claw, false) => new(new(8, 7), RidleyBreakupFrame.ClawFacingLeft),
-        (RidleyExplosionPart.Claw, true) => new(new(-8, 7), RidleyBreakupFrame.ClawFacingRight),
-        _ => throw new ArgumentOutOfRangeException(nameof(parameter)),
-    };
+    /// <summary>The gravity a breakup fragment's fall gains each update.</summary>
+    internal static readonly SignedEightEight BreakupFragmentGravity = SignedEightEight.FromPixelFraction(1, 64);
 }

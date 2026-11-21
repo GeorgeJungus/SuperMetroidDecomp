@@ -1,5 +1,4 @@
-﻿using SuperMetroid.Core.Audio;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Cartridge;
 
 namespace SuperMetroid.AssetExtraction.Audio.Synthesis;
 
@@ -7,16 +6,14 @@ namespace SuperMetroid.AssetExtraction.Audio.Synthesis;
 internal sealed class SpcMusicSequencer
 {
     /// <summary>Owned 64-KiB APU RAM shared by the driver views and DSP sample decoder.</summary>
-    [SpcMemoryAccess]
-    private readonly byte[] ram;
+    private readonly SpcRam ram;
     /// <summary>Eight music sequencer states that continue advancing under borrowed DSP voices.</summary>
     private readonly ManagedSpcMusicChannel[] channels ;
     /// <summary>What music and sound effects share on the DSP: instruments, pitch and volume writes, the key-on, key-off, noise and echo flags, and memory reads.</summary>
     private readonly SpcVoices _voices;
 
     /// <summary>Builds the component from the collaborators it uses.</summary>
-    [SpcMemoryBoundary("implementation: shares the APU RAM the player owns")]
-    internal SpcMusicSequencer(byte[] ram, ManagedSpcMusicChannel[] channels, SpcVoices voices)
+    internal SpcMusicSequencer(SpcRam ram, ManagedSpcMusicChannel[] channels, SpcVoices voices)
     {
         this.ram = ram;
         this.channels = channels;
@@ -47,7 +44,7 @@ internal sealed class SpcMusicSequencer
             channel.FineTune = 0;
             channel.ChannelTransposition = 0;
             channel.PitchEnvelopeTicks = 0;
-            channel.CutKey = 0;
+            channel.CutKey = SpcMusicCutKey.Off;
             channel.VibratoDepth = 0;
             channel.TremoloDepth = 0;
         }
@@ -63,7 +60,7 @@ internal sealed class SpcMusicSequencer
     }
 
     /// <summary>Remembers the selected instrument before installing its DSP voice registers.</summary>
-    private void SetInstrument(ManagedSpcMusicChannel channel, byte instrument)
+    private void SetInstrument(ManagedSpcMusicChannel channel, int instrument)
     {
         channel.InstrumentId = instrument;
         _voices.SetInstrumentWithoutSavingId(channel, instrument);
@@ -72,7 +69,7 @@ internal sealed class SpcMusicSequencer
     /// <summary>Derives the signed per-tick pitch-slide increment toward a transposed target note.</summary>
     private static void ComputePitchAdd(ManagedSpcMusicChannel channel, int pitch)
     {
-        channel.PitchTarget = unchecked((byte)(pitch & SpcDriverDefinitions.Music.NoteNumberMask));
+        channel.PitchTarget = unchecked((byte)SpcDriverBytes.NoteNumber(pitch));
         channel.PitchAddPerTick = SpcFixedPoint.DivideSigned(
             channel.PitchTarget - SpcFixedPoint.Whole(channel.Pitch), channel.PitchSlideLength);
     }
@@ -80,7 +77,7 @@ internal sealed class SpcMusicSequencer
     /// <summary>Consumes a following slide opcode immediately after a note when no slide is already active.</summary>
     private void CheckPitchSlideToNote(ManagedSpcMusicChannel channel)
     {
-        if (channel.PitchSlideLength != 0 || PeekSequenceByte(channel.PatternOrderPointer) != (byte)SpcMusicEffect.PitchSlide)
+        if (channel.PitchSlideLength != 0 || PeekSequenceByte(channel.PatternOrderPointer) != SpcMusicDefinitionCodec.EffectOpcode(SpcMusicEffect.PitchSlide))
             return;
         channel.PatternOrderPointer = SpcDriverWrap.Word(channel.PatternOrderPointer + 1);
         channel.PitchSlideDelayLeft = NextSequenceByte(ref channel.PatternOrderPointer);
@@ -90,16 +87,17 @@ internal sealed class SpcMusicSequencer
     }
 
     /// <summary>Decodes one music effect and its native operand length, updating channel or global driver state.</summary>
-    internal void HandleEffect(ManagedSpcMusicChannel channel, byte rawEffect)
+    private void HandleEffect(ManagedSpcMusicChannel channel, int rawEffect)
     {
         int tableIndex = rawEffect - SpcDriverDefinitions.Music.FirstEffect;
-        if ((uint)tableIndex >= SpcMusicTables.EffectCount)
+        if ((uint)tableIndex >= SpcMusicDefinitionCodec.EffectCount)
             throw new InvalidDataException($"Unknown SPC music effect ${rawEffect:X2}.");
-        byte argument = SpcMusicTables.EffectByteLength(tableIndex) != 0
+        int argument = SpcMusicTables.EffectByteLength(tableIndex) != 0
             ? NextSequenceByte(ref channel.PatternOrderPointer)
-            : (byte)0;
+            : 0;
 
-        switch ((SpcMusicEffect)rawEffect)
+        SpcMusicEffect effect = SpcMusicDefinitionCodec.DecodeEffect(rawEffect);
+        switch (effect)
         {
             case SpcMusicEffect.SetInstrument:
                 SetInstrument(channel, argument);
@@ -166,7 +164,7 @@ internal sealed class SpcMusicSequencer
                 break;
             case SpcMusicEffect.CallPattern:
                 channel.PatternStartPointer = unchecked(
-                    SnesLittleEndian.Word(argument, NextSequenceByte(ref channel.PatternOrderPointer)));
+                    LittleEndianBytes.Word(checked((byte)argument), NextSequenceByte(ref channel.PatternOrderPointer)));
                 channel.SubroutineLoops = NextSequenceByte(ref channel.PatternOrderPointer);
                 channel.SavedPatternPointer = channel.PatternOrderPointer;
                 channel.PatternOrderPointer = channel.PatternStartPointer;
@@ -179,8 +177,8 @@ internal sealed class SpcMusicSequencer
                 break;
             case SpcMusicEffect.PitchEnvelopeTo:
             case SpcMusicEffect.PitchEnvelopeFrom:
-                channel.PitchEnvelopeDirection = rawEffect == (byte)SpcMusicEffect.PitchEnvelopeTo
-                    ? (byte)1 : (byte)0;
+                channel.PitchEnvelopeDirection = effect == SpcMusicEffect.PitchEnvelopeTo
+                    ? PitchEnvelopeDirection.To : PitchEnvelopeDirection.From;
                 channel.PitchEnvelopeDelay = argument;
                 channel.PitchEnvelopeTicks = NextSequenceByte(ref channel.PatternOrderPointer);
                 channel.PitchEnvelopeSlide = NextSequenceByte(ref channel.PatternOrderPointer);
@@ -241,7 +239,7 @@ internal sealed class SpcMusicSequencer
                 channel.PatternOrderPointer = SpcDriverWrap.Word(channel.PatternOrderPointer + 1);
                 break;
             case SpcMusicEffect.CutKey:
-                channel.CutKey = unchecked((byte)(argument + 1));
+                channel.CutKey = SpcMusicCutKey.FromArgument(argument);
                 break;
             case SpcMusicEffect.FastForwardForFrames:
                 fastForward = unchecked((byte)(argument + 1));
@@ -263,7 +261,7 @@ internal sealed class SpcMusicSequencer
         int pointer = channel.PatternOrderPointer;
         for (int instructions = 0; instructions < SpcDriverDefinitions.MaximumFastForwardTicks; instructions++)
         {
-            byte command = NextSequenceByte(ref pointer);
+            int command = NextSequenceByte(ref pointer);
             if (command == 0)
             {
                 if (loops == 0)
@@ -277,7 +275,7 @@ internal sealed class SpcMusicSequencer
                     command = NextSequenceByte(ref pointer);
                 if (command == SpcDriverDefinitions.Music.TieNote)
                     return false;
-                if (command == (byte)SpcMusicEffect.CallPattern)
+                if (command == SpcMusicDefinitionCodec.EffectOpcode(SpcMusicEffect.CallPattern))
                     pointer = _voices.ReadWord(pointer);
                 else if (command >= SpcDriverDefinitions.Music.FirstEffect)
                     pointer = AddWord(pointer, SpcMusicTables.EffectByteLength(command - SpcDriverDefinitions.Music.FirstEffect));
@@ -289,7 +287,7 @@ internal sealed class SpcMusicSequencer
     }
 
     /// <summary>Combines master, channel and tremolo volume with the driver's repeated fixed-point scaling.</summary>
-    private void CalculateFinalVolume(ManagedSpcMusicChannel channel, byte volume)
+    private void CalculateFinalVolume(ManagedSpcMusicChannel channel, int volume)
     {
         int scaled = SpcFixedPoint.Scale(SpcFixedPoint.Whole(masterVolume), volume);
         scaled = SpcFixedPoint.Scale(scaled, channel.ChannelVolumeMaster);
@@ -310,7 +308,7 @@ internal sealed class SpcMusicSequencer
     /// <summary>Marks volume dirty and samples tremolo at the current tempo accumulator.</summary>
     private void HandleTremolo(ManagedSpcMusicChannel channel)
     {
-        affectedVolumeOrPitch = affectedVolumeOrPitch | 0x80; // cartridge-encoding: allow(BitMask) - dirty result marker
+        affectedVolumeOrPitch = true;
         CalculateTremolo(channel, (byte)SpcFixedPoint.Scale(channel.TremoloRate, mainTempoAccumulator));
     }
 
@@ -328,24 +326,24 @@ internal sealed class SpcMusicSequencer
     /// <summary>Interpolates active pan and pitch sweeps between full music ticks and publishes affected DSP registers.</summary>
     internal void HandlePanAndSweep(ManagedSpcMusicChannel channel)
     {
-        affectedVolumeOrPitch = 0;
+        affectedVolumeOrPitch = false;
         if (channel.TremoloDepth != 0 && channel.TremoloHoldCount == channel.TremoloDelayTicks)
             HandleTremolo(channel);
 
         int volume = channel.PanValue;
         if (channel.PanTicks != 0)
         {
-            affectedVolumeOrPitch = 0x80; // cartridge-encoding: allow(BitMask) - dirty result marker
+            affectedVolumeOrPitch = true;
             volume = AddWord(volume, mainTempoAccumulator * unchecked((short)channel.PanAddPerTick) / 256);
         }
-        if (affectedVolumeOrPitch != 0)
+        if (affectedVolumeOrPitch)
             _voices.WriteVolume(channel, volume);
 
-        affectedVolumeOrPitch = 0;
+        affectedVolumeOrPitch = false;
         int pitch = channel.Pitch;
         if (channel.PitchSlideLength != 0 && channel.PitchSlideDelayLeft == 0)
         {
-            affectedVolumeOrPitch = affectedVolumeOrPitch | 0x80; // cartridge-encoding: allow(BitMask) - dirty result marker
+            affectedVolumeOrPitch = true;
             pitch = AddWord(pitch, mainTempoAccumulator * unchecked((short)channel.PitchAddPerTick) / 256);
         }
         if (channel.VibratoDepth != 0 && channel.VibratoDelayTicks == channel.VibratoHoldCount)
@@ -354,7 +352,7 @@ internal sealed class SpcMusicSequencer
                 SpcFixedPoint.Scale(mainTempoAccumulator, channel.VibratoRate) + channel.VibratoCount)));
             return;
         }
-        if (affectedVolumeOrPitch != 0)
+        if (affectedVolumeOrPitch)
             WritePitch(channel, pitch);
     }
 
@@ -368,7 +366,7 @@ internal sealed class SpcMusicSequencer
                 _voices.Dsp.Global.KeyOff(new DspVoiceMask(_voices.currentChannelBit));
         }
 
-        affectedVolumeOrPitch = 0;
+        affectedVolumeOrPitch = false;
         if (channel.PitchSlideLength != 0)
         {
             if (channel.PitchSlideDelayLeft != 0)
@@ -377,7 +375,7 @@ internal sealed class SpcMusicSequencer
             }
             else
             {
-                affectedVolumeOrPitch = 0x80; // cartridge-encoding: allow(BitMask) - dirty result marker
+                affectedVolumeOrPitch = true;
                 channel.PitchSlideLength = SpcDriverWrap.Byte(channel.PitchSlideLength - 1);
                 channel.Pitch = channel.PitchSlideLength == 0
                     ? SpcFixedPoint.Compose(channel.PitchTarget, channel.FineTune)
@@ -405,7 +403,7 @@ internal sealed class SpcMusicSequencer
             }
             channel.VibratoHoldCount = SpcDriverWrap.Byte(channel.VibratoHoldCount + 1);
         }
-        if (affectedVolumeOrPitch != 0)
+        if (affectedVolumeOrPitch)
             WritePitch(channel, pitch);
     }
 
@@ -458,10 +456,10 @@ internal sealed class SpcMusicSequencer
     internal void HandleMusicCommand()
     {
         int command = musicInputLatch;
-        musicInputLatch = (int)MusicPortCommand.None;
-        if (Enum.IsDefined((MusicPortCommand)command))
+        musicInputLatch = MusicPortCommands.Encode(MusicPortCommand.None);
+        if (MusicPortCommands.TryDecode(command, out MusicPortCommand control))
         {
-            switch ((MusicPortCommand)command)
+            switch (control)
             {
                 case MusicPortCommand.Pause:
                     _voices.keyOff = _voices.keyOff | unchecked((byte)~_voices.channelOnMask);
@@ -494,14 +492,14 @@ internal sealed class SpcMusicSequencer
 
     NextPhrase:
         observer?.PhraseStarting();
-        ushort patternTable;
+        int patternTable;
         for (int records = 0; ; records++)
         {
             if (records > SpcDriverDefinitions.MaximumFastForwardTicks)
                 throw new InvalidDataException("SPC top-level music stream did not reach a pattern table.");
-            ushort record = _voices.ReadWord(musicTopLevelPointer);
+            int record = _voices.ReadWord(musicTopLevelPointer);
             musicTopLevelPointer = SpcDriverWrap.Word(musicTopLevelPointer + 2);
-            if (SnesLittleEndian.HighByte(record) >= SpcDriverDefinitions.Music.PatternPointerHighByteMinimum)
+            if (LittleEndianBytes.HighByte(record) >= SpcDriverDefinitions.Music.PatternPointerHighByteMinimum)
             {
                 patternTable = record;
                 break;
@@ -511,14 +509,14 @@ internal sealed class SpcMusicSequencer
                 StartTrack(0);
                 return;
             }
-            if (MusicTrackControls.TryDecode(record, out MusicTrackControl control))
+            if (MusicTrackControls.TryDecode(record, out MusicTrackControl trackControl))
             {
                 // The driver stores the control word's low byte as its fast-forward flag.
-                fastForward = control switch
+                fastForward = trackControl switch
                 {
                     MusicTrackControl.FastForwardOn => unchecked((byte)record),
                     MusicTrackControl.FastForwardOff => 0,
-                    _ => throw new InvalidOperationException($"Undefined {nameof(MusicTrackControl)} {(int)control}."),
+                    _ => throw new InvalidOperationException($"Undefined {nameof(MusicTrackControl)} {trackControl}."),
                 };
             }
             else
@@ -526,7 +524,7 @@ internal sealed class SpcMusicSequencer
                 blockCount = SpcDriverWrap.Byte(blockCount - 1);
                 if ((blockCount & 0x80) != 0) // cartridge-encoding: allow(BitMask) - signed block-counter underflow
                     blockCount = unchecked((byte)record);
-                ushort loopPointer = _voices.ReadWord(musicTopLevelPointer);
+                int loopPointer = _voices.ReadWord(musicTopLevelPointer);
                 musicTopLevelPointer = SpcDriverWrap.Word(musicTopLevelPointer + 2);
                 if (blockCount != 0)
                     musicTopLevelPointer = loopPointer;
@@ -536,13 +534,13 @@ internal sealed class SpcMusicSequencer
         for (int index = 0; index < channels.Length; index++)
         {
             channels[index].PatternOrderPointer = _voices.ReadWord(patternTable);
-            patternTable += 2;
+            patternTable = SpcDriverWrap.Word(patternTable + 2);
         }
         for (int index = 0, bit = 1; index < channels.Length; index++, bit <<= 1)
         {
             ManagedSpcMusicChannel channel = channels[index];
             _voices.currentChannelBit = unchecked((byte)bit);
-            if (channel.PatternOrderPointer > byte.MaxValue && channel.InstrumentId == 0)
+            if (channel.IsPlaying && channel.InstrumentId == 0)
                 SetInstrument(channel, 0);
             channel.SubroutineLoops = 0;
             channel.VolumeFadeTicks = 0;
@@ -557,7 +555,7 @@ internal sealed class SpcMusicSequencer
         {
             ManagedSpcMusicChannel channel = channels[index];
             _voices.currentChannelBit = unchecked((byte)bit);
-            if (channel.PatternOrderPointer <= byte.MaxValue)
+            if (!channel.IsPlaying)
                 continue;
             channel.NoteTicksLeft = SpcDriverWrap.Byte(channel.NoteTicksLeft - 1);
             if (channel.NoteTicksLeft == 0)
@@ -566,7 +564,7 @@ internal sealed class SpcMusicSequencer
                 {
                     if (instructions > SpcDriverDefinitions.MaximumFastForwardTicks)
                         throw new InvalidDataException($"SPC channel {index} did not reach a timed note.");
-                    byte noteCommand = NextSequenceByte(ref channel.PatternOrderPointer);
+                    int noteCommand = NextSequenceByte(ref channel.PatternOrderPointer);
                     if (noteCommand == 0)
                     {
                         if (channel.SubroutineLoops == 0)
@@ -592,7 +590,7 @@ internal sealed class SpcMusicSequencer
                         HandleEffect(channel, noteCommand);
                         continue;
                     }
-                    if ((channel.CutKey | fastForward) == 0)
+                    if (!channel.CutKey.Holds && fastForward == 0)
                         PlayNote(channel, noteCommand);
                     channel.NoteTicksLeft = channel.NoteLength;
                     int gateTicks = SpcFixedPoint.Scale(channel.NoteTicksLeft, channel.NoteGateOffFixedPoint);
@@ -638,7 +636,7 @@ internal sealed class SpcMusicSequencer
         for (int index = 0, bit = 1; index < channels.Length; index++, bit <<= 1)
         {
             _voices.currentChannelBit = unchecked((byte)bit);
-            if (channels[index].PatternOrderPointer > byte.MaxValue)
+            if (channels[index].IsPlaying)
                 HandleChannelTick(channels[index]);
         }
         _voices.currentChannelBit = 0;
@@ -655,7 +653,7 @@ internal sealed class SpcMusicSequencer
     }
 
     /// <summary>Applies note or percussion pitch, volume and key-on state to the selected music voice.</summary>
-    private void PlayNote(ManagedSpcMusicChannel channel, byte note)
+    private void PlayNote(ManagedSpcMusicChannel channel, int note)
     {
         if (note >= SpcDriverDefinitions.Music.FirstPercussionNote)
         {
@@ -665,7 +663,7 @@ internal sealed class SpcMusicSequencer
         if (note >= SpcDriverDefinitions.Music.TieNote || (_voices.channelOnMask & _voices.currentChannelBit) != 0)
             return;
 
-        channel.Pitch = SpcFixedPoint.Compose((note & SpcDriverDefinitions.Music.NoteNumberMask) + globalTransposition +
+        channel.Pitch = SpcFixedPoint.Compose(SpcDriverBytes.NoteNumber(note) + globalTransposition +
             channel.ChannelTransposition, channel.FineTune);
         channel.VibratoCount = unchecked((byte)(channel.VibratoFadeTicks << 7));
         channel.VibratoHoldCount = 0;
@@ -678,7 +676,7 @@ internal sealed class SpcMusicSequencer
         if (channel.PitchSlideLength != 0)
         {
             channel.PitchSlideDelayLeft = channel.PitchEnvelopeDelay;
-            if (channel.PitchEnvelopeDirection == 0)
+            if (channel.PitchEnvelopeDirection == PitchEnvelopeDirection.From)
                 channel.Pitch = AddWord(channel.Pitch, -SpcFixedPoint.FromWhole(channel.PitchEnvelopeSlide));
             ComputePitchAdd(channel, unchecked((byte)(SpcFixedPoint.Whole(channel.Pitch) + channel.PitchEnvelopeSlide)));
         }
@@ -686,27 +684,24 @@ internal sealed class SpcMusicSequencer
     }
 
     /// <summary>The next byte of a music sequence stream at <paramref name="cursor"/>, advancing it with 16-bit wrap.</summary>
-    [SpcMemoryBoundary("driver-memory view: music sequence stream bytes")]
-    internal byte NextSequenceByte(ref int cursor)
+    private byte NextSequenceByte(ref int cursor)
     {
-        byte value = ram[cursor];
+        int position = cursor;
         cursor = SpcDriverWrap.Word(cursor + 1);
-        return value;
+        return ram[position];
     }
 
     /// <summary>The music sequence byte at <paramref name="cursor"/>, without advancing.</summary>
-    [SpcMemoryBoundary("driver-memory view: music sequence stream bytes")]
-    internal byte PeekSequenceByte(int cursor) => ram[cursor];
+    private byte PeekSequenceByte(int cursor) => ram[cursor];
 
     /// <summary>Byte <paramref name="index"/> of the echo FIR coefficient preset table.</summary>
-    [SpcMemoryBoundary("driver-memory view: echo FIR preset table")]
-    internal sbyte ReadFirCoefficient(int index) => unchecked((sbyte)ram[SpcDriverDefinitions.Echo.FirCoefficientTableAddress + index]);
+    private sbyte ReadFirCoefficient(int index) => unchecked((sbyte)ram[SpcDriverDefinitions.Echo.FirCoefficientTableAddress + index]);
 
     /// <summary>
     /// <c>$F4</c> as the sequencer reads it: the CPU's latest music command, or
     /// <see cref="MusicPortCommand.None"/> once a tempo tick consumed it. The sound-effect
     /// latches, their acknowledgements and the driver timer belong to the game session's
-    /// <see cref="SpcCommandPorts"/>, which schedules this player's ticks (#1304).
+    /// <see cref="Core.Compatibility.SoundAcceptanceClock{TLibrary, TSound}"/>, which schedules this player's ticks (#1304).
     /// </summary>
     internal int musicInputLatch;
 
@@ -716,8 +711,8 @@ internal sealed class SpcMusicSequencer
     /// <summary>Music block countdown before selecting the next top-level phrase.</summary>
     internal int counter;
 
-    /// <summary>Dirty marker shared by pan/tremolo and pitch/vibrato publication.</summary>
-    internal int affectedVolumeOrPitch;
+    /// <summary>Whether the pan/tremolo or pitch/vibrato pass changed what the voice publishes (#2560).</summary>
+    internal bool affectedVolumeOrPitch;
 
     /// <summary>Music sequence fast-forward flag written by its control effect.</summary>
     internal int fastForward;
@@ -798,12 +793,12 @@ internal sealed class SpcMusicSequencer
     internal ISpcDriverObserver? observer;
 
     /// <summary>Disables echo during delay changes, computes its countdown and selects the native buffer page.</summary>
-    internal void SetupEchoDelay(byte requestedDelay)
+    internal void SetupEchoDelay(int requestedDelay)
     {
         echoDelay = requestedDelay;
         if (requestedDelay != lastWrittenEchoDelay)
         {
-            byte countdown = unchecked((byte)(SnesDspControls.EchoDelayOf(lastWrittenEchoDelay) ^ byte.MaxValue));
+            int countdown = unchecked((byte)(SnesDspControls.EchoDelayOf(lastWrittenEchoDelay) ^ byte.MaxValue));
             if ((echoStoredTime & 0x80) != 0) // cartridge-encoding: allow(BitMask) - signed SPC countdown bit
                 countdown = unchecked((byte)(countdown + echoStoredTime));
             echoStoredTime = countdown;
@@ -814,10 +809,10 @@ internal sealed class SpcMusicSequencer
             _voices.Dsp.Global.WriteEchoVolume(DspStereoSide.Left, 0);
             _voices.Dsp.Global.WriteFlags(new DspFlags(unchecked((byte)(_voices.dspFlags | SpcDriverDefinitions.Echo.WriteDisable))));
             lastWrittenEchoDelay = echoDelay;
-            _voices.Dsp.Global.WriteEchoDelay(checked((byte)echoDelay));
+            _voices.Dsp.Global.WriteEchoDelay(echoDelay);
         }
 
-        byte echoPage = unchecked((byte)(((echoDelay * SpcDriverDefinitions.Echo.DelayToPages) ^
+        int echoPage = unchecked((byte)(((echoDelay * SpcDriverDefinitions.Echo.DelayToPages) ^
             byte.MaxValue) + SpcDriverDefinitions.Echo.BufferPageBias));
         _voices.Dsp.Global.WriteEchoBufferPage(echoPage);
     }

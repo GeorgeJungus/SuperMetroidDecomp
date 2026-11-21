@@ -1,6 +1,5 @@
-﻿using SuperMetroid.Core.Bosses.Artwork;
+using SuperMetroid.Core.Areas.Ceres;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Bosses.Ridley;
@@ -9,27 +8,24 @@ namespace SuperMetroid.Core.Bosses.Ridley;
 [RoomLifetime]
 internal sealed record CeresRidleyFlightDependencies
 {
-    /// <summary>Invokes the enemy AI table for Ridley's shared movement callbacks.</summary>
-    public required IEnemyDispatch Dispatch { get; init; }
+    /// <summary>Sets up the enemies Ridley's flight spawns and runs their initialization.</summary>
+    public required IEnemyLifecycle Lifecycle { get; init; }
 
-    /// <summary>Provides room randomness and Ceres artwork state.</summary>
+    /// <summary>Provides room randomness and the getaway walls' definition.</summary>
     public required EnemyRoomBinding Room { get; init; }
 
-    /// <summary>Offsets the private Baby/door drawing hook during a room quake.</summary>
-    public required RoomEarthquake Earthquake { get; init; }
-
-    /// <summary>Queues Ceres battle and getaway sound effects.</summary>
+    /// <summary>Queues Ceres Ridley's starting music.</summary>
     public required EnemyAudioQueue Audio { get; init; }
 
-    /// <summary>Resolves the door and Mode-7 wall enemy records beside Ridley.</summary>
-    public required EnemySlotTable SlotTable { get; init; }
+    /// <summary>Finds the free place the turning-floor wall enemy takes when Ridley spawns it.</summary>
+    public required EnemyPlaces Places { get; init; }
 
-    /// <summary>Writes Ceres target colors and supplemental composite drawing.</summary>
-    public required EnemyPresentation Presentation { get; init; }
-
-    /// <summary>Owns the shared Ridley encounter and its battle state.</summary>
+    /// <summary>The room's view of Ridley, which Ceres Ridley attaches himself to as he begins his encounter.</summary>
     public required RidleyEncounter RidleyEncounter { get; init; }
 
-    /// <summary>The session's installed boss artwork.</summary>
-    public required BossArtworkBinding BossArtwork { get; init; }
+    /// <summary>Shows Ridley's colours over the room once he has begun his encounter.</summary>
+    public required EnemyPresentation Presentation { get; init; }
+
+    /// <summary>Builds the walls of the getaway chamber Ridley's flight spawns (#2554).</summary>
+    public required CeresDoorFactory GetawayWalls { get; init; }
 }

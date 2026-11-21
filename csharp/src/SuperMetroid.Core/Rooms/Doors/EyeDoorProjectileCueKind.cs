@@ -1,14 +1,14 @@
 namespace SuperMetroid.Core.Rooms.Doors;
 
-/// <summary>What a cue of the eye door's projectile programs does: one per bank-$86 command its lists use.</summary>
+/// <summary>What a cue of the eye door's shot and sweat animations does: aim the shot at Samus, start its flight, stop the projectile or delete it.</summary>
 internal enum EyeDoorProjectileCueKind
 {
-    /// <summary>Aims the projectile's flight at Samus (<c>Instruction_EnemyProjectile_CalculateDirectionTowardsSamus</c>, $86:82A5).</summary>
+    /// <summary>Aims the shot's flight at Samus.</summary>
     AimAtSamus,
-    /// <summary>Stops the projectile's movement (<c>Instruction_EnemyProjectile_ClearPreInstruction</c>, $86:816A).</summary>
-    ClearPreInstruction,
-    /// <summary>Deletes the projectile (<c>Instruction_EnemyProjectile_Delete</c>, $86:8154).</summary>
+    /// <summary>Stops the projectile's movement.</summary>
+    StopMoving,
+    /// <summary>Deletes the projectile.</summary>
     Delete,
-    /// <summary>Installs a movement routine (<c>Instruction_EnemyProjectile_PreInstructionInY</c>, $86:8161).</summary>
-    SetPreInstruction,
+    /// <summary>Starts the shot flying along its aim.</summary>
+    StartFlight,
 }

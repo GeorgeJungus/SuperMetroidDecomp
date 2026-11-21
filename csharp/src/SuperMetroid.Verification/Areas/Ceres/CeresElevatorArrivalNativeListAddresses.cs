@@ -1,4 +1,4 @@
-using SuperMetroid.Verification.Bosses.MotherBrain;
+using SuperMetroid.TestSupport.MovieReplay;
 using SuperMetroid.Core.Areas.Ceres;
 
 namespace SuperMetroid.Verification.Areas.Ceres;
@@ -6,11 +6,10 @@ namespace SuperMetroid.Verification.Areas.Ceres;
 /// <summary>The native bank-$86 list each typed Ceres elevator arrival program replaces, for the #641 ROM oracle.</summary>
 internal static class CeresElevatorArrivalNativeListAddresses
 {
-    /// <summary>Each program's native list: the pad's at $86:A28D, the platform's at $A299 and the shared delete at $A28B.</summary>
-    internal static readonly NativeProgramEntry<CeresElevatorArrivalProgram>[] Entries =
+    /// <summary>Each program's native list: the pad's at $86:A28D and the platform's at $A299.</summary>
+    internal static readonly NativeProgramEntry<CeresElevatorArrivalSegment>[] Entries =
     [
-        new NativeProgramEntry<CeresElevatorArrivalProgram>(CeresElevatorArrivalProgram.Pad, 0xa28d),
-        new NativeProgramEntry<CeresElevatorArrivalProgram>(CeresElevatorArrivalProgram.Platform, 0xa299),
-        new NativeProgramEntry<CeresElevatorArrivalProgram>(CeresElevatorArrivalProgram.Delete, 0xa28b),
+        new NativeProgramEntry<CeresElevatorArrivalSegment>(CeresElevatorArrivalSegment.Pad, 0xa28d),
+        new NativeProgramEntry<CeresElevatorArrivalSegment>(CeresElevatorArrivalSegment.Platform, 0xa299),
     ];
 }

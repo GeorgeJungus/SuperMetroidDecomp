@@ -1,3 +1,4 @@
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Core.Frontend.Options;
 using SuperMetroid.Core.Input;
 using static SuperMetroid.Verification.Harness.RetailPresentationFixtureVerification;
@@ -17,23 +18,23 @@ internal static class GameOptionsStartGameVerification
     /// </summary>
     internal static void VerifyGameOptionsStartGame()
     {
-        foreach ((SaveLoadingGameState route, GameOptionsPhase afterPress) in new[]
+        foreach ((SaveStartupRoute route, GameOptionsPhase afterPress) in new[]
         {
-            new VerifyGameOptionsStartGameCase(SaveLoadingGameState.MainGame, GameOptionsPhase.StartGame),
-            new VerifyGameOptionsStartGameCase(SaveLoadingGameState.OpeningCinematic, GameOptionsPhase.FadeOutToIntro),
+            new VerifyGameOptionsStartGameCase(SaveStartupRoute.MainGame, GameOptionsPhase.StartGame),
+            new VerifyGameOptionsStartGameCase(SaveStartupRoute.OpeningCinematic, GameOptionsPhase.FadeOutToIntro),
         })
         {
-            var options = new GameOptionsMenuState(mapPresentation: RetailPresentationFixture()) { LoadingGameState = route };
-            for (int frame = 0; frame < 80 && options.Phase != GameOptionsPhase.Main; frame++)
-                options.Step(SnesButton.None);
-            AssertEqual(GameOptionsPhase.Main, options.Phase, $"{route} save reaches the primary options page");
-            AssertEqual(0, options.SelectedItem, "the cursor starts on START GAME");
-            options.Step(SnesButton.A);
+            var options = new GameOptionsMenuState(AudioQueues.Standalone(), screenContent: RetailPresentationFixture(), spriteSheets: MenuSheetFixtures.For(RetailPresentationFixture()), controllerBindings: SuperMetroid.Core.Input.ControllerBindings.Default, iconCancelEnabled: false, moonwalkEnabled: false, language: TextLanguage.English) { StartupRoute = route };
+            for (int frame = 0; frame < 80 && options.Phase != GameOptionsPhase.Browsing; frame++)
+                options.Step(ControllerButton.None);
+            AssertTrue(options.Phase == GameOptionsPhase.Browsing && options.Page == GameOptionsPage.Primary, $"{route} save reaches the primary options page");
+            AssertEqual<GameOptionsRow>(new GameOptionsRow.OnPrimaryPage(GameOptionsPrimaryRow.StartGame), options.SelectedRow, "the cursor starts on START GAME");
+            options.Step(ControllerButton.A);
             AssertEqual(afterPress, options.Phase, $"START GAME with a {route} save");
-            if (route == SaveLoadingGameState.MainGame)
+            if (route == SaveStartupRoute.MainGame)
             {
-                options.Step(SnesButton.A);
-                AssertTrue(options.IntroRequested, "a main-game save is dispatched on the next update");
+                options.Step(ControllerButton.A);
+                AssertTrue((options.Outcome == GameOptionsMenuOutcome.Intro), "a main-game save is dispatched on the next update");
             }
         }
         Console.WriteLine("Game options START GAME: a main-game save starts at once; a new game fades out first.");

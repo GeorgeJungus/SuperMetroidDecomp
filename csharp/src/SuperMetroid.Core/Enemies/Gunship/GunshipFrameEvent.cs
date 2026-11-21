@@ -1,10 +1,8 @@
 namespace SuperMetroid.Core.Enemies.Gunship;
 
-/// <summary>Cross-system gunship transitions produced during the most recent enemy frame.</summary>
+/// <summary>The gunship's transitions its AI publishes in an enemy pass (<see cref="GunshipEvent"/>).</summary>
 public enum GunshipFrameEvent
 {
-    /// <summary>No gunship transition has been published for the current enemy pass.</summary>
-    None,
     /// <summary>Post-Ceres landing has started the entrance-pad opening animation before Samus is ejected.</summary>
     LandingPadOpened,
     /// <summary>Post-Ceres ejection has reached its target and started the entrance-pad closing animation.</summary>
@@ -15,14 +13,12 @@ public enum GunshipFrameEvent
     EntryStarted,
     /// <summary>Samus has been lowered inside the ship and the entrance-pad closing animation has started.</summary>
     EntryPadClosing,
-    /// <summary>Ordinary restoration has finished and the gunship requests the save-confirmation prompt.</summary>
-    SavePromptRequested,
     /// <summary>Samus has risen to the exit target and the pad begins closing before input is restored.</summary>
-    ExitPadClosing = 8,
+    ExitPadClosing,
     /// <summary>Ordinary gunship exit has completed, restoring idle gunship behavior and unlocking Samus input.</summary>
-    ExitCompleted = 9,
+    ExitCompleted,
     /// <summary>The active Zebes timebomb bypasses restoration and saving, starting escape takeoff with Samus attached inside.</summary>
-    EscapeTakeoffStarted = 10,
+    EscapeTakeoffStarted,
     /// <summary>Gunship escape takeoff has reached its completion boundary, allowing the outer game to begin the ending sequence.</summary>
-    EscapeTakeoffCompleted = 11,
+    EscapeTakeoffCompleted,
 }

@@ -1,5 +1,8 @@
 namespace SuperMetroid.Core.Samus.Projectiles;
 
-/// <summary>One physical bomb's fuse and initial velocity; X retains the native direction bit rather than signed-short interpretation.</summary>
+/// <summary>
+/// One spread bomb's fuse and launch velocity, in pixels per update: its horizontal velocity, negative leftward, and its
+/// vertical velocity, negative upward, before any held-Down bonus (<see cref="SamusBombSpreadLaunches.Launch"/>).
+/// </summary>
 internal readonly record struct BombSpreadLaunchDefinition(
-    ushort FuseTimer, ushort XVelocity, SnesUnsignedSixteenSixteen YSpeed);
+    int FuseTimer, SignedSixteenSixteen HorizontalVelocity, SignedSixteenSixteen VerticalVelocity);

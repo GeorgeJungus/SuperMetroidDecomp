@@ -1,17 +1,15 @@
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Chozo.Artwork;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Enemies.Projectiles;
 
 namespace SuperMetroid.Core.Enemies.Chozo;
 
-/// <summary>Chozo/Tourian dust's typed animation.</summary>
-internal sealed class ChozoTourianDustAnimation(ChozoTourianDustProgram program)
-    : EnemyProjectileProgramAnimation<ChozoTourianDustProgram, ChozoTourianDustFrame, EnemyProjectileCommonCue>(program)
+/// <summary>
+/// Chozo/Tourian dust's typed animation: the footstep dust, which starts at its segment, or the Tourian statue's descent
+/// dust, started by name (<see cref="ChozoTourianDustAnimations.TourianDescentDust"/>, #2061).
+/// </summary>
+internal sealed class ChozoTourianDustAnimation(Animation<ChozoTourianDustSegment> animation)
+    : EnemyProjectileFrameAnimation<ChozoTourianDustSegment, EnemyProjectileCommonCue>(animation.Phases[0].Segment, animation, EnemyProjectileCueRunners.Common<ChozoTourianDustSegment>())
 {
     /// <inheritdoc/>
-    private protected override AnimationProgramSet<ChozoTourianDustProgram, ChozoTourianDustFrame, EnemyProjectileCommonCue> Programs => ChozoTourianDustAnimations.Programs;
-
-    /// <inheritdoc/>
-    private protected override EnemyProjectileFrameId Present(ChozoTourianDustFrame frame) =>
-        ChozoTourianDustFrameDefinitions.ShownProjectileFrames[frame];
+    private protected override AnimationSegments<ChozoTourianDustSegment, EnemyProjectileFrameId, EnemyProjectileCommonCue> Segments => ChozoTourianDustAnimations.Segments;
 }

@@ -1,60 +1,58 @@
 using SuperMetroid.Tooling;
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Enemies.EnemyInstructionCodePointersVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Frontend.Intro;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.Frontend.Intro;
 using SuperMetroid.Core.Frontend.Title;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.Audio;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 
+using SuperMetroid.AssetExtraction.Video;
 namespace SuperMetroid.Verification.Frontend.Intro;
 
 /// <summary>Checks opening-cinematic ROM resource bounds, palette spans, and actor sound identities.</summary>
 internal static class IntroCinematicRomDataVerification
 {
     /// <summary>
-    /// Verifies that intro resources are mapped, fixed VRAM regions fit, palette spans are
-    /// byte-aligned/in-range, and actor sounds retain their library-qualified identities.
+    /// Verifies that the import's intro sources are mapped, fixed VRAM regions fit, palette spans are
+    /// byte-aligned/in-range, and actor sounds retain their library-qualified identities. Since #1416 the
+    /// sources are the import's (IntroCinematicSourceDefinitions) and the extents Core's definitions.
     /// </summary>
-    [PpuLayoutBoundary("exact hardware test: checks native PPU geometry, native VRAM words")]
     internal static void VerifyIntroCinematicRomData()
     {
         int[] resources =
         [
-            IntroCinematicRomData.Assets.Palette,
-            IntroCinematicRomData.Assets.BackgroundCharacters,
-            IntroCinematicRomData.Assets.FontOne,
-            IntroCinematicRomData.Assets.SamusHeadTilemap,
-            IntroCinematicRomData.Assets.BackgroundPageTilemaps,
-            IntroCinematicRomData.Assets.ObjectCharacters,
-            IntroCinematicRomData.Assets.FirstNarrationTilemap,
-            IntroCinematicRomData.Assets.JapaneseFontTwo,
-            IntroCinematicRomData.Assets.MotherBrainLevelData,
-            IntroCinematicRomData.Assets.IntroObjectCharacters,
-            IntroCinematicRomData.Assets.FinalTextLine,
+            IntroCinematicSourceDefinitions.Palette,
+            IntroCinematicSourceDefinitions.BackgroundCharacters,
+            IntroCinematicSourceDefinitions.FontOne,
+            IntroCinematicSourceDefinitions.SamusHeadTilemap,
+            IntroCinematicSourceDefinitions.BackgroundPageTilemaps,
+            IntroCinematicSourceDefinitions.ObjectCharacters,
+            IntroCinematicSourceDefinitions.FirstNarrationTilemap,
+            IntroCinematicCheckSources.JapaneseFontTwo,
+            IntroCinematicCheckSources.MotherBrainLevelData,
+            IntroCinematicSourceDefinitions.IntroObjectCharacters,
+            IntroCinematicSourceDefinitions.FinalTextLine,
         ];
         foreach (int address in resources)
             AssertTrue(address is >= 0x808000 and <= 0xffffff,
                 $"intro resource ${address:X6} is mapped ROM");
 
-        AssertEqual(IntroCinematicRomData.Layers.TextTilemapWordCount,
-            IntroCinematicRomData.Layers.TilemapWidth * IntroCinematicRomData.Layers.TilemapWidth,
-            "intro text tilemap is 32x32 words");
         AssertTrue(
             (IntroVramLayout.CinematicObjectCharacters.Offset * 2) +
-                IntroCinematicRomData.Vram.ObjectCharacterBytes <= SnesVram.ByteCount,
+                IntroCinematicArtworkConstants.ObjectCharacterBytes <= SnesVram.ByteCount,
             "intro object DMA fits VRAM");
 
-        AssertIntroPaletteSpans(IntroCinematicRomData.Palette.Gameplay, "gameplay");
-        AssertIntroPaletteSpans(IntroCinematicRomData.Palette.GameplayClear, "gameplay clear");
-        AssertIntroPaletteSpans(IntroCinematicRomData.Palette.Narration, "narration");
-        AssertIntroPaletteSpans(IntroCinematicRomData.Palette.Discovery, "discovery");
-        AssertEqual(SoundEffectLibrary.Library2,
-            IntroCinematicRomData.Objects.EggHatch.Library,
+        AssertIntroCrossfadeScenes();
+        AssertEqual(SoundEffectLibrary.Enemies,
+            IntroCinematicDefinitions.Sounds.EggHatch.Library,
             "egg hatch sound library");
-        AssertEqual(SoundEffectLibrary.Library3,
-            IntroCinematicRomData.Objects.BabyCry1.Library,
+        AssertEqual(SoundEffectLibrary.Room,
+            IntroCinematicDefinitions.Sounds.BabyHighCry.Library,
             "Baby cry sound library");
-        AssertEqual(0x23, IntroCinematicRomData.Objects.BabyCry1.Value,
+        AssertEqual(SoundEffectCommands.Decode(SoundEffectLibrary.Room, 0x23), IntroCinematicDefinitions.Sounds.BabyHighCry,
             "Baby cry one sequence");
 
         Suite(nameof(VerifyCinematicCodePointerCatalog), () => VerifyCinematicCodePointerCatalog());
@@ -76,19 +74,17 @@ internal static class IntroCinematicRomDataVerification
         ushort[] bank8BCodePointers = GetUshortConstants(typeof(CinematicCodePointers))
             .Where(field => field.Name != nameof(CinematicCodePointers.InstructionCommandBit))
             .Select(field => field.RequiredConstant<ushort>())
-            .Concat(new[]
-            {
-                typeof(CinematicSpriteInstruction), typeof(TitleSequenceInstruction),
-                typeof(CinematicIndirectInstructionFunction),
-            }.SelectMany(domain => Enum.GetValues(domain).Cast<object>().Select(Convert.ToUInt16)))
-            .Concat(CinematicSpritePreInstruction.NativeAddresses)
+            .Concat(Enum.GetValues<CinematicSpriteInstruction>().Cast<object>().Select(Convert.ToUInt16))
+            .Concat(new[] { IntroCinematicSourceDefinitions.PortraitTilemapDrawFunction })
+            .Concat(Enum.GetValues<TitleCardCue>().Select(TitleNativeWords.Instructions.Word))
+            .Concat(CinematicActorNativeMotions.NativeAddresses)
             // The owner instructions the typed cinematic sprite programs (#641) turn into cues.
-            .Concat(CinematicSpriteNativeListAddresses.OwnerInstructions.Keys)
+            .Concat(CinematicSpriteNativeListAddresses.OwnerInstructions)
             .Where(pointer => pointer != 0)
             .Distinct()
             .ToArray();
-        // The native list of every typed cinematic sprite program (#641).
-        ushort[] bank8BLists = [.. CinematicSpriteNativeListAddresses.Entries.Select(entry => entry.Entry)];
+        // The native start of every typed cinematic animation an actor starts (#641, #2197).
+        ushort[] bank8BLists = [.. CinematicSpriteNativeListAddresses.Starts.Values, CinematicSpriteNativeListAddresses.RinkaSpawnerList];
         // The narration pages' lists are named by the narration script definitions, not by loose constants.
         ushort[] bank8CLists =
         [
@@ -119,30 +115,35 @@ internal static class IntroCinematicRomDataVerification
         if (!File.Exists(romPath))
             return;
 
-        SuperMetroidAddressSpace bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
+        CartridgeImportAddressSpace bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
         foreach (ushort pointer in bank8BCodePointers.Concat(bank8BLists))
-            _ = CinematicCodePointerCatalogRomByte(bus, IntroCinematicRomData.Banks.CinematicCode | pointer);
+            _ = CinematicCodePointerCatalogRomByte(bus, IntroCinematicCheckSources.CinematicCode | pointer);
         foreach (ushort pointer in bank8CLists)
             _ = CinematicCodePointerCatalogRomByte(bus, (int)new SnesAddress(0x8c, pointer));
     }
 
     /// <summary>Reads a cartridge byte to validate a named cinematic code or list pointer.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for cinematic code pointer catalog")]
-    private static byte CinematicCodePointerCatalogRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
+    private static byte CinematicCodePointerCatalogRomByte(CartridgeImportAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
 
-    /// <summary>Checks that a cinematic palette span is aligned, nonempty, and inside CGRAM.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
-    private static void AssertIntroPaletteSpans(
-        IReadOnlyList<IntroPaletteSpan> spans,
-        string context)
+    /// <summary>
+    /// Checks that the import places each crossfaded scene's colours as nonempty runs among the opening's background and
+    /// sprite colours, which its crossfade shades recolour, and that no two scenes hold the same colour (#1512, #1597).
+    /// </summary>
+    private static void AssertIntroCrossfadeScenes()
     {
-        AssertTrue(spans.Count != 0, $"intro {context} palette span list is nonempty");
-        foreach (IntroPaletteSpan span in spans)
+        const int ownerColours = ImageColourGroup.Count * ImageColourGroup.Colours;
+        var backgrounds = new HashSet<int>();
+        var sprites = new HashSet<int>();
+        foreach (IntroCrossfadeScene scene in Enum.GetValues<IntroCrossfadeScene>())
         {
-            AssertTrue(span.FirstColor >= 0, $"intro {context} span starts inside CGRAM");
-            AssertTrue(span.ColorCount > 0, $"intro {context} span is nonempty");
-            AssertTrue(span.FirstColor + span.ColorCount <= SnesCgram.ColorCount,
-                $"intro {context} span fits CGRAM");
+            int[] background = [.. IntroSheetInks.Background(scene)];
+            AssertTrue(background.Length > 0 && background.All(ink => ink is >= 0 and < ownerColours),
+                $"intro {scene} background colours are nonempty and inside the opening's colours");
+            AssertTrue(background.All(backgrounds.Add), $"intro {scene} holds no background colour another scene holds");
+            int[] sprite = [.. IntroSheetInks.Sprite(scene)];
+            AssertTrue(sprite.Length > 0 && sprite.All(ink => ink is >= 0 and < ownerColours),
+                $"intro {scene} sprite colours are nonempty and inside the opening's colours");
+            AssertTrue(sprite.All(sprites.Add), $"intro {scene} holds no sprite colour another scene holds");
         }
     }
 }

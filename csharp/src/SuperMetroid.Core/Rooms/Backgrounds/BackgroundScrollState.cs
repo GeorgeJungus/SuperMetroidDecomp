@@ -3,100 +3,92 @@ using SuperMetroid.Core.Rooms.Scrolling;
 namespace SuperMetroid.Core.Rooms.Backgrounds;
 
 /// <summary>
-/// Bank-$80 layer-position and PPU scroll-register state.
+/// The layers' positions and the scrolls the screen shows them at (#1555): the room pixel the foreground's view starts at
+/// and the background pixel the background's starts at, both in the layer's own pixels with no offset of their own.
 /// </summary>
 /// <remarks>
-/// This is a direct behavioral port of the scroll half of <c>$80:A2F9-$80:A527</c>. The cartridge's row and column
-/// tilemap streaming is not ported: backgrounds render from level data through the offsets here (#1346).
-/// No desktop camera interpolation is hidden in this class. Every native routine below
-/// computes its two axes independently, so whole-value updates preserve its results.
+/// This reproduces how the game derives the background's position from the camera, and when each scroll follows its
+/// position: every unfrozen gameplay update, once at room entry, and at the steps a door's opening scroll recalculates
+/// them. Backgrounds render from level data and installed images through these scrolls (#1346), with no camera
+/// interpolation. Every calculation below computes its two axes independently, so whole-value
+/// updates preserve its results.
 /// </remarks>
 public sealed class BackgroundScrollState
 {
-    /// <summary>World-space BG1/camera position (<c>$0911/$0915</c>).</summary>
-    public Position16<RoomPixels> Layer1Position { get; set; }
+    /// <summary>World-space foreground/camera position.</summary>
+    public Position16<RoomPixels> ForegroundPosition { get; set; }
 
-    /// <summary>Parallax-derived BG2 position (<c>$0917/$0919</c>).</summary>
-    public Position16<Bg2Pixels> Layer2Position { get; set; }
-
-    /// <summary>
-    /// The room state's per-axis layer-2 scroll. Before a room state sets it, both axes copy layer one and stream,
-    /// as the cartridge's cleared mode bytes select.
-    /// </summary>
-    public Layer2ScrollModes Layer2Scroll { get; set; } = Layer2ScrollModes.CopiesLayer1;
-
-    /// <summary>Wrapped delta added to <see cref="Layer1Position"/> to form BG1HOFS/BG1VOFS.</summary>
-    /// <remarks>These offsets are separate native variables despite the confusing adjacency of the BG1 X offset and
-    /// Layer2ScrollY in WRAM ($091F is addressed as Layer2ScrollY+1).</remarks>
-    public Offset16<RoomPixels> Bg1Offset { get; set; }
-
-    /// <summary>Wrapped delta added to <see cref="Layer2Position"/> to form BG2HOFS/BG2VOFS.</summary>
-    public Offset16<Bg2Pixels> Bg2Offset { get; set; }
-
-    /// <summary>Modeled BG1HOFS/BG1VOFS mirrors in direct-page words <c>$00B1/$00B3</c>.</summary>
-    public Position16<RoomPixels> Bg1Scroll { get; private set; }
-
-    /// <summary>Modeled BG2HOFS/BG2VOFS mirrors in direct-page words <c>$00B5/$00B7</c>.</summary>
-    public Position16<Bg2Pixels> Bg2Scroll { get; private set; }
+    /// <summary>Parallax-derived background position.</summary>
+    public Position16<BackgroundPixels> BackgroundPosition { get; set; }
 
     /// <summary>
-    /// Publishes a room actor's direct writes to the PPU BG2 scroll mirrors. Mother Brain
-    /// uses fixed layer-two room modes, so the ordinary scrolling pass intentionally leaves
-    /// these values untouched after the actor supplies them.
+    /// The room state's per-axis background scroll. Before a room state sets it, both axes copy the foreground and scroll in,
+    /// as the game does before any room state chooses.
     /// </summary>
-    public void SetBg2ScrollRegisters(Position16<Bg2Pixels> scroll) => Bg2Scroll = scroll;
-
-    /// <summary>Publishes a room-main write to the BG1VOFS mirror without moving the camera or streaming origin.</summary>
-    public void SetBg1VerticalScrollRegister(ushort vertical) => Bg1Scroll = Bg1Scroll.WithY(vertical);
+    public BackgroundScrollModes BackgroundScrollModes { get; set; } = BackgroundScrollModes.FollowsForeground;
 
     /// <summary>
-    /// Implements <c>$80:AE29</c> after a directional door setup has staged its off-screen
-    /// layer-one coordinate. BG1 retains the source-room PPU scroll while state $0B clears
-    /// both BG2 registers; all four offsets then remain active throughout the opening IRQ.
+    /// The room pixel the foreground's view starts at: its position at the last scroll calculation, or a room main's shift,
+    /// as a signed position (#2384): a view above or left of the room's origin, as the Crocomire rumble's from a camera at the
+    /// room's top, is negative.
     /// </summary>
-    public void ConfigureDoorOpeningOffsets(
-        Position16<RoomPixels> retainedBg1Scroll,
-        Position16<RoomPixels> stagedLayer1)
+    public Offset16<RoomPixels> ForegroundScroll { get; private set; }
+
+    /// <summary>
+    /// The background pixel the background's view starts at: its position at the last scroll calculation, as a signed
+    /// position (#2305, #2498): a view left of or above the background's origin, as a door's opening view or a fixed axis
+    /// held there, is negative.
+    /// </summary>
+    /// <remarks>
+    /// The position's wrap past the origin is not load-bearing: nothing reads the background's position but its views and the
+    /// door's opening scroll, which moves it a few pixels at a time, and it stays within a room's few screens of the origin,
+    /// so a position that has wrapped past the background's top or left edge lies a small negative distance from the origin.
+    /// The view takes it signed once, where it is set.
+    /// </remarks>
+    public Offset16<BackgroundPixels> BackgroundScroll { get; private set; }
+
+    /// <summary>
+    /// Shifts the foreground's view <paramref name="rows"/> rows down from the camera's row without moving the camera (a room
+    /// main's rumble): a plain offset from the camera's signed row, so a rumble above the room's top leaves a negative row.
+    /// </summary>
+    public void ShiftForegroundViewFromCamera(int rows) =>
+        ForegroundScroll = ForegroundScroll.WithY(SignedView(ForegroundPosition).Y + rows);
+
+    /// <summary>
+    /// Begins a door's opening scroll with the destination room's views at <paramref name="openingForeground"/>, the
+    /// destination pixel the source room's screen will lie at, before the setup's first step: the screen shows the source
+    /// room's screen there and the destination scrolls in around it.
+    /// </summary>
+    public void BeginDoorOpeningViews(Position16<RoomPixels> openingForeground)
     {
-        // State $0B preserves BG1's source-room mirrors (with the down-door one-pixel
-        // adjustment already supplied by the caller) and clears both BG2 mirrors before
-        // `$80:AE29` derives the four offsets. Keeping the register writes here makes the
-        // returned offset state and the block snapshot one indivisible cartridge action.
-        Bg1Scroll = retainedBg1Scroll;
-        Bg2Scroll = Position16<Bg2Pixels>.Zero;
-        Bg1Offset = retainedBg1Scroll - stagedLayer1;
-        // `$80:AE3B-$80:AE4A` deliberately subtracts layer 1 for both BG2 offsets: the
-        // BG2 offset words are the negated staged layer-one origin. This is not a typo:
-        // layer 2's own position is combined with these words later.
-        Bg2Offset = new Offset16<Bg2Pixels>(
-            unchecked((short)-stagedLayer1.X),
-            unchecked((short)-stagedLayer1.Y));
+        ForegroundScroll = SignedView(openingForeground);
+        BackgroundScroll = new(CameraPastRoomEdge.Signed(openingForeground.X), CameraPastRoomEdge.Signed(openingForeground.Y));
     }
 
     /// <summary>
-    /// Implements the two <c>CalculateLayer2*pos</c> calls made by each directional door
-    /// setup after bank $82 installs the destination layer-one coordinates. Fixed mode one
-    /// deliberately retains its old layer-two word, exactly like the native early return.
+    /// Implements the two background position calculations made by each directional door
+    /// setup after the door installs the destination camera coordinates. A fixed background
+    /// keeps its old background position, as the game's does.
     /// </summary>
-    /// <param name="destination">The layer-one destination published to <see cref="Layer1Position"/>.</param>
+    /// <param name="destination">The foreground destination published to <see cref="ForegroundPosition"/>.</param>
     /// <param name="parallaxBasis">
-    /// The layer-one words the parallax calculation reads. An upward door calculates BG2 from
-    /// destination+$1F before the IRQ's layer-one endpoint becomes destination+$20.
+    /// The foreground position the parallax calculation reads. An upward door calculates background from
+    /// the destination plus 31 before the scroll's foreground endpoint becomes the destination plus 32.
     /// </param>
     public void PrepareDoorOpeningDestination(Position16<RoomPixels> destination, Position16<RoomPixels> parallaxBasis)
     {
-        if (TryCalculateLayer2Position(parallaxBasis.X, Layer2Scroll.Horizontal, out ushort layer2X))
-            Layer2Position = Layer2Position.WithX(layer2X);
-        if (TryCalculateLayer2Position(parallaxBasis.Y, Layer2Scroll.Vertical, out ushort layer2Y))
-            Layer2Position = Layer2Position.WithY(layer2Y);
-        Layer1Position = destination;
+        if (BackgroundScrollModes.Horizontal.BackgroundPositionFor(parallaxBasis.X) is int backgroundX)
+            BackgroundPosition = BackgroundPosition.WithX(backgroundX);
+        if (BackgroundScrollModes.Vertical.BackgroundPositionFor(parallaxBasis.Y) is int backgroundY)
+            BackgroundPosition = BackgroundPosition.WithY(backgroundY);
+        ForegroundPosition = destination;
     }
 
     /// <summary>
-    /// Implements the gameplay entry point at <c>$80:A3AB</c>: the scroll registers and layer-two parallax follow
-    /// layer one. A frozen frame changes nothing.
+    /// Steps one gameplay update's scrolling: the layer scrolls and the background parallax follow
+    /// the foreground. A frozen frame changes nothing.
     /// </summary>
-    public void StepScrolling(bool timeIsFrozen = false)
+    public void StepScrolling(bool timeIsFrozen)
     {
         if (timeIsFrozen)
             return;
@@ -104,61 +96,41 @@ public sealed class BackgroundScrollState
     }
 
     /// <summary>
-    /// Applies BG1 offsets and derives each BG2 axis from its scroll mode, preserving fixed-mode registers. Room entry
-    /// runs it once before the first frame; gameplay runs it every unfrozen frame.
+    /// The foreground's view follows its position, and each background axis its scroll mode, keeping a fixed axis's view.
+    /// Room entry runs it once before the first frame; gameplay runs it every unfrozen frame.
     /// </summary>
     public void CalculateScrolls()
     {
-        Bg1Scroll = Layer1Position + Bg1Offset;
+        ForegroundScroll = SignedView(ForegroundPosition);
 
-        // Mode one means "do not scroll BG2 on this axis". The 65C816 subroutine returns
-        // carry set, so the caller skips both the layer-2 position write and PPU mirror.
-        if (TryCalculateLayer2Position(Layer1Position.X, Layer2Scroll.Horizontal, out ushort layer2X))
+        // A fixed axis keeps both the background's position and its view on that axis.
+        if (BackgroundScrollModes.Horizontal.BackgroundPositionFor(ForegroundPosition.X) is int backgroundX)
         {
-            Layer2Position = Layer2Position.WithX(layer2X);
-            Bg2Scroll = Bg2Scroll.WithX(unchecked((ushort)(layer2X + Bg2Offset.X)));
+            BackgroundPosition = BackgroundPosition.WithX(backgroundX);
+            BackgroundScroll = BackgroundScroll.WithX(CameraPastRoomEdge.Signed(backgroundX));
         }
 
-        if (TryCalculateLayer2Position(Layer1Position.Y, Layer2Scroll.Vertical, out ushort layer2Y))
+        if (BackgroundScrollModes.Vertical.BackgroundPositionFor(ForegroundPosition.Y) is int backgroundY)
         {
-            Layer2Position = Layer2Position.WithY(layer2Y);
-            Bg2Scroll = Bg2Scroll.WithY(unchecked((ushort)(layer2Y + Bg2Offset.Y)));
+            BackgroundPosition = BackgroundPosition.WithY(backgroundY);
+            BackgroundScroll = BackgroundScroll.WithY(CameraPastRoomEdge.Signed(backgroundY));
         }
     }
 
     /// <summary>
-    /// Implements <c>$80:A37B</c>'s register half, used by door transitions that already own the layer positions:
-    /// recomputes all four PPU scroll mirrors without changing BG2 parallax state.
+    /// Both views follow their layers' positions, for door transitions that already own the layer positions, without
+    /// changing background parallax state.
     /// </summary>
-    public void CalculateScrollRegisters()
+    public void CalculateLayerScrolls()
     {
-        Bg1Scroll = Layer1Position + Bg1Offset;
-        Bg2Scroll = Layer2Position + Bg2Offset;
+        ForegroundScroll = SignedView(ForegroundPosition);
+        BackgroundScroll = new(CameraPastRoomEdge.Signed(BackgroundPosition.X), CameraPastRoomEdge.Signed(BackgroundPosition.Y));
     }
 
-    /// <summary>Copies, freezes, or parallax-scales one layer-two axis as the room state's scroll selects.</summary>
-    private static bool TryCalculateLayer2Position(ushort layer1Position, Layer2AxisScroll scroll, out ushort result)
-    {
-        switch (scroll.Kind)
-        {
-            case Layer2ScrollKind.Fixed:
-                result = 0;
-                return false;
-            case Layer2ScrollKind.CopiesLayer1:
-                result = layer1Position;
-                return true;
-            case Layer2ScrollKind.Parallax:
-                break;
-            default:
-                throw new InvalidOperationException($"Undefined {nameof(Layer2ScrollKind)} {scroll.Kind}.");
-        }
-
-        // The hardware implementation performs two 8x8 multiplies: factor*low contributes
-        // its high product byte, and factor*high contributes its low product word. Together
-        // they equal floor(position * factor / 256), modulo 16 bits.
-        uint factor = (uint)scroll.Factor;
-        result = unchecked((ushort)SnesEightEight.WholeOf(layer1Position * factor));
-        return true;
-    }
-
+    /// <summary>
+    /// The foreground's view at a room position, a wrapping position taken as a signed view once (#2384): a position that has wrapped
+    /// past the room's top or left edge, as a door's opening view does, lies a small negative distance from the origin.
+    /// </summary>
+    private static Offset16<RoomPixels> SignedView(Position16<RoomPixels> position) =>
+        new(CameraPastRoomEdge.Signed(position.X), CameraPastRoomEdge.Signed(position.Y));
 }

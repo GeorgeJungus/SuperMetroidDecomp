@@ -1,37 +1,21 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 namespace SuperMetroid.Core.Enemies.Skree;
 
-/// <summary>
-/// The state of a Skree. The values the cartridge keeps in the enemy's common record are emptied with it when the enemy
-/// is killed (<see cref="ClearWithRecord"/>).
-/// </summary>
+/// <summary>The state of a Skree.</summary>
 public sealed class SkreeEnemyState
 {
-    /// <summary>Where the typed animation (#641) resumes, in place of the native instruction pointer.</summary>
-    internal AnimationProgramCursor<SkreeMetareeProgram> Program { get; set; }
+    /// <summary>Starts the state in <paramref name="action"/>.</summary>
+    internal SkreeEnemyState(SkreeAction action) => Action = action;
 
-    /// <summary>Reloaded to 21 while diving and counted down while burrowing.</summary>
-    public NativeCountdown BurrowTimer { get; internal set; }
+    /// <summary>The animation the enemy plays and where it stands in it (#1600).</summary>
+    internal AnimationPlayback<SkreeMetareeSegment> Playback { get; set; }
 
-    /// <summary>The literal bank-$A3 phase-function pointer; none once a kill has emptied the record.</summary>
-    public SkreeEnemyFunction? Function { get; internal set; }
+    /// <summary>
+    /// The updates left of the burrow, the one the Skree is gone on included: started at
+    /// <see cref="SkreeMotionDefinitions.BurrowDuration"/> as the dive meets the floor (#2454).
+    /// </summary>
+    public UpdateCountdown BurrowTimer { get; internal set; } = UpdateCountdown.Ended();
 
-    /// <summary>The animation phase requested by the current AI transition.</summary>
-    public SkreeMetareeAnimationPhase RequestedInstructionIndex { get; internal set; }
-
-    /// <summary>The animation phase whose instruction list is currently installed.</summary>
-    public SkreeMetareeAnimationPhase InstalledInstructionIndex { get; internal set; }
-
-    /// <summary>The wind-up instruction's one-shot authorization to begin diving.</summary>
-    public bool AttackReady { get; internal set; }
-
-    /// <summary>Empties the values the cartridge keeps in the enemy's common record.</summary>
-    internal void ClearWithRecord()
-    {
-        BurrowTimer = NativeCountdown.Start(0);
-        Function = null;
-        RequestedInstructionIndex = default;
-        InstalledInstructionIndex = default;
-        AttackReady = false;
-    }
+    /// <summary>The current action.</summary>
+    public SkreeAction Action { get; internal set; }
 }

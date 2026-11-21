@@ -1,77 +1,42 @@
+using SuperMetroid.AssetExtraction.Rooms;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Rooms.RoomObjects;
 namespace SuperMetroid.Verification.Bosses.Kraid;
 using SuperMetroid.Verification.Harness;
 
 /// <summary>Checks ten named Kraid room PLM visual roles and their independently editable block words.</summary>
 internal static class KraidRoomVisualSelectionVerification
 {
-    /// <summary>Checks frame identity, copied input isolation, bounds, required coverage, and rejection of physical bits.</summary>
+    /// <summary>Checks each role's published name and the cells its installed picture covers, and that no other draw is pictured (#1557).</summary>
     internal static void VerifyKraidRoomVisualSelection()
     {
         // Independent published pointer/ID/shape contract, not production enumeration.
         KraidRoomVisualSelectionDefinition[] definitions =
         [
-            new KraidRoomVisualSelectionDefinition(0x9367, "crumble-first", 1), new KraidRoomVisualSelectionDefinition(0x936d, "crumble-second", 1),
-            new KraidRoomVisualSelectionDefinition(0x9373, "crumble-third", 1), new KraidRoomVisualSelectionDefinition(0x9379, "ceiling-background-one", 1),
-            new KraidRoomVisualSelectionDefinition(0x937f, "ceiling-background-two", 1), new KraidRoomVisualSelectionDefinition(0x9385, "ceiling-background-three", 1),
-            new KraidRoomVisualSelectionDefinition(0x9391, "spike-first", 1), new KraidRoomVisualSelectionDefinition(0x9397, "spike-second", 1),
+            new KraidRoomVisualSelectionDefinition(0x9367, "crumble-rock", 1), new KraidRoomVisualSelectionDefinition(0x936d, "crumble-pieces", 1),
+            new KraidRoomVisualSelectionDefinition(0x9373, "crumble-dust", 1), new KraidRoomVisualSelectionDefinition(0x9379, "ceiling-background-left-edge", 1),
+            new KraidRoomVisualSelectionDefinition(0x937f, "ceiling-background-odd-column", 1), new KraidRoomVisualSelectionDefinition(0x9385, "ceiling-background-even-column", 1),
+            new KraidRoomVisualSelectionDefinition(0x9391, "spike-background-left-column", 1), new KraidRoomVisualSelectionDefinition(0x9397, "spike-background-right-column", 1),
             new KraidRoomVisualSelectionDefinition(0x939d, "clear-ceiling", 15), new KraidRoomVisualSelectionDefinition(0x93bf, "clear-spikes", 22),
         ];
-        var expected = new Dictionary<ushort, ushort[]>();
-        var entries = new List<RoomPlmVisualEntry>();
-        for (int frame = 0; frame < definitions.Length; frame++)
-        {
-            var definition = definitions[frame];
-            ushort[] words = Enumerable.Range(0, definition.Count)
-                .Select(block => (ushort)(0x100 + 32 * frame + block)).ToArray();
-            expected.Add(definition.Pointer, words);
-            entries.Add(new(definition.Id, words.ToArray()));
-        }
-        var catalog = new RoomPlmKraidVisualCatalog(entries.AsEnumerable().Reverse());
-        string expectedHash = SelectedPresentationHash.FromWordFrames(nameof(RoomPlmKraidVisualCatalog), expected);
-        AssertEqual(expectedHash, catalog.ContentIdentity, "Kraid visual selection preserves sorted legacy identity");
-        AssertEqual(expectedHash, new RoomPlmKraidVisualCatalog(entries).ContentIdentity,
-            "Kraid visual selection ignores input ordering");
-        foreach (RoomPlmVisualEntry entry in entries)
-            Array.Fill(entry.Blocks, (ushort)0);
+        InstalledRoomObjectPictures stock = RoomObjectPicturesStock.Kraid;
         foreach (var definition in definitions)
         {
+            RoomObjectDraw draw = KraidRoomDrawsAt.Draw(definition.Pointer);
+            AssertEqual(definition.Id, RoomObjectKraidVisualFiles.Family.Ids[draw], "Kraid visual role's published name");
+            RoomObjectFrameImage image = stock.Image(draw);
+            AssertEqual(definition.Count, image.Cells.Count, "Kraid visual role covers its blocks");
             for (int block = 0; block < definition.Count; block++)
-                AssertEqual(expected[definition.Pointer][block], catalog.GetWord(definition.Pointer, 0, block),
-                    "Kraid named frame preserves every independently supplied block and defensive copy");
-            foreach (int block in new[] { int.MinValue, -1, definition.Count, int.MaxValue })
-                AssertThrows<ArgumentOutOfRangeException>(() => catalog.GetWord(definition.Pointer, 0, block),
-                    "Kraid visual block bounds");
-            foreach (int run in new[] { int.MinValue, -1, 1, int.MaxValue })
-                AssertThrows<ArgumentOutOfRangeException>(() => catalog.GetWord(definition.Pointer, run, 0),
-                    "Kraid visual run bounds");
+                AssertTrue(image.Cells.ContainsKey(new Offset16<RoomBlocks>(block, 0)), "Kraid visual role covers each block of its row");
         }
-        AssertEqual(expectedHash, catalog.ContentIdentity, "Kraid copied frames preserve identity after input mutation");
         for (int pointer = 0x9365; pointer <= 0x93ef; pointer++)
-            if (!expected.ContainsKey((ushort)pointer))
-                AssertThrows<InvalidDataException>(() => catalog.GetWord((ushort)pointer, 0, 0),
+            if (definitions.All(definition => definition.Pointer != pointer))
+                AssertThrows<InvalidDataException>(() => stock.Image(KraidRoomDrawsAt.Draw((ushort)pointer)),
                     "Kraid visual selector rejects holes and neighboring draws");
         foreach (ushort pointer in new ushort[] { 0, ushort.MaxValue })
-            AssertThrows<InvalidDataException>(() => catalog.GetWord(pointer, 0, 0),
+            AssertThrows<InvalidDataException>(() => stock.Image(KraidRoomDrawsAt.Draw(pointer)),
                 "Kraid visual selector rejects distant pointers");
-        for (int index = 0; index < entries.Count; index++)
-        {
-            AssertThrows<InvalidDataException>(
-                () => new RoomPlmKraidVisualCatalog(entries.Where((_, ordinal) => ordinal != index)),
-                "Kraid visual selection rejects each missing role");
-            AssertThrows<InvalidDataException>(
-                () => new RoomPlmKraidVisualCatalog(entries.Append(entries[index])),
-                "Kraid visual selection rejects each duplicate role");
-        }
-        AssertThrows<InvalidDataException>(() => new RoomPlmKraidVisualCatalog(
-            entries.Append(new("unknown", [0]))), "Kraid visual selection rejects unknown ID");
-        AssertThrows<InvalidDataException>(() => new RoomPlmKraidVisualCatalog(
-            entries.Skip(1).Append(new("crumble-first", []))), "Kraid visual selection rejects empty frame");
-        AssertThrows<InvalidDataException>(() => new RoomPlmKraidVisualCatalog(
-            entries.Skip(1).Append(new("crumble-first", [0xf000]))), "Kraid visual selection rejects physical bits");
-        Console.WriteLine("Kraid room visual selection: ten roles, all 45 blocks, legacy identity, copied data and validation pass.");
+        Console.WriteLine("Kraid room visual selection: ten roles, their cells and the pointer bounds pass.");
     }
 
     /// <summary>Runs the Kraid room visual selection checks.</summary>

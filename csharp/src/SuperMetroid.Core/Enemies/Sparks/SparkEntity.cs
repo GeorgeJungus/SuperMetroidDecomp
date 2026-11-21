@@ -1,31 +1,43 @@
 namespace SuperMetroid.Core.Enemies.Sparks;
 
-/// <summary>One Spark occupant: its own AI handlers, with the shared reactions.</summary>
+/// <summary>One Spark occupant: its own AI, with the shared reactions.</summary>
 /// <param name="species">The Spark species owner.</param>
-/// <param name="slot">The slot the enemy occupies.</param>
+/// <param name="occupant">The occupant the entity is created for, which carries its identity.</param>
+/// <param name="place">The place the enemy occupies.</param>
 /// <param name="common">The shared participation.</param>
-internal sealed class SparkEntity(SparkBehavior species, RoomEnemySlot slot, EnemyCommonParticipation common)
-    : CommonParticipationEnemyEntity(slot, common), IEnemyInitialization, IEnemyMainAi, IEnemyTypedAnimation, IEnemyPrivateShotCallback
+/// <param name="settings">What the enemy's population entry tells its species.</param>
+internal sealed class SparkEntity(SparkBehavior species, RoomEnemyOccupant occupant, RoomEnemyPlace place, EnemyCommonParticipation common, SparkSpawnSettings settings)
+    : CommonParticipationEnemyEntity(occupant, place, common), IEnemyAi, IEnemyTypedAnimation, IEnemyPrivateShotReaction
 {
-    /// <inheritdoc/>
-    public EnemyInitializationAiHandler? FindInitialization() => species.InitializeSpark;
+    /// <summary>What the enemy's population entry tells its species, which its factory checked as it built the enemy.</summary>
+    internal SparkSpawnSettings Settings { get; } = settings;
+
+    /// <summary>The enemy's state, which its setup builds as the enemy is built (#2554).</summary>
+    internal SparkEnemyState State { get; } = SparkBehavior.InitializeSpark(settings, place);
 
     /// <inheritdoc/>
-    public EnemyMainAiHandler? FindMain() => species.RunSparkMainAi;
+    public void RunMainAi(IEnemyAiFrame frame) => species.RunSparkMainAi(Occupant, Settings, Place, State);
 
     /// <inheritdoc/>
-    public Action<RoomEnemySlot, EnemyInstructionContext>? FindTypedAnimation() => SparkBehavior.AdvanceSparkTypedAnimation;
+    public void AdvanceTypedAnimation(EnemyAnimationCueContext context) => SparkBehavior.AdvanceSparkTypedAnimation(Place, State);
 
-    /// <summary>The pass-through shot reaction, ahead of the shared ones (only other species' precede it there).</summary>
-    public override EnemyShotReaction? FindShot() =>
-        SparkBehavior.PassThroughShot.Matches(Slot) ? SparkBehavior.PassThroughShot : base.FindShot();
+    /// <summary>The pass-through shot reaction where the Spark's definition leaves shots to it, or the shared one.</summary>
+    public override EnemyShotReaction ShotReaction => Occupant.Definition.Shot == SparkReactions.Shot ? SparkBehavior.PassThroughShot : base.ShotReaction;
 
-    /// <summary>The bomb pass-through after the no-op check, ahead of the shared ones.</summary>
-    public override Action<EnemyBombContext>? FindBombSpecialAfterNoOp(EnemyBombContext context) =>
-        context.SelectedShotAi == EnemyInteractionCallback.SparkShot ? ProjectilePassThrough.Bomb : base.FindBombSpecialAfterNoOp(context);
+    /// <summary>
+    /// Passes a bomb that selects the Spark's own shot reaction through it in place of common bomb damage, once the
+    /// ignoring check has passed.
+    /// </summary>
+    /// <param name="context">The bomb contact.</param>
+    public override bool TryReplaceCommonBombDamage(EnemyBombContext context)
+    {
+        if (context.SelectedShot != SparkReactions.Shot)
+            return base.TryReplaceCommonBombDamage(context);
+        ProjectilePassThrough.Bomb(context);
+        return true;
+    }
 
-    /// <summary>The Spark's own shot callback, which normal bombs dispatch like the common one.</summary>
-    /// <param name="callback">The named callback the selected pointer decodes to, or null.</param>
-    public bool OwnsPrivateShotCallback(EnemyInteractionCallback? callback) =>
-        callback == EnemyInteractionCallback.SparkShot;
+    /// <summary>The Spark's own shot reaction, which a normal bomb triggers as it does the common one.</summary>
+    /// <param name="reaction">The reaction the radius path or a hitbox selects: the species' own where its definition names it.</param>
+    public bool OwnsPrivateShotReaction(EnemyReaction reaction) => reaction == SparkReactions.Shot;
 }

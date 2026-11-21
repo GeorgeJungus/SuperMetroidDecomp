@@ -1,5 +1,4 @@
-﻿using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Crawlers.Artwork;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Fx;
 using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
@@ -9,16 +8,37 @@ using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Enemies.Crawlers;
 
-/// <summary>The Crawlers species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>The Crawlers species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
 internal sealed class CrawlersBehavior : IEnemySpecies, IEnemyEntityFactory
 {
-    /// <inheritdoc/>
-    public IReadOnlyList<EnemyDefinitionId> Definitions { get; } =
-    [.. CrawlersPartDefinitions.Parts.Keys];
+    /// <summary>
+    /// A crawler set up in its animation family that crawls by the shared crawl: Sciser, Zero and Viola each in their own,
+    /// Zeela, Sova and both Zoomers in the shared family; or an orange Zoomer (#2146).
+    /// </summary>
+    /// <param name="registrar">The room's registry being composed.</param>
+    public void OfferCreations(EnemySpeciesRegistrar registrar)
+    {
+        Ensure.NotNull(registrar).Spawns<CrawlerSpawnSettings>([EnemyDefinitionId.Sciser], (occupant, settings, place, common) =>
+            EnemyOccupant.Running(new SurfaceCrawlerEntity(this, occupant, place, common, CrawlerAnimationFamily.Sciser, settings)));
+        registrar.Spawns<CrawlerSpawnSettings>([EnemyDefinitionId.Zero], (occupant, settings, place, common) =>
+            EnemyOccupant.Running(new SurfaceCrawlerEntity(this, occupant, place, common, CrawlerAnimationFamily.Zero, settings)));
+        registrar.Spawns<ViolaSpawnSettings>([EnemyDefinitionId.Viola], (occupant, settings, place, common) =>
+            EnemyOccupant.Running(new SurfaceCrawlerEntity(this, occupant, place, common, CrawlerAnimationFamily.Viola, OnBlockSide(settings))));
+        registrar.Spawns<CrawlerSpawnSettings>(
+            [EnemyDefinitionId.Zeela, EnemyDefinitionId.Sova, EnemyDefinitionId.Zoomer, EnemyDefinitionId.ArmoredZoomer],
+            (occupant, settings, place, common) =>
+                EnemyOccupant.Running(new SurfaceCrawlerEntity(this, occupant, place, common, CrawlerAnimationFamily.Shared, settings)));
+        registrar.Spawns<OrangeZoomerSpawnSettings>([EnemyDefinitionId.OrangeZoomer], (occupant, settings, place, common) =>
+            EnemyOccupant.Running(new OrangeZoomerEntity(this, occupant, place, common, settings)));
+    }
 
-    /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new CrawlerEntity(this, slot, common);
+    /// <summary>
+    /// A Viola's settings as a crawler's: it starts crawling along the side of the block it is placed against, at its
+    /// placement's speed or the default one.
+    /// </summary>
+    private static CrawlerSpawnSettings OnBlockSide(ViolaSpawnSettings viola) =>
+        new(Ensure.NotNull(viola).BlockSide, viola.BlockSide, viola.CrawlSpeed);
 
     /// <summary>Performs wall, floor, and slope probes for attached crawlers and falling Zoomers.</summary>
     private readonly EnemyTerrain _terrain;
@@ -32,521 +52,365 @@ internal sealed class CrawlersBehavior : IEnemySpecies, IEnemyEntityFactory
         _earthquake = earthquake;
     }
 
-    /// <summary>Carries out a crawler animation's cue: each surface's first step installs the movement function main AI runs.</summary>
-    private static CrawlerProgram? ApplyCrawlerCue(CrawlerEnemyState state, CrawlerCue cue)
+    /// <summary>
+    /// The crawl a crawler on its surface takes: along a side wall it crawls vertically, along a floor or ceiling
+    /// horizontally; its entity decides how, the orange Zoomer by its own pursuit.
+    /// </summary>
+    private static CrawlerAction CrawlActionOn(CrawlerEnemyState state) => state.Surface switch
     {
-        switch (cue.Kind)
-        {
-            case CrawlerCueKind.SetFunction:
-                state.Function = cue.Function;
-                return null;
-            default:
-                throw new InvalidOperationException($"Undefined {nameof(CrawlerCueKind)} {cue.Kind}.");
-        }
+        CrawlerSurfaceOrientation.OnLeftWall or CrawlerSurfaceOrientation.OnRightWall => CrawlerAction.CrawlingVertically,
+        CrawlerSurfaceOrientation.OnCeiling or CrawlerSurfaceOrientation.OnFloor => CrawlerAction.CrawlingHorizontally,
+        _ => throw new InvalidOperationException($"Undefined {nameof(CrawlerSurfaceOrientation)} {state.Surface}."),
+    };
+
+    /// <summary>Puts the crawler on <paramref name="surface"/>: it shows that surface and crawls along it.</summary>
+    private static void TakeSurface(CrawlerEnemyState state, CrawlerSurfaceOrientation surface)
+    {
+        state.Surface = surface;
+        state.Action = CrawlActionOn(state);
     }
 
     /// <summary>
-    /// Ports the species wrappers at $A3:96E3/$993B/$B66F/$E2D4/$E59C/$E669 and their
-    /// shared initializer at $A3:E67A. Each wrapper differs only by its four-list table and
-    /// the species byte offset later consumed by the shared surface-orientation tables.
+    /// Initializes a crawler of any species through the shared setup. Each species differs only by the family whose
+    /// animations it shows on each surface and switches between at corners.
     /// </summary>
-    internal static void InitializeCrawler(
-        RoomEnemySlot slot,
-        CrawlerAnimationFamily animationFamily,
-        ushort? speciesInstructionOffset = null)
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static CrawlerEnemyState InitializeCrawler(CrawlerSpawnSettings settings, RoomEnemyPlace place, CrawlerAnimationFamily animationFamily)
     {
-        var state = new CrawlerEnemyState
-        {
-            SpeedParameter = slot.Spawn.Population.Parameter1,
-            SurfaceTableOffset = speciesInstructionOffset ?? slot.Spawn.Population.Parameter2,
-        };
-        Bind(slot, state);
+        CrawlerSurfaceOrientation orientation = settings.Orientation;
+        CrawlerSurfaceOrientation blockSide = settings.BlockSide;
+        SignedEightEight? crawlSpeed = settings.CrawlSpeed;
 
-        // The population initialization parameter is an orientation index, not an
-        // instruction pointer. Masking to two bits before selector lookup is native.
-        // InitAI_Viola ($A3:B678) alone selects with the property bits instead.
-        var orientation = (CrawlerSurfaceOrientation)((animationFamily == CrawlerAnimationFamily.Viola
-            ? slot.Properties.FamilyData
-            : slot.CurrentInstruction) & 3);
-        state.Program = AnimationProgramCursor<CrawlerProgram>.Start(CrawlerAnimationDefinitions.InitialProgram(
-            animationFamily, orientation));
-        slot.Frame = EnemyFrameId.Empty;
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        state.Function = CrawlerEnemyFunction.InstructionPending;
-
-        state.Velocity = ResetCrawlerVelocitiesFromProperties(slot, state.SpeedParameter, state.Velocity);
-    }
-
-    /// <summary>Shared $A3:E67A velocity reset, also called by Yard after landing.</summary>
-    /// <param name="slot">The crawling enemy, whose property bits sign the velocity.</param>
-    /// <param name="speedParameter">The crawl speed selector: a speed-table index or the preserve-velocity selector.</param>
-    /// <param name="velocity">The velocity kept when the selector preserves it.</param>
-    /// <returns>The reset velocity: <paramref name="velocity"/> or the parameter's speed on both axes, signed by the properties.</returns>
-    internal static EightEightVector<RoomPixels> ResetCrawlerVelocitiesFromProperties(
-        RoomEnemySlot slot, int speedParameter, EightEightVector<RoomPixels> velocity)
-    {
-        if (speedParameter != CrawlerSpeedDefinitions.PreserveVelocity)
-        {
-            if (speedParameter >= CrawlerSpeedDefinitions.Count)
-            {
-                throw new InvalidDataException(
-                    $"Crawler speed parameter ${speedParameter:X4} exceeds $A3:E5F0.");
-            }
-            ushort speed = CrawlerSpeedDefinitions.ForParameter(checked((ushort)speedParameter));
-            velocity = new(new SnesSignedEightEight(speed), new SnesSignedEightEight(speed));
-        }
-
-        // The low two population-property bits encode which side of the starting block the
-        // crawler occupies. They are not independent EnemyProperties flags.
-        return (slot.Properties.FamilyData & 3) switch
-        {
-            0 => velocity.ReversedX(),
-            2 => velocity.ReversedY(),
-            _ => velocity,
-        };
-    }
-
-    /// <summary>Ports the separate orange-Zoomer initializer at $A3:E043.</summary>
-    internal static void InitializeHZoomer(RoomEnemySlot slot)
-    {
-        int speedParameter = slot.Spawn.Population.Parameter1;
-        if (speedParameter >= CrawlerSpeedDefinitions.Count)
-        {
-            throw new InvalidDataException(
-                $"HZoomer speed parameter ${speedParameter:X4} exceeds $A3:E5F0.");
-        }
-
-        var state = new CrawlerEnemyState
-        {
-            Function = CrawlerEnemyFunction.HZoomerInstructionPending,
-            SpeedParameter = speedParameter,
-            SurfaceTableOffset = slot.Spawn.Population.Parameter2,
-        };
-        Bind(slot, state);
-        var orientation = (CrawlerSurfaceOrientation)(slot.CurrentInstruction & 3);
-        state.Program = AnimationProgramCursor<CrawlerProgram>.Start(CrawlerAnimationDefinitions.InitialProgram(
-            CrawlerAnimationFamily.HZoomer, orientation));
-        slot.Frame = EnemyFrameId.Empty;
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        ushort velocity = CrawlerSpeedDefinitions.ForParameter(checked((ushort)speedParameter));
-        state.Velocity = new(new SnesSignedEightEight(velocity), new SnesSignedEightEight(velocity));
-        state.Velocity = (slot.Properties.FamilyData & 3) switch
-        {
-            0 => state.Velocity.ReversedX(),
-            2 => state.Velocity.ReversedY(),
-            _ => state.Velocity,
-        };
+        return SetUpCrawler(place, animationFamily, orientation, blockSide, crawlSpeed);
     }
 
     /// <summary>
-    /// Ports $A3:E08B-$E23B. This is not an alias of common crawler main: while attached,
-    /// orange Zoomer reverses its tangent to pursue Samus and reacts to earthquake $14/$1E.
+    /// The setup every crawler shares: it settles for its first update before it crawls on <paramref name="orientation"/>,
+    /// showing <paramref name="animationFamily"/>'s animations, its velocity the crawl speed signed for
+    /// <paramref name="blockSide"/>; one placed without a crawl speed takes the default speed on its first landing.
     /// </summary>
-    private void RunHZoomerMain(
-        RoomEnemySlot slot,
-        SamusState? samus,
-        RoomLevelData? level)
+    private static CrawlerEnemyState SetUpCrawler(RoomEnemyPlace place, CrawlerAnimationFamily animationFamily, CrawlerSurfaceOrientation orientation,
+        CrawlerSurfaceOrientation blockSide, SignedEightEight? crawlSpeed)
     {
-        if (samus is null)
-            throw new InvalidOperationException("HZoomer AI requires the active Samus actor.");
-        if (level is null)
-            throw new InvalidOperationException("HZoomer movement requires room collision data.");
-        CrawlerEnemyState state = slot.RequireSpeciesState<CrawlerEnemyState>();
-        switch (state.Function)
+        var state = new CrawlerEnemyState(CrawlerAction.Settling)
         {
-            case CrawlerEnemyFunction.HZoomerInstructionPending:
+            TakesDefaultSpeedOnLanding = crawlSpeed is null,
+            SurfaceFamily = animationFamily,
+            Surface = orientation,
+        };
+
+        state.Playback = new(CrawlerAnimations.StartingWith(CrawlerSurfaceAnimations.AnimationFor(
+            animationFamily, orientation)), AnimationPlace.StartOfAnimation);
+        place.Frame = EnemyFrameId.PointAtOrigin;
+        place.AnimationClock.StepOnNextUpdate();
+
+        state.Velocity = ResetCrawlerVelocities(blockSide, crawlSpeed, state.Velocity);
+        return state;
+    }
+
+    /// <summary>Shared crawler velocity reset, also called by Yard after landing.</summary>
+    /// <param name="blockSide">The side of its block the crawler holds, which signs the velocity.</param>
+    /// <param name="crawlSpeed">The crawl speed on both axes, or none to keep <paramref name="velocity"/>.</param>
+    /// <param name="velocity">The velocity kept when there is no crawl speed.</param>
+    /// <returns>The reset velocity: <paramref name="velocity"/> or the crawl speed on both axes, signed by the block side.</returns>
+    private static PixelVelocity<RoomPixels> ResetCrawlerVelocities(
+        CrawlerSurfaceOrientation blockSide, SignedEightEight? crawlSpeed, PixelVelocity<RoomPixels> velocity)
+    {
+        if (crawlSpeed is SignedEightEight speed)
+            velocity = new(speed, speed);
+
+        return SignedForBlockSide(blockSide, velocity);
+    }
+
+    /// <summary>A crawl velocity signed for the side of its block the crawler holds.</summary>
+    private static PixelVelocity<RoomPixels> SignedForBlockSide(
+        CrawlerSurfaceOrientation blockSide, PixelVelocity<RoomPixels> velocity) => blockSide switch
+        {
+            CrawlerSurfaceOrientation.OnLeftWall => velocity.ReversedX(),
+            CrawlerSurfaceOrientation.OnCeiling => velocity.ReversedY(),
+            CrawlerSurfaceOrientation.OnRightWall or CrawlerSurfaceOrientation.OnFloor => velocity,
+            _ => throw new InvalidOperationException($"Undefined {nameof(CrawlerSurfaceOrientation)} {blockSide}."),
+        };
+
+    /// <summary>Runs the orange Zoomer's setup, the shared one on its family's surfaces; its placement always names its speed.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static CrawlerEnemyState InitializeOrangeZoomer(OrangeZoomerSpawnSettings settings, RoomEnemyPlace place)
+    {
+        SignedEightEight crawlSpeed = settings.CrawlSpeed;
+
+        CrawlerSurfaceOrientation orientation = settings.Orientation;
+        var state = new CrawlerEnemyState(CrawlerAction.Settling)
+        {
+            SurfaceFamily = CrawlerAnimationFamily.Shared,
+            Surface = orientation,
+        };
+        state.Playback = new(CrawlerAnimations.StartingWith(CrawlerSurfaceAnimations.AnimationFor(
+            CrawlerAnimationFamily.Shared, orientation)), AnimationPlace.StartOfAnimation);
+        place.Frame = EnemyFrameId.PointAtOrigin;
+        place.AnimationClock.StepOnNextUpdate();
+        state.Velocity = SignedForBlockSide(settings.BlockSide, new PixelVelocity<RoomPixels>(crawlSpeed, crawlSpeed));
+        return state;
+    }
+
+    /// <summary>
+    /// Runs the orange Zoomer, which crawls as the other crawlers do except that, while attached, it reverses its
+    /// tangent to pursue Samus and falls off during a Super Missile wall-impact earthquake.
+    /// </summary>
+    private void RunOrangeZoomerMain(
+        RoomEnemyPlace place, CrawlerEnemyState state,
+        SamusState samus,
+        RoomLevelData level)
+    {
+        switch (state.Action)
+        {
+            case CrawlerAction.Settling:
+                state.Action = CrawlActionOn(state);
                 return;
-            case CrawlerEnemyFunction.HZoomerCrawlingVertically:
-                RunHZoomerVertical(slot, state, samus, level);
+            case CrawlerAction.CrawlingVertically:
+                RunCrawlerVertical(place, state, level, samus);
                 return;
-            case CrawlerEnemyFunction.HZoomerCrawlingHorizontally:
-                RunHZoomerHorizontal(slot, state, samus, level);
+            case CrawlerAction.CrawlingHorizontally:
+                RunCrawlerHorizontal(place, state, level, samus);
                 return;
-            case CrawlerEnemyFunction.Falling:
-                RunCrawlerFalling(slot, state, level);
+            case CrawlerAction.Falling:
+                RunCrawlerFalling(place, state, level);
                 return;
-            case CrawlerEnemyFunction.InstructionPending:
-            case CrawlerEnemyFunction.CrawlingVertically:
-            case CrawlerEnemyFunction.CrawlingHorizontally:
             default:
                 throw new InvalidDataException(
-                    $"HZoomer function {state.Function?.ToString() ?? "none"} is not translated.");
+                    $"OrangeZoomer has no behaviour for action {state.Action}.");
         }
     }
 
-    /// <summary>Tracks Samus while attached to a wall, reversing its vertical tangent or falling after lost contact.</summary>
-    private void RunHZoomerVertical(
-        RoomEnemySlot slot,
-        CrawlerEnemyState state,
-        SamusState samus,
-        RoomLevelData level)
-    {
-        TriggerCrawlerEarthquakeFall(state);
-        int wallProbe = Shift8AddMagnitude(state.Velocity.X.RawValue, 1);
-        if (_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, slot, wallProbe))
-        {
-            state.ConsecutiveTurnCounter = 0;
-            EnemyTerrain.AlignEnemyYWithNonSquareSlope(level, slot);
-            int tangent = SnesSixteenSixteen.FromEightEight(state.Velocity.Y.SignedRawValue);
-            if (_terrain.MoveEnemyVertically(level, slot, tangent))
-            {
-                state.Velocity = state.Velocity.ReversedX();
-                SetHZoomerVerticalInstruction(slot, state);
-                return;
-            }
-
-            bool samusBelow = unchecked((short)(samus.Position.Y.Whole - slot.Position.Y.Whole)) >= 0;
-            bool movingDown = state.Velocity.Y.SignedRawValue >= 0;
-            if (samusBelow != movingDown)
-                state.Velocity = state.Velocity.ReversedY();
-            return;
-        }
-
-        state.ConsecutiveTurnCounter = unchecked((ushort)(state.ConsecutiveTurnCounter + 1));
-        if (unchecked((short)(state.ConsecutiveTurnCounter - 4)) >= 0)
-        {
-            BeginCrawlerFall(state);
-            return;
-        }
-        state.Velocity = state.Velocity.ReversedY();
-        SetHZoomerVerticalInstruction(slot, state);
-    }
-
-    /// <summary>Tracks Samus along a floor or ceiling, accounting for slopes and repeated loss of surface contact.</summary>
-    private void RunHZoomerHorizontal(
-        RoomEnemySlot slot,
-        CrawlerEnemyState state,
-        SamusState samus,
-        RoomLevelData level)
-    {
-        TriggerCrawlerEarthquakeFall(state);
-        int surfaceProbe = Shift8AddMagnitude(state.Velocity.Y.RawValue, 1);
-        if (_terrain.MoveEnemyVertically(level, slot, surfaceProbe))
-        {
-            state.ConsecutiveTurnCounter = 0;
-            int tangent = GetCrawlerSlopeAdjustedHorizontalDisplacement(slot, state, level);
-            if (_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, slot, tangent))
-            {
-                state.Velocity = state.Velocity.ReversedY();
-                SetHZoomerHorizontalInstruction(slot, state);
-                return;
-            }
-
-            EnemyTerrain.AlignEnemyYWithNonSquareSlope(level, slot);
-            bool samusRight = unchecked((short)(samus.Position.X.Whole - slot.Position.X.Whole)) >= 0;
-            bool movingRight = state.Velocity.X.SignedRawValue >= 0;
-            if (samusRight != movingRight)
-                state.Velocity = state.Velocity.ReversedX();
-            return;
-        }
-
-        state.ConsecutiveTurnCounter = unchecked((ushort)(state.ConsecutiveTurnCounter + 1));
-        if (unchecked((short)(state.ConsecutiveTurnCounter - 4)) >= 0)
-        {
-            BeginCrawlerFall(state);
-            return;
-        }
-        state.Velocity = state.Velocity.ReversedX();
-        SetHZoomerHorizontalInstruction(slot, state);
-    }
-
-    /// <summary>Changes an attached orange Zoomer to falling during the native Super Missile earthquake.</summary>
+    /// <summary>Changes an attached orange Zoomer to falling during the Super Missile earthquake.</summary>
     private void TriggerCrawlerEarthquakeFall(CrawlerEnemyState state)
     {
-        if (_earthquake.EarthquakeTimer.RawValue == SamusProjectileRomData.NonBeam.SuperMissileEarthquakeDuration &&
-            _earthquake.EarthquakeType == SamusProjectileRomData.NonBeam.SuperMissileEarthquakeType)
+        if (_earthquake.IsShakingWith(SuperMissileDefinitions.WallImpactEarthquake, SuperMissileDefinitions.EarthquakeDuration))
             BeginCrawlerFall(state);
     }
 
-    /// <summary>Selects orange Zoomer's wall-climbing animation from its vertical velocity sign.</summary>
-    private static void SetHZoomerVerticalInstruction(
-        RoomEnemySlot slot,
-        CrawlerEnemyState state) =>
-        SetHZoomerProgram(
-            slot,
-            state,
-            state.Velocity.Y.SignedRawValue < 0
-                ? CrawlerAnimationDefinitions.InitialProgram(
-                    CrawlerAnimationFamily.HZoomer, CrawlerSurfaceOrientation.UpsideDown)
-                : CrawlerAnimationDefinitions.InitialProgram(
-                    CrawlerAnimationFamily.HZoomer, CrawlerSurfaceOrientation.UpsideUp));
-
-    /// <summary>Selects orange Zoomer's floor or ceiling animation from its horizontal velocity sign.</summary>
-    private static void SetHZoomerHorizontalInstruction(
-        RoomEnemySlot slot,
-        CrawlerEnemyState state) =>
-        SetHZoomerProgram(
-            slot,
-            state,
-            state.Velocity.X.SignedRawValue < 0
-                ? CrawlerAnimationDefinitions.InitialProgram(
-                    CrawlerAnimationFamily.HZoomer, CrawlerSurfaceOrientation.UpsideRight)
-                : CrawlerAnimationDefinitions.InitialProgram(
-                    CrawlerAnimationFamily.HZoomer, CrawlerSurfaceOrientation.UpsideLeft));
-
-    /// <summary>Starts the chosen orange-Zoomer animation with fresh instruction and loop timers.</summary>
-    private static void SetHZoomerProgram(
-        RoomEnemySlot slot,
-        CrawlerEnemyState state,
-        CrawlerProgram program)
+    /// <summary>Runs shared crawler main AI.</summary>
+    private void RunCrawlerMain(RoomEnemyPlace place, CrawlerEnemyState state, RoomLevelData level)
     {
-        state.Program = AnimationProgramCursor<CrawlerProgram>.Start(program);
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-    }
-
-    /// <summary>Ports shared crawler main AI at $A3:E6C2.</summary>
-    private void RunCrawlerMain(RoomEnemySlot slot, RoomLevelData? level)
-    {
-        if (level is null)
-            throw new InvalidOperationException("Crawler movement requires active room collision data.");
-        CrawlerEnemyState state = slot.RequireSpeciesState<CrawlerEnemyState>();
-        switch (state.Function)
+        switch (state.Action)
         {
-            case CrawlerEnemyFunction.InstructionPending:
+            case CrawlerAction.Settling:
+                state.Action = CrawlActionOn(state);
                 return;
-            case CrawlerEnemyFunction.CrawlingVertically:
-                RunCrawlerVertical(slot, state, level);
+            case CrawlerAction.CrawlingVertically:
+                RunCrawlerVertical(place, state, level, pursued: null);
                 return;
-            case CrawlerEnemyFunction.Falling:
-                RunCrawlerFalling(slot, state, level);
+            case CrawlerAction.Falling:
+                RunCrawlerFalling(place, state, level);
                 return;
-            case CrawlerEnemyFunction.CrawlingHorizontally:
-                RunCrawlerHorizontal(slot, state, level);
+            case CrawlerAction.CrawlingHorizontally:
+                RunCrawlerHorizontal(place, state, level, pursued: null);
                 return;
-            case CrawlerEnemyFunction.HZoomerInstructionPending:
-            case CrawlerEnemyFunction.HZoomerCrawlingVertically:
-            case CrawlerEnemyFunction.HZoomerCrawlingHorizontally:
             default:
                 throw new InvalidDataException(
-                    $"Crawler function {state.Function?.ToString() ?? "none"} is not translated.");
+                    $"Crawler has no behaviour for action {state.Action}.");
         }
     }
 
-    /// <summary>Ports $A3:E6C8: move while attached to a vertical wall.</summary>
+    /// <summary>
+    /// Moves while attached to a vertical wall; an orange Zoomer, which pursues <paramref name="pursued"/>, turns along the
+    /// wall towards her after each move that reaches no corner. Other crawlers pursue no one.
+    /// </summary>
     private void RunCrawlerVertical(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         CrawlerEnemyState state,
-        RoomLevelData level)
+        RoomLevelData level,
+        SamusState? pursued)
     {
-        // Native sets the next function but still executes this attached movement
-        // call. Falling displacement begins on the following AI frame.
+        // Sets the next action but still moves along the wall in this update; the fall begins on the next.
         TriggerCrawlerEarthquakeFall(state);
-        int wallProbe = Shift8AddMagnitude(state.Velocity.X.RawValue, 1);
-        if (_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, slot, wallProbe))
+        SignedSixteenSixteen wallProbe = WithProbeMargin(state.Velocity.X, CrawlerMotionDefinitions.ProbeMargin);
+        if (_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, place, wallProbe))
         {
-            state.ConsecutiveTurnCounter = 0;
-            EnemyTerrain.AlignEnemyYWithNonSquareSlope(level, slot);
-            int tangent = SnesSixteenSixteen.FromEightEight(state.Velocity.Y.SignedRawValue);
-            if (!_terrain.MoveEnemyVertically(level, slot, tangent))
+            state.ConsecutiveMissedProbes = 0;
+            EnemyTerrain.AlignEnemyYWithNonSquareSlope(level, place);
+            SignedSixteenSixteen tangent = state.Velocity.Y.ToSixteenSixteenDelta();
+            if (_terrain.MoveEnemyVertically(level, place, tangent))
+            {
+                // Inside corner: the wall normal changes from X to Y.
+                state.Velocity = state.Velocity.ReversedX();
+                SetCrawlerVerticalSurfaceAnimation(place, state);
                 return;
+            }
 
-            // Inside corner: the wall normal changes from X to Y.
-            state.Velocity = state.Velocity.ReversedX();
-            SetCrawlerVerticalSurfaceInstruction(slot, state);
+            if (pursued is { } samus && samus.Position.Y.Whole >= place.Position.Y.Whole == state.Velocity.Y.IsNegative)
+                state.Velocity = state.Velocity.ReversedY();
             return;
         }
 
-        state.ConsecutiveTurnCounter = unchecked((ushort)(state.ConsecutiveTurnCounter + 1));
-        if ((short)(state.ConsecutiveTurnCounter - 4) >= 0)
+        if (state.MissedSurfaceTooOften())
         {
             BeginCrawlerFall(state);
             return;
         }
 
-        // Outside corner: reverse the tangent for up to three frames while the instruction
-        // list rotates the actor around the exposed block edge.
+        // Outside corner: reverse the tangent for up to its missed probes while the
+        // animation rotates the actor around the exposed block edge.
         state.Velocity = state.Velocity.ReversedY();
-        SetCrawlerVerticalSurfaceInstruction(slot, state);
+        SetCrawlerVerticalSurfaceAnimation(place, state);
     }
 
-    /// <summary>Ports $A3:E7F2: move while attached to a floor or ceiling.</summary>
+    /// <summary>
+    /// Moves while attached to a floor or ceiling, accounting for slopes and repeated loss of surface contact; an orange
+    /// Zoomer, which pursues <paramref name="pursued"/>, turns along the surface towards her after each move that reaches no
+    /// corner. Other crawlers pursue no one.
+    /// </summary>
     private void RunCrawlerHorizontal(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         CrawlerEnemyState state,
-        RoomLevelData level)
+        RoomLevelData level,
+        SamusState? pursued)
     {
         TriggerCrawlerEarthquakeFall(state);
-        int surfaceProbe = Shift8AddMagnitude(state.Velocity.Y.RawValue, 1);
-        if (_terrain.MoveEnemyVertically(level, slot, surfaceProbe))
+        SignedSixteenSixteen surfaceProbe = WithProbeMargin(state.Velocity.Y, CrawlerMotionDefinitions.ProbeMargin);
+        if (_terrain.MoveEnemyVertically(level, place, surfaceProbe))
         {
-            state.ConsecutiveTurnCounter = 0;
-            int tangent = GetCrawlerSlopeAdjustedHorizontalDisplacement(slot, state, level);
-            if (_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, slot, tangent))
+            state.ConsecutiveMissedProbes = 0;
+            SignedSixteenSixteen tangent = GetCrawlerSlopeAdjustedHorizontalDisplacement(place, state, level);
+            if (_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, place, tangent))
             {
                 // Inside corner: the surface normal changes from Y to X.
                 state.Velocity = state.Velocity.ReversedY();
-                SetCrawlerHorizontalSurfaceInstruction(slot, state);
+                SetCrawlerHorizontalSurfaceAnimation(place, state);
             }
             else
             {
-                EnemyTerrain.AlignEnemyYWithNonSquareSlope(level, slot);
+                EnemyTerrain.AlignEnemyYWithNonSquareSlope(level, place);
+                if (pursued is { } samus && samus.Position.X.Whole >= place.Position.X.Whole == state.Velocity.X.IsNegative)
+                    state.Velocity = state.Velocity.ReversedX();
             }
             return;
         }
 
-        state.ConsecutiveTurnCounter = unchecked((ushort)(state.ConsecutiveTurnCounter + 1));
-        if ((short)(state.ConsecutiveTurnCounter - 4) >= 0)
+        if (state.MissedSurfaceTooOften())
         {
             BeginCrawlerFall(state);
             return;
         }
 
         state.Velocity = state.Velocity.ReversedX();
-        SetCrawlerHorizontalSurfaceInstruction(slot, state);
+        SetCrawlerHorizontalSurfaceAnimation(place, state);
     }
 
-    /// <summary>Ports the earthquake/outside-corner falling owner at $A3:E785.</summary>
+    /// <summary>Runs the earthquake/outside-corner falling owner.</summary>
     private void RunCrawlerFalling(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         CrawlerEnemyState state,
         RoomLevelData level)
     {
-        int displacement = state.FallingYVelocity.RawValue;
-        if (_terrain.MoveEnemyVertically(level, slot, displacement))
+        SignedSixteenSixteen displacement = state.FallingYVelocity;
+        if (_terrain.MoveEnemyVertically(level, place, displacement))
         {
-            // Parameter $FF is the native "choose default speed after first landing" path.
-            if (state.SpeedParameter == 255)
+            // A crawler placed without a crawl speed takes the default speed after its first landing.
+            if (state.TakesDefaultSpeedOnLanding)
             {
-                state.Velocity = new EightEightVector<RoomPixels>(128, 128);
+                state.Velocity = CrawlerMotionDefinitions.DefaultCrawlSpeed;
             }
-            state.FallingYVelocity = SnesSignedSixteenSixteen.Zero;
-            state.ConsecutiveTurnCounter = 0;
-            state.Function = state.NonFallingFunction;
+            state.FallingYVelocity = SignedSixteenSixteen.Zero;
+            state.ConsecutiveMissedProbes = 0;
+            state.Action = state.NonFallingAction;
             return;
         }
 
         state.ApplyFallingGravity();
-
-        // The native routine contains this zero-velocity escape even though ordinary falls
-        // immediately gain gravity. Retain it for ROM-modified parameter/state combinations.
-        if (state.FallingYVelocity == SnesSignedSixteenSixteen.Zero)
-            state.Function = CrawlerEnemyFunction.CrawlingVertically;
     }
 
-    /// <summary>Remembers the attached surface function before entering gravity-controlled falling.</summary>
+    /// <summary>Remembers the attached surface action before entering gravity-controlled falling.</summary>
     private static void BeginCrawlerFall(CrawlerEnemyState state)
     {
-        state.NonFallingFunction = state.Function;
-        state.Function = CrawlerEnemyFunction.Falling;
+        state.NonFallingAction = state.Action;
+        state.Action = CrawlerAction.Falling;
     }
 
-    /// <summary>Chooses a shared crawler's wall animation from its vertical tangent direction.</summary>
-    internal static void SetCrawlerVerticalSurfaceInstruction(
-        RoomEnemySlot slot,
+    /// <summary>Turns a crawler off a wall onto the floor or ceiling its vertical tangent leads to.</summary>
+    private static void SetCrawlerVerticalSurfaceAnimation(
+        RoomEnemyPlace place,
         CrawlerEnemyState state)
     {
-        CrawlerSurfaceOrientation orientation = state.Velocity.Y.SignedRawValue < 0
-            ? CrawlerSurfaceOrientation.UpsideDown
-            : CrawlerSurfaceOrientation.UpsideUp;
-        SetCrawlerProgramFromTable(slot, state, orientation);
+        CrawlerSurfaceOrientation orientation = state.Velocity.Y.IsNegative
+            ? CrawlerSurfaceOrientation.OnCeiling
+            : CrawlerSurfaceOrientation.OnFloor;
+        PutCrawlerOnSurface(place, state, orientation);
     }
 
-    /// <summary>Chooses a shared crawler's floor or ceiling animation from its horizontal tangent direction.</summary>
-    internal static void SetCrawlerHorizontalSurfaceInstruction(
-        RoomEnemySlot slot,
+    /// <summary>Turns a crawler off a floor or ceiling onto the wall its horizontal tangent leads to.</summary>
+    private static void SetCrawlerHorizontalSurfaceAnimation(
+        RoomEnemyPlace place,
         CrawlerEnemyState state)
     {
-        CrawlerSurfaceOrientation orientation = state.Velocity.X.SignedRawValue < 0
-            ? CrawlerSurfaceOrientation.UpsideRight
-            : CrawlerSurfaceOrientation.UpsideLeft;
-        SetCrawlerProgramFromTable(slot, state, orientation);
+        CrawlerSurfaceOrientation orientation = state.Velocity.X.IsNegative
+            ? CrawlerSurfaceOrientation.OnLeftWall
+            : CrawlerSurfaceOrientation.OnRightWall;
+        PutCrawlerOnSurface(place, state, orientation);
     }
 
-    /// <summary>Indexes the species-specific six-word surface table and resets animation timers.</summary>
-    private static void SetCrawlerProgramFromTable(
-        RoomEnemySlot slot,
+    /// <summary>
+    /// Puts the crawler on <paramref name="orientation"/>: it starts its family's animation for that surface with a fresh
+    /// frame timer and crawls along it.
+    /// </summary>
+    private static void PutCrawlerOnSurface(
+        RoomEnemyPlace place,
         CrawlerEnemyState state,
         CrawlerSurfaceOrientation orientation)
     {
-        // The offset is already a byte offset into six-word species tables. Retail
-        // Zoomers use zero; preserving byte addressing is required for the shared families.
-        if ((state.SurfaceTableOffset & 1) != 0 || state.SurfaceTableOffset > 10)
-        {
-            throw new InvalidDataException(
-                $"Crawler instruction-table offset ${state.SurfaceTableOffset:X4} is invalid.");
-        }
-        state.Program = AnimationProgramCursor<CrawlerProgram>.Start(CrawlerAnimationDefinitions.SurfaceProgram(
-            checked((ushort)state.SurfaceTableOffset), orientation));
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
+        state.Playback = EnemyAnimationPlayback.Start(place, CrawlerAnimations.StartingWith(CrawlerSurfaceAnimations.AnimationFor(
+            state.SurfaceFamily, orientation)));
+        TakeSurface(state, orientation);
     }
 
     /// <summary>Converts the current crawler velocity to a horizontal move adjusted for the supporting slope.</summary>
-    private static int GetCrawlerSlopeAdjustedHorizontalDisplacement(
-        RoomEnemySlot slot,
+    private static SignedSixteenSixteen GetCrawlerSlopeAdjustedHorizontalDisplacement(
+        RoomEnemyPlace place,
         CrawlerEnemyState state,
         RoomLevelData level) =>
-        GetSurfaceSlopeAdjustedHorizontalDisplacement(slot, state.Velocity, level);
+        GetSurfaceSlopeAdjustedHorizontalDisplacement(place, state.Velocity, level);
 
     /// <summary>
-    /// Shared geometry from <c>MoveEnemyRightBy_14_12_ProcessSlopes</c>. Both the common
-    /// crawlers and Yard multiply their tangent by the cartridge's non-square-slope factor.
+    /// The crawl's horizontal step along the slope it stands on, which the common crawlers and Yard share.
     /// </summary>
-    internal static int GetSurfaceSlopeAdjustedHorizontalDisplacement(
-        RoomEnemySlot slot,
-        EightEightVector<RoomPixels> velocity,
+    internal static SignedSixteenSixteen GetSurfaceSlopeAdjustedHorizontalDisplacement(
+        RoomEnemyPlace place,
+        PixelVelocity<RoomPixels> velocity,
         RoomLevelData level)
     {
-        ushort surfaceY = velocity.Y.SignedRawValue < 0
-            ? unchecked((ushort)(slot.Position.Y.Whole - slot.Radius.Y))
-            : unchecked((ushort)(slot.Position.Y.Whole + slot.Radius.Y - 1));
-        int blockX = slot.Position.X.Whole >> 4;
-        int blockY = surfaceY >> 4;
-        if ((uint)blockX < level.Size.X &&
-            (uint)blockY < level.Size.Y)
+        int surfaceY = velocity.Y.IsNegative
+            ? place.Position.Y.Whole - place.Radius.Y
+            : place.Position.Y.Whole + place.Radius.Y - 1;
+        Position16<RoomBlocks> surface = new Position16<RoomPixels>(place.Position.X.Whole, surfaceY).ToRoomBlock();
+        if (level.Size.Contains(surface))
         {
-            RoomCollisionBlock block = level.GetCollisionBlock(new(unchecked((ushort)blockX), unchecked((ushort)blockY)));
-            int slopeShape = block.Bts.SlopeShape;
-            if (block.CollisionType == RoomCollisionType.Slope && slopeShape >= 5)
+            RoomCollisionBlock block = level.GetCollisionBlock(surface);
+            SlopeShape slopeShape = block.Behavior.Slope.Shape;
+            if (block.CollisionType == RoomCollisionType.Slope && !slopeShape.IsSquare)
             {
-                return CrawlerSlopeDefinitions.Scale(velocity.X.RawValue, slopeShape);
+                return CrawlerSlopes.Scale(velocity.X, slopeShape);
             }
         }
-        return SnesSixteenSixteen.FromEightEight(velocity.X.SignedRawValue);
+        return velocity.X.ToSixteenSixteenDelta();
     }
 
-    /// <summary>Gives the occupant's entity its freshly initialized state.</summary>
-    private static void Bind(RoomEnemySlot slot, CrawlerEnemyState state) =>
-        slot.SetSpeciesState(state, state.ClearWithRecord);
 
-    /// <summary>Adds a whole-pixel probe margin in the direction of a signed eight-eight velocity.</summary>
-    internal static int Shift8AddMagnitude(ushort velocity, int wholePixels)
+    /// <summary>The velocity's step with a whole-pixel probe margin added in the direction it moves.</summary>
+    internal static SignedSixteenSixteen WithProbeMargin(SignedEightEight velocity, int wholePixels)
     {
-        int signedVelocity = unchecked((short)velocity);
-        int bias = SnesSixteenSixteen.FromWhole(wholePixels);
-        return unchecked((SnesSixteenSixteen.FromEightEight(signedVelocity)) + (signedVelocity < 0 ? -bias : bias));
+        SignedSixteenSixteen margin = SignedSixteenSixteen.FromWholePixels(wholePixels);
+        return velocity.ToSixteenSixteenDelta() + velocity.Along(margin);
     }
 
-    /// <summary>Reverses a native 16-bit velocity word with wraparound semantics.</summary>
-    internal static ushort Negate16(ushort value) => unchecked((ushort)-value);
+    /// <summary>Runs the shared crawler main AI.</summary>
+    internal void RunCrawlerMainAi(RoomEnemyPlace place, CrawlerEnemyState crawlerEnemyState, IEnemyAiFrame frame) => RunCrawlerMain(place, crawlerEnemyState, frame.Level);
 
-    /// <summary>Ports Sciser's initializer wrapper.</summary>
-    internal static void InitializeSciserAi(RoomEnemySlot slot) =>
-        InitializeCrawler(slot, CrawlerAnimationFamily.Sciser, speciesInstructionOffset: 8);
+    /// <summary>Runs orange Zoomer's Samus-tracking main AI.</summary>
+    internal void RunOrangeZoomerMainAi(RoomEnemyPlace place, CrawlerEnemyState crawlerEnemyState, IEnemyAiFrame frame) =>
+        RunOrangeZoomerMain(place, crawlerEnemyState, frame.Samus, frame.Level);
 
-    /// <summary>Ports Zero's initializer wrapper.</summary>
-    internal static void InitializeZeroAi(RoomEnemySlot slot) =>
-        InitializeCrawler(slot, CrawlerAnimationFamily.Zero, speciesInstructionOffset: 10);
-
-    /// <summary>Ports Viola's initializer wrapper.</summary>
-    internal static void InitializeViolaAi(RoomEnemySlot slot) =>
-        InitializeCrawler(slot, CrawlerAnimationFamily.Viola, speciesInstructionOffset: 6);
-
-    /// <summary>Ports the shared initializer wrapper Zeela, Sova, Zoomer and MZoomer use.</summary>
-    internal static void InitializeSharedCrawlerAi(RoomEnemySlot slot) =>
-        InitializeCrawler(slot, CrawlerAnimationFamily.Shared);
-
-    /// <summary>Ports the shared crawler main AI.</summary>
-    internal void RunCrawlerMainAi(RoomEnemySlot slot, IEnemyAiFrame frame) => RunCrawlerMain(slot, frame.Level);
-
-    /// <summary>Ports orange Zoomer's Samus-tracking main AI.</summary>
-    internal void RunHZoomerMainAi(RoomEnemySlot slot, IEnemyAiFrame frame) =>
-        RunHZoomerMain(slot, frame.Samus, frame.Level);
-
-    /// <summary>Runs the crawlers' surface animations as typed programs (#641).</summary>
-    internal static void AdvanceCrawlerTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
-        EnemyProgramAnimation.Advance(slot, CrawlerAnimations.Programs, CrawlerFrameDefinitions.ShownFrames.Of,
-            static (CrawlerEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor,
-            (state, cue, _) => ApplyCrawlerCue(state, cue));
+    /// <summary>Runs the crawlers' surface animations (#641).</summary>
+    internal static void AdvanceCrawlerTypedAnimation(RoomEnemyPlace place, CrawlerEnemyState crawlerEnemyState) =>
+        EnemyAnimationPlayback.Advance(place, crawlerEnemyState, CrawlerAnimations.Segments,
+            static (CrawlerEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback,
+            static (_, cue) => throw new InvalidOperationException($"A cue-free crawler animation raised {cue}."));
 }

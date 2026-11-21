@@ -1,23 +1,22 @@
 namespace SuperMetroid.Core.Enemies.Dragon;
 
-/// <summary>One Dragon occupant: its own AI handlers, with the shared reactions.</summary>
+/// <summary>
+/// A Dragon body (#2175): it waits below the lava, rises to spit its fireballs at Samus and sinks again, moving the cosmetic
+/// wing its room lists right after it (<see cref="DragonWingEntity"/>) and carrying each hit on to that wing.
+/// </summary>
 /// <param name="species">The Dragon species owner.</param>
-/// <param name="slot">The slot the enemy occupies.</param>
+/// <param name="occupant">The occupant the entity is created for, which carries its identity.</param>
+/// <param name="place">The place the body occupies.</param>
 /// <param name="common">The shared participation.</param>
-internal sealed class DragonEntity(DragonBehavior species, RoomEnemySlot slot, EnemyCommonParticipation common)
-    : CommonParticipationEnemyEntity(slot, common), IEnemyInitialization, IEnemyMainAi, IEnemyTypedAnimation, IEnemyPrivateShotCallback
+internal sealed class DragonEntity(DragonBehavior species, RoomEnemyOccupant occupant, RoomEnemyPlace place, EnemyCommonParticipation common)
+    : DragonPartEntity(species, occupant, place, common), IEnemyAi, IEnemyTypedAnimation
 {
-    /// <inheritdoc/>
-    public EnemyInitializationAiHandler? FindInitialization() => DragonBehavior.InitializeDragon;
+    /// <summary>The enemy's state, which its setup builds as the enemy is built (#2554).</summary>
+    internal DragonEnemyState State { get; } = species.InitializeDragonBody(place);
 
     /// <inheritdoc/>
-    public EnemyMainAiHandler? FindMain() => species.RunDragonMainAi;
+    public void RunMainAi(IEnemyAiFrame frame) => Species.RunDragonMain(Occupant, Place, State, State.WingState, frame.Samus);
 
     /// <inheritdoc/>
-    public Action<RoomEnemySlot, EnemyInstructionContext>? FindTypedAnimation() => DragonBehavior.AdvanceDragonTypedAnimation;
-
-    /// <summary>The Dragon's own shot callback, which normal bombs dispatch like the common one.</summary>
-    /// <param name="callback">The named callback the selected pointer decodes to, or null.</param>
-    public bool OwnsPrivateShotCallback(EnemyInteractionCallback? callback) =>
-        callback == EnemyInteractionCallback.DragonShot;
+    public void AdvanceTypedAnimation(EnemyAnimationCueContext context) => DragonBehavior.AdvanceDragonBodyTypedAnimation(Place, State);
 }

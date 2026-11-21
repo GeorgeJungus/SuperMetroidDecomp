@@ -1,20 +1,20 @@
 using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Bosses.Torizo;
 
-/// <summary>Compiled parallel records used by the shared Bomb/Golden Torizo initializer.</summary>
+/// <summary>What Bomb and Golden Torizo start with: their starting places, first animations, processing and radii.</summary>
 internal static class TorizoInitializationDefinitions
 {
     /// <summary>
-    /// $AA:C95F..C976, Torizo_Init parallel X/Y, instruction, property and radius tables.
-    /// First entries select Bomb Torizo, including InstList_Torizo_BombTorizo_Initial_0
-    /// ($AA:B879). The property word is ORed into the population's existing properties.
+    /// Bomb Torizo's starting place, first body animation, processing and radii.
+    /// The processing flags are added to the population's existing processing.
     /// </summary>
-    internal static TorizoInitializationDefinition Bomb => new(new(0x00db, 0x00b3), TorizoBodyProgram.BombTorizoInitial0, EnemyProperties.ProcessInstructions | EnemyProperties.ProcessOffScreen, new(0x12, 0x30));
+    internal static TorizoInitializationDefinition Bomb => new(new(219, 179), TorizoAnimation.BombTorizoDormant, EnemyFrameId.BombTorizoDormant, EnemyProcessing.OffScreen | EnemyProcessing.Animates, new(18, 48));
 
     /// <summary>
-    /// Second entries of $AA:C95F..C976 select Golden Torizo, including
-    /// InstList_GoldenTorizo_Initial_0 ($AA:C9CB). Its shorter Y radius is authored data.
+    /// Golden Torizo's starting place, first body animation, processing and radii.
+    /// Its shorter Y radius is authored data.
     /// </summary>
-    internal static TorizoInitializationDefinition Golden => new(new(0x01a8, 0x0090), TorizoBodyProgram.GoldenInitial0, EnemyProperties.ProcessInstructions | EnemyProperties.ProcessOffScreen, new(0x12, 0x29));
+    internal static TorizoInitializationDefinition Golden => new(new(424, 144), TorizoAnimation.GoldenTorizoDormant, EnemyFrameId.TorizoFacingViewer, EnemyProcessing.OffScreen | EnemyProcessing.Animates, new(18, 41));
 }

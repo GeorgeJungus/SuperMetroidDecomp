@@ -1,11 +1,13 @@
-using SuperMetroid.Core.Hardware;
-using static SuperMetroid.Verification.Rooms.Plms.CollectiblesVerification;
-using static SuperMetroid.Verification.Samus.Abilities.SpeedBoosterPlmProgramsVerification;
+using SuperMetroid.AssetExtraction;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.AssetExtraction.Cartridge;
+using static SuperMetroid.Verification.Rooms.RoomObjects.CollectiblesVerification;
+using static SuperMetroid.Verification.Samus.Abilities.SpeedBoosterObjectProgramsVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using static SuperMetroid.Verification.Harness.VerificationHelpersVerification;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Rooms.RoomObjects;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
@@ -25,10 +27,11 @@ internal static class SpeedBoosterCollisionBlocksVerification
     internal static void VerifySpeedBoosterCollisionBlocks()
     {
         Suite(nameof(VerifyInactiveSpeedBlockRemainsSolid), () => VerifyInactiveSpeedBlockRemainsSolid());
-        Suite(nameof(VerifyBoostedFloorContactRunsRespawningPlm), () => VerifyBoostedFloorContactRunsRespawningPlm());
-        Suite(nameof(VerifyBoostedWallContactRunsPermanentPlm), () => VerifyBoostedWallContactRunsPermanentPlm());
+        Suite(nameof(VerifyBoostedFloorContactRunsRespawningObject), () => VerifyBoostedFloorContactRunsRespawningObject());
+        Suite(nameof(VerifyMirroredSpeedBlockShowsUnmirroredParent), VerifyMirroredSpeedBlockShowsUnmirroredParent);
+        Suite(nameof(VerifyBoostedWallContactRunsPermanentObject), () => VerifyBoostedWallContactRunsPermanentObject());
         Suite(nameof(VerifyBrinstarAreaTableVariants), () => VerifyBrinstarAreaTableVariants());
-        Suite(nameof(VerifyCompiledSpeedBoosterPlmPrograms), () => VerifyCompiledSpeedBoosterPlmPrograms());
+        Suite(nameof(VerifyCompiledSpeedBoosterObjectPrograms), () => VerifyCompiledSpeedBoosterObjectPrograms());
 
         Console.WriteLine(
             "  Speed Booster blocks: contact gating, all five PLMs, sound, crumble, and respawn agree.");
@@ -37,113 +40,122 @@ internal static class SpeedBoosterCollisionBlocksVerification
     /// <summary>Confirms an unboosted downward contact remains solid and releases the temporary setup slot without changing terrain.</summary>
     private static void VerifyInactiveSpeedBlockRemainsSolid()
     {
-        (_, RoomLevelData level, RoomPlmSystem plms, int blockIndex) =
-            CreateSpeedBoosterBlockFixture(new RoomBlockBehavior(0x0e), AreaId.Crateria);
+        (_, RoomLevelData level, RoomObjectSystem roomObjects, int blockIndex) =
+            CreateSpeedBoosterBlockFixture(RoomBlockBehaviorCodec.Decode(0x0e), AreaId.Crateria);
         SamusState samus = CreateSpeedBoosterCollisionSamus(active: false);
 
-        BlockMoveResult result = SamusBlockCollision.MoveVertical(new SamusTerrain { Level = level, Plms = plms }, samus.Kinematics, samus, new VerticalBlockMove { Displacement = 4 << 16, ScanLeftToRight = true });
+        BlockMoveResult result = SamusBlockCollision.MoveVertical(new SamusTerrain { Level = level, RoomObjects = roomObjects }, samus.Kinematics, samus, samus.Pose, new VerticalBlockMove { Displacement = SignedSixteenSixteen.FromWholePixels(4), ScanLeftToRight = true });
 
         AssertTrue(result.Collided,
             "inactive contact with BTS $0E retains the special-solid collision result");
         AssertEqual(RoomCollisionType.SpecialBlock,
             level.GetCollisionBlockByIndex(blockIndex).CollisionType,
             "inactive contact does not mutate Speed Booster terrain");
-        AssertEqual(0, plms.SlotTable.ActiveCount,
+        AssertEqual(0, roomObjects.Places.ActiveCount,
             "rejected setup synchronously releases its temporary PLM slot");
     }
 
     /// <summary>Confirms stage-four floor contact clears collision immediately, queues the crumble sound, and later restores solid terrain.</summary>
-    private static void VerifyBoostedFloorContactRunsRespawningPlm()
+    private static void VerifyBoostedFloorContactRunsRespawningObject()
     {
-        (TestAddressSpace bus, RoomLevelData level, RoomPlmSystem plms, int blockIndex) =
-            CreateSpeedBoosterBlockFixture(new RoomBlockBehavior(0x0e), AreaId.Crateria);
+        (TestAddressSpace bus, RoomLevelData level, RoomObjectSystem roomObjects, int blockIndex) =
+            CreateSpeedBoosterBlockFixture(RoomBlockBehaviorCodec.Decode(0x0e), AreaId.Crateria);
         SamusState samus = CreateSpeedBoosterCollisionSamus(active: true);
 
-        BlockMoveResult result = SamusBlockCollision.MoveVertical(new SamusTerrain { Level = level, Plms = plms }, samus.Kinematics, samus, new VerticalBlockMove { Displacement = 4 << 16, ScanLeftToRight = true });
+        BlockMoveResult result = SamusBlockCollision.MoveVertical(new SamusTerrain { Level = level, RoomObjects = roomObjects }, samus.Kinematics, samus, samus.Pose, new VerticalBlockMove { Displacement = SignedSixteenSixteen.FromWholePixels(4), ScanLeftToRight = true });
 
         AssertTrue(!result.Collided,
             "stage-four downward contact passes through the newly cleared floor block");
         AssertEqual(RoomCollisionType.Air,
             level.GetCollisionBlockByIndex(blockIndex).CollisionType,
             "accepted setup clears the live collision nibble in the contact frame");
-        AssertEqual(RoomPlmVisualBlockDefinitions.SpeedBoosterParent,
-            level.GetCollisionBlockByIndex(blockIndex).PackedWord.VisualBlockIndex,
+        AssertEqual(RoomBlockAppearance.Of(0x0b6),
+            level.GetCollisionBlockByIndex(blockIndex).Terrain.Appearance,
             "accepted setup installs cartridge visual parent $0B6");
-        RoomPlmSlotSnapshot slot = plms.PopulationSlots.Single();
-        AssertEqual(PlmHeaderId.SpeedBlockRespawning, slot.HeaderPointer,
-            "BTS $0E selects the standard respawning header");
-        AssertTrue(slot.Animation is SpeedBoosterBlockPlmAnimation { Program: SpeedBoosterBlockProgram.Respawning },
+        RoomObjectPlaceSnapshot place = roomObjects.PopulationPlaces.Single();
+        AssertTrue(place.Behaviour is BlockReactionObject { Change: var respawning } && respawning == SpeedBoosterBlockObjectDefinitions.RespawningCrumble,
             "BTS $0E starts the respawning program");
 
-        StepSpeedBoosterPlm(plms, level);
-        AssertTrue(plms.Sounds.SoundRequests.Any(request =>
-                request.SoundEffect == SoundEffectId.FromCartridge(
-                    SoundEffectLibrary.Library2,
-                    0x06) &&
-                request.MaximumQueued == 1),
+        StepSpeedBoosterObject(roomObjects, level);
+        AssertTrue(roomObjects.Sounds.SoundRequests.Any(request =>
+                request.SoundEffect == EnemySound.ContactBlockBreak &&
+                request.Priority.Requests == 1),
             "first handler pass queues crumble sound six with cartridge maximum one");
 
-        for (int frame = 0; frame < 80 && plms.SlotTable.ActiveCount != 0; frame++)
-            StepSpeedBoosterPlm(plms, level);
-        AssertEqual(0, plms.SlotTable.ActiveCount,
+        for (int frame = 0; frame < 80 && roomObjects.Places.ActiveCount != 0; frame++)
+            StepSpeedBoosterObject(roomObjects, level);
+        AssertEqual(0, roomObjects.Places.ActiveCount,
             "respawning speed-block list reaches its delete instruction");
         AssertEqual(RoomCollisionType.SpecialBlock,
             level.GetCollisionBlockByIndex(blockIndex).CollisionType,
             "respawning list restores special-solid collision");
-        AssertEqual(RoomPlmVisualBlockDefinitions.SpeedBoosterParent,
-            level.GetCollisionBlockByIndex(blockIndex).PackedWord.VisualBlockIndex,
+        AssertEqual(RoomBlockAppearance.Of(0x0b6),
+            level.GetCollisionBlockByIndex(blockIndex).Terrain.Appearance,
             "respawning list restores synthesized visual parent $0B6");
     }
 
-    /// <summary>Confirms stage-four wall contact selects the permanent PLM and leaves its block as air after the crumble frames.</summary>
-    private static void VerifyBoostedWallContactRunsPermanentPlm()
+    /// <summary>
+    /// A Speed Booster block mirrored both ways keeps only its collision under its setup's parent block (#1581): the block it
+    /// shows and restores is the parent, unmirrored, as the cartridge's setup writes it.
+    /// </summary>
+    private static void VerifyMirroredSpeedBlockShowsUnmirroredParent()
     {
-        (_, RoomLevelData level, RoomPlmSystem plms, int blockIndex) =
-            CreateSpeedBoosterBlockFixture(new RoomBlockBehavior(0x0f), AreaId.Crateria);
+        (_, RoomLevelData level, RoomObjectSystem roomObjects, int blockIndex) = CreateSpeedBoosterBlockFixture(
+            RoomBlockBehaviorCodec.Decode(0x0e), AreaId.Crateria, BlockMirroring.Horizontal | BlockMirroring.Vertical);
+        SamusState samus = CreateSpeedBoosterCollisionSamus(active: true);
+        SamusBlockCollision.MoveVertical(new SamusTerrain { Level = level, RoomObjects = roomObjects }, samus.Kinematics, samus, samus.Pose,
+            new VerticalBlockMove { Displacement = SignedSixteenSixteen.FromWholePixels(4), ScanLeftToRight = true });
+        AssertEqual(RoomBlockAppearance.Of(0x0b6), level.GetCollisionBlockByIndex(blockIndex).Terrain.Appearance,
+            "a mirrored Speed Booster block's setup shows the parent block unmirrored");
+    }
+
+    /// <summary>Confirms stage-four wall contact selects the permanent PLM and leaves its block as air after the crumble frames.</summary>
+    private static void VerifyBoostedWallContactRunsPermanentObject()
+    {
+        (_, RoomLevelData level, RoomObjectSystem roomObjects, int blockIndex) =
+            CreateSpeedBoosterBlockFixture(RoomBlockBehaviorCodec.Decode(0x0f), AreaId.Crateria);
         SamusState samus = CreateSpeedBoosterCollisionSamus(active: true);
         samus.Position = samus.Position.WithWhole(new(34, 72));
 
-        BlockMoveResult result = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, Plms = plms }, samus.Kinematics, samus, new HorizontalBlockMove { Displacement = 4 << 16 });
+        BlockMoveResult result = SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, RoomObjects = roomObjects }, samus.Kinematics, samus, samus.Pose, new HorizontalBlockMove { Displacement = SignedSixteenSixteen.FromWholePixels(4) });
 
         AssertTrue(!result.Collided,
             "stage-four horizontal contact passes through permanent speed terrain");
-        AssertEqual(PlmHeaderId.SpeedBlockPermanent,
-            plms.PopulationSlots.Single().HeaderPointer,
-            "BTS $0F selects the standard permanent header");
+        AssertTrue(roomObjects.PopulationPlaces.Single().Behaviour is BlockReactionObject { Change: var permanent }
+                && permanent == SpeedBoosterBlockObjectDefinitions.PermanentCrumble,
+            "BTS $0F starts the permanent program");
 
-        for (int frame = 0; frame < 12 && plms.SlotTable.ActiveCount != 0; frame++)
-            StepSpeedBoosterPlm(plms, level);
-        AssertEqual(0, plms.SlotTable.ActiveCount,
+        for (int frame = 0; frame < 12 && roomObjects.Places.ActiveCount != 0; frame++)
+            StepSpeedBoosterObject(roomObjects, level);
+        AssertEqual(0, roomObjects.Places.ActiveCount,
             "permanent speed-block list deletes after its four crumble frames");
         AssertEqual(RoomCollisionType.Air,
             level.GetCollisionBlockByIndex(blockIndex).CollisionType,
             "permanent speed-block list does not restore collision");
     }
 
-    /// <summary>Confirms Brinstar BTS $82-$85 choose their distinct respawn, permanent, and Dachora PLM headers through real collision contact.</summary>
+    /// <summary>Confirms Brinstar BTS $82-$85 choose their slow respawning, slow permanent, Dachora respawning and permanent crumbles through real collision contact.</summary>
     private static void VerifyBrinstarAreaTableVariants()
     {
         var cases = new SpeedBoosterCollisionBlocksCase[]
         {
-            new SpeedBoosterCollisionBlocksCase(0x82, SpeedBoosterBlockPlmDefinitions.BrinstarSlowRespawning),
-            new SpeedBoosterCollisionBlocksCase(0x83, SpeedBoosterBlockPlmDefinitions.BrinstarSlowPermanent),
-            new SpeedBoosterCollisionBlocksCase(0x84, SpeedBoosterBlockPlmDefinitions.DachoraRespawning),
-            new SpeedBoosterCollisionBlocksCase(0x85, SpeedBoosterBlockPlmDefinitions.Permanent),
+            new SpeedBoosterCollisionBlocksCase(0x82, SpeedBoosterBlockObjectDefinitions.SlowRespawningCrumble),
+            new SpeedBoosterCollisionBlocksCase(0x83, SpeedBoosterBlockObjectDefinitions.SlowPermanentCrumble),
+            new SpeedBoosterCollisionBlocksCase(0x84, SpeedBoosterBlockObjectDefinitions.RespawningCrumble),
+            new SpeedBoosterCollisionBlocksCase(0x85, SpeedBoosterBlockObjectDefinitions.PermanentCrumble),
         };
 
-        foreach ((byte bts, SpeedBoosterBlockPlmDefinition expected) in cases)
+        foreach ((byte bts, BlockReactionChange expected) in cases)
         {
-            (_, RoomLevelData level, RoomPlmSystem plms, int blockIndex) =
-                CreateSpeedBoosterBlockFixture(new RoomBlockBehavior(bts), AreaId.Brinstar);
+            (_, RoomLevelData level, RoomObjectSystem roomObjects, int blockIndex) =
+                CreateSpeedBoosterBlockFixture(RoomBlockBehaviorCodec.Decode(AreaId.Brinstar, bts), AreaId.Brinstar);
             SamusState samus = CreateSpeedBoosterCollisionSamus(active: true);
-            BlockMoveResult result = SamusBlockCollision.MoveVertical(new SamusTerrain { Level = level, Plms = plms }, samus.Kinematics, samus, new VerticalBlockMove { Displacement = 4 << 16, ScanLeftToRight = true });
+            BlockMoveResult result = SamusBlockCollision.MoveVertical(new SamusTerrain { Level = level, RoomObjects = roomObjects }, samus.Kinematics, samus, samus.Pose, new VerticalBlockMove { Displacement = SignedSixteenSixteen.FromWholePixels(4), ScanLeftToRight = true });
 
             AssertTrue(!result.Collided,
                 $"Brinstar BTS ${bts:X2} clears through the production collision path");
-            RoomPlmSlotSnapshot slot = plms.PopulationSlots.Single();
-            AssertEqual(expected.HeaderPointer, slot.HeaderPointer,
-                $"Brinstar BTS ${bts:X2} selects its exact PLM header");
-            AssertTrue(slot.Animation is SpeedBoosterBlockPlmAnimation animation && animation.Program == expected.Program,
+            RoomObjectPlaceSnapshot place = roomObjects.PopulationPlaces.Single();
+            AssertTrue(place.Behaviour is BlockReactionObject { Change: var started } && started == expected,
                 $"Brinstar BTS ${bts:X2} starts its exact typed program");
             AssertEqual(RoomCollisionType.Air,
                 level.GetCollisionBlockByIndex(blockIndex).CollisionType,
@@ -153,7 +165,7 @@ internal static class SpeedBoosterCollisionBlocksVerification
 
     /// <summary>Places one type-$B speed block at room cell (2,4) with an empty PLM population and bank-$84 instruction fixtures.</summary>
     internal static CreateSpeedBoosterBlockFixtureResult
-        CreateSpeedBoosterBlockFixture(RoomBlockBehavior bts, AreaId area)
+        CreateSpeedBoosterBlockFixture(RoomBlockBehavior bts, AreaId area, BlockMirroring mirroring = BlockMirroring.None)
     {
         const int width = 8;
         const int height = 8;
@@ -163,38 +175,35 @@ internal static class SpeedBoosterCollisionBlocksVerification
         var bus = new TestAddressSpace();
         SeedSpeedBoosterBlockCartridge(bus, emptyPopulation);
 
-        ushort[] words = new ushort[width * height];
-        byte[] behaviors = new byte[words.Length];
+        var words = new RoomTerrainBlock[width * height];
+        var behaviors = new RoomBlockBehavior[words.Length];
         int blockIndex = blockY * width + blockX;
-        words[blockIndex] = 0xb123;
-        behaviors[blockIndex] = bts.ToBtsByte();
+        words[blockIndex] = RoomTerrainBlock.Of(0x123, mirroring, RoomCollisionType.SpecialBlock);
+        behaviors[blockIndex] = bts;
         RoomLevelData level = CreateRoom(new(width, height),
             words,
-            behaviors,
-            blockDefinitions: new byte[0x400 * 8]);
-        var plms = PlmFixtures.Unbound();
-        int parsed = PlmFixtures.LoadPopulation(ref plms, new PlmRoom(level, BgArtworkFixtures.For(new SnesVram()), new Bank80SystemState(), area), RoomPlmPopulationImporter.Read(bus, emptyPopulation), new RoomPlmServices { Samus = new FixtureRoomSamus(() => null), Bosses = new FixtureAreaBossFlags { IsTorizoDefeated = () => false } });
-        AssertEqual(0, parsed, "speed-block fixture begins with an empty room PLM population");
-        return new CreateSpeedBoosterBlockFixtureResult(bus, level, plms, blockIndex);
+            behaviors);
+        var roomObjects = RoomObjectFixtures.Unbound();
+        RoomObjectFixtures.LoadPopulation(ref roomObjects, new RoomObjectRoom(level, new SharedGameState(new SharedRandom()), area), RoomObjectPopulationImporter.Read(bus, emptyPopulation), RoomObjectServiceFixtures.Uninstalled with { Bosses = new FixtureAreaBossFlags { IsTorizoDefeated = () => false } });
+        return new CreateSpeedBoosterBlockFixtureResult(bus, level, roomObjects, blockIndex);
     }
 
     /// <summary>Positions Samus for the fixture contact and selects either stage-four boost or the inactive counter.</summary>
     internal static SamusState CreateSpeedBoosterCollisionSamus(bool active)
     {
-        var samus = new SamusState
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
         {
             Pose = SamusPoseId.FacingRightNormalPose,
             Position = FixedPosition<RoomPixels>.FromWhole(new(40, 54)),
         };
         samus.Kinematics.Radius = new(5, 8);
-        samus.HorizontalSpeed.SpeedBoostCounter = new SamusSpeedBoostCounter(active
-            ? SamusSpeedBoostCounterFixtures.ActiveStageWord
-            : (ushort)0);
+        samus.HorizontalSpeed.SpeedBoostCounter = active
+            ? SamusSpeedBoostCounter.AtFullStage
+            : new SamusSpeedBoostCounter(0, 0);
         return samus;
     }
 
     /// <summary>Seeds the empty population, single-block draw, and five bank-$84 speed-block lists used by collision-spawned PLMs.</summary>
-    [CpuBusBoundary("exact bus test: synthetic cartridge fixture for the Speed Booster block PLM instruction lists and an empty room population")]
     private static void SeedSpeedBoosterBlockCartridge(TestAddressSpace bus, ushort emptyPopulation)
     {
         bus.WriteBytes(0x8f0000 | emptyPopulation, [0x00, 0x00]);
@@ -219,9 +228,9 @@ internal static class SpeedBoosterCollisionBlocksVerification
                  { crumbleDelay, crumbleDelay, crumbleDelay, 48, 4, 4, 4 })
         {
             bytes.Add(unchecked((byte)duration));
-            bytes.Add(SnesLittleEndian.HighByte(duration));
+            bytes.Add(LittleEndianBytes.HighByte(duration));
             bytes.Add(unchecked((byte)drawPointer));
-            bytes.Add(SnesLittleEndian.HighByte(drawPointer));
+            bytes.Add(LittleEndianBytes.HighByte(drawPointer));
         }
         bytes.Add(0x17);
         bytes.Add(0x8b);
@@ -238,9 +247,9 @@ internal static class SpeedBoosterCollisionBlocksVerification
                  { crumbleDelay, crumbleDelay, crumbleDelay, 1 })
         {
             bytes.Add(unchecked((byte)duration));
-            bytes.Add(SnesLittleEndian.HighByte(duration));
+            bytes.Add(LittleEndianBytes.HighByte(duration));
             bytes.Add(unchecked((byte)drawPointer));
-            bytes.Add(SnesLittleEndian.HighByte(drawPointer));
+            bytes.Add(LittleEndianBytes.HighByte(drawPointer));
         }
         bytes.Add(0xbc);
         bytes.Add(0x86);
@@ -248,14 +257,14 @@ internal static class SpeedBoosterCollisionBlocksVerification
     }
 
     /// <summary>Advances a fixture PLM one frame with stationary view and no controller or enemy-death events.</summary>
-    private static void StepSpeedBoosterPlm(
-        RoomPlmSystem plms,
+    private static void StepSpeedBoosterObject(
+        RoomObjectSystem roomObjects,
         RoomLevelData level) =>
-        plms.Step(level, new PlmFrameInputs { Scrolls = null, EnemyDeaths = 0, EnemyDeathQuota = 0, ControllerNewInput = 0 });
+        roomObjects.Step(level, new RoomObjectFrameInputs { Scrolls = SuperMetroid.Core.Rooms.RoomObjects.RoomObjectFixtures.UnreadScrolls(), EnemyDeaths = 0, EnemyDeathQuota = 0, ControllerNewInput = 0, CollectedItems = SamusEquipmentFlags.None, PowerBombExplosionActive = false });
 
     /// <summary>Runs the focused Speed Booster collision and PLM verification from its command-line switch.</summary>
     [VerificationCommand("--speed-booster-block-plms")]
-    internal static int SpeedBoosterBlockPlmsCommand()
+    internal static int SpeedBoosterBlockObjectsCommand()
     {
         Suite(nameof(VerifySpeedBoosterCollisionBlocks), () => VerifySpeedBoosterCollisionBlocks());
         return 0;

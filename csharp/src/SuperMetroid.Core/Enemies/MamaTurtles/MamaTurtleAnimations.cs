@@ -1,194 +1,80 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using K = SuperMetroid.Core.Enemies.MamaTurtles.MamaTurtleCueKind;
-using P = SuperMetroid.Core.Enemies.MamaTurtles.MamaTurtleProgram;
-using SuperMetroid.Core.Enemies.MamaTurtles.Artwork;
+using P = SuperMetroid.Core.Enemies.MamaTurtles.MamaTurtleSegment;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Enemies.MamaTurtles;
 
 /// <summary>
-/// The Mama Turtle's and baby turtles' crawl, spin, shell and sleep animations as typed programs (#641), in place of their bank-$A2 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="MamaTurtleFrame"/> pose and each callback becomes a <see cref="MamaTurtleCue"/> with its typed operands.
+/// The Mama Turtle's dormant, shell and spin animations (#641, #2342). Each frame shows a <see cref="EnemyFrameId"/> and each cue is a <see cref="MamaTurtleCue"/> naming
+/// what it does.
 /// </summary>
 internal static class MamaTurtleAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<MamaTurtleProgram, MamaTurtleFrame, MamaTurtleCue> Programs { get; } = new(
-        new Dictionary<MamaTurtleProgram, AnimationProgramStep<MamaTurtleProgram, MamaTurtleFrame, MamaTurtleCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<MamaTurtleSegment, EnemyFrameId, MamaTurtleCue> Segments { get; } = new(
+        new Dictionary<MamaTurtleSegment, AnimationBeat<EnemyFrameId, MamaTurtleCue>[]>
     {
-        [P.BabyCrawlingLeft] =
+        [P.Spinning] =
         [
-            Cue(new(K.Crawl)),
-            Show(0, 10),
-            Show(1, 10),
-            Cue(new(K.Crawl)),
-            Show(2, 10),
-            Show(3, 10),
-            Cue(new(K.Crawl)),
-            Show(0, 10),
-            Show(1, 10),
-            Cue(new(K.Crawl)),
-            Show(2, 10),
-            Show(3, 10),
-            Cue(new(K.Crawl)),
-            Show(0, 10),
-            Show(1, 10),
-            Cue(new(K.Crawl)),
-            Show(5, 10),
-            Show(6, 10),
-            Cue(new(K.Crawl)),
-            Show(0, 10),
-            Show(4, 10),
-            Cue(new(K.Crawl)),
-            Show(5, 10),
-            Show(6, 10),
-            Cue(new(K.LoopOrTurnAround)),
-            Hold,
+            Show(EnemyFrameId.TurtleMamaInShellFacingLeft, 1),
+            Cue(new MamaTurtleCue.Signal(K.PlaySpinningSound)),
+            Show(EnemyFrameId.TurtleMamaInShellFacingLeft, 4),
+            Show(EnemyFrameId.TurtleMamaInShellFacingViewer, 5),
+            Show(EnemyFrameId.TurtleMamaInShellFacingRight, 5),
+            Show(EnemyFrameId.TurtleMamaInShellFacingViewer, 5),
         ],
-        [P.BabySpinning] =
+        [P.EnterShellLeft] = EnterShell(EnemyFrameId.TurtleMamaOutOfShellFacingLeft, 32, EnemyFrameId.TurtleMamaWithdrawingFacingLeft, EnemyFrameId.TurtleMamaWithdrawnFacingLeft, HorizontalDirection.Left, EnemyFrameId.TurtleMamaInShellFacingLeft),
+        [P.Asleep] =
         [
-            Show(7, 1),
-            Cue(new(K.PlaySpinningSound)),
-            Show(7, 4),
-            Show(8, 5),
-            Show(9, 5),
-            Show(10, 5),
-            Cue(new(K.SetSpinningStoppable)),
-            GoTo(P.BabySpinning),
+            Hold(EnemyFrameId.TurtleMamaInShellFacingLeft),
         ],
-        [P.MamaSpinning] =
-        [
-            Show(11, 1),
-            Cue(new(K.PlaySpinningSound)),
-            Show(11, 4),
-            Show(16, 5),
-            Show(15, 5),
-            Show(16, 5),
-            GoTo(P.MamaSpinning),
-        ],
-        [P.MamaEnterShellLeft] =
-        [
-            Show(14, 32),
-            Show(13, 5),
-            Show(12, 5),
-            Cue(new(K.RiseToHoverRightwards)),
-            Show(11, 32767),
-            Hold,
-        ],
-        [P.BabyHidingLeft] =
-        [
-            Show(4, 5),
-            Show(5, 5),
-            Show(7, 64),
-            Cue(new(K.LeaveShell)),
-            Show(7, 32767),
-            Hold,
-        ],
-        [P.MamaAsleep] =
-        [
-            Show(11, 32767),
-            Hold,
-        ],
-        [P.MamaLeaveShellLeft] =
-        [
-            Show(11, 16),
-            Show(12, 5),
-            Show(13, 5),
-            Show(14, 96),
-            Cue(new(K.EnterShell)),
-            Show(14, 32767),
-            Hold,
-        ],
-        [P.BabyLeaveShellLeft] =
-        [
-            Show(5, 5),
-            Show(4, 47),
-            Cue(new(K.LeftShell)),
-            Show(4, 47),
-            Hold,
-        ],
-        [P.BabyCrawlingRight] =
-        [
-            Cue(new(K.Crawl)),
-            Show(17, 10),
-            Show(18, 10),
-            Cue(new(K.Crawl)),
-            Show(19, 10),
-            Show(20, 10),
-            Cue(new(K.Crawl)),
-            Show(17, 10),
-            Show(18, 10),
-            Cue(new(K.Crawl)),
-            Show(19, 10),
-            Show(20, 10),
-            Cue(new(K.Crawl)),
-            Show(17, 10),
-            Show(18, 10),
-            Cue(new(K.Crawl)),
-            Show(22, 10),
-            Show(23, 10),
-            Cue(new(K.Crawl)),
-            Show(17, 10),
-            Show(21, 10),
-            Cue(new(K.Crawl)),
-            Show(22, 10),
-            Show(23, 10),
-            Cue(new(K.LoopOrTurnAround)),
-            Hold,
-        ],
-        [P.MamaEnterShellRight] =
-        [
-            Show(28, 1),
-            Show(27, 5),
-            Show(26, 5),
-            Cue(new(K.RiseToHoverLeftwards)),
-            Show(25, 32767),
-            Hold,
-        ],
-        [P.BabyHidingRight] =
-        [
-            Show(21, 5),
-            Show(22, 5),
-            Show(24, 64),
-            Cue(new(K.LeaveShell)),
-            Show(24, 32767),
-            Hold,
-        ],
-        [P.MamaLeaveShellRight] =
-        [
-            Show(25, 16),
-            Show(26, 5),
-            Show(27, 5),
-            Show(28, 96),
-            Cue(new(K.EnterShell)),
-            Show(28, 32767),
-            Hold,
-        ],
-        [P.BabyLeaveShellRight] =
-        [
-            Show(5, 5),
-            Show(4, 47),
-            Cue(new(K.LeftShell)),
-            Show(4, 47),
-            Hold,
-        ],
+        [P.LeaveShellLeft] = LeaveShell(EnemyFrameId.TurtleMamaInShellFacingLeft, EnemyFrameId.TurtleMamaWithdrawnFacingLeft, EnemyFrameId.TurtleMamaWithdrawingFacingLeft, EnemyFrameId.TurtleMamaOutOfShellFacingLeft),
+        [P.EnterShellRight] = EnterShell(EnemyFrameId.TurtleMamaOutOfShellFacingRight, 1, EnemyFrameId.TurtleMamaWithdrawingFacingRight, EnemyFrameId.TurtleMamaWithdrawnFacingRight, HorizontalDirection.Right, EnemyFrameId.TurtleMamaInShellFacingRight),
+        [P.LeaveShellRight] = LeaveShell(EnemyFrameId.TurtleMamaInShellFacingRight, EnemyFrameId.TurtleMamaWithdrawnFacingRight, EnemyFrameId.TurtleMamaWithdrawingFacingRight, EnemyFrameId.TurtleMamaOutOfShellFacingRight),
     });
 
-    /// <summary>The spritemaps <paramref name="programs"/> show, in authored order with repeats.</summary>
-    internal static IEnumerable<ushort> Spritemaps(params MamaTurtleProgram[] programs) =>
-        programs.SelectMany(program => Programs.Steps(program))
-            .OfType<AnimationProgramStep<P, MamaTurtleFrame, MamaTurtleCue>.ShowStep>()
-            .Select(step => MamaTurtleFrameDefinitions.Spritemap(step.Frame));
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    private static Dictionary<MamaTurtleSegment, Animation<MamaTurtleSegment>> StartingAt { get; } = new Dictionary<MamaTurtleSegment, Animation<MamaTurtleSegment>>
+    {
+        [P.Spinning] = Animation<MamaTurtleSegment>.Looping([Segments.Whole(P.Spinning)]),
+        [P.EnterShellLeft] = new([Segments.Whole(P.EnterShellLeft)], AnimationEnd.Holds),
+        [P.Asleep] = new([Segments.Whole(P.Asleep)], AnimationEnd.Holds),
+        [P.LeaveShellLeft] = new([Segments.Whole(P.LeaveShellLeft)], AnimationEnd.Holds),
+        [P.EnterShellRight] = new([Segments.Whole(P.EnterShellRight)], AnimationEnd.Holds),
+        [P.LeaveShellRight] = new([Segments.Whole(P.LeaveShellRight)], AnimationEnd.Holds),
+    };
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<MamaTurtleProgram, MamaTurtleFrame, MamaTurtleCue> Show(int pose, int duration) => AnimationProgramStep<MamaTurtleProgram, MamaTurtleFrame, MamaTurtleCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<MamaTurtleSegment> StartingWith(MamaTurtleSegment segment) => StartingAt[segment];
+
+    /// <summary>The mama turtle entering her shell over a facing's poses, <paramref name="mamaOutOfShell"/>, <paramref name="outOfShellUpdates"/>, <paramref name="mamaWithdrawing"/>, <paramref name="mamaWithdrawn"/>, <paramref name="facing"/>, <paramref name="mamaInShell"/>.</summary>
+    private static AnimationBeat<EnemyFrameId, MamaTurtleCue>[] EnterShell(EnemyFrameId mamaOutOfShell, int outOfShellUpdates, EnemyFrameId mamaWithdrawing, EnemyFrameId mamaWithdrawn, HorizontalDirection facing, EnemyFrameId mamaInShell) =>
+    [
+        Show(mamaOutOfShell, outOfShellUpdates),
+        Show(mamaWithdrawing, 5),
+        Show(mamaWithdrawn, 5),
+        Cue(new MamaTurtleCue.RiseToHover(facing)),
+        Hold(mamaInShell),
+    ];
+
+    /// <summary>The mama turtle leaving her shell over a facing's poses, <paramref name="mamaInShell"/>, <paramref name="mamaWithdrawn"/>, <paramref name="mamaWithdrawing"/>, <paramref name="mamaOutOfShell"/>.</summary>
+    private static AnimationBeat<EnemyFrameId, MamaTurtleCue>[] LeaveShell(EnemyFrameId mamaInShell, EnemyFrameId mamaWithdrawn, EnemyFrameId mamaWithdrawing, EnemyFrameId mamaOutOfShell) =>
+    [
+        Show(mamaInShell, 16),
+        Show(mamaWithdrawn, 5),
+        Show(mamaWithdrawing, 5),
+        Show(mamaOutOfShell, 96),
+        Cue(new MamaTurtleCue.Signal(K.EnterShell)),
+        Hold(mamaOutOfShell),
+    ];
+
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, MamaTurtleCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, MamaTurtleCue>.Frame(frame, duration);
+
+    /// <summary>Shows <paramref name="frame"/> for good: the animation rests on it until its owner plays another (#1607).</summary>
+    private static AnimationBeat<EnemyFrameId, MamaTurtleCue> Hold(EnemyFrameId frame) => new AnimationBeat<EnemyFrameId, MamaTurtleCue>.HeldFrame(frame);
 
     /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<MamaTurtleProgram, MamaTurtleFrame, MamaTurtleCue> Cue(MamaTurtleCue cue) => AnimationProgramStep<MamaTurtleProgram, MamaTurtleFrame, MamaTurtleCue>.Publish(cue);
-
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<MamaTurtleProgram, MamaTurtleFrame, MamaTurtleCue> GoTo(MamaTurtleProgram program) => AnimationProgramStep<MamaTurtleProgram, MamaTurtleFrame, MamaTurtleCue>.GoTo(program);
-
-    /// <summary>Holds the last frame, as the native sleep does.</summary>
-    private static AnimationProgramStep<MamaTurtleProgram, MamaTurtleFrame, MamaTurtleCue> Hold => AnimationProgramStep<MamaTurtleProgram, MamaTurtleFrame, MamaTurtleCue>.Hold;
-
+    private static AnimationBeat<EnemyFrameId, MamaTurtleCue> Cue(MamaTurtleCue cue) => new AnimationBeat<EnemyFrameId, MamaTurtleCue>.Event(cue);
 }

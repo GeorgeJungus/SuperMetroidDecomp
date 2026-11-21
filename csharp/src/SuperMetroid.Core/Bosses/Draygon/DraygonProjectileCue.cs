@@ -1,6 +1,6 @@
 namespace SuperMetroid.Core.Bosses.Draygon;
 
-/// <summary>Gameplay cues of Draygon's projectile programs.</summary>
+/// <summary>Gameplay cues of Draygon's projectile animations.</summary>
 internal enum DraygonProjectileCue
 {
     /// <summary>Sticks the goop to Samus.</summary>
@@ -9,6 +9,6 @@ internal enum DraygonProjectileCue
     SpawnDrops,
     /// <summary>Deletes the projectile.</summary>
     Delete,
-    /// <summary>Gives the wall turret's shot its fired pre-instruction.</summary>
+    /// <summary>Sends the wall turret's shot on its flight.</summary>
     Fire,
 }

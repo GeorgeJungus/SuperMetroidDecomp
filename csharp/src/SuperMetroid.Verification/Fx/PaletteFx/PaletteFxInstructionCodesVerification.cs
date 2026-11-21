@@ -1,24 +1,27 @@
+using SuperMetroid.AssetExtraction.Frontend.Title;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.AssetExtraction.Audio;
+using SuperMetroid.AssetExtraction.Video;
 using SuperMetroid.Tooling;
 using System.Runtime.CompilerServices;
-using System.Reflection;
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Rooms.Doors.DoorDefinitionsVerification;
 using static SuperMetroid.Verification.Enemies.EnemyInstructionCodePointersVerification;
 using static SuperMetroid.Verification.Fx.PaletteFx.NorfairGlowVerification;
-using static SuperMetroid.Verification.Fx.Artwork.RoomPaletteFxPresentationVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using static SuperMetroid.Verification.Frontend.Title.TitleGradientVerification;
 using SuperMetroid.Core.Fx;
-using SuperMetroid.Core.Fx.PaletteFx;
+using SuperMetroid.Core.Fx.ColourEffects;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.TestSupport.VerificationOracles;
+using SuperMetroid.AssetExtraction.Frontend.Title.Artwork;
 namespace SuperMetroid.Verification.Fx.PaletteFx;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Audio;
 using SuperMetroid.Core.Progression;
+using SuperMetroid.AssetExtraction.Samus;
+using SuperMetroid.AssetExtraction.Fx.PaletteFx;
 
 /// <summary>Checks compiled palette-FX instruction vocabularies and program mechanics against retail bank $8D.</summary>
 internal static class PaletteFxInstructionCodesVerification
@@ -30,32 +33,32 @@ internal static class PaletteFxInstructionCodesVerification
     /// </summary>
     internal static void VerifyPaletteFxInstructionCodeCatalogs()
     {
-        AssertPaletteFxCatalog(PaletteFxInstructionCodesType(), expectedCount: 19);
-        AssertPaletteFxCatalog(typeof(PaletteFxSetup), expectedCount: 4);
-        AssertPaletteFxCatalog(typeof(PaletteFxPreInstruction), expectedCount: 9);
-        AssertPaletteFxCatalog(typeof(PaletteFxHeatData), expectedCount: 2, requireMappedPointers: false);
+        AssertPaletteFxCatalog(nameof(PaletteFxInstruction), CatalogWords(PaletteFxInstructionCodesType()), expectedCount: 19);
+        // The setups' and pre-instructions' values are arbitrary (#1415): their routine words are the native view's.
+        AssertPaletteFxCatalog(nameof(NativePaletteFxSetup), NativeWords(FxNativeWords.PaletteFxSetups), expectedCount: 4);
+        AssertPaletteFxCatalog(nameof(NativePaletteFxPreInstruction), NativeWords(FxNativeWords.PaletteFxPreInstructions), expectedCount: 7);
+        AssertPaletteFxHeatDefinitions();
 
         string romPath = Path.GetFullPath("Super Metroid.smc");
         if (!File.Exists(romPath))
         {
             Console.WriteLine(
-                "  Palette FX: 32 instruction, setup and pre-instruction " +
+                "  Palette FX: 31 instruction, setup and pre-instruction " +
                 "pointers are structurally valid; retail ROM reads skipped.");
             return;
         }
 
         SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
-        Type[] catalogs =
+        ushort[][] catalogs =
         [
-            PaletteFxInstructionCodesType(),
-            typeof(PaletteFxSetup),
-            typeof(PaletteFxPreInstruction),
+            CatalogWords(PaletteFxInstructionCodesType()),
+            NativeWords(FxNativeWords.PaletteFxSetups),
+            NativeWords(FxNativeWords.PaletteFxPreInstructions),
         ];
-        foreach (Type catalog in catalogs)
+        foreach (ushort[] catalog in catalogs)
             ReadPaletteFxCatalogPointerTargets(bus, catalog);
 
         Suite(nameof(VerifyBeaconSoundInstruction), () => VerifyBeaconSoundInstruction(bus));
-        Suite(nameof(VerifyPaletteFxDeleteDefinitions), () => VerifyPaletteFxDeleteDefinitions(bus));
         Suite(nameof(VerifyTitleLogoFadePaletteFxColorDefinitions), () => VerifyTitleLogoFadePaletteFxColorDefinitions(bus));
         Suite(nameof(VerifyNintendoLogoFadePaletteFxColorDefinitions), () => VerifyNintendoLogoFadePaletteFxColorDefinitions(bus));
         Suite(nameof(VerifyCeresCinematicLightPaletteFxColorDefinitions), () => VerifyCeresCinematicLightPaletteFxColorDefinitions(bus));
@@ -64,10 +67,9 @@ internal static class PaletteFxInstructionCodesVerification
         Suite(nameof(VerifyZebesExplosionFinalePaletteFxColorDefinitions), () => VerifyZebesExplosionFinalePaletteFxColorDefinitions(bus));
         Suite(nameof(VerifyZebesExplosionWhiteoutPaletteFxColorDefinitions), () => VerifyZebesExplosionWhiteoutPaletteFxColorDefinitions(bus));
         Suite(nameof(VerifyZebesExplosionGunshipPaletteFxColorDefinitions), () => VerifyZebesExplosionGunshipPaletteFxColorDefinitions(bus));
-        Suite(nameof(VerifyUnusedCinematicFadePaletteFxColorDefinitions), () => VerifyUnusedCinematicFadePaletteFxColorDefinitions(bus));
         Suite(nameof(VerifySamusLoadingSuitPaletteFxColorDefinitions), () => VerifySamusLoadingSuitPaletteFxColorDefinitions());
         Suite(nameof(VerifyPostCreditsIconGlarePaletteFxColorDefinitions), () => VerifyPostCreditsIconGlarePaletteFxColorDefinitions(bus));
-        Suite(nameof(VerifyPaletteFxHeatInstructionListDefinitions), () => VerifyPaletteFxHeatInstructionListDefinitions(bus));
+        Suite(nameof(VerifyPaletteFxHeatAnimationScriptDefinitions), () => VerifyPaletteFxHeatAnimationScriptDefinitions(bus));
         Suite(nameof(VerifyWreckedShipGreenLightPaletteFxColorDefinitions), () => VerifyWreckedShipGreenLightPaletteFxColorDefinitions(bus));
         Suite(nameof(VerifyTourianStatueGreyPaletteFxColorDefinitions), () => VerifyTourianStatueGreyPaletteFxColorDefinitions(bus));
         Suite(nameof(VerifyRedBrinstarGlowPaletteFxColorDefinitions), () => VerifyRedBrinstarGlowPaletteFxColorDefinitions(bus));
@@ -81,8 +83,6 @@ internal static class PaletteFxInstructionCodesVerification
         AssertEqual(0, guardedHeatBus.ForbiddenReadAttempts,
             "Norfair heat pre-instruction performs no selector-table ROM reads");
         Suite(nameof(VerifyNorfairGlowCycles), () => VerifyNorfairGlowCycles(bus));
-        Suite(nameof(VerifyExtractedRoomPaletteFxPresentation), () => VerifyExtractedRoomPaletteFxPresentation(bus));
-        Suite(nameof(VerifyTitleGradientTables), () => VerifyTitleGradientTables(bus));
 
         Console.WriteLine(
             "  Palette FX: all 37 code/list pointers are ROM-readable; 48 heat selectors " +
@@ -91,52 +91,28 @@ internal static class PaletteFxInstructionCodesVerification
     }
 
     /// <summary>Reads each pointer's first byte so an unmapped bank-$8D cartridge target fails loudly.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM mapping probe for palette-FX catalog pointer targets in bank $8D")]
-    private static void ReadPaletteFxCatalogPointerTargets(SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace cartridge, Type catalog)
+    private static void ReadPaletteFxCatalogPointerTargets(SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace cartridge, ushort[] pointers)
     {
-        foreach (FieldInfo field in GetUshortConstants(catalog))
-        {
-            ushort pointer = field.RequiredConstant<ushort>();
+        foreach (ushort pointer in pointers)
             _ = cartridge.ReadCartridgeByte(0x8d0000 | pointer);
-        }
     }
 
-    /// <summary>Checks both standalone delete programs' compiled words and cartridge locations.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for compiled standalone palette-FX delete instruction words")]
-    private static void VerifyPaletteFxDeleteDefinitions(
-        SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace bus)
-    {
+    /// <summary>The ushort constants a catalog type declares, in declaration order.</summary>
+    private static ushort[] CatalogWords(Type catalog) =>
+        GetUshortConstants(catalog).Select(field => field.RequiredConstant<ushort>()).ToArray();
 
-        var guarded = NewPaletteFxMechanicsForbiddenBus(bus, out StrongBox<int> guardedPresentationReads);
-        var paletteFxSession = new PaletteFxSessionState();
-        var paletteFx = new RoomPaletteFxSystem(paletteFxSession);
-        paletteFx.SpawnDefinition(
-            PaletteFxObject.Nothing,
-            equippedItems: 0);
-        AssertTrue(paletteFx.IsDefinitionActive(
-                PaletteFxObject.Nothing),
-            "empty room palette-FX definition occupies a slot before its first handler pass");
-        paletteFx.Step(new SnesCgram(), new ReferencePaletteFxColorSource(guarded), new PaletteFxConditions { SamusY = 0, EquippedItems = 0, EnemyZeroIsDead = false, AreaMiniBossDefeated = false });
-        AssertTrue(!paletteFx.IsDefinitionActive(
-                PaletteFxObject.Nothing),
-            "empty room palette-FX definition deletes itself on its first handler pass");
-        AssertEqual(0, guarded.ForbiddenReadAttempts,
-            "empty room palette-FX deletion performs no mechanics ROM reads");
-        AssertEqual(0, guardedPresentationReads.Value,
-            "empty room palette-FX deletion has no presentation payload");
-    }
+    /// <summary>The cartridge word naming each member of an identity whose values are arbitrary.</summary>
+    private static ushort[] NativeWords<TIdentity>(SuperMetroid.AssetExtraction.Cartridge.NativeWordIdentities<TIdentity> words)
+        where TIdentity : struct, Enum =>
+        Enum.GetValues<TIdentity>().Select(words.Word).ToArray();
 
-
-    /// <summary>Checks the boot-logo fade through its copyright goto against bank-$8D words.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for compiled Nintendo Logo Fade palette-FX program mechanics words")]
+    /// <summary>Checks the copyright fade through its goto against bank-$8D words.</summary>
     private static void VerifyNintendoLogoFadePaletteFxColorDefinitions(
         SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace bus)
     {
 
         NintendoLogoEntry[] nintendoLogoEntries =
         [
-            new NintendoLogoEntry("BootLogo",
-                NintendoLogoFadePaletteFxColorDefinitions.BootLogoDefinitionPointer),
             new NintendoLogoEntry("Copyright",
                 NintendoLogoFadePaletteFxColorDefinitions.CopyrightDefinitionPointer),
         ];
@@ -145,19 +121,19 @@ internal static class PaletteFxInstructionCodesVerification
         foreach ((string owner, ushort definitionPointer) in nintendoLogoEntries)
         {
             var guarded = NewPaletteFxMechanicsForbiddenBus(bus, out StrongBox<int> guardedPresentationReads);
-            var paletteFxSession = new PaletteFxSessionState();
-            var paletteFx = new RoomPaletteFxSystem(paletteFxSession);
-            paletteFx.SpawnDefinition(definitionPointer, 0);
+            var paletteFxSession = new ColourEffectSessionState();
+            var paletteFx = global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Fx.ColourEffectSystem>([typeof(global::SuperMetroid.Core.Fx.ColourEffectSessionState), typeof(global::SuperMetroid.Core.Audio.GameplaySoundRequests)], new object?[] { paletteFxSession, SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone() });
+            paletteFx.StartScreen(definitionPointer);
             for (int step = 0;
                  step < NintendoLogoFadePaletteFxColorDefinitions.CycleFrames;
                  step++)
             {
-                paletteFx.Step(new SnesCgram(), new ReferencePaletteFxColorSource(guarded), new PaletteFxConditions { SamusY = 0, EquippedItems = 0, EnemyZeroIsDead = false, AreaMiniBossDefeated = false });
+                StepScreenShowing(paletteFx, new ReferencePaletteFxColorSource(guarded));
             }
-            AssertTrue(paletteFx.IsDefinitionActive(definitionPointer),
+            AssertTrue(paletteFx.IsRunning(definitionPointer),
                 $"{owner} fade remains active through its final hold");
-            paletteFx.Step(new SnesCgram(), new ReferencePaletteFxColorSource(guarded), new PaletteFxConditions { SamusY = 0, EquippedItems = 0, EnemyZeroIsDead = false, AreaMiniBossDefeated = false });
-            AssertTrue(!paletteFx.IsDefinitionActive(definitionPointer),
+            StepScreenShowing(paletteFx, new ReferencePaletteFxColorSource(guarded));
+            AssertTrue(!paletteFx.IsRunning(definitionPointer),
                 $"{owner} fade deletes after its final hold");
             AssertEqual(0, guarded.ForbiddenReadAttempts,
                 $"{owner} fade avoids mechanics ROM reads");
@@ -171,28 +147,25 @@ internal static class PaletteFxInstructionCodesVerification
     }
 
     /// <summary>Checks the title-logo fade program through its delete instruction against cartridge words.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for compiled Title Logo Fade palette-FX program mechanics words")]
     private static void VerifyTitleLogoFadePaletteFxColorDefinitions(
         SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace bus)
     {
 
         var guarded = NewPaletteFxMechanicsForbiddenBus(bus, out StrongBox<int> guardedPresentationReads);
-        var paletteFxSession = new PaletteFxSessionState();
-        var paletteFx = new RoomPaletteFxSystem(paletteFxSession);
-        paletteFx.SpawnDefinition(
-            TitleLogoFadePaletteFxColorDefinitions.DefinitionPointer,
-            0);
+        var paletteFxSession = new ColourEffectSessionState();
+        var paletteFx = global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Fx.ColourEffectSystem>([typeof(global::SuperMetroid.Core.Fx.ColourEffectSessionState), typeof(global::SuperMetroid.Core.Audio.GameplaySoundRequests)], new object?[] { paletteFxSession, SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone() });
+        paletteFx.StartScreen(TitleLogoFadePaletteFxColorDefinitions.DefinitionPointer);
         for (int step = 0;
              step < TitleLogoFadePaletteFxColorDefinitions.CycleFrames;
              step++)
         {
-            paletteFx.Step(new SnesCgram(), new ReferencePaletteFxColorSource(guarded), new PaletteFxConditions { SamusY = 0, EquippedItems = 0, EnemyZeroIsDead = false, AreaMiniBossDefeated = false });
+            StepScreenShowing(paletteFx, new ReferencePaletteFxColorSource(guarded));
         }
-        AssertTrue(paletteFx.IsDefinitionActive(
+        AssertTrue(paletteFx.IsRunning(
                 TitleLogoFadePaletteFxColorDefinitions.DefinitionPointer),
             "title-logo fade remains active through its final hold");
-        paletteFx.Step(new SnesCgram(), new ReferencePaletteFxColorSource(guarded), new PaletteFxConditions { SamusY = 0, EquippedItems = 0, EnemyZeroIsDead = false, AreaMiniBossDefeated = false });
-        AssertTrue(!paletteFx.IsDefinitionActive(
+        StepScreenShowing(paletteFx, new ReferencePaletteFxColorSource(guarded));
+        AssertTrue(!paletteFx.IsRunning(
                 TitleLogoFadePaletteFxColorDefinitions.DefinitionPointer),
             "title-logo fade deletes after its final hold");
         AssertEqual(0, guarded.ForbiddenReadAttempts,
@@ -205,15 +178,14 @@ internal static class PaletteFxInstructionCodesVerification
     }
 
     /// <summary>Checks the post-credits glare's color setup, definition entry, and frame sequence against native data.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for compiled Post Credits Icon Glare palette-FX program mechanics words")]
     internal static void VerifyPostCreditsIconGlarePaletteFxColorDefinitions(
         SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace bus)
     {
-        ushort Word(int pointer) => RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), 0x8d0000 | pointer);
+        ushort Word(int pointer) => RomDataReader.ReadWordFixedBank(bus, 0x8d0000 | pointer);
         AssertEqual((ushort)0xc655, Word(0xdf94), "native glare set-color opcode");
         AssertEqual((ushort)0x01e0, Word(0xdf96), "native glare destination operand");
         AssertEqual(PostCreditsIconGlarePaletteFxColorDefinitionsConstants.ProgramStart, Word(0xe202), "native glare definition entry");
-        AssertEqual((ushort)PaletteFxSetup.Null, Word(0xe200), "native glare setup callback");
+        AssertEqual(FxNativeWords.PaletteFxSetups.Word(NativePaletteFxSetup.Null), Word(0xe200), "native glare setup callback");
         foreach (int invalid in new[] { int.MinValue, -1, 14, int.MaxValue })
         {
             AssertThrows<ArgumentOutOfRangeException>(() => PostCreditsIconGlarePaletteFxColorDefinitions.FramePointer(invalid), "glare frame bounds");
@@ -222,28 +194,26 @@ internal static class PaletteFxInstructionCodesVerification
         foreach (int invalid in new[] { int.MinValue, -1, 16, int.MaxValue })
             AssertThrows<ArgumentOutOfRangeException>(() => PostCreditsIconGlarePaletteFxColorDefinitions.ColorPointer(0, invalid), "glare color column bounds");
         var guarded = NewPaletteFxMechanicsForbiddenBus(bus, out StrongBox<int> guardedPresentationReads);
-        var paletteFxSession = new PaletteFxSessionState();
-        var paletteFx = new RoomPaletteFxSystem(paletteFxSession);
-        paletteFx.SpawnDefinition(
-            PostCreditsIconGlarePaletteFxColorDefinitions.DefinitionPointer,
-            0);
+        var paletteFxSession = new ColourEffectSessionState();
+        var paletteFx = global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Fx.ColourEffectSystem>([typeof(global::SuperMetroid.Core.Fx.ColourEffectSessionState), typeof(global::SuperMetroid.Core.Audio.GameplaySoundRequests)], new object?[] { paletteFxSession, SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone() });
+        paletteFx.StartScreen(PostCreditsIconGlarePaletteFxColorDefinitions.DefinitionPointer);
         for (int step = 0;
              step < PostCreditsIconGlarePaletteFxColorDefinitions.CycleFrames;
              step++)
         {
-            paletteFx.Step(new SnesCgram(), new ReferencePaletteFxColorSource(guarded), new PaletteFxConditions { SamusY = 0, EquippedItems = 0, EnemyZeroIsDead = false, AreaMiniBossDefeated = false });
+            StepScreenShowing(paletteFx, new ReferencePaletteFxColorSource(guarded));
         }
-        AssertTrue(paletteFx.IsDefinitionActive(
+        AssertTrue(paletteFx.IsRunning(
                 PostCreditsIconGlarePaletteFxColorDefinitions.DefinitionPointer),
             "post-credits icon glare remains active through its final hold");
-        paletteFx.Step(new SnesCgram(), new ReferencePaletteFxColorSource(guarded), new PaletteFxConditions { SamusY = 0, EquippedItems = 0, EnemyZeroIsDead = false, AreaMiniBossDefeated = false });
-        AssertTrue(!paletteFx.IsDefinitionActive(
+        StepScreenShowing(paletteFx, new ReferencePaletteFxColorSource(guarded));
+        AssertTrue(!paletteFx.IsRunning(
                 PostCreditsIconGlarePaletteFxColorDefinitions.DefinitionPointer),
             "post-credits icon glare deletes after its final hold");
         AssertEqual(0, guarded.ForbiddenReadAttempts,
             "post-credits icon glare avoids mechanics ROM reads");
         AssertEqual(
-            PostCreditsIconGlarePaletteFxColorDefinitions.FrameCount *
+            PostCreditsIconGlarePaletteFxColorDefinitions.ColorFrames.FrameCount *
             PostCreditsIconGlarePaletteFxColorDefinitions.ColorsPerFrame *
             sizeof(ushort),
             guardedPresentationReads.Value,
@@ -251,16 +221,15 @@ internal static class PaletteFxInstructionCodesVerification
     }
 
     /// <summary>Checks Power, Varia, and Gravity loading-suit programs in roster order and against native mechanics.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for compiled Samus Loading Suit palette-FX program mechanics words")]
     internal static void VerifySamusLoadingSuitPaletteFxColorDefinitions()
     {
         var programs = SamusLoadingSuitPaletteFxColorDefinitions.All;
         AssertEqual(3, programs.Count, "Loading roster count");
-        AssertTrue(programs.Select(program => program.Owner).SequenceEqual(new[]
+        AssertTrue(programs.Select(program => program.Effect).SequenceEqual(new[]
         {
-            SamusLoadingSuitPaletteFxProgramOwner.PowerSuit,
-            SamusLoadingSuitPaletteFxProgramOwner.VariaSuit,
-            SamusLoadingSuitPaletteFxProgramOwner.GravitySuit,
+            ColourEffectId.SamusLoadingPowerSuit,
+            ColourEffectId.SamusLoadingVariaSuit,
+            ColourEffectId.SamusLoadingGravitySuit,
         }), "Original loading roster order");
         for (int index = 0; index < 3; index++)
             AssertTrue(ReferenceEquals(programs[index], programs.ElementAt(index)), "Indexed and enumerated named owner agree");
@@ -268,47 +237,15 @@ internal static class PaletteFxInstructionCodesVerification
             AssertThrows<IndexOutOfRangeException>(() => _ = programs[invalid], "Loading roster retains index bounds");
     }
 
-    /// <summary>Checks the unused cinematic fade's compiled program through its delete instruction.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for compiled Unused Cinematic Fade palette-FX program mechanics words")]
-    private static void VerifyUnusedCinematicFadePaletteFxColorDefinitions(
-        SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace bus)
-    {
-
-        var guarded = NewPaletteFxMechanicsForbiddenBus(bus, out StrongBox<int> guardedPresentationReads);
-        var paletteFxSession = new PaletteFxSessionState();
-        var paletteFx = new RoomPaletteFxSystem(paletteFxSession);
-        paletteFx.SpawnDefinition(
-            UnusedCinematicFadePaletteFxColorDefinitions.DefinitionPointer,
-            0);
-        for (int step = 0;
-             step <= UnusedCinematicFadePaletteFxColorDefinitions.CycleFrames;
-             step++)
-        {
-            paletteFx.Step(new SnesCgram(), new ReferencePaletteFxColorSource(guarded), new PaletteFxConditions { SamusY = 0, EquippedItems = 0, EnemyZeroIsDead = false, AreaMiniBossDefeated = false });
-        }
-        AssertTrue(!paletteFx.IsDefinitionActive(
-                UnusedCinematicFadePaletteFxColorDefinitions.DefinitionPointer),
-            "unused cinematic fade deletes after its final hold");
-        AssertEqual(0, guarded.ForbiddenReadAttempts,
-            "unused cinematic fade avoids mechanics ROM reads");
-        AssertEqual(
-            UnusedCinematicFadePaletteFxColorDefinitionsConstants.FrameCount *
-            UnusedCinematicFadePaletteFxColorDefinitions.ColorsPerFrame *
-            sizeof(ushort),
-            guardedPresentationReads.Value,
-            "unused cinematic fade retains every live color");
-    }
-
     /// <summary>Checks the Zebes explosion gunship reveal's color setup, definition entry, and frame sequence.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for compiled Zebes Explosion Gunship palette-FX program mechanics words")]
     internal static void VerifyZebesExplosionGunshipPaletteFxColorDefinitions(
         SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace bus)
     {
-        ushort Word(int pointer) => RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), 0x8d0000 | pointer);
+        ushort Word(int pointer) => RomDataReader.ReadWordFixedBank(bus, 0x8d0000 | pointer);
         AssertEqual((ushort)0xc655, Word(0xd6ba), "native gunship reveal set-color opcode");
         AssertEqual((ushort)0x00a0, Word(0xd6bc), "native gunship reveal destination operand");
         AssertEqual(ZebesExplosionGunshipPaletteFxColorDefinitionsConstants.ProgramStart, Word(0xe1e6), "native gunship reveal definition entry");
-        AssertEqual((ushort)PaletteFxSetup.Null, Word(0xe1e4), "native gunship reveal setup callback");
+        AssertEqual(FxNativeWords.PaletteFxSetups.Word(NativePaletteFxSetup.Null), Word(0xe1e4), "native gunship reveal setup callback");
         foreach (int invalid in new[] { int.MinValue, -1, 16, int.MaxValue })
         {
             AssertThrows<ArgumentOutOfRangeException>(() => ZebesExplosionGunshipPaletteFxColorDefinitions.FramePointer(invalid), "gunship reveal frame bounds");
@@ -317,28 +254,26 @@ internal static class PaletteFxInstructionCodesVerification
         foreach (int invalid in new[] { int.MinValue, -1, 16, int.MaxValue })
             AssertThrows<ArgumentOutOfRangeException>(() => ZebesExplosionGunshipPaletteFxColorDefinitions.ColorPointer(0, invalid), "gunship reveal color column bounds");
         var guarded = NewPaletteFxMechanicsForbiddenBus(bus, out StrongBox<int> guardedPresentationReads);
-        var paletteFxSession = new PaletteFxSessionState();
-        var paletteFx = new RoomPaletteFxSystem(paletteFxSession);
-        paletteFx.SpawnDefinition(
-            ZebesExplosionGunshipPaletteFxColorDefinitions.DefinitionPointer,
-            0);
+        var paletteFxSession = new ColourEffectSessionState();
+        var paletteFx = global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Fx.ColourEffectSystem>([typeof(global::SuperMetroid.Core.Fx.ColourEffectSessionState), typeof(global::SuperMetroid.Core.Audio.GameplaySoundRequests)], new object?[] { paletteFxSession, SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone() });
+        paletteFx.StartScreen(ZebesExplosionGunshipPaletteFxColorDefinitions.DefinitionPointer);
         for (int step = 0;
              step < ZebesExplosionGunshipPaletteFxColorDefinitions.CycleFrames;
              step++)
         {
-            paletteFx.Step(new SnesCgram(), new ReferencePaletteFxColorSource(guarded), new PaletteFxConditions { SamusY = 0, EquippedItems = 0, EnemyZeroIsDead = false, AreaMiniBossDefeated = false });
+            StepScreenShowing(paletteFx, new ReferencePaletteFxColorSource(guarded));
         }
-        AssertTrue(paletteFx.IsDefinitionActive(
+        AssertTrue(paletteFx.IsRunning(
                 ZebesExplosionGunshipPaletteFxColorDefinitions.DefinitionPointer),
             "ending gunship reveal remains active through its final hold");
-        paletteFx.Step(new SnesCgram(), new ReferencePaletteFxColorSource(guarded), new PaletteFxConditions { SamusY = 0, EquippedItems = 0, EnemyZeroIsDead = false, AreaMiniBossDefeated = false });
-        AssertTrue(!paletteFx.IsDefinitionActive(
+        StepScreenShowing(paletteFx, new ReferencePaletteFxColorSource(guarded));
+        AssertTrue(!paletteFx.IsRunning(
                 ZebesExplosionGunshipPaletteFxColorDefinitions.DefinitionPointer),
             "ending gunship reveal deletes after its final hold");
         AssertEqual(0, guarded.ForbiddenReadAttempts,
             "ending gunship reveal avoids mechanics ROM reads");
         AssertEqual(
-            ZebesExplosionGunshipPaletteFxColorDefinitions.FrameCount *
+            ZebesExplosionGunshipPaletteFxColorDefinitions.ColorFrames.FrameCount *
             ZebesExplosionGunshipPaletteFxColorDefinitions.ColorsPerFrame *
             sizeof(ushort),
             guardedPresentationReads.Value,
@@ -348,7 +283,6 @@ internal static class PaletteFxInstructionCodesVerification
 
 
     /// <summary>Checks the wide explosion whiteout from its background entry through final delete.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for compiled Zebes Explosion Whiteout palette-FX program mechanics words")]
     private static void VerifyZebesExplosionWhiteoutPaletteFxColorDefinitions(
         SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace bus)
     {
@@ -365,16 +299,16 @@ internal static class PaletteFxInstructionCodesVerification
         foreach ((string owner, ushort definitionPointer) in whiteoutEntries)
         {
             var guarded = NewPaletteFxMechanicsForbiddenBus(bus, out StrongBox<int> guardedPresentationReads);
-            var paletteFxSession = new PaletteFxSessionState();
-            var paletteFx = new RoomPaletteFxSystem(paletteFxSession);
-            paletteFx.SpawnDefinition(definitionPointer, 0);
+            var paletteFxSession = new ColourEffectSessionState();
+            var paletteFx = global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Fx.ColourEffectSystem>([typeof(global::SuperMetroid.Core.Fx.ColourEffectSessionState), typeof(global::SuperMetroid.Core.Audio.GameplaySoundRequests)], new object?[] { paletteFxSession, SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone() });
+            paletteFx.StartScreen(definitionPointer);
             for (int step = 0;
                  step <= ZebesExplosionWhiteoutPaletteFxColorDefinitions.CycleFrames;
                  step++)
             {
-                paletteFx.Step(new SnesCgram(), new ReferencePaletteFxColorSource(guarded), new PaletteFxConditions { SamusY = 0, EquippedItems = 0, EnemyZeroIsDead = false, AreaMiniBossDefeated = false });
+                StepScreenShowing(paletteFx, new ReferencePaletteFxColorSource(guarded));
             }
-            AssertTrue(!paletteFx.IsDefinitionActive(definitionPointer),
+            AssertTrue(!paletteFx.IsRunning(definitionPointer),
                 $"{owner} whiteout deletes after its final hold");
             AssertEqual(0, guarded.ForbiddenReadAttempts,
                 $"{owner} whiteout avoids mechanics ROM reads");
@@ -388,24 +322,21 @@ internal static class PaletteFxInstructionCodesVerification
     }
 
     /// <summary>Checks the Zebes explosion finale's compiled mechanics through its delete opcode.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for compiled Zebes Explosion Finale palette-FX program mechanics words")]
     private static void VerifyZebesExplosionFinalePaletteFxColorDefinitions(
         SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace bus)
     {
 
         var guarded = NewPaletteFxMechanicsForbiddenBus(bus, out StrongBox<int> guardedPresentationReads);
-        var paletteFxSession = new PaletteFxSessionState();
-        var paletteFx = new RoomPaletteFxSystem(paletteFxSession);
-        paletteFx.SpawnDefinition(
-            ZebesExplosionFinalePaletteFxColorDefinitions.DefinitionPointer,
-            0);
+        var paletteFxSession = new ColourEffectSessionState();
+        var paletteFx = global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Fx.ColourEffectSystem>([typeof(global::SuperMetroid.Core.Fx.ColourEffectSessionState), typeof(global::SuperMetroid.Core.Audio.GameplaySoundRequests)], new object?[] { paletteFxSession, SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone() });
+        paletteFx.StartScreen(ZebesExplosionFinalePaletteFxColorDefinitions.DefinitionPointer);
         for (int step = 0;
              step <= ZebesExplosionFinalePaletteFxColorDefinitions.CycleFrames;
              step++)
         {
-            paletteFx.Step(new SnesCgram(), new ReferencePaletteFxColorSource(guarded), new PaletteFxConditions { SamusY = 0, EquippedItems = 0, EnemyZeroIsDead = false, AreaMiniBossDefeated = false });
+            StepScreenShowing(paletteFx, new ReferencePaletteFxColorSource(guarded));
         }
-        AssertTrue(!paletteFx.IsDefinitionActive(
+        AssertTrue(!paletteFx.IsRunning(
                 ZebesExplosionFinalePaletteFxColorDefinitions.DefinitionPointer),
             "Zebes explosion finale deletes after its final hold");
         AssertEqual(0, guarded.ForbiddenReadAttempts,
@@ -419,24 +350,21 @@ internal static class PaletteFxInstructionCodesVerification
     }
 
     /// <summary>Checks the foreground explosion palette program through its native delete instruction.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for compiled Zebes Explosion Foreground palette-FX program mechanics words")]
     internal static void VerifyZebesExplosionForegroundPaletteFxColorDefinitions(
         SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace bus)
     {
 
         var guarded = NewPaletteFxMechanicsForbiddenBus(bus, out StrongBox<int> guardedPresentationReads);
-        var paletteFxSession = new PaletteFxSessionState();
-        var paletteFx = new RoomPaletteFxSystem(paletteFxSession);
-        paletteFx.SpawnDefinition(
-            ZebesExplosionForegroundPaletteFxColorDefinitions.DefinitionPointer,
-            0);
+        var paletteFxSession = new ColourEffectSessionState();
+        var paletteFx = global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Fx.ColourEffectSystem>([typeof(global::SuperMetroid.Core.Fx.ColourEffectSessionState), typeof(global::SuperMetroid.Core.Audio.GameplaySoundRequests)], new object?[] { paletteFxSession, SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone() });
+        paletteFx.StartScreen(ZebesExplosionForegroundPaletteFxColorDefinitions.DefinitionPointer);
         for (int step = 0;
              step <= ZebesExplosionForegroundPaletteFxColorDefinitionsConstants.CycleFrames;
              step++)
         {
-            paletteFx.Step(new SnesCgram(), new ReferencePaletteFxColorSource(guarded), new PaletteFxConditions { SamusY = 0, EquippedItems = 0, EnemyZeroIsDead = false, AreaMiniBossDefeated = false });
+            StepScreenShowing(paletteFx, new ReferencePaletteFxColorSource(guarded));
         }
-        AssertTrue(!paletteFx.IsDefinitionActive(
+        AssertTrue(!paletteFx.IsRunning(
                 ZebesExplosionForegroundPaletteFxColorDefinitions.DefinitionPointer),
             "Zebes explosion foreground deletes after its final hold");
         AssertEqual(0, guarded.ForbiddenReadAttempts,
@@ -450,24 +378,21 @@ internal static class PaletteFxInstructionCodesVerification
     }
 
     /// <summary>Checks the exploding-Zebes fade program's compiled bytes and terminal delete against the cartridge.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for compiled Exploding Zebes Fade palette-FX program mechanics words")]
     private static void VerifyExplodingZebesFadePaletteFxColorDefinitions(
         SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace bus)
     {
 
         var guarded = NewPaletteFxMechanicsForbiddenBus(bus, out StrongBox<int> guardedPresentationReads);
-        var paletteFxSession = new PaletteFxSessionState();
-        var paletteFx = new RoomPaletteFxSystem(paletteFxSession);
-        paletteFx.SpawnDefinition(
-            ExplodingZebesFadePaletteFxColorDefinitions.DefinitionPointer,
-            0);
+        var paletteFxSession = new ColourEffectSessionState();
+        var paletteFx = global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Fx.ColourEffectSystem>([typeof(global::SuperMetroid.Core.Fx.ColourEffectSessionState), typeof(global::SuperMetroid.Core.Audio.GameplaySoundRequests)], new object?[] { paletteFxSession, SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone() });
+        paletteFx.StartScreen(ExplodingZebesFadePaletteFxColorDefinitions.DefinitionPointer);
         for (int step = 0;
              step <= ExplodingZebesFadePaletteFxColorDefinitions.CycleFrames;
              step++)
         {
-            paletteFx.Step(new SnesCgram(), new ReferencePaletteFxColorSource(guarded), new PaletteFxConditions { SamusY = 0, EquippedItems = 0, EnemyZeroIsDead = false, AreaMiniBossDefeated = false });
+            StepScreenShowing(paletteFx, new ReferencePaletteFxColorSource(guarded));
         }
-        AssertTrue(!paletteFx.IsDefinitionActive(
+        AssertTrue(!paletteFx.IsRunning(
                 ExplodingZebesFadePaletteFxColorDefinitions.DefinitionPointer),
             "exploding-Zebes fade deletes after its final hold");
         AssertEqual(0, guarded.ForbiddenReadAttempts,
@@ -483,7 +408,6 @@ internal static class PaletteFxInstructionCodesVerification
 
 
     /// <summary>Checks Ceres engine and navigation-light palette records across their native bank-$8D span.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for compiled Ceres Cinematic Light palette-FX program mechanics words")]
     private static void VerifyCeresCinematicLightPaletteFxColorDefinitions(
         SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace bus)
     {
@@ -520,12 +444,12 @@ internal static class PaletteFxInstructionCodesVerification
                     .NavigationLightsColorsPerFrame;
 
             var guarded = NewPaletteFxMechanicsForbiddenBus(bus, out StrongBox<int> guardedPresentationReads);
-            var paletteFxSession = new PaletteFxSessionState();
-            var paletteFx = new RoomPaletteFxSystem(paletteFxSession);
-            paletteFx.SpawnDefinition(definitionPointer, 0);
+            var paletteFxSession = new ColourEffectSessionState();
+            var paletteFx = global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Fx.ColourEffectSystem>([typeof(global::SuperMetroid.Core.Fx.ColourEffectSessionState), typeof(global::SuperMetroid.Core.Audio.GameplaySoundRequests)], new object?[] { paletteFxSession, SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone() });
+            paletteFx.StartScreen(definitionPointer);
             for (int step = 0; step <= cycleFrames; step++)
-                paletteFx.Step(new SnesCgram(), new ReferencePaletteFxColorSource(guarded), new PaletteFxConditions { SamusY = 0, EquippedItems = 0, EnemyZeroIsDead = false, AreaMiniBossDefeated = false });
-            AssertTrue(paletteFx.IsDefinitionActive(definitionPointer),
+                StepScreenShowing(paletteFx, new ReferencePaletteFxColorSource(guarded));
+            AssertTrue(paletteFx.IsRunning(definitionPointer),
                 $"{owner} completes and repeats its cycle");
             AssertEqual(0, guarded.ForbiddenReadAttempts,
                 $"{owner} avoids mechanics ROM reads");
@@ -537,18 +461,17 @@ internal static class PaletteFxInstructionCodesVerification
 
 
     /// <summary>Checks the upper-Crateria red flash against both the room catalog and native loop words.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for compiled Upper Crateria Escape Red Flash palette-FX program mechanics words")]
     private static void VerifyUpperCrateriaEscapeRedFlashPaletteFxColorDefinitions(
         SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace bus)
     {
 
         var guarded = NewPaletteFxMechanicsForbiddenBus(bus, out StrongBox<int> guardedPresentationReads);
-        var paletteFxSession = new PaletteFxSessionState();
-        var paletteFx = new RoomPaletteFxSystem(paletteFxSession);
-        paletteFx.SpawnDefinition(UpperCrateriaEscapeRedFlashPaletteFxColorDefinitions.DefinitionPointer, 0);
+        var paletteFxSession = new ColourEffectSessionState();
+        var paletteFx = global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Fx.ColourEffectSystem>([typeof(global::SuperMetroid.Core.Fx.ColourEffectSessionState), typeof(global::SuperMetroid.Core.Audio.GameplaySoundRequests)], new object?[] { paletteFxSession, SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone() });
+        paletteFx.Start(UpperCrateriaEscapeRedFlashPaletteFxColorDefinitions.DefinitionPointer, 0);
         for (int step = 0; step <= UpperCrateriaEscapeRedFlashPaletteFxColorDefinitions.CycleFrames; step++)
-            paletteFx.Step(new SnesCgram(), new ReferencePaletteFxColorSource(guarded), new PaletteFxConditions { SamusY = 0, EquippedItems = 0, EnemyZeroIsDead = false, AreaMiniBossDefeated = false });
-        AssertTrue(paletteFx.IsDefinitionActive(UpperCrateriaEscapeRedFlashPaletteFxColorDefinitions.DefinitionPointer),
+            StepShowing(paletteFx, new ReferencePaletteFxColorSource(guarded));
+        AssertTrue(paletteFx.IsRunning(UpperCrateriaEscapeRedFlashPaletteFxColorDefinitions.DefinitionPointer),
             "upper-Crateria escape flash completes and repeats its cycle");
         AssertEqual(0, guarded.ForbiddenReadAttempts, "upper-Crateria escape flash avoids mechanics ROM reads");
         AssertEqual((UpperCrateriaEscapeRedFlashPaletteFxColorDefinitionsConstants.FrameCount + 1) *
@@ -558,25 +481,24 @@ internal static class PaletteFxInstructionCodesVerification
 
 
     /// <summary>Checks the old-Tourian red flash's compiled mechanics against its native loop span.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for compiled Old Tourian Escape Red Flash palette-FX program mechanics words")]
     private static void VerifyOldTourianEscapeRedFlashPaletteFxColorDefinitions(
         SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace bus)
     {
 
         var guarded = NewPaletteFxMechanicsForbiddenBus(bus, out StrongBox<int> guardedPresentationReads);
-        var paletteFxSession = new PaletteFxSessionState();
-        var paletteFx = new RoomPaletteFxSystem(paletteFxSession);
-        paletteFx.SpawnDefinition(
+        var paletteFxSession = new ColourEffectSessionState();
+        var paletteFx = global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Fx.ColourEffectSystem>([typeof(global::SuperMetroid.Core.Fx.ColourEffectSessionState), typeof(global::SuperMetroid.Core.Audio.GameplaySoundRequests)], new object?[] { paletteFxSession, SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone() });
+        paletteFx.Start(
             OldTourianEscapeRedFlashPaletteFxColorDefinitions.DefinitionPointer,
             equippedItems: 0);
         for (int step = 0;
              step <= OldTourianEscapeRedFlashPaletteFxColorDefinitions.CycleFrames;
              step++)
         {
-            paletteFx.Step(new SnesCgram(), new ReferencePaletteFxColorSource(guarded), new PaletteFxConditions { SamusY = 0, EquippedItems = 0, EnemyZeroIsDead = false, AreaMiniBossDefeated = false });
+            StepShowing(paletteFx, new ReferencePaletteFxColorSource(guarded));
         }
 
-        AssertTrue(paletteFx.IsDefinitionActive(
+        AssertTrue(paletteFx.IsRunning(
                 OldTourianEscapeRedFlashPaletteFxColorDefinitions.DefinitionPointer),
             "old-Tourian red flash completes and repeats its full cycle");
         AssertEqual(0, guarded.ForbiddenReadAttempts,
@@ -590,7 +512,6 @@ internal static class PaletteFxInstructionCodesVerification
     }
 
     /// <summary>Checks the Tourian shared red flash from its general-level entry through the loop operand.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for compiled Tourian Escape Shared Red Flash palette-FX program mechanics words")]
     private static void VerifyTourianEscapeSharedRedFlashPaletteFxColorDefinitions(
         SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace bus)
     {
@@ -599,17 +520,17 @@ internal static class PaletteFxInstructionCodesVerification
                  TourianEscapeSharedRedFlashPaletteFxColorToolingDefinitions.All)
         {
             var guarded = NewPaletteFxMechanicsForbiddenBus(bus, out StrongBox<int> guardedPresentationReads);
-            var paletteFxSession = new PaletteFxSessionState();
-            var paletteFx = new RoomPaletteFxSystem(paletteFxSession);
-            paletteFx.SpawnDefinition(definition.DefinitionPointer, equippedItems: 0);
+            var paletteFxSession = new ColourEffectSessionState();
+            var paletteFx = global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Fx.ColourEffectSystem>([typeof(global::SuperMetroid.Core.Fx.ColourEffectSessionState), typeof(global::SuperMetroid.Core.Audio.GameplaySoundRequests)], new object?[] { paletteFxSession, SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone() });
+            paletteFx.Start(definition.DefinitionPointer, equippedItems: 0);
             for (int step = 0;
                  step <= TourianEscapeSharedRedFlashPaletteFxColorDefinitions.CycleFrames;
                  step++)
             {
-                paletteFx.Step(new SnesCgram(), new ReferencePaletteFxColorSource(guarded), new PaletteFxConditions { SamusY = 0, EquippedItems = 0, EnemyZeroIsDead = false, AreaMiniBossDefeated = false });
+                StepShowing(paletteFx, new ReferencePaletteFxColorSource(guarded));
             }
 
-            AssertTrue(paletteFx.IsDefinitionActive(definition.DefinitionPointer),
+            AssertTrue(paletteFx.IsRunning(definition.DefinitionPointer),
                 $"{definition.Owner} completes and repeats the shared cycle");
             AssertEqual(0, guarded.ForbiddenReadAttempts,
                 $"{definition.Owner} avoids mechanics ROM reads");
@@ -625,17 +546,16 @@ internal static class PaletteFxInstructionCodesVerification
 
 
     /// <summary>Checks the beacon palette cycle from setup through its loop operand.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
-    [CpuBusBoundary("exact bus test: retail ROM oracle for compiled Beacon palette-FX program mechanics words")]
     private static void VerifyBeaconPaletteFxColorDefinitions(
         SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace bus)
     {
 
         var guarded = NewPaletteFxMechanicsForbiddenBus(bus, out StrongBox<int> guardedPresentationReads);
-        var paletteFxSession = new PaletteFxSessionState();
-        var paletteFx = new RoomPaletteFxSystem(paletteFxSession);
+        var paletteFxSession = new ColourEffectSessionState();
+        var paletteFxSounds = SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone();
+        var paletteFx = global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Fx.ColourEffectSystem>([typeof(global::SuperMetroid.Core.Fx.ColourEffectSessionState), typeof(global::SuperMetroid.Core.Audio.GameplaySoundRequests)], new object?[] { paletteFxSession, paletteFxSounds });
         var cgram = new SnesCgram();
-        paletteFx.SpawnDefinition(
+        paletteFx.Start(
             BeaconPaletteFxColorDefinitions.DefinitionPointer,
             equippedItems: 0);
         int soundCount = 0;
@@ -643,22 +563,25 @@ internal static class PaletteFxInstructionCodesVerification
              step <= BeaconPaletteFxColorDefinitions.CycleFrames;
              step++)
         {
-            paletteFx.Step(cgram, new ReferencePaletteFxColorSource(guarded), new PaletteFxConditions { SamusY = 0, EquippedItems = 0, EnemyZeroIsDead = false, AreaMiniBossDefeated = false });
-            if (paletteFx.SoundRequests.Count == 0)
+            // The room's groups show each record as it is shown over the room's pictures, as the import's shades of them (#1512).
+            // Each step is an update of its own; the effects' record keeps only its sounds.
+            paletteFxSounds.BeginRecordedUpdate();
+            StepShowing(paletteFx, new ReferencePaletteFxColorSource(guarded), cgram);
+            if (paletteFxSounds.SoundRequests.Count == 0)
                 continue;
-            AssertEqual(1, paletteFx.SoundRequests.Count,
+            AssertEqual(1, paletteFxSounds.SoundRequests.Count,
                 "beacon publishes one sound at its midpoint");
-            AssertEqual(SoundEffectLibrary.Library2,
-                paletteFx.SoundRequests[0].SoundEffect.Library,
+            AssertEqual(SoundEffectLibrary.Enemies,
+                paletteFxSounds.SoundRequests[0].SoundEffect.Library,
                 "beacon selects sound library two");
-            AssertEqual(BeaconPaletteFxColorDefinitionsConstants.SoundId,
-                paletteFx.SoundRequests[0].SoundEffect.Value,
+            AssertEqual(SoundEffectCommands.Decode(SoundEffectLibrary.Enemies, BeaconPaletteFxColorDefinitionsConstants.SoundId),
+                paletteFxSounds.SoundRequests[0].SoundEffect,
                 "beacon retains its compiled sound ID");
             soundCount++;
         }
 
         AssertEqual(1, soundCount, "beacon queues its sound once per complete cycle");
-        AssertTrue(paletteFx.IsDefinitionActive(
+        AssertTrue(paletteFx.IsRunning(
                 BeaconPaletteFxColorDefinitions.DefinitionPointer),
             "beacon remains active after its complete cycle");
         AssertEqual(0, guarded.ForbiddenReadAttempts,
@@ -679,8 +602,6 @@ internal static class PaletteFxInstructionCodesVerification
     }
 
     /// <summary>Checks the Tourian glow clone and loop mechanics at their word-aligned native addresses.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
-    [CpuBusBoundary("exact bus test: retail ROM oracle for compiled Tourian Glow palette-FX program mechanics words")]
     private static void VerifyTourianGlowPaletteFxColorDefinitions(
         SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace bus)
     {
@@ -688,22 +609,22 @@ internal static class PaletteFxInstructionCodesVerification
         foreach (ushort definition in new ushort[]
                  {
                      TourianGlowPaletteFxColorDefinitions.LiveDefinitionPointer,
-                     TourianGlowPaletteFxColorDefinitions.CloneDefinitionPointer,
                  })
         {
             var guarded = NewPaletteFxMechanicsForbiddenBus(bus, out StrongBox<int> guardedPresentationReads);
-            var paletteFxSession = new PaletteFxSessionState();
-            var paletteFx = new RoomPaletteFxSystem(paletteFxSession);
+            var paletteFxSession = new ColourEffectSessionState();
+            var paletteFx = global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Fx.ColourEffectSystem>([typeof(global::SuperMetroid.Core.Fx.ColourEffectSessionState), typeof(global::SuperMetroid.Core.Audio.GameplaySoundRequests)], new object?[] { paletteFxSession, SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone() });
             var cgram = new SnesCgram();
-            paletteFx.SpawnDefinition(definition, equippedItems: 0);
+            paletteFx.Start(definition, equippedItems: 0);
             for (int step = 0;
                  step <= TourianGlowPaletteFxColorDefinitions.CycleFrames;
                  step++)
             {
-                paletteFx.Step(cgram, new ReferencePaletteFxColorSource(guarded), new PaletteFxConditions { SamusY = 0, EquippedItems = 0, EnemyZeroIsDead = false, AreaMiniBossDefeated = false });
+                // The room's groups show each record as it is shown over the room's pictures, as the import's shades of them (#1512).
+                StepShowing(paletteFx, new ReferencePaletteFxColorSource(guarded), cgram);
             }
 
-            AssertTrue(paletteFx.IsDefinitionActive(definition),
+            AssertTrue(paletteFx.IsRunning(definition),
                 $"Tourian glow definition $8D:{definition:X4} completes its loop");
             AssertEqual(0, guarded.ForbiddenReadAttempts,
                 $"Tourian glow definition $8D:{definition:X4} avoids mechanics ROM reads");
@@ -723,41 +644,30 @@ internal static class PaletteFxInstructionCodesVerification
             AssertEqual(0x0019, cgram.Colors[0x78],
                 "Tourian glow resumes after the native six-byte skip");
         }
-
-        var deletionFxSession = new PaletteFxSessionState();
-        var deletionFx = new RoomPaletteFxSystem(deletionFxSession);
-        deletionFx.SpawnDefinition(TourianGlowPaletteFxColorDefinitions.LiveDefinitionPointer, 0);
-        deletionFx.SpawnDefinition(0xf795, 0);
-        deletionFx.SpawnDefinition(0xf799, 0);
-        deletionFx.Step(new SnesCgram(), new ReferencePaletteFxColorSource(bus), new PaletteFxConditions { SamusY = 0, EquippedItems = 0, EnemyZeroIsDead = false, AreaMiniBossDefeated = false });
-        deletionFx.Step(new SnesCgram(), new ReferencePaletteFxColorSource(bus), new PaletteFxConditions { SamusY = 0, EquippedItems = 0, EnemyZeroIsDead = false, AreaMiniBossDefeated = false });
-        AssertTrue(!deletionFx.IsDefinitionActive(
-                TourianGlowPaletteFxColorDefinitions.LiveDefinitionPointer),
-            "Tourian glow pre-instruction deletes its owner when two later slots exist");
     }
 
 
 
     /// <summary>Checks Red Brinstar glow color-index setup and loop mechanics against their retail words.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for compiled Red Brinstar Glow palette-FX program mechanics words")]
     private static void VerifyRedBrinstarGlowPaletteFxColorDefinitions(
         ISnesAddressSpace bus)
     {
         var guarded = NewPaletteFxMechanicsForbiddenBus(bus, out StrongBox<int> guardedPresentationReads);
-        var paletteFxSession = new PaletteFxSessionState();
-        var paletteFx = new RoomPaletteFxSystem(paletteFxSession);
+        var paletteFxSession = new ColourEffectSessionState();
+        var paletteFx = global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Fx.ColourEffectSystem>([typeof(global::SuperMetroid.Core.Fx.ColourEffectSessionState), typeof(global::SuperMetroid.Core.Audio.GameplaySoundRequests)], new object?[] { paletteFxSession, SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone() });
         var cgram = new SnesCgram();
         const ushort definition =
             RedBrinstarGlowPaletteFxColorDefinitionsConstants.DefinitionPointer;
-        paletteFx.SpawnDefinition(definition, equippedItems: 0);
+        paletteFx.Start(definition, equippedItems: 0);
         int cycleFrames =
             RedBrinstarGlowPaletteFxColorDefinitionsConstants.FrameCount * 10;
         for (int step = 0; step <= cycleFrames; step++)
         {
-            paletteFx.Step(cgram, new ReferencePaletteFxColorSource(guarded), new PaletteFxConditions { SamusY = 0, EquippedItems = 0, EnemyZeroIsDead = false, AreaMiniBossDefeated = false });
+            // The room's groups show each record as it is shown over the room's pictures, as the import's shades of them (#1512).
+            StepShowing(paletteFx, new ReferencePaletteFxColorSource(guarded), cgram);
         }
 
-        AssertTrue(paletteFx.IsDefinitionActive(definition),
+        AssertTrue(paletteFx.IsRunning(definition),
             "Red Brinstar glow program loops after fourteen frames");
         AssertEqual(0, guarded.ForbiddenReadAttempts,
             "Red Brinstar glow program avoids mechanics ROM reads");
@@ -772,7 +682,6 @@ internal static class PaletteFxInstructionCodesVerification
 
 
     /// <summary>Checks statue greying programs with both goto and delete endings against native words.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for compiled Tourian Statue Grey palette-FX program mechanics words")]
     private static void VerifyTourianStatueGreyPaletteFxColorDefinitions(
         ISnesAddressSpace bus)
     {
@@ -780,24 +689,24 @@ internal static class PaletteFxInstructionCodesVerification
                  TourianStatueGreyPaletteFxColorToolingDefinitions.All)
         {
             var guarded = NewPaletteFxMechanicsForbiddenBus(bus, out StrongBox<int> guardedPresentationReads);
-            var paletteFxSession = new PaletteFxSessionState();
-            var paletteFx = new RoomPaletteFxSystem(paletteFxSession);
-            paletteFx.SpawnDefinition(definition.DefinitionPointer, equippedItems: 0);
+            var paletteFxSession = new ColourEffectSessionState();
+            var paletteFx = global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Fx.ColourEffectSystem>([typeof(global::SuperMetroid.Core.Fx.ColourEffectSessionState), typeof(global::SuperMetroid.Core.Audio.GameplaySoundRequests)], new object?[] { paletteFxSession, SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone() });
+            paletteFx.Start(definition.DefinitionPointer, equippedItems: 0);
             for (int step = 0;
                  step < TourianStatueGreyPaletteFxColorDefinitions.FramesThroughDeletion;
                  step++)
             {
-                paletteFx.Step(new SnesCgram(), new ReferencePaletteFxColorSource(guarded), new PaletteFxConditions { SamusY = 0, EquippedItems = 0, EnemyZeroIsDead = false, AreaMiniBossDefeated = false });
+                StepShowing(paletteFx, new ReferencePaletteFxColorSource(guarded));
             }
 
-            AssertTrue(!paletteFx.IsDefinitionActive(definition.DefinitionPointer),
+            AssertTrue(!paletteFx.IsRunning(definition.DefinitionPointer),
                 $"palette-FX definition $8D:{definition.DefinitionPointer:X4} reaches " +
                 "compiled deletion");
             AssertEqual(0, guarded.ForbiddenReadAttempts,
                 $"palette-FX definition $8D:{definition.DefinitionPointer:X4} avoids statue " +
                 "mechanics ROM reads");
             AssertEqual(
-                TourianStatueGreyPaletteFxColorDefinitions.FrameCount *
+                TourianStatueGreyPaletteFxColorDefinitions.ColorFrames.FrameCount *
                     TourianStatueGreyPaletteFxColorDefinitions.ColorsPerFrame *
                     sizeof(ushort),
                 guardedPresentationReads.Value,
@@ -807,22 +716,22 @@ internal static class PaletteFxInstructionCodesVerification
     }
 
     /// <summary>Checks the Wrecked Ship green light's color index and repeating palette mechanics.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for compiled Wrecked Ship Green Light palette-FX program mechanics words")]
     private static void VerifyWreckedShipGreenLightPaletteFxColorDefinitions(
         ISnesAddressSpace bus)
     {
-        foreach (ushort definition in new ushort[] { 0xf76d, 0xf771 })
+        foreach (ushort definition in new ushort[] { 0xf76d })
         {
             var guarded = NewPaletteFxMechanicsForbiddenBus(bus, out StrongBox<int> guardedPresentationReads);
-            var paletteFxSession = new PaletteFxSessionState();
-            var paletteFx = new RoomPaletteFxSystem(paletteFxSession);
+            var paletteFxSession = new ColourEffectSessionState();
+            var paletteFx = global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Fx.ColourEffectSystem>([typeof(global::SuperMetroid.Core.Fx.ColourEffectSessionState), typeof(global::SuperMetroid.Core.Audio.GameplaySoundRequests)], new object?[] { paletteFxSession, SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone() });
             var cgram = new SnesCgram();
-            paletteFx.SpawnDefinition(definition, equippedItems: 0);
+            paletteFx.Start(definition, equippedItems: 0);
             int steps = 1 +
                 WreckedShipGreenLightPaletteFxColorDefinitionsConstants.FrameCount * 10;
             for (int step = 0; step <= steps; step++)
             {
-                paletteFx.Step(cgram, new ReferencePaletteFxColorSource(guarded), new PaletteFxConditions { SamusY = 0, EquippedItems = 0, EnemyZeroIsDead = false, AreaMiniBossDefeated = false });
+                // The room's groups show each record as it is shown over the room's pictures, as the import's shades of them (#1512).
+                StepShowing(paletteFx, new ReferencePaletteFxColorSource(guarded), cgram);
             }
 
             AssertEqual(0, guarded.ForbiddenReadAttempts,
@@ -838,16 +747,16 @@ internal static class PaletteFxInstructionCodesVerification
 
 
     /// <summary>Checks each suit's heat source table from the native LDA operand and its compiled instruction list.</summary>
-    internal static void VerifyPaletteFxHeatInstructionListDefinitions(
+    internal static void VerifyPaletteFxHeatAnimationScriptDefinitions(
         ISnesAddressSpace bus)
     {
         // Native LDA operands select each original table, independently of production
         // source-address helpers and the replacement program-stride calculation.
         var sources = new PaletteFxInstructionCodesSource[]
         {
-            new PaletteFxInstructionCodesSource(PaletteFxHeatSuit.Power, 0x8de3d6),
-            new PaletteFxInstructionCodesSource(PaletteFxHeatSuit.Varia, 0x8de3d1),
-            new PaletteFxInstructionCodesSource(PaletteFxHeatSuit.Gravity, 0x8de3c7),
+            new PaletteFxInstructionCodesSource(ColourEffectHeatSuit.Power, 0x8de3d6),
+            new PaletteFxInstructionCodesSource(ColourEffectHeatSuit.Varia, 0x8de3d1),
+            new PaletteFxInstructionCodesSource(ColourEffectHeatSuit.Gravity, 0x8de3c7),
         };
         foreach (var (suit, operand) in sources)
         {
@@ -855,32 +764,37 @@ internal static class PaletteFxInstructionCodesVerification
             for (ushort phase = 0; phase < 16; phase++)
             {
                 ushort expected = ReadVerificationWord(bus, table + 2 * phase);
-                AssertEqual(expected, PaletteFxHeatInstructionListDefinitions.Resolve(suit, phase),
+                AssertEqual(expected, PaletteFxHeatAnimationScriptDefinitions.Resolve(suit, phase),
                     "Every original heat selector word");
                 AssertEqual((ushort)(table + 2 * phase),
-                    PaletteFxHeatInstructionListDefinitions.NativeSourceAddress(suit, phase),
+                    PaletteFxHeatAnimationScriptDefinitions.NativeSourceAddress(suit, phase),
                     "Verification source alias preserves original pointer location");
                 AssertEqual((ushort)PaletteFxInstruction.Wait, ReadVerificationWord(bus, 0x8d0000 | (expected + 32)),
                     "Native frame contains duration, fifteen color words, then Done");
             }
             foreach (ushort phase in new ushort[] { 16, 17, ushort.MaxValue })
                 AssertThrows<ArgumentOutOfRangeException>(
-                    () => PaletteFxHeatInstructionListDefinitions.Resolve(suit, phase), "Reject invalid heat phase");
+                    () => PaletteFxHeatAnimationScriptDefinitions.Resolve(suit, phase), "Reject invalid heat phase");
         }
         foreach (int invalid in new[] { -1, 3, int.MinValue, int.MaxValue })
             AssertThrows<ArgumentOutOfRangeException>(
-                () => PaletteFxHeatInstructionListDefinitions.Resolve((PaletteFxHeatSuit)invalid, 0), "Reject unknown suit");
+                () => PaletteFxHeatAnimationScriptDefinitions.Resolve((ColourEffectHeatSuit)invalid, 0), "Reject unknown suit");
         ushort gravityMask = ReadVerificationWord(bus, 0x8de3c2);
         ushort variaMask = ReadVerificationWord(bus, 0x8de3cc);
-        for (int equipment = 0; equipment <= ushort.MaxValue; equipment++)
+        // Every equipment word Samus's items can record: each word whose set bits are all item bits.
+        ushort itemBits = Enum.GetValues<SamusEquipmentFlags>().Aggregate((all, item) => all | item).ToEquipmentWord();
+        for (int word = 0; word <= ushort.MaxValue; word++)
         {
+            if ((word & ~itemBits) != 0)
+                continue;
+            ushort equipment = (ushort)word;
             int operand = (equipment & gravityMask) != 0 ? 0x8de3c7 :
                 (equipment & variaMask) != 0 ? 0x8de3d1 : 0x8de3d6;
             int table = 0x8d0000 | ReadVerificationWord(bus, operand);
             for (ushort phase = 0; phase < 16; phase++)
                 AssertEqual(ReadVerificationWord(bus, table + 2 * phase),
-                    PaletteFxHeatInstructionListDefinitionsConstants.ResolveForEquippedItems((SamusEquipmentFlags)equipment, phase),
-                    "All equipment words preserve native Gravity-before-Varia selection at every phase");
+                    PaletteFxHeatAnimationScriptDefinitionsConstants.ResolveForEquippedItems(SamusEquipmentWordCodec.FromEquipmentWord(equipment), phase),
+                    "Every recordable equipment word preserves native Gravity-before-Varia selection at every phase");
         }
     }
 
@@ -892,41 +806,45 @@ internal static class PaletteFxInstructionCodesVerification
     /// </summary>
     private static void VerifyNorfairHeatPaletteHandshake(ISnesAddressSpace bus)
     {
-        var paletteFxSession = new PaletteFxSessionState();
-        var paletteFx = new RoomPaletteFxSystem(paletteFxSession);
+        var paletteFxSession = new ColourEffectSessionState();
+        var paletteFxSounds = SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone();
+        var paletteFx = global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Fx.ColourEffectSystem>([typeof(global::SuperMetroid.Core.Fx.ColourEffectSessionState), typeof(global::SuperMetroid.Core.Audio.GameplaySoundRequests)], new object?[] { paletteFxSession, paletteFxSounds });
         var cgram = new SnesCgram();
-        var samus = new SamusState { Health = 99 };
-        paletteFx.SpawnDefinition(definition: 0xf761, equippedItems: 0);
-        paletteFx.SpawnDefinition(definition: 0xf785, equippedItems: 0);
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork()) { Health = 99 };
+        paletteFx.Start(definition: 0xf761, equippedItems: 0);
+        paletteFx.Start(definition: 0xf785, equippedItems: 0);
 
         int damageSoundCount = 0;
         for (ushort frame = 0; frame <= 17; frame++)
         {
-            paletteFx.Step(cgram, new ReferencePaletteFxColorSource(bus), new PaletteFxConditions { SamusY = samus.Position.Y.Whole, EquippedItems = samus.EquippedItems, EnemyZeroIsDead = false, AreaMiniBossDefeated = false, Samus = samus.RoomView, NmiFrameCounter = frame });
-            damageSoundCount += paletteFx.SoundRequests.Count;
-            foreach (SoundRequest request in paletteFx.SoundRequests)
+            paletteFxSounds.BeginRecordedUpdate();
+            paletteFx.Step(new ColourEffectInputs { SamusY = samus.Position.Y.Whole, EquippedItems = samus.EquippedItems, AreaMiniBossDefeated = false, Samus = new FixtureRoomSamus(() => samus), FrameCounter = frame });
+            // The room's groups show their records over the room's pictures as the import's shades of them (#1512).
+            PaletteFxRoomLook.LayShownShades(paletteFx, cgram, new ReferencePaletteFxColorSource(bus));
+            damageSoundCount += paletteFxSounds.SoundRequests.Count;
+            foreach (SoundRequest request in paletteFxSounds.SoundRequests)
             {
-                AssertEqual(SoundEffectLibrary3Sounds.EnvironmentalDamage,
+                AssertEqual(RoomSound.IncrementalEnergy,
                     request.SoundEffect,
-                    "retail Norfair heat owner publishes native library-three sound");
-                AssertEqual(PaletteFxHeatData.DamageSoundMaximumQueued,
-                    request.MaximumQueued,
-                    "retail Norfair heat owner uses native Max6 queue");
+                    "retail Norfair heat owner requests the incremental-energy sound");
+                AssertEqual(ColourEffectHeatData.DamageSoundPriority,
+                    request.Priority,
+                    "retail Norfair heat owner requests the heat-damage priority");
             }
             if (frame == 16)
             {
-                AssertEqual(1, paletteFxSession.SamusInHeatPaletteIndex,
+                AssertEqual(HeatPhase.InOrder[1], paletteFxSession.PublishedHeatPhase,
                     "$F785 publishes its second heat phase on its own slot pass");
-                AssertEqual(0, paletteFxSession.PreviousSamusInHeatPaletteIndex,
+                AssertEqual(HeatPhase.First, paletteFxSession.ShimmerHeatPhase,
                     "shared heat owner has not consumed the later slot's phase in the same frame");
             }
         }
 
-        AssertEqual(0x0004, samus.LiquidPhysics.PeriodicDamage,
+        AssertEqual(0x0004, samus.PeriodicDamage.Pending.Whole,
             "retail Norfair heat owner carries quarter-units into whole damage");
-        AssertEqual(0x4000, samus.LiquidPhysics.PeriodicSubDamage,
+        AssertEqual(0x4000, samus.PeriodicDamage.Pending.Fraction,
             "retail Norfair heat owner retains exact 16.16 fractional carry");
-        AssertEqual(1, paletteFxSession.PreviousSamusInHeatPaletteIndex,
+        AssertEqual(HeatPhase.InOrder[1], paletteFxSession.ShimmerHeatPhase,
             "shared heat owner consumes $F785 phase on following frame");
         AssertEqual(2, damageSoundCount,
             "retail Norfair heat owner publishes on frame-eight boundaries");
@@ -947,8 +865,17 @@ internal static class PaletteFxInstructionCodesVerification
     /// <summary>
     /// Classifies one palette-FX bus read: the failure message for a compiled mechanic or an
     /// unclassified bank-$8D byte, and how many live presentation color tables the byte belongs to.
+    /// The classification depends on the address alone, so each address is classified once per process
+    /// however many guarded reads reach it.
     /// </summary>
-    private static ClassifyPaletteFxReadResult ClassifyPaletteFxRead(int address)
+    private static ClassifyPaletteFxReadResult ClassifyPaletteFxRead(int address) =>
+        classifiedPaletteFxReads.GetOrAdd(address, ClassifyPaletteFxReadOnce);
+
+    /// <summary>Each bus address's palette-FX read classification, made on its first guarded read.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, ClassifyPaletteFxReadResult> classifiedPaletteFxReads = new();
+
+    /// <summary>Classifies one palette-FX bus read against every compiled mechanic and live presentation table.</summary>
+    private static ClassifyPaletteFxReadResult ClassifyPaletteFxReadOnce(int address)
     {
         int presentationReads = 0;
         int presentationReadsBefore = presentationReads;
@@ -957,7 +884,7 @@ internal static class PaletteFxInstructionCodesVerification
         if (source.Bank == 0x8d)
         {
             foreach (TitleScreenAmbientPaletteFxColorDefinition definition in
-                     TitleScreenAmbientPaletteFxColorDefinitions.All)
+                     TitleScreenAmbientPaletteOwners.All)
             {
                 for (int frame = 0; frame < definition.FrameCount; frame++)
                 {
@@ -1041,7 +968,7 @@ internal static class PaletteFxInstructionCodesVerification
                      PlanetZebesTextPaletteFxColorDefinitions.All)
             {
                 for (int frame = 0;
-                     frame < PlanetZebesTextPaletteFxColorDefinitions.FrameCount;
+                     frame < PlanetZebesTextPaletteFxColorDefinitionsConstants.FrameCount;
                      frame++)
                 {
                     int offset = source.Offset - unchecked((ushort)(
@@ -1176,7 +1103,7 @@ internal static class PaletteFxInstructionCodesVerification
 
             for (int frame = 0;
                  frame < ZebesExplosionGunshipPaletteFxColorDefinitions
-                     .FrameCount;
+                     .ColorFrames.FrameCount;
                  frame++)
             {
                 int offset = source.Offset - unchecked((ushort)(
@@ -1184,23 +1111,6 @@ internal static class PaletteFxInstructionCodesVerification
                         .FramePointer(frame) + sizeof(ushort)));
                 if ((uint)offset <
                     ZebesExplosionGunshipPaletteFxColorDefinitions
-                        .ColorsPerFrame * sizeof(ushort))
-                {
-                    presentationReads++;
-                    break;
-                }
-            }
-
-            for (int frame = 0;
-                 frame < UnusedCinematicFadePaletteFxColorDefinitionsConstants
-                     .FrameCount;
-                 frame++)
-            {
-                int offset = source.Offset - unchecked((ushort)(
-                    UnusedCinematicFadePaletteFxColorDefinitions
-                        .FramePointer(frame) + sizeof(ushort)));
-                if ((uint)offset <
-                    UnusedCinematicFadePaletteFxColorDefinitions
                         .ColorsPerFrame * sizeof(ushort))
                 {
                     presentationReads++;
@@ -1229,7 +1139,7 @@ internal static class PaletteFxInstructionCodesVerification
 
             for (int frame = 0;
                  frame < PostCreditsIconGlarePaletteFxColorDefinitions
-                     .FrameCount;
+                     .ColorFrames.FrameCount;
                  frame++)
             {
                 int offset = source.Offset - unchecked((ushort)(
@@ -1245,7 +1155,7 @@ internal static class PaletteFxInstructionCodesVerification
             }
 
             foreach (PaletteFxHeatProgramDefinition definition in
-                     PaletteFxHeatProgramMechanicsDefinitions.All)
+                     PaletteFxHeatPulseColorDefinitions.All)
             {
                 foreach (var frame in definition.Frames)
                 {
@@ -1277,7 +1187,7 @@ internal static class PaletteFxInstructionCodesVerification
             }
 
             for (int frame = 0;
-                 frame < TourianStatueGreyPaletteFxColorDefinitions.FrameCount;
+                 frame < TourianStatueGreyPaletteFxColorDefinitions.ColorFrames.FrameCount;
                  frame++)
             {
                 ushort firstColor = unchecked((ushort)(
@@ -1348,9 +1258,8 @@ internal static class PaletteFxInstructionCodesVerification
                 }
             }
 
-            foreach (CrateriaLightningPaletteFxColorDefinition definition in
-                     CrateriaLightningPaletteFxColorDefinitions.All)
             {
+                CrateriaLightningPaletteFxColorDefinition definition = CrateriaLightningPaletteFxColorDefinitions.Surface;
                 foreach (var frame in definition.Frames)
                 {
                     int colorOffset = source.Offset - frame.FirstColorPointer;
@@ -1432,7 +1341,7 @@ internal static class PaletteFxInstructionCodesVerification
                 {
                     bool presentationByte = false;
                     for (int color = 0;
-                         color < NorfairEnvironmentalPaletteFxColorDefinitions.ColorsPerFrame;
+                         color < definition.ColorFrames.ColorsPerFrame;
                          color++)
                     {
                         int colorOffset = source.Offset - definition.ColorPointer(frame, color);
@@ -1565,62 +1474,72 @@ internal static class PaletteFxInstructionCodesVerification
     /// </summary>
     private static void VerifyBeaconSoundInstruction(SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace bus)
     {
-        var paletteFxSession = new PaletteFxSessionState();
-        var paletteFx = new RoomPaletteFxSystem(paletteFxSession);
+        var paletteFxSession = new ColourEffectSessionState();
+        var paletteFxSounds = SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone();
+        var paletteFx = global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Fx.ColourEffectSystem>([typeof(global::SuperMetroid.Core.Fx.ColourEffectSessionState), typeof(global::SuperMetroid.Core.Audio.GameplaySoundRequests)], new object?[] { paletteFxSession, paletteFxSounds });
         var cgram = new SnesCgram();
-        paletteFx.SpawnDefinition(definition: 0xf781, equippedItems: 0);
+        paletteFx.Start(definition: 0xf781, equippedItems: 0);
 
         int soundFrame = -1;
         SoundRequest soundRequest = default;
         for (int frame = 0; frame < 256; frame++)
         {
-            paletteFx.Step(cgram, new ReferencePaletteFxColorSource(bus), new PaletteFxConditions { SamusY = 0, EquippedItems = 0, EnemyZeroIsDead = false, AreaMiniBossDefeated = false });
-            if (paletteFx.SoundRequests.Count == 0)
+            // Each step is an update of its own; the effects' record keeps only its sounds.
+            paletteFxSounds.BeginRecordedUpdate();
+            paletteFx.Step(new ColourEffectInputs { Samus = FixtureRoomSamus.Uninstalled, SamusY = 0, EquippedItems = 0, AreaMiniBossDefeated = false });
+            // The room's groups show their records over the room's pictures as the import's shades of them (#1512).
+            PaletteFxRoomLook.LayShownShades(paletteFx, cgram, new ReferencePaletteFxColorSource(bus));
+            if (paletteFxSounds.SoundRequests.Count == 0)
                 continue;
-            AssertEqual(1, paletteFx.SoundRequests.Count,
+            AssertEqual(1, paletteFxSounds.SoundRequests.Count,
                 "$F781 beacon publishes one palette-FX sound call");
             soundFrame = frame;
-            soundRequest = paletteFx.SoundRequests[0];
+            soundRequest = paletteFxSounds.SoundRequests[0];
             break;
         }
 
         AssertTrue(soundFrame >= 0, "$F781 beacon reaches its sound opcode");
-        AssertEqual(SoundEffectLibrary.Library2, soundRequest.SoundEffect.Library,
+        AssertEqual(SoundEffectLibrary.Enemies, soundRequest.SoundEffect.Library,
             "$F781 beacon sound uses library two");
-        AssertEqual(0x18, soundRequest.SoundEffect.Value,
-            "$F781 beacon sound preserves byte operand $18");
-        AssertEqual(PaletteFxAudioQueueLimits.SoundEffects, soundRequest.MaximumQueued,
-            "$F781 beacon sound uses QueueSfx2_Max6");
+        AssertEqual<SoundEffectId>(EnemySound.Beacon, soundRequest.SoundEffect,
+            "$F781 beacon sound is the beacon (operand $18)");
+        AssertEqual(ColourEffectSoundPriorities.CueSound, soundRequest.Priority,
+            "$F781 beacon sound uses the palette-effect instruction priority");
 
         // The next call must parse the timed palette record immediately after the byte
         // operand. This is the observable consequence of returning Y+1 at $8D:C67A.
-        paletteFx.Step(cgram, new ReferencePaletteFxColorSource(bus), new PaletteFxConditions { SamusY = 0, EquippedItems = 0, EnemyZeroIsDead = false, AreaMiniBossDefeated = false });
-        AssertEqual(0, paletteFx.SoundRequests.Count,
+        paletteFxSounds.BeginRecordedUpdate();
+        paletteFx.Step(new ColourEffectInputs { Samus = FixtureRoomSamus.Uninstalled, SamusY = 0, EquippedItems = 0, AreaMiniBossDefeated = false });
+        // The room's groups show their records over the room's pictures as the import's shades of them (#1512).
+        PaletteFxRoomLook.LayShownShades(paletteFx, cgram, new ReferencePaletteFxColorSource(bus));
+        AssertEqual(0, paletteFxSounds.SoundRequests.Count,
             "$F781 advances beyond its one-byte sound operand");
     }
 
     /// <summary>Preserves the catalog's name in failures without colliding with the verification command name.</summary>
     private static Type PaletteFxInstructionCodesType() => typeof(PaletteFxInstruction);
 
-    /// <summary>Checks catalog size, unique callback values, and mapped bank-$8D pointers where required.</summary>
+    /// <summary>Checks catalog size, unique callback values, and mapped bank-$8D pointers.</summary>
     private static void AssertPaletteFxCatalog(
-        Type catalog,
-        int expectedCount,
-        bool requireMappedPointers = true)
+        string catalog,
+        ushort[] pointers,
+        int expectedCount)
     {
-        FieldInfo[] fields = GetUshortConstants(catalog);
-        AssertEqual(expectedCount, fields.Length, $"{catalog.Name} exhaustive entry count");
-        ushort[] pointers = fields
-            .Select(field => field.RequiredConstant<ushort>())
-            .ToArray();
+        AssertEqual(expectedCount, pointers.Length, $"{catalog} exhaustive entry count");
         AssertEqual(pointers.Length, pointers.Distinct().Count(),
-            $"{catalog.Name} contains no duplicate callbacks");
-        if (requireMappedPointers)
-        {
-            foreach (ushort pointer in pointers)
-                AssertTrue(pointer >= 0x8000, $"{catalog.Name} pointer ${pointer:X4} is mapped");
-        }
+            $"{catalog} contains no duplicate callbacks");
+        foreach (ushort pointer in pointers)
+            AssertTrue(pointer >= 0x8000, $"{catalog} pointer ${pointer:X4} is mapped");
     }
+
+    /// <summary>
+    /// Checks the heat's typed damage per update against the cartridge's (#1983): the original heat pre-instruction adds
+    /// $4000 of the 65536 parts of one energy to Samus's periodic damage on every unprotected frame, and no whole energy.
+    /// <see cref="VerifyNorfairHeatPaletteHandshake"/> confirms the accumulated damage bit for bit.
+    /// </summary>
+    private static void AssertPaletteFxHeatDefinitions() =>
+        AssertEqual(EnergyAmount.FromStoredParts(0, 0x4000), ColourEffectHeatData.DamagePerUpdate,
+            "the heat deals the cartridge's quarter energy each unprotected update");
 
     /// <summary>Runs the palette-FX instruction-catalog verification command.</summary>
     [VerificationCommand("--palette-fx-instruction-codes")]
@@ -1628,5 +1547,47 @@ internal static class PaletteFxInstructionCodesVerification
     {
         Suite(nameof(VerifyPaletteFxInstructionCodeCatalogs), () => VerifyPaletteFxInstructionCodeCatalogs());
         return 0;
+    }
+
+    /// <summary>
+    /// Runs one handler pass of a frontend screen's palette FX and lays each record it newly shows, in turn order, coloured
+    /// from <paramref name="colours"/> as the screen's pictures are, so each record's colours are read once, when it is shown.
+    /// </summary>
+    private static void StepScreenShowing(ColourEffectSystem fx, SuperMetroid.AssetExtraction.Fx.Artwork.IPaletteFxColorSource colours)
+    {
+        var cgram = new SnesCgram();
+        ColourEffectColours[] groups = Enum.GetValues<ColourEffectColours>();
+        ColourEffectFrame?[] before = [.. groups.Select(fx.FrameOf)];
+        fx.StepScreen();
+        foreach ((ColourEffectColours group, ColourEffectFrame record) in fx.Shown)
+        {
+            if (record != before[Array.IndexOf(groups, group)])
+                PaletteFxRoomLook.LayShade(cgram, group, record, colours);
+        }
+    }
+
+    /// <summary>
+    /// Runs one gameplay handler pass of <paramref name="fx"/> and lays each record it newly shows over a fresh colour table
+    /// as the pictures that show it are pre-coloured from <paramref name="colours"/> (#1512), so each record's colours are
+    /// read from the source once, when it is shown.
+    /// </summary>
+    private static void StepShowing(ColourEffectSystem fx, SuperMetroid.AssetExtraction.Fx.Artwork.IPaletteFxColorSource colours) =>
+        StepShowing(fx, colours, new SnesCgram());
+
+    /// <summary>
+    /// Runs one gameplay handler pass of <paramref name="fx"/> and lays each record it newly shows over
+    /// <paramref name="cgram"/> as <see cref="StepShowing(ColourEffectSystem, SuperMetroid.AssetExtraction.Fx.Artwork.IPaletteFxColorSource)"/>
+    /// lays it, so the table holds the colours the records shown so far leave.
+    /// </summary>
+    private static void StepShowing(ColourEffectSystem fx, SuperMetroid.AssetExtraction.Fx.Artwork.IPaletteFxColorSource colours, SnesCgram cgram)
+    {
+        ColourEffectColours[] groups = Enum.GetValues<ColourEffectColours>();
+        ColourEffectFrame?[] before = [.. groups.Select(fx.FrameOf)];
+        fx.Step(new ColourEffectInputs { Samus = FixtureRoomSamus.Uninstalled, SamusY = 0, EquippedItems = 0, AreaMiniBossDefeated = false });
+        for (int index = 0; index < groups.Length; index++)
+        {
+            if (fx.FrameOf(groups[index]) is { } record && record != before[index])
+                PaletteFxRoomLook.LayRecord(cgram, groups[index], record, colours);
+        }
     }
 }

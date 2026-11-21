@@ -1,7 +1,6 @@
 using SuperMetroid.Core.Samus.Drawing;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using System.Globalization;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Runtime;
@@ -12,6 +11,7 @@ using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
+using SuperMetroid.AssetExtraction.Samus;
 namespace SuperMetroid.Verification.Enemies.Metroids;
 
 using SuperMetroid.Verification.Harness;
@@ -69,10 +69,10 @@ internal static class MochtroidBotwoonClipVerification
     {
         var bus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
         var runtime = CreateRetailRuntimeFixture();
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        runtime.LoadCartridgeRoomForDebug(RoomHeaderDefinitions.BotwoonHallway);
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.BotwoonHallway);
 
         RoomLevelData level = runtime.Room.LevelData ??
             throw new InvalidDataException("Botwoon Hallway level data was not loaded.");
@@ -83,48 +83,46 @@ internal static class MochtroidBotwoonClipVerification
             throw new InvalidDataException("Botwoon Hallway did not initialize Samus.");
         samus.Position = samus.Position.WithWhole(expected.Samus);
         samus.Kinematics.Position = samus.Kinematics.Position.WithFractionX(0).WithFractionY(0);
-        samus.Kinematics.ExtraDisplacement = FixedVector<RoomPixels>.FromWords(0, 0, 0, 0);
+        samus.Kinematics.ExtraDisplacement = FixedVector<RoomPixels>.FromStoredParts(0, 0, 0, 0);
         samus.HorizontalSpeed.BaseSpeed = default;
         samus.HorizontalSpeed.ExtraRunSpeed = default;
         samus.HorizontalSpeed.HasRunningMomentum = false;
         samus.HorizontalSpeed.AccelerationMode = SamusAccelerationMode.Accelerating;
         samus.Pose = SamusPoseId.CrouchingAimUpRightPose;
-        samus.EquippedItems = samus.CollectedItems = (SamusEquipmentFlags)((ushort)(
-            SamusEquipmentFlags.MorphBall |
-            SamusEquipmentFlags.HiJumpBoots));
+        samus.EquippedItems = samus.CollectedItems = SamusEquipmentFlags.MorphBall | SamusEquipmentFlags.HiJumpBoots;
         samus.EquippedBeams = samus.CollectedBeams = SamusBeamFlags.Ice;
         samus.Health = samus.MaxHealth = 1499;
-        samus.InvincibilityTimer = NativeCountdown.Start(120);
+        samus.InvincibilityTimer = WrappingCountdown.Start(120);
         SamusPoseMetadata.RefreshCollisionRadii(samus);
         SamusPresentation.InitializeAnimation(samus);
         samus.CommitPoseHistory();
 
-        RoomEnemySlot mochtroid = runtime.Enemies.SlotTable.Slots.Single(
-            slot => slot.NativeIndex == expected.EnemyNativeIndex);
-        AssertEqual(EnemyDefinitionId.Mochtroid, mochtroid.EnemyDefinitionPointer,
+        RoomEnemyPlace mochtroid = runtime.Enemies.Places.InUpdateOrder.Single(
+            place => place.Ordinal == SuperMetroid.AssetExtraction.Enemies.EnemySlotOffsets.SlotOf(expected.EnemyNativeIndex));
+        AssertEqual(EnemyDefinitionId.Mochtroid, mochtroid.Occupant?.DefinitionId,
             $"{expected.Case} fixture selects retail Mochtroid slot");
-        foreach (RoomEnemySlot slot in runtime.Enemies.SlotTable.Slots.Where(
-                     slot => slot.NativeIndex != expected.EnemyNativeIndex))
+        foreach (RoomEnemyPlace place in runtime.Enemies.Places.InUpdateOrder.Where(
+                     place => place != mochtroid))
         {
-            slot.Clear();
+            place.Clear();
         }
         mochtroid.Position = FixedPosition<RoomPixels>.FromWhole(expected.Enemy);
-        mochtroid.FrozenTimer = NativeCountdown.Start(1000);
+        mochtroid.Freeze.Restart(1000);
         mochtroid.AiStates = EnemyAiStates.Frozen;
 
         ushort minimumY = samus.Position.Y.Whole;
         for (int frame = 0; frame < 120; frame++)
         {
-            SnesButton input = 0;
+            ControllerButton input = 0;
             if (frame < 12 ||
                 frame >= expected.FinalJumpFrame && frame < expected.FinalJumpFrame + 12)
             {
-                input |= SnesButton.A;
+                input |= ControllerButton.A;
             }
             if (frame == expected.FirstDownFrame)
-                input |= SnesButton.Down;
+                input |= ControllerButton.Down;
             if (frame == expected.StandFrame)
-                input |= SnesButton.Up;
+                input |= ControllerButton.Up;
 
             runtime.StepFrame(input);
             minimumY = Math.Min(minimumY, samus.Position.Y.Whole);
@@ -133,8 +131,8 @@ internal static class MochtroidBotwoonClipVerification
             {
                 AssertEqual(expected.LandingY, samus.Position.Y.Whole,
                     $"{expected.Case} frozen-Mochtroid landing Y");
-                AssertEqual(expected.EnemyNativeIndex,
-                    samus.Kinematics.SolidEnemyCollisionIndexes[(int)SamusCollisionDirection.Down],
+                AssertEqual<ISolidEnemy?>(mochtroid,
+                    samus.Kinematics.SolidEnemyContact(SamusCollisionDirection.Down),
                     $"{expected.Case} landing collision owner");
             }
             if (frame == expected.StandFrame)
@@ -178,9 +176,9 @@ internal static class MochtroidBotwoonClipVerification
             ParseU16(fields[1]), new Position16<RoomPixels>(ParseU16(fields[2]), ParseU16(fields[3])),
             new Position16<RoomPixels>(ParseU16(fields[4]), ParseU16(fields[5])),
             ParseInt(fields[6]), ParseInt(fields[7]), ParseInt(fields[8]), ParseInt(fields[9]),
-            ParseU16(fields[10]), (SamusPoseId)ParseByte(fields[11]), ParseU16(fields[12]), ParseU16(fields[13]),
-            ParseU16(fields[14]), (SamusPoseId)ParseByte(fields[15]), ParseU16(fields[16]), ParseU16(fields[17]),
-            (SamusPoseId)ParseByte(fields[18]));
+            ParseU16(fields[10]), SamusPoseNumbering.FromNumber(ParseByte(fields[11])), ParseU16(fields[12]), ParseU16(fields[13]),
+            ParseU16(fields[14]), SamusPoseNumbering.FromNumber(ParseByte(fields[15])), ParseU16(fields[16]), ParseU16(fields[17]),
+            SamusPoseNumbering.FromNumber(ParseByte(fields[18])));
 
         static ushort ParseU16(string value) =>
             ushort.Parse(value, NumberStyles.None, CultureInfo.InvariantCulture);

@@ -1,8 +1,10 @@
-using SuperMetroid.Tooling;
+using SuperMetroid.Core.Frontend.Artwork;
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using System.Text.Json;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Runtime;
 using static SuperMetroid.Verification.Rooms.Doors.DoorDefinitionsVerification;
 using static SuperMetroid.Verification.Frontend.Map.MapPresentationVerification;
@@ -11,22 +13,23 @@ using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Abilities;
 using SuperMetroid.Core.Samus.Artwork;
 using SuperMetroid.Core.Samus.Movement;
-using SuperMetroid.Core.Samus.Palettes;
-using SuperMetroid.Core.Frontend.Map.Artwork;
-using SuperMetroid.Core.Samus.Drawing;
+using SuperMetroid.Core.Samus.Colours;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 using SuperMetroid.Core.Gameplay;
+using SuperMetroid.AssetExtraction;
 namespace SuperMetroid.Verification.Samus.Palettes;
 
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.Progression;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.Samus;
+using SuperMetroid.AssetExtraction.Samus.Artwork;
 
-/// <summary>Checks extracted suit palettes and edited installed colors through Samus's normal palette paths.</summary>
+/// <summary>Checks extracted suit palettes and installed colors through Samus's normal palette paths.</summary>
 internal static class SamusSuitColorsVerification
 {
     /// <summary>Compares all three suit palettes to retail colors and checks catalog bounds and CGRAM installation.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
     internal static void VerifyNormalSuitCatalogBoundary()
     {
         var cartridge = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(
@@ -34,210 +37,162 @@ internal static class SamusSuitColorsVerification
         AssertEqual(SuperMetroid.AssetExtraction.Cartridge.SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(cartridge.Rom)), "Normal suit sharing oracle revision");
         byte[] extracted = SuperMetroid.AssetExtraction.Samus.SamusSuitColorExtractor.Extract(cartridge);
-        SamusSuitColorCatalog colors = SamusSuitColorCatalog.Load(new MemoryStream(extracted));
-        foreach (var (differences, source) in new[] { new VerifyNormalSuitCatalogBoundaryCase(colors.varia, 0x9b9520), new VerifyNormalSuitCatalogBoundaryCase(colors.gravity, 0x9b9800) })
+        InstalledSamusSuitColors colors = SamusSuitColorFile.Read(new MemoryStream(extracted));
+        foreach (SamusSuit suit in Enum.GetValues<SamusSuit>())
         {
-            AssertEqual(4, differences.Count, "Only four differing native colors per secondary suit remain stored");
+            int source = suit switch
+            {
+                SamusSuit.Power => 0x9b9400,
+                SamusSuit.Varia => 0x9b9520,
+                SamusSuit.Gravity => 0x9b9800,
+                _ => throw new InvalidOperationException($"Unknown suit {suit}."),
+            };
             for (int color = 0; color < 16; color++)
-            {
-                ushort powerColor = ReadVerificationWord(cartridge, 0x9b9400 + 2 * color);
-                ushort suitColor = ReadVerificationWord(cartridge, source + 2 * color);
-                AssertEqual(powerColor != suitColor, differences.TryGetValue(color, out Bgr555 stored), "Every native shared/different slot is independently classified");
-                if (powerColor != suitColor) AssertEqual(Bgr555.FromCgramPortWord(suitColor), stored, "Differing native word is preserved");
-            }
+                AssertEqual(RgbColor.FromWordIgnoringTopBit(ReadVerificationWord(cartridge, source + 2 * color)), colors.Resolve(suit, color),
+                    "Every native suit word is kept as installed");
         }
-        for (int offset = 0; offset <= ushort.MaxValue; offset++)
-            if (offset is not (0 or 2 or 4))
-                AssertThrows<ArgumentOutOfRangeException>(() => colors.Resolve((ushort)offset, 0), "Complete invalid suit-offset domain");
-        foreach (ushort offset in new ushort[] { 0, 2, 4 })
+        // A suit outside the three the cartridge shows is rejected, as the 0/2/4 table offsets were.
+        AssertThrows<ArgumentOutOfRangeException>(() => colors.Resolve((SamusSuit)Enum.GetValues<SamusSuit>().Length, 0), "Undefined suit");
+        foreach (SamusSuit shownSuit in Enum.GetValues<SamusSuit>())
         foreach (int invalid in new[] { -1, 16, int.MinValue, int.MaxValue })
-            AssertThrows<ArgumentOutOfRangeException>(() => colors.Resolve(offset, invalid), "Normal color index bounds");
-        foreach (bool powerOnly in new[] { false, true })
-        {
-            var document = RequiredJson.Deserialize<SamusSuitColorDocument>(extracted, ArtworkJson.Options);
-            int ordinal = 1000;
-            foreach (var palette in new[] { document.Power, document.Varia, document.Gravity })
-            for (int color = 0; color < 16; color++, ordinal++)
-                if (!powerOnly || ReferenceEquals(palette, document.Power))
-                    palette[color] = new PaletteRgb5 { Red = ordinal & 31, Green = ordinal >> 5 & 31, Blue = ordinal >> 10 & 31 };
-            var edited = SamusSuitColorCatalog.Load(new MemoryStream(SamusSuitColorCatalog.Write(document)));
-            ordinal = 1000;
-            for (int suit = 0; suit < 3; suit++)
-            for (int color = 0; color < 16; color++, ordinal++)
-            {
-                int source = suit == 0 ? 0x9b9400 : suit == 1 ? 0x9b9520 : 0x9b9800;
-                ushort expected = !powerOnly || suit == 0 ? (ushort)ordinal : ReadVerificationWord(cartridge, source + 2 * color);
-                AssertEqual(expected, edited.Resolve((ushort)(2 * suit), color), "Every supplied suit color survives independent Power/suit edits");
-            }
-        }
+            AssertThrows<ArgumentOutOfRangeException>(() => colors.Resolve(shownSuit, invalid), "Normal color index bounds");
         ushort[] equipment =
         [
             0,
-            SamusEquipmentFlags.VariaSuit.ToNativeWord(),
-            ((SamusEquipmentFlags.VariaSuit | SamusEquipmentFlags.GravitySuit).ToNativeWord()),
+            SamusEquipmentFlags.VariaSuit.ToEquipmentWord(),
+            ((SamusEquipmentFlags.VariaSuit | SamusEquipmentFlags.GravitySuit).ToEquipmentWord()),
         ];
         int[] sourceAddresses =
         [
-            SamusRenderingRomData.Body.PowerSuitPalette,
-            SamusRenderingRomData.Body.VariaSuitPalette,
-            SamusRenderingRomData.Body.GravitySuitPalette,
+            SamusSourceDefinitions.PowerSuitPalette.Value,
+            SamusSourceDefinitions.VariaSuitPalette.Value,
+            SamusSourceDefinitions.GravitySuitPalette.Value,
         ];
 
+        // Samus names the suit's shade (#1512); the import resolves it from the catalog.
+        var sources = InstalledFixtures.SamusShadeSources with { Suits = colors };
         for (int suit = 0; suit < equipment.Length; suit++)
         {
-            var cgram = new SnesCgram();
-            ushort pointer = SamusNormalSuitPalette.Load(cgram, (SamusEquipmentFlags)equipment[suit], colors);
-            AssertEqual(SamusPaletteRomData.Common.NormalSuitPalettePointer((ushort)(suit * 2)),
-                pointer, $"suit {suit} retains its native diagnostic pointer");
+            var samusColours = new SamusColours();
+            SamusSuitShade.Show(samusColours, SamusEquipmentWordCodec.FromEquipmentWord(equipment[suit]));
             for (int color = 0; color < SamusSuitColorFormat.ColorsPerSuit; color++)
                 AssertEqual(
                     (ushort)(ReadNativeSuitColor(cartridge, sourceAddresses[suit], color) & 0x7fff),
-                    cgram.Colors[SamusPaletteRomData.Common.SamusObjPaletteStart + color],
+                    samusColours.ShownSuit(sources)[color],
                     $"suit {suit} color {color} is installed without a runtime bus");
         }
 
-        var power = new SnesCgram();
-        SamusNormalSuitPalette.LoadPower(power, colors);
+        var powerColours = new SamusColours();
+        SamusSuitShade.ShowPower(powerColours);
         for (int color = 0; color < SamusSuitColorFormat.ColorsPerSuit; color++)
-            AssertEqual(colors.Resolve(0, color),
-                power.Colors[SamusPaletteRomData.Common.SamusObjPaletteStart + color],
+            AssertEqual(colors.Resolve(SamusSuit.Power, color),
+                powerColours.ShownSuit(sources)[color],
                 $"Power Suit color {color} is installed without a runtime bus");
 
-        AssertThrows<InvalidOperationException>(
-            () => SamusNormalSuitPalette.Load(new SnesCgram(), 0, null),
-            "missing installed normal suit colors fail explicitly");
-        AssertThrows<InvalidOperationException>(
-            () => SamusNormalSuitPalette.LoadPower(new SnesCgram(), null),
-            "missing installed Power Suit colors fail explicitly");
-        Console.WriteLine("Normal suit catalog boundary: all 48 stock colors, native pointers, Power copy, and missing-content errors pass without a runtime bus.");
+        Console.WriteLine("Normal suit catalog boundary: all 48 stock colors, native pointers and the Power shade pass without a runtime bus.");
     }
 
-    /// <summary>Checks edited suit colors through live loading, restoration, hurt recovery, and Ceres entry.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
-    internal static void VerifySamusSuitColorOverride(
+    /// <summary>Checks installed suit colors through live loading, restoration, hurt recovery, and Ceres entry.</summary>
+    internal static void VerifySamusSuitColors(
         string stockDirectory,
-        string overrideDirectory,
-        AreaMapPresentationCatalog original,
+        InstalledScreenContent original,
         ISnesAddressSpace bus,
-        GameplayBasePaletteCatalog initialPalettes,
         MapPresentationInstalledRoomAssets fixtureAssets)
     {
         byte[] extracted = SuperMetroid.AssetExtraction.Samus.SamusSuitColorExtractor.Extract(bus);
-        SamusSuitColorCatalog decoded = SamusSuitColorCatalog.Load(
+        InstalledSamusSuitColors decoded = SamusSuitColorFile.Read(
             new MemoryStream(extracted, writable: false));
         int[] sourceAddresses =
         [
-            SamusRenderingRomData.Body.PowerSuitPalette,
-            SamusRenderingRomData.Body.VariaSuitPalette,
-            SamusRenderingRomData.Body.GravitySuitPalette,
+            SamusSourceDefinitions.PowerSuitPalette.Value,
+            SamusSourceDefinitions.VariaSuitPalette.Value,
+            SamusSourceDefinitions.GravitySuitPalette.Value,
         ];
-        ushort[] offsets = [0, 2, 4];
+        SamusSuit[] offsets = [SamusSuit.Power, SamusSuit.Varia, SamusSuit.Gravity];
         for (int suit = 0; suit < offsets.Length; suit++)
         for (int color = 0; color < SamusSuitColorFormat.ColorsPerSuit; color++)
-            AssertEqual(ReadNativeSuitColor(CartridgeImportSource.Require(bus), sourceAddresses[suit], color),
+            AssertEqual(ReadNativeSuitColor(bus, sourceAddresses[suit], color),
                 decoded.Resolve(offsets[suit], color),
                 $"extracted normal suit {suit} color {color} agrees with cartridge");
 
         SamusSuitColorDocument document = JsonSerializer.Deserialize<SamusSuitColorDocument>(
-            File.ReadAllBytes(Path.Combine(stockDirectory, SamusSuitColorFormat.FileName)),
+            File.ReadAllBytes(Path.Combine(stockDirectory, SamusSuitColorFile.FileName)),
             ArtworkJson.Options)
             ?? throw new InvalidDataException("Stock Samus suit palette JSON is null.");
-        Paint(document.Power, 1);
-        Paint(document.Varia, 2);
-        Paint(document.Gravity, 3);
-        string replacement = Path.Combine(overrideDirectory, SamusSuitColorFormat.FileName);
-        File.WriteAllBytes(replacement, SamusSuitColorCatalog.Write(document));
-        AreaMapPresentationCatalog edited = AreaMapPresentationCatalog.Load(stockDirectory, overrideDirectory);
-        AssertTrue(edited.ContentIdentity != original.ContentIdentity,
-            "Samus suit color override changes installed-content identity");
-
         var guard = NewSuitColorReadGuard(bus);
-        var cgram = new SnesCgram();
-        var samus = new SamusState { Presentation = { SuitColors = edited.SamusSuitColors } };
+        var samusColours = new SamusColours();
+        var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork());
+        // The installed catalog reaches Samus through the shades the import makes from it (#1512).
+        var installedSources = InstalledFixtures.SamusShadeSources with { Suits = InstalledFixtures.ImportOf(original).SamusColours.Suits };
         ushort[] equipment =
         [
             0,
-            SamusEquipmentFlags.VariaSuit.ToNativeWord(),
-            ((SamusEquipmentFlags.VariaSuit | SamusEquipmentFlags.GravitySuit).ToNativeWord()),
+            SamusEquipmentFlags.VariaSuit.ToEquipmentWord(),
+            ((SamusEquipmentFlags.VariaSuit | SamusEquipmentFlags.GravitySuit).ToEquipmentWord()),
         ];
         for (int suit = 0; suit < equipment.Length; suit++)
         {
-            samus.EquippedItems = (SamusEquipmentFlags)equipment[suit];
-            samus.Presentation.LoadSuitPalette(samus, cgram);
-            AssertEqual(edited.SamusSuitColors.Resolve(offsets[suit], 1),
-                cgram.Colors[SamusPaletteRomData.Common.SamusObjPaletteStart + 1],
-                $"edited suit {suit} reaches live Samus CGRAM");
-            AssertTrue(cgram.Colors[SamusPaletteRomData.Common.SamusObjPaletteStart + 1] !=
-                original.SamusSuitColors.Resolve(offsets[suit], 1),
-                $"edited suit {suit} differs from stock");
+            samus.EquippedItems = SamusEquipmentWordCodec.FromEquipmentWord(equipment[suit]);
+            SamusSuitShade.Show(samusColours, samus.EquippedItems);
+            AssertEqual(InstalledFixtures.ImportOf(original).SamusColours.Suits.Resolve(offsets[suit], 1),
+                samusColours.ShownSuit(installedSources)[1],
+                $"installed suit {suit} reaches live Samus CGRAM");
         }
 
-        samus.EquippedItems = (SamusEquipmentFlags)equipment[1];
-        samus.HorizontalSpeed.RequestNormalSuitPaletteRestore();
-        AssertTrue(samus.HorizontalSpeed.ApplyPendingNormalSuitPaletteRestore(
-                cgram, samus.EquippedItems, edited.SamusSuitColors),
+        samus.EquippedItems = SamusEquipmentWordCodec.FromEquipmentWord(equipment[1]);
+        samus.HorizontalSpeed.ShowSuitShadeAtColourStep();
+        AssertTrue(samus.HorizontalSpeed.ShowDueSuitShade(
+                samusColours, samus.EquippedItems),
             "momentum cancellation admits installed normal suit restoration");
-        AssertEqual(edited.SamusSuitColors.Resolve(2, 1),
-            cgram.Colors[SamusPaletteRomData.Common.SamusObjPaletteStart + 1],
-            "momentum cancellation preserves edited Varia color");
+        AssertEqual(InstalledFixtures.ImportOf(original).SamusColours.Suits.Resolve(SamusSuit.Varia, 1),
+            samusColours.ShownSuit(installedSources)[1],
+            "momentum cancellation restores the installed Varia color");
 
-        samus.HurtFlashCounter = 2;
-        // Overwrite the restored color first so only a real normal-suit reload passes.
-        ushort hurtRestoreSentinel = unchecked((ushort)(edited.SamusSuitColors.Resolve(2, 1).ToWord() ^ 0x7fff));
-        cgram.SetColor(SamusPaletteRomData.Common.SamusObjPaletteStart + 1, Bgr555.FromWord(checked(hurtRestoreSentinel)));
-        SamusHurtFlashPalette.Update(
-            cgram, samus, controllerInput: 0);
-        AssertTrue(cgram.Colors[SamusPaletteRomData.Common.SamusObjPaletteStart + 1].ToWord() != hurtRestoreSentinel,
-            "even hurt-flash frame restores the normal suit");
-        AssertEqual(edited.SamusSuitColors.Resolve(2, 1),
-            cgram.Colors[SamusPaletteRomData.Common.SamusObjPaletteStart + 1],
-            "hurt-flash recovery preserves edited Varia color");
+        samus.HurtFlash.HoldAt(2);
+        // Show another shade first so only a real normal-suit reload passes.
+        samusColours.ShowSuit(SamusShades.Hurt(SamusHurtColorVariant.Hurt));
+        SamusHurtFlash.Update(
+            samusColours, samus, controllerInput: 0);
+        AssertEqual(SamusShades.Suit(SamusSuit.Varia), samusColours.Suit,
+            "even hurt-flash frame restores the normal suit's shade");
+        AssertEqual(InstalledFixtures.ImportOf(original).SamusColours.Suits.Resolve(SamusSuit.Varia, 1),
+            samusColours.ShownSuit(installedSources)[1],
+            "hurt-flash recovery restores the installed Varia color");
 
         samus.EquippedItems = (SamusEquipmentFlags.VariaSuit | SamusEquipmentFlags.ScrewAttack);
-        AssertTrue(samus.HorizontalSpeed.UpdateSpeedBoosterPalette(cgram, new SpeedBoosterPaletteFrame { MovementType = SamusMovementType.SpinJumping, AnimationFrame = 0x1b, EquippedItems = samus.EquippedItems }, suitColors: edited.SamusSuitColors),
-            "Screw Attack recovery frame restores the normal suit");
-        AssertEqual(edited.SamusSuitColors.Resolve(2, 1),
-            cgram.Colors[SamusPaletteRomData.Common.SamusObjPaletteStart + 1],
-            "Screw Attack recovery preserves edited Varia color");
+        samus.HorizontalSpeed.UpdateSpeedBoosterGlow(samusColours, new SpeedBoosterGlowFrame { MovementType = SamusMovementType.SpinJumping, SpinPlace = SpinGlowPlace.ShowsNormalColours, EquippedItems = samus.EquippedItems, SuppressActiveSpeedBoosterGlow = false, BottomBoundarySubmerged = false });
+        AssertEqual(InstalledFixtures.ImportOf(original).SamusColours.Suits.Resolve(SamusSuit.Varia, 1),
+            samusColours.ShownSuit(installedSources)[1],
+            "Screw Attack recovery restores the installed Varia color");
 
-        var runtime = SuperMetroid.Core.Runtime.SuperMetroidRuntime.Create(HostGameplayOverrides.None, initialPaletteArt: initialPalettes);
-        runtime.Artwork.MapPresentation = edited;
+        var runtime = SuperMetroid.Core.Runtime.SuperMetroidRuntime.Create(GameplayAssists.None, InstalledFixtures.GameArtwork.Gameplay);
+        runtime.Artwork.ScreenContent = original;
         fixtureAssets.Bind(runtime);
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
-        AssertEqual(edited.SamusSuitColors.Resolve(0, 1),
-            runtime.Cgram.Colors[SamusPaletteRomData.Common.SamusObjPaletteStart + 1],
-            "installed production Ceres entry uses edited Power Suit color");
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        AssertEqual(InstalledFixtures.ImportOf(original).SamusColours.Suits.Resolve(SamusSuit.Power, 1),
+            runtime.Player.Colours.ShownSuit(installedSources)[1],
+            "installed production Ceres entry uses the installed Power Suit color");
         AssertEqual(0, guard.ForbiddenReadAttempts,
             "installed normal suit paths do not reread the three cartridge palettes");
 
         PaletteRgb5 originalColor = document.Varia[1];
         document.Varia[1] = originalColor with { Red = 32 };
         byte[] malformed = JsonSerializer.SerializeToUtf8Bytes(document, ArtworkJson.Options);
-        AssertThrows<InvalidDataException>(() => SamusSuitColorCatalog.Load(
+        AssertThrows<InvalidDataException>(() => SamusSuitColorFile.Read(
             new MemoryStream(malformed, writable: false)),
             "Samus suit colors reject out-of-range RGB5 channels");
 
-        File.Delete(replacement);
-        AreaMapPresentationCatalog restored = AreaMapPresentationCatalog.Load(stockDirectory, overrideDirectory);
-        AssertEqual(original.ContentIdentity, restored.ContentIdentity,
-            "removing Samus suit override restores installed-content identity");
-        Console.WriteLine("Samus suit colors: three stock palettes, three live CGRAM edits, production entry, normal restoration branches, ROM guard, invalid data and override removal pass.");
-
-        static void Paint(PaletteRgb5[] colors, int blue)
-        {
-            PaletteRgb5 color = colors[1];
-            colors[1] = color with { Blue = color.Blue == blue ? blue + 1 : blue };
-        }
+        Console.WriteLine("Samus suit colors: three stock palettes reach live CGRAM, production entry, normal restoration branches, ROM guard and invalid data pass.");
     }
 
     /// <summary>Native addresses of Power, Varia, and Gravity palette words guarded during runtime checks.</summary>
     private static readonly int[] SuitColorSources =
     [
-        SamusRenderingRomData.Body.PowerSuitPalette,
-        SamusRenderingRomData.Body.VariaSuitPalette,
-        SamusRenderingRomData.Body.GravitySuitPalette,
+        SamusSourceDefinitions.PowerSuitPalette.Value,
+        SamusSourceDefinitions.VariaSuitPalette.Value,
+        SamusSourceDefinitions.GravitySuitPalette.Value,
     ];
 
     /// <summary>Rejects runtime reads from the three cartridge suit color tables.</summary>
@@ -251,7 +206,6 @@ internal static class SamusSuitColorsVerification
     }
 
     /// <summary>Reads a native suit palette word solely for comparison with extracted colors.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Samus normal-suit palette colors")]
     private static ushort ReadNativeSuitColor(IImportCartridgeSource cartridge, int sourceAddress, int color) =>
         RomDataReader.ReadWordFixedBank(cartridge, sourceAddress + color * sizeof(ushort));
 

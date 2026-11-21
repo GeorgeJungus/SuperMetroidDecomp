@@ -1,48 +1,35 @@
-using P = SuperMetroid.Core.Enemies.Boulder.BoulderProgram;
-using SuperMetroid.Core.Programs;
+using P = SuperMetroid.Core.Enemies.Boulder.BoulderSegment;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.Enemies.Artwork;
+using Beats = SuperMetroid.Core.Animation.AnimationBeats<SuperMetroid.Core.Enemies.Artwork.EnemyFrameId, SuperMetroid.Core.Animation.NoAnimationCue>;
 
 namespace SuperMetroid.Core.Enemies.Boulder;
 
 /// <summary>
-/// The Boulder's mirrored rolling loops as typed programs (#641), in place of their bank-$A6 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="BoulderFrame"/> pose and its lists use no owner callbacks.
+/// The Boulder's mirrored rolling loops (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and no beat raises a cue for its owner.
 /// </summary>
 internal static class BoulderAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<BoulderProgram, BoulderFrame, NoAnimationCue> Programs { get; } = new(
-        new Dictionary<BoulderProgram, AnimationProgramStep<BoulderProgram, BoulderFrame, NoAnimationCue>[]>
+    /// <summary>The updates each of the Boulder's turned frames shows for.</summary>
+    private const int TurnUpdates = 8;
+
+    /// <summary>The Boulder rolling left, an eighth of a turn a frame.</summary>
+    private static AnimationBeat<EnemyFrameId, NoAnimationCue>[] RollingLeft { get; } = Beats.Steady(TurnUpdates,
+        EnemyFrameId.BoulderTurned0, EnemyFrameId.BoulderTurned45, EnemyFrameId.BoulderTurned90, EnemyFrameId.BoulderTurned135,
+        EnemyFrameId.BoulderTurned180, EnemyFrameId.BoulderTurned225, EnemyFrameId.BoulderTurned270, EnemyFrameId.BoulderTurned315);
+
+    /// <summary>Every segment's beats: rolling right turns the left roll the other way round.</summary>
+    internal static AnimationSegments<BoulderSegment, EnemyFrameId, NoAnimationCue> Segments { get; } = new(
+        new Dictionary<BoulderSegment, AnimationBeat<EnemyFrameId, NoAnimationCue>[]>
     {
-        [P.Left] =
-        [
-            Show(0, 8),
-            Show(1, 8),
-            Show(2, 8),
-            Show(3, 8),
-            Show(4, 8),
-            Show(5, 8),
-            Show(6, 8),
-            Show(7, 8),
-            GoTo(P.Left),
-        ],
-        [P.Right] =
-        [
-            Show(0, 8),
-            Show(7, 8),
-            Show(6, 8),
-            Show(5, 8),
-            Show(4, 8),
-            Show(3, 8),
-            Show(2, 8),
-            Show(1, 8),
-            GoTo(P.Right),
-        ],
+        [P.Left] = RollingLeft,
+        [P.Right] = Beats.OtherWayRound(RollingLeft),
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<BoulderProgram, BoulderFrame, NoAnimationCue> Show(int pose, int duration) => AnimationProgramStep<BoulderProgram, BoulderFrame, NoAnimationCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at each segment an owner can start or restart at.</summary>
+    private static Dictionary<BoulderSegment, Animation<BoulderSegment>> StartingAt { get; } = Segments.EachLooping(P.Left, P.Right);
 
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<BoulderProgram, BoulderFrame, NoAnimationCue> GoTo(BoulderProgram program) => AnimationProgramStep<BoulderProgram, BoulderFrame, NoAnimationCue>.GoTo(program);
-
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<BoulderSegment> StartingWith(BoulderSegment segment) => StartingAt[segment];
 }

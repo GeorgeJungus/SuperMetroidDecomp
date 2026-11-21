@@ -1,17 +1,17 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Fx;
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Rendering;
 using static SuperMetroid.Verification.Rooms.Doors.DoorDefinitionsVerification;
-using static SuperMetroid.Verification.Fx.LookupFxBlendSelectorsVerification;
-using SuperMetroid.Core.Fx.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.TestSupport.FrameRendering;
+using SuperMetroid.AssetExtraction.Video;
 
 namespace SuperMetroid.Verification.Areas.Ceres;
 
-/// <summary>Checks Ceres haze HDMA scanline amplitudes and editable tint scaling.</summary>
+/// <summary>Checks Ceres haze HDMA scanline amplitudes against the native ramp.</summary>
 internal static class LookupCeresHazeRampVerification
 {
     /// <summary>Replays the native descending fill and HDMA bands to produce 224 expected haze rows.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Ceres haze ramp")]
     private static byte[] OriginalCeresHazeRamp(ISnesAddressSpace rom, int counter)
     {
         // Execute the original descending table-fill semantics using its LDX operand.
@@ -48,61 +48,36 @@ internal static class LookupCeresHazeRampVerification
     internal static void VerifyCeresHazeNativeRamp(ISnesAddressSpace rom)
     {
         int fadeLimit = ReadVerificationWord(rom, 0x88de43);
+        // The haze in the tints the import installs (#1596).
+        var tints = new SuperMetroid.Core.Fx.Artwork.CeresHazeTints(
+            SuperMetroid.AssetExtraction.Frontend.Map.SceneColourFiles.StockCeresHazeBlue,
+            SuperMetroid.AssetExtraction.Frontend.Map.SceneColourFiles.StockCeresHazeRed);
         for (int counter = 0; counter <= fadeLimit; counter++)
         {
             byte[] original = OriginalCeresHazeRamp(rom, counter);
             foreach (bool dead in new[] { false, true })
             {
                 int flags = ReadVerificationWord(rom, dead ? 0x88de16 : 0x88de11);
-                var captured = SnesGameplayFrameRenderer.CaptureCeresHaze(dead, counter);
-                var software = new Rgba32[256 * 224];
-                SnesGameplayFrameRendererConstants.ApplyCeresHaze(software, dead, counter);
+                var captured = GameplayEffectCapture.CaptureCeresHaze(tints, dead ? CeresHazeTint.AfterRidleyDies : CeresHazeTint.WhileRidleyLives, new CeresHazeStrength(counter));
+                // The haze is its tint stepped down the gameplay area (#1468): no colour above line 64, one step more
+                // every eight lines up to fifteen, shifted by the fade.
+                AssertEqual(new LineColourSteps(64, 8, 15, counter - 15), captured.Steps, "the haze's bands and fade");
+                AssertEqual(ScreenWindow.Of(WindowRectangle.Spanning(0, 32, 255, 223), 32), captured.Window, "the haze covers the gameplay area");
+                // The haze over a black screen, as the display renderer draws it.
+                RgbaPixel[] drawn = DisplayRendering.Render(new LayeredScene(FramePaint.FromNative(new RgbColor[SnesCgram.ColorCount], []),
+                    new DisplayLayer[] { captured }, DisplayBrightness.Full));
                 for (int y = 0; y < original.Length; y++)
                 {
-                    var actual = CeresHazeRenderDefinitions.ResolveComponents(y, counter, dead, null);
                     byte red = (byte)((flags & 0x20) != 0 ? original[y] : 0);
                     byte green = (byte)((flags & 0x40) != 0 ? original[y] : 0);
                     byte blue = (byte)((flags & 0x80) != 0 ? original[y] : 0);
-                    AssertEqual(new Bgr555(red, green, blue), actual, "Every native fade counter and physical scanline");
                     byte Expand(byte component) => y < 32 ? (byte)0 : (byte)((component << 3) | (component >> 2));
-                    AssertEqual(Expand(red), captured.Windows[y].Red, "Captured red preserves native ramp/HUD mask");
-                    AssertEqual(Expand(green), captured.Windows[y].Green, "Captured green preserves native ramp/HUD mask");
-                    AssertEqual(Expand(blue), captured.Windows[y].Blue, "Captured blue preserves native ramp/HUD mask");
                     for (int x = 0; x < 256; x++)
                     {
-                        var pixel = software[y * 256 + x];
-                        AssertEqual(new VerifyCeresHazeNativeRampCase(Expand(red), Expand(green), Expand(blue)), new VerifyCeresHazeNativeRampCase(pixel.R, pixel.G, pixel.B), "Software projection preserves native row across width");
+                        var pixel = drawn[y * 256 + x];
+                        AssertEqual(new VerifyCeresHazeNativeRampCase(Expand(red), Expand(green), Expand(blue)), new VerifyCeresHazeNativeRampCase(pixel.R, pixel.G, pixel.B), "The drawn haze preserves native row across width");
                     }
                 }
-            }
-        }
-    }
-
-    /// <summary>Checks nearest-integer haze scaling over all reachable amplitudes and RGB5 channel values.</summary>
-    internal static void VerifyCeresHazeTintScaling(ISnesAddressSpace rom)
-    {
-        int lastCounter = ReadVerificationWord(rom, 0x88de43);
-        var document = new RoomFxPaletteBlendDocument { Version = 1, Blends = new() };
-        foreach (byte id in OriginalFxBlendIds())
-            document.Blends.Add($"blend-{id:X2}", [new() { Red = 0, Green = 0, Blue = 0 },
-                new() { Red = 0, Green = 0, Blue = 0 }, new() { Red = 0, Green = 0, Blue = 0 }]);
-        for (int channel = 0; channel <= 31; channel++)
-        {
-            var edited = document with
-            {
-                CeresHazeBlue = new() { Red = channel, Green = channel, Blue = channel },
-                CeresHazeRed = new() { Red = 31 - channel, Green = 31 - channel, Blue = 31 - channel },
-            };
-            var colors = RoomFxPaletteBlendCatalog.Load(new MemoryStream(RoomFxPaletteBlendCatalog.Write(edited)));
-            for (int counter = 0; counter <= lastCounter; counter++)
-            foreach (bool dead in new[] { false, true })
-            {
-                int original = OriginalCeresHazeRamp(rom, counter)[200];
-                int selected = dead ? 31 - channel : channel;
-                // Independent nearest-integer definition of the pre-existing RGB5 scaling contract.
-                byte expected = (byte)Math.Min(31, Math.Round((double)original * selected / (lastCounter - 1), MidpointRounding.AwayFromZero));
-                var actual = CeresHazeRenderDefinitions.ResolveComponents(200, counter, dead, colors);
-                AssertEqual(new Bgr555(expected, expected, expected), actual, "All reachable amplitudes and RGB5 channel values scale exactly");
             }
         }
     }

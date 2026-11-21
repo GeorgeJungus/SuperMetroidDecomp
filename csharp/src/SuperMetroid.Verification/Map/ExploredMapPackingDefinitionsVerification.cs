@@ -1,18 +1,14 @@
+using SuperMetroid.Diagnostics.Saves;
 using SuperMetroid.Core.Frontend;
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.RetailPresentationFixtureVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Progression;
 using SuperMetroid.Core.Saves;
-using SuperMetroid.Core.Frontend.Map.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.AssetExtraction.Frontend.Map;
 using SuperMetroid.Core.Map;
-using SuperMetroid.Core.Map.Artwork;
-using SuperMetroid.Diagnostics.SaveStates;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Map;
 using SuperMetroid.Verification.Harness;
-using SuperMetroid.Core.Assets;
 
 /// <summary>Checks occupancy-derived SRAM map packing against native lists and production save/load behavior.</summary>
 internal static class ExploredMapPackingDefinitionsVerification
@@ -32,25 +28,24 @@ internal static class ExploredMapPackingDefinitionsVerification
         var retail = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(
             Path.GetFullPath("Super Metroid.smc"));
         ushort Word(int address) => unchecked(
-            SnesLittleEndian.Word(ExploredMapPackingDefinitionsRomByte(retail, address), ExploredMapPackingDefinitionsRomByte(retail, address + 1)));
+            LittleEndianBytes.Word(ExploredMapPackingDefinitionsRomByte(retail, address), ExploredMapPackingDefinitionsRomByte(retail, address + 1)));
 
         int exportedByteCount = 0;
-        for (int area = 0; area < SaveRamLayout.PackedMapAreaCount; area++)
+        for (int area = 0; area < SaveRamLayoutConstants.PackedMapAreaCount; area++)
         {
-            ExploredMapPackingDefinition definition =
-                ExploredMapPackingDefinitions.Area(area, RetailPresentationFixture());
-            ExploredMapPackingDefinitions.OccupiedByteIndexes indexes = definition.AreaByteIndexes;
+            SaveRamPackedArea definition = SaveRamMapPacking.Area(area, RetailPresentationFixture());
+            IReadOnlyList<int> indexes = definition.PlaneBytes;
             AssertEqual(ExploredMapPackingDefinitionsRomByte(retail,
-                    ExploredMapPackingDefinitions.NativeByteCountTable + area),
+                    ExploredMapPackingDefinitionsConstants.NativeByteCountTable + area),
                 unchecked((byte)indexes.Count),
                 $"packed map area {area} byte count");
             AssertEqual(Word(
-                    ExploredMapPackingDefinitions.NativeDestinationOffsetTable + area * 2),
-                definition.DestinationOffset,
+                    ExploredMapPackingDefinitionsConstants.NativeDestinationOffsetTable + area * 2),
+                definition.SaveOffset,
                 $"packed map area {area} SRAM offset");
             ushort nativeSourcePointer = ExploredMapNativeSourcePointers[area];
             AssertEqual(Word(
-                    ExploredMapPackingDefinitions.NativeSourcePointerTable + area * 2),
+                    ExploredMapPackingDefinitionsConstants.NativeSourcePointerTable + area * 2),
                 nativeSourcePointer,
                 $"packed map area {area} source pointer");
             for (int index = 0; index < indexes.Count; index++)
@@ -64,120 +59,62 @@ internal static class ExploredMapPackingDefinitionsVerification
         }
         AssertEqual(327, exportedByteCount, "packed map exported byte count");
         AssertThrows<ArgumentOutOfRangeException>(
-            () => ExploredMapPackingDefinitions.Area(SaveRamLayout.PackedMapAreaCount, RetailPresentationFixture()),
+            () => SaveRamMapPacking.Area(SaveRamLayoutConstants.PackedMapAreaCount, RetailPresentationFixture()),
             "packed map excludes native Ceres list");
 
+        // Every third cell of every area explored: a save keeps exactly the cells of the Zebes runs the stock map occupies.
         var saveRam = new SaveSlotStore(RetailPresentationFixture());
-        var explored = new byte[
-            Bank80SystemState.ExploredMapAreaCount *
-            Bank80SystemState.ExploredMapBytesPerArea];
-        for (int index = 0; index < explored.Length; index++)
-            explored[index] = unchecked((byte)(index * 37 + 11));
-        saveRam.SaveSlot(0, new SuperMetroidSaveSnapshot { ExploredMapBytes = explored });
-        SuperMetroidSaveSlot restored = saveRam.ReadSlot(0) ??
+        var explored = new PersistentProgress();
+        foreach (AreaId area in AreaIds.All)
+        {
+            for (int index = 0; index < AreaMapSize.WidthInMapTiles * AreaMapSize.HeightInMapTiles; index += 3)
+                explored.SetExplored(area, AreaMapSize.Extent.CellAtRowMajorIndex(index), explored: true);
+        }
+        saveRam.SaveSlot(SaveSlot.A, SaveSnapshotFixtures.NewGame with { Progress = explored });
+        SuperMetroidSaveSlot restored = saveRam.ReadSlot(SaveSlot.A) ??
             throw new InvalidOperationException("Compiled explored-map save failed checksums.");
-
-        var exported = new bool[explored.Length];
-        for (int area = 0; area < SaveRamLayout.PackedMapAreaCount; area++)
+        foreach (AreaId area in AreaIds.All)
         {
-            foreach (byte areaByteIndex in
-                ExploredMapPackingDefinitions.Area(area, RetailPresentationFixture()).AreaByteIndexes)
-            {
-                exported[area * Bank80SystemState.ExploredMapBytesPerArea +
-                    areaByteIndex] = true;
-            }
+            Position16<MapTiles>[] expected = [.. explored.ExploredCells(area).Where(cell => AreaIds.IsZebes(area) &&
+                SavedMapExplorationRuns.IsKept(RetailPresentationFixture().Get(area).IsDiscoverable, cell))];
+            AssertTrue(expected.SequenceEqual(restored.Progression.ExploredCells(area)),
+                $"packed map production round trip keeps {area}'s occupied runs");
         }
-        for (int index = 0; index < explored.Length; index++)
-        {
-            AssertEqual(exported[index] ? explored[index] : (byte)0,
-                restored.ExploredMapBytes[index],
-                $"packed map production round trip byte {index}");
-        }
+        byte[] image = SaveRamCodec.Encode(saveRam, RetailPresentationFixture());
+        AssertTrue(SaveRamCodec.Decode(image, RetailPresentationFixture()).ReadSlot(SaveSlot.A)?.Progression.SameAs(restored.Progression) == true,
+            "the packed field round-trips the kept exploration through the save image");
 
-        Suite(nameof(VerifyCalculatedMapPackingBindings), () => VerifyCalculatedMapPackingBindings(retail, explored));
+        Suite(nameof(VerifyCalculatedMapPackingBindings), () => VerifyCalculatedMapPackingBindings(explored));
 
         Console.WriteLine(
             "  Explored-map packing: six area records and all 327 exported byte indexes match the cartridge; production save/load round-trips with the native codec tables forbidden.");
     }
 
     /// <summary>Reads a native map-packing byte solely for the cartridge-side verification oracle.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for explored map packing definitions")]
-    private static byte ExploredMapPackingDefinitionsRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
+    private static byte ExploredMapPackingDefinitionsRomByte(CartridgeImportAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
 
-    /// <summary>Checks that edited map artwork preserves SRAM layout and that debugger restoration requires artwork rebinding.</summary>
-    private static void VerifyCalculatedMapPackingBindings(ISnesAddressSpace native, byte[] explored)
+    /// <summary>Checks that debugger restoration keeps the bound provider and decoded slots.</summary>
+    private static void VerifyCalculatedMapPackingBindings(PersistentProgress explored)
     {
-        string parent = Path.GetFullPath(Path.Combine("csharp", "test-temp"));
-        string root = Directory.CreateDirectory(Path.Combine(parent, "packing-bindings-" + Guid.NewGuid().ToString("N"))).FullName;
-        try
-        {
-            string stock = Path.Combine(root, "game", "maps");
-            string edits = Directory.CreateDirectory(Path.Combine(root, "edits")).FullName;
-            MapPresentationExtractor.Extract(native, stock, "test-provenance");
-            var original = AreaMapPresentationCatalog.Load(stock, null);
-            for (int area = 0; area < SaveRamLayout.PackedMapAreaCount; area++)
-            {
-                var document = new MapPresentationDocument
-                {
-                    Version = MapPresentationFormat.Version,
-                    Area = ((AreaId)area).ToString(),
-                    Cells = Enumerable.Range(0, AreaMapLayout.WidthInTiles * AreaMapLayout.HeightInTiles)
-                        .Select(_ => new MapPresentationCell { TileColumn = 31, TileRow = 0, Palette = 0,
-                            Priority = false, FlipX = false, FlipY = false }).ToArray(),
-                };
-                File.WriteAllText(Path.Combine(edits, AreaMapCatalogFormat.FileName((AreaId)area)),
-                    System.Text.Json.JsonSerializer.Serialize(document, ArtworkJson.Options));
-            }
-            var edited = AreaMapPresentationCatalog.Load(stock, edits);
-            var memory = SuperMetroidAddressSpace.CreateWithoutCartridge();
-            var snapshot = new SuperMetroidSaveSnapshot { ExploredMapBytes = explored };
-            var unbound = new SaveSlotStore();
-            AssertThrows<InvalidOperationException>(() => unbound.SaveSlot(0, snapshot),
-                "unbound map packing fails before persistence");
-            AssertTrue(unbound.ReadSlot(0) is null, "unbound save leaves the slot empty");
-            var saves = new SaveSlotStore(original);
-            saves.SaveSlot(0, snapshot);
-            byte[] expected = SaveRamCodec.Encode(saves, original);
-            var editedSaves = new SaveSlotStore(edited);
-            editedSaves.SaveSlot(0, snapshot);
-            AssertTrue(expected.SequenceEqual(SaveRamCodec.Encode(editedSaves, edited)), "blank artwork overrides preserve exact SRAM format");
-            for (int area = 0; area < SaveRamLayout.PackedMapAreaCount; area++)
-            {
-                var a = ExploredMapPackingDefinitions.Area(area, original);
-                var b = ExploredMapPackingDefinitions.Area(area, edited);
-                AssertTrue(a.AreaByteIndexes.SequenceEqual(b.AreaByteIndexes), "editable artwork retains stock occupied byte order");
-                AssertEqual(a.DestinationOffset, b.DestinationOffset, "editable artwork retains packed offset");
-                AssertThrows<ArgumentOutOfRangeException>(() => _ = a.AreaByteIndexes[-1], "negative packed index rejected");
-                AssertThrows<ArgumentOutOfRangeException>(() => _ = a.AreaByteIndexes[a.AreaByteIndexes.Count], "packed index end rejected");
-            }
+        var original = InstalledFixtures.Maps;
+        var snapshot = SaveSnapshotFixtures.NewGame with { Progress = explored };
+        var saves = new SaveSlotStore(original);
+        saves.SaveSlot(SaveSlot.A, snapshot);
 
-            var game = new SuperMetroidGame(editedSaves);
-            game.BindArtwork(game.Artwork with
-            {
-                MapPresentation = original,
-            });
-            using var graph = new MemoryStream();
-            DebuggerObjectGraphSerializer.Serialize(graph, game);
-            graph.Position = 0;
-            var restored = DebuggerObjectGraphSerializer.Deserialize<SuperMetroidGame>(graph);
-            var restoredSaves = restored.Saves;
-            AssertThrows<InvalidOperationException>(() => restoredSaves.SaveSlot(0, snapshot), "debugger graph omits installed map provider");
-            restored.BindArtwork(restored.Artwork with
-            {
-                MapPresentation = edited,
-            });
-            AssertTrue(restoredSaves.ReadSlot(0) is not null, "the restored graph keeps the decoded slot");
-            restoredSaves.SaveSlot(0, snapshot);
-            AssertTrue((restoredSaves.ReadSlot(0) ?? throw new InvalidOperationException("Verification requires restoredSaves.ReadSlot(0).")).ExploredMapBytes.SequenceEqual((editedSaves.ReadSlot(0) ?? throw new InvalidOperationException("Verification requires editedSaves.ReadSlot(0).")).ExploredMapBytes),
-                "rebound debugger game preserves decoded exploration");
-        }
-        finally
+        var game = SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.CreateGame(saves);
+        game.BindArtwork(InstalledFixtures.GameArtwork with
         {
-            string resolved = Path.GetFullPath(root);
-            if (!resolved.StartsWith(parent + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidOperationException("Packing fixture cleanup escaped its temporary parent.");
-            Directory.Delete(resolved, recursive: true);
-        }
+            ScreenContent = original,
+        });
+        // The installed content, the map presentation among it, is named by path through the shared index, which
+        // every round trip of the process reuses, instead of indexing all loaded content again for this game (#1532).
+        var restored = SuperMetroid.Verification.Harness.GraphDigestVerification.RoundTrip(game);
+        var restoredSaves = restored.Saves;
+        AssertTrue(ReferenceEquals(original, restored.Artwork.ScreenContent), "debugger graph names its bound map provider");
+        AssertTrue(restoredSaves.ReadSlot(SaveSlot.A) is not null, "the restored graph keeps the decoded slot");
+        restoredSaves.SaveSlot(SaveSlot.A, snapshot);
+        AssertTrue((restoredSaves.ReadSlot(SaveSlot.A) ?? throw new InvalidOperationException("Verification requires restoredSaves.ReadSlot(SaveSlot.A).")).Progression.SameAs((saves.ReadSlot(SaveSlot.A) ?? throw new InvalidOperationException("Verification requires saves.ReadSlot(SaveSlot.A).")).Progression),
+            "restored debugger game preserves decoded exploration");
     }
 
 

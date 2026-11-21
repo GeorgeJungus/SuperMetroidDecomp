@@ -1,8 +1,6 @@
 namespace SuperMetroid.Core.Samus.Abilities;
 
-/// <summary>One-frame debugger witness from the translated Crystal Flash handler.</summary>
-/// <param name="PhaseAtStart">Handler selected at call entry, before any transition made by that call.</param>
-/// <param name="BubbleHdmaRequested">Retained request flag, not a consumed one-shot event; pair with the raising entry phase to identify bubble activation.</param>
+/// <summary>What one update of the Crystal Flash movement did.</summary>
+/// <param name="BubbleStarted">Whether the update finished the raise and started the bubble's explosion and its glow (#2562).</param>
 public readonly record struct CrystalFlashMovementResult(
-    CrystalFlashPhase PhaseAtStart,
-    bool BubbleHdmaRequested);
+    bool BubbleStarted);

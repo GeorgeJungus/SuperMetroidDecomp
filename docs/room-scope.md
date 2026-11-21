@@ -14,7 +14,7 @@ remains.
 ## Enforcement
 
 Every room-lifetime type carries `[RoomLifetime]`: the scope, its parts, and the components those parts hold.
-Session state lives on session owners (`EnemySession`, `RoomFxSession`, `PaletteFxSessionState`, `BeamChargeState`,
+Session state lives on session owners (`EnemySession`, `PaletteFxSessionState`, `BeamChargeState`,
 `ActiveRoomState`'s session words). The blocking `RoomLifetimeAnalyzer` keeps the split:
 
 - **SME6409**: a room-lifetime type is constructed only inside another room-lifetime type or a `[RoomScopeBoundary]`
@@ -32,7 +32,7 @@ scope's construction, and the Ceres elevator arrival begins in, and ends with, t
 ## Load order
 
 The door path enters through `RoomLoader.LoadPendingDoorDestination`; station, post-Ceres and debug loads enter at
-`RoomLoader.LoadCartridgeRoom`. The construction replaced each reset or load line with "construct this owner's fresh
+`RoomLoader.LoadRoom`. The construction replaced each reset or load line with "construct this owner's fresh
 room state here", so this order is kept line for line.
 
 | Phase | Where | Operation |
@@ -42,23 +42,23 @@ room state here", so this order is kept line for line.
 | Pre-load | `LoadPendingDoorDestination` | Destination assets built before the source door is consumed, so a rejected room stays retryable |
 | Pre-load | `LoadPendingDoorDestination` | A departing elevator becomes arriving (status 2) before enemy init |
 | Pre-load | `LoadPendingDoorDestination` | Samus placed; only door-travel displacement cleared (velocity survives) |
-| Carry-over | `LoadCartridgeRoom` | `RoomTransitionCarryOver` captured from the outgoing scope |
-| Header | `LoadCartridgeRoom` | Scope construction begins with the door, room, assets and load station (none for a door) |
-| Room mains | `LoadCartridgeRoom` | HUD character base; treadmill, elevatube and Ceres shaft built (the shaft reads `RoomMainScratch`) |
-| Display | `LoadCartridgeRoom` | Mode 7 transform: the Ceres elevator door publishes its matrix, other doors clear it |
-| Level and camera | `LoadCartridgeRoom` | Level data; a new camera inheriting tracking state and fraction words |
-| Scroll | `LoadCartridgeRoom` | Layer-2 scroll; previous blocks primed, or the door-opening destination prepared |
-| Streamers | `LoadCartridgeRoom` | Background streamer, scrolling sky |
-| Graphics | `LoadCartridgeRoom` | Room graphics, common gameplay sprite rows (`$82:E139`) |
-| FX | `LoadCartridgeRoom` | Layer-3 FX (consumes the session RNG value), Ceres haze, sand/spike/treadmill tiles, palette FX |
-| Library BG | `LoadCartridgeRoom` | The room state's library-background program |
-| Teardown | `LoadCartridgeRoom` | Samus echo storage cleared; new bombs and Samus projectiles with the carried residue (`$82:E43A-$E472`) |
-| PLMs | `LoadCartridgeRoom` | Area progress, PLM services, the room's PLM system and the shared runtime services; PLM population |
-| Door ASM | `LoadCartridgeRoom` | Door setup code, then setup-callback PLM spawns |
-| Door closer | `LoadCartridgeRoom` | Door-closing PLM after room PLMs, before enemies |
-| Beam | `LoadCartridgeRoom` | Beam tiles and palette before enemy init (`$82:E4CC`) |
-| Enemies | `LoadCartridgeRoom` | The room's `RoomEnemySystem` built with its definitions, services and carried residue and the door gates clear, then `Load` |
-| Post-enemy | `LoadCartridgeRoom` | Ridley minimap, escape effects, gate projectile requests applied after the pool clear, pre-Phantoon projectile, enemy room effects, Tourian statues, graphics uploads, then the carried door gates re-asserted over the loaded enemies |
+| Carry-over | `LoadRoom` | `RoomTransitionCarryOver` captured from the outgoing scope |
+| Header | `LoadRoom` | Scope construction begins with the door, room, assets and load station (none for a door) |
+| Room mains | `LoadRoom` | Treadmill, elevatube and Ceres shaft built (the shaft reads `RoomMainScratch`) |
+| Display | `LoadRoom` | Turning floor: the Ceres elevator door publishes the level shaft, other doors clear it |
+| Level and camera | `LoadRoom` | Level data; a new camera inheriting tracking state and fraction words |
+| Scroll | `LoadRoom` | Layer-2 scroll; previous blocks primed, or the door-opening destination prepared |
+| Streamers | `LoadRoom` | Background streamer, scrolling sky |
+| Graphics | `LoadRoom` | Room graphics, common gameplay sprite rows (`$82:E139`) |
+| FX | `LoadRoom` | Layer-3 FX (consumes the session RNG value), Ceres haze, sand/spike/treadmill tiles, palette FX |
+| Library BG | `LoadRoom` | The room state's library-background program |
+| Teardown | `LoadRoom` | Samus echo storage cleared; the outgoing shots and enemy projectiles hand over to `RoomHandOver`; new bombs and Samus projectiles, whose shots start from it (`$82:E43A-$E472`) |
+| PLMs | `LoadRoom` | Area progress, PLM services, the room's PLM system and the shared runtime services; PLM population |
+| Door ASM | `LoadRoom` | Door setup code, then setup-callback PLM spawns |
+| Door closer | `LoadRoom` | Door-closing PLM after room PLMs, before enemies |
+| Beam | `LoadRoom` | Beam tiles and palette before enemy init (`$82:E4CC`) |
+| Enemies | `LoadRoom` | The room's `RoomEnemySystem` built with its definitions and services and the door gates clear, its projectile places started from `RoomHandOver`, then `Load` |
+| Post-enemy | `LoadRoom` | Ridley minimap, escape effects, gate projectile requests applied after the pool clear, pre-Phantoon projectile, enemy room effects, Tourian statues, graphics uploads, then the carried door gates re-asserted over the loaded enemies |
 
 Each room builds its `RoomEnemySystem`, with every species owner, at the enemy step, from its definitions and services.
 `Load` binds the room's load inputs (video memory, the Rinka and shutter load cameras) and loads the population once; a
@@ -67,7 +67,7 @@ statically, member by member), so none survives into the next room. PLM setup re
 the room under construction and fails if it does so before the enemy step, where the cartridge's enemy load would
 overwrite what it wrote.
 
-Each room builds its `RoomPlmSystem` at the PLM step, so no slot, sound, gate request, binding, tilemap update, station
+Each room builds its `RoomObjectSystem` at the PLM step, so no slot, sound, gate request, binding, tilemap update, station
 event, Mother Brain glass, collectible or Bomb Torizo hand state survives a door.
 
 ## Deliberate carry-overs
@@ -80,48 +80,53 @@ Each must become a named `RoomTransitionCarryOver` member or stay a field of a s
   escape progress, the critical-energy drop bias (`$0E1E`), the language flag, the random enemy counter, the death
   quota an empty population keeps, the staging surfaces, the Mode 7 transfer residue, the OBJ character table and the
   installed enemy artwork.
-- **`RoomMainScratch`** (`$07E1`) is never cleared by room loading (8933bb109). The Ceres hall debris timer and the
-  elevatube fraction depend on it.
+- **`RoomMainHandOvers`**, the compatibility services for what one room main leaves the next (#1470, #2572), are never
+  cleared by room loading (8933bb109). The Ceres hall debris timer (`ShaftTurnSetsDebrisWait`), an escape room's
+  diagonal quake (`EscapeQuakeCarriedAcrossRooms`) and the elevatube fraction (`ElevatubeInheritedFraction`) depend on
+  them, all over the one value the room mains share (`RoomMainCarryover`).
 - **Camera tracking state and fraction words** survive door loading (`ScrollBoundaryCamera.InheritTrackingState`,
-  `RetainSubpositions`; 80cc097fc, #1266). `InheritedLayer1Position` supplies them when there is no previous camera.
+  `RetainFractions`; 80cc097fc, #1266). `InheritedLayer1Position` supplies them when there is no previous camera.
 - **Samus velocity** survives; only `ExtraDisplacement` is cleared.
 - **Beam charge, flare counters and the charge palette** survive `ResetProjectileData`: they live on the session
   `BeamChargeState`, which each room's `SamusProjectileSystem` receives at construction.
-- **Projectile slot residue**: the projectile-data reset clears a slot's whole position words but not its fraction
-  words, and leaves the Spazer special-attack phase (`$0CA4`). `RoomTransitionCarryOver.ProjectileResidue` carries
-  both into the next room's slots; the 100% movie diverges at update 23200 without them.
-- **Room-FX session state**: the Fireflea darkness state and the COLDATA shadows are never cleared by room loading;
-  they live on `RoomFxSession`, which each room's `RoomLayer3FxState` reads, with the host's installed FX catalogs.
+- **Shot hand-over** (`RoomHandOver`, #1476): each shot slot's horizontal sub-pixel position survives the reset, and a
+  beam fired left reads it at its muzzle check; the 100% movie diverges at update 23200 without it. The vertical
+  sub-pixel position and the Spazer special-attack phase also survived the original reset, but every shot that reads
+  them writes them first, so neither is handed over.
+- **Fireflea darkness** is the room's (#2053): a Fireflea room's effect starts it from its first flash as the room
+  loads, so nothing of it carries into the next room.
 - **Palette-FX handler state**: the handler enable bit (`$1E79`) and the Norfair heat palette phases survive room
   loading on `PaletteFxSessionState`, which each room's `RoomPaletteFxSystem` reads.
 - **X-ray direct G-mode** is demoted, not reset.
 - **Elevatube script movement ownership** survives the door fade (3f9fbfb58, #391).
-- **Door and elevator transition gates** (`$0797`, `$0795`) are owned by door-transition code for the whole transition.
-  The destination's enemies load with them clear, as the enemy load cleared them, and `RoomTransitionCarryOver.DoorGates`
-  re-asserts them once the enemies are loaded, where `DoorTransitionState` used to. The Etecoon fanfare depends on them
-  (0188ab9a2, #1194).
-- **Enemy residue**: enemy projectile deletion (`$86:8016/8154`) clears a slot's fractions but leaves its whole
-  coordinates and velocity for the next family initializer, and an empty population keeps the first-free enemy index.
-  `RoomTransitionCarryOver.EnemyResidue` carries both into the next room's enemy system; the 13%, 100%, lowc and Ridley
-  movies diverge in enemy projectiles without them.
+- **Samus's passage through a door** (`DoorPassage`, the original's door and elevator transition flags `$0797`,
+  `$0795`) is not room state: the door transition owns it from its start to the destination fade-in's last step, and the
+  runtime hands it to its readers (#2038). The original's enemy load cleared the flags and the door code set them again
+  once the enemies were loaded; no enemy's initialization reads them, so the passage holds through the load. The Etecoon
+  fanfare depends on it (0188ab9a2, #1194).
+- **Enemy projectile hand-over** (`RoomHandOver`, #1476): enemy projectile deletion (`$86:8016/8154`) clears a
+  place's fractions but leaves its whole position and velocity for the next projectile that does not set them; the 13%,
+  100%, lowc and Ridley movies diverge in enemy projectiles without them. The first free enemy place is not handed over:
+  each room finds it from its own places (`EnemyPlaceOrder`, #1471). The enemy graphics set is not handed over either: a
+  room that loads none draws under the standard sprites alone, as stale tiles and colours are a presentation quirk.
 - **Session RNG and progression** stay session-lifetime (#1330); layer-3 FX reads the RNG value during the load.
 
 ## Deliberate resets
 
-- **Room PLMs never survive** a door: each room builds its own `RoomPlmSystem`.
+- **Room PLMs never survive** a door: each room builds its own `RoomObjectSystem`.
 - **Samus projectiles and bombs never survive** a door: each room builds its own `SamusProjectileSystem` and
   `SamusBombProjectileSystem` at the teardown step, before the beam upload, and the installed projectile artwork is
   bound to them there. Samus's speed and shinespark echo storage is cleared at the same step.
 - **Room FX, animated tiles, Ceres haze and the Tourian statues never survive**: the FX step builds the layer-3 FX
-  (through `RoomLayer3FxState.ForRoom`), the Ceres haze, the sand, spike and treadmill tiles and the palette FX
+  (through `RoomFxOverlayState.ForRoom`), the Ceres haze, the sand, spike and treadmill tiles and the palette FX
   (`RoomPaletteFxSystem.ForRoom`); the header step builds the Wrecked Ship treadmill tiles a door's setup code may
   start; the post-enemy step builds the statue sequence. Owners that loaded in place have only construction-time
   loading now, so none can be reloaded. The host tester's Tourian unlock restarts the live room's statue sequence.
 - **Room mains never survive**: the header step builds the Maridia elevatube and Ceres elevator shaft owners, active
   only where the room state selects them. Their room-main words other than `RoomMainASMVar1` are written before they
   are read, so a fresh owner is the cartridge's state; door setup code acts on the destination's owners.
-- **Enemies, their projectiles and sprite objects never survive**: each room builds its own enemy system, whose
-  bank-$86 projectile pool and sprite objects start empty (9d81b919c added the pool's destruction).
+- **Enemies, their projectiles and effect actors never survive**: each room builds its own enemy system, whose
+  bank-$86 projectile pool and effect actors start empty (9d81b919c added the pool's destruction).
 - **Stale Mode 7 math is cleared** on ordinary doors.
 - **Order-sensitive**: gate requests created during PLM setup are applied after the room's enemy system is built and
   loaded, so the closed gate survives into the first viewport.
@@ -136,13 +141,13 @@ Each must become a named `RoomTransitionCarryOver` member or stay a field of a s
 | `RoomEnemySystem` | species state | room |
 | `ElevatorBehavior` | actor states, arrival slot | room |
 | `EnemySession` | elevator journey, fade counter, Ceres status, drop bias, language, random counter, death quota, staging, Mode 7 residue, OBJ table, artwork | session carry-over |
-| `EnemyProjectileEngine`, `RoomSpriteObjectPool` | pools | room |
-| `RoomPlmSystem` | slots, sounds, gate requests, bindings, tilemap updates, station events, Chozo references | room |
+| `EnemyProjectileEngine` | places | room |
+| `RoomEffectActors`, `EffectActorPlaces` | effect actors, their places | room |
+| `RoomObjectSystem` | slots, sounds, gate requests, bindings, tilemap updates, station events, Chozo references | room |
 | `SamusBombProjectileSystem` | slots, bomb counter, cooldown, power-bomb explosion | room |
 | `SamusProjectileSystem` | slots, trails, counter, combo, earthquake | room |
 | `BeamChargeState` | charge, flare, charge palette | session carry-over |
-| `RoomLayer3FxState`, `RoomPaletteFxSystem`, sand/spike/treadmill tiles | FX state | room |
-| `RoomFxSession` | Fireflea state, COLDATA shadows, installed FX catalogs | session carry-over |
+| `RoomFxOverlayState` (with its Fireflea darkness), `RoomPaletteFxSystem`, `RoomBlockAnimations` | FX state | room |
 | `PaletteFxSessionState` | handler enable bit, heat palette phases | session carry-over |
 | Treadmill, elevatube and Ceres shaft room mains | active flag, script state | room, with the elevatube exit carried |
 | `CeresHazeState`, `TourianStatueSequence` | presentation and sequence | room |

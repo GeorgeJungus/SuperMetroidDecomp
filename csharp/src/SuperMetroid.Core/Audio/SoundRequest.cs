@@ -1,7 +1,9 @@
 namespace SuperMetroid.Core.Audio;
 
-/// <summary>One call to one of the cartridge's three <c>QueueSfx</c> entry points, whichever system made it.</summary>
-/// <param name="SoundEffect">The library-qualified sound identity supplied by the original 65816 caller.</param>
-/// <param name="MaximumQueued">The exact queue-cap variant selected by that caller (for example Max3 or Max6).</param>
-/// <param name="SoundSuppressed">Native queue guard captured at the request, not deferred publication.</param>
-public readonly record struct SoundRequest(SoundEffectId SoundEffect, int MaximumQueued, bool SoundSuppressed = false);
+/// <summary>
+/// One request for the sound queue, whichever system made it. Whether the game turns it away is the queue's test, made
+/// as the request reaches it (<see cref="SoundQueueAdmission"/>), never the requester's.
+/// </summary>
+/// <param name="SoundEffect">The library-qualified sound identity the request names.</param>
+/// <param name="Priority">How full the sound's queue may be for the request to join it, as the requesting system chose.</param>
+public readonly record struct SoundRequest(SoundEffectId SoundEffect, SoundRequestPriority Priority);

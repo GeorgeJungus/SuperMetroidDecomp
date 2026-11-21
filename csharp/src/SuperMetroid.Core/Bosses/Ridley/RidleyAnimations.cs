@@ -1,211 +1,217 @@
-using SuperMetroid.Core.Programs;
-using F = SuperMetroid.Core.Bosses.Ridley.RidleyCollisionDefinitions.BodyFrame;
+using SuperMetroid.Core.Animation;
+using F = SuperMetroid.Core.Enemies.Artwork.EnemyFrameId;
 using K = SuperMetroid.Core.Bosses.Ridley.RidleyBodyCueKind;
-using P = SuperMetroid.Core.Bosses.Ridley.RidleyBodyProgram;
+using P = SuperMetroid.Core.Bosses.Ridley.RidleyBodySegment;
 
 namespace SuperMetroid.Core.Bosses.Ridley;
 
-/// <summary>Ridley's typed body programs (#641), shared by Ceres and Lower Norfair, in place of their bank-$A6 lists.</summary>
+/// <summary>Ridley's typed body animations (#641, #1600), shared by Ceres and Lower Norfair.</summary>
 internal static class RidleyAnimations
 {
-    /// <summary>How long the standing pose lasts before the program sleeps ($A6:E53C).</summary>
+    /// <summary>How long the standing pose lasts before the animation rests.</summary>
     private const int StandingDuration = 12;
-    /// <summary>The lunge's full leg extension ($A6:E560).</summary>
+    /// <summary>The lunge's full leg extension.</summary>
     private const int LungeExtendedDuration = 80;
-    /// <summary>The opening roar's open-mouth hold ($A6:E69E).</summary>
+    /// <summary>The opening roar's open-mouth hold.</summary>
     private const int OpeningRoarDuration = 96;
-    /// <summary>The death roar's open-mouth hold ($A6:E6D6).</summary>
+    /// <summary>The death roar's open-mouth hold.</summary>
     private const int DeathRoarDuration = 16;
-    /// <summary>The pause between the two fireball bursts ($A6:E778).</summary>
+    /// <summary>The pause between the two fireball bursts.</summary>
     private const int BurstPauseDuration = 32;
-    /// <summary>The open-mouth hold after a fireball burst ($A6:E76C).</summary>
+    /// <summary>The open-mouth hold after a fireball burst.</summary>
     private const int BurstTailDuration = 48;
-    /// <summary>Each lift-off pose after the jump ($A6:E93B/E93F).</summary>
+    /// <summary>The open-mouth hold after each fireball of a burst but its last.</summary>
+    private const int FireballShotDuration = 5;
+    /// <summary>Each lift-off pose after the jump.</summary>
     private const int LiftoffPoseDuration = 17;
 
-    /// <summary>The claw-height pose for standing legs.</summary>
-    private const int FeetStanding = 0;
-    /// <summary>The claw-height pose for half-extended legs.</summary>
-    private const int FeetHalfExtended = 1;
-    /// <summary>The claw-height pose for extended legs.</summary>
-    private const int FeetExtended = 2;
-
-    /// <summary>Every body program.</summary>
-    internal static AnimationProgramSet<RidleyBodyProgram, F, RidleyBodyCue> Programs { get; } = new(
-        new Dictionary<RidleyBodyProgram, AnimationProgramStep<RidleyBodyProgram, F, RidleyBodyCue>[]>
+    /// <summary>Every body segment's beats; each rests after its last, but the fireballing segments, which run on into their ends.</summary>
+    internal static AnimationSegments<RidleyBodySegment, F, RidleyBodyCue> Segments { get; } = new(
+        new Dictionary<RidleyBodySegment, AnimationBeat<F, RidleyBodyCue>[]>
     {
-        [P.Initial] = [UnlessFacingLeft(P.InitialFacingRight), Show(F.Left, StandingDuration), Hold],
-        [P.InitialFacingRight] = [Show(F.Right, StandingDuration), Hold],
-        [P.CeresLunge] = [UnlessFacingLeft(P.CeresLungeFacingRight), .. Lunge(Side.Left, LungeExtendedDuration), .. Settle(Side.Left), Hold],
-        [P.CeresLungeFacingRight] = [.. Lunge(Side.Right, LungeExtendedDuration), .. Settle(Side.Right), Hold],
-        [P.RetrieveBabyMetroid] = [UnlessFacingLeft(P.RetrieveBabyMetroidFacingRight), .. Lunge(Side.Left, 1), Hold],
-        [P.RetrieveBabyMetroidFacingRight] = [.. Lunge(Side.Right, 1), Hold],
-        [P.OpeningRoar] = [UnlessFacingLeft(P.OpeningRoarFacingRight), .. OpeningRoar(Side.Left)],
-        [P.OpeningRoarFacingRight] = OpeningRoar(Side.Right),
-        [P.DeathRoar] = [UnlessFacingLeft(P.DeathRoarFacingRight), .. DeathRoar(Side.Left)],
-        [P.DeathRoarFacingRight] = DeathRoar(Side.Right),
-        [P.TurnFromLeftToRight] = Turn(F.Left, K.FlipRight, F.Right),
-        [P.TurnFromRightToLeft] = Turn(F.Right, K.FlipLeft, F.Left),
-        [P.Fireballing] =
-        [
-            UnlessFacingLeft(P.FireballingFacingRight),
-            .. Fireballing(Side.Left, P.FireballingEnd, [Cue(K.AimFireball)]),
-        ],
-        [P.FireballingEnd] = [Cue(K.ClearRoaringFlag), Show(F.Left, 1), Hold],
-        [P.FireballingFacingRight] = Fireballing(Side.Right, P.FireballingEndFacingRight, []),
-        [P.FireballingEndFacingRight] = [Cue(K.ClearRoaringFlag), Show(F.Right, 1), Hold],
-        [P.TransitionToFlying] =
-        [
-            UnlessFacingLeft(P.TransitionToFlyingFacingRight),
-            .. TransitionToFlying(Side.Left, new(1, -12), new(-4, -8), K.CeresStartLiftoff),
-        ],
-        [P.TransitionToFlyingFacingRight] = TransitionToFlying(Side.Right, new(-1, -12), new(4, -8), K.StartLiftoff),
+        [P.StandingFacingLeft] = [Show(F.RidleyBodyLeft, StandingDuration)],
+        [P.StandingFacingRight] = [Show(F.RidleyBodyRight, StandingDuration)],
+        [P.CeresLungeFacingLeft] = [.. Lunge(Side.Left, LungeExtendedDuration), .. Settle(Side.Left)],
+        [P.CeresLungeFacingRight] = [.. Lunge(Side.Right, LungeExtendedDuration), .. Settle(Side.Right)],
+        [P.RetrieveBabyMetroidFacingLeft] = [.. Lunge(Side.Left, 1)],
+        [P.RetrieveBabyMetroidFacingRight] = [.. Lunge(Side.Right, 1)],
+        [P.OpeningRoarFacingLeft] = OpeningRoarBeats(Side.Left),
+        [P.OpeningRoarFacingRight] = OpeningRoarBeats(Side.Right),
+        [P.DeathRoarFacingLeft] = DeathRoarBeats(Side.Left),
+        [P.DeathRoarFacingRight] = DeathRoarBeats(Side.Right),
+        [P.TurnFromLeftToRight] = Turn(F.RidleyBodyLeft, HorizontalDirection.Right, F.RidleyBodyRight),
+        [P.TurnFromRightToLeft] = Turn(F.RidleyBodyRight, HorizontalDirection.Left, F.RidleyBodyLeft),
+        [P.FireballingFacingLeft] = FireballingBeats(Side.Left, [Cue(K.AimFireball)]),
+        [P.FireballingEndFacingLeft] = [Cue(K.StopRoaring), Show(F.RidleyBodyLeft, 1)],
+        [P.FireballingFacingRight] = FireballingBeats(Side.Right, []),
+        [P.FireballingEndFacingRight] = [Cue(K.StopRoaring), Show(F.RidleyBodyRight, 1)],
+        [P.TransitionToFlyingFacingLeft] = TransitionToFlyingBeats(Side.Left, new(1, -12), new(-4, -8)),
+        [P.TransitionToFlyingFacingRight] = TransitionToFlyingBeats(Side.Right, new(-1, -12), new(4, -8)),
     });
+
+    /// <summary>The standing pose, which his owner starts as he is placed.</summary>
+    internal static RidleyFacedAnimation Standing { get; } = new(P.StandingFacingLeft, P.StandingFacingRight);
+    /// <summary>Ceres Ridley's lunge.</summary>
+    internal static RidleyFacedAnimation CeresLunge { get; } = new(P.CeresLungeFacingLeft, P.CeresLungeFacingRight);
+    /// <summary>Ceres Ridley reaching for the Baby Metroid.</summary>
+    internal static RidleyFacedAnimation RetrieveBabyMetroid { get; } = new(P.RetrieveBabyMetroidFacingLeft, P.RetrieveBabyMetroidFacingRight);
+    /// <summary>The opening roar.</summary>
+    internal static RidleyFacedAnimation OpeningRoar { get; } = new(P.OpeningRoarFacingLeft, P.OpeningRoarFacingRight);
+    /// <summary>The death roar.</summary>
+    internal static RidleyFacedAnimation DeathRoar { get; } = new(P.DeathRoarFacingLeft, P.DeathRoarFacingRight);
+    /// <summary>Two fireball bursts, each running on into its end.</summary>
+    internal static RidleyFacedAnimation Fireballing { get; } = new(P.FireballingFacingLeft, P.FireballingFacingRight);
+    /// <summary>The fireballing tail that closes the mouth, where Ceres Ridley cuts his fireballing short.</summary>
+    internal static RidleyFacedAnimation FireballingEnd { get; } = new(P.FireballingEndFacingLeft, P.FireballingEndFacingRight);
+    /// <summary>Taking off.</summary>
+    internal static RidleyFacedAnimation TransitionToFlying { get; } = new(P.TransitionToFlyingFacingLeft, P.TransitionToFlyingFacingRight);
+
+    /// <summary>
+    /// The animation that starts at each segment: its segment played once, then a rest on its last frame; a fireballing segment
+    /// runs on into its end, authored next, which rests.
+    /// </summary>
+    private static Dictionary<RidleyBodySegment, Animation<RidleyBodySegment>> StartingAt { get; } = Segments.StartsEnding(new Dictionary<RidleyBodySegment, Animation<RidleyBodySegment>>
+    {
+        [P.FireballingFacingLeft] = new([Segments.Whole(P.FireballingFacingLeft), Segments.Whole(P.FireballingEndFacingLeft)], AnimationEnd.Holds),
+        [P.FireballingFacingRight] = new([Segments.Whole(P.FireballingFacingRight), Segments.Whole(P.FireballingEndFacingRight)], AnimationEnd.Holds),
+    }, AnimationEnd.Holds,
+        P.StandingFacingLeft, P.StandingFacingRight, P.CeresLungeFacingLeft, P.CeresLungeFacingRight,
+        P.RetrieveBabyMetroidFacingLeft, P.RetrieveBabyMetroidFacingRight, P.OpeningRoarFacingLeft,
+        P.OpeningRoarFacingRight, P.DeathRoarFacingLeft, P.DeathRoarFacingRight, P.TurnFromLeftToRight,
+        P.TurnFromRightToLeft, P.FireballingEndFacingLeft, P.FireballingEndFacingRight, P.TransitionToFlyingFacingLeft,
+        P.TransitionToFlyingFacingRight);
+
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<RidleyBodySegment> StartingWith(RidleyBodySegment segment) => StartingAt[segment];
 
     /// <summary>The poses of one facing.</summary>
     private readonly record struct Side(F Standing, F MouthHalfOpen, F MouthOpen, F LegsHalfExtended, F LegsExtended)
     {
         /// <summary>The left-facing poses.</summary>
-        internal static Side Left { get; } = new(F.Left, F.LeftMouthHalfOpen, F.LeftMouthOpen, F.LeftLegsHalfExtended, F.LeftLegsExtended);
+        internal static Side Left { get; } = new(F.RidleyBodyLeft, F.RidleyBodyLeftMouthHalfOpen, F.RidleyBodyLeftMouthOpen, F.RidleyBodyLeftLegsHalfExtended, F.RidleyBodyLeftLegsExtended);
         /// <summary>The right-facing poses.</summary>
-        internal static Side Right { get; } = new(F.Right, F.RightMouthHalfOpen, F.RightMouthOpen, F.RightLegsHalfExtended, F.RightLegsExtended);
+        internal static Side Right { get; } = new(F.RidleyBodyRight, F.RidleyBodyRightMouthHalfOpen, F.RidleyBodyRightMouthOpen, F.RidleyBodyRightLegsHalfExtended, F.RidleyBodyRightLegsExtended);
     }
 
     /// <summary>Extends the legs, holding the full extension <paramref name="extendedDuration"/> updates.</summary>
-    private static IEnumerable<AnimationProgramStep<RidleyBodyProgram, F, RidleyBodyCue>> Lunge(Side side, int extendedDuration)
+    private static IEnumerable<AnimationBeat<F, RidleyBodyCue>> Lunge(Side side, int extendedDuration)
     {
-        yield return Feet(FeetStanding);
+        yield return Feet(RidleyClawHeight.Standing);
         yield return Show(side.Standing, 4);
-        yield return Feet(FeetHalfExtended);
+        yield return Feet(RidleyClawHeight.LegsHalfExtended);
         yield return Show(side.LegsHalfExtended, 6);
-        yield return Feet(FeetExtended);
+        yield return Feet(RidleyClawHeight.LegsExtended);
         yield return Show(side.LegsExtended, extendedDuration);
     }
 
     /// <summary>Draws the legs back in after a lunge, through half-extended to standing.</summary>
-    private static IEnumerable<AnimationProgramStep<RidleyBodyProgram, F, RidleyBodyCue>> Settle(Side side)
+    private static IEnumerable<AnimationBeat<F, RidleyBodyCue>> Settle(Side side)
     {
-        yield return Feet(FeetHalfExtended);
+        yield return Feet(RidleyClawHeight.LegsHalfExtended);
         yield return Show(side.LegsHalfExtended, 6);
-        yield return Feet(FeetStanding);
+        yield return Feet(RidleyClawHeight.Standing);
         yield return Show(side.Standing, 4);
     }
 
     /// <summary>The opening roar of one facing.</summary>
-    private static AnimationProgramStep<RidleyBodyProgram, F, RidleyBodyCue>[] OpeningRoar(Side side) =>
+    private static AnimationBeat<F, RidleyBodyCue>[] OpeningRoarBeats(Side side) =>
     [
         Show(side.Standing, 6),
         Cue(K.Roar),
         Show(side.MouthHalfOpen, 8),
         Show(side.MouthOpen, OpeningRoarDuration),
         Show(side.MouthHalfOpen, 8),
-        Cue(K.ClearRoaringFlag),
+        Cue(K.StopRoaring),
         Show(side.Standing, 1),
-        Hold,
     ];
 
-    /// <summary>The death roar of one facing; it sleeps on the open mouth.</summary>
-    private static AnimationProgramStep<RidleyBodyProgram, F, RidleyBodyCue>[] DeathRoar(Side side) =>
+    /// <summary>The death roar of one facing; it rests on the open mouth.</summary>
+    private static AnimationBeat<F, RidleyBodyCue>[] DeathRoarBeats(Side side) =>
     [
         Show(side.Standing, 6),
         Cue(K.Roar),
         Show(side.MouthHalfOpen, 8),
         Show(side.MouthOpen, DeathRoarDuration),
-        Cue(K.ClearRoaringFlag),
-        Hold,
+        Cue(K.StopRoaring),
     ];
 
     /// <summary>Turns from <paramref name="from"/> through the forward pose to <paramref name="to"/>.</summary>
-    private static AnimationProgramStep<RidleyBodyProgram, F, RidleyBodyCue>[] Turn(F from, RidleyBodyCueKind flip, F to) =>
+    private static AnimationBeat<F, RidleyBodyCue>[] Turn(F from, HorizontalDirection flip, F to) =>
     [
         Cue(K.FaceForward),
         Show(from, 1),
-        Show(F.Forward, 8),
-        Cue(flip),
-        Show(F.Forward, 1),
+        Show(F.RidleyBodyForward, 8),
+        Cue(new RidleyBodyCue.Flip(flip)),
+        Show(F.RidleyBodyForward, 1),
         Show(to, 1),
-        Hold,
     ];
 
     /// <summary>
-    /// Two fireball bursts of one facing, either cut short to <paramref name="end"/> in Ceres when Samus is low on
-    /// energy; the left-facing list aims once more before its second roar.
+    /// Two fireball bursts of one facing, either of which the encounter that owns the body may cut short
+    /// (<see cref="RidleyBodyCueKind.MayCutFireballingShort"/>); the left-facing burst aims once more before its second roar,
+    /// and the animation runs on into its end.
     /// </summary>
-    private static AnimationProgramStep<RidleyBodyProgram, F, RidleyBodyCue>[] Fireballing(Side side, RidleyBodyProgram end,
-        AnimationProgramStep<RidleyBodyProgram, F, RidleyBodyCue>[] beforeSecondBurst)
-    {
-        var steps = new List<AnimationProgramStep<RidleyBodyProgram, F, RidleyBodyCue>>
-        {
-            IfCeresAndSamusLowEnergy(end),
-            Show(side.Standing, 8),
-        };
-        steps.AddRange(Burst(side));
-        steps.Add(IfCeresAndSamusLowEnergy(end));
-        steps.Add(Show(side.Standing, BurstPauseDuration));
-        steps.AddRange(beforeSecondBurst);
-        steps.AddRange(Burst(side));
-        steps.Add(FallInto(end));
-        return [.. steps];
-    }
+    private static AnimationBeat<F, RidleyBodyCue>[] FireballingBeats(Side side, AnimationBeat<F, RidleyBodyCue>[] beforeSecondBurst) =>
+    [
+        Cue(K.MayCutFireballingShort),
+        Show(side.Standing, 8),
+        .. Burst(side),
+        Cue(K.MayCutFireballingShort),
+        Show(side.Standing, BurstPauseDuration),
+        .. beforeSecondBurst,
+        .. Burst(side),
+    ];
 
-    /// <summary>One roar and four fireballs, the first with its afterburn.</summary>
-    private static IEnumerable<AnimationProgramStep<RidleyBodyProgram, F, RidleyBodyCue>> Burst(Side side)
-    {
-        yield return Cue(K.Roar);
-        yield return Show(side.MouthHalfOpen, 8);
-        yield return Show(side.MouthOpen, 2);
-        for (int fireball = 0; fireball < 4; fireball++)
-        {
-            yield return Cue(K.AimFireball);
-            yield return Cue(fireball == 0 ? K.SpawnFireballWithAfterburn : K.SpawnFireballWithoutAfterburn);
-            yield return Show(side.MouthOpen, fireball == 3 ? BurstTailDuration : 5);
-        }
-        yield return Show(side.MouthHalfOpen, 8);
-    }
+    /// <summary>
+    /// One roar and its fireballs (#2331): the first with its afterburn, each shot with the mouth open for its shot's
+    /// hold, the last for the burst's tail, before the mouth half closes.
+    /// </summary>
+    private static AnimationBeat<F, RidleyBodyCue>[] Burst(Side side) =>
+    [
+        Cue(K.Roar),
+        Show(side.MouthHalfOpen, 8),
+        Show(side.MouthOpen, 2),
+        .. Shot(side, K.SpawnFireballWithAfterburn, FireballShotDuration),
+        .. Shot(side, K.SpawnFireballWithoutAfterburn, FireballShotDuration),
+        .. Shot(side, K.SpawnFireballWithoutAfterburn, FireballShotDuration),
+        .. Shot(side, K.SpawnFireballWithoutAfterburn, BurstTailDuration),
+        Show(side.MouthHalfOpen, 8),
+    ];
 
-    /// <summary>The crouch, two hops and lift-off of one facing.</summary>
-    private static AnimationProgramStep<RidleyBodyProgram, F, RidleyBodyCue>[] TransitionToFlying(
-        Side side, Offset16<RoomPixels> firstHop, Offset16<RoomPixels> secondHop, RidleyBodyCueKind liftoff) =>
+    /// <summary>One fireball shot (#2331): an aim, the fireball <paramref name="spawn"/> spawns, and the open mouth held <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<F, RidleyBodyCue>[] Shot(Side side, RidleyBodyCueKind spawn, int duration) =>
+    [
+        Cue(K.AimFireball),
+        Cue(spawn),
+        Show(side.MouthOpen, duration),
+    ];
+
+    /// <summary>The crouch, two hops and lift-off of one facing; the encounter that owns the body handles the lift-off (#2230).</summary>
+    private static AnimationBeat<F, RidleyBodyCue>[] TransitionToFlyingBeats(
+        Side side, Offset16<RoomPixels> firstHop, Offset16<RoomPixels> secondHop) =>
     [
         Show(side.Standing, 3),
         Cue(new RidleyBodyCue.Move(Displacement: firstHop)),
         Show(side.LegsHalfExtended, 4),
         Cue(new RidleyBodyCue.Move(Displacement: secondHop)),
         Show(side.LegsExtended, 5),
-        Cue(liftoff),
+        Cue(K.LiftOff),
         Show(side.LegsHalfExtended, LiftoffPoseDuration),
         Show(side.Standing, LiftoffPoseDuration),
-        Hold,
     ];
 
-    /// <summary>Redirects to <paramref name="target"/> unless Ridley faces left.</summary>
-    private static AnimationProgramStep<RidleyBodyProgram, F, RidleyBodyCue> UnlessFacingLeft(RidleyBodyProgram target) =>
-        Cue(new RidleyBodyCue.GoToUnlessFacingLeft(Target: target));
+    /// <summary>Selects claw height <paramref name="height"/>.</summary>
+    private static AnimationBeat<F, RidleyBodyCue> Feet(RidleyClawHeight height) =>
+        Cue(new RidleyBodyCue.SetClawHeight(height));
 
-    /// <summary>Redirects to <paramref name="target"/> in Ceres when Samus is low on energy.</summary>
-    private static AnimationProgramStep<RidleyBodyProgram, F, RidleyBodyCue> IfCeresAndSamusLowEnergy(RidleyBodyProgram target) =>
-        Cue(new RidleyBodyCue.GoToIfCeresAndSamusLowEnergy(Target: target));
+    /// <summary>Publishes a cue of <paramref name="kind"/> that carries no values.</summary>
+    private static AnimationBeat<F, RidleyBodyCue> Cue(RidleyBodyCueKind kind) => Cue(new RidleyBodyCue.Signal(kind));
 
-    /// <summary>Selects the claw-height pose <paramref name="index"/>.</summary>
-    private static AnimationProgramStep<RidleyBodyProgram, F, RidleyBodyCue> Feet(int index) =>
-        Cue(new RidleyBodyCue.SetFeetDistance(FeetDistanceIndex: index));
-
-    /// <summary>Publishes a cue of <paramref name="kind"/> without operands.</summary>
-    private static AnimationProgramStep<RidleyBodyProgram, F, RidleyBodyCue> Cue(RidleyBodyCueKind kind) => Cue(new RidleyBodyCue.Command(kind));
-
-    /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<RidleyBodyProgram, F, RidleyBodyCue> Cue(RidleyBodyCue cue) =>
-        AnimationProgramStep<RidleyBodyProgram, F, RidleyBodyCue>.Publish(cue);
+    /// <summary>Raises <paramref name="cue"/>.</summary>
+    private static AnimationBeat<F, RidleyBodyCue> Cue(RidleyBodyCue cue) =>
+        new AnimationBeat<F, RidleyBodyCue>.Event(cue);
 
     /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<RidleyBodyProgram, F, RidleyBodyCue> Show(F frame, int duration) =>
-        AnimationProgramStep<RidleyBodyProgram, F, RidleyBodyCue>.Show(frame, duration);
-
-    /// <summary>Runs on into <paramref name="program"/>, authored next.</summary>
-    private static AnimationProgramStep<RidleyBodyProgram, F, RidleyBodyCue> FallInto(RidleyBodyProgram program) =>
-        AnimationProgramStep<RidleyBodyProgram, F, RidleyBodyCue>.FallInto(program);
-
-    /// <summary>Holds the last frame, as the native sleep does.</summary>
-    private static AnimationProgramStep<RidleyBodyProgram, F, RidleyBodyCue> Hold =>
-        AnimationProgramStep<RidleyBodyProgram, F, RidleyBodyCue>.Hold;
+    private static AnimationBeat<F, RidleyBodyCue> Show(F frame, int duration) =>
+        new AnimationBeat<F, RidleyBodyCue>.Frame(frame, duration);
 }

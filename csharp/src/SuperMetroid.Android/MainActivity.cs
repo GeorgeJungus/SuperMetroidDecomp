@@ -8,7 +8,8 @@ using Android.Hardware.Input;
 using Android.Media;
 using SuperMetroid.Core.Frontend;
 using SuperMetroid.AssetExtraction.Installation;
-using SuperMetroid.Diagnostics.Android;
+using SuperMetroid.Android.Diagnostics;
+using SuperMetroid.Diagnostics.Configuration;
 using SuperMetroid.Diagnostics.SaveStates;
 using AndroidX.Activity;
 using AndroidX.Activity.Result;
@@ -133,11 +134,11 @@ public sealed class MainActivity : ComponentActivity
                 return true;
             }
             if (menuOpen) return base.DispatchKeyEvent(e);
-            SnesButton mapped = controllerPreferences.Resolve(e.KeyCode.ToString(), AndroidControllerMapping.Map(e.KeyCode));
-            if (mapped != SnesButton.None)
+            ControllerButton mapped = controllerPreferences.Resolve(e.KeyCode.ToString(), AndroidControllerMapping.Map(e.KeyCode));
+            if (mapped != ControllerButton.None)
             {
                 if (CanRun && e.Action is KeyEventActions.Down or KeyEventActions.Up)
-                    session.Input.Set((int)e.KeyCode, e.Action == KeyEventActions.Down ? mapped : SnesButton.None);
+                    session.Input.Set((int)e.KeyCode, e.Action == KeyEventActions.Down ? mapped : ControllerButton.None);
                 return true;
             }
         }
@@ -191,8 +192,7 @@ public sealed class MainActivity : ComponentActivity
         dialog.SetItems(labels, (_, selected) =>
             {
                 var key = keys[selected.Which];
-                SnesButton[] buttons = Enum.GetValues<SnesButton>()
-                    .Where(button => button == SnesButton.None || (((ushort)button & ((ushort)button - 1)) == 0)).ToArray();
+                ControllerButton[] buttons = Enum.GetValues<ControllerButton>();
                 var current = controllerPreferences.Resolve(key.ToString(), AndroidControllerMapping.Map(key));
                 var choiceDialog = new AlertDialog.Builder(this);
                 choiceDialog.SetTitle($"Map {key} to SNES");
@@ -525,9 +525,15 @@ public sealed class MainActivity : ComponentActivity
             var progress = new Progress<string>(message => { if (!destroyed) status.Text = message; });
             await Task.Run(() =>
             {
-                using System.IO.Stream source = Documents.OpenInputStream(uri)
-                    ?? throw new IOException("Android could not open that file. Choose another local ROM.");
-                GameAssetInstaller.Install(source, root, token, progress);
+                // The installer reads a ROM file; the picked document is copied to one first.
+                string picked = Path.Combine(CacheDir?.AbsolutePath ?? throw new IOException("Android did not provide a cache directory."),
+                    "picked-rom.smc");
+                using (System.IO.Stream source = Documents.OpenInputStream(uri)
+                    ?? throw new IOException("Android could not open that file. Choose another local ROM."))
+                using (var copy = File.Create(picked))
+                    source.CopyTo(copy);
+                try { GameAssetInstaller.Install(picked, root, token, progress); }
+                finally { File.Delete(picked); }
             }, token);
             if (!destroyed) StartInstalledGame(root);
         }
@@ -559,7 +565,7 @@ public sealed class MainActivity : ComponentActivity
         try
         {
             string path = Path.Combine(PrivateFilesPath, "SuperMetroid.ini");
-            var saved = SuperMetroidGameOptionsIni.Parse(File.ReadAllText(path), path);
+            var saved = HostOptionsIni.Parse(File.ReadAllText(path), path);
             var definitions = AndroidSettingDefinitions.All;
             var dialog4 = new AlertDialog.Builder(this);
             dialog4.SetTitle("Settings — apply on next app launch");
@@ -577,7 +583,7 @@ public sealed class MainActivity : ComponentActivity
                                 {
                                     // Re-read just before editing. Preserve all unrelated settings;
                                     // validate before replacing the durable file atomically.
-                                    string updated = SuperMetroidGameOptionsIni.WithValue(File.ReadAllText(path),
+                                    string updated = AndroidIniEditing.WithValue(File.ReadAllText(path),
                                         definition.Section, definition.Key, definition.Values[choice.Which]);
                                     File.WriteAllText(path + ".tmp", updated);
                                     File.Move(path + ".tmp", path, overwrite: true);

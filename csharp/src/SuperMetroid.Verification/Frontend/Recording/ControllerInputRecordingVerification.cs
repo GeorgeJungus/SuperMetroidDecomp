@@ -1,7 +1,7 @@
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Frontend;
+using SuperMetroid.AssetExtraction.Installation;
 using System.Buffers.Binary;
-using SuperMetroid.Core.Frontend.Recording;
+using SuperMetroid.Diagnostics.Recording;
 using SuperMetroid.Core.Map;
 namespace SuperMetroid.Verification.Frontend.Recording;
 using SuperMetroid.Verification.Harness;
@@ -13,7 +13,7 @@ internal static class ControllerInputRecordingVerification
     internal static void VerifyControllerInputRecording()
     {
         byte[] digest = Enumerable.Range(0, 32).Select(index => (byte)index).ToArray();
-        byte[] saveRam = new byte[SuperMetroid.Core.Map.SaveRamLayout.ImageByteCount];
+        byte[] saveRam = new byte[SuperMetroid.Diagnostics.Saves.SaveRamLayout.ImageByteCount];
         for (int index = 0; index < saveRam.Length; index++)
             saveRam[index] = unchecked((byte)(index * 37));
         ushort[] inputs = [0, 0x0080, 0x0280, 0xffff, 0x1000];
@@ -22,7 +22,7 @@ internal static class ControllerInputRecordingVerification
             StartedUtc = new DateTimeOffset(2026, 9, 1, 12, 34, 56, TimeSpan.Zero),
             RomSha256 = digest,
             InitialSaveRam = saveRam,
-            GameOptions = new SuperMetroidGameOptions
+            GameOptions = new SuperMetroid.Diagnostics.Configuration.SuperMetroidGameOptions
             {
                 SkipOpeningCinematic = true,
                 Invincibility = true,
@@ -38,6 +38,13 @@ internal static class ControllerInputRecordingVerification
         expected.Write(bytes);
         AssertEqual(1u, BinaryPrimitives.ReadUInt32LittleEndian(bytes.WrittenBytes()[8..]),
             "legacy input recording retains version-one bytes");
+        // The recording numbers the map reveal none, public, secret from zero (#2008), whatever values the game's mode has.
+        AssertEqual(2, (bytes.WrittenBytes()[20] & ControllerInputRecordingFormat.MapRevealMask) >> ControllerInputRecordingFormat.MapRevealShift,
+            "a recording keeps the secret map reveal as number two");
+        byte[] unnumberedReveal = bytes.ToArray();
+        unnumberedReveal[20] |= ControllerInputRecordingFormat.MapRevealMask;
+        AssertThrows<InvalidDataException>(() => ControllerInputRecording.Read(new MemoryStream(unnumberedReveal)),
+            "a recording whose map reveal is number three is rejected");
         bytes.Position = 0;
         ControllerInputRecording actual = ControllerInputRecording.Read(bytes);
 
@@ -55,7 +62,7 @@ internal static class ControllerInputRecordingVerification
         AssertTrue(inputs.SequenceEqual(actual.ControllerInputs), "input recording frame words");
         // A replay converts each journal word once, where it enters the game; a word with bits no controller
         // produces fails there, naming its frame.
-        AssertEqual(SnesButton.Left | SnesButton.A, actual.InputAt(2), "replay converts a journal word to its buttons");
+        AssertEqual(ControllerButton.Left | ControllerButton.A, actual.InputAt(2), "replay converts a journal word to its buttons");
         try
         {
             actual.InputAt(3);

@@ -1,12 +1,13 @@
+using SuperMetroid.AssetExtraction.Audio;
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Animation;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Evir;
 using SuperMetroid.Core.Enemies.Evir.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Core;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies.Evir;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -26,61 +27,67 @@ internal static class EvirInstructionProgramDefinitionsVerification
     /// body's installed facing, moves the mouth offset back eight times, plays the spit sound and returns the projectile
     /// to idle; the program oracle matches bank $A8.
     /// </summary>
-    internal static void VerifyEvirInstructionProgramDefinitions(SuperMetroidAddressSpace rom)
+    internal static void VerifyEvirInstructionProgramDefinitions(CartridgeImportAddressSpace rom)
     {
-        foreach (EvirProgram loop in new[] { EvirProgram.BodyFacingLeft, EvirProgram.ArmsFacingLeft, EvirProgram.BodyFacingRight, EvirProgram.ArmsFacingRight })
+        foreach (EvirSegment loop in new[] { EvirSegment.BodyFacingLeft, EvirSegment.ArmsFacingLeft, EvirSegment.BodyFacingRight, EvirSegment.ArmsFacingRight })
         {
             var enemies = NewEvirInstructionSystem();
-            RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-            PrepareEvirInstructionSlot(slot, EnemyDefinitionId.Evir, loop);
-            AssertEqual(EnemyInstructionRunner.ExpectedLoop(EvirAnimations.Programs, loop, EvirFrameToolingDefinitions.Spritemap),
-                EnemyInstructionRunner.ShownFrames(slot, EnemyInstructionRunner.LoopUpdates(EvirAnimations.Programs, loop)),
+            RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+            PrepareEvirBodyLoop(place, loop);
+            // The arms wave four times and rest folded before they loop (#2369): the check reads the animation's whole pass.
+            Animation<EvirSegment> animation = EvirAnimations.StartingWith(loop);
+            AssertEqual(EnemyInstructionRunner.ExpectedAnimationLoop(EvirAnimations.Segments, animation, EvirFrameToolingDefinitions.Spritemap),
+                EnemyInstructionRunner.ShownFrames(place, EnemyInstructionRunner.AnimationLoopUpdates(EvirAnimations.Segments, animation)),
                 $"Evir {loop} loop");
         }
 
         {
             var enemies = NewEvirInstructionSystem();
-            RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-            EvirEnemyState state = PrepareEvirInstructionSlot(slot, EnemyDefinitionId.EvirProjectile, EvirProgram.ProjectileNormal);
-            _ = EnemyInstructionRunner.ShownFrames(slot, 4);
-            AssertEqual(EvirAnimationsConstants.Spritemaps(EvirProgram.ProjectileNormal).Single(), slot.SpritemapPointer,
+            RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+            // The held pose runs no cue, so the spit's body is never read.
+            EvirSpitState state = PrepareEvirSpit(place, EvirSegment.ProjectileIdle, body: place);
+            _ = EnemyInstructionRunner.ShownFrames(place, 4);
+            AssertEqual(EvirAnimationsConstants.Spritemaps(EvirSegment.ProjectileIdle).Single(), place.SpritemapPointer,
                 "normal Evir projectile shows its flight pose");
-            AnimationProgramCursor<EvirProgram>? held = state.Program;
-            _ = EnemyInstructionRunner.ShownFrames(slot, 4);
-            AssertEqual(held, state.Program, "normal Evir projectile holds its flight pose");
+            AnimationPlayback<EvirSegment> held = state.Playback;
+            _ = EnemyInstructionRunner.ShownFrames(place, 4);
+            AssertEqual(held, state.Playback, "normal Evir projectile holds its flight pose");
         }
 
         {
             var enemies = NewEvirInstructionSystem();
             // The regeneration cues read Evir.instList-$80,X: the body record two slots before the projectile, as the
             // retail population lays them out.
-            RoomEnemySlot slot = enemies.SlotTable.Slots[2];
-            EvirEnemyState state = PrepareEvirInstructionSlot(slot, EnemyDefinitionId.EvirProjectile, EvirProgram.ProjectileRegenerating);
+            RoomEnemyPlace place = enemies.Places.InUpdateOrder[2];
+            RoomEnemyPlace body = enemies.Places.InUpdateOrder[0];
+            body.BindPlaced(EnemyDefinitionId.Evir, PlacedBody);
+            var bodyState = new EvirBodyState(spit: place) { Facing = HorizontalDirection.Left };
+            body.SetSpeciesState(bodyState);
+            // The spit finds its body as production places it, two places after the body.
+            place.Bind(EnemyDefinitionId.EvirProjectile, place.KeptDefinition);
+            enemies.EvirBehavior.InitializeEvirProjectile(place, place);
+            EvirSpitState state = PrepareEvirSpit(place, EvirSegment.ProjectileRegenerating, body);
             // #1269: the projectile's own facing word disagrees with its body on purpose; $A8:879B/$87B6 follow the
             // body's installed list, so the offset starts at +8.
-            state.Facing = EvirFacing.Right;
-            state.InFlight = true;
-            state.Regenerating = true;
-            state.Function = EvirAiFunction.ProjectileRegenerating;
-            enemies.SlotTable.Slots[0].SetSpeciesState(new EvirEnemyState { InstalledProgram = EvirProgram.BodyFacingLeft });
-            object?[] arguments = [slot, null, null, Position16<RoomPixels>.Zero, SnesButton.None];
+            state.Facing = HorizontalDirection.Right;
+            state.Action = EvirSpitAction.Regenerating;
+            enemies.Places.InUpdateOrder[0].SetSpeciesState(new EvirBodyState(spit: place) { Facing = HorizontalDirection.Left });
+            object?[] arguments = [place, null, null, Position16<RoomPixels>.Zero, default(GameplayAction)];
             for (int call = 0; call < 10; call++)
             {
-                slot.InstructionTimer = NativeCountdown.Start(1);
+                place.AnimationClock.StepOnNextUpdate();
                 EnemyInstructionRunner.Process(arguments);
                 if (call == 0)
                     AssertEqual(new Offset16<RoomPixels>(8, 0), state.RegenerationOffset,
                         "a left-facing body sets the +8 offset whatever the projectile's facing word");
             }
-            AssertEqual(EvirAnimationsConstants.Spritemaps(EvirProgram.ProjectileNormal).Single(), slot.SpritemapPointer,
+            AssertEqual(EvirAnimationsConstants.Spritemaps(EvirSegment.ProjectileIdle).Single(), place.SpritemapPointer,
                 "regenerating Evir projectile ends on its flight pose");
             AssertEqual(Offset16<RoomPixels>.Zero, state.RegenerationOffset, "regeneration loop advances the projectile mouth offset eight times");
-            AssertTrue(!state.Regenerating, "regeneration finish cue clears regeneration ownership");
-            AssertTrue(!state.InFlight, "regeneration finish cue leaves the projectile stationary");
-            AssertEqual((EvirAiFunction?)EvirAiFunction.ProjectileIdle, state.Function, "regeneration finish cue restores idle AI");
+            AssertEqual(EvirSpitAction.Idle, state.Action, "regeneration finish cue restores idle AI, the spit held at the mouth");
             const ushort nativeSpitSound = 0x005e;
-            AssertEqual((SoundEffectId?)SoundEffectId.FromCartridge(SoundEffectLibrary.Library2, nativeSpitSound),
-                enemies.EvirBehavior.LastEvirSoundEffect, "regeneration publishes the native library-two spit sound");
+            AssertEqual((SoundEffectId?)SoundEffectCommands.Decode(SoundEffectLibrary.Enemies, nativeSpitSound),
+                enemies.Audio.LatestSound, "regeneration publishes the native library-two spit sound");
         }
 
         Suite(nameof(EvirAnimationsVerification.VerifyEvirAnimations), () => EvirAnimationsVerification.VerifyEvirAnimations(rom));
@@ -91,27 +98,51 @@ internal static class EvirInstructionProgramDefinitionsVerification
     /// <summary>Creates an enemy system bound to the supplied address space.</summary>
     internal static RoomEnemySystem NewEvirInstructionSystem()
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
         return enemies;
     }
 
-    /// <summary>Seeds an Evir body or projectile slot with its bank-$A8 definition and starting program.</summary>
-    internal static EvirEnemyState PrepareEvirInstructionSlot(
-        RoomEnemySlot slot,
-        EnemyDefinitionId definition,
-        EvirProgram program)
+    /// <summary>Seeds an Evir body place with its bank-$A8 definition and starting program, a body or arms loop.</summary>
+    internal static EvirBodyState PrepareEvirBodyLoop(RoomEnemyPlace place, EvirSegment program)
     {
-        slot.Bind(definition, slot.Definition);
-        slot.Bind(slot.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = EvirFrameToolingDefinitions.Bank });
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        var state = new EvirEnemyState
+        Bind(place, EnemyDefinitionId.Evir);
+        var state = new EvirBodyState(spit: place)
         {
-            RequestedProgram = program,
-            InstalledProgram = program,
-            Program = AnimationProgramCursor<EvirProgram>.Start(program),
+            Playback = new(EvirAnimations.StartingWith(program), AnimationPlace.StartOfAnimation),
         };
-        slot.SetSpeciesState(state);
+        place.SetSpeciesState(state);
         return state;
+    }
+
+    /// <summary>
+    /// Seeds an Evir spit place with its bank-$A8 definition and starting program, its body at <paramref name="body"/>.
+    /// </summary>
+    internal static EvirSpitState PrepareEvirSpit(RoomEnemyPlace place, EvirSegment program, RoomEnemyPlace body)
+    {
+        Bind(place, EnemyDefinitionId.EvirProjectile);
+        var state = new EvirSpitState(EvirSpitAction.Idle, body)
+        {
+            Playback = new(EvirAnimations.StartingWith(program), AnimationPlace.StartOfAnimation),
+        };
+        place.SetSpeciesState(state);
+        return state;
+    }
+
+    /// <summary>The settings an Evir body is placed with, which make the Evir definition its body rather than its arms (#2146).</summary>
+    private static readonly EvirSpawnSettings PlacedBody =
+        new(Part: EvirBodyPart.Body, Speed: SignedSixteenSixteen.FromSixteenthsOfPixel(0), DirectionChangePeriod: 0);
+
+    /// <summary>
+    /// Binds <paramref name="place"/> to <paramref name="definition"/> with its bank-$A8 definition, its animation stepping
+    /// on the next update; an Evir is placed as a body.
+    /// </summary>
+    private static void Bind(RoomEnemyPlace place, EnemyDefinitionId definition)
+    {
+        if (definition == EnemyDefinitionId.Evir)
+            place.BindPlaced(definition, PlacedBody);
+        place.Bind(definition, place.KeptDefinition);
+        place.Bind(place.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
+        place.AnimationClock.StepOnNextUpdate();
     }
 
     /// <summary>Runs retail-cartridge Evir animation verification.</summary>

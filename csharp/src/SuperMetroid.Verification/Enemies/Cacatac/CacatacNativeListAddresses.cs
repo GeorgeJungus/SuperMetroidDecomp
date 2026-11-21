@@ -1,4 +1,4 @@
-using SuperMetroid.Verification.Bosses.MotherBrain;
+using SuperMetroid.TestSupport.MovieReplay;
 using SuperMetroid.Core.Enemies.Cacatac;
 
 namespace SuperMetroid.Verification.Enemies.Cacatac;
@@ -14,13 +14,13 @@ internal static class CacatacNativeListAddresses
     internal const byte Bank = 0xa2;
 
     /// <summary>Each typed program's native entry point, in authored order.</summary>
-    internal static readonly NativeProgramEntry<CacatacProgram>[] Entries =
+    internal static readonly NativeProgramEntry<CacatacSegment>[] Entries =
     [
-        new NativeProgramEntry<CacatacProgram>(CacatacProgram.UpsideUpIdle, 0x9e8a),
-        new NativeProgramEntry<CacatacProgram>(CacatacProgram.UpsideUpAttack, 0x9eb0),
-        new NativeProgramEntry<CacatacProgram>(CacatacProgram.UpsideDownIdle, 0x9eda),
-        new NativeProgramEntry<CacatacProgram>(CacatacProgram.UpsideDownIdleLoop, 0x9edc),
-        new NativeProgramEntry<CacatacProgram>(CacatacProgram.UpsideDownAttack, 0x9f00),
+        new NativeProgramEntry<CacatacSegment>(CacatacSegment.OnFloorIdle, 0x9e8a),
+        new NativeProgramEntry<CacatacSegment>(CacatacSegment.OnFloorAttack, 0x9eb0),
+        new NativeProgramEntry<CacatacSegment>(CacatacSegment.OnCeilingIdle, 0x9eda),
+        new NativeProgramEntry<CacatacSegment>(CacatacSegment.OnCeilingIdlePoses, 0x9edc),
+        new NativeProgramEntry<CacatacSegment>(CacatacSegment.OnCeilingAttack, 0x9f00),
     ];
 
     /// <summary>Each owner instruction the lists use, keyed by its native routine: its cue and operand roles.</summary>
@@ -28,6 +28,6 @@ internal static class CacatacNativeListAddresses
     {
         [0x9f2a] = new CacatacNativeListAddressesInstruction(CacatacCueKind.PlaySpikeSound, ""),
         [0xa095] = new CacatacNativeListAddressesInstruction(CacatacCueKind.RestorePatrol, ""),
-        [0xa0a7] = new CacatacNativeListAddressesInstruction(CacatacCueKind.SpawnSpike, "V"),
+        [0xa0a7] = new CacatacNativeListAddressesInstruction(null, "V"),
     };
 }

@@ -1,3 +1,4 @@
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Bosses.MotherBrain;
 using SuperMetroid.Core.Enemies;
@@ -27,29 +28,28 @@ internal static class MotherBrainContactHitboxesVerification
         foreach (MotherBrainContactPart part in parts)
         {
             int address = MotherBrainContactHitboxDefinitions.GetSourceAddress(part);
-            MotherBrainContactHitboxes hitboxes =
-                MotherBrainContactHitboxDefinitions.Get(part);
-            AssertEqual(hitboxes.Count, CartridgeImportSource.Require(rom).ReadCartridgeWord(address),
+            IReadOnlyList<EnemyHitboxRectangle> hitboxes = MotherBrainContacts.Get(part);
+            AssertEqual(hitboxes.Count, rom.ReadCartridgeWord(address),
                 $"Mother Brain {part} hitbox count");
 
             for (int index = 0; index < hitboxes.Count; index++)
             {
                 int record = address + 2 + index * 8;
                 EnemyHitboxRectangle hitbox = hitboxes[index];
-                AssertEqual(unchecked((short)CartridgeImportSource.Require(rom).ReadCartridgeWord(record)), hitbox.Left,
+                AssertEqual(unchecked((short)rom.ReadCartridgeWord(record)), hitbox.Left,
                     $"Mother Brain {part} hitbox {index} left");
-                AssertEqual(unchecked((short)CartridgeImportSource.Require(rom).ReadCartridgeWord((record + 2))), hitbox.Top,
+                AssertEqual(unchecked((short)rom.ReadCartridgeWord((record + 2))), hitbox.Top,
                     $"Mother Brain {part} hitbox {index} top");
-                AssertEqual(unchecked((short)CartridgeImportSource.Require(rom).ReadCartridgeWord((record + 4))), hitbox.Right,
+                AssertEqual(unchecked((short)rom.ReadCartridgeWord((record + 4))), hitbox.Right,
                     $"Mother Brain {part} hitbox {index} right");
-                AssertEqual(unchecked((short)CartridgeImportSource.Require(rom).ReadCartridgeWord((record + 6))), hitbox.Bottom,
+                AssertEqual(unchecked((short)rom.ReadCartridgeWord((record + 6))), hitbox.Bottom,
                     $"Mother Brain {part} hitbox {index} bottom");
                 comparedWords += 4;
             }
         }
 
-        var body = new RoomEnemySlot(0, EnemySlotFixtures.Registry) { Position = FixedPosition<RoomPixels>.FromWhole(new(0x0200, 0x0200))};
-        var state = new MotherBrainEnemyState(body);
+        var body = new RoomEnemyPlace(0, StandaloneFixtureSpecies.Registry.Common, new RemovedEnemyLeftovers<IEnemyEntity>()) { Position = FixedPosition<RoomPixels>.FromWhole(new(0x0200, 0x0200))};
+        var state = new MotherBrainEnemyState(body.BoundFor(EnemyDefinitionId.MotherBrainBody), new RoomEnemyPlace(1, EnemyPlaceFixtures.Registry.Common, new RemovedEnemyLeftovers<IEnemyEntity>()), new MotherBrainWalkCounter(), new MotherBrainBurstCycle(), new MotherBrainBrainAnimation(), RoomWarningFixtures.Zebes());
         Func<MotherBrainEnemyState, SamusState, MotherBrainContactPart,
                 Position16<RoomPixels>, bool> resolve = MotherBrainBody.ResolveMotherBrainSamusCollisionPart;
 
@@ -62,7 +62,7 @@ internal static class MotherBrainContactHitboxesVerification
             {
                 for (int xDelta = -56; xDelta <= 56; xDelta++)
                 {
-                    var samus = new SamusState
+                    var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
                     {
                         Position = FixedPosition<RoomPixels>.FromWhole(new(unchecked((ushort)(originX + xDelta)), unchecked((ushort)(originY + yDelta)))),
                         Health = 999,
@@ -85,7 +85,7 @@ internal static class MotherBrainContactHitboxesVerification
         }
 
         AssertThrows<ArgumentOutOfRangeException>(
-            () => MotherBrainContactHitboxDefinitions.Get((MotherBrainContactPart)3),
+            () => MotherBrainContacts.Get((MotherBrainContactPart)3),
             "Mother Brain hitbox catalog rejects an unknown component");
         Console.WriteLine(
             $"  Mother Brain contact hitboxes: {comparedWords} native extent words and " +
@@ -98,7 +98,7 @@ internal static class MotherBrainContactHitboxesVerification
         Offset16<RoomPixels> delta,
         Extent16<RoomPixels> radius)
     {
-        foreach (EnemyHitboxRectangle hitbox in MotherBrainContactHitboxDefinitions.Get(part))
+        foreach (EnemyHitboxRectangle hitbox in MotherBrainContacts.Get(part))
         {
             int yExtent = delta.Y >= 0 ? hitbox.Bottom : hitbox.Top;
             if (radius.Y + Math.Abs(yExtent) - Math.Abs((int)delta.Y) < 0)

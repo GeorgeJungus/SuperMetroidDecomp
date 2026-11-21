@@ -1,14 +1,14 @@
+using SuperMetroid.AssetExtraction.Video;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Samus.Projectiles;
-using SuperMetroid.Core.Samus.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.CartridgeTables;
 using SuperMetroid.Core.Progression;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.Samus.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Samus;
 
 /// <summary>Extracts ordinary beam color selections from the supported cartridge, not charge animation rules.</summary>
-[CpuBusBoundary("codec: ROM beam palette pointer and color tables → beam palette selections")]
 public static class BeamPaletteExtractor
 {
     /// <summary>Follows each legal native beam-selection palette pointer and serializes its complete RGB5 color row without charge-animation rules.</summary>
@@ -17,18 +17,17 @@ public static class BeamPaletteExtractor
     public static byte[] Extract(ISnesAddressSpace bus)
     {
         var palettes = new Dictionary<string, PaletteRgb5[]>();
-        for (int index = 0; index < BeamTileAtlasDefinitions.SelectionCount; index++)
+        foreach (SamusBeamCombination selection in BeamTileAtlasDefinitions.Equippable)
         {
-            SamusBeamCombination selection = SamusBeamCombinations.FromTableIndex(index);
-            ushort pointer = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), SamusProjectileRomData.Beams.PalettePointers + selection.TableIndex * 2);
+            int pointer = RomDataReader.ReadWordFixedBank(bus, SamusSourceDefinitions.PalettePointers.Value + selection.TableIndex * 2);
             var colors = new PaletteRgb5[BeamPaletteDefinitions.ColorCount];
             for (int i = 0; i < colors.Length; i++)
             {
-                ushort word = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), SamusProjectileRomData.Banks.Movement | (pointer + i * 2));
-                colors[i] = PaletteRgb5.From(Bgr555.FromWord(word));
+                colors[i] = PaletteRgb5.From(RgbColor.FromWord(RomDataReader.ReadWordFixedBank(bus,
+                    SamusSourceDefinitions.MovementBank.Value | (pointer + i * 2))));
             }
-            palettes.Add(BeamPaletteDefinitions.Key(selection), colors);
+            palettes.Add(BeamPaletteFile.Key(selection), colors);
         }
-        return BeamPaletteCatalog.Write(new() { Version = BeamPaletteDefinitions.Version, Palettes = palettes });
+        return BeamPaletteFile.Write(new() { Version = BeamPaletteFile.Version, Palettes = palettes });
     }
 }

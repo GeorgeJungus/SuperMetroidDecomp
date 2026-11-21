@@ -11,7 +11,7 @@ public enum PauseEquipmentLabelId
     Wave,
     /// <summary>SPAZER.</summary>
     Spazer,
-    /// <summary>PLASMA, whose nine-word button patch continues into the Varia label.</summary>
+    /// <summary>PLASMA.</summary>
     Plasma,
     /// <summary>VARIA SUIT.</summary>
     Varia,
@@ -31,6 +31,6 @@ public enum PauseEquipmentLabelId
     SpaceJump,
     /// <summary>SPEED BOOSTER.</summary>
     SpeedBooster,
-    /// <summary>HYPER, drawn in the Wave slot in place of the ordinary beam labels.</summary>
+    /// <summary>HYPER, drawn where the Wave label goes, in place of the ordinary beam labels.</summary>
     Hyper,
 }

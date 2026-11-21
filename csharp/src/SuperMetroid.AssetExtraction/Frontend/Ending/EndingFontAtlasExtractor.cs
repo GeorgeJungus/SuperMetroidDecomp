@@ -1,15 +1,13 @@
+using SuperMetroid.AssetExtraction.Artwork;
 using SuperMetroid.Core;
-using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Spatial;
-using SuperMetroid.Core.Frontend.Ending;
-using SuperMetroid.Core.Frontend.Ending.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.AssetExtraction.Frontend.Ending.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Frontend.Ending;
 
 /// <summary>Exports the ending's 160 contiguous 4-bpp font and subtitle tiles as indexed PNG.</summary>
-[CpuBusBoundary("codec: ROM ending 4-bpp font and subtitle tiles → indexed font atlas PNG")]
 public static class EndingFontAtlasExtractor
 {
     /// <summary>Decompresses the ending font source and converts its first 160 four-bit planar characters into an indexed tile atlas.</summary>
@@ -21,9 +19,9 @@ public static class EndingFontAtlasExtractor
     {
         Ensure.NotNull(bus);
         byte[] decoded = RomDataReader.Decompress(
-            CartridgeImportSource.Require(bus),
-            EndingCreditsRomData.Assets.EndingFontCharacters,
-            EndingCreditsRomData.Rendering.Mode7Bytes);
+            bus,
+            EndingSourceDefinitions.Artwork.FontCharacters,
+            EndingArtworkExtentDefinitions.FloorBytes);
         if (decoded.Length < EndingFontAtlasFormat.ByteCount)
             throw new InvalidDataException(
                 $"Ending font expanded to {decoded.Length} bytes; expected at least {EndingFontAtlasFormat.ByteCount}.");

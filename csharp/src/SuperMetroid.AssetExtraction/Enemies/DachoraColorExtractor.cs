@@ -1,14 +1,15 @@
-using SuperMetroid.Core;
+using SuperMetroid.AssetExtraction.Video;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core;
 using SuperMetroid.Core.Enemies.Animals;
-using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.AssetExtraction.Enemies.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Enemies;
 
 /// <summary>Extracts Dachora's contiguous default, speed and shine RGB5 frames.</summary>
-[CpuBusBoundary("codec: ROM Dachora default, speed and shine RGB5 frames → DachoraColorCatalog")]
 public static class DachoraColorExtractor
 {
     /// <summary>Imports Dachora's default palette and ordered speed and shine frames as editable RGB5 colors.</summary>
@@ -20,38 +21,33 @@ public static class DachoraColorExtractor
     public static byte[] Extract(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        return DachoraColorCatalog.Write(new DachoraColorDocument
+        return DachoraColorFile.Write(new DachoraColorDocument
         {
             Version = DachoraColorFormat.Version,
-            Normal = Read(DachoraColorRomData.DefaultSource),
-            Speed = ReadFrames(DachoraColorRomData.SpeedSource),
-            Shine = ReadFrames(DachoraColorRomData.ShineSource),
+            Normal = Read(EnemySpeciesSourceDefinitions.Dachora.DefaultColors),
+            Speed = ReadFrames(EnemySpeciesSourceDefinitions.Dachora.SpeedColors),
+            Shine = ReadFrames(EnemySpeciesSourceDefinitions.Dachora.ShineColors),
         });
 
         PaletteRgb5[][] ReadFrames(int source)
         {
-            var frames = new PaletteRgb5[DachoraColorRomData.AnimatedFrameCount][];
+            var frames = new PaletteRgb5[DachoraColorDefinitions.AnimatedFrameCount][];
             for (int frame = 0; frame < frames.Length; frame++)
-                frames[frame] = Read(source + frame * DachoraColorRomData.FrameByteCount);
+                frames[frame] = Read(source + frame * EnemySpeciesSourceDefinitions.Dachora.ImageBytes);
             return frames;
         }
 
         PaletteRgb5[] Read(int source)
         {
-            var colors = new PaletteRgb5[DachoraColorRomData.ColorsPerFrame];
+            var colors = new PaletteRgb5[DachoraColorFormat.ColorsPerFrame];
             for (int color = 0; color < colors.Length; color++)
             {
-                int address = source + color * sizeof(ushort);
-                ushort native = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), address);
-                if (!Bgr555.IsColorWord(native))
+                int address = source + color * EnemySpeciesSourceDefinitions.ColorWordBytes;
+                int native = RomDataReader.ReadWordFixedBank(bus, address);
+                if (!RgbColor.IsColorWord(checked((ushort)native)))
                     throw new InvalidDataException(
                         $"Dachora color ${address:X6} has an unrepresentable high bit.");
-                colors[color] = new PaletteRgb5
-                {
-                    Red = native & 31,
-                    Green = native >> 5 & 31,
-                    Blue = native >> 10 & 31,
-                };
+                colors[color] = PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(native));
             }
             return colors;
         }

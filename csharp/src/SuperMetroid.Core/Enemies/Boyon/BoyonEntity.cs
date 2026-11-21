@@ -2,25 +2,27 @@ namespace SuperMetroid.Core.Enemies.Boyon;
 
 /// <summary>
 /// One Boyon occupant: its initialization, bounce AI and typed animation, with the shared reactions. It owns the
-/// occupant's state; the initializer writes every word and the program before any is read, so a re-initialized
-/// occupant of the same slot never sees the previous one's values.
+/// occupant's state; the setup writes every value and the animation before any is read, so a re-initialized
+/// occupant of the same place never sees the previous one's values.
 /// </summary>
 /// <param name="species">The Boyon species owner, which publishes the bounce sound.</param>
-/// <param name="slot">The slot the Boyon occupies.</param>
+/// <param name="occupant">The occupant the entity is created for, which carries its identity.</param>
+/// <param name="place">The place the Boyon occupies.</param>
 /// <param name="common">The shared participation.</param>
-internal sealed class BoyonEntity(BoyonBehavior species, RoomEnemySlot slot, EnemyCommonParticipation common)
-    : CommonParticipationEnemyEntity(slot, common), IEnemyInitialization, IEnemyMainAi, IEnemyTypedAnimation
+/// <param name="settings">What the enemy's population entry tells its species.</param>
+internal sealed class BoyonEntity(BoyonBehavior species, RoomEnemyOccupant occupant, RoomEnemyPlace place, EnemyCommonParticipation common, BoyonSpawnSettings settings)
+    : CommonParticipationEnemyEntity(occupant, place, common), IEnemyAi, IEnemyTypedAnimation
 {
-    /// <inheritdoc/>
-    public EnemyInitializationAiHandler? FindInitialization() => BoyonBehavior.InitializeBoyon;
+    /// <summary>What the enemy's population entry tells its species, which its factory checked as it built the enemy.</summary>
+    internal BoyonSpawnSettings Settings { get; } = settings;
+
+    /// <summary>The enemy's state, which its setup builds as the enemy is built (#2554).</summary>
+    internal BoyonEnemyState State { get; } = BoyonBehavior.InitializeBoyon(place);
 
     /// <inheritdoc/>
-    public EnemyMainAiHandler? FindMain() => RunMain;
+    public void RunMainAi(IEnemyAiFrame frame) =>
+        BoyonBehavior.RunBoyonMain(Settings, Place, State, frame.Samus);
 
     /// <inheritdoc/>
-    public Action<RoomEnemySlot, EnemyInstructionContext>? FindTypedAnimation() => species.AdvanceBoyonAnimation;
-
-    /// <summary>Ports <c>MainAI_Boyon</c>.</summary>
-    private void RunMain(RoomEnemySlot slot, IEnemyAiFrame frame) =>
-        BoyonBehavior.RunBoyonMain(slot, slot.RequireSpeciesState<BoyonEnemyState>(), frame.Samus);
+    public void AdvanceTypedAnimation(EnemyAnimationCueContext context) => species.AdvanceBoyonAnimation(Place, State);
 }

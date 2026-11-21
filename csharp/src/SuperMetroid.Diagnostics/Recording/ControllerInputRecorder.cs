@@ -1,9 +1,9 @@
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core;
-using SuperMetroid.Core.Frontend;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Installation;
-using SuperMetroid.Core.Frontend.Recording;
+using SuperMetroid.Diagnostics.Configuration;
+using SuperMetroid.Diagnostics.Input;
 
 namespace SuperMetroid.Diagnostics.Recording;
 
@@ -97,7 +97,7 @@ internal sealed class ControllerInputRecorder : IDisposable
             throw new InvalidDataException(
                 "Installed content identity does not name the supported source cartridge revision.");
         }
-        Ensure.LengthEqual(initialSaveRam, SuperMetroid.Core.Map.SaveRamLayout.ImageByteCount);
+        Ensure.LengthEqual(initialSaveRam, SuperMetroid.Diagnostics.Saves.SaveRamLayout.ImageByteCount);
         return StartCore(
             System.IO.Path.Combine(System.IO.Path.GetFullPath(dataDirectory), RecordingDirectoryName),
             SupportedCartridge.CreateSha256Digest(),
@@ -126,14 +126,14 @@ internal sealed class ControllerInputRecorder : IDisposable
     /// Appends the buttons, as the journal's controller word, before the corresponding game step, preserving the input which
     /// caused an exception even when that frame never returned a rendered image.
     /// </summary>
-    public void RecordFrame(SnesButton controllerInput)
+    public void RecordFrame(ControllerButton controllerInput)
     {
         ushort[]? snapshot = null;
         Task? completedFlush = null;
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            inputs.Add((ushort)controllerInput);
+            inputs.Add(ControllerWordCodec.ToJoypadWord(controllerInput));
             if (flushTask.IsCompleted)
                 completedFlush = flushTask;
             if (inputs.Count - frameCountAtLastScheduledFlush >= FlushIntervalFrames &&

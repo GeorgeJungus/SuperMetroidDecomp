@@ -1,15 +1,15 @@
+using SuperMetroid.Core.Frontend.Intro.Artwork;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using SuperMetroid.Verification.Input;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
 using static SuperMetroid.Verification.Frontend.Intro.IntroDiscoveryCollisionVerification;
-using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Frontend.Intro;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
+using SuperMetroid.Core.Rooms.LevelData;
 namespace SuperMetroid.Verification.Frontend.Intro;
 using SuperMetroid.Verification.Harness;
-using SuperMetroid.Core.Progression;
 
 /// <summary>Retail comparison and ROM-read boundary for intro Baby actor definitions, discovery instructions and demo input.</summary>
 internal static class IntroBabyActorDefinitionsVerification
@@ -18,22 +18,22 @@ internal static class IntroBabyActorDefinitionsVerification
     internal static void VerifyIntroBabyActorDefinitions()
     {
         var retail = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"));
-        // Hold the pre-instruction inert so the initial running-left loop is exercised
-        // independently of Samus's position-dependent stop-and-look redirect.
+        // Play the recording without its owner's watch, so the initial running-left loop is exercised
+        // independently of Samus's position-dependent stop-and-look switch.
         var compiledInput = new DemoInputState();
         compiledInput.Clear();
         compiledInput.Enable();
-        compiledInput.Load(IntroDemoInputObjectDefinitions.IntroBabyDiscovery);
+        compiledInput.Load(DemoInputRecordingId.IntroBabyDiscoveryRunningLeft);
         ushort NativeInputWord(ushort pointer) =>
-            SnesLittleEndian.Word(IntroBabyActorDefinitionsRomByte(retail, DemoInputRomData.BankBase | pointer), IntroBabyActorDefinitionsRomByte(retail, DemoInputRomData.BankBase | unchecked((ushort)(pointer + 1))));
+            LittleEndianBytes.Word(IntroBabyActorDefinitionsRomByte(retail, DemoInputRomData.BankBase | pointer), IntroBabyActorDefinitionsRomByte(retail, DemoInputRomData.BankBase | unchecked((ushort)(pointer + 1))));
         var cartridgeInput = new NativeDemoInputReference(NativeInputWord);
         cartridgeInput.Enable();
         cartridgeInput.Load(DemoInputListWords.IntroBabyDiscoveryObject, initializationParameter: 0);
         for (int frame = 0; frame < 128; frame++)
         {
-            compiledInput.Step((_, _) => { }, cue => throw new InvalidOperationException($"SR388 running-left loop called {cue}."));
+            compiledInput.Step(cue => throw new InvalidOperationException($"SR388 running-left loop called {cue}."));
             cartridgeInput.Step((_, _) => { }, NativeDemoInputReference.NoRoutines);
-            AssertEqual(cartridgeInput.Snapshot(), NativeDemoInputReference.Of(compiledInput),
+            AssertEqual(cartridgeInput.Snapshot(), NativeDemoInputReference.Of(compiledInput, DemoInputNativeListAddresses.PhaseAddress(IntroBabyDiscoveryDemoPhase.RunningLeft)),
                 $"SR388 initial demo loop object at frame {frame}");
         }
         // Native cinematic-object definitions $8B:CE5B/CE61/CE67/CE79, in compiled order.
@@ -48,38 +48,37 @@ internal static class IntroBabyActorDefinitionsVerification
         {
             IntroBabyActorDefinition actual = actors[index].Actor;
             int definitionAddress = IntroBabyActorDefinitions.NativeBank | actors[index].DefinitionPointer;
-            AssertEqual(CartridgeImportSource.Require(retail).ReadCartridgeWord((definitionAddress + 2)), actual.PreInstruction.NativeAddress,
-                $"intro baby actor {index} pre-instruction callback");
-            AssertEqual(CartridgeImportSource.Require(retail).ReadCartridgeWord((definitionAddress + 4)), CinematicSpriteNativeListAddresses.Entry(actual.Program),
+            ushort[] routines = [CinematicActorNativeMotions.MetroidEgg[MetroidEggBehavior.WaitsForSamus], CinematicActorNativeMotions.DeliveredBaby, CinematicActorNativeMotions.ExaminedBaby,
+                CinematicActorNativeMotions.ConfusedBaby[ConfusedBabyMotion.WaitingForHatch]];
+            AssertEqual(retail.ReadCartridgeWord((definitionAddress + 2)), routines[index],
+                $"intro baby actor {index} routine: the behaviour the actor starts with");
+            AssertEqual(retail.ReadCartridgeWord((definitionAddress + 4)), CinematicSpriteNativeListAddresses.Start(actual.Animation),
                 $"intro baby actor {index} instruction list");
 
             // The definition's initialization callback supplies the compiled placement.
             int initializer = IntroBabyActorDefinitions.NativeBank |
-                CartridgeImportSource.Require(retail).ReadCartridgeWord(definitionAddress);
-            AssertEqual(CartridgeImportSource.Require(retail).ReadCartridgeWord((initializer + 1)), actual.Position.X,
+                retail.ReadCartridgeWord(definitionAddress);
+            AssertEqual(retail.ReadCartridgeWord((initializer + 1)), actual.Position.X,
                 $"intro baby actor {index} initializer X immediate");
-            AssertEqual(CartridgeImportSource.Require(retail).ReadCartridgeWord((initializer + 7)), actual.Position.Y,
+            AssertEqual(retail.ReadCartridgeWord((initializer + 7)), actual.Position.Y,
                 $"intro baby actor {index} initializer Y immediate");
-            AssertEqual(CartridgeImportSource.Require(retail).ReadCartridgeWord((initializer + 13)), actual.PaletteBits,
+            PaletteRowWords.AssertSelectsOnlyPaletteRow(retail.ReadCartridgeWord((initializer + 13)), IntroDrawnShadeChecks.InstalledRow(IntroShades.Drawn(actual.Colouring)),
                 $"intro baby actor {index} initializer palette immediate");
         }
 
         var guarded = NewIntroBabyActorDefinitionGuard(retail);
-        byte[] nativeCollision = VerifyIntroDiscoveryCollision(retail);
-        var discovery = new IntroBabyDiscoveryState(new CartridgeRandom(), 
-            existingSamus: PrepareRetailSamusFixture(new SuperMetroid.Core.Samus.SamusState()));
+        RoomCollisionType[] nativeCollision = VerifyIntroDiscoveryCollision(retail);
+        var discovery = new IntroBabyDiscoveryState(new SharedRandom(), 
+            existingSamus: (new SuperMetroid.Core.Samus.SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), artwork: global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())),
+            shellFallPastCurve: InstalledFixtures.BossAndIntroOverreads.ShellFragmentFallPastCurve, audio: AudioQueues.Standalone());
         var referenceBus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(
             Path.GetFullPath("Super Metroid.smc"));
-        var reference = new IntroBabyDiscoveryState(new CartridgeRandom(), 
-            existingSamus: PrepareRetailSamusFixture(new SuperMetroid.Core.Samus.SamusState()));
-        for (int block = 0; block < discovery.Level.ForegroundEntries.Length; block++)
-        {
-            ushort expected = block * sizeof(ushort) < nativeCollision.Length
-                ? SnesLittleEndian.Word(nativeCollision[block * 2], nativeCollision[block * 2 + 1])
-                : (ushort)0;
-            AssertEqual(expected, discovery.Level.ForegroundEntries.Span[block],
-                $"SR388 discovery physical block {block} preserves native word");
-        }
+        var reference = new IntroBabyDiscoveryState(new SharedRandom(), 
+            existingSamus: (new SuperMetroid.Core.Samus.SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), artwork: global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())),
+            shellFallPastCurve: InstalledFixtures.BossAndIntroOverreads.ShellFragmentFallPastCurve, audio: AudioQueues.Standalone());
+        for (int block = 0; block < nativeCollision.Length; block++)
+            AssertEqual(nativeCollision[block], discovery.Level.GetCollisionBlockByIndex(block).Terrain.Collision,
+                $"SR388 discovery physical block {block} matches the decoded original");
         discovery.Samus.Position = discovery.Samus.Position.WithWholeX(0x00a8);
         reference.Samus.Position = reference.Samus.Position.WithWholeX(0x00a8);
         var egg = discovery.egg;
@@ -91,47 +90,43 @@ internal static class IntroBabyActorDefinitionsVerification
         int pageThreeFrame = -1;
         for (int frame = 0; frame < 1024; frame++)
         {
-            discovery.Step((ushort)frame, introCrossfadeTimer: 0x007f);
-            reference.Step((ushort)frame, introCrossfadeTimer: 0x007f);
-            AssertEqual(nativeDemo.Cursor, demo.Cursor,
+            discovery.Step((ushort)frame, crossfadeFinishing: false);
+            reference.Step((ushort)frame, crossfadeFinishing: false);
+            AssertEqual(nativeDemo.Position, demo.Position,
                 $"SR388 demo list cursor at frame {frame} matches ROM-backed controller");
-            AssertEqual(nativeDemo.InstructionTimer.RawValue, demo.InstructionTimer.RawValue,
-                $"SR388 demo countdown at frame {frame} matches ROM-backed controller");
             AssertEqual(nativeDemo.Held, demo.Held,
                 $"SR388 held input at frame {frame} matches ROM-backed controller");
             AssertEqual(nativeDemo.NewlyPressed, demo.NewlyPressed,
                 $"SR388 input edge at frame {frame} matches ROM-backed controller");
             AssertEqual(reference.Samus.Position.X.Whole, discovery.Samus.Position.X.Whole,
                 $"SR388 Samus X at frame {frame} matches ROM-backed controller");
-            AssertEqual(reference.EggHatchingStarted, discovery.EggHatchingStarted,
-                $"SR388 egg hatch transition at frame {frame} matches ROM-backed actor");
-            AssertEqual(reference.PageThreeRequested, discovery.PageThreeRequested,
+            AssertEqual(reference.NextPageRequested, discovery.NextPageRequested,
                 $"SR388 page-three request at frame {frame} matches ROM-backed actor");
             AssertEqual(reference.ActiveEggParticleCount, discovery.ActiveEggParticleCount,
                 $"SR388 egg particle count at frame {frame} matches ROM-backed actor");
-            AssertEqual(nativeEgg.Pose, egg.Pose,
+            AssertEqual(nativeEgg.Shown, egg.Shown,
                 $"SR388 egg visual frame {frame} matches ROM-backed instruction playback");
-            AssertEqual(nativeBaby.Pose, baby.Pose,
+            AssertEqual(nativeBaby.Shown, baby.Shown,
                 $"SR388 baby visual frame {frame} matches ROM-backed instruction playback");
-            AssertEqual(nativeBaby.WholePosition.Y, baby.WholePosition.Y,
+            AssertEqual(nativeBaby.ScreenPlace.Y, baby.ScreenPlace.Y,
                 $"SR388 baby Y motion at frame {frame} matches ROM-backed instruction playback");
-            if (discovery.PageThreeRequested)
+            if (discovery.NextPageRequested)
             {
                 pageThreeFrame = frame;
                 break;
             }
         }
-        AssertTrue(discovery.EggHatchingStarted && pageThreeFrame >= 0,
+        AssertTrue(pageThreeFrame >= 0,
             "intro egg hatches and requests page three within the native program");
-        discovery.Step((ushort)(pageThreeFrame + 1), introCrossfadeTimer: 0);
-        reference.Step((ushort)(pageThreeFrame + 1), introCrossfadeTimer: 0);
+        discovery.Step((ushort)(pageThreeFrame + 1), crossfadeFinishing: true);
+        reference.Step((ushort)(pageThreeFrame + 1), crossfadeFinishing: true);
         AssertEqual(nativeEgg.IsActive, egg.IsActive,
             "SR388 egg reverse-crossfade deletion matches ROM-backed actor");
         AssertTrue(!egg.IsActive,
             "SR388 egg actually deletes on the first reverse-crossfade frame");
         AssertEqual(nativeDemo.Enabled, demo.Enabled,
             "SR388 end-demo enable state matches ROM-backed controller");
-        AssertEqual(reference.Samus.Control.AlphaLocked, discovery.Samus.Control.AlphaLocked,
+        AssertEqual(reference.Samus.Control.InputLocked, discovery.Samus.Control.InputLocked,
             "SR388 end-demo Samus input lock matches ROM-backed controller");
 
         IntroScientistCutsceneState delivery = IntroScientistCutsceneState.CreateDelivery();
@@ -139,19 +134,19 @@ internal static class IntroBabyActorDefinitionsVerification
         var deliveredBaby = delivery.baby;
         var examinedBaby = examination.baby;
         for (ushort frame = 0; frame < 1024 &&
-            (!delivery.PageFourRequested || !examination.PageFiveRequested); frame++)
+            (!delivery.NextPageRequested || !examination.NextPageRequested); frame++)
         {
-            delivery.Step(frame, introCrossfadeTimer: 0x007f);
-            examination.Step(frame, introCrossfadeTimer: 0x007f);
+            delivery.Step(IntoLaboratory(frame + 1));
+            examination.Step(IntoLaboratory(frame + 1));
         }
-        AssertTrue(delivery.PageFourRequested,
+        AssertTrue(delivery.NextPageRequested,
             "delivered-baby production actor reaches page-four instruction");
-        AssertTrue(examination.PageFiveRequested,
+        AssertTrue(examination.NextPageRequested,
             "examined-baby production actor reaches page-five instruction");
-        delivery.Step(0, introCrossfadeTimer: 0);
-        examination.Step(0, introCrossfadeTimer: 0);
+        delivery.Step(OutOfLaboratoryFinishing);
+        examination.Step(OutOfLaboratoryFinishing);
         AssertTrue(!deliveredBaby.IsActive && !examinedBaby.IsActive,
-            "scientist actors delete at zero crossfade");
+            "scientist actors delete as the crossfade out of the laboratory finishes");
         AssertEqual(0, guarded.ForbiddenReadAttempts,
             "intro egg/baby playback never rereads compiled definitions, instructions or discovery collision bytes");
 
@@ -159,9 +154,15 @@ internal static class IntroBabyActorDefinitionsVerification
             "  Intro baby actors: definition, 138 discovery, 142 scientist and 768 collision bytes match; full guarded scenes pass.");
     }
 
+    /// <summary>The crossfade into the laboratory with <paramref name="updatesLeft"/> updates left after this one, as a scene's update sees it (#1980).</summary>
+    private static IntroCrossfadeTick IntoLaboratory(int updatesLeft) =>
+        new(IntroCrossfadeScene.Narration, IntroCrossfadeScene.Laboratory, updatesLeft);
+
+    /// <summary>The crossfade back out of the laboratory on the update it finishes (#1980).</summary>
+    private static IntroCrossfadeTick OutOfLaboratoryFinishing => new(IntroCrossfadeScene.Laboratory, IntroCrossfadeScene.Narration, 1);
+
     /// <summary>Reads a single retail byte only for the comparison oracle, outside the guarded production playback.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for intro Baby actor definitions")]
-    private static byte IntroBabyActorDefinitionsRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
+    private static byte IntroBabyActorDefinitionsRomByte(CartridgeImportAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
 
     /// <summary>Rejects production rereads of compiled Baby actor, instruction, demo-input and discovery-collision regions.</summary>
     private static CartridgeReadGuard NewIntroBabyActorDefinitionGuard(ISnesAddressSpace source) =>

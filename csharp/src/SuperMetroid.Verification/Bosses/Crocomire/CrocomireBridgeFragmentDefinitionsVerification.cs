@@ -1,8 +1,9 @@
+using SuperMetroid.Core.Enemies.Projectiles;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Bosses.Crocomire;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Bosses.Crocomire;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -11,14 +12,13 @@ using SuperMetroid.Core.World;
 internal static class CrocomireBridgeFragmentDefinitionsVerification
 {
     /// <summary>Compares native X positions with real allocations, movement seeds, cursor advance, and cutoff.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Crocomire bridge fragment definitions")]
-    internal static void VerifyCrocomireBridgeFragmentDefinitions(SuperMetroidAddressSpace rom)
+    internal static void VerifyCrocomireBridgeFragmentDefinitions(CartridgeImportAddressSpace rom)
     {
         const int sourceAddress = 0xa49156;
         // The cartridge table holds one X word per fragment, in launch order.
         for (int fragment = 0; fragment < CrocomireBridgeFragmentDefinitions.FragmentCount; fragment++)
         {
-            ushort expected = CartridgeImportSource.Require(rom).ReadCartridgeWord(sourceAddress + fragment * sizeof(ushort));
+            ushort expected = rom.ReadCartridgeWord(sourceAddress + fragment * sizeof(ushort));
             AssertEqual(expected, CrocomireBridgeFragmentDefinitions.XPosition(fragment),
                 $"Crocomire bridge fragment {fragment}");
         }
@@ -29,18 +29,17 @@ internal static class CrocomireBridgeFragmentDefinitionsVerification
             () => CrocomireBridgeFragmentDefinitions.XPosition(CrocomireBridgeFragmentDefinitions.FragmentCount),
             "Crocomire bridge fragment past the last");
 
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
-        var death = new CrocomireDeathState();
-        var state = new CrocomireEnemyState(enemies.SlotTable.Slots[0]);
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
+        var state = new CrocomireEnemyState(enemies.Places.InUpdateOrder[0].BoundFor(EnemyDefinitionId.Crocomire), enemies.Places.InUpdateOrder[0], enemies.Places.InUpdateOrder[1]);
+        CrocomireDeathState death = state.Death;
         // $86:92A5 reads the seed without advancing it; generating one would fail here.
         enemies.VerificationServices().ReadRandom = () => 0x1234;
-        enemies.CrocomireBehavior.Access.CrocomireDeath = death;
-        Action spawn = enemies.CrocomireBehavior.BridgeCollapse.SpawnNextCrocomireBridgeFragment;
+        Action spawn = () => enemies.CrocomireBehavior.BridgeCollapse.SpawnNextCrocomireBridgeFragment(death);
 
         for (ushort fragment = 0; fragment < 11; fragment++)
         {
             spawn();
-            RoomEnemyProjectileSlot projectile = enemies.Projectiles.EnemyProjectiles[17 - fragment];
+            EnemyProjectile projectile = enemies.Projectiles.SpawnedInPlace(17 - fragment);
             AssertEqual(RoomEnemyProjectileKind.CrocomireBridgeCrumbling, projectile.Kind,
                 $"Crocomire bridge fragment {fragment} kind");
             AssertEqual(CrocomireBridgeFragmentDefinitions.XPosition(fragment),

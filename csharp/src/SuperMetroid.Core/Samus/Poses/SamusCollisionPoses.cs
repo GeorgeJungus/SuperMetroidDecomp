@@ -6,11 +6,15 @@ namespace SuperMetroid.Core.Samus.Poses;
 internal static class SamusCollisionPoses
 {
     /// <summary>What room collision needs to know about <paramref name="pose"/>.</summary>
-    internal static SamusCollisionPose ForRoomCollision(this SamusPoseId pose) =>
-        pose is SamusPoseId.FacingRightNormalPose or SamusPoseId.FacingLeftNormalPose ? SamusCollisionPose.StandingNormal
-        : pose == SamusPoseId.RanIntoWallLeftPose ? SamusCollisionPose.RanIntoWallLeft
-        : pose == SamusPoseId.RanIntoWallRightPose ? SamusCollisionPose.RanIntoWallRight
-        // `$94:938B/$94:93CE` arm an elevator only while samus_pose is below $09.
-        : pose < SamusPoseId.MovingRightNormalPose ? SamusCollisionPose.StandingOther
+    private static SamusCollisionPose ForRoomCollision(this SamusPoseId pose) =>
+        SamusCollisionPoseDefinitions.Presented.TryGetValue(pose, out SamusCollisionPose presented) ? presented
+        : SamusPoseMetadata.ArmsElevator(pose) ? SamusCollisionPose.StandingOther
         : SamusCollisionPose.Other;
+
+    /// <summary>
+    /// What room collision needs to know about a collision pose that may not have been sampled yet: an unsampled pose is
+    /// none of the poses a pose-gated reaction admits.
+    /// </summary>
+    internal static SamusCollisionPose ForRoomCollision(this SamusPoseId? pose) =>
+        pose is { } sampled ? sampled.ForRoomCollision() : SamusCollisionPose.Other;
 }

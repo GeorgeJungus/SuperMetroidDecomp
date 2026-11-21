@@ -1,50 +1,58 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Cartridge;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
-using SuperMetroid.Core.Areas.Tourian;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.TestSupport.MovieReplay;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Areas.Tourian;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
 
-/// <summary>Checks Tourian entrance statue delete programs and their initializer selections.</summary>
+/// <summary>Checks the Tourian entrance statue scene's three placements against their native lists (#2014).</summary>
 internal static class TourianEntranceStatueInstructionProgramDefinitionsVerification
 {
-    /// <summary>Loads the retail cartridge for entrance statue instruction checks.</summary>
+    /// <summary>The bank of the statues' native lists.</summary>
+    private const byte ListBank = 0xaa;
+
+    /// <summary>Loads the retail cartridge for the entrance statue checks.</summary>
     internal static void VerifyTourianEntranceStatueInstructionProgramDefinitions()
     {
         Suite(nameof(VerifyTourianEntranceStatueInstructionProgramDefinitions), () => VerifyTourianEntranceStatueInstructionProgramDefinitions(
             SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(Path.GetFullPath("Super Metroid.smc"))));
     }
 
-    /// <summary>Compares three native words and executes each statue variant with mechanics reads blocked.</summary>
+    /// <summary>
+    /// For each placement's native parameter: the list it selects deletes the statue at its first step, and the production
+    /// placement spawns the decorations only from the first placement and leaves the room at its first animation step.
+    /// </summary>
     internal static void VerifyTourianEntranceStatueInstructionProgramDefinitions(
-        SuperMetroidAddressSpace rom)
+        CartridgeImportAddressSpace rom)
     {
+        var cartridge = rom;
         foreach (ushort parameter in new ushort[] { 0, 2, 4 })
         {
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = InstalledFixtures.EnemyTiles, BossArtwork = InstalledFixtures.BossArtwork, AreaArtwork = InstalledFixtures.AreaArtwork };
-            enemies.Presentation.BindCgram(new SnesCgram());
-            RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-            slot.Bind(EnemyDefinitionId.TourianStatue, slot.Definition);
-            slot.Bind(slot.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = 0xaa });
-            slot.SetSpawnParameter1(parameter);
-            enemies.TourianEntranceStatueBehavior.InitializeTourianEntranceStatue(slot);
-            AssertEqual(
-                AnimationProgramCursor<TourianEntranceStatueProgram>.Start(TourianEntranceStatueAnimationDefinitions.InitialProgram(parameter)),
-                enemies.TourianEntranceStatueBehavior.Extensions[slot.SlotIndex].Program,
-                $"Tourian entrance-statue initializer parameter {parameter}");
+            ushort entry = cartridge.ReadCartridgeWord(EnemyRomTablePointers.TourianStatue.AnimationScriptWords + parameter);
+            AssertEqual(NativeEnemyListDefinitions.WordKind.Stop,
+                NativeEnemyListDefinitions.Classify(cartridge.ReadCartridgeWord((int)new SnesAddress(ListBank, entry))),
+                $"Tourian entrance-statue parameter {parameter} selects a native list that deletes the statue at once");
 
-            EnemyInstructionInterpreter.ProcessInstructions(slot, null, null, Position16<RoomPixels>.Zero, 0);
-            AssertTrue(slot.Properties.HasAny(EnemyProperties.Deleted),
-                $"Tourian entrance-statue parameter {parameter} executes native delete");
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(InstalledFixtures.EnemyTiles), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, installedBosses: InstalledFixtures.BossArtwork, statueRoom: new SuperMetroid.Core.World.TourianStatueRoom(new SuperMetroid.Core.Fx.RoomLiquidSurfaceLine(216)));
+            RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+            place.Bind(EnemyDefinitionId.TourianStatue, place.KeptDefinition);
+            place.Bind(place.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
+            place.SetSpawnParameter1(EnemyDefinitionId.TourianStatue, parameter);
+            EnemySystemFixtures.InitializeStatuePlacement(place);
+            AssertEqual(parameter == 0 ? 3 : 0, enemies.Projectiles.EnemyProjectiles.Count(projectile => projectile.IsActive),
+                $"Tourian entrance-statue parameter {parameter} spawns the decorations only from the first placement");
+            AssertTrue(!place.Presence.HasAny(EnemyPresence.Deleted),
+                $"Tourian entrance-statue parameter {parameter} stays in the room until its first animation step");
+
+            EnemyAnimationPlayer.AdvanceAnimation(place, RoomEnemyFrameFixtures.StandaloneSamus(), RoomEnemyFrameFixtures.OpenRoom(new(64, 64)), Position16<RoomPixels>.Zero, 0);
+            AssertTrue(place.Presence.HasAny(EnemyPresence.Deleted),
+                $"Tourian entrance-statue parameter {parameter} leaves the room at its first animation step");
         }
-        Suite(nameof(TourianEntranceStatueAnimationsVerification.VerifyTourianEntranceStatueAnimations),
-            () => TourianEntranceStatueAnimationsVerification.VerifyTourianEntranceStatueAnimations(rom));
 
         Console.WriteLine(
-            "Tourian entrance statue: all three typed delete programs and the production initializer selections pass.");
+            "Tourian entrance statue: all three placements' native lists delete at once, and the production placements spawn and leave as they do.");
     }
 
     /// <summary>Runs the entrance statue instruction-definition command.</summary>

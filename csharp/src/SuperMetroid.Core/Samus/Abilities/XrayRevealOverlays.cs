@@ -1,64 +1,60 @@
+using SuperMetroid.Core.Samus.Abilities.Artwork;
 using SuperMetroid.Core.Progression;
+using SuperMetroid.Core.Rooms.Artwork;
+using SuperMetroid.Core.Rooms.Backgrounds;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Rooms.RoomObjects;
 using SuperMetroid.Core.Rooms.Xray;
 
 namespace SuperMetroid.Core.Samus.Abilities;
 
-/// <summary>Ports uncollected-item and room-special reveal writes after the terrain pass.</summary>
+/// <summary>Runs uncollected-item and room-special reveal writes after the terrain pass.</summary>
 public static class XrayRevealOverlays
 {
-    /// <summary>Applies $84:831A in descending PLM slot order, then room-authored record order.</summary>
-    public static void Apply(RoomLevelData level, Span<ushort> tilemap,
-        IReadOnlyList<CollectiblePlmSnapshot> items, Bank80SystemState system,
-        XrayRoomOverlayDefinition? roomOverlay, Position16<RoomPixels> layer1Position,
-        XrayRevealVisualCatalog? visuals = null)
+    /// <summary>
+    /// Applies the items last to first in the room's item list, then the room's overlay blocks in their listed order. A
+    /// tank shows its installed reveal block; every other item shows its kind's own picture's first frame (#1538),
+    /// whatever was set up before it.
+    /// </summary>
+    /// <param name="blocks">The revealed blocks, as <see cref="XrayRevealMap.Build"/> builds them.</param>
+    /// <param name="items">The room's collectibles.</param>
+    /// <param name="system">The collected-item record.</param>
+    /// <param name="roomOverlay">The room state's special overlay, or null.</param>
+    /// <param name="foregroundPosition">Camera position, which places the overlays on screen.</param>
+    /// <param name="visuals">Installed reveal art.</param>
+    public static void Apply(XrayRevealGrid blocks,
+        IReadOnlyList<CollectibleObjectSnapshot> items, SharedGameState system,
+        XrayRoomOverlayDefinition? roomOverlay, Position16<RoomPixels> foregroundPosition,
+        InstalledXrayReveals visuals)
     {
-        Ensure.LengthEqual(tilemap, XrayTilemapLayout.BufferWords);
-        if (visuals is null)
-            throw new InvalidOperationException("X-ray reveal requires installed overlay visuals.");
-        XrayOverlayVisualCatalog overlays = visuals.Overlays ?? throw new InvalidOperationException(
-            "X-ray reveal requires installed item and room-overlay definitions.");
+        Ensure.NotNull(blocks);
+        InstalledXrayOverlays overlays = Ensure.NotNull(visuals).Overlays;
         for (int i = items.Count - 1; i >= 0; i--)
         {
-            CollectiblePlmSnapshot item = items[i];
-            if (unchecked((short)item.RoomArgument) < 0 || system.HasCollectedItemBit(item.RoomArgument)) continue;
-            int graphics = item.Kind < InWorldCollectibleKind.Bombs
-                ? XrayOverlayRomData.DynamicGraphicsSlots + (int)item.Kind : item.GraphicsSlot;
-            if ((uint)graphics >= XrayOverlayRomData.DynamicGraphicsSlots * 2)
-                throw new InvalidDataException($"Item ${(int)item.Header:X4} has invalid X-ray graphics slot {graphics}.");
-            var metatile = new RoomLevelWord(overlays.ItemMetatile(graphics));
-            Write(level, tilemap, metatile, level.Size.CellAtRowMajorIndex(item.BlockIndex), layer1Position);
+            CollectibleObjectSnapshot item = items[i];
+            if (system.HasCollectedItem(item.Location)) continue;
+            RevealedBlock revealed = CollectibleDefinitions.Items[item.Kind].Picture == CollectiblePictureSource.OwnPicture
+                ? new RevealedBlock(RoomCellPicture.Of(new CollectiblePicture(item.Kind, CollectibleLook.Primary)), RevealedBlockArrangement.AsDefined)
+                : Arranged(overlays.TankBlock(item.Kind));
+            Write(blocks, revealed, item.Block, foregroundPosition);
         }
         if (roomOverlay is null) return;
-        foreach (XrayRoomOverlayVisual tile in overlays.RoomTiles(roomOverlay))
-            Write(level, tilemap, tile.Metatile, tile.Block, layer1Position);
+        foreach (XrayRoomOverlayVisual visual in overlays.RoomBlocks(roomOverlay))
+            Write(blocks, Arranged(visual.Appearance), visual.Block, foregroundPosition);
     }
 
-    /// <summary>Copies a visible metatile's four tile words, swapping rows for native vertical flip without changing tile flip bits.</summary>
-    private static void Write(RoomLevelData level, Span<ushort> tilemap, RoomLevelWord metatileWord, Position16<RoomBlocks> block,
-        Position16<RoomPixels> layer1Position)
+    /// <summary>A visible overlay's whole block, mirrored as its appearance mirrors it (#2047).</summary>
+    private static RevealedBlock Arranged(RoomBlockAppearance appearance) =>
+        new(RoomCellPicture.Of(appearance), XrayRevealMap.Mirrored(appearance.Mirroring));
+
+    /// <summary>Places an overlay's block where it lies, when that is inside the revealed area.</summary>
+    private static void Write(XrayRevealGrid blocks, RevealedBlock revealed, Position16<RoomBlocks> block,
+        Position16<RoomPixels> foregroundPosition)
     {
-        // The overlay's metatile within the visible window, relative to the camera's block.
-        Offset16<RoomBlocks> visible = block - layer1Position.ToRoomBlock();
-        int x = visible.X, y = visible.Y;
-        // $91:D04C admits only the first 16x16 metatiles, not the fine-scroll column.
-        if ((uint)x >= XrayTilemapLayout.MetatileColumns - 1 || (uint)y >= XrayTilemapLayout.MetatileRows) return;
-        int metatile = metatileWord.VisualBlockIndex;
-        int source = metatile * 8;
-        ReadOnlySpan<byte> definitions = level.BlockDefinitions.Span;
-        if (source + 8 > definitions.Length)
-            throw new InvalidDataException($"X-ray overlay metatile ${metatile:X4} is outside room definitions.");
-        int destination = y * XrayTilemapLayout.MetatileRowStride + x * 2;
-        // $91:D0A6 swaps the two tile rows for vertical flip. It neither toggles each
-        // tile's flip bits nor implements horizontal flip; preserve that native behavior.
-        bool flip = (metatileWord.VisualFlipFlags & LevelBlockFlipFlags.Vertical) != 0;
-        for (int row = 0; row < 2; row++)
-        for (int col = 0; col < 2; col++)
-        {
-            int offset = source + (flip ? 1 - row : row) * 4 + col * 2;
-            tilemap[destination + row * 32 + col] = SnesLittleEndian.Word(definitions[offset], definitions[offset + 1]);
-        }
+        // The overlay's block within the visible window, relative to the camera's block.
+        Offset16<RoomBlocks> visible = block - foregroundPosition.ToRoomBlock();
+        // Only an overlay inside the revealed area shows: one before the camera's block lies before the area's first.
+        if (visible.X < 0 || visible.Y < 0) return;
+        blocks.Show(Position16<RoomBlocks>.Of(visible.X, visible.Y), revealed);
     }
-
 }

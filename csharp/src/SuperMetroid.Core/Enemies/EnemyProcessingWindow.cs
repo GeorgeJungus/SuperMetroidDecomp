@@ -1,128 +1,108 @@
-using SuperMetroid.Core.Enemies.MorphBallEye;
 using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Enemies;
 
 /// <summary>
-/// Selects the enemies EnemyMain processes this frame: the processing window, on-screen tests, and the active and
-/// interactive native index lists.
+/// Selects the enemies the enemy pass processes this frame: the processing window, on-screen tests, and the active and
+/// interactive enemies, each in <see cref="EnemyPlaceOrder"/>.
 /// </summary>
 [RoomLifetime]
 internal sealed class EnemyProcessingWindow
 {
     /// <summary>Frame policy that can force off-screen enemies into the active list.</summary>
     private readonly EnemyFrameContext _frameContext;
-    /// <summary>HDMA behavior stepped before enemy selection in the main-loop prologue.</summary>
-    private readonly MorphBallEyeBehavior _morphBallEyeBehavior;
-    /// <summary>Room load guard for selection against a valid enemy population.</summary>
-    private readonly EnemyRoomBinding _room;
-    /// <summary>Physical slots traversed in native order while choosing active enemies.</summary>
-    private readonly EnemySlotTable _slotTable;
+    /// <summary>The places traversed, in place order, while choosing active enemies.</summary>
+    private readonly EnemyPlaces _places;
 
     /// <summary>Binds processing-window decisions to one room's frame policy and enemy pool.</summary>
-    internal EnemyProcessingWindow(EnemyFrameContext frameContext, MorphBallEyeBehavior morphBallEyeBehavior, EnemyRoomBinding room, EnemySlotTable slotTable)
+    /// <param name="frameContext">The frame policy that can force off-screen enemies into the active list.</param>
+    /// <param name="places">The room's enemy places.</param>
+    internal EnemyProcessingWindow(EnemyFrameContext frameContext, EnemyPlaces places)
     {
         _frameContext = frameContext;
-        _morphBallEyeBehavior = morphBallEyeBehavior;
-        _room = room;
-        _slotTable = slotTable;
+        _places = places;
     }
-    /// <summary>Native indexes scheduled for AI this frame, including forced off-screen actors.</summary>
-    private readonly List<int> _activeEnemyIndexes = new();
-    /// <summary>Active native indexes still eligible for Samus interaction and grapple endpoint scans.</summary>
-    private readonly List<int> _interactiveEnemyIndexes = new();
+    /// <summary>The enemies scheduled for AI this frame, including forced off-screen actors, in place order.</summary>
+    private readonly List<RoomEnemyOccupant> _activeEnemies = new();
+    /// <summary>The active enemies still eligible for Samus interaction and grapple endpoint scans, in place order.</summary>
+    private readonly List<RoomEnemyOccupant> _interactiveEnemies = new();
 
-    /// <summary>Native indexes scheduled for AI this frame.</summary>
-    internal IReadOnlyList<int> ActiveEnemyIndexes => _activeEnemyIndexes;
+    /// <summary>The enemies scheduled for AI this frame, in place order.</summary>
+    internal IReadOnlyList<RoomEnemyOccupant> ActiveEnemies => _activeEnemies;
 
-    /// <summary>Active native indexes still eligible for Samus interaction.</summary>
-    internal IReadOnlyList<int> InteractiveEnemyIndexes => _interactiveEnemyIndexes;
+    /// <summary>The active enemies still eligible for Samus interaction, in place order.</summary>
+    internal IReadOnlyList<RoomEnemyOccupant> InteractiveEnemies => _interactiveEnemies;
 
-    /// <summary>
-    /// Runs the bank-$88 morph-ball eye beam HDMA object, then
-    /// <c>Determine_Which_Enemies_to_Process</c> ($A0:8EB6).
-    /// </summary>
-    /// <remarks>
-    /// Game state eight calls $A0:8EB6 first ($82:8B47), before Samus's handlers. The grapple
-    /// endpoint scan therefore sees this frame's interactive list, including an actor that
-    /// `$86:EF10` respawned at the end of the previous frame. The HDMA objects run earlier
-    /// still, in the main-loop prologue: that order is observable on spawn (one-frame pending
-    /// initialization) and shutdown (the full beam sees the body's cleared activation word on
-    /// the following frame).
-    /// </remarks>
-    /// <param name="camera">Layer-one camera position (viewport top-left) in whole room pixels.</param>
-    public void PrepareEnemyProcessingList(Position16<RoomPixels> camera)
-    {
-        _room.EnsureLoaded();
-        _morphBallEyeBehavior.StepMorphBallEyeBeam();
-        DetermineWhichEnemiesToProcess(camera);
-    }
-
-    /// <summary>Rebuilds active and interactive lists after clearing deleted slots and applying off-screen policy.</summary>
+    /// <summary>Rebuilds active and interactive lists after clearing deleted places and applying off-screen policy.</summary>
     internal void DetermineWhichEnemiesToProcess(Position16<RoomPixels> camera)
     {
-        _activeEnemyIndexes.Clear();
-        _interactiveEnemyIndexes.Clear();
-        foreach (RoomEnemySlot slot in _slotTable.Slots)
+        _activeEnemies.Clear();
+        _interactiveEnemies.Clear();
+        foreach (RoomEnemyPlace place in _places.InUpdateOrder)
         {
-            if (slot.EnemyDefinitionPointer is 0 or EnemyDefinitionId.Respawn)
+            // A place with no enemy, one awaiting its enemy's respawn among them, is not processed.
+            if (place.Occupant is not { } occupant)
                 continue;
-            if (slot.Properties.HasAny(EnemyProperties.Deleted))
+            if (place.Presence.HasAny(EnemyPresence.Deleted))
             {
-                slot.Unbind();
+                place.Unbind();
                 continue;
             }
 
             bool active = _frameContext.ProcessAllEnemies ||
-                slot.Properties.HasAny(EnemyProperties.ProcessOffScreen) ||
-                (slot.AiStates & EnemyAiStates.Frozen) != 0 ||
-                EnemyIsWithinProcessingWindow(slot, camera);
+                place.Processing.HasAny(EnemyProcessing.OffScreen) ||
+                place.IsFrozen ||
+                IsWithinProcessingWindow(place, camera);
             if (!active)
                 continue;
 
-            _activeEnemyIndexes.Add(slot.NativeIndex);
-            if (!slot.Properties.HasAny(EnemyProperties.IgnoreSamusCollision))
-                _interactiveEnemyIndexes.Add(slot.NativeIndex);
+            _activeEnemies.Add(occupant);
+            if (!place.Contact.HasAny(EnemyContact.IgnoresSamus))
+                _interactiveEnemies.Add(occupant);
         }
     }
 
-    /// <summary>Applies native radius-aware horizontal and asymmetric vertical bounds around the camera.</summary>
-    private static bool EnemyIsWithinProcessingWindow(
-        RoomEnemySlot slot,
+    /// <summary>
+    /// Whether the enemy lies within the processing window around the camera: its radius reaches the screen's width from
+    /// the camera's left edge, and its centre lies from <see cref="ProcessingWindowAboveView"/> above the camera to the view's extent below it. The window
+    /// selects the enemies an update processes, and also the enemies the draw pass reaches and the enemies Rios and
+    /// pipe bugs treat as on screen.
+    /// </summary>
+    /// <remarks>
+    /// The window measures across the room's axis, as <see cref="CameraPastRoomEdge.LiesBefore"/> reads it, because it tests
+    /// every enemy and an enemy can lie above or left of the room's origin (#2537): a fly that has climbed through the
+    /// ceiling, or a Bull braking past Samus, as <see cref="EnemyDeathsAndDrops"/> records. Its centre then
+    /// lies at the end of the axis, and the window reads it the short way from the camera, across the axis. With the
+    /// camera at or near the room's left edge, a body whose centre lies past that edge but whose radius reaches back past
+    /// the camera is processed and drawn; with the camera at or near the room's top, so is a centre above that edge and no
+    /// further above the camera than the window reaches. A plain difference would read either centre as far right of or below the
+    /// view. The camera lies inside its room, at most 12575 pixels along either axis (#2441), so the wrap changes nothing
+    /// for a centre inside the room.
+    /// </remarks>
+    internal static bool IsWithinProcessingWindow(
+        RoomEnemyPlace place,
         Position16<RoomPixels> camera) =>
-        !EnemyMath.IsNegative16(slot.Radius.X + slot.Position.X.Whole - camera.X) &&
-        !EnemyMath.IsNegative16(slot.Radius.X + camera.X + 256 - slot.Position.X.Whole) &&
-        !EnemyMath.IsNegative16(slot.Position.Y.Whole + 8 - camera.Y) &&
-        !EnemyMath.IsNegative16(camera.Y + 248 - slot.Position.Y.Whole);
+        !CameraPastRoomEdge.LiesBefore(place.Radius.X + place.Position.X.Whole, camera.X) &&
+        !CameraPastRoomEdge.LiesBefore(place.Radius.X + camera.X + EnemyView.Extent, place.Position.X.Whole) &&
+        !CameraPastRoomEdge.LiesBefore(place.Position.Y.Whole + ProcessingWindowAboveView, camera.Y) &&
+        !CameraPastRoomEdge.LiesBefore(camera.Y + EnemyView.Extent - ProcessingWindowAboveView, place.Position.Y.Whole);
+
+    /// <summary>How far above the view the processing window reaches, and so how far short of its bottom edge it stops.</summary>
+    private const int ProcessingWindowAboveView = 8;
+
+    /// <summary>Whether the enemy's centre lies in the view (<see cref="EnemyView.Contains"/>).</summary>
+    internal static bool EnemyCenterIsOnScreen(RoomEnemyPlace place, Position16<RoomPixels> camera) =>
+        EnemyView.Contains(place.Position.Whole, camera);
 
     /// <summary>
-    /// <c>CheckIfEnemyCenterIsOnScreen</c> ($A0:AD70): the center lies within $100 pixels
-    /// right of and below the camera on both axes.
+    /// A negative X, a right edge left of the camera, or a position at least the view's width right of the camera is
+    /// off-screen.
     /// </summary>
-    internal static bool EnemyCenterIsOnScreen(RoomEnemySlot slot, Position16<RoomPixels> camera) =>
-        !EnemyMath.IsNegative16(slot.Position.X.Whole - camera.X) &&
-        !EnemyMath.IsNegative16(camera.X + 256 - slot.Position.X.Whole) &&
-        !EnemyMath.IsNegative16(slot.Position.Y.Whole - camera.Y) &&
-        !EnemyMath.IsNegative16(camera.Y + 256 - slot.Position.Y.Whole);
-
-    /// <summary>
-    /// <c>CheckIfEnemyIsHorizontallyOffScreen</c> ($A0:C18E): a negative X, a right edge
-    /// left of the camera, or a position at least $100 right of the camera is off-screen.
-    /// </summary>
-    internal static bool EnemyIsHorizontallyOffScreen(RoomEnemySlot slot, ushort cameraX)
+    internal static bool EnemyIsHorizontallyOffScreen(RoomEnemyPlace place, int cameraX)
     {
-        if (EnemyMath.IsNegative16(slot.Position.X.Whole))
+        if (OffRoomPlaces.LiesBeforeRoom(place.Position.X.Whole))
             return true;
-        ushort fromCamera = unchecked((ushort)(slot.Position.X.Whole + slot.Radius.X - cameraX));
-        return EnemyMath.IsNegative16(fromCamera) || !EnemyMath.IsNegative16(fromCamera - 256 - slot.Radius.X);
+        int fromCamera = CameraPastRoomEdge.FromCamera(place.Position.X.Whole + place.Radius.X, cameraX);
+        return fromCamera < 0 || !CameraPastRoomEdge.LiesBefore(fromCamera, EnemyView.Extent + place.Radius.X);
     }
-
-    /// <summary>Uses the normal-sprite processing window to determine whether all bounds reject a slot.</summary>
-    internal static bool EnemyWithNormalSpritesIsOffScreen(
-        RoomEnemySlot slot,
-        Position16<RoomPixels> camera) =>
-        EnemyMath.IsNegative16(slot.Radius.X + slot.Position.X.Whole - camera.X) ||
-        EnemyMath.IsNegative16(slot.Radius.X + camera.X + 256 - slot.Position.X.Whole) ||
-        EnemyMath.IsNegative16(slot.Position.Y.Whole + 8 - camera.Y) ||
-        EnemyMath.IsNegative16(camera.Y + 248 - slot.Position.Y.Whole);
 }

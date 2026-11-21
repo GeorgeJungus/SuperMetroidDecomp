@@ -1,15 +1,15 @@
-using SuperMetroid.Core;
+using SuperMetroid.AssetExtraction.Video;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core;
 using SuperMetroid.Core.Bosses.Ridley;
-using SuperMetroid.Core.Bosses.Ridley.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.Bosses.Ridley.Artwork;
 
 namespace SuperMetroid.AssetExtraction.Bosses.Ridley;
 
 /// <summary>Copies Ridley's authored RGB5 images while retaining the native reveal pointer order.</summary>
-[CpuBusBoundary("codec: ROM bank-$A6 Norfair Ridley initial and reveal colors → NorfairRidleyColorCatalog")]
 public static class NorfairRidleyColorExtractor
 {
     /// <summary>Reads Ridley's initial palette and zero-terminated native reveal-pointer sequence, preserving authored row order and rejecting invalid pointers or high-bit colors.</summary>
@@ -18,26 +18,25 @@ public static class NorfairRidleyColorExtractor
     public static byte[] Extract(ISnesAddressSpace bus)
     {
         Ensure.NotNull(bus);
-        var reveal = new PaletteRgb5[NorfairRidleyPaletteRomData.RevealRowCount][];
+        var reveal = new PaletteRgb5[NorfairRidleyRevealDefinitions.RevealStepCount][];
         for (int row = 0; row < reveal.Length; row++)
         {
-            ushort pointer = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus),
-                NorfairRidleyPaletteRomData.RevealSourcePointers + row * sizeof(ushort));
+            int pointer = RomDataReader.ReadWordFixedBank(bus,
+                EnemySourceDefinitions.RevealSourcePointers.AddWithinBank(row * sizeof(ushort)));
             if (pointer < SnesBusLayout.RomWindowStart)
                 throw new InvalidDataException($"Norfair Ridley reveal row {row} has invalid source ${pointer:X4}.");
-            reveal[row] = ReadColors(bus, CartridgeBankWindow.At(EnemyCartridgeTables.RidleyBank, pointer),
-                NorfairRidleyPaletteRomData.RevealColorCount);
+            reveal[row] = ReadColors(bus, CartridgeBankWindow.At(EnemySourceDefinitions.RidleyBank, pointer),
+                NorfairRidleyColorFormat.RevealColorCount);
         }
-        ushort terminator = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus),
-            NorfairRidleyPaletteRomData.RevealSourcePointers +
-            reveal.Length * sizeof(ushort));
+        int terminator = RomDataReader.ReadWordFixedBank(bus,
+            EnemySourceDefinitions.RevealSourcePointers.AddWithinBank(reveal.Length * sizeof(ushort)));
         if (terminator != 0)
             throw new InvalidDataException("Norfair Ridley reveal has no zero pointer terminator.");
-        return NorfairRidleyColorCatalog.Write(new NorfairRidleyColorDocument
+        return NorfairRidleyColorFile.Write(new NorfairRidleyColorDocument
         {
             Version = NorfairRidleyColorFormat.Version,
-            Initial = ReadColors(bus, NorfairRidleyPaletteRomData.InitialColors,
-                NorfairRidleyPaletteRomData.InitialColorCount),
+            Initial = ReadColors(bus, EnemySourceDefinitions.NorfairRidleyInitialColors,
+                NorfairRidleyColorFormat.InitialColorCount),
             Reveal = reveal,
         });
     }
@@ -49,15 +48,10 @@ public static class NorfairRidleyColorExtractor
         for (int color = 0; color < count; color++)
         {
             int address = source + color * sizeof(ushort);
-            ushort word = RomDataReader.ReadWordFixedBank(CartridgeImportSource.Require(bus), address);
-            if (!Bgr555.IsColorWord(word))
+            int word = RomDataReader.ReadWordFixedBank(bus, address);
+            if (!RgbColor.IsColorWord(checked((ushort)word)))
                 throw new InvalidDataException($"Norfair Ridley color ${address:X6} has bit 15 set.");
-            colors[color] = new PaletteRgb5
-            {
-                Red = word & 31,
-                Green = word >> 5 & 31,
-                Blue = word >> 10 & 31,
-            };
+            colors[color] = PaletteRgb5.From(RgbColor.FromWordIgnoringTopBit(word));
         }
         return colors;
     }

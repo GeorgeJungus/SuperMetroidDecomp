@@ -1,13 +1,14 @@
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Rooms.Doors.DoorDefinitionsVerification;
+using SuperMetroid.AssetExtraction.Areas.Tourian;
 using SuperMetroid.AssetExtraction.Cartridge;
-using SuperMetroid.TestSupport.RepositoryInstallation;
 using SuperMetroid.Core.Areas.Tourian;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Fx;
-using SuperMetroid.Core.Rooms.Plms;
-using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.World;
+using SuperMetroid.Core.Hud;
+using SuperMetroid.Core.Runtime;
+using SuperMetroid.Core.Rooms;
+using static SuperMetroid.Verification.Harness.RetailRuntimeFixtureVerification;
 namespace SuperMetroid.Verification.Areas.Tourian;
 
 /// <summary>Compares Tourian statue animated-object initialization with the
@@ -16,7 +17,6 @@ internal static class LookupTourianSpawnVerification
 {
     /// <summary>Reads the bounded bank-$8F spawn sequence and checks the
     /// production objects preserve its order, entry programs, and initial timer.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Tourian statue spawn order")]
     internal static void VerifyTourianStatueSpawnOrder(ISnesAddressSpace rom)
     {
         var expected = new List<ushort>();
@@ -33,23 +33,25 @@ internal static class LookupTourianSpawnVerification
         }
         AssertEqual(4, expected.Count, "Four native calls before RTS");
 
-        // Outside the statue room the sequence starts disabled with no objects; the spawn routine is then called alone.
-        var sequence = new TourianStatueSequence(RepositoryInstallation.CreateRuntime().TourianStatueDependencies,
-            new RoomLayer3FxState(new RoomFxSession()), new RoomPaletteFxSystem(new PaletteFxSessionState()), PlmFixtures.Unbound(),
-            new RoomEnemySystem(new EnemySession()));
-        sequence.SpawnAnimatedObjects();
-        var objects = sequence.objects;
+        // Only the statue room builds the sequence, which spawns the four statues as the room loads (#2287).
+        var runtime = CreateRetailRuntimeFixture(playerInvincibilityEnabled: true);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
+        runtime.RoomLoader.InitializeStartingCeresRoom();
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
+        runtime.LoadCartridgeRoomForDebug(RoomDefinitions.Statues);
+        var objects = runtime.TourianStatues.Statues;
         AssertEqual(expected.Count, objects.Count, "Production spawn count");
         for (int index = 0; index < objects.Count; index++)
         {
             var tile = objects[index];
             var definition = tile.Definition;
-            AssertEqual(expected[index], (ushort)definition.ObjectPointer, "Native spawn/handler order");
-            // The program oracle proves the entry program starts at the header's native program pointer.
-            AssertEqual<AnimationProgramCursor<TourianStatueTileProgram>?>(
-                AnimationProgramCursor<TourianStatueTileProgram>.Start(TourianStatueTileProgram.Entry),
-                tile.Cursor, "Spawned statue starts at its entry program");
-            AssertEqual((ushort)1, tile.Timer.RawValue, "Spawned instruction timer");
+            AssertEqual(expected[index], FxNativeWords.AnimatedTileObjects.Word(TourianStatueAnimatedTilePrograms.ObjectOf(definition.Statue)),
+                "Native spawn/handler order");
+            // The program oracle proves the entry animation starts at the header's native program pointer.
+            AssertEqual<AnimationPlayback<TourianStatueBlockSegment>?>(
+                new AnimationPlayback<TourianStatueBlockSegment>(tile.Animations.StartingWith(TourianStatueBlockSegment.Entry), AnimationPlace.StartOfAnimation),
+                tile.Player.Playback, "Spawned statue starts at its entry animation");
+            AssertEqual(1, tile.Player.UpdatesLeft, "Spawned statue shows its first picture on its first update");
         }
     }
 }

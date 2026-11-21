@@ -1,5 +1,5 @@
-using SuperMetroid.Core.Frontend;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.CartridgeTables;
+using SuperMetroid.AssetExtraction.Frontend.Title.Artwork;
 using SuperMetroid.Core.Input;
 using static SuperMetroid.Verification.Frontend.CeresCinematics.CeresDestructionVerification;
 using static SuperMetroid.Verification.Frontend.FrontendVerification;
@@ -22,19 +22,19 @@ internal static class TitleSequenceRomDataVerification
     {
         byte[] rom = CreateConstructedTitleRom();
         var bus = new SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace(rom);
-        TitleGradientPresentation gradient = TitleGradientPresentation.Load(
+        TitleGradientPresentation gradient = TitleGradientFile.Read(
             new MemoryStream(TitleGradientExtractor.Extract(bus), writable: false));
         var state = CreateTitleFixture(bus, titleGradientPresentation: gradient);
         TitleSequencePhase[] naturalOrder =
         [
             TitleSequencePhase.YearText,
-            TitleSequencePhase.SceneZeroPan,
+            TitleSequencePhase.LowerPan,
             TitleSequencePhase.NintendoText,
-            TitleSequencePhase.SceneOnePan,
+            TitleSequencePhase.UpperPan,
             TitleSequencePhase.PresentsText,
-            TitleSequencePhase.SceneTwoPan,
+            TitleSequencePhase.DownwardPan,
             TitleSequencePhase.MetroidThreeText,
-            TitleSequencePhase.SceneThreeZoom,
+            TitleSequencePhase.FinalZoom,
             TitleSequencePhase.TitleLogoFade,
             TitleSequencePhase.CopyrightFade,
             TitleSequencePhase.TitleScreen,
@@ -51,7 +51,7 @@ internal static class TitleSequenceRomDataVerification
                     previous = state.Phase;
                     observed.Add(previous);
                     AssertEqual(
-                        FrontendFrame.Width * FrontendFrame.Height,
+                        SuperMetroid.Core.Spatial.ScreenGeometry.ScreenWidthPixels * SuperMetroid.Core.Spatial.ScreenGeometry.ScreenHeightPixels,
                         state.Render().Length,
                         $"title {previous} frame geometry");
                 }
@@ -61,26 +61,28 @@ internal static class TitleSequenceRomDataVerification
             maximumFrames: 2_500,
             "complete natural title sequence");
         AssertSequenceEqual(naturalOrder, observed, "natural title phase order");
-        AssertEqual(TitleSequenceRomData.Scenes.IdentityScale, state.Mode7MatrixScale,
-            "natural title reaches identity Mode-7 scale");
-        AssertEqual(TitleSequenceRomData.Timing.TitleScreenNtscFrames,
+        AssertEqual(FloorZoom.OwnSize, state.FloorZoom,
+            "natural title reaches the floor's own size");
+        AssertEqual(TitleSequenceDefinitions.Timing.TitleScreenIdleTimeoutFrames,
             state.TitleScreenFramesRemaining,
             "natural title arms NTSC demo countdown");
 
-        state.Step(SnesButton.Start);
-        AssertEqual(TitleSequencePhase.TitleScreenFadeOut, state.Phase,
+        state.Step(ControllerButton.Start);
+        AssertEqual(TitleSequencePhase.TitleScreenFadeOutToFileSelect, state.Phase,
             "title confirmation begins cadence fade");
         StepUntil(
-            () => state.FileSelectRequested,
+            () => (state.Outcome == TitleSequenceOutcome.FileSelect),
             _ => state.Step(0),
             maximumFrames: 40,
             "title file-select handoff");
 
         var skipped = CreateTitleFixture(new SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpace(rom),
             titleGradientPresentation: gradient);
-        skipped.Step(SnesButton.A);
-        AssertEqual(TitleSequencePhase.SkipFadeOut, skipped.Phase,
-            "pre-title A press enters native skip fade-out");
+        skipped.Step(ControllerButton.A);
+        AssertEqual(TitleSkipStage.FadingOut, skipped.SkipStage,
+            "pre-title A press starts the skip's fade-out");
+        AssertEqual(TitleSequencePhase.YearText, skipped.Phase,
+            "the skip's fade-out runs alongside the running title card");
         var skipPhases = new HashSet<TitleSequencePhase> { skipped.Phase };
         StepUntil(
             () => skipped.Phase == TitleSequencePhase.TitleScreen,
@@ -93,16 +95,16 @@ internal static class TitleSequenceRomDataVerification
             "title skip fade route");
         AssertTrue(skipPhases.Contains(TitleSequencePhase.TitleScreenFadeIn),
             "title skip rebuilds objects before fading back in");
-        AssertEqual(TitleSequenceRomData.Timing.MaximumBrightness, skipped.Brightness,
+        AssertEqual(SuperMetroid.Core.Rendering.DisplayBrightness.Full.StepsAboveBlack, skipped.Brightness,
             "title skip returns at full brightness");
-        for (int idle = 1; idle < TitleSequenceRomData.Timing.TitleScreenNtscFrames; idle++)
+        for (int idle = 1; idle < TitleSequenceDefinitions.Timing.TitleScreenIdleTimeoutFrames; idle++)
             skipped.Step(0);
-        skipped.Step(SnesButton.Start);
-        StepUntil(() => skipped.DemoRequested, _ => skipped.Step(0), 40,
+        skipped.Step(ControllerButton.Start);
+        StepUntil(() => (skipped.Outcome == TitleSequenceOutcome.Demo), _ => skipped.Step(0), 40,
             "title timeout takes priority over same-frame confirmation");
-        AssertTrue(!skipped.FileSelectRequested, "timeout routes only to the attract dispatcher");
+        AssertTrue(skipped.Outcome != TitleSequenceOutcome.FileSelect, "timeout routes only to the attract dispatcher");
 
-        AssertEqual(SnesAngle.Zero, TitleSequenceRomData.Scenes.Rotation,
+        AssertEqual(RotationAngle.Zero, TitleSequenceDefinitions.Scenes.Rotation,
             "title Mode-7 scenes use typed zero rotation");
         Console.WriteLine(
             "  Title: ROM catalog, complete natural phase chain, Mode-7 transforms, " +
@@ -116,52 +118,52 @@ internal static class TitleSequenceRomDataVerification
         // Valid constructed fixed-color/control streams; retail tests check the real
         // gradient bands separately. Every zoom index selects the same black run.
         for (int index = 0; index < 16; index++)
-            WriteRomWord(rom, TitleGradientRomData.FixedColorPointers + index * 2, 0xbc7d);
+            WriteRomWord(rom, (int)FrontendSourceDefinitions.FixedColorPointers + index * 2, 0xbc7d);
         WriteRomWord(rom, 0x8cbc7d, 0xe07f);
         WriteRomWord(rom, 0x8cbc7f, 0xe07f);
-        WriteRomWord(rom, TitleGradientRomData.ControlTable, 0xa17a);
-        WriteRomWord(rom, TitleGradientRomData.ControlTable + 2, 0x317f);
+        WriteRomWord(rom, FrontendSourceDefinitions.TitleGradientBlendTable, 0xa17a);
+        WriteRomWord(rom, FrontendSourceDefinitions.TitleGradientBlendTable + 2, 0x317f);
         WriteRepeatedCompressedStream(
             rom,
-            TitleSequenceRomData.Assets.Mode7CharactersAddress,
-            TitleSequenceRomData.Vram.Mode7CharacterByteCount,
+            TitleSourceDefinitions.FloorCharacters,
+            TitleFloorTileDefinitions.FloorCharacterByteCount,
+            0);
+        // The floor's first rows name the Baby Metroid's first tile and the rest the blank one: the import cuts the Baby out of
+        // the floor where its map names the Baby's tiles, as the retail map does.
+        byte[] floorMapBlocks = new byte[TitleFloorTileDefinitions.FloorMapByteCount / 0x0400];
+        floorMapBlocks[0] = TitleFloorTileDefinitions.BabyFirstTile;
+        WriteBlockCompressedStream(rom, TitleSourceDefinitions.FloorMap, floorMapBlocks);
+        WriteRepeatedCompressedStream(
+            rom,
+            TitleSourceDefinitions.ObjectCharacters,
+            TitleGraphicsFormat.ObjectCharacterByteCount,
             0);
         WriteRepeatedCompressedStream(
             rom,
-            TitleSequenceRomData.Assets.Mode7MapAddress,
-            TitleSequenceRomData.Vram.Mode7MapByteCount,
-            0);
-        WriteRepeatedCompressedStream(
-            rom,
-            TitleSequenceRomData.Assets.ObjectCharactersAddress,
-            TitleSequenceRomData.Vram.ObjectCharacterByteCount,
-            0);
-        WriteRepeatedCompressedStream(
-            rom,
-            TitleSequenceRomData.Assets.BabyMetroidCharactersAddress,
-            TitleSequenceRomData.Vram.BabyCharacterByteCount,
+            TitleSourceDefinitions.BabyMetroidCharacters,
+            TitleFloorTileDefinitions.BabyCharacterByteCount,
             0);
 
         WriteConstructedTitleTextList(
             rom,
-            TitleSequenceRomData.TextSequences.Year,
-            (ushort)TitleSequenceInstruction.TriggerScene0);
+            TitleSequenceDefinitions.TextSequences.Year,
+            TitleNativeWords.Instructions.Word(TitleCardCue.StartLowerPan));
         WriteConstructedTitleTextList(
             rom,
-            TitleSequenceRomData.TextSequences.Nintendo,
-            (ushort)TitleSequenceInstruction.TriggerScene1);
+            TitleSequenceDefinitions.TextSequences.Nintendo,
+            TitleNativeWords.Instructions.Word(TitleCardCue.StartUpperPan));
         WriteConstructedTitleTextList(
             rom,
-            TitleSequenceRomData.TextSequences.Presents,
-            (ushort)TitleSequenceInstruction.TriggerScene2);
+            TitleSequenceDefinitions.TextSequences.Presents,
+            TitleNativeWords.Instructions.Word(TitleCardCue.StartDownwardPan));
         WriteConstructedTitleTextList(
             rom,
-            TitleSequenceRomData.TextSequences.MetroidThree,
-            (ushort)TitleSequenceInstruction.TriggerScene3);
+            TitleSequenceDefinitions.TextSequences.MetroidThree,
+            TitleNativeWords.Instructions.Word(TitleCardCue.StartFinalZoom));
         WriteRomWord(
             rom,
-            TitleSequenceRomData.Sprites.LogoPointerAddress,
-            TitleSequenceRomDataSpritesConstants.SuperMetroidLogo);
+            (int)FrontendSourceDefinitions.TitleLogoSpritemapOperand,
+            TitleNativeWords.SuperMetroidLogoSpritemap);
         return rom;
     }
 
@@ -173,31 +175,31 @@ internal static class TitleSequenceRomDataVerification
     {
         // Timing/selector identities are typed now. Keep synthetic blank
         // artwork, but provide the complete selector inventory to the extractor.
-        int pointer = definition.InstructionAddress;
-        foreach (TitleCardStep step in TitleCards.Steps(definition.Phase))
+        int pointer = TitleSourceDefinitions.TextLists[definition.Phase];
+        foreach (TitleCardOracle.NativeEntry step in TitleCardOracle.Entries(definition.Card.Card))
         {
-            if (step.Command is { } command)
+            if (step.Cue is { } command)
             {
-                WriteRomWord(rom, pointer, (ushort)command);
-                AssertEqual(sceneCommand, (ushort)command, "constructed title scene command");
+                WriteRomWord(rom, pointer, TitleNativeWords.Instructions.Word(command));
+                AssertEqual(sceneCommand, TitleNativeWords.Instructions.Word(command), "constructed title scene command");
                 break;
             }
             WriteRomWord(rom, pointer, checked((ushort)step.Duration));
-            WriteRomWord(rom, pointer + sizeof(ushort), step.Sprite is { } sprite
-                ? ConstructedSpritemap(sprite) : TitleSequenceRomData.Sprites.Blank);
-            pointer += TitleSequenceRomData.TextSequences.TimedEntryByteCount;
+            WriteRomWord(rom, pointer + sizeof(ushort), step.Typed is { } typed
+                ? ConstructedSpritemap(typed) : FrontendSourceDefinitions.TitleBlankSpritemap);
+            pointer += TitleSourceDefinitions.TimedEntryByteCount;
         }
     }
 
     /// <summary>
-    /// A distinct synthetic spritemap for one card composition in the constructed ROM: consecutive empty words
-    /// after the copyright spritemap, so every composition decodes as blank artwork.
+    /// A distinct synthetic spritemap for one card typing step in the constructed ROM: consecutive empty words after the
+    /// copyright spritemap, so every step decodes as blank artwork.
     /// </summary>
-    private static ushort ConstructedSpritemap(TitleSprite sprite)
+    private static ushort ConstructedSpritemap(TitleCardTyping typed)
     {
-        int ordinal = TitleSpriteDefinitions.All.ToList().IndexOf(sprite);
+        int ordinal = TitleGraphicsFormat.Typings.ToList().IndexOf(typed);
         if (ordinal < 0)
-            throw new ArgumentOutOfRangeException(nameof(sprite), sprite, "Undefined title composition.");
-        return checked((ushort)(TitleSequenceRomData.Sprites.NintendoCopyright + sizeof(ushort) * (1 + ordinal)));
+            throw new ArgumentOutOfRangeException(nameof(typed), typed, "Undefined title card typing.");
+        return checked((ushort)(FrontendSourceDefinitions.TitleCopyrightSpritemap + sizeof(ushort) * (1 + ordinal)));
     }
 }

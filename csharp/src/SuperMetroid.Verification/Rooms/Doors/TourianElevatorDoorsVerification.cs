@@ -1,3 +1,4 @@
+using SuperMetroid.Core.Samus;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using static SuperMetroid.Verification.Rooms.Doors.DoorDefinitionsVerification;
 using SuperMetroid.Core.Rooms.Doors;
@@ -6,6 +7,7 @@ using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.AssetExtraction.Rooms;
+using SuperMetroid.AssetExtraction.Samus;
 namespace SuperMetroid.Verification.Rooms.Doors;
 using SuperMetroid.Verification.Harness;
 
@@ -37,11 +39,11 @@ internal static class TourianElevatorDoorsVerification
             for (byte index = 0; index < 4; index++)
             {
                 ushort pointer = ReadVerificationWord(bus, 0x8f0000 | (listPointer + index * 2));
-                DoorListEntry resolved = DoorDefinitions.Resolve(listPointer, index);
-                AssertEqual(pointer, resolved.Pointer, "native door-list pointer");
-                // $94:938B: a zero destination word is the elevator pseudo-door.
+                DoorBlockExit resolved = DoorDefinitions.Resolve(listPointer, index);
+                AssertEqual(DoorDefinitionsAccess.DoorPointerOf(pointer), resolved.Pointer, "native door-list pointer");
+                // $94:938B: a zero destination word is the elevator ride.
                 if (ReadVerificationWord(bus, 0x830000 | pointer) == 0)
-                    AssertTrue(resolved.IsElevatorPseudoDoor, "zero destination resolves as the elevator pseudo-door");
+                    AssertTrue(resolved.IsElevatorRide, "zero destination resolves as the elevator ride");
                 else
                     AssertEqual(CartridgeDoorHeaderImporter.Load(bus, pointer), resolved.Door, "native door record");
                 AssertEqual(resolved, DoorDefinitions.Resolve(listPointer, (byte)(index | 0x80)),
@@ -54,26 +56,28 @@ internal static class TourianElevatorDoorsVerification
 
         static void CheckCollision(ushort list, byte bts, SamusPoseId pose, bool horizontal, bool elevator)
         {
-            ushort[] blocks = new ushort[16];
-            byte[] behaviors = new byte[16];
+            var blocks = new RoomTerrainBlock[16];
+            var behaviors = new RoomBlockBehavior[16];
+            var size = new Extent16<RoomBlocks>(4, 4);
             int target = horizontal ? 6 : 9;
-            blocks[target] = 0x9000;
-            behaviors[target] = bts;
-            var level = new RoomLevelData(new Extent16<RoomBlocks>(4, 4), new RoomLevelPlanes(blocks, behaviors, new ushort[16]), [], doors: RoomDoorListDefinitions.ForListPointer(list));
+            blocks[target] = RoomTerrainBlock.Of(0x000, BlockMirroring.None, RoomCollisionType.DoorBlock);
+            var level = new RoomLevelData(size, new RoomLevelPlanes(blocks, behaviors, new RoomBlockAppearance[16]), RoomLevelData.NothingBeyondGrid(),
+                [new RoomDoorBlock(size.CellAtRowMajorIndex(target), DoorDefinitions.Resolve(list, bts))]);
             var state = new SamusKinematicsState
             {
-                Position = FixedPosition<RoomPixels>.FromWhole(new(24, 24)), Radius = new(7, 7), CollisionPose = pose,
+                Position = FixedPosition<RoomPixels>.FromWhole(new(24, 24)), Radius = new(7, 7),
             };
             var bus = NewDoorNoReadAddressSpace();
+            ISamusRoomObjects roomObjects = SamusRoomObjectFixtures.Uninstalled;
             BlockMoveResult result = horizontal
-                ? SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level }, state, null, new HorizontalBlockMove { Displacement = 4 << 16 })
-                : SamusBlockCollision.MoveVertical(new SamusTerrain { Level = level }, state, null, new VerticalBlockMove { Displacement = 4 << 16, ScanLeftToRight = true });
+                ? SamusBlockCollision.MoveHorizontal(new SamusTerrain { Level = level, RoomObjects = roomObjects }, state, null, pose, new HorizontalBlockMove { Displacement = SignedSixteenSixteen.FromWholePixels(4) })
+                : SamusBlockCollision.MoveVertical(new SamusTerrain { Level = level, RoomObjects = roomObjects }, state, null, pose, new VerticalBlockMove { Displacement = SignedSixteenSixteen.FromWholePixels(4), ScanLeftToRight = true });
             AssertEqual(elevator, result.Collided, "native solid elevator / passable physical door");
-            AssertEqual(elevator && (int)pose < 9, level.ConsumeElevatorDoorContact(), "native elevator pose gating");
+            AssertEqual(elevator && SamusPoseNumbers.Number(pose) < 9, roomObjects.DoorContacts.ElevatorStand.Take(), "native elevator pose gating");
             if (elevator)
-                AssertTrue(level.PendingDoorTransition is null, "sentinel must not start a room transition");
+                AssertTrue(roomObjects.DoorContacts.EnteredDoor is null, "sentinel must not start a room transition");
             else
-                AssertEqual((ushort)0xa99c, (level.PendingDoorTransition ?? throw new InvalidOperationException("Verification requires level.PendingDoorTransition.")).Pointer, "correct Tourian save-room door");
+                AssertEqual((ushort)0xa99c, (roomObjects.DoorContacts.EnteredDoor ?? throw new InvalidOperationException("Verification requires an entered door.")).Pointer, "correct Tourian save-room door");
         }
     }
 

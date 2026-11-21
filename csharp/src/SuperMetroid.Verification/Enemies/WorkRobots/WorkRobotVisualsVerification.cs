@@ -1,9 +1,11 @@
+using SuperMetroid.TestSupport.MovieReplay;
 using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Cartridge;
 using static SuperMetroid.Verification.Hardware.ImportedSpritemapsVerification;
 using SuperMetroid.Core.Enemies.Artwork;
 using SuperMetroid.Core.Enemies.WorkRobots;
 using SuperMetroid.Core.Rendering;
-using SuperMetroid.TestSupport.VerificationOracles;
+using SuperMetroid.AssetExtraction.Enemies;
 
 namespace SuperMetroid.Verification.Enemies.WorkRobots;
 
@@ -12,11 +14,10 @@ namespace SuperMetroid.Verification.Enemies.WorkRobots;
 internal static class WorkRobotVisualsVerification
 {
     /// <summary>Checks every pose the Work Robot's programs show against editable stock OAM equal to the cartridge's.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native OAM tables")]
     internal static void VerifyInstalledWorkRobotVisuals(
-        SuperMetroidAddressSpace rom, EnemyTileArtworkCatalog stock)
+        CartridgeImportAddressSpace rom, EnemyTileSourceArtwork stock)
     {
-        HashSet<ushort> shown = WorkRobotAnimationsConstants.Spritemaps(Enum.GetValues<WorkRobotProgram>()).ToHashSet();
+        HashSet<ushort> shown = WorkRobotAnimationsConstants.Spritemaps(Enum.GetValues<WorkRobotSegment>()).ToHashSet();
         foreach (ushort pointer in shown)
         {
             AssertTrue((stock.Spritemaps ?? throw new InvalidOperationException("Verification requires stock.Spritemaps.")).TryGetDisplay(
@@ -25,7 +26,7 @@ internal static class WorkRobotVisualsVerification
             var nativeOam = new OamBuffer();
             var installedOam = new OamBuffer();
             DrawImportedEnemySpritemap(rom, nativeOam, new NativeEnemySpritemapDraw { Bank = WorkRobotVisualDefinitions.Bank, Pointer = pointer, Origin = new(128, 128), PaletteBits = 0, BaseTileIndex = 0 });
-            installedOam.AddEnemySpritemap(installedParts, new Position16<OamPixels>(128, 128), 0, 0);
+            installedOam.AddEnemySpritemap(installedParts, new Position16<ScreenPixels>(128, 128), 0, 0);
             AssertTrue(nativeOam.ImageEquals(installedOam) &&
                        nativeOam.NextByteOffset == installedOam.NextByteOffset,
                 $"Work Robot pose $A8:{pointer:X4} installed OAM matches cartridge");

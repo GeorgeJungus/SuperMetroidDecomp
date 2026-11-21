@@ -1,26 +1,26 @@
 namespace SuperMetroid.Core.Enemies.Yard;
 
 /// <summary>
-/// Yard behavior word at <c>$7E:7810,X</c> (<c>Yard.behavior</c>). Bank <c>$A3</c> stores
-/// only these six values and compares them for look-at, solidity, touch and airborne decisions.
+/// What a Yard is doing. Its look-at, solidity, touch and airborne decisions each read what the behaviour's definition
+/// states (<see cref="YardBehaviorDefinitions.Behaviors"/>).
 /// </summary>
-public enum YardBehavior : ushort
+public enum YardBehavior
 {
-    /// <summary>Zero: normal crawling (<c>$A3:CE1C</c>, <c>$A3:D2D0</c>, <c>$A3:D41C</c>).</summary>
-    NormalCrawling = 0,
+    /// <summary>Crawling along its surface at its normal pace.</summary>
+    NormalCrawling,
 
-    /// <summary>One: aggressive crawling after a dropped Yard lands (<c>$A3:D2BA</c>).</summary>
-    AggressiveCrawling = 1,
+    /// <summary>Crawling aggressively after a dropped Yard lands.</summary>
+    AggressiveCrawling,
 
-    /// <summary>Two: hiding in its shell (<c>$A3:CF04</c>).</summary>
-    Hiding = 2,
+    /// <summary>Hiding in its shell.</summary>
+    Hiding,
 
-    /// <summary>Three: dropped and falling (<c>$A3:D171</c>).</summary>
-    Dropped = 3,
+    /// <summary>Dropped from its surface and falling.</summary>
+    Dropped,
 
-    /// <summary>Four: kicked by Samus (<c>$A3:D4A2</c>).</summary>
-    Kicked = 4,
+    /// <summary>Kicked by Samus.</summary>
+    Kicked,
 
-    /// <summary>Five: launched by a beam (<c>$A3:D55B</c>).</summary>
-    BeamLaunched = 5,
+    /// <summary>Launched by a beam.</summary>
+    BeamLaunched,
 }

@@ -1,4 +1,4 @@
-﻿using SuperMetroid.Core.Samus;
+using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Grapple;
 using SuperMetroid.Core.Progression;
 
@@ -9,8 +9,11 @@ internal sealed class MotherBrainRainbowAttackPhases
 {
     /// <summary>Owns the forced Samus movement during beam capture and the later drain sequence.</summary>
     private readonly MotherBrainRainbowBeamSamusMovement _movement ;
-    /// <summary>The state every late-fight phase reads and writes: the body function and its timer, the neck and head programs, the brain's flags and the earthquake, with the walking and posture requests they share.</summary>
+    /// <summary>The late fight's own state, with the walking and standing every late-fight phase shares.</summary>
     private readonly MotherBrainLateFightState _state;
+
+    /// <summary>The encounter the late fight runs, the one owner of the state these phases read and write.</summary>
+    private MotherBrainEnemyState Encounter => _state.Encounter;
 
     /// <summary>Builds the component from the collaborators it uses.</summary>
     internal MotherBrainRainbowAttackPhases(MotherBrainRainbowBeamSamusMovement movement, MotherBrainLateFightState state)
@@ -19,103 +22,106 @@ internal sealed class MotherBrainRainbowAttackPhases
         _state = state;
     }
 
-    /// <summary>Rainbow-beam angular width in 8.8 table units, initialized and floored at <c>$0200</c> and capped at <c>$0C00</c>.</summary>
-    public int AngularWidth { get; internal set; }
-
-    /// <summary>Native signed SFX queue countdown. Six produces seven queue attempts.</summary>
-    public NativeCountdown SoundQueueCount { get; internal set; }
-
-    /// <summary>Rainbow-beam explosion timer at Mother Brain body extra word <c>$0FA8</c>.</summary>
-    public NativeCountdown ExplosionTimer { get; private set; }
-
-    /// <summary>Index of the offset pair the latest beam explosion used, cycling through the eight pairs.</summary>
-    public int ExplosionIndex { get; private set; }
-
-    /// <summary>Host-readable equivalent of the spawned rainbow-beam HDMA object's enable.</summary>
-    public bool HdmaActive { get; internal set; }
-
-    /// <summary>Samus projectile cooldown written at beam shutdown.</summary>
-    public NativeCountdown SamusProjectileCooldownTimer { get; private set; }
+    /// <summary>
+    /// Rainbow-beam angular width: its narrowest when the beam starts, widening a step at a time up to its widest and
+    /// narrowing back to its narrowest as it shuts down.
+    /// </summary>
+    public RotationAngle AngularWidth { get; private set; }
 
     /// <summary>
-    /// Starts at `$A9:B983`, immediately after the power-bomb gate and charge countdown.
+    /// The beam's sound attempts (#2253): each continuing beam step makes one and counts it, until none are left.
     /// </summary>
-    public void StartActiveBeam(SamusState samus)
+    public UpdateCountdown SoundAttempts { get; private set; } = UpdateCountdown.Ended();
+
+    /// <summary>Rainbow-beam explosion timer.</summary>
+    public BossCountdown ExplosionTimer { get; } = new();
+
+    /// <summary>
+    /// The next beam explosion's offset among <see cref="MotherBrainBeamDefinitions.ExplosionOffsets"/>, cycling
+    /// through them in order.
+    /// </summary>
+    public ListStep<Offset16<RoomPixels>> NextExplosion { get; private set; } = FirstExplosion;
+
+    /// <summary>The beam's first explosion offset, which every beam bursts first.</summary>
+    private static ListStep<Offset16<RoomPixels>> FirstExplosion =>
+        ListStep<Offset16<RoomPixels>>.FirstOf(MotherBrainBeamDefinitions.ExplosionOffsets);
+
+    /// <summary>
+    /// Whether the rainbow attack has started its beam and not yet ended it (#2560): the beam takes hold as the push toward
+    /// the wall begins and ends as Samus is let fall, so it holds from that push through the beam's finish and in no other
+    /// phase or stage.
+    /// </summary>
+    public bool BeamActive => Encounter.Stage == MotherBrainBodyStage.RainbowBeam && Encounter.RainbowPhase is
+        MotherBrainRainbowPhase.MoveSamusTowardWall or MotherBrainRainbowPhase.PinSamusToWall or
+        MotherBrainRainbowPhase.StartDrainingSamus or MotherBrainRainbowPhase.DrainingSamus or MotherBrainRainbowPhase.FinishFiring;
+
+    /// <summary>
+    /// Starts the beam proper once its charge has run out with no Power Bomb going off: the beam takes hold of Samus.
+    /// </summary>
+    private void StartActiveBeam(SamusState samus)
     {
         Ensure.NotNull(samus);
 
-        _state.SetHeadProgram(MotherBrainHeadProgram.FiringRainbowBeam);
-        AngularWidth = 512;
-        ExplosionIndex = 0;
-        ExplosionTimer = NativeCountdown.Start(0);
-        SoundQueueCount = NativeCountdown.Start(6);
+        _state.SetHeadAnimation(MotherBrainHeadSegment.FiringRainbowBeam);
+        AngularWidth = MotherBrainBeamDefinitions.RainbowNarrowestWidth;
+        NextExplosion = FirstExplosion;
+        ExplosionTimer.LastFor(1);
+        SoundAttempts = UpdateCountdown.Lasting(MotherBrainBeamDefinitions.SoundAttempts);
         _state.RainbowBeamSoundPlaying = false;
-        HdmaActive = true;
-        _state.EarthquakeType = 0;
-        _state.EarthquakeTimer = NativeCountdown.Start(0);
-        SamusProjectileCooldownTimer = NativeCountdown.Start(0);
-        _state.NeckAngleDelta = 64;
-        _state.NeckMovementEnabled = true;
-        _state.LowerNeckMovementIndex = MotherBrainNeckMovement.BobDown;
-        _state.UpperNeckMovementIndex = MotherBrainNeckMovement.BobUp;
+        Encounter.NeckTurnPerUpdate = MotherBrainNeckTurnDefinitions.Slow;
+        Encounter.NeckMovementEnabled = true;
+        Encounter.LowerNeckMovement = MotherBrainNeckMovement.BobDown;
+        Encounter.UpperNeckMovement = MotherBrainNeckMovement.BobUp;
 
-        // `$A9:B9C5-$B9D3` selects command five at 700 energy or above and command `$18`
-        // below it. CPY/BPL is a signed 16-bit branch, retained by NativeAtLeast.
-        if (samus.Health >= 700)
+        // The rainbow's drain setup leaves Samus able to stand at its standing energy or above and unable to stand
+        // below it.
+        if (samus.Health >= MotherBrainLateFightDefinitions.SamusStandsInBeamHealth)
             samus.Drained.SetupForRainbowBeamAbleToStand(samus);
         else
             samus.Drained.SetupForRainbowBeamUnableToStand(samus);
 
-        _state.Phase = MotherBrainBodyFunction.SecondPhaseRainbowMoveSamusTowardWall;
+        Encounter.RainbowPhase = MotherBrainRainbowPhase.MoveSamusTowardWall;
     }
 
-    /// <summary>Resets the phase-two head list and starts the 256-count neck extension before beam charging.</summary>
+    /// <summary>Resets the phase-two head animation and starts the neck extension before beam charging.</summary>
     internal void BeginExtendingNeckForAttack()
     {
-        // `$A9:B8EB-$B916` resets the neutral phase-two head program and selects the
-        // ordinary 2/4 neck geometry before beginning its first 256-count wait.
-        _state.SetHeadProgram(MotherBrainHeadProgram.NeutralPhase2);
-        _state.NeckAngleDelta = 64;
-        _state.NeckMovementEnabled = true;
-        _state.LowerNeckMovementIndex = MotherBrainNeckMovement.BobDown;
-        _state.UpperNeckMovementIndex = MotherBrainNeckMovement.BobUp;
-        _state.Phase = MotherBrainBodyFunction.SecondPhaseRainbowStartCharging;
-        _state.FunctionTimer = NativeCountdown.Start(256);
+        // The rainbow's setup shows the neutral head and bobs the neck slowly before its neck extends.
+        _state.SetHeadAnimation(MotherBrainHeadSegment.NeutralPhase2);
+        Encounter.NeckTurnPerUpdate = MotherBrainNeckTurnDefinitions.Slow;
+        Encounter.NeckMovementEnabled = true;
+        Encounter.LowerNeckMovement = MotherBrainNeckMovement.BobDown;
+        Encounter.UpperNeckMovement = MotherBrainNeckMovement.BobUp;
+        Encounter.RainbowPhase = MotherBrainRainbowPhase.StartCharging;
+        Encounter.PhaseTimer.LastFor(MotherBrainLateFightDefinitions.NeckExtendUpdates);
     }
 
-    /// <summary>Requests the slow forward body animation until its target is reached.</summary>
-    internal MotherBrainWalkResult RequestWalkForwardReallySlow(int targetX) =>
-        _state.MakeBodyWalkForwards(targetX, MotherBrainBodyProgram.WalkForwardReallySlow);
-
-    /// <summary>Widens the beam by $180 up to $C00 and refreshes its angle toward Samus.</summary>
+    /// <summary>Widens the beam by its width step up to its widest and refreshes its angle toward Samus.</summary>
     private void IncreaseWidthAndAim(SamusState samus)
     {
-        AngularWidth = Math.Min(AngularWidth + 384, 3072);
+        RotationAngle widened = AngularWidth + MotherBrainBeamDefinitions.RainbowWidthStep;
+        AngularWidth = widened > MotherBrainBeamDefinitions.RainbowWidestWidth ? MotherBrainBeamDefinitions.RainbowWidestWidth : widened;
         AimBeamAtSamus(samus);
     }
 
     /// <summary>
-    /// Advances the held beam's sound countdown, alternating palette request, aim, width,
-    /// and explosion timer in the same call after the charge phase completes.
+    /// Advances the held beam's sound countdown, its colours, aim, width and explosion timer in one update once its
+    /// charge has completed.
     /// </summary>
     private void RunContinuingBeamEffects(
         SamusState samus,
-        int enemyFrameCounter,
         MotherBrainRainbowBeamGrowth growth,
         MotherBrainRainbowBeamStepRequests requests)
     {
-        // `$A9:BB2E` checks the signed counter before DEC. Starting at six therefore queues
-        // on values 6,5,4,3,2,1,0 and leaves `$FFFF` to suppress all later calls.
-        if (!SoundQueueCount.IsNegative)
+        if (SoundAttempts.IsRunning)
         {
-            SoundQueueCount = SoundQueueCount.Decrement().Remaining;
+            SoundAttempts.Count();
             _state.RainbowBeamSoundPlaying = true;
-            requests.SoundQueued = true;
+            requests.Start(MotherBrainStepEffect.RainbowBeamSound);
         }
 
-        // Palette handling runs only when enemy frame-counter bit one is set. The palette
-        // program itself remains presentation work, but its native cadence is observable.
-        requests.PaletteRequested = (enemyFrameCounter & 2) != 0;
+        // Her rainbow colours are asked to step on every update; they step only on their phase of the body's update count.
+        requests.Start(MotherBrainStepEffect.RainbowColours);
 
         if (growth == MotherBrainRainbowBeamGrowth.Widening)
             IncreaseWidthAndAim(samus);
@@ -127,50 +133,44 @@ internal sealed class MotherBrainRainbowAttackPhases
     /// <summary>Converts the angle from the offset brain origin to Samus into the rainbow beam's orientation.</summary>
     private void AimBeamAtSamus(SamusState samus)
     {
-        // `$A9:BB82` aims from brain position (+16,+4) to Samus. Bank `$A0:C0B1` consumes
-        // signed 16-bit offsets; `$A9:BBA0-$BBA8` converts its clockwise-up angle to the
-        // rainbow beam's anti-clockwise-down convention with `-$angle + $80`.
-        short deltaX = unchecked((short)(samus.Position.X.Whole - _state.BrainPosition.X - 16));
-        short deltaY = unchecked((short)(samus.Position.Y.Whole - _state.BrainPosition.Y - 4));
-        SnesAngle sourceAngle = SamusGrappleMovement.CalculateAngleFromXY(new(deltaX, deltaY));
-        _movement.RainbowBeamAngle = SnesAngle.HalfTurn.AddRaw(-sourceAngle.RawValue);
+        // The beam aims from its offset from the brain to Samus. Her bearing is measured clockwise
+        // from up; the beam's angle turns anti-clockwise from down, a half turn less the bearing.
+        RotationAngle sourceAngle = SamusGrappleMovement.CalculateAngleFromXY(
+            samus.Position.Whole - (_state.BrainPosition + MotherBrainFightDefinitions.BeamOffset));
+        _movement.RainbowBeamAngle = RotationAngle.HalfTurn - sourceAngle;
     }
 
-    /// <summary>Emits the next cyclic beam explosion offset when the eight-frame countdown underflows.</summary>
+    /// <summary>Emits the next cyclic beam explosion offset when its countdown runs out.</summary>
     private MotherBrainRainbowExplosionRequest? StepExplosionTimer()
     {
-        ExplosionTimer = ExplosionTimer.Decrement().Remaining;
-        if (!ExplosionTimer.IsNegative)
+        if (ExplosionTimer.StepKeepsRunning())
             return null;
 
-        ExplosionTimer = NativeCountdown.Start(8);
-        ExplosionIndex = (ExplosionIndex + 1) % MotherBrainRainbowBeamAttackSequence.ExplosionOffsets.Length;
-        return new MotherBrainRainbowExplosionRequest(
-            MotherBrainRainbowBeamAttackSequence.ExplosionOffsets[ExplosionIndex]);
+        ExplosionTimer.LastFor(MotherBrainLateFightDefinitions.BeamExplosionIntervalUpdates);
+        Offset16<RoomPixels> offset = NextExplosion.Entry;
+        NextExplosion = NextExplosion.NextInCycle;
+        return new MotherBrainRainbowExplosionRequest(offset);
     }
 
-    /// <summary>Drains one health with Varia or two without, clamping native underflow to zero.</summary>
+    /// <summary>Drains the beam's health with Varia or more without, clamping health below zero to zero.</summary>
     private static void DamageSamusDueToRainbowBeam(SamusState samus)
     {
-        // `$A9:C57D` loads `$FFFE` in both branches. The meaningful Varia distinction is
-        // carry left by LSR EquippedItems: bit zero adds one back, producing -1 with Varia
-        // and -2 without it. CMP #1/BPL then clamps wrapped/below-one health to zero.
-        int damage = samus.EquippedItems.HasAny(SamusEquipmentFlags.VariaSuit) ? 1 : 2;
+        // The beam takes less energy with Varia than without; energy that would fall below one becomes zero.
+        int damage = samus.EquippedItems.HasAny(SamusEquipmentFlags.VariaSuit) ? MotherBrainLateFightDefinitions.BeamDrainWithVaria : MotherBrainLateFightDefinitions.BeamDrainWithoutVaria;
         int candidate = samus.Health - damage;
         samus.Health = candidate >= 1 ? candidate : 0;
     }
 
     /// <summary>
-    /// Drains missiles and supers every fourth enemy pass and power bombs every pass while
+    /// Drains missiles and supers at their drain cadence and power bombs every pass while
     /// the rainbow beam holds Samus.
     /// </summary>
     private static void DecrementAmmoDueToRainbowBeam(
         SamusState samus,
-        int mainEnemyExecutionCounter)
+        int enemyPassCount)
     {
-        // Missiles and supers are visited only every fourth main-enemy pass. Power bombs
-        // are visited every call, matching the branch layout rather than sharing the gate.
-        if ((mainEnemyExecutionCounter & 3) == 0)
+        // Missiles and Super Missiles drain at their cadence, Power Bombs on every update.
+        if (MotherBrainCadenceDefinitions.RainbowMissileDrain.IsDue(enemyPassCount))
         {
             samus.Missiles = DecrementOneAmmoType(samus, samus.Missiles, selectedItem: HudItem.Missile);
             samus.SuperMissiles = DecrementOneAmmoType(samus, samus.SuperMissiles, selectedItem: HudItem.SuperMissile);
@@ -192,111 +192,101 @@ internal sealed class MotherBrainRainbowAttackPhases
         if (decremented >= 1)
             return decremented;
 
-        // The 65816 briefly reloads A with SelectedHUDItem for the comparison, but both the
-        // matching and nonmatching branches converge at a label whose first instruction is
-        // `LDA #$0000`. Therefore the depleted count is always zero; only the selected-item
-        // store itself is conditional. Spell that convergence out to avoid the tempting but
-        // incorrect interpretation that the HUD item number leaks into the ammo count.
+        // An emptied count is zero whichever item is selected; only the selection changes, and only when the emptied
+        // weapon was selected.
         if (samus.SelectedHudItem == selectedItem)
             samus.SelectedHudItem = HudItem.Beam;
 
-        samus.AutoCancelHudItemIndex = HudItem.Beam;
+        samus.AutoCancelledItem = null;
         return 0;
     }
 
     /// <summary>
-    /// Runs the second phase rainbow extend neck body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Sets the rainbow attack up: her neutral head and a slow bob of her neck, whose extension starts on the next
+    /// update. True when her next phase runs on in this same update.
     /// </summary>
-    internal bool RunSecondPhaseRainbowExtendNeck()
+    internal bool SetUpBeamAttack()
     {
-        // `$A9:BB13` only installs `$B8EB`; the setup executes on the next enemy
-        // AI call and deliberately does not fall through into its 256 timer.
+        // The rainbow's restart only sets the attack up; its neck's extension starts on the next update.
         BeginExtendingNeckForAttack();
         return false;
     }
 
     /// <summary>
-    /// Runs the second phase rainbow start charging body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Waits out her neck's extension, then shows her head charging the beam. True when her next phase runs on in this
+    /// same update.
     /// </summary>
-    internal bool RunSecondPhaseRainbowStartCharging()
+    internal bool ChargeOnceNeckExtends()
     {
-        _state.FunctionTimer = _state.FunctionTimer.Decrement().Remaining;
-        if (_state.FunctionTimer.IsNegative)
+        if (Encounter.PhaseTimer.StepRunsOut())
         {
-            _state.SetHeadProgram(MotherBrainHeadProgram.ChargingRainbowBeam);
-            _state.Phase = MotherBrainBodyFunction.SecondPhaseRainbowRetractNeck;
+            _state.SetHeadAnimation(MotherBrainHeadSegment.ChargingRainbowBeam);
+            Encounter.RainbowPhase = MotherBrainRainbowPhase.RetractNeck;
             return true;
         }
         return false;
     }
 
     /// <summary>
-    /// Runs the second phase rainbow retract neck body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Walks her back really slowly to the back of the room, then pulls her head in and starts the charge's wait. True
+    /// when her next phase runs on in this same update.
     /// </summary>
-    internal bool RunSecondPhaseRainbowRetractNeck(MotherBrainRainbowBeamStepRequests requests)
+    internal bool BackAwayToCharge()
     {
-        MotherBrainWalkResult retract = _state.RequestWalkBackwardReallySlow(targetX: 40);
-        requests.BodyWalkRequested = retract.Requested;
-        if (retract.ReachedTarget)
+        if (_state.RequestWalkBackward(MotherBrainFightDefinitions.BackOfRoomX, MotherBrainWalkSpeed.ReallySlow))
         {
             _state.RetractHead();
-            _state.Phase = MotherBrainBodyFunction.SecondPhaseRainbowWaitForCharge;
-            _state.FunctionTimer = NativeCountdown.Start(256);
+            Encounter.RainbowPhase = MotherBrainRainbowPhase.WaitForCharge;
+            Encounter.PhaseTimer.LastFor(MotherBrainLateFightDefinitions.ChargeWaitUpdates);
             return true;
         }
         return false;
     }
 
     /// <summary>
-    /// Runs the second phase rainbow wait for charge body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Waits out the beam's charge, then plays its charge sound. True when her next phase runs on in this same update.
     /// </summary>
-    internal bool RunSecondPhaseRainbowWaitForCharge(MotherBrainRainbowBeamStepRequests requests)
+    internal bool WaitForCharge(MotherBrainRainbowBeamStepRequests requests)
     {
-        _state.FunctionTimer = _state.FunctionTimer.Decrement().Remaining;
-        if (_state.FunctionTimer.IsNegative)
+        if (Encounter.PhaseTimer.StepRunsOut())
         {
-            requests.ChargeSoundQueued = true; // Sound library two, effect `$71`.
-            _state.Phase = MotherBrainBodyFunction.SecondPhaseRainbowExtendNeckDown;
+            requests.Start(MotherBrainStepEffect.ChargeSound); // The rainbow beam's charge sound.
+            Encounter.RainbowPhase = MotherBrainRainbowPhase.ExtendNeckDown;
             return true;
         }
         return false;
     }
 
     /// <summary>
-    /// Runs the second phase rainbow extend neck down body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Holds Samus's shots off, lowers her neck quickly and starts the wait before the beam takes hold. True when her
+    /// next phase runs on in this same update.
     /// </summary>
-    internal bool RunSecondPhaseRainbowExtendNeckDown()
+    internal bool LowerNeckToFire(MotherBrainRainbowBeamStepRequests requests)
     {
-        SamusProjectileCooldownTimer = NativeCountdown.Start(8);
-        _state.LowerNeckMovementIndex = MotherBrainNeckMovement.Lower;
-        _state.UpperNeckMovementIndex = MotherBrainNeckMovement.Lower;
-        _state.NeckAngleDelta = 1280; // NTSC value of regional `$0500/$0700`.
-        _state.Phase = MotherBrainBodyFunction.SecondPhaseRainbowStartFiring;
-        _state.FunctionTimer = NativeCountdown.Start(16); // NTSC value of regional `$0010/$000C`.
+        // Lowering the neck holds Samus's shots off before anything else; she is still free to fire.
+        requests.SamusProjectileCooldown = MotherBrainBeamDefinitions.NeckLoweredSamusCooldown;
+        Encounter.LowerNeckMovement = MotherBrainNeckMovement.Lower;
+        Encounter.UpperNeckMovement = MotherBrainNeckMovement.Lower;
+        Encounter.NeckTurnPerUpdate = MotherBrainNeckTurnDefinitions.Fast;
+        Encounter.RainbowPhase = MotherBrainRainbowPhase.StartFiring;
+        Encounter.PhaseTimer.LastFor(MotherBrainLateFightDefinitions.NeckLoweringUpdates);
         return true;
     }
 
     /// <summary>
-    /// Runs the second phase rainbow start firing body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Widens and aims the beam until its wait runs out with no Power Bomb going off, then the beam takes hold of
+    /// Samus. True when her next phase runs on in this same update.
     /// </summary>
-    internal bool RunSecondPhaseRainbowStartFiring(SamusState samus, RainbowBeamAttackFrame frame)
+    internal bool WidenBeamUntilItTakesHold(SamusState samus, RainbowBeamAttackFrame frame, MotherBrainRainbowBeamStepRequests requests)
     {
-        // `$A9:B975` widens/aims even while an active power bomb freezes the timer.
+        // The beam widens and aims even while a Power Bomb going off holds its timer.
         IncreaseWidthAndAim(samus);
         if (!frame.PowerBombActive)
         {
-            _state.FunctionTimer = _state.FunctionTimer.Decrement().Remaining;
-            if (_state.FunctionTimer.IsNegative)
+            if (Encounter.PhaseTimer.StepRunsOut())
             {
-                // The cartridge redundantly rereads the power-bomb flag here. The
-                // parameter is one stable WRAM sample for this translated AI call.
-                SamusProjectileCooldownTimer = NativeCountdown.Start(0);
+                // The beam clears Samus's cooldown before it captures her.
+                requests.SamusProjectileCooldown = MotherBrainBeamDefinitions.BeamStartedSamusCooldown;
                 StartActiveBeam(samus);
             }
         }
@@ -304,177 +294,186 @@ internal sealed class MotherBrainRainbowAttackPhases
     }
 
     /// <summary>
-    /// Runs the second phase rainbow move samus toward wall body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Pushes the held Samus toward the wall behind her until she reaches it. True when her next phase runs on in this
+    /// same update.
     /// </summary>
-    internal bool RunSecondPhaseRainbowMoveSamusTowardWall(SamusState samus, RainbowBeamAttackFrame frame, MotherBrainRainbowBeamStepRequests requests)
+    internal bool PushSamusToWall(SamusState samus, MotherBrainRainbowBeamStepRequests requests)
     {
         RunContinuingBeamEffects(
             samus,
-            frame.EnemyFrameCounter,
             growth: MotherBrainRainbowBeamGrowth.Widening,
             requests);
         requests.Movement = _movement.MoveTowardWall(samus);
         if (requests.Movement.Value.ReachedVerticalBoundary)
         {
-            _state.Phase = MotherBrainBodyFunction.SecondPhaseRainbowOneFrameDelay;
-            _state.FunctionTimer = NativeCountdown.Start(0);
+            Encounter.RainbowPhase = MotherBrainRainbowPhase.PinSamusToWall;
+            Encounter.PhaseTimer.LastFor(1);
         }
         return false;
     }
 
     /// <summary>
-    /// Runs the second phase rainbow one frame delay body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Pushes Samus for one more update, then shakes the room as the beam pins her to the wall. True when her next
+    /// phase runs on in this same update.
     /// </summary>
-    internal bool RunSecondPhaseRainbowOneFrameDelay(SamusState samus, RainbowBeamAttackFrame frame, MotherBrainRainbowBeamStepRequests requests)
+    internal bool PinSamusToWall(SamusState samus, MotherBrainRainbowBeamStepRequests requests)
     {
         RunContinuingBeamEffects(
             samus,
-            frame.EnemyFrameCounter,
             growth: MotherBrainRainbowBeamGrowth.Widening,
             requests);
         requests.Movement = _movement.MoveTowardWall(samus);
 
-        // `$A9:BA0F` decrements zero to `$FFFF`; BPL fails on this very call.
-        _state.FunctionTimer = _state.FunctionTimer.Decrement().Remaining;
-        if (_state.FunctionTimer.IsNegative)
+        // The one-update delay runs out on this very update.
+        if (Encounter.PhaseTimer.StepRunsOut())
         {
-            _state.EarthquakeType = 8;
-            _state.EarthquakeTimer = NativeCountdown.Start(8);
-            _state.Phase = MotherBrainBodyFunction.SecondPhaseRainbowStartDrainingSamus;
+            requests.StartEarthquake(MotherBrainDeathDefinitions.RainbowBeamEarthquake, MotherBrainLateFightDefinitions.BeamPinShakeUpdates);
+            Encounter.RainbowPhase = MotherBrainRainbowPhase.StartDrainingSamus;
         }
         return false;
     }
 
     /// <summary>
-    /// Runs the second phase rainbow start draining samus body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Starts the drain's wait and its earthquake; the drain itself begins in this same update. True when her next
+    /// phase runs on in this same update.
     /// </summary>
-    internal bool RunSecondPhaseRainbowStartDrainingSamus()
+    internal bool StartDrainingSamus(MotherBrainRainbowBeamStepRequests requests)
     {
-        // `$A9:BA27` installs draining, seeds both timers with `$012B`, and falls
-        // through into the draining function in the same enemy-processing call.
-        _state.Phase = MotherBrainBodyFunction.SecondPhaseRainbowDrainingSamus;
-        _state.FunctionTimer = NativeCountdown.Start(299);
-        _state.EarthquakeTimer = NativeCountdown.Start(299);
-        _state.EarthquakeType = 8;
+        // The drain starts with the earthquake, which ends on the drain's last update but one, and drains in this same update.
+        Encounter.RainbowPhase = MotherBrainRainbowPhase.DrainingSamus;
+        Encounter.PhaseTimer.LastFor(MotherBrainLateFightDefinitions.DrainUpdates);
+        requests.StartEarthquake(MotherBrainDeathDefinitions.RainbowBeamEarthquake, MotherBrainLateFightDefinitions.DrainShakeUpdates);
         return true;
     }
 
     /// <summary>
-    /// Runs the second phase rainbow draining samus body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Drains Samus's energy and ammunition and holds her against the middle of the wall until the drain's wait runs
+    /// out. True when her next phase runs on in this same update.
     /// </summary>
-    internal bool RunSecondPhaseRainbowDrainingSamus(SamusState samus, RainbowBeamAttackFrame frame, MotherBrainRainbowBeamStepRequests requests)
+    internal bool DrainSamus(SamusState samus, RainbowBeamAttackFrame frame, MotherBrainRainbowBeamStepRequests requests)
     {
         RunContinuingBeamEffects(
             samus,
-            frame.EnemyFrameCounter,
             growth: MotherBrainRainbowBeamGrowth.Widening,
             requests);
         DamageSamusDueToRainbowBeam(samus);
-        DecrementAmmoDueToRainbowBeam(samus, frame.MainEnemyExecutionCounter);
+        DecrementAmmoDueToRainbowBeam(samus, frame.EnemyPassCount);
         requests.Movement = MotherBrainRainbowBeamSamusMovement.MoveTowardMiddleOfWall(samus);
 
-        _state.FunctionTimer = _state.FunctionTimer.Decrement().Remaining;
-        if (_state.FunctionTimer.IsNegative)
-            _state.Phase = MotherBrainBodyFunction.SecondPhaseRainbowFinishFiring;
+        if (Encounter.PhaseTimer.StepRunsOut())
+            Encounter.RainbowPhase = MotherBrainRainbowPhase.FinishFiring;
         return false;
     }
 
     /// <summary>
-    /// Runs the second phase rainbow finish firing body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Narrows the beam until it passes its narrowest, then ends it, stops the earthquake and gives Samus back her
+    /// control. True when her next phase runs on in this same update.
     /// </summary>
-    internal bool RunSecondPhaseRainbowFinishFiring(SamusState samus, RainbowBeamAttackFrame frame, MotherBrainRainbowBeamStepRequests requests)
+    internal bool NarrowBeamAndReleaseSamus(SamusState samus, MotherBrainRainbowBeamStepRequests requests)
     {
         RunContinuingBeamEffects(
             samus,
-            frame.EnemyFrameCounter,
             growth: MotherBrainRainbowBeamGrowth.FullWidth,
             requests);
 
-        // `$A9:BA6A-$BA7E` narrows first, then compares the signed result with
-        // `$0200`. Width is pinned only after it crosses below that floor.
-        AngularWidth -= 384;
-        if (AngularWidth < 512)
+        // The finish narrows first, then compares the result with the narrowest width. Width is pinned only after it
+        // crosses below that floor; it never narrows below half a step, so it never passes zero.
+        AngularWidth -= MotherBrainBeamDefinitions.RainbowWidthStep;
+        if (AngularWidth < MotherBrainBeamDefinitions.RainbowNarrowestWidth)
         {
-            AngularWidth = 512;
+            AngularWidth = MotherBrainBeamDefinitions.RainbowNarrowestWidth;
             _movement.BeginFallingAfterRainbowBeam();
-            HdmaActive = false;
-            _state.EarthquakeTimer = NativeCountdown.Start(0);
+            requests.Start(MotherBrainStepEffect.BeamEnded);
+            requests.StopEarthquake();
             _state.RainbowBeamSoundPlaying = false;
-            samus.Control.Unlock(); // Samus command one at `$90:F117`.
-            SamusProjectileCooldownTimer = NativeCountdown.Start(8);
-            _state.Phase = MotherBrainBodyFunction.SecondPhaseRainbowLetSamusFall;
+            samus.Control.Unlock(); // Restores Samus's control.
+            // Released, Samus waits out the beam's cooldown before her next shot.
+            requests.SamusProjectileCooldown = MotherBrainBeamDefinitions.BeamEndedSamusCooldown;
+            Encounter.RainbowPhase = MotherBrainRainbowPhase.LetSamusFall;
         }
         return false;
     }
 
     /// <summary>
-    /// Runs the second phase rainbow let samus fall body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Lets the released Samus fall; the wait for her landing moves her in this same update. True when her next phase
+    /// runs on in this same update.
     /// </summary>
-    internal bool RunSecondPhaseRainbowLetSamusFall(SamusState samus)
+    internal bool LetSamusFall(SamusState samus)
     {
-        // Controller zero changes the pose/radius, then `$A9:BACB` installs the wait
-        // function and falls straight through to its first custom movement call.
+        // Samus is let fall, and the wait for her landing moves her in this same update.
         samus.Drained.LetFall(samus);
-        _state.Phase = MotherBrainBodyFunction.SecondPhaseRainbowWaitForSamusToLand;
+        Encounter.RainbowPhase = MotherBrainRainbowPhase.WaitForSamusToLand;
         return true;
     }
 
     /// <summary>
-    /// Runs the second phase rainbow wait for samus to land body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Moves the falling Samus until she lands. True when her next phase runs on in this same update.
     /// </summary>
-    internal bool RunSecondPhaseRainbowWaitForSamusToLand(SamusState samus, MotherBrainRainbowBeamStepRequests requests)
+    internal bool WaitForSamusToLand(SamusState samus, MotherBrainRainbowBeamStepRequests requests)
     {
         requests.Movement = _movement.StepFallingAfterRainbowBeam(samus);
         if (requests.Movement.Value.ReachedVerticalBoundary)
-            _state.Phase = MotherBrainBodyFunction.SecondPhaseRainbowLowerHead;
+            Encounter.RainbowPhase = MotherBrainRainbowPhase.LowerHead;
         return false;
     }
 
     /// <summary>
-    /// Runs the second phase rainbow lower head body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// Starts the pause before she decides what comes next. True when her next phase runs on in this same update.
     /// </summary>
-    internal bool RunSecondPhaseRainbowLowerHead()
+    internal bool StartPauseBeforeDeciding()
     {
-        // Neck words are presentation/actor-animation state. This phase's movement-
-        // relevant effect is the exact function/timer handoff to `$A9:BB06`.
-        _state.Phase = MotherBrainBodyFunction.SecondPhaseRainbowDecideNextAction;
-        _state.FunctionTimer = NativeCountdown.Start(128);
+        // Lowering the head waits before Mother Brain decides what comes next.
+        Encounter.RainbowPhase = MotherBrainRainbowPhase.DecideNextAction;
+        Encounter.PhaseTimer.LastFor(MotherBrainLateFightDefinitions.LowerHeadUpdates);
         return false;
     }
 
     /// <summary>
-    /// Runs the second phase rainbow decide next action body function. True when it installs the next body function and the cartridge runs
-    /// on into it within the same call.
+    /// When the pause runs out, fires the beam again while Samus keeps enough energy, and otherwise steps forward and
+    /// begins finishing her off. True when her next phase runs on in this same update.
     /// </summary>
-    internal bool RunSecondPhaseRainbowDecideNextAction(SamusState samus, MotherBrainRainbowBeamStepRequests requests)
+    internal bool FireAgainOrFinishSamusOff(SamusState samus)
     {
-        _state.FunctionTimer = _state.FunctionTimer.Decrement().Remaining;
-        if (_state.FunctionTimer.IsNegative)
+        if (Encounter.PhaseTimer.StepRunsOut())
         {
-            if (samus.Health >= 400)
+            if (samus.Health >= MotherBrainLateFightDefinitions.FinishOffSamusHealth)
             {
-                _state.Phase = MotherBrainBodyFunction.SecondPhaseRainbowExtendNeck;
+                Encounter.RainbowPhase = MotherBrainRainbowPhase.ExtendNeck;
             }
             else
             {
-                // `$A9:BB1A-$BB24` performs this call before installing the later
-                // finish-off function. It starts one complete really-slow forward
-                // body animation when Mother Brain is standing and left of `$80`.
-                requests.BodyWalkRequested = RequestWalkForwardReallySlow(
-                    unchecked((ushort)(_state.Body.Position.X + 16))).Requested;
-                _state.BabyMetroidTileTransferIndex = 0;
+                // Before the finish-off begins, Mother Brain starts one really slow step forward when she is standing
+                // and short of the arena's front limit.
+                _state.RequestWalkForward(
+                    _state.BodyPosition.X + MotherBrainLateFightDefinitions.FinishOffStepX, MotherBrainWalkSpeed.ReallySlow);
                 _state.BabyMetroidSpawned = false;
-                _state.Phase = MotherBrainBodyFunction.SecondPhaseFinishSamusOff;
+                Encounter.FinishOffPhase = MotherBrainFinishOffPhase.AttackUntilSamusIsLow;
             }
         }
         return false;
     }
+
+    /// <summary>
+    /// Runs the body's current <see cref="MotherBrainRainbowPhase"/> phase. True when it moves to the next body phase and the game runs on
+    /// into it in the same update.
+    /// </summary>
+    internal bool Run(SamusState samus, RainbowBeamAttackFrame frame, MotherBrainRainbowBeamStepRequests requests) => Encounter.RainbowPhase switch
+    {
+        MotherBrainRainbowPhase.ExtendNeck => SetUpBeamAttack(),
+        MotherBrainRainbowPhase.StartCharging => ChargeOnceNeckExtends(),
+        MotherBrainRainbowPhase.RetractNeck => BackAwayToCharge(),
+        MotherBrainRainbowPhase.WaitForCharge => WaitForCharge(requests),
+        MotherBrainRainbowPhase.ExtendNeckDown => LowerNeckToFire(requests),
+        MotherBrainRainbowPhase.StartFiring => WidenBeamUntilItTakesHold(samus, frame, requests),
+        MotherBrainRainbowPhase.MoveSamusTowardWall => PushSamusToWall(samus, requests),
+        MotherBrainRainbowPhase.PinSamusToWall => PinSamusToWall(samus, requests),
+        MotherBrainRainbowPhase.StartDrainingSamus => StartDrainingSamus(requests),
+        MotherBrainRainbowPhase.DrainingSamus => DrainSamus(samus, frame, requests),
+        MotherBrainRainbowPhase.FinishFiring => NarrowBeamAndReleaseSamus(samus, requests),
+        MotherBrainRainbowPhase.LetSamusFall => LetSamusFall(samus),
+        MotherBrainRainbowPhase.WaitForSamusToLand => WaitForSamusToLand(samus, requests),
+        MotherBrainRainbowPhase.LowerHead => StartPauseBeforeDeciding(),
+        MotherBrainRainbowPhase.DecideNextAction => FireAgainOrFinishSamusOff(samus),
+        _ => throw new InvalidOperationException($"Undefined {nameof(MotherBrainRainbowPhase)} {Encounter.RainbowPhase}."),
+    };
 }

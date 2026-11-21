@@ -6,18 +6,19 @@ namespace SuperMetroid.Core.Bosses.Torizo;
 internal static class BombTorizoFixtureState
 {
     /// <summary>
-    /// Binds a new Torizo state to <paramref name="torizo"/>, with the posture and low bits of the authored
-    /// <paramref name="parameter1"/> word.
+    /// Binds the Torizo of <paramref name="variant"/> in <paramref name="torizo"/> (#2558) and installs a new Torizo state as
+    /// its species state, with the posture latches of the authored <paramref name="parameter1"/> word.
     /// </summary>
     /// <returns>The bound state.</returns>
-    internal static TorizoEnemyState BindFixtureState(this BombTorizoBehavior behavior, RoomEnemySlot torizo, int parameter1, bool isGolden = false)
+    internal static TorizoEnemyState BindTorizoFixtureState(this RoomEnemyPlace torizo, int parameter1, TorizoVariant? variant = null)
     {
-        var state = new TorizoEnemyState(torizo, isGolden)
+        TorizoVariant bound = variant ?? TorizoVariant.Bomb;
+        torizo.Bind(bound == TorizoVariant.Golden ? EnemyDefinitionId.GoldenTorizo : EnemyDefinitionId.BombTorizo, torizo.KeptDefinition);
+        var state = new TorizoEnemyState(bound)
         {
-            Posture = TorizoParameterFlagCodec.PostureOf(parameter1),
-            PostureParameterLowBits = TorizoParameterFlagCodec.PostureLowBitsOf(parameter1),
+            Posture = TorizoParameterFlagWords.PostureOf(parameter1),
         };
-        behavior.Access.TorizoState = state;
+        torizo.SetSpeciesState(state);
         return state;
     }
 }

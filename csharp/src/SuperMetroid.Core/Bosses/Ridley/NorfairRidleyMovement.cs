@@ -1,94 +1,83 @@
 ﻿using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Rooms;
 
 namespace SuperMetroid.Core.Bosses.Ridley;
 
-/// <summary>How Norfair Ridley accelerates and moves toward a target, and the function timer its routines count down.</summary>
-[RoomLifetime]
-internal sealed class NorfairRidleyMovement
+/// <summary>How Norfair Ridley accelerates and moves toward a target.</summary>
+internal static class NorfairRidleyMovement
 {
-
-    /// <summary>Builds the component from the collaborators it uses.</summary>
-    internal NorfairRidleyMovement()
-    {
-    }
-
-    /// <summary>Decrements a native word timer and reports signed underflow.</summary>
-    internal static bool TickRidleyFunctionTimer(RidleyEnemyState state)
-    {
-        state.FunctionTimer = state.FunctionTimer.Decrement().Remaining;
-        return state.FunctionTimer.IsNegative;
-    }
-
-    /// <summary>Accelerates both 8.8 velocity axes toward a target using native inertia divisors.</summary>
+    /// <summary>Accelerates both axes of his velocity toward a target using inertia divisors.</summary>
     internal static void MoveNorfairRidleyToward(
-        RoomEnemySlot slot,
-        RidleyEnemyState state,
+        RoomEnemyPlace place,
+        RidleyFlightState flight,
         Position16<RoomPixels> target,
-        int divisorIndex,
-        ushort reversalBoost = 0)
+        int divisor,
+        SignedEightEight reversalBoost = default)
     {
-        ushort divisor = RidleyInertiaDefinitions.Divisor(divisorIndex);
+        divisor = RidleyInertia.Divisor(divisor);
 
-        state.Velocity = new EightEightVector<RoomPixels>(
-            new SnesSignedEightEight(AccelerateNorfairRidleyAxis(
-                state.Velocity.X.RawValue,
-                slot.Position.X.Whole, target.X,
+        Position16<RoomPixels> at = place.Position.Whole;
+        Offset16<RoomPixels> fromTarget = at - target;
+        flight.Velocity = new PixelVelocity<RoomPixels>(
+            AccelerateNorfairRidleyAxis(
+                new SeekingVelocityRun(flight.Velocity.X, at.X, target.X),
+                fromTarget.X,
                 divisor,
-                reversalBoost)),
-            new SnesSignedEightEight(AccelerateNorfairRidleyAxis(
-                state.Velocity.Y.RawValue,
-                slot.Position.Y.Whole, target.Y,
+                reversalBoost),
+            AccelerateNorfairRidleyAxis(
+                new SeekingVelocityRun(flight.Velocity.Y, at.Y, target.Y),
+                fromTarget.Y,
                 divisor,
-                reversalBoost)));
+                reversalBoost));
     }
 
-    /// <summary>Preserves ADC/SBC carry across reversal and normal acceleration steps on one axis.</summary>
-    private static ushort AccelerateNorfairRidleyAxis(
-        ushort velocityWord,
-        ushort position,
-        ushort target,
-        ushort divisor,
-        ushort reversalBoost)
+    /// <summary>
+    /// Accelerates one axis toward the target: while reversing, the reversal boost and then the reversal acceleration
+    /// each start a fresh run of steps, the second continuing into two distance steps; otherwise one distance step.
+    /// Within a run a step that crosses zero makes the next one a unit larger (<see cref="SeekingVelocityRun"/>). The
+    /// velocity stays within five pixels an update either way, which each update clamps it to.
+    /// </summary>
+    /// <param name="run">The run of steps from the axis velocity toward the target from Ridley's place on the axis.</param>
+    /// <param name="distance">Ridley's displacement from the target on the axis.</param>
+    /// <param name="divisor">The inertia divisor, at least one.</param>
+    /// <param name="reversalBoost">The extra speed a reversal subtracts or adds first, never negative.</param>
+    private static SignedEightEight AccelerateNorfairRidleyAxis(
+        SeekingVelocityRun run,
+        int distance,
+        int divisor,
+        SignedEightEight reversalBoost)
     {
-        short distance = unchecked((short)(position - target));
-        if (distance == 0) return velocityWord;
-        ushort step = (ushort)Math.Max(1, Math.Abs((int)distance) / divisor);
-        bool carry = SnesCarry.AfterCompare(position, target);
-        ushort velocity = velocityWord;
+        SignedEightEight axisVelocity = run.Velocity;
+        if (distance == 0) return axisVelocity;
+        SignedEightEight step = SeekingVelocityRun.StepFor(Math.Max(1, Math.Abs(distance) / divisor));
 
-        // $A6:D559..D5A5 and D5CF..D61B retain carry/borrow across the chained
-        // ADC/SBC instructions. Crossing zero can add one more acceleration unit;
-        // combining these operations into integer arithmetic changes the trajectory.
         if (distance > 0)
         {
-            if ((short)velocity >= 0)
+            if (!axisVelocity.IsNegative)
             {
-                carry = true;
-                Subtract(reversalBoost);
-                carry = true;
-                Subtract(RidleyInertiaDefinitions.ReversalAcceleration);
-                Subtract(step);
+                run.StartFresh();
+                run.Lower(reversalBoost);
+                run.StartFresh();
+                run.Lower(RidleyInertiaDefinitions.ReversalAcceleration);
+                run.Lower(step);
             }
-            Subtract(step);
-            if (unchecked((short)(velocity - RidleyInertiaDefinitions.MinimumVelocity)) < 0) velocity = RidleyInertiaDefinitions.MinimumVelocity;
+            run.Lower(step);
+            SignedEightEight lowered = run.Velocity;
+            return lowered < RidleyInertiaDefinitions.MinimumVelocity
+                ? RidleyInertiaDefinitions.MinimumVelocity
+                : lowered;
         }
-        else
+        if (axisVelocity.IsNegative)
         {
-            if ((short)velocity < 0)
-            {
-                carry = false;
-                Add(reversalBoost);
-                carry = false;
-                Add(RidleyInertiaDefinitions.ReversalAcceleration);
-                Add(step);
-            }
-            Add(step);
-            if (unchecked((short)(velocity - RidleyInertiaDefinitions.MaximumVelocity)) >= 0) velocity = RidleyInertiaDefinitions.MaximumVelocity;
+            run.StartFresh();
+            run.Raise(reversalBoost);
+            run.StartFresh();
+            run.Raise(RidleyInertiaDefinitions.ReversalAcceleration);
+            run.Raise(step);
         }
-        return velocity;
-
-        void Add(ushort operand) => velocity = SnesCarry.AddWithCarry(velocity, operand, ref carry);
-        void Subtract(ushort operand) => velocity = SnesCarry.SubtractWithBorrow(velocity, operand, ref carry);
+        run.Raise(step);
+        SignedEightEight raised = run.Velocity;
+        return raised >= RidleyInertiaDefinitions.MaximumVelocity
+            ? RidleyInertiaDefinitions.MaximumVelocity
+            : raised;
     }
 }

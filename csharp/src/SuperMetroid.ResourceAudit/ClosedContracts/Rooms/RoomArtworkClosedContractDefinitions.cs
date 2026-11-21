@@ -2,28 +2,19 @@ using SuperMetroid.ResourceAudit.Reports;
 
 namespace SuperMetroid.ResourceAudit.ClosedContracts.Rooms;
 
-/// <summary>Complete graphics-set source membership and the contiguous sky transfer store.</summary>
+/// <summary>Complete graphics-set source membership.</summary>
 internal static class RoomArtworkClosedContractDefinitions
 {
-    /// <summary>Common retail tileset definition source reviewed by the character, metatile, and palette contracts.</summary>
+    /// <summary>The cartridge's graphics-set numbering the palette contract's import reads the tileset table by.</summary>
     private static readonly ReviewedSource TilesetSources = new(
-        "csharp/src/SuperMetroid.Core/Rooms/LevelData/RoomTilesetDefinitions.cs");
-    /// <summary>Closed source sets for all retail tileset artwork and the seven-page room sky transfer store.</summary>
+        "csharp/src/SuperMetroid.AssetExtraction/Rooms/RoomGraphicsSetCodec.cs");
+    /// <summary>The retail tileset selection the palette contract reads the definitions through.</summary>
+    private static readonly ReviewedSource TilesetSelection = new(
+        "csharp/src/SuperMetroid.Core/Rooms/LevelData/RoomTilesets.cs");
+    /// <summary>Closed source sets for all retail tileset artwork.</summary>
     internal static readonly ClosedPresentationContract[] All =
     [
-        new("SuperMetroid.Core.Rooms.Artwork.RoomCharacterAtlasCatalog", "room-complete-tileset-character-sources", ["Get"],
-            [TilesetSources, new("csharp/src/SuperMetroid.Core/Rooms/Artwork/RoomCharacterAtlasCatalog.cs")]),
-        new("SuperMetroid.Core.Rooms.Artwork.RoomMetatileCatalog", "room-complete-tileset-metatile-sources", ["Get"],
-            [TilesetSources, new("csharp/src/SuperMetroid.Core/Rooms/Artwork/RoomMetatileCatalog.cs")]),
-        new("SuperMetroid.Core.Rooms.Artwork.RoomStaticPaletteCatalog", "room-complete-tileset-palette-sources", ["Get"],
-            [TilesetSources, new("csharp/src/SuperMetroid.Core/Rooms/Artwork/RoomStaticPaletteCatalog.cs")]),
-        new("SuperMetroid.Core.Rooms.Artwork.RoomSkyTilemapCatalog", "room-complete-seven-page-sky-transfer-store",
-            ["TryResolve", "Tilemap", "Row"],
-            [new("csharp/src/SuperMetroid.Core/Rooms/Artwork/RoomSkyTilemapCatalog.cs"),
-             new("csharp/src/SuperMetroid.Core/Rooms/Artwork/RoomSkyTilemapFormat.cs"),
-             new("csharp/src/SuperMetroid.Core/Rooms/Scrolling/SkyTilemap.cs"),
-             new("csharp/src/SuperMetroid.Core/Rooms/Scrolling/ScrollingSkyChunkDefinitions.cs"),
-             new("csharp/src/SuperMetroid.Core/Rooms/Artwork/RoomBackgroundTilemapAtlas.cs"),
-             new("csharp/src/SuperMetroid.Core/Fx/RoomFxRomData.cs")]),
+        new("SuperMetroid.AssetExtraction.Rooms.RoomStaticPalettes", "room-complete-tileset-palette-sources", ["Get"],
+            [TilesetSources, TilesetSelection, new("csharp/src/SuperMetroid.AssetExtraction/Rooms/RoomStaticPalettes.cs")]),
     ];
 }

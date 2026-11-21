@@ -1,32 +1,45 @@
-using SuperMetroid.Core.Rooms.Doors;
-
 namespace SuperMetroid.Core.Frontend;
 
 /// <summary>
-/// The hardware-timing and display policies a session runs against, fixed at construction. Production uses
-/// <see cref="Default"/>, which eliminates hardware lag and captures every gameplay frame; replay verification supplies
-/// recorded evidence instead, and simulation-only verification may retain the prior display.
+/// The compatibility services and display policy a session runs against, fixed at construction. The game uses
+/// <see cref="Default"/>, the game's own timing with every gameplay frame captured;
+/// another host may supply its own timing or keep the display it last showed.
 /// </summary>
 internal sealed record SuperMetroidGameHostServices
 {
-    /// <summary>The lag-free policies every production host uses.</summary>
-    public static SuperMetroidGameHostServices Default { get; } = new()
+    /// <summary>The game's own timing, which every production host uses.</summary>
+    public static SuperMetroidGameHostServices Default { get; } = new(
+        InstantDoorMusicLoad.Instance,
+        InstantRoomLoad.Instance,
+        ClockedSoundAcceptance<SoundEffectLibrary, SoundEffectId>.Instance,
+        CapturedGameplayFrames.Instance);
+
+    /// <summary>The services a session runs against; the game builds only <see cref="Default"/>.</summary>
+    /// <param name="doorMusicLoadFrames">Frames counted while a door's new music loads.</param>
+    /// <param name="roomLoadProgress">How far room loading has progressed when each enemy initializes.</param>
+    /// <param name="soundAcceptance">On which update each sound library accepts the sound the game requested.</param>
+    /// <param name="gameplayFrames">How each gameplay update becomes the published display.</param>
+    private SuperMetroidGameHostServices(
+        IDoorMusicLoadFrames doorMusicLoadFrames,
+        IRoomLoadProgress roomLoadProgress,
+        ISoundAcceptanceTiming<SoundEffectLibrary, SoundEffectId> soundAcceptance,
+        IGameplayFramePublication gameplayFrames)
     {
-        DoorMusicUploadNmis = LagFreeDoorMusicUploadNmis.Instance,
-        DoorLoaderProgress = LagFreeDoorLoaderProgress.Instance,
-        SoundAcknowledgements = ModeledSoundAcknowledgements.Instance,
-        GameplayFrames = CapturedGameplayFrames.Instance,
-    };
+        DoorMusicLoadFrames = doorMusicLoadFrames;
+        RoomLoadProgress = roomLoadProgress;
+        SoundAcceptance = soundAcceptance;
+        GameplayFrames = gameplayFrames;
+    }
 
-    /// <summary>Accepted NMIs taken while a door transition's music upload blocks the main loop.</summary>
-    public required IDoorMusicUploadNmiSource DoorMusicUploadNmis { get; init; }
+    /// <summary>Frames counted while a door's new music loads.</summary>
+    public IDoorMusicLoadFrames DoorMusicLoadFrames { get; }
 
-    /// <summary>How far the cartridge's door loader has progressed when enemies initialize.</summary>
-    public required IDoorLoaderProgressSource DoorLoaderProgress { get; init; }
+    /// <summary>How far room loading has progressed when each enemy initializes.</summary>
+    public IRoomLoadProgress RoomLoadProgress { get; }
 
-    /// <summary>The SPC acknowledgements each update's sound handlers read.</summary>
-    public required ISoundAcknowledgementSource SoundAcknowledgements { get; init; }
+    /// <summary>On which update each sound library accepts the sound the game requested.</summary>
+    public ISoundAcceptanceTiming<SoundEffectLibrary, SoundEffectId> SoundAcceptance { get; }
 
     /// <summary>How each gameplay update becomes the published display.</summary>
-    public required IGameplayFramePublication GameplayFrames { get; init; }
+    public IGameplayFramePublication GameplayFrames { get; }
 }

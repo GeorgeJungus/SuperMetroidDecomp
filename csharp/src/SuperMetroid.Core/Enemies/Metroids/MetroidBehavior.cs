@@ -1,534 +1,479 @@
 using SuperMetroid.Core.Input;
-using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.Metroids.Artwork;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Rooms.SpriteObjects;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Progression;
-using SuperMetroid.Core.Enemies.SpriteObjects;
+using SuperMetroid.Core.Enemies.EffectActors;
+using SuperMetroid.Core.Enemies.Drawing;
 
 namespace SuperMetroid.Core.Enemies.Metroids;
 
-/// <summary>The Metroid species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>The Metroid species owner: its per-room state, behaviour and the interactions it registers.</summary>
 [RoomLifetime]
-internal sealed class MetroidBehavior : IEnemySpecies, IEnemyEntityFactory
+internal sealed class MetroidBehavior : IEnemySpecies, IEnemySpawnFactory<MetroidSpawnSettings>
 {
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Metroid];
 
     /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new MetroidEntity(this, slot, common);
+    public EnemyOccupant Create(RoomEnemyOccupant occupant, MetroidSpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) => EnemyOccupant.Running(new MetroidEntity(this, occupant, place, common, settings));
 
-    /// <summary>Supplies room RNG for the five scattered death drops and idle cries.</summary>
+    /// <summary>Supplies room RNG for the scattered death drops and idle cries.</summary>
     private readonly EnemyRoomBinding _room;
     /// <summary>Probes terrain while the Metroid seeks or recoils.</summary>
     private readonly EnemyTerrain _terrain;
     /// <summary>Queues Metroid-specific animation, ice, and recoil sounds.</summary>
     private readonly EnemyAudioQueue _audio;
-    /// <summary>Owns the two sprite objects composited over the Metroid body.</summary>
-    private readonly RoomSpriteObjectPool _spriteObjects;
-    /// <summary>Supplies the current frame's Samus and room context to registered AI.</summary>
+    /// <summary>Owns the two effect actors composited over the Metroid body.</summary>
+    private readonly RoomEffectActors _effectActors;
+    /// <summary>The current enemy pass's clocks and flags.</summary>
     private readonly EnemyFrameContext _frameContext;
-    /// <summary>Creates native death animations and randomized item drops.</summary>
+    /// <summary>Creates death animations and randomized item drops.</summary>
     private readonly EnemyDeathsAndDrops _deathsAndDrops;
 
     /// <summary>Binds Metroid AI to the room, body layers, audio, frame context, and death owner.</summary>
-    internal MetroidBehavior(EnemyRoomBinding room, EnemyTerrain terrain, EnemyAudioQueue audio, RoomSpriteObjectPool spriteObjects, EnemyFrameContext frameContext, EnemyDeathsAndDrops deathsAndDrops)
+    internal MetroidBehavior(EnemyRoomBinding room, EnemyTerrain terrain, EnemyAudioQueue audio, RoomEffectActors effectActors, EnemyFrameContext frameContext, EnemyDeathsAndDrops deathsAndDrops)
     {
         _room = room;
         _terrain = terrain;
         _audio = audio;
-        _spriteObjects = spriteObjects;
+        _effectActors = effectActors;
         _frameContext = frameContext;
         _deathsAndDrops = deathsAndDrops;
     }
 
     /// <summary>Carries out one cue of the Metroid's animations: each pulse loop ends with a sound.</summary>
-    private MetroidProgram? ApplyMetroidCue(MetroidCue cue)
+    private void ApplyMetroidCue(MetroidCue cue)
     {
         switch (cue.Kind)
         {
             case MetroidCueKind.PlayDrainingSound:
-                // The attached loop emits library-two sound $50.
-                LastMetroidSoundEffectLibrary2 = EnemySoundEffectDefinitions.MetroidAnimationSoundEffect;
+                // The attached loop emits the Metroid's animation sound.
+                _audio.QueueEnemySound(EnemySoundEffectDefinitions.MetroidAnimationSoundEffect, priority: SoundRequestPriority.Normal);
                 break;
             case MetroidCueKind.PlayRandomCry:
-                // GenerateRandomNumber advances exactly once and the low three result bits choose one of the eight
-                // cartridge-defined idle cries.
-                LastMetroidSoundEffectLibrary2 = MetroidBehaviorDefinitions.RandomCrySoundEffect(_room.Random.Generate());
+                // One random number, drawn from the shared random sequence, chooses one of the eight idle cries.
+                _audio.QueueEnemySound(MetroidBehaviorDefinitions.Cry.Choose(_room.Random.Generate()), priority: SoundRequestPriority.Normal);
                 break;
             default:
                 throw new InvalidOperationException($"Undefined {nameof(MetroidCueKind)} {cue.Kind}.");
         }
-        return null;
     }
 
-    /// <summary>Native freeze lifetime once Ice damage exhausts the Metroid's threshold.</summary>
-    private const ushort MetroidFrozenDuration = 400;
-    /// <summary>Frames for the attached Metroid's Power Bomb escape function.</summary>
-    private const ushort MetroidEscapeDuration = 4;
-    /// <summary>Whole-pixel limit applied to each axis of Metroid homing velocity.</summary>
-    private const int MetroidMaximumVelocity = 3;
-    /// <summary>Native number of independently randomized drops after a frozen Metroid dies.</summary>
-    private const int MetroidSpecialDropCount = 5;
-
-    /// <summary>Drop publications generated after a frozen Metroid's death animation begins.</summary>
-    internal readonly List<MetroidDropRequest> MetroidDropRequests = new();
-
-    /// <summary>Most recent library-two Metroid sound requested during this enemy frame.</summary>
-    public SoundEffectId? LastMetroidSoundEffectLibrary2 { get; private set; }
-
-
-    /// <summary>Ports <c>Metroid_Init</c> at <c>$A3:EA4F</c>.</summary>
-    internal void InitializeMetroid(RoomEnemySlot slot)
+    /// <summary>Initializes the Metroid.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal MetroidEnemyState InitializeMetroid(RoomEnemyOccupant occupant, MetroidSpawnSettings metroidSpawnSettings, RoomEnemyPlace place)
     {
-        ushort graphicsIndex = unchecked((ushort)(slot.VramTilesIndex | slot.PaletteIndex));
-        RoomSpriteObjectSlot outerBodyA = _spriteObjects.SpawnRoomSpriteObject(
-            slot.Position.Whole,
-            RoomSpriteObjectKind.MetroidOuterBodyA,
-            graphicsIndex) ?? throw new InvalidOperationException(
-                "Metroid initialization exhausted the retail 32-slot sprite-object pool.");
-        RoomSpriteObjectSlot outerBodyB = _spriteObjects.SpawnRoomSpriteObject(
-            slot.Position.Whole,
-            RoomSpriteObjectKind.MetroidOuterBodyB,
-            graphicsIndex) ?? throw new InvalidOperationException(
-                "Metroid initialization exhausted the retail 32-slot sprite-object pool.");
+        SpriteGraphics graphics = SpriteGraphics.SpawnedBy(occupant, place.Shading);
+        RoomEffectActor electricity = _effectActors.SpawnRoomEffectActor(
+            place.Position.Whole,
+            RoomEffectActorKind.MetroidElectricity,
+            graphics);
+        RoomEffectActor shell = _effectActors.SpawnRoomEffectActor(
+            place.Position.Whole,
+            RoomEffectActorKind.MetroidShell,
+            graphics);
 
-        var state = new MetroidEnemyState(outerBodyA, outerBodyB)
+        var state = new MetroidEnemyState(electricity, shell)
         {
-            DrainAccumulator = 0,
-            Function = MetroidAiFunction.Homing,
-            IceDamageToFreeze = slot.Spawn.Population.Parameter2,
+            Drain = FractionalEnergyDrain.Start,
+            Movement = MetroidMovement.Homing,
+            IceDamageToFreeze = metroidSpawnSettings.IceDamageToFreeze,
         };
-        slot.SetSpeciesState(state, state.ClearWithRecord);
-        state.Program = AnimationProgramCursor<MetroidProgram>.Start(MetroidProgram.ChasingSamus);
+        state.Playback = new(MetroidAnimations.StartingWith(MetroidSegment.ChasingSamus), AnimationPlace.StartOfAnimation);
+        return state;
     }
 
-    /// <summary>Ports <c>Metroid_Main</c> and its four-entry movement dispatch.</summary>
-    private void RunMetroidMain(RoomEnemySlot slot, SamusState? samus, RoomLevelData? level)
+    /// <summary>Runs a Metroid for one update and whichever of its four movements it is in.</summary>
+    private void RunMetroidMain(RoomEnemyOccupant occupant, RoomEnemyPlace place, MetroidEnemyState state, SamusState samus, RoomLevelData level)
     {
-        if (samus is null)
-            throw new InvalidOperationException("Metroid AI requires the active Samus actor.");
-        if (level is null)
-            throw new InvalidOperationException("Metroid movement requires room level data.");
-
-        MetroidEnemyState state = slot.RequireSpeciesState<MetroidEnemyState>();
-        ushort targetY = unchecked((ushort)(samus.Position.Y.Whole - 8));
-        switch (state.Function)
+        int targetY = samus.Position.Y.Whole - MetroidBehaviorDefinitions.AimAboveSamus;
+        switch (state.Movement)
         {
-            case MetroidAiFunction.Homing:
-                RunMetroidHoming(slot, state, samus, targetY, level);
+            case MetroidMovement.Homing:
+                RunMetroidHoming(place, state, samus, targetY, level);
                 break;
-            case MetroidAiFunction.ClosingOnSamus:
-                RunMetroidClosing(slot, state, samus, targetY, level);
+            case MetroidMovement.ClosingOnSamus:
+                RunMetroidClosing(place, state, samus, targetY, level);
                 break;
-            case MetroidAiFunction.AttachedToSamus:
-                RunMetroidAttached(slot, state, samus, targetY);
+            case MetroidMovement.AttachedToSamus:
+                RunMetroidAttached(place, state, samus, targetY);
                 break;
-            case MetroidAiFunction.PowerBombEscape:
-                RunMetroidPowerBombEscape(slot, state);
+            case MetroidMovement.PowerBombEscape:
+                RunMetroidPowerBombEscape(place, state);
                 break;
             default:
                 throw new InvalidDataException(
-                    $"Metroid movement index {(ushort)state.Function} exceeds its four-entry ROM table.");
+                    $"Metroid movement {state.Movement} is not one of its four movements.");
         }
 
-        // The ordinary body supplies the central map. Both outer bank-$B4 objects are
-        // repositioned and re-enabled every non-frozen main call, exactly after movement.
-        ushort graphicsIndex = unchecked((ushort)(slot.VramTilesIndex | slot.PaletteIndex));
-        PositionMetroidOuterBody(state.OuterBodyA, slot, graphicsIndex);
-        PositionMetroidOuterBody(state.OuterBodyB, slot, graphicsIndex);
+        // The ordinary body shows the central picture. Both outer objects are
+        // repositioned and re-enabled every update the Metroid is not frozen, right after it moves.
+        PositionMetroidOuterBody(state.Electricity, place, SpriteGraphics.SpawnedBy(occupant, place.Shading));
+        PositionMetroidOuterBody(state.Shell, place, SpriteGraphics.SpawnedBy(occupant, place.Shading));
     }
 
-    /// <summary>Ports proportional 16.16 attraction in <c>Metroid_Func_1</c>.</summary>
+    /// <summary>Pulls the Metroid's velocity toward Samus, harder the farther she is.</summary>
     private void RunMetroidHoming(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         MetroidEnemyState state,
         SamusState samus,
-        ushort targetY,
+        int targetY,
         RoomLevelData level)
     {
-        int yDifference = unchecked((short)(slot.Position.Y.Whole - targetY));
-        int yVelocity = unchecked(state.Velocity.Y.RawValue - SnesEightEight.FromWhole(yDifference >> 2));
-        yVelocity = ClampMetroidVelocity(yVelocity);
+        int yDifference = place.Position.Y.Whole - targetY;
+        SignedSixteenSixteen yVelocity = ClampMetroidVelocity(state.Velocity.Y - EnemyMath.HomingPull(yDifference));
         StoreMetroidYVelocity(state, yVelocity);
-        if (_terrain.MoveEnemyVertically(level, slot, yVelocity))
-            StoreMetroidYVelocity(state, 0);
+        if (_terrain.MoveEnemyVertically(level, place, yVelocity))
+            StoreMetroidYVelocity(state, SignedSixteenSixteen.Zero);
 
-        int xDifference = unchecked((short)(slot.Position.X.Whole - samus.Position.X.Whole));
-        int xVelocity = unchecked(state.Velocity.X.RawValue - SnesEightEight.FromWhole(xDifference >> 2));
-        xVelocity = ClampMetroidVelocity(xVelocity);
+        int xDifference = place.Position.X.Whole - samus.Position.X.Whole;
+        SignedSixteenSixteen xVelocity = ClampMetroidVelocity(state.Velocity.X - EnemyMath.HomingPull(xDifference));
         StoreMetroidXVelocity(state, xVelocity);
-        if (_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, slot, xVelocity))
-            StoreMetroidXVelocity(state, 0);
+        if (_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, place, xVelocity))
+            StoreMetroidXVelocity(state, SignedSixteenSixteen.Zero);
     }
 
-    /// <summary>Ports the byte-oriented fixed-speed seek in <c>Metroid_Func_2</c>.</summary>
+    /// <summary>Runs the Metroid's fixed-speed seek as it closes on Samus.</summary>
     private void RunMetroidClosing(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         MetroidEnemyState state,
         SamusState samus,
-        ushort targetY,
+        int targetY,
         RoomLevelData level)
     {
-        // The 65816 constructs a temporary word from the coordinate low-byte subtraction,
-        // shifts it right three, sign-extends bit twelve, then clamps the whole result.
-        // This is observably not a clean full-word delta: crossing a 256-pixel boundary can
-        // reverse the short route. Preserve the byte arithmetic instead of “fixing” it.
-        int yVelocity = CalculateMetroidClosingVelocity(targetY, slot.Position.Y.Whole);
-        StoreMetroidYVelocity(state, SnesSixteenSixteen.FromWhole(yVelocity));
-        if (_terrain.MoveEnemyVertically(level, slot, SnesSixteenSixteen.FromWhole(yVelocity)))
-            StoreMetroidYVelocity(state, 0);
+        // The Metroid reckons each distance within a 256-pixel span (MetroidClosingDistance), so a target it has fallen
+        // 128 pixels or more behind reads as lying the other way.
+        SignedSixteenSixteen yVelocity = SignedSixteenSixteen.FromWholePixels(
+            CalculateMetroidClosingVelocity(targetY, place.Position.Y.Whole));
+        StoreMetroidYVelocity(state, yVelocity);
+        if (_terrain.MoveEnemyVertically(level, place, yVelocity))
+            StoreMetroidYVelocity(state, SignedSixteenSixteen.Zero);
 
-        int xVelocity = CalculateMetroidClosingVelocity(samus.Position.X.Whole, slot.Position.X.Whole);
-        StoreMetroidXVelocity(state, SnesSixteenSixteen.FromWhole(xVelocity));
-        if (_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, slot, SnesSixteenSixteen.FromWhole(xVelocity)))
-            StoreMetroidXVelocity(state, 0);
+        SignedSixteenSixteen xVelocity = SignedSixteenSixteen.FromWholePixels(
+            CalculateMetroidClosingVelocity(samus.Position.X.Whole, place.Position.X.Whole));
+        StoreMetroidXVelocity(state, xVelocity);
+        if (_terrain.MoveEnemyHorizontallyIgnoringNonSquareSlopes(level, place, xVelocity))
+            StoreMetroidXVelocity(state, SignedSixteenSixteen.Zero);
     }
 
-    /// <summary>Chooses Metroid's byte-oriented closing speed from wrapped distance to Samus.</summary>
-    private static int CalculateMetroidClosingVelocity(ushort target, ushort current)
+    /// <summary>Chooses a closing Metroid's speed on one axis from its distance to its target.</summary>
+    private static int CalculateMetroidClosingVelocity(int target, int current)
     {
-        int lowByteDifference = unchecked((byte)(target - (byte)current));
-        int shifted = lowByteDifference << 5;
-        // Sign-extend the 13-bit shifted byte difference.
-        shifted = (shifted << 19) >> 19;
+        // The closing speed is a multiple of the distance the Metroid reckons (MetroidClosingDistance), clamped.
         return Math.Clamp(
-            (int)unchecked((short)shifted),
-            -MetroidMaximumVelocity,
-            MetroidMaximumVelocity);
+            MetroidBehaviorDefinitions.ClosingSpeedPerDistance * MetroidClosingDistance.Between(target, current),
+            -MetroidBehaviorDefinitions.FastestChase,
+            MetroidBehaviorDefinitions.FastestChase);
     }
 
-    /// <summary>Ports <c>Metroid_Func_3</c>; attachment is a hard positional lock.</summary>
+    /// <summary>Holds an attached Metroid on Samus; attachment is a hard positional lock.</summary>
     private static void RunMetroidAttached(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         MetroidEnemyState state,
         SamusState samus,
-        ushort targetY)
+        int targetY)
     {
-        slot.Position = slot.Position.WithWhole(new(samus.Position.X.Whole, targetY));
-        StoreMetroidXVelocity(state, 0);
-        StoreMetroidYVelocity(state, 0);
+        place.Position = place.Position.WithWhole(new(samus.Position.X.Whole, targetY));
+        StoreMetroidXVelocity(state, SignedSixteenSixteen.Zero);
+        StoreMetroidYVelocity(state, SignedSixteenSixteen.Zero);
     }
 
-    /// <summary>Ports <c>Metroid_Func_4</c>, including post-decrement timer semantics.</summary>
-    internal static void RunMetroidPowerBombEscape(RoomEnemySlot slot, MetroidEnemyState state)
+    /// <summary>Makes the escaping Metroid's next move; after its last it chases Samus.</summary>
+    private static void RunMetroidPowerBombEscape(RoomEnemyPlace place, MetroidEnemyState state)
     {
-        slot.Position += MetroidBehaviorDefinitions.EscapeDisplacement(state.EscapeTimer.RawValue);
-        StoreMetroidXVelocity(state, 0);
-        StoreMetroidYVelocity(state, 0);
+        place.Position += MetroidReactions.EscapeDisplacement(state.EscapeMovesLeft.UpdatesLeft);
+        StoreMetroidXVelocity(state, SignedSixteenSixteen.Zero);
+        StoreMetroidYVelocity(state, SignedSixteenSixteen.Zero);
 
-        ushort oldTimer = state.EscapeTimer.RawValue;
-        state.EscapeTimer = NativeCountdown.FromRaw(unchecked((ushort)(oldTimer - 1)));
-        if (oldTimer != 1)
+        if (!state.EscapeMovesLeft.Count())
             return;
 
-        state.Function = MetroidAiFunction.Homing;
-        SetMetroidProgram(slot, state, MetroidProgram.ChasingSamus);
+        state.Movement = MetroidMovement.Homing;
+        SetMetroidAnimation(place, state, MetroidSegment.ChasingSamus);
     }
 
-    /// <summary>Ports the family-specific tail of <c>Metroid_Frozen</c>.</summary>
-    internal static void RunMetroidFrozen(RoomEnemySlot slot)
+    /// <summary>Runs a frozen Metroid's own step after the common thaw.</summary>
+    internal static void RunMetroidFrozen(RoomEnemyPlace place, MetroidEnemyState state)
     {
-        MetroidEnemyState state = slot.RequireSpeciesState<MetroidEnemyState>();
-        if (!state.EscapeTimer.IsZero)
+        if (state.EscapeMovesLeft.IsRunning)
         {
-            state.EscapeTimer = state.EscapeTimer.Decrement().Remaining;
-            slot.FlashTimer = NativeCountdown.Start(2);
+            state.EscapeMovesLeft.Count();
+            place.HurtFlash.Restart(MetroidBehaviorDefinitions.EscapeFlashDuration);
         }
 
-        FreezeMetroidOuterBody(state.OuterBodyA, MetroidOuterBodyDefinitions.OuterBodyAFrozenProgram);
-        FreezeMetroidOuterBody(state.OuterBodyB, MetroidOuterBodyDefinitions.OuterBodyBFrozenProgram);
+        FreezeMetroidOuterBody(state.Electricity);
+        FreezeMetroidOuterBody(state.Shell);
     }
 
-    /// <summary>Ports the palette-bit modulation in custom hurt AI <c>$A3:EB33</c>.</summary>
-    internal static void ApplyMetroidHurt(RoomEnemySlot slot)
+    /// <summary>
+    /// Flashes the Metroid's outer bodies while it is hurt: its hit flash on alternate pairs of updates,
+    /// its own colours between.
+    /// </summary>
+    internal static void ApplyMetroidHurt(RoomEnemyPlace place, MetroidEnemyState state)
     {
-        MetroidEnemyState state = slot.RequireSpeciesState<MetroidEnemyState>();
-        if ((slot.FlashTimer.RawValue & 2) != 0)
+        if (MetroidCadenceDefinitions.HurtOuterBodiesShowOwnColours.IsInSecondHalfAt(place.HurtFlash.UpdatesLeft))
         {
-            state.OuterBodyA.Attributes = state.OuterBodyA.Attributes
-                .WithPaletteBits(new SnesObjAttributeWord(checked((ushort)slot.PaletteIndex)).PaletteBits);
-            state.OuterBodyB.Attributes = state.OuterBodyB.Attributes
-                .WithPaletteBits(new SnesObjAttributeWord(checked((ushort)slot.PaletteIndex)).PaletteBits);
+            state.Electricity.Graphics = state.Electricity.Graphics.In(place.Shading);
+            state.Shell.Graphics = state.Shell.Graphics.In(place.Shading);
             return;
         }
 
-        state.OuterBodyA.Attributes = state.OuterBodyA.Attributes.WithPaletteIndex(0);
-        state.OuterBodyB.Attributes = state.OuterBodyB.Attributes.WithPaletteIndex(0);
+        state.Electricity.Graphics = state.Electricity.Graphics.In(EnemyShades.HurtFlashLook);
+        state.Shell.Graphics = state.Shell.Graphics.In(EnemyShades.HurtFlashLook);
     }
 
-    /// <summary>Ports ordinary/contact-damage branches of <c>Metroid_Touch</c>.</summary>
-    private void ResolveMetroidTouch(RoomEnemySlot slot, SamusState samus)
+    /// <summary>Resolves a Metroid's touch of Samus: her body attack throws it away from her; otherwise it drains her.</summary>
+    internal void ResolveMetroidTouch(RoomEnemyPlace place, MetroidEnemyState state, SamusState samus)
     {
-        MetroidEnemyState state = slot.RequireSpeciesState<MetroidEnemyState>();
-        ushort targetY = unchecked((ushort)(samus.Position.Y.Whole - 8));
-        if (samus.HorizontalSpeed.ContactDamageIndex != SamusContactDamageIndex.None)
+        int targetY = samus.Position.Y.Whole - MetroidBehaviorDefinitions.AimAboveSamus;
+        if (samus.HorizontalSpeed.BodyAttack != SamusBodyAttack.None)
         {
-            if (state.Function != MetroidAiFunction.AttachedToSamus)
+            if (state.Movement != MetroidMovement.AttachedToSamus)
             {
-                // Native overlapping byte writes produce delta/4 in signed 16.16 form.
+                // The body attack throws the Metroid away from Samus at a share of their distance an update.
                 StoreMetroidXVelocity(
                     state,
-                    unchecked((short)(slot.Position.X.Whole - samus.Position.X.Whole)) << 14);
+                    MetroidBehaviorDefinitions.BodyAttackThrowPerDistance * (place.Position.X.Whole - samus.Position.X.Whole));
                 StoreMetroidYVelocity(
                     state,
-                    unchecked((short)(slot.Position.Y.Whole - targetY)) << 14);
-                state.Function = MetroidAiFunction.Homing;
-                SetMetroidProgram(slot, state, MetroidProgram.ChasingSamus);
+                    MetroidBehaviorDefinitions.BodyAttackThrowPerDistance * (place.Position.Y.Whole - targetY));
+                state.Movement = MetroidMovement.Homing;
+                SetMetroidAnimation(place, state, MetroidSegment.ChasingSamus);
             }
             return;
         }
 
-        if (state.Function != MetroidAiFunction.PowerBombEscape)
+        if (state.Movement != MetroidMovement.PowerBombEscape)
         {
-            if ((_frameContext.RandomEnemyCounter & 7) == 7 && samus.Health >= 30)
-                _audio.QueueEnemySound(SoundEffectLibrary3Sounds.AttachedEnemyDrain, maximumQueued: 6);
+            if (MetroidCadenceDefinitions.DrainSound.IsDue(_frameContext.EnemyPassCount) && samus.Health >= MetroidBehaviorDefinitions.DrainSoundLeastHealth)
+                _audio.QueueEnemySound(RoomSound.IncrementalEnergy, priority: SoundRequestPriority.Normal);
             DrainSamusWithMetroid(state, samus);
         }
 
-        if (state.Function >= MetroidAiFunction.AttachedToSamus)
+        if (state.Movement is MetroidMovement.AttachedToSamus or MetroidMovement.PowerBombEscape)
             return;
 
-        state.Function = MetroidAiFunction.ClosingOnSamus;
-        if (Math.Abs(unchecked((short)(slot.Position.X.Whole - samus.Position.X.Whole))) >= 8 ||
-            Math.Abs(unchecked((short)(slot.Position.Y.Whole - targetY))) >= 8)
+        state.Movement = MetroidMovement.ClosingOnSamus;
+        if (Math.Abs(place.Position.X.Whole - samus.Position.X.Whole) >= MetroidBehaviorDefinitions.LatchDistance ||
+            Math.Abs(place.Position.Y.Whole - targetY) >= MetroidBehaviorDefinitions.LatchDistance)
         {
             return;
         }
 
-        state.Function = MetroidAiFunction.AttachedToSamus;
-        samus.SpecialSuperPaletteFlags = 1;
-        SetMetroidProgram(slot, state, MetroidProgram.DrainingSamus);
+        state.Movement = MetroidMovement.AttachedToSamus;
+        samus.MetroidAttachmentShade = SamusMetroidAttachmentShade.SpeedBoostNext;
+        SetMetroidAnimation(place, state, MetroidSegment.DrainingSamus);
     }
 
     /// <summary>Subtracts one health at suit-dependent fractional intervals without ordinary hurt flash or knockback.</summary>
     private static void DrainSamusWithMetroid(MetroidEnemyState state, SamusState samus)
     {
-        ushort drainRate = samus.EquippedItems.HasAny(SamusEquipmentFlags.GravitySuit)
+        EnergyAmount drainFraction = samus.EquippedItems.HasAny(SamusEquipmentFlags.GravitySuit)
             ? MetroidBehaviorDefinitions.GravityDrainFraction
             : samus.EquippedItems.HasAny(SamusEquipmentFlags.VariaSuit)
                 ? MetroidBehaviorDefinitions.VariaDrainFraction
                 : MetroidBehaviorDefinitions.PowerSuitDrainFraction;
-        if (!state.DrainBorrows(drainRate))
+        if (!state.DrainTakesEnergy(drainFraction))
             return;
 
-        // Samus_DealDamage(1) performs a saturating subtract and deliberately does not
-        // start ordinary hurt flash, invincibility, knockback, or suit division.
+        // The Metroid drains one energy, never below none, without the hurt flash, invincibility, knockback or suit
+        // protection an ordinary hit brings.
         samus.Health = samus.Health == 0 ? 0 : samus.Health - 1;
     }
 
-    /// <summary>Handles non-frozen recoil/ice accumulation after bank-$A0 accepts a shot.</summary>
+    /// <summary>Handles an unfrozen Metroid's recoil and ice build-up after it takes a shot.</summary>
     internal void ResolveMetroidNonFrozenShot(
-        RoomEnemySlot slot,
-        ushort collisionProjectileType,
-        ushort collisionProjectileDamage,
+        RoomEnemyPlace place, MetroidEnemyState state,
+        SamusProjectileType collisionProjectileType,
+        int collisionProjectileDamage,
         Position16<RoomPixels> recoilOrigin,
-        SamusState? samus)
+        SamusState samus)
     {
-        MetroidEnemyState state = slot.RequireSpeciesState<MetroidEnemyState>();
-        SamusProjectileFamily family = new SamusProjectileTypeWord(collisionProjectileType).Family;
-        if (state.Function == MetroidAiFunction.AttachedToSamus)
+        SamusProjectileFamily family = collisionProjectileType.Family;
+        if (state.Movement == MetroidMovement.AttachedToSamus)
         {
-            // The bomb collision pass presents the exploding power bomb as family $0500;
-            // family $0300 is its earlier expansion/controller record and is not the value
-            // tested by Metroid_Shot at $A3:EF38.
+            // The bomb collision pass presents the exploding power bomb as its explosion;
+            // its earlier expansion is not what the Metroid's shot reaction tests.
             if (family == SamusProjectileFamily.Bomb)
-                DetachMetroidWithPowerBomb(slot, state, samus);
+                DetachMetroidWithPowerBomb(place, state, samus);
             return;
         }
 
-        // Metroid_Shot intentionally reads projectile position slot zero, not the current
-        // collision slot. The overlapping byte stores encode delta/8 as signed 16.16.
+        // The Metroid's shot reaction recoils from the first projectile (MetroidRecoilOrigin), not the shot that
+        // hit it now. It recoils away from that origin at a share of its distance from it an update. That
+        // projectile need not lie in the room: a shot lives on a little past the view's left and top edges, and
+        // a Wave shot passes through the room's walls, so one beyond the room's left or top edge, with the view at
+        // that edge, still pushes the Metroid away from it the short way, as DistanceAcrossRoomEdge.Apart gives it.
         StoreMetroidXVelocity(
             state,
-            unchecked((short)(slot.Position.X.Whole - recoilOrigin.X)) << 13);
+            MetroidBehaviorDefinitions.ShotRecoilPerDistance * DistanceAcrossRoomEdge.Apart(place.Position.X.Whole, recoilOrigin.X));
         StoreMetroidYVelocity(
             state,
-            unchecked((short)(slot.Position.Y.Whole - recoilOrigin.Y)) << 13);
-        state.Function = MetroidAiFunction.Homing;
-        SetMetroidProgram(slot, state, MetroidProgram.ChasingSamus);
+            MetroidBehaviorDefinitions.ShotRecoilPerDistance * DistanceAcrossRoomEdge.Apart(place.Position.Y.Whole, recoilOrigin.Y));
+        state.Movement = MetroidMovement.Homing;
+        SetMetroidAnimation(place, state, MetroidSegment.ChasingSamus);
 
-        if (new SamusProjectileTypeWord(collisionProjectileType).BeamCombination.HasIce)
+        if (collisionProjectileType.BeamCombination.HasIce)
         {
-            slot.FlashTimer = NativeCountdown.Start(4);
+            place.HurtFlash.Restart(MetroidBehaviorDefinitions.IceFlashDuration);
             if (collisionProjectileDamage >= state.IceDamageToFreeze)
             {
                 state.IceDamageToFreeze = 0;
-                slot.FrozenTimer = NativeCountdown.Start(MetroidFrozenDuration);
-                slot.AiStates |= EnemyAiStates.Frozen;
+                place.Freeze.Restart(MetroidBehaviorDefinitions.FrozenDuration);
+                place.MarkFrozen();
                 return;
             }
             state.IceDamageToFreeze -= collisionProjectileDamage;
         }
 
-        LastMetroidSoundEffectLibrary2 = EnemySoundEffectDefinitions.MetroidRecoilSoundEffect;
+        _audio.QueueEnemySound(EnemySoundEffectDefinitions.MetroidRecoilSoundEffect, priority: SoundRequestPriority.Normal);
     }
 
-    /// <summary>Releases an attached Metroid into its four-frame escape and clears Samus's drain palette flag.</summary>
+    /// <summary>Releases an attached Metroid into its escape (<see cref="MetroidBehaviorDefinitions.EscapeDuration"/>) and ends the shade its attachment gives Samus (<see cref="SamusMetroidAttachmentShade.Inactive"/>).</summary>
     private static void DetachMetroidWithPowerBomb(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         MetroidEnemyState state,
-        SamusState? samus)
+        SamusState samus)
     {
-        state.EscapeTimer = NativeCountdown.Start(MetroidEscapeDuration);
-        state.Function = MetroidAiFunction.PowerBombEscape;
-        SetMetroidProgram(slot, state, MetroidProgram.ChasingSamus);
-        if (samus is not null)
-            samus.SpecialSuperPaletteFlags = 0;
+        state.EscapeMovesLeft = UpdateCountdown.For(MetroidBehaviorDefinitions.EscapeDuration);
+        state.Movement = MetroidMovement.PowerBombEscape;
+        SetMetroidAnimation(place, state, MetroidSegment.ChasingSamus);
+        samus.MetroidAttachmentShade = SamusMetroidAttachmentShade.Inactive;
     }
 
     /// <summary>Kills both composited outer layers and clears Samus's Metroid flash state.</summary>
-    internal static void FinishMetroidDeath(RoomEnemySlot slot, SamusState? samus)
+    internal static void FinishMetroidDeath(MetroidEnemyState state, SamusState samus)
     {
-        MetroidEnemyState state = slot.RequireSpeciesState<MetroidEnemyState>();
-        state.Velocity = state.Velocity.WithWholeX(0);
-        state.OuterBodyA.Cursor = null;
-        state.OuterBodyB.Cursor = null;
-        if (samus is not null)
-            samus.SpecialSuperPaletteFlags = 0;
+        state.Electricity.End();
+        state.Shell.End();
+        samus.MetroidAttachmentShade = SamusMetroidAttachmentShade.Inactive;
     }
 
     /// <summary>
-    /// <c>MetroidDeathItemDropRoutine</c> ($A0:B968) around the origin $A3:EF31/EF38
-    /// recorded before <c>EnemyDeath</c> cleared the slot.
+    /// Spawns the Metroid's death drops around the origin
+    /// recorded before its death cleared the place.
     /// </summary>
-    internal void RequestMetroidDrops(Position16<RoomPixels> origin)
+    internal void RequestMetroidDrops(Position16<RoomPixels> origin, SamusState samus)
     {
-        for (int dropIndex = 0; dropIndex < MetroidSpecialDropCount; dropIndex++)
+        for (int dropIndex = 0; dropIndex < MetroidBehaviorDefinitions.FrozenDeathDropCount; dropIndex++)
         {
             int random = _room.Random.Generate();
-            // Each axis adds a five-bit random byte minus sixteen: -16..+15 pixels.
+            // Each drop lands within its scatter around the origin on each axis.
             var scatter = new Offset16<RoomPixels>(
-                unchecked((short)((random & EnemyDropMasks.ScatterBits) - 16)),
-                unchecked((short)(((SnesLittleEndian.HighByte(random) & EnemyDropMasks.ScatterBits)) - 16)));
-            MetroidDropRequests.Add(new MetroidDropRequest());
-            _deathsAndDrops.SpawnEnemyDropFromEnemyHeader(origin + scatter, EnemyDefinitionId.Metroid);
+                EnemyDropScatterDefinitions.HorizontalScatter.Of(random) - EnemyDropScatterDefinitions.ScatterCentring,
+                EnemyDropScatterDefinitions.VerticalScatter.Of(random) - EnemyDropScatterDefinitions.ScatterCentring);
+            _deathsAndDrops.SpawnEnemyDropFromDefinition(origin + scatter, EnemyDefinitionId.Metroid, samus);
         }
     }
 
-    /// <summary>Clamps the signed whole word of homing speed to three pixels while retaining in-range fractions.</summary>
-    private static int ClampMetroidVelocity(int velocity) => EnemyMath.ClampWholeVelocity(velocity, MetroidMaximumVelocity);
+    /// <summary>Clamps the signed whole pixels of homing speed to <see cref="MetroidBehaviorDefinitions.FastestChase"/> while retaining in-range fractions.</summary>
+    private static SignedSixteenSixteen ClampMetroidVelocity(SignedSixteenSixteen velocity) => EnemyMath.LimitedEitherWay(velocity, MetroidBehaviorDefinitions.FastestHoming);
 
-    /// <summary>Stores the raw signed 16.16 recoil or homing X speed.</summary>
-    private static void StoreMetroidXVelocity(MetroidEnemyState state, int velocity) =>
-        state.Velocity = state.Velocity.WithX(SnesSignedSixteenSixteen.FromRaw(velocity));
+    /// <summary>Stores the recoil or homing X speed.</summary>
+    private static void StoreMetroidXVelocity(MetroidEnemyState state, SignedSixteenSixteen velocity) =>
+        state.Velocity = state.Velocity.WithX(velocity);
 
-    /// <summary>Stores the raw signed 16.16 recoil or homing Y speed.</summary>
-    private static void StoreMetroidYVelocity(MetroidEnemyState state, int velocity) =>
-        state.Velocity = state.Velocity.WithY(SnesSignedSixteenSixteen.FromRaw(velocity));
+    /// <summary>Stores the recoil or homing Y speed.</summary>
+    private static void StoreMetroidYVelocity(MetroidEnemyState state, SignedSixteenSixteen velocity) =>
+        state.Velocity = state.Velocity.WithY(velocity);
 
     /// <summary>Moves an outer-body sprite to the Metroid's position and enables its selected graphics.</summary>
     private static void PositionMetroidOuterBody(
-        RoomSpriteObjectSlot outerBody,
-        RoomEnemySlot metroid,
-        ushort graphicsIndex)
+        RoomEffectActor outerBody,
+        RoomEnemyPlace metroid,
+        SpriteGraphics graphics)
     {
         outerBody.Position = outerBody.Position.WithWhole(metroid.Position.Whole);
-        outerBody.Attributes = new SnesObjAttributeWord(graphicsIndex);
-        outerBody.UpdatesDisabled = false;
+        outerBody.Graphics = graphics;
+        outerBody.AnimationClock.Resume();
     }
 
-    /// <summary>Switches an outer-body sprite to frozen art without resetting its retained instruction timer.</summary>
-    private static void FreezeMetroidOuterBody(
-        RoomSpriteObjectSlot outerBody,
-        RoomSpriteObjectProgram frozenProgram)
+    /// <summary>
+    /// Switches an outer-body sprite to its frozen colours, restarting its own animation from its first frame; it keeps
+    /// drawing from the Metroid's own sheet, in the frozen colours every spawned-object sheet holds (#1881).
+    /// </summary>
+    private static void FreezeMetroidOuterBody(RoomEffectActor outerBody)
     {
-        outerBody.Attributes = new SnesObjAttributeWord(MetroidOuterBodyDefinitions.FrozenSpritePalette);
-        outerBody.UpdatesDisabled = true;
-        // Native drawing reads the selected record even while animation is disabled.
-        // Show the frozen program's first frame without resetting the retained timer.
-        RoomSpriteObjectPool.ShowFirstFrameKeepingTimer(outerBody, frozenProgram);
+        outerBody.Graphics = outerBody.Graphics.In(EnemyShades.FrozenLook);
+        outerBody.AnimationClock.Suspend();
+        // Drawing shows the first frame while its clock is suspended.
+        outerBody.RestartAnimation();
     }
 
-    /// <summary>Restarts a Metroid animation at timer one after its function changes.</summary>
-    private static void SetMetroidProgram(RoomEnemySlot slot, MetroidEnemyState state, MetroidProgram program)
+    /// <summary>Restarts a Metroid's animation after its movement changes, its first step playing on the next update.</summary>
+    private static void SetMetroidAnimation(RoomEnemyPlace place, MetroidEnemyState state, MetroidSegment segment)
     {
-        state.Program = AnimationProgramCursor<MetroidProgram>.Start(program);
-        slot.InstructionTimer = NativeCountdown.Start(1);
+        state.Playback = new(MetroidAnimations.StartingWith(segment), AnimationPlace.StartOfAnimation);
+        place.AnimationClock.StepOnNextUpdate();
     }
 
-    /// <summary>Routes bomb-family collisions through Metroid's attachment and recoil rules.</summary>
-    internal void RegisterMetroidBombReactions(EnemySharedReactions table)
+    /// <summary>
+    /// Routes a bomb through Metroid's attachment and recoil rules: a frozen Metroid ignores bombs, a power-bomb explosion
+    /// detaches an attached one, and any other bomb applies its peculiar recoil from the first projectile
+    /// (MetroidRecoilOrigin).
+    /// </summary>
+    internal void ReactToMetroidBomb(EnemyBombContext c, MetroidEnemyState metroidEnemyState)
     {
-        // Metroid shot AI ignores bombs while frozen, detaches an attached body for family $0500, or applies its
-        // peculiar slot-zero recoil otherwise.
-        table.AddBombSpecial(c => c.Enemy.EnemyDefinitionPointer == EnemyDefinitionId.Metroid &&
-                                  EnemyCollision.ShotAi(c.Enemy) == EnemyInteractionCallback.MetroidShot,
-            c =>
-            {
-                if (c.Enemy.FrozenTimer.IsZero)
-                {
-                    SamusProjectileSlot recoilOrigin = c.OrdinaryProjectiles.Slots[0];
-                    ResolveMetroidNonFrozenShot(c.Enemy, c.Bomb.PackedType.Raw, checked((ushort)c.Bomb.Damage), recoilOrigin.Position.Whole, c.Samus);
-                }
-            });
+        if (c.Enemy.Freeze.IsOver)
+        {
+            SamusProjectile recoilOrigin = MetroidRecoilOrigin.Of(c.OrdinaryProjectiles.Shots);
+            ResolveMetroidNonFrozenShot(c.Enemy, metroidEnemyState, c.PlacedBomb.Type, c.PlacedBomb.Damage, recoilOrigin.Position.Whole, c.Samus);
+        }
     }
 
-    /// <summary>Ports Metroid's main AI.</summary>
-    internal void RunMetroidMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
+    /// <summary>Runs Metroid's main AI.</summary>
+    internal void RunMetroidMainAi(RoomEnemyOccupant occupant, RoomEnemyPlace place, MetroidEnemyState metroidEnemyState, IEnemyAiFrame frame)
     {
-        RunMetroidMain(slot, frame.Samus, frame.Level);
+        RunMetroidMain(occupant, place, metroidEnemyState, frame.Samus, frame.Level);
     }
 
     /// <summary>Advances Metroid's typed animation.</summary>
-    internal void AdvanceMetroidTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
-        EnemyProgramAnimation.Advance(slot, MetroidAnimations.Programs, MetroidFrameDefinitions.ShownFrames.Of,
-            static (MetroidEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor,
-            (state, cue, _) => ApplyMetroidCue(cue));
+    internal void AdvanceMetroidTypedAnimation(RoomEnemyPlace place, MetroidEnemyState metroidEnemyState) =>
+        EnemyAnimationPlayback.Advance(place, metroidEnemyState, MetroidAnimations.Segments,
+            static (MetroidEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback,
+            (state, cue) =>
+            {
+                ApplyMetroidCue(cue);
+                return null;
+            });
 
-    /// <summary>Registers the Metroid Power Bomb callback that clears its outer body before generic death.</summary>
-    internal static void RegisterMetroidPowerBombReactions(EnemySharedReactions table)
+    /// <summary>The Metroid Power Bomb reaction, which clears its outer body before generic death.</summary>
+    /// <param name="state">The state of the Metroid the reaction is built for.</param>
+    internal static EnemyPowerBombReaction PowerBombReaction(MetroidEnemyState state) => new()
     {
-        table.AddPowerBomb(new EnemyPowerBombReaction(enemy => enemy.EnemyDefinitionPointer == EnemyDefinitionId.Metroid &&
-                                                               EnemyCollision.PowerBombReaction(enemy) == EnemyInteractionCallback.MetroidPowerBomb)
-        {
-            BeforeGenericDeath = FinishMetroidDeath,
-        });
-    }
+        Lethal = new EnemyPowerBombLethal.AfterStage(c => FinishMetroidDeath(state, c.Samus)),
+    };
 
-    /// <summary>Registers Metroid touch behavior, including attachment and suit-dependent draining.</summary>
-    internal void RegisterMetroidTouch(EnemySharedReactions table)
+    /// <summary>Applies frozen missile damage or unfrozen recoil and Ice accumulation once the shot has marked its
+    /// hit.</summary>
+    internal bool ResolveMetroidOrdinaryShot(in EnemyShotContext c, MetroidEnemyState state)
     {
-        table.AddTouch(slot => slot.EnemyDefinitionPointer == EnemyDefinitionId.Metroid &&
-                               EnemyCollision.TouchAi(slot) == EnemyInteractionCallback.MetroidTouch,
-            context => ResolveMetroidTouch(context.Slot, context.Samus));
-    }
-
-    /// <inheritdoc/>
-    public void BeginEnemyFrame(RoomEnemyFrame frame)
-    {
-        LastMetroidSoundEffectLibrary2 = null;
-    }
-
-    /// <summary>Applies frozen missile damage or unfrozen recoil and Ice accumulation after the shared projectile prelude.</summary>
-    internal bool ResolveMetroidOrdinaryShot(in EnemyShotContext c)
-    {
-        RoomEnemySlot enemy = c.Enemy;
-        if (!enemy.FrozenTimer.IsZero)
+        RoomEnemyPlace enemy = c.Enemy;
+        if (enemy.Freeze.IsRunning)
         {
             if (c.Family is not SamusProjectileFamily.Missile and not SamusProjectileFamily.SuperMissile)
             {
-                // Frozen Metroid rejects every beam and bomb family. Bank-$A0 has already accepted the overlap, so
-                // non-plasma shots retain only the collision mark and never enter normal damage AI.
-                c.Projectiles.EnemyImpacts.ApplyEnemyCollisionPrelude(c.Projectile.SlotIndex, c.MarksCollision);
+                // A frozen Metroid rejects every beam and bomb. The shot has already met it, so a non-plasma shot
+                // keeps only its collision mark and never deals ordinary damage.
+                c.Projectiles.EnemyImpacts.TouchEnemyWithoutImpact(c.Shot, c.MarksCollision);
                 return true;
             }
 
-            // Like the ordinary path, the bank-$A0 walker only marks the direction word. $A0:A184 does not reject a
+            // Like the ordinary path, the collision only marks the direction. The damage path does not reject a
             // projectile an earlier enemy marked this pass: a Super Missile that just hit a Rinka still reaches
-            // EnemyShot_Metroid.
-            c.Projectiles.EnemyImpacts.ApplyEnemyCollisionPrelude(c.Projectile.SlotIndex, c.MarksCollision);
+            // the Metroid's shot reaction.
+            c.Projectiles.EnemyImpacts.TouchEnemyWithoutImpact(c.Shot, c.MarksCollision);
 
-            byte frozenVulnerability = EnemyCollision.ReadProjectileVulnerability(enemy, c.ProjectileType);
-            int frozenDamage = (c.ProjectileDamage >> 1) * EnemyVulnerabilityDefinitions.Multiplier(frozenVulnerability);
-            if (!EnemyVulnerabilityDefinitions.IsSentinel(frozenVulnerability) && frozenDamage != 0)
+            EnemyWeaponVulnerability frozenVulnerability = EnemyCollision.ReadProjectileVulnerability(c.Occupant, c.ProjectileType);
+            int frozenDamage = frozenVulnerability.DamageFrom(c.ProjectileDamage);
+            if (!frozenVulnerability.FreezesWithoutDamage && frozenDamage != 0)
             {
-                enemy.FlashTimer = NativeCountdown.Start(enemy.HurtFlashFrames + 8);
-                enemy.AiStates |= EnemyAiStates.Hurt;
+                enemy.HurtFlash.Restart(enemy.HurtFlashFrames + MetroidBehaviorDefinitions.FrozenHurtFlashExtension);
+                enemy.MarkHurt();
                 enemy.Health = frozenDamage >= enemy.Health
                     ? 0
                     : enemy.Health - frozenDamage;
@@ -536,45 +481,28 @@ internal sealed class MetroidBehavior : IEnemySpecies, IEnemyEntityFactory
 
             if (enemy.Health == 0)
             {
-                // $A3:EF31 records the drop origin, EnemyDeath ($A3:EF4B) spawns the explosion, and only then
-                // $A3:EF74 spawns the five drops.
+                // The death records the drop origin, the enemy's death spawns the explosion, and only then
+                // the drops spawn.
                 Position16<RoomPixels> dropOrigin = enemy.Position.Whole;
-                FinishMetroidDeath(enemy, c.Samus);
-                _deathsAndDrops.StartGenericEnemyDeath(enemy, deathAnimation: 4);
-                RequestMetroidDrops(dropOrigin);
+                FinishMetroidDeath(state, c.Samus);
+                _deathsAndDrops.StartGenericEnemyDeath(c.Occupant, EnemyDeathExplosion.Big, c.Samus);
+                RequestMetroidDrops(dropOrigin, c.Samus);
             }
             return true;
         }
 
-        // Custom Metroid shot AI does not call normal shot AI. Preserve the collision prelude, then apply recoil/ice
-        // or attached power-bomb escape without inventing vulnerability-based health damage.
-        c.Projectiles.EnemyImpacts.ApplyEnemyCollisionPrelude(c.Projectile.SlotIndex, c.MarksCollision);
-        ResolveMetroidNonFrozenShot(enemy, c.Projectile.PackedType.Raw, checked((ushort)c.Projectile.Damage), c.Projectiles.Slots[0].Position.Whole, c.Samus);
+        // A shot on a Metroid takes no common shot reaction and does it no health damage: the collision marks the shot,
+        // then the Metroid recoils, freezes or, attached, escapes as a Power Bomb shakes it loose.
+        c.Projectiles.EnemyImpacts.TouchEnemyWithoutImpact(c.Shot, c.MarksCollision);
+        ResolveMetroidNonFrozenShot(enemy, state, c.Shot.Type, c.Shot.Damage, MetroidRecoilOrigin.Of(c.Projectiles.Shots).Position.Whole, c.Samus);
         return true;
     }
 
-    /// <summary>Queues this frame's published sound effects through the shared enemy audio queue, in the retail queue limits.</summary>
-    internal void QueueLegacySounds(EnemyAudioQueue audio)
+    /// <summary>The Metroid shot reaction, which routes ordinary projectile hits to its frozen and nonfrozen handling.</summary>
+    /// <param name="state">The state of the Metroid the reaction is built for.</param>
+    internal EnemyShotReaction ShotReaction(MetroidEnemyState state) => new()
     {
-        audio.QueueEnemySoundIfAny(LastMetroidSoundEffectLibrary2, maximumQueued: 6);
-    }
-
-    /// <summary>Routes ordinary projectile hits to Metroid-specific frozen and nonfrozen shot handling.</summary>
-    internal void RegisterMetroidShotReactions(EnemySharedReactions table)
-    {
-        table.AddShot(new EnemyShotReaction(enemy => enemy.EnemyDefinitionPointer == EnemyDefinitionId.Metroid &&
-                                                     EnemyCollision.ShotAi(enemy) == EnemyInteractionCallback.MetroidShot)
-        {
-            AdmitsBombFamilies = true,
-            AfterSuperMissileQuake = ResolveMetroidOrdinaryShot,
-        });
-    }
-
-    /// <summary>Registers hurt AI ahead of frozen AI when both native handler bits are set; animation bytecode still advances.</summary>
-    internal static void RegisterMetroidHurtAi(EnemySharedReactions table) =>
-        table.AddHurt(slot => slot.EnemyDefinitionPointer == EnemyDefinitionId.Metroid, (slot, _) => ApplyMetroidHurt(slot));
-
-    /// <summary>Registers the frozen Metroid handler that retains its outer-body state.</summary>
-    internal static void RegisterMetroidFrozenAi(EnemySharedReactions table) =>
-        table.AddFrozen(slot => slot.EnemyDefinitionPointer == EnemyDefinitionId.Metroid, RunMetroidFrozen);
+        AdmitsBombFamilies = true,
+        AfterSuperMissileQuake = (in EnemyShotContext c) => ResolveMetroidOrdinaryShot(c, state),
+    };
 }

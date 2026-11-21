@@ -1,40 +1,35 @@
 namespace SuperMetroid.Core.Enemies.Owtch;
 
-/// <summary>Compiled NTSC patrol and underground-wait rules for Owtch.</summary>
+/// <summary>Owtch's patrol rules.</summary>
 internal static class OwtchMovementDefinitions
 {
+    /// <summary>
+    /// Whether a surfacing Owtch walks off right rather than left (#2479): an even choice, taken by half the random
+    /// numbers.
+    /// </summary>
+    internal static readonly RandomChance SurfacesMovingRight = RandomChance.Highest(1, RandomSampleField.SecondOf(2));
 
-    /// <summary>Returns 16*(index+1) for patrol selector 0..7.</summary>
-    /// <remarks>
-    /// Independently reviewed for #1165 against all eight NTSC J/U v1.0 words and
-    /// pinned bank_A2.asm. The high byte of parameter two selects an undoubled index;
-    /// native doubles it for word access, then adds/subtracts the distance with word
-    /// wrap. Only definition selection changes here; callers retain that wrapping.
-    /// </remarks>
-    internal static ushort TravelDistance(byte index)
-    {
-        if (index >= 8)
-            throw new InvalidDataException(
-                $"Owtch travel-distance index {index} is outside the eight authored values.");
-        return (ushort)(16 * (index + 1));
-    }
+    /// <summary>
+    /// The random field a walking Owtch's burial roll starts from: whether it sinks into the ground. The roll adds the
+    /// enemy's update count, so the updates it sinks on move on as the count advances.
+    /// </summary>
+    internal static readonly RandomSampleField SinkRoll = RandomSampleField.OneOf(256);
 
-    /// <summary>Returns 32*(index+1) for NTSC burial selector 0..5.</summary>
-    /// <remarks>
-    /// Independently reviewed for #1165 against all six NTSC J/U v1.0 words and
-    /// pinned bank_A2.asm, whose !FPS=1 definitions explicitly multiply this sequence.
-    /// Parameter one's high byte selects the index, also used when reloading after
-    /// sinking. Keep its shorter six-entry bound independent of the patrol domain;
-    /// this is not the PAL timer contract and no input clamping is permitted.
-    /// </remarks>
-    internal static ushort UndergroundTimer(byte index)
-    {
-        if (index >= 6)
-            throw new InvalidDataException(
-                $"Owtch underground-timer index {index} is outside the six authored values.");
-        return (ushort)(32 * (index + 1));
-    }
+    /// <summary>
+    /// The chance a walking Owtch buries itself on an update (#1619): the lowest six of the 256 values its
+    /// <see cref="SinkRoll"/> reaches once advanced by the enemy's frame counter, six updates in 256.
+    /// </summary>
+    internal static readonly RandomChance Sinks = RandomChance.Lowest(6, SinkRoll);
 
-    /// <summary>The random bit that selects the Owtch's behaviour.</summary>
-    internal const ushort BehaviorRandomBit = 0x0100;
+    /// <summary>
+    /// The deepest an Owtch sinks below its walking height, in whole pixels, before it goes underground; an Owtch placed
+    /// underground starts this deep.
+    /// </summary>
+    internal const int MaximumBurialDepth = 16;
+
+    /// <summary>
+    /// How far a sinking Owtch sinks, or a surfacing one rises, each update, in whole pixels (#2375): one pixel of its burial
+    /// depth.
+    /// </summary>
+    internal const int BurrowSpeed = 1;
 }

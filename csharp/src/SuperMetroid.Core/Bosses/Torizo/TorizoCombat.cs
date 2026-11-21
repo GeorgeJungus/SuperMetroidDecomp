@@ -1,341 +1,252 @@
-﻿using SuperMetroid.Core.Bosses.Artwork;
 using SuperMetroid.Core.Enemies;
-using SuperMetroid.Core.Programs;
 using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Progression;
 
 namespace SuperMetroid.Core.Bosses.Torizo;
 
-/// <summary>Bomb and Golden Torizo's hitboxes, touch and hurt, and what Samus's weapons do to them.</summary>
+/// <summary>Bomb and Golden Torizo's hitboxes, touch and hurt, and what Samus's weapons do to each of them (#2240).</summary>
 [RoomLifetime]
 internal sealed class TorizoCombat
 {
-    /// <summary>Supplies the live room services, boss flag, random state, and artwork for both statue variants.</summary>
-    private readonly EnemyRoomBinding _room;
-    /// <summary>Exposes the two live CGRAM rows occupied by Torizo's body.</summary>
-    private readonly EnemyPresentation _presentation;
     /// <summary>Applies shot, bomb, and touch damage through the shared collision rules.</summary>
     private readonly EnemyCollision _collision;
-    /// <summary>Bomb and Golden Torizo's body: its behaviour flags, palette, program start and the low-health drool it triggers.</summary>
+    /// <summary>Bomb and Golden Torizo's body, which shows the Torizo's colouring and drips its low-health drool.</summary>
     private readonly TorizoBody _body;
-    /// <summary>Bomb and Golden Torizo's state lookups, facing, posture and the function word their branches test.</summary>
-    private readonly TorizoEncounterAccess _access;
 
     /// <summary>Builds the component from the collaborators it uses.</summary>
-    internal TorizoCombat(EnemyRoomBinding room, EnemyPresentation presentation, EnemyCollision collision, TorizoBody body, TorizoEncounterAccess access)
+    internal TorizoCombat(EnemyCollision collision, TorizoBody body)
     {
-        _room = room;
-        _presentation = presentation;
         _collision = collision;
         _body = body;
-        _access = access;
     }
 
     /// <summary>
-    /// Dispatches an already-colliding family-<c>$0500</c> bomb through Torizo hitbox
-    /// callbacks <c>$AA:C97C/$C9C2/$D667</c>. The bank-$A0 multibox walker has already set
-    /// direction bit <c>$10</c>; this method owns only the species callback and its common
-    /// no-death damage tail.
+    /// Runs an already-colliding normal bomb through Bomb Torizo's hitbox reactions (#2240). The frame-hitbox collision has
+    /// already set the bomb's explosion direction; this owns only the reaction and its common no-death damage. Bomb
+    /// Torizo's stand-up and sit-down frames take no bomb at all, and while its animation is locked it takes none either.
     /// </summary>
-    private void ResolveTorizoNormalBomb(
-        RoomEnemySlot torizo,
-        SamusBombProjectileSlot bomb,
-        EnemyInteractionCallback? selectedShotAi)
+    internal void ReactToBombTorizoBomb(EnemyBombContext c, TorizoEnemyState state)
     {
-        bool isBombTorizo = torizo.EnemyDefinitionPointer == EnemyDefinitionId.BombTorizo;
-        bool isGoldenTorizo = torizo.EnemyDefinitionPointer == EnemyDefinitionId.GoldenTorizo;
-        if (!isBombTorizo && !isGoldenTorizo)
-            throw new ArgumentException("Normal-bomb Torizo dispatch requires a Torizo body.");
+        RoomEnemyPlace torizo = c.Enemy;
+        if (c.SelectedShot == TorizoReactions.StandUpSitDownShot)
+            return;
+        // The reaction returns during the hurt flash, and rejects the bomb while the animation is locked.
+        if (torizo.HurtFlash.IsRunning || state.AnimationLocked)
+            return;
+        DamageByNormalBomb(c.Occupant, state, c.PlacedBomb);
+    }
 
-        TorizoEnemyState state = _access.RequireBombTorizoState(torizo);
-        if (selectedShotAi == EnemyInteractionCallback.TorizoStandUpSitDownShot)
+    /// <summary>
+    /// Runs an already-colliding normal bomb through Golden Torizo's hitbox reactions (#2240). Its stand-up and sit-down
+    /// frames take common damage outside the hurt flash while its animation is unlocked, without arming its counterattack;
+    /// its other frames take common damage outside the flash, a bomb first arming its stun while the animation is unlocked.
+    /// </summary>
+    internal void ReactToGoldenTorizoBomb(EnemyBombContext c, TorizoEnemyState state)
+    {
+        RoomEnemyPlace torizo = c.Enemy;
+        if (c.SelectedShot == TorizoReactions.StandUpSitDownShot)
         {
-            // `$C9C2` is a complete no-op in Bomb Torizo's area. Golden Torizo jumps to
-            // `$D658`, which accepts common damage only outside the active flash and while
-            // `toriz_var_04` is zero. This transitional callback never arms the later
-            // counterattack bits or captures a projectile family.
-            if (isBombTorizo || !torizo.FlashTimer.IsZero || state.AnimationLocked)
+            if (torizo.HurtFlash.IsRunning || state.AnimationLocked)
                 return;
-
-            _collision.ApplyCommonNormalBombDamage(torizo, bomb, runGenericDeath: false);
-            if (torizo.Health == 0)
-                BeginBombTorizoDeath(torizo, state);
+            DamageByNormalBomb(c.Occupant, state, c.PlacedBomb);
             return;
         }
-
-        bool validMainCallback = isBombTorizo
-            ? selectedShotAi == EnemyInteractionCallback.BombTorizoShot
-            : selectedShotAi is EnemyInteractionCallback.BombTorizoShot or EnemyInteractionCallback.GoldenTorizoShot;
-        if (!validMainCallback)
-        {
-            throw new InvalidDataException(
-                $"Torizo normal-bomb hitbox AI {selectedShotAi?.ToString() ?? "(unnamed)"} is not translated.");
-        }
-
-        // Both normal callbacks return during the hurt flash. Bomb Torizo also uses its
-        // awakening guard as a hard rejection; Golden's nonzero guard deliberately falls
-        // through to common damage instead.
-        if (!torizo.FlashTimer.IsZero || isBombTorizo && state.AnimationLocked)
+        if (torizo.HurtFlash.IsRunning)
             return;
-
-        if (isGoldenTorizo && !state.AnimationLocked)
-        {
-            // A bomb is neither Missile nor Super Missile, so `$D667` takes LABEL_11 and arms the
-            // stun latch before common damage, whether or not the Super-catch latch is set.
-            SetBehavior(torizo, TorizoBehaviorFlags.Stunned);
-        }
-
-        _collision.ApplyCommonNormalBombDamage(torizo, bomb, runGenericDeath: false);
-        if (torizo.Health == 0)
-            BeginBombTorizoDeath(torizo, state);
+        // A bomb is neither Missile nor Super Missile, so it stuns him before the common damage, whether or not he has
+        // caught a Super Missile; while his animation is locked it does the common damage alone.
+        if (!state.AnimationLocked)
+            state.Stunned = true;
+        DamageByNormalBomb(c.Occupant, state, c.PlacedBomb);
     }
 
-    /// <summary>Restores the normal body rows on alternating Bomb Torizo hurt frames.</summary>
-    private void LoadTorizoDeathPalette() =>
-        _body.LoadTorizoBodyPalette(TorizoPaletteDefinitions.Normal[..16], TorizoPaletteDefinitions.Normal[16..]);
-
-    /// <summary>Selects Golden Torizo's body and belly gradient row from health bits 11 through 14.</summary>
-    private void LoadGoldenTorizoHealthPalette(int health)
+    /// <summary>Applies a normal bomb's common no-death damage to the Torizo, starting its death once its health is gone.</summary>
+    private void DamageByNormalBomb(RoomEnemyOccupant torizo, TorizoEnemyState state, SamusBombOccupant bomb)
     {
-        // $84:8000 selects one of eight 16-color rows using bits 11..14 of health, clamping
-        // the upper half to row seven. Deriving the row start algebraically preserves the
-        // original descending copy while keeping the loop natural for debugger inspection.
-        int selector = SnesLittleEndian.HighByte(checked((ushort)health)) & TorizoCombatDefinitions.HealthPaletteRowBits;
-        if ((selector & TorizoCombatDefinitions.HealthPaletteUpperHalf) != 0)
-            selector = 56;
-        int sourceWord = selector * 2;
-        var colors = _room.Artwork?.AuxiliaryColors ?? throw new InvalidDataException(
-            "Golden Torizo health palettes require installed artwork.");
-        for (int color = 0; color < 16; color++)
-        {
-            _presentation.BossPalettes().TorizoBody.Write(
-                color,
-                colors.Resolve(SuperMetroid.Core.Enemies.Artwork.EnemyAuxiliaryPalette.GoldenTorizoBody,
-                    sourceWord / 16, color));
-            _presentation.BossPalettes().TorizoBelly.Write(
-                color,
-                colors.Resolve(SuperMetroid.Core.Enemies.Artwork.EnemyAuxiliaryPalette.GoldenTorizoBelly,
-                    sourceWord / 16, color));
-        }
+        _collision.ApplyNormalBombDamage(torizo, bomb);
+        if (torizo.Place.Health == 0)
+            BeginTorizoDeath(torizo.Place, state);
     }
 
-    /// <summary>Ports Bomb Torizo's custom hurt callback $AA:C67E.</summary>
-    internal void ApplyBombTorizoHurt(RoomEnemySlot torizo)
+    /// <summary>Shows Golden Torizo's body and belly in the colours of the health band <paramref name="health"/> is in.</summary>
+    private static void ShowGoldenTorizoHealthShade(RoomEnemyPlace torizo, TorizoEnemyState state, int health) =>
+        TorizoBody.ShowLook(torizo, state, TorizoLook.GoldenHealth(GoldenTorizoHealthBand.Of(Ensure.AtLeastZero(health))));
+
+    /// <summary>Runs Bomb Torizo's hurt behaviour (#2240): the low-health drool, then white or its own colours on alternating flash updates.</summary>
+    internal void ApplyBombTorizoHurt(RoomEnemyOccupant occupant, RoomEnemyPlace torizo, TorizoEnemyState torizoEnemyState) =>
+        ApplyHurt(occupant, torizo, torizoEnemyState, unflashed: state => TorizoBody.ShowLook(torizo, state, new TorizoLook(TorizoLookKind.Normal)));
+
+    /// <summary>Runs Golden Torizo's hurt behaviour (#2240): the low-health drool, then white or its health's colours on alternating flash updates.</summary>
+    internal void ApplyGoldenTorizoHurt(RoomEnemyOccupant occupant, RoomEnemyPlace torizo, TorizoEnemyState torizoEnemyState) =>
+        ApplyHurt(occupant, torizo, torizoEnemyState, unflashed: state => ShowGoldenTorizoHealthShade(torizo, state, torizo.Health));
+
+    /// <summary>
+    /// Runs a Torizo's hurt behaviour: the low-health drool, then on the flash's white updates white, and on the others the
+    /// colours <paramref name="unflashed"/> shows.
+    /// </summary>
+    private void ApplyHurt(RoomEnemyOccupant occupant, RoomEnemyPlace torizo, TorizoEnemyState state, Action<TorizoEnemyState> unflashed)
     {
-        _body.MaybeSpawnBombTorizoLowHealthDrool(torizo);
-        if ((torizo.FlashTimer.RawValue & 1) == 0)
-        {
-            if (torizo.EnemyDefinitionPointer == EnemyDefinitionId.GoldenTorizo)
-                LoadGoldenTorizoHealthPalette(torizo.Health);
-            else
-                LoadTorizoDeathPalette();
-        }
+        _body.MaybeSpawnLowHealthDrool(occupant, torizo, state);
+        if (!TorizoCadenceDefinitions.HurtWhiteShown.IsInSecondHalfAt(torizo.HurtFlash.UpdatesLeft))
+            unflashed(state);
         else
-        {
-            for (int color = 0; color < 16; color++)
-            {
-                _presentation.BossPalettes().TorizoBody.Write(color, Bgr555.White);
-                _presentation.BossPalettes().TorizoBelly.Write(color, Bgr555.White);
-            }
-        }
+            TorizoBody.ShowLook(torizo, state, new TorizoLook(TorizoLookKind.White));
     }
 
     /// <summary>Enters the authored death list once and removes the dying statue from Samus collision.</summary>
-    internal void BeginBombTorizoDeath(RoomEnemySlot torizo, TorizoEnemyState state)
+    internal static void BeginTorizoDeath(RoomEnemyPlace torizo, TorizoEnemyState state)
     {
         if (state.DeathStarted)
             return;
         state.DeathStarted = true;
-        state.Function = TorizoFunction.Idle;
-        TorizoBody.StartTorizoBodyProgram(torizo, state, AnimationProgramCursor<TorizoBodyProgram>.Start(TorizoBodyProgram.DeathSequence0));
-        SetBehavior(torizo, TorizoBehaviorFlags.GutBlownUp | TorizoBehaviorFlags.FaceBlownUp);
-        // EnemyShot_Torizo_Normal `$AA:C9B7-$AA:C9BD` sets property $0400 when
-        // entering the death stream. This removes the dying actor from Samus contact and
-        // solid-enemy collision while its flashing/invisible instruction frames continue.
-        torizo.Properties = torizo.Properties.With(EnemyProperties.IgnoreSamusCollision);
+        state.Phase = TorizoPhase.Idle;
+        TorizoBody.StartTorizoBodyAnimation(torizo, state, TorizoAnimations.Start(TorizoAnimation.Dying));
+        state.Breakage = TorizoBreakage.GutAndFaceBlownUp;
+        // The normal Torizo shot reaction makes the actor intangible when
+        // entering the death animation. This removes the dying actor from Samus contact and
+        // solid-enemy collision while its flashing/invisible animation frames continue.
+        torizo.Contact = torizo.Contact.With(EnemyContact.IgnoresSamus);
     }
 
-    /// <summary>Latches <paramref name="flags"/>.</summary>
-    internal void SetBehavior(RoomEnemySlot torizo, TorizoBehaviorFlags flags) => _access.RequireBombTorizoState(torizo).Behavior |= flags;
 
-    /// <summary>Routes overlapping normal bombs through the selected Torizo hitbox callback.</summary>
-    internal void RegisterBombTorizoBombReactions(EnemySharedReactions table)
-    {
-        table.AddBombSpecial(c => c.Enemy.EnemyDefinitionPointer is EnemyDefinitionId.BombTorizo or EnemyDefinitionId.GoldenTorizo,
-            c => ResolveTorizoNormalBomb(c.Enemy, c.Bomb, c.SelectedShotAi));
-    }
+    /// <summary>Bomb Torizo's shot reaction (#2240): its hitbox reactions before impact, then common damage without its death.</summary>
+    /// <param name="state">The state of the Torizo the reaction is built for.</param>
+    internal static EnemyShotReaction BombTorizoShotReaction(TorizoEnemyState state) =>
+        ShotReaction(state, (in EnemyShotContext c) => ResolveBombTorizoShotBeforeImpact(c, state));
 
-    /// <summary>Validates extended hitbox callbacks, handles catches, and defers death to Torizo's own sequence.</summary>
-    internal void RegisterBombTorizoShotReactions(EnemySharedReactions table)
+    /// <summary>
+    /// Golden Torizo's shot reaction (#2240): its own catches, dodges and stuns before impact, then common damage without its
+    /// death. Its definition's own reaction and its body hitboxes' ordinary reaction both come here.
+    /// </summary>
+    /// <param name="state">The state of the Torizo the reaction is built for.</param>
+    internal static EnemyShotReaction GoldenTorizoShotReaction(TorizoEnemyState state) =>
+        ShotReaction(state, (in EnemyShotContext c) => ResolveGoldenTorizoShotBeforeImpact(c, state));
+
+    /// <summary>
+    /// A Torizo's shot reaction, resolving each hit first by <paramref name="beforeImpact"/>. Its stand-up and sit-down
+    /// frames' transitional reaction must stay distinguishable from the ordinary one, which the before-impact resolution
+    /// tells apart.
+    /// </summary>
+    private static EnemyShotReaction ShotReaction(TorizoEnemyState state, EnemyShotStage beforeImpact) => new()
     {
-        table.AddShot(new EnemyShotReaction(enemy => enemy.EnemyDefinitionPointer is EnemyDefinitionId.BombTorizo or EnemyDefinitionId.GoldenTorizo &&
-                                                     EnemyCollision.ShotAi(enemy) == (enemy.EnemyDefinitionPointer == EnemyDefinitionId.BombTorizo
-                                                         ? EnemyInteractionCallback.BombTorizoShot
-                                                         : EnemyInteractionCallback.GoldenTorizoShot))
+        BeforeImpact = beforeImpact,
+        Lethal = EnemyShotLethal.SpeciesOwned,
+        // Both Torizos' shot reactions run the common damage without the hit burst.
+        ShowsHitBurst = EnemyShotReaction.NeverShowsHitBurst,
+        AfterCommon = c =>
         {
-            // Golden's definition installs $D667, but its ordinary extended body hitboxes call shared $C97C; that
-            // wrapper dispatches to $D667 by area. Stand-up/sit-down maps deliberately use $C9C2 instead. That
-            // callback is a no-op for area-zero Bomb Torizo and a guarded direct-damage path for Golden Torizo, so it
-            // must remain distinguishable below.
-            AfterSuperMissileQuake = (in EnemyShotContext c) =>
-            {
-                if (!c.UsesExtendedHitboxes || c.HitboxShotAi is not (
-                        EnemyInteractionCallback.BombTorizoShot or EnemyInteractionCallback.TorizoStandUpSitDownShot))
-                {
-                    throw new InvalidDataException(
-                        $"Torizo hitbox shot AI {c.HitboxShotAi?.ToString() ?? "(unnamed)"} is not translated.");
-                }
-                return false;
-            },
-            BeforeImpact = ResolveTorizoShotBeforeImpact,
-            ExemptFromGenericDeath = true,
-            AfterCommon = c =>
-            {
-                if (c.Enemy.Health == 0)
-                    BeginBombTorizoDeath(c.Enemy, _access.RequireBombTorizoState(c.Enemy));
-            },
-        });
-    }
+            if (c.Enemy.Health == 0)
+                BeginTorizoDeath(c.Enemy, state);
+        },
+    };
 
-    /// <summary>Registers extended body touch damage without invoking the generic death animation.</summary>
-    internal void RegisterBombTorizoTouch(EnemySharedReactions table)
+    /// <summary>Runs extended body touch damage without invoking the generic death animation.</summary>
+    internal void ReactToTorizoTouch(EnemyTouchContext context, TorizoEnemyState torizoEnemyState)
     {
-        table.AddTouch(slot => slot.EnemyDefinitionPointer is EnemyDefinitionId.BombTorizo or EnemyDefinitionId.GoldenTorizo &&
-                               EnemyCollision.TouchAi(slot) == EnemyInteractionCallback.BombTorizoTouch,
-            context =>
-            {
-                if (!context.UsesExtendedHitboxes || context.HitboxTouchAi != EnemyInteractionCallback.BombTorizoTouch)
-                {
-                    throw new InvalidDataException(
-                        $"Torizo hitbox touch AI {context.HitboxTouchAi?.ToString() ?? "(unnamed)"} is not translated.");
-                }
-                _collision.ResolveNormalEnemyTouch(context.Slot, context.Samus, deathAnimation: TouchDeathAnimation.Skip);
-                if (context.Slot.Health == 0)
-                    BeginBombTorizoDeath(context.Slot, _access.RequireBombTorizoState(context.Slot));
-            });
+        _collision.ResolveOrdinaryTouch(context, TouchDeathAnimation.Skip);
+        if (context.Place.Health == 0)
+            BeginTorizoDeath(context.Place, torizoEnemyState);
     }
 
     /// <summary>
-    /// Handles flash/awakening guards and Golden Torizo missile catches before shared
-    /// shot damage; returns true when the hit was consumed by a special reaction.
+    /// Bomb Torizo's guards before shared shot damage (#2240): its stand-up and sit-down frames take no shot, nor does it
+    /// during its hurt flash or while its animation is locked; each such hit is consumed. Returns whether it was.
     /// </summary>
-    internal bool ResolveTorizoShotBeforeImpact(in EnemyShotContext c)
+    internal static bool ResolveBombTorizoShotBeforeImpact(in EnemyShotContext c, TorizoEnemyState torizoState)
     {
-        RoomEnemySlot enemy = c.Enemy;
-        bool isBombTorizo = enemy.EnemyDefinitionPointer == EnemyDefinitionId.BombTorizo;
-        bool isGoldenTorizo = !isBombTorizo;
-        TorizoEnemyState torizoState = _access.RequireBombTorizoState(enemy);
-        if (c.HitboxShotAi == EnemyInteractionCallback.TorizoStandUpSitDownShot)
+        RoomEnemyPlace enemy = c.Enemy;
+        if (c.HitboxShot == TorizoReactions.StandUpSitDownShot || enemy.HurtFlash.IsRunning || torizoState.AnimationLocked)
         {
-            // `$AA:C9C2` returns immediately in area zero. In nonzero areas it calls `$AA:D658`, which admits common
-            // no-death shot damage only while both the flash timer and native `toriz_var_04` are zero. Crucially it
-            // never enters `$AA:D667`, so missiles are not caught, Supers are not reflected, and parameter-two
-            // counterattack bits are not armed through these transitional body rectangles.
-            if (isBombTorizo || !enemy.FlashTimer.IsZero || torizoState.AnimationLocked)
-            {
-                c.Projectiles.EnemyImpacts.ApplyExtendedEnemyCollisionPrelude(c.Projectile.SlotIndex, c.MarksCollision);
-                return true;
-            }
+            c.Projectiles.EnemyImpacts.TouchEnemyWithoutImpact(c.Shot, c.MarksCollision);
+            return true;
         }
-        if (!enemy.FlashTimer.IsZero || isBombTorizo && torizoState.AnimationLocked)
+        return false;
+    }
+
+    /// <summary>
+    /// Golden Torizo's guards and missile catches before shared shot damage (#2240); returns true when the hit was consumed
+    /// by a special reaction.
+    /// </summary>
+    internal static bool ResolveGoldenTorizoShotBeforeImpact(in EnemyShotContext c, TorizoEnemyState torizoState)
+    {
+        RoomEnemyPlace enemy = c.Enemy;
+        // The stand-up and sit-down frames admit common no-death damage only while the flash timer is zero and the body's
+        // animation is unlocked, and never reach the catches: missiles are not caught, Supers are not reflected, and the
+        // counterattack is not armed through these transitional body rectangles.
+        if (c.HitboxShot == TorizoReactions.StandUpSitDownShot && (enemy.HurtFlash.IsRunning || torizoState.AnimationLocked))
         {
-            // Both callbacks return during a damage flash. Bomb Torizo also rejects shots while its awakening guard
-            // is set; Golden Torizo's nonzero guard instead routes through common damage below.
-            c.Projectiles.EnemyImpacts.ApplyExtendedEnemyCollisionPrelude(c.Projectile.SlotIndex, c.MarksCollision);
+            c.Projectiles.EnemyImpacts.TouchEnemyWithoutImpact(c.Shot, c.MarksCollision);
+            return true;
+        }
+        // The reaction returns during a damage flash; a locked animation instead routes through common damage below.
+        if (enemy.HurtFlash.IsRunning)
+        {
+            c.Projectiles.EnemyImpacts.TouchEnemyWithoutImpact(c.Shot, c.MarksCollision);
             return true;
         }
 
-        // A caught Super bypasses family selection, but still reaches the native stun write before common damage.
-        // Animation lock and the transitional hitbox callback bypass that write instead.
-        if (c.HitboxShotAi == EnemyInteractionCallback.BombTorizoShot && isGoldenTorizo &&
-            !torizoState.AnimationLocked &&
-            _body.HasBehavior(enemy, TorizoBehaviorFlags.CaughtSuperMissile))
-            SetBehavior(enemy, TorizoBehaviorFlags.Stunned);
+        // Once he has caught a Super Missile, any shot stuns him before the common damage, unless his animation is
+        // locked or it strikes his stand-up and sit-down frames.
+        if (c.HitboxShot == TorizoReactions.Shot && !torizoState.AnimationLocked && torizoState.CaughtSuperMissile)
+            torizoState.Stunned = true;
 
-        if (c.HitboxShotAi == EnemyInteractionCallback.BombTorizoShot &&
-            isGoldenTorizo && !torizoState.AnimationLocked &&
-            !_body.HasBehavior(enemy, TorizoBehaviorFlags.CaughtSuperMissile))
+        if (c.HitboxShot == TorizoReactions.Shot && !torizoState.AnimationLocked && !torizoState.CaughtSuperMissile)
         {
             if (c.Family == SamusProjectileFamily.Missile)
             {
-                c.Projectiles.EnemyImpacts.ApplyExtendedEnemyCollisionPrelude(c.Projectile.SlotIndex, c.MarksCollision);
-                c.Projectile.Direction = c.Projectile.PackedDirection.WithoutCollisionLifecycleState();
-                torizoState.Function = TorizoFunction.Idle;
-                enemy.InstructionTimer = NativeCountdown.Start(1);
-                _access.RequireBombTorizoState(enemy).BodyProgram = AnimationProgramCursor<TorizoBodyProgram>.Start(_access.FacesRight(enemy)
-                    ? TorizoBodyProgram.GoldenDodgeTurningRight
-                    : TorizoBodyProgram.GoldenDodgeTurningLeft);
+                c.Projectiles.EnemyImpacts.TouchEnemyWithoutImpact(c.Shot, c.MarksCollision);
+                c.Shot.FlyOn();
+                torizoState.Phase = TorizoPhase.Idle;
+                TorizoBody.StartTorizoBodyAnimation(enemy, torizoState, TorizoAnimations.Start(TorizoFacing.FacesRight(torizoState)
+                    ? TorizoAnimation.GoldenDodgeTurningRight
+                    : TorizoAnimation.GoldenDodgeTurningLeft));
                 return true;
             }
 
             if (c.Family == SamusProjectileFamily.SuperMissile)
             {
-                if (c.Samus is not null && _access.BombTorizoFunction12IsNonNegative(enemy, c.Samus))
+                if (TorizoFacing.FacesSamus(enemy, torizoState, c.Samus))
                 {
-                    c.Projectiles.EnemyImpacts.ApplyExtendedEnemyCollisionPrelude(c.Projectile.SlotIndex, c.MarksCollision);
-                    SetBehavior(enemy, TorizoBehaviorFlags.CaughtSuperMissile);
-                    torizoState.Function = TorizoFunction.Idle;
-                    c.Projectile.Direction = c.Projectile.PackedDirection.WithCollisionLifecycleState();
-                    enemy.InstructionTimer = NativeCountdown.Start(1);
-                    _access.RequireBombTorizoState(enemy).BodyProgram = AnimationProgramCursor<TorizoBodyProgram>.Start(_access.Posture(enemy).HasFlag(TorizoPostureFlags.OppositeLegForward)
-                        ? _access.FacesRight(enemy)
-                            ? TorizoBodyProgram.GoldenCaughtSuperFacingRightLeftLegFwd
-                            : TorizoBodyProgram.GoldenCaughtSuperFacingLeftRightLegFwd
-                        : _access.FacesRight(enemy)
-                            ? TorizoBodyProgram.GoldenCaughtSuperFacingRightRightLegFwd
-                            : TorizoBodyProgram.GoldenCaughtSuperFacingLeftLeftLegFwd);
+                    c.Projectiles.EnemyImpacts.TouchEnemyWithoutImpact(c.Shot, c.MarksCollision);
+                    torizoState.CaughtSuperMissile = true;
+                    torizoState.Phase = TorizoPhase.Idle;
+                    c.Shot.Spend();
+                    TorizoBody.StartTorizoBodyAnimation(enemy, torizoState, TorizoAnimations.Start(TorizoFacing.Posture(torizoState).LeadsWithFarFoot
+                        ? TorizoFacing.FacesRight(torizoState)
+                            ? TorizoAnimation.GoldenFacingRightCatchingSuperMissileLeftLegForward
+                            : TorizoAnimation.GoldenFacingLeftCatchingSuperMissileRightLegForward
+                        : TorizoFacing.FacesRight(torizoState)
+                            ? TorizoAnimation.GoldenFacingRightCatchingSuperMissileRightLegForward
+                            : TorizoAnimation.GoldenFacingLeftCatchingSuperMissileLeftLegForward));
                     return true;
                 }
             }
             else
             {
-                // Beams and other common-damage families arm the high-health counterattack branch before entering
-                // normal shot AI.
-                SetBehavior(enemy, TorizoBehaviorFlags.Stunned);
+                // A beam or any other shot that is neither a Missile nor a Super Missile stuns him, arming his
+                // counterattack, before the common damage.
+                torizoState.Stunned = true;
             }
         }
         return false;
     }
 
-    /// <summary>
-    /// Registers Torizo_Hurt for each variant; the common instruction interpreter still
-    /// advances after the hurt callback, matching <c>$A0:8FF7</c>.
-    /// </summary>
-    internal void RegisterBombTorizoHurtAi(EnemySharedReactions table) =>
-        table.AddHurt(slot => slot.EnemyDefinitionPointer is EnemyDefinitionId.BombTorizo or EnemyDefinitionId.GoldenTorizo,
-            (slot, _) => ApplyBombTorizoHurt(slot));
-
-    /// <summary>The callback of the first hitbox the probe overlaps on these frames, or null when they are not this part's.</summary>
-    internal static bool? FindTorizoHitboxCallback(RoomEnemySlot enemy, EnemyHitboxProbe probe, out EnemyInteractionCallback? callback)
+    /// <summary>The reaction of the first hitbox the probe overlaps on a Torizo's frame, which his own entity asks for (#2301).</summary>
+    internal static EnemyHitboxContact FindTorizoHitboxReaction(RoomEnemyPlace enemy, EnemyHitboxProbe probe)
     {
-        callback = null;
-        if (!(enemy.EnemyDefinitionPointer is EnemyDefinitionId.BombTorizo or EnemyDefinitionId.GoldenTorizo &&
-            enemy.Definition.Bank == TorizoCollisionDefinitions.Bank))
-            return null;
-
-        foreach (GoldenTorizoCollisionComponent component in
-                 TorizoCollisionDefinitions.ComponentsAt(probe.Frames.Spritemap(enemy.Frame)))
+        // The body's rectangles lie about Torizo's position; the probe meets their edges as every room position is
+        // compared, by DistanceAcrossRoomEdge.LiesBefore, also an edge reaching past either end of the room.
+        Position16<RoomPixels> origin = enemy.Position.Whole;
+        // A Torizo showing no frame has no hitboxes.
+        IReadOnlyList<EnemyCollisionHitbox> rectangles = enemy.Frame is { } frame ? TorizoCollision.HitboxesAt(frame).Rectangles : [];
+        for (int index = 0; index < rectangles.Count; index++)
         {
-            Position16<RoomPixels> componentOrigin = enemy.Position.Whole + component.Offset;
-            ushort componentX = componentOrigin.X;
-            ushort componentY = componentOrigin.Y;
-            IReadOnlyList<GoldenTorizoCollisionHitbox> rectangles = component.Hitboxes.Rectangles;
-            for (int index = 0; index < rectangles.Count; index++)
-            {
-                GoldenTorizoCollisionHitbox hitbox = rectangles[index];
-                ushort left = unchecked((ushort)(componentX + hitbox.Left));
-                ushort top = unchecked((ushort)(componentY + hitbox.Top));
-                ushort right = unchecked((ushort)(componentX + hitbox.Right));
-                ushort bottom = unchecked((ushort)(componentY + hitbox.Bottom));
-                if (!probe.Overlaps(left, top, right, bottom))
-                    continue;
-                callback = probe.SelectShotCallback
-                    ? TorizoHitboxCallbackCodec.ToCallback(hitbox.Shot)
-                    : TorizoHitboxCallbackCodec.ToCallback(hitbox.Touch);
-                return true;
-            }
+            EnemyCollisionHitbox hitbox = rectangles[index];
+            if (!probe.Overlaps(origin.X + hitbox.Left, origin.Y + hitbox.Top, origin.X + hitbox.Right, origin.Y + hitbox.Bottom))
+                continue;
+            return EnemyHitboxContact.Struck(probe.Contact == HitboxContactKind.Shot ? hitbox.Shot : hitbox.Touch);
         }
-        return false;
+        return EnemyHitboxContact.Missed;
     }
 }

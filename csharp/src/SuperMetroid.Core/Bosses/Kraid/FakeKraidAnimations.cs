@@ -1,107 +1,80 @@
-using SuperMetroid.Core.Programs;
-using K = SuperMetroid.Core.Bosses.Kraid.FakeKraidCueKind;
-using P = SuperMetroid.Core.Bosses.Kraid.FakeKraidProgram;
+using SuperMetroid.Core.Animation;
+using P = SuperMetroid.Core.Bosses.Kraid.FakeKraidSegment;
+using SuperMetroid.Core.Enemies.Artwork;
 
 namespace SuperMetroid.Core.Bosses.Kraid;
 
 /// <summary>
-/// Mini-Kraid's action choice, step and spit animations as typed programs (#641), in place of their bank-$A6 lists. Generated from the verified native lists: each
-/// frame shows a <see cref="FakeKraidFrame"/> pose and each callback becomes a <see cref="FakeKraidCue"/> with its typed operands.
+/// Fake Kraid's action choice, step and spit animations (#641). Each
+/// frame shows a <see cref="EnemyFrameId"/> and each cue is a <see cref="FakeKraidCue"/> saying what it does.
 /// </summary>
 internal static class FakeKraidAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<FakeKraidProgram, FakeKraidFrame, FakeKraidCue> Programs { get; } = new(
-        new Dictionary<FakeKraidProgram, AnimationProgramStep<FakeKraidProgram, FakeKraidFrame, FakeKraidCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<FakeKraidSegment, EnemyFrameId, FakeKraidCue> Segments { get; } = new(
+        new Dictionary<FakeKraidSegment, AnimationBeat<EnemyFrameId, FakeKraidCue>[]>
     {
-        [P.ChooseActionFacingLeft] =
+        [P.ChooseAction] =
         [
-            Cue(new(K.ChooseAction)),
-            FallInto(P.StepForwardsFacingLeft),
+            Cue(new FakeKraidCue.ChooseAction()),
         ],
-        [P.StepForwardsFacingLeft] =
-        [
-            Show(0, 16),
-            Show(1, 12),
-            Show(2, 8),
-            Show(3, 12),
-            Cue(new(K.Move)),
-            GoTo(P.ChooseActionFacingLeft),
-        ],
-        [P.ChooseAlternateActionFacingLeft] =
-        [
-            Cue(new(K.ChooseAction)),
-            FallInto(P.StepBackwardsFacingLeft),
-        ],
-        [P.StepBackwardsFacingLeft] =
-        [
-            Show(0, 16),
-            Cue(new(K.Move)),
-            Show(3, 12),
-            Show(2, 8),
-            Show(1, 12),
-            GoTo(P.ChooseAlternateActionFacingLeft),
-        ],
-        [P.FireSpitFacingLeft] =
-        [
-            Show(4, 16),
-            Cue(new(K.PlayCrySound)),
-            Show(5, 8),
-            Cue(new(K.SpitLeft)),
-            Show(6, 16),
-            Show(5, 8),
-            GoTo(P.ChooseActionFacingLeft),
-        ],
-        [P.ChooseActionFacingRight] =
-        [
-            Cue(new(K.ChooseAction)),
-            FallInto(P.StepForwardsFacingRight),
-        ],
-        [P.StepForwardsFacingRight] =
-        [
-            Show(7, 16),
-            Show(8, 12),
-            Show(9, 8),
-            Show(10, 12),
-            Cue(new(K.Move)),
-            GoTo(P.ChooseActionFacingRight),
-        ],
-        [P.ChooseAlternateActionFacingRight] =
-        [
-            Cue(new(K.ChooseAction)),
-            FallInto(P.StepBackwardsFacingRight),
-        ],
-        [P.StepBackwardsFacingRight] =
-        [
-            Show(7, 16),
-            Cue(new(K.Move)),
-            Show(10, 12),
-            Show(9, 8),
-            Show(8, 12),
-            GoTo(P.ChooseAlternateActionFacingRight),
-        ],
-        [P.FireSpitFacingRight] =
-        [
-            Show(11, 16),
-            Cue(new(K.PlayCrySound)),
-            Show(12, 8),
-            Cue(new(K.SpitRight)),
-            Show(13, 16),
-            Show(12, 8),
-            GoTo(P.ChooseActionFacingRight),
-        ],
+        [P.StepForwardsFacingLeft] = StepForwards(FakeKraidPoses.Left),
+        [P.StepBackwardsFacingLeft] = StepBackwards(FakeKraidPoses.Left),
+        [P.FireSpitFacingLeft] = FireSpit(FakeKraidPoses.Left),
+        [P.StepForwardsFacingRight] = StepForwards(FakeKraidPoses.Right),
+        [P.StepBackwardsFacingRight] = StepBackwards(FakeKraidPoses.Right),
+        [P.FireSpitFacingRight] = FireSpit(FakeKraidPoses.Right),
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<FakeKraidProgram, FakeKraidFrame, FakeKraidCue> Show(int pose, int duration) => AnimationProgramStep<FakeKraidProgram, FakeKraidFrame, FakeKraidCue>.Show(new(pose), duration);
+    /// <summary>
+    /// The animation that starts at each step and spit (#2214): it plays, then chooses the next action, which always
+    /// continues at the step or spit it picks, so no animation plays past its choice and none starts at the choice.
+    /// </summary>
+    private static Dictionary<FakeKraidSegment, Animation<FakeKraidSegment>> StartingAt { get; } =
+        new[]
+        {
+            P.StepForwardsFacingLeft, P.StepBackwardsFacingLeft, P.FireSpitFacingLeft,
+            P.StepForwardsFacingRight, P.StepBackwardsFacingRight, P.FireSpitFacingRight,
+        }.ToDictionary(segment => segment, segment => new Animation<FakeKraidSegment>(
+            [Segments.Whole(segment), Segments.Whole(P.ChooseAction)], AnimationEnd.Holds));
+
+    /// <summary>The animation that starts at <paramref name="segment"/>.</summary>
+    internal static Animation<FakeKraidSegment> StartingWith(FakeKraidSegment segment) => StartingAt[segment];
+
+    /// <summary>His step forwards over a facing's poses (#2557): feet together, the front foot lifting and forward, then planted, moving as it plants.</summary>
+    private static AnimationBeat<EnemyFrameId, FakeKraidCue>[] StepForwards(FakeKraidPoses poses) =>
+    [
+        Show(poses.SteppingFeetTogether, 16),
+        Show(poses.SteppingFrontFootLifting, 12),
+        Show(poses.SteppingFrontFootForward, 8),
+        Show(poses.SteppingFeetPlanted, 12),
+        Cue(new FakeKraidCue.Move()),
+    ];
+
+    /// <summary>His step backwards over a facing's poses (#2557): feet together, moving, then planted and the front foot forward and lifting.</summary>
+    private static AnimationBeat<EnemyFrameId, FakeKraidCue>[] StepBackwards(FakeKraidPoses poses) =>
+    [
+        Show(poses.SteppingFeetTogether, 16),
+        Cue(new FakeKraidCue.Move()),
+        Show(poses.SteppingFeetPlanted, 12),
+        Show(poses.SteppingFrontFootForward, 8),
+        Show(poses.SteppingFrontFootLifting, 12),
+    ];
+
+    /// <summary>His spit over a facing's poses (#2557): his mouth closed, his cry, opening, spitting the way he faces, wide and closing.</summary>
+    private static AnimationBeat<EnemyFrameId, FakeKraidCue>[] FireSpit(FakeKraidPoses poses) =>
+    [
+        Show(poses.MouthClosed, 16),
+        Cue(new FakeKraidCue.PlayCrySound()),
+        Show(poses.MouthOpening, 8),
+        Cue(new FakeKraidCue.Spit(poses.Facing)),
+        Show(poses.MouthWide, 16),
+        Show(poses.MouthOpening, 8),
+    ];
+
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyFrameId, FakeKraidCue> Show(EnemyFrameId frame, int duration) => new AnimationBeat<EnemyFrameId, FakeKraidCue>.Frame(frame, duration);
 
     /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<FakeKraidProgram, FakeKraidFrame, FakeKraidCue> Cue(FakeKraidCue cue) => AnimationProgramStep<FakeKraidProgram, FakeKraidFrame, FakeKraidCue>.Publish(cue);
-
-    /// <summary>Continues at <paramref name="program"/>.</summary>
-    private static AnimationProgramStep<FakeKraidProgram, FakeKraidFrame, FakeKraidCue> GoTo(FakeKraidProgram program) => AnimationProgramStep<FakeKraidProgram, FakeKraidFrame, FakeKraidCue>.GoTo(program);
-
-    /// <summary>Runs on into <paramref name="program"/>, authored next.</summary>
-    private static AnimationProgramStep<FakeKraidProgram, FakeKraidFrame, FakeKraidCue> FallInto(FakeKraidProgram program) => AnimationProgramStep<FakeKraidProgram, FakeKraidFrame, FakeKraidCue>.FallInto(program);
-
+    private static AnimationBeat<EnemyFrameId, FakeKraidCue> Cue(FakeKraidCue cue) => new AnimationBeat<EnemyFrameId, FakeKraidCue>.Event(cue);
 }

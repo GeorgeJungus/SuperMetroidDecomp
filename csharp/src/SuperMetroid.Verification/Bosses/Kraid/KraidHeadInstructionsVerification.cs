@@ -1,12 +1,16 @@
+using SuperMetroid.TestSupport.MovieReplay;
+using SuperMetroid.AssetExtraction.Audio;
 using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Bosses.Kraid.KraidContourCaseMappingsVerification;
 using static SuperMetroid.Verification.Bosses.Kraid.KraidHeadCommandMappingVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
+using SuperMetroid.Core.Bosses;
 using SuperMetroid.Core.Bosses.Kraid;
 using SuperMetroid.Core.Bosses.Kraid.Artwork;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.AssetExtraction.Video;
 namespace SuperMetroid.Verification.Bosses.Kraid;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -15,63 +19,63 @@ using SuperMetroid.Core.World;
 internal static class KraidHeadInstructionsVerification
 {
     /// <summary>Checks the head programs against the cartridge, production interpretation, and the timer and growth consumers.</summary>
-    internal static void VerifyKraidHeadInstructionDefinitions(SuperMetroidAddressSpace rom)
+    internal static void VerifyKraidHeadInstructionDefinitions(CartridgeImportAddressSpace rom)
     {
         Suite(nameof(VerifyKraidHeadCommandMapping), () => VerifyKraidHeadCommandMapping(rom));
         Suite(nameof(VerifyKraidGrowthResumeCases), () => VerifyKraidGrowthResumeCases(rom));
         Suite(nameof(VerifyProductionInterpreter), () => VerifyProductionInterpreter(rom));
         Suite(nameof(VerifyTimerAndGrowthConsumers), () => VerifyTimerAndGrowthConsumers(rom));
 
-        var unstarted = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = InstalledFixtures.EnemyTiles, BossArtwork = InstalledFixtures.BossArtwork, AreaArtwork = InstalledFixtures.AreaArtwork };
-        Func<RoomEnemySlot, KraidEnemyState, ushort> run = unstarted.KraidBehavior.Head.ExecuteKraidHeadInstruction;
-        AssertThrows<InvalidDataException>(() => run(unstarted.SlotTable.Slots[0], new KraidEnemyState()),
+        var unstarted = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(InstalledFixtures.EnemyTiles), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, installedBosses: InstalledFixtures.BossArtwork);
+        Func<KraidEnemyState, KraidHeadAnimationResult> run = unstarted.KraidBehavior.Head.RunKraidHeadAnimationStep;
+        AssertThrows<InvalidDataException>(() => run(new KraidEnemyState(KraidPartsFixtures.Standalone())),
             "an unstarted Kraid head program fails loudly, as an unset native cursor did");
 
         Console.WriteLine(
-            "Kraid head programs: 28 native records, both cries, all entry cursors and delays, every growth resume, and production interpretation pass with the private streams forbidden.");
+            "Kraid head programs: the 19 native records of the three started lists, both cries, all entry cursors and delays, every growth resume, and production interpretation pass with the private streams forbidden.");
     }
 
     /// <summary>Executes the head program from every native cursor and checks poses, durations, image uploads, cries and the resting cursor.</summary>
-    private static void VerifyProductionInterpreter(SuperMetroidAddressSpace rom)
+    private static void VerifyProductionInterpreter(CartridgeImportAddressSpace rom)
     {
-        var native = new KraidHeadNativeCursors(CartridgeImportSource.Require(rom));
+        var native = new KraidHeadNativeCursors(rom);
         foreach (KraidHeadNativeRecord record in native.Records)
         {
             var guard = new KraidHeadProgramReadGuard(rom);
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = InstalledFixtures.EnemyTiles, BossArtwork = InstalledFixtures.BossArtwork, AreaArtwork = InstalledFixtures.AreaArtwork };
-            enemies.Presentation.BindVram(BgArtworkFixtures.For(new SnesVram()));
-            Func<RoomEnemySlot, KraidEnemyState, ushort> execute = enemies.KraidBehavior.Head.ExecuteKraidHeadInstruction;
-            RoomEnemySlot body = enemies.SlotTable.Slots[0];
-            var state = new KraidEnemyState { HeadProgram = record.Cursor };
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(InstalledFixtures.EnemyTiles), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, installedBosses: InstalledFixtures.BossArtwork);
+            enemies.Presentation.BindBackgrounds(BgArtworkFixtures.For(new SnesVram()));
+            Func<KraidEnemyState, KraidHeadAnimationResult> execute = enemies.KraidBehavior.Head.RunKraidHeadAnimationStep;
+            RoomEnemyPlace body = enemies.Places.InUpdateOrder[0];
+            var state = new KraidEnemyState(KraidPartsFixtures.Standalone());
+            state.HeadPlayback = record.Playback;
 
-            ushort result = execute(body, state);
+            KraidHeadAnimationResult result = execute(state);
             if (record.IsTerminator)
             {
-                AssertEqual(ushort.MaxValue, result, $"Kraid terminator ${record.Pointer:X4} result");
-                AssertEqual(record.Cursor, state.HeadProgram, $"Kraid terminator ${record.Pointer:X4} keeps cursor");
+                AssertEqual(KraidHeadAnimationResult.AnimationEnded, result, $"Kraid terminator ${record.Pointer:X4} result");
+                AssertEqual(record.Playback, state.HeadPlayback, $"Kraid terminator ${record.Pointer:X4} keeps its holding place");
             }
             else
             {
                 // A cry runs on into the pose authored after it.
                 KraidHeadNativeRecord displayed = record.IsPose
                     ? record
-                    : native.RecordAt(native.CursorAt(unchecked((ushort)(record.Pointer + 2))));
-                AssertEqual((ushort)1, result, $"Kraid command ${record.Pointer:X4} reaches timed frame");
-                AssertEqual(displayed.Opcode, state.Parts[0].HeadTimer, $"Kraid command ${record.Pointer:X4} installs duration");
+                    : native.RecordAt(native.PlaybackAt(unchecked((ushort)(record.Pointer + 2))));
+                AssertEqual(KraidHeadAnimationResult.PoseShown, result, $"Kraid command ${record.Pointer:X4} reaches timed frame");
+                AssertEqual(displayed.Opcode, state.HeadHold.UpdatesLeft, $"Kraid command ${record.Pointer:X4} holds the pose for its duration");
                 KraidHeadFrame shown = state.DisplayedHeadFrame
                     ?? throw new InvalidOperationException("Verification requires a displayed Kraid head pose.");
                 AssertEqual(displayed.Tilemap, KraidHeadFrameDefinitions.PresentationKey(shown),
                     $"Kraid command ${record.Pointer:X4} displays its pose's image");
-                AssertEqual(displayed.OuterShape, (ushort)shown.VulnerableShape, $"Kraid command ${record.Pointer:X4} outer shape");
-                AssertEqual(native.CursorAt(unchecked((ushort)(displayed.Pointer + 8))), state.HeadProgram,
+                AssertEqual(displayed.OuterShape, KraidNativeWords.MouthHitboxes.Word(shown.VulnerableShape), $"Kraid command ${record.Pointer:X4} outer shape");
+                AssertEqual(unchecked((ushort)(displayed.Pointer + 8)), native.PointerAt(state.HeadPlayback ?? throw new InvalidOperationException("Verification requires a started Kraid head.")),
                     $"Kraid command ${record.Pointer:X4} advances cursor");
-                AssertEqual(1, state.HeadTilemapUploadCount, $"Kraid command ${record.Pointer:X4} uploads one head tilemap");
             }
 
             if (!record.IsPose && !record.IsTerminator)
             {
-                AssertEqual((byte)record.Sound,
-                    (enemies.KraidBehavior.Access.LastKraidSoundEffect ?? throw new InvalidOperationException("Verification requires enemies.KraidBehavior.LastKraidSoundEffect.")).SoundEffect.Value,
+                AssertEqual(SoundEffectCommands.Decode(SoundEffectLibrary.Enemies, (byte)record.Sound),
+                    enemies.Audio.LatestSound ?? throw new InvalidOperationException("Verification requires a Kraid sound request."),
                     $"Kraid sound command ${record.Pointer:X4} queues exact sound");
             }
             AssertEqual(0, guard.ForbiddenReadAttempts, $"Kraid command ${record.Pointer:X4} avoids compiled stream");
@@ -79,59 +83,54 @@ internal static class KraidHeadInstructionsVerification
     }
 
     /// <summary>Checks roar, glow, death, and all 16-bit growth-resume timer inputs against native selection.</summary>
-    private static void VerifyTimerAndGrowthConsumers(SuperMetroidAddressSpace rom)
+    private static void VerifyTimerAndGrowthConsumers(CartridgeImportAddressSpace rom)
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { TileArtwork = InstalledFixtures.EnemyTiles, BossArtwork = InstalledFixtures.BossArtwork, AreaArtwork = InstalledFixtures.AreaArtwork };
-        var state = new KraidEnemyState();
-        enemies.KraidBehavior.Access.Kraid = state;
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(InstalledFixtures.EnemyTiles), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, installedBosses: InstalledFixtures.BossArtwork);
+        enemies.Places.BindKraidPartsInRoomOrder();
+        KraidEnemyState state = enemies.KraidBehavior.BeginEncounterInRoomOrder(enemies.Places);
         var guard = new KraidHeadProgramReadGuard(rom);
-        enemies.Presentation.BindCgram(new SnesCgram());
-        enemies.Presentation.BindVram(BgArtworkFixtures.For(new SnesVram()));
-        var glow = new Action<RoomEnemySlot, KraidEnemyState>(enemies.KraidBehavior.Head.InitializeKraidEyeGlow);
-        var death = new Action<RoomEnemySlot, KraidEnemyState>(enemies.KraidBehavior.Death.InitializeKraidDeath);
-        var combat = new Action<RoomEnemySlot, KraidEnemyState, VramWriteQueue?, ushort>(enemies.KraidBehavior.RunKraidCombatFunction);
-        RoomEnemySlot body = enemies.SlotTable.Slots[0];
+        enemies.Presentation.BindBackgrounds(BgArtworkFixtures.For(new SnesVram()));
+        var glow = new Action<KraidEnemyState>(glowState => enemies.KraidBehavior.Head.InitializeKraidEyeGlow(glowState, (KraidStageRun.Fighting)glowState.BodyState.Run));
+        var death = new Action<KraidEnemyState>(deathState => enemies.KraidBehavior.Death.InitializeKraidDeath(deathState, RoomEnemyFrameFixtures.StandaloneSamus()));
+        var combat = new Action<RoomEnemyPlace, KraidEnemyState, ushort>((combatBody, combatState, cameraX) =>
+            enemies.KraidBehavior.RunKraidBodyStage(combatBody, combatState, cameraX, RoomEnemyFrameFixtures.StandaloneSamus()));
+        RoomEnemyPlace body = enemies.Places.InUpdateOrder[0];
         state.InitialHealth = 1000;
+        // A thinking wait at zero has run out and holds (#2538): only the update its last count runs out on roars.
         for (int raw = 0; raw <= ushort.MaxValue; raw++)
         {
-            state.Parts[0].Function = KraidAiFunction.MainloopThinking;
-            state.ThinkingTimer = NativeCountdown.FromRaw((ushort)raw);
-            state.Parts[0].HeadTimer = 999;
-            combat(body, state, null, 0);
+            state.BodyState.FightPhase = KraidFightPhase.FirstPhaseThinking;
+            state.ThinkingWait.SetUpdatesLeft(raw);
+            state.HeadHold.LastFor(999);
+            combat(body, state, 0);
             AssertEqual(raw == 1
-                    ? (ushort)KraidHeadAnimations.RoarEntryDuration
-                    : (ushort)999,
-                state.Parts[0].HeadTimer, "Roar timer loads only on thinker expiry");
+                    ? KraidHeadAnimations.Starting(KraidHeadSegment.Roar).Delay
+                    : 999,
+                state.HeadHold.UpdatesLeft, "the roar starts only on the thinking's last update");
 
-            state.Parts[0].Function = KraidAiFunction.SecondPhaseThinking;
-            state.ThinkingTimer = NativeCountdown.FromRaw((ushort)raw);
-            state.Parts[0].HeadTimer = 999;
-            combat(body, state, null, 0);
+            state.BodyState.FightPhase = KraidFightPhase.SecondPhaseThinking;
+            state.ThinkingWait.SetUpdatesLeft(raw);
+            state.HeadHold.LastFor(999);
+            combat(body, state, 0);
             AssertEqual(raw == 1
-                    ? (ushort)KraidHeadAnimations.RoarEntryDuration
-                    : (ushort)999,
-                state.Parts[0].HeadTimer, "Second-phase roar timer loads only on thinker expiry");
+                    ? KraidHeadAnimations.Starting(KraidHeadSegment.Roar).Delay
+                    : 999,
+                state.HeadHold.UpdatesLeft, "the grown roar starts only on the thinking's last update");
         }
 
-        glow(body, state);
+        glow(state);
         AssertEqual(
-            unchecked(KraidHeadAnimations.EyeGlowEntryDuration - 1),
-            state.Parts[0].HeadTimer, "Eye glow consumes one timer tick on initialization");
-        state.HurtFrame = 1;
-        state.Parts[0].HeadTimer = 999;
-        death(body, state);
-        AssertEqual(999, state.Parts[0].HeadTimer,
-            "Active hurt frame delays death timer setup");
-        state.HurtFrame = 0;
-        death(body, state);
-        AssertEqual(KraidHeadAnimations.DeathEntryDuration, state.Parts[0].HeadTimer,
-            "Death initialization installs native timer without ticking");
+            KraidHeadAnimations.Starting(KraidHeadSegment.EyeGlow).Delay - 1,
+            state.HeadHold.UpdatesLeft, "the eye glow's start takes the first update of its opening pose's hold");
+        state.HeadHold.LastFor(999);
+        death(state);
+        AssertEqual(KraidHeadAnimations.Starting(KraidHeadSegment.Death).Delay, state.HeadHold.UpdatesLeft,
+            "the death's start holds its opening pose for its whole duration");
         AssertEqual(0, guard.ForbiddenReadAttempts,
             "Kraid timer/growth consumers avoid compiled head programs");
     }
 
     /// <summary>Guards compiled head-program bytes while observing Kraid's typed live-tilemap WRAM read.</summary>
-    [CpuBusBoundary("exact bus test: witnesses that Kraid reads the $A7:1002 live tilemap alias only through typed WRAM reads, never the generic bus, with compiled head-program bytes forbidden")]
     internal sealed class KraidHeadProgramReadGuard(ISnesAddressSpace source) :
         ISnesWritableAddressSpace, IImportCartridgeSource, ISnesMutableMemory
     {

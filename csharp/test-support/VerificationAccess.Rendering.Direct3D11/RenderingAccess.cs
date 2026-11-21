@@ -30,4 +30,23 @@ internal static class RenderingAccess
             }
         }
     }
+
+    /// <summary>Snapshots the mailbox's generation, replacements and pending-frame state under its synchronization lock.</summary>
+    extension(LatestRenderFrameMailbox self)
+    {
+        /// <summary>Reads the generation, replacements and pending frame under the mailbox's own lock.</summary>
+        internal RenderMailboxCounterView VerificationCounters
+        {
+            get
+            {
+                lock (self.sync)
+                {
+                    return new RenderMailboxCounterView(
+                        self.Generation,
+                        self.Replaced,
+                        self.Pending is not null);
+                }
+            }
+        }
+    }
 }

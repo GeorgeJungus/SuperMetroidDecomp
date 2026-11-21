@@ -1,8 +1,8 @@
 namespace SuperMetroid.Core.Enemies.Dragon;
 
-/// <summary>What a cue of Dragon's programs does: one per bank-$A2 instruction its lists use.</summary>
+/// <summary>What a cue of Dragon's animations does: finish the body's attack animation.</summary>
 internal enum DragonCueKind
 {
-    /// <summary>Marks the body's attack animation complete for main AI (<c>AttackFinishedCallback</c>, $A2:E5FB).</summary>
+    /// <summary>Finishes the body's attack animation: the attacking body moves to <see cref="DragonAction.AttackFinished"/>.</summary>
     FinishAttack,
 }

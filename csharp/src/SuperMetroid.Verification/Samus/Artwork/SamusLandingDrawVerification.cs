@@ -1,6 +1,6 @@
+using SuperMetroid.Core.Rooms.LevelData;
 using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.Core.Assets;
-using SuperMetroid.Core.Frontend;
 using SuperMetroid.Core.Hud;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Runtime;
@@ -16,11 +16,11 @@ internal static class SamusLandingDrawVerification
     /// <summary>Lands from a standing jump, a running jump and a fall through the production runtime; every update draws Samus's body on screen.</summary>
     internal static void VerifySamusLandingDraws()
     {
-        int landings = CheckLanding("standing jump", setup: _ => { }, update => update < 8 ? SnesButton.A : 0);
-        landings += CheckLanding("running jump", setup: _ => { }, update => update < 8 ? SnesButton.Right | SnesButton.A : SnesButton.Right);
+        int landings = CheckLanding("standing jump", setup: _ => { }, update => update < 8 ? ControllerButton.A : 0);
+        landings += CheckLanding("running jump", setup: _ => { }, update => update < 8 ? ControllerButton.Right | ControllerButton.A : ControllerButton.Right);
         landings += CheckLanding("fall", runtime =>
         {
-            SamusState samus = runtime.Player.IntroducedSamus;
+            SamusState samus = runtime.Player.Samus;
             samus.Position = samus.Position.WithWholeY(120);
         }, _ => 0);
         Console.WriteLine($"#1397: {landings} landing-pose updates across a standing jump, a running jump and a fall draw Samus on screen.");
@@ -30,21 +30,21 @@ internal static class SamusLandingDrawVerification
     /// Starts Samus grounded in a closed box, applies <paramref name="setup"/>, then steps with <paramref name="input"/>
     /// and checks that every update draws her body on screen. Returns how many updates showed a landing pose.
     /// </summary>
-    private static int CheckLanding(string name, Action<SuperMetroidRuntime> setup, Func<int, SnesButton> input)
+    private static int CheckLanding(string name, Action<SuperMetroidRuntime> setup, Func<int, ControllerButton> input)
     {
         SuperMetroidRuntime runtime = CreateRetailRuntimeFixture();
-        runtime.HudSetup.InitializeHud(HudSnapshot.CeresDebug);
+        runtime.HudSetup.InitializeHud(HudSnapshot.NewGame);
         runtime.FrameBoundary.BeginAcceptedFrame(0);
         runtime.RoomLoader.InitializeStartingCeresRoom();
-        runtime.RoomLoader.InitializeCeresStartSamus();
+        runtime.RoomLoader.InitializeCeresStartSamus(runtime.Room.LoadedScope);
         runtime.LoadCartridgeRoomForDebug(runtime.Room.LoadedRoom.Definition, new Position16<RoomPixels>(0, 0));
         var level = runtime.Room.LoadedLevelData;
         for (int y = 0; y <= 16; y++)
         for (int x = 0; x < level.Size.X; x++)
-            level.SetForegroundEntry(y * level.Size.X + x,
-                y is 0 or 16 || x is 0 or 15 ? (ushort)0x8000 : (ushort)0);
+            level.SetTerrain(y * level.Size.X + x,
+                y is 0 or 16 || x is 0 or 15 ? RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.SolidBlock) : default);
         runtime.InitializeDebugGroundedSamus(64, 232, 16);
-        SamusState samus = runtime.Player.IntroducedSamus;
+        SamusState samus = runtime.Player.Samus;
         samus.Control.Unlock();
         samus.Pose = SamusPoseId.FacingRightNormalPose;
         SamusPoseMetadata.RefreshCollisionRadii(samus);
@@ -60,7 +60,8 @@ internal static class SamusLandingDrawVerification
             AssertTrue(body.Length > 0, $"{name} update {update} ({samus.Pose}) draws Samus's body");
             AssertTrue(body.Any(OverlapsScreen),
                 $"{name} update {update} ({samus.Pose}) draws Samus's body on screen, not at {string.Join(", ", body.Select(draw => draw.ToString()))}");
-            if (samus.Pose is >= SamusPoseId.NormalLandingRightPose and <= SamusPoseId.SpinLandingLeftPose)
+            if (samus.Pose is SamusPoseId.NormalLandingRightPose or SamusPoseId.NormalLandingLeftPose or
+                SamusPoseId.SpinLandingRightPose or SamusPoseId.SpinLandingLeftPose)
                 landingUpdates++;
         }
         AssertTrue(landingUpdates > 0, $"{name} reaches a landing pose");
@@ -69,6 +70,6 @@ internal static class SamusLandingDrawVerification
 
     /// <summary>Whether any of the draw's placed parts covers a visible screen pixel.</summary>
     private static bool OverlapsScreen(SpriteDraw draw) => Enumerable.Range(0, draw.Frame.Parts.Length).Select(draw.Place).Any(part =>
-        part.Position.X + part.Size.X > 0 && part.Position.X < FrontendFrame.Width &&
-        part.Position.Y + part.Size.Y > 0 && part.Position.Y < FrontendFrame.Height);
+        part.Position.X + part.Size.X > 0 && part.Position.X < SuperMetroid.Core.Spatial.ScreenGeometry.ScreenWidthPixels &&
+        part.Position.Y + part.Size.Y > 0 && part.Position.Y < SuperMetroid.Core.Spatial.ScreenGeometry.ScreenHeightPixels);
 }

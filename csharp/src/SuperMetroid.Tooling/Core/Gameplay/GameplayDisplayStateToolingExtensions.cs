@@ -1,5 +1,4 @@
 ﻿using SuperMetroid.Core.Enemies.MorphBallEye;
-using SuperMetroid.Core.Runtime;
 
 namespace SuperMetroid.Core.Gameplay;
 
@@ -10,9 +9,9 @@ internal static class GameplayDisplayStateToolingExtensions
     extension(GameplayDisplayState self)
     {
         /// <summary>
-        /// Morph-ball eye beam geometry published with <see cref="SuperMetroidRuntime.DisplayedSprites"/>. A nullable
-        /// record distinguishes a genuinely inactive beam from a malformed active slot.
+        /// The Morph Ball eye beam's cone the displayed frame shows, latched at the frame's end with
+        /// the runtime's displayed sprites; null while no beam exists or no room's frame is latched.
         /// </summary>
-        public MorphBallEyeBeamRenderSnapshot? DisplayedMorphBallEyeBeam => self.Latched.MorphBallEyeBeam;
+        public MorphBallEyeBeamCone? DisplayedMorphBallEyeBeam => (self.Latched as RoomFrameLatch)?.MorphBallEyeBeam;
     }
 }

@@ -1,8 +1,9 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.Core.Enemies.Projectiles;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Bosses.Kraid;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Bosses.Kraid;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -11,23 +12,22 @@ using SuperMetroid.Core.World;
 internal static class KraidRockLaunchDefinitionsVerification
 {
     /// <summary>Compares all RNG words against the eight native signed 8.8 speed choices.</summary>
-    private static void VerifyKraidRockLaunchSpeedSelection(SuperMetroidAddressSpace rom)
+    private static void VerifyKraidRockLaunchSpeedSelection(CartridgeImportAddressSpace rom)
     {
         for (int raw = 0; raw <= ushort.MaxValue; raw++)
         {
             int address = 0xa7bc65 + (raw & 14);
-            ushort expected = SnesLittleEndian.Word(KraidRockLaunchSpeedSelectionRomByte(rom, address), KraidRockLaunchSpeedSelectionRomByte(rom, address + 1));
-            AssertEqual(expected, KraidRockLaunchDefinitions.FromRandom((ushort)raw),
+            ushort expected = LittleEndianBytes.Word(KraidRockLaunchSpeedSelectionRomByte(rom, address), KraidRockLaunchSpeedSelectionRomByte(rom, address + 1));
+            AssertEqual(expected, KraidRockLaunchDefinitions.SpitLaunch.Choose((ushort)raw).RawValue,
                 "Every native Kraid rock velocity selection");
         }
     }
 
     /// <summary>Reads the native velocity table as the selection oracle.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Kraid rock launch speed selection")]
-    private static byte KraidRockLaunchSpeedSelectionRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
+    private static byte KraidRockLaunchSpeedSelectionRomByte(CartridgeImportAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
 
     /// <summary>Checks wrapped spawn offsets, projectile fields, and RNG read count without table rereads.</summary>
-    internal static void VerifyKraidRockLaunchDefinitions(SuperMetroidAddressSpace rom, bool definitionsOnly = false)
+    internal static void VerifyKraidRockLaunchDefinitions(CartridgeImportAddressSpace rom, bool definitionsOnly = false)
     {
         Suite(nameof(VerifyKraidRockLaunchSpeedSelection), () => VerifyKraidRockLaunchSpeedSelection(rom));
         if (definitionsOnly)
@@ -35,24 +35,28 @@ internal static class KraidRockLaunchDefinitionsVerification
             Console.WriteLine("Kraid spit speeds: all65536 RNG words match the eight native signed8.8 choices.");
             return;
         }
-        ushort Word(int address) => SnesLittleEndian.Word(KraidRockLaunchDefinitionsRomByte(rom, address), KraidRockLaunchDefinitionsRomByte(rom, address + 1));
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
+        ushort Word(int address) => LittleEndianBytes.Word(KraidRockLaunchDefinitionsRomByte(rom, address), KraidRockLaunchDefinitionsRomByte(rom, address + 1));
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
         ushort random = 0;
         int reads = 0;
         enemies.VerificationServices().ReadRandom = () => { reads++; return random; };
         enemies.VerificationServices().NextRandom = () => throw new InvalidOperationException("Kraid rock must not advance RNG.");
-        Func<RoomEnemySlot, bool> spawn = enemies.KraidBehavior.Head.SpawnKraidSpitRock;
-        var body = enemies.SlotTable.Slots[0];
-        var rock = enemies.Projectiles.EnemyProjectiles[^1];
+        Action<RoomEnemyPlace> spawn = enemies.KraidBehavior.Head.SpawnKraidSpitRock;
+        var body = enemies.Places.InUpdateOrder[0];
+        // The place's projectile before each spawn is a stale rock the check leaves there.
+        var rock = enemies.OccupyProjectile(17, RoomEnemyProjectileKind.KraidSpitRock);
         for (int raw = 0; raw <= ushort.MaxValue; raw++)
         {
             random = (ushort)raw;
             ushort expected = Word(EnemyRomTablePointers.Kraid.RockXVelocityWords + (raw & 14));
-            rock.Clear();
+            rock.Delete();
             rock.Position = rock.Position.WithFractionY(0xffff).WithFractionX(0xffff);
             body.Position = body.Position.WithWhole(new((ushort)raw, (ushort)(ushort.MaxValue - raw)));
             reads = 0;
-            AssertTrue(spawn(body), "Kraid rock allocation succeeds");
+            spawn(body);
+            // A spawn creates a new projectile in the place, which the place now holds (#1590).
+            rock = enemies.Projectiles.SpawnedInPlace(17);
+            AssertTrue(rock.IsActive, "Kraid rock allocation succeeds: the pool's last place holds a live rock");
             AssertEqual(1, reads, "Kraid rock reads current RNG once");
             AssertEqual(RoomEnemyProjectileKind.KraidSpitRock, rock.Kind, "Native reverse allocation slot");
             AssertEqual(expected, rock.Velocity.X.RawValue, "Native selected speed reaches actual projectile");
@@ -61,19 +65,19 @@ internal static class KraidRockLaunchDefinitionsVerification
             AssertEqual(unchecked((ushort)(ushort.MaxValue - raw - 96)), rock.Position.Y.Whole, "Kraid mouth Y offset and wrap");
             AssertEqual((ushort)0, rock.Position.X.Fraction, "Clear stale rock X fraction");
             AssertEqual((ushort)0, rock.Position.Y.Fraction, "Clear stale rock Y fraction");
-            AssertEqual(0x0600, rock.GraphicsIndex, "Native rock palette/tile binding");
+            AssertEqual(SuperMetroid.Core.Enemies.SpriteGraphics.SharedIn(SuperMetroid.Core.Bosses.Kraid.KraidColours.RocksShading), rock.Graphics,
+                "Native rock: the rocks' colours Kraid loads, at tile base zero");
         }
-        foreach (var occupied in enemies.Projectiles.EnemyProjectiles) occupied.Kind = RoomEnemyProjectileKind.KraidSpitRock;
+        foreach (int place in Enumerable.Range(0, SuperMetroid.Core.Compatibility.EnemyProjectilePlaces.Capacity)) enemies.OccupyProjectile(place, RoomEnemyProjectileKind.KraidSpitRock);
         ushort previousX = rock.Position.X.Whole;
         reads = 0;
-        AssertTrue(!spawn(body), "Full pool rejects Kraid rock");
-        AssertEqual(0, reads, "Full pool performs no initializer RNG read");
+        spawn(body);
+        AssertEqual(0, reads, "Full pool rejects Kraid rock: it performs no initializer RNG read");
         AssertEqual(previousX, rock.Position.X.Whole, "Full pool preserves occupied rock");
         Console.WriteLine("Kraid rock launch: eight native words and 65536 actual wrapped spawns pass with table reads and RNG advances forbidden.");
     }
 
     /// <summary>Reads the original launch-speed words for production spawn comparison.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Kraid rock launch definitions")]
-    private static byte KraidRockLaunchDefinitionsRomByte(ISnesAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
+    private static byte KraidRockLaunchDefinitionsRomByte(CartridgeImportAddressSpace rom, int address) => rom.ReadCartridgeByte(address);
 
 }

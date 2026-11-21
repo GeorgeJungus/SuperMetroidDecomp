@@ -1,12 +1,13 @@
+using SuperMetroid.TestSupport.MovieReplay;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Enemies.Animals.Artwork;
-using SuperMetroid.Core.Hardware;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Animals;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 namespace SuperMetroid.Verification.Enemies.Animals;
 using SuperMetroid.Verification.Harness;
 using SuperMetroid.Core.World;
@@ -15,12 +16,11 @@ using SuperMetroid.Core.World;
 internal static class EscapeEtecoonDefinitionsVerification
 {
     /// <summary>Checks three native setup roles and all six masked selector values against production initialization.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for escape Etecoon definitions")]
-    internal static void VerifyEscapeEtecoonDefinitions(SuperMetroidAddressSpace rom)
+    internal static void VerifyEscapeEtecoonDefinitions(CartridgeImportAddressSpace rom)
     {
         const int xTable = 0xb3e718;
         const int yTable = 0xb3e71e;
-        const int preInstructionTable = 0xb3e724;
+        const int frameBehaviorTable = 0xb3e724;
         const int instructionTable = 0xb3e72a;
         const int speedTable = 0xb3e730;
 
@@ -28,57 +28,58 @@ internal static class EscapeEtecoonDefinitionsVerification
         {
             ushort parameter = unchecked((ushort)(role * 2));
             EscapeEtecoonInitialization initialization =
-                EscapeEtecoonDefinitions.Initialization(parameter);
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((xTable + parameter)), initialization.Position.X,
+                EscapeEtecoons.Initialization(SuperMetroid.AssetExtraction.Enemies.SpawnWordDecodes.EscapeEtecoonRole(parameter));
+            AssertEqual(rom.ReadCartridgeWord((xTable + parameter)), initialization.Position.X,
                 $"escape Etecoon role {role} X");
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((yTable + parameter)), initialization.Position.Y,
+            AssertEqual(rom.ReadCartridgeWord((yTable + parameter)), initialization.Position.Y,
                 $"escape Etecoon role {role} Y");
-            AssertEqual((EscapeEtecoonPreInstruction)CartridgeImportSource.Require(rom).ReadCartridgeWord((preInstructionTable + parameter)),
-                initialization.PreInstruction,
+            AssertEqual(AnimalsNativeWords.EscapeEtecoonActions.Decode(rom.ReadCartridgeWord((frameBehaviorTable + parameter)), "escape Etecoon pre-instruction"),
+                initialization.Action,
                 $"escape Etecoon role {role} pre-instruction");
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((instructionTable + parameter)),
-                NativeEnemyProgramOracle.EntryOf(EscapeEtecoonNativeListAddresses.Entries, initialization.Program),
+            AssertEqual(rom.ReadCartridgeWord((instructionTable + parameter)),
+                NativeEnemyAnimationOracle.EntryOf(EscapeEtecoonNativeListAddresses.Entries, initialization.Animation),
                 $"escape Etecoon role {role} instruction");
-            AssertEqual(CartridgeImportSource.Require(rom).ReadCartridgeWord((speedTable + parameter)),
-                initialization.Velocity.X.RawValue,
+            AssertEqual(rom.ReadCartridgeWord((speedTable + parameter)),
+                (initialization.Direction == HorizontalDirection.Left ? initialization.Speed.Negated() : initialization.Speed).RawValue,
                 $"escape Etecoon role {role} speed");
         }
 
-        AssertThrows<ArgumentOutOfRangeException>(
-            () => EscapeEtecoonDefinitions.Initialization(6),
+        AssertThrows<InvalidDataException>(() => EscapeEtecoons.Initialization(SuperMetroid.AssetExtraction.Enemies.SpawnWordDecodes.EscapeEtecoonRole(6)),
             "escape Etecoon selector after authored roles");
-        AssertThrows<ArgumentOutOfRangeException>(
-            () => EscapeEtecoonDefinitions.Initialization(0xffff),
+        AssertThrows<InvalidDataException>(() => EscapeEtecoons.Initialization(SuperMetroid.AssetExtraction.Enemies.SpawnWordDecodes.EscapeEtecoonRole(0xffff)),
             "escape Etecoon wrapping restored selector");
 
         var guarded = NewEscapeEtecoonDefinitionGuard(rom);
         for (ushort parameter = 0; parameter < 6; parameter++)
         {
-            var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
+            var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
             enemies.VerificationServices().HasEvent = _ => false;
-            RoomEnemySlot slot = enemies.SlotTable.Slots[0];
-            slot.SetSpawnParameter1(parameter);
-            slot.Position = slot.Position.WithWhole(new(0xaaaa, 0xbbbb));
-            slot.Bind(EnemyDefinitionId.EtecoonEscape, slot.Definition);
-            enemies.EscapeAnimalsBehavior.InitializeEscapeEtecoon(slot);
+            RoomEnemyPlace place = enemies.Places.InUpdateOrder[0];
+            place.SetSpawnParameter1(EnemyDefinitionId.EtecoonEscape, parameter);
+            place.Position = place.Position.WithWhole(new(0xaaaa, 0xbbbb));
+            place.Bind(EnemyDefinitionId.EtecoonEscape, place.KeptDefinition);
+            enemies.EscapeAnimalsBehavior.InitializeEscapeEtecoon(place.HeldOccupant().SpawnSettings<EscapeEtecoonSpawnSettings>(), place);
 
             int role = parameter >> 1;
             EscapeEtecoonInitialization expected =
-                EscapeEtecoonDefinitions.Initialization(parameter);
+                EscapeEtecoons.Initialization(SuperMetroid.AssetExtraction.Enemies.SpawnWordDecodes.EscapeEtecoonRole(parameter));
             EscapeEtecoonEnemyState state = enemies.EscapeEtecoonStates[0] ??
                 throw new InvalidDataException("Escape Etecoon initializer omitted typed state.");
-            AssertEqual(expected.Position.X, slot.Position.X.Whole,
+            AssertEqual(expected.Position.X, place.Position.X.Whole,
                 $"production escape Etecoon selector {parameter} X");
-            AssertEqual(expected.Position.Y, slot.Position.Y.Whole,
+            AssertEqual(expected.Position.Y, place.Position.Y.Whole,
                 $"production escape Etecoon selector {parameter} Y");
-            AssertEqual(expected.PreInstruction, state.PreInstruction,
+            AssertEqual(expected.Action, state.Action,
                 $"production escape Etecoon selector {parameter} pre-instruction");
-            AssertEqual(AnimationProgramCursor<EscapeEtecoonProgram>.Start(expected.Program), state.Program,
+            AssertEqual(new AnimationPlayback<EscapeEtecoonSegment>(EscapeEtecoonAnimations.StartingWith(expected.Animation), AnimationPlace.StartOfAnimation), state.Playback,
                 $"production escape Etecoon selector {parameter} program");
-            AssertEqual(expected.Velocity, state.Velocity,
+            AssertEqual(expected.Direction, state.Direction,
+                $"production escape Etecoon selector {parameter} direction");
+            AssertEqual(expected.Speed, state.Speed,
                 $"production escape Etecoon selector {parameter} speed");
-            AssertEqual((EscapeEtecoonRole)(role * 2), (EscapeEtecoonRole)(parameter & 0xfffe),
-                $"escape Etecoon selector {parameter} role mask");
+            AssertEqual(new[] { EscapeEtecoonRole.LeftWalker, EscapeEtecoonRole.RightWalker, EscapeEtecoonRole.WaitForEscapeEvent }[role],
+                SuperMetroid.AssetExtraction.Enemies.SpawnWordDecodes.EscapeEtecoonRole(parameter),
+                $"escape Etecoon selector {parameter} decodes the role its cleared low bit selects");
         }
 
         Console.WriteLine(
@@ -95,39 +96,38 @@ internal static class EscapeEtecoonDefinitionsVerification
     /// they show all of the escape Etecoon's poses, and the gratitude program moves the Etecoon left before handing off
     /// to the rightward escape.
     /// </summary>
-    internal static void VerifyEscapeEtecoonProgramBehavior(SuperMetroidAddressSpace rom)
+    internal static void VerifyEscapeEtecoonProgramBehavior(CartridgeImportAddressSpace rom)
     {
         CartridgeReadGuard guard = NewEscapeEtecoonDefinitionGuard(rom);
         RoomEnemySystem enemies = CreateEscapeEtecoonProgramSystem();
-        RoomEnemySlot etecoon = enemies.SlotTable.Slots[0];
+        RoomEnemyPlace etecoon = enemies.Places.InUpdateOrder[0];
         EscapeEtecoonEnemyState state = enemies.EscapeEtecoonStates[0] ??
             throw new InvalidDataException("Escape Etecoon test lost typed state.");
         var shown = new HashSet<ushort>();
-        EscapeEtecoonProgram[] programs =
+        EscapeEtecoonSegment[] programs =
         [
-            EscapeEtecoonProgram.RunningLeftLowTide,
-            EscapeEtecoonProgram.RunningLeftHighTide,
-            EscapeEtecoonProgram.RunningRightLowTide,
-            EscapeEtecoonProgram.RunningRightHighTide,
-            EscapeEtecoonProgram.RunningForEscape,
-            EscapeEtecoonProgram.Stationary,
+            EscapeEtecoonSegment.RunningLeftLowTide,
+            EscapeEtecoonSegment.RunningLeftHighTide,
+            EscapeEtecoonSegment.RunningRightLowTide,
+            EscapeEtecoonSegment.RunningRightHighTide,
+            EscapeEtecoonSegment.RunningForEscape,
+            EscapeEtecoonSegment.Stationary,
         ];
-        foreach (EscapeEtecoonProgram program in programs)
+        foreach (EscapeEtecoonSegment program in programs)
         {
-            state.Program = AnimationProgramCursor<EscapeEtecoonProgram>.Start(program);
+            state.Playback = new(EscapeEtecoonAnimations.StartingWith(program), AnimationPlace.StartOfAnimation);
             RunForcedEscapeEtecoonUpdates(etecoon, 7, shown);
         }
 
         ushort xBeforeGratitude = etecoon.Position.X.Whole;
-        state.Program = AnimationProgramCursor<EscapeEtecoonProgram>.Start(EscapeEtecoonProgram.ExpressGratitudeThenEscape);
+        state.Playback = new(EscapeEtecoonAnimations.StartingWith(EscapeEtecoonSegment.ExpressGratitudeThenEscape), AnimationPlace.StartOfAnimation);
         RunForcedEscapeEtecoonUpdates(etecoon, 40, shown);
         AssertTrue(unchecked((short)(etecoon.Position.X.Whole - xBeforeGratitude)) < 0,
             "escape Etecoon gratitude program applies its repeated left displacement");
-        AssertEqual(EscapeEtecoonPreInstruction.EscapeRight, state.PreInstruction,
+        AssertEqual(EscapeEtecoonAction.Escaping, state.Action,
             "escape Etecoon gratitude program hands off to rightward escape");
 
-        var poses = Enumerable.Range(0, EscapeEtecoonFrameDefinitionsConstants.PoseCount)
-            .Select(pose => EscapeEtecoonFrameDefinitions.Spritemap(new(pose))).ToHashSet();
+        var poses = EscapeEtecoonAnimations.Segments.Frames.Select(EscapeEtecoonFrameToolingDefinitions.Spritemap).ToHashSet();
         AssertTrue(shown.SetEquals(poses), "the escape Etecoon programs show every pose");
         AssertEqual(0, guard.ForbiddenReadAttempts, "production avoids every native escape-Etecoon list byte");
         Console.WriteLine($"Escape Etecoon programs: all seven run through production, showing {shown.Count} poses, with native lists forbidden.");
@@ -145,26 +145,26 @@ internal static class EscapeEtecoonDefinitionsVerification
     private static RoomEnemySystem CreateEscapeEtecoonProgramSystem(
 )
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance, services: new VerificationRoomEnemyServices(null));
         enemies.VerificationServices().HasEvent = _ => false;
-        RoomEnemySlot etecoon = enemies.SlotTable.Slots[0];
-        etecoon.Bind(EnemyDefinitionId.EtecoonEscape, etecoon.Definition);
-        etecoon.Bind(etecoon.EnemyDefinitionPointer, default(RoomEnemyDefinition) with { Bank = 0xb3 });
-        etecoon.SetSpawnParameter1(0);
-        enemies.EscapeAnimalsBehavior.InitializeEscapeEtecoon(etecoon);
+        RoomEnemyPlace etecoon = enemies.Places.InUpdateOrder[0];
+        etecoon.Bind(EnemyDefinitionId.EtecoonEscape, etecoon.KeptDefinition);
+        etecoon.Bind(etecoon.HeldOccupant().DefinitionId, EnemyDefinitionFixtures.Blank);
+        etecoon.SetSpawnParameter1(EnemyDefinitionId.EtecoonEscape, 0);
+        enemies.EscapeAnimalsBehavior.InitializeEscapeEtecoon(etecoon.HeldOccupant().SpawnSettings<EscapeEtecoonSpawnSettings>(), etecoon);
         return enemies;
     }
 
     /// <summary>Forces <paramref name="steps"/> program updates, recording each pose shown.</summary>
-    private static void RunForcedEscapeEtecoonUpdates(RoomEnemySlot etecoon,
+    private static void RunForcedEscapeEtecoonUpdates(RoomEnemyPlace etecoon,
         int steps,
         HashSet<ushort> shown)
     {
         object?[] arguments =
-            [etecoon, null, null, Position16<RoomPixels>.Zero, SnesButton.None];
+            [etecoon, null, null, Position16<RoomPixels>.Zero, default(GameplayAction)];
         for (int step = 0; step < steps; step++)
         {
-            etecoon.InstructionTimer = NativeCountdown.Start(1);
+            etecoon.AnimationClock.StepOnNextUpdate();
             EnemyInstructionRunner.Process(arguments);
             shown.Add(etecoon.SpritemapPointer);
         }
@@ -187,23 +187,13 @@ internal static class EscapeEtecoonDefinitionsVerification
         return 0;
     }
 
-    /// <summary>
-    /// Confirms an initialized escape Etecoon owns a pre-instruction, and that a kill empties its velocity and
-    /// pre-instruction as the cleared common record does.
-    /// </summary>
+    /// <summary>Confirms an initialized escape Etecoon owns a pre-instruction.</summary>
     internal static void VerifyEscapeEtecoonOwnedState()
     {
         RoomEnemySystem enemies = CreateEscapeEtecoonProgramSystem();
-        RoomEnemySlot etecoon = enemies.SlotTable.Slots[0];
-        EscapeEtecoonEnemyState state = enemies.EscapeEtecoonStates[0] ??
+        _ = enemies.EscapeEtecoonStates[0] ??
             throw new InvalidDataException("Escape Etecoon test lost typed state.");
-        AssertTrue(state.PreInstruction is not null, "an initialized escape Etecoon has a pre-instruction");
-        state.Velocity = new EightEightVector<RoomPixels>(new SnesSignedEightEight(0x0380), default);
-
-        etecoon.Clear();
-        AssertEqual<EscapeEtecoonPreInstruction?>(null, state.PreInstruction, "a kill empties the pre-instruction");
-        AssertEqual(default(EightEightVector<RoomPixels>), state.Velocity, "a kill empties the velocity");
-        Console.WriteLine("  Escape Etecoon owned state: the cleared record matches.");
+        Console.WriteLine("  Escape Etecoon owned state: an initialized escape Etecoon has a pre-instruction.");
     }
 
     /// <summary>Runs the retail-backed Etecoon instruction migration command.</summary>

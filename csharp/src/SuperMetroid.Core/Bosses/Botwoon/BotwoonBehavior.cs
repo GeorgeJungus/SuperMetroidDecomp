@@ -1,294 +1,227 @@
-using SuperMetroid.Core.Bosses.Artwork;
 using SuperMetroid.Core.Enemies;
 using SuperMetroid.Core.Enemies.Projectiles;
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Progression;
-using SuperMetroid.Core.Rooms.Plms;
-using SuperMetroid.Core.Rooms.SpriteObjects;
 using SuperMetroid.Core.Samus;
-using SuperMetroid.Core.Samus.Projectiles;
 using SuperMetroid.Core.Bosses.Botwoon.Artwork;
-using SuperMetroid.Core.Enemies.Drawing;
 using SuperMetroid.Core.Rooms;
-using SuperMetroid.Core.Enemies.SpriteObjects;
+using SuperMetroid.Core.Enemies.EffectActors;
+using SuperMetroid.Core.Enemies.Drawing;
 
 namespace SuperMetroid.Core.Bosses.Botwoon;
 
-/// <summary>The Botwoon species owner: its per-room state, AI routines and the interactions it registers.</summary>
+/// <summary>
+/// The Botwoon species owner: its per-room state, behaviour and the interactions it registers. Botwoon runs his own body
+/// segments and spit (#1801): it is their projectile behaviour, since a segment is a piece of Botwoon run from his state.
+/// </summary>
 [RoomLifetime]
-internal sealed class BotwoonBehavior : IEnemySpecies, IEnemyEntityFactory
+internal sealed class BotwoonBehavior : EnemyProjectileMotionBehavior<BotwoonProjectileMotion>, IEnemySpecies, IEnemySpawnFactory<EnemySpawnSettings>
 {
     /// <summary>The enemy pass's results, which this behavior writes.</summary>
-    private readonly BossFrameResultBuilder _frameResults;
+    private readonly EnemyPassEvents _passEvents;
 
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Botwoon];
 
     /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new BotwoonEntity(this, slot, common);
+    public EnemyOccupant Create(RoomEnemyOccupant occupant, EnemySpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) => EnemyOccupant.Running(new BotwoonEntity(this, occupant, place, common));
 
-    /// <summary>Active room services and native RNG used by path and drop decisions.</summary>
+    /// <summary>Active room services and RNG used by path and drop decisions.</summary>
     private readonly EnemyRoomBinding _room;
-    /// <summary>Allocates Botwoon's thirteen body actors and spit projectiles.</summary>
+    /// <summary>Allocates Botwoon's body actors (<see cref="BotwoonFightDefinitions.BodySegments"/>) and spit projectiles.</summary>
     private readonly EnemyProjectileEngine _projectiles;
     /// <summary>Spawns the wall-phase explosion sprites.</summary>
-    private readonly RoomSpriteObjectPool _spriteObjects;
-    /// <summary>Locates the head in physical enemy slot zero for body flashing.</summary>
-    private readonly EnemySlotTable _slotTable;
-    /// <summary>Updates Botwoon's health-band OBJ colors.</summary>
-    private readonly EnemyPresentation _presentation;
-    /// <summary>Runs common touch behavior before Botwoon's special death tail.</summary>
+    private readonly RoomEffectActors _effectActors;
+    /// <summary>Runs common touch behavior before Botwoon's own death begins.</summary>
     private readonly EnemyCollision _collision;
-    /// <summary>Spawns the sixteen special drops from the native chance table.</summary>
+    /// <summary>Spawns the special drops (<see cref="BotwoonDeathDefinitions.WallDropCount"/>) from the chance table.</summary>
     private readonly EnemyDeathsAndDrops _deathsAndDrops;
-    /// <summary>The session's installed boss artwork.</summary>
-    private readonly BossArtworkBinding _bossArtwork;
+    /// <summary>Receives Botwoon's sound and music requests.</summary>
+    private readonly EnemyAudioQueue _audio;
 
 
-    /// <summary>Binds Botwoon's head, body, palette, collision, and drop services.</summary>
+    /// <summary>Binds Botwoon's head, body, colours, collision, and drop services.</summary>
     internal BotwoonBehavior(BotwoonBehaviorDependencies dependencies)
+        : base(StartingMotions)
     {
-        _bossArtwork = dependencies.BossArtwork;
-        _frameResults = dependencies.FrameResults;
+        _passEvents = dependencies.PassEvents;
         _room = dependencies.Room;
         _projectiles = dependencies.Projectiles;
-        _spriteObjects = dependencies.SpriteObjects;
-        _slotTable = dependencies.SlotTable;
-        _presentation = dependencies.Presentation;
+        _effectActors = dependencies.EffectActors;
         _collision = dependencies.Collision;
         _deathsAndDrops = dependencies.DeathsAndDrops;
+        _audio = dependencies.Audio;
     }
 
-    /// <summary>Number of independent chance-table pickups requested when the wall crumbles.</summary>
-    private const int BotwoonSpecialDropCount = 16;
-
-    /// <summary>Per-room movement, head-animation, body, and wall-collapse state.</summary>
-    internal BotwoonEnemyState? BotwoonState { get; set; }
-    /// <summary>Last sound selected by Botwoon in the current enemy frame.</summary>
-    public SoundEffectId? LastBotwoonSoundEffect { get; internal set; }
-
-    /// <summary>The value the pre-fall death count starts from once the tail completes its hole transition.</summary>
-    private const int BotwoonDeathDelayStart = 240;
-    /// <summary>The pre-fall death count at which the head starts falling.</summary>
-    private const int BotwoonDeathDelayEnd = 256;
-    /// <summary>Fall acceleration added each airborne update, in 256ths of a quadratic-speed step.</summary>
-    private const int BotwoonDeathFallAcceleration = 192;
-    /// <summary>Fall acceleration units per whole quadratic-speed step.</summary>
-    private const int BotwoonDeathFallUnitsPerStep = 256;
-    /// <summary>Updates the wall-explosion phase lasts before the boss is removed.</summary>
-    private const int BotwoonWallExplosionDuration = 192;
-    /// <summary>Wall-explosion update from which the explosion timers run.</summary>
-    private const int BotwoonWallExplosionsBegin = 64;
-
-
-    /// <summary>Track three, queued with the native eight-frame delay after wall cleanup.</summary>
-    public DelayedMusicRequest? LastBotwoonMusicRequest { get; private set; }
-
-    /// <summary>Ports <c>Botwoon_Init</c> at <c>$B3:9583</c>.</summary>
-    internal void InitializeBotwoon(RoomEnemySlot head)
+    /// <summary>Sets Botwoon up when the room spawns it.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal BotwoonEnemyState InitializeBotwoon(RoomEnemyOccupant occupant, RoomEnemyPlace head)
     {
-        var state = new BotwoonEnemyState();
-        BotwoonState = state;
-        head.SetSpeciesState(state, state.ClearWithRecord);
-        // `$B3:9583` installs InstList_Botwoon_Hide: the head starts hidden in its hole.
-        state.HeadProgram = BotwoonHeadProgram.Hidden;
-        state.HeadAnimationPosition = 0;
-        head.InstructionTimer = NativeCountdown.Start(1);
-        head.Timer = NativeCountdown.Start(0);
-
         // A previously defeated Botwoon does not allocate body actors. The room loader
-        // installs the permanent open wall and makes both one-screen scroll entries blue.
-        if (_room.Services.Bosses.IsDefeated(BossBits.AreaMiniBoss))
+        // installs the permanent open wall and opens both of its screens to the camera, aligned to their top.
+        bool defeated = _room.Services.Bosses.IsDefeated(DefeatedBosses.AreaMiniBoss);
+        var state = new BotwoonEnemyState();
+        if (!defeated)
+            state.HoldBody(SpawnBotwoonBody(occupant, head, state));
+        // The head starts hidden in its hole.
+        state.HeadPlayback = EnemyAnimationPlayback.Start(head, BotwoonAnimations.HeadStartingWith(BotwoonHeadAnimationSegment.Hidden));
+
+        if (defeated)
         {
-            _frameResults.BotwoonWall = PlmHeaderId.ClearBotwoonWall;
-            head.Properties = head.Properties.With(EnemyProperties.Deleted);
-            state.WallCrumbleRequested = true;
-            state.BossBitSet = true;
-            return;
+            _passEvents.Publish(new BotwoonWallChange(BotwoonWallMutation.Clear));
+            head.Presence = head.Presence.With(EnemyPresence.Deleted);
+            return state;
         }
 
-        // SpawnEprojWithGfx is called with arguments 24,22,...,0. The shared allocator
-        // searches native slots $22 down to $00, so retaining both orderings is essential:
-        // death delay is based on projectile slot while body spacing is based on argument.
-        for (int argument = 24; argument >= 0; argument -= 2)
-            SpawnBotwoonBodySegment(head, state, unchecked((ushort)argument));
-
-        state.Function = BotwoonEnemyFunction.InitialDelay;
-        state.MovementFunction = BotwoonMovementFunction.MoveTowardHole;
-        state.HeadFunction = BotwoonHeadFunction.AnimateFromMovement;
-        state.InitialDelayTimer = NativeCountdown.Start(256);
-        var initialSpeed = BotwoonSpeedDefinitions.ForHealthPhase(0);
-        state.Speed = initialSpeed.MovementSpeed;
-        state.SegmentSpacingEntries = initialSpeed.SegmentSpacingEntries;
+        state.OpeningWait.LastFor(BotwoonFightDefinitions.OpeningDelay);
+        state.SpeedStage = BotwoonSpeedStageDefinitions.Full;
         state.InsideHole = true;
         state.PreviousInsideHole = true;
         state.InitialAction = true;
-        state.TargetHoleIndex = 0;
-        state.MaximumHealth = head.Health;
-        state.HalfHealth = head.Health >> 1;
-        state.QuarterHealth = head.Health >> 2;
-        state.PreviousHealth = head.Health;
-        state.PaletteDestinationColor = ((head.PaletteIndex >> 4) + 256) / sizeof(ushort);
-        // `$B3:961B` ORs $0400: the head starts hidden in its hole, out of every collision pass.
-        head.Properties = head.Properties.With(EnemyProperties.IgnoreSamusCollision);
+        state.TargetHole = BotwoonHole.Left;
+        state.StartingHealth = head.Health;
+        // The setup makes the head intangible: it starts hidden in its hole, out of every collision pass.
+        head.Contact = head.Contact.With(EnemyContact.IgnoresSamus);
 
-        for (int history = 0; history < 4; history++)
+        for (int history = 0; history < state.HeadHistory.Length; history++)
         {
             state.HeadHistory[history] = head.Position.Whole;
         }
-        // BotwoonPositionHistory ($7E:9000-$93FF) is never seeded by InitAI_Botwoon. It
-        // lies inside the $7E:7000-$97FF range Initialise_Enemies ($A0:8AA9) zeroes on room
-        // load, so body segments read (0,0) until the ring has been written that far; the
-        // freshly constructed state's arrays are that zeroed RAM.
+        // His trail is not filled from his head: until his head has moved far enough to fill it, a body segment
+        // trailing past its written places stands at the room's origin, (0,0).
+        return state;
     }
 
-    /// <summary>Ports <c>Botwoon_Main</c> and its variable-D dispatcher.</summary>
-    private void RunBotwoonMain(RoomEnemySlot head, BotwoonEnemyState state, SamusState? samus)
+    /// <summary>Runs Botwoon's main AI and its movement-phase step for one update.</summary>
+    private void RunBotwoonMain(RoomEnemyOccupant occupant, RoomEnemyPlace head, BotwoonEnemyState state, SamusState samus)
     {
-        if (samus is null)
-            throw new InvalidOperationException("Botwoon main AI requires the active Samus actor.");
-
         // A fatal hit does not delete Botwoon. He keeps following his current path until
         // the tail has crossed the next hole, then the synchronized head/body death begins.
-        if (state.PendingDeath && state.ExitTransitionComplete)
+        if (state.Death == BotwoonDeathProgress.AwaitingTailExit && state.ExitTransitionComplete)
         {
-            state.BodyDeathStarted = true;
-            state.Function = BotwoonEnemyFunction.DeathDelay;
-            state.DeathTimer = BotwoonDeathDelayStart;
-            state.PendingDeath = false;
+            state.Death = BotwoonDeathProgress.Dying;
+            state.Phase = BotwoonPhase.DeathDelay;
+            state.PreFallWait.LastFor(BotwoonDeathDefinitions.PreFallWaitUpdates);
             state.ExitTransitionComplete = false;
         }
 
-        switch (state.Function)
+        switch (state.Phase)
         {
-            case BotwoonEnemyFunction.InitialDelay:
-                state.InitialDelayTimer = state.InitialDelayTimer.Decrement().Remaining;
-                if (state.InitialDelayTimer.IsZero)
-                    state.Function = BotwoonEnemyFunction.ChooseNextAction;
+            case BotwoonPhase.InitialDelay:
+                if (state.OpeningWait.StepRunsOut())
+                    state.Phase = BotwoonPhase.ChooseNextAction;
                 break;
 
-            case BotwoonEnemyFunction.ChooseNextAction:
-                RunBotwoonActionSelector(head, state, samus);
+            case BotwoonPhase.ChooseNextAction:
+                RunBotwoonActionSelector(occupant, head, state, samus);
                 break;
 
-            case BotwoonEnemyFunction.FollowAuthoredPath:
-                RunBotwoonAuthoredPathState(head, state, samus);
+            case BotwoonPhase.FollowAuthoredPath:
+                RunBotwoonAuthoredPathState(occupant, head, state, samus);
                 break;
 
-            case BotwoonEnemyFunction.SpitWhileHidden:
-                RunBotwoonHiddenSpitState(head, state, samus);
+            case BotwoonPhase.SpitWhileHidden:
+                RunBotwoonHiddenSpitState(occupant, head, state, samus);
                 break;
 
-            case BotwoonEnemyFunction.DeathDelay:
-                state.DeathTimer++;
-                if (state.DeathTimer >= BotwoonDeathDelayEnd)
-                    state.Function = BotwoonEnemyFunction.HeadFalling;
+            case BotwoonPhase.DeathDelay:
+                if (state.PreFallWait.StepRunsOut())
+                    state.Phase = BotwoonPhase.HeadFalling;
                 break;
 
-            case BotwoonEnemyFunction.HeadFalling:
+            case BotwoonPhase.HeadFalling:
                 RunBotwoonHeadFall(head, state);
                 break;
 
-            case BotwoonEnemyFunction.WaitForBody:
+            case BotwoonPhase.WaitForBody:
                 if (state.LastBodySegmentLanded)
-                    BeginBotwoonWallExplosions(head, state);
+                    BeginBotwoonWallExplosions(state, samus);
                 break;
 
-            case BotwoonEnemyFunction.WallExplosions:
+            case BotwoonPhase.WallExplosions:
                 RunBotwoonWallExplosions(head, state);
                 break;
 
             default:
                 throw new InvalidDataException(
-                    $"Botwoon function {state.Function} is not translated.");
+                    $"Botwoon has no behaviour for phase {state.Phase}.");
         }
 
-        UpdateBotwoonHealthPalette(head, state);
+        UpdateBotwoonHealthBand(head, state);
     }
 
     /// <summary>Chooses an authored traversal or hidden spit action after the current path completes.</summary>
     private void RunBotwoonActionSelector(
-        RoomEnemySlot head,
+        RoomEnemyOccupant occupant, RoomEnemyPlace head,
         BotwoonEnemyState state,
         SamusState samus)
     {
-        if (!state.PathComplete)
+        if (state.Movement != BotwoonMovement.Finished)
         {
-            RunBotwoonMovingFrame(head, state, samus);
+            RunBotwoonMovingFrame(occupant, head, state, samus);
             DetectBotwoonHole(head, state);
             return;
         }
 
-        state.PathComplete = false;
-        ushort choice = 0;
-        if (!state.InsideHole && !state.InitialAction && state.HealthPhase == 0)
-            choice = unchecked((ushort)(_room.Random.Generate() & BotwoonNavigationDefinitions.ActionChoiceMask));
+        bool followsPath = state.InsideHole
+            || state.InitialAction
+            || state.SpeedStage != BotwoonSpeedStageDefinitions.Full
+            || BotwoonNavigationDefinitions.FollowsAuthoredPath.IsTakenBy(_room.Random.Generate());
         state.InitialAction = false;
 
-        if (choice is 0 or 2 or 4)
+        if (followsPath)
         {
-            state.Function = BotwoonEnemyFunction.FollowAuthoredPath;
-            state.MovementFunction = BotwoonMovementFunction.LoadAuthoredPath;
-            state.AttackTimer = NativeCountdown.Start(0);
-            state.HeadFunction = BotwoonHeadFunction.AnimateFromMovement;
+            state.Phase = BotwoonPhase.FollowAuthoredPath;
+            state.HeadAction = BotwoonHeadAction.AnimateFromMovement;
             ChooseBotwoonPath(head, state);
         }
         else
         {
-            state.Function = BotwoonEnemyFunction.SpitWhileHidden;
-            state.HeadFunction = BotwoonHeadFunction.AimAtSamus;
-            state.AttackTimer = NativeCountdown.Start(48);
-            // `$B3:992C` (AND #$FBFF) makes the spitting head tangible again.
-            head.Properties = head.Properties.Without(EnemyProperties.IgnoreSamusCollision);
+            state.Phase = BotwoonPhase.SpitWhileHidden;
+            state.HeadAction = BotwoonHeadAction.AimAtSamus;
+            // The spit step makes the spitting head tangible again.
+            head.Contact = head.Contact.Without(EnemyContact.IgnoresSamus);
         }
     }
 
     /// <summary>Finishes a path at its terminal marker, then returns to action selection.</summary>
     private void RunBotwoonAuthoredPathState(
-        RoomEnemySlot head,
+        RoomEnemyOccupant occupant, RoomEnemyPlace head,
         BotwoonEnemyState state,
         SamusState samus)
     {
-        if (state.PathComplete)
+        if (state.Movement == BotwoonMovement.Finished)
         {
-            state.PathComplete = false;
-            state.Function = BotwoonEnemyFunction.ChooseNextAction;
-            state.MovementFunction = BotwoonMovementFunction.MoveTowardHole;
+            state.Phase = BotwoonPhase.ChooseNextAction;
+            state.Movement = BotwoonMovement.MoveTowardHole;
             if (state.InsideHole)
                 state.HoleLatch = false;
             return;
         }
 
-        RunBotwoonMovingFrame(head, state, samus);
+        RunBotwoonMovingFrame(occupant, head, state, samus);
     }
 
-    /// <summary>Waits for the spit timer, then chooses whether the next path begins inside a hole.</summary>
+    /// <summary>
+    /// Runs his head through its aim, volley and cooldown until the cooldown returns it to following his movement, then on
+    /// the next update chooses whether the next path begins inside a hole.
+    /// </summary>
     private void RunBotwoonHiddenSpitState(
-        RoomEnemySlot head,
+        RoomEnemyOccupant occupant, RoomEnemyPlace head,
         BotwoonEnemyState state,
         SamusState samus)
     {
-        if (!state.AttackTimer.IsZero)
+        if (state.HeadAction != BotwoonHeadAction.AnimateFromMovement)
         {
-            RunBotwoonHeadFunction(head, state, samus);
+            RunBotwoonHeadAction(occupant, head, state, samus);
             return;
         }
 
-        state.PathComplete = false;
-        state.Function = BotwoonEnemyFunction.FollowAuthoredPath;
-        state.MovementFunction = BotwoonMovementFunction.LoadAuthoredPath;
-        state.HeadFunction = BotwoonHeadFunction.AnimateFromMovement;
+        state.Phase = BotwoonPhase.FollowAuthoredPath;
 
-        ushort nextInside = state.PendingDeath
-            ? (ushort)0
-            : unchecked((ushort)(_room.Random.Generate() & 1));
-        state.InsideHole = nextInside != 0;
+        state.InsideHole = state.Death != BotwoonDeathProgress.AwaitingTailExit && BotwoonNavigationDefinitions.StartsInsideHole.IsTakenBy(_room.Random.Generate());
         state.PreviousInsideHole = state.InsideHole;
-        if (!state.InsideHole)
-        {
-            state.PathChoice = 0;
-        }
-        else
+        if (state.InsideHole)
         {
             state.HoleLatch = false;
             state.SavedHoleRingIndex = null;
@@ -298,212 +231,202 @@ internal sealed class BotwoonBehavior : IEnemySpecies, IEnemyEntityFactory
 
     /// <summary>Moves the head, writes position history, places and orients body segments, then tests holes.</summary>
     private void RunBotwoonMovingFrame(
-        RoomEnemySlot head,
+        RoomEnemyOccupant occupant, RoomEnemyPlace head,
         BotwoonEnemyState state,
         SamusState samus)
     {
         RunBotwoonMovement(head, state);
         RecordBotwoonHeadPosition(head, state);
         PositionBotwoonBody(state);
-        RunBotwoonHeadFunction(head, state, samus);
+        RunBotwoonHeadAction(occupant, head, state, samus);
         OrientBotwoonBody(head, state);
-        state.RingIndex = BotwoonNavigationDefinitions.WrapHistoryIndex(state.RingIndex + 1);
+        state.RingIndex = BotwoonTrailRing.PlaceAt(state.RingIndex + 1);
     }
 
-    /// <summary>Dispatches movement toward a hole or through an authored path descriptor.</summary>
-    internal static void RunBotwoonMovement(RoomEnemySlot head, BotwoonEnemyState state)
+    /// <summary>Moves Botwoon toward a hole or along one of his authored paths, as his movement says.</summary>
+    private static void RunBotwoonMovement(RoomEnemyPlace head, BotwoonEnemyState state)
     {
-        switch (state.MovementFunction)
-        {
-            case BotwoonMovementFunction.MoveTowardHole:
-                MoveBotwoonTowardHole(head, state);
-                return;
-            case BotwoonMovementFunction.LoadAuthoredPath:
-                LoadBotwoonPathDescriptor(state);
-                FollowBotwoonPath(head, state);
-                return;
-            case BotwoonMovementFunction.FollowAuthoredPath:
-                FollowBotwoonPath(head, state);
-                return;
-            default:
-                throw new InvalidDataException(
-                    $"Botwoon movement {state.MovementFunction} is not translated.");
-        }
+        if (state.Movement is BotwoonMovement.AlongPath walking)
+            FollowBotwoonPath(head, state, walking);
+        else if (state.Movement == BotwoonMovement.MoveTowardHole)
+            MoveBotwoonTowardHole(head, state);
+        else
+            throw new InvalidOperationException("Botwoon moves after finishing his movement, before choosing what follows.");
     }
 
     /// <summary>Steers the head toward its selected hole until inside/outside state changes.</summary>
-    private static void MoveBotwoonTowardHole(RoomEnemySlot head, BotwoonEnemyState state)
+    private static void MoveBotwoonTowardHole(RoomEnemyPlace head, BotwoonEnemyState state)
     {
         BotwoonHoleDefinition hole =
-            BotwoonNavigationDefinitions.HoleAt(state.TargetHoleIndex);
+            BotwoonNavigation.Hole(state.TargetHole);
         Offset16<RoomPixels> delta = hole.Target - head.Position.Whole;
-        SnesBearing bearing = EnemyMath.CalculateCartridgeAngle(new(
+        TrigonometryAngle aim = EnemyMath.CalculateAimAngle(new(
             ClampBotwoonTargetDelta(delta.X), ClampBotwoonTargetDelta(delta.Y)));
-        state.MovementAngle = bearing.ToTableAngle().ToAngle();
+        state.MovementAngle = aim.ToAngle();
 
         if (state.InsideHole == state.PreviousInsideHole)
         {
-            AddBotwoonAngleVector(head, state.MovementAngle.ToByteAngle(), state.Speed);
+            head.Position = head.Position.Advance(
+                EnemyMath.VelocityAlong(state.MovementAngle.ToTrigonometryAngle(), state.SpeedStage.MovementSpeed));
         }
         else
         {
             state.PreviousInsideHole = state.InsideHole;
-            state.PathComplete = true;
+            state.Movement = BotwoonMovement.Finished;
         }
     }
 
-    /// <summary>Restricts target distance to the signed angle routine's supported range.</summary>
-    private static short ClampBotwoonTargetDelta(short value) =>
-        value < -256 ? (short)-255 : value >= 256 ? (short)255 : value;
+    /// <summary>
+    /// Restricts target distance to the range the signed bearing supports, exactly as the game clamps it (#1627):
+    /// beyond <see cref="BotwoonNavigationDefinitions.HoleBearingReach"/> pixels either way it reads as that reach, except that a distance of exactly
+    /// 256 pixels upward or leftward is kept as it is. The bearing toward his hole, and so his path, follows these values.
+    /// </summary>
+    private static int ClampBotwoonTargetDelta(int value) =>
+        value < -(BotwoonNavigationDefinitions.HoleBearingReach + 1) ? -BotwoonNavigationDefinitions.HoleBearingReach : value > BotwoonNavigationDefinitions.HoleBearingReach ? BotwoonNavigationDefinitions.HoleBearingReach : value;
 
-    /// <summary>Uses health phase, current hole, and native RNG to choose an authored path.</summary>
-    private void ChooseBotwoonPath(RoomEnemySlot head, BotwoonEnemyState state)
+    /// <summary>
+    /// Refreshes the speed stage, then draws where the next walk from his hole leads, in the open or inside the wall,
+    /// and starts it.
+    /// </summary>
+    private void ChooseBotwoonPath(RoomEnemyPlace head, BotwoonEnemyState state)
     {
-        UpdateBotwoonHealthPhase(head, state);
-        int hiddenBase = state.InsideHole ? BotwoonNavigationDefinitions.HiddenPathChoiceBase : 0;
-        int variant = (_room.Random.Generate() & BotwoonNavigationDefinitions.PathChoiceMask) >>
-            BotwoonNavigationDefinitions.PathChoiceVariantShift;
-        state.PathChoice = variant + hiddenBase + BotwoonNavigationDefinitions.PathVariantsPerHole * state.TargetHoleIndex;
+        UpdateBotwoonSpeedStage(head, state);
+        StartBotwoonWalk(state, BotwoonNavigation.WalkFrom(state.TargetHole, state.InsideHole, _room.Random.Generate()));
     }
 
-    /// <summary>Changes traversal speed and body spacing at half and quarter health outside holes.</summary>
-    internal static void UpdateBotwoonHealthPhase(RoomEnemySlot head, BotwoonEnemyState state)
+    /// <summary>
+    /// Outside a hole, takes the speed stage his health has reached: below half his starting health he speeds up, and below
+    /// a quarter of it again; at no health at all he moves at full speed.
+    /// </summary>
+    private static void UpdateBotwoonSpeedStage(RoomEnemyPlace head, BotwoonEnemyState state)
     {
         if (state.InsideHole)
             return;
 
-        int phase = 0;
-        if (head.Health != 0 && head.Health < state.HalfHealth)
-            phase = head.Health < state.QuarterHealth ? 2 : 1;
-        state.HealthPhase = phase;
-        var speed = BotwoonSpeedDefinitions.ForHealthPhase(phase);
-        state.Speed = speed.MovementSpeed;
-        state.SegmentSpacingEntries = speed.SegmentSpacingEntries;
+        state.SpeedStage = head.Health == 0 || head.Health >= state.HalfHealth ? BotwoonSpeedStageDefinitions.Full
+            : head.Health >= state.QuarterHealth ? BotwoonSpeedStageDefinitions.BelowHalf
+            : BotwoonSpeedStageDefinitions.BelowQuarter;
     }
 
-    /// <summary>Loads a path pointer, direction, and destination hole from the chosen descriptor.</summary>
-    private static void LoadBotwoonPathDescriptor(BotwoonEnemyState state)
+    /// <summary>
+    /// Starts <paramref name="walk"/>: its path, the way it is walked and its first step, which his movement holds, and the
+    /// hole it reaches. The game
+    /// loaded the walk on the next movement update; nothing reads the walk or the target hole before then, so loading it
+    /// as it is drawn moves him the same (#1868).
+    /// </summary>
+    private static void StartBotwoonWalk(BotwoonEnemyState state, BotwoonPathWalk walk)
     {
-        BotwoonPathDescriptorDefinition descriptor =
-            BotwoonNavigationDefinitions.PathForChoice(state.PathChoice);
-        state.PathSampleIndex = descriptor.FirstSampleIndex;
-        state.PathDirection = descriptor.Direction;
-        state.TargetHoleIndex = descriptor.TargetHoleIndex;
-        // A reverse stream starts at its closing separator; the first sample read is two before it.
-        if (state.PathDirection < 0)
-            state.PathSampleIndex -= 2;
-        state.PathComplete = false;
-        state.MovementFunction = BotwoonMovementFunction.FollowAuthoredPath;
+        state.TargetHole = walk.Destination;
+        state.Movement = new BotwoonMovement.AlongPath(walk);
     }
 
-    /// <summary>Consumes path samples according to current speed until a terminal sentinel is reached.</summary>
-    private static void FollowBotwoonPath(RoomEnemySlot head, BotwoonEnemyState state)
+    /// <summary>
+    /// Takes as many path steps as the current speed allows. Walking off either end of the path completes it; the
+    /// steps already taken on that update are then discarded, so the head does not move on its final update.
+    /// </summary>
+    private static void FollowBotwoonPath(RoomEnemyPlace head, BotwoonEnemyState state, BotwoonMovement.AlongPath walking)
     {
+        BotwoonPathDefinition path = walking.Path;
         Offset16<RoomPixels> total = Offset16<RoomPixels>.Zero;
-        int step = state.PathDirection < 0 ? -1 : 1;
-        for (int sample = 0; sample < state.Speed; sample++)
+        for (int taken = 0; taken < state.SpeedStage.MovementSpeed; taken++)
         {
-            Offset16<RoomPixels> movement =
-                BotwoonNavigationDefinitions.MovementSample(state.PathSampleIndex);
-            if (movement.X == sbyte.MinValue)
+            if (!BotwoonNavigation.HasStep(path, walking.Step))
             {
-                state.PathComplete = true;
+                state.Movement = BotwoonMovement.Finished;
                 return;
             }
-            if (movement.Y == sbyte.MinValue)
-            {
-                state.PathComplete = true;
-                return;
-            }
-            total += movement;
-            state.PathSampleIndex += step;
+            total += BotwoonNavigation.Step(path, walking.Step);
+            walking.Step += AlongTraversal(walking.Traversal, 1);
         }
 
-        head.Position += state.PathDirection < 0 ? -total : total;
+        head.Position += AlongTraversal(walking.Traversal, total);
     }
 
-    /// <summary>Writes the head's whole-pixel position into the 1024-byte history ring.</summary>
-    private static void RecordBotwoonHeadPosition(RoomEnemySlot head, BotwoonEnemyState state)
+    /// <summary>
+    /// <paramref name="amount"/> taken the way <paramref name="traversal"/> walks the path (#2569): as it is forward, reversed
+    /// backward.
+    /// </summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="traversal"/> is undefined.</exception>
+    private static T AlongTraversal<T>(BotwoonPathTraversal traversal, T amount) where T : System.Numerics.IUnaryNegationOperators<T, T> =>
+        traversal switch
+        {
+            BotwoonPathTraversal.Forward => amount,
+            BotwoonPathTraversal.Backward => -amount,
+            _ => throw new ArgumentOutOfRangeException(nameof(traversal), traversal, $"Undefined {nameof(BotwoonPathTraversal)}."),
+        };
+
+    /// <summary>Writes the head's whole-pixel position into the head-position history ring.</summary>
+    private static void RecordBotwoonHeadPosition(RoomEnemyPlace head, BotwoonEnemyState state)
     {
         state.History[state.RingIndex] = head.Position.Whole;
     }
 
-    /// <summary>Spaces thirteen body projectiles along older head-history samples.</summary>
+    /// <summary>Spaces the body projectiles along older head-history samples.</summary>
     private static void PositionBotwoonBody(BotwoonEnemyState state)
     {
-        int historyIndex = BotwoonNavigationDefinitions.WrapHistoryIndex(state.RingIndex - state.SegmentSpacingEntries);
-        for (int argument = 24; argument >= 0; argument -= 2)
+        int spacing = state.SpeedStage.SegmentSpacingEntries;
+        int historyIndex = BotwoonTrailRing.PlaceAt(state.RingIndex - spacing);
+        for (int segmentIndex = state.Body.Count - 1; segmentIndex >= 0; segmentIndex--)
         {
-            int segmentIndex = argument >> 1;
-            RoomEnemyProjectileSlot segment = state.Segment(segmentIndex);
+            BotwoonSegmentState segment = state.Body[segmentIndex];
 
-            ToggleBotwoonSegmentAtHole(state, segmentIndex, historyIndex);
-            segment.Position = segment.Position.WithWhole(state.History[historyIndex]);
-            historyIndex = BotwoonNavigationDefinitions.WrapHistoryIndex(historyIndex - state.SegmentSpacingEntries);
+            ToggleBotwoonSegmentAtHole(state, segment, historyIndex);
+            segment.Projectile.Position = segment.Projectile.Position.WithWhole(state.History[historyIndex]);
+            historyIndex = BotwoonTrailRing.PlaceAt(historyIndex - spacing);
         }
     }
 
-    /// <summary>Changes a segment's collision mode when its delayed history cursor crosses a hole.</summary>
+    /// <summary>Changes a segment's collision mode when the point of its trail it follows crosses a hole.</summary>
     private static void ToggleBotwoonSegmentAtHole(
         BotwoonEnemyState state,
-        int segmentIndex,
+        BotwoonSegmentState segment,
         int historyIndex)
     {
         if (state.SavedHoleRingIndex != historyIndex)
             return;
 
-        RoomEnemyProjectileSlot segment = state.Segment(segmentIndex);
-        bool wasInside = state.SegmentInsideHole[segmentIndex];
-        state.SegmentInsideHole[segmentIndex] = !wasInside;
-        segment.CanDamageSamus = wasInside;
-        segment.CollisionOption = wasInside ? EnemyProjectileCollisionOption.IndestructibleDud : EnemyProjectileCollisionOption.NoCollision;
+        bool wasInside = segment.InsideHole;
+        segment.InsideHole = !wasInside;
+        segment.Projectile.CanDamageSamus = wasInside;
+        segment.Projectile.CollisionOption = wasInside ? EnemyProjectileCollisionOption.IndestructibleDud : EnemyProjectileCollisionOption.NoCollision;
 
-        if (segmentIndex != 0)
+        if (!segment.IsTail)
             return;
         state.HoleLatch = false;
         state.ExitTransitionComplete = !state.InsideHole;
         state.SavedHoleRingIndex = null;
     }
 
-    /// <summary>Faces each body sprite toward the preceding segment or head.</summary>
-    private static void OrientBotwoonBody(RoomEnemySlot head, BotwoonEnemyState state)
+    /// <summary>
+    /// Faces each body sprite toward the segment ahead of it, or the head: a segment inside the wall is hidden, the
+    /// tail segment (index zero) shows the tail cap and every other segment a body link.
+    /// </summary>
+    private static void OrientBotwoonBody(RoomEnemyPlace head, BotwoonEnemyState state)
     {
-        for (int argument = 24; argument >= 0; argument -= 2)
+        int lastSegment = state.Body.Count - 1;
+        for (int segmentIndex = lastSegment; segmentIndex >= 0; segmentIndex--)
         {
-            int segmentIndex = argument >> 1;
-            RoomEnemyProjectileSlot segment = state.Segment(segmentIndex);
-            ushort extraAngle = state.SegmentInsideHole[segmentIndex] ? (ushort)256 : (ushort)0;
-            short dx;
-            short dy;
-            if (argument == 24)
-            {
-                dx = unchecked((short)(head.Position.X.Whole - segment.Position.X.Whole));
-                dy = unchecked((short)(head.Position.Y.Whole - segment.Position.Y.Whole));
-            }
-            else
-            {
-                RoomEnemyProjectileSlot previous = state.Segment(segmentIndex + 1);
-                dx = unchecked((short)(previous.Position.X.Whole - segment.Position.X.Whole));
-                dy = unchecked((short)(previous.Position.Y.Whole - segment.Position.Y.Whole));
-                if (argument == 0)
-                    extraAngle = unchecked((ushort)(extraAngle + 512));
-            }
-
-            ushort angle = unchecked((ushort)(extraAngle + EnemyMath.CalculateCartridgeAngle(new(dx, dy)).RawValue));
-            segment.DirectionParameter = unchecked((ushort)(2 * (angle >> 5)));
+            BotwoonSegmentState segment = state.Body[segmentIndex];
+            Position16<RoomPixels> leader = segmentIndex == lastSegment
+                ? head.Position.Whole
+                : state.Body[segmentIndex + 1].Projectile.Position.Whole;
+            Offset16<RoomPixels> toLeader = leader - segment.Projectile.Position.Whole;
+            BotwoonBodyAnimationSegmentKind kind = segment.InsideHole ? BotwoonBodyAnimationSegmentKind.Hidden
+                : segment.IsTail ? BotwoonBodyAnimationSegmentKind.Tail
+                : BotwoonBodyAnimationSegmentKind.Body;
+            segment.Pose = BotwoonBodyAnimationSegment.Toward(kind, EnemyMath.CalculateAimAngle(toLeader));
         }
     }
 
     /// <summary>Latches the first hole rectangle entered by the head and marks its history offset.</summary>
-    internal static void DetectBotwoonHole(RoomEnemySlot head, BotwoonEnemyState state)
+    private static void DetectBotwoonHole(RoomEnemyPlace head, BotwoonEnemyState state)
     {
         if (state.HoleLatch)
             return;
 
-        // The cartridge tests the holes from the last to the first and latches the first it finds.
-        for (int holeIndex = BotwoonNavigationDefinitions.HoleCount - 1; holeIndex >= 0; holeIndex--)
+        // When the head lies in more than one hole, the last of BotwoonNavigationDefinitions.Holes is the one taken.
+        foreach (BotwoonHoleDefinition hole in Enumerable.Reverse(BotwoonNavigationDefinitions.Holes))
         {
-            BotwoonHoleDefinition hole = BotwoonNavigationDefinitions.HoleAt(holeIndex);
             Offset16<RoomPixels> fromTopLeft = head.Position.Whole - hole.TopLeft;
             Offset16<RoomPixels> fromBottomRight = head.Position.Whole - hole.BottomRight;
             if (fromTopLeft.X >= 0 && fromBottomRight.X < 0 &&
@@ -518,622 +441,535 @@ internal sealed class BotwoonBehavior : IEnemySpecies, IEnemyEntityFactory
         state.HoleLatch = false;
     }
 
-    /// <summary>Dispatches head animation, aim, spit-frame wait, immediate volley, or cooldown.</summary>
-    private void RunBotwoonHeadFunction(
-        RoomEnemySlot head,
+    /// <summary>Runs Botwoon's head action: animating, aiming, waiting for the spit frame, an immediate volley or the cooldown.</summary>
+    private void RunBotwoonHeadAction(
+        RoomEnemyOccupant occupant, RoomEnemyPlace head,
         BotwoonEnemyState state,
         SamusState samus)
     {
-        switch (state.HeadFunction)
+        switch (state.HeadAction)
         {
-            case BotwoonHeadFunction.AnimateFromMovement:
+            case BotwoonHeadAction.AnimateFromMovement:
                 AnimateBotwoonHeadFromMovement(head, state);
                 return;
-            case BotwoonHeadFunction.AimAtSamus:
-                AimBotwoonAtSamus(head, state, samus);
+            case BotwoonHeadAction.AimAtSamus:
+                AimBotwoonAtSamus(occupant, head, state, samus);
                 return;
-            case BotwoonHeadFunction.WaitForSpitFrame:
-                if (state.SpitFrameReached)
-                {
-                    SpawnBotwoonSpitVolley(head, state, count: 5, startOffset: -32);
-                    state.SpitFrameReached = false;
-                    state.HeadFunction = BotwoonHeadFunction.AttackCooldown;
-                }
+            case BotwoonHeadAction.WaitForSpitFrame:
                 return;
-            case BotwoonHeadFunction.SpawnImmediateVolley:
-                SpawnBotwoonSpitVolley(head, state, count: 3, startOffset: -16);
-                state.HeadFunction = BotwoonHeadFunction.AttackCooldown;
+            case BotwoonHeadAction.SpitAimedVolley:
+                SpawnBotwoonSpitVolley(occupant, head, state, BotwoonFightDefinitions.AimedVolley);
                 return;
-            case BotwoonHeadFunction.AttackCooldown:
-                NativeWordCounterStep cooldown = state.AttackTimer.Decrement();
-                state.AttackTimer = cooldown.Remaining;
-                if (cooldown.IsNegative)
-                {
-                    state.AttackTimer = NativeCountdown.Start(0);
-                    state.HeadFunction = BotwoonHeadFunction.AnimateFromMovement;
-                }
+            case BotwoonHeadAction.SpawnImmediateVolley:
+                SpawnBotwoonSpitVolley(occupant, head, state, BotwoonFightDefinitions.ImmediateVolley);
+                return;
+            case BotwoonHeadAction.AttackCooldown:
+                if (state.SpitCooldown.StepRunsOut())
+                    state.HeadAction = BotwoonHeadAction.AnimateFromMovement;
                 return;
             default:
                 throw new InvalidDataException(
-                    $"Botwoon head callback {state.HeadFunction} is not translated.");
+                    $"Undefined Botwoon head behaviour {state.HeadAction}.");
         }
     }
 
     /// <summary>Uses recent head displacement to select visible facing or hidden hole animation.</summary>
-    internal static void AnimateBotwoonHeadFromMovement(RoomEnemySlot head, BotwoonEnemyState state)
+    private static void AnimateBotwoonHeadFromMovement(RoomEnemyPlace head, BotwoonEnemyState state)
     {
-        Offset16<RoomPixels> moved = head.Position.Whole - state.HeadHistory[3];
-        short dx = moved.X;
-        short dy = moved.Y;
-        if (dx != 0 || dy != 0)
+        Offset16<RoomPixels> moved = head.Position.Whole - state.HeadHistory[^1];
+        if (moved.X != 0 || moved.Y != 0)
         {
-            BotwoonHeadProgram program;
+            BotwoonHeadAnimationSegment segment;
             if (state.InsideHole)
             {
-                head.Layer = 7;
-                // `$B3:9DF7` ORs $0400 while the head travels inside the wall.
-                head.Properties = head.Properties.With(EnemyProperties.IgnoreSamusCollision);
-                program = BotwoonHeadProgram.Hidden;
+                // The head becomes intangible while it travels inside the wall.
+                head.Contact = head.Contact.With(EnemyContact.IgnoresSamus);
+                segment = BotwoonHeadAnimationSegment.Hidden;
             }
             else
             {
-                head.Layer = 2;
-                // `$B3:9E10` (AND #$FBFF) restores collision once the head is outside.
-                head.Properties = head.Properties.Without(EnemyProperties.IgnoreSamusCollision);
-                program = BotwoonHeadProgram.MovingToward(EnemyMath.CalculateCartridgeAngle(new(dx, dy)));
+                // Collision is restored once the head is outside.
+                head.Contact = head.Contact.Without(EnemyContact.IgnoresSamus);
+                segment = BotwoonHeadAnimationSegment.MovingToward(EnemyMath.CalculateAimAngle(moved));
             }
-            InstallBotwoonHeadProgram(head, state, program);
+            StartBotwoonHeadAnimation(head, state, segment);
         }
 
-        for (int index = 3; index > 0; index--)
+        for (int index = state.HeadHistory.Length - 1; index > 0; index--)
         {
             state.HeadHistory[index] = state.HeadHistory[index - 1];
         }
         state.HeadHistory[0] = head.Position.Whole;
     }
 
-    /// <summary>Aims the spit program at Samus and selects delayed or immediate volley timing.</summary>
-    internal void AimBotwoonAtSamus(
-        RoomEnemySlot head,
+    /// <summary>Aims the spit animation at Samus and selects delayed or immediate volley timing.</summary>
+    private void AimBotwoonAtSamus(
+        RoomEnemyOccupant occupant, RoomEnemyPlace head,
         BotwoonEnemyState state,
         SamusState samus)
     {
-        head.Layer = 2;
-        SnesBearing bearing = EnemyMath.CalculateCartridgeAngle(
-            new(unchecked((short)(samus.Position.X.Whole - head.Position.X.Whole)), unchecked((short)(samus.Position.Y.Whole - head.Position.Y.Whole))));
-        InstallBotwoonHeadProgram(head, state, BotwoonHeadProgram.SpittingToward(bearing));
-        state.SpitAngle = bearing.ToTableAngle().ToAngle();
-        state.HeadFunction = state.Function == BotwoonEnemyFunction.SpitWhileHidden
-            ? BotwoonHeadFunction.WaitForSpitFrame
-            : BotwoonHeadFunction.SpawnImmediateVolley;
-        RunBotwoonHeadFunction(head, state, samus);
+        TrigonometryAngle aim = EnemyMath.CalculateAimAngle(
+            new(samus.Position.X.Whole - head.Position.X.Whole, samus.Position.Y.Whole - head.Position.Y.Whole));
+        StartBotwoonHeadAnimation(head, state, BotwoonHeadAnimationSegment.SpittingToward(aim));
+        state.SpitAngle = aim.ToAngle();
+        state.HeadAction = state.Phase == BotwoonPhase.SpitWhileHidden
+            ? BotwoonHeadAction.WaitForSpitFrame
+            : BotwoonHeadAction.SpawnImmediateVolley;
+        RunBotwoonHeadAction(occupant, head, state, samus);
     }
 
-    /// <summary>Restarts the head instruction timer only when its selected program changes.</summary>
-    private static void InstallBotwoonHeadProgram(
-        RoomEnemySlot head,
+    /// <summary>Starts the head animation beginning at <paramref name="segment"/> unless it plays, restarting its frame timer.</summary>
+    private static void StartBotwoonHeadAnimation(
+        RoomEnemyPlace head,
         BotwoonEnemyState state,
-        BotwoonHeadProgram program)
-    {
-        if (program == state.HeadProgram)
-            return;
-        state.HeadProgram = program;
-        state.HeadAnimationPosition = 0;
-        head.InstructionTimer = NativeCountdown.Start(1);
-        head.Timer = NativeCountdown.Start(0);
-    }
+        BotwoonHeadAnimationSegment segment) =>
+        state.HeadPlayback = EnemyAnimationPlayback.StartUnlessPlaying(head, state.HeadPlayback, BotwoonAnimations.HeadStartingWith(segment));
 
     /// <summary>Advances Botwoon's typed animation.</summary>
-    internal void AdvanceBotwoonTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _)
+    internal void AdvanceBotwoonTypedAnimation(RoomEnemyPlace place, BotwoonEnemyState botwoonEnemyState)
     {
-        AdvanceBotwoonHeadAnimation(slot, RequireBotwoonState(slot));
+        AdvanceBotwoonHeadAnimation(place, botwoonEnemyState);
     }
 
     /// <summary>
-    /// Runs Botwoon's head animation where the enemy instruction interpreter would: the frame
-    /// expires on the update its native timer would, and a newly shown frame raises the
-    /// new-frame flag exactly as a native timed frame does.
+    /// Runs Botwoon's head animation where the shared enemy animation runs: the frame
+    /// expires on the update its timer would, and the clock notes each newly shown frame
+    /// as it does a timed frame.
     /// </summary>
-    internal void AdvanceBotwoonHeadAnimation(RoomEnemySlot head, BotwoonEnemyState state)
+    internal void AdvanceBotwoonHeadAnimation(RoomEnemyPlace head, BotwoonEnemyState state)
     {
-        ushort oldTimer = head.InstructionTimer.RawValue;
-        head.InstructionTimer = NativeCountdown.FromRaw(unchecked((ushort)(oldTimer - 1)));
-        if (oldTimer != 1)
+        if (!head.AnimationClock.Expire())
+            return;
+
+        AnimationPlace place = state.HeadPlayback.Place;
+        AnimationShown<BotwoonHeadAnimationSegment, BotwoonHeadFrame> advance = BotwoonAnimations.HeadSegments.PlayToNextFrame(
+            state.HeadPlayback.Animation, ref place, cue => ApplyBotwoonHeadCue(head, state, cue));
+        state.HeadPlayback = state.HeadPlayback with { Place = place };
+        // A hold keeps the last frame shown and stops the clock (#2454): the head waits on it until a new animation is
+        // installed.
+        if (advance is AnimationShown<BotwoonHeadAnimationSegment, BotwoonHeadFrame>.Held)
         {
-            head.ExtraProperties = head.ExtraProperties.Without(EnemyExtraProperties.NewInstructionFrame);
+            head.AnimationClock.Stop();
             return;
         }
-
-        var cursor = new AnimationProgramCursor<BotwoonHeadProgram>(state.HeadProgram, state.HeadAnimationPosition);
-        AnimationProgramAdvance<BotwoonHeadFrame> advance = BotwoonAnimations.HeadPrograms.Advance(ref cursor,
-            cue => ApplyBotwoonHeadCue(head, state, cue));
-        state.HeadAnimationPosition = cursor.Position;
-        // A hold is the native sleep: the timer wraps from zero and the last frame stays.
-        if (advance is AnimationProgramAdvance<BotwoonHeadFrame>.Hold)
-            return;
-        if (advance is not AnimationProgramAdvance<BotwoonHeadFrame>.Show shown)
-            throw new InvalidOperationException($"Botwoon's head program ended an update with {advance}.");
-        head.InstructionTimer = NativeCountdown.FromRaw((ushort)shown.Duration);
-        head.Frame = BotwoonVisualDefinitions.HeadFrames.Of(shown.Frame);
-        head.ExtraProperties = head.ExtraProperties.With(EnemyExtraProperties.NewInstructionFrame);
+        if (advance is not AnimationShown<BotwoonHeadAnimationSegment, BotwoonHeadFrame>.Frame shown)
+            throw new InvalidOperationException($"Botwoon's head animation ended an update with {advance}.");
+        head.Frame = BotwoonVisualDefinitions.HeadFrames.Of(shown.Shown);
+        head.AnimationClock.Show(shown.Duration);
     }
 
     /// <summary>Applies frame cues for facing radius, spit audio, or the volley trigger.</summary>
-    private void ApplyBotwoonHeadCue(RoomEnemySlot head, BotwoonEnemyState state, BotwoonHeadCue cue)
+    private void ApplyBotwoonHeadCue(RoomEnemyPlace head, BotwoonEnemyState state, BotwoonHeadCue cue)
     {
         switch (cue)
         {
-            case BotwoonHeadCue.ApplyFacingRadius:
-                head.Radius = BotwoonAnimations.HeadRadius(state.HeadProgram.Facing);
+            case BotwoonHeadCue.ApplyFacingRadius radius:
+                head.Radius = BotwoonAnimations.HeadRadius(radius.Facing);
                 return;
-            case BotwoonHeadCue.QueueSpitSound:
-                LastBotwoonSoundEffect = BotwoonSoundDefinitions.Spit;
+            case BotwoonHeadCue.Signal { Kind: BotwoonHeadCueKind.QueueSpitSound }:
+                RequestBotwoonSound(BotwoonSoundDefinitions.Spit);
                 return;
-            case BotwoonHeadCue.ReachSpitFrame:
-                state.SpitFrameReached = true;
+            case BotwoonHeadCue.Signal { Kind: BotwoonHeadCueKind.ReachSpitFrame }:
+                // Only his aim starts the spitting animation, and it waits for the spit, so the spit always finds the
+                // head waiting; the volley follows on his next head step.
+                state.HeadAction = BotwoonHeadAction.SpitAimedVolley;
                 return;
             default:
                 throw new InvalidOperationException($"Undefined {nameof(BotwoonHeadCue)} {cue}.");
         }
     }
 
-    /// <summary>Emits three or five spit projectiles at sixteen-angle increments around the aimed direction.</summary>
+    /// <summary>Emits a volley's spit projectiles, fanned out across the aimed direction, and starts his head's cooldown after it.</summary>
     private void SpawnBotwoonSpitVolley(
-        RoomEnemySlot head,
+        RoomEnemyOccupant occupant, RoomEnemyPlace head,
         BotwoonEnemyState state,
-        int count,
-        int startOffset)
+        BotwoonSpitVolley volley)
     {
-        ushort speed = BotwoonSpeedDefinitions.ForHealthPhase(state.HealthPhase).SpitSpeed;
-        byte angle = state.SpitAngle.AddTableUnits(startOffset).TableIndex;
-        for (int projectile = 0; projectile < count; projectile++)
+        int speed = state.SpeedStage.SpitSpeed;
+        TrigonometryAngle angle = state.SpitAngle.TurnedBySteps(volley.FirstOffsetSteps).ToTrigonometryAngle();
+        for (int projectile = 0; projectile < volley.Count; projectile++)
         {
-            SpawnBotwoonSpit(head, new SnesByteAngle(angle), speed);
-            angle = unchecked((byte)(angle + 16));
+            SpawnBotwoonSpit(occupant, head, angle, speed);
+            angle = angle.TurnedBySteps(BotwoonFightDefinitions.VolleySpreadSteps);
         }
-    }
-
-    /// <summary>Copies the next health-band OBJ palette when Botwoon's health crosses its threshold.</summary>
-    internal void UpdateBotwoonHealthPalette(RoomEnemySlot head, BotwoonEnemyState state)
-    {
-        if (state.PalettePhase == BotwoonHealthPaletteDefinitions.CompletePhase)
-            return;
-        if (!BotwoonHealthPaletteDefinitions.ShouldAdvance(state.PalettePhase, head.Health))
-            return;
-
-        int destinationColor = state.PaletteDestinationColor;
-        int colorCount = 256 - destinationColor;
-        if (_bossArtwork.Artwork?.BotwoonColors is { } colors)
-        {
-            // The retail actor owns OBJ palette seven. A restored/non-retail offset
-            // would copy past this authored image into adjacent ROM data; do not
-            // silently substitute a different visual result for that state.
-            if (destinationColor != BotwoonHealthPaletteDefinitions.DestinationColor ||
-                colorCount != BotwoonHealthPaletteDefinitions.ColorsPerPalette)
-                throw new InvalidDataException(
-                    $"Botwoon palette destination {destinationColor} is outside the retail sprite palette.");
-            int band = state.PalettePhase;
-            for (int color = 0; color < colorCount; color++)
-                _presentation.BossPalettes().BotwoonBody.Write(color, colors.HealthColor(band, color));
-        }
-        else throw new InvalidOperationException("Botwoon requires installed health colors.");
-        state.PalettePhase++;
-    }
-
-    /// <summary>Accelerates the defeated head down to Y=200, then hides it and waits for body landing.</summary>
-    private void RunBotwoonHeadFall(RoomEnemySlot head, BotwoonEnemyState state)
-    {
-        int displacement = EnemyMath.ReadQuadraticEnemySpeed(
-            checked((ushort)(state.DeathFallAccumulator / BotwoonDeathFallUnitsPerStep)),
-            negative: false);
-        head.Position = head.Position.AdvanceY(SnesSignedSixteenSixteen.FromRaw(displacement));
-        if (unchecked((short)(head.Position.Y.Whole - 200)) < 0)
-        {
-            state.DeathFallAccumulator += BotwoonDeathFallAcceleration;
-            return;
-        }
-
-        head.Position = head.Position.WithWholeY(200);
-        state.Function = BotwoonEnemyFunction.WaitForBody;
-        _projectiles.SpawnRoomGraphicsDustExplosion(head.Position.Whole, MiscDustAnimation.BigExplosion);
-        LastBotwoonSoundEffect = BotwoonSoundDefinitions.Explosion;
-        head.Properties = head.Properties.With(
-            EnemyProperties.IgnoreSamusCollision | EnemyProperties.Invisible);
-    }
-
-    /// <summary>Requests the crumble PLM and sixteen RNG-positioned drops before wall explosions.</summary>
-    private void BeginBotwoonWallExplosions(RoomEnemySlot head, BotwoonEnemyState state)
-    {
-        state.Function = BotwoonEnemyFunction.WallExplosions;
-        _frameResults.BotwoonWall = PlmHeaderId.CrumbleBotwoonWall;
-        state.WallCrumbleRequested = true;
-
-        // `Enemy_ItemDrop_Botwoon` at `$A0:BA3E` emits sixteen independent pickup
-        // requests. Each position uses both bytes of one RNG result: X samples low seven
-        // bits and Y samples bits 8..13. Each pickup is materialized immediately as
-        // a real $F337 actor from the head definition's item chances.
-        for (int dropIndex = 0; dropIndex < BotwoonSpecialDropCount; dropIndex++)
-        {
-            int random = _room.Random.Generate();
-            var position = new Position16<RoomPixels>(
-                unchecked((ushort)((random & 127) + 64)),
-                unchecked((ushort)((SnesLittleEndian.HighByte(random) & 63) + 128)));
-            _deathsAndDrops.SpawnEnemyDropFromChanceTable(
-                position,
-                head.Definition.ItemDropChancesPointer);
-        }
-        state.DropRequested = true;
-        state.WallExplosionFrame = 0;
-        state.LargeExplosionTimer = NativeCountdown.Start(0);
-        state.SmallExplosionTimer = NativeCountdown.Start(0);
-    }
-
-    /// <summary>Runs the 192-frame wall sequence, then sets the boss bit and queues delayed music.</summary>
-    private void RunBotwoonWallExplosions(RoomEnemySlot head, BotwoonEnemyState state)
-    {
-        if (state.WallExplosionFrame >= BotwoonWallExplosionDuration)
-        {
-            head.Properties = head.Properties.With(EnemyProperties.Deleted);
-            state.BossBitSet = true;
-            _room.Services.Bosses.SetDefeated(BossBits.AreaMiniBoss);
-            // `$B3:9B32` invokes QueueMusic_Delayed8(3) only after the complete 192-frame
-            // wall-explosion phase, not when health first reaches zero.
-            LastBotwoonMusicRequest = new DelayedMusicRequest(
-                MusicCommand.SelectTrack(3),
-                MusicCommandDelay.EightFrames);
-            return;
-        }
-
-        if (state.WallExplosionFrame >= BotwoonWallExplosionsBegin)
-        {
-            NativeWordCounterStep largeExplosionTimer =
-                state.LargeExplosionTimer.Decrement();
-            state.LargeExplosionTimer = largeExplosionTimer.Remaining;
-            if (largeExplosionTimer.IsNegative)
-            {
-                state.LargeExplosionTimer = NativeCountdown.Start(12);
-                _spriteObjects.SpawnRoomSpriteObject(
-                    new(unchecked((ushort)((_room.Random.Generate() & 31) + 232)), unchecked((ushort)(state.WallExplosionFrame + (_room.Random.Generate() & 31) - 8))),
-                    RoomSpriteObjectKind.BotwoonLargeExplosion,
-                    graphicsIndex: EnemyPaletteBits.Palette5);
-                LastBotwoonSoundEffect = BotwoonSoundDefinitions.Explosion;
-            }
-
-            NativeWordCounterStep smallExplosionTimer =
-                state.SmallExplosionTimer.Decrement();
-            state.SmallExplosionTimer = smallExplosionTimer.Remaining;
-            if (smallExplosionTimer.IsNegative)
-            {
-                state.SmallExplosionTimer = NativeCountdown.Start(4);
-                for (int explosion = 0; explosion < 2; explosion++)
-                {
-                    _spriteObjects.SpawnRoomSpriteObject(
-                        new(unchecked((ushort)((_room.Random.Generate() & 63) + 224)), unchecked((ushort)(state.WallExplosionFrame + (_room.Random.Generate() & 31) - 8))),
-                        RoomSpriteObjectKind.BotwoonSmallExplosion,
-                        graphicsIndex: EnemyPaletteBits.Palette5);
-                }
-            }
-        }
-        state.WallExplosionFrame++;
+        state.SpitCooldown.LastFor(volley.CooldownUpdates);
+        state.HeadAction = BotwoonHeadAction.AttackCooldown;
     }
 
     /// <summary>
-    /// Runs the private tail shared by <c>Botwoon_Touch</c>, <c>Botwoon_Shot</c>, and
-    /// <c>Botwoon_Powerbomb</c>. All three callbacks deliberately use a common damage helper
-    /// that skips the ordinary death animation: zero health is only a request to finish the
-    /// current traversal. The head and thirteen body actors remain alive until the tail has
-    /// crossed the next hole, exactly as <c>$B3:96C6</c> requires.
+    /// Shows the next health band's colours once Botwoon's health has fallen below its threshold (#1512, #2266), at most
+    /// one band an update: his head and body take the import's shade of the band.
     /// </summary>
-    internal void ResolveBotwoonCombatAfterCommon(RoomEnemySlot head)
+    private static void UpdateBotwoonHealthBand(RoomEnemyPlace head, BotwoonEnemyState state)
+    {
+        if (BotwoonHealthBand.After(state.HealthBand) is not { } next || head.Health >= next.HealthBelow)
+            return;
+        state.HealthBand = next;
+        head.Shading = state.BodyShading;
+    }
+
+    /// <summary>Accelerates the defeated head down to the floor, then hides it and waits for body landing.</summary>
+    private void RunBotwoonHeadFall(RoomEnemyPlace head, BotwoonEnemyState state)
+    {
+        SignedSixteenSixteen displacement = state.FallPlace.Speed.Positive;
+        head.Position = head.Position.AdvanceY(displacement);
+        if (head.Position.Y.Whole < BotwoonFightDefinitions.FloorY)
+        {
+            state.FallPlace += BotwoonDeathDefinitions.FallAcceleration;
+            return;
+        }
+
+        head.Position = head.Position.WithWholeY(BotwoonFightDefinitions.FloorY);
+        state.Phase = BotwoonPhase.WaitForBody;
+        _projectiles.SpawnDustOrExplosion(head.Position.Whole, DustExplosionAnimation.BigExplosion);
+        RequestBotwoonSound(BotwoonSoundDefinitions.Explosion);
+        head.Contact = head.Contact.With(EnemyContact.IgnoresSamus);
+        head.Presence = head.Presence.With(EnemyPresence.Hidden);
+    }
+
+    /// <summary>Requests the crumble room object and the RNG-positioned drops before wall explosions.</summary>
+    private void BeginBotwoonWallExplosions(BotwoonEnemyState state, SamusState samus)
+    {
+        state.Phase = BotwoonPhase.WallExplosions;
+        _passEvents.Publish(new BotwoonWallChange(BotwoonWallMutation.Crumble));
+
+        // His death leaves his wall drops. One random number places each, across the drop strip and down the drop band
+        // (DropX, DropY), and each becomes a pickup at once, chosen by his drop chances.
+        for (int dropIndex = 0; dropIndex < BotwoonDeathDefinitions.WallDropCount; dropIndex++)
+        {
+            int random = _room.Random.Generate();
+            var position = new Position16<RoomPixels>(
+                BotwoonDeathDefinitions.DropX.Of(random) + BotwoonDeathDefinitions.DropLeft,
+                BotwoonDeathDefinitions.DropY.Of(random) + BotwoonDeathDefinitions.DropTop);
+            _deathsAndDrops.SpawnEnemyDropFromDefinition(position, EnemyDefinitionId.Botwoon, samus);
+        }
+        state.WallSequence = UpdateCountdown.Lasting(BotwoonDeathDefinitions.WallExplosionDuration);
+        state.LargeExplosionWait.LastFor(1);
+        state.SmallExplosionWait.LastFor(1);
+    }
+
+    /// <summary>
+    /// Runs the wall's explosions for their <see cref="BotwoonDeathDefinitions.WallExplosionDuration"/>, then removes
+    /// Botwoon, records the boss's defeat and asks for the elevator music.
+    /// </summary>
+    private void RunBotwoonWallExplosions(RoomEnemyPlace head, BotwoonEnemyState state)
+    {
+        if (state.WallSequence.IsOver)
+        {
+            head.Presence = head.Presence.With(EnemyPresence.Deleted);
+            _room.Services.Bosses.SetDefeated(DefeatedBosses.AreaMiniBoss);
+            // The elevator music is asked for, at the shortest delay, once the wall's explosions have run their whole course,
+            // not when his health first runs out.
+            _audio.QueueEnemyMusic(new DelayedMusicRequest(
+                MusicRequest.SelectTrack(MusicTrack.Elevator),
+                MusicQueueDelay.Shortest));
+            return;
+        }
+
+        if (state.WallSequence.Age >= BotwoonDeathDefinitions.WallExplosionsBegin)
+        {
+            if (state.LargeExplosionWait.StepRunsOut())
+            {
+                state.LargeExplosionWait.LastFor(BotwoonDeathDefinitions.LargeExplosionInterval);
+                _effectActors.SpawnRoomEffectActor(
+                    new(_room.Random.Next(BotwoonDeathDefinitions.LargeExplosionX) + BotwoonDeathDefinitions.LargeExplosionLeft,
+                        WallExplosionBandTop(state) + _room.Random.Next(BotwoonDeathDefinitions.ExplosionYJitter)),
+                    RoomEffectActorKind.BigExplosion,
+                    graphics: SpriteGraphics.SharedIn(EnemyShades.InProjectileLook));
+                RequestBotwoonSound(BotwoonSoundDefinitions.Explosion);
+            }
+
+            if (state.SmallExplosionWait.StepRunsOut())
+            {
+                state.SmallExplosionWait.LastFor(BotwoonDeathDefinitions.SmallExplosionInterval);
+                for (int explosion = 0; explosion < BotwoonDeathDefinitions.SmallExplosionsPerBurst; explosion++)
+                {
+                    _effectActors.SpawnRoomEffectActor(
+                        new(_room.Random.Next(BotwoonDeathDefinitions.SmallExplosionX) + BotwoonDeathDefinitions.SmallExplosionLeft,
+                            WallExplosionBandTop(state) + _room.Random.Next(BotwoonDeathDefinitions.ExplosionYJitter)),
+                        RoomEffectActorKind.SmokePuff,
+                        graphics: SpriteGraphics.SharedIn(EnemyShades.InProjectileLook));
+                }
+            }
+        }
+        state.WallSequence.Count();
+    }
+
+    /// <summary>
+    /// The top of the band the wall explosions burst in, before each one's jitter (#2464): it moves down the wall
+    /// <see cref="BotwoonDeathDefinitions.ExplosionBandDescent"/> each update of the sequence from
+    /// <see cref="BotwoonDeathDefinitions.ExplosionRise"/> above the room's top.
+    /// </summary>
+    private static int WallExplosionBandTop(BotwoonEnemyState state) =>
+        state.WallSequence.Age * BotwoonDeathDefinitions.ExplosionBandDescent - BotwoonDeathDefinitions.ExplosionRise;
+
+    /// <summary>
+    /// Finishes Botwoon's contact, shot and
+    /// power-bomb reactions. All three take their damage without the ordinary death animation: zero health is only a
+    /// request to finish the
+    /// current traversal. The head and the body actors remain alive until the tail has
+    /// crossed the next hole, as his death requires.
+    /// </summary>
+    private static void ResolveBotwoonCombatAfterCommon(RoomEnemyPlace head, BotwoonEnemyState state)
     {
         if (head.Health != 0)
             return;
+        // The dying head is intangible, so only a living Botwoon takes the fatal hit.
+        if (state.Death == BotwoonDeathProgress.Alive)
+            state.Death = BotwoonDeathProgress.AwaitingTailExit;
 
-        BotwoonEnemyState state = RequireBotwoonState(head);
-        state.PendingDeath = true;
-
-        // `$B3:96F5` is `ORA #$0400` (ROM bytes 09 00 04): the dying head leaves the
+        // The dying head becomes intangible: it leaves the
         // projectile, bomb and touch passes, so a later hit cannot interrupt its fall.
-        head.Properties = head.Properties.With(EnemyProperties.IgnoreSamusCollision);
+        head.Contact = head.Contact.With(EnemyContact.IgnoresSamus);
     }
 
-    /// <summary>Applies the native angle table's signed X/Y displacement to the head.</summary>
-    private static void AddBotwoonAngleVector(
-        RoomEnemySlot head,
-        SnesByteAngle angle,
-        int magnitude)
+    /// <summary>Routes bomb hits through the shared shot reaction without generic death animation.</summary>
+    /// <param name="state">The state of the enemy the reaction is built for, which it holds from its setup.</param>
+    internal static EnemyBombReaction BotwoonBombReaction(BotwoonEnemyState state) => new()
     {
-        ushort wholeMagnitude = checked((ushort)magnitude);
-        int xMagnitude = EnemyMath.ReadAbsoluteCosineProduct(angle, wholeMagnitude);
-        int yMagnitude = EnemyMath.ReadAbsoluteSineProduct(angle, wholeMagnitude);
-        int xDisplacement = EnemyMath.CosineIsNegative(angle) ? -xMagnitude : xMagnitude;
-        int yDisplacement = EnemyMath.SineIsNegative(angle) ? -yMagnitude : yMagnitude;
-        head.Position = head.Position.AdvanceX(SnesSignedSixteenSixteen.FromRaw(xDisplacement));
-        head.Position = head.Position.AdvanceY(SnesSignedSixteenSixteen.FromRaw(yDisplacement));
-    }
+        RunsGenericDeath = false,
+        // Botwoon's shot reaction runs the common damage without the hit burst.
+        ShowsHitBurst = EnemyBombReaction.NeverShowsHitBurst,
+        AfterCommon = c => ResolveBotwoonCombatAfterCommon(c.Enemy, state),
+    };
 
-    /// <summary>Requires the initialized Botwoon head in physical slot zero.</summary>
-    internal BotwoonEnemyState RequireBotwoonState(RoomEnemySlot head) =>
-        BotwoonState is not null && head.SlotIndex == 0
-            ? BotwoonState
-            : throw new InvalidOperationException(
-                $"Enemy slot {head.SlotIndex} has no initialized Botwoon state.");
+    /// <summary>Botwoon's body segments and spit (#1760): their spawners start their animations, and Botwoon runs them.</summary>
+    private EnemyProjectileBehavior BodyAndSpit => this;
 
-    /// <summary>Routes bomb hits through the shared shot callback without generic death animation.</summary>
-    internal void RegisterBotwoonBombReactions(EnemySharedReactions table)
+    /// <summary>What each of Botwoon's body segments keeps: his head, its place in his body, its pose and phase.</summary>
+    private EnemyProjectileStates<BotwoonSegmentState> Segments { get; } = new();
+
+    /// <summary>The heading and speed each of his spits flies along, given as he spits it.</summary>
+    private EnemyProjectileStates<AngledFlightState> Spits { get; } = new();
+
+    /// <summary>A body segment and a spit move from their spawn.</summary>
+    private static readonly Dictionary<RoomEnemyProjectileKind, BotwoonProjectileMotion?> StartingMotions = new()
     {
-        table.AddBombCommon(new EnemyBombReaction(c => c.Enemy.EnemyDefinitionPointer == EnemyDefinitionId.Botwoon &&
-                                                       c.SelectedShotAi == EnemyInteractionCallback.BotwoonShot)
+        [RoomEnemyProjectileKind.BotwoonBody] = BotwoonProjectileMotion.BodySegment,
+        [RoomEnemyProjectileKind.BotwoonSpit] = BotwoonProjectileMotion.SpitFlying,
+    };
+
+    /// <summary>
+    /// Moves a body segment, oriented and coloured with his hurt and run through its death, or a spit flying until it
+    /// leaves the camera.
+    /// </summary>
+    /// <param name="context">The projectile and what its pass hands every motion.</param>
+    /// <param name="motion">The motion the projectile holds.</param>
+    internal override void Move(EnemyProjectileMotionContext context, BotwoonProjectileMotion motion)
+    {
+        switch (motion)
         {
-            RunsGenericDeath = false,
-            BeforeCommon = c => RequireBotwoonState(c.Enemy).PreviousHealth = c.HealthBefore,
-            AfterCommon = c => ResolveBotwoonCombatAfterCommon(c.Enemy),
-        });
+            case BotwoonProjectileMotion.BodySegment:
+                MoveBotwoonBodySegment(context.Projectile, context.ShortCounter);
+                break;
+            case BotwoonProjectileMotion.SpitFlying:
+                FlyBotwoonSpit(context.Projectile, context.Camera);
+                break;
+            default:
+                throw new InvalidOperationException($"Undefined {nameof(BotwoonProjectileMotion)} {motion}.");
+        }
     }
 
-    /// <summary>Registers body-segment and spit pre-instruction handlers.</summary>
-    internal void RegisterBotwoonProjectiles(EnemyProjectileHandlerTable table)
+    /// <summary>Runs Botwoon's main AI.</summary>
+    internal void RunBotwoonMainAi(RoomEnemyOccupant occupant, RoomEnemyPlace place, BotwoonEnemyState botwoonEnemyState, IEnemyAiFrame frame)
     {
-        table.RegisterPreInstruction(context =>
-        {
-            RunBotwoonBodyPreInstruction(context.Projectile, context.NmiFrameCounter8);
-        }, EnemyProjectilePreInstruction.BotwoonsBody);
-
-        table.RegisterPreInstruction(context =>
-        {
-            RunBotwoonSpitPreInstruction(context.Projectile, context.Camera);
-        }, EnemyProjectilePreInstruction.BotwoonsSpit);
-    }
-
-    /// <summary>Ports Botwoon's main AI.</summary>
-    internal void RunBotwoonMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
-    {
-        RunBotwoonMain(slot, RequireBotwoonState(slot), frame.Samus);
+        RunBotwoonMain(occupant, place, botwoonEnemyState, frame.Samus);
     }
 
     /// <summary>Applies power-bomb damage while preserving Botwoon's delayed death traversal.</summary>
-    internal void RegisterBotwoonPowerBombReactions(EnemySharedReactions table)
+    /// <param name="state">The state of the enemy the reaction is built for, which it holds from its setup.</param>
+    internal static EnemyPowerBombReaction BotwoonPowerBombReaction(BotwoonEnemyState state) => new()
     {
-        table.AddPowerBomb(new EnemyPowerBombReaction(enemy => enemy.EnemyDefinitionPointer == EnemyDefinitionId.Botwoon &&
-                                                               EnemyCollision.PowerBombReaction(enemy) == EnemyInteractionCallback.BotwoonPowerBomb)
-        {
-            ExemptFromGenericDeath = true,
-            AfterCommon = (enemy, _) => ResolveBotwoonCombatAfterCommon(enemy),
-        });
-    }
+        Lethal = EnemyPowerBombLethal.SpeciesOwned,
+        AfterCommon = c => ResolveBotwoonCombatAfterCommon(c.Enemy, state),
+    };
 
-    /// <summary>Records pre-hit health for palette phases and skips generic death on shot hits.</summary>
-    internal void RegisterBotwoonShotReactions(EnemySharedReactions table)
+    /// <summary>Resolves the health bands and skips generic death on shot hits.</summary>
+    /// <param name="state">The state of the enemy the reaction is built for, which it holds from its setup.</param>
+    internal static EnemyShotReaction BotwoonShotReaction(BotwoonEnemyState state) => new()
     {
-        table.AddShot(new EnemyShotReaction(enemy => enemy.EnemyDefinitionPointer == EnemyDefinitionId.Botwoon &&
-                                                     EnemyCollision.ShotAi(enemy) == EnemyInteractionCallback.BotwoonShot)
-        {
-            ExemptFromGenericDeath = true,
-            AfterCommon = c =>
-            {
-                RequireBotwoonState(c.Enemy).PreviousHealth = c.HealthBefore;
-                ResolveBotwoonCombatAfterCommon(c.Enemy);
-            },
-        });
-    }
+        Lethal = EnemyShotLethal.SpeciesOwned,
+        // Botwoon's shot reaction runs the common damage without the hit burst.
+        ShowsHitBurst = EnemyShotReaction.NeverShowsHitBurst,
+        AfterCommon = c => ResolveBotwoonCombatAfterCommon(c.Enemy, state),
+    };
 
-    /// <summary>Resolves Samus contact while preserving Botwoon's special zero-health tail.</summary>
-    internal void RegisterBotwoonTouch(EnemySharedReactions table)
+    /// <summary>Resolves Samus contact, leaving Botwoon at zero health to die his own way.</summary>
+    internal void ReactToBotwoonTouch(EnemyTouchContext context, BotwoonEnemyState botwoonEnemyState)
     {
-        table.AddTouch(slot => slot.EnemyDefinitionPointer == EnemyDefinitionId.Botwoon &&
-                               EnemyCollision.TouchAi(slot) == EnemyInteractionCallback.BotwoonTouch,
-            context =>
-            {
-                _collision.ResolveNormalEnemyTouch(context.Slot, context.Samus, deathAnimation: TouchDeathAnimation.Skip);
-                ResolveBotwoonCombatAfterCommon(context.Slot);
-            });
+        _collision.ResolveOrdinaryTouch(context, TouchDeathAnimation.Skip);
+        ResolveBotwoonCombatAfterCommon(context.Place, botwoonEnemyState);
     }
-    /// <summary>Ports <c>EprojInit_BotwoonsBody</c> at <c>$86:EA31</c>.</summary>
-    internal void SpawnBotwoonBodySegment(
-        RoomEnemySlot head,
-        BotwoonEnemyState state,
-        ushort spawnArgument)
+    /// <summary>
+    /// Spawns Botwoon's body, from the segment behind the head down to the tail. Each segment takes the room's next free
+    /// enemy-projectile place, so a segment's death delay follows its place while its body spacing follows its segment
+    /// index; both orders are kept.
+    /// </summary>
+    /// <param name="occupant">The enemy holding <paramref name="head"/>.</param>
+    /// <param name="head">Botwoon's head, whose position and graphics the segments start with.</param>
+    /// <returns>The segments from the tail to the segment behind the head; a segment the pool had no place for is not in it.</returns>
+    /// <param name="botwoon">The state his head holds, which each segment holds from its spawn.</param>
+    internal List<BotwoonSegmentState> SpawnBotwoonBody(RoomEnemyOccupant occupant, RoomEnemyPlace head, BotwoonEnemyState botwoon)
     {
-        RoomEnemyProjectileSlot? segment = _projectiles.AllocateEnemyProjectile();
-        if (segment is null)
+        var body = new List<BotwoonSegmentState>(BotwoonFightDefinitions.BodySegments);
+        for (int segmentIndex = BotwoonFightDefinitions.BodySegments - 1; segmentIndex >= 0; segmentIndex--)
         {
-            throw new InvalidOperationException(
-                "Botwoon requires thirteen free enemy-projectile slots during room load.");
+            if (SpawnBotwoonBodySegment(occupant, head, botwoon, segmentIndex) is { } segment)
+                body.Insert(0, segment);
         }
-
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
-            segment,
-            RoomEnemyProjectileKind.BotwoonBody,
-            unchecked((ushort)(head.VramTilesIndex | head.PaletteIndex)));
-        segment.Position = FixedPosition<RoomPixels>.FromWhole(head.Position.Whole);
-        segment.Velocity = segment.Velocity.WithY(new SnesSignedEightEight(0));
-
-        // ai_var_A is the live spawn argument. Every nonzero segment begins with orientation
-        // $10; argument zero is the tail cap and begins at $30.
-        ushort orientation = spawnArgument != 0 ? (ushort)16 : (ushort)48;
-        segment.StartAnimation(BotwoonProjectileAnimation.ForSegment(BotwoonSegmentProgram.FromSelector(orientation)));
-        segment.DirectionParameter = orientation;
-        segment.Velocity = segment.Velocity.WithX(new SnesSignedEightEight((ushort)BotwoonBodyFunction.Main));
-
-        int segmentIndex = spawnArgument >> 1;
-        state.BodySegments[segmentIndex] = segment;
-        state.SegmentInsideHole[segmentIndex] = true;
-        segment.CollisionOption = EnemyProjectileCollisionOption.NoCollision;
-        segment.CanDamageSamus = false;
+        return body;
     }
 
-    /// <summary>Ports <c>EprojPreInstr_BotwoonsBody</c> and its four function states.</summary>
-    internal void RunBotwoonBodyPreInstruction(
-        RoomEnemyProjectileSlot segment,
-        int randomEnemyCounter)
+    /// <summary>Spawns one of Botwoon's body segments.</summary>
+    /// <param name="occupant">The enemy holding <paramref name="head"/>.</param>
+    /// <param name="head">Botwoon's head, whose position and graphics the segment starts with.</param>
+    /// <param name="botwoon">The state his head holds, which the segment holds.</param>
+    /// <param name="segmentIndex">The segment's place in the body, from zero (the tail) to the last, behind the head.</param>
+    /// <returns>The segment, alive and inside the wall, or none when the pool is full.</returns>
+    private BotwoonSegmentState? SpawnBotwoonBodySegment(RoomEnemyOccupant occupant, RoomEnemyPlace head, BotwoonEnemyState botwoon, int segmentIndex)
     {
-        BotwoonEnemyState state = BotwoonState ?? throw new InvalidOperationException(
-            "A live Botwoon body segment has no owning head state.");
-        BotwoonBodyFunction function =
-            ClosedNativeWords.Decode<BotwoonBodyFunction>(segment.Velocity.X.RawValue, "Botwoon body function");
-        if (state.BodyDeathStarted && function == BotwoonBodyFunction.Main)
+        if (_projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.BotwoonBody, BodyAndSpit,
+                SpriteGraphics.SpawnedBy(occupant, head.Shading)) is not { } projectile)
+            return null;
+
+        projectile.Position = FixedPosition<RoomPixels>.FromWhole(head.Position.Whole);
+
+        // Every segment, the tail cap included, starts hidden inside the wall.
+        var animation = new BotwoonSegmentAnimation(BotwoonBodyAnimationSegment.Hidden);
+        projectile.StartAnimation(animation);
+        var segment = new BotwoonSegmentState(head, botwoon, segmentIndex, projectile, animation);
+        Segments.Start(projectile, segment);
+        projectile.CollisionOption = EnemyProjectileCollisionOption.NoCollision;
+        projectile.CanDamageSamus = false;
+        return segment;
+    }
+
+    /// <summary>Moves a body segment for one update through its four movement states.</summary>
+    private void MoveBotwoonBodySegment(
+        EnemyProjectile projectile,
+        int hurtFlashCadence)
+    {
+        BotwoonSegmentState segment = Segments.Of(projectile);
+        if (segment.Phase == BotwoonBodyPhase.Main && Encounter(segment.Botwoon).Death == BotwoonDeathProgress.Dying)
+            segment.Phase = BotwoonBodyPhase.BeginDying;
+
+        switch (segment.Phase)
         {
-            function = BotwoonBodyFunction.BeginDying;
-            segment.Velocity = segment.Velocity.WithX(new SnesSignedEightEight((ushort)function));
-        }
-
-        switch (function)
-        {
-            case BotwoonBodyFunction.Main:
-                AnimateBotwoonBodySegment(segment, randomEnemyCounter);
+            case BotwoonBodyPhase.Main:
+                AnimateBotwoonBodySegment(projectile, hurtFlashCadence);
                 return;
 
-            case BotwoonBodyFunction.BeginDying:
-                // The delay is based on native projectile index, not body order. Botwoon
-                // normally owns indexes $0A..$22 because allocation descended from $22.
-                segment.DirectionParameter = unchecked((ushort)(
-                    4 * (segment.SlotIndex * 2) + 96));
-                segment.Velocity = segment.Velocity.WithX(new SnesSignedEightEight((ushort)BotwoonBodyFunction.DyingDelay));
-                goto case BotwoonBodyFunction.DyingDelay;
+            case BotwoonBodyPhase.BeginDying:
+                // The wait follows the segment's projectile place, not its place in the body, and its first update is this
+                // one. The dying segment holds the picture it shows until it lands.
+                segment.FallWait.LastFor(BotwoonSegmentFallDelay.WaitUpdates(projectile.Place));
+                segment.Phase = BotwoonBodyPhase.DyingDelay;
+                projectile.StopFrameHold();
+                goto case BotwoonBodyPhase.DyingDelay;
 
-            case BotwoonBodyFunction.DyingDelay:
-                segment.DirectionParameter = unchecked((ushort)(segment.DirectionParameter + 1));
-                if (unchecked((short)(segment.DirectionParameter - 256)) >= 0)
-                    segment.Velocity = segment.Velocity.WithX(new SnesSignedEightEight((ushort)BotwoonBodyFunction.Falling));
-                segment.InstructionTimer = NativeCountdown.Start(0);
-                ApplyBotwoonBodyHurtPalette(segment, randomEnemyCounter);
+            case BotwoonBodyPhase.DyingDelay:
+                if (!segment.FallWait.StepKeepsRunning())
+                    segment.Phase = BotwoonBodyPhase.Falling;
+                ShowBotwoonBodyHurtFlash(projectile, hurtFlashCadence);
                 return;
 
-            case BotwoonBodyFunction.Falling:
-                RunBotwoonBodyFall(segment, state, randomEnemyCounter);
+            case BotwoonBodyPhase.Falling:
+                RunBotwoonBodyFall(segment, segment.Botwoon, hurtFlashCadence);
                 return;
 
-            case BotwoonBodyFunction.Landed:
+            case BotwoonBodyPhase.Landed:
                 return;
 
             default:
-                throw new InvalidOperationException($"Undefined BotwoonBodyFunction {function}.");
+                throw new InvalidOperationException($"Botwoon's body has no behaviour for phase {segment.Phase}.");
         }
     }
 
-    /// <summary>Installs a segment program for its angle and applies the head's hurt flash.</summary>
-    internal void AnimateBotwoonBodySegment(
-        RoomEnemyProjectileSlot segment,
-        int randomEnemyCounter)
+    /// <summary>The state of the Botwoon whose body <paramref name="segment"/> is part of: his head's.</summary>
+    private static BotwoonEnemyState Encounter(BotwoonEnemyState botwoonEnemyState) =>
+        botwoonEnemyState;
+
+    /// <summary>Starts a segment's animation for its angle and shows the head's hurt flash on it.</summary>
+    private void AnimateBotwoonBodySegment(
+        EnemyProjectile segment,
+        int hurtFlashCadence)
     {
-        BotwoonProjectileAnimation animation = segment.Animation as BotwoonProjectileAnimation
-            ?? throw new InvalidOperationException($"Botwoon body segment {segment.SlotIndex} has no segment animation.");
-        if (animation.Install(BotwoonSegmentProgram.FromSelector(checked((ushort)segment.DirectionParameter))))
-            segment.InstructionTimer = NativeCountdown.Start(1);
-        ApplyBotwoonBodyHurtPalette(segment, randomEnemyCounter);
+        BotwoonSegmentState state = Segments.Of(segment);
+        if (state.Animation.Install(state.Pose))
+            segment.StartAnimation(state.Animation);
+        ShowBotwoonBodyHurtFlash(segment, hurtFlashCadence);
     }
 
-    /// <summary>Uses palette seven unless the flashing head selects palette zero this frame.</summary>
-    private void ApplyBotwoonBodyHurtPalette(
-        RoomEnemyProjectileSlot segment,
-        int randomEnemyCounter)
+    /// <summary>Shows his body in his health band's colours, or in the hurt flash on the updates his flashing head shows it.</summary>
+    private void ShowBotwoonBodyHurtFlash(
+        EnemyProjectile projectile,
+        int hurtFlashCadence)
     {
-        segment.GraphicsIndex = new SnesObjAttributeWord(checked((ushort)segment.GraphicsIndex))
-            .WithPaletteBits(SnesObjPalettes.Palette(7).PaletteBits);
-        RoomEnemySlot head = _slotTable.Slots[0];
-        if (!head.FlashTimer.IsZero && (randomEnemyCounter & 2) != 0)
-            segment.GraphicsIndex = new SnesObjAttributeWord(checked((ushort)segment.GraphicsIndex))
-                .WithPaletteIndex(0);
+        BotwoonSegmentState segment = Segments.Of(projectile);
+        projectile.Graphics = projectile.Graphics.In(segment.Head.HurtFlash.IsRunning && EnemyDrawPhaseDefinitions.HurtFlashShown.IsInSecondHalfAt(hurtFlashCadence)
+            ? EnemyShades.HurtFlashLook
+            : Encounter(segment.Botwoon).BodyShading);
     }
 
-    /// <summary>Accelerates a dying segment to Y=200 and marks the tail cap's final landing.</summary>
+    /// <summary>Accelerates a dying segment to the floor (<see cref="BotwoonFightDefinitions.FloorY"/>) and marks the tail cap's final landing.</summary>
     private void RunBotwoonBodyFall(
-        RoomEnemyProjectileSlot segment,
-        BotwoonEnemyState state,
-        int randomEnemyCounter)
+        BotwoonSegmentState segment, BotwoonEnemyState botwoonEnemyState,
+        int hurtFlashCadence)
     {
-        int displacement = EnemyMath.ReadQuadraticEnemySpeed(
-            unchecked((ushort)(SnesEightEight.WholeOf(segment.Velocity.Y.RawValue))),
-            negative: false);
-        segment.Position = segment.Position.AdvanceY(SnesSignedSixteenSixteen.FromRaw(displacement));
-        if (unchecked((short)(segment.Position.Y.Whole - 200)) < 0)
+        EnemyProjectile projectile = segment.Projectile;
+        projectile.Position = projectile.Position.AdvanceY(segment.FallPlace.Speed.Positive);
+        if (projectile.Position.Y.Whole < BotwoonFightDefinitions.FloorY)
         {
-            segment.Velocity = segment.Velocity.WithY(new SnesSignedEightEight(unchecked((ushort)(segment.Velocity.Y.RawValue + 192))));
-            segment.InstructionTimer = NativeCountdown.Start(0);
-            ApplyBotwoonBodyHurtPalette(segment, randomEnemyCounter);
+            // The segment moves on along the speed curve; it lands well before the curve ends.
+            segment.FallPlace += BotwoonDeathDefinitions.FallAcceleration;
+            ShowBotwoonBodyHurtFlash(projectile, hurtFlashCadence);
             return;
         }
 
-        segment.Position = segment.Position.WithWholeY(200);
-        segment.Velocity = segment.Velocity.WithX(new SnesSignedEightEight((ushort)BotwoonBodyFunction.Landed));
-        // The landed segment hands its animation to the shared big-explosion list.
-        segment.StartAnimation(new MiscDustProjectileAnimation(MiscDustProjectileProgram.BigExplosion));
-        segment.GraphicsIndex = EnemyPaletteBits.Palette5;
-        segment.CanDamageSamus = false;
-        segment.CollisionOption = EnemyProjectileCollisionOption.NoCollision;
-        LastBotwoonSoundEffect = BotwoonSoundDefinitions.Explosion;
+        projectile.Position = projectile.Position.WithWholeY(BotwoonFightDefinitions.FloorY);
+        segment.Phase = BotwoonBodyPhase.Landed;
+        // The landed segment plays the shared big-explosion animation.
+        projectile.StartAnimation(new DustExplosionProjectileAnimation(DustExplosionAnimation.BigExplosion));
+        projectile.Graphics = SpriteGraphics.SharedIn(EnemyShades.InProjectileLook);
+        projectile.CanDamageSamus = false;
+        projectile.CollisionOption = EnemyProjectileCollisionOption.NoCollision;
+        RequestBotwoonSound(BotwoonSoundDefinitions.Explosion);
 
-        // Native projectile index $0A is the last allocated body point and owns the
-        // synchronization flag. Mapping by retained spawn argument is equivalent while also
-        // remaining correct in an isolated audit that preoccupies lower projectile slots.
-        if (ReferenceEquals(state.BodySegments[0], segment))
-            state.LastBodySegmentLanded = true;
+        // The tail segment owns the synchronization flag.
+        if (segment.IsTail)
+            Encounter(botwoonEnemyState).LastBodySegmentLanded = true;
     }
 
-    /// <summary>Ports <c>EprojInit_BotwoonsSpit</c> at <c>$86:EBC6</c>.</summary>
-    internal void SpawnBotwoonSpit(RoomEnemySlot head, SnesByteAngle angle, ushort speed)
+    /// <summary>Spawns one of Botwoon's spits.</summary>
+    /// <param name="occupant">The enemy holding <paramref name="head"/>.</param>
+    /// <param name="head">Botwoon's head.</param>
+    /// <param name="angle">The spit's direction.</param>
+    /// <param name="speed">The spit's speed.</param>
+    private void SpawnBotwoonSpit(RoomEnemyOccupant occupant, RoomEnemyPlace head, TrigonometryAngle angle, int speed)
     {
-        RoomEnemyProjectileSlot? spit = _projectiles.AllocateEnemyProjectile();
+        EnemyProjectile? spit = _projectiles.AllocateEnemyProjectile(RoomEnemyProjectileKind.BotwoonSpit, BodyAndSpit, SpriteGraphics.SpawnedBy(occupant, head.Shading));
         if (spit is null)
             return;
 
-        EnemyProjectileEngine.InitializeEnemyProjectileFromDefinition(
-            spit,
-            RoomEnemyProjectileKind.BotwoonSpit,
-            unchecked((ushort)(head.VramTilesIndex | head.PaletteIndex)));
         spit.Position = FixedPosition<RoomPixels>.FromWhole(head.Position.Whole);
-        spit.StartAnimation(BotwoonProjectileAnimation.Spit());
-        spit.DirectionParameter = angle.RawValue;
+        spit.StartAnimation(new BotwoonSpitAnimation());
 
-        // ConvertAngleToXy stores unsigned quarter-circle magnitudes; E73E applies signs
-        // from the retained angle every frame. Keep both halves so shallow trajectories do
-        // not lose their subpixel motion.
-        int xMagnitude = EnemyMath.ReadAbsoluteCosineProduct(angle, speed);
-        int yMagnitude = EnemyMath.ReadAbsoluteSineProduct(angle, speed);
-        spit.Velocity = spit.Velocity.WithX(new SnesSignedEightEight(SnesFixedPosition.WholeOf(xMagnitude)));
-        spit.Variable0 = unchecked((ushort)xMagnitude);
-        spit.Velocity = spit.Velocity.WithY(new SnesSignedEightEight(SnesFixedPosition.WholeOf(yMagnitude)));
-        spit.Variable1 = unchecked((ushort)yMagnitude);
+        // The spit flies along its heading at its speed, split across and down, keeping each step's fraction of a pixel
+        // so a shallow flight keeps its slow drift.
+        Spits.Start(spit, AngledFlightState.Launch(angle, speed));
     }
 
-    /// <summary>Ports <c>EprojPreInstr_BotwoonsSpit</c> at <c>$86:EC05</c>.</summary>
-    internal static void RunBotwoonSpitPreInstruction(
-        RoomEnemyProjectileSlot spit,
+    /// <summary>Runs a spit's per-frame flight.</summary>
+    internal void FlyBotwoonSpit(
+        EnemyProjectile spit,
         Position16<RoomPixels> camera)
     {
-        int xMagnitude = unchecked(unchecked((int)SnesSixteenSixteen.Compose(spit.Velocity.X.RawValue, checked((ushort)spit.Variable0))));
-        int yMagnitude = unchecked(unchecked((int)SnesSixteenSixteen.Compose(spit.Velocity.Y.RawValue, checked((ushort)spit.Variable1))));
-        int xDisplacement = EnemyMath.CosineIsNegative(new SnesByteAngle(unchecked((byte)(spit.DirectionParameter)))) ? -xMagnitude : xMagnitude;
-        int yDisplacement = EnemyMath.SineIsNegative(new SnesByteAngle(unchecked((byte)(spit.DirectionParameter)))) ? -yMagnitude : yMagnitude;
-        spit.Position = spit.Position.AdvanceX(SnesSignedSixteenSixteen.FromRaw(xDisplacement));
-        spit.Position = spit.Position.AdvanceY(SnesSignedSixteenSixteen.FromRaw(yDisplacement));
+        Spits.Of(spit).Advance(spit);
 
-        if (unchecked((short)(spit.Position.X.Whole - camera.X)) < 0 ||
-            unchecked((short)(camera.X + 256 - spit.Position.X.Whole)) < 0 ||
-            unchecked((short)(spit.Position.Y.Whole - camera.Y)) < 0 ||
-            unchecked((short)(camera.Y + 256 - spit.Position.Y.Whole)) < 0)
-        {
-            spit.Clear();
-        }
+        EnemyView.DeleteOutside(spit, camera);
     }
 
-    /// <inheritdoc/>
-    public void BeginEnemyFrame(RoomEnemyFrame frame)
-    {
-        LastBotwoonSoundEffect = null;
-        LastBotwoonMusicRequest = null;
-    }
-
-    /// <summary>Queues this frame's published sound effects through the shared enemy audio queue, in the retail queue limits.</summary>
-    internal void QueueLegacySounds(EnemyAudioQueue audio)
-    {
-        if (LastBotwoonSoundEffect is { } sound)
-            audio.QueueEnemySound(sound, maximumQueued: 6);
-    }
-
-    /// <summary>Queues this frame's published music requests through the shared enemy audio queue, in the retail queue limits.</summary>
-    internal void QueueLegacyMusic(EnemyAudioQueue audio)
-    {
-        audio.QueueLegacyMusic(LastBotwoonMusicRequest?.Command, LastBotwoonMusicRequest?.Delay);
-    }
+    /// <summary>Queues one of Botwoon's sounds as Botwoon makes it, after the update's earlier requests.</summary>
+    private void RequestBotwoonSound(SoundEffectId sound) =>
+        _audio.QueueEnemySound(sound, SoundRequestPriority.Normal);
 }

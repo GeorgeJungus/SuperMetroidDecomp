@@ -1,9 +1,11 @@
+using SuperMetroid.AssetExtraction;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using static SuperMetroid.Verification.Samus.Grapple.GrapplePoseRefireVerification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Input;
 using SuperMetroid.Core.Rooms.Doors;
 using SuperMetroid.Core.Rooms.LevelData;
-using SuperMetroid.Core.Rooms.Plms;
+using SuperMetroid.Core.Rooms.RoomObjects;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Grapple;
 using SuperMetroid.Core.Samus.Poses;
@@ -25,37 +27,37 @@ internal static class GrappleDoorsVerification
             const int origin = 4 * width + 4;
             bool verticalCap = orientation is ColoredDoorOrientation.Left or ColoredDoorOrientation.Right;
             int stride = verticalCap ? width : 1;
-            var words = new ushort[width * width];
-            var bts = new byte[words.Length];
-            words[origin] = (int)RoomCollisionType.ShootableBlock << 12;
-            bts[origin] = (byte)(RoomBlockBehaviorValues.BlueDoorFacingLeft.Value + (int)orientation);
+            var words = new RoomTerrainBlock[width * width];
+            var bts = new RoomBlockBehavior[words.Length];
+            words[origin] = RoomTerrainBlock.Of(0, BlockMirroring.None, RoomCollisionType.ShootableBlock);
+            bts[origin] = RoomBlockBehaviorCodec.Decode(RoomBlockBehaviorCodec.Encode(RoomBlockBehavior.Reacting(BlockReactionDefinitions.BlueDoorCaps.ReactionFor(ColoredDoorOrientation.Left))) + (int)orientation);
             for (int offset = 1; offset < 4; offset++)
             {
-                words[origin + offset * stride] = (ushort)((int)(verticalCap
-                    ? RoomCollisionType.VerticalExtension : RoomCollisionType.HorizontalExtension) << 12);
-                bts[origin + offset * stride] = unchecked((byte)-offset);
+                words[origin + offset * stride] = RoomTerrainBlock.Of(0, BlockMirroring.None, verticalCap
+                    ? RoomCollisionType.VerticalExtension : RoomCollisionType.HorizontalExtension);
+                bts[origin + offset * stride] = RoomBlockBehavior.Extending(-offset);
             }
-            var level = new RoomLevelData(new Extent16<RoomBlocks>(width, width), new RoomLevelPlanes(words, bts, new ushort[words.Length]), new byte[8]);
+            var level = new RoomLevelData(new Extent16<RoomBlocks>(width, width), new RoomLevelPlanes(words, bts, new RoomBlockAppearance[words.Length]), RoomLevelData.NothingBeyondGrid(), []);
             int hitBlock = origin + hitOffset * stride;
-            var samus = new SamusState
+            var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
             {
                 Position = FixedPosition<RoomPixels>.FromWhole(new((ushort)(hitBlock % width * 16 + 8), (ushort)(hitBlock / width * 16 + 8))),
             };
             // Seed an extending beam exactly at each cap tile. Collision still traverses
             // the real StepFiring substeps and extension-chain resolver, not a PLM shortcut.
             SeedStationaryGrappleCollisionProbe(samus);
-            var plms = PlmFixtures.Unbound();
-            var result = SamusGrappleMovement.StepFiring(level, samus, SnesButton.X, plms);
+            var roomObjects = RoomObjectFixtures.Unbound();
+            var result = SamusGrappleMovement.StepFiringAndCommit(level, samus, GameplayAction.Shoot, roomObjects, enemyCollision: GrappleEnemyFixtures.NoEnemy);
             AssertTrue(result.Phase == GrapplePhase.CancelPending, $"grapple cancels on blue {orientation} cap {hitOffset}");
-            AssertEqual(1, plms.SlotTable.ActiveCount, "grapple allocates one blue-door opening actor");
+            AssertEqual(1, roomObjects.Places.ActiveCount, "grapple allocates one blue-door opening actor");
             AssertEqual(RoomCollisionType.SolidBlock, level.GetCollisionBlockByIndex(origin).CollisionType,
                 "blue-door setup changes origin before animation");
             bool heardOpening = false;
             for (int frame = 0; frame < 19; frame++)
             {
-                plms.Step(level);
-                heardOpening |= plms.Sounds.SoundRequests.Any(r => r == new SoundRequest(
-                    SoundEffectId.FromCartridge(SoundEffectLibrary.Library3, 7), 6));
+                roomObjects.Step(level);
+                heardOpening |= roomObjects.Sounds.SoundRequests.Any(r => r == new SoundRequest(
+                    RoomSound.DoorOpened, SoundRequestPriority.Normal));
             }
             AssertTrue(heardOpening, "grapple-opened blue door emits its native opening sound");
             for (int offset = 0; offset < 4; offset++)
@@ -70,7 +72,8 @@ internal static class GrappleDoorsVerification
     {
         samus.Pose = SamusPoseId.FacingRightNormalPose;
         samus.Grapple.Phase = GrapplePhase.Firing;
-        samus.Grapple.FireDirection = (SuperMetroid.Core.Samus.Projectiles.SamusProjectileDirection)SamusPoseMetadata.ReadShotDirection(samus);
+        samus.Grapple.FireDirection = SamusPoseMetadata.ReadAimDirection(samus)
+            ?? throw new InvalidOperationException("The grapple probe's standing pose aims in a direction.");
     }
 
     /// <summary>Runs door opening and grapple pose-refire checks together.</summary>

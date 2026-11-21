@@ -1,43 +1,45 @@
-using SuperMetroid.Core.Programs;
-using CK = SuperMetroid.Core.Enemies.Projectiles.EnemyProjectileCommonCueKind;
-using P = SuperMetroid.Core.Rooms.Doors.EyeDoorSweatProgram;
+using SuperMetroid.Core.Animation;
+using K = SuperMetroid.Core.Rooms.Doors.EyeDoorProjectileCueKind;
+using P = SuperMetroid.Core.Rooms.Doors.EyeDoorSweatSegment;
 using SuperMetroid.Core.Enemies.Projectiles;
 using SuperMetroid.Core.Rooms.Doors;
 
 namespace SuperMetroid.Core.Enemies.EyeDoor;
 
 /// <summary>
-/// The eye-door sweat drop's falling and floor-splash programs (#1296), in place of their bank-$86 lists ($86:B615..B62C). Each frame shows a <see cref="EyeDoorSweatFrame"/> pose and each
-/// command becomes an <see cref="EnemyProjectileCommonCue"/>.
+/// The eye-door sweat drop's falling and floor-splash animations (#1296, #1600). Each frame shows a <see cref="EnemyProjectileFrameId"/> and each
+/// cue is an <see cref="EyeDoorProjectileCue"/>.
 /// </summary>
 internal static class EyeDoorSweatAnimations
 {
-    /// <summary>Every program.</summary>
-    internal static AnimationProgramSet<EyeDoorSweatProgram, EyeDoorSweatFrame, EnemyProjectileCommonCue> Programs { get; } = new(
-        new Dictionary<EyeDoorSweatProgram, AnimationProgramStep<EyeDoorSweatProgram, EyeDoorSweatFrame, EnemyProjectileCommonCue>[]>
+    /// <summary>Every segment's beats.</summary>
+    internal static AnimationSegments<EyeDoorSweatSegment, EnemyProjectileFrameId, EyeDoorProjectileCue> Segments { get; } = new(
+        new Dictionary<EyeDoorSweatSegment, AnimationBeat<EnemyProjectileFrameId, EyeDoorProjectileCue>[]>
     {
-        [P.Falling] =
-        [
-            Show(0, 6),
-            AnimationProgramStep<EyeDoorSweatProgram, EyeDoorSweatFrame, EnemyProjectileCommonCue>.GoTo(P.Falling),
-        ],
+        [P.Falling] = [Hold(EnemyProjectileFrameId.EyeDoorSweatDrop)],
         [P.HitFloor] =
         [
-            Cue(new EnemyProjectileCommonCue.Command(CK.ClearPreInstruction)),
-            Show(1, 6),
-            Show(2, 6),
-            Show(3, 6),
-            Cue(new EnemyProjectileCommonCue.Command(CK.Delete)),
-            Hold,
+            Cue(new(K.StopMoving)),
+            Show(EnemyProjectileFrameId.EyeDoorSweatSmokePuffLow, 6),
+            Show(EnemyProjectileFrameId.EyeDoorSweatSmokePuffRising, 6),
+            Show(EnemyProjectileFrameId.EyeDoorSweatSmokePuffScattering, 6),
+            Cue(new(K.Delete)),
         ],
     });
 
-    /// <summary>Shows pose <paramref name="pose"/> for <paramref name="duration"/> updates.</summary>
-    private static AnimationProgramStep<EyeDoorSweatProgram, EyeDoorSweatFrame, EnemyProjectileCommonCue> Show(int pose, int duration) => AnimationProgramStep<EyeDoorSweatProgram, EyeDoorSweatFrame, EnemyProjectileCommonCue>.Show(new(pose), duration);
+    /// <summary>The animation that starts at each segment: the falling drop holds its picture, and the splash holds once it has deleted the drop.</summary>
+    internal static IReadOnlyDictionary<EyeDoorSweatSegment, Animation<EyeDoorSweatSegment>> StartingAt { get; } = new Dictionary<EyeDoorSweatSegment, Animation<EyeDoorSweatSegment>>
+    {
+        [P.Falling] = new([Segments.Whole(P.Falling)], AnimationEnd.Holds),
+        [P.HitFloor] = new([Segments.Whole(P.HitFloor)], AnimationEnd.Holds),
+    };
+
+    /// <summary>A still picture (#2275): <paramref name="frame"/>, held from the update it shows.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, EyeDoorProjectileCue> Hold(EnemyProjectileFrameId frame) => new AnimationBeat<EnemyProjectileFrameId, EyeDoorProjectileCue>.HeldFrame(frame);
+
+    /// <summary>Shows <paramref name="frame"/> for <paramref name="duration"/> updates.</summary>
+    private static AnimationBeat<EnemyProjectileFrameId, EyeDoorProjectileCue> Show(EnemyProjectileFrameId frame, int duration) => new AnimationBeat<EnemyProjectileFrameId, EyeDoorProjectileCue>.Frame(frame, duration);
 
     /// <summary>Publishes <paramref name="cue"/>.</summary>
-    private static AnimationProgramStep<EyeDoorSweatProgram, EyeDoorSweatFrame, EnemyProjectileCommonCue> Cue(EnemyProjectileCommonCue cue) => AnimationProgramStep<EyeDoorSweatProgram, EyeDoorSweatFrame, EnemyProjectileCommonCue>.Publish(cue);
-
-    /// <summary>Holds the last frame, as the native sleep does.</summary>
-    private static AnimationProgramStep<EyeDoorSweatProgram, EyeDoorSweatFrame, EnemyProjectileCommonCue> Hold => AnimationProgramStep<EyeDoorSweatProgram, EyeDoorSweatFrame, EnemyProjectileCommonCue>.Hold;
+    private static AnimationBeat<EnemyProjectileFrameId, EyeDoorProjectileCue> Cue(EyeDoorProjectileCue cue) => new AnimationBeat<EnemyProjectileFrameId, EyeDoorProjectileCue>.Event(cue);
 }

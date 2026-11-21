@@ -1,14 +1,11 @@
 namespace SuperMetroid.Core.Samus.Projectiles;
 
-/// <summary>The installed charge-flare placement and sprite compositions (#633), and the OBJ page it draws over.</summary>
+/// <summary>The installed charge-flare placement (#633) and the projectile sheet the flare draws from.</summary>
 public readonly record struct ChargeFlareArtwork
 {
-    /// <summary>Placement.</summary>
-    public required SuperMetroid.Core.Samus.Artwork.ChargeFlarePlacementCatalog? Placement { get; init; }
+    /// <summary>The installed offsets of the flare from Samus, by her movement and aim.</summary>
+    public required SuperMetroid.Core.Samus.Artwork.ChargeFlarePlacements Placement { get; init; }
 
-    /// <summary>Compositions.</summary>
-    public required SuperMetroid.Core.Samus.Artwork.ChargeFlareSpriteCatalog? Compositions { get; init; }
-
-    /// <summary>The projectile OBJ page the flare's characters index.</summary>
-    public required ProjectileDrawArtwork Objects { get; init; }
+    /// <summary>The projectile sheets the flare's frames are drawn from, one for each beam combination.</summary>
+    public required ProjectileDrawArtwork Sheets { get; init; }
 }

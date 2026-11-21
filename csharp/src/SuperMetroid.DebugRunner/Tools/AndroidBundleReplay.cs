@@ -1,17 +1,17 @@
+using SuperMetroid.Diagnostics.Saves;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using SuperMetroid.Core.Frontend;
-using SuperMetroid.Core.Hardware;
-using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Saves;
 using SuperMetroid.AssetExtraction.Installation;
-using SuperMetroid.Core.Frontend.Recording;
+using SuperMetroid.Diagnostics.Recording;
 namespace SuperMetroid.DebugRunner.Tools;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Diagnostics;
 using SuperMetroid.TestSupport.RepositoryInstallation;
+using SuperMetroid.TestSupport.FrameRendering;
 
 /// <summary>
 /// Replays one explicitly selected journal from an Android export without extracting
@@ -39,44 +39,43 @@ internal static class AndroidBundleReplay
 
         string romPath = Path.GetFullPath("Super Metroid.smc");
         var importBus = SuperMetroid.AssetExtraction.Cartridge.CartridgeImportAddressSpaceTooling.LoadRetailRom(romPath);
-        SuperMetroidAddressSpace bus = importBus;
         if (!SHA256.HashData(importBus.Rom).SequenceEqual(recording.RomSha256))
             throw new InvalidDataException("Local ROM does not match Android recording digest.");
-        ClipAudioCatalog assets = RepositoryInstallation.Installation.LoadAudioClips();
-        SuperMetroid.Core.Frontend.Map.Artwork.AreaMapPresentationCatalog maps = RepositoryInstallation.Installation.LoadMaps();
+        ClipAudioLibrary assets = RepositoryInstallation.Installation.LoadAudioClips().Clips;
+        SuperMetroid.Core.Frontend.Artwork.InstalledScreenContent maps = RepositoryInstallation.Installation.LoadMaps();
         SaveSlotStore journalSaves = SaveRamCodec.Decode(recording.InitialSaveRam, maps);
         string temporary = Directory.CreateTempSubdirectory("SuperMetroid-android-replay-").FullName;
         try
         {
             SuperMetroidGame game;
+            GameInstallation installation = RepositoryInstallation.Installation;
+            var content = new SuperMetroid.Diagnostics.Sessions.InstalledSessionContent(
+                installation.LoadGameArtwork(installation.LoadMaps(), installation.LoadProjectiles(), installation.LoadEnemyTiles(), installation.LoadSamusBody()), assets);
             if (seed is null)
             {
-                game = new SuperMetroidGame(journalSaves, recording.GameOptions);
+                // The host composes the game with its installed content and the clips it mixes (#2554).
+                game = GameSessionComposer.Create(journalSaves, recording.GameOptions.ToAssists(), content, storage: null);
             }
             else
             {
-                GameInstallation installation = RepositoryInstallation.Installation;
                 var identity = GameContentIdentity.Create(installation.LoadAudioClips(), installation.LoadMaps(), installation.LoadProjectiles());
-                var store = DebuggerSaveStateStoreTooling.ForCartridge(romPath, importBus.Rom, identity, temporary);
+                var store = DebuggerSaveStateStoreTooling.ForCartridge(romPath, importBus.Rom, identity, content, temporary);
                 using (var output = File.Create(store.GetSlotPath(0)))
                 using (var input = Required(bundle, "input-recordings/" + seed).Open()) input.CopyTo(output);
-                var loaded = store.Load(0);
-                bus = loaded.AddressSpace;
-                game = loaded.Game;
+                game = store.Load(0).Game;
                 // Compare decoded saves: the journal's image may hold padding or noncanonical marker bytes the store
                 // does not keep, so its canonical encoding is what a matching seed reproduces.
                 if (!SaveRamCodec.Encode(game.Saves, maps).SequenceEqual(SaveRamCodec.Encode(journalSaves, maps)))
                     throw new InvalidDataException("Preserved seed saves differ from the journal reset header.");
             }
 
-            game.BindAudio(assets);
-            var samples = new short[CartridgeAudioSession.PcmSamplesPerFrame];
+            var samples = new short[AudioSession.PcmSamplesPerFrame];
             using var videoHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             using var audioHash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             for (int tick = 0; tick < recording.ControllerInputs.Length; tick++)
             {
-                var frame = game.StepCaptured(recording.InputAt(tick), tick + 1, 1);
-                var pixels = SoftwareFrameSnapshotRenderer.Render(frame.Snapshot);
+                var frame = game.StepCaptured(recording.InputAt(tick));
+                var pixels = DisplayRendering.Render(frame.Snapshot);
                 game.CopyAudioFrame(samples);
                 videoHash.AppendData(MemoryMarshal.AsBytes(pixels.AsSpan()));
                 audioHash.AppendData(MemoryMarshal.AsBytes(samples.AsSpan()));

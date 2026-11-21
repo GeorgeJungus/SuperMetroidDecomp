@@ -1,59 +1,86 @@
+using SuperMetroid.AssetExtraction.Progression;
+using SuperMetroid.AssetExtraction.Fx;
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Fx.Artwork;
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Cartridge;
 using static SuperMetroid.Verification.Rooms.Doors.DoorDefinitionsVerification;
 using static SuperMetroid.Verification.Areas.Tourian.LookupTourianArtworkVerification;
 using static SuperMetroid.Verification.Areas.Tourian.LookupTourianDescriptorsVerification;
 using SuperMetroid.Core.Areas.Tourian;
 using SuperMetroid.Core.Fx;
-using SuperMetroid.Core.Progression;
-using SuperMetroid.Core.Fx.PaletteFx;
-using Step = SuperMetroid.Core.Programs.AnimationProgramStep<
-    SuperMetroid.Core.Areas.Tourian.TourianStatueTileProgram,
-    SuperMetroid.Core.Fx.Artwork.TourianStatueTilePicture,
-    SuperMetroid.Core.Areas.Tourian.TourianStatueTileCue>;
+using SuperMetroid.Core.Fx.ColourEffects;
+using SuperMetroid.Core.Animation;
+using SuperMetroid.Core.World;
+using Beat = SuperMetroid.Core.Animation.AnimationBeat<
+    SuperMetroid.Core.Fx.Artwork.TourianStatueBlockPicture,
+    SuperMetroid.Core.Areas.Tourian.TourianStatueBlockCue>;
 
 namespace SuperMetroid.Verification.Areas.Tourian;
 
 /// <summary>
-/// The ROM oracle for the Tourian statues' typed animated-tile programs: walks each statue's native bank-$87 list
-/// beside its typed programs and requires every frame's duration and picture, every branch target and every
-/// instruction's operand to match.
+/// The ROM oracle for the Tourian statues' typed animated-tile animations (#1600): walks each statue's native bank-$87
+/// list beside its typed segments and requires every frame's duration and picture, every branch target and every
+/// instruction's operand to match, and every animation to follow the list's jumps, runs on and deletes.
 /// </summary>
 internal static class LookupTourianProgramVerification
 {
-    /// <summary>Compares every statue's typed programs with its native list.</summary>
+    /// <summary>
+    /// The colour index the cartridge's clear and grey instructions name for each statue look (#1512): the first colour
+    /// of the three eye colours blacked out, or of the eight colours greyed, among the 256 colours, sprite rows from 128.
+    /// </summary>
+    private static readonly Dictionary<PictureShade, int> NativeColourIndexes = new()
+    {
+        [SuperMetroid.Core.Areas.Tourian.Artwork.TourianStatueShades.PhantoonCleared] = 128 + 2 * 16 + 12,
+        [SuperMetroid.Core.Areas.Tourian.Artwork.TourianStatueShades.PhantoonGrey] = 128 + 2 * 16,
+        [SuperMetroid.Core.Areas.Tourian.Artwork.TourianStatueShades.RidleyCleared] = 128 + 1 * 16 + 9,
+        [SuperMetroid.Core.Areas.Tourian.Artwork.TourianStatueShades.RidleyGrey] = 128 + 1 * 16,
+        [SuperMetroid.Core.Areas.Tourian.Artwork.TourianStatueShades.KraidCleared] = 7 * 16 + 12,
+        [SuperMetroid.Core.Areas.Tourian.Artwork.TourianStatueShades.KraidGrey] = 7 * 16,
+        [SuperMetroid.Core.Areas.Tourian.Artwork.TourianStatueShades.DraygonCleared] = 6 * 16 + 9,
+        [SuperMetroid.Core.Areas.Tourian.Artwork.TourianStatueShades.DraygonGrey] = 6 * 16,
+    };
+
+    /// <summary>Compares every statue's typed segments and animations with its native list.</summary>
     internal static void VerifyTourianStatueProgramMappings(ISnesAddressSpace rom)
     {
-        int steps = 0;
+        int beats = 0;
         foreach (ushort header in OriginalTourianObjects)
-            steps += CompareTourianStatuePrograms(rom, header, Resolve(header));
-        Console.WriteLine($"  Tourian statue programs: {OriginalTourianObjects.Length} statues ({steps} steps) match bank $87.");
+            beats += CompareTourianStatuePrograms(rom, header, Resolve(header));
+        Console.WriteLine($"  Tourian statue animations: {OriginalTourianObjects.Length} statues ({beats} beats) match bank $87.");
     }
 
-    /// <summary>Decodes one statue's native list into its expected typed programs, compares them, and returns the step count.</summary>
+    /// <summary>
+    /// Decodes one statue's native list into its expected segments and their control flow, compares them with the typed
+    /// segments and animations, and returns the beat count.
+    /// </summary>
     private static int CompareTourianStatuePrograms(
-        ISnesAddressSpace rom, ushort header, TourianStatueAnimatedTileProgramDefinition definition)
+        ISnesAddressSpace rom, ushort header, TourianStatueAnimationDefinition definition)
     {
         var instructions = OriginalTourianInstructions(rom, header).ToList();
-        Dictionary<ushort, TourianStatueTileProgram> labels = ProgramLabels(rom, instructions);
-        var expected = new Dictionary<TourianStatueTileProgram, List<Step>>();
-        List<Step>? current = null;
+        Dictionary<ushort, TourianStatueBlockSegment> labels = ProgramLabels(rom, instructions);
+        var expected = new Dictionary<TourianStatueBlockSegment, List<Beat>>();
+        // The list each segment's list continues at when it jumps or runs on, or null where it deletes.
+        var continues = new Dictionary<TourianStatueBlockSegment, TourianStatueBlockSegment?>();
+        List<Beat>? current = null;
+        TourianStatueBlockSegment currentLabel = default;
         int frames = 0;
         foreach (var instruction in instructions)
         {
-            string at = $"{definition.ObjectPointer} at $87:{instruction.Cursor:X4}";
-            if (labels.TryGetValue(instruction.Cursor, out TourianStatueTileProgram label))
+            string at = $"{definition.Statue} statue at $87:{instruction.Cursor:X4}";
+            if (labels.TryGetValue(instruction.Cursor, out TourianStatueBlockSegment label))
             {
-                // A program that has not jumped or stopped runs on into the next authored one.
-                current?.Add(Step.FallInto(label));
+                // A list that has not jumped or deleted runs on into the next authored one.
+                if (current is not null)
+                    continues.Add(currentLabel, label);
                 current = [];
+                currentLabel = label;
                 expected.Add(label, current);
             }
-            List<Step> steps = current ?? throw new InvalidOperationException($"{at}: instruction after a program end has no label.");
+            List<Beat> steps = current ?? throw new InvalidOperationException($"{at}: instruction after a program end has no label.");
             ushort operand = Word(rom, instruction.Cursor + 2);
             if (instruction.Width == 4 && !Enum.IsDefined((AnimatedTileInstruction)instruction.Code))
             {
-                steps.Add(Step.Show(Picture(definition, operand, at), instruction.Code));
+                steps.Add(new Beat.Frame(Picture(definition, operand, at), instruction.Code));
                 frames++;
                 continue;
             }
@@ -61,76 +88,82 @@ internal static class LookupTourianProgramVerification
             {
                 case AnimatedTileInstruction.SetTourianStatueAnimationState:
                 {
-                    var flags = (TourianStatueAnimationState)operand;
-                    if (flags == TourianStatueAnimationState.ReleaseInProgress)
-                        steps.Add(Cue(TourianStatueTileCueKind.ClaimRelease));
+                    TourianStatueNativeWords.AnimationOperand flags = TourianStatueNativeWords.AnimationState(operand, at);
+                    if (flags == new TourianStatueNativeWords.AnimationOperand(null, AllReleased: false, ReleaseInProgress: true))
+                        steps.Add(Cue(TourianStatueBlockCue.ClaimRelease));
                     else
                     {
-                        AssertEqual(definition.AnimatingFlag, flags, $"{at}: statue animating flag");
-                        steps.Add(Cue(TourianStatueTileCueKind.MarkAnimating));
+                        AssertEqual(new TourianStatueNativeWords.AnimationOperand(definition.Statue, AllReleased: false, ReleaseInProgress: false), flags,
+                            $"{at}: statue animating flag");
+                        steps.Add(Cue(TourianStatueBlockCue.MarkAnimating));
                     }
                     break;
                 }
                 case AnimatedTileInstruction.ResetTourianStatueAnimationState:
                 {
-                    var flags = (TourianStatueAnimationState)operand;
-                    if ((flags & TourianStatueAnimationState.ReleaseInProgress) != 0)
+                    TourianStatueNativeWords.AnimationOperand flags = TourianStatueNativeWords.AnimationState(operand, at);
+                    if (flags.ReleaseInProgress)
                     {
-                        AssertEqual(TourianStatueAnimationState.ReleaseInProgress | definition.AnimatingFlag, flags,
+                        AssertEqual(new TourianStatueNativeWords.AnimationOperand(definition.Statue, AllReleased: false, ReleaseInProgress: true), flags,
                             $"{at}: release finish clears the turn with the statue's flag");
-                        steps.Add(Cue(TourianStatueTileCueKind.FinishRelease));
+                        steps.Add(Cue(TourianStatueBlockCue.FinishRelease));
                     }
                     else
                     {
-                        AssertEqual(definition.AnimatingFlag, flags, $"{at}: statue animating flag");
-                        steps.Add(Cue(TourianStatueTileCueKind.ClearAnimating));
+                        AssertEqual(new TourianStatueNativeWords.AnimationOperand(definition.Statue, AllReleased: false, ReleaseInProgress: false), flags,
+                            $"{at}: statue animating flag");
+                        steps.Add(Cue(TourianStatueBlockCue.ClearAnimating));
                     }
                     break;
                 }
                 case AnimatedTileInstruction.GotoIfEventSet:
-                    AssertEqual(definition.GreyEvent, (EventNumber)operand, $"{at}: grey event");
-                    steps.Add(Cue(TourianStatueTileCueKind.GoToIfGrey,
-                        Label(labels, Word(rom, instruction.Cursor + 4), at)));
+                    AssertEqual(operand, definition.GreyEvent.Number(), $"{at}: grey event");
+                    // Each native branch names the animation the statue's owner starts on that event (#2189).
+                    AssertEqual(TourianStatueSequence.AlreadyGreyAnimation, Label(labels, Word(rom, instruction.Cursor + 4), at),
+                        $"{at}: grey branch target");
+                    steps.Add(Cue(TourianStatueBlockCue.MayAlreadyBeGrey));
                     break;
                 case AnimatedTileInstruction.GotoIfAnyBossBitsSetForArea:
-                    AssertEqual(definition.BossArea, (AreaId)SnesLittleEndian.HighByte(operand), $"{at}: boss area");
-                    AssertEqual(definition.DefeatedBossBits, (BossBits)SnesLittleEndian.LowByte(operand), $"{at}: boss bits");
-                    steps.Add(Cue(TourianStatueTileCueKind.GoToIfBossDefeated,
-                        Label(labels, Word(rom, instruction.Cursor + 4), at)));
+                    AssertEqual(definition.BossArea, AreaNumberCodec.Decode(LittleEndianBytes.HighByte(operand), at), $"{at}: boss area");
+                    AssertEqual(definition.DefeatedBosses, BossMaskCodec.Decode(LittleEndianBytes.LowByte(operand), at), $"{at}: boss bits");
+                    AssertEqual(TourianStatueSequence.ReleaseAnimation, Label(labels, Word(rom, instruction.Cursor + 4), at),
+                        $"{at}: release branch target");
+                    steps.Add(Cue(TourianStatueBlockCue.MayBeReleased));
                     break;
                 case AnimatedTileInstruction.GotoIfTourianStatueBusy:
-                    steps.Add(Cue(TourianStatueTileCueKind.GoToIfReleaseInProgress, Label(labels, operand, at)));
+                    AssertEqual(TourianStatueSequence.WaitingAnimation, Label(labels, operand, at), $"{at}: busy branch target");
+                    steps.Add(Cue(TourianStatueBlockCue.MayWaitItsTurn));
                     break;
                 case AnimatedTileInstruction.ClearThreePaletteColors:
-                    AssertEqual(definition.ClearedColorIndex * sizeof(ushort), (int)operand, $"{at}: cleared colour byte index");
-                    steps.Add(Cue(TourianStatueTileCueKind.ClearThreeColors));
+                    AssertEqual(NativeColourIndexes[definition.ClearedShade] * sizeof(ushort), (int)operand, $"{at}: cleared colour byte index");
+                    steps.Add(Cue(TourianStatueBlockCue.BlackOutEyes));
                     break;
                 case AnimatedTileInstruction.SpawnTourianStatueEyeGlow:
-                    AssertEqual(definition.UnlockEffectParameter, operand, $"{at}: eye-glow statue selector");
-                    steps.Add(Cue(TourianStatueTileCueKind.SpawnEyeGlow));
+                    AssertEqual(definition.Eye, TourianStatueNativeWords.Eye(operand), $"{at}: eye-glow statue selector names the statue's eye");
+                    steps.Add(Cue(TourianStatueBlockCue.SpawnEyeGlow));
                     break;
                 case AnimatedTileInstruction.SpawnTourianStatueSoul:
-                    AssertEqual(definition.UnlockEffectParameter, operand, $"{at}: soul statue selector");
-                    steps.Add(Cue(TourianStatueTileCueKind.SpawnSoul));
+                    AssertEqual(definition.Eye, TourianStatueNativeWords.Eye(operand), $"{at}: soul statue selector names the statue's eye");
+                    steps.Add(Cue(TourianStatueBlockCue.SpawnSoul));
                     break;
                 case AnimatedTileInstruction.SpawnPaletteFxObject:
                     AssertEqual(definition.PaletteFxDefinition, operand, $"{at}: grey palette effect");
-                    steps.Add(Cue(TourianStatueTileCueKind.SpawnGreyPaletteFx));
+                    steps.Add(Cue(TourianStatueBlockCue.SpawnGreyColourEffect));
                     break;
                 case AnimatedTileInstruction.SetEvent:
-                    AssertEqual(definition.GreyEvent, (EventNumber)operand, $"{at}: grey event set");
-                    steps.Add(Cue(TourianStatueTileCueKind.SetGreyEvent));
+                    AssertEqual(operand, definition.GreyEvent.Number(), $"{at}: grey event set");
+                    steps.Add(Cue(TourianStatueBlockCue.SetGreyEvent));
                     break;
                 case AnimatedTileInstruction.WriteEightTargetPaletteColors:
-                    AssertEqual(definition.GreyColorIndex * sizeof(ushort), (int)operand, $"{at}: grey colour byte index");
-                    steps.Add(Cue(TourianStatueTileCueKind.ApplyGreyColors));
+                    AssertEqual(NativeColourIndexes[definition.GreyShade] * sizeof(ushort), (int)operand, $"{at}: grey colour byte index");
+                    steps.Add(Cue(TourianStatueBlockCue.TurnGrey));
                     break;
                 case AnimatedTileInstruction.Goto:
-                    steps.Add(Step.GoTo(Label(labels, operand, at)));
+                    continues.Add(currentLabel, Label(labels, operand, at));
                     current = null;
                     break;
                 case AnimatedTileInstruction.Delete:
-                    steps.Add(Step.Stop);
+                    continues.Add(currentLabel, null);
                     current = null;
                     break;
                 case AnimatedTileInstruction.WaitUntilAreaBossIsDead:
@@ -139,67 +172,96 @@ internal static class LookupTourianProgramVerification
                     throw new InvalidDataException($"{at}: undefined animated-tile instruction {instruction.Code:X4}.");
             }
         }
-        AssertTrue(current is null, $"{definition.ObjectPointer}: the native list ends with a jump or a delete");
-        AssertEqual(9, frames, $"{definition.ObjectPointer}: nine native timed frames");
+        AssertTrue(current is null, $"{definition.Statue} statue: the native list ends with a jump or a delete");
+        AssertEqual(9, frames, $"{definition.Statue} statue: nine native timed frames");
 
         int compared = 0;
-        AssertEqual(Enum.GetValues<TourianStatueTileProgram>().Length, expected.Count,
-            $"{definition.ObjectPointer}: every typed program is a native list entry");
-        foreach ((TourianStatueTileProgram program, List<Step> native) in expected)
+        AssertEqual(Enum.GetValues<TourianStatueBlockSegment>().Length, expected.Count,
+            $"{definition.Statue} statue: every typed segment is a native list entry");
+        var animations = new TourianStatueBlockAnimations(definition.FirstFrameDuration);
+        AnimationSegments<TourianStatueBlockSegment, TourianStatueBlockPicture, TourianStatueBlockCue> segments = animations.Segments;
+        foreach (KeyValuePair<TourianStatueBlockSegment, List<Beat>> native in expected)
         {
-            IReadOnlyList<Step> typed = definition.Program.Steps(program);
-            AssertEqual(native.Count, typed.Count, $"{definition.ObjectPointer} {program}: step count");
-            for (int index = 0; index < native.Count; index++)
-                AssertEqual(native[index], typed[index], $"{definition.ObjectPointer} {program}: step {index}");
-            compared += native.Count;
+            IReadOnlyList<Beat> typed = segments.Beats(native.Key);
+            AssertEqual(native.Value.Count, typed.Count, $"{definition.Statue} statue {native.Key}: beat count");
+            for (int index = 0; index < native.Value.Count; index++)
+                AssertEqual(native.Value[index], typed[index], $"{definition.Statue} statue {native.Key}: beat {index}");
+            compared += native.Value.Count;
+        }
+        foreach (TourianStatueBlockSegment start in Enum.GetValues<TourianStatueBlockSegment>())
+        {
+            Animation<TourianStatueBlockSegment> typed = animations.StartingWith(start);
+            var phases = new List<AnimationPhase<TourianStatueBlockSegment>>();
+            var entered = new Dictionary<TourianStatueBlockSegment, int> { [start] = 0 };
+            TourianStatueBlockSegment segment = start;
+            AnimationEnd end;
+            while (true)
+            {
+                if (expected[segment].Count > 0)
+                    phases.Add(new(segment, 0, expected[segment].Count, 1));
+                if (continues[segment] is not { } next)
+                {
+                    end = AnimationEnd.Stops;
+                    break;
+                }
+                if (entered.TryGetValue(next, out int loop))
+                {
+                    end = new AnimationEnd.Loop(loop);
+                    break;
+                }
+                entered[next] = phases.Count;
+                segment = next;
+            }
+            AssertTrue(typed.Phases.SequenceEqual(phases), $"{definition.Statue} statue {start}: phases follow the native list");
+            AssertEqual(end, typed.End, $"{definition.Statue} statue {start}: end follows the native list");
         }
         return compared;
     }
 
     /// <summary>
-    /// Names each native list entry: the header's program pointer is <see cref="TourianStatueTileProgram.Entry"/>, and
+    /// Names each native list entry: the header's program pointer is <see cref="TourianStatueBlockSegment.Entry"/>, and
     /// the grey-event, boss-bit and unconditional branches enter the already-grey, release and idle programs.
     /// </summary>
-    private static Dictionary<ushort, TourianStatueTileProgram> ProgramLabels(
+    private static Dictionary<ushort, TourianStatueBlockSegment> ProgramLabels(
         ISnesAddressSpace rom, List<LookupTourianArtworkInstruction> instructions)
     {
-        var labels = new Dictionary<ushort, TourianStatueTileProgram> { [instructions[0].Cursor] = TourianStatueTileProgram.Entry };
+        var labels = new Dictionary<ushort, TourianStatueBlockSegment> { [instructions[0].Cursor] = TourianStatueBlockSegment.Entry };
         foreach (var instruction in instructions)
         {
             var command = (AnimatedTileInstruction)instruction.Code;
             if (command == AnimatedTileInstruction.GotoIfEventSet)
-                labels[Word(rom, instruction.Cursor + 4)] = TourianStatueTileProgram.AlreadyGrey;
+                labels[Word(rom, instruction.Cursor + 4)] = TourianStatueBlockSegment.AlreadyGrey;
             else if (command == AnimatedTileInstruction.GotoIfAnyBossBitsSetForArea)
-                labels[Word(rom, instruction.Cursor + 4)] = TourianStatueTileProgram.Release;
+                labels[Word(rom, instruction.Cursor + 4)] = TourianStatueBlockSegment.Release;
             else if (command == AnimatedTileInstruction.Goto)
-                labels[Word(rom, instruction.Cursor + 2)] = TourianStatueTileProgram.Oscillate;
+                labels[Word(rom, instruction.Cursor + 2)] = TourianStatueBlockSegment.Oscillate;
         }
-        AssertEqual(Enum.GetValues<TourianStatueTileProgram>().Length, labels.Count, "four distinct native statue list entries");
+        AssertEqual(Enum.GetValues<TourianStatueBlockSegment>().Length, labels.Count, "four distinct native statue list entries");
         return labels;
     }
 
     /// <summary>The program whose native list starts at <paramref name="target"/>.</summary>
-    private static TourianStatueTileProgram Label(Dictionary<ushort, TourianStatueTileProgram> labels, ushort target, string at)
+    private static TourianStatueBlockSegment Label(Dictionary<ushort, TourianStatueBlockSegment> labels, ushort target, string at)
     {
-        AssertTrue(labels.TryGetValue(target, out TourianStatueTileProgram program), $"{at}: branch enters a named program");
+        AssertTrue(labels.TryGetValue(target, out TourianStatueBlockSegment program), $"{at}: branch enters a named program");
         return program;
     }
 
     /// <summary>The statue picture whose artwork window a native frame operand selects.</summary>
-    private static TourianStatueTilePicture Picture(TourianStatueAnimatedTileProgramDefinition definition, ushort operand, string at)
+    private static TourianStatueBlockPicture Picture(TourianStatueAnimationDefinition definition, ushort operand, string at)
     {
-        int source = RoomFxRomData.Banks.AnimatedTiles | operand;
-        TourianStatueTilePicture[] matches = [.. TourianStatueTileStripDefinitions.Pictures.Where(picture =>
-            TourianStatueTileStripDefinitions.SourceAddress(definition.ObjectPointer, picture) == source)];
+        int source = RoomFxNativeSources.AnimatedTilesBank | operand;
+        TourianStatueBlockPicture[] matches = [.. RoomFxBlockAnimationPictures.TourianStatuePictures.Where(picture =>
+            AnimatedTileImageSources.TourianStatue(definition.Statue, picture) == source)];
         AssertEqual(1, matches.Length, $"{at}: frame source selects exactly one statue picture");
         return matches[0];
     }
 
-    /// <summary>A cue step of <paramref name="kind"/>, continuing at <paramref name="target"/> when it branches.</summary>
-    private static Step Cue(TourianStatueTileCueKind kind, TourianStatueTileProgram target = default) =>
-        Step.Publish(new TourianStatueTileCue(kind, target));
+    /// <summary>An event beat of <paramref name="cue"/>.</summary>
+    private static Beat Cue(TourianStatueBlockCue cue) =>
+        new Beat.Event(cue);
 
     /// <summary>The bank-$87 word at <paramref name="cursor"/>.</summary>
     private static ushort Word(ISnesAddressSpace rom, int cursor) =>
-        ReadVerificationWord(rom, RoomFxRomData.Banks.AnimatedTiles | cursor);
+        ReadVerificationWord(rom, RoomFxNativeSources.AnimatedTilesBank | cursor);
 }

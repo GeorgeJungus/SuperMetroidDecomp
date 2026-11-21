@@ -1,13 +1,14 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Fx;
-using SuperMetroid.Core.Fx.PaletteFx;
+using SuperMetroid.Core.Frontend.Intro;
 using SuperMetroid.Core.Rooms;
 using SuperMetroid.Core.Samus;
 using SuperMetroid.Core.Samus.Movement;
 using SuperMetroid.Core.Samus.Poses;
 using SuperMetroid.Core.Samus.Drawing;
 using SuperMetroid.AssetExtraction.Cartridge;
+using SuperMetroid.AssetExtraction.Rooms;
 using SuperMetroid.TestSupport.CpuBusTestDoubles;
 namespace SuperMetroid.Verification.Samus.Drawing;
 using SuperMetroid.Verification.Harness;
@@ -18,28 +19,27 @@ using SuperMetroid.Core.Progression;
 internal static class SamusAtmosphericEffectDefinitionsVerification
 {
     /// <summary>Compares four native selector tables with compiled policies, then exercises splash, running, and landing handoffs with source reads guarded.</summary>
-    [CpuBusBoundary("exact bus test: retail ROM oracle for Samus atmospheric effect definitions")]
-    internal static void VerifySamusAtmosphericEffectDefinitions(SuperMetroidAddressSpace rom)
+    internal static void VerifySamusAtmosphericEffectDefinitions(CartridgeImportAddressSpace rom)
     {
         const int waterSplashTypes = 0x9081a4;
         const int runningFootstepFrames = 0x90a424;
         const int crateriaFootstepTypes = 0x90edc9;
         const int crateriaLandingTypes = 0x91f0f3;
 
-        for (int movement = 0; movement <= (byte)SamusMovementType.Special; movement++)
+        foreach (int movement in SamusMovementTypeNumbers.Named)
         {
             WaterSplashKind expected = rom.ReadCartridgeByte(waterSplashTypes + movement) == 0
                 ? WaterSplashKind.Diving
                 : WaterSplashKind.GroundedPair;
             AssertEqual(expected,
-                SamusAtmosphericEffectDefinitions.WaterSplashFor((SamusMovementType)movement),
+                SamusAtmosphericEffects.WaterSplashFor(SamusMovementTypeNumbers.Of(movement)),
                 $"water-splash movement selector ${movement:X2}");
         }
 
         for (ushort frame = 0; frame < 10; frame++)
         {
             AssertEqual(rom.ReadCartridgeByte(runningFootstepFrames + frame) != 0,
-                SamusAtmosphericEffectDefinitions.IsRunningFootContact(frame),
+                SamusAtmosphericEffects.IsRunningFootContact(new SamusAnimationFrame(SamusAnimationSegmentName.Run, frame)),
                 $"running foot-contact frame {frame}");
         }
 
@@ -49,9 +49,19 @@ internal static class SamusAtmosphericEffectDefinitionsVerification
             byte landing = rom.ReadCartridgeByte(crateriaLandingTypes + room);
             AssertEqual(footstep, landing,
                 $"duplicated Crateria atmospheric policy ${room:X2}");
-            AssertEqual(footstep,
-                (byte)SamusAtmosphericEffectDefinitions.ForCrateriaRoom(room),
-                $"compiled Crateria atmospheric policy ${room:X2}");
+            // The cartridge's policy byte names the room's effect by one bit, or none by zero (#2056); the room declares
+            // the wetness of its ground that the effect gives (#2559).
+            RoomGroundWetness cartridge = footstep switch
+            {
+                0 => RoomGroundWetness.Dry,
+                1 => RoomGroundWetness.WetWhileRaining,
+                2 => RoomGroundWetness.WetBelowWaterline,
+                4 => RoomGroundWetness.Wet,
+                _ => throw new InvalidDataException($"Crateria atmospheric policy ${room:X2} names no single effect: {footstep}."),
+            };
+            AssertEqual(cartridge,
+                RoomDefinitions.WithCartridgeNumber(rom, AreaId.Crateria, room).Ground.Wetness,
+                $"declared Crateria ground wetness ${room:X2}");
         }
 
         var source = new TestAddressSpace();
@@ -60,116 +70,197 @@ internal static class SamusAtmosphericEffectDefinitionsVerification
 
         Suite(nameof(VerifyProductionWaterSplashSelection), () => VerifyProductionWaterSplashSelection());
         Suite(nameof(VerifyProductionRunningContacts), () => VerifyProductionRunningContacts(testPose));
-        Suite(nameof(VerifyProductionCrateriaPolicies), () => VerifyProductionCrateriaPolicies(testPose));
+        Suite(nameof(VerifyProductionCrateriaPolicies), () => VerifyProductionCrateriaPolicies(rom, testPose));
+        Suite(nameof(VerifyBrinstarAndTourianLandingDust), () => VerifyBrinstarAndTourianLandingDust(rom, testPose));
+        Suite(nameof(VerifyFlashbackGround), () => VerifyFlashbackGround(testPose));
 
         AssertThrows<InvalidDataException>(
-            () => SamusAtmosphericEffectDefinitions.WaterSplashFor((SamusMovementType)0x1c),
+            () => SamusAtmosphericEffects.WaterSplashFor((SamusMovementType)(-1)),
             "water-splash movement selector past table");
         AssertThrows<InvalidDataException>(
-            () => SamusAtmosphericEffectDefinitions.IsRunningFootContact(10),
+            () => SamusAtmosphericEffects.IsRunningFootContact(new SamusAnimationFrame(SamusAnimationSegmentName.Run, 10)),
             "running foot-contact frame past table");
         AssertThrows<InvalidDataException>(
-            () => SamusAtmosphericEffectDefinitions.ForCrateriaRoom(16),
-            "Crateria atmospheric room past table");
+            () => SamusAtmosphericEffects.IsRunningFootContact(new SamusAnimationFrame(SamusAnimationSegmentName.SlowStride, 2)),
+            "running foot-contact frame off the stride");
+        AssertEqual(RoomGroundDefinitions.Dusty, RoomDefinitions.GreenPiratesShaft.Ground,
+            "the Green Pirates Shaft, a Crateria room the policy does not name, has dry ground whose landings raise dust");
 
         Console.WriteLine(
-            "Samus atmospheric definitions: 28 splash selectors, 10 running-contact flags, both 16-byte Crateria policy copies, and all production handoffs pass with source tables forbidden.");
+            "Samus atmospheric definitions: 28 splash selectors, 10 running-contact flags, both 16-byte Crateria policy copies, Brinstar's and Tourian's landing dust, and all production handoffs pass with source tables forbidden.");
     }
 
-    /// <summary>Invokes the production splash spawner for every movement type and checks grounded-pair versus diving slots.</summary>
+    /// <summary>The kinds of Samus's particles, oldest first.</summary>
+    private static string ParticleKinds(SamusState samus) =>
+        string.Join(",", samus.Presentation.Particles.All.Select(particle => particle.Kind));
+
+    /// <summary>Invokes the production splash spawner for every movement type and checks grounded-pair versus diving particles.</summary>
     private static void VerifyProductionWaterSplashSelection()
     {
-        for (int movement = 0; movement <= (byte)SamusMovementType.Special; movement++)
+        foreach (int movement in SamusMovementTypeNumbers.Named)
         {
-            var samus = new SamusState
+            var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
             {
                 Position = FixedPosition<RoomPixels>.FromWhole(new(100, 100)),
                 Kinematics = { Radius = new(5, 12) },
             };
-            samus.LiquidPhysics.SpawnWaterSplash(samus, (SamusMovementType)movement, samus.Kinematics.BottomPixel.Y);
+            samus.LiquidPhysics.SpawnWaterSplash(samus, SamusMovementTypeNumbers.Of(movement), samus.Kinematics.BottomPixel.Y);
 
             WaterSplashKind expected =
-                SamusAtmosphericEffectDefinitions.WaterSplashFor((SamusMovementType)movement);
-            AssertEqual(expected == WaterSplashKind.GroundedPair ? SamusAtmosphericEffectType.FootstepSplash : SamusAtmosphericEffectType.DivingSplash,
-                samus.LiquidPhysics.AtmosphericEffects.Slots[0].Type,
-                $"production water-splash type ${movement:X2}");
-            AssertEqual(expected == WaterSplashKind.GroundedPair ? SamusAtmosphericEffectType.FootstepSplash : SamusAtmosphericEffectType.Inactive,
-                samus.LiquidPhysics.AtmosphericEffects.Slots[1].Type,
-                $"production second water-splash slot ${movement:X2}");
+                SamusAtmosphericEffects.WaterSplashFor(SamusMovementTypeNumbers.Of(movement));
+            AssertEqual(expected == WaterSplashKind.GroundedPair ? "SurfaceSplash,SurfaceSplash" : "DivingSplash",
+                ParticleKinds(samus), $"production water-splash particles ${movement:X2}");
         }
     }
 
-    /// <summary>Advances each running animation frame to its foot-contact tick and checks emitted atmospheric slots.</summary>
+    /// <summary>Advances each running animation frame to its foot-contact tick and checks the particles emitted.</summary>
     private static void VerifyProductionRunningContacts(
         SamusPoseId pose)
     {
         for (ushort frame = 0; frame < 10; frame++)
         {
-            var samus = new SamusState
+            var samus = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
             {
                 Pose = pose,
                 Position = FixedPosition<RoomPixels>.FromWhole(new(100, 100)),
                 Kinematics = { Radius = new(5, 12) },
             };
-            samus.LiquidPhysics.RoomIdentity = new RoomIdentity(AreaId.Maridia, 0);
-            SamusPresentation.InitializeAnimation(samus, frame);
+            samus.Ground = RoomDefinitions.FirstIn(AreaId.Maridia).Ground;
+            SamusPresentation.InitializeAnimation(samus, samus.PoseFrameNumbered(frame));
             AdvanceToFootContactTick(samus);
-            samus.LiquidPhysics.PrepareAnimationFrame(samus, new CartridgeRandom(), nmiFrameCounter: 1);
+            samus.LiquidPhysics.PrepareAnimationFrame(samus, new SharedRandom(), frameCounter: 1, bossPresent: false);
 
-            SamusAtmosphericEffectType expectedType = SamusAtmosphericEffectDefinitions.IsRunningFootContact(frame)
-                ? SamusAtmosphericEffectType.FootstepSplash
-                : SamusAtmosphericEffectType.Inactive;
-            AssertEqual(expectedType,
-                samus.LiquidPhysics.AtmosphericEffects.Slots[0].Type,
-                $"production running contact frame {frame}");
+            AssertEqual(SamusAtmosphericEffects.IsRunningFootContact(new SamusAnimationFrame(SamusAnimationSegmentName.Run, frame)) ? "SurfaceSplash,SurfaceSplash" : "",
+                ParticleKinds(samus), $"production running contact frame {frame}");
         }
     }
 
-    /// <summary>Checks all sixteen Crateria room identities through both running and landing effect paths.</summary>
+    /// <summary>Checks the sixteen Crateria rooms the cartridge's policy tables cover through both running and landing effect paths.</summary>
     private static void VerifyProductionCrateriaPolicies(
+        CartridgeImportAddressSpace rom,
         SamusPoseId pose)
     {
-        for (byte room = 0; room < 16; room++)
+        for (byte number = 0; number < 16; number++)
         {
-            CrateriaAtmosphericEffectFlags policy =
-                SamusAtmosphericEffectDefinitions.ForCrateriaRoom(room);
-            bool wet = policy != CrateriaAtmosphericEffectFlags.None;
+            RoomDefinition room = RoomDefinitions.WithCartridgeNumber(rom, AreaId.Crateria, number);
+            RoomGroundWetness wetness = room.Ground.Wetness;
+            bool wet = wetness != RoomGroundWetness.Dry;
 
-            var runner = new SamusState
+            var runner = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
             {
                 Pose = pose,
                 Position = FixedPosition<RoomPixels>.FromWhole(new(100, 0x03b0)),
                 Kinematics = { Radius = new(5, 12) },
             };
-            runner.LiquidPhysics.RoomIdentity = new RoomIdentity(AreaId.Crateria, room);
-            if ((policy & CrateriaAtmosphericEffectFlags.LandingSite) != 0)
+            runner.Ground = room.Ground;
+            if (wetness == RoomGroundWetness.WetWhileRaining)
                 runner.LiquidPhysics.ConfigureNonLiquidRoomFx(RoomFxType.Rain);
-            SamusPresentation.InitializeAnimation(runner, initialFrame: 2);
+            SamusPresentation.InitializeAnimation(runner, runner.PoseFrameNumbered(2));
             AdvanceToFootContactTick(runner);
-            runner.LiquidPhysics.PrepareAnimationFrame(runner, new CartridgeRandom(), nmiFrameCounter: 1);
-            AssertEqual(wet ? SamusAtmosphericEffectType.FootstepSplash : SamusAtmosphericEffectType.Inactive,
-                runner.LiquidPhysics.AtmosphericEffects.Slots[0].Type,
-                $"production Crateria running policy ${room:X2}");
+            runner.LiquidPhysics.PrepareAnimationFrame(runner, new SharedRandom(), frameCounter: 1, bossPresent: false);
+            AssertEqual(wet ? "SurfaceSplash,SurfaceSplash" : "", ParticleKinds(runner),
+                $"production Crateria running policy in {room.Name}");
 
-            var landing = new SamusState
+            var landing = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
             {
                 Pose = pose,
                 Position = FixedPosition<RoomPixels>.FromWhole(new(100, 0x03b0)),
                 Kinematics = { Radius = new(5, 12) },
             };
-            landing.LiquidPhysics.RoomIdentity = new RoomIdentity(AreaId.Crateria, room);
-            if ((policy & CrateriaAtmosphericEffectFlags.LandingSite) != 0)
+            landing.Ground = room.Ground;
+            if (wetness == RoomGroundWetness.WetWhileRaining)
                 landing.LiquidPhysics.ConfigureNonLiquidRoomFx(RoomFxType.Rain);
             landing.LiquidPhysics.BeginFrameSoundRequests();
             landing.LiquidPhysics.HandleLandingSoundEffectsAndGraphics(
                 landing,
                 previousMovementType: SamusMovementType.Falling,
                 previousPose: pose,
-                impactYSpeed: new SnesUnsignedSixteenSixteen(1, 1));
-            AssertEqual(wet ? SamusAtmosphericEffectType.FootstepSplash : SamusAtmosphericEffectType.Inactive,
-                landing.LiquidPhysics.AtmosphericEffects.Slots[2].Type,
-                $"production Crateria landing policy ${room:X2}");
+                impactYSpeed: new UnsignedSixteenSixteen(1, 1));
+            AssertEqual(wet ? "SurfaceSplash,SurfaceSplash" : "", ParticleKinds(landing),
+                $"production Crateria landing policy in {room.Name}");
         }
+    }
+
+    /// <summary>
+    /// Checks every Brinstar and Tourian room's landing dust against the cartridge's landing-graphics rule, in the
+    /// compiled room set and through a production landing: a dusty room raises a dust pair that holds up the breath
+    /// bubbles, and any other room shows nothing and ends the bubbles' landing wait.
+    /// </summary>
+    private static void VerifyBrinstarAndTourianLandingDust(
+        CartridgeImportAddressSpace rom,
+        SamusPoseId pose)
+    {
+        int dustyRooms = 0;
+        foreach (RoomDefinition room in RetailRooms.All.Where(room => room.Area is AreaId.Brinstar or AreaId.Tourian))
+        {
+            // The cartridge's handlers: Brinstar's room 8 branches straight to dust, and every other Brinstar room, like
+            // every Tourian room, raises dust when its number is 5 through 8 or 11.
+            int number = room.CartridgeNumber(rom);
+            bool expected = (room.Area == AreaId.Brinstar && number == 8) || number is >= 5 and < 9 or 11;
+            AssertEqual(expected, room.Ground.DryLandingsRaiseDust,
+                $"declared landing dust in {room.Area} {room.Name}");
+            if (expected)
+                dustyRooms++;
+
+            var landing = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
+            {
+                Pose = pose,
+                Position = FixedPosition<RoomPixels>.FromWhole(new(100, 100)),
+                Kinematics = { Radius = new(5, 12) },
+            };
+            landing.Ground = room.Ground;
+            landing.LiquidPhysics.EffectWaits.HoldBubbles(9);
+            landing.LiquidPhysics.BeginFrameSoundRequests();
+            landing.LiquidPhysics.HandleLandingSoundEffectsAndGraphics(
+                landing,
+                previousMovementType: SamusMovementType.Falling,
+                previousPose: pose,
+                impactYSpeed: new UnsignedSixteenSixteen(1, 1));
+            AssertEqual(expected ? "Dust,Dust" : "", ParticleKinds(landing),
+                $"production landing particles in {room.Area} {room.Name}");
+            AssertEqual(!expected, landing.LiquidPhysics.EffectWaits.BubbleCanForm,
+                $"production landing bubble wait in {room.Area} {room.Name}");
+        }
+        AssertEqual(10, dustyRooms, "Brinstar and Tourian have ten rooms whose landings raise dust");
+    }
+
+    /// <summary>
+    /// Checks the intro flashback's own ground (#2416), which loads no room, through a production landing and a running
+    /// foot contact in the cinematic: a landing raises nothing and ends the bubbles' landing wait, and an unboosted
+    /// footstep raises nothing, as the flashback showed when it borrowed the Landing Site.
+    /// </summary>
+    private static void VerifyFlashbackGround(SamusPoseId pose)
+    {
+        var landing = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
+        {
+            Pose = pose,
+            Position = FixedPosition<RoomPixels>.FromWhole(new(100, 100)),
+            Kinematics = { Radius = new(5, 12) },
+            Ground = IntroCinematicDefinitions.Flashback.Ground,
+        };
+        landing.Presentation.PresentInCinematic();
+        landing.LiquidPhysics.EffectWaits.HoldBubbles(9);
+        landing.LiquidPhysics.BeginFrameSoundRequests();
+        landing.LiquidPhysics.HandleLandingSoundEffectsAndGraphics(
+            landing,
+            previousMovementType: SamusMovementType.Falling,
+            previousPose: pose,
+            impactYSpeed: new UnsignedSixteenSixteen(1, 1));
+        AssertEqual("", ParticleKinds(landing), "the flashback's landing raises nothing");
+        AssertTrue(landing.LiquidPhysics.EffectWaits.BubbleCanForm, "the flashback's landing ends the bubbles' landing wait");
+
+        var runner = new SamusState(GameplayAudioRequests.Standalone(), InstalledFixtures.FramesBeyondAnimation, new SuperMetroid.Core.Compatibility.UnauthoredBoostCadence(), SuperMetroid.Core.Samus.SamusCompatibility.ForNewSamus(), new SuperMetroid.Core.Samus.Projectiles.BeamChargeState(), global::SuperMetroid.TestSupport.RepositoryInstallation.Verification.InstalledFixtures.SamusArtwork())
+        {
+            Pose = pose,
+            Position = FixedPosition<RoomPixels>.FromWhole(new(100, 100)),
+            Kinematics = { Radius = new(5, 12) },
+            Ground = IntroCinematicDefinitions.Flashback.Ground,
+        };
+        runner.Presentation.PresentInCinematic();
+        SamusPresentation.InitializeAnimation(runner, runner.PoseFrameNumbered(2));
+        AdvanceToFootContactTick(runner);
+        runner.LiquidPhysics.PrepareAnimationFrame(runner, new SharedRandom(), frameCounter: 1, bossPresent: false);
+        AssertEqual("", ParticleKinds(runner), "the flashback's unboosted footstep raises nothing");
     }
 
     /// <summary>Lets the compiled animation delay reach its final tick before checking footstep publication.</summary>
@@ -179,7 +270,7 @@ internal static class SamusAtmosphericEffectDefinitionsVerification
         AssertTrue(samus.AnimationFrameTimer.RawValue is > 0 and <= 32,
             "running fixture starts with a bounded native animation delay");
         while (samus.AnimationFrameTimer.RawValue > 1)
-            SamusPresentation.AnimateNoFx(samus, new SamusAnimationStep { Random = new CartridgeRandom() });
+            SamusPresentation.Animate(samus, new SamusAnimationStep { Ground = samus.Ground, Random = new SharedRandom() });
     }
 
     /// <summary>Forbids production reads of migrated splash, foot-contact, and both Crateria policy tables.</summary>

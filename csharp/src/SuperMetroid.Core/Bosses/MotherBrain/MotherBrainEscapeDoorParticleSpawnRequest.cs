@@ -1,4 +1,6 @@
 namespace SuperMetroid.Core.Bosses.MotherBrain;
 
-/// <summary>One of eight `$86:CB21` door-fragment allocation attempts from `$A9:B3A3`.</summary>
-public readonly record struct MotherBrainEscapeDoorParticleSpawnRequest(int Parameter);
+/// <summary>A request to throw one fragment of the escape door
+/// (<see cref="MotherBrainDoorFragmentDefinition"/>).</summary>
+/// <param name="Fragment">The fragment the attempt throws: where it starts beside the door and how it flies.</param>
+public readonly record struct MotherBrainEscapeDoorParticleSpawnRequest(MotherBrainDoorFragmentDefinition Fragment);

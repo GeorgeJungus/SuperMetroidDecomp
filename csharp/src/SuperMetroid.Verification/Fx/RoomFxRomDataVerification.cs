@@ -1,10 +1,11 @@
-using SuperMetroid.Core.Hardware;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
+using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Rendering;
-using static SuperMetroid.Verification.Fx.AreaAnimatedTileObjectDefinitionsVerification;
+using static SuperMetroid.Verification.Fx.AreaBlockAnimationDefinitionsVerification;
 using static SuperMetroid.Verification.Rooms.Doors.DoorDefinitionsVerification;
 using static SuperMetroid.Verification.Harness.RetailPresentationFixtureVerification;
-using static SuperMetroid.Verification.Fx.RoomFxAnimatedTileArtworkVerification;
-using static SuperMetroid.Verification.Fx.RoomFxAnimatedTileMechanicsDefinitionsVerification;
+using static SuperMetroid.Verification.Fx.RoomFxBlockAnimationArtworkVerification;
+using static SuperMetroid.Verification.Fx.RoomFxBlockAnimationMechanicsDefinitionsVerification;
 using static SuperMetroid.Verification.Fx.RoomFxLayer3TilemapsVerification;
 using static SuperMetroid.Verification.Fx.RoomFxPaletteBlendsVerification;
 using static SuperMetroid.Verification.Fx.RoomFxRetailInventoryVerification;
@@ -15,7 +16,8 @@ using SuperMetroid.Core.Fx;
 using SuperMetroid.AssetExtraction.Cartridge;
 namespace SuperMetroid.Verification.Fx;
 using SuperMetroid.Verification.Harness;
-using SuperMetroid.Core.Rooms.Doors;
+using SuperMetroid.Core.Rooms.Backgrounds;
+using SuperMetroid.Core.Progression;
 
 /// <summary>Checks typed room-FX records, blend dispatch and renderable BG3 effects against native definitions.</summary>
 internal static class RoomFxRomDataVerification
@@ -28,12 +30,10 @@ internal static class RoomFxRomDataVerification
     {
         AssertEqual(16, RoomFxToolingRomData.Record.ByteCount, "room FX record width");
         AssertEqual(9, RoomFxRomDataRecordTooling.TypeOffset, "room FX type field");
-        AssertEqual(11, RoomFxRomDataRecordTooling.Layer3LayerBlendConfigurationOffset,
-            "room FX layer-three blend field");
+        AssertEqual(11, RoomFxRomDataRecordTooling.EffectBlendOffset,
+            "room FX effect blend field");
         AssertEqual(15, RoomFxRomDataRecordTooling.PaletteBlendOffset,
             "room FX palette-blend field");
-        AssertEqual(23, RoomFxRomData.ScrollingSky.SectionCount,
-            "scrolling-sky section count");
 
         RepresentativeType[] representativeTypes =
         [
@@ -46,12 +46,12 @@ internal static class RoomFxRomDataVerification
             new RepresentativeType(RoomFxType.CeresElevator, 0x002a),
         ];
         foreach ((RoomFxType type, ushort nativeValue) in representativeTypes)
-            AssertEqual(nativeValue, (ushort)type, $"{type} native room-FX value");
+            AssertEqual(nativeValue, SuperMetroid.AssetExtraction.CartridgeTables.RoomFxRecordWords.Types.Word(type), $"{type} native room-FX value");
 
         Suite(nameof(VerifyRoomLayer3FxTypes), () => VerifyRoomLayer3FxTypes());
-        Suite(nameof(VerifyAreaAnimatedTileObjectDefinitions), () => VerifyAreaAnimatedTileObjectDefinitions());
-        Suite(nameof(VerifyRoomFxAnimatedTileMechanicsDefinitions), () => VerifyRoomFxAnimatedTileMechanicsDefinitions());
-        Suite(nameof(VerifyRoomFxAnimatedTileArtwork), () => VerifyRoomFxAnimatedTileArtwork());
+        Suite(nameof(VerifyAreaBlockAnimationDefinitions), () => VerifyAreaBlockAnimationDefinitions());
+        Suite(nameof(VerifyRoomFxBlockAnimationMechanicsDefinitions), () => VerifyRoomFxBlockAnimationMechanicsDefinitions());
+        Suite(nameof(VerifyRoomFxBlockAnimationArtwork), () => VerifyRoomFxBlockAnimationArtwork());
         Suite(nameof(VerifyRoomFxLayer3Tilemaps), () => VerifyRoomFxLayer3Tilemaps());
         Suite(nameof(VerifyRoomFxPaletteBlends), () => VerifyRoomFxPaletteBlends());
         Suite(nameof(VerifyRetailRoomFxInventory), () => VerifyRetailRoomFxInventory());
@@ -69,7 +69,7 @@ internal static class RoomFxRomDataVerification
         AssertEqual(SuperMetroid.AssetExtraction.Cartridge.SupportedCartridge.Sha256.ToUpperInvariant(),
             Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(rom.Rom)), "FX validation oracle revision");
         Suite(nameof(VerifyRoomFxTypeValidation), () => VerifyRoomFxTypeValidation(rom));
-        Suite(nameof(VerifyLayerBlendValidation), () => VerifyLayerBlendValidation(rom));
+        Suite(nameof(VerifyRoomFxBlendDecoding), () => VerifyRoomFxBlendDecoding(rom));
     }
 
     /// <summary>Matches accepted FX type bytes to native dispatch slots while rejecting unowned RTL aliases.</summary>
@@ -77,140 +77,145 @@ internal static class RoomFxRomDataVerification
     {
         // Original pre-conversion enum membership, independently cross-checked with
         // the native function pointer table. Zero is deliberately named; the other
-        // entries targeting the same RTL were never accepted by this port boundary.
-        ushort[] original = [0, 2, 4, 6, 8, 10, 12, 32, 34, 36, 38, 40, 42, 44];
-        AssertTrue(Enum.GetValues<RoomFxType>().Select(x => (ushort)x).SequenceEqual(original),
-            "All named room FX identities retain their original values");
+        // entries targeting the same RTL were never accepted by this port boundary, nor is
+        // the alternate scrolling sky's, which no retail record selects (#1686).
+        ushort[] original = [0, 2, 4, 6, 8, 10, 12, 32, 36, 38, 40, 42, 44];
+        const int AlternateScrollingSkySlot = 34;
+        // The identities' values are arbitrary (#1415); each member's dispatcher byte is the import's native word.
+        AssertTrue(Enum.GetValues<RoomFxType>().Select(SuperMetroid.AssetExtraction.CartridgeTables.RoomFxRecordWords.Types.Word).SequenceEqual(original),
+            "All named room FX identities name their original dispatcher bytes");
         AssertEqual((ushort)0xac18, ReadVerificationWord(rom, 0x89ac49), "Native room FX dispatcher table operand");
         for (int slot = 0; slot <= 44; slot += 2)
         {
             ushort pointer = ReadVerificationWord(rom, 0x83ac18 + slot);
-            AssertEqual(original.Contains((ushort)slot), slot == 0 || pointer != 0xb278,
-                "Original named membership matches native routines excluding unnamed RTL slots");
+            AssertEqual(original.Contains((ushort)slot), slot == 0 || (pointer != 0xb278 && slot != AlternateScrollingSkySlot),
+                "Original named membership matches native routines excluding unnamed RTL slots and the unselected sky");
         }
         for (int value = 0; value <= byte.MaxValue; value++)
         {
             if (original.Contains((ushort)value))
-                AssertEqual((ushort)value, (ushort)RoomFxTypes.FromCartridge((byte)value, "record $9000"),
-                    "Room FX identity conversion preserves every accepted byte");
+                AssertEqual((ushort)value, SuperMetroid.AssetExtraction.CartridgeTables.RoomFxRecordWords.Types.Word(SuperMetroid.AssetExtraction.CartridgeTables.RoomFxRecordWords.Types.Decode((byte)value, "record $9000 type")),
+                    "Room FX record decoding preserves every accepted byte");
             else
             {
-                var error = AssertThrows<NotSupportedException>(
-                    () => RoomFxTypes.FromCartridge((byte)value, "record $9000"), "Undefined room FX rejected");
-                AssertTrue(error.Message.Contains($"${value:X2}", StringComparison.Ordinal) &&
+                var error = AssertThrows<InvalidDataException>(
+                    () => SuperMetroid.AssetExtraction.CartridgeTables.RoomFxRecordWords.Types.Decode((byte)value, "record $9000 type"), "Undefined room FX rejected");
+                AssertTrue(error.Message.Contains($"${value:X4}", StringComparison.Ordinal) &&
                     error.Message.Contains("$9000", StringComparison.Ordinal), "Room FX failure retains value/context");
             }
         }
     }
 
-    /// <summary>Checks typed layer-blend identities against their native room-record byte domain.</summary>
-    private static void VerifyLayerBlendValidation(ISnesAddressSpace rom)
+    /// <summary>
+    /// Checks the import's reading of a record's two blend bytes (#1545): each byte a retail record holds is an entry of
+    /// the game's blending dispatcher; the default byte reads as the visor's animation, and the effect byte as the blend
+    /// its effect shows, every pairing an effect does not show and every other byte rejected with its context.
+    /// </summary>
+    private static void VerifyRoomFxBlendDecoding(ISnesAddressSpace rom)
     {
-        // Original pre-conversion enum membership, not generated by the new validator.
-        ushort[] original = [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26,
-            28, 30, 32, 34, 36, 38, 40, 42, 44, 46, 48, 50, 52];
-        AssertTrue(Enum.GetValues<LayerBlendingConfiguration>().All(x => original.Contains((ushort)x)),
-            "All named blend identities retain their original values");
+        // The dispatcher bytes the retail records hold, independently of the codec: the default bytes, and each effect's
+        // effect bytes with the blend each shows.
+        var visorBytes = new Dictionary<int, RoomVisorAnimation>
+        {
+            [0x00] = RoomVisorAnimation.Steady, [0x02] = RoomVisorAnimation.Steady, [0x08] = RoomVisorAnimation.Steady,
+            [0x28] = RoomVisorAnimation.Animated, [0x2a] = RoomVisorAnimation.Animated,
+        };
+        var water = new Dictionary<int, RoomEffectBlend>
+        {
+            [0x14] = RoomEffectBlendDefinitions.OverlayDarkens,
+            [0x16] = RoomEffectBlendDefinitions.WaterfallDarkensBehind,
+            [0x18] = RoomEffectBlendDefinitions.OverlayBrightens,
+        };
+        Dictionary<int, RoomEffectBlend?> Shows(RoomFxType type) => type switch
+        {
+            RoomFxType.Lava or RoomFxType.Acid => new() { [0x1e] = RoomEffectBlendDefinitions.OverlayBrightens },
+            RoomFxType.Water or RoomFxType.TourianEntranceStatue => water.ToDictionary(entry => entry.Key, entry => (RoomEffectBlend?)entry.Value),
+            RoomFxType.Rain => new() { [0x0e] = RoomEffectBlendDefinitions.OverlayBrightens },
+            RoomFxType.Fog => new() { [0x30] = RoomEffectBlendDefinitions.OverlayBrightens },
+            RoomFxType.Spores => new() { [0x0a] = RoomEffectBlendDefinitions.SporesBrightenBehind },
+            RoomFxType.None or RoomFxType.ScrollingSky or RoomFxType.Fireflea or
+                RoomFxType.CeresRidley or RoomFxType.CeresElevator or RoomFxType.CeresHaze => new() { [0x00] = null, [0x02] = null },
+            _ => throw new InvalidOperationException($"Unexpected room FX {type}."),
+        };
         AssertEqual((ushort)0x803e, ReadVerificationWord(rom, 0x88800e), "Native blending dispatcher operand");
         AssertEqual((ushort)0x8074, ReadVerificationWord(rom, 0x88803e), "First target marks original table end");
-        foreach (ushort offset in original)
+        foreach (int offset in visorBytes.Keys.Concat(Enum.GetValues<RoomFxType>().SelectMany(type => Shows(type).Keys)).Distinct())
         {
             ushort target = ReadVerificationWord(rom, 0x88803e + offset);
-            AssertTrue(target is >= 0x8074 and <= 0x8156, "Native slot points into its blending routines");
+            AssertTrue(target is >= 0x8074 and <= 0x8156, "Read blend byte is a slot of the native blending dispatcher");
         }
-        for (int value = 0; value <= ushort.MaxValue; value++)
+        for (int value = 0; value <= byte.MaxValue; value++)
         {
-            var configuration = (LayerBlendingConfiguration)value;
-            bool accepted = original.Contains((ushort)value);
-            if (accepted) LayerBlendingConfigurations.Validate(configuration, "blend");
+            if (visorBytes.TryGetValue(value, out RoomVisorAnimation visor))
+                AssertEqual(visor, RoomFxRecordCodec.VisorAnimation((byte)value, "record $9000"), "default blend byte reads as the visor's animation");
             else
+                AssertBlendRejected(value, () => RoomFxRecordCodec.VisorAnimation((byte)value, "record $9000"));
+            foreach (RoomFxType type in Enum.GetValues<RoomFxType>())
             {
-                var error = AssertThrows<ArgumentOutOfRangeException>(
-                    () => LayerBlendingConfigurations.Validate(configuration, "blend"), "Undefined host blend rejected");
-                AssertEqual("blend", error.ParamName, "Host blend failure retains parameter name");
-                AssertEqual(configuration, (LayerBlendingConfiguration)(error.ActualValue ?? throw new InvalidOperationException("Verification requires error.ActualValue.")), "Host blend failure retains value");
+                if (Shows(type).TryGetValue(value, out RoomEffectBlend? blend))
+                    AssertEqual(blend, RoomFxRecordCodec.EffectBlend(type, (byte)value, "record $9000"), $"{type} effect blend byte reads as its blend");
+                else
+                    AssertBlendRejected(value, () => RoomFxRecordCodec.EffectBlend(type, (byte)value, "record $9000"));
             }
-            if (value > byte.MaxValue) continue;
-            if (accepted)
-                AssertEqual(configuration, LayerBlendingConfigurations.FromCartridge((byte)value, "record $9000"),
-                    "Cartridge blend preserves accepted identity");
-            else
-            {
-                var error = AssertThrows<NotSupportedException>(
-                    () => LayerBlendingConfigurations.FromCartridge((byte)value, "record $9000"), "Undefined cartridge blend rejected");
-                AssertTrue(error.Message.Contains($"{value:X4}", StringComparison.Ordinal) &&
-                    error.Message.Contains("$9000", StringComparison.Ordinal), "Cartridge blend failure retains value/context");
-            }
+        }
+
+        static void AssertBlendRejected(int value, Action read)
+        {
+            var error = AssertThrows<InvalidDataException>(read, "Unread blend byte rejected");
+            AssertTrue(error.Message.Contains($"{value:X2}", StringComparison.Ordinal) &&
+                error.Message.Contains("$9000", StringComparison.Ordinal), "Blend failure retains value/context");
         }
     }
 
-    /// <summary>Checks the distinct BG3 routes and main/subscreen blend ownership for liquid, rain and fog.</summary>
+    /// <summary>Checks the distinct BG3 routes and the blends the import reads for liquid, rain and fog.</summary>
     private static void VerifyRoomLayer3FxTypes()
     {
         var bus = new TestAddressSpace();
-        var vram = new SnesVram();
-        var cgram = new SnesCgram();
-        var presentation = RetailPresentationFixture();
-        var stateSession = new RoomFxSession{
-            Layer3Tilemaps = presentation.RoomFxLayer3Tilemaps,
-            PaletteBlendColors = presentation.RoomFxPaletteBlends,
-            AnimatedTileArtwork = presentation.RoomFxAnimatedTiles,
-        };
-        var state = new RoomLayer3FxState(stateSession);
+        var state = global::SuperMetroid.Core.PrivateState.New<global::SuperMetroid.Core.Fx.RoomFxOverlayState>([typeof(global::SuperMetroid.Core.Audio.GameplaySoundRequests)], new object?[] { SuperMetroid.Core.Audio.GameplayAudioRequests.Standalone() });
         const ushort record = 0x9400;
         SeedSyntheticRoomFxWord(bus, record, RoomFxRomDataRecordToolingConstants.DoorPointerOffset, 0);
         SeedSyntheticRoomFxByte(bus, record,
-            RoomFxRomDataRecordTooling.Layer3LayerBlendConfigurationOffset,
-            (byte)LayerBlendingConfiguration.NormalGameplay);
+            RoomFxRomDataRecordTooling.EffectBlendOffset, RoomFxRecordCodec.NormalBlendByte);
 
-        RoomFxType[] nonLayer3Types =
+        RoomFxType[] nonFxOverlayTypes =
         [
             RoomFxType.ScrollingSky,
             RoomFxType.CeresHaze,
             RoomFxType.CeresRidley,
             RoomFxType.CeresElevator,
         ];
-        foreach (RoomFxType type in nonLayer3Types)
+        foreach (RoomFxType type in nonFxOverlayTypes)
         {
-            SeedSyntheticRoomFxByte(bus, record, RoomFxRomDataRecordTooling.TypeOffset, (byte)type);
-            state = LoadSyntheticRoomFx(stateSession, bus, cgram, record);
+            SeedSyntheticRoomFxByte(bus, record, RoomFxRomDataRecordTooling.TypeOffset, RoomFxRecordEncoding.TypeByte(type));
+            state = LoadSyntheticRoomFx(bus, record);
             AssertEqual(type, state.Type, $"{type} FX record type");
-            AssertEqual(
-                LayerBlendingConfiguration.NormalGameplay,
-                state.LayerBlendConfiguration,
-                $"{type} typed layer-blending configuration");
+            AssertTrue(state.Blend is null, $"{type} describes no effect blend");
             AssertTrue(!state.IsRenderable, $"{type} does not impersonate rain/fog BG3");
         }
 
-        Suite(nameof(VerifyRenderableLayer3Fx), () => VerifyRenderableLayer3Fx(bus, vram, cgram, stateSession, record, RoomFxType.Lava));
-        Suite(nameof(VerifyRenderableLayer3Fx), () => VerifyRenderableLayer3Fx(bus, vram, cgram, stateSession, record, RoomFxType.Acid));
-        Suite(nameof(VerifyRenderableLayer3Fx), () => VerifyRenderableLayer3Fx(bus, vram, cgram, stateSession, record, RoomFxType.Water));
-        Suite(nameof(VerifyRenderableLayer3Fx), () => VerifyRenderableLayer3Fx(bus, vram, cgram, stateSession, record, RoomFxType.Rain));
-        Suite(nameof(VerifyRenderableLayer3Fx), () => VerifyRenderableLayer3Fx(bus, vram, cgram, stateSession, record, RoomFxType.Fog));
+        Suite(nameof(VerifyRenderableLayer3Fx), () => VerifyRenderableLayer3Fx(bus, record, RoomFxType.Lava));
+        Suite(nameof(VerifyRenderableLayer3Fx), () => VerifyRenderableLayer3Fx(bus, record, RoomFxType.Acid));
+        Suite(nameof(VerifyRenderableLayer3Fx), () => VerifyRenderableLayer3Fx(bus, record, RoomFxType.Water));
+        Suite(nameof(VerifyRenderableLayer3Fx), () => VerifyRenderableLayer3Fx(bus, record, RoomFxType.Rain));
+        Suite(nameof(VerifyRenderableLayer3Fx), () => VerifyRenderableLayer3Fx(bus, record, RoomFxType.Fog));
     }
 
-    /// <summary>Renders a synthetic BG3 surface through the production compositor and checks source page, clipping and type-specific blend routing.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots, native VRAM words")]
+    /// <summary>Captures a synthetic BG3 effect and checks its surface, wave tables, hidden-surface sentinel and type-specific blend routing.</summary>
     private static void VerifyRenderableLayer3Fx(
         TestAddressSpace bus,
-        SnesVram vram,
-        SnesCgram cgram,
-        RoomFxSession session,
         ushort record,
         RoomFxType type)
     {
-        SeedSyntheticRoomFxByte(bus, record, RoomFxRomDataRecordTooling.TypeOffset, (byte)type);
-        LayerBlendingConfiguration layerBlend = type switch
+        SeedSyntheticRoomFxByte(bus, record, RoomFxRomDataRecordTooling.TypeOffset, RoomFxRecordEncoding.TypeByte(type));
+        byte layerBlend = type switch
         {
-            RoomFxType.Lava or RoomFxType.Acid =>
-                LayerBlendingConfiguration.LavaAcidAdditive,
-            RoomFxType.Water => LayerBlendingConfiguration.LiquidOrFogAdditive,
-            RoomFxType.Rain => LayerBlendingConfiguration.Rain,
-            RoomFxType.Fog => LayerBlendingConfiguration.FogAdditive,
+            RoomFxType.Lava or RoomFxType.Acid => RoomFxRecordCodec.LavaAcidBlendByte,
+            RoomFxType.Water => RoomFxRecordCodec.LiquidBrightensBlendByte,
+            RoomFxType.Rain => RoomFxRecordCodec.RainBlendByte,
+            RoomFxType.Fog => RoomFxRecordCodec.FogBlendByte,
             RoomFxType.None or
                 RoomFxType.Spores or
                 RoomFxType.ScrollingSky or
-                RoomFxType.UnusedScrollingSky or
                 RoomFxType.Fireflea or
                 RoomFxType.TourianEntranceStatue or
                 RoomFxType.CeresRidley or
@@ -219,13 +224,12 @@ internal static class RoomFxRomDataVerification
             _ => throw new InvalidOperationException($"Unexpected renderable room FX {type}."),
         };
         SeedSyntheticRoomFxByte(bus, record,
-            RoomFxRomDataRecordTooling.Layer3LayerBlendConfigurationOffset, (byte)layerBlend);
+            RoomFxRomDataRecordTooling.EffectBlendOffset, layerBlend);
 
-        RoomLayer3FxState state = LoadSyntheticRoomFx(session, bus, cgram, record);
-        Suite(nameof(VerifyRoomFxSharedRandomState), () => state = VerifyRoomFxSharedRandomState(bus, cgram, session, state, record, type));
-        AssertEqual(RoomFxRomData.Layer3.ClearTilemapWord,
-            Layer3Plane.Compose(new ushort[Layer3Plane.HudRows * Layer3Plane.Columns], state.EffectPageWords())
-                .WordAt(Layer3Plane.HudRows, 0).Raw,
+        RoomFxOverlayState state = LoadSyntheticRoomFx(bus, record);
+        Suite(nameof(VerifyRoomFxSharedRandomState), () => state = VerifyRoomFxSharedRandomState(bus, state, record, type));
+        AssertEqual(FxOverlayPlaneConstants.ClearedCell.PackedWord,
+            state.EffectPlane.WordsIn(RetailImportPresentationFixture().RoomFxPages)[FxOverlayPlaneConstants.HudRows * FxOverlayPlaneConstants.Columns],
             $"{type} room shows the cleared word in the first gameplay BG3 FX word");
         if (type is RoomFxType.Water or RoomFxType.Lava or RoomFxType.Acid)
         {
@@ -233,213 +237,130 @@ internal static class RoomFxRomDataVerification
             SeedSyntheticRoomFxByte(bus, record, RoomFxRomDataRecordTooling.LiquidOptionsOffset,
                 type == RoomFxType.Water
                     ? (byte)3
-                    : (byte)RoomFxRomDataLavaAcidConstants.VerticalBg2WaveOption);
+                    : (byte)RoomFxNativeSources.VerticalBg2WaveOption);
             SeedSyntheticRoomFxWord(bus, record, RoomFxRomDataRecordTooling.BaseYPositionOffset, surfaceY);
-            state = LoadSyntheticRoomFx(session, bus, cgram, record);
+            state = LoadSyntheticRoomFx(bus, record);
             state.PrimeViewport(new Position16<RoomPixels>(0x0100, 0));
         }
         AssertEqual(type, state.Type, $"{type} layer-three type");
         AssertTrue(state.IsRenderable, $"{type} owns a translated layer-three plane");
-        RoomLayer3FxRenderSnapshot snapshot = (state.CaptureForDisplay() ?? throw new InvalidOperationException("Verification requires state.CaptureForDisplay()."));
+        RoomFxOverlayRenderSnapshot snapshot = (state.CaptureForDisplay() ?? throw new InvalidOperationException("Verification requires state.CaptureForDisplay()."));
         AssertEqual(
-            layerBlend,
-            snapshot.LayerBlendConfiguration,
-            $"{type} render snapshot retains typed blending");
+            RoomEffectBlendDefinitions.OverlayBrightens,
+            snapshot.Blend,
+            $"{type} render snapshot retains the blend the import read");
 
         if (type is RoomFxType.Water or RoomFxType.Lava or RoomFxType.Acid)
         {
             AssertEqual(100, snapshot.WaterSurfaceScreenY,
                 $"{type} surface retains room-relative scanline");
             // The seeded records select a drifting, BG2-waving water surface and lava/acid's vertical heat wave.
-            RoomLiquidOptions expectedOptions = type == RoomFxType.Water
-                ? RoomLiquidOptions.SurfaceDrift | RoomLiquidOptions.Bg2Wave
-                : RoomLiquidOptions.Bg2Wave;
-            AssertEqual(expectedOptions, snapshot.LiquidOptions,
-                $"{type} render snapshot retains its wave options");
-            AssertEqual((ushort)0x009b, snapshot.Scroll.Y,
-                $"{type} anchors BG3 row zero immediately below surface Y 100");
+            RoomLiquid expectedLiquid = type == RoomFxType.Water
+                ? new RoomWater(LiquidTide.None, SurfaceDrift: true, BackgroundWave: true, IgnoresSurfaceUntilEnabled: false)
+                : new RoomLavaOrAcid(LiquidTide.None, HeatHazeDirection.Vertical);
+            AssertEqual(expectedLiquid, snapshot.Liquid,
+                $"{type} render snapshot retains its liquid's waves");
+            AssertEqual<int?>(100, snapshot.LiquidSurfaceLine,
+                $"{type} places its liquid on the screen from surface line 100");
 
-            // Give the liquid page one opaque two-bit tile and a visible blue color. The
-            // exact surface assertion proves the compositor leaves the air row untouched
-            // and applies the cartridge layer-three plane below it.
-            vram.ExecuteWordTransfer(
-                Enumerable.Repeat((ushort)1, 33 * 32).ToArray(),
-                RoomFxRomDataLayer3Constants.TilemapDestinationWord,
-                wordIncrement: 1);
-            var character = new byte[16];
-            for (int row = 0; row < 8; row++)
-                character[row * 2] = 0xff;
-            vram.LoadBytes((0x4000 + 8) * 2, character);
-            cgram.SetColor(1, Bgr555.FromWord(0x7c00));
-        }
-        else
-        {
-            // Rain/fog write BG3SC=$5C and therefore address the second page as a
-            // standalone 32x32 tilemap. Give the ordinary $5800 page a red decoy and the
-            // real $5C00 page a blue source. This reproduces the former HUD-clone failure:
-            // indexing from $5800 sampled the first page and moved it with the effect.
-            vram.ExecuteWordTransfer(
-                Enumerable.Repeat((ushort)1, SnesPpuLayout.TilemapPageWordCount).ToArray(),
-                RoomFxRomDataLayer3Constants.LiquidTilemapBaseWord,
-                wordIncrement: 1);
-            vram.ExecuteWordTransfer(
-                Enumerable.Repeat((ushort)2, SnesPpuLayout.TilemapPageWordCount).ToArray(),
-                RoomFxRomDataLayer3Constants.FullScreenAtmosphereTilemapBaseWord,
-                wordIncrement: 1);
-            var redDecoyCharacter = new byte[16];
-            var blueEffectCharacter = new byte[16];
-            for (int row = 0; row < 8; row++)
-            {
-                redDecoyCharacter[row * 2] = 0xff;
-                blueEffectCharacter[row * 2 + 1] = 0xff;
-            }
-            vram.LoadBytes((0x4000 + 1 * 8) * 2, redDecoyCharacter);
-            vram.LoadBytes((0x4000 + 2 * 8) * 2, blueEffectCharacter);
-            cgram.SetColor(1, Bgr555.FromWord(0x001f));
-            cgram.SetColor(2, Bgr555.FromWord(0x7c00));
-            snapshot = snapshot with { Scroll = Position16<Bg3Pixels>.Zero };
-        }
-
-        // The software compositor now consumes the same typed dispatcher identity as the
-        // room loader. Rain and fog use different main/subscreen ownership in hardware even
-        // though both resolve to additive BG3 pixels, so neither pairing may be substituted.
-        var frame = new Rgba32[
-            SnesGameplayFrameRenderer.Width * SnesGameplayFrameRenderer.Height];
-        SnesGameplayFrameRendererConstants.ApplyRoomLayer3FxColorMath(
-            frame, vram, cgram, snapshot);
-        if (type is RoomFxType.Water or RoomFxType.Lava or RoomFxType.Acid)
-        {
-            int above = 90 * SnesGameplayFrameRenderer.Width + 20;
-            int below = 110 * SnesGameplayFrameRenderer.Width + 20;
-            AssertEqual(new Rgba32(0, 0, 0, 0), frame[above],
-                $"{type} leaves pixels above its surface untouched");
-            AssertTrue(frame[below].B != 0,
-                $"{type} applies its visible BG3 color below the surface");
-
-            // Negative liquid positions are the cartridge's deliberate "no visible
-            // surface" sentinel. Reuse the same known-opaque tile and palette so this
-            // assertion would fail if the signed boundary check regressed; an empty
-            // fixture could otherwise make a broken compositor look correct by accident.
-            var hiddenSurfaceFrame = new Rgba32[frame.Length];
-            SnesGameplayFrameRendererConstants.ApplyRoomLayer3FxColorMath(
-                hiddenSurfaceFrame,
-                vram,
-                cgram,
-                snapshot with
+            // A liquid with no surface, or one above the room's top, shows no BG3 liquid plane at all (#1546).
+            AssertTrue(GameplayEffectCapture.CaptureRoomFxOverlay(FxOverlayFixtures.Overlay(snapshot with
                 {
-                    Surface = new(0, ushort.MaxValue),
-                    WaterSurfaceScreenY = -1,
-                });
-            AssertTrue(hiddenSurfaceFrame.All(pixel => pixel == default),
-                $"{type} $FFFF surface suppresses the complete BG3 liquid plane");
+                    Surface = null,
+                    WaterSurfaceScreenY = null,
+                }, FxOverlayFixtures.SeededLiquid(type))) is null,
+                $"{type} without a surface shows no BG3 liquid plane");
+            AssertTrue(GameplayEffectCapture.CaptureRoomFxOverlay(FxOverlayFixtures.Overlay(snapshot with { Surface = -1 },
+                    FxOverlayFixtures.SeededLiquid(type))) is null,
+                $"{type} surface above the room's top shows no BG3 liquid plane");
 
-            ushort[] bg2Scroll = type == RoomFxType.Water
-                ? SnesGameplayFrameRenderer.BuildWaterBg2HorizontalScrolls(
+            // The described BG2 wave (#1468), evaluated on each gameplay line.
+            ushort[] backgroundScroll = ScrollShapeLines.GameplayScrolls(type == RoomFxType.Water
+                ? GameplayEffectCapture.BuildWaterBackgroundHorizontalScrolls(
                     snapshot,
-                    bg2Scroll: new Position16<Bg2Pixels>(0x0200, 0)) ?? throw new InvalidDataException(
+                    backgroundScroll: new Offset16<BackgroundPixels>(0x0200, 0)) ?? throw new InvalidDataException(
                         "Wavy water did not publish a BG2 HDMA scroll table.")
-                : SnesGameplayFrameRenderer.BuildLavaAcidBg2VerticalScrolls(
+                : GameplayEffectCapture.BuildLavaAcidBackgroundVerticalScrolls(
                     snapshot,
-                    bg2VerticalScroll: 0x0200) ?? throw new InvalidDataException(
-                        $"{type} did not publish its BG2 HDMA scroll table.");
-            AssertEqual(SnesGameplayFrameRenderer.Height - SnesGameplayFrameRenderer.HudHeight,
-                bg2Scroll.Length,
+                    backgroundVerticalScroll: 0x0200) ?? throw new InvalidDataException(
+                        $"{type} did not publish its BG2 HDMA scroll table."));
+            AssertEqual(ScreenGeometry.ScreenHeightPixels - ScreenGeometry.GameplayHudHeightPixels,
+                backgroundScroll.Length,
                 $"{type} BG2 wave table covers gameplay scanlines");
             if (type == RoomFxType.Water)
             {
                 AssertEqual((ushort)0x0200,
-                    bg2Scroll[90 - SnesGameplayFrameRenderer.HudHeight],
+                    backgroundScroll[90 - ScreenGeometry.GameplayHudHeightPixels],
                     "water leaves BG2 undistorted above the surface");
                 AssertTrue(
-                    bg2Scroll.Skip(101 - SnesGameplayFrameRenderer.HudHeight).Distinct().Count() > 1,
+                    backgroundScroll.Skip(101 - ScreenGeometry.GameplayHudHeightPixels).Distinct().Count() > 1,
                     "water distorts BG2 below the surface");
             }
             else
             {
-                AssertEqual(3, bg2Scroll.Distinct().Count(),
+                AssertEqual(3, backgroundScroll.Distinct().Count(),
                     $"{type} uses the native three-value heat waveform");
                 for (int frameNumber = 0;
-                     frameNumber < RoomFxRomData.LavaAcid.VerticalWavePhaseDuration - 1;
+                     frameNumber < LavaAcidWaveDefinitions.VerticalWavePhaseDuration - 1;
                      frameNumber++)
                 {
-                    state.Step(BgArtworkFixtures.For(vram), new RoomLayer3FxFrame { Camera = new Position16<RoomPixels>(0x0100, 0), TimeIsFrozen = false, MainGameLoopCarry = true });
-                    AssertEqual(0, (state.CaptureForDisplay() ?? throw new InvalidOperationException("Verification requires state.CaptureForDisplay().")).LavaAcidBg2WavePhase,
+                    state.Step(new ArtworkFrameSelections(), new RoomFxOverlayFrame { Camera = new Position16<RoomPixels>(0x0100, 0), TimeIsFrozen = false });
+                    AssertEqual(0, (state.CaptureForDisplay() ?? throw new InvalidOperationException("Verification requires state.CaptureForDisplay().")).LavaAcidBackgroundWavePhase,
                         $"{type} heat wave retains phase before frame four");
                 }
-                state.Step(BgArtworkFixtures.For(vram), new RoomLayer3FxFrame { Camera = new Position16<RoomPixels>(0x0100, 0), TimeIsFrozen = false, MainGameLoopCarry = true });
-                AssertEqual(15, (state.CaptureForDisplay() ?? throw new InvalidOperationException("Verification requires state.CaptureForDisplay().")).LavaAcidBg2WavePhase,
-                    $"{type} heat wave rotates backward on frame four");
+                state.Step(new ArtworkFrameSelections(), new RoomFxOverlayFrame { Camera = new Position16<RoomPixels>(0x0100, 0), TimeIsFrozen = false });
+                AssertEqual(1, (state.CaptureForDisplay() ?? throw new InvalidOperationException("Verification requires state.CaptureForDisplay().")).LavaAcidBackgroundWavePhase,
+                    $"{type} heat wave moves on to its next phase on frame four");
             }
         }
-        else
+        byte wrongBlend = type switch
         {
-            Rgba32 firstEffectPixel = frame[
-                SnesGameplayFrameRenderer.HudHeight * SnesGameplayFrameRenderer.Width];
-            AssertTrue(firstEffectPixel.B != 0 && firstEffectPixel.R == 0,
-                $"{type} samples the $5C00 effect page instead of the $5800 HUD page");
-
-            var wrappedFrame = new Rgba32[frame.Length];
-            SnesGameplayFrameRendererConstants.ApplyRoomLayer3FxColorMath(
-                wrappedFrame,
-                vram,
-                cgram,
-                snapshot with { Scroll = snapshot.Scroll.WithY(0x0100) });
-            Rgba32 wrappedEffectPixel = wrappedFrame[
-                SnesGameplayFrameRenderer.HudHeight * SnesGameplayFrameRenderer.Width];
-            AssertTrue(wrappedEffectPixel.B != 0 && wrappedEffectPixel.R == 0,
-                $"{type} wraps vertical scroll within its 32-row $5C00 page");
-        }
-        LayerBlendingConfiguration wrongBlend = type switch
-        {
-            RoomFxType.Lava or RoomFxType.Acid => LayerBlendingConfiguration.NormalGameplay,
-            RoomFxType.Water => LayerBlendingConfiguration.NormalGameplay,
-            RoomFxType.Rain => LayerBlendingConfiguration.FogAdditive,
+            RoomFxType.Lava or RoomFxType.Acid => RoomFxRecordCodec.NormalBlendByte,
+            RoomFxType.Water => RoomFxRecordCodec.NormalBlendByte,
+            RoomFxType.Rain => RoomFxRecordCodec.FogBlendByte,
             RoomFxType.None or
                 RoomFxType.Spores or
                 RoomFxType.Fog or
                 RoomFxType.ScrollingSky or
-                RoomFxType.UnusedScrollingSky or
                 RoomFxType.Fireflea or
                 RoomFxType.TourianEntranceStatue or
                 RoomFxType.CeresRidley or
                 RoomFxType.CeresElevator or
-                RoomFxType.CeresHaze => LayerBlendingConfiguration.Rain,
-            _ => LayerBlendingConfiguration.Rain,
+                RoomFxType.CeresHaze => RoomFxRecordCodec.RainBlendByte,
+            _ => RoomFxRecordCodec.RainBlendByte,
         };
         AssertThrows<InvalidDataException>(
-            () => SnesGameplayFrameRendererConstants.ApplyRoomLayer3FxColorMath(
-                frame,
-                vram,
-                cgram,
-                snapshot with { LayerBlendConfiguration = wrongBlend }),
-            $"{type} rejects another FX type's layer-blending route");
+            () => RoomFxRecordCodec.EffectBlend(type, wrongBlend, "synthetic record"),
+            $"{type} rejects another FX type's blend at import");
     }
 
     /// <summary>Decodes a literal synthetic sixteen-byte record independently of the compiled catalog before production FX initialization.</summary>
-    internal static RoomLayer3FxState LoadSyntheticRoomFx(RoomFxSession session, TestAddressSpace bus,
-        SnesCgram cgram, ushort pointer) =>
-        RoomLayer3FxState.ForDefinition(session, cgram, ReadSyntheticRoomFxRecord(bus, pointer), randomNumber: 0);
+    internal static RoomFxOverlayState LoadSyntheticRoomFx(TestAddressSpace bus,
+        ushort pointer) =>
+        RoomFxOverlayState.ForDefinition(ReadSyntheticRoomFxRecord(bus, pointer), randomNumber: 0);
 
     /// <summary>Reads all sixteen bank-$83 record bytes in native word/byte order for the independent fixture oracle.</summary>
-    [CpuBusBoundary("exact bus test: decodes the synthetic sixteen-byte bank-$83 room FX record")]
-    private static RoomFxRecordDefinition ReadSyntheticRoomFxRecord(TestAddressSpace bus, ushort pointer)
+    private static RoomEffectDefinition ReadSyntheticRoomFxRecord(TestAddressSpace bus, ushort pointer)
     {
         int address = 0x830000 | pointer;
         byte Byte(int offset) => bus.ReadByte(address + offset);
-        ushort Word(int offset) => SnesLittleEndian.Word(Byte(offset), Byte(offset + 1));
-        ushort door = Word(0);
-        return new RoomFxRecordDefinition(
-            door is 0 or ushort.MaxValue ? null : DoorDefinitions.Get(door), door == ushort.MaxValue, Word(2), Word(4), Word(6), Byte(8), Byte(9), Byte(10), Byte(11),
-            Byte(12), Byte(13), Byte(14), Byte(15));
+        ushort Word(int offset) => LittleEndianBytes.Word(Byte(offset), Byte(offset + 1));
+        // A terminator ends a header's list and is no record (#1546).
+        if (Word(0) == ushort.MaxValue)
+            throw new InvalidOperationException($"Synthetic record ${pointer:X4} is a terminator, which holds no record.");
+        byte[] native = [.. Enumerable.Range(0, RoomFxToolingRomData.Record.ByteCount).Select(Byte)];
+        // The record codec decodes the fixture's bytes as the catalog generator decodes the cartridge's (#1415). The fixtures
+        // seed no effect bits and belong to no room, so the area their bits would select from is never consulted (#1526).
+        if (native[RoomFxRomDataRecordTooling.PaletteFxBitsetOffset] != 0 || native[RoomFxRomDataRecordTooling.AnimatedTileBitsetOffset] != 0)
+            throw new InvalidOperationException($"Synthetic record ${pointer:X4} seeds effect bits, which select from no room's area.");
+        return RoomFxRecordCodec.Decode(AreaId.Crateria, native, $"synthetic record ${pointer:X4}");
     }
 
     /// <summary>Writes one byte field of the synthetic bank-$83 room FX record at <paramref name="record"/>.</summary>
-    [CpuBusBoundary("exact bus test: synthetic cartridge fixture for one bank-$83 room FX record byte field")]
     private static void SeedSyntheticRoomFxByte(TestAddressSpace bus, ushort record, int fieldOffset, byte value) =>
         WriteTestByte(bus, RoomFxRomDataBanksTooling.RoomDefinitions | unchecked((ushort)(record + fieldOffset)), value);
 
     /// <summary>Writes one little-endian word field of the synthetic bank-$83 room FX record at <paramref name="record"/>.</summary>
-    [CpuBusBoundary("exact bus test: synthetic cartridge fixture for one bank-$83 room FX record word field")]
     private static void SeedSyntheticRoomFxWord(TestAddressSpace bus, ushort record, int fieldOffset, ushort value) =>
         WriteTestWord(bus, RoomFxRomDataBanksTooling.RoomDefinitions | unchecked((ushort)(record + fieldOffset)), value);
 

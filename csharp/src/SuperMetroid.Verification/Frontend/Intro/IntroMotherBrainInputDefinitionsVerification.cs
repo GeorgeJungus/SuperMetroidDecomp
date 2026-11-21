@@ -1,9 +1,8 @@
-using SuperMetroid.Core.Hardware;
 using SuperMetroid.Core.Input;
+using SuperMetroid.AssetExtraction.Frontend.Intro.Artwork;
 using static SuperMetroid.Verification.Frontend.Intro.IntroCinematicArtworkVerification;
 using static SuperMetroid.Verification.Harness.RetailGameFixtureVerification;
 using SuperMetroid.Core.Frontend.Intro;
-using SuperMetroid.Core.Frontend.Intro.Artwork;
 using SuperMetroid.AssetExtraction.Cartridge;
 using SuperMetroid.Verification.Input;
 
@@ -13,21 +12,21 @@ namespace SuperMetroid.Verification.Frontend.Intro;
 internal static class IntroMotherBrainInputDefinitionsVerification
 {
     /// <summary>Compares every demo input edge, timer and list position with the native interpreter, then the live intro owner's first record.</summary>
-    internal static void VerifyIntroMotherBrainDemoInput(SuperMetroidAddressSpace bus,
-        IntroCinematicArtworkCatalog stock)
+    internal static void VerifyIntroMotherBrainDemoInput(CartridgeImportAddressSpace bus,
+        ImportIntroCinematicArtwork stock)
     {
-        ushort ReferenceWord(ushort pointer) => CartridgeImportSource.Require(bus).ReadCartridgeWord(DemoInputRomData.BankBase | pointer);
+        ushort ReferenceWord(ushort pointer) => bus.ReadCartridgeWord(DemoInputRomData.BankBase | pointer);
         var compiled = new DemoInputState();
         var reference = new NativeDemoInputReference(ReferenceWord);
         compiled.Clear();
         compiled.Enable();
         reference.Enable();
-        compiled.Load(IntroDemoInputObjectDefinitions.IntroMotherBrainFlashback);
+        compiled.Load(DemoInputRecordingId.IntroMotherBrainFlashback);
         reference.Load(DemoInputListWords.IntroMotherBrainFlashbackObject, initializationParameter: 0);
         int endFrame = -1;
         for (int frame = 0; frame < 1024; frame++)
         {
-            compiled.Step(DemoInputState.RunReturnOnlyPreInstruction, cue =>
+            compiled.Step(cue =>
             {
                 AssertEqual(DemoInputCue.EndIntroMotherBrainFlashback, cue, $"intro Mother Brain demo routine frame {frame}");
                 compiled.Disable();
@@ -37,7 +36,7 @@ internal static class IntroMotherBrainInputDefinitionsVerification
                 AssertEqual(DemoInputListWords.EndIntroMotherBrainFlashbackRoutine, routine, $"intro Mother Brain native routine frame {frame}");
                 state.Disable();
             });
-            AssertEqual(reference.Snapshot(), NativeDemoInputReference.Of(compiled), $"intro Mother Brain demo object frame {frame}");
+            AssertEqual(reference.Snapshot(), NativeDemoInputReference.Of(compiled, DemoInputNativeListAddresses.ReturnOnlyAddress), $"intro Mother Brain demo object frame {frame}");
             if (!compiled.IsActive)
             {
                 endFrame = frame;
@@ -58,7 +57,7 @@ internal static class IntroMotherBrainInputDefinitionsVerification
         nativeFirst.Enable();
         nativeFirst.Load(DemoInputListWords.IntroMotherBrainFlashbackObject, initializationParameter: 0);
         nativeFirst.Step(NativeDemoInputReference.ReturnOnly, NativeDemoInputReference.NoRoutines);
-        AssertEqual(nativeFirst.Snapshot(), NativeDemoInputReference.Of(live), "production flashback plays the native first record");
+        AssertEqual(nativeFirst.Snapshot(), NativeDemoInputReference.Of(live, DemoInputNativeListAddresses.ReturnOnlyAddress), "production flashback plays the native first record");
         AssertEqual(0, guarded.ForbiddenReadAttempts, "production flashback reads no guarded intro source");
     }
 }

@@ -1,330 +1,139 @@
-using SuperMetroid.Core;
+using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Frontend.Artwork;
+using SuperMetroid.TestSupport.RepositoryInstallation.Verification;
 using System.Text.Json;
 using SuperMetroid.Core.Assets;
 using SuperMetroid.Core.Hardware;
+using SuperMetroid.AssetExtraction.Cartridge;
 using static SuperMetroid.Verification.Harness.SuiteTimingVerification;
 using SuperMetroid.Core.Bosses.MotherBrain;
-using SuperMetroid.Core.Enemies;
+using SuperMetroid.Core.Enemies.BossBodies;
 using SuperMetroid.Core.Bosses.MotherBrain.Artwork;
-using SuperMetroid.Core.Frontend.Map.Artwork;
-using SuperMetroid.Core.Rendering;
-using SuperMetroid.Core.Runtime;
 using SuperMetroid.Core.World;
+using SuperMetroid.AssetExtraction.Artwork;
+using SuperMetroid.AssetExtraction.Bosses;
+using SuperMetroid.AssetExtraction.Bosses.MotherBrain;
+using SuperMetroid.AssetExtraction.Video;
+using SuperMetroid.AssetExtraction.Bosses.MotherBrain.Artwork;
+using SuperMetroid.AssetExtraction;
+using SuperMetroid.Verification.Harness;
+
 namespace SuperMetroid.Verification.Bosses.MotherBrain;
 
-/// <summary>Installed and edited Mother Brain room-color checks across entry, flash, phase two, and recovery-light CGRAM writes.</summary>
+/// <summary>
+/// Mother Brain's room colours (#1512): her encounter's production paths lay the room entry's, flash's, steady grey's,
+/// phase two's and the recovering lights' shades, and the import pre-colours each from the installed colours, which
+/// match the cartridge's; the colour codec rejects malformed documents.
+/// </summary>
 internal static class MotherBrainRoomColorsVerification
 {
-    /// <summary>Compares installed colors with extracted retail rows through production enemy paths, then checks isolated edits, legacy migration, and malformed overrides.</summary>
+    /// <summary>Checks the shades the production paths lay, the import's colours of them against the extracted cartridge rows, and malformed documents.</summary>
     internal static void VerifyMotherBrainRoomColors(ISnesAddressSpace rom, string stock,
-        string overrides, AreaMapPresentationCatalog original,
-        GameplayBasePaletteCatalog initialPalettes)
+        InstalledScreenContent original)
     {
-        var nativeCgram = new SnesCgram();
-        var installedCgram = new SnesCgram();
-        MotherBrainRoomColorPresentation extracted = MotherBrainRoomColorPresentation.Load(
+        ArgumentNullException.ThrowIfNull(original);
+        MotherBrainRoomColorPresentation extracted = MotherBrainRoomColorFile.Read(
             new MemoryStream(SuperMetroid.AssetExtraction.Bosses.MotherBrain.MotherBrainRoomColorExtractor.Extract(rom),
                 writable: false));
-        Seed(nativeCgram);
-        Seed(installedCgram);
-        // Independently import the cartridge colors for the comparison path;
-        // the gameplay palette runner has no runtime ROM fallback.
-        var native = CreateEnemy(nativeCgram, extracted);
-        var installed = CreateEnemy(installedCgram,
-            original.MotherBrainRoomColors);
-        native.MotherBrainBehavior.Body.LoadMotherBrainRoomEntryColors();
-        installed.MotherBrainBehavior.Body.LoadMotherBrainRoomEntryColors();
-        AssertTrue(new CgramPalettes(nativeCgram).ImageEquals(new CgramPalettes(installedCgram)),
-            "installed Mother Brain room-entry glass and tube palettes match full native CGRAM");
-        Suite(nameof(VerifyMotherBrainRecoveryLights), () => VerifyMotherBrainRecoveryLights(original.MotherBrainRoomColors, extracted));
-        var nativeState = new MotherBrainEnemyState(native.SlotTable.Slots[0])
-        {
-            RoomFlashFrame = 0,
-        };
-        var installedState = new MotherBrainEnemyState(installed.SlotTable.Slots[0])
-        {
-            RoomFlashFrame = 0,
-        };
+        // The installed colours' shades are the cartridge's.
+        AssertSameShades(MotherBrainSheetShades.RoomSprites(extracted), MotherBrainSheetShades.RoomSprites(InstalledFixtures.ImportOf(original).MotherBrainRoomColors),
+            "installed Mother Brain room-entry and phase-two sprite colours match the cartridge's");
+        AssertSameShades(MotherBrainSheetShades.RoomBackground(extracted), MotherBrainSheetShades.RoomBackground(InstalledFixtures.ImportOf(original).MotherBrainRoomColors),
+            "installed Mother Brain flash, grey and recovery-light colours match the cartridge's");
+
+        RoomEnemySystem enemies = CreateEnemy();
+        MotherBrainEnemyState state = StagedState(enemies);
+        enemies.MotherBrainEncounter.BeginAsSetUp(state);
+        state.RoomFlash = MotherBrainRoomFlashAnimations.Starting();
         for (int frame = 0; frame < 48; frame++)
         {
-            native.MotherBrainBehavior.RunMotherBrainRoomPalette(nativeState);
-            installed.MotherBrainBehavior.RunMotherBrainRoomPalette(installedState);
-            AssertTrue(new CgramPalettes(nativeCgram).ImageEquals(new CgramPalettes(installedCgram)),
-                $"installed Mother Brain room flash matches full native CGRAM on frame {frame}");
-            AssertEqual(nativeState.RoomFlashFrame,
-                installedState.RoomFlashFrame,
-                "room-flash presentation leaves the flash frame unchanged");
-            AssertEqual(nativeState.RoomFlashTimer,
-                installedState.RoomFlashTimer,
-                "room-flash presentation leaves the flash timer unchanged");
+            MotherBrainBehavior.RunMotherBrainRoomFlash(state);
+            // The flash shows its first image on its first update alone, then each image for two updates, looping (#2404).
+            MotherBrainRoomFlashImage shown = MotherBrainRoomFlashImage.All[(frame + 1) / 2 % MotherBrainRoomFlashDefinitions.FlashFrameCount];
+            AssertEqual(MotherBrainShades.Flash(shown), state.Colours.RoomShading.Shades[^1],
+                $"Mother Brain's room flash shows its image {shown.Step} on update {frame}");
         }
-        native.MotherBrainBehavior.FakeDeath.StopMotherBrainRoomPalette(nativeState);
-        installed.MotherBrainBehavior.FakeDeath.StopMotherBrainRoomPalette(installedState);
-        AssertTrue(new CgramPalettes(nativeCgram).ImageEquals(new CgramPalettes(installedCgram)),
-            "installed final grey room colors match all native CGRAM words");
-        AssertEqual(nativeState.RoomFlashFrame,
-            installedState.RoomFlashFrame,
-            "final room palette preserves the flash stop state");
+        MotherBrainFakeDeath.StopMotherBrainRoomFlash(state);
+        AssertEqual(MotherBrainShades.FinalRoom, state.Colours.RoomShading.Shades[^1], "stopping the flash shows the steady grey room");
+        AssertTrue(state.RoomFlash is null, "stopping the flash stops it playing");
+        MotherBrainAscent.SetupMotherBrainPhaseTwoGraphics(state);
+        AssertEqual(MotherBrainShades.PhaseTwo, state.Colours.OwnShading.Shades[^1], "the ascent loads the phase-two attack and rear-leg colours");
+        Suite(nameof(VerifyMotherBrainRecoveryLights), () => VerifyMotherBrainRecoveryLights(state));
 
-        Seed(nativeCgram);
-        Seed(installedCgram);
-        native.MotherBrainBehavior.Ascent.SetupMotherBrainPhaseTwoGraphics(nativeState);
-        installed.MotherBrainBehavior.Ascent.SetupMotherBrainPhaseTwoGraphics(installedState);
-        AssertTrue(new CgramPalettes(nativeCgram).ImageEquals(new CgramPalettes(installedCgram)),
-            "installed phase-two attack/rear-leg colors match full native CGRAM");
-        AssertEqual(nativeState.Function, installedState.Function,
-            "phase-two colors do not alter the next body function");
-        AssertEqual(nativeState.EnableUnpauseHook, installedState.EnableUnpauseHook,
-            "phase-two colors do not alter the unpause hook");
-
-        string replacement = Path.Combine(overrides, MotherBrainRoomColorFormat.FileName);
         MotherBrainRoomColorDocument document =
             JsonSerializer.Deserialize<MotherBrainRoomColorDocument>(
                 File.ReadAllBytes(Path.Combine(stock, MotherBrainRoomColorFormat.FileName)),
                 ArtworkJson.Options)
             ?? throw new InvalidDataException("Extracted Mother Brain room colors are null.");
-        document.Flash[0][0] = Change(document.Flash[0][0]);
-        document.FinalRoom[MotherBrainRoomColorRomData.SliceColors] =
-            Change(document.FinalRoom[MotherBrainRoomColorRomData.SliceColors]);
-        document.PhaseTwoAttack[0] = Change(document.PhaseTwoAttack[0]);
-        document.PhaseTwoRearLeg[0] = Change(document.PhaseTwoRearLeg[0]);
-        (document.InitialGlassShard ?? throw new InvalidOperationException("Verification requires document.InitialGlassShard."))[0] = Change(document.InitialGlassShard[0]);
-        (document.InitialTubeProjectile ?? throw new InvalidOperationException("Verification requires document.InitialTubeProjectile."))[0] = Change(document.InitialTubeProjectile[0]);
-        (document.RecoveryLights ?? throw new InvalidOperationException("Verification requires document.RecoveryLights."))[0][0] = Change(document.RecoveryLights[0][0]);
-        document.RecoveryLights[0][MotherBrainRoomColorRomData.RecoveryLightsColorsPerDestination] =
-            Change(document.RecoveryLights[0][MotherBrainRoomColorRomData.RecoveryLightsColorsPerDestination]);
-        using (var file = File.Create(replacement))
-            MotherBrainRoomColorPresentation.Write(file, document);
-        AreaMapPresentationCatalog edited = AreaMapPresentationCatalog.Load(stock, overrides);
-        AssertTrue(edited.ContentIdentity != original.ContentIdentity,
-            "Mother Brain room-color override changes selected-content identity");
-        var runtime = SuperMetroid.Core.Runtime.SuperMetroidRuntime.Create(new SuperMetroid.Core.Gameplay.HostGameplayOverrides(), initialPaletteArt: initialPalettes);
-        runtime.Artwork.MapPresentation = edited;
-        AssertTrue(ReferenceEquals(runtime.BossArtwork.MotherBrainRoomColors,
-            edited.MotherBrainRoomColors),
-            "installed Mother Brain room colors reach the production enemy binding");
-        AssertEdited(nameof(MotherBrainBehavior.RunMotherBrainRoomPalette), behavior => behavior.RunMotherBrainRoomPalette, original, edited,
-            MotherBrainRoomColorRomData.FirstColor, 1, flash: true);
-        AssertEdited(nameof(MotherBrainFakeDeath.StopMotherBrainRoomPalette), behavior => behavior.FakeDeath.StopMotherBrainRoomPalette, original, edited,
-            MotherBrainRoomColorRomData.SecondColor, 2);
-        AssertEdited(nameof(MotherBrainAscent.SetupMotherBrainPhaseTwoGraphics), behavior => behavior.Ascent.SetupMotherBrainPhaseTwoGraphics, original, edited,
-            MotherBrainRoomColorRomData.PhaseTwoAttackColor, 2);
-        AssertRoomEntryEdited(original, edited);
-        AssertRecoveryLightsEdited(original, edited);
-
-        AssertThrows<InvalidDataException>(() => MotherBrainRoomColorPresentation.Load(
+        AssertThrows<InvalidDataException>(() => MotherBrainRoomColorFile.Read(
             new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(document with
             {
                 Flash = document.Flash.Take(13).ToArray(),
             }, ArtworkJson.Options))), "reject truncated Mother Brain room-flash list");
-        AssertThrows<InvalidDataException>(() => MotherBrainRoomColorPresentation.Load(
+        AssertThrows<InvalidDataException>(() => MotherBrainRoomColorFile.Read(
             new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(document with
             {
                 PhaseTwoAttack = document.PhaseTwoAttack.Take(14).ToArray(),
             }, ArtworkJson.Options))), "reject truncated phase-two attack colors");
-        AssertThrows<InvalidDataException>(() => MotherBrainRoomColorPresentation.Load(
+        AssertThrows<InvalidDataException>(() => MotherBrainRoomColorFile.Read(
             new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(document with
             {
-                InitialGlassShard = document.InitialGlassShard.Take(14).ToArray(),
+                InitialGlassShard = (document.InitialGlassShard ?? throw new InvalidOperationException("Verification requires document.InitialGlassShard.")).Take(14).ToArray(),
             }, ArtworkJson.Options))), "reject truncated room-entry glass colors");
-        AssertThrows<InvalidDataException>(() => MotherBrainRoomColorPresentation.Load(
+        AssertThrows<InvalidDataException>(() => MotherBrainRoomColorFile.Read(
             new MemoryStream(JsonSerializer.SerializeToUtf8Bytes(document with
             {
-                RecoveryLights = document.RecoveryLights.Take(6).ToArray(),
+                RecoveryLights = (document.RecoveryLights ?? throw new InvalidOperationException("Verification requires document.RecoveryLights.")).Take(6).ToArray(),
             }, ArtworkJson.Options))), "reject truncated room-light recovery sequence");
-        byte[] previousVersion = JsonSerializer.SerializeToUtf8Bytes(document with
-        {
-            Version = MotherBrainRoomColorFormatConstants.PreRecoveryLightsVersion,
-            RecoveryLights = null,
-        }, ArtworkJson.Options);
-        File.WriteAllBytes(replacement, previousVersion);
-        AreaMapPresentationCatalog migratedV2 = AreaMapPresentationCatalog.Load(stock, overrides);
-        var migratedRecovery = new SnesCgram();
-        var originalRecovery = new SnesCgram();
-        migratedV2.MotherBrainRoomColors.ApplyRecoveryLights(migratedRecovery, 0);
-        original.MotherBrainRoomColors.ApplyRecoveryLights(originalRecovery, 0);
-        AssertTrue(new CgramPalettes(migratedRecovery).ImageEquals(new CgramPalettes(originalRecovery)),
-            "version-two override inherits new recovery-light colors from stock");
-        var migratedV2Entry = new SnesCgram();
-        var originalV2Entry = new SnesCgram();
-        migratedV2.MotherBrainRoomColors.ApplyRoomEntry(migratedV2Entry);
-        original.MotherBrainRoomColors.ApplyRoomEntry(originalV2Entry);
-        AssertTrue(!new CgramPalettes(migratedV2Entry).ImageEquals(new CgramPalettes(originalV2Entry)),
-            "version-two override keeps its edited room-entry colors");
-        byte[] legacy = JsonSerializer.SerializeToUtf8Bytes(document with
-        {
-            Version = MotherBrainRoomColorFormatConstants.PreRoomEntryVersion,
-            InitialGlassShard = null,
-            InitialTubeProjectile = null,
-            RecoveryLights = null,
-        }, ArtworkJson.Options);
-        File.WriteAllBytes(replacement, legacy);
-        AreaMapPresentationCatalog migrated = AreaMapPresentationCatalog.Load(stock, overrides);
-        var migratedFlash = new SnesCgram();
-        var originalFlash = new SnesCgram();
-        migrated.MotherBrainRoomColors.ApplyFlash(migratedFlash, 0);
-        original.MotherBrainRoomColors.ApplyFlash(originalFlash, 0);
-        AssertTrue(!new CgramPalettes(migratedFlash).ImageEquals(new CgramPalettes(originalFlash)),
-            "version-one room-color override retains its existing flash edit");
-        var migratedEntry = new SnesCgram();
-        var originalEntry = new SnesCgram();
-        migrated.MotherBrainRoomColors.ApplyRoomEntry(migratedEntry);
-        original.MotherBrainRoomColors.ApplyRoomEntry(originalEntry);
-        AssertTrue(new CgramPalettes(migratedEntry).ImageEquals(new CgramPalettes(originalEntry)),
-            "version-one room-color override inherits only the new room-entry colors from verified stock");
-        File.WriteAllText(replacement, "{ broken JSON");
-        AssertThrows<InvalidDataException>(() => AreaMapPresentationCatalog.Load(stock, overrides),
-            "corrupt Mother Brain room override fails loudly");
-        AssertEqual("{ broken JSON", File.ReadAllText(replacement),
-            "corrupt Mother Brain override remains available for repair");
-        File.Delete(replacement);
-        AssertEqual(original.ContentIdentity, AreaMapPresentationCatalog.Load(stock, overrides)
-            .ContentIdentity, "removing Mother Brain room override restores stock identity");
-        Console.WriteLine("Mother Brain room colors: entry, 14 flash frames, final grey, phase-two and seven recovery-light palettes match native CGRAM; ROM-free production paths, isolated edits, legacy overrides and strict validation pass.");
-
-        // Change one red RGB5 channel while keeping it within the legal zero-to-31 range.
-        static PaletteRgb5 Change(PaletteRgb5 color) => color with
-        {
-            Red = color.Red == 31 ? 30 : color.Red + 1,
-        };
+        Console.WriteLine("Mother Brain room colors: entry, 14 flash frames, final grey, phase-two and seven recovery-light shades match the cartridge's colours and the production paths that lay them; strict validation passes.");
     }
 
-    /// <summary>Compares all seven two-slice recovery transfers with retail CGRAM and rejects a nonnative source before copying colors.</summary>
-    private static void VerifyMotherBrainRecoveryLights(MotherBrainRoomColorPresentation installed,
-        MotherBrainRoomColorPresentation extracted)
+    /// <summary>Checks the seven recovery-light images the Baby's cutscene lays, and that another fade's image is refused.</summary>
+    private static void VerifyMotherBrainRecoveryLights(MotherBrainEnemyState state)
     {
-        var nativeCgram = new SnesCgram();
-        var installedCgram = new SnesCgram();
-        Seed(nativeCgram);
-        Seed(installedCgram);
-        var native = CreateEnemy(nativeCgram, extracted);
-        var runtime = CreateEnemy(installedCgram, installed);
-        for (ushort frame = 0; frame < MotherBrainRoomColorRomData.RecoveryLightsFrames; frame++)
+        foreach (MotherBrainFadeImage lights in MotherBrainFadeDefinitions.RecoveryLights.Images)
         {
-            var request = RecoveryRequest(frame);
-            native.BabyMetroidCutsceneBehavior.LoadMotherBrainRecoveryLights(request);
-            runtime.BabyMetroidCutsceneBehavior.LoadMotherBrainRecoveryLights(request);
-            AssertTrue(new CgramPalettes(nativeCgram).ImageEquals(new CgramPalettes(installedCgram)),
-                $"installed Mother Brain recovery-light frame {frame} matches full native CGRAM");
+            state.Colours.ShowLightsRecovering(lights);
+            AssertEqual(MotherBrainShades.Fade(lights), state.Colours.RoomShading.Shades[^1],
+                $"Mother Brain recovery-light image {lights.Step} is laid over her room");
         }
-        var invalid = RecoveryRequest(0) with { SourceAddress = 0 };
-        try
-        {
-            runtime.BabyMetroidCutsceneBehavior.LoadMotherBrainRecoveryLights(invalid);
-            throw new InvalidOperationException("Malformed Mother Brain recovery-light source was accepted.");
-        }
-        catch (InvalidDataException)
-        {
-            // Reject malformed requests before touching installed colors or the bus.
-        }
+        AssertThrows<ArgumentException>(
+            () => state.Colours.ShowLightsRecovering(MotherBrainFadeDefinitions.BabyFade.Images[0]),
+            "an image of another fade is refused as the room lights' recovery");
     }
 
-    /// <summary>Checks edits in both recovery-light slices reach exactly two live CGRAM words.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
-    private static void AssertRecoveryLightsEdited(AreaMapPresentationCatalog original,
-        AreaMapPresentationCatalog edited)
+    /// <summary>Asserts that two lists of the import's shades hold the same shades with the same colours.</summary>
+    private static void AssertSameShades(IReadOnlyList<SheetShade> expected, IReadOnlyList<SheetShade> actual, string label)
     {
-        var stockCgram = new SnesCgram();
-        var editedCgram = new SnesCgram();
-        var stock = CreateEnemy(stockCgram,
-            original.MotherBrainRoomColors);
-        var replacement = CreateEnemy(editedCgram,
-            edited.MotherBrainRoomColors);
-        var request = RecoveryRequest(0);
-        stock.BabyMetroidCutsceneBehavior.LoadMotherBrainRecoveryLights(request);
-        replacement.BabyMetroidCutsceneBehavior.LoadMotherBrainRecoveryLights(request);
-        AssertTrue(stockCgram.Colors[MotherBrainRoomColorRomData.RecoveryLightsFirstColor] !=
-            editedCgram.Colors[MotherBrainRoomColorRomData.RecoveryLightsFirstColor],
-            "first recovery-light slice edit reaches live CGRAM");
-        AssertTrue(stockCgram.Colors[MotherBrainRoomColorRomData.RecoveryLightsSecondColor] !=
-            editedCgram.Colors[MotherBrainRoomColorRomData.RecoveryLightsSecondColor],
-            "second recovery-light slice edit reaches live CGRAM");
-        AssertEqual(2, stockCgram.Colors.CountDifferences(editedCgram.Colors),
-            "recovery-light edits change only two selected CGRAM words");
+        AssertEqual(expected.Count, actual.Count, $"{label}: shade count");
+        foreach (SheetShade shade in expected)
+            AssertEqual(0, Differences(expected, actual, shade.Shade), $"{label}: {shade.Shade.Key} step {shade.Shade.Step}");
     }
 
-    /// <summary>Constructs the native source, two destinations, and slice width for one recovery-light frame.</summary>
-    private static MotherBrainBackgroundPaletteTransferRequest RecoveryRequest(ushort frame) =>
-        new(frame, (uint)MotherBrainRoomColorRomData.RecoveryLightsSource(frame),
-            MotherBrainRoomColorRomData.RecoveryLightsFirstColor * sizeof(ushort),
-            MotherBrainRoomColorRomData.RecoveryLightsSecondColor * sizeof(ushort),
-            MotherBrainRoomColorRomData.RecoveryLightsColorsPerDestination);
-
-    /// <summary>Checks room-entry glass and tube edits change exactly their two selected CGRAM words.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
-    private static void AssertRoomEntryEdited(AreaMapPresentationCatalog original,
-        AreaMapPresentationCatalog edited)
+    /// <summary>The number of inks whose colour differs between <paramref name="shade"/> among <paramref name="first"/> and among <paramref name="second"/>.</summary>
+    private static int Differences(IReadOnlyList<SheetShade> first, IReadOnlyList<SheetShade> second, PictureShade shade)
     {
-        var stockCgram = new SnesCgram();
-        var editedCgram = new SnesCgram();
-        var stockEnemy = CreateEnemy(stockCgram,
-            original.MotherBrainRoomColors);
-        var editedEnemy = CreateEnemy(editedCgram,
-            edited.MotherBrainRoomColors);
-        stockEnemy.MotherBrainBehavior.Body.LoadMotherBrainRoomEntryColors();
-        editedEnemy.MotherBrainBehavior.Body.LoadMotherBrainRoomEntryColors();
-        AssertTrue(stockCgram.Colors[MotherBrainRoomColorRomData.InitialGlassShardColor] !=
-            editedCgram.Colors[MotherBrainRoomColorRomData.InitialGlassShardColor],
-            "room-entry glass edit reaches the production color copy");
-        AssertTrue(stockCgram.Colors[MotherBrainRoomColorRomData.InitialTubeProjectileColor] !=
-            editedCgram.Colors[MotherBrainRoomColorRomData.InitialTubeProjectileColor],
-            "room-entry tube edit reaches the production color copy");
-        AssertEqual(2, stockCgram.Colors.CountDifferences(editedCgram.Colors),
-            "room-entry edits change only the two selected CGRAM colors");
+        SheetShade a = first.Single(candidate => candidate.Shade == shade);
+        SheetShade b = second.Single(candidate => candidate.Shade == shade);
+        AssertTrue(a.Inks.SequenceEqual(b.Inks), $"shade {shade.Key} recolours the same inks");
+        return a.InkColours.Count(entry => b.InkColours[entry.Key] != entry.Value);
     }
 
-    /// <summary>Checks a selected flash/final/phase-two color edit reaches CGRAM without changing body phase or palette-program timing.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
-    private static void AssertEdited(string methodName, Func<MotherBrainBehavior, Action<MotherBrainEnemyState>> select,
-        AreaMapPresentationCatalog original,
-        AreaMapPresentationCatalog edited, int expectedFirstColor, int expectedDifferences,
-        bool flash = false)
+    /// <summary>
+    /// Mother Brain's state in <paramref name="enemies"/>' first slot, with the body her room's entry attaches, not shown
+    /// until her phase-two transition reveals it (#1515).
+    /// </summary>
+    private static MotherBrainEnemyState StagedState(RoomEnemySystem enemies)
     {
-        var stockCgram = new SnesCgram();
-        var editedCgram = new SnesCgram();
-        var stockEnemy = CreateEnemy(stockCgram,
-            original.MotherBrainRoomColors);
-        var editedEnemy = CreateEnemy(editedCgram,
-            edited.MotherBrainRoomColors);
-        var stockState = new MotherBrainEnemyState(stockEnemy.SlotTable.Slots[0]);
-        var editedState = new MotherBrainEnemyState(editedEnemy.SlotTable.Slots[0]);
-        if (flash)
-        {
-            stockState.RoomFlashFrame = 0;
-            editedState.RoomFlashFrame = 0;
-        }
-        select(stockEnemy.MotherBrainBehavior)(stockState);
-        select(editedEnemy.MotherBrainBehavior)(editedState);
-        AssertTrue(stockCgram.Colors[expectedFirstColor] !=
-            editedCgram.Colors[expectedFirstColor],
-            $"edited {methodName} color reaches live CGRAM");
-        AssertEqual(expectedDifferences, stockCgram.Colors.CountDifferences(editedCgram.Colors),
-            $"edited {methodName} changes only the selected CGRAM destinations");
-        AssertEqual(stockState.Function, editedState.Function,
-            $"edited {methodName} preserves body phase");
-        AssertEqual(stockState.RoomFlashFrame,
-            editedState.RoomFlashFrame,
-            $"edited {methodName} preserves palette-program cursor");
-        AssertEqual(stockState.RoomFlashTimer,
-            editedState.RoomFlashTimer,
-            $"edited {methodName} preserves palette-program timer");
+        enemies.Presentation.AttachBossBody(BossBodyPartsConstants.Hidden(BossBodyOwner.MotherBrain));
+        return new(enemies.Places.InUpdateOrder[0].BoundFor(EnemyDefinitionId.MotherBrainBody), enemies.Places.InUpdateOrder[1], new MotherBrainWalkCounter(), new MotherBrainBurstCycle(), new MotherBrainBrainAnimation(), RoomWarningFixtures.Zebes());
     }
 
-    /// <summary>Binds one installed room-color catalog and CGRAM destination to a fresh Mother Brain enemy system.</summary>
-    private static RoomEnemySystem CreateEnemy(SnesCgram cgram,
-        MotherBrainRoomColorPresentation? colors)
+    /// <summary>A fresh Mother Brain enemy system over the installed body sheets.</summary>
+    private static RoomEnemySystem CreateEnemy()
     {
-        var enemies = new RoomEnemySystem(new EnemySession(), definitions: CompiledRoomEnemyDefinitions.Instance) { BossArtworkBinding = { MotherBrainRoomColors = colors } };
-        enemies.Presentation.BindCgram(cgram);
-        enemies.Presentation.BindVram(BgArtworkFixtures.For(new SnesVram()));
+        var enemies = EnemySystemFixtures.New(EnemySessionFixtures.WithInstalledServices(), RoomEnemyCompatibilityFixtures.ForNewRoom(), definitions: CompiledRoomEnemyDefinitions.Instance);
+        enemies.Presentation.BindBackgrounds(BgArtworkFixtures.For(new SnesVram()));
         return enemies;
-    }
-
-    /// <summary>Seeds every CGRAM word with a distinct bounded color so unintended palette writes remain observable.</summary>
-    [PpuLayoutBoundary("exact hardware test: checks native CGRAM slots")]
-    private static void Seed(SnesCgram cgram)
-    {
-        for (int index = 0; index < SnesCgram.ColorCount; index++)
-            cgram.SetColor(index, Bgr555.FromWord((ushort)(index * 71 & 0x7fff)));
     }
 }

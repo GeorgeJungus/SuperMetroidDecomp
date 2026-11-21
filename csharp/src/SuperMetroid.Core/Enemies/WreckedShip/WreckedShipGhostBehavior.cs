@@ -1,142 +1,98 @@
-﻿using SuperMetroid.Core.Programs;
-using SuperMetroid.Core.Enemies.WreckedShip.Artwork;
+using SuperMetroid.Core.Assets;
+using SuperMetroid.Core.Rooms;
+using SuperMetroid.Core.Animation;
 using SuperMetroid.Core.Samus;
 
 namespace SuperMetroid.Core.Enemies.WreckedShip;
 
-/// <summary>The Wrecked Ship ghost species owner: its per-room state, AI routines and the interactions it registers.</summary>
-internal sealed class WreckedShipGhostBehavior : IEnemySpecies, IEnemyEntityFactory
+/// <summary>The Wrecked Ship ghost species owner: its per-room state, behaviour and the interactions it registers.</summary>
+[RoomLifetime]
+internal sealed class WreckedShipGhostBehavior : IEnemySpecies, IEnemySpawnFactory<EnemySpawnSettings>
 {
     /// <inheritdoc/>
     public IReadOnlyList<EnemyDefinitionId> Definitions { get; } = [EnemyDefinitionId.Coven];
 
     /// <inheritdoc/>
-    public IEnemyEntity Create(RoomEnemySlot slot, EnemyCommonParticipation common) => new WreckedShipGhostEntity(this, slot, common);
+    public EnemyOccupant Create(RoomEnemyOccupant occupant, EnemySpawnSettings settings, RoomEnemyPlace place, EnemyCommonParticipation common) => EnemyOccupant.Running(new WreckedShipGhostEntity(occupant, place, common));
 
-    /// <summary>Owns the live OBJ palette row whitened and restored during each apparition.</summary>
-    private readonly EnemyPresentation _presentation;
-
-    /// <summary>Binds the ghost's palette updates to the room's shared presentation buffer.</summary>
-    internal WreckedShipGhostBehavior(EnemyPresentation presentation)
+    /// <summary>Initializes the Wrecked Ship ghost.</summary>
+    /// <returns>The state the enemy holds from its setup.</returns>
+    internal static WreckedShipGhostEnemyState InitializeWreckedShipGhost(RoomEnemyPlace place)
     {
-        _presentation = presentation;
-    }
+        // The ghost starts animating, unseen and untouchable.
+        place.Processing = place.Processing.With(EnemyProcessing.Animates);
+        place.Contact = place.Contact.With(EnemyContact.IgnoresSamus);
+        place.Presence = place.Presence.With(EnemyPresence.Hidden);
+        place.AnimationClock.Restart();
 
-    /// <summary>$A8:9B17 combines the 120-frame appearance delay with an additional 160-frame startup wait.</summary>
-    private const ushort WreckedShipGhostInitialDelay = 280;
-    /// <summary>Frames the ghost remains visible after its appearance cycle enters bobbing.</summary>
-    private const ushort WreckedShipGhostVisibleDuration = 120;
-    /// <summary>Samus tracking must remain within the positional margin this long before spawning.</summary>
-    private const ushort WreckedShipGhostStablePositionDuration = 64;
-    /// <summary>Samus's facing must remain stable for this many tracking calls.</summary>
-    private const ushort WreckedShipGhostStableDirectionDuration = 16;
-    /// <summary>Initial whole-pixel vertical speed of the visible bobbing cycle.</summary>
-    private static readonly SnesSignedSixteenSixteen WreckedShipGhostInitialVerticalVelocity = SnesSignedSixteenSixteen.FromParts(1, 0);
-    /// <summary>Fractional vertical acceleration applied to the bobbing ghost.</summary>
-    private const int WreckedShipGhostVerticalAccelerationFraction = 6144;
-    /// <summary>The movement class, horizontal or vertical, of Samus holding still on that axis: the middle of three.</summary>
-    private const int WreckedShipGhostStationaryClass = 1;
-    /// <summary>The three movement classes on each axis: moving toward smaller coordinates, still, or toward larger ones.</summary>
-    private const int WreckedShipGhostMovementClassCount = 3;
-
-    /// <summary>Ports <c>WreckedShipGhost_Init</c> at <c>$A8:9AEE</c>.</summary>
-    internal void InitializeWreckedShipGhost(RoomEnemySlot slot)
-    {
-        // Every named retail ghost population places this actor in physical slot zero.
-        // Its tracking routine contains several absolute-Samus reads indexed by the native
-        // enemy offset; a nonzero slot would deliberately alias unrelated WRAM. Enforce the
-        // authored layout rather than silently pretending that retail bug has generic rules.
-        if (slot.SlotIndex != 0)
+        var state = new WreckedShipGhostEnemyState(WreckedShipGhostAction.InitialInvisibleDelay)
         {
-            throw new InvalidDataException(
-                "Wrecked Ship ghost requires retail physical slot zero for indexed Samus reads.");
-        }
-
-        // Native ORs property bits $2000, $0400, and $0100. In this host those mean
-        // instruction processing, exclusion from Samus interaction, and invisibility.
-        slot.Properties = slot.Properties.With(
-            EnemyProperties.ProcessInstructions |
-            EnemyProperties.IgnoreSamusCollision |
-            EnemyProperties.Invisible);
-        slot.InstructionTimer = NativeCountdown.Start(1);
-        slot.Timer = NativeCountdown.Start(0);
-
-        var state = new WreckedShipGhostEnemyState
-        {
-            Program = AnimationProgramCursor<WreckedShipGhostProgram>.Start(WreckedShipGhostProgram.Floating),
-            Function = WreckedShipGhostAiFunction.InitialInvisibleDelay,
-            PhaseTimer = NativeCountdown.Start(WreckedShipGhostInitialDelay),
+            Playback = new(WreckedShipGhostAnimations.StartingWith(WreckedShipGhostSegment.Floating), AnimationPlace.StartOfAnimation),
+            InvisibleDelay = UpdateCountdown.For(WreckedShipGhostAppearanceDefinitions.InitialDelay),
         };
 
-        // Retail clears the actor palette's target-buffer entries here. Its room fade then
-        // settles the independently stored current palette to that black target long before
-        // the 280-frame appearance delay expires. SnesCgram is this runtime's already-settled
-        // visible buffer, so clear it alongside the retained target buffer; otherwise the
-        // first white ramp would begin from the graphics-set palette and overflow BGR fields.
-        state.MutableTargetPalette.Clear();
-        WreckedShipGhostPalette(slot).Fill(Bgr555.Black);
-        slot.SetSpeciesState(state, state.ClearWithRecord);
+        // The ghost starts dark: its colours have settled to black long before its first wait
+        // (WreckedShipGhostAppearanceDefinitions.InitialDelay) expires, so the first white ramp begins from black rather than from the ghost's own colours.
+        state.Fade = WreckedShipGhostFade.Dark;
+        ShowFade(place, state);
+        return state;
     }
 
-    /// <summary>Ports the indirect dispatch in <c>WreckedShipGhost_Main</c>.</summary>
-    private void RunWreckedShipGhostMain(
-        RoomEnemySlot slot,
-        WreckedShipGhostEnemyState state,
-        SamusState? samus)
-    {
-        SamusState activeSamus = samus ?? throw new InvalidOperationException(
-            "Wrecked Ship ghost AI requires the active Samus actor.");
+    /// <summary>Shows the ghost in the shade its fading colours are in (#1512).</summary>
+    private static void ShowFade(RoomEnemyPlace place, WreckedShipGhostEnemyState state) =>
+        place.Shading = PictureShading.Shaded(WreckedShipGhostFadeShade.Of(state.Fade));
 
-        switch (state.Function)
+    /// <summary>Runs the Wrecked Ship ghost's actions.</summary>
+    private static void RunWreckedShipGhostMain(
+        RoomEnemyPlace place,
+        WreckedShipGhostEnemyState state,
+        SamusState samus)
+    {
+        switch (state.Action)
         {
-            case WreckedShipGhostAiFunction.BrighteningAndFlickering:
-                RunWreckedShipGhostBrightening(slot, state);
+            case WreckedShipGhostAction.BrighteningAndFlickering:
+                RunWreckedShipGhostBrightening(place, state);
                 break;
-            case WreckedShipGhostAiFunction.FadingToGhostPalette:
-                RunWreckedShipGhostPaletteFade(slot, state, activeSamus);
+            case WreckedShipGhostAction.FadingToGhostColours:
+                RunWreckedShipGhostColourFade(place, state, samus);
                 break;
-            case WreckedShipGhostAiFunction.WaitingForWhiteFade:
-                RunWreckedShipGhostWhiteFade(slot, state);
+            case WreckedShipGhostAction.WaitingForWhiteFade:
+                RunWreckedShipGhostWhiteFade(place, state);
                 break;
-            case WreckedShipGhostAiFunction.BobbingWhileVisible:
-                RunWreckedShipGhostBobbing(slot, state);
+            case WreckedShipGhostAction.BobbingWhileVisible:
+                RunWreckedShipGhostBobbing(place, state);
                 break;
-            case WreckedShipGhostAiFunction.InitialInvisibleDelay:
+            case WreckedShipGhostAction.InitialInvisibleDelay:
                 RunWreckedShipGhostInitialDelay(state);
                 break;
-            case WreckedShipGhostAiFunction.TrackingSamusForSpawn:
-                RunWreckedShipGhostTracking(slot, state, activeSamus);
+            case WreckedShipGhostAction.TrackingSamusForSpawn:
+                RunWreckedShipGhostTracking(place, state, samus);
                 break;
             default:
                 throw new InvalidDataException(
-                    $"Wrecked Ship ghost function {state.Function?.ToString() ?? "none"} is not translated.");
+                    $"Wrecked Ship ghost has no behaviour for action {state.Action}.");
         }
     }
 
     /// <summary>
-    /// Ports $A8:9D13. A zero timer also advances immediately, matching the native ORA/DEC
-    /// branch rather than wrapping zero to $FFFF.
+    /// Counts down the invisible delay (<see cref="WreckedShipGhostAppearanceDefinitions.InitialDelay"/> when the ghost is
+    /// placed, <see cref="WreckedShipGhostAppearanceDefinitions.ReappearanceDelay"/> after each vanishing); on the update
+    /// it runs out the ghost starts tracking Samus.
     /// </summary>
     private static void RunWreckedShipGhostInitialDelay(WreckedShipGhostEnemyState state)
     {
-        state.PhaseTimer = state.PhaseTimer.DecrementToZero();
-        if (!state.PhaseTimer.IsZero)
+        if (!state.InvisibleDelay.StepEnds())
             return;
 
-        state.PhaseTimer = NativeCountdown.Start(1);
-        state.FlickerTableOffset = 2;
-        state.Function = WreckedShipGhostAiFunction.TrackingSamusForSpawn;
+        state.Action = WreckedShipGhostAction.TrackingSamusForSpawn;
     }
 
-    /// <summary>The one-pixel margin of the nearly-still box on each axis.</summary>
-    private static readonly Offset16<RoomPixels> WreckedShipGhostStillMargin = new(1, 1);
-
     /// <summary>
-    /// Ports $A8:9D36. The one-pixel upper bound is exclusive in retail; this asymmetric
-    /// comparison is deliberately not replaced by an absolute-distance convenience test.
+    /// Tracks Samus for the spawn: she stays still while she lies within the box around where she was, from its lower
+    /// corner up to, but not including, its upper corner.
     /// </summary>
     private static void RunWreckedShipGhostTracking(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         WreckedShipGhostEnemyState state,
         SamusState samus)
     {
@@ -152,273 +108,206 @@ internal sealed class WreckedShipGhostBehavior : IEnemySpecies, IEnemyEntityFact
 
         if (withinPreviousBox)
         {
-            state.StablePositionTimer = state.StablePositionTimer.Decrement().Remaining;
-            if (state.StablePositionTimer.IsZero)
+            if (state.StablePositionTimer.StepEnds())
             {
-                // Remaining inside the tiny box for 64 frames means "stationary" on both
+                // Remaining inside the tiny box for its still duration means "stationary" on both
                 // axes and therefore selects the central spawn offset.
-                state.SpawnColumn = WreckedShipGhostStationaryClass;
-                state.SpawnRow = WreckedShipGhostStationaryClass;
-                SpawnWreckedShipGhost(slot, state, samusPosition);
+                state.SamusMotion = new(SamusAxisMotion.Still, SamusAxisMotion.Still);
+                SpawnWreckedShipGhost(place, state, samusPosition);
                 return;
             }
         }
         else
         {
-            state.StablePositionTimer = NativeCountdown.Start(WreckedShipGhostStablePositionDuration);
+            state.StablePositionTimer = UpdateCountdown.For(WreckedShipGhostAppearanceDefinitions.StillPositionDuration);
             Offset16<RoomPixels> motion = samusPosition - state.PreviousSamusPosition;
-            int horizontalClass = motion.X switch
-            {
-                < 0 => 0,
-                0 => WreckedShipGhostStationaryClass,
-                _ => 2,
-            };
+            SamusAxisMotion horizontal = AxisMotion(motion.X);
 
-            if (horizontalClass != state.SpawnColumn)
+            if (horizontal != state.SamusMotion.Horizontal)
             {
-                state.SpawnColumn = horizontalClass;
-                state.StableDirectionTimer = NativeCountdown.Start(WreckedShipGhostStableDirectionDuration);
+                state.SamusMotion = state.SamusMotion with { Horizontal = horizontal };
+                state.StableDirectionTimer = UpdateCountdown.For(WreckedShipGhostAppearanceDefinitions.SteadyFacingDuration);
             }
             else
             {
-                int verticalClass = motion.Y switch
-                {
-                    < 0 => 0,
-                    0 => WreckedShipGhostStationaryClass,
-                    _ => 2,
-                };
+                SamusAxisMotion vertical = AxisMotion(motion.Y);
 
-                if (verticalClass != state.SpawnRow)
+                if (vertical != state.SamusMotion.Vertical)
                 {
-                    state.SpawnRow = verticalClass;
-                    state.StableDirectionTimer = NativeCountdown.Start(WreckedShipGhostStableDirectionDuration);
+                    state.SamusMotion = state.SamusMotion with { Vertical = vertical };
+                    state.StableDirectionTimer = UpdateCountdown.For(WreckedShipGhostAppearanceDefinitions.SteadyFacingDuration);
                 }
                 else
                 {
-                    state.StableDirectionTimer = state.StableDirectionTimer.Decrement().Remaining;
-                    if (state.StableDirectionTimer.IsZero)
+                    if (state.StableDirectionTimer.StepEnds())
                     {
-                        SpawnWreckedShipGhost(slot, state, samusPosition);
+                        SpawnWreckedShipGhost(place, state, samusPosition);
                         return;
                     }
                 }
             }
         }
 
-        // The native tracker publishes a fresh asymmetric [position-1, position+1) box at
+        // The tracker publishes a fresh box from one pixel before the position up to, not including, one pixel after it at
         // the end of every non-spawning frame.
         state.PreviousSamusPosition = samusPosition;
-        state.SamusLowerBound = samusPosition - WreckedShipGhostStillMargin;
-        state.SamusUpperBound = samusPosition + WreckedShipGhostStillMargin;
+        state.SamusLowerBound = samusPosition - WreckedShipGhostAppearanceDefinitions.StillMargin;
+        state.SamusUpperBound = samusPosition + WreckedShipGhostAppearanceDefinitions.StillMargin;
     }
 
-    /// <summary>Installs the direction-selected relative position and begins $A8:9B42.</summary>
-    internal static void SpawnWreckedShipGhost(
-        RoomEnemySlot slot,
+    /// <summary>How Samus moved along one axis by <paramref name="movedBy"/> pixels.</summary>
+    private static SamusAxisMotion AxisMotion(int movedBy) => movedBy switch
+    {
+        < 0 => SamusAxisMotion.TowardSmaller,
+        0 => SamusAxisMotion.Still,
+        _ => SamusAxisMotion.TowardLarger,
+    };
+
+    /// <summary>
+    /// Installs the direction-selected relative position and begins brightening, its flicker's first step to start on the
+    /// first update it brightens.
+    /// </summary>
+    private static void SpawnWreckedShipGhost(
+        RoomEnemyPlace place,
         WreckedShipGhostEnemyState state,
         Position16<RoomPixels> samusPosition)
     {
-        if ((uint)state.SpawnColumn >= WreckedShipGhostMovementClassCount ||
-            (uint)state.SpawnRow >= WreckedShipGhostMovementClassCount)
-        {
-            throw new InvalidDataException(
-                $"Wrecked Ship ghost movement classes {state.SpawnColumn}/{state.SpawnRow} " +
-                "do not select a retail spawn offset.");
-        }
-
-        (short xOffset, short yOffset) = WreckedShipGhostAppearanceDefinitions.SpawnOffset(
-            state.SpawnRow * WreckedShipGhostMovementClassCount + state.SpawnColumn);
-        slot.Position = slot.Position.WithWhole(samusPosition + new Offset16<RoomPixels>(xOffset, yOffset));
-        state.Function = WreckedShipGhostAiFunction.BrighteningAndFlickering;
-        state.StablePositionTimer = NativeCountdown.Start(WreckedShipGhostStablePositionDuration);
-        state.StableDirectionTimer = NativeCountdown.Start(WreckedShipGhostStableDirectionDuration);
+        place.Position = place.Position.WithWhole(samusPosition + WreckedShipGhostAppearance.SpawnOffset(state.SamusMotion));
+        state.Action = WreckedShipGhostAction.BrighteningAndFlickering;
+        state.FlickerTimer = UpdateCountdown.For(WreckedShipGhostAppearanceDefinitions.FlickerFirstStepDelay);
+        state.NextFlickerStep = WreckedShipGhostFlickerStep.First;
+        state.StablePositionTimer = UpdateCountdown.For(WreckedShipGhostAppearanceDefinitions.StillPositionDuration);
+        state.StableDirectionTimer = UpdateCountdown.For(WreckedShipGhostAppearanceDefinitions.SteadyFacingDuration);
     }
 
-    /// <summary>Ports the white-flash ramp at $A8:9B42 and its flicker helper.</summary>
-    internal void RunWreckedShipGhostBrightening(
-        RoomEnemySlot slot,
+    /// <summary>Brightens the ghost toward its white flash, flickering as it brightens; once no colour changes, it fades to its own colours.</summary>
+    private static void RunWreckedShipGhostBrightening(
+        RoomEnemyPlace place,
         WreckedShipGhostEnemyState state)
     {
-        AdvanceWreckedShipGhostFlicker(slot, state);
-        CgramPalette palette = WreckedShipGhostPalette(slot);
-        int colorsChanged = 0;
-        for (int color = 0; color < palette.Count; color++)
-        {
-            Bgr555 current = palette[color];
-            if (current.Red >= 31)
-                continue;
+        AdvanceWreckedShipGhostFlicker(place, state);
 
-            // Native adds $0421 as a word, raising red, green, and blue together. It gates
-            // only on red and does not saturate the others: a full green or blue carries
-            // into the next field exactly as the word sum does, and CGRAM keeps 15 bits.
-            palette.Write(color,
-                Bgr555.FromCgramPortWord(unchecked((ushort)(current.ToWord() + WreckedShipGhostAppearanceDefinitions.ColorStepEachChannel))));
-            colorsChanged++;
-        }
-
+        // The ghost brightens as WreckedShipGhostFade reproduces it.
+        WreckedShipGhostFadeStep step = state.Fade.Brightened();
+        state.Fade = step.Next;
+        int colorsChanged = step.Changes;
+        ShowFade(place, state);
         if (colorsChanged != 0)
             return;
 
-        state.Function = WreckedShipGhostAiFunction.FadingToGhostPalette;
-        for (int color = 0; color < state.MutableTargetPalette.Length; color++)
-            state.MutableTargetPalette[color] = WreckedShipGhostAppearanceDefinitions.PaletteColor(color);
+        state.Action = WreckedShipGhostAction.FadingToGhostColours;
+        state.Fade = state.Fade.Materializing(WreckedShipGhostFade.GhostColours);
     }
 
-    /// <summary>Ports $A8:9BAD, including the simultaneous flicker and per-component fade.</summary>
-    private void RunWreckedShipGhostPaletteFade(
-        RoomEnemySlot slot,
+    /// <summary>Fades to the ghost's own colours, with the simultaneous flicker and per-channel fade.</summary>
+    private static void RunWreckedShipGhostColourFade(
+        RoomEnemyPlace place,
         WreckedShipGhostEnemyState state,
         SamusState samus)
     {
-        int componentsChanged = StepWreckedShipGhostPaletteTowardTarget(slot, state);
-        AdvanceWreckedShipGhostFlicker(slot, state);
-        if (!state.PhaseTimer.IsZero || componentsChanged != 0)
+        int componentsChanged = StepWreckedShipGhostFadeTowardTarget(place, state);
+        AdvanceWreckedShipGhostFlicker(place, state);
+        if (state.IsFlickering || componentsChanged != 0)
             return;
 
-        // Clearing $0500 makes the fully materialized ghost visible and eligible for the
-        // ordinary touch/shot collision handlers authored by its enemy definition.
-        slot.Properties = slot.Properties.Without(
-            EnemyProperties.Invisible | EnemyProperties.IgnoreSamusCollision);
-        state.Function = WreckedShipGhostAiFunction.BobbingWhileVisible;
-        state.BobbingOrigin = new(0, slot.Position.Y.Whole);
-        state.PhaseTimer = NativeCountdown.Start(WreckedShipGhostVisibleDuration);
-        state.FlickerTableOffset = 2;
-        state.VerticalVelocity = WreckedShipGhostInitialVerticalVelocity;
-        state.SpawnColumn = WreckedShipGhostStationaryClass;
-        state.SpawnRow = WreckedShipGhostStationaryClass;
+        // Clearing intangibility and invisibility makes the fully materialized ghost visible and eligible for the
+        // ordinary touch and shot responses authored by its enemy definition.
+        place.Presence = place.Presence.Without(EnemyPresence.Hidden);
+        place.Contact = place.Contact.Without(EnemyContact.IgnoresSamus);
+        state.Action = WreckedShipGhostAction.BobbingWhileVisible;
+        state.BobbingOriginY = place.Position.Y.Whole;
+        state.VisibleTimer = UpdateCountdown.For(WreckedShipGhostAppearanceDefinitions.VisibleDuration);
+        state.VerticalVelocity = WreckedShipGhostAppearanceDefinitions.BobStartSpeed;
+        state.SamusMotion = new(SamusAxisMotion.Still, SamusAxisMotion.Still);
         state.PreviousSamusPosition = samus.Position.Whole;
         state.SamusLowerBound = samus.Position.Whole;
         state.SamusUpperBound = samus.Position.Whole;
-        state.StablePositionTimer = NativeCountdown.Start(WreckedShipGhostStablePositionDuration);
-        state.StableDirectionTimer = NativeCountdown.Start(WreckedShipGhostStableDirectionDuration);
     }
 
-    /// <summary>Ports the signed 16.16 oscillation and 120-frame visible lifetime at $A8:9C8A.</summary>
+    /// <summary>Bobs the ghost up and down while it is visible (<see cref="WreckedShipGhostAppearanceDefinitions.VisibleDuration"/>).</summary>
     private static void RunWreckedShipGhostBobbing(
-        RoomEnemySlot slot,
+        RoomEnemyPlace place,
         WreckedShipGhostEnemyState state)
     {
-        slot.Position = slot.Position.AdvanceY(state.VerticalVelocity);
+        place.Position = place.Position.AdvanceY(state.VerticalVelocity);
 
-        int acceleration = (slot.Position.Whole - state.BobbingOrigin).Y < 0
-            ? WreckedShipGhostVerticalAccelerationFraction
-            : -WreckedShipGhostVerticalAccelerationFraction;
-        state.VerticalVelocity += SnesSignedSixteenSixteen.FromRaw(acceleration);
+        // The ghost appears above a Samus who has been rising, by its spawn offset, and Samus can rise nearly to the top of
+        // the Wrecked Ship's main shaft and save room, so a ghost can bob a few pixels either side of the room's
+        // top edge; it turns back toward where it appeared the short way, as DistanceAcrossRoomEdge.LiesBefore reads it.
+        SignedSixteenSixteen acceleration = WreckedShipGhostAppearanceDefinitions.BobAcceleration.Toward(
+            DistanceAcrossRoomEdge.LiesBefore(place.Position.Y.Whole, state.BobbingOriginY) ? VerticalDirection.Down : VerticalDirection.Up);
+        state.VerticalVelocity += acceleration;
 
-        state.PhaseTimer = state.PhaseTimer.Decrement().Remaining;
-        if (!state.PhaseTimer.IsZero)
+        if (!state.VisibleTimer.StepEnds())
             return;
 
-        state.Function = WreckedShipGhostAiFunction.WaitingForWhiteFade;
-        slot.Properties = slot.Properties.With(EnemyProperties.IgnoreSamusCollision);
-        state.MutableTargetPalette.Fill(Bgr555.White);
+        state.Action = WreckedShipGhostAction.WaitingForWhiteFade;
+        place.Contact = place.Contact.With(EnemyContact.IgnoresSamus);
+        state.Fade = state.Fade.Vanishing();
     }
 
-    /// <summary>Ports $A8:9C69: finish whitening, hide, and restart the 120-frame delay.</summary>
-    private void RunWreckedShipGhostWhiteFade(
-        RoomEnemySlot slot,
+    /// <summary>Finishes whitening, hides, and starts its wait to reappear (<see cref="WreckedShipGhostAppearanceDefinitions.ReappearanceDelay"/>) again.</summary>
+    private static void RunWreckedShipGhostWhiteFade(
+        RoomEnemyPlace place,
         WreckedShipGhostEnemyState state)
     {
-        if (StepWreckedShipGhostPaletteTowardTarget(slot, state) != 0)
+        if (StepWreckedShipGhostFadeTowardTarget(place, state) != 0)
             return;
 
-        state.Function = WreckedShipGhostAiFunction.InitialInvisibleDelay;
-        slot.Properties = slot.Properties.With(EnemyProperties.Invisible);
-        state.PhaseTimer = NativeCountdown.Start(WreckedShipGhostVisibleDuration);
+        state.Action = WreckedShipGhostAction.InitialInvisibleDelay;
+        place.Presence = place.Presence.With(EnemyPresence.Hidden);
+        state.InvisibleDelay = UpdateCountdown.For(WreckedShipGhostAppearanceDefinitions.ReappearanceDelay);
     }
 
     /// <summary>
-    /// Ports $A8:9C31. The table alternates hidden and visible intervals whose lengths
-    /// converge; its $FFFF terminator leaves the ghost permanently visible for this cycle.
+    /// Advances the flicker: when the current step's updates run out, the next step starts and may show the ghost; past the
+    /// last step the flicker ends and every later update keeps the ghost visible for this cycle.
     /// </summary>
-    internal static void AdvanceWreckedShipGhostFlicker(
-        RoomEnemySlot slot,
+    private static void AdvanceWreckedShipGhostFlicker(
+        RoomEnemyPlace place,
         WreckedShipGhostEnemyState state)
     {
-        if (!state.PhaseTimer.IsZero)
+        if (state.IsFlickering)
         {
-            state.PhaseTimer = state.PhaseTimer.Decrement().Remaining;
-            if (!state.PhaseTimer.IsZero)
+            if (!state.FlickerTimer.StepEnds())
                 return;
 
-            int tableIndex = state.FlickerTableOffset / 2;
-            if ((uint)tableIndex >= WreckedShipGhostAppearanceDefinitions.FlickerCount)
-            {
-                throw new InvalidDataException(
-                    $"Wrecked Ship ghost flicker offset ${state.FlickerTableOffset:X4} exceeds $A8:9ACC.");
-            }
-
-            short duration = WreckedShipGhostAppearanceDefinitions.FlickerDuration(tableIndex);
-            if (duration < 0)
-            {
-                state.PhaseTimer = NativeCountdown.Start(0);
-                state.FlickerTableOffset = 0;
+            if (state.NextFlickerStep is not { } step)
                 return;
-            }
 
-            state.PhaseTimer = NativeCountdown.FromRaw(unchecked((ushort)duration));
-            int oldOffset = state.FlickerTableOffset;
-            state.FlickerTableOffset = oldOffset + 2;
-            if ((oldOffset & 2) != 0)
+            state.FlickerTimer = UpdateCountdown.For(step.Duration);
+            state.NextFlickerStep = step.Next;
+            if (step.Visibility == WreckedShipGhostFlickerVisibility.Unchanged)
                 return;
         }
 
-        slot.Properties = slot.Properties.Without(EnemyProperties.Invisible);
+        place.Presence = place.Presence.Without(EnemyPresence.Hidden);
     }
 
     /// <summary>
-    /// Ports $A8:9E88. Every BGR555 component moves exactly one hardware level toward its
-    /// target per frame; the return value counts component changes, not changed colors.
+    /// Steps the ghost's fade: every colour channel moves exactly one level toward its target per frame; the return value
+    /// counts channel changes, not changed colours.
     /// </summary>
-    internal int StepWreckedShipGhostPaletteTowardTarget(
-        RoomEnemySlot slot,
+    private static int StepWreckedShipGhostFadeTowardTarget(
+        RoomEnemyPlace place,
         WreckedShipGhostEnemyState state)
     {
-        CgramPalette palette = WreckedShipGhostPalette(slot);
-        int componentsChanged = 0;
-        ReadOnlySpan<Bgr555> target = state.TargetPalette.Span;
-        for (int color = 0; color < palette.Count; color++)
-        {
-            Bgr555 current = palette[color];
-            Bgr555 next = current;
-            next = StepWreckedShipGhostPaletteComponent(next, target[color], ColorChannel.Red, ref componentsChanged);
-            next = StepWreckedShipGhostPaletteComponent(next, target[color], ColorChannel.Green, ref componentsChanged);
-            next = StepWreckedShipGhostPaletteComponent(next, target[color], ColorChannel.Blue, ref componentsChanged);
-            if (next != current)
-                palette.Write(color, next);
-        }
+        WreckedShipGhostFadeStep step = state.Fade.SteppedTowardTarget();
+        state.Fade = step.Next;
+        int componentsChanged = step.Changes;
+        ShowFade(place, state);
         return componentsChanged;
     }
 
-    /// <summary>Moves one five-bit color component by a single level and counts an actual change.</summary>
-    private static Bgr555 StepWreckedShipGhostPaletteComponent(
-        Bgr555 current,
-        Bgr555 target,
-        ColorChannel channel,
-        ref int componentsChanged)
+    /// <summary>Advances the Wrecked Ship ghost's typed animation.</summary>
+    internal static void AdvanceWreckedShipGhostTypedAnimation(RoomEnemyPlace place, WreckedShipGhostEnemyState wreckedShipGhostEnemyState) =>
+        EnemyAnimationPlayback.Advance(place, wreckedShipGhostEnemyState, WreckedShipGhostAnimations.Segments,
+            static (WreckedShipGhostEnemyState state) => state.Playback, static (state, playback) => state.Playback = playback,
+            static (_, cue) => throw new InvalidOperationException($"The Wrecked Ship ghost's cue-free animation raised {cue}."));
+
+    /// <summary>Runs the Wrecked Ship ghost's main AI.</summary>
+    internal static void RunWreckedShipGhostMainAi(RoomEnemyPlace place, WreckedShipGhostEnemyState wreckedShipGhostEnemyState, IEnemyAiFrame frame)
     {
-        int currentComponent = current[channel];
-        int targetComponent = target[channel];
-        if (currentComponent == targetComponent)
-            return current;
-
-        currentComponent += currentComponent > targetComponent ? -1 : 1;
-        componentsChanged++;
-        return current.With(channel, currentComponent);
-    }
-
-    /// <summary>Selects the ghost's OBJ palette row from its native palette index.</summary>
-    private CgramPalette WreckedShipGhostPalette(RoomEnemySlot slot) =>
-        _presentation.CgramRows.ObjectRow((slot.PaletteIndex >> 9) & 7);
-
-    /// <summary>Advances WreckedShipGhost's typed animation.</summary>
-    internal static void AdvanceWreckedShipGhostTypedAnimation(RoomEnemySlot slot, EnemyInstructionContext _) =>
-        EnemyProgramAnimation.Advance(slot, WreckedShipGhostAnimations.Programs, WreckedShipGhostFrameDefinitions.ShownFrames.Of,
-            static (WreckedShipGhostEnemyState state) => state.Program, static (state, cursor) => state.Program = cursor);
-
-    /// <summary>Ports WreckedShipGhost's main AI.</summary>
-    internal void RunWreckedShipGhostMainAi(RoomEnemySlot slot, IEnemyAiFrame frame)
-    {
-        RunWreckedShipGhostMain(slot, slot.RequireSpeciesState<WreckedShipGhostEnemyState>(), frame.Samus);
+        RunWreckedShipGhostMain(place, wreckedShipGhostEnemyState, frame.Samus);
     }
 }

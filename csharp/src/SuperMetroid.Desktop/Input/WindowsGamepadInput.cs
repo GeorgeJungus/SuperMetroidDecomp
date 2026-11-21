@@ -31,14 +31,14 @@ internal sealed partial class WindowsGamepadInput
     public string? DeviceName { get; private set; }
 
     /// <summary>Most recent normalized state, exposed for debugger/CLI device diagnostics.</summary>
-    public GenericGamepadSnapshot LastSnapshot { get; private set; }
+    private GenericGamepadSnapshot LastSnapshot { get; set; }
 
     /// <summary>
-    /// Polls the active controller and returns its SNES buttons. A disconnected controller
+    /// Polls the active controller and returns the game controller buttons it holds. A disconnected controller
     /// contributes zero input and triggers a throttled rescan, so unplug/replug works while
     /// the game remains open without putting device discovery in the 60-Hz hot path.
     /// </summary>
-    public SnesButton Poll()
+    public ControllerButton Poll()
     {
         if (activeDeviceId != WindowsGamepadCodes.NoDevice &&
             TryRead(activeDeviceId, out JoystickPosition position))
@@ -49,14 +49,14 @@ internal sealed partial class WindowsGamepadInput
 
         long now = Stopwatch.GetTimestamp();
         if (now < nextDiscoveryTimestamp)
-            return SnesButton.None;
+            return ControllerButton.None;
 
         nextDiscoveryTimestamp = now +
             (long)(RediscoveryIntervalSeconds * Stopwatch.Frequency);
         DiscoverFirstConnectedDevice();
         if (activeDeviceId == WindowsGamepadCodes.NoDevice ||
             !TryRead(activeDeviceId, out position))
-            return SnesButton.None;
+            return ControllerButton.None;
 
         return MapAndRemember(position);
     }
@@ -67,7 +67,7 @@ internal sealed partial class WindowsGamepadInput
     /// would hold the adapter on a device that never reports input while a usable joystick
     /// sits in a later slot.
     /// </summary>
-    internal static bool CanProduceInput(JoystickCapabilities capabilities) =>
+    private static bool CanProduceInput(JoystickCapabilities capabilities) =>
         capabilities.ButtonCount > 0 || capabilities.AxisCount > 0;
 
     /// <summary>Selects the first WinMM joystick with readable capabilities and position that can produce input.</summary>
@@ -129,8 +129,8 @@ internal sealed partial class WindowsGamepadInput
             WindowsMultimediaResult.NoError;
     }
 
-    /// <summary>Stores the normalized snapshot and maps it to SNES buttons for this poll.</summary>
-    private SnesButton MapAndRemember(JoystickPosition position)
+    /// <summary>Stores the normalized snapshot and maps it to the game's controller buttons for this poll.</summary>
+    private ControllerButton MapAndRemember(JoystickPosition position)
     {
         LastSnapshot = CreateSnapshot(position, activeCapabilities);
         return GenericGamepadInput.Map(
@@ -146,7 +146,7 @@ internal sealed partial class WindowsGamepadInput
             capabilities.ProductId);
 
     /// <summary>Normalizes present axes and ignores a zero-filled POV field when no hat is advertised.</summary>
-    internal static GenericGamepadSnapshot CreateSnapshot(
+    private static GenericGamepadSnapshot CreateSnapshot(
         JoystickPosition position,
         JoystickCapabilities capabilities)
     {

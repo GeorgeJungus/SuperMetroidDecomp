@@ -1,161 +1,267 @@
-using SuperMetroid.Core.Programs;
+using SuperMetroid.Core.Enemies.BossBodies;
+using SuperMetroid.Core.Animation;
 
 namespace SuperMetroid.Core.Bosses.Kraid;
 
 /// <summary>
-/// Shared Kraid encounter state at WRAM <c>$7E:7800</c>, plus the room-level effects whose
-/// native owners sit outside an individual enemy record. No host-only combat simplification
-/// is represented here: thresholds and function pointers are copied from retail arithmetic.
+/// Kraid's encounter state, which all of his parts share, and the room's effects that belong to no one part of him.
 /// </summary>
 public sealed class KraidEnemyState
 {
-    /// <summary>Gets eight native-order part workspaces: body, arm, three lints, foot, and two fingernails; they remain owned by the room after the body is deleted.</summary>
-    public KraidPartState[] Parts { get; } = Enumerable.Range(0, 8)
-        .Select(_ => new KraidPartState())
-        .ToArray();
+    /// <summary>
+    /// Begins an encounter whose parts each hold it from their setup (#2218): each part's state knows the place that joins
+    /// <paramref name="parts"/>' reference to it, and each animated part plays the animation its setup starts (#2298).
+    /// </summary>
+    /// <param name="parts">His parts' places, which his body found as his room lists them.</param>
+    internal KraidEnemyState(KraidParts parts)
+    {
+        Parts = Ensure.NotNull(parts);
+        BodyState = new(this, parts.Body);
+        ArmState = new(this, parts.Arm);
+        TopLintState = new(this, parts.TopLint);
+        MiddleLintState = new(this, parts.MiddleLint);
+        BottomLintState = new(this, parts.BottomLint);
+        FootState = new(this, parts.Foot);
+        FirstNailState = new(this, parts.FirstNail, sibling: parts.SecondNail);
+        SecondNailState = new(this, parts.SecondNail, sibling: parts.FirstNail);
+    }
+
+    /// <summary>His eight parts' places, which his body found as his room lists them as it set up (#2554).</summary>
+    internal KraidParts Parts { get; }
+
+    /// <summary>Kraid's body's, sprite parts' and eyes' colours (#1512).</summary>
+    internal KraidColours Colours { get; } = new();
+
+    /// <summary>His body's own state. Like every part's, it remains owned by the room after the body is deleted.</summary>
+    internal KraidBodyState BodyState { get; }
+
+    /// <summary>His arm's own state.</summary>
+    internal KraidArmState ArmState { get; }
+
+    /// <summary>His top lint's own state.</summary>
+    private KraidLintState TopLintState { get; }
+
+    /// <summary>His middle lint's own state.</summary>
+    private KraidLintState MiddleLintState { get; }
+
+    /// <summary>His bottom lint's own state.</summary>
+    internal KraidLintState BottomLintState { get; }
+
+    /// <summary>His foot's own state.</summary>
+    internal KraidFootState FootState { get; }
+
+    /// <summary>His first fingernail's own state.</summary>
+    private KraidNailState FirstNailState { get; }
+
+    /// <summary>His second fingernail's own state.</summary>
+    private KraidNailState SecondNailState { get; }
+
+    /// <summary>His lint <paramref name="part"/>'s own state.</summary>
+    internal KraidLintState Lint(KraidLintPart part) => part switch
+    {
+        KraidLintPart.Top => TopLintState,
+        KraidLintPart.Middle => MiddleLintState,
+        KraidLintPart.Bottom => BottomLintState,
+        _ => throw new InvalidOperationException($"Undefined {nameof(KraidLintPart)} {part}."),
+    };
+
+    /// <summary>His fingernail <paramref name="part"/>'s own state.</summary>
+    internal KraidNailState Nail(KraidNailPart part) => part switch
+    {
+        KraidNailPart.First => FirstNailState,
+        KraidNailPart.Second => SecondNailState,
+        _ => throw new InvalidOperationException($"Undefined {nameof(KraidNailPart)} {part}."),
+    };
+
+    /// <summary>His three lints' own states, top first.</summary>
+    internal IEnumerable<KraidLintState> Lints => [TopLintState, MiddleLintState, BottomLintState];
+
+    /// <summary>His two fingernails' own states, first first.</summary>
+    internal IEnumerable<KraidNailState> Nails => [FirstNailState, SecondNailState];
 
     /// <summary>
-    /// An unresolved encounter value: mouth-reopen continuations set it to two ($A7:AF24/$BC58) and nothing reads it.
-    /// It holds zero or two.
+    /// His body's thinking before its next mouth attack (#2538): each thinking setup starts it for a random number of
+    /// <see cref="KraidArenaDefinitions.ThinkingDelayStepUpdates"/>, and he roars on its last update. It holds once it has
+    /// run out, so the thinking his grown roar returns him to never ends of itself, and a hurt roar returns him to it as
+    /// it stood.
     /// </summary>
-    public int Unknown2 { get; internal set; }
-    /// <summary>Gets the body think countdown selected from the native random-delay table and consumed before the next mouth attack.</summary>
-    public NativeCountdown ThinkingTimer { get; internal set; }
+    public HeldBossCountdown ThinkingWait { get; } = new();
     /// <summary>
-    /// Gets the room position whose Y is the highest Samus may be pushed to when Kraid's body ejects her: Y 324 for the
-    /// small form and 164 once growth raises the clamp. Only the Y axis is meaningful; Samus's position is compared with
-    /// it by the wrapped spatial difference on Y.
+    /// Gets the highest room Y Samus may be pushed to when Kraid's body ejects her: <see cref="KraidArenaDefinitions.FirstPhaseEjectionLimitY"/>
+    /// for the small form and <see cref="KraidArenaDefinitions.GrownEjectionLimitY"/> once growth raises the clamp.
     /// </summary>
-    public Position16<RoomPixels> EjectionLimit { get; internal set; }
-    /// <summary>Gets the mouth's shot latches: a charged hit this pass, an armed reopen and a pending reopen.</summary>
-    public KraidMouthFlags MouthFlags { get; internal set; }
+    public int EjectionLimitY { get; internal set; }
     /// <summary>
-    /// Gets the number of mouth reopens still pending, from zero to two hundred fifty-five. A charged body hit arms
-    /// three; each reopen continuation removes one.
+    /// Whether his mouth's reopens are armed (#2400): a charged body hit that started his eye glow arms them, and only a
+    /// clear of his mouth disarms them.
     /// </summary>
-    public int PendingMouthReopens { get; internal set; }
-    /// <summary>Health captured by the living initializer before combat can change it.</summary>
+    internal bool MouthReopenArmed => mouthReopens is not DisarmedReopens;
+
+    /// <summary>
+    /// Whether his mouth reopens as it closes (#2400): a mouth hit while the reopens are armed marks it, and a closing mouth
+    /// that finds it removes one pending reopen.
+    /// </summary>
+    internal bool MouthReopenMarked => mouthReopens is MarkedReopens;
+
+    /// <summary>
+    /// His mouth's reopening as one value (#2560): disarmed; armed with the reopens left; or marked by a mouth hit, the
+    /// closing mouth then spending one of the reopens left.
+    /// </summary>
+    private MouthReopens mouthReopens = DisarmedReopens.Instance;
+
+    /// <summary>
+    /// Gets the number of mouth reopens still pending, from zero to <see cref="ArmedMouthReopens"/>. A charged body hit arms them all; each reopen
+    /// continuation removes one, and the last removal clears the mouth with the count (#1627).
+    /// </summary>
+    public int PendingMouthReopens => mouthReopens.Left;
+    /// <summary>Health captured by the living setup before combat can change it.</summary>
     public int InitialHealth { get; internal set; }
-    /// <summary>Returns the cartridge threshold for the selected eighth of the initializer's captured health.</summary>
-    /// <param name="index">A zero-based table index from zero through seven, selecting one through eight eighths.</param>
-    /// <returns>The initial health truncated to one eighth, multiplied by the selected number of eighths.</returns>
-    public int HealthEighthThreshold(int index) => KraidHealthThresholdDefinitions.Eighth(InitialHealth, index);
-    /// <summary>
-    /// Gets the room position the second-phase body walks to: X from 208 to 384. Only the X axis is meaningful; the
-    /// body's position is compared with it by the wrapped spatial difference on X.
-    /// </summary>
-    public Position16<RoomPixels> WalkTarget { get; internal set; }
-    /// <summary>Gets the hurt-palette phase, from zero to six: started at six by a vulnerable mouth hit and stepped down by its frame timer.</summary>
-    public int HurtFrame { get; internal set; }
-    /// <summary>Gets the countdown pacing hurt-palette phases, normally reloaded to two and reused by background fades during death.</summary>
-    public NativeCountdown HurtFrameTimer { get; internal set; }
-    /// <summary>The head pose Kraid is showing, which selects the head image; null until the head program shows its first pose.</summary>
-    internal KraidHeadFrame? DisplayedHeadFrame { get; set; }
+    /// <summary><paramref name="eighths"/> eighths of the health Kraid initialized with, one eighth truncated first (#1890).</summary>
+    /// <param name="eighths">How many eighths, one through eight.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="eighths"/> is not one through eight.</exception>
+    private int HealthEighths(int eighths) => KraidHealthThresholds.Eighths(InitialHealth, eighths);
 
-    /// <summary>
-    /// Where Kraid's head program resumes; its timer is the body's head countdown. Null until the first attack, glow
-    /// or death installs a program.
-    /// </summary>
-    internal AnimationProgramCursor<KraidHeadProgram>? HeadProgram { get; set; }
+    /// <summary>Seven eighths of Kraid's initial health: below it, the small Kraid grows (#1890).</summary>
+    internal int SevenEighthsHealth => HealthEighths(7);
 
-    /// <summary>Moves the hurt-palette phase one step toward zero; the caller has established the phase is running.</summary>
-    internal void StepHurtFrameDown() => HurtFrame = HurtFrame > 0
-        ? HurtFrame - 1
-        : throw new InvalidOperationException($"Stepping Kraid's hurt phase {HurtFrame} breaks its caller's running-phase guard.");
-
+    /// <summary>Half of Kraid's initial health, as four eighths: below it, his arm slows (#1890).</summary>
+    internal int HalfHealth => HealthEighths(4);
     /// <summary>
-    /// Arms three mouth reopens. The cartridge merges the count bitwise into what remains, which from any count it
-    /// reaches (zero to three) leaves three.
+    /// Gets the room X the second-phase body walks to, from 208 to 384.
     /// </summary>
-    internal void ArmMouthReopens() => PendingMouthReopens |= ArmedMouthReopens;
+    public int WalkTargetX { get; internal set; }
+    /// <summary>
+    /// His hurt flash (#2400): the colours a mouth hit flashes him through, played one update at a time by the shared
+    /// player. At rest it shows his health band's colours, as it does before his first mouth hit.
+    /// </summary>
+    internal AnimationPlayer<KraidHurtFlashSegment, KraidHurtFlashShade, NoAnimationCue> HurtFlash { get; private set; } =
+        KraidHurtFlashAnimations.Resting();
+
+    /// <summary>A mouth hit starts his hurt flash again from its beginning, whatever it showed.</summary>
+    internal void StartHurtFlash() => HurtFlash = KraidHurtFlashAnimations.Starting();
+
+    /// <summary>His health running out cuts his hurt flash short: it rests on his health band's colours from here.</summary>
+    internal void SettleHurtFlash() => HurtFlash = KraidHurtFlashAnimations.Resting();
+
+    /// <summary>The head pose Kraid is showing, which selects the head image; null until the head animation shows its first pose.</summary>
+    internal KraidHeadFrame? DisplayedHeadFrame { get; private set; }
 
     /// <summary>
-    /// Removes one pending mouth reopen. The count wraps from zero to two hundred fifty-five as the cartridge's count
-    /// byte does; every caller reaches here only while a reopen is pending.
+    /// His head's hold on the pose it shows (#2538): each pose the head shows or enters holds for its duration, and the head
+    /// animation plays on to its next pose on the hold's last update. Once an animation has ended the hold has run out and
+    /// holds, so the head keeps its pose until another animation starts. His rise and his closing mouth hold the pose
+    /// without an animation playing (<see cref="HoldHeadUntilRise"/>, <see cref="HoldClosedMouth"/>).
     /// </summary>
-    internal void RemoveOneMouthReopen() => PendingMouthReopens = PendingMouthReopens == 0
-        ? MaximumPendingMouthReopens
-        : PendingMouthReopens - 1;
+    internal HeldBossCountdown HeadHold { get; } = new();
 
-    /// <summary>Clears every mouth latch and the pending reopen count together, as the cartridge clears their shared word.</summary>
+    /// <summary>Shows the head pose <paramref name="shown"/> his head animation reached, holding it for its duration.</summary>
+    internal void ShowHeadPose(AnimationShown<KraidHeadSegment, KraidHeadFrame>.Frame shown)
+    {
+        HeadHold.LastFor(shown.Duration);
+        // His body layer shows the pose over his body from here (#1515).
+        DisplayedHeadFrame = shown.Shown;
+    }
+
+    /// <summary>His head holds its pose for <see cref="KraidArenaDefinitions.RiseHeadDelayUpdates"/> as he waits to rise.</summary>
+    internal void HoldHeadUntilRise() => HeadHold.LastFor(KraidArenaDefinitions.RiseHeadDelayUpdates);
+
+    /// <summary>
+    /// His mouth has closed after an attack or a hurt roar: his head holds its pose for
+    /// <see cref="KraidArenaDefinitions.MouthClosedHeadDelayUpdates"/>.
+    /// </summary>
+    internal void HoldClosedMouth() => HeadHold.LastFor(KraidArenaDefinitions.MouthClosedHeadDelayUpdates);
+
+    /// <summary>Arms <see cref="ArmedMouthReopens"/> mouth reopens, whatever number of them was still pending (#1890).</summary>
+    internal void ArmMouthReopens() => mouthReopens = mouthReopens is MarkedReopens
+        ? new MarkedReopens(ArmedMouthReopens)
+        : new ArmedReopens(ArmedMouthReopens);
+
+    /// <summary>A mouth hit marks his mouth to reopen as it closes, while its reopens are armed (#2400).</summary>
+    internal void MarkMouthReopen()
+    {
+        if (mouthReopens is ArmedReopens armed)
+            mouthReopens = new MarkedReopens(armed.Left);
+    }
+
+    /// <summary>
+    /// Removes one pending mouth reopen (#1627). Kraid removes one only while the mouth's reopen is pending, which a
+    /// mouth hit marks only after arming them, and the removal that leaves none clears the mouth, so a reopen is
+    /// always pending when one is removed.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">No reopen is pending.</exception>
+    internal void RemoveOneMouthReopen() => mouthReopens = mouthReopens is MarkedReopens { Left: > 0 } marked
+        ? new MarkedReopens(marked.Left - 1)
+        : throw new InvalidOperationException("Removing a mouth reopen from none breaks Kraid's mouth-reopen order.");
+
+    /// <summary>Forgets every hit on his mouth and body that would reopen it, and the reopens still pending.</summary>
     internal void ClearMouthReactions()
     {
-        MouthFlags = KraidMouthFlags.None;
-        PendingMouthReopens = 0;
+        mouthReopens = DisarmedReopens.Instance;
     }
 
     /// <summary>The reopen count a charged body hit arms.</summary>
     private const int ArmedMouthReopens = 3;
 
-    /// <summary>The largest pending reopen count; one below zero wraps to it.</summary>
-    private const int MaximumPendingMouthReopens = 255;
+    /// <summary>His mouth's reopening (#2560): a closed choice of disarmed, armed and marked, the last two with the reopens left.</summary>
+    /// <param name="Left">The mouth reopens still pending.</param>
+    private abstract record MouthReopens(int Left);
+
+    /// <summary>No reopen is armed.</summary>
+    private sealed record DisarmedReopens() : MouthReopens(0)
+    {
+        /// <summary>The one disarmed mouth.</summary>
+        internal static DisarmedReopens Instance { get; } = new();
+    }
+
+    /// <summary>A charged body hit armed reopens, and no mouth hit has marked one yet.</summary>
+    /// <param name="Left">The reopens left.</param>
+    private sealed record ArmedReopens(int Left) : MouthReopens(Left);
+
+    /// <summary>A mouth hit marked his armed mouth: each closing spends one reopen until none is left.</summary>
+    /// <param name="Left">The reopens left.</param>
+    private sealed record MarkedReopens(int Left) : MouthReopens(Left);
+
 
     /// <summary>
-    /// What the upper half of native $7E:2000-$2FFF, Kraid's working BG2 map, holds (#1352). Rise, growth, head
-    /// animation and sinking upload its pages only on their authored frames, so the shown body lags it.
+    /// How Kraid's body shows (#1352, #1466, #1515, #2560): readied behind the room's sprites, shown from his rise through the
+    /// floor on or from the growth or death that shows it again in a room he was found in later, in front of the sprites once
+    /// he has grown, hidden in a defeated room and once his death has sunk him.
     /// </summary>
-    internal KraidBodyPage WorkingTop { get; set; }
+    private KraidBodyShowing Body { get; set; } = KraidBodyShowing.Hidden;
 
-    /// <summary>What the lower half of Kraid's working BG2 map holds.</summary>
-    internal KraidBodyPage WorkingBottom { get; set; }
+    /// <summary>What his body layer shows of his body now.</summary>
+    internal KraidBodyAppearance BodyAppearance => Body.Appearance;
 
-    /// <summary>The body frame Kraid's uploads last showed on BG2 (#1352).</summary>
-    internal KraidBodyFrame DisplayedBody { get; set; } = KraidBodyFrame.Blank;
+    /// <summary>His body shows on his body layer from now on, as it appears.</summary>
+    internal void ShowBody() => Body = Body.Shown();
 
-    /// <summary>True after `$A7:AAC6` prepared Kraid's two decompressed BG2 tilemaps.</summary>
-    public bool BackgroundTilemapsPrepared { get; internal set; }
+    /// <summary>His body comes in front of the sprites, as his growth brings it (#1634).</summary>
+    /// <exception cref="InvalidOperationException">His body is not behind the sprites.</exception>
+    internal void BringBodyInFront() => Body = Body.InFront();
+
+    /// <summary>His body is hidden from now on, as a defeated room and his sunk body hide it.</summary>
+    internal void HideBody() => Body = KraidBodyShowing.Hidden;
 
     /// <summary>
-    /// True while Kraid's map is the renderer's BG2: his 64x64 body map from his room's load (native BG2SC=$43), and
-    /// after his death the blank map at $4800 for the rest of the visit (#1427).
+    /// True while the room shows Kraid's body layer behind the level: from his room's load until his sunk body is hidden,
+    /// when the room's own background shows (#2573).
     /// </summary>
-    public bool OwnsBg2Tilemap { get; internal set; }
+    public bool ShowsBodyLayer { get; internal set; }
 
-    /// <summary>Live BG2HOFS/BG2VOFS calculated by Kraid main AI from the camera and body position.</summary>
-    public Position16<Bg2Pixels> Bg2Scroll { get; internal set; }
+    /// <summary>
+    /// Kraid's body is ready to show: his body appears behind the room's sprites, which his installed body sheet pictures,
+    /// and his body layer is shown from here, his body on it once he rises (#1352, #1466).
+    /// </summary>
+    internal void InitializeBodyLayer()
+    {
+        Body = new KraidBodyShowing.Readied(BossBodyDepth.BehindSprites);
+        ShowsBodyLayer = true;
+    }
 
-    /// <summary>Native BG2 top/bottom upload requests issued during the rise sequence.</summary>
-    public int TopTilemapUploadCount { get; internal set; }
-    /// <summary>Gets the number of authored bottom-half BG2 tilemap uploads issued by rise, growth, and death logic.</summary>
-    public int BottomTilemapUploadCount { get; internal set; }
-
-    /// <summary>Number of `$A7:C995` rock/quake spawn requests made by retail cadence.</summary>
-    public int RiseRockSpawnRequestCount { get; internal set; }
-
-    /// <summary>Rise-rock requests that acquired a real bank-$86 projectile slot.</summary>
-    public int SpawnedRiseRockCount { get; internal set; }
-
-    /// <summary>BG2 head entries installed by the private eight-byte instruction stream.</summary>
-    public int HeadTilemapUploadCount { get; internal set; }
-
-    /// <summary>Retail `$BC0A` spat-rock requests issued while head tilemap three is active.</summary>
-    public int SpitRockRequestCount { get; internal set; }
-
-    /// <summary>Spat-rock requests that acquired a real bank-$86 projectile slot.</summary>
-    public int SpawnedSpitRockCount { get; internal set; }
-
-    /// <summary>Number of private `$AF94` roar opcodes consumed from the head stream.</summary>
-    public int RoarRequestCount { get; internal set; }
-
-    /// <summary>Last eight-frame-delayed music request made by the rise sequence.</summary>
-    public MusicCommand? MusicRequest { get; internal set; }
-    /// <summary>Gets the number of growth-sequence ceiling rocks that acquired a live bank-$86 projectile slot.</summary>
-    public int CeilingRockSpawnCount { get; internal set; }
-
-    /// <summary>Gets whether growth has installed the priority bits in Kraid's private BG2 tilemap.</summary>
-    public bool Bg2PriorityBitsSet { get; internal set; }
-    /// <summary>Gets whether growth has relinquished the first-screen camera lock for the enlarged encounter.</summary>
-    public bool CameraReleasedForSecondPhase { get; internal set; }
-    /// <summary>Gets the sinking sound countdown, initially forty-three and reloaded to thirty after each request.</summary>
-    public NativeCountdown DeathSoundTimer { get; internal set; }
-    /// <summary>Gets the number of authored sinking-table events consumed during the death descent.</summary>
-    public int SinkTableEventCount { get; internal set; }
-    /// <summary>Gets the number of pickup actors requested by Kraid's authored death scatter, independent of pool allocation success.</summary>
-    public int DeathDropRequestCount { get; internal set; }
-    /// <summary>Gets the number of standard BG3 graphics quarters queued during ordinary-background restoration.</summary>
-    public int DeathBg3TransferCount { get; internal set; }
-    /// <summary>Gets whether this encounter's death handoff newly wrote the persistent area-boss defeat bit.</summary>
-    public bool BossDefeatPersisted { get; internal set; }
-    /// <summary>Gets whether background restoration and the death music/persistence handoff have reached the terminal death entry.</summary>
-    public bool DeathSequenceComplete { get; internal set; }
+    /// <summary>
+    /// His wait for his sinking body's next rumble (#2538): his sinking starts it for
+    /// <see cref="KraidArenaDefinitions.SinkFirstSoundUpdates"/>, and each rumble, on its last update, starts it again for
+    /// <see cref="KraidArenaDefinitions.SinkSoundIntervalUpdates"/>.
+    /// </summary>
+    public BossCountdown SinkRumbleWait { get; } = new();
 }

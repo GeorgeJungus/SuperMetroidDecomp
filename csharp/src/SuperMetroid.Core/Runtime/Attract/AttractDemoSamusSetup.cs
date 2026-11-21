@@ -1,22 +1,59 @@
+using SuperMetroid.Core.Samus;
+using SuperMetroid.Core.Samus.Poses;
+
 namespace SuperMetroid.Core.Runtime.Attract;
 
-/// <summary>Native bank-$91 Samus setup dispatcher identities.</summary>
-public enum AttractDemoSamusSetup : ushort
+/// <summary>
+/// How a title demonstration stages Samus once its room has loaded (#2500): the pose she starts in, which also places her
+/// on the floor she stands on, the energy the low-health demonstration starts her with, or the shinespark she is already
+/// launched into. <see cref="AttractDemoSamusSetups"/> holds the demonstrations' setups.
+/// </summary>
+public abstract record AttractDemoSamusSetup
 {
-    /// <summary>$91:8A33, DemoSetFunc_0: front-facing Landing Site actor.</summary>
-    LandingSite = 0x8a33,
-    /// <summary>$91:8A3E, DemoSetFunc_3: left-facing grounded morph ball.</summary>
-    MorphLeft = 0x8a3e,
-    /// <summary>$91:8A43, DemoSetFunc_7: twenty health, standing left.</summary>
-    LowHealthLeft = 0x8a43,
-    /// <summary>$91:8A49, DemoSetFunc_2: standing left.</summary>
-    StandingLeft = 0x8a49,
-    /// <summary>$91:8A4E, DemoSetFunc_4: falling left.</summary>
-    FallingLeft = 0x8a4e,
-    /// <summary>$91:8A53, DemoSetFunc_1: standing right.</summary>
-    StandingRight = 0x8a53,
-    /// <summary>$91:8A68, DemoSetFunc_5: immediate diagonal-right shinespark.</summary>
-    DiagonalShinespark = 0x8a68,
-    /// <summary>$91:8A81, DemoSetFunc_6: immediate horizontal-left shinespark.</summary>
-    HorizontalShinespark = 0x8a81,
+    /// <summary>Closes the hierarchy to the setups declared here.</summary>
+    private AttractDemoSamusSetup()
+    {
+    }
+
+    /// <summary>Samus staged by this setup at the room position <paramref name="position"/>.</summary>
+    public AttractDemoSamusStaging At(Position16<RoomPixels> position) => new(this, position);
+
+    /// <summary>Stages <paramref name="samus"/>, whose inventory, energy and position the scene has already given her.</summary>
+    internal abstract void Apply(SamusState samus);
+
+    /// <summary>Samus faces forward, as she stands on arriving at the Landing Site.</summary>
+    public sealed record ForwardFacing : AttractDemoSamusSetup
+    {
+        /// <inheritdoc />
+        internal override void Apply(SamusState samus) => SamusPoseMetadata.ApplyForwardFacingPoseSetup(samus);
+    }
+
+    /// <summary>Samus starts in a pose, with less energy than her capacity when the setup names it.</summary>
+    /// <param name="Pose">The pose Samus starts in, whose vertical radius also places her on a floor (<see cref="OnFloor"/>).</param>
+    /// <param name="Energy">The energy Samus starts with in place of her capacity, or null for her full energy.</param>
+    public sealed record Posed(SamusPoseId Pose, int? Energy = null) : AttractDemoSamusSetup
+    {
+        /// <summary>
+        /// Samus staged in <see cref="Pose"/> at room X <paramref name="x"/>, resting on a flat floor <paramref name="floorRow"/>
+        /// blocks down the room: the floor's top in pixels, less the pose's vertical radius.
+        /// </summary>
+        public AttractDemoSamusStaging OnFloor(int x, int floorRow) =>
+            At(new(x, floorRow * RoomGridConversions.BlockPixels - SamusPoseMetadata.ReadPoseYRadius(Pose)));
+
+        /// <inheritdoc />
+        internal override void Apply(SamusState samus)
+        {
+            if (Energy is { } energy)
+                samus.Health = energy;
+            samus.Pose = Pose;
+        }
+    }
+
+    /// <summary>Samus starts already launched into a shinespark.</summary>
+    /// <param name="LaunchPose">The shinespark pose the launch starts her in.</param>
+    public sealed record Shinespark(SamusPoseId LaunchPose) : AttractDemoSamusSetup
+    {
+        /// <inheritdoc />
+        internal override void Apply(SamusState samus) => samus.Shinespark.BeginDemoLaunch(samus, LaunchPose);
+    }
 }

@@ -1,167 +1,126 @@
 using SuperMetroid.Core.Rendering;
 using SuperMetroid.Core.Runtime;
 using SuperMetroid.Core.Frontend.Ending;
-using SuperMetroid.Core.Frontend.FileSelect;
-using SuperMetroid.Core.Frontend.GameOver;
 using SuperMetroid.Core.Frontend.Intro;
-using SuperMetroid.Core.Frontend.Options;
-using SuperMetroid.Core.Frontend.Pause;
-using SuperMetroid.Core.Frontend.Title;
-using SuperMetroid.Core.Frontend.CeresCinematics;
 
+using SuperMetroid.Core.Assets;
 namespace SuperMetroid.Core.Frontend;
 
 /// <summary>
-/// The frontend's published display: one immutable render snapshot per frame, under the host's identity while it
-/// captures and the display's own otherwise. Each scene publishes through here once per frame; brightness writes
-/// append passes to the snapshot, and pixels are rendered from it on demand.
+/// The frontend's published display: one immutable frame at a time, stamped with the number of the update that
+/// published it. Each scene publishes its composed frame through here once per update; the session may then set the
+/// screen's brightness, which dims that frame until the next scene publishes, and the backend draws the published
+/// display packet.
 /// </summary>
 internal sealed class FrontendDisplay
 {
     /// <summary>How gameplay updates become the published display.</summary>
     private readonly IGameplayFramePublication gameplayFrames;
-    /// <summary>The host's identity for the frame being captured; null outside a host capture.</summary>
-    private RenderFrameIdentity? captureIdentity;
-    /// <summary>Sequence of frames published outside a host capture.</summary>
-    private long uncapturedSequence;
-    /// <summary>The published frame; black until a scene publishes.</summary>
-    private RenderFrameSnapshot capturedDisplay;
+    /// <summary>The number of the update now running, which every frame it publishes carries.</summary>
+    private int frameNumber;
+    /// <summary>Whether an update's frame is being captured for the host.</summary>
+    private bool capturing;
+    /// <summary>The frame as its scene composed it, at the scene's own brightness; black until a scene publishes.</summary>
+    private DisplayPacket composedDisplay;
+    /// <summary>The screen brightness the session set on <see cref="composedDisplay"/>, or null while it has set none.</summary>
+    private DisplayBrightness? screenBrightness;
+    /// <summary>The published frame: <see cref="composedDisplay"/> shown at the brightness the session set.</summary>
+    private DisplayPacket publishedDisplay;
 
     /// <summary>Starts with a black frame.</summary>
     /// <param name="gameplayFrames">How gameplay updates become the published display.</param>
     internal FrontendDisplay(IGameplayFramePublication gameplayFrames)
     {
         this.gameplayFrames = Ensure.NotNull(gameplayFrames);
-        capturedDisplay = new(NextIdentity(), Black);
+        composedDisplay = publishedDisplay = new(frameNumber, Black);
     }
 
     /// <summary>The solid color a blank frame shows.</summary>
-    private static Rgba32 Black => new(0, 0, 0, 255);
+    private static RgbaPixel Black => new(0, 0, 0);
 
-    /// <summary>The identity to publish under: the host's while it captures, otherwise the next own sequence number.</summary>
-    private RenderFrameIdentity NextIdentity() => captureIdentity ?? new(++uncapturedSequence, 1, 0);
+    /// <summary>Starts an update: every frame published until the next one carries <paramref name="number"/>.</summary>
+    /// <param name="number">The number of the update now running.</param>
+    internal void BeginUpdate(int number) => frameNumber = number;
 
-    /// <summary>Republishes the last frame under a new identity without recapturing.</summary>
-    /// <param name="identity">The new identity.</param>
-    internal RenderFrameSnapshot Retained(RenderFrameIdentity identity)
+    /// <summary>The last published frame, without recapturing a scene.</summary>
+    internal DisplayPacket Retained()
     {
-        if (captureIdentity is not null) throw new InvalidOperationException("Cannot republish during display capture.");
-        return Reframe(capturedDisplay, identity, capturedDisplay.BrightnessPasses);
+        if (capturing) throw new InvalidOperationException("Cannot republish during display capture.");
+        return Shown(frameNumber);
     }
 
-    /// <summary>Starts capturing the frame published under <paramref name="identity"/>.</summary>
-    internal void BeginCapture(RenderFrameIdentity identity)
+    /// <summary>Starts capturing the frame the next update publishes.</summary>
+    internal void BeginCapture()
     {
-        if (captureIdentity is not null) throw new InvalidOperationException("Reentrant display capture.");
-        captureIdentity = identity;
+        if (capturing) throw new InvalidOperationException("Reentrant display capture.");
+        capturing = true;
     }
 
     /// <summary>
-    /// The captured display for this publication. A dispatcher state may deliberately retain its prior display;
-    /// that immutable content takes this publication's identity without recapturing a scene that has already
-    /// advanced into the next state.
+    /// The captured display for this update. A game state may deliberately retain its prior display; that
+    /// immutable content takes this update's frame number without recapturing a scene that has already advanced into
+    /// the next state.
     /// </summary>
-    internal RenderFrameSnapshot CompleteCapture(RenderFrameIdentity identity)
+    internal DisplayPacket CompleteCapture()
     {
-        using var publicationTiming = RenderPublicationProfile.Measure();
-        capturedDisplay = Reframe(capturedDisplay, identity, capturedDisplay.BrightnessPasses);
-        return capturedDisplay;
+        publishedDisplay = Shown(frameNumber);
+        return publishedDisplay;
     }
 
     /// <summary>Ends a capture, whether or not the frame completed.</summary>
-    internal void EndCapture() => captureIdentity = null;
+    internal void EndCapture() => capturing = false;
 
-    /// <summary>Publishes the title scene as a packet during capture or as legacy pixels otherwise.</summary>
-    internal void PublishMenu(TitleSequenceState scene)
-    {
-        using var publicationTiming = RenderPublicationProfile.Measure();
-        capturedDisplay = new(NextIdentity(), scene.CaptureRenderSnapshot());
-    }
-
-    /// <summary>Publishes the file-select menu using its current render snapshot when capturing.</summary>
-    internal void PublishMenu(FileSelectMenuState scene)
-    {
-        using var publicationTiming = RenderPublicationProfile.Measure();
-        capturedDisplay = new(NextIdentity(), scene.CaptureRenderSnapshot());
-    }
-
-    /// <summary>Publishes the game options menu using its current render snapshot when capturing.</summary>
-    internal void PublishMenu(GameOptionsMenuState scene)
-    {
-        using var publicationTiming = RenderPublicationProfile.Measure();
-        capturedDisplay = new(NextIdentity(), scene.CaptureRenderSnapshot());
-    }
-
-    /// <summary>Publishes the paused room and menu composition without advancing the scene.</summary>
-    internal void PublishMenu(PauseMenuState scene)
-    {
-        using var publicationTiming = RenderPublicationProfile.Measure();
-        capturedDisplay = new(NextIdentity(), scene.CaptureRenderSnapshot());
-    }
-
-    /// <summary>Publishes the current game-over menu composition.</summary>
-    internal void PublishMenu(GameOverMenuState scene)
-    {
-        using var publicationTiming = RenderPublicationProfile.Measure();
-        capturedDisplay = new(NextIdentity(), scene.CaptureRenderSnapshot());
-    }
-
-    /// <summary>Publishes the Ceres destruction cinematic's captured scene or software raster.</summary>
-    internal void PublishCeresDestruction(CeresDestructionCinematicState scene)
-    {
-        using var publicationTiming = RenderPublicationProfile.Measure();
-        capturedDisplay = new(NextIdentity(), scene.CaptureRenderSnapshot());
-    }
+    /// <summary>
+    /// Publishes <paramref name="scene"/>'s composed frame (#2557): the title's, a menu's, the file-select map's or the Ceres
+    /// destruction's, composed as the screen stands without advancing it.
+    /// </summary>
+    internal void Publish(IComposedFrontendScene<DisplayScene> scene) => Compose(new(frameNumber, Ensure.NotNull(scene).ComposeScene()));
 
     /// <summary>Publishes the ending credits presentation owned by the active scene.</summary>
-    internal void PublishEnding(EndingCreditsState scene)
+    internal void PublishEnding(EndingCreditsState scene) => Compose(new(frameNumber, EndingCreditsPresentation.ComposeScene(scene)));
+
+    /// <summary>Publishes the intro cinematic's composed frame, which every intro update must provide.</summary>
+    internal void PublishIntro(IntroCinematicState scene) => Compose(new(frameNumber, scene.ComposeScene()
+        ?? throw new InvalidOperationException("Intro publication omitted its render snapshot.")));
+
+    /// <summary>
+    /// Publishes a gameplay update through the session's gameplay-frame policy. A policy that keeps the composed frame
+    /// keeps the brightness set on it as well.
+    /// </summary>
+    internal void PublishGameplay(LoadedGameplay live)
     {
-        using var publicationTiming = RenderPublicationProfile.Measure();
-        capturedDisplay = new(NextIdentity(), EndingCreditsPresentation.CaptureRenderSnapshot(scene));
+        Ensure.NotNull(live);
+        DisplayPacket next = gameplayFrames.Publish(live.Runtime, live.Room, composedDisplay, frameNumber);
+        if (!ReferenceEquals(next, composedDisplay)) Compose(next);
     }
 
-    /// <summary>Publishes the file-select map after its selection and animation state updates.</summary>
-    internal void PublishFileMap(FileSelectMapMenuState scene)
+    /// <summary>Replaces the published scene with opaque black.</summary>
+    internal void PublishBlack() => Compose(new(frameNumber, Black));
+
+    /// <summary>
+    /// Sets the screen's brightness for the published frame, replacing any level set on it before. The frame is shown at
+    /// its scene's own brightness combined with this one (<see cref="DisplayBrightness.Combine"/>), until the next scene
+    /// publishes.
+    /// </summary>
+    /// <param name="brightness">The screen brightness.</param>
+    internal void SetBrightness(DisplayBrightness brightness)
     {
-        using var publicationTiming = RenderPublicationProfile.Measure();
-        capturedDisplay = new(NextIdentity(), scene.CaptureRenderSnapshot());
+        screenBrightness = brightness;
+        publishedDisplay = Shown(publishedDisplay.FrameNumber);
     }
 
-    /// <summary>Requires a translated intro packet during capture and otherwise renders the intro raster.</summary>
-    internal void PublishIntro(IntroCinematicState scene)
+    /// <summary>Publishes a newly composed frame at its own brightness; a brightness set on the previous frame no longer applies.</summary>
+    private void Compose(DisplayPacket composed)
     {
-        using var publicationTiming = RenderPublicationProfile.Measure();
-        capturedDisplay = new(NextIdentity(), scene.CaptureTranslatedRenderSnapshot()
-            ?? throw new InvalidOperationException("Intro publication omitted its render snapshot."));
+        composedDisplay = publishedDisplay = composed;
+        screenBrightness = null;
     }
 
-    /// <summary>Publishes a gameplay update through the session's gameplay-frame policy.</summary>
-    internal void PublishGameplay(SuperMetroidRuntime activeRuntime)
+    /// <summary>The composed frame stamped with <paramref name="number"/>, at the brightness the session set on it.</summary>
+    private DisplayPacket Shown(int number)
     {
-        using var publicationTiming = RenderPublicationProfile.Measure();
-        capturedDisplay = gameplayFrames.Publish(activeRuntime, capturedDisplay, NextIdentity);
+        DisplayPacket frame = composedDisplay;
+        DisplayBrightness brightness = screenBrightness is { } level ? DisplayBrightness.Combine(frame.Brightness, level) : frame.Brightness;
+        return new(number, frame.Scene.AtBrightness(brightness));
     }
-
-    /// <summary>Replaces the published scene with opaque black under the current capture identity.</summary>
-    internal void PublishBlack() => capturedDisplay = new(NextIdentity(), Black);
-
-    /// <summary>Applies one write of the brightness register $51 to the published display.</summary>
-    internal void ApplyBrightness(byte brightness)
-    {
-        using var publicationTiming = RenderPublicationProfile.Measure();
-        RenderFrameSnapshot frame = capturedDisplay;
-        byte[] passes = [.. frame.BrightnessPasses, brightness];
-        capturedDisplay = Reframe(frame, frame.Identity, passes);
-    }
-
-    /// <summary>Reuses captured composition with a new host identity and brightness pass history.</summary>
-    private static RenderFrameSnapshot Reframe(RenderFrameSnapshot frame, RenderFrameIdentity identity,
-        ReadOnlySpan<byte> passes)
-    {
-        if (frame.Layers is { } layers) return new(identity, layers, passes);
-        if (frame.Mode7 is { } mode7) return new(identity, mode7, passes);
-        if (frame.SolidColor is { } color) return new(identity, color, passes);
-        throw new InvalidDataException("Captured display has no composition.");
-    }
-
 }
